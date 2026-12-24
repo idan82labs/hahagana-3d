@@ -35,7 +35,7 @@ def screen(aid="lobby_screen", mark=False):
         if L < 2: o.append(cbox((0, .0445, .007), (W - .014, .009, H - .014), "metal_black", 0, faces="y"))
         o.append(quad((W / 2 - .0065, .0715 if L < 2 else .0765, .0065), (-W / 2 + .0065, .0715 if L < 2 else .0765, .0065), (-W / 2 + .0065, .0715 if L < 2 else .0765, H - .0065), (W / 2 - .0065, .0715 if L < 2 else .0765, H - .0065), "screen_off"))
         if L == 0: o.append(cbox((W / 2 - .06, .0717, .012), (.006, .001, .002), "led_status_white", 0, faces="Y"))
-        if mark and L < 2: o += group(logo(.52, .0012, "screen_ui_gold", max(L, 1)), lambda p: p.move(0, .0718, H / 2 - .23))
+        if mark: o += group(logo(.52, .0012, "screen_ui_gold", max(L, 1)), lambda p: p.move(0, .0718 if L < 2 else .0774, H / 2 - .23))
         return group(o, lambda p: p.move(0, 0, Z))
     make(aid, b, mount="wall", note=f"wall mounted: origin on the floor below, bottom z={Z}, centre z={Z + H / 2:.2f}, faces +y" + ("; gold STATUS mark glows on the panel (channel screen)" if mark else ""), extra=dict(name_en="Lobby display with logo", name_he="מסך לובי עם לוגו") if mark else None)
 
@@ -114,7 +114,7 @@ def painting(aid, w, h, region, L_mat="wood_oak", extra=None, zc=1.55):
 def plinth():
     W, H = .45, 1.1
     def b(L):
-        o = [cbox((0, 0, .025), (W, W, H - .025), "paint_white", (.0025, .002, 0)[L], sa=40), cbox((0, 0, 0), (W - .05, W - .05, .028), "metal_black", 0, faces="xXyY")]
+        o = [cbox((0, 0, .025), (W, W, H - .025), "plaster_white", (.0025, .002, 0)[L], sa=40), cbox((0, 0, 0), (W - .05, W - .05, .028), "metal_black", 0, faces="xXyY")]
         if L < 2:
             x, z, y = -.135, H - .115, W / 2
             if L == 0: o.append(cbox((x, y + .0015, z), (.100, .003, .050), "lobby_prop_gloss", .0006, faces="xXYzZ").tint("#f2f0ea"))
@@ -127,7 +127,7 @@ def sculpture():
     """pierced stone loop on a plinth"""
     W, H = .42, .96
     def b(L):
-        o = [cbox((0, 0, .025), (W, W, H - .025), "paint_white", (.0025, .002, 0)[L], sa=40), cbox((0, 0, 0), (W - .05, W - .05, .028), "metal_black", 0, faces="xXyY"), cbox((0, 0, H), (.17, .17, .035), "metal_black", (.002, .001, 0)[L])]
+        o = [cbox((0, 0, .025), (W, W, H - .025), "plaster_white", (.0025, .002, 0)[L], sa=40), cbox((0, 0, 0), (W - .05, W - .05, .028), "metal_black", 0, faces="xXyY"), cbox((0, 0, H), (.17, .17, .035), "metal_black", (.002, .001, 0)[L])]
         n, m = ((60, 24), (26, 12), (11, 5))[L]; t = np.linspace(0, TAU, n, endpoint=False); P = np.stack([.150 * np.sin(t) * (1 - .10 * np.cos(t)) + .018 * np.sin(2 * t + .6), .040 * np.sin(2 * t), .275 - .205 * np.cos(t)], 1); r = .050 + .034 * (.5 + .5 * np.cos(t)) ** 1.3 + .010 * np.sin(t + .9)
         p = tube(P, r, "travertine", m, closed=True, sa=80, up=(0, 1, 0)); p.P[:, 1] *= .82; z = p.P[:, 2]; p.P[:, 2] = np.where(z < .012, .012 + (z - .012) * .12, z); o.append(uv_box(p).move(0, 0, H + .028) if False else p.move(0, 0, H + .028))
         if L < 2:

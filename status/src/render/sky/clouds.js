@@ -2,7 +2,7 @@
 // then 64 tiles are refined (4 per frame); at rest one tile per frame follows the drift and averages the ray-march jitter.
 import * as THREE from 'three';
 import { ATMO, march, phaseM, rhoAir } from './model.js';
-import { dirWorld } from './solar.js';
+import { SITE, dirWorld, sun } from './solar.js';
 import { NOISE3_FS, MAP_A_FS, FLOW_FS, SMEAR_FS } from './noise.glsl.js';
 import { CLOUDS_GLSL, HEMI_GLSL } from './clouds.glsl.js';
 import { LAYER_ALT } from './atmosphere.glsl.js';
@@ -28,11 +28,11 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ss = (a, b, x) =
 /** RGBA8, 128 km wide, periodic: rg fair, ba busy sky. r coverage; g relative height where covered, distance to the next cloud / 16 km where not */
 function cumulusMap(n = 512) {
   const px = new Uint8Array(n * n * 4), km = 128 / n, big = field(n, 26, 5), mid = field(n, 58, 9), wide = field(n, 9, 21), cov = [new Float32Array(n * n), new Float32Array(n * n)], hgt = [new Float32Array(n * n), new Float32Array(n * n)];
-  const banks = BANKS.map(([az, dist, a, b, c, h]) => { const d = dirWorld(az, 0); return { x: d[0] * dist, z: d[2] * dist, d, a, b, c, h }; });
+  const low = dirWorld(281, 0), banks = BANKS.map(([az, dist, a, b, c, h]) => { const d = dirWorld(az, 0); return { x: d[0] * dist, z: d[2] * dist, d, a, b, c, h }; });
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const o = j * n + i, x = (i + .5) * km - 64, z = (j + .5) * km - 64, R = Math.hypot(x, z), lump = big[o] * .62 + mid[o] * .38, edge = ss(63, 55, Math.max(Math.abs(x), Math.abs(z))); let c = 0, h = 0;
     for (const b of banks) { const dx = x - b.x, dz = z - b.z, u = (dx * b.d[0] + dz * b.d[2]) / b.b, v = (-dx * b.d[2] + dz * b.d[0]) / b.a, r = u * u + v * v; if (r >= 1.7) continue; const m = (1 - r / 1.7) ** .8, k = clamp(b.c * m * (.42 + 1.05 * lump) + .38 * (lump - .55)); if (k > c) { c = k; h = b.h * (.45 + .75 * m) * (.55 + .8 * mid[o]); } }
-    cov[0][o] = c * edge; hgt[0][o] = clamp(h); const f = clamp(.40 + 1.05 * (wide[o] - .46) + .62 * (lump - .5)) * ss(5, 15, R); cov[1][o] = Math.min(.78, f) * edge; hgt[1][o] = clamp((.25 + .75 * wide[o]) * (.45 + .8 * mid[o]));
+    cov[0][o] = c * edge; hgt[0][o] = clamp(h); const f = clamp(.38 + 1.55 * (wide[o] - .47) + .44 * (lump - .5)) * ss(5, 15, R) * (1 - .55 * Math.exp(((x * low[0] + z * low[2]) / Math.max(R, .1) - 1) / .012)); cov[1][o] = Math.min(.78, f) * edge; hgt[1][o] = clamp((.25 + .75 * wide[o]) * (.45 + .8 * mid[o]));
   }
   for (let s = 0; s < 2; s++) { const c = cov[s], D1 = new Float32Array(n * n).fill(1e3), at = (i, j) => ((j + n) % n) * n + (i + n) % n; for (let i = 0; i < c.length; i++) if (c[i] > .02) D1[i] = 0; // chamfer distance, two rounds for the wrap-around
     for (let r = 0; r < 2; r++) { for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = j * n + i; D1[o] = Math.min(D1[o], D1[at(i - 1, j)] + 1, D1[at(i, j - 1)] + 1, D1[at(i - 1, j - 1)] + 1.41, D1[at(i + 1, j - 1)] + 1.41); } for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) { const o = j * n + i; D1[o] = Math.min(D1[o], D1[at(i + 1, j)] + 1, D1[at(i, j + 1)] + 1, D1[at(i + 1, j + 1)] + 1.41, D1[at(i - 1, j + 1)] + 1.41); } }
@@ -41,18 +41,19 @@ function cumulusMap(n = 512) {
 }
 /** RGBA8, 320 km wide: where the high layers may form (r alto fair, g cirrus fair, b alto busy, a cirrus busy) */
 function layerMask(n = 256) {
-  const px = new Uint8Array(n * n * 4), x0 = dirWorld(0, 0), xe = dirWorld(90, 0), fall = v => 1 - ss(.35, 1, Math.abs(v)), wide = field(n, 7, 33);
-  const at = (list, az, el) => { let m = 0; for (const [b, w, e0, e1, k] of list) { const da = ((az - b + 540) % 360) - 180, lc = (Math.log(e0) + Math.log(e1)) / 2, lw = (Math.log(e1) - Math.log(e0)) / 2 * 1.5; m = Math.max(m, k * .8 * fall(da / w / 1.3) * fall((Math.log(Math.max(el, .1)) - lc) / lw)); } return m; };
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = ((i + .5) / n - .5) * 320, z = ((j + .5) / n - .5) * 320, r = Math.max(.1, Math.hypot(x, z)), az = (Math.atan2(x * xe[0] + z * xe[2], x * x0[0] + z * x0[2]) / D + 360) % 360, o = (j * n + i) * 4, q = wide[j * n + i];
-    px[o] = 255 * at(ALTO, az, Math.atan(6.8 / r) / D); px[o + 1] = 255 * at(CIRRUS, az, Math.atan(10.5 / r) / D); px[o + 2] = 255 * clamp(.55 + .56 * at(ALTO, az, Math.atan(6.8 / r) / D) + .5 * (q - .5)); px[o + 3] = 255 * clamp(.72 + .35 * at(CIRRUS, az, Math.atan(10.5 / r) / D)); }
+  const px = new Uint8Array(n * n * 4), x0 = dirWorld(0, 0), xe = dirWorld(90, 0), fall = v => 1 - ss(.35, 1, Math.abs(v)), wide = field(n, 7, 33), wx = field(n, 13, 41), wz = field(n, 13, 43);
+  const at = (list, x, z, alt) => { const r = Math.max(.1, Math.hypot(x, z)), az = Math.atan2(x * xe[0] + z * xe[2], x * x0[0] + z * x0[2]) / D, el = Math.log(Math.max(.1, Math.atan((alt - r * r / 12742) / r) / D)); let m = 0;
+    for (const [b, w, e0, e1, k] of list) { const lc = (Math.log(e0) + Math.log(e1)) / 2, lw = (Math.log(e1) - Math.log(e0)) / 2 * 1.5; m = Math.max(m, k * .8 * fall((((az - b) % 360 + 540) % 360 - 180) / w / 1.3) * fall((el - lc) / lw)); } return m; };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i, x = ((i + .5) / n - .5) * 320 + (wx[k] - .5) * 42, z = ((j + .5) / n - .5) * 320 + (wz[k] - .5) * 42, A = at(ALTO, x, z, 6.8), C = at(CIRRUS, x, z, 10.5);
+    px.set([A, C, clamp(.55 + .56 * A + .5 * (wide[k] - .5)), clamp(.72 + .35 * C)].map(v => 255 * v), k * 4); }
   return tex(px, n, THREE.ClampToEdgeWrapping);
 }
 // weather looks: cum [base, top, extinction, amount], map mix 0 fair .. 1 busy, alt [altitude, half thickness, extinction, cover], altB [streak share, softness, patchiness, 1/km], cir [altitude, tau, cover, 1/km]
 export const WEATHER = {
   none: { cum: [1.15, 3.1, 26, 0], mix: 0, alt: [6.8, .16, 10, 0], altB: [.72, .46, 0, 1 / 58], cir: [10.5, 0, 0, 1 / 70] }, // for measurements
-  clear: { cum: [1.15, 3.1, 30, 1], mix: 0, alt: [6.8, .17, 9, .78], altB: [.72, .46, .9, 1 / 58], cir: [10.5, .46, .90, 1 / 70] },
+  clear: { cum: [1.15, 3.1, 30, 1], mix: 0, alt: [6.8, .17, 9, .78], altB: [.72, .46, .9, 1 / 58], cir: [10.5, .48, .92, 1 / 70] },
   clouds: { cum: [1.05, 3.0, 32, 1], mix: 1, alt: [6.8, .22, 12, .66], altB: [.62, .42, 1.0, 1 / 60], cir: [10.5, .46, .76, 1 / 70] },
-  wet: { cum: [.95, 3.0, 34, 1], mix: 1, alt: [6.0, .30, 14, .86], altB: [.45, .5, .8, 1 / 60], cir: [10.5, .4, .7, 1 / 70] },
+  wet: { cum: [.95, 3.0, 34, 1], mix: 1, alt: [6.0, .30, 11, 1.06], altB: [.40, .62, .7, 1 / 64], cir: [10.5, .4, .7, 1 / 70] }, // after the rain: a mid-level deck with breaks
 };
 
 /** first-order SH of the light around a cloud layer, spectral bands, axes: up and the sun's azimuth */
@@ -72,8 +73,8 @@ export function bakeNoise(renderer, N = 96, M = 1024) {
 }
 export function createClouds(renderer, U, { size = 2048, detail = 1 } = {}) {
   const NZ = bakeNoise(renderer), { vol, map } = NZ;
-  const N = 8, S = size / N, PX = Math.sqrt(2 * Math.PI) / size, small = target2D(size / 4, size / 4), pano = target2D(size, size), v4 = () => new THREE.Vector4(); pano.scissorTest = true;
-  Object.assign(U, { uN3: { value: vol.texture }, uWx: { value: map.texture }, uCumMap: { value: cumulusMap() }, uMask: { value: layerMask() }, uCum: { value: v4() }, uAlt: { value: v4() }, uAltB: { value: v4() }, uCir: { value: v4() }, uMapMix: { value: 0 }, uWindC: { value: new THREE.Vector2() }, uWindA: { value: new THREE.Vector2() }, uWindI: { value: new THREE.Vector2() },
+  const N = 8, S = size / N, PX = Math.sqrt(2 * Math.PI) / size, small = target2D(size / 4, size / 4), pano = target2D(size, size), v4 = () => new THREE.Vector4(), late = sun(17.8), low = dirWorld(late.az, late.el), pole = dirWorld(0, SITE.lat), east = dirWorld(90, 0); pano.scissorTest = true;
+  Object.assign(U, { uN3: { value: vol.texture }, uWx: { value: map.texture }, uCumMap: { value: cumulusMap() }, uMask: { value: layerMask() }, uCum: { value: v4() }, uAlt: { value: v4() }, uAltB: { value: v4() }, uCir: { value: v4() }, uTrack: { value: new THREE.Vector4(...pole, pole.reduce((a, v, i) => a + v * low[i], 0)) }, uGap: { value: new THREE.Vector3() }, uEast: { value: new THREE.Vector2(east[0], east[2]) }, uSteps: { value: 170 }, uWindC: { value: new THREE.Vector2() }, uWindA: { value: new THREE.Vector2() }, uWindI: { value: new THREE.Vector2() },
     uAxis: { value: new THREE.Vector2() }, uAmb: { value: Array.from({ length: 9 }, v4) }, uPixel: { value: PX }, uGrid: { value: new THREE.Vector2(1, 0) }, uJit: { value: 0 } });
   const wind = dirWorld(98, 0), ax = dirWorld(118, 0); U.uAxis.value.set(ax[0], ax[2]);
   const mt = pass('clouds', `${CLOUDS_GLSL}${HEMI_GLSL} layout(location=0) out vec4 o; uniform vec2 uGrid; void main() { vec2 p = floor(gl_FragCoord.xy) * uGrid.x + uGrid.y; o = clouds(hemiOctInv((p + .5) / ${size}.), fract(ign(p) + uJit)); }`, U, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ConstantAlphaFactor, blendDst: THREE.OneMinusConstantAlphaFactor });
@@ -86,15 +87,16 @@ export function createClouds(renderer, U, { size = 2048, detail = 1 } = {}) {
     setWeather(name, f = 1) {
       const w = WEATHER[name] || WEATHER.clear; let d = 0; const mixA = (a, b) => a.map((v, i) => { const q = v + (b[i] - v) * f; d = Math.max(d, Math.abs(b[i] - q) / (Math.abs(b[i]) + 1e-3)); return q; });
       cur = { cum: mixA(cur.cum, w.cum), alt: mixA(cur.alt, w.alt), altB: mixA(cur.altB, w.altB), cir: mixA(cur.cir, w.cir), mix: mixA([cur.mix], [w.mix])[0] };
-      U.uCum.value.fromArray(cur.cum); U.uAlt.value.fromArray(cur.alt); U.uAltB.value.fromArray(cur.altB); U.uCir.value.fromArray(cur.cir); U.uMapMix.value = cur.mix; return d > .004;
+      U.uCum.value.fromArray(cur.cum); U.uAlt.value.fromArray(cur.alt); U.uAltB.value.fromArray(cur.altB); U.uCir.value.fromArray(cur.cir); U.uGap.value.z = cur.mix; return d > .004;
     },
-    /** drift: seconds since start (7 / 12 / 20 m/s towards the east); swings back very slowly so that the composition holds in long sessions */
-    drift(sec) { const go = (v, A) => -A * Math.sin(sec * v * .001 / A), a = go(7, 6), b = go(12, 14), c = go(20, 30); U.uWindC.value.set(wind[0] * a, wind[2] * a); U.uWindA.value.set(wind[0] * b, wind[2] * b); U.uWindI.value.set(wind[0] * c, wind[2] * c); },
-    light(el) { ambient(el, LAYER_ALT[0], U.uAmb.value, 0); ambient(el, LAYER_ALT[1], U.uAmb.value, 3); ambient(el, LAYER_ALT[2], U.uAmb.value, 6); },
+    /** drift: seconds since start (7 / 12 / 16 m/s towards the east); swings back very slowly so that the composition holds in long sessions */
+    drift(sec) { const go = (v, A) => -A * Math.sin(sec * v * .001 / A), a = go(7, 6), b = go(12, 14), c = go(16, 30); U.uWindC.value.set(wind[0] * a, wind[2] * a); U.uWindA.value.set(wind[0] * b, wind[2] * b); U.uWindI.value.set(wind[0] * c, wind[2] * c); },
+    /** light for sun elevation el (deg) at a local time: ambient per layer, and which side of the high clouds opens for the low sun */
+    light(el, hours = 18) { U.uGap.value.x = 1 - ss(10, 13, hours); U.uGap.value.y = ss(13, 16, hours); ambient(el, LAYER_ALT[0], U.uAmb.value, 0); ambient(el, LAYER_ALT[1], U.uAmb.value, 3); ambient(el, LAYER_ALT[2], U.uAmb.value, 6); },
     /** the whole map at quarter resolution, right after a change of light */
     coarse() { U.uPixel.value = PX * 4; U.uGrid.value.set(4, 1.5); U.uJit.value = 0; mt.blendAlpha = 1; draw(renderer, mt, small); rect(0, 0, size, size); draw(renderer, mf, pano); n = 0; },
     /** refine `tiles` of the 64 tiles; the first round replaces, later rounds average */
-    step(tiles = 1) { U.uPixel.value = PX; U.uGrid.value.set(1, 0); for (; tiles-- > 0; n++) { const o = ORDER[n % (N * N)], round = Math.floor(n / (N * N)); U.uJit.value = round * .618034 % 1; mt.blendAlpha = round === 0 ? 1 : Math.max(.22, 1 / (round + 1)); rect(o % N * S, Math.floor(o / N) * S, S, S); draw(renderer, mt, pano); } },
+    step(tiles = 1) { U.uPixel.value = PX; U.uGrid.value.set(1, 0); for (; tiles-- > 0; n++) { const o = ORDER[n % (N * N)], round = Math.floor(n / (N * N)); U.uJit.value = round * .618034 % 1; mt.blendAlpha = round === 0 ? 1 : Math.max(.45, 1 / (round + 1)); rect(o % N * S, Math.floor(o / N) * S, S, S); draw(renderer, mt, pano); } },
     /** everything at full resolution in one go */
     all() { U.uPixel.value = PX; U.uGrid.value.set(1, 0); U.uJit.value = 0; mt.blendAlpha = 1; rect(0, 0, size, size); draw(renderer, mt, pano); n = N * N; },
     dispose() { for (const x of [vol, map, small, pano, mt, mf, U.uCumMap.value, U.uMask.value]) x.dispose(); },

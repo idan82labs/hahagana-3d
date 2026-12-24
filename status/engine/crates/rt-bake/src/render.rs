@@ -16,13 +16,13 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 pub const HELP: &str = "rt-bake render --scene scene.json | --glb model.glb [--glb …] [--ground material]
-  camera (building frame B):  --cam x,y,z --look x,y,z --fov 50  |  --shot name (data/shots.json)
-  light:    --time 19.3  --lamps auto|on|off|office=.5,street=0  --sky clear|none|uniform  --sun-only
-  quality:  --spp 128  --budget seconds  --bounces 8  --clamp 0 (kilonits, default: automatic)  --exact (unbiased: no clamp, no regularisation)
-  image:    --w 1280 --h 720  --out x.png  --ev 0  --exposure N  --raw (no denoiser)  --pfm (also linear kilonits)  --aov (also guide images)
-  other:    --tex folder (PNG texture sets, repeatable)  --include 'L05/*' --exclude '*/ceiling'  --threads 4  --seed 0
+  camera (building frame B):  --cam x,y,z --look x,y,z --fov 50 (vertical)  |  --shot name (data/shots.json)  --aperture 0 --focus metres
+  light:    --time 19.3  --lamps auto|on|off|office=.5,street=0  --sky clear|none|uniform|file.hdr  --sun 1 (share of the clear-sky sun added to an HDR sky)
+  quality:  --spp 128  --budget seconds  --bounces 8  --split 3 (panes followed on both sides)  --clamp 0 (kilonits, default: automatic)  --exact (unbiased: no clamp, no regularisation)
+  image:    --w 1280 --h 720  --out x.png  --ev 0  --exposure N  --raw (no denoiser)  --strength .7  --pfm (also linear kilonits)  --aov (also guide images)
+  other:    --tex folder (PNG texture sets, repeatable)  --include 'L05/*' --exclude '*/ceiling'  --lod LOD0  --variant 0  --threads 4  --seed 0
 rt-bake info  --scene scene.json      triangles, instances, materials, lamps, memory
-rt-bake bench --scene scene.json      Mrays/s and Mpaths/s from the scene's camera  [--mt: also all cores]";
+rt-bake bench [--scene scene.json]    Mrays/s and Mpaths/s from the scene's camera, or on a built-in 1.6 M triangle scene  [--mt: also all cores]";
 
 pub fn load(a: &Args) -> Result<Project, String> {
     let mut p = match a.text("scene") {
@@ -49,7 +49,7 @@ pub fn load(a: &Args) -> Result<Project, String> {
         Some("clear") => p.sky = SkyDesc::Clear,
         Some("none") => p.sky = SkyDesc::None,
         Some("uniform") => p.sky = SkyDesc::Uniform(Vec3::ONE),
-        Some(f) => p.sky = SkyDesc::Hdr { path: f.into(), rot: 0.0, scale: 1.0 },
+        Some(f) => p.sky = SkyDesc::Hdr { path: f.into(), rot: 0.0, scale: 1.0, sun: a.or("sun", 0.0)? },
     }
     match a.text("lamps") {
         None => {}

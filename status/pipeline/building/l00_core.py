@@ -1,0 +1,83 @@
+"""Back-of-house rooms of the ground floor: toilets, shelters, cupboards, shafts, lifts, stairs and all doors.
+
+They are built with the generators of the office floors (interior_*.py) so that the cores look the same on every storey; only what is special about the
+ground floor lives here: stairs that climb 6.90 m in four flights, lift doors that sit in stone, shelters with a lowered concrete ceiling."""
+import copy, json
+import interior_core, interior_fit, interior_parts
+import interior_plan as ip
+from l00_ctx import *
+
+KINDS = ("wc_m", "wc_f", "wc_acc", "mamad", "stairs", "shaft", "lift", "utility")
+MAX_RISE = .19
+CLAD = {"north": .03, "lift": .03, "hall": .0}                # stone in front of the wall of a lift door
+
+
+def core(C, plan=None, layout=None):
+    g = C.g; load = ip.pt.load_level; P = json.loads(json.dumps(g.P)); ip.pt.load_level = lambda lv, *a, **k: copy.deepcopy(P) if lv == "L00" else load(lv, *a, **k)
+    try: L = ip.Level("L00")
+    finally: ip.pt.load_level = load
+    for p in L.problems:
+        if "is missing: only the shell" not in p and "looks at no room" not in p and "has no index" not in p: C.say("core: " + p)
+    known = KINDS + ("retail", "lobby", "corridor"); odd = [r for r in L.rooms if r.kind not in known]
+    for r in odd: C.say(f"{r.id}: kind {r.kind} is not known on the ground floor, built as a plain back room"); r.kind = "utility"
+    B = interior_parts.Build(L); B.k = C.k; B.mats = MAT; B.floor, B.slab, B.walls, B.ceil, B.lights, B.core = C.floor, C.slab, C.walls, C.ceil, C.lights, C.core; B.common = []
+    every = list(L.rooms); L.rooms = [r for r in every if r.kind in KINDS]; L.faces = [f for f in L.faces if f.room is not None and f.room.kind in KINDS]; B.shelter = Polygon()
+    B.wall_faces(); B.skirting(); B.floors()
+    for r in L.rooms:
+        q = r.poly.difference(L.mass)
+        if r.kind == "mamad": down(C.ceil, "plaster_white", r.poly.buffer(.002), CUT - .004)
+        elif r.kind in ip.WET or (r.kind == "utility" and r.poly.area > 3): B.board(q.buffer(-.012, join_style=2), "ceiling_gypsum")
+    interior_core.lifts(B); interior_core.shafts(B); stairs(C, B, L)
+    F = interior_fit.Fit(B); F.layout = g.layout; F.doors(); F.sanitary(); st = L.P.get("stairs", []); L.P = dict(L.P, stairs=[]); F.lights(); L.P["stairs"] = st; F.furniture()
+    lift_doors(C, F, L)
+    for i in F.items: C.items.append(i)
+    for l in F.lamps + B.lamps: C.lamps.append({**l, "c": [round(float(q), 3) for q in l["c"]], "size": [round(float(q), 3) for q in l["size"]], "rot": round(float(l["rot"]) % 360, 2), "klm": round(float(l["klm"]), 3)})
+    for n in L.notes: g.notes.append("core: " + n) if n not in g.notes else None
+    signs(C); return L
+
+
+def lift_doors(C, F, L):
+    """lift doors move out to the face of the stone and take the asset for the thicker wall"""
+    for i in F.items:
+        if not i["id"].startswith("elevator_door"): continue
+        o = next((o for o in C.g.doors if o.id == i.get("ref")), None)
+        if o is None: continue
+        side = o.left if o.left and o.left.kind != "lift" else o.right; t = CLAD.get(side.style if side else None, 0); n = o.n * (1 if side is o.left else -1)
+        if not t: continue
+        q = F.pick("elevator_door", o.w, o.h, o.t + t, "l")
+        if q: i["id"] = q[1]; hi = A.CAT[q[1]]["wall_fit"]; T = (hi[0] + hi[1]) / 2; c = o.c + n * (o.t / 2 + t - T / 2); i["p"] = [round(float(v), 4) for v in c]
+
+
+def stairs(C, B, L):
+    """a storey of 6.90 m: the two flights of the plan twice, with a landing at half height, or the flights as drawn if there are enough of them"""
+    for d in L.P.get("stairs", []):
+        F = d["flights"]; n = sum(f["risers"] for f in F)
+        if H / n <= MAX_RISE and len(F) > 2: turns = [F[k:k + 2] for k in range(0, len(F), 2)]
+        elif H / n <= MAX_RISE: turns = [F]
+        else: turns = [F] * max(2, round(H / n / .16)); C.g.notes.append(f"stairs {d['id']}: {n} risers in the plan, {n * len(turns)} built ({H / n / len(turns) * 1000:.0f} mm each, {len(turns)} turns)")
+        total = sum(f["risers"] for t in turns for f in t); z = 0.0; r = next((r for r in L.rooms if r.id == d["id"]), None); room = (r.poly if r else Polygon(d["poly"])).buffer(.001)
+        used = [Polygon([*(tuple(p) for p in f["treads"][0]), *(tuple(p) for p in f["treads"][-1][::-1])]).convex_hull for f in F] + ([Polygon(d["landing"])] if d.get("landing") else []) + ([Polygon(d["well"])] if d.get("well") else [])
+        mid = room.difference(unary_union(used).buffer(.02, join_style=2)).buffer(-.12, join_style=2).buffer(.12, join_style=2); mid = max(polys(mid), key=lambda p: p.area, default=Polygon())
+        for k, t in enumerate(turns):
+            h = H * sum(f["risers"] for f in t) / total; q = copy.copy(L); q.h = h; q.P = dict(stairs=[dict(d, flights=t, risers=sum(f["risers"] for f in t))]); b = copy.copy(B); b.L = q; b.core, b.ceil = (Loc(C.core if k == 0 else C.ceil, z=z), Loc(C.ceil, z=z)); interior_core.stairs(b)
+            if d.get("landing"): c = Polygon(d["landing"]); x0, y0, x1, y1 = c.bounds; C.lamp("lamp_linear_120", c.centroid.coords[0], 0 if x1 - x0 > y1 - y0 else 90, z + h * t[0]["risers"] / sum(f["risers"] for f in t) - .205, ref=d["id"])
+            z += h; last = k == len(turns) - 1
+            if not last and not mid.is_empty:
+                B.flat(C.ceil, "terrazzo", mid, z); B.flat(C.ceil, "plaster_white", mid, z - .20, up=False); B.edges(C.ceil, "plaster_white", mid, z - .20, z)
+            if not mid.is_empty: C.lamp("lamp_linear_120", mid.representative_point().coords[0], 0, TOP if last else z - .205, ref=d["id"])
+
+
+def signs(C):
+    """pictograms beside the toilet doors, exit signs above the doors to the stairs"""
+    g = C.g; ID = {"wc_m": "sign_wc_m", "wc_f": "sign_wc_f", "wc_acc": "sign_wc_acc"}
+    for o in g.doors:
+        for r, q in ((o.left, o.right), (o.right, o.left)):
+            if r is None or q is None or r.kind not in ("lobby", "corridor"): continue
+            f = next((f for f in g.faces if f.room is r and any(p[4] is o for p in f.openings)), None)
+            if f is None: continue
+            x = f.x_of(o.c)
+            if q.kind in ID:
+                for s in (1, -1):
+                    c = x + s * (o.w / 2 + .20)
+                    if .1 < c < f.L - .1 and not any(a - .12 < c < b + .12 for a, b, *_ in f.openings): C.add(ID[q.kind], f.P(c, -.001), f.rot + 180, part="signs", ref=o.id); break
+            elif q.kind == "stairs": p = f.P(x, -.55); C.add("exit_sign", p, f.rot, C.ceil_at(p), part="signs", ref=o.id) if C.ceil_at(p) < 3.6 else C.add("exit_sign", f.P(x, -.035), f.rot + 180, o.h + .42, part="signs", ref=o.id)

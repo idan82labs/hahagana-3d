@@ -1,0 +1,80 @@
+[
+ {
+  "item": "plaza: NW and SE edge on the real plot",
+  "what_is_missing": "The renders show a plot about 3 m longer along the Bar-Yehuda side than the surveyed one; no site plan is published",
+  "what_we_assumed": "Building where its cores and columns stand in the 2026 ortho photo, plaza edges trimmed to the surveyed plot edge (NW about 1.6 m, SE about 1.2 m), steps and planters keep their size and move with the edge",
+  "confidence": 0.7
+ },
+ {
+  "item": "rear terrace: depth",
+  "what_is_missing": "The rear balustrade is seen only at eye level, its distance from the NE and N walls is uncertain by about 1.7 m",
+  "what_we_assumed": "Balustrade parallel to the walls, 4.3 m in front of the NE wall, wider at the inner corner around the dining area",
+  "confidence": 0.5
+ },
+ {
+  "item": "ground behind the N wall",
+  "what_is_missing": "Paving, planting and the second small green strip between N wall and rear balustrade are hidden in every picture",
+  "what_we_assumed": "Same pavers as the plaza, three date palms, green strip next to the N wall at y 32.8-34.8",
+  "confidence": 0.4
+ },
+ {
+  "item": "rear road and turning circle",
+  "what_is_missing": "The render draws the rear road 0.2-0.9 m higher than the survey and shows a turning circle where the survey has a teardrop island",
+  "what_we_assumed": "Survey wins for road, kerbs and heights; the lawn slope ends at the surveyed sidewalk",
+  "confidence": 0.7
+ },
+ {
+  "item": "SE side beyond the plaza",
+  "what_is_missing": "The renders cover the neighbouring yard with lawn; the limit of the project is not drawn",
+  "what_we_assumed": "Project ends at the surveyed plot edge",
+  "confidence": 0.6
+ },
+ {
+  "item": "furniture under the striped parasols at the north corner and at the rear cafe",
+  "what_is_missing": "Two tables are covered by parasols, the rear dining group is visible only above the rail",
+  "what_we_assumed": "Same square tables with four chairs as beside them; four to five tables and three dark parasols at the rear",
+  "confidence": 0.5
+ },
+ {
+  "item": "roof: technical zone between core A, pavilion and the N and NE parapets",
+  "what_is_missing": "Not visible in any picture and not in the brochure plans",
+  "what_we_assumed": "Closed off by the 3.8 m high screen wall; content (plant, condensers) free to choose, nothing taller than the screen",
+  "confidence": 0.3
+ },
+ {
+  "item": "roof: tower terrace south of y=15",
+  "what_is_missing": "Hidden behind the 3.75 m high tower screen except for one parasol tip",
+  "what_we_assumed": "Same paving, one parasol at (5.15,8.3), otherwise empty",
+  "confidence": 0.4
+ },
+ {
+  "item": "roof: louvres at the SE end of canopy B",
+  "what_is_missing": "Hidden behind the pavilion roof rim",
+  "what_we_assumed": "Same pitch of 0.711 m and same rule as at the NW end",
+  "confidence": 0.8
+ },
+ {
+  "item": "roof: batten pitch of the timber cladding",
+  "what_is_missing": "Finer than the pictures resolve (under 0.15 m)",
+  "what_we_assumed": "0.12 m as in the brochure picture",
+  "confidence": 0.6
+ },
+ {
+  "item": "roof: festoon lights",
+  "what_is_missing": "Only in the retouched brochure page 5, which fits no single camera; positions good to about 0.7 m",
+  "what_we_assumed": "Three strings, two slim poles 3.3 m high",
+  "confidence": 0.5
+ },
+ {
+  "item": "camera of the street cafe picture",
+  "what_is_missing": "The brochure picture is repainted, lines do not meet one perspective (3.7 px rms, other views 0.1-0.4 px)",
+  "what_we_assumed": "Best single camera through the facade mullions and the corner column",
+  "confidence": 0.6
+ },
+ {
+  "item": "shop transoms at the rear",
+  "what_is_missing": "The rear render draws them 0.28 m lower than the street renders",
+  "what_we_assumed": "Street-side heights all round, so that they meet at the S corner; rear cafe sign moved up with them",
+  "confidence": 0.7
+ }
+]

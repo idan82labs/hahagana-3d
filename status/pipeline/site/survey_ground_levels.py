@@ -20,6 +20,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import survey_ground_data as D
+import survey_ground_place as place                 # may move D, therefore before anything reads it
 from ground_model import SITE, Field, Model
 
 smoothstep = lambda t: (lambda t: t * t * (3 - 2 * t))(np.clip(t, 0, 1))
@@ -62,7 +63,7 @@ def dem_ground():
 
 
 def terrain(yd):
-    x0, y0, h, nx, ny = -400, -420, 5, 177, 173; G = dem_ground(); X, Y = np.meshgrid(D.DEM_X0 + D.DEM_STEP * np.arange(G.shape[1]), D.DEM_Y0 + D.DEM_STEP * np.arange(G.shape[0])); R = box(-110, -115, 190, 150); C = D.CURVES
+    x0, y0, h, nx, ny = -400 - place.S[0], -420 - place.S[1], 5, 177, 173; G = dem_ground(); X, Y = np.meshgrid(D.DEM_X0 + D.DEM_STEP * np.arange(G.shape[1]), D.DEM_Y0 + D.DEM_STEP * np.arange(G.shape[0])); R = box(D.ZONE[0], D.ZONE[2], D.ZONE[1], D.ZONE[3]); C = D.CURVES
     P = [(x, y, z, .3 if not R.contains(Point(x, y)) else .2) for x, y, z in zip(X.ravel(), Y.ravel(), G.ravel())]; P += [(x, y, z, 2 * w) for x, y, z, w in D.SPOTS_TERRAIN]
     add = lambda Q, dz, w: P.extend((x, y, float(street(x, y)) + dz, w) for x, y in Q)
     add(along(C["nout"], 3, 3.2), .10, 2); add(along([(-112, -34), (-90, -28.5), (-75, -25)], 3, 4), .10, 2)                       # NW and NE sidewalks: ground meets the paving
@@ -103,45 +104,68 @@ def verge():
 
 
 def plot(yd):
-    """beds, lawn bank and ramp: membrane between plaza edge, sidewalk and yard (0.5 m grid)"""
-    C = D.CURVES; P = []; edge = np.array(C["plot_edge"]); k = lambda p: int(np.argmin(np.hypot(*(edge - np.array(p)).T))); add = lambda Q, z, w=3: P.extend((x, y, float(zz), w) for (x, y), zz in zip(Q, np.broadcast_to(z, len(Q))))
-    st = lambda Q, d: np.array([float(street(*q)) + d for q in Q])
-    Q = along(edge[:k((-4.6, 32.6)) + 1], .4); add(Q, st(Q, .11)); Q = along(edge[k((2.0, -5.35)):], .4); add(Q, st(Q, .11))
-    Q = along(D.BALUSTRADE, .4); add(Q, -.10); f = np.array(D.FUNNEL); add([(x, D.FRONT_Y) for x in np.arange(3.4, 78.9, .4) if not f[:, 0].min() < x < f[:, 0].max()], -.05); add(along(D.FUNNEL, .3), .0)
-    Q = along([D.FLIGHT_B["foot"][1], (2.886, -3.922)], .2); add(Q, np.linspace(-.98, -.05, len(Q))); add(along(D.SE_WALL, .4), -.05)
-    Q = along(C["plot_se"], .4); add(Q, Field(yd)(Q[:, 0], Q[:, 1]) + .05)
-    return field(-10, -14, .5, plate(-10, -14, .5, 189, 149, P, .3, 1.0))
+    """beds, lawn bank and ramp: membrane between plaza edge, sidewalk and yard (0.5 m grid), guide lines in PLOT["levels"]"""
+    P = []; Y = Field(yd); base = dict(street=street, yard=Y, abs=lambda x, y: 0 * x)
+    for path, kind, v, h in D.PLOT["levels"]:
+        Q = along(path, h); t = np.linspace(0, 1, len(Q)); (k0, k1), (v0, v1) = (a if isinstance(a, tuple) else (a, a) for a in (kind, v)); P += [(x, y, z, 3) for (x, y), z in zip(Q, (1 - t) * (base[k0](*Q.T) + v0) + t * (base[k1](*Q.T) + v1))]
+    x0, y0, nx, ny = D.PLOT["grid"]; return field(x0, y0, .5, plate(x0, y0, .5, nx, ny, P, .3, 1.0))
+
+
+def thin(P, tol=.002):
+    """drop vertices of a polyline (any dimension) that lie within tol of the straight line"""
+    if len(P) < 3: return P
+    a, d = P[0], P[-1] - P[0]; u = np.clip((P[:, :2] - a[:2]) @ d[:2] / max(d[:2] @ d[:2], 1e-12), 0, 1); e = np.abs(P - a - u[:, None] * d).max(1); k = int(e.argmax())
+    return np.r_[thin(P[:k + 1], tol)[:-1], thin(P[k:], tol)] if e[k] > tol else P[[0, -1]]
 
 
 def steps(G, M):
-    """edges between neighbouring surfaces whose tops differ by more than 3 cm (kerbs of the road excepted): [x, y, z low, z high], high side on the left"""
+    """vertical faces between neighbouring surfaces (kerbs excepted, they close their own edge): [x, y, z low, z high], high side on the left"""
+    from shapely import unary_union
     from shapely.ops import linemerge
-    S = G["surfaces"]; g = M.poly; out = []
+    S = G["surfaces"]; g = M.poly; out = []; kerb = unary_union([LineString(c["path"] + c["path"][:1] if c["closed"] else c["path"]).buffer(.03) for c in G["curbs"]])
     for i in range(len(S)):
         for j in M.tree.query(g[i]):
-            if j <= i or S[i]["ref"] == S[j]["ref"]: continue
+            if j <= i or S[i]["ref"] == S[j]["ref"] and S[i]["dz"] == S[j]["dz"] and S[i].get("ramp") == S[j].get("ramp"): continue
             e = g[i].boundary.intersection(g[j].boundary)
-            if e.length < .2: continue
-            e = linemerge([q for q in getattr(e, "geoms", [e]) if q.geom_type == "LineString"]) if e.geom_type != "LineString" else e
+            if S[i]["ref"] == S[j]["ref"] and not e.is_empty: e = e.difference(kerb)
+            e = [q for q in getattr(e, "geoms", [e]) if q.geom_type == "LineString"]
+            if sum(q.length for q in e) < .05: continue
+            e = linemerge(e) if len(e) > 1 else e[0]
             for q in getattr(e, "geoms", [e]):
-                c = np.array(q.coords); s = np.unique(np.r_[np.arange(0, q.length, 1.0), [q.project(Point(p)) for p in c], q.length]); c = np.array([q.interpolate(t).coords[0] for t in s])
-                a, b = M.surface_z(S[i], c[:, 0], c[:, 1]), M.surface_z(S[j], c[:, 0], c[:, 1])
-                if np.abs(a - b).max() < .03: continue
-                hi = i if (a - b).mean() > 0 else j; k = len(c) // 2; m = (c[k - 1] + c[k]) / 2; t = c[k] - c[k - 1]; t /= np.hypot(*t)
-                if not g[hi].buffer(.002).contains(Point(m + .01 * np.array([-t[1], t[0]]))): c, a, b = c[::-1], a[::-1], b[::-1]                         # high side on the left, like the kerbs
-                out.append(dict(low=S[j if hi == i else i]["id"], high=S[hi]["id"], path=np.round(np.c_[c, np.minimum(a, b), np.maximum(a, b)], 3).tolist()))
+                c = np.array(q.coords); s = np.unique(np.round(np.r_[np.arange(0, q.length, 1.0), [q.project(Point(p)) for p in c], q.length], 4)); c = np.array([q.interpolate(t).coords[0] for t in s])
+                a, b = M.surface_z(S[i], c[:, 0], c[:, 1]), M.surface_z(S[j], c[:, 0], c[:, 1]); d = a - b
+                if np.abs(d).max() < .008: continue
+                t = np.diff(c, axis=0); m = (c[1:] + c[:-1]) / 2 + .01 * np.c_[-t[:, 1], t[:, 0]] / np.diff(s)[:, None]; k = np.argsort(-np.diff(s))[:9]                # which side is on the left: vote of the longest pieces
+                left = i if sum(g[i].distance(Point(p)) < g[j].distance(Point(p)) for p in m[k]) * 2 > len(k) else j
+                Q = np.c_[c, a, b]; cut = [k for k in range(1, len(d)) if d[k - 1] * d[k] < 0]                                  # the higher side changes: separate pieces
+                for k in cut[::-1]: u = d[k - 1] / (d[k - 1] - d[k]); Q = np.insert(Q, k, Q[k - 1] + (Q[k] - Q[k - 1]) * u, 0)
+                k = [0, *[n + 1 + v for v, n in enumerate(k - 1 for k in cut)], len(Q) - 1]
+                for u, v in zip(k, k[1:]):
+                    R = Q[u:v + 1]; r = R[:, 2] - R[:, 3]
+                    if np.abs(r).max() < .008: continue
+                    hi = i if r.sum() > 0 else j; R = R if hi == left else R[::-1]
+                    out.append(dict(low=S[j if hi == i else i]["id"], high=S[hi]["id"], path=np.round(thin(np.c_[R[:, :2], R[:, 2:].min(1), R[:, 2:].max(1)]), 3).tolist()))
     return out
 
 
+def table(M):
+    """a few heights for people: top of the paving, metres relative to the plaza"""
+    P = [(f"foot_{f['id']}", [(a + b) / 2 - .15 * u for a, b, u in zip(*f["foot"], f["up"])], "sidewalk at the foot of the steps") for f in M.stairs] + [(i, place.out(p), t) for i, p, t in D.LEVEL_POINTS]
+    return dict(_doc="The height model is data/site/levels.json + pipeline/site/ground_model.py; here only a few points (top of the surface). ASL = above sea level", plaza=0.0, asl0=D.ASL0, asl_datum="EGM2008 (Copernicus DEM)", asl0_sigma=.5,
+                points=[dict(id=i, p=np.round(p, 2).tolist(), z=round(M.top_z(*p), 2), what=t) for i, p, t in P])
+
+
 if __name__ == "__main__":
-    G = json.loads((SITE / "ground.json").read_text()); xs, ys = np.arange(-130, 200.1, 2.5), np.arange(-130, 165.1, 2.5)
+    G = json.loads((SITE / "ground.json").read_text()); sx, sy = place.S; xs, ys = np.arange(-130, 200.1, 2.5), np.arange(-130, 165.1, 2.5)
     F = dict(street=field(-130, -130, 2.5, street(*np.meshgrid(xs, ys)))); F["yard"] = yard(); F["terrain"], F["south"], F["verge"], F["plot"] = terrain(F["yard"]), south(), verge(), plot(F["yard"])
+    for f in F.values(): f["x0"], f["y0"] = round(f["x0"] + sx, 3), round(f["y0"] + sy, 3)                                           # from here on frame B
     T = Field(F["terrain"]); L = dict(fields=F); M = Model(L, G)
-    gx, gy = np.arange(-400, 480.1, 5), np.arange(-420, 440.1, 5); X, Y = np.meshgrid(gx, gy); Z = T(X, Y); m = (X >= -110) & (X <= 190) & (Y >= -115) & (Y <= 150); Z[m] = M.ground_z(X[m], Y[m]); E = np.array(D.ROAD_E); m = (X > 190) & (X < D.BRIDGE["x1"]) & (Y > np.interp(X, E[:, 0], E[:, 1])) & (Y < np.interp(X, E[:, 0], E[:, 2])); Z[m] = D.BRIDGE["z_road"]
+    gx, gy = np.arange(-400, 480.1, 5), np.arange(-420, 440.1, 5); X, Y = np.meshgrid(gx, gy); Z = T(X, Y); a, b, c, d = G["zone"]; m = (X >= a) & (X <= b) & (Y >= c) & (Y <= d); Z[m] = M.ground_z(X[m], Y[m])
+    E = np.array(D.ROAD_E); m = (X > b) & (X < D.BRIDGE["x1"] + sx) & (Y > np.interp(X - sx, E[:, 0], E[:, 1]) + sy) & (Y < np.interp(X - sx, E[:, 0], E[:, 2]) + sy); Z[m] = D.BRIDGE["z_road"]
     L = {"_doc": "Ground heights in metres above the plaza (0.00), frame B. `z` = 5 m grid, rows from south to north, z[j][i] at (x0+i*step, y0+j*step), bilinear in between; road surface on roads, soil elsewhere, sidewalks +0.13 come on top (dz in ground.json). "
-                 "`fields` = exact reference surfaces of the hero zone, see pipeline/site/ground_model.py. The bridge deck of Bar-Yehuda (145.8 < x < 227, z 2.81) is in the grid, the ground below it is fields.terrain.",
+                 f"`fields` = exact reference surfaces of the hero zone, see pipeline/site/ground_model.py. The bridge deck of Bar-Yehuda ({G['bridge']['x0']} < x < {G['bridge']['x1']}, z {D.BRIDGE['z_road']}) is in the grid, the ground below it is fields.terrain.",
          "frame": "B", "asl0": D.ASL0, "asl_datum": "EGM2008 (Copernicus DEM)", "asl0_sigma": .5, "x0": -400, "y0": -420, "step": 5, "nx": len(gx), "ny": len(gy), "z": np.round(Z, 3).tolist(), "fields": F}
-    M = Model(L, G); G["steps"] = steps(G, M)
+    M = Model(L, G); G["steps"] = steps(G, M); G["levels"] = table(M)
     import survey_ground
     survey_ground.write(G)
     # smaller file: the terrain field is only needed around the hero zone

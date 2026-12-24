@@ -3,12 +3,18 @@ name = "rt-wasm"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "WebAssembly bindings of rt-core (single threaded, no file I/O)"
+description = "WebAssembly side of the ray tracer: hierarchies in the layout of the GPU tracer, queries for picking and collision, path tracing for photos"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# The path tracer (`Tracer`, `Bench`). The real-time module is built without it and stays small: tools/build-wasm.sh writes both.
+default = ["photo"]
+photo = []
+
 [dependencies]
 rt-core = { path = "../rt-core", default-features = false }
 glam.workspace = true
+bytemuck.workspace = true
 wasm-bindgen.workspace = true

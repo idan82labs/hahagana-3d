@@ -4,7 +4,7 @@ usage: look.py <set>[:tile[:rough[:#tint[:metal]]]] ... --out x.png [--wall]"""
 import json, sys, warnings; warnings.filterwarnings("ignore")
 from pathlib import Path
 import numpy as np, cv2
-sys.path.insert(0, str(Path(__file__).resolve().parent)); from sources import srgb2lin, lin2srgb
+sys.path.insert(0, str(Path(__file__).resolve().parent)); from texkit import srgb2lin, lin2srgb
 import os
 WORK = Path(os.environ.get("SCRATCH", "/tmp/claude-0/s/725425805060/scratchpad")) / "textures_int/work"
 def agx(x): x = x / (1 + .35 * x); return lin2srgb(np.clip(x, 0, 1))

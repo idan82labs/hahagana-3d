@@ -12,14 +12,14 @@
 
 Data: data/site/levels.json (height fields), data/site/ground.json (areas).  numpy + shapely only.
 """
-import json
+import json, os
 from pathlib import Path
 
 import numpy as np
 from shapely import STRtree, points
 from shapely.geometry import Polygon
 
-SITE = Path(__file__).resolve().parents[2] / "data/site"
+SITE = Path(os.environ.get("GROUND_SITE_DIR") or Path(__file__).resolve().parents[2] / "data/site")
 
 
 class Field:

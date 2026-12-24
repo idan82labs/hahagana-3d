@@ -1,9 +1,9 @@
 // Transient tool panels: section and floor separation, quality with live measurements, photo, share link, location, and the phone's "more" menu.
-import { h } from './dom.js';
+import { h, framed } from './dom.js';
 import { icon } from './icons.js';
 import { heading, range, segmented } from './controls.js';
 import { t, num, nameOf, clock, ltr, dirName } from './i18n.js';
-import { buildLink } from './share.js';
+import { buildCode, buildLink, read, show } from './share.js';
 
 export function sectionPanel(app, S) {
   const { store, data } = app, L = data.levels.filter(l => l.id !== 'L11'), whole = L.length, idx = v => { const i = L.findIndex(l => l.id === v); return i < 0 ? whole : i; };
@@ -22,12 +22,15 @@ export function qualityPanel(app, S) {
   measure(); const id = setInterval(measure, 500); S.add(() => clearInterval(id)); return [list, h('p.hint', null, t('q.hint')), heading(t('q.measured')), wait, dl];
 }
 
-export const saveBlob = (blob, name) => { const a = h('a', { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
 const fileName = app => `STATUS${app.store.get('office') ? `-${app.store.get('office')}` : app.store.get('level') ? `-${app.store.get('level')}` : ''}-${clock(app.store.get('time')).replace(':', '')}.png`;
+/** a picture for the visitor: a file, or, where a page may not start downloads, the picture itself to copy or to save by hand */
+function hand(app, blob) {
+  if (framed) { app.picture = blob; app.act.sheet('picture'); return; } const a = h('a', { href: URL.createObjectURL(blob), download: fileName(app) }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); app.toast(t('photo.saved'));
+}
 /** the picture on the screen; drawn and read back within one task, so the drawing buffer does not have to be preserved */
-export function saveScreen(app) {
-  const { ctx } = app, done = ok => app.toast(t(ok ? 'photo.saved' : 'photo.failed'));
-  try { if (ctx.pipeline?.render) ctx.pipeline.render(0, ctx); else ctx.renderer.render(ctx.scene, ctx.camera); ctx.canvas.toBlob(b => { if (b) saveBlob(b, fileName(app)); done(!!b); }, 'image/png'); } catch (e) { ctx.report?.('ui.save', e); done(false); }
+function saveScreen(app) {
+  const { ctx } = app, fail = e => { if (e) ctx.report?.('ui.save', e); app.toast(t('photo.failed')); };
+  try { if (ctx.pipeline?.render) ctx.pipeline.render(0, ctx); else ctx.renderer.render(ctx.scene, ctx.camera); ctx.canvas.toBlob(b => (b ? hand(app, b) : fail()), 'image/png'); } catch (e) { fail(e); }
 }
 /** progress may be a fraction, a percentage or an object – whatever the tracer publishes */
 function progressOf(p) {
@@ -36,32 +39,37 @@ function progressOf(p) {
 }
 export function photoPanel(app, S) {
   const { store, ctx, ui } = app, can = () => typeof ctx.photo?.start === 'function', body = h('div.stack'), ev = range({ label: t('exposure'), min: -2, max: 2, step: .1, value: store.get('ev') || 0, format: v => ltr(`${v > 0 ? '+' : ''}${num(v, 1)}`), mid: true, oninput: v => store.set({ ev: v }) }); S.on(store, 'ev', v => ev.set(v)); let timer = 0; S.add(() => clearInterval(timer));
-  const quick = () => h('button.btn.line', { type: 'button', 'data-k': 'quick', onclick: () => saveScreen(app) }, icon('download', 18), t('photo.quick'));
+  const quick = () => h('button.btn.line', { type: 'button', 'data-k': 'quick', onclick: () => saveScreen(app) }, icon(framed ? 'camera' : 'download', 18), t('photo.quick'));
   const finish = () => { clearInterval(timer); if (store.get('mode') === 'photo') store.set({ mode: ui.get('photoFrom') || 'orbit' }); };
   async function start() {
     const spp = ui.get('spp'), was = store.get('mode'); ui.set({ photo: 'running', photoAt: performance.now(), photoFrom: was === 'photo' ? 'orbit' : was }); if (was !== 'photo') store.set({ mode: 'photo' });
     try { const r = ctx.photo.start({ spp }); if (r?.then) { await r; if (ui.get('photo') === 'running') ui.set({ photo: 'done' }); } } catch (e) { ctx.report?.('photo', e); app.toast(t('photo.failed')); ui.set({ photo: 'idle' }); finish(); }
   }
   const stop = () => { try { ctx.photo.stop?.(); } catch (e) { ctx.report?.('photo', e); } const f = progressOf(ctx.photo?.progress).f; finish(); ui.set({ photo: f > 0 ? 'done' : 'idle' }); }, fresh = () => { try { ctx.photo.stop?.(); } catch { /* already stopped */ } finish(); ui.set({ photo: 'idle' }); };
-  async function save() { try { const b = await ctx.photo.save?.(); if (b instanceof Blob) saveBlob(b, fileName(app)); app.toast(t('photo.saved')); } catch (e) { ctx.report?.('photo', e); app.toast(t('photo.failed')); } }
+  async function save() { try { const b = await ctx.photo.save?.(); if (b instanceof Blob) hand(app, b); else if (framed) throw new Error('photo.save() gave no picture'); else app.toast(t('photo.saved')); } catch (e) { ctx.report?.('photo', e); app.toast(t('photo.failed')); } }
   function paint() {
     clearInterval(timer); const st = can() ? ui.get('photo') : 'none';
     if (st === 'none') body.replaceChildren(h('p.lead', null, t('photo.none')), ev.el, quick());
     else if (st === 'running') {
       const bar = h('i'), pct = h('b.pct', { dir: 'ltr' }, '0%'), of = h('span'), left = h('span'), step = () => { const q = progressOf(ctx.photo.progress), sec = (performance.now() - ui.get('photoAt')) / 1000, rest = q.f > .02 ? sec / q.f - sec : 0; bar.style.width = `${(q.f * 100).toFixed(1)}%`; pct.textContent = `${Math.floor(q.f * 100)}%`; of.textContent = q.b ? t('photo.of', { a: num(q.a), b: num(q.b) }) : ''; left.textContent = rest > 1 ? t('photo.left', { t: rest > 90 ? t('photo.min', { n: Math.round(rest / 60) }) : t('photo.sec', { n: Math.round(rest) }) }) : ''; box.setAttribute('aria-valuenow', Math.round(q.f * 100)); if (q.f >= 1) { finish(); ui.set({ photo: 'done' }); } }, box = h('div.prog', { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': t('photo.running') }, bar);
       body.replaceChildren(h('div.ph-run', null, pct, h('p', null, t('photo.running'), of, left)), box, h('div.acts', null, h('button.btn.line', { type: 'button', 'data-k': 'pstop', onclick: stop }, icon('stop', 18), t('photo.stop')))); step(); timer = setInterval(step, 250);
-    } else if (st === 'done') body.replaceChildren(h('p.lead', null, t('photo.done')), h('div.acts', null, h('button.btn', { type: 'button', 'data-k': 'psave', onclick: save }, icon('download', 18), t('photo.save')), h('button.btn.line', { type: 'button', 'data-k': 'pnew', onclick: fresh }, t('photo.again'))));
+    } else if (st === 'done') body.replaceChildren(h('p.lead', null, t('photo.done')), h('div.acts', null, h('button.btn', { type: 'button', 'data-k': 'psave', onclick: save }, icon(framed ? 'expand' : 'download', 18), t(framed ? 'photo.open' : 'photo.save')), h('button.btn.line', { type: 'button', 'data-k': 'pnew', onclick: fresh }, t('photo.again'))));
     else { const q = segmented({ label: t('photo.samples'), options: [64, 256, 1024].map(v => ({ id: v, label: num(v) })), value: ui.get('spp'), onpick: v => ui.set({ spp: v }), cls: 'wide' }); const off = ui.on('spp', q.set); S.add(off); body.replaceChildren(h('p.lead', null, t('photo.intro')), h('div', null, h('p.lab', null, t('photo.samples')), q.el), ev.el, h('div.acts', null, h('button.btn', { type: 'button', 'data-k': 'pstart', onclick: start }, icon('camera', 18), t('photo.start')), quick())); }
   }
   S.on(ui, 'photo', paint); paint(); return [body];
 }
 
+/** a link, or a short code where the page has no address of its own; and a field for a code (or a link) that somebody sent */
 export function sharePanel(app, S) {
-  const { store, act } = app, box = h('input.link', { type: 'text', readonly: true, dir: 'ltr', 'aria-label': t('share.link'), 'data-k': 'link', onfocus: e => e.target.select() }), inc = h('ul.inc.col');
-  const paint = () => { box.value = buildLink(app); const s = store.get(), o = app.data.byId.get(s.office), fits = act.counts(); inc.replaceChildren(...[t('share.view', { dir: dirName(app.cam.bearing()) }), clock(s.time), o ? `${t('office', { no: o.no })}, ${nameOf(app.data.level(o.level))}` : s.level && nameOf(app.data.level(s.level)), fits && fits, s.weather !== 'clear' && t(`weather.${s.weather}`), s.lights !== 'auto' && `${t('lights')}: ${t(`lights.${s.lights}`)}`].filter(Boolean).map(x => h('li', null, x))); };
+  const { store, act } = app, kind = framed ? 'code' : 'link', box = h('input.link', { type: 'text', readonly: true, dir: 'ltr', 'aria-label': t(`share.${kind}`), 'data-k': 'link', onfocus: e => e.target.select() }), inc = h('ul.inc.col'), parcel = () => ({ title: 'STATUS Business House', [framed ? 'text' : 'url']: box.value });
+  const paint = () => { box.value = (framed ? buildCode : buildLink)(app); const s = store.get(), o = app.data.byId.get(s.office), fits = act.counts(); inc.replaceChildren(...[t('share.view', { dir: dirName(app.cam.bearing()) }), clock(s.time), o ? `${t('office', { no: o.no })}, ${nameOf(app.data.level(o.level))}` : s.level && nameOf(app.data.level(s.level)), fits && fits, s.weather !== 'clear' && t(`weather.${s.weather}`), s.lights !== 'auto' && `${t('lights')}: ${t(`lights.${s.lights}`)}`].filter(Boolean).map(x => h('li', null, x))); };
   let raf = 0; S.on(store, '*', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); }); S.add(() => cancelAnimationFrame(raf)); paint();
-  const copy = async () => { paint(); try { await navigator.clipboard.writeText(box.value); app.toast(t('share.copied')); } catch { box.focus(); box.select(); app.toast(t(document.execCommand?.('copy') ? 'share.copied' : 'share.manual')); } };
-  return [h('p.lead', null, t('share.intro')), box, h('div.acts', null, h('button.btn', { type: 'button', 'data-k': 'copy', onclick: copy }, icon('link', 18), t('share.copy')), typeof navigator.share === 'function' && h('button.btn.line', { type: 'button', 'data-k': 'send', onclick: () => { paint(); navigator.share({ title: 'STATUS Business House', url: box.value }).catch(() => {}); } }, icon('share', 18), t('share.send'))), heading(t('share.includes')), inc];
+  const copy = async () => { paint(); const ok = t(`share.copied.${kind}`); try { await navigator.clipboard.writeText(box.value); app.toast(ok); } catch { box.focus(); box.select(); app.toast(document.execCommand?.('copy') ? ok : t('share.manual')); } };
+  const bad = h('p.bad', { id: 'badcode', role: 'alert' }), field = h('input.link.in', { type: 'text', dir: 'ltr', placeholder: 'STATUS-…', 'aria-label': t('share.paste'), 'aria-describedby': 'badcode', 'data-k': 'paste', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const open = () => { const v = read(app, field.value); if (!v) { field.setAttribute('aria-invalid', 'true'); bad.textContent = t('share.bad'); field.focus(); return; } const was = show(app, v); app.toast(t('share.opened'), { label: t('undo'), run: () => show(app, was) }); };
+  field.addEventListener('input', e => { field.removeAttribute('aria-invalid'); bad.textContent = ''; if (e.inputType === 'insertFromPaste' && read(app, field.value)) open(); }); field.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
+  return [h('p.lead', null, t(`share.intro.${kind}`)), box, h('div.acts', null, h('button.btn', { type: 'button', 'data-k': 'copy', onclick: copy }, icon('link', 18), t(`share.copy.${kind}`)), typeof navigator.share === 'function' && (!framed || navigator.canShare?.(parcel())) && h('button.btn.line', { type: 'button', 'data-k': 'send', onclick: () => { paint(); navigator.share(parcel()).catch(() => {}); } }, icon('share', 18), t('share.send'))),
+    heading(t('share.includes')), inc, h('details.got', { open: framed }, h('summary', null, t('share.got')), h('div.duo', null, field, h('button.btn.line', { type: 'button', 'data-k': 'opencode', onclick: open }, t('share.open'))), bad)];
 }
 
 // minutes by car and building facts as published by the developer
@@ -70,7 +78,7 @@ export function placePanel(app) {
   const floors = app.data.levels.filter(l => /^L(0[1-9]|10)$/.test(l.id)).length; return [
     h('p.lead', null, t('place.where')), heading(t('place.drive')), h('ul.drive', null, ...DRIVE.map(([k, m]) => h('li', { 'aria-label': `${t(`place.${k}`)}, ${t('place.min', { n: m })}` }, h('b', { dir: 'ltr' }, String(m)), h('span', null, t(`place.${k}`)), h('i', { style: { width: `${m * 10}%` } })))), h('p.hint', null, t('place.note')),
     heading(t('place.building')), h('dl.cells.two', null, h('div', null, h('dt', null, t('place.f1')), h('dd', { dir: 'ltr' }, num(GROSS))), h('div', null, h('dt', null, t('place.f2')), h('dd', { dir: 'ltr' }, String(floors)))), h('ul.inc.col', null, ...[1, 2, 3, 4].map(i => h('li', null, t(`place.b${i}`)))),
-    h('a.btn.line', { href: SITE, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${t('place.site')} (${t('place.newTab')})` }, t('place.site'), icon('out', 16)),
+    h('a.btn.line', { href: SITE, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${t('place.site')} (${t('place.newTab')})` }, framed ? ltr(new URL(SITE).host) : t('place.site'), icon('out', 16)), // in a frame the link may be dead: then at least the address can be read
   ];
 }
 

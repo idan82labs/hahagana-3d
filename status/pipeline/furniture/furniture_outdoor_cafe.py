@@ -87,7 +87,7 @@ def cafe_table_sq(q):
             g.add(loft([sec(s, w, h) for s, w, h in ((-.235, .030, .008), (-.05, .042, .030), (.05, .042, .030), (.235, .030, .008))], STEEL, caps=True, ang=30, wmode="area").rz(a))
         if q == 0:
             for a in range(4): b = math.radians(45 + 90 * a); g.add(screw((.215 * math.cos(b), .215 * math.sin(b), zt - .0088), (0, 0, -1), .005, "steel_brushed", q))
-    g.add(lathe([(col, .055), (col, .690)] if q else [(.041, .040), (.041, .072), (.0375, .078), (col, .083), (col, .668), (.036, .674), (.039, .682), (.039, .694)], STEEL, seg=S(q, 24, 12, 5)))
+    g.add(lathe([(col, .055), (col, .690)] if q else [(0, .040), (.041, .040), (.041, .072), (.0375, .078), (col, .083), (col, .668), (.036, .674), (.039, .682), (.039, .694)], STEEL, seg=S(q, 24, 12, 5)))
     # four-arm cast base with a rounded back and lifted belly
     def arm(s, w, h, z0, n):
         if q == 2: return np.array([(s, -w / 2, z0), (s, w / 2, z0), (s, w * .3, z0 + h), (s, -w * .3, z0 + h)])
@@ -96,7 +96,7 @@ def cafe_table_sq(q):
     for a in range(4):
         g.add(loft([arm(*p, S(q, 9, 5, 2)) for p in prof], STEEL, caps=True, ang=50).rz(45 + 90 * a))
         if q < 2: b = math.radians(45 + 90 * a); g.add(lathe([(0, 0), (.013, 0), (.0155, .002), (.0145, .0085), (0, .0085)], "plastic_black", seg=S(q, 10, 5, 4)).move(.274 * math.cos(b), .274 * math.sin(b), 0))
-    if q == 0: g.add(lathe([(.060, .010), (.060, .040), (.054, .056), (.042, .066), (.036, .068)], STEEL, seg=28))
+    if q == 0: g.add(lathe([(0, .010), (.060, .010), (.060, .040), (.054, .056), (.042, .066), (.036, .068)], STEEL, seg=28))
     return g
 
 

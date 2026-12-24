@@ -28,7 +28,7 @@ def saturate(c, s): l = lum(c)[..., None]; return np.maximum(0, l + (c - l) * s)
 
 class Kit:
     def __init__(self, name, tile, n=1024):
-        self.name, self.tile, self.n, self.px = name, tile, n, tile / n
+        n = int(os.environ.get("TEXRES", n)); self.name, self.tile, self.n, self.px = name, tile, n, tile / n        # TEXRES=1024 for quick drafts
         self.r = np.random.default_rng(zlib.crc32(name.encode())); i = np.arange(n, dtype=f32) + .5
         self.x, self.y = np.meshgrid(i * self.px, (n - i) * self.px)      # metres; y grows upwards (picture top = max y)
         f = np.fft.fftfreq(n) * n; self.fx, self.fy = np.meshgrid(np.fft.rfftfreq(n) * n, f); self.fr = np.hypot(self.fx, self.fy)
@@ -73,9 +73,10 @@ class Kit:
         L = np.maximum(np.linalg.norm(v, axis=2), 1e-9); return (L / 2 - (m * v).sum(2) / L).astype(f32)
 
     # ---- laying patterns: (unit id, local x, local y from the unit centre, distance to the unit edge in m)
-    def bond(self, L, W, shift=.5, joint=.004):
-        nr, nc = round(self.tile / W), round(self.tile / L); j = np.floor(self.y / W).astype(int); o = np.mod(j * shift, 1) * L; i = np.floor((self.x + o) / L).astype(int)
-        u = (self.x + o - (i + .5) * L).astype(f32); v = (self.y - (j + .5) * W).astype(f32); return (j % nr) * nc + i % nc, u, v, np.minimum(L / 2 - np.abs(u), W / 2 - np.abs(v)) - joint / 2
+    def bond(self, L, W, shift=.5, joint=.004, upright=False):
+        """running bond of L x W units, long side along x (along y when upright): id, position in the unit along / across, distance to the edge"""
+        X, Y = (self.y, self.x) if upright else (self.x, self.y); nr, nc = round(self.tile / W), round(self.tile / L); j = np.floor(Y / W).astype(int); o = np.mod(j * shift, 1) * L; i = np.floor((X + o) / L).astype(int)
+        u = (X + o - (i + .5) * L).astype(f32); v = (Y - (j + .5) * W).astype(f32); return (j % nr) * nc + i % nc, u, v, np.minimum(L / 2 - np.abs(u), W / 2 - np.abs(v)) - joint / 2
     def herringbone(self, a, joint=.003):
         """90 degree herringbone of a x 2a units; tile must be a multiple of 4a"""
         n = round(self.tile / a); i = np.floor(self.x / a).astype(int); j = np.floor(self.y / a).astype(int); m = (i - j) % 4; H = m < 2
@@ -132,15 +133,21 @@ def fit(a, mean, contrast=1.0, lo=.0, hi=1.0):
     mean = np.asarray(mean, f32); m = a.reshape(-1, 3).mean(0); l = np.log(np.maximum(a / m, 1e-3)) * contrast; r = np.exp(l); r *= mean / np.maximum(r.reshape(-1, 3).mean(0), 1e-6); return np.clip(r, lo, hi).astype(f32)
 
 
-def finish(name, albedo, rough, h=None, px=None, normal=None, ao=None, height=None, r0=None, soft=None, rdo=None, relief=None, encode=None, own=True, **q):
+def whiten(c, top=.92):
+    """split an albedo into neutral, bright modulation x mean colour (goes to `color`): the 5-bit block colours of ETC1S then neither band nor tint smooth surfaces.
+    Sets with very different hues (red paint over concrete) stay as they are. Returns (texture, colour factor)"""
+    m = c.reshape(-1, 3).mean(0); w = c / m; k = min(.85, top / float(np.percentile(w[::2, ::2], 99.8))); return (np.clip(w * k, 0, top), m / k) if k >= m.max() else (c, np.ones(3, f32))
+
+
+def finish(name, albedo, rough, h=None, px=None, normal=None, ao=None, height=None, r0=None, soft=None, rdo=None, q=None, relief=None, encode=None, own=True, noisy=None, white=True, **kw):
     """albedo linear, rough absolute, h metres (or a ready normal map). Writes drafts (PNG) and, unless DRAFT=1, the KTX2 files; stats.json feeds materials.py"""
     d = OUT / name; d.mkdir(parents=True, exist_ok=True)
-    soft = (.65 if own else .85) if soft is None else soft; rdo = (2.5 if own else 6.0) if rdo is None else rdo
+    noisy = not own if noisy is None else noisy; soft = (1.0 if noisy else .65) if soft is None else soft; rdo = (10 if noisy else 3) if rdo is None else rdo; q = q or ((205, 130) if noisy else (225, 155))      # noise hides coding errors
     if height is None: height = rng01(h, .1, 99.9) if h is not None else np.full(rough.shape, .5, f32)
     if relief is None: relief = float(np.percentile(h, 99.9) - np.percentile(h, .1)) if h is not None else 0
-    albedo = np.clip(albedo, .008, .9); r0 = float(r0 or np.clip(rough, 0, 1).mean()); L = mips(albedo, normal, np.ones_like(rough) if ao is None else ao, rough, height, r0, soft=soft, **q)
+    albedo = np.clip(albedo, .008, .9); albedo, tint = whiten(albedo) if white else (albedo, np.ones(3, f32)); r0 = float(r0 or np.clip(rough, 0, 1).mean()); L = mips(albedo, normal, np.ones_like(rough) if ao is None else ao, rough, height, r0, soft=soft, **kw)
     for k, a in zip(("albedo", "normal", "arh"), (lin2srgb(L[0][0]), L[0][1] * .5 + .5, L[0][2])): cv2.imwrite(str(d / f"{k}.png"), np.round(a * 255).astype(np.uint8)[..., ::-1])
-    s = dict(mean=[round(float(x), 4) for x in albedo.reshape(-1, 3).mean(0)], rough=round(r0, 3), relief=round(relief, 5), own=own); (d / "stats.json").write_text(json.dumps(s))
+    s = dict(mean=[round(float(x), 4) for x in albedo.reshape(-1, 3).mean(0)], tint=[round(float(x), 4) for x in tint], rough=round(r0, 3), relief=round(relief, 5), own=own); (d / "stats.json").write_text(json.dumps(s))
     if encode is None: encode = not os.environ.get("DRAFT")
-    if encode: s["bytes"] = encode_set(name, L, rdo=rdo); (d / "stats.json").write_text(json.dumps(s))
+    if encode: s["bytes"] = encode_set(name, L, q=q, rdo=rdo); (d / "stats.json").write_text(json.dumps(s))
     print(name, s, flush=True)

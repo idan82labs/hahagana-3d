@@ -29,22 +29,24 @@ export class Planner {
     return best;
   }
 
-  /** the best window bay to pass through from a point indoors → {q, n, d} (q on the façade, n outwards) */
-  portal(L, x, y, az = null, reach = 11) {
-    const out = L.outline, lines = L.plan.facade?.length ? L.plan.facade.filter(f => f.a && f.b) : out.map((p, i) => ({ a: p, b: out[(i + 1) % out.length], kind: 'curtain' })); let best = null, bs = Infinity;
+  /** window bays to pass through from a point indoors, best first → [{q, n, d}] (q on the façade, n outwards); from a balcony or terrace: over its edge */
+  portals(L, x, y, az = null, reach = 11, max = 3) {
+    const open = !pip(L.outline, x, y) && pip(L.edge, x, y), out = open ? L.edge : L.outline, lines = !open && L.plan.facade?.length ? L.plan.facade.filter(f => f.a && f.b) : out.map((p, i) => ({ a: p, b: out[(i + 1) % out.length], kind: 'curtain' })), all = [];
     for (const f of lines) {
       const ex = f.b[0] - f.a[0], ey = f.b[1] - f.a[1], l = Math.hypot(ex, ey); if (l < 1) continue; const u = [ex / l, ey / l], s0 = segT(...f.a, ...f.b, x, y) * l; let n = [u[1], -u[0]]; if (pip(out, f.a[0] + ex / 2 + n[0] * .4, f.a[1] + ey / 2 + n[1] * .4)) n = [-n[0], -n[1]];
-      const st = f.stations || [], bays = f.windows?.length ? f.windows.map(v => (v.s0 + v.s1) / 2) : st.length > 2 ? st.slice(1).map((s, i) => (s + st[i]) / 2) : [clamp(s0, .7, l - .7)];
+      const st = f.stations || [], bays = f.windows?.length ? f.windows.map(v => (v.s0 + v.s1) / 2) : st.length > 2 ? st.slice(1).map((s, i) => (s + st[i]) / 2) : l > 1.5 ? [0, -1.6, 1.6].map(d => clamp(s0 + d, .7, l - .7)) : [];
       for (const s of bays) {
-        if (Math.abs(s - s0) > 5) continue; const q = [f.a[0] + u[0] * s, f.a[1] + u[1] * s], d = Math.hypot(q[0] - x, q[1] - y); if (d > reach) continue;
+        if (Math.abs(s - s0) > 5) continue; const q = [f.a[0] + u[0] * s, f.a[1] + u[1] * s], d = Math.hypot(q[0] - x, q[1] - y); if (d > reach || !pip(out, q[0] - n[0] * .6, q[1] - n[1] * .6)) continue; // (not the open screen in front of a balcony)
         if (L.blocked(x, y, q[0] - n[0] * .35, q[1] - n[1] * .35, ['wall', 'solid', 'furn'], true)) continue;
-        const turn = az === null ? 0 : (1 - (Math.cos(az) * n[0] + Math.sin(az) * n[1])) * 5, c = d + Math.abs(s - s0) * .8 + turn; if (c < bs) { bs = c; best = { q, n, d, f }; }
+        const turn = az === null ? 0 : (1 - (Math.cos(az) * n[0] + Math.sin(az) * n[1])) * 5, out4 = this.w.sd2(q[0] + n[0] * 4.5, q[1] + n[1] * 4.5), c = d + Math.abs(s - s0) * .8 + turn + Math.max(0, 4 - out4) * 3; // rather not beside a wing, a balcony or a screen
+        all.push({ q, n, d, f, c });
       }
     }
-    return best;
+    all.sort((p, q) => p.c - q.c); const pick = []; for (const p of all) if (pick.length < max && pick.every(k => len3([...k.q, 0], [...p.q, 0]) > 2.4)) pick.push(p); return pick;
   }
+  portal(L, x, y, az = null, reach = 11) { return this.portals(L, x, y, az, reach, 1)[0] || null; }
   /** hover point outside a portal with room to manoeuvre */
-  _hover(p, dist = M) { for (let d = dist; d > 2.5; d -= 1) { const h = [p.q[0] + p.n[0] * d, p.q[1] + p.n[1] * d]; if (this.w.sd2(...h) > Math.min(d, 7) * .8) return h; } return [p.q[0] + p.n[0] * 3, p.q[1] + p.n[1] * 3]; }
+  _hover(p, dist = M) { let best = null, bs = -1; for (let d = dist; d > 2.5; d -= 1) { const h = [p.q[0] + p.n[0] * d, p.q[1] + p.n[1] * d], c = this.w.sd2(...h); if (c > Math.min(d, 7) * .8) return h; if (c > bs) { bs = c; best = h; } } return best || [p.q[0] + p.n[0] * 3, p.q[1] + p.n[1] * 3]; }
 
   /**
    * Track between two views. a/b: {x,y,z,az,el,fov, focus:[x,y,z]} ; open = level id whose ceiling is cut away.
@@ -61,11 +63,15 @@ export class Planner {
       }
     }
     if (!rows) {
-      let s = this._exit(la, A, a, open), e = this._exit(lb, B, b, open); if (!s || !e) return null; const lift = s.portal && e.portal && s.portal.n[0] * e.portal.n[0] + s.portal.n[1] * e.portal.n[1] > .92 && Math.hypot(a.x - b.x, a.y - b.y) < 16;
-      if (lift) { s = this._exit(la, A, a, open, 3.4); e = this._exit(lb, B, b, open, 3.4); } // same façade, other storey: glide out, up and in again without turning away from the view
-      const mid = lift ? [s.out, e.out] : this.outdoor(s.out, e.out, { top: vt, spin }); rows = [...s.rows, ...mid.slice(1, -1), ...e.rows.reverse()];
-      const cum = [0]; for (let i = 1; i < rows.length; i++) cum.push(cum[i - 1] + len3(rows[i - 1], rows[i])); if (cum[cum.length - 1] < .05) rows = [rows[0], rows[0].slice(), rows[rows.length - 1]];
-      rows = resample(rows, clamp(cum[cum.length - 1] / 160, .15, 1.2)); this._round(rows, s, e); if (lift) rows.forEach((r, i) => { const t = smooth(0, 1, i / (rows.length - 1)); r[3] = a.az + wrap(b.az - a.az) * t; r[4] = lerp(a.el, b.el, t); }); else this._angles(rows, a, b, s, e);
+      const X = this._exits(la, A, a, open), Y = this._exits(lb, B, b, open); let s, e, lift = false;
+      for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [0, 2], [2, 1], [1, 2], [2, 2]]) {
+        s = X[i]; e = Y[j]; if (!s || !e) continue; lift = !!(s.portal && e.portal) && s.portal.n[0] * e.portal.n[0] + s.portal.n[1] * e.portal.n[1] > .92 && Math.hypot(a.x - b.x, a.y - b.y) < 16;
+        if (lift) { s = this._through(A, a, s.portal, 3.4); e = this._through(B, b, e.portal, 3.4); } // same façade, other storey: glide out, up and in again without turning away from the view
+        const mid = lift ? [s.out, e.out] : this.outdoor(s.out, e.out, { top: vt, spin }); rows = [...s.rows, ...mid.slice(1, -1), ...[...e.rows].reverse()];
+        const cum = [0]; for (let i = 1; i < rows.length; i++) cum.push(cum[i - 1] + len3(rows[i - 1], rows[i])); if (cum[cum.length - 1] < .05) rows = [rows[0], rows[0].slice(), rows[rows.length - 1]];
+        rows = resample(rows, clamp(cum[cum.length - 1] / 160, .15, 1.2)); this._round(rows, s, e, vt); this._hop(rows); if (this._clear(rows, s, e, vt)) break; rows = null;
+      }
+      if (!rows) return null; if (lift) rows.forEach((r, i) => { const t = smooth(0, 1, i / (rows.length - 1)); r[3] = a.az + wrap(b.az - a.az) * t; r[4] = lerp(a.el, b.el, t); }); else this._angles(rows, a, b, s, e);
     }
     // comfortable speed: slow near surfaces, fast in the open; long journeys speed up the straight parts, not the turns
     const base = r => { const g = w.inside(r[0], r[1], r[2]); if (g) return indoor ? 7 : 3.4; const d = Math.min(w.sd3(r[0], r[1], r[2], vt) + 5, Math.max(r[2], 0) * 1.6 + 20); return clamp(.95 * d, 4, 110); };
@@ -73,17 +79,37 @@ export class Planner {
     for (let j = 0; j < 4; j++) { const m = new Map(rows.map((r, i) => [r, V[i] * k])); track = new Track(rows, { speed: r => m.get(r), turn: (indoor ? 120 : 115) * D2R }); T = track.length * 1.45 + .35; if (!j) want = T > cap ? cap + (T - cap) * .3 : T; if (T <= want * 1.02 || k >= kMax) break; k = Math.min(kMax, k * T / want); }
     return { track, dur: dur || clamp(T, .9, 8), indoor, inA: A, inB: B };
   }
-  /** rows from a view to the open air: outside = itself; roof / open floor = straight up; indoors = through a bay */
-  _exit(L, def, v, open, dist) {
-    const p = [v.x, v.y, v.z]; if (!def) return { rows: [p], out: p, view: v };
-    if (def.id === 'L11' || (def.id === open && !dist)) { const h = def.id === 'L11' ? this.w.top + 4 : def.ffl + 9; return { rows: [p, [v.x, v.y, h]], out: [v.x, v.y, h], up: true, view: v }; }
-    const q = L && this.portal(L, v.x, v.y, v.az); if (!q) return null; const z = def.ffl + EYE, h = this._hover(q, dist), i = [q.q[0] - q.n[0] * .7, q.q[1] - q.n[1] * .7], o = [q.q[0] + q.n[0] * 2, q.q[1] + q.n[1] * 2];
+  /** ways from a view to the open air, best first: outside = itself; roof / open floor = straight up; indoors = through a bay */
+  _exits(L, def, v, open) {
+    const p = [v.x, v.y, v.z]; if (!def) return [{ rows: [p], out: p, view: v }];
+    if (def.id === 'L11' || def.id === open) { const h = def.id === 'L11' ? this.w.top + 4 : def.ffl + 9; return [{ rows: [p, [v.x, v.y, h]], out: [v.x, v.y, h], up: true, view: v }]; }
+    return L ? this.portals(L, v.x, v.y, v.az).map(q => this._through(def, v, q)) : [];
+  }
+  _through(def, v, q, dist) {
+    const p = [v.x, v.y, v.z], z = def.ffl + EYE, h = this._hover(q, dist), i = [q.q[0] - q.n[0] * .7, q.q[1] - q.n[1] * .7], o = [q.q[0] + q.n[0] * 2, q.q[1] + q.n[1] * 2];
     return { rows: [p, [...i, z], [...o, z], [...h, z + .5]], out: [...h, z + .5], portal: q, view: v };
   }
+  /** between its passages a track must not touch the building */
+  _clear(rows, s, e, top) {
+    const w = this.w, past = (x, r) => (x.portal ? (r[0] - x.portal.q[0]) * x.portal.n[0] + (r[1] - x.portal.q[1]) * x.portal.n[1] > 1.2 : !x.up || r[2] > top + .35); let i = 0, j = rows.length - 1; while (i < j && !past(s, rows[i])) i++; while (j > i && !past(e, rows[j])) j--;
+    const min = Math.min(.35, w.sd3(...rows[i].slice(0, 3), top) - .02, w.sd3(...rows[j].slice(0, 3), top) - .02);
+    for (let k = i + 1; k <= j; k++) { const p = rows[k - 1], q = rows[k], n = Math.ceil(len3(p, q) / .3) || 1; for (let m = 1; m <= n; m++) { const t = m / n; if (w.sd3(lerp(p[0], q[0], t), lerp(p[1], q[1], t), lerp(p[2], q[2], t), top) < min) return false; } } return true;
+  }
   /** soften the joints, but keep the passage through a bay straight and everything clear of the building */
-  _round(rows, s, e) {
+  _round(rows, s, e, top = this.w.top) {
     const w = this.w, keep = rows.map(r => { const near = (x) => x.portal && Math.abs((r[0] - x.portal.q[0]) * -x.portal.n[1] + (r[1] - x.portal.q[1]) * x.portal.n[0]) < .6 && Math.abs((r[0] - x.portal.q[0]) * x.portal.n[0] + (r[1] - x.portal.q[1]) * x.portal.n[1]) < 2.1 && Math.abs(r[2] - x.view.z) < 1.5; return near(s) || near(e) || (w.inside(r[0], r[1], r[2]) && !s.up && !e.up); });
-    for (let k = 0; k < 90; k++) for (let i = 1; i < rows.length - 1; i++) { if (keep[i]) continue; const r = rows[i], p = rows[i - 1], q = rows[i + 1]; for (let d = 0; d < 3; d++) r[d] += .45 * ((p[d] + q[d]) / 2 - r[d]); }
+    const free = rows.map(r => w.sd3(r[0], r[1], r[2], top)), min = free.map(d => Math.min(d, 2.2)); // no point comes closer than this; `free` = a lower bound that saves most of the distance queries
+    for (let k = 0; k < 90; k++) for (let i = 1; i < rows.length - 1; i++) {
+      if (keep[i]) continue; const r = rows[i], p = rows[i - 1], q = rows[i + 1], n = [0, 1, 2].map(d => r[d] + .45 * ((p[d] + q[d]) / 2 - r[d])), l = len3(n, r);
+      if (free[i] - l < min[i]) { const c = w.sd3(n[0], n[1], n[2], top); if (c < min[i] - 1e-6) continue; free[i] = c; } else free[i] -= l; r[0] = n[0]; r[1] = n[1]; r[2] = n[2];
+    }
+  }
+  /** … and over the neighbours: rise early, stay up, come down late; both ends stay where they are */
+  _hop(rows) {
+    const w = this.w, n = rows.length; if (!w.near || n < 4) return; const S = [0]; for (let i = 1; i < n; i++) S.push(S[i - 1] + Math.hypot(rows[i][0] - rows[i - 1][0], rows[i][1] - rows[i - 1][1])); const L = S[n - 1];
+    const up = rows.map((r, i) => { if (r[2] > 40) return 0; const h = w.near.over(r[0], r[1]); return h > .3 ? clamp(w.ground(r[0], r[1]) + h - r[2], 0, .8 * Math.min(S[i], L - S[i])) : 0; }); if (!up.some(Boolean)) return;
+    for (let i = 1; i < n; i++) up[i] = Math.max(up[i], up[i - 1] - .5 * (S[i] - S[i - 1])); for (let i = n - 2; i >= 0; i--) up[i] = Math.max(up[i], up[i + 1] - .5 * (S[i + 1] - S[i])); up[0] = up[n - 1] = 0;
+    for (let k = 0; k < 24; k++) { let a = up[0]; for (let i = 1; i < n - 1; i++) { const v = up[i]; up[i] = v + .5 * ((a + up[i + 1]) / 2 - v); a = v; } } rows.forEach((r, i) => { r[2] += up[i]; });
   }
   /** the start view's direction law fades into the end view's law; indoors the camera looks through the bay, then turns to its final view */
   _angles(rows, a, b, s, e) {

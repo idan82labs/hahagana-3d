@@ -9,6 +9,8 @@ const GRAD = {
   dusk: 'linear-gradient(#22406f 0%, #5d6f9d 34%, #d99a72 58%, #8a5f4d 66%, #2b2a2e 78%, #1b1c22 100%)', night: 'linear-gradient(#070b16 0%, #101a31 60%, #1b1c22 76%, #0c0d11 100%)',
   day: 'linear-gradient(#8fb9e6 0%, #cfe2f3 44%, #f6f3ea 60%, #d9d5c9 70%, #b9b4a6 100%)', white: '#fff',
 };
+/** draws bands of sky and street, so that a saved picture shows something */
+const BANDS = `export const create = ctx => ({ render() { const g = ctx.renderer.getContext(), W = g.drawingBufferWidth, H = g.drawingBufferHeight; g.bindFramebuffer(g.FRAMEBUFFER, null); g.enable(g.SCISSOR_TEST); [[.13,.25,.44],[.25,.33,.56],[.46,.46,.62],[.74,.54,.5],[.85,.6,.45],[.42,.3,.26],[.17,.16,.18],[.11,.11,.13]].forEach((c, i) => { g.scissor(0, H - Math.round(H * (i + 1) / 8), W, Math.ceil(H / 8) + 1); g.clearColor(...c, 1); g.clear(g.COLOR_BUFFER_BIT); }); g.disable(g.SCISSOR_TEST); ctx.renderer.resetState(); } });`;
 const STUB = /\/src\/(render\/(pipeline|materials|sky|instancer)|rt\/(index|photo)|world\/\w+)\.js/;
 
 export async function session({ real = false } = {}) {
@@ -27,5 +29,16 @@ export async function session({ real = false } = {}) {
       app: async (fn, arg) => { const r = await page.evaluate(fn, arg); await page.evaluate(async () => { const c = window.__STATUS; for (let i = 0; i < 3; i++) { await new Promise(q => setTimeout(q, 40)); if (c.deterministic) c.ui.update(.6); } }); return r; }, errors, done: () => context.close(),
     });
   }
-  return { open, errors, base, close: async () => { await browser.close(); server.close(); } };
+  /** the app inside another page, without an address of its own. strict: opaque origin, where storage throws and the clipboard is closed; downloads,
+   *  new windows and dialogs are forbidden in both. Returns { page, frame } */
+  async function framed({ w = 1440, h = 900, touch = false, strict = true } = {}) {
+    const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(), open = { 'access-control-allow-origin': '*' }; page.setDefaultTimeout(20000);
+    watch(page, m => { if (!/404 \(Not Found\)|Failed to load resource|GL Driver Message|GroupMarkerNotSet/.test(m)) errors.push(`framed: ${m}`); });
+    if (strict) await page.route('**/status/**', async r => { const q = await r.fetch(); await r.fulfill({ response: q, headers: { ...q.headers(), ...open } }); });
+    if (!real) await page.route(STUB, r => r.fulfill({ contentType: 'text/javascript', headers: open, body: r.request().url().includes('/pipeline.js') ? BANDS : 'export const create = () => ({});' }));
+    await page.route('**/__host', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block;overflow:hidden}</style><iframe title="model" sandbox="allow-scripts${strict ? '' : ' allow-same-origin'}" src="/status/index.html"></iframe>` }));
+    await page.goto(base.replace('/status/', '/__host')); await page.waitForSelector('iframe'); const frame = await (await page.$('iframe')).contentFrame(); await frame.waitForFunction(() => window.__READY === true || window.__FATAL, null, { timeout: 120000, polling: 100 });
+    const f = await frame.evaluate(() => window.__FATAL); if (f) throw new Error(f); await frame.evaluate(() => document.fonts.ready); return { page, frame, done: () => context.close() };
+  }
+  return { open, framed, errors, base, close: async () => { await browser.close(); server.close(); } };
 }

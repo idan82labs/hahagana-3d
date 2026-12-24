@@ -2,6 +2,7 @@
  "_doc": "Positions measured from the original renders and the panorama composite. Building frame B, metres. render_z = height in the 9-storey render, z = height in our 10-storey building (+3.80 for everything on the roof and the STATUS sign); items without render_z are the same in both. sigma = 1 standard deviation including the disagreement between pictures. Plans win over these numbers wherever both exist.",
  "date": "2026-12-24",
  "sources": {
+  "ortho": "ortho photo 2026 with the building under construction (gis/ortho_bldg.jpg, 20 px/m)",
   "junction": "original render, junction corner (web/img04 = slide-3)",
   "sw": "original render, SW facade (web/img02 = slide-1)",
   "rear": "original render, rear (web/slide-2)",
@@ -98,6 +99,21 @@
    "rms_px": 3.7,
    "sigma": {"xyz": 1.0, "yaw": 5, "f": 60},
    "on": "NW mullions and transoms; the picture is repainted and not a true perspective, foreground does not follow the solve"
+  },
+  "roof_terrace": {
+   "shots": ["roof_terrace"],
+   "picture": "pdf/imgs_-002.jpg",
+   "size": [588, 941],
+   "eye": [35.0, 8.0, 46.56],
+   "yaw": 90,
+   "pitch": 0,
+   "roll": 0,
+   "f_px": 720,
+   "vfov": 66.33,
+   "pp_px": [75.5, 499.4],
+   "sigma": {"y": 0.2, "z": 0.1, "yaw": 0.5, "f": 100, "pp": 1.5},
+   "approximate": true,
+   "on": "vanishing point of canopy edges and balustrade (residual 0.9 px), canopy front edge at y=7.0. The picture is repainted with other proportions (louvre pitch about 0.26 instead of 0.71, canopy edge about 3.2 instead of 6.9 from the balustrade), so f and x are chosen for the composition: tree, bar and rail do not coincide"
   },
   "aerial": {
    "shots": ["aerial_dusk"],
@@ -207,7 +223,7 @@
     "x": [32.15, 40.55, 48.95, 57.35, 65.75],
     "y": [0.84, 2.14],
     "size": [0.4, 1.3],
-    "evidence": "five dark columns seen through the recess in the tour picture at depth 0.9-1.15 m, on the axes of the plan's terrace screens; the plan page itself draws only the last one (65.75)"
+    "evidence": "five dark columns seen through the recess in the tour picture at depth 0.9-1.15 m, on the axes of the plan's terrace screens; the plan page itself draws only the last one (65.75); the 2026 ortho photo shows columns under construction on the same five axes (four of them readable within 0.1 m)"
    },
    "NE": {"x": [40.7, 48.9, 57.35], "y": [25.94, 27.24], "evidence": "agree with the plan within 0.1 m"},
    "z": [6.9, 9.8],
@@ -749,5 +765,535 @@
   },
   "warm_light_brochure": "p5: bronze-lit lower edges of both canopies, warm wall washers on all timber faces, planters lit from below (p4 shows a light line under the planter boxes)",
   "plan_sketch": "photogrammetry/roof_rectified.png in the working scratch folder; every outline above is drawn there on the rectified pictures"
+ },
+ "plaza": {
+  "_doc": "Design of the outdoor area as the architect drew it, in building coordinates B (metres, z=0 = finished plaza), valid whatever the building's position on the map. All x,y are TRUE plan positions: readings in the rectified pictures were corrected for the height of the object. It replaces the squeezed plaza of the ground survey. This is the design as drawn. The drawn plot is about 3 m longer along x than the real one, so before it is placed on the map the NW and SE edges must be trimmed as described in registration.fit_to_map; heights of streets and sidewalks belong to the site survey.",
+  "levels": {
+   "paving": 0.0,
+   "sidewalk_at_steps": {"value": -0.82, "sigma": 0.05, "src": ["entrance", "tour", "junction"], "note": "7 risers of 0.117; levels.json has -1.05"},
+   "nw_wall_foot_north": {"value": -1.16, "sigma": 0.08, "src": ["rear"], "note": "render; surveyed street is about 0.6 lower there"},
+   "lawn_at_rear_balustrade": {"value": -0.14, "sigma": 0.04, "src": ["rear"]},
+   "lawn_at_SE_wall": {"value": 0.3, "sigma": 0.1, "src": ["tour"]}
+  },
+  "paving": {
+   "polygon": [
+    [-2.65, -4.32],
+    [-4.6, -2.49],
+    [-4.37, -2.27],
+    [-4.55, -2.12],
+    [-5.64, -2.53],
+    [-6.38, -1.52],
+    [-7.48, 0.68],
+    [-8.24, 2.33],
+    [-8.68, 3.78],
+    [-9.19, 6.57],
+    [-9.24, 7.59],
+    [-9.05, 15.48],
+    [-8.8, 23.59],
+    [-8.66, 25.35],
+    [-8.45, 26.79],
+    [-8.18, 27.93],
+    [-7.87, 28.83],
+    [-7.02, 30.49],
+    [-5.92, 32.06],
+    [-4.71, 33.37],
+    [-2.69, 34.59],
+    [-1.42, 35.1],
+    [3.3, 36.9],
+    [5.6, 32.9],
+    [31.8, 41.9],
+    [34.4, 42.6],
+    [35.6, 41.3],
+    [36.4, 38.3],
+    [38.3, 35.5],
+    [39.4, 31.9],
+    [62.3, 31.9],
+    [74.4, 0.1],
+    [78.3, 0.1],
+    [80.05, -4.65],
+    [45.4, -4.3],
+    [44.4, -4.9],
+    [43.0, -5.6],
+    [41.5, -6.2],
+    [40.3, -7.8],
+    [39.4, -9.62],
+    [33.7, -9.25],
+    [33.9, -8.7],
+    [33.3, -6.9],
+    [32.6, -5.65],
+    [31.0, -5.4],
+    [29.4, -4.9],
+    [1.45, -4.9],
+    [1.35, -6.52],
+    [-1.65, -5.07],
+    [-1.03, -4.25],
+    [-2.09, -3.56]
+   ],
+   "sigma": {"NW": 0.15, "front": 0.15, "east": 0.2, "rear": 1.7},
+   "src": ["tour", "aerial", "entrance", "rear"],
+   "note": "outline includes the area under the building; the corner between the two flights is taken by the planter; between x 33.7 and 39.4 the paving runs out to the sidewalk as a gentle ramp (0 at y=-4.3, sidewalk level at the edge)",
+   "surface": "light grey concrete pavers, stretcher bond, courses parallel to the SW facade, unit about 0.50 x 0.35 (sigma .06)"
+  },
+  "nw_retaining_wall": {
+   "outer_top_edge": [
+    [-6.16, -3.69],
+    [-7.74, -1.32],
+    [-8.58, 0.18],
+    [-8.97, 1.03],
+    [-9.82, 3.75],
+    [-10.25, 6.25],
+    [-10.31, 8.09],
+    [-10.17, 13.88],
+    [-9.89, 23.14],
+    [-9.66, 25.99],
+    [-9.08, 28.39],
+    [-8.39, 30.0],
+    [-6.48, 32.66],
+    [-5.49, 33.74],
+    [-3.62, 35.17],
+    [-2.28, 35.89],
+    [-1.43, 36.14],
+    [1.16, 36.53],
+    [3.46, 37.13]
+   ],
+   "width": 0.2,
+   "z_top": {"value": 0.09, "sigma": 0.03, "src": ["entrance", "tour"], "note": "six stations between the steps and y=2 agree within 2 mm"},
+   "sigma_xy": 0.12,
+   "src": ["tour", "aerial", "entrance", "rear"],
+   "finish": "smooth light grey concrete, vertical outer face, no railing on it",
+   "note": "continuous curve from the left flight round to the north corner (3.46,37.13); that corner is confirmed by the rear view within 0.3 m"
+  },
+  "nw_wing_wall": {
+   "face_on_steps_side": [[-6.13, -3.75], [-4.5, -2.32]],
+   "end": [[-4.37, -2.27], [-4.55, -2.12]],
+   "width": {"beside_hedge_bed": 0.45, "upper_part": 0.23},
+   "z_top": 0.13,
+   "sigma": 0.2,
+   "src": ["tour", "entrance"],
+   "note": "closes the hedge bed beside the left flight and runs on to the top nosing with a rounded end; its foot follows the steps"
+  },
+  "north_return_wall": {
+   "path": [[3.46, 37.13], [5.2, 32.6]],
+   "z_top": {"value": 0, "sigma": 0.05, "src": ["rear"]},
+   "sigma": 1.2,
+   "src": ["rear"],
+   "note": "exposed towards the lawn: full height at the sidewalk, zero at its inner end because the lawn rises along it"
+  },
+  "hedge": {
+   "inner_kerb": [
+    [-5.64, -2.53],
+    [-6.38, -1.52],
+    [-7.48, 0.68],
+    [-8.24, 2.33],
+    [-8.68, 3.78],
+    [-9.19, 6.57],
+    [-9.24, 7.59],
+    [-9.05, 15.48],
+    [-8.8, 23.59],
+    [-8.66, 25.35],
+    [-8.45, 26.79],
+    [-8.18, 27.93],
+    [-7.87, 28.83],
+    [-7.02, 30.49],
+    [-5.92, 32.06],
+    [-4.71, 33.37],
+    [-2.69, 34.59]
+   ],
+   "z_top": {"value": 0.35, "sigma": 0.05, "src": ["entrance"]},
+   "kerb_width": 0.12,
+   "sigma_xy": 0.12,
+   "src": ["tour", "entrance"],
+   "what": "clipped low hedge filling the whole strip (about 1.1 wide) between the wall and the inner kerb, 0.26 above the wall; three taller round shrubs (d 2.5-3) stand in it near (-7.0,-.9), (-9.8,9.6) and (-7.6,31.5); ends at (-1.4,35.1)",
+   "bulges": [
+    {"xy": [-9.64, 9.24], "d": [1.1, 2.6], "h": 1.0},
+    {"xy": [-7.53, 29.45], "d": [1.3, 2.4], "h": 1.7},
+    {"xy": [-6.89, 29.71], "d": [1.0, 1.9], "h": 2.0},
+    {"xy": [-7.13, -0.19], "d": [1.5, 2.0], "h": 1.1}
+   ],
+   "garden_lights": {
+    "xy": [[-8.12, 1.31], [-6.95, 0.0]],
+    "spacing": 1.8,
+    "z": 0.33,
+    "sigma": 0.25,
+    "src": ["entrance"],
+    "note": "small warm spots on the hedge; the row probably continues along the wall"
+   },
+   "east_piece": {"xy": [0.85, 33.8], "note": "second small green strip next to the N wall, y about 32.8-34.8, hidden behind the building in all pictures", "sigma": 0.6}
+  },
+  "corner_steps": {
+   "risers": 7,
+   "rise": {"value": 0.117, "sigma": 0.004, "src": ["entrance", "tour"], "note": "joint fit 0.119, strips in the panorama 0.124"},
+   "going": {"value": 0.32, "sigma": 0.02, "src": ["tour", "entrance"], "note": "pitch along the wing wall 0.318, tread strips 0.32"},
+   "total": {"value": 0.82, "sigma": 0.05, "src": ["entrance", "tour", "junction", "aerial"]},
+   "left_flight": {"riser_foot": [[-5.96, -3.83], [-3.86, -5.9]], "top_nosing": [[-4.6, -2.49], [-2.65, -4.32]], "up_direction": [0.698, 0.716], "sigma": 0.15},
+   "right_flight": {"riser_foot": [[-2.88, -6.68], [1.06, -8.55]], "top_nosing": [[-1.65, -5.07], [1.35, -6.52]], "up_direction": [0.437, 0.899], "sigma": 0.2},
+   "how_to_build": "riser_foot = front of the lowest riser (z -0.82), top_nosing = edge of the plaza (z 0); the 5 treads between are parallel, 6 goings of 0.32 along up_direction. Each flight is cut off at its ends by wing wall, planter and cheek wall, so the treads get shorter or longer accordingly",
+   "sunk": "only 0.05-0.09 of the lowest riser stands above the brick sidewalk, which falls slightly along the foot",
+   "cheek_wall_right": {
+    "path": [[1.35, -6.4], [1.06, -8.92]],
+    "width": 0.2,
+    "z_top": [0.05, -0.76],
+    "sigma": 0.15,
+    "note": "sloping top following the steps, end 0.10 above the sidewalk, separates the right flight from the planting bed"
+   },
+   "src": ["entrance", "tour", "aerial", "junction"],
+   "finish": "grey concrete/granite treads with a thin shadow joint under each nosing; no handrails",
+   "plaza_level_at_steps": {
+    "value": -0.07,
+    "sigma": 0.05,
+    "src": ["entrance", "tour"],
+    "note": "the free fit puts the top nosing 0.07 below the plaza level at the facade; could be a drainage fall or camera error"
+   }
+  },
+  "corner_planter": {
+   "footprint": [[-3.86, -5.92], [-2.88, -6.67], [-1.03, -4.25], [-2.09, -3.56]],
+   "size": [1.25, 3.0],
+   "z_top": {"value": 0.12, "sigma": 0.03, "src": ["entrance", "tour"]},
+   "z_foot_front": -0.82,
+   "rim_width": 0.17,
+   "soil_z": 0.02,
+   "sigma": 0.12,
+   "src": ["entrance", "tour", "aerial"],
+   "what": "solid concrete planter between the flights, front corners slightly chamfered (0.3 at the left one), front face flush with the lowest risers and full height; one clipped round bush, crown about 1.6 x 2.1 in plan, centre near (-2.35,-4.65), top about 1.25 above the rim; lawn-like ground cover in the rest"
+  },
+  "beds_bar_yehuda": {
+   "_doc": "two planted beds between plaza and sidewalk, ground falling from about 0 at the inner kerb to sidewalk level at the outer edge",
+   "west": {
+    "polygon": [
+     [1.45, -4.9],
+     [29.4, -4.9],
+     [31.0, -5.4],
+     [32.6, -5.65],
+     [33.3, -6.9],
+     [33.9, -8.7],
+     [33.7, -9.25],
+     [26.7, -8.8],
+     [16.7, -8.8],
+     [8.4, -9.15],
+     [5.2, -9.15],
+     [2.63, -8.95],
+     [0.66, -8.35],
+     [1.2, -8.95],
+     [1.45, -6.4]
+    ]
+   },
+   "east": {
+    "polygon": [
+     [45.4, -4.3],
+     [80.05, -4.65],
+     [80.05, -14.2],
+     [76.0, -13.9],
+     [69.7, -13.05],
+     [61.7, -12.05],
+     [51.7, -10.8],
+     [46.7, -10.15],
+     [39.4, -9.62],
+     [40.3, -7.8],
+     [41.5, -6.2],
+     [43.0, -5.6],
+     [44.4, -4.9]
+    ]
+   },
+   "outer_edge": "surveyed plot edge, taken here at the position registration.render_plot_edge (at the real position it differs by less than 0.2 m between x 5 and 75); the bed edge drawn in the panorama lies 0.5-0.8 m further out on average (at most 1.0), but there it was cut by hand along the photo",
+   "gap": {"x_at_sidewalk": [33.7, 39.4], "x_at_plaza": [29.4, 45.4], "what": "funnel-shaped entrance ramp, stone kerb heads at (33.5,-9.6) and (39.2,-9.9)"},
+   "sidewalk_height_at_outer_edge": {
+    "x_z": [[1.4, -0.65], [4, -0.59], [10, -0.47], [18, -0.36], [26, -0.27], [33, -0.16], [40, -0.03], [48, 0.13], [60, 0.46], [68, 0.74], [76, 1.03], [80, 1.16]],
+    "src": "site survey: street model + kerb 0.13 + 0.23 (plaza to sidewalk 0.82 instead of 1.05)",
+    "sigma": 0.1,
+    "note": "below the plaza up to x about 42, above it further east: the east bed rises towards the sidewalk"
+   },
+   "inner_kerb": "low light stone kerb 0.10-0.15 high",
+   "sigma": {"inner": 0.12, "ends": 0.3, "outer": 0.35},
+   "src": ["tour", "aerial", "entrance"],
+   "planting": "dense mixed perennials and low shrubs 0.3-0.9 high in drifts of 1.5-4 m: orange-red (lantana-like), white-variegated, mid green, lavender-blue; orange-red mostly at the front edge near the steps; one green dome bush d 2.6, h about 1.6 at (22.9,-5.9); no trees in the beds"
+  },
+  "east_end": {
+   "wall": {
+    "path": [[78.3, 0.05], [80.05, -4.65]],
+    "width": 0.2,
+    "z_top": {"value": 0.3, "sigma": 0.08, "src": ["tour"]},
+    "sigma": 0.15,
+    "note": "low wall, holds the slightly higher lawn"
+   },
+   "front_balustrade": {
+    "path": [[74.4, 0.1], [78.3, 0.1]],
+    "z_top": {"value": 0.94, "sigma": 0.07, "src": ["tour"]},
+    "sigma": 0.15,
+    "note": "glass panel closing the front plaza towards the lawn"
+   },
+   "lawn": "plain lawn continues east of the wall (photo meadow pasted over the real yard; no design limit visible)"
+  },
+  "rear_balustrade": {
+   "path": [[78.3, 0.1], [74.4, 0.1], [62.3, 31.9], [39.4, 31.9], [38.3, 35.5], [36.4, 38.3], [35.6, 41.3], [34.4, 42.6], [31.8, 41.9], [5.6, 32.9]],
+   "z_top": {"value": 0.94, "sigma": 0.04, "src": ["rear", "tour"], "note": "render; 1.05-1.10 would be the legal height"},
+   "z_foot": {"value": -0.14, "sigma": 0.04, "src": ["rear"], "note": "white coping from -0.14 to 0.0, lawn starts at its foot"},
+   "panel_joints": {"value": 2.6, "sigma": 0.3, "src": ["rear"]},
+   "type": "frameless glass, slim dark top rail, thin dark joints, as on the L01 terrace",
+   "sigma": {"SE_strip": 0.5, "NE": 1.7, "notch": 2.0, "N": 1.5, "ends": 1.5},
+   "src": ["rear", "tour"],
+   "note": "seen at eye level only, so the distance from the walls hangs on the rail height (0.04 m = 2 m). SE strip 3.2 wide at the S corner is from above and reliable. Confirmed: runs parallel to the NE wall, steps outwards at x about 39 around the dining area in the inner corner, then parallel to the N wall, ends at the return wall"
+  },
+  "rear_lawn": {
+   "what": "lawn slope from the balustrade foot (-0.14) down to the sidewalk of the NE road, evenly inclined, 15-20 m deep on the NE side, 5-8 m on the N side",
+   "shrubs": "about 60 round shrubs d 0.8-1.6, h 0.5-1.1, loose groups in 4-5 rows, denser towards the balustrade",
+   "upper_edge": "rear_balustrade.path",
+   "lower_edge": "back edge of the surveyed sidewalk (after the registration shift)",
+   "sigma": 2.0,
+   "src": ["rear"],
+   "note": "the render draws the road about 0.5 higher than the survey, so its lower edge cannot be placed better"
+  },
+  "cafe_terrace_nw": {
+   "tables": {
+    "centres": [[-5.95, 14.17], [-3.28, 14.24], [-5.75, 10.95], [-3.19, 11.01], [-5.41, 6.92], [-2.72, 6.98], [-5.43, 3.68], [-3.64, 0.84]],
+    "top": "round, dark, d 1.10",
+    "h": 0.75,
+    "sigma": 0.15
+   },
+   "chairs": {
+    "per_table": 4,
+    "total": 32,
+    "what": "wooden armchairs with curved back and dark seat, at N, E, S, W, centre 1.15 from the table centre (first table row turned 30-45 deg)"
+   },
+   "potted_trees": {
+    "xy": [[-4.03, 12.54], [-6.48, 8.39], [-4.43, 5.31]],
+    "pot": "black cylinder d .33 h .40",
+    "crown": "round dark green, d .95, from .85 to 1.85 above the floor",
+    "sigma": 0.15
+   },
+   "flower_boxes": {
+    "row_west": {
+     "line": [[-8.0, 16.16], [-7.9, 9.65], [-7.64, 6.63], [-7.4, 1.69]],
+     "note": "continuous row of wooden boxes 0.45 wide, 0.35 high, flowers pink/white/orange/purple to 0.9"
+    },
+    "row_north": {"line": [[-7.34, 16.25], [-2.55, 16.25]], "boxes": 7, "note": "wooden boxes about 0.65 x 0.45 x 0.35"},
+    "tall_pots": {"xy": [[-8.0, 16.16], [-7.97, 17.05], [-7.93, 17.99], [-2.01, 16.16], [-1.95, 17.05], [-1.85, 17.99]], "what": "black pots with tall flowering plants, 1.2-1.4 high"},
+    "sigma": 0.2
+   },
+   "src": ["tour", "entrance", "aerial"]
+  },
+  "terrace_north_corner": {
+   "parasols": {"xy": [[-1.47, 29.87], [-4.06, 27.47]], "what": "octagonal, d 2.9, navy/white rings, centre pole", "z_tip_assumed": 2.6, "sigma": 0.7},
+   "tables": {
+    "centres": [[-4.98, 28.1], [-3.73, 26.6], [-2.24, 27.7], [-1.04, 28.9]],
+    "hidden_under_parasols": 2,
+    "chairs_per_table": 4,
+    "what": "square metal tables 0.75 with dark chairs",
+    "sigma": 0.35
+   },
+   "planters": {"xy": [[-6.81, 28.29], [-6.4, 28.49], [-6.0, 29.5]], "what": "tall dark cylinders d .3 h .9 with green plants", "sigma": 0.3},
+   "src": ["tour", "rear"],
+   "note": "shaded and small in the picture"
+  },
+  "terrace_barley_bree": {
+   "parasols": {
+    "tips": [[46.85, -2.6, 2.62], [49.94, -2.62, 2.61], [53.16, -2.58, 2.62]],
+    "rim_z": 2.31,
+    "size": "square 2.40 x 2.40, white, cantilever type",
+    "post_foot": [[46.85, -4.34], [49.99, -4.34], [53.19, -4.34]],
+    "post": "white tube d 0.06, vertical, top at z 2.1, on a square ballast plate about 0.75 x 0.75 directly behind the kerb",
+    "boom": "cantilever type: curved white tube d 0.06 in the vertical plane of post and canopy centre, from a free lower end (y -4.75, z 1.4) across the post top (y -4.34, z 2.0) to the canopy crown (y -2.9, z 2.45)",
+    "sigma": 0.1
+   },
+   "tables": {
+    "centres": [[46.85, -2.38], [49.93, -2.37], [53.09, -2.34]],
+    "size": [1.05, 1.47],
+    "h": 0.75,
+    "what": "dark wood, long side perpendicular to the facade, four white place settings",
+    "sigma": 0.12
+   },
+   "chairs": {"per_table": 4, "total": 12, "what": "black shell chairs, two on each long side, 0.95 from the table axis"},
+   "plant": {"xy": [45.66, -2.85], "what": "light pot with yucca-like plant, h 1.1"},
+   "src": ["tour", "sw"]
+  },
+  "terrace_biscuit": {
+   "parasols": {
+    "tips": [[61.19, -2.05, 1.93], [64.86, -1.95, 1.91], [69.26, -2.01, 1.97], [73.39, -1.88, 1.86]],
+    "rim_z": 1.61,
+    "size": "octagonal d 2.60, coral, thin wooden centre pole",
+    "sigma": 0.12,
+    "note": "really this low in the render; use tip 2.5, rim 2.2 for a usable parasol"
+   },
+   "tables": {"centres": [[60.88, -3.31], [64.77, -3.21], [69.15, -3.21], [73.14, -3.01]], "size": [0.8, 0.8], "h": 0.75, "what": "white", "sigma": 0.15},
+   "chairs": {"per_table": 4, "total": 16, "what": "olive-green shell chairs with light wood frame, two on the west and two on the east side, 0.95 / 0.7 from the table centre"},
+   "src": ["tour", "sw", "aerial"]
+  },
+  "terrace_rear_corner": {
+   "parasols": {"xy": [[36.8, 34.2], [33.9, 33.4]], "n": 3, "what": "dark anthracite, same shape as the coral ones, d 2.6", "sigma": 2.0},
+   "note": "dining group in the inner corner between NE and N wing, in front of the coffee mate / rear cafe front, about 4-5 tables; only heads and parasols are visible above the rail",
+   "src": ["rear"]
+  },
+  "trees": {
+   "cypresses": [{"xy": [67.55, -0.65], "h": 3.31}, {"xy": [69.76, -1.33], "h": 3.24}, {"xy": [72.07, -1.33], "h": 3.79}],
+   "cypress_note": "slender columnar, crown d 0.7 from the ground up; sigma .15 / .10",
+   "palms": {
+    "xy": [[27.8, 39.5], [13.2, 34.6], [6.6, 32.0]],
+    "h": [11.4, 11.0, 10.4],
+    "crown_d": 8.0,
+    "trunk_top": [7.6, 7.2, 6.8],
+    "sigma": 1.5,
+    "what": "date palms between N wall and rear balustrade",
+    "src": ["rear"]
+   },
+   "src": ["tour", "sw", "rear"]
+  },
+  "lamps": {
+   "globe_lanterns": {
+    "xy": [[-7.0, -3.1], [1.35, -9.0], [15.55, -9.55], [40.4, -10.1], [76.6, -13.5], [-10.5, 7.4], [-7.1, 33.0]],
+    "h_above_sidewalk": 3.8,
+    "z_head": [2.95, 2.8, 2.9, 3.35, 3.6, 3.0, 2.45],
+    "what": "green post with a white-green globe head d .45, on the sidewalk side of wall and beds",
+    "sigma": [0.2, 0.25, 0.25, 0.3, 0.3, 0.5, 0.6],
+    "src": ["tour"],
+    "note": "complete set along Bar-Yehuda between x -7 and 80; they follow the existing sidewalk, so check them against the survey"
+   },
+   "note": "the tall curved street lamps at (-1.1,-9.6), (20.5,-10.7), (53.7,-12) and the bus/information sign at (54.9,-11.5) are existing street furniture and belong to the site survey"
+  },
+  "street_items": {
+   "hydrant": {"xy": [1.84, -9.7], "h": 0.75, "what": "red fire hydrant"},
+   "guard_posts": {"xy": [[1.41, -9.5], [2.46, -9.86]], "h": 0.58, "what": "dark red posts d .12"},
+   "sigma": 0.2,
+   "src": ["entrance", "tour"],
+   "note": "at the sidewalk edge of the west bed"
+  },
+  "turning_circle_rear": {
+   "centre": [51.6, 66.5],
+   "island_r": 5.0,
+   "ring_outer_r": 7.0,
+   "road_z": -1.8,
+   "sigma": 3.0,
+   "src": ["rear"],
+   "note": "exists only in the render (planted island with green ring); the survey has a teardrop island centred at (51.5,69.2) after the shift. Keep the surveyed one"
+  },
+  "not_measurable": [
+   "ground between N wall and rear balustrade, paving behind the building",
+   "depth of the rear terraces better than about 1.7 m",
+   "furniture under the striped parasols",
+   "lawn and planting east of x=80 (retouched photo)"
+  ]
+ },
+ "registration": {
+  "_doc": "Two different things. origin_local_EN.new = where the building really stands on the map (real_structure): this is the value for data/frames.json. shift_site = the shift of surveyed data at which the plot edge DRAWN in the renders meets the surveyed plot edge (render_plot_edge); it is not the position of the building. Read by pipeline/site/survey_ground_place.py, which keeps wall, hedge, steps and planter at the sidewalk by moving them by the difference. Nothing is applied by this file.",
+  "origin_local_EN": {"old": [53.75, 18.0], "new": [56.58, 17.59], "sigma": 0.12},
+  "survey_shift_at_new_origin": {"value": [-1.68, -2.32], "sigma": [0.12, 0.12], "note": "what surveyed coordinates get added in B once frames.json holds the new origin"},
+  "rotation_deg": 0.0,
+  "rotation_sigma": 0.1,
+  "shift_site": [-3.3, -2.2],
+  "shift_sigma": [0.1, 0.2],
+  "plaza_to_sidewalk_at_steps": {"old": -1.05, "new": -0.82, "sigma": 0.05},
+  "real_structure": {
+   "method": "the 2026 ortho photo shows the building under construction. Wall tops of concrete core B, 15 columns and the openings of core A were matched to the plan (plan/common.json, L01.json)",
+   "origin_local_EN": [56.58, 17.59],
+   "bearing_deg": 152.28,
+   "evidence": [
+    "core B, 10 wall tops: [56.56,17.59], bearing 152.1",
+    "core B and 6 bright column tops together: [56.58,17.59], bearing 152.28; resampling these 16 features moves it by 0.02 m",
+    "15 columns between x 27 and 66 (both edges readable): centres on average 0.02 m from the plan in x and in y, scatter 0.04, largest 0.09; no scale or rotation trend (under 0.01 m per 10 m)",
+    "core A, 30 m away and not used in the fit (openings, double shaft, formwork edges): its own best position is 0.10 m away",
+    "cores and columns of different height agree, so lean of tall parts in the photo is under about 0.1 m",
+    "the surveyed kerbs and lane markings lie on the same photo within 0.1-0.15 m, so building and streets are measured in one picture"
+   ],
+   "sigma": [0.12, 0.12],
+   "sigma_note": "plan to photo 0.03, photo to surveyed kerbs 0.10-0.15"
+  },
+  "render_plot_edge": {
+   "method": "designed plot edge in the renders (outer top edge of the retaining wall from the junction steps round to the north corner, and the steps) against the surveyed plot edge",
+   "origin_local_EN": [57.23, 16.1],
+   "shift_site": [-3.3, -2.2],
+   "sigma": [0.1, 0.2],
+   "rotation_sigma": 0.6,
+   "evidence": [
+    "37 points over about 60 m: rms 0.23 m after the shift, 3.15 m before",
+    "panorama alone (3.27,2.10); slide-8 alone x 3.27; junction steps alone (2.5,2.8) with sigma (1.0,0.6)",
+    "in slide-8 the surveyed kerb on the plot side falls on the picture within about 0.5 m with this shift, but zebra crossings, stop lines and islands further into the junction are 1-3 m off: the photo behind the render was matched only roughly"
+   ],
+   "note": "this is where the architect placed the building in his pictures, 1.6 m further SE than it is being built. The early value (-3.33,-2.09) -> [57.15,16.02] is the same solution within 0.11 m; it must not be used as the position of the building"
+  },
+  "comparison": "y agrees within 0.12 m, x differs by 1.62 m, far more than the errors allow. With the real position the drawn plot sticks out over the surveyed plot at both ends: 1.3 m on average at the NW wall (1.5-1.9 on its straight part), 0.9-1.5 m at the SE wall. The drawn plot is therefore about 3 m too long, and matching only its NW edge pushed the building SE",
+  "fit_to_map": {
+   "rule": "building at the new origin. Retaining wall, hedge, steps, planter, cheek and wing wall and the slab sign move together, unscaled, by survey_shift_at_new_origin minus shift_site; paving and everything standing at the facade stays",
+   "move_xy": [1.62, -0.12],
+   "sigma": 0.2,
+   "result": "wall and steps lie on the surveyed plot edge within 0.23 m rms; the NW plaza becomes 8.5 m deep instead of about 10.1 (outer wall edge at x -8.3 to -8.7 instead of -9.9 to -10.3 for y 6-22)",
+   "furniture_nw": "flower boxes, tall pots, garden lights and the round shrubs move with the hedge (+1.62). Of the cafe tables the outer row (x -5.4 to -6) moves about +0.9, the inner row stays, so that a lane of about 1 m remains",
+   "se_wall": "the drawn SE wall ends up 0.9-1.5 m inside the neighbouring yard. Either move it by (-1.2,-0.25) to (77.4,-0.2)-(78.5,-4.9), or keep it as drawn and let the yard fence give way"
+  },
+  "checks": {
+   "SE_end": "now conclusive: the drawn SE wall lies 0.9-1.5 m outside the surveyed plot edge at the real position (2.5-3.2 m with render_plot_edge)",
+   "rear": "inconclusive: the render draws its rear road 0.2-0.9 m higher than the survey for every tested shift and shows a turning circle where the survey has a teardrop island; the north corner of the terrace wall fits the rear view within 0.3 m"
+  },
+  "proof": "scratchpad photogrammetry/ov_registration.jpg (plan on the ortho photo), cb_fit.jpg (core B enlarged), coreA_fit.jpg, cols.jpg, survey_on_ortho.jpg",
+  "scripts": "scratchpad photogrammetry/core1.py-core8.py (fit to the real structure), regproof.py (proof picture and edge offsets), reg14.py (plot edge of the renders; uses reg11.py, nwedge.py and a frozen copy of the survey in site_snap/)"
+ },
+ "contradictions": {
+  "_doc": "Measured values that differ from levels.json, the contract or the plans. Nothing was changed in those files; the lead decides. diff = measured minus existing.",
+  "above_0_10": [
+   {
+    "item": "building position on the map (frames.json origin_local_EN)",
+    "existing": [53.75, 18.0],
+    "measured": [56.58, 17.59],
+    "sigma": 0.12,
+    "diff_in_B": [1.68, 2.32],
+    "src": ["ortho", "plan"],
+    "recommend": "adopt; see registration"
+   },
+   {
+    "item": "sidewalk at the junction steps (levels.json sidewalk_w_corner)",
+    "existing": -1.05,
+    "measured": -0.82,
+    "sigma": 0.05,
+    "diff": 0.23,
+    "src": ["entrance", "tour", "junction", "aerial"],
+    "recommend": "-0.82, 7 risers of 0.117"
+   },
+   {
+    "item": "tower_top: SW/NW cap",
+    "existing": 48.15,
+    "measured": 48.29,
+    "sigma": 0.04,
+    "diff": 0.14,
+    "src": ["junction", "sw", "aerial", "roof", "tour"],
+    "recommend": "cap top 48.29; the N wall top (48.13 at its NW end) stays 48.15"
+   },
+   {
+    "item": "roof_band top",
+    "existing": 45.2,
+    "measured": 45.03,
+    "sigma": 0.04,
+    "diff": -0.17,
+    "src": ["junction", "sw", "aerial", "roof", "tour", "rear"],
+    "recommend": "44.40-45.03 (SW 45.015, SE 45.05)"
+   },
+   {"item": "ne_parapet_top", "existing": 46.05, "measured": 46.19, "sigma": 0.05, "diff": 0.14, "src": ["rear"], "recommend": "46.19, one picture only"},
+   {
+    "item": "n_window_rel sill",
+    "existing": -0.2,
+    "measured": -0.03,
+    "sigma": 0.05,
+    "diff": 0.17,
+    "src": ["rear"],
+    "recommend": "N windows FFL-0.03 to FFL+2.91, same as the NE windows"
+   },
+   {
+    "item": "main-block mullion grid in four of five renders",
+    "existing": "23.4+1.36k (plan)",
+    "measured": "23.93+1.36k",
+    "sigma": 0.02,
+    "diff": 0.53,
+    "src": ["sw", "aerial", "roof", "tour"],
+    "recommend": "keep the plan; expect this offset when comparing with the renders"
+   },
+   {"item": "N wall windows", "existing": "15 (plan)", "measured": "17, wall 1.95 m longer", "src": ["rear"], "recommend": "keep the plan"}
+  ],
+  "within_0_10": [
+   {"item": "n_window_rel head", "existing": 2.83, "measured": 2.91, "sigma": 0.05},
+   {"item": "ne_window_rel", "existing": [0, 2.88], "measured": [-0.04, 2.93], "sigma": 0.03},
+   {"item": "sign_band", "existing": [4.71, 5.81], "measured": [4.81, 5.88], "sigma": 0.04},
+   {"item": "door_transom", "existing": 3.91, "measured": [3.9, 4.03], "sigma": 0.03},
+   {"item": "tower_glass_top", "existing": 47.75, "measured": 47.76, "sigma": 0.04},
+   {"item": "terrace_edge_L01", "existing": [6.45, 6.95], "measured": [6.42, 6.92], "sigma": 0.04},
+   {"item": "n_window_L00 head", "existing": 5.94, "measured": 5.98, "sigma": 0.05},
+   {"item": "storey", "existing": 3.8, "measured": 3.7993, "sigma": 0.001}
+  ],
+  "inside_the_renders": "the rear render draws the shop transoms 0.28 lower (3.69 / 4.49) than the street renders (3.97 / 4.76); use the street heights all round"
  }
 }

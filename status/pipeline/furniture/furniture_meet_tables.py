@@ -41,7 +41,7 @@ def cable_box(x, z1, L, k=0, y=0.):
     w, d = .330, .132; objs = [slab(f"cbframe{k}", rrect(w, d, .010, (4, 1)[L], x, y), [(0, z1 - .001), (0, z1 + .0013), (.0012, z1 + .0024)] if L == 0 else [(0, z1 - .001), (0, z1 + .0024)], "alu_dark", angle=50, bottom=False)]
     if L == 0:
         for sg in (-1, 1): objs.append(slab(f"flap{k}{sg}", rrect(w - .024, .0475, .004, 2, x, y + sg * .0305), [(0, z1 + .0020), (0, z1 + .0035), (.0010, z1 + .0043)], "alu_silver", angle=50, bottom=False))
-        objs.append(bar(f"brush{k}", (x, y, z1 + .0005), (w - .030, .0100, .0030), "plastic_black", 0)); objs.append(bar(f"notch{k}", (x, y + .0100, z1 + .0032), (.046, .0070, .0014), "metal_black", 0))
+        objs.append(bar(f"brush{k}", (x, y, z1 + .0005), (w - .030, .0100, .0030), "plastic_black", 0)); objs.append(bar(f"notch{k}", (x, y + .0100, z1 + .0032), (.046, .0070, .0023), "metal_black", 0))
     objs.append(bar(f"module{k}", (x, y, z1 - .090), (w - .030, d - .022, .066), "alu_dark", .002 if L == 0 else 0)); return objs
 
 

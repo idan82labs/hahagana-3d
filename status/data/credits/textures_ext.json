@@ -7,13 +7,6 @@
   "used_for": "albedo/relief source of texture set asphalt_old"
  },
  {
-  "name": "Grass004",
-  "author": "ambientCG",
-  "license": "CC0-1.0",
-  "url": "https://ambientcg.com/a/Grass004",
-  "used_for": "albedo/relief source of texture set grass_lawn"
- },
- {
   "name": "Asphalt Pit Lane",
   "author": "Dimitrios Savva",
   "license": "CC0-1.0",
@@ -32,14 +25,7 @@
   "author": "Rob Tuytel",
   "license": "CC0-1.0",
   "url": "https://polyhaven.com/a/dry_ground_rocks",
-  "used_for": "albedo/relief source of texture set scrub, soil_dry"
- },
- {
-  "name": "Forest Ground 01",
-  "author": "Rob Tuytel",
-  "license": "CC0-1.0",
-  "url": "https://polyhaven.com/a/forrest_ground_01",
-  "used_for": "albedo/relief source of texture set scrub"
+  "used_for": "albedo/relief source of texture set soil_dry"
  },
  {
   "name": "Gravel Floor 02",
@@ -47,26 +33,5 @@
   "license": "CC0-1.0",
   "url": "https://polyhaven.com/a/gravel_floor_02",
   "used_for": "albedo/relief source of texture set gravel"
- },
- {
-  "name": "Old Planks 02",
-  "author": "Rob Tuytel",
-  "license": "CC0-1.0",
-  "url": "https://polyhaven.com/a/old_planks_02",
-  "used_for": "albedo/relief source of texture set wood_fence"
- },
- {
-  "name": "Withered Grass",
-  "author": "Charlotte Baglioni",
-  "license": "CC0-1.0",
-  "url": "https://polyhaven.com/a/withered_grass",
-  "used_for": "albedo/relief source of texture set grass_dry, scrub"
- },
- {
-  "name": "Wood Chips",
-  "author": "eye-candy.xyz",
-  "license": "CC0-1.0",
-  "url": "https://polyhaven.com/a/wood_chips",
-  "used_for": "albedo/relief source of texture set mulch"
  }
 ]

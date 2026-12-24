@@ -5,7 +5,7 @@ from furniture_lobby_lib import *
 def vglass(poly, M, mat="glass_door", kind=5, rnd=0.0, t=.010, edge=True):
     """upright glass sheet from a 2-D outline (x, z), thickness t, polished edge; M maps (x, y, z) to the model"""
     r, _ = rings_of(poly if isinstance(poly, Polygon) else Polygon(poly)); lo, hi = r.min(0), r.max(0); v, tt = triangulate(r); uv = (v - lo) / (hi - lo); g = Piece(np.c_[v[:, 0], np.full(len(v), 0.0), v[:, 1]], tt, uv[tt], mat, pane=(*(hi - lo), rnd, kind), ao=1.0); o = [g]
-    if edge: o.append(grid(np.stack([np.c_[r[:, 0], np.full(len(r), t / 2), r[:, 1]], np.c_[r[:, 0], np.full(len(r), -t / 2), r[:, 1]]], 1), "lobby_glass_edge", cu=True, sa=35))
+    if edge: o.append(grid(np.stack([np.c_[r[:, 0], np.full(len(r), t / 2), r[:, 1]], np.c_[r[:, 0], np.full(len(r), -t / 2), r[:, 1]]], 1), "lobby_glass_edge", cu=True, sa=35)); q = o[-1]; o.append(Piece(q.P.copy(), q.T[:, ::-1].copy(), q.UV[:, ::-1].copy(), q.mat, 35))      # polished edges glow from both sides
     return group(o, M)
 
 

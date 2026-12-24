@@ -11,7 +11,7 @@ S = json.loads((HERE / "sets.json").read_text())
 # Renderer hints per set (src/render/materials.js): macro = broad colour drift + luminance of a 5.8 x larger copy, macroRough = broad gloss drift, detail = the normal map again at 6.3 x for close-ups
 # (only where the pattern has no direction and no joints), grain = never rotate it, stochastic = hex tiling (only without joints), parallax = metres between arh.b 0 and 1.
 HINT = {
-    "concrete_polished": dict(macro=.30, macroRough=.40, detail=True, stochastic=True), "stone_beige": dict(macro=.15, macroRough=.20, detail=True, stochastic=True, grain=True), "terrazzo": dict(macro=.10, macroRough=.15, stochastic=True),
+    "concrete_polished": dict(macro=.24, macroRough=.28, detail=True, stochastic=True), "stone_beige": dict(macro=.15, macroRough=.20, detail=True, stochastic=True, grain=True), "terrazzo": dict(macro=.10, macroRough=.15, stochastic=True),
     "vinyl_light": dict(macro=.08, macroRough=.15, stochastic=True), "travertine": dict(macro=.05, macroRough=.12), "stone_beige_slabs": dict(macro=.04, macroRough=.15), "marble_white": dict(macro=.04, macroRough=.08), "porcelain_corridor": dict(macro=.04, macroRough=.15),
     "tile_wc_wall": dict(macro=.02, macroRough=.05), "tile_wc_floor": dict(macro=.04, macroRough=.10), "wood_oak_floor": dict(macro=.05, macroRough=.12, grain=True), "wood_walnut_floor": dict(macro=.05, macroRough=.12, grain=True),
     **{k: dict(macro=.05, macroRough=.08, grain=True) for k in ("wood_oak", "wood_walnut", "wood_ash", "door_wood", "wood_slats")}, "wood_slats_panel": dict(macro=0, macroRough=0, grain=True, parallax=.018),
@@ -25,18 +25,19 @@ def add(id, set, target=None, rough=None, *, tile=None, rt=1.0, nrm=1.0, metal=0
 add("concrete_polished", "concrete_polished", coat=.25, cr=.12)
 add("terrazzo", "terrazzo", coat=.30, cr=.10)
 add("porcelain_corridor", "porcelain_corridor")
+add("porcelain_lobby", "porcelain_corridor", "#b3a28e", .29, coat=.15, cr=.10)                          # warm large tiles of the lift lobby (p12)
 add("tile_wc_floor", "tile_wc_floor")
 add("vinyl_light", "vinyl_light")
-add("wood_oak_floor", "wood_oak_floor", coat=.12, cr=.30)
-add("wood_walnut_floor", "wood_walnut_floor", coat=.12, cr=.30)
+add("wood_oak_floor", "wood_oak_floor", "#be9d78", coat=.12, cr=.30)
+add("wood_walnut_floor", "wood_walnut_floor", "#6d5341", coat=.12, cr=.30)
 C = lambda id, c, **k: add(id, "carpet_loop", c, .95, spec=.35, sheen=.15, **k)
 C("floor_office", "#85878a", slot="floor"); C("carpet_grey", "#6f7375"); C("carpet_blue", "#4a5a6a"); C("carpet_sand", "#a99c87"); C("carpet_olive", "#6b6d55"); C("carpet_graphite", "#454648")
 # ---- walls and ceilings
 P = lambda id, c, r=.85, **k: add(id, "paint_roller", c, r, **{"spec": .4, **k})
-P("plaster_white", "#eeece7"); P("paint_warm", "#e2dbd0"); P("paint_accent", "#31475c", .8, slot="accent"); P("ceiling_gypsum", "#efeeea", .9, nrm=.5); P("skirting", "#d9d7d1", .55, nrm=.35, spec=.5)
-P("paint_petrol", "#31475c", .8); P("paint_graphite", "#3c3d3f", .8); P("paint_clay", "#af8867", .82); P("paint_olive", "#61654d", .82)
+P("plaster_white", "#eeece7"); P("paint_warm", "#e2dbd0"); P("paint_accent", "#365068", .8, slot="accent"); P("ceiling_gypsum", "#efeeea", .9, nrm=.5); P("skirting", "#d9d7d1", .55, nrm=.35, spec=.5)
+P("paint_petrol", "#365068", .8); P("paint_graphite", "#434447", .8); P("paint_clay", "#af8867", .82); P("paint_olive", "#696e54", .82)
 add("ceiling_acoustic", "ceiling_acoustic", spec=.35)
-add("ceiling_woodwool", "ceiling_woodwool", spec=.3)
+add("ceiling_woodwool", "ceiling_woodwool", "#d3c0a6", spec=.3)
 add("ceiling_slab", "ceiling_slab", spec=.4)
 add("stone_beige", "stone_beige"); add("stone_beige_slabs", "stone_beige_slabs")
 add("tile_wc_wall", "tile_wc_wall")
@@ -46,12 +47,12 @@ add("cork", "cork", spec=.35)
 # ---- stone for desks and tables
 add("travertine", "travertine"); add("marble_white", "marble_white", coat=.4, cr=.05)
 # ---- wood
-add("wood_oak", "wood_oak", slot="wood"); add("wood_walnut", "wood_walnut"); add("wood_ash", "wood_ash"); add("wood_smoked", "wood_oak", "#4b3c31", .50); add("wood_slats", "wood_slats"); add("wood_slats_panel", "wood_slats_panel"); add("door_wood", "door_wood", slot="wood")
+add("wood_oak", "wood_oak", "#c8a882", slot="wood"); add("wood_walnut", "wood_walnut", "#785a45"); add("wood_ash", "wood_ash"); add("wood_smoked", "wood_oak", "#4b3c31", .50); add("wood_slats", "wood_slats", "#8b6b52"); add("wood_slats_panel", "wood_slats_panel", "#7a604b"); add("wood_slats_panel_oak", "wood_slats_panel", "#a78660"); add("door_wood", "door_wood", "#b38e68", slot="wood")
 # ---- laminate, lacquer, plastic
 L = lambda id, c, r=.42, **k: add(id, "microtex", c, r, **{"nrm": .7, **k})
 L("laminate_white", "#efeeea", .40, slot="laminate"); L("laminate_dark", "#33363a", .45); L("laminate_cashmere", "#d9cebf"); L("laminate_olive", "#80836b", .45); L("door_white", "#e9e8e3", .48, nrm=.5)
-L("plastic_black", "#1d1e20", .5, tile=.22, nrm=1.3); L("plastic_grey", "#8c8f92", .5, tile=.22, nrm=1.3); L("plastic_white", "#e8e8e5", .45, tile=.22, nrm=1.2); L("rubber_black", "#1f1f20", .85, tile=.3, nrm=1.5, spec=.4)
-L("metal_white", "#e6e6e3", .42, tile=.26, nrm=1.4, slot="metal"); L("metal_black", "#1e1f21", .44, tile=.26, nrm=1.4); L("metal_sand", "#c9bda9", .44, tile=.26, nrm=1.4); L("door_steel", "#8f979c", .42, tile=.32, nrm=1.2)
+L("plastic_black", "#292a2c", .5, tile=.22, nrm=1.3); L("plastic_grey", "#8c8f92", .5, tile=.22, nrm=1.3); L("plastic_white", "#e8e8e5", .45, tile=.22, nrm=1.2); L("rubber_black", "#2a2a2b", .85, tile=.3, nrm=1.5, spec=.4)
+L("metal_white", "#e6e6e3", .42, tile=.26, nrm=1.4, slot="metal"); L("metal_black", "#2a2b2d", .44, tile=.26, nrm=1.4); L("metal_sand", "#c9bda9", .44, tile=.26, nrm=1.4); L("door_steel", "#8f979c", .42, tile=.32, nrm=1.2)
 # ---- metal
 B = lambda id, c, r=.30, **k: add(id, "metal_brushed", c, r, metal=1, **{"aniso": .7, **k})
 B("steel_brushed", "#c3c3c1"); B("elevator_steel", "#c0b6a8", .28); B("handrail_steel", "#bfc0c0", .24, tile=.4, nrm=.7); B("gold_brushed", "#cfa862", .27, nrm=.8); B("bronze_dark", "#5a4632", .36, nrm=.8)
@@ -62,7 +63,7 @@ A = lambda id, c, s="fabric_melange", r=.93, sh=.4, **k: add(id, s, c, r, sheen=
 A("fabric_a", "#5b6670", slot="fabric_a"); A("fabric_b", "#b98b5e", "fabric_hopsack", slot="fabric_b")
 A("fabric_slate", "#5b6670"); A("fabric_camel", "#b98b5e", "fabric_hopsack"); A("fabric_charcoal", "#3f4144"); A("fabric_mustard", "#b9852f", "fabric_hopsack"); A("fabric_linen", "#c4b7a2"); A("fabric_terracotta", "#9c6448", "fabric_hopsack"); A("fabric_moss", "#62664e"); A("fabric_oat", "#d2c7b4", "fabric_hopsack")
 add("boucle_cream", "boucle_cream", sheen=.5, spec=.3); add("velvet_taupe", "velvet", "#8d7a6c", .9, sheen=.9, spec=.3); add("rug_beige", "rug_beige", sheen=.3, spec=.3)
-add("leather_black", "leather", "#262423", .42); add("leather_tan", "leather", "#9a6a42", .45); add("leather_cognac", "leather", "#7e4a2a", .44)
+add("leather_black", "leather", "#2f2c2a", .42); add("leather_tan", "leather", "#98704f", .45); add("leather_cognac", "leather", "#7a4b32", .44)
 add("mesh_black", "mesh_knit", "#2a2c2f", .8, sheen=.15, spec=.35, flags=["two_sided"]); add("rope_beige", "rope_beige", sheen=.15, spec=.35)
 # ---- small things
 add("paper", "paint_roller", "#eeebe2", .9, tile=.3, nrm=.3, spec=.35); add("books", "books", spec=.4)
@@ -101,6 +102,4 @@ if __name__ == "__main__":
     (ROOT / "data/palettes.json").write_text(json.dumps(pal, ensure_ascii=False, indent=1) + "\n"); print(len(M), "materials,", len(pal), "palettes")
     cr = [{"name": "Interior texture sets (" + ", ".join(sorted({t["set"] for t in T.values()})) + ")", "author": "STATUS project", "license": "own work", "url": "pipeline/textures/int/", "used_for": "all interior materials; generated height fields, fibres, grain and stones, no scans or photographs"},
           {"name": "Basis Universal", "author": "Binomial LLC", "license": "Apache-2.0", "url": "https://github.com/BinomialLLC/basis_universal", "used_for": "encoder of the KTX2 texture files (build tool, not shipped)"}]
-    used = json.loads((HERE / "credits_used.json").read_text()) if (HERE / "credits_used.json").exists() else {}
-    for v in {q["url"]: q for l in used.values() for q in l}.values(): cr.append({k: v.get(k, "") for k in ("name", "author", "license", "url", "used_for")})
     (ROOT / "data/credits").mkdir(exist_ok=True); (ROOT / "data/credits/textures_int.json").write_text(json.dumps(cr, ensure_ascii=False, indent=1) + "\n")

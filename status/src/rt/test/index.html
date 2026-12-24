@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>ray tracing checks</title><style>html,body{margin:0;background:#222;overflow:hidden}canvas{display:block}</style>
+<canvas id="view"></canvas>
+<script type="importmap">{"imports":{"three":"../../../../vendor/three/build/three.module.js","three/addons/":"../../../../vendor/three/examples/jsm/"}}</script>
+<script type="module">const Q = new URLSearchParams(location.search); try { const m = await import(`./${Q.get('test') || 'compile'}.js`); window.__RESULT = await m.run(Q); } catch (e) { window.__FATAL = e?.stack || String(e); console.error(e?.stack || e); } window.__READY = true;</script>

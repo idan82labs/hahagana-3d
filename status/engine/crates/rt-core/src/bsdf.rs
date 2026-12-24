@@ -1,6 +1,6 @@
 //! Opaque surface model: Lambert / rough diffuse + GGX (height-correlated Smith, VNDF sampling, multiple-scattering compensation), clear coat, cloth sheen, leaf translucency.
-//! Same lobes and parameters as `src/render/glsl/brdf.glsl.js`; layers are stacked by directional albedo, so nothing ever reflects more than it receives.
-use crate::glass::Glass;
+//! Same lobes and parameters as `src/render/glsl/brdf.glsl.js`, except for exact Fresnel reflectance of dielectrics; layers are stacked by directional albedo, so nothing ever reflects more than it receives.
+use crate::glass::{fresnel, Glass};
 use crate::math::*;
 use std::f32::consts::{FRAC_1_PI, PI, TAU};
 use std::sync::OnceLock;
@@ -25,9 +25,13 @@ fn pow5(x: f32) -> f32 {
     let y = x * x;
     y * y * x
 }
+/// Angular part S of the reflectance F = F0 + (F90 - F0) S. Dielectrics: exact Fresnel for IOR 1.5, because Schlick's polynomial is 16-23 % too dark between
+/// 45 and 60 degrees, where one looks at floors and furniture. Metals: Schlick (= the F82 model with a white edge).
 #[inline(always)]
-fn schlick(f0: Vec3, f90: f32, voh: f32) -> Vec3 {
-    f0 + (Vec3::splat(f90) - f0) * pow5(1.0 - voh.clamp(0.0, 1.0))
+fn angular(voh: f32, metal: f32) -> f32 {
+    let c = voh.clamp(0.0, 1.0);
+    let d = if metal < 1.0 { (fresnel(c, 1.5).0 - 0.04) * (1.0 / 0.96) } else { 0.0 };
+    if metal > 0.0 { lerp(d, pow5(1.0 - c), metal) } else { d }
 }
 #[inline(always)]
 fn f90(f0: Vec3) -> f32 {
@@ -71,8 +75,8 @@ fn sheen_dv(noh: f32, nov: f32, nol: f32, a: f32) -> f32 {
 const NM: usize = 32; // cos θ, sqrt-spaced
 const NR: usize = 32; // roughness
 struct Tables {
-    /// (scale, bias): specular albedo = F0 * scale + F90 * bias, single scattering
-    ggx: Vec<[f32; 2]>,
+    /// single scattering albedo of a perfect mirror, and the parts of it weighted with `angular` of a dielectric and of a metal
+    ggx: Vec<[f32; 3]>,
     sheen: Vec<f32>,
 }
 fn tables() -> &'static Tables {
@@ -87,19 +91,19 @@ fn tables() -> &'static Tables {
             for i in 0..NM {
                 let c = mu(i);
                 let wo = vec3((1.0 - c * c).max(0.0).sqrt(), 0.0, c);
-                let (mut s, mut b) = (0f64, 0f64);
+                let mut t = [0f64; 3];
                 for k in 0..n * n {
                     let h = sample_ggx(wo, a, vec2(((k / n) as f32 + 0.5) / n as f32, ((k % n) as f32 + 0.5) / n as f32));
                     let wi = reflect(wo, h);
                     if wi.z > 0.0 {
                         let d = d_ggx(h, a * a);
                         let w = (d * v_smith(c, wi.z, a * a) * wi.z / pdf_ggx(wo, d, a)) as f64;
-                        let f = pow5(1.0 - wo.dot(h).clamp(0.0, 1.0)) as f64;
-                        s += w * (1.0 - f);
-                        b += w * f;
+                        t[0] += w;
+                        t[1] += w * angular(wo.dot(h), 0.0) as f64;
+                        t[2] += w * angular(wo.dot(h), 1.0) as f64;
                     }
                 }
-                ggx.push([(s / (n * n) as f64) as f32, (b / (n * n) as f64) as f32]);
+                ggx.push(t.map(|x| (x / (n * n) as f64) as f32));
             }
         }
         let mut sheen = Vec::with_capacity(NM * NR);
@@ -129,12 +133,13 @@ fn table_uv(cos: f32, row: f32) -> (usize, usize, f32, f32) {
     let y = (row * (NR - 1) as f32).clamp(0.0, NR as f32 - 1.001);
     (x as usize, y as usize, x.fract(), y.fract())
 }
-/// (scale, bias) of the split-sum specular albedo
-pub fn ggx_albedo(cos: f32, rough: f32) -> (f32, f32) {
+/// (scale, bias): specular albedo = F0 * scale + F90 * bias
+pub fn ggx_albedo(cos: f32, rough: f32, metal: f32) -> (f32, f32) {
     let t = &tables().ggx;
     let (i, j, fx, fy) = table_uv(cos, (rough - MIN_ROUGH * 0.5) / (1.0 - MIN_ROUGH * 0.5));
     let g = |k: usize| lerp(lerp(t[j * NM + i][k], t[j * NM + i + 1][k], fx), lerp(t[(j + 1) * NM + i][k], t[(j + 1) * NM + i + 1][k], fx), fy);
-    (g(0), g(1))
+    let b = if metal <= 0.0 { g(1) } else if metal >= 1.0 { g(2) } else { lerp(g(1), g(2), metal) };
+    (g(0) - b, b)
 }
 pub fn sheen_albedo(cos: f32, a: f32) -> f32 {
     let t = &tables().sheen;
@@ -176,6 +181,7 @@ pub struct Bsdf {
     sigma: f32,
     f0: Vec3,
     f90: f32,
+    metal: f32,
     alpha: f32,
     /// multiple scattering compensation and everything that lies on top of the specular lobe
     spec_scale: Vec3,
@@ -199,13 +205,14 @@ impl Bsdf {
         let rough = m.rough.clamp(MIN_ROUGH, 1.0);
         let f0 = Vec3::splat(0.08 * m.spec) * (1.0 - m.metal) + m.base * m.metal;
         let f9 = f90(f0);
-        let (a, b) = ggx_albedo(nov, rough);
+        let metal = m.metal.clamp(0.0, 1.0);
+        let (a, b) = ggx_albedo(nov, rough, metal);
         let comp = Vec3::ONE + f0 * (1.0 / (a + b).max(0.05) - 1.0);
         let es = ((f0 * a + Vec3::splat(f9 * b)) * comp).min(Vec3::ONE);
         // layers, top down: coat, sheen, specular, diffuse. Each hands down what it does not reflect.
         let coat_rough = m.coat_rough.clamp(MIN_ROUGH, 1.0);
         let ec = if m.coat > 0.0 {
-            let (a, b) = ggx_albedo(nov, coat_rough);
+            let (a, b) = ggx_albedo(nov, coat_rough, 0.0);
             m.coat * (0.04 * a + b)
         } else {
             0.0
@@ -231,13 +238,13 @@ impl Bsdf {
             p.iter_mut().for_each(|x| *x /= s);
         }
         let sigma = if m.metal > 0.5 { 0.0 } else { smoothstep(0.55, 0.95, rough) * 0.8 };
-        Bsdf { fr, ng, wo: vec3(l.x, l.y, nov).normalize(), diff, trans, sigma, f0, f90: f9, alpha: rough * rough, spec_scale: comp * below, coat: m.coat, coat_alpha: coat_rough * coat_rough, sheen, sheen_a, spec_albedo: es * below + Vec3::splat(ec), p, cover: None }
+        Bsdf { fr, ng, wo: vec3(l.x, l.y, nov).normalize(), diff, trans, sigma, f0, f90: f9, metal, alpha: rough * rough, spec_scale: comp * below, coat: m.coat, coat_alpha: coat_rough * coat_rough, sheen, sheen_a, spec_albedo: es * below + Vec3::splat(ec), p, cover: None }
     }
     /// purely diffuse surface (baking, tests)
     pub fn lambert(albedo: Vec3, ns: Vec3, ng: Vec3, wo: Vec3) -> Bsdf {
         let fr = Frame::new(ns);
         let l = fr.to_local(wo);
-        Bsdf { fr, ng, wo: vec3(l.x, l.y, l.z.max(1e-4)).normalize(), diff: albedo, trans: Vec3::ZERO, sigma: 0.0, f0: Vec3::ZERO, f90: 0.0, alpha: 1.0, spec_scale: Vec3::ZERO, coat: 0.0, coat_alpha: 1.0, sheen: Vec3::ZERO, sheen_a: 1.0, spec_albedo: Vec3::ZERO, p: [0.0, 0.0, 1.0, 0.0], cover: None }
+        Bsdf { fr, ng, wo: vec3(l.x, l.y, l.z.max(1e-4)).normalize(), diff: albedo, trans: Vec3::ZERO, sigma: 0.0, f0: Vec3::ZERO, f90: 0.0, metal: 0.0, alpha: 1.0, spec_scale: Vec3::ZERO, coat: 0.0, coat_alpha: 1.0, sheen: Vec3::ZERO, sheen_a: 1.0, spec_albedo: Vec3::ZERO, p: [0.0, 0.0, 1.0, 0.0], cover: None }
     }
     pub fn normal(&self) -> Vec3 {
         self.fr.n
@@ -289,13 +296,13 @@ impl Bsdf {
         if self.p[1] > 0.0 {
             let a2 = self.alpha * self.alpha;
             let d = d_ggx(h, a2);
-            f += schlick(self.f0, self.f90, voh) * self.spec_scale * (d * v_smith(nov, nol, a2));
+            f += (self.f0 + (Vec3::splat(self.f90) - self.f0) * angular(voh, self.metal)) * self.spec_scale * (d * v_smith(nov, nol, a2));
             pdf += self.p[1] * pdf_ggx(self.wo, d, self.alpha);
         }
         if self.p[0] > 0.0 {
             let a2 = self.coat_alpha * self.coat_alpha;
             let d = d_ggx(h, a2);
-            f += Vec3::splat(self.coat * schlick(Vec3::splat(0.04), 1.0, voh).x * d * v_smith(nov, nol, a2));
+            f += Vec3::splat(self.coat * fresnel(voh, 1.5).0 * d * v_smith(nov, nol, a2));
             pdf += self.p[0] * pdf_ggx(self.wo, d, self.coat_alpha);
         }
         if let Some(g) = &self.cover {

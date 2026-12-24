@@ -121,7 +121,7 @@ def lockers(a):
                 a.slab(rrect(.044, .118, .010, a.q(4, 1)), [(0, -.001), (0, .0060), (.0014, .0078)] if a.L == 0 else [(0, 0), (0, .0078)], "plastic_black", caps=(False, True), angle=45)
                 if a.L == 0: a.lathe([(.0152, .0074), (.0152, .0190), (.0136, .0208), (.0040, .0204), (0, .0204)], "steel_brushed", 22, c=(0, -.030, 0), angle=38); a.box((0, -.030 + .0050, .0202), (.0016, .0080, .0008), "plastic_black", r=0); a.box((0, .044, .0076), (.0050, .0024, .0006), "screen_ui_green" if k % 3 else "screen_ui_red", r=0); [a.cyl((u * .0115, .024 - v * .0095, .0077), .0033, .0006, "plastic_grey", 8) for u in (-1, 0, 1) for v in range(3)]
             with a.face((X[i + 1] - .046, yf, Z[j + 1] - .056), "+y"):
-                if a.L == 0: numerals(a, f"{k:02d}", .030, "metal_black" if not ac else "metal_white", None, z=.0005)
+                if a.L == 0: numerals(a, f"{k:02d}", .030, *(("plastic_white", None) if ac else ("plastic_grey", "#ececec")), z=.0005)      # no palette slot: grey reads on white and on dark laminate
             if a.L == 0:                              # ventilation slots at the foot of the door
                 with a.face(((X[i] + X[i + 1]) / 2, yf, Z[j] + .046), "+y"): [a.flat(rrect(.0560, .0040, .0019, 3, (0, q * .0095)), "plastic_black", .0004) for q in (-1, 0, 1)]
 

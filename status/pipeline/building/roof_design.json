@@ -1,0 +1,277 @@
+{
+"schema": "status-roof/1",
+"_doc": "Design data of the roof garden: what no shared file knows. Strings starting with '=' are formulas over data/plan, data/photogrammetry.json (ph) and data/levels.json (lv), see roof_data.py. x, y in B; z in metres above the deck.",
+"_sources": {
+  "o7": "slide-7 of the website (original render, solved camera): positions and proportions",
+  "p5": "brochure picture p5 (same camera, repainted): finishes, light; registered to o7 and rectified onto wall planes",
+  "p4": "brochure picture p4: underside of the pergola, planters, chairs",
+  "plan": "cores of the top floor (data/plan)",
+  "own": "free design where no picture shows anything (technical zone, interiors, tower terrace)",
+  "_walls": "Lamps, wall bases and the lift shafts of the plan agree on wall faces 0.5 m outside the light roof rims measured in photogrammetry.json; the wall runs under the louvres up to 'ledge', the rim stands behind it."
+},
+
+"blocks": {
+  "top": "=ph.blocks.B.above_deck[1]", "ledge": 3.48, "rim_w": 0.14, "sheet_below_top": 0.09, "rib_pitch": 0.355, "rib": [0.05, 0.035],
+  "list": [
+    {"id": "A_upper", "src": "plan", "mat": "stucco_cream", "ribs": "y",
+     "outer": [["=w('A-shelter-W').x0","=w('A-corr-N').y0"],["=w('A-stairs-E').x1","=w('A-corr-N').y0"],["=w('A-stairs-E').x1","=w('A-stairs-E').y1"],["=w('A-lobby-N').x1","=w('A-stairs-E').y1"],["=w('A-lobby-N').x1","=w('A-lobby-N').y1"],["=w('A-lobby-N').x0","=w('A-lobby-N').y1"],["=w('A-lobby-N').x0","=w('A-shelter-N').y1"],["=w('A-shelter-W').x0","=w('A-shelter-N').y1"]],
+     "rim": "=ph.blocks.A_upper.roof_rim",
+     "open": [{"id": "mouth", "poly": [["=w('A-lift-W').x1",10],["=w('A-lift-E').x0",10],["=w('A-lift-E').x0","=w('A-lobby-S').y0"],["=w('A-lift-W').x1","=w('A-lobby-S').y0"]]}],
+     "rooms": [
+       {"id": "niche_W", "poly": [[7.5,"=w('A-shelter-S').y1"],["=w('A-shelter-doorW').x0","=w('A-shelter-S').y1"],["=w('A-shelter-doorW').x0","=w('A-shelter-SW').y0"],[7.5,"=w('A-shelter-SW').y0"]], "ceil": 2.6, "walls": "stucco_cream", "deck": true, "lamps": [["lamp_downlight",8.7,19.3]]},
+       {"id": "lift_lobby", "poly": [["=w('A-lift-W').x1","=w('A-lobby-S').y1"],["=w('A-lift-E').x0","=w('A-lobby-S').y1"],["=w('A-lift-E').x0","=w('A-lobby-N').y0"],["=w('A-lift-W').x1","=w('A-lobby-N').y0"]], "ceil": "=ceil", "walls": "plaster_white", "dado": {"mat": "travertine", "h": 2.6}, "floor": "porcelain_corridor", "lamps": [["lamp_downlight",15.75,21.2],["lamp_downlight",17.25,21.2],["lamp_downlight",15.75,23.3],["lamp_downlight",17.25,23.3],["lamp_downlight",15.75,25.4],["lamp_downlight",17.25,25.4]]},
+       {"id": "stair_lobby", "poly": [["=w('A-util-E').x1","=w('A-corr-N').y1"],[22.75,"=w('A-corr-N').y1"],[22.75,"=w('A-stairs-S').y0"],["=w('A-util-E').x1","=w('A-stairs-S').y0"]], "ceil": "=ceil", "walls": "plaster_white", "floor": "porcelain_corridor", "lamps": [["lamp_downlight",22.1,18.8]]},
+       {"id": "stairs", "poly": "=[[st('A-stairs').x0,st('A-stairs').y0],[st('A-stairs').x1,st('A-stairs').y0],[st('A-stairs').x1,st('A-stairs').y1],[st('A-stairs').x0,st('A-stairs').y1]]", "ceil": 3.3, "walls": "plaster_white", "floor": "porcelain_corridor", "lamps": [["lamp_panel_common",22.3,20.8],["lamp_panel_common",22.3,24.6]]},
+       {"id": "shaft_W1", "poly": "=[[el('E1').x0,el('E1').y0],[el('E1').x1,el('E1').y0],[el('E1').x1,el('E1').y1],[el('E1').x0,el('E1').y1]]", "ceil": 3.4, "walls": "concrete_fair"},
+       {"id": "shaft_W2", "poly": "=[[el('E2').x0,el('E2').y0],[el('E2').x1,el('E2').y0],[el('E2').x1,el('E2').y1],[el('E2').x0,el('E2').y1]]", "ceil": 3.4, "walls": "concrete_fair"},
+       {"id": "shaft_E1", "poly": "=[[el('E3').x0,el('E3').y0],[el('E3').x1,el('E3').y0],[el('E3').x1,el('E3').y1],[el('E3').x0,el('E3').y1]]", "ceil": 3.4, "walls": "concrete_fair"},
+       {"id": "shaft_E2", "poly": "=[[el('E4').x0,el('E4').y0],[el('E4').x1,el('E4').y0],[el('E4').x1,el('E4').y1],[el('E4').x0,el('E4').y1]]", "ceil": 3.4, "walls": "concrete_fair"}],
+     "doors": [
+       {"plan": "A-d-lobby-S", "asset": "door_double"}, {"plan": "A-d-lobby-N", "asset": "door_double"}, {"plan": "A-d-stairs", "asset": "door_steel"},
+       {"plan": "d-E1", "asset": "elevator_door"}, {"plan": "d-E2", "asset": "elevator_door"}, {"plan": "d-E3", "asset": "elevator_door"}, {"plan": "d-E4", "asset": "elevator_door"},
+       {"plan": "A-d-shelter-W", "asset": "door_shelter"},
+       {"id": "stair_exit", "src": "plan", "c": ["=(w('A-corr-N').x1+w('A-corr-NE').x0)/2","=w('A-corr-N').y0+w('A-corr-N').y1-w('A-corr-N').y1/2-w('A-corr-N').y0/2"], "w": "=w('A-corr-NE').x0-w('A-corr-N').x1", "h": 2.12, "t": "=w('A-corr-N').y1-w('A-corr-N').y0", "n": [0,-1], "asset": "door_steel"},
+       {"id": "pier", "src": "o7", "c": ["=(ph.doors.A_pier.x[0]+ph.doors.A_pier.x[1])/2","=w('A-corr-N').y0+0.075"], "w": 0.9, "h": 2.1, "t": 0.15, "n": [0,-1], "asset": "door_shaft", "blind": true}]},
+
+    {"id": "A_lower", "src": "o7+plan", "mat": "stucco_cream", "ribs": "y",
+     "outer": [[12.2,"=w('A-pass-S').y0"],["=w('A-stairs-E').x1","=w('A-pass-S').y0"],["=w('A-stairs-E').x1","=ph.blocks.A_lower.walls[2][1]"],[12.2,"=ph.blocks.A_lower.walls[2][1]"]],
+     "rim": "=ph.blocks.A_lower.roof_rim", "rim_joint_x": "=ph.blocks.A_lower.roof_joint_x", "open": [], "rooms": [], "doors": []},
+
+    {"id": "B", "src": "o7+plan", "mat": "panel_dark", "ribs": "y",
+     "outer": [[32.2,"=w('B-shelter-S').y0"],[58.95,"=w('B-shelter-S').y0"],[58.95,"=w('B-N').y1"],[32.2,"=w('B-N').y1"]],
+     "rim": "=ph.blocks.B.walls", "open": [],
+     "rooms": [
+       {"id": "lobby", "src": "own", "poly": [[49.0,"=w('B-shelter-S').y1"],[52.2,"=w('B-shelter-S').y1"],[52.2,"=w('B-shelter-N').y0"],["=rm('B-vestibule').x1","=w('B-shelter-N').y0"],["=rm('B-vestibule').x1","=rm('B-vestibule').y1"],["=rm('B-vestibule').x0","=rm('B-vestibule').y1"],["=rm('B-vestibule').x0","=w('B-shelter-N').y0"],[49.0,"=w('B-shelter-N').y0"]], "ceil": 2.9, "walls": "plaster_white", "floor": "porcelain_corridor", "lamps": [["lamp_downlight_retail",49.9,10.3],["lamp_downlight_retail",51.3,10.3],["lamp_downlight_retail",49.9,11.7],["lamp_downlight_retail",51.3,11.7],["lamp_panel_common",51.1,14.0]]},
+       {"id": "stairs", "poly": "=[[st('B-stairs').x0,st('B-stairs').y0],[st('B-stairs').x1,st('B-stairs').y0],[st('B-stairs').x1,st('B-stairs').y1],[st('B-stairs').x0,st('B-stairs').y1]]", "ceil": 3.3, "walls": "plaster_white", "floor": "porcelain_corridor", "lamps": [["lamp_panel_common",49.7,14.0],["lamp_panel_common",46.4,14.0]]},
+       {"id": "lift_lobby", "poly": "=[[rm('B-lobby-lift').x0,rm('B-lobby-lift').y0],[rm('B-lobby-lift').x1,rm('B-lobby-lift').y0],[rm('B-lobby-lift').x1,rm('B-lobby-lift').y1],[rm('B-lobby-lift').x0,rm('B-lobby-lift').y1]]", "ceil": "=ceil", "walls": "plaster_white", "floor": "porcelain_corridor", "lamps": [["lamp_panel_common",42.2,14.0]]},
+       {"id": "shaft", "poly": "=[[el('E5').x0,el('E5').y0],[el('E5').x1,el('E5').y0],[el('E5').x1,el('E5').y1],[el('E5').x0,el('E5').y1]]", "ceil": 3.4, "walls": "concrete_fair"},
+       {"id": "store", "src": "p5", "poly": [[55.7,"=w('B-shelter-S').y1"],[57.1,"=w('B-shelter-S').y1"],[57.1,10.7],[55.7,10.7]], "ceil": 2.6, "walls": "plaster_white", "floor": "porcelain_corridor", "lamps": [["lamp_downlight_retail",56.4,10.1]]}],
+     "doors": [
+       {"plan": "d-E5", "asset": "elevator_door"}, {"plan": "B-d-stairs2", "asset": "door_steel"}, {"plan": "B-d-liftlobby", "asset": "door_steel"}, {"plan": "B-d-stairs", "asset": "door_steel"},
+       {"id": "entrance", "src": "o7+p5", "c": [50.17,"=(w('B-shelter-S').y0+w('B-shelter-S').y1)/2"], "w": 1.8, "h": 2.3, "t": "=w('B-shelter-S').y1-w('B-shelter-S').y0", "n": [0,-1], "asset": "door_double"},
+       {"id": "store", "src": "p5", "c": [56.38,"=(w('B-shelter-S').y0+w('B-shelter-S').y1)/2"], "w": 0.5, "h": 2.25, "t": "=w('B-shelter-S').y1-w('B-shelter-S').y0", "n": [0,-1], "glazed": true}]}
+  ]
+},
+
+"cladding": {
+  "_doc": "s runs along an axis of the plan (x or y); faces: front = -y, nw = -x, se = +x, rear = +y side of the block",
+  "battens": {"pitch": 0.12, "w": 0.072, "d": 0.036, "mat": "wood_cedar", "z": [0.05, 3.43], "chamfer": 0.004},
+  "boards": {"h": 0.186, "gap": 0.006, "d": 0.022, "len": 2.4, "mat": "wood_reclaimed", "z": [0.05, 3.43]},
+  "items": [
+    {"block": "B", "face": "front", "type": "battens", "from": 32.2, "to": 58.95, "src": "o7+p5"},
+    {"block": "B", "face": "nw", "type": "battens", "from": 9.282, "to": 15.0, "src": "o7+p5"},
+    {"block": "B", "face": "se", "type": "battens", "from": 9.282, "to": 15.559, "src": "own"},
+    {"block": "B", "face": "nw", "type": "panel", "from": 15.0, "to": 15.559, "mat": "stucco_white", "src": "p5"},
+    {"block": "B", "face": "rear", "type": "panel", "from": 32.2, "to": 58.95, "mat": "stucco_white", "src": "own"},
+    {"block": "A_lower", "face": "front", "type": "boards", "from": 15.71, "to": 23.9, "posts": [16.9, 20.54], "src": "p5"},
+    {"block": "A_upper", "face": "front", "type": "boards", "from": 10.6, "to": 15.05, "posts": [], "src": "p5"}
+  ],
+  "slots": [
+    {"_doc": "luminous vertical slots in the timber (p5); lamp = black up/down cylinder mounted on the slot (o7)", "block": "B", "face": "front", "s": 35.6, "w": 0.1, "z": [0.12, 3.3], "lamp": true},
+    {"block": "B", "face": "front", "s": 48.98, "w": 0.1, "z": [0.12, 3.3], "lamp": true},
+    {"block": "B", "face": "front", "s": 51.5, "w": 0.1, "z": [0.12, 3.3], "lamp": true},
+    {"block": "B", "face": "nw", "s": 13.5, "w": 0.1, "z": [0.12, 3.3], "lamp": true}
+  ],
+  "lamps": [
+    {"block": "B", "face": "nw", "s": 10.35}, {"block": "B", "face": "front", "s": 57.45}, {"block": "B", "face": "se", "s": 11.0}, {"block": "B", "face": "se", "s": 14.0},
+    {"block": "A_lower", "face": "front", "s": 13.6}, {"block": "A_lower", "face": "front", "s": 18.7}, {"block": "A_lower", "face": "front", "s": 22.4}, {"block": "A_lower", "face": "nw", "s": 13.0},
+    {"block": "A_lower", "face": "se", "s": 12.9}, {"block": "A_upper", "face": "front", "s": 8.55}, {"block": "A_upper", "face": "front", "s": 11.6}, {"block": "A_upper", "face": "front", "s": 14.5}, {"block": "A_upper", "face": "front", "s": 19.4}, {"block": "A_upper", "face": "nw", "s": 22.6}
+  ],
+  "lamp": {"d": 0.11, "h": "=ph.wall_lights.above_deck[1]-ph.wall_lights.above_deck[0]", "z": "=(ph.wall_lights.above_deck[0]+ph.wall_lights.above_deck[1])/2", "off": 0.13, "klm_down": 0.9, "klm_up": 0.6},
+  "grazer": {"_doc": "LED channel on the wall head under the louvres, washes the cladding (p5: brightest at the top)", "w": 0.05, "off": 0.12, "z": 3.4, "klm_m": 0.75,
+    "runs": [{"block": "B", "face": "front", "from": 32.4, "to": 58.7}, {"block": "B", "face": "nw", "from": 9.5, "to": 15.3}, {"block": "B", "face": "se", "from": 9.5, "to": 15.3}, {"block": "A_lower", "face": "front", "from": 12.4, "to": 23.7}, {"block": "A_lower", "face": "nw", "from": 10.7, "to": 15.1}, {"block": "A_upper", "face": "front", "from": 8.3, "to": 15.0}, {"block": "A_upper", "face": "front", "from": 18.0, "to": 23.7}]},
+  "box": {"_doc": "small black box beside the entrance (p5)", "block": "B", "face": "front", "s": 52.05, "z": [0.6, 0.8], "w": 0.15, "d": 0.12}
+},
+
+"canopies": {
+  "beam": {"w": "=ph.canopies.frame.beam.width", "h": 0.25, "top": "=ph.canopies.frame.above_deck[1]", "mat": "bronze_fascia", "cap": 0.012, "src": "o7 0.20, p5 0.33"},
+  "rib": {"w": "=ph.canopies.louvres.section[0]", "h": "=ph.canopies.louvres.section[1]", "below_top": "=ph.canopies.louvres.top_below_rim", "cap_w": 0.055},
+  "blades": {"n": 3, "w": 0.15, "t": 0.018, "tilt": 28, "z_below_top": 0.2, "src": "p4: flat dark blades between the ribs"},
+  "led": {"w": 0.03, "klm_m": 0.6},
+  "tree_cut": {"canopy": "B", "poly": [[42.3, 6.9], [46.6, 6.9], [46.6, 8.2], [42.3, 8.2]], "use": false},
+  "list": [
+    {"id": "A", "outline": "=ph.canopies.A.outline", "close": true}, {"id": "B", "outline": "=ph.canopies.B.outline", "close": true, "rear_on_screen_to_x": "=ph.blocks.screen_wall.line[1][0]"}],
+  "posts": [{"p": [32.13, 9.21], "size": 0.09, "src": "p5 corner post"}]
+},
+
+"screens": {
+  "wall": {"line": "=ph.blocks.screen_wall.line", "t": "=ph.blocks.screen_wall.thickness", "h": "=ph.blocks.screen_wall.above_deck[1]", "mat": "stucco_white", "gate": {"at": 45.9, "w": 1.1, "h": 2.12, "asset": "door_steel"}, "start_x": "=w('A-stairs-E').x1", "end_y": "=w('B-N').y1"},
+  "louvred": [
+    {"id": "SE", "src": "own", "a": [58.95, "=w('B-N').y1"], "b": [58.95, "=N(58.95)"], "h": 2.4, "gate": [1.6, 2.6]},
+    {"id": "NW", "src": "own", "a": ["=w('A-shelter-W').x0", "=w('A-shelter-N').y1"], "b": ["=w('A-shelter-W').x0", "=N(w('A-shelter-W').x0)"], "h": 2.4, "gate": [1.4, 2.4]}]
+},
+
+"deck": {
+  "mat": "deck_porcelain", "texture": {"tile": 2.4, "slab": [1.2, 0.6], "joint": 0.004},
+  "zones": [
+    {"id": "west", "src": "p5 board rows, p4 long slabs", "x": [-1, 36.2], "size": [1.2, 0.3], "bond": 0.3333, "origin": [0.3, 0.26]},
+    {"id": "east", "src": "p5 slab grid", "x": [36.2, 80], "size": [1.2, 0.6], "bond": 0.5, "origin": [36.25, 0.26]}],
+  "drain": {"w": 0.09, "slot": 0.014, "paths": [
+    [[36.2, 0.36], [36.2, 9.17]], [[24.35, 0.42], [70.2, 0.42]], [[32.2, 9.16], [58.95, 9.16]], [[12.2, 10.37], [23.9, 10.37]], [[8.6, 16.45], [23.7, 16.45]]]}
+},
+
+"upstand": {"h": 0.15, "t": 0.045, "flash": 0.012},
+
+"balustrade": {
+  "front": "=ph.outline_free_edges.front_balustrade", "slot": "=ph.outline_free_edges.slot_setback", "se_off": "=ph.outline_free_edges.front_balustrade[2][1]",
+  "top": "=ph.balustrade.above_deck[1]", "kerb": "=ph.balustrade.above_deck[0]", "joints": "=ph.balustrade.joints_x", "posts_per_joint": 2,
+  "shoe": {"w": 0.1, "h": 0.09}, "post": [0.012, 0.045], "rail": [0.045, 0.03], "glass_t": 0.0
+},
+
+"tower_screen": {"wall_x": 1.2, "wall_y": 1.2, "end_x": "=ph.tower_screen.end_at_slot_x", "rib_pitch": 2.71, "rib": [0.09, 0.16, 0.05], "rail_z": [1.25, 2.55], "top": "=lv.facade.tower_glass_top-ffl if 'tower_glass_top' in lv.facade.__dict__ else 2.85", "brace_every": 2, "washer_every": 1, "washer_klm": 0.7},
+
+"built_in": {
+  "_doc": "planters, pots and benches made here (assets planter_long / planter_square are placed as instances below); h = height, led = light line in the shadow gap (p4)",
+  "planters": [
+    {"id": "blossom", "src": "o7", "kind": "round", "c": [44.7, 7.35], "r": 1.15, "h": 0.5, "mat": "planter_white", "led": true, "seat": [150, 390], "plants": "blossom_bed"},
+    {"id": "long_box", "src": "o7", "kind": "rect", "rect": "=ph.planters.long_box.rect", "h": "=ph.planters.long_box.h", "mat": "planter_concrete", "led": true, "plants": "lavender_low"},
+    {"id": "tower_tree", "src": "p5", "kind": "rect", "rect": [[8.15, 13.55], [10.35, 14.95]], "round": 0.35, "h": 0.85, "mat": "planter_white", "led": true, "plants": "green_mix"},
+    {"id": "tower_L1", "src": "p5", "kind": "poly", "poly": [[4.6, 20.9], [6.9, 20.9], [6.9, 22.0], [5.6, 22.0], [5.6, 24.4], [4.6, 24.4]], "h": 0.8, "mat": "planter_white", "led": true, "plants": "green_mix"},
+    {"id": "tower_hedge", "src": "o7", "kind": "rect", "rect": [[2.0, 5.2], [2.7, 18.8]], "h": 0.6, "mat": "planter_white", "led": true, "plants": "grass_mix"},
+    {"id": "pavilion_corner_W", "src": "p5", "kind": "rect", "rect": [[32.55, 7.35], [34.45, 9.0]], "h": 0.28, "mat": "wood_ipe", "led": false, "plants": "shade_mix"},
+    {"id": "pavilion_corner_E", "src": "p5", "kind": "rect", "rect": [[57.4, 7.3], [59.6, 9.0]], "h": 0.5, "mat": "wood_ipe", "led": false, "plants": "shade_mix"},
+    {"id": "se_edge", "src": "p5", "kind": "poly", "poly": [["=SE(4.4,0.55)", 4.4], ["=SE(15.4,0.55)", 15.4], ["=SE(15.4,1.75)", 15.4], ["=SE(4.4,1.75)", 4.4]], "h": 0.6, "mat": "planter_concrete", "led": true, "plants": "hedge_mix"},
+    {"id": "se_bed", "src": "o7", "kind": "rect", "rect": "=ph.planters.flower_boxes[2].rect", "h": "=ph.planters.flower_boxes[2].h", "mat": "planter_concrete", "led": true, "plants": "flowers_pink"},
+    {"id": "se_box", "src": "o7", "kind": "rect", "rect": "=ph.planters.flower_boxes[1].rect", "h": "=ph.planters.flower_boxes[1].h", "mat": "planter_white", "led": true, "plants": "flowers_red"},
+    {"id": "lift_front", "src": "own", "kind": "rect", "rect": [[24.05, 9.0], [25.2, 10.2]], "h": 0.5, "mat": "planter_concrete", "led": true, "plants": "shade_mix"}],
+  "pots": [
+    {"id": "p_wall_A", "c": [11.0, 9.75], "r": 0.52, "h": 0.62, "mat": "planter_concrete", "src": "o7"}, {"id": "p_front_A", "c": [16.0, 5.9], "r": 0.55, "h": 0.65, "mat": "planter_concrete", "src": "o7"},
+    {"id": "p_core_E", "c": [25.0, 12.6], "r": 0.5, "h": 0.6, "mat": "planter_concrete", "src": "o7"}, {"id": "p_big", "c": [27.4, 9.2], "r": 0.62, "h": 0.85, "mat": "planter_concrete", "src": "p5"},
+    {"id": "p_tall", "c": [31.15, 16.6], "r": 0.42, "h": 0.8, "mat": "planter_white", "src": "o7"}, {"id": "p_slim", "c": [37.1, 8.55], "r": 0.33, "h": 0.55, "mat": "planter_concrete", "src": "o7"},
+    {"id": "p_row1", "c": "=ph.planters.second_row_pots[0].xy", "r": 0.42, "h": 0.6, "mat": "pot_dark", "src": "o7"}, {"id": "p_row2", "c": "=ph.planters.second_row_pots[1].xy", "r": 0.4, "h": 0.6, "mat": "pot_dark", "src": "o7"}, {"id": "p_row3", "c": [46.3, 4.1], "r": 0.42, "h": 0.6, "mat": "pot_dark", "src": "o7"},
+    {"id": "p_front52", "c": [52.2, 0.95], "r": 0.42, "h": 0.55, "mat": "pot_dark", "src": "p5"}, {"id": "p_front60", "c": [60.6, 0.95], "r": 0.45, "h": 0.7, "mat": "pot_dark", "src": "p5"}],
+  "benches": [{"id": "wall_bench", "src": "p5", "c": [35.7, 8.92], "size": [2.2, 0.45], "h": 0.45, "rot": 0}, {"id": "passage", "src": "own", "c": [13.6, 17.2], "size": [2.0, 0.42], "h": 0.45, "rot": 0}]
+},
+
+"species": {
+  "_doc": "first existing asset wins; h0 = natural height is read from the file. Without a tree asset a stem is modelled here and the crown is made of low-planting assets",
+  "standard": {"assets": ["ficus_a", "ficus", "olive_a", "olive", "carob_a", "carob", "street_young_a", "street_young"], "clumps": ["shrub_round_a", "topiary_ball_a", "broadleaf_a"], "bark": "bark_grey"},
+  "blossom": {"assets": ["blossom_pink_a", "blossom_pink", "redbud_a", "cercis_a", "judas_tree_a"], "clumps": ["bougainvillea_a", "bougainvillea_a", "shrub_pink_a"], "bark": "bark_brown"},
+  "pear": {"assets": ["cypress_young_a", "street_young_a", "street_young"], "clumps": ["shrub_round_a", "topiary_ball_a"], "bark": "bark_grey"}
+},
+"trees": [
+  {"id": "blossom", "src": "o7+p4", "species": "blossom", "in": "blossom", "p": [44.7, 7.35], "crown": [43.75, 5.35], "crown_d": "=ph.trees[0].crown_d", "top": "=ph.trees[0].crown_h[1]", "low": "=ph.trees[0].crown_h[0]", "stems": 5, "keep_below": {"y": 6.75, "z": 3.3}},
+  {"id": "t_tower", "src": "p5", "species": "standard", "in": "tower_tree", "p": [9.25, 14.25], "crown_d": 2.1, "top": 3.25},
+  {"id": "t_wallA", "src": "o7", "species": "standard", "in": "p_wall_A", "crown_d": 2.1, "top": 3.3},
+  {"id": "t_frontA", "src": "o7", "species": "standard", "in": "p_front_A", "crown_d": "=ph.trees[3].crown_d", "top": 3.45},
+  {"id": "t_coreE", "src": "o7", "species": "standard", "in": "p_core_E", "crown_d": 1.9, "top": "=ph.trees[4].top_h"},
+  {"id": "t_big", "src": "p5", "species": "standard", "in": "p_big", "crown_d": 2.0, "top": 3.4},
+  {"id": "t_tall", "src": "o7", "species": "standard", "in": "p_tall", "crown_d": 1.7, "top": "=ph.trees[5].top_h"},
+  {"id": "t_cornerW", "src": "o7", "species": "standard", "in": "pavilion_corner_W", "p": [33.4, 8.1], "crown_d": 2.1, "top": "=ph.trees[6].top_h", "bushy": true},
+  {"id": "t_slim", "src": "o7", "species": "pear", "in": "p_slim", "crown_d": "=ph.trees[7].crown_d", "top": "=ph.trees[7].top_h"},
+  {"id": "t_cornerE", "src": "o7+p5", "species": "standard", "in": "pavilion_corner_E", "p": [58.3, 8.0], "crown_d": 2.6, "top": 3.3, "bushy": true},
+  {"id": "t_long1", "src": "o7", "species": "pear", "in": "long_box", "p": "=ph.trees[10].xy", "crown_d": 1.2, "top": 3.3}, {"id": "t_long2", "src": "o7", "species": "pear", "in": "long_box", "p": "=ph.trees[11].xy", "crown_d": 1.2, "top": 3.5}, {"id": "t_long3", "src": "o7", "species": "pear", "in": "long_box", "p": [23.4, 3.6], "crown_d": 1.2, "top": 3.4},
+  {"id": "t_se1", "src": "o7", "species": "standard", "in": "se_edge", "p": ["=SE(5.6,1.15)", 5.6], "crown_d": 2.9, "top": 3.4, "bushy": true}, {"id": "t_se2", "src": "p5", "species": "standard", "in": "se_edge", "p": ["=SE(8.1,1.15)", 8.1], "crown_d": 2.3, "top": 3.0, "bushy": true},
+  {"id": "t_se3", "src": "p5", "species": "standard", "in": "se_edge", "p": ["=SE(10.6,1.15)", 10.6], "crown_d": 2.7, "top": 3.5, "bushy": true}, {"id": "t_se4", "src": "p5", "species": "standard", "in": "se_edge", "p": ["=SE(13.4,1.15)", 13.4], "crown_d": 2.4, "top": 3.1, "bushy": true},
+  {"id": "t_front52", "src": "p5", "species": "standard", "in": "p_front52", "crown_d": 1.05, "top": 2.1}
+],
+
+"plants": {
+  "_doc": "density = plants per m2; items [asset, weight, scale from, scale to]",
+  "lavender_low": {"density": 5.0, "items": [["lavender_b", 5, 0.75, 0.95], ["rosemary_a", 1, 0.5, 0.65], ["silver_shrub_a", 1, 0.4, 0.55]]},
+  "green_mix": {"density": 3.6, "items": [["shrub_round_a", 2, 0.45, 0.65], ["rosemary_a", 2, 0.5, 0.75], ["broadleaf_a", 2, 0.6, 0.8], ["pennisetum_a", 1, 0.5, 0.6]]},
+  "shade_mix": {"density": 3.2, "items": [["broadleaf_a", 3, 0.65, 0.95], ["shrub_round_a", 1, 0.4, 0.55], ["agapanthus_a", 2, 0.5, 0.7]]},
+  "hedge_mix": {"density": 2.6, "items": [["shrub_round_a", 3, 0.65, 1.0], ["shrub_gold_a", 1, 0.8, 1.1], ["shrub_white_a", 1, 0.6, 0.85], ["pennisetum_a", 1, 0.6, 0.8], ["broadleaf_a", 2, 0.8, 1.1]]},
+  "grass_mix": {"density": 3.4, "items": [["pennisetum_a", 4, 0.45, 0.65], ["lavender_b", 2, 0.7, 0.9], ["fescue_blue_a", 2, 0.7, 1.0]]},
+  "blossom_bed": {"density": 4.2, "items": [["lavender_b", 3, 0.6, 0.8], ["groundcover_a", 3, 0.5, 0.7], ["fescue_blue_a", 1, 0.6, 0.8]]},
+  "flowers_red": {"density": 4.5, "items": [["shrub_orange_a", 3, 0.5, 0.7], ["shrub_pink_a", 1, 0.5, 0.65], ["groundcover_a", 1, 0.5, 0.6]]},
+  "flowers_pink": {"density": 4.2, "items": [["shrub_pink_a", 3, 0.5, 0.75], ["shrub_white_a", 1, 0.4, 0.5], ["salvia_a", 1, 0.45, 0.55]]},
+  "cube_ball": {"density": 0, "items": [["topiary_ball_a", 1, 0.6, 0.68]]},
+  "cube_white": {"density": 0, "items": [["shrub_white_a", 1, 0.6, 0.7]]},
+  "cube_lush": {"density": 0, "items": [["shrub_round_a", 2, 0.75, 0.9], ["shrub_gold_a", 1, 1.0, 1.2]]},
+  "pot_ball": {"density": 0, "items": [["topiary_ball_a", 1, 0.62, 0.7]]},
+  "pot_agave": {"density": 0, "items": [["phormium_a", 1, 0.8, 0.95]]},
+  "trail": {"density": 0, "items": [["dichondra_trail_a", 1, 0.45, 0.6]]}
+},
+
+"planter_assets": [
+  {"_doc": "front row (o7: anthracite cubes, p5: concrete troughs with full shrubs)", "asset": "planter_square", "p": ["=ph.planters.front_cubes.x[0]", 1.05], "plants": "cube_white"},
+  {"asset": "planter_long", "wd": 1.6, "p": ["=ph.planters.front_cubes.x[1]", 0.9], "row": [["lavender_a", 0.72], ["shrub_gold_a", 0.8], ["lavender_a", 0.66]]},
+  {"asset": "planter_long", "wd": 2.0, "p": ["=ph.planters.front_cubes.x[2]", 0.9], "row": [["shrub_round_a", 0.72], ["shrub_gold_a", 0.95], ["shrub_round_a", 0.66]]},
+  {"asset": "planter_square", "p": ["=ph.planters.front_cubes.x[3]", 0.95], "plants": "cube_lush"},
+  {"asset": "planter_long", "wd": 1.5, "p": [47.3, 0.9], "row": [["lavender_a", 0.7], ["rosemary_a", 0.75], ["lavender_a", 0.72]]},
+  {"asset": "planter_square", "p": [50.2, 0.95], "plants": "cube_ball"},
+  {"asset": "planter_long", "wd": 1.8, "p": ["=ph.planters.front_cubes.x[6]-0.5", 0.9], "row": [["shrub_pink_a", 0.8], ["lavender_a", 0.7], ["shrub_pink_a", 0.75]]},
+  {"asset": "planter_square", "p": ["=ph.planters.front_cubes.x[7]-0.45", 1.05], "plants": "cube_lush"},
+  {"_doc": "flower row behind the first table groups (o7)", "asset": "planter_long", "wd": 2.4, "p": [27.2, 3.6], "rot": 3, "row": [["shrub_orange_a", 0.62], ["shrub_orange_a", 0.7], ["shrub_pink_a", 0.62], ["shrub_orange_a", 0.66]]},
+  {"asset": "planter_long", "wd": 2.4, "p": [30.0, 3.75], "rot": 3, "row": [["shrub_orange_a", 0.66], ["shrub_pink_a", 0.6], ["shrub_orange_a", 0.7], ["shrub_orange_a", 0.62]]},
+  {"_doc": "pink flowers (o7)", "asset": "planter_long", "wd": 2.0, "p": [62.0, 3.0], "rot": 3, "row": [["shrub_pink_a", 0.66], ["salvia_a", 0.5], ["shrub_pink_a", 0.7]]},
+  {"_doc": "tower terrace", "asset": "planter_square", "p": [2.35, 20.2], "plants": "cube_ball"}, {"asset": "planter_square", "p": [2.35, 3.6], "plants": "cube_lush"}, {"asset": "planter_square", "p": [7.6, 2.0], "plants": "cube_ball"}, {"asset": "planter_square", "p": [14.6, 2.0], "plants": "cube_ball"}
+],
+"pot_plants": {"p_row1": "pot_ball", "p_row2": "pot_ball", "p_row3": "pot_ball", "p_front60": "pot_agave"},
+
+"furniture": {
+  "_doc": "group: table with n chairs on a circle (a0 = direction of the first chair, deg); rot = CCW",
+  "groups": [
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": "=ph.furniture.front_tables.centres[0]", "n": 3, "a0": 200, "r": 0.95, "span": 240},
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": "=ph.furniture.front_tables.centres[1]", "n": 3, "a0": 170, "r": 0.95, "span": 240},
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": "=ph.furniture.front_tables.centres[2]", "n": 3, "a0": 185, "r": 0.95, "span": 240},
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": "=ph.furniture.front_tables.centres[3]", "n": 3, "a0": 30, "r": 0.95, "span": 240},
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": "=ph.furniture.front_tables.centres[4]", "n": 2, "a0": 0, "r": 0.95, "span": 360},
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": "=ph.furniture.front_tables.centres[5]", "n": 3, "a0": 10, "r": 0.95, "span": 240},
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": [62.7, 0.98], "n": 3, "a0": 20, "r": 0.95, "span": 240},
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": [67.4, 1.3], "n": 3, "a0": 20, "r": 0.95, "span": 240},
+    {"src": "o7", "table": "cafe_table_sq", "chair": "cafe_chair", "c": [53.4, 7.7], "n": 4, "a0": 0, "r": 0.66, "span": 360},
+    {"src": "o7", "table": "cafe_table_sq", "chair": "cafe_chair", "c": [55.7, 7.6], "n": 4, "a0": 0, "r": 0.66, "span": 360},
+    {"src": "o7", "table": "cafe_table_sq", "chair": "cafe_chair", "c": [47.9, 7.9], "n": 2, "a0": 0, "r": 0.66, "span": 360},
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": [43.1, 3.2], "n": 4, "a0": 45, "r": 1.0, "span": 360}],
+  "sets": [
+    {"_doc": "long dining table under the large parasol (p5)", "id": "roof_dining_set", "p": [39.7, 5.0], "rot": 0, "src": "p5"},
+    {"id": "roof_dining_set", "p": [64.6, 4.7], "rot": 8, "src": "p5"},
+    {"id": "roof_dining_set", "p": [20.6, 7.1], "rot": 0, "src": "o7"},
+    {"_doc": "lounge in front of the NW end of the pavilion (o7)", "id": "roof_sofa", "p": [30.6, 13.2], "rot": 90, "src": "o7"}, {"id": "roof_sofa", "p": [28.9, 11.35], "rot": 0, "src": "o7"}, {"id": "roof_table_low", "p": [29.0, 13.1], "rot": 20, "src": "o7"}, {"id": "roof_rope_chair", "p": [27.3, 13.5], "rot": 262, "src": "o7"}, {"id": "roof_rope_chair", "p": [28.4, 14.9], "rot": 192, "src": "o7"},
+    {"_doc": "lounge on the balustrade side (o7: sofa 46.9, 5.3)", "id": "roof_sofa", "p": "=ph.furniture.green_sofa.xy", "rot": 180, "src": "o7"}, {"id": "roof_table_low", "p": [46.9, 3.9], "rot": 0, "src": "o7"}, {"id": "roof_rope_chair", "p": [48.35, 3.7], "rot": 82, "src": "p4"}, {"id": "roof_rope_chair", "p": [46.2, 2.6], "rot": 338, "src": "p4"}, {"id": "roof_rope_chair", "p": [47.5, 2.5], "rot": 14, "src": "p4"},
+    {"_doc": "SE lounge between the flower beds (o7/p5)", "id": "roof_sofa", "p": [61.7, 13.1], "rot": 200, "src": "p5"}, {"id": "roof_table_low", "p": [61.3, 11.7], "rot": 0, "src": "p5"}, {"id": "roof_rope_chair", "p": [60.2, 12.4], "rot": 250, "src": "p5"}, {"id": "roof_rope_chair", "p": [60.4, 10.7], "rot": 318, "src": "p5"},
+    {"id": "roof_rope_chair", "p": [62.4, 7.0], "rot": 200, "src": "p5"}, {"id": "roof_rope_chair", "p": [61.0, 6.5], "rot": 285, "src": "p5"}, {"id": "roof_table_low", "p": [62.1, 5.8], "rot": 0, "src": "p5"},
+    {"_doc": "tower terrace", "id": "roof_sofa", "p": [6.3, 9.6], "rot": 90, "src": "own"}, {"id": "roof_table_low", "p": [4.9, 9.6], "rot": 0, "src": "own"}, {"id": "roof_rope_chair", "p": [3.7, 10.3], "rot": 256, "src": "own"}, {"id": "roof_rope_chair", "p": [3.7, 8.9], "rot": 284, "src": "own"}, {"id": "roof_rope_chair", "p": [4.3, 18.6], "rot": 270, "src": "own"}, {"id": "roof_rope_chair", "p": [6.2, 18.7], "rot": 95, "src": "own"}, {"id": "roof_table_low", "p": [5.25, 18.6], "rot": 0, "src": "own"},
+    {"_doc": "bar (o7: U-shape 38.4-43.2 x 7.1-9.8, open to the wall): front from the asset, wings modelled", "id": "roof_bar", "p": [40.55, "=ph.furniture.bar.outline[1][1]+0.42"], "rot": 180, "wd": [4.0, 0.83], "src": "o7"},
+    {"id": "bar_stool", "p": [39.1, 6.6], "rot": 10, "src": "o7"}, {"id": "bar_stool", "p": [39.95, 6.55], "rot": 80, "src": "o7"}, {"id": "bar_stool", "p": [41.0, 6.62], "rot": 40, "src": "o7"}, {"id": "bar_stool", "p": [41.9, 6.55], "rot": 130, "src": "o7"},
+    {"_doc": "litter bin beside the lounge (p5)", "id": "waste_bin", "p": [31.75, 10.9], "rot": 0, "s": 1.6, "src": "p5"},
+    {"id": "extinguisher", "p": [18.05, 20.2], "rot": 90, "src": "own"}
+  ],
+  "parasols": [
+    {"p": "=ph.parasols_open[0].xy", "s": 1.0, "src": "o7"}, {"p": "=ph.parasols_open[1].xy", "s": 1.0, "src": "o7"}, {"p": "=ph.parasols_open[2].xy", "s": 1.0, "src": "o7"},
+    {"p": [39.7, 5.0], "s": 1.16, "src": "p5"}, {"p": [64.6, 4.7], "s": 1.12, "src": "p5"}, {"p": [61.6, 6.3], "s": 1.0, "src": "p5"},
+    {"p": "=ph.tower_terrace.parasols_open[0].xy", "s": 1.0, "src": "o7"}, {"p": "=ph.tower_terrace.parasols_open[1].xy", "s": 1.0, "src": "o7"}],
+  "bollards": [[27.0, 6.4, 180], [31.0, 6.4, 180], [36.6, 6.2, 180], [49.8, 5.9, 180], [54.8, 5.6, 180], [59.9, 4.4, 180], [59.8, 14.6, 90], [26.9, 16.4, 90], [7.4, 6.4, 90], [7.4, 12.0, 90], [11.6, 3.2, 0], [17.6, 4.3, 0]]
+},
+"bar_wings": {"src": "o7", "x": [38.55, 42.55], "w": 0.6, "y": [7.95, 9.2], "h": 0.92, "top": 0.04},
+
+"festoon": {
+  "bulb_r": 0.045, "spacing": "=ph.festoon_lights.bulb_spacing", "cable_r": 0.0045, "klm": 0.12,
+  "poles": [{"p": "=ph.festoon_lights.poles[0].xy", "h": "=ph.festoon_lights.poles[0].h"}, {"p": "=ph.festoon_lights.poles[1].xy", "h": "=ph.festoon_lights.poles[1].h"}, {"p": [49.6, 2.75], "h": 3.3, "src": "own"}, {"p": [67.9, 3.1], "h": 3.3, "src": "p5"}, {"p": [59.9, 14.9], "h": 3.3, "src": "p5"}],
+  "strings": [
+    {"src": "p5", "path": [[8.75, 17.45, 3.25], [9.25, 14.25, 2.9], [11.0, 9.75, 2.95], [16.0, 5.9, 3.05]], "sag": 0.45},
+    {"src": "p5", "path": [[8.75, 17.45, 2.95], [9.25, 14.25, 2.45], [11.0, 9.75, 2.45], [16.0, 5.9, 2.7]], "sag": 0.4},
+    {"src": "p5", "path": [[16.0, 5.9, 3.05], [23.65, 2.75, 3.25], [27.4, 9.2, 2.95], [25.0, 12.6, 2.7]], "sag": 0.5},
+    {"src": "p5", "path": [[20.9, 10.25, 3.1], [25.0, 12.6, 2.6]], "sag": 0.35},
+    {"src": "p5", "path": [[32.05, 9.15, 3.1], [37.1, 8.55, 2.5], [42.6, 6.95, 3.35], [44.4, 6.4, 2.85], [48.98, 9.1, 3.2]], "sag": 0.55},
+    {"src": "p5", "path": [[35.6, 9.1, 3.2], [42.6, 6.95, 3.3]], "sag": 0.75},
+    {"src": "p5", "path": [[42.6, 6.95, 3.3], [49.6, 2.75, 3.25], [55.6, 0.35, 3.25]], "sag": 0.6},
+    {"src": "p5", "path": [[51.5, 9.1, 3.2], [58.3, 8.0, 2.8], [55.6, 0.35, 3.25]], "sag": 0.7},
+    {"src": "p5", "path": [[52.6, 9.1, 2.35], [58.6, 9.1, 2.35]], "sag": 0.35},
+    {"src": "p5", "path": [[58.3, 8.0, 2.95], ["=SE(8.1,1.15)", 8.1, 2.75]], "sag": 0.6},
+    {"src": "p5", "path": [[58.3, 8.0, 2.8], [67.9, 3.1, 3.25]], "sag": 0.75},
+    {"src": "p5", "path": [[58.3, 8.0, 2.65], [59.9, 14.9, 3.25], ["=SE(13.4,1.15)", 13.4, 2.8]], "sag": 0.45},
+    {"src": "p5", "path": [[59.9, 14.9, 3.25], ["=SE(8.1,1.15)", 8.1, 2.8], [67.9, 3.1, 3.25]], "sag": 0.5},
+    {"src": "p5", "path": [[55.6, 0.35, 3.25], [61.6, 3.6, 3.0], [67.9, 3.1, 3.25]], "sag": 0.55}
+  ]
+},
+
+"tech": {
+  "src": "own", "_doc": "technical zone behind the white screen wall; no picture shows it. All positions free design on a 0.6 m walkway grid",
+  "zone": [["=w('A-shelter-W').x0", "=w('A-shelter-N').y1"], ["=w('A-stairs-E').x1", "=w('A-stairs-E').y1"], ["=w('A-stairs-E').x1", "=ph.blocks.screen_wall.line[0][1]"], ["=ph.blocks.screen_wall.line[1][0]", "=ph.blocks.screen_wall.line[0][1]"], ["=ph.blocks.screen_wall.line[1][0]", "=w('B-N').y1"], [58.95, "=w('B-N').y1"], [58.95, 45], ["=w('A-shelter-W').x0", 45]],
+  "condensers": [{"p": [26.6, 20.6], "n": 7, "pitch": 1.42, "rot": 0}, {"p": [26.6, 23.2], "n": 7, "pitch": 1.42, "rot": 180}],
+  "ahu": [{"p": [41.2, 22.0], "size": [5.6, 1.9, 1.95], "rot": 0}, {"p": [41.2, 25.1], "size": [4.2, 1.6, 1.6], "rot": 0}],
+  "ducts": [{"size": [0.7, 0.45], "path": [[38.4, 22.0, 1.25], [37.2, 22.0, 1.25], [37.2, 24.9, 1.25], [25.2, 24.9, 1.25], [25.2, 26.2, 1.25]]}, {"size": [0.6, 0.45], "path": [[44.0, 22.3, 1.2], [45.4, 22.3, 1.2], [45.4, 19.2, 1.2], [45.4, 19.2, 0.05]]}, {"size": [0.5, 0.4], "path": [[39.1, 25.1, 1.0], [38.3, 25.1, 1.0], [38.3, 26.4, 1.0], [38.3, 26.4, 0.05]]}],
+  "tanks": [{"p": [27.0, 30.4], "r": 0.95, "h": 2.1}, {"p": [27.0, 33.0], "r": 0.95, "h": 2.1}, {"p": [24.2, 29.9], "r": 0.95, "h": 2.1}],
+  "heaters": [{"p": [19.4, 28.9], "size": [2.4, 1.0, 1.7]}],
+  "fans": [[36.4, 26.3, 0.35], [34.9, 26.3, 0.3], [33.6, 26.3, 0.3], [12.6, 27.6, 0.3], [21.6, 27.6, 0.3], [46.0, 26.2, 0.35]],
+  "vents": [[30.8, 26.6, 0.9], [31.4, 26.6, 1.1], [32.0, 26.6, 0.8], [23.0, 27.4, 1.0], [10.6, 27.2, 0.9], [57.9, 16.6, 0.8]],
+  "pv": {"_doc": "the pavilion roofs show no modules in any picture, so the photovoltaic field stands behind the screen; rows along y, tilted to SE (+x)", "x": [48.0, 49.75, 51.5, 53.25, 55.0, 56.75], "y": [17.6, 26.2], "tilt": 14, "module": [1.148, 1.722], "low": 0.22},
+  "trays": [{"path": [[25.0, 21.9], [36.6, 21.9], [36.6, 26.75]], "w": 0.3, "z": 0.22}, {"path": [[36.6, 26.75], [57.6, 26.75]], "w": 0.3, "z": 0.22}],
+  "walkway": [[[24.6, 19.1], [57.9, 19.1]], [[46.9, 19.1], [46.9, 26.0]], [[24.6, 19.1], [24.6, 28.0], [10.0, 28.0]]],
+  "ladder": {"p": [54.2, "=w('B-N').y1"], "n": [0, 1]},
+  "mast": {"p": [23.0, 25.5], "h": 2.6}
+}
+}

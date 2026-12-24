@@ -1,0 +1,56 @@
+[
+ {
+  "item": "lobby floor (concrete_polished)",
+  "what_is_missing": "No finish schedule. Brochure p11 shows a light grey floor without visible joints; cast concrete, micro cement or very large porcelain are all possible.",
+  "what_we_assumed": "Power-trowelled, densified concrete with satin polish. No joints in the texture; saw cuts would have to be modelled.",
+  "confidence": 0.5
+ },
+ {
+  "item": "lobby desk and tables (travertine)",
+  "what_is_missing": "Stone type, finish and filling of the voids (p11 is a render).",
+  "what_we_assumed": "Vein cut light travertine, honed, voids open, beds horizontal.",
+  "confidence": 0.7
+ },
+ {
+  "item": "beige wall slabs (stone_beige, stone_beige_slabs)",
+  "what_is_missing": "Material, slab size and joint width of the big wall slabs on p12.",
+  "what_we_assumed": "Honed beige limestone, slabs 2.4 x 1.2 m with 5 mm shadow joints. stone_beige has no joints and is meant for modelled slabs of any size.",
+  "confidence": 0.5
+ },
+ {
+  "item": "slat cladding (wood_slats, wood_slats_panel)",
+  "what_is_missing": "Slat width, pitch, depth and species.",
+  "what_we_assumed": "Walnut brown, slat 32 mm, pitch 43 mm, 18 mm deep, black felt behind (common acoustic slat panel).",
+  "confidence": 0.6
+ },
+ {
+  "item": "lobby ceiling (ceiling_woodwool)",
+  "what_is_missing": "The cream, coarse ceiling of p11 is not described.",
+  "what_we_assumed": "Cement bonded wood wool boards 0.6 x 1.2 m, natural colour, 5 mm bevels.",
+  "confidence": 0.6
+ },
+ {
+  "item": "office fit-out: floors, ceilings, walls",
+  "what_is_missing": "No floor covering, ceiling type or wall colour is specified for the offices in the pages given.",
+  "what_we_assumed": "Loop pile carpet tiles 0.5 x 0.5 m laid quarter turned, oak or walnut boards as alternative, mineral fibre ceiling 0.6 x 0.6 m, matt white emulsion paint.",
+  "confidence": 0.5
+ },
+ {
+  "item": "corridor and WC tiles",
+  "what_is_missing": "Formats and colours of the common area tiles.",
+  "what_we_assumed": "Corridor: satin porcelain 1.2 x 1.2 m, 2 mm joints. WC floor: matt greige porcelain 0.6 x 0.6 m. WC walls: glazed white tiles 0.1 x 0.3 m, stacked upright.",
+  "confidence": 0.4
+ },
+ {
+  "item": "palettes oak, graphite, sand, olive",
+  "what_is_missing": "No fit-out palettes are given; the four schemes were asked for by name only.",
+  "what_we_assumed": "Own design proposals that fit the brochure (light oak, warm greys, bronze). All colours are free to change in pipeline/textures/int/materials.py.",
+  "confidence": 0.9
+ },
+ {
+  "item": "metal colours (gold_brushed, bronze_dark, elevator_steel)",
+  "what_is_missing": "Alloy, coating and brushing direction of the lift doors and brass details.",
+  "what_we_assumed": "Vertical brushing. Lift doors in a warm stainless tone as on p11, brass and bronze lacquered, no patina.",
+  "confidence": 0.5
+ }
+]

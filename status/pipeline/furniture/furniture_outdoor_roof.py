@@ -32,7 +32,7 @@ def roof_rope_chair(q):
     # cords: pairs, alternately on the outer and inner side of the rails, spread over the arms and the back
     U = np.r_[[(-.3545, .325, .598)], top[1:-1], [(.3545, .325, .598)]]; i0 = int(np.argmin(np.hypot(bot[:, 0] + .306, bot[:, 1] - .20))); B = np.roll(bot, -i0, 0); B = B if B[3][1] < B[0][1] else np.roll(bot[::-1], -(len(bot) - 1 - i0), 0); k = int(np.argmin(np.hypot(B[:, 0] - .306, B[:, 1] - .20))); B = np.r_[[(-.306, .290, .285)], B[: k + 1], [(.306, .290, .285)]]
     if q < 2:
-        n = S(q, 86, 58, 0); s = (np.arange(n) + .5) / n; w = S(q, .00235, 0, 0); s2 = np.sort(np.r_[s - w, s + w]) if q == 0 else s; s2 = .012 + s2 * .976; e = np.where(np.arange(len(s2)) % 2 == 0, 1, -1); T, Bt = along(U, s2), along(B, s2 + (e * .0012 if q == 0 else 0)); o = nrm(T - np.array([0, -.02, 0]) * 1.0); o[:, 2] = 0; o = nrm(o)
+        n = S(q, 86, 58, 0); s = (np.arange(n) + .5) / n; w = S(q, .00235, 0, 0); s2 = np.sort(np.r_[s - w, s + w]) if q == 0 else s; s2 = .012 + s2 * .976; e = np.where(np.arange(len(s2)) % 2 == 0, 1, -1); T, Bt = along(U, s2), along(B, s2 + (e * .0012 if q == 0 else 0)); o = nrm(T - np.array([0, -.02, 0])); o[:, 2] = 0; o = nrm(o)
         if q == 0: T, Bt = T + o * (e * .0062)[:, None], Bt + o * (e * .0062)[:, None]
         g.add(ropes(T, Bt, S(q, .0037, .0048, 0), ROPE, seg=S(q, 5, 3, 3), nseg=S(q, 2, 1, 1), rng=g.rng, jitter=S(q, .0012, 0, 0), var=.16))
         for m in (1, -1):   # wrapped posts at the back corners
@@ -96,7 +96,7 @@ def disc_slats(g, R, n, gap, z, t, mat, q, r=.0028):
     w = (2 * R - (n - 1) * gap) / n; k = S(q, 4, 2, 1)
     for i in range(n):
         y0 = -R + i * (w + gap); y1 = y0 + w; f = lambda y: math.sqrt(max(1e-6, R * R - y * y)); a0, a1 = math.asin(max(-1, y0 / R)), math.asin(min(1, y1 / R)); k2 = k + 4 * (i in (0, n - 1)) if q == 0 else k + (i in (0, n - 1))
-        A = [(R * math.cos(a), R * math.sin(a)) for a in np.linspace(a0, a1, k2 + 1)]; P = [p for p in A + [(-x, y) for x, y in A[::-1]] if True]; Q = [P[0]] + [p for a, p in zip(P, P[1:]) if math.dist(a, p) > .004]
+        A = [(R * math.cos(a), R * math.sin(a)) for a in np.linspace(a0, a1, k2 + 1)]; P = A + [(-x, y) for x, y in A[::-1]]; Q = [P[0]] + [p for a, p in zip(P, P[1:]) if math.dist(a, p) > .004]
         if math.dist(Q[0], Q[-1]) < .004: Q.pop()
         g.add(prism(Q, z, z + t, mat, r=S(q, r, 0, 0), seg=S(q, 1, 0, 0), grain="x", uvo=g.off(3), tint=g.vary(.22, .035)))
 
@@ -120,13 +120,13 @@ def dining_chair(q, seed=0):
     g = Geo(60 + seed); zt = lambda y: .648 + .112 * smooth(.20, -.29, y); c = catmull([(-.266, .130), (-.281, -.03), (-.262, -.172), (-.160, -.262), (0, -.288), (.160, -.262), (.262, -.172), (.281, -.03), (.266, .130)], S(q, 4, 2, 1)); top = np.c_[c, zt(c[:, 1])]; low = np.c_[c * [.945, .925], np.full(len(c), .505)]
     if q == 2:      # 36 triangles: seat, wrapped back and arms, four leg ribbons
         g.add(rbox((.47, .46, .055), CLOTH, (0, .005, .420), seg=0).cut((0, 0, -1), (0, -1, 0))); X = np.array([(-.262, .200), (-.235, -.262), (.235, -.262), (.262, .200)])
-        g.add(loft(np.stack([np.c_[X * [.95, .94], np.full(4, .490)], np.c_[X, (.645, .765, .765, .645)]]), ROPE, closed=False, tint=(.72, .69, .65)).both())
+        g.add(loft(np.stack([np.c_[X * [.95, .94], np.full(4, .452)], np.c_[X, (.645, .765, .765, .645)]]), ROPE, closed=False, tint=(.72, .69, .65)).both())
         for m in (1, -1):
             for y, z in ((.215, .650), (-.235, .500)): s = m * (1 if y > 0 else -1) * .0105; g.add(loft(np.array([[(m * .258 - .0105, y * 1.12 + s, 0), (m * .258 + .0105, y * 1.12 - s, 0)], [(m * .250 - .0105, y + s, z), (m * .250 + .0105, y - s, z)]]), FRAME, closed=False).both())
         return g.parts
     end = lambda m: np.array([m * .256, .212, .632]); P = np.r_[[end(-1)], [(-.262, .178, .6455)] if q == 0 else np.zeros((0, 3)), top, [(.262, .178, .6455)] if q == 0 else np.zeros((0, 3)), [end(1)]]; g.add(tube(P, .0105, ROPE, seg=S(q, 6, 4, 3), caps="flat", tint=(.93, .90, .86), up=(0, 0, 1))); g.add(tube(low, .0075, ROPE, seg=S(q, 5, 4, 3), caps="flat", tint=(.88, .85, .81), up=(0, 0, 1)))
     n = S(q, 21, 18, 0); s = (np.arange(n) + .5) / n; s = np.sort(np.r_[s - .0034, s + .0034]) if q == 0 else s; s = .02 + .96 * s; g.add(ropes(along(top, s), along(low, s), S(q, .0036, .0052, 0), ROPE, seg=S(q, 4, 3, 3), nseg=1, rng=g.rng, var=.16))
-    seat = rings_rect(.500, .490, (.09, .05), [(0, 0)], S(q, 4, 2, 1), 0, 1)[0] + [0, .010, .418]; g.add(bar(seat, .022, .014, q, up=(0, 0, 1), closed=True, caps=False) if False else tube(seat, .0100, FRAME, seg=S(q, 6, 4, 3), closed=True))
+    seat = rings_rect(.500, .490, (.09, .05), [(0, 0)], S(q, 4, 2, 1), 0, 1)[0] + [0, .010, .418]; g.add(tube(seat, .0100, FRAME, seg=S(q, 6, 4, 3), closed=True))
     for m in (1, -1):
         e = end(m); g.add(tube([(m * .262, .245, .004), (m * .2515, .2165, .43), (e[0], e[1] - .004, e[2] + .004)], [.0095, .0110, .0105], FRAME, seg=S(q, 8, 5, 3), caps="flat", up=(0, 1, 0)))
         j = along(top, [.5 + m * .20])[0]; g.add(tube([(m * .238, -.272, .004), (m * .222, -.212, .43), (j[0], j[1], j[2] - .004)], [.0095, .0110, .0100], FRAME, seg=S(q, 8, 5, 3), caps="flat", up=(0, 1, 0)))
@@ -144,7 +144,7 @@ def roof_dining_set(q):
     for m in (1, -1):
         x = m * .640; loop = [(x, -.415, 0), (x, -.385, H - t - .0132), (x, .385, H - t - .0132), (x, .415, 0)]; foot = lambda y: (x, y, .005)
         if q == 2: g.add([tube([(x, k * .415, 0), (x, k * .385, H - t)], .02, FRAME, seg=3, caps=None) for k in (1, -1)]); continue
-        g.add(bar(fillet([foot(-.415)] + loop[1:3] + [foot(.415)], .030, S(q, 4, 1, 1)), .050, .026, q, up=(0, 1, 0) if False else (0, 0, 1)))
+        g.add(bar(fillet([foot(-.415)] + loop[1:3] + [foot(.415)], .030, S(q, 4, 1, 1)), .050, .026, q, up=(0, 0, 1)))
         if q == 0: g.add([rbox((.054, .032, .006), "plastic_black", (x, k * .415, 0), r=.0015) for k in (1, -1)]); g.add([screw((x + d, y, H - t - .0262), (0, 0, -1), .005, "steel_brushed", q) for d in (-.013, .013) for y in (-.26, .26)])
     if q < 2: g.add([bar([(-.62, y, H - t - .014), (.62, y, H - t - .014)], .030, .026, q, up=(0, 0, 1), caps=False) for y in (-.22, .22)])
     for i, (x, y, r) in enumerate(((-.385, -.788, 2), (.395, -.776, -3), (-.392, .779, 178), (.384, .790, 184), (-1.010, .010, -88), (1.012, -.012, 91))):

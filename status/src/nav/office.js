@@ -9,10 +9,11 @@ export const sideOf = az => Object.keys(NORMAL).reduce((m, k) => (off(az, NORMAL
 /** 0..1: how much of the picture (±37° around az) looks far out through glass; walls, columns and tall furniture count against it */
 export function openness(L, x, y, az) { let s = 0, w = 0; for (let k = -4; k <= 4; k++) { const a = az + k * .16, m = 1 - Math.abs(k) * .11; s += m * Math.min(1, L.ray(x, y, Math.cos(a), Math.sin(a), 24, HARD, true) / 24) ** .7; w += m; } return s / w; }
 const HARD = ['wall', 'solid', 'furn', 'edge'];
-/** a spot of the data can end up beside a partition of the chosen fit-out: shift it a little, in the same room, to where the view is widest */
+/** a spot of the data can end up beside a partition of the chosen fit-out or behind a pier: shift it a little, in the same room, to where the view is
+ *  widest and nothing stands in its middle (punched façades: in front of a window, close to the glass) */
 function refine(L, p, az) {
-  const c = Math.cos(az), n = Math.sin(az); let best = p, bs = openness(L, ...p, az); if (bs > .93) return p;
-  for (const back of [0, -.35, .45, .9]) for (let k = -6; k <= 6; k++) { const s = k * .3, x = p[0] - n * s - c * back, y = p[1] + c * s - n * back; if (L.room(x, y, .3) < .02 || L.blocked(p[0], p[1], x, y, ['wall', 'solid', 'glass'])) continue; const v = openness(L, x, y, az) - Math.abs(s) * .05 - Math.abs(back) * .05 + Math.min(.3, L.room(x, y, .5)) * .1; if (v > bs + .02) { bs = v; best = [x, y]; } }
+  const c = Math.cos(az), n = Math.sin(az), value = (x, y) => openness(L, x, y, az) + (L.ray(x, y, c, n, 12, HARD, true) >= 12 ? .25 : 0); let best = p, bs = value(...p); if (bs > 1.18) return p;
+  for (const back of [0, -.35, -.7, -1.05, .45, .9]) for (let k = -6; k <= 6; k++) { const s = k * .3, x = p[0] - n * s - c * back, y = p[1] + c * s - n * back; if (L.room(x, y, .3) < .02 || L.blocked(p[0], p[1], x, y, ['wall', 'solid', 'glass'])) continue; const v = value(x, y) - Math.abs(s) * .05 - Math.abs(back) * .05 + Math.min(.3, L.room(x, y, .5)) * .1; if (v > bs + .02) { bs = v; best = [x, y]; } }
   return best;
 }
 /** view spots of an office: offices.json first; without them one per façade that the office touches → [{id, side, x, y, z, az, el, fov, office, level}] */

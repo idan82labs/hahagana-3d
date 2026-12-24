@@ -1,12 +1,19 @@
 #!/bin/bash
-# Machine-wide CPU limiter: at most 2 heavy jobs at once, niced, 20 min cap. Re-entrant (nested calls run directly).
-# usage: tools/heavy <cmd> [args…]      HEAVY_MAX=seconds to change the cap
+# Machine-wide CPU limiter with two lanes, served in order of arrival:
+#   look  = pictures and browser tests (node …), 2 jobs at a time;  batch = textures, models, cargo, path tracing, 2 jobs at a time with lower priority.
+# Re-entrant (nested calls run directly), 20 min cap.
+# usage: tools/heavy <cmd> [args…]      HEAVY_MAX=seconds changes the cap, HEAVY_LANE=look|batch overrides the guess
 [ -n "$HEAVY_HELD" ] && exec "$@"
-D=/tmp/claude-0/s/725425805060/scratchpad/locks; mkdir -p "$D"
+D=${HEAVY_DIR:-/tmp/claude-0/s/725425805060/scratchpad/locks}; mkdir -p "$D"; lane=$HEAVY_LANE
+if [ -z "$lane" ]; then lane=batch
+  case " $* " in *" node "*|*.mjs*) lane=look;; *) for a in "$@"; do [[ $a == *.sh && -f $a ]] && grep -qE '(^|[^a-z])node |\.mjs' "$a" && ! grep -qE 'python3? |cargo |basisu' "$a" && lane=look; done;; esac
+fi
+n=2; p=12; [ "$lane" = look ] && p=3
+s=$SECONDS; exec 8>"$D/$lane.gate"; flock 8 # wait in line
 while :; do
-  for i in 1 2; do
-    exec 9>"$D/slot$i"
-    if flock -n 9; then HEAVY_HELD=1 timeout -k 10 "${HEAVY_MAX:-1200}" nice -n 5 "$@" 9>&-; r=$?; flock -u 9; exit $r; fi
-  done
-  sleep 0.$((RANDOM % 7 + 3))
+  if [ "$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)" -gt 2500 ]; then for ((i = 1; i <= n; i++)); do exec 9>"$D/$lane$i"; flock -n 9 && break 2; done; fi
+  sleep 0.4
 done
+flock -u 8; w=$((SECONDS - s)); s=$SECONDS # next one may look for a slot
+HEAVY_HELD=1 timeout -k 10 "${HEAVY_MAX:-1200}" nice -n $p "$@" 8>&- 9>&-; r=$?
+printf '%s %s waited %ss ran %ss exit %s: %s\n' "$(date +%T)" "$lane" "$w" "$((SECONDS - s))" "$r" "$(echo "$*" | cut -c1-200)" >>"$D/log.txt"; exit $r

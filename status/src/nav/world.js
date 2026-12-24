@@ -1,8 +1,10 @@
 // Walkable world: collision, routes, doors, stairs and floor heights, built from data/plan, data/layouts, data/furniture and data/site.
 // Pure geometry (no three.js, no DOM) so the same code is used by the app, the node tests and the tour validator. Every source is optional.
 import { bbox, centroid, D2R, hull, innerPoint, lerp, pip, polyArea, sat, sdPoly, segDist, segHit, segT } from './math.js';
+import { Lattice } from './grid.js';
 import { loadPlan } from './plan.js';
 import { survey } from './site.js';
+import { around } from './around.js';
 
 /** body radius per obstacle kind (m): people squeeze past chairs, not through walls; glass keeps the near plane clear */
 export const BODY = { wall: .25, solid: .25, glass: .3, edge: .3, furn: .15, site: .25 };
@@ -24,6 +26,9 @@ export const FALLBACK = {
   core: [[[8.1, 10.5], [15, 10.5], [15, 15], [8.1, 15]], [[17.4, 10.5], [23.85, 10.5], [23.85, 15.1], [17.4, 15.1]], [[8.1, 17.5], [15.1, 17.5], [15.1, 26.1], [8.1, 26.1]], [[17.9, 17.5], [23.85, 17.5], [23.85, 26.1], [17.9, 26.1]], [[41, 9.3], [51.7, 9.3], [51.7, 15.3], [41, 15.3]]],
 };
 
+/** walls that stick out of the slab (the screen beside the balcony) belong to the volume that cameras have to stay out of */
+const wings = (plan, slab) => arr(plan.walls).filter(w => w.kind === 'ext_solid' && isP(w.a) && isP(w.b) && [w.a, w.b].some(p => { const d = sdPoly(slab, ...p); return d > .5 && d < 6; })).map(w => { const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, x = -(w.b[1] - w.a[1]) / l * (w.t || .2) / 2, y = (w.b[0] - w.a[0]) / l * (w.t || .2) / 2; return [[w.a[0] - x, w.a[1] - y], [w.b[0] - x, w.b[1] - y], [w.b[0] + x, w.b[1] + y], [w.a[0] + x, w.a[1] + y]]; });
+
 /** signed distance from (x,y) to an obstacle surface; T receives the unit direction pointing out of it */
 function gap(o, x, y) {
   if (o.c) { const dx = x - o.c[0], dy = y - o.c[1], d = Math.hypot(dx, dy) || 1e-9; T.x = dx / d; T.y = dy / d; return d - o.r; }
@@ -38,9 +43,9 @@ function gap(o, x, y) {
 }
 
 export class Obstacles {
-  constructor(cell = 1.5) { this.cell = cell; this.grid = new Map(); this.items = []; this.tick = 0; }
+  constructor(cell = 1.5) { this.cell = cell; this.grid = new Map(); this.items = []; this.tick = 0; this.rev = 0; }
   key(i, j) { return i * 73856093 ^ j * 19349663; }
-  _put(o) {
+  _put(o) { this.rev++;
     const c = this.cell, [a, b, d, e] = o.box; this.items.push(o); o.tick = 0;
     for (let i = Math.floor((a - .35) / c); i <= Math.floor((d + .35) / c); i++) for (let j = Math.floor((b - .35) / c); j <= Math.floor((e + .35) / c); j++) { const k = this.key(i, j); let g = this.grid.get(k); if (!g) this.grid.set(k, g = []); g.push(o); }
     return o;
@@ -50,7 +55,7 @@ export class Obstacles {
   circle(kind, c, r, id = null, tag = null, top = 9) { return isP(c) && r > 0 ? this._put({ kind, c, r, id, tag, top, box: [c[0] - r, c[1] - r, c[0] + r, c[1] + r] }) : null; }
   /** straight wall piece with square ends */
   bar(kind, ax, ay, bx, by, t, id = null, tag = null, top) { const l = Math.hypot(bx - ax, by - ay); if (l < .02) return null; const nx = -(by - ay) / l * t / 2, ny = (bx - ax) / l * t / 2; return this.add(kind, [[ax - nx, ay - ny], [bx - nx, by - ny], [bx + nx, by + ny], [ax + nx, ay + ny]], id, tag, top); }
-  drop(tag) { this.items = this.items.filter(o => o.tag !== tag); for (const [k, g] of this.grid) { const h = g.filter(o => o.tag !== tag); if (h.length !== g.length) this.grid.set(k, h); } }
+  drop(tag) { this.rev++; this.items = this.items.filter(o => o.tag !== tag); for (const [k, g] of this.grid) { const h = g.filter(o => o.tag !== tag); if (h.length !== g.length) this.grid.set(k, h); } }
   near(x0, y0, x1, y1, fn) {
     const c = this.cell, t = ++this.tick;
     for (let i = Math.floor(x0 / c); i <= Math.floor(x1 / c); i++) for (let j = Math.floor(y0 / c); j <= Math.floor(y1 / c); j++) { const g = this.grid.get(this.key(i, j)); if (g) for (const o of g) if (o.tick !== t) { o.tick = t; if (o.box[0] <= x1 && o.box[2] >= x0 && o.box[1] <= y1 && o.box[3] >= y0) fn(o); } }
@@ -70,6 +75,8 @@ export class LevelWorld {
     this.rooms = arr(p.rooms).filter(r => polyOK(r.poly)); this.open = def.id === 'L00'; // the ground floor continues outdoors
     this.bounds = this.open ? [-95, -95, 170, 135] : bbox(this.edge);
     const walls = arr(p.walls).filter(w => isP(w.a) && isP(w.b)), fac = arr(p.facade).filter(f => isP(f.a) && isP(f.b));
+    // a punched façade is also in the plan as a solid wall: its windows are holes in that wall (glass is added below), so that one can look and fly through
+    this.windows = fac.flatMap(f => { const l = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) || 1, u = [(f.b[0] - f.a[0]) / l, (f.b[1] - f.a[1]) / l]; return arr(f.windows).filter(q => q.s1 > q.s0 && (q.sill ?? 0) < 1.3 && (q.head ?? 3) > 1.75).map(q => { const s = (q.s0 + q.s1) / 2; return { c: [f.a[0] + u[0] * s, f.a[1] + u[1] * s], u, w: q.s1 - q.s0 - .1, id: f.id }; }); });
     for (const d of arr(p.doors)) this._door(d, walls);
     for (const f of fac) for (const d of arr(f.doors)) { if (isP(d.c)) this._door(d, [f], f); else { const L = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]), s0 = d.s0 ?? (d.s ?? 0) - (d.w || 1) / 2, s1 = d.s1 ?? s0 + (d.w || 1), m = (s0 + s1) / 2 / L; this._door({ ...d, c: [lerp(f.a[0], f.b[0], m), lerp(f.a[1], f.b[1], m)], w: s1 - s0 }, [f], f); } }
     for (const w of walls) this._wall(w.kind === 'partition_glass' ? 'glass' : w.kind === 'parapet' ? 'edge' : 'wall', w.a, w.b, w.t || .1, w.id);
@@ -94,12 +101,13 @@ export class LevelWorld {
   }
   /** a door that only leads into a duct, a meter cupboard or a shaft stays shut */
   _cupboard(c, n, t) { for (const k of [1, -1]) { const r = this.roomAt(c[0] + n[0] * k * (t / 2 + .22), c[1] + n[1] * k * (t / 2 + .22)); if (r && (r.kind === 'shaft' || r.kind === 'utility') && Math.abs(polyArea(r.poly)) < 14) return true; } return false; }
-  _cuts(a, b, t, id) {
+  _cuts(a, b, t, id, kind) {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, cuts = [];
     for (const d of this.doors) if (d.pass) { const rx = d.c[0] - a[0], ry = d.c[1] - a[1], s = rx * ux + ry * uy, off = Math.abs(-rx * uy + ry * ux); if (off < t / 2 + .22 && s > -d.w && s < L + d.w && Math.abs(ux * d.u[1] - uy * d.u[0]) < .3) cuts.push([s - d.w / 2, s + d.w / 2]); }
+    if (kind === 'wall') for (const q of this.windows) { const rx = q.c[0] - a[0], ry = q.c[1] - a[1], s = rx * ux + ry * uy; if (Math.abs(-rx * uy + ry * ux) < t / 2 + .22 && s > -q.w && s < L + q.w && Math.abs(ux * q.u[1] - uy * q.u[0]) < .1) cuts.push([s - q.w / 2, s + q.w / 2]); }
     return [L, ux, uy, cuts];
   }
-  _wall(kind, a, b, t, id, tag) { const [L, ux, uy, cuts] = this._cuts(a, b, t, id); for (const [s, e] of spans(L, cuts)) this.obs.bar(kind, a[0] + ux * s, a[1] + uy * s, a[0] + ux * e, a[1] + uy * e, t, id, tag); }
+  _wall(kind, a, b, t, id, tag) { const [L, ux, uy, cuts] = this._cuts(a, b, t, id, kind); for (const [s, e] of spans(L, cuts)) this.obs.bar(kind, a[0] + ux * s, a[1] + uy * s, a[0] + ux * e, a[1] + uy * e, t, id, tag); }
   /** digitised cores can cover a door opening: cut the opening's rectangle out by splitting along the wall direction */
   _solid(kind, P, id) { this.obs.add(kind, P, id); }
   _elevator(e) {
@@ -211,32 +219,20 @@ export class LevelWorld {
   indoors(x, y) { return pip(this.outline, x, y); }
 
   // --- routes ------------------------------------------------------------------------------------------------------------------------------
-  /** A* through doors, keeping to the middle of corridors, then relaxed into a smooth line that keeps its clearance. → [[x,y],…] or null.
-   *  fly = a camera at eye height: only walls, glass and tall furniture are in the way. Shelters, WCs, stairs and service rooms are no thoroughfare. */
-  route(ax, ay, bx, by, { cell = .22, maxNodes = 60000, step = .25, fly = false } = {}) {
-    const A = this.nearestFree(ax, ay, 6, fly), B = this.nearestFree(bx, by, 6, fly); if (!A || !B) return null; const greed = this.open && Math.hypot(A[0] - B[0], A[1] - B[1]) > 18 ? 1.4 : 1; // a long way outdoors: good enough is good enough
-    const N = 4096, id = (i, j) => (i + 2048) * N + j + 2048, X = i => A[0] + i * cell, Y = j => A[1] + j * cell, R = new Map(), rm = (i, j) => { const k = id(i, j); let v = R.get(k); if (v === undefined) R.set(k, v = this.room(X(i), Y(j), .6, fly)); return v; };
-    const shun = this.rooms.filter(r => /^(mamad|wc|stairs|utility|shaft)/.test(r.kind) && !pip(r.poly, ...A) && !pip(r.poly, ...B)).map(r => [bbox(r.poly), r.poly]), dear = (x, y) => shun.some(([b, P]) => x > b[0] && y > b[1] && x < b[2] && y < b[3] && pip(P, x, y));
-    const g = new Map([[id(0, 0), 0]]), from = new Map(), done = new Set(), heap = [[0, 0, 0]];
-    const up = i => { while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } }, down = () => { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[i][0] <= heap[c][0]) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; } };
-    const H = this.open && this.ground ? new Map() : null, step_ = cell * 1.1 + .08, gz = (i, j) => { const k = id(i, j); let v = H.get(k); if (v === undefined) H.set(k, v = this.floorZ(X(i), Y(j), 0)); return v; }; // outdoors: no way over retaining walls
-    let goal = null, n = 0;
-    while (heap.length && n++ < maxNodes) {
-      const [, i, j] = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; down(); } const k = id(i, j); if (done.has(k)) continue; done.add(k);
-      const gx = X(i) - B[0], gy = Y(j) - B[1]; if (gx * gx + gy * gy <= cell * cell * 1.01 && !this.blocked(X(i), Y(j), B[0], B[1], null, fly)) { goal = k; break; }
-      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
-        if (!di && !dj) continue; const a = i + di, b = j + dj, q = id(a, b); if (done.has(q)) continue; const r = rm(a, b); if (r < 0 || (di && dj && (rm(i, b) < 0 || rm(a, j) < 0)) || (H && Math.abs(gz(a, b) - gz(i, j)) > step_)) continue;
-        const c = g.get(k) + Math.hypot(di, dj) * cell * (1 + 2.2 * (1 - Math.min(r, .6) / .6) ** 2 + (shun.length && dear(X(a), Y(b)) ? 5 : 0)); if (c < (g.get(q) ?? Infinity)) { g.set(q, c); from.set(q, k); heap.push([c + greed * Math.hypot(X(a) - B[0], Y(b) - B[1]), a, b]); up(heap.length - 1); }
-      }
-    }
-    if (goal === null) return n > maxNodes && cell < .4 ? this.route(ax, ay, bx, by, { cell: .42, maxNodes, step, fly }) : null; const path = [B]; for (let k = goal; k !== undefined; k = from.get(k)) path.push([X(Math.floor(k / N) - 2048), Y(k % N - 2048)]); path.reverse();
-    return this.relax(path, step, 160, fly);
+  /** through doors, keeping to the middle of corridors, then relaxed into a smooth line that keeps its clearance → [[x,y],…] or null. fly = a camera at
+   *  eye height: only walls, glass and tall furniture are in the way. Long ways outdoors are searched on a coarser lattice first. */
+  route(ax, ay, bx, by, { step = .25, fly = false } = {}) {
+    const A = this.nearestFree(ax, ay, 6, fly), B = this.nearestFree(bx, by, 6, fly); if (!A || !B) return null; const d = Math.hypot(A[0] - B[0], A[1] - B[1]), fine = this.lattice(fly), ok = fine.has(A) && fine.has(B), greed = this.open && d > 18 ? 1.4 : 1; let P; // a long way outdoors: good enough is good enough
+    if (this.open && (!ok || d > 45)) P = this.lattice(fly, true).find(A, B, greed); if (!P && ok) P = fine.find(A, B, greed); return P ? this.relax(P, step, 160, fly) : null;
   }
+  /** prepare fast route searches, about `ms` milliseconds per call, free when done */
+  warm(ms) { return this.lattice(false).warm(ms) && this.lattice(true).warm(ms); }
+  /** cached clearances: 22 cm around the building, 42 cm for the whole site */
+  lattice(fly = false, coarse = false) { const k = (fly ? 1 : 0) + (coarse ? 2 : 0), G = (this._lat ||= [])[k]; if (G && G.rev === this.obs.rev) return G; const b = this.bounds, near = bbox(this.edge); return (this._lat[k] = new Lattice(this, coarse ? .42 : .22, fly, coarse || !this.open ? b : [Math.max(b[0], near[0] - 26), Math.max(b[1], near[1] - 26), Math.min(b[2], near[2] + 22), Math.min(b[3], near[3] + 22)])); }
   relax(path, step = .25, iters = 160, fly = false) {
-    const P = []; let need = 0; for (let i = 1; i < path.length; i++) { const [a, b] = [path[i - 1], path[i]], d = Math.hypot(b[0] - a[0], b[1] - a[1]); let s = need; for (; s < d; s += step) P.push([lerp(a[0], b[0], s / d), lerp(a[1], b[1], s / d)]); need = s - d; } P.push([...path[path.length - 1]]);
-    const room = P.map(p => this.room(p[0], p[1], .3, fly)); // relaxation may approach obstacles, but only down to .14 m of spare room
-    for (let k = 0; k < iters; k++) for (let i = 1; i < P.length - 1; i++) { const p = P[i], x = p[0] + .5 * ((P[i - 1][0] + P[i + 1][0]) / 2 - p[0]), y = p[1] + .5 * ((P[i - 1][1] + P[i + 1][1]) / 2 - p[1]), r = this.room(x, y, .3, fly); if (r >= Math.min(.14, room[i])) { p[0] = x; p[1] = y; room[i] = r; } }
-    return P;
+    const sample = (Q, ds) => { const S = [0]; for (let i = 1; i < Q.length; i++) S.push(S[i - 1] + Math.hypot(Q[i][0] - Q[i - 1][0], Q[i][1] - Q[i - 1][1])); const T = S[S.length - 1], n = Math.max(1, Math.round(T / ds)), P = []; let k = 1; for (let i = 0; i <= n; i++) { const s = T * i / n; while (k < Q.length - 1 && S[k] < s) k++; const t = (s - S[k - 1]) / (S[k] - S[k - 1] || 1); P.push([lerp(Q[k - 1][0], Q[k][0], Math.min(1, t)), lerp(Q[k - 1][1], Q[k][1], Math.min(1, t))]); } return P; };
+    const pull = (P, n, keep) => { const room = P.map(p => this.room(p[0], p[1], .3, fly)); for (let k = 0; k < n; k++) for (let i = 1; i < P.length - 1; i++) { const p = P[i], x = p[0] + .5 * ((P[i - 1][0] + P[i + 1][0]) / 2 - p[0]), y = p[1] + .5 * ((P[i - 1][1] + P[i + 1][1]) / 2 - p[1]), r = this.room(x, y, .3, fly); if (r >= Math.min(keep, room[i])) { p[0] = x; p[1] = y; room[i] = r; } } return P; }; // it may approach obstacles, but only down to `keep` m of spare room
+    return pull(sample(pull(sample(path, step * 2), Math.ceil(iters / 4), .22), step), 12, .14); // twice the spacing: a quarter of the passes
   }
 }
 
@@ -257,7 +253,7 @@ export class World {
       const src = def.plan || id, [plan, lay, cat] = await Promise.all([loadPlan(this.load, id, src), this.load(`data/layouts/${src}.json`), this.catalog || this.load('data/furniture.json').then(c => c || this.load('data/furniture_catalog.json'))]); this.catalog = cat; if (id === 'L00') await this.site();
       const w = new LevelWorld(def, plan, { ground: id === 'L00' ? (x, y) => this.ground(x, y) : null }); w.offices = this.officesOn(id).filter(o => polyOK(o.poly)); w.layouts = lay || {}; w.src = src;
       for (const o of w.offices) this.fit(w, o.id); const c = w.layouts._common || w.layouts.common; if (c) w.setFitout('_common', c.plan || c, cat); for (const it of arr(plan?.fixtures)) w.addItem(it, cat, '_fix'); for (const q of arr(plan?.symbols)) if (polyOK(q.poly) && /vanity|counter|desk|bench|kitchen|sink/.test(q.name || q.id)) w.obs.add('furn', q.poly, q.name, '_fix', .9); if (id === 'L00') this._siteObstacles(w);
-      if (plan) { const e = polyOK(plan.slab?.outer) ? plan.slab.outer : w.outline; if (id !== 'L11') this.outlines.push(e, w.outline); } this.lv[id] = w; delete this.pending[id]; this._link(); return w;
+      if (plan) { const e = polyOK(plan.slab?.outer) ? plan.slab.outer : w.outline; if (id !== 'L11') this.outlines.push(e, w.outline, ...(id === 'L00' ? [] : wings(plan, e))); } this.lv[id] = w; delete this.pending[id]; this._link(); return w;
     })();
   }
   _link() { this.defs.forEach((d, i) => { const w = this.lv[d.id]; if (w) { w.prev = this.lv[this.defs[i - 1]?.id] || null; w.next = this.lv[this.defs[i + 1]?.id] || null; } }); }
@@ -268,12 +264,14 @@ export class World {
   // --- outdoors ------------------------------------------------------------------------------------------------------------------------------
   async site() {
     return this.siteReady ||= (async () => {
-      const [gr, lv, ob, wk] = await Promise.all(['ground', 'levels', 'obstacles', 'walk'].map(n => this.load(`data/site/${n}.json`))); this.siteData = { ground: gr, levels: lv, obstacles: ob, walk: wk };
+      const [gr, lv, ob, wk, all] = await Promise.all(['ground', 'levels', 'obstacles', 'walk', 'objects'].map(n => this.load(`data/site/${n}.json`))); this.siteData = { ground: gr, levels: lv, obstacles: ob, walk: wk }; this.near = around(all);
       const grid = groundFrom(wk) || groundFrom(lv), S = this.survey = gr ? survey(gr, { kerb: this.kerb, model: refModel(lv) }) : null; this._ground = S ? (x, y) => S.height(x, y) ?? grid?.(x, y) : grid; return this.siteData;
     })();
   }
   /** outdoor ground height; without site data: plaza 0.00, dropping to the pavement over the run of the corner steps */
   ground(x, y) { const g = this._ground?.(x, y); if (g !== null && g !== undefined && Number.isFinite(g)) return g; return this.kerb * sat(sdPoly(this.survey?.plaza || FALLBACK.plaza, x, y) / FALLBACK.steps.run); }
+  /** how far above the ground a moving camera has to stay to clear the neighbours' roofs, fences and parked cars (0 = nothing there) */
+  rise(x, y) { return this.near ? this.near.rise(x, y) : 0; }
   /** a matched camera can be buried in a real slope, because the architect's scene is flat: follow its line of sight to the first place with ground under the feet
    *  and open the lens so that the building keeps its size. Everything else is returned as it is. */
   footing(s) {
@@ -283,7 +281,7 @@ export class World {
   /** height of a point between storeys: z(6) = floor 6, z(6.5) = half a storey above it */
   z(k) { const i = Math.max(0, Math.min(this.defs.length - 1, Math.floor(k))), d = this.defs[i]; return d.ffl + (k - i) * d.h; }
   _siteObstacles(w) {
-    const S = this.siteData || {}; if (!S.obstacles) for (const P of FALLBACK.signs.slice(this.survey ? 1 : 0)) w.obs.add('site', P, 'sign'); const list = [...arr(this.survey?.obstacles), ...arr(S.obstacles?.obstacles || S.obstacles?.items || S.obstacles), ...arr(S.levels?.obstacles), ...arr(S.walk?.obstacles)];
+    const S = this.siteData || {}; if (!S.obstacles) for (const P of FALLBACK.signs.slice(this.survey ? 1 : 0)) w.obs.add('site', P, 'sign'); const list = [...arr(this.survey?.obstacles), ...arr(this.near?.obstacles).filter(o => { const [a, b, c, d] = o.c ? [...o.c, ...o.c] : bbox(o.poly || [o.a, o.b]), B = w.bounds; return c > B[0] && a < B[2] && d > B[1] && b < B[3]; }), ...arr(S.obstacles?.obstacles || S.obstacles?.items || S.obstacles), ...arr(S.levels?.obstacles), ...arr(S.walk?.obstacles)];
     for (const o of list) { if (!o) continue; const P = polyOK(o) ? o : o.poly; const top = o.top ?? o.h ?? 9; if (polyOK(P)) w.obs.add('site', P, o.id || o.kind, null, top); else if (isP(o.c || o.p) && (o.r || o.radius)) w.obs.circle('site', o.c || o.p, o.r || o.radius, o.id || o.kind, null, top); else if (isP(o.a) && isP(o.b)) w.obs.bar('site', ...o.a, ...o.b, o.t || .1, o.id || o.kind, null, top); else if (Array.isArray(o.line)) for (let i = 1; i < o.line.length; i++) w.obs.bar('site', ...o.line[i - 1], ...o.line[i], o.t || .1, o.id || o.kind, null, top); }
   }
 

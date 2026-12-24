@@ -6,6 +6,9 @@ UPH, WHITE, PW, PG, PB, SS, CH = "vinyl_medical", "metal_white", "plastic_white"
 
 
 def box(size, mat, c, **k): return rbox(size, mat, c, seg=0, **k)
+YEL = (.74, .36, .012)      # sharps box yellow on plastic_white
+
+
 def turn(P, q, mat, a, b, c, **k): return lathe(P, mat, seg=S(q, a, b, c), **k)
 
 
@@ -68,7 +71,7 @@ def exam_stool(q):
 # ------------------------------------------------------------------------------------------------ trolley
 def bean(a, b, k, n):
     """kidney outline"""
-    t = np.linspace(0, 2 * PI, n, endpoint=False); x = a * np.cos(t); return np.stack([x, b * np.sin(t) + k * (1 - (x / a) ** 2) * 1.0], 1)
+    t = np.linspace(0, 2 * PI, n, endpoint=False); x = a * np.cos(t); return np.stack([x, b * np.sin(t) + k * (1 - (x / a) ** 2)], 1)
 
 
 def tray(poly, z, h, t, mat, q, flare=.006, rim=.004):
@@ -82,7 +85,7 @@ def med_trolley(q):
     g = Geo(43); D, Wb, z0, z1 = .400, .440, .150, .795; fr = "paint_accent"; yf = D / 2
     H = np.array([.095, .095, .115, .135, .175]); H = H / H.sum() * (z1 - z0 - .030)
     if q == 2:
-        g.add(box((Wb, D - .012, z1 - z0), WHITE, (0, -.006, z0)), box((Wb - .024, .016, z1 - z0 - .03), fr, (0, yf - .006, z0 + .015)), box((.50, .44, .035), PW, (0, 0, z1)), box((.49, .43, .03), PG, (0, 0, .115)), box((.055, .34, .02), SS, (.266, 0, .845)), box((.24, .12, .084), "paper", (-.105, -.125, .826), tint=(.60, .77, .92)), box((.12, .05, .125), PW, (.135, -.135, .83)), box((.075, .19, .31), PG, (-.262, -.07, .34)).cut((1, 0, 0), (0, 0, -1)), box((.075, .104, .140), "paint_yellow", (-.259, .095, .56)).cut((1, 0, 0), (0, 0, -1)).split((0, 0, 1), "hose_red")); z = z0 + .013
+        g.add(box((Wb, D - .012, z1 - z0), WHITE, (0, -.006, z0)), box((Wb - .024, .016, z1 - z0 - .03), fr, (0, yf - .006, z0 + .015)), box((.50, .44, .035), PW, (0, 0, z1)), box((.49, .43, .03), PG, (0, 0, .115)), box((.055, .34, .02), SS, (.266, 0, .845)), box((.24, .12, .084), "paper", (-.105, -.125, .826), tint=(.60, .77, .92)), box((.12, .05, .125), PW, (.135, -.135, .83)), box((.075, .19, .31), PG, (-.262, -.07, .34)).cut((1, 0, 0), (0, 0, -1)), box((.075, .104, .140), PW, (-.259, .095, .56), tint=YEL).cut((1, 0, 0), (0, 0, -1)).split((0, 0, 1), "hose_red")); z = z0 + .013
         for hh in H[::-1]: z += hh; g.add(quad((-.150, yf + .0045, z - .0345), (.150, yf + .0045, z - .0345), (.150, yf + .0045, z - .0225), (-.150, yf + .0045, z - .0225), "alu_silver", (0, 1, 0)))
         g.add([box((.03, .06, .115), "rubber_black", (sx * .205, sy * .175, 0)) for sx in (1, -1) for sy in (1, -1)]); return g
     for sx in (1, -1):
@@ -106,7 +109,7 @@ def med_trolley(q):
     xs = -Wb / 2; g.add(flatbar([(xs - .020, -.180, .640), (xs - .020, .170, .640)], .008, .024, SS, q, r=.002)); g.add([tube([(xs + .002, y, .640), (xs - .018, y, .640)], .006, SS, seg=S(q, 8, 5, 3), caps=None) for y in (-.14, .13)])
     B = [np.c_[rrect(w, d, .016, S(q, 3, 1, 1), (cx, -.070)), np.full(4 * (S(q, 3, 1, 1) + 1), zz)] for w, d, cx, zz in (((.062, .150, xs - .060, .340), (.070, .160, xs - .061, .346), (.0835, .1815, xs - .066, .646), (.091, .189, xs - .066, .646), (.091, .189, xs - .066, .655), (.080, .178, xs - .066, .655)) if q == 0 else ((.066, .156, xs - .060, .340), (.088, .186, xs - .066, .655)))]
     g.add(loft(B, PG, caps=True, ang=45).solid()); g.add(quad((xs - .104, -.156, .6556), (xs - .028, -.156, .6556), (xs - .028, .016, .6556), (xs - .104, .016, .6556), PB, (0, 0, 1)))
-    y = .095; g.add(rbox((.072, .100, .125), "paint_yellow", (xs - .062, y, .560), r=.007, seg=S(q, 2, 1, 0))); g.add(rbox((.078, .106, .016), "hose_red", (xs - .062, y, .684), r=.004, seg=S(q, 2, 1, 0))); 
+    y = .095; g.add(rbox((.072, .100, .125), PW, (xs - .062, y, .560), r=.007, seg=S(q, 2, 1, 0), tint=YEL)); g.add(rbox((.078, .106, .016), "hose_red", (xs - .062, y, .684), r=.004, seg=S(q, 2, 1, 0))); 
     if q == 0: g.add(turn([(0, 0), (.022, 0), (.022, .008), (.017, .010), (0, .010)], q, "hose_red", 14, 6, 4, tint=.85).move(xs - .062, y - .018, .699)); g.add(quad((xs - .0985, y - .034, .585), (xs - .0985, y + .034, .585), (xs - .0985, y + .034, .650), (xs - .0985, y - .034, .650), "paper", (-1, 0, 0)))
     if q == 0: top_props(g, zt)
     else: g.add(box((.240, .120, .084), "paper", (-.105, -.125, zt), tint=(.60, .77, .92))); g.add(tray(bean(.105, .048, .022, 10), zt, .036, .001, SS, 1).move(.100, .060, 0)); g.add([lathe([(r, zt), (r, zt + h * .76), (r * .5, zt + h * .88), (r * .5, zt + h * 1.02), (0, zt + h * 1.02)], m, seg=7).move(x, y, 0) for x, y, r, h, m in ((.105, -.135, .029, .135, PW), (.172, -.140, .024, .110, "bronze_dark"))])
@@ -147,8 +150,7 @@ def med_cabinet(q):
             g.add([box((dw - 2 * f, .004, .0025), PB, (xc, fy + .0105, z)) for z in (z0 + f - .0002, z1 - f - .0023)])
             g.add([lathe([(0, 0), (.0052, 0), (.0052, .044), (0, .044)], SS, seg=8).move(m * (W / 2 - .0010), fy + .0045, z) for z in (.150, .690, .880, 1.780)])
     if q == 0: g.add([turn([(.009, 0), (.009, .0032), (.0065, .0046), (0, .0046)], q, CH, 14, 6, 4).aim((0, 1, 0), (x, fy + .0198, z)) for x, z in ((-.052, zm - .040), (-.0205, 1.170))])
-    shelves = (1.155, 1.455); g.add([box((iw - .004, D - .075, .0060), "glass_partition" if False else WHITE, (0, -.030, z)) for z in shelves]); fill(g, q, [(zm + .010, shelves[0] - zm - .02), (shelves[0] + .006, shelves[1] - shelves[0] - .02), (shelves[1] + .006, H - .03 - shelves[1] - .02)], iw)
-    g.add([turn([(0, 0), (.016, 0), (.016, .006), (0, .006)], q, PB, 10, 5, 4).move(sx * (W / 2 - .06), sy * .12 - .018, 0) for sx in (1, -1) for sy in (1, -1)]) if False else None
+    shelves = (1.155, 1.455); g.add([box((iw - .004, D - .075, .0060), WHITE, (0, -.030, z)) for z in shelves]); fill(g, q, [(zm + .010, shelves[0] - zm - .02), (shelves[0] + .006, shelves[1] - shelves[0] - .02), (shelves[1] + .006, H - .03 - shelves[1] - .02)], iw)
     return g
 
 
@@ -192,10 +194,10 @@ def exam_lamp(q):
     M = lambda p: p.aim(d, hd, 90)
     g.add(M(turn([(0, -.064), (.016, -.064), (.019, -.060), (.021, -.046), (.040, -.040), (.066, -.030), (.0815, -.016), (.0860, .000), (.0860, .010), (.0835, .013), (.0790, .013), (.0780, .0095)] if q == 0 else [(0, -.063), (.022, -.044), (.070, -.028), (.086, 0), (.085, .013), (.078, .0095)], q, PW, 30, 14, 8, ang=40))); g.add(M(turn([(.0782, .0095), (0, .0095)], q, PG, 30, 14, 8, tint=.55)))
     if q == 0:
-        g.add([M(rbox((.0022, .052, .010), PG, (x, 0, -.0465 + .0 - abs(x) * .06), r=.0008, seg=1)) for x in np.linspace(-.030, .030, 7) if abs(x) > .015 or True])
+        g.add([M(rbox((.0022, .052, .010), PG, (x, 0, -.0465 - abs(x) * .06), r=.0008, seg=1)) for x in np.linspace(-.030, .030, 7)])
         for i in range(7): a = PI / 3 * i; c = (0, 0) if i == 6 else (.0485 * math.cos(a), .0485 * math.sin(a)); g.add(M(lathe([(.0205, .0092), (.0205, .0112), (.0185, .0118)], CH, seg=14).move(*c, 0))); g.add(M(lathe([(.0186, .0116), (.012, .0128), (0, .0134)], "lamp_office", seg=14, ang=60).move(*c, 0)))
         g.add(M(tube(fillet([(-.050, .058, -.007), (-.050, .125, -.002), (.050, .125, -.002), (.050, .058, -.007)], .022, 4), .0055, PG, seg=8, caps=None)))
-        cab = catmull([(.012, -.020, .802), (.040, -.030, .700), (.030, -.030, .560), (.022, -.004, .420), (.021, .004, .250), (.026, .010, .140)], 4); g.add(tube(cab, .0032, PB, seg=5, caps=None)); g.add([box((.012, .052, .004), PB, (0, .000, z)) for z in (.300, .480)] if False else None)
+        cab = catmull([(.012, -.020, .802), (.040, -.030, .700), (.030, -.030, .560), (.022, -.004, .420), (.021, .004, .250), (.026, .010, .140)], 4); g.add(tube(cab, .0032, PB, seg=5, caps=None))
     else: g.add(M(lathe([(.070, .0100), (0, .0104)], "lamp_office", seg=10)))
     return g
 
@@ -272,7 +274,7 @@ def scale_med(q):
         g.add(box((W, D, .070), WHITE, (0, cy, 0)), box((W - .04, D - .07, .006), "rubber_black", (0, cy + .02, .070)), box((.050, .034, 1.44), "alu_silver", (0, yc, .06)), box((.215, .050, .115), PW, (0, yc + .030, zc - .03)).rx(tilt, (0, yc + .03, zc)), box((.055, .180, .012), PW, (0, yc + .080, 1.440)), quad((-.070, yc + .0565, zc - .002), (.070, yc + .0565, zc - .002), (.070, yc + .0565, zc + .046), (-.070, yc + .0565, zc + .046), PB, (0, 1, 0), tint=1.0).rx(tilt, (0, yc + .03, zc))); return g
     g.add(prism(rrect(W, D, .045, S(q, 6, 2, 1), (0, cy)), .014, .062, WHITE, r=.012, seg=S(q, 3, 1, 0), rb=.006)); g.add(prism(rrect(W - .044, D - .076, .028, S(q, 5, 2, 1), (0, cy + .016)), .0615, .0675, "rubber_black", r=.0022, seg=S(q, 1, 1, 0)))
     if q == 0:   # ribs of the mat, spirit level
-        g.add([rbox((W - .076, .0050, .0026), "rubber_black", (0, y, .0672), r=.0012, seg=1, tint=.8) for y in np.linspace(cy + .016 - .128, cy + .016 + .128, 17)]); g.add(turn([(.0105, .0610), (.0105, .0632), (.0085, .0640), (.0080, .0632), (0, .0632)], q, SS, 14, 8, 4).move(.128, yc + .020, 0)); g.add(turn([(.0080, .0637), (0, .0641)], q, "paint_yellow", 12, 8, 4).move(.128, yc + .020, 0))
+        g.add([rbox((W - .076, .0050, .0026), "rubber_black", (0, y, .0672), r=.0012, seg=1, tint=.8) for y in np.linspace(cy + .016 - .128, cy + .016 + .128, 17)]); g.add(turn([(.0105, .0610), (.0105, .0632), (.0085, .0640), (.0080, .0632), (0, .0632)], q, SS, 14, 8, 4).move(.128, yc + .020, 0)); g.add(turn([(.0080, .0637), (0, .0641)], q, PW, 12, 8, 4, tint=YEL).move(.128, yc + .020, 0))
     g.add([turn([(0, 0), (.0150, 0), (.0170, .003), (.0170, .008), (.0100, .010), (.0090, .018)], q, PB, 12, 6, 4).move(sx * .135, cy + sy, 0) for sx in (1, -1) for sy in (.150, -.140)])
     for m in (1, -1): g.add(turn([(0, -.0085), (.0200, -.0085), (.0240, -.0050), (.0240, .0050), (.0200, .0085), (0, .0085)], q, "rubber_black", 16, 8, 5).aim((1, 0, 0), (m * .125, yc - .022, .026))); g.add(rbox((.010, .040, .034), PG, (m * .1125, yc - .012, .020), r=.002, seg=S(q, 1, 0, 0)))
     # column: extruded profile with a groove on each side, foot bracket, telescopic rod

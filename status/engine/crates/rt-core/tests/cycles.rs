@@ -1,4 +1,5 @@
-//! The same two scenes in Blender Cycles and in this engine: mean radiance of 48 image regions each.
+//! The same two scenes in Blender Cycles and in this engine: mean radiance of 48 image regions each. Both renderers use several independent seeds, so the
+//! noise of every mean is known: a region may differ by 1 % plus four standard errors, the whole image by 0.5 %.
 //! Reference data (scenes included): `status/pipeline/bake/cycles_reference.py` -> `tests/data/cycles_reference.json`
 use rt_core::bvh::Ray;
 use rt_core::integrator::{Options, Radiance, World};
@@ -62,8 +63,9 @@ fn build(scene: &Value, mats: &Value) -> Scene {
     b.build(BuildOptions::default())
 }
 
-/// (relative difference of the image mean, rms over regions, largest region difference), over all channels
-fn compare(name: &str, spp: u32) -> (f32, f32, f32) {
+const SEEDS: usize = 16;
+
+fn compare(name: &str, spp: u32) {
     let data: Value = serde_json::from_str(include_str!("data/cycles_reference.json")).unwrap();
     let sc = &data["scenes"][name];
     let scene = build(sc, &data["materials"]);
@@ -78,12 +80,14 @@ fn compare(name: &str, spp: u32) -> (f32, f32, f32) {
     let r = fw.cross(Vec3::Y).normalize();
     let up = r.cross(fw);
     let [w, h, g]: [usize; 3] = std::array::from_fn(|i| data["size"][i].as_u64().unwrap() as usize);
-    let regions = rt_core::par::map((w / g) * (h / g), |i| {
+    let n = (w / g) * (h / g);
+    let runs = rt_core::par::map(n * SEEDS, |j| {
+        let (i, seed) = (j / SEEDS, (j % SEEDS) as u32);
         let (x, y) = ((i % (w / g) * g) as f32, (i / (w / g) * g) as f32);
         let mut sum = Vec3::ZERO;
         for k in 0..spp {
             // the camera of Cycles has a box filter one pixel wide: region mean = uniform points in the region
-            let mut q = Sampler::sequence(i as u32, k, 21);
+            let mut q = Sampler::sequence(i as u32, k, 21 + seed);
             let p = vec2(x, y) + q.next_2d() * g as f32;
             let d = fw + r * ((2.0 * p.x / w as f32 - 1.0) * t * w as f32 / h as f32) + up * ((1.0 - 2.0 * p.y / h as f32) * t);
             let mut v = Radiance::default();
@@ -92,30 +96,39 @@ fn compare(name: &str, spp: u32) -> (f32, f32, f32) {
         }
         sum / spp as f32
     });
-    let want: Vec<Vec3> = sc["regions"].as_array().unwrap().iter().map(v3).collect();
-    assert_eq!(want.len(), regions.len());
-    let mean = want.iter().sum::<Vec3>() / want.len() as f32;
-    let ours = regions.iter().sum::<Vec3>() / want.len() as f32;
-    // dark regions are judged against a twentieth of the image mean
-    let e: Vec<Vec3> = regions.iter().zip(&want).map(|(a, b)| (*a - *b) / b.max(mean * 0.05)).collect();
-    println!("{name}: mean {ours} instead of {mean}");
-    for (row, x) in e.chunks(w / g).enumerate() {
-        println!("  {row}: {}", x.iter().map(|d| format!("{:5.1}/{:4.1}/{:4.1}", d.x * 100.0, d.y * 100.0, d.z * 100.0)).collect::<Vec<_>>().join(" | "));
+    let list = |k: &str| -> Vec<Vec3> { sc[k].as_array().unwrap().iter().map(v3).collect() };
+    let (want, noise) = (list("regions"), list("error"));
+    assert_eq!((want.len(), noise.len()), (n, n));
+    let mean = want.iter().sum::<Vec3>() / n as f32;
+    let (mut ours, mut rms, mut worst, mut bad) = (Vec3::ZERO, 0f32, (0f32, 0usize), vec![]);
+    for (i, s) in runs.chunks(SEEDS).enumerate() {
+        let m = s.iter().sum::<Vec3>() / SEEDS as f32;
+        let var = s.iter().map(|x| (*x - m) * (*x - m)).sum::<Vec3>() / (SEEDS * (SEEDS - 1)) as f32;
+        ours += m / n as f32;
+        // dark regions are judged against a twentieth of the image mean
+        let scale = want[i].max(mean * 0.05);
+        let d = (m - want[i]) / scale;
+        let sigma = (var + noise[i] * noise[i]).map(f32::sqrt) / scale;
+        rms += d.length_squared() / (3 * n) as f32;
+        if d.abs().max_element() > worst.0 {
+            worst = (d.abs().max_element(), i);
+        }
+        if (d.abs() - sigma * 4.0).max_element() > 0.01 {
+            bad.push(format!("region {i}: {:.2} % ± {:.2} %", d * 100.0, sigma * 100.0));
+        }
     }
-    let rms = (e.iter().map(|d| d.length_squared()).sum::<f32>() / (3 * e.len()) as f32).sqrt();
-    let worst = e.iter().map(|d| d.abs().max_element()).fold(0.0, f32::max);
-    println!("  mean {:.2} %, rms {:.2} %, worst {:.2} %", ((ours - mean) / mean).abs().max_element() * 100.0, rms * 100.0, worst * 100.0);
-    (((ours - mean) / mean).abs().max_element(), rms, worst)
+    let total = ((ours - mean) / mean).abs().max_element();
+    println!("{name}: image mean differs by {:.2} %, regions by {:.2} % rms, most by {:.2} % (region {})", total * 100.0, rms.sqrt() * 100.0, worst.0 * 100.0, worst.1);
+    assert!(bad.is_empty(), "{name}: {bad:#?}");
+    assert!(total < 0.005 && rms.sqrt() < 0.012, "{name}: mean {total}, rms {}", rms.sqrt());
 }
 
 #[test]
 fn cornell_box_equals_cycles() {
-    let (mean, rms, worst) = compare("cornell", 16384);
-    assert!(mean < 0.01 && rms < 0.012 && worst < 0.03, "mean {mean}, rms {rms}, worst {worst}");
+    compare("cornell", 1024);
 }
 
 #[test]
 fn sun_and_sky_scene_equals_cycles() {
-    let (mean, rms, worst) = compare("outside", 16384);
-    assert!(mean < 0.01 && rms < 0.012 && worst < 0.03, "mean {mean}, rms {rms}, worst {worst}");
+    compare("outside", 1024);
 }

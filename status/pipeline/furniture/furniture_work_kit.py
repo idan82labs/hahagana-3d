@@ -122,6 +122,14 @@ def _unfold(P, Q, e, n, d):
     return X
 
 
+def unroll(L, ring, m):
+    """uv of an upholstered top for loft(): loops from number m inwards lie flat (x, y), the ones before hang down from them at true length, so the weave
+    runs on without a turn"""
+    uv = np.array(L[:, :, :2]); out = unit(ring - inset(ring, .01))
+    for b in range(m - 1, -1, -1): uv[b] = uv[b + 1] + out * np.linalg.norm(L[b] - L[b + 1], axis=1)[:, None]
+    uv = uv.reshape(-1, 2); return uv if GRAIN == "v" else uv[:, ::-1]
+
+
 def fillet(pts, r, seg=4):
     """3-D (or 2-D) polyline with rounded corners; r scalar or list per inner corner"""
     P = [np.asarray(p, float) for p in pts]; out = [P[0]]; rs = [r] * (len(P) - 2) if np.isscalar(r) else r
@@ -376,7 +384,7 @@ class Asset:
             for on, b, rev in ((caps[0], 0, True), (caps[1], k - 1, False)):
                 if not on: continue
                 f = [b * n + i for i in range(n)]; p = P[b]; c0 = p.mean(0); nn = unit(np.cross(p - c0, np.roll(p, -1, 0) - c0).sum(0)); ax = unit(p[0] - c0); ay = np.cross(nn, ax); f = f[::-1] if rev else f
-                F.append(tuple(f)); U += [((V[i] - c0) @ ax + o[0], (V[i] - c0) @ ay + o[1]) for i in f]; M.append((mats or [m] * 999)[0 if rev else k - 2] or m)
+                F.append(tuple(f)); U += [uv[i] for i in f] if uv is not None else [((V[i] - c0) @ ax + o[0], (V[i] - c0) @ ay + o[1]) for i in f]; M.append((mats or [m] * 999)[0 if rev else k - 2] or m)
         return self._multi(V, F, np.array(U), M, angle, weight, tint)
 
     def skin(self, loops, m, **k):

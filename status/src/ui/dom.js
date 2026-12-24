@@ -37,6 +37,8 @@ export function trap(root) {
   const f = e => { if (e.key !== 'Tab') return; const l = [...root.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.offsetParent !== null); if (!l.length) return; const a = l[0], b = l.at(-1); if (e.shiftKey && document.activeElement === a) { e.preventDefault(); b.focus(); } else if (!e.shiftKey && document.activeElement === b) { e.preventDefault(); a.focus(); } };
   root.addEventListener('keydown', f); return () => root.removeEventListener('keydown', f);
 }
+/** embedded in another page. Such a frame is often sandboxed: downloads, new windows and storage do nothing or throw, and it has no address of its own */
+export const framed = globalThis.top !== globalThis.self;
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 

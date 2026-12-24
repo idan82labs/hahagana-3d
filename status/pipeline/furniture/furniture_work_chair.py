@@ -29,9 +29,7 @@ def seat(a, zt=.472):
         q = inset(ring, A * (1 - cos(rad(t))) + dep * cos(rad(t))); z = zb + (zt + crown(q[:, 0], q[:, 1]) - zb - dep) * sin(rad(t)); L.append(np.c_[q, z])
     q0 = inset(ring, A)
     for k in ((.80, .58, .34, .12) if a.L == 0 else (.7, .3)): q = c + (q0 - c) * k; L.append(np.c_[q, zt + crown(q[:, 0], q[:, 1])])
-    L = np.array(L); uv = np.zeros((len(L), n, 2)); m = len(L) - (4 if a.L == 0 else 2) - 1; out = unit(ring - inset(ring, .01)); uv[m:] = L[m:, :, :2]
-    for b in range(m - 1, -1, -1): uv[b] = uv[b + 1] + out * np.linalg.norm(L[b] - L[b + 1], axis=1)[:, None]
-    a.loft(L, "fabric_a", caps=(False, True), angle=75, uv=uv.reshape(-1, 2) if GRAIN == "v" else uv.reshape(-1, 2)[:, ::-1])
+    L = np.array(L); a.loft(L, "fabric_a", caps=(False, True), angle=75, uv=unroll(L, ring, len(L) - (4 if a.L == 0 else 2) - 1))
 
 
 def back(a):
@@ -66,7 +64,7 @@ def _spine_up(p):
 
 def armrest(a):
     n = a.q(4, 1); a.box((.150, -.045, .3865), (.150, .056, .0065), "metal_black", r=.002)
-    a.sweep(fillet([(.160, -.045, .3990), (.2835, -.045, .3990), (.2835, -.045, .520)], .040, a.q(6, 2)), rrect(.015, .052, .0062, a.q(3, 1)), "alu_silver", up=(0, 1, 0), angle=50)
+    a.sweep(fillet([(.160, -.045, .3990), (.2835, -.045, .3990), (.2835, -.045, .520)], .040, a.q(6, 2)), rrect(.015, .052, .0062, a.q(3, 1)), "alu_satin", up=(0, 1, 0), angle=50)
     S = [(.450, .0300, .0600), (.4535, .0355, .0660), (.500, .0375, .0690), (.560, .0355, .0650), (.6005, .0320, .0590), (.6035, .0275, .0540)] if a.L == 0 else [(.450, .0350, .0660), (.6035, .0320, .0590)]
     a.loft([np.c_[rrect(w, d, min(w, d) * .36, a.q(4, 2), (.2835, -.045)), np.full(4 * (a.q(4, 2) + 1), z)] for z, w, d in S], "plastic_black", angle=50)
     a.slab(rrect(.0190, .0440, .0065, n, (.2835, -.045)), [(0, .600), (0, .642)], "metal_black", caps=(False, False))
@@ -101,9 +99,9 @@ def base(a):
     S = S if a.L == 0 else [S[1], S[3], S[5], S[7], S[8], S[10]]
     for k, sw in enumerate((38, 205, 118, 301, 164)):
         with a.at(rz=90 + 14 + 72 * k):
-            a.loft([[(r, y * w, lerp(z0, z1, h)) for y, h in P] for r, w, z0, z1 in S], "alu_silver", caps=(False, True), angle=42)
+            a.loft([[(r, y * w, lerp(z0, z1, h)) for y, h in P] for r, w, z0, z1 in S], "alu_satin", caps=(False, True), angle=42)
             with a.at((.2600, 0, 0), rz=sw): castor(a)
-    a.lathe([(0, .0560), (.0290, .0560), (.0400, .0574), (.0475, .0606), (.0494, .0680), (.0492, .1030), (.0462, .1140), (.0405, .1222), (.0345, .1262), (.0290, .1280), (.0275, .1280), (.0265, .1240)] if a.L == 0 else [(0, .0560), (.0420, .0590), (.0480, .0750), (.0480, .1060), (.0300, .1280), (.0250, .1280)], "alu_silver", s, angle=38)
+    a.lathe([(0, .0560), (.0290, .0560), (.0400, .0574), (.0475, .0606), (.0494, .0680), (.0492, .1030), (.0462, .1140), (.0405, .1222), (.0345, .1262), (.0290, .1280), (.0275, .1280), (.0265, .1240)] if a.L == 0 else [(0, .0560), (.0420, .0590), (.0480, .0750), (.0480, .1060), (.0300, .1280), (.0250, .1280)], "alu_satin", s, angle=38)
     a.lathe([(.0250, .110), (.0250, .2580), (.0240, .2605), (.0160, .2620), (.0160, .2650), (.0148, .2660)] if a.L == 0 else [(.0250, .120), (.0250, .2610), (.0140, .2620)], "metal_black", a.q(22, 10), angle=38)
     a.lathe([(.0140, .255), (.0140, .3420)], "chrome", a.q(18, 8)); a.lathe([(.0170, .3240), (.0215, .3250), (.0265, .3440)], "metal_black", a.q(20, 8), angle=50)
 
@@ -123,13 +121,13 @@ def mechanism(a):
 def lod2(a):
     """clean low-poly silhouette"""
     a.slab(rrect(.503, .478, .13, 1, (0, .031)), [(.03, .400), (0, .426), (.016, .470)], "fabric_a", mats=["plastic_black", "fabric_a"], bottom="plastic_black", top="fabric_a", angle=60)
-    r = inset(spline_ring(BACK, 14, mirror=True, crowd=1.7), -.013)[::-1]; a.loft([[(x, back_y(x, z), z) for x, z in r], [(x * .3, back_y(x * .3, .785 + (z - .785) * .45), .785 + (z - .785) * .45) for x, z in r]], "mesh_black", caps=(False, True), angle=180)
+    r = inset(spline_ring(BACK, 14, mirror=True, crowd=1.7), -.013)[::-1]; r = np.concatenate([r, (r - (0, .785)) * (.3, .45) + (0, .785)]); a.loft(np.c_[r[:, 0], back_y(r[:, 0], r[:, 1]), r[:, 1]].reshape(2, -1, 3), "mesh_black", caps=(False, True), angle=180, uv=r)
     p = A3([0, -.10, .380], [0, -.274, .420], [0, -.240, .74]); a.sweep(p, rrect(.066, .024), "plastic_black", up=_spine_up(p), caps=(False, True), angle=30)
     a.cyl((0, 0, .110), .025, .240, "metal_black", 5, caps=(False, False)); a.slab(rrect(.15, .22, c=(0, -.02)), [(0, .345), (0, .400)], "metal_black", caps=(True, False))
     for m in (1, -1): a.box((m * .272, .004, .644), (.084, .250, .025), "rubber_black", r=0); a.slab(rrect(.028, .058, c=(m * .283, -.045)), [(0, .400), (0, .646)], "plastic_black", caps=(False, False))
     for k in range(5):
         with a.at(rz=104 + 72 * k):
-            a.loft([[(r, -w, z0), (r, w, z0), (r, 0, z1)] for r, w, z0, z1 in ((.0, .038, .060, .128), (.284, .022, .060, .088))], "alu_silver", caps=(False, True), angle=20)
+            a.loft([[(r, -w, z0), (r, w, z0), (r, 0, z1)] for r, w, z0, z1 in ((.0, .038, .060, .128), (.284, .022, .060, .088))], "alu_satin", caps=(False, True), angle=20)
             with a.at((.252, 0, 0), rz=40 * k): a.slab(rrect(.052, .046, .0), [(0, 0), (.006, .060)], "plastic_black", caps=(False, True))
 
 

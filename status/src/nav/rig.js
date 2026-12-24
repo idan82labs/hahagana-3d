@@ -62,6 +62,12 @@ export function createRig(ctx) {
     ray(cx, cy) { const r = el.getBoundingClientRect(), a = ((cx - r.left) / r.width * 2 - 1 + shift.x) * S.tx, b = (1 - (cy - r.top) / r.height * 2 + shift.y) * S.ty, d = [S.fx + S.rx * a + S.ux * b, S.fy + S.ry * a + S.uy * b, S.fz + S.rz * a + S.uz * b], l = Math.hypot(...d); return { o: [S.x, S.y, S.z], d: d.map(v => v / l) }; },
     /** B point → {x, y (CSS px), depth (m), on (inside the window)} */
     project(p) { const dx = p[0] - S.x, dy = p[1] - S.y, dz = p[2] - S.z, w = dx * S.fx + dy * S.fy + dz * S.fz, r = el.getBoundingClientRect(), q = w > .01 ? w : .01, a = (dx * S.rx + dy * S.ry + dz * S.rz) / q / S.tx - shift.x, b = (dx * S.ux + dy * S.uy + dz * S.uz) / q / S.ty - shift.y; return { x: r.left + (a + 1) / 2 * r.width, y: r.top + (1 - b) / 2 * r.height, depth: w, on: w > .01 && Math.abs(a) <= 1 && Math.abs(b) <= 1 }; },
+    /** how far out a B point lies in the picture of a view, once everything has settled: 1 = at the edge of the part that no panel covers, Infinity = behind the
+     *  camera. ground = height of the eye above the ground (decides about the automatic lens shift) */
+    preview(v, ground) {
+      const d = shift.enabled ? v.el * shiftAmount(v.el, ground) * shift.strength : 0, { f, r, u } = body(v.az, clamp(v.el, -EL, EL) - d, 0), n = dirOf(v), z = Math.max(.15, dot(n, f)), X = dot(n, r) / z, Y = dot(n, u) / z, [hx, hy] = rig.half(v.fov);
+      return p => { const q = [p[0] - v.x, p[1] - v.y, p[2] - v.z], w = dot(q, f); return w > .1 ? Math.max(Math.abs(dot(q, r) / w - X) * z / hx, Math.abs(dot(q, u) / w - Y) * z / hy) : Infinity; };
+    },
     /** half extents of the free part of the picture at 1 m for a design fov: [tan(h/2), tan(v/2)] */
     half(fov) { const t = Math.tan((aspectFov ? fitFov(fov, camera.aspect) : fov) * D2R / 2); return [t * camera.aspect * (1 - Math.min(.6, Math.abs(inset.x.g))), t * (1 - Math.min(.6, Math.abs(inset.y.g)))]; },
     /** real vertical degrees in this window → design fov */

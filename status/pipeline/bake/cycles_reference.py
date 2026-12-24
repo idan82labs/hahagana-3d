@@ -1,11 +1,13 @@
 """Reference for engine/crates/rt-core/tests/cycles.rs: renders two small scenes with Blender Cycles and stores the mean radiance of image regions.
-usage: status/tools/heavy python3 status/pipeline/bake/cycles_reference.py [samples]      (needs bpy; ~1 min)
+usage: status/tools/heavy python3 status/pipeline/bake/cycles_reference.py [samples]      (needs bpy; ~20 s)
+Every scene is rendered with 8 seeds, so that the file also knows its own noise (standard error of each region's mean).
 The JSON holds the scenes as well (z up, metres, linear colours), so both renderers read the same numbers."""
 import json, math, os, sys, tempfile
 import bpy, numpy as np
 from mathutils import Vector
 OUT = os.path.join(os.path.dirname(__file__), '../../engine/crates/rt-core/tests/data/cycles_reference.json')
-SPP = int(sys.argv[1]) if len(sys.argv) > 1 else 4096
+SPP = int(sys.argv[1]) if len(sys.argv) > 1 else 512
+SEEDS = 8
 W, H, GRID = 96, 72, 12  # region = GRID x GRID pixels
 
 
@@ -59,13 +61,17 @@ def build(sc):
     eye, look, fov = sc["cam"]; c = bpy.data.cameras.new('c'); c.sensor_fit = 'VERTICAL'; c.angle = math.radians(fov); o = bpy.data.objects.new('c', c); o.location = eye; o.rotation_mode = 'QUATERNION'
     o.rotation_quaternion = (Vector(look) - Vector(eye)).to_track_quat('-Z', 'Y'); S.collection.objects.link(o); S.camera = o
     R = S.render; R.engine = 'CYCLES'; R.resolution_x, R.resolution_y, R.resolution_percentage = W, H, 100
-    C = S.cycles; C.device = 'CPU'; C.samples = SPP; C.use_adaptive_sampling = False; C.use_denoising = False; C.pixel_filter_type = 'BOX'; C.filter_width = 1; C.sample_clamp_direct = C.sample_clamp_indirect = 0; C.blur_glossy = 0
+    C = S.cycles; C.device = 'CPU'; C.samples = SPP // SEEDS; C.use_adaptive_sampling = False; C.use_denoising = False; C.pixel_filter_type = 'BOX'; C.filter_width = 1; C.sample_clamp_direct = C.sample_clamp_indirect = 0; C.blur_glossy = 0
     C.max_bounces = C.diffuse_bounces = C.glossy_bounces = 64; C.min_light_bounces = 8; C.caustics_reflective = True
-    f = os.path.join(tempfile.mkdtemp(), 'r.exr'); R.filepath = f; R.image_settings.file_format = 'OPEN_EXR'; R.image_settings.color_depth = '32'; bpy.ops.render.render(write_still=True)
-    im = bpy.data.images.load(f); im.colorspace_settings.name = 'Non-Color'; a = np.empty(W * H * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(H, W, 4)[::-1, :, :3]
-    return a.reshape(H // GRID, GRID, W // GRID, GRID, 3).mean((1, 3))
+    f = os.path.join(tempfile.mkdtemp(), 'r.exr'); R.filepath = f; R.image_settings.file_format = 'OPEN_EXR'; R.image_settings.color_depth = '32'; runs = []
+    for seed in range(SEEDS):
+        C.seed = seed; bpy.ops.render.render(write_still=True)
+        im = bpy.data.images.load(f); im.colorspace_settings.name = 'Non-Color'; a = np.empty(W * H * 4, np.float32); im.pixels.foreach_get(a); bpy.data.images.remove(im)
+        runs.append(a.reshape(H, W, 4)[::-1, :, :3].reshape(H // GRID, GRID, W // GRID, GRID, 3).mean((1, 3)).reshape(-1, 3))
+    return np.mean(runs, 0), np.std(runs, 0, ddof=1) / SEEDS ** .5
 
 
-res = {"_doc": "written by status/pipeline/bake/cycles_reference.py; regions = mean linear radiance of 12 x 12 pixel blocks, row by row from the top left", "blender": bpy.app.version_string, "samples": SPP, "size": [W, H, GRID], "materials": MATS, "scenes": {}}
-for k, s in (("cornell", CORNELL), ("outside", OUTSIDE)): res["scenes"][k] = {**s, "regions": np.round(build(s).reshape(-1, 3), 5).tolist()}
+res = {"_doc": "written by status/pipeline/bake/cycles_reference.py; regions = mean linear radiance of 12 x 12 pixel blocks, row by row from the top left; error = standard error of these means", "blender": bpy.app.version_string, "samples": SPP, "size": [W, H, GRID], "materials": MATS, "scenes": {}}
+for k, s in (("cornell", CORNELL), ("outside", OUTSIDE)):
+    mean, error = build(s); res["scenes"][k] = {**s, "regions": np.round(mean, 5).tolist(), "error": np.round(error, 6).tolist()}
 os.makedirs(os.path.dirname(OUT), exist_ok=True); json.dump(res, open(OUT, 'w'), separators=(',', ':')); print('written', os.path.normpath(OUT))

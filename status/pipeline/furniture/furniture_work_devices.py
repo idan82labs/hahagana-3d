@@ -56,7 +56,7 @@ def mouse(a, c, rz=0.0, m="plastic_black"):
 AW, AH = .5977, .3362            # active area of a 27" panel
 
 
-def panel(a, kind, back="alu_silver"):
+def panel(a, kind, back="alu_satin"):
     """27" monitor head; local frame = a.face(): origin in the middle of the picture on the front plane, z towards the viewer; back plane z = -.046"""
     ox, oy0, oy1 = .0078, .0218, .0080; W, H = AW + 2 * ox, AH + oy0 + oy1; cy = (oy1 - oy0) / 2; rr = lambda w, h, r, s=a.q(5, 2, 0): rrect(w, h, r, s, (0, cy))
     if a.L == 2:
@@ -78,7 +78,7 @@ def panel(a, kind, back="alu_silver"):
         a.lathe([(.0058, -.0465), (.0052, -.0482), (0, -.0484)][::-1], "plastic_black", 14, c=(-.186, cy - .070, 0))                    # joystick
 
 
-def stand(a, y, zc, m="alu_silver"):
+def stand(a, y, zc, m="alu_satin"):
     """column with cable opening on a flat foot; y = front face of the column, zc = height of the tilt joint"""
     n = a.q(4, 2, 0); h = zc + .020; a.slab(rrect(.236, .188, .014, a.q(6, 2, 0), (0, .118)), [(.0012, .0008), (0, .0018), (0, .0052), (.0010, .0062)] if a.L == 0 else [(0, .001), (0, .0062)], m, angle=50)
     P = [(-.0400, 0), (.0400, 0), (.0310, h * .55), (.0290, h - .012), (.0200, h), (-.0200, h), (-.0290, h - .012), (-.0310, h * .55)] if a.L < 2 else [(-.040, 0), (.040, 0), (.029, h), (-.029, h)]
@@ -91,7 +91,7 @@ def monitor(a, kind):
     with a.at((0, y, zc), rx=-t), a.face((0, 0, 0), "-y"):
         panel(a, kind)
         with a.at((0, .0046, 0)):
-            if a.L < 2: a.lathe([(0, -.0600), (.0350, -.0600), (.0385, -.0570), (.0400, -.0455)] if a.L == 0 else [(0, -.0600), (.0400, -.0590), (.0400, -.0455)], "alu_silver", a.q(28, 12), angle=35)
+            if a.L < 2: a.lathe([(0, -.0600), (.0350, -.0600), (.0385, -.0570), (.0400, -.0455)] if a.L == 0 else [(0, -.0600), (.0400, -.0590), (.0400, -.0455)], "alu_satin", a.q(28, 12), angle=35)
     if a.L < 2: a.box((0, .1360, zc - .012), (.046, .016, .034), "plastic_black", r=.002)
     if a.L < 2:         # two leads: out of the port bay, through the opening in the column, down to the desk and into its cable flap
         for x0, dx, r, q in ((-.096, -.026, .0031, .0), (-.041, -.009, .0024, .005)): cable(a, [(x0, .0985, zc - .128), (x0 * .92, .1010, zc - .150), (dx * .75, .124, .130 + q), (dx * .15, .147, .101 + q), (dx * .3, .176, .062), (dx * .95, .204, .014), (dx * .90, .234, .0058), (dx * .90, .2485, .0040), (dx * .90, .2530, -.0060)], r, n=20)
@@ -113,7 +113,7 @@ def pc_monitor_b(a): workplace(a, "dash")
 
 @asset("pc_dual", note="two 27 inch screens on a dual arm clamped to the rear edge; z = 0 is the desk top; user at -y, screens face -y", ao=dict(dist=.12, rays=64), place={"desk_bench": [0, .035], "desk_sitstand": [0, .155], "desk_exec": [0, .155]})
 def pc_dual(a):
-    yaw, t, zc = 9.0, 3.0, .345; hw = (AW / 2 + .0078); cx = hw * cos(rad(yaw)) + .0035; yc = .075; py = .214; m = "alu_silver"
+    yaw, t, zc = 9.0, 3.0, .345; hw = (AW / 2 + .0078); cx = hw * cos(rad(yaw)) + .0035; yc = .075; py = .214; m = "alu_satin"
     # clamp foot and column
     a.slab(rrect(.105, .060, .008, a.q(4, 1, 0), (0, py)), [(0, 0), (0, .0065), (.0012, .0080)] if a.L == 0 else [(0, 0), (0, .008)], m); a.cyl((0, py, .007), .0175, .360, m, a.q(24, 10, 6), ch=a.q(.0015, 0), caps=(False, True))
     if a.L == 0: a.lathe([(.0175, .0080), (.0245, .0085), (.0245, .0230), (.0225, .0250), (.0175, .0250)], "plastic_black", 24, c=(0, py, 0)); [a.cyl((s * .040, py + q * .019, .0075), .0045, .0020, "steel_brushed", 10) for s in (-1, 1) for q in (-1, 1)]
@@ -136,7 +136,7 @@ def pc_dual(a):
 
 @asset("laptop", note="z = 0 is the desk top; user at -y, screen faces -y, opened 106 degrees; STATUS wallpaper", ao=dict(dist=.10, rays=64))
 def laptop(a):
-    W, D, y0 = .340, .230, -.143; y1 = y0 + D; t, op = .0118, 106; m = "alu_silver"; yc = (y0 + y1) / 2; ky, kh = y0 + .154, .1010
+    W, D, y0 = .340, .230, -.143; y1 = y0 + D; t, op = .0118, 106; m = "alu_satin"; yc = (y0 + y1) / 2; ky, kh = y0 + .154, .1010
     tp = ([(rrect(.126, .076, .004, 3, (0, y0 + .0480)), .0004, 0)] if a.L == 0 else []) + [(rrect(.2860, kh + .003, .003, a.q(2, 1), (0, ky)), .0011, 0)] if a.L < 2 else ()
     a.slab(rrect(W, D, .012, a.q(6, 2, 0), (0, yc)), [(.0120, .0015), (.0035, .0022), (.0004, .0055), (0, .0090), (.0004, .0028 + t - .0010), (.0014, .0018 + t)] if a.L == 0 else [(.006, .0015), (0, .0070), (0, .0018 + t)], m, holes=tp, hm="alu_dark", angle=42); zt = .0018 + t
     if a.L == 0:

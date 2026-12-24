@@ -62,7 +62,9 @@ impl Default for BuildCfg {
 }
 
 const BINS: usize = 16;
+#[cfg(feature = "parallel")]
 const PAR_SPLIT: usize = 8 * 1024; // hand sub-trees above this size to rayon
+#[cfg(feature = "parallel")]
 const PAR_BIN: usize = 256 * 1024; // bin in parallel above this size
 const MAX_SAH_DEPTH: u32 = 48; // below that only median splits, which bounds the depth for every input
 

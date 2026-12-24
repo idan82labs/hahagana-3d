@@ -9,8 +9,10 @@ def top_white(a, W=1.6, D=.8, H=.740, t=.025, holes=()):
 
 
 def flap(a, c, w=.252, d=.092, H=.740):
-    """cable flap set flush into the desk top: pocket is cut by top_white, this adds lid + brush"""
-    x, y = c; a.box((x, y + .0075, H - .0040), (w - .005, d - .020, .0038), "metal_white", r=.0009); a.box((x, y - d / 2 + .0095, H - .0070), (w - .005, .0110, .0055), "plastic_black", r=0)
+    """cable flap set flush into the desk top: the pocket is cut by top_white, this adds an aluminium frame and lid + the brush on the user side"""
+    x, y = c; e = .0040 if a.L == 0 else .0010; y0, y1 = y - d / 2 + .0160, y + d / 2 - e - .0008
+    if a.L == 0: r = rrect(w, d, .006, 3, c); a.loft([np.c_[inset(r, i), np.full(len(r), H + z)] for i, z in ((.0003, -.004), (.0003, .0006), (e, .0006), (e, -.006))], "alu_satin", caps=(False, False), angle=30)
+    a.box((x, (y0 + y1) / 2, H - .0040), (w - 2 * e - .0016, y1 - y0, .0043), "alu_satin", r=.0007); a.box((x, y - d / 2 + .0095, H - .0070), (w - 2 * e, .0110, .0055), "plastic_black", r=0)
 
 
 ENTRY = (0, .297)          # every desk takes the leads in here (brush of the flap or a round grommet)
@@ -154,11 +156,14 @@ def desk_return(a):
         for y in (yf + .020, yb - .020): a.sweep(fillet([(x0 + .045, y, .006), (x0 + .045, y, z0 - .012), (x1 - .045, y, z0 - .012), (x1 - .045, y, .006)], .018, a.q(4, 1)), q, "metal_black", up=(0, 1, 0), angle=50)
         for xx in (x0 + .045, x1 - .045): a.box((xx, (yf + yb) / 2, z0 - .024), (.024, yb - yf - .04, .024), "metal_black", r=.002); [a.cyl((xx, y, 0), .011, .007, "plastic_black", a.q(12, 6)) for y in (yf + .020, yb - .020)]
     else: [a.box((xx, (yf + yb) / 2, 0), (.024, yb - yf - .04, z0), "metal_black", r=0) for xx in (x0 + .045, x1 - .045)]
-    if a.L == 2: a.box(((x0 + xm) / 2, (yf + yb) / 2, z0), (xm - x0, yb - yf, z1 - z0), "laminate_white", r=0)
+    if a.L == 2:            # closed drawer block, niche as a shell, one even sheet at the back
+        L = "laminate_white"; a.brick((x0, yf, z0), (xm, yb, z1), back=L, left=L, right=L, bottom=L); a.brick((x1 - t, yf, z0), (x1, yb, z1), back=L, left=L, right=L); a.brick((xm, yf, z1 - t), (x1 - t, yb, z1), back=L, bottom=L)
+        a.brick((xm, yf, z0), (x1 - t, yb, z0 + t), back=L, top=L, bottom=L); a.brick((xm, yb - .008, z0), (x1, yb, z1), back=L); a.brick((x0, yf, z0), (x1, yb, z1), front=L, top=L)
     w = lambda *s, **k: a.box(*s, "laminate_white", r=a.q(.0012, .0010, 0), **k)
-    if a.L < 2: w((x0 + t / 2, (yf + yb) / 2, z0), (t, yb - yf, z1 - z0))
-    w((x1 - t / 2, (yf + yb) / 2, z0), (t, yb - yf, z1 - z0)); [w(((x0 + x1) / 2 if a.L < 2 else (xm + x1) / 2, (yf + yb) / 2, z), (x1 - x0 - 2 * t if a.L < 2 else x1 - xm - .02, yb - yf, t)) for z in (z0, z1 - t)]; w(((x0 + x1) / 2 if a.L < 2 else (xm + x1) / 2, yb - .006, z0 + .0005), (x1 - x0 - 2 * t if a.L < 2 else x1 - xm - .02, .010, z1 - z0 - .001))
     if a.L < 2:
+        for x in (x0 + t / 2, x1 - t / 2): w((x, (yf + yb) / 2, z0), (t, yb - yf, z1 - z0))
+        for z in (z0, z1 - t): w(((x0 + x1) / 2, (yf + yb) / 2, z), (x1 - x0 - 2 * t, yb - yf, t))
+        w(((x0 + x1) / 2, yb - .006, z0 + .0005), (x1 - x0 - 2 * t, .010, z1 - z0 - .001))
         w((xm, (yf + yb) / 2, z0 + t), (t, yb - yf - .004, z1 - z0 - 2 * t)); a.box(((x0 + xm) / 2, yf + .040, z0 + t), (xm - x0 - .03, .030, z1 - z0 - 2 * t), "metal_black", r=0)
         zs = [z0, z0 + .295, z1]; drawers(a, x0 - .0015, xm + .0095, yf - .0015, zs, "laminate_white")
         for z in zs[1:]: a.box(((x0 + xm) / 2, yf - .0105, z - .030), (.150, .0080, .0080), "metal_black", r=.0018); [a.box(((x0 + xm) / 2 + s * .062, yf - .0045, z - .0292), (.008, .0110, .0066), "metal_black", r=0) for s in (-1, 1)]
@@ -210,7 +215,8 @@ def pedestal(a):
     # seat pad
     r = rrect(W - .004, D - .004, .022, a.q(5, 2, 1)); P = [(.0060, zt - .001), (.0010, zt + .0040), (0, zt + .0120), (0, zt + .0260), (.0035, zt + .0370), (.0120, zt + .0435), (.0300, zt + .0460), (.0900, zt + .0480)] if a.L == 0 else [(.003, zt), (0, zt + .010), (0, zt + .028), (.012, zt + .0435), (.060, zt + .0475)] if a.L == 1 else [(0, zt), (0, zt + .034), (.02, zt + .047)]
     if a.L == 0: P[4:4] = [(.0003, zt + .0285), (.0022, zt + .0296), (.0008, zt + .0310)]
-    a.slab(r, P, "fabric_b", angle=60, caps=(False, True))
+    if a.L == 2: a.slab(r, P, "fabric_b", angle=60, caps=(False, True)); return
+    k = a.q(6, 2); L = np.array([np.c_[inset(r, i) if i else r, np.full(len(r), z)] for i, z in P[k:]]); a.slab(r, P[:k + 1], "fabric_b", angle=60, caps=(False, False)); a.loft(L, "fabric_b", caps=(False, True), angle=60, uv=unroll(L, r, a.q(2, 1)))      # border + top panel meet in the seam; flat from the ring behind the rounding
 
 
 if __name__ == "__main__": run()

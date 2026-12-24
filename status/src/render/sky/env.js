@@ -19,7 +19,7 @@ function samples(rough, size) { // light directions around +z for V = N, w = mip
     if (z <= .01) { out.push(new THREE.Vector4(0, 0, 0, 0)); continue; } W += z; out.push(new THREE.Vector4(2 * c * s * Math.cos(phi), 2 * c * s * Math.sin(phi), z, Math.max(0, .5 * Math.log2(4 / (NS * Dg * px)) + .7))); }
   return { list: out, inv: 1 / W };
 }
-export function createEnv(renderer, U, { size = 256, center = new THREE.Vector3(35, 24, -13) } = {}) {
+export function createEnv(renderer, U, { size = 256, center = new THREE.Vector3(35, 24, -13), hooks = [] } = {}) {
   const levels = Math.log2(size) - 1, opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
   const src = new THREE.WebGLCubeRenderTarget(size, { ...opt, depthBuffer: true }), chain = [0, 1].map(() => { const c = new THREE.WebGLCubeRenderTarget(size, { ...opt, depthBuffer: false }); c.texture.mipmaps = Array.from({ length: levels }, (_, i) => ({ width: size >> i, height: size >> i })); return c; });
   U.uFace = { value: 0 };
@@ -41,7 +41,7 @@ export function createEnv(renderer, U, { size = 256, center = new THREE.Vector3(
           : id == 9 ? (lo ? pow(max(h.x, 0.), 2.) : 0.) : id == 10 ? (lo ? pow(max(-h.y, 0.), 2.) : 0.) : id == 11 ? (lo ? pow(max(-h.x, 0.), 2.) : 0.) : id == 12 ? (lo ? pow(max(h.y, 0.), 2.) : 0.) : id == 13 ? (hi ? 1. : 0.) : max(d.y, 0.);
         s += textureLod(uSrc, d, uLod).rgb * w * dw; W += w * dw; }
       o = vec4(id >= 9 && id <= 13 ? s / W : s, 1.); }`, Q);
-  let integ = null, cur = 0; const cams = faceCameras(1, 60000, center), buf = new Float32Array(64), hooks = [];
+  let integ = null, cur = 0; const cams = faceCameras(1, 60000, center), buf = new Float32Array(64);
   const api = {
     size, levels, hooks, source: src, get texture() { return chain[cur].texture; }, get back() { return chain[1 - cur]; }, lodMax: levels - 1,
     faces() { for (let f = 0; f < 6; f++) { U.uFace.value = f; src.texture.generateMipmaps = f === 5 && !hooks.length; draw(renderer, mf, src, f); }

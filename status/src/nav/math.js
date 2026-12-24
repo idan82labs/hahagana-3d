@@ -8,12 +8,12 @@ export const wrap = a => { a = (a + PI) % TAU; return a < 0 ? a + PI : a - PI; }
 export const nearAngle = (a, ref) => ref + wrap(a - ref);
 export const finite = (...v) => v.every(Number.isFinite);
 
-/** Critically damped spring towards s.g – exact solution, so it is frame-rate independent and never overshoots. T = response time (s). */
-const REST = 2e-6;
-export function spring(s, T, dt) {
+/** Critically damped spring towards s.g – exact solution, so it is frame-rate independent and never overshoots. T = response time (s),
+ *  rest = distance to the goal that nobody can see any more (below 1/20 pixel). */
+export function spring(s, T, dt, rest = 2e-6) {
   const w = 2 / Math.max(T, 1e-4), d = s.x - s.g, e = Math.exp(-w * dt), c = (s.v + w * d) * dt, x = s.g + (d + c) * e;
   if (d * (x - s.g) < 0) { s.x = s.g; s.v = 0; } else { s.x = x; s.v = (s.v - w * c) * e; }
-  if (Math.abs(s.x - s.g) < REST && Math.abs(s.v) < REST * 20) { s.x = s.g; s.v = 0; } // comes to a complete rest: the renderer accumulates samples only while the camera matrix is constant
+  if (Math.abs(s.x - s.g) < rest && Math.abs(s.v) < rest * 20) { s.x = s.g; s.v = 0; } // comes to a complete rest: the renderer accumulates samples only while the camera matrix is constant
   return s.x;
 }
 export const Spr = x => ({ x, v: 0, g: x });

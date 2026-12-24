@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""bld_exterior.glb, absolute heights: retail podium with sign band, letters and lobby portal (chunk L00), roof perimeter with tower screen, parapets
+and edge band (chunk L11), STATUS sign (chunk L10). Also writes data/instances/bld_exterior.json (revolving door).
+usage: python3 status/pipeline/building/facade_ext.py [out.glb]"""
+from facade_typ import *
+from facade_l01 import EDGE, Z1, tiles, near
+from shapely.affinity import scale as scale_, translate
+
+ZT = FFL["L11"]; ZD = FAC["door_transom"]; SB0, SB1 = FAC["sign_band"]; ZG = -.60                                       # ZG: walls continue below the plaza
+G0 = {k: v.replace("facade_typ", "L00") for k, v in N.items()}; G0["signs"] = "L00/signs"; G11 = {k: v.replace("facade_typ", "L11") for k, v in N.items()}
+PX0, PX11 = "L00/proxy", "L11/proxy"; LETTERS = json.loads((Path(__file__).parent / "facade_letters.json").read_text()); LOGO = read("data/brand/logo.json")
+DOOR_H = 2.70                                                            # glass door leaves with overlight up to the shop transom (brochure p9, p10)
+ZC = Z1 + EDGE[0] + .006                                                 # soffit below the terrace edge
+
+
+def graft(K, S, dz=0.0, ren=lambda n: n):
+    """copy the parts of kit S into K, lifted by dz"""
+    for n, q in S.parts.items():
+        t = K.part(ren(n), **q.extras)
+        for m, b in q.b.items():
+            d = t.b[m]
+            for key in b:
+                if key == "k": continue
+                for a in b[key]: d[key].append(a + np.array([0, 0, dz]) if key == "p" else a + d["k"] if key == "i" else a)
+            d["k"] += b["k"]
+
+
+# ------------------------------------------------------------------ podium data
+def podium():
+    """-> dict of runs; from L00.json, else derived from the measured glazing line (photogrammetry) on the corners of the shared plan"""
+    C = runs(COM)
+    if L00.get("facade"):
+        R = runs(L00); return R, C, True
+    problem("data/plan/L00.json is missing: podium glazing derived from photogrammetry.json and common.json")
+    g = PF["ground_floor_glass_line"]; p = PF["mullion_module"]["value"]; S = tuple(C["SW_main"].b); E = tuple(g["E_corner"]); yn = g["NE"]["y"]; xw = max(q[0] for q in L01["slab"]["outer"] if q[1] > yn + 1)
+    E = (E[0], yn); W0 = tuple(C["SW_tower"].a); NS = C["N_screen"]; NN = C["N"]; end = NS.xy(NS.s_of((xw, 0)) if False else 0, .4); w = (xw - NS.a[0]) / NS.t[0]; yw = float((NS.a + NS.t * w)[1]) - .4 / abs(NS.t[0]); del end
+    prof = COM["facade"][0]["profile"]; mk = lambda i, side, a, b, st, **k: Run({"id": i, "side": side, "kind": "curtain", "a": list(a), "b": list(b), "stations": st, "profile": prof, **k})
+    L = lambda a, b: math.dist(a, b); s0 = C["SW_tower"].st[0]; sL, seL, neL, wiL = L(W0, S), L(S, E), L(E, (xw, yn)), yw - yn
+    sw = [s0 + p * k for k in range(99) if s0 + p * k < sL - .70] + [sL - (C["SW_main"].L - C["SW_main"].st[-1])]
+    se = [C["SE"].st[0]] + [q for q in (1.53 + p * k for k in range(99)) if q < seL - .5] + [seL - .1]
+    ne = [.1] + [q for q in (E[0] - 58.44 + p * k for k in range(99)) if .5 < q < neL - .5] + [neL - .1]; wi = [.1] + [q for q in (.1 + p * k for k in range(1, 99)) if q < wiL - .35]
+    D = PHO["doors"]; dd = lambda run, spans, ax: [{"id": f"{run}-{i}", "s0": x[0], "s1": x[1]} for i, x in enumerate(spans)]
+    out = {"SW": mk("SW", "SW", W0, S, sw, spans=[(a, b) for a, b in D["SW_double_doors"]["x"]]), "SE": mk("SE", "SE", S, E, se), "NE": mk("NE", "NE", E, (xw, yn), ne, spans=[(E[0] - b, E[0] - a) for a, b in D["NE_doors"]["x"]]),
+           "NE_wing": mk("NE_wing", "SE", (xw, yn), (xw, yw), wi), "NW": mk("NW", "NW", C["NW"].a, C["NW"].b, list(C["NW"].st), spans=[(C["NW"].s_of((0, b)), C["NW"].s_of((0, a))) for a, b in D["NW_double_doors"]["y"]])}
+    del dd; return out, C, False
+
+
+def shop_doors(R):
+    """glass doors of a podium run as one leaf per bay"""
+    spans = list(R.f.get("spans") or [])
+    for d in R.f.get("doors") or []:
+        if d.get("kind") in ("revolving",): continue
+        if "s0" in d: spans.append((d["s0"], d["s1"]))
+        elif "c" in d: s = R.s_of(d["c"]); spans.append((s - d["w"] / 2, s + d["w"] / 2))
+    out = []; S = sorted(R.st)
+    for a, b in spans:
+        bays = [(x, y) for x, y in zip(S[:-1], S[1:]) if min(b, y) - max(a, x) > .5 * min(y - x, b - a)]
+        if not bays: problem(f"L00 {R.id}: door at s {a:.2f}-{b:.2f} does not fit a bay"); continue
+        m = (bays[0][0] + bays[-1][1]) / 2
+        for x, y in bays: out.append({"s": (x + y) / 2, "w": y - x, "h": DOOR_H, "hinge": x if (x + y) / 2 < m or len(bays) == 1 else y, "pull": 1.30, "row": 0, "glass": "glass_retail", "kind": 2, "mat": "alu_white"})
+    return out
+
+
+# ------------------------------------------------------------------ signs
+def shapes(src): return [Polygon(s["outer"], s.get("holes") or []).buffer(0) for s in src]
+
+
+def relief(p, R, geo, d0, d1, face, side, back=None, chamfer=0.0):
+    """polygons in (s, z) extruded from depth d1 out to d0 (d0 < d1)"""
+    for g in polys_of(geo):
+        rings = [orient(list(g.exterior.coords)[:-1])] + [orient(list(h.coords)[:-1])[::-1] for h in g.interiors]
+        v, t = triangulate(rings[0], [r for r in rings[1:]]); nn = (*R.n, 0)
+        p.tris(face, [R.P(a, d0, b) for a, b in v], v, t, np.tile(nn, (len(v), 1)))
+        if back: p.tris(back, [R.P(a, d1, b) for a, b in v], v, t[:, ::-1], np.tile((*-R.n, 0), (len(v), 1)))
+        for r in rings:
+            u = 0.0; q = np.array(r); n = len(q); e = np.roll(q, -1, 0) - q; le = np.linalg.norm(e, axis=1); nr = np.stack([e[:, 1], -e[:, 0]], 1) / np.maximum(le, 1e-9)[:, None]
+            for i in range(n):
+                j = (i + 1) % n
+                if le[i] < 1e-6: continue
+                a = nr[i] + nr[i - 1] if nr[i] @ nr[i - 1] > .82 else nr[i]; b = nr[i] + nr[j] if nr[i] @ nr[j] > .82 else nr[i]; a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+                w = lambda m: (float(R.t[0] * m[0]), float(R.t[1] * m[0]), float(m[1])); A, B = q[i], q[j]
+                p.tris(side, [R.P(A[0], d0, A[1]), R.P(A[0], d1, A[1]), R.P(B[0], d1, B[1]), R.P(B[0], d0, B[1])], [(u, 0), (u, d1 - d0), (u + le[i], d1 - d0), (u + le[i], 0)], [[0, 1, 2], [0, 2, 3]], [w(a), w(a), w(b), w(b)]); u += le[i]
+
+
+def shop_sign(K, R, text, s0, s1, z, d, node, xh=.43):
+    """white channel letters, back-lit: fitted between s0 and s1, standing 24 mm off the band at depth d"""
+    L = LETTERS.get(text)
+    if not L: problem(f"no letters for '{text}'"); return
+    k = min(xh, (s1 - s0) / L["width"]); w = L["width"] * k; x = (s0 + s1 - w) / 2; g = [translate(scale_(q, k, k, origin=(0, 0)), x, z) for q in shapes(L["shapes"])]
+    p = K.part(node); body = unary_union(g); relief(p, R, body, d - .100, d - .030, "sign_white", "alu_white", "sign_halo")
+    relief(p, R, body.buffer(.010, join_style=2, mitre_limit=2).simplify(.002), d - .030, d - .018, "sign_halo", "sign_halo")
+
+
+def status_sign(K, R, node):
+    """STATUS mark: black letter bodies on a slightly larger luminous back plate, on stand-offs in front of the fins"""
+    m = PHO["signs"]["status_big_SW"]; w = m["width"]; cx = m["centre_x"]; zc = sum(m["z"]) / 2; th = m["thickness"]; g = unary_union([translate(scale_(q, w, w, origin=(0, 0)), 0, 0) for q in shapes(LOGO["mark"])])
+    x0, z0, x1, z1 = g.bounds; g = translate(g, R.s_of((cx, 0)) - (x0 + x1) / 2, zc - (z0 + z1) / 2).simplify(.002); p = K.part(node); off = .105
+    relief(p, R, g, -off - th, -off - .020, "sign_black", "sign_black", "sign_black")
+    halo = g.buffer(.035, join_style=1, quad_segs=3).simplify(.004); relief(p, R, halo, -off - .020, -off + .004, "sign_halo", "sign_halo", "sign_halo")
+    n = 0; F = sorted(R.st)                                              # carrier rails between the fins, letters bolted to them
+    for q in polys_of(g):
+        a0, b0, a1, b1 = q.bounds; fl, fr_ = max([v for v in F if v <= a0] + [F[0]]), min([v for v in F if v >= a1] + [F[-1]])
+        for k in (.13, .87):
+            z = b0 + (b1 - b0) * k; hbar(p, R, fl - .03, fr_ + .03, [(-.050, z - .025), (-.004, z - .025), (-.004, z + .025), (-.050, z + .025)], "alu_dark")
+            for v in F:
+                if fl - .01 <= v <= fr_ + .01: hbar(p, R, v - .040, v + .040, [(-.010, z - .055), (.030, z - .055), (.030, z + .055), (-.010, z + .055)], "alu_dark")
+            for seg in lines_of(q.buffer(-.03).intersection(LineString([(a0, z), (a1, z)]))):
+                for u in ([seg.centroid.x] if seg.length < .7 else [seg.bounds[0] + .12, seg.bounds[2] - .12]): p.tube([R.P(u, -.045, z), R.P(u, -off + .006, z)], .016, "alu_silver", seg=8, caps=False); n += 1
+    print(f"  STATUS sign: x {g.bounds[0]:.2f}…{g.bounds[2]:.2f}  z {g.bounds[1]:.2f}…{g.bounds[3]:.2f}, {n} stand-offs"); return g
+
+
+def lines_of(g): return [q for q in (g.geoms if hasattr(g, "geoms") else [g]) if q.geom_type == "LineString" and q.length > 0]
+
+
+# ------------------------------------------------------------------ podium
+def build_podium(K):
+    R, C, given = podium(); nd = G0; tr = K.part(nd["trim"]); NW, NN, NS = R.get("NW") or C["NW"], C["N"], C["N_screen"]; cur = {k: r for k, r in R.items() if r.f.get("kind") != "punched"}
+    by = lambda side, i=0: sorted([r for r in cur.values() if r.f.get("side") == side], key=lambda r: -r.L)
+    sf = PF["sign_fascia"]; slot = item(L01, "solids", "L01-slotframe"); xs = min(q[0] for q in slot["poly"]) if slot else C["SW_tower"].b[0]
+    order = chain_runs([r for r in cur.values()]); bands = {}
+    low = [(0.0, ZD, "retail", "base", "cap"), (ZD, SB0, "retail", "cap", "cap"), (SB0, SB1, "blank", "cap", "none")]
+    room = (SB0 + .03, Z1 - SLAB - .002); info = {}
+    for i, r in enumerate(order):
+        side = r.f.get("side"); prev, nxt = order[i - 1], order[(i + 1) % len(order)]; e0, e1 = joint_kind(prev, r), joint_kind(r, nxt); r.e = (e0, e1); r.sys = system(r.f); info[r.id] = r
+        if side == "SW" or side == "NW": continue
+    for r in order:                                                      # corner stations: a fin close to both sides of a corner
+        r.nf = [q for q, e in ((r.st[0], r.e[0]), (r.st[-1], r.e[1])) if e == "corner"] if r.st else []
+    for r in order:
+        side = r.f.get("side"); ends = tuple("corner" if e in ("corner", "inner") else "wall" for e in r.e); dr = shop_doors(r); kw = dict(nodes=nd, no_fin=r.nf); blk = blocked(r)
+        if side == "SW":
+            lo_top = r.s_of((xs, 0)); curtain(K, r, r.sys, low, ends, dr, blk, room, key="p", lids=False, **kw)
+            if lo_top > .5:
+                q = [s for s in r.st if s < lo_top + .02]; m = q[-1]; curtain(K, r, r.sys, [(SB1, Z1, "spandrel", "cap", "stack")], (ends[0], "corner"), (), blk, None, hi=m + .026, key="q", **kw)
+                curtain(K, r, r.sys, [(SB1, ZC, "spandrel", "cap", "head")], ("corner", ends[1]), (), blk, None, lo=m - .026, key="r", nodes=nd, no_fin=[m, *r.nf])
+            else: curtain(K, r, r.sys, [(SB1, ZC, "spandrel", "cap", "head")], ends, (), blk, None, key="r", **kw)
+        elif side == "NW": portal_side(K, r, ends, dr, blk, nd, low, room, sf)
+        else:
+            curtain(K, r, r.sys, [*low[:2], (SB0, SB1, "spandrel", "cap", "none")], ends, dr, blk, room, key="p", lids=False, **kw); curtain(K, r, r.sys, [(SB1, ZC, "spandrel", "cap", "head")], ends, (), blk, None, key="r", **kw)
+        # plinth below the plaza
+        hbar(K.part(nd["walls"]), r, -.02, r.L + .02, [(.012, ZG), (r.sys.frame[1], ZG), (r.sys.frame[1], -.004), (.012, -.012)], "concrete_light", True, True)
+    for i, r in enumerate(order):                                        # corner units
+        n = order[(i + 1) % len(order)]
+        if r.e[1] == "corner":
+            street = {r.f.get("side"), n.f.get("side")} == {"NW", "SW"}; s_corner = r.f.get("side") == "SW"; zt = Z1 if street else ZC
+            corner(K, r, n, r.sys, n.sys, r.st[-1], n.st[0], 0, zt, nd, blunt=None if not s_corner else .018, stack=(False, street), inner=(0, SB0 + .035))
+            hbar_corner(K, r, n, nd)
+            if s_corner: S = (r, n)
+        elif r.e[1] == "inner": inner_corner(K, r, n, nd, 0, ZC)
+    # ---- LED down the S corner of the ground floor
+    sw = by("SW")[0]; se = by("SE")[0]; a, b = sw.xy(sw.st[-1] + .025 + .018), se.xy(se.st[0] - .025 - .018); Q = Run((a, b))
+    if Q.L > .04: led_v(K, Q, Q.L / 2, .10, ZC - .01, 0.0, nd["led"], w=min(.10, Q.L - .02), top=False, bot=True)
+    # ---- sign band and shop letters
+    sg = PHO["signs"]; dband = -.100; zb = sg["coffee_SW"]["baseline_z"] - (sum(sf["SW"]["z"]) / 2 - (SB0 + SB1) / 2)
+    nw = by("NW")[0]; b0, b1 = sw.s_of((sf["SW"]["x"][0], 0)), min(sw.L - .12, sw.s_of((sf["SW"]["x"][1], 0))); band(K, sw, b0, b1, nd, dband); y1, y0 = sf["NW"]["y"][1], sf["NW"]["y"][0]; band(K, nw, nw.s_of((0, y1)), nw.s_of((0, y0)), nd, dband)
+    for k, t in (("coffee_SW", "coffee"), ("sandwich", "sandwich"), ("art_gallery", "art gallery"), ("barley_bree", "barley-bree"), ("biscuit", "biscuit")):
+        if k in sg: shop_sign(K, sw, t, sw.s_of((sg[k]["x"][0], 0)), sw.s_of((sg[k]["x"][1], 0)), zb, dband, nd["signs"])
+    if "coffee_NW" in sg: shop_sign(K, nw, "coffee", nw.s_of((0, sg["coffee_NW"]["y"][1])), nw.s_of((0, sg["coffee_NW"]["y"][0])), zb, dband, nd["signs"])
+    cm = sg.get("coffee_mate_NE"); ne = by("NE")
+    if cm and ne:
+        r = ne[0]; s0, s1 = r.s_of((cm["panel_x"][1], 0)), r.s_of((cm["panel_x"][0], 0)); band(K, r, s0, s1, nd, -.060, pitch=9); shop_sign(K, r, "coffee mate", r.s_of((cm["text_x"][1], 0)), r.s_of((cm["text_x"][0], 0)), zb, -.060, nd["signs"])
+    # ---- soffit strip between terrace edge and glazing
+    out = Polygon(L01["slab"]["outer"]); pod = Polygon([p for r in order for p in (r.xy(0, r.sys.glass), r.xy(r.L, r.sys.glass))]).buffer(0); fl = Polygon([(xs - .02, -9), (200, -9), (200, 200), (-200, 200), (-200, 30), (xs - .02, 30)])
+    nwall = Polygon([NS.xy(-.5, -1), NN.xy(NN.L + 1, -1), NN.xy(NN.L + 1, .401), NS.xy(-.5, .401)])
+    for g in polys_of(out.buffer(-.045, join_style=2).difference(pod).intersection(fl).difference(nwall)): flat_poly(K.part(nd["slab"]), "fac_soffit", g, ZC, False, ao(.8))
+    # ---- N wall with tall slots
+    n0, n1 = FAC["n_window_L00"]; NA, ws = n_run(L00 if "N" in R and openings(R["N"]) else COM); ws = [dict(w, sill=n0, head=n1, open=False) for w in ws]
+    top = Z1 + min([w["sill"] for w in openings(NN)] + [0]); wing = [r for r in order if r.e[1] == "wall" and abs(r.t[1]) > .9 and r.f.get("side") == "SE"]; xi = (wing[0].b if wing else NS.b)
+    n_wall(K, NA, ws, ZG, top, nd, xi, nw.a, "N0", ZD, zs=[n1 / 3, n1 * 2 / 3], led=(.05, top))
+    # ---- round steel column behind the W corner glass
+    c = item(COM, "solids", "C-col-round")
+    if c: steel_column(K, c["c"], c["r"], 0.0, Z1 - SLAB, nd["walls"])
+    proxy0(K, order, NA, ws, top); return order, given
+
+
+def chain_runs(L):
+    """runs in walking order round the building: each one starts where the previous one ends"""
+    L = list(L); out = [next((r for r in L if r.f.get("side") == "SW"), L[0])]; L.remove(out[0])
+    while L: e = out[-1].b; n = min(L, key=lambda r: math.dist(r.a, e)); L.remove(n); out.append(n)
+    return out
+
+
+def joint_kind(R, Q):
+    if math.dist(R.b, Q.a) > .35: return "wall"
+    c = R.t[0] * Q.t[1] - R.t[1] * Q.t[0]
+    return "line" if abs(c) < .05 else "corner" if c > 0 else "inner"
+
+
+def inner_corner(K, R, Q, nd, z0, z1):
+    """post in a concave corner of two curtain walls"""
+    d, e = R.sys.frame[1], Q.sys.frame[1]; r = [R.xy(R.L - .06, d), R.xy(R.L - .06, -.05), meet(R, -.05, Q, -.05), Q.xy(.06, -.05), Q.xy(.06, e), meet(R, d, Q, e)]
+    vbar(K.part(nd["frames"]), WORLD, soften(orient([tuple(map(float, q)) for q in r]), .004), z0, z1, "alu_white")
+
+
+def hbar_corner(K, R, Q, nd):
+    """base profile round the corner post"""
+    r = [R.xy(R.st[-1], -.030), meet(R, -.030, Q, -.030), Q.xy(Q.st[0], -.030), Q.xy(Q.st[0], .10), meet(R, .10, Q, .10), R.xy(R.st[-1], .10)]
+    vbar(K.part(nd["frames"]), WORLD, orient([tuple(map(float, q)) for q in r]), -.04, .058, "alu_white")
+
+
+def band(K, R, s0, s1, nd, d, pitch=2.72):
+    """slate sign band in front of the mullions"""
+    p = K.part(nd["trim"]); n = max(1, round((s1 - s0) / pitch)); cut = [s0 + (s1 - s0) * i / n for i in range(n + 1)]; e = .004; b = .036
+    for i, (a, c) in enumerate(zip(cut[:-1], cut[1:])):
+        x0, x1 = a + (.003 if i else 0), c - (.003 if i < n - 1 else 0); t = 1 - .12 * rnd("band", R.id, i)
+        hbar(p, R, x0, x1, [(d, SB0 + e), (d + e, SB0), (b, SB0), (b, SB1), (d + e, SB1), (d, SB1 - e)], "fac_slate", True, True, (t, t, t, 1))
+        if i: hbar(p, R, a - .004, a + .004, [(d + .012, SB0 + .012), (b, SB0 + .012), (b, SB1 - .012), (d + .012, SB1 - .012)], "fac_joint", False, False)
+
+
+def steel_column(K, c, r, z0, z1, node, seg=64):
+    """round column clad with rolled steel shells: shadow joints, recessed base"""
+    p = K.part(node); cs = lambda k, z, i: (c[0] + k * math.cos(2 * math.pi * i / seg), c[1] + k * math.sin(2 * math.pi * i / seg), z); h = (z1 - z0 - .08) / 3
+    def shell(k0, a, k1, b, m, col=(1, 1, 1, 1)):
+        for i in range(seg):
+            t0, t1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg; sl = (k0 - k1) / max(1e-9, math.hypot(k0 - k1, b - a)); ch = math.sqrt(max(0, 1 - sl * sl)); N0 = [(math.cos(t) * ch, math.sin(t) * ch, sl) for t in (t0, t1)]
+            p.tris(m, [cs(k0, a, i), cs(k0, a, i + 1), cs(k1, b, i + 1), cs(k1, b, i)], [(t0 * r, a), (t1 * r, a), (t1 * r, b), (t0 * r, b)], [[0, 1, 2], [0, 2, 3]], [N0[0], N0[1], N0[1], N0[0]], col)
+    shell(r - .02, z0 - .01, r - .02, z1, "fac_joint")
+    for i in range(3):
+        a, b = z0 + .08 + i * h + .003, z0 + .08 + (i + 1) * h - .003; shell(r - .02, a, r - .003, a, "steel_clad_column"); shell(r - .003, a, r, a + .003, "steel_clad_column"); shell(r, a + .003, r, b - .003, "steel_clad_column"); shell(r, b - .003, r - .003, b, "steel_clad_column"); shell(r - .003, b, r - .02, b, "steel_clad_column")
+
+
+def portal_side(K, R, ends, dr, blk, nd, low, room, sf):
+    """NW side: shop front with sign band, lobby front in clear glass, revolving door"""
+    D = PHO["doors"]["NW_revolving_door"]; given = next((d for d in R.f.get("doors") or [] if d.get("kind") == "revolving"), None); c = given["c"] if given else D["centre"]; sc = R.s_of(c); py = [R.s_of((0, y)) for y in D["posts_y"]]; hw = (max(py) - min(py)) / 2; a, b = sc - hw, sc + hw
+    sp = min(R.st, key=lambda q: abs(q - R.s_of((0, sf["NW"]["y"][1])))); kw = dict(nodes=nd)                               # lobby | shop
+    rooms = [r for r in L00.get("rooms", []) if "lobby" in str(r.get("kind")) or "lobby" in str(r.get("id"))]
+    if rooms:
+        P = unary_union([Polygon(r["poly"]).buffer(.3) for r in rooms]); inside = [q for q in np.linspace(.3, R.L - .3, 80) if P.contains(Point(*R.xy(q, .40)))]
+        if inside: sp = min(R.st, key=lambda q: abs(q - max(inside))) if abs(max(inside) - sp) > 1.0 else sp
+    base = [(0.0, ZD, "retail", "base", "none")]
+    curtain(K, R, R.sys, base, (ends[0], "wall"), dr, blk, None, lo=0, hi=a - .05, key="p", lids=False, **kw); curtain(K, R, R.sys, base, ("wall", ends[1]), dr, blk, None, lo=b + .05, key="p2", lids=False, no_fin=R.nf, **kw)
+    up = [(ZD, SB0, "retail", "cap", "cap")]
+    curtain(K, R, R.sys, [*up, (SB0, SB1, "retail", "cap", "cap"), (SB1, Z1 - SLAB + .04, "retail", "cap", "none"), (Z1 - SLAB + .04, Z1, "spandrel", "seal", "stack")], (ends[0], "corner"), (), blk, None, hi=sp + .026, key="u", **kw)
+    curtain(K, R, R.sys, [*up, (SB0, SB1, "blank", "cap", "cap"), (SB1, Z1, "spandrel", "cap", "stack")], ("corner", ends[1]), (), blk, None, lo=sp - .026, key="v", nodes=nd, no_fin=[sp, *R.nf])
+    F = K.part(nd["frames"]); f1 = R.sys.frame[1]; hbar(F, R, sp, R.L, [(f1 - .008, room[0]), (f1, room[0]), (f1, room[1]), (f1 - .008, room[1])], "panel_white"); hbar(F, R, 0, sp, [(f1 - .008, Z1 - SLAB + .03), (f1, Z1 - SLAB + .03), (f1, Z1 - .006), (f1 - .008, Z1 - .006)], "panel_white")
+    # portal: posts, jamb plates, panel above, round canopy over the drum
+    z0, z1 = D["canopy_z"]; m = "bronze_dark"; r = D["diameter"] / 2
+    for s, x in ((a, -1), (b, 1)):
+        q0, q1 = sorted((s - x * .0, s + x * .05)); vbar(F, R, soften(orient([(q0, -.060), (q1, -.060), (q1, f1 + .02), (q0, f1 + .02)]), .004), -.02, ZD - .028, m)
+        j = sorted((sc + x * (r - .012), s)); vbar(F, R, [(j[0], .060), (j[1], .060), (j[1], f1 - .02), (j[0], f1 - .02)], -.02, z0, m)
+    hbar(F, R, a, b, [(.030, z1 - .06), (f1, z1 - .06), (f1, ZD + .02), (.030, ZD + .02)], m, False, False); n = 3
+    for i in range(n): x0, x1 = a + (b - a) * i / n + .004, a + (b - a) * (i + 1) / n - .004; panel(F, R, x0, x1, z1 + .012, ZD - .032, .012, "alu_dark", e=.003, back=.020)
+    F.cyl(c, r + .050, z0 - .095, z1 - .012, m, 64, top=None, bottom=m); F.cyl(c, r + .062, z1 - .014, z1 + .008, "alu_dark", 64, top="alu_dark", bottom="alu_dark"); F.cyl(c, r + .058, z0 - .060, z0 - .035, "led_warm", 64)
+    (ROOT / "data/instances").mkdir(exist_ok=True); rot = math.degrees(math.atan2(R.n[1], R.n[0])) - 90
+    if K.write: (ROOT / "data/instances/bld_exterior.json").write_text(json.dumps({"asset": "assets/furniture/revolving_door.glb", "items": [[round(float(c[0]), 3), round(float(c[1]), 3), 0, round(rot, 2), 1, 0]]}))
+
+
+# ------------------------------------------------------------------ roof perimeter
+def build_roof(K):
+    C = runs(COM); nd = G11; tr, wl, F = K.part(nd["trim"]), K.part(nd["walls"]), K.part(nd["frames"]); SWT, NW, SWM, SE, NE, NN, NS, slot, wing = (C[k] for k in ("SW_tower", "NW", "SW_main", "SE", "NE", "N", "N_screen", "SW_slot", "NE_wing"))
+    zg, zt = FAC["tower_glass_top"], LEV["tower_top"]; row = [(ZT, zg, "screen", "stack", "head")]; cap = PF["tower_cap"]; pj, dp = cap["projection"], cap["depth_behind_glass"]; di = dp - .15
+    fr = item(COM, "solids", "C-slotframe-W")["poly"]; fx0, fx1, fy = min(q[0] for q in fr), max(q[0] for q in fr), min(q[1] for q in fr)
+    # ---- tower screen: glass front, closed white back
+    curtain(K, SWT, OUTER, row, ("corner", "wall"), nodes=nd, no_fin=[SWT.st[0]], lids=False); curtain(K, NW, OUTER, row, ("wall", "corner"), nodes=nd, no_fin=[NW.st[-1]], lids=False)
+    corner(K, NW, SWT, OUTER, OUTER, NW.st[-1], SWT.st[0], ZT, zg, nd, stack=(True, False), inner=(ZT, ZT + .01))
+    m = meet(NW, di, SWT, di); a = meet(NW, di, NN, .4); b = SWT.xy(fx0 - SWT.a[0], di); I0, I1 = Run((a, m)), Run((m, b))
+    for q in (I0, I1): rect(wl, q, 0, q.L, ZT - .01, zg + .002, 0.0, "clad_rear", False)
+    # end of the screen above the slot frame
+    ld, sk = .30, .0165; vbar(tr, WORLD, soften([(fx0, fy), (fx1, fy), (fx1, fy + ld), (fx1 - sk, fy + ld), (fx1 - sk, dp), (fx0, dp)], .006, only=[0, 1]), ZT + .004, zg - .004, "fac_panel"); vbar(tr, WORLD, [(fx0 + .012, fy + .012), (fx1 - .012, fy + .012), (fx1 - .012, fy + ld), (fx1 - sk - .004, fy + ld), (fx1 - sk - .004, dp - .012), (fx0 + .012, dp - .012)], ZT - .004, zg, "fac_joint", False, False)
+    flank(K, Run(((fx1, fy + ld), (fx1, dp))), ZT, zg, nd["trim"])
+    led_v(K, Run(((fx0, fy), (fx1, fy))), (fx1 - fx0) / 2 - .03, ZT, zg + .075, 0.0, nd["led"], w=.11, top=False, bot=False)
+    # cap
+    T0 = Trail([NW.xy(-.10), NW.b, (fx1 + .0, 0.0)]); ring = [(-pj, zg + .004), (-pj, zt - .006), (-pj + .006, zt), (dp - .006, zt), (dp, zt - .006), (dp, zg + .004), (dp - .004, zg), (-pj + .004, zg)]
+    sweep(tr, T0, ring, "fac_panel", True, True, cuts=2.72); zl = zg + .14; led_path(K, T0, -pj, zl, nd["led"], c0=True, c1=False); e = Run(((fx1, -pj), (fx1, 0.0)))
+    del e
+    # ---- N wall up to the top, both faces
+    NA = Run({"id": "N_L11", "a": list(NS.a), "b": list(NN.b)}); z0 = FFL["L10"] + HS + min([w["sill"] for w in openings(NN)] + [0]); zn = FAC["n_parapet_top"]
+    jn = [w["s0"] for w in n_run(COM)[1]]; clad_wall(K, NA, z0, zn - .012, [], nd, .4, first=jn, pitch=float(np.median(np.diff(jn))), key="par", zs=[(z0 + zn) / 2]); wall_core(K, NA, z0, zn - .012, [], nd, .4, 0, NA.L, ext=[(0, NA.L)], end0="clad_rear", end1="clad_rear"); hbar(tr, NA, -.025, NA.L + .025, [(-.030, zn - .055), (-.030, zn - .004), (-.026, zn), (.426, zn), (.430, zn - .004), (.430, zn - .055), (.418, zn - .055), (.418, zn - .014), (-.018, zn - .014), (-.018, zn - .055)], "alu_white")
+    led_v(K, Run((NA.xy(NA.L, 0), NA.xy(NA.L, .4))), .2, z0, zn - .06, 0.0, nd["led"], w=.09, top=True, bot=False)
+    # ---- NE parapet and parapet over the wing balconies
+    zp = FAC["ne_parapet_top"]; B = item(COM, "rooms", "C-balcony-asg"); xw = max(q[0] for q in B["poly"]); sW = NE.s_of((xw, 0)); t = .4; jm = [w["s0"] for w in openings(NE)]
+    clad_wall(K, NE, ZT, zp - .010, [], nd, t, first=jm, pitch=(jm[-1] - jm[0]) / (len(jm) - 1), s_end=sW, key="par"); ye = NS.xy(0, 0); wy = float(NS.a[1] + NS.t[1] * (xw - NS.a[0]) / NS.t[0]) - .4 / abs(NS.t[0]); WP = Run({"id": "wingpar", "a": [xw, float(NE.a[1])], "b": [xw, wy]}); del ye
+    clad_wall(K, WP, ZT + .02, zp - .010, [], nd, .30, first=[k * WP.L / 5 for k in range(5)], pitch=WP.L / 5, key="wp")
+    cross(wl, NE, 0, .012, t, ZT - .004, zp - .01, "clad_rear", False); xi = wing.xy(0, .225)[0]; NI = Run((NE.xy(0, t), NE.xy(NE.s_of((xi, 0)), t)))
+    rect(wl, NI, 0, NI.L, ZT - .01, zp - .008, 0.0, "clad_rear", False)
+    # trough above the balconies: inner wall on the `inner` line, gravel, outer parapet
+    yi = float(NI.a[1]); yn = lambda x: float(NS.a[1] + NS.t[1] * (x - NS.a[0]) / NS.t[0]) - .4 / abs(NS.t[0]); W2 = Run(((xi, yi), (xi, yn(xi)))); th = .25
+    rect(wl, W2, 0, W2.L, ZT - .01, zp - .008, 0.0, "clad_rear", False); W3 = Run(((xi + th, yi + t), (xi + th, yn(xi + th)))); rect(wl, W3, 0, W3.L, ZT + .0, zp - .008, 0.0, "clad_rear"); W4 = Run(((xw - .30, float(NE.a[1])), (xw - .30, yn(xw - .30)))); rect(wl, W4, 0, W4.L, ZT, zp - .008, 0.0, "clad_rear", False)
+    rect(wl, Run(((xw, float(NE.a[1])), (xi, float(NE.a[1])))), 0, xw - xi, ZT, zp - .008, 0.0, "clad_rear"); g = Polygon([(xi + th, float(NE.a[1])), (xw - .30, float(NE.a[1])), (xw - .30, yn(xw - .30)), (xi + th, yn(xi + th))]); flat_poly(K.part(nd["floor"]), "gravel", g, ZT + .06, True)
+    # copings
+    cop = lambda r, s0, s1, d0, d1: hbar(tr, r, s0, s1, [(d0, zp - .055), (d0, zp - .004), (d0 + .004, zp), (d1 - .004, zp), (d1, zp - .004), (d1, zp - .055), (d1 - .012, zp - .055), (d1 - .012, zp - .012), (d0 + .012, zp - .012), (d0 + .012, zp - .055)], "alu_white")
+    cop(NE, -.03, NE.s_of((xi - .03, 0)), -.030, t + .030); cop(WP, t + .032 - .4 + .004 + .02, WP.L - .002, -.030, .330); cop(W3, .034, W3.L - .002, -.030, th + .030)
+    # soffit and edge of the roof slab above the topmost wing balcony
+    S = Kit(); q = orient(B["poly"]); ys = sorted(v[1] for v in q if abs(v[0] - xw) < .01); E = Run(((xw, ys[0]), (xw, ys[-1]))); n = 5; xc = (xw + wing.a[0]) / 2
+    balcony(S, E, q, [], None, nd, z_bot=-.50, dark=.15, lights=[(xc, ys[0] + (ys[-1] - .3 - ys[0]) * (i + .5) / n) for i in range(n)], key="roof", z_top=-.02); graft(K, S, ZT)
+    # ---- roof band of the main block
+    rb = PF["roof_band"]; zb0, zb1 = rb["z"]; pr = rb["projection"]; x0 = PF["main_block_frame"]["left_x"][0]; pier = item(COM, "solids", "C-pier-bal-E")["poly"]; px1 = max(q[0] for q in pier); x0 = min(x0, min(q[0] for q in item(COM, "solids", "C-slotframe-E")["poly"])) if item(COM, "solids", "C-slotframe-E") else x0
+    if abs(zb0 - FAC["roof_band"][0]) + abs(zb1 - FAC["roof_band"][1]) > .05: GAPS.append({"item": "roof edge band", "what_is_missing": f"levels.json gives {FAC['roof_band']}, the five measured renders give {rb['z']} (sigma {rb['sigma']})", "what_we_assumed": "measured values: kerb 0.115 above the deck, as the roof garden expects", "confidence": .8})
+    ds = -.030; tip = meet(SWM, -pr, SE, ds); up = ZT + .004; inn = .225
+    lr = [(0, zb0 + .004), (.004, zb0), (pr - .002, zb0), (pr - .002, up), (pr + inn, up), (pr + inn, zb1), (.004, zb1), (0, zb1 - .004)]
+    sweep(tr, [(x0, -pr), tip, SE.xy(.42, ds)], lr, "fac_panel", True, False, cuts=2.72, seg=[0]); ls = [(0, zb0 + .004), (.004, zb0), (-ds - .002, zb0), (-ds - .002, up), (-ds + inn, up), (-ds + inn, zb1), (.004, zb1), (0, zb1 - .004)]
+    P = Trail([(x0, -pr), tip, SE.xy(SE.L, ds)]); lj = PF["roof_band"]["SE"]; zj = 44.78 if False else ZT - .12
+    sweep(tr, P, ls, "fac_panel", False, True, cuts=2.72, seg=[1]); hbar(tr, SE, .5, SE.L, [(ds - .002, zj - .008), (ds - .002, zj + .008), (ds + .004, zj + .008), (ds + .004, zj - .008)], "fac_joint", False, False); del lj
+    zl = zb0 + .16; led_path(K, [(x0, -pr), tip, SE.xy(.42, ds)], 0.0, zl, nd["led"], c0=True)
+    # ---- slot: set-back beam, caps of the piers
+    sb = .08; hbar(tr, slot, 0, slot.L, [(-sb, zb0 + .004), (-sb + .004, zb0), (-.002, zb0), (-.002, up), (inn, up), (inn, zb1), (-sb + .004, zb1), (-sb, zb1 - .004)], "fac_panel")
+    yb = float(slot.a[1]) + inn; vbar(tr, WORLD, [(x0, inn), (px1 + .0, inn), (px1 + .0, yb), (x0, yb)], ZT - .004, zb1, "fac_panel"); vbar(tr, WORLD, [(fx0, dp + .0), (fx1, dp + .0), (fx1, yb), (fx0, yb)], ZT - .004, zb1, "fac_panel")
+    led_v(K, Run(((x0, -pr), (px1, -pr))), sum(PF["main_block_frame"]["left_x"]) / 2 - x0, zb0, zl, 0.0, nd["led"], w=.11, top=False, bot=False) if False else None
+    proxy11(K, C, zg, zt, pj, dp, di, I0, I1, NA, z0, zn, zp, xw, xi, sW, WP, lr, ls, P, x0, pr); return C
+
+
+def proxy0(K, order, NA, ws, top):
+    p = K.part(PX0, rt="proxy")
+    for r in order:
+        side = r.f.get("side"); zt = Z1 if side == "NW" else ZC; proxy_curtain(K, PX0, r, r.sys, [(0.0, ZD, "glass_retail"), (ZD, SB0, "glass_retail"), (SB0, zt, "glass_spandrel" if side != "NW" else "glass_facade")]); rect(p, r, 0, r.L, ZD - .03, ZD + .03, r.sys.tr[0], "alu_white")
+        if side == "SW": rect(p, r, 1.4, r.L - .3, SB0, SB1, -.1, "fac_slate"); flat(p, r, 1.4, r.L - .3, -.1, .1, SB0, "fac_slate", False); flat(p, r, 1.4, r.L - .3, -.1, .1, SB1, "fac_slate", True)
+    skin(p, NA, 0, NA.L, ZG, top, 0, "clad_rear", ws)
+    for w in ws: pane(p, NA, w["s0"], w["s1"], w["sill"], w["head"], .2, "glass_facade", 0, ("px",)); loop(p, NA, w["s0"], w["s1"], w["sill"], w["head"], [(0, 0), (0, .2)], "alu_dark")
+
+
+def proxy11(K, C, zg, zt, pj, dp, di, I0, I1, NA, z0, zn, zp, xw, xi, sW, WP, lr, ls, P, x0, pr):
+    p = K.part(PX11, rt="proxy")
+    for r in (C["SW_tower"], C["NW"]): proxy_curtain(K, PX11, r, OUTER, [(ZT, zg, "glass_facade")]); rect(p, r, 0, r.L, ZT, zg, .217, "fac_screen_back")
+    for q in (I0, I1): rect(p, q, 0, q.L, ZT, zg, 0, "clad_rear", False)
+    sweep(p, Trail([C["NW"].a, C["NW"].b, (15.7 if False else P.pts[0][0] * 0 + max(q[0] for q in item(COM, "solids", "C-slotframe-W")["poly"]), 0.0)]), [(-pj, zg), (-pj, zt), (dp, zt), (dp, zg)], "fac_panel")
+    for d, o in ((0, True), (.4, False)): rect(p, NA, 0, NA.L, z0, zn, d, "clad_rear", o)
+    flat(p, NA, 0, NA.L, 0, .4, zn, "alu_white"); NE = C["NE"]; rect(p, NE, 0, sW, ZT, zp, 0, "clad_rear"); rect(p, NE, 0, NE.s_of((xi, 0)), ZT, zp, .4, "clad_rear", False); flat(p, NE, 0, sW, 0, .4, zp, "alu_white"); rect(p, WP, 0, WP.L, ZT - .15, zp, 0, "clad_rear"); flat(p, WP, 0, WP.L, 0, xw - xi, zp, "clad_rear")
+    sweep(p, P, [(0, lr[0][1]), (pr - .002, lr[0][1]), (pr + .2, lr[-1][1]), (0, lr[-1][1])], "fac_panel", seg=[0]); sweep(p, P, [(0, ls[0][1]), (.03, ls[0][1]), (.2, ls[-1][1]), (0, ls[-1][1])], "fac_panel", seg=[1])
+
+
+GAPS = []
+
+
+def main():
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else ROOT / "assets/geo/bld_exterior.glb"
+    K = Kit(); K.write = len(sys.argv) < 2 or "--write" in sys.argv; build_podium(K); C = build_roof(K); status_sign(K, C["SW_tower"], "L10/signs")
+    vis = {n: p.tri_count() for n, p in K.parts.items()}; print(json.dumps(vis)); K.save(str(out)); print("visible tris", sum(v for n, v in vis.items() if "proxy" not in n), "proxy", sum(v for n, v in vis.items() if "proxy" in n)); return K
+
+
+if __name__ == "__main__":
+    main()

@@ -81,7 +81,14 @@ def encode_set(name, L, q=(230, 170), rdo=2.5, out=None):
 def decode(path, level=0):
     """KTX2 -> uint8 picture (row 0 = top again), for checks"""
     with tempfile.TemporaryDirectory(dir=str(CACHE)) as t:
+        fast = CACHE / "bin/ktxenc"                                        # RGBA transcoder of the interior pipeline, if it is built
+        if fast.exists():
+            subprocess.run([str(fast), "dec", str(Path(path).resolve()), t + "/o"], check=True, capture_output=True); d = open(t + "/o", "rb").read(); o = 8
+            for l in range(struct.unpack("<I", d[4:8])[0]):
+                w, h = struct.unpack("<II", d[o:o + 8]); o += 8
+                if l == level: return np.frombuffer(d, np.uint8, w * h * 4, o).reshape(h, w, 4)[::-1, :, :3]
+                o += w * h * 4
         subprocess.run([str(BASISU), "-unpack", "-no_ktx", "-file", str(Path(path).resolve())], capture_output=True, text=True, cwd=t)
-        c = sorted(glob.glob(f"{t}/*unpacked_rgb_BC7*level_{level}_*.png")) or sorted(glob.glob(f"{t}/*unpacked_rgb_*level_{level}_*.png")) or sorted(glob.glob(f"{t}/*.png"))
+        c = sorted(glob.glob(f"{t}/*unpacked_rgb_BC7*level_{level}_*.png")) or sorted(glob.glob(f"{t}/*.png"))
         if not c: raise RuntimeError(f"cannot unpack {path}")
         return cv2.imread(c[0])[::-1, :, 2::-1]

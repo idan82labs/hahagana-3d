@@ -5,27 +5,24 @@ pub use build::{BuildCfg, Bvh2, Node2, PrimRef};
 pub use wide::{BlasCfg, Filter, Hit, Opaque, Prep, NON_OPAQUE};
 
 use crate::math::{Aabb, Affine3A, Vec3};
-use crate::simd::{F32x4, F32x8};
-
-// Node and pack width per target; `rt-bake bench` compares the alternatives.
+// Node and pack width per target (measured with `rt-bake bench`: packs of 8 beat packs of 4 by 5-10 % in path tracing).
 #[cfg(target_feature = "avx2")]
 mod width {
     pub const N: usize = 8;
-    pub const W: usize = 4;
-    pub type V = super::F32x8;
-    pub type T = super::F32x4;
+    pub const W: usize = 8;
+    pub type V = crate::simd::F32x8;
+    pub type T = crate::simd::F32x8;
 }
 #[cfg(not(target_feature = "avx2"))]
 mod width {
     pub const N: usize = 4;
     pub const W: usize = 4;
-    pub type V = super::F32x4;
-    pub type T = super::F32x4;
+    pub type V = crate::simd::F32x4;
+    pub type T = crate::simd::F32x4;
 }
-pub use width::{N, W};
+/// Node and pack width of `Blas`, and the SIMD types that go with them: `blas.closest::<V, T>(…)`
+pub use width::{N, T, V, W};
 pub type Blas = wide::Blas<N, W>;
-#[allow(unused)]
-type Keep = (F32x4, F32x8);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Ray {
@@ -131,16 +128,16 @@ impl Tlas {
         let r = Prep::new(ray.org, ray.dir, ray.tmin);
         let mut hit = Hit::new(ray.tmax);
         unsafe {
-            walk::<width::V, N>(&self.tree.nodes, self.tree.root, &r, &mut { ray.tmax }, |leaf, tmax| {
+            walk::<V, N>(&self.tree.nodes, self.tree.root, &r, &mut { ray.tmax }, |leaf, tmax| {
                 for i in wide::leaf_range(leaf) {
                     let e = self.entries.get_unchecked(i);
                     let inst = insts.get_unchecked(e.inst as usize);
                     let b = blas.get_unchecked(inst.blas as usize);
                     if inst.identity {
-                        b.closest::<width::V, width::T>(&r, e.root, e.inst, &mut hit, f);
+                        b.closest::<V, T>(&r, e.root, e.inst, &mut hit, f);
                     } else {
                         let l = local(inst, ray);
-                        b.closest::<width::V, width::T>(&l, e.root, e.inst, &mut hit, f);
+                        b.closest::<V, T>(&l, e.root, e.inst, &mut hit, f);
                     }
                     *tmax = hit.t;
                 }
@@ -154,13 +151,13 @@ impl Tlas {
     pub fn any(&self, insts: &[InstRef], blas: &[Blas], ray: &Ray, f: &mut impl Filter) -> bool {
         let r = Prep::new(ray.org, ray.dir, ray.tmin);
         unsafe {
-            walk::<width::V, N>(&self.tree.nodes, self.tree.root, &r, &mut { ray.tmax }, |leaf, tmax| {
+            walk::<V, N>(&self.tree.nodes, self.tree.root, &r, &mut { ray.tmax }, |leaf, tmax| {
                 for i in wide::leaf_range(leaf) {
                     let e = self.entries.get_unchecked(i);
                     let inst = insts.get_unchecked(e.inst as usize);
                     let b = blas.get_unchecked(inst.blas as usize);
                     let l = if inst.identity { r } else { local(inst, ray) };
-                    if b.any::<width::V, width::T>(&l, e.root, e.inst, *tmax, f) {
+                    if b.any::<V, T>(&l, e.root, e.inst, *tmax, f) {
                         return true;
                     }
                 }

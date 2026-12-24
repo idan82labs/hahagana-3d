@@ -9,7 +9,7 @@ QUICK START (python)
     img = pt.crop("L02", 0, 0, 24, 14, 62, grid=1, out="/tmp/x.png")      # look at the plan (then Read the png)
     w   = pt.snap_line("L02", (0.2, 8.05), (6.6, 8.05))                   # -> {'a','b','t','t_nom','rms','coverage','gaps',...}
     P   = pt.load_level("L02")                                            # common.json + differences + L02.json, merged
-    W   = pt.tidy_walls(my_walls, P["walls"])                             # extend/trim ends so that corners and T-joints close
+    W   = pt.tidy_walls(my_walls, P)                                      # extend/trim ends: corners, T-joints, columns, facade
     r   = pt.net_poly(P, seed=(3, 4))                                     # room polygon (wall face to wall face) around a point
     A   = pt.gross_areas(P)                                               # areas by the brochure's rule, to compare with area_printed
     hits= pt.find_symbols("L02", "chair_task", region=(0, 0, 24, 14))     # furniture symbols with centre + rot
@@ -327,9 +327,9 @@ def dims(level):
 
 
 # page 22 is a raster without text layer: labels read from the plan
-LABELS22 = [("1", 235, 8.2, 31.2), ("2", 201, 27.0, 30.6), ("3", 380, 53.6, 14.6), ("4", 421, 33.0, 8.0), ("5", 311, 6.6, 6.6),
-            (None, 109, 16.8, 16.9), (None, 66, 35.6, 16.6), (None, 34, 11.0, 23.5), (None, 32, 42.2, 13.4), (None, 25, 47.3, 11.0), (None, 25, 31.4, 32.8),
-            (None, 23, 10.4, 13.2), (None, 21, 20.6, 13.2), (None, 19, 19.2, 1.3), (None, 16, 16.0, 9.7)]
+LABELS22 = [("1", 235, 13.5, 30.3), ("2", 201, 33.0, 20.0), ("3", 380, 53.5, 14.6), ("4", 421, 30.6, 13.4), ("5", 311, 4.7, 16.3),
+            (None, 109, 17.1, 16.6), (None, 66, 35.9, 16.7), (None, 34, 10.1, 23.6), (None, 32, 42.2, 13.5), (None, 25, 47.7, 11.0), (None, 25, 31.4, 32.8),
+            (None, 23, 10.5, 13.2), (None, 21, 21.0, 13.0), (None, 19, 19.5, 1.2), (None, 16, 16.1, 9.7)]
 
 
 def labels(level):
@@ -675,6 +675,8 @@ def find_symbols(page, template, angles=None, region=None, thr=.55, sep=.6, refi
     if isinstance(template, str):
         T = _mem.get(("tpl", template))
         if T is None:
+            if template not in TEMPLATES:
+                raise ValueError(f"unknown symbol '{template}', known: " + ", ".join(sorted(TEMPLATES)))
             templates(False)
             T = _mem[("tpl", template)] = 1 - cv2.imread(str(TPL_DIR / f"{template}.png"), 0).astype(np.float32) / 255
         q = TEMPLATES[template]
@@ -786,8 +788,10 @@ def load_level(level, own=None, common=None):
         for k in LISTS:
             for e in P.get(k, []):
                 e["src"] = "common"
-        for d in diff:                       # {"op":"remove|replace|add","list":..,"id":..,"value":{..},"note":..}; no op = note only
-            if d.get("op"):
+        for d in diff:                       # {"op":"remove|replace|add","list":..,"id":..,"value":{..}} | {"op":"set","key":..,"value":..} | {"note":..}
+            if d.get("op") == "set":
+                P[d["key"]] = d["value"]
+            elif d.get("op"):
                 k = d["list"]
                 L = P.setdefault(k, [])
                 i = next((j for j, e in enumerate(L) if key_of(k, e) == d["id"]), len(L))
@@ -884,9 +888,17 @@ def net_poly(P, seed, cuts=(), columns=False, extra_walls=()):
 
 
 def tidy_walls(walls, others=(), tol=.12):
-    """Close the joints: every end of `walls` that stops near another wall (own list, `others`, e.g. load_level()["walls"]) is
-    moved along its own axis - to the FAR face at an L-corner, to the centre line at a T-joint - so that the plain union of
-    the rectangles has no notches.  Returns new dicts; walls further than tol from anything keep their end."""
+    """Close the joints: every end of `walls` that stops near another wall is moved along its own axis - to the FAR face at an
+    L-corner, to the centre line at a T-joint - so that the plain union of the rectangles has no notches.  `others` = the merged
+    plan (load_level(): its walls, its columns/piers and the inner line of the facade are used) or a list of walls and solids.
+    An end near a column or the facade is put exactly on their face.  Returns new dicts; ends further than tol from anything
+    stay where they are.  Give walls without door gaps: a wall runs through its doors."""
+    ring = None
+    if isinstance(others, dict):
+        ring = others.get("inner")
+        others = others.get("walls", []) + others.get("solids", [])
+    faces = [solid_poly(o).exterior for o in others if "a" not in o] + ([Polygon(ring).exterior] if ring else [])
+    others = [o for o in others if "a" in o]
     out = [dict(w, a=list(map(float, w["a"])), b=list(map(float, w["b"]))) for w in walls]
     ref = [dict(w) for w in out] + [dict(w) for w in others if w.get("id") not in {x.get("id") for x in out}]
     for i, w in enumerate(out):
@@ -916,8 +928,14 @@ def tidy_walls(walls, others=(), tol=.12):
                 cand = (abs(s), s + (ht if corner else 0))
                 if best is None or cand < best:
                     best = cand
-            if best:
-                q = p + d * best[1]
+            step = best[1] if best else None
+            if step is None:                 # no wall there: a column, pier or the facade?
+                ray = LineString([p - d * min(tol + .05, L / 2), p + d * (tol + .05)])
+                k = [(np.array(g.coords[0]) - p) @ d for f in faces if f.distance(Point(p)) < tol + .05 for g in getattr(f.intersection(ray), "geoms", [f.intersection(ray)])
+                     if not g.is_empty and g.geom_type in ("Point", "LineString")]
+                step = min(k, key=abs) if k else None
+            if step is not None:
+                q = p + d * step
                 w[end] = [round(float(q[0]), 3), round(float(q[1]), 3)]
     return out
 
@@ -1108,6 +1126,9 @@ def overlay(page, plan=None, layout=None, out_png=None, region=None, px_per_m=60
             col = (0, 100, 0) if off is None else (180, 0, 90)
             cv2.polylines(o, [Q(pt_([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)]))], True, col, 1, **aa)
             cv2.line(o, *map(tuple, Q(pt_([(0, 0), (0, d / 2 + .1)])).tolist()), col, 1, **aa)
+        for s in P.get("symbols", []):
+            if s.get("poly"):
+                cv2.polylines(o, [Q(s["poly"])], True, (120, 60, 160), 1, **aa)
     if grid:
         _decorate(o, x0, y0, x1, y1, ppm, grid)
     if "dims" in show:
@@ -1177,7 +1198,8 @@ def _ref_lines(P):
         a, b = np.array(w["a"], float), np.array(w["b"], float)
         u = (b - a) / np.linalg.norm(b - a)
         v = np.array((-u[1], u[0])) * w["t"] / 2
-        L += [(a, b, w["id"] + " axis"), (a + v, b + v, w["id"] + " face"), (a - v, b - v, w["id"] + " face")]
+        f = " FACE" if w["kind"] == "demising" else " face"      # dimensions go to the axis of demising walls, to axis or face of core walls
+        L += [(a, b, w["id"] + " axis"), (a + v, b + v, w["id"] + f), (a - v, b - v, w["id"] + f)]
         L += [(a - v, a + v, w["id"] + " end"), (b - v, b + v, w["id"] + " end")]
     ring = lambda c, n: [(np.array(c[i], float), np.array(c[(i + 1) % len(c)], float), n) for i in range(len(c))]
     L += ring(P["outline"], "outline")
@@ -1206,21 +1228,61 @@ def _ref_lines(P):
     return L
 
 
-def check_dims(P, level, reach=.30, side=1.2):
-    """printed dimensions against the digitised lines: [{printed_cm, measured (cm), delta, a, b, refs}]; delta None = no line at an end"""
+def _facade_nodes(P):
+    """places where a wall meets the facade: [(corner points of wall x facade zone, direction of the wall, name)].  The CAD
+    dimensions of slanted fronts were picked by hand somewhere in this small area (axis or face of the wall, outer line, glass or
+    inner line); a dimension that crosses the wall at right angles does not need this, it ends on the axis"""
+    if not P.get("inner"):
+        return []
+    zone = Polygon(P["outline"]).difference(Polygon(P["inner"]))
+    out = []
+    for w in P.get("walls", []):
+        if not full_height(w) or w["kind"] == "ext_solid":
+            continue
+        a, b = np.array(w["a"], float), np.array(w["b"], float)
+        u = (b - a) / np.linalg.norm(b - a)
+        g = rect(a - u * .5, b + u * .5, w["t"]).intersection(zone)
+        for q in _polys(g):
+            if q.area > .004 and min(q.distance(Point(a)), q.distance(Point(b))) < .05:
+                out.append((np.array(q.exterior.coords[:-1]), u, w["id"] + " at the facade"))
+    return out
+
+
+def check_dims(P, level, reach=.30, side=1.2, far=4.5):
+    """printed dimensions against the digitised lines: [{printed_cm, measured (cm), delta, a, b, refs}]; delta None = no line at an end.
+    Each end looks for, in this order of preference: a line that passes within `side` of it, a corner of the core walls, a corner of
+    the outline or a wall/facade node up to `far` metres aside, a column across the room if it fits within 12 mm.  A ref in capitals
+    ("L02-w17 FACE") means that the end lies on the face of a demising wall, where the axis is expected."""
     L = _ref_lines(P)
     if not L:
         return []
     A = np.array([l[0] for l in L]); B_ = np.array([l[1] for l in L])
+    own = {s["id"] for s in P.get("solids", [])}
+    side_ = np.array([side if l[2].split(" ")[0] not in own else 15. for l in L])         # columns are also dimensioned across the room
+    pen = np.array([.02 if l[2].endswith("FACE") else 0. for l in L])
     V = B_ - A
     ln = np.maximum(np.hypot(*V.T), 1e-9)
     V = V / ln[:, None]
+    O = [np.array(p, float) for p in P["outline"]]
+    C = O + [np.array(p, float) for p in (P.get("slab") or {}).get("outer") or []]
+    for i in range(len(O)):                  # theoretical corners: outline edges prolonged by up to a metre
+        for j in range(i):
+            p, r, q_, t = O[i], O[(i + 1) % len(O)] - O[i], O[j], O[(j + 1) % len(O)] - O[j]
+            den = r[0] * t[1] - r[1] * t[0]
+            if abs(den) > .2 * np.linalg.norm(r) * np.linalg.norm(t):
+                x = p + r * (((q_ - p)[0] * t[1] - (q_ - p)[1] * t[0]) / den)
+                if min(np.linalg.norm(x - c) for c in O) < 1:
+                    C.append(x)
+    C = np.array(C)
+    K = np.array([c for g in _polys(poche(P, {w["kind"] for w in P.get("walls", [])} - {"demising"})) for h in (g.exterior, *g.interiors) for c in h.coords[:-1]] or [(1e3, 1e3)])      # corners of the walls
+    N = _facade_nodes(P)
     out = []
     for q in dims(level):
         if not q["printed_cm"]:
             continue
         a, b = np.array(q["a"]), np.array(q["b"])
         u = (b - a) / np.linalg.norm(b - a)
+        v = np.array((-u[1], u[0]))
         off, ref = [], []
         for e in (a, b):
             den = u[0] * V[:, 1] - u[1] * V[:, 0]
@@ -1230,11 +1292,26 @@ def check_dims(P, level, reach=.30, side=1.2):
                 s = np.where(ok, (r[:, 0] * V[:, 1] - r[:, 1] * V[:, 0]) / den, 9.)       # along the dimension
                 k = np.where(ok, (r[:, 0] * u[1] - r[:, 1] * u[0]) / den, 1e3)            # along the line
             gap = np.maximum(np.maximum(-k, k - ln), 0)
-            c = np.abs(s) + np.where(gap < .05, 0, .004 + .01 * gap)                      # lines that really pass there win ties
-            c[(np.abs(s) > reach) | (gap > side)] = 9
+            c = np.abs(s) + pen + np.where(gap < .05, 0, np.where(gap <= side, .004 + .01 * gap, .014 + .001 * gap))      # lines that really pass there win ties
+            c[(np.abs(s) > reach) | (gap > side_) | (gap > side) & ((np.abs(s) > .012) | (np.abs(den) < .995))] = 9
             i = int(np.argmin(c))
-            off.append(float(s[i]) if c[i] < 9 else None)
-            ref.append(L[i][2] if c[i] < 9 else None)
+            best = (c[i], float(s[i]), L[i][2]) if c[i] < 9 else (9, None, None)
+            for M, n, z in ((C, "corner of the outline", far), (K, "corner of the walls", side)):
+                t, w = (M - e) @ u, np.abs((M - e) @ v)
+                c = np.where((np.abs(t) < (.03 if z == far else .015)) & (w < z), np.abs(t) + .010 + .002 * w, 9)
+                i = int(np.argmin(c))
+                if c[i] < best[0]:
+                    best = (c[i], float(t[i]), n)
+            for g, h, n in N:
+                if abs(u[0] * h[1] - u[1] * h[0]) > .97:
+                    continue
+                t, w = (g - e) @ u, (g - e) @ v
+                w = 0 if w.min() < 0 < w.max() else np.abs(w).min()
+                d = t.min() if t.min() > 0 else min(0, t.max())
+                if abs(d) < .03 and w < far and abs(d) + .014 + .002 * w < best[0]:
+                    best = (abs(d) + .014 + .002 * w, float(d), n)
+            off.append(best[1])
+            ref.append(best[2])
         m = None if None in off else (q["measured"] + off[1] - off[0]) * 100
         out.append({"printed_cm": q["printed_cm"], "measured": m and round(m, 1), "delta": None if m is None else round(m - q["printed_cm"], 1),
                     "a": q["a"], "b": q["b"], "refs": ref})
@@ -1302,7 +1379,8 @@ def audit(level, plan=None, layout=None, verbose=True, dim_tol=3.0, area_tol=(1.
     dim_tol cm;  area_tol (m2, share of the area) for offices, the larger one counts; other rooms 1.5 m2 or 5 %.
     What each check means:
       dims       both ends of a printed dimension are moved to the nearest digitised line (wall axis/face, column, mullion, facade);
-                 the distance between those lines must equal the printed number
+                 the distance between those lines must equal the printed number.  A few were picked at odd points in the CAD: after
+                 a look at the plan copy such a dimension to the file's "dims" with "explained": "why" and it is no longer counted
       areas      gross_areas() (brochure rule) against the printed label;  labels = every printed area belongs to a room
       polygons   simple, counter-clockwise, no repeated point, inside the slab;  overlap = rooms do not overlap each other or walls
       filling    rooms + walls + solids + lifts + facade zone cover the whole outline
@@ -1319,12 +1397,17 @@ def audit(level, plan=None, layout=None, verbose=True, dim_tol=3.0, area_tol=(1.
     # printed dimensions
     D = check_dims(P, level) if P.get("outline") else []
     if D:
+        told = [d for d in P.get("dims", []) if d.get("explained")]
+        known = [d for d in D if (d["delta"] is None or abs(d["delta"]) > dim_tol or "FACE" in d["refs"][0] + d["refs"][1]) and any(t["printed_cm"] == d["printed_cm"] and math.dist(t["a"], d["a"]) < .1 for t in told)]
+        D = [d for d in D if d not in known]
         got = [d for d in D if d["delta"] is not None]
         bad = [f"{d['printed_cm']} printed, {d['measured']} drawn ({d['delta']:+.1f} cm)  {d['a']} - {d['b']}  [{d['refs'][0]} | {d['refs'][1]}]"
                for d in got if abs(d["delta"]) > dim_tol]
+        bad += [f"{d['printed_cm']} printed, {d['measured']} drawn, but it ends on the face of a wall and not on its axis: is the wall half its thickness off?  {d['a']} - {d['b']}  [{d['refs'][0]} | {d['refs'][1]}]"
+                for d in got if abs(d["delta"]) <= dim_tol and "FACE" in d["refs"][0] + d["refs"][1]]
         bad += [f"{d['printed_cm']} printed: nothing digitised at {d['a'] if d['refs'][0] is None else d['b']}" for d in D if d["delta"] is None]
         e = np.array([d["delta"] for d in got] or [0])
-        put("dims", len(D) - len(bad), bad if offices else [], f"rms {np.sqrt(np.mean(e ** 2)):.1f} cm, max {np.abs(e).max():.1f} cm over {len(got)}" if offices else f"of {len(D)}, the others need the level file")
+        put("dims", len(D) - len(bad), bad if offices else [], f"rms {np.sqrt(np.mean(e ** 2)):.1f} cm, max {np.abs(e).max():.1f} cm over {len(got)}" + (f", {len(known)} more explained in the file" if known else "") if offices else f"of {len(D)}, the others need the level file")
     # areas
     if R and P.get("outline"):
         G = gross_areas(P)
@@ -1500,8 +1583,7 @@ def main(argv=None):
     elif a.cmd == "stack":
         stack([int(p) if p.isdigit() else p for p in a.pages.split(",")], *(reg_ or EXTENT), a.ppm, grid=a.grid or None, dims=a.dims, out=a.out)
     elif a.cmd == "overlay":
-        show = [s for s in a.show.split(",") if not (a.no_layout and s == "items")]
-        overlay(a.page, None, {} if a.no_layout else None, a.out, reg_, a.ppm, show=show, layout_id=a.layout, grid=a.grid or None, background=not a.no_plan_image)
+        overlay(a.page, None, {} if a.no_layout else None, a.out, reg_, a.ppm, show=a.show.split(","), layout_id=a.layout, grid=a.grid or None, background=not a.no_plan_image)
     elif a.cmd == "audit":
         return 1 if audit(level_of(a.page))["fail"] else 0
     elif a.cmd == "dims":

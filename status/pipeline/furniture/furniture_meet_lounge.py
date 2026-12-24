@@ -198,7 +198,7 @@ def armchair_lounge(L):
     objs = shell_band(L); zb, zd = .165, .285; w = .2585
     for i, (x, y, sx, sy) in enumerate(((.225, .205, .020, .020), (-.225, .205, -.020, .020), (.200, -.215, .018, -.020), (-.200, -.215, -.018, -.020))): objs += turned_leg(f"leg{i}", x, y, zb, L, .0205, .0120, (sx, sy))
     # seat platform: rear follows the band, front gently bowed and padded
-    n = (14, 6, 2)[L]; fr = [(w + .012 - 2 * (w + .012) * k / n, .262 + .034 * (1 - (2 * k / n - 1)**2)) for k in range(n + 1)]; O = np.array([((w + .012) * np.sign(math.cos(q)) * abs(math.cos(q))**.74, -(w + .012) * abs(math.sin(q))**.74) for q in np.linspace(math.pi, 0, (10, 7, 4)[L])] + fr); r = .016
+    n = (14, 6, 2)[L]; fr = [(w + .012 - 2 * (w + .012) * k / n, (.274 if L == 1 else .262) + .034 * (1 - (2 * k / n - 1)**2)) for k in range(n + 1)]; O = np.array([((w + .012) * np.sign(math.cos(q)) * abs(math.cos(q))**.74, -(w + .012) * abs(math.sin(q))**.74) for q in np.linspace(math.pi, 0, (10, 7, 4)[L])] + fr); r = .016
     pr = [(r, zb), (r * .3, zb + r * .3), (0, zb + r), (-.003, (zb + zd) / 2), (0, zd - r), (r * .3, zd - r * .3), (r, zd)] if L == 0 else [(0, zb + .004), (0, zd)]; objs.append(slab("platform", O, pr, "fabric_b", angle=60, weighted=False))
     if L == 2: return objs + [slab("seat", rrect(.51, .59, .08, 1, 0, .045), [(0, zd), (0, zd + .125), (.02, zd + .147)], "fabric_b", angle=50)]
     def d_shape(V):   # rear corners follow the band

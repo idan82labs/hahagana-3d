@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#888}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../../../vendor/three/build/three.module.js","three/addons/":"../../../vendor/three/examples/jsm/"}}</script>
+<script type="module">
+// Dev-only: envelope composer (storeys stacked, solved cameras with principal-point shift, day / dusk). Not part of the product renderer.
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'; import { Sky } from 'three/addons/objects/Sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'; import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'; import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'; import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+const O = JSON.parse(new URLSearchParams(location.search).get('o')), W = innerWidth, H = innerHeight, b3 = ([x, y, z]) => new THREE.Vector3(x, z, -y);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); document.body.append(r.domElement); r.toneMapping = THREE.AgXToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+const dusk = O.time === 'dusk', clay = !!O.clay, S = new THREE.Scene();
+const sky = new Sky(); sky.scale.setScalar(5000); const sd = b3(O.sun || (dusk ? [-.55, -.8, .035] : [-.45, -.55, .75])).normalize();
+Object.assign(sky.material.uniforms.sunPosition, { value: sd }); sky.material.uniforms.turbidity.value = dusk ? 4 : 3; sky.material.uniforms.rayleigh.value = dusk ? 2.4 : 1; sky.material.uniforms.mieCoefficient.value = .004; if (sky.material.uniforms.cloudCoverage) sky.material.uniforms.cloudCoverage.value = O.clouds ?? .25;
+const es = new THREE.Scene(); es.add(sky); const gnd = new THREE.Mesh(new THREE.CircleGeometry(3000, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: dusk ? 0x17181a : 0x55524c })); gnd.position.y = -30; es.add(gnd);
+if (dusk) for (let i = 0; i < 40; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(60 + i % 5 * 20, 25 + i % 7 * 9, 40), new THREE.MeshBasicMaterial({ color: i % 3 ? 0x20222a : 0x2b2a2a })); const a = i / 40 * Math.PI * 2; m.position.set(40 + Math.cos(a) * 420, -10, -15 + Math.sin(a) * 420); m.lookAt(40, -10, -15); es.add(m); }
+const pm = new THREE.PMREMGenerator(r); S.environment = pm.fromScene(es, .0, 1, 8000).texture; S.environmentIntensity = dusk ? .5 : .16; if (O.bg) S.background = new THREE.Color(O.bg); else { const s2 = sky.clone(); S.add(s2); }
+const sun = new THREE.DirectionalLight(dusk ? 0xffb27a : 0xfff1dd, dusk ? .15 : 3.0); S.add(sun, sun.target);
+const M = await fetch('../../data/materials.json').then(x => x.json()), miss = new Set(), kt = new KTX2Loader().setTranscoderPath('../../../vendor/three/examples/jsm/libs/basis/').detectSupport(r);
+const texc = {}; const tex = (s, k, tile) => (texc[s + k + tile] ??= kt.loadAsync(`../../assets/tex/${s}/${k}.ktx2`).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(1 / tile); t.anisotropy = 8; t.colorSpace = k === 'albedo' ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; return t; }).catch(() => null));
+const cache = {}; async function mat(name, vc) {
+  if (clay && !name.startsWith('glass')) return cache.clay ??= new THREE.MeshStandardMaterial({ color: 0xb9b4ab, roughness: .8 }); const key = name + (vc ? '|c' : '');
+  if (cache[key]) return cache[key]; const d = M[name]; if (!d) { miss.add(name); return cache[key] = new THREE.MeshStandardMaterial({ color: 0xff00ff }); }
+  if (name.startsWith('glass')) { const o = O.glass ?? { glass_facade: dusk ? .30 : .55, glass_spandrel: .35, glass_retail: .12, glass_balustrade: .16, glass_door: .12 }[name] ?? .3; return cache[key] = new THREE.MeshPhysicalMaterial({ color: d.color, roughness: .02, metalness: 0, transparent: true, opacity: o, envMapIntensity: dusk ? 1.6 : 2.2, reflectivity: .9, side: THREE.DoubleSide, depthWrite: false }); }
+  const m = new THREE.MeshPhysicalMaterial({ color: d.color || '#ccc', roughness: d.rough ?? .7, metalness: d.metal ?? 0, clearcoat: d.coat || 0, side: d.flags?.includes('two_sided') ? THREE.DoubleSide : THREE.FrontSide, vertexColors: !!vc });
+  if (d.emit) { m.emissive.set(d.emit.color); m.emissiveIntensity = (dusk ? 1 : .12) * Math.min(6, d.emit.knits); }
+  if (d.set) { const [a, n, o] = await Promise.all(['albedo', 'normal', 'arh'].map(k => tex(d.set, k, d.tile || 1))); if (a) m.map = a; if (n) { m.normalMap = n; m.normalScale.setScalar(d.normal ?? 1); } if (o) { m.roughnessMap = o; m.roughness = Math.min(1, (d.rough ?? .7) * 2); } }
+  return cache[key] = m;
+}
+const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(kt), box = new THREE.Box3(); let tris = 0; const seen = {};
+for (const it of O.items) {
+  const g = seen[it.url] ??= (await L.loadAsync(it.url)).scene; g.updateMatrixWorld(true); const js = []; g.traverse(o => { if (o.isMesh) js.push(o); });
+  for (const o of js) {
+    const n = o.userData?.name || o.parent?.userData?.name || o.name + '|' + (o.parent?.name || ''), px = o.userData?.rt === 'proxy' || o.parent?.userData?.rt === 'proxy';
+    if (px !== !!O.proxy && (px || (O.proxy && /facade|exterior/.test(it.url)))) continue; if ((O.hide || []).some(h => n.includes(h)) || (O.only && !O.only.some(h => n.includes(h)))) continue;
+    if (/^LOD[1-9]/.test(n)) continue; const m = await mat(o.material.userData.id || (o.material.userData.id = o.material.name), !!o.geometry.attributes.color);
+    const im = new THREE.InstancedMesh(o.geometry, m, it.z.length); it.z.forEach((z, i) => im.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0, z, 0).multiply(o.matrixWorld))); im.castShadow = im.receiveShadow = !m.transparent; if (m.transparent) im.renderOrder = 10; im.frustumCulled = false; S.add(im); im.computeBoundingBox(); box.union(im.boundingBox);
+    tris += (o.geometry.index?.count || o.geometry.attributes.position.count) / 3 * it.z.length;
+  }
+}
+if (O.floor !== 0) { const f = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: dusk ? 0x5a5650 : 0xa8a49c, roughness: .85 })); f.position.set(35, -.02 + (O.floor || 0), -15); f.receiveShadow = true; S.add(f); }
+const c = new THREE.Vector3(35, 24, -18), R = 60; sun.position.copy(c).addScaledVector(sd, 220); sun.target.position.copy(c); sun.castShadow = !dusk; Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 420 }); if (O.shadow) { const q = b3(O.shadow); sun.position.copy(q).addScaledVector(sd, 120); sun.target.position.copy(q); Object.assign(sun.shadow.camera, { left: -O.shadow[3], right: O.shadow[3], top: O.shadow[3], bottom: -O.shadow[3] }); } sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0002; sun.shadow.normalBias = .02;
+const C = O.cam, cam = C.ortho ? new THREE.OrthographicCamera(-1, 1, 1, -1, .01, 1e4) : new THREE.PerspectiveCamera(C.fov || 40, W / H, .05, 1e4);
+cam.position.copy(b3(C.eye)); if (C.ortho) { const h = C.ortho / 2; Object.assign(cam, { left: -h * W / H, right: h * W / H, top: h, bottom: -h }); if (Math.hypot(C.eye[0] - C.look[0], C.eye[1] - C.look[1]) < 1e-3) cam.up.copy(b3([0, 1, 0])); cam.updateProjectionMatrix(); }
+cam.lookAt(b3(C.look)); if (C.roll) cam.rotateZ(-C.roll * Math.PI / 180); if (C.pp && !C.ortho) { cam.updateProjectionMatrix(); cam.projectionMatrix.elements[8] = 1 - 2 * C.pp[0]; cam.projectionMatrix.elements[9] = 2 * C.pp[1] - 1; cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); }
+r.toneMappingExposure = O.ev ?? (dusk ? 1.5 : .75);
+if (dusk && !O.nobloom) { const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }), co = new EffectComposer(r, rt); co.addPass(new RenderPass(S, cam)); co.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), .28, .45, 1.2)); co.addPass(new OutputPass()); co.render(); co.render(); } else { r.render(S, cam); r.render(S, cam); }
+window.__STATS = { tris: Math.round(tris), calls: r.info.render.calls, box: [box.min.x, -box.max.z, box.min.y, box.max.x, -box.min.z, box.max.y].map(v => +v.toFixed(3)), missing: [...miss] }; window.__READY = true;
+</script>

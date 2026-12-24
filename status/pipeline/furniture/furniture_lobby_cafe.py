@@ -59,7 +59,7 @@ def counter():
         o += at(pos(L), .80, .22, ZL) + at(card_reader(L), .52, .30, ZL, 8) + (at(cake(L), -.02, .23, ZL, 8) + at(dome(L), -.40, .235, ZL) if L < 2 else at([lathe([(.142, .0), (.115, .085), (.115, .165), (0, .165)], 7, "lobby_prop_matte").tint("#e9dfcc")], -.02, .23, ZL) + at([lathe([(.165, 0), (.15, .10), (.0, .19)], 7, "lobby_prop_matte").tint("#c98f4e")], -.40, .235, ZL))
         if L < 2:
             for i, (x, y, r, h) in enumerate(((-.055, -.03, 20, 0), (.05, .035, 75, 0), (.045, -.07, -30, 0), (-.05, .065, 140, 0), (.0, .0, 50, .048))): o += at(croissant(P if i in (3, 4) else 1 + L, ("k", i), .125), -.40 + x, .235 + y, ZL + .02 + h, r)
-            o += at(tag(L), -.25, .33, ZL) + at(tag(L, "card_vanilla"), .15, .345, ZL, 4)
+            o += at(tag(L), -.170, .345, ZL, -3) + at(tag(L, "card_choc"), .15, .345, ZL, 4)
         for i, (x, y, k) in enumerate(((-1.62, .25, 9), (-1.72, .20, 6), (-1.83, .26, 10))): o += at(paper_cups(P, k), x, y, ZL) if L < 2 or i == 2 else []
         # low part: menu card, tulips in a vase
         if L < 2: u = reg("open"); w_, h_ = .16, .099; q = [quad((w_ / 2, .0, .004), (-w_ / 2, .0, .004), (-w_ / 2, -.026, h_), (w_ / 2, -.026, h_), "lobby_print", uv=[(u[0], u[1]), (u[2], u[1]), (u[2], u[3]), (u[0], u[3])]), quad((-w_ / 2, -.0015, .004), (w_ / 2, -.0015, .004), (w_ / 2, -.0275, h_), (-w_ / 2, -.0275, h_), "lobby_prop_matte").tint("#2a2c2e"), cbox((0, -.012, 0), (.11, .05, .008), BLK, .001 if L == 0 else 0)]; o += at(q, 1.52, .22, ZA, 0)
@@ -122,12 +122,12 @@ def backbar():
         y = yb + .165; Z = [1.532, 1.912, 2.292]; g = rng("bb"); P = min(2, L * 2); Q = 1 + L      # P = eye level, Q = top row and back row
         if L == 2:
             o += [block(1.20, 2.14, y, .10, Z[0], .15, "#efece4"), block(.90, 1.14, y, .07, Z[0], .26, "#5a2a0c"), block(1.30, 2.14, y, .06, Z[1], .20, "#5a4a3c"), block(.92, 1.22, y, .13, Z[1], .09, "#c5c8bd"), block(1.45, 1.80, y, .20, Z[2], .20, "#c9a981"), block(1.02, 1.32, y, .10, Z[2], .20, "#9a907f"), block(-1.85, -.90, y, .12, Z[0], .11, "#f1efe9"), block(-2.08, -.94, y, .16, Z[1], .10, "#efece4"), block(-1.36, -.90, y, .10, Z[2], .18, "#e4dfd3"), block(-2.08, -1.40, y, .16, Z[2], .17, "#cdb898")] + [block(.32, .52, -.03, .28, ZW, .43, "#3a3a3c"), block(1.84, 2.00, -.05, .18, ZW, .47, "#1f1c1a")] + at(pot_plant(2, .075, .12, 0, "bbp"), 1.98, y + .01, Z[2]); return o
-        for i in range(6): x = 2.08 - i * .150; o += at(jar(Q if i in (1, 4) else P, .054, .155 if i % 2 else .130, label=("label", "label_coffee", "label_sugar")[i % 3]), x, y + .02 * (i % 2 - .5), Z[0], g.uniform(-8, 8))
+        for i in range(6): x = 2.08 - i * .150; o += at(jar(Q if i in (1, 4, 5) else P, .054, .155 if i % 2 else .130, label=("label", "label_coffee", "label_sugar")[i % 3]), x, y + .02 * (i % 2 - .5), Z[0], g.uniform(-8, 8))
         for i in range(3): o += at(bottle(P if i % 2 == 0 else Q, .034, .27, ("#5a2a0c", "#7d5a17", "#3a1420")[i]), 1.12 - i * .085, y, Z[0], 0)
         for i in range(7): o += at(coffee_bag(Q if i % 2 else L, .088, .056, .205, i % 3 != 1, ("b", i)), 2.08 - i * .112, y + g.uniform(-.01, .01), Z[1], g.uniform(-7, 7))
         o += at(bowl_stack(P, 3, .072), 1.17, y, Z[1]) + at(bowl_stack(Q, 3, .072, col="#8a9a8c"), .98, y, Z[1]) + at(pot_plant(L, .075, .12, 11, "bbp"), 1.98, y + .01, Z[2]) + at(boxes(L, [(.30, .20, .11), (.27, .18, .10)], ["#b98f61", "#e8e1d3"], "bb1"), 1.62, y, Z[2]) + at(vase(Q, 0, .24, "#c8b59a"), 1.26, y, Z[2]) + at(vase(Q, 2, .19, "#4a4f4b"), 1.08, y - .01, Z[2])
-        for i in range(7): o += at(cups(P if i in (0, 2, 4) else Q, 3 if i % 2 else 2, .040, .056, ("bc", i)), -.94 - i * .140, y + (.030 if i % 2 else -.026), Z[0])
-        for i in range(3): o += at(plates(Q if i else P, (7, 5, 7)[i], (.105, .085, .105)[i]), -1.02 - i * .225, y, Z[1])
+        for i in range(7): o += at(cups(P if i in (0, 3) else Q, 3 if i % 2 else 2, .040, .056, ("bc", i)), -.94 - i * .140, y + (.030 if i % 2 else -.026), Z[0])
+        for i in range(3): o += at(plates(Q if i else P, (6, 5, 7)[i], (.105, .085, .105)[i]), -1.02 - i * .225, y, Z[1])
         for i in range(4): o += at(jar(Q, .048, .115, label=("label_coffee", "label", "label_sugar", "label")[i]), -1.66 - i * .118, y, Z[1], g.uniform(-9, 9))
         o += at(takeaway(Q), -.95, y + .03, Z[2]) + at(takeaway(Q), -1.055, y - .02, Z[2], 30) + at(paper_cups(Q, 10), -1.18, y, Z[2]) + at(paper_cups(Q, 8), -1.28, y + .01, Z[2]) + at(boxes(L, [(.26, .19, .14)], ["#c3a077"], "bb2"), -1.52, y, Z[2]) + at(jar(Q, .070, .19, "ceramic_matte", OAK, tint="#d9cbb4"), -1.80, y, Z[2]) + at(vase(Q, 3, .21, "#efe9dd"), -2.00, y, Z[2])
         # worktop: sink with tap, filter machine, kettle, boards, buns

@@ -45,7 +45,7 @@ def phone_booth(L):
     for y in J: rows += [(I(.012), y + .0050), (I(.0085), y), (I(.012), y - .0050)]
     rows += [(I(.012), yr + .012), (I(.018), yr + .003), (I(.026), yr)] if L == 0 else [(I(.012), yr)]; objs.append(tube("lining", rows[::-1], "acoustic_felt", 40)); b = I(.026 if L == 0 else .012); m = len(b)
     for k, (z1, z2) in enumerate(((b[:, 1].min(), 1.02), (1.02, b[:, 1].max()))):      # rear lining in two panels
-        P = np.array([p for p in clip_band(b, z1 + (.003 if k else 0), z2 - (0 if k else .003))]); objs.append(mesh(f"rearin{k}", np.c_[-P[:, 0], np.full(len(P), yr + (.0005 if L == 0 else 0)), P[:, 1]], [list(range(len(P)))], "acoustic_felt", np.c_[-P[:, 0], P[:, 1]], 30))
+        P = np.array([p for p in clip_band(b, z1 + (.003 if k and L == 0 else 0), z2 - (.003 if not k and L == 0 else 0))]); objs.append(mesh(f"rearin{k}", np.c_[-P[:, 0], np.full(len(P), yr + (.0005 if L == 0 else 0)), P[:, 1]], [list(range(len(P)))], "acoustic_felt", np.c_[-P[:, 0], P[:, 1]], 30))
     if L == 0: objs.append(bar("seam", (0, yr - .002, 1.016), (iw - .05, .002, .008), "plastic_black", 0))
     objs.append(bar("carpet", (0, (yr + yf - .075) / 2, zf + .0115), (iw - .030, yf - .075 - yr - .004, .006), "carpet_grey", .002 if L == 0 else 0, grain="x"))
     # fixed frame, door leaf, glass
@@ -63,7 +63,9 @@ def phone_booth(L):
     zs = .985; sw = iw - .030; sh = np.array([(-sw / 2, yr + .002), (sw / 2, yr + .002), *arc2(sw / 2 - .06, yr + .290 - .06, .06, 0, 90, (5, 2)[L]), *arc2(-sw / 2 + .06, yr + .290 - .06, .06, 90, 180, (5, 2)[L])]); objs.append(slab("shelf", sh, [(.002, zs), (0, zs + .002), (0, zs + .020), (.002, zs + .022)] if L == 0 else [(0, zs), (0, zs + .022)], "wood_oak", grain="x"))
     if L == 0:
         for s in (-1, 1): objs.append(prism(f"brk{s}", np.array([(0, 0), (.20, 0), (.20, .014), (.02, .10), (0, .10)]), -.002, .002, "metal_black", .0005)); q = objs[-1]; q.data.transform(Matrix(((0, 0, -1, s * .30), (1, 0, 0, yr + .003), (0, -1, 0, zs - .0005), (0, 0, 0, 1))))
-        objs.append(bar("socket", (.225, yr + .008, zs + .080), (.165, .014, .080), "plastic_white", .003, 2)); [objs.append(ydisc(f"so{i}", .225 + (i - .5) * .072, zs + .120, yr + .0152, [(.0215, 0), (.0215, .0006), (.0195, .0008), (.0190, -.0050)], "plastic_grey", 20)) for i in (0, 1)]
+        objs.append(bar("socket", (.225, yr + .008, zs + .080), (.165, .014, .080), "plastic_white", .003, 2)); 
+        for i in (0, 1):      # two sockets with three round pin holes
+            sx = .225 + (i - .5) * .072; objs.append(ydisc(f"so{i}", sx, zs + .120, yr + .0152, [(.0215, 0), (.0215, .0008), (.0200, .0010), (.0190, .0003)], "plastic_grey", 20)); objs += [ydisc(f"pin{i}{q}", sx + a, zs + .120 + b, yr + .0155, [(.0024, 0), (.0024, .0003)], "plastic_black", 6) for q, (a, b) in enumerate(((-.0085, .0045), (.0085, .0045), (0, -.0085)))]
         objs.append(bar("switch", (-.27, yr + .006, zs + .110), (.056, .010, .056), "plastic_white", .002)); objs.append(bar("rocker", (-.27, yr + .0112, zs + .118), (.036, .004, .040), "plastic_white", .0012)); objs.append(bar("hookp", (iw / 2 - .0170, .02, 1.70), (.010, .030, .060), "metal_white", .002)); objs.append(sweep("hook", spline([(iw / 2 - .022, .02, 1.728), (iw / 2 - .052, .02, 1.724), (iw / 2 - .062, .02, 1.746)], 8), circle(.0045, 8), "metal_white", angle=60))
     # ceiling: light ring, ventilation slots
     zt = zf + ih - .012

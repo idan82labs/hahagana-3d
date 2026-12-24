@@ -65,40 +65,62 @@ def pack(sizes, W=S, H=S):
     return pos
 
 
-def cells():
-    """name -> dict(rgb sRGB float, a, n, ao, r, t, win)   (everything except distance views)"""
-    o = {}
-    for n, (h, L) in BIG.items():
-        z = np.load(LEAF / f"{n}.npz"); hh, ww = z["a"].shape; k = h / hh; w = max(8, int(round(ww * k))); rs = lambda x: cv2.resize(x.astype(np.float32) / 255, (w, h), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC); lin = srgb2lin(np.clip(rs(z["rgb"]), 0, 1))
+class Cell(dict):
+    """lazy: every map is only read when it is used"""
+    def __init__(s, f, get): s.f, s.get_ = f, get
+    def __missing__(s, k): s[k] = v = s.get_(s.f, k); return v
+
+
+def _big(n, k):
+    h, L = BIG[n]; z = np.load(LEAF / f"{n}.npz"); hh, ww = z["a"].shape; f = h / hh; w = max(8, int(round(ww * f))); rs = lambda x: cv2.resize(x.astype(np.float32) / 255, (w, h), interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC)
+    if k == "rgb":
+        lin = srgb2lin(np.clip(rs(z["rgb"]), 0, 1))
         if n in GAIN: lin = lin * (srgb2lin(hexrgb(GAIN[n])) / np.maximum(J[n]["mean"], 1e-4))
-        bx, by = J[n]["base"]; m = L / hh; W = ww * m; N = rs(z["n"]) * 2 - 1; o[n] = dict(rgb=lin2srgb(np.clip(lin, 0, 1)), a=np.clip(rs(z["a"]), 0, 1), n=N / np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-6), ao=np.ones((h, w), np.float32), r=rs(z["r"]), t=rs(z["t"]), win=(-bx * W, -by * L, (1 - bx) * W, (1 - by) * L))
-    for f in sorted(CELL.glob("*.npz")): z = np.load(f); o[f.stem] = dict(rgb=z["rgb"] / 255., a=z["a"] / 255., n=z["n"] / 127.5 - 1, ao=z["ao"] / 255., r=z["r"] / 255., t=z["t"] / 255., win=tuple(z["window"]))
-    o.update(strips()); return o
+        return lin2srgb(np.clip(lin, 0, 1))
+    if k == "n": N = rs(z["n"]) * 2 - 1; return N / np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-6)
+    if k == "win": bx, by = J[n]["base"]; W = ww * L / hh; return (-bx * W, -by * L, (1 - bx) * W, (1 - by) * L)
+    if k == "size": return w, h
+    if k == "wrap": return False
+    return np.ones((h, w), np.float32) if k == "ao" else np.clip(rs(z[k]), 0, 1)
+
+
+def _baked(f, k):
+    if k == "wrap": return False
+    z = np.load(f); return z["n"] / 127.5 - 1 if k == "n" else tuple(z["window"]) if k == "win" else z["a"].shape[::-1] if k == "size" else z[k] / 255.
+
+
+def cells():
+    """name -> maps rgb (sRGB float), a, n, ao, r, t + win, size   (everything except distance views)"""
+    o = {n: Cell(n, _big) for n in BIG}; o.update({f.stem: Cell(f, _baked) for f in sorted(CELL.glob("*.npz"))}); o.update({n: dict(c, size=c["a"].shape[::-1]) for n, c in strips().items()}); return o
 
 
 def layout():
-    C = cells(); sz = {n: (c["a"].shape[1] + 2 * PAD, c["a"].shape[0] + 2 * PAD) for n, c in C.items()}
+    C = cells(); sz = {n: (c["size"][0] + 2 * PAD, c["size"][1] + 2 * PAD) for n, c in C.items()}
     from views import VIEWS as V
     sz.update({n: (w + 2 * PAD, h + 2 * PAD) for n, (w, h) in V.items()}); sz = {n: ((w + 3) // 4 * 4, (h + 3) // 4 * 4) for n, (w, h) in sz.items()}; print(f"{len(sz)} cells, {sum(a * b for a, b in sz.values()) / S / S:.3f} of the atlas"); pos = pack(sz); L = {}
     for n, (x, y) in pos.items():
-        if n in C: h, w = C[n]["a"].shape; L[n] = dict(rect=[x + PAD, y + PAD, w, h], win=[float(v) for v in C[n]["win"]])
+        if n in C: w, h = C[n]["size"]; L[n] = dict(rect=[x + PAD, y + PAD, w, h], win=[float(v) for v in C[n]["win"]])
         else: L[n] = dict(rect=[x + PAD, y + PAD, *V[n]], win=None)
     (CACHE / "layout.json").write_text(json.dumps(L)); return L
 
 
-def compose():
-    L = json.loads((CACHE / "layout.json").read_text()); C = cells(); A, N, Q = np.zeros((S, S, 4), np.float32), np.zeros((S, S, 3), np.float32), np.zeros((S, S, 3), np.float32); N[..., 2] = 1; Q[...] = (1, .5, 0); A[..., :3] = lin2srgb(np.array([.06, .09, .03]))
+def compose(maps=("albedo", "normal", "arh")):
+    """one map after the other (each also alone: compose:albedo)"""
+    L = json.loads((CACHE / "layout.json").read_text()); C = cells(); P = PAD
     for n, l in L.items():
-        if n not in C:
-            f = IMP / f"{n}.npz"
-            if not f.exists(): continue
-            z = np.load(f); l["win"] = [float(v) for v in z["window"]]; C[n] = dict(rgb=z["rgb"] / 255., a=z["a"] / 255., n=z["n"] / 127.5 - 1, ao=z["ao"] / 255., r=z["r"] / 255., t=z["t"] / 255.)
-        c = C[n]; x, y, w, h = l["rect"]; P = PAD; md = "wrap" if c.get("wrap") else "edge"; pw = lambda q, m=md: np.pad(q, ((P, P), (P, P)) + ((0, 0),) * (q.ndim - 2), mode="edge") if m == "edge" else np.pad(np.pad(q, ((0, 0), (P, P)) + ((0, 0),) * (q.ndim - 2), mode="wrap"), ((P, P), (0, 0)) + ((0, 0),) * (q.ndim - 2), mode="edge")
-        s = np.s_[y - P:y + h + P, x - P:x + w + P]; a = c["a"]; A[s + (np.s_[:3],)] = pw(c["rgb"]); A[s + (3,)] = pw(a) if c.get("wrap") else np.pad(a, P); N[s] = pw(c["n"]); Q[s] = pw(np.dstack([1 - .5 * (1 - c["ao"]), c["r"], c["t"]]))
+        if n not in C and (IMP / f"{n}.npz").exists(): C[n] = c = Cell(IMP / f"{n}.npz", lambda f, k: tuple(np.load(f)["window"]) if k == "win" else _baked(f, k)); l["win"] = [float(v) for v in c["win"]]
     (CACHE / "layout.json").write_text(json.dumps(L))
-    for k, v in (("albedo", A), ("normal", N), ("arh", Q)): np.save(ATL / f"{k}.npy", v.astype(np.float16))
-    for k, v in (("albedo", np.clip(A[..., [2, 1, 0, 3]], 0, 1)), ("normal", np.clip(N[..., ::-1] * .5 + .5, 0, 1)), ("arh", np.clip(Q[..., ::-1], 0, 1))):
-        v = (v * 255 + .5).astype(np.uint8); cv2.imwrite(str(ATL / f"{k}.png"), v, [cv2.IMWRITE_PNG_COMPRESSION, 2]); cv2.imwrite(str(ATL / f"half_{k}.png"), cv2.resize(v, (S // 2, S // 2), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_PNG_COMPRESSION, 2])
+    for k in maps:
+        O = np.zeros((S, S, 4 if k == "albedo" else 3), np.float32); O[..., :3] = lin2srgb(np.array([.06, .09, .03])) if k == "albedo" else (0, 0, 1) if k == "normal" else (1, .5, 0)
+        for n, l in L.items():
+            if n not in C: continue
+            c = C[n]; x, y, w, h = l["rect"]; wr = bool(c["wrap"]) if "wrap" in c or isinstance(c, Cell) else False
+            def pw(q): z = ((0, 0),) * (q.ndim - 2); return np.pad(np.pad(q, ((0, 0), (P, P)) + z, mode="wrap" if wr else "edge"), ((P, P), (0, 0)) + z, mode="edge")
+            s = np.s_[y - P:y + h + P, x - P:x + w + P]
+            if k == "albedo": O[s] = np.dstack([pw(c["rgb"]), pw(c["a"]) if wr else np.pad(c["a"], P)])
+            elif k == "normal": O[s] = pw(c["n"])
+            else: O[s] = pw(np.dstack([1 - .5 * (1 - c["ao"]), c["r"], c["t"]]))
+        np.save(ATL / f"{k}.npy", O.astype(np.float16)); v = np.clip(O[..., [2, 1, 0, 3]] if k == "albedo" else O[..., ::-1] * .5 + .5 if k == "normal" else O[..., ::-1], 0, 1); v = (v * 255 + .5).astype(np.uint8); cv2.imwrite(str(ATL / f"{k}.png"), v, [cv2.IMWRITE_PNG_COMPRESSION, 1]); cv2.imwrite(str(ATL / f"half_{k}.png"), cv2.resize(v, (S // 2, S // 2), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_PNG_COMPRESSION, 1])
 
 
 def chain(top=S):
@@ -135,4 +157,4 @@ def encode():
 
 
 if __name__ == "__main__":
-    for c in sys.argv[1:] or ["layout", "compose"]: globals()[c]()
+    for c in sys.argv[1:] or ["layout", "compose"]: f, _, a = c.partition(":"); globals()[f](*([a.split(",")] if a else []))

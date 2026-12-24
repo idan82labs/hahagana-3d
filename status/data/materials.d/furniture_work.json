@@ -1,5 +1,6 @@
 {
-"_doc": "Extra ids of the work/decor furniture. book_cover, leaf_decor, art_paint, ceramic_matte are meant to be tinted through COLOR_0. screen_ui_*: one id per interface colour, so monitor content works with any shader (emission needs no texture and no tint); brightest = 300 cd/m2.",
+"_doc": "Extra ids of the work/decor furniture. alu_satin = smooth anodised or cast aluminium (chair base, screens, laptop); alu_silver is brushed. book_cover, leaf_decor, art_paint, ceramic_matte are meant to be tinted through COLOR_0. screen_ui_*: one id per interface colour, so monitor content works with any shader (emission needs no texture and no tint); brightest = 300 cd/m2.",
+"alu_satin": {"set": "microtex", "tile": 0.26, "color": "#c4c8cb", "rough": 0.34, "roughTex": 1.0, "metal": 0.85, "normal": 0.5, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
 "book_cover": {"set": null, "tile": 1.0, "color": "#ffffff", "rough": 0.62, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
 "art_paint": {"set": null, "tile": 1.0, "color": "#ffffff", "rough": 0.82, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
 "ceramic_matte": {"set": null, "tile": 1.0, "color": "#ece8df", "rough": 0.58, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},

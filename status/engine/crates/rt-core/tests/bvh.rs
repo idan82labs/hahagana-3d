@@ -1,6 +1,6 @@
 //! BVH correctness: every kernel against brute force, on friendly and on nasty input.
 use rt_core::bvh::wide::{Blas, BlasCfg, Filter, Hit, Opaque, Prep};
-use rt_core::bvh::{InstRef, Ray, Tlas, NON_OPAQUE};
+use rt_core::bvh::{InstRef, Ray, Tlas, NON_OPAQUE, T, V};
 use rt_core::math::*;
 use rt_core::simd::{F32x4, F32x8, Lanes};
 use rt_core::testscene::*;
@@ -221,7 +221,7 @@ fn instances_match_flattened_geometry() {
     for (o, d) in random_rays(&mut r, 20_000, vec3(-10.0, 0.5, -30.0), vec3(80.0, 12.0, 60.0)) {
         let a = tlas.closest(&inst, &blas, &Ray::new(o, d), &mut Opaque);
         let mut b = Hit::new(f32::INFINITY);
-        one.closest::<F32x8, F32x4>(&Prep::new(o, d, 0.0), one.tree.root, 0, &mut b, &mut Opaque);
+        one.closest::<V, T>(&Prep::new(o, d, 0.0), one.tree.root, 0, &mut b, &mut Opaque);
         if (a.t - b.t).abs() > 2e-4 * (1.0 + b.t) && a.is_hit() | b.is_hit() {
             // allowed only when one of them grazes an edge
             let e = exact(flat.tri(if b.is_hit() { b.prim } else { 0 }), o, d).map_or(1.0, |x| x.1);

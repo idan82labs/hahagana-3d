@@ -7,7 +7,8 @@
 //!   "glbs": ["assets/geo/site.glb", { "path": "assets/geo/bld_L05.glb", "at": [0, 0, 22.1], "rot": 0, "scale": 1, "variant": 0, "office": 0,
 //!              "lod": "LOD0", "include": ["L05/*"], "exclude": ["*/ceiling"] }],
 //!   "instances": ["data/instances/site_trees.json", { "asset": "assets/furniture/chair_task.glb", "items": [[x, y, z, rot, scale, variant]] }],
-//!   "sky": { "type": "clear" } | { "type": "uniform", "color": [1, 1, 1] } | { "type": "hdr", "path": "x.hdr", "rot": 0, "scale": 1 } | { "type": "none" },
+//!   "sky": { "type": "clear" } | { "type": "uniform", "color": [1, 1, 1] } | { "type": "hdr", "path": "x.hdr", "rot": 0, "scale": 1, "sun": 1 } | { "type": "none" },
+//!                                           // hdr: lat-long picture without sun disc (src/render/sky/export.mjs); sun = share of the clear-sky sun to add
 //!   "time": 19.3, "lamps": "auto" | "off" | { "office": 1, "street": 0 },
 //!   "ground": "asphalt",                    // optional: big plane at z = 0
 //!   "camera": { "eye": [x, y, z], "look": [x, y, z], "fov": 50 } }
@@ -17,7 +18,7 @@ use rt_core::glb::{self, RtTag};
 use rt_core::material::{Lamps, MaterialTable};
 use rt_core::math::*;
 use rt_core::scene::{Instance, Mesh, SceneBuilder};
-use rt_core::sky::{solar, Env, EnvOptions, Uniform};
+use rt_core::sky::{solar, Env, EnvOptions, Sun, Uniform};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -38,7 +39,8 @@ pub fn glob(pattern: &str, s: &str) -> bool {
 pub enum SkyDesc {
     Clear,
     Uniform(Vec3),
-    Hdr { path: PathBuf, rot: f32, scale: f32 },
+    /// lat-long picture; `sun`: share of the clear-sky sun at `Project::time` that is added to it
+    Hdr { path: PathBuf, rot: f32, scale: f32, sun: f32 },
     None,
 }
 #[derive(Clone, Copy, Debug)]
@@ -137,7 +139,7 @@ impl Project {
         p.sky = match s["type"].as_str().unwrap_or("clear") {
             "clear" | "atmosphere" => SkyDesc::Clear,
             "uniform" => SkyDesc::Uniform(v3(&s["color"]).unwrap_or(Vec3::ONE)),
-            "hdr" => SkyDesc::Hdr { path: p.root.join(s["path"].as_str().ok_or("sky: hdr without path")?), rot: s["rot"].as_f64().unwrap_or(0.0) as f32, scale: s["scale"].as_f64().unwrap_or(1.0) as f32 },
+            "hdr" => SkyDesc::Hdr { path: p.root.join(s["path"].as_str().ok_or("sky: hdr without path")?), rot: s["rot"].as_f64().unwrap_or(0.0) as f32, scale: s["scale"].as_f64().unwrap_or(1.0) as f32, sun: s["sun"].as_f64().unwrap_or(0.0) as f32 },
             "none" => SkyDesc::None,
             t => return Err(format!("sky: unknown type '{t}'")),
         };
@@ -154,9 +156,7 @@ impl Project {
             return Ok(m.clone());
         }
         let data = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let want = |lod: &str, name: &str, tag: RtTag| {
-            tag != RtTag::Proxy && (!name.starts_with("LOD") || name == lod || name.starts_with(&format!("{lod}/"))) && (include.is_empty() || include.iter().any(|g| glob(g, name))) && !exclude.iter().any(|g| glob(g, name))
-        };
+        let want = |lod: &str, name: &str, tag: RtTag| glb::wanted(lod, name, tag) && (include.is_empty() || include.iter().any(|g| glob(g, name))) && !exclude.iter().any(|g| glob(g, name));
         let mut nodes = glb::parse(&data, &mut self.builder.materials, |n, t| want(lod, n, t)).map_err(|e| format!("{}: {e}", file.display()))?;
         if nodes.is_empty() && lod != "LOD0" {
             nodes = glb::parse(&data, &mut self.builder.materials, |n, t| want("LOD0", n, t)).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -164,16 +164,7 @@ impl Project {
         if nodes.is_empty() {
             self.warnings.push(format!("{path}: no geometry selected"));
         }
-        let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
-        // one mesh per asset file keeps furniture instances cheap; architecture keeps its parts for picking and baking
-        let parts = nodes.iter().any(|n| n.name.contains('/'));
-        let ids: Vec<u32> = if parts {
-            nodes.into_iter().map(|n| self.builder.add_mesh(Mesh { name: n.name, ..n.mesh })).collect()
-        } else {
-            let mut all = Mesh { name: stem, ..Default::default() };
-            nodes.iter().for_each(|n| all.append(&n.mesh, &Affine3A::IDENTITY, 0));
-            if all.tris.is_empty() { vec![] } else { vec![self.builder.add_mesh(all)] }
-        };
+        let ids = glb::add_to(&mut self.builder, nodes, file.file_stem().and_then(|s| s.to_str()).unwrap_or(""));
         self.assets.insert(key, ids.clone());
         Ok(ids)
     }
@@ -229,9 +220,11 @@ impl Project {
             SkyDesc::Clear => Env::at_time(self.time, o),
             SkyDesc::Uniform(c) => Env::new(&Uniform(*c), vec![], o),
             SkyDesc::None => Env::new(&Uniform(Vec3::ZERO), vec![], o),
-            SkyDesc::Hdr { path, rot, scale } => {
+            SkyDesc::Hdr { path, rot, scale, sun } => {
                 let (w, h, px) = read_hdr(path)?;
-                Env::from_latlong(w, h, &px, rot.to_radians(), *scale, vec![], o)
+                let mut suns = if *sun > 0.0 { Env::at_time(self.time, EnvOptions { height: 16, ..o }).suns } else { vec![] };
+                suns.iter_mut().for_each(|s| *s = Sun::new(s.dir, s.illuminance * *sun));
+                Env::from_latlong(w, h, &px, rot.to_radians(), *scale, suns, o)
             }
         })
     }

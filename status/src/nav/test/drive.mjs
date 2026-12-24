@@ -1,7 +1,7 @@
 // Drives the navigation with real input events in Chromium and checks the camera after every action.
 // usage: tools/heavy node src/nav/test/drive.mjs [orbit] [fly] [office] [walk] [tour] [pose] [touch] [--data real] [--node]
 // default: all groups in Chromium; --node: same scenarios with a DOM stand-in, a few seconds, no browser
-const { bench } = await import(process.argv.includes('--node') ? './headless.mjs' : './bench.mjs'); import { ok, done, D2R } from './kit.mjs';
+const { bench } = await import(process.argv.includes('--node') ? './headless.mjs' : './bench.mjs'); import { ok, done, town, D2R } from './kit.mjs';
 const argv = process.argv.slice(2), di = argv.indexOf('--data'), data = di >= 0 ? argv[di + 1] : 'fixture', G = argv.filter((a, i) => !a.startsWith('--') && i !== di + 1 || (di < 0 && !a.startsWith('--'))), has = g => !G.length || G.includes(g), P = `data=${data}&manual=1&model=0&aa=0`;
 const run = (b, s) => b.ev(s => T.run(s), s), pose = b => b.ev(() => ({ ...T.nav.getPose(), az: T.nav.debug.view.az, el: T.nav.debug.view.el, busy: T.nav.moving, dist: T.nav.debug.orbit.distance, sd: T.world.sdHull(T.nav.debug.view.x, T.nav.debug.view.y, T.nav.debug.view.z, T.world.top), up: T.nav.debug.view.z - T.world.ground(T.nav.debug.view.x, T.nav.debug.view.y) }));
 const wr = a => Math.atan2(Math.sin(a), Math.cos(a)), dist = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])), clean = (b, name) => { ok(!b.errors.length, `${name}: page errors ${b.errors.slice(0, 3).join(' | ')}`); b.errors.length = 0; };
@@ -31,6 +31,19 @@ if (has('orbit')) {
   clean(b, 'orbit'); await b.close();
 }
 
+if (has('orbit')) { // once around at street level: never inside a neighbouring building or a parked car
+  const b = await bench({ params: P + '&shot=dusk_corner' }), bump = town(); let frames = 0; const hit = new Map();
+  for (const D of [70, 90, 130]) { await b.ev(D => { const o = T.nav.debug.orbit; o.recentre([33, 16, 6]); o.s.ld.g = Math.log(D); o.s.el.g = .02; }, D); await run(b, 5); await b.ev(() => { T.rows.length = 0; }); for (let k = 0; k < 13; k++) await drag(b, 1100, 300, 500, 300, { hold: 0 }); await run(b, .6); for (const r of await b.ev(() => T.rows.map(r => r.slice(0, 3).map(v => +v.toFixed(2))))) { frames++; const k = bump(...r); if (/^(building|car) /.test(k)) hit.set(k, (hit.get(k) || 0) + 1); } }
+  ok(frames > 300 && !hit.size, `orbit: street level, ${frames} frames, inside ${[...hit].slice(0, 4).map(([k, n]) => `${k} ×${n}`).join(', ')}`); clean(b, 'street'); await b.close();
+}
+if (has('orbit')) { // everything that is open now fits into the picture
+  for (const [w, h] of [[1280, 720], [390, 780]]) {
+    const b = await bench({ params: P + '&shot=aerial_day', w, h }), seen = () => b.ev(() => { const W = T.world, cut = T.store.get('cutaway'), up = T.ctx.building?.levelOffset?.('L11') ?? (T.store.get('explode') || 0) * 11 * 5, zs = cut ? [W.byId[cut].ffl, W.byId[cut].ffl + W.ceil] : [0, W.top + up]; let m = 0; for (const p of W.hull) for (const z of zs) { const q = T.nav.project([...p, z]); if (!(q.depth > 0)) return 99; m = Math.max(m, Math.abs(q.x / innerWidth * 2 - 1), Math.abs(q.y / innerHeight * 2 - 1)); } return m; }), n = `${w}×${h}`; let m;
+    await run(b, .5); await b.ev(() => { T.store.set({ explode: 1 }); }); await run(b, 5); m = await seen(); ok(m < 1 && m > .6, `view ${n}: the exploded building fills the picture (${m.toFixed(2)} of half a picture)`);
+    await b.ev(() => { T.store.set({ explode: 0 }); }); await run(b, 4); await b.page.mouse.move(w / 2, h / 2); for (let k = 0; k < 6; k++) await b.page.mouse.wheel(0, -300); await run(b, 2); await b.page.keyboard.press('Home'); await run(b, 4); m = await seen(); ok(m < 1 && m > .6, `view ${n}: Home shows the whole building (${m.toFixed(2)})`);
+    await b.ev(() => { T.store.set({ cutaway: 'L06', level: 'L06' }); T.nav.frameLevel('L06'); }); await run(b, 9); m = await seen(); ok(m < 1 && m > .6, `view ${n}: an open floor (${m.toFixed(2)})`); clean(b, `view ${n}`); await b.close();
+  }
+}
 if (has('fly')) {
   const b = await bench({ params: P }), names = ['dusk_corner', 'sw_facade', 'rear', 'aerial_dusk', 'cafe', 'aerial_roof', 'top', 'entrance', 'rear', 'dusk_corner'], rec = [];
   for (const n of names) { await b.ev(n => { T.ok = null; T.nav.goShot(n).then(v => { T.ok = v; }); T.rows.length = 0; }, n); let t = 0; while (t < 16) { await run(b, .5); t += .5; if (await b.ev(() => T.ok !== null)) break; } const r = await b.ev(n => { const s = T.world.footing(T.ctx.shots[n]), p = T.nav.getPose(), R = T.rows; return { ok: T.ok, err: Math.hypot(...s.eye.map((v, i) => v - p.eye[i])), fov: s.pp || s.size ? (T.ctx.camera.fov - s.fov) * 40 : p.fov - s.fov, sd: Math.min(...R.map(r => T.world.sdHull(r[0], r[1], r[2], T.world.top))), up: Math.min(...R.map(r => r[2] - T.world.ground(r[0], r[1]))) }; }, n); const m = await motion(b); rec.push(`${n} ${t}s ${m.v.toFixed(0)}m/s ${m.w.toFixed(0)}°/s sd ${r.sd.toFixed(1)}`); ok(r.ok === true, `fly ${n}: arrives`); ok(r.err < .01 && Math.abs(r.fov) < 5, `fly ${n}: at the shot (${r.err.toFixed(3)} m)`); ok(r.sd > -.1, `fly ${n}: around the building (${r.sd.toFixed(2)} m)`); ok(r.up > .5, `fly ${n}: above the ground (${r.up.toFixed(2)})`); ok(m.n === 0, `fly ${n}: finite`); }

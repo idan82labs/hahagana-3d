@@ -9,5 +9,6 @@
 "lobby_art": {"set": "lobby_art", "tile": 1.0, "color": "#ffffff", "rough": 0.55, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.45, "coat": 0, "coatRough": 0.25, "sheen": 0, "emit": null, "flags": [], "slot": null, "detail": false, "macro": 0},
 "lobby_print": {"set": "lobby_print", "tile": 1.0, "color": "#ffffff", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0.1, "coatRough": 0.25, "sheen": 0, "emit": null, "flags": [], "slot": null, "detail": false, "macro": 0},
 "lobby_bark": {"set": "lobby_bark", "tile": 0.5, "color": "#ffffff", "rough": 0.9, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.4, "coat": 0, "coatRough": 0.25, "sheen": 0, "emit": null, "flags": [], "slot": null},
+"lobby_marble": {"set": "lobby_marble", "tile": 1.5, "color": "#ffffff", "rough": 0.3, "roughTex": 1.0, "metal": 0, "normal": 0.6, "spec": 0.5, "coat": 0.35, "coatRough": 0.07, "sheen": 0, "emit": null, "flags": [], "slot": null},
 "foliage_lobby": {"set": null, "atlas": "atlas_lobby", "tile": 1.0, "color": "#ffffff", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 0.9, "spec": 0.45, "coat": 0, "coatRough": 0.2, "sheen": 0, "emit": null, "flags": ["foliage", "two_sided"], "alphaTest": 0.5, "translucency": 0.45, "slot": null}
 }

@@ -60,9 +60,9 @@ def data():
     B = json.loads((CACHE / "built.json").read_text()); D = ROOT / "data"; dump = lambda f, o: (f.parent.mkdir(parents=True, exist_ok=True), f.write_text(json.dumps(o, ensure_ascii=False, indent=1) + "\n"))
     avg, used = averages([ROOT / f"assets/plants/{i}.glb" for i in B["outdoor"]] + [ROOT / f"assets/furniture/{i}.glb" for i in B["indoor"]]); materials.write(avg)
     def rec(id, d, b, folder):
-        r = dict(name_en=d["name_en"], name_he=d["name_he"], size=b["size"], bbox=[b["lo"], b["hi"]], lods=b["lods"], glb=f"assets/{folder}/{id}.glb", materials=sorted(used[id])); [r.update({k: d[k]}) for k in ("stretch", "origin", "use") if d.get(k)]; return r
+        r = dict(name_en=d["name_en"], name_he=d["name_he"], size=b["size"], bbox=[b["lo"], b["hi"]], lods=b["lods"], glb=f"assets/{folder}/{id}.glb", materials=sorted(used[id])); [r.update({k: d[k]}) for k in ("stretch", "origin", "spacing") if d.get(k)]; return r
     dump(D / "plants.d/plants_low.json", {id: rec(id, outdoor.PLANTS[id], b, "plants") for id, b in B["outdoor"].items()})
-    note = "leaves use atlas_low; pebbles / soil / pot are geometry with tiling materials"
+    note = "leaves, stems and pebbles use atlas_low, the pot is modelled with a tiling material (planter_white / ceramic_white)"
     dump(D / "furniture.d/plants_low.json", {id: {**rec(id, d := indoor.PLANTS[id], b, "furniture"), "group": "plant", "slots": [], "stretch": d.get("stretch"), "mount": "floor", "note": d.get("note", note)} for id, b in B["indoor"].items()})
     # scans that really went into the atlas: replay the sprigs without rendering them
     for n, c in sp.CARDS.items(): c["f"](bake.Scene(n), c["i"])

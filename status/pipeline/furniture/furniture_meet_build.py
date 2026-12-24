@@ -61,7 +61,7 @@ def leaks(P, T, res=.0015):
 def holes(P, T, wall=False, res=.006):
     """what a camera would see through: from 13 directions the first surface on every ray must be a front face -> worst area in cm2, its direction and a sample point"""
     from mathutils.bvhtree import BVHTree
-    X = P[T].astype(float)[:, :, [0, 2, 1]] * [1, -1, 1]; g = np.cross(X[:, 1] - X[:, 0], X[:, 2] - X[:, 0]); ok = np.linalg.norm(g, axis=1) > 1e-10; X, g = X[ok], g[ok]; tree = BVHTree.FromPolygons(X.reshape(-1, 3).tolist(), np.arange(len(X) * 3).reshape(-1, 3).tolist(), all_triangles=True); worst = (0., None, None)
+    X = P[T].astype(float)[:, :, [0, 2, 1]] * [1, -1, 1]; g = np.cross(X[:, 1] - X[:, 0], X[:, 2] - X[:, 0]); ok = np.linalg.norm(g, axis=1) > 1e-10; X, n_ = X[ok], norm(g[ok]); tree = BVHTree.FromPolygons(X.reshape(-1, 3).tolist(), np.arange(len(X) * 3).reshape(-1, 3).tolist(), all_triangles=True); worst = (0., None, None)
     for az, el in [(22.5 + 45 * k, 12) for k in range(8)] + [(90 * k, 38) for k in range(4)] + [(80, 89)]:
         a, e = rad(az), rad(el); w = np.array([math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e)])
         if wall and w[1] < .05: continue
@@ -69,7 +69,7 @@ def holes(P, T, wall=False, res=.006):
         for i in np.arange(lo[0] + res * .37, hi[0], res):
             for j in np.arange(lo[1] + res * .61, hi[1], res):
                 h, _, f, _ = tree.ray_cast((u * i + v * j + w * 9).tolist(), down)
-                if f is not None and g[f] @ w < 0: n += 1; at = h
+                if f is not None and n_[f] @ w < -.03: n += 1; at = h
         if n * res * res * 1e4 > worst[0]: worst = (n * res * res * 1e4, (az, el), [round(c, 2) for c in at])
     return worst
 

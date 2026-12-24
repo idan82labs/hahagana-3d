@@ -1,0 +1,65 @@
+"""Interior shell of the storeys: everything that stays when an office is bare.
+
+    python3 status/pipeline/building/interior.py [--level L03[,L04]] [--quiet] [--out DIR]
+
+Reads data/plan (common + Lxx), data/layouts/Lxx.json (partitions of layout `plan`: lamps keep clear of them; key `common`: shelter furniture), data/offices.json,
+data/furniture.json, data/materials.json, data/levels.json. Writes
+  assets/geo/bld_L01.glb ... bld_L06.glb   nodes <Lxx>/floor slab walls ceiling lights core, z = 0 at the finished floor; L06 serves floors 6-10
+  data/instances/bld_L01.json ... L10.json  complete list per storey (own office indices and floor numerals): {"level", "asset": null, "items": [{id, p, z, rot, wd?, office, part, ref}]}
+                                            = argument of instancer.add() once grouped by part + office; hide parts "lights" and "ceiling" (and "signs" with z > 2) in the cutaway
+  data/lights/L01.json ... L10.json         [{office, c, size, rot, klm, color, kind}] emitting faces that look down (kind = catalogue id or line | joint | lift)
+How the pieces meet: slab, floors, walls and ceilings end at the polygon `inner`. Outside of it everything is facade: glazing with its closed panel above z 2.91, solid outer walls
+including their inner plaster face, slot piers, balconies and terrace with paving, soffits and balustrades. The blind pocket behind the glazing is open towards that panel.
+Walls of node `walls` end at ceiling + 0.17 with a cap (section of the cutaway); what continues above (stairs, shafts, shelters) sits in `ceiling`.
+"""
+import argparse, json, sys, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from interior_plan import *  # noqa: E402
+import interior_core, interior_fit, interior_parts  # noqa: E402
+
+GLB_LEVELS = ("L01", "L02", "L03", "L04", "L05", "L06"); SAME = {"L06": ("L06", "L07", "L08", "L09", "L10")}
+
+
+def build(level):
+    L = Level(level); B = interior_parts.Build(L); B.mats = json.loads((ROOT / "data/materials.json").read_text())
+    free_floor(L)
+    B.claddings(); B.wall_faces(); B.skirting(); B.outer_skirting(); B.round_columns(); B.floors(); B.slabs(); B.ceilings()
+    interior_core.stairs(B); interior_core.lifts(B); interior_core.shafts(B); interior_core.fittings(B)
+    F = interior_fit.Fit(B); F.build()
+    return L, B, F
+
+
+def free_floor(L):
+    """floor that belongs to no room of the plan: treated as an unnumbered office so that nothing stays open"""
+    g = L.inner.difference(unary_union([mitre(r.poly, .02) for r in L.rooms] + [L.mass, L.ext])); out = [p for p in polys(mitre(mitre(g, -.08), .08)) if p.area > .3]
+    for i, p in enumerate(out):
+        L.problems.append(f"{p.area:.1f} m2 of floor around {np.round(p.representative_point().coords[0], 1).tolist()} belong to no room, built as office without number")
+        L.rooms.append(Room({"id": f"{L.src}-free{i + 1}", "kind": "office"}, orient(p, 1.0), 0)); L.rooms[-1].big = False
+    if out: L.by_id = {r.id: r for r in L.rooms}; L._faces_again()
+    return out
+
+
+def dump(path, head, key, items):
+    path.parent.mkdir(parents=True, exist_ok=True); rows = ",\n".join(json.dumps(i, separators=(",", ":"), ensure_ascii=False) for i in items); tmp = path.with_suffix(".tmp")
+    tmp.write_text("[\n" + rows + "\n]\n" if head is None else json.dumps(head, ensure_ascii=False)[:-1] + f', "{key}": [\n{rows}\n]}}\n'); tmp.replace(path)
+
+
+def main():
+    a = argparse.ArgumentParser(); a.add_argument("--level", default=",".join(GLB_LEVELS)); a.add_argument("--quiet", action="store_true"); a.add_argument("--out"); a = a.parse_args(); bad = 0
+    root = Path(a.out) if a.out else ROOT; interior_fit.OUT = root
+    for lv in a.level.split(","):
+        t = time.time(); L, B, F = build(lv); (root / "assets/geo").mkdir(parents=True, exist_ok=True); f = root / f"assets/geo/bld_{lv}.glb"; tmp = f.with_suffix(".tmp"); B.k.save(tmp, quiet=True); tmp.replace(f)
+        for q in SAME.get(lv, (lv,)):
+            G = F if q == lv else build(q)[2]
+            dump(root / f"data/instances/bld_{q}.json", {"schema": "status-instances/1", "level": q, "frame": "B, z above the finished floor of the level", "asset": None}, "items", G.items); dump(root / f"data/lights/{q}.json", None, None, G.lamps)
+        n = {p.name.split("/")[1]: p.tri_count() for p in B.k.parts.values()}
+        print(f"{lv}: {sum(n.values())} tris {n}, {f.stat().st_size / 1e6:.2f} MB, {len(F.items)} instances, {len(F.lamps)} lamps {sum(l['klm'] for l in F.lamps):.0f} klm, offices {'from offices.json' if L.final_ix else 'PROVISIONAL'}, {time.time() - t:.1f} s")
+        if not a.quiet:
+            for p in dict.fromkeys(L.problems): print("  !", p)
+            for p in dict.fromkeys(L.notes): print("  -", p)
+        bad += len(L.problems)
+    return 0
+
+
+if __name__ == "__main__": sys.exit(main())

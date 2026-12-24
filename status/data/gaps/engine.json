@@ -1,0 +1,32 @@
+[
+ {
+  "item": "compressed textures",
+  "what_is_missing": "The engine does not decode KTX2. Texture sets are read as PNG or WebP (rt-bake --tex <folder>/<set>/{albedo,normal,arh}.png) or handed over as RGBA pixels.",
+  "what_we_assumed": "Sets without such files use the average colour from materials.json; roughness and normal detail are then missing.",
+  "confidence": 0.9
+ },
+ {
+  "item": "facade glass optics",
+  "what_is_missing": "No data sheet of the real glazing.",
+  "what_we_assumed": "Solar-control double glazing: outside reflectance 0.28 (bluish), light transmittance 0.42, exact Fresnel rise towards grazing angles, small tilt and pillowing per pane. The pane is a thin sheet: no refraction offset and no double image between the two panes.",
+  "confidence": 0.6
+ },
+ {
+  "item": "sunlight mirrored by glass",
+  "what_is_missing": "Sun reflections thrown onto other surfaces are only computed for the large flat facades (up to 8 directions) and for one mirror bounce, as if the panes were perfectly flat. Caustics of cars, small panes and curved glass are left out.",
+  "what_we_assumed": "Bright patches have sharper edges than those of real, slightly bent panes. With Options::sun_caustics = false such light is found by chance instead: unbiased, but very noisy.",
+  "confidence": 0.7
+ },
+ {
+  "item": "stochastic tiling and wet surfaces",
+  "what_is_missing": "The material flags for hiding texture repetition and for wet ground are read but have no effect in the path tracer.",
+  "what_we_assumed": "Reference renders show plain repeating textures and dry ground.",
+  "confidence": 0.9
+ },
+ {
+  "item": "Fresnel reflectance of plastics, lacquer, stone",
+  "what_is_missing": "The real-time shaders use Schlick's approximation, which is 16-23 % darker than the exact formula between 45 and 60 degrees at index 1.5. The engine uses the exact formula, like Blender Cycles.",
+  "what_we_assumed": "Reference renders show slightly stronger reflections on polished floors than the real-time view. For indices other than 1.5 the angular curve of 1.5 is used (error up to 5 % at 1.7, up to 19 % at 1.33).",
+  "confidence": 0.95
+ }
+]

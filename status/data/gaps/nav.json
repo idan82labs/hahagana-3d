@@ -1,0 +1,38 @@
+[
+ {
+  "item": "Reference camera sw_facade / street_day",
+  "what_is_missing": "The architect's scene is flat; the surveyed terrain at the matched camera position (73.2, -53.8) lies 2.7 m above the camera",
+  "what_we_assumed": "Comparison renders keep the exact camera. Visitors stand 9.1 m further along the same line of sight on firm ground, eye at least 1.6 m above it, with a wider lens so that the building keeps its size",
+  "confidence": 0.8
+ },
+ {
+  "item": "Hand-set cameras office_sw, office_ne, roof_terrace in shots.json",
+  "what_is_missing": "Their heights (29.7 and 49.8 m) belong to the earlier storey table",
+  "what_we_assumed": "Interior shots are always seen from 1.6 m above the floor of the storey they are in (now floor 7); floor 6 would be 27.5 m, the roof terrace 46.55 m",
+  "confidence": 0.9
+ },
+ {
+  "item": "Main entrance",
+  "what_is_missing": "Type and opening width of the revolving door on the NW facade",
+  "what_we_assumed": "An automatic revolving door, 2.8 m in diameter, that visitors pass in a straight line",
+  "confidence": 0.7
+ },
+ {
+  "item": "Lifts",
+  "what_is_missing": "Which lift serves which storey (roof terrace, basement); the developer's text says seven lifts, the plans show five",
+  "what_we_assumed": "Every lift of the plans reaches every storey above ground that has lift doors",
+  "confidence": 0.6
+ },
+ {
+  "item": "Standing places in the offices",
+  "what_is_missing": "Nothing on the drawings says where a visitor would stand",
+  "what_we_assumed": "The view spots of offices.json, moved by up to 2 m inside the same room to the place with the widest view through the glass for the chosen fit-out; eye height 1.60 m",
+  "confidence": 0.9
+ },
+ {
+  "item": "Ways across the site",
+  "what_is_missing": "Position of planted trees, benches and parked cars as obstacles",
+  "what_we_assumed": "Obstacles come from the walls, planters and signs of data/site/ground.json; anything else is avoided as soon as data/site/obstacles.json lists it",
+  "confidence": 0.7
+ }
+]

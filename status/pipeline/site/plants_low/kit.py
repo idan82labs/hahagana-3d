@@ -1,7 +1,7 @@
 """Geometry kit: tight bendable cards, leaf strips, tubes, flower domes, AO, wind and a small GLB writer.
 Plants are built in the B-like local frame (z up, metres, origin on the floor) and written as glTF Y-up (X=x, Y=z, Z=-y).
 Vertex data: position f32, normal i8n, uv u16n, COLOR_0 u8n (rgb tint <= 1, a = AO), _WIND u8n (bend, phase)."""
-import json, math, struct, zlib
+import atexit, json, math, os, signal, struct, sys, zlib
 import numpy as np
 from scipy.optimize import linprog
 from common import *
@@ -28,14 +28,31 @@ def uvmap(name, x, y):
     l = LAY[name]; x0, y0, x1, y1 = l["win"]; rx, ry, rw, rh = l["rect"]; return np.stack([(rx + (x - x0) / (x1 - x0) * rw) / S, 1 - (ry + (y1 - y) / (y1 - y0) * rh) / S], -1)
 
 
+_DISK = CACHE / "outlines.json"
+_disk = json.loads(_DISK.read_text()) if _DISK.exists() else {}
+if signal.getsignal(signal.SIGTERM) == signal.SIG_DFL: signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+@atexit.register
+def _keep():
+    """outlines are slow to fit: keep them between runs"""
+    if _disk.get("_new"):
+        _disk.pop("_new"); old = json.loads(_DISK.read_text()) if _DISK.exists() else {}; old.update(_disk); t = _DISK.with_suffix(f".{os.getpid()}"); t.write_text(json.dumps(old)); t.replace(_DISK)
+
+
 def outline(name, k, ybase=None, thr=.30):
     """tight strip around the opaque pixels: k segments along y -> (y[k+1], xl, xr) in metres"""
     key = (name, k, ybase)
     if key in _strip: return _strip[key]
     if LAY[name]["win"] is None: raise KeyError(f"distance view {name} (run lod2.py, then atlas.py compose)")
+    tag = f"3|{name}|{k}|{ybase}|{thr}|{zlib.crc32((alpha(name) * 255).astype(np.uint8).tobytes())}|{zlib.crc32(json.dumps(LAY[name]['win']).encode())}"
+    if tag not in _disk: _disk[tag] = [q.tolist() for q in _fit(name, k, ybase, thr)]; _disk["_new"] = 1
+    _strip[key] = tuple(np.array(q) for q in _disk[tag]); return _strip[key]
+
+
+def _fit(name, k, ybase, thr):
     a = alpha(name) > thr; h, w = a.shape; l = LAY[name]; x0, y0, x1, y1 = l["win"]; rows = np.where(a.any(1))[0]; L = np.array([np.argmax(r) for r in a[rows]], float) - .7; R = np.array([w - np.argmax(r[::-1]) for r in a[rows]], float) + .7; yy = rows + .5; top, bot = rows[0] - .7, rows[-1] + 1.7
     if ybase is not None: bot = (y1 - ybase) / (y1 - y0) * h
-    keep = np.r_[True, (np.diff(L) != 0) | (np.diff(R) != 0)] if len(yy) > 160 else np.ones(len(yy), bool); yy, L, R = yy[keep], L[keep], R[keep]
+    g = max(1, len(yy) // 90)
+    if g > 1: q = [np.s_[i:i + g] for i in range(0, len(yy), g)]; yy, L, R = np.array([[yy[i][0], yy[i][-1]] for i in q]).ravel(), np.repeat([L[i].min() for i in q], 2), np.repeat([R[i].max() for i in q], 2)
     def solve(lv):
         n = len(lv); j = np.clip(np.searchsorted(lv, yy, side="right") - 1, 0, n - 2); t = (yy - lv[j]) / np.maximum(lv[j + 1] - lv[j], 1e-6); A = np.zeros((len(yy), n)); A[np.arange(len(yy)), j] = 1 - t; A[np.arange(len(yy)), j + 1] += t; wt = np.zeros(n); d = np.diff(lv); wt[:-1] += d / 2; wt[1:] += d / 2
         a_ = linprog(-wt - 1e-6, A_ub=A, b_ub=L, bounds=(-3, w + 3), method="highs"); b_ = linprog(wt + 1e-6, A_ub=-A, b_ub=-R, bounds=(-3, w + 3), method="highs"); return (np.inf, None) if a_.status or b_.status else (wt @ b_.x - wt @ a_.x, (a_.x, b_.x))
@@ -43,7 +60,7 @@ def outline(name, k, ybase=None, thr=.30):
     for i in range(0 if k == 1 else 22 * (k - 1)):
         lv = best[2].copy(); q = rng.integers(1, k); lo, hi = lv[q - 1], lv[q + 1]; m = .12 * (hi - lo); lv[q] = rng.uniform(lo + m, hi - m) if i % 2 else np.clip(lv[q] + rng.normal() * .12 * (hi - lo), lo + m, hi - m); c = solve(lv)
         if c[0] < best[0]: best = (*c, lv)
-    xl, xr = best[1]; xl, xr = np.minimum(xl, xr - .5), xr; f = lambda q: x0 + q / w * (x1 - x0); r = (y1 - best[2] / h * (y1 - y0), f(xl), f(xr)); _strip[key] = tuple(q[::-1].copy() for q in r); return _strip[key]
+    xl, xr = best[1]; xl, xr = np.minimum(xl, xr - .5), xr; f = lambda q: x0 + q / w * (x1 - x0); r = (y1 - best[2] / h * (y1 - y0), f(xl), f(xr)); return tuple(q[::-1].copy() for q in r)
 
 
 def opaque(name, k, ybase=None):

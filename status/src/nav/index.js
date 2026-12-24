@@ -10,8 +10,10 @@
 //   compass (bearing of the picture centre, deg) fov (vertical deg) mode  moving  pick(clientX, clientY) → {level, office, point}|null  project([x,y,z]) → {x, y, depth, on}
 //   shift {enabled, strength 0..1, amount, x, y}   setInsets({left,right,top,bottom})   autoRotate (bool)   pointerLock(on)   reducedMotion (bool|null = system)
 // Events (ctx.events): hover, select {level, office, point}|nulls · open {office, level, handled} double click, set handled to take over
-//   door {level, id, open, kind} · elevator {level, id, near, levels, handled} set handled to show your own floor list, then call takeElevator · place {level, office, room}
+//   door {level, id, open, kind} · elevator {level, id, near, levels, handled} set handled to show your own floor list, then call takeElevator; with `ride` = target storey
+//   when a ride starts · place {level, office, room}
 //   tour {state: step|play|pause|stop|end, id, index, count, title_*, caption_*, dur} · flight {state: start|end|stop, mode, level, office, dur}
+// Plans: `loadPlan(load, level, src)` in plan.js merges common.json, its differences and Lxx.json exactly like plantools.load_level() (test/plan.mjs).
 // For the renderer: camera.userData.lensShift and rig.js. For the world: building.levelOffset(levelId) → metres (explode), 'door' events, far.height(x, y).
 import { clamp, D2R, dirOf, EL, R2D, smooth, Spr, spring, viewOf, wrap } from './math.js';
 import { EYE, World } from './world.js';
@@ -54,15 +56,24 @@ export async function create(ctx) {
   function depart() { // planned in the next frame, so that only the last of several requests costs anything
     const w = want, need = [inside(), world.inside(w.to.x, w.to.y, w.to.z)].filter(d => d && !world.lv[d.id]); if (need.length) { w.levels ||= Promise.all(need.map(d => world.level(d.id))); if (!w.failed) { w.levels.catch(() => { w.failed = true; }); return; } } want = null; const { to, o } = w;
     if (near3(view, to, .02) && Math.abs(wrap(to.az - view.az)) < 2e-3 && Math.abs(to.el - view.el) < 2e-3 && Math.abs(to.fov - view.fov) < .1) { Object.assign(view, to); setLens(o.lens || AUTO); o.mid?.(); o.arrive?.(); w.done(true); return; }
-    const from = { ...view, focus: ctl === orbit && !player.on ? orbit.target : null }, plan = o.cut || still() || exploded() > .02 && inside(to) ? null : planner.plan(from, { ...to }, { open: cut(), dur: o.dur || 0, top: cut() || exploded() ? env.top() : null });
+    const from = { ...view, focus: ctl === orbit && !player.on ? orbit.target : null }, plan = o.cut || still() || exploded() > .02 && inside(to) || walled() ? null : planner.plan(from, { ...to }, { open: cut(), dur: o.dur || 0, top: cut() || exploded() ? env.top() : null });
     if (!plan) { jump(w); return; } const c = {}; for (const [k, m] of Object.entries(CARRY)) c[k] = !plan.inA && !plan.indoor ? clamp(vel[k], -m, m) : 0; // leaving while still moving: the old motion dies away instead of stopping dead
-    rig.lens = { a: rig.lensNow, b: o.lens || AUTO, s: 0 }; lensS.x = lensS.g = 0; trip = { flight: new Flight(plan), to, o, done: w.done, carry: c, t: 0 }; emit('flight', { state: 'start', mode, level: store.get('level'), office: store.get('office'), dur: plan.dur });
+    rig.lens = { a: rig.lensNow, b: o.lens || AUTO, s: 0 }; lensS.x = lensS.g = 0; const flight = new Flight(plan); trip = { flight, to, o, done: w.done, carry: tame(c, flight), t: 0 }; emit('flight', { state: 'start', mode, level: store.get('level'), office: store.get('office'), dur: plan.dur });
+  }
+  /** the camera hangs in a storey that closed around it (it was above an open floor, or between exploded ones): no way out but a crossfade */
+  function walled() { const d = inside(), L = d && world.lv[d.id], z = d ? view.z - d.ffl : 0, e = .05, at = ['wall', 'solid']; return !!L && d.id !== 'L11' && (z < 1 || z > world.ceil || L.blocked(view.x - e, view.y, view.x + e, view.y, at, true) || L.blocked(view.x, view.y - e, view.x, view.y + e, at, true)); }
+  /** the rest of the old motion at time t of a new flight, of which the part `left` is still to come */
+  const push = (c, t, left, v) => { const k = t * Math.exp(-t / .38) * left; for (const q in c) v[q] += c[q] * k; v.el = clamp(v.el, -EL, EL); return v; };
+  /** … as far as there is room for it: never under the street nor into the building */
+  function tame(c, f) {
+    const room = v => Math.min(world.sdHull(v.x, v.y, v.z, env.top()), v.z - world.ground(v.x, v.y)), q = {}; if (!Object.values(c).some(Boolean)) return c;
+    for (let n = 0; n < 7; n++) { let free = true; for (let t = .08; t < Math.min(3, f.dur) && free; t += .08) { const m = room(f.ahead(t, q)); free = room(push(c, t, 1 - t / f.dur, { ...q })) > Math.min(m, 1.6) - .05; } if (free) return c; for (const k in c) c[k] *= .6; } for (const k in c) c[k] = 0; return c;
   }
   /** behind a short dark veil: when there is no sensible way, or the visitor prefers less motion */
   async function jump(w) { const { to, o } = w, my = ++seq; riding = true; await overlay.veil(true, 240); if (my !== seq || dead) { riding = false; overlay.veil(false, 200); w.done(false); return; } Object.assign(view, to); setLens(o.lens || AUTO); for (const k in vel) vel[k] = 0; ctx.pipeline?.history?.reset?.(); o.mid?.(); o.arrive?.(); riding = false; await settled(1500); overlay.veil(false, 420); w.done(true); }
   const settled = async max => { const t = performance.now(); await new Promise(r => setTimeout(r, 90)); while (ctx.assets?.pending > 0 && performance.now() - t < max) await new Promise(r => setTimeout(r, 60)); };
   function fly(dt) {
-    const t = trip, f = t.flight, end = f.step(dt, view); t.t += dt; const p = f.t / f.dur, k = t.t * Math.exp(-t.t / .38) * (1 - p); for (const q in t.carry) view[q] += t.carry[q] * k; view.focus = null; lensS.x = lensS.g = smooth(.08, .94, p); t.o.tick?.(p); passDoors();
+    const t = trip, f = t.flight, end = f.step(dt, view); t.t += dt; const p = f.t / f.dur; push(t.carry, t.t, 1 - p, view); view.focus = null; lensS.x = lensS.g = smooth(.08, .94, p); t.o.tick?.(p); passDoors();
     if (end) { trip = null; Object.assign(view, t.to); setLens(t.o.lens || AUTO); t.o.arrive?.(); emit('flight', { state: 'end', mode, level: store.get('level'), office: store.get('office') }); t.done(true); }
   }
   /** doors on the way of a flight or a tour, seen from outside too */
@@ -88,13 +99,13 @@ export async function create(ctx) {
   /** load a storey for a visit: the way back is noted and the camera stays put meanwhile */
   async function prepare(id) { if (mode === 'orbit' && !player.on) remember(); const my = ++seq; hold++; try { const L = await world.level(id); return my === seq || det ? L : null; } finally { hold--; recentre = 0; } }
   const remember = () => { if (!inside()) saved = { view: { ...view, focus: orbit.target }, lens: rig.lensNow, cut: cut() }; };
-  /** distance from `c` at which all points are in the free part of the picture */
-  function fit(c, az, el, fov, pts, pad = 1.06) { const [tx, ty] = rig.half(fov), f = dirOf({ az, el }), r = [Math.sin(az), -Math.cos(az), 0], u = [-Math.cos(az) * Math.sin(el), -Math.sin(az) * Math.sin(el), Math.cos(el)]; let D = 20; for (const p of pts) { const v = [p[0] - c[0], p[1] - c[1], p[2] - c[2]], q = e => v[0] * e[0] + v[1] * e[1] + v[2] * e[2]; D = Math.max(D, Math.abs(q(r)) * pad / tx - q(f), Math.abs(q(u)) * pad / ty - q(f)); } return D; }
+  /** distance from `c` at which all points are in the free part of the picture, whatever the lens does there */
+  function fit(c, az, el, fov, pts, pad = 1.06) { const n = dirOf({ az, el }), far = D => { const v = { x: c[0] - n[0] * D, y: c[1] - n[1] * D, z: c[2] - n[2] * D, az, el, fov }, q = rig.preview(v, v.z - world.ground(v.x, v.y)); let m = 0; for (const p of pts) m = Math.max(m, q(p)); return m * pad; }; let a = 20, b = 460; if (far(a) <= 1) return a; for (let k = 0; k < 22; k++) { const m = (a + b) / 2; if (far(m) > 1) a = m; else b = m; } return b; }
   /** the standard view of a storey whose upper floors are hidden */
   function floorView(id) { const d = world.byId[id], c = [world.home[0], world.home[1], d.ffl + offset(id) + .5], az = 74 * D2R, el = -46 * D2R, fov = 36, D = fit(c, az, el, fov, world.hull.flatMap(p => [[...p, c[2] - .5], [...p, c[2] - .5 + world.ceil]])), f = dirOf({ az, el }); return { x: c[0] - f[0] * D, y: c[1] - f[1] * D, z: c[2] - f[2] * D, az, el, fov, focus: c }; }
   /** gently turn to what is open now: one floor, the exploded building, or all of it */
   function gather() {
-    const c = orbit.focus(), S = orbit.s; if (exploded() > .02) { const el = Math.min(S.el.g, -13 * D2R), D = fit(c, S.az.g, el, S.fov.g, world.hull.flatMap(p => [[...p, 0], [...p, world.top + offset('L11')]])); orbit.recentre(c, { tilt: el, fit: [D, Math.max(D, 300)] }); }
+    release(); const c = orbit.focus(), S = orbit.s; if (exploded() > .02) { const el = Math.min(S.el.g, -13 * D2R), D = fit(c, S.az.g, el, S.fov.g, world.hull.flatMap(p => [[...p, 0], [...p, world.top + offset('L11')]])); orbit.recentre(c, { tilt: el, fit: [D, Math.max(D, 300)] }); }
     else if (cut()) orbit.recentre(c, { tilt: -34 * D2R, fit: [38, 120] }); else orbit.recentre(c);
   }
   /** the whole model in the picture, from the same side */
@@ -179,7 +190,7 @@ export async function create(ctx) {
     if (dead || !ctl) return; if (det) { apply(0); return; } dt = Math.min(dt, .1); const ax = input.axes(), move = ax.ax || ax.ay || ax.wx || ax.wy || ax.q || ax.z; if (move && idle()) release(); if (want && !riding) depart();
     if (riding) { if (ctl === walk && !trip) walk.update(dt, { ax: 0, ay: 0, wx: 0, wy: 0, q: 0, z: 0, run: 0 }, view); } else if (trip) fly(dt); else if (player.on) { player.update(dt); passDoors(); }
     else if (ctl === orbit) { if (move) orbit.keys(ax, dt); if (recentre && !hold && !--recentre) gather(); orbit.spin(spinning && !still() && input.idle > 12 && !input.busy ? 3 * D2R : 0); orbit.update(dt, view); }
-    else ctl.update(dt, ax, view); if (mode === 'walk' && ctl === walk && walk.walker && !trip) stairs(); apply(dt); hover(); if ((beat += dt) > .15) { beat = 0; where(); }
+    else ctl.update(dt, ax, view); if (mode === 'walk' && ctl === walk && walk.walker && !trip) stairs(); apply(dt); hover(); if (!det && !trip && !player.on && (mode === 'walk' || mode === 'office')) world.lv[ctl === walk ? walk.level?.id : inside()?.id]?.warm(1); if ((beat += dt) > .15) { beat = 0; where(); }
   }
   /** the storeys above and below are needed as soon as somebody steps on the stairs */
   function stairs() { const W = walk.walker, L = W.L; if (L.stairs.length && L.stairs.some(s => s.ok && Math.hypot(s.poly[0][0] - W.x, s.poly[0][1] - W.y) < 9)) { const i = index[L.id]; for (const k of [i - 1, i + 1]) if (world.defs[k] && !world.lv[world.defs[k].id]) world.level(world.defs[k].id); } }

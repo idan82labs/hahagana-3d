@@ -3,15 +3,13 @@
 //! Nearby triangles are sampled by solid angle (Peters 2021), distant ones by area.
 use crate::math::*;
 use crate::scene::Scene;
-use crate::simd::{F32x4, F32x8, Lanes};
+use crate::simd::Lanes;
 use std::f32::consts::{PI, TAU};
 
 #[cfg(target_feature = "avx2")]
-type V = F32x8;
+type V = crate::simd::F32x8;
 #[cfg(not(target_feature = "avx2"))]
-type V = F32x4;
-#[allow(dead_code)]
-type Unused = (F32x4, F32x8);
+type V = crate::simd::F32x4;
 const N: usize = V::N;
 const BITS: u32 = N.trailing_zeros();
 

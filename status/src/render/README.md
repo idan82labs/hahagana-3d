@@ -74,3 +74,18 @@ Optional fields of a material beyond CONTRACT 3.5 (defaults are derived from id,
 **Baked light** (`mat_bake.js`): `assets/bake/manifest.json`, schema `status-bake/1`, is described at the top of that file. Lightmap values are `(texel / 255)² × scale`; the volume holds 15 transfer channels per probe. Without the file the analytic light is used.
 
 Checks: `test/mat/check.html?test=furnace|sweep|transfer`, scenes: `test/mat/index.html?scene=swatches|lookdev|office|street|lineup|stress|glb` (`node src/render/test/mat/batch.mjs jobs.json`).
+
+## Ray tracing (Rust engine on the GPU: `../rt/trace.glsl.js`, `../rt/index.js`)
+**In a shader**: `import { RT, rtUniforms } from '../rt/trace.glsl.js'`, fragment shader = `${COMMON}${RT}` + your code, `uniforms: { ...G, ...rtUniforms, … }` (by reference). `RT` brings `SKY`, `SKY_HD` and `SHADOWS` along; all are include-guarded, so pasting them again does no harm. It works from the first frame: no scene yet = miss = environment.
+
+| function | |
+|---|---|
+| `vec3 rtReflect(vec3 ro, vec3 rd, out float dist)` | what a mirror at `ro` sees in direction `rd`: trace + shade, on a miss sky, clouds and far view (`skyRadianceHD`). Kilonits. `dist` = metres to the reflected surface, `RT_FAR` (1e5) for the sky – use it to reproject the virtual image |
+| `bool rtTrace(vec3 ro, vec3 rd, float tmax, out RtHit h)` | nearest surface; `h.t`, `h.n` (unit normal, faces the ray), `h.tint`, `h.ao`, `h.uv`, `h.mat` (row of the material table), `h.office` |
+| `vec3 rtShade(RtHit h, vec3 ro, vec3 rd)` | radiance arriving at `ro` from the hit, haze between hit and `ro` included; the haze between camera and glass is yours (`applyAerial(color, vWorld)`) |
+| `bool rtOccluded(vec3 ro, vec3 rd, float tmax)` | anything opaque in between (glass does not count) |
+
+- World space, `rd` normalised. Start 1–2 cm in front of the surface on the side the ray leaves to: `ro = p + n * .02`. Solid proxies are seen from outside only, a start point slightly inside a hull is harmless.
+- Samplers: 2 of its own (`uRtTex` RGBA32UI, `uRtGround`) + `uMatTex uEnv uAerialTex uShadowTex uSkyLut uSkyPano` = 8 of the 16 units WebGL2 guarantees. `uShadowAux uBlueNoise` are only used when you call `sunShadow()` yourself.
+- One call = one traversal (~60 texel fetches). Call it once per pixel and only where the reflectance matters, e.g. `if (F > .015)`. No derivatives inside, so it may sit in any branch.
+- Hits are shaded with average colours, sun + cascades, sky, lamps and emission; glass and metal seen in the reflection show the environment, no further rays.

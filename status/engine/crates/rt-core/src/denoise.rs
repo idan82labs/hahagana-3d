@@ -101,7 +101,7 @@ fn filter(w: usize, h: usize, data: &[Vec3], guide: &[Vec3], var: &[f32], floor:
         let mut acc = vec![[0f32; 4]; rows.len()];
         for dy in -r..=r {
             for dx in -r..=r {
-                let (x0, x1) = (0.max(-dx) as usize, (w as isize).min(w as isize - dx) as usize);
+                let (x0, x1) = (0.max(-dx) as usize, (w as isize - dx).clamp(0, w as isize) as usize);
                 if x0 >= x1 {
                     continue;
                 }
@@ -276,5 +276,13 @@ mod tests {
         let wild: Vec<Vec3> = a.iter().zip(&ok).map(|(c, &k)| if k { *c } else { Vec3::splat(1000.0) }).collect();
         let o = denoise(w, h, [&wild, &wild], &var, &Guides { valid: Some(&ok), ..Default::default() }, &Settings::default());
         assert!((0..w * h).all(|i| if ok[i] { o[i].x < 8.0 } else { o[i] == wild[i] }));
+    }
+    #[test]
+    fn images_smaller_than_the_search_window() {
+        for (w, h) in [(1, 1), (3, 5), (5, 1), (2, 40), (40, 2)] {
+            let x = vec![vec3(1.0, 2.0, 3.0); w * h];
+            let o = denoise(w, h, [&x, &x], &vec![0.1; w * h], &Guides::default(), &Settings::default());
+            assert!(o.iter().all(|c| (*c - x[0]).length() < 1e-5), "{w} x {h}: {o:?}");
+        }
     }
 }

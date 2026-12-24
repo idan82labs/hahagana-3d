@@ -1,0 +1,16 @@
+[
+ {
+  "name": "Interior texture sets (books, boucle_cream, carpet_loop, ceiling_acoustic, ceiling_slab, ceiling_woodwool, concrete_polished, cork, door_wood, fabric_hopsack, fabric_melange, felt, leather, marble_white, mesh_knit, metal_brushed, microtex, paint_roller, porcelain_corridor, rope_beige, rug_beige, smudge, stone_beige, stone_beige_slabs, terrazzo, tile_wc_floor, tile_wc_wall, travertine, velvet, vinyl_light, wood_ash, wood_oak, wood_oak_floor, wood_slats, wood_slats_panel, wood_walnut, wood_walnut_floor)",
+  "author": "STATUS project",
+  "license": "own work",
+  "url": "pipeline/textures/int/",
+  "used_for": "all interior materials; generated height fields, fibres, grain and stones, no scans or photographs"
+ },
+ {
+  "name": "Basis Universal",
+  "author": "Binomial LLC",
+  "license": "Apache-2.0",
+  "url": "https://github.com/BinomialLLC/basis_universal",
+  "used_for": "encoder of the KTX2 texture files (build tool, not shipped)"
+ }
+]

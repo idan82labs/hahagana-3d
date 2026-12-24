@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Texture sets of the ground-floor shops: status/tools/heavy python3 status/pipeline/building/l00_textures.py [set ...]
+
+ bld_brick_tile   cream glazed 300 x 100 wall tiles in running bond (cafe)                       tile 1.2 m
+ bld_zellige      hand-cut glazed 100 x 100 tiles, neutral: the colour comes from the material   tile 1.2 m
+ bld_herringbone  oak boards 150 x 600 laid in herringbone, zigzag columns upright               tile 1.697 m
+Uses the authoring kit of the texture team (pipeline/textures/int/texkit.py); the boards are cut from the wood_oak set."""
+import sys
+from pathlib import Path
+import numpy as np, cv2
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "textures" / "int"))
+import texkit as T
+from texkit import W, blur, ao, hexlin, mix, noise, rng, sample, slopes, smooth, srgb2lin
+from sets_stone import _tiles, _reprint
+OAK = T.WORK                                                             # PNG masters of the interior sets
+T.WORK = T.SCRATCH / "building" / "l00" / "work"
+OUT = T.ROOT / "assets" / "tex"
+
+
+def bld_brick_tile(tile=1.2):
+    """glazed cream tiles with soft, uneven edges; the glaze pools at the rim and every tile sits at its own small angle"""
+    px = tile / W; c = lambda mm: tile / (mm * 1e-3); nu, nv = 4, 12; ids, lx, ly, _, (a, b) = _tiles(tile, nu, nv, "bt", .004, shift=.5); m = nu * nv; r = rng("bt")
+    wx, wy = noise("btx", 6, c(60), 1.2) * .0005, noise("bty", 6, c(60), 1.2) * .00045
+    dx = a / 2 - np.abs(lx + wx + r.normal(0, .0007, m)[ids]); dy = b / 2 - np.abs(ly + wy + r.normal(0, .0007, m)[ids]); q = .006                              # rounded corners
+    e = np.where((dx < q) & (dy < q), q - np.hypot(np.maximum(q - dx, 0), np.maximum(q - dy, 0)), np.minimum(dx, dy)) - .0016
+    face = smooth(-px * .6, px * .6, e); wv = _reprint(np.dstack([noise("bt1", 7, c(45), .8), noise("bt2", c(28), c(8), .7), noise("bt3", 5, c(30), 1.3)]), ids, m, "bt")
+    pil = .0016 * (1 - np.exp(-np.maximum(e, 0) / .0030)); H = wv[..., 0] * 9e-5 + wv[..., 1] * 1.1e-5 + pil; rim = np.exp(-np.maximum(e, 0) / .0034)
+    tone = r.normal(0, .035, m)[ids] - .06 * rim + .020 * wv[..., 2] + .012 * wv[..., 0]; warm = r.normal(0, 1, m)[ids] * .010 + .030 * rim
+    alb = hexlin("#ece2cf") * np.exp(tone[..., None] * np.array([.92, 1, 1.15], np.float32) + warm[..., None] * np.array([.5, -.2, -1.6], np.float32))
+    g = noise("btg", c(7), c(2), .4); alb = mix(hexlin("#cbbfa9") * (1 + .05 * g + .05 * noise("btg2", 3, 20, 1.2))[..., None], alb, face[..., None])
+    tx, ty = r.normal(0, .012, m), r.normal(0, .010, m); bow = r.normal(.010, .010, m); H = mix(-.0008 + g * 4e-5, H, face); sx, sy = slopes(H, px)
+    sx = sx + (tx[ids] - bow[ids] * lx / .15) * face; sy = sy + ty[ids] * face; occ = ao(H, px, .010, 10, 10, .9)
+    T.pack("bld_brick_tile", alb, mix(.88, .24 + .02 * wv[..., 1] + .05 * rim, face), H, slope=(sx, sy), occ=occ, tile=tile, alb_uastc=False, out=OUT / "bld_brick_tile", note="running bond 300 x 100")
+
+
+def bld_zellige(tile=1.2):
+    """100 x 100 hand-cut glazed tiles: chipped edges, strong tilt from tile to tile, glaze thin on the arris; grey values only"""
+    px = tile / W; c = lambda mm: tile / (mm * 1e-3); nu = 12; ids, lx, ly, _, (a, b) = _tiles(tile, nu, nu, "ze", .002); m = nu * nu; r = rng("ze")
+    rag = noise("zer", c(14), c(3), .9) * .0004; dx = a / 2 - np.abs(lx + noise("zex", 8, c(50), 1.2) * .0008 + r.normal(0, .0007, m)[ids]); dy = b / 2 - np.abs(ly + noise("zey", 8, c(50), 1.2) * .0008 + r.normal(0, .0007, m)[ids]); e = np.minimum(dx, dy) - .0010 + rag
+    chip = smooth(1.9, 2.6, noise("zec", c(26), c(7), .6)) * np.exp(-np.maximum(e, 0) / .006); face = smooth(-px * .6, px * .6, e - chip * .0022)
+    wv = _reprint(np.dstack([noise("ze1", 9, c(35), .9), noise("ze2", c(20), c(6), .5), noise("ze3", 5, c(22), 1.2)]), ids, m, "ze"); rim = np.exp(-np.maximum(e, 0) / .0026)
+    H = wv[..., 0] * 1.9e-4 + wv[..., 1] * 1.4e-5 + .0011 * (1 - np.exp(-np.maximum(e, 0) / .0024)); tone = r.normal(0, .115, m)[ids] + .055 * wv[..., 2] - .05 * wv[..., 0] + .16 * rim
+    alb = np.repeat((.62 * np.exp(tone))[..., None], 3, -1).astype(np.float32); alb = mix(np.full(3, .50, np.float32) * (1 + .05 * noise("zeg", c(8), c(2), .4))[..., None], alb, face[..., None])
+    tx, ty = r.normal(0, .026, m), r.normal(0, .024, m); H = mix(-.0006, H, face); sx, sy = slopes(H, px); sx = sx + tx[ids] * face; sy = sy + ty[ids] * face; occ = ao(H, px, .006, 10, 10, .8)
+    T.pack("bld_zellige", alb, mix(.9, .17 + .02 * wv[..., 1] + .10 * rim, face), H, slope=(sx, sy), occ=occ, tile=tile, mono=True, out=OUT / "bld_zellige", note="100 x 100, neutral")
+
+
+def bld_herringbone(tile=2 * .6 * 2 ** .5, w=.15, L=.6):
+    """boards w x L under 45 degrees; period sqrt(2) w across, sqrt(2) L up"""
+    n = T.N * T.SS; px = tile / n; x, y = np.meshgrid((np.arange(n) + .5) * px, (n - np.arange(n) - .5) * px); s = 2 ** -.5; X, Y = (x - y) * s, (x + y) * s                    # board frame, X and Y along the two board directions
+    k = np.floor(Y / w); X1 = X - k * w; t = np.mod(X1, 2 * L); horiz = t < L; u = np.where(horiz, t, 0)
+    kx = np.floor(X / w); Y1 = Y - kx * w                                                                                                     # upright boards fill the rest: column kx, each starts one board width above the lying one
+    v0 = np.mod(Y1 - w + 1e-9, 2 * L); a = np.where(horiz, u, v0); b = np.where(horiz, Y - k * w, X - kx * w)                                  # position along and across the board; its centre, wrapped to one tile, is the seamless id
+    cx = np.where(horiz, X - a + L / 2, X - b + w / 2); cy = np.where(horiz, Y - b + w / 2, Y - a + L / 2); mu, mv = np.mod((cx + cy) * s + 1e-4, tile), np.mod((cy - cx) * s + 1e-4, tile)
+    ids = (np.rint(mu / (w * s)).astype(int) * 97 + np.rint(mv / (w * s)).astype(int) * 3 + horiz) % 4096; uq, ids = np.unique(ids, return_inverse=True); ids = ids.reshape(n, n); m = len(uq); r = rng("hb")
+    load = lambda q: cv2.imread(str(OAK / f"wood_oak_{q}.png"), cv2.IMREAD_COLOR)[..., ::-1].astype(np.float32) / 255
+    A, R = load("albedo"), load("arh")[..., 1]; S = A.shape[0] / 1.2; off = r.random((m, 2)) * A.shape[0]; fl = np.where(r.random(m) < .5, -1., 1.)
+    gx, gy = b * S * fl[ids] + off[ids, 0], a * S + off[ids, 1]                                                                                                              # grain runs along v in the source
+    alb = srgb2lin(sample(A, gx, gy)); alb = alb / alb.mean() * hexlin("#c19a6b"); rgh = sample(R, gx, gy); e = np.minimum(np.minimum(a, L - a), np.minimum(b, w - b)); gap = smooth(.0004, .0011, e)
+    tone = r.normal(0, .115, m)[ids]; red = r.normal(0, .035, m)[ids]; alb = alb * np.exp(tone[..., None] + red[..., None] * np.array([1, .1, -1.2], np.float32)) * (.30 + .70 * gap)[..., None]
+    H = -.0012 * np.exp(-np.maximum(e - .0004, 0) / .0009) + r.normal(0, .00012, m)[ids] - 4e-5 * (rgh - rgh.mean()) / (rgh.std() + 1e-6); occ = ao(H, px, .006, 8, 8, .8)
+    T.pack("bld_herringbone", alb, np.clip(.46 * rgh / rgh.mean(), .3, .75) + .3 * (1 - gap), H, occ=occ, tile=tile, mono=False, alb_uastc=False, out=OUT / "bld_herringbone", note="150 x 600 boards at 45 degrees")
+    return ids, horiz
+
+
+if __name__ == "__main__":
+    for q in sys.argv[1:] or ("bld_brick_tile", "bld_zellige", "bld_herringbone"): globals()[q]()

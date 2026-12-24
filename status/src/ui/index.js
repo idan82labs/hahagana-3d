@@ -16,9 +16,9 @@ import { officeCard } from './office.js';
 import { timeDock, compass } from './time.js';
 import { viewsPanel } from './views.js';
 import { sectionPanel, qualityPanel, photoPanel, sharePanel, placePanel, morePanel } from './tools.js';
-import { helpSheet, aboutSheet } from './sheets.js';
+import { helpSheet, aboutSheet, pictureSheet } from './sheets.js';
 
-const TOOLS = { views: viewsPanel, section: sectionPanel, photo: photoPanel, share: sharePanel, place: placePanel, quality: qualityPanel, more: morePanel };
+const TOOLS = { views: viewsPanel, section: sectionPanel, photo: photoPanel, share: sharePanel, place: placePanel, quality: qualityPanel, more: morePanel }, SHEETS = { help: helpSheet, about: aboutSheet, picture: pictureSheet };
 const IDLE = 6000, IDLE_INSIDE = 3500;
 const formOf = (w, h) => (w < 900 && h >= w ? 'port' : h < 560 ? 'land' : 'desk');
 const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
@@ -32,7 +32,7 @@ function createClock(app) {
 export async function create(ctx) {
   const root = document.getElementById('ui'), { store } = ctx; setLang(store.get('lang'));
   const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false });
-  ui.merge = ui.merge.bind(ui); const app = { ctx, store, data, ui, dir: dirName, touch: () => matchMedia('(pointer: coarse)').matches };
+  ui.merge = ui.merge.bind(ui); const app = { ctx, store, data, ui, fitFov, dir: dirName, touch: () => matchMedia('(pointer: coarse)').matches };
   app.clock = createClock(app); app.cam = createCamera(app); app.act = createActions(app); const { act } = app, S = scope(); let part = null, dial = null, mode = null, seen = {};
   const guard = (name, f) => { try { return f(); } catch (e) { ctx.report?.(`ui.${name}`, e); return h('p.empty', null, name); } };
   restore(app); { const o = data.byId.get(store.get('office')); if (o && store.get('level') !== o.level) store.set({ level: o.level }); } if (store.get('level') && !act.inside()) ui.set({ start: true, ...(ui.get('form') !== 'desk' ? { tab: 'floors' } : {}) });
@@ -123,7 +123,7 @@ export async function create(ctx) {
   // --- full sheets (help, about)
   let untrap = null, M = null, back = null; function sheetSync() {
     const k = ui.get('sheet'); untrap?.(); untrap = null; M?.end(); M = null; stage.inert = !!k; if (!k) { modal.replaceChildren(); modal.classList.remove('on'); back?.focus?.({ preventScroll: true }); back = null; return; } M = S.child(); if (!modal.contains(document.activeElement)) back = document.activeElement;
-    const q = guard(k, () => (k === 'about' ? aboutSheet(app, M) : helpSheet(app, M))), card = h('div.modal-card', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'mt' }, h('header.mh', null, h('div', null, eyebrow(q.eb || ''), h('h2', { id: 'mt', tabindex: '-1' }, q.title || '')), iconBtn('close', t('close'), () => act.sheet(null), { 'data-k': 'mclose' })), h('div.mb', null, ...(q.body || [q])));
+    const q = guard(k, () => SHEETS[k](app, M)), card = h(`div.modal-card.m-${k}`, { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'mt' }, h('header.mh', null, h('div', null, eyebrow(q.eb || ''), h('h2', { id: 'mt', tabindex: '-1' }, q.title || '')), iconBtn('close', t('close'), () => act.sheet(null), { 'data-k': 'mclose' })), h('div.mb', null, ...(q.body || [q])));
     modal.replaceChildren(h('div.shade', { onclick: () => act.sheet(null) }), card); modal.classList.add('on'); untrap = trap(card); card.querySelector('h2').focus({ preventScroll: true });
   }
   S.on(ui, 'sheet', sheetSync);
@@ -174,6 +174,6 @@ export async function create(ctx) {
   let acc = 0, slow = 0, fresh = true; return {
     act, state: ui, toast: app.toast, link: () => buildLink(app), insets, fit: { encode: () => encodeFit(store.get('layouts'), store.get('palettes'), data), decode: s => decodeFit(s, data) },
     update(dt) { app.clock.update(dt); acc += dt; if (acc < .045) return; slow += acc; acc = 0; const b = app.cam.bearing(); dial?.update(b); mode?.look(b); mode?.tour?.(); if (slow > .4) { slow = 0; root.classList.toggle('busy', (ctx.assets?.pending || 0) > 0); const i = ctx.nav?.viewIndex; if (i >= 0 && store.get('mode') === 'office' && !ctx.nav.moving && i !== ui.get('viewIndex')) ui.set({ viewIndex: i }); } },
-    resize(w = innerWidth, h2 = innerHeight) { const f = formOf(w, h2); if (f !== ui.get('form')) ui.set({ form: f, ...(f === 'desk' ? { tab: null } : { end: null, big: false, tab: store.get('level') && ui.get('start') && !act.inside() ? 'floors' : null }) }); layout(); if (fresh) { fresh = false; settle(app, fitFov); } }, dispose() { S.end(); root.replaceChildren(); },
+    resize(w = innerWidth, h2 = innerHeight) { const f = formOf(w, h2); if (f !== ui.get('form')) ui.set({ form: f, ...(f === 'desk' ? { tab: null } : { end: null, big: false, tab: store.get('level') && ui.get('start') && !act.inside() ? 'floors' : null }) }); layout(); if (fresh) { fresh = false; settle(app); } }, dispose() { S.end(); root.replaceChildren(); },
   };
 }

@@ -1,5 +1,5 @@
-"""Picture sets of the lobby furniture team (drawn here, nothing photographic): chalk menus, paintings, printed matter -> assets/tex/lobby_{chalk,art,print}, and olive bark (lobby_bark).
-usage: status/tools/heavy python status/pipeline/furniture/furniture_lobby_textures.py [chalk art print bark] [--png]      (--png = only write the picture to the scratch folder)
+"""Picture sets of the lobby furniture team (drawn here, nothing photographic): chalk menus, paintings, printed matter -> assets/tex/lobby_{chalk,art,print}, olive bark (lobby_bark) and a dark brown marble (lobby_marble).
+usage: status/tools/heavy python status/pipeline/furniture/furniture_lobby_textures.py [chalk art print bark marble] [--png]      (--png = only write the picture to the scratch folder)
 Pictures are drawn at 2048 (row 0 = top) and reduced by pipeline/textures/encode.py. REGIONS gives the UV rectangles (u0, v0, u1, v1; v up) used by the models."""
 import math, os, subprocess, sys, tarfile
 from pathlib import Path
@@ -259,7 +259,27 @@ def bark(png):
     put("lobby_bark", A.astype(np.float32), nrm.astype(np.float32), cav.astype(np.float32), np.clip(.86 + .08 * (1 - H), 0, 1).astype(np.float32), H, .9, png)
 
 
+def marble(png):
+    """dark brown marble: warm mottled ground, brecciated patches, a net of fine light veins and some long diagonal ones (front of the page 12 desk), 1.5 m, seamless"""
+    from scipy.ndimage import gaussian_filter as gf; from scipy.spatial import cKDTree
+    n = 1024; r = np.random.default_rng(77); nz = lambda s: (lambda q: (q / q.std()).astype(np.float32))(gf(r.standard_normal((n, n)), s, mode="wrap")); Y, X = np.mgrid[0:n, 0:n] / n; st = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+    wx, wy = .020 * nz(80) + .008 * nz(26) + .0022 * nz(7), .020 * nz(80) + .008 * nz(26) + .0022 * nz(7)
+    def cells(k, seed, w=1.0):
+        g = np.random.default_rng(seed); P = np.zeros((0, 2))
+        for q in g.random((k * 9, 2)):                                                       # random centres, but never two close together
+            if len(P) < k and (not len(P) or np.linalg.norm((P - q + .5) % 1 - .5, axis=1).min() > .58 / math.sqrt(k)): P = np.concatenate([P, [q]])
+        k = len(P); d, i = cKDTree(P, boxsize=1).query(np.stack([((X + w * wx) % 1).ravel(), ((Y + w * wy) % 1).ravel()], 1), k=2); return ((d[:, 1] - d[:, 0]).reshape(n, n) * math.sqrt(k)).astype(np.float32), g.random(k)[i[:, 0]].reshape(n, n).astype(np.float32)
+    e1, c1 = cells(34, 3); e2, c2 = cells(210, 4); e3, c3 = cells(1300, 5, 1.3); low, mid, fine, grain = nz(120), nz(30), nz(6), nz(1.2)
+    line = lambda e, w: np.clip(1 - e / np.maximum(w, 1e-4), 0, 1) ** 1.4
+    v1 = line(e1, .013 + .020 * st(-.2, 1.8, nz(40))) * st(-.5, .7, nz(70)); v2 = line(e2, .026 + .036 * st(0, 2, nz(22))) * st(.35, 1.4, nz(46)); v3 = line(e3, .08) * st(.7, 1.8, nz(38)) * .55
+    def long(a, b, amp, wd, thr): p = (a * X + b * Y) * 2 * math.pi + amp * nz(75) + .16 * nz(18) + .05 * nz(6); g = np.hypot(np.roll(p, -1, 1) - p, np.roll(p, -1, 0) - p); g = np.where(g > 1, .02, g); return np.clip(1 - np.abs(np.sin(p)) / np.maximum(g, .004) / (wd * (1 + .6 * nz(30)).clip(.35, 2.4)), 0, 1) ** 1.2 * st(thr, thr + .9, nz(64))      # width in pixels
+    v4 = np.maximum(long(1, 1, .9, 1.9, -.1), long(2, -1, .8, 1.7, .3)); dark = line(e2, .06) * st(.2, 1.2, nz(50)) * .5
+    C = lambda h: lin(srgb(h)); t = np.clip(.45 + .07 * low + .09 * mid + .06 * fine + .13 * (c1 - .5) + .20 * (c2 - .5) + .13 * (c3 - .5), 0, 1)[..., None]; A = C("#2a1e16") * (1 - st(0, .5, t)) + C("#493729") * st(0, .5, t); u = st(.5, 1, t); A = A * (1 - u) + C("#6f5441") * u
+    A = A * (1 - .55 * dark[..., None]) * (1 + .035 * grain)[..., None]; V = np.clip(np.maximum.reduce([.55 * v1, .46 * v2, .32 * v3, .60 * v4]) * (1 + .15 * fine), 0, .85)[..., None]; A = np.clip(A * (1 - V) + C("#c8ab8b") * V, 0, 1); V = V[..., 0]
+    H = np.clip(.62 + .05 * mid - .30 * V - .18 * dark + .012 * fine, 0, 1).astype(np.float32); put("lobby_marble", A.astype(np.float32), normal_from(gf(H, .7, mode="wrap").astype(np.float32), 1.1).astype(np.float32), np.ones((n, n), np.float32), np.clip(.30 + .10 * V + .03 * mid + .02 * fine, .16, .6).astype(np.float32), H, .30, png)
+
+
 if __name__ == "__main__":
     a = [x for x in sys.argv[1:] if not x.startswith("-")]; png = "--png" in sys.argv
-    for n, f in (("chalk", chalk), ("art", art), ("print", printset), ("bark", bark)):
+    for n, f in (("chalk", chalk), ("art", art), ("print", printset), ("bark", bark), ("marble", marble)):
         if not a or n in a: f(png); print(n, "done", flush=True)

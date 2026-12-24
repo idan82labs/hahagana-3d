@@ -1,0 +1,164 @@
+[
+ {
+  "item": "Floor 1, printed office area 1276 m2",
+  "what_is_missing": "Page 17 labels only one of its two blue areas",
+  "what_we_assumed": "1276 m2 covers both: dark area L01-01 924 m2 + light area at the NW end L01-02 340 m2 = 1264 m2 by the brochure's own rule (-1.0 %); the dark area alone would be 28 % too small. They are kept as offices 1 and 2",
+  "confidence": 0.85
+ },
+ {
+  "item": "Floor 1, columns L01-col-15 ... L01-col-23",
+  "what_is_missing": "Page 17 omits nine columns that pages 18-21 show in the same grid",
+  "what_we_assumed": "They stand on floor 1 too, with the sizes of floors 2-3, and carry \"drawn\": false. One (L01-col-18) is visible at its place in the rear render, and four terrace screens end at the front faces of col-20 ... col-23",
+  "confidence": 0.88
+ },
+ {
+  "item": "Floors 6-10, all columns",
+  "what_is_missing": "Page 22 has no column layer (its corridor and cupboard walls have gaps where the columns stand)",
+  "what_we_assumed": "Columns of floor 5, same positions and sizes; partitions and desks of page 22 have to go around them",
+  "confidence": 0.9
+ },
+ {
+  "item": "Floors 6-10, state of the core",
+  "what_is_missing": "Page 22 shows an earlier state: other door positions, closed cupboards in the small core, flights of stairs A about 0.2 m narrower, stairs B without flights",
+  "what_we_assumed": "Walls and doors digitised as drawn (differences.L06, +-3 cm). Stairs keep the geometry of floors 2-5 because they run through all storeys, all five lifts are kept although two shafts carry no cross",
+  "confidence": 0.8
+ },
+ {
+  "item": "Floors 6-10, mullion grid of the main block",
+  "what_is_missing": "Page 22 draws the 34 mullions of SW_main 50 mm further SE than pages 17-21",
+  "what_we_assumed": "One grid for the whole height, that of pages 17-21",
+  "confidence": 0.9
+ },
+ {
+  "item": "Floors 6-10, frame of the balcony slot and its door",
+  "what_is_missing": "Page 22 omits the metal frame and draws the balcony door 1.285 m wide instead of 1.150 m",
+  "what_we_assumed": "Frame (\"drawn\": false) and door as on floors 2-5; the renders show the frame over the full height",
+  "confidence": 0.9
+ },
+ {
+  "item": "Floors 6-10, labels 34, 109 and 32 m2",
+  "what_is_missing": "Page 22 does not mark what the labels cover",
+  "what_we_assumed": "109 = lobbies, cupboards and stairs of the main core (109.0 drawn), 32 = lobbies and stairs of the small core (30.8 drawn). The shelter is the same room as on floors 2-5 (31.3 m2); its 34 m2 cannot be reproduced",
+  "confidence": 0.75
+ },
+ {
+  "item": "Grid of the main block in the renders",
+  "what_is_missing": "The architect's renders show the main-block mullions 0.53 m further SE than all plans",
+  "what_we_assumed": "The plans win",
+  "confidence": 0.85
+ },
+ {
+  "item": "Slab edge of the shared balconies",
+  "what_is_missing": "Plans draw the edge 75 mm behind the facade line, the renders show a white band 0.28 m in front of it",
+  "what_we_assumed": "Slab polygon as in the plans; the band is cladding and left to the building team",
+  "confidence": 0.7
+ },
+ {
+  "item": "North wall beside the assigned balcony",
+  "what_is_missing": "Pages 17-21 stop the wall at x 30.5 and draw a thin double line across the end of the balcony; page 22 continues with two piers and two open bays to x 34.6",
+  "what_we_assumed": "Screen of page 22 on every storey incl. floor 1 (facade run N_screen, walls *-N-screen): open bays 1.00 m wide with a glass guard, no second railing. The renders show it over the full height",
+  "confidence": 0.85
+ },
+ {
+  "item": "Stairs B, door to its lobby on floors 2, 3 and 5",
+  "what_is_missing": "The wall between stairs and lobby is drawn without a door",
+  "what_we_assumed": "Door B-d-stairs2 like the one page 22 draws in this wall (\"assumed\": true). Floor 4 has no such wall",
+  "confidence": 0.8
+ },
+ {
+  "item": "Stairs, risers per storey",
+  "what_is_missing": "No section is published; page 17 draws 24 risers in stairs A, pages 18-21 draw 23; stairs B always 22",
+  "what_we_assumed": "As drawn: 158, 165 and 173 mm with storeys of 3.80 m",
+  "confidence": 0.8
+ },
+ {
+  "item": "Stairs A, small rectangles without legend",
+  "what_is_missing": "Grey 0.16 x 0.60 m at (21.54-21.71, 22.17-22.77) on pages 19 and 21, empty 0.10 x 0.60 m at (21.95-22.05, 20.17-20.77) on page 19",
+  "what_we_assumed": "Left out",
+  "confidence": 0.6
+ },
+ {
+  "item": "Cupboard A-cupS-1, two black boxes",
+  "what_is_missing": "No legend",
+  "what_we_assumed": "Kept as symbols riser_box; they stand behind the cupboard doors",
+  "confidence": 0.6
+ },
+ {
+  "item": "Shelters, blue symbol at the entrance door",
+  "what_is_missing": "No legend, height not drawn",
+  "what_we_assumed": "Air pipe 200 mm with two 350 mm flanges through the wall (protective ventilation), symbols vent_sleeve",
+  "confidence": 0.7
+ },
+ {
+  "item": "Shelters, number of emergency toilets and furniture",
+  "what_is_missing": "Pages differ: two or one toilet per shelter, meeting table on floors 2, 3 and 5 only; page 22 draws neither",
+  "what_we_assumed": "As drawn on each floor",
+  "confidence": 0.9
+ },
+ {
+  "item": "Stairs, grilles at shafts S3 and S4",
+  "what_is_missing": "Symbol without legend, height not drawn",
+  "what_we_assumed": "Pressurisation grille 0.50 m wide, symbols air_grille",
+  "confidence": 0.7
+ },
+ {
+  "item": "Stairs, fields at the head of the flights",
+  "what_is_missing": "Symbol without legend",
+  "what_we_assumed": "Tactile warning strip 0.60 m deep, symbols tactile_strip",
+  "confidence": 0.85
+ },
+ {
+  "item": "Floor 1, two long narrow symbols in shelter A",
+  "what_is_missing": "Only page 17 has them, no legend",
+  "what_we_assumed": "Linear ceiling lights, symbols ceiling_batten",
+  "confidence": 0.6
+ },
+ {
+  "item": "Heights of doors, cubicles, cistern boxing",
+  "what_is_missing": "Plans have no heights",
+  "what_we_assumed": "Doors 2.05-2.30 m, glass doors 2.35, cubicle walls 2.05, cistern boxing 1.15, balustrades 1.10, in line with the furniture catalogue",
+  "confidence": 0.7
+ },
+ {
+  "item": "WC mirrors, hand dryers, basins",
+  "what_is_missing": "Mirrors are never drawn, hand dryers only on floor 1, basins not on page 22",
+  "what_we_assumed": "One mirror per basin, one dryer per room, basins of floors 6-10 like floors 2-5, all marked \"assumed\"",
+  "confidence": 0.75
+ },
+ {
+  "item": "Small toilet at stairs A (room A-swc)",
+  "what_is_missing": "No label",
+  "what_we_assumed": "Single toilet for everybody; kind wc_acc because the schema has no better one, but it is too small for a wheelchair",
+  "confidence": 0.7
+ },
+ {
+  "item": "Floor 1, screens across the terrace (L01-fin-*)",
+  "what_is_missing": "Height and material not drawn",
+  "what_we_assumed": "1.10 m like the balustrade",
+  "confidence": 0.5
+ },
+ {
+  "item": "Sill and head of the punched windows",
+  "what_is_missing": "Not in the plans",
+  "what_we_assumed": "Copied from levels.json when the plan files are built",
+  "confidence": 0.85
+ },
+ {
+  "item": "Depth of the window frames in the NE facade",
+  "what_is_missing": "Too small to read in the rasters",
+  "what_we_assumed": "Same section as the north windows of page 17: frame 125-275 mm behind the outer line",
+  "confidence": 0.8
+ },
+ {
+  "item": "Raster pages 18-21",
+  "what_is_missing": "The line work is stored in tiles, a few of them shifted (page 20: north wall of the small core 3.5 cm, east pier of the balcony slot 5 cm; page 21: 2.2 cm)",
+  "what_we_assumed": "Position of the other pages and of the vector page 17",
+  "confidence": 0.95
+ },
+ {
+  "item": "Floors 4 and 5, corridor wall at (23.8, 15.3)",
+  "what_is_missing": "A gap of 19 cm between core and corridor wall is drawn open; pages 18, 19 and 22 close it",
+  "what_we_assumed": "Closed (wall C-corr-S2)",
+  "confidence": 0.9
+ }
+]

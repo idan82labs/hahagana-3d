@@ -33,6 +33,7 @@ void main() {
   L += (alb / PI + D * G * Fr) * nl * sunE * sh * (fol > .5 ? 1. : clamp(nl + 2. * q.r * q.r - 1., 0., 1.));
   vec3 Rr = reflect(-Vw, N); float fe = .04 + (max(1. - ro, .04) - .04) * pow(1. - nv, 5.); L += irr(Rr) / PI * mix(1.4, .8, ro) * fe * ao; if (coat > 0.) L += irr(Rr) / PI * coat * (.04 + .96 * pow(1. - nv, 5.)) * ao;
   if (fol > .5) { float back = clamp(-NoL * .75 + .25, 0., 1.), fwd = pow(clamp(dot(Vw, -sunD), 0., 1.), 6.); vec3 tc = pow(max(alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55); L += tc * tr / PI * (sunE * sh * (back + fwd * .9) + irr(-N) * ao * .7); }
+  if (dbg > 6.5) { gl_FragColor = vec4(L, 1.); return; }
   if (dbg > 5.5) L = vec3(gl_FrontFacing ? .8 : .1, .3, .2); else if (dbg > 4.5) L = vec3(vWd, 0.); else if (dbg > 3.5) L = N * .5 + .5; else if (dbg > 2.5) L = vec3(vC.a * q.r); else if (dbg > 1.5) L = alb; else if (dbg > .5) L = vec3(1.) * (irr(N) * ao + nl * sunE * sh) / PI * .5;
   gl_FragColor = vec4(display(L * ev * gain), 1.);
 }`;
@@ -61,13 +62,18 @@ window.__scene = async cfg => {
   if (cfg.ground !== 0) { const z = cfg.groundZ ?? 0, R = cfg.groundR ?? 30, g = prep(new THREE.PlaneGeometry(R * 2, R * 2).rotateX(-Math.PI / 2)); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * R * 2, uv.getY(i) * R * 2); const m = new THREE.Mesh(g, await material(cfg.ground || 'mulch', cfg.atlas || 'png')); m.position.y = z - .001; holder.add(m); }
   for (const q of cfg.boxes || []) { const [x0, y0, z0, x1, y1, z1, mt] = q, g = prep(new THREE.BoxGeometry(x1 - x0, z1 - z0, y1 - y0)), m = new THREE.Mesh(g, await material(mt || 'planter_concrete', cfg.atlas || 'png')); m.position.set((x0 + x1) / 2, (z0 + z1) / 2, -(y0 + y1) / 2); holder.add(m); }
 };
-const rt = new THREE.WebGLRenderTarget(4096, 4096, { depthTexture: new THREE.DepthTexture(4096, 4096, THREE.UnsignedIntType) });
+const SM = +(new URLSearchParams(location.search).get('sm') || 4096), rt = new THREE.WebGLRenderTarget(SM, SM, { depthTexture: new THREE.DepthTexture(SM, SM, THREE.UnsignedIntType) }); U.texel.value = 1 / SM;
+const rm = new THREE.WebGLRenderTarget(256, 256, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
 window.__shot = c => {
   const dusk = c.time === 'dusk', indoor = c.time === 'indoor'; const sd = b3(c.sun || (dusk ? [-.55, -.8, .05] : indoor ? [-.5, -.7, .55] : [-.45, -.55, .75])).normalize(); U.sunD.value.copy(sd);
   if (dusk) { U.sunE.value.set(.35, .22, .14); U.skyU.value.set(.34, .42, .72).multiplyScalar(1.1); U.skyH.value.set(.8, .55, .45).multiplyScalar(.8); U.gnd.value.set(.16, .14, .13); } else if (indoor) { U.sunE.value.set(.9, .82, .7).multiplyScalar(1.2); U.skyU.value.set(1.3, 1.25, 1.15); U.skyH.value.set(1.1, 1.08, 1.05); U.gnd.value.set(.55, .5, .45); } else { U.sunE.value.set(6.4, 6.0, 5.3); U.skyU.value.set(1.0, 1.35, 1.95); U.skyH.value.set(1.35, 1.45, 1.6); U.gnd.value.set(1.0, .9, .72); }
   U.flipB.value = +(c.flip || 0); U.dbg.value = c.dbg || 0; U.shOn.value = c.shadow === 0 ? 0 : 1; const look = b3(c.look), eye = b3(c.cam), R = c.shR || 4;
   const sc = new THREE.OrthographicCamera(-R, R, R, -R, .1, 60); sc.position.copy(look).addScaledVector(sd, 30); sc.lookAt(look); sc.updateMatrixWorld(); sc.matrixWorldInverse.copy(sc.matrixWorld).invert(); U.sunVP.value.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse);
   const ms = []; S.traverse(o => { if (o.isMesh) { ms.push([o, o.material]); o.material = o.material.userData.sh || o.material; } if (o.isLineSegments) o.visible = false; }); U.tS.value = null; r.setPixelRatio(1); r.setRenderTarget(rt); r.setClearColor(0, 1); r.clear(); r.render(S, sc); r.setRenderTarget(null); for (const [o, m] of ms) o.material = m; S.traverse(o => { if (o.isLineSegments) o.visible = true; }); U.tS.value = rt.depthTexture;
+  if (c.mean) { // mean radiance and covered share of the picture (calibrate.py)
+    const q = new THREE.PerspectiveCamera(c.fov || 35, 1, .02, 500), a = new Float32Array(256 * 256 * 4), m = [0, 0, 0, 0]; q.position.copy(eye); q.lookAt(look); U.dbg.value = 7; r.setRenderTarget(rm); r.setClearColor(0, 0); r.clear(); r.render(S, q); r.readRenderTargetPixels(rm, 0, 0, 256, 256, a); r.setRenderTarget(null);
+    for (let i = 0; i < a.length; i++) m[i & 3] += a[i]; return m.slice(0, 3).map(v => v / Math.max(1, m[3])).concat(m[3] / 65536);
+  }
   r.setPixelRatio(c.ss || 2); r.setSize(W, H); const bg = new THREE.Color(c.bg || (dusk ? '#6f7f9c' : indoor ? '#cfcac2' : '#a9c3dd')); r.setClearColor(bg, 1); const cam = c.ortho ? new THREE.OrthographicCamera(-c.ortho / 2 * W / H, c.ortho / 2 * W / H, c.ortho / 2, -c.ortho / 2, .01, 500) : new THREE.PerspectiveCamera(c.fov || 35, W / H, .02, 500); cam.position.copy(eye); if (Math.hypot(eye.x - look.x, eye.z - look.z) < 1e-3) cam.up.set(0, 0, -1); cam.lookAt(look); U.ev.value = c.ev || (dusk ? 1.9 : indoor ? .85 : .66); U.look.value.set(...(dusk ? [1.2, 1.3, 0, 1.06] : [1.24, 1.2, 0, 1.05])); U.gain.value.set(...(dusk ? [1, .99, 1.03] : [1.03, 1, .955])); r.render(S, cam); r.render(S, cam); return { tris, miss: [...miss], calls: r.info.render.calls };
 };
 window.__READY = true;

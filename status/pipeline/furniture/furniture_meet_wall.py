@@ -25,7 +25,7 @@ def stand(o, y0=0.):
 def tv_wall(L):
     w, h, zc, y0, y1 = 1.650, .945, 1.500, -.030, .030; objs = []; r = .006
     if L == 2:
-        return [box("tv", (0, .006, zc - h / 2), (w, .046, h), "metal_black", 0), mesh("scr", [(w / 2 - .01, .0305, zc - h / 2 + .014), (-w / 2 + .01, .0305, zc - h / 2 + .014), (-w / 2 + .01, .0305, zc + h / 2 - .01), (w / 2 - .01, .0305, zc + h / 2 - .01)], [(0, 1, 2, 3)], "screen_off", angle=30), box("bar", (0, -.002, zc - h / 2 - .085), (.62, .055, .060), "plastic_black", 0)]
+        return [box("tv", (0, .0055, zc - h / 2), (w, .043, h), "metal_black", 0), mesh("scr", [(w / 2 - .01, .0305, zc - h / 2 + .014), (-w / 2 + .01, .0305, zc - h / 2 + .014), (-w / 2 + .01, .0305, zc + h / 2 - .01), (w / 2 - .01, .0305, zc + h / 2 - .01)], [(0, 1, 2, 3)], "screen_off", angle=30), box("bar", (0, -.002, zc - h / 2 - .085), (.62, .055, .060), "plastic_black", 0)]
     n = (4, 1)[L]; rim = rrect(w, h, r, n, 0, zc); zb = zc - h / 2
     # housing: slim front ring in dark bronze, body stepped back
     objs.append(vslab("housing", rrect(w, h, r, n, 0, zc), .0020, .0255, "metal_black", .0012 if L == 0 else 0)); objs.append(vslab("body", rrect(w * .62, h * .62, .02, n, 0, zc - .04), -.0200, .0025, "plastic_black", .004 if L == 0 else 0))
@@ -118,7 +118,7 @@ def rug_wave(x, y, seed): return .0012 * fbm(x, y, seed, 2, .9)
 @asset("rug_rect", note="low loop rug with a woven border tape; 12 mm thick; scale freely")
 def rug_rect(L):
     w, d, t = 2.40, 1.70, .012; b = .030
-    if L == 2: return [slab("tape", rrect(w, d, .012, 1), [(0, 0), (.004, .0104)], "fabric_b", angle=40), slab("rug", rrect(w - 2 * b, d - 2 * b, .002, 1), [(0, .009), (0, t)], "rug_beige", angle=40, bottom=False)]
+    if L == 2: return [slab("tape", rrect(w, d, .012, 1), [(0, 0), (.004, .0070)], "fabric_b", angle=40), slab("rug", rrect(w - 2 * b, d - 2 * b, .002, 1), [(0, .006), (0, t)], "rug_beige", angle=40, bottom=False)]
     objs = []; X, Y = w / 2 - b, d / 2 - b; F = [(-X, -.46, -Y, .18, .93), (-X, -.46, .18, Y, 1.03), (-.46, .60, -Y, Y, 1.), (.60, X, -Y, -.30, 1.03), (.60, X, -.30, Y, .88)]      # carved composition: five fields between grooves
     if L == 1: F = [(-X, X, -Y, Y, 1.)]
     for i, (x0, x1, y0, y1, k) in enumerate(F):

@@ -23,28 +23,28 @@ def paver_plaza():
 
 
 def paver_brick():
-    """20 x 10 cm red concrete pavers, 90 degree herringbone, sand joints"""
-    k = Kit("paver_brick", 1.6, 2048); i, u, v, d, H = k.herringbone(.1, .003); d, he = _edge(k, d, .0042, .0006, .003); top = smooth(0, .0015, d)
-    P = np.stack([hexlin(h) for h in ("#8f5044", "#7d443c", "#9c5a49", "#86504a", "#74423d", "#94584f")]); m = int(i.max()) + 1; pick = P[k.r.choice(6, m, p=[.3, .2, .14, .16, .1, .1])] * np.exp(k.r.normal(0, .06, (m, 1)))
+    """20 x 10 cm red concrete pavers in running bond (as in the entrance render), long side along v, faded by the sun, sand joints"""
+    k = Kit("paver_brick", 1.6, 2048); i, u, v, d = k.bond(.2, .1, .5, .0035, True); d, he = _edge(k, d, .0042, .0006, .003); top = smooth(0, .0015, d)
+    P = np.stack([hexlin(h) for h in ("#965f54", "#875248", "#a56e5e", "#8f5b55", "#7a4a44", "#9d675d")]); m = int(i.max()) + 1; pick = P[k.r.choice(6, m, p=[.3, .2, .14, .16, .1, .1])] * np.exp(k.r.normal(0, .06, (m, 1)))
     c = pick[i].astype(f32); cloud = k.shuffle(k.fbm(6, 80, 1.4), i); gi, gd, gp = k.grains(.0022); g = k.r.standard_normal(len(gp)).astype(f32)[gi]; fine = k.band(.0018, .5); pit = k.shuffle(k.pits(.011, .0005, .0014, .8), i)
     wear = smooth(-.3, 1.4, k.shuffle(k.fbm(4, 50, 1.3), i) + k.per(i, -.8, .8)) * smooth(.004, .012, d)
     c = c * np.exp(.07 * cloud + .075 * g + .05 * fine)[..., None]; stone = np.array([.30, .235, .20], f32) * np.exp(.22 * g)[..., None]; c = mix(c, stone, sat(wear * (.20 + .30 * smooth(.6, 1.8, g))))
     dust = smooth(-.2, 1.8, k.fbm(2, 60, 1.3)); c = mix(c, np.array([.30, .25, .205], f32), .14 * dust); c *= (1 - .45 * pit)[..., None]; rim = np.exp(-np.maximum(d, 0) / .005); c *= (1 - .22 * rim)[..., None]
     sand = np.array([.235, .19, .145], f32) * np.exp(.3 * k.band(.0022))[..., None] * (.75 + .3 * smooth(-1, 1, k.fbm(4, 40, 1.3)))[..., None]; c = mix(sand, c, top)
     h = he + top * (k.per(i, -.0007, .0007) + u * k.per(i, -.006, .006) + v * k.per(i, -.008, .008) + (.00013 * g + .0001 * fine) * (1.15 - .5 * wear) - .0011 * pit) + (1 - top) * (.0008 * k.band(.0025) + .0012 * k.band(.04))
-    r = mix(.95, .80 + .03 * fine + .03 * cloud - .07 * wear + .05 * dust, top); finish("paver_brick", c, r, h, normal=k.normal(h), ao=k.ao(h, .012))
+    r = mix(.95, .80 + .03 * fine + .03 * cloud - .07 * wear + .05 * dust, top); finish("paver_brick", c, r, h, normal=k.normal(h), ao=k.ao(h, .012), rdo=5)
 
 
 def paver_grey():
-    """20 x 10 cm grey pavers in stretcher bond, mixed batches, years of dust"""
-    k = Kit("paver_grey", 1.6, 2048); i, u, v, d = k.bond(.2, .1, .5, .003); d, he = _edge(k, d, .0045, .0006, .003); top = smooth(0, .0015, d); m = int(i.max()) + 1
+    """20 x 10 cm grey pavers, 90 degree herringbone (drive-over bond), mixed batches, years of dust"""
+    k = Kit("paver_grey", 1.6, 2048); i, u, v, d, H = k.herringbone(.1, .003); d, he = _edge(k, d, .0045, .0006, .003); top = smooth(0, .0015, d); m = int(i.max()) + 1
     P = np.stack([hexlin(h) for h in ("#9b978f", "#8d8a84", "#a6a198", "#838079", "#98928a")]); c = (P[k.r.choice(5, m, p=[.34, .24, .18, .12, .12])] * np.exp(k.r.normal(0, .05, (m, 1))))[i].astype(f32)
     cloud = k.shuffle(k.fbm(6, 80, 1.4), i); gi, gd, gp = k.grains(.0024); g = k.r.standard_normal(len(gp)).astype(f32)[gi]; fine = k.band(.0018, .5); pit = k.shuffle(k.pits(.011, .0005, .0015, .8), i); wear = smooth(-.4, 1.3, k.shuffle(k.fbm(4, 50, 1.3), i) + k.per(i, -.7, .7)) * smooth(.004, .012, d)
     c = c * np.exp(.065 * cloud + .07 * g + .05 * fine)[..., None]; c = mix(c, np.array([.33, .31, .27], f32) * np.exp(.35 * g)[..., None], sat(wear * (.2 + .32 * smooth(.6, 1.8, g)))); c *= (1 - .45 * pit)[..., None]
     dust = smooth(-.3, 1.8, k.fbm(2, 60, 1.3)); c = mix(c, np.array([.34, .295, .235], f32), .13 * dust); c *= (1 - .22 * np.exp(-np.maximum(d, 0) / .005))[..., None]; stain = smooth(1.0, 2.2, k.fbm(3, 60, 1.5)); c *= (1 - .16 * stain)[..., None]
     sand = np.array([.215, .185, .145], f32) * np.exp(.3 * k.band(.0022))[..., None]; c = mix(sand, c, top)
     h = he + top * (k.per(i, -.0007, .0007) + u * k.per(i, -.006, .006) + v * k.per(i, -.008, .008) + (.00013 * g + .0001 * fine) * (1.15 - .5 * wear) - .0011 * pit) + (1 - top) * (.0008 * k.band(.0025) + .0012 * k.band(.04))
-    r = mix(.95, .79 + .03 * fine + .03 * cloud - .07 * wear + .04 * dust, top); finish("paver_grey", c, r, h, normal=k.normal(h), ao=k.ao(h, .012))
+    r = mix(.95, .79 + .03 * fine + .03 * cloud - .07 * wear + .04 * dust, top); finish("paver_grey", c, r, h, normal=k.normal(h), ao=k.ao(h, .012), rdo=5)
 
 
 def _granite(k, sizes=(.0036, .0021, .0012)):
@@ -57,7 +57,7 @@ def _granite(k, sizes=(.0036, .0021, .0012)):
 def granite_flamed():
     """light grey granite, flamed: crystals popped, crisp but not sharp"""
     k = Kit("granite_flamed", .8, 2048); c, bi, t = _granite(k); cloud = k.fbm(3, 40, 1.3); c = c * np.exp(.05 * cloud + .05 * k.band(.0015))[..., None]; c = fit(c, np.array([.355, .35, .335], f32), .78)
-    h = .00026 * k.blur(t, .0004) + .00012 * k.band(.003, .6) + .00012 * k.band(.0012, .5) - .00012 * bi + .00014 * k.band(.012, .5); r = .66 + .1 * (t - .5) - .16 * bi + .03 * cloud; finish("granite_flamed", c, r, h, normal=k.normal(h), ao=k.ao(h, .004), r0=.65)
+    h = .00026 * k.blur(t, .0004) + .00012 * k.band(.003, .6) + .00012 * k.band(.0012, .5) - .00012 * bi + .00014 * k.band(.012, .5); r = .66 + .1 * (t - .5) - .16 * bi + .03 * cloud; finish("granite_flamed", c, r, h, normal=k.normal(h), ao=k.ao(h, .004), r0=.65, noisy=True, white=False)          # true colours: also used with other tints by the facade team
 
 
 def deck_porcelain():

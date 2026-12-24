@@ -1,4 +1,4 @@
-//! N-wide nodes, SoA triangle packs and the traversal kernels. Generic over the node width `N` and the pack width `W`; the crate picks 8/4 on AVX2 and 4/4 on WASM.
+//! N-wide nodes, SoA triangle packs and the traversal kernels. Generic over the node width `N` and the pack width `W`; the crate picks 8/8 on AVX2 and 4/4 on WASM.
 use super::build::{BuildCfg, Bvh2, PrimRef};
 use crate::math::{Aabb, Vec3};
 use crate::simd::Lanes;
@@ -182,7 +182,7 @@ impl Hit {
 /// The slab test is conservative (Ize 2013: far distances grown by a few ulp), so rays never slip between neighbouring boxes.
 #[inline(always)]
 pub(crate) unsafe fn walk<V: Lanes, const N: usize>(nodes: &[WideNode<N>], root: u32, r: &Prep, tmax: &mut f32, mut leaf: impl FnMut(u32, &mut f32) -> bool) -> bool {
-    debug_assert_eq!(V::N, N);
+    const { assert!(V::N == N, "SIMD width does not match the node width") };
     if root == EMPTY {
         return false;
     }
@@ -278,7 +278,7 @@ pub(crate) unsafe fn walk<V: Lanes, const N: usize>(nodes: &[WideNode<N>], root:
 /// Watertight test of one pack. `f(lane, t, u, v)` is called for hits with `tmin < t < tmax` and returns true to stop.
 #[inline(always)]
 unsafe fn test_pack<T: Lanes, const W: usize>(p: &TriPack<W>, r: &Prep, tmax: f32, mut f: impl FnMut(usize, f32, f32, f32) -> bool) -> bool {
-    debug_assert_eq!(T::N, W);
+    const { assert!(T::N == W, "SIMD width does not match the pack width") };
     let [kx, ky, kz] = r.k;
     let (ox, oy, oz) = (T::splat(r.org[kx]), T::splat(r.org[ky]), T::splat(r.org[kz]));
     let (sx, sy) = (T::splat(-r.s.x), T::splat(-r.s.y));
@@ -364,7 +364,7 @@ pub struct BlasCfg {
 }
 impl Default for BlasCfg {
     fn default() -> Self {
-        BlasCfg { split: 0.3, node_cost: 1.0 }
+        BlasCfg { split: 0.0, node_cost: 1.0 }
     }
 }
 

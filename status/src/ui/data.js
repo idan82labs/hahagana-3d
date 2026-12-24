@@ -11,13 +11,27 @@ const LIKE = { L03: 'L02', L05: 'L02' }; // floors 3 and 5 are printed with the 
 function bearingOf(v) { const a = +v.look_bearing_plan_deg, c = SIDE[v.side]; if (!Number.isFinite(a)) return c ?? 0; const b = mod(152.3 - a); return c !== undefined && apart(b, c) > 60 && apart(a, c) < 60 ? mod(a) : b; }
 const list = x => (Array.isArray(x) ? x : Array.isArray(x?.offices) ? x.offices : []);
 
+const PARTS = ['walls', 'solids', 'doors', 'facade', 'stairs', 'elevators', 'rooms', 'fixtures', 'symbols', 'dims'], idOf = k => (k === 'fixtures' || k === 'symbols' ? 'uid' : 'id');
+/** The complete plan of a floor: what floors 2–10 share (common.json) + the differences of this floor + its own file, which wins. Same result as
+ *  load_level() in pipeline/plan/plantools.py. `src` = floor whose plan is used (L06 for L07–L10). The files themselves stay untouched. */
+export function mergePlan(level, src, common, own) {
+  if (!common?.applies_to?.includes(level)) return own || null; const { differences, ...P } = common; for (const k of PARTS) if (P[k]) P[k] = [...P[k]];
+  for (const d of differences?.[src] || []) {
+    if (d.op === 'set') { P[d.key] = d.value; continue; } if (!d.op || !d.list) continue; const L = (P[d.list] ||= []), n = idOf(d.list), i = L.findIndex(e => e[n] === d.id);
+    L.splice(i < 0 ? L.length : i, i < 0 ? 0 : 1, ...(d.op === 'remove' ? [] : [{ [n]: d.id, ...d.value }]));
+  }
+  P.rooms = (P.rooms || []).map(r => (r.area_printed_by_level && src in r.area_printed_by_level ? { ...r, area_printed: r.area_printed_by_level[src] } : r)); const drop = own?.remove || [];
+  for (const k of PARTS) { const n = idOf(k), mine = own?.[k] || [], gone = new Set([...drop, ...mine.map(e => e[n]).filter(Boolean)]); if (P[k] || mine.length) P[k] = [...(P[k] || []).filter(e => !gone.has(e[n])), ...mine]; }
+  for (const k of Object.keys(own || {})) if (!PARTS.includes(k) && k !== 'remove') P[k] = own[k]; P.level = level; return P;
+}
+
 export async function createData(ctx) {
   const assets = ctx.assets, opt = (p, d = null) => assets.jsonOpt(p, d).catch(() => d); let fix = null, fixP = null;
   const fixture = () => (fixP ||= import('./test/fixture.js').then(m => (fix = { ...m.makeFixture() })).catch(e => { ctx.report?.('ui.fixture', e); return (fix = { offices: [], plans: {}, layouts: {}, palettes: {} }); }));
-  let raw = list(ctx.offices); const sample = !raw.length; if (sample) raw = (await fixture()).offices;
-  const levels = ctx.levels.levels, planId = Object.fromEntries(levels.map(l => [l.id, l.plan || l.id]));
+  const levels = ctx.levels.levels, sound = l => l.filter(o => o && typeof o.id === 'string' && levels.some(q => q.id === o.level)); let raw = sound(list(ctx.offices)); const sample = !raw.length; if (sample) raw = sound((await fixture()).offices);
+  const planId = Object.fromEntries(levels.map(l => [l.id, l.plan || l.id]));
 
-  const offices = raw.filter(o => o && o.id && o.level).map(o => {
+  const offices = raw.map(o => {
     const facades = (Array.isArray(o.facades) ? o.facades : [o.facades]).filter(Boolean), views = (o.views || []).map((v, i) => ({ ...v, i, bearing: bearingOf(v) }));
     const sides = [...new Set([...facades, ...views.map(v => v.side)])].filter(k => k in SIDE), no = String(o.no ?? o.id.split('-').slice(1).join('-'));
     return { ...o, no, facades, sides, views, area: Number.isFinite(+o.area) ? +o.area : null, poly: Array.isArray(o.poly) && o.poly.length > 2 ? o.poly : null };
@@ -30,7 +44,7 @@ export async function createData(ctx) {
   // --- plans: L06 serves floors 6–10
   const plans = new Map(), ready = new Map();
   function plan(level) {
-    const id = planId[level] || level; if (!plans.has(id)) plans.set(id, (async () => { const r = (sample ? (await fixture()).plans[id] || fix.plans[LIKE[id]] : await file('plan', id)) || null; if (r) for (const room of r.rooms || []) if (room.poly && !Array.isArray(room.poly[0])) room.poly = null; ready.set(id, r); return r; })()); return plans.get(id);
+    const id = planId[level] || level; if (!plans.has(id)) plans.set(id, (async () => { const r = (sample ? (await fixture()).plans[id] || fix.plans[LIKE[id]] : mergePlan(id, id, await opt('data/plan/common.json'), await file('plan', id))) || null; if (r) for (const room of r.rooms || []) if (room.poly && !Array.isArray(room.poly[0])) room.poly = null; ready.set(id, r); return r; })()); return plans.get(id);
   }
   /** plan if it has been loaded already (synchronous) */
   const planNow = level => ready.get(planId[level] || level) || null;
@@ -54,10 +68,10 @@ export async function createData(ctx) {
   const fitOf = (o, id) => fitsOf(o)?.[id] || null;
 
   // --- palettes
-  const pal = { ...(await opt('data/palettes.json') || (await fixture()).palettes) }; for (const k of Object.keys(pal)) if (k.startsWith('_') || typeof pal[k] !== 'object') delete pal[k];
-  const PAL = pal.palettes && typeof pal.palettes === 'object' ? pal.palettes : pal, hex = v => { if (!v) return null; if (typeof v === 'string') return /^#[0-9a-f]{3,8}$/i.test(v) ? v : ctx.matDefs?.[v]?.color || null; if (Array.isArray(v)) return v.length < 3 || !v.every(Number.isFinite) ? null : `rgb(${v.slice(0, 3).map(x => Math.round(255 * Math.min(1, x <= .0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - .055))).join(' ')})`; return v.color || v.hex || hex(v.material); };
+  const usable = src => Object.entries(src?.palettes || src || {}).filter(([k, p]) => !k.startsWith('_') && p && typeof p === 'object'); let pal = usable(await opt('data/palettes.json')); if (!pal.length) pal = usable((await fixture()).palettes);
+  const hex = v => { if (!v) return null; if (typeof v === 'string') return /^#[0-9a-f]{3,8}$/i.test(v) ? v : ctx.matDefs?.[v]?.color || null; if (Array.isArray(v)) return v.length < 3 || !v.every(Number.isFinite) ? null : `rgb(${v.slice(0, 3).map(x => Math.round(255 * Math.min(1, x <= .0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - .055))).join(' ')})`; return v.color || v.hex || hex(v.material); };
   const swatches = p => { const s = p.swatches || p.colors || Object.values(p.slots || p.materials || p).filter(v => typeof v !== 'number'), o = []; for (const v of Array.isArray(s) ? s : Object.values(s)) { const c = hex(v); if (c && !o.includes(c)) o.push(c); } return o.slice(0, 5); };
-  const palettes = Object.entries(PAL).map(([id, p]) => ({ id, name_he: p.name_he, name_en: p.name_en, swatches: swatches(p) }));
+  const palettes = pal.map(([k, p]) => ({ id: p.id || k, name_he: p.name_he, name_en: p.name_en, swatches: swatches(p) }));
 
   // --- private balconies: matched to the office they touch
   const seg = (P, q) => { let d = 1e9; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, ay] = P[j], bx = P[i][0] - ax, by = P[i][1] - ay, l = bx * bx + by * by, u = l ? Math.min(1, Math.max(0, ((q[0] - ax) * bx + (q[1] - ay) * by) / l)) : 0; d = Math.min(d, Math.hypot(ax + bx * u - q[0], ay + by * u - q[1])); } return d; };

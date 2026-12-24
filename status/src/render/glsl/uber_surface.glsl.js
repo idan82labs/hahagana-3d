@@ -59,7 +59,7 @@ Surf surface(vec3 V, float dist) {
   // world-space macro field, planar on the dominant axis (metres): large soft stains and sheen changes that no 1 m tile can have
   vec3 an = abs(Ng); vec2 mp = an.y > .6 ? vLoc.xz : vec2(an.x > an.z ? vLoc.z : vLoc.x, vLoc.y); vec4 mac = texture(uMacroTex, mp * .0431); vec2 mac2 = texture(uMacroTex, mp.yx * .173 + .37).rg; float broad = (mac.r * .65 + mac2.g * .35) * 2. - 1.;
 #ifdef FOLIAGE
-  { vec4 a = texture(uAtlasAlb, vUv, uMipBias); alb = a.rgb; dh = slopeOf(texture(uAtlasNrm, vUv, uMipBias).xyz) * m3.z; vec3 q = texture(uAtlasArh, vUv, uMipBias).rgb; ao *= q.r; rough *= mix(1., 2. * q.g, m3.w); s.trans *= q.b; s.height = 1.; }
+  { vec4 a = texture(uAtlasAlb, vUv, uMipBias); alb = textureSize(uAtlasAlb, 0).x < 8 ? mt(5).rgb : a.rgb; /* atlas not loaded: mean colour */ dh = slopeOf(texture(uAtlasNrm, vUv, uMipBias).xyz) * m3.z; vec3 q = texture(uAtlasArh, vUv, uMipBias).rgb; ao *= q.r; rough *= mix(1., 2. * q.g, m3.w); s.trans *= q.b; s.height = 1.; }
   float jit = vInst.y - .5; alb *= vec3(1. + jit * .28, 1. + jit * .16, 1. + jit * .1) * (1. + (fract(vInst.y * 7.13) - .5) * .22);
 #else
   if (m3.x > -.5) {

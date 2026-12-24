@@ -35,7 +35,7 @@ def concrete_board():
     ph = k.shuffle(k.fbm(1, 9, 1.7, ax=.7, ay=1.8), i); g = np.sin(2 * np.pi * (k.per(i, 45, 95) * (x - lo) + 1.5 * ph + 2.2 * kn)); grain = .75 * (.5 + .5 * g) ** 2 + .22 * k.shuffle(k.streak(.0010, .006, .5, .3), i)
     saw = k.shuffle(k.fbm(60, 260, .3, ax=1.0, ay=.06), i); joint = 1 - smooth(.0006, .0026, eb); fin = np.exp(-((eb - .0004) / .0011) ** 2) * smooth(.1, 1.0, k.fbm(4, 40, 1.0, ax=.3)); leak = np.exp(-e / .007) * smooth(-.3, 1.4, k.fbm(5, 120, 1.0, ax=.4))
     l = l + k.per(seg, -.10, .10) - .16 * joint - .13 * leak + .075 * (grain - .5) + .016 * saw; run = smooth(.8, 2.4, k.fbm(5, 200, 1.0, ax=.12, ay=1.0)); l -= .16 * run; c = .385 * np.exp(l)[..., None] * np.array([1.02, 1.0, .935], f32); c = mix(c, c * .36, sat(pit * .9))
-    h = h + k.per(seg, -.0022, .0022) + (x - lo - wd / 2) * k.per(i, -.016, .016) + .00055 * grain + .00008 * saw - .0009 * joint + .0024 * fin; finish("concrete_board", c, .84 + .025 * cloud + .03 * leak, h, normal=k.normal(h), ao=k.ao(h, .015))
+    h = h + k.per(seg, -.0022, .0022) + (x - lo - wd / 2) * k.per(i, -.016, .016) + .00055 * grain + .00008 * saw - .0009 * joint + .0024 * fin; finish("concrete_board", c, .84 + .025 * cloud + .03 * leak, h, normal=k.normal(h), ao=k.ao(h, .015), white=False)          # true colours: other teams tint this set themselves
 
 
 def clad_rear():
@@ -56,7 +56,7 @@ def stucco():
     """coloured mineral render, 1.5 mm grain, float-rubbed; faint day joints of the trowel, dust streaks. Neutral, tinted per building"""
     k = Kit("stucco", 2.0, 2048); p = k.points(.0031, .9); d, i = k.cells(p, 1); s = k.r.random(len(p)).astype(f32); keep = (s > .25)[i[..., 0]]; bump = np.sqrt(np.maximum(0, 1 - (d[..., 0] / .0019) ** 2)) * keep * (.55 + .6 * s[i[..., 0]]); drag = k.fbm(50, 500, .4); wv = k.fbm(3, 24, 1.4); gr = k.pits(.013, .0006, .0016, .55, soft=.8)
     rub = k.warp(k.fbm(60, 420, .5, ay=.22), wv * .02, np.roll(wv, 512, 1) * .02); h = .0009 * bump + .00025 * drag + .00026 * wv + .00020 * rub - .0012 * gr; cl = k.fbm(2, 60, 1.2); st = smooth(.3, 2.2, k.fbm(6, 320, .95, ax=.10, ay=1.0))
-    c = .80 * np.exp(.020 * cl + .035 * (bump - .4) + .015 * drag - .10 * gr - .065 * st)[..., None] * mix(np.array([1, 1, 1], f32), np.array([1.0, .975, .93], f32), st); finish("stucco", c, .90 + .02 * cl, h, normal=k.normal(h), ao=k.ao(h, .004))
+    c = .80 * np.exp(.020 * cl + .035 * (bump - .4) + .015 * drag - .10 * gr - .065 * st)[..., None] * mix(np.array([1, 1, 1], f32), np.array([1.0, .975, .93], f32), st); finish("stucco", c, .90 + .02 * cl, h, normal=k.normal(h), ao=k.ao(h, .004), noisy=True)
 
 
 def grc_smooth():
@@ -93,10 +93,10 @@ def _canvas(k, yarn):
 
 def canvas():
     """parasol fabric (tint)"""
-    k = Kit("canvas", .32, 2048); h, over, th, s, y = _canvas(k, .00125); c = .85 * np.exp(.022 * th + .02 * k.fbm(3, 60, 1.0) + .16 * (s - .8))[..., None] * np.ones(3, f32); finish("canvas", c, .86 + .03 * (1 - s), h, normal=k.normal(h), ao=sat(.55 + .5 * s), soft=.5)
+    k = Kit("canvas", .32, 2048); h, over, th, s, y = _canvas(k, .00125); c = .85 * np.exp(.022 * th + .02 * k.fbm(3, 60, 1.0) + .16 * (s - .8))[..., None] * np.ones(3, f32); finish("canvas", c, .86 + .03 * (1 - s), h, normal=k.normal(h), ao=sat(.55 + .5 * s), soft=.5, rdo=5)
 
 
 def canvas_stripe():
     """block-striped parasol: 8 cm natural white / 8 cm sand, stripes along v"""
     k = Kit("canvas_stripe", .32, 2048); h, over, th, s, y = _canvas(k, .00125); i = np.floor(k.x / y); w = (np.mod(i * y + y / 2, .16) < .08); m = np.where(over, w, np.mod(k.x, .16) < .08)[..., None]; a, b = np.array([.80, .775, .715], f32), np.array([.50, .385, .255], f32); c = np.where(m, a, b) * np.exp(.022 * th + .02 * k.fbm(3, 60, 1.0) + .16 * (s - .8))[..., None]
-    finish("canvas_stripe", c, .86 + .03 * (1 - s), h, normal=k.normal(h), ao=sat(.55 + .5 * s), soft=.5)
+    finish("canvas_stripe", c, .86 + .03 * (1 - s), h, normal=k.normal(h), ao=sat(.55 + .5 * s), soft=.5, rdo=5)

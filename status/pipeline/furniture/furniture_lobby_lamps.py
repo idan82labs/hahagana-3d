@@ -39,7 +39,7 @@ def cafe_lamp():
 def disc():
     def b(L):
         z = -2.0; seg = (72, 32, 14)[L]; o = [canopy(.066, .032, L), rod(.0085, z + .16, -.03, L)]
-        if L == 2: return o + [lathe([(.5, z), (.5, z + .036), (.03, z + .11)], seg, G, planar=2), lathe([(.02, z + .06), (.5, z)], seg, "lobby_lamp_dish").flip()]
+        if L == 2: return [o[0], rod(.0085, z + .10, -.03, L), lathe([(.5, z), (.5, z + .036), (.075, z + .098), (0, z + .118)], seg, G, planar=2), lathe([(.02, z + .06), (.5, z)], seg, "lobby_lamp_dish").flip()]
         s = (4, 1)[L]; up = fillet([(.494, z + .001), (.5, z + .003), (.5, z + .036), (.455, z + .050), (.075, z + .098), (.022, z + .118), (.0135, z + .175), (.0085, z + .178)], [0, .002, .010, .05, .05, .012, .001, 0], (0, 1, s, s, s, s, 1, 0)); o.append(lathe(up, seg, G, sa=30))
         o.append(lathe([(.4845, z + .0145), (.487, z + .001), (.494, z + .001)], seg, G, sa=30).flip() if 0 else lathe([(.494, z + .001), (.487, z + .001), (.4865, z + .012)], seg, G, sa=30).flip()); led = lathe([(.462, z + .0205), (.4865, z + .012)], seg, "lamp_common", planar=2); o.append(led if tri_normals(led.P, led.T)[0][:, 2].mean() < 0 else led.flip())
         d = lathe(spline([(.462, z + .0205), (.30, z + .048), (.12, z + .070), (.0, z + .076)], (9, 4)[L])[::-1], seg, "lobby_lamp_dish", planar=2, sa=60); o.append(d if tri_normals(d.P, d.T)[0][:, 2].mean() < 0 else d.flip())

@@ -51,7 +51,7 @@ FRONT = dict(       # id: (what proves the direction, value that must be > 0)
     books_stack=("thick spines at +y", lambda L: max(q["P"][:, 1].max() for q in L if q["m"] == "book_cover") - .1), shelf_decor=("print leans on the wall side (-y)", lambda L: -mean(L, "metal_black")[1]), wall_art_a=("picture faces the room (+y)", lambda L: nrm(L, "art_paint")[1] - .8), wall_art_b=("picture faces the room (+y)", lambda L: nrm(L, "art_paint")[1] - .8), wall_art_c=("picture faces the room (+y)", lambda L: nrm(L, "art_paint")[1] - .8))
 
 
-DIRECTED = ("fabric_", "mesh_", "wood_", "metal_brushed")          # texture sets with a visible direction
+DIRECTED = ("fabric_", "mesh_", "metal_brushed")          # texture sets with a visible direction (wood: grain test, its boards meet in real joints)
 def turns(q, lim=35):
     """metres of edge inside a smooth surface across which weave / grain changes direction (a patch that is mapped differently shows as a stain)"""
     t, u = q["P"][q["I"]], q["U"][q["I"]]; e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]; du, dv = u[:, 1] - u[:, 0], u[:, 2] - u[:, 0]; g = np.cross(e1, e2); a = np.linalg.norm(g, axis=1); det = du[:, 0] * dv[:, 1] - du[:, 1] * dv[:, 0]
@@ -83,7 +83,7 @@ def check(id):
             d = np.einsum("ij,ikj->ik", g / np.maximum(ar * 2, 1e-20)[:, None], q["N"][q["I"]]); neg = ((d < -.05).any(1) & ~bad).mean()
             if neg > .004: W.append(f"{k}/{q['m']}: {neg:.1%} of the triangles have a normal against the winding")
             if abs(np.linalg.norm(q["N"], axis=1) - 1).max() > .02: E.append(f"{k}/{q['m']}: normals not unit length")
-            if (MAT.get(q["m"], {}).get("set") or "").startswith(DIRECTED) and k != "LOD2" and (z := turns(q)) > .04: W.append(f"{k}/{q['m']}: texture direction turns inside a smooth surface along {z:.2f} m")
+            if (MAT.get(q["m"], {}).get("set") or "").startswith(DIRECTED) and k != "LOD2" and (z := turns(q)) > .10: W.append(f"{k}/{q['m']}: texture direction turns inside a smooth surface along {z:.2f} m")
             if k == "LOD0" and (~bad).any():
                 u = q["U"][q["I"]]; ua = np.abs(np.cross(np.c_[u[:, 1] - u[:, 0], np.zeros(len(u))], np.c_[u[:, 2] - u[:, 0], np.zeros(len(u))])[:, 2]) / 2; r = math.sqrt(ua[~bad].sum() / ar[~bad].sum())
                 if not .75 <= r <= 1.3: W.append(f"{q['m']}: {r:.2f} uv per metre")

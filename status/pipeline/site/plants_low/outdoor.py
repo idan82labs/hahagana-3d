@@ -137,8 +137,8 @@ def _(L): return shrub("silver", L, "fol_silver", (1.0, .95, .8), ["sil0", "sil1
 @plant("broadleaf_a", "Broad-leaved perennial", "צמח רחב-עלים", (1.1, 1.05, .7))
 def _(L):
     p = Plant("fol_green", (0, 0, .05), (.55, .53, .62), .55, hmax=.7, wind=(.02, .35)); big = (1, 1.22)[L]
-    for i in range((190, 120)[L]):
-        r = rnd("broad", i); d = hemi(i, 1, .02, 1); inner = i % 3 == 0; q = r.uniform(.82, 1.12) * big; R = r.uniform(.45, .68) if inner else r.uniform(.86, 1.02); tip = d * np.array([.53, .51, .56]) * R + UP * (.10 + .04 * r.random()); g = unit(d * [1, 1, .55] + UP * (.42 - .30 * (1 - d[2])) + r.normal(size=3) * .22); p.card(f"brd{i % 2}", tip - g * q * .24, g, roll(g, UP * .75 + d * .6, r.normal() * .40), q, (3, 2)[L], r.uniform(.25, .95), fold=.22 if L == 0 else 0, tint=tint(r, .50, .80), ph=r.random(), out=unit(p.outward(tip) * .6 + d * .4 + UP * .15))
+    for i in range((290, 170)[L]):      # leaves lie like roof tiles, tips hang outwards
+        r = rnd("broad", i); d = hemi(i, 1, .02, 1); inner = i % 5 < 2; q = r.uniform(.80, 1.10) * big; R = r.uniform(.50, .78) if inner else r.uniform(.88, 1.04); P = d * np.array([.50, .48, .60]) * R + UP * .06; n = unit(d * [1, 1, .8] + UP * .50 + r.normal(size=3) * .28); b = r.uniform(0, 6.283); fall = unit(d * [1, 1, 0]) * (1 - .4 * d[2]) - UP * .55 + np.array([math.cos(b), math.sin(b), 0]) * .8 * d[2] + r.normal(size=3) * .42; g = unit(fall - n * (fall @ n)); p.card(f"brd{i % 2}", P - g * q * .12 - n * .02, g, n, q, (3, 2)[L], r.uniform(.25, .95), fold=.22 if L == 0 else 0, tint=tint(r, .44, .72) * [.88, 1, .95], ph=r.random(), out=unit(p.outward(P) * .6 + d * .4 + UP * .15))
     ground(p); occlude([p], .05, .5, .18); return p
 
 
@@ -250,7 +250,7 @@ def _(L): return pennisetum("pb", L, "fol_straw", ["pns_blade2", "pns_blade2", "
 @plant("fescue_blue_a", "Blue fescue", "פסטוקה כחולה", (.62, .62, .36))
 def _(L):
     p = Plant("fol_silver", (0, 0, .02), (.30, .30, .34), .6, hmax=.36, wind=(.02, .5))
-    for i in range((250, 160)[L]):
+    for i in range((380, 200)[L]):
         r = rnd("fes", i); d = hemi(i, 1, .02, 1); g = unit(d + UP * .22 + r.normal(size=3) * .10); q = r.uniform(.62, .86) * (1, 1.1)[L]; b = d * [1, 1, 0] * r.uniform(0, .05); p.card(f"fes{i % 2}", b, g, roll(g, UP + d * .3, r.normal() * .9), q, (2, 1)[L], r.uniform(.05, .6), tint=tint(r, .74, 1, .04), ph=r.random(), wide=(.8, 1.1)[L])
     ground(p); occlude([p], .035, .45, .20); return p
 
@@ -272,10 +272,10 @@ def _(L): return drygrass("ga", L, (.85, .72), ["dry0", "dry1", "dry2"], 150)
 
 
 @plant("grass_dry_b", "Dry wild grass, green at the base", "עשב בר יבש, בסיס ירוק", (.7, .7, .55))
-def _(L): return drygrass("gb", L, (.70, .55), ["dry1", "pns_blade0", "dry1", "dry2"], 120)
+def _(L): return drygrass("gb", L, (.70, .55), ["dry1", "pns_blade0", "dry1", "dry2"], 150)
 
 
-@plant("reeds_a", "Reeds", "קנה", (1.6, 1.4, 2.9))
+@plant("reeds_a", "Reeds", "קנה", (1.6, 1.4, 2.9), far=dict(top=False))
 def _(L):
     p = Plant("fol_grass", (0, 0, .9), (.75, .65, 1.6), .5, hmax=2.8, wind=(.0, 1.0)); n = (24, 21)[L]
     for i in range(n):
@@ -316,10 +316,10 @@ def _(L):
     for i, (P, nn, _) in enumerate(on_lobes(B, (330, 270)[L], 1, -.30)):
         r = rnd("bou", 1, i); deep = i % 100 < 30; low = P[2] < .35; leaf = deep or r.random() < (.62 if low else .24); g = unit(nn + UP * .45 + r.normal(size=3) * .35); q = r.uniform(.85, 1.15) * big; T = P * (r.uniform(.60, .86) if deep else 1) + nn * r.uniform(-.02, .06); p.card(f"bou_leaf{i % 2}" if leaf else f"bou_bract{i % 3}", T - g * q * .15, g, roll(g, nn + UP * .3, r.normal() * .5), q, (2, 1)[L], r.uniform(0, .5), fold=.22 if L == 0 else 0, tint=tint(r, .72, 1, .05), ph=r.random(), out=unit(p.outward(T) * .5 + nn * .8))
     C = []
-    for i in range(11): r = rnd("bou", 0, i); a = 2 * math.pi * (i + r.uniform(-.3, .3)) / 11; e = r.uniform(.25, .80) * (1 if i % 3 else .35); H = np.array([math.cos(a), math.sin(a) * .95, 0]); C.append(curve(H * .04, unit(H * e + UP * 1.1), r.uniform(1.15, 1.48), H * r.uniform(.45, .85) - UP * r.uniform(.6, 1.3), 10, .06, r))
-    for i, c in enumerate(C): p.tube("bark_wood", c[::(2, 5)[L]], [.014, .008, .003], (4, 3)[L], tint=(.85, .78, .72), ph=i * .37, rep=.9)
-    for i in range((190, 150)[L]):      # flowering shoots
-        r = rnd("bou", 2, i); c = C[i % 11]; t = .34 + .66 * ((i // 11 + r.random()) / (190 / 11 * (1, .79)[L])) ** .8; q, d = along(c, min(t, 1)); s = perp(d, r); s = unit(s + UP * .35); g = unit(d * r.uniform(.4, 1.0) + s * r.uniform(.4, .9)); q = q + s * r.uniform(0, .03); z = r.uniform(.62, .95) * (1.12 - .35 * t) * big; p.card(f"bou_bract{i % 3}" if r.random() < .84 else f"bou_leaf{i % 2}", q, g, roll(g, UP * .6 + p.outward(q[None])[0], r.normal() * .5), z, (2, 1)[L], r.uniform(0, .6), tint=tint(r, .76, 1, .05), ph=r.random())
+    for i in range(11): r = rnd("bou", 0, i); a = 2 * math.pi * (i + r.uniform(-.3, .3)) / 11; e = r.uniform(.25, .80) * (1 if i % 3 else .35); H = np.array([math.cos(a), math.sin(a) * .95, 0]); C.append(curve(H * .04, unit(H * e + UP * 1.1), r.uniform(1.05, 1.32), H * r.uniform(.35, .65) - UP * r.uniform(.5, 1.0), 10, .06, r))
+    for i, c in enumerate(C): p.tube("bark_wood", c[::(2, 5)[L]], [.011, .006, .0022], (4, 3)[L], tint=(.85, .78, .72), ph=i * .37, rep=.9)
+    for i in range((230, 170)[L]):      # flowering shoots
+        r = rnd("bou", 2, i); c = C[i % 11]; t = .26 + .74 * ((i // 11 + r.random()) / ((230, 170)[L] / 11)) ** .8; q, d = along(c, min(t, 1)); s = perp(d, r); s = unit(s + UP * .35); g = unit(d * r.uniform(.4, 1.0) + s * r.uniform(.4, .9)); q = q + s * r.uniform(0, .03); z = r.uniform(.62, .95) * (1.12 - .35 * t) * big; p.card(f"bou_bract{i % 3}" if r.random() < .84 else f"bou_leaf{i % 2}", q, g, roll(g, UP * .6 + p.outward(q[None])[0], r.normal() * .5), z, (2, 1)[L], r.uniform(0, .6), tint=tint(r, .76, 1, .05), ph=r.random())
     ground(p); occlude([p], .07, .5, .17); return p
 
 
@@ -359,7 +359,7 @@ def topiary_far(_):
         t0, t1 = math.pi * (.04 if j == 0 else j / m), math.pi * min(.93, (j + 1) / m)
         for i in range(n):
             a0, a1 = 2 * math.pi * (i + .5 * (j % 2)) / n, 2 * math.pi * (i + 1 + .5 * (j % 2)) / n; q = np.array([(math.sin(t) * math.cos(a), math.sin(t) * math.sin(a), math.cos(t)) for t, a in ((t1, a0), (t1, a1), (t0, a1), (t0, a0))]); P4 = c + q * R; P4[:, 2] = np.maximum(P4[:, 2], 0); quad(p, "fill_box", P4, q, rnd("tf", i, j), .78 + .22 * float(np.clip(q[:, 2].mean() + .4, 0, 1)), (1, 1, 1))
-    p.tube("bark_wood", [(0, 0, 0), (0, 0, .08)], [.045, .04], 3, tint=(.8, .75, .7)); return p
+    return p
 
 
 def hedge_far(_):
@@ -380,21 +380,25 @@ def lawn_far(_):
 
 def groundcover_far(_):
     p = Plant("fol_green", (0, 0, -1.2), (1.1, 1.1, 1.35), .6, hmax=.16, wind=(0, .15))
-    for i in range(17): r = rnd("gcf", i); u, v = seq(i, 1); x, y = (u - .5) * .74, (v - .5) * .74; p.dome(f"gcv{i % 3}", (x, y, .09 + .03 * r.random()), unit(UP + r.normal(size=3) * .15 + np.array([x, y, 0]) * .7), .215, .4, 5, tint=tint(r, .54, .78, .06), ph=r.random(), a0=r.uniform(0, 6), ao=.82)
+    for i in range(23): r = rnd("gcf", i); u, v = seq(i, 1); x, y = (u - .5) * .78, (v - .5) * .78; p.dome(f"gcv{i % 3}", (x, y, .09 + .03 * r.random()), unit(UP + r.normal(size=3) * .15 + np.array([x, y, 0]) * .7), .26, .4, 5, tint=tint(r, .54, .78, .06), ph=r.random(), a0=r.uniform(0, 6), ao=.82)
     return p
 
 
-def trail_far(cell, strand, mat, drop, sz, wd, tn=(.70, .95)):
+def trail_far(cell, strand, mat, drop, sz, wd, tn=(.70, .95), n=(8, 9, 5), k=3):
     def f(_):
         p = Plant(mat, (0, -.25, -.30), (.9, .42, .75), .6, hmax=1, wind=(0, 0))
-        for i in range(8): r = rnd("trf", cell, 1, i); p.card(f"{cell}{i % 2}", ((i + .5) / 8 * 1.0 - .5, -.17, .055), unit([r.normal() * .1, 1, .12]), UP, sz * 1.15, 3, 1.75, tint=tint(r, *tn, .05), ph=r.random(), wind=.1, wide=wd, ao=.8, out=unit([0, .8, .6]))
-        for i in range(9): r = rnd("trf", cell, 2, i); u, v = seq(i, 2); p.card(f"{strand}{i % 2}", ((i + .5) / 9 - .5, .06, -.04 - drop * .3 * v), unit([r.normal() * .05, .02, -1]), (0, 1, .1), drop * r.uniform(.8, 1.05), 1, tint=tint(r, *tn, .05), ph=r.random(), wind=.3, wide=wd, ao=.7, out=unit([0, 1, .3]))
-        for i in range(5): r = rnd("trf", cell, 3, i); p.card(f"{cell}{i % 2}", ((i + .5) / 5 - .5, -.33, .05), unit([r.normal() * .3, 1, .1]), UP, sz * .8, 1, .2, tint=tint(r, *tn, .05), ph=r.random(), wind=.05, wide=wd * 1.4, ao=.8, out=UP)
+        for i in range(n[0]): r = rnd("trf", cell, 1, i); p.card(f"{cell}{i % 2}", ((i + .5) / n[0] * 1.0 - .5, -.17, .055), unit([r.normal() * .1, 1, .12]), UP, sz * 1.15, k, 1.75, tint=tint(r, *tn, .05), ph=r.random(), wind=.1, wide=wd, ao=.8, out=unit([0, .8, .6]))
+        for i in range(n[1]): r = rnd("trf", cell, 2, i); u, v = seq(i, 2); p.card(f"{strand}{i % 2}", ((i + .5) / n[1] - .5, .045 + .03 * (i % 2), -.04 - drop * .3 * v), unit([r.normal() * .05, .02, -1]), (0, 1, .1), drop * r.uniform(.8, 1.05), 1, tint=tint(r, *tn, .05), ph=r.random(), wind=.3, wide=wd, ao=.7, out=unit([0, 1, .3]))
+        for i in range(n[2]): r = rnd("trf", cell, 3, i); p.card(f"{cell}{i % 2}", ((i + .5) / n[2] - .5, -.33, .05), unit([r.normal() * .3, 1, .1]), UP, sz * .8, 1, .2, tint=tint(r, *tn, .05), ph=r.random(), wind=.05, wide=wd * 1.4, ao=.8, out=UP)
         return p
     return f
 
 
-for k, f in (("topiary_ball_a", topiary_far), ("hedge_module_a", hedge_far), ("lawn_tuft_a", lawn_far), ("groundcover_a", groundcover_far), ("ivy_trail_a", trail_far("ivy", "ivy", "fol_green", 1.55, 1.05, 1.25)), ("dichondra_trail_a", trail_far("dic", "dic", "fol_silver", 1.35, .62, 1.8, (.50, .70)))): PLANTS[k]["far"] = f
+for k, f in (("topiary_ball_a", topiary_far), ("hedge_module_a", hedge_far), ("lawn_tuft_a", lawn_far), ("groundcover_a", groundcover_far), ("ivy_trail_a", trail_far("ivy", "ivy", "fol_green", 1.55, 1.05, 1.25)), ("dichondra_trail_a", trail_far("dic", "dic", "fol_silver", 1.35, .72, 2.5, (.50, .70), (11, 24, 8), 2))): PLANTS[k]["far"] = f
+
+
+# planting distance in metres for a closed bed (hint for the scatter scripts)
+for k, v in dict(lavender_a=1.0, lavender_b=.55, salvia_a=1.0, rosemary_a=.75, shrub_yellow_a=.8, shrub_orange_a=.8, shrub_pink_a=.7, shrub_white_a=1.05, shrub_round_a=1.2, shrub_gold_a=.8, silver_shrub_a=.8, broadleaf_a=.85, scrub_a=1.2, topiary_ball_a=2.0, hedge_module_a=1.0, agapanthus_a=.8, phormium_a=1.1, pennisetum_a=1.0, pennisetum_b=1.0, fescue_blue_a=.45, grass_dry_a=.6, grass_dry_b=.5, reeds_a=1.1, lawn_tuft_a=1.0, groundcover_a=.95, bougainvillea_a=1.6, ivy_trail_a=1.0, dichondra_trail_a=1.0).items(): PLANTS[k]["spacing"] = v
 
 
 def build(ids=None, lod2=True):

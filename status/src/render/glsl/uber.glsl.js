@@ -23,7 +23,7 @@ void main() {
 #endif
   vec3 c = shade(s, V, dist);
   if ((vIds.y & 5) != 0) { // selected / highlighted office: warm tint, stronger on the floor and near the walls' feet
-    float k = (vIds.y & 4) != 0 ? 1. : .55, f = clamp(s.Ng.y, 0., 1.) * .6 + .4 * exp(-max(vLoc.y, 0.) * 3.) + .12; c = mix(c, c * (uMark.rgb * 1.6 + .2) + uMark.rgb * (.16 / max(uExposure, 1e-9)), k * f * (.55 + .45 * uMark.a)); }
+    float k = (vIds.y & 4) != 0 ? .7 : .4, f = clamp(s.Ng.y, 0., 1.) * .6 + .4 * exp(-max(vLoc.y, 0.) * 3.) + .12; c = mix(c, c * (uMark.rgb * 1.6 + .2) + uMark.rgb * (.16 / max(uExposure, 1e-9)), k * f * (.55 + .45 * uMark.a)); }
   outColor = vec4(min(applyAerial(c, vW), vec3(6e4)), 1.);
 }`;
 

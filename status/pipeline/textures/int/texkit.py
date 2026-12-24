@@ -13,7 +13,6 @@ import numpy as np, cv2
 from scipy import fft as sfft
 from scipy.spatial import cKDTree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sources import srgb2lin, lin2srgb                                   # noqa: F401
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]                                                    # status/
@@ -26,6 +25,8 @@ W = N * SS
 WORKERS = 1 if os.environ.get("DRAFT") else 2; cv2.setNumThreads(WORKERS)
 
 
+def srgb2lin(x): x = np.asarray(x, np.float32); return np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4).astype(np.float32)
+def lin2srgb(x): x = np.clip(np.asarray(x, np.float32), 0, 1); return np.where(x <= .0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - .055).astype(np.float32)
 def hexlin(h): return srgb2lin(np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)], np.float32))
 def linhex(c): return "#" + "".join(f"{int(round(float(x) * 255)):02x}" for x in lin2srgb(np.asarray(c, np.float32)))
 def lum(a): return a[..., 0] * .2126 + a[..., 1] * .7152 + a[..., 2] * .0722

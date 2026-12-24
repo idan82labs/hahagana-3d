@@ -39,7 +39,7 @@ def chair(g, q):
     sp, (w, t) = smooth_spine(SEAT, (W_SEAT, T_SEAT), S(q, 14, 8, 4)); g.add([p.bend(contour(.022, -.05, .42)) for p in pad(sp, w, t, UPH, q, edge=.021, crown=.007, end=.050, nc=S(q, 2, 2, 1), ps=4, nw=S(q, 4, 2, 2), noise=.0010 if q == 0 else 0, seed=5, piping=UPH, pr=.0026)])
     bp, (wb, tb) = smooth_spine(BACK, (W_BACK, T_BACK), S(q, 10, 6, 3)); wrap = lambda P: P + np.clip(np.abs(P[:, :1]) / .24, 0, 1) ** 2.4 * np.array([[0, .69, .72]]) * .020
     g.add([p.bend(wrap) for p in pad(bp, wb, tb, UPH, q, edge=.020, crown=.007, end=.050, nc=S(q, 2, 2, 1), ps=4, nw=S(q, 4, 2, 2), noise=.0010 if q == 0 else 0, seed=6, piping=UPH, pr=.0026, nu=2)])
-    hp, (wh, th) = smooth_spine(HEAD, ([.215, .268, .275, .245], [.046, .054, .056, .050]), S(q, 6, 4, 3)); hollow = lambda P: P + (np.clip(np.abs(P[:, :1]) / .13, 0, 1) ** 2 - .55) * np.array([[0, .69, .72]]) * .014 * (((P[:, 1:2] + .803) * .69 + (P[:, 2:3] - 1.078) * .72) > 0)
+    hp, (wh, th) = smooth_spine(HEAD, ([.215, .268, .275, .245], [.046, .054, .056, .050]), S(q, 6, 4, 3)); hollow = lambda P: P + (np.clip(np.abs(P[:, :1]) / .13, 0, 1) ** 2 - .55) * np.array([[0, .69, .72]]) * .014 * np.clip(((P[:, 1:2] + .803) * .69 + (P[:, 2:3] - 1.078) * .72) / .018, 0, 1)
     g.add([p.bend(hollow) for p in pad(hp, wh, th, UPH, q, edge=.020, crown=.004, end=.036, nc=S(q, 2, 2, 1), ps=4, nw=S(q, 4, 2, 2), piping=UPH, pr=.0024, nu=2)])
     # quilting seams across the pads
     if q == 0:
@@ -47,7 +47,7 @@ def chair(g, q):
             top = offs(P, 0) + (offs(P, 1) - P) * (tt / 2)[:, None]
             for i in ks: x = np.linspace(-1, 1, 7); xs = x * (ww[i] / 2 - .017); n_ = (offs(P, 1) - P)[i]; crown = .007 * (1 - (x) ** 2); L = np.stack([xs, top[i, 0] + n_[0] * (crown + .0002), top[i, 1] + n_[1] * (crown + .0002)], 1); g.add(tube(f(L), .0015, UPH, seg=3, caps=None, tint=.72, phase=PI / 2).ghost())
     # shells
-    k = slice(1, -1) if q == 0 else slice(0, None); g.add(pad(offs(sp, -(.0))[k] - np.stack([0 * t, t / 2 + .0135], 1)[k], w[k] - .030, .030, PW, q, edge=.013, crown=0, end=.040, nc=1, nw=1))
+    k = slice(1, -1) if q == 0 else slice(0, None); g.add(pad(offs(sp, 0)[k] - np.stack([0 * t, t / 2 + .0135], 1)[k], w[k] - .030, .030, PW, q, edge=.013, crown=0, end=.040, nc=1, nw=1))
     m_ = offs(bp, -1) - bp; kb = slice(0, None); g.add([p.bend(wrap) for p in pad((bp + m_ * (tb / 2 + .0125)[:, None])[kb], wb[kb] - .026, .028, PW, q, edge=.012, crown=0, end=.044, nc=S(q, 2, 1, 1), nw=1, nu=S(q, 4, 2, 1))])
     o_ = bp + m_ * (tb / 2 + .0125 + .014 + .0035)[:, None]; at = lambda y: np.array([y, np.interp(y, o_[:, 0], o_[:, 1])])
     for m in (1, -1): g.add(flatbar([(m * .112, -.120, .4015), (m * .112, -.200, .4240)] + [(m * .112, *at(y)) for y in S(q, (-.262, -.330, -.400, -.468), (-.270, -.460), (-.46,))], .034, .009, SS, q, up=(0, -.6, .8), r=0).bend(wrap))
@@ -90,7 +90,7 @@ def water_unit(g, q):
     w, d = .185, .340; g.add(stack([(w - .040, d - .050, .040, 0, X0, Y0), (w - .040, d - .050, .040, .072, X0, Y0)], PB, q, n=3)); 
     g.add(stack([(w - .024, d - .024, .046, .066, X0, Y0), (w - .004, d - .004, .055, .074, X0, Y0), (w, d, .056, .090, X0, Y0), (w, d, .056, .500, X0, Y0)] + ([(w, d, .056, .772, X0, Y0), (w - .003, d - .003, .055, .786, X0, Y0), (w - .012, d - .012, .052, .798, X0, Y0), (w - .034, d - .034, .046, ZT, X0, Y0)] if q == 0 else [(w, d, .056, .785, X0, Y0), (w - .026, d - .026, .048, ZT, X0, Y0)]), PW, q, n=4))
     if q == 0:   # panel joint, service door, water bottle window
-        j = np.c_[_offset(rrect(w, d, .056, 4, (X0, Y0)), -.0003), np.full(20, .560)]; g.add(tube(j, None, PB, sec=np.array([(.0006, -.0015), (.0006, .0015), (-.0010, 0)]), closed=True, up=(0, 0, 1), tint=.8)); g.add(prism(rrect(.200, .420, .022, 4), 0, .0026, WHITE, r=.0012, seg=1).ry(-90).rx(0).xf(np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)).move(X0 - w / 2 - .0004, Y0, .310)) if False else None
+        j = np.c_[_offset(rrect(w, d, .056, 4, (X0, Y0)), -.0003), np.full(20, .560)]; g.add(tube(j, None, PB, sec=np.array([(.0006, -.0015), (.0006, .0015), (-.0010, 0)]), closed=True, up=(0, 0, 1), tint=.8))
     g.add(tube([(X0 + .070, .060, .040), (X0 + .230, .060, .040)], None, PW, sec=rrect(.200, .068, .020 if q < 2 else 0, S(q, 3, 1, 1)), up=(0, 0, 1), caps="flat"))      # duct to the chair base
     # bowl: thick rim, funnel, chrome strainer
     bx, by, bz = -.340, .235, .802; R = .118; out = [(.050, bz - .001), (.070, bz + .006), (.100, bz + .027), (R - .002, bz + .056), (R, bz + .064), (R - .004, bz + .0675), (R - .009, bz + .063), (.094, bz + .037), (.062, bz + .018), (.022, bz + .009)] if q == 0 else [(.050, bz), (.100, bz + .028), (R, bz + .066), (R - .008, bz + .066), (.085, bz + .032), (0, bz + .010)]

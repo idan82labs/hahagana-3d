@@ -7,7 +7,7 @@ import { buildTour, EASE, say, TOUR_LEVELS, TOURS } from './tours.js';
 export function createPlayer({ ctx, world, host }) {
   const { store } = ctx, { view } = host; let c = null, seq = 0;
   const put = p => { if (p && Object.keys(p).length) store.set(p); }, step = () => c?.def.steps[c.i] || null;
-  const info = (state, extra = {}) => { const s = step(), d = c.def; return { state, id: d.id, name_he: d.name_he, name_en: d.name_en, index: c.i, count: d.steps.length, step: s?.id, title_he: s?.title_he, title_en: s?.title_en, caption_he: say(s?.he, world), caption_en: say(s?.en, world), dur: s?.dur, playing: c.on, ...extra }; };
+  const info = (state, extra = {}) => { const s = step(), d = c.def; return { state, id: d.id, name_he: d.name_he, name_en: d.name_en, index: c.i, count: d.steps.length, step: s?.id, title_he: say(s?.title_he, world), title_en: say(s?.title_en, world), caption_he: say(s?.he, world), caption_en: say(s?.en, world), dur: s?.dur, playing: c.on, ...extra }; };
   function setTime(s, u) { if (s.time) { const t = Math.round(lerp(s.time[0], s.time[1], u) * 500) / 500; if (store.get('time') !== t) store.set({ time: t }); } }
   function cues(s, u) { while (s.layouts && c.cue < s.layouts.length && u >= s.layouts[c.cue][0]) { const [, l, p] = s.layouts[c.cue++]; c.fit = s.office; store.merge('layouts', { [s.office]: l }); store.merge('palettes', { [s.office]: p }); } }
   /** undo what the tour changed in the model; the time of day stays */
@@ -20,7 +20,7 @@ export function createPlayer({ ctx, world, host }) {
   }
   function end(state) { const k = c; if (!k) return false; const d = info(state); c = null; seq++; restore(k); ctx.emit('tour', d); host.handover({}, true); return true; }
   return {
-    list: TOURS.map(({ id, name_he, name_en, about_he, about_en, icon, steps }) => ({ id, name_he, name_en, about_he, about_en, icon, steps: steps.map(({ id, title_he, title_en, he, en, dur }) => ({ id, title_he, title_en, caption_he: say(he, world), caption_en: say(en, world), dur })) })),
+    list: TOURS.map(({ id, name_he, name_en, about_he, about_en, icon, steps }) => ({ id, name_he, name_en, about_he, about_en, icon, steps: steps.map(({ id, title_he, title_en, he, en, dur }) => ({ id, title_he: say(title_he, world), title_en: say(title_en, world), caption_he: say(he, world), caption_en: say(en, world), dur })) })),
     get on() { return !!c; }, get now() { return c ? { ...info(c.on ? 'play' : 'pause'), progress: sat(c.t / (step()?.dur || 1)), moving: c.moving } : null; },
     async start(id, i = 0) {
       if (!TOURS.some(t => t.id === id)) return false; if (c) { const k = c; c = null; restore(k); } const my = ++seq; await Promise.all((TOUR_LEVELS[id] || []).map(l => world.level(l))); if (my !== seq) return false; const def = buildTour(world, id); if (!def) return false;

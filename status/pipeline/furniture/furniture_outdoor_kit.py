@@ -51,6 +51,9 @@ def guv(along, across):
 
 
 # ------------------------------------------------------------------------------------------------ parts
+R3, R4 = [0, 2, 1, 3], [0, 3, 2, 1]      # reversed corner order of a triangle (4th = -1) and a quad
+
+
 class Part:
     """P (N,3) points; F (K,4) faces, 4th index -1 for triangles; UV (K,4,2); one material"""
 
@@ -64,12 +67,12 @@ class Part:
         q = Part(s.P.copy(), s.F.copy(), s.UV.copy(), s.mat, s.ang, s.tint, None if s.w is None else s.w.copy(), s.wmode, s.ao, s.two)
         q.pane = s.pane; q.C = None if s.C is None else s.C.copy(); q.Q = None if s.Q is None else s.Q.copy(); q.N = None if s.N is None else s.N.copy(); q.occl = s.occl; return q
 
-    def flip(s):
+    def flip(s):      # vertex 0 stays first: both sides of a sheet are split along the same diagonal
         t = s.F[:, 3] < 0
         F, U = s.F.copy(), s.UV.copy()
-        F[t, :3], U[t, :3] = s.F[t, 2::-1], s.UV[t, 2::-1]; F[~t], U[~t] = s.F[~t, ::-1], s.UV[~t, ::-1]
+        F[t], U[t] = s.F[t][:, R3], s.UV[t][:, R3]; F[~t], U[~t] = s.F[~t][:, R4], s.UV[~t][:, R4]
         if s.N is not None:
-            N = s.N.copy(); N[t, :3], N[~t] = s.N[t, 2::-1], s.N[~t, ::-1]; s.N = -N
+            N = s.N.copy(); N[t], N[~t] = s.N[t][:, R3], s.N[~t][:, R4]; s.N = -N
         s.F, s.UV = F, U; return s
 
     def xf(s, R, t=(0, 0, 0)):
@@ -78,7 +81,7 @@ class Part:
         if np.linalg.det(R) < 0:
             n = s.N; s.N = None; s.flip()
             if n is not None:
-                t3 = s.F[:, 3] < 0; m = n.copy(); m[t3, :3], m[~t3] = n[t3, 2::-1], n[~t3, ::-1]; s.N = nrm(m)
+                t3 = s.F[:, 3] < 0; m = n.copy(); m[t3], m[~t3] = n[t3][:, R3], n[~t3][:, R4]; s.N = nrm(m)
         return s
 
     def move(s, x=0, y=0, z=0): d = np.array([x, y, z], float); s.P = s.P + d; s.Q = None if s.Q is None else s.Q + d; return s
@@ -110,6 +113,7 @@ class Part:
         for d in dirs:
             k = nrm(s.fn()) @ np.asarray(d, float) <= .9; s.F, s.UV = s.F[k], s.UV[k]
             if s.w is not None: s.w = s.w[k]
+            if s.N is not None: s.N = s.N[k]
         return s
     def split(s, d, mat):
         """faces that look along d get another material (coarse LODs)"""
@@ -444,7 +448,7 @@ def pillow(w, h, t, mat, q=0, seed=0, piping=None, pr=.004, pinch=.030, noise=.0
             for sx in (-1, 1):
                 for sy in (-1, 1): dx, dy = w / 2 - sx * G[..., 0], h / 2 - sy * G[..., 1]; d = np.hypot(dx, dy); ph = np.arctan2(dy, dx); b = b * (1 - crease * np.exp(-(d / .085) ** 2) * (.5 + .5 * np.cos(ph * 13 + seed + sx)))
         Z = s * t / 2 * b; P = np.stack([G[..., 0], G[..., 1], Z], -1); P[1:, :, 2] += s * (wobble(P * [1, 1, .2], noise, 12, seed + (s > 0)) * b)[1:]
-        P = P if s > 0 else P[:, ::-1]; m = len(rho); V = np.r_[P.reshape(-1, 3), [[0, 0, s * t / 2 * (1 + .0)]]]; i, j = np.meshgrid(np.arange(m - 1), np.arange(n), indexing="ij"); i, j = i.ravel(), j.ravel(); j1 = (j + 1) % n
+        P = P if s > 0 else P[:, ::-1]; m = len(rho); V = np.r_[P.reshape(-1, 3), [[0, 0, s * t / 2]]]; i, j = np.meshgrid(np.arange(m - 1), np.arange(n), indexing="ij"); i, j = i.ravel(), j.ravel(); j1 = (j + 1) % n
         F = np.r_[np.stack([i * n + j, i * n + j1, (i + 1) * n + j1, (i + 1) * n + j], 1), np.stack([(m - 1) * n + np.arange(n), (m - 1) * n + (np.arange(n) + 1) % n, np.full(n, m * n), np.full(n, -1)], 1)]; out.append(Part(V, F, boxuv(V, F), mat, 80, tint, None, "angle"))
     m = _weld(out)
     if piping and q < 2: return [m, tube(np.c_[R * (1 + pr * .5 / (min(w, h) / 2)), np.zeros(n)], pr, piping, seg=S(q, 5, 4, 3), closed=True, tint=tint, ang=80)]
@@ -462,7 +466,7 @@ def pad(spine, width, thick, mat, q=0, edge=.02, crown=.006, end=None, nc=None, 
     width / thick = scalar or per point; nu = subdivisions of the underside (needed when the pad is dished afterwards); ps = sides of the piping"""
     Y = np.asarray(spine, float); n = len(Y); W = np.broadcast_to(np.asarray(width, float), (n,)).astype(float); H = np.broadcast_to(np.asarray(thick, float), (n,)).astype(float); nc = nc or S(q, 3, 2, 1); nw = nw or S(q, 4, 2, 1)
     d = np.gradient(Y, axis=0); d = nrm(d); N = np.stack([-d[:, 1], d[:, 0]], 1); ed = edge if end is None else end; ne = S(q, 3, 2, 1); A = np.radians(90 * np.arange(ne) / ne); rows = []
-    for a in A: rows.append((Y[0] - 0 * d[0] + d[0] * ed * (1 - math.cos(a)), N[0], W[0] - 2 * ed * (1 - math.sin(a)), H[0] - 2 * min(ed, H[0] * .49) * (1 - math.sin(a))))
+    for a in A: rows.append((Y[0] + d[0] * ed * (1 - math.cos(a)), N[0], W[0] - 2 * ed * (1 - math.sin(a)), H[0] - 2 * min(ed, H[0] * .49) * (1 - math.sin(a))))
     ss = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Y, axis=0), axis=1))]
     for i in range(n):
         if ed * .999 < ss[i] < ss[-1] - ed * .999: rows.append((Y[i], N[i], W[i], H[i]))
@@ -481,13 +485,18 @@ def pad(spine, width, thick, mat, q=0, edge=.02, crown=.006, end=None, nc=None, 
         s = np.array(s); G.append(np.stack([s[:, 0], p[0] + nn[0] * s[:, 1], p[1] + nn[1] * s[:, 1]], 1))
     G = np.array(G)[:, ::-1]
     if noise: k = wobble(G, noise, 12, seed); c = G.mean(1, keepdims=True); G = G + nrm(G - c) * k[..., None]
-    p = loft(G, mat, ang=ang, tint=tint); m = G.shape[1]; lad = []      # end caps: ladder between underside and top, it follows a pad that is dished afterwards
-    for i in range((m - 1) // 2): f = [(nc - i) % m, (nc + 1 + i) % m, (nc + 2 + i) % m, (nc - 1 - i) % m]; lad.append([m - 1 - j for j in (f if len(set(f)) == 4 else f[:3])] + [-1] * (4 - len(set(f))))
+    p = loft(G, mat, ang=ang, tint=tint); m = G.shape[1]; lad = []; i = j = 0
+    # end caps: strip between underside and top, matched across the width, so that it follows a pad that is dished afterwards
+    lo = [*range(nc, -1, -1), *range(m - 1, m - nu, -1), *range(m - nu, m - nu - nc - 1, -1)]; hi = list(range(nc + 1, 3 * nc + nw + 2)); xl, xh = s[lo, 0], s[hi, 0]
+    while i < len(lo) - 1 or j < len(hi) - 1:
+        if j == len(hi) - 1 or (i < len(lo) - 1 and xl[i + 1] >= xh[j + 1]): t = (lo[i], lo[i + 1], hi[j]); i += 1
+        else: t = (lo[i], hi[j + 1], hi[j]); j += 1
+        lad.append([m - 1 - a for a in t] + [-1])
     L0 = np.array(lad); L1 = np.where(L0 < 0, -1, L0 + (len(G) - 1) * m); rv = lambda L: np.array([[*[x for x in f if x >= 0][::-1], *[-1] * int((f < 0).sum())] for f in L]); c0, c1 = G[0].mean(0) - G[2].mean(0), G[-1].mean(0) - G[-3].mean(0)
     face = lambda L, c: L if np.sum(Part(p.P, L, np.zeros((len(L), 4, 2)), mat).fn().sum(0) * c) > 0 else rv(L)
     p.F = np.r_[p.F, face(L0, c0), face(L1, c1)]; p.UV = boxuv(p.P, p.F); out = [p]
     if piping and q < 2:
-        m = G.shape[1]; j = [m - 1 - (nc + 1 + nc // 2), m - 1 - (nc + 1 + nc + nw + (nc - nc // 2) - 0)]
+        m = G.shape[1]; j = [m - 1 - (nc + 1 + nc // 2), m - 1 - (nc + 1 + nc + nw + (nc - nc // 2))]
         path = np.r_[G[1:-1, j[0]], G[1:-1, j[1]][::-1]]; out.append(tube(path, pr, piping, seg=S(q, ps, min(ps, 4), 3), closed=True, tint=tint))
     return out
 
@@ -623,7 +632,7 @@ class Occluder:
             loc, nn, idx, d = s.t.ray_cast(o, Vector(w), s.dist)
             if idx is None: continue
             if nn.dot(Vector(w)) > 0 and not s.two[idx]: back += 1; continue
-            occ += (1 - d / s.dist) ** 1.0
+            occ += 1 - d / s.dist
         m = len(W); return None if back > m * .5 else 1 - occ / max(1, m - back)
 
 

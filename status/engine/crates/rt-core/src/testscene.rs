@@ -1,5 +1,10 @@
-//! Procedural geometry for tests and benchmarks (no files needed, identical on every target).
+//! Procedural geometry and ray sets for tests and benchmarks (no files needed, identical on every target).
+use crate::bvh::Ray;
+use crate::camera::Camera;
+use crate::material::{Material, MaterialTable};
 use crate::math::*;
+use crate::sampler::{hash, Sampler};
+use crate::scene::{BuildOptions, Mesh, Scene, SceneBuilder};
 
 /// Small deterministic generator (PCG32) for test data; image sampling uses `sampler`.
 #[derive(Clone)]
@@ -150,4 +155,63 @@ pub fn props(floors: u32, per_floor: u32, trees: u32) -> Vec<(bool, Affine3A)> {
         v.push((true, placement(vec3(r.range(-60.0, 130.0), r.range(-60.0, -8.0), 0.0), r.range(0.0, 360.0), r.range(0.8, 1.5))));
     }
     v
+}
+
+/// 11-storey office shell with 660 chairs and 40 trees as one mesh: 1.6 M unique triangles
+pub fn block() -> Soup {
+    let mut s = shell(11);
+    let (c, t) = (chair(), tree(6000, 1));
+    for (is_tree, m) in props(11, 60, 40) {
+        s.append(if is_tree { &t } else { &c }, &m);
+    }
+    s
+}
+/// `block` as a scene, and a camera that sees it from the street
+pub fn benchmark(width: u32, height: u32) -> (Scene, Camera) {
+    let mut b = SceneBuilder::new(MaterialTable::default());
+    let mat = b.materials.add(Material::plain("grey", Vec3::splat(0.5), 0.5));
+    let id = b.add_mesh(Mesh::soup(mat, &block()));
+    b.add_instance(id, Affine3A::IDENTITY);
+    (b.build(BuildOptions::default()), Camera::look_at(b_to_world(vec3(-46.0, -58.0, 6.0)), b_to_world(vec3(24.0, 6.0, 14.0)), 50.0, width, height))
+}
+/// Sun direction used by the benchmarks
+pub const SUN: Vec3 = Vec3::new(-0.4348, 0.7246, 0.5314);
+
+pub struct RaySets {
+    /// camera rays in 8 x 8 tiles
+    pub primary: Vec<Ray>,
+    /// from the surfaces met by the other two sets towards the sun
+    pub shadow: Vec<Ray>,
+    /// diffuse bounces, up to four per camera ray, in random order
+    pub incoherent: Vec<Ray>,
+}
+/// The rays a path tracer shoots in this view. Paths follow glass to the other side most of the time, so that rooms behind a façade are included.
+pub fn ray_sets(scene: &Scene, cam: &Camera, sun: Vec3) -> RaySets {
+    let (w, h) = (cam.width / 8, cam.height / 8);
+    let primary: Vec<Ray> = (0..w * h * 64).map(|i| { let (t, k) = (i / 64, i % 64); cam.ray(t % w * 8 + k % 8, t / w * 8 + k / 8, vec2(0.5, 0.5), Vec2::ZERO) }).collect();
+    let (mut shadow, mut incoherent) = (vec![], vec![]);
+    for (i, r) in primary.iter().enumerate() {
+        let mut r = *r;
+        let mut q = Sampler::sequence(i as u32, 0, 3);
+        for _ in 0..4 {
+            let hit = scene.closest(&r);
+            if !hit.is_hit() {
+                break;
+            }
+            let s = scene.surface(&hit);
+            let n = if s.ng.dot(r.dir) > 0.0 { -s.ng } else { s.ng };
+            let n = if scene.materials.list[s.mat as usize].glass.is_some() && q.next_1d() < 0.6 { -n } else { n };
+            let o = offset_origin(s.p, n, s.err);
+            shadow.push(Ray::new(o, sun));
+            r = Ray::new(o, Frame::new(n).to_world(cosine_hemisphere(q.next_2d())));
+            incoherent.push(r);
+        }
+    }
+    // neighbours in memory should not be neighbours in space
+    let mut k = 1u32;
+    for i in (1..incoherent.len()).rev() {
+        k = hash(k);
+        incoherent.swap(i, k as usize % (i + 1));
+    }
+    RaySets { primary, shadow, incoherent }
 }

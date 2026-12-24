@@ -55,7 +55,10 @@ def vc_shell(L):
     tuck = [np.c_[P + N * (.017 + o * (bn if o > 0 else np.ones(n)))[:, None], np.full(n, VC["zb"] + dz)] for o, dz in (((.010, -.006), (-.010, -.009), (-.066, -.008)) if L == 0 else ((-.066, -.008),))]
     B = np.concatenate([B, np.array(tuck).transpose(1, 0, 2)], 1); ub = np.concatenate([ub, np.stack([np.c_[ls, np.full(n, VC["zb"] - .02 * (k + 1))] for k in range(len(tuck))], 1)], 1)
     objs = [grid("inner", A, "fabric_a", uv=ua), grid("outer", B, "fabric_a", uv=ub + [1.7, 0])]
-    if L == 0: objs.append(grid("gutter", np.stack([np.c_[P + N * o, np.full(n, VC["zb"] - .0035)] for o in (-.052, .012)], 1), "fabric_a"))      # floor of the joint between seat and shell
+    if L == 0:      # seat board in the joint between seat and shell, with closed front ends
+        zg = VC["zb"] - .0035; objs.append(grid("gutter", np.stack([np.c_[P + N * o, np.full(n, zg)] for o in (-.052, .017)], 1), "fabric_a"))
+        for e in (0, -1):
+            q = np.array([[*(P[e] + N[e] * o), z] for o, z in ((-.052, zg), (.017, zg), (.017, VC["zb"] - .006), (.007, VC["zb"] - .009), (-.049, VC["zb"] - .008))]); v = np.cross(q[1] - q[0], q[3] - q[0]); q = q if v[1] > 0 else q[::-1]; objs.append(mesh(f"gutend{e}", q, [list(range(5))], "fabric_a", q[:, [0, 2]], 30))
     if L < 2:
         i = A.shape[1] - 1; w = np.concatenate([A[0, 1:], A[1:, i], A[-1, :-1][::-1]])   # right front edge, rim, left front edge
         w = resample(w, step=(.019, .05)[L]); w = np.vstack([w[:1] + [[-.004, -.024, -.0085], [-.001, -.007, -.0055]], w, w[-1:] + [[.001, -.007, -.0055], [.004, -.024, -.0085]]])      # ends tucked under

@@ -13,7 +13,7 @@ This file is the single source of truth between teams. If reality forces a chang
 - **Git**: do not commit, push, branch or stash. The lead commits.
 - **References are not assets**: brochure pages, GovMap ortho-photos and 360° panoramas live in the scratchpad and are for looking/measuring only. Never copy them (or crops/derived textures) into the repo. Ship only: our own work, CC0 (Poly Haven, ambientCG), OSM (ODbL), Copernicus DEM / Sentinel-2. Log every third-party item in `status/data/credits/<team>.json` (`[{name,author,license,url,used_for}]`).
 - **Privacy**: no user names/e-mails in requests, files or headers. Generic User-Agent only.
-- **Machine**: 4 cores, 15 GB RAM, no GPU, shared by ~10 agents. Wrap anything that is CPU-heavy for >10 s (bpy renders, bakes, cargo release builds, texture encodes, Chromium screenshots) in `status/tools/heavy <cmd…>` (2 machine-wide slots, waits its turn, niced). Keep any single check/measurement script ≤ ~60 s; split long work into independent parts. Kill only processes you started. Temp files go to `$SCRATCH/<your-team>/`, not the repo.
+- **Machine**: 4 cores, 15 GB RAM, no GPU, shared by ~10 agents. Wrap anything that is CPU-heavy for >10 s (bpy renders, bakes, cargo release builds, texture encodes, Chromium screenshots) in `status/tools/heavy <cmd…>` (served in order of arrival in two lanes of 2 jobs each: *look* = `node …`, pictures and browser tests; *batch* = everything else, lower priority). Keep any single check/measurement script ≤ ~60 s; split long work into independent parts. Kill only processes you started. Temp files go to `$SCRATCH/<your-team>/`, not the repo.
 - `SCRATCH=/tmp/claude-0/s/725425805060/scratchpad`
 - No model names, no AI attributions in files.
 
@@ -117,6 +117,8 @@ Vanilla ES modules, import map to `../vendor/three` (r187), **no bundler**. WebG
 - Frame: cached cascaded shadows → depth/normal prepass → GTAO → opaque HDR (RGBA16F) + sky → copy → glass (ray-traced reflections + refraction of the copy) → TAA → bloom + auto exposure → AgX grade, sharpen, dither.
 - Shared uniforms live in `src/render/globals.js`; every shader (including reflection-hit shading) uses the same sun, sky, fog and lamp values.
 - Building interior uses per-office state (`palette, lamp dimmer, flags, layout`) in a data texture indexed by `_OFFICE`.
+
+**Hosting.** The product is a folder of static files and must also run as a private hosted page: sandboxed frame, own files by relative path only, workers and WebAssembly allowed, no request to any other host. There is no query string (all defaults must be good), `localStorage` may throw, script-started downloads, `alert` and `window.open` do nothing, pointer lock and fullscreen only from a click and may be refused. Features that depend on these need a visible fallback (e.g. show the picture and a copy button instead of a dead download button). At most 256 new files per upload: prefer a few packed files over hundreds of tiny ones.
 
 ## 6. Light
 - Photometric: radiance in **kilonits**, illuminance in **kilolux** (noon sun ⟂ ≈ 100, office desk 0.5, LED edge line 5–10, LED panel 3–5). Auto exposure + EV bias. Same numbers in the Rust engine and GLSL.

@@ -16,10 +16,10 @@ H = lambda a, z=0.0: np.array([math.cos(a), math.sin(a), z])
 
 def pot(p, L, rt, rb, h, mat="planter_white", wall=.02, deep=.035, belly=.012, seed="pot"):
     """turned fibre-stone pot: recessed foot, rounded lower edge, soft rim, hollow top with a pebble cover"""
-    seg = (40, 20)[L]; t = ([0, .035, .22, .42, .62, .82, .965, 1], [0, .3, .65, 1])[L]; R = lambda q: rb + (rt - rb) * q + belly * np.sin(q * math.pi); z0, z1 = .030, h - .012; body = [(R(q), z0 + (z1 - z0) * q) for q in t]
+    seg = (40, 20)[L]; t = ([0, .035, .10, .20, .34, .50, .66, .82, .965, 1], [0, .15, .4, .7, 1])[L]; R = lambda q: rb + (rt - rb) * q + belly * np.sin(q * math.pi); z0, z1 = .030, h - .012; body = [(R(q), z0 + (z1 - z0) * q) for q in t]
     prof = [(rb - .030, .0), (rb - .030, .008), (rb - .012, .008), (rb - .004, .0125), (rb - .0005, .019)] + body + [(rt - .0015, h - .0055), (rt - .006, h - .0012), (rt - .010, h), (rt - wall + .007, h), (rt - wall + .003, h - .0015), (rt - wall, h - .006), (rt - wall - .003, h - deep - .02)]
     if L: prof = [(rb - .012, .0), (rb - .002, .014)] + body + [(rt - .008, h), (rt - wall, h - .004), (rt - wall - .003, h - deep - .01)]
-    top = h - deep; ri = rt - wall; p.lathe(mat, prof, seg, (0, 0, 0), 40, ao=lambda r, z: (.55 + .45 * min(1, z / .05)) * (1 if r > ri + .001 or z > h - .004 else .55)); p.cover("pebbles", (0, 0, top), ri + .001, (20, 12)[L], (3, 2)[L], .005, rnd(seed, "cover"), .92); return top
+    top = h - deep; ri = rt - wall - .0015; p.lathe(mat, prof, seg, (0, 0, 0), 40, ao=lambda r, z: (1 - .42 * math.exp(-z / .055)) * (.55 if abs(r - ri) < .0032 and top - .03 < z < h - .004 else 1)); p.cover("pebbles", (0, 0, top), rt - wall + .001, (20, 12)[L], (3, 2)[L], .005, rnd(seed, "cover"), .92); return top
 
 
 def pot_far(rt, rb, h, mat="planter_white", at=(0, 0, 0), seg=8):
@@ -35,9 +35,9 @@ def _(L):
     S = [(main, .60, 1.0, 20), (b1, .22, 1.0, 13), (b2, .22, 1.0, 12), (b3, .22, 1.0, 11)]; k = 0
     for c, t0, t1, n in S:
         for j in range(n):
-            k += 1; r = rnd("fig", k); f = j / (n - 1); q, d = along(c, t0 + (t1 - t0) * f); a = k * 2.39996 + r.normal() * .2; el = -.12 + 1.15 * f ** 1.5 + r.normal() * .10; g = unit(H(a) * math.cos(el) + UP * math.sin(el)); l = (.205 + .115 * math.sin(math.pi * min(1, .25 + .75 * (1 - f)))) * r.uniform(.88, 1.10); reach = np.linalg.norm((q + g * (l + .03))[:2]); l *= min(1, max(.62, (.41 - np.linalg.norm(q[:2])) / max(1e-3, reach - np.linalg.norm(q[:2])))) if reach > .41 else 1
+            k += 1; r = rnd("fig", k); f = j / (n - 1); q, d = along(c, t0 + (t1 - t0) * f); a = k * 2.39996 + r.normal() * .2; el = -.30 + 1.42 * f ** 1.3 + r.normal() * .20; g = unit(H(a) * math.cos(el) + UP * math.sin(el)); l = (.205 + .115 * math.sin(math.pi * min(1, .25 + .75 * (1 - f)))) * r.uniform(.88, 1.10); reach = np.linalg.norm((q + g * (l + .03))[:2]); l *= min(1, max(.62, (.41 - np.linalg.norm(q[:2])) / max(1e-3, reach - np.linalg.norm(q[:2])))) if reach > .41 else 1
             if L and j % 5 == 4: continue
-            e = q + g * .030; p.tube("petiole", [q, (q + e) / 2 + UP * .002, e], [.0032, .0026], 3, bend=0, ao=.8); p.leaf(f"lyrata{k % 2}", e, g, UP - H(a) * (.15 + .75 * f), l * (1, 1.06)[L], nx=(4, 2)[L], ny=(6, 3)[L], curl=r.uniform(.25, .75), fold=r.uniform(.10, .30), cup=-.08, wave=r.uniform(.05, .11) if L == 0 else 0, waves=2.4, twist=r.normal() * .18, tint=tint(r, .74, 1, .06) * (np.array([1.0, 1, .86]) if f > .85 else 1), ph=r.random())
+            e = q + g * .030; p.tube("petiole", [q, (q + e) / 2 + UP * .002, e], [.0032, .0026], 3, bend=0, ao=.8); p.leaf(f"lyrata{k % 2}", e, g, UP * (1.05 - .6 * f) - H(a) * (.15 + .75 * f) + r.normal(size=3) * .16, l * (1, 1.06)[L], nx=(4, 2)[L], ny=(6, 3)[L], curl=r.uniform(.25, .95) * (1.25 - .7 * f), fold=r.uniform(.10, .30), cup=-.08, wave=r.uniform(.05, .11) if L == 0 else 0, waves=2.4, twist=r.normal() * .18, tint=tint(r, .74, 1, .06) * (np.array([1.0, 1, .86]) if f > .85 else 1), ph=r.random())
     occlude([p], .05, .55, .24, keep=.6, only=("fol_indoor",)); return p
 
 
@@ -45,17 +45,26 @@ def _(L):
 def _(L):
     p = Plant("fol_indoor", (0, 0, .62), (.46, .46, .52), .15, hmax=1.1, wind=(0, .05)); top = pot(p, L, .185, .15, .33, seed="pm"); n = 18
     for i in range(n):
-        r = rnd("mon", i); f = i / (n - 1); a = i * 2.39996 + r.normal() * .18; young = f > .93; b = H(a) * r.uniform(.015, .065) + UP * (top + .004); E = H(a) * (.255 - .20 * f ** 1.3 + r.normal() * .02) + UP * (top + .17 + .56 * f ** .85 + r.normal() * .02); K = b + UP * (E[2] - b[2]) * .72 + H(a) * .02; t = np.linspace(0, 1, (8, 4)[L])[:, None]; st = (1 - t) ** 2 * b + 2 * t * (1 - t) * K + t * t * E
+        r = rnd("mon", i); f = i / (n - 1); a = i * 2.39996 + r.normal() * .18; young = f > .93; b = H(a) * r.uniform(.015, .065) + UP * (top + .004); E = H(a) * (.255 - .20 * f ** 1.3 + r.normal() * .02) + UP * (top + .17 + .61 * f ** .85 + r.normal() * .02); K = b + UP * (E[2] - b[2]) * .72 + H(a) * .02; t = np.linspace(0, 1, (8, 4)[L])[:, None]; st = (1 - t) ** 2 * b + 2 * t * (1 - t) * K + t * t * E
         s = (.30 + .12 * math.sin(math.pi * (.12 + .70 * (1 - f)))) * r.uniform(.94, 1.06) * (.74 if young else 1); el = -.95 + .75 * f + r.normal() * .12 + (.35 if young else 0); aa = a + r.normal() * .28; dr = unit(H(aa) * math.cos(el) + UP * math.sin(el)); s = min(s, (.475 - np.linalg.norm(E[:2])) / max(.25, math.cos(el)) * 1.10)
         p.tube("petiole", st, [.0066, .0052, .0038], (7, 4)[L], bend=0, ph=r.random(), rep=.5); up = unit(UP * (.60 + .45 * f) + H(aa) * (.85 - .55 * f) + r.normal(size=3) * .12); p.leaf("monstera2" if young else f"monstera{i % 2}", E - dr * .004, dr, up, s, nx=(4, 2)[L], ny=(7, 3)[L], curl=r.uniform(.25, .75), fold=-r.uniform(.04, .20), cup=.13, wave=.04 if L == 0 else 0, waves=1.6, twist=r.normal() * .15, tint=tint(r, .74, 1, .05) * (np.array([1, 1, .82]) if young else 1), ph=r.random())
     occlude([p], .05, .55, .24, keep=.6, only=("fol_indoor",)); return p
 
 
+def rosette(seed, count, radius, lean, length, sx=1.0, sy=1.0):
+    """upright leaves in rings -> (x, y, outward lean, length, facing angle)"""
+    r = rnd(seed, "ros"); o = []
+    for q, n in enumerate(count):
+        a0 = r.uniform(0, 6.283)
+        for i in range(n): a = a0 + 2 * math.pi * (i + r.uniform(-.13, .13)) / n; R = radius[q] * r.uniform(.94, 1.06); o.append((R * math.cos(a) * sx, R * math.sin(a) * sy, lean[q] * r.uniform(.75, 1.25), length[q] * r.uniform(.90, 1.04), a))
+    return o
+
+
 @iplant("plant_snake", "Snake plant", "סנסיווריה", (.4, .4, .95), pot=(.165, .135, .30))
 def _(L):
     p = Plant("fol_indoor", (0, 0, .58), (.18, .18, .42), .10, hmax=.95, wind=(0, .02)); top = pot(p, L, .165, .135, .30, seed="ps")
-    for i in range((17, 17)[L]):
-        r = rnd("snk", i); a = i * 2.39996; q = .098 * math.sqrt((i + .5) / 17); l = (.690 - .20 * (q / .098) ** 2) * r.uniform(.72, 1.0) if i else .685; e = .05 + .22 * q / .098 * r.uniform(.6, 1.3); d = unit(H(a) * e + UP + r.normal(size=3) * .025); l = min(l, (.955 - top) / d[2] * .995); p.leaf(f"snake{i % 3}", H(a) * q + UP * (top - .006), d, H(a + r.normal() * .9) * -1, l, nx=(4, 2)[L], ny=(9, 4)[L], curl=r.uniform(-.14, .16), fold=r.uniform(.22, .52), twist=r.uniform(-1.0, 1.0), wave=.05 if L == 0 else 0, waves=1.3, wide=r.uniform(.92, 1.15), thick=.007 if L == 0 else 0, tint=tint(r, .82, 1, .03), ph=r.random())
+    for i, (x, y, e, l, face) in enumerate(rosette("snk", (3, 6, 9), (.018, .056, .100), (.03, .10, .235), (.655, .60, .47))):      # leaves stand in rings, face outwards and do not cut each other
+        r = rnd("snk", i); d = unit(H(face) * e + UP + r.normal(size=3) * .012); l = min(l * r.uniform(.80, 1.04) + .02, (.975 - top) / d[2] * .995); p.leaf(f"snake{i % 3}", np.array([x, y, top - .022]), d, H(face + r.normal() * .16) * (1 if i % 2 else -1), l, nx=(4, 2)[L], ny=(9, 4)[L], curl=r.uniform(-.10, .10), fold=r.uniform(.22, .46), twist=r.normal() * .30, wave=.05 if L == 0 else 0, waves=1.3, wide=r.uniform(.88, 1.08), thick=.007 if L == 0 else 0, tint=tint(r, .82, 1, .03), ph=r.random())
     occlude([p], .035, .4, .22, keep=.6, only=("fol_indoor",)); return p
 
 
@@ -73,21 +82,21 @@ def _(L):
     for i in range(5):
         r = rnd("ken", i); a = i * 2.39996 + .4; b = H(a) * r.uniform(.02, .075) + UP * (top - .01); c = curve(b, unit(H(a) * r.uniform(.05, .16) + UP), r.uniform(.16, .42), (0, 0, .5), (5, 3)[L], .02, r); p.tube("cane", c, [.0125, .0095], (8, 5)[L], bend=0, rep=.6, ao=.75); m = (3, 2, 2, 2, 2)[i]
         for j in range(m):
-            k += 1; q, d = along(c, 1 - .08 * j); aa = a + j * 2.3 + r.normal() * .3; f = j / max(1, m - 1); e = .04 + .24 * f + .08 * r.random(); l = r.uniform(1.12, 1.42) * (1 - .12 * f); g = unit(H(aa) * e + UP); lim = 1.99 - q[2]; frond(p, L, q - d * .01, g, min(l, lim * 1.12), aa, r, 15, .036, .31, r.uniform(.75, 1.1))
-        if i in (0, 2, 3): aa = a + 1.2 + i; q, d = along(c, .72); frond(p, L, q, unit(H(aa) * .62 + UP), r.uniform(.78, .92), aa, r, 12, .034, .27, 1.15)
+            k += 1; q, d = along(c, 1 - .08 * j); aa = a + j * 2.3 + r.normal() * .3; f = j / max(1, m - 1); e = .03 + .16 * f + .06 * r.random(); l = r.uniform(1.12, 1.42) * (1 - .16 * f); g = unit(H(aa) * e + UP); lim = 1.99 - q[2]; frond(p, L, q - d * .01, g, min(l, lim * 1.12), aa, r, 15, .036, .31, r.uniform(.75, 1.1))
+        if i in (0, 2, 3): aa = a + 1.2 + i; q, d = along(c, .72); frond(p, L, q, unit(H(aa) * .42 + UP), r.uniform(.64, .76), aa, r, 12, .034, .25, 1.15)
         # rolled young spear
         q, d = along(c, 1); p.card("kentia0", q, unit(d + r.normal(size=3) * .06), H(a), .9, 1, .05, wide=.45, tint=(.9, 1, .75), ph=r.random(), ao=.9)
     occlude([p], .07, .45, .26, keep=.5, only=("fol_indoor",)); return p
 
 
-def vines(p, L, starts, seed, n_node, leafsize, path, tnt=(.76, 1.0)):
+def vines(p, L, starts, seed, n_node, leafsize, path, tnt=(.76, 1.0), grid=((4, 4), (2, 3))):
     """pothos vines: path(i, r) -> polyline; heart-shaped leaves at every node on a short petiole"""
     for i in range(starts):
-        r = rnd(seed, i); pts = path(i, r); p.tube("petiole", pts[::2], [.0032, .0022], (4, 3)[L], bend=0, rep=.4, ph=i * .37)
+        r = rnd(seed, i); pts = path(i, r); p.tube("petiole", pts[::(1, 2)[L]], [.0025, .0017], (4, 3)[L], bend=0, rep=.4, ph=i * .37)
         for j in range(n_node):
             t = (j + .6) / n_node; q, d = along(pts, t); sd = 1 if j % 2 else -1; o = q[:2] - p.c[:2]; o = np.r_[unit(np.r_[o, 1e-6])[:2], 0]; F = frame(d, UP + o * .7); up = unit(UP * .8 + o * .75 + r.normal(size=3) * .22); dr = unit(d * r.uniform(.25, .9) + F[:, 0] * sd * r.uniform(.4, 1.0) + F[:, 2] * .25); e = q + unit(F[:, 0] * sd * .6 + up * .8 + d * .3) * r.uniform(.022, .042); s = leafsize * r.uniform(.78, 1.12) * (1 - .42 * t ** 3); s_ = s
             if L and (i * 7 + j) % 3 == 2: continue
-            p.tube("petiole", [q, (q + e) / 2 + UP * .003, e], [.0017, .0014], 3, bend=0, ao=.8); p.leaf(f"pothos{(i + j) % 3}", e, dr, up, s_ * (1, 1.15)[L], nx=(4, 2)[L], ny=(5, 3)[L], curl=r.uniform(.35, .95), fold=-r.uniform(.05, .22), cup=.16, twist=r.normal() * .2, tint=tint(r, *tnt, .05), ph=r.random())
+            p.tube("petiole", [q, (q + e) / 2 + UP * .003, e], [.0017, .0014], 3, bend=0, ao=.8); p.leaf(f"pothos{(i + j) % 3}", e, dr, up, s_ * (1, 1.15)[L], nx=grid[L][0], ny=grid[L][1], curl=r.uniform(.35, .95), fold=-r.uniform(.05, .22), cup=.16, twist=r.normal() * .2, tint=tint(r, *tnt, .05), ph=r.random())
 
 
 @iplant("plant_pothos", "Pothos", "פוטוס", (.45, .45, .4), pot=(.092, .074, .150))
@@ -119,11 +128,13 @@ def trough(p, L, w, d, h, r=.035, wall=.022, deep=.04, mat="planter_white"):
 @iplant("plant_trough", "Planter trough", "אדנית", (1.2, .35, 1.1), stretch="w")
 def _(L):
     p = Plant("fol_indoor", (0, 0, .62), (.60, .20, .46), .12, hmax=1.1, wind=(0, .02)); z = trough(p, L, 1.2, .35, .45)
-    for i in range(48):
-        r = rnd("trs", i); g = i % 7; rc = rnd("trc", g); xc, yc = -.46 + .92 * g / 6 + rc.normal() * .015, rc.uniform(-.035, .035); a = i * 2.39996 * 3; q = .048 * math.sqrt((i // 7 + .4) / 7); x, y = xc + math.cos(a) * q * 1.25, yc + math.sin(a) * q; d = unit(np.array([math.cos(a) * .20 * q / .048, math.sin(a) * .13 * q / .048, 1]) + r.normal(size=3) * .03); l = min((.66 - .20 * (q / .048) ** 1.5) * r.uniform(.70, 1.0) * rc.uniform(.86, 1.04), (1.10 - z) / d[2] * .985); p.leaf(f"snake{i % 3}", (x, y, z - .004), d, H(r.uniform(0, 6.283)), l, nx=2, ny=(8, 4)[L], curl=r.uniform(-.14, .14), fold=r.uniform(.25, .55), twist=r.uniform(-1.1, 1.1), wide=r.uniform(.95, 1.2), wave=.04 if L == 0 else 0, waves=1.3, tint=tint(r, .82, 1, .03), ph=r.random())
+    for g in range(9):
+        rc = rnd("trc", g); xc, yc = -.485 + .97 * g / 8 + rc.normal() * .010, rc.uniform(-.030, .030); hg = rc.uniform(.84, 1.03)
+        for i, (x, y, e, l, face) in enumerate(rosette(f"trs{g}", (3, 7), (.014, .050), (.03, .16), (.66, .54), 1.15, .95)):
+            r = rnd("trs", g, i); d = unit(H(face) * e * np.array([1, .6, 1]) + UP + r.normal(size=3) * .012); l = min(l * hg * r.uniform(.76, 1.04) + .02, (1.115 - z) / d[2] * .985); p.leaf(f"snake{(i + g) % 3}", (xc + x, yc + y, z - .020), d, H(face + r.normal() * .16) * (1 if i % 2 else -1), l, nx=2, ny=(7, 3)[L], curl=r.uniform(-.10, .10), fold=r.uniform(.25, .50), twist=r.normal() * .32, wide=r.uniform(.90, 1.14), wave=.04 if L == 0 else 0, waves=1.3, tint=tint(r, .82, 1, .03), ph=r.random())
     def path(i, r):
-        x = -.53 + 1.06 * (i + .5) / 18; s = 1 if i % 2 else -1; b = np.array([x, s * .06, z]); return curve(b, unit([r.normal() * .5, s * .55, .9]), r.uniform(.15, .22), (r.normal() * .3, s * .55, -1.35), 8, .05, r)
-    c0 = p.c.copy(); vines(p, L, 18, "trv", 5, .098, path); p.c = c0
+        x = -.53 + 1.06 * (i + .5) / 20; s = 1 if i % 2 else -1; b = np.array([x, s * .06, z]); return curve(b, unit([r.normal() * .5, s * .55, .9]), r.uniform(.15, .22), (r.normal() * .3, s * .55, -1.35), 8, .05, r)
+    c0 = p.c.copy(); vines(p, L, 20, "trv", 5, .100, path, grid=((2, 3), (2, 2))); p.c = c0
     occlude([p], .04, .5, .24, keep=.6, only=("fol_indoor",)); return p
 
 

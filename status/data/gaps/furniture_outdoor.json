@@ -14,7 +14,7 @@
  {
   "item": "parasols",
   "what_is_missing": "Size, rib count and base are not legible in the brochure",
-  "what_we_assumed": "White: eight panels, 2.76 m over the corners, wooden pole, vent cap, steel base (p5). Coral: valance, white aluminium pole with crank, cross base with four pavers (p9). Lowest edge above 2.0 m so that people can walk under it",
+  "what_we_assumed": "White: eight panels, 2.76 m over the corners, wooden pole, vent cap, steel base (p5). Coral: valance, white aluminium pole with crank, cross base with four pavers (p9). Lowest edge above 2.0 m so that people can walk under it. The cloth is opaque: the renderer lets light through leaves only, so the undersides look darker than on p5",
   "confidence": 0.5
  },
  {
@@ -50,7 +50,7 @@
  {
   "item": "vinyl_medical in palettes",
   "what_is_missing": "The palettes know the accent slot as wall paint only",
-  "what_we_assumed": "vinyl_medical keeps slot accent; four matching vinyl ids exist (vinyl_medical_petrol, _graphite, _clay, _olive) and wait for a by_id entry in palettes.json and support for by_id in the renderer",
+  "what_we_assumed": "vinyl_medical keeps slot accent; four matching vinyl ids exist (vinyl_medical_petrol, _graphite, _clay, _olive). The renderer already supports by_id, the entries in palettes.json are still missing: until then a palette turns the upholstery into wall paint",
   "confidence": 0.5
  }
 ]

@@ -79,7 +79,7 @@ def inside_out(parts, n=84, views=VIEWS):
                 loc, nn, idx, _ = T.ray_cast(Vector(c + r * s + u * t + f * R), Vector(-f))
                 if idx is None: continue
                 hits += 1; j = own[idx]
-                if nn.dot(Vector(f)) < -1e-3 and "two_sided" not in materials()[parts[j].mat].get("flags", []): bad.setdefault(j, []).append(loc)
+                if nn.dot(Vector(f)) < -.03 and "two_sided" not in materials()[parts[j].mat].get("flags", []) and not any(b.dot(Vector(f)) > 1e-3 for _, b, _, _ in T.find_nearest_range(loc, 2e-4)): bad.setdefault(j, []).append(loc)      # thin sheets carry a flipped copy in the same place
     return sorted(((round(100 * len(v) / hits, 2), j, parts[j].mat, np.round(v[len(v) // 2], 3).tolist()) for j, v in bad.items() if len(v) > 2), reverse=True)
 
 

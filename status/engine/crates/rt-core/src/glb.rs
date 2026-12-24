@@ -1,9 +1,9 @@
-//! Reader for the GLB files of CONTRACT section 4: one binary buffer, triangles, plain float / integer accessors, node hierarchy, `_OFFICE`, `_PANE`, `COLOR_0`,
-//! `TEXCOORD_1`. Meshopt-compressed or quantised files are rejected with a clear message: bake from the uncompressed originals.
+//! Reader for the GLB files of CONTRACT section 4: one binary buffer, triangles, float / integer accessors (including `KHR_mesh_quantization`), node hierarchy,
+//! `_OFFICE`, `_PANE`, `COLOR_0`, `TEXCOORD_1`. Meshopt- or Draco-compressed files are rejected with a clear message: use the uncompressed originals.
 use crate::glass::Pane;
 use crate::material::MaterialTable;
 use crate::math::*;
-use crate::scene::{Mesh, Vertex, OFFICE_BITS};
+use crate::scene::{Mesh, SceneBuilder, Vertex, OFFICE_BITS};
 use serde_json::Value;
 
 /// Value of the node extra `rt` (CONTRACT section 4)
@@ -35,7 +35,7 @@ fn chunks(data: &[u8]) -> Result<(&[u8], &[u8]), String> {
     }
     let (mut o, mut js, mut bin) = (12, &[][..], &[][..]);
     while let (Some(len), Some(kind)) = (u(o), u(o + 4)) {
-        let body = data.get(o + 8..o + 8 + len).ok_or("truncated GLB")?;
+        let body = data.get(o + 8..).and_then(|d| d.get(..len)).ok_or("truncated GLB")?;
         match kind {
             0x4E4F_534A => js = body,
             0x004E_4942 => bin = body,
@@ -105,9 +105,18 @@ impl<'a> Glb<'a> {
         if v["buffer"].as_u64().unwrap_or(0) != 0 {
             return Err("only the embedded buffer is supported".into());
         }
-        let base = v["byteOffset"].as_u64().unwrap_or(0) + a["byteOffset"].as_u64().unwrap_or(0);
-        let stride = v["byteStride"].as_u64().map_or(n * csize(comp)?, |s| s as usize);
-        Ok((n, comp, a["count"].as_u64().unwrap_or(0) as usize, a["normalized"].as_bool().unwrap_or(false), base as usize, stride))
+        if v.is_null() {
+            return Err("accessor without data".into());
+        }
+        let base = v["byteOffset"].as_u64().unwrap_or(0).saturating_add(a["byteOffset"].as_u64().unwrap_or(0));
+        let size = n * csize(comp)?;
+        let stride = v["byteStride"].as_u64().unwrap_or(size as u64);
+        let count = a["count"].as_u64().unwrap_or(0);
+        // before anybody allocates memory for a damaged element count
+        if count > 0 && (count - 1).saturating_mul(stride.max(1)).saturating_add(base).saturating_add(size as u64) > self.bin.len() as u64 {
+            return Err("accessor outside the buffer".into());
+        }
+        Ok((n, comp, count as usize, a["normalized"].as_bool().unwrap_or(false), base as usize, stride as usize))
     }
 }
 fn csize(c: u64) -> Result<usize, String> {
@@ -131,12 +140,27 @@ fn node_matrix(n: &Value) -> Affine3A {
     Affine3A::from_scale_rotation_translation(vec3(s[0], s[1], s[2]), glam::Quat::from_xyzw(r[0], r[1], r[2], r[3]).normalize(), vec3(t[0], t[1], t[2]))
 }
 
+/// Standard choice of nodes: no proxies, and of nodes called `LOD<n>` (furniture, plants) only the requested one
+pub fn wanted(lod: &str, name: &str, tag: RtTag) -> bool {
+    tag != RtTag::Proxy && (!name.starts_with("LOD") || name.strip_prefix(lod).is_some_and(|r| r.is_empty() || r.starts_with('/')))
+}
+/// Add parsed nodes to a scene, returns mesh numbers. Architecture (`chunk/part` names) keeps one mesh per part for picking and baking, anything else becomes
+/// a single mesh, which keeps instances cheap.
+pub fn add_to(b: &mut SceneBuilder, nodes: Vec<Node>, name: &str) -> Vec<u32> {
+    if nodes.iter().any(|n| n.name.contains('/')) {
+        return nodes.into_iter().map(|n| b.add_mesh(Mesh { name: n.name, ..n.mesh })).collect();
+    }
+    let mut all = Mesh { name: name.into(), ..Default::default() };
+    nodes.iter().for_each(|n| all.append(&n.mesh, &Affine3A::IDENTITY, 0));
+    if all.tris.is_empty() { vec![] } else { vec![b.add_mesh(all)] }
+}
+
 /// Parse a GLB. `want(name, tag)` selects nodes (e.g. one LOD, no proxies) before their geometry is decoded.
 pub fn parse(data: &[u8], mats: &mut MaterialTable, want: impl Fn(&str, RtTag) -> bool) -> Result<Vec<Node>, String> {
     let (js, bin) = chunks(data)?;
     let g = Glb { j: serde_json::from_slice(js).map_err(|e| format!("GLB JSON: {e}"))?, bin };
     for e in g.j["extensionsRequired"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
-        if e.contains("meshopt") || e.contains("quantization") || e.contains("draco") {
+        if e.contains("meshopt") || e.contains("draco") {
             return Err(format!("compressed GLB ({e}): use the uncompressed original"));
         }
     }

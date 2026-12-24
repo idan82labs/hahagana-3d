@@ -26,7 +26,9 @@ function core(level, left) {
   return { walls, doors, elevators, stairs, solids, rooms };
 }
 const curtain = (id, a, b, doors = []) => ({ id, kind: 'curtain', a, b, stations: Array.from({ length: Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.355) + 1 }, (_, i) => +(i * 1.355).toFixed(3)), windows: [], doors });
-const punched = (id, a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), windows = []; for (let s = 1.2; s < L - 1.6; s += 1.94) windows.push({ s0: +s.toFixed(2), s1: +(s + .95).toFixed(2), sill: .15, head: 2.85 }); return { id, kind: 'punched', a, b, stations: [], windows, doors: [] }; };
+const punched = (id, a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), windows = []; for (let s = 1.2; s < L - 1.6; s += 1.94) windows.push({ s0: +s.toFixed(2), s1: +(s + .95).toFixed(2), sill: .15, head: 2.85 }); return { id, kind: 'punched', wall: `W-${id}`, a, b, depth: .4, stations: [], windows, doors: [] }; };
+/** as in the real plans, a punched façade is there twice: as a run with windows and as a solid wall behind its outer line */
+const solid = F => F.filter(f => f.kind === 'punched').map(f => { const l = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]), n = [-(f.b[1] - f.a[1]) / l * .2, (f.b[0] - f.a[0]) / l * .2]; return { id: f.wall, kind: 'ext_solid', a: [f.a[0] + n[0], f.a[1] + n[1]], b: [f.b[0] + n[0], f.b[1] + n[1]], t: .4, office: null }; });
 const plan = (level, o) => ({ schema: 'status-plan/1', level, applies_to: [level], fixture: true, outline: OUTLINE, slab: { outer: SLAB, holes: [] }, walls: [], solids: [], doors: [], facade: [], stairs: [], elevators: [], rooms: [], fixtures: [], dims: [], ...o });
 
 function L06() {
@@ -39,7 +41,7 @@ function L06() {
   const rooms = [...c.rooms, { id: 'L06-c1', kind: 'corridor', poly: box(6.75, 15.1, 23.7, 17.45) }, { id: 'L06-c2', kind: 'corridor', poly: box(23.8, 15.4, 51.7, 17.65) }, { id: 'L06-c3', kind: 'corridor', poly: box(15.45, 2.25, 17.15, 14.9) }, { id: 'L06-bal', kind: 'balcony_shared', poly: box(15.6, .1, 23.8, 2.1) }, { id: 'L06-bal2', kind: 'balcony_assigned', poly: [[30.5, 27.4], [32.5, 27.4], [32.5, 39], [30.5, 38.3]] },
     room('L06-1', [[8.3, 26.2], [15, 26.2], [15, 28.35], [17.9, 28.35], [17.9, 26.2], [23.85, 26.2], [23.85, 17.75], [30.4, 17.75], [30.4, 38.2], [8.3, 30.1]], 235), room('L06-2', [[30.5, 17.75], [40.7, 17.75], [40.7, 18.8], [48.9, 18.8], [48.9, 17.75], [51.7, 17.75], [51.7, 27.2], [30.5, 27.2]], 201), room('L06-3', [[51.8, .1], [70.9, .1], [60.45, 27.2], [51.8, 27.2]], 380),
     room('L06-4', [[23.95, .1], [51.7, .1], [51.7, 9.15], [40.9, 9.15], [40.9, 15.3], [23.9, 15.3], [23.9, 10.4], [17.3, 10.4], [17.3, 2.3], [23.95, 2.3]], 421), room('L06-5', [[.1, .1], [15.4, .1], [15.4, 10.4], [8.1, 10.4], [8.1, 15.1], [6.65, 15.1], [6.65, 17.45], [8.1, 17.45], [8.1, 30], [.1, 27.1]], 311)];
-  return plan('L06', { ...c, walls, doors, solids, rooms, facade: F });
+  return plan('L06', { ...c, walls: [...walls, ...solid(F)], doors, solids, rooms, facade: F });
 }
 function L00() {
   const c = core('L00', true), out = SLAB, F = [curtain('SW', [0, 0], [71, 0], [8, 20, 32, 44, 58].map((x, i) => ({ id: `L00-shop${i}`, kind: 'glass', c: [x, 0], w: 1.8 }))), curtain('SE', [71, 0], [60.5, 27.3]), curtain('NE', [60.5, 27.3], [32.55, 27.3]), curtain('wing', [32.55, 27.3], [32.55, 39.1]), curtain('N', [32.55, 39.1], [0, 27.07]), curtain('NW', [0, 27.07], [0, 0], [{ id: 'L00-main', kind: 'revolving', c: [0, 20.85], w: 2.8 }])];

@@ -1,5 +1,6 @@
-// Full sheets: help with the controls, and "About this model" – what comes from the plans, what was measured, what was assumed.
+// Full sheets: help with the controls, "About this model" – what comes from the plans, what was measured, what was assumed – and a finished picture.
 import { h } from './dom.js';
+import { icon } from './icons.js';
 import { t, num, clock, getLang } from './i18n.js';
 import { SUNRISE, SUNSET } from './sun.js';
 
@@ -10,9 +11,17 @@ export function helpSheet(app) {
   return { title: t('help.title'), eb: 'HOW TO', body: [
     h('ol.steps', null, ...['help.s1', 'help.s2', 'help.s3'].map((k, i) => h('li', null, h('b', { dir: 'ltr' }, `0${i + 1}`), h('p', null, t(k))))),
     h('div.helpc', { class: touch ? 'one' : null },
-      h('section.col', null, h('h3', null, t('help.move')), h('table.mt', null, h('thead', null, h('tr', null, h('td'), !touch && h('th', { scope: 'col' }, t('help.mouse')), h('th', { scope: 'col' }, t('help.touch')))), h('tbody', null, ...moves.map(([a, m, f]) => h('tr', null, h('th', { scope: 'row' }, t(a)), !touch && h('td', null, t(m)), h('td', null, t(f))))))),
+      h('section.col', null, h('h3', null, t('help.move')), h('table.mt', null, !touch && h('thead', null, h('tr', null, h('td'), h('th', { scope: 'col' }, t('help.mouse')), h('th', { scope: 'col' }, t('help.touch')))), h('tbody', null, ...moves.map(([a, m, f]) => h('tr', null, h('th', { scope: 'row' }, t(a)), !touch && h('td', null, t(m)), h('td', null, t(f))))))),
       !touch && col(t('help.keys'), row(['1', '–', '0'], t('a.floors')), row(['G', 'R'], t('a.ground')), row(['V'], t('a.views')), row(['X'], t('a.section')), row(['P'], t('a.photo')), row(['[', ']'], t('a.time')), row(['W', 'A', 'S', 'D'], t('a.walk')), row(['O'], t('a.other')), row(['Space'], t('a.tour')), row(['H'], t('a.hide')), row(['L'], t('a.lang')), row(['Esc'], t('a.esc')), row(['?'], t('a.help')))),
   ] };
+}
+
+/** the picture itself, where a page may not start downloads: to copy, or to save from the browser's own menu */
+export function pictureSheet(app, S) {
+  const blob = app.picture, url = URL.createObjectURL(blob), img = h('img', { src: url, alt: t('pic.alt') }), by = t(app.touch() ? 'pic.touch' : 'pic.mouse'), note = h('p.hint', { role: 'status' }, by); S.add(() => URL.revokeObjectURL(url));
+  img.addEventListener('error', () => { const f = new FileReader(); f.onload = () => { img.src = f.result; }; f.readAsDataURL(blob); }, { once: true }); // blob: addresses may be forbidden as well
+  const copy = async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); note.textContent = t('pic.copied'); } catch { note.textContent = `${t('pic.blocked')} ${by}`; } };
+  return { eb: 'PICTURE', title: t('photo.done'), body: [h('figure.pic', null, img), h('div.acts', null, typeof ClipboardItem === 'function' && navigator.clipboard?.write && h('button.btn', { type: 'button', 'data-k': 'piccopy', onclick: copy }, icon('copy', 18), t('pic.copy')), note)] };
 }
 
 const list = v => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v).flat() : []).filter(x => x && typeof x === 'object');

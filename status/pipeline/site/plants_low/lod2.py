@@ -1,52 +1,49 @@
 """Distance level (LOD2, <= 120 triangles): the full plant is photographed from two sides and from above into reserved atlas cells, then rebuilt as
 3 crossed tight cards + a domed top card with outward normals.  Clipped forms, trailing plants and lawn use the ordinary cells instead.
-usage: python3 lod2.py [id …]   (needs atlas.py compose first, run atlas.py compose again afterwards)"""
+usage: python3 lod2.py [id …]   (no ids = all whose shape changed; needs atlas.py compose first, run atlas.py compose again afterwards)"""
 import sys
-import bake
 from kit import *
 from views import VIEWS
 
 IMP = CACHE / "imp"; IMP.mkdir(exist_ok=True)
-MATS = json.loads((ROOT / "data/materials.json").read_text())
 
 
-def photo(lod, view, win, px, ao_mix=.75):
-    """orthographic picture of a plant. view = angle in degrees around z (0 = looking along +y) or 'top'"""
-    import bpy, cv2, time
-    bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.render.engine = "CYCLES"; c = sc.cycles; c.device = "CPU"; c.use_denoising = False; c.use_adaptive_sampling = False; c.pixel_filter_type = "BOX"; c.max_bounces = 1; c.transparent_max_bounces = 128; sc.render.film_transparent = True; sc.view_settings.view_transform = "Raw"; sc.render.threads_mode = "FIXED"; sc.render.threads = 3
-    r = sc.render; r.resolution_x, r.resolution_y = px[0] * 2, px[1] * 2; r.image_settings.file_format = "PNG"; r.image_settings.color_mode = "RGBA"; r.image_settings.color_depth = "16"; r.dither_intensity = 0
+_maps = {}
+def atlas_maps():
+    """half size atlas, linear colour, premultiplied nowhere (alpha is tested, never blended)"""
+    if not _maps:
+        import cv2
+        rd = lambda k: cv2.imread(str(CACHE / "atlas" / f"half_{k}.png"), cv2.IMREAD_UNCHANGED).astype(np.float32) / 255; a = rd("albedo"); _maps.update(alb=srgb2lin(a[..., [2, 1, 0]]), a=a[..., 3], n=rd("normal")[..., ::-1] * 2 - 1, q=rd("arh")[..., ::-1])
+    return _maps
+
+
+def photo(lod, view, win, px, ss=4, ao_mix=.75):
+    """orthographic picture of a plant (z-buffer rasteriser, ss x ss samples per pixel). view = angle in degrees around z (0 = looking along +y) or 'top'
+    -> linear colour, coverage, normal (picture x, y, towards the camera), (ao, rough, trans)"""
+    import cv2
     if view == "top": M = np.eye(3)
     else: a = math.radians(view); s = np.array([math.cos(a), math.sin(a), 0]); M = np.stack([s, UP, np.cross(s, UP)])      # rows: picture x, picture y, towards the camera
-    im = {}
-    for k in ("albedo", "normal", "arh"): i = bpy.data.images.load(str(CACHE / "atlas" / f"{k}.png")); i.colorspace_settings.name = "sRGB" if k == "albedo" else "Non-Color"; i.alpha_mode = "CHANNEL_PACKED"; im[k] = i
-    outs = []
-    for name, (P, N, U, C, W, F) in lod.items():
-        fol = name.startswith("fol_"); m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); L = nt.links.new
-        def nd(t, **k):
-            n = nt.nodes.new(t)
-            for a, b in k.items(): setattr(n, a, b)
-            return n
-        out, em, tint, ao, geo = nd("ShaderNodeOutputMaterial"), nd("ShaderNodeEmission"), nd("ShaderNodeAttribute", attribute_name="tint"), nd("ShaderNodeAttribute", attribute_name="occ"), nd("ShaderNodeNewGeometry"); mul = nd("ShaderNodeVectorMath", operation="MULTIPLY"); L(tint.outputs["Color"], mul.inputs[1]); mul2 = nd("ShaderNodeVectorMath", operation="SCALE"); mr = nd("ShaderNodeMath", operation="MULTIPLY_ADD"); mr.inputs[1].default_value = ao_mix; mr.inputs[2].default_value = 1 - ao_mix; L(ao.outputs["Fac"], mr.inputs[0]); L(mul.outputs[0], mul2.inputs[0]); L(mr.outputs[0], mul2.inputs["Scale"])
-        cb = nd("ShaderNodeCombineXYZ")
-        if fol:
-            t = {k: nd("ShaderNodeTexImage", image=im[k], interpolation="Linear") for k in im}; L(t["albedo"].outputs["Color"], mul.inputs[0]); s2 = nd("ShaderNodeSeparateColor"); L(t["arh"].outputs["Color"], s2.inputs[0]); cb.inputs[0].default_value = 1; L(s2.outputs[1], cb.inputs[1]); L(s2.outputs[2], cb.inputs[2]); nm = nd("ShaderNodeNormalMap"); L(t["normal"].outputs["Color"], nm.inputs["Color"]); nrm = nm.outputs["Normal"]; tr = nd("ShaderNodeBsdfTransparent"); th = nd("ShaderNodeMath", operation="GREATER_THAN"); th.inputs[1].default_value = .5; L(t["albedo"].outputs["Alpha"], th.inputs[0]); mx = nd("ShaderNodeMixShader"); L(th.outputs[0], mx.inputs[0]); L(tr.outputs[0], mx.inputs[1]); L(em.outputs[0], mx.inputs[2]); L(mx.outputs[0], out.inputs[0])
-        else: d = MATS.get(name, {}); col = srgb2lin(hexrgb(d.get("color", "#888888"))); mul.inputs[0].default_value = tuple(float(v) for v in col); cb.inputs[0].default_value = 1; cb.inputs[1].default_value = d.get("rough", .7); nrm = geo.outputs["Normal"]; L(em.outputs[0], out.inputs[0])
-        rows = []
-        for i in range(3): dt = nd("ShaderNodeVectorMath", operation="DOT_PRODUCT"); L(nrm, dt.inputs[0]); dt.inputs[1].default_value = tuple(np.eye(3)[i]); rows.append(dt)
-        q = nd("ShaderNodeCombineXYZ"); [L(rows[i].outputs["Value"], q.inputs[i]) for i in range(3)]; sg = nd("ShaderNodeMath", operation="SIGN"); L(rows[2].outputs["Value"], sg.inputs[0]); fl = nd("ShaderNodeVectorMath", operation="SCALE"); L(q.outputs[0], fl.inputs[0]); L(sg.outputs[0], fl.inputs["Scale"]); pk = nd("ShaderNodeVectorMath", operation="MULTIPLY_ADD"); L(fl.outputs[0], pk.inputs[0]); pk.inputs[1].default_value = pk.inputs[2].default_value = (.5, .5, .5)
-        X = P @ M.T if view != "top" else P; o = bake._obj(name, X, np.c_[F, F[:, 2]], m, {"tint": C[:, :3]}, U); at = o.data.attributes.new("occ", "FLOAT", "POINT"); at.data.foreach_set("value", C[:, 3].astype(np.float32)); outs.append((nt, em, mul2.outputs[0], pk.outputs[0], cb.outputs[0]))
-    x0, y0, x1, y1 = win; cam = bpy.data.cameras.new("c"); cam.type = "ORTHO"; cam.ortho_scale = max(x1 - x0, y1 - y0); ob = bpy.data.objects.new("c", cam); sc.collection.objects.link(ob); ob.location = ((x0 + x1) / 2, (y0 + y1) / 2, 20); cam.clip_end = 60; sc.camera = ob; res = []; tmp = str(CACHE / f"_v{zlib.crc32(str((time.time(), px)).encode())}.png")
-    for k, n in ((2, 24), (3, 16), (4, 8)):
-        for o in outs: o[0].links.new(o[k], o[1].inputs["Color"])
-        c.samples = n; r.filepath = tmp; bpy.ops.render.render(write_still=True); a = cv2.imread(tmp, cv2.IMREAD_UNCHANGED).astype(np.float32) / 65535; res.append(a[..., [2, 1, 0, 3]])
-    Path(tmp).unlink(missing_ok=True); w = res[0][..., 3:]; rs = lambda x: cv2.resize(x, px, interpolation=cv2.INTER_AREA); A = rs(w[..., 0]); dv = np.maximum(A, 1e-4)[..., None]; f = lambda i: rs(res[i][..., :3] * w) / dv; return f(0), A, f(1) * 2 - 1, f(2)
+    X0, Y0, X1, Y1 = win; W, H = px[0] * ss, px[1] * ss; T = atlas_maps(); th, tw = T["a"].shape; zb = np.full(W * H, -np.inf); out = np.zeros((W * H, 9), np.float32)
+    for P, N, U, C, _, F in lod.values():
+        Q = P @ M.T; sx = (Q[:, 0] - X0) / (X1 - X0) * W; sy = (Y1 - Q[:, 1]) / (Y1 - Y0) * H; x, y, z = sx[F], sy[F], Q[:, 2][F]; den = (x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0]); ok = np.abs(den) > 1e-6
+        # tangent frame of every triangle from its uv gradient
+        E1, E2 = Q[F[:, 1]] - Q[F[:, 0]], Q[F[:, 2]] - Q[F[:, 0]]; d1, d2 = U[F[:, 1]] - U[F[:, 0]], U[F[:, 2]] - U[F[:, 0]]; r = d1[:, :1] * d2[:, 1:] - d2[:, :1] * d1[:, 1:]; r = np.where(np.abs(r) < 1e-14, 1e-14, r); Tg, Bt = unit_rows((E1 * d2[:, 1:] - E2 * d1[:, 1:]) / r), unit_rows((E2 * d1[:, :1] - E1 * d2[:, :1]) / r); Ng = unit_rows(np.cross(E1, E2)); Ng *= np.where(Ng[:, 2:] < 0, -1, 1)
+        x0, y0 = np.floor(x.min(1)).astype(int), np.floor(y.min(1)).astype(int); w, h = np.ceil(x.max(1)).astype(int) - x0, np.ceil(y.max(1)).astype(int) - y0; g = lambda q: 2 ** np.ceil(np.log2(np.maximum(q, 2))).astype(int); gw, gh = g(w), g(h)
+        for key in {(int(a), int(b)) for a, b in zip(gw[ok], gh[ok])}:
+            t = np.where(ok & (gw == key[0]) & (gh == key[1]))[0]; step = max(1, 1500000 // (key[0] * key[1])); ox, oy = np.meshgrid(np.arange(key[0]), np.arange(key[1])); ox, oy = ox.ravel(), oy.ravel()
+            for c in range(0, len(t), step):
+                i = t[c:c + step]; X, Y = x0[i, None] + ox, y0[i, None] + oy; fx, fy = X + .5 - x[i, :1], Y + .5 - y[i, :1]; b1 = (fx * (y[i, 2:] - y[i, :1]) - (x[i, 2:] - x[i, :1]) * fy) / den[i, None]; b2 = ((x[i, 1:2] - x[i, :1]) * fy - fx * (y[i, 1:2] - y[i, :1])) / den[i, None]; k = (b1 >= 0) & (b2 >= 0) & (b1 + b2 <= 1) & (X >= 0) & (X < W) & (Y >= 0) & (Y < H); f, q = np.where(k); f = i[f]; b1, b2 = b1[k][:, None], b2[k][:, None]; b0 = 1 - b1 - b2; id = Y[k] * W + X[k]
+                L = lambda v: v[F[f, 0]] * b0 + v[F[f, 1]] * b1 + v[F[f, 2]] * b2; uv = L(U); tx, ty = np.clip((uv[:, 0] * tw).astype(int), 0, tw - 1), np.clip(((1 - uv[:, 1]) * th).astype(int), 0, th - 1); k = T["a"][ty, tx] > .5; f, b0, b1, b2, id, tx, ty = f[k], b0[k], b1[k], b2[k], id[k], tx[k], ty[k]; d = (z[f, 0] * b0[:, 0] + z[f, 1] * b1[:, 0] + z[f, 2] * b2[:, 0])
+                np.maximum.at(zb, id, d); k = d >= zb[id]; f, b0, b1, b2, id, tx, ty = f[k], b0[k], b1[k], b2[k], id[k], tx[k], ty[k]; c4 = L(C); n = T["n"][ty, tx]; n = Tg[f] * n[:, :1] + Bt[f] * n[:, 1:2] + Ng[f] * np.maximum(n[:, 2:], .05); q = T["q"][ty, tx]; out[id] = np.c_[T["alb"][ty, tx] * c4[:, :3] * (1 - ao_mix + ao_mix * c4[:, 3:]), n * np.where(n[:, 2:] < 0, -1, 1), np.ones(len(id)), q[:, 1:]]
+    A = np.isfinite(zb).astype(np.float32).reshape(H, W); O = out.reshape(H, W, 9); rs = lambda v: cv2.resize(v, px, interpolation=cv2.INTER_AREA); c = rs(A); dv = np.maximum(c, 1e-4)[..., None]; f = lambda a, b: rs(O[..., a:b] * A[..., None]) / dv; return f(0, 3), c, f(3, 6), f(6, 9)
 
 
-def extent(lod, view):
-    P = np.concatenate([a[0] for n, a in lod.items() if n.startswith("fol_")]); return P
+def solid(A):
+    """alpha for the test at .5 that keeps the covered area; airy plants a little less, because several cards add up"""
+    e = [(np.flatnonzero(r)[-1] - np.flatnonzero(r)[0] + 1) for r in A > .3 if r.any()]; fill = float(A.sum()) / max(1, sum(e)); t = float(A.mean()) * lerp(.60, 1.04, float(smoothstep(.40, .85, fill))); return np.clip(A * .5 / float(np.clip(np.quantile(A, 1 - t), .04, .72)), 0, 1)
 
 
-def views_of(id, lod):
+def views_of(id, lod, force=False):
     """photographs + windows -> IMP/<id>_*.npz"""
     from leaves import bleed
     fol = {k: v for k, v in lod.items() if k.startswith("fol_")}; P = np.concatenate([a[0] for a in fol.values()])
@@ -58,25 +55,33 @@ def views_of(id, lod):
         lo, hi = np.array([X.min(), Y.min() if v == "top" else max(0, Y.min()) if Y.min() > -.05 else Y.min()]), np.array([X.max(), Y.max()]); e = (hi - lo) * .01; lo, hi = lo - e * [1, v == "top"], hi + e; asp = px[0] / px[1]; w, h = hi - lo
         if w / h < asp: g = h * asp - w; lo[0] -= g / 2; hi[0] += g / 2
         else: hi[1] += w / asp - h
-        rgb, A, N, Q = photo(fol, v, (*lo, *hi), px); N = N * np.array([.55, .55, 1]) + np.array([0, 0, .35]); N = N / np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-6); A = np.clip(A * 1.35, 0, 1)         # keep the outline as full as the plant: thin parts survive the alpha test
-        u8 = lambda x: (np.clip(x, 0, 1) * 255 + .5).astype(np.uint8); np.savez_compressed(IMP / f"{n}.npz", rgb=u8(lin2srgb(np.clip(bleed(rgb, A), 0, 1))), a=u8(A), n=u8(bleed(N, A) * .5 + .5), ao=np.full(A.shape, 255, np.uint8), r=u8(bleed(Q[..., 1:2], A)[..., 0]), t=u8(bleed(Q[..., 2:3], A)[..., 0]), window=np.array([*lo, *hi])); print(" ", n, px, f"cover {float((A > .5).mean()):.2f}", flush=True)
+        stamp = zlib.crc32(b"".join(np.round(q, 4).astype(np.float32).tobytes() for m in fol.values() for q in (m[0], m[3])) + json.dumps([list(px), n]).encode()); old = IMP / f"{n}.npz"
+        if not force and old.exists() and "stamp" in (z := np.load(old)) and int(z["stamp"]) == stamp: continue
+        rgb, A, N, Q = photo(fol, v, (*lo, *hi), px); N = N * np.array([.55, .55, 1]) + np.array([0, 0, .35]); N = N / np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-6); A0, A = A, solid(A)
+        u8 = lambda x: (np.clip(x, 0, 1) * 255 + .5).astype(np.uint8); np.savez_compressed(IMP / f"{n}.npz", rgb=u8(lin2srgb(np.clip(bleed(rgb, A), 0, 1))), a=u8(A), a0=u8(A0), n=u8(bleed(N, A) * .5 + .5), ao=np.full(A.shape, 255, np.uint8), r=u8(bleed(Q[..., 1:2], A)[..., 0]), t=u8(bleed(Q[..., 2:3], A)[..., 0]), window=np.array([*lo, *hi]), stamp=stamp); print(" ", n, px, f"cover {float((A > .5).mean()):.2f}", flush=True)
 
 
 # ------------------------------------------------------------------ geometry of the distance level
-def mound(id, d, lod0, n=3, k=3, top=True, ao=(.62, 1.0), dome=(.30, .62)):
-    P0 = np.concatenate([a[0] for m, a in lod0.items() if m.startswith("fol_")]); lo, hi = np.percentile(P0, 1, 0), np.percentile(P0, 99.5, 0); c = (lo + hi) / 2; r = (hi - lo) / 2; H = hi[2]; mat = max((m for m in lod0 if m.startswith("fol_")), key=lambda m: len(lod0[m][5])); p = Plant(mat, (c[0], c[1], .25 * H), (max(r[0], .05), max(r[1], .05), .8 * H), .92, hmax=H, wind=d.get("far_wind", (.0, .55))); W0 = np.concatenate([a[4] for m, a in lod0.items() if m.startswith("fol_")])[:, 0]; hh = P0[:, 2] / H; wt = float(np.percentile(W0[hh > .8], 60)) if (hh > .8).any() else .2; p.wind = (0, wt)
+def mound(id, d, lod0, n=3, k=2, top=True, ao=(.62, 1.0), g=5):
+    """n crossed side cards + the top view draped over the plant like a cloth"""
+    P0 = np.concatenate([a[0] for m, a in lod0.items() if m.startswith("fol_")]); lo, hi = np.percentile(P0, 1, 0), np.percentile(P0, 99.5, 0); c = (lo + hi) / 2; r = (hi - lo) / 2; H = hi[2]; mat = max((m for m in lod0 if m.startswith("fol_")), key=lambda m: len(lod0[m][5])); p = Plant(mat, (c[0], c[1], .25 * H), (max(r[0], .05), max(r[1], .05), .8 * H), .92, hmax=H, wind=d.get("far_wind", (.0, .55))); W0 = np.concatenate([a[4] for m, a in lod0.items() if m.startswith("fol_")])[:, 0]; hh = P0[:, 2] / H; wt = float(np.percentile(W0[hh > .8], 60)) if (hh > .8).any() else .2; p.wind = (0, wt); gain = np.array(GAIN.get(id, (1, 1, 1)), float)
     for i in range(n):
         a = math.pi * i / n; s = f"{id}_s{i % 2}"
-        if s not in LAY or not LAY[s].get("win"): continue
-        x = np.array([math.cos(a), math.sin(a), 0]); p.card(s, (c[0] * (1 - abs(x[0])) * 0, 0, 0), UP, np.cross(x, UP), 1.0, k, cols=2, ph=.37 * i, ao=None, ybase=None); C = p.mesh().C[-1]; z = p.mesh().P[-1][:, 2]; C[:, 3] = ao[0] + (ao[1] - ao[0]) * smoothstep(0, .7 * H, z)
+        if s not in LAY or not LAY[s].get("win"): raise KeyError(f"distance view {s} (run lod2.py, then atlas.py compose)")
+        x = np.array([math.cos(a), math.sin(a), 0]); p.card(s, (0, 0, 0), UP, np.cross(x, UP), 1.0, k, cols=2, ph=.37 * i, tint=gain, ao=None, ybase=None); C = p.mesh().C[-1]; z = p.mesh().P[-1][:, 2]; C[:, 3] = ao[0] + (ao[1] - ao[0]) * smoothstep(0, .7 * H, z)
     t = f"{id}_t"
     if top and t in LAY and LAY[t].get("win"):
-        x0, y0, x1, y1 = LAY[t]["win"]; g = 4; u, v = np.meshgrid(np.linspace(0, 1, g + 1), np.linspace(0, 1, g + 1)); al = alpha(t) > .3; ys, xs = np.where(al); hh, ww = al.shape; X = x0 + (xs.min() + (xs.max() - xs.min()) * u) / ww * (x1 - x0); Y = y1 - (ys.min() + (ys.max() - ys.min()) * (1 - v)) / hh * (y1 - y0); q = np.minimum(1, ((X - c[0]) / r[0]) ** 2 + ((Y - c[1]) / r[1]) ** 2); Z = H * (dome[0] + dome[1] * np.sqrt(1 - q * .92)); Pp = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1); F = grid_faces(g, g); a_ = al[ys.min():ys.max() + 1, xs.min():xs.max() + 1]; keep = []
+        x0, y0, x1, y1 = LAY[t]["win"]; al = alpha(t) > .3; ys, xs = np.where(al); hh, ww = al.shape; bx, by = np.percentile(xs, [.5, 99.5]), np.percentile(ys, [.5, 99.5]); u, v = np.meshgrid(np.linspace(0, 1, g + 1), np.linspace(0, 1, g + 1)); X = x0 + (bx[0] + (bx[1] + 1 - bx[0]) * u) / ww * (x1 - x0); Y = y1 - (by[0] + (by[1] + 1 - by[0]) * (1 - v)) / hh * (y1 - y0)
+        S = np.concatenate([a[0][a[5]].mean(1) for m, a in lod0.items() if m.startswith("fol_")]); R = .62 * max(X[0, 1] - X[0, 0], Y[1, 0] - Y[0, 0]); Z = np.array([np.percentile(q, 72) if len(q := S[(np.abs(S[:, 0] - a) < R) & (np.abs(S[:, 1] - b) < R), 2]) > 6 else np.nan for a, b in zip(X.ravel(), Y.ravel())]).reshape(X.shape); Z = np.where(np.isfinite(Z), Z, .08 * H); Pp = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1); F = grid_faces(g, g); keep = []
         for j, f in enumerate(F):
-            i0, j0 = (j // 2) % g, (j // 2) // g; bl = a_[int((1 - (j0 + 1) / g) * a_.shape[0]):int((1 - j0 / g) * a_.shape[0]) + 1, int(i0 / g * a_.shape[1]):int((i0 + 1) / g * a_.shape[1]) + 1]
-            if bl.mean() > .03: keep.append(f)
-        p.mesh().add(Pp, p.outward(Pp) * .6 + UP * .4, uvmap(t, X.ravel(), Y.ravel()), np.r_[1, 1, 1, 1.0], np.c_[p.sway(Pp), np.full(len(Pp), .5)], keep)
+            i0, j0 = (j // 2) % g, (j // 2) // g; ya, yb = [int(by[0] + (by[1] - by[0]) * q) for q in (1 - (j0 + 1) / g, 1 - j0 / g)]; xa, xb = [int(bx[0] + (bx[1] - bx[0]) * q) for q in (i0 / g, (i0 + 1) / g)]
+            if al[ya:yb + 1, xa:xb + 1].mean() > .06: keep.append(f)
+        p.mesh().add(Pp, p.outward(Pp) * .6 + UP * .4, uvmap(t, X.ravel(), Y.ravel()), np.c_[np.tile(gain, (len(Pp), 1)), np.ones(len(Pp))], np.c_[p.sway(Pp), np.full(len(Pp), .5)], keep)
     ground(p, 0.0); return p
+
+
+# colour of the distance level relative to the photographs (they contain no cast shadows): measured with calibrate.py on LOD0 / LOD2 pictures in sun light
+GAIN = {}
 
 
 def ground(p, z):
@@ -105,7 +110,7 @@ def main(ids):
     import outdoor, indoor
     for id, d in [*outdoor.PLANTS.items(), *indoor.PLANTS.items()]:
         if (ids and id not in ids) or not any(n.startswith(id + "_s") for n in VIEWS): continue
-        P = d["f"](0); normalise_tint([P]); print(id, flush=True); views_of(id, merge([P]))
+        P = d["f"](0); normalise_tint([P]); print(id, flush=True); views_of(id, merge([P]), bool(ids))
 
 
 if __name__ == "__main__": main(sys.argv[1:])

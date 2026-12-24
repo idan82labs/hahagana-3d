@@ -31,10 +31,10 @@ from shapely.ops import polygonize, substring, linemerge
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import survey_ground_data as D
-from ground_model import rise
+import survey_ground_place as place                 # may move D, therefore before anything reads it
+from ground_model import SITE, rise
 
-ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "data/site/ground.json"
+OUT = SITE / "ground.json"
 X0, X1, Y0, Y1 = D.ZONE
 RECT = box(X0, Y0, X1, Y1)
 NARROW = .06
@@ -64,7 +64,7 @@ def poly(parts):
 
 def smooth(g, n=2):
     """corner cutting for natural outlines"""
-    P = np.array(g.exterior.coords[:-1]); P[:, 0] += 60 * (P[:, 0] > X1) - 60 * (P[:, 0] < X0); P[:, 1] += 60 * (P[:, 1] > Y1) - 60 * (P[:, 1] < Y0)    # corners outside the zone: push away
+    P = np.array(g.exterior.coords[:-1]); P[:, 0] += 60 * (P[:, 0] > 197.9) - 60 * (P[:, 0] < -113.9); P[:, 1] += 60 * (P[:, 1] > 153.9) - 60 * (P[:, 1] < -118.9)     # corners on the outer border of the survey: push away
     for _ in range(n): Q = np.roll(P, -1, 0); P = np.stack([.75 * P + .25 * Q, .25 * P + .75 * Q], 1).reshape(-1, 2)
     return Polygon(P).buffer(0).simplify(.06)
 
@@ -134,16 +134,14 @@ def painted():
         if i == "med_NE":                       # turning circle: paved ring and green centre of the teardrop
             core = poly(["tearin"]); L.append(("tear_ring", "island", "paver_grey", "street", .07, TEAR_RING())); L.append(("tear_green", "island", "scrub", "street", .19, core))
     # our plot
-    plot = poly(["plot_edge", "plot_se"]); tower = Polygon(D.TOWER); plat = Polygon(D.PLATFORM)
-    fa, fb = flight(D.FLIGHT_A), flight(D.FLIGHT_B); fy = D.FRONT_Y; ramp = (Polygon(D.RAMP) | Polygon(D.FUNNEL)) & plot
-    L += [("plot_lawn", "plot", "grass_lawn", "plot", 0.0, plot), ("plaza", "plaza", "paver_plaza", "plaza", -.015, plat),
-          ("bed_front_w", "plot", "mulch", "plot", 0.0, (Polygon([fb["foot"][1], fb["top"][1], (3.4, fy), (33.2, fy), (33.0, -9), (2.0, -9)]) & plot)),
-          ("bed_front_e", "plot", "mulch", "plot", 0.0, (Polygon([(42.4, fy), (78.9, fy), (83, fy), (83, -13), (39.2, -13), (39.2, -6.9)]) & plot)),
-          ("plaza_ramp", "plaza", "paver_plaza", "plot", -.015, ramp),
-          ("bed_hedge_nw", "plaza", "mulch", "plaza", -.04, LineString(D.NW_WALL).buffer(D.HEDGE_W, cap_style="flat", join_style="mitre", single_sided=False) & plat),
-          ("steps_a", "plaza", "granite_steps", "stairs", 0.0, Polygon(fa["foot"] + fa["top"][::-1]) & plot), ("steps_b", "plaza", "granite_steps", "stairs", 0.0, Polygon(fb["foot"] + fb["top"][::-1]) & plot),
-          ("planter_corner", "plaza", "mulch", "plaza", -.03, Polygon(D.CORNER_PLANTER)),
-          ("under_building", "building", "concrete_light", "plaza", -.02, tower.buffer(-D.UNDER_INSET, join_style="mitre"))]
+    plot = poly(["plot_edge", "plot_se"]); clip = {"plot": plot, "platform": Polygon(D.PLOT["platform"]).buffer(0)}; F = {f["id"]: flight(f) for f in D.PLOT["flights"]}
+    L.append(("plot_lawn", "plot", "grass_lawn", "plot", 0.0, plot))
+    for i, g, k, r, dz, P, c in D.PLOT["areas"]:
+        if isinstance(P, str): q = Polygon(F[P]["foot"] + F[P]["top"][::-1])
+        elif P[0] == "strip": q = LineString(P[1]).buffer(P[2], cap_style="flat", join_style="mitre")
+        else: q = unary_union([Polygon(p).buffer(0) for p in P])
+        L.append((i, g, k, r, dz, q & clip[c] if c else q))
+    L.append(("under_building", "building", "concrete_light", "plaza", -.02, Polygon(D.TOWER).buffer(-D.UNDER_INSET, join_style="mitre")))
     return L
 
 
@@ -155,7 +153,7 @@ def TEAR_RING():
 def flight(f):
     a, b = np.array(f["foot"][0], float), np.array(f["foot"][1], float); t = (b - a) / math.dist(a, b); n = np.array([-t[1], t[0]])    # up = left of the foot line
     d = (f["risers"] - 1) * f["tread"]
-    return dict(foot=[tuple(a), tuple(b)], top=[tuple(np.round(a + n * d, 3)), tuple(np.round(b + n * d, 3))], up=[float(n[0]), float(n[1])], depth=d)
+    return dict(foot=[tuple(a), tuple(b)], top=[tuple(p) for p in f.get("top", (np.round(a + n * d, 3), np.round(b + n * d, 3)))], up=[float(n[0]), float(n[1])], depth=d)
 
 
 def ramps():
@@ -258,6 +256,7 @@ def kerbs():
     areas = {a[0]: a[4] for a in D.AREAS}
     for i, (h, dz) in D.INNER_KERBS.items():
         R = ring(areas[i] if i in areas else [i]); R = R if Polygon(R).exterior.is_ccw else R[::-1]; run("k_" + i, R, "curb_stone", .12, h, (), True, (), dz)
+    for i, P, ref, dz, h, w in D.PLOT["kerbs"]: add(i, P, "curb_stone", w, h, False, dz, 0, ref)                # low kerbs of the beds on our plaza
     return out
 
 
@@ -275,7 +274,7 @@ def glyphs():
     """arrow outlines measured in the panoramas; x right, y forward, origin = centre of the bounding box"""
     st = [(-.14, -1.2), (.14, -1.2), (.14, -.16), (.54, -.25), (0, 1.2), (-.54, -.25), (-.14, -.16)]
     outer = smooth_side([(.97, -1.03), (.84, -.5), (.47, .08), (.10, .34), (-.18, .43)]); inner = smooth_side([(-.27, .1), (-.03, .02), (.27, -.25), (.52, -.62), (.63, -1.03)])
-    left = [*outer, (-.1, 1.0), (-1.03, .47), (-.23, -.4), *inner]
+    ca, sa = math.cos(math.radians(-4.5)), math.sin(math.radians(-4.5)); left = [(x * ca - y * sa, x * sa + y * ca) for x, y in [*outer, (-.1, 1.0), (-1.03, .47), (-.23, -.4), *inner]]      # 4.5 deg: mean of the fits on 40 arrows
     mir = lambda P: [(-x, y) for x, y in P][::-1]
     # combined arrows: straight arrow beside a branch, one common tail
     s = Polygon([(x - .55, y * 1.12) for x, y in st]); b_out = smooth_side([(-.41, -1.05), (-.25, -.7), (.05, -.38), (.42, -.2)]); b_in = smooth_side([(.42, .1), (-.02, -.08), (-.33, -.4), (-.5, -.8)])
@@ -294,19 +293,6 @@ def at(L, s):
     p = L.interpolate(s); return np.array([p.x, p.y])
 
 
-def bars(A, B, w, pitch, slope, edge):
-    """bars between two edge lines; slope = bar angle from the normal in degrees"""
-    A, B = LineString(A), LineString(B); area = Polygon(list(A.coords) + list(B.coords)[::-1]).buffer(0); mid = LineString([(at(A, t * A.length) + at(B, t * B.length)) / 2 for t in np.linspace(0, 1, 25)]); o = []
-    n = int(mid.length // pitch); s0 = (mid.length - (n - 1) * pitch) / 2 if n else 0
-    for i in range(n):
-        p = at(mid, s0 + i * pitch); t = tangent(mid.coords, p); a = math.atan2(t[1], t[0]) + math.pi / 2 + math.radians(slope); v = np.array([math.cos(a), math.sin(a)]) * 4
-        g = Polygon(quad(p - v, p + v, w)) & area
-        o += [xy(orient(q).exterior.coords[:-1]) for q in parts_of(g) if q.area > .02]
-    if edge:
-        for L in (A, B): o += [xy(orient(q).exterior.coords[:-1]) for q in parts_of(L.buffer(.06, cap_style="flat", join_style="mitre"))]
-    return o
-
-
 def markings(road):
     M = []; C = D.CURVES
     clip = lambda P: [list(q.coords) for q in lines_of(LineString(P) & RECT)]
@@ -317,11 +303,13 @@ def markings(road):
 
     def dashed(i, P, w, colour, on, T, ph=None):
         L = LineString(P); s = 0.0 if ph is None else (ph - on / 2) % T
+        if s - T + on > .25: line(i + "_0", "solid", list(substring(L, 0, s - T + on).coords), w, colour)         # rest of a dash at the stop line
         P = list(substring(L, s, L.length).coords)
         x, y = P[0]
         if not RECT.contains(Point(x, y)):                                 # keep the phase when the zone border cuts the line
             k = 0
             while not RECT.contains(Point(L.interpolate(s + k * T).coords[0])) and s + k * T < L.length: k += 1
+            if s + k * T >= L.length: return
             P = list(substring(L, s + k * T, L.length).coords)
         line(i, "dashed", P, w, colour, dash=[on, round(T - on, 3)])
 
@@ -335,15 +323,14 @@ def markings(road):
         a, b = np.array(a, float), np.array(b, float); Q = [quad(*(a + (b - a) * k / (n - 1)), .5) for k in range(n)]; m = (a + b) / 2; v = m[1] - m[0]
         e = (b - a).mean(0); e = e / np.hypot(*e) * .25; o = [a[0] - e, b[0] + e, b[1] + e, a[1] - e]
         M.append(dict(id=i, kind="crosswalk", poly=xy(orient(Polygon(o)).exterior.coords[:-1]), rot=round(math.degrees(math.atan2(v[1], v[0])) - 90, 2), w=.5, n=n, quads=Q, color="white"))
-    for i, A, B, w, pitch, slope, edge in D.HATCHES: M.append(dict(id=i, kind="hatch", quads=bars(A, B, w, pitch, slope, edge), w=w, color="white"))
-    lines = {l[0]: l[5] for l in D.LINES}
-    for i, a, b, w, pitch, depth in D.CHEVRONS:
-        A, B = LineString(lines[a]), LineString(lines[b]); Q = []; n = int(min(A.length, B.length) // pitch)
-        for k in range(1, n):
-            p, q = at(A, k * pitch), at(B, k * pitch * B.length / A.length)
-            if math.dist(p, q) < .5: break
-            m = (p + q) / 2; t = tangent(lines[a], m); c = m - t * depth * math.dist(p, q) / 2.6; Q += [quad(p, c, w), quad(c, q, w)]
-        M.append(dict(id=i, kind="hatch", quads=Q, w=w, color="white"))
+    isl = unary_union([poly(v["ring"]) for v in {**D.MEDIANS, **D.ISLANDS}.values()])
+    for i, w, lw, E, ring_, S in D.STROKES:
+        wide = lambda v, w0: v if isinstance(v, tuple) else (w0, v)
+        edge = unary_union([LineString(e).buffer(t / 2, cap_style="flat", join_style="mitre") for t, e in (wide(e, lw) for e in E)]) if E else Polygon(); other = unary_union([LineString(l[5]).buffer(l[2] / 2) for l in D.LINES if not isinstance(l[5], str) and l[1] == "solid"]); Q = parts_of(edge - isl)
+        for t, P in (wide(v, w) for v in S):
+            a, b = np.array(P[0], float), np.array(P[1], float); c, d = np.array(P[-1], float), np.array(P[-2], float); P = [tuple(a + (a - b) / math.dist(a, b) * .3), *P[1:-1], tuple(c + (c - d) / math.dist(c, d) * .3)]                    # overshoot, then cut
+            Q += parts_of((LineString(P).buffer(t / 2, cap_style="flat", join_style="mitre") & Polygon(ring_).buffer(0)) - edge - isl - other)
+        M.append(dict(id=i, kind="hatch", quads=[xy(orient(q).exterior.coords[:-1]) for q in Q if q.area > .01], w=w, color="white"))
     for i, w, S in D.RUNGS: M.append(dict(id=i, kind="hatch", quads=[quad(a, b, w) for a, b in S if RECT.contains(LineString([a, b]))], w=w, color="white"))
     S = [s for i, _, s in D.RUNGS if i == "park_NW"][0]; Q = []
     for a, b in S:
@@ -359,6 +346,7 @@ def markings(road):
     K = dict(S="arrow_straight", L="arrow_left", R="arrow_right", SR="arrow_straight_right", SL="arrow_straight_left")
 
     def sym(i, kind, x, y, ref, d, col, size=1.0):
+        if not RECT.contains(Point(x, y)): return
         if ref is None: a = d
         else: t = tangent(C[ref], (x, y)) * d; a = math.degrees(math.atan2(t[1], t[0]))
         M.append(dict(id=i, kind=kind, p=[x, y], rot=round((a - 90 + 180) % 360 - 180, 1), size=size, color=col))
@@ -404,20 +392,20 @@ def check(S):
 
 
 def build():
-    Z = ramps(); S = partition(painted(), Z); rep = check(S); plot = poly(["plot_edge", "plot_se"]); fa, fb = flight(D.FLIGHT_A), flight(D.FLIGHT_B); road = poly(D.ROAD_RING)
+    Z = ramps(); S = partition(painted(), Z); rep = check(S); plot = poly(["plot_edge", "plot_se"]); road = poly(D.ROAD_RING)
     for s in S: s["uv_rot"] = uv_rot(s)
     G = {"_doc": "Ground survey of the hero zone, frame B, metres. Built by pipeline/site/survey_ground.py; heights: levels.json + pipeline/site/ground_model.py (surface_z, top_z). "
                  "curbs: raised side on the left of the path. markings: rot 0 = pointing to +y. ids with ~n = further parts of the same area.",
-         "frame": "B", "zone": [X0, X1, Y0, Y1],
+         "frame": "B", "zone": [round(v + place.S[i // 2], 3) for i, v in enumerate(D.ZONE)], "registration": place.INFO,
          "refs": {"street": "street model (levels.json z_street); road = dz 0", "terrain": "natural ground", "yard": "building-materials yard, below the road", "south": "station yards, above the road",
                   "verge": "slope between the Bar-Yehuda path and those yards", "plaza": "our plaza 0.00", "plot": "our lawns, beds and ramp (fine grid)", "stairs": "see stairs"},
          "surfaces": [dict(id=s["id"], group=s["group"], kind=s["kind"], ref=s["ref"], dz=s["dz"], uv_rot=s["uv_rot"], **{k: s[k] for k in ("ramp", "dzv") if k in s}, poly=xy(s["geom"].exterior.coords[:-1]), holes=[xy(r.coords[:-1]) for r in s["geom"].interiors]) for s in S],
          "ramps": [r for r, _ in Z], "curbs": kerbs(), "glyphs": glyphs(), "markings": markings(road), "lanes": lanes(),
-         "stairs": [dict(id=f["id"], foot=xy(q["foot"]), top=xy(q["top"]), up=[round(v, 4) for v in q["up"]], risers=f["risers"], tread=f["tread"], z_top=0.0, z_foot=f["z_foot"]) for f, q in ((D.FLIGHT_A, fa), (D.FLIGHT_B, fb))],
-         "walls": [{**w, "path": xy(w["path"]), "closed": w.get("closed", False)} for w in D.WALLS], "anchors": D.ANCHORS,
-         "plots": {"status": xy(orient(plot).exterior.coords[:-1]), "platform": xy(orient(Polygon(D.PLATFORM)).exterior.coords[:-1]), "tower": xy(D.TOWER)},
+         "stairs": [dict(id=f["id"], foot=xy(q["foot"]), top=xy(q["top"]), up=[round(v, 4) for v in q["up"]], risers=f["risers"], tread=f["tread"], z_top=0.0, z_foot=f["z_foot"]) for f, q in ((f, flight(f)) for f in D.PLOT["flights"])],
+         "walls": [{**w, "path": xy(w["path"]), "closed": w.get("closed", False)} for w in D.PLOT["walls"]], "anchors": D.PLOT["anchors"],
+         "plots": {"status": xy(orient(plot).exterior.coords[:-1]), "platform": xy(orient(Polygon(D.PLOT["platform"])).exterior.coords[:-1]), "tower": xy(D.TOWER)},
          "bridge": D.BRIDGE}
-    return G, S, rep
+    return place.move(G), S, rep
 
 
 def write(G):

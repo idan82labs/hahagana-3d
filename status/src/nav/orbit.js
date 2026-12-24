@@ -8,11 +8,14 @@ const soft = (v, m) => m + .5 * (v - m + Math.hypot(v - m, W)), unsoft = (V, m) 
 /** env: {top() volume height, margin() clearance to the façades, terrain(x,y) far ground or null} */
 export function createOrbit({ world, rig, env }) {
   const s = { x: Spr(35), y: Spr(13), z: Spr(20), az: Spr(1), el: Spr(-.2), ld: Spr(Math.log(110)), fov: Spr(50) }, keys = Object.keys(s), sol = { eye: [0, 0, 0], el: 0, d: 1 };
-  let T = .3, mNow = 2.5, cNow = 1.1, grab = null, rate = Spr(0), slow = 0;
+  let T = .3, mNow = 2.5, cNow = 1.1, rNow = 1, grab = null, rate = Spr(0), slow = 0;
   const G = () => ({ x: s.x.g, y: s.y.g, z: s.z.g, az: s.az.g, el: s.el.g, ld: s.ld.g }), X = () => ({ x: s.x.x, y: s.y.x, z: s.z.x, az: s.az.x, el: s.el.x, ld: s.ld.x });
   const eyeAt = (q, el, d, out = []) => { const c = Math.cos(el) * d; out[0] = q.x - Math.cos(q.az) * c; out[1] = q.y - Math.sin(q.az) * c; out[2] = q.z - Math.sin(el) * d; return out; };
   /** lowest eye height at a place; far away the camera stays higher, clear of hills and houses */
-  const floor = (x, y) => Math.max(world.ground(x, y), env.terrain?.(x, y) ?? -1e9) + cNow + Math.max(0, Math.hypot(x - world.home[0], y - world.home[1]) - 95) * .1, e_ = [];
+  const base = (x, y) => Math.max(world.ground(x, y), env.terrain?.(x, y) ?? -1e9) + Math.max(0, Math.hypot(x - world.home[0], y - world.home[1]) - 95) * .1, up = (r, c) => c + (r > 0 ? .5 * (r - Math.hypot(c, W) + Math.hypot(r - c, W)) : 0); // smooth maximum of the clearance and what stands there
+  const floor = (x, y) => base(x, y) + up(world.rise(x, y) * rNow, cNow), e_ = [];
+  /** share of what stands there that an eye at height z can respect: a camera that was put between hedges or cars is not thrown over them */
+  const share = (x, y, z) => { const r = world.rise(x, y), h = z - base(x, y) - .02; if (up(r, cNow) <= h) return 1; let a = 0, b = 1; for (let k = 0; k < 12; k++) { const m = (a + b) / 2; if (up(r * m, cNow) <= h) a = m; else b = m; } return a; };
   /** distance along the ray at which the eye touches the clearance surface, seen from outside */
   function limit(q, el, d, m = mNow) {
     const sd = v => { eyeAt(q, el, v, e_); return world.sdHull(e_[0], e_[1], e_[2], env.top()) - m; }; let v = d, g = sd(v);
@@ -34,7 +37,7 @@ export function createOrbit({ world, rig, env }) {
     /** take over a view without a jump; focus = point of interest on (or near) the line of sight */
     adopt(v, focus = v.focus) {
       const n = dirOf(v); let d = focus ? (focus[0] - v.x) * n[0] + (focus[1] - v.y) * n[1] + (focus[2] - v.z) * n[2] : 0; if (!(d > NEAR)) { const h = env.cast?.({ o: [v.x, v.y, v.z], d: n }); d = h?.t > NEAR ? h.t + (h.kind === 'facade' ? 8 : 0) : Math.hypot(v.x - world.home[0], v.y - world.home[1]) || 60; } d = clamp(d, NEAR, FAR);
-      const sd = world.sdHull(v.x, v.y, v.z, env.top()); mNow = Math.min(env.margin(), Math.max(.2, sd - .3)); cNow = 1.1; cNow = Math.min(1.1, Math.max(.3, v.z - (floor(v.x, v.y) - cNow) - .02));
+      const sd = world.sdHull(v.x, v.y, v.z, env.top()); mNow = Math.min(env.margin(), Math.max(.2, sd - .3)); cNow = Math.min(1.1, Math.max(.3, v.z - base(v.x, v.y) - .02)); rNow = share(v.x, v.y, v.z);
       const t = [v.x + n[0] * d, v.y + n[1] * d, v.z + n[2] * d], q = { x: t[0], y: t[1], z: t[2], az: v.az, el: v.el }, m = limit(q, v.el, d); q.ld = Math.log(Math.max(.5, m > 0 ? unsoft(d, m) : unsoft(d, 0))); q.fov = v.fov; for (const k of keys) { s[k].x = s[k].g = q[k]; s[k].v = 0; } T = .3; rate.x = rate.g = 0; slow = 0;
     },
     get target() { return [s.x.x, s.y.x, s.z.x]; }, get distance() { return sol.d; }, get busy() { return !!grab || keys.some(k => s[k].x !== s[k].g); },
@@ -64,9 +67,9 @@ export function createOrbit({ world, rig, env }) {
     /** slow turn of an unattended screen, rad/s */
     spin(v) { rate.g = v; },
     update(dt, view) {
-      spring(rate, 1.6, dt); if (rate.x) { s.az.g += rate.x * dt; s.az.x += rate.x * dt; } const t = slow ? 1.1 : T; for (const k of keys) spring(s[k], k === 'fov' ? .5 : t, dt); if (Math.abs(s.az.g) > 40) { const w = wrap(s.az.g); s.az.x += w - s.az.g; s.az.g = w; }
+      spring(rate, 1.6, dt); if (rate.x) { s.az.g += rate.x * dt; s.az.x += rate.x * dt; } const t = slow ? 1.1 : T; for (const k of keys) spring(s[k], k === 'fov' ? .5 : t, dt, k === 'fov' ? 1e-3 : k === 'x' || k === 'y' || k === 'z' ? 2e-5 * sol.d : 2e-5); if (Math.abs(s.az.g) > 40) { const w = wrap(s.az.g); s.az.x += w - s.az.g; s.az.g = w; }
       solve(X(), sol); const [x, y, z] = sol.eye; view.x = x; view.y = y; view.z = z; view.az = s.az.x; view.el = sol.el; view.fov = s.fov.x; view.focus = o.target;
-      const sd = world.sdHull(x, y, z, env.top()); mNow = Math.min(env.margin(), Math.max(mNow, sd - .3)); cNow = Math.min(1.1, Math.max(cNow, z - (floor(x, y) - cNow) - .02)); return view; // clearances relaxed by adopt() grow back as soon as there is room
+      const sd = world.sdHull(x, y, z, env.top()); mNow = Math.min(env.margin(), Math.max(mNow, sd - .3)); cNow = Math.min(1.1, Math.max(cNow, z - base(x, y) - .02)); if (rNow < 1) rNow = Math.max(rNow, share(x, y, z)); return view; // clearances relaxed by adopt() grow back as soon as there is room
     },
   };
   return o;

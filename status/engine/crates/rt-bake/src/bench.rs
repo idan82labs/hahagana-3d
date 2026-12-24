@@ -1,12 +1,15 @@
-//! `rt-bake bench`: ray and path throughput on a real scene. Single-threaded numbers use the thread's CPU time, so they hold on a busy machine.
+//! `rt-bake bench`: ray and path throughput, on a real scene or (without `--scene`) on the 1.6 M triangle standard scene that rt-wasm/bench.mjs uses as well.
+//! Single-threaded numbers use the thread's CPU time, so they hold on a busy machine.
 use crate::args::Args;
 use crate::render;
 use rt_core::bvh::Ray;
 use rt_core::camera::Camera;
 use rt_core::integrator::{Options, Radiance, World};
+use rt_core::light::Lights;
 use rt_core::math::*;
 use rt_core::sampler::Sampler;
-use rt_core::sky::EnvOptions;
+use rt_core::sky::{Env, EnvOptions, Sun, Uniform};
+use rt_core::testscene::{benchmark, ray_sets, RaySets, SUN};
 use std::time::Instant;
 
 /// seconds this thread has been running on a CPU (Linux), else wall clock
@@ -31,46 +34,23 @@ fn rate(n: usize, mut f: impl FnMut()) -> f64 {
 }
 
 pub fn bench(a: &Args) -> Result<(), String> {
-    let mut p = render::load(a)?;
-    let t = Instant::now();
-    let (scene, lights) = render::build(&mut p);
-    let build = t.elapsed().as_secs_f32();
-    let env = p.env(EnvOptions::default())?;
-    let world = World { scene: &scene, lights: &lights, env: &env };
-    let c = p.camera.ok_or("the scene needs a camera")?;
     let (w, h) = (512u32, 288u32);
-    let cam = Camera::look_at(b_to_world(a.vec3("cam")?.unwrap_or(c.eye)), b_to_world(a.vec3("look")?.unwrap_or(c.look)), a.or("fov", c.fov)?, w, h);
+    let t = Instant::now();
+    let (scene, lights, env, cam) = if a.text("scene").is_none() && a.text("glb").is_none() {
+        let (s, c) = benchmark(w, h);
+        let l = Lights::new(&s);
+        (s, l, Env::new(&Uniform(Vec3::ONE), vec![Sun::new(SUN, Vec3::splat(50.0))], EnvOptions::default()), c)
+    } else {
+        let mut p = render::load(a)?;
+        let (s, l) = render::build(&mut p);
+        let c = p.camera.ok_or("the scene needs a camera")?;
+        let c = Camera::look_at(b_to_world(a.vec3("cam")?.unwrap_or(c.eye)), b_to_world(a.vec3("look")?.unwrap_or(c.look)), a.or("fov", c.fov)?, w, h);
+        (s, l, p.env(EnvOptions::default())?, c)
+    };
+    let world = World { scene: &scene, lights: &lights, env: &env };
     let (unique, total, entries, bytes) = scene.stats();
-    println!("{unique} triangles, {total} with instances, {entries} TLAS entries, BVH {} MB, built in {build:.2} s, {} lamps", bytes / 1_000_000, lights.list.len());
-
-    // ray sets
-    let primary: Vec<Ray> = (0..w * h).map(|i| { let (t, k) = (i / 64, i % 64); let (tx, ty) = (t % (w / 8), t / (w / 8)); cam.ray(tx * 8 + k % 8, ty * 8 + k / 8, vec2(0.5, 0.5), Vec2::ZERO) }).collect();
-    let sun = env.suns.first().map_or(vec3(-0.45, 0.75, 0.55).normalize(), |s| s.dir);
-    let (mut shadow, mut incoherent) = (vec![], vec![]);
-    for (i, r) in primary.iter().enumerate() {
-        let mut r = *r;
-        let mut q = Sampler::sequence(i as u32, 0, 3);
-        for _ in 0..4 {
-            let hit = scene.closest(&r);
-            if !hit.is_hit() {
-                break;
-            }
-            let s = scene.surface(&hit);
-            let n = if s.ng.dot(r.dir) > 0.0 { -s.ng } else { s.ng };
-            let glass = scene.materials.list[s.mat as usize].glass.is_some();
-            let n = if glass && q.next_1d() < 0.6 { -n } else { n };
-            let o = offset_origin(s.p, n, s.err);
-            shadow.push(Ray::new(o, sun));
-            r = Ray::new(o, Frame::new(n).to_world(cosine_hemisphere(q.next_2d())));
-            incoherent.push(r);
-        }
-    }
-    // break up the order, rays of neighbouring pixels should not follow each other
-    let mut k = 1u32;
-    for i in (1..incoherent.len()).rev() {
-        k = rt_core::sampler::hash(k);
-        incoherent.swap(i, k as usize % (i + 1));
-    }
+    println!("{unique} triangles, {total} with instances, {entries} TLAS entries, BVH {} MB, loaded and built in {:.2} s, {} lamps", bytes / 1_000_000, t.elapsed().as_secs_f32(), lights.list.len());
+    let RaySets { primary, shadow, incoherent } = ray_sets(&scene, &cam, env.suns.first().map_or(SUN, |s| s.dir));
     let closest = |set: &[Ray]| {
         let mut x = 0f32;
         let r = rate(set.len(), || x = set.iter().map(|r| scene.closest(r)).filter(|h| h.is_hit()).map(|h| h.t).sum());
@@ -103,12 +83,27 @@ pub fn bench(a: &Args) -> Result<(), String> {
     let one = rate(n, || { std::hint::black_box(paths(0)); });
     println!("full paths, single thread: {one:.3} Mpaths/s");
     if a.flag("mt") {
-        // all cores, wall clock: only meaningful on an idle machine
-        let t = Instant::now();
-        let k = rayon::current_num_threads();
+        // All cores. Wall clock suffers from other programs on the machine, throughput per CPU second does not.
         use rayon::prelude::*;
-        (0..4 * k as u32).into_par_iter().for_each(|s| { std::hint::black_box(paths(s)); });
-        println!("full paths, {k} threads: {:.3} Mpaths/s", (n * 4 * k) as f64 / t.elapsed().as_secs_f64() / 1e6);
+        let k = rayon::current_num_threads();
+        let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+        println!("{k} threads (load average {}):  wall clock | per CPU second", load.split(' ').next().unwrap_or("?"));
+        let show = |name: &str, n: usize, f: &(dyn Fn() + Sync)| {
+            let (t, c) = (Instant::now(), process_cpu());
+            f();
+            println!("  {name:<20} {:8.3} | {:.3} M/s", n as f64 / t.elapsed().as_secs_f64() / 1e6, n as f64 / (process_cpu() - c).max(1e-3) / 1e6);
+        };
+        for (name, set) in [("primary", &primary), ("incoherent", &incoherent)] {
+            show(name, set.len() * 8, &|| (0..8).for_each(|_| { std::hint::black_box(set.par_chunks(2048).map(|c| c.iter().filter(|r| scene.closest(r).is_hit()).count()).sum::<usize>()); }));
+        }
+        show("sun shadow", shadow.len() * 8, &|| (0..8).for_each(|_| { std::hint::black_box(shadow.par_chunks(2048).map(|c| c.iter().filter(|r| scene.transmittance(r) == Vec3::ZERO).count()).sum::<usize>()); }));
+        show("full paths", n * 4 * k, &|| (0..4 * k as u32).into_par_iter().for_each(|s| { std::hint::black_box(paths(s)); }));
     }
     Ok(())
+}
+/// CPU seconds used by all threads of this program (Linux)
+fn process_cpu() -> f64 {
+    let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let f: Vec<&str> = s.rsplit(')').next().unwrap_or("").split_whitespace().collect();
+    [11, 12].iter().filter_map(|&i| f.get(i)?.parse::<f64>().ok()).sum::<f64>() / 100.0
 }

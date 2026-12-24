@@ -113,6 +113,7 @@ def areca(base, height, canes, fronds, key, L):
     g = rng(key); o = []; base = np.asarray(base, float); k = 0
     for i in range(canes):
         a = TAU * i / canes + g.normal(0, .3); r = g.uniform(.02, .075); b = base + (r * math.cos(a), r * math.sin(a), -.02); hc = height * g.uniform(.16, .40) * (1.25 if i == 0 else 1); lean = np.array([math.cos(a), math.sin(a), 0]) * hc * g.uniform(.10, .26); top = b + lean + (0, 0, hc); P = spline([b, b + lean * .35 + (0, 0, hc * .5), top], (6, 3, 2)[L]); c = cell("cane", 3)
+        if L == 2 and i < 3: q = limb(np.array([P[0], P[1] + lean * .3 + (0, 0, .14 * height)]), [.018, .010], 3, F, key=(key, i)); s = q.UV; s[..., 0] = (c[0] + c[2]) / 2; s[..., 1] = c[1] + (c[3] - c[1]) * (s[..., 1] - s[..., 1].min()) / max(np.ptp(s[..., 1]), 1e-6); q.ao = np.full(len(q.P), .6); o.append(q)
         if L < 2: q = limb(P, np.linspace(.0135, .0095, len(P)), (8, 5)[L], F, key=(key, i)); s = q.UV; s[..., 0] = c[0] + (c[2] - c[0]) * (s[..., 0] - s[..., 0].min()) / max(np.ptp(s[..., 0]), 1e-6); s[..., 1] = c[1] + (c[3] - c[1]) * (s[..., 1] - s[..., 1].min()) / max(np.ptp(s[..., 1]), 1e-6); q.ao = np.full(len(q.P), .72); o.append(q)
         nf = fronds // canes + (i < fronds % canes)
         for j in range(nf):
@@ -174,6 +175,7 @@ def planter_round():
         prof = fillet([(0, .003), (R - .006, .003), (R, .008), (R, H - .19), (R - .004, H - .187), (R - .004, H - .183), (R, H - .180), (R, H), (R - .026, H), (R - .026, H - .06)], [0, .002, .002, .001, 0, 0, .001, .007, .004, 0], 2) if L == 0 else np.array([(0, .003), (R, .003), (R, H), (R - .026, H), (R - .026, H - .06)]); o.append(lathe(prof, (48, 24, 12)[L], "travertine", sa=40)); o.append(lathe([(R - .024, H - .05), (0, H - .045)], (32, 16, 8)[L], "soil"))
         if L < 2:
             for i in range(5): a = i * 1.35; e = np.array([math.cos(a) * .17, math.sin(a) * .17, 1.12]); P = spline([(math.cos(a) * .022, math.sin(a) * .022, H - .06), (math.cos(a + .4) * .03, math.sin(a + .4) * .03, H + .13), e], 6 if L == 0 else 3); o.append(limb(P, np.linspace(.013, .005, len(P)), (6, 4)[L], key=("b", i)))
+        else: o.append(limb(np.array([(0, 0, H - .06), (0, 0, C[2] - .1)]), [.03, .045], 4, key="b"))
         ao = lambda X: np.clip(.34 + .66 * smoothstep(.62, 1.04, np.linalg.norm((X - C) / A, axis=1)) * (1 - .34 * smoothstep(.1, -.8, (X[:, 2] - C[2]) / A[2])), .22, 1); lump = lambda v: 1 + .045 * math.sin(3 * math.atan2(v[1], v[0]) + 2.2 * v[2]) + .035 * math.sin(5 * v[2] + 2.6 * v[0])
         fib = lambda i, n: (lambda z: np.array([math.sqrt(max(0, 1 - z * z)) * math.cos(i * 2.39996), math.sqrt(max(0, 1 - z * z)) * math.sin(i * 2.39996), z]))(1 - 2 * (i + .5) / n); W, H_ = SIZE["box0"]
         n = (54, 0, 0)[L]                                                         # dark inside

@@ -237,7 +237,7 @@ T1["yard_store"] = dict(
 
 T1["yard_office"] = dict(
     name="Building-materials yard, office", storeys=2, ground=.1, h=5.4, z_top=5.5, roof="flat", roof_mat="roof_membrane",
-    outline=[(114.6, -55.2), (110.6, -56.6), (109.9, -59.2), (111.6, -61.0), (110.3, -63.2), (118.4, -71.3), (121.8, -73.2), (125.6, -70.0)],
+    outline=[(114.6, -55.2), (110.6, -56.6), (109.9, -59.2), (111.6, -61.0), (110.3, -63.2), (118.4, -71.3), (121.8, -73.2), (125.6, -70.0), (121.0, -65.2), (117.9, -61.4)],
     parts=[
         dict(id="rounded", poly=[(114.6, -55.2), (110.6, -56.6), (109.9, -59.2), (111.6, -61.0), (117.9, -61.4)], z0=.1, z1=3.0, wall="stucco_beige", roof=dict(kind="flat", mat="roof_membrane", z=2.8), note="rounded NW end, shop window all round"),
         dict(id="strip", poly=[(111.6, -61.0), (110.3, -63.2), (117.9, -69.4), (121.0, -65.2), (117.9, -61.4)], z0=.1, z1=3.0, wall="stucco_beige", roof=dict(kind="flat", mat="roof_membrane", z=2.8)),
@@ -247,7 +247,7 @@ T1["yard_office"] = dict(
     features=[dict(kind="window_rows", a=(110.3, -63.2), b=(117.9, -69.4), s=[1.0, 9.0], z=[1.1, 2.2], rows=1, pitch=2.6, size=[1.2, 1.1], mat="window_dark"),
               dict(kind="shopfront", a=(110.6, -56.6), b=(109.9, -59.2), s=[.2, 2.5], z=[.4, 2.6], mat="glass_retail")],
     roof_details=[dict(kind="ac_unit", p=(114.6, -63.0), size=[1.0, .5, .9], bearing=45, mat="metal_white"), dict(kind="solar_boiler", p=(121.4, -69.4), bearing=180)],
-    free=[dict(kind="billboard", a=(109.3, -63.5), b=(113.9, -67.4), z=[3.2, 5.4], mat="sign_white", note="white advertising board 6 x 2.2 m on a steel frame, faces the road")],
+    free=[dict(kind="billboard", a=(117.9, -67.2), b=(125.4, -68.9), bearing=193, z=[5.8, 7.9], mat="sign_white", text="כנען / הרשת המקצועית לבונה ולמשפץ", colour="#111111", note="white board 7.7 x 2.1 m of eight panels on black steel posts and raking struts on the roof, front towards the south (road), grey back with the steel frame towards our building; first word large in a black frame, second line small")],
     description="""Beige office and showroom of the yard towards the road: a single-storey part with a rounded glazed end, continued by a small two-storey block; white billboard frame on its road side. White vans, an orange forklift, pallets and a skip stand between it and our fence.""",
     refs=["yard_from_10.jpg", "yard_ortho.jpg"])
 
@@ -270,6 +270,6 @@ T1["cemetery_box"] = dict(
     facade=dict(wall="stone_cream"), features=[dict(kind="opening", a=(141.5, -149.8), b=(141.4, -153.9), s=[1.2, 2.6], z=[-.6, 1.4])], roof_details=[], description="Small stone grave building 4.9 x 4 m with a flat concrete slab, between the graves near the road.", refs=["cemetery_from_10.jpg"])
 
 T1["ruin_ne"] = dict(
-    name="Concrete ruin in the scrub", storeys=1, ground=-4.3, h=2.8, z_top=-1.5, roof="flat", roof_mat="concrete_weathered",
-    outline=[(209.2, 4.0), (217.9, 12.9), (220.6, 10.0), (211.4, .9)], parts=[dict(id="ruin", poly=[(209.2, 4.0), (217.9, 12.9), (220.6, 10.0), (211.4, .9)], z0=-4.3, z1=-1.5, wall="concrete_weathered", roof=dict(kind="flat", mat="concrete_weathered", z=-1.5), note="half of the roof slab is missing (NE end)")],
+    name="Concrete ruin in the scrub", storeys=1, ground=-5.3, h=2.8, z_top=-2.5, roof="flat", roof_mat="concrete_weathered",
+    outline=[(209.2, 4.0), (217.9, 12.9), (220.6, 10.0), (211.4, .9)], parts=[dict(id="ruin", poly=[(209.2, 4.0), (217.9, 12.9), (220.6, 10.0), (211.4, .9)], z0=-5.6, z1=-2.5, wall="concrete_weathered", roof=dict(kind="flat", mat="concrete_weathered", z=-2.5), note="half of the roof slab is missing (NE end)")],
     facade=dict(wall="concrete_weathered"), features=[], roof_details=[], description="Roofless-looking old concrete shed 12.5 x 4 m, walls stained and overgrown.", refs=["yard_ortho.jpg"])

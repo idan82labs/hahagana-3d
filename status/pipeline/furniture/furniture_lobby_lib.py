@@ -274,8 +274,8 @@ def smoothstep(a, b, x): t = np.clip((np.asarray(x, float) - a) / (b - a), 0, 1)
 
 
 # ------------------------------------------------------------------ surfaces
-def grid(P, mat, cu=False, cv=False, U=None, V=None, sa=60, w="angle", flip=False, C=None, swap=False):
-    """parametric surface P[i,j] (i along u, j along v); cu/cv = closed. Front side: dP/du x dP/dv. U, V = metric coordinates (default: mean arc lengths)"""
+def grid(P, mat, cu=False, cv=False, U=None, V=None, sa=60, w="angle", flip=False, C=None, swap=False, convex=0):
+    """parametric surface P[i,j] (i along u, j along v); cu/cv = closed; convex = 1 / -1: split twisted quads so that they bulge to the front / back. Front side: dP/du x dP/dv. U, V = metric coordinates (default: mean arc lengths)"""
     P = np.asarray(P, float); nu, nv = P.shape[:2]
     Q = P if not cu else np.concatenate([P, P[:1]], 0); Q = Q if not cv else np.concatenate([Q, Q[:, :1]], 1); mu, mv = Q.shape[:2]
     if U is None: U = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=2).mean(1))]
@@ -284,6 +284,7 @@ def grid(P, mat, cu=False, cv=False, U=None, V=None, sa=60, w="angle", flip=Fals
     i, j = np.meshgrid(np.arange(mu - 1), np.arange(mv - 1), indexing="ij"); i, j = i.ravel(), j.ravel(); k = lambda a, b: a * mv + b
     a, b, c, d = k(i, j), k(i + 1, j), k(i + 1, j + 1), k(i, j + 1)
     X = Q.reshape(-1, 3); s = np.linalg.norm(X[a] - X[c], axis=1) <= np.linalg.norm(X[b] - X[d], axis=1) * 1.03   # split along the shorter diagonal (consistent when equal)
+    if convex: n = np.cross(X[c] - X[a], X[d] - X[b]); e = ((X[a] + X[c] - X[b] - X[d]) * n).sum(1) * convex / np.maximum(np.linalg.norm(n, axis=1), 1e-12); s = np.where(np.abs(e) > 2e-4, e > 0, s)
     T = np.concatenate([np.where(s[:, None], np.stack([a, b, c], 1), np.stack([a, b, d], 1)), np.where(s[:, None], np.stack([a, c, d], 1), np.stack([b, c, d], 1))])
     uv = np.stack([V if swap else U, U if swap else V], -1).reshape(-1, 2); p = Piece(X, T, uv[T], mat, sa, w, None if C is None else np.asarray(C, float).reshape(-1, 3) if not (cu or cv) else None)
     if C is not None and (cu or cv): C = np.asarray(C, float); C = np.concatenate([C, C[:1]], 0) if cu else C; C = np.concatenate([C, C[:, :1]], 1) if cv else C; p.C = C.reshape(-1, 3)
@@ -505,6 +506,13 @@ def uv_metric(q, grain=(0, 0, 1)):
     q.UV = UV; return q
 
 
+def subdivide(P, step, closed=True):
+    """insert points on the long edges only; corner points stay where they are"""
+    P = np.asarray(P, float); Q = np.concatenate([P, P[:1]]) if closed else P; o = []
+    for a, b in zip(Q[:-1], Q[1:]): n = max(1, int(math.ceil(np.linalg.norm(b - a) / step - 1e-6))); o += [a + (b - a) * i / n for i in range(n)]
+    return np.array(o if closed else o + [Q[-1]])
+
+
 def snap(path, pieces, off=0.0):
     """project points onto the nearest surface of the pieces, then lift them by `off`"""
     _bpy(); from mathutils.bvhtree import BVHTree; from mathutils import Vector
@@ -520,8 +528,10 @@ def _hemi(n=72):
     return _dirs
 
 
-def bake_ao(V, N, cen, tris, planes=(), dist=.55, floor=.55):
-    """vertex AO 0..1 (distance limited). V, N, cen = positions, normals, mean centroid of the adjacent triangles; planes = [(point, normal)…] extra occluders weighted by `floor`"""
+def bake_ao(V, N, cen, tris, planes=(), dist=.55, floor=.55, spread=()):
+    """vertex AO 0..1 (distance limited). V, N, cen = positions, normals, mean centroid of the adjacent triangles; planes = [(point, normal)…] extra occluders weighted by `floor`;
+    spread = further sample points on the way to the centroid (0 … 1): large faces of the coarse LODs are not judged by their corners alone"""
+    if spread: e = cen - V; e = e - N * np.minimum((e * N).sum(1, keepdims=True), 0); return np.mean([bake_ao(V, N, cen, tris, planes, dist, floor)] + [bake_ao(V + e * s, N, cen + e * s, tris, planes, dist, floor) for s in spread], axis=0)
     _bpy()
     from mathutils.bvhtree import BVHTree
     from mathutils import Vector
@@ -542,11 +552,23 @@ def bake_ao(V, N, cen, tris, planes=(), dist=.55, floor=.55):
     return np.clip(out, .12, 1)
 
 
+def unbury(a, T, thr=.17, k=.72):
+    """vertices buried in a neighbouring part take over the shading of their visible neighbours: no black wedges along the joint"""
+    known = a >= thr
+    if known.all() or not known.any(): return a
+    a = a.copy(); E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); E = np.concatenate([E, E[:, ::-1]])
+    for _ in range(2):
+        e = E[known[E[:, 0]] & ~known[E[:, 1]]]
+        if not len(e): break
+        n = np.bincount(e[:, 1], minlength=len(a)); h = n > 0; a[h] = np.maximum(a[h], k * np.bincount(e[:, 1], a[e[:, 0]], len(a))[h] / n[h]); known = known | h
+    return a
+
+
 # ------------------------------------------------------------------ export
 PLANES = {"floor": [((0, 0, 0), (0, 0, 1.0))], "wall": [], "ceiling": [((0, 0, 0), (0, 0, -1.0))], "table": [((0, 0, 0), (0, 0, 1.0))]}
 
 
-def compile_lod(pieces, planes, ao=True, ao_dist=.55, two_sided_ao=()):
+def compile_lod(pieces, planes, ao=True, ao_dist=.55, coarse=False):
     """pieces -> {(mat, pane): arrays}, deduplicated vertices, baked AO in colour alpha"""
     ps = [clean(p) for p in flat(pieces) if len(p.T)]; occ = [p for p in ps if getattr(p, "occ", True) and not (p.mat.startswith("glass") or MATS.get(p.mat, {}).get("atlas") or "foliage" in MATS.get(p.mat, {}).get("flags", []))]
     k = np.cumsum([0] + [len(p.P) for p in occ]); tri = (np.concatenate([p.P for p in occ]), np.concatenate([p.T + o for p, o in zip(occ, k)])) if occ else None; res = {}
@@ -558,7 +580,7 @@ def compile_lod(pieces, planes, ao=True, ao_dist=.55, two_sided_ao=()):
         if extra is not None: a = u[:, -1]
         elif p.ao is not None: a = np.full(len(V), float(p.ao))
         elif MATS.get(p.mat, {}).get("emit") or not ao or tri is None: a = np.ones(len(V))
-        else: a = bake_ao(V, Nn, cm, tri, planes, ao_dist)
+        else: a = unbury(bake_ao(V, Nn, cm, tri, planes, ao_dist, spread=(.4, .75) if coarse else ()), inv.reshape(-1, 3))
         d = res.setdefault((p.mat, tuple(np.round(p.pane, 4)) if p.pane is not None else None), []); d.append((V, Nn, p.UV.reshape(-1, 2)[first], np.c_[np.clip(c[first], 0, 1), a], inv.reshape(-1, 3)))
     return res
 
@@ -586,7 +608,7 @@ def make(aid, build, mount="floor", note="", stretch=None, ao=True, ao_dist=.55,
     """build(L) for L = 0, 1, 2 -> GLB + catalogue entry"""
     t0 = time.time(); pl = PLANES[mount] if planes is None else planes; pl = [(np.asarray(a, float), np.asarray(b, float)) for a, b in pl]; lods, n, box0 = [], [], None; mats = set(); pn = 0
     for L in (0, 1, 2):
-        ps = flat(build(L)); [print(f"  LOD{L} {w}") for w in map(check, ps) if w]; r = compile_lod(ps, pl, ao, ao_dist); lods.append(r); n.append(int(sum(len(i[4]) for v in r.values() for i in v))); mats |= {m for m, _ in r}
+        ps = flat(build(L)); [print(f"  LOD{L} {w}") for w in map(check, ps) if w]; r = compile_lod(ps, pl, ao, ao_dist, L > 0); lods.append(r); n.append(int(sum(len(i[4]) for v in r.values() for i in v))); mats |= {m for m, _ in r}
         P = np.concatenate([i[0] for v in r.values() for i in v]); b = np.stack([P.min(0), P.max(0)]); box0 = b if L == 0 else box0
         if L and np.abs(b - box0).max() > .06: print(f"  note: LOD{L} box differs from LOD0 by {np.abs(b - box0).max():.3f} m")
     path = Path(out) if out else OUT / f"{aid}.glb"; save_glb(path, lods); sz = [round(float(v), 3) for v in (box0[1] - box0[0])]

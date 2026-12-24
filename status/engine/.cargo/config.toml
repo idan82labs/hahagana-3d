@@ -7,3 +7,8 @@ rustflags = ["-C", "target-cpu=x86-64-v3"]          # AVX2 + FMA + BMI: the BVH8
 
 [target.wasm32-unknown-unknown]
 rustflags = ["-C", "target-feature=+simd128,+bulk-memory,+nontrapping-fptoint,+sign-ext,+mutable-globals"]
+
+# The whole test suite in WebAssembly:  cargo test -p rt-core --no-default-features --target wasm32-wasip1
+[target.wasm32-wasip1]
+rustflags = ["-C", "target-feature=+simd128,+bulk-memory,+nontrapping-fptoint,+sign-ext,+mutable-globals"]
+runner = ["node", "--no-warnings", "crates/rt-wasm/wasi.mjs"]

@@ -8,7 +8,7 @@ DARK, TEAK, LED = "pergola_dark", "wood_ipe", "led_warm"
 def canopy(R, zc, zt, n, fabric, q, r0=.24, flex=.030, sag=.020, scoop=.055, a0=0.0, tint=1.0, hem=.030):
     """fabric cone over n ribs: ribs bow a little under tension, panels dish between them and the edge is cut as a shallow arc.
     Returns parts and the rib line z(r)."""
-    z = lambda r: zc - (zc - zt) * (r / R) - flex * 4 * (r / R) * (r / R - 1) * 1.0; m, k = S(q, 8, 3, 1), S(q, 6, 2, 1); out = []; da = 2 * PI / n; rh = np.linspace(r0, R, m + 1); t = np.linspace(-1, 1, k + 1)
+    z = lambda r: zc - (zc - zt) * (r / R) - flex * 4 * (r / R) * (r / R - 1); m, k = S(q, 8, 3, 1), S(q, 6, 2, 1); out = []; da = 2 * PI / n; rh = np.linspace(r0, R, m + 1); t = np.linspace(-1, 1, k + 1)
     for i in range(n):
         a = a0 + i * da; A, B = np.array([math.cos(a), math.sin(a)]), np.array([math.cos(a + da), math.sin(a + da)]); G, UV = [], []
         for r in rh:
@@ -46,7 +46,7 @@ def ribs(R, z, n, q, mat, w, h, run, zr, a0=0.0, frac=.54, wood=True, tip=None):
             s = np.array([-d[1], d[0], 0]); sl = math.degrees(math.atan2(z(r + .02) - z(r - .02), .04))
             for m in (1, -1): out.append(rbox((.046, .0022, .034), "steel_galv", seg=0, mid=True).ry(-sl).rz(math.degrees(a)).move(*(d * r + [0, 0, z(r) - h - .003] + s * m * (w / 2 + .0016))))
             out.append(tube([d * r + [0, 0, z(r) - h - .009] + s * m * (w / 2 + .0045) for m in (-1, 1)], .0030, "steel_galv", seg=6, caps="flat"))
-            if tip: out.append(tip(d * (R + .0) + [0, 0, z(R) - o], d, math.degrees(a)))
+            if tip: out.append(tip(d * R + [0, 0, z(R) - o], d, math.degrees(a)))
     return out
 
 
@@ -104,7 +104,7 @@ def parasol_coral(q):
         if q < 2: g.add(tube([(-.455, 0, .021), (.455, 0, .021)], None, "steel_galv", sec=rrect(.040, .030, .003, 1), up=(0, 0, 1), caps="flat").rz(a))
     if q < 2: g.add(lathe([(.0245, .034), (.0300, .034), (.0300, .310), (.0290, .313), (.0228, .313)], "steel_galv", seg=S(q, 18, 8, 4))); g.add(prism(rrect(.11, .11, .012, S(q, 3, 1, 1)), .0355, .0410, "steel_galv", r=.0012, seg=1))
     for i in range(4):
-        a = 45 + 90 * i; c = math.radians(a); d = .3065 * math.sqrt(2) * .803; g.add(rbox((s, s, .050), "concrete_light", (0, 0, 0), r=.005, seg=S(q, 2, 1, 0), uvo=(i * .47, i * .29), tint=1 - .03 * i).move(d * math.cos(c) * 1.0, d * math.sin(c), .010 if q < 2 else 0))
+        a = 45 + 90 * i; c = math.radians(a); d = .3065 * math.sqrt(2) * .803; g.add(rbox((s, s, .050), "concrete_light", (0, 0, 0), r=.005, seg=S(q, 2, 1, 0), uvo=(i * .47, i * .29), tint=1 - .03 * i).move(d * math.cos(c), d * math.sin(c), .010 if q < 2 else 0))
         if q == 0: b = math.radians(90 * i); g.add(lathe([(0, 0), (.016, 0), (.018, .002), (.018, .0065), (0, .0065)], "plastic_black", seg=10).move(.435 * math.cos(b), .435 * math.sin(b), 0))
     if q == 0:
         g.add(tube([(0, .028, .235), (0, .055, .235)], .0045, "steel_brushed", seg=8)); g.add(lathe([(0, 0), (.016, 0), (.019, .003), (.019, .013), (.016, .016), (0, .016)], "plastic_black", seg=12).aim((0, 1, 0), (0, .052, .235)))
@@ -156,7 +156,7 @@ def bollard_light(q):
         for s in (1, -1): g.add(rbox((.0060, .0034, zt - zb + .008), "metal_black", (s * (hw + .0030), y + .0012, zb - .004), r=.001, seg=S(q, 1, 0, 0)))
         g.add(rbox((2 * hw + .0118, .0034, .0065), "metal_black", (0, y + .0008, zb - .0065), r=.001, seg=S(q, 1, 0, 0)))
         e = nrm(tipi - tipo); L0 = tipi + (tipo - tipi) * .18; d = np.array([math.sin(math.radians(62)), -math.cos(math.radians(62))])   # lens under the hook
-        c = (tipo + tipi) / 2; g.add(rbox((2 * hw, .012, .0026), LED, seg=0, mid=True).rx(-62 + 0).move(0, c[0] + d[0] * .0008, c[1] + d[1] * .0008))
+        c = (tipo + tipi) / 2; g.add(rbox((2 * hw, .012, .0026), LED, seg=0, mid=True).rx(-62).move(0, c[0] + d[0] * .0008, c[1] + d[1] * .0008))
     g.add(prism(rrect(.118, .118, .010 if q < 2 else 0, S(q, 4, 2, 1)), 0, .010, "metal_black", r=S(q, .002, .0015, 0), seg=S(q, 2, 1, 0)))
     if q == 0: g.add([lathe([(0, 0), (.0072, 0), (.0072, .0045), (.0045, .0062), (0, .0062)], "steel_galv", seg=6, ang=30).move(x, yy, .0098) for x in (-.047, .047) for yy in (-.047, .047)])
     return g

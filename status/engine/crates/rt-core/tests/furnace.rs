@@ -110,7 +110,7 @@ fn directional_albedo_table_matches_brute_force() {
     for rough in [0.05, 0.13, 0.27, 0.44, 0.61, 0.87, 1.0] {
         for c in [0.03, 0.11, 0.2, 0.37, 0.66, 0.93] {
             // F0 = 1 without compensation = scale + bias; F0 = 0, F90 = 1 = bias
-            let (a, b) = ggx_albedo(c, rough);
+            let (a, b) = ggx_albedo(c, rough, 1.0);
             assert!(a >= 0.0 && b >= 0.0 && a + b <= 1.001);
             let n = Vec3::Z;
             // white metal has compensation 1 / (a + b): if the table is right the furnace result is 1

@@ -12,6 +12,7 @@ const MODULES = [ // [key, path] – created in this order; `pipeline`, `materia
   ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['ui', './ui/index.js'],
 ];
 const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);
+const saved = k => { try { return localStorage.getItem(k); } catch { return null; } }; // storage can be blocked (embedded page, private window)
 const boot = document.getElementById('boot'), problems = (window.__PROBLEMS = []);
 const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.error(`[${k}]`, e?.stack || e); };
 
@@ -21,10 +22,10 @@ async function main() {
   renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   const assets = createAssets(renderer);
   const [levels, shots, matDefs, offices, frameDef] = await Promise.all([assets.json('data/levels.json'), assets.json('data/shots.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json')]);
-  const tier = Q.get('q') || localStorage.getItem('status.quality') || 'auto', autoTier = guessTier(renderer.getContext());
-  const store = createStore({ ...DEFAULTS, lang: Q.get('lang') || localStorage.getItem('status.lang') || DEFAULTS.lang, quality: tier });
+  const tier = Q.get('q') || saved('status.quality') || 'auto', autoTier = guessTier(renderer.getContext());
+  const store = createStore({ ...DEFAULTS, lang: Q.get('lang') || saved('status.lang') || DEFAULTS.lang, quality: tier });
   const events = new EventTarget(), scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true;
-  const camera = new THREE.PerspectiveCamera(50, 1, .1, 30000);
+  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000); // real aspect from the start: navigation converts the fov of a shared link while it is created
   const ctx = {
     THREE, renderer, canvas, scene, camera, store, assets, events, frames, frameDef, levels, shots, matDefs, offices, G, params: Q, ui: Q.get('ui') !== '0', deterministic: Q.has('frames'),
     ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { const t = store.get('quality'); return { name: t === 'auto' ? autoTier : t, ...TIERS[t === 'auto' ? autoTier : t] }; }, renderScale: 1,
