@@ -128,6 +128,31 @@ def kerb(p, path, base, h, w, pitch, mat="curb_stone", d0=0.0, gap=.004, ch=.010
         loft(p, mat, L, [s for s in L.stations(1.2, (a, b)) if a - 1e-6 <= s <= b + 1e-6], lambda s: [(d0, base(*L.at(s)) - deep, c(.5)), (d0, base(*L.at(s)) + .004, c(.5)), (d0, base(*L.at(s)) + h * .5, c(.86)), (d0, base(*L.at(s)) + h - ch, c(1)), (d0 + ch, base(*L.at(s)) + h, c(1)), (d0 + w - ch, base(*L.at(s)) + h, c(1)), (d0 + w, base(*L.at(s)) + h - ch, c(1)), (d0 + w, base(*L.at(s)) + h * .3, c(.6))], ends=(True, True), smooth_deg=50, v0=rnd(a, L.L) * 2)
 
 
+def yard_edge(least=.12):
+    """stretches of the plot edge where our lawn stands higher than the neighbour's yard (inside on the left)"""
+    out = []
+    for path in _site_edge.runs("plot_lawn"):
+        E = _site_edge; q = np.array(path); up = E.z_in(q[:, 0], q[:, 1]) - E.z_out(q[:, 0], q[:, 1]) > least; i = 0
+        while i < len(q):
+            if not up[i]: i += 1; continue
+            j = i
+            while j + 1 < len(q) and up[j + 1]: j += 1
+            a, b = max(0, i - 1), min(len(q) - 1, j + 1)                       # one point further on both sides: there the wall runs out
+            if b - a > 1: out.append([tuple(v) for v in q[a:b + 1]])
+            i = j + 2
+    return out
+
+
+def yard_wall():
+    """retaining wall on the plot edge; the neighbour's sheet fence stands 0.10 m outside of it"""
+    p = K.part("site/walls")
+    for path in yard_edge():
+        L = Line(path); zi = lambda s: float(_site_edge.z_in(*L.at(s))); zo = lambda s: float(_site_edge.z_out(*L.at(s)))
+        for a, b in panels(L.L, 2.4, .010):
+            c = lerp(.93, 1.0, rnd("yard", round(a, 1))); g = lambda o: (c, c, c, o); top = lambda s: zi(s) + .10
+            loft(p, "concrete_fair", L, [s for s in L.stations(1.2, (a, b)) if a - 1e-6 <= s <= b + 1e-6], lambda s: [(0, min(zo(s), zi(s)) - .30, g(.4)), (0, min(zo(s) + .06, zi(s)), g(.62)), (0, top(s) - .012, g(1)), (.012, top(s), g(1)), (.188, top(s), g(1)), (.20, top(s) - .012, g(1)), (.20, zi(s) - .10, g(.6))], ends=(True, True), v0=rnd("yv", round(a, 1)) * 3)
+
+
 def kerbs():
     p = K.part("site/curbs")
     for c in G["curbs"]:
@@ -135,8 +160,12 @@ def kerbs():
         ref = c["ref"]; base = (lambda x, y, r=ref: float(M.ref(r, x, y)) + ZP); kerb(p, c["path"], base, c["h"] - ZP, c["w"], 1.0 if "hedge" not in c["id"] else .5)
     for i in ("bed_front_w", "bed_front_e"):                                   # low edging where the beds meet the sidewalk
         for path in _site_edge.runs(i): kerb(p, path, outside, .09, .10, 1.0, tint=.97)
+    m = [q for q in (car_mouth(), *[LineString(y).buffer(.05, cap_style="flat") for y in yard_edge()]) if q is not None]; m = unary_union(m) if m else None                # no edging where cars drive in, nor where the retaining wall stands
     for path in _site_edge.runs("plot_lawn"):
-        if min(q[1] for q in path) > 30: kerb(p, path, outside, .03, .08, 1.0, tint=.95)
+        if min(q[1] for q in path) <= 30: continue
+        l = LineString(path); l = l.difference(m) if m is not None else l
+        for g in getattr(l, "geoms", [l]):
+            if g.length > .2: kerb(p, list(g.coords), outside, .03, .08, 1.0, tint=.95)
 
 
 # ------------------------------------------------------------------ beds and lawn
@@ -202,7 +231,8 @@ def signs(coarse=None):
     if a:                                                                      # the mark on both long faces
         c, (w, d), z1 = a["p"], a["size"], a["z_top"]; z0 = float(soil_z("bed_front_w", np.array([c[0]]), np.array([c[1]]))[0]); lit = w * .60; h = lit * LOGO["aspect_h_over_w"]; zc = z0 + .08 + (z1 - z0) * .56; t, n = monolith(p, c, (w, d), a["rot"], z0, z1, coarse=coarse)
         for m in (1, -1): letters(sc(unary_union(L), lit, lit, origin=(0, 0)), (c[0] + n[0] * m * d / 2, c[1] + n[1] * m * d / 2, zc - h / 2), t * m, n * m, .016, .010)
-    if q:                                                                      # letters one above the other
+    if q:                                                                      # letters one above the other; a node of its own, so that the app can leave it out
+        p = coarse or K.part("site/signs_tall")
         x0, x1 = q["x"]; y0, y1 = q["y"]; c = ((x0 + x1) / 2, (y0 + y1) / 2); order = sorted(range(6), key=lambda i: (-round(L[i].centroid.y > .44), L[i].centroid.x)); zs = q["letters_z"]; cell = (zs[1] - zs[0]) / 6; lw = q["letters_x"][1] - q["letters_x"][0]; t, n = monolith(p, c, (x1 - x0, y1 - y0), 180, ZP, q["height"], .06, coarse)
         for m in (1, -1):
             for k, i in enumerate(order): b = L[i].bounds; s = min((cell - .11) / (b[3] - b[1]), lw / (b[2] - b[0])); f = tr(sc(tr(L[i], -(b[0] + b[2]) / 2, -b[1]), s, s, origin=(0, 0)), 0, zs[1] - cell * (k + 1) + .055); letters(f, (c[0] + n[0] * m * (y1 - y0) / 2, c[1] + n[1] * m * (y1 - y0) / 2, 0), t * m, n * m, .014, .008)
@@ -251,7 +281,7 @@ def carpark():
     for d, sg in ((-W1 + .24, 1), (-W0 - .24, -1)):
         m = L.at(s0, d); z0 = float(c["z_xy"](*m)[0]); arm = L.at(s0 - .20, d); e = L.at(s0 - .20, d + sg * ((W1 - W0) / 2 - .32)); fr.box((*m, z0), (.30, .26, 1.02), "alu_white", rot=rot, bevel=.012); fr.box((*m, z0 + 1.02), (.33, .29, .035), "alu_dark", rot=rot, bevel=.006)
         for k in range(6): u0, u1 = lerp(arm, e, k / 6), lerp(arm, e, (k + 1) / 6); fr.beam((*u0, z0 + .90), (*u1, z0 + .90), .035, .085, "curb_red" if k % 2 else "metal_white", up=(0, 0, 1))
-        r = L.at(s0 - 1.9, d - sg * .05); zr = float(c["z_xy"](*r)[0]); fr.box((*r, zr), (.12, .16, 1.12), "steel_painted_dark", rot=rot, bevel=.006); fr.box((*(r - L.dir(0) * .065), zr + .86), (.008, .11, .15), "screen_ui_blue", rot=rot)
+        r = L.at(s0 - 1.9 * sg, d - sg * .05); zr = float(c["z_xy"](*r)[0]) if sg > 0 else float(c["z"](s0 + 1.9)); fr.box((*r, zr - .04), (.12, .16, 1.16), "steel_painted_dark", rot=rot, bevel=.006); fr.box((*(r - L.dir(0) * .065 * sg), zr + .86), (.008, .11, .15), "screen_ui_blue", rot=rot)      # way in: before the barrier; way out: below it
     parking_sign(c, rot)
 
 
@@ -276,7 +306,7 @@ def proxies():
     signs(p)
 
 
-PARTS = dict(paving=paving, steps=steps, walls=walls, kerbs=kerbs, beds=beds, lawn=lawn, balustrade=balustrade, signs=signs, carpark=carpark, proxies=proxies)
+PARTS = dict(paving=paving, steps=steps, walls=walls, yard_wall=yard_wall, kerbs=kerbs, beds=beds, lawn=lawn, balustrade=balustrade, signs=signs, carpark=carpark, proxies=proxies)
 
 if __name__ == "__main__":
     if not DESIGNED: note("ground.json holds the squeezed plaza of the old building position: result is a draft")

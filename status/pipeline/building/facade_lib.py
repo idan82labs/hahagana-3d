@@ -109,7 +109,8 @@ def hbar(p, R, s0, s1, ring, mat, c0=True, c1=True, color=None, skip=(), mats=No
             p.quad(m, R.P(s0, *q0), R.P(s0, *q1), R.P(s1, *q1), R.P(s1, *q0), uv, color=color)
         v += w
     if c0 or c1:
-        g, t = triangulate(r)
+        k = min(range(n), key=lambda i: r[i][1]); f = r[k:] + r[:k]; cr = [(f[(i + 1) % n][0] - f[i][0]) * (f[(i + 2) % n][1] - f[(i + 1) % n][1]) - (f[(i + 1) % n][1] - f[i][1]) * (f[(i + 2) % n][0] - f[(i + 1) % n][0]) for i in range(n)]
+        g, t = (f, np.array([(0, i, i + 1) for i in range(1, n - 1)])) if min(cr) > -1e-12 else triangulate(r)      # convex: fan from the lowest corner
         for on, s, sg in ((c0, s0, -1), (c1, s1, 1)):
             if on:
                 nn = (*(R.t * sg), 0)
@@ -287,12 +288,14 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
                 e0, e1 = (.001 if jt == "stack" and pos == "" else .003), (.001 if jt == "stack" and pos != "" else .003)      # finer edge at the unit joint
                 hbar(F, R, a, b, [(t1, h[0]), (t1, h[1]), (t0 + e1, h[1]), (t0, h[1] - e1), (t0, h[0] + e0), (t0 + e0, h[0])], frame_mat, False, False)
                 if gl - t1 > .001:
+                    dq, wq = (f0 + .002, N) if jt == "cap" else (gl, W)  # between two panes the seal runs through to the room-side frame
                     for zq, up in ((h[0] + .006, False), (h[1] - .006, True)):
                         if (jt == "stack" and (up != (pos == ""))): continue
-                        flat(F, R, a, b, t1, gl, zq, "fac_gasket", up, ao(.6))
+                        flat(F, R, sa + wq, sb - wq, t1, dq, zq, "fac_gasket", up, ao(.6))
             if jt == "seal":                                             # flush silicone joint
                 rect(F, R, sa + N, sb - N, z - .010, z + .010, gl - .002, seal_mat)
                 rect(F, R, sa + N, sb - N, z - .012, z + .012, gl + .004, "fac_gasket", False); rect(F, R, sa + N, sb - N, z - .012, z + .012, gl + .0032, "fac_gasket")
+                flat(F, R, sa + N, sb - N, gl + .004, f0 + .002, z - .012, "fac_gasket", False, ao(.6))      # and closes the slot between glass and frame
         # inner rails of the vision zones
         for z0, z1 in vis:
             if dr and z0 <= zones[0][0] + 1e-6 and dr.get("row", 0) == 0: rails = [(z1, "u")]
@@ -370,6 +373,11 @@ def door(K, R, sa, sb, z0, z1, g1, dr, sys_, nodes, key, frame_mat, in_mat):
         if q1 - q0 > .004: vbar(F, R, [(q0, d0), (q1, d0), (q1, d1), (q0, d1)], z0, zh, frame_mat)
     hbar(F, R, sa + W, sb - W, [(d0 - .03, z0 - .02), (d1 + .06, z0 - .02), (d1 + .06, z0 + .006), (d1 + .05, z0 + .012), (d0 - .02, z0 + .012), (d0 - .03, z0 + .006)], "alu_silver", False, False)
     n = 2 if dr.get("double") else 1; w = (b - a) / n
+    def seal(s0, s1, y0, y1, t=.005):                                    # rubber in the gaps around the leaves: no daylight past a closed door
+        for d, out in ((gl - t, True), (gl + t, False)): rect(F, R, s0, s1, y0, y1, d, "fac_gasket", out)
+    s0, s1 = (sa + W if a - sa - W <= .004 else a), (sb - W if sb - W - b <= .004 else b)
+    seal(s0, a + .004, z0 + .012, zh); seal(b - .004, s1, z0 + .012, zh); seal(a + .004, b - .004, z0 + .012, z0 + .016); seal(a + .004, b - .004, zh - .004, zh)
+    if n == 2: seal((a + b) / 2 - .004, (a + b) / 2 + .0035, z0 + .016, zh - .004, .020)      # sits on the first leaf and opens with it (src/world/lib/doors.js finds leaves by position)
     for i in range(n):
         x0, x1 = a + i * w + .004, a + (i + 1) * w - .004; y0, y1 = z0 + .016, zh - .004; t, bt = .062, .105; c0, c1 = gl - .024, gl + .024
         # leaf frame: mitred ring, deeper bottom rail

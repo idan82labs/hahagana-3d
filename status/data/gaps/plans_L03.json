@@ -30,21 +30,27 @@
   "confidence": 0.7
  },
  {
-  "item": "Private desks with chairs in the place of the drawers or the front panel of desk_exec (18 desks)",
-  "what_is_missing": "desk_exec has its drawers on the right hand of the user and a panel in front; 15 desks are drawn with the chair on that side, 3 (office 9) with the visitors deep under the top. There is no mirrored model",
-  "what_we_assumed": "desk_bench in the drawn size (as on floors 2 and 5); a mirrored desk_exec could replace the 15: offices 1 (2), 2, 3, 4, 6, 7, 8.1, 10 (4), 12, 14, 15",
+  "item": "Private desks with chairs in the place of the drawers or the front panel of desk_exec (25 of 41 desks)",
+  "what_is_missing": "desk_exec has its drawers on the right hand of the user and a panel in front; 15 desks are drawn with the user on that side, 10 with the visitors deep under the top. There is no mirrored model",
+  "what_we_assumed": "desk_bench in the drawn size (the same rule as on floors 2 and 5)",
   "confidence": 0.7
  },
  {
-  "item": "Depth of cabinets, shelves and kitchen counters",
-  "what_is_missing": "Drawn 0.29-0.64 m deep, the models have one depth each (0.41, 0.47, 0.65 m) and stretch in width only",
-  "what_we_assumed": "The back stands at the wall as drawn, so the front is up to 14 cm further out or 15 cm further back than drawn; wd keeps the drawn depth",
+  "item": "Depth of cabinets and shelves",
+  "what_is_missing": "Drawn 0.25-0.69 m deep, the models have one depth each (0.41-0.47 m) and stretch in width only",
+  "what_we_assumed": "The whole unit is scaled (\"s\" 0.69-1.26) where the difference is more than 4.5 cm: all fronts stand within 4.5 cm of the drawn line, but heights vary (low 0.53-0.91 m, tall 1.45-2.65 m)",
+  "confidence": 0.7
+ },
+ {
+  "item": "Depth of kitchen counters",
+  "what_is_missing": "Drawn 0.52-0.61 m deep, the model is 0.65 m",
+  "what_we_assumed": "Back at the wall, front 4-13 cm further out than drawn; the drawn box is in \"drawn\"",
   "confidence": 0.8
  },
  {
   "item": "Depth of reception desks",
   "what_is_missing": "Drawn 0.58-0.73 m deep (office 10: 0.92), the model is 0.90 m",
-  "what_we_assumed": "Middle and length as drawn, so both edges stand 9-16 cm further out; wd keeps the drawn depth",
+  "what_we_assumed": "Middle and length as drawn, so both edges stand 9-16 cm further out; in offices 1 and 12 the edge of the staff as drawn, because the chair would stand in the drawers (in office 12 it moves 16 cm as well). The drawn box is in \"drawn\"",
   "confidence": 0.75
  },
  {
@@ -54,9 +60,9 @@
   "confidence": 0.6
  },
  {
-  "item": "Cabinets and shelves",
+  "item": "Cabinets and shelves, kind",
   "what_is_missing": "Only outlines are drawn, no doors, heights or shelves",
-  "what_we_assumed": "Low cabinets behind desks, under windows and in front of glass; open wall shelves along closed walls; tall cabinets where a piece is about 0.6 m deep, stands in a niche or in a kitchen or store",
+  "what_we_assumed": "Low pieces (credenza, cabinet_low) behind desks, under windows and in front of glass; open wall shelves along closed walls; tall cabinets where a piece is deeper than 0.5 m, stands in a niche or in a kitchen or store",
   "confidence": 0.6
  },
  {

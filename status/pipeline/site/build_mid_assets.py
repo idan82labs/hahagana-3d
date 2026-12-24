@@ -130,6 +130,6 @@ ASSETS = dict(
 if __name__ == "__main__":
     out, rows = {}, []
     for k, (f, note) in ASSETS.items():
-        L = [f(i) for i in range(3)]; P = np.concatenate([np.concatenate(q["p"]) for q in L[0].b.values()]); lo, hi = P.min(0), P.max(0); st = save(ROOT / f"assets/furniture/{k}.glb", [(f"LOD{i}", {}, g) for i, g in enumerate(L)])
+        L = [f(i) for i in range(3)]; [g.flush() for g in L]; P = np.concatenate([np.concatenate(q["p"]) for q in L[0].b.values()]); lo, hi = P.min(0), P.max(0); st = save(ROOT / f"assets/furniture/{k}.glb", [(f"LOD{i}", {}, g) for i, g in enumerate(L)])
         out[k] = dict(size=[round(float(v), 3) for v in (hi - lo)[:2]] + [round(float(hi[2]), 3)], lods=[g.count() for g in L], slots=[], materials=sorted(L[0].b), note=note); print(k, out[k]["size"], out[k]["lods"], st["mb"], "MB")
     (ROOT / "data/furniture.d/site_mid.json").write_text("{\n" + ",\n".join(json.dumps(k) + ": " + json.dumps(v) for k, v in out.items()) + "\n}\n")

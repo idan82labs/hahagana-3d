@@ -9,7 +9,8 @@ The brochure has no plan of this level.  Three sources fix it:
   photogrammetry.json -> roof                               head houses, pergolas, screens, doors, trees and furniture measured in the renders
   pipeline/building/roof_design.json                        the roof garden built on these measurements by building/roof.py
 The third file is read with the generator's own code (formulas, furniture groups, louvres, string lights), so that plan and model cannot drift
-apart: run this file again when roof_design.json changes.  The closed rooms inside the head houses are design; they carry "assumed".
+apart: run this file again when roof_design.json changes.  Corrections that are not in that file yet stand in tidy().  The closed rooms inside
+the head houses are design; they carry "assumed".
 All heights are metres above the finished deck (44.90 above the plaza)."""
 import random
 
@@ -89,6 +90,38 @@ ROOMS = [
 ]
 
 
+def tidy(d):
+    """corrections that are not in roof_design.json yet; reported to its owner, without effect once they are in the file"""
+    t = d["tech"]
+    if t["pv"]["y"][0] < 19.4:                                                # the rows covered the walkway at y 18.8-19.4
+        t["pv"]["y"] = [19.6, 26.6]
+    for q in t["ducts"]:
+        for v in q["path"]:
+            if v[0] == 45.4 and v[1] < 19.8:                                  # came down on the same walkway, behind the service gate
+                v[1] = 19.85
+            if v[0] == 38.3 and v[1] == 26.4:                                 # touched the second cable tray
+                v[1] = 26.25
+            if v[0] == 25.2:                                                  # hung 5 cm over the edge of the walkway
+                v[0] = 25.3
+        if q["path"][-1][2] > .5:                                             # ended in mid-air, the others go down into the roof
+            q["path"].append([*q["path"][-1][:2], .05])
+    for q in t["fans"]:
+        if abs(q[1] - 27.6) < .05:                                            # reached into the walkway at y 27.7-28.3
+            q[1] = 27.3
+        if q[:2] == [36.4, 26.3]:                                             # the first cable tray ran through it
+            q[0] = 35.85
+    se = next(k["p"] for k in d["trees"] if k["id"] == "t_se1")
+    for q in d["festoon"]["strings"]:
+        p, near = q["path"], lambda v, x, y: math.dist(v[:2], (x, y)) < .1
+        if near(p[0], 58.3, 8.0) and near(p[-1], 66.43, 8.1):                 # its globes lay on the parasol at (63.3, 6.8)
+            q["sag"] = min(q["sag"], .4)
+        elif near(p[0], 58.3, 8.0) and near(p[-1], 67.9, 3.1):                # pierced the parasol at (64.6, 4.7): now above both, from the corner of the pavilion roof to the first tree of the SE belt
+            q.update(path=[[60.4, 7.1, 3.35], [*se, 3.0]], sag=.25)
+        elif len(p) == 3 and near(p[1], 61.6, 3.6):                           # its middle hung on nothing: now the low string of the brochure picture along the front row, from pole to pole
+            q.update(path=[[*p[0][:2], 2.85], [*p[2][:2], 2.9]], sag=.55)
+    return d
+
+
 class Pen:
     """takes the place of the mesh: accepts every drawing call, keeps the straight members"""
     rnd = random.Random(0)
@@ -113,7 +146,7 @@ class Dry(Shell, Fit):
         roof_data.PLAN = roof_data.LAYOUT = Path("/none")                     # the plan made here must not feed back into itself
         s.D = roof_data.Data()
         s.D.glow = lambda *a: (0, None, 0, (0, 0))
-        s.d, s.g, s.items, s.obst, s.tables, s.mats, s.missing, s.trunks, s.stem_at = s.D.D, Pen(), [], [], [], {}, set(), {}, []
+        s.d, s.g, s.items, s.obst, s.tables, s.mats, s.missing, s.trunks, s.stem_at = tidy(s.D.D), Pen(), [], [], [], {}, set(), {}, []
 
     def add(s, id, p, z=0., rot=0., sc=1., wd=None, part="furniture", ref=None):
         if id in CAT:

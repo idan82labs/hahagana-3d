@@ -63,7 +63,7 @@ def render(items, W, H, cam=None, look=None, dir=None, fov=30, ortho=0, time="da
             elif d.get("avg"): col = np.array(d["avg"], np.float32)
         C[s, :, :3] = (1 if mode == "clay" else C[s, :, :3]) * col; e = d.get("emit"); em = np.array(K.srgb(e["color"])) * min(e["knits"], 60) * (1 if dusk or e["channel"] not in ("street", "vehicle", "facade") else .0) * .35 if e else np.zeros(3)
         if mode == "ao": C[s, :, :3] = C[s, :, 3:4]
-        fl = d.get("flags") or []; rows.append([d.get("rough", .7), d.get("metal", 0), d.get("spec", .5), *em, 1 if "two_sided" in fl or "foliage" in fl or d.get("glass") else 0, tx])
+        fl = d.get("flags") or []; rows.append([d.get("rough", .7), d.get("metal", 0), d.get("spec", .5), *em, 3 if d.get("glass") else 1 if "two_sided" in fl or "foliage" in fl else 0, tx])
     if mode == "back":
         ctr = P.mean(1); V = eye - ctr; g = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); bk = (g * V).sum(1) < 0; C[..., :3] = np.where(bk[:, None, None], np.array([1, 0, 0]), np.array([.35, .35, .35])); against = ((N * g[:, None]).sum(2) < 0).any(1); C[against, :, :3] = (1, .7, 0); rows = [[.8, 0, .2, 0, 0, 0, 1, -1] for _ in rows]
     mt = np.array([mi[m] for m in M], np.int32)

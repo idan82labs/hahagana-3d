@@ -73,15 +73,15 @@ def curtain(p, f, s0, s1, band=True, shop=True, key="", pitch=1.52, end=(True, T
 
 def corner_windows(p, f, s0, s1, cols, perf):
     """green corner glazing of the SE tower"""
-    R = rng(ID, "corner", s0); Y = [Z(v) for v in (8.65, 10.2, 11.75, 12.6, 14.05, 15.5)]; w = (s1 - s0) / cols
+    R = rng(ID, "corner", s0); Y = [lerp(Z(8.65), Z(15.5), i / 7) for i in range(8)]; w = (s1 - s0) / cols
     for i in range(cols):
         for j, (a, b) in enumerate(zip(Y, Y[1:])):
             x0, x1 = s0 + i * w, s0 + (i + 1) * w
-            if j == 2 or (j == 0 and i == perf): fbox(p, "civ_band", f, x0, x1, a, b, -.08, -.05, "F", (.9, .91, .92, .85), [(z, s) for s, z in ((x0, a), (x1, a), (x1, b), (x0, b))])
-            else: tilted(p, "civ_lit_warm" if R.random() < .15 else "civ_glass_green" if f is FSE else R.choice(("civ_glass_navy", "civ_glass_green")), f, x0, x1, a, b, -.08, R, .006, (1, 1, 1, .85))
+            if f is FSE and i == perf and j in (2, 6): fbox(p, "civ_band", f, x0, x1, a, b, -.08, -.05, "F", (.97, .97, .97, .9), [(z, s) for s, z in ((x0, a), (x1, a), (x1, b), (x0, b))])
+            else: tilted(p, "civ_lit_warm" if R.random() < .12 else "civ_glass_green" if f is FSE else R.choice(("civ_glass_navy", "civ_glass_green")), f, x0, x1, a, b, -.08, R, .006, (1, 1, 1, .85))
     for i in range(cols + 1): x = s0 + i * w; fbox(p, "civ_mullion", f, max(s0, x - .03), min(s1, x + .03), Y[0], Y[-1], -.08, -.01, "FLR", (.93, .94, .95, .9))
     for y in Y: fbox(p, "civ_mullion", f, s0, s1, max(Y[0], y - .03), min(Y[-1], y + .03), -.08, -.012, "FTB", (.93, .94, .95, .9))
-    [pquad(ID, f, s0, s1, a, b) for a, b in ((Y[0], Y[2]), (Y[3], Y[5]))]
+    [pquad(ID, f, s0, s1, a, b) for a, b in ((Y[0], Y[3]), (Y[3], Y[7]))]
 
 
 FNE, FSE = Face(O[0], O[1]), Face(O[14], O[0]); F1, F2, F3 = Face(O[1], O[2]), Face(O[2], O[3]), Face(O[3], O[4]); FN, FW = Face(O[4], O[5]), Face(O[5], O[6])
@@ -100,7 +100,7 @@ def se_tower():
     panels(p, FSE, 0, FSE.L, g - .3, zt, [*win, *lv, cwS, (ps, FSE.L, g - 1, po)], zg=g, key="se"); panels(p, FNE, 0, FNE.L, g - .3, zt, [cwN, (0, pn, g - 1, po)], zg=g, key="ne")
     for o in win: window(p, ID, FSE, *o, R, depth=.12, wall="civ_graphite", sill="alu_silver", frame="alu_silver", cols=2, lit=.6, blind=0)
     for o in lv: louvre(p, FSE, *o, mat="alu_silver", wall="civ_graphite")
-    corner_windows(p, FSE, *cwS[:2], 2, 1); corner_windows(p, FNE, *cwN[:2], 3, -1); reveal(p, "civ_graphite", FSE, cwS[0], cwS[1] + .2, cwS[2], cwS[3], 0, -.09, .8, .6); reveal(p, "civ_graphite", FNE, -.2, cwN[1], cwN[2], cwN[3], 0, -.09, .8, .6)
+    corner_windows(p, FSE, *cwS[:2], 2, 0); corner_windows(p, FNE, *cwN[:2], 4, -1); reveal(p, "civ_graphite", FSE, cwS[0], cwS[1] + .2, cwS[2], cwS[3], 0, -.09, .8, .6); reveal(p, "civ_graphite", FNE, -.2, cwN[1], cwN[2], cwN[3], 0, -.09, .8, .6)
     c = np.array(O[0]); fbox(p, "civ_mullion", FNE, -.02, .05, cwN[2], cwN[3], -.08, .0, "FLR", (.9, .9, .9, .9))
     # portico: soffit, back walls, square column, entrance with a round badge
     dv = 3.6; T = Loc(O[0], O[1]); zs = po; P_ = lambda u, v, z: T(u, v, z); us = FSE.L - ps                                       # opening depth along the SE side
@@ -114,13 +114,24 @@ def se_tower():
     s = feats(ID, "sign"); blank_sign(p, FSE, *s[0]["s"], Z(18.95), Z(19.85), "civ_letters_white", line="civ_letters"); blank_sign(p, FSE, s[1]["s"][0], s[1]["s"][1], Z(16.85), Z(17.7), "civ_letters_white"); blank_sign(p, FSE, *s[2]["s"], Z(14.8), Z(15.5), "civ_sign_blue"); blank_sign(p, FNE, *s[3]["s"], Z(18.15), Z(19.45), "civ_letters_white", .1, .22)
     for ss, z in ((1.9, 12.3), (8.6, 5.6), (6.3, 9.2)): fbox(p, "alu_silver", FSE, ss, ss + .16, Z(z), Z(z + .2), 0, .14, "FLRTB")
     # free-standing letter on the paving
-    q = next(q for q in B["free"] if q["kind"] == "steel_letters" and q["text"] == "B"); big_letter(p, q, "metal_black")
+    q = next(q for q in B["free"] if q["kind"] == "steel_letters" and q["text"] == "B"); big_letter(p, q, "metal_black", Loc(O[0], O[1])(2.45, -1.67))
     pbox(ID, [T(0, 0), T(FNE.L, 0), (T(FNE.L, FSE.L)), T(0, FSE.L)], po, ZR, "civ_graphite", "civ_membrane_white"); pbox(ID, [T(0, us), T(FNE.L, us), T(FNE.L, FSE.L), T(0, FSE.L)], g - .3, po, "civ_graphite", "civ_graphite"); pbox(ID, [T(pn, 0), T(FNE.L, 0), T(FNE.L, us), T(pn, us)], g - .3, po, "civ_graphite", "civ_graphite"); pbox(ID, q_ := [T(0, 0), T(col, 0), T(col, col), T(0, col)], g - .3, po, "civ_graphite", "civ_graphite"); K.parts[f"site/{ID}/rt"].flat("civ_graphite", r, z=po, up=False); [pquad(ID, f, a_, b_, z0, z1, mat=m) for f, a_, b_, z0, z1, m in ((FSE, *s[0]["s"], Z(18.95), Z(19.85), "plastic_white"), (FSE, *s[1]["s"], Z(16.85), Z(17.7), "plastic_white"), (FNE, *s[3]["s"], Z(18.15), Z(19.45), "plastic_white"))]
 
 
-def big_letter(p, q, mat):
-    x, y = q["p"]; a = math.radians(q["rot"] - 90); c, s = math.cos(math.radians(q["rot"])), math.sin(math.radians(q["rot"])); w = q["h"] * .8; z = gm.top_z(x, y)
-    for sg in (1, -1): f = Face((x - sg * c * w / 2, y - sg * s * w / 2), (x + sg * c * w / 2, y + sg * s * w / 2)); letters(p, mat, f, 0, w, z + .02, q["h"], q["text"], d=.11, thick=.22 if sg > 0 else .0)
+def steps(p):
+    """three curved steps in front of entrance A; the surveyed ground has no edge there, so they lie on it as flat stone rings, with their handrails"""
+    X = Loc(O[4], O[5]); C = np.array((4.1, -1.3)); at_ = lambda r, a: X(*(C + r * np.array((math.cos(a), math.sin(a))))); A = np.linspace(math.radians(-112), math.radians(20), 19)
+    def ring(r0, r1, h, mat, col):
+        for a, b in zip(A, A[1:]):
+            q = [at_(r0, a), at_(r1, a), at_(r1, b), at_(r0, b)]; z = [gm.top_z(*v) for v in q]; p.quad(mat, *[(*v, z_ + h) for v, z_ in zip(q, z)], color=col); p.quad(mat, (*q[1], z[1] - .3), (*q[2], z[2] - .3), (*q[2], z[2] + h), (*q[1], z[1] + h), color=(.62, .6, .57, .7))
+    for r in (2.35, 2.98, 3.36): ring(r, r + .34, .05, "civ_coping", (.97, .95, .91, .95))
+    for a in (-88, -38, 8):
+        a = math.radians(a); P = [(*at_(r, a), gm.top_z(*at_(r, a))) for r in (2.45, 3.85)]; tube(p, [(P[0][0], P[0][1], P[0][2] - .3), (P[0][0], P[0][1], P[0][2] + .95), (P[1][0], P[1][1], P[1][2] + .85), (P[1][0], P[1][1], P[1][2] - .3)], .02, "steel_galv", 5)
+
+
+def big_letter(p, q, mat, at_):
+    x, y = at_; a = math.radians(q["rot"] - 90); c, s = math.cos(math.radians(q["rot"])), math.sin(math.radians(q["rot"])); h = q["h"] * .66; w = h * .8; z = gm.top_z(x, y)          # the survey doubles their height: 1.6 m in three photos
+    for sg in (1, -1): f = Face((x - sg * c * w / 2, y - sg * s * w / 2), (x + sg * c * w / 2, y + sg * s * w / 2)); letters(p, mat, f, 0, w, z + .02, h, q["text"], d=.11, thick=.22 if sg > 0 else .0)
     p.box((x, y, z - .3), (w * 1.05, .34, .32), "steel_painted_dark", q["rot"], .01, "xXyYZ")
 
 
@@ -154,7 +165,7 @@ def nw_tower():
     disc(p, "civ_letters_red", FN, o[0] + .8, Z(1.75), .3, -.02, 20); letters(p, "civ_letters_white", FN, o[0] + .63, o[0] + .97, Z(1.6), .3, "A", d=-.008, thick=.01)
     s = feats(ID, "sign")[4]; blank_sign(p, FN, *s["s"], Z(19.0), Z(19.8), "civ_letters_white", line="civ_letters"); pquad(ID, FN, *s["s"], Z(19.0), Z(19.8), d=.15, mat="plastic_white")
     for ss, z in ((1.6, 3.0), (7.0, 3.0), (7.9, 3.0)): fbox(p, "alu_silver", FN, ss, ss + .2, Z(z), Z(z + .14), 0, .2, "FLRTB")
-    big_letter(p, next(q for q in B["free"] if q["kind"] == "steel_letters" and q["text"] == "A"), "civ_navy")
+    big_letter(p, next(q for q in B["free"] if q["kind"] == "steel_letters" and q["text"] == "A"), "civ_navy", Loc(O[4], O[5])(1.64, -.87)); steps(p)
     pbox(ID, NW_T, g - .3, ZR, "civ_graphite", "civ_membrane_white")
 
 
@@ -242,7 +253,7 @@ def roofs():
     for i, q in enumerate(r for r in B["roof_details"] if r["kind"] == "penthouse"):
         r = fit(ccw(q["poly"]), U_, .45); z0, z1 = ZR, q["z"][1]; k = max(range(4), key=lambda j: Face(r[j], r[(j + 1) % 4]).L)
         for j in range(4): f = Face(r[j], r[(j + 1) % 4]); o = [(f.L / 2 - .45, f.L / 2 + .45, z0 + .12, z0 + 2.05)] if j == (k + 1) % 4 else [(f.L * .3, f.L * .3 + .9, z0 + 1.2, z0 + 1.7)] if j == k else []; plain(p, "civ_plaster_white", f, 0, f.L, z0 - .02, z1, o, zg=z0, k=i + j); [door(p, ID, f, *w, "civ_graphite", wall="civ_plaster_white") if w[3] - w[2] > 1 else louvre(p, f, *w, wall="civ_plaster_white") for w in o]
-        X = Loc(r[k], r[(k + 1) % 4]); D = X.inv(r[(k + 2) % 4])[1]; ribbed(p, "civ_white", lambda u, v, z, X=X: X(u, v, z), -.15, X.f.L + .15, -.15, D + .15, lambda u, v: z1 + .1 + .1 * v / D, pitch=.33, h=.035, key=i, vs=1); ov = [X(-.15, -.15), X(X.f.L + .15, -.15), X(X.f.L + .15, D + .15), X(-.15, D + .15)]; p.sides("civ_white", ccw(ov), z1 - .02, z1 + .11); p.flat("civ_white", ccw(ov), z=z1 - .02, up=False, color=(.6, .6, .6, .5)); pbox(ID, r, z0, z1 + .15, "civ_plaster_white", "civ_white")
+        X = Loc(r[k], r[(k + 1) % 4]); D = X.inv(r[(k + 2) % 4])[1]; ribbed(p, "civ_white", lambda u, v, z, X=X: X(u, v, z), -.15, X.f.L + .15, -.15, D + .15, lambda u, v: z1 + .1 + .1 * v / D, pitch=1.0, h=.022, key=i, vs=1); ov = [X(-.15, -.15), X(X.f.L + .15, -.15), X(X.f.L + .15, D + .15), X(-.15, D + .15)]; p.sides("civ_white", ccw(ov), z1 - .02, z1 + .11); p.flat("civ_white", ccw(ov), z=z1 - .02, up=False, color=(.6, .6, .6, .5)); pbox(ID, r, z0, z1 + .15, "civ_plaster_white", "civ_white")
     # outdoor units, generator, trays
     RR = L.rot
     for u, v, a in [(10.7 + .98 * i, 3.2, 180) for i in range(4)] + [(52.6 + 1.32 * i, -1.5, 180) for i in range(4)] + [(61.9 + 1.32 * i, -2.1, 180) for i in range(3)] + [(61.7, -4.0, 180)]: inst("civic_vrf" if u > 20 or a else "civic_ac", *L(u, v), ZR, RR + a, .92 if u < 20 else 1.0)

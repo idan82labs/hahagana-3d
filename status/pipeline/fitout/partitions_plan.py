@@ -22,6 +22,7 @@ from interior_plan import CEIL, LAP, Level, left, mitre, polys, rect, right, rin
 TOP = CEIL + .17                      # upper end of the shell's walls = section of the cutaway
 SINK = .005                           # how far walls reach into the shell
 JAMB = .045                           # visible width of an upright beside a door
+TIMBER, DEEP = .090, .150             # portal around a door: width and depth of its timber jambs
 UPRIGHT, CHANNEL = .040, .028         # width of an upright at a free end / of the profile against a wall
 MIN_PANE, MAX_PANE = .10, 1.25        # narrower: closed profile; wider: divided
 F_GAP, F_DEEP = .010, .050            # facade: gasket between mullion and end profile; depth where the wall itself stops
@@ -49,7 +50,7 @@ class Facade:
             s.grip = []; x = 0.0
             for q in sorted(w, key=lambda q: q["s0"]): s.grip.append((x, q["s0"])); x = q["s1"]
             s.grip.append((x, s.L))
-        s.doors = [(float((np.array(d["c"], float) - s.a) @ s.u), d["w"] / 2 + .05) for d in f.get("doors") or []]
+        s.doors = [(float((np.array(d["c"], float) - s.a) @ s.u), d["w"] / 2 - .02) for d in f.get("doors") or []]
 
     def at(s, x, y): return s.o + s.u * x + s.n * y
     def loc(s, p): q = np.asarray(p, float)[:2] - s.o; return float(q @ s.u), float(q @ s.n)
@@ -81,12 +82,12 @@ class Site:
 class Wall:
     def __init__(s, w):
         s.id, s.d = w["id"], w; s.a, s.b = np.array(w["a"][:2], float), np.array(w["b"][:2], float); s.t = float(w["t"]); s.u = unit(s.b - s.a); s.n = left(s.u); s.L = float(math.dist(s.a, s.b)); s.h = float(w.get("h") or 9)
-        s.kind = "low" if s.h < LOW else "glass" if w["kind"] in ("partition_glass", "glass") else "solid"; s.doors = []; s.ids = [s.id]; s.e0 = s.e1 = 0.0
+        s.kind = "low" if s.h < LOW else "glass" if w["kind"] in ("partition_glass", "glass") else "solid"; s.doors = []; s.ids = [s.id]; s.e0 = s.e1 = 0.0; s.stop = []; s.x0, s.x1 = -9.0, s.L + 9.0
 
     def p(s, x, y=0.0): return s.a + s.u * x + s.n * y
     def loc(s, q): q = np.asarray(q, float)[:2] - s.a; return float(q @ s.u), float(q @ s.n)
     def rect(s, x0=None, x1=None, y0=None, y1=None):
-        return rect(s.a, s.u, -s.e0 if x0 is None else x0, s.L + s.e1 if x1 is None else x1, -s.t / 2 if y0 is None else y0, s.t / 2 if y1 is None else y1)
+        return rect(s.a, s.u, max(-s.e0, s.x0) if x0 is None else x0, min(s.L + s.e1, s.x1) if x1 is None else x1, -s.t / 2 if y0 is None else y0, s.t / 2 if y1 is None else y1)
 
     def __repr__(s): return f"<{s.id} {s.kind} {s.L:.2f}>"
 
@@ -94,20 +95,21 @@ class Wall:
 class Door:
     def __init__(s, d, wall, site):
         s.id, s.d, s.kind, s.wall = d["id"], d, d.get("kind", "single"), wall; s.w, s.h = float(d["w"]), float(d["h"]); s.x, s.y = wall.loc(d["c"]); s.model, _, s.mh, s.deep = site.door_model(s.kind, s.w, wall.t)
-        s.lo, s.hi = s.x - s.w / 2, s.x + s.w / 2
+        s.lo, s.hi = s.x - s.w / 2, s.x + s.w / 2; s.portal = False; s.side = JAMB
 
 
 class Fit:
     """partitions of one office in one layout"""
 
-    def __init__(s, site, office, key, lay):
+    def __init__(s, site, office, key, lay, portals=None):
         s.S, s.office, s.key, s.lay = site, office, key, lay; s.problems, s.notes = [], []; s.walls, s.doors = [], []
-        s.uprights = []                 # (outline, material class 'dark' | 'white')
+        s.uprights = []                 # (outline, material class 'dark' | 'white' | 'wood')
+        s.heads = []                    # (outline, lower edge, class): closed panels above a portal
         s.panes = []                    # dict(p, q = ends, z0, z1, wall, t, frame): one straight pane field, undivided
         s.rails = []                    # dict(p, q, t, z0, z1, frame): horizontal profiles
         s.gaskets = []                  # outlines
         s.ends = []                     # wall ends at the facade, for the checks
-        s._read(); s._merge(); s._reach(); s._plaster(); s._glazing(); s._facade(); s._join()
+        s._read(); s._merge(); s._reach(); s._plaster(); s._portals(portals); s._glazing(); s._facade(); s._join()
 
     def bad(s, m): s.problems.append(f"{s.office}/{s.key}: {m}")
 
@@ -158,21 +160,25 @@ class Fit:
         S = s.S; solid = [w for w in s.walls if w.kind == "solid"]; glass = [w for w in s.walls if w.kind == "glass"]
         for w in s.walls:
             for end in (0, 1):
-                e, d = (w.b, w.u) if end else (w.a, -w.u); ext = 0.0; w_ = LineString([e - d * .004, e + d * .06])
-                if S.mass.distance(Point(e)) < 1e-9 or w_.intersects(S.mass): ext = max(ext, w.t + .08)          # what comes out on the far side is dropped later
+                e, d = (w.b, w.u) if end else (w.a, -w.u); ext = 0.0; hit = []
+                for y in (-w.t / 2 + .001, 0, w.t / 2 - .001):                                                  # axis and both faces: slanted contacts, and faces that pass beside the shell wall
+                    p = e + w.n * y; g = LineString([p - d * .004, p + d * (w.t + .08)]).intersection(S.mass)
+                    if S.mass.contains(Point(p)): hit.append(0.0)
+                    elif not g.is_empty: hit.append(g.distance(Point(p)))
+                if hit and min(hit) < .06: ext = max(hit) + SINK + .001
                 if not S.region.contains(Point(e + d * .03)): ext = max(ext, .6)
-                for q in solid:
-                    if q is w: continue
-                    r = q.rect(-.001, q.L + .001)
-                    if r.distance(Point(e)) < .035 and abs(cross(q.u, w.u)) > .26 and not r.buffer(-.004).contains(Point(e)): y = q.loc(e)[1]; k = float(d @ q.n); ext = max(ext, min(.12, max(0.0, (-y / k if abs(k) > 1e-6 else 0))))
-                if w.kind != "low":
-                    for g in glass:                                                                             # through the glazed front / to the axis of the other glazed wall
-                        if g is w or abs(cross(g.u, w.u)) < .26: continue
-                        x, y = g.loc(e); k = float(d @ g.n)
-                        if not (-g.t / 2 - .04 < x < g.L + g.t / 2 + .04 and abs(y) < g.t / 2 + .04): continue
-                        ext = max(ext, min(.16, max(0.0, ((math.copysign(g.t / 2, k) if w.kind == "solid" else 0.0) - y) / k)))
-                if end: w.e1 = ext
-                else: w.e0 = ext
+                for q in solid + glass:                                                                         # plaster runs to the far face of the wall it ends in, glazing to the axis of the other glazing
+                    if q is w or abs(cross(q.u, w.u)) < .26 or w.kind == "low" or (w.kind == "glass" and q.kind == "solid"): continue
+                    x, y = q.loc(e); k = float(d @ q.n)
+                    if not (-q.t / 2 - .04 < x < q.L + q.t / 2 + .04 and abs(y) < q.t / 2 + .04): continue
+                    if w.kind == "glass": ext = max(ext, min(.16, max(0.0, -y / k))); continue
+                    if q.kind == "glass" and abs(cross(q.u, w.u)) < .77 and min(abs(x), abs(q.L - x)) < .12:          # flat bend from plaster to glazing: the plaster ends square, the glazing starts there
+                        if x < q.L / 2: q.e0 = max(q.e0, .04)
+                        else: q.e1 = max(q.e1, .04)
+                        continue
+                    far = [(math.copysign(q.t / 2, k) - float((e + w.n * z - q.a) @ q.n)) / k for z in (-w.t / 2, w.t / 2)]; ext = max(ext, min(.3, max(0.0, *far))); w.stop.append(q.rect(x - .5, x + .5, *sorted((math.copysign(q.t / 2, k), math.copysign(q.t / 2 + .6, k)))).intersection(rect(e, d, -w.t, .7, -.5, .5)))
+                if end: w.e1 = max(w.e1, ext)
+                else: w.e0 = max(w.e0, ext)
 
     # ------------------------------------------------------------------ plaster
     def _keep(s, w, g):
@@ -183,7 +189,7 @@ class Fit:
         S, G = s.S, []; s.low = []
         for w in s.walls:
             if w.kind == "glass": continue
-            P = s._keep(w, w.rect().difference(S.hard).intersection(S.region))
+            P = s._keep(w, w.rect().difference(unary_union([S.hard] + w.stop)).intersection(S.region))
             if not P: s.bad(f"wall {w.id}: lies completely inside the shell, not built"); continue
             lost = 1 - sum(p.area for p in P) / max(1e-9, w.rect(0, w.L).area)
             if lost > .6 and w.L > .4: s.notes.append(f"{s.office}/{s.key}: {lost:.0%} of wall {w.id} lies inside shell walls or columns")
@@ -205,6 +211,15 @@ class Fit:
             s.openings.append(d)
 
     # ------------------------------------------------------------------ glazing
+    def _portals(s, choose):
+        """timber portals around the doors named by `choose(fit)`, where there is room for them"""
+        want = set(choose(s)) if choose else set(); other = unary_union([s.solid, s.S.mass])
+        for d in s.doors:
+            if d.id not in want or d.wall.kind != "glass": continue
+            w = d.wall; side = JAMB + TIMBER; zone = [w.rect(d.lo - side - MIN_PANE - .04, d.lo - .05, -DEEP / 2 - .1, DEEP / 2 + .1), w.rect(d.hi + .05, d.hi + side + MIN_PANE + .04, -DEEP / 2 - .1, DEEP / 2 + .1)]
+            if d.lo - side - MIN_PANE < .04 or d.hi + side + MIN_PANE > w.L - .04 or any(z.intersects(other) or any(z.intersects(q.rect()) for q in s.walls if q is not w) or any(z.intersects(w.rect(e.lo, e.hi)) for e in w.doors if e is not d) for z in zone): continue
+            d.portal, d.side = True, side
+
     def _glazing(s):
         S = s.S; G = [w for w in s.walls if w.kind == "glass"]; block = unary_union([s.solid, S.mass]); s.joints = []
         for i, v in enumerate(G):                                                                               # uprights where glazed walls meet
@@ -212,12 +227,17 @@ class Fit:
                 c = cross(v.u, w.u)
                 if abs(c) > .26:
                     x = cross(w.a - v.a, w.u) / c; p = v.p(x); y = w.loc(p)[0]
-                    if -v.e0 - .035 <= x <= v.L + v.e1 + .035 and -w.e0 - .035 <= y <= w.L + w.e1 + .035: s.joints.append(v.rect(x - .4, x + .4).intersection(w.rect(y - .4, y + .4)))
+                    if not (-v.e0 - .035 <= x <= v.L + v.e1 + .035 and -w.e0 - .035 <= y <= w.L + w.e1 + .035): continue
+                    if abs(c) < .77 and min(abs(x), abs(v.L - x)) < .16 and min(abs(y), abs(w.L - y)) < .16:       # a bend: short upright instead of the long wedge
+                        kv, kw = (1 if x < v.L / 2 else -1), (1 if y < w.L / 2 else -1)
+                        for q, z, k in ((v, x, kv), (w, y, kw)): q.x0, q.x1 = (max(q.x0, z), q.x1) if k > 0 else (q.x0, min(q.x1, z))      # nothing sticks out beyond the bend
+                        s.joints.append(unary_union([v.rect(*sorted((x, x + kv * .035))), w.rect(*sorted((y, y + kw * .035)))]).convex_hull)
+                    else: s.joints.append(v.rect(x - .4, x + .4).intersection(w.rect(y - .4, y + .4)))
                 else:
                     for p, k in ((v.a, -1), (v.b, 1)):
                         for q, m in ((w.a, -1), (w.b, 1)):
                             if math.dist(p, q) < .05: s.joints.append(unary_union([v.rect(0, .02) if k < 0 else v.rect(v.L - .02, v.L), w.rect(0, .02) if m < 0 else w.rect(w.L - .02, w.L)]).convex_hull)
-        s.joints = [p for q in s.joints for p in polys(q) if p.area > 2e-4]; J = unary_union([mitre(q, .0005) for q in s.joints]) if s.joints else MultiPolygon()
+        s.joints = [p for q in s.joints for p in polys(q.difference(block)) if p.area > 2e-4 and p.area > .3 * q.area]; J = unary_union([mitre(q, .0005) for q in s.joints]) if s.joints else MultiPolygon()
         for q in s.joints: s.uprights.append((q, "dark"))
         stop = unary_union([block, J])
         for w in G:
@@ -231,43 +251,43 @@ class Fit:
                     if x: iv.append((min(x), max(x)))
                 if len(iv) < 2: s.notes.append(f"{s.office}/{s.key}: remnant of {w.id} at {nice(p.centroid.coords[0])} left out"); continue
                 lo, hi = max(iv[0][0], iv[1][0]), min(iv[0][1], iv[1][1]); a, b = min(iv[0][0], iv[1][0]), max(iv[0][1], iv[1][1])
-                if max(lo - a, b - hi) > 2.5 * w.t: s.bad(f"glazed wall {w.id}: runs along another wall at {nice(p.centroid.coords[0])}")
+                if max(lo - a, b - hi) > .2: s.bad(f"glazed wall {w.id}: runs along another wall at {nice(p.centroid.coords[0])}")
                 kinds = []
                 for x, o, k in ((lo, a, -1), (hi, b, 1)):
-                    q = Point(w.p(x + k * (abs(x - o) / 2 + .006))); kinds.append("post" if J.distance(q) < .002 else "facade" if not S.region.contains(q) else "wall" if block.distance(q) < .002 else "free")
+                    q = Point(w.p(x + k * (abs(x - o) / 2 + .006))); kinds.append("post" if J.distance(q) < .002 else ("facade" if S.outer.distance(q) < .01 else "wall") if not S.region.contains(q) else "wall" if block.distance(q) < .002 else "free")
                 s._run(w, p, lo, hi, a, b, kinds, block); taken += [d for d in w.doors if d.lo > lo - .02 and d.hi < hi + .02]
             for d in w.doors:
                 if d not in taken: s.bad(f"door {d.id}: its opening in {w.id} is cut by another wall")
 
     def _run(s, w, piece, lo, hi, a, b, kinds, block):
         """one stretch of glazing between two solids: uprights, rails and panes"""
-        h = w.t / 2; reach = mitre(block, -.003); cut = lambda q: [p for p in polys(q.difference(reach).intersection(s.S.region)) if p.area > 1e-5]
-        up = lambda x0, x1, deep=None, cls="dark": s.uprights.extend((p, cls) for p in cut(w.rect(x0, x1, -(deep or w.t) / 2, (deep or w.t) / 2)))
-        wide = {"wall": CHANNEL, "free": UPRIGHT, "facade": UPRIGHT, "post": 0.0}; into = {"wall": .004 + abs(lo - a), "facade": abs(lo - a), "free": 0.0, "post": 0.0}
-        x0, x1 = lo + wide[kinds[0]], hi - wide[kinds[1]]
-        if kinds[0] != "post": up(lo - {**into, "wall": .004 + lo - a, "facade": lo - a}[kinds[0]], x0)
-        elif lo - a > .001: s.uprights.append((piece.intersection(w.rect(a - .001, lo + .001)).buffer(0), "dark"))
-        if kinds[1] != "post": up(x1, hi + {"wall": .004 + b - hi, "facade": b - hi, "free": 0.0}[kinds[1]])
-        elif b - hi > .001: s.uprights.append((piece.intersection(w.rect(hi - .001, b + .001)).buffer(0), "dark"))
-        D = sorted((d for d in w.doors if d.lo > lo - .02 and d.hi < hi + .02), key=lambda d: d.x); cur, deep, field = x0, None, []
-        for d in D: field.append((cur, d.lo - JAMB, deep, d)); cur, deep = d.hi + JAMB, d
-        field.append((cur, x1, deep, None))
+        reach = mitre(block, -.003); cut = lambda q: [p for p in polys(q.difference(reach).intersection(s.S.region)) if p.area > 1e-5]
+        up = lambda x0, x1, deep=None: s.uprights.extend((p, "dark") for p in cut(w.rect(x0, x1, -(deep or w.t) / 2, (deep or w.t) / 2)))
+        wide = {"wall": CHANNEL, "free": UPRIGHT, "facade": 0.0, "post": 0.0}; x0, x1 = lo + wide[kinds[0]], hi - wide[kinds[1]]      # at the facade the end profile is the upright
+        for k, near, o, side in ((kinds[0], x0, a, -1), (kinds[1], x1, b, 1)):
+            if k == "post":                                                                                     # wedge between a square pane end and a slanted upright
+                if abs(near - o) > .001: s.uprights.append((piece.intersection(w.rect(*sorted((o + side * .001, near - side * .001)))).buffer(0), "dark"))
+            else: e = o + side * (.004 if k == "wall" else 0); up(*sorted((e, near - (side * .001 if k == "facade" else 0))))
+        D = sorted((d for d in w.doors if d.lo > lo - .02 and d.hi < hi + .02), key=lambda d: d.x); cur, last, field = x0, None, []
+        for d in D: field.append((cur, d.lo - d.side, last, d)); cur, last = d.hi + d.side, d
+        field.append((cur, x1, last, None))
+        for d in D:                                                                                             # beside a door: an upright as deep as the wall of the door model, in a portal also a timber jamb
+            up(d.lo - JAMB, d.lo, d.deep); up(d.hi, d.hi + JAMB, d.deep)
+            if d.portal:
+                for x in (d.lo - d.side, d.hi + JAMB): s.uprights.append((w.rect(x, x + TIMBER, -DEEP / 2, DEEP / 2), "wood"))
+                s.heads.append((w.rect(d.lo - JAMB - .002, d.hi + JAMB + .002, -DEEP / 2 + .001, DEEP / 2 - .001), d.h + .040, "wood"))
         for p, q, l, r in field:                                                                                # l, r = doors at the ends of the field
-            pl, pr = p - (JAMB if l else 0), q + (JAMB if r else 0); dl, dr = (l.deep if l else None), (r.deep if r else None)
             if q - p < MIN_PANE:                                                                                # no room for a pane: one closed profile
-                if l or r:
-                    e0, e1 = pl if l else lo - (.004 if kinds[0] == "wall" else 0), pr if r else hi + (.004 if kinds[1] == "wall" else 0)
-                    if e1 - e0 < .012 and (l or r): s.bad(f"door {(l or r).id}: only {max(0, e1 - e0) * 1000:.0f} mm beside the opening")
-                    if e1 > e0: up(e0, e1, max(dl or 0, dr or 0))
-                elif q - p > .001: up(p - .001, q + .001)
+                e0, e1 = p - .002 if l else a - (.004 if kinds[0] == "wall" else 0), q + .002 if r else b + (.004 if kinds[1] == "wall" else 0); room = (r.lo if r else hi) - (l.hi if l else lo)
+                if (l or r) and room < .012: s.bad(f"door {(l or r).id}: only {max(0, room) * 1000:.0f} mm beside the opening")
+                if e1 - e0 > .003: up(e0, e1, max([d.deep for d in (l, r) if d and not d.portal] or [w.t]))
                 continue
-            if l: up(pl, p, dl)
-            if r: up(q, pr, dr)
             s.panes.append(dict(p=w.p(p), q=w.p(q), z0=0.0, z1=CEIL, wall=w, t=w.t, frame="dark", ends=("door" if l else kinds[0], "door" if r else kinds[1])))
-            for z0, z1 in ((0, 0), (1, 1)): s.rails.append(dict(p=w.p(p), q=w.p(q), t=w.t, at="foot" if z0 == 0 else "head", frame="dark"))
+            for at in ("foot", "head"): s.rails.append(dict(p=w.p(p), q=w.p(q), t=w.t, at=at, frame="dark"))
         for d in D:                                                                                             # above the door: rail, pane, head rail
-            s.rails.append(dict(p=w.p(d.lo), q=w.p(d.hi), t=d.deep, at="door", z=d.h, frame="dark")); s.rails.append(dict(p=w.p(d.lo), q=w.p(d.hi), t=w.t, at="head", frame="dark"))
-            s.panes.append(dict(p=w.p(d.lo), q=w.p(d.hi), z0=d.h, z1=CEIL, wall=w, t=w.t, frame="dark", ends=("door", "door"), over=d))
+            s.rails.append(dict(p=w.p(d.lo), q=w.p(d.hi), t=d.deep, at="door", z=d.h, frame="dark"))
+            if d.portal: continue
+            s.rails.append(dict(p=w.p(d.lo), q=w.p(d.hi), t=w.t, at="head", frame="dark")); s.panes.append(dict(p=w.p(d.lo), q=w.p(d.hi), z0=d.h, z1=CEIL, wall=w, t=w.t, frame="dark", ends=("door", "door"), over=d))
 
     # ------------------------------------------------------------------ facade
     def _facade(s):
@@ -308,7 +328,7 @@ class Fit:
     # ------------------------------------------------------------------ outlines of the uprights
     def _join(s):
         s.posts = {}
-        for cls in ("dark", "white"):
+        for cls in ("dark", "white", "wood"):
             P = [mitre(p, 1e-4) for p, c in s.uprights if c == cls and not p.is_empty]
             if P: s.posts[cls] = tidy(mitre(unary_union(P), -1e-4), close=.002, drop=.0008)
 

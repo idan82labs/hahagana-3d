@@ -8,8 +8,9 @@ from atlas import ATL, SETS, lay
 from treekit import CE, Mesh, write_glb
 from twigkit import bleed
 
-BARKS = {"bark_brown": (.205, .150, .105), "bark_grey": (.262, .235, .188), "bark_palm": (.285, .235, .172), "bark_eucalyptus": (.47, .415, .335), "bark_olive": (.148, .113, .080), "bark_pine": (.198, .113, .064), "bark_cypress": (.217, .160, .108), "palm_petiole": (.275, .254, .072), "wood_stake": (.376, .254, .125), "rubber_black": (.01, .01, .01)}
+BARKS = {"bark_brown": (.205, .150, .105), "bark_grey": (.262, .235, .188), "bark_palm": (.285, .235, .172), "bark_eucalyptus": (.47, .415, .335), "bark_olive": (.148, .113, .080), "bark_pine": (.198, .113, .064), "bark_cypress": (.217, .160, .108), "palm_petiole": (.223, .202, .061), "wood_stake": (.376, .254, .125), "rubber_black": (.01, .01, .01)}
 AZ = (0., 60., 120.)
+MESH = CACHE / "farmesh"; MESH.mkdir(exist_ok=True)
 
 
 def scene(n):
@@ -18,6 +19,7 @@ def scene(n):
     for m in sorted({q.split("|")[0] for q in z.files if "|" in q}):
         a, f = z[f"{m}|a"].astype(float).copy(), z[f"{m}|f"]; id_ = np.round(a[:, 14]).astype(int); leaf = id_[0] >= 0
         if leaf: R = np.array([L[c]["rect"] if c in L else (0, 0, 1, 1) for c in ids], float)[id_]; a[:, 6] = (R[:, 0] + a[:, 6] * R[:, 2]) / W; a[:, 7] = 1 - (R[:, 1] + (1 - a[:, 7]) * R[:, 3]) / H
+        if leaf: a[:, 8:11] *= LEAF.get(m, (1, 1, 1))
         A.append(a); F.append(f + k); fl.append(np.full(len(f), leaf)); col.append(np.tile(BARKS.get(m, (.3, .3, .3)), (len(f), 1))); k += len(a)
     return np.concatenate(A), np.concatenate(F), np.concatenate(fl), np.concatenate(col)
 
@@ -46,7 +48,7 @@ def corner(P, X, Y, Z, cc, cr, up):
     o = (P - cc) / cr; o[:, 2] = np.maximum(o[:, 2], -.35); o = o * 1.; q = o - Z * (o @ Z)[:, None]; q = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1) ; return unit(Z * .75 + q * .62 + UP * (.12 if not up else 0))
 
 
-def make(n, area=56000):
+def make(n, area=33000):
     S = scene(n); A = S[0]; cc, cr = crown(S); H = A[S[1].ravel(), 2].max(); V = []
     for i, az in enumerate(AZ): a = math.radians(az); X = np.array([math.cos(a), math.sin(a), 0]); Z = np.array([X[1], -X[0], 0]); V.append((f"{n}_v{i}", X, UP, Z))
     V.append((f"{n}_v3", np.array([1., 0, 0]), np.array([0, 1., 0]), UP)); C = []
@@ -58,10 +60,16 @@ def make(n, area=56000):
     M = Mesh()
     for name, X, Y, Z, c in C:                                                                              # cards, then the normal map keeps what the corners do not say
         top = Z is UP; lv = [None] if not top else ([cc[2] + .15 * cr[2]] if cr[2] < cr[0] * .5 else [cc[2] - .25 * cr[2], cc[2] + .42 * cr[2]]); y, xl, xr = CE.outline(name, 2 if not top else 1); w = c["win"]; Q = np.stack([np.stack([xl, y], 1), np.stack([xr, y], 1)], 1).reshape(-1, 2); F = [t for j in range(len(y) - 1) for b in [2 * j] for t in ((b, b + 1, b + 3), (b, b + 3, b + 2))]; U = np.stack([(Q[:, 0] - w[0]) / (w[2] - w[0]), (Q[:, 1] - w[1]) / (w[3] - w[1])], 1)
-        for k, z in enumerate(lv): P = X * Q[:, :1] + Y * Q[:, 1:] + (0 if z is None else UP * z); f = 1 if not top else (.80 if k else 1.0); P = P if f == 1 else cc * (1, 1, 0) + (P - cc * (1, 1, 0)) * (f, f, 1); N = corner(P, X, Y, Z, cc, cr, top); M.add(P, N, U, (1, 1, 1, 1), np.column_stack([np.clip((P[:, 2] / H) ** 1.6 * .5, 0, 1), np.full(len(P), .3)]), F, CE[name]["id"])
+        for k, z in enumerate(lv): P = X * Q[:, :1] + Y * Q[:, 1:] + (0 if z is None else UP * z); f = 1 if not top else (.80 if k else 1.0); P = P if f == 1 else cc * (1, 1, 0) + (P - cc * (1, 1, 0)) * (f, f, 1); N = corner(P, X, Y, Z, cc, cr, top); M.add(P, N, U, (1, 1, 1, 1), np.column_stack([np.clip(P[:, 2] / H, 0, 1) ** 1.6 * .5, np.full(len(P), .3)]), F, CE[name]["id"])
         h_, w_ = c["a"].shape; Nv = corner(X * Q[:, :1] + Y * Q[:, 1:] + (UP * lv[0] if top else 0), X, Y, Z, cc, cr, top); nv = np.stack([Nv @ X, Nv @ Y, Nv @ Z], 1); I, B, _ = zraster(w_, h_, np.column_stack([U[:, 0] * w_, (1 - U[:, 1]) * h_, np.zeros(len(U))]), np.array(F)); g = np.array(F)[np.maximum(I, 0)]; v = nv[g[..., 0]] * (1 - B.sum(-1))[..., None] + nv[g[..., 1]] * B[..., :1] + nv[g[..., 2]] * B[..., 1:]; v = np.where((I >= 0)[..., None], unit(v), (0, 0, 1)); t = c["n"]; s = v[..., 2] / np.maximum(t[..., 2], .15); d = np.stack([s * t[..., 0] - v[..., 0], s * t[..., 1] - v[..., 1]], -1) / .9; d = d * np.minimum(1, 2.4 / np.maximum(np.linalg.norm(d, axis=-1), 1e-6))[..., None]; nm = unit(np.dstack([d, np.ones(d.shape[:2])]))
         z = dict(np.load(FAR / f"{name}.npz")); z["n"] = (nm * 127.5 + 128).clip(0, 255).astype(np.uint8); np.savez(FAR / f"{name}.npz", **z)
     return M
 
 
-def glb(n, M): return write_glb(ROOT / "assets/plants" / f"{n}_far.glb", [{"tree_far": M}], "far")
+def keep(n, M):
+    """card mesh -> cache; the GLB can only be written when the layout of the far atlas is known"""
+    a, f = M.done(); np.savez(MESH / f"{n}.npz", a=a, f=f, cells=np.array([CE.ids[i] for i in np.round(a[:, 14]).astype(int)]))
+
+
+def glb(n):
+    z = np.load(MESH / f"{n}.npz"); a = z["a"].copy(); a[:, 14] = [CE[c]["id"] for c in z["cells"]]; M = Mesh(); M.a, M.f, M.n = [a], [z["f"]], len(a); return write_glb(ROOT / "assets/plants" / f"{n}_far.glb", [{"tree_far": M}], "far")

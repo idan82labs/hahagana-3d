@@ -2,29 +2,33 @@
 //! `rt-bake pack`: joins the storeys: irradiance volume and manifest.json (format: head of src/render/mat_bake.js).
 use crate::args::Args;
 use crate::atlas::{self, Atlas};
-use crate::bake::{self, Bands, AO, CHANNELS, COVER, DAY, GRID, HEIGHTS, LAMP, SUN};
+use crate::bench::process_cpu;
+use crate::bake::{self, Bands, AO, CHANNELS, COVER, DAY, GRID, HEIGHTS, LAMP, PROBE, SUN};
 use crate::lightmap::{self, Filter, Halves};
 use crate::project::*;
+use crate::view::Moment;
 use rt_core::math::*;
 use serde_json::{json, Value};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Channels that are filtered together: they share their edges
-const GROUPS: [(usize, usize); 4] = [(0, SUN), (SUN, LAMP), (LAMP, AO), (DAY, CHANNELS)];
+const GROUPS: [(usize, usize); 6] = [(0, SUN), (SUN, LAMP), (LAMP, LAMP + 3), (LAMP + 3, LAMP + 6), (LAMP + 6, AO), (DAY, CHANNELS)];
 
 fn write(p: &Path, b: &[u8]) -> Result<(), String> {
     std::fs::write(p, b).map_err(|e| format!("{}: {e}", p.display()))
 }
-/// Largest value that is not a stray sample
+/// Largest value worth storing. The few surfaces next to a lamp or right behind the glass can be many times brighter than the rooms; they are cut off at a level that
+/// looks blown out anyway, so that the 8 bits serve the rooms.
 fn top(px: &[f32], ok: &[bool]) -> f32 {
     let mut v: Vec<f32> = px.iter().zip(ok).filter(|(_, k)| **k).map(|(v, _)| *v).collect();
     if v.is_empty() {
         return 1e-6;
     }
-    let k = ((v.len() as f32 * 0.9998) as usize).min(v.len() - 1);
-    let (_, x, _) = v.select_nth_unstable_by(k, f32::total_cmp);
-    (*x * 1.02).max(1e-6)
+    let mut at = |q: f32| { let k = ((v.len() as f32 * q) as usize).min(v.len() - 1); *v.select_nth_unstable_by(k, f32::total_cmp).1 };
+    let (high, usual) = (at(0.9995), at(0.9));
+    (high.min(6.0 * usual) * 1.02).max(1e-6)
 }
 
 /// Colours of luminance 1 on a line
@@ -59,72 +63,116 @@ fn tints(px: &[Vec<f32>], cover: &[f32]) -> Tints {
     if dir.x < dir.z {
         dir = -dir; // from cool to warm
     }
-    let mut t: Vec<f32> = list.iter().map(|(c, _)| (*c - mean).dot(dir)).collect();
-    t.sort_unstable_by(f32::total_cmp);
-    let at = |q: f32| mean + dir * t[((t.len() - 1) as f32 * q) as usize];
+    // ends of the line: 1 % and 99 % of the light
+    let mut t: Vec<(f32, f32)> = list.iter().map(|(c, w)| ((*c - mean).dot(dir), *w)).collect();
+    t.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let at = |q: f64| { let mut s = 0.0; mean + dir * t.iter().find(|x| { s += x.1 as f64; s >= q * sum }).map_or(0.0, |x| x.0) };
     let norm = |c: Vec3| { let c = c.max(Vec3::splat(0.02)); (c / luminance(c)).to_array() };
     Tints { ends: [norm(at(0.01)), norm(at(0.99))] }
 }
 
+/// Filtered and filled maps: one plane of half floats per channel (without the occlusion) and the coverage
+struct Maps {
+    path: PathBuf,
+    size: usize,
+}
+impl Maps {
+    fn plane(&self, c: usize) -> Result<Vec<f32>, String> {
+        let e = |e: std::io::Error| format!("{}: {e}", self.path.display());
+        let n = self.size * self.size;
+        let mut f = std::fs::File::open(&self.path).map_err(e)?;
+        let mut h = vec![0u16; n];
+        f.seek(SeekFrom::Start((c * n * 2) as u64)).and_then(|_| f.read_exact(bytemuck::cast_slice_mut(&mut h))).map_err(e)?;
+        Ok(h.into_iter().map(bake::from_half).collect())
+    }
+    /// The slow part: noise filter over the raw samples
+    fn make(&self, a: &Atlas, k: u32, bands: &Bands) -> Result<(), String> {
+        let (size, t) = (self.size, Instant::now());
+        let cover = bands.plane(COVER)?;
+        let known: Vec<bool> = cover.iter().map(|c| *c > 0.0).collect();
+        let id = lightmap::chart_ids(a, k);
+        let with_data: Vec<u32> = id.iter().zip(&known).map(|(i, k)| if *k { *i } else { 0 }).collect();
+        let normal: Vec<Vec3> = (0..size * size).map(|i| (0..1usize << (2 * k)).find_map(|q| a.face_at((i % size << k) + (q & ((1 << k) - 1)), (i / size << k) + (q >> k))).map_or(Vec3::ZERO, |f| f.n)).collect();
+        let tmp = self.path.with_extension("part");
+        let e = |e: std::io::Error| format!("{}: {e}", tmp.display());
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp).map_err(e)?);
+        let mut put = |p: &[f32]| f.write_all(bytemuck::cast_slice(&p.iter().map(|v| bake::to_half(*v)).collect::<Vec<u16>>())).map_err(|e| e.to_string());
+        for (from, to) in GROUPS {
+            let half = |h: usize| (from..to).map(|c| bands.plane(h * CHANNELS + c)).collect::<Result<Vec<_>, _>>();
+            let h = Halves { size, a: half(0)?, b: half(1)? };
+            let mut px = if h.a.iter().all(|p| p.iter().all(|v| *v == 0.0)) { h.a } else { lightmap::denoise(&h, &with_data, &normal, &Filter::default()) };
+            lightmap::fill(&mut px, &known, &id, size);
+            px.iter().try_for_each(|p| put(p))?;
+            eprintln!("  channels {from} to {} filtered: {:.1} s", to - 1, t.elapsed().as_secs_f32());
+        }
+        put(&cover)?;
+        f.flush().map_err(e)?;
+        std::fs::rename(&tmp, &self.path).map_err(e)
+    }
+}
+
+/// `--tidy` deletes the raw samples afterwards. A second run (other lamps in data/materials.json) starts from the filtered maps and takes seconds.
 pub fn finish(args: &Args) -> Result<(), String> {
     bake::threads(args)?;
-    let level = args.text("level").ok_or("--level L04")?;
-    let variant = args.text("variant").unwrap_or("B");
-    let size: usize = args.or("size", 1024)?;
+    let (a, variant, k) = bake::load(args)?;
+    let (level, size) = (a.level.as_str(), a.size >> k);
     let work = PathBuf::from(args.text("work").ok_or("--work folder of rt-bake bake")?);
     let out = PathBuf::from(args.text("out").ok_or("--out folder for the files")?);
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let a = Atlas::load(&args.text("atlas").map_or_else(atlas::default_dir, PathBuf::from), level)?;
-    let k = (a.size / size.max(1)).trailing_zeros();
     let bands = Bands { path: work.join(format!("{level}{variant}.{size}.bands")), size };
-    if bands.done() < bands.total() {
-        return Err(format!("{}: {} of {} bands", bands.path.display(), bands.done(), bands.total()));
+    let maps = Maps { path: work.join(format!("{level}{variant}.{size}.maps")), size };
+    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    if bands.path.is_file() && time(&maps.path) < time(&bands.path) {
+        if bands.done() < bands.total() {
+            return Err(format!("{}: {} of {} bands", bands.path.display(), bands.done(), bands.total()));
+        }
+        maps.make(&a, k, &bands)?;
     }
-    let t = Instant::now();
-    let cover = bands.plane(COVER)?;
-    let known: Vec<bool> = cover.iter().map(|c| *c > 0.0).collect();
+    if args.flag("tidy") {
+        let _ = std::fs::remove_file(&bands.path);
+    }
     let id = lightmap::chart_ids(&a, k);
-    let with_data: Vec<u32> = id.iter().zip(&known).map(|(i, k)| if *k { *i } else { 0 }).collect();
-    let normal: Vec<Vec3> = (0..size * size).map(|i| (0..1usize << (2 * k)).find_map(|q| a.face_at((i % size << k) + (q & ((1 << k) - 1)), (i / size << k) + (q >> k))).map_or(Vec3::ZERO, |f| f.n)).collect();
-    let low = a.size >> 2;
-    let low = low.min(512);
+    let low = (a.size >> 2).min(512);
     let kl = (size / low).trailing_zeros();
     let id_low = lightmap::chart_ids(&a, k + kl);
     let seams = |k: u32| -> Vec<atlas::Seam> { let f = 1.0 / (1 << k) as f32; a.seams.iter().map(|s| atlas::Seam { charts: s.charts, a: s.a.map(|p| p * f), b: s.b.map(|p| p * f) }).collect() };
+    let cover = maps.plane(PROBE)?;
+    let known: Vec<bool> = cover.iter().map(|c| *c > 0.0).collect();
+    // daylight, then the lamps with the colours they have now
+    let mut px: Vec<Vec<f32>> = (0..LAMP).map(|c| maps.plane(c)).collect::<Result<_, _>>()?;
+    let lamp = bake::main_lamps(&mut Project::new(status_dir(), "data/materials.json")?.builder.materials);
+    for c in 0..3 {
+        let mut sum = vec![0f32; size * size];
+        for (g, l) in lamp.iter().enumerate() {
+            maps.plane(LAMP + 3 * g + c)?.iter().zip(&mut sum).for_each(|(p, s)| *s += p * l[c]);
+        }
+        px.push(sum);
+    }
+    let day: Vec<Vec<f32>> = (0..3).map(|c| maps.plane(AO + c)).collect::<Result<_, _>>()?;
+    let mix = tints(&day, &cover);
+    let (mut small, small_known) = lightmap::shrink(&px, &cover, size, kl);
+    let (mut small_day, _) = lightmap::shrink(&day, &cover, size, kl);
+    lightmap::fill(&mut small, &small_known, &id_low, low);
+    lightmap::fill(&mut small_day, &small_known, &id_low, low);
+    lightmap::stitch(&mut px, &known, &id, &seams(k), size);
+    lightmap::stitch(&mut small, &small_known, &id_low, &seams(k + kl), low);
     let mut texel = [vec![vec![0u8; size * size * 4]; 4], vec![vec![0u8; low * low * 4]; 4]];
     let mut scale = [[1f32; 4]; 4];
-    let mut tint = [[1f32; 3]; 2];
-    for (from, to) in GROUPS {
-        let mut px: Vec<Vec<f32>> = if args.flag("raw") {
-            (from..to).map(|c| Ok(bands.plane(c)?.iter().zip(bands.plane(CHANNELS + c)?).map(|(a, b)| 0.5 * (a + b)).collect())).collect::<Result<_, String>>()?
-        } else {
-            let h = Halves { size, a: (from..to).map(|c| bands.plane(c)).collect::<Result<_, _>>()?, b: (from..to).map(|c| bands.plane(CHANNELS + c)).collect::<Result<_, _>>()? };
-            lightmap::denoise(&h, &with_data, &normal, &Filter::default())
-        };
-        let (mut small, small_known) = lightmap::shrink(&px, &cover, size, kl);
-        lightmap::fill(&mut px, &known, &id, size);
-        lightmap::fill(&mut small, &small_known, &id_low, low);
-        lightmap::stitch(&mut px, &known, &id, &seams(k), size);
-        lightmap::stitch(&mut small, &small_known, &id_low, &seams(k + kl), low);
-        if from == DAY {
-            // the colour of the daylight lies between two extremes (sky seen through the glass, light from the floor): the fourth channel of the lamp map mixes them
-            let mix = tints(&px, &cover);
-            tint = mix.ends;
-            for (r, (map, n)) in [(&px, size), (&small, low)].into_iter().enumerate() {
-                let t: Vec<f32> = (0..n * n).map(|i| mix.at(vec3(map[0][i], map[1][i], map[2][i]))).collect();
-                lightmap::encode(&t.iter().map(|t| t * t).collect::<Vec<_>>(), 1.0, n, &mut texel[r][3], 3, 1.0);
-            }
-            continue;
+    let float = |c: usize, v: &[f32]| if args.flag("float") { write(&work.join(format!("{level}{variant}.{size}.c{c:02}.f32")), bytemuck::cast_slice(v)) } else { Ok(()) };
+    for (c, (p, q)) in px.iter().zip(&small).enumerate() {
+        let s = top(p, &known);
+        scale[c / 4][c % 4] = s;
+        float(c, &p.iter().map(|v| (v.max(0.0) / s).sqrt()).collect::<Vec<_>>())?;
+        lightmap::encode(p, s, size, &mut texel[0][c / 4], c % 4, 1.0);
+        lightmap::encode(q, s, low, &mut texel[1][c / 4], c % 4, 1.0);
+    }
+    // the colour of the daylight lies between two extremes (sky seen through the glass, light from the floor): the fourth channel of the lamp map mixes them
+    for (r, (map, n)) in [(&day, size), (&small_day, low)].into_iter().enumerate() {
+        let t: Vec<f32> = (0..n * n).map(|i| mix.at(vec3(map[0][i], map[1][i], map[2][i]))).collect();
+        if r == 0 {
+            float(15, &t)?;
         }
-        for (i, (p, q)) in px.iter().zip(&small).enumerate() {
-            let c = from + i;
-            let (map, ch) = (c / 4, c % 4);
-            let s = top(p, &known);
-            scale[map][ch] = s;
-            lightmap::encode(p, s, size, &mut texel[0][map], ch, 1.0);
-            lightmap::encode(q, s, low, &mut texel[1][map], ch, 1.0);
-        }
-        eprintln!("  channels {from} to {}: {:.1} s", to - 1, t.elapsed().as_secs_f32());
+        lightmap::encode(&t.iter().map(|t| t * t).collect::<Vec<_>>(), 1.0, n, &mut texel[r][3], 3, 1.0);
     }
     let mut files = [vec![], vec![]];
     for (r, (res, n)) in [("high", size), ("low", low)].into_iter().enumerate() {
@@ -137,8 +185,89 @@ pub fn finish(args: &Args) -> Result<(), String> {
             files[r].push(format!("{name}.bin"));
         }
     }
-    let note = json!({ "level": level, "variant": variant, "scale": scale, "tint": tint, "high": { "size": size, "files": files[0] }, "low": { "size": low, "files": files[1] } });
+    let note = json!({ "level": level, "variant": variant, "scale": scale, "tint": mix.ends, "high": { "size": size, "files": files[0] }, "low": { "size": low, "files": files[1] } });
     write(&work.join(format!("{level}{variant}.json")), serde_json::to_string_pretty(&note).unwrap().as_bytes())
+}
+
+/// How much an error of each stored channel (0 … 1, light = value² · scale) changes the picture: root mean square, over the day and all texels, of the relative
+/// change of the light
+fn weights(px: &[Vec<f32>], scale: &[f32; 16], tint: &[[f32; 3]; 2], known: &[bool]) -> Vec<f32> {
+    let texels: Vec<usize> = (0..known.len()).filter(|&i| known[i]).step_by(37).collect();
+    let mut sum = [0f64; 16];
+    let hours = [7.0, 8.5, 10.5, 12.65, 14.0, 15.5, 17.0, 18.3, 21.0];
+    for h in hours {
+        let m = Moment::new(h);
+        let night = h > 20.0;
+        let source: [f32; 16] = std::array::from_fn(|c| match c {
+            0..=3 => luminance(m.low[c]),
+            4 => luminance(m.zenith),
+            5..=11 => luminance(m.sun[c - 5]),
+            // an error of the colour counts as well
+            12..=14 => if night { [0.45, 0.75, 0.3][c - 12] } else { 0.0 },
+            _ => 0.0,
+        } * scale[c]);
+        let light = |i: usize| -> f32 { if night { luminance(vec3(px[12][i], px[13][i], px[14][i]).powf(2.0) * vec3(scale[12], scale[13], scale[14])) } else { (0..12).map(|c| px[c][i] * px[c][i] * source[c]).sum() } };
+        let mean = texels.iter().map(|&i| light(i) as f64).sum::<f64>() / texels.len().max(1) as f64;
+        for &i in &texels {
+            let e = light(i) + 0.1 * mean as f32;
+            (0..15).for_each(|c| sum[c] += sq(2.0 * px[c][i] * source[c] / e.max(1e-12)) as f64);
+        }
+    }
+    let mut w: Vec<f32> = sum.iter().map(|s| (s / (texels.len().max(1) * hours.len()) as f64).sqrt() as f32).collect();
+    let spread = (Vec3::from(tint[1]) - Vec3::from(tint[0])).abs();
+    w[15] = 0.45 * spread.x + 0.75 * spread.y + 0.3 * spread.z;
+    let top = w.iter().fold(0f32, |a, b| a.max(*b));
+    w.iter().map(|w| w.max(0.02 * top)).collect()
+}
+
+/// `rt-bake squeeze`: size and error of the compact files for several steps, from the planes `finish --float` left in the work folder
+pub fn squeeze(args: &Args) -> Result<(), String> {
+    let (a, variant, k) = bake::load(args)?;
+    let size = a.size >> k;
+    let work = PathBuf::from(args.text("work").ok_or("--work folder of rt-bake bake")?);
+    let px: Vec<Vec<f32>> = (0..16).map(|c| { let p = work.join(format!("{}{variant}.{size}.c{c:02}.f32", a.level)); std::fs::read(&p).map(|b| b.chunks_exact(4).map(|v| f32::from_le_bytes(v.try_into().unwrap())).collect()).map_err(|e| format!("{}: {e}", p.display())) }).collect::<Result<_, _>>()?;
+    let note = json(&work.join(format!("{}{variant}.json", a.level)))?;
+    let f = |v: &Value| v.as_f64().unwrap_or(1.0) as f32;
+    let scale: [f32; 16] = std::array::from_fn(|c| f(&note["scale"][c / 4][c % 4]));
+    let tint: [[f32; 3]; 2] = std::array::from_fn(|i| std::array::from_fn(|c| f(&note["tint"][i][c])));
+    let id = lightmap::chart_ids(&a, k);
+    let known: Vec<bool> = id.iter().map(|i| *i != 0).collect();
+    let w = weights(&px, &scale, &tint, &known);
+    println!("weights {w:.2?}");
+    let (base, kb) = (512, (a.size / 512).trailing_zeros());
+    let charts: Vec<u16> = lightmap::chart_ids(&a, kb).iter().map(|v| *v as u16).collect();
+    let map = lm_codec::Map { size, charts, base, planes: px };
+    let moments = [8.0, 10.5, 12.65, 17.0].map(Moment::new);
+    let light = |p: &[f32]| -> [f32; 5] { let e: [f32; 16] = std::array::from_fn(|c| p[c] * p[c] * scale[c]); std::array::from_fn(|m| if m < 4 { luminance(moments[m].day(&e)) } else { luminance(vec3(e[12], e[13], e[14])) }) };
+    let steps: Vec<f32> = args.text("step").unwrap_or("0.02,0.04,0.08").split(',').filter_map(|s| s.parse().ok()).collect();
+    for step in steps {
+        let (t, c) = (Instant::now(), process_cpu());
+        let parts = lm_codec::encode(&map, &lm_codec::Settings { step, weight: &w });
+        let (t1, c1) = (t.elapsed().as_secs_f32(), process_cpu() - c);
+        let (t, c) = (Instant::now(), process_cpu());
+        let d = lm_codec::decode(&parts.iter().map(|p| &p[..]).collect::<Vec<_>>()).ok_or("cannot be decoded")?;
+        let back = d.planes();
+        let (t2, c2) = (t.elapsed().as_secs_f32(), process_cpu() - c);
+        println!("step {step}: parts {:?} kB, encoded in {t1:.1} s ({c1:.1} s CPU), decoded in {t2:.1} s ({c2:.2} s CPU)", parts.iter().map(|p| p.len() / 1024).collect::<Vec<_>>());
+        let mut e: [Vec<f32>; 5] = Default::default();
+        let mean = { let mut s = [0f64; 5]; let mut n = 0; (0..size * size).filter(|&i| known[i]).step_by(11).for_each(|i| { light(&std::array::from_fn::<f32, 16, _>(|c| map.planes[c][i])).iter().zip(&mut s).for_each(|(v, s)| *s += *v as f64); n += 1; }); s.map(|s| (s / n as f64) as f32) };
+        for i in (0..size * size).filter(|&i| known[i]).step_by(11) {
+            let (x, y) = (light(&std::array::from_fn::<f32, 16, _>(|c| map.planes[c][i])), light(&std::array::from_fn::<f32, 16, _>(|c| back[c][i])));
+            (0..5).for_each(|m| if x[m] > 0.05 * mean[m] { e[m].push((y[m] / x[m] - 1.0).abs()) });
+        }
+        for (m, name) in ["8:00", "10:30", "12:39", "17:00", "lamps"].iter().enumerate() {
+            let v = &mut e[m];
+            v.sort_by(f32::total_cmp);
+            let n = v.len().max(1);
+            println!("  {name:6} root mean square {:.2} %, 99 % below {:.2} %, 99.9 % below {:.2} %", 100.0 * (v.iter().map(|e| e * e).sum::<f32>() / n as f32).sqrt(), 100.0 * v[n * 99 / 100], 100.0 * v[n * 999 / 1000]);
+        }
+        if args.text("out").is_some() {
+            for (i, p) in parts.iter().enumerate() {
+                write(&work.join(format!("{}{variant}.{size}.{i}.lm", a.level)), p)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Joins everything found in the work folder
@@ -175,6 +304,20 @@ pub fn pack(args: &Args) -> Result<(), String> {
         }
     }
     let mut man = json!({ "schema": "status-bake/1", "lightmaps": maps });
+    // lamps with their present colours; the mean colour of the daylight per storey
+    let lamp = bake::main_lamps(&mut Project::new(status_dir(), "data/materials.json")?.builder.materials);
+    let mut tint = vec![];
+    for (_, p) in &mut probes {
+        let mut day = Vec3::ZERO;
+        let mut q = Vec::with_capacity(p.len() / PROBE * 15);
+        for e in p.chunks_exact(PROBE * 4) {
+            q.extend_from_slice(&e[..LAMP * 4]);
+            q.extend((0..12).map(|i| (0..3).map(|g| e[(LAMP + 3 * g) * 4 + i] * lamp[g][i / 4]).sum::<f32>()));
+            day += vec3(e[AO * 4], e[AO * 4 + 4], e[AO * 4 + 8]);
+        }
+        *p = q;
+        tint.push((day / luminance(day).max(1e-9)).to_array());
+    }
     if !probes.is_empty() {
         let scale: Vec<f32> = (0..15).map(|c| probes.iter().flat_map(|(_, p)| p.iter().skip(c * 4).step_by(60)).fold(1e-6f32, |a, b| a.max(*b))).collect();
         let mut bytes = Vec::with_capacity(probes.len() * probes[0].1.len());
@@ -190,7 +333,7 @@ pub fn pack(args: &Args) -> Result<(), String> {
             }
         }
         write(&out.join("volume.bin"), &bytes)?;
-        man["volume"] = json!({ "file": "volume.bin", "levels": probes.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), "origin": GRID.0, "step": GRID.1, "size": GRID.2, "heights": HEIGHTS, "scale": scale });
+        man["volume"] = json!({ "file": "volume.bin", "levels": probes.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), "origin": GRID.0, "step": GRID.1, "size": GRID.2, "heights": HEIGHTS, "scale": scale, "tint": tint });
     }
     write(&out.join("manifest.json"), serde_json::to_string(&man).unwrap().as_bytes())?;
     let v: &Value = &man["lightmaps"];

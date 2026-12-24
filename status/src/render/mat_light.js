@@ -3,6 +3,7 @@
 // uOffData (RGBA32F, 32 texels per row; row = office index, or uOfficeCount + level for common areas), plan coordinates in the B frame:
 //   0 [windows, ceiling height, level, openness]   1-4 window a.xy b.xy (outside = right of a->b)   5-8 [sill, head, glazed share, -]   9 room box min.xy max.xy
 //   10 daylight bounce rgb   11 lamp bounce rgb at 100 %, a = mean direct lamp illuminance (kilolux)   12 [outline vertices]   13.. outline, two vertices per texel (level rows only)
+//   12 in office rows: rgb colour of the lamps against their row in the material table, luminance 1; a colour temperature in kilokelvin
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { MW, MH } from './mat_maps.js';
@@ -38,6 +39,14 @@ export function createLight(ctx, U, rows, maps_) {
   const { renderer, assets } = ctx, gl = renderer.getContext(), nOff = rows, levels = ctx.levels.levels, plans = [], outlines = Array.from({ length: LV }, () => OUTLINE), tests = outlines.map(behindGlass);
   const off = new Float32Array(OW * (nOff + LV) * 4), offTex = new THREE.DataTexture(off, OW, nOff + LV, THREE.RGBAFormat, THREE.FloatType); U.uOffData.value = offTex;
   const rooms = Array.from({ length: nOff + LV }, () => null);
+  // ---------- lamps: colour and level come from the rows of the material table, nothing here has numbers of its own
+  const lampRow = id => { const e = ctx.matDefs?.[id]?.emit; return new THREE.Color(e?.color || '#000000').multiplyScalar(e?.knits || 0).toArray(); }, roomRgb = lampRow('lamp_office').map((v, i, a) => (a[i] || 1) / (Math.max(...a) || 1));
+  /** painted copy of the facade in mirrors: share of the lamp's luminance that a lit window, a shop front (both measured in the frame, behind the glass), a painted light line and a sign show on average */
+  U.uFacLamp = { value: [['lamp_office', .0035], ['lamp_retail', .0085], ['led_white', 1.35], ['sign_white', 1.35]].map(([id, k]) => new THREE.Vector3(...lampRow(id)).multiplyScalar(k)) };
+  /** every tenant bought other lamps: 3300 to 4600 K, half of them below 3800 K, neighbours differ. [kilokelvin, colour against #ffd1a8 at equal luminance] */
+  const KELVIN = [[3.3, 1.131, .957, .705], [3.7, 1.035, .989, .913], [4.1, .958, 1.013, 1.115], [4.6, .882, 1.033, 1.348]];
+  for (let r = 0; r < nOff; r++) off.set([1, 1, 1, 4], (r * OW + 12) * 4);
+  for (const o of ctx.offices || []) { if (!(o.index > 0 && o.index < nOff) || o.level === levels[0].id) continue; const u = (o.index * .6180339887 + .37) % 1, t = 3.3 + 1.3 * u ** 1.4, i = t < 3.7 ? 0 : t < 4.1 ? 1 : 2, a = KELVIN[i], b = KELVIN[i + 1], k = (t - a[0]) / (b[0] - a[0]); off.set([1, 2, 3].map(c => a[c] + (b[c] - a[c]) * k).concat(t), (o.index * OW + 12) * 4); }
   U.uCeilXf.value.set(1 / (CW * CT), -1 / (CH * CT), -CX0 / (CW * CT), -CY0 / (CH * CT)); U.uCeilTexel.value = CT; // v = (y_B - CY0) / 50 m, y_B = -Z
 
   // ---------- rooms: which glazing does an office (or the common area of a level) see
@@ -62,7 +71,7 @@ export function createLight(ctx, U, rows, maps_) {
   function setRoom(row, poly, level, facade, H, open = 1) {
     const w = windowsOf(poly, facade, H), o = row * OW * 4, xs = poly.map(p => p[0]), ys = poly.map(p => p[1]); off.fill(0, o, o + 40); off.set([w.length, H, level, open], o);
     w.forEach((q, i) => { off.set([...q.a, ...q.b], o + 4 + i * 4); off.set([q.sill, q.head, q.share, 0], o + 20 + i * 4); }); off.set([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], o + 36);
-    rooms[row] = { poly, level, H, area: Math.abs(area(poly)), wall: segs(poly).reduce((s, [a, b]) => s + len(a, b), 0) * H, windows: w.map(q => { const L = len(q.a, q.b); return { n: [(q.b[1] - q.a[1]) / L, -(q.b[0] - q.a[0]) / L], A: L * (q.head - q.sill) * q.share * open }; }), lamp: rooms[row]?.lamp ?? .42, rgb: rooms[row]?.rgb ?? [1, .9, .76] };
+    rooms[row] = { poly, level, H, area: Math.abs(area(poly)), wall: segs(poly).reduce((s, [a, b]) => s + len(a, b), 0) * H, windows: w.map(q => { const L = len(q.a, q.b); return { n: [(q.b[1] - q.a[1]) / L, -(q.b[0] - q.a[0]) / L], A: L * (q.head - q.sill) * q.share * open }; }), lamp: rooms[row]?.lamp ?? .42, rgb: rooms[row]?.rgb ?? roomRgb };
   }
   const curtain = p => segs(ccw(p)).map(([a, b]) => ({ a, b, kind: 'curtain' })), height = l => (l.h > 5 ? l.h - .75 : ctx.levels.ceiling || 2.95); // tall ground floor: ceiling below slab + ducts
   function buildRooms() {

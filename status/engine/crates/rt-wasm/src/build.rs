@@ -117,7 +117,7 @@ fn pairs(m: &Mesh, g: &Grid, flags: &[u8]) -> Vec<Pair> {
         (0..3).all(|a| p.iter().any(|p| p[a] > room.lo[a]) && p.iter().any(|p| p[a] < room.hi[a]))
     };
     let row = |t: usize| m.mat[m.tri[t][0] as usize] as u32;
-    let flag = |t: usize| *flags.get((row(t) & meta::MATERIAL) as usize).unwrap_or(&0);
+    let flag = |t: usize| *flags.get((row(t) & (meta::MATERIALS - 1)) as usize).unwrap_or(&0);
     let used: Vec<bool> = m.tri.iter().enumerate().map(|(i, t)| flag(i) & SKIP == 0 && inside(t) && has_area(t)).collect();
     // directed edges by end points; the partner of an edge runs the other way
     let ends = |e: u32| {
@@ -137,7 +137,7 @@ fn pairs(m: &Mesh, g: &Grid, flags: &[u8]) -> Vec<Pair> {
             (next[e], head[s]) = (head[s], e as u32);
         }
     }
-    let meta = |t: usize| row(t) & meta::MATERIAL | (flag(t) as u32) << 9 | (row(t) >> 15) * (meta::LIGHTMAP | meta::UNIT_UV);
+    let meta = |t: usize| meta::pack(row(t)) | (flag(t) as u32 & 63) << 9 | (row(t) >> 15) * (meta::LIGHTMAP | meta::UNIT_UV);
     let alike = |a: u32, b: u32, kind: u32| {
         let (a, b) = (a as usize, b as usize);
         let far = if kind & meta::LIGHTMAP != 0 { 1e-4 } else if kind & meta::UNIT_UV != 0 { 0.01 } else { 0.04 };

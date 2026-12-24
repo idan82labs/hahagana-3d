@@ -1,6 +1,7 @@
 """Pictures of trees for the far view (two triangles per tree) -> work/cards_rgb.npy (albedo linear, alpha), work/cards_nrm.npy (view-space normal, sky visibility).
 
-Every tree is grown here from leaf clusters and drawn leaf by leaf (painter's algorithm): columns = 8 species x 2 variants (128 px wide), rows = seen from 6 deg and from 45 deg (256 px high).
+Portraits of the detailed trees of pipeline/site/trees; species that do not exist there are grown here from leaf clusters and drawn leaf by leaf (painter's algorithm).
+Columns = 8 species x 2 variants (128 px wide), rows = two more variants (256 px high), all seen from 6 to 8 deg above.
 A card spans [-1, 1] crown radii horizontally (with 6 % margin) and the full height vertically.
 """
 import math, sys
@@ -73,10 +74,55 @@ def card(name, var, el):
     n = out[1]; n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), .05); return np.concatenate([out[0], ms[..., None]], 2), np.concatenate([n, out[2]], 2)
 
 
-if __name__ == "__main__":
+# ---------------------------------------------------------------- pictures of the detailed trees of the trees team (pipeline/site/trees), as soon as a species exists there
+TEAM = {  # species: [(tree, bearing, crown only, tint of the leaves)] x 4
+    "broad": [("ficus_a", 30, 0, (1.30, 1.10, .95)), ("ficus_a", 150, 0, (1.18, 1.05, 1.0)), ("ficus_a", 230, 0, (1.42, 1.14, .85)), ("ficus_a", 310, 0, (1.10, 1.0, .95))],
+    "ficus": [("ficus_a", a, 0, (.92, .95, .95)) for a in (0, 90, 190, 270)], "olive": [("olive_a", a, 0, (1, 1, 1)) for a in (10, 100, 200, 290)], "pine": [("pine_aleppo_a", a, 0, (1, 1, 1)) for a in (20, 110, 200, 300)],
+    "cypress": [("cypress_a", a, 0, (1, 1, 1)) for a in (0, 90, 180, 270)], "eucalyptus": [("eucalyptus_b", a, 0, (1, 1, 1)) for a in (0, 80, 170, 260)], "palm": [("washingtonia_a", a, 0, (.74, .64, .80)) for a in (0, 90, 180, 270)],
+    "shrub": [("olive_a", 60, 1, (.95, .92, .80)), ("ficus_a", 60, 1, (1.25, 1.12, .95)), ("olive_a", 240, 1, (1.05, .98, .72)), ("ficus_a", 200, 1, (1.05, .98, .9))]}
+
+
+def team(tree, bearing, crown, tint, el=math.radians(8)):
+    sys.path.insert(0, str(HERE / "trees")); import far as T
+    if not (T.GLB / f"{tree}.npz").exists(): return None
+    try: S = T.scene(tree)
+    except (KeyError, FileNotFoundError, ValueError) as e: print(tree, "not ready:", repr(e)[:90]); return None
+    A, F, leaf, _ = S; a = math.radians(bearing); X = np.array([math.cos(a), math.sin(a), 0]); Zh = np.array([X[1], -X[0], 0]); up = np.array([0, 0, 1.]); Z = Zh * math.cos(el) + up * math.sin(el); Y = up * math.cos(el) - Zh * math.sin(el)
+    q = A[np.unique(F[leaf]), :3]; x, y = q @ X, q @ Y; x0, x1 = np.percentile(x, [.6, 99.4]); xc, R = (x0 + x1) / 2, (x1 - x0) / 2 * M; y0 = 0. if not crown else float(np.percentile(y, 6)); y1 = float(y.max()); win = (xc - R, y0, xc + R, y1); ppm = max(512 / (y1 - y0), 256 / (2 * R)); c = T.portrait(S, X, Y, Z, win, ppm, 2)
+    m = c["a"][..., None]; f = lambda k: cv2.resize((k * m).astype(np.float32), (W, H), interpolation=cv2.INTER_AREA).reshape(H, W, -1); ms = cv2.resize(c["a"].astype(np.float32), (W, H), interpolation=cv2.INTER_AREA); out = []
+    rgb = c["rgb"] * np.where((c["rgb"][..., 1:2] > c["rgb"][..., 0:1] * 1.04), np.array(tint), 1.)
+    for k in (rgb, c["n"], c["ao"][..., None]):                # colour runs into the empty pixels so that filtering and mips stay green at the edges
+        v = f(k); full = np.where(ms[..., None] > .02, v / np.maximum(ms, .02)[..., None], 0); have = (ms > .02).astype(np.float32); s = 1.5
+        while have.min() < .5 and s < 200: b = cv2.GaussianBlur(full * have[..., None], (0, 0), s).reshape(H, W, -1); bw = cv2.GaussianBlur(have, (0, 0), s); e = (have < .5) & (bw > 1e-3); full[e] = (b / np.maximum(bw, 1e-6)[..., None])[e]; have[e] = 1; s *= 1.8
+        out.append(full)
+    n = out[1]; n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), .05); cov = np.clip(ms * 1.25, 0, 1); return np.concatenate([out[0], cov[..., None]], 2), np.concatenate([n, np.clip(out[2], .1, 1)], 2)
+
+
+# mean colour of a sunlit crown with its own small shadows in it (linear), read off the drone panoramas; the leaves of the detailed trees are lighter because there the shadows are computed
+CROWN = dict(broad=(.062, .094, .031), ficus=(.048, .081, .025), olive=(.104, .121, .078), pine=(.054, .076, .032), cypress=(.034, .052, .022), eucalyptus=(.088, .104, .056), palm=(.098, .112, .052), shrub=(.074, .088, .038))
+
+
+def balance(A):
+    """leaves of every picture to the mean colour of the species (three quarters of the difference between the pictures stay), bark to a darker brown grey"""
+    for i, s in enumerate(SP):
+        c = A[:, i * 2 * W:(i * 2 + 2) * W]; leaf = c[..., 1] > c[..., 0] * 1.04; m = (c[..., 3] > .5) & leaf; b = (c[..., 3] > .5) & ~leaf; c[leaf, :3] *= np.array(CROWN[s]) / c[m][:, :3].mean(0)
+        if b.any(): c[~leaf, :3] *= np.array((.135, .115, .088) if s not in ("eucalyptus", "palm") else (.185, .165, .130)) / c[b][:, :3].mean(0)
+    return A
+
+
+def slim(A, N, k=.58):
+    """the detailed palms stand on trunks of almost a metre: slimmer below the crown"""
+    x = np.arange(W, dtype=np.float32)
+    for v in range(4):
+        sl = np.s_[(v // 2) * H:(v // 2 + 1) * H, (12 + v % 2) * W:(13 + v % 2) * W]; a, n = A[sl], N[sl]; w = (a[..., 3] > .5).sum(1)
+        for r in range(H // 4, H):
+            if not 0 < w[r] < .42 * W: continue
+            c = float((a[r, :, 3] * x).sum() / a[r, :, 3].sum()); q = np.clip(c + (x - c) / k, 0, W - 1); i = np.minimum(q.astype(int), W - 2); f = (q - i)[:, None]; a[r], n[r] = a[r][i] * (1 - f) + a[r][i + 1] * f, n[r][i] * (1 - f) + n[r][i + 1] * f
+
+
+if __name__ == "__main__":                                    # four pictures per species: two columns, two rows
     A = np.zeros((2 * H, 16 * W, 4), np.float32); N = np.zeros_like(A)
     for i, s in enumerate(SP):
-        for v in range(2):
-            for e, el in enumerate((6, 45)): a, n = card(s, v, math.radians(el)); sl = np.s_[e * H:(e + 1) * H, (2 * i + v) * W:(2 * i + v + 1) * W]; A[sl], N[sl] = a, n
-    np.save(CACHE / "work/cards_rgb.npy", A); np.save(CACHE / "work/cards_nrm.npy", N)
+        for k in range(4): q = team(*TEAM[s][k]); a, n = q if q is not None else card(s, k, math.radians(6)); sl = np.s_[(k // 2) * H:(k // 2 + 1) * H, (2 * i + k % 2) * W:(2 * i + k % 2 + 1) * W]; A[sl], N[sl] = a, n; print(s, k, "team" if q is not None else "own", a[a[..., 3] > .5][:, :3].mean(0).round(3), flush=True)
+    balance(A); slim(A, N); np.save(CACHE / "work/cards_rgb.npy", A); np.save(CACHE / "work/cards_nrm.npy", N)
     L = np.array([.45, .65, .6]); L /= np.linalg.norm(L); sh = np.clip((N[..., :3] * L).sum(-1), 0, 1) * 2.6 + N[..., 3] * .9; c = A[..., :3] * sh[..., None]; bg = np.array([.5, .55, .62]); c = c * 2.2 * A[..., 3:] + bg * (1 - A[..., 3:]); cv2.imwrite(str(CACHE / "work/cards.jpg"), (np.clip(c, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)[..., ::-1], [1, 93]); print("cards", A.shape)

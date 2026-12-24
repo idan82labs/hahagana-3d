@@ -38,6 +38,8 @@ pub mod flag {
     pub const WET: u32 = 16;
     /// colour comes from the instance variant
     pub const CAR_PAINT: u32 = 32;
+    /// directional pattern: never turned by the hex tiling
+    pub const GRAIN: u32 = 64;
 }
 
 #[derive(Clone, Debug)]
@@ -66,12 +68,16 @@ pub struct Material {
     pub set: Option<String>,
     /// metres per repeat; 0 = uv is already 0..1 (atlas)
     pub tile: f32,
+    /// only used with `Scene::look`: strength of large stains in colour and roughness, share of the rain that stays on the surface
+    pub macro_color: f32,
+    pub macro_rough: f32,
+    pub puddle: f32,
     /// index into `MaterialTable::sets`
     pub tex: Option<u32>,
 }
 impl Material {
     pub fn plain(name: &str, color: Vec3, rough: f32) -> Material {
-        Material { name: name.into(), color, avg: color, rough, rough_tex: 1.0, metal: 0.0, spec: 0.5, normal: 1.0, coat: 0.0, coat_rough: 0.05, sheen: 0.0, emit: Vec3::ZERO, channel: 1, flags: 0, alpha_test: 0.0, translucency: 0.0, glass: Glass::from_id(name), set: None, tile: 1.0, tex: None }
+        Material { name: name.into(), color, avg: color, rough, rough_tex: 1.0, metal: 0.0, spec: 0.5, normal: 1.0, coat: 0.0, coat_rough: 0.05, sheen: 0.0, emit: Vec3::ZERO, channel: 1, flags: 0, alpha_test: 0.0, translucency: 0.0, glass: Glass::from_id(name), set: None, tile: 1.0, macro_color: 0.16, macro_rough: 0.16, puddle: 0.3, tex: None }
     }
     pub fn emitter(name: &str, radiance: Vec3) -> Material {
         Material { emit: radiance, ..Material::plain(name, Vec3::ZERO, 1.0) }
@@ -114,6 +120,30 @@ impl Material {
                 _ => 0,
             };
         }
+        // the rest as in materials.js
+        let key = format!("{name} {}", d["set"].as_str().unwrap_or(""));
+        let has = |s: &str, words: &str| words.split('|').any(|w| s.contains(w));
+        if d["grain"].as_bool().unwrap_or_else(|| has(&key, "wood|oak|walnut|ipe|slat|veneer|brushed|steel|corrugated|deck")) {
+            m.flags |= flag::GRAIN;
+        }
+        if has(&key, "asphalt|paver|road_paint|curb|granite_steps|deck_porcelain|roof_membrane|roof_bitumen|roof_sheet|soil|gravel") {
+            m.flags |= flag::WET;
+        }
+        m.macro_color = f("macro", if d["emit"].is_object() {
+            0.0
+        } else if m.flags & flag::STOCHASTIC != 0 {
+            0.55
+        } else if has(name, "laminate|plastic|glass|chrome|mirror|paint_|panel|alu_|metal_|ceramic|screen|sign|led|lamp|car_|leather") {
+            0.05
+        } else if d["rough"].as_f64().unwrap_or(0.7) > 0.7 {
+            0.35
+        } else if m.flags & flag::GRAIN != 0 {
+            0.22
+        } else {
+            0.16
+        });
+        m.macro_rough = f("macroRough", m.macro_color);
+        m.puddle = f("puddle", if has(&key, "asphalt|road_paint|soil|gravel") { 1.0 } else { 0.3 });
         if m.flags & flag::FOLIAGE != 0 && d.get("translucency").is_none() {
             m.translucency = 0.35;
         }

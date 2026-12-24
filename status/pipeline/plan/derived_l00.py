@@ -160,7 +160,8 @@ def hall():
         against("lobby_directory", 26.255, 10.15, "N", s=1.3), item("lobby_planter_round", 24.42, 29.00), item("lobby_planter_round", 14.95, 27.60), item("lobby_planter_round", 7.07, 28.70),
         on_n("lobby_sofa_leg", 17.65, .15), on_n("lobby_sofa_leg", 22.90, .15), item("lobby_side_stone", 20.08, 33.45),
         item("lobby_armchair", 31.15, 33.25, "W"), item("lobby_armchair", 31.15, 31.35, "W"), item("lobby_side_stone", 31.35, 32.30),
-        item("chandelier_ring", 17.00, 31.00, 20), item("chandelier_ring", 25.60, 32.00, 32), item("chandelier_ring", 10.20, 28.50, 8)]
+        # rings and bars of the picture (one fixture, px 746-1071), hung from the ceiling at 6.10; the second one hangs above the camera, outside of the picture
+        item("chandelier_ring", 19.55, 32.00, 65, z=6.10, s=.96), item("chandelier_ring", 25.30, 34.10, 65, z=6.10, s=.96)]
 
 
 def meeting_room():
@@ -193,8 +194,8 @@ PICTURES = ("gallery_painting", "gallery_painting_c", "gallery_painting_b")
 
 
 def hang(face, side, at, first=0):
-    """row of pictures of three sizes on a wall"""
-    return [against(PICTURES[(i + first) % 3], face, a, side, z=.06) for i, a in enumerate(at)]
+    """row of pictures of three sizes on a wall; the fifth of a row is a small one"""
+    return [against(PICTURES[2 if i == 4 else (i + first) % 3], face, a, side, z=.06) for i, a in enumerate(at)]
 
 
 def gallery():

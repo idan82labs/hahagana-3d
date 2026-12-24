@@ -264,7 +264,7 @@ def lifts(B):
         C = B.ceil; C.quad("elevator_steel", P(x0 + q, y1 - t, H), P(x1 - q, y1 - t, H), P(x1 - q, y0 + q, H), P(x0 + q, y0 + q, H)); box_(C, "steel_galv", (x0, y0, H + .02), (x1, y1, H + .10))
         a, b, g, h = x0 + .32, x1 - .32, y0 + .32, y1 - .38; z = H - .012
         B.lights.quad("lamp_common", P(a, h, z), P(b, h, z), P(b, g, z), P(a, g, z)); box_(C, "alu_white", (a - .03, g - .03, H - .010), (b + .03, h + .03, H - .001))
-        m = P((a + b) / 2, (g + h) / 2, z); B.lamps.append(dict(office=0, c=list(m), size=[b - a, h - g], rot=math.degrees(math.atan2(u[1], u[0])), klm=1.8, color="#ffe9cf", kind="lift"))
+        m = P((a + b) / 2, (g + h) / 2, z); B.lamps.append(dict(office=0, c=list(m), size=[b - a, h - g], rot=math.degrees(math.atan2(u[1], u[0])), klm=1.8, kind="lift"))
         # guide rails on both sides and the ropes above the car
         S = Polygon(e["shaft"]); sx = [(np.array(p) - c) @ u for p in e["shaft"]]; lo, hi = min(sx), max(sx)
         for x, k in ((x0, -1), (x1, 1)):

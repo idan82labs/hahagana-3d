@@ -256,6 +256,14 @@ def _first(g, L, w):
     q = g.intersection(LineString([L.at(0, -w), L.at(L.L, -w)])); return None if q.is_empty else min((p for l in (q.geoms if hasattr(q, "geoms") else [q]) for p in l.coords), key=lambda p: L.project(p)[0])
 
 
+def car_mouth():
+    """zone around the stretch of the plot edge where cars cross it: there the ground outside lies at the level of the plot"""
+    c = ramp()
+    if not c or not PLOT: return None
+    E = np.array(PLOT["edge"]); n = len(E); l = [LineString([E[i, :2], E[(i + 1) % n, :2]]) for i in range(n) if abs(E[i, 2] - E[i, 3]) < 1.5e-3 and abs(E[(i + 1) % n, 2] - E[(i + 1) % n, 3]) < 1.5e-3]
+    return unary_union([c["landing"].buffer(.06), *[q.buffer(.06) for q in l if q.distance(c["landing"]) < .7]])
+
+
 def lawn_area(): c = ramp(); g = poly("plot_lawn"); return g.difference(c["hole"]) if c else g
 
 

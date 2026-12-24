@@ -1,0 +1,9 @@
+[
+ {
+  "name": "Liberation Sans Bold",
+  "author": "The Liberation Fonts Project Authors (Red Hat, Ascender)",
+  "license": "OFL-1.1",
+  "url": "https://github.com/liberationfonts/liberation-fonts",
+  "used_for": "outlines of the Hebrew and Latin letters and figures on the street signs, boards, shelters and stops (geometry only, no font file shipped)"
+ }
+]

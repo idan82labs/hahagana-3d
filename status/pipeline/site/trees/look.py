@@ -8,7 +8,7 @@ from atlas import ATL, SETS, lay
 from treekit import CE
 
 _atl = {}
-BARK = {"bark_brown": "#6f5c46", "bark_grey": "#8f887b", "bark_palm": "#8a775d", "bark_eucalyptus": "#c9bda6", "wood_stake": "#b59a6e", "rubber_black": "#1c1c1c", "palm_petiole": "#8f9350"}
+BARK = {"bark_brown": "#6f5c46", "bark_grey": "#8f887b", "bark_palm": "#8a775d", "bark_eucalyptus": "#c9bda6", "wood_stake": "#b59a6e", "rubber_black": "#1c1c1c", "palm_petiole": "#827c46"}
 ALIAS = {"bark_olive": ("bark_brown", "#c9c4bb"), "bark_pine": ("bark_brown", "#f5d2ba"), "bark_cypress": ("bark_brown", "#fff6ea")}                  # materials that tint another set
 TR = {}
 
@@ -44,6 +44,7 @@ def shade(scene, cam, look, fov=40, W=900, H=900, sun=(.45, -.62, .64), mode="",
     H_, W_ = at["alpha"].shape; x = np.clip((a[:, 6] * W_).astype(int), 0, W_ - 1); y = np.clip(((1 - a[:, 7]) * H_).astype(int), 0, H_ - 1); q = leaf; T = srgb2lin(at["albedo"][y[q], x[q], :3] / 255.); alb[q] = T; m = at["arh"][y[q], x[q]] / 255.; aoT[q] = m[:, 0]; ro[q] = m[:, 1]; tr[q] = m[:, 2]
     n = at["normal"][y[q], x[q]] / 127.5 - 1; g = unit(G[q]) * np.where(back[q], -1, 1)[:, None]; e1 = (A[f[q, 1], :3] - A[f[q, 0], :3]); e2 = (A[f[q, 2], :3] - A[f[q, 0], :3]); d1 = A[f[q, 1], 6:8] - A[f[q, 0], 6:8]; d2 = A[f[q, 2], 6:8] - A[f[q, 0], 6:8]; det = d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]; det = np.where(np.abs(det) < 1e-14, 1e-14, det)[:, None]; tu = unit((e1 * d2[:, 1:] - e2 * d1[:, 1:]) / det); tv = unit((e2 * d1[:, :1] - e1 * d2[:, :1]) / det); nz = np.maximum(n[:, 2:], .12); N[q] = unit(N[q] - 0 * g + .9 * (n[:, :1] * tu + n[:, 1:2] * tv) / nz)
     for i, k in enumerate(mats):
+        if k in LEAF: alb[(mi[t] == i) & leaf] *= LEAF[k]
         s = (mi[t] == i) & ~leaf
         if s.any(): alb[s] = hexlin(BARK.get(k, "#8d8d86")) if not k.startswith("ground") else hexlin("#8f8c80")
         if s.any() and barktex and k in barktex: X = barktex[k]; h = X["rgb"].shape[0]; tl = X.get("tile", 1.0); xx = (a[s, 6] / tl * h).astype(int) % h; yy = (-a[s, 7] / tl * h).astype(int) % h; alb[s] = X["rgb"][yy, xx]; nn = X["n"][yy, xx]; fs = f[s]; e1 = A[fs[:, 1], :3] - A[fs[:, 0], :3]; e2 = A[fs[:, 2], :3] - A[fs[:, 0], :3]; d1 = A[fs[:, 1], 6:8] - A[fs[:, 0], 6:8]; d2 = A[fs[:, 2], 6:8] - A[fs[:, 0], 6:8]; det = d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]; det = np.where(np.abs(det) < 1e-12, 1e-12, det)[:, None]; tu = unit((e1 * d2[:, 1:] - e2 * d1[:, 1:]) / det); tv = unit((e2 * d1[:, :1] - e1 * d2[:, :1]) / det); N[s] = unit(N[s] + (nn[:, :1] * tu + nn[:, 1:2] * tv) / np.maximum(nn[:, 2:], .2)); aoT[s] = X["ao"][yy, xx]

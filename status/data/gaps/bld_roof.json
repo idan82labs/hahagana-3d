@@ -1,11 +1,5 @@
 [
  {
-  "item": "Roof garden, generator",
-  "what_is_missing": "data/plan/L11.json does not exist: walls, doors and rooms come from photogrammetry.json, the top-floor cores and roof_design.json",
-  "what_we_assumed": null,
-  "confidence": null
- },
- {
   "item": "Roof plan of the terrace level",
   "what_is_missing": "The brochure has no plan of the roof; only the aerial picture (page 5), the terrace picture (page 4), two original renders and the virtual tour show it.",
   "what_we_assumed": "Head houses stand on the cores of the floor below, their outlines and the pergolas come from the solved cameras, inner walls and doors follow the core plan. If data/plan/L11.json appears, its doors and stairs win.",

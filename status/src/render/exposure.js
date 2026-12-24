@@ -21,12 +21,13 @@ export function createExposure(gfx) {
   for (let i = 0; i < N; i++) { const x = ((i % W) + .5) / W - .5, y = (Math.floor(i / W) + .5) / H - .5; weight[i] = .25 + Math.exp(-5 * (x * x + y * y * 1.4)); }
   const ring = Array.from({ length: 3 }, () => ({ buf: null, sync: null })); let head = 0, ev = null, seen = 0, rush = 0;
   const self = {
-    /** metering + adaptation, all in stops */ settings: { lowCut: .22, highCut: .06, brighten: 1.5, darken: 4, min: -9.5, max: 7 },
+    /** metering + adaptation, all in stops */ settings: { lowCut: .22, highCut: .06, brighten: 1.5, darken: 4, min: -9.5, max: 7, white: 1.3 },
     grid, depth, W, H, mean: 0, get ev() { return ev; }, get frames() { return seen; },
     /** visible depth statistics in metres: nearest (2nd percentile), focus = centre, far = farthest non-sky */
     range: { near: 1, far: 100, centre: 10, valid: false },
-    /** middle grey as a function of the mean log2 luminance (knits): exposed neutrally from noon to blue hour, below that night stays darker than day */
-    key(L) { return .19 * Math.pow(2, Math.max(-3, Math.min(0, (L + 5.5) * .75))); },
+    /** exposed mean as a function of the mean log2 luminance (knits): white walls in the sun come out white, the blue hour a little darker, below that night stays night */
+    key(L) { return .32 * Math.pow(2, Math.max(-3, Math.min(0, (L + 5.5) * .75))); },
+    /** log2 luminance of the brightest things that matter (95th percentile); they are held near `white` */ high: 0,
     resize() {}, /** the light itself was changed by the user: adapt fast for a moment */ hurry() { rush = 1; },
     render(src, dt, first) {
       mat.uniforms.uSrc.value = src.texture; mat.uniformsNeedUpdate = true; gfx.draw(mat, grid); const sync = first || ctx.deterministic || ev === null;
@@ -48,12 +49,12 @@ export function createExposure(gfx) {
       const l = (px[i * 4] * 256 + px[i * 4 + 1]) / 65535 * BINS, b = Math.min(BINS - 1, l | 0), w = weight[i]; hist[b] += w; sum += w;
       const e = (px[i * 4 + 2] * 256 + px[i * 4 + 3]) / 65535 * 21, z = Math.pow(2, e) / 32; depth[i] = z; if (z < 4e4) { nz++; zHist[Math.min(167, e * 8 | 0)]++; if (z > zf) zf = z; } // 1/8 stop bins
     }
-    const S = self.settings, lo = sum * S.lowCut, hi = sum * (1 - S.highCut); let acc = 0, m = 0, mw = 0;
-    for (let b = 0; b < BINS; b++) { const a0 = acc, a1 = acc + hist[b], w = Math.max(0, Math.min(a1, hi) - Math.max(a0, lo)); acc = a1; m += w * (L0 + (b + .5) * (L1 - L0) / BINS); mw += w; }
+    const S = self.settings, lo = sum * S.lowCut, hi = sum * (1 - S.highCut), top = sum * .95; let acc = 0, m = 0, mw = 0;
+    for (let b = 0; b < BINS; b++) { const a0 = acc, a1 = acc + hist[b], w = Math.max(0, Math.min(a1, hi) - Math.max(a0, lo)); acc = a1; if (a0 < top && a1 >= top) self.high = L0 + (b + .5) * (L1 - L0) / BINS; m += w * (L0 + (b + .5) * (L1 - L0) / BINS); mw += w; }
     self.mean = mw > 0 ? m / mw : 0; const R = self.range; R.valid = nz > 0; if (nz) { R.near = zPercentile(nz * .015); R.p90 = zPercentile(nz * .9); R.far = zf; const c = (H >> 1) * W + (W >> 1); R.centre = Math.min(depth[c], depth[c - 1], depth[c - W], depth[c - W - 1], 1e4); }
   }
   function adapt(dt, snap) {
-    const S = self.settings, bias = +ctx.store?.get('ev') || 0, target = fixed ? +fixed : Math.min(S.max, Math.max(S.min, Math.log2(self.key(self.mean)) - self.mean)) + bias;
+    const S = self.settings, bias = +ctx.store?.get('ev') || 0, e0 = Math.log2(self.key(self.mean)) - self.mean, target = fixed ? +fixed : Math.min(S.max, Math.max(S.min, e0 - .6 * Math.max(0, e0 + self.high - Math.log2(S.white)))) + bias;
     if (snap || ev === null) ev = target; else ev += (target - ev) * (1 - Math.exp(-dt * (target < ev ? S.darken : S.brighten) * (1 + 5 * rush))); // eyes close faster than they open
     rush = Math.max(0, rush - dt * .8);
     G.uExposure.value = Math.pow(2, ev); self.target = target;

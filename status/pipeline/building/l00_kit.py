@@ -110,7 +110,8 @@ def intervals(x0, x1, cuts):
 def slats(l, x0, x1, z0, z1, y=0.0, pitch=.095, w=.072, d=.03, mat="wood_slats", back="bld_joint_dark", ch=.004, seed=1, holes=(), gap=.0, tone=.10, v0=0.0):
     """vertical battens in front of a dark backing; holes = [(x0, x1, z0, z1)]: battens stop there"""
     n = max(1, round((x1 - x0) / pitch)); p = (x1 - x0) / n; w = min(w, p * .85); r = np.random.default_rng(seed); yb = y - .004
-    for a, b in intervals(x0, x1, [(h[0], h[1]) for h in holes if h[2] <= z0 + 1e-3 and h[3] >= z1 - 1e-3]): rect(l, back, a, b, z0, z1, yb, color=(1, 1, 1, .45))
+    for q in polys2(sbox(x0, z0, x1, z1).difference(unary_union([sbox(h[0], h[2], h[1], h[3]) for h in holes]))) if holes else [sbox(x0, z0, x1, z1)]:
+        v, tr = triangulate(list(q.exterior.coords)[:-1], [list(h.coords)[:-1] for h in q.interiors]); l.tris(back, np.c_[v[:, 0], np.full(len(v), yb), v[:, 1]], v, tr, np.tile((0, -1, 0), (len(v), 1)), (1, 1, 1, .45))
     f = yb - d; prof = np.array([(-w / 2, yb), (-w / 2, f + ch), (-w / 2 + ch, f), (w / 2 - ch, f), (w / 2, f + ch), (w / 2, yb)]); seg = np.diff(prof, axis=0); ln = np.hypot(*seg.T); nn = np.c_[seg[:, 1], -seg[:, 0]] / ln[:, None]; per = np.r_[0, np.cumsum(ln)]
     P, T, N, C = [], [], [], []
     for i in range(n):

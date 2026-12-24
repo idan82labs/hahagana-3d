@@ -11,6 +11,8 @@ SRC, CELL, ATL, FAR, GLB = (CACHE / d for d in ("src", "cell", "atlas", "far", "
 for d in (SRC, CELL, ATL, FAR, GLB): d.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT / "pipeline/textures"))
 UP = np.array([0., 0., 1.])
+# colour of the leaf materials (linear): brings the bright cards down to what real leaves reflect (luminance .08 - .16); used by materials, previews and distance pictures
+LEAF = {"leaf_ficus": (.92, .88, 1), "leaf_olive": (.69, .69, .72), "leaf_eucalyptus": (.76, .78, .96), "leaf_pine": (.63, .63, .76), "leaf_jacaranda": (.66, .56, 1), "leaf_street": (.68, .63, .88), "leaf_date": (.57, .59, .62), "leaf_syagrus": (.60, .55, .70), "leaf_washingtonia": (.45, .45, .66), "leaf_palm_dead": (.80, .80, .82)}
 
 
 def srgb2lin(c):

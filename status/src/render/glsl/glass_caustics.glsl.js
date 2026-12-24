@@ -9,7 +9,7 @@ import { float as f, vec } from '../sky/gpu.js';
 G.uGlint ??= { value: Array.from({ length: 6 }, () => new THREE.Vector4()) };   // glass line in plan: a.xz, b.xz (world), outside on the right of a -> b
 G.uGlintY ??= { value: Array.from({ length: 6 }, () => new THREE.Vector3()) };  // lowest floor, upper end (m), first mullion from a (m)
 G.uGlintN ??= { value: 0 };
-const T = TYPES.facade;
+const T = TYPES.facade, luma = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], BAND = luma(TYPES.spandrel.r0) / luma(T.r0); // spandrel panes mirror less than windows
 
 export const GLASS_CAUSTICS = /* glsl */`
 #ifndef GLASS_CAUSTICS_GLSL
@@ -33,12 +33,12 @@ vec3 facadeGlints(vec3 p, vec3 n) {
     vec4 l = uGlint[i]; vec2 e = l.zw - l.xy; float L = length(e); e /= L; vec3 m = vec3(-e.y, 0., e.x); float cs = dot(m, uSunDir), h = dot(p.xz - l.xy, m.xz); if (cs < .04 || h < .1) continue;
     vec3 w = uSunDir - 2. * cs * m; float nl = dot(n, w), t = h / cs, y = p.y + w.y * t, x = dot(p.xz + w.xz * t - l.xy, e); vec3 r = uGlintY[i]; if (nl <= 0. || t > 240. || x < 0. || x > L || y < r.x || y > r.y) continue;
     vec2 sg = vec2(dot(uSunDir.xz, e), uSunDir.y) / cs, b = t * .0093 * sqrt(1. + sg * sg) + .01; float fin = .15 * abs(sg.x), I, plain = max(1. - (.03 + 2. * fin) / 1.36, 0.); if (plain <= 0.) continue;
-    float far = smoothstep(.7, 1.6, b.x); I = plain;
+    plain *= ${f(.78 + .22 * BAND)}; float far = smoothstep(.7, 1.6, b.x); I = plain;
     if (far < 1.) { // the pane met by the straight mirror ray and its nearest neighbours to the side and above or below
       vec2 g = vec2((x - r.z) / 1.36, (y - r.x) / 3.8), c = floor(g), d = (g - c) * vec2(1.36, 3.8); bool sp = d.y > 2.95; vec2 A = sp ? vec2(3.366, .815) : vec2(1.483, 2.915), B; float up = step(A.x, d.y) * 2. - 1.; B = sp ? vec2(1.483, 2.915) : vec2(3.366, .815); if (sp ? up > 0. : up < 0.) B.x += up * 3.8;
       float s = step(.68, d.x) * 2. - 1.; float id = c.x * 7. + c.y * 57. + float(i) * 311., k = sp ? .5 : 0.; vec2 H = vec2(2. * h, 0.);
-      I = paneBeam(vec2(d.x - .68, d.y - A.x), vec2(1.334, A.y), hash11(id + k), H.x, sg, b, fin) + paneBeam(vec2(d.x - .68 - s * 1.36, d.y - A.x), vec2(1.334, A.y), hash11(id + s * 7. + k), H.x, sg, b, fin);
-      float jd = id + (B.x > 3.8 ? 57. : B.x < 0. ? -57. : 0.) + .5 - k; I += paneBeam(vec2(d.x - .68, d.y - B.x), vec2(1.334, B.y), hash11(jd), H.x, sg, b, fin) + paneBeam(vec2(d.x - .68 - s * 1.36, d.y - B.x), vec2(1.334, B.y), hash11(jd + s * 7.), H.x, sg, b, fin);
+      I = (sp ? ${f(BAND)} : 1.) * (paneBeam(vec2(d.x - .68, d.y - A.x), vec2(1.334, A.y), hash11(id + k), H.x, sg, b, fin) + paneBeam(vec2(d.x - .68 - s * 1.36, d.y - A.x), vec2(1.334, A.y), hash11(id + s * 7. + k), H.x, sg, b, fin));
+      float jd = id + (B.x > 3.8 ? 57. : B.x < 0. ? -57. : 0.) + .5 - k; I += (sp ? 1. : ${f(BAND)}) * (paneBeam(vec2(d.x - .68, d.y - B.x), vec2(1.334, B.y), hash11(jd), H.x, sg, b, fin) + paneBeam(vec2(d.x - .68 - s * 1.36, d.y - B.x), vec2(1.334, B.y), hash11(jd + s * 7.), H.x, sg, b, fin));
       I = mix(I, plain, far); }
     vec3 R, tr; glassRT(cs, ${vec(T.r0)}, ${vec(T.r0)}, ${vec(T.t0)}, R, tr); E += uSunE * R * (nl * I * smoothstep(0., .4, min(min(x, L - x), min(y - r.x, r.y - y))) * sunTap(vec3(l.x + e.x * x, y, l.y + e.y * x) + m * .5));
   }

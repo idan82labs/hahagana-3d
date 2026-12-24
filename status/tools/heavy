@@ -24,7 +24,8 @@ case $lane in render|look) page=1;; esac; [ -n "$page" ] && m=4000
 slot() { local i; for ((i = 1; i <= $2; i++)); do exec 9>"$D/$1$i"; flock -n 9 && return 0; done; exec 9>&-; return 1; }
 idle() { (exec 7>"$D/render.gate"; flock -n 7); } # nobody of the rendering team waits
 tab() { local i k="3 2 1"; [ -z "$page" ] && return 0; if [ $lane = render ]; then k="1 2 3"; elif ! idle; then k=3; fi; for i in $k; do exec 6>"$D/page$i"; flock -n 6 && return 0; done; exec 6>&-; return 1; }
-s=$SECONDS; exec 8>"$D/$lane.gate"; flock 8 # wait in line
+g=$lane; [ $lane = quick ] && [ -n "$page" ] && g=quickpage # short jobs without a browser do not stand behind those that wait for one
+s=$SECONDS; exec 8>"$D/$g.gate"; flock 8 # wait in line
 while :; do
   if [ "$(awk '/MemAvailable/{a=$2} /SwapFree/{b=$2} END{print int((a+b/3)/1024)}' /proc/meminfo)" -gt $m ] && tab; then slot $lane $n && break; [ $lane = look ] && idle && slot render 2 && break; exec 6>&-; fi
   sleep 0.4

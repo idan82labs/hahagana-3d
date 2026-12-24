@@ -24,6 +24,8 @@ vec3 lobeRadiance(vec3 d) { vec4 w = vec4(max(d.x, 0.), max(-d.z, 0.), max(-d.x,
 
 #ifdef INTERIOR
 vec4 od(int k, int row) { return texelFetch(uOffData, ivec2(k, row), 0); }
+/** colour of the lamps in this office against their row in the material table, luminance 1 (colour temperature per office, mat_light.js) */
+vec3 lampTint() { return vIds.x > 0 ? od(12, vIds.x).rgb : vec3(1.); }
 vec3 edgeF(vec3 a, vec3 b) { float x = dot(a, b), y = abs(x), v = (.8543985 + (.4965155 + .0145206 * y) * y) / (3.417594 + (4.1616724 + y) * y); return cross(a, b) * (x > 0. ? v : .5 * inversesqrt(max(1. - x * x, 1e-7)) - v); }
 
 /** signed distance (m) of a plan point to the enclosed outline of the level, > 0 inside; only needed by triangles that cross the glass line */
@@ -36,7 +38,7 @@ float outlineDistance(vec2 p, int row) {
 struct Room { vec3 E; vec3 L; };   // irradiance on the surface, radiance arriving from the reflection direction
 /** analytic room: window panes as area lights, ceiling luminaires from the lamp map, average inter-reflection. bakedE < 0: also compute diffuse */
 Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
-  int level = max(vIds.z, 0), row = vIds.x > 0 ? vIds.x : uOfficeCount + level; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + level; h = od(0, row); } Room o; float dim = vIds.x > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) : (level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y);
+  int level = max(vIds.z, 0), row = vIds.x > 0 ? vIds.x : uOfficeCount + level; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + level; h = od(0, row); } Room o; vec3 dim = lampTint() * (vIds.x > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) : (level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y));
   vec3 ground = max(skyIrradiance(vec3(0., -1., 0.)), vec3(0.)) * INV_PI, E = vec3(0.), W = vec3(0.); float cov = 0., H = max(h.y - p.y, .12); int nw = int(h.x + .5); float open_ = h.w; vec3 Lenv = nw > 0 ? envRadiance(R, rough) : vec3(0.);
   for (int i = 0; i < nw; i++) {
     vec4 w = od(1 + i, row), q = od(5 + i, row); vec3 A = vec3(w.x, q.x, -w.y), B = vec3(w.z, q.x, -w.w), d = B - A; float len = length(d); d /= len; vec3 wn = vec3(-d.z, 0., d.x); float dp = dot(A - p, wn); if (dp < .02) continue; // outward normal = right of a->b
@@ -50,7 +52,7 @@ Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
     if (ceil_) { vec2 q = p.xz + n.xz * H * .8; float lod = log2(max(H * 1.15 / uCeilTexel, 1.)); vec2 uv = q * uCeilXf.xy + uCeilXf.zw, tx = exp2(lod) / vec2(textureSize(uCeil, 0).xy) * .5; // four bilinear taps: smooth pools of light
       vec3 c = (textureLod(uCeil, vec3(uv + tx * vec2(1., .4), level), lod).rgb + textureLod(uCeil, vec3(uv + tx * vec2(-.4, 1.), level), lod).rgb + textureLod(uCeil, vec3(uv + tx * vec2(-1., -.4), level), lod).rgb + textureLod(uCeil, vec3(uv + tx * vec2(.4, -1.), level), lod).rgb) * .25;
       E += PI * c * (.5 + .5 * n.y) * dim; }
-    else E += l1.a * vec3(1., .93, .82) * dim * (.55 + .45 * n.y);
+    else E += l1.rgb * (l1.a / max(max3(l1.rgb), 1e-6)) * dim * (.55 + .45 * n.y);
     E += bounce * (1. - .25 * n.y); o.E = E;
   } else o.E = knownE;
   vec3 wall = mix(o.E, bounce, .5) * .5 * INV_PI; o.L = wall * (1. - min(cov, 1.)) + W; // what a mirror would see: walls, windows …
@@ -61,7 +63,7 @@ Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
 
 #ifdef LIGHTMAP
 /** baked transfer maps -> irradiance. T0 low sky lobes, T1 zenith + sun keys 0-2, T2 sun keys 3-6, T3 lamps + AO (unused here: the maps already contain it) */
-vec3 bakedLight(vec3 n, vec3 ng, float dim) {
+vec3 bakedLight(vec3 n, vec3 ng, vec3 dim) {
   int v = vInst.z > .5 ? 4 : 0; float l = uLm.y + float(v); vec4 t0 = texture(uLmTex, vec3(vUv1, l)), t1 = texture(uLmTex, vec3(vUv1, l + 1.)), t2 = texture(uLmTex, vec3(vUv1, l + 2.)), t3 = texture(uLmTex, vec3(vUv1, l + 3.));
   t0 *= t0 * uLmScale[v]; t1 *= t1 * uLmScale[v + 1]; t2 *= t2 * uLmScale[v + 2]; t3.rgb *= t3.rgb * uLmScale[v + 3].rgb;
   // re-aim the four sky lobes at the bumped normal: ratio of cosines towards each lobe centre (17 deg elevation)
@@ -69,6 +71,7 @@ vec3 bakedLight(vec3 n, vec3 ng, float dim) {
   vec3 E = uSkyLow[0] * (t0.x * k.x) + uSkyLow[1] * (t0.y * k.y) + uSkyLow[2] * (t0.z * k.z) + uSkyLow[3] * (t0.w * k.w) + uSkyZen * (t1.x * up);
   E += uSunE * (dot(t1.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(t2, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6]))); return E + t3.rgb * dim * mix(1., up, .6);
 }
+vec3 bakedLight(vec3 n, vec3 ng, float dim) { return bakedLight(n, ng, vec3(dim)); }
 #endif
 
 // ---- things that stand on the floor: top-view heights of the furniture per level (lv 0-10) and of cars, shrubs, benches outside (lv -1), layers 2-5 of uMapArr
@@ -116,6 +119,7 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
 uniform vec4 uFac[12];             // outline edges of the upper floors a.xy b.xy (B frame, counter-clockwise)
 uniform vec4 uFacPar;              // x number of edges, y perimeter (m), z height of the map (m), w top of the solid prism
                                    // layer 1 of uMapArr: u = perimeter, v = height: r lit offices, g shop fronts, b LED lines + signs, a share of solid wall
+uniform vec3 uFacLamp[4];          // radiance of these four at 1: offices, shops, light lines, signs; mat_light.js takes it from the lamp rows of the material table
 vec3 outdoorReflection(vec3 p, vec3 R, float rough, float skyVis) {
 #ifdef PURE_ENV
   return envRadiance(R, rough);  // checks only: no building, no ground
@@ -126,7 +130,7 @@ vec3 outdoorReflection(vec3 p, vec3 R, float rough, float skyVis) {
     if (i >= n) break; vec4 e = uFac[i]; vec2 ab = e.zw - e.xy; float len = length(ab); ab /= len; vec2 nn = vec2(ab.y, -ab.x); float dp = dot(o - e.xy, nn), rn = -dot(d, nn);
     if (dp > .02 && rn > 1e-3) { float t = dp / rn; float r = .05 + t * (.012 + spread * .9), s = dot(o + d * t - e.xy, ab), y = p.y + R.y * t, c = softBox(s, len, r) * clamp((uFacPar.w - y) / r * .5 + .5, 0., 1.);
       if (c > .003 && t < best) { best = t; float lod = log2(max(r / uFacPar.y * 768., 1.)), e2 = min(exp2(lod) * .5 / 512., .25); vec4 f = textureLod(uMapArr, vec3((u0 + clamp(s, 0., len)) / uFacPar.y, clamp(y / uFacPar.z, e2, 1. - e2), 1.), lod); vec3 wn = vec3(nn.x, 0., -nn.y);
-        vec3 glow = f.r * f.r * .5 * vec3(1., .86, .66) * uLampA.x + f.g * f.g * vec3(1.1, .8, .48) * uLampB.y + f.b * f.b * 4. * (y > 5.75 ? uLampA.z : uLampA.w) * vec3(1., .93, .84);
+        vec3 glow = f.r * f.r * uFacLamp[0] * uLampA.x + f.g * f.g * uFacLamp[1] * uLampB.y + f.b * f.b * (y > 5.75 ? uFacLamp[2] * uLampA.z : uFacLamp[3] * uLampA.w);
         vec3 body = mix(envRadiance(reflect(R, wn), .12) * .16, (skyIrradiance(wn) + uSunE * max(dot(wn, uSunDir), 0.) * .8) * .6 * INV_PI, f.a); F = glow + body; cov = c; } }
     u0 += len;
   }
@@ -177,7 +181,7 @@ vec3 shade(Surf s, vec3 V, float dist) {
   if (inside > .02) {
     vec3 Eb = vec3(0.); bool baked = false;
   #ifdef LIGHTMAP
-    if (uLm.x > .5 && vUv1.x < .9999) { float dim = vIds.x > 0 ? (vIds.z == 0 ? uLampB.y : uLampA.x * vInst.x) : max(uLampA.y, vIds.z == 0 ? uLampB.y : 0.); Eb = bakedLight(s.N, s.Ng, dim); baked = true; }
+    if (uLm.x > .5 && vUv1.x < .9999) { float dim = vIds.x > 0 ? (vIds.z == 0 ? uLampB.y : uLampA.x * vInst.x) : max(uLampA.y, vIds.z == 0 ? uLampB.y : 0.); Eb = bakedLight(s.N, s.Ng, dim * lampTint()); baked = true; }
   #endif
   #ifdef VOLUME
     if (vVolR.x > -1.) { baked = true; vec4 b = vec4(1., s.N); Eb = max(vec3(dot(b, vVolR), dot(b, vVolG), dot(b, vVolB)), vec3(0.)); }
@@ -232,7 +236,11 @@ vec3 shade(Surf s, vec3 V, float dist) {
   }
   Lo *= mix(1., s.cavity, .8);
   // ---- emission
-  if (s.channel >= 0) { float k = s.channel < 4 ? uLampA[s.channel] : uLampB[s.channel - 4]; if (s.channel == 0) k *= vInst.x; Lo += s.emit * k; }
+  if (s.channel >= 0) { float k = s.channel < 4 ? uLampA[s.channel] : uLampB[s.channel - 4]; vec3 c = vec3(1.); if (s.channel == 0) k *= vInst.x;
+  #ifdef INTERIOR
+    if (s.channel == 0) c = lampTint();
+  #endif
+    Lo += s.emit * c * k; }
   return Lo;
 }
 `;

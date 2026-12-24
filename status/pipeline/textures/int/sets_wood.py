@@ -74,13 +74,13 @@ def wood_ash(tile=1.2):
 def door_wood(tile=1.5):
     """crown cut oak veneer for flush doors, slightly toasted"""
     a, p, t = _veneer("door0", tile, OAK, "#a97f56", 5, ["crown", "crown", "rift", "crown", "rift"], 1.0, leaf_tone=.03); px = tile / W
-    pack("door_wood", a, np.clip(.47 + .15 * p + _sheen("wd", .012), .33, .8), -4e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
+    pack("door_wood", a, np.clip(.47 + .15 * p + .02 * noise("wd", 2, 30, 1.2), .33, .8), -4e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
 
 SLAT = dict(WAL, ring=.0034, band=.10, drift=.07, lateline=.13)
 def wood_slats(tile=1.2):
     """walnut brown solid slat wood: narrow quarter / rift strips, so neighbouring slats differ. For modelled slats"""
     a, p, t = _veneer("slats", tile, SLAT, "#8d694b", 26, ["rift", "quarter", "quarter", "rift", "quarter"], .8, seam=0, leaf_tone=.06); px = tile / W
-    pack("wood_slats", a, np.clip(.56 + .14 * p + _sheen("wsl", .012), .4, .85), -5e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
+    pack("wood_slats", a, np.clip(.56 + .14 * p + .02 * noise("wsl", 2, 30, 1.2), .4, .85), -5e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
 
 def wood_slats_panel(tile=1.2, n=28, gap=.0112, depth=.018):
     """the same wood as an acoustic slat panel for flat walls: 28 slats per tile, pitch 42.9 mm, 31.7 mm slat, 18 mm deep, black felt behind"""
@@ -108,7 +108,7 @@ def _planks(name, tile, sp, base, rows, two, tone_sd, rough, sat=1.0, figure=1.0
             prev = q; col = _shade(t, c, base, sat) * np.exp(q * np.array([.8, 1, 1.25], np.float32) + r.normal(0, 1) * np.array([.012, 0, -.02], np.float32)); y = (np.minimum(np.arange(ny), np.arange(ny)[::-1]) + .5) * px; xx = (np.minimum(np.arange(nx), np.arange(nx)[::-1]) + .5) * px
             d = np.minimum(y[:, None], xx[None, :]); ii = np.ix_(np.arange(e[j], e[j + 1]), (np.arange(a, b) + int(x0 * W)) % W); A[ii] = col; PO[ii] = p; D[ii] = d
     gap = 1 - smooth(.0003, .0016, D); bev = np.clip(D / .0028, 0, 1); A = A * (1 - .72 * gap)[..., None] * (1 - .10 * (1 - bev))[..., None]; H = -.0007 * (1 - bev) - 4e-5 * PO + 1.0e-5 * noise((name, "w"), 3, 30, 1.0, (4, 1))
-    pack(name, A, np.clip(rough + .13 * PO + _sheen(name) + .3 * gap, .3, .9), H, tile=tile, turn=True, mono=True, flat=True)
+    pack(name, A, np.clip(rough + .13 * PO + .02 * noise((name, "r"), 2, 40, 1.2) + .3 * gap, .3, .9), H, tile=tile, turn=True, mono=True, flat=True)
 
 def wood_oak_floor(tile=2.0): _planks("wood_oak_floor", tile, OAK, "#b9946b", 10, (0, 1, 0, 0, 1), .055, .47)
 def wood_walnut_floor(tile=2.0): _planks("wood_walnut_floor", tile, WAL, "#6e503b", 12, (0, 0, 1), .10, .46)

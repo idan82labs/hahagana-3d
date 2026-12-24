@@ -9,7 +9,7 @@ const len3 = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 const aim = (p, f, az) => { const dx = f[0] - p[0], dy = f[1] - p[1], dz = f[2] - p[2], h = Math.hypot(dx, dy); if (h < 1e-3) return [az, Math.sign(dz) * 89.5 * D2R]; const a = Math.atan2(dy, dx), k = smooth(.04, .25, h / (Math.abs(dz) + 1e-6)); return [az + wrap(a - az) * k, Math.atan2(dz, h)]; };
 
 /** a straight way that has no room for the shoulders: a wall or a jamb within .3 m of it */
-const tight = (L, x0, y0, x1, y1) => { const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy); if (l < .8) return false; const n = [-dy / l * .3, dx / l * .3], t0 = Math.min(.45, .5 / l), t1 = 1 - Math.min(.3, .35 / l); return [-1, 1].some(s => L.blocked(x0 + dx * t0 + n[0] * s, y0 + dy * t0 + n[1] * s, x0 + dx * t1 + n[0] * s, y0 + dy * t1 + n[1] * s, ['wall', 'solid'], true)); };
+const tight = (L, x0, y0, x1, y1) => { const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy); if (l < .8) return false; const n = [-dy / l * .3, dx / l * .3], t0 = Math.min(.45, .5 / l), t1 = 1 - Math.min(.3, .35 / l); const K = ['wall', 'solid'], k = Math.ceil((t1 - t0) * l / .3); if ([-1, 1].some(s => L.blocked(x0 + dx * t0 + n[0] * s, y0 + dy * t0 + n[1] * s, x0 + dx * t1 + n[0] * s, y0 + dy * t1 + n[1] * s, K, true))) return true; for (let i = 0; i <= k; i++) { const t = t0 + (t1 - t0) * i / k, x = x0 + dx * t, y = y0 + dy * t; if (L.blocked(x - n[0], y - n[1], x + n[0], y + n[1], K, true)) return true; /* a thin wall alongside */ } return false; };
 
 export class Planner {
   constructor(world) { this.w = world; }
@@ -38,8 +38,10 @@ export class Planner {
     for (const f of lines) {
       const ex = f.b[0] - f.a[0], ey = f.b[1] - f.a[1], l = Math.hypot(ex, ey); if (l < 1) continue; const u = [ex / l, ey / l], s0 = segT(...f.a, ...f.b, x, y) * l; let n = [u[1], -u[0]]; if (pip(out, f.a[0] + ex / 2 + n[0] * .4, f.a[1] + ey / 2 + n[1] * .4)) n = [-n[0], -n[1]];
       const st = f.stations || [], bays = f.windows?.length ? f.windows.map(v => (v.s0 + v.s1) / 2) : st.length > 2 ? st.slice(1).map((s, i) => (s + st[i]) / 2) : l > 1.5 ? [0, -1.6, 1.6].map(d => clamp(s0 + d, .7, l - .7)) : [];
-      for (const s of bays) {
-        if (Math.abs(s - s0) > 5) continue; const q = [f.a[0] + u[0] * s, f.a[1] + u[1] * s], d = Math.hypot(q[0] - x, q[1] - y); if (d > reach || !pip(out, q[0] - n[0] * .6, q[1] - n[1] * .6)) continue; // (not the open screen in front of a balcony)
+      const at = s => [f.a[0] + u[0] * s, f.a[1] + u[1] * s], space = q => L.room(q[0] - n[0] * .6, q[1] - n[1] * .6, .4, true);
+      for (const mid of bays) {
+        if (Math.abs(mid - s0) > 5) continue; let s = mid, r = f.windows?.length ? 1 : space(at(s)); if (r < 0) for (const m of [-.3, .3]) { const k = space(at(mid + m)); if (k > r + .05) { r = k; s = mid + m; } } // a partition that ends in the middle of a bay: pass beside it
+        const q = at(s), d = Math.hypot(q[0] - x, q[1] - y); if (d > reach || !pip(out, q[0] - n[0] * .6, q[1] - n[1] * .6)) continue; // (not the open screen in front of a balcony)
         if (L.blocked(x, y, q[0] - n[0] * .35, q[1] - n[1] * .35, ['wall', 'solid', 'furn'], true)) continue;
         const turn = az === null ? 0 : (1 - (Math.cos(az) * n[0] + Math.sin(az) * n[1])) * 5, out4 = this.w.sd2(q[0] + n[0] * 4.5, q[1] + n[1] * 4.5), c = d + Math.abs(s - s0) * .8 + turn + Math.max(0, 4 - out4) * 3 + (tight(L, x, y, q[0] - n[0] * .7, q[1] - n[1] * .7) ? 4 : 0); // rather not beside a wing, a balcony or a screen
         all.push({ q, n, d, f, c });

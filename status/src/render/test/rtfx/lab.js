@@ -1,4 +1,4 @@
-// Lab of rtfx.js: ?scene=street|hall · time, wet, q (tier), rtfx (rays per pixel, 0 = off). window.__shot({...}) takes further pictures from the same page (live.mjs), window.__reload(n) new filter and trace shaders.
+// Lab of rtfx.js: ?scene=street|hall · time, wet, film=1 (scene.js), q (tier), rtfx (rays per pixel, 0 = off). window.__shot({...}) takes further pictures from the same page (live.mjs), window.__reload(n) new filter and trace shaders.
 import * as THREE from 'three';
 import { createStore, DEFAULTS } from '../../../core/store.js';
 import { createAssets } from '../../../core/assets.js';
@@ -10,6 +10,7 @@ const Q = new URLSearchParams(location.search), problems = window.__PROBLEMS = [
 try {
   const canvas = document.getElementById('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, preserveDrawingBuffer: true }); renderer.autoClear = false; renderer.info.autoReset = false; renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight, false);
   const assets = createAssets(renderer), [levels, matDefs, offices] = await Promise.all([assets.json('data/levels.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', [])]), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000);
+  if (Q.get('film')) for (const [k, v] of Object.entries(S.FILM)) Object.assign((matDefs.materials || matDefs)[k], v);
   const store = createStore({ ...DEFAULTS, time: +(Q.get('time') || 17.4), lights: Q.get('lights') || 'auto', weather: Q.has('wet') ? 'wet' : 'clear' }), events = new EventTarget();
   const ctx = window.__CTX = { THREE, renderer, canvas, scene, camera, store, assets, frames, levels, matDefs, offices, G, params: Q, deterministic: true, events, renderScale: 1, ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report, tier: Q.get('q') || 'high', get quality() { return { name: ctx.tier, ...TIERS[ctx.tier] }; }, wet: Q.has('wet') ? +Q.get('wet') : undefined };
   const names = [['pipeline', '../../pipeline.js'], ['materials', '../../materials.js'], ['sky', '../../sky.js'], ['instancer', '../../instancer.js'], ['rt', '../../../rt/index.js'], ['rtfx', '../../rtfx.js']];
@@ -26,6 +27,8 @@ try {
     if (!o.keep) { ctx.pipeline.invalidateShadows(); ctx.pipeline.history.reset(); ctx.rtfx?.reset(); } await idle(); const t = performance.now(), N = o.frames || 6; for (let i = 0; i < N; i++) { if (o.move) { camera.position.x += o.move[0]; camera.position.y += o.move[2]; camera.position.z -= o.move[1]; } frame(); if (i % 4 === 3) { finish(); await new Promise(r => setTimeout(r)); } } await idle(); finish();
     const e = gl.getError(); if (e) problems.push('gl error ' + e); return { ms: Math.round((performance.now() - t) / N), exposure: +G.uExposure.value.toPrecision(3), rt: ctx.rt?.stats?.triangles, room: ctx.rt?.stats?.room, rtfx: ctx.rtfx?.stats, still: ctx.pipeline.stats.still, problems: problems.splice(0) };
   };
+  /** the resolved picture in kilonits: width, height, rgba … as 32 bit floats, base64 */
+  window.__dump = () => { const t = ctx.pipeline.targets.output, f = new Float32Array(2 + t.width * t.height * 4); f[0] = t.width; f[1] = t.height; renderer.setRenderTarget(t); gl.readPixels(0, 0, t.width, t.height, gl.RGBA, gl.FLOAT, f.subarray(2)); renderer.setRenderTarget(null); const u = new Uint8Array(f.buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
   window.__reload = async v => { const dir = new URL('../../glsl/', import.meta.url).href, made = {}; const load = async f => { if (made[f]) return made[f]; let t = await (await fetch(dir + f + '?v=' + v)).text(); for (const m of [...t.matchAll(/from '\.\/([\w.]+)'/g)]) t = t.replace(m[0], `from '${/^rtfx_/.test(m[1]) ? await load(m[1]) : dir + m[1]}'`); return made[f] = URL.createObjectURL(new Blob([t], { type: 'text/javascript' })); };
     const all = {}; for (const f of ['rtfx_trace.glsl.js', 'rtfx_filter.glsl.js', 'rtfx_gather.glsl.js']) try { Object.assign(all, await import(await load(f))); } catch (e) { if (f !== 'rtfx_gather.glsl.js') throw e; } ctx.rtfx.swap(all); return 'reloaded ' + v; };
   /** samplers per program whose name matches */

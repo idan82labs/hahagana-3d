@@ -16,17 +16,15 @@ from build_mid_lib import AVG, Geo, Roof, Wall, grid, half, lin, noise, polys, r
 
 NEAR, MIDDLE = 190, 245                                                 # limits of the levels of detail, metres from our building
 HOME = np.array([35.0, 14.0])                                            # middle of our building: the side of a house that looks here gets the detail
-WALLS = dict(stucco_white="#ebe7dc", stucco_cream="#ddd0b4", stucco_grey="#bdb8ad", stucco_pink="#dcbfb6", stucco_lightblue="#a9c8da", stucco_beige="#d3c6ac", stone_beige="#d6c6a8", corrugated_white="#dededa", corrugated_grey="#a6a9a8", corrugated_red="#b4492f",
+WALLS = dict(stucco_white="#ebeae6", stucco_cream="#dfd7c7", stucco_grey="#bfbbb3", stucco_pink="#d9bfba", stucco_lightblue="#a9c8da", stucco_beige="#d3c8b3", stone_beige="#d6c6a8", corrugated_white="#dededa", corrugated_grey="#a6a9a8", corrugated_red="#b4492f",
              corrugated_green="#6fa56a", wood_dark="#4b382b", metal_white="#e8e8e4", concrete_fair="#b9b5ab", concrete_light="#c6c2b8")
 TILES = ["#a2735a", "#9c6d57", "#a87a62", "#966450"]
 ROOFS = dict(roof_membrane="#dcd8cd", roof_bitumen="#a3a29f", concrete_light="#bdb8ad", corrugated_white="#dedfdb", corrugated_grey="#a9acab", corrugated_red="#a8452f", corrugated_green="#6fa56a", paver_grey="#c9c2b4", roof_membrane_red="#b4604a", roof_tile_red="#a4614a", roof_tile_dark="#74483a")
 WHITE, FRAME_W, GREY, DARK = lin("#eeece6"), lin("#e9e8e4"), lin("#a7a8a6"), lin("#35363a")
 
 
-def aged(c, sat=.96, val=.84):
-    """tile colour of the aerial picture (full sun, hazy) -> albedo"""
-    v = lin(c); m = v.mean(); return "#%02x%02x%02x" % tuple(int(round(255 * (q * 12.92 if q < .0031308 else 1.055 * q ** (1 / 2.4) - .055))) for q in np.clip((m + (v - m) * sat) * val, 0, 1))
 def sheet(m): return m.startswith("corrugated") or m.startswith("metal")
+def foot(x, y): return min(float(gm.top_z(x + a, y + b)) for a, b in ((0, 0), (.3, 0), (-.3, 0), (0, .3), (0, -.3))) - .32         # height of a post's lower end
 def rot_of(n): return round((math.degrees(math.atan2(n[1], n[0])) - 90 + 180) % 360 - 180, 1)
 
 
@@ -35,10 +33,10 @@ class House:
     solid_list = []
 
     def __init__(s, b, r=None):
-        s.b, s.r = b, dict(r or {}); s.id = b["id"]; s.rng = np.random.default_rng(zlib.crc32(b["id"].encode())); s.geo, s.px = Geo(), Geo(); s.inst = []; s.stat = dict(windows=0)
+        s.b, s.r = b, dict(r or {}); s.id = b["id"]; s.rng = np.random.default_rng(zlib.crc32(b["id"].encode())); s.geo, s.px = Geo(), Geo(); s.inst = []; s.stat = dict(windows=0); s.roofs, s.rooms = [], []           # (inner outline, height) of the flat roofs, (outline, height) of rooms on them
         s.level = s.r.get("level", 0 if b["dist"] < NEAR else 1 if b["dist"] < MIDDLE else 2); s.P = Polygon(b["poly"]).buffer(0); s.P = max(polys(s.P), key=lambda q: q.area); s.ring = ring(s.P.exterior); s.g = b["ground_dz"]; s.base = b["base_z"]; s.zt = s.g + b["h"]
         w = b["facade"]["wall"]; s.wear = s.r.get("wear", float(np.clip(s.rng.beta(2, 2.6), .08, .95))); s.wmat = "mid_sheet" if sheet(w) else "mid_slabs" if w == "stone_beige" else "mid_wood" if w == "wood_dark" else "mid_concrete" if w.startswith("concrete") else "mid_render"
-        c = s.r.get("wall", WALLS.get(w, "#e4dfd2")); s.wall = tint(c, s.wmat) * (1.0 - .16 * s.wear * s.rng.random()) * (.95 + .08 * s.rng.random(3) * np.array([1, .6, .5])); s.frame = FRAME_W if s.rng.random() < .8 else lin("#6b5a4a") if s.rng.random() < .4 else GREY
+        c = s.r.get("wall") or WALLS.get(w, "#e4dfd2"); s.wall = tint(c, s.wmat) * (1.0 - .14 * s.wear * s.rng.random()) * (.97 + .05 * s.rng.random()) * (1 + .025 * (s.rng.random(3) - .5)); s.frame = FRAME_W if s.rng.random() < .8 else lin("#6b5a4a") if s.rng.random() < .4 else GREY
         s.shutter = [lin("#e6e5df"), lin("#d9d6cc"), lin("#b9bab6"), lin("#cfc3ab")][int(s.rng.choice(4, p=[.5, .2, .18, .12]))]; s.par = b.get("par", .45 if b["arch"] in ("house1", "house2", "duplex") else .6 if b["arch"] in ("apartments", "commercial", "public") else .1); s.neigh = [k for k, (i, q, z) in enumerate(House.solid_list) if i != s.id and q.distance(s.P) < 1.2]
 
     # ------------------------------------------------------------ helpers
@@ -118,6 +116,21 @@ class House:
         elif cover == "slab": W.shelf(geo, "mid_render", s0, s1, z + 2.6, z + 2.74, d, cc, "ftblr")
         W.quad(s.px, "mid_render", s0, s1, z - slab, z + (h if kind == "solid" else 0), d, cc); W.shelf(s.px, "mid_render", s0, s1, z - slab, z + (h if kind == "solid" else .02), d, cc, "tlr")
 
+    def balusters(s, W, z, h=.85, off=-.1, col="#dcd9d0"):
+        """balustrade of concrete posts along the top of a wall"""
+        c = rgba(lin(col), .95); w, g = (.1, .24) if W.lv == 0 else (.17, .42); n = max(2, int(W.L / g)); s.geo.bar(W.p(0, off, z + h - .05), W.p(W.L, off, z + h - .05), .18, .1, "mid_paint", c)
+        for i in range(n): x = W.L * (i + .5) / n; W.quad(s.geo, "mid_paint", x - w / 2, x + w / 2, z, z + h - .1, off, c); q, P = w / 2, W.p; s.geo.quad("mid_paint", P(x + q, off - .02, z), P(x - q, off - .02, z), P(x - q, off - .02, z + h - .1), P(x + q, off - .02, z + h - .1), rgba(c[:3] * .85, .8))
+
+    def bay(s, W, t, w, d, z0, z1, col, rows=2):
+        """closed balcony in another colour that stands out from the wall, wide windows in front and at the sides"""
+        c = tint(col, "mid_render"); W.shelf(s.geo, "mid_render", t - w / 2, t + w / 2, z0, z1, d, rgba(c, .92), "ftblr"); W.shelf(s.px, "mid_render", t - w / 2, t + w / 2, z0, z1, d, rgba(c), "ftblr"); W.taken.append((t - w / 2, t + w / 2, z0, z1)); h = (z1 - z0) / rows; P = W.p
+        for i in range(rows):
+            a, b, e, f = t - w / 2 + .25, t + w / 2 - .25, z0 + h * i + 1.0, z0 + h * (i + 1) - .35; W.quad(s.geo, "mid_paint", a - .06, b + .06, e - .06, f + .06, d + .02, rgba(FRAME_W, .9)); m = max(1, round((b - a) / 1.1)); g = (b - a) / m
+            for j in range(m): W.quad(s.geo, s.glass(), a + g * j + .04, a + g * (j + 1) - .04, e, f, d + .04, rgba([1, 1, 1], .85))
+            W.quad(s.px, "window_dark", a, b, e, f, d + .03, rgba([1, 1, 1]))
+            for x, q in ((t - w / 2 - .02, 1), (t + w / 2 + .02, -1)):
+                if d > .9: s.geo.quad(s.glass(), *[P(x, y, z) for y, z in ((.2, e), (d - .25, e), (d - .25, f), (.2, f))][::q], rgba([1, 1, 1], .8))
+
     def awning(s, W, s0, s1, z, d, lv=0, mat="mid_sheet", col=None, fall=.32, legs=False):
         """sloping sheet roof fixed to the wall at height z"""
         geo, P = s.geo, W.p; c = rgba(tint(col or str(s.rng.choice(["#dfe0dc", "#e6e4dc", "#cfd1ce", "#b9bdbc"])), mat), .95); e = .05; a, b, k, l = P(s0, d, z - fall), P(s1, d, z - fall), P(s1, 0, z), P(s0, 0, z); L = math.hypot(d, fall); w = s1 - s0
@@ -129,7 +142,7 @@ class House:
     # ------------------------------------------------------------ roofs
     def tiled(s, P, roof, verge="over", over=.45, eave=.35, thick=.16, split=None, cols=None, noise_size=2.6):
         """tiles on the planes of `roof` over footprint P. verge: over = tiles run past the gable, parapet = white wall edge above the tiles"""
-        geo, lv = s.geo, s.level; O = P.buffer(over, join_style="mitre", mitre_limit=3) if verge == "over" else s.eaves_only(P, roof, over); u0 = np.array([1.0, 0]); cols = [aged(c) for c in cols or [s.tile]]; seed = zlib.crc32(s.id.encode()) % 9973
+        geo, lv = s.geo, s.level; O = P.buffer(over, join_style="mitre", mitre_limit=3) if verge == "over" else s.eaves_only(P, roof, over); u0 = np.array([1.0, 0]); cols = list(cols or [s.tile]); seed = zlib.crc32(s.id.encode()) % 9973
         zones = [(O, cols[0])] if split is None else [(half(O, split[0], split[1]), cols[0]), (half(O, split[0], -np.asarray(split[1])), cols[1 % len(cols)])]
         for Z, c in zones:
             for i, q in ((i, q) for z in polys(Z) for i, q in roof.parts(z)):
@@ -175,7 +188,7 @@ class House:
         if ok.sum() < 3: return None
         m = np.flatnonzero(ok); return q[m[0]], q[m[-1]]
 
-    def flat(s, P, zt, par=None, mat="mid_membrane", col=None, lip=.04, tp=.16, cell=2.6, patches=True):
+    def flat(s, P, zt, par=None, mat="mid_membrane", col=None, lip=.04, tp=.16, cell=2.6, patches=True, hole=None):
         """flat roof behind a parapet: coping, inner face, membrane with stains"""
         geo, lv = s.geo, s.level; par = s.par if par is None else par; zr = zt - par; c = tint(col or s.roof, mat); seed = zlib.crc32(s.id.encode()) % 9973; I = P.buffer(-tp, join_style="mitre", mitre_limit=2.5); I = max(polys(I), key=lambda q: q.area) if polys(I) else P; O = P.buffer(lip, join_style="mitre", mitre_limit=2.5) if lip else P; w = rgba(np.minimum(s.wall * 1.04, 1) * (1 - .22 * s.wear), 1)
         cm = s.wmat if s.wmat != "mid_sheet" else "mid_render"
@@ -185,7 +198,7 @@ class House:
             for a, b in zip(ro, np.roll(ro, -1, 0)): geo.quad(cm, (*a, zt - .07), (*b, zt - .07), (*b, zt), (*a, zt), rgba(w[:3] * .93, .95))
         dk = rgba(s.wall * .82, .7)
         for a, b in zip(ri, np.roll(ri, -1, 0)): geo.quad(cm, (*b, zr), (*a, zr), (*a, zt), (*b, zt), np.array([dk, dk, w, w]))
-        B = I.exterior
+        B = I.exterior; s.roofs.append((I, zr)); I = I if hole is None else max(polys(I.difference(hole)), key=lambda q: q.area)
         def tone(v):
             d = np.array([B.distance(Point(p)) for p in v]); f = 1 + .10 * noise(v[:, 0], v[:, 1], seed, 2.4) + .08 * noise(v[:, 0], v[:, 1], seed + 5, 6); e = np.clip(d / .9, 0, 1); k = (1 - (.16 + .3 * s.wear) * (1 - e)) * f; stain = np.clip(noise(v[:, 0], v[:, 1], seed + 9, 3.4) - .15, 0, 1) * s.wear; t = np.array([1, .95, .86]); return np.c_[np.clip(c * k[:, None] * (1 - stain[:, None] * (1 - t * .72)), 0, 1), .72 + .28 * e]
         inner = polys(I.buffer(-.7, join_style="mitre")) if lv < 2 and I.area > 14 else []; zones = [(I, 1.0)]
@@ -217,6 +230,10 @@ class House:
         return out
 
     def finish(s, walls, eave_ao=.7, streak=None):
+        if "socle" in s.r:                                               # lower storeys of the side that looks to a bearing in another colour: (bearing, from, to, colour)
+            q, h0, h1, c = s.r["socle"]; v = s.side(q); c = rgba(lin(c), .92)
+            for W in walls:
+                if W.n @ v > .7 and W.L > .8: o = polys(sbox(0, min(W.base, s.g) if h0 <= 0 else s.g + h0, W.L, s.g + h1).difference(shapely.unary_union([h if isinstance(h, Polygon) else sbox(h[0], h[2], h[1], h[3]) for h in W.holes]) if W.holes else Polygon())); [W.quad(s.geo, "mid_paint", *(lambda b: (b[0], b[2], b[1], b[3]))(p.bounds), .012, c) for q2 in o for p in ([q2] if q2.area > .97 * sbox(*q2.bounds).area else [k for x0, x1 in zip(sorted({x for x, _ in q2.exterior.coords} | {x for r in q2.interiors for x, _ in r.coords}), sorted({x for x, _ in q2.exterior.coords} | {x for r in q2.interiors for x, _ in r.coords})[1:]) for k in polys(q2.intersection(sbox(x0, -99, x1, 999)))])]
         for W in walls:
             W.build(s.geo, W.mat, W.rgb, dirt=.05 + .24 * s.wear, streak=(.05 + .5 * s.wear ** 1.5) if streak is None else streak, level=W.lv, eave_ao=eave_ao)
             p = [W.p(t, 0, W.base) for t in (0, W.L)]; c = rgba(W.rgb)
@@ -278,9 +295,9 @@ class House:
                 p = np.array([s.rng.uniform(x0, x1), s.rng.uniform(y0, y1)])
                 if I.contains(Point(p).buffer(math.hypot(w, d) / 2)) and all(np.hypot(*(p - q)) > math.hypot(w, d) / 2 + 1.3 for q in busy): k = rgba(s.wall * .98, .92); s.geo.box((*p, z), (w, d, h), "mid_render", k, s.ang, "xXyY"); s.geo.box((*p, z), (w, d, h), "mid_membrane", rgba(tint(s.roof, "mid_membrane") * s.rng.uniform(.85, 1.08)), s.ang, "Z"); s.px.box((*p, z), (w, d, h), "mid_render", k, s.ang); busy.append(p); break
 
-    def skirt(s, bearing, w, rise=1.0, col="#9d5f52"):
+    def skirt(s, bearing, w, rise=1.0, col="#906152"):
         """strip of roof tiles along the edge that looks to the bearing"""
-        v = s.side(bearing); r = s.ring; c = rgba(tint(aged(col), "mid_tile")); z = s.zt + .02
+        v = s.side(bearing); r = s.ring; c = rgba(tint(col, "mid_tile")); z = s.zt + .02
         for a, b in zip(r, np.roll(r, -1, 0)):
             d = b - a; L = np.hypot(*d); n = np.array([d[1], -d[0]]) / L
             if n @ v < .7 or L < 1: continue
@@ -292,7 +309,7 @@ class House:
         for d in s.b["roof_details"]:
             if d["kind"] == "solar_boiler":
                 if hasattr(s, "roofing"): s.on_tiles(d)
-                else: s.put(f"mid_boiler_{2 if d.get('collectors', 1) > 1 else 1}", d["p"], d["z"], d["rot"], 1.0, int(s.rng.integers(3)))
+                else: s.put(f"mid_boiler_{2 if d.get('collectors', 1) > 1 else 1}", d["p"], next((z for q, z in s.rooms if q.contains(Point(d["p"]))), s.roof_at(d["p"])[1] if s.roofs else d["z"]), d["rot"], 1.0, int(s.rng.integers(3)))
             elif d["kind"] == "solar": s.field(d)
     def on_tiles(s, d):
         """collectors lying on the tiles, the white tank stands above them"""
@@ -316,24 +333,87 @@ class House:
             t = [(np.array(k) - c) @ u for k in W.coords]; x0, x1 = min(t), max(t); nm = max(1, int((x1 - x0) / 1.148)); x1 = x0 + nm * 1.148; z0 = d["z"] + .18; z1 = z0 + m * math.sin(tilt); K = lambda a, b, z: (*(c + u * a - f * b), z); y1 = y0 + m * math.cos(tilt)
             s.geo.quad("solar_panel", K(x1, y0, z0), K(x0, y0, z0), K(x0, y1, z1), K(x1, y1, z1), rgba([1, 1, 1]), [(0, 0), (nm * 1.148, 0), (nm * 1.148, 1.722), (0, 1.722)]); s.geo.quad("mid_paint", K(x0, y1, z0 - .18), K(x1, y1, z0 - .18), K(x1, y1, z1 - .02), K(x0, y1, z1 - .02), rgba(GREY * .55, .7)); s.px.quad("solar_panel", K(x1, y0, z0), K(x0, y0, z0), K(x0, y1, z1), K(x1, y1, z1), rgba([1, 1, 1]))
 
+    def spot(s, e):
+        """rectangle of a recipe line (kind, dx, dy, w, d, rot …) in frame B"""
+        c = np.array(s.P.centroid.coords[0]) + e[1:3]; a = math.radians(s.ang if e[5] is None else e[5]); u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]); return Polygon([c + u * x * e[3] / 2 + v * y * e[4] / 2 for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+
+    def taken(s):
+        """places on the roof that the recipe has already given away"""
+        return [np.array(p) for e in s.r.get("extras", ()) if e[-1] == "r" and e[0] != "zone" for q in [s.spot(e).buffer(.3)] for p in (lambda b: [(x, y) for x in np.arange(b[0], b[2] + .1, 1.4) for y in np.arange(b[1], b[3] + .1, 1.4) if q.contains(Point(x, y))])(q.bounds)]
+
+    def roof_at(s, c):
+        for I, z in s.roofs:
+            if I.contains(Point(c)): return I, z
+        return s.roofs[0] if s.roofs else (s.P, s.zt)
+
+    def room(s, c, w, d, rot, z, h, col, windows=True):
+        """upper storey or stair room on a flat roof: rendered walls, parapet, a window or door on every long side"""
+        a = math.radians(rot); u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]); geo = s.geo; k = tint(col, "mid_render"); w1, w0 = rgba(k, 1), rgba(k * .86, .78); m = "mid_render"; K = lambda x, y, q: (*(c + u * x + v * y), q); X, Y = w / 2, d / 2; C = [(-X, -Y), (X, -Y), (X, Y), (-X, Y)]; t = .13; i = [(math.copysign(X - t, x), math.copysign(Y - t, y)) for x, y in C]; r = z + h - .22
+        for (p, q), (pi, qi) in zip(zip(C, C[1:] + C[:1]), zip(i, i[1:] + i[:1])):
+            geo.quad(m, K(*p, z), K(*q, z), K(*q, z + h), K(*p, z + h), np.array([w0, w0, w1, w1])); geo.quad(m, K(*p, z + h), K(*q, z + h), K(*qi, z + h), K(*pi, z + h), w1); geo.quad(m, K(*qi, r), K(*pi, r), K(*pi, z + h), K(*qi, z + h), w0)
+            e = np.subtract(q, p); L = float(np.hypot(*e)); n = u * e[1] / L - v * e[0] / L; f = s.facing(n)
+            if not windows or h < 2 or L < 2.4 or f < -.35: continue
+            door = f > .5 and L > 3; ww, wh, sill = (1.5, 2.05, .05) if door else (1.1, 1.0, 1.0); g = np.array(p) + e / L * L * s.rng.uniform(.38, .62); o = np.array([e[1], -e[0]]) / L; q0, q1 = g - e / L * ww / 2, g + e / L * ww / 2
+            geo.quad("mid_paint", K(*(q0 - e / L * .06 + o * .02), z + sill - .05), K(*(q1 + e / L * .06 + o * .02), z + sill - .05), K(*(q1 + e / L * .06 + o * .02), z + sill + wh + .05), K(*(q0 - e / L * .06 + o * .02), z + sill + wh + .05), rgba(FRAME_W)); geo.quad(s.glass(), K(*(q0 + o * .035), z + sill), K(*(q1 + o * .035), z + sill), K(*(q1 + o * .035), z + sill + wh), K(*(q0 + o * .035), z + sill + wh), rgba([1, 1, 1], .8)); s.px.quad("window_dark", K(*(q0 + o * .03), z + sill), K(*(q1 + o * .03), z + sill), K(*(q1 + o * .03), z + sill + wh), K(*(q0 + o * .03), z + sill + wh), rgba([1, 1, 1]))
+        geo.quad("mid_membrane", *[K(*q, r) for q in i], rgba(tint(col, "mid_membrane") * .92, .95), [(p[0], p[1]) for p in i]); s.px.box((*c, z), (w, d, h), m, w1, rot); s.rooms.append((Polygon([c + u * x + v * y for x, y in C]), r))
+
     def extra(s, kind, dx, dy, w, d, rot=0.0, h=2.6, col="#dfe0dc", z=None):
-        """small roof in the garden or on a terrace, placed from the middle of the house: sail (tent on four posts), tarp (sagging sheet), sheet (corrugated), box"""
-        c = np.array(s.P.centroid.coords[0]) + (dx, dy); a = math.radians(rot); u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]); g = float(gm.top_z(*c)) if z is None else s.g + z; K = lambda x, y, q: (*(c + u * x * w / 2 + v * y * d / 2), q); C = [(-1, -1), (1, -1), (1, 1), (-1, 1)]; geo = s.geo; m = "mid_paint"; k = lin(col); T = g + h
+        """small roofs, tents and roof furniture of the recipes, placed from the middle of the house; z = above the ground of the house, "r" = on its flat roof.
+        garden: sail (tent on four posts), sail2 (two colours), tarp (sagging), sheet (corrugated), box, pool; roof: zone (other colour), room, units (coolers), crate, duct, frame, tub, junk"""
+        rot = s.ang if rot is None else rot; c = np.array(s.P.centroid.coords[0]) + (dx, dy); a = math.radians(rot); u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]); I, zr = s.roof_at(c) if z == "r" else (None, 0); g = float(gm.top_z(*c)) if z is None else zr if z == "r" else s.g + z; K = lambda x, y, q: (*(c + u * x * w / 2 + v * y * d / 2), q); C = [(-1, -1), (1, -1), (1, 1), (-1, 1)]; geo = s.geo; m = "mid_paint"; k = lin(col) if len(col) > 2 else None; T = g + h; rng = s.rng
+        if kind == "zone":
+            c0 = tint(col, "mid_membrane"); sd = int(rng.integers(999)); tone = lambda q: np.c_[np.clip(c0 * (1 + .12 * noise(q[:, 0], q[:, 1], sd, 2.2) + .08 * noise(q[:, 0], q[:, 1], sd + 3, 6))[:, None], 0, 1), np.full(len(q), .95)]; R = Polygon([K(x, y, 0)[:2] for x, y in C]).intersection(I.buffer(-.02))
+            for q in polys(R):
+                for p in grid(q, 0 if s.level == 2 else 2.8, u): geo.face("mid_membrane", p, zr + .015, tone, u=u)
+                s.px.face("mid_membrane", q, zr + .015, rgba(c0), u=u)
+            return
+        if kind == "stripes":                                            # rows of slabs with dark joints
+            n = max(2, int(d / 1.15)); J = I.buffer(-.1)
+            for i in range(n):
+                y = -1 + 2 * (i + .5) / n; f = LineString([K(-1, y, 0)[:2], K(1, y, 0)[:2]]).intersection(J)
+                for q in getattr(f, "geoms", [f]):
+                    if q.length > 1: A, B = [np.array(x) for x in q.coords]; o = v * .2; geo.quad("mid_paint", (*(A - o), zr + .02), (*(B - o), zr + .02), (*(B + o), zr + .02), (*(A + o), zr + .02), rgba(k * rng.uniform(.85, 1.15), .9))
+            return
+        if kind == "room": s.room(c, w, d, rot, g, h, col); return
+        if kind == "units":
+            nx, ny = max(1, round(w / 1.27)), max(1, round(d / 1.12)); sc = min(w / nx / 1.25, d / ny / 1.08)
+            for i in range(nx):
+                for j in range(ny): s.put("mid_hvac", c + u * w * ((i + .5) / nx - .5) + v * d * ((j + .5) / ny - .5), g, rot, sc, int(rng.integers(3)))
+            s.px.box((*c, g), (w, d, 1.2 * sc), "mid_paint", rgba(GREY), rot); return
+        if kind == "crate": geo.box((*c, g), (w, d, h), "mid_paint", dict(x=rgba(k * .8, .85), X=rgba(k * .85, .85), y=rgba(k * .8, .85), Y=rgba(k * .9, .85), Z=rgba(k)), rot, "xXyYZ"); s.px.box((*c, g), (w, d, h), "mid_paint", rgba(k), rot); return
+        if kind == "duct": geo.bar(K(-1, 0, g + .3 + h / 2), K(1, 0, g + .3 + h / 2), d, h, "mid_paint", rgba(k, .92)); [geo.box((*K(x, 0, 0)[:2], g), (.12, d * .8, .32), "mid_paint", rgba(GREY * .6, .7), rot, "xXyY") for x in (-.8, 0, .8)]; s.px.box((*c, g + .3), (w, d, h), "mid_paint", rgba(k), rot); return
+        if kind == "frame":
+            q = rgba(k)
+            for x, y in C + [(0, -1), (0, 1)]: geo.box((*K(x, y, 0)[:2], g), (.16, .16, h), "mid_paint", q, rot, "xXyY")
+            for A, B in [((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((1, 1), (-1, 1)), ((-1, 1), (-1, -1)), ((0, -1), (0, 1)), ((-1, 0), (1, 0)), ((-.5, -1), (-.5, 1)), ((.5, -1), (.5, 1))]: geo.bar(K(*A, T), K(*B, T), .2, .26, "mid_paint", q)
+            return
+        if kind == "tub":
+            n = 10; R = [K(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n), 0)[:2] for i in range(n)]
+            for A, B in zip(R, R[1:] + R[:1]): geo.quad(m, (*A, g), (*B, g), (*B, T), (*A, T), rgba(k, .8))
+            geo.face(m, Polygon(R), T, rgba(k * 1.6)); s.px.box((*c, g), (w * .85, d * .85, h), m, rgba(k), rot); return
+        if kind == "junk":
+            for _ in range(54):
+                x, y = rng.uniform(-1, 1, 2); q = K(x, y, 0)[:2]
+                if I is not None and not I.buffer(-.3).contains(Point(q)): continue
+                b = rng.uniform(.25, 1.3, 2); f = lin(str(rng.choice(["#a8a29a", "#8d857a", "#c9c6bf", "#6f655a", "#7a4f3a", "#4d5f78", "#b9a78c", "#5d5a55", "#d8d6d0"]))); geo.box((*q, g), (b[0], b[1], rng.uniform(.12, h)), m, rgba(f, .85), rng.uniform(0, 180), "xXyYZ")
+            s.px.box((*c, g), (w * .7, d * .7, h * .35), m, rgba(k), rot); return
         if kind == "box": geo.box((*c, g - (.3 if z is None else 0)), (w, d, h + (.3 if z is None else 0)), "mid_render", rgba(tint(col, "mid_render"), .95), rot); s.px.box((*c, g), (w, d, h), "mid_render", rgba(tint(col, "mid_render")), rot); return
-        if kind == "pool": geo.box((*c, g - .3), (w + .8, d + .8, .36), "mid_concrete", rgba(tint("#d8d2c4", "mid_concrete")), rot); geo.box((*c, g), (w, d, .09), "mid_paint", rgba(k), rot, "Z"); return
+        if kind == "pool": geo.box((*c, g - .3), (w + .8, d + .8, .36), "mid_concrete", rgba(tint("#d8d2c4", "mid_concrete")), rot, "xXyYZ"); geo.box((*c, g), (w, d, .09), "mid_paint", rgba(k), rot, "Z"); return
         two = kind == "sail2"; kind = "sail" if two else kind
         if kind == "sheet": m = "mid_sheet"; k = tint(col, m)
         n = 4 if kind == "tarp" else 1; f = lambda x, y: {"sail": T, "sheet": T + .12 * y, "tarp": T - .28 * (1 - x * x) * (1 - y * y) + .12 * x * y}[kind]
         if kind == "sail":
             top = (*c, T + min(w, d) * .22)
-            for j, ((x0, y0), (x1, y1)) in enumerate(zip(C, C[1:] + C[:1])): sh = rgba((lin("#4b3f86") if two and j % 2 else k) * (1.0 if y0 + y1 < 0 else .88)); A, B = K(x0, y0, T), K(x1, y1, T); nn = np.cross(np.subtract(B, A), np.subtract(top, A)); geo.add("mid_paint", [A, B, top], nn / np.linalg.norm(nn), None, sh, [[0, 1, 2]]); geo.add("mid_paint", [B, A, top], -nn / np.linalg.norm(nn), None, rgba(k * .55, .7), [[0, 1, 2]]); geo.quad("mid_paint", (*A[:2], T - .3), (*B[:2], T - .3), B, A, sh)
+            for j, ((x0, y0), (x1, y1)) in enumerate(zip(C, C[1:] + C[:1])): sh = rgba((lin("#4b3f86") if two and j % 2 else k) * (1.0 if y0 + y1 < 0 else .88)); A, B = K(x0, y0, T), K(x1, y1, T); nn = np.cross(np.subtract(B, A), np.subtract(top, A)); geo.add("mid_paint", [A, B, top], nn / np.linalg.norm(nn), None, sh, [[0, 1, 2]]); geo.add("mid_paint", [B, A, top], -nn / np.linalg.norm(nn), None, rgba(sh[:3] * .55, .7), [[0, 1, 2]]); geo.quad("mid_paint", (*A[:2], T - .3), (*B[:2], T - .3), B, A, sh)
         else:
             q = np.linspace(-1, 1, n + 1)
             for x0, x1 in zip(q, q[1:]):
                 for y0, y1 in zip(q, q[1:]):
-                    P4 = [K(x, y, f(x, y)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]; e = rgba(k * (.93 + .1 * s.rng.random()) if n > 1 else k); uv = [(x0 * w / 2, y0 * d / 2), (x1 * w / 2, y0 * d / 2), (x1 * w / 2, y1 * d / 2), (x0 * w / 2, y1 * d / 2)]; geo.quad(m, *P4, e, uv); geo.quad(m, *[(p[0], p[1], p[2] - .03) for p in P4[::-1]], rgba(k * .5, .6), uv[::-1])
+                    P4 = [K(x, y, f(x, y)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]; e = rgba(k * (.93 + .1 * rng.random()) if n > 1 else k); uv = [(x0 * w / 2, y0 * d / 2), (x1 * w / 2, y0 * d / 2), (x1 * w / 2, y1 * d / 2), (x0 * w / 2, y1 * d / 2)]; geo.quad(m, *P4, e, uv); geo.quad(m, *[(p[0], p[1], p[2] - .03) for p in P4[::-1]], rgba(k * .5, .6), uv[::-1])
         s.px.quad("mid_paint", *[K(x, y, T) for x, y in C], rgba(lin(col))); s.px.quad("mid_paint", *[K(x, y, T - .03) for x, y in C[::-1]], rgba(lin(col) * .5))
-        for x, y in C: p = K(x * .96, y * .96, 0); g0 = float(gm.top_z(p[0], p[1])) - .3 if z is None else g; geo.box((p[0], p[1], g0), (.08, .08, f(x, y) - .04 - g0), "mid_paint", rgba(GREY * .8, .85), rot, "xXyY")
+        for x, y in C:
+            p = K(x * .96, y * .96, 0); g0 = foot(p[0], p[1]) if z is None else g
+            if f(x, y) - .04 - g0 > .1: geo.box((p[0], p[1], g0), (.08, .08, f(x, y) - .04 - g0), "mid_paint", rgba(GREY * .8, .85), rot, "xXyY")
 
     # ------------------------------------------------------------ whole houses
     def axis(s, bearing=None):
@@ -348,6 +428,7 @@ class House:
         s.ridge_u, s.ridge_c = u, c; return Roof(pl)
 
     def prepare(s):
+        if s.r.get("pipes"): s.zt -= .6; s.par = .3                      # balustrade instead of a high parapet
         s.axis(); m = s.b["roof_mat"]; c = ROOFS.get(m, "#d8d4ca"); s.tile = s.r.get("tile") or ROOF.get(s.id) or (str(s.rng.choice(TILES)) if m == "roof_tile_red" else c); s.roof = s.r.get("roof") or ROOF.get(s.id) or c; s.rmat = s.r.get("rmat") or ("mid_sheet" if sheet(m) else "mid_bitumen" if m == "roof_bitumen" else "mid_concrete" if m == "concrete_light" else "mid_membrane"); return s
 
     def side(s, bearing):
@@ -361,15 +442,25 @@ class House:
     def villa(s, w, h):
         b, r, rng = s.b, s.r, s.rng; form = r.get("form", b["roof"]); n = r.get("storeys", b["storeys"]); floor0 = s.g + r.get("floor", .15); tiled = form in ("gable", "hip") and "ridge" in b
         if not tiled: return s.villa_flat(w, h, n, floor0)
-        top = s.zt; hs = (top - floor0) / n; floors = [floor0 + hs * k for k in range(n)]; split = None; s.roofing = R = s.planes(form); verge = r.get("verge", "over" if form == "hip" or rng.random() < .75 else "parapet"); cols = [s.tile]; rgb = None
+        top = s.zt; hs = (top - floor0) / n; floors = [floor0 + hs * k for k in range(n)]; split = None; verge = r.get("verge", "over" if form == "hip" or rng.random() < .75 else "parapet")
+        if verge == "over":                                              # the surveyed outline is that of the roof: the walls stand further in
+            q = polys(s.P.buffer(-r.get("over", .4), join_style="mitre")); s.P = max(q, key=lambda k: k.area) if q else s.P; s.ring = ring(s.P.exterior)
+        low = []; step = None
+        if "terrace" in r:                                               # ground floor that stands out towards a bearing, with a terrace and a balustrade on it
+            tr = r["terrace"]; lo, hi, o, k = s.cut(s.P, tr["to"], tr["part"]); step = (o, k, s.g + tr["h"]); s.flat(lo, step[2], .1, "mid_slabs", tr.get("col", "#b3a690"), patches=False); low = [W for W in s.shell(lo, step[2]) if W.n @ k > -.99 or abs((W.a - o) @ k) > .02]; s.P = hi; s.ring = ring(hi.exterior)
+            for W in low: s.balusters(W, step[2])
+        s.roofing = R = s.planes(form); cols = [s.tile]; rgb = None
         if "halves" in r:                                                # (bearing, tiles there, tiles of the other half, wall there, wall of the other half)
             k = r["halves"]; v = s.side(k[0]); u = s.ridge_u * (1 if s.ridge_u @ v > 0 else -1); split = (s.ridge_c + u * r.get("split_at", 0.0), u); cols = [k[1], k[2]]; rgb = [tint(c, s.wmat) * (1 - .1 * s.wear) for c in k[3:5]] if len(k) > 4 else None
         s.tiled(s.P, R, verge, over=r.get("over", .4 if verge == "over" else .22), split=split, cols=cols); up = .28
         def tops(p, q): pr = R.profile(p, q); g = up if verge == "parapet" and (len(pr) > 2 or abs(pr[0][1] - pr[-1][1]) > .03 * np.hypot(*(q - p))) else -.06; return [(a, z + g) for a, z in pr]
         walls = s.shell(s.P, None, tops, split=split, rgb=rgb)
         if verge == "parapet": s.gable_caps(walls, R)
-        for W in walls: W.taken = []
-        s.dress(walls, floors, hs, w, h); s.finish(walls, .62)
+        if step:
+            for W in walls:
+                if W.n @ step[1] > .99: W.g = np.full(len(W.g), step[2]); W.base = step[2] - .1
+        for W in walls + low: W.taken = []
+        s.dress(walls + low, floors, hs, w, h); s.finish(walls + low, .62)
 
     def villa_flat(s, w, h, n, floor0):
         """flat roofs; recipe step = dict(to = bearing, part = share, h = parapet above the ground, n = storeys) lowers one side of the house"""
@@ -381,18 +472,26 @@ class House:
                 if c and q.n @ c[1] > .99 and abs((q.a - c[0]) @ c[1]) < .02:
                     if c[2] is None: W.remove(q)                         # the lower part leans against the higher one
                     else: q.g = np.full(len(q.g), c[2]); q.base = c[2] - .1
-            for q in W: q.taken = []
+            for q in W:
+                q.taken = []; (s.balusters(q, zt, .65) if r.get("pipes") and i == 0 else None)
+                if "band" in r and i == 0: q.quad(s.geo, "mid_paint", 0, q.L, zt - r["band"][0], zt - .06, .03, rgba(lin(r["band"][1]), .95)); q.taken.append((0, q.L, zt - r["band"][0], zt))
             if i == 0 and r.get("hood", False):
                 q = np.array(P.centroid.coords[0]) + s.u * rng.uniform(-.2, .2) * math.sqrt(P.area)
                 if all(np.hypot(*(q - p)) > 2.6 for p in busy) and I.contains(Point(q).buffer(1.9)): s.hood(q, (2.5, 3.0), z); busy.append(q)
-            if i == 0: s.blocks(I, z, busy); (s.skirt(*r["skirt"]) if "skirt" in r else None)
+            if i == 0: busy += s.taken(); s.blocks(I, z, busy); (s.skirt(*r["skirt"]) if "skirt" in r else None)
             if i == 0 or not r.get("clean"): s.clutter(I, z, r.get("acs") if i == 0 else 0, busy)
             s.dress(W, [floor0 + hs * k for k in range(m)], hs, w, h, main=i == 0); walls += W
         s.finish(walls, .92)
 
+    def bays(s, walls, z0, hs):
+        """closed balconies of the recipe: wall = bearing, t = place along the wall 0..1, w, d, floors = (first, number)"""
+        for q in s.r.get("bays", ()):
+            W = s.wall_to(walls, q["wall"])
+            if W is not None: f, m = q.get("floors", (1, 2)); w = min(q["w"], W.L); s.bay(W, float(np.clip(q["t"] * W.L, w / 2, W.L - w / 2)), w, q["d"], z0 + hs * f - .15, z0 + hs * (f + m) - .15, q["col"], m)
+
     def dress(s, walls, floors, hs, w, h, main=True):
         """doors, balconies, windows and wall units of a villa"""
-        r, rng = s.r, s.rng; big = [W for W in walls if W.L > 3.2 and s.free(W, W.L / 2, floors[0] + 1)]
+        (s.bays(walls, floors[0], hs) if main else None); r, rng = s.r, s.rng; big = [W for W in walls if W.L > 3.2 and s.free(W, W.L / 2, floors[0] + 1)]
         if not big: return
         seen = sorted(big, key=lambda W: -(s.facing(W.n, W.mid) + .04 * W.L)); D = r.get("door", 1)
         if D and main:
@@ -438,7 +537,7 @@ class House:
             back = min(walls, key=lambda W: s.facing(W.n, W.mid) - .05 * W.L); s.finish([back] if rng.random() < .6 else [], .6); r0 = ring(s.P.buffer(-.12, join_style="mitre").exterior) if polys(s.P.buffer(-.12)) else s.ring
             for a, c in zip(r0, np.roll(r0, -1, 0)):
                 L = np.hypot(*(c - a)); n = max(1, int(L / 3.2))
-                for i in range(n): p = a + (c - a) * i / n; g = float(gm.top_z(*p)) - .3; s.geo.box((*p, g), (.09, .09, float(R.z(*p)) - th - g), "mid_paint", rgba(GREY * .9, .85), s.ang, "xXyY"); 
+                for i in range(n): p = a + (c - a) * i / n; g = foot(*p); s.geo.box((*p, g), (.09, .09, float(R.z(*p)) - th - g), "mid_paint", rgba(GREY * .9, .85), s.ang, "xXyY"); 
                 za, zc = float(R.z(*a)) - th, float(R.z(*c)) - th; s.geo.bar((*a, za - .06), (*c, zc - .06), .06, .12, "mid_paint", rgba(GREY * .8, .7))
             return
         W = max(walls, key=lambda W: s.facing(W.n, W.mid) * 3 + .1 * min(W.L, 8)); z = float(W.gz(W.L / 2)) + .05; h = min(2.3 if A > 25 else 2.0, float(W.tz(W.L / 2)) - z - .25)
@@ -468,4 +567,4 @@ class House:
         s.px.face("mid_sheet", P, zt, c); s.px.face("mid_sheet", P, zt - .05, rgba(c[:3] * .6), up=False); I = P.buffer(-.15, join_style="mitre"); r0 = ring(max(polys(I), key=lambda k: k.area).exterior) if polys(I) else s.ring
         for a, e in zip(r0, np.roll(r0, -1, 0)):
             L = np.hypot(*(e - a)); n = max(1, round(L / 2.8)); s.geo.bar((*a, zt - .14), (*e, zt - .14), .08, .16, "mid_paint", c)
-            for i in range(n): p = a + (e - a) * i / n; g = float(gm.top_z(*p)) - .3; s.geo.box((*p, g), (.12, .12, zt - .1 - g), "mid_paint", rgba(c[:3] * .95, .85), s.ang, "xXyY")
+            for i in range(n): p = a + (e - a) * i / n; g = foot(*p); s.geo.box((*p, g), (.12, .12, zt - .1 - g), "mid_paint", rgba(c[:3] * .95, .85), s.ang, "xXyY")

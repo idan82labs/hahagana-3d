@@ -55,6 +55,17 @@ def hatch(a, r, z0, z1, m, ang=62, face=0.0, r1=None):
         with a.at((0, lerp(r, r1, .5) + .0045, zl), rx=-90): a.cyl((0, 0, 0), .011, .004, "street_galv", seg=10, ch=.001, caps=(False, True)); a.flat(circle(.0055, 3), "street_cable", .0044)
 
 
+def optics(a, W, L, nx, ny, m="street_led", z=0.0, h=.003, dim=.40, c=(0, 0)):
+    """LED module seen through its cover: one small raised optic per LED (local xy plane, looking to +z). The pattern is in the vertex colours and in the relief, so it shows by day; at night the whole face glows"""
+    x, y = (np.linspace(-q / 2, q / 2, 2 * n + 1) + o for q, n, o in ((W, nx, c[0]), (L, ny, c[1]))); i, j = np.meshgrid(np.arange(len(x)), np.arange(len(y)), indexing="ij"); on = (i % 2 == 1) & (j % 2 == 1); P = np.stack([x[i], y[j], z + h * on], 2); P = P.reshape(-1, 3); k = len(y)
+    F, T = [], []
+    for u in range(1, len(x), 2):
+        for v in range(1, len(y), 2):
+            q = [(u + p) * k + v + r for p, r in ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0))]; o = u * k + v
+            for e in range(8): F.append((o, q[e], q[(e + 1) % 8])); T += [1.0, dim, dim]
+    a.add(P, F, m, P[:, :2], angle=180, weight="angle", tint=np.array(T)[:, None] * np.ones(3))
+
+
 def pocket_text_ok(): return Path(FONT).exists()
 
 

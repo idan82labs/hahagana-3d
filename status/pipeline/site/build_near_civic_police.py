@@ -140,10 +140,12 @@ def plain_ring(p, mat, ring, z0, z1, tint=(1, 1, 1)):
 
 
 def yard():
-    p = K.part(f"site/{ID}/yard"); R = rng(ID, "yard")
+    p = K.part(f"site/{ID}/yard"); R = rng(ID, "yard"); P_ = [tuple(v) for v in B["poly"]]; X = Loc(P_[1], P_[2]); off = np.array(X(-.3, 0)) - np.array(X(0, 0))
+    q = [tuple(X(*v)) for v in ((18.0, 2.35), (19.75, 2.35), (19.8, 4.1), (18.05, 4.1))]; flat_canopy(p, q, max(gm.top_z(*v) for v in q), 2.15, "civ_membrane_light", post="civ_white")   # light awning beside the fence (2026 aerial photo)
     for q in B["free"]:
         k = q["kind"]
-        if k == "shed": r = [en2b(*v) for v in q["ridge"]]; d = (r[1][0] - r[0][0], r[1][1] - r[0][1]); gable_shed(p, q["poly"], q["z"], q["h"] - .45, .45, d, "roof_sheet" if "corrugated" in q["mat"] else "alu_silver", "corrugated_grey", door=2); pbox(ID, q["poly"], q["z"] - .3, q["z"] + q["h"] - .2, "corrugated_grey", "corrugated_grey")
+        if k == "shed" and q["mat"] == "alu_silver": q = {**q, "poly": [tuple(np.array(v) + off) for v in q["poly"]]}   # stands beside the fence, not in it
+        if k == "shed": r = np.array(q["ridge"][1]) - np.array(q["ridge"][0]); d = (-r[1], r[0]) if q["mat"] == "alu_silver" else r; gable_shed(p, q["poly"], q["z"], q["h"] - .45, .45, d, "roof_sheet" if "corrugated" in q["mat"] else "alu_silver", "corrugated_grey", door=2); pbox(ID, q["poly"], q["z"] - .3, q["z"] + q["h"] - .2, "corrugated_grey", "corrugated_grey")
         elif k == "canopy": flat_canopy(p, q["poly"], q["z"], q["h"], "corrugated_grey", edge="roof_sheet")
         elif k == "pergola": pergola(p, q["poly"], q["z"], q["h"])
         elif k == "box": box_on(p, "civ_white", *q["p"], feet(*q["p"]), (q["size"][0], q["size"][1], q["size"][2] + .3), q["rot"], .01)

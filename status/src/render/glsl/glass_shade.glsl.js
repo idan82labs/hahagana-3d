@@ -104,7 +104,7 @@ float span(float x, float a, float b, float w) { return clamp((x - a) / w + .5, 
 /** roller screen or curtain behind the glass. d = view ray in the pane frame (z = into the room), E = daylight behind the glass (klx). rgb radiance, a cover. From the room (inside 1) they are drawn up: nobody wants the view blocked */
 vec4 blind(vec2 p, vec2 s, vec3 d, float gap, float fp, vec3 E, float inside) {
   float D = mix(.115, .02, inside), w = max(fp, .0015), tone = vBl.z, cover, k = 1.; vec2 q = p + d.xy / d.z * D; if (gap * d.z < D) return vec4(0.);     // window frames in front of it stay visible
-  vec3 room = vGc.w * vec3(.35, .305, .24) + .1 * E, front = mix(E * .8, room, inside), back = mix(room, E * .8, inside);                              // light on the side of the eye and on the other one
+  vec3 room = vGc.w * vec3(.29, .18, .11) + .1 * E, front = mix(E * .8, room, inside), back = mix(room, E * .8, inside);                              // light on the side of the eye and on the other one
   vec3 col = mix(vec3(.80, .78, .74), vec3(.56, .57, .58), step(.5, fract(tone * 7.3))) * (.28 + .62 * tone), thin = mix(.07, .22, tone) * vec3(1., .94, .83);
   if (vBl.y < .5) { // roller screen: weave, guide gap left and right, bottom bar
     float y0 = s.y * (1. - mix(vBl.x, min(vBl.x, .22), inside)); cover = span(q.x, .022, s.x - .022, w) * span(q.y, y0, 99., w); float bar = span(q.y, y0, y0 + .028, w); k = mix(.94 + .06 * sin(q.y * 7. + vBl.w * 6.), .55, bar);
@@ -147,11 +147,12 @@ void main() {
 
   // ---- daylight on the pane, for everything that scatters: dust, blinds, shadow boxes
   vec3 E = skyIrradiance(s.ng) * .92; float ns = dot(s.ng, uSunDir); if (ns > 0. && vInside < .5) E += uSunE * ns * sunTap(vW + s.ng * .03 + uSunDir * .05);
+  float cover = 0.; // how much of the view is hidden by something that belongs to the pane
   if (kind == 1 && s.side > 0.) { // spandrel: the light on the panel behind came through the same glass; without geometry behind it a 7 cm deep box is drawn
     if (gap * d.z < .6) far *= vGc.rgb * .95;
-    else { vec2 q = s.p + d.xy / d.z * .07, a = min(q, S - q); float e = min(a.x, a.y), k = e < 0. ? .35 : smoothstep(-.02, .16, S.y - q.y) * (.75 + .25 * smoothstep(0., .1, a.x)); near = vec3(.030, .052, .085) * INV_PI * E * vGc.rgb * k; far = vec3(0.); }
+    else { vec2 q = s.p + d.xy / d.z * .07, a = min(q, S - q); float e = min(a.x, a.y), k = e < 0. ? .35 : smoothstep(-.02, .16, S.y - q.y) * (.75 + .25 * smoothstep(0., .1, a.x)); near = vec3(.030, .052, .085) * INV_PI * E * vGc.rgb * k; far = vec3(0.); cover = 1.; }
   }
-  if (vBl.x > 0. && kind == 0) { vec4 b = blind(s.p, S, d, gap, s.fp, E * vGc.rgb, step(s.side, 0.)); near = mix(near, b.rgb, b.a); far *= 1. - b.a; }
+  if (vBl.x > 0. && kind == 0) { vec4 b = blind(s.p, S, d, gap, s.fp, E * vGc.rgb, step(s.side, 0.)); near = mix(near, b.rgb, b.a); far *= 1. - b.a; cover = b.a; }
 
   // ---- markings, cut edges
   float mark = kind == 4 && vGd.w > .5 && S.x > 0. ? manifest(s.p, vGd.w, s.fp) : 0.; mark = max(mark, vPb.w);
@@ -167,13 +168,15 @@ void main() {
     if (k > .01) { vec3 halo = textureLod(uSceneTex, scr, min(4., uSceneMips)).rgb; thr += k * .055 * (halo + L); mir *= 1. - .10 * k; far *= 1. - .10 * k; } }
 #endif
   vec3 c = mir + thr; if (s.dist > 20.) c = applyAerial(c, vW); vec3 thro = T * far;
-  // ---- two pictures move over each other here, the resolve can follow only one: the one with more contrast around this pixel. A smooth sky may slide over the lamps of a room, lamps dragged along with the sky leave a comb behind
-  float cT = .05 * luma(thro), cM = .05 * luma(mir), a = 1.;
+  // ---- two pictures slide over each other here, the history can follow only one. Following one drags the other along by v pixels: look up what would arrive here and take the smaller error (a smooth sky may slide over the lamps of a room, not the other way round)
+  float cT = .05 * luma(thro), cM = .05 * luma(mir), dM = min(s.dist + hit, 6e4), dT = bg.a * toWorld; if (cover > .5) { cT = .3 * luma(thr); dT = s.dist + .1; }
 #if QUALITY > 0
-  float lod = max(log2(uResolution.y * .012), 1.); cT += luma(T * abs(textureLod(uSceneTex, scr, lod).rgb - bg.rgb));
-  if (uGlassPar.x > 0.) { int k = int(exp2(lod)); ivec2 e = ivec2(k + (uGlassPar.x < .75 ? (px.x + px.y + uFrame) & 1 : 0), k); vec4 g = traced(px + e), h = traced(px - e); cM += luma(R * max(g.a > 0. ? abs(g.rgb - L) : vec3(0.), h.a > 0. ? abs(h.rgb - L) : vec3(0.))); }
+  vec4 pa = uPrevViewProj * vec4(s.rd, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pm = pa * dM + pb, pt = pa * dT + pb; vec2 v = (pm.xy / pm.w - pt.xy / pt.w) * .5 * uResolution;
+  if (dot(v, v) > .04) {
+    if (cover <= .5) cT += luma(T * abs(textureLod(uSceneTex, scr + v / uResolution, 1.).rgb - bg.rgb));
+    if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + uFrame) & 1; vec4 g = traced(q); if (g.a > 0.) cM += luma(R * abs(g.rgb - L)); } }
 #endif
-  if (cM > cT) a = 1. + min(s.dist + hit, 6e4);
+  float a = cM > cT ? 1. + dM : cover > .5 ? 1. + dT : 1.;
   o = vec4(min(c + thro, vec3(6e4)), a);
   if (uGlassPar.w > .5) { int k = int(uGlassPar.w + .5); o.rgb = k == 1 ? mir : k == 2 ? thro + thr : k == 3 ? (s.n * .5 + .5) / max(uExposure, 1e-6) * .5 : k == 4 ? R / max(uExposure, 1e-6) * .5 : vec3(abs(s.sl.xy) * 200., 0.) / max(uExposure, 1e-6) * .5; }
 }`;

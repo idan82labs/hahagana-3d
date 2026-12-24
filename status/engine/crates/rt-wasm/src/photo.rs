@@ -13,10 +13,10 @@ use rt_core::light::Lights;
 use rt_core::material::{Lamps, MaterialTable};
 use rt_core::math::*;
 use rt_core::sampler::Sampler;
-use rt_core::scene::{BuildOptions, Instance, Mesh, Scene, SceneBuilder, Vertex};
+use rt_core::scene::{BuildOptions, Instance, Look, Mesh, Scene, SceneBuilder, Vertex};
 use rt_core::sky::{solar, Env, EnvOptions, Sun};
 use rt_core::testscene::{self, RaySets};
-use rt_core::texture::{Image, Map, TextureLoader};
+use rt_core::texture::{Image, Map, Texture, TextureLoader};
 use rt_core::tonemap;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -225,13 +225,14 @@ impl Tracer {
             self.builder.push(Instance { mesh, xf, variant: i[12] as u8, office: i[13] as u16 });
         }
     }
-    /// Builds the hierarchies. Cut-out textures must be there already, the others may follow with `add_texture` and `textures_done`
-    pub fn make(&mut self) {
+    /// Builds the hierarchies. Cut-out textures must be there already, the others may follow with `add_texture` and `textures_done`.
+    /// `merge`: things that stand in the scene once become one mesh; that takes about twice the memory while it is built
+    pub fn make(&mut self, merge: bool) {
         let mut b = std::mem::take(&mut self.builder);
         let used = b.used_materials();
         let cut: Vec<bool> = b.materials.list.iter().zip(&used).map(|(m, &u)| u && m.alpha_test > 0.0).collect();
         b.materials.load_textures(&self.textures, |i| cut[i]);
-        self.scene = Some(b.build(BuildOptions::default()));
+        self.scene = Some(b.build(BuildOptions { merge, ..Default::default() }));
     }
     /// Hands the textures that arrived since `make` to the materials
     pub fn textures_done(&mut self) {
@@ -240,6 +241,15 @@ impl Tracer {
             s.materials.load_textures(&self.textures, |i| open[i]);
         }
         self.textures = Handed::default();
+    }
+    /// The additions of the app's shader (`Look`): `noise` = macroNoise(n, n) of src/render/mat_textures.js, `wet` 0..1; plants take their tint from the instance's variant
+    pub fn set_look(&mut self, n: usize, noise: &[u8], wet: f32) -> Res<()> {
+        let px: Vec<[u8; 4]> = noise.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+        let noise = Texture::new(vec![Image { w: n, h: n, px }], Map::Arh).ok_or_else(|| err("wrong number of pixels"))?;
+        if let Some(s) = &mut self.scene {
+            s.look = Some(Look { noise, wet });
+        }
+        Ok(())
     }
     /// Sky, clouds and skyline as one picture (see `Far`), its scale, and the sun: direction towards it and illuminance in kilolux (0 = none)
     pub fn set_sky(&mut self, w: usize, h: usize, px: &[u32], scale: f32, sun_dir: &[f32], sun_e: &[f32]) -> Res<()> {
@@ -398,7 +408,7 @@ impl Tracer {
     }
     /// Hierarchies, light tree and sky for a local clock time in hours. Consumes everything added so far.
     pub fn build(&mut self, hours: f64) {
-        self.make();
+        self.make(true);
         self.textures_done();
         self.set_time(hours);
     }
@@ -418,9 +428,10 @@ impl Tracer {
         self.film = Film::new(self.cam.width as usize, self.cam.height as usize);
         Ok(())
     }
-    /// `clamp`: firefly limit in kilonits, 0 = off
-    pub fn set_quality(&mut self, bounces: u32, clamp: f32) {
-        self.options = Options { max_bounces: bounces, clamp, ..Default::default() };
+    /// `clamp`: limit in kilonits for light that arrives after a bounce (fireflies), 0 = off; what the camera sees directly is never limited.
+    /// `roulette`: bounces after which dark paths may end early (0 = as usual)
+    pub fn set_quality(&mut self, bounces: u32, clamp: f32, roulette: u32) {
+        self.options = Options { max_bounces: bounces, clamp, rr_start: if roulette > 0 { roulette } else { Options::default().rr_start }, ..Default::default() };
     }
 
     // ----------------------------------------------------------------------------------------- whole image in this instance
@@ -527,7 +538,7 @@ mod tests {
         let tris: Vec<u32> = m.tris.iter().flatten().copied().collect();
         let k = t.add_mesh(bytemuck::cast_slice(&m.verts), &tris, &m.mat, &[]).ok().unwrap();
         t.add_instances(k, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-        t.make();
+        t.make(false);
         t.textures_done();
         t.set_sky(w, h, &px, 1.0, &[0.0, 1.0, 0.0], &[0.0; 3]).ok().unwrap();
         t.set_lamps(&[1.0; 8], &[]).ok().unwrap();

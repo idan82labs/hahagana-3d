@@ -1,56 +1,62 @@
 [
  {
-  "item": "outdoor furniture models",
-  "what_is_missing": "No furniture schedule; brochure p4, p5, p9 and p14 show the pieces only as small, partly hidden renders without makers or dimensions",
-  "what_we_assumed": "Own designs in the style of the renders (slatted cafe chair, twin-post wood table, wound cord lounge chair, teak and cord dining set). Overall sizes follow the seed catalogue, all other dimensions follow common products",
-  "confidence": 0.6
+   "item": "outdoor furniture models",
+   "what_is_missing": "No furniture schedule; brochure p4, p5, p9 and p14 show the pieces only as small, partly hidden renders without makers or dimensions",
+   "what_we_assumed": "Own designs in the style of the renders (slatted cafe chair, twin-post wood table, wound cord lounge chair, teak and cord dining set). Overall sizes follow the seed catalogue, all other dimensions follow common products",
+   "confidence": 0.6
  },
  {
-  "item": "roof_sofa, roof_bar, basin_clinic, dental_chair: height",
-  "what_is_missing": "The seed sizes give one height without saying what it refers to",
-  "what_we_assumed": "The seed height is kept for the body, loose or slender parts stand above it: sofa cushions 0.84 (seed 0.72), bar beer tower 1.47 (counter 1.10), basin tap 1.12 (rim 0.86; seed 0.95), dental light 1.74 (seed 1.40)",
-  "confidence": 0.7
+   "item": "roof_sofa, roof_bar, basin_clinic, dental_chair: height",
+   "what_is_missing": "The seed sizes give one height without saying what it refers to",
+   "what_we_assumed": "The seed height is kept for the body, loose or slender parts stand above it: sofa cushions 0.84 (seed 0.72), bar beer tower 1.47 (counter 1.10), basin tap 1.12 (rim 0.86; seed 0.95), dental light 1.74 (seed 1.40)",
+   "confidence": 0.7
  },
  {
-  "item": "parasols",
-  "what_is_missing": "Size, rib count and base are not legible in the brochure",
-  "what_we_assumed": "White: eight panels, 2.76 m over the corners, wooden pole, vent cap, steel base (p5). Coral: valance, white aluminium pole with crank, cross base with four pavers (p9). Lowest edge above 2.0 m so that people can walk under it. The cloth is opaque: the renderer lets light through leaves only, so the undersides look darker than on p5",
-  "confidence": 0.5
+   "item": "parasols",
+   "what_is_missing": "Size, rib count and base are not legible in the brochure",
+   "what_we_assumed": "White: eight panels, 2.76 m over the corners, wooden pole, vent cap, steel base (p5). Coral: valance, white aluminium pole with crank, cross base with four pavers (p9). Lowest edge above 2.0 m so that people can walk under it. The cloth is opaque: the renderer lets light through leaves only, so the undersides look darker than on p5",
+   "confidence": 0.5
  },
  {
-  "item": "planters",
-  "what_is_missing": "Planter make and the source of the glowing line at the foot on p4 are unknown",
-  "what_we_assumed": "Concrete-look box on a recessed dark plinth with a warm LED strip in a 52 mm shadow gap. The planters contain mulch only; planting belongs on the soil anchors z = 0.75 (square) and z = 0.65 (long)",
-  "confidence": 0.6
+   "item": "planters",
+   "what_is_missing": "Planter make and the source of the glowing line at the foot on p4 are unknown",
+   "what_we_assumed": "Concrete-look box on a recessed dark plinth with a warm LED strip in a 52 mm shadow gap. The planters contain mulch only; planting belongs on the soil anchors z = 0.75 (square) and z = 0.65 (long)",
+   "confidence": 0.6
  },
  {
-  "item": "roof_bar",
-  "what_is_missing": "The brochure shows no working side",
-  "what_we_assumed": "Teak slats and stone counter for guests at +y; sink, ice well, glass-door fridge, open shelves and drawers for staff at -y are assumed",
-  "confidence": 0.4
+   "item": "roof_bar",
+   "what_is_missing": "The brochure shows no working side",
+   "what_we_assumed": "Teak slats and stone counter for guests at +y; sink, ice well, glass-door fridge, open shelves and drawers for staff at -y are assumed",
+   "confidence": 0.4
  },
  {
-  "item": "clinic group",
-  "what_is_missing": "The building has no fitted clinic in the brochure, only the use is offered",
-  "what_we_assumed": "Generic equipment with usual sizes: couch 0.65 x 1.90 x 0.62 (lying surface) with paper roll, five-drawer trolley, glass-door cabinet, gooseneck examination lamp, three-seat bench, column scale",
-  "confidence": 0.6
+   "item": "clinic group",
+   "what_is_missing": "The building has no fitted clinic in the brochure, only the use is offered",
+   "what_we_assumed": "Generic equipment with usual sizes: couch 0.65 x 1.90 x 0.62 (lying surface) with paper roll, five-drawer trolley, glass-door cabinet, gooseneck examination lamp, three-seat bench, column scale",
+   "confidence": 0.6
  },
  {
-  "item": "dental_chair",
-  "what_is_missing": "No dental fit-out drawing",
-  "what_we_assumed": "Right-handed standard layout: dentist at the patient's right (+x), water unit, bowl and suction at the left (-x), over-the-patient table. Head end at -y. A second unit for left-handed work is not included",
-  "confidence": 0.6
+   "item": "dental_chair",
+   "what_is_missing": "No dental fit-out drawing",
+   "what_we_assumed": "Right-handed standard layout: dentist at the patient's right (+x), water unit, bowl and suction at the left (-x), over-the-patient table. Head end at -y. A second unit for left-handed work is not included",
+   "confidence": 0.6
  },
  {
-  "item": "fabric_outdoor, fabric_outdoor_dark",
-  "what_is_missing": "Texture of the roof cushions",
-  "what_we_assumed": "fabric_melange until the exterior team delivers `canvas`; furniture_outdoor_materials.py switches by itself when run again",
-  "confidence": 0.7
+   "item": "cafe_table_wood: wood tone",
+   "what_is_missing": "The wood species is not named; p14 shows a golden brown top under warm light",
+   "what_we_assumed": "Oiled oak, mean colour estimated from the render with the white cup on the table as reference (wood_oak_oiled, not changed by palettes)",
+   "confidence": 0.6
  },
  {
-  "item": "vinyl_medical in palettes",
-  "what_is_missing": "The palettes know the accent slot as wall paint only",
-  "what_we_assumed": "vinyl_medical keeps slot accent; four matching vinyl ids exist (vinyl_medical_petrol, _graphite, _clay, _olive). The renderer already supports by_id, the entries in palettes.json are still missing: until then a palette turns the upholstery into wall paint",
-  "confidence": 0.5
+   "item": "fabric_outdoor, fabric_outdoor_dark",
+   "what_is_missing": "Fabric and colour of the roof cushions are not specified",
+   "what_we_assumed": "Woven outdoor cloth (texture set canvas) in the light beige of p4, taupe for the two loose cushions of the sofa",
+   "confidence": 0.7
+ },
+ {
+   "item": "vinyl_medical",
+   "what_is_missing": "No colours for clinic upholstery",
+   "what_we_assumed": "Grey petrol vinyl on slot accent; palettes.json maps it by id to a matching vinyl per palette (petrol, graphite, clay, olive)",
+   "confidence": 0.6
  }
 ]

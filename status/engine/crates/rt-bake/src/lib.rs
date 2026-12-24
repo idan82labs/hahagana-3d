@@ -9,3 +9,5 @@ pub mod images;
 pub mod kernels;
 pub mod project;
 pub mod render;
+pub mod shine;
+pub mod view;

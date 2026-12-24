@@ -1,0 +1,38 @@
+[
+ {
+  "item": "Surveyed trees",
+  "what_is_missing": "Portraits of the individual trees around the plot",
+  "what_we_assumed": "Generic, botanically typical trees in one or two shapes per species; the survey (data/site/objects.json) gives place, height and crown, the asset is scaled to them",
+  "confidence": 0.75
+ },
+ {
+  "item": "Species near the plot",
+  "what_is_missing": "No tree list of the municipality; species read from street panoramas and the ortho photo",
+  "what_we_assumed": "ficus = Ficus microcarpa/benjamina, eucalyptus = Eucalyptus camaldulensis, broad cypress = old Cupressus sempervirens, street_young = young broad-leaved street tree",
+  "confidence": 0.7
+ },
+ {
+  "item": "Blossom tree of the roof terrace (brochure p4, p5)",
+  "what_is_missing": "The brochure does not name the species",
+  "what_we_assumed": "Judas tree (Cercis siliquastrum) in full flower with a few young leaves, 3.7 m",
+  "confidence": 0.6
+ },
+ {
+  "item": "Season",
+  "what_is_missing": "One look per species only",
+  "what_we_assumed": "Summer foliage for all trees, jacaranda without flowers; only the roof tree is in blossom",
+  "confidence": 0.8
+ },
+ {
+  "item": "Bark",
+  "what_is_missing": "No CC0 scans of exactly these species",
+  "what_we_assumed": "Closest scans, tinted: willow for olive, pine, carob, cypress and the blossom tree; cherry for ficus, jacaranda and the young street tree; sycamore for eucalyptus; one palm trunk for all palms",
+  "confidence": 0.7
+ },
+ {
+  "item": "Distance version (<id>_far.glb)",
+  "what_is_missing": "The instancer draws at most three levels of detail per asset",
+  "what_we_assumed": "Own file per tree with at most 16 triangles, for trees that always stand more than about 100 m from the camera; not used by any list yet",
+  "confidence": 0.8
+ }
+]

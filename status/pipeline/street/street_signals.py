@@ -15,7 +15,7 @@ ARROW = {"left": 90, "right": -90, "ahead": 0}
 def lens(a, z, on, sym=None, r=.100, k=.0):
     """one signal lens in the local frame of the head face (x right, y up, z out): domed, with a symbol cut out of a black mask"""
     s = a.q(20, 10, 6); m = f"signal_{on[0]}" + ("" if on[1] else "_off")
-    if a.L == 2: a.flat(circle(r, s, (0, k)), m, z); return
+    if a.L == 2: a.flat(circle(r * (.45 if sym and on[1] else .88), s, (0, k)), m, z); return            # as much light as the lens shows under its visor
     if sym is None or not on[1] or a.L == 1 and False:
         a.lathe([(r, 0), (r * .72, .010), (r * .38, .017), (0, .019)] if a.L == 0 else [(r, 0), (r * .55, .012), (0, .016)], m, seg=s, c=(0, k, z), angle=80); return
     with a.at((0, k, z)):
@@ -43,7 +43,7 @@ def visor(a, z, k, r=.108, L=.205, m=BK):
     if a.L == 2:
         # three flat plates: roof and cheeks
         for x0, y0, x1, y1 in ((-r, k - .02, -r * .62, k + r * .86), (-r * .62, k + r * .86, r * .62, k + r * .86), (r * .62, k + r * .86, r, k - .02)):
-            l0 = lambda y: L * (.55 + .45 * (y - k + .02) / (r + .02)); a.add([(x0, y0, z), (x1, y1, z), (x1, y1, z + l0(y1)), (x0, y0, z + l0(y0))], [(0, 1, 2, 3), (3, 2, 1, 0)], m)
+            l0 = lambda y: L * (.55 + .45 * (y - k + .02) / (r + .02)); a.add([(x0, y0, z), (x1, y1, z), (x1, y1, z + l0(y1)), (x0, y0, z + l0(y0))], [(0, 1, 2, 3)], m)                     # seen from outside only, enough for a distance at which a visor is five pixels long
         return
     n = a.q(16, 7); t = np.radians(np.linspace(-38, 218, n + 1)); l = L * (.36 + .64 * ((np.sin(t) + .62) / 1.62) ** .8); P = np.array([[(r * cos(q), k + r * sin(q), zz) for zz in (z, z + e)] for q, e in zip(t, l)])
     a.grid(P, m, thick=.003, flip=False, angle=50)
@@ -51,7 +51,7 @@ def visor(a, z, k, r=.108, L=.205, m=BK):
 
 def head(a, state, board=False, sym=None, n=3, W=.31, D=.13, back=.0):
     """signal head in its face frame: centre at (0, 0), back at z = 0. state = burning lens; sym = arrow symbol"""
-    P = .322; H = n * P; names = LENS if n == 3 else ("green", "red"); top = .0
+    P = PITCH; H = n * P; names = LENS if n == 3 else ("green", "red"); top = .0
     if board:
         bw, bh, e = .52, H + .26, .028; o, i = rrect(bw, bh, .07, a.q(4, 2, 0)), rrect(bw - 2 * e, bh - 2 * e, .07 - e, a.q(4, 2, 0))
         a.slab(o, [(0, -.004), (0, 0)], BK, caps=(True, False)); shape(a, [o, i], "street_sign_white"); a.flat(i, BK)
@@ -108,8 +108,8 @@ def arm(a, L):
 def crook(a, L):
     """pole top bent into a half circle: starts straight up from (0, 0, 0), the head hangs at (0, L, 0.05)"""
     R = L * .5; n = a.q(16, 7, 4); t = np.linspace(pi, .12, n + 1); P = np.array([(0, R + R * cos(q), .0 + (R * .82) * sin(q)) for q in t]); P = np.r_[[(0, 0, -.35)], P]
-    a.tube(P, .0555, GV, a.q(16, 8, 4), up=(1, 0, 0), scale=np.linspace(1, .82, len(P)))
-    if a.L == 0: a.lathe([(.0565, -.36), (.0635, -.355), (.0635, -.12), (.0565, -.115)], GV, seg=20)
+    a.tube(P, .0605, GV, a.q(16, 8, 4), up=(1, 0, 0), scale=np.linspace(1, .78, len(P)))
+    if a.L == 0: a.lathe([(.0565, -.36), (.0675, -.355), (.0675, -.12), (.0565, -.115)], GV, seg=20)
 
 
 def arm_mount(a, dz):
@@ -120,12 +120,12 @@ def arm_mount(a, dz):
 
 
 def head_on_arm(a, state, sym=None):
-    dz = -.18; arm_mount(a, dz)
-    with a.face((0, .115, dz), "+y"): head(a, state, True, sym)
+    dz = DZ_ARM; arm_mount(a, dz)
+    with a.face((0, Y_ARM, dz), "+y"): head(a, state, True, sym)
 
 
 def head_on_pole(a, state, sym=None, r=.055, zc=.0):
-    y0 = .150; bracket(a, zc, 3 * .322, y0, r)
+    y0 = Y_POLE; bracket(a, zc, 3 * PITCH, y0, r)
     with a.face((0, y0, zc), "+y"): head(a, state, False, sym)
 
 
@@ -135,12 +135,14 @@ for L in ARMS:
     asset(f"signal_arm_{round(L * 100)}", f"Signal mast arm, {L} m", f"זרוע רמזור, {L} מ'", of="traffic_light", arm=L, part="arm")(lambda a, L=L: arm(a, L))
 for L in CROOKS:
     asset(f"signal_crook_{round(L * 100)}", f"Curved signal pole top, {L} m", f"ראש עמוד רמזור מעוגל, {L} מ'", of="traffic_light", arm=L, part="crook")(lambda a, L=L: crook(a, L))
-for st, he in (("red", "אדום"), ("green", "ירוק")):
-    for sy, sh in ((None, ""), ("left", " חץ שמאלה"), ("ahead", " חץ ישר")):
-        if sy == "ahead" and st == "red": continue
-        k = f"_{sy}" if sy else ""; f = sym_arrow(sy) if sy else None
-        asset(f"signal_head{k}_{st}", f"Signal head on a pole, {st} light{' arrow ' + sy if sy else ''}", f"פנס רמזור על עמוד, אור {he}{sh}", of="traffic_light", part="head", state=st)(lambda a, st=st, f=f: head_on_pole(a, st, f))
-        asset(f"signal_head_arm{k}_{st}", f"Signal head on an arm, {st} light{' arrow ' + sy if sy else ''}", f"פנס רמזור על זרוע, אור {he}{sh}", of="traffic_light", part="head_arm", state=st)(lambda a, st=st, f=f: head_on_arm(a, st, f))
+Y_POLE, Y_ARM, DZ_ARM, PITCH, DOME = .150, .115, -.18, .322, .13 - .003 + .019
+LENSES = lambda y, zc, n=3, pitch=PITCH, r=.100: dict(r=r, **{c: [0, round(y, 4), round(zc + (k - (n - 1) / 2) * pitch, 4)] for k, c in enumerate(LENS if n == 3 else ("green", "red"))})      # centres of the lens surfaces
+for st, he in (("red", "אדום"), ("green", "ירוק"), ("off", "כבוי")):
+    for sy, sh in ((None, ""), ("left", " חץ שמאלה"), ("right", " חץ ימינה"), ("ahead", " חץ ישר")):
+        if sy and st == "off" or sy == "ahead" and st == "red": continue
+        k = f"_{sy}" if sy else ""; f = sym_arrow(sy) if sy else None; on = None if st == "off" else st; t = f"{'all lenses dark' if st == 'off' else st + ' light'}{', arrow ' + sy if sy else ''}"
+        asset(f"signal_head{k}_{st}", f"Signal head on a pole, {t}", f"פנס רמזור על עמוד, {he}{sh}", of="traffic_light", part="head", state=on, sym=sy, lens=LENSES(Y_POLE + DOME, 0))(lambda a, st=on, f=f: head_on_pole(a, st, f))
+        asset(f"signal_head_arm{k}_{st}", f"Signal head on an arm, {t}", f"פנס רמזור על זרוע, {he}{sh}", of="traffic_light", part="head_arm", state=on, sym=sy, lens=LENSES(Y_ARM + DOME, DZ_ARM))(lambda a, st=on, f=f: head_on_arm(a, st, f))
 
 
 @asset("traffic_light", "Traffic signal with mast arm, complete", "רמזור עם זרוע, מכלול שלם", h=5.2, arm=3.5, budget=6500)
@@ -159,7 +161,7 @@ def push_box(a, z, r):
         if a.L == 0:
             a.slab(rrect(.07, .075, .006, 2, (0, .042)), [(0, .052), (.001, .0545)], "street_sign_blue", caps=(False, True)); a.flat(arrow((0, .012), (0, .071), .012, .036, .024), "street_sign_white", .0552)
             a.lathe([(.029, .052), (.029, .060), (.025, .063), (.0235, .058), (.0235, .055)], BK, seg=20, c=(0, -.038, 0)); a.lathe([(.0232, .055), (.0232, .064), (.017, .070), (0, .072)], "street_paint", seg=20, c=(0, -.038, 0), tint="#c9ced2")
-        else: a.flat(circle(.026, 10, (0, -.038)), BK, .0512)
+        else: a.flat(rrect(.07, .075, 0, 0, (0, .042)), "street_sign_blue", .0508); a.flat(rrect(.016, .05, 0, 0, (0, .042)), "street_sign_white", .0514); a.flat(circle(.028, 8, (0, -.038)), BK, .0508); a.flat(circle(.021, 8, (0, -.038)), "street_paint", .0514, tint="#c9ced2")
 
 
 def ped(a, h, state, disc=False):
@@ -180,12 +182,26 @@ def ped(a, h, state, disc=False):
             lens(a, D + (.001 if a.L else -.003) + (.002 if a.L == 2 else 0), (c, c == state), f, .095, z); visor(a, D, z, .102, .15)
         if a.L == 2: a.slab(rrect(W, H, 0), [(0, 0), (0, D)], BK)
     push_box(a, 1.1, r)
+    if disc:
+        from street_signs import keep_right_disc, clamp
+        [clamp(a, r, h - .28 + q, r + .012) for q in (-.12, .12)]
+        with a.face((0, r + .012, h - .28), "+y"): keep_right_disc(a, .25)
 
 
-for h in (2.7, 3.2, 3.6):
-    for st, he in (("red", "אדום"), ("green", "ירוק")):
-        k = ("" if h == 3.2 else f"_{round(h * 100)}") + ("" if st == "red" else "_green")
-        asset(f"ped_signal{k}", f"Pedestrian signal, {h} m, {st}", f"רמזור להולכי רגל, {h} מ', {he}", of="ped_signal", h=h, state=st)(lambda a, h=h, st=st: ped(a, h, st))
+@asset("signal_camera", "Traffic camera box for the top of a signal pole", "מצלמת תנועה לראש עמוד", of="traffic_light", part="top")
+def signal_camera(a):
+    if a.L < 2: a.cyl((0, 0, -.06), .064, .14, "street_grey", seg=a.q(18, 8)); a.cyl((0, 0, .08), .022, .07, "street_grey", seg=a.q(10, 5))
+    with a.at((0, .02, .15), rx=-9):
+        a.box((0, 0, 0), (.13, .36, .13), "street_paint", r=.012 if a.L == 0 else 0, k=1 if a.L == 0 else 0, tint="#e9e9e5")
+        if a.L < 2: a.box((0, .03, .134), (.15, .44, .008), "street_paint", r=.002 if a.L == 0 else 0, tint="#e9e9e5")
+        if a.L == 0:
+            with a.face((0, .18, .065), "+y"): a.flat(rrect(.10, .10, .008, 2), "street_black", .0008); a.lathe([(.034, .001), (.034, .008), (.028, .008), (.026, .002), (0, .004)], "signal_green_off", seg=20)
+
+
+for h, disc in ((2.7, False), (3.2, False), (3.6, False), (3.5, True)):
+    for st, he in (("red", "אדום"), ("green", "ירוק"), ("off", "כבוי")):
+        k = ("_disc" if disc else "" if h == 3.2 else f"_{round(h * 100)}") + ("" if st == "red" else "_" + st); zc = h - (1.02 if disc else .42)
+        asset(f"ped_signal{k}", f"Pedestrian signal, {h} m{', keep right disc' if disc else ''}, {st}", f"רמזור להולכי רגל, {h} מ', {he}", of="ped_signal", h=h, part="ped", state=None if st == "off" else st, lens=LENSES(.125 + .11 - .003 + .019, zc, 2, .272, .095))(lambda a, h=h, st=st, disc=disc: ped(a, h, None if st == "off" else st, disc))
 
 
 def button_post(a, h): post(a, h, .035, GV, seg=(18, 8, 5)); push_box(a, h - .14 if h < 1.6 else 1.1, .035)

@@ -554,6 +554,38 @@
   "flags": [],
   "slot": null
  },
+ "veh_tipper_load": {
+  "set": null,
+  "tile": 1.0,
+  "color": "#8c8478",
+  "rough": 0.95,
+  "roughTex": 0.0,
+  "metal": 0,
+  "normal": 1.0,
+  "spec": 0.35,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null
+ },
+ "veh_crane": {
+  "set": null,
+  "tile": 1.0,
+  "color": "#c8541a",
+  "rough": 0.4,
+  "roughTex": 0.0,
+  "metal": 0,
+  "normal": 1.0,
+  "spec": 0.5,
+  "coat": 0.6,
+  "coatRough": 0.08,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null
+ },
  "veh_mudflap": {
   "set": null,
   "tile": 1.0,

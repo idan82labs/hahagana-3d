@@ -25,7 +25,7 @@ M = {
     "paint_white": ("road_paint", 2.0, None, None, {}), "paint_yellow": ("road_paint", 2.0, "#c49a45", None, {}), "paint_blue": ("road_paint", 2.0, "#3f6a99", None, {}),
     "soil": ("soil", 1.3, "#5f4f41", None, ST), "soil_dry": ("soil_dry", 4.0, None, None, ST), "gravel": ("gravel", 2.0, "#aaa49a", None, ST), "grass_lawn": ("grass_lawn", 2.0, "#526138", None, ST), "grass_dry": ("grass_dry", 2.0, "#a19175", None, ST), "scrub": ("scrub", 4.0, None, None, ST), "mulch": ("mulch", 2.0, "#5b493a", None, ST),
     # facade and walls
-    "concrete_light": ("concrete_light", 3.0, None, None, {}), "concrete_board": ("concrete_board", 2.4, None, None, {}), "concrete_fair": ("concrete_fair", 2.4, None, None, {}), "clad_rear": ("clad_rear", 3.0, "#e0ded9", None, {}), "panel_dark": ("panel_dark", 3.6, None, None, {}),
+    "concrete_light": ("concrete_light", 3.0, None, None, {}), "concrete_board": ("concrete_board", 2.4, None, None, {}), "concrete_fair": ("concrete_fair", 2.4, None, None, {}), "clad_rear": ("clad_rear", 3.0, "#e6e5e3", None, {}), "panel_dark": ("panel_dark", 3.6, None, None, {}),
     "stucco_white": ("stucco", 2.0, "#dfdbd1", None, {}), "stucco_cream": ("stucco", 2.0, "#d2c7ae", None, {}), "stucco_grey": ("stucco", 2.0, "#b0ada6", None, {}),
     "planter_concrete": ("grc_smooth", 1.6, "#cbc6bc", None, {}), "planter_white": ("grc_smooth", 1.6, None, .55, {}),
     "hoarding": ("hoarding", 2.0, None, None, {}), "wood_fence": ("wood_fence", 2.0, "#867460", None, {}), "wood_ipe": ("wood_ipe", 1.2, "#6c4c3a", None, {}),

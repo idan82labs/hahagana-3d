@@ -11,7 +11,13 @@ CAT = json.loads((ROOT / "data/furniture.json").read_text())
 MAT = json.loads((ROOT / "data/materials.json").read_text())
 rot_of = lambda n: round(math.degrees(math.atan2(n[1], n[0])) - 90, 3) % 360          # front (+y of the asset) looks along n
 OUT, CUSTOM = ROOT, set()             # root of the generated files, names of the doors made here
+STRIPS = {"line": "lamp_common", "lift": "lamp_common", "joint": "lobby_led"}         # lamps modelled in the shell: material of the glowing face
 FIRE = re.compile("stair|shelter|util|liftlobby")
+
+
+def colour(kind):
+    """light colour of a lamp = emission colour of its material, the same in the viewer and in the ray tracer"""
+    return next((MAT[m]["emit"]["color"] for m in [STRIPS.get(kind)] + CAT.get(kind, {}).get("materials", []) if (MAT.get(m) or {}).get("emit")), "#ffe0bd")
 
 
 class Fit(Light):
@@ -184,10 +190,10 @@ class Fit(Light):
     def lamp(s, id, p, rot, z, office=0, wd=None, ref=None):
         it = s.add(id, p, rot=rot, z=z, wd=wd, office=office, part="lights", ref=ref)
         if not it: return
-        v = CAT[id]; bb = v["bbox"]; L0 = v.get("light") or {"lm": 1000}; em = [m for m in v.get("materials", []) if (MAT.get(m) or {}).get("emit")]
+        v = CAT[id]; bb = v["bbox"]; L0 = v.get("light") or {"lm": 1000}
         size = [(wd or [bb[1][0] - bb[0][0]])[0], bb[1][1] - bb[0][1]]; k = size[0] / (bb[1][0] - bb[0][0])
         s.lamps.append(dict(office=int(office), c=[round(float(p[0]), 3), round(float(p[1]), 3), round(z + bb[0][2], 3)], size=[round(size[0], 3), round(size[1], 3)], rot=round(rot % 360, 2), klm=round(L0["lm"] / 1000 * k, 3),
-                            color=(MAT[em[0]]["emit"]["color"] if em else "#fff1dc"), kind=id))
+                            color=colour(id), kind=id))
 
     def lights(s):
         B, L = s.B, s.L
@@ -303,7 +309,7 @@ class Fit(Light):
 
     def build(s):
         s.doors(); s.sanitary(); s.lights(); s.signs(); s.furniture()
-        for l in s.B.lamps: s.lamps.append({**l, "c": [round(float(q), 3) for q in l["c"]], "size": [round(float(q), 3) for q in l["size"]], "rot": round(float(l["rot"]) % 360, 2), "klm": round(float(l["klm"]), 3)})
+        for l in s.B.lamps: s.lamps.append({**l, "c": [round(float(q), 3) for q in l["c"]], "size": [round(float(q), 3) for q in l["size"]], "rot": round(float(l["rot"]) % 360, 2), "klm": round(float(l["klm"]), 3), "color": colour(l["kind"])})
 
 
 id_ = id

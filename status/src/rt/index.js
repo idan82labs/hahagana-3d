@@ -17,7 +17,7 @@ import { createBuilder } from './builder.js';
 import { createGround } from './ground.js';
 import { createRelief } from './relief.js';
 import { createVolume } from './volume.js';
-import { writeMaterials, writeOffices, shareLight, paintWords, aliases } from './tables.js';
+import { writeMaterials, writeOffices, tintsOf, shareLight, paintWords, aliases } from './tables.js';
 import { rowFlags, SQUARES } from './flags.js';
 
 const GRID = [38, 60, -14, 327.68], NONE = 0xffffffff;        // cube around the building (centre, half size): 100 units per metre
@@ -40,7 +40,7 @@ export async function create(ctx) {
   function start() {
     return starting ??= job('engine', async () => {
       const module = await WebAssembly.compile(await assets.bin('assets/rt/rt_wasm_bg.wasm')), scene = await createScene(renderer, module, { grid: GRID, rows: ROWS[ctx.quality.name] || ROWS.high }), builder = await createBuilder(module);
-      eng = { scene, S: scene.S, call: builder.call, ground: null, volume: createVolume(M), relief: createRelief(ctx, job, () => { seenV.mat = -1; eng.ground.refresh(); }) }; stats.on = true; stats.worker = builder.mode; await tables();
+      eng = { scene, S: scene.S, call: builder.call, ground: null, volume: createVolume(M), relief: createRelief(ctx, job, () => { seenV.mat = -1; eng.ground?.refresh(); }) }; stats.on = true; stats.worker = builder.mode; await tables();
       eng.ground = createGround(ctx, { call: builder.call, job, heights: (x0, z0, step, n, y) => eng.S.set_ground(x0, z0, step, n, n, y) }); for (const m of grounds) eng.ground.add(m); staticDue = 0;
     }).then(() => { if (!eng) done(); });
   }
@@ -90,7 +90,7 @@ export async function create(ctx) {
   events?.addEventListener('chunk', ({ detail: { res, opts } }) => {
     const drawn = [...res.meshes, ...res.glass]; for (const m of res.proxies) register(m, false); for (const m of drawn) if (m.userData.rt === 'self' && !GROUND.test(m.name)) register(m, false);
     for (const m of drawn) {
-      const { level = -1, rt } = m.userData; if (rt === 'ground' || GROUND.test(m.name)) { if (!m.name.endsWith('#glass')) { grounds.add(m); eng?.ground.add(m); } continue; } if (level < 0 || !(SHELL.test(m.name) || WALLS.test(m.name))) continue;
+      const { level = -1, rt } = m.userData; if (rt === 'ground' || GROUND.test(m.name)) { if (!m.name.endsWith('#glass')) { grounds.add(m); eng?.ground?.add(m); } continue; } if (level < 0 || !(SHELL.test(m.name) || WALLS.test(m.name))) continue;
       if (!shells.has(level)) shells.set(level, []); const key = keyOf(m.geometry); shells.get(level).push({ key, walls: WALLS.test(m.name), officeAdd: opts.office || 0 }); if (!parts.has(key) && !sent.has(key)) { const q = m.geometry.attributes.uv1?.array, lm = !!q && !!M.bake.holder(levels[level].id); parts.set(key, { ...partOf(m.geometry), uv: lm ? Float32Array.from(q, v => v / 65535) : undefined, lm }); } roomDue = Math.min(roomDue, soonest(500));
     }
   });
@@ -118,7 +118,7 @@ export async function create(ctx) {
   }
   const box = M.light.outlines?.[5] || [[0, 0], [71, 39]], X = box.map(p => p[0]), Y = box.map(p => p[1]), away = (x, y) => Math.hypot(Math.max(Math.min(...X) - x, 0, x - Math.max(...X)), Math.max(Math.min(...Y) - y, 0, y - Math.max(...Y)));
   const isLamp = a => !!a.emit && a.emit.channel !== 'street', inside = (h, it) => h.level >= 0 && (h.inside ?? M.light.inside(h.level, it[0], it[1])), levelY = l => (l >= 0 ? M.uniforms.uLevelY.value[l] : 0);
-  function* instances(level) { for (const h of ctx.instancer?.handles || []) { if (!h.visible || (level >= 0 ? h.level !== level : h.level >= 0 && !ctx.instancer.levelMask[h.level])) continue; for (const [a, items] of h.parts) if (a.state === 'ready' && a.low?.length) for (const it of items) if (inside(h, it) === level >= 0) yield { h, a, it }; } }
+  function* instances(level) { for (const h of ctx.instancer?.handles || []) { if (!h.visible || h.dynamic || (level >= 0 ? h.level !== level : h.level >= 0 && !ctx.instancer.levelMask[h.level])) continue; for (const [a, items] of h.parts) if (a.state === 'ready' && a.low?.length) for (const it of items) if (inside(h, it) === level >= 0) yield { h, a, it }; } }
 
   // ================================================================ static world
   let building = false, lifted = false; async function buildStatic() {
@@ -141,15 +141,17 @@ export async function create(ctx) {
   // ---------- lamps of that floor, for shaders that send shadow rays to them (rtLampNear … in trace.glsl.js)
   const plans = new Map(); /** office number per square of the lamp table */
   const squares = level => { let q = plans.get(level); if (!q) { const rooms = (ctx.offices || []).filter(o => o.level === levels[level].id && o.poly?.length > 2), [nx, ny] = SQUARES; plans.set(level, q = Uint8Array.from({ length: nx * ny }, (_, i) => rooms.find(o => inPoly(o.poly, (i % nx) * 2 + 1, (i / nx | 0) * 2 + 1))?.index || 0)); } return q; };
+  // A lamp is one point, 15 mm below the lowest thing that glows: shadow rays that aim at it (or beside it) must not end in its housing or in the ceiling
+  const DROP = .015, bottoms = new WeakMap(), bottomOf = (a, glows) => { let y = bottoms.get(a); if (y !== undefined) return y; y = Infinity; for (const g of a.low || []) { const { position, ids } = partOf(g); for (let i = 0; i < position.length / 3; i++) if (glows.has(ids[i * 2])) y = Math.min(y, position[i * 3 + 1]); } if (y === Infinity) return a.emit.y / Math.max(a.emit.w, 1e-6); bottoms.set(a, y); return y; };
   let lampId = null, lampNo = 0, lampsDue = false; async function lampsOf(level, keys) {
-    const list = [], D = M.table.texture.image.data, W = M.table.texture.image.width * 4, { ids, defs } = M.table, rows = ids.map((id, i) => (['office', 'common', 'retail'].includes(defs[id]?.emit?.channel) ? i : -1)).filter(i => i >= 0);
-    for (const h of ctx.instancer?.handles || []) if (h.level === level && (h.visible || h.light)) for (const [a, items] of h.parts) if (isLamp(a)) for (const [x, y, z, , s] of items) list.push({ x, y: a.emit.y / Math.max(a.emit.w, 1e-6) * s + z, z: -y, I: a.emit.rgb.map(v => v * s * s), r: Math.sqrt(.45 * a.emit.w / Math.PI) * s, channel: LAMP_CHANNEL[a.emit.channel], office: h.office }); // 45 % of the light goes down, see instancer.js
-    const { out } = await eng.call('lamps', { keys, rows }); for (let i = 0; i < out.length; i += 7) { const [x, y, z, A, r, row, office] = out.subarray(i, i + 7), o = row * W + 8; list.push({ x, y, z, I: [D[o] * A, D[o + 1] * A, D[o + 2] * A], r, channel: D[o + 3], office: office & 32767 }); }
+    const list = [], D = M.table.texture.image.data, W = M.table.texture.image.width * 4, { ids, defs } = M.table, rows = ids.map((id, i) => (['office', 'common', 'retail'].includes(defs[id]?.emit?.channel) ? i : -1)).filter(i => i >= 0), glows = new Set(rows);
+    for (const h of ctx.instancer?.handles || []) if (h.level === level && (h.visible || h.light)) for (const [a, items] of h.parts) if (isLamp(a)) for (const [x, y, z, , s] of items) list.push({ x, y: bottomOf(a, glows) * s + z - DROP, z: -y, I: a.emit.rgb.map(v => v * s * s), r: Math.sqrt(.45 * a.emit.w / Math.PI) * s, channel: LAMP_CHANNEL[a.emit.channel], office: h.office }); // 45 % of the light goes down, see instancer.js
+    const { out } = await eng.call('lamps', { keys, rows }); for (let i = 0; i < out.length; i += 8) { const [x, y, z, A, r, row, office, shut] = out.subarray(i, i + 8), o = row * W + 8; list.push({ x, y: y - DROP, z, I: [D[o] * A, D[o + 1] * A, D[o + 2] * A], r, channel: D[o + 3], office: office & 32767, shut }); }
     return list;
   }
   async function writeLamps() {
-    lampsDue = false; const no = ++lampNo, { level, lamps } = room, dim = G.uOfficeTex.value.image.data, list = new Float32Array(lamps.length * 10);
-    lamps.forEach((l, i) => { const k = l.channel === LAMP_CHANNEL.office && l.office > 0 ? dim[l.office * 4 + 1] / 255 : 1; list.set([l.x, l.y, l.z, l.r, l.I[0] * k, l.I[1] * k, l.I[2] * k, l.channel, l.office, 0], i * 10); });
+    lampsDue = false; const no = ++lampNo, { level, lamps } = room, dim = G.uOfficeTex.value.image.data, tint = tintsOf(M), list = new Float32Array(lamps.length * 10);
+    lamps.forEach((l, i) => { const own = l.channel === LAMP_CHANNEL.office && l.office > 0, k = own ? dim[l.office * 4 + 1] / 255 : 1, c = own ? tint(l.office) : [1, 1, 1]; list.set([l.x, l.y, l.z, l.r, l.I[0] * k * c[0], l.I[1] * k * c[1], l.I[2] * k * c[2], l.channel, l.office, l.shut || 0], i * 10); });
     const { out } = await eng.call('lampTable', { list, here: squares(level) }), id = await load(out); if (no !== lampNo) { if (id !== null) eng.S.drop_blas(id); return; }
     const old = lampId; lampId = id; U.uRtRoom.value.y = id === null ? 0 : eng.S.first(id); stats.lamps = id === null ? 0 : lamps.length; if (old !== null) eng.S.drop_blas(old);
   }
@@ -210,14 +212,14 @@ export async function create(ctx) {
   function refreshTables() {
     let write = false; const m = M.table.texture.version, o = M.uniforms.uOffData.value?.version ?? 0, s = G.uOfficeTex.value.version;
     if (m !== seenV.mat) { seenV.mat = m; writeMaterials(eng.scene.table, M, eng.relief.micro); write = true; } if (o !== seenV.off || s !== seenV.state) { if (s !== seenV.state) lampsDue = !!room; if (s !== seenV.state && focus >= 0) { const p = palettesOf(focus); if (p !== seenV.pal) { seenV.pal = p; roomDue = Math.min(roomDue, soonest(120)); } } seenV.off = o; seenV.state = s; if (M.uniforms.uOffData.value) writeOffices(eng.scene.table, M); write = true; }
-    if (write) eng.scene.writeTable(); eng.volume.update(); eng.relief.update(); shareLight(U, M, eng.volume.place, room && M.bake.holder(levels[room.level].id), room?.level ?? -1);
+    if (write) eng.scene.writeTable(); eng.volume.update(); eng.relief.update(); shareLight(U, M, eng.volume.place, room && M.bake.holder(levels[room.level].id), room?.level ?? -1, levels[room?.level]?.id);
   }
   function watch() {
     const now = performance.now(), v = ctx.instancer?.version ?? 0; if (v !== seenV.inst && now >= seenV.at) { seenV.inst = v; seenV.at = soonest(250); const s = [...instances(-1)].reduce((q, { a, it }) => (Math.imul(q, 31) + it[0] * 100 + it[1] * 7919 + it[4] * 57 + a.index * 101) | 0, 7); if (s !== outside) { outside = s; staticDue = Math.min(staticDue, soonest(500)); } if (focus >= 0) roomDue = Math.min(roomDue, soonest(300)); }
     const lift = levelY(11); if (lift !== seenV.lift) { if (seenV.lift && lifted) staticDue = soonest(400); seenV.lift = lift; } // moved while the floors move apart: things on the terrace are rebuilt when they have come to rest
     const f = focusLevel(); if (f !== next) { next = f; focusAt = soonest(150); } if (f !== focus && now >= focusAt) { focus = f; if (f >= 0) roomDue = Math.min(roomDue, now); }
     if (room) { room.thing.on = focus === room.level; room.thing.at[1] = levelY(room.level); if (lampsDue && !roomBusy) job('lamps', writeLamps); } const here = room?.thing.on; U.uRtRoom.value.w = here ? room.level : -1; U.uRtRoom.value.z = here ? stats.lamps || 0 : 0;
-    if (now >= staticDue && !building) job('static world', buildStatic); if (now >= roomDue && !roomBusy) { if (focus < 0) roomDue = Infinity; else job('room', () => buildRoom(focus)); } eng.ground.update();
+    if (now >= staticDue && !building) job('static world', buildStatic); if (now >= roomDue && !roomBusy) { if (focus < 0) roomDue = Infinity; else job('room', () => buildRoom(focus)); } eng.ground?.update();
   }
   function update() {
     if (!wanted()) { U.uRtPar.value.x = 0; return; } if (!eng) { start(); return; }

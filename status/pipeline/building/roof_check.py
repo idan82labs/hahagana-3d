@@ -93,8 +93,10 @@ def mesh(G, table):
     for node, mat, P, N, U, C, I in G:
         tris += len(I); P = P.astype(float); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); A = np.linalg.norm(c, axis=1) / 2; k = (np.einsum("ij,ij->i", c, N[I].sum(1)) < 0) & (A > 1e-8); at = lambda k: np.round(P[I[k][0]].mean(0), 2).tolist()
         if k.any() and not mat.startswith(TWO): bad.append(f"{node} {mat}: {int(k.sum())} triangles wound against their normals, e.g. {at(k)}")
-        e1, e2 = U[I[:, 1]] - U[I[:, 0]], U[I[:, 2]] - U[I[:, 0]]; ua = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) / 2; k = (np.abs(ua / np.maximum(A, 1e-12) - 1) > .35) & (A > 1e-4) & (not mat.startswith("glass"))
+        e1, e2 = U[I[:, 1]] - U[I[:, 0]], U[I[:, 2]] - U[I[:, 0]]; ua = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) / 2; k = (np.abs(ua / np.maximum(A, 1e-12) - 1) > .35) & (A > 1e-4) & (not mat.startswith(("glass", "bark")))          # bark goes a whole number of times round the stem: finer on thin ones
         if A[k].sum() > .5 and (table.get(mat) or {}).get("set"): bad.append(f"{node} {mat}: texture scale is off on {int(k.sum())} triangles ({A[k].sum():.2f} m2, factor {np.median(ua[k] / A[k]):.2f}), e.g. {at(k)}")
+        a, b = P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]; x = np.maximum(np.linalg.norm(a, axis=1), 1e-9); j0 = e1 / x[:, None]; j1 = (e2 - j0 * ((a * b).sum(1) / x)[:, None]) / np.maximum(2 * A / x, 1e-9)[:, None]; q = (j0 ** 2 + j1 ** 2).sum(1); w = np.sqrt(np.maximum(q * q - 16 * ua * ua / np.maximum(4 * A * A, 1e-18), 0)); thin = 2 * A / np.maximum(np.maximum(x, np.linalg.norm(b, axis=1)), np.linalg.norm(a - b, axis=1)) < .04; k = (np.sqrt((q + w) / np.maximum(q - w, 1e-12)) > 1.6) & (A > 1e-4) & (not mat.startswith("glass")) & (~thin | mat.startswith("bark"))          # not on chamfers
+        if A[k].sum() > .5 and (table.get(mat) or {}).get("set"): bad.append(f"{node} {mat}: texture is stretched on {int(k.sum())} triangles ({A[k].sum():.2f} m2), e.g. {at(k)}")
         if (A < 1e-10).any(): bad.append(f"{node} {mat}: {int((A < 1e-10).sum())} empty triangles, e.g. {at(A < 1e-10)}")
         if mat not in table: bad.append(f"unknown material {mat}")
         if not (np.isfinite(P).all() and np.isfinite(U).all()): bad.append(f"{node} {mat}: not finite")

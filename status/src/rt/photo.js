@@ -8,6 +8,7 @@
 // Moving the camera or changing the scene puts the picture away.
 import * as THREE from 'three';
 import { G } from '../render/globals.js';
+import { macroNoise } from '../render/mat_textures.js';
 import { collect, pack } from './photo_scene.js';
 import { skyPicture, readTextures, createStage } from './photo_images.js';
 import { createPool, createFilm } from './photo_film.js';
@@ -16,7 +17,7 @@ const SCENE_KEYS = ['time', 'level', 'office', 'layouts', 'palettes', 'cutaway',
 
 export async function create(ctx) {
   const { renderer, camera, store, pipeline: P, params } = ctx, canvas = renderer.domElement, idle = { spp: 0, target: 0, f: 0 }, tick = () => new Promise(r => setTimeout(r));
-  const cores = navigator.hardwareConcurrency || 4, ram = navigator.deviceMemory || 8, small = ram <= 4 || cores <= 4 || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent); let stage = null, run = null, kept = null, locked = null, composed = 0; // run: picture in the making; kept: { view, split, ev } of the picture on the stage
+  const cores = navigator.hardwareConcurrency || 4, ram = navigator.deviceMemory || 8, small = ram <= 4 || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent); let stage = null, run = null, kept = null, locked = null, composed = 0; // run: picture in the making; kept: { view, split, ev } of the picture on the stage
 
   // ---------------------------------------------------------------- exposure stays where the real-time picture had it (the slider still works)
   function lock(on) { const S = P.exposure?.settings; if (!S) return; if (on && !locked) { const ev = Math.log2(G.uExposure.value) - (+store.get('ev') || 0); locked = { min: S.min, max: S.max, ev }; S.min = S.max = ev; } else if (!on && locked) { S.min = locked.min; S.max = locked.max; locked = null; } }
@@ -38,17 +39,17 @@ export async function create(ctx) {
     // generators work in slices, so that the page stays alive
     const drain = async g => { let t = performance.now(); for (;;) { const q = g.next(); if (q.done) return q.value; if (performance.now() - t > SLICE) { await tick(); gone(); t = performance.now(); } } };
     const n = Math.min(+params?.get('workers') || Math.max(1, Math.min(WORKERS, cores - 1)), 16); r.pool = createPool(n, { only: params?.get('photo') || undefined }); r.pool.catch(() => {});
-    r.phase = 'rest'; r.calm = 0; r.since = performance.now(); r.last = null; await new Promise(f => { r.wake = f; }); gone(); if (r.stuck) throw new Error('the camera does not rest'); mark('rest'); // see update()
+    if (ctx.nav?.tour?.playing) ctx.nav.pauseTour?.(true); r.phase = 'rest'; r.calm = r.frames = 0; r.since = performance.now(); r.last = null; await new Promise(f => { r.wake = f; }); gone(); if (r.stuck) throw new Error('the camera does not rest'); mark('rest'); // see update()
     stage ??= createStage(ctx); lock(true); const still = stage.capture(); P.source = still; self.shown = true;
     const k = Math.min(r.o.scale || 1, Math.sqrt((r.o.scale > 1 ? 4 : 1) * MAX_PIXELS / (canvas.width * canvas.height))), w = Math.round(canvas.width * k), h = Math.round(canvas.height * k), view = r.view = { ...viewNow(), w, h, height: h }, lens = P.lens || {}, aperture = r.o.aperture ?? lens.aperture ?? 0, split = !(aperture > 0);
-    await tick(); gone(); const { head, parts } = await drain(pack(collect(ctx), view, { triangles: small ? 6e5 : 1.5e6 })); self.stats = head.stats; mark('scene');
+    await tick(); gone(); const { head, parts } = await drain(pack(collect(ctx), view, { triangles: small ? 6e5 : 1.2e6 })); self.stats = head.stats; mark('scene');
     const pics = await drain(readTextures(ctx, head.sets, small ? 40e6 : 90e6, small)); let at = 0; const list = pics.map(({ px, ...q }) => { const t = { ...q, at }; at += px.length; return t; }), textures = { list, blob: new Blob(pics.map(q => q.px)) }; mark('textures'); await tick(); gone();
-    const s = skyPicture(renderer, small ? 2048 : 4096), sky = { w: s.w, h: s.h, scale: s.scale, blob: new Blob([s.px]), sunDir: G.uSunDir.value.toArray(), sunE: G.uSunE.value.toArray() }, blob = new Blob(parts); mark('sky');
+    const s = skyPicture(renderer, small ? 2048 : 4096), sky = { w: s.w, h: s.h, scale: s.scale, blob: new Blob([s.px]), sunDir: G.uSunDir.value.toArray(), sunE: G.uSunE.value.toArray() }, blob = new Blob(parts), noise = { n: 256, px: macroNoise(256, 256) }; mark('sky');
     stage.size(w, h, 4); kept = { view, split }; if (split) { r.phase = 'far'; await new Promise(f => { r.wake = f; }); gone(); } mark('far');
     const exposure = 2 ** ((locked?.ev || 0) + (+store.get('ev') || 0)), film = r.film = createFilm({ w, h, spp: r.o.spp, exposure, low: (d) => { stage.low(d); mark('first'); }, show: stage.block, log: s => { times[s] = Math.round(performance.now() - t0); } }); self.progress = film.progress; r.phase = 'run';
     // every worker loads the scene on its own; not all at the same time, so that the first ones are ready soon. Their number depends on the memory they need
-    const pool = await r.pool; gone(); self.mode = pool.mode; const each = head.stats.bytes * 2.1 + at * 1.4 + 3e7, most = Math.max(1, Math.floor((ram >= 8 ? 3.2e9 : ram * 2.4e8) / each)); pool.workers.splice(most).forEach(q => q.dispose()); let first = null; self.workers = 0;
-    const load = async q => { try { const st = await q.call('load', { head, blob, textures, sky }); await q.call('view', { ...view, aperture, focus: r.o.focus ?? lens.focus ?? P.focus ?? 10, split, bounces: 8, clamp: 10 / exposure }); if (r.over) return; times.ready ??= Math.round(performance.now() - t0); self.workers++; self.memory = st; film.feed(q); } catch (e) { first ??= e; q.dispose(); } };
+    const pool = await r.pool; gone(); self.mode = pool.mode; const each = head.stats.bytes * 3 + at * 1.6 + 6e7, most = Math.max(1, Math.floor((ram >= 8 ? 3.2e9 : ram * 2.4e8) / each)); pool.workers.splice(most).forEach(q => q.dispose()); let first = null; self.workers = 0;
+    const load = async q => { try { const st = await q.call('load', { head, blob, textures, sky, noise }); await q.call('view', { ...view, aperture, focus: r.o.focus ?? lens.focus ?? P.focus ?? 10, split, bounces: 8, clamp: 10 / exposure, roulette: 1 }); if (r.over) return; times.ready ??= Math.round(performance.now() - t0); self.workers++; self.memory = st; film.feed(q); } catch (e) { first ??= e; q.dispose(); } };
     const lanes = Array.from({ length: Math.min(4, pool.workers.length) }, async (_, i) => { for (let j = i; j < pool.workers.length; j += 4) { if (r.over || film.ended || film.stopping) return; await load(pool.workers[j]); } }); Promise.all(lanes).then(() => { if (!self.workers && !r.over) r.fail?.(first || new Error('no worker')); });
     await Promise.race([film.done, new Promise((_, no) => { r.fail = no; })]); gone(); mark('done'); self.film = params?.has('keepfilm') ? film : null; stage.touch(); composed = 0;
   }
@@ -71,8 +72,9 @@ export async function create(ctx) {
     pick(x, y) { const v = viewNow(), a = (2 * x - 1 + v.proj[8]) / v.proj[0], b = (1 - 2 * y + v.proj[9]) / v.proj[5], M = v.world, l = Math.hypot(a, b, 1), d = [0, 1, 2].map(i => (M[i] * a + M[4 + i] * b - M[8 + i]) / l), hit = ctx.rt?.pick?.(new THREE.Ray(new THREE.Vector3(M[12], M[13], M[14]), new THREE.Vector3(...d))); return hit ? hit.distance / l : null; },
     /** every frame, before the pipeline draws */
     update() {
-      const r = run; if (r?.phase === 'rest') { // the camera has come to rest and the resolve has caught up
-        const v = viewNow(); r.calm = r.last && !moved(r.last, v) ? r.calm + 1 : 0; r.last = v; const t = performance.now() - r.since; if (r.calm >= 8 && !ctx.nav?.moving && P.stats.still >= 6) { r.phase = ''; r.wake(); } else if (t > 30000) { r.phase = ''; r.stuck = true; r.wake(); } return;
+      const r = run; if (r?.phase === 'rest') { // the camera has come to rest and the resolve has caught up (which it may never do while cars are driving through the picture)
+        const v = viewNow(), now = performance.now(), t = now - r.since; r.frames++; if (r.last && !moved(r.last, v)) r.calm++; else { r.calm = 0; r.from = now; } r.last = v;
+        if (!ctx.nav?.moving && (r.calm >= 8 && P.stats.still >= 6 || r.calm >= 4 && now - r.from > 1500)) { r.phase = ''; r.wake(); } else if (t > 30000 && r.frames > 120) { r.phase = ''; r.stuck = true; r.wake(); } return; // counted in frames as well: slow machines need seconds for each
       }
       if (!self.shown || !kept && !r?.view) return; const view = r?.view || kept.view; if (moved(viewNow(), view)) { dismiss(); return; }
       if (r?.phase === 'far') { if (stage.background(small ? 12 : 24, SLICE * 2)) { r.phase = ''; r.wake(); } return; }

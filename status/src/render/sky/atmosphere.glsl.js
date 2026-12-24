@@ -45,6 +45,9 @@ float groundHit(float y) { float r = RG + H0, q = r * r * y * y - H0 * (2. * RG 
 float altHit(float y, float alt) { float r = RG + H0; return -r * y + sqrt(r * r * y * y + (alt - H0) * (2. * RG + alt + H0)); }
 `;
 
+/** look, not physics: a graduated filter in front of the visible and mirrored sky (values: SKY_LOOK in sky.js). It is baked into the tables, so nothing that reads them pays for it */
+export const FILTER_GLSL = /* glsl */`uniform vec3 uSkyRim, uSkyGrad, uSkyBand; vec3 skyFilter(float y) { y = max(y, 0.); return uSkyRim * exp(-uSkyGrad * y) + uSkyBand * exp(-y * 20.); }`;
+
 export const TRANS_FS = /* glsl */`${ATMO_GLSL} layout(location=0) out vec4 o;
 void main() {
   vec2 p = floor(gl_FragCoord.xy) / vec2(255., 63.); float rho = HT * p.y, r = sqrt(rho * rho + RG * RG), dmin = RT - r, d = dmin + (rho + HT - dmin) * p.x, mu = d <= 0. ? 1. : clamp((HT * HT - rho * rho - d * d) / (2. * r * d), -1., 1.);
@@ -55,19 +58,19 @@ void main() {
 }`;
 
 /** uSunY = sin(apparent sun elevation), uLayer 0..4, uScale = pre-exposure of the table */
-export const SKYVIEW_FS = /* glsl */`${ATMO_GLSL} layout(location=0) out vec4 o; uniform float uSunY, uScale; uniform int uLayer;
+export const SKYVIEW_FS = /* glsl */`${ATMO_GLSL}${FILTER_GLSL} layout(location=0) out vec4 o; uniform float uSunY, uScale; uniform int uLayer;
 void main() {
   vec2 p = floor(gl_FragCoord.xy); float u = p.x / ${f(NU - 1)}, h = ${f(NV / 2)}; bool up = p.y >= h; float s = up ? (p.y - h) / (h - 1.) : (h - 1. - p.y) / (h - 1.), y = up ? s * s : -max(s * s, 1e-7);
   float nu = sqrt(max(0., 1. - y * y)) * sqrt(max(0., 1. - uSunY * uSunY)) * (1. - 2. * u * u) + y * uSunY, g = groundHit(y), D = g >= 0. ? g : toTop(RG + H0, y); vec4 ray, mie, T;
   if (uLayer >= 2) { D = y < 0. ? 0. : altHit(y, uLayer == 2 ? ${f(LAYER_ALT[0])} : uLayer == 3 ? ${f(LAYER_ALT[1])} : ${f(LAYER_ALT[2])}); march(y, uSunY, nu, D, false, 32, ray, mie, T); o = (ray + mie * phaseM(nu)) * uScale; return; }
-  march(y, uSunY, nu, D, g >= 0., ${A.steps}, ray, mie, T); o = vec4(TO_RGB * (uLayer == 0 ? ray : mie) * uScale, 1.);
+  march(y, uSunY, nu, D, g >= 0., ${A.steps}, ray, mie, T); o = vec4(TO_RGB * (uLayer == 0 ? ray : mie) * skyFilter(y) * uScale, 1.);
 }`;
 
 /** aerial perspective: rgb = light scattered into the view path from the camera height to distance d, 1 slice of the 3D table */
-export const AERIAL_FS = /* glsl */`${ATMO_GLSL} layout(location=0) out vec4 o; uniform float uSunY, uSlice; uniform vec3 uNightHor;
+export const AERIAL_FS = /* glsl */`${ATMO_GLSL}${FILTER_GLSL} layout(location=0) out vec4 o; uniform float uSunY, uSlice; uniform vec3 uNightHor;
 void main() {
   vec2 p = floor(gl_FragCoord.xy) / vec2(${f(AERIAL.nx - 1)}, ${f(AERIAL.ny - 1)}); float s = p.y * 2. - 1., y = s * abs(s), w = uSlice / ${f(AERIAL.nz - 1)}, D = max(1e-4, ${f(AERIAL.range / 1000)} * w * w);
-  float nu = sqrt(max(0., 1. - y * y)) * sqrt(max(0., 1. - uSunY * uSunY)) * (1. - 2. * p.x * p.x) + y * uSunY; vec4 ray, mie, T; march(y, uSunY, nu, D, false, 20, ray, mie, T); o = vec4(max(TO_RGB * (ray + mie * phaseM(nu)), vec3(0.)) + uNightHor * .7 * (1. - T.y), 1.); // + haze lit by the city at night
+  float nu = sqrt(max(0., 1. - y * y)) * sqrt(max(0., 1. - uSunY * uSunY)) * (1. - 2. * p.x * p.x) + y * uSunY; vec4 ray, mie, T; march(y, uSunY, nu, D, false, 20, ray, mie, T); o = vec4(max(TO_RGB * (ray + mie * phaseM(nu)), vec3(0.)) * (uSkyRim + uSkyBand) + uNightHor * .7 * (1. - T.y), 1.); // + haze lit by the city at night
 }`;
 
 /** lookups used by the dome, the clouds and the environment cube; needs uSkyLut, uSkySun (true sun direction, xyz), uSkyPar (x 1/scale), night colours */

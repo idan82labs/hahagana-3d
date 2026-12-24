@@ -1,0 +1,98 @@
+[
+ {
+  "item": "Company signs of the office building at the junction (five signs), letters on the fire and police buildings, emblems",
+  "what_is_missing": "Real names, logos and emblems are left out on purpose",
+  "what_we_assumed": "Plain white and grey-blue panels on the office building; generic Hebrew words for the public buildings; plain round badges instead of emblems",
+  "confidence": 0.9
+ },
+ {
+  "item": "Rear and side walls that no picture shows (police SE and SW, ambulance station SE and SW, office building rear wing and terraces)",
+  "what_is_missing": "Exact position and size of windows, doors and pipes",
+  "what_we_assumed": "Windows in the rhythm of the visible walls and of the survey's notes",
+  "confidence": 0.3
+ },
+ {
+  "item": "Solar modules, air conditioners and pipes on the four roofs",
+  "what_is_missing": "Heights and module types; the drone panoramas are older than the solar fields",
+  "what_we_assumed": "Rows and counts from the 2026 aerial photo, 1.13 x 2.28 m modules, 10 degrees or flat on low frames",
+  "confidence": 0.6
+ },
+ {
+  "item": "Inside of the open fire station gate and of the ambulance bays",
+  "what_is_missing": "Real equipment",
+  "what_we_assumed": "Lockers, shelves, hoses and a coloured floor; no vehicles (they belong to the parked cars)",
+  "confidence": 0.3
+ },
+ {
+  "item": "Curved steps in front of entrance A of the office building",
+  "what_is_missing": "The paving north-west of the steps lies about 0.4 m lower in the photo; the ground survey has no edge there",
+  "what_we_assumed": "Three flat stone rings with handrails lie on the surveyed ground",
+  "confidence": 0.6
+ },
+ {
+  "item": "Railing of the paved lot at the south-east end of the office building (f_t5_lot)",
+  "what_is_missing": "The surveyed line runs into the empty lot",
+  "what_we_assumed": "Straight line along the planter as in the 2026 aerial photo",
+  "confidence": 0.9
+ },
+ {
+  "item": "Wall and gate at the street end of the ambulance drive (w_drive)",
+  "what_is_missing": "The survey names a 1 m planter wall; panorama and aerial photo show more",
+  "what_we_assumed": "Stone wall 2.25 m high with a barred opening, picket sliding gate, low stone wall in front of the bins, picket fence with garden gate along the pavement",
+  "confidence": 0.9
+ },
+ {
+  "item": "Back fence of police and ambulance station (f_station_ne)",
+  "what_is_missing": "The survey says dark mesh",
+  "what_we_assumed": "Light picket fence on a low wall as in the panoramas; full wall beside the ambulance station",
+  "confidence": 0.9
+ },
+ {
+  "item": "Boulder row between the bus stop and the first surveyed stone, low edging of dark stone from the bus stop to the junction",
+  "what_is_missing": "Not in the survey",
+  "what_we_assumed": "Lines measured in a drone panorama, about 0.3 m accurate",
+  "confidence": 0.6
+ },
+ {
+  "item": "Colour of the graphite panels and of the perforated band of the office building",
+  "what_is_missing": "No colour measurement",
+  "what_we_assumed": "Reflectance estimated from three daylight photos against asphalt and paving (panels about 0.18, band about 0.45)",
+  "confidence": 0.6
+ },
+ {
+  "item": "Flags",
+  "what_is_missing": "Emblems on the orange and white flags",
+  "what_we_assumed": "National flag as geometry, all other flags plain",
+  "confidence": 0.9
+ },
+ {
+  "item": "Walls at the entrance of the fire yard (w_fire_drive, w_fire_nw, w_fire_gate)",
+  "what_is_missing": "The survey names stone piers with picket fields and a gate 1.7 m high; a drone panorama almost straight above shows a different layout",
+  "what_we_assumed": "Three plastered wall panels in saw-tooth plan with short picket fields between them, fence with broad plastered piers along HaShalom, sliding gate 2.4 m high with guide portal and braced tail; positions about 0.2 m accurate",
+  "confidence": 0.85
+ },
+ {
+  "item": "Fence between fire yard and police (f_police_nw)",
+  "what_is_missing": "Position of the piers",
+  "what_we_assumed": "Broad piers every 8.9 m as measured in a drone panorama; the survey says every 6 m",
+  "confidence": 0.8
+ },
+ {
+  "item": "Border between police and ambulance station (w_police_se)",
+  "what_is_missing": "The surveyed line lies up to 0.8 m beside the one in the 2026 aerial photo; the survey calls it a wall",
+  "what_we_assumed": "Pickets on a low wall along the line of the aerial photo, full wall only beside the bins",
+  "confidence": 0.7
+ },
+ {
+  "item": "Dark railing at the back of the sidewalk beside the bus shelter (f_corner_rail)",
+  "what_is_missing": "Two panoramas show no railing there",
+  "what_we_assumed": "Only the dark stone edging, 0.36 m high",
+  "confidence": 0.85
+ },
+ {
+  "item": "Red fire hose cabinet at the front wall of the fire yard",
+  "what_is_missing": "Named by the survey, not visible in two panoramas",
+  "what_we_assumed": "Left out",
+  "confidence": 0.7
+ }
+]

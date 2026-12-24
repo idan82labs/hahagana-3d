@@ -195,8 +195,8 @@ FURN = {
         table(29.278, 8.437, 32.053, 9.529), strip("N", "CCC", 28.635, 7.333, 32.833, 7.745), strip("N", "CSC", 32.933, 7.333, 37.010, 7.745), strip("W", "SS", 37.015, 7.333, 37.461, 10.672),
         own(30.499, 4.285, 31.290, 5.862, 90), ret(29.936, 5.862, 31.290, 6.444, 180), strip("W", "SS", 32.387, 4.285, 32.833, 7.233),
         own(35.119, 4.285, 35.912, 5.863, 90), ret(34.558, 5.863, 35.912, 6.444, 180), strip("W", "SS", 37.015, 4.285, 37.461, 7.233), strip("W", "L", 37.015, 3.121, 37.461, 4.226), strip("W", "LL", 37.015, .230, 37.461, 3.071),
-        strip("E", "SCCS", 23.888, 4.327, 24.297, 9.711), strip("S", "SS", 24.368, 9.260, 27.249, 9.711), strip("N", "SS", 24.368, 4.322, 27.249, 4.695),
-        exe(25.280, 7.663, 26.069, 9.260, 270), exe(25.262, 4.782, 26.053, 6.253, 270),
+        strip("E", "SCCS", 23.888, 4.327, 24.297, 9.711), strip("S", "SS", 24.317, 9.260, 27.249, 9.711), strip("N", "SS", 24.317, 4.322, 27.249, 4.695),
+        exe(25.280, 7.663, 26.069, 9.260, 270), exe(25.262, 4.700, 26.053, 6.253, 270),
         strip("E", "TTT", 23.950, .228, 24.398, 3.027), exe(25.262, .228, 26.038, 1.827, 270),
         own(29.751, .228, 30.547, 1.827, 90), strip("W", "SS", 31.561, .228, 31.952, 3.027),
         desk(32.347, .228, 33.120, 1.827, 90), desk(34.641, .228, 35.439, 1.827, 270), desk(35.439, .228, 36.217, 1.827, 90)],
@@ -212,14 +212,14 @@ FURN = {
     "9": [
         counter("S", 49.598, 5.678, 51.714, 6.280, (50.60, 5.97)), strip("E", "TT", 49.010, 4.285, 49.598, 6.280), reception("W", 54.479, 4.430, 55.093, 6.280), strip("W", "T", 56.549, 3.282, 57.126, 4.374), strip("W", "TT", 56.549, 4.436, 57.126, 6.280),
         desk(49.026, 2.605, 49.682, 4.180, 90), desk(49.149, 1.008, 49.682, 2.605, 90), desk(49.149, .228, 51.696, 1.008, 180),
-        own(51.796, 1.623, 53.413, 2.417, 0), ret(51.796, .685, 52.205, 1.623, 90), strip("N", "C", 51.796, .225, 53.413, .619),
-        exe(55.528, 1.623, 57.126, 2.417, 0), ret(56.715, .685, 57.126, 1.623, 270), strip("N", "C", 55.529, .225, 57.126, .619)],
+        own(51.796, 1.623, 53.413, 2.417, 0), ret(51.796, .624, 52.205, 1.623, 90), strip("N", "C", 51.796, .225, 53.413, .619),
+        exe(55.528, 1.623, 57.126, 2.417, 0), ret(56.715, .624, 57.126, 1.623, 270), strip("N", "C", 55.529, .225, 57.126, .619)],
     "8": [
-        strip("S", "CSSSS", 54.325, 7.621, 61.718, 8.010, note="drawn from x 53.804 on; its first 0.52 m would stand in the swing of door L05-d-8"), reception("W", 59.481, 5.057, 60.095, 7.530), strip("W", "TTT", 61.180, 5.085, 61.718, 7.530),
+        strip("S", "CSSSS", 54.325, 7.621, 61.718, 8.010, note="drawn from x 53.804 on; its first 0.52 m would stand in the swing of door L05-d-8"), reception("W", 59.481, 5.057, 60.095, 7.587), strip("W", "TTT", 61.180, 5.085, 61.718, 7.587),
         desk(62.905, 7.223, 64.502, 8.010, 0), desk(64.502, 7.223, 66.098, 8.010, 0), desk(66.098, 7.223, 67.703, 8.010, 0), desk(61.818, 7.223, 62.905, 8.010, 0, m=0),
         desk(63.314, 4.410, 64.910, 5.200, 180), desk(64.910, 4.410, 66.501, 5.200, 180),
         counter("E", 57.549, .228, 58.127, 3.218, (57.83, 1.32)), strip("N", "CC", 59.601, .230, 62.600, .619), strip("N", "CC", 62.700, .230, 65.856, .619),
-        exe(60.706, .685, 61.494, 2.227, 270), exe(63.685, .685, 64.481, 2.226, 270), desk(65.955, 1.724, 66.738, 3.325, 90), desk(65.956, .227, 66.738, 1.724, 90),
+        exe(60.706, .624, 61.494, 2.227, 270), exe(63.685, .624, 64.481, 2.226, 270), desk(65.955, 1.724, 66.738, 3.325, 90), desk(65.956, .227, 66.738, 1.724, 90),
         desk(-5.382, -.788, -3.838, -.005, 0, "SE"), desk(-3.838, -.788, -2.238, -.005, 0, "SE"), desk(-2.238, -.788, -.636, -.005, 0, "SE"),
         desk(-6.248, -1.605, -5.482, -.005, 270, "SE"), desk(-6.248, -2.170, -5.482, -1.605, 270, "SE", m=0)],
     "7": [
@@ -229,7 +229,7 @@ FURN = {
     "6": [
         strip("S", "SS", 53.804, 17.904, 56.225, 18.338), strip("W", "SS", 55.872, 14.850, 56.225, 17.899), strip("S", "T", 56.345, 17.904, 57.043, 18.338), strip("S", "T", 57.653, 17.904, 58.693, 18.338),
         strip("S", "TT", 58.793, 17.904, 61.143, 18.338), strip("S", "TT", 61.553, 17.904, 63.500, 18.338), strip("N", "SSS", 56.345, 13.162, 61.177, 13.562), strip("N", "SSS", 61.227, 13.162, 65.430, 13.562),
-        ret(56.345, 16.920, 56.715, 17.855, 90), ret(58.793, 16.920, 59.174, 17.855, 90), exe(56.345, 16.125, 57.923, 16.920, 180), exe(58.793, 16.125, 60.382, 16.920, 180),
+        ret(56.345, 16.920, 56.715, 17.898, 90), ret(58.793, 16.920, 59.174, 17.898, 90), exe(56.345, 16.125, 57.923, 16.920, 180), exe(58.793, 16.125, 60.382, 16.920, 180),
         desk(61.243, 14.709, 62.024, 16.157, 90), desk(61.243, 16.157, 62.024, 17.724, 90, m=0),
         desk(-19.080, -.782, -17.797, -.005, 0, "SE"), desk(-17.797, -.782, -16.193, -.005, 0, "SE"), desk(-16.193, -.782, -14.745, -.005, 0, "SE")],
     "5": [
@@ -240,7 +240,7 @@ FURN = {
         desk(-23.242, -.788, -21.637, -.005, 0, "SE"), desk(-21.637, -.788, -20.035, -.005, 0, "SE"),
         own(53.264, 24.962, 54.853, 25.741, 180), own(55.952, 24.961, 57.538, 25.741, 180), exe(57.658, 24.964, 59.247, 25.741, 180),
         strip("S", "C", 53.264, 26.738, 54.853, 27.136), strip("S", "C", 55.952, 26.739, 57.143, 27.136), strip("S", "C", 57.658, 26.739, 59.247, 27.136),
-        ret(54.460, 25.741, 54.853, 26.677, 270), ret(57.144, 25.741, 57.538, 26.331, 270), ret(57.658, 25.741, 58.044, 26.677, 90)],
+        ret(54.460, 25.741, 54.853, 26.733, 270), ret(57.144, 25.741, 57.538, 26.331, 270), ret(57.658, 25.741, 58.044, 26.734, 90)],
     "4": [
         desk(43.251, 26.349, 45.070, 27.136, 0, m=0), desk(45.070, 26.349, 46.679, 27.136, 0), desk(46.679, 26.349, 48.254, 27.136, 0),
         desk(44.059, 24.038, 45.405, 24.831, 180, m=0), desk(45.405, 24.038, 46.915, 24.831, 180),
@@ -248,11 +248,11 @@ FURN = {
         strip("E", "SS", 44.059, 18.839, 44.420, 21.248), reception("E", 48.493, 18.929, 49.208, 21.000), strip("N", "TT", 46.442, 18.839, 48.488, 19.443)],
     "3": [
         reception("E", 38.034, 17.861, 38.728, 19.709, back=.10), strip("E", "TTT", 36.951, 20.756, 37.405, 23.946), strip("E", "SS", 36.951, 23.996, 37.405, 26.489),
-        strip("S", "C", 38.560, 26.738, 40.134, 27.136), ret(39.742, 25.746, 40.134, 26.677, 270), own(38.560, 24.968, 40.134, 25.746, 180),
+        strip("S", "C", 38.560, 26.738, 40.134, 27.136), ret(39.742, 25.746, 40.134, 26.733, 270), own(38.560, 24.968, 40.134, 25.746, 180),
         exe(41.660, 25.571, 42.460, 27.136, 90), desk(41.421, 20.427, 42.201, 22.023, 90), desk(41.421, 18.847, 42.201, 20.427, 90)],
     "2": [
         reception("E", 32.933, 17.861, 33.627, 19.683), strip("E", "TTTTTT", 30.908, 17.881, 31.511, 23.946), strip("S", "C", 30.908, 26.757, 32.513, 27.136), strip("S", "C", 33.948, 26.738, 35.565, 27.136),
-        ret(30.908, 25.755, 31.307, 26.677, 90), ret(33.948, 25.741, 34.354, 26.677, 90), exe(30.908, 24.963, 32.513, 25.755, 180), exe(33.948, 24.965, 35.565, 25.741, 180)],
+        ret(30.908, 25.755, 31.307, 26.752, 90), ret(33.948, 25.741, 34.354, 26.733, 90), exe(30.908, 24.963, 32.513, 25.755, 180), exe(33.948, 24.965, 35.565, 25.741, 180)],
     "1": [
         reception("W", 28.512, 17.861, 29.205, 19.577), strip("W", "TLLSLLTL", 30.307, 17.881, 30.758, 27.136), strip("E", "SS", 23.900, 17.861, 24.279, 20.758), strip("E", "CC", 23.900, 20.858, 24.279, 24.041),
         strip("E", "SS", 23.900, 24.161, 24.261, 26.626), strip("E", "SS", 23.900, 26.746, 24.261, 29.242), strip("E", "SS", 23.900, 29.362, 24.261, 32.294),
@@ -404,23 +404,23 @@ THIN = {"L05-w-13-shaft-S": .12}
 # Found by "L05_check.py --settle", at most 5 cm; only the chair at the reception of office 13 needs more (between the drawer units)
 NUDGE = {
     "1": {(26.238, 25.268): (0, .022), (26.240, 28.110): (.045, 0), (26.238, 27.510): (.005, 0), (26.118, 30.830): (.006, .022)},
-    "2": {(31.617, 24.830): (0, -.038), (32.217, 24.828): (-.008, -.031), (34.665, 24.822): (-.007, -.027), (35.265, 24.820): (-.028, -.028), (32.860, 21.119): (-.010, -.003)},
+    "2": {(31.617, 24.830): (-.010, -.039), (32.217, 24.828): (-.034, -.034), (34.665, 24.822): (-.007, -.027), (35.265, 24.820): (-.028, -.028), (33.805, 22.484): (.002, 0), (33.184, 22.620): (.002, 0), (32.860, 21.119): (-.010, -.003)},
     "3": {(38.827, 24.822): (-.004, -.004), (41.553, 26.455): (-.050, 0), (41.550, 25.860): (-.050, 0), (39.933, 22.530): (.001, .005), (39.610, 21.032): (-.011, -.006)},
     "4": {(49.633, 24.822): (-.004, -.006), (46.227, 22.620): (.050, 0), (46.225, 22.017): (.050, 0)},
     "5": {(53.527, 24.822): (-.007, -.007), (56.222, 24.822): (-.006, -.011), (58.360, 24.822): (-.008, -.029), (58.957, 24.817): (-.013, -.022)},
     "6": {(57.027, 15.988): (-.009, -.034), (57.627, 15.985): (-.030, -.030), (59.490, 15.988): (-.009, -.034), (60.090, 15.985): (-.032, -.032)},
     "7": {(56.085, 8.465): (-.012, .003), (64.032, 8.643): (0, -.020)},
     "8": {(61.635, 1.848): (.030, 0), (61.625, 1.160): (.050, 0), (64.620, 1.848): (.030, 0), (64.612, 1.162): (.050, 0)},
-    "9": {(55.176, 5.149): (.007, .027), (53.135, 2.540): (.007, .027), (55.825, 2.542): (.012, .043), (56.415, 2.540): (0, .048)},
-    "10": {(39.467, 1.542): (0, -.015), (42.925, 1.542): (.004, -.014), (46.633, 1.542): (.005, -.017)},
+    "9": {(55.176, 5.149): (.007, .027), (53.135, 2.540): (.007, .027), (55.825, 2.542): (.025, .043), (56.415, 2.540): (.013, .048)},
+    "10": {(39.467, 1.542): (.030, -.020), (42.925, 1.542): (.020, -.020), (46.633, 1.542): (.020, -.020)},
     "11": {(27.595, 14.002): (.002, 0), (30.360, 5.470): (-.029, .008), (34.990, 5.470): (-.039, .010), (26.185, 8.822): (.050, 0), (26.177, 8.140): (.050, 0),
            (26.182, 5.848): (.040, 0), (26.185, 5.170): (.050, 0), (26.180, 1.525): (.028, -.028), (26.178, .845): (.050, 0), (29.620, 1.542): (-.019, .011)},
-    "12": {(20.610, 9.205): (.012, .012), (22.543, 4.705): (.016, .028), (23.138, 4.705): (-.012, .046)},
+    "12": {(20.610, 9.205): (.012, .012), (22.543, 4.705): (-.032, .019), (23.138, 4.705): (-.012, .046)},
     "13": {(13.509, 7.210): (.040, .175), (7.733, 3.610): (-.010, -.049), (8.332, 3.605): (-.035, -.035)},
-    "14": {(.940, 4.183): (0, -.045), (1.540, 4.180): (-.023, -.039), (.948, 7.303): (-.010, -.039), (1.550, 7.300): (-.019, -.032)},
-    "15": {(1.568, 12.130): (.011, .019), (.928, 14.293): (0, -.040), (1.530, 14.290): (-.020, -.035)},
-    "16": {(1.545, 20.142): (.006, .022), (.928, 22.642): (0, -.030), (1.528, 22.640): (-.025, -.025)},
-    "17": {(9.845, 27.912): (-.010, -.036), (10.447, 27.910): (-.018, -.030)},
+    "14": {(.940, 4.183): (0, -.045), (1.540, 4.180): (-.035, -.035), (.948, 7.303): (-.010, -.039), (1.550, 7.300): (-.019, -.032)},
+    "15": {(1.568, 12.130): (.011, .019), (.928, 14.293): (0, -.040), (1.530, 14.290): (.028, -.028)},
+    "16": {(1.545, 20.142): (.006, .022), (.928, 22.642): (-.009, -.034), (1.528, 22.640): (-.039, -.022)},
+    "17": {(9.845, 27.912): (-.010, -.036), (10.447, 27.910): (-.035, -.035)},
     "18": {(22.602, 28.150): (0, .025), (23.278, 28.150): (0, .050)},
 }
 
@@ -431,8 +431,9 @@ NOTES = {
     "demising": "0.15 thick (L05-w-13-shaft-S 0.12). Their axes are the end points of the printed dimensions; in the raster of page 21 the 30 centre lines lie 0.7 cm (rms) beside them, the largest difference is 2.0 cm "
                 "(L05-w-14-15, whose place is fixed by the printed 980 and 682).",
     "changes_to_the_shell": "One: door B-d-shelter-S has its hinge on the west side, as pages 18-21 draw it; common.json has it on the east side.",
-    "layouts": "data/layouts/L05.json: partitions 0.1 cm (rms) from the lines of page 21, largest 1.0; free edges of the interior doors 1.2 cm, largest 3.9; edges of the furniture as drawn 0.8 cm. The models of cabinets, "
-               "reception desks and kitchen counters have fixed depths, so their fronts stand beside the drawn line, see data/gaps/plans_L05.json.",
+    "layouts": "data/layouts/L05.json: partitions 0.1 cm (rms) from the lines of page 21, largest 1.0; free edges of the interior doors 1.2 cm, largest 3.9; edges of the furniture as drawn 0.8 cm. Cabinets are "
+               "scaled to their drawn depth (key s), their fronts stand 1.1 cm (mean) beside the drawn line, 4.5 at most and 9 at the end of the kitchen of office 12. Reception desks and kitchen counters have one fixed "
+               "depth and stand out further than drawn, see data/gaps/plans_L05.json.",
 }
 _GAP = lambda item, missing, assumed, conf: {"item": item, "what_is_missing": missing, "what_we_assumed": assumed, "confidence": conf}
 GAPS = [
@@ -446,17 +447,18 @@ GAPS = [
     _GAP("Floor 5, reception desks", "Drawn 0.59-0.72 m deep (office 11: 0.90), the model is 0.90 m with its counter",
          "Length and the edge of the staff as drawn, the front stands 11-31 cm further out; in office 3 the desk also grows 10 cm to the back to keep the entrance free", .75),
     _GAP("Floor 5, kitchen counters", "Drawn 0.52-0.60 m deep with the sink at any place; the model is 0.65 m deep with its sink in the middle or 0.60 m from one end",
-         "Back at the wall, front 5-13 cm further out than drawn. The sink of the model stands %(sink)s beside the drawn one. The drawn middle of the bowl is kept in \"sink\" [x, y]", .75),
+         "Back at the wall, front 5-13 cm further out than drawn. The sink of the model stands 0.68 m (office 12), 0.40 (office 8), 0.26 (office 16), 0.15 (office 17) and at most 0.12 m (other offices) beside the drawn one. The drawn middle of the bowl is kept in \"sink\" [x, y]", .75),
     _GAP("Office 12, end of the kitchen at (23.3, 10.1)", "The front line of the counter runs on in front of the core wall, where it is only 0.27 m deep; no symbol",
-         "Tall cabinet that ends the kitchen, %(k12)s", .6),
+         "Tall cabinet that ends the kitchen, scaled to 0.36 m depth and 1.58 m height; its front stands 9 cm in front of the drawn line and 4 cm behind the front of the counter", .6),
     _GAP("Floor 5, desks of the private offices", "Drawn as plain rectangles",
          "23 desk_exec. In 17 rooms desk_bench instead: in 14 the chair is drawn on the right half, where desk_exec has its drawers, in office 10 (3 desks) the seats of the visitors reach through its front panel. "
          "A mirrored desk_exec would fit the first 14", .8),
     _GAP("Floor 5, chairs", "Drawn pushed in up to the table edge, some of them where the models have legs, drawers or panels",
-         "%(chairs)s Under the table tops a few chair legs still touch a table leg, at most 4.5 cm", .85),
+         "69 chairs stand up to 5 cm (mean 3 cm) beside their drawn place, where they are clear of the model of the desk. The chair at the reception of office 13 stands 18 cm further back, between the drawer units of the model. "
+         "Under the table tops some chairs still touch a leg, a panel or a cable tray, at most 4.5 cm deep", .85),
     _GAP("Floor 5, round tables", "Drawn 1.38-1.40 m in diameter, the model has 1.50 m and does not stretch", "Model at the drawn centre, the chairs 4.5 cm further out than drawn", .85),
     _GAP("Floor 5, monitors", "The laptop symbol lies turned in a corner of the desk", "One pc_monitor for each of the 124 symbols, in front of the chair, facing the user; z 0.74, on desk_exec 0.75", .8),
-    _GAP("Floor 5, furniture at columns", "The furniture layer runs through the columns C-col-*", "Desks and cabinets end in front of the column and keep all other drawn edges (offices 1, 2, 3, 5, 6, 8, 9, 10, 11, 14, 16)", .9),
+    _GAP("Floor 5, furniture at columns", "The furniture layer runs through the columns C-col-*", "Desks and cabinets end in front of the column and keep all other drawn edges", .9),
     _GAP("Office 1, narrow table at the window of the kitchen (25.0, 35.8)", "0.40 m deep with two chairs, no legend", "Narrow desk_bench without monitor; it may be a bar", .6),
     _GAP("Office 7, two visitor chairs at (63.2, 12.4) and (63.8, 12.4)", "Drawn looking at the wall 0.6 m in front of them", "Turned by 180 degrees, they look at the two armchairs of the same room", .6),
     _GAP("Office 7, deep cupboard at (57.97, 10.79)", "Drawn 0.84 wide and 0.90 m deep, no legend", "Tall cabinet 0.60 m deep with its front on the drawn line, 0.30 m stay empty behind it", .65),

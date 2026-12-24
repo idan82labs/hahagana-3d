@@ -24,7 +24,7 @@ from roof_materials import MATERIALS, TABLE  # noqa: E402
 from roof_parts import G  # noqa: E402
 from roof_proxy import Proxy  # noqa: E402
 from roof_shell import Shell  # noqa: E402
-from roof_trees import add_wind  # noqa: E402
+import roof_trees  # noqa: E402
 
 BUDGET = 180_000
 
@@ -136,14 +136,20 @@ class Roof(Shell, Fit, Proxy):
         obst = unary_union([o for _, o in s.obst] + [f for _, f in F]); free = s.free.difference(obst.buffer(.4)); parts = sorted(polys(free), key=lambda q: -q.area); reach = sum(q.area for q in parts[:1]) / max(1e-6, sum(q.area for q in parts)); s.report["walkable_connected"] = round(reach, 3)
         if reach < .97: note(f"free floor for a person 0.8 m wide: {len(parts)} parts, the largest holds {reach:.0%}: " + ", ".join(f"{q.area:.0f} m2 at {q.centroid.x:.0f},{q.centroid.y:.0f}" for q in parts[1:6] if q.area > 1))
         for n in sorted(s.missing): problem(f"plant asset {n} does not exist yet; the instances are written anyway")
-        used = {m for k in [s.g.K, *[k for k, _ in s.assets.values()]] for p in k.parts.values() for m in p.b}; un = sorted(used - set(s.mats))
+        used = {m for p in s.g.K.parts.values() for m in p.b}; un = sorted(used - set(s.mats))
         if un: problem("materials without definition: " + ", ".join(un))
         for m, klm in Counter({k: sum(l["klm"] for l in s.lamps if l["kind"] == k) for k in {l["kind"] for l in s.lamps}}).items(): s.report[f"klm {m}"] = round(klm, 1)
 
     # ------------------------------------------------------------------ output
     def save(s, out):
         out = Path(out); w = lambda p: (p.parent.mkdir(parents=True, exist_ok=True), p)[1]; f = w(out / "assets/geo/bld_L11.glb"); tmp = f.with_suffix(".tmp"); s.g.K.save(str(tmp), quiet=True); tmp.replace(f); s.report["trees"] = {}
-        for id, (k, q) in s.assets.items(): t = out / f"assets/geo/bld_roof_tree_{id}.glb"; k.save(str(tmp), quiet=True); add_wind(tmp, q["h"], q["d"] / 2, .5 if q["kind"] == "petals" else .42); tmp.replace(t); s.report["trees"][id] = [k.parts[f"LOD{i}"].tri_count() for i in range(3)] + [k.info["size"], round(k.info["top"], 2), f"{t.stat().st_size / 1e6:.2f} MB"]
+        grown, msg = roof_trees.update(out / "assets/geo", s.assets)
+        for m in msg: k, _, t = m.partition(" "); problem(t) if k == "PROBLEM" else note(t) if k == "note" else s.log.append(m)
+        for id in s.assets:
+            i = grown.get(id)
+            if not i: problem(f"tree asset {id} is missing"); continue
+            un = sorted(set(i["materials"]) - set(s.mats)); s.report["trees"][id] = [i["tris"], i["size"], f"{i['mb']} MB"]
+            if un: problem(f"tree asset {id}: materials without definition: " + ", ".join(un))
         rows = lambda q: ",\n".join(json.dumps(i, separators=(",", ":"), ensure_ascii=False) for i in q); head = {"schema": "status-instances/1", "level": "L11", "frame": "B, z above the finished floor of the level", "inside": False, "asset": None}
         w(out / "data/instances/bld_L11.json").write_text(json.dumps(head, ensure_ascii=False)[:-1] + ', "items": [\n' + rows(s.items) + "\n]}\n"); w(out / "data/lights/L11.json").write_text("[\n" + rows(s.lamps) + "\n]\n")
         if out == ROOT:

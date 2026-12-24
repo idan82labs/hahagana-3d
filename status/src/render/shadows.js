@@ -12,8 +12,8 @@ export const SHADOWS = /* glsl */`
 #ifndef SHADOW_COORD
 #define SHADOW_COORD gl_FragCoord.xy
 #endif
-// Fraction of the sun disc visible from wpos (n = geometric normal). 1 outside the shadowed zone.
-float sunShadow(vec3 wpos, vec3 n) {
+// Fraction of the sun disc visible from wpos (n = geometric normal), cached cascades only. 1 outside the shadowed zone.
+float cascadeShadow(vec3 wpos, vec3 n) {
   float nl = dot(n, uSunDir);
   if (uShadowCount == 0 || uShadowPar.y <= 0.) return 1.;
   if (nl <= .004) return 1. - uShadowPar.y;
@@ -42,6 +42,8 @@ float sunShadow(vec3 wpos, vec3 n) {
   if (c == uShadowCount - 1) s = mix(1., s, smoothstep(.0, .06, edge)); // fade out at the border of the hero zone
   return mix(1., s, uShadowPar.y);
 }
+/** … and what moves: vehicles draw their shadow into the green channel of the AO picture (stage afterPrepass), everywhere, also beyond the cascades */
+float sunShadow(vec3 wpos, vec3 n) { float s = cascadeShadow(wpos, n); return s > 0. ? s * mix(1., texture(uAOTex, SHADOW_COORD / uResolution).g, uShadowPar.y) : s; }
 #endif
 `;
 

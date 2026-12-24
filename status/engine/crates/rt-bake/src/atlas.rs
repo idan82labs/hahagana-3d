@@ -16,6 +16,7 @@ pub struct Face {
 #[derive(Clone, Debug)]
 pub struct Chart {
     pub kind: String,
+    pub room: String,
     /// x0, y0, x1, y1 in texels, half open
     pub rect: [usize; 4],
     /// the chart belongs to a file that only exists in this layout variant
@@ -78,7 +79,7 @@ impl Atlas {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|c| Chart { kind: c["kind"].as_str().unwrap_or("").into(), rect: std::array::from_fn(|i| (c["box"][i].as_u64().unwrap_or(0) as usize).min(size)), variant: c["file"].as_u64().and_then(|k| files.get(k as usize)).and_then(|f| f.variant.clone()) })
+            .map(|c| Chart { kind: c["kind"].as_str().unwrap_or("").into(), room: c["room"].as_str().unwrap_or("-").into(), rect: std::array::from_fn(|i| (c["box"][i].as_u64().unwrap_or(0) as usize).min(size)), variant: c["file"].as_u64().and_then(|k| files.get(k as usize)).and_then(|f| f.variant.clone()) })
             .collect();
         let seams = v["seams"].as_array().into_iter().flatten().map(|s| { let p = |i: usize| vec2(num(&s[i]), num(&s[i + 1])); Seam { charts: [0, 1].map(|i| s[i].as_u64().unwrap_or(0) as u32), a: [p(2), p(4)], b: [p(6), p(8)] } }).collect();
         let (face, cover) = (grey16(&dir.join(format!("{level}.face.png")), size)?, grey16(&dir.join(format!("{level}.cover.png")), size)?);

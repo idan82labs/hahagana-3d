@@ -48,8 +48,10 @@ def duplex(s):
     def win(W, t, k, w=1.4, h=1.2, sill=.95):
         z = f0 + hs * k + sill
         if t - w / 2 > .2 and t + w / 2 < W.L - .2 and z + h < min(W.tz(t - w / 2), W.tz(t + w / 2)) - .2 and z > W.gz(t) + .3 and s.free(W, t, z + .5): s.window(W, t - w / 2, t + w / 2, z, z + h, W.lv, "sash", shut())
+    for W in walls: W.taken = []
+    s.bays(walls, f0, hs)
     for W in walls:
-        W.taken = []; c = W.n @ street; L = W.L
+        c = W.n @ street; L = W.L
         if L < 1.5: continue
         if c > .7:                                                       # street
             back = fm - W.mid @ street > .8
@@ -66,6 +68,7 @@ def duplex(s):
             m = 2 if L > 5 else 1
             for k in range(n):
                 for j in range(m): win(W, L * (j + .5) / m, k, 1.4 if k else 1.9, 1.2 if k else 1.9, .95 if k else .15)
+        elif L > 11: s.openings(W, [f0 + hs * k for k in range(n)], hs, 1.4, 1.25, pitch=2.9, prob=.92, ac=.45)                     # long side of a house that stands across the row
         elif s.free(W, L / 2, f0 + hs * 2) or s.free(W, L * .2, f0 + hs * 2) or s.free(W, L * .8, f0 + hs * 2):       # gable ends that stand free
             pk = max(W.top, key=lambda q: q[1]); sg = 1 if (W.b - W.a) @ street > 0 else -1; a = pk[0] + sg * .5; z = pk[1] - 1.9
             if len(W.top) > 2 and .3 < a < L - .3 and s.free(W, a, z): tri_window(s, W, a, a + sg * 1.35, z, 1.25); win(W, a + sg * 2.4, 2, .6, .6, 1.6)
@@ -109,11 +112,12 @@ def apartments(s):
             for j, f in enumerate(floors[f0:]):
                 w = 1.3; s.window(W, t - w / 2, t + w / 2, f + .95, f + 2.15, lv)
                 if rng.random() < .5 and lv < 2: s.ac(W, t, f + .2)
-    c = np.array(s.P.centroid.coords[0]); m = max(1, round(s.P.area / 260)); L = math.sqrt(s.P.area)
-    ends = shapely.affinity.rotate(s.P, -s.ang, origin=s.P.centroid).bounds; l = ends[2] - ends[0]
-    for i in range(m):
-        q = c + s.u * l * ((i + .5) / m - .5)
-        if I.contains(Point(q).buffer(1.6)): q = min((q + s.u * e for e in np.arange(-3, 3.1, .5)), key=lambda p: sum(np.hypot(*(p - b)) < 2.8 for b in busy)); s.hood(q, (3.0, 4.2), z, 2.5); busy.append(q)
+    c = np.array(s.P.centroid.coords[0]); ends = shapely.affinity.rotate(s.P, -s.ang, origin=s.P.centroid).bounds; l = ends[2] - ends[0]; v = np.array([-s.u[1], s.u[0]]); m = max(1, round(l / 14)); k = rgba(s.wall * .97, .95)
+    for i in range(1, m):                                                # low walls between the stairs
+        q = c + s.u * l * (i / m - .5); f = LineString([q - v * 40, q + v * 40]).intersection(I)
+        if f.geom_type == "LineString" and f.length > 3: a, b = [np.array(x) for x in f.coords]; s.geo.box((*((a + b) / 2), z), (.2, f.length, .55), "mid_render", k, s.ang)
+    for i in range(m):                                                   # exits to the roof: small boxes beside the dividing walls
+        q = c + s.u * (l * ((i + .5) / m - .5)); q = min((q + s.u * x + v * y for x in np.arange(-5, 5.1, 1) for y in (-2.6, 0, 2.6)), key=lambda p: sum(np.hypot(*(p - b)) < 2.2 for b in busy) + 9 * (not I.contains(Point(p).buffer(1.2)))); s.geo.box((*q, z), (1.5, 1.5, .8), "mid_render", k, s.ang); busy.append(q)
     s.clutter(I, z, max(3, int(s.P.area / 110)), busy); s.finish(walls, .92)
 
 

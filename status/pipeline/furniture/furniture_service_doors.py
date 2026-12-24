@@ -199,8 +199,8 @@ def elevator_door(a, w=1.50, h=2.30, t=.25, digit="0", arrow=0, indicator=True):
     if a.L == 0: a.box("steel_dark_mirror", (0, yd + .004, h - li - .010), (W - .004, .008, .010), 0)   # head track shadow
     if indicator:
         with a.at(0, t / 2, h + .20):
-            if a.L == 2: a.box("sign_black", (0, .010, -.045), (.21, .020, .09), 0); return
-            a.extrude_y("panel_white", rrect(.215, .098, .008, a.seg(4, 2)), 0, .016, b=.002, b_bot=.002); a.extrude_y("sign_black", rrect(.196, .079, .005, a.seg(3, 1)), .0162, .0182, b=0)
+            if a.L == 2: a.box("screen_off", (0, .010, -.045), (.21, .020, .09), 0); return
+            a.extrude_y("panel_white", rrect(.215, .098, .008, a.seg(4, 2)), 0, .016, b=.002, b_bot=.002); a.extrude_y("screen_off", rrect(.196, .079, .005, a.seg(3, 1)), .0162, .0182, b=0)
             seg7(a, "led_status_blue", digit, .046, .030, -.023, .0194, lod=1)
             if arrow and a.L == 0: s = arrow; flat(a, "led_status_blue", [(-.052, -.016 * s), (-.018, -.016 * s), (-.035, .018 * s)] if s > 0 else [(-.052, .016), (-.035, -.018), (-.018, .016)], .0194)
 
@@ -209,11 +209,11 @@ def elevator_call(a):
     """destination call panel between two lifts: black glass slab on a steel back plate; origin = floor, z centre 1.12"""
     with a.at(0, 0, 1.12):
         if a.L == 2:
-            a.box("steel_brushed", (0, .003, -.156), (.122, .006, .312), 0, skip="y"); a.box("sign_black", (0, .011, -.151), (.112, .010, .302), 0, skip="y"); y = .0185
+            a.box("steel_brushed", (0, .003, -.156), (.122, .006, .312), 0, skip="y"); a.box("screen_off", (0, .011, -.151), (.112, .010, .302), 0, skip="y"); y = .0185
             seg7(a, "led_status_blue", "0", .030, .012, .100, y, lod=2); flat(a, "led_status_blue", [(-.034, .104), (-.012, .104), (-.023, .124)], y, lod=2)
             for r, m, k in ((.0168, "led_status_blue", 0), (.0138, "steel_brushed", .0020)): flat(a, m, np.array(circle(r, 8)) + (0, -.088), y + k, lod=2)
             return
-        a.extrude_y("steel_brushed", rrect(.122, .312, .012, a.seg(5, 2)), 0, .006, b=.0015); a.extrude_y("sign_black", rrect(.112, .302, .009, a.seg(5, 2)), .006, .016, b=.002)
+        a.extrude_y("steel_brushed", rrect(.122, .312, .012, a.seg(5, 2)), 0, .006, b=.0015); a.extrude_y("screen_off", rrect(.112, .302, .009, a.seg(5, 2)), .006, .016, b=.002)
         y = .0172; K = 25 if a.L == 0 else 11; seg7(a, "led_status_blue", "0", .030, .012, .100, y, lod=1); flat(a, "led_status_blue", [(-.034, .104), (-.012, .104), (-.023, .124)], y, lod=1)
         for i, c in enumerate("123456789-0-"):
             u, v = (i % 3 - 1) * .029, .060 - (i // 3) * .030

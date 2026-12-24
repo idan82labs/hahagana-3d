@@ -1,0 +1,62 @@
+[
+ {
+  "item": "Crossing for cars at the mouth of the car-park ramp",
+  "what_is_missing": "Where cars enter the underground car park is not documented (see site_plaza.json); between the plot edge and the asphalt apron the survey shows a small wedge of scrub (nat_base~9)",
+  "what_we_assumed": "The wedge is paved in the asphalt of the apron with a flush kerb line towards the road, and the asphalt outside rises by up to 6 cm over the last 3.5 m to meet the plot. Follows the position assumed by the plaza team: MOUTH and REPAVED in pipeline/site/build_ground_data.py",
+  "confidence": 0.45
+ },
+ {
+  "item": "Heights of the neighbours' yards and of the field west of HaShalom",
+  "what_is_missing": "No survey plan; the first height model had only a few estimated points there",
+  "what_we_assumed": "35 points matched in two panoramas each and 3 points along the fence on our border (accuracy about 0.1 to 0.3 m) now carry the height model. Between them the ground is interpolated; the step along the fence between the asphalt yard and the higher gravel lot is a slope in the model",
+  "confidence": 0.8
+ },
+ {
+  "item": "Height of our lawn along the south-east border",
+  "what_is_missing": "The renders do not show the border to the building-materials yard",
+  "what_we_assumed": "The lawn falls from the foot of the rear balustrade to the level of the rear road; a retaining wall of up to 1.2 m on the border holds it above the yard (LAWN_SE in pipeline/site/survey_ground_data.py, wall by the plaza team)",
+  "confidence": 0.6
+ },
+ {
+  "item": "Traces of use on the asphalt",
+  "what_is_missing": "Single tyre tracks, oil drops, hairline cracks and joints cannot be mapped one by one",
+  "what_we_assumed": "Lane tones, pale zones of the junction, the direction of the tyre arcs, the detector loops and the step in the asphalt of the north-east arm are measured on the drone panoramas and the 2026 ortho photo. Streaks, drops, cracks and the sealed joints along the lanes are spread by a random generator with measured density and contrast",
+  "confidence": 0.7
+ },
+ {
+  "item": "Repair patches around the gully grates",
+  "what_is_missing": "The photos do not show clearly whether the asphalt around the three pairs of grates was renewed",
+  "what_we_assumed": "Slightly darker, rectangular patches of about 2.7 x 1.2 m",
+  "confidence": 0.4
+ },
+ {
+  "item": "Guide strips and studs for blind people at the crossings",
+  "what_is_missing": "The ground sampling of the photos (3 cm) does not resolve the studs",
+  "what_we_assumed": "Four measured guide strips; the band behind the two dropped kerbs next to our plot carries studs, 3 x 3 per 20 cm block and 5 mm high",
+  "confidence": 0.6
+ },
+ {
+  "item": "Manhole covers and grates",
+  "what_is_missing": "Lettering and exact type of the covers; covers further than about 60 m away",
+  "what_we_assumed": "35 covers and 6 grates at measured places, round lids with a concentric relief, colour as in the photos",
+  "confidence": 0.8
+ },
+ {
+  "item": "Watering lines on the traffic islands",
+  "what_is_missing": "Single hoses are only partly visible",
+  "what_we_assumed": "Direction and spacing measured on four islands, the lines themselves are drawn by rule",
+  "confidence": 0.7
+ },
+ {
+  "item": "Green stencils and small signs painted on the island paving",
+  "what_is_missing": "Their text cannot be read in the photos",
+  "what_we_assumed": "Left out",
+  "confidence": 0.9
+ },
+ {
+  "item": "Relief of the natural ground",
+  "what_is_missing": "Bumps, ruts and stones are below the resolution of the height sources",
+  "what_we_assumed": "Relief of 1.5 to 4.5 cm by kind of ground, ruts of 2 to 5 cm in the surveyed dirt tracks, loose stones and spoil in the measured bare areas",
+  "confidence": 0.6
+ }
+]

@@ -20,29 +20,42 @@ def soft_line(M, W, SC, c, w, f, lift, seed=0):
     T = np.concatenate([i + [0, 1, 4], i + [0, 4, 3], i + [1, 2, 5], i + [1, 5, 4]]); M.decal(W, SC, P, T, "white", lift, node="site/roads", mat="site_asphalt", col=np.repeat(g.reshape(-1, 1), 3, 1), relative=True)
 
 
+def runs(W, u, gap):
+    """parts of a line that lie fully on the red bus lanes or fully beside them: a streak must not drag one colour into the other"""
+    c = resample(u, .4); k = contains_xy(W.beside_red, c[:, 0], c[:, 1]) + 2 * contains_xy(W.on_red, c[:, 0], c[:, 1])
+    for q in np.split(np.arange(len(c)), np.flatnonzero(np.diff(k)) + 1):
+        if k[q[0]] and len(q) > 4: yield c[q[np.unique(np.round(np.linspace(0, len(q) - 1, max(4 if len(q) > 12 else 3, int(len(q) * .4 / gap) + 2))).astype(int))]]
+
+
 def streaks(M, W, SC):
-    """rubber and oil drawn out along the lanes, about .1 to .5 m wide"""
-    reg = W.road.buffer(-.35); shapely.prepare(reg); rng = np.random.default_rng(77); nl = len(W.G["lanes"])
+    """rubber and oil drawn out along the lanes, about .1 to .5 m wide, about four beside each other in every lane"""
+    reg = W.road.buffer(-.35); shapely.prepare(reg); rng = np.random.default_rng(77); nl = len(W.G["lanes"]); red = shapely.unary_union([g for g, q in zip(W.polys, W.S) if q["kind"] == "asphalt_red"])
+    W.on_red, W.beside_red = red.buffer(-.34), reg.difference(red.buffer(.34)); shapely.prepare(W.on_red); shapely.prepare(W.beside_red)
     for k, ((P, w), stops) in enumerate(zip(W.traffic.paths, W.traffic.stop)):
         c = resample(P, .5); s = cum(c); n = normals2(c)[0]; d = W.plotd(c[:, 0], c[:, 1]); ok = contains_xy(reg, c[:, 0], c[:, 1]) & (d < 78)
         if ok.sum() < 8: continue
-        turn = np.abs(np.gradient(np.unwrap(np.arctan2(*np.gradient(c, axis=0).T[::-1]))) / .5).max() > .03; m = int(ok.sum() * .5 / 5.5 * (1.0 if k < nl else .75))
+        bend = np.abs(np.gradient(np.unwrap(np.arctan2(*np.gradient(c, axis=0).T[::-1]))) / .5); p = ok * np.where(d < 48, 1.0, .32); m = int(p.sum() * .5 / 2.6 * W.traffic.flow[k] * (1.0 if k < nl else .8)); p = p / p.sum()
         for q in range(m):
-            i = int(rng.choice(np.flatnonzero(ok))); near = d[i] < 45; L = rng.uniform(2.5, 9 if turn else 15); a, b = s[i] - L / 2, s[i] + L / 2; t = np.linspace(max(a, 0), min(b, s[-1]), max(3, int(L / (1.0 if turn else 2.2)) + 1))
-            if t[-1] - t[0] < 1.5: continue
-            o = rng.choice([rng.normal(.80, .17), rng.normal(-.80, .17), rng.normal(0, .28)], p=[.38, .38, .24]); e = min([v - s[i] for v in stops if v - s[i] > -1] or [99]); z = math.exp(-max(e, 0) / 14); u = np.stack([np.interp(t, s, v) for v in c.T], 1) + np.stack([np.interp(t, s, v) for v in n.T], 1) * (o + rng.normal(0, .05) * (t - t[0]) / L)[:, None]
-            v = contains_xy(reg, u[:, 0], u[:, 1])
-            if not v.all(): u = u[:int(np.argmin(v))]
-            if len(u) < 3: continue
-            w = rng.uniform(.10, .42) if near else rng.uniform(.25, .6); f = 1 - rng.uniform(.10, .30) * (1 + .5 * z) if rng.random() < .84 else 1 + rng.uniform(.06, .16); soft_line(M, W, SC, u, w, f, .0022 + .0007 * rng.random(), seed=k * 7.1 + q)
+            i = int(rng.choice(len(c), p=p)); near = d[i] < 45; turn = bend[max(0, i - 8):i + 9].max() > .03; L = rng.uniform(4, 10 if turn else 19); a, b = s[i] - L / 2, s[i] + L / 2; t = np.linspace(max(a, 0), min(b, s[-1]), max(4, int(L / (1.6 if turn else 5)) + 1))
+            if t[-1] - t[0] < 2: continue
+            o = rng.choice([rng.normal(.80, .22), rng.normal(-.80, .22), rng.normal(0, .5)], p=[.33, .33, .34]); e = min([v - s[i] for v in stops if v - s[i] > -1] or [99]); z = math.exp(-max(e, 0) / 14); u = np.stack([np.interp(t, s, v) for v in c.T], 1) + np.stack([np.interp(t, s, v) for v in n.T], 1) * (o + rng.normal(0, .07) * (t - t[0]) / L)[:, None]
+            w = .10 + .42 * rng.random() ** 1.6 if near else rng.uniform(.25, .6); f = 1 - rng.uniform(.12, .36) * (1 + .4 * z) if rng.random() < .68 else 1 + rng.uniform(.08, .26); h = .0022 + .0007 * rng.random()
+            for j, v in enumerate(runs(W, u, 1.6 if turn else 5)): soft_line(M, W, SC, v, w, f, h, seed=k * 7.1 + q + .37 * j)
         for e in stops:                                                                      # tyre marks before the stop line
             for q in range(3):
                 L = rng.uniform(3, 7); b = e - rng.uniform(.5, 7); a = b - L; o = rng.normal(0, .15)
                 if a < 1: continue
                 for side in (-.76, .76):
                     if rng.random() < .25: continue
-                    t = np.linspace(a, b, 5); u = np.stack([np.interp(t, s, v) for v in c.T], 1) + np.stack([np.interp(t, s, v) for v in n.T], 1) * (o + side)
-                    if contains_xy(reg, u[:, 0], u[:, 1]).all() and float(W.plotd(*u[0])) < 60: soft_line(M, W, SC, u, .17, rng.uniform(.52, .75), .0030, seed=q + side)
+                    t = np.linspace(a, b, 4); u = np.stack([np.interp(t, s, v) for v in c.T], 1) + np.stack([np.interp(t, s, v) for v in n.T], 1) * (o + side)
+                    f = rng.uniform(.52, .75)
+                    for v in runs(W, u, 2.2) if float(W.plotd(*u[0])) < 60 else (): soft_line(M, W, SC, v, .17, f, .0030, seed=q + side)
+    for k, (P, m, spread) in enumerate(D.ARCS):                                              # fine light lines where tyres turn through dust
+        c = resample(np.array(D.b(P), float), .5); s = cum(c); n = normals2(c)[0]
+        for q in range(m):
+            L = rng.uniform(.25, .8) * s[-1]; a = rng.uniform(0, s[-1] - L); t = np.linspace(a, a + L, max(4, int(L / 1.4) + 1)); o = rng.normal(0, spread) + rng.normal(0, .25) * (t - a) / L; u = np.stack([np.interp(t, s, v) for v in c.T], 1) + np.stack([np.interp(t, s, v) for v in n.T], 1) * np.atleast_1d(o)[:, None]
+            w, f, h = .06 + .30 * rng.random() ** 2, 1 + rng.uniform(.07, .27), .0031 + .0005 * rng.random()
+            for j, v in enumerate(runs(W, u, 1.4)): soft_line(M, W, SC, v, w, f, h, seed=k * 31 + q + .37 * j)
 
 
 def drops(M, W, SC):
@@ -73,7 +86,7 @@ def seals(M, W, SC):
         c = resample(P, .8); n = normals2(c)[0]; o = (w / 2 - .22) * (1 if rnd(i, 1, 61) > .5 else -1); c = c + n * (o + .05 * noise(c[:, 0], c[:, 1], .35, 8))[:, None]; s = cum(c); a = rnd(i, 2, 61) * 6
         while a < s[-1] - 3:
             L = 4 + 16 * rnd(i, int(a * 10), 62); m = (s >= a) & (s <= a + L)
-            if m.sum() > 3 and float(W.plotd(*c[m].mean(0))) < 75: M.ribbon(W, SC, c[m], .020, "white", .0036, node="site/roads", mat="site_asphalt", col=np.array(SEAL) * 1.5, ragged=.007)
+            if m.sum() > 3 and float(W.plotd(*c[m].mean(0))) < 75: M.ribbon(W, SC, c[m], .024 + .020 * rnd(i, int(a * 10), 65), "white", .0036, node="site/roads", mat="site_asphalt", col=np.array(SEAL) * 1.5, ragged=.010)
             a += L + 2 + 9 * rnd(i, int(a * 10), 63)
     for i, (L, w) in enumerate(D.LOOPS):
         c = resample(np.array(D.b(L)), .32, True); c = c + np.stack([noise(c[:, 0], c[:, 1], .9, 5 + i), noise(c[:, 0], c[:, 1], .9, 55 + i)], 1) * .02; m = contains_xy(reg, c[:, 0], c[:, 1]); cut = np.flatnonzero(np.diff(m.astype(int))) + 1

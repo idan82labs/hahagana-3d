@@ -81,12 +81,13 @@ class G:
 
     def cyl(s, p, c, r, z0, z1, mat, seg=20, top=None, bottom=None, r1=None): p.cyl(c, r, z0 + s.z0, z1 + s.z0, mat, seg, top, bottom, r1)
 
-    def limb(s, p, path, radii, mat, seg=8, cap=True):
-        """round bar with changing radius, smooth"""
+    def limb(s, p, path, radii, mat, seg=8, cap=True, tile=1.0):
+        """round bar with changing radius, smooth; the texture goes a whole number of times round it (no seam) and keeps its proportions along it"""
+        R = np.asarray(radii, float); k = max(1, round(2 * math.pi * float(R.mean()) / tile)) * tile; f = k / np.maximum(2 * math.pi * R, 1e-4); f = np.minimum(f, 3 * f.min())
         P = np.asarray(path, float) + (0, 0, s.z0); T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1)[:, None]; ref = np.array([0, 0, 1.0]) if abs(T[0][2]) < .9 else np.array([1.0, 0, 0]); u = unit(np.cross(T[0], ref)); V, N, UV, L = [], [], [], 0.0
         for i, (q, t, r) in enumerate(zip(P, T, radii)):
-            u = unit(u - t * (u @ t)); v = np.cross(t, u); L += np.linalg.norm(q - P[i - 1]) if i else 0
-            for j in range(seg + 1): a = 2 * math.pi * j / seg; o = u * math.cos(a) + v * math.sin(a); V.append(q + o * r); N.append(o); UV.append((radii[0] * a, L))
+            u = unit(u - t * (u @ t)); v = np.cross(t, u); L += np.linalg.norm(q - P[i - 1]) * (f[i] + f[i - 1]) / 2 if i else 0
+            for j in range(seg + 1): a = 2 * math.pi * j / seg; o = u * math.cos(a) + v * math.sin(a); V.append(q + o * r); N.append(o); UV.append((k * j / seg, L))
         w = seg + 1; I = [t for i in range(len(P) - 1) for j in range(seg) for t in ([i * w + j, i * w + j + 1, (i + 1) * w + j], [i * w + j + 1, (i + 1) * w + j + 1, (i + 1) * w + j])]
         p.tris(mat, V, UV, I, N)
         if cap: k = (len(P) - 1) * w; p.tris(mat, V[k:k + seg], [(0, 0)] * seg, [[0, j, j + 1] for j in range(1, seg - 1)], np.tile(T[-1], (seg, 1)))

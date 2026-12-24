@@ -1,0 +1,92 @@
+{
+ "_note": "Partitions of the offices (pipeline/fitout/partitions.py). glass_partition_*: same clear glass as glass_partition, with a marking against running into it: two rows of dots, three thin lines, frosted privacy band.",
+ "glass_partition_dots": {
+  "set": null,
+  "tile": 1,
+  "color": "#fbfefc",
+  "rough": 0.03,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "glass"
+  ],
+  "slot": null,
+  "glass": {
+   "mark": "dots"
+  },
+  "opacity": 0.14
+ },
+ "glass_partition_lines": {
+  "set": null,
+  "tile": 1,
+  "color": "#fbfefc",
+  "rough": 0.03,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "glass"
+  ],
+  "slot": null,
+  "glass": {
+   "mark": "lines"
+  },
+  "opacity": 0.14
+ },
+ "glass_partition_band": {
+  "set": null,
+  "tile": 1,
+  "color": "#fbfefc",
+  "rough": 0.03,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "glass"
+  ],
+  "slot": null,
+  "glass": {
+   "mark": "band"
+  },
+  "opacity": 0.14
+ },
+ "silicone_joint": {
+  "set": null,
+  "tile": 1,
+  "color": "#a3aaa7",
+  "rough": 0.42,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.45,
+  "coat": 0,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null
+ },
+ "fitout_edge_joint": {
+  "set": null,
+  "tile": 1,
+  "color": "#4f8a78",
+  "rough": 0.14,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.6,
+  "coat": 0.4,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null
+ }
+}

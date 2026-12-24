@@ -6,12 +6,15 @@ What it does with the measured numbers
   walls     closes the joints (mitre at bends, wall axis at T-joints, faces of columns and facade); rooms and zones follow from the walls
   desks     "wd" = drawn size, edges that touch a wall trimmed to GAP in front of its face; private desks are desk_exec, but desk_bench where the
             chairs are drawn in the place of its drawers or front panel (D.PLAIN)
-  cabinets  (shelves, kitchen counters) long runs are cut into equal modules near the catalogue width.  The models keep their own depth, so
-            the back stands at the wall and p is never more than 5-7 cm away from the drawn middle; "wd" = [module, drawn depth]
+  "drawn"   box on the page (middle and size) of every piece that stands or measures more than 1 cm differently
+  storage   long runs are cut into equal units near the catalogue width, back at the wall.  The models stretch in width only: where the drawn depth
+            is more than 4.5 cm away from theirs the whole unit is scaled ("s", 0.69 ... 1.26), so every front stands within 5 cm of the
+            drawn line.  "wd" = footprint of the unit in the scene
+  kitchens  the counter is 0.65 deep (drawn 0.52-0.61), back at the wall
   column    a piece drawn around a free-standing column stays as drawn and says so: "around": id of the column
   reception p = middle of the drawn counter; the models are 0.90 deep, drawn are 0.58-0.73 (exceptions: D.REC_SHIFT)
   monitors  one on every desk with a black laptop symbol, in front of its chair, 4.5 cm behind the middle (cable flap)
-  chairs    at the drawn place; where the model would touch a pedestal, gable or front panel at the nearest free place, at most 5 cm away
+  chairs    at the drawn place; where the model would touch a pedestal, gable or front panel at the nearest free place, at most 5 cm away, one 16 cm
             (D.NUDGE, found by "L03_check.py settle" on the output of "L03_build.py --drawn")"""
 import json, math, sys
 from pathlib import Path
@@ -26,9 +29,10 @@ import plantools as pt
 
 LEVEL, PAGE = "L03", 19
 GAP = .005                                    # distance kept between furniture and wall faces
-MODULE = {"cabinet_low": 1.2, "cabinet_tall": 1.0, "shelf_wall": 1.6}      # catalogue length; longer runs are cut into equal modules
+MODULE = {"cabinet_low": 1.2, "cabinet_tall": 1.0, "shelf_wall": 1.6, "credenza": 1.6}      # catalogue length; longer runs are cut into equal units
 TOP = {"desk_bench": .74, "desk_exec": .75}   # desk tops, for the monitors
-DEEP = {"cabinet_low": (.225, .249), "cabinet_tall": (.225, .249), "shelf_wall": (.175, .238), "kitchen_counter": (.325, .325)}     # model: middle to back, to front
+DEEP = {"cabinet_low": (.225, .249), "cabinet_tall": (.225, .249), "shelf_wall": (.175, .238), "credenza": (.225, .225), "kitchen_counter": (.325, .325)}     # model: middle to back, to front
+NEAR = .045                                   # a front may stand that far from the drawn line before the unit is scaled
 ROUND_OUT = .045                              # chairs of round tables: drawn tops 1.38 and 1.58 m, model 1.50 m
 CAT = pt._catalog()
 oid = lambda no: f"{LEVEL}-{no.zfill(2) if no.isdigit() else no.zfill(3)}"       # "4" -> L03-04, "2a" -> L03-02a
@@ -250,22 +254,33 @@ def furniture(o, solid):
     for name, id, x, y, rot, w, d in D.ITEMS.get(o, ()):
         id = "desk_bench" if name in D.PLAIN.get(o, ()) else id
         x, y, rot, w, d, around = fit(f"{oid(o)} {name}", x, y, rot, w, d, solid)
-        n = max(1, round(w / MODULE[id])) if id in MODULE else 1
-        _, f = local((x, y), rot)
-        (back, front), m = DEEP.get(id[:-2] if id[-2:] in ("_c", "_r") else id, (0, 0)), 0
-        if back and any(q.distance(Point(f(0, -d / 2))) < .05 for _, q in solid):
-            m = max(back, d / 2 - .05) - d / 2
-            if not around:                          # the front of the deeper model may reach a slanted wall
-                x, y, _, w, _, _ = fit(f"{oid(o)} {name} (model)", *f(0, m + (front - back) / 2), rot, w, back + front, solid, (0, 2))
-                _, f = local((x, y), rot)
-                m = (back - front) / 2
-        elif back:
-            LOG.append(f"{oid(o)} {name}: no wall behind it")
-        elif id.startswith("reception"):
+        to_box, to_b = local((x, y), rot)                      # frame of the drawn box
+        kind = id[:-2] if id[-2:] in ("_c", "_r") else id
+        back, front = DEEP.get(kind, (d / 2, d / 2))
+        z, m, mid = 1, 0, 0                                    # scale of the model; its middle in front of and along the drawn middle
+        if kind in DEEP:
+            if kind in MODULE and abs(d - back - front) > NEAR:
+                z = round(min(max(d / (back + front), .69), 1.26), 3)
+            back, front = back * z, front * z
+            if any(q.distance(Point(to_b(0, -d / 2))) < .05 for _, q in solid):
+                m = max(back - d / 2, d / 2 - NEAR - front)
+            else:                                              # niche, only the front line is drawn
+                m = d / 2 - front
+                LOG.append(f"{oid(o)} {name}: no wall behind it")
+            if not around:                                     # the front of a deeper model may reach a slanted wall
+                a, b, _, w, _, _ = fit(f"{oid(o)} {name} (model)", *to_b(0, m + (front - back) / 2), rot, w, back + front, solid, (0, 2))
+                mid = to_box(a, b)[0]
+            if kind in MODULE and abs(m + front - d / 2) > NEAR + .001:
+                LOG.append(f"{oid(o)} {name}: front {(m + front - d / 2) * 100:+.1f} cm from the drawn line")
+        elif kind.startswith("reception"):
+            back = front = CAT[id]["size"][1] / 2
             m = D.REC_SHIFT.get(o, 0)
+        n = max(1, round(w / MODULE[kind] / z)) if kind in MODULE else 1
         for i in range(n):
-            it = put(id, *f(w / n * (i + .5) - w / 2, m), rot + 180 * (id == "desk_return"), (w / n, d), **({"run": name} if n > 1 else {}), **({"around": around[0]} if around else {}), **({"note": D.NOTE[o, name]} if (o, name) in D.NOTE else {}),
-                     **({"v": {"_c": 1, "_r": 2}.get(id[-2:], 0), "sink": list(D.SINK[o])} if id.startswith("kitchen") else {}))
+            u = mid + w / n * (i + .5) - w / 2
+            drawn = {"p": [R(v) for v in to_b(u, 0)], "wd": [R(w / n), R(d)]} if abs(m) > .01 or abs(back + front - d) > .01 else None
+            it = put(id, *to_b(u, m), rot + 180 * (id == "desk_return"), (w / n, back + front), **({"s": z} if z != 1 else {}), **({"run": name} if n > 1 else {}), **({"around": around[0]} if around else {}),
+                     **({"note": D.NOTE[o, name]} if (o, name) in D.NOTE else {}), **({"v": {"_c": 1, "_r": 2}.get(id[-2:], 0), "sink": list(D.SINK[o])} if kind == "kitchen_counter" else {}), **({"drawn": drawn} if drawn else {}))
         if id in TOP and name not in D.NO_SCREEN.get(o, ()):
             desks.append(it)
     people = []

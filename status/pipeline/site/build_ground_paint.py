@@ -12,7 +12,7 @@ from shapely.ops import linemerge
 import build_ground_data as D
 from scipy.spatial import cKDTree
 
-from build_ground_lib import cum, fbm, noise, resample, rnd, smooth
+from build_ground_lib import cum, fbm, noise, normals2, resample, rnd, smooth
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 MEAN = {}
@@ -49,39 +49,41 @@ def means():
 class Traffic:
     """where cars drive: lanes of the survey plus the turning paths of objects.json"""
     def __init__(s, W):
-        z = W.G["zone"]; s.paths, s.stop, s.nl = [], [], len(W.G["lanes"])
-        for l in W.G["lanes"]: s.paths.append((np.array(l["path"], float)[:, :2], l["width"])); s.stop.append([])
+        z = W.G["zone"]; s.paths, s.stop, s.flow, s.nl = [], [], [], len(W.G["lanes"])                         # flow: how strongly the traffic colours the lane
+        for l in W.G["lanes"]: s.paths.append((np.array(l["path"], float)[:, :2], l["width"])); s.stop.append([]); s.flow.append(dict(through=1, left=.88, right=.80, merge=.6, local=.8, brt=.55)[l["use"]])
         for t in W.O["traffic_paths"]:
             P = np.array(t["path"], float)[:, :2]; a = cum(P); c = resample(P, 1.0); m = (c[:, 0] > z[0] - 5) & (c[:, 0] < z[1] + 5) & (c[:, 1] > z[2] - 5) & (c[:, 1] < z[3] + 5); i = np.flatnonzero(m)
             if len(i) < 5: continue
-            q = np.linspace(0, a[-1], len(c)); s.paths.append((c[i[0]:i[-1] + 1], 3.1)); s.stop.append([p["s"] - q[i[0]] for p in t.get("stop_at", [])])
-        s.trees = []
+            q = np.linspace(0, a[-1], len(c)); s.paths.append((c[i[0]:i[-1] + 1], 3.1)); s.stop.append([p["s"] - q[i[0]] for p in t.get("stop_at", [])]); s.flow.append(.95 * t["share"] ** .5)
+        s.trees = []; e = lambda p: z[0] + 6 < p[0] < z[1] - 6 and z[2] + 6 < p[1] < z[3] - 6; s.inside = [(e(P[0]), e(P[-1])) for P, _ in s.paths]                                                  # ends within the model fade out
         for P, _ in s.paths: q = resample(P, .25); d = np.gradient(q, axis=0); d /= np.maximum(np.hypot(*d.T)[:, None], 1e-9); s.trees.append((cKDTree(q), cum(q), np.c_[-d[:, 1], d[:, 0]], q))
 
     def __call__(s, x, y):
         """-> driven 0..1, film of rubber and oil 0..1 in streaks along the lanes, distance to the nearest lane axis, waiting before a stop line, tone of the asphalt strip.
+        Where several paths run over the same place the strongest counts, so that the streaks stay visible.
         Measured across Bar-Yehuda: lane middles .10 - .125, between the lanes .17 - .20, dusty margins .25 - .30"""
-        p = np.c_[x, y]; free, st, dm, tone_, best = np.ones(len(p)), np.zeros(len(p)), np.full(len(p), 9.0), np.ones(len(p)), np.full(len(p), 9.0)
+        p = np.c_[x, y]; sum4, st, dm, tone_, best = np.zeros(len(p)), np.zeros(len(p)), np.full(len(p), 9.0), np.ones(len(p)), np.full(len(p), 9.0)
         for k, ((t, a, n, q), stops) in enumerate(zip(s.trees, s.stop)):
             d, i = t.query(p, distance_upper_bound=3.0); m = np.flatnonzero(np.isfinite(d))
             if not len(m): continue
-            i = i[m]; d = ((p[m] - q[i]) * n[i]).sum(1); r = np.abs(d); arc = a[i]; path = k >= s.nl; end = smooth(0, 4, np.minimum(arc, a[-1] - arc) + 1.0) if path else 1.0; w = np.zeros(len(m))
+            i = i[m]; v = p[m] - q[i]; d = (v * n[i]).sum(1); r = np.abs(d); arc = a[i]; path = k >= s.nl; w = np.zeros(len(m)); far = np.abs(v[:, 0] * n[i, 1] - v[:, 1] * n[i, 0]); end = np.ones(len(m))            # far = beyond the end of the lane
+            for e, inside in ((arc, s.inside[k][0]), (a[-1] - arc, s.inside[k][1])): end *= smooth(-1, 11, e - far) if inside else 1.0
             for e in stops: w = np.maximum(w, np.where(arc < e + 1.0, np.exp(-np.maximum(e - arc, 0) / 14.0), 0))
-            streak = noise(d * 1.55 + k * 7.31, arc * .022, 1, 91) * .8 + noise(d * 3.4 + k * 3.17, arc * .05, 1, 92) * .45; band = np.exp(-(r / 1.02) ** 4) * .60 + np.exp(-((r - .80) / .30) ** 2) * .13 + np.exp(-(r / .40) ** 2) * (.10 + .20 * w)
-            f = np.clip(band * (1 + .38 * streak) * (1 + .22 * w) * (1 + .14 * noise(arc * .035, np.full(len(m), k * 5.3), 1, 93)) * (.8 if path else 1), 0, .96) * end
-            free[m] *= 1 - f; dm[m] = np.minimum(dm[m], r); st[m] = np.maximum(st[m], w * np.exp(-(r / 1.3) ** 2))
-            if not path: c = r < np.minimum(best[m], s.paths[k][1] / 2 + .3); g = m[c]; best[g] = r[c]; tone_[g] = 1 + .16 * (rnd(k, 0, 94) - .5) + .05 * noise(arc[c] * .02, np.full(c.sum(), k * 3.1), 1, 95)
-        return smooth(2.3, 1.2, dm), 1 - free, dm, st, tone_
+            streak = noise(d * 1.55 + k * 7.31, arc * .012, 1, 91) * .8 + noise(d * 3.1 + k * 3.17, arc * .03, 1, 92) * .55; band = np.exp(-(r / 1.02) ** 4) * .62 + np.exp(-((r - .80) / .30) ** 2) * .15 + np.exp(-(r / .40) ** 2) * (.10 + .20 * w)
+            f = np.clip(band * (1 + .55 * streak) * (1 + .22 * w) * s.flow[k], 0, .97) * end
+            sum4[m] += f ** 4; dm[m] = np.minimum(dm[m], r); st[m] = np.maximum(st[m], w * np.exp(-(r / 1.3) ** 2))
+            if not path: c = r < np.minimum(best[m], s.paths[k][1] / 2 + .3); g = m[c]; best[g] = r[c]; tone_[g] = 1 + (.17 * (rnd(k, 0, 94) - .5) + .04 * noise(arc[c] * .012, np.full(c.sum(), k * 3.1), 1, 95)) * end[c]
+        return smooth(2.3, 1.2, dm), np.minimum(sum4 ** .25, .97), dm, st, tone_
 
 
 # ------------------------------------------------------------------------------------------------ patches and sand
 def zones(W):
     """polygons that are cut into the ground: [{poly, type, ...}], later ones win"""
     Z = []; hard = unary_union([p for p, o, f in zip(W.polys, W.own, W.wild) if o and not f]); W.hard = hard
-    for t, pts in D.PATCHES:
+    for t, pts in D.PATCHES if not W.lo else [q for q in D.PATCHES if q[0] == "old"]:
         g = Polygon(D.b(pts)).intersection(W.road)
         if g.area > .05: Z.append(dict(poly=g, type=t))
-    g = creep(W, hard)
+    g = Polygon() if W.lo else creep(W, hard)
     if not g.is_empty: Z.append(dict(poly=g, type="sand"))
     return Z
 
@@ -113,12 +115,13 @@ def over(c, film, t): return c * (1 - t[:, None]) + np.asarray(film)[None] * t[:
 
 
 # measured albedos: medians of the 2026 orthophoto per area, scaled to asphalt = .115 and road paint = .60, shadows and plants left out
-BASE = dict(asphalt=(.152, .149, .144), asphalt_old=(.158, .147, .130), asphalt_red=(.300, .088, .084), paver_brick=(.315, .226, .198), paver_grey=(.330, .303, .272), concrete_light=(.375, .350, .312), stone_beige_slabs=(.560, .528, .490), gravel=(.33, .285, .235),
+BASE = dict(asphalt=(.136, .133, .129), asphalt_old=(.158, .147, .130), asphalt_red=(.385, .070, .080), paver_brick=(.315, .226, .198), paver_grey=(.330, .303, .272), concrete_light=(.375, .350, .312), stone_beige_slabs=(.560, .528, .490), gravel=(.33, .285, .235),
             scrub=(.178, .137, .088), grass_dry=(.215, .160, .102), grass_lawn=(.070, .092, .032), soil_dry=(.275, .200, .138), soil=(.20, .145, .10), mulch=(.215, .168, .128))
 VARY = dict(scrub=.24, grass_dry=.20, grass_lawn=.22, soil_dry=.17, soil=.2, mulch=.24, gravel=.13)
 OF = dict(yard_main=(.172, .158, .143), fs_yard=(.160, .142, .120), amb_yard=(.178, .154, .130), s_path=(.205, .180, .152), road_s=(.140, .127, .109), road_ne_apron=(.21, .187, .168), amb_drive=(.185, .158, .135), sw_ne_grey=(.175, .162, .140), cul_walk=(.335, .228, .195), w_forecourt=(.330, .303, .283), nat_lane_gravel=(.300, .255, .215),
-          nat_soil_mid=(.265, .180, .120), nat_soil_ne=(.225, .160, .108), nat_spoil=(.340, .270, .205), track_ne=(.285, .222, .165), track_nw=(.235, .180, .132), track_n=(.225, .172, .125), w_lot_dirt=(.255, .190, .134), s_s_field=(.21, .162, .108), med_BY_E1=(.19, .152, .108), cem_ground=(.225, .167, .110), med_NE=(.285, .208, .150), isl_N=(.262, .192, .140), isl_E=(.255, .190, .140), isl_W=(.258, .216, .182), isl_S=(.205, .168, .135), yard_dusty=(.305, .265, .225))
-GREY, SAND = np.array([.272, .262, .245]), np.array([.305, .262, .205])                  # dust in the lanes nobody drives on, sand in the gutter
+          nat_soil_mid=(.265, .180, .120), nat_soil_ne=(.225, .160, .108), nat_spoil=(.340, .270, .205), track_ne=(.285, .222, .165), track_nw=(.235, .180, .132), track_n=(.225, .172, .125), w_lot_dirt=(.255, .190, .134), s_s_field=(.21, .162, .108), med_BY_E1=(.19, .152, .108), cem_ground=(.225, .167, .110), yard_dusty=(.305, .265, .225))
+BED = dict(med_NE=(.285, .208, .150), isl_N=(.262, .192, .140), isl_E=(.255, .190, .140), isl_W=(.258, .216, .182), isl_S=(.205, .168, .135))                  # soil in the islands
+GREY, SAND, SWEPT = np.array([.272, .262, .245]), np.array([.305, .262, .205]), np.array([.310, .302, .288])      # dust in the lanes nobody drives on, sand in the gutter, pale zones of the junction
 
 
 TONE = dict(mid=np.array([.188, .180, .168]), old=np.array([.232, .214, .194]))         # asphalt of the northeast arms and of the lane at our corner
@@ -131,25 +134,39 @@ def tones(W, x, y, zone):
     return over(c, TONE["old"], np.ones(len(x))) if zone and zone["type"] == "old" else c
 
 
+class Pale:
+    """pale zones between the paths of the junction, swept by the tyres into streaks (D.DUSTY)"""
+    def __init__(s): s.t = [(cKDTree(q := resample(np.array(D.b(L), float), .25)), cum(q), normals2(q)[0], q, a, b, f) for L, a, b, f in D.DUSTY]
+
+    def __call__(s, x, y):
+        p = np.c_[x, y]; out = np.zeros(len(p))
+        for k, (t, arc, n, q, a, b, f) in enumerate(s.t):
+            d, i = t.query(p, distance_upper_bound=b * 1.4); m = np.flatnonzero(np.isfinite(d))
+            if not len(m): continue
+            i = i[m]; o = ((p[m] - q[i]) * n[i]).sum(1); w = noise(o * 1.5 + k * 9.1, arc[i] * .06, 1, 71) * .8 + noise(o * 3.6 + k * 2.3, arc[i] * .1, 1, 72) * .5; g = f * smooth(b, a, d[m] * (1 + .30 * fbm(x[m], y[m], .35, 2, 73))) * np.clip(.92 + .34 * w, .15, 1.15); out[m] = np.maximum(out[m], g)
+        return np.clip(out, 0, 1)
+
+
 def surface(W, q, zone, x, y, z):
     """-> material id, albedo Nx3, occlusion N"""
     from build_ground_paving import near_laid
     k, g, name = q["kind"], q["group"], q["id"].split("~")[0]; mat = KIND[k]; n1, n2, n3 = fbm(x, y, .043, 3, 1), fbm(x, y, .29, 3, 2), fbm(x, y, 1.25, 2, 3); u = np.clip(.5 + .62 * fbm(x, y, .16, 3, 7), 0, 1)
-    dw = W.near_wall(x, y, 4.0); ao = 1 - .42 * np.exp(-dw / .4); de = W.near_edge(x, y, 6.0); bed = g == "island" and k in ("mulch", "soil_dry"); base = (OF.get(name.split(".")[0]) if bed else OF.get(name)) or BASE[k]; mat = "site_soil" if k == "mulch" and base[0] > .19 else mat
+    dw = W.near_wall(x, y, 4.0); ao = 1 - .42 * np.exp(-dw / .4); de = W.near_edge(x, y, 6.0); bed = g == "island" and k in ("mulch", "soil_dry"); base = BED.get(name.split(".")[0]) if bed else None; base = base or OF.get(name) or BASE[k]; mat = "site_soil" if k == "mulch" and base[0] > .19 else mat
     if zone and zone["type"] == "sand":
         d = shapely.distance(shapely.points(x, y), W.hard.boundary); return "site_soil", tone((.30, .245, .180), 1 + .16 * n2 + .12 * n3, 1 - .30 * smooth(.02, .3, d)), ao
     if g == "road" or (g == "yard" and k.startswith("asphalt")):
-        on, film, dm, st, strip = W.traffic(x, y); dc = W.near_curb(x, y, 2.0); ao = ao - .34 * np.exp(-dc / .085); quiet = g == "yard" or name in ("road_s", "amb_drive", "road_ne_apron", "ss_bays"); on = np.maximum(on, .75) if quiet else on; film = film * (.42 if quiet else 1)
-        base = tones(W, x, y, zone) if name == "road_main" else np.broadcast_to(np.asarray(base), (len(x), 3)); film = film * np.clip(1.32 - 2.1 * base[:, 1], .5, 1)
-        c = base * ((1 + .05 * n1 + .06 * n2 + .05 * n3) * strip * (1 - .52 * film) * stains(W, x, y))[:, None]
-        idle = (1 - on) * (.25 + .75 * smooth(.25, .8, u + .15 * n2)); wide = .55 + .95 * smooth(.3, .8, .5 + .6 * fbm(x, y, .055, 2, 15)); c = over(c, GREY, np.clip(idle * .72 + .78 * np.exp(-(de / wide) ** 1.5) * (.45 + .65 * u), 0, .9)); c = over(c, SAND, np.clip(.72 * np.exp(-de / .17) * (.25 + .95 * u), 0, .8))
+        on, film, dm, st, strip = W.traffic(x, y); dc = W.near_curb(x, y, 2.0); ao = ao - .34 * np.exp(-dc / .085); quiet = g == "yard" or name in ("road_s", "amb_drive", "road_ne_apron", "ss_bays"); on = np.maximum(on, .75) if quiet else on; film = film * (.42 if quiet else .5 if k == "asphalt_red" else 1)
+        base = tones(W, x, y, zone) if name == "road_main" else np.broadcast_to(np.asarray(base), (len(x), 3)); film = film * np.clip(1.32 - 2.1 * base[:, 1], .5, 1); pale = W.pale(x, y) if name == "road_main" else np.zeros(len(x)); film = film * (1 - .85 * pale)
+        c = base * ((1 + .05 * n1 + .06 * n2 + .05 * n3) * strip * (1 - .58 * film) * stains(W, x, y))[:, None]
+        idle = (1 - on) * (.52 + .48 * smooth(.2, .85, u + .15 * n2)); wide = .55 + .95 * smooth(.3, .8, .5 + .6 * fbm(x, y, .055, 2, 15)); c = over(c, GREY, np.clip(idle * (.30 if k == "asphalt_red" else .56) + .78 * np.exp(-(de / wide) ** 1.5) * (.45 + .65 * u), 0, .9)); c = over(c, SAND, np.clip(.72 * np.exp(-de / .17) * (.25 + .95 * u), 0, .8)); c = over(c, SWEPT, .92 * pale)
         if name == "yard_main": c = over(c, SAND, .62 * smooth(.45, .95, .5 + .55 * fbm(x, y, .06, 3, 14) + .010 * np.clip(-y + 14, 0, 30)))
-        if zone and zone["type"] == "new": c = c * .66
+        if zone and zone["type"] == "new": c = c * .74 + .012
         return mat, c, np.clip(ao, .3, 1)
     e = shapely.distance(shapely.points(x, y), W.softline)
     if k in SOLID:
         c = tone(base, 1 + .10 * n1 + .09 * n2 + .05 * n3); c = over(c, SAND, np.clip(.10 * smooth(.45, .95, u) + .45 * np.exp(-e / .3) * u, 0, .6)); dirt = .26 * np.exp(-de / .16) + .16 * smooth(.62, .95, .5 + .5 * fbm(x, y, .5, 3, 21))
         if near_laid(W, q): mat, c = "site_concrete", tone((.40, .365, .325), 1 + .12 * n2)                                         # what shows between the stones laid on top
+        elif W.lo and g == "island" and k in ("stone_beige_slabs", "concrete_light"): c = c * .84                                    # joints that are not modelled
         return mat, c * (1 - np.clip(dirt, 0, .5))[:, None], np.clip(ao, .3, 1)
     a = VARY[k]; c = tone(base, 1 + a * n1 + a * .8 * n2 + a * .6 * n3); c = over(c, SAND, .30 * np.exp(-e / .28) * u)
     return mat, c, np.clip(ao - (.22 * np.exp(-e / .10) if g == "island" else 0), .3, 1)

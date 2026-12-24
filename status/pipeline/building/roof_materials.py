@@ -11,21 +11,16 @@ def mat(color, set=None, tile=1.0, rough=.6, metal=0.0, normal=1.0, spec=.5, emi
 
 
 glow = lambda color, knits: {"color": color, "knits": knits, "channel": "facade"}
-LEAVES = {                                                       # colour of the leaves, stored in the vertices by roof_trees.py: the surface shader multiplies foliage by its mean AND by its tint
-    "leaf_roof_tree": "#728d3e",
-    "petal_pink": "#efa3cf",                                                                # p4: bright pink, p5: more violet in the shade
-}
 MATERIALS = {
-    "wood_cedar": mat("#cd9657", "wood_slats", 1.2, .56, grain=True),                        # p5: honey-coloured vertical timber of the pavilion
+    "wood_cedar": mat("#cfb28e", "wood_slats", 1.2, .56, grain=True),                        # p4, p5: pale oak, vertical timber of the pavilion; the honey colour there is lamp light
     "wood_reclaimed": mat("#c9b69a", "wood_ash", 1.2, .7, grain=True),                       # p5: pale, streaky horizontal boards of the lift block
     "bronze_fascia": mat("#68503d", "metal_coated", .6, .42, .5),                            # p5: dark brown bronze edge of the pergolas, golden only where the terrace lights it
     "louvre_brown": mat("#3a312c", "metal_coated", .6, .72, 0.0, spec=.3),                    # p5: matt brown-black ribs and blades between the light caps
     "roof_sheet": mat("#aab0b4", "metal_coated", .6, .42, .15),                              # p5: light ribbed roof fields
     "pot_dark": mat("#4a4b4c", "concrete_fair", 1.2, .75),                                   # p5: graphite pots
-    "leaf_roof_tree": mat("#ffffff", rough=.55, spec=.45, flags=("foliage", "two_sided"), translucency=.55),          # leaves of the potted trees: white like the atlas plants, colour see LEAVES
-    "petal_pink": mat("#ffffff", rough=.7, spec=.35, flags=("foliage", "two_sided"), translucency=.6),
     "slot_glow": mat("#fff0d8", None, 1.0, .5, emit=glow("#ffc98a", 0.9)),                   # p5: luminous vertical slots in the timber
     "bulb_festoon": mat("#ffe6b8", None, 1.0, .4, emit=glow("#ffbe6b", 1.8)),               # opal globe of 90 mm: 0.14 klm, a 1.5 W filament lamp
+    "roof_led": mat("#fff0d8", None, 1.0, .5, emit=glow("#ffcf8f", 5.0)),                    # concealed profiles that light the timber, the ground below the pergola and the tower screen (about 1.4 klm/m on the timber); lines meant to be seen keep led_warm
     "spot_warm": mat("#fff0d8", None, 1.0, .5, emit=glow("#ffcf8f", 30)),                    # lens of the up/down wall lamps, 0.57 klm each
 }
 

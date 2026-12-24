@@ -91,8 +91,8 @@ def shop_sign(K, R, text, s0, s1, z, d, node, xh=.43):
     L = LETTERS.get(text)
     if not L: problem(f"no letters for '{text}'"); return
     k = min(xh, (s1 - s0) / L["width"]); w = L["width"] * k; x = (s0 + s1 - w) / 2; g = [translate(scale_(q, k, k, origin=(0, 0)), x, z) for q in shapes(L["shapes"])]
-    p = K.part(node); body = unary_union(g); relief(p, R, body, d - .100, d - .030, "sign_white", "alu_white", "sign_halo")
-    relief(p, R, body.buffer(.010, join_style=2, mitre_limit=2).simplify(.002), d - .030, d - .018, "sign_halo", "sign_halo")
+    p = K.part(node); body = unary_union(g); relief(p, R, body, d - .100, d - .030, "fac_letter", "alu_white", "fac_halo")
+    relief(p, R, body.buffer(.010, join_style=2, mitre_limit=2).simplify(.002), d - .030, d - .018, "fac_halo", "fac_halo")
 
 
 def heavy_mark(width, t, gap):
@@ -157,7 +157,7 @@ def build_podium(K):
     sf = PF["sign_fascia"]; slot = item(L01, "solids", "L01-slotframe"); xs = min(q[0] for q in slot["poly"]) if slot else C["SW_tower"].b[0]
     order = chain_runs([r for r in cur.values()]); bands = {}
     low = [(0.0, ZD, "retail", "base", "cap"), (ZD, SB0, "retail", "cap", "cap"), (SB0, SB1, "blank", "cap", "none")]
-    room = (SB0 + .03, Z1 - SLAB - .002); info = {}
+    room = (SB0 + .001, Z1 - SLAB - .002); info = {}
     for i, r in enumerate(order):
         side = r.f.get("side"); prev, nxt = order[i - 1], order[(i + 1) % len(order)]; e0, e1 = joint_kind(prev, r), joint_kind(r, nxt); r.e = (e0, e1); r.sys = system(r.f); info[r.id] = r
         if side == "SW" or side == "NW": continue
@@ -185,7 +185,7 @@ def build_podium(K):
         n = order[(i + 1) % len(order)]
         if r.e[1] == "corner":
             street = {r.f.get("side"), n.f.get("side")} == {"NW", "SW"}; s_corner = r.f.get("side") == "SW"; zt = Z1 if street else ZC
-            corner(K, r, n, r.sys, n.sys, r.st[-1], n.st[0], 0, zt, nd, blunt=None if not s_corner else .018, stack=(False, street), inner=(0, SB0 + .035))
+            corner(K, r, n, r.sys, n.sys, r.st[-1], n.st[0], 0, zt, nd, blunt=None if not s_corner else .018, stack=(False, street), inner=(0, SB0 + .004))
             hbar_corner(K, r, n, nd)
             if s_corner: S = (r, n)
         elif r.e[1] == "inner": inner_corner(K, r, n, nd, 0, ZC)
@@ -295,7 +295,7 @@ def build_roof(K):
     zg, zt = FAC["tower_glass_top"], LEV["tower_top"]; row = [(ZT, zg, "screen", "stack", "head")]; cap = PF["tower_cap"]; pj, dp = cap["projection"], cap["depth_behind_glass"]; di = dp - .15
     fr = item(COM, "solids", "C-slotframe-W")["poly"]; fx0, fx1, fy = min(q[0] for q in fr), max(q[0] for q in fr), min(q[1] for q in fr)
     # ---- tower screen: glass front, closed white back
-    curtain(K, SWT, OUTER, row, ("corner", "wall"), nodes=nd, no_fin=[SWT.st[0]], lids=False); curtain(K, NW, OUTER, row, ("wall", "corner"), nodes=nd, no_fin=[NW.st[-1]], lids=False)
+    curtain(K, SWT, OUTER, row, ("corner", "wall"), nodes=nd, no_fin=[SWT.st[0]], lids=False, room=inside(SWT, NW)); curtain(K, NW, OUTER, row, ("wall", "corner"), nodes=nd, no_fin=[NW.st[-1]], lids=False, room=inside(NW, None, SWT))
     corner(K, NW, SWT, OUTER, OUTER, NW.st[-1], SWT.st[0], ZT, zg, nd, stack=(True, False), inner=(ZT, ZT + .01))
     m = meet(NW, di, SWT, di); a = meet(NW, di, NN, .4); b = SWT.xy(fx0 - SWT.a[0], di); I0, I1 = Run((a, m)), Run((m, b))
     for q in (I0, I1): rect(wl, q, 0, q.L, ZT - .01, zg + .002, 0.0, "clad_rear", False)

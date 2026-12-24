@@ -240,17 +240,18 @@ def pickets(p, path, foot, h=1.1, post=2.0, gap=.11, c="#26292d", seed=0):
 def rubble(p, path, top, bot, size=(.40, .25), seed=0, out=1, depth=.05, tints=("#d8c7a6", "#c9b38c", "#e0d6c0", "#b98f63", "#cdbfa6", "#a88a68"), s_range=None, mortar="#c8bda8", dirt=.35, base=.0):
     """squared rubble on one face of a wall along a path (out = +1: right of the walking direction).  Pillow stones, 8 vertices each, before a mortar skin that reaches `base` deeper"""
     r = np.random.default_rng(int(seed * 97 + 5)); a, b = s_range or (0, path.L); m = "yard_stone"; S = np.linspace(a, b, max(2, int((b - a) / 1.2) + 1)); d = path.dir(S); n = np.stack([d[:, 1], -d[:, 0]], 1) * out; t0, b0 = top(S), bot(S); X = path.at(S)
-    fr = np.linspace(0, 1, 5); P = np.stack([np.c_[X, b0 - base * (f == 0) + (t0 - b0) * f] for f in fr], 1); c = np.concatenate([np.tile(lin(mortar) * .8 / MATS[m]["_avg"], (len(S), 5, 1)), np.full((len(S), 5, 1), .7)], -1); c[:, 0, 3] = .4; grid(p, m, P, np.stack([np.broadcast_to(S[:, None], P.shape[:2]), P[..., 2]], -1), c, N=np.concatenate([n, np.zeros((len(n), 1))], 1)[:, None], flip=out < 0)
+    fr = np.linspace(0, 1, 5); P = np.stack([np.c_[X, b0 - base * (f == 0) + (t0 - b0) * f] for f in fr], 1); c = np.concatenate([np.tile(lin(mortar) * .95 / MATS[m]["_avg"], (len(S), 5, 1)), np.full((len(S), 5, 1), .85)], -1); c[:, 0, 3] = .4; grid(p, m, P, np.stack([np.broadcast_to(S[:, None], P.shape[:2]), P[..., 2]], -1), c, N=np.concatenate([n, np.zeros((len(n), 1))], 1)[:, None], flip=out < 0)
     H = float((t0 - b0).max()); rows = max(1, int(round(H / size[1]))); hs = r.uniform(.75, 1.25, rows); zz = np.r_[0, np.cumsum(hs / hs.sum())] * H; Q, NN, CC, UV = [], [], [], []; tl = [lin(q) for q in tints]
+    wob = lambda q, j: 0.0 if j in (0, rows) else 1.0 * size[1] * float(vn(q / size[0] * .62, j * 3.7, seed) - .5)                              # courses run in waves, corners are uneven
     for j in range(rows):
         s = a - r.uniform(0, size[0])
         while s < b:
             l = size[0] * r.uniform(.55, 1.5); s0, s1 = max(a, s) + .014, min(b, s + l) - .014; s += l
             if s1 - s0 < .07: continue
-            sm = np.array([(s0 + s1) / 2]); zt, zb = float(top(sm)[0]), float(bot(sm)[0]); hh = zt - zb; z0, z1 = zb + zz[j] + .012, min(zt - .004, zb + zz[j + 1] - .012)
-            if z1 - z0 < .06: continue
-            dd = path.dir(sm)[0]; nn = np.r_[np.array([dd[1], -dd[0]]) * out, 0]; k = .022 + .25 * .05; dep = depth * r.uniform(.6, 1.3); e = np.r_[dd, 0]; up = np.array([0, 0, 1.0]); x = path.at(np.array([s0, s1])); jt = r.uniform(-.012, .012, (4, 2)); ring = [(x[0], z0), (x[1], z0), (x[1], z1), (x[0], z1)]; sg = ((1, 1), (-1, 1), (-1, -1), (1, -1)); tint_ = tl[int(r.integers(len(tl)))] * r.uniform(.78, 1.12)
-            for (xy, z), (i1, i2), jj in zip(ring, sg, jt): Q.append(np.r_[xy, z] + e * jj[0] + up * jj[1]); NN.append(-e * i1 - up * i2 + nn * .9); CC.append(np.r_[tint_ * .62, .55]); UV.append((s0, z))
+            sm = np.array([(s0 + s1) / 2]); zt, zb = float(top(sm)[0]), float(bot(sm)[0]); hh = zt - zb; lo_ = [zb + zz[j] + wob(q, j) + .012 for q in (s0, s1)]; hi_ = [min(zt - .004, zb + zz[j + 1] + wob(q, j + 1) - .012) for q in (s0, s1)]; z0, z1 = min(lo_), max(hi_)
+            if min(hi_[0] - lo_[0], hi_[1] - lo_[1]) < .06: continue
+            dd = path.dir(sm)[0]; nn = np.r_[np.array([dd[1], -dd[0]]) * out, 0]; k = .022 + .25 * .05; dep = depth * r.uniform(.6, 1.3); e = np.r_[dd, 0]; up = np.array([0, 0, 1.0]); x = path.at(np.array([s0, s1])); jt = r.uniform(-.10, .10, (4, 2)) * [size[0] * .55, size[1] * .55]; ring = [(x[0], lo_[0]), (x[1], lo_[1]), (x[1], hi_[1]), (x[0], hi_[0])]; sg = ((1, 1), (-1, 1), (-1, -1), (1, -1)); tint_ = tl[int(r.integers(len(tl)))] * r.uniform(.78, 1.12)
+            for (xy, z), (i1, i2), jj in zip(ring, sg, jt): Q.append(np.r_[xy, z] + e * jj[0] + up * jj[1]); NN.append(-e * i1 - up * i2 + nn * .9); CC.append(np.r_[tint_ * .86, .74]); UV.append((s0, z))
             for (xy, z), (i1, i2), jj in zip(ring, sg, jt): Q.append(np.r_[xy, z] + e * (jj[0] + i1 * k) + up * (jj[1] + i2 * k) + nn * dep); NN.append(-e * i1 * .25 - up * i2 * .25 + nn); g = (1 - dirt * (.5 if z > zb + .4 else 1) * r.uniform(.2, .9)); CC.append(np.r_[tint_ * g, 1]); UV.append((s0 + (.3 if i1 < 0 else 0), z))
     if Q:
         Q, NN, CC, UV = np.array(Q), _norm(np.array(NN)), np.array(CC), np.array(UV); CC[:, :3] = np.clip(CC[:, :3] / MATS[m]["_avg"], 0, 1); i = np.arange(len(Q) // 8)[:, None] * 8; T = [i + [[4, 5, 6]], i + [[4, 6, 7]]]

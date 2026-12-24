@@ -3,7 +3,6 @@ import math
 import numpy as np
 from build_near_civic_lib import *
 from build_near_civic_lib import _norm
-from frames import en2b
 
 
 def facing(d): return math.degrees(math.atan2(d[1], d[0])) - 90             # rot of an object whose front looks along d
@@ -58,8 +57,8 @@ def pergola(p, q, z, h, mat="civ_white"):
     for t in (1 / 3, 2 / 3): p.beam((*lerp(q[0], q[1], t), zt - .09), (*lerp(q[3], q[2], t), zt - .09), .12, .14, mat); p.beam((*lerp(q[0], q[3], t), zt - .09), (*lerp(q[1], q[2], t), zt - .09), .12, .14, mat)
     c = sum(q) / 4; f = Face(q[0], q[1])                                    # two plank benches and a table under it
     for i, sg in ((0, 1), (2, -1)):
-        g = Face(q[i], q[i + 1 if i < 3 else 0]); zb = gm.top_z(*g.xy(g.L / 2, -.7)); box_on(p, "wood_fence", *g.xy(g.L / 2, -.7), zb + .40, (g.L * .7, .4, .05), g.rot, 0, "xXyYZz"); [box_on(p, "steel_painted_dark", *g.xy(g.L * t, -.7), zb - .05, (.06, .36, .45), g.rot) for t in (.22, .78)]
-    zb = gm.top_z(*c); box_on(p, "wood_fence", *c, zb + .7, (1.5, .75, .05), f.rot, 0, "xXyYZz"); [box_on(p, "steel_painted_dark", *f.xy(f.L / 2 + t, -np.hypot(*(q[2] - q[1])) / 2), zb - .05, (.06, .6, .75), f.rot) for t in (-.55, .55)]
+        g = Face(q[i], q[i + 1 if i < 3 else 0]); zb = gm.top_z(*g.xy(g.L / 2, -.7)); box_on(p, "wood_fence", *g.xy(g.L / 2, -.7), zb + .40, (g.L * .7, .4, .05), g.rot, 0, "xXyYZz"); [box_on(p, "steel_painted_dark", *g.xy(g.L * t, -.7), zb - .3, (.06, .36, .7), g.rot) for t in (.22, .78)]
+    zb = gm.top_z(*c); box_on(p, "wood_fence", *c, zb + .7, (1.5, .75, .05), f.rot, 0, "xXyYZz"); [box_on(p, "steel_painted_dark", *f.xy(f.L / 2 + t, -np.hypot(*(q[2] - q[1])) / 2), zb - .3, (.06, .6, 1.0), f.rot) for t in (-.55, .55)]
 
 
 def flat_canopy(p, q, z, h, mat, post="steel_galv", t=.06, w=.07, fall=.12, edge="civ_white"):
@@ -79,7 +78,7 @@ def container(p, x, y, z, size, rot, mat, roofm=None, door=True):
 
 def ibc(p, x, y, z, rot, R):
     """1000 l tank in a wire cage on a pallet"""
-    box_on(p, "wood_fence", x, y, z, (1.18, .98, .13), rot, 0, "xXyYZ", (.8, .8, .8, .8)); box_on(p, "plastic_white", x, y, z + .14, (1.12, .92, .9), rot, .06, "xXyYZ", (.93, .94, .9, 1)); c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot)); T = lambda u, v, h: (x + u * c - v * s, y + u * s + v * c, z + h)
+    box_on(p, "wood_fence", x, y, z - .3, (1.18, .98, .43), rot, 0, "xXyYZ", (.8, .8, .8, .8)); box_on(p, "plastic_white", x, y, z + .14, (1.12, .92, .9), rot, .06, "xXyYZ", (.93, .94, .9, 1)); c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot)); T = lambda u, v, h: (x + u * c - v * s, y + u * s + v * c, z + h)
     p.cyl(T(0, 0, 0)[:2], .11, z + 1.03, z + 1.1, "metal_black", seg=10, top="metal_black")
     for h in (.3, .55, .8, 1.02):
         r = [(-.59, -.49), (.59, -.49), (.59, .49), (-.59, .49)]
@@ -108,7 +107,7 @@ def big_bag(p, x, y, z, rot, R, s=1.0, top=.85):
     n = 12; lv = [(0, .36), (.12, .46), (.45, .5), (.75, .46), (top, .38), (top + .03, .2)]; a0 = math.radians(rot); V = []
     for h, r in lv:
         row = []
-        for i in range(n): t = 2 * math.pi * i / n; q = r * (1 + .16 * abs(math.sin(2 * t)) ** 1.5) * R.uniform(.96, 1.04) * s; row.append((x + q * math.cos(t + a0), y + q * math.sin(t + a0), z - .03 + h * s * R.uniform(.98, 1.03)))
+        for i in range(n): t = 2 * math.pi * i / n; q = r * (1 + .16 * abs(math.sin(2 * t)) ** 1.5) * R.uniform(.96, 1.04) * s; row.append((x + q * math.cos(t + a0), y + q * math.sin(t + a0), z - .1 + h * s * R.uniform(.98, 1.03)))
         V.append(row)
     P = [q for r in V for q in r]; I = []
     for i in range(len(lv) - 1):

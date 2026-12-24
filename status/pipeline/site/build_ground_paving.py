@@ -17,7 +17,7 @@ FAR = 78.0                                                                  # st
 
 def near_laid(W, q):
     """surface q is covered with single stones"""
-    return q["group"] == "island" and q["kind"] in ("stone_beige_slabs", "concrete_light") and float(W.plotd(*np.mean(q["poly"], 0))) < FAR
+    return not W.lo and q["group"] == "island" and q["kind"] in ("stone_beige_slabs", "concrete_light") and float(W.plotd(*np.mean(q["poly"], 0))) < FAR
 
 
 def lay(W, SC, stones, base, vary, seed, lift=.005, mat="site_concrete", node="site/median", warm=.05):
@@ -87,15 +87,18 @@ def build(W, SC):
             if c["h"] > .03 or "h1" in c or C["id"] not in ("k_plot", "k_nout", "k_s_by", "k_w_by"): continue
             s0, s1 = s[a], s[b]; m = (s0 + s1) / 2; x, y = np.interp(m, s, C["A"][:, 0]), np.interp(m, s, C["A"][:, 1])
             if float(W.plotd(x, y)) > FAR or not 1.5 < s1 - s0 < 6: continue
-            w = C["w"] + .004
-            for j in range(3): T += along_curb(C, s0, s1, w + j * .2 + .003, w + (j + 1) * .2 - .003, .2, .007)
+            w = C["w"] + .004; T += along_curb(C, s0, s1, w, w + .6, 1.2, 0) if W.lo else []
+            for j in range(0 if W.lo else 3): T += along_curb(C, s0, s1, w + j * .2 + .003, w + (j + 1) * .2 - .003, .2, .007)
     L = []
     for name, a, b, w in D.GUIDES:                                               # their legs across the sidewalk
         p, q = np.array(D.b([a, b])); d = unit(q - p); v = np.array([-d[1], d[0]]); near = float(W.plotd(*p)) < FAR; k = int(round(np.hypot(*(q - p)) / .2)) + 1; m = max(1, int(round(w / .2)))
-        for i in range(k if near else 0):
+        if W.lo and near: L.append(Polygon([p - v * w / 2, q - v * w / 2, q + v * w / 2, p + v * w / 2]))
+        for i in range(k if near and not W.lo else 0):
             for j in range(m): o = p + d * i * .2 + v * (j - m / 2) * w / m; L.append(Polygon([o + d * .003 + v * .003, o + d * .197 + v * .003, o + d * .197 + v * (w / m - .003), o + d * .003 + v * (w / m - .003)]))
     band = unary_union([g.buffer(.02) for g in T]) if T else Polygon(); T += [g for g in L if walk.contains(g) and not band.intersects(g)]
-    T = [g for g in T if walk.contains(g.centroid)]; n += lay(W, SC, T, (.425, .395, .355), .08, 900, lift=.007, node="site/sidewalks"); cover = unary_union([g.buffer(.02) for g in T]) if T else Polygon(); prepare(cover)
+    T = [g for g in T if walk.contains(g.centroid)]; n += lay(W, SC, T, (.425, .395, .355), .08, 900, lift=.012 if W.lo else .007, node="site/sidewalks")
+    if W.lo: return n + edges(W, SC)
+    cover = unary_union([g.buffer(.02) for g in T]) if T else Polygon(); prepare(cover)
     for ci, C in enumerate(W.chains):                                            # light border behind the curb
         if C["id"] not in ("k_plot", "k_nout", "k_s_by", "k_w_by"): continue
         s = cum(C["A"]); q = along_curb(C, 0, s[-1], C["w"] + .004, .347, .105, .007); c = np.array([g.centroid.coords[0] for g in q]); m = contains_xy(border, c[:, 0], c[:, 1]) & ~contains_xy(cover, c[:, 0], c[:, 1]) & (W.plotd(c[:, 0], c[:, 1]) < 40); n += lay(W, SC, [g for g, k in zip(q, m) if k], (.375, .350, .312), .09, 1000 + ci, node="site/sidewalks")
@@ -120,12 +123,12 @@ def edges(W, SC):
     """thin raised edges between soil and paving"""
     n = 0
     for L, w, h in D.EDGES:
-        c = resample(np.array(D.b(L)), .5); m = normals2(c)[0]
+        c = resample(np.array(D.b(L)), 1.5 if W.lo else .5); m = normals2(c)[0]
         if W.window and not W.window.contains(LineString(c)): continue
         z = np.maximum(W.mesh_z(*(c + m * (w / 2 + .03)).T), W.mesh_z(*(c - m * (w / 2 + .03)).T)); zt = np.minimum(z, np.median(z) + .05) + h; A, B, s = c + m * w / 2, c - m * w / 2, cum(c); Q, U = [], []
-        for a, za, b, zb in ((B, zt - .30, B, zt - .008), (B, zt - .008, c - m * (w / 2 - .008), zt), (c - m * (w / 2 - .008), zt, c + m * (w / 2 - .008), zt), (c + m * (w / 2 - .008), zt, A, zt - .008), (A, zt - .008, A, zt - .30)):
+        for a, za, b, zb in ((B, zt - .30, B, zt), (B, zt, A, zt), (A, zt, A, zt - .30)) if W.lo else ((B, zt - .30, B, zt - .008), (B, zt - .008, c - m * (w / 2 - .008), zt), (c - m * (w / 2 - .008), zt, c + m * (w / 2 - .008), zt), (c + m * (w / 2 - .008), zt, A, zt - .008), (A, zt - .008, A, zt - .30)):
             a, b = np.c_[a, za], np.c_[b, zb]; Q.append(np.stack([a[:-1], a[1:], b[1:], b[:-1]], 1)); U.append(np.stack([np.c_[s[:-1], a[:-1, 2]], np.c_[s[1:], a[1:, 2]], np.c_[s[1:], b[1:, 2] + .1], np.c_[s[:-1], b[:-1, 2] + .1]], 1))
-        Q = np.concatenate(Q); k = np.tile(np.arange(len(c) - 1) // 2 % 2, 5)
+        Q = np.concatenate(Q); k = np.tile(np.arange(len(c) - 1) // (1 if W.lo else 2) % 2, len(Q) // (len(c) - 1))
         for v, mat, col in ((0, "curb_white", (.50, .485, .45)), (1, "site_curb_dark", (.075, .073, .07))): SC("site/curbs", mat).quads(Q[k == v], np.concatenate(U)[k == v], np.r_[np.array(col) / paint.MEAN[mat], 1])
         for e, f in ((0, -1), (-1, 1)):
             r = np.array([np.r_[B[e], zt[e] - .3], np.r_[A[e], zt[e] - .3], np.r_[A[e], zt[e] - .008], np.r_[B[e], zt[e] - .008]]); r = r if f < 0 else r[::-1]; SC("site/curbs", "curb_white").quads(r[None], np.stack([r[:, 0] + r[:, 1], r[:, 2]], 1)[None], np.r_[np.array((.45, .43, .40)) / paint.MEAN["curb_white"], .8])
@@ -142,9 +145,11 @@ def hoses(W, SC):
         if g.is_empty: continue
         a, b = np.array(D.b([(bx[0], bx[1]), (bx[0] + math.sin(math.radians(head)), bx[1] + math.cos(math.radians(head)))])); d = unit(b - a); v = np.array([-d[1], d[0]]); corners = np.array(D.b([(bx[0], bx[1]), (bx[2], bx[1]), (bx[2], bx[3]), (bx[0], bx[3])])); g = g.intersection(Polygon(corners)); prepare(g); o = (corners - a) @ v; u = (corners - a) @ d
         for k, y in enumerate(np.arange(o.min(), o.max(), pitch)):
-            t = np.arange(u.min(), u.max(), .33); c = a + np.outer(t, d) + np.outer(y + .10 * noise(t, np.full(len(t), k * 1.7), .32, 7) + .05 * noise(t, np.full(len(t), k * 2.9), 1.1, 8), v); m = contains_xy(g, c[:, 0], c[:, 1]) & (rnd(k, 0, 5) > .06); cut = np.flatnonzero(np.diff(m.astype(int))) + 1
+            t = np.arange(u.min(), u.max(), .45); c = a + np.outer(t, d) + np.outer(y + .10 * noise(t, np.full(len(t), k * 1.7), .32, 7) + .05 * noise(t, np.full(len(t), k * 2.9), 1.1, 8), v); m = contains_xy(g, c[:, 0], c[:, 1]) & (rnd(k, 0, 5) > .06); cut = np.flatnonzero(np.diff(m.astype(int))) + 1
             for q in np.split(np.arange(len(c)), cut):
                 if len(q) < 3 or not m[q[0]]: continue
                 p = c[q]; e = normals2(p)[0] * .010; z = W.mesh_z(p[:, 0], p[:, 1]); s = cum(p); A, T, B = np.c_[p + e, z - .002], np.c_[p, z + .014], np.c_[p - e, z - .002]; uv = lambda w0, w1: np.stack([np.c_[s[:-1], np.full(len(s) - 1, w0)], np.c_[s[1:], np.full(len(s) - 1, w0)], np.c_[s[1:], np.full(len(s) - 1, w1)], np.c_[s[:-1], np.full(len(s) - 1, w1)]], 1)
-                K = SC("site/details", "site_iron"); K.quads(np.stack([B[:-1], B[1:], T[1:], T[:-1]], 1), uv(0, .015), np.r_[col, .8]); K.quads(np.stack([T[:-1], T[1:], A[1:], A[:-1]], 1), uv(.015, .03), np.r_[col, .8]); n += 4 * (len(p) - 1)
+                K = SC("site/details", "site_iron")
+                if float(W.plotd(*p[len(p) // 2])) > 30: k2 = np.r_[0:len(p) - 1:2, len(p) - 1]; A, B = A[k2] + [0, 0, .010], B[k2] + [0, 0, .010]; s = s[k2]; K.quads(np.stack([B[:-1], B[1:], A[1:], A[:-1]], 1), uv(0, .03), np.r_[col, .8]); n += 2 * (len(k2) - 1); continue      # further away a flat band
+                K.quads(np.stack([B[:-1], B[1:], T[1:], T[:-1]], 1), uv(0, .015), np.r_[col, .8]); K.quads(np.stack([T[:-1], T[1:], A[1:], A[:-1]], 1), uv(.015, .03), np.r_[col, .8]); n += 4 * (len(p) - 1)
     return n

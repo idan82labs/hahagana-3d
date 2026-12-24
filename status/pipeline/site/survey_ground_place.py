@@ -112,7 +112,7 @@ def _design(Z, sign, fit, d):
         anchors=[dict(id="slab_sign_junction", p=q(J([[sum(c[i] for c in sign["top_corners"]) / 4 for i in (0, 1)]]))[0], rot=180, size=tuple(sign["size"]), z_top=sign["top_z"])],
         levels=[(q(outline[:outline.index(wall[-1]) + 1]), "street", .11, .4), (q(cut(None, mouth[0])), "street", .11, .4), (q(cut(*mouth)), "street", .145, .3), (q(cut(mouth[1], None)), "street", .11, .4),
                 (q(rail), "abs", drop, .4), (q(ret), ("abs", "street"), (drop, .11), .3), (q([w_in[mw], e_in[me]]), "abs", 0.0, .3), (q([cheek[0], *w_in[:mw + 1]]), "abs", -.02, .3), (q(e_in[:me + 1]), "abs", -.02, .4),
-                (q(cheek), ("abs", "street"), (-.02, .11), .2), (q(yard), ("street", "abs"), (.11, -.02), .4), (q([rail[0]] + [p for p in fence if p[1] > rail[0][1] + .5][:1]), ("abs", "yard"), (drop, .05), .4), (q([p for p in fence if p[1] > rail[0][1] + .5]), "yard", .05, .4)],
+                (q(cheek), ("abs", "street"), (-.02, .11), .2), (q(yard), ("street", "abs"), (.11, -.02), .4), (q([rail[0]] + [p for p in fence if p[1] > rail[0][1] + .5][:1]), ("abs", "lawn_se"), (drop, 0.0), .4), (q([p for p in fence if p[1] > rail[0][1] + .5]), "lawn_se", 0.0, .4)],
         grid=(-10, -14, 193, 149))
     return q(outline), q(fence), P
 

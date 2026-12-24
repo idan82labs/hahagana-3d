@@ -7,7 +7,7 @@ const HEAD = 16, ROW = 1024, WORDS = ROW * 8, SLICE = 12 * ROW; // cells per upl
 
 export async function createScene(renderer, module, { grid, rows }) {
   const wasm = await init({ module_or_path: module }), S = new RtScene(...grid, rows), gl = renderer.getContext(), st = renderer.state, ext = new THREE.ExternalTexture(null), queue = [];
-  let tex = null, size = 0; const table = new Uint32Array(WORDS); U.uRtGrid.value.fromArray(S.grid()); S.reserve_table();
+  let tex = null, size = 0; const table = new Uint32Array(2 * WORDS); U.uRtGrid.value.fromArray(S.grid()); S.reserve_table();
   function bind() { st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, tex); st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }
   function allocate() {
     if (tex) gl.deleteTexture(tex); size = S.rows(); tex = gl.createTexture(); bind(); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, ROW * 2, size * 2);
@@ -20,7 +20,7 @@ export async function createScene(renderer, module, { grid, rows }) {
     for (const [ptr, y] of [[S.cells_ptr(), a], [S.attr_ptr(), a + size]]) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, ROW * 2, h, gl.RGBA_INTEGER, gl.UNSIGNED_INT, new Uint32Array(wasm.memory.buffer, ptr + a * WORDS * 4, h * WORDS));
     stats.uploaded += h * WORDS * 8;
   }
-  function writeTable() { bind(); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROW * 2, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, table); }
+  function writeTable() { bind(); for (const h of [0, 1]) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, h * size, ROW * 2, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, table.subarray(h * WORDS, (h + 1) * WORDS)); }
   function grow(cells) { S.grow(Math.min(1024, size + Math.max(size >> 1, Math.ceil(cells / ROW) + 4))); restore(); }
   function restore() { allocate(); for (let r = 0; r < size; r += 16) upload(r * ROW, Math.min(16, size - r) * ROW); writeTable(); }
   const stats = { uploaded: 0, step: 0 };

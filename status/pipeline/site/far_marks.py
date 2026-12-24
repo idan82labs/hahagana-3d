@@ -126,7 +126,9 @@ def refinery(S, W, L, T, O):
             W.add([x, y, top], [x + 26, y - 14, top - 7], .9, (150, 152, 150)); L.append([x, y, top + 1, .5, 255, 214, 150, 1])
         elif k == "plant" and l["id"].startswith("refinery_column"): S.lathe(x, y, [(r * .55, z0), (r * .55, top - 2), (r * .2, top)], c, 16); W.lattice(x, y, z0, top - z0, r * 1.5, r * 1.3, 8, (120, 124, 128), .4, 1., .2, 4)
         elif l["id"] == "factory_white": S.box(x, y, z0, top, r * .8, r * .7, .5, c); S.box(x + 28, y + 14, z0, z0 + 13, 34, 20, .5, c)
-        elif l["id"] == "factory_red": S.box(x, y, z0, top, r, 16, .5, c)
+        elif l["id"] == "factory_red":                       # white hall with two red panels on the side that faces us
+            u = np.array([x - CENTRE[0], y - CENTRE[1]]); u /= np.hypot(*u); v = np.array([-u[1], u[0]]); a = math.atan2(v[1], v[0]); S.box(x, y, z0, top, r, 16, a, (226, 226, 222))
+            for o, w, h0, h1 in ((r * .62, r * .27, .42, 0), (-r * .28, r * .24, .16, .06), (-r * .62, r * .13, .26, .12)): S.box(*(np.array([x, y]) - u * 16.2 + v * o), top - (top - z0) * h0, top - (top - z0) * h1 - .8, w, .4, a, (168, 40, 48))
         elif l["id"] == "substation":
             for _ in range(60): u, v = x + rng.uniform(-60, 60), y + rng.uniform(-45, 45); h = rng.uniform(6, 12); W.add([u, v, z0], [u, v, z0 + h], .3, (150, 152, 150)); W.add([u, v, z0 + h], [u + 9, v + 5, z0 + h], .25, (150, 152, 150))
         elif k == "crane":                                    # ship-to-shore cranes of the port
@@ -156,12 +158,12 @@ def tanks(S, L, T, F):
 
 
 def cars(T):
-    """parked cars: along the kerbs of living streets and in the bays of parking areas; x, y, z, heading and (kind, paint, random)"""
+    """parked cars beyond the 320 m that data/instances/site_parked.json covers: along the kerbs of living streets and in the bays of parking areas; x, y, z, heading and (kind, paint, random)"""
     from far_ground import geo, width
     G = geo(); rng = np.random.default_rng(77); C, A = [], []; O = json.loads((SITE / "objects.json").read_text()); B = STRtree([P.buffer(1.2) for t, P in G["building"]]); BP = [P.buffer(1.2) for t, P in G["building"]]
     def put(x, y, yaw):
         d = dist(x, y)
-        if d < 330 and -130 < x < 215 and -240 < y < 170 or d < 240 or d > 1500 or (d > 800 and rng.random() < .35): return
+        if d < 322 or d > 1500 or (d > 800 and rng.random() < .35): return
         p = Point(x, y)
         if any(BP[k].contains(p) for k in B.query(p)): return
         C.append([x, y, float(T.z(x, y)) - float(drop(d)), yaw + (math.pi if rng.random() < .5 else 0) + rng.normal(0, .03)]); A.append([0 if rng.random() < .72 else 1 if rng.random() < .8 else 2, rng.choice(10, p=[.34, .17, .15, .12, .07, .05, .04, .03, .02, .01]), rng.integers(256), 0])
@@ -189,9 +191,25 @@ def cars(T):
 def posts(W, T):
     """lamp posts along the roads as far as one can tell them apart; same places as the lights"""
     from far_build import lights
-    P = lights(T); d = np.hypot(P[:, 0] - CENTRE[0], P[:, 1] - CENTRE[1]); n = 0
-    for x, y, z, s in P[(d < 1300) & (d > 200)]: h = 11 if s > 1 else 7.5; W.add([x, y, z - h], [x, y, z], .16, (150, 152, 150)); W.add([x, y, z], [x + .9, y + .9, z + .15], .14, (150, 152, 150)); n += 1
+    P, H = lights(T, True); d = np.hypot(P[:, 0] - CENTRE[0], P[:, 1] - CENTRE[1]); n = 0; k = (d < 1300) & (d > 200)
+    for (x, y, z, s), h in zip(P[k], H[k]): W.add([x, y, z - h], [x, y, z], .16, (150, 152, 150)); W.add([x, y, z], [x + .9, y + .9, z + .15], .14, (150, 152, 150)); n += 1
     print("lamp posts", n)
+
+
+def guards(W, T):
+    """guard rails of the highway: a pale line on both sides of each carriageway"""
+    from far_ground import geo, width
+    n = 0
+    for t, p in geo()["road"]:
+        if t.get("ref") != "75" or t["highway"] not in ("trunk", "motorway", "primary") or np.hypot(*(p - CENTRE).T).min() > 1500: continue
+        L = LineString(p); w = width(t)[0] / 2
+        for o in (-w - .35, w + .35):
+            q = L.offset_curve(o); q = max(getattr(q, "geoms", [q]), key=lambda g: g.length)
+            if q.is_empty: continue
+            m = max(1, int(q.length / 22)); g = np.array([q.interpolate(j / m, normalized=True).coords[0] for j in range(m + 1)]); d = np.hypot(*(g - CENTRE).T); z = T.z(g[:, 0], g[:, 1]) - drop(d) + .62
+            for j in range(m):
+                if 210 < d[j] < 1500: W.add([*g[j], z[j]], [*g[j + 1], z[j + 1]], .32, (176, 178, 178)); n += 1
+    print("guard rails", n)
 
 
 def traffic(T):
@@ -236,7 +254,7 @@ def traffic(T):
 
 def build():
     T = terrain(); F = features(); O = json.loads((SITE / "objects.json").read_text()); S, W, L = Solid(), Wire(), []; marks = [l for l in O["landmarks"] if l["kind"] not in ("ridge_tower", "apartment_tower", "apartment_slab", "office_tower", "public", "hall", "horizon", "ridge", "skyline", "pylon")]
-    sails(S, T); refinery(S, W, L, T, marks); tanks(S, L, T, F); lines(T, F, W); posts(W, T); c, a = cars(T); la, ls, li = traffic(T)
+    sails(S, T); refinery(S, W, L, T, marks); tanks(S, L, T, F); lines(T, F, W); posts(W, T); guards(W, T); c, a = cars(T); la, ls, li = traffic(T)
     R = [i["p"] for i in marks if i["kind"] == "chimney"]; rng = np.random.default_rng(4)                                                                               # lights of the plant between the stacks
     for _ in range(420): p, q = R[rng.integers(len(R))], R[rng.integers(len(R))]; t = rng.random() * .3; x, y = np.array(p) * (1 - t) + np.array(q) * t + rng.normal(0, 45, 2); L.append([x, y, float(T.z(x, y)) - float(drop(dist(x, y))) + rng.uniform(5, 26), .25 + rng.random() ** 2 * 1.6, *((255, 224, 176) if rng.random() < .55 else (255, 176, 92)), 1])
     L = np.array(L, float); np.savez_compressed(CACHE / "work/marks.npz", p=np.concatenate(S.p).astype("f4"), n=np.int8(np.round(np.c_[np.concatenate(S.n), np.zeros(sum(map(len, S.n)))] * 127)), c=np.uint8(np.c_[np.concatenate(S.c), np.full(sum(map(len, S.c)), 255)]), i=np.concatenate(S.i).astype("u4"), w=np.array(W.s, "f4"), wc=np.array(W.c, "u1"), l=L[:, :4].astype("f4"), lc=np.uint8(L[:, 4:]), car=c, car_a=a, lane=la, lane_s=ls, lane_i=li)

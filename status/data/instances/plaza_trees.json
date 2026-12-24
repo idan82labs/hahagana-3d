@@ -2,11 +2,17 @@
 "frame":"B, z absolute",
 "asset":null,
 "items":[
-{"id":"assets/plants/olive_a.glb","p":[74.453,4.137],"z":-0.098,"rot":324.4,"s":0.655},
-{"id":"assets/plants/ficus_a.glb","p":[71.797,11.044],"z":-0.129,"rot":295.3,"s":0.531},
-{"id":"assets/plants/olive_a.glb","p":[69.499,17.017],"z":-0.122,"rot":209.1,"s":0.723},
-{"id":"assets/plants/ficus_a.glb","p":[-6.077,12.615],"z":-0.021,"rot":131.1,"s":0.413},
-{"id":"assets/plants/ficus_a.glb","p":[-6.129,17.814],"z":-0.018,"rot":289.5,"s":0.366},
-{"id":"assets/plants/ficus_a.glb","p":[75.928,-7.982],"z":0.562,"rot":58.3,"s":0.66},
-{"id":"assets/plants/ficus_a.glb","p":[64.489,-6.426],"z":0.408,"rot":131.5,"s":0.542}
+{"id":"assets/plants/cypress_b.glb","p":[67.55,-1.55],"z":-0.015,"rot":310.9,"s":0.376},
+{"id":"assets/plants/cypress_b.glb","p":[69.76,-2.23],"z":-0.015,"rot":158.2,"s":0.368},
+{"id":"assets/plants/cypress_b.glb","p":[72.07,-2.23],"z":-0.015,"rot":203.7,"s":0.431},
+{"id":"assets/plants/date_palm_a.glb","p":[27.8,39.5],"z":-0.015,"rot":293.0,"s":1.281},
+{"id":"assets/plants/date_palm_a.glb","p":[13.2,34.6],"z":-0.015,"rot":15.2,"s":1.236},
+{"id":"assets/plants/date_palm_a.glb","p":[6.6,32.0],"z":-0.015,"rot":59.9,"s":1.169},
+{"id":"assets/plants/olive_b.glb","p":[75.064,3.135],"z":-0.152,"rot":265.0,"s":0.975},
+{"id":"assets/plants/ficus_b.glb","p":[72.433,10.051],"z":-0.153,"rot":6.7,"s":0.726},
+{"id":"assets/plants/olive_a.glb","p":[70.157,16.032],"z":-0.157,"rot":58.7,"s":0.915},
+{"id":"assets/plants/olive_b.glb","p":[67.312,23.509],"z":-0.252,"rot":284.8,"s":0.975},
+{"id":"assets/plants/ficus_b.glb","p":[-7.774,12.399],"z":0.035,"rot":207.5,"s":0.435},
+{"id":"assets/plants/ficus_b.glb","p":[-7.751,16.781],"z":0.027,"rot":186.6,"s":0.532},
+{"id":"assets/plants/jacaranda_a.glb","p":[74.558,-9.43],"z":0.723,"rot":323.9,"s":0.7}
 ]}

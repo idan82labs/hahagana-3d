@@ -1,0 +1,9 @@
+[package]
+name = "lm-codec"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Compact files for light maps: wavelets inside each chart, channels decorrelated, adaptive arithmetic coding. The decoder also runs in the browser"
+
+[lib]
+crate-type = ["cdylib", "rlib"]

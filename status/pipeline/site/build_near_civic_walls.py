@@ -15,9 +15,9 @@ def dense(path, step=2.0):
     return out + [tuple(path[-1])]
 
 
-def rail_run(iid, asset, h0=1.0, field=2.0, top=None):
+def rail_run(iid, asset, h0=1.0, field=2.0, top=None, path=None):
     """instanced railing along a surveyed path; the scale brings the asset to the surveyed height"""
-    it = ITEM[iid]; path, _ = simplify(it["path"], [0] * len(it["path"]), .10); s = it["h"] / h0
+    it = ITEM[iid]; path = path or simplify(it["path"], [0] * len(it["path"]), .10)[0]; s = it["h"] / h0
     for a, b in zip(path, path[1:]):
         f = Face(a, b); k = max(1, round(f.L / field))
         for i in range(k):
@@ -48,6 +48,20 @@ def fence_with_piers(iid, pitch, pw, pd, ph, wallh, asset="civic_picket", mat="c
             for i in range(k): c0, c1 = lerp(a0, a1, i / k), lerp(a0, a1, (i + 1) / k); m = f.xy((c0 + c1) / 2); inst(asset, *m, min(gz(f.xy(c0)), gz(f.xy(c1))) + wallh + .04, f.rot, s=s, wd=(c1 - c0 + .04, .06)) if c1 - c0 > .35 else None
 
 
+def fence_at(path, S, pw, pd, ph, wallh, mat="civ_plaster_wall", s=1.0):
+    """low wall, broad piers with their centres S metres from the start of the path, picket fields between them"""
+    p = part(); path = [np.asarray(v, float) for v in path]; low_wall(p, [tuple(v) for v in path], wallh, .22, mat, capw=.02); L_ = [0.0]
+    for a, b in zip(path, path[1:]): L_.append(L_[-1] + math.hypot(*(b - a)))
+    def pos(t): i = max(0, min(len(L_) - 2, int(np.searchsorted(L_, t)) - 1)); f = Face(path[i], path[i + 1]); return f.xy(t - L_[i]), f.rot
+    for t in S: q, r = pos(t); pier(p, BID, *q, r, pw, pd, feet(*q), gz(q) + ph, mat)
+    E = [0.0] + [v for t in S for v in (t - pw / 2, t + pw / 2)] + [L_[-1]]
+    for e0, e1 in zip(E[::2], E[1::2]):
+        C = [e0] + [v for v in L_[1:-1] if e0 + .3 < v < e1 - .3] + [e1]
+        for c0, c1 in zip(C, C[1:]):
+            k = max(1, round((c1 - c0) / 2)); q = [pos(lerp(c0, c1, i / k))[0] for i in range(k + 1)]
+            for u, v in zip(q, q[1:]): f = Face(u, v); inst("civic_picket", *f.xy(f.L / 2), min(gz(u), gz(v)) + wallh + .04, f.rot, s=s, wd=(f.L + .04, .06)) if f.L > .35 else None
+
+
 def bar_gate(p, f, s0, s1, h, mat="civ_picket", step=.115, z=None, wheels=True):
     """gate leaf: frame, uprights, bottom track"""
     zb = max(gz(f.xy(s)) for s in (s0, (s0 + s1) / 2, s1)) + .06 if z is None else z
@@ -73,16 +87,32 @@ def fire_front():
         g = min(lo(s0), lo(s1)); d0, d1 = -t - .1, .1; r = [f.xy(s0, d1), f.xy(s1, d1), f.xy(s1, d0), f.xy(s0, d0)]; r = ccw(r)
         for i in range(4): a = Face(r[i], r[(i + 1) % 4]); plain(p, "civ_plaster_wall", a, 0, a.L, g - .3, Z(z), zg=g, k=i + s0, base=.66, head=.84, ds=1.2)
         o = offset(r, .05); p.sides("civ_coping", o, Z(z), Z(z) + .08); p.flat("civ_coping", o, z=Z(z) + .08); p.flat("civ_coping", o, z=Z(z), up=False, color=(.6, .6, .6, .6)); pbox(BID, r, g - .1, Z(z) + .08, "civ_plaster_wall", "civ_coping")
-    # red hose cabinet beside the middle pier, on the yard side
-    x = 19.0; z = gz(f.xy(x + .35, .6)); fbox(p, "civ_red", f, x, x + .7, z + .3, z + 1.1, 0, .25, "FLRTB"); fbox(p, "civ_letters_white", f, x + .22, x + .48, z + .6, z + .86, .25, .254, "F"); fbox(p, "metal_black", f, x + .62, x + .65, z + .62, z + .78, .25, .27, "FLRTB")
 
 
 def fire_gate():
-    p = part("rails"); q = part(); it = ITEM["w_fire_gate"]; a, b = it["path"][0], it["path"][-1]; f = Face(a, b); h = it["h"]; bar_gate(p, f, .25, f.L - .2, h, "civ_picket")
-    for s in (0, f.L): x, y = f.xy(s); pier(q, BID, x, y, f.rot, .6, .6, feet(x, y), gz((x, y)) + 2.1, "civ_stone", stone=True)
-    for d in (-.2, .2):                                                       # steel portal that guides the leaf
-        x, y = f.xy(.45, d); box_on(p, "civ_graphite", x, y, feet(x, y), (.1, .1, h + .75 + gz((x, y)) - feet(x, y)), f.rot, 0, "xXyYZ")
-    z = gz(f.xy(.45)) + h + .7; p.beam(f.P(.45, z, -.25), f.P(.45, z, .25), .1, .1, "civ_graphite"); x, y = f.xy(-.9, .35); box_on(p, "civ_orange", x, y, gz((x, y)) - .3, (.12, .12, 1.3), f.rot, .01, "xXyYZ"); box_on(p, "civ_letters_white", x, y, gz((x, y)) + 1.0, (.28, .16, .4), f.rot, .015, "xXyYZ")
+    """sliding gate 2.4 m high: leaf from the broad pier of the front wall to a tall guide portal, behind it the braced tail (heights and line measured in two drone panoramas)"""
+    p = part("rails"); a = np.array(ITEM["w_fire_gate"]["path"][0]); f = Face(a + (-.07, -3.05), a + (-.2, 7.4)); T, N = 2.85, f.L; top = lambda s: lerp(Z(4.1), Z(3.8), clamp((s - T) / (N - T), 0, 1)); m = "civ_picket"
+    for w0, w1 in ((-.05, .05),):
+        for s0, s1 in ((T, (T + N) / 2), ((T + N) / 2, N)):
+            for d0, d1 in ((0, .09), (1.2, 1.26), (2.24, 2.4)): p.beam(f.P(s0, top(s0) - (d0 + d1) / 2), f.P(s1, top(s1) - (d0 + d1) / 2), .09, d1 - d0, m)
+        for s_ in (T + .04, (T + N) / 2, N - .04): p.beam(f.P(s_, top(s_) - 2.4), f.P(s_, top(s_)), .08, .08, m)
+    n = round((N - T) / .115); B_ = Batch(p, m)
+    for i in range(1, n):
+        x = lerp(T, N, i / n); z1 = top(x) - .05; z0 = z1 - 2.25
+        for sg in (1, -1): B_.add([f.P(x - sg * .014, z0, sg * .014), f.P(x + sg * .014, z0, sg * .014), f.P(x + sg * .014, z1, sg * .014), f.P(x - sg * .014, z1, sg * .014)], [(0, 0)] * 4, [(1, 1, 1, .9) if sg > 0 else (.9, .9, .9, .9)] * 4)
+    B_.flush(); zt = top(T); q = [(0.05, zt + .08), (T, zt - .02), (T, zt - 2.3), (0.05, zt - 2.1)]
+    for u, v in ((0, 1), (3, 2), (0, 3), (1, 3)): p.beam(f.P(*q[u]), f.P(*q[v]), .07, .08, "steel_galv")
+    for d in (-.2, .2): x, y = f.xy(T, d); box_on(p, "steel_galv", x, y, feet(x, y), (.1, .1, Z(4.5) - feet(x, y)), f.rot, 0, "xXyYZ")
+    p.beam(f.P(T, Z(4.46), -.25), f.P(T, Z(4.46), .25), .1, .1, "steel_galv"); x, y = f.xy(T - 1.1, .35); box_on(p, "civ_white", x, y, feet(x, y), (.45, .32, .95), f.rot, .02, "xXyYZ")       # motor box
+    fbox(p, "steel_galv", f, 0, N, min(gz(f.xy(s_)) for s_ in (T, N)) - .1, max(gz(f.xy(s_)) for s_ in (T, 6, N)) + .012, -.05, .05, "FKT"); fbox(p, "civ_orange", f, lerp(T, N, .4), lerp(T, N, .4) + .4, top(6) - 1.2, top(6) - .92, .03, .034, "FK")
+
+
+def fire_corner():
+    """saw-tooth wall beside the drive: three full panels, short picket fields between them; along HaShalom a fence with broad piers. Offsets from the survey's corner point, read from a drone panorama almost straight above"""
+    p = part(); a = np.array(ITEM["w_fire_drive"]["path"][0]); W = lambda u, v: tuple(a + (u, v))
+    for u0, u1, v, z in ((0, 2.75, .12, 4.08), (2.32, 5.85, 2.18, 4.08), (5.36, 9.35, 3.65, 4.0)): pts = dense([W(u0, v), W(u1, v)], 1.5); plaster_wall(p, BID, pts, [Z(z)] * len(pts), [feet(*q) for q in pts], .33, "civ_plaster_wall", "civ_coping", 1.4, .015, .05)
+    for u, v0, v1 in ((2.7, .28, 2.02), (5.75, 2.34, 3.5)): fence_at([W(u, v0), W(u, v1)], [], 0, 0, 0, .8, s=1.05)
+    rest = [tuple(v) for v in ITEM["w_fire_nw"]["path"] if v[1] < a[1] - 21]; fence_at([W(.45, -.05), W(.45, -19.6)] + rest, [5.8, 12.15, 18.5], 1.5, .4, 2.7, .8)
 
 
 def bar_barrier():
@@ -94,18 +124,22 @@ def bar_barrier():
 
 
 def police_side():
-    fence_with_piers("f_police_nw", 6.0, .6, .4, 2.25, .35)
+    fence_at(simplify(ITEM["f_police_nw"]["path"], [0] * len(ITEM["f_police_nw"]["path"]), .15)[0], [8.6, 17.5, 26.5, 35.4], 1.2, .35, 2.2, .35)
     fence_with_piers("f_police_sw", 3.0, .6, .4, 2.25, .35)
     p = part("rails"); it = ITEM["f_police_gate"]; f = Face(it["path"][0], it["path"][-1]); bar_gate(p, f, .3, f.L - 2.7, 1.85); bar_gate(p, f, f.L - 2.3, f.L - .3, 1.85, wheels=False); q = part()
     for s in (f.L - 2.5, f.L): x, y = f.xy(s); pier(q, BID, x, y, f.rot, .4, .4, feet(x, y), gz((x, y)) + 2.25, "civ_stone", stone=True)
     w = ITEM["f_police_sw"]["path"]
     for i, c in ((0, "civ_flag_white"), (1, "civ_flag_orange"), (2, "civ_flag_white")): x, y = w[i]; flag_pole(q, x, y, gz((x, y)) + 2.3, 2.6, c, r=.022, size=(1.05, .7), national=c.endswith("white"), key=f"fp{i}", wind=-150)
-    # wall towards the ambulance yard: concrete core plastered, slim steel coping
-    it = ITEM["w_police_se"]; pts = dense(it["path"], 3.2); zt = [gz(v) + 2.15 for v in pts]; zb = [feet(*v) for v in pts]; plaster_wall(q, BID, pts, zt, zb, .2, "civ_plaster_wall", "civ_plaster_wall", 1.6, .03, .05)
+    # border to the ambulance yard: pickets on a low wall as far as the bins, then a full wall (the survey's line lies up to 0.8 m beside the one of the 2026 aerial photo)
+    D = [tuple(v) for v in BLD["police"]["poly"]]; X = Loc(D[1], D[2]); V = [tuple(X(*v)) for v in ((20.42, 26.7), (20.3, 15), (20.15, 3), (20.05, -6.85), (19.88, -10.5))]; picket_run(q, V[:4])
+    pts = dense(V[3:], 1.9); plaster_wall(q, BID, pts, [gz(v) + 2.15 for v in pts], [feet(*v) for v in pts], .22, "civ_plaster_wall", "civ_coping", 1.6, .03, .05)
     # back of the yards towards the slope: pickets on a low wall, the first part beside the ambulance station is a full wall
-    it = ITEM["f_station_ne"]; path = it["path"]; full = [v for v in path if v[0] > 78]; rest = [v for v in path if v[0] < 80]; pts = dense(full, 2.6); plaster_wall(q, BID, pts, [gz(v) + 1.75 for v in pts], [feet(*v) for v in pts], .22, "civ_plaster_wall", "civ_coping", 1.4)
-    rest, _ = simplify(rest, [0] * len(rest), .1); pts = dense(rest, 2.0); base = lambda v: max(gz(v), gz((v[0], v[1] - .5))); zt = [base(v) + .42 for v in pts]; plaster_wall(q, BID, pts, zt, [feet(*v) for v in pts], .22, "civ_plaster_wall", "civ_coping", 2.0, .02, .04)
-    for a, b, za, zb_ in zip(pts, pts[1:], zt, zt[1:]): f = Face(a, b); inst("civic_picket", *f.xy(f.L / 2), min(za, zb_) + .04, f.rot, s=.95, wd=(f.L + .05, .06))
+    path = [tuple(v) for v in ITEM["f_station_ne"]["path"]]; cut = tuple(lerp(np.array(path[2]), np.array(path[3]), .47)); pts = dense(path[:3] + [cut], 2.6); plaster_wall(q, BID, pts, [gz(v) + 1.75 for v in pts], [feet(*v) for v in pts], .22, "civ_plaster_wall", "civ_coping", 1.4); picket_run(q, [cut] + path[3:])
+
+
+def picket_run(q, path, h=.42):
+    path, _ = simplify(path, [0] * len(path), .1); pts = dense(path, 2.0); base = lambda v: max(gz(v), gz((v[0], v[1] - .5))); zt = [base(v) + h for v in pts]; plaster_wall(q, BID, pts, zt, [feet(*v) for v in pts], .22, "civ_plaster_wall", "civ_coping", 2.0, .02, .04)
+    for a, b, za, zb in zip(pts, pts[1:], zt, zt[1:]): f = Face(a, b); inst("civic_picket", *f.xy(f.L / 2), min(za, zb) + .04, f.rot, s=.95, wd=(f.L + .05, .06))
 
 
 def drive_walls():
@@ -124,7 +158,7 @@ def drive_walls():
     bar_gate(g, f, L1 + .12, f.L - .25, 1.95, "civ_picket", .12); xy = f.xy(f.L - .05); pier(p, BID, *xy, f.rot, .3, .3, feet(*xy), gz(xy) + 2.1, "civ_stone", stone=True)
     D = [tuple(v) for v in BLD["police"]["poly"]]; X = Loc(D[1], D[2])               # the yard has the axes of the police building
     pts = [tuple(X(u, -6.95)) for u in (20.1, 22.6, 25.0)]; zt = [max(gz(v) for v in pts) + 1.15] * 3; plaster_wall(p, BID, pts, zt, [feet(*v) for v in pts], .2, "civ_stone", "civ_coping", .8)
-    for u, c in ((20.9, "civ_bin"), (21.7, "civ_bin"), (22.5, "civ_bin"), (23.4, "civ_navy")): x, y = X(u, -7.55); box_on(p, c, x, y, gz((x, y)) - .02, (.55, .6, 1.02), X.rot + 4 * math.sin(u * 9), .02); box_on(p, c, x, y, gz((x, y)) + 1.0, (.6, .66, .05), X.rot + 4 * math.sin(u * 9), .015)
+    for u, c in ((20.9, "civ_bin"), (21.7, "civ_bin"), (22.5, "civ_bin"), (23.4, "civ_navy")): x, y = X(u, -7.55); box_on(p, c, x, y, gz((x, y)) - .3, (.55, .6, 1.3), X.rot + 4 * math.sin(u * 9), .02); box_on(p, c, x, y, gz((x, y)) + 1.0, (.6, .66, .05), X.rot + 4 * math.sin(u * 9), .015)
     # picket fence along the pavement, with the open garden gate in the middle; a small store in the garden
     for q in ([(34.35, -9.13), (43.0, -8.0), (51.6, -6.98)], [(53.25, -6.92), (65.0, -5.4)]):
         w = [tuple(X(*v)) for v in q]; low_wall(p, w, .28, .18, "civ_plaster_wall", capw=.015, caph=.03)
@@ -161,13 +195,13 @@ def _near(ring, zt, x, y):
 
 
 ROW = [(-2.2, .2), (-5, .35), (-8.2, .05), (-11.5, -.55), (-14.8, -1.35), (-18.2, -1.77), (-21.6, -2.4), (-24.9, -2.8)]   # rest of the row up to the bus stop, measured from the first surveyed stone
-EDGE = [(-27.3, -3.14), (-33.1, -3.1), (-38.9, -3.3), (-44.7, -3.27), (-49.2, -3.2)]                                    # low edging of dark split stone from there to the junction
+EDGE = [(-27.3, -3.14), (-33.1, -3.1), (-38.9, -3.3), (-44.7, -3.27), (-49.0, -3.5), (-52.4, -3.68), (-55.0, -3.85), (-56.4, -4.4), (-57.3, -5.5), (-57.7, -6.7)]   # edging of dark split stone from there round the corner of the junction
 
 
 def edging():
-    p = part(); a = np.array(ITEM["w_boulders"]["path"][0]); pts = dense([tuple(a + v) for v in EDGE], .42); R = rng("edging")
+    p = part(); a = np.array(ITEM["w_boulders"]["path"][0]); pts = dense([tuple(a + v) for v in EDGE], .5); R = rng("edging")
     for u, v in zip(pts, pts[1:]):
-        f = Face(u, v); m = f.xy(f.L / 2); c = R.uniform(.75, 1); p.color = (c, c, c, .9); box_on(p, "civ_basalt", *m, min(gz(f.xy(f.L / 2, d)) for d in (.25, -.25)) - .3, (f.L - .015, .2 + R.uniform(-.02, .02), .3 + max(gz(f.xy(f.L / 2, d)) for d in (.25, -.25)) - min(gz(f.xy(f.L / 2, d)) for d in (.25, -.25)) + .17 + R.uniform(-.015, .015)), f.rot + R.uniform(-1.5, 1.5), .018, "xXyYZ")
+        f = Face(u, v); g = gz(f.xy(f.L / 2, .25)); top = max(g + .36, gz(f.xy(f.L / 2, -.25)) + .05) + R.uniform(-.015, .015); z = g - .3; c = R.uniform(.72, 1); p.color = (c, c, c, .9); box_on(p, "civ_basalt", *f.xy(f.L / 2), z, (f.L - .02, .2 + R.uniform(-.02, .02), top - z), f.rot + R.uniform(-1.5, 1.5), .018, "xXyYZ")
     p.color = None
 
 
@@ -178,12 +212,12 @@ def boulders():
         t = R.uniform(0, .5)
         while t < L_ - .3:
             w = R.uniform(.65, 1.35); (x, y), _ = at(q, s, zs, min(L_, t + w / 2)); (x2, y2), _ = at(q, s, zs, min(L_, t + w / 2 + .3)); d = _norm(np.array([x2 - x, y2 - y]) + 1e-9); m = np.array([d[1], -d[0]]); m = m if gz((x + m[0], y + m[1])) < gz((x - m[0], y - m[1])) else -m                      # m points downhill
-            c = np.array([x, y]) - m * (-off + R.uniform(-.08, .08)); h = R.uniform(.5, .72); z = min(gm.top_z(*(c + m * .3)), gm.top_z(*c)) - .16 + dz * .92; r = math.degrees(math.atan2(d[1], d[0])) + R.uniform(-9, 9)
+            c = np.array([x, y]) - m * (-off + R.uniform(-.08, .08)); h = R.uniform(.5, .72) + (.16 if row == 0 else 0); z = min(gm.top_z(*(c + m * .3)), gm.top_z(*c)) - (.32 if row == 0 else .16) + dz * .92; r = math.degrees(math.atan2(d[1], d[0])) + R.uniform(-9, 9)
             if row == 0 or R.random() < .95: boulder(p, *c, z, (w * 1.0, R.uniform(.5, .75), h), r, R)
             t += w * .99
 
 
 def build():
-    rail_run("f_t5_kerb", "civic_rail_arc"); rail_run("f_t5_lot", "civic_rail"); rail_run("f_t5_lot_end", "civic_rail"); rail_run("f_corner_rail", "civic_rail"); rail_run("f_fire_side", "civic_rail"); pipe_run("f_t5_ramp", (.98, .55), "steel_painted_dark"); pipe_run("f_hashalom_rail", (.98, .55), "steel_galv")
+    rail_run("f_t5_kerb", "civic_rail_arc"); rail_run("f_t5_lot", "civic_rail", path=[tuple(ITEM["f_t5_lot"]["path"][-1]), tuple(np.add(ITEM["f_t5_lot_end"]["path"][-1], (.25, .05)))]); rail_run("f_t5_lot_end", "civic_rail"); rail_run("f_fire_side", "civic_rail"); pipe_run("f_t5_ramp", (.98, .55), "steel_painted_dark"); pipe_run("f_hashalom_rail", (.98, .55), "steel_galv")
     police_side(); drive_walls(); fire_front(); fire_gate(); bar_barrier(); forecourt(); boulders(); edging()
-    fence_with_piers("w_fire_nw", 5.5, .6, .6, 2.05, .8, s=.62); fence_with_piers("w_fire_drive", 3.0, .6, .6, 2.05, .8, s=.62)
+    fire_corner()

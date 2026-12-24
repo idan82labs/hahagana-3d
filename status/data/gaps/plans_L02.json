@@ -18,9 +18,9 @@
   "confidence": 0.7
  },
  {
-  "item": "Floor 2, chairs whose drawn place is taken by the model of the desk",
-  "what_is_missing": "The chairs are drawn half under the desks",
-  "what_we_assumed": "Moved to the nearest free place: 1-3 cm for most; more at the receptions of 12 (22 cm), 7 (17 cm), 3, 17 and 18 (5-8 cm), where the drawer units are, and for visitor chairs of 2, 7, 9, 10 and 17 (5-11 cm), which are drawn deeper under the desk than cable tray and arms allow. Drawn place in \"drawn\"",
+  "item": "Floor 2, chairs whose drawn place is taken by the model of the desk or table",
+  "what_is_missing": "The chairs are drawn half under the tops, the page does not show legs, drawers or trays",
+  "what_we_assumed": "Moved to the nearest free place: 1-3 cm for most; more at the receptions of 12 (22 cm), 7 (17 cm), 3, 11, 17 and 18 (5-8 cm), where the drawer units are, for the outer chairs of the long meeting tables in 10, 15 and 18 (8-11 cm), where the steel frame stands, and for visitor chairs of 2, 7 and 17 (5-7 cm) at the cable tray. Those at the desks by the south facade in 9 and 10 stand as drawn with scale 0.93. Drawn place in \"drawn\"",
   "confidence": 0.85
  },
  {
@@ -49,8 +49,8 @@
  },
  {
   "item": "Office 10, private room at column C-col-20, desk chair",
-  "what_is_missing": "Drawn at (32.35, 1.455), half inside the column",
-  "what_we_assumed": "Moved 0.31 m along its desk to x 32.655",
+  "what_is_missing": "Drawn at (32.35, 1.455), half inside the column; 13 cm are free between column and desk",
+  "what_we_assumed": "Pushed under its desk, 0.28 m from the drawn place, with scale 0.93 so that the arms pass below the cable tray",
   "confidence": 0.8
  },
  {
@@ -63,6 +63,12 @@
   "item": "Office 7, wedge-shaped piece between the desk row and the turned desk (x 66.5-67.1, y 4.64-5.20)",
   "what_is_missing": "The catalogue has rectangular pieces only",
   "what_we_assumed": "Rectangular return 0.60 x 0.56 m",
+  "confidence": 0.8
+ },
+ {
+  "item": "Office 18, tapered ends of two strips (x 26.8-27.7, y 34.0-34.3 at the slanted glass wall; x 29.4-30.2, y 37.6-37.9 at the slanted facade)",
+  "what_is_missing": "The catalogue has rectangular pieces only",
+  "what_we_assumed": "Both strips end square, the wedges (up to 0.28 m and 0.40 m) are left out",
   "confidence": 0.8
  },
  {

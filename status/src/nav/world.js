@@ -5,6 +5,7 @@ import { Lattice } from './grid.js';
 import { loadPlan } from './plan.js';
 import { survey } from './site.js';
 import { around } from './around.js';
+import { doorZones, inTheWay } from '../world/lib/fitout.js'; // the rule by which the furniture module leaves out extras (pure functions)
 
 /** body radius per obstacle kind (m): people squeeze past chairs, not through walls; glass keeps the near plane clear */
 export const BODY = { wall: .25, solid: .25, glass: .3, edge: .3, furn: .15, site: .25 };
@@ -164,9 +165,10 @@ export class LevelWorld {
     for (const d of arr(layout.doors)) this._door(d, walls, null, office);
     for (const w of walls) this._wall(w.kind === 'partition_glass' ? 'glass' : 'wall', w.a, w.b, w.t || .08, w.id, office);
     for (const it of arr(layout.items)) this.addItem(it, catalog, office);
+    const more = arr(layout.extras); if (more.length) { this._zones ||= doorZones([...arr(this.plan.doors), ...arr(this.plan.facade).flatMap(f => arr(f.doors))]); const Z = [...this._zones, ...doorZones(layout.doors)]; for (const it of more) if (!inTheWay(it, Z, catalog?.[it?.id])) this.addItem(it, catalog, office); } // plants and the like; what stands in a door is not shown either
   }
   addItem(it, catalog, tag) {
-    const c = catalog?.[it.id], s = c?.size; if (!s || !isP(it.p)) return; const z = it.z || 0, [w, d] = it.wd || s, top = z + s[2];
+    const c = catalog?.[it?.id], k0 = it?.s || 1, s = c?.size?.map(v => v * k0); if (!s || !isP(it.p)) return; const z = it.z || 0, [w, d] = it.wd || s, top = z + s[2]; // wd = final size, s = scale of the asset
     if (/^(lamp|chandelier|diffuser|duct|door_|elevator_door|wall_art|mirror|tv_wall|whiteboard|rug|kitchen_wall|mamad_window|hand_dryer|grab_bars)/.test(it.id) || z > 1.3 || top < .16 || (z > .4 && s[2] < .6)) return; // nothing to bump into (or it stands on something that is already there)
     const k = /^(parasol)/.test(it.id) ? .1 : /^(plant_|lobby_olive|floor_lamp|coat|exam_lamp)/.test(it.id) ? .6 : 1; // canopies are wider than their pot
     if (k < 1 || /round|pouf|stool|_table_[ls]$/.test(it.id)) this.obs.circle('furn', it.p, Math.min(w, d) / 2 * k, it.id, tag, top); else this.obs.add('furn', rotBox(it.p, w * .96, d * .96, it.rot || 0), it.id, tag, top);

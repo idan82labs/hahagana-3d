@@ -32,7 +32,7 @@ class Proxy:
             for q in polys(free): s.wall(X, mat[i["type"]](i), f, q, OUT)
         for q in cl["slots"]: f = s.faces[(q["block"], q["face"])]; s.wall(X, "slot_glow", f, box(q["s"] - q["w"] / 2, q["z"][0], q["s"] + q["w"] / 2, q["z"][1]), OUT + .006)
         z = cl["grazer"]
-        for q in z["runs"]: f = s.faces[(q["block"], q["face"])]; l, r = f.lr(q["from"], q["to"]); w = z["w"] / 2; s.face(X, "led_warm", [f.p(l, z["off"] - w, z["z"]), f.p(r, z["off"] - w, z["z"]), f.p(r, z["off"] + w, z["z"]), f.p(l, z["off"] + w, z["z"])], (0, 0, -1))
+        for q in z["runs"]: f = s.faces[(q["block"], q["face"])]; l, r = f.lr(q["from"], q["to"]); w = z["w"] / 2; s.face(X, "roof_led", [f.p(l, z["off"] - w, z["z"]), f.p(r, z["off"] - w, z["z"]), f.p(r, z["off"] + w, z["z"]), f.p(l, z["off"] + w, z["z"])], (0, 0, -1))
         rims = unary_union([b.rim for b in s.blocks.values()]).buffer(.01, join_style=2); zt = can["beam"]["top"]
         for P, inn in s.can.values(): body(P.difference(rims), zt - can["beam"]["h"], zt, can["beam"]["mat"], can["rib"]["mat"], can["rib"]["mat"])
         body(s.screen, 0, d["screens"]["wall"]["h"], d["screens"]["wall"]["mat"], d["screens"]["wall"]["mat"])

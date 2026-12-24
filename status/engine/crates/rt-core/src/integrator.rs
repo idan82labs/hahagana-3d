@@ -37,10 +37,12 @@ pub struct Options {
     pub each_sun: bool,
     /// `World::irradiance` looks for the sun from the receiver itself (off for maps that only hold bounced sunlight)
     pub direct_sun: bool,
+    /// The same for the lamps (off if the caller computes their direct light itself; it must then also ignore lamp light with `bounces` = 0)
+    pub direct_lamps: bool,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { max_bounces: 8, rr_start: 3, split_glass: 3, full_nee: 1, clamp: 0.0, regularize: true, sun_caustics: true, each_sun: false, direct_sun: true }
+        Options { max_bounces: 8, rr_start: 3, split_glass: 3, full_nee: 1, clamp: 0.0, regularize: true, sun_caustics: true, each_sun: false, direct_sun: true, direct_lamps: true }
     }
 }
 
@@ -202,7 +204,9 @@ impl World<'_> {
         let v = &mut Receiver(v);
         let b = Bsdf::lambert(Vec3::ONE, n, n, n);
         let path = Path { ray: Ray::new(p, n), beta: Vec3::ONE, pdf: 0.0, from: p, from_n: n, dist: 0.0, bounces: 0, specular: true, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0 };
-        self.next_event(&b, p, p, err, &path, o.direct_sun, s, o, v);
+        if o.direct_lamps || o.direct_sun || self.env.sampled {
+            self.next_event(&b, p, p, err, &path, o.direct_sun, s, o, v);
+        }
         let Some((d, w, pdf)) = b.sample(s.next_2d(), 0.5) else { return };
         self.walk(Path { ray: Ray::new(offset_origin(p, n, err), d), beta: w, pdf, bounces: 1, specular: false, ..path }, s, o, v);
     }
@@ -511,7 +515,7 @@ impl World<'_> {
             }
         }
         // --- lamps
-        if !self.lights.is_empty() {
+        if !self.lights.is_empty() && (o.direct_lamps || path.bounces > 0) {
             let (u, uc) = (s.next_2d(), s.next_1d());
             let root = self.lights.root(p, n);
             if let Some(l) = self.lights.sample(p, n, &root, uc, u) {

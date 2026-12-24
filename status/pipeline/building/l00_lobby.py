@@ -3,7 +3,7 @@ from l00_ctx import *
 from shapely import contains_xy
 
 Z_BEAM, Z_INFILL, Z_NORTH, Z_LIFT, Z_CORR = TOP - 1.08, TOP - .57, TOP - .45, 3.36, 3.00
-BEAM, BAY = .42, 2.65                                        # width of a beam, wanted spacing
+BEAM, BAY, DUCT = .42, 2.65, .75                             # width of a beam, wanted spacing, scale of the spiral duct (0.34 m wide as in the picture)
 SLAT = dict(pitch=.075, w=.054, d=.030, ch=.003)             # battens, pitch measured in the brochure picture of the reception
 SCREEN_UP, DOORWAY = .32, 2.35                               # screen above the desk (1.68 to 3.07 m); lintel where a corridor opens into the reception hall
 STONE = .03
@@ -163,14 +163,14 @@ def beams(C, r, E, items):
     for p in polys(fill):
         if p.area < .05: continue
         org = tuple(pt_(min(((np.array(p.exterior.coords) - E.a) @ v)), .32)); down(C.ceil, "bld_joint_dark", p, Z_INFILL + .045); b = p.buffer(-.018, join_style=2)
-        down(C.ceil, "ceiling_woodwool", b, Z_INFILL, ang, org); [C.ceil.sides("ceiling_woodwool", ring(orient(x, 1.0).exterior.coords), Z_INFILL, Z_INFILL + .03) for x in polys(b)]; C.cover(p, Z_INFILL)
+        down(C.ceil, "bld_woodwool", b, Z_INFILL, ang, org); [C.ceil.sides("bld_woodwool", ring(orient(x, 1.0).exterior.coords), Z_INFILL, Z_INFILL + .03) for x in polys(b)]; C.cover(p, Z_INFILL)
     for x in polys(front): drop(C.ceil, "bld_beam_concrete", x, Z_INFILL - .01, TOP, 0); C.cover(x, Z_INFILL - .01)
     bays = list(zip(ax[:-1], ax[1:])); far = D; C.ducts = []
     for k, (a, b) in enumerate(bays):
-        c = a + BEAM / 2 + .36; ln = LineString([tuple(pt_(c, .9)), tuple(pt_(c, far))]).intersection(A0.buffer(-.02))
+        c = a + BEAM / 2 + .30; ln = LineString([tuple(pt_(c, .9)), tuple(pt_(c, far))]).intersection(A0.buffer(-.02))
         if b - a > BEAM + .9:
             for q in getattr(ln, "geoms", [ln]):
-                if q.geom_type == "LineString" and q.length > 1.6: C.ducts.append((q, v)); n = max(1, round(q.length / 3.0)); m = q.length / n; [C.add("duct_spiral", q.interpolate((i + .5) * m).coords[0], ang, Z_INFILL - .08, wd=[m, A.CAT["duct_spiral"]["size"][1]], part="ceiling", ref="duct") for i in range(n)]
+                if q.geom_type == "LineString" and q.length > 1.6: C.ducts.append((q, v)); n = max(1, round(q.length / 3.0 / DUCT)); m = q.length / n; [C.add("duct_spiral", q.interpolate((i + .5) * m).coords[0], ang, Z_INFILL - .08, wd=[m, A.CAT["duct_spiral"]["size"][1] * DUCT], part="ceiling", ref="duct", more=dict(s=DUCT)) for i in range(n)]
     for k, fr in enumerate((.30, .74)):                                                                                       # conduits under the beams with cameras and detectors
         if not B: break
         ln = LineString([tuple(pt_(ax[0] - BEAM, D * fr)), tuple(pt_(ax[-1] + BEAM, D * fr))]).intersection(A0.buffer(-.05))
@@ -194,7 +194,7 @@ def hang(C, id, p, rot=0.0, z=None, s=None, ref=None, more=None):
     """pendant below the ceiling at p; beside a duct instead of through it, with a longer rod if the layout hangs it lower"""
     p = np.array(p, float); top = C.ceil_at(p); tall = top > 4.4
     for q, v in getattr(C, "ducts", []):
-        if tall and q.distance(Point(p)) < .30: m = q.interpolate(q.project(Point(p))).coords[0]; e = float((p - m) @ v); p = np.array(m) + v * math.copysign(.32, e if abs(e) > 1e-3 else -1); top = C.ceil_at(p)
+        if tall and q.distance(Point(p)) < .23: m = q.interpolate(q.project(Point(p))).coords[0]; e = float((p - m) @ v); p = np.array(m) + v * math.copysign(.25, e if abs(e) > 1e-3 else -1); top = C.ceil_at(p)
     s = s or (PENDANT.get(id, 1.0) if tall else 1.0); z = z if z is not None and .5 < z < top - .03 else min(top, Z_BEAM) if tall and id in PENDANT else top; low = z < top - .03; it = C.lamp(id, p, rot, z, ref=ref, more=dict(more or {}, s=s) if s != 1 else more)
     if it and low: C.lights.tube([(p[0], p[1], z - .004), (p[0], p[1], top)], .006, "gold_brushed", 8); lathe(Loc(C.lights, p, 0, top), "gold_brushed", (0, 0, 0), [(.0, -.03), (.055, -.03), (.06, -.025), (.06, 0)], 16)
     return it
@@ -364,7 +364,7 @@ def corridor(C, r, high=()):
             w, h = x1 - x0, y1 - y0
             if max(w, h) > 1.6 and min(w, h) > .2: c = ((x0 + x1) / 2, (y0 + y1) / 2); b = sbox(x0 + .1, c[1] - .03, x1 - .1, c[1] + .03) if w > h else sbox(c[0] - .03, y0 + .1, c[0] + .03, y1 - .1); slots += [b] if all(b.distance(q) > .3 for q in slots) else []
     S = unary_union(slots) if slots else None; C.board(a, Z_CORR, holes=S)
-    if S is not None: C.glow("lamp_common", S, Z_CORR + .012)
+    if S is not None: C.glow("bld_line_corridor", S, Z_CORR + .012)
     for p in polys(a):                                                                                                        # small places without a light line
         if p.area > 1.2 and not any(p.intersects(b) for b in slots): x0, y0, x1, y1 = p.bounds; n = max(1, round(max(x1 - x0, y1 - y0) / 1.8)); [C.spot(q, Z_CORR, .055, "bld_spot_lobby") for i in range(n) for q in [(x0 + (x1 - x0) * (i + .5) / n, (y0 + y1) / 2) if x1 - x0 > y1 - y0 else ((x0 + x1) / 2, y0 + (y1 - y0) * (i + .5) / n)] if p.buffer(-.15).covers(Point(q))]
     C.cover(a, Z_CORR)

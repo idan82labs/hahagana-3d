@@ -1,7 +1,7 @@
 // Environment cube: sky + clouds + hazy ground (+ whatever the far view draws into it) -> GGX prefiltered mip chain + irradiance SH, low-sky lobes, zenith band.
 import * as THREE from 'three';
 import { pass, draw, target2D, FACE_DIR, faceCameras, vec } from './gpu.js';
-import { SKYVIEW_GLSL } from './atmosphere.glsl.js';
+import { SKYVIEW_GLSL, FILTER_GLSL } from './atmosphere.glsl.js';
 import { HEMI_GLSL } from './clouds.glsl.js';
 
 /** sky with clouds from the tables; needs SKYVIEW_GLSL + HEMI_GLSL */
@@ -31,15 +31,15 @@ export function createEnv(renderer, U, { size = 256, center = new THREE.Vector3(
       for (int i = 0; i < ${NS}; i++) { vec4 q = uS[i]; if (q.z > 0.) c += textureLod(uSrc, x * q.x + y * q.y + n * q.z, q.w).rgb * q.z; } o = vec4(c * uInv, 1.); }`, P);
   const bank = Array.from({ length: levels }, (_, m) => samples(mipRoughness(m, levels - 1), size));
   // ---- integrals: 0-8 irradiance SH, 9-12 low lobes B +x +y -x -y, 13 zenith band, 14 horizontal irradiance of the upper hemisphere, 15 cloud transmittance towards the sun
-  const out = target2D(16, 1, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), Q = { uSrc: { value: src.texture }, uLod: { value: Math.log2(size / 32) }, uSkyPano: null, uSkySun: null };
-  const mi = () => pass('env-integrals', `${FACE_DIR}${HEMI_GLSL} layout(location=0) out vec4 o; uniform highp samplerCube uSrc; uniform float uLod; uniform highp sampler2D uSkyPano; uniform vec3 uSkySun;
+  const out = target2D(16, 1, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), Q = { uSrc: { value: src.texture }, uLod: { value: Math.log2(size / 32) }, uSkyPano: null, uSkySun: null, uSkyRim: null, uSkyGrad: null, uSkyBand: null };
+  const mi = () => pass('env-integrals', `${FACE_DIR}${HEMI_GLSL}${FILTER_GLSL} layout(location=0) out vec4 o; uniform highp samplerCube uSrc; uniform float uLod; uniform highp sampler2D uSkyPano; uniform vec3 uSkySun;
     void main() { int id = int(gl_FragCoord.x);
       if (id == 15) { float t = 0., w = 0.; vec3 r = normalize(cross(uSkySun, vec3(.13, 1., .07))), u = cross(r, uSkySun); for (int i = 0; i < 24; i++) { float q = sqrt((float(i) + .5) / 24.) * .012, a = float(i) * 2.39996; vec3 d = normalize(uSkySun + q * (cos(a) * r + sin(a) * u)); if (d.y > .001) { t += textureLod(uSkyPano, hemiOct(d), 0.).a; w += 1.; } } o = vec4(w > 0. ? t / w : 1.); return; }
       vec3 s = vec3(0.); float W = 0.; for (int f = 0; f < 6; f++) for (int j = 0; j < 32; j++) for (int i = 0; i < 32; i++) {
         vec2 p = (vec2(i, j) + .5) / 16. - 1.; vec3 d = faceDir(f, p); float l = dot(d, d), dw = 1. / (l * sqrt(l) * 256.), w; d /= sqrt(l); vec2 h = d.xz / max(length(d.xz), 1e-4); bool lo = d.y > 0. && d.y < .5735764, hi = d.y >= .5735764;
         w = id == 0 ? .25 : id == 1 ? .5 * d.y : id == 2 ? .5 * d.z : id == 3 ? .5 * d.x : id == 4 ? .9375 * d.x * d.y : id == 5 ? .9375 * d.y * d.z : id == 6 ? .078125 * (3. * d.z * d.z - 1.) : id == 7 ? .9375 * d.x * d.z : id == 8 ? .234375 * (d.x * d.x - d.y * d.y)
           : id == 9 ? (lo ? pow(max(h.x, 0.), 2.) : 0.) : id == 10 ? (lo ? pow(max(-h.y, 0.), 2.) : 0.) : id == 11 ? (lo ? pow(max(-h.x, 0.), 2.) : 0.) : id == 12 ? (lo ? pow(max(h.y, 0.), 2.) : 0.) : id == 13 ? (hi ? 1. : 0.) : max(d.y, 0.);
-        s += textureLod(uSrc, d, uLod).rgb * w * dw; W += w * dw; }
+        vec4 q = textureLod(uSrc, d, uLod); s += q.rgb / mix(skyFilter(d.y), vec3(1.), q.a) * w * dw; W += w * dw; } // the light on surfaces comes from the sky without the filter
       o = vec4(id >= 9 && id <= 13 ? s / W : s, 1.); }`, Q);
   let integ = null, cur = 0; const cams = faceCameras(1, 60000, center), buf = new Float32Array(64);
   const api = {
@@ -49,7 +49,7 @@ export function createEnv(renderer, U, { size = 256, center = new THREE.Vector3(
     prefilter(from = 0, to = levels) { const t = api.back; for (let m = from; m < to; m++) { const s = size >> m; P.uS.value = bank[m].list; P.uInv.value = bank[m].inv; P.uMip.value = m; for (let f = 0; f < 6; f++) { U.uFace.value = f; t.viewport.set(0, 0, s, s); t.scissor.set(0, 0, s, s); draw(renderer, mp, t, f, m); } } t.viewport.set(0, 0, size, size); t.scissor.set(0, 0, size, size); },
     swap() { cur = 1 - cur; },
     /** returns Float32Array(64) or a promise of it */
-    integrals(sync = true) { integ ??= (Q.uSkyPano = U.uSkyPano, Q.uSkySun = U.uSkySun, mi()); draw(renderer, integ, out); if (sync) { renderer.readRenderTargetPixels(out, 0, 0, 16, 1, buf); return buf; } return renderer.readRenderTargetPixelsAsync(out, 0, 0, 16, 1, buf); },
+    integrals(sync = true) { integ ??= (Q.uSkyPano = U.uSkyPano, Q.uSkySun = U.uSkySun, Q.uSkyRim = U.uSkyRim, Q.uSkyGrad = U.uSkyGrad, Q.uSkyBand = U.uSkyBand, mi()); draw(renderer, integ, out); if (sync) { renderer.readRenderTargetPixels(out, 0, 0, 16, 1, buf); return buf; } return renderer.readRenderTargetPixelsAsync(out, 0, 0, 16, 1, buf); },
     dispose() { for (const x of [src, ...chain, out, mf, mp, integ]) x?.dispose(); },
   };
   function regen() { const gl = renderer.getContext(), p = renderer.properties.get(src.texture); renderer.state.bindTexture(gl.TEXTURE_CUBE_MAP, p.__webglTexture); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); renderer.state.unbindTexture(); }

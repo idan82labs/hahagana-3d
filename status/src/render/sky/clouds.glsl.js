@@ -5,13 +5,13 @@
 // Light: sun through the atmosphere at the cloud's own position (so high clouds keep glowing after sunset), multiple-scattering octaves,
 // sky + ground ambient as first-order SH per layer (sunset glow on the side faces), aerial perspective from the sky-view tables, city light at night.
 import { float as f } from './gpu.js';
-import { ATMO_GLSL, SKYVIEW_GLSL, LAYER_ALT } from './atmosphere.glsl.js';
+import { ATMO_GLSL, SKYVIEW_GLSL, FILTER_GLSL, LAYER_ALT } from './atmosphere.glsl.js';
 
 export const HEMI_GLSL = /* glsl */`
 vec2 hemiOct(vec3 d) { vec2 p = d.xz / (abs(d.x) + abs(d.z) + max(d.y, 0.)); return vec2(p.x + p.y, p.x - p.y) * .5 + .5; }
 vec3 hemiOctInv(vec2 uv) { vec2 e = uv * 2. - 1., p = vec2(e.x + e.y, e.x - e.y) * .5; return normalize(vec3(p.x, max(0., 1. - abs(p.x) - abs(p.y)), p.y)); }
 `;
-export const CLOUDS_GLSL = /* glsl */`${ATMO_GLSL}${SKYVIEW_GLSL}
+export const CLOUDS_GLSL = /* glsl */`${ATMO_GLSL}${SKYVIEW_GLSL}${FILTER_GLSL}
 uniform highp sampler3D uN3; uniform sampler2D uWx, uCumMap, uMask;
 uniform vec4 uCum;      // base km, max top km, extinction 1/km, amount 0..1
 uniform vec4 uAlt;      // altitude km, half thickness km, extinction 1/km, cover 0..1
@@ -109,6 +109,6 @@ vec4 clouds(vec3 d, float jit) {
   if (uCum.w > 0. && d.y < .85) cumulus(d, nu, uv, jit);
   if (uAlt.w > 0. && T > .01) altocumulus(d, nu, uv, jit);
   if (uCir.z > 0. && T > .01) cirrus(d, nu, uv);
-  return mix(vec4(0., 0., 0., 1.), vec4((max(TO_RGB * C, vec3(0.)) + mix(uNightHor, uNightZen, sqrt(d.y)) * G) / uSkyPar.x, T), smoothstep(.0045, .012, d.y)); // G: undersides lit by the city at night
+  return mix(vec4(0., 0., 0., 1.), vec4((max(TO_RGB * C, vec3(0.)) * skyFilter(d.y) + mix(uNightHor, uNightZen, sqrt(d.y)) * G) / uSkyPar.x, T), smoothstep(.0045, .012, d.y)); // G: undersides lit by the city at night
 }
 `;

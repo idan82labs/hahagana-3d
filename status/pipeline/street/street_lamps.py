@@ -21,7 +21,7 @@ def led_head(a, L=.70, W=.32, H=.075, m=GR, lens="street_led"):
         ring = o * [1, -1]; pk = rrect(W - .058, L - y1 - .058, .012, 2, (0, -((L + y1) / 2 + .002)))
         a.slab(ring, [(.05, -H * .50), (.012, -H * .42), (0, -H * .24), (0, H * .42), (.008, H * .56)], m, holes=[(pk, .010, .002)], hm="street_black", angle=30)
         n = 2; w = (W - .058 - .012) / n
-        for i in range(n): a.flat(rrect(w - .012, L - y1 - .078, .006, 1, ((i - (n - 1) / 2) * w, -((L + y1) / 2 + .002))), lens, H * .56 - .0085)
+        for i in range(n): optics(a, w - .012, L - y1 - .078, 3, max(4, round((L - y1 - .078) / .042)), lens, H * .56 - .0085, c=((i - (n - 1) / 2) * w, -((L + y1) / 2 + .002)))
     for i in range(7):                                                                                                                        # cooling fins
         x = (i - 3) * W * .115; a.box((x, (L + y1) / 2 - .01, H * .46), (.005, L - y1 - .15, .016), m, r=0)
     a.lathe([(0, 0), (.038, 0), (.038, .006), (.034, .012), (.034, .042), (.030, .048), (0, .050)], "street_black", seg=14, c=(0, y1 * .5, H * .5))                                 # photocell
@@ -113,7 +113,11 @@ def lamp_disc(a):
     with a.at(c, rx=3):
         if a.L == 2: a.lathe([(0, -.05), (.275, -.05), (.275, .02), (0, .05)], GR, seg=s); a.lathe([(.22, -.055), (0, -.055)], "street_led", seg=s, flip=True); return
         a.lathe([(.225, -.045), (.262, -.052), (.272, -.046), (.275, -.034), (.275, -.004), (.262, .016), (.16, .034), (.10, .040), (0, .042)] if a.L == 0 else [(.225, -.05), (.275, -.045), (.275, 0), (.15, .035), (0, .042)], GR, seg=s)
-        a.lathe([(0, -.047), (.226, -.047)], "street_led", seg=s)
+        if a.L: a.lathe([(0, -.047), (.235, -.047)], "street_led", seg=s)
+        else:
+            a.lathe([(0, -.044), (.238, -.044)], "street_black", seg=s)
+            for k, (rr, n) in enumerate(((0, 1), (.052, 6), (.104, 12), (.156, 18), (.200, 24))):                      # rings of single optics on a dark plate
+                for i in range(n): w = tau * i / n; a.lathe([(0, -.0505), (.016, -.0475), (.0205, -.0445)], "street_led", seg=6, c=(rr * cos(w), rr * sin(w), 0))
         if a.L == 0:
             for k in range(12):
                 with a.at(rz=15 + k * 30): a.box((0, .165, .026), (.005, .13, .018), GR, r=0)

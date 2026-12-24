@@ -1,7 +1,8 @@
 // Ground-truth ambient occlusion with a visibility bitmask. Every slice integrates the cosine-weighted visible arc exactly (sectors are uniform in
 // the CDF of cos(theta - n)|sin theta|, so a popcount IS the integral), samples have a finite thickness (mullions and chair legs do not smear dark
 // halos), and consecutive samples on one continuous surface are joined so walls stay closed with few steps.
-// Passes: 4 depth mips (rotated grid) -> bitmask AO (full or half res) -> reprojected accumulation -> joint bilateral filter to full-res R8 (G.uAOTex).
+// Passes: 4 depth mips (rotated grid) -> bitmask AO (full or half res) -> reprojected accumulation -> joint bilateral filter to full-res RG8 (G.uAOTex): r = AO,
+// g = 1, free for the sun shadow of moving things (stage afterPrepass, README).
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { COMMON } from './glsl/common.glsl.js';
@@ -82,7 +83,7 @@ void main() {
   vec4 c = texelFetch(uCur, min(c0, lim), 0); float n = c.b; int R = uHalf == 1 ? (n > 8. ? 1 : 2) : (n > 40. ? 0 : n > 14. ? 1 : 2); float sum = 0., wsum = 0., sig = 1. / (z * uProj.x * 2.5 + .004); vec2 ctr = gl_FragCoord.xy * k - .5;
   for (int y = -R; y <= R; y++) for (int x = -R; x <= R; x++) { ivec2 q = c0 + ivec2(x, y); if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, lim))) continue; vec4 v = texelFetch(uCur, q, 0);
     vec2 qp = uHalf == 1 ? vec2(q) * 2. + 1. : vec2(q) + .5; vec3 Q = viewPos(qp, v.g) - P; vec2 dd = vec2(q) - ctr; float w = exp(-.28 * dot(dd, dd)) * exp(-abs(dot(Q, N)) * sig * .5); vec3 M = normalAt(min(ivec2(qp), ivec2(uResolution) - 1)); w *= pow(saturate(dot(M, N)), 12.) + 1e-5; sum += v.r * w; wsum += w; }
-  float ao = wsum > 1e-6 ? sum / wsum : c.r; ao = pow(saturate(ao), uPower); o = vec4(saturate(ao + (texelFetch(uBlueNoise, ip & 63, 0).r - .5) / 255.));
+  float ao = wsum > 1e-6 ? sum / wsum : c.r; ao = pow(saturate(ao), uPower); o = vec4(saturate(ao + (texelFetch(uBlueNoise, ip & 63, 0).r - .5) / 255.), 1., 1., 1.);
 }`;
 
 export function createGTAO(gfx) {
@@ -94,7 +95,7 @@ export function createGTAO(gfx) {
   const white = G.uAOTex.value, F32 = !!gfx.gl.getExtension('EXT_color_buffer_float'), type = F32 ? THREE.FloatType : THREE.HalfFloatType, NN = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
   let T, W = 0, H = 0, half = -1, Z = [], raw = null, a = null, b = null, out = null, fresh = true;
   const free = () => { for (const t of [...Z, raw, a, b, out]) t?.dispose(); Z = []; raw = a = b = out = null; half = -1; };
-  function build(h) { free(); half = h; const w = h ? W >> 1 : W, g = h ? H >> 1 : H; for (let i = 1; i <= 4; i++) Z.push(gfx.target(W >> i, H >> i, { type, format: THREE.RedFormat, name: 'z' + i, ...NN })); raw = gfx.target(w, g, { format: THREE.RGFormat, name: 'aoRaw', ...NN }); a = gfx.target(w, g, { name: 'aoA', ...NN }); b = gfx.target(w, g, { name: 'aoB', ...NN }); out = gfx.target(W, H, { type: THREE.UnsignedByteType, format: THREE.RedFormat, name: 'ao' }); sh.uZ1.value = Z[0].texture; sh.uZ2.value = Z[1].texture; sh.uZ3.value = Z[2].texture; sh.uZ4.value = Z[3].texture; fresh = true; }
+  function build(h) { free(); half = h; const w = h ? W >> 1 : W, g = h ? H >> 1 : H; for (let i = 1; i <= 4; i++) Z.push(gfx.target(W >> i, H >> i, { type, format: THREE.RedFormat, name: 'z' + i, ...NN })); raw = gfx.target(w, g, { format: THREE.RGFormat, name: 'aoRaw', ...NN }); a = gfx.target(w, g, { name: 'aoA', ...NN }); b = gfx.target(w, g, { name: 'aoB', ...NN }); out = gfx.target(W, H, { type: THREE.UnsignedByteType, format: THREE.RGFormat, name: 'ao' }); sh.uZ1.value = Z[0].texture; sh.uZ2.value = Z[1].texture; sh.uZ3.value = Z[2].texture; sh.uZ4.value = Z[3].texture; fresh = true; }
   const run = (m, t) => { m.uniformsNeedUpdate = true; gfx.draw(m, t); };
   const arg = k => gfx.ctx.params?.get(k)?.split(',').map(Number), off = arg('ao')?.[0] === 0, tune = arg('aoq'), thick = arg('aoz'); if (thick) main.uniforms.uAO.value.z = thick[0]; // tuning: ?aoq=slices,steps &aoz=thickness
   return {

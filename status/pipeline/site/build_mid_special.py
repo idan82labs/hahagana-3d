@@ -9,6 +9,7 @@ import ground_model as gm
 from frames import bearing2b
 from build_mid_lib import Geo, Roof, Wall, grid, half, lin, noise, polys, rgba, ring, tint, tris
 from build_mid_house import DARK, FRAME_W, GREY, WHITE, House, rot_of
+from build_mid_data import RECIPES
 from build_mid_blocks import apartments, duct, flat_body, units
 
 
@@ -27,104 +28,89 @@ def cut_record(b, bearing, shares, kinds):
 
 def pieces(b):
     """[(record, recipe)] for buildings that are really several houses under one outline; None for all others"""
-    T = dict(roof="gable", roof_mat="roof_tile_red"); F = dict(roof="flat", roof_mat="roof_membrane"); S = dict(roof="flat", roof_mat="corrugated_white"); w = dict(verge="parapet", over=.2, wall="#e3e0d8", tile="#986a5e")
+    T = dict(roof="gable", roof_mat="roof_tile_red"); F = dict(roof="flat", roof_mat="roof_membrane"); S = dict(roof="flat", roof_mat="corrugated_white"); w = dict(verge="parapet", over=.2, wall="#e6e5e1", tile="#8b6355", socle=(62, 0, 3.0, "#8a6b69"))
     i = b["id"]
-    if i == "w00": return cut_record(b, None, [1.0, 1.15, .95, 2.0, .35], [dict(F, h=8.4, recipe=dict(w, roof="#dcdad4")), dict(T, h=7.6, rise=2.6, recipe=dict(w)), dict(S, h=8.3, recipe=dict(w, roof="#d8d4c4")), dict(T, h=7.6, rise=2.8, recipe=dict(w)), dict(F, h=6.0, recipe=dict(w, roof="#d5cfc3"))])
-    if i == "w05": return cut_record(b, None, [1, 1.1], [dict(F, h=7.6, recipe=dict(w, roof="#dcd9d4")), dict(T, h=6.6, rise=3.0, recipe=dict(w))])
-    if i == "s13": return cut_record(b, 242, [1.0, 1.05], [dict(F, h=b["h"] + .5, recipe=dict(roof="#c9b7a3", hood=False, wall="#d8cfbf", skirt=(332, .9, .5))), dict(T, h=b["h"], rise=2.4, cross=True, recipe=dict(wall="#d8cfbf", verge="over", tile="#a36e5f"))])
-    if i == "w25": return cut_record(b, None, [1.0, 1.25], [dict(T, h=b["h"], rise=2.0, cross=True, recipe=dict(verge="over", tile="#a06a5c")), dict(F, h=b["h"] + .3, recipe=dict(roof="#cdbfa8"))])
-    if i == "u17": return cut_record(b, None, [.7, .95, 1.6], [dict(F, h=b["h"], recipe=dict(roof="#dedad2")), dict(T, h=b["h"] - .4, rise=1.8, cross=True, recipe=dict(tile="#7d5f58")), dict(F, h=b["h"] + .6, recipe=dict(roof="#d9d4ca"))])
+    if i == "w00": return cut_record(b, None, [1.0, 1.15, .95, 2.0, .35], [dict(F, h=8.4, recipe=dict(w, roof="#dbd7c6")), dict(T, h=7.6, rise=2.6, recipe=dict(w)), dict(S, h=8.3, recipe=dict(w, roof="#ccc6ae")), dict(T, h=7.6, rise=2.8, recipe=dict(w)), dict(F, h=6.0, recipe=dict(w, roof="#c2bcad"))])
+    if i == "w05": return cut_record(b, None, [1, 1.1], [dict(F, h=7.6, recipe=dict(w, roof="#dbd4c6")), dict(T, h=6.6, rise=3.0, recipe=dict(w))])
+    if i == "s13": return cut_record(b, 242, [1.0, 1.05], [dict(F, h=b["h"] + .5, recipe=dict(roof="#b09f8b", hood=False, wall="#ebeae6", band=(1.05, "#7a4a42"), skirt=(332, .9, .5))), dict(T, h=b["h"], rise=2.4, cross=True, recipe=dict(wall="#ebeae6", verge="over", tile="#906455"))])
+    if i == "w25": return cut_record(b, None, [1.0, 1.25], [dict(T, h=b["h"], rise=2.0, cross=True, recipe=dict(verge="over", tile="#906455")), dict(F, h=b["h"] + .3, recipe=dict(roof="#b5a890"))])
+    if i == "g11": return whole(b, dict(RECIPES["g11"]))
+    if i == "u17": return cut_record(b, None, [.7, .95, 1.6], [dict(F, h=b["h"], recipe=dict(roof="#e1d7c1")), dict(T, h=b["h"] - .4, rise=1.8, cross=True, recipe=dict(tile="#735a50")), dict(F, h=b["h"] + .6, recipe=dict(roof="#cfc5b5"))])
 
 
-def bays(s, W, z0, z1, pitch, col, glass="window_dark", w=.3, d=.35, off=.06, lit=.08):
-    """glass wall between slender columns"""
-    n = max(1, round(W.L / pitch)); g = W.L / n
+def whole(b, r, rows=2, pitch=2.6):
+    """block of flats as a full rectangle with water heaters in rows (the outline of the survey ends too early)"""
+    q = Polygon(b["poly"]).minimum_rotated_rectangle; c = np.array(q.exterior.coords[:4]); e = [c[1] - c[0], c[2] - c[1]]; u, v = sorted(e, key=lambda k: -np.hypot(*k)); L, D = np.hypot(*u), np.hypot(*v); u, v = u / L, v / D; m = c.mean(0); rng = np.random.default_rng(b["seed"]); z = round(b["ground_dz"] + b["h"] - .6, 3); g = math.degrees(math.atan2(v[1], v[0])) - 90; g = g if v @ np.array(bearing2b(200)) > 0 else g + 180
+    n = int(L / pitch); p = [m + u * ((i + .5) / n - .5) * (L - 3) + v * (((i % rows) - (rows - 1) / 2) * D * .42 + rng.uniform(-.4, .4)) for i in range(n)]; return [(dict(b, poly=c.tolist(), roof_details=[dict(kind="solar_boiler", p=k.round(3).tolist(), z=z, rot=round(g + rng.uniform(-8, 8), 1), collectors=1) for k in p]), r)]
+
+
+def bays(s, W, z0, z1, pitch, col, glass="window_dark", w=.3, d=.35, off=.06, lit=.08, t0=0.0, t1=None):
+    """glass wall between slender columns, from t0 to t1 along the wall"""
+    t1 = W.L if t1 is None else t1; n = max(1, round((t1 - t0) / pitch)); g = (t1 - t0) / n
     for i in range(n):
-        a, b = g * i + w / 2, g * (i + 1) - w / 2; W.quad(s.geo, "window_lit" if s.rng.random() < lit else glass, a, b, z0, z1, off, rgba([1, 1, 1], .75)); W.quad(s.px, glass, a, b, z0, z1, .04, rgba([1, 1, 1]))
-        if W.lv < 2:
-            m = (a + b) / 2; W.quad(s.geo, "mid_paint", m - .03, m + .03, z0, z1, off + .02, rgba(col * .8)); 
-            for h in (z0 + (z1 - z0) * .5,): W.quad(s.geo, "mid_paint", a, b, h - .03, h + .03, off + .02, rgba(col * .8))
-    for i in range(n + 1): t = min(max(g * i, w / 2), W.L - w / 2); W.shelf(s.geo, "mid_paint", t - w / 2, t + w / 2, z0 - .3, z1, d, rgba(col, .95), "flr")
+        a, b = t0 + g * i + w / 2, t0 + g * (i + 1) - w / 2; W.quad(s.geo, "window_lit" if s.rng.random() < lit else glass, a, b, z0, z1, off, rgba([1, 1, 1], .75)); W.quad(s.px, glass, a, b, z0, z1, .04, rgba([1, 1, 1]))
+        if W.lv < 2: m = (a + b) / 2; W.quad(s.geo, "mid_paint", m - .03, m + .03, z0, z1, off + .02, rgba(col * .8)); W.quad(s.geo, "mid_paint", a, b, (z0 + z1) / 2 - .03, (z0 + z1) / 2 + .03, off + .02, rgba(col * .8))
+    for i in range(n + 1): t = min(max(t0 + g * i, w / 2), W.L - w / 2); W.shelf(s.geo, "mid_paint", t - w / 2, t + w / 2, z0 - .3, z1, d, rgba(col, .95), "flr")
 
 
 def tent_hall(s):
-    """event hall under a low tent roof: white fascia, membrane of peeling red paint, glass between white columns"""
-    P, r = s.P, s.r; over = 1.5; O = P.buffer(over, join_style="mitre", mitre_limit=2); I = P.buffer(-3.2, join_style="mitre"); zt = s.zt; zr = s.g + s.b.get("ridge_h", s.b["h"] + 1.6); red, pale = tint(r.get("red", "#a8604e"), "mid_membrane"), tint("#ddd3c9", "mid_membrane"); white = rgba(tint("#e9e7e2", "mid_render"), .95); seed = s.b["seed"]
-    rim = r.get("rim"); cc = np.array(P.centroid.coords[0])
-    def col(v):
-        m = v.mean(0); n = float(noise(m[0], m[1], seed, 9) * .8 + noise(m[0], m[1], seed + 3, 3) * .35); k = (1.0 if O.exterior.distance(Point(m)) > rim + n * 1.5 or (m - cc) @ s.side(152) > 9 else 0.0) if rim else 1.0 if n > .22 else 0.0; k = np.clip(k + .12 * noise(v[:, 0], v[:, 1], seed + 7, 4), 0, 1)[:, None]
-        return np.c_[np.clip(red * (1 - k) + pale * k, 0, 1) * (1 + .1 * noise(v[:, 0], v[:, 1], seed + 5, 3))[:, None], np.ones(len(v))]
+    """event hall under a low tent roof: white fascia, membrane with red paint that has peeled off in large pieces, glass between white columns"""
+    O, r = s.P, s.r; P = max(polys(O.buffer(-1.5, join_style="mitre")), key=lambda q: q.area); zt = s.zt; zr = s.g + s.b.get("ridge_h", s.b["h"] + 1.6); red, plum, pale, sand = (tint(c, "mid_membrane") for c in ("#874c3d", "#805d5a", "#d9d2c8", "#c2aa86")); white = rgba(tint("#e9e7e2", "mid_render"), .95); seed = s.b["seed"] % 997
+    base, L = r["patch"]; c0 = np.array(P.centroid.coords[0]); U = shapely.unary_union([Polygon(np.array(q) + c0).buffer(0) for q in L]); edge = O.exterior
+    def col(v, k):
+        d = np.array([edge.distance(Point(q)) for q in v]); n = noise(v[:, 0], v[:, 1], seed, 7)[:, None]; m = noise(v[:, 0], v[:, 1], seed + 5, 2.6)[:, None]
+        c = red * (1 - np.clip(.45 + n, 0, 1)) + plum * np.clip(.45 + n, 0, 1) if k else pale * (1 - (w := np.clip(1.1 - d / 2.6, 0, 1)[:, None] * np.clip(.35 + n + m * .5, 0, 1))) + sand * w
+        return np.c_[np.clip(c * (1 + .09 * m), 0, 1), np.ones(len(v))]
     ro = ring(O.exterior)
     for a, b in zip(ro, np.roll(ro, -1, 0)): s.geo.quad("mid_render", (*a, zt - 1.0), (*b, zt - 1.0), (*b, zt), (*a, zt), white); s.px.quad("mid_render", (*a, zt - 1.0), (*b, zt - 1.0), (*b, zt), (*a, zt), white)
     s.geo.face("mid_render", O, zt - 1.0, rgba(white[:3] * .75, .5), up=False); s.px.face("mid_render", O, zt - 1.0, rgba(white[:3] * .75), up=False)
-    # roof surface: steep skirt from the eaves to an inner ring, then a flat crown
-    D = O.exterior; dm = I.centroid.distance(I.exterior) if False else max(D.distance(Point(q)) for q in np.array(I.exterior.coords)) ; top = lambda x, y: np.array([zt + (zr - zt) * min(1.0, (1 - (1 - min(1.0, D.distance(Point(a, b)) / 9.0)) ** 2.2)) for a, b in zip(np.atleast_1d(x), np.atleast_1d(y))])
-    for p in grid(O, 1.8, s.u): s.geo.face("mid_membrane", p, top, col, u=s.u)
-    for p in grid(O, 9, s.u): s.px.face("mid_membrane", p, top, rgba(red * .6 + pale * .4))
+    # roof surface: white rim, steep skirt, then a flat crown
+    top = lambda x, y: np.array([zt + (zr - zt) * min(1.0, (1 - (1 - min(1.0, edge.distance(Point(a, b)) / 9.0)) ** 2.2)) for a, b in zip(np.atleast_1d(x), np.atleast_1d(y))]); I = O.buffer(-.9, join_style="mitre")
+    for q in polys(O.difference(I)): s.geo.face("mid_membrane", q, top, rgba(pale * 1.03), u=s.u)
+    for p in grid(I, 2.5, s.u):
+        for k, z in ((base != "red", p.intersection(U)), (base == "red", p.difference(U))):
+            for q in polys(z):
+                if q.area > .02: s.geo.face("mid_membrane", q, top, lambda v, k=k: col(v, k), u=s.u)
+    for p in grid(O, 9, s.u): s.px.face("mid_membrane", p, top, rgba(red * .7 + pale * .3 if base == "red" else pale))
     walls = s.shell(P, zt - .9, mat="mid_paint", rgb=lin("#2e2a27")); c = lin("#eceae4"); f1 = s.g + 4.3
     for W in walls:
         W.taken = []; glazed = W.n[0] < -.5
         if W.L < 3: continue
         if glazed: bays(s, W, f1 - 3.9, zt - 1.0, 4.4, c); W.shelf(s.geo, "mid_paint", 0, W.L, f1 - .25, f1 + .1, .5, rgba(c * .9), "ftb")
-        else:
-            bays(s, W, f1 + .2, zt - 1.1, 3.2, lin("#4a3a2e"), w=.18, d=.12); bays(s, W, f1 - 3.4, f1 - .3, 3.2, lin("#4a3a2e"), w=.18, d=.12)
+        else: bays(s, W, f1 + .2, zt - 1.1, 3.2, lin("#4a3a2e"), w=.18, d=.12); bays(s, W, f1 - 3.4, f1 - .3, 3.2, lin("#4a3a2e"), w=.18, d=.12)
     s.finish(walls, .7, .1)
 
 
 def hall_white(s):
-    """large white flat roof with a grey rim, cooling units and ducts along two sides (z1), or crowded all over (z3)"""
-    walls, z, I, floors, hs = flat_body(s, cell=4.0); c = lin("#ebe9e3"); full = s.r.get("full")
+    """service block between the event halls, its roof is full of coolers (they come with the recipe)"""
+    walls, z, I, floors, hs = flat_body(s, cell=4.0)
     for W in walls:
-        if W.L < 4: continue
-        if s.facing(W.n, W.mid) > .3 and not full: bays(s, W, floors[0] + .2, floors[1] + hs - 1.2, 4.6, c)
-        else: s.openings(W, floors, hs, 1.6, 1.2, 1.1, 5.0, "none", .6, .1)
-    if full: Z = [I]
-    else: r = ring(s.P.exterior); Z = [Polygon(I).intersection(LineString([a, b]).buffer(7)) for a, b in zip(r, np.roll(r, -1, 0)) if (lambda d: (d[1] / np.hypot(*d), -d[0] / np.hypot(*d)))(b - a)[1] < -.2 or (b - a)[1] < -20]
-    for k, q in enumerate(Z):
-        for p in polys(q): units(s, I, z, s.r.get("units", 12), seed=k, zone=p)
-    q = np.array(I.centroid.coords[0]); v = np.array([-s.u[1], s.u[0]])
-    for k in (-1, 1):
-        a, b = q + s.u * 9 * k - v * 6, q + s.u * 9 * k + v * 6
-        if I.contains(LineString([a, b])): duct(s, [a, b], z); duct(s, [b, b + s.u * 4 * k], z) if I.contains(Point(b + s.u * 4 * k)) else None
-    if full:
-        for k in range(4):
-            p = q + s.u * (k * 2.2 - 3) + v * 3
-            if I.contains(Point(p).buffer(1)): s.geo.box((*p, z), (1.3, 1.3, 1.6), "mid_paint", rgba(lin("#e9eaea")), s.ang)
+        if W.L >= 4: s.openings(W, floors, hs, 1.6, 1.2, 1.1, 5.0, "none", .6, .1)
     s.finish(walls, .92)
 
 
 def stone_mall(s):
-    """shopping centre: beige stone with small square slots, dark glass strips, parking deck or a roof crowded with units"""
-    deck = s.b["roof"] == "parking_deck"; walls, z, I, floors, hs = flat_body(s, par=1.1, mat="mid_concrete" if deck else "mid_membrane", col="#b7ada0" if deck else None, cell=4.0) if False else _mall_body(s, deck); rng = s.rng
+    """shopping centre: beige stone with small square slots, dark glass strips; one part carries the parking deck with the opening of its ramp, the other one the plant (recipe)"""
+    deck = s.b["roof"] == "parking_deck"; c0 = np.array(s.P.centroid.coords[0]); H = Polygon(np.array(s.r["hole"]) + c0).buffer(0) if "hole" in s.r else None; mat = "mid_concrete" if deck else "mid_membrane"
+    z, I = s.flat(s.P, s.zt, par=1.1, mat=mat, cell=4.5, patches=not deck, hole=H); walls = s.shell(s.P, s.zt); n = s.b["storeys"]; f0 = s.g + .2; hs = (z - .1 - f0) / n; floors = [f0 + hs * i for i in range(n)]; rng = s.rng
     for i, W in enumerate(walls):
+        W.taken = []
         if W.L < 4: continue
-        if i % 3 == 1 and W.L > 5: bays(s, W, floors[0] + .5, z - .4, 3.0, lin("#3a3d3e"), w=.12, d=.05)
-        else:
-            n = max(1, int(W.L / 3.6)); g = W.L / n
-            for k, f in enumerate(floors):
-                for j in range(n):
-                    t = g * (j + .5)
-                    if not s.free(W, t, f + 1.5): continue
-                    for x in (-.8, .8): W.quad(s.geo, "window_dark", t + x - .3, t + x + .3, f + 1.6, f + 2.2, .04, rgba([1, 1, 1], .8))
-                    if rng.random() < .35: W.quad(s.geo, s.glass(), t - 1.4, t + 1.4, f + .3, f + 1.3, .04, rgba([1, 1, 1], .8)); W.quad(s.px, "window_dark", t - 1.4, t + 1.4, f + .3, f + 1.3, .03, rgba([1, 1, 1]))
-    if deck:                                                             # painted bays
-        c = rgba(lin("#dcdbd5")); u, v = s.u, np.array([-s.u[1], s.u[0]]); q = np.array(I.centroid.coords[0])
-        for row in (-1, 0, 1):
-            for k in range(-9, 10):
-                a, b = q + u * k * 2.5 + v * (row * 11 - 2.4), q + u * k * 2.5 + v * (row * 11 + 2.4)
-                if I.contains(LineString([a, b]).buffer(.3)): s.geo.quad("mid_paint", (*(a - u * .05), z + .012), (*(a + u * .05), z + .012), (*(b + u * .05), z + .012), (*(b - u * .05), z + .012), c)
-    else:
-        units(s, I, z, s.r.get("units", 34)); q = np.array(I.centroid.coords[0])
-        for k in (-1, 0, 1):
-            a, b = q + s.u * (k * 8 - 3), q + s.u * (k * 8 + 3)
-            if I.contains(LineString([a, b]).buffer(.6)): duct(s, [a, b], z, .8, .6)
+        glass = (.62, .97) if s.facing(W.n, W.mid) > .1 and W.L > 14 else (.2, .5) if W.L > 9 else (0, 0)
+        if glass[1]: bays(s, W, floors[0] + .5, z - .5, 3.0, lin("#3a3d3e"), w=.12, d=.05, t0=W.L * glass[0], t1=W.L * glass[1])
+        n = max(1, int(W.L / 3.6)); g = W.L / n
+        for k, f in enumerate(floors):
+            for j in range(n):
+                t = g * (j + .5)
+                if not s.free(W, t, f + 1.5) or glass[0] * W.L - 1.5 < t < glass[1] * W.L + 1.5: continue
+                for x in (-.8, .8): W.quad(s.geo, "window_dark", t + x - .3, t + x + .3, f + 1.6, f + 2.2, .04, rgba([1, 1, 1], .8))
+                if rng.random() < .35: W.quad(s.geo, s.glass(), t - 1.4, t + 1.4, f + .3, f + 1.3, .04, rgba([1, 1, 1], .8)); W.quad(s.px, "window_dark", t - 1.4, t + 1.4, f + .3, f + 1.3, .03, rgba([1, 1, 1]))
+    if H is not None:                                                    # ramp: floor below the deck, walls down to it, low wall around it
+        H = max(polys(H.intersection(s.roofs[0][0])), key=lambda q: q.area); q = ring(H.exterior); lo = z - 3.2; c = tint("#8f8a84", "mid_concrete"); w = tint("#c6b8a2", "mid_render"); s.geo.face("mid_concrete", H, lo, rgba(c, .7)); s.px.face("mid_concrete", H, lo, rgba(c))
+        for a, b in zip(q, np.roll(q, -1, 0)):
+            d = (b - a) / np.hypot(*(b - a)); o = np.array([d[1], -d[0]]) * .22; s.geo.quad("mid_render", (*b, lo), (*a, lo), (*a, z + .85), (*b, z + .85), np.array([rgba(w * .7, .55), rgba(w * .7, .55), rgba(w), rgba(w)])); s.px.quad("mid_render", (*b, lo), (*a, lo), (*a, z + .85), (*b, z + .85), rgba(w))
+            s.geo.quad("mid_render", (*(a + o), z), (*(b + o), z), (*(b + o), z + .85), (*(a + o), z + .85), rgba(w)); s.geo.quad("mid_render", (*(a + o), z + .85), (*(b + o), z + .85), (*b, z + .85), (*a, z + .85), rgba(w * 1.05))
     s.finish(walls, .92)
-
-
-def _mall_body(s, deck):
-    z, I = s.flat(s.P, s.zt, par=1.1, mat="mid_concrete" if deck else "mid_membrane", col="#b7ada0" if deck else None, cell=4.5); walls = s.shell(s.P, s.zt); n = s.b["storeys"]; f0 = s.g + .2; hs = (z - .1 - f0) / n
-    for W in walls: W.taken = []
-    return walls, z, I, [f0 + hs * i for i in range(n)], hs
 
 
 def stand(s):

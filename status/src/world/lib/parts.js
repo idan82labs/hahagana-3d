@@ -23,6 +23,21 @@ export function bundle(name, prims, { shift = 0, rt } = {}) {
   for (const p of prims) { p.matrix.copy(p.matrixWorld); p.matrix.decompose(p.position, p.quaternion, p.scale); p.removeFromParent(); delete p.userData.name; node.add(p); }
   return root;
 }
+/**
+ * Neighbours become one bundle: one draw call that is culled as a whole. What has its middle in the same square of `size` metres goes together (the squares start at B -110, -115
+ * like the tiles '<part>@ix_iy' of site_ground), up to 40 k triangles in one step; nodes with an rt flag and long ones stay alone.
+ */
+export function byCell(nodes, size) {
+  const cells = new Map(), alone = [];
+  for (const n of nodes) {
+    const { min: a, max: b } = n.box; if (n.rt || Math.max(b.x - a.x, b.z - a.z) > size * 1.5) { alone.push(n); continue; }
+    const part = `${/@\d+_\d+$/.test(n.part) ? 'ground' : 'cell'}@${Math.floor(((a.x + b.x) / 2 + 110) / size)}_${Math.floor((115 - (a.z + b.z) / 2) / size)}`, key = `${n.chunk}/${part}`, count = n.prims.reduce((s, p) => s + indexCount(p), 0); let q = cells.get(key);
+    if (q && q.count + count > 12e4) { alone.push(q); q = null; } if (q) { q.prims.push(...n.prims); q.box.union(n.box); q.count += count; } else cells.set(key, { ...n, name: key, part, prims: [...n.prims], box: n.box.clone(), count });
+  }
+  return [...cells.values(), ...alone];
+}
+/** drawn once instead of twice where nobody needs the depth prepass (low tier). Meshes with holes (two-sided materials) need it: their alpha test is there */
+export const drawOnce = m => { if (!m.material?.userData?.variant?.twoSided && m.userData.depthMaterial !== null) m.userData.prepass = false; };
 export const indexCount = p => (p.geometry.index ? p.geometry.index.count : p.geometry.attributes.position.count);
 
 /**

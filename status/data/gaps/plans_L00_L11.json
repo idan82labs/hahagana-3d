@@ -1,0 +1,188 @@
+[
+ {
+  "item": "Ground floor, plan",
+  "what_is_missing": "The brochure has no plan of this storey.",
+  "what_we_assumed": "Cores, stairs, lifts, shafts, shelters, toilets and columns stand exactly where floor 1 has them (138 parts, 2 mm). Glass lines, mullions, doors and signs come from the solved cameras of the renders (111 checks, rms 0.8 cm, largest 4.0 cm). Everything between them is design and carries assumed:true.",
+  "confidence": 0.8
+ },
+ {
+  "item": "Ground floor, heights",
+  "what_is_missing": "The first brief quoted transom 4.62, sign band 5.68-8.10 and tower cap 51.20, measured with an older scale.",
+  "what_we_assumed": "data/levels.json is used throughout: transom 3.91, sign band 4.81-5.88, tower cap 48.29. The ceilings of the ground floor are not drawn anywhere.",
+  "confidence": 0.85
+ },
+ {
+  "item": "Shops along Bar-Yehuda, division",
+  "what_is_missing": "No render shows a wall between two shops; only the signs (coffee, sandwich, art gallery, barley-bree, biscuit) and four double doors are measured.",
+  "what_we_assumed": "One shop per sign in the order of the signs. Walls stand on column axes and on mullions: x 15.10, 23.75, 40.55 and 57.35. The rear walls follow the corridor of floor 1.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Sandwich shop, entrance",
+  "what_is_missing": "The renders show no door under its sign (x 15.1-23.8).",
+  "what_we_assumed": "No street door. It is entered through the coffee shop (glass door at y 5.78) and through the glass wall to the art gallery (double door at y 4.5).",
+  "confidence": 0.5
+ },
+ {
+  "item": "Rear units",
+  "what_is_missing": "The rear facade shows one sign (coffee mate, x 42.5-46.5) and one group of doors; the use of the E corner is unknown.",
+  "what_we_assumed": "Coffee mate between x 32.4 and 48.8, an exhibition room of the art gallery in the E corner, entered from the corridor.",
+  "confidence": 0.45
+ },
+ {
+  "item": "Reception hall, furniture",
+  "what_is_missing": "One picture (brochure page 11), partly hidden by people and plants.",
+  "what_we_assumed": "Desk, screen, lounge, lamps, olive tree and palms are placed with the solved camera and agree with the picture within about 0.1-0.2 m. The chairs behind the desk are ours, the picture shows only the upper half of a person there.",
+  "confidence": 0.75
+ },
+ {
+  "item": "Glazed meeting room in the reception hall",
+  "what_is_missing": "The picture shows its glass front and a view through it to the plaza, not its depth.",
+  "what_we_assumed": "Box x 2.00-6.34, y 10.66-15.18, 2.92 m high. Its rear wall to the coffee shop is glass, otherwise the view through it would not work; the door from the hall to the coffee shop (x 7.20) is ours.",
+  "confidence": 0.5
+ },
+ {
+  "item": "Door in the timber wall of the reception picture",
+  "what_is_missing": "The picture shows a door in the wall x 8.1 at y 12.2-14.3; the men's toilets of the core lie behind it on all floors.",
+  "what_we_assumed": "Not in the plan. The toilets are reached through the double door at y 16.5.",
+  "confidence": 0.5
+ },
+ {
+  "item": "STATUS block and golden leaves at the end of the lift hall",
+  "what_is_missing": "Visible only from a distance (brochure page 12).",
+  "what_we_assumed": "Dark block x 0.59-1.01, y 23.35-26.45, 0.98 m high; leaves on wires above it at 2.0-2.7 m. Both are in `structures` of the plan, they are not furniture of the catalogue.",
+  "confidence": 0.65
+ },
+ {
+  "item": "Two more lifts in the lift hall (P1, P2)",
+  "what_is_missing": "The picture of the lift hall shows a stone wall with two lift portals that none of the five lifts of the plans explains; the developer's text counts seven lifts.",
+  "what_we_assumed": "Two lifts to the parking levels behind a wall at y 29.0, x 18.0-23.9, on the ground floor only. The parking levels themselves are not modelled.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Column in the lift hall",
+  "what_is_missing": "The picture shows no column where the plans of the upper floors have one (x 26.5-28.2, y 32.3-32.7).",
+  "what_we_assumed": "The column stays, the floors above rest on it.",
+  "confidence": 0.7
+ },
+ {
+  "item": "N wall of the lift hall",
+  "what_is_missing": "The windows are visible from inside (page 12) and in the aerial render at a flat angle.",
+  "what_we_assumed": "16 floor-to-ceiling windows between piers and one more in the free end of the wall, at equal steps, 0-5.98 m high.",
+  "confidence": 0.75
+ },
+ {
+  "item": "Ring lamps of the lift hall",
+  "what_is_missing": "The picture shows one lamp with rings and bars; what hangs outside of the picture is unknown.",
+  "what_we_assumed": "The first lamp at (19.55, 32.0), scale 0.96, turned by 65 degrees, lies on the outline in the picture (3 px off at both ends; its long bar hangs 0.05-0.2 m lower, its short bar lies flatter). A second one at (25.3, 34.1), above the camera of the picture, is ours. The picture shows none towards the NW window.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Corridor behind the shops and emergency exit at the SE end",
+  "what_is_missing": "Nothing shows how goods and staff reach the shops, nor a second way out of the core.",
+  "what_we_assumed": "The corridor of floor 1 continues as a service corridor (2.1 m) with a glass door in the SE facade at y 15.9; no render shows a door there.",
+  "confidence": 0.35
+ },
+ {
+  "item": "Back rooms of the ground floor",
+  "what_is_missing": "Kitchens, stores, recycling room, mail room, cleaner's room and building management are not shown.",
+  "what_we_assumed": "Placed along the corridor with a door to it, sized for the shops they serve. Stair B is an exit through the corridor, shelter B also opens to the bar.",
+  "confidence": 0.4
+ },
+ {
+  "item": "Toilets of the ground floor",
+  "what_is_missing": "Not shown.",
+  "what_we_assumed": "The toilets of core A serve lobby and shops as on floor 1; the bar has two small ones of its own.",
+  "confidence": 0.55
+ },
+ {
+  "item": "Stairs of the 6.90 m storey",
+  "what_is_missing": "The plans show two flights for a storey of 3.80 m.",
+  "what_we_assumed": "The same two flights are run through twice (field turns: 2) with a landing at 3.45 m: 48 risers of 144 mm in stair A, 44 of 157 mm in stair B.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Sign band on the NW facade",
+  "what_is_missing": "The dark band (y 1.06-13.3) reaches 2.7 m beyond the coffee shop, over the glass of the reception hall.",
+  "what_we_assumed": "Kept as measured; the wall between coffee shop and hall stays at y 10.56 because the lobby door (y 11.94-14.66) needs the hall behind it.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Roof garden, plan",
+  "what_is_missing": "The brochure has no plan of the roof.",
+  "what_we_assumed": "Outline, cores, stairs and lifts of floors 6-10 (49 parts, 2 mm). Head houses, pergolas, screens, planters, trees and furniture are those of pipeline/building/roof_design.json, which rests on the solved render cameras. derived_l11.py reads that file and has to be run again when it changes.",
+  "confidence": 0.7
+ },
+ {
+  "item": "Head houses, walls",
+  "what_is_missing": "The walls measured under the roof edges (sigma 0.2-0.3 m) and the core walls of the floors below do not coincide.",
+  "what_we_assumed": "Walls stand on the walls below, roof edges and pergolas on the measured lines. Differences: head house B 0.44-0.52 m on all sides, southern half of A 0.56-0.60 m on two sides, all others at most 0.15 m (44 lines, rms 0.19 m).",
+  "confidence": 0.7
+ },
+ {
+  "item": "Southern half of head house A (x 12.2-23.9, y 10.5-15.35)",
+  "what_is_missing": "The original render shows a beige double door at x 15.75-17.12, brochure page 5 shows timber boards there. Nothing shows the inside.",
+  "what_we_assumed": "Toilets of the roof garden on the plumbing of the toilets below. The door and the rooms are in the plan (modelled:false), the 3-D model shows the closed wall of the brochure.",
+  "confidence": 0.4
+ },
+ {
+  "item": "Closed rooms of head house B",
+  "what_is_missing": "The pictures show the entrance, a narrow glazed leaf and the bar in front, nothing of the inside.",
+  "what_we_assumed": "Lobby to stair B behind the entrance; bar kitchen, bar store and garden store in the rest, with doors to the rear. The kitchen has a door into the bar, which is closed on three sides.",
+  "confidence": 0.4
+ },
+ {
+  "item": "Doors of the roof plan that the 3-D model does not have",
+  "what_is_missing": "Eleven doors are drawn only (modelled:false, pass:false).",
+  "what_we_assumed": "A-d-wcf, B-d-shelterlobby, B-d-shelter-N, L11-d-cup, L11-d-wc, L11-d-wca, L11-d-wcm, L11-d-wc-store, L11-d-kitchen, L11-d-bar, L11-d-store-E: they lead to closed rooms and stay shut. The other 19 stand where the model has them.",
+  "confidence": 0.8
+ },
+ {
+  "item": "Technical area behind the white screen",
+  "what_is_missing": "No picture shows it.",
+  "what_we_assumed": "Heat pumps, two ventilation units, tanks, ducts and 24 solar modules on a grid of walkways. The plan moves what stood in the way in roof_design.json: solar rows start at y 19.6 instead of 17.6; duct 2 comes down at y 19.85 instead of 19.2; two fans at y 27.3 instead of 27.6; fan (36.4, 26.3) at x 35.85, a cable tray ran through it; duct 1 at x 25.3 with an end that goes down into the roof; duct 3 comes down at y 26.25.",
+  "confidence": 0.35
+ },
+ {
+  "item": "Solar panels on the pavilions",
+  "what_is_missing": "The brief asks for photovoltaic or louvred roofs; every picture shows light ribbed roof sheets between dark louvres and no module.",
+  "what_we_assumed": "Ribbed sheets and louvres on the pavilions, solar modules only in the technical area.",
+  "confidence": 0.7
+ },
+ {
+  "item": "Trees and tables that do not stand on their measured spot",
+  "what_is_missing": "27 of 36 measured trees, parasols, tables and pots stand within 2 sigma of the picture, six do not within 3 sigma.",
+  "what_we_assumed": "Tree (9.4, 16.8) of the original render stands at (9.25, 14.25), in the white planter that the brochure shows there. Tree (32.3, 8.2) stands 1.1 m further in, in the planter at the corner of the pavilion. Tables (49.4, 8.7) and (52.3, 8.6) are 1.7 and 1.4 m away, because the entrance of the brochure (x 49.27-51.07) opens between them. Tables (62.2, 0.9) and (64.4, 0.9) are closer than their chairs allow: one table at (62.75, 1.0). The dining table (43.1, 5.3) is left out, a pot and the low crown of the blossom tree are in its place.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Balustrade beside the tower screen",
+  "what_is_missing": "The 1.4 m between the end of the tower screen and the balustrade behind the balcony slot is hidden in all pictures.",
+  "what_we_assumed": "One more glass panel at x 15.62.",
+  "confidence": 0.6
+ },
+ {
+  "item": "SE end and tower terrace",
+  "what_is_missing": "Seen from far away or only above the parapet.",
+  "what_we_assumed": "Planting belt, two seat groups and a dining table at the SE end, louvred screens (2.40 m) in front of the technical area, two lounge groups and a long planter on the tower terrace. The brochure has three open parasols at the SE end; if they are 2.7 m high they stand near (63.2, 3.8), (66.5, 4.0) and (67.9, 0.7). Ours stand over the furniture at (64.6, 4.7), (63.3, 6.8) and (68.3, 1.2); the middle one of the picture has no counterpart.",
+  "confidence": 0.45
+ },
+ {
+  "item": "String lights",
+  "what_is_missing": "Only the brochure shows them, the original renders do not; their ends are partly hidden, and in front of the pavilion the repainted picture lets them hang as low as 0.7-1.3 m.",
+  "what_we_assumed": "14 strings with a globe every 0.45 m between trees, walls, pavilion roofs and five slim poles, given as 3-D lines (sag included), every globe at least 2.0 m above the floor unless it hangs at a wall. Strings 10, 11 and 14 differ from roof_design.json: they went through two parasols or hung on nothing; string 14 now follows the low string of the brochure from pole to pole. The pole at (55.6, 0.35) measures 3.7 m in the brochure, ours is 3.3 m.",
+  "confidence": 0.5
+ },
+ {
+  "item": "Deck of the roof garden",
+  "what_is_missing": "Slab sizes can be read only roughly.",
+  "what_we_assumed": "Slabs 1.20 x 0.30 m west of x 36.2 and 1.20 x 0.60 m east of it, joints 4 mm, five slot drains.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Risers and smoke vents above the roof",
+  "what_is_missing": "The plans end at floor 10; five riser openings have no visible outlet on the roof.",
+  "what_we_assumed": "The risers end below the roof slab. Only the openings of stairs and lifts go through it.",
+  "confidence": 0.5
+ }
+]

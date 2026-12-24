@@ -34,7 +34,10 @@ def shower_tray(a, w=1.18, d=1.18):
 def shower_set(a, d=.16):
     """thermostatic bar mixer with riser rail, hand shower, hose and shelf; mixer z = 1.05"""
     y0 = -d / 2; zm = 1.05; ym = y0 + .062
-    if a.L == 2: a.cyl(CH, (-.14, ym, zm), .020, .28, 6, axis="x", exact=True); a.tube(CH, [(0, y0 + .05, zm + .05), (0, y0 + .05, zm + .92)], .010, 4, exact=True); a.cyl(CH, (0, y0 + .115, zm + .80), .050, .02, 8, exact=True); return
+    if a.L == 2: a.cyl(CH, (-.14, ym, zm), .020, .28, 6, axis="x", exact=True); a.tube(CH, [(0, y0 + .05, zm + .05), (0, y0 + .05, zm + .92)], .010, 4, exact=True); a.tube(CH, [(0, y0 + .080, zm + .698), (.02, y0 + .090, zm + .50), (.125, y0 + .10, zm + .05), (.10, y0 + .10, zm - .33), (.03, y0 + .085, zm - .36), (0, ym, zm - .02)], .008, 3, exact=True)
+    if a.L == 2:
+        with a.at(0, y0 + .126, zm + .862, rx=-38): a.cyl(CH, (0, 0, -.0065), .052, .020, 8, exact=True)
+        return
     a.cyl(CH, (-.092, ym, zm), .0205, .184, 26, b=.002, axis="x")
     for s in (-1, 1):
         a.cyl(CH, (s * .0915, ym, zm), .0235, .046, 26, b=.004, axis="x" if s > 0 else "-x"); a.cyl(CH, (s * .075, y0, zm), .031, .006, 26, b=.0015, axis="y"); a.cyl(CH, (s * .075, y0 + .005, zm), .0135, ym - y0 - .012, 18, axis="y")

@@ -7,7 +7,7 @@ def lamp_linear(a, L=1.5, lamp="lamp_office", drop=0.0, body="metal_white"):
     """extruded 70 x 70 profile with a slightly proud opal lens; drop > 0 = suspended on two steel wires"""
     H, W, z0 = .070, .070, -drop; e = .003; w = W / 2
     if a.L == 2:
-        a.extrude_x(body, [(-w, z0), (w, z0), (w, z0 - H), (-w, z0 - H)], -L / 2, L / 2); a.quad(lamp, [(-L / 2, w - .004, z0 - H - .002), (L / 2, w - .004, z0 - H - .002), (L / 2, -w + .004, z0 - H - .002), (-L / 2, -w + .004, z0 - H - .002)])
+        a.extrude_x(body, [(-w, z0), (w, z0), (w, z0 - H), (-w, z0 - H)], -L / 2, L / 2); a.quad(lamp, [(-L / 2, w - .003, z0 - H - .002), (L / 2, w - .003, z0 - H - .002), (L / 2, -w + .003, z0 - H - .002), (-L / 2, -w + .003, z0 - H - .002)])
     else:
         t = .0025; pr = [(-w, z0), (w, z0), (w, z0 - H), (w - t, z0 - H), (w - t, z0 - H + .009), (-w + t, z0 - H + .009), (-w + t, z0 - H), (-w, z0 - H)]
         a.extrude_x(body, round2(pr, [.0015, .0015, .0008, .0008, 0, 0, .0008, .0008], 1 if a.L == 0 else 0), -L / 2 + e, L / 2 - e, crease=30)
@@ -88,7 +88,7 @@ def lamp_track(a, L=1.5, lamp="lamp_common", body="metal_black", aims=((-.56, 22
             a.box(body, (x, 0, -h - .0165), (.112, .031, .0165), .003); a.cyl(body, (x, 0, zc + .018), .0062, .060, 14); a.box(body, (x, 0, zc + .008), (.020, .020, .016), .003)
         with a.at(x, 0, zc, rz=-az):
             with a.at(0, 0, 0, rx=tl):   # local -z = beam, tilted towards +y
-                if a.L == 2: a.cyl(body, (0, 0, -.058), .032, .116, 7, exact=True); a.cyl(lamp, (0, 0, -.0605), .026, .002, 7, exact=True); continue
+                if a.L == 2: a.cyl(body, (0, 0, -.058), .032, .116, 7, exact=True); a.cyl(lamp, (0, 0, -.0605), .0205, .002, 7, exact=True); continue
                 n = 36; r = .0325
                 a.lathe(body, [(r - .0035, -.0600), (r, -.0585), (r, .030)] + ([(r - .0025, .031), (r - .0025, .0345), (r, .0355), (r, .0395), (r - .0025, .0405), (r - .0025, .044), (r, .045), (r, .049), (r - .0025, .050), (r - .0025, .0535), (r, .0545)] if a.L == 0 else []) + [(r, .056), (r - .003, .0585), (0, .0585)], n, crease=40)
                 a.lathe("plastic_black", [(.0205, -.0360), (r - .0045, -.0560), (r - .0035, -.0600)], n, crease=60); a.lathe(lamp, [(0, -.0385), (.012, -.0378), (.0207, -.0358)], n, crease=60)
@@ -98,8 +98,10 @@ def diffuser_ac(a, W=.595, body="alu_white"):
     """four-way louvre ceiling diffuser"""
     sq = lambda w, z=0: [(-w / 2, -w / 2, z), (w / 2, -w / 2, z), (w / 2, w / 2, z), (-w / 2, w / 2, z)]
     if a.L == 2:
-        a.box(body, (0, 0, -.008), (W, W, .008), 0, skip="Z")
-        for w in (.46, .26): a.sweep("metal_black", [(0, 0), (0, -.0105), (.028, -.0105), (.028, 0)], sq(w), nrm=(0, 0, 1), closed=True)
+        a.sweep(body, [(0, 0), (0, -.005), (.034, -.0145), (.034, 0)], sq(W), nrm=(0, 0, 1), closed=True); i = W / 2 - .03; a.quad("metal_black", [(-i, i, -.0012), (i, i, -.0012), (i, -i, -.0012), (-i, -i, -.0012)]); a.box(body, (0, 0, -.0190), (.118, .118, .0178), 0, skip="Z")
+        for w in (.505, .405, .305, .205):      # the same four blades as single sloping faces, so that the brightness does not change with the level
+            for k in range(4):
+                with a.at(rz=90 * k): a.quad(body, [(-w / 2, w / 2, -.0025), (w / 2, w / 2, -.0025), (w / 2 - .029, w / 2 - .029, -.0185), (-w / 2 + .029, w / 2 - .029, -.0185)])
         return
     a.sweep(body, round2([(0, 0), (0, -.005), (.020, -.0075), (.030, -.0145), (.0325, -.0145), (.034, 0)], [0, .002, .003, .001, .001, 0], 1 if a.L == 0 else 0), sq(W), nrm=(0, 0, 1), closed=True, crease=55)
     a.quad("metal_black", [(-W / 2 + .03, W / 2 - .03, -.0012), (W / 2 - .03, W / 2 - .03, -.0012), (W / 2 - .03, -W / 2 + .03, -.0012), (-W / 2 + .03, -W / 2 + .03, -.0012)])
@@ -113,7 +115,7 @@ def diffuser_ac(a, W=.595, body="alu_white"):
 def diffuser_slot(a, L=1.2, body="alu_white"):
     """two-slot linear diffuser, flush trim"""
     w, h = .098, .006; g = .5
-    if a.L == 2: a.box(body, (0, 0, -h), (L, w, h), 0, skip="Z"); [a.box("metal_black", (0, y, -h - .002), (L - .03, .018, .003), 0, skip="Z") for y in (-.021, .021)]; return
+    if a.L == 2: a.box(body, (0, 0, -h), (L, w, h), 0, skip="Z"); [a.box("metal_black", (0, y, -h - .002), (L - .03, .0150, .003), 0, skip="Z") for y in (-.021, .021)]; return
     slots = [(-.030, -.012), (.012, .030)]; ys = [-w / 2] + [q for s in slots for q in s] + [w / 2]
     for i in range(0, len(ys), 2): a.box(body, (0, (ys[i] + ys[i + 1]) / 2, -h), (L, ys[i + 1] - ys[i], h), .0012, skip="Z")
     for s in slots: a.box("metal_black", (0, sum(s) / 2, -.0014), (L - .02, s[1] - s[0], .0010), 0, skip="Z"); a.box("plastic_black", (0, sum(s) / 2, -h + .0008), (L - .024, .0035, h - .0025), .0005, skip="Z")
@@ -142,7 +144,9 @@ def duct_spiral(a, L=3.0, R=.225, mat="steel_galv", hang=True):
 
 
 def smoke_detector(a):
-    if a.L == 2: a.lathe("plastic_white", [(0, -.050), (.026, -.048), (.034, -.034), (.050, -.020), (.051, 0)], 12, exact=True, crease=50); return
+    if a.L == 2:    # small ceiling items are seen at this level from 3 m on: keep the dark ring
+        for m, p in (("plastic_white", [(0, -.050), (.026, -.047), (.029, -.036)]), ("plastic_black", [(.029, -.036), (.038, -.030)]), ("plastic_white", [(.038, -.030), (.050, -.018), (.051, 0)])): a.lathe(m, p, 16, exact=True, crease=50)
+        return
     a.lathe("plastic_white", [(0, -.050), (.018, -.050), (.026, -.047), (.029, -.041), (.029, -.036)], 36, crease=50); a.lathe("plastic_black", [(.029, -.036), (.036, -.036), (.038, -.030)], 36); a.lathe("plastic_white", [(.038, -.030), (.046, -.026), (.050, -.018), (.051, -.010), (.051, 0)], 36, crease=50)
     if a.L == 0:
         for i in range(12): t = rad(30 * i); a.box("plastic_white", (.0325 * cos(t), .0325 * sin(t), -.0405), (.0085, .0022, .0085), 0, rz=30 * i)
@@ -151,7 +155,10 @@ def smoke_detector(a):
 
 def sprinkler(a, body="chrome"):
     """pendent sprinkler with escutcheon"""
-    if a.L == 2: a.lathe(body, [(.010, -.010), (.036, -.006), (.038, 0)], 10, exact=True, crease=50); a.cyl(body, (0, 0, -.052), .007, .046, 5, exact=True, caps="none"); a.lathe(body, [(0, -.0555), (.013, -.0545), (0, -.052)], 8, exact=True); return
+    if a.L == 2:
+        a.lathe(body, [(.012, -.012), (.036, -.006), (.038, 0)], 14, exact=True, crease=50); a.cyl(body, (0, 0, -.024), .0090, .014, 6, exact=True, caps="none"); a.lathe(body, [(0, -.0555), (.0150, -.0547), (0, -.052)], 10, exact=True)
+        for s in (-1, 1): a.tube(body, [(s * .007, 0, -.020), (s * .0135, 0, -.034), (0, 0, -.052)], .0024, 3, caps=None, exact=True)
+        a.cyl("door_red", (0, 0, -.050), .0030, .028, 4, exact=True, caps="none"); return
     a.lathe(body, [(.012, -.012), (.030, -.0095), (.037, -.004), (.038, 0)], 32, crease=60); a.cyl(body, (0, 0, -.022), .0095, .012, 6 if a.L == 0 else 6, exact=True)
     for s in (-1, 1): a.tube(body, fillet([(s * .007, 0, -.020), (s * .0135, 0, -.034), (0, 0, -.052)], .008, 3), .0022, 8)
     a.cyl("door_red", (0, 0, -.048), .0022, .026, 10); a.lathe(body, [(0, -.0555), (.013, -.0550), (.0132, -.0538), (.004, -.0520), (0, -.0520)], 24, crease=30)
@@ -160,9 +167,9 @@ def sprinkler(a, body="chrome"):
 
 
 def cctv_dome(a):
-    if a.L == 2: a.lathe("plastic_white", [(.045, -.054), (.058, -.048), (.060, 0)], 12, exact=True, crease=50); a.lathe("sign_black", [(0, -.095), (.026, -.088), (.0445, -.054)], 12, exact=True, crease=60); return
+    if a.L == 2: a.lathe("plastic_white", [(.045, -.054), (.0565, -.050), (.060, -.040), (.060, 0)], 16, exact=True, crease=50); a.lathe("screen_off", [(0, -.0955), (.024, -.0890), (.041, -.0690), (.0445, -.054)], 16, exact=True, crease=60); return
     a.lathe("plastic_white", [(.047, -.054), (.054, -.052), (.0585, -.046), (.060, -.038), (.060, 0)], 40, crease=50)
-    a.lathe("sign_black", [(0, -.0955), (.012, -.0940), (.024, -.0890), (.034, -.0805), (.041, -.0690), (.0445, -.0560), (.0445, -.050)], 40, crease=60)
+    a.lathe("screen_off", [(0, -.0955), (.012, -.0940), (.024, -.0890), (.034, -.0805), (.041, -.0690), (.0445, -.0560), (.0445, -.050)], 40, crease=60)
     if a.L == 0: a.lathe("steel_brushed", [(.0445, -.0545), (.047, -.0545)], 40)
 
 

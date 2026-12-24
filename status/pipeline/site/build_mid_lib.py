@@ -83,9 +83,12 @@ def half(p, o, n, big=500):
     o, n = np.asarray(o, float), np.asarray(n, float); n = n / np.hypot(*n); t = np.array([-n[1], n[0]]); q = Polygon([o + t * big, o - t * big, o - t * big + n * big, o + t * big + n * big]); return p.intersection(q)
 
 
+ZERO_UV = ((0, 0),) * 4
+
+
 # ================================================================ triangle buckets
 class Geo:
-    def __init__(s): s.b = {}
+    def __init__(s): s.b, s.q = {}, {}
 
     def add(s, mat, P, N, UV, C, I):
         P = np.asarray(P, float).reshape(-1, 3); n = len(P); C = np.asarray(C, float) * LIT_BY_DAY if mat == "window_lit" else C; q = s.b.setdefault(mat, dict(p=[], n=[], u=[], c=[], i=[], k=0))
@@ -94,10 +97,19 @@ class Geo:
 
     def quad(s, mat, a, b, c, d, C, uv=None, off=(0, 0)):
         """corners CCW seen from the front"""
-        P = np.array([a, b, c, d], float); n = np.cross(P[1] - P[0], P[2] - P[0]) + np.cross(P[2] - P[0], P[3] - P[0]); l = math.sqrt(n @ n)
+        ax, ay, az = map(float, a); bx, by, bz = map(float, b); cx, cy, cz = map(float, c); dx, dy, dz = map(float, d)
+        px, py, pz, qx, qy, qz, rx, ry, rz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az, dx - ax, dy - ay, dz - az
+        nx, ny, nz = py * qz - pz * qy + qy * rz - qz * ry, pz * qx - px * qz + qz * rx - qx * rz, px * qy - py * qx + qx * ry - qy * rx; l = math.sqrt(nx * nx + ny * ny + nz * nz)
         if l < 1e-9: return
-        if uv is None and mat not in NO_UV: w, h = math.dist(P[1], P[0]), math.dist(P[3], P[0]); uv = [(off[0], off[1]), (off[0] + w, off[1]), (off[0] + w, off[1] + h), (off[0], off[1] + h)]
-        s.add(mat, P, n / l, uv, C, [[0, 1, 2], [0, 2, 3]])
+        if mat in NO_UV: uv = ZERO_UV
+        elif uv is None: w, h = math.sqrt(px * px + py * py + pz * pz), math.sqrt(rx * rx + ry * ry + rz * rz); uv = ((off[0], off[1]), (off[0] + w, off[1]), (off[0] + w, off[1] + h), (off[0], off[1] + h))
+        s.q.setdefault(mat, []).append(((ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz), (nx / l, ny / l, nz / l), uv, C))
+
+    def flush(s):
+        """single quads -> buckets"""
+        for m, Q in s.q.items():
+            if Q: n = len(Q); s.add(m, np.array([r[0] for r in Q]), np.repeat(np.array([r[1] for r in Q]), 4, 0), np.array([r[2] for r in Q], float), np.array([np.broadcast_to(np.asarray(r[3], float), (4, 4)) for r in Q]).reshape(-1, 4), (np.arange(n)[:, None] * 4 + [0, 1, 2, 0, 2, 3]).reshape(-1, 3))
+        s.q = {}
 
     def face(s, mat, p, z, C, up=True, u=(1, 0), uvo=(0, 0)):
         """horizontal or sloping polygon: z = number or function(x, y); C = colour or function(xy) -> Nx4"""
@@ -118,17 +130,18 @@ class Geo:
         """bar between two points; sides 4 = tube, 3 = without the underside, 1 = only the face looking up or outwards"""
         a, b = np.asarray(a, float), np.asarray(b, float); d = b - a; l = math.sqrt(d @ d)
         if l < 1e-4: return
-        d /= l; e = np.cross(d, (0, 0, 1.)); e = np.array([1., 0, 0]) if e @ e < 1e-6 else e / math.sqrt(e @ e); u = np.cross(e, d); x, y = e * w / 2, u * h / 2
+        d /= l; e = np.array([d[1], -d[0], 0.0]); e = np.array([1., 0, 0]) if e @ e < 1e-6 else e / math.sqrt(e @ e); u = np.array([e[1] * d[2] - e[2] * d[1], e[2] * d[0] - e[0] * d[2], e[0] * d[1] - e[1] * d[0]]); x, y = e * w / 2, u * h / 2
         R = [(x + y, -x + y), (-x + y, -x - y), (x - y, x + y), (-x - y, x - y)][:sides]
         for p, q in R: s.quad(mat, a + p, b + p, b + q, a + q, C)
 
     def plain(s, names=("mid_render", "mid_concrete")):
         """far houses: walls without a texture (no texture coordinates to store), same mean colour"""
+        s.flush()
         for m in names:
             q = s.b.pop(m, None)
             if q and q["i"]: s.add("mid_wall", np.concatenate(q["p"]), np.concatenate(q["n"]), None, np.concatenate(q["c"]) * np.array([AVG[m]] * 3 + [1]), np.concatenate(q["i"]))
 
-    def count(s): return sum(len(i) for q in s.b.values() for i in q["i"])
+    def count(s): s.flush(); return sum(len(i) for q in s.b.values() for i in q["i"])
 
 
 # ================================================================ walls
@@ -233,6 +246,7 @@ def save(path, nodes):
     stat = {}
     for name, extras, g in nodes:
         pr = []; bare = extras.get("rt") == "proxy"
+        g.flush()
         for m, q in g.b.items():
             if not q["i"]: continue
             p, n, u, c, i = np.concatenate(q["p"]), np.concatenate(q["n"]), np.concatenate(q["u"]), np.concatenate(q["c"]), np.concatenate(q["i"]).reshape(-1); uvs = m not in NO_UV and not bare

@@ -408,7 +408,7 @@ class Asset:
 
     def tube(self, pts, r, m, seg=8, bend=0.0, bseg=4, closed=False, tint=None, up=None, caps=(True, True), scale=None):
         """round bar through points with bend radius"""
-        P = fillet(pts, bend, bseg) if bend else np.asarray(pts, float); return self.sweep(P, circle(r, seg), m, up or (.123, .456, .881), closed, caps, scale, 60, tint)
+        P = fillet(pts, bend, bseg) if bend else np.asarray(pts, float); return self.sweep(P, circle(r, seg), m, (.123, .456, .881) if up is None else up, closed, caps, scale, 60, tint)
 
     def grid(self, P, m, uv=None, angle=180, tint=None, thick=0.0, flip=False):
         """surface through a (nu x nv x 3) point grid (normal = dP/du x dP/dv); thick > 0 makes a solid sheet of that thickness behind it"""
@@ -533,21 +533,51 @@ def write_glb(path, nodes):
     os.replace(tmp, path); return sum(len(accs[p["indices"]:][:1]) and accs[p["indices"]]["count"] // 3 for p in meshes[0]["primitives"])
 
 
+# ------------------------------------------------------------------ dust at the foot
+CLEAN = ("glass", "street_led", "signal_", "street_sign", "street_poster", "street_reflector", "street_cable", "soil", "grass", "gravel", "tyre", "street_rock")
+DUST = np.array([.46, .37, .27])
+
+
+def cut_z(S, z, least=.12):
+    """split the triangles that cross the height z, so that the vertex colours can change there. S = P, N, U, C, A, M of soup()"""
+    P, N, U, C, A, M = S; d = P[:, :, 2] - z; d = np.where(np.abs(d) < 1e-5, 0, d); up = d >= 0; x = up.any(1) & ~up.all(1) & (np.ptp(P[:, :, 2], axis=1) > least) & np.array([not m.startswith(CLEAN) for m in M])
+    if not x.any(): return S
+    k = np.where(up[x].sum(1) == 1, up[x].argmax(1), up[x].argmin(1)); i = (k[:, None] + np.arange(3)) % 3; r = np.arange(len(k))[:, None]; e = d[x][r, i]; t = e[:, :1] / (e[:, :1] - e[:, 1:]); out = []
+    for q in (P, N, U, C, A[:, :, None]):
+        v = q[x][r, i]; a, b, c = v[:, 0], v[:, 1], v[:, 2]; ab, ac = a + (b - a) * t[:, :1], a + (c - a) * t[:, 1:]; out.append(np.concatenate([q[~x], np.stack([a, ab, ac], 1), np.stack([ab, b, c], 1), np.stack([ab, c, ac], 1)]))
+    P, N, U, C, A = out; mx = [m for m, y in zip(M, x) if y]; M = [m for m, y in zip(M, x) if not y] + mx * 3; ok = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) > 1e-10
+    return P[ok], N[ok], U[ok], C[ok], A[ok, :, 0], [m for m, y in zip(M, ok) if y]
+
+
+def dusty(S, k, lod, seed, budget=6000):
+    """splash water and dust on the lowest 40 cm of whatever stands on the ground: the tint gets darker and browner towards the foot, unevenly around it"""
+    if k <= 0 or lod == 2: return S
+    for cuts in ((.05, .17, .42), (.10, .36), (.30,)) if lod == 0 else ((.30,),):        # as fine as a few more triangles allow
+        T = S
+        for z in cuts: T = cut_z(T, z)
+        if len(T[0]) < len(S[0]) * 1.16 + (260 if lod == 0 else 30) and (lod or len(T[0]) <= max(budget, len(S[0]) + 60)): S = T; break
+    else: return S
+    P, N, U, C, A, M = S; w = (seed % 628) / 100; n = .5 + .5 * np.sin(P[..., 0] * 23.1 + w) * np.cos(P[..., 1] * 19.7 + 2 * w); h = lerp(.14, .42, n) if lod == 0 else .30; d = np.clip(1 - P[..., 2] / h, 0, 1) ** 1.4
+    base = np.array([max(MATS.get(m, {}).get("avg") or srgb(MATS.get(m, {}).get("color", "#888888"))) for m in M])[:, None] * C.max(2); q = np.array([not m.startswith(CLEAN) for m in M])[:, None] * k * np.clip((base - .02) / .2, .25, 1)
+    return P, N, U, C * (1 - (d * q)[..., None] * (1 - DUST)), A, M
+
+
 # ------------------------------------------------------------------ registry, build, record in data/street.json
 REG = {}
 DOC = "Street furniture models (pipeline/street). size = bounding box [x, y, z] in metres of LOD0, bbox = [min, max]; origin at the foot, front = +y; lods = triangles per level; id = survey id of data/site/objects.json, for = what a variant stands for. Placement of every survey object with the right variant: data/street_items.json."
 
 
-def asset(name, en, he, of=None, ao=None, budget=6000, **meta):
-    """name = file name; of = survey id it belongs to (default: the name itself); meta goes into the record"""
-    def deco(fn): REG[name] = dict(fn=fn, en=en, he=he, of=of or name, ao=ao or {}, budget=budget, meta=meta); return fn
+def asset(name, en, he, of=None, ao=None, budget=6000, dust=None, **meta):
+    """name = file name; of = survey id it belongs to (default: the name itself); dust = strength of the dirt at the foot (0 for parts that hang on a pole); meta goes into the record"""
+    def deco(fn): REG[name] = dict(fn=fn, en=en, he=he, of=of or name, ao=ao or {}, budget=budget, dust=dust, meta=meta); return fn
     return deco
 
 
 def build(name):
     t0 = time.time(); R = REG[name]; nodes, n = [], []
     for lod in range(3):
-        a = Asset(lod, seed=zlib.crc32(name.encode())); R["fn"](a); P, N, U, C, A, M = a.soup(); unknown = {m for m in M if m not in MATS}
+        a = Asset(lod, seed=zlib.crc32(name.encode())); R["fn"](a); S = a.soup(); z0 = S[0][..., 2].min(); k = R["dust"] if R["dust"] is not None else .75 * (-.21 < z0 < .06 and R["meta"].get("part") not in ("head", "head_arm", "arm", "crook", "top", "disc"))
+        P, N, U, C, A, M = dusty(S, k, lod, zlib.crc32(name.encode()), min(R["budget"], 6000)); unknown = {m for m in M if m not in MATS}
         if unknown: raise SystemExit(f"{name}: unknown materials {unknown}")
         A = a.bake(P, N, A, M, **({} if lod < 2 else dict(rays=32)) | R["ao"]); nodes.append((f"LOD{lod}", P, N, U, C, A, M)); n.append(len(P))
         if lod == 0: lo, hi = P.reshape(-1, 3).min(0), P.reshape(-1, 3).max(0); used = list(dict.fromkeys(M))
@@ -563,6 +593,6 @@ def record(new, drop=()):
 
 
 def run(argv=None):
-    """build everything registered so far, or the names / prefixes* given on the command line"""
-    want = [x for x in (sys.argv[1:] if argv is None else argv) if not x.startswith("-")]; names = [n for n in REG if not want or any(n == w or (w.endswith("*") and n.startswith(w[:-1])) for w in want)]
+    """build the models of the running script, or the names / prefixes* given on the command line"""
+    want = [x for x in (sys.argv[1:] if argv is None else argv) if not x.startswith("-")]; names = [n for n in REG if (not want and REG[n]["fn"].__module__ == "__main__") or any(n == w or (w.endswith("*") and n.startswith(w[:-1])) for w in want)]
     for n in names: build(n)

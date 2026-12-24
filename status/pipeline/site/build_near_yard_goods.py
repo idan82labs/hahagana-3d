@@ -3,6 +3,7 @@
 Assets stand on z = 0, centred on their footprint, long side along local x, front to +y.  No company names or logos: prints are plain colour bands."""
 from build_near_yard_lib import *
 from build_near_yard_lib import _norm
+from build_near_yard_fences import border, line, off
 
 
 def place(p, fn, x, y, z, rot=0.0, *a, **k):
@@ -57,26 +58,37 @@ def sacks(p, lod=0, tint="#e9e7e2", stripe="#b8433c", layers=6, mat="yard_film",
             s = 1 if y > 0 else -1; yy = s * .512; X = (.13 if r else .20) * (.8 + .4 * k); zz = z + i * h + h * .22; q = [(x - X, yy, zz), (x + X, yy, zz), (x + X, yy, zz + h * .42), (x - X, yy, zz + h * .42)]; p.quad("yard_plastic", *(q if s < 0 else q[::-1]), color=st)
 
 
-def blocks(p, lod=0, seed=0, layers=5, tone="#a9a7a1", nx=3, ny=5):
-    """hollow concrete blocks 0.4 x 0.2 x 0.2, stacked to a cube"""
-    m = "yard_concrete"; X, Y = nx * .4 / 2, ny * .2 / 2; H = layers * .2; dk = col(m, "#45433f", 1, .35)
+def wrapped(p, lod=0, tint="#dcd6cf", second="#b8453d", layers=7, h=.125, seed=0):
+    """pallet of bags in stretch film: one soft body, a bulge per layer, pale streaks of the film, knot on top"""
+    pallet(p, lod, seed=seed); z = .144; H = layers * h; f = "yard_film"; t0, t1 = lin(tint), lin(second)
+    if lod == 2: cube(p, f, -.58, .58, -.49, .49, z, z + H, np.r_[np.clip((t0 * .75 + t1 * .25) / .94, 0, 1), 1], ao=(.5, 1)); return
+    n, m = ((28, layers * 2 + 1), (12, 5))[lod]; a = np.linspace(0, 2 * math.pi, n + 1) + .05; v = np.linspace(0, 1, m); A, V = np.meshgrid(a, v, indexing="ij"); sq = (np.abs(np.cos(A)) ** 9 + np.abs(np.sin(A)) ** 9) ** (-1 / 9); b = 1 + (.018 * np.sin(V * layers * 2 * math.pi - 1.2) if lod == 0 else 0) + .035 * (vn(np.cos(A) * 2 + 5, V * 4 + np.sin(A) * 2, seed) - .5) - .06 * ss(.88, 1, V); P = np.stack([np.cos(A) * sq * .585 * b, np.sin(A) * sq * .495 * b, z + V * H], -1); P[-1] = P[0]
+    L = np.floor(V * layers * .999); w = ss(.45, .6, vn(np.round(np.cos(A) * 2.4 + 9 + L * .5), np.round(np.sin(A) * 2.4) + L * 3.7, seed + 1)); c = t0 * (1 - w[..., None]) + t1 * w[..., None]; c = c * (.86 + .22 * vn(L * 3.1, np.cos(A) * 3 + 4, seed + 2))[..., None]; k = np.clip(.42 * ss(.45, .75, fbm(np.cos(A) * 3 + V * 5, np.sin(A) * 3 + V * 2.5, seed + 3)) + .22, 0, .75); c = mix(c, lin("#e6eaec"), k); ao = np.clip(.72 + .28 * np.sin(V * layers * 2 * math.pi - 1.2), .5, 1) * (.55 + .45 * V ** .5) if lod == 0 else .55 + .45 * V ** .5
+    grid(p, f, P, np.stack([A * .5, P[..., 2]], -1), np.concatenate([np.clip(c / .94, 0, 1), ao[..., None]], -1), flip=True); R = np.array([1, .62, .2, 0]) if lod == 0 else np.array([1, 0]); A2, R2 = np.meshgrid(a, R, indexing="ij"); rim = P[:, -1]; Q = np.stack([rim[:, None, 0] * R2, rim[:, None, 1] * R2, z + H + np.interp(R2, [0, .2, .62, 1], [.09, .035, .025, 0]) + .03 * (vn(np.cos(A2) * R2 * 4, np.sin(A2) * R2 * 4 + 7, seed + 5) - .5) * (R2 < .95)], -1); Q[-1] = Q[0]; c = t0 * .7 + t1 * .3; k = np.clip(.35 + .5 * vn(np.cos(A2) * R2 * 5, np.sin(A2) * R2 * 5, seed + 6), 0, .8); grid(p, f, Q, Q[..., :2], np.concatenate([np.clip(mix(np.broadcast_to(c, Q.shape), lin("#eceff0"), k) / .94, 0, 1), np.ones(k.shape + (1,))], -1), flip=True)
+
+
+def blocks(p, lod=0, seed=0, layers=5, tone="#a9a7a1", nx=3, ny=5, top=()):
+    """hollow concrete blocks 0.4 x 0.2 x 0.2, stacked to a cube; top = (i, j) places of single blocks lying on it"""
+    m = "yard_concrete"; X, Y = nx * .4 / 2, ny * .2 / 2; H = layers * .2; dk = col(m, "#5a5853", 1, .45)
     if lod == 2: cube(p, m, -X, X, -Y, Y, 0, H, col(m, tone, .92), ao=(.55, 1)); return
-    if lod == 1:
-        for k in range(layers): i = .008 * (k % 2); cube(p, m, -X + i, X - i, -Y + i, Y - i, k * .2, k * .2 + .19, col(m, tone, .88 + .2 * rnd(k, seed)), "xXyYZ" if k == layers - 1 else "xXyY", (.6, 1))
-    else:
-        for k in range(layers):
-            for i in range(nx):
-                for j in range(ny):
-                    if 0 < i < nx - 1 and 0 < j < ny - 1 and k < layers - 1: continue
-                    x, y = -X + .2 + i * .4 + .010 * (rnd(i, j, k, seed) - .5), -Y + .1 + j * .2 + .010 * (rnd(j, k, i, seed) - .5); f = ("x" if i == 0 else "") + ("X" if i == nx - 1 else "") + ("y" if j == 0 else "") + ("Y" if j == ny - 1 else "") + ("Z" if k == layers - 1 else ""); cube(p, m, x - .196, x + .196, y - .096, y + .096, k * .2 + .002, k * .2 + .197, col(m, tone, .80 + .30 * rnd(i, j + 5, k, seed)), f, (.62, 1))
-        cube(p, m, -X + .02, X - .02, -Y + .02, Y - .02, 0, H - .02, dk, "xXyY")
+    for k in range(layers):
+        g = .010 * (rnd(k, seed, 3) - .5); z0, z1, a = k * .2, k * .2 + .2, (.62 if k == 0 else .84, 1.0)
+        if lod: cube(p, m, -X + g, X + g, -Y + g, Y + g, z0, z1, col(m, tone, .90 + .16 * rnd(k, seed)), "xXyYZ" if k == layers - 1 else "xXyY", a); continue
+        for i in range(nx): [cube(p, m, -X + i * .4 + g, -X + i * .4 + .4 + g, -Y + g, Y + g, z0, z1, col(m, tone, .86 + .22 * rnd(i, k, ord(q), seed)), q, a) for q in "yY"]
+        for j in range(ny): [cube(p, m, -X + g, X + g, -Y + j * .2 + g, -Y + j * .2 + .2 + g, z0, z1, col(m, tone, .84 + .22 * rnd(j, k + 9, ord(q), seed)), q, a) for q in "xX"]
+        if k == layers - 1: cube(p, m, -X + g, X + g, -Y + g, Y + g, z0, z1, col(m, tone, 1.04), "Z")
     for i in range(nx * 2):
-        for j in range(ny): x, y = -X + .1 + i * .2, -Y + .1 + j * .2; p.quad(m, (x - .070, y - .062, H + .002), (x + .070, y - .062, H + .002), (x + .070, y + .062, H + .002), (x - .070, y + .062, H + .002), color=dk)
+        for j in range(ny):
+            if (i // 2, j) in top: continue
+            x, y = -X + .1 + i * .2, -Y + .1 + j * .2; p.quad(m, (x - .070, y - .062, H + .002), (x + .070, y - .062, H + .002), (x + .070, y + .062, H + .002), (x - .070, y + .062, H + .002), color=dk)
+    for i, j in top:
+        x, y = -X + .2 + i * .4 + .02 * (rnd(i, j, seed + 5) - .5), -Y + .1 + j * .2; cube(p, m, x - .196, x + .196, y - .096, y + .096, H, H + .197, col(m, tone, .84 + .26 * rnd(i, j + 7, seed)), "xXyYZ", (.7, 1))
+        if lod == 0: [p.quad(m, (u - .070, y - .062, H + .199), (u + .070, y - .062, H + .199), (u + .070, y + .062, H + .199), (u - .070, y + .062, H + .199), color=dk) for u in (x - .1, x + .1)]
 
 
 # ---------------------------------------------------------------- packs of boards
 BOARDS = dict(print=("#cbbfa9", "#3a7fbd", "#8f877c", "#6d6458", "#dfe9f0"), pinkprint=("#cda99d", "#4a7fae", "#b39a90", "#7a5a50", "#e6ecef"), teal=("#2f7f78", "#cfe3df", "#6f9f99", "#e6efec", "#2b6b66"), white=("#e6e8e4", "#dfe4df", "#dfe3df", "#2f4f47", "#26282a"), navy=("#2b3f86", "#b5352f", "#8fc7bb", "#e9ebee", "#e9ebee"),
-              grey=("#c3bdb2",) * 2 + ("#aca395", None, None), mauve=("#b59aa9",) * 2 + ("#94607f", None, None), green=("#79b3ab",) * 2 + ("#3b968d", None, None), beige=("#d5c5b2",) * 2 + ("#c9ab91", None, None), pink=("#d79fc3",) * 2 + ("#de6fb6", None, None), blue=("#5c97c0",) * 2 + ("#4a87b3", None, None))
+              grey=("#c3bdb2",) * 2 + ("#aca395", None, None), mauve=("#b59aa9",) * 2 + ("#94607f", None, None), green=("#79b3ab",) * 2 + ("#3b968d", None, None), beige=("#cdb3a0",) * 2 + ("#c09a86", None, None), pink=("#d79fc3",) * 2 + ("#de6fb6", None, None), blue=("#5c97c0",) * 2 + ("#4a87b3", None, None))
 
 
 def boards(p, lod=0, kind="print", h=.47, bearers=True, top_bearers=False, X=1.25, Y=.625, seed=0):
@@ -110,7 +122,7 @@ def mix_hex(a, b, t=.5): v = lin(a) * (1 - t) + lin(b) * t; c = np.where(v <= .0
 
 
 # ---------------------------------------------------------------- big bags
-def bigbag(p, lod=0, fill="#e9e7e0", seed=0, h=.98, tone="#e8e8e4"):
+def bigbag(p, lod=0, fill="#e9e7e0", seed=0, h=.98, tone="#cbcac2"):
     """woven bulk bag, bulging, open on top with the inner film and four loops"""
     n, m = ((20, 7), (12, 4), (4, 2))[lod]; a = np.linspace(0, 2 * math.pi, n + 1) + (math.pi / 4); v = np.linspace(0, 1, m); A, V = np.meshgrid(a, v, indexing="ij"); sq = 1 / np.maximum(np.abs(np.cos(A)), np.abs(np.sin(A))) if lod == 2 else (np.abs(np.cos(A)) ** 5 + np.abs(np.sin(A)) ** 5) ** -.2; bl = 1 + .075 * np.sin(np.clip(V, 0, 1) * math.pi) + (.035 * (fbm(np.cos(A) * 3 + seed * 5, V * 4 + np.sin(A) * 3, seed) - .5) * 2 if lod < 2 else 0); r = .47 * sq * bl; z = V * h * (1 + (.05 * (vn(np.cos(A) * 2 + 7, np.sin(A) * 2, seed + 2) - .5) if lod < 2 else 0)); P = np.stack([np.cos(A) * r, np.sin(A) * r, z], -1); P[-1] = P[0]
     f = .5 + .5 * np.sin(A * 13 + seed); c = lin(tone) * (.92 + .10 * f * (1 - V) + .08 * V)[..., None]; c = mix(c, lin("#9b9484"), .35 * np.exp(-V / .10)); grid(p, "yard_fabric", P, np.stack([A * .5, z], -1), np.concatenate([np.clip(c / .839, 0, 1), np.clip(.55 + .45 * V ** .5 - .12 * (1 - f) * (lod == 0), .3, 1)[..., None]], -1), flip=True)
@@ -122,7 +134,7 @@ def bigbag(p, lod=0, fill="#e9e7e0", seed=0, h=.98, tone="#e8e8e4"):
 
 
 # ---------------------------------------------------------------- steel profiles and racks
-def profiles(p, lod=0, L=3.0, nx=6, nz=5, w=.095, h=.058, seed=0, tone="#b4c0c5", strap="#dfe3e0", bearers=True, spread=.05):
+def profiles(p, lod=0, L=3.0, nx=6, nz=7, w=.095, h=.058, seed=0, tone="#b4c0c5", strap="#dfe3e0", bearers=True, spread=.05):
     """bundle of galvanised channel profiles, open ends"""
     m = "yard_galv"; W, H = nx * w, nz * h; z0 = .06 if bearers else 0; dk = col("yard_steel", "#26292b", 1, .5)
     if lod == 2: cube(p, m, -L / 2, L / 2, -W / 2, W / 2, 0, z0 + H, col(m, tone, .9), ao=(.6, 1)); return
@@ -132,15 +144,15 @@ def profiles(p, lod=0, L=3.0, nx=6, nz=5, w=.095, h=.058, seed=0, tone="#b4c0c5"
         for x in (-L * .3, L * .3): cube(p, "yard_plastic", x - .015, x + .015, -W / 2 - .004, W / 2 + .004, z0, z0 + H + .004, col("yard_plastic", strap), "yYZ")
         return
     for k in range(nz):
-        e = lambda q: spread * (rnd(k, q, seed) - .5); x0, x1, y0, dy = -L / 2 + e(1), L / 2 + e(2), -W / 2 + .3 * e(3), W; z = z0 + k * h; c = col(m, tone, .86 + .26 * rnd(k, seed, 5)); cube(p, m, x0, x1, y0, y0 + dy, z + .003, z + h, c, "yY", (.7, 1)); cube(p, m, x0, x1, y0, y0 + dy, z + .003, z + h, col(m, tone, .75), "xX")
+        e = lambda q: spread * (rnd(k, q, seed) - .5); x0, x1, y0, dy = -L / 2 + e(1), L / 2 + e(2), -W / 2 + .3 * e(3), W; z = z0 + k * h; c = col(m, tone, .86 + .26 * rnd(k, seed, 5)); cube(p, m, x0, x1, y0, y0 + dy, z + .003, z + h, c, "yY", (.80, 1)); cube(p, m, x0, x1, y0, y0 + dy, z + .003, z + h, col(m, tone, .75), "xX")
         for i in range(nx): a, b = y0 + i * w + .006, y0 + (i + 1) * w - .006; [p.quad("yard_steel", *((( x, a, z + .010), (x, b, z + .010), (x, b, z + h - .006), (x, a, z + h - .006)) if s > 0 else ((x, b, z + .010), (x, a, z + .010), (x, a, z + h - .006), (x, b, z + h - .006))), color=dk) for x, s in ((x1 + .001, 1), (x0 - .001, -1))]
         if k == nz - 1:
             for i in range(nx): a = y0 + i * w; r = rnd(i, k, seed); d = .012 * r; cube(p, m, x0 + spread * (r - .5), x1 + spread * (rnd(i, 3, seed) - .5), a + .004, a + w - .004, z + h - .002, z + h + .004 + d, col(m, tone, .92 + .2 * r), "yYZxX", (.6, 1))
-            cube(p, m, x0, x1, y0, y0 + dy, z, z + h - .002, col(m, tone, .35, .5), "Z")
+            cube(p, m, x0, x1, y0, y0 + dy, z, z + h - .002, col(m, tone, .62, .75), "Z")
     for x in (-L * .36, -L * .05, L * .33): cube(p, "yard_plastic", x - .012, x + .012, -W / 2 - .012, W / 2 + .012, z0 - .002, z0 + H + .020, col("yard_plastic", strap), "yYZ")
 
 
-def rack(p, lod=0, L=2.4, D=1.15, H=2.35, levels=(.42, 1.05, 1.68), seed=0, tone="#5c6266"):
+def rack(p, lod=0, L=2.64, D=1.15, H=2.35, levels=(.42, 1.05, 1.68), seed=0, tone="#5c6266"):
     """two-post cantilever rack, arms towards +y, welded from beams"""
     m = "yard_steel"; c = col(m, tone); r = col("yard_rust", "#6a4a38")
     for i, x in enumerate((-L / 2, L / 2)):
@@ -154,18 +166,31 @@ def rack(p, lod=0, L=2.4, D=1.15, H=2.35, levels=(.42, 1.05, 1.68), seed=0, tone
     if lod < 2: p.color = c; [p.beam((-L / 2, -.02, z), (L / 2, -.02, z), .06, .06, m) for z in (.25, H - .12)]
 
 
+def cartons(p, lod=0, L=3.05, W=.62, H=.46, seed=0, tone="#aaa395"):
+    """long grey-brown cartons on battens, two straps"""
+    m = "yard_board"; z = .05
+    if lod == 2: cube(p, m, -L / 2, L / 2, -W / 2, W / 2, 0, z + H, col(m, tone, .92), ao=(.6, 1)); return
+    [cube(p, "yard_wood", x - .045, x + .045, -W / 2, W / 2, 0, z, col("yard_wood", "#8a7558"), "xXyY", (.5, .6)) for x in ((-1.1, 1.1) if lod else (-1.25, -.4, .4, 1.25))]; n = 1 if lod else 5
+    for i in range(n): x0, x1 = -L / 2 + L * i / n, -L / 2 + L * (i + 1) / n; k = .93 + .12 * rnd(i, seed); g = .006 * (rnd(i, seed, 2) - .5); cube(p, m, x0, x1, -W / 2 + g, W / 2 + g, z, z + H, col(m, tone, k), "yYZ", (.75, 1))
+    cube(p, m, -L / 2, L / 2, -W / 2, W / 2, z, z + H, col(m, tone, .85), "xX", (.7, 1)); [cube(p, "yard_plastic", x - .015, x + .015, -W / 2 - .008, W / 2 + .008, z - .002, z + H + .005, col("yard_plastic", "#d8d9d4"), "yYZ") for x in (-.8, .8)]
+
+
 # ---------------------------------------------------------------- catalogue
+LEVELS = {"yard_rack": (.42, 1.05, 1.68), "yard_rack_tall": (.52, 1.22, 1.92)}                  # height of the arms
 ASSETS = {
     "yard_pallet": (pallet, {}, (1.2, 1.0, .144), "Timber pallet", "משטח עץ"), "yard_pallet_old": (pallet, dict(tone="#85776a", seed=5), (1.2, 1.0, .144), "Old timber pallet", "משטח עץ ישן"),
-    "yard_blocks": (blocks, {}, (1.2, 1.0, 1.0), "Stack of hollow concrete blocks", "ערימת בלוקים"), "yard_blocks_low": (blocks, dict(layers=3, seed=4, tone="#b1aea7"), (1.2, 1.0, .6), "Low stack of hollow concrete blocks", "ערימת בלוקים נמוכה"),
+    "yard_blocks": (blocks, {}, (1.2, 1.0, 1.0), "Stack of hollow concrete blocks", "ערימת בלוקים"), "yard_blocks_low": (blocks, dict(layers=3, seed=4, tone="#b1aea7", top=((0, 3), (0, 4), (1, 4), (2, 4))), (1.2, 1.0, .8), "Low stack of hollow concrete blocks", "ערימת בלוקים נמוכה"),
+    "yard_blocks_open": (blocks, dict(seed=9, tone="#a5a39c", top=((0, 3), (0, 4), (1, 3), (1, 4))), (1.2, 1.0, 1.2), "Opened stack of hollow concrete blocks", "ערימת בלוקים פתוחה"),
     **{f"yard_boards_{k}": (boards, dict(kind=k, seed=i), (2.5, 1.25, .54), f"Pack of boards, {n}", "חבילת לוחות") for i, (k, n) in enumerate(dict(print="beige and blue print", pinkprint="pink and blue print", teal="teal print", white="white print", navy="blue and red print", grey="grey", mauve="mauve", green="green", beige="beige").items())},
     "yard_sacks_white": (sacks, dict(tint="#e6e2df", stripe="#b8433c", layers=8), (1.2, 1.0, 1.15), "Pallet of bags, white", "משטח שקים לבן"), "yard_sacks_grey": (sacks, dict(tint="#b9b1a4", stripe="#5f6e78", layers=7, mat="yard_board", seed=2), (1.2, 1.0, 1.02), "Pallet of cement bags", "משטח שקי מלט"),
     "yard_sacks_green": (sacks, dict(tint="#9fae52", second="#c3c99a", stripe="#e8e6dc", layers=6, seed=3), (1.2, 1.0, .90), "Pallet of bags, green", "משטח שקים ירוק"), "yard_sacks_blue": (sacks, dict(tint="#8fbccf", second="#dfe7ea", stripe="#4a87a8", layers=7, seed=4), (1.2, 1.0, 1.02), "Pallet of bags, light blue", "משטח שקים תכלת"), "yard_sacks_pink": (sacks, dict(tint="#cf5a5f", second="#e3b9b6", stripe="#e9e6e2", layers=7, seed=6), (1.2, 1.0, 1.02), "Pallet of bags in red film", "משטח שקים אדום"),
+    "yard_sacks_film": (wrapped, dict(tint="#ded8d3", second="#b9473f", layers=7, seed=11), (1.2, 1.0, 1.02), "Pallet of bags in stretch film", "משטח שקים בניילון"), "yard_sacks_filmblue": (wrapped, dict(tint="#cfdde4", second="#5b9cbd", layers=6, seed=12), (1.2, 1.0, .90), "Pallet of light-blue bags in stretch film", "משטח שקים תכלת בניילון"),
     **{f"yard_bigbag_{k}": (bigbag, dict(fill=c, seed=i + 1), (1.0, 1.0, 1.0), f"Bulk bag, {k}", "ביג בג") for i, (k, c) in enumerate(dict(white="#eceae4", yellow="#dcd79a", green="#8fc3ab", blue="#8db6d6").items())},
-    "yard_profiles": (profiles, {}, (3.0, .57, .35), "Bundle of steel profiles", "צרור פרופילים"), "yard_profiles_long": (profiles, dict(L=4.4, nx=5, nz=6, seed=3, w=.10, h=.055, tone="#bcc6ca"), (4.4, .5, .39), "Long bundle of steel profiles", "צרור פרופילים ארוך"), "yard_profiles_flat": (profiles, dict(L=3.0, nx=13, nz=6, w=.105, h=.05, seed=7, tone="#9fb0ba", strap="#2f8f62", spread=.02), (3.0, 1.37, .36), "Flat pack of steel profiles", "חבילת פרופילים שטוחה"),
-    "yard_rack": (rack, {}, (2.5, 1.45, 2.35), "Cantilever rack", "מתקן זרועות"),
+    "yard_profiles": (profiles, {}, (3.0, .57, .47), "Bundle of steel profiles", "צרור פרופילים"), "yard_profiles_long": (profiles, dict(L=3.85, nx=5, nz=8, seed=3, w=.10, h=.055, tone="#bcc6ca"), (3.85, .5, .50), "Long bundle of steel profiles", "צרור פרופילים ארוך"), "yard_profiles_flat": (profiles, dict(L=3.0, nx=13, nz=7, w=.105, h=.05, seed=7, tone="#a9b8bf", strap="#8fb3a4", spread=.02), (3.0, 1.37, .41), "Flat pack of steel profiles", "חבילת פרופילים שטוחה"),
+    "yard_cartons": (cartons, dict(seed=2), (3.05, .62, .51), "Long cartons", "קרטונים ארוכים"),
+    "yard_rack": (rack, {}, (2.76, 1.45, 2.35), "Cantilever rack", "מתקן זרועות"), "yard_rack_tall": (rack, dict(H=2.95, levels=LEVELS["yard_rack_tall"]), (2.76, 1.45, 2.95), "Tall cantilever rack", "מתקן זרועות גבוה"),
 }
-HEIGHT = {k: v[2][2] for k, v in ASSETS.items()}
+HEIGHT = {k: v[2][2] for k, v in ASSETS.items()}; HEIGHT["yard_blocks_low"], HEIGHT["yard_blocks_open"] = .6, 1.0   # without the single blocks on top
 
 
 def build_assets(used, quiet=True):
@@ -179,9 +204,9 @@ def build_assets(used, quiet=True):
 
 
 # ---------------------------------------------------------------- single things of the site GLB (local frame: long side x, front +y, floor z = 0)
-def bucket(p, x, y, z, body, lid, r=.145, h=.30, seg=10, handle=False):
+def bucket(p, x, y, z, body, lid, r=.145, h=.30, seg=8):
     """paint bucket: tapered body, wider lid"""
-    a = np.arange(seg + 1) * 2 * math.pi / seg; c, s = np.cos(a), np.sin(a); R = lambda q, zz: np.stack([x + c * q, y + s * q, np.full(seg + 1, z + zz)], -1); b, l = col("yard_plastic", body), col("yard_plastic", lid); grid(p, "yard_plastic", np.stack([R(r * .88, 0), R(r, h)], 1), np.zeros((seg + 1, 2, 2)), np.stack([np.tile(np.r_[b[:3], .55], (seg + 1, 1)), np.tile(b, (seg + 1, 1))], 1), flip=True); grid(p, "yard_plastic", np.stack([R(r * 1.06, h), R(r * 1.06, h + .035), R(r * .9, h + .035), R(0, h + .028)], 1), np.zeros((seg + 1, 4, 2)), l, flip=True)
+    a = np.arange(seg + 1) * 2 * math.pi / seg; c, s = np.cos(a), np.sin(a); R = lambda q, zz: np.stack([x + c * q, y + s * q, np.full(seg + 1, z + zz)], -1); b, l = col("yard_plastic", body), col("yard_plastic", lid); grid(p, "yard_plastic", np.stack([R(r * .88, 0), R(r, h)], 1), np.zeros((seg + 1, 2, 2)), np.stack([np.tile(np.r_[b[:3], .55], (seg + 1, 1)), np.tile(b, (seg + 1, 1))], 1), flip=True); grid(p, "yard_plastic", np.stack([R(r * 1.06, h - .01), R(r * 1.03, h + .035), R(0, h + .03)], 1), np.zeros((seg + 1, 3, 2)), l, flip=True)
 
 
 def buckets(p, nx, ny, nz, body, lid, seed=0, drop=()):
@@ -238,17 +263,18 @@ def wheel_ring(p, c, r, axis, seg=10):
     ax = _norm(np.array(axis, float)); u = _norm(np.cross(ax, [0, 1.0, 0])); v = np.cross(ax, u); a = np.arange(seg) * 2 * math.pi / seg; X = np.array(c) + r * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * v); bars(p, "yard_plastic", X, np.roll(X, -1, 0), .014, col("yard_plastic", "#1c1c1c")); bars(p, "yard_plastic", X[::5], np.tile(c, (2, 1)), .012, col("yard_plastic", "#1c1c1c"))
 
 
-def skip(p, paint="#27406f"):
-    """roll-off container 6.0 x 2.35 x 1.35 with a flared tail, ribs, rubble and film inside"""
-    m = "yard_sheet"; L, W0, H = 3.0, 1.12, 1.32; c = col(m, paint); z0 = .16; dirt = weather(m, paint, 311, foot=.5, foot_h=.25, foot_c="#6e6252", top=.45, top_h=.2, top_c="#6b4a35", var=.2)
+def skip(p, paint="#2a3c5e"):
+    """roll-off container 4.65 x 2.1 x 1.4: few wide ribs, pale worn rim, tall tail with raking posts at local -x, rust-brown inside, boards, film and rubble in it"""
+    m = "yard_sheet"; L, W0, H = 2.28, .97, 1.34; c = col(m, paint); z0 = .16; dirt = weather(m, paint, 311, foot=.5, foot_h=.25, foot_c="#6e6252", top=.35, top_h=.15, top_c="#6b4a35", var=.25); inn = weather(m, "#5e5347", 312, foot=.6, foot_c="#8c7f6d", top=.6, top_h=.25, top_c="#33456b", var=.3); rim = col(m, "#6d829e")
     for s in (-1, 1):
-        w = WF((-L, -W0), (L, -W0)) if s < 0 else WF((L, W0), (-L, W0)); skin(p, m, w, 0, 2 * L, z0, H, c=dirt, zg=0.0, ds=.5, dz=.4); skin(p, m, WF(*(((L, -W0 + .05), (-L, -W0 + .05)) if s < 0 else ((-L, W0 - .05), (L, W0 - .05)))), 0, 2 * L, z0 + .05, H, c=weather(m, "#3a4a68", 312, foot=.7), zg=0.0, ds=1.0, dz=.6)
-        for i in range(8): x = -L + .15 + i * (2 * L - .3) / 7; cube(p, m, x - .05, x + .05, min(s * W0, s * (W0 + .07)), max(s * W0, s * (W0 + .07)), z0, H - .02, col(m, paint, .85 + .2 * rnd(i, s + 3)), "xXyYZz")
-        cube(p, m, -L, L, min(s * (W0 - .06), s * (W0 + .08)), max(s * (W0 - .06), s * (W0 + .08)), H - .02, H + .07, col(m, paint, 1.05), "xXyYZz"); cube(p, "yard_steel", -L + .2, L - .2, s * .50 - .06, s * .50 + .06, 0, z0, col("yard_steel", "#4a4038"), "xXyY"); cube(p, "yard_steel", -L + .1, -L + .34, s * .72 - .06, s * .72 + .06, -.02, .16, col("yard_steel", "#3b3632"), "xXyYZ")
-    for s in (-1, 1): w = WF((L, -W0), (L, W0)) if s > 0 else WF((-L, W0), (-L, -W0)); skin(p, m, w, 0, 2 * W0, z0, H - (.0 if s > 0 else .1), c=dirt, zg=0.0, ds=.6, dz=.4); cube(p, m, min(s * (L - .05), s * (L + .08)), max(s * (L - .05), s * (L + .08)), -W0 - .08, W0 + .08, H - .02, H + .07, c, "xXyYZz"); [cube(p, m, min(s * L, s * (L + .07)), max(s * L, s * (L + .07)), y - .05, y + .05, z0, H, c, "xXyY") for y in (-.6, 0, .6)]
-    heap(p, "yard_concrete", (-.8, 0, .55), 2.1, 1.05, .62, 0, "#a39a8c", 313, 18, 7, .45, .5); r = np.random.default_rng(314)
-    for i in range(16): x, y = r.uniform(-2.4, 1.4), r.uniform(-.8, .8); z = .80 + .35 * math.exp(-((x + .8) / 1.4) ** 2 - (y / .8) ** 2); a, b = r.uniform(.15, .55, 2); cc = lin(("#d9d5cc", "#8ba6bd", "#c4b8a2", "#4f74a8", "#e6e4dd", "#a87f56")[i % 6]); u = _norm(np.r_[r.normal(0, 1, 2), r.normal(0, .5)]); v = _norm(np.cross(u, [r.normal(0, .4), r.normal(0, .4), 1.0])); q = np.array([x, y, z]); n = np.cross(u, v); p.color = np.r_[np.clip(cc / .94, 0, 1), .9]; [p.quad("yard_board", *(Q if s > 0 else Q[::-1])) for s in (1, -1) for Q in [[q - u * a - v * b * .6 + n * .006 * s, q + u * a - v * b * .6 + n * .006 * s, q + u * a + v * b * .6 + n * .006 * s, q - u * a + v * b * .6 + n * .006 * s]]]
-    heap(p, "yard_film", (.4, .1, .75), 1.0, .7, .38, 20, "#8fb0cf", 315, 14, 6, .7, .6, "#3d5a80"); heap(p, "yard_film", (-1.4, -.2, .85), .8, .55, .35, 50, "#e8e8e4", 316, 14, 6, .7, .4)
+        w = WF((-L, -W0), (L, -W0)) if s < 0 else WF((L, W0), (-L, W0)); skin(p, m, w, 0, 2 * L, z0, H, c=dirt, zg=0.0, ds=.5, dz=.4); skin(p, m, WF(*(((L, -W0 + .05), (-L, -W0 + .05)) if s < 0 else ((-L, W0 - .05), (L, W0 - .05)))), 0, 2 * L, z0 + .05, H, c=inn, zg=0.0, ds=.6, dz=.4)
+        for i in range(5): x = -L + .06 + i * (2 * L - .12) / 4; cube(p, m, x - .06, x + .06, min(s * W0, s * (W0 + .08)), max(s * W0, s * (W0 + .08)), z0 - .02, H - .02, col(m, paint, .85 + .2 * rnd(i, s + 3)), "xXyYZz")
+        cube(p, m, -L, L, min(s * (W0 - .06), s * (W0 + .09)), max(s * (W0 - .06), s * (W0 + .09)), H - .03, H + .05, rim, "xXyYZz"); cube(p, "yard_steel", -L + .1, L - .2, s * .45 - .06, s * .45 + .06, 0, z0, col("yard_steel", "#4a4038"), "xXyY"); cube(p, "yard_steel", -L + .1, -L + .34, s * .66 - .06, s * .66 + .06, -.02, .16, col("yard_steel", "#3b3632"), "xXyYZ")
+        p.color = col(m, paint, .9); p.beam((-L - .04, s * (W0 - .06), 0), (-L - .16, s * (W0 - .02), H + .22), .14, .16, m); p.beam((-L + .9, s * (W0 + .05), H), (-L - .12, s * (W0 + .02), H + .20), .06, .07, m)                                   # tail
+    for s in (-1, 1): w = WF((L, -W0), (L, W0)) if s > 0 else WF((-L, W0), (-L, -W0)); skin(p, m, w, 0, 2 * W0, z0, H - (.0 if s > 0 else .28), c=dirt, zg=0.0, ds=.6, dz=.4); wi = WF((L - .05, W0), (L - .05, -W0)) if s > 0 else WF((-L + .05, -W0), (-L + .05, W0)); skin(p, m, wi, 0, 2 * W0, z0 + .05, H - (.0 if s > 0 else .28), c=inn, zg=0.0, ds=.6, dz=.4); zt = H if s > 0 else H - .28; cube(p, m, min(s * (L - .05), s * (L + .08)), max(s * (L - .05), s * (L + .08)), -W0 - .08, W0 + .08, zt - .02, zt + .06, rim, "xXyYZz"); [cube(p, m, min(s * L, s * (L + .07)), max(s * L, s * (L + .07)), y - .05, y + .05, z0, zt, c, "xXyY") for y in (-.5, .5)]
+    cube(p, m, -L + .04, L - .04, -W0 + .04, W0 - .04, z0, z0 + .06, col(m, "#6d6455", .8, .5), "Z"); heap(p, "yard_concrete", (-.5, 0, .30), 1.75, .92, .78, 0, "#a39a8c", 313, 18, 7, .45, .5); r = np.random.default_rng(314)
+    for i in range(18): x, y = r.uniform(-1.9, 1.5), r.uniform(-.68, .68); z = .68 + .48 * math.exp(-((x + .5) / 1.2) ** 2 - (y / .8) ** 2); a, b = r.uniform(.15, .5, 2); cc = lin(("#d9d5cc", "#c4b8a2", "#b99a72", "#d7cdb9", "#e6e4dd", "#a87f56", "#8ba6bd")[i % 7]); u = _norm(np.r_[r.normal(0, 1, 2), r.normal(0, .5)]); v = _norm(np.cross(u, [r.normal(0, .4), r.normal(0, .4), 1.0])); q = np.array([x, y, z]); n = np.cross(u, v); p.color = np.r_[np.clip(cc / .94, 0, 1), .9]; [p.quad("yard_board", *(Q if s > 0 else Q[::-1])) for s in (1, -1) for Q in [[q - u * a - v * b * .6 + n * .006 * s, q + u * a - v * b * .6 + n * .006 * s, q + u * a + v * b * .6 + n * .006 * s, q - u * a + v * b * .6 + n * .006 * s]]]
+    heap(p, "yard_film", (-.9, .1, .80), .72, .52, .42, 20, "#5f86c4", 315, 14, 6, .8, .6, "#27406f"); heap(p, "yard_film", (-.1, -.25, .86), .62, .42, .38, 50, "#eceeea", 316, 14, 6, .8, .4); p.color = col("yard_plastic", "#4f7fb4"); p.beam((1.0, -.35, .5), (1.35, .15, 1.15), .16, .08, "yard_plastic")
 
 
 def ladder_frame(p, L=3.75, paint="#e59a1c"):
@@ -271,14 +297,38 @@ def drape(p, mat, x, y, z0, z1, c, seed=0, n=17, m=9, shade="#5e6468", messy=.05
     a = np.linspace(0, 2 * math.pi, n); t = np.linspace(0, 1, m); A, T = np.meshgrid(a, t, indexing="ij"); sq = (np.abs(np.cos(A)) ** 8 + np.abs(np.sin(A)) ** 8) ** -.125; r = np.interp(T, [0, .5, 1], [0, 1, 1.05]); f = np.sin(A * 9 + seed) * .5 + .5 * np.sin(A * 17 + 2 * seed); w = ss(.45, 1, T); X, Y = np.cos(A) * sq * r * (x + messy * f * w), np.sin(A) * sq * r * (y + messy * f * w); lo = z1 - (z1 - z0) * (hem + (1 - hem) * vn(A * 1.6, seed, 9)); Z = np.where(T <= .5, z1 + .05 * (fbm(X * 5 + seed, Y * 5, 3) - .3), z1 + (lo - z1) * (T - .5) * 2); P = np.stack([X, Y, Z], -1); P[-1] = P[0]; k = np.clip(.72 + .5 * fbm(X * 6 + Z * 5, Y * 6 + Z * 3, seed + 1) + .12 * f * w, .3, 1.25); C = np.clip(mix(lin(c) * np.ones(k.shape + (3,)), lin(shade), np.clip(.8 - k, 0, .6)) * k[..., None] / MATS[mat]["_avg"], 0, 1); grid(p, mat, P, P[..., :2], np.concatenate([C, np.clip(.7 + .3 * k, 0, 1)[..., None]], -1))
 
 
+def cloth(p, c, rot, l, w, hx, seed=0):
+    """hanging end of a tarpaulin: twisted strip with folds, both faces"""
+    u, v = np.meshgrid(np.linspace(-1, 1, 7), np.linspace(0, 1, 8), indexing="ij"); k = w / 2 * (1 - .55 * v + .25 * np.sin(v * 5 + seed)); f = .05 * np.sin(u * 5 + v * 4 + seed); X, Y = u * k, .02 + .10 * v ** .5 + f * (.3 + v); a = math.radians(rot - 90); P = np.stack([c[0] + X * math.cos(a) - Y * math.sin(a), c[1] + X * math.sin(a) + Y * math.cos(a), c[2] - l * v - .03 * np.cos(u * 4)], -1); q = np.clip(.75 + 5 * f, .4, 1.2); C = np.concatenate([np.clip(lin(hx) * q[..., None] / .94, 0, 1), np.clip(q, 0, 1)[..., None]], -1); grid(p, "yard_film", P, np.stack([X, l * v], -1), C); grid(p, "yard_film", P, np.stack([X, l * v], -1), C * [.7, .7, .7, 1], flip=True)
+
+
 def curl(p, X, r, hx, mat="yard_plastic"): X = np.asarray(X, float); bars(p, mat, X[:-1], X[1:], r, col(mat, hx))
 
 
-def singles(k, S, z):
-    """all single things of the yard; z(x, y, half length, half width, rot) = height of the floor"""
+def tilted(p, fn, e, n, h, bearing, tx, ty):
+    """place(...) with the thing leaning: tx, ty = degrees about its long and its short side, h = height of its middle over the ground"""
+    t = Kit().part("t"); fn(t); x, y = F.en2b(e, n); a, b, c = math.radians(rot_b(bearing)), math.radians(tx), math.radians(ty); Rz = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]]); Rx = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]]); Ry = np.array([[math.cos(c), 0, math.sin(c)], [0, 1, 0], [-math.sin(c), 0, math.cos(c)]]); R = (Rz @ Rx @ Ry).T; low = min(float((np.concatenate(v["p"]) @ R)[:, 2].min()) for v in t.b.values()); z = float(gz(x, y)) + max(h, .0 - low - .02)
+    for m, v in t.b.items():
+        q = p.b[m]; P = np.concatenate(v["p"]) @ R + [x, y, z]; q["p"].append(P); q["n"].append(np.concatenate(v["n"]) @ R)
+        for i in ("uv", "c", "o", "pane"): q[i].append(np.concatenate(v[i]))
+        q["i"].append(np.concatenate(v["i"]) + q["k"]); q["k"] += len(P)
+
+
+def _grid_crate(t):                                                                                                                          # white plastic pallet with six openings
+    m = "yard_plastic"; c = col(m, "#dcdbd2"); [cube(t, m, x - .05, x + .05, -.5, .5, 0, .15, c, "xXyYZz") for x in (-.6, -.2, .2, .6)]; [cube(t, m, -.65, .65, y - .06, y + .06, .01, .145, c, "xXyYZz") for y in (-.45, 0, .45)]
+
+
+def singles(k, S, S2, PILE_, z):
+    """all single things of the yard, S in EN, S2 along the fence, PILE_ = leaning pallets; z(x, y, half length, half width, rot) = height of the floor"""
     p = k.part("site/yard_goods/things"); q = k.part("site/yard_goods/trucks")
 
-    def at(n, fn, *a, part=p, r=.5, dz=0.0, **kw): e, nn, b = S[n]; x, y = F.en2b(e, nn); rot = rot_b(b); place(part, fn, x, y, z(x, y, r, r, rot) + dz, rot, *a, **kw)
+    w, x_ = border(), k.part("site/yard_goods/rt", rt="proxy")
+
+    def spot(n):
+        if n in S: e, nn, b = S[n]; return (*F.en2b(e, nn), rot_b(b))
+        s, d, turn = S2[n]; q = off(w, np.array(s), -d); v = w.dir(np.array([s]))[0]; return (*q, math.degrees(math.atan2(v[1], v[0])) + turn)
+
+    def at(n, fn, *a, part=p, r=.5, dz=0.0, **kw): x, y, rot = spot(n); place(part, fn, x, y, z(x, y, r, r, rot) + dz, rot, *a, **kw)
     at("forklift_yellow", forklift, "#dda21c", True, part=q, r=.8, dz=-.01); at("forklift_orange", forklift, "#d5492a", False, part=q, r=.8, dz=-.01); at("skip", skip, part=q, r=1.5); at("ladder_frame", ladder_frame, r=1.2)
     at("buckets_red", buckets, 4, 4, 3, ("#5470a8", "#4a62a0", "#dfe2e6", "#9fb0cf"), ("#d11f2b", "#c81e2a"), 1); at("buckets_black", buckets, 6, 4, 3, ("#e4e5e3", "#d7dad8", "#e9eae8", "#8fae9d"), ("#1b1b1d", "#232325"), 2); at("buckets_small", buckets, 3, 4, 2, ("#e4e5e3", "#d9dbd9"), ("#1b1b1d", "#202022"), 3, drop=((0, 0, 1), (1, 2, 1), (2, 3, 1), (0, 3, 1)))
     at("mat_shop", lambda t: cube(t, "yard_fabric", -.42, .42, -.30, .30, 0, .02, col("yard_fabric", "#4d6b2c"), "xXyYZ")); at("mat_office", lambda t: cube(t, "yard_fabric", -1.1, 1.1, -.9, .9, 0, .02, col("yard_fabric", "#51752c"), "xXyYZ"))
@@ -312,18 +362,54 @@ def singles(k, S, z):
     at("white_bundle", lambda t: (cube(t, "yard_film", -1.4, 1.4, -.20, .20, .12, .44, col("yard_film", "#e3e6e6"), "xXyYZ", (.7, 1)), [cube(t, "yard_plastic", x - .02, x + .02, -.205, .205, .12, .445, col("yard_plastic", "#5b6f86"), "yYZ") for x in (-1.0, 0, 1.0)], [cube(t, "yard_wood", x - .05, x + .05, -.3, .3, 0, .12, col("yard_wood", "#98815f"), "xXyYZ") for x in (-.9, .9)]), r=.9)
     at("rolls", lambda t: [tube_y(t, (-.60 + i * .40, 0, .20 + .146), .19, 1.45, ("#e7eceb", "#5aa7a4")[0 if i % 1 == 0 else 1], 12, "yard_film") or tube_y(t, (-.60 + i * .40, -.42, .346), .194, .42, "#3f9c98", 12, "yard_film") for i in range(4)] and pallet(t, 0, 1.6, 1.2, seed=6))
     at("tarp_blue", lambda t: (heap(t, "yard_film", (0, 0, 0), .66, .60, .82, 15, "#1e6fd0", 321, 18, 8, .55, .5, "#12376e"), curl(t, [(-.6, .1, .3), (-.2, .3, .72), (.3, .1, .78), (.62, -.1, .3)], .008, "#e9edf2")))
-    at("tarp_red", lambda t: drape(t, "yard_film", .66, .56, .15, 1.03, "#c4532f", 11, 25, 11, "#5b2013", .10, .25)); at("film_heap", lambda t: (heap(t, "yard_film", (0, 0, 0), 1.5, .95, .95, 0, "#dfe5ec", 322, 22, 9, .75, .6, "#4f6f9f"), heap(t, "yard_film", (-1.1, -.5, 0), .9, .65, .55, 40, "#7fa0cf", 323, 14, 7, .7, .6, "#3a5689"), heap(t, "yard_film", (1.0, .5, .1), .8, .6, .7, 10, "#eceeef", 324, 14, 7, .7, .4)))
+    
+    def tarp_red(t):
+        heap(t, "yard_film", (.06, .04, .97), .66, .54, .22, 25, "#b5604a", 317, 24, 9, .50, .8, "#5b2013", .0); heap(t, "yard_film", (-.22, -.14, .97), .42, .34, .24, 60, "#bf7358", 318, 16, 6, .55, .8, "#6b2a17"); drape(t, "yard_film", .64, .54, .10, 1.012, "#9a4a38", 12, 29, 9, "#4e1c12", .10, .05)
+        for x, y, r, l, w, sd in ((.52, .46, 38, .98, .42, 1), (-.55, -.40, 215, .45, .5, 2)): cloth(t, (x, y, 1.02), r, l, w, "#ad5a45", sd)
+    at("tarp_red", tarp_red); 
+
+    def film_heap(t):                                                                                                                        # filled sacks and film of the board packs, blue and white
+        r = np.random.default_rng(391); tones = ("#dfe3ea", "#b7c5de", "#8ea6cf", "#e9e9e6", "#c9d3e4", "#7f98c6")
+        for i in range(15): a, d = r.uniform(0, 6.283), r.uniform(.0, 1.0) ** .6; z = .42 * (1 - d) * (i % 2) - .03; heap(t, "yard_film", (1.15 * d * math.cos(a), .85 * d * math.sin(a), z), r.uniform(.34, .52), r.uniform(.28, .42), r.uniform(.40, .62), math.degrees(a), tones[i % 6], 392 + i, 11, 5, .30, .25, "#6b7fa6", 0, 1.8)
+        heap(t, "yard_fabric", (1.55, -1.15, -.03), .46, .42, .62, 0, "#b9a183", 410, 12, 6, .3, .3, "#7b6650")
+    at("film_heap", film_heap)
+
+    def wall_things(t):
+        cube(t, "yard_sheet", -.75, .75, -.28, .28, .04, .07, col("yard_sheet", "#d9dcdc"), "xXyYZ"); [cube(t, "yard_steel", -.55 + i * .42, -.35 + i * .42, -.06, .10, .07, .072, col("yard_steel", "#55585a"), "Z") for i in range(3)]
+        for i in range(6): t.color = col("yard_wood", ("#c9ae84", "#b0946d")[i % 2], .9 + .2 * rnd(i, 4)); t.beam((-1.1 + .1 * i, .55 + .13 * i, .05 + .03 * (i % 2)), (.55 + .12 * rnd(i, 2), .40 + .16 * i, .08 + .04 * (i % 3)), .10, .03, "yard_wood")
+    at("wall_things", wall_things); at("dark_timber", lambda t: planks(t, 9, 3.4, 1.25, 0, 349, ("#5b4e40", "#6c5d4b", "#4c4238", "#7a6a55"), .10, 6), r=.9)
+    for e, n, h, b, tx, ty, tone, lod in PILE_: tilted(p, lambda t: pallet(t, lod, tone=tone, seed=int(e * 100 + h * 10)), e, n, h, b, tx, ty)
+    tilted(p, _grid_crate, 86.15, -68.25, .16, 24, -14, 4); tilted(p, lambda t: cube(t, "yard_plastic", -.42, .42, -.24, .24, 0, .05, col("yard_plastic", "#4489b8"), "xXyYZz"), 86.75, -67.75, .03, 35, 3, 2)
     at("film_white", lambda t: (heap(t, "yard_film", (0, 0, 0), 1.25, .75, .85, 20, "#e6e9ec", 325, 18, 8, .7, .5, "#8895a5"),)); at("tarp_office", lambda t: (cube(t, "yard_wood", -1.0, 1.0, -.7, .7, 0, .85, col("yard_wood", "#8a745a"), "xXyY", (.4, .8)), drape(t, "yard_film", 1.08, .78, .1, .88, "#1f66bd", 13, 25, 9, "#133a70", .06, .45)))
 
     def charger(t):
         m = "yard_steel"; cube(t, m, -.42, .42, -.33, .33, .08, 1.02, col(m, "#5a5d60"), "xXyYZ", (.6, 1)); cube(t, m, -.44, .44, -.35, .35, .0, .10, col(m, "#38393a"), "xXyYZ"); [cube(t, m, x - .03, x + .03, y - .03, y + .03, 1.02, 1.30, col(m, "#2b2320"), "xXyYZ") for x in (-.3, 0, .3) for y in (-.2, .2)]; cube(t, m, -.36, .36, -.25, -.18, 1.16, 1.24, col("yard_steel", "#5a3527"), "xXyYZz"); cube(t, "yard_plastic", -.25, .25, -.336, -.332, .45, .75, col("yard_plastic", "#c8c6bd"), "y")
     at("charger", charger)
 
-    def crate(t):
-        w = "yard_wood"
-        for s in (-1, 1): [cube(t, w, -.62, .62, min(s * .5, s * .52), max(s * .5, s * .52), .10 + i * .20, .22 + i * .20, col(w, "#bfa57f", .85 + .25 * rnd(i, s + 2)), "xXyYZz") for i in range(4)]; [cube(t, w, min(s * .6, s * .62), max(s * .6, s * .62), -.5, .5, .10 + i * .20, .22 + i * .20, col(w, "#bfa57f", .85 + .25 * rnd(i, s + 5)), "xXyYZz") for i in range(4)]
-        [cube(t, w, x - .04, x + .04, y - .04, y + .04, 0, .92, col(w, "#9b8260"), "xXyYZ") for x in (-.56, .56) for y in (-.46, .46)]; heap(t, "yard_film", (0, 0, .3), .55, .45, .60, 0, "#5f86b8", 331, 12, 6, .5, .5)
-    at("crate", crate); at("timber", lambda t: planks(t, 9, 3.0, 1.7, 0, 341, messy=.35, layers=4), r=.9); at("blue_boards", lambda t: ([cube(t, "yard_board", -1.25, 1.25, -.62, .62, .08 + i * .14, .20 + i * .14, col("yard_board", "#7fb3d6", .85 + .2 * rnd(i, 2)), "xXyYZ") for i in range(6)], cube(t, "yard_wood", -1.1, 1.1, -.5, .5, 0, .08, col("yard_wood", "#6d5b45"), "xXyY")), r=.9)
+    def crate(t):                                                                                                                            # closed plywood crate on the pink-brown pack, blue film in it
+        w = "yard_board"; c = col(w, "#d8cfbf")
+        for s in (-1, 1): cube(t, w, -.60, .60, min(s * .47, s * .50), max(s * .47, s * .50), .10, .78, c, "xXyYZz"); cube(t, w, min(s * .57, s * .60), max(s * .57, s * .60), -.47, .47, .10, .78, col(w, "#cbbfab"), "xXyYZz"); [cube(t, "yard_wood", x - .04, x + .04, min(s * .50, s * .525), max(s * .50, s * .525), .06, .80, col("yard_wood", "#c5ad86"), "xXyYZ") for x in (-.52, 0, .52)]
+        [cube(t, "yard_wood", x - .05, x + .05, -.48, .48, 0, .10, col("yard_wood", "#a98f6b"), "xXyY", (.5, .8)) for x in (-.5, 0, .5)]; heap(t, "yard_film", (0, 0, .28), .55, .45, .52, 0, "#5f86b8", 331, 12, 6, .6, .5)
+    at("crate", crate, dz=HEIGHT["yard_boards_beige"]); at("timber", lambda t: planks(t, 11, 2.7, 1.9, 0, 341, ("#9a8a72", "#b9b3a6", "#83735d", "#c9c6bd"), .45, 9), r=.9)
+    at("blue_boards", lambda t: ([cube(t, "yard_board", -1.25, 1.25, -.62, .62, .07 + i * .115, .18 + i * .115, col("yard_board", ("#8b98a3", "#9aa5ad", "#4c86b6", "#3f7db2", "#5b93bd")[i], .92 + .14 * rnd(i, 2)), "xXyY", (.8, 1)) for i in range(5)], cube(t, "yard_board", -1.25, 1.25, -.62, .62, .5, .645, col("yard_board", "#a9b9cb"), "Z"), cube(t, "yard_board", .55, 1.27, -.635, .635, .645, .66, col("yard_board", "#d5dade"), "xXyYZ"), cube(t, "yard_wood", -1.1, 1.1, -.5, .5, 0, .07, col("yard_wood", "#6d5b45"), "xXyY")), r=.9)
+
+    def blue_frames(t):                                                                                                                      # painted frames and poles thrown on a heap
+        r = np.random.default_rng(381)
+        for i in range(22): a = r.normal(0, .35); l = r.uniform(1.6, 3.4); x, y = r.uniform(-1.0, 1.0), r.uniform(-.75, .75); z = .04 + .42 * r.uniform(0, 1) * (1 - abs(y)); d = np.array([math.cos(a), math.sin(a)]) * l / 2; t.color = col("yard_steel", ("#3a5b9a", "#4a6cae", "#2f4a80", "#7f8896")[i % 4]); t.beam((x - d[0], y - d[1], z), (x + d[0], y + d[1], max(.03, z + r.normal(0, .12))), .05, .05, "yard_steel")
+        [cube(t, "yard_sheet", -2.6 + .5 * i, -.4 + .5 * i, 1.0 + .3 * i, 2.1 + .3 * i, .02 + .04 * i, .05 + .04 * i, col("yard_sheet", ("#b9ced8", "#a6c1cd")[i]), "xXyYZ") for i in range(2)]
+    at("blue_frames", blue_frames, r=1.2)
+
+    def red_stack(t):                                                                                                                        # stacked red-brown frames
+        for i in range(8):
+            a = .10 * (rnd(i, 5) - .5); u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]); z = .06 + i * .17; t.color = col("yard_rust", ("#a04a35", "#8a3d2c", "#b35a41")[i % 3])
+            for e in (-.62, 0, .62): t.beam((*(u * e - v * .48), z), (*(u * e + v * .48), z), .06, .06, "yard_rust")
+            for e in (-.45, .45): t.beam((*(v * e - u * .68), z + .06), (*(v * e + u * .68), z + .06), .06, .06, "yard_rust")
+    at("red_stack", red_stack)
+
+    def debris(t):                                                                                                                           # behind the dividing fence: orange net, bags, a black tub
+        for x, y, rx, h, hx, sd in ((-1.5, 0, .55, .30, "#cf6a35", 1), (-.6, .1, .5, .42, "#e4e2dc", 2), (.35, -.05, .55, .28, "#d9733a", 3), (1.2, .1, .45, .34, "#dedbd3", 4), (2.0, 0, .5, .22, "#c9632f", 5)): heap(t, "yard_film", (x, y, -.03), rx, .36, h, 15 * sd, hx, 385 + sd, 12, 6, .8, .5, "#7c5a46")
+        a = np.arange(11) * 2 * math.pi / 10; R = lambda q, z: np.stack([.75 + np.cos(a) * q, .62 + np.sin(a) * q, np.full(11, z)], -1); C = col("yard_plastic", "#2c2d2e"); grid(t, "yard_plastic", np.stack([R(.20, 0), R(.27, .42)], 1), np.zeros((11, 2, 2)), C, flip=True); grid(t, "yard_plastic", np.stack([R(.27, .42), R(.24, .42), R(.0, .10)], 1), np.zeros((11, 3, 2)), C * [.6, .6, .6, .6], flip=True)
+    at("debris", debris)
 
     def red_poles(t):                                                                                                                        # folded orange-red poles of the curtain beside the canopy
         for i in range(11): y = -.32 + .064 * i; a = .10 * (rnd(i, 1) - .5); t.color = col("yard_rust", ("#c25a33", "#a9452a", "#8c4a33", "#77706a")[i % 4]); t.beam((-2.0 + .3 * rnd(i, 2), y, .06 + .09 * (i % 3)), (2.0 - .4 * rnd(i, 3), y + a * 3, .06 + .09 * (i % 3) + .05), .07, .07, "yard_rust")
@@ -337,7 +423,34 @@ def singles(k, S, z):
         planks(t, 7, 2.2, 1.0, 0, 345, messy=.5, layers=3)
     at("leaning", leaning); at("offcuts", lambda t: planks(t, 7, 1.6, 1.0, 0, 347, ("#c9b08a", "#a97a4e", "#d8d5cc", "#8a6a4c"), .6, 3))
     at("trestle_bundle", lambda t: (cube(t, "yard_film", -2.2, 2.2, -.45, .45, .45, .85, col("yard_film", "#dfe4e8"), "xXyYZz", (.7, 1)), [cube(t, "yard_wood", x - .06, x + .06, -.55, .55, 0, .45, col("yard_wood", "#8d775a"), "xXyY", (.5, .8)) for x in (-1.5, 0, 1.5)]), r=1.2)
-    at("panel_white", lambda t: ([cube(t, "yard_board", -1.2, 1.2, -.6, .6, .1 + i * .11, .2 + i * .11, col("yard_board", "#e8e9e6", .9 + .12 * rnd(i, 1)), "xXyYZ") for i in range(4)], heap(t, "yard_film", (.3, -1.5, 0), .75, .5, .4, 0, "#c8603c", 351, 14, 6, .6, .6, "#5a2415")), r=.8)
+    for n, fn in FENCE_THINGS.items(): at(n, fn, r=.4)
+    for x, y, r in ((-.32, .1, 20), (.22, -.12, -35), (.05, .38, 80), (.62, .25, 10)): at("rubble_bags", lambda t: heap(t, "yard_film", (x, y, -.02), .27, .24, .55, r, "#ebe9e2", int(r) + 370, 12, 6, .4, .4, "#8f8c84"))
+    at("film_shed", lambda t: (heap(t, "yard_film", (0, 0, -.02), .75, .50, .62, 0, "#dfe3e4", 375, 18, 8, .85, .5, "#6b7478"), heap(t, "yard_fabric", (.2, -.75, -.02), .55, .4, .9, 0, "#8a3a30", 376, 14, 7, .6, .5, "#3c1612")))
+    for n, x0, x1, y0, y1, h, hx in (("forklift_yellow", -1.25, .65, -.55, .55, 1.0, "#dda21c"), ("forklift_yellow", .76, .96, -.45, .45, 2.1, "#3a3a38"), ("forklift_orange", -1.25, .65, -.55, .55, 1.0, "#d5492a"), ("forklift_orange", .76, .96, -.45, .45, 2.1, "#3a3a38"), ("skip", -2.4, 2.3, -1.05, 1.05, 1.36, "#27406f")): x, y, rot = spot(n); place(x_, cube, x, y, z(x, y, .8, .8, rot), rot, "yard_sheet", x0, x1, y0, y1, .1, h, col("yard_sheet", hx))
+
+
+def _leaf(t):                                                                                                                                # orange mesh leaf leaning at the lamp post
+    m = "yard_plastic"; o = "#e4581c"; [cube(t, m, x - .02, x + .02, -.02, .02, .05, 1.25, col(m, o), "xXyYZ") for x in (-.35, .35)]; [cube(t, m, -.35, .35, -.015, .015, z, z + .04, col(m, o), "xXyYZz") for z in (.08, .45, .83, 1.2)]
+    x = np.linspace(-.30, .30, 9); o0 = np.zeros(9); bars(t, m, np.c_[x, o0, o0 + .1], np.c_[x, o0, o0 + 1.22], .008, col(m, o), n=3); cube(t, "yard_wood", -.55, -.45, -.05, .05, 0, 1.0, col("yard_wood", "#7d5a41"), "xXyYZ")
+
+
+def _trestles(t):
+    w = "yard_wood"; c = col(w, "#d1b486")
+    for x in (-.55, .60):
+        for s in (-1, 1): t.color = c; t.beam((x - .02, s * .34, 0), (x + .02, 0, 1.02), .05, .035, w)
+        t.beam((x, -.24, .32), (x, .24, .32), .04, .03, w)
+    t.color = col(w, "#c2a273"); t.beam((-.62, 0, .98), (.68, 0, .98), .06, .035, w)
+    for x, y, r in ((-.2, .05, 10), (.25, -.08, 80), (.02, .28, 40)): pillow(t, "yard_film", (x, y, 0), .55, .36, .14, r, col("yard_film", "#e7e6e1")[:3], .06)
+
+
+def _tyre(t): a = np.arange(14) * 2 * math.pi / 14; t.color = col("yard_plastic", "#2c2b29"); t.tube([(math.cos(q) * .25, math.sin(q) * .25, .10) for q in a], .10, "yard_plastic", 7, closed=True)
+
+
+FENCE_THINGS = dict(gate_leaf=_leaf, trestles=_trestles, tyre=_tyre, beam_old=lambda t: (cube(t, "yard_wood", -.95, .95, -.09, .09, 0, .16, col("yard_wood", "#7d6852"), "xXyYZ", (.6, 1)), cube(t, "yard_wood", -.7, 1.1, .12, .24, 0, .07, col("yard_wood", "#9a8468"), "xXyYZ", (.6, 1))),
+                    tarp_brown=lambda t: (heap(t, "yard_film", (0, 0, -.02), .84, .62, .60, 0, "#bf5a30", 361, 20, 8, .55, .5, "#6b2f1c"), heap(t, "yard_fabric", (.08, -.05, .38), .52, .42, .30, 10, "#7a5a49", 362, 16, 7, .5, .5, "#3b2a21")), tarp_orange=lambda t: heap(t, "yard_film", (0, 0, -.02), .82, .62, .58, 0, "#e88a24", 363, 20, 8, .6, .5, "#8a4312"),
+                    film_a=lambda t: (heap(t, "yard_film", (-.15, 0, -.02), .55, .42, .48, 0, "#e9ebea", 364, 16, 7, .7, .4, "#8b959a"), pillow(t, "yard_film", (.50, .05, 0), .42, .5, .30, 8, col("yard_film", "#dfe6ea")[:3], .08)), film_b=lambda t: heap(t, "yard_film", (0, 0, -.02), .75, .42, .40, 0, "#eceeec", 365, 16, 7, .7, .4, "#8b959a"),
+                    film_c=lambda t: (heap(t, "yard_film", (0, 0, -.02), .70, .42, .34, 0, "#e6e4e2", 366, 16, 7, .7, .4, "#a3525a"), pillow(t, "yard_film", (.22, .02, .24), .5, .34, .13, 15, col("yard_film", "#c9636b")[:3], .06)), film_dark=lambda t: heap(t, "yard_film", (0, 0, -.02), .62, .46, .34, 0, "#33363b", 367, 14, 6, .7, .4, "#0f1012"),
+                    pack_white=lambda t: ([cube(t, "yard_wood", x - .045, x + .045, -.36, .36, 0, .10, col("yard_wood", "#8d775a"), "xXyY", (.5, .7)) for x in (-.95, 0, .95)], cube(t, "yard_film", -1.22, 1.22, -.38, .38, .10, .60, col("yard_film", "#f0f1ee"), "xXyYZ", (.7, 1)), cube(t, "yard_film", -1.225, 1.225, -.385, .385, .33, .36, col("yard_film", "#3a3b3d"), "xXyY"), cube(t, "yard_board", -.9, 1.15, -.30, .34, .60, .66, col("yard_board", "#e9e8e3"), "xXyYZ")))
 
 
 def rot_b(bearing): v = F.bearing2b(bearing); return math.degrees(math.atan2(v[1], v[0]))
@@ -355,20 +468,28 @@ def places(data, canopy):
     for q in data.PLACES:
         i, e, n, b = q[:4]; cnt = q[4] if len(q) > 4 else 1; up = q[5] if len(q) > 5 else 0; x, y = F.en2b(e, n); r = rot_b(b); a, w = ASSETS[i][2][0] / 2, ASSETS[i][2][1] / 2; z = low(x, y, a, w, r); h = HEIGHT[i]; z += up * (HEIGHT["yard_boards_print"] if i.startswith("yard_boards") else 1) if up else 0
         for j in range(cnt): k = rnd(j, e, n); add(i, x + .03 * (k - .5) * (j > 0), y + .03 * (rnd(n, j, e) - .5) * (j > 0), z + j * h, r + (180 if rnd(e, j, 2) > .5 and "rack" not in i else 0) + (8 if "pallet" in i else 1.6) * (k - .5) * (j > 0))
-    for e, n, b, L in data.RACKS:
-        x, y = F.en2b(e, n); r = rot_b(b); c, s = math.cos(math.radians(r)), math.sin(math.radians(r)); z = low(x, y, 1.2, .5, r); add("yard_rack", x, y, z - .02, r)
-        for i, l, d, u in L: zz = z - .02 + (.10 if l == 0 else (.42, 1.05, 1.68)[l - 1] + .13) + .005; add(i, x + c * u - s * d, y + s * u + c * d, zz, r + 180 * (rnd(e, l, d) > .5))
+    w = border()
+    for i, t, d, turn, *q in data.ALONG:                                                                                                    # goods along the fence towards our plot
+        x, y = off(w, np.array(t), -d); v = w.dir(np.array([t]))[0]; r = math.degrees(math.atan2(v[1], v[0])) + turn; a, u = ASSETS[i][2][0] / 2, ASSETS[i][2][1] / 2; z = low(x, y, a, u, r) + (q[1] if len(q) > 1 else 0)
+        for j in range(q[0] if q else 1): k = rnd(j, t, d); add(i, x + .03 * (k - .5) * (j > 0), y, z + j * HEIGHT[i], r + 1.4 * (k - .5) * (j > 0))
+    along = [(*off(w, np.array(t), -.24), math.degrees(math.atan2(*w.dir(np.array([t]))[0][::-1])), L) for t, L in data.RACKS_ALONG]
+    for A, S in ((("yard_rack"), [(*F.en2b(e, n), rot_b(b), L) for e, n, b, L in data.RACKS] + along), (("yard_rack_tall"), [(*F.en2b(e, n), rot_b(b), L) for e, n, b, L in data.RACKS_TALL])):
+        for x, y, r, L in S:
+            c, s = math.cos(math.radians(r)), math.sin(math.radians(r)); z = low(x, y, 1.3, .5, r); add(A, x, y, z - .02, r)
+            for i, l, d, u in L: zz = z - .02 + (.10 if l == 0 else LEVELS[A][l - 1] + .13) + .005; add(i, x + c * u - s * d, y + s * u + c * d, zz, r + 180 * (rnd(x, l, d) > .5))
     for bay, row, L in data.CANOPY:
         x, y, rot = canopy(bay, row); z = low(x, y, 1.2, .6, rot)
         for i, c in L:
             for j in range(c): k = rnd(bay, row, z, j); add(i, x + .05 * (k - .5), y + .06 * (rnd(j, bay, row, 3) - .5), z, rot + 180 * (k > .5) + 1.2 * (k - .5)); z += HEIGHT[i]
+    f, w = line("f_median_se_ne"); S = np.linspace(0, w.L, 140); Z = tz(*w.at(S).T); Z = np.convolve(np.pad(Z, 4, mode="edge"), np.ones(9) / 9, "valid"); n = int(round(w.L / 2.0)); q = np.linspace(0, w.L, n + 1)   # railing in the planted median: the civic team's picket railing
+    for a, b in zip(q[:-1], q[1:]): (x0, y0), (x1, y1) = w.at(np.array([a, b])); add("civic_rail", (x0 + x1) / 2, (y0 + y1) / 2, np.interp((a + b) / 2, S, Z) - .02, math.degrees(math.atan2(y1 - y0, x1 - x0))); out[-1]["wd"] = [round(math.hypot(x1 - x0, y1 - y0) + .05, 3), .06]
     return out
 
 
 def export(data, canopy):
     """assets, places and catalogue fragment"""
-    I = places(data, canopy); U = {q["id"] for q in I}; cat = build_assets(U); (ST / "data/furniture.d/site_yard.json").write_text("{\n" + ",\n".join(json.dumps(k) + ": " + json.dumps(v, ensure_ascii=False) for k, v in cat.items()) + "\n}\n")
+    I = places(data, canopy); U = {q["id"] for q in I} & set(ASSETS); cat = build_assets(U); (ST / "data/furniture.d/site_yard.json").write_text("{\n" + ",\n".join(json.dumps(k) + ": " + json.dumps(v, ensure_ascii=False) for k, v in cat.items()) + "\n}\n")
     (ST / "data/instances/site_yard.json").write_text('{"schema":"status-instances/1",\n"frame":"B, z absolute",\n"asset":null,\n"items":[\n' + ",\n".join(json.dumps(q, separators=(",", ":")) for q in I) + "\n]}\n")
     for f in (ST / "assets/furniture").glob("yard_*.glb"):
         if f.stem not in U: f.unlink()                                                                                                    # assets of an earlier state that nothing uses any more
-    print(f"{len(I)} instances of {len(U)} assets, {sum(cat[q['id']]['lods'][0] for q in I)} triangles at LOD0, {sum(cat[q['id']]['lods'][1] for q in I)} at LOD1, {sum((ST / v['glb']).stat().st_size for v in cat.values()) / 1e6:.2f} MB of assets")
+    print(f"{len(I)} instances of {len(U)} assets, {sum(cat[q['id']]['lods'][0] for q in I if q['id'] in cat)} triangles at LOD0, {sum(cat[q['id']]['lods'][1] for q in I if q['id'] in cat)} at LOD1, {sum((ST / v['glb']).stat().st_size for v in cat.values()) / 1e6:.2f} MB of assets")

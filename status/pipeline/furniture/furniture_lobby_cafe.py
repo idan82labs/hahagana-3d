@@ -115,7 +115,7 @@ def backbar():
         bw, bh = 1.40, .853; z0 = 1.585
         if L < 2:
             from furniture_lobby_walls import frame
-            o.append(frame(bw + .06, bh + .06, .034, .030, OAK, L, 0, .0015).move(0, yb + .030, z0 - .03)); o.append(tube([(-.50, yb + .10, z0 + bh + .062), (.50, yb + .10, z0 + bh + .062)], .013, BLK, (10, 6)[L])); o.append(quad((.47, yb + .098, z0 + bh + .0485), (-.47, yb + .098, z0 + bh + .0485), (-.47, yb + .106, z0 + bh + .0495), (.47, yb + .106, z0 + bh + .0495), "lobby_led").flip()); o += [tube([(x, yb + .03, z0 + bh + .062), (x, yb + .10, z0 + bh + .062)], .006, BLK, (8, 5)[L]) for x in (-.40, .40)]
+            o.append(frame(bw + .06, bh + .06, .034, .030, OAK, L, 0, .0015).move(0, yb + .030, z0 - .03)); o.append(tube([(-.50, yb + .10, z0 + bh + .062), (.50, yb + .10, z0 + bh + .062)], .013, BLK, (10, 6)[L])); o.append(quad((.47, yb + .098, z0 + bh + .0485), (-.47, yb + .098, z0 + bh + .0485), (-.47, yb + .106, z0 + bh + .0495), (.47, yb + .106, z0 + bh + .0495), "lobby_led").flip()); o += [tube([(x, yb + .046, z0 + bh + .026), (x, yb + .046, z0 + bh + .062), (x, yb + .10, z0 + bh + .062)], .006, BLK, (6, 4)[L]) for x in (-.40, .40)]     # arms stand on the frame
             o.append(cbox((0, yb + .024, z0 - .02), (W / 3 - .03, .010, .03), BLK, 0)); o.append(cbox((0, yb + .024, z0 + bh - .02), (W / 3 - .03, .010, .03), BLK, 0))
         o.append(pic(-bw / 2, bw / 2, z0, z0 + bh, yb + (.0425 if L < 2 else .05), "chalk_wide", "lobby_chalk"))
         # goods; viewer's left = +x

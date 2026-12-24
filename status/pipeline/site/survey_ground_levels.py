@@ -5,7 +5,7 @@ Fields (metres above the plaza, frame B, regular grids, bilinear):
   street   roads, sidewalks, islands: spline through 15 m nodes triangulated from road markings in two panoramas + ortho; own profile for the S street
   terrain  natural ground: thin plate through the lower envelope of the Copernicus surface model, spot heights and the sidewalk edges it meets
   yard / south / verge   the paved yards beside Bar-Yehuda, which lie below / above the road, and the slope between
-  plot     lawns, beds and the ramp of our plot, stretched between plaza, sidewalk and yard
+  plot     lawns, beds and the ramp of our plot, stretched between plaza, sidewalk and the retaining wall towards the yard
   z        the 5 m grid for everybody: the hero zone's surfaces inside, terrain outside
 """
 import json, sys
@@ -104,8 +104,8 @@ def verge():
 
 
 def plot(yd):
-    """beds, lawn bank and ramp: membrane between plaza edge, sidewalk and yard (0.5 m grid), guide lines in PLOT["levels"]"""
-    P = []; Y = Field(yd); base = dict(street=street, yard=Y, abs=lambda x, y: 0 * x)
+    """beds, lawn bank and ramp: membrane between plaza edge, sidewalk and south-east border (0.5 m grid), guide lines in PLOT["levels"]"""
+    P = []; Y = Field(yd); base = dict(street=street, yard=Y, abs=lambda x, y: 0 * x, lawn_se=lambda x, y: np.interp(y + place.S[1], *np.array(D.LAWN_SE).T))
     for path, kind, v, h in D.PLOT["levels"]:
         Q = along(path, h); t = np.linspace(0, 1, len(Q)); (k0, k1), (v0, v1) = (a if isinstance(a, tuple) else (a, a) for a in (kind, v)); P += [(x, y, z, 3) for (x, y), z in zip(Q, (1 - t) * (base[k0](*Q.T) + v0) + t * (base[k1](*Q.T) + v1))]
     x0, y0, nx, ny = D.PLOT["grid"]; return field(x0, y0, .5, plate(x0, y0, .5, nx, ny, P, .3, 1.0))

@@ -13,9 +13,9 @@
  },
  {
   "item": "panel_dark",
-  "what_is_missing": "Material of the dark retail sign band",
-  "what_we_assumed": "honed charcoal basalt / sintered stone (brochure p13)",
-  "confidence": 0.6
+  "what_is_missing": "Material and joint raster of the dark retail sign band",
+  "what_we_assumed": "dark slate-like stone panels: mottled body, soft vertical water marks, thin cleft edges, light hairlines (entrance render p13; p14 shows the same band as a plain black panel, p13 was followed)",
+  "confidence": 0.65
  },
  {
   "item": "clad_rear",
@@ -32,7 +32,7 @@
  {
   "item": "asphalt_red",
   "what_is_missing": "Surface system of the Metronit lanes",
-  "what_we_assumed": "crimson pigmented binder on dense asphalt, polished on the stone tips, rubber film (straight-down photo of the junction)",
+  "what_we_assumed": "faded red pigmented binder on dense asphalt, polished on the stone tips, rubber film (straight-down photo of the junction)",
   "confidence": 0.8
  },
  {
@@ -52,5 +52,11 @@
   "what_is_missing": "Physical size of the ambientCG source scans is not published",
   "what_we_assumed": "2.0 m per tile (aggregate 10-14 mm and blade length 30-60 mm in the scan)",
   "confidence": 0.6
+ },
+ {
+  "item": "colour of paver_brick, asphalt_red, curb_red, roof_tile_red",
+  "what_is_missing": "Measured reflectance of the real surfaces",
+  "what_we_assumed": "Hue ratios taken from the straight-down photo and the entrance render, divided by a neutral surface in the same picture (sidewalk R/G 1.5, R/B 1.7; kerb red R/G 3.7; bus lane R/G 4.8), then reduced for the contrast curve of a camera",
+  "confidence": 0.55
  }
 ]

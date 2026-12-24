@@ -7,7 +7,7 @@
 //   vec3 rtStart(vec3 p, vec3 n)                              where a ray leaves the drawn surface p; global rtNear: hits closer than that do not count
 //   int rtLampNear(vec3 q, int k)                             the 8 lamps that matter most around q (k = 0 .. 7) as numbers for rtLampLight(i, q, n, out l, out d); -1 = none
 //   vec3 rtLampRest(vec3 q, vec3 n)                           what all other lamps of the floor give together. Also rtLampCount(), rtLampAt(); global rtNoLamps: see rtShade
-// #define before the chunk: RT_NO_VOLUME = never the baked light volume (one sampler less), RT_CAP = other limit for the length of a walk
+// #define before the chunk: RT_NO_VOLUME = never the baked light volume, RT_NO_CEILING = never the lamp map of the ceilings, which only counts where nothing is baked (one sampler less each), RT_CAP = other limit for the length of a walk
 //   RT_TEXTURES = colour textures at the hits (samples uAlbedoArr), RT_LIGHTMAP = baked lightmaps of the floor the camera is on (samples uRtLm): for sharp reflections in floors and tables
 // Everything a ray visits is one cell = 2 texels of uRtTex; the bit layout is described in cells.rs, the traversal is the same as in trace.rs.
 import * as THREE from 'three';
@@ -32,7 +32,7 @@ export const rtUniforms = {
   uRtLevel: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -1, 0)) }, // per level: x height of the floor (m), y 1 = ceiling taken off, z place in uRtVol | -1, w 1 = ceiling map present
   uRtGlassT: { value: new THREE.Vector3(.42, .47, .48) }, // what the glazing lets through
   uRtVol: { value: (() => { const t = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1); t.type = THREE.HalfFloatType; t.needsUpdate = true; return t; })() }, uRtVolXf: { value: new THREE.Vector4(1, 1, 0, 0) }, uRtVolH: { value: new THREE.Vector4(0, 0, 0, 0) }, // baked light (volume.js)
-  uRtLm: { value: layer() }, uRtLmPar: { value: new THREE.Vector4(0, 0, -1, 0) }, uRtLmScale: { value: Array.from({ length: 8 }, () => new THREE.Vector4(1, 1, 1, 1)) }, // lightmaps of one floor: x 1 = there, y first layer, z level
+  uRtLm: { value: layer() }, uRtLmPar: { value: new THREE.Vector4(0, 0, -1, 0) }, uRtLmScale: { value: Array.from({ length: 8 }, () => new THREE.Vector4(1, 1, 1, 1)) }, uRtLmTint: { value: Array.from({ length: 4 }, () => new THREE.Vector3(1, 1, 1)) }, // lightmaps of one floor: x 1 = there, y first layer, z level
   // lamp maps of the material system (mat_light.js); index.js keeps the values up to date
   uOutTex: { value: one(new Uint8Array([0, 0, 0, 255]), THREE.RGBAFormat, THREE.UnsignedByteType) }, uOutXf: { value: new THREE.Vector4(0, 0, .5, .5) }, uOutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
   uCeil: { value: layer() }, uCeilXf: { value: new THREE.Vector4(0, 0, .5, .5) }, uCeilTexel: { value: 1 },
@@ -55,7 +55,7 @@ uniform vec4 uRtPar, uRtGrid, uRtGroundXf, uRtGroundPar, uRtRoom, uRtLevel[12]; 
 uniform highp sampler3D uRtVol; uniform vec4 uRtVolXf, uRtVolH;
 #endif
 #ifdef RT_LIGHTMAP
-uniform highp sampler2DArray uRtLm; uniform vec4 uRtLmPar, uRtLmScale[8];
+uniform highp sampler2DArray uRtLm; uniform vec4 uRtLmPar, uRtLmScale[8]; uniform vec3 uRtLmTint[4];
 #endif
 #ifndef INTERIOR
 uniform highp sampler2DArray uCeil; uniform vec4 uCeilXf; uniform float uCeilTexel;
@@ -184,7 +184,7 @@ bool rtTrace(vec3 ro, vec3 rd, float tmax, out RtHit h) {
     n = normalize(n); uvec3 k = two ? uvec3(C.x, C.z, C.w) : C.xyz, w = two ? uvec3(D.x, D.z, D.w) : D.xyz; vec3 q = vec3(1. - wt.x - wt.y, wt);
     vec4 tint = (vec4(uvec4(k.x) >> uvec4(0u, 8u, 16u, 24u) & 255u) * q.x + vec4(uvec4(k.y) >> uvec4(0u, 8u, 16u, 24u) & 255u) * q.y + vec4(uvec4(k.z) >> uvec4(0u, 8u, 16u, 24u) & 255u) * q.z) / 255.;
     vec2 uv = vec2(uvec2(w.x, w.x >> 14u) & 16383u) * q.x + vec2(uvec2(w.y, w.y >> 14u) & 16383u) * q.y + vec2(uvec2(w.z, w.z >> 14u) & 16383u) * q.z;
-    h = RtHit(t, dot(n, rd) > 0. ? -n : n, tint.rgb, tint.a, (meta & 4096u) != 0u ? uv / 8192. - .5 : uv / 64. - 128., int(meta & 511u), int(rtNibbles(D)), int(prim), inst == RT_NONE ? -1 : int(inst), (meta & 8192u) != 0u ? -1. : float(pcg3(uvec3(a + .5 * (two ? e : f))).x >> 8u) / 16777216.);
+    h = RtHit(t, dot(n, rd) > 0. ? -n : n, tint.rgb, tint.a, (meta & 4096u) != 0u ? uv / 8192. - .5 : uv / 64. - 128., int(meta & 511u | meta >> 15u << 9u), int(rtNibbles(D)), int(prim), inst == RT_NONE ? -1 : int(inst), (meta & 8192u) != 0u ? -1. : float(pcg3(uvec3(a + .5 * (two ? e : f))).x >> 8u) / 16777216.);
     return true;
   }
   if (ground) h.t = t; return ground;
@@ -221,16 +221,16 @@ vec3 rtEdge(vec3 a, vec3 b) { float x = dot(a, b), y = abs(x), v = (.8543985 + (
 vec2 rtFix(uint v) { return vec2(v & 65535u, v >> 16u); }
 #ifdef RT_LIGHTMAP
 /** as bakedLight() in uber_light.glsl.js */
-vec3 rtLightmap(vec2 uv, int v, float dim) {
-  float l = uRtLmPar.y + float(v); vec4 a = textureLod(uRtLm, vec3(uv, l), 0.), b = textureLod(uRtLm, vec3(uv, l + 1.), 0.), c = textureLod(uRtLm, vec3(uv, l + 2.), 0.), d = textureLod(uRtLm, vec3(uv, l + 3.), 0.); a *= a * uRtLmScale[v]; b *= b * uRtLmScale[v + 1]; c *= c * uRtLmScale[v + 2]; d *= d * uRtLmScale[v + 3];
-  return uSkyLow[0] * a.x + uSkyLow[1] * a.y + uSkyLow[2] * a.z + uSkyLow[3] * a.w + uSkyZen * b.x + uSunE * (dot(b.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(c, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6]))) + d.rgb * dim;
+vec3 rtLightmap(vec2 uv, int v, vec3 dim) {
+  float l = uRtLmPar.y + float(v); vec4 a = textureLod(uRtLm, vec3(uv, l), 0.), b = textureLod(uRtLm, vec3(uv, l + 1.), 0.), c = textureLod(uRtLm, vec3(uv, l + 2.), 0.), d = textureLod(uRtLm, vec3(uv, l + 3.), 0.); vec3 tint = mix(uRtLmTint[v >> 1], uRtLmTint[(v >> 1) + 1], d.a); a *= a * uRtLmScale[v]; b *= b * uRtLmScale[v + 1]; c *= c * uRtLmScale[v + 2]; d *= d * uRtLmScale[v + 3];
+  return tint * (uSkyLow[0] * a.x + uSkyLow[1] * a.y + uSkyLow[2] * a.z + uSkyLow[3] * a.w + uSkyZen * b.x + uSunE * (dot(b.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(c, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6])))) + d.rgb * dim;
 }
 #endif
 /** light in a room at p, metres above its floor. lm: place in the lightmap, .x = 1: none. baked: from the lightmap or the light volume (mat_bake.js). Otherwise as roomLight() in uber_light.glsl.js: windows as area lights, luminaires of the ceiling
- *  map and the mean of everything bounced (tables in the first row of uRtTex). dim = lamp dimmer of the office */
-vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out float dim, out bool baked) {
-  vec4 l = uRtLevel[level]; uvec4 A, B, X, Y; rtRead(512u + uint(office > 0 ? office : uOfficeCount + level), 0, A, B); float lamp = unpackHalf2x16(A.y).y;
-  dim = office > 0 ? (level == 0 ? uLampB.y : uLampA.x * lamp) : level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y; baked = false;
+ *  map and the mean of everything bounced (tables in the first row of uRtTex). dim = lamps of the office: dimmer times colour */
+vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out vec3 dim, out bool baked) {
+  vec4 l = uRtLevel[level]; uvec4 A, B, X, Y; rtRead(uint(office > 0 ? office : uOfficeCount + level), int(uRtPar.y), A, B); float lamp = unpackHalf2x16(A.y).y;
+  dim = vec3(uvec3(B.w, B.w >> 10u, B.w >> 20u) & 1023u) * ((office > 0 ? (level == 0 ? uLampB.y : uLampA.x * lamp) : level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y) / 511.5); baked = false;
 #ifdef RT_LIGHTMAP
   if (lm.x < .9999 && uRtLmPar.x > .5 && level == int(uRtLmPar.z)) { baked = true; return rtLightmap(lm, B.z > 0u ? 4 : 0, dim); }
 #endif
@@ -240,12 +240,14 @@ vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out float dim, out
     return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) + a.rgb * (dim * (1. + a.a * n.y)), 0.);
   }
 #endif
-  if (office > 0 && A.w >> 16u == 0u) rtRead(512u + uint(uOfficeCount + level), 0, A, B); // office without a plan: the glazing of the whole floor
+  if (office > 0 && A.w >> 16u == 0u) rtRead(uint(uOfficeCount + level), int(uRtPar.y), A, B); // office without a plan: the glazing of the whole floor
   vec4 a = vec4(unpackHalf2x16(A.x), unpackHalf2x16(A.y)), b = vec4(unpackHalf2x16(A.z), unpackHalf2x16(A.w)); vec3 E = (a.rgb + b.rgb * dim) * (1. - .25 * n.y), ground = max(skyIrradiance(vec3(0., -1., 0.)), 0.) * INV_PI; float H = max(b.w - p.y, .12);
-  if (l.w > .5) E += PI * textureLod(uCeil, vec3((p.xz + n.xz * H * .8) * uCeilXf.xy + uCeilXf.zw, level), log2(max(H * 1.15 / uCeilTexel, 1.))).rgb * (.5 + .5 * n.y) * dim;
-  else E += uintBitsToFloat(B.x) * vec3(1., .93, .82) * dim * (.55 + .45 * n.y);
+  #ifndef RT_NO_CEILING
+  if (l.w > .5) E += PI * textureLod(uCeil, vec3((p.xz + n.xz * H * .8) * uCeilXf.xy + uCeilXf.zw, level), log2(max(H * 1.15 / uCeilTexel, 1.))).rgb * (.5 + .5 * n.y) * dim; else
+  #endif
+  E += b.rgb * (uintBitsToFloat(B.x) / max(max3(b.rgb), 1e-6)) * dim * (.55 + .45 * n.y);
   for (uint i = 0u; i < 4u; i++) {
-    if (i >= (B.y & 255u)) break; uvec4 W; if ((i & 1u) == 0u) { rtRead((B.y >> 8u) + (i >> 1u), 0, X, Y); W = X; } else W = Y;
+    if (i >= (B.y & 255u)) break; uvec4 W; if ((i & 1u) == 0u) { rtRead((B.y >> 8u) + (i >> 1u), int(uRtPar.y), X, Y); W = X; } else W = Y;
     vec2 u = rtFix(W.x) / 512. - 8., v = rtFix(W.y) / 512. - 8., s = rtFix(W.z) / 4096.; vec3 P = vec3(u.x, s.x, -u.y) - p, Q = vec3(v.x, s.x, -v.y) - p, d = normalize(Q - P), wn = vec3(-d.z, 0., d.x), up = vec3(0., s.y - s.x, 0.); if (dot(P, wn) < .02) continue; // wn: outwards
     vec3 a0 = normalize(P), b0 = normalize(Q), b1 = normalize(Q + up), a1 = normalize(P + up), F = rtEdge(a0, b0) + rtEdge(b0, b1) + rtEdge(b1, a1) + rtEdge(a1, a0); if (dot(F, wn) < 0.) F = -F; float f = length(F);
     vec4 w = vec4(max(wn.x, 0.), max(-wn.z, 0.), max(-wn.x, 0.), max(wn.z, 0.)); w *= w; w /= max(w.x + w.y + w.z + w.w, 1e-4); vec3 sky = uSkyLow[0] * w.x + uSkyLow[1] * w.y + uSkyLow[2] * w.z + uSkyLow[3] * w.w;
@@ -286,7 +288,7 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
       + uSunE * (sun * dGGX(max(dot(n, H), 0.), r) * vSmith(nv, up, r)) * fresnelSchlick(F0, max(dot(V, H), 0.));
   } else {
     uvec4 A, B; rtRead(uint(h.mat), 0, A, B); vec2 a = unpackHalf2x16(A.y), b = unpackHalf2x16(A.z), e = unpackHalf2x16(B.y); vec3 alb = vec3(unpackHalf2x16(A.x), a.x) * h.tint; float rough = max(a.y, MIN_ROUGH), metal = b.x, trans = b.y; uint fl = A.w;
-    int level = 0, office = h.office & 32767; float dim = 1., jit = .5, micro = unpackHalf2x16(B.z).x, open = 0.; bool in_ = (h.office & 32768) != 0, leaf = (fl & 8u) != 0u, baked = false; // micro: light that the relief of the material leaves over
+    int level = 0, office = h.office & 32767; vec3 dim = vec3(1.); float jit = .5, micro = unpackHalf2x16(B.z).x, open = 0.; bool in_ = (h.office & 32768) != 0, leaf = (fl & 8u) != 0u, baked = false; // micro: light that the relief of the material leaves over
     if (h.inst >= 0) { // words of the instance: paint, level, random number, shift of the office numbers
       uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); level = int(I.z & 15u); jit = float(I.z >> 8u & 255u) / 255.; if (office > 0) office += int(I.w); if ((fl & 256u) != 0u) { alb = vec3(unpackHalf2x16(I.x), unpackHalf2x16(I.y).x) * h.tint; metal = unpackHalf2x16(I.y).y; } }
     vec3 q = vec3(p.x, p.y - uRtLevel[level].x, p.z); if (in_) { open = uRtLevel[level].y; if (open > .5 && n.y < -.5 && q.y > 2.2) return skyRadianceHD(rd); } // the ceiling is not there while one looks into the floor from above
@@ -308,7 +310,7 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
         if (nl > 0. && s > 0.) { vec3 H = normalize(V + uSunDir); float r = max(rough * rough, .09); L += sun * (nl * clamp(nl + 2. * micro * micro - 1., 0., 1.)) * (diff * diffuseRough(nv, nl, lv, metal > .5 ? 0. : smoothstep(.55, .95, rough) * .8) + dGGX(max(dot(n, H), 0.), r) * vSmith(nv, nl, r) * fresnelSchlick(F0, max(dot(V, H), 0.))); } }
       if (coat > .01) { float f = coat * (.04 + .96 * pow5(1. - nv)); L = L * (1. - f) + f * (in_ ? Lr : rtMirror(R0, .06, m)); }
     }
-    if (e.y >= 0. && !(rtNoLamps && abs(h.ao * 255. - 254.) < .5)) { int c = int(e.y + .5); L += vec3(unpackHalf2x16(B.x), e.x) * (c < 4 ? uLampA[c] : uLampB[c - 4]) * (c == 0 ? (in_ ? dim / max(uLampA.x, 1e-3) : 1.) : 1.); }
+    if (e.y >= 0. && !(rtNoLamps && abs(h.ao * 255. - 254.) < .5)) { int c = int(e.y + .5); L += vec3(unpackHalf2x16(B.x), e.x) * (c < 4 ? uLampA[c] : uLampB[c - 4]) * (c == 0 && in_ ? dim / max(uLampA.x, 1e-3) : vec3(1.)); }
   }
   return applyAerial(L, uCamPos + rd * h.t);
 }

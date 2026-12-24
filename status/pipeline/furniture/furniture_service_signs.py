@@ -14,7 +14,8 @@ def _plate(a, w, h, t=.009, mat=PLT, r=.007):
 def wall_switch(a, gangs=3, z=1.10):
     """rectangular 118 x 78 plate with rocker switches"""
     with a.at(0, 0, z):
-        if not _plate(a, .118, .078): return
+        if not _plate(a, .118, .078):
+            w = .072 / gangs; q = lambda u, w, h, y, m: flat(a, m, [(u - w / 2, -h / 2), (u + w / 2, -h / 2), (u + w / 2, h / 2), (u - w / 2, h / 2)], y, lod=2); q(0, .0745, .0475, .0110, "plastic_grey"); [q((i - (gangs - 1) / 2) * w, w - .0025, .0445, .0130, PLT) for i in range(gangs)]; return
         w = .072 / 3 if gangs == 3 else .072 / gangs; a.extrude_y("plastic_grey", rrect(.0745, .0475, .002, 2), .0088, .0092, b=0)
         for i in range(gangs):
             x = (i - (gangs - 1) / 2) * w
@@ -41,8 +42,8 @@ def wall_socket(a, n=2, z=.30):
 def thermostat(a, z=1.45):
     with a.at(0, 0, z):
         if not _plate(a, .086, .086, .016, PLT, .012):
-            flat(a, "sign_black", [(-.033, -.017), (.033, -.017), (.033, .033), (-.033, .033)], .0180, lod=2); [seg7(a, "led_status_white", c, .020, u, .000, .0200, lod=2) for c, u in (("2", -.0125), ("3", .0045))]; return
-        a.extrude_y("sign_black", rrect(.066, .050, .005, a.seg(4, 1), c=(0, .008)), .0158, .0168, b=.0004)
+            flat(a, "screen_off", [(-.033, -.017), (.033, -.017), (.033, .033), (-.033, .033)], .0180, lod=2); [seg7(a, "led_status_white", c, .020, u, .000, .0200, lod=2) for c, u in (("2", -.0125), ("3", .0045))]; return
+        a.extrude_y("screen_off", rrect(.066, .050, .005, a.seg(4, 1), c=(0, .008)), .0158, .0168, b=.0004)
         for c, u in (("2", -.0125), ("3", .0045)): seg7(a, "led_status_white", c, .020, u, .000, .0176, lod=1)
         if a.L == 0:
             flat(a, "led_status_white", [(.0165 + .0024 * cos(t), .0180 + .0024 * sin(t)) for t in np.linspace(0, 2 * PI, 13)[:-1]], .0176, [[(.0165 + .0014 * cos(t), .0180 + .0014 * sin(t)) for t in np.linspace(0, 2 * PI, 13)[:-1]][::-1]])

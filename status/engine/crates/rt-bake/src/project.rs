@@ -89,6 +89,8 @@ pub struct Project {
     pub warnings: Vec<String>,
     /// keep the lightmap coordinates of the files loaded next; the light baker wants only those of one storey
     pub lightmaps: bool,
+    /// folder whose files replace those of the same name in assets/geo (drafts)
+    pub geo: Option<PathBuf>,
 }
 
 fn read(p: &Path) -> Result<String, String> {
@@ -132,7 +134,7 @@ impl Project {
     pub fn new(root: PathBuf, materials: &str) -> Result<Project, String> {
         let table = MaterialTable::from_json(&read(&root.join(materials))?)?;
         let catalogue = json(&root.join("data/furniture.json")).unwrap_or(Value::Null);
-        Ok(Project { builder: SceneBuilder::new(table), root, sky: SkyDesc::Clear, time: 12.65, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue, warnings: vec![], lightmaps: false })
+        Ok(Project { builder: SceneBuilder::new(table), root, sky: SkyDesc::Clear, time: 12.65, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue, warnings: vec![], lightmaps: false, geo: None })
     }
     pub fn load(file: &Path) -> Result<Project, String> {
         let v = json(file)?;
@@ -178,7 +180,7 @@ impl Project {
     }
     /// Meshes of a GLB (one per selected node), loaded once per file and LOD
     fn asset(&mut self, path: &str, lod: &str, include: &[String], exclude: &[String]) -> Result<Vec<u32>, String> {
-        let file = if Path::new(path).is_absolute() { PathBuf::from(path) } else { self.root.join(path) };
+        let file = self.file(path);
         let key = (file.clone(), format!("{lod}|{include:?}|{exclude:?}|{}", self.lightmaps));
         if let Some(m) = self.assets.get(&key) {
             return Ok(m.clone());
@@ -280,9 +282,17 @@ impl Project {
         self.stretched.insert(key, new.clone());
         (new, 1.0)
     }
+    pub fn use_drafts(&mut self, geo: Option<&Path>) -> Result<(), String> {
+        self.geo = geo.map(|g| g.canonicalize().map_err(|e| format!("{}: {e}", g.display()))).transpose()?;
+        Ok(())
+    }
+    pub fn file(&self, path: &str) -> PathBuf {
+        let draft = self.geo.as_ref().filter(|_| path.starts_with("assets/geo/")).map(|g| g.join(&path["assets/geo/".len()..])).filter(|f| f.is_file());
+        draft.unwrap_or_else(|| self.root.join(path))
+    }
     /// Is the file there? If not, say so once.
     fn exists(&mut self, path: &str) -> bool {
-        let there = self.root.join(path).is_file();
+        let there = self.file(path).is_file();
         let w = format!("{path}: no such file, skipped");
         if !there && !self.warnings.contains(&w) {
             self.warnings.push(w);
@@ -398,7 +408,7 @@ mod tests {
     /// as src/render/instancer.js and uber_vertex.glsl.js: the outer 12 cm keep their shape, the middle grows
     #[test]
     fn furniture_is_stretched_like_in_the_app() {
-        let mut p = Project { builder: SceneBuilder::default(), root: PathBuf::new(), sky: SkyDesc::None, time: 12.0, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue: Value::Null, warnings: vec![], lightmaps: false };
+        let mut p = Project { builder: SceneBuilder::default(), root: PathBuf::new(), sky: SkyDesc::None, time: 12.0, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue: Value::Null, warnings: vec![], lightmaps: false, geo: None };
         let mut m = Mesh::default();
         m.quad(0, [vec3(-0.8, 0.0, 0.4), vec3(0.75, 0.0, 0.34), vec3(0.8, 0.0, -0.4), vec3(-0.34, 0.0, -0.1)]);
         let id = p.builder.add_mesh(m);

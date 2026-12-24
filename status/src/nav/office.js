@@ -28,7 +28,7 @@ function between(L, p, az) {
 }
 /** view spots of an office: offices.json first; without them one per façade that the office touches → [{id, side, x, y, z, az, el, fov, office, level}] */
 export function spots(world, id) {
-  const o = world.office(id), L = o && world.lv[o.level]; if (!L) return []; const memo = (L._spots ||= {})[id]; if (memo?.v === L.version) return memo.list; const keep = list => ((L._spots[id] = { v: L.version, list }), list), make = (x, y, h, az, side, vid) => { const p = between(L, refine(L, L.nearestFree(x, y, 2.5) || L.nearestFree(x, y, 2.5, true) || [x, y], az), az); return { id: vid, side, x: p[0], y: p[1], z: L.ffl + h, az: wrap(az), el: -.045, fov: 66, office: id, level: o.level }; };
+  const o = world.office(id), L = o && world.lv[o.level]; if (!L) return []; const memo = (L._spots ||= {})[id]; if (memo && memo.v === L.version) return memo.list; const keep = list => ((L._spots[id] = { v: L.version, list }), list), make = (x, y, h, az, side, vid) => { const p = between(L, refine(L, L.nearestFree(x, y, 2.5) || L.nearestFree(x, y, 2.5, true) || [x, y], az), az); return { id: vid, side, x: p[0], y: p[1], z: L.ffl + h, az: wrap(az), el: -.045, fov: 66, office: id, level: o.level }; };
   const list = (o.views || []).filter(v => v?.eye).map((v, i) => { let a = v.look_bearing_plan_deg * D2R; const n = NORMAL[v.side] * D2R, c = (152.3 - v.look_bearing_plan_deg) * D2R; if (v.side in NORMAL && off(a, n) > 1.75 && off(c, n) < .8) a = c; return make(v.eye[0], v.eye[1], clamp(v.eye[2] || H, 1.2, 1.9), a, v.side || sideOf(a), v.id || `${id}-${i}`); }); // (a compass bearing is accepted too)
   return keep(list.length ? list : autoSpots(L, o.poly).map((q, i) => make(q.x, q.y, H, q.az, q.side, `${id}-${i}`)));
 }

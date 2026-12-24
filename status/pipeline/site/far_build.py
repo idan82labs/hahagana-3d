@@ -39,7 +39,7 @@ def tex(names, draft):
 SCALE = [2.0, 2.0, 2.0, 2.0]                                  # stored reflectance = real * scale (dark ground uses the range of 8 bit better)
 
 
-def lights(T):
+def lights(T, masts=False):
     """street lamps along the roads (x, y, z of the lamp, strength), thinned with the distance; house lights far away are derived in the browser"""
     from far_ground import geo, width
     from far_terrain import drop, CENTRE
@@ -50,8 +50,10 @@ def lights(T):
         if h in ("track", "service", "busway") and d > 700 or h == "track" or t.get("lit") == "no" or d > 12000: continue
         big = h in ("motorway", "trunk", "primary", "secondary", "motorway_link", "trunk_link", "primary_link"); step = (42 if big else 33) * (1 if d < 3000 else 1.7 if d < 6000 else 2.6 if big else 4); L = LineString(p); w = width(t)[0] / 2 + .8
         for s in np.arange(step * rng.random(), L.length, step):
-            a, b = np.array(L.interpolate(s).coords[0]), np.array(L.interpolate(min(L.length, s + 1)).coords[0]); v = b - a; n = np.hypot(*v); v = np.array([-v[1], v[0]]) / n if n > .1 else np.array([0, 1.]); q = a + v * w * (1 if int(s / step) % 2 or big else -1); P.append((*q, 11. if big else 7.5, 1.6 if big else .8))
-    P = np.array(P); d = np.hypot(*(P[:, :2] - CENTRE).T); k = (d > 160); P, d = P[k], d[k]; P[:, 2] += T.z(P[:, 0], P[:, 1]) - drop(d); return P.astype("f4")
+            a, b = np.array(L.interpolate(s).coords[0]), np.array(L.interpolate(min(L.length, s + 1)).coords[0]); v = b - a; n = np.hypot(*v); v = np.array([-v[1], v[0]]) / n if n > .1 else np.array([0, 1.]); q = a + v * w * (1 if int(s / step) % 2 or big else -1); P.append((*q, *((13.5, 2.2) if t.get("ref") == "75" else (11., 1.6) if big else (7.5, .8))))
+    from far_ground import extra, to_b
+    for e, n, h, c in extra().get("lamps", []): P.append((*to_b([[e, n]])[0], h, c))   # yards, bus depot, training pitch
+    P = np.array(P); d = np.hypot(*(P[:, :2] - CENTRE).T); k = (d > 160); P, d = P[k], d[k]; H = P[:, 2].copy(); P[:, 2] += T.z(P[:, 0], P[:, 1]) - drop(d); return (P.astype("f4"), H) if masts else P.astype("f4")
 
 
 def shades(T):

@@ -24,6 +24,9 @@ pi, tau = math.pi, math.tau
 rad, sin, cos = math.radians, math.sin, math.cos
 
 
+cross2 = lambda a, b: a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+
+
 # ------------------------------------------------------------------ native helper (occlusion, preview pictures)
 def native():
     global _lib
@@ -31,7 +34,7 @@ def native():
     src = HERE / "vehk.c"; d = Path(os.environ.get("VEH_TMP", tempfile.gettempdir())); so = d / "vehk.so"
     try:
         if not so.exists() or so.stat().st_mtime < src.stat().st_mtime:
-            d.mkdir(parents=True, exist_ok=True); tmp = d / f"vehk{os.getpid()}.so"; subprocess.run(["cc", "-O3", "-march=native", "-ffast-math", "-shared", "-fPIC", "-o", str(tmp), str(src), "-lm"], check=True); os.replace(tmp, so)
+            d.mkdir(parents=True, exist_ok=True); tmp = d / f"vehk{os.getpid()}.so"; subprocess.run(["cc", "-O2", "-march=native", "-ffast-math", "-shared", "-fPIC", "-o", str(tmp), str(src), "-lm"], check=True); os.replace(tmp, so)
         _lib = ctypes.CDLL(str(so))
     except (OSError, subprocess.CalledProcessError) as e: print("no C compiler, occlusion is left out:", e, file=sys.stderr); _lib = None
     return _lib
@@ -56,14 +59,20 @@ def softplus(x, k): return k * np.logaddexp(0, x / k)               # 0 below, x
 def srgb(h): c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]; return tuple(x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c)
 
 
-def curve(pts, sm=.03, n=1500, ext=.6, lin=False):
-    """1-D profile through points (monotone between them), rounded with a Gaussian of `sm` metres; straight on beyond the ends. Fast table look-up."""
-    p = np.array(sorted(pts), float); x, y = p[:, 0], p[:, 1]
-    if len(p) == 1: return lambda q: np.full(np.shape(q), y[0])
-    X = np.linspace(x[0] - ext, x[-1] + ext, n); Y = np.interp(X, x, y) if lin or len(p) < 3 else PchipInterpolator(x, y)(np.clip(X, x[0], x[-1])); e = 1e-3
-    s0 = (y[1] - y[0]) / (x[1] - x[0]); s1 = (y[-1] - y[-2]) / (x[-1] - x[-2]); Y = np.where(X < x[0], y[0] + (X - x[0]) * s0, np.where(X > x[-1], y[-1] + (X - x[-1]) * s1, Y))
-    if sm > 0: d = X[1] - X[0]; k = int(3 * sm / d) + 1; g = np.exp(-.5 * (np.arange(-k, k + 1) * d / sm) ** 2); g /= g.sum(); L = np.r_[Y[0] + (np.arange(-k, 0)) * (Y[1] - Y[0]), Y, Y[-1] + np.arange(1, k + 1) * (Y[-1] - Y[-2])]; Y = np.convolve(L, g, "valid")
-    return lambda q: np.interp(q, X, Y)
+class Tab(ctypes.Structure): _fields_ = [("x0", ctypes.c_double), ("dx", ctypes.c_double), ("n", ctypes.c_int), ("_", ctypes.c_int), ("y", ctypes.POINTER(ctypes.c_double))]
+
+
+class curve:
+    """1-D profile through points (monotone between them), rounded with a Gaussian of `sm` metres; straight on beyond the ends"""
+    def __init__(s, pts, sm=.03, n=700, ext=.5, lin=False):
+        p = np.array(sorted(tuple(map(float, q)) for q in pts)); x, y = p[:, 0], p[:, 1]
+        if len(p) == 1: s.X, s.Y = np.array([0., 1]), np.array([y[0], y[0]]); return
+        X = np.linspace(x[0] - ext, x[-1] + ext, n); Y = np.interp(X, x, y) if lin or len(p) < 3 else PchipInterpolator(x, y)(np.clip(X, x[0], x[-1]))
+        s0 = (y[1] - y[0]) / (x[1] - x[0]); s1 = (y[-1] - y[-2]) / (x[-1] - x[-2]); Y = np.where(X < x[0], y[0] + (X - x[0]) * s0, np.where(X > x[-1], y[-1] + (X - x[-1]) * s1, Y))
+        if sm > 0: d = X[1] - X[0]; k = int(3 * sm / d) + 1; g = np.exp(-.5 * (np.arange(-k, k + 1) * d / sm) ** 2); g /= g.sum(); Y = np.convolve(np.r_[Y[0] + np.arange(-k, 0) * (Y[1] - Y[0]), Y, Y[-1] + np.arange(1, k + 1) * (Y[-1] - Y[-2])], g, "valid")
+        s.X, s.Y = X, Y
+    def __call__(s, q): return np.interp(q, s.X, s.Y)
+    def tab(s): s.Y = np.ascontiguousarray(s.Y, np.float64); return Tab(s.X[0], s.X[1] - s.X[0], len(s.Y), 0, s.Y.ctypes.data_as(ctypes.POINTER(ctypes.c_double)))
 
 
 def smax(a, b, r, p=2.35):
@@ -144,7 +153,7 @@ class Node:
 
 class Kit:
     """one level of detail of a vehicle. k.L = level (0 fine .. 2 coarse), k.q(a, b, c) picks by level"""
-    def __init__(s, lod=0): s.L = lod; s.nodes = {}; s.cur = s.node("body"); s.M = [np.eye(4)]; s._both = False; s.fixed = None
+    def __init__(s, lod=0): s.L = lod; s.nodes = {}; s.cur = s.node("body"); s.M = [np.eye(4)]; s._both = False; s.fixed = None; s.alias = {}; s.small = False
     def q(s, *v): return v[min(s.L, len(v) - 1)]
     def node(s, name, at=(0, 0, 0), extras=None):
         if name not in s.nodes: s.nodes[name] = Node(name, at, extras)
@@ -171,17 +180,24 @@ class Kit:
         try: yield s
         finally: s.fixed = o
 
+    @contextmanager
+    def ghost(s):
+        """small parts that do not darken what is behind them (occlusion is stored per vertex, a number plate would shade half a tailgate)"""
+        o, s.small = s.small, True
+        try: yield s
+        finally: s.small = o
+
     # ---- input
     def raw(s, m, P, N, I, uv=None, tint=None, ao=None):
         """vertices with normals, triangles I"""
         P, N, I = np.asarray(P, float).reshape(-1, 3), np.asarray(N, float).reshape(-1, 3), np.asarray(I, int).reshape(-1, 3)
         if not len(I): return s
-        M = s.M[-1]
+        M = s.M[-1]; m = s.alias.get(m, m)
         if len(s.M) > 1: R = M[:3, :3]; P = P @ R.T + M[:3, 3]; N = unit(N @ np.linalg.inv(R)); I = I[:, ::-1] if np.linalg.det(R) < 0 else I
         if uv is None: uv = _boxuv(P, N)
         t = np.ones(3) if tint is None else np.asarray(srgb(tint) if isinstance(tint, str) else tint, float); a = s.fixed if ao is None else ao
         for mir in ((1, -1) if s._both else (1,)):
-            q = np.array([mir, 1, 1.]); s.cur.b.setdefault(m, []).append(dict(P=P * q, N=N * q, I=I if mir > 0 else I[:, ::-1], uv=np.asarray(uv, float), t=np.broadcast_to(t, (len(P), 3)), ao=a))
+            q = np.array([mir, 1, 1.]); s.cur.b.setdefault(m, []).append(dict(P=P * q, N=N * q, I=I if mir > 0 else I[:, ::-1], uv=np.asarray(uv, float), t=np.broadcast_to(t, (len(P), 3)), ao=a, small=s.small))
         return s
     def tris(s, m, V, I, angle=40, tint=None, uv=None):
         """solid given by vertices and triangles (or polygons), normals by angle"""
@@ -247,13 +263,13 @@ class Kit:
                 for b in range(len(prof) - 1): F += [(b0 + b * n + i, b0 + b * n + (i + 1) % n, b0 + (b + 1) * n + (i + 1) % n, b0 + (b + 1) * n + i) for i in range(n)]
                 caps[0].append((b0, n)); caps[1].append((b0 + (len(prof) - 1) * n, n))
             V = np.array(V); I = [tri_faces(F)]
-            for k in ((0, 1) if bottom else (1,)): ids = np.concatenate([np.arange(a, a + n) for a, n in caps[k]]); t = ids[earcut.triangulate_float64(V[ids, :2], np.cumsum([n for _, n in caps[k]]).astype(np.uint32)).reshape(-1, 3).astype(int)]; a = np.cross(V[t[:, 1], :2] - V[t[:, 0], :2], V[t[:, 2], :2] - V[t[:, 0], :2]); t = np.where(((a > 0) == (k == 1))[:, None], t, t[:, ::-1]); I.append(t)
+            for k in ((0, 1) if bottom else (1,)): ids = np.concatenate([np.arange(a, a + n) for a, n in caps[k]]); t = ids[earcut.triangulate_float64(V[ids, :2], np.cumsum([n for _, n in caps[k]]).astype(np.uint32)).reshape(-1, 3).astype(int)]; a = cross2(V[t[:, 1], :2] - V[t[:, 0], :2], V[t[:, 2], :2] - V[t[:, 0], :2]); t = np.where(((a > 0) == (k == 1))[:, None], t, t[:, ::-1]); I.append(t)
             s.tris(m, V, np.concatenate(I), angle, tint)
         return s
     def flat(s, g, z, m, tint=None, up=True):
         """printed shape in the local xy plane"""
         for p in polys(g):
-            p = shapely.geometry.polygon.orient(p, 1); r = [np.array(q.coords)[:-1] for q in [p.exterior, *p.interiors]]; V = np.concatenate(r); t = earcut.triangulate_float64(V, np.cumsum([len(q) for q in r]).astype(np.uint32)).reshape(-1, 3).astype(int); a = np.cross(V[t[:, 1]] - V[t[:, 0]], V[t[:, 2]] - V[t[:, 0]]); t = np.where(((a > 0) == up)[:, None], t, t[:, ::-1]); s.raw(m, np.c_[V, np.full(len(V), z)], np.tile((0, 0, 1. if up else -1.), (len(V), 1)), t, tint=tint)
+            p = shapely.geometry.polygon.orient(p, 1); r = [np.array(q.coords)[:-1] for q in [p.exterior, *p.interiors]]; V = np.concatenate(r); t = earcut.triangulate_float64(V, np.cumsum([len(q) for q in r]).astype(np.uint32)).reshape(-1, 3).astype(int); a = cross2(V[t[:, 1]] - V[t[:, 0]], V[t[:, 2]] - V[t[:, 0]]); t = np.where(((a > 0) == up)[:, None], t, t[:, ::-1]); s.raw(m, np.c_[V, np.full(len(V), z)], np.tile((0, 0, 1. if up else -1.), (len(V), 1)), t, tint=tint)
         return s
     def grid(s, P, m, flip=False, angle=179, tint=None, N=None):
         """surface through nu x nv points, normal = dP/du x dP/dv"""
@@ -270,7 +286,7 @@ class Kit:
 
 
 def _cap(V, f):
-    p = V[list(f)]; n = np.zeros(3); n += np.cross(p, np.roll(p, -1, 0)).sum(0); n = unit(n); a = unit(np.cross(n, (1, 0, 0) if abs(n[0]) < .8 else (0, 1, 0))); b = np.cross(n, a); q = np.stack([p @ a, p @ b], 1); t = earcut.triangulate_float64(q, np.array([len(q)], np.uint32)).reshape(-1, 3).astype(int); ar = np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]); t = np.where((ar > 0)[:, None], t, t[:, ::-1]); return np.asarray(f, int)[t]
+    p = V[list(f)]; n = np.zeros(3); n += np.cross(p, np.roll(p, -1, 0)).sum(0); n = unit(n); a = unit(np.cross(n, (1, 0, 0) if abs(n[0]) < .8 else (0, 1, 0))); b = np.cross(n, a); q = np.stack([p @ a, p @ b], 1); t = earcut.triangulate_float64(q, np.array([len(q)], np.uint32)).reshape(-1, 3).astype(int); ar = cross2(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]); t = np.where((ar > 0)[:, None], t, t[:, ::-1]); return np.asarray(f, int)[t]
 
 
 def _boxuv(P, N): k = np.argmax(np.abs(N) + (1e-6, 0, 2e-6), 1); return np.where((k == 0)[:, None], P[:, [1, 2]], np.where((k == 1)[:, None], P[:, [0, 2]], P[:, [0, 1]]))
@@ -295,8 +311,30 @@ def _rbox(h, r, seg):
 
 
 # ------------------------------------------------------------------ smooth bodies
+class Lattice:
+    """mesh lines of a chart that flow with the body: lines a = const (a = t on the walls, y on top) and lines that run between guide curves b(a). Spacing follows the change of the
+    normals, so that reflections stay smooth with few triangles; `uv` turns chart coordinates into line numbers"""
+    def __init__(s, sh, ch, a0, a1, guides, tol=.0012, ang=1.0, big=(.35, .20), small=(.02, .008), q=.88, n=(300, 170)):
+        s.ch, s.g = ch, guides; m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3); good = np.abs(np.sum(N * N, -1) - 1) < .1
+        def lines(X, ax, big, small):
+            h = X[1] - X[0]; Q, M = np.moveaxis(P, ax, 0), np.moveaxis(N, ax, 0); d = lambda F: F[2:] - 2 * F[1:-1] + F[:-2]; eN = np.linalg.norm(d(M), axis=-1) / h ** 2 / (8 * rad(ang)); eP = np.abs(np.sum(d(Q) * M[1:-1], -1)) / h ** 2 / (8 * tol); L = np.linalg.norm(np.diff(Q, axis=0), axis=-1); ok = L.max() if False else np.median(L, 1) / h; e = np.maximum(np.quantile(np.minimum(eN, 1 / (h * .5) ** 2 * 50), q, axis=1), np.quantile(eP, q, axis=1)); r = np.sqrt(np.r_[e[0], e, e[-1]]); r = np.convolve(np.pad(r, 3, mode="edge"), np.array([1, 2, 3, 4, 3, 2, 1]) / 16, "valid"); sp = np.r_[ok, ok[-1]]; r = np.clip(r, np.maximum(sp / big, 1e-6), sp / small); c = np.r_[0, np.cumsum((r[1:] + r[:-1]) / 2 * h)]; k = max(1, int(np.ceil(c[-1]))); return np.interp(np.linspace(0, c[-1], k + 1), c, X)
+        s.A = lines(A, 0, big[0], small[0]); s.V = np.unique(np.r_[lines(V, 1, big[1], small[1]), np.arange(m + 1)]); keep = [0]
+        for i in range(1, len(s.V)):                                # guides are always lines; drop lines that stand too close to one
+            if s.V[i] - s.V[keep[-1]] > .38 * (np.median(np.diff(s.V))) or s.V[i] == round(s.V[i]):
+                if s.V[i] == round(s.V[i]) and len(keep) > 1 and s.V[i] - s.V[keep[-1]] < .38 * np.median(np.diff(s.V)) and s.V[keep[-1]] != round(s.V[keep[-1]]): keep.pop()
+                keep.append(i)
+        s.V = s.V[keep]
+    def pt(s, a, v):
+        """line parameters -> chart point"""
+        a, v = np.asarray(a, float), np.asarray(v, float); G = np.stack([g(a) for g in s.g]); i = np.clip(v.astype(int), 0, len(s.g) - 2); f = v - i; j = np.arange(len(a)); b = G[i, j] * (1 - f) + G[i + 1, j] * f; return np.stack([a, b], 1) if s.ch == "w" else np.stack([b, a], 1)
+    def uv(s, c):
+        """chart -> continuous line numbers"""
+        a, b = (c[:, 0], c[:, 1]) if s.ch == "w" else (c[:, 1], c[:, 0]); G = np.stack([g(a) for g in s.g]); j = np.arange(len(a)); i = np.clip(np.sum(G <= b[None], 0) - 1, 0, len(s.g) - 2); v = i + (b - G[i, j]) / np.maximum(G[i + 1, j] - G[i, j], 1e-6); ex = lambda x, X: np.interp(x, X, np.arange(len(X))) + np.minimum((x - X[0]) / (X[1] - X[0]), 0) + np.maximum((x - X[-1]) / (X[-1] - X[-2]), 0); return np.stack([ex(a, s.A), ex(v, s.V)], 1)
+    def nodes(s): return s.pt(np.repeat(s.A, len(s.V)), np.tile(s.V, len(s.A))), np.stack([np.repeat(np.arange(len(s.A)), len(s.V)), np.tile(np.arange(len(s.V)), len(s.A))], 1).astype(float)
+
+
 class Shell:
-    """F(P) < 0 inside. The wall chart shoots horizontal rays outwards from a rounded rectangle (half width xc, front yf, rear yr) inside the body; its corners count as arcs of radius R"""
+    """F: object with solve(origins, directions, length, sign) and normal(points) (veh_car.Surface). The wall chart shoots horizontal rays outwards from a rounded rectangle (half width xc, front yf, rear yr) inside the body; its corners count as arcs of radius R"""
     def __init__(s, F, xc, yf, yr, R=.4, reach=1.5, ztop=3.0): s.F, s.xc, s.yf, s.yr, s.R, s.reach, s.ztop = F, xc, yf, yr, R, reach, ztop; s.t1 = xc; s.t2 = s.t1 + R * pi / 2; s.t3 = s.t2 + yf - yr; s.t4 = s.t3 + R * pi / 2; s.t5 = s.t4 + xc
     # chart coordinates
     def tf(s, x): return x                                          # on the front face
@@ -308,21 +346,12 @@ class Shell:
         return np.where(y > s.yf, np.where(x < s.xc, x, s.t1 + a * s.R), np.where(y < s.yr, np.where(x < s.xc, s.t5 - x, s.t3 + b * s.R), s.ts(y)))
     def ray(s, t):
         t = np.asarray(t, float); a = np.clip((t - s.t1) / s.R, 0, pi / 2); b = np.clip((t - s.t3) / s.R, 0, pi / 2); ang = pi / 2 - a - b; d = np.stack([np.cos(ang), np.sin(ang)], -1); o = np.stack([np.where(t < s.t1, t, np.where(t > s.t4, s.t5 - t, s.xc)), np.clip(s.yf - (t - s.t2), s.yr, s.yf)], -1); return o, d
-    def solve(s, o, d, L):
-        """first way out along the rays, by marching and bisection + secant"""
-        n = 22; q = np.linspace(0, 1, n) * L; f = s.F(o[:, None] + d[:, None] * q[None, :, None]); out = f > 0; k = np.where(out.any(1), np.argmax(out, 1), n - 1); k = np.maximum(k, 1); r = np.arange(len(o)); a, b, fa, fb = q[k - 1], q[k], f[r, k - 1], f[r, k]
-        for i in range(9):
-            w = np.clip(fa / np.where(np.abs(fa - fb) < 1e-12, -1e-12, fa - fb), .02, .98) if i % 3 else .5; m = a + (b - a) * w; fm = s.F(o + d * m[:, None]); up = fm > 0; b, fb = np.where(up, m, b), np.where(up, fm, fb); a, fa = np.where(up, a, m), np.where(up, fa, fm)
-        return o + d * (a + (b - a) * np.clip(fa / np.where(np.abs(fa - fb) < 1e-14, -1e-14, fa - fb), 0, 1))[:, None]
     def pos(s, ch, uv):
         """points of the surface from chart coordinates"""
-        uv = np.asarray(uv, float).reshape(-1, 2)
-        if ch == "w": o, d = s.ray(uv[:, 0]); z = np.zeros((len(uv), 1)); return s.solve(np.c_[o, uv[:, 1]], np.c_[d, z], s.reach)
-        # from above: the first way in = the last way out from inside
-        o = np.c_[uv, np.full(len(uv), s.ztop)]; d = np.tile((0, 0, -1.), (len(uv), 1)); F, s.F = s.F, lambda P: -F(P)
-        try: return s.solve(o, d, s.ztop - .1)
-        finally: s.F = F
-    def nrm(s, P, h=4e-4): g = np.stack([s.F(P + e) - s.F(P - e) for e in np.eye(3) * h], -1); return unit(g)
+        uv = np.asarray(uv, float).reshape(-1, 2); n = len(uv)
+        if ch == "w": o, d = s.ray(uv[:, 0]); return s.F.solve(np.c_[o, uv[:, 1]], np.c_[d, np.zeros(n)], s.reach, 1)
+        return s.F.solve(np.c_[uv, np.full(n, s.ztop)], np.tile((0, 0, -1.), (n, 1)), s.ztop - .1, -1)
+    def nrm(s, P): return s.F.normal(P)
     def eval(s, ch, uv): P = s.pos(ch, uv); return P, s.nrm(P)
     def on(s, ch, uv, off=0.0): P, N = s.eval(ch, uv); return P + N * off
 
@@ -353,9 +382,50 @@ class Shell:
             if er.max() > 1 or l > lmax: j = int(i[np.argmax(er)]) if er.max() > 1 else (a + b) // 2; keep.add(j % m); st += [(a, j), (j, b)]
         return D[sorted(keep)]
 
+    def lring(s, lat, c, tol, step=.02):
+        """closed chart polyline -> points at its corners, where it crosses the mesh lines and where the surface needs them"""
+        c = np.asarray(c, float); e = np.roll(c, -1, 0) - c; l = np.linalg.norm(e, axis=1); c, e, l = c[l > 1e-7], e[l > 1e-7], l[l > 1e-7]; u = e / l[:, None]; turn = np.arccos(np.clip(np.sum(u * np.roll(u, 1, 0), 1), -1, 1)); st = np.r_[0, np.cumsum(l)]; L = st[-1]; at = lambda d: np.stack([np.interp(d, st, np.r_[c[:, k], c[0, k]]) for k in (0, 1)], 1); cor = st[:-1][turn > rad(14)]; d = np.unique(np.r_[np.linspace(0, L, max(8, int(L / step)) + 1)[:-1], st[:-1]]); w = lat.uv(at(np.r_[d, L])); X = []
+        for k in (0, 1):
+            f = w[:, k]; a, b = f[:-1], f[1:]; lo, hi = np.minimum(a, b), np.maximum(a, b); n = np.ceil(lo - 1e-9); ok = (n <= hi) & (hi - lo > 1e-9)
+            while ok.any(): i = np.nonzero(ok)[0]; g = (n[i] - a[i]) / (b[i] - a[i]); X.append((d[i] + g * (np.r_[d, L][i + 1] - d[i])) % L); n = n + 1; ok = (n <= hi) & (hi - lo > 1e-9)
+        X = np.sort(np.concatenate(X)) if X else np.zeros(0); fix = np.sort(cor) if len(cor) else np.array([0.]); D = [(q, True) for q in fix] + [(q, False) for q in X]; D.sort(); W = lat.uv(at(np.array([q for q, _ in D]))); out = []
+        for i, (q, f) in enumerate(D):                              # thin out crossings that lie close together
+            near = lambda j: np.linalg.norm(W[i] - W[j])
+            if f or ((not out or near(out[-1]) > .34) and all(near(j) > .34 for j in (np.nonzero([g for _, g in D])[0] if len(cor) else [0]) if abs(j - i) < 14 or abs(j - i) > len(D) - 14)): out.append(i)
+        q = [D[i][0] for i in out]; q = q if len(q) > 2 else sorted({*q, L / 3, 2 * L / 3, 0.}); Q = []
+        for a, b in zip(q, q[1:] + [q[0] + L]):                     # accuracy of the edge itself
+            Q.append(a); t = np.linspace(a, b, 9)[1:-1]; P = s.pos(s_ch := lat.ch, at(np.r_[a, t, b] % L)); g = P[-1] - P[0]; l2 = max(float(g @ g), 1e-14); f = np.clip((P[1:-1] - P[0]) @ g / l2, 0, 1); er = np.linalg.norm(P[1:-1] - P[0] - f[:, None] * g, axis=1).max(); n = int(np.ceil(np.sqrt(er / tol))) if er > tol else 1; Q += [a + (b - a) * j / n for j in range(1, min(n, 8))]
+        return at(np.array(Q) % L)
+
+    def lmesh(s, lat, p, tol):
+        """polygon -> chart points, triangles, rings; the inside consists of the crossings of the mesh lines"""
+        p = shapely.geometry.polygon.orient(p.simplify(5e-5), 1); R = [s.lring(lat, np.array(q.coords)[:-1], tol) for q in [p.exterior, *p.interiors]]; R = [r for r in R if len(r) > 2]; G, I = lat.nodes(); ok = shapely.contains_xy(p, G[:, 0], G[:, 1]); G, I = G[ok], I[ok]; sk = np.array([[1, .0], [.03, 1.0]])
+        W = [lat.uv(r) for r in R]; E = shapely.MultiLineString([np.r_[w, w[:1]] for w in W])
+        if len(G): ok = shapely.distance(shapely.points(I), E) > .30; G, I = G[ok], I[ok]
+        X = {}
+        for t in range(16):
+            Q, U = np.concatenate([*R, G]), np.concatenate([*W, I]) @ sk; T = np.array([[0, 1, 2]]) if len(Q) == 3 else Delaunay(U, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); have = set((e[:, 0] * 1000003 + e[:, 1]).tolist()); o = 0; bad = False; NR = []
+            for r in R:
+                n = len(r); a = np.arange(o, o + n); b = np.r_[a[1:], o]; key = np.minimum(a, b) * 1000003 + np.maximum(a, b); miss = np.array([x not in have for x in key.tolist()]); o += n
+                if miss.any(): bad = True; m = (r + np.roll(r, -1, 0)) / 2; NR.append(np.concatenate([[x, y] if z else [x] for x, y, z in zip(r, m, miss)]))
+                else: NR.append(r)
+            if bad and t < 15: R = NR; W = [lat.uv(r) for r in R]; continue
+            A, B, C = U[T[:, 0]], U[T[:, 1]], U[T[:, 2]]; ar = cross2(B - A, C - A); c = (A + B + C) / 3; k = Polygon(W[0] @ sk, [w @ sk for w in W[1:]]); k = k if k.is_valid else k.buffer(0); T = T[(np.abs(ar) > 1e-9) & shapely.contains_xy(k, c[:, 0], c[:, 1])]; A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = cross2(B - A, C - A); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[np.abs(ar) > 1e-10]; o = np.cumsum([0] + [len(r) for r in R])
+            # triangles that face the wrong way in space (long and thin, where the chart sees the surface at a flat angle): split their longest edge, drop what stays thin
+            P, N = s.eval(lat.ch, Q); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * (-1 if lat.ch == "w" else 1); E3 = np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2); hgt = np.linalg.norm(f, axis=1) / np.maximum(E3.max(1), 1e-9); fl = np.sum(f * N[T].sum(1), 1) <= 0; w = np.nonzero(fl & (hgt > 2 * tol))[0]
+            if not len(w) or t > 6: T = T[~(fl & (hgt < .006))]; break
+            add = [{} for _ in R]; new = []
+            for q in w:
+                j = int(np.argmax(E3[q])); a, b = sorted((int(T[q, j]), int(T[q, (j + 1) % 3]))); i = int(np.searchsorted(o, a, "right")) - 1
+                if i < len(R) and b < o[i + 1] and (b - a == 1 or (a == o[i] and b == o[i + 1] - 1)): add[i][(a if b - a == 1 else b) - o[i]] = (Q[a] + Q[b]) / 2
+                else: new.append((Q[a] + Q[b]) / 2)
+            R = [np.array([z for x, y in enumerate(r) for z in ([y, d[x]] if x in d else [y])]) for r, d in zip(R, add)]; W = [lat.uv(r) for r in R]
+            if new: new = np.unique(np.round(new, 6), axis=0); G = np.concatenate([G, new]); I = np.concatenate([I, lat.uv(new)])
+        return Q, T, [np.arange(a, b) for a, b in zip(o[:-1], o[1:])]
+
     def mesh(s, ch, p, pts, h=.03, tol=6e-4, margin=.4, k=2.0, ang=8.0, lmax=.25):
         """polygon with holes -> chart points, triangles (CCW in the chart) and rings of boundary indices"""
-        p = shapely.geometry.polygon.orient(p, 1); R = [s.ring(ch, np.array(q.coords)[:-1], h, tol, ang, lmax) for q in [p.exterior, *p.interiors]]; R = [r for r in R if len(r) > 2]; S = np.array([1, k]) if ch == "w" else np.array([1.5, 1])
+        p = shapely.geometry.polygon.orient(p.simplify(5e-5), 1); R = [s.ring(ch, np.array(q.coords)[:-1], h, tol, ang, lmax) for q in [p.exterior, *p.interiors]]; R = [r for r in R if len(r) > 2]; S = np.array([1, k]) if ch == "w" else np.array([1.5, 1])
         if len(pts):
             ins = pts[shapely.contains_xy(p, pts[:, 0], pts[:, 1])]; A = np.concatenate([r for r in R]); B = np.concatenate([np.roll(r, -1, 0) for r in R]); A, B = A * S, B * S
             if len(ins): # keep out of the circles over the boundary edges, so that these edges become part of the triangulation
@@ -364,26 +434,26 @@ class Shell:
                 pts = ins[ok]
             else: pts = ins
         for _ in range(9):
-            Q = np.concatenate([*R, pts]) if len(pts) else np.concatenate(R); T = Delaunay(Q * S, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); have = set((E[:, 0] * 1000003 + E[:, 1]).tolist()); o = 0; bad = False; NR = []
+            Q = np.concatenate([*R, pts]) if len(pts) else np.concatenate(R); T = np.array([[0, 1, 2]]) if len(Q) == 3 else Delaunay(Q * S, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); have = set((E[:, 0] * 1000003 + E[:, 1]).tolist()); o = 0; bad = False; NR = []
             for r in R:
                 n = len(r); a = np.arange(o, o + n); b = np.r_[a[1:], o]; key = np.minimum(a, b) * 1000003 + np.maximum(a, b); miss = np.array([x not in have for x in key.tolist()]); o += n
                 if miss.any(): bad = True; m = (r + np.roll(r, -1, 0)) / 2; NR.append(np.concatenate([[x, y] if z else [x] for x, y, z in zip(r, m, miss)]))
                 else: NR.append(r)
-            if not bad: break
+            if not bad or _ == 8: break
             R = NR
-        A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = np.cross(B - A, C - A); c = (A + B + C) / 3; ok = (np.abs(ar) > 1e-10) & shapely.contains_xy(p, c[:, 0], c[:, 1]); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[ok]; o = np.cumsum([0] + [len(r) for r in R]); return Q, T, [np.arange(a, b) for a, b in zip(o[:-1], o[1:])]
+        A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = (B - A)[:, 0] * (C - A)[:, 1] - (B - A)[:, 1] * (C - A)[:, 0]; c = (A + B + C) / 3; ok = (np.abs(ar) > 1e-10) & shapely.contains_xy(p, c[:, 0], c[:, 1]); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[ok]; o = np.cumsum([0] + [len(r) for r in R]); return Q, T, [np.arange(a, b) for a, b in zip(o[:-1], o[1:])]
 
     def skin(s, k, ch, g, m, pts=None, off=0.0, lip=None, lipm=None, open_=None, flip=False, tint=None, h=.03, tol=6e-4, ang=8.0, lmax=.25, out=False):
         """panel(s) g (shapely, chart coordinates) of material m, `off` metres above the surface. lip = (r, d): edge rounded with r and turned in by d; open_(uv of edge middles) -> edges that stay open; out = rim stands up from the surface below (raised part)"""
         for p in polys(g):
-            Q, T, R = s.mesh(ch, p, np.zeros((0, 2)) if pts is None else pts, h, tol, ang=ang, lmax=lmax); P, N = s.eval(ch, Q); P = P + N * off; fl = (ch == "w") != flip    # the wall chart is left-handed seen from outside
+            Q, T, R = s.lmesh(pts, p, tol) if isinstance(pts, Lattice) else s.mesh(ch, p, np.zeros((0, 2)) if pts is None else pts, h, tol, ang=ang, lmax=lmax); P, N = s.eval(ch, Q); P = P + N * off; fl = (ch == "w") != flip    # the wall chart is left-handed seen from outside
             k.raw(m, P, -N if flip else N, T[:, ::-1] if fl else T, uv=Q, tint=tint)
             if lip is None: continue
             r, d = lip
             for a in R:
                 b = np.roll(a, -1); go = np.ones(len(a), bool) if open_ is None else ~open_((Q[a] + Q[b]) / 2); A = P[a]; nn = N[a] * (-1 if flip else 1); e = unit(P[b] - A); pe = np.roll(e, 1, 0); si = np.cross(unit(e + pe), nn) * (1 if ch == "t" else -1); si = unit(si - nn * np.sum(si * nn, 1)[:, None]); co = np.clip(np.sum(unit(e + pe) * e, 1), .5, 1)[:, None]; B = A + si * r / co - nn * r; C = B - nn * d; n = len(a); i = np.arange(n); j = np.roll(i, -1); i, j = i[go], j[go]
                 if not len(i): continue
-                V = np.concatenate([A, B, B, C]); NN = np.concatenate([nn, si, si, si]); F = np.concatenate([np.stack([i, i + n, j + n], 1), np.stack([i, j + n, j], 1), np.stack([i + 2 * n, i + 3 * n, j + 3 * n], 1), np.stack([i + 2 * n, j + 3 * n, j + 2 * n], 1)]); k.raw(lipm or m, V, NN, F[:, ::-1] if (ch == "w") != flip else F, tint=tint)
+                V = np.concatenate([A, C]); NN = np.concatenate([nn, unit(si + nn * .25)]); F = np.concatenate([np.stack([i, i + n, j + n], 1), np.stack([i, j + n, j], 1)]); k.raw(lipm or m, V, NN, F[:, ::-1] if (ch == "w") != flip else F, tint=tint)
         return s
 
     def strip(s, k, ch, line, w, m, off, h=.04, tol=8e-4, tint=None, lmax=.3, ang=8.0):
@@ -400,7 +470,7 @@ class Shell:
 # ------------------------------------------------------------------ export
 def bake(k, foot, rays=40, maxd=1.0, skip=("glass",)):
     """ambient occlusion of all nodes together"""
-    M = [(n, m, q) for n in k.nodes for m, q in k.merged(n).items()]; opa = [q for _, m, q in M if not m.startswith(skip)]
+    M = [(n, m, q) for n in k.nodes for m, q in k.merged(n).items()]; opa = [q for n in k.nodes for m, L in k.nodes[n].b.items() if not m.startswith(skip) for q in L if not q["small"]]
     if not opa: return M
     o = np.cumsum([0] + [len(q["P"]) for q in opa[:-1]]); V = np.concatenate([q["P"] for q in opa]); I = np.concatenate([q["I"] + a for q, a in zip(opa, o)])
     for n, m, q in M:
@@ -411,8 +481,11 @@ def bake(k, foot, rays=40, maxd=1.0, skip=("glass",)):
 
 
 def weld(q):
-    """drop unused and merge identical vertices"""
-    X = np.c_[np.round(q["P"] * 1e5), np.round(q["N"] * 900), np.round(q["uv"] * 4e3), np.round(q["t"] * 255), np.round(q["ao"] * 128)[:, None]].astype(np.int64); I = q["I"]; u = np.unique(I); _, f, inv = np.unique(X[u], axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1); re = np.full(len(X), -1); re[u] = inv; I = re[I]; I = I[(I[:, 0] != I[:, 1]) & (I[:, 1] != I[:, 2]) & (I[:, 0] != I[:, 2])]; f = u[f]; return {**{k: q[k][f] for k in ("P", "N", "uv", "t", "ao")}, "I": I}
+    """merge identical vertices, drop empty and needle triangles, repair normals without length"""
+    P, N, I = q["P"], q["N"], q["I"]; fn = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); ar = np.linalg.norm(fn, axis=1); fn = fn / np.maximum(ar, 1e-20)[:, None]; flip = np.einsum("ij,ij->i", fn, N[I].sum(1)) < 0; ok = (ar > 4e-9) & ~(flip & (ar < 4e-6)); I, fn = I[ok], fn[ok]; N = N.copy(); l = np.linalg.norm(N, axis=1); bad = ~(l > .5)
+    if bad.any():
+        for c in range(3): m = bad[I[:, c]]; N[I[m, c]] = fn[m]
+    N = N / np.maximum(np.linalg.norm(N, axis=1), 1e-12)[:, None]; X = np.c_[np.round(P * 1e5), np.round(N * 900), np.round(q["uv"] * 4e3), np.round(q["t"] * 255), np.round(q["ao"] * 128)[:, None]].astype(np.int64); u = np.unique(I); _, f, inv = np.unique(X[u], axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1); re = np.full(len(X), -1); re[u] = inv; I = re[I]; I = I[(I[:, 0] != I[:, 1]) & (I[:, 1] != I[:, 2]) & (I[:, 0] != I[:, 2])]; f = u[f]; return dict(P=P[f], N=N[f], uv=q["uv"][f], t=q["t"][f], ao=q["ao"][f], I=I)
 
 
 class Glb:
@@ -429,9 +502,10 @@ class Glb:
             if d.get("emit"): e["emissiveFactor"] = [round(x, 4) for x in srgb(d["emit"]["color"])]
             s.j["materials"].append(e)
         return s.mats[m]
-    def node(s, name, parent=None, at=None, prims=None, extras=None):
+    def node(s, name, parent=None, at=None, prims=None, extras=None, base=(0, 0, 0)):
+        """at = origin of the node, base = origin of its parent, both in the vehicle's frame"""
         n = dict(name=name); y = lambda p: [round(float(v), 6) for v in (p[0], p[2], -p[1])]
-        if at is not None and np.abs(at).max() > 0: n["translation"] = y(at)
+        if at is not None and np.abs(np.subtract(at, base)).max() > 0: n["translation"] = y(np.subtract(at, base))
         if extras: n["extras"] = extras
         if prims:
             L = []

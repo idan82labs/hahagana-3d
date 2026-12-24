@@ -165,7 +165,7 @@ impl RtScene {
         }
         let (n, c) = (self.s.world().triangle(&h).1, (h.prim >> 1) as usize);
         let m = decode_pair(&self.s.cells[c]).1;
-        vec![h.t, n.x, n.y, n.z, if item == NONE { -1.0 } else { item as f32 }, self.s.src[c][(h.prim & 1) as usize] as f32, attr_office(&self.s.attr[c]) as f32, (m & meta::MATERIAL) as f32]
+        vec![h.t, n.x, n.y, n.z, if item == NONE { -1.0 } else { item as f32 }, self.s.src[c][(h.prim & 1) as usize] as f32, attr_office(&self.s.attr[c]) as f32, meta::row(m) as f32]
     }
     /// Is something other than glass or a lamp in the way?
     #[allow(clippy::too_many_arguments)]

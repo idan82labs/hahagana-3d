@@ -63,22 +63,27 @@ def materials():
     def bark(set_, tile, rough, color="#ffffff", normal=1.0, avg=(.2, .17, .13)): return dict(set=set_, tile=tile, color=color, rough=rough, roughTex=1, metal=0, normal=normal, spec=.4, coat=0, coatRough=.05, sheen=0, emit=None, flags=[], alphaTest=0, translucency=0, slot=None, avg=[round(float(a * b), 4) for a, b in zip(avg, hexlin(color))])
     def plain(color, rough, spec=.5): return dict(set=None, tile=1, color=color, rough=rough, roughTex=0, metal=0, normal=0, spec=spec, coat=0, coatRough=.05, sheen=0, emit=None, flags=[], alphaTest=0, translucency=0, slot=None, avg=[round(float(v), 4) for v in hexlin(color)])
     br, gr, pa, eu = (.217, .172, .130), (.33, .305, .268), (.33, .285, .228), (.47, .415, .335)
-    return {"bark_brown": bark("bark_brown", 1.0, .93, "#f2ece6", avg=br), "bark_grey": bark("bark_grey", 1.0, .86, "#e6e2da", avg=gr), "bark_palm": bark("bark_palm", 1.0, .90, "#eee6da", avg=pa), "bark_eucalyptus": bark("bark_eucalyptus", 1.1, .72, avg=eu), "bark_olive": bark("bark_brown", .8, .93, "#d8d4cc", 1.1, br), "bark_pine": bark("bark_brown", 1.0, .93, "#f5d2ba", 1.1, br), "bark_cypress": bark("bark_brown", 1.0, .93, "#fff6ea", avg=br),
+    M = {"bark_brown": bark("bark_brown", 1.0, .93, "#f2ece6", avg=br), "bark_grey": bark("bark_grey", 1.0, .86, "#e6e2da", avg=gr), "bark_palm": bark("bark_palm", 1.0, .90, "#eee6da", avg=pa), "bark_eucalyptus": bark("bark_eucalyptus", 1.1, .72, avg=eu), "bark_olive": bark("bark_brown", .8, .93, "#d8d4cc", 1.1, br), "bark_pine": bark("bark_brown", 1.0, .93, "#f5d2ba", 1.1, br), "bark_cypress": bark("bark_brown", 1.0, .93, "#fff6ea", avg=br),
             "leaf_ficus": leaf(["ficus0", "ficus1", "ficus2"], .5, .50), "leaf_olive": leaf(["olive0", "olive1", "olive2"], .5, .35), "leaf_carob": leaf(["carob0", "carob1", "carob2"], .5, .40), "leaf_eucalyptus": leaf(["eucb0", "eucb1"], .5, .50), "leaf_cypress": leaf(["cypress0", "cypress1"], .5, .35), "leaf_pine": leaf(["pineb0", "pineb1"], .5, .45), "leaf_jacaranda": leaf(["jac1", "jac2"], .5, .75), "leaf_street": leaf(["street0", "street1"], .5, .65), "petal_blossom": leaf(["blossom0", "blossom1"], .5, .75),
-            "leaf_date": leaf(["date0", "date1"], .5, .40), "leaf_syagrus": leaf(["syag0"], .5, .55), "leaf_washingtonia": leaf(["wash0", "wash1"], .5, .55), "leaf_palm_dead": leaf(["wash_dead0", "wash_dead1"], .5, .30), "palm_petiole": plain("#8f8a4c", .55), "wood_stake": plain("#a58a63", .80), "tree_far": leaf(["ficus0", "euc0", "olive0"], .6, .35, atlas="atlas_trees_far")}
+            "leaf_date": leaf(["date0", "date1"], .5, .40), "leaf_syagrus": leaf(["syag0"], .5, .55), "leaf_washingtonia": leaf(["wash0", "wash1"], .5, .55), "leaf_palm_dead": leaf(["wash_dead0", "wash_dead1"], .5, .30), "palm_petiole": plain("#827c46", .55), "wood_stake": {**plain("#bda684", .74), "set": "wood_oak", "tile": 1.2, "roughTex": 1, "normal": 1.2, "grain": True, "avg": [.418, .312, .190]}, "tree_far": leaf(["ficus0", "euc0", "olive0"], .6, .35, atlas="atlas_trees_far")}
+    for k, c in LEAF.items(): M[k]["color"] = "#" + "".join(f"{round(float(v) * 255):02x}" for v in lin2srgb(c)); M[k]["avg"] = [round(a * b, 4) for a, b in zip(M[k]["avg"], c)]
+    return M
 
 
 def far(ids):
+    """portraits and cards of the distance trees (needs assets of `trees`)"""
     import far as f
     for n in ids or NAMES:
-        if (GLB / f"{n}.npz").exists(): t = time.time(); f.make(n); print(f"{n}: portraits {time.time() - t:.0f} s", flush=True)
+        g = GLB / f"{n}.npz"; m = f.MESH / f"{n}.npz"
+        if not g.exists() or (m.exists() and m.stat().st_mtime > g.stat().st_mtime): continue
+        t = time.time(); f.keep(n, f.make(n)); print(f"{n}: portraits {time.time() - t:.0f} s", flush=True)
 
 
 def farglb(ids):
-    """needs the layout of the far atlas"""
+    """distance GLBs (needs the layout of the far atlas)"""
     import far as f
     for n in ids or NAMES:
-        if (FAR / f"{n}_v0.npz").exists(): keep = {i: (FAR / f"{n}_v{i}.npz").read_bytes() for i in range(4)}; M = f.make(n); [(FAR / f"{n}_v{i}.npz").write_bytes(b) for i, b in keep.items()]; print(n, "far", f.glb(n, M)[0], flush=True)
+        if (f.MESH / f"{n}.npz").exists(): print(n, "far", f.glb(n)[0], "triangles", flush=True)
 
 
 def data():

@@ -7,7 +7,6 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 from roof_data import note, polys, problem, rect, ring
 from roof_parts import mitre, right, unit
-from roof_trees import grow
 
 rot_of = lambda n: math.degrees(math.atan2(-n[0], n[1])) % 360
 
@@ -87,7 +86,7 @@ class Fit:
 
     # ------------------------------------------------------------------ trees
     def build_trees(s):
-        """trees of roof_trees.py, one asset per species, scaled to the measured height and crown"""
+        """trees of roof_trees.py, one asset per species, scaled to the measured height and crown; save() lets them grow"""
         own = s.d["own_trees"]; s.assets = {}
         for t in s.d["trees"]:
             if t["in"] not in s.soil: problem(f"tree {t['id']}: container {t['in']} does not exist"); continue
@@ -97,7 +96,7 @@ class Fit:
             if "crown" in t: q.update(d=t["crown_d"], h=t["top"] - z, low=t["low"] - z, off=(t["crown"][0] - p[0], t["crown"][1] - p[1]), keep={"y": t["keep_below"]["y"] - p[1], "z": t["keep_below"]["z"] - z}); sc, rot = 1.0, 0.0
             else: sc = min((t["top"] - z) / q["h"], 1.2 * t["crown_d"] / q["d"]); rot = s.g.rnd.uniform(0, 360)
             if id in s.assets and "crown" in t: problem(f"tree {t['id']}: species {id} with its own crown can stand only once"); continue
-            if id not in s.assets: s.assets[id] = (grow(q), q)
+            s.assets.setdefault(id, q)
             s.add(f"assets/geo/bld_roof_tree_{id}.glb", p, z=z, rot=rot, sc=sc, part="planting")
 
     # ------------------------------------------------------------------ furniture

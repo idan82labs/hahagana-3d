@@ -1,0 +1,56 @@
+[
+ {
+  "item": "Wording of the road signs and boards",
+  "what_is_missing": "The panoramas do not resolve the small text of the direction signs, project boards, totem and the plates next to the junction.",
+  "what_we_assumed": "Neutral, correct Hebrew and Latin wording that fits the place (road and place names, generic notices); no company names, phone numbers or logos.",
+  "confidence": 0.5
+ },
+ {
+  "item": "Arabic lines on the direction signs",
+  "what_is_missing": "Israeli direction signs carry Arabic as a third language; no checked transcription of the real signs is available.",
+  "what_we_assumed": "Hebrew and Latin lines only.",
+  "confidence": 0.4
+ },
+ {
+  "item": "Second blade of the street name signs",
+  "what_is_missing": "Only one of the two names of the crossing is legible in the references.",
+  "what_we_assumed": "Names of the crossing roads as in the map data.",
+  "confidence": 0.7
+ },
+ {
+  "item": "Number and kind of signal heads per mast",
+  "what_is_missing": "Some masts are hidden behind vehicles or trees in the references.",
+  "what_we_assumed": "Primary head on the mast, second head on the arm or at eye level where the survey gives an arm; arrows only where the lane markings show them.",
+  "confidence": 0.6
+ },
+ {
+  "item": "State of the traffic lights",
+  "what_is_missing": "A still scene needs one state.",
+  "what_we_assumed": "Main road green, cross road red, pedestrians across the main road red. Heads with all lenses dark (_off) and the lens centres in data/street.json allow a running signal plan.",
+  "confidence": 0.9
+ },
+ {
+  "item": "Light distribution of the street lamps",
+  "what_is_missing": "No data sheet of the municipal LED luminaires.",
+  "what_we_assumed": "LED module of the visible size, flat glass, light only downwards; brightness of a 100 to 150 W main road luminaire.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Overhead wires",
+  "what_is_missing": "Exact sag, number and connection points of the wires between the wooden poles and lattice masts are not surveyed.",
+  "what_we_assumed": "Poles, insulators and the short jumpers of the transformer are modelled, no wires between the masts.",
+  "confidence": 0.5
+ },
+ {
+  "item": "Backs of cabinets, boards and shelters",
+  "what_is_missing": "The panoramas show only the side towards the road.",
+  "what_we_assumed": "Usual construction: posts, clamps, stiffeners, vents.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Old graves",
+  "what_is_missing": "Only ortho-photos and distant views.",
+  "what_we_assumed": "Seven simple types after the legend of the survey, no inscriptions.",
+  "confidence": 0.5
+ }
+]

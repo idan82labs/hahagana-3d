@@ -22,7 +22,7 @@ def floor_z(x, y, a, b, rot):
 
 def goods(k):
     """single things into the GLB, assets, their places and the catalogue fragment"""
-    G.singles(k, D.SINGLES, floor_z); G.export(D, canopy_row)
+    G.singles(k, D.SINGLES, D.SINGLES_ALONG, D.PILE, floor_z); G.export(D, canopy_row)
 
 
 HOUSES = dict(shop=H.shop, canopy=H.canopy, hall=H.hall, office=H.office, store=H.store, container=H.container, cemetery=H.cemetery, ruin=H.ruin, fences=W.fences, goods=goods)

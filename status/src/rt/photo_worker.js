@@ -14,15 +14,16 @@ export const OPS = {
       head.meshes.forEach((q, i) => { if (c === last) T.add_instances(ids[i], f32(q.x)); else if (q.c === c) ids[i] = T.add_mesh(u32(q.v), u32(q.t), new Uint16Array(m, q.m[0] * 4, q.m[1]), f32(q.p)); });
     }
   },
-  /** textures: { list: [{ set, map, size, cut, at }], blob } with `at` = first byte of the picture; sky: { w, h, scale, blob, sunDir, sunE } (see photo_images.js). Everything the picture needs, in one go */
-  async load({ head, blob, textures, sky }) {
+  /** textures: { list: [{ set, map, size, cut, at }], blob } with `at` = first byte of the picture; sky: { w, h, scale, blob, sunDir, sunE } (see photo_images.js); noise: { n, px } = macroNoise(n, n) of render/mat_textures.js. Everything the picture needs, in one go */
+  async load({ head, blob, textures, sky, noise, merge = false }) {
     await OPS.scene({ head, blob }); const bring = async cut => { for (const t of textures?.list || []) if (!!t.cut === cut) T.add_texture(t.set, t.map, t.size, t.size, new Uint8Array(await textures.blob.slice(t.at, t.at + t.size * t.size * 4).arrayBuffer())); };
-    await bring(true); T.make(); await bring(false); T.textures_done(); // cut-out textures decide about the shape of the triangles, all others may follow
+    await bring(true); T.make(merge); await bring(false); T.textures_done(); // cut-out textures decide about the shape of the triangles, all others may follow
+    if (noise) T.set_look(noise.n, noise.px, head.wet || 0); // stains, tiling without repeats, rain
     T.set_sky(sky.w, sky.h, new Uint32Array(await sky.blob.arrayBuffer()), sky.scale, F(sky.sunDir), F(sky.sunE)); T.set_lamps(F(head.lamps), F(head.dim)); return OPS.stats();
   },
   /** different triangles, triangles with copies, bytes of the hierarchies, lamps, bytes of the textures, bytes of this worker */
   stats: () => [...T.stats(), wasm.memory.buffer.byteLength],
-  view({ world, proj, w, h, aperture = 0, focus = 10, split = true, bounces = 8, clamp = 0 }) { T.set_view(F(world), F(proj), w, h, aperture, focus, split); T.set_quality(bounces, clamp); },
+  view({ world, proj, w, h, aperture = 0, focus = 10, split = true, bounces = 8, clamp = 0, roulette = 0 }) { T.set_view(F(world), F(proj), w, h, aperture, focus, split); T.set_quality(bounces, clamp, roulette); },
   /** sums of the samples first .. first + count of a rectangle, 19 numbers per pixel */
   tile({ x0, y0, x1, y1, div, first, count, log2 }) { return T.tile(x0, y0, x1, y1, div, first, count, log2); },
   /** mean of a block of sums, denoised if radius > 0: 8 numbers per pixel of `crop` */

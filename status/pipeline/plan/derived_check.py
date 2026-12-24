@@ -6,7 +6,11 @@
   below      cores, columns, shafts, stairs and lifts are those of floor 1 (L00) or of floors 6-10 (L11), to 2 mm
   fronts     L00: glass lines, mullions and doors against data/photogrammetry.json
   pictures   L11: head houses, pergolas, screens, doors, trees, parasols, tables and planters against data/photogrammetry.json
+  clashes    L11: ducts, trays, units, solar modules, walkways and walls against each other with their heights; string lights: every end has a
+             support, no globe or cable in a parasol, globes 2.0 m above the floor
   furniture  known ids, inside the room, no collisions, nothing in front of doors and lifts or in their swing
+  hung       pictures, screens and boards: whole back on a wall, 0.15 m between neighbours; lamps: clear of walls and columns, 2.1 m above the
+             floor unless they hang over a table
   passages   narrowest width on the best way between the doors of every room; public rooms 1.20 m, back rooms 0.90 m
   reach      every room can be reached from the main entrance"""
 import re
@@ -16,7 +20,7 @@ from derived_common import *
 
 LOW = ("rug", "lamp_", "chandelier", "lobby_leaf", "duct", "festoon")                        # flat on the floor or high above it
 HUNG = ("lobby_screen", "lobby_directory", "gallery_painting", "menu_board", "tv_wall", "whiteboard", "kitchen_wall_units", "mirror_wall", "hand_dryer", "sign_")
-STANDS = ("status_block", "planter", "pot", "bench", "pole", "post", "tech", "screen", "block")          # kinds of structures that stand on the floor
+STANDS = ("status_block", "planter", "pot", "bench", "pole", "post", "tech", "pv", "screen", "block")          # kinds of structures that stand on the floor
 SEATS_ = ("chair", "stool", "armchair", "pouf", "rope_chair")
 PUBLIC = ("retail", "lobby", "corridor", "meeting", "terrace")
 BACK = ("utility", "management", "mamad", "wc_m", "wc_f", "wc_acc", "shaft", None)             # doors to these rooms need a way of 0.90 m
@@ -107,6 +111,7 @@ def obstacles(P, L):
     """everything that stands on the floor"""
     F = [footprint(i, True) for _, q in plans(L) for i in q["items"] if standing(i)] + [footprint(i, True) for i in P["fixtures"] if i["id"] in CAT and standing(i)]
     F += [Polygon(s["poly"]) if s.get("poly") else Point(s["c"][:2]).buffer(s["r"]) for s in P.get("structures", []) if s["kind"] in STANDS and s.get("z0", 0) < 1.9]
+    F += [LineString([q[:2] for q in s["path"]]).simplify(.001).buffer(s["size"][0] / 2, cap_style=3, join_style=2) for s in P.get("structures", []) if s["kind"] == "duct" and s["z0"] < 1.9]
     F += [Polygon(s["poly"]).buffer(0) for s in P.get("symbols", []) if s.get("poly") and FIXED.search(s["name"])]
     return unary_union([masses(P, L), *F])
 
@@ -319,6 +324,38 @@ def fronts(P):
     return len(E), bad, f"rms {np.sqrt((E ** 2).mean()) * 100:.1f} cm, max {np.abs(E).max() * 100:.1f} cm"
 
 
+def hung(P, L):
+    bad, n, W, C = [], 0, [], []
+    M = masses(P, L)
+    I = L["_common"]["items"]
+    under = unary_union([footprint(i) for i in I if "table" in i["id"] or "counter" in i["id"]] or [Polygon()])
+    for i in I:
+        c = CAT.get(i["id"], {})
+        k, z = i.get("s", 1), i.get("z", 0)
+        at = f"{i['id']} at {np.round(i['p'], 2)}"
+        if c.get("mount") == "ceiling":
+            n += 1
+            low = z - k * -(c["bbox"][0][2] if c.get("bbox") else -c["size"][2])
+            g = footprint(i)
+            if "z" not in i:
+                bad.append(f"{at} has no height")
+            elif low < 2.1 and not under.contains(Point(i["p"])):
+                bad.append(f"{at} hangs {low:.2f} m above the floor")
+            if low < 3.5 and g.intersection(M).area > .003:
+                bad.append(f"{at} reaches into a wall or a column")
+        elif c.get("mount") == "wall" and i["id"].startswith(HUNG):
+            n += 1
+            a, w = math.radians(i["rot"]), (i.get("wd") or [c["size"][0] * k])[0]
+            ends = [np.array(i["p"]) + e * (w / 2 - .02) * np.array([math.cos(a), math.sin(a)]) for e in (-1, 1)]
+            if max(M.distance(Point(p)) for p in ends) > .20:
+                bad.append(f"{at} reaches beyond its wall")
+            W.append((at, i["rot"], LineString(ends)))
+    for (a, r, g), (b, q, h) in combinations(W, 2):
+        if r == q and g.distance(h) < .19 - 1e-6:
+            bad.append(f"{a} and {b} hang {max(0, g.distance(h) - .04):.2f} m apart")
+    return n, bad
+
+
 def pictures(P, L):
     """the roof garden against the measurements in the renders: hard lines in metres, soft things in multiples of their stated error"""
     G = json.loads((DATA / "photogrammetry.json").read_text())["roof"]
@@ -356,6 +393,47 @@ def pictures(P, L):
     bad += [f"{i}: {v:.2f} m from its measured line" for i, v in line if v > .60]
     far = [f"{i} {v:.1f}" for i, v in soft if v > 3]
     return len(line) + len(soft), bad, f"lines rms {np.sqrt((e ** 2).mean()):.2f} m, max {e.max():.2f} m ({len(e)}); soft things median {np.median(k):.1f} sigma, {int((k <= 2).sum())} of {len(k)} within 2 sigma" + (f", beyond 3: {', '.join(far)}" if far else "")
+
+
+def clashes(P, L):
+    S, bad, A, n = P["structures"], [], [], 0
+    of = lambda *k: [s for s in S if s["kind"] in k]
+    for s in of("tech", "duct", "tray", "pv", "walkway"):
+        w = s["size"] if s["kind"] == "duct" else (s.get("w"), 0)
+        if "path" not in s:
+            A.append((s["id"], s["kind"], pt.solid_poly(s), s["z0"], s["z1"]))
+        for a, b in zip(s.get("path", []), s.get("path", [])[1:]):
+            if a[:2] == b[:2]:                                                # a riser: its width lies along x
+                A.append((s["id"], "duct", box(a[0] - w[0] / 2, a[1] - w[1] / 2, a[0] + w[0] / 2, a[1] + w[1] / 2), min(a[2], b[2]), max(a[2], b[2]) + w[1] / 2))
+            else:
+                z = (s["z0"], 2.0 if s["kind"] == "walkway" else s["z1"]) if len(a) < 3 else (min(a[2], b[2]) - w[1] / 2, max(a[2], b[2]) + w[1] / 2)
+                A.append((s["id"], s["kind"], LineString([a[:2], b[:2]]).buffer(w[0] / 2, cap_style=2), *z))
+    A += [(w["id"], "wall", pt.wall_poly(w), 0, w.get("h") or 3.48) for w in P["walls"]]
+    for (i, k, g, a0, a1), (j, m, h, b0, b1) in combinations(A, 2):
+        if i == j or k == m in ("wall", "walkway", "tray"):
+            continue
+        n += 1
+        if min(a1, b1) - max(a0, b0) > .005 and g.intersection(h).area > .001:
+            bad.append(f"{i} and {j} meet at {np.round(g.intersection(h).centroid.coords[0], 2)}")
+    wall = unary_union([g for _, k, g, _, _ in A if k == "wall"] + [Polygon(s["poly"]) for s in of("post", "head_house")])
+    rim = unary_union([Polygon(s["poly"]).exterior for s in of("pergola")])
+    cloth = [(np.array(i["p"]), i.get("s", 1)) for i in L["_common"]["items"] if i["id"].startswith("parasol")]
+    for s in of("festoon"):
+        for x, y, z in s["anchors"]:
+            q, n = Point(x, y), n + 1
+            tree = any(math.dist(k["c"], (x, y)) <= k["r"] and k["z0"] < z <= k["z1"] for k in of("tree", "blossom"))
+            if not (tree or any(math.dist(k["c"], (x, y)) < .1 and z < k["z1"] for k in of("pole")) or wall.distance(q) < .21 or (rim.distance(q) < .15 and 3.3 < z < 3.5)):          # .21: the timber stands .18 in front of the wall
+                bad.append(f"{s['id']} has no support at {[x, y, z]}")
+        for p in s["path"]:
+            low = p[2] - .05 - 2 * s["globe_r"]
+            for c, k in cloth:                                                # cloth from 2.56 m in the middle down to 2.12 m at the corners, 1.482 m out
+                r = math.dist(c, p[:2])
+                if r < 1.5 * k and 2.0 * k < p[2] and low < (2.62 - .297 * r / k) * k + .05:
+                    bad.append(f"{s['id']} lies in the parasol at {c} near {p}")
+            if low < 2.0 and wall.distance(Point(p[:2])) > .3:
+                bad.append(f"{s['id']} hangs {low:.2f} m above the floor at {p[:2]}")
+            n += 1
+    return n, bad
 
 
 def reach(P, L):
@@ -401,8 +479,12 @@ def check(level, P=None, L=None):
     if level == "L11":
         n, bad, note = pictures(P, L)
         out.append(("pictures", n - len(bad), bad, note))
+        n, bad = clashes(P, L)
+        out.append(("clashes", n - len(bad), bad, ""))
     n, bad = furniture(P, L)
     out.append(("furniture", n, bad, ""))
+    n, bad = hung(P, L)
+    out.append(("hung", n - len(bad), bad, ""))
     H = passages(P, L)
     bad = [f"{r}: {h:.2f} m between {' and '.join(q)}, {lim:.2f} wanted" for r, lim, h, q in H if h < lim - .013]
     pub, back = [(h, r) for r, lim, h, _ in H if lim == 1.20], [(h, r) for r, lim, h, _ in H if lim == .90]

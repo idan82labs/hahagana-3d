@@ -105,7 +105,8 @@ SHELL_FIX = {"B-d-shelter-S": {"hinge": [49.715, 9.279], "open_to": [49.715, 8.3
 SYMBOLS = [{"uid": f"{room}.inner_panel.1", "name": "inner_panel", "room": room, "poly": [[x0, 14.927], [x1, 14.927], [x1, 14.978], [x0, 14.978]],
             "note": "panel 5 cm thick inside the cupboard, 0.27 m behind its doors, in front of the risers; not in common.json"} for room, x0, x1 in (("A-cupS-1", 8.4, 9.35), ("A-cupS-2", 9.45, 11.545))]
 
-# chairs whose real model would touch a pedestal, a front panel or another chair: {office: {place: step}}, found by L02_check.py --settle
+# chairs whose real model would touch a pedestal, a cable tray, a table frame or another chair: {office: {place: (dx, dy[, scale])}}, found by L02_check.py --settle.
+# Scale .93: arms and seat pass under the tray at 0.625, so that both visitors of 9 and 10 stand as drawn (11 cm off otherwise)
 NUDGE = {
     "1": {(33.100, 25.755): (0.003, 0.009)},
     "2": {(38.432, 20.319): (0.002, 0.005), (42.495, 22.640): (-0.052, 0.019), (42.030, 20.157): (-0.023, 0.009)},
@@ -113,8 +114,8 @@ NUDGE = {
     "4": {(53.528, 24.820): (-0.009, -0.023), (56.223, 24.822): (-0.009, -0.023)},
     "7": {(59.888, 5.693): (0.060, 0.164), (61.630, 1.165): (-0.011, 0.064), (64.612, 1.165): (-0.011, 0.064)},
     "8": {(53.135, 2.538): (0.012, 0.033)},
-    "9": {(42.928, 1.543): (0.019, -0.016), (42.925, 0.942): (0.110, 0.000), (46.393, 1.543): (0.019, -0.016), (46.390, 0.942): (0.110, 0.000)},
-    "10": {(39.672, 1.543): (0.010, -0.017), (39.668, 0.940): (0.100, 0.000), (39.325, 4.952): (-0.011, -0.031), (33.115, 9.645): (0.000, 0.100),
+    "9": {(42.928, 1.543): (0, 0, .93), (42.925, 0.942): (0, 0, .93), (46.393, 1.543): (0, 0, .93), (46.390, 0.942): (0, 0, .93)},
+    "10": {(39.672, 1.543): (0, 0, .93), (39.668, 0.940): (0, 0, .93), (32.655, 1.455): (-0.025, 0, .93), (39.325, 4.952): (-0.011, -0.031), (33.115, 9.645): (0.000, 0.100),
            (34.900, 9.647): (0.016, 0.094), (33.100, 8.555): (-0.015, -0.084), (34.885, 8.555): (0.067, -0.080), (32.665, 14.396): (0.042, 0.000)},
     "11": {(20.842, 9.742): (0.000, -0.050), (18.670, 4.708): (0.009, 0.023)},
     "12": {(13.905, 3.995): (-0.011, -0.031), (13.582, 7.356): (0.165, -0.138)},
@@ -1287,11 +1288,13 @@ NOTES_LEVEL = [
     "wall C-corr-N: page 18 (like 20) runs it on in front of column B-col-W up to the cupboards; common.json leaves a niche of 0.35 x 0.11 m there: closed here (drawn end at x 40.69, "
     "wall taken to the column face at 40.741)",
     "dashed double lines across the corridor at core A (x 8.10-8.40, y 15.30-17.50 and x 15.10-17.35, y 10.48-10.74) are beams or lintels above; no height is given, they are not modelled",
+    "thin double line across the north end of the assigned balcony, (30.46, 37.76) to (32.44, 38.53): a railing on pages 17-21, replaced by the screen wall of page 22 like in common.json "
+    "(data/gaps/plans.json, North wall beside the assigned balcony)",
 ]
 NOTES = {
     "desks": "page 18 has one symbol for all desks. The 40 desks of private offices (keyword own in L02_data.py) are desk_bench too: the drawers of desk_exec, always at the user's right, "
              "and its front panel would push the drawn chairs away by 5-24 cm in every one of them (L02_check.py --desks). For desk_exec change own to exec, build with --raw, settle, build",
-    "layout_keys": "keys beyond the contract in data/layouts/L02.json: s = uniform scale of the model (tall storage), drawn = box on the page where the piece stands or measures more than 1 cm differently, "
+    "layout_keys": "keys beyond the contract in data/layouts/L02.json: s = uniform scale of the model (tall storage, seven chairs), drawn = box on the page where the piece stands or measures more than 1 cm differently, "
                    "around = column that stands in the piece as drawn, run = units of one strip, sink = drawn centre of the sink unit, dia = drawn diameter of a round table, note",
 }
 
@@ -1307,9 +1310,10 @@ _g("Floor 2, material of the partitions", "The page has no legend for wall types
    "Thin ones (drawn 5 cm) are glass with glass doors, thick ones (10 cm; one of 15 cm in office 16) are plasterboard with solid doors, the same reading as on the other floors", .7)
 _g("Floor 2, private desks", "One symbol for all desks; the chairs are drawn tucked under them, just where the executive desk of the catalogue has its drawers and its front panel",
    "desk_bench in all 40 private offices, so that the chairs stand where they are drawn; see notes.desks in data/plan/L02.json", .7)
-_g("Floor 2, chairs whose drawn place is taken by the model of the desk", "The chairs are drawn half under the desks",
-   "Moved to the nearest free place: 1-3 cm for most; more at the receptions of 12 (22 cm), 7 (17 cm), 3, 17 and 18 (5-8 cm), where the drawer units are, and for visitor chairs of 2, 7, 9, 10 and 17 (5-11 cm), "
-   "which are drawn deeper under the desk than cable tray and arms allow. Drawn place in \"drawn\"", .85)
+_g("Floor 2, chairs whose drawn place is taken by the model of the desk or table", "The chairs are drawn half under the tops, the page does not show legs, drawers or trays",
+   "Moved to the nearest free place: 1-3 cm for most; more at the receptions of 12 (22 cm), 7 (17 cm), 3, 11, 17 and 18 (5-8 cm), where the drawer units are, for the outer chairs of the long "
+   "meeting tables in 10, 15 and 18 (8-11 cm), where the steel frame stands, and for visitor chairs of 2, 7 and 17 (5-7 cm) at the cable tray. Those at the desks by the south facade in 9 and 10 stand as drawn "
+   "with scale 0.93. Drawn place in \"drawn\"", .85)
 _g("Floor 2, kitchen counters", "Drawn 0.51-0.64 m deep, the catalogue has one depth of 0.65 m",
    "Back on the wall; the front stands 1-10 cm further out than drawn, in office 17 15 cm. Variant with the sink nearest to the drawn one; the exact centre of the drawn sink is in \"sink\"", .8)
 _g("Floor 2, reception desks", "Drawn 0.55-0.71 m deep (0.92 m in office 10), the catalogue desk is 0.90 m deep; the open ends of the one in office 2 are not closed on the page",
@@ -1319,17 +1323,21 @@ _g("Floor 2, strips along walls and beside desks", "Only outlines are drawn: no 
    "the drawn depth (key s, 0.70-1.26), so 1.47-2.65 m high. Strips deeper than 0.60 m (offices 10, 11, 13, 14, 18) keep the front on the drawn line and leave a gap behind", .55)
 _g("Floor 2, columns inside furniture", "The furniture layer ignores the columns: cabinets, desks and the round column in office 13 overlap",
    "Drawn position kept, the column stands in the piece; every such piece names it in \"around\"", .8)
-_g("Office 10, private room at column C-col-20, desk chair", "Drawn at (32.35, 1.455), half inside the column",
-   "Moved 0.31 m along its desk to x 32.655", .8)
+_g("Office 10, private room at column C-col-20, desk chair", "Drawn at (32.35, 1.455), half inside the column; 13 cm are free between column and desk",
+   "Pushed under its desk, 0.28 m from the drawn place, with scale 0.93 so that the arms pass below the cable tray", .8)
 _g("Office 10, two faint strips along the wall between the team room and the meeting room (y 7.24-7.30 and y 7.40-7.65)", "Single thin lines without any symbol",
    "South side: acoustic panel on the wall; north side: low sideboard 0.25 m deep", .4)
 _g("Office 7, wedge-shaped piece between the desk row and the turned desk (x 66.5-67.1, y 4.64-5.20)", "The catalogue has rectangular pieces only",
    "Rectangular return 0.60 x 0.56 m", .8)
+_g("Office 18, tapered ends of two strips (x 26.8-27.7, y 34.0-34.3 at the slanted glass wall; x 29.4-30.2, y 37.6-37.9 at the slanted facade)", "The catalogue has rectangular pieces only",
+   "Both strips end square, the wedges (up to 0.28 m and 0.40 m) are left out", .8)
 _g("Office 5, first of the three turned desks", "Its far corner is drawn under the strip along the wall", "Kept as drawn, the two pieces overlap in that corner", .8)
 _g("Round tables with six chairs", "Tops drawn 1.28 m (10, 11, 12, 13, 14) and 1.376 m (5, 9; in 6 the edge is not visible), chairs 0.655 m from the centre",
    "table_round_120 and table_round_150, the drawn diameter is in \"dia\"; chairs 0.675 m from the centre so that the models do not touch", .7)
 _g("Office 18, narrow top 2.01 x 0.40 m with three chairs at the window of the kitchen room", "Neither height nor kind of the seats is given",
    "Table height 0.74 m with meeting chairs; it could be a bar with stools", .5)
+_g("Shelters A and B, tables with ten chairs (key common in data/layouts/L02.json)", "The page does not show the legs of the tables",
+   "Places of the shared shell kept; the seats of the eight outer chairs overlap the steel frame of table_meeting by 4.6 cm. Floors 3 and 5 have the same tables", .7)
 _g("Fire hose cabinets in offices 5 and 11", "Crossed boxes at the wall, drawn over the kitchen counter", "Cabinet of the shared shell, hung above the counter top (0.95-1.85 m above the floor)", .5)
 _g("Lobby door of stairs B (B-d-stairs2)", "Page 18 draws the wall between the stairs and their lobby without a door", "The assumed door of common.json is kept: the stairs need an exit", .5)
 _g("Floor 2, use of the areas inside an office", "The page prints no room names", "Kinds of the zones read from the furniture; limits between open areas are straight lines set by us", .6)

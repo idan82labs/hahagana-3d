@@ -13,7 +13,7 @@ def m(color, rough, set=None, tile=1.0, metal=0, normal=1.0, spec=.5, coat=0, em
 
 # channel "signal": traffic signals burn day and night and are no lamps that light the road (the renderer treats an unknown channel as "common", 75-100 %)
 S = {
-    "street_bronze": m("#4c4438", .46, "metal_coated", .6, .15, .6),            # powder coated lamp poles
+    "street_bronze": m("#40392f", .52, "metal_coated", .6, .15, .6),            # powder coated lamp poles
     "street_grey": m("#8f9496", .46, "metal_coated", .6, .1, .6),               # lamp heads, painted housings
     "street_dark": m("#2a2c2f", .46, "metal_coated", .6, .15, .6),              # anthracite frames, posts
     "street_galv": m("#ccd0d1", .5, "metal_galv", .8, .6, .8),                  # galvanised tubes and angles, a little weathered
@@ -36,12 +36,15 @@ S = {
     "signal_amber": m("#ffbf45", .3, emit=("#ff9d14", 9, "signal")),
     "signal_green": m("#5ff0b4", .3, emit=("#17e08a", 8, "signal")),
     "signal_white": m("#ffffff", .3, emit=("#fff2dc", 7, "signal")),            # bus lane signal (white bars)
-    "signal_red_off": m("#3d0f0d", .22, coat=.6),
-    "signal_amber_off": m("#45300d", .22, coat=.6),
-    "signal_green_off": m("#0c3a2a", .22, coat=.6),
+    "signal_red_off": m("#2a0a09", .22, coat=.6),
+    "signal_amber_off": m("#2c1f09", .22, coat=.6),
+    "signal_green_off": m("#08231a", .22, coat=.6),
     "street_poster": m("#ffffff", .3, emit=("#fff3e2", .35, "sign")),           # backlit panel, picture in COLOR_0
+    **{f"street_poster_{k}": m(c, .3, emit=(c, .55, "sign")) for k, c in (("sky", "#3b86b4"), ("hill", "#1f5b46"), ("dark", "#16323a"), ("sun", "#f0b83c"), ("white", "#f3efe4"))},   # flat colours of a backlit poster
     "street_reflector": m("#ff7a1c", .12, coat=1.0),
     "street_rock": m("#e2dacb", .92, "stone_beige", 1.6, 0, 1.6, flags=("stochastic", "triplanar"), macro=.5),
+    "street_canvas": m("#ffffff", .88, "canvas", .32, 0, 1.0, spec=.35),         # shade cloth, flags, colour in COLOR_0
+    "street_stone": m("#ffffff", .88, "concrete_light", 1.2, 0, 1.6, macro=.6, macroRough=.4),   # limewashed or rough stone and concrete, colour in COLOR_0
     "street_iron": m("#6f6a64", .62, "metal_coated", .6, .35, 1.4),             # cast iron covers and gratings
 }
 

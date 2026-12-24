@@ -87,7 +87,7 @@ vec3 glassFar(vec3 p, vec3 n, vec3 rd, int kind, float seed) {
   vec3 day = skyIrradiance(n) * t0; if (kind == 1) return r * sky + t * day * ${f(.047 / Math.PI)};
   float f = p.y * .26316 + .184, up = fract(f), h = fract(seed * 91.7 + floor(f) * .379), q = fract(h * 7.31), drop = q > .97 ? 1. : q > .77 ? (q - .74) * 1.5 : 0.;   // storeys of 3.8 m from L02 = 10.7 m; blinds as in glass_shade
   float lamp = kind == 2 ? uLampB.y : uLampA.x * step(.22, h) * (.55 + .6 * fract(h * 13.7));
-  vec3 room = day * .035 + lamp * mix(.05, .17, up * up) * vec3(1., .86, .68); room = mix(room, day * .16 + lamp * .024 * vec3(1., .85, .66), step(.77 * (1. - drop), up) * step(.001, drop));   // brighter towards the ceiling
+  vec3 room = day * .035 + lamp * mix(.05, .17, up * up) * vec3(1.27, .80, .49); room = mix(room, day * .16 + lamp * .024 * vec3(1.25, .79, .48), step(.77 * (1. - drop), up) * step(.001, drop));   // brighter towards the ceiling
   return r * sky + t * room;
 }
 #endif

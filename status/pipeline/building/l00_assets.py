@@ -49,6 +49,16 @@ def light(id):
     P = np.concatenate(E); return dict(klm=F, color=col, c=C / F, size=(P[:, 0].max() - P[:, 0].min(), P[:, 1].max() - P[:, 1].min()), channel=ch)
 
 
+def repaint(id, swap, tag):
+    """copy of a model with other material ids {old: new} -> id of the copy (path below status/)"""
+    b = file(id).read_bytes(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n])
+    for m in j["materials"]: m["name"] = swap.get(m["name"], m["name"])
+    t = json.dumps(j, separators=(",", ":")).encode(); t += b" " * (-len(t) % 4); q = struct.pack("<III", 0x46546C67, 2, 20 + len(t) + len(b) - 20 - n) + struct.pack("<II", len(t), 0x4E4F534A) + t + b[20 + n:]
+    name = f"assets/geo/bld_int_{Path(id).stem.replace('bld_int_', '')}_{tag}.glb"; f = OUT[-1] / name
+    if not f.exists() or f.read_bytes() != q: f.write_bytes(q)
+    return name
+
+
 if __name__ == "__main__":
     for k in sorted(CAT):
         try: l = light(k)

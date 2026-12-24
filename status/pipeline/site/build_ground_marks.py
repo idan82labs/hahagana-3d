@@ -14,7 +14,7 @@ import build_ground_wear as wear
 from build_ground_lib import cum, fbm, noise, normals2, poly_mesh, resample, rnd, smooth, unit
 
 LIFT = dict(dashed=.0052, solid=.0052, double=.0052, stop=.0058, crosswalk=.0058, hatch=.0050, blocks=.0060, arrow=.0058, diamond=.0058)
-COL = dict(white=np.array([.60, .593, .565]), yellow=np.array([.56, .335, .035])); MAT = dict(white="paint_white", yellow="paint_yellow")
+COL = dict(white=np.array([.60, .593, .565]), yellow=np.array([.60, .385, .030])); MAT = dict(white="paint_white", yellow="paint_yellow")
 
 
 class Surface:
@@ -30,6 +30,7 @@ class Surface:
 def stain_points(W):
     """oil spots: drips in the middle of the lanes, dense before the stop lines -> extra mesh points; fills W.stains (x, y, radius, strength)"""
     S = []
+    if W.lo: W.stains = np.zeros((0, 4)); return []
     for i, ((P, w), stops) in enumerate(zip(W.traffic.paths, W.traffic.stop)):
         c = resample(P, .5); s = cum(c); n = normals2(c)[0]
         for k in range(0, len(c), 3):
@@ -64,14 +65,14 @@ def decal(W, SC, P, T, color, lift, wear=1.0, node="site/markings", mat=None, co
 
 def flush(W, SC):
     for (node, mat), D in W.decals.items():
-        P, T, c, lift, w = (np.concatenate(D[k]) for k in ("P", "T", "c", "z", "w")); x, y = P.T; e = .05; f = W.M.f["street"]; n = unit(np.stack([f(x - e, y) - f(x + e, y), f(x, y - e) - f(x, y + e), np.full(len(x), 2 * e)], 1)); m = w > 0; c = c.copy()
+        P, T, c, lift, w = (np.concatenate(D[k]) for k in ("P", "T", "c", "z", "w")); z = W.G["zone"]; x, y = P[:, 0].clip(z[0], z[1]), P[:, 1].clip(z[2], z[3]); lift = lift * (2 if W.lo else 1); e = .05; f = W.M.f["street"]; n = unit(np.stack([f(x - e, y) - f(x + e, y), f(x, y - e) - f(x, y + e), np.full(len(x), 2 * e)], 1)); m = w > 0; c = c.copy()
         if m.any(): c[m] = worn(W, x[m], y[m], c[m], w[m])
         if (w < 0).any():
             m = w < 0; g = W.mesh_z.color(x[m], y[m]); k = np.maximum(-2 - w[m], 0)[:, None]; f = c[m]; c[m] = np.where((w[m] <= -2)[:, None], g * (1 - k) + f * k, g * f)
         SC(node, mat).add(np.c_[x, y, np.maximum(W.H.road(x, y), W.mesh_z(x, y)) + lift], T, n, P, np.c_[c / paint.MEAN[mat], np.ones(len(x))])
 
 
-def step(W, p): return .55 if float(W.plotd(p[0], p[1])) < 40 else 1.1 if float(W.plotd(p[0], p[1])) < 80 else 2.5
+def step(W, p): return 6.0 if W.lo else .55 if float(W.plotd(p[0], p[1])) < 40 else 1.1 if float(W.plotd(p[0], p[1])) < 80 else 2.5
 
 
 def markings(W, SC):
@@ -82,7 +83,7 @@ def markings(W, SC):
             for i, q in enumerate(m["quads"]):
                 q = np.array(q, float)
                 if len(q) == 4 and k != "hatch": bar(W, SC, q, color, LIFT.get(k, .005), old=k == "crosswalk", seed=i)
-                else: V, T = poly_mesh(q, step=min(step(W, q[0]), 1.5)); decal(W, SC, V, T, color, LIFT[k])
+                else: V, T = poly_mesh(q, step=None if W.lo else min(step(W, q[0]), 1.5)); decal(W, SC, V, T, color, LIFT[k])
         elif "path" in m:
             P = np.array(m["path"], float)[:, :2]; w = m["w"]; h = step(W, P[len(P) // 2])
             if k == "dashed":
@@ -93,14 +94,14 @@ def markings(W, SC):
                 for o in (-m["sep"] / 2, m["sep"] / 2): ribbon(W, SC, resample(P, h, True), w, color, LIFT[k], off=o)
             else: ribbon(W, SC, resample(P, h, True), w, color, LIFT.get(k, .005))
         else:
-            g = np.array(G[k], float) * m.get("size", 1.0); a = math.radians(m["rot"]); g = np.c_[g[:, 0] * math.cos(a) - g[:, 1] * math.sin(a), g[:, 0] * math.sin(a) + g[:, 1] * math.cos(a)] + np.array(m["p"][:2]); V, T = poly_mesh(g, step=.45 if step(W, m["p"]) < 1 else 1.2); decal(W, SC, V, T, color, LIFT["arrow" if k.startswith("arrow") else k])
+            g = np.array(G[k], float) * m.get("size", 1.0); a = math.radians(m["rot"]); g = np.c_[g[:, 0] * math.cos(a) - g[:, 1] * math.sin(a), g[:, 0] * math.sin(a) + g[:, 1] * math.cos(a)] + np.array(m["p"][:2]); V, T = poly_mesh(g, step=None if W.lo else .45 if step(W, m["p"]) < 1 else 1.2); decal(W, SC, V, T, color, LIFT["arrow" if k.startswith("arrow") else k])
 
 
 def bar(W, SC, q, color, lift, old=False, seed=0):
     """four-sided bar (stripe of a crossing), divided along its length; brushed ends, one half freshly painted, older paint peeps out below"""
     e = np.hypot(*(np.roll(q, -1, 0) - q).T)
     if e[0] + e[2] < e[1] + e[3]: q = np.roll(q, -1, 0)
-    L = max(np.hypot(*(q[1] - q[0])), np.hypot(*(q[2] - q[3]))); w = np.hypot(*(q[3] - q[0])); near = float(W.plotd(*q[0])) < 62; n = max(1, int(round(L / (.3 if near and L > 1 else step(W, q[0]))))); half = old and near
+    L = max(np.hypot(*(q[1] - q[0])), np.hypot(*(q[2] - q[3]))); w = np.hypot(*(q[3] - q[0])); near = float(W.plotd(*q[0])) < 62 and not W.lo; n = max(1, int(round(L / (.3 if near and L > 1 else step(W, q[0]))))); half = old and near
     t = np.linspace(0, 1, n + 1); u = np.array([0, .5, 1.0]) if w > .3 and near else np.array([0, 1.0]); jt = lambda a, k, f=2.7: a * noise(t * L * f + seed * 3.1, np.full(n + 1, k + seed * .7), 1, 33)
     A, B = q[0] + (q[1] - q[0]) * t[:, None], q[3] + (q[2] - q[3]) * t[:, None]; d = unit(B - A); a = .012 if near else .006; A, B = A + d * jt(a, 1.3)[:, None], B + d * jt(a, 5.9)[:, None]; P = A[:, None] * (1 - u[None, :, None]) + B[:, None] * u[None, :, None]; l = unit(q[1] - q[0]); P[0] -= l * (.012 * rnd(np.arange(len(u)), seed, 71))[:, None]; P[-1] += l * (.012 * rnd(np.arange(len(u)), seed, 72))[:, None]
     i = np.arange((n + 1) * len(u)).reshape(n + 1, len(u)); T = np.concatenate([np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:]], -1).reshape(-1, 3), np.stack([i[:-1, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 3)])
@@ -142,7 +143,9 @@ def disc(SC, p, zc, r0, r1, z0, z1, mat, col, n=20, ao=(1, 1), node="site/detail
 
 def lid(SC, p, zc, r, col, mat, n=20):
     """round lid with two rings and a dark gap around it"""
-    c = np.array(col, float); G = lambda r0, r1, z0, z1, f=1.0, ao=(1, 1): disc(SC, p, zc, r0, r1, z0, z1, mat, c * f, n, ao); G(r, r + .012, .001, .010, .4, (.35, .6)); G(r * .82, r, .010, .008); G(r * .76, r * .82, .005, .010, .72, (.7, .9)); G(r * .40, r * .76, .010, .010, 1.06); G(r * .34, r * .40, .005, .010, .72, (.7, .9)); G(0, r * .34, 0, .010, .96)
+    c = np.array(col, float); G = lambda r0, r1, z0, z1, f=1.0, ao=(1, 1): disc(SC, p, zc, r0, r1, z0, z1, mat, c * f, n, ao)
+    if n < 20: G(r, r + .012, .001, .010, .4, (.35, .6)); G(r * .80, r, .010, .010); G(r * .72, r * .80, .010, .010, .74); G(0, r * .72, 0, .010, 1.02); return
+    G(r, r + .012, .001, .010, .4, (.35, .6)); G(r * .82, r, .010, .008); G(r * .76, r * .82, .005, .010, .72, (.7, .9)); G(r * .40, r * .76, .010, .010, 1.06); G(r * .34, r * .40, .005, .010, .72, (.7, .9)); G(0, r * .34, 0, .010, .96)
 
 
 def frame(SC, p, zc, half, r, angle, col, node="site/details", mat="site_concrete"):
@@ -157,12 +160,15 @@ def covers(W, SC):
         p = np.array(D.b([(e, n)])[0])
         if W.window and not W.window.contains(Point(*p)): continue
         a = np.arange(8) * math.pi / 4; o = np.r_[0, np.cos(a) * r], np.r_[0, np.sin(a) * r]; z = W.mesh_z(p[0] + o[0], p[1] + o[1]); soil = W.soft[W.M.index(*p)[0]]; zc = float(z.max() if kind == "shaft" else z.max() - .004 if soil else np.median(z)) + .002
+        far = float(W.plotd(*p))
+        if W.lo or far > 55: disc(SC, p, zc, 0, r, 0, .010, "site_concrete" if kind == "shaft" else "site_iron", conc * .9 if kind == "shaft" else tint[kind], 8 if W.lo else 12); continue
+        m = 20 if far < 26 else 12
         if kind == "shaft":                                                                                    # concrete shaft head that stands a little out of the soil
-            disc(SC, p, zc, r + .10, r + .11, .035, -.08, "site_concrete", conc * .72, ao=(1, .45)); disc(SC, p, zc, r + .012, r + .10, .040, .035, "site_concrete", conc); lid(SC, p, zc + .030, r, conc * .93, "site_concrete"); continue
+            disc(SC, p, zc, r + .10, r + .11, .035, -.08, "site_concrete", conc * .72, m, ao=(1, .45)); disc(SC, p, zc, r + .012, r + .10, .040, .035, "site_concrete", conc, m); lid(SC, p, zc + .030, r, conc * .93, "site_concrete", m); continue
         if half: frame(SC, p, zc, half, r, ang + 27.7, (.375, .285, .245))                                      # headings of the picture: east = 0
-        elif kind == "ring" or soil: disc(SC, p, zc, r + .10, r + .108, .009, -.05, "site_concrete", conc * .6, ao=(1, .5)); disc(SC, p, zc, r + .012, r + .10, .010, .009, "site_concrete", conc * (.78, .72, .69))
-        else: disc(SC, p, zc, r + .012, r + .05, .010, -.01, "site_iron", np.array(tint[kind]) * .8, ao=(1, .6))
-        lid(SC, p, zc, r, tint[kind], "site_iron")
+        elif kind == "ring" or soil: disc(SC, p, zc, r + .10, r + .108, .009, -.05, "site_concrete", conc * .6, m, ao=(1, .5)); disc(SC, p, zc, r + .012, r + .10, .010, .009, "site_concrete", conc * (.78, .72, .69), m)
+        else: disc(SC, p, zc, r + .012, r + .05, .010, -.01, "site_iron", np.array(tint[kind]) * .8, m, ao=(1, .6))
+        lid(SC, p, zc, r, tint[kind], "site_iron", m)
 
 
 def drains(W, SC):
@@ -172,6 +178,7 @@ def drains(W, SC):
         if W.window and not W.window.contains(Point(*p)): continue
         best = min(((np.hypot(*(resample(C["A"], .1) - p).T).min(), i) for i, C in enumerate(W.chains))); C = W.chains[best[1]]; q = resample(C["A"], .1); k = int(np.argmin(np.hypot(*(q - p).T))); t = unit(q[min(k + 2, len(q) - 1)] - q[max(k - 2, 0)]); nn = np.array([-t[1], t[0]]); o = q[k] - nn * .02; w = .36; f = lambda a, b: o + t * a - nn * b; zc = float(W.H.road(*o)) + .003; iron = np.array([.10, .088, .078]) / paint.MEAN["site_iron"]; B = SC("site/details", "site_iron")
         def rect(a0, a1, b0, b1, z, c, ao=1.0): v = np.array([f(a0, b1), f(a1, b1), f(a1, b0), f(a0, b0)]); B.quads(np.c_[v, np.full(4, zc + z)][None], v[None], np.r_[c, ao])
+        if W.lo: rect(-L / 2, L / 2, 0, w, .009, iron * .5, .8); continue
         rect(-L / 2, L / 2, 0, w, .0005, iron * .16, .4)
         for a0, a1, b0, b1 in ((-L / 2, L / 2, 0, .035), (-L / 2, L / 2, w - .035, w), (-L / 2, -L / 2 + .035, .035, w - .035), (L / 2 - .035, L / 2, .035, w - .035)): rect(a0, a1, b0, b1, .009, iron)
         m = int((L - .07) / .052)
@@ -205,5 +212,8 @@ def bridge(W, SC):
 
 
 def build(W, SC):
-    W.decals = {}; W.mesh_z = MeshHeight(*W.mesh); markings(W, SC); wear.build(sys.modules[__name__], W, SC); flush(W, SC); covers(W, SC); drains(W, SC); stones(W, SC); paving.build(W, SC)
+    W.decals = {}; W.mesh_z = MeshHeight(*W.mesh); markings(W, SC)
+    if not W.lo: wear.build(sys.modules[__name__], W, SC)
+    flush(W, SC); covers(W, SC); drains(W, SC); paving.build(W, SC)
+    if not W.lo: stones(W, SC)
     if not W.window: bridge(W, SC)

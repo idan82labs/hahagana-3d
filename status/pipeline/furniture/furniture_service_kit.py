@@ -335,7 +335,10 @@ class Asset:
         if closed: T = unit(e + np.roll(e, 1, 0))
         else: T = np.r_[e[:1], unit(e[1:] + e[:-1]), e[-1:]]
         ref = np.asarray(up, float) if up is not None else (V3(0, 0, 1) if abs(T[0][2]) < .9 else V3(1, 0, 0)); x = unit(np.cross(T[0], ref)); X = []
-        for i in range(n): x = unit(x - T[i] * (x @ T[i])); X.append(x)
+        for i in range(n):
+            v = x - T[i] * (x @ T[i])
+            if np.linalg.norm(v) < .2: k = e[i - 1]; x = unit(x - k * (x @ k)); v = x - T[i] * (x @ T[i])    # two sharp corners in a row: carry the frame along the straight piece, otherwise the ring collapses
+            x = unit(v); X.append(x)
         if closed:  # distribute the twist
             y = unit(X[-1] - T[0] * (X[-1] @ T[0])); tw = math.atan2(np.cross(y, X[0]) @ T[0], y @ X[0])
             X = [X[i] * cos(tw * i / n) + np.cross(T[i], X[i]) * sin(tw * i / n) for i in range(n)]

@@ -67,7 +67,7 @@ def urinal(a):
         a.lathe("chrome", [(.030, 0), (.029, .003), (.020, .0065), (.007, .008), (0, .008)], 24, (0, dc[1], dc[2] - .001), "z", crease=50)
         if a.L == 0:
             for i in range(6): q = rad(60 * i); a.cyl("metal_black", (.016 * cos(q), dc[1] + .016 * sin(q), dc[2] + .0068), .0034, .0008, 8)
-        with a.at(0, yw, 1.30): a.extrude_y("steel_brushed", rrect(.10, .10, .008, a.seg(4, 2)), 0, .009, b=.002); a.extrude_y("sign_black", rrect(.052, .022, .0105, a.seg(8, 3), c=(0, .006)), .0088, .0100, b=0)
+        with a.at(0, yw, 1.30): a.extrude_y("steel_brushed", rrect(.10, .10, .008, a.seg(4, 2)), 0, .009, b=.002); a.extrude_y("screen_off", rrect(.052, .022, .0105, a.seg(8, 3), c=(0, .006)), .0088, .0100, b=0)
         if a.L == 0: a.cyl("led_status_red", (.016, yw + .0098, 1.306), .0013, .0007, 8, axis="y")
     else: a.box("steel_brushed", (0, yw + .005, 1.25), (.10, .010, .10), 0, skip="y")
 
@@ -83,7 +83,7 @@ def tap(a, x, y, z, reach=.125, h=.15, mat=STEEL, sensor=True):
     a.cyl(mat, (x, y, z), .0245, .004, 28, b=.0012); a.cyl(mat, (x, y, z + .0035), .0195, h - .0035, 28, b=.003)
     a.tube(mat, fillet([(x, y + .008, z + h - .024), (x, y + reach - .012, z + h - .034), (x, y + reach, z + h - .052)], .014, 4 if a.L == 0 else 2), .0118, 16)
     if a.L == 0:
-        a.cyl("plastic_grey", (x, y + reach + .0006, z + h - .0534), .0085, .004, 14); a.cyl("sign_black", (x, y + .0188, z + .062), .0068, .0016, 14, axis="y") if sensor else None
+        a.cyl("plastic_grey", (x, y + reach + .0006, z + h - .0534), .0085, .004, 14); a.cyl("screen_off", (x, y + .0188, z + .062), .0068, .0016, 14, axis="y") if sensor else None
 
 
 def soap_pump(a, x, y, z, mat=STEEL):
@@ -173,6 +173,7 @@ def grab_bars(a, x=.35, reach=.70, sides=(-1, 1)):
             a.box("plastic_black", (X, y0 + .064, zt - .0165), (.026, .004, .033), 0)
     # roll holder clipped on the left rail
     X = -x; Y = y0 + .50
+    if a.L == 2 and len(sides) == 2: a.cyl("paper", (X + .042, Y, zb - .032), .0555, .10, 8, axis="x", exact=True)
     if a.L < 2 and len(sides) == 2:
         a.box(M, (X + .010, Y, zb - .026), (.044, .030, .044), .003); a.cyl(M, (X + .02, Y, zb - .020), .0085, .135, 14, axis="x", b=.002)
         a.lathe("paper", [(.020, 0), (.054, 0), (.0555, .002), (.0555, .098), (.054, .100), (.020, .100)], 36, (X + .042, Y, zb - .032), "x", crease=40); a.lathe("cork", [(.020, .100), (.020, 0)], 24, (X + .042, Y, zb - .032), "x")
@@ -281,11 +282,12 @@ def hand_dryer(a, w=.30, d=.23, h=.70, z0=.35):
 def towel_dispenser(a, w=.28, d=.115, h=.36, z0=1.10):
     """folded paper towel dispenser, wall at y = -d/2"""
     y0 = -d / 2; M = STEEL
-    if a.L == 2: a.extrude_x(M, [(y0, z0), (y0 + d, z0), (y0 + d, z0 + h - .050), (y0 + d - .032, z0 + h), (y0, z0 + h)], -w / 2, w / 2, b=0, crease=30, grain="y"); return
+    if a.L == 2: a.extrude_x(M, [(y0, z0), (y0 + d, z0), (y0 + d, z0 + h - .050), (y0 + d - .032, z0 + h), (y0, z0 + h)], -w / 2, w / 2, b=0, crease=30, grain="y"); a.box("metal_black", (0, y0 + d + .0010, z0 + .13), (.012, .002, .085), 0, skip="y"); a.box("paper", (0, y0 + .078, z0 - .068), (.15, .003, .068), 0, skip="Z"); return
     a.extrude_x(M, round2([(y0, z0 + .012), (y0 + .030, z0), (y0 + d, z0), (y0 + d, z0 + h - .045), (y0 + d - .035, z0 + h), (y0, z0 + h)], [0, .004, .010, .02, .02, 0], 4 if a.L == 0 else 1), -w / 2, w / 2, b=.0025, grain="y")      # vertical satin finish
     a.box("metal_black", (0, y0 + .072, z0 - .0006), (.17, .046, .002), 0)
+    n, m = (9, 7) if a.L == 0 else (4, 4); a.grid("paper", [[(x, y0 + .072 + .010 * sin(5 * v) * v, z0 + .004 - .075 * v + .004 * cos(x * 40) * v) for x in np.linspace(-.075, .075, n)] for v in np.linspace(0, 1, m)], thick=.0006); a.box("metal_black", (0, y0 + d + .0003, z0 + .13), (.012, .0012 if a.L == 0 else .002, .085), 0)
     if a.L == 0:
-        a.grid("paper", [[(x, y0 + .072 + .010 * sin(5 * v) * v, z0 + .004 - .075 * v + .004 * cos(x * 40) * v) for x in np.linspace(-.075, .075, 9)] for v in np.linspace(0, 1, 7)], thick=.0006); a.box("metal_black", (0, y0 + d + .0003, z0 + .13), (.012, .0012, .085), 0); a.cyl("chrome", (0, 0, z0 + h - .0006), .006, .002, 14, b=.0006)
+        a.cyl("chrome", (0, 0, z0 + h - .0006), .006, .002, 14, b=.0006)
 
 
 W = "origin on the floor at the footprint centre; wall plane at y = -depth/2 (y = {}); faces +y; "

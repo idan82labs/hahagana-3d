@@ -1,6 +1,6 @@
 {
 "_doc": "Finishes of the roof garden, written by pipeline/building/roof.py",
-"wood_cedar": {"set": "wood_slats", "tile": 1.2, "color": "#cd9657", "rough": 0.56, "roughTex": 1.0, "metal": 0.0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null, "grain": true, "avg": [0.4621, 0.2309, 0.0722]},
+"wood_cedar": {"set": "wood_slats", "tile": 1.2, "color": "#cfb28e", "rough": 0.56, "roughTex": 1.0, "metal": 0.0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null, "grain": true, "avg": [0.4693, 0.335, 0.2051]},
 "wood_reclaimed": {"set": "wood_ash", "tile": 1.2, "color": "#c9b69a", "rough": 0.7, "roughTex": 1.0, "metal": 0.0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null, "grain": true, "avg": [0.4901, 0.3925, 0.2712]},
 "bronze_fascia": {"set": "metal_coated", "tile": 0.6, "color": "#68503d", "rough": 0.42, "roughTex": 1.0, "metal": 0.5, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [0.1211, 0.07, 0.0408]},
 "louvre_brown": {"set": "metal_coated", "tile": 0.6, "color": "#3a312c", "rough": 0.72, "roughTex": 1.0, "metal": 0.0, "normal": 1.0, "spec": 0.3, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [0.037, 0.0268, 0.022]},

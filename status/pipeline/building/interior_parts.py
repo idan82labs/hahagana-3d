@@ -455,14 +455,14 @@ class Build:
             s.flat(s.ceil, "ceiling_gypsum", c.difference(g).difference(band), CEIL + .045, up=False)
             x0, y0, x1, y1 = c.bounds                                            # emitters of the joint for the lights file
             for a, b in ((np.array(p), np.array(q)) for p, q in zip(rings(mitre(c, -.052))[0], rings(mitre(c, -.052))[0][1:] + rings(mitre(c, -.052))[0][:1])):
-                l = float(math.dist(a, b)); d = unit(b - a); s.lamps.append(dict(office=0, c=[*((a + b) / 2), CEIL + .045], size=[l, .045], rot=math.degrees(math.atan2(d[1], d[0])), klm=.6 * l, color="#ffd2a1", kind="joint"))
+                l = float(math.dist(a, b)); d = unit(b - a); s.lamps.append(dict(office=0, c=[*((a + b) / 2), CEIL + .045], size=[l, .045], rot=math.degrees(math.atan2(d[1], d[0])), klm=.6 * l, kind="joint"))
 
     def light_strip(s, g, z, mat, lamp=True, klm_m=1.5):
         s.flat(s.lights, mat, g, z, up=False)
         if lamp:
             for p in polys(g):
                 x0, y0, x1, y1 = p.bounds; w, h = x1 - x0, y1 - y0
-                s.lamps.append(dict(office=0, c=[(x0 + x1) / 2, (y0 + y1) / 2, z], size=[max(w, h), min(w, h)], rot=0 if w > h else 90, klm=klm_m * max(w, h), color="#ffe9cf", kind="line"))
+                s.lamps.append(dict(office=0, c=[(x0 + x1) / 2, (y0 + y1) / 2, z], size=[max(w, h), min(w, h)], rot=0 if w > h else 90, klm=klm_m * max(w, h), kind="line"))
 
     # ------------------------------------------------------------------------------------------------ cladding
     def free_iv(s, f, lap):

@@ -10,6 +10,6 @@ export async function makeCtx({ THREE, get, canvas, Q, renderer = null }) {
 /** what a test sees as window.T */
 export function makeT({ ctx, nav, log, fx, THREE, manual, draw = () => {} }) {
   const T = { ctx, nav, world: nav.debug.world, store: ctx.store, log, THREE, fixture: !!fx, manual, rows: [], shoot: true, draw,
-    frame(dt) { nav.update(dt, ctx); const v = nav.debug.view; T.rows.push([v.x, v.y, v.z, v.az, v.el, ctx.camera.fov, nav.mode]); },
+    frame(dt) { nav.update(dt, ctx); const v = nav.debug.view; T.rows.push([v.x, v.y, v.z, v.az, v.el, ctx.camera.fov, nav.mode, ctx.store?.get('cutaway')]); },
     async run(s, dt = 1 / 60) { for (let t = 0; t < s - 1e-9; t += dt) { T.frame(dt); await null; while (Object.keys(nav.debug.world.pending).length) await new Promise(r => setTimeout(r, 4)); if (nav.debug.riding) await new Promise(r => setTimeout(r, 6)); } await new Promise(r => setTimeout(r)); }, bad() { return T.rows.filter(r => !r.slice(0, 6).every(Number.isFinite)).length; } }; return T;
 }

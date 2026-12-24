@@ -121,11 +121,14 @@ def _wrap(a, mat, r, w, h, z, dx=0.0):
 
 
 # ------------------------------------------------------------------ fire point
-def extinguisher(a, x, y, z, h=.50, r=.072):
+def extinguisher(a, x, y, z, h=.50, r=.072, far=False):
     """6 kg powder extinguisher"""
     if a.L == 2:
         a.lathe(RED, [(r, 0), (r, h * .69), (r * .50, h * .805), (.020, h * .815)], 8, (x, y, z), exact=True, a0=22.5, a1=382.5); w = r * .383 * 1.9
-        a.quad("label_white", [(x + w / 2, y + r * .924 + .002, z + h * .27), (x - w / 2, y + r * .924 + .002, z + h * .27), (x - w / 2, y + r * .924 + .002, z + h * .53), (x + w / 2, y + r * .924 + .002, z + h * .53)]); a.box(BLK, (x, y + .040, z + h * .81), (.026, .120, h * .16), 0, skip="z"); return
+        a.quad("label_white", [(x + w / 2, y + r * .924 + .002, z + h * .27), (x - w / 2, y + r * .924 + .002, z + h * .27), (x - w / 2, y + r * .924 + .002, z + h * .53), (x + w / 2, y + r * .924 + .002, z + h * .53)]); zt = z + h * .81
+        if not far: a.box(BLK, (x, y + .040, zt + .010), (.024, .105, h * .11), 0, skip="z"); return       # inside the cabinet
+        a.box("gold_brushed", (x, y, zt - .002), (.030, .030, .032), 0, skip="zZ"); a.box(BLK, (x, y + .036, zt + .029), (.022, .110, .015), 0); a.box(BLK, (x, y + .044, zt + .052), (.022, .112, .009), 0)
+        a.tube("rubber_black", [(x - .012, y, zt + .036), (x - r - .012, y + .016, zt - .050), (x - r - .012, y + .022, z + h * .20)], .0115, 3, caps=None, exact=True); return
     a.cyl("plastic_black", (x, y, z), r + .002, .022, 32, b=.003); a.lathe(RED, [(r - .002, .020), (r, .026), (r, h * .68), (r * .96, h * .725), (r * .80, h * .775), (r * .50, h * .805), (.020, h * .815)], 36, (x, y, z), crease=50); a.cyl("gold_brushed", (x, y, z + h * .81), .017, .030, 20, b=.001)
     zt = z + h * .81 + .028; a.box(BLK, (x, y, zt), (.026, .040, .020), .003)
     a.box(BLK, (x, y + .048, zt + .011), (.022, .096, .006), .002); a.cyl(STEEL, (x - .0145, y + .008, zt + .021), .0042, .029, 12, axis="x")
@@ -193,5 +196,5 @@ ASSETS = [
     dict(id="mamad_window_t40", fn=mamad_window, kw=dict(t=.40), size=[1.1, .40, 1.1], opening=[1.1, 1.1], wall=.40, mount="wall", z0=1.0, variant_of="mamad_window", note="wall 0.40"),
     dict(id="mamad_filter", fn=mamad_filter, size=[.6, .45, 1.6], mount="wall+floor", note="origin on the floor, wall plane at y=-0.225; blower and pre-filter hang on the wall, drum stands on castors"),
     dict(id="fire_cabinet", fn=fire_cabinet, size=[.9, .25, .9], mount="wall", z0=.70, note="0.90 wide as drawn in the plans; origin on the floor, wall plane at y=-0.125; cabinet z 0.70-1.60, door faces +y (hinge -x), sign on the wall above up to z=1.86"),
-    dict(id="extinguisher", fn=lambda a: extinguisher(a, 0, 0, 0), size=[.17, .17, .50], mount="floor", note="6 kg extinguisher, free standing or on a bracket"),
+    dict(id="extinguisher", fn=lambda a: extinguisher(a, 0, 0, 0, far=True), size=[.17, .17, .50], mount="floor", note="6 kg extinguisher, free standing or on a bracket"),
 ]

@@ -4,6 +4,7 @@
  bld_brick_tile   cream glazed 300 x 100 wall tiles in running bond (cafe)                       tile 1.2 m
  bld_zellige      hand-cut glazed 100 x 100 tiles, neutral: the colour comes from the material   tile 1.2 m
  bld_herringbone  oak boards 150 x 600 laid in herringbone, zigzag columns upright               tile 1.697 m
+ bld_woodwool     coarse wood-wool boards 600 x 1200 between the beams of the lobby, neutral     tile 1.2 m
 Uses the authoring kit of the texture team (pipeline/textures/int/texkit.py); the boards are cut from the wood_oak set."""
 import sys
 from pathlib import Path
@@ -64,5 +65,23 @@ def bld_herringbone(tile=2 * .6 * 2 ** .5, w=.15, L=.6):
     return ids, horiz
 
 
+def bld_woodwool(tile=1.2):
+    """cement-bound wood wool, coarse grade: flat curled strands 8-13 mm wide laid over each other with dark gaps between them, so the pattern still reads from the floor of a six metre hall"""
+    n = W; px = tile / n; r = rng("ww"); m = 4300; H = np.full((n, n), -.004, np.float32); ids = np.full((n, n), m, np.int32); q = np.linspace(0, 1, 15)
+    for i in range(m):                                                                                                                         # painter's order: a later strand lies on top; its round back is drawn as ever thinner, higher lines
+        L, w, k0, k1 = r.uniform(.08, .21), r.uniform(.0038, .0062), r.normal(0, 12), r.normal(0, 16); a = r.uniform(0, 2 * np.pi) + (k0 * q + k1 * (q * q / 2 - q ** 3 / 3)) * L; z = .010 * i / m
+        p = np.column_stack([np.concatenate([[0], np.cumsum(f(a[:-1] + np.diff(a) / 2))]) for f in (np.cos, np.sin)]) * L / 14 / px + r.random(2) * n; R = w / px; t = np.arange(max(1, round(2 * R)), 0, -1); lo, hi = p.min(0) - R - 1, p.max(0) + R + 1
+        for dx in (0, n, -n):
+            for dy in (0, n, -n):
+                if lo[0] + dx > n or hi[0] + dx < 0 or lo[1] + dy > n or hi[1] + dy < 0: continue
+                c = [np.rint((p + (dx, dy)) * 16).astype(np.int32)[:, None]]; cv2.polylines(ids, c, False, i, int(t[0]), cv2.LINE_8, 4)
+                for k in t: cv2.polylines(H, c, False, float(z + .0034 * np.sqrt(max(0., 1 - (k / 2 / R) ** 2))), int(k), cv2.LINE_8, 4)
+    H = blur(H, .8)
+    u, v = (np.arange(n) + .5) * px, (n - np.arange(n) - .5) * px; e = np.minimum(np.abs(np.mod(u + .3, .6) - .3)[None], np.minimum(v, tile - v)[:, None]); edge = smooth(.0015, .0085, e)                               # joint between two boards: a shallow V
+    tone = np.append(r.normal(0, .13, m), -.5)[ids]; board = np.where(np.floor(u / .6) % 2 < 1, .030, -.030)[None]; occ = ao(H, px, .016, 12, 12, 1.0); level = np.clip((H + .001) / .0115, 0, 1)
+    g = .80 * np.exp(tone + board + .03 * noise("ww1", 8, 300, .8)) * (.30 + .70 * level ** .9) * (.42 + .58 * occ) * (.45 + .55 * edge); alb = np.repeat(g[..., None], 3, -1).astype(np.float32); H = np.where(edge < 1, mix(np.minimum(H, -.002), H, edge), H).astype(np.float32)
+    T.pack("bld_woodwool", alb, np.full((n, n), .9, np.float32), H, occ=occ, tile=tile, mono=True, out=OUT / "bld_woodwool", note="strands 8-13 mm, boards 600 x 1200, neutral")
+
+
 if __name__ == "__main__":
-    for q in sys.argv[1:] or ("bld_brick_tile", "bld_zellige", "bld_herringbone"): globals()[q]()
+    for q in sys.argv[1:] or ("bld_brick_tile", "bld_zellige", "bld_herringbone", "bld_woodwool"): globals()[q]()

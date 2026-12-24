@@ -4,6 +4,7 @@ use crate::bvh::{wide::BlasCfg, Blas, Filter, Hit, InstRef, Ray, Tlas, NON_OPAQU
 use crate::glass::{Glass, Pane};
 use crate::material::{flag, Lamps, Material, MaterialTable, CAR_PAINT};
 use crate::math::*;
+use crate::texture::{Texture, TextureSet};
 
 /// `_OFFICE` index bits inside `Vertex::ext`; the rest is 1 + index into `Mesh::panes`
 pub const OFFICE_BITS: u32 = 12;
@@ -303,7 +304,7 @@ impl SceneBuilder {
         drop(meshes);
         parts.sort_by_key(|p| (p.inst, p.first_tri));
         let blas: Vec<Blas> = list.iter().map(|m| Blas::build(m.tris.len(), |i| m.tri(i), |i| tri_flags(m, &materials, i), opt.blas)).collect();
-        let mut scene = Scene { materials, meshes: list, insts: out, parts, blas, refs: vec![], tlas: Tlas::default(), lamps: Lamps::default(), office_dim: vec![], bounds: Aabb::EMPTY, mirrors: vec![] };
+        let mut scene = Scene { materials, meshes: list, insts: out, parts, blas, refs: vec![], tlas: Tlas::default(), lamps: Lamps::default(), office_dim: vec![], bounds: Aabb::EMPTY, mirrors: vec![], look: None };
         scene.rebuild_tlas();
         scene.find_facades();
         scene
@@ -332,6 +333,17 @@ pub struct Scene {
     pub bounds: Aabb,
     /// large flat glass façades: planar mirrors for sunlight
     pub mirrors: Vec<Facade>,
+    /// None = surfaces exactly as the material table and the textures say
+    pub look: Option<Look>,
+}
+/// What the shader of the app adds to the textures (src/render/glsl/uber_surface.glsl.js): large soft stains, tiling without repeats, colour of single plants, rain.
+/// The mean albedo stays the same except in the rain (hex tiling: within 0.15 % on all sets of the project), so light computed with `Material::avg` still fits.
+#[derive(Clone)]
+pub struct Look {
+    /// tileable noise of the app (`macroNoise` in src/render/mat_textures.js), linear, mean 0.5; first row = v 0: r broad stains, g finer ones, b puddles, a cells
+    pub noise: Texture,
+    /// 0 = dry … 1 = rain
+    pub wet: f32,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Facade {
@@ -568,6 +580,9 @@ impl Scene {
         if let Some(g) = &m.glass {
             q.base = g.backing;
         }
+        if let (Some(l), None) = (&self.look, &m.glass) {
+            return self.params_look(l, s, n, width, q);
+        }
         let mut ns = n;
         if let Some(set) = m.tex.map(|k| &self.materials.sets[k as usize]) {
             let atlas = m.tile <= 0.0;
@@ -601,6 +616,135 @@ impl Scene {
             }
         }
         (q, ns)
+    }
+    /// The same with everything the app's shader adds. `q` = values of the table, positions and numbers as in uber_surface.glsl.js.
+    fn params_look(&self, l: &Look, s: &Surface, n: Vec3, width: f32, mut q: Params) -> (Params, Vec3) {
+        let m = &self.materials.list[s.mat as usize];
+        let (p, a, is) = (s.p, s.ng.abs(), |f: u32| m.flags & f != 0);
+        let mp = if a.y > 0.6 { vec2(p.x, p.z) } else { vec2(if a.x > a.z { p.z } else { p.x }, p.y) };
+        let noise = |v: Vec2, k: f32| l.noise.sample(v, width * k);
+        let (mac, mac2) = (noise(mp * 0.0431, 0.0431), noise(vec2(mp.y, mp.x) * 0.173 + 0.37, 0.173));
+        let broad = (mac[0] * 0.65 + mac2[1] * 0.35) * 2.0 - 1.0;
+        let (mut ns, mut height) = (n, 0.5);
+        if let Some(set) = m.tex.map(|k| &self.materials.sets[k as usize]) {
+            let atlas = m.tile <= 0.0;
+            let (uv, du, dv, density) = if !is(flag::TRIPLANAR) {
+                (s.uv, s.dpdu, s.dpdv, s.uv_density)
+            } else if a.y >= a.x && a.y >= a.z {
+                (vec2(p.x, p.z), Vec3::X, Vec3::Z, 1.0)
+            } else if a.x >= a.z {
+                (vec2(p.z, p.y), Vec3::Z, Vec3::Y, 1.0)
+            } else {
+                (vec2(p.x, p.y), Vec3::X, Vec3::Y, 1.0)
+            };
+            let k = if atlas { 1.0 } else { 1.0 / m.tile };
+            let (st, foot) = (uv * k, width * density * k);
+            let t = if atlas {
+                Texel::read(set, vec2(st.x, -st.y), foot)
+            } else if is(flag::STOCHASTIC) && !is(flag::TRIPLANAR) {
+                Texel::hex(set, st, foot, if is(flag::GRAIN) { 0.0 } else { 1.0 })
+            } else {
+                let mut t = Texel::read(set, st, foot);
+                if let (Some(g), true) = (&set.arh, is(flag::GRAIN) && m.metal < 0.5) {
+                    t.arh.y += (g.sample(Vec2::ZERO, 1.0)[1] - g.sample(vec2(st.x, -st.y), 1.0 / 32.0)[1]) * 0.7; // lacquer is evenly glossy: pores stay, clouds go
+                }
+                if let (Some(c), true) = (&set.albedo, m.macro_color > 0.0) {
+                    // brightness of a much larger copy breaks the repeat
+                    let v = c.sample(vec2(st.y * 0.1713 + 0.29, -(st.x * 0.1713 + 0.29)), foot * 0.1713);
+                    let r = luminance(vec3(v[0], v[1], v[2])) / luminance(c.mean()).max(0.01);
+                    t.color *= lerp(1.0, r.clamp(0.6, 1.5), m.macro_color * 1.6);
+                }
+                t
+            };
+            q.base = t.color * if set.albedo.is_some() { m.color } else { m.avg } * s.tint;
+            q.rough *= lerp(1.0, 2.0 * t.arh.y, m.rough_tex);
+            height = t.arh.z;
+            if atlas {
+                q.trans *= if set.arh.is_some() { t.arh.z } else { 1.0 };
+                (height, q.base) = (1.0, q.base * plant_tint(s.variant));
+            }
+            if m.normal != 0.0 {
+                let (tu, tv) = (du.normalize_or_zero(), if atlas { -dv } else { dv }.normalize_or_zero());
+                ns = (n + (tu * t.slope.x + tv * t.slope.y) * m.normal).normalize_or(n);
+            }
+        } else {
+            q.rough *= 1.0 + broad * 0.1;
+        }
+        q.base *= 1.0 + broad * 0.16 * m.macro_color;
+        q.rough = (q.rough * (1.0 + (mac2[0] - 0.5) * 0.5 * m.macro_rough)).clamp(0.0, 1.0);
+        if is(flag::WET) && l.wet > 0.0 {
+            // damp film everywhere, puddles in the low spots of flat ground
+            let (flat, w) = (smoothstep(0.75, 0.97, s.ng.y), l.wet);
+            let field = noise(mp * vec2(0.047, 0.061) + 0.11, 0.054)[2] * 0.62 + noise(mp * 0.21, 0.21)[2] * 0.2 + mac2[1] * 0.18;
+            let edge = lerp(1.15, 0.68, w) + (1.0 - m.puddle) * 0.2;
+            let pud = smoothstep(edge - 0.08, edge + 0.07, field + (0.5 - height) * 0.4) * flat;
+            let damp = w * lerp(0.55, 1.0, flat) * lerp(0.8, 1.0, mac[1]) * lerp(0.6, 1.0, m.puddle);
+            let porous = ((q.rough - 0.35) * 1.7).clamp(0.0, 1.0);
+            q.base *= Vec3::ONE.lerp(Vec3::splat(0.8).lerp(vec3(0.3, 0.31, 0.32), porous), damp);
+            q.coat = q.coat.max(lerp(damp * 0.7, 1.0, pud));
+            q.coat_rough = lerp(lerp(0.3, 0.42, (height + mac2[0] * 0.3).clamp(0.0, 1.0)), 0.035, smoothstep(0.0, 0.85, pud));
+            q.rough = lerp(q.rough, q.rough * 0.75, damp);
+            ns = ns.lerp(n, pud.max(damp * 0.35)).normalize_or(n); // one normal for film and ground: water lies flat
+        }
+        (q, ns)
+    }
+}
+/// Every plant has its own green; `seed` = random number of the instance
+fn plant_tint(seed: u8) -> Vec3 {
+    let r = seed as f32 / 255.0;
+    let j = r - 0.5;
+    vec3(1.0 + j * 0.28, 1.0 + j * 0.16, 1.0 + j * 0.1) * (1.0 + ((r * 7.13).fract() - 0.5) * 0.22)
+}
+/// `hash22` of src/render/glsl/common.glsl.js, bit for bit
+fn hash22(v: Vec2) -> Vec2 {
+    const K: u32 = 1664525;
+    let f = |x: f32| x.to_bits().wrapping_mul(K).wrapping_add(1013904223);
+    let mix = |(x, y): (u32, u32)| {
+        let x = x.wrapping_add(y.wrapping_mul(K));
+        (x, y.wrapping_add(x.wrapping_mul(K)))
+    };
+    let (x, y) = mix((f(v.x), f(v.y)));
+    let (x, y) = mix((x ^ x >> 16, y ^ y >> 16));
+    vec2((x ^ x >> 16) as f32, (y ^ y >> 16) as f32) * 2.328_306_4e-10
+}
+/// Texture values of one point: colour, slope of the relief along u and v, occlusion / roughness / height
+#[derive(Clone, Copy)]
+struct Texel {
+    color: Vec3,
+    slope: Vec2,
+    arh: Vec3,
+}
+impl Texel {
+    /// `uv`: one repeat = 1, v runs up in the picture
+    fn read(set: &TextureSet, uv: Vec2, foot: f32) -> Texel {
+        let get = |t: &Option<Texture>, or: Vec3| t.as_ref().map_or(or, |t| { let c = t.sample(vec2(uv.x, -uv.y), foot); vec3(c[0], c[1], c[2]) });
+        let n = get(&set.normal, vec3(0.5, 0.5, 1.0)) * 2.0 - 1.0;
+        Texel { color: get(&set.albedo, Vec3::ONE), slope: vec2(n.x, n.y) / n.z.max(0.12), arh: get(&set.arh, vec3(1.0, 0.5, 0.5)) }
+    }
+    /// Hex tiling (`texHex` of the shader, after Mikkelsen 2022): three shifted and turned copies, blended by height
+    fn hex(set: &TextureSet, st: Vec2, foot: f32, turn: f32) -> Texel {
+        let g = st * 3.464_101_6;
+        let g = vec2(g.x - 0.577_350_27 * g.y, 1.154_700_5 * g.y);
+        let (b, f) = (g.floor(), g - g.floor());
+        let z = 1.0 - f.x - f.y;
+        let i = if z <= 0.0 { 1.0 } else { 0.0 };
+        let s = 2.0 * i - 1.0;
+        let (mut o, mut sum) = (Texel { color: Vec3::ZERO, slope: Vec2::ZERO, arh: Vec3::ZERO }, 0.0);
+        for (w, v) in [(-z * s, b + vec2(i, i)), (i - f.y * s, b + vec2(i, 1.0 - i)), (i - f.x * s, b + vec2(1.0 - i, i))] {
+            let w = w.max(0.0).powi(5);
+            if w < 4e-4 {
+                continue; // the largest of the three is at least 0.004
+            }
+            let (sn, cs) = ((hash22(v + 0.37).x * 2.0 - 1.0) * std::f32::consts::PI * turn).sin_cos();
+            let d = st - vec2(v.x + 0.5 * v.y, v.y * 0.866_025_4) / 3.464_101_6;
+            let t = Texel::read(set, vec2(cs * d.x - sn * d.y, sn * d.x + cs * d.y) + hash22(v), foot);
+            let w = w * (t.arh.z * 1.4 + 0.25);
+            o.color += t.color * w;
+            o.slope += vec2(cs * t.slope.x + sn * t.slope.y, cs * t.slope.y - sn * t.slope.x) * w;
+            o.arh += t.arh * w;
+            sum += w;
+        }
+        Texel { color: o.color / sum, slope: o.slope / sum, arh: o.arh / sum }
     }
 }
 
@@ -646,5 +790,95 @@ impl Filter for Through<'_> {
         }
         self.tr *= g.rt(c.abs(), c > 0.0).1;
         max3(self.tr) < 1e-5
+    }
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+    use crate::texture::{Image, Map, TextureLoader};
+
+    fn random(seed: &mut u32) -> f32 {
+        *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        *seed as f32 / 4294967296.0
+    }
+    /// 64 x 64 grains, twice as bright at the top as at the bottom: height and colour fully coupled, more than in any real set (those shift the mean by 0.15 % at most)
+    struct Grains;
+    impl TextureLoader for Grains {
+        fn load(&self, _: &str, map: Map) -> Option<Vec<Image>> {
+            let mut seed = 7;
+            let px = (0..64 * 64).map(|_| (random(&mut seed) * 255.0) as u8).map(|v| match map { Map::Albedo => [v / 6 + 110, v / 6 + 110, v / 6 + 110, 255], Map::Normal => [128, 128, 255, 255], Map::Arh => [255, 128, v, 255] }).collect();
+            Some(vec![Image { w: 64, h: 64, px }])
+        }
+    }
+    fn noise() -> Texture {
+        let mut seed = 3;
+        let px = (0..32 * 32).map(|_| std::array::from_fn(|_| (random(&mut seed) * 256.0) as u8)).collect();
+        Texture::new(vec![Image { w: 32, h: 32, px }], Map::Arh).unwrap()
+    }
+    fn ground(json: &str) -> Scene {
+        let mut t = MaterialTable::from_json(json).unwrap();
+        t.load_textures(&Grains, |_| true);
+        let mut b = SceneBuilder::new(t);
+        for i in 0..b.materials.list.len() as u16 {
+            let (mut m, x) = (Mesh::default(), i as f32 * 500.0);
+            m.quad(i, [vec3(x, 0.0, 400.0), vec3(x + 400.0, 0.0, 400.0), vec3(x + 400.0, 0.0, 0.0), vec3(x, 0.0, 0.0)]);
+            let k = b.add_mesh(m);
+            b.add_instance(k, Affine3A::IDENTITY);
+        }
+        b.build(BuildOptions { merge: false, ..Default::default() })
+    }
+    fn at(s: &Scene, mat: usize, x: f32, z: f32) -> Params {
+        let h = s.closest(&Ray::new(vec3(mat as f32 * 500.0 + x, 1.0, z), Vec3::NEG_Y));
+        let g = s.surface(&h);
+        s.params(&g, g.ns, 0.002).0
+    }
+
+    #[test]
+    fn hash_is_that_of_the_shader() {
+        // values of hash22() computed with the integer arithmetic of the shader in JavaScript
+        for (v, r) in HASHES {
+            let h = hash22(vec2(v[0], v[1]));
+            assert!((h.x - r[0]).abs() < 1e-6 && (h.y - r[1]).abs() < 1e-6, "{v:?}: {h:?} instead of {r:?}");
+        }
+    }
+    const HASHES: [([f32; 2], [f32; 2]); 3] = [([0.0, 0.0], [0.097232, 0.020965]), ([3.0, -2.0], [0.552313, 0.496282]), ([-17.63, 5.37], [0.474785, 0.184348])];
+
+    #[test]
+    fn table_has_the_defaults_of_the_app() {
+        let t = MaterialTable::from_json(r##"{ "asphalt_old": { "set": "asphalt", "flags": ["stochastic"] }, "floor_oak": { "set": "oak", "rough": 0.5 }, "led_x": { "emit": { "knits": 2 } }, "wall": { "rough": 0.9, "macro": 0.1 }, "alu_x": {} }"##).unwrap();
+        let v = |n: &str| { let m = &t.list[t.get(n).unwrap() as usize]; (m.macro_color, m.macro_rough, m.puddle, m.flags & flag::WET != 0, m.flags & flag::GRAIN != 0) };
+        assert_eq!(v("asphalt_old"), (0.55, 0.55, 1.0, true, false));
+        assert_eq!(v("floor_oak"), (0.22, 0.22, 0.3, false, true));
+        assert_eq!(v("led_x"), (0.0, 0.0, 0.3, false, false));
+        assert_eq!(v("wall"), (0.1, 0.1, 0.3, false, false));
+        assert_eq!(v("alu_x"), (0.05, 0.05, 0.3, false, false));
+    }
+
+    #[test]
+    fn look_keeps_the_mean_and_breaks_the_repeat() {
+        let mut s = ground(r##"{ "a_asphalt": { "set": "a", "tile": 1, "flags": ["stochastic"], "color": "#ffffff" }, "b_paver": { "set": "b", "tile": 1, "color": "#ffffff", "rough": 0.9 } }"##);
+        const N: usize = 40_000;
+        let mean = |s: &Scene, m: usize, f: &dyn Fn(Params) -> f32| { let mut r = 11; (0..N).map(|_| { let (x, z) = (random(&mut r) * 399.0, random(&mut r) * 399.0); f(at(s, m, x, z)) }).sum::<f32>() / N as f32 };
+        // how much a point has in common with the one exactly a tile further
+        let repeat = |s: &Scene, m: usize| {
+            let mut r = 5;
+            let v: Vec<[f32; 2]> = (0..4000).map(|_| { let (x, z) = (random(&mut r) * 390.0, random(&mut r) * 390.0); [at(s, m, x, z).base.y, at(s, m, x + 3.0, z).base.y] }).collect();
+            let c = v.iter().map(|a| a[0]).sum::<f32>() / v.len() as f32;
+            v.iter().map(|a| (a[0] - c) * (a[1] - c)).sum::<f32>() / v.iter().map(|a| (a[0] - c).powi(2)).sum::<f32>()
+        };
+        let plain = [mean(&s, 0, &|q| q.base.y), mean(&s, 1, &|q| q.base.y)];
+        assert!(repeat(&s, 0) > 0.97);
+        s.look = Some(Look { noise: noise(), wet: 0.0 });
+        for (m, p) in plain.iter().enumerate() {
+            let k = mean(&s, m, &|q| q.base.y) / p;
+            assert!((k - 1.0).abs() < 0.01, "material {m}: mean albedo {k} of the plain one");
+        }
+        assert!(repeat(&s, 0) < 0.35, "repeats: {}", repeat(&s, 0));
+        // rain: darker ground under a film of water, some of it in puddles
+        let dry = mean(&s, 0, &|q| q.base.y);
+        s.look.as_mut().unwrap().wet = 1.0;
+        let (wet, film, puddles) = (mean(&s, 0, &|q| q.base.y), mean(&s, 0, &|q| q.coat), mean(&s, 0, &|q| (q.coat_rough < 0.06) as u8 as f32));
+        assert!(wet < dry * 0.75 && film > 0.5 && (0.02..0.5).contains(&puddles), "wet {wet} dry {dry} film {film} puddles {puddles}");
     }
 }

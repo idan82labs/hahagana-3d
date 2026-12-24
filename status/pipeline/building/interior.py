@@ -53,10 +53,11 @@ def dump(path, head, key, items):
 
 
 def stale(root, lv):
-    """is a source of this storey newer than what was written from it?"""
+    """is a source of this storey newer than what was written from it, or has a lamp changed its colour?"""
     D = ROOT / "data"; src = [D / p for p in (f"plan/{lv}.json", "plan/common.json", f"layouts/{lv}.json", "offices.json", "levels.json", "furniture.json")] + [p for p in Path(__file__).resolve().parent.glob("interior*.py") if p.stem != "interior_check"]
     out = [root / f"assets/geo/bld_{lv}.glb"] + [root / f"data/{k}{q}.json" for q in SAME.get(lv, (lv,)) for k in ("instances/bld_", "lights/")]
-    return not all(p.exists() for p in out) or min(p.stat().st_mtime for p in out) < max(p.stat().st_mtime for p in src if p.exists())
+    if not all(p.exists() for p in out) or min(p.stat().st_mtime for p in out) < max(p.stat().st_mtime for p in src if p.exists()): return True
+    return any(l["color"] != interior_fit.colour(l["kind"]) for p in out if p.parent.name == "lights" for l in json.loads(p.read_text()))
 
 
 def main():

@@ -24,7 +24,14 @@ pub fn reference(kind: u32, cell: u32) -> u32 {
 
 /// 16 bits next to the corners of a pair
 pub mod meta {
-    pub const MATERIAL: u32 = 511;
+    /// rows of the material table; the number is in bits 0..=8 and 15
+    pub const MATERIALS: u32 = 1024;
+    pub fn pack(row: u32) -> u32 {
+        row & 511 | (row >> 9 & 1) << 15
+    }
+    pub fn row(meta: u32) -> u32 {
+        meta & 511 | (meta >> 15 & 1) << 9
+    }
     pub const TWO_SIDED: u32 = 1 << 9;
     pub const FOLIAGE: u32 = 1 << 10;
     /// does not stop shadow rays

@@ -13,12 +13,13 @@ def paver_plaza():
     cloud = k.shuffle(k.fbm(5, 60, 1.5), i); flow = k.shuffle(k.fbm(6, 300, 1.25, ax=1.6, ay=.5), i); vein = np.exp(-(k.shuffle(k.fbm(4, 120, 1.5, ax=1.5, ay=.6), i) / .05) ** 2) * smooth(-.2, 1.2, cloud)
     gi, gd, gp = k.grains(.0045); tone = k.r.standard_normal(len(gp)).astype(f32); g = tone[gi]; fine = k.band(.0025, .5); spark = (tone > 1.75)[gi]; dark = (tone < -1.7)[gi]
     slab = k.per(i, 0, 1, True); warm = k.per(i, 0, 1, True)
-    L = .335 * np.exp(.055 * np.clip(slab, -1.6, 1.6) + .032 * cloud + .032 * flow - .07 * vein + .035 * g + .03 * fine + .16 * spark - .20 * dark)
+    L = .335 * np.exp(.055 * np.clip(slab, -1.6, 1.6) + .05 * cloud + .045 * flow - .10 * vein + .035 * g + .03 * fine + .16 * spark - .20 * dark)
     dust = smooth(-.4, 1.8, k.fbm(2, 40, 1.4)); rim = np.exp(-np.maximum(d, 0) / .012); L = L * (1 - .10 * rim * smooth(-1, 1.5, k.band(.05))) * (1 - .07 * dust)
-    c = L[..., None] * (np.array([1.0, .985, .95], f32) + .005 * warm[..., None] * np.array([1, .2, -1], f32))
+    c = L[..., None] * (np.array([1.0, .985, .95], f32) + .018 * (.6 * warm + .5 * cloud)[..., None] * np.array([1, .2, -1], f32))
     sand = np.array([.20, .185, .16], f32) * np.exp(.25 * k.band(.003))[..., None]; c = mix(sand, c, top)
     h = he + top * (k.per(i, -.0004, .0004) + (u * k.per(i, -.0007, .0007) + v * k.per(i, -.0012, .0012)) + (.00006 * g + .00007 * fine - .00012 * dark) * (.7 + .5 * smooth(-1, 1, flow)) + .00025 * k.shuffle(k.fbm(6, 30, 2), i) - .0002 * vein) + (1 - top) * .0006 * k.band(.003)
     r = mix(.93, .60 + .035 * cloud + .03 * fine + .05 * dust - .04 * spark, top)
+    c = fit(saturate(c / c.reshape(-1, 3).mean(0), 0), c.reshape(-1, 3).mean(0), .82)            # the render shows calm, neutral slabs
     finish("paver_plaza", c, r, h, normal=k.normal(h), ao=mix(1, k.ao(h, .012), .9))
 
 
@@ -85,12 +86,12 @@ def curb_concrete():
     h = h - e * (.0007 + .0002 * a); c = mix(c, c * np.array([.80, .78, .74], f32) * np.exp(.16 * a)[..., None], e); finish("curb_concrete", c, .80 + .02 * cloud + .05 * e, h, normal=k.normal(h), ao=k.ao(h, .008))
 
 
-def _curb_paint(name, paint):
+def _curb_paint(name, paint, fade=1.0, gain=1.0):
     """road paint brushed on a kerb: two coats, scuffs down to the concrete, tyre dirt. 1.7 m, so 1 m stones of one colour never show the same part"""
     k = Kit("curb_paint", 1.7, 2048); c0, h0, pit, cloud = _cast(k, .33, 1.2, .8); w = .8 * k.fbm(6, 480, .95) + .75 * k.fbm(1.5, 8, 1.0) + .12 * k.band(.004); s = k.fbm(5, 420, .95, ay=.3); chip = smooth(2.22, 2.34, w + .25 * np.maximum(s, 0)); thin = smooth(1.1, 2.3, w + .25 * np.maximum(s, 0)) * (1 - chip)
     brush = k.fbm(20, 420, .7, ay=.08); p = hexlin(paint); q = p * np.exp(.035 * cloud + .02 * brush)[..., None]; q = mix(q, p * .7 + .045, thin * .5); dirt = sat(.55 * smooth(-.2, 2.4, k.fbm(2, 160, 1.15)) + .40 * smooth(.8, 2.4, s) * smooth(-.5, 1.5, w)); q = mix(q, np.array([.135, .12, .105], f32), dirt * .42); c = mix(q, c0 * .86, chip)
-    step = k.blur(1 - chip, .0005) * .0004; h = h0 * (.55 + .45 * chip) + step + .00004 * brush * (1 - chip); r = mix(.50 + .08 * thin + .20 * dirt + .02 * brush, .82, chip); finish(name, c, r, h, normal=k.normal(h), ao=k.ao(h, .008))
+    step = k.blur(1 - chip, .0005) * .0004; h = h0 * (.55 + .45 * chip) + step + .00004 * brush * (1 - chip); r = mix(.50 + .08 * thin + .20 * dirt + .02 * brush, .82, chip); finish(name, saturate(c, fade) * gain, r, h, normal=k.normal(h), ao=k.ao(h, .008))
 
 
-def curb_red(): _curb_paint("curb_red", "#a14c3f")
+def curb_red(): _curb_paint("curb_red", "#a8372c", .66, 1.12)
 def curb_white(): _curb_paint("curb_white", "#dedbd2")

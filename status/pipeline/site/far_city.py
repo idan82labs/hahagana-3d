@@ -20,9 +20,9 @@ SITE = HERE.parents[1] / "data/site"
 STYLE = dict(slab=0, tower=1, villa=2, rowhouse=3, office=4, industrial=5, public=6, shed=7, tower_new=8, old=9, plant=10)
 ROOF = dict(flat=0, hip=1, gable=2, shed=3, pyramid=4)
 srgb = lambda h: [int(h[i:i + 2], 16) for i in (1, 3, 5)]
-WALL = {"slab": ["#d9d2c3", "#cfc8b8", "#e2ddd0", "#c9c4ba", "#d6cdb9", "#bfb9ac", "#ded8cc", "#cbbfa8"], "tower": ["#ddd9ce", "#d2ccbf", "#e4e1d8", "#c8c5bc", "#cfc6b4"], "tower_new": ["#e6e4de", "#d5d3cc", "#bfc1c0", "#dcd6c8"],
-        "villa": ["#e8e2d4", "#ded5c2", "#efeae0", "#d8c9ae", "#e3d2b8", "#cfc6b8", "#e9dccb"], "rowhouse": ["#e9e3d6", "#e2d8c6", "#f0ebe1", "#d9cdb7"], "office": ["#c9ccce", "#b9bdc0", "#dcdcd8", "#a9b0b5"], "industrial": ["#c5c7c6", "#d8d7d0", "#a9adb0", "#c3b9a6", "#8fa0ad", "#e0ded6"],
-        "public": ["#dcd5c6", "#c9bfae", "#e6e1d6", "#cfd0cd"], "shed": ["#c9c5ba", "#b8b1a3", "#d8d6cf", "#a8a59c"], "old": ["#c6bba5", "#b9b09f", "#d3c7b0", "#a79d8c"], "plant": ["#b3b5b4", "#c7c7c3", "#9aa0a3"]}
+WALL = {"slab": ["#e3ddd0", "#d9d3c5", "#ebe7dc", "#d3cec4", "#e0d8c6", "#cbc5b8", "#e8e3d8", "#d6cbb6"], "tower": ["#e6e2d8", "#dcd6ca", "#ebe8e0", "#d3d0c7", "#dad2c1"], "tower_new": ["#eceae5", "#dedcd6", "#cbcdcc", "#e4dfd2"],
+        "villa": ["#ece6d9", "#e3dac8", "#f1ede4", "#ddd0b8", "#e6d7c0", "#d8d0c3", "#ece0d1"], "rowhouse": ["#ece7dc", "#e6ddcd", "#f2eee5", "#dfd4c0"], "office": ["#d3d6d8", "#c5c9cc", "#e4e4e0", "#b5bbc0"], "industrial": ["#e9e9e6", "#dedfdc", "#eeeeea", "#d2d4d3", "#cfc7b6", "#a9b5bf", "#e6e4dc", "#f0f0ee"],
+        "public": ["#e0daca", "#d3cab9", "#e9e5da", "#d6d7d4"], "shed": ["#d3cfc5", "#c4bdb0", "#dfddd6", "#b5b1a8"], "old": ["#d0c6b1", "#c4bbaa", "#dbd0ba", "#b3a998"], "plant": ["#bdbfbe", "#cfcfcb", "#a4aaad"]}
 RCOL = {"tile_red": ["#a26a58", "#ad7663", "#96604f", "#8d5a4b", "#b58574"], "white": ["#e2e0da", "#d6d4ce", "#ecebe6"], "grey": ["#a9a8a4", "#b8b6b0", "#9b9a96"], "beige": ["#cdc3b0", "#bfb39e", "#d6cdbc"], "dark": ["#6f6e6c", "#7c7974"], "metal": ["#c9cdd0", "#b4babf", "#dfe1e1"], "blue": ["#7f97ab"]}
 
 
@@ -67,7 +67,7 @@ def build():
         for i, q in enumerate(json.loads((SITE / "far_extra.json").read_text())["buildings"]): p = np.array(q["ring"]); x, y = en2b_np(p[:, 0], p[:, 1]); extra.append(({"building": q["building"], "building:levels": str(q["levels"]), "_id": f"x{i}"}, Polygon(np.c_[x, y]).buffer(0))); H[f"x{i}"] = {k: v for k, v in q.items() if k in ("levels", "style", "colour", "roof", "roof_colour", "crown")} | ({"ztop": q["top"]} if "top" in q else {})
     for idx, (t, P) in enumerate(G["building"] + extra):
         P = max(P.geoms, key=lambda g: g.area) if P.geom_type == "MultiPolygon" else P; c = P.centroid; d = math.hypot(c.x - CENTRE[0], c.y - CENTRE[1]); a = P.area
-        if d < radius + 5 or d > 13000 or a < (12 if d < 1300 else 45 if d < 3500 else 130) or t.get("building") in ("roof", "construction", "canopy", "carport", "ruins"): continue
+        if d < radius + 5 or d > 13000 or a < (12 if d < 1300 else 45 if d < 3500 else 130) or t.get("building") in ("roof", "construction", "canopy", "carport", "ruins") or t.get("tower:type") == "cooling" or t.get("man_made") in ("storage_tank", "silo", "chimney"): continue
         i = tree.query(P); 
         if len(i) and max(near[k].intersection(P).area for k in i) > .2 * min(a, 400): continue
         if d > 900:

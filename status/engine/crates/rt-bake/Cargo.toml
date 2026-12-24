@@ -7,6 +7,7 @@ description = "Command line front end of rt-core: reference renders, scene stati
 
 [dependencies]
 rt-core = { path = "../rt-core" }
+lm-codec = { path = "../lm-codec" }
 glam.workspace = true
 serde_json.workspace = true
 image.workspace = true

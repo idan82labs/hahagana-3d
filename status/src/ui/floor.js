@@ -21,7 +21,7 @@ export function floorViews(app, level) {
 
 export function floorPanel(app, S, id) {
   const { data, store, ui, act, ctx } = app, l = data.level(id), list = data.byLevel[id] || [], i = data.levels.indexOf(l), total = list.reduce((a, o) => a + (o.area || 0), 0), whole = data.whole[id], desk = ui.get('form') === 'desk';
-  const big = ui.get('big'), stage = h('div.stage.wait', { hidden: id === 'L11' }, h('div.wait-line')), rows = new Map(); let drawn = null; // the roof has no plan unless a file says so
+  const big = ui.get('big'), stage = h('div.stage.wait', null, h('div.wait-line')), rows = new Map(); let drawn = null;
   const hover = (o, from) => { if (from !== 'model') ctx.emit?.('hover', { level: o ? id : null, office: o, point: null, source: 'ui' }); drawn?.hot(o); for (const [k, r] of rows) r.classList.toggle('hot', k === o); if (o && from === 'plan') { const r = rows.get(o); if (r && desk && !big) r.scrollIntoView({ block: 'nearest', behavior: 'instant' }); } };
   const describe = o => [officeName(o), o.area ? t('areaEach', { a: num(o.area) }) : '', facesText(o), o.status && t(`status.${o.status}`)].filter(Boolean).join(', ');
 

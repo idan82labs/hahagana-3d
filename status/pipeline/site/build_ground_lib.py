@@ -2,6 +2,7 @@
 numpy, scipy, shapely and pythoncdt (constrained Delaunay triangulation, MPL-2.0, `pip install pythoncdt`)."""
 import json, math, struct
 from collections import defaultdict
+from pathlib import Path
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -123,6 +124,30 @@ def vertex_normals(P, T, crease=None):
     return unit(n)
 
 
+def cache_order(T, nv, k=24):
+    """order of the triangles that reuses the vertices the graphics card has just worked out (tipsify, Sander et al. 2007): .65 instead of 2.1 runs of the vertex shader per triangle"""
+    o = (np.argsort(T.ravel(), kind="stable") // 3).tolist(); n = np.bincount(T.ravel(), minlength=nv); off = np.r_[0, np.cumsum(n)].tolist(); live, tri, stamp, done, out, dead = n.tolist(), T.tolist(), [0] * nv, bytearray(len(T)), [], []; f, now, cur = 0, k + 1, 0
+    while f >= 0:
+        ring = []
+        for t in o[off[f]:off[f + 1]]:
+            if done[t]: continue
+            for v in tri[t]:
+                dead.append(v); ring.append(v); live[v] -= 1
+                if now - stamp[v] > k: stamp[v] = now; now += 1
+            done[t] = 1; out.append(t)
+        f, best = -1, -1
+        for v in ring:
+            if live[v] > 0:
+                p = now - stamp[v]; p = p if p + 2 * live[v] <= k else 0
+                if p > best: best, f = p, v
+        while f < 0 and dead:
+            v = dead.pop(); f = v if live[v] > 0 else -1
+        if f < 0:
+            while cur < nv and live[cur] <= 0: cur += 1
+            f = cur if cur < nv else -1
+    return np.array(out, int)
+
+
 class Bucket:
     """triangles of one material: positions, normals, uv (metres), colour (tint rgb linear, ao)"""
     def __init__(s): s.p, s.n, s.uv, s.c, s.i, s.k = [], [], [], [], [], 0
@@ -150,8 +175,28 @@ class Scene:
 
     def tris(s): return sum(len(i) for m in s.nodes.values() for b in m.values() for i in b.i)
 
-    def save(s, path):
-        """glTF 2.0 binary, Y up; normals i8 (KHR_mesh_quantization), colours u8, everything else float; equal vertices are merged"""
+    def pieces(s, grid=None, whole=()):
+        """[(node, [(material, p, n, uv, colour, triangles)])] in glTF axes (Y up), equal vertices merged.  grid = (x0, y0, size, nx, ny, (cx, cy)): every node that is
+        not in `whole` is cut into tiles `<node>@ix_iy`, those near (cx, cy) first.  Triangles stay whole, so both sides of a seam have the same vertices"""
+        out = defaultdict(list)
+        for name, M in s.nodes.items():
+            for mat, b in M.items():
+                if not b.i: continue
+                p, n, uv, c, t = b.merged(); p = np.stack([p[:, 0], p[:, 2], -p[:, 1]], 1).astype("<f4"); n = np.stack([n[:, 0], n[:, 2], -n[:, 1]], 1); n = np.round(unit(n) * 127).astype("i1")
+                c = np.round(np.clip(c, 0, 1) * 255).astype("u1"); uv = np.round(uv, 4).astype("<f4")
+                rec = np.concatenate([np.round(p * 1e4).astype("<i4").view("u1").reshape(len(p), -1), n.view("u1"), uv.view("u1").reshape(len(p), -1), c], 1); rec = np.ascontiguousarray(rec).view(f"V{rec.shape[1]}").ravel()
+                _, i, j = np.unique(rec, return_index=True, return_inverse=True); t = i[j.ravel()][t]; t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]; q = p[t].astype(float); t = t[np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1) > 2e-7]; k = np.zeros(len(t), int)
+                if grid and name not in whole: x0, y0, q, nx, ny, _ = grid; m = p[t].mean(1); k = np.clip((m[:, 0] - x0) // q, 0, nx - 1).astype(int) * 100 + np.clip((-m[:, 2] - y0) // q, 0, ny - 1).astype(int)
+                for v in np.unique(k):
+                    u, w = np.unique(t[k == v], return_inverse=True); w = w.reshape(-1, 3); w = w[cache_order(w, len(u))]; _, f, w = np.unique(w.ravel(), return_index=True, return_inverse=True); o = np.argsort(f); r = np.empty_like(o); r[o] = np.arange(len(o)); i = u[o]      # vertices in the order of their first use
+                    out[f"{name}@{v // 100}_{v % 100}" if grid and name not in whole else name].append((mat, p[i], n[i], uv[i], c[i], r[w].reshape(-1, 3)))
+        def far(name):
+            if "@" not in name: return 0.0
+            i, j = map(int, name.split("@")[1].split("_")); return math.hypot(grid[0] + (i + .5) * grid[2] - grid[5][0], grid[1] + (j + .5) * grid[2] - grid[5][1])
+        return sorted(out.items(), key=lambda q: far(q[0])) if grid else list(out.items())
+
+    def save(s, path, grid=None, whole=()):
+        """glTF 2.0 binary; normals i8 (KHR_mesh_quantization), colours u8, everything else float -> [(node, triangles, vertices, materials)], MB"""
         buf, views, accs, meshes, nodes, mats, rep = bytearray(), [], [], [], [], {}, []
 
         def acc(a, ctype, atype, target, mm=False, norm=False, stride=None):
@@ -160,26 +205,19 @@ class Scene:
             if stride: v["byteStride"] = stride
             views.append(v); buf.extend(a.tobytes()); d = {"bufferView": len(views) - 1, "componentType": ctype, "count": len(a), "type": atype}
             if norm: d["normalized"] = True
-            if mm: d["min"], d["max"] = a.min(0).tolist(), a.max(0).tolist()
+            if mm: d["min"], d["max"] = ([float(str(v)) for v in f(0)] for f in (a.min, a.max))
             accs.append(d); return len(accs) - 1
 
-        for name, M in s.nodes.items():
+        for name, P in s.pieces(grid, whole):
             prims, nt, nv = [], 0, 0
-            for mat, b in M.items():
-                if not b.i: continue
-                p, n, uv, c, t = b.merged(); p = np.stack([p[:, 0], p[:, 2], -p[:, 1]], 1).astype("<f4"); n = np.stack([n[:, 0], n[:, 2], -n[:, 1]], 1); n = np.round(unit(n) * 127).astype("i1")
-                c = np.round(np.clip(c, 0, 1) * 255).astype("u1"); uv = np.round(uv, 4).astype("<f4")
-                rec = np.concatenate([np.round(p * 1e4).astype("<i4").view("u1").reshape(len(p), -1), n.view("u1"), uv.view("u1").reshape(len(p), -1), c], 1); rec = np.ascontiguousarray(rec).view(f"V{rec.shape[1]}").ravel()
-                _, i, j = np.unique(rec, return_index=True, return_inverse=True); o = np.argsort(i, kind="stable"); r = np.empty_like(o); r[o] = np.arange(len(o)); i, j = i[o], r[j.ravel()]
-                t = j[t]; t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]; p, n, uv, c = p[i], n[i], uv[i], c[i]
+            for mat, p, n, uv, c, t in P:
                 at = {"POSITION": acc(p, 5126, "VEC3", 34962, True), "NORMAL": acc(np.ascontiguousarray(np.c_[n, np.zeros(len(n), "i1")]), 5120, "VEC3", 34962, norm=True, stride=4), "TEXCOORD_0": acc(uv, 5126, "VEC2", 34962), "COLOR_0": acc(c, 5121, "VEC4", 34962, norm=True)}
                 big = len(p) > 65535; prims.append({"attributes": at, "indices": acc(t.reshape(-1).astype("<u4" if big else "<u2"), 5125 if big else 5123, "SCALAR", 34963), "material": mats.setdefault(mat, len(mats))}); nt += len(t); nv += len(p)
-            if not prims: continue
-            meshes.append({"name": name, "primitives": prims}); d = {"name": name, "mesh": len(meshes) - 1}
-            if s.extras.get(name): d["extras"] = s.extras[name]
+            meshes.append({"name": name, "primitives": prims}); d = {"name": name, "mesh": len(meshes) - 1}; e = s.extras.get(name.split("@")[0])
+            if e: d["extras"] = e
             nodes.append(d); rep.append((name, nt, nv, len(prims)))
         g = {"asset": {"version": "2.0", "generator": "status build_ground"}, "extensionsUsed": ["KHR_mesh_quantization"], "extensionsRequired": ["KHR_mesh_quantization"], "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
              "materials": [{"name": m, "pbrMetallicRoughness": {}} for m in mats], "accessors": accs, "bufferViews": views, "buffers": [{"byteLength": len(buf)}]}
-        js = json.dumps(g, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4); buf += b"\0" * (-len(buf) % 4)
-        with open(path, "wb") as f: f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(js) + len(buf)) + struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(buf), 0x004E4942) + bytes(buf))
-        return rep, (28 + len(js) + len(buf)) / 1e6
+        js = json.dumps(g, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4); buf += b"\0" * (-len(buf) % 4); path = Path(path); part = path.with_name(f".{path.name}.new")
+        with open(part, "wb") as f: f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(js) + len(buf)) + struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(buf), 0x004E4942) + bytes(buf))
+        part.replace(path); return rep, (28 + len(js) + len(buf)) / 1e6

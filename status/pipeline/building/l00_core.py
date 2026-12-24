@@ -36,7 +36,7 @@ def core(C, plan=None, layout=None, out=None):
         elif r.kind == "utility": down(C.ceil, "concrete_light", r.poly.buffer(.002), CUT - .004)
     interior_core.lifts(B); interior_core.shafts(B); stairs(C, B, L)
     F = interior_fit.Fit(B); F.layout = g.layout; F.doors(); F.sanitary(); st = L.P.get("stairs", []); L.P = dict(L.P, stairs=[]); F.lights(); L.P["stairs"] = st; F.furniture()
-    lift_doors(C, F, L)
+    lift_doors(C, F, L); hall_doors(C, F)
     for i in F.items: C.items.append(i)
     for l in F.lamps + B.lamps: C.lamps.append({**l, "c": [round(float(q), 3) for q in l["c"]], "size": [round(float(q), 3) for q in l["size"]], "rot": round(float(l["rot"]) % 360, 2), "klm": round(float(l["klm"]), 3)})
     for n in L.notes: g.notes.append("core: " + n) if n not in g.notes else None
@@ -53,6 +53,13 @@ def lift_doors(C, F, L):
         if not t: continue
         q = F.pick("elevator_door", o.w, o.h, o.t + t, "l")
         if q: i["id"] = q[1]; hi = A.CAT[q[1]]["wall_fit"]; T = (hi[0] + hi[1]) / 2; c = o.c + n * (o.t / 2 + t - T / 2); i["p"] = [round(float(v), 4) for v in c]
+
+
+def hall_doors(C, F):
+    """white steel doors that open into the reception or lift hall are painted in the tone of the concrete"""
+    for i in F.items:
+        o = next((o for o in C.g.doors if o.id == i.get("ref")), None)
+        if o is not None and i["id"].startswith("door_") and any(r is not None and r.style in ("hall", "north", "lift") for r in (o.left, o.right)) and "door_white" in A.load(i["id"]): i["id"] = A.repaint(i["id"], {"door_white": "bld_door_hall"}, "hall")
 
 
 def stairs(C, B, L):
@@ -99,7 +106,7 @@ def safety(C):
         for f in run:
             for a, b in free_iv(Wall(C, f, 2.4), .15, f.L - .15, .16):
                 if b - a < 1.05: continue
-                x = min(max(f.x_of(o.c), a + .52), b - .52); p = np.array(f.P(x)); d = math.dist(p, o.c); front = box_at(p, f.t, -.5, .5, -1.25, -.02)
+                x = min(max(f.x_of(o.c), a + .52), b - .52); p = np.array(f.P(x)); d = math.dist(p, o.c); front = box_at(p, f.t, -.5, .5, -1.5, -.02)                                   # the cabinet and 1.25 m of passage
                 if d < 14 and (best is None or d < best[0]) and f.room.poly.covers(front) and all(math.dist(p, q) > 1.6 for q in have): best = (d, f, x)
         if best: _, f, x = best; have.append(f.P(x)); C.add("fire_cabinet", f.P(x, -.127), f.rot + 180, part="fittings", ref="safety:" + o.id)
         else: C.say(f"no free wall for a hose cabinet near {o.id}")

@@ -5,6 +5,8 @@ The ground of ground_model.py can lie higher or lower than the survey assumed: w
 """
 from build_near_yard_lib import *
 from build_near_yard_lib import _norm
+import build_near_yard_data as D
+from build_near_yard_fences import border
 
 WHITE, OLD = "#f3f4f2", "#dddad1"
 
@@ -65,7 +67,7 @@ def shop(k):
     # front under the eaves: doors, windows, handrail, step
     fw = WF(front.xy(0, -sb), front.xy(L, -sb)); top = lambda s: zf(*fw.xy(s).T) - .02; ev = float(top(np.array([3.0]))[0]); D = [fit(q, fw, ev + .1, z0s) for q in feats(H, "opening")]; w2 = fit(feats(H, "window")[1], fw, ev + .1, z0s); w1 = (.55, 2.35, w2[2] + .1, w2[3] + .15); g = float(gz(*fw.xy(5, .3)))
     skin(p, "yard_render", fw, 0, L, low(fw), top, [*D, w1, w2], ds=.5, dz=.4, c=weather("yard_render", "#dedad0", 5, foot=.55, top=.35))
-    for q in (w1, w2): window(p, fw, *q, ("yard_render", "#dedad0"), "#4c3a2c", 2, .1)
+    for q in (w1, w2): window(p, fw, *q, ("yard_render", "#dedad0"), "#4c3a2c", 2, .1, glass="window_lit" if q is w2 else "window_dark")
     for i, q in enumerate(D):
         reveal(p, K(p, "yard_render", "#c9c4b9", .8, .6), fw, *q, .15, False); inner_dark(p, fw, *q); f = K(p, "yard_sheet", "#3d3a36")
         for a_, b_, lo, hi in ((q[0], q[0] + .06, q[2], q[3]), (q[1] - .06, q[1], q[2], q[3]), (q[0], q[1], q[3] - .06, q[3]), (*((q[0] + q[1]) / 2 + v for v in (-.03, .03)), q[2], q[3])): fw.box(p, f, a_, b_, -.12, -.06, lo, hi, "olrb")
@@ -100,7 +102,7 @@ def shop(k):
     x = k.part("site/yard_shop/rt", rt="proxy"); C = lambda h: col("yard_render", h); x.color = C("#c4d0d4"); g = foot(fw, 0, L); solid(x, [nw.xy(0), nw.xy(se_), fw.xy(L), E1], g, lambda X, Y: zf(X, Y) - .03, "yard_render", "yard_render", C("#c4d0d4"), C(WHITE))
     q0, q1, q2, q3 = [np.r_[q, float(zf(*q)) + .02] for q in (W0, E0, E1, W1)]; x.quad("yard_sheet", q0, q1, q2, q3, color=C(WHITE)); x.quad("yard_sheet", q3, q2, q1, q0, color=C("#b9bab8")); front.box(x, K(x, "yard_sheet", "#eceeec"), 0, L, .0, .04, zl - .25, zl + .03, "oilrb")
     solid(x, [S0, E1, E2, E3, N0], g - .2, lambda X, Y: zs(X, Y) + .01, "yard_sheet", "yard_sheet", C("#c9ccc8"), C(OLD)); solid(x, c["poly"], g, lambda X, Y: za(X, Y) + .01, "yard_render", "yard_sheet", C("#dedad0"), C("#ecedea"))
-    for w_, q in ((nw, win), (fw, w1), (fw, w2), *((fw, q) for q in D)): x.color = None; w_.quad(x, "window_dark", *q, .03)
+    for w_, q in ((nw, win), (fw, w1), (fw, w2), *((fw, q) for q in D)): x.color = None; w_.quad(x, "window_lit" if q is w2 else "window_dark", *q, .03)
 
 
 # ---------------------------------------------------------------- open canopy with the board stacks
@@ -155,7 +157,7 @@ def vault(a):
 
 
 def hall(k):
-    H = "yard_hall"; a = part(H, "hall"); P = np.array(a["poly"], float); ze = a["roof"]["z_eave"]; S, w = vault(a); r = k.part("site/yard_hall/vault"); U = np.r_[np.linspace(0, .5, 27) ** 1.12 * .5 ** -.12]; U = np.r_[U, 1 - U[-2::-1]]; V = np.linspace(0, 1, 61); u, v = np.meshgrid(U, V, indexing="ij"); X = S(u, v); W = 13.2 + 2.9 * v; d = np.minimum(u, 1 - u) * W; L = v * 20
+    H = "yard_hall"; a = part(H, "hall"); P = np.array(a["poly"], float); ze = a["roof"]["z_eave"]; S, w = vault(a); r = k.part("site/yard_hall/vault"); U = np.r_[np.linspace(0, .5, 21) ** 1.12 * .5 ** -.12]; U = np.r_[U, 1 - U[-2::-1]]; V = np.linspace(0, 1, 43); u, v = np.meshgrid(U, V, indexing="ij"); X = S(u, v); W = 13.2 + 2.9 * v; d = np.minimum(u, 1 - u) * W; L = v * 20
     st = vn(L * 2.6, d * .22 + (u > .5) * 9, 41); n = fbm(L * .5, d * .5 + (u > .5) * 9, 42); c = mix(np.broadcast_to(lin("#efeee9"), X.shape), lin("#b4b1a8"), np.clip(.62 * ss(4.6, .6, d) * ss(.30, .85, st) + .30 * ss(.5, .8, n) + .16 * np.exp(-((d - 3.5) / .28) ** 2), 0, 1)); c = mix(c, lin("#8d897e"), np.clip(.5 * np.exp(-d / .22) + .35 * np.exp(-L / .25) + .3 * np.exp(-(20 - L) / .3), 0, .8)); c = mix(c, lin("#cdb79f"), .20 * ss(.62, .85, fbm(L * .8, d * .8, 44)))
     grid(r, "yard_spray", X, np.stack([d + (u > .5) * 40, L], -1), np.concatenate([np.clip(c / MATS["yard_spray"]["_avg"], 0, 1), np.ones(u.shape + (1,))], -1))
     # edges: lumpy rim at both ends, grey concrete beam along the eaves
@@ -192,7 +194,7 @@ def hall(k):
 
 
 # ---------------------------------------------------------------- office block with the billboards
-def billboard(p, w, z0, z1, zf, posts, front="plain", strut=1.6, foot_t=0.0, rust=(), fields=(4, 2), back="#c9ced0", thick=.10):
+def billboard(p, w, z0, z1, zf, posts, front="plain", strut=1.6, foot_t=0.0, rust=(), fields=(4, 2), back="#c9ced0", thick=.10, post=.13):
     """advertising board without print: white front with a plain frame, framed sheets at the back, black posts with raking struts behind"""
     L = w.L; bl = K(p, "yard_steel", "#1f2022"); w.quad(p, K(p, "yard_sheet", "#eef0ee"), 0, L, z0, z1, thick / 2)
     if front == "words":                                                                                                               # layout of the real board, without its words: frame on the right half, pale field on the left, line below
@@ -208,15 +210,15 @@ def billboard(p, w, z0, z1, zf, posts, front="plain", strut=1.6, foot_t=0.0, rus
     for s0, s1 in ((-.03, 0), (L, L + .03)): w.box(p, bl, s0, s1, -thick / 2, thick / 2 + .01, z0, z1)
     w.box(p, bl, -.03, L + .03, -thick / 2, thick / 2 + .01, z1, z1 + .03); w.box(p, bl, -.03, L + .03, -thick / 2, thick / 2 + .01, z0 - .03, z0)
     for s in posts:
-        x = w.xy(s, -thick / 2 - .12); g = zf(*x); p.beam((*x, g - .05), (*x, z1 - .1), .13, .13, bl); y = w.xy(s, -thick / 2 - .12 - strut)
-        if strut: p.beam((*y, zf(*y) - .02), (*x, z0 + (z1 - z0) * .62), .08, .08, bl); p.beam((*w.xy(s, -thick / 2 - .12 - strut * .55), zf(*w.xy(s, -thick / 2 - .5)) + (z1 - z0) * .33 + .25), (*x, z0 - .1), .05, .05, bl)
+        x = w.xy(s, -thick / 2 - .12); g = zf(*x); p.beam((*x, g - .05), (*x, z1 + .06), post, post, bl); st = strut(x) if callable(strut) else strut; y = w.xy(s, -thick / 2 - .12 - st)
+        if st: p.beam((*y, zf(*y) - .02), (*x, z0 + (z1 - z0) * .62), .06, .06, bl); post > .11 and p.beam((*w.xy(s, -thick / 2 - .12 - st * .55), zf(*w.xy(s, -thick / 2 - .5)) + (z1 - z0) * .33 + .25), (*x, z0 - .1), .05, .05, bl)
 
 
 def office(k):
     H = "yard_office"; R, St, Up, Le = (part(H, i) for i in ("rounded", "strip", "upper", "lean_to")); p = k.part("site/yard_office/walls"); r = k.part("site/yard_office/roofs"); B0, STAIN = "#d9d2c3", "#a9a69d"; wc = ("yard_render", B0)
     # rounded single-storey part
-    q = np.array(R["poly"], float); zt = R["z1"]; w = WF(q[0], q[1]); win = feats(H, "window")[0]; g = float(tz(*w.xy(.8, .4))); wq = list(fit(win, w, zt, R["z0"], .3)); wx = [(wq[0], wq[1], wq[2], wq[3])]; f = weather("yard_render", B0, 71, foot=.5, top=.55, top_h=.9, streak=.8, var=.14, patches=[(.1, .32, -9, 9, "#c3bcae")]); skin(p, "yard_render", w, 0, w.L, low(w), zt, wx, ds=.2, dz=.22, c=f)
-    window(p, w, *wx[0], wc, "#f0f0ec", 1, .14); z0, z1 = wx[0][2:]; m = K(p, "yard_sheet", "#f0f0ec")
+    q = np.array(R["poly"], float); zt = R["z1"]; w = WF(q[0], q[1]); win = feats(H, "window")[0]; g = float(tz(*w.xy(.8, .4))); wq = list(fit(win, w, zt, R["z0"], .3)); wx = [(wq[0], wq[1], wq[2], wq[3])]; f = weather("yard_render", B0, 71, foot=.5, top=.55, top_h=.9, streak=.8, var=.14, patches=[(.1, .32, -9, 9, "#c3bcae")]); skin(p, "yard_render", w, 0, w.L, low(w), zt, wx, ds=.3, dz=.3, c=f)
+    window(p, w, *wx[0], wc, "#f0f0ec", 1, .14, glass="window_lit"); z0, z1 = wx[0][2:]; m = K(p, "yard_sheet", "#f0f0ec")
     for s0, s1, a in ((wq[0] - .47, wq[0] - .02, 0), (wq[1] + .02, wq[1] + .47, 0)):                                                    # open shutters
         w.box(p, m, s0, s1, .012, .045, z0 - .02, z1 + .02)
         for z in np.arange(z0 + .08, z1 - .05, .09): w.box(p, K(p, "yard_sheet", "#d3d4d0", 1, .8), s0 + .05, s1 - .05, .045, .052, z, z + .05, "ot")
@@ -238,9 +240,9 @@ def office(k):
     q5 = np.vstack([q[1:4], q[4:], q[:1]]); patch_flat(r, "yard_roof", q5, zr, roof_dirt("yard_roof", "#dbd0be", 79, amt=.55, edge=q5), .55); wl.box(p, K(p, "yard_render", "#c3bcad"), 0, wl.L, -.14, .03, zs - .02, zs + .05)
     # two-storey block: stained render, one window with bars, brackets, thin roof edge
     q = np.array(Up["poly"], float); z0, z1, zr = Up["z0"], Up["z1"], Up["roof"]["z"]; W = [WF(q[i], q[(i + 1) % len(q)]) for i in range(len(q))]; wn, wsw, wsw2, wse = W[1], W[2], W[3], W[4]; win = feats(H, "window")[1]; o = (*win["s"], *win["z"]); wr = feats(H, "window_rows")[0]; hs = [(wr["s"][0], wr["s"][0] + wr["size"][0], *wr["z"]), (wr["s"][0] + wr["pitch"], wr["s"][0] + wr["pitch"] + wr["size"][0], *wr["z"])]
-    st = dict(foot=.55, foot_h=.8, foot_c="#7f7a70", top=.85, top_h=1.5, streak=.9, var=.22, top_c="#56534d"); skin(p, "yard_render", wn, 0, wn.L, z0 - .5, z1, [o], ds=.17, dz=.19, c=weather("yard_render", "#c9c2b2", 81, patches=[(o[0] - .28, o[1] + .30, o[2] - .28, o[3] + .30, "#b7b09f")], **st), zg=z0 + .1); window(p, wn, *o, ("yard_render", "#b7b09f"), "#eceeec", 2, .10); wn.box(p, K(p, "yard_render", "#a39c8c"), o[0] - .35, o[1] + .35, 0, .09, o[3] + .16, o[3] + .23)
+    st = dict(foot=.55, foot_h=.8, foot_c="#7f7a70", top=.85, top_h=1.5, streak=.9, var=.22, top_c="#56534d"); skin(p, "yard_render", wn, 0, wn.L, z0 - .5, z1, [o], ds=.28, dz=.28, c=weather("yard_render", "#c9c2b2", 81, patches=[(o[0] - .28, o[1] + .30, o[2] - .28, o[3] + .30, "#b7b09f")], **st), zg=z0 + .1); window(p, wn, *o, ("yard_render", "#b7b09f"), "#eceeec", 2, .10); wn.box(p, K(p, "yard_render", "#a39c8c"), o[0] - .35, o[1] + .35, 0, .09, o[3] + .16, o[3] + .23)
     for s in np.linspace(o[0] + .10, o[1] - .10, 6): p.beam(wn.P(s, .03, o[2]), wn.P(s, .03, o[3]), .014, .014, K(p, "yard_steel", "#d9dad6"))
-    skin(p, "yard_render", wsw, 0, wsw.L, z0 - .5, z1, hs, ds=.25, dz=.24, c=weather("yard_render", "#c6bfb0", 82, rust=[(hs[0][0] + .1, hs[0][2], 1.0, .8), (hs[1][0] + .45, hs[1][2], 1.1, .8), (6.6, z1 - .4, 1.8, .6)], **st), zg=z0 + .1); [window(p, wsw, *h_, ("yard_render", "#b7b09f"), "#4a4038", 1, .12) for h_ in hs]
+    skin(p, "yard_render", wsw, 0, wsw.L, z0 - .5, z1, hs, ds=.36, dz=.34, c=weather("yard_render", "#c6bfb0", 82, rust=[(hs[0][0] + .1, hs[0][2], 1.0, .8), (hs[1][0] + .45, hs[1][2], 1.1, .8), (6.6, z1 - .4, 1.8, .6)], **st), zg=z0 + .1); [window(p, wsw, *h_, ("yard_render", "#b7b09f"), "#4a4038", 1, .12) for h_ in hs]
     for s in (1.1, 4.9, 7.0): wsw.box(p, K(p, "yard_rust", "#4b3a30"), s, s + .05, 0, .55, z1 - .75, z1 - .70); p.beam(wsw.P(s + .025, .02, z1 - 1.2), wsw.P(s + .025, .5, z1 - .74), .03, .03, K(p, "yard_rust", "#4b3a30"))
     for w_, sd in ((wsw2, 83), (wse, 84)): skin(p, "yard_render", w_, 0, w_.L, z0 - .5 if w_ is wsw2 else lambda s, w_=w_: gz(*w_.xy(s, .2).T) - .35, z1, ds=.5, dz=.4, c=weather("yard_render", "#bfb8a9", sd, **st), zg=z0 + .1 if w_ is wsw2 else None)
     ed = np.vstack([q[1:5]]); cc = [(*(wn.xy(-.02, .07)),), (*(wn.xy(wn.L + .05, .07)),), (*(wsw.xy(wsw.L, .07)),), (*(wsw2.xy(wsw2.L + .06, .07)),), (*(wse.xy(wse.L, .07)),), tuple(q[0])]; p.color = col("yard_render", "#b4ad9e", 1, .95); p.sides("yard_render", ccw(cc), z1 - .10, z1 + .04); p.flat("yard_render", cc, z=z1 - .10, up=False, color=col("yard_render", "#8d877b", 1, .5)); patch_flat(r, "yard_roof", cc, z1 + .04, roof_dirt("yard_roof", "#d9ccb6", 85, amt=.5, edge=cc), .6)
@@ -252,10 +254,11 @@ def office(k):
         if ho: w_.quad(p, K(p, "yard_steel", "#17181a", 1, .4), *ho[0], -.12); reveal(p, K(p, "yard_render", "#b0a999", .8, .6), w_, *ho[0], .12)
     # billboards: two on the roof, one at the road corner
     bb = [f for f in HOUSE[H]["free"] if f["kind"] == "billboard"]; s = k.part("site/yard_office/billboards"); zr_ = lambda x, y: zr + .04; b = bb[0]; w_ = WF(b["a"], b["b"]); billboard(s, w_, *b["z"], zr_, (.4, 2.6, 5.0, 7.3), "words", 1.9, fields=(6, 2)); b = bb[1]; w_ = WF(b["a"], b["b"]); inside = lambda x, y: zr + .04; billboard(s, w_, *b["z"], inside, np.arange(.35, w_.L, 1.9)[:4], "plain", 1.7, rust=((7, 0), (7, 1)), fields=(8, 2))
-    b = bb[2]; w_ = WF(b["a"], b["b"]); g2 = lambda x, y: float(gz(x, y)); billboard(s, w_, *b["z"], g2, (.5, w_.L / 2, w_.L - .5), "plain", 1.6, fields=(5, 3), back="#9fb4c2")
-    for sg_ in (.5, w_.L / 2, w_.L - .5): x = w_.xy(sg_, -.17); s.box((*x, g2(*x) - .45), (.45, .45, .53), K(s, "yard_concrete", "#a8a398"), w_.rot)
+    c = dict(D.CORNER_BOARD); v = np.array(F.bearing2b(152.0)) * D.INTO_YARD["board"]; c["a"], c["b"] = (np.array(F.en2b(*c[i])) + v for i in "ab"); bb[2] = c; w_ = WF(c["a"], c["b"]); g2 = lambda x, y: float(gz(x, y)); P = (.12, w_.L / 2, w_.L - .12)      # at the road corner: struts end 0.2 m before our fence
+    from shapely.geometry import LineString, Point; line_ = LineString(border().p); billboard(s, w_, *c["z"], g2, P, "plain", lambda x: float(np.clip(line_.distance(Point(x)) - .22, .30, 2.0)), fields=(6, 3), back="#aebcc4", post=.09)
+    for sg_ in P: x = w_.xy(sg_, -.17); s.box((*x, g2(*x) - .45), (.40, .40, .50), K(s, "yard_concrete", "#a8a398"), w_.rot)
     # ray tracing
-    x = k.part("site/yard_office/rt", rt="proxy"); C = lambda h: col("yard_render", h); q = np.array(R["poly"], float); solid(x, q, foot(w, 0, 1), zt - .02, "yard_render", "yard_roof", C(B0), C("#d8cdbb")); solid(x, St["poly"], foot(w, 0, 1), zs - .04, "yard_render", "yard_roof", C("#cfc8b9"), C("#dbd0be")); solid(x, Up["poly"], z0 - .3, z1, "yard_render", "yard_roof", C("#b5afa1"), C("#d9ccb6")); solid(x, Le["poly"], foot(w, 0, 1), lambda X, Y: zl(X, Y) - .02, "yard_render", "yard_sheet", C("#cbc4b5"), C("#e2e0d8")); x.color = None; w.quad(x, "window_dark", *wx[0], .03); wn.quad(x, "window_dark", *o, .03); [wsw.quad(x, "window_dark", *h_, .03) for h_ in hs]
+    x = k.part("site/yard_office/rt", rt="proxy"); C = lambda h: col("yard_render", h); q = np.array(R["poly"], float); solid(x, q, foot(w, 0, 1), zt - .02, "yard_render", "yard_roof", C(B0), C("#d8cdbb")); solid(x, St["poly"], foot(w, 0, 1), zs - .04, "yard_render", "yard_roof", C("#cfc8b9"), C("#dbd0be")); solid(x, Up["poly"], z0 - .3, z1, "yard_render", "yard_roof", C("#b5afa1"), C("#d9ccb6")); solid(x, Le["poly"], foot(w, 0, 1), lambda X, Y: zl(X, Y) - .02, "yard_render", "yard_sheet", C("#cbc4b5"), C("#e2e0d8")); x.color = None; w.quad(x, "window_lit", *wx[0], .03); wn.quad(x, "window_dark", *o, .03); [wsw.quad(x, "window_dark", *h_, .03) for h_ in hs]
     for b, bk in zip(bb, ("#c9ced0", "#c9ced0", "#9fb4c2")): w_ = WF(b["a"], b["b"]); w_.box(x, K(x, "yard_sheet", "#eef0ee"), 0, w_.L, -.05, .05, *b["z"], "olrtb"); w_.box(x, K(x, "yard_sheet", bk), 0, w_.L, -.05, .05, *b["z"], "i")
 
 
@@ -307,7 +310,7 @@ def store(k):
         w_ = w[i]; tp = lambda s, w_=w_: zc(*w_.xy(s).T) - .04; r.beam((*w_.xy(0, .02), float(zc(*w_.xy(0))) - .02), (*w_.xy(w_.L, .02), float(zc(*w_.xy(w_.L))) - .02), .035, .16, K(r, "yard_sheet", "#e4e6e4"))
         if i == 0: g0 = float(tz(*w_.xy(w_.L / 2, .3))); sheet_wall(p, "yard_sheet", w_, 0, w_.L, max(g0 + 2.35, 1.0), tp, "#ccd6dc", seed=109, pitch=.25, rust=.2, foot=0, both=True, ao_top=.3); skin(p, "yard_render", WF(w_.xy(0, -3), w_.xy(w_.L, -3)), 0, w_.L, g0 - .3, 3.0, ds=2, dz=1.2, c=np.r_[lin("#4a4844") * .5, .35]); p.quad(K(p, "yard_concrete", "#5c5850", 1, .4), w_.P(0, 0, g0 + .02), w_.P(w_.L, 0, g0 + .02), w_.P(w_.L, -3, g0 + .02), w_.P(0, -3, g0 + .02)); [p.box((*w_.xy(s, -.06), g0 - .35), (.1, .1, 2.9), K(p, "yard_steel", "#4d4a46"), w_.rot) for s in (.1, w_.L * .55, w_.L - .1)]; heap(p, "yard_film", (*w_.xy(1.6, -.6), g0 - .04), 1.0, .7, 1.0, 20, "#d5dcdf", 12, 18, 7, .35); heap(p, "yard_film", (*w_.xy(3.6, -.5), g0 - .04), .9, .6, .75, 60, "#a9bfc9", 13, 16, 6, .35)
         else: corr(p, w_, 0, w_.L, low(w_), tp, "#cfd3d3", 110 + i)
-    zd, ud = shed_plane(d); q = np.array(ccw(d["poly"]), float); ribs(r, "yard_sheet", d["poly"], ud, zd, "#e4e3dc", rows=1, segs=2, seed=115, dirt=.4, rust=.5); [skin(p, "yard_render", w_, 0, w_.L, low(w_), lambda s, w_=w_: zd(*w_.xy(s).T) - .03, ds=.4, dz=.35, c=weather("yard_render", "#dedcd4", 116 + i, foot=.6, top=.5)) for i, w_ in enumerate(WF(q[i], q[(i + 1) % 4]) for i in range(4))]
+    zd, ud = shed_plane(d); q = np.array(ccw(d["poly"]), float); ribs(r, "yard_sheet", d["poly"], ud, zd, "#e4e3dc", rows=1, segs=2, seed=115, dirt=.4, rust=.5); [skin(p, "yard_render", w_, 0, w_.L, low(w_), lambda s, w_=w_: zd(*w_.xy(s).T) - .03, ds=.7, dz=.6, c=weather("yard_render", "#dedcd4", 116 + i, foot=.6, top=.5)) for i, w_ in enumerate(WF(q[i], q[(i + 1) % 4]) for i in range(4))]
     x = k.part("site/yard_store/rt", rt="proxy"); C = lambda h: col("yard_sheet", h); g = foot(f, 0, L); P = a["poly"]; solid(x, [f.xy(0), f.xy(L), *P[2:4]], g, lambda X, Y: zf(X, Y) - .06, "yard_sheet", "yard_sheet", C("#bcc6cc"), C("#eeefeb")); R4 = [np.r_[u, float(zf(*u)) + .03] for u in (A, Bq, *P[2:4])]; o = 1 if cr2(R4[1] - R4[0], R4[2] - R4[0]) > 0 else -1; x.quad("yard_sheet", *R4[::o], color=C("#eeefeb")); x.quad("yard_sheet", *R4[::-o], color=C("#8d9091")); solid(x, b["poly"], g, lambda X, Y: zb(X, Y) + .03, "yard_sheet", "yard_sheet", C("#b9c1c4"), C("#e3e1da")); solid(x, c["poly"], g, lambda X, Y: zc(X, Y) + .03, "yard_sheet", "yard_sheet", C("#ccd6dc"), C("#f1f2ef")); solid(x, d["poly"], g - .3, lambda X, Y: zd(X, Y) + .03, "yard_render", "yard_sheet", C("#dedcd4"), C("#e4e3dc")); x.color = None; f.quad(x, "window_dark", *go, .13)
 
 
@@ -332,7 +335,7 @@ def cemetery(k):
     for i in range(n):
         w = WF(q[i], q[(i + 1) % n]); lg = np.hypot(*(w.a - nw.a)) < .5 and np.hypot(*(w.b - nw.b)) < .5; ho = [(*f["s"], *(float(tz(*w.xy(np.mean(f["s"]), .3))) + v for v in (0, 2.0))) for f in ops] if lg else []; pa = Path2([w.a, w.b]); hi = zr - .16; rg = [(0, w.L)]
         if ho: e = sorted(ho); rg = [(0, e[0][0]), (e[0][1], e[1][0]), (e[1][1], w.L)]
-        for s0, s1 in rg: rubble(p, pa, lambda s: np.full(np.shape(s), hi), lambda s: gz(*pa.at(s).T) - .35, (.55, .34), 130 + i, 1, .05, ("#c3b9a6", "#b1a690", "#cfc7b6", "#a3977f", "#d9d2c4"), (s0, s1), "#bdb3a0", .45)
+        for s0, s1 in rg: rubble(p, pa, lambda s: np.full(np.shape(s), hi), lambda s: gz(*pa.at(s).T) - .35, (.82, .46), 130 + i, 1, .05, ("#c3b9a6", "#b1a690", "#cfc7b6", "#a3977f", "#d9d2c4"), (s0, s1), "#bdb3a0", .45)
         for o in ho: rubble(p, pa, lambda s: np.full(np.shape(s), hi), lambda s, o=o: np.full(np.shape(s), min(o[3], hi - .2)), (.6, .22), 137, 1, .06, ("#c9c0ae", "#b8ae99"), (o[0], o[1])); w.quad(p, K(p, "yard_render", "#1f1d1a", 1, .3), *o, -.45); reveal(p, K(p, "yard_stone", "#a59a86", .8, .5), w, o[0], o[1], o[2] - .3, min(o[3], hi - .2), .45, False)
     r = k.part("site/cemetery_house/roof"); from_ = [tuple(v) for v in q]; from shapely.geometry import Polygon; big = ccw(list(Polygon(q).buffer(.22, join_style=2).exterior.coords)); r.color = col("yard_concrete", "#aaa397"); r.sides("yard_concrete", big, zr - .16, zr); r.flat("yard_concrete", big, z=zr - .16, up=False, color=col("yard_concrete", "#7c766b", 1, .5)); patch_flat(r, "yard_concrete", big, zr, roof_dirt("yard_concrete", "#c2bbb0", 141, "#79705f", .7, edge=big), .9)
     for f in HOUSE[H]["roof_details"]:
@@ -350,7 +353,7 @@ def ruin(k):
     H = "ruin_ne"; a = part(H, "ruin"); q = np.array(ccw(a["poly"]), float); g = float(tz(q[:, 0], q[:, 1]).min()); z1 = max(a["z1"], g + 2.5); p = k.part("site/ruin_ne/all"); W = [WF(q[i], q[(i + 1) % 4]) for i in range(4)]; t = .22
     for i, w in enumerate(W):
         lng = w.L > 6; brk = lambda s, w=w, i=i: z1 - .18 - (.55 * ss(.35, .8, vn(s * .8, i, 151)) + .5 * ss(.6, .9, vn(s * 2.1, i, 152))) * ss(-1.0, 1.5, (w.xy(s) - q.mean(0)) @ _norm(q[2] - q[1] if np.hypot(*(q[2] - q[1])) > 6 else q[1] - q[0])); ho = [(2.2, 3.6, g + .9, g + 1.9), (7.4, 8.6, g - .2, g + 1.95)] if lng and i < 2 else ([(4.4, 5.8, g + .9, g + 1.9)] if lng else [(1.2, 2.2, g - .2, g + 1.95)] if i == 1 else []); c = weather("yard_concrete", "#a9a497", 153 + i, foot=.6, foot_c="#5d6248", top=.8, top_h=1.0, streak=.9, var=.2)
-        skin(p, "yard_concrete", w, 0, w.L, lambda s, w=w: gz(*w.xy(s, .2).T) - .35, brk, ho, ds=.35, dz=.35, c=c); wi = WF(w.xy(0, -t), w.xy(w.L, -t)); skin(p, "yard_concrete", wi, t, w.L - t, g - .3, brk, ho, ds=.7, dz=.5, c=c, inside=True); s = np.linspace(0, w.L, int(w.L / .35) + 1); T = np.stack([w.P(s, 0, brk(s)), w.P(s, -t, brk(s))], 1); grid(p, "yard_concrete", T, T[..., :2], K(p, "yard_concrete", "#8f8a7c", 1, .9) and p.color, N=(0, 0, 1.0))
+        skin(p, "yard_concrete", w, 0, w.L, lambda s, w=w: gz(*w.xy(s, .2).T) - .35, brk, ho, ds=.5, dz=.5, c=c); wi = WF(w.xy(0, -t), w.xy(w.L, -t)); skin(p, "yard_concrete", wi, t, w.L - t, g - .3, brk, ho, ds=1.0, dz=.8, c=c, inside=True); s = np.linspace(0, w.L, int(w.L / .35) + 1); T = np.stack([w.P(s, 0, brk(s)), w.P(s, -t, brk(s))], 1); grid(p, "yard_concrete", T, T[..., :2], K(p, "yard_concrete", "#8f8a7c", 1, .9) and p.color, N=(0, 0, 1.0))
         for o in ho: reveal(p, K(p, "yard_concrete", "#8c8779", .8, .5), w, *o, t)
     ax = _norm(q[2] - q[1]) if np.hypot(*(q[2] - q[1])) > 6 else _norm(q[1] - q[0]); ce = q.mean(0); half = [v for v in q if (v - ce) @ ax < 0]; pr = np.array([-ax[1], ax[0]]); wd = max(abs((v - ce) @ pr) for v in q); LL = max((v - ce) @ ax for v in q); r = np.random.default_rng(5); far = [ce + pr * (wd * u) + ax * (r.uniform(-.7, .9)) for u in np.linspace(1, -1, 7)]; slab = ccw([tuple(ce - ax * (LL + .1) - pr * (wd + .1)), tuple(ce - ax * (LL + .1) + pr * (wd + .1))] + [tuple(v) for v in far])
     from shapely.geometry import Polygon; slab = ccw(list(Polygon(slab).buffer(0).exterior.coords)); p.color = col("yard_concrete", "#97917f"); p.sides("yard_concrete", slab, z1 - .18, z1); p.flat("yard_concrete", slab, z=z1 - .18, up=False, color=col("yard_concrete", "#6d695f", 1, .4)); patch_flat(p, "yard_concrete", slab, z1, roof_dirt("yard_concrete", "#b2ac9f", 158, "#6b6a55", .8, edge=slab), .8)

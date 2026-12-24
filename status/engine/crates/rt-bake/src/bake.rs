@@ -7,30 +7,35 @@
 use crate::args::Args;
 use crate::atlas::{self, Atlas};
 use crate::bench::process_cpu;
+use crate::lightmap;
 use crate::project::*;
+use crate::shine::{self, Near};
+use crate::view::{Baked, Moment};
 use rt_core::bvh::Ray;
 use rt_core::integrator::{Contact, Known, Options, Source, Visitor, World};
 use rt_core::light::Lights;
-use rt_core::material::{flag, Lamps};
+use rt_core::material::{flag, Lamps, MaterialTable};
 use rt_core::math::*;
 use rt_core::par;
 use rt_core::sampler::Sampler;
 use rt_core::scene::{BuildOptions, Scene};
 use rt_core::sky::{solar, Env, EnvOptions, Sun};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// 0-3 low sky by azimuth (B: +x +y -x -y), 4 zenith, 5-11 sun keys (bounced light only), 12-14 lamps r g b, 15 ambient occlusion, 16-18 r g b of all
-/// daylight channels together, of which only the colour is used
-pub const CHANNELS: usize = 19;
+/// 0-3 low sky by azimuth (B: +x +y -x -y), 4 zenith, 5-11 sun keys (bounced light only), 12-20 lamps: r g b of office, common and shop lamps, each as if its
+/// main lamp were white with one kilonit, 21 ambient occlusion, 22-24 r g b of all daylight channels together, of which only the colour is used
+pub const CHANNELS: usize = 25;
 pub const ZENITH: usize = 4;
 pub const SUN: usize = 5;
 pub const LAMP: usize = 12;
-pub const AO: usize = 15;
-pub const DAY: usize = 16;
+pub const AO: usize = 21;
+pub const DAY: usize = 22;
+/// main lamp of each group: its row in data/materials.json can change without a new bake
+pub const LAMPS: [(&str, &str); 3] = [("office", "lamp_office"), ("common", "lamp_common"), ("retail", "lamp_retail")];
 /// weights of the channels in the colour of the daylight: kilonits of a clear sky, kilolux of the sun (spread over the keys)
 const SKY_PART: f32 = 5.0;
 const SUN_PART: f32 = 25.0;
@@ -39,33 +44,73 @@ pub const COVER: usize = 2 * CHANNELS;
 /// local times of the sun keys, as in src/render/sky.js
 pub const SUN_KEYS: [f64; 7] = [6.0 + 40.0 / 60.0, 8.0, 10.0, 12.0 + 40.0 / 60.0, 15.0, 17.0, 18.0 + 40.0 / 60.0];
 /// sine of the elevation where "low sky" ends (35 degrees)
-const LOW: f32 = 0.573_576_4;
+pub const LOW: f32 = 0.573_576_4;
 /// rays start this far above a surface, metres
-const LIFT: f32 = 5e-4;
+pub const LIFT: f32 = 5e-4;
 pub const BAND: usize = 32;
+/// raised when the results of older versions are no longer worth keeping
+const VERSION: u32 = 4;
 
 /// Everything the light needs: one storey with its neighbours, the envelope and the ground
 pub struct Stage {
     pub scene: Scene,
     pub lights: Lights,
+    /// the same lamps, for their direct light
+    pub lamps: shine::Lamps,
     pub env: Env,
     /// colour of sunlight behind the façade glass, luminance 1
     pub sun_tint: Vec3,
+    /// lamp channel -> group, and what the light of the group is divided by
+    pub group: [Option<usize>; 8],
+    pub white: [Vec3; 3],
+    /// fingerprints of the storey and of everything around it: geometry, colours, lamps relative to the main lamps
+    pub print: [u64; 2],
     pub warnings: Vec<String>,
 }
+/// Fast 64 bit fingerprint
+fn hash(mut h: u64, b: &[u8]) -> u64 {
+    for c in b.chunks(8) {
+        let mut w = [0u8; 8];
+        w[..c.len()].copy_from_slice(c);
+        h = (h ^ u64::from_le_bytes(w)).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
+    }
+    h ^ h >> 31
+}
+fn fingerprints(s: &Scene, white: &[Vec3; 3], group: &[Option<usize>; 8]) -> [u64; 2] {
+    let mat: Vec<u64> = s.materials.list.iter().map(|m| {
+        let emit = m.emit * group[m.channel as usize & 7].map_or(Vec3::ZERO, |g| white[g]);
+        let v: Vec<i32> = [m.avg, emit, m.glass.as_ref().map_or(Vec3::ZERO, |g| g.t)].iter().flat_map(|v| v.to_array()).chain([m.rough, m.metal, m.translucency, m.alpha_test]).map(|v| (v * 1000.0).round() as i32).collect();
+        hash(m.flags as u64, bytemuck::cast_slice(&v))
+    }).collect();
+    let mesh: Vec<u64> = par::map(s.meshes.len(), |i| {
+        let m = &s.meshes[i];
+        let mut h = m.verts.iter().fold(1, |h, v| hash(hash(h, bytemuck::cast_slice(&v.pos)), &v.color));
+        h = hash(hash(h, bytemuck::cast_slice(&m.tris)), bytemuck::cast_slice(&m.uv1));
+        m.mat.iter().fold(h, |h, &k| hash(h, &mat[(k & !rt_core::scene::CLOSED) as usize].to_le_bytes()))
+    });
+    let mut out = [7u64; 2];
+    for i in &s.insts {
+        let o = &mut out[s.meshes[i.mesh as usize].uv1.is_empty() as usize];
+        *o = hash(hash(*o, &mesh[i.mesh as usize].to_le_bytes()), bytemuck::cast_slice(&i.xf.to_cols_array()));
+    }
+    out
+}
 impl Stage {
-    /// `geo`: folder whose files replace those of the same name in assets/geo (drafts)
+    /// `geo`: folder with drafts, see `Project`
     pub fn new(atlas: &Atlas, variant: &str, geo: Option<&Path>) -> Result<Stage, String> {
         let levels = json(&status_dir().join("data/levels.json"))?;
         let list: Vec<(String, String, f32)> = levels["levels"].as_array().ok_or("data/levels.json: no levels")?.iter().map(|l| (l["id"].as_str().unwrap_or("").into(), l["plan"].as_str().unwrap_or("").into(), l["ffl"].as_f64().unwrap_or(0.0) as f32)).collect();
         let me = list.iter().position(|l| l.0 == atlas.level).ok_or("unknown level")?;
         let mut p = Project::new(status_dir(), "data/materials.json")?;
-        let find = |path: &str| -> String { geo.map(|g| g.join(Path::new(path).file_name().unwrap_or_default())).filter(|q| q.is_file()).map_or(path.to_string(), |q| q.display().to_string()) };
+        p.use_drafts(geo)?;
         // the storey itself: all files with a place in the atlas
         p.lightmaps = true;
         for f in &atlas.files {
             if f.variant.as_deref().is_none_or(|v| v == variant) {
-                p.add_storey_parts(&find(&f.path), list[me].2, &f.nodes, &[])?;
+                if !p.file(&f.path).is_file() {
+                    return Err(format!("{}: the atlas needs this file", f.path));
+                }
+                p.add_storey_parts(&f.path, list[me].2, &f.nodes, &[])?;
             }
         }
         p.lightmaps = false;
@@ -82,7 +127,7 @@ impl Stage {
             if i.abs_diff(me) <= 1 {
                 let f = format!("assets/geo/bld_{plan}.glb");
                 // what the atlas leaves out of its own file (parts too small for the map) still belongs to the scene
-                p.add_storey_parts(&find(&f), *ffl, &[], &if i == me { mine(&f) } else { vec!["*/lights".into()] })?;
+                p.add_storey_parts(&f, *ffl, &[], &if i == me { mine(&f) } else { vec!["*/lights".into()] })?;
             }
         }
         let file = status_dir().join(format!("data/instances/bld_{}.json", atlas.level));
@@ -96,12 +141,13 @@ impl Stage {
         }
         // the land beyond the modelled site
         p.add_ground("asphalt", -6.0, 3000.0);
+        let white = main_lamps(&mut p.builder.materials).map(|e| Vec3::ONE / e.max(Vec3::splat(1e-6)));
+        let mut group = [None; 8];
+        LAMPS.iter().enumerate().for_each(|(i, l)| group[Lamps::index(l.0).unwrap()] = Some(i));
         let mut scene = std::mem::take(&mut p.builder).build(BuildOptions::default());
         // interior lighting only: façade, signs, streets and cars have their own light in the app
         let mut lamps = [0.0; 8];
-        for c in ["office", "common", "retail"] {
-            lamps[Lamps::index(c).unwrap()] = 1.0;
-        }
+        LAMPS.iter().for_each(|l| lamps[Lamps::index(l.0).unwrap()] = 1.0);
         scene.lamps = Lamps(lamps);
         scene.mirrors.clear(); // sunlight mirrored by façades is sharp and moves: left to the app
         let lights = Lights::new(&scene);
@@ -110,11 +156,21 @@ impl Stage {
         let mut env = Env::new(&(|d: Vec3| if d.y > 0.0 { Vec3::ONE } else { Vec3::ZERO }), suns, EnvOptions { height: 64, ..Default::default() });
         env.sampled = false;
         let g = rt_core::glass::Glass::from_id("glass_facade").unwrap().t;
-        Ok(Stage { scene, lights, env, sun_tint: g / luminance(g), warnings: p.warnings })
+        let print = fingerprints(&scene, &white, &group);
+        let shine = shine::Lamps::new(&lights.list, &group, &white);
+        Ok(Stage { scene, lights, lamps: shine, env, sun_tint: g / luminance(g), group, white, print, warnings: p.warnings })
     }
     pub fn world(&self) -> World<'_> {
         World { scene: &self.scene, lights: &self.lights, env: &self.env }
     }
+}
+
+/// Radiance of the main lamps, kilonits
+pub fn main_lamps(t: &mut MaterialTable) -> [Vec3; 3] {
+    LAMPS.map(|(_, name)| {
+        let i = t.resolve(name, None);
+        t.list[i as usize].emit
+    })
 }
 
 /// Values per texel at a resolution of `atlas.size >> k`
@@ -262,12 +318,15 @@ pub fn direct_sun(a: &Atlas, st: &Stage, spp: u32) -> Map {
     m
 }
 
-/// Light on the world outside, in cells that grow with the distance from the storey. Seen from the rooms it hardly changes within a cell, and following every
-/// path outside through all its bounces under seven suns would take most of the time.
+/// Light on everything without a place in the atlas: the world outside, and doors, window posts or luminaires inside. Kept in cells of 0.25 m in the storey that grow
+/// with the distance. Seen from the surfaces of the storey it hardly changes within a cell; following every path through all its bounces under seven suns would
+/// take most of the time.
 pub struct Outside {
     lo: Vec3,
     hi: Vec3,
     cells: HashMap<u64, u32>,
+    /// a few points of every cell
+    points: Vec<Vec<(u32, Vec3, Vec3)>>,
     e: Vec<[f32; CHANNELS]>,
 }
 impl Outside {
@@ -284,27 +343,24 @@ impl Outside {
         }
         let b = st.scene.bounds;
         lo.y = lo.y.max(ffl - 0.6);
-        Ok(Outside { lo: lo.max(b.lo) - 0.5, hi: hi.min(b.hi) + 0.5, cells: HashMap::new(), e: vec![] })
+        Ok(Outside { lo: lo.max(b.lo) - 0.5, hi: hi.min(b.hi) + 0.5, cells: HashMap::new(), points: vec![], e: vec![] })
     }
-    /// Cell of a point; `None` near the storey
-    fn key(&self, p: Vec3, n: Vec3) -> Option<u64> {
+    /// Cell of a point
+    fn key(&self, p: Vec3, n: Vec3) -> u64 {
         let d = (self.lo - p).max(p - self.hi).max_element();
-        if d < 0.5 {
-            return None;
-        }
-        let k = (d / 6.0).max(1.0).log2().ceil().min(6.0); // 0.5 m up to 6 m away, then 1, 2 … 32 m
-        let q = (p / (0.5 * k.exp2())).floor();
+        let k = if d < 0.0 { 0.0 } else { 1.0 + (d / 6.0).max(1.0).log2().ceil().min(6.0) }; // 0.25 m, then 0.5 m up to 6 m away, 1, 2 … 32 m
+        let q = (p / (0.25 * k.exp2()) + n * 0.05).floor();
         let axis = n.abs().max_position();
         let side = (axis as u64) << 1 | (n[axis] < 0.0) as u64;
         let c = |v: f32| (v as i64 & 0xffff) as u64;
-        Some(c(q.x) | c(q.y) << 16 | c(q.z) << 32 | (k as u64) << 48 | side << 52)
+        c(q.x) | c(q.y) << 16 | c(q.z) << 32 | (k as u64) << 48 | side << 52
     }
     #[inline]
     fn fetch(&self, p: Vec3, n: Vec3) -> Option<&[f32; CHANNELS]> {
-        self.key(p, n).and_then(|k| self.cells.get(&k)).map(|&i| &self.e[i as usize])
+        self.cells.get(&self.key(p, n)).map(|&i| &self.e[i as usize])
     }
-    /// Looks out of all windows, notes what is seen and computes the light there
-    fn collect(&mut self, a: &Atlas, st: &Stage, sun: &Map, spp: u32) {
+    /// Looks around everywhere and notes what is seen
+    fn collect(&mut self, a: &Atlas, st: &Stage) {
         const POINTS: usize = 6;
         let k = 3;
         let n = a.size >> k;
@@ -331,9 +387,9 @@ impl Outside {
                             r = Ray::new(offset_origin(f.p, r.dir, f.err), r.dir);
                             continue;
                         }
-                        let m = if f.ng.dot(r.dir) < 0.0 { f.ng } else { -f.ng };
-                        if let Some(c) = self.key(f.p, m) {
-                            out.push((c, (y * n + x) as u32 * 16 + i, f.p, m));
+                        if st.scene.lightmap_uv(h.inst, h.prim, f.bary).is_none() {
+                            let m = if f.ng.dot(r.dir) < 0.0 { f.ng } else { -f.ng };
+                            out.push((self.key(f.p, m), (y * n + x) as u32 * 16 + i, f.p, m));
                         }
                         break;
                     }
@@ -351,23 +407,26 @@ impl Outside {
                 _ => groups.push(i..i + 1),
             }
         }
-        let (w, o) = (st.world(), Options { direct_sun: true, ..options(4) });
-        let none = Outside { lo: self.lo, hi: self.hi, cells: HashMap::new(), e: vec![] };
-        self.e = par::map(groups.len(), |g| {
-            let list = &points[groups[g].clone()];
-            let list = &list[..list.len().min(POINTS)];
-            let mut v = Gather::new(st, sun, None, &none);
-            v.direct = true;
+        self.points = groups.iter().map(|g| points[g.clone()].iter().take(POINTS).map(|p| (p.1, p.2, p.3)).collect()).collect();
+        self.cells = groups.iter().enumerate().map(|(i, g)| (points[g.start].0, i as u32)).collect();
+    }
+    /// Computes the light of all cells; with `cache` the paths end at the surfaces of the storey
+    fn light(&mut self, st: &Stage, sun: &Map, cache: Option<&Map>, spp: u32) {
+        let (w, o) = (st.world(), Options { direct_sun: true, direct_lamps: true, ..options(10) });
+        let none = Outside { lo: self.lo, hi: self.hi, cells: HashMap::new(), points: vec![], e: vec![] };
+        self.e = par::map(self.points.len(), |g| {
+            let list = &self.points[g];
+            let mut v = Gather::new(st, sun, cache, &none);
+            (v.direct_sun, v.direct_lamps) = (true, true);
             for i in 0..spp {
                 let q = &list[i as usize % list.len()];
-                let mut s = Sampler::sequence(q.1, i, 9);
-                v.start(q.2);
-                w.irradiance(q.2, q.3, 1e-3, &mut s, &o, &mut v);
+                let mut s = Sampler::sequence(q.0, i, 9);
+                v.start(q.1);
+                w.irradiance(q.1, q.2, 1e-3, &mut s, &o, &mut v);
                 v.end();
             }
             v.sum.map(|e| e / spp as f32)
         });
-        self.cells = groups.iter().enumerate().map(|(i, g)| (points[g.start].0, i as u32)).collect();
     }
 }
 
@@ -378,16 +437,18 @@ pub struct Gather<'a> {
     /// known light of the storey's surfaces: the path ends there
     pub cache: Option<&'a Map>,
     pub outside: &'a Outside,
-    /// count sunlight that arrives without a bounce
-    pub direct: bool,
+    /// count sunlight, lamp light that arrives without a bounce
+    pub direct_sun: bool,
+    pub direct_lamps: bool,
     /// where the receiver is, for the occlusion channel; reset for every sample
     pub from: Vec3,
     pub open: bool,
     pub sum: [f32; CHANNELS],
+    scratch: shine::Scratch,
 }
 impl<'a> Gather<'a> {
     pub fn new(st: &'a Stage, sun: &'a Map, cache: Option<&'a Map>, outside: &'a Outside) -> Self {
-        Gather { st, sun, cache, outside, direct: false, from: Vec3::ZERO, open: true, sum: [0.0; CHANNELS] }
+        Gather { st, sun, cache, outside, direct_sun: false, direct_lamps: false, from: Vec3::ZERO, open: true, sum: [0.0; CHANNELS], scratch: Default::default() }
     }
     /// Light of a surface whose irradiance `e` is known
     #[inline]
@@ -400,7 +461,9 @@ impl<'a> Gather<'a> {
             self.sum[..LAMP].iter_mut().zip(e).for_each(|(s, e)| *s += l * e);
             self.day(w * day);
         }
-        self.sum[LAMP..LAMP + 3].iter_mut().zip(&e[LAMP..]).zip(w.to_array()).for_each(|((s, e), w)| *s += w * e);
+        for (s, e) in self.sum[LAMP..AO].chunks_exact_mut(3).zip(e[LAMP..AO].chunks_exact(3)) {
+            (s[0], s[1], s[2]) = (s[0] + w.x * e[0], s[1] + w.y * e[1], s[2] + w.z * e[2]);
+        }
     }
     #[inline(always)]
     fn day(&mut self, v: Vec3) {
@@ -438,12 +501,16 @@ impl Visitor for Gather<'_> {
                 self.day(v * SKY_PART);
             }
             Source::Sun(k) => {
-                if bounces > 0 || self.direct {
+                if bounces > 0 || self.direct_sun {
                     self.sum[SUN + k as usize] += luminance(v);
                     self.day(v * SUN_PART);
                 }
             }
-            Source::Lamp { .. } => self.sum[LAMP..LAMP + 3].iter_mut().zip(v.to_array()).for_each(|(s, v)| *s += v),
+            Source::Lamp { channel, .. } => {
+                if let Some(g) = self.st.group[channel as usize].filter(|_| bounces > 0 || self.direct_lamps) {
+                    self.sum[LAMP + 3 * g..][..3].iter_mut().zip((v * self.st.white[g]).to_array()).for_each(|(s, v)| *s += v);
+                }
+            }
         }
     }
     #[inline]
@@ -476,11 +543,35 @@ impl Visitor for Gather<'_> {
 }
 
 pub fn options(bounces: u32) -> Options {
-    Options { max_bounces: bounces, rr_start: 3, split_glass: 0, full_nee: 99, clamp: 0.0, regularize: true, sun_caustics: true, each_sun: true, direct_sun: false }
+    Options { max_bounces: bounces, rr_start: 3, split_glass: 0, full_nee: 99, clamp: 0.0, regularize: true, sun_caustics: true, each_sun: true, direct_sun: false, direct_lamps: false }
 }
 
-/// `spp` samples of one block of texels, in two halves
-fn gather(a: &Atlas, st: &Stage, x: usize, y: usize, k: u32, spp: u32, seed: u32, o: &Options, g: &mut Gather) -> Option<[[f32; CHANNELS]; 2]> {
+/// Lamps that shine on the texels x0.., y0.. (`side` in each direction)
+/// Side of the tiles that share a list of lamps, in texels of the atlas: about 1.3 m
+const PATCH: usize = 32;
+/// The lamps that matter for every tile of the atlas
+fn lamps_near(a: &Atlas, st: &Stage) -> Vec<Near> {
+    let across = a.size / PATCH;
+    par::map(across * across, |t| {
+        let (x0, y0, k) = (t % across * PATCH / 4, t / across * PATCH / 4, 2);
+        let side = PATCH / 4;
+        let used: Vec<(usize, usize, u32)> = (0..side * side).map(|i| (x0 + i % side, y0 + i / side)).map(|(x, y)| (x, y, a.cells(x, y, k))).filter(|t| t.2 > 0).collect();
+        if used.is_empty() || st.lamps.is_empty() {
+            return Near::default();
+        }
+        // golden ratio: any number of the first points is spread over the tile
+        let points: Vec<(Vec3, Vec3)> = (0..48).map(|i| {
+            let mut s = Sampler::sequence(t as u32, i, 57);
+            let (x, y, cells) = used[((i as f32 * 0.618_034 + 0.5).fract() * used.len() as f32) as usize % used.len()];
+            a.point(x, y, k, cells, s.next_2d())
+        }).collect();
+        st.lamps.near(st, &points, t as u32)
+    })
+}
+
+/// `spp` samples of one block of texels, in two halves. `near`: the lamps around, for their direct light; without it the samples look for the lamps
+#[allow(clippy::too_many_arguments)]
+fn gather(a: &Atlas, st: &Stage, x: usize, y: usize, k: u32, spp: u32, seed: u32, o: &Options, near: Option<&Near>, g: &mut Gather) -> Option<[[f32; CHANNELS]; 2]> {
     let cells = a.cells(x, y, k);
     if cells == 0 {
         return None;
@@ -497,27 +588,63 @@ fn gather(a: &Atlas, st: &Stage, x: usize, y: usize, k: u32, spp: u32, seed: u32
             g.end();
         }
         *out = g.sum.map(|v| v / (spp / 2) as f32);
+        if let Some(near) = near {
+            const POINTS: u32 = 4;
+            for i in 0..POINTS {
+                let mut s = Sampler::pixel(x as u32, y as u32, i, POINTS.trailing_zeros(), seed + 7 + half as u32);
+                let (p, n) = a.point(x, y, k, cells, s.next_2d());
+                let e = st.lamps.light(st, near, p, n, 6, &mut s, &mut g.scratch);
+                out[LAMP..AO].iter_mut().zip(e.iter().flat_map(|e| e.to_array())).for_each(|(o, e)| *o += e / POINTS as f32);
+            }
+        }
     }
     Some(out)
 }
 
-/// All light of the storey at a quarter of the resolution, by path tracing
-pub fn coarse(a: &Atlas, st: &Stage, sun: &Map, outside: &Outside, spp: u32) -> Map {
+/// All light of the storey at a quarter of the resolution. A few complete light paths per texel give a first estimate; in two more passes every texel looks around
+/// once and takes what it sees from the estimate before. An error of the estimate shrinks by the reflectance of the room (about half) in every pass, and its
+/// noise disappears because every texel sees hundreds of others.
+pub fn coarse(a: &Atlas, st: &Stage, sun: &Map, near: &[Near], outside: &mut Outside, spp: u32) -> Map {
     let k = 2;
-    let mut m = Map::new(a.size >> k, CHANNELS);
-    let (n, o) = (m.size, options(8));
-    let rows: Vec<Vec<(usize, [[f32; CHANNELS]; 2])>> = par::map(n, |y| {
-        let mut g = Gather::new(st, sun, None, outside);
-        (0..n).filter_map(|x| gather(a, st, x, y, k, spp, 100, &o, &mut g).map(|e| (y * n + x, e))).collect()
-    });
-    for (i, e) in rows.into_iter().flatten() {
-        for c in 0..CHANNELS {
-            m.px[i * CHANNELS + c] = 0.5 * (e[0][c] + e[1][c]);
+    let n = a.size >> k;
+    let id = lightmap::chart_ids(a, k);
+    let normal: Vec<Vec3> = par::map(n * n, |i| (0..16).find_map(|q| a.face_at((i % n << k) + (q & 3), (i / n << k) + (q >> k))).map_or(Vec3::ZERO, |f| f.n));
+    let mut old: Option<Map> = None;
+    outside.light(st, sun, None, 16);
+    for (pass, spp, bounces) in [(0, (spp / 8).max(4), 10), (1, spp / 2, 6), (2, spp, 6)] {
+        if pass == 2 {
+            outside.light(st, sun, old.as_ref(), 48);
         }
-        m.ok[i] = true;
+        let (o, outside) = (options(bounces), &*outside);
+        const TILE: usize = PATCH / 4;
+        let rows: Vec<Vec<(usize, [[f32; CHANNELS]; 2])>> = par::map((n / TILE) * (n / TILE), |i| {
+            let (x0, y0) = (i % (n / TILE) * TILE, i / (n / TILE) * TILE);
+            let mut g = Gather::new(st, sun, old.as_ref(), outside);
+            (0..TILE * TILE).filter_map(|q| { let (x, y) = (x0 + q % TILE, y0 + q / TILE); gather(a, st, x, y, k, spp.next_multiple_of(2), 100 + 10 * pass, &o, Some(&near[i]), &mut g).map(|e| (y * n + x, e)) }).collect()
+        });
+        let mut h = lightmap::Halves { size: n, a: vec![vec![0.0; n * n]; CHANNELS], b: vec![vec![0.0; n * n]; CHANNELS] };
+        let mut known = vec![false; n * n];
+        for (i, e) in rows.into_iter().flatten() {
+            known[i] = true;
+            for c in 0..CHANNELS {
+                (h.a[c][i], h.b[c][i]) = (e[0][c], e[1][c]);
+            }
+        }
+        let with_data: Vec<u32> = id.iter().zip(&known).map(|(i, k)| if *k { *i } else { 0 }).collect();
+        let f = lightmap::Filter { radius: 4, patch: 1, ..Default::default() };
+        let mut px: Vec<Vec<f32>> = vec![];
+        for g in [0..SUN, SUN..LAMP, LAMP..LAMP + 3, LAMP + 3..LAMP + 6, LAMP + 6..AO, AO..DAY, DAY..CHANNELS] {
+            px.extend(lightmap::denoise(&lightmap::Halves { size: n, a: h.a[g.clone()].to_vec(), b: h.b[g].to_vec() }, &with_data, &normal, &f));
+        }
+        lightmap::fill(&mut px, &known, &id, n);
+        let mut m = Map::new(n, CHANNELS);
+        for i in (0..n * n).filter(|&i| id[i] != 0) {
+            (0..CHANNELS).for_each(|c| m.px[i * CHANNELS + c] = px[c][i]);
+            m.ok[i] = true;
+        }
+        old = Some(m);
     }
-    m.fill(a, 4);
-    m
+    old.unwrap()
 }
 
 /// Half floats of values >= 0
@@ -569,21 +696,13 @@ pub fn threads(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
-/// Exit code 3 = time is up, run again to continue
-pub fn bake(args: &Args) -> Result<(), String> {
-    threads(args)?;
+/// Atlas of a storey for one layout variant, and the number of halvings to `--size`
+pub fn load(args: &Args) -> Result<(Atlas, String, u32), String> {
     let level = args.text("level").ok_or("--level L04")?;
     let variant = args.text("variant").unwrap_or("B");
-    let size: usize = args.or("size", 1024)?;
-    let spp: u32 = args.or::<u32>("spp", 64)?.next_multiple_of(2);
-    let dir = PathBuf::from(args.text("work").ok_or("--work folder for intermediate files")?);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let budget: f32 = args.or("budget", 840.0)?;
-    let start = Instant::now();
-    let lap = |name: &str, t: Instant, c: f64| eprintln!("  {name}: {:.1} s, {:.1} s of CPU time", t.elapsed().as_secs_f32(), process_cpu() - c);
-
     let mut a = Atlas::load(&args.text("atlas").map_or_else(atlas::default_dir, PathBuf::from), level)?;
-    let k = (a.size / size.max(1)).trailing_zeros();
+    let size: usize = args.or("size", a.size)?;
+    let k = (a.size / size.max(1)).max(1).trailing_zeros();
     if a.size >> k != size || k > 2 {
         return Err(format!("--size {size}: the atlas has {}", a.size));
     }
@@ -594,33 +713,69 @@ pub fn bake(args: &Args) -> Result<(), String> {
             (a.face[i], a.cover[i]) = (0, 0);
         }
     }
+    Ok((a, variant.into(), k))
+}
+
+/// Exit code 3 = time is up, run again to continue
+pub fn bake(args: &Args) -> Result<(), String> {
+    threads(args)?;
+    let (mut a, variant, k) = load(args)?;
+    let (level, size) = (a.level.clone(), a.size >> k);
+    let (level, variant) = (level.as_str(), variant.as_str());
+    let spp: u32 = args.or::<u32>("spp", 64)?.next_multiple_of(2);
+    let dir = PathBuf::from(args.text("work").ok_or("--work folder for intermediate files")?);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let budget: f32 = args.or("budget", 840.0)?;
+    let start = Instant::now();
+    let lap = |name: &str, t: Instant, c: f64| eprintln!("  {name}: {:.1} s, {:.1} s of CPU time", t.elapsed().as_secs_f32(), process_cpu() - c);
     let (t, c) = (Instant::now(), process_cpu());
     let st = Stage::new(&a, variant, args.text("geo").map(Path::new))?;
     st.warnings.iter().for_each(|w| eprintln!("  warning: {w}"));
     lap("scene", t, c);
+    // the same input again: nothing to do, or the rest of an interrupted run. `--loose`: also if only things outside the storey have changed
+    let bands = Bands { path: dir.join(format!("{level}{variant}.{size}.bands")), size };
+    let probes = dir.join(format!("{level}{variant}.probes"));
+    let (cache_spp, probe_spp): (u32, u32) = (args.or("cache-spp", 128)?, args.or("probes", 256)?);
+    let own = hash(hash(hash(st.print[0], bytemuck::cast_slice(&a.face)), bytemuck::cast_slice(&a.cover)), format!("{:?}", a.faces).as_bytes());
+    let base = format!("version {VERSION}, coarse {cache_spp}, storey {own:016x}");
+    let (key, rest) = (format!("{base}, {size} px, {spp} samples, {probe_spp} per probe"), format!(", around {:016x}", st.print[1]));
+    let note = dir.join(format!("{level}{variant}.{size}.key"));
+    let old = std::fs::read_to_string(&note).unwrap_or_default();
+    let same = !args.flag("fresh") && if args.flag("loose") { old.starts_with(&key) } else { old == key.clone() + &rest };
+    if same && probes.is_file() && (bands.done() == bands.total() || dir.join(format!("{level}{variant}.{size}.maps")).is_file()) {
+        println!("{level}{variant}: up to date");
+        return Ok(());
+    }
+    if !same {
+        [&bands.path, &probes, &dir.join(format!("{level}{variant}.cache"))].iter().for_each(|p| { let _ = std::fs::remove_file(p); });
+        std::fs::write(&note, key + &rest).map_err(|e| e.to_string())?;
+    }
     let (t, c) = (Instant::now(), process_cpu());
     let used = a.cover.iter().filter(|&&c| c != 0).count();
     let hidden = hide_buried(&mut a, &st.scene);
     eprintln!("  {used} of {} texels are used, {hidden} quarters of a texel are hidden", a.size * a.size);
     lap("hidden texels", t, c);
 
-    let bands = Bands { path: dir.join(format!("{level}{variant}.{size}.bands")), size };
-    let key = format!("{size} {spp} {}", args.text("key").unwrap_or(""));
-    let note = dir.join(format!("{level}{variant}.{size}.key"));
-    if std::fs::read_to_string(&note).ok().as_deref() != Some(&key) || args.flag("fresh") {
-        let _ = std::fs::remove_file(&bands.path);
-        std::fs::write(&note, &key).map_err(|e| e.to_string())?;
-    }
     let (t, c) = (Instant::now(), process_cpu());
     let sun = direct_sun(&a, &st, 8);
     lap("direct sun", t, c);
     let (t, c) = (Instant::now(), process_cpu());
     let mut outside = Outside::new(&a, &st)?;
-    outside.collect(&a, &st, &sun, 96);
-    eprintln!("  {} cells outside", outside.e.len());
-    lap("light outside", t, c);
+    outside.collect(&a, &st);
+    eprintln!("  {} cells for everything without a place in the map; {} lamps", outside.points.len(), st.lamps.len());
+    let near = lamps_near(&a, &st);
+    lap("lamps in sight", t, c);
     let (t, c) = (Instant::now(), process_cpu());
-    let cache = load_or(&dir.join(format!("{level}{variant}.cache")), &format!("{key} {}", args.or("cache-spp", 128)?), a.size >> 2, || coarse(&a, &st, &sun, &outside, args.or("cache-spp", 128).unwrap_or(128)))?;
+    let file = dir.join(format!("{level}{variant}.cache"));
+    let cache = match stored(&file, &base, a.size >> 2, &mut outside) {
+        Some(m) => m,
+        None => {
+            let m = coarse(&a, &st, &sun, &near, &mut outside, cache_spp);
+            outside.light(&st, &sun, Some(&m), 64);
+            store(&file, &base, &m, &outside)?;
+            m
+        }
+    };
     lap("coarse map", t, c);
 
     let (t, c) = (Instant::now(), process_cpu());
@@ -632,13 +787,16 @@ pub fn bake(args: &Args) -> Result<(), String> {
     let o = options(6);
     let mut texels = 0usize;
     for b in from..bands.total() {
-        const TILE: usize = 32;
-        let tiles = par::map(size / TILE, |i| {
+        let tile = PATCH >> k;
+        let across = size / tile;
+        let tiles = par::map(across * (BAND / tile), |i| {
+            let (x0, y0) = (i % across * tile, b * BAND + i / across * tile);
+            let near = &near[b * BAND / tile * across + i];
             let mut g = Gather::new(&st, &sun, Some(&cache), &outside);
             let mut out = vec![];
-            for y in b * BAND..(b + 1) * BAND {
-                for x in i * TILE..(i + 1) * TILE {
-                    if let Some(e) = gather(&a, &st, x, y, k, spp, 0, &o, &mut g) {
+            for y in y0..y0 + tile {
+                for x in x0..x0 + tile {
+                    if let Some(e) = gather(&a, &st, x, y, k, spp, 0, &o, Some(near), &mut g) {
                         out.push((y - b * BAND, x, e, a.cells(x, y, k)));
                     }
                 }
@@ -665,33 +823,36 @@ pub fn bake(args: &Args) -> Result<(), String> {
         }
     }
     lap("final map", t, c);
-    if args.or("probes", 256)? > 0 {
-        let (t, c) = (Instant::now(), process_cpu());
-        let v = volume(&a, &st, &sun, &cache, &outside, args.or("probes", 256)?)?;
-        std::fs::write(dir.join(format!("{level}{variant}.probes")), bytemuck::cast_slice::<f32, u8>(&v)).map_err(|e| e.to_string())?;
-        lap("probes", t, c);
-    }
+    let (t, c) = (Instant::now(), process_cpu());
+    let v = volume(&a, &st, &sun, &cache, &outside, probe_spp)?;
+    std::fs::write(&probes, bytemuck::cast_slice::<f32, u8>(&v)).map_err(|e| e.to_string())?;
+    lap("probes", t, c);
     let n = texels as f64 * spp as f64 / 1e6;
     println!("{level}{variant}: {size} px, {texels} texels x {spp} samples, {:.2} million per second of CPU time", n / (process_cpu() - gather_cpu).max(0.01));
     Ok(())
 }
 
 /// Reads a map from disk if it was made with the same `key`, else makes and stores it
-fn load_or(path: &Path, key: &str, size: usize, make: impl FnOnce() -> Map) -> Result<Map, String> {
-    let head = format!("{key:<120}\n");
-    if let Ok(b) = std::fs::read(path) {
-        let n = size * size;
-        if b.starts_with(head.as_bytes()) && b.len() == head.len() + n + n * CHANNELS * 4 {
-            let b = &b[head.len()..];
-            return Ok(Map { size, ch: CHANNELS, ok: b[..n].iter().map(|&v| v != 0).collect(), px: b[n..].chunks_exact(4).map(|q| f32::from_le_bytes(q.try_into().unwrap())).collect() });
-        }
-    }
-    let m = make();
-    let mut b = head.into_bytes();
+/// The coarse map and the light of the cells outside, kept for the next start
+fn store(path: &Path, key: &str, m: &Map, outside: &Outside) -> Result<(), String> {
+    let mut b = format!("{key:<120}\n").into_bytes();
     b.extend(m.ok.iter().map(|&v| v as u8));
     b.extend_from_slice(bytemuck::cast_slice(&m.px));
-    std::fs::write(path, b).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(m)
+    b.extend_from_slice(bytemuck::cast_slice(&outside.e));
+    let part = path.with_extension("part");
+    std::fs::write(&part, b).and_then(|_| std::fs::rename(&part, path)).map_err(|e| format!("{}: {e}", path.display()))
+}
+fn stored(path: &Path, key: &str, size: usize, outside: &mut Outside) -> Option<Map> {
+    let b = std::fs::read(path).ok()?;
+    let (n, cells) = (size * size, outside.points.len());
+    let b = b.strip_prefix(format!("{key:<120}\n").as_bytes())?;
+    if b.len() != n + (n + cells) * CHANNELS * 4 {
+        return None;
+    }
+    let mut v = b[n..].chunks_exact(4).map(|q| f32::from_le_bytes(q.try_into().unwrap()));
+    let px = v.by_ref().take(n * CHANNELS).collect();
+    outside.e = (0..cells).map(|_| std::array::from_fn(|_| v.next().unwrap_or(0.0))).collect();
+    Some(Map { size, ch: CHANNELS, px, ok: b[..n].iter().map(|&v| v != 0).collect() })
 }
 
 /// Heights of the probes above the finished floor
@@ -699,7 +860,9 @@ pub const HEIGHTS: [f32; 3] = [0.4, 1.5, 2.6];
 /// B coordinates of the first probe, spacing, number along x and y: covers the whole building
 pub const GRID: ([f32; 2], f32, [usize; 2]) = ([-0.5, -0.5], 1.0, [78, 41]);
 
-/// Light in the air of the storey, for furniture and everything else without a place in the maps. Per probe 15 channels x [c0, c1x, c1y, c1z] (B axes); not
+/// Channels of a probe: those of the maps without the occlusion
+pub const PROBE: usize = CHANNELS - 1;
+/// Light in the air of the storey, for furniture and everything else without a place in the maps. Per probe `PROBE` channels x [c0, c1x, c1y, c1z] (B axes); not
 /// scaled. Probes inside walls or outside the building take the mean of their neighbours.
 pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, spp: u32) -> Result<Vec<f32>, String> {
     let ffl = atlas::storey(&a.level)?.1;
@@ -710,7 +873,12 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
         vec3(org[0] + x as f32 * step, ffl + HEIGHTS[h], -(org[1] + y as f32 * step))
     };
     let s = &st.scene;
-    // inside = above a floor and below a ceiling of this storey, and not in something solid
+    // inside = above a floor and below a ceiling of this storey, not in something solid, and not in a box too small for the grid (lift cars, cupboards): their
+    // light would shine through the walls
+    let box_like = |p: Vec3| -> bool {
+        let free = |d: Vec3| { let h = s.closest(&Ray::new(p, d)); if h.is_hit() { h.t } else { f32::INFINITY } };
+        [vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.707, 0.0, 0.707), vec3(0.707, 0.0, -0.707)].iter().all(|d| free(*d) + free(-*d) < 2.6)
+    };
     let inside = |p: Vec3| -> bool {
         let own = |d: Vec3| {
             let h = s.closest(&Ray::new(p, d));
@@ -719,7 +887,7 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
         let solid = |d: Vec3| { let h = s.closest(&Ray::new(p, d)); h.is_hit() && h.t < 1.5 && { let m = s.material(h.inst, h.prim); s.surface(&h).ng.dot(d) > 0.0 && m.glass.is_none() && m.flags & (flag::TWO_SIDED | flag::FOLIAGE) == 0 } };
         let around = [vec3(1.0, 0.1, 0.0), vec3(-1.0, 0.1, 0.0), vec3(0.0, 0.1, 1.0), vec3(0.0, 0.1, -1.0)];
         // a second try a little to the side: the first may meet a lamp or a pipe
-        [Vec3::ZERO, vec3(0.17, 0.0, 0.11)].iter().any(|o| { let q = |d: Vec3| { let h = s.closest(&Ray::new(p + *o, d)); h.is_hit() && h.t < 6.5 && s.lightmap_uv(h.inst, h.prim, s.surface(&h).bary).is_some() }; own(Vec3::NEG_Y) && q(Vec3::Y) }) && around.iter().filter(|d| solid(d.normalize())).count() < 2
+        [Vec3::ZERO, vec3(0.17, 0.0, 0.11)].iter().any(|o| { let q = |d: Vec3| { let h = s.closest(&Ray::new(p + *o, d)); h.is_hit() && h.t < 6.5 && s.lightmap_uv(h.inst, h.prim, s.surface(&h).bary).is_some() }; own(Vec3::NEG_Y) && q(Vec3::Y) }) && around.iter().filter(|d| solid(d.normalize())).count() < 2 && !box_like(p)
     };
     let (w, o) = (st.world(), options(6));
     let probes: Vec<Option<Vec<f32>>> = par::map(n, |i| {
@@ -728,9 +896,10 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
             return None;
         }
         // irradiance on the six sides of a small cube
+        let side = |k: usize| { let mut d = Vec3::ZERO; d[k / 2] = if k % 2 == 0 { 1.0 } else { -1.0 }; d };
+        let near = st.lamps.near(st, &(0..48).map(|i| (p, side(i % 6))).collect::<Vec<_>>(), i as u32);
         let e: [[f32; CHANNELS]; 6] = std::array::from_fn(|k| {
-            let mut d = Vec3::ZERO;
-            d[k / 2] = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let d = side(k);
             let mut g = Gather::new(st, sun, Some(cache), outside);
             for q in 0..spp {
                 let mut s = Sampler::sequence((i * 6 + k) as u32, q, 77);
@@ -738,26 +907,33 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
                 w.irradiance(p, d, 0.0, &mut s, &o, &mut g);
                 g.end();
             }
-            g.sum.map(|v| v / spp as f32)
+            let mut e = g.sum.map(|v| v / spp as f32);
+            for q in 0..4 {
+                let mut s = Sampler::sequence((i * 6 + k) as u32, q, 78);
+                let l = st.lamps.light(st, &near, p, d, 16, &mut s, &mut g.scratch);
+                e[LAMP..AO].iter_mut().zip(l.iter().flat_map(|e| e.to_array())).for_each(|(o, e)| *o += 0.25 * e);
+            }
+            e
         });
         // constant and linear part of the irradiance as a function of the direction; world axes (x, y up, z) -> B (x, -z, y)
-        Some((0..15).flat_map(|c| { let (sum, ax) = ((0..6).map(|k| e[k][c]).sum::<f32>() / 6.0, |k: usize| 0.5 * (e[2 * k][c] - e[2 * k + 1][c])); [sum, ax(0), -ax(2), ax(1)] }).collect())
+        Some((0..CHANNELS).filter(|&c| c != AO).flat_map(|c| { let (sum, ax) = ((0..6).map(|k| e[k][c]).sum::<f32>() / 6.0, |k: usize| 0.5 * (e[2 * k][c] - e[2 * k + 1][c])); [sum, ax(0), -ax(2), ax(1)] }).collect())
     });
     let known = probes.iter().filter(|p| p.is_some()).count();
     eprintln!("  {known} of {n} probes are inside");
     if known == 0 {
         return Err("no probe inside the storey".into());
     }
-    let mut out = vec![0f32; n * 60];
+    const L: usize = PROBE * 4;
+    let mut out = vec![0f32; n * L];
     let mut ok: Vec<bool> = probes.iter().map(|p| p.is_some()).collect();
-    probes.iter().enumerate().filter_map(|(i, p)| p.as_ref().map(|p| (i, p))).for_each(|(i, p)| out[i * 60..(i + 1) * 60].copy_from_slice(p));
+    probes.iter().enumerate().filter_map(|(i, p)| p.as_ref().map(|p| (i, p))).for_each(|(i, p)| out[i * L..(i + 1) * L].copy_from_slice(p));
     // outwards from the known probes; neighbours at the same height first, they are in the same room more often
     while ok.iter().any(|k| !k) {
         let new: Vec<(usize, Vec<f32>)> = (0..n)
             .filter(|&i| !ok[i])
             .filter_map(|i| {
                 let (x, y, h) = ((i % nx) as isize, (i / nx % ny) as isize, (i / (nx * ny)) as isize);
-                let (mut s, mut w) = (vec![0f32; 60], 0f32);
+                let (mut s, mut w) = (vec![0f32; L], 0f32);
                 for dh in -1..=1isize {
                     for dy in -1..=1isize {
                         for dx in -1..=1isize {
@@ -768,7 +944,7 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
                             let j = (qh as usize * ny + qy as usize) * nx + qx as usize;
                             if ok[j] {
                                 let f = [1.0, 0.5, 0.35][(dx.abs() + dy.abs()).max(1) as usize - 1] * if dh == 0 { 1.0 } else { 0.4 };
-                                s.iter_mut().zip(&out[j * 60..]).for_each(|(a, b)| *a += b * f);
+                                s.iter_mut().zip(&out[j * L..]).for_each(|(a, b)| *a += b * f);
                                 w += f;
                             }
                         }
@@ -778,11 +954,77 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
             })
             .collect();
         for (i, v) in new {
-            out[i * 60..(i + 1) * 60].copy_from_slice(&v);
+            out[i * L..(i + 1) * L].copy_from_slice(&v);
             ok[i] = true;
         }
     }
     Ok(out)
+}
+
+/// `rt-bake check`: random texels of every room, traced without any stored light and with many samples, against the finished files
+pub fn check(args: &Args) -> Result<(), String> {
+    threads(args)?;
+    let (mut a, variant, k) = load(args)?;
+    let size = a.size >> k;
+    let maps = Baked::load(Path::new(args.text("out").ok_or("--out folder of the files")?), &a.level, &variant, "high")?;
+    let st = Stage::new(&a, &variant, args.text("geo").map(Path::new))?;
+    hide_buried(&mut a, &st.scene);
+    let nothing = Map { size: 1, ch: 7, px: vec![0.0; 7], ok: vec![false] };
+    let outside = Outside { lo: Vec3::ZERO, hi: Vec3::ZERO, cells: HashMap::new(), points: vec![], e: vec![] };
+    let (each, spp): (usize, u32) = (args.or("texels", 24)?, args.or("spp", 1024)?);
+    let mut rooms: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for i in 0..size * size {
+        if a.cells(i % size, i / size, k) >= 8 << (2 * k) {
+            rooms.entry(a.charts[a.chart_of_block(i % size, i / size, k).unwrap() as usize].room.clone()).or_default().push(i);
+        }
+    }
+    let only: Vec<&str> = args.text("rooms").map_or(vec![], |r| r.split(',').collect());
+    let list: Vec<(String, usize)> = rooms.iter().filter(|r| if only.is_empty() { r.1.len() > 400 } else { only.contains(&r.0.as_str()) }).flat_map(|(r, t)| (0..each).map(move |q| (r.clone(), t[(((q as f64 + 0.5) * 0.618_033_988_749).fract() * t.len() as f64) as usize]))).collect();
+    let o = Options { max_bounces: 16, direct_lamps: true, ..options(16) };
+    let lamp = main_lamps(&mut Project::new(status_dir(), "data/materials.json")?.builder.materials);
+    struct Row {
+        room: String,
+        texel: usize,
+        want: [f32; 15],
+        noise: [f32; 15],
+        is: [f32; 16],
+    }
+    let rows: Vec<Row> = par::map(list.len(), |q| {
+        let (room, i) = &list[q];
+        let mut g = Gather::new(&st, &nothing, None, &outside);
+        g.direct_lamps = true;
+        let e = gather(&a, &st, i % size, i / size, k, spp, 4242, &o, None, &mut g).unwrap();
+        let e = e.map(|e| std::array::from_fn::<f32, 15, _>(|c| if c < LAMP { e[c] } else { (0..3).map(|g| e[c + 3 * g] * lamp[g][c - LAMP]).sum() }));
+        Row { room: room.clone(), texel: *i, want: std::array::from_fn(|c| 0.5 * (e[0][c] + e[1][c])), noise: std::array::from_fn(|c| 0.5 * (e[0][c] - e[1][c])), is: maps.read(vec2((i % size) as f32 + 0.5, (i / size) as f32 + 0.5) / size as f32) }
+    });
+    let name = ["sky +x", "sky +y", "sky -x", "sky -y", "zenith", "sun 6:40", "sun 8:00", "sun 10:00", "sun 12:40", "sun 15:00", "sun 17:00", "sun 18:40", "lamp r", "lamp g", "lamp b"];
+    println!("{}{variant}: {} texels, {spp} samples each: sum of the map / sum of the reference, mean deviation of a texel (that of the reference itself)", a.level, rows.len());
+    for c in 0..15 {
+        let (mut m, mut r, mut d, mut n) = (0f64, 0f64, 0f64, 0f64);
+        for q in &rows {
+            (m, r) = (m + q.is[c] as f64, r + q.want[c] as f64);
+            (d, n) = (d + (q.is[c] - q.want[c]).abs() as f64, n + q.noise[c].abs() as f64);
+        }
+        println!("  {:10} {:.3}   {:4.1} % ({:.1} %)", name[c], m / r.max(1e-12), 100.0 * d / r.max(1e-12), 100.0 * n / r.max(1e-12));
+    }
+    // the light of three moments per room
+    let moments = [(10.5, 0.0), (17.0, 0.0), (21.0, 1.0)].map(|(h, on)| (Moment::new(h), on));
+    println!("illuminance of the map / of the reference by room at 10:30, 17:00 (daylight only), 21:00 with lamps; mean illuminance of the reference in lux");
+    let light = |c: &[f32], m: &(Moment, f32)| 1000.0 * (luminance(m.0.day(c)) + m.1 * luminance(vec3(c[12], c[13], c[14])));
+    for q in rows.chunks(each) {
+        let v = moments.each_ref().map(|m| { let (x, y) = q.iter().fold((0.0, 0.0), |s, r| (s.0 + light(&r.is, m), s.1 + light(&r.want, m))); (x / y.max(1e-9), y / each as f32) });
+        println!("  {:16} {:.3} {:.3} {:.3}    {:6.0} {:6.0} {:6.0}", q[0].room, v[0].0, v[1].0, v[2].0, v[0].1, v[1].1, v[2].1);
+    }
+    if args.flag("list") {
+        let mut worst: Vec<(f32, &Row, usize)> = rows.iter().flat_map(|r| (0..3).map(move |m| (m, r))).map(|(m, r)| ((light(&r.is, &moments[m]) / light(&r.want, &moments[m]).max(1.0)).max(1e-3).ln(), r, m)).collect();
+        worst.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        for (d, r, m) in worst.iter().take(25) {
+            let (x, y) = (r.texel % size, r.texel / size);
+            let f = (0..1usize << (2 * k)).find_map(|q| a.face_at((x << k) + (q & ((1 << k) - 1)), (y << k) + (q >> k)));
+            println!("  texel {x} {y} ({}, {}): {:.2} x at {} ({:.0} lx), B {:?}", r.room, a.charts[a.chart_of_block(x, y, k).unwrap() as usize].kind, d.exp(), ["10:30", "17:00", "21:00"][*m], light(&r.want, &moments[*m]), f.map(|f| world_to_b(f.o + f.u * (x << k) as f32 + f.v * (y << k) as f32)));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

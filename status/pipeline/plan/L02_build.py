@@ -13,10 +13,11 @@ What it does with the measured numbers
   fixed      kitchen counters (0.65) stand with the back at the wall, reception desks (0.90) with the middle on the drawn middle (moved only out of walls)
   ends       a strip loses at its end what the real footprint of a neighbour takes
   monitors   one per black laptop symbol, on the desk that carries the symbol, in front of the chair of that desk, clear of columns
-  chairs     at the drawn place; D.NUDGE holds the few centimetres that keep the real models clear of pedestals, panels and each other
+  chairs     at the drawn place; D.NUDGE holds the few centimetres (for seven chairs also a scale) that keep the real models clear of drawers, cable
+             trays, table frames and each other
   zones      closed rooms from the partitions, parts of the open space from L02_data
 Keys beyond the contract: "drawn" = box on the page where the placement differs by more than 1 cm, "around" = column that stands in the piece (as drawn),
-"run" = units of one strip, "sink" = drawn centre of the sink.
+"run" = units of one strip, "sink" = drawn centre of the sink, "s" = scale of the model, "dia" = drawn diameter of a round table, "note".
 Other layouts (open, exec, ...) that already stand in data/layouts/L02.json are kept."""
 import json, math, sys
 from pathlib import Path
@@ -423,7 +424,7 @@ class Office:
         q = r3(s.clear(id, p, rot))
         d = (0, 0) if RAW else D.NUDGE.get(s.no, {}).get(tuple(q), (0, 0))
         q, drawn = r3((q[0] + d[0], q[1] + d[1])), drawn or p
-        return s.put(id, q, rot, **({"drawn": {"p": r3(drawn)}} if math.dist(q, drawn) > .01 else {}))
+        return s.put(id, q, rot, **({"s": d[2]} if len(d) > 2 else {}), **({"drawn": {"p": r3(drawn)}} if math.dist(q, drawn) > .01 else {}))
 
     def clear(s, id, p, rot):
         """the chair models are 1-3 cm larger than the drawn symbols: move one that touches a wall just clear of it"""

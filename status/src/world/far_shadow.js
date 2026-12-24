@@ -21,7 +21,7 @@ const SOLID = [`${HEAD} in vec3 position; void main() { gl_Position = sunClip(po
 const TREE = [`${HEAD} in vec3 position; in vec4 aT, aA; out vec2 vUV;
 void main() { // the card stands square to the sun, as high and wide as the crown looks from there
   vec3 p = vec3(aT.x, aT.z, -aT.y), r = normalize(vec3(uSun.z, 0., -uSun.x)), u = cross(uSun, r); float R = aA.x * 12. * 1.04, c = length(uSun.xz), h = sqrt(aT.w * c * aT.w * c + 4. * R * R * uSun.y * uSun.y); vec2 k = position.xy;
-  float s = floor(aA.y * 255. + .5), v = aA.w > .5 ? 1. : 0., fl = fract(aA.w * 7.3) > .5 ? 1. : -1.; vUV = vec2((s * 2. + v + .5 + k.x * fl * .5) / 16., .5 + k.y * .5); gl_Position = sunClip(p + vec3(0., aT.w * .52, 0.) + r * (k.x * R) + u * ((k.y - .5) * h)); }`,
+  float s = floor(aA.y * 255. + .5), v = aA.w > .5 ? 1. : 0., fl = fract(aA.w * 7.3) > .5 ? 1. : -1.; vUV = vec2((s * 2. + v + .5 + k.x * fl * .49) / 16., (fract(aA.w * 3.17) > .5 ? .5 : 0.) + .003 + k.y * .494); gl_Position = sunClip(p + vec3(0., aT.w * .52, 0.) + r * (k.x * R) + u * ((k.y - .5) * h)); }`,
 `precision highp float; uniform sampler2D uCardA; in vec2 vUV; out vec4 o; void main() { if (texture(uCardA, vUV).a < .42) discard; o = vec4(1.); }`];
 
 export function createFarShadow(renderer, { size = 3072, half = 1700, centre = [35, -14], cards }) {

@@ -36,10 +36,11 @@ void main() {
   vec3 sum = vec3(0.), m1 = vec3(0.), m2 = vec3(0.), ms = vec3(0.), mn = vec3(1e9), mx = vec3(-1e9); float W = 0., near = 0., back = 1e9, dyn = 0., wm = 0., ws = 1e-5, resp = 1., glare = 0.;
   float iz = texelFetch(uSceneDepth, clamp(c0, ivec2(0), lim), 0).r * uZ.z + uZ.w; // 1 / distance of the centre sample; near: of the closest neighbour, back: of the farthest
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    ivec2 p = clamp(c0 + ivec2(x, y), ivec2(0), lim); vec4 v = texelFetch(uCur, p, 0); vec3 l = safe(v.rgb), c = enc(l); vec2 d = (vec2(p) + .5 - s) * uPar.w; float k = exp(-uTune.w * dot(d, d)); sum += c * k; W += k; glare += k * scatterOf(l) * luma(l);
+    ivec2 p = clamp(c0 + ivec2(x, y), ivec2(0), lim); vec4 v = texelFetch(uCur, p, 0); vec3 l = safe(v.rgb), c = enc(l); vec2 d = (vec2(p) + .5 - s) * uPar.w; float k = exp(-uTune.w * dot(d, d)); sum += c * k; W += k; glare += k * glareOf(l);
     float g = (x == 0 || y == 0) ? (x == 0 && y == 0 ? 1.5 : 1.) : .6; m1 += c * g; m2 += c * c * g; wm += g; mn = min(mn, c); mx = max(mx, c); resp = min(resp, v.a);
     float q = texelFetch(uSceneDepth, p, 0).r * uZ.z + uZ.w; if (q > near) { near = q; bp = p; } back = min(back, q); g *= step(abs(q - iz), .1 * iz); ms += c * g; ws += g; dyn = max(dyn, texelFetch(uSceneNormal, p, 0).a);
   }
+  dyn = max(dyn, saturate(4. - 4. * texture(uAOTex, (vec2(clamp(c0, ivec2(0), lim)) + .5) * uIn.zw).g)); // shadow of a moving car: it must not stay on the road
   vec3 cur = sum / max(W, 1e-5); glare /= max(W, 1e-5); m1 /= wm; vec3 sd = sqrt(max(m2 / wm - m1 * m1, 0.)); float still = min(uPar.x, 1.), zd = texelFetch(uSceneDepth, bp, 0).r;
   // motion of the closest surface around this pixel, or of the mirror image it shows
   vec2 uvb = (vec2(bp) + .5) * uIn.zw; vec3 ray = worldFromDepth(uvb, zd) - uCamPos; vec4 pa = uPrevViewProj * vec4(ray, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pc = pa + pb; float va = texelFetch(uCur, bp, 0).a, age = 0.; vec4 pm = va > 1. ? pa * ((va - 1.) / length(ray)) + pb : pc; vec2 n0 = pm.xy / pm.w * .5 + .5, mv = n0 - (uvb - uJitter * uIn.zw), h = vUv + mv;
@@ -73,8 +74,8 @@ void main() {
 }`;
 
 export function createTAA(gfx) {
-  const V4 = () => ({ value: new THREE.Vector4() }), m = gfx.material('taa', FRAG, { uCur: { value: null }, uHist: { value: null }, uHist2: { value: null }, uIn: V4(), uOut: V4(), uPar: V4(), uTune: { value: new THREE.Vector4(.25, 1.1, 1.2, 2.5) }, uHis: { value: new THREE.Vector4(-.65, .05, .4, 1.) }, uScatter: gfx.bloomScatter });
-  const plain = gfx.material('taa-off', `${COMMON} ${SCATTER} uniform sampler2D uCur; in vec2 vUv; layout(location=0) out vec4 o; layout(location=1) out vec4 o2; void main() { vec3 c = max(textureLod(uCur, vUv, 0.).rgb, vec3(0.)); o = vec4(c, 1.); o2 = vec4(0., scatterOf(c) * luma(c), 0., 0.); }`, { uCur: { value: null }, uScatter: gfx.bloomScatter });
+  const V4 = () => ({ value: new THREE.Vector4() }), m = gfx.material('taa', FRAG, { uCur: { value: null }, uHist: { value: null }, uHist2: { value: null }, uIn: V4(), uOut: V4(), uPar: V4(), uTune: { value: new THREE.Vector4(.25, 1.1, 1.2, 2.5) }, uHis: { value: new THREE.Vector4(-.65, .05, .4, 1.) }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
+  const plain = gfx.material('taa-off', `${COMMON} ${SCATTER} uniform sampler2D uCur; in vec2 vUv; layout(location=0) out vec4 o; layout(location=1) out vec4 o2; void main() { vec3 c = max(textureLod(uCur, vUv, 0.).rgb, vec3(0.)); o = vec4(c, 1.); o2 = vec4(0., glareOf(c), 0., 0.); }`, { uCur: { value: null }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
   let T, a = null, b = null, phases = 8; const on = gfx.ctx.params?.get('taa') !== '0';
   const make = (w, h, i) => gfx.target(w, h, { count: 2, name: 'history' + i });
   const self = {

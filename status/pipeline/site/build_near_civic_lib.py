@@ -337,7 +337,7 @@ def tidy(kit):
 # ---------------------------------------------------------------- single things
 def flag_pole(p, x, y, z, h, cloth=None, r=.035, size=(1.5, 1.0), wind=-35.0, key="", base=None, national=False):
     """tapered steel pole with ball, halyard and a hanging-flying cloth (folded sheet, both sides drawn)"""
-    p.cyl((x, y), r, z, z + h * .55, "alu_white", seg=8); p.cyl((x, y), r * .8, z + h * .55, z + h, "alu_white", seg=8, top="alu_white"); p.cyl((x, y), r * 1.5, z + h, z + h + .07, "alu_silver", seg=8, top="alu_silver", bottom="alu_silver", r1=r * .9)
+    p.cyl((x, y), r, z - .35, z + h * .55, "alu_white", seg=8); p.cyl((x, y), r * .8, z + h * .55, z + h, "alu_white", seg=8, top="alu_white"); p.cyl((x, y), r * 1.5, z + h, z + h + .07, "alu_silver", seg=8, top="alu_silver", bottom="alu_silver", r1=r * .9)
     if base is None: p.box((x, y, z - .02), (.2, .2, .05), "steel_galv")
     if not cloth: return
     R = rng(key, x); w, H = size; n, m = 7, 3; a = math.radians(wind + R.uniform(-12, 12)); u = np.array([math.cos(a), math.sin(a)]); v = np.array([-u[1], u[0]]); ph = R.uniform(0, 6); top = z + h - .1; droop = R.uniform(.25, .5)

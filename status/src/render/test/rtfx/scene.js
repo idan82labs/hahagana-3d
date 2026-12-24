@@ -3,9 +3,11 @@ import * as THREE from 'three';
 import { Builder, root } from '../mat/scenes.js';
 export const VIEWS = {
   street: [[30, -30, .55], [30.5, 0, 1.1], 46], low: [[24, -22, -.45], [31, -2, 1.2], 50], kerb: [[22, -17.5, .1], [27, -9, -.6], 48], car: [[17.4, -24.6, .3], [20.8, -19.4, -.5], 48], above: [[30, -34, 7], [30, -8, -1], 44],
-  hall: [[27, 9.6, 25.7], [36, 1.2, 24.6], 58], floor: [[31, 7, 24.9], [34, .6, 24.25], 50], mullions: [[34, 5.2, 24.75], [34, .2, 24.1], 46], desks: [[38.5, 8.6, 25.6], [42.4, 4.4, 24.5], 50], lift: [[30.2, 6.2, 25.6], [27.6, 10.9, 25.3], 50],
+  // level 5, floor at z = 22.1
+  hall: [[27, 9.6, 23.9], [36, 1.2, 22.8], 58], floor: [[31, 7, 23.1], [34, .6, 22.45], 50], mullions: [[34, 5.2, 22.95], [34, .2, 22.3], 46], desks: [[38.5, 8.6, 23.8], [42.4, 4.4, 22.7], 50], lift: [[30.2, 6.2, 23.8], [27.6, 10.9, 23.5], 50],
 };
-const Z5 = 23.9;
+/** ?film=1: the wet street as one closed, even film of water. For comparisons with the path tracer, which knows no puddles */
+export const FILM = { asphalt: { coat: .9, coatRough: .06, flags: ['stochastic'] }, paver_plaza: { coat: .6, coatRough: .12, flags: [] }, paver_grey: { coat: .6, coatRough: .12, flags: [] } };
 /** a plain car, s = 1: drives towards +x */
 function car(b, x, y, s, paint) {
   const z = -1.05, blob = (id, cx, cz, rx, ry, rz) => { const g = new THREE.SphereGeometry(1, 48, 24), P = g.attributes.position, N = g.attributes.normal; for (let i = 0; i < P.count; i++) { const v = [P.getX(i), P.getY(i), P.getZ(i)].map(q => Math.sign(q) * Math.abs(q) ** .45), n = [Math.sign(v[0]) * Math.abs(v[0]) ** 3.4 / rx, Math.sign(v[1]) * Math.abs(v[1]) ** 3.4 / rz, Math.sign(v[2]) * Math.abs(v[2]) ** 3.4 / ry], l = Math.hypot(...n) || 1; P.setXYZ(i, v[0] * rx, v[1] * rz, v[2] * ry); N.setXYZ(i, n[0] / l, n[1] / l, n[2] / l); } b.geometry(id, g, [x + cx * s, y, z + cz]); };
@@ -37,4 +39,3 @@ export function hall(ctx) {
   const at = (asset, items) => ctx.instancer?.add({ asset, items, level: 5 }); at('desk_bench', [[42, 3, 0, 0], [42, 5.2, 0, 180]]); at('chair_task', [[41.6, 2.1, 0, 20], [42.7, 6.1, 0, 170], [44, 2.2, 0, -30]]); at('lobby_armchair', [[34, 8.6, 0, 200]]); at('coffee_table_organic', [[33.2, 7.4, 0, 0]]); at('plant_ficus', [[30.6, 9.8, 0, 0]]);
   return [root(f.node(), w.node(), c.node(), l.node(), gl.node(), fr.node())];
 }
-export { Z5 };

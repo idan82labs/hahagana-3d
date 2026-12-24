@@ -99,7 +99,7 @@ def meet(C, r, items):
     if op:
         n = max(2, round(L / 1.9)); any(i["id"].startswith(("lamp", "chandelier")) for i in items) or [hang(C, "lamp_globe_s", o + u * (j - (n - 1) / 2) * min(1.5, L / n), rot, ref=r.id) for j in range(n)]
     S = Polygon() if op else [box_at(o + np.array([-u[1], u[0]]) * k * D * .22, u, -L / 2 + .5, L / 2 - .5, -.03, .03).intersection(area.buffer(-.3)) for k in (-1, 1)]; S = unary_union(S); op or C.board(area, low, holes=S if not S.is_empty else None, lip=.05)
-    if not S.is_empty: C.glow("lamp_common", S, low + .012)
+    if not S.is_empty: C.glow("bld_line_room", S, low + .012)
     if not op: down(C.ceil, "bld_ceiling_dark", area, low + .30); down(C.ceil, "bld_ceiling_dark", area.buffer(.02, join_style=2), low + .304, up=True); C.cover(area, low)
     s = A.CAT.get("table_meeting", {}).get("size", (3.2, 1.2, .75))
     if any(not i["id"].startswith(("lamp", "chandelier")) for i in items): return

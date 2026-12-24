@@ -1,5 +1,5 @@
 // Helpers of the vehicle generators: bounding volume hierarchy, ambient occlusion per vertex, and a small software renderer for checking models.
-// Built on first use by native.py (cc -O3 -shared). Frame: metres, z up.
+// Built on first use by veh_kit.native() (cc -O2 -shared). Frame: metres, z up.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -117,3 +117,44 @@ void render(const float *P, const float *N, const float *C, const int *I, const 
       for (int X = 0; X < W * 3; X++) { float v = acc[X] / (ss * ss); v = mode_ == 1 ? v : v <= .0031308f ? v * 12.92f : 1.055f * powf(v, 1 / 2.4f) - .055f; out[Y * W * 3 + X] = (unsigned char)(clampf(v, 0, 1) * 255 + .5f); } } }
   free(F); free(acc); free(S); free(sm); free(ga);
 }
+
+// ------------------------------------------------------------------ car bodies: blended profile surfaces (meaning of the curves: veh_car.py)
+typedef struct { double x0, dx; int n, _; const double *y; } Tab; // equally spaced samples, straight on beyond the ends
+static inline double tab(const Tab *t, double x) {
+  double u = (x - t->x0) / t->dx; int n = t->n; if (n == 1) return t->y[0]; if (u <= 0) return t->y[0] + u * (t->y[1] - t->y[0]); if (u >= n - 1) return t->y[n - 1] + (u - n + 1) * (t->y[n - 1] - t->y[n - 2]);
+  int i = (int)u; double f = u - i, a = t->y[i], b = t->y[i + 1], m0 = i ? (b - t->y[i - 1]) * .5 : b - a, m1 = i < n - 2 ? (t->y[i + 2] - a) * .5 : b - a, g = 1 - f; return g * g * (1 + 2 * f) * a + f * f * (3 - 2 * f) * b + f * g * (g * m0 - f * m1);
+}
+static inline double slopek(const Tab *t, double x, double k) { double h = .004; double s = k * (tab(t, x + h) - tab(t, x - h)) / (2 * h); return 1 / sqrt(1 + s * s); }
+static inline double slope(const Tab *t, double x) { return slopek(t, x, 1); }
+static inline double stp(double a, double b, double x) { double t = (x - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
+#define PW 2.35
+static inline double smx(double a, double b, double r) { double u = r + a, v = r + b, m = a > b ? a : b; u = u > 0 ? u : 0; v = v > 0 ? v : 0; if (m > -r) m = -r; if (u <= 0) return m + v; if (v <= 0) return m + u; double h = u > v ? u : v, l = u > v ? v : u; if (l < 1e-6 * h) return m + h; return m + h * pow(1 + pow(l / h, PW), 1 / PW); }
+enum { TOP, ROOF, NOSE, TAIL, PLAN, SECT, GH, GHP, BOWF, BOWR, BOWG, RT, RG, RU, ZB, RISE, CR, CRR, KW, GATE, BZF, BZR, NTAB };
+typedef struct { double y0, y1, fade, s, k, da, dc, db, ea, ek, eb, on; Tab line; } Feat; // on: 0 = flank (line z(y)), 1 = front, 2 = rear (line z(x))
+typedef struct { double on, a0, a1, z0, z1, d, e, ez; } Pad;                       // raised (d > 0) or sunk rectangle
+typedef struct { double h, w, y0, y1; Tab x; } Bulge;
+typedef struct { Tab t[NTAB]; double yf, yr, R, arc, fl[3], rf, rr, rb, rgate; int gate, nf, nb, np; const Feat *f; const Bulge *b; const Pad *p; } Body;
+static double softp(double x, double k) { double q = x / k; return q > 30 ? x : q < -30 ? 0 : k * log1p(exp(q)); }
+static double bodyF(const Body *B, double x, double y, double z) {
+  const Tab *T = B->t; x = fabs(x); double x2 = x * x, zr = z - tab(T + RISE, y), X = tab(T + PLAN, y) - tab(T + SECT, zr);
+  double qo[3] = {0, 0, 0};                                         // how far flank, front and rear stand out
+  for (int i = 0; i < B->nf; i++) { const Feat *f = B->f + i; double c = f->on > .5 ? x : y; if (c < f->y0 || c > f->y1) continue; double q = z - tab(&f->line, c), e = 0, w = stp(f->y0, f->y0 + f->fade, c) * (1 - stp(f->y1 - f->fade, f->y1, c)); if (f->s != 0) e -= f->s * softp(q, f->k); if (f->da != 0) { double u = (q - f->dc) / f->db; e -= f->da * exp(-u * u); } if (f->ea != 0) e += f->ea / (1 + exp(-q / f->ek)) * exp(-(q > 0 ? q : 0) / f->eb); qo[(int)(f->on + .5)] += w * e; }
+  for (int i = 0; i < B->np; i++) { const Pad *p = B->p + i; double c = p->on > .5 ? x : y; if (c < p->a0 - p->e || c > p->a1 + p->e || z < p->z0 - p->ez || z > p->z1 + p->ez) continue; qo[(int)(p->on + .5)] += p->d * stp(p->a0 - p->e, p->a0 + p->e, c) * (1 - stp(p->a1 - p->e, p->a1 + p->e, c)) * stp(p->z0 - p->ez, p->z0 + p->ez, z) * (1 - stp(p->z1 - p->ez, p->z1 + p->ez, z)); }
+  X += qo[0];
+  for (int i = 0; i < 2; i++) { double dy = y - (i ? B->yr : B->yf), dz = z - B->R, d = sqrt(dy * dy + dz * dz) - B->arc; if (d > .3 || d < -.12) continue; double e = (d - .01 > 0 ? d - .01 : 0) / B->fl[1]; X += B->fl[0] * exp(-e * e) * stp(-.10, -.02, d + .02) * (1 - stp(0, .25, dz - B->arc)); }
+  double a = (x - X) * .97, kf = tab(T + BZF, z), kr = tab(T + BZR, z), f = (y - tab(T + NOSE, z) + tab(T + BOWF, x) * kf - qo[1]) * slopek(T + BOWF, x, kf), r = (tab(T + TAIL, z) + tab(T + BOWR, x) * kr - qo[2] - y) * slopek(T + BOWR, x, kr), t = z - tab(T + TOP, y) + tab(T + CR, y) * x2;
+  for (int i = 0; i < B->nb; i++) { const Bulge *b = B->b + i; t -= b->h * stp(-b->w, b->w, x - tab(&b->x, y)) * stp(b->y0 - .15, b->y0 + .15, y); }
+  t *= slope(T + TOP, y); double low = smx(smx(smx(a, f, B->rf), r, B->rr), t, tab(T + RT, y)); low = smx(low, tab(T + ZB, y) - z, B->rb);
+  double Y = y + x2 * tab(T + KW, y), g = (z - tab(T + ROOF, Y) + tab(T + CRR, y) * x2) * slope(T + ROOF, Y), u = smx((x - tab(T + GH, z) - tab(T + GHP, y)) * .95, g, tab(T + RG, y)); if (B->gate) u = smx(u, (tab(T + GATE, z) + tab(T + BOWG, x) - y) * slope(T + BOWG, x), B->rgate);
+  double v = tab(T + TOP, y) - .2 - z; if (v > u) u = v; // the cabin ends below the waist
+  return -smx(-low, -u, tab(T + RU, y));
+}
+/** first way out (sign 1) or in (sign -1) along rays o + d s, s <= L */
+void body_solve(const Body *B, const double *o, const double *d, int n, double L, double sign, double *out) {
+  for (int i = 0; i < n; i++) { const double *p = o + i * 3, *q = d + i * 3; double a = 0, b = L, fa = sign * bodyF(B, p[0], p[1], p[2]), fb = 1; int N = 26; for (int k = 1; k <= N; k++) { double s = L * k / N, f = sign * bodyF(B, p[0] + q[0] * s, p[1] + q[1] * s, p[2] + q[2] * s); b = s; fb = f; if (f > 0) break; a = s; fa = f; }
+    if (fb > 0 && fa <= 0) for (int k = 0; k < 40 && b - a > 1e-8; k++) { double w = k % 3 == 2 ? .5 : fa / (fa - fb); w = w < .01 ? .01 : w > .99 ? .99 : w; double m = a + (b - a) * w, f = sign * bodyF(B, p[0] + q[0] * m, p[1] + q[1] * m, p[2] + q[2] * m); if (f > 0) { b = m; fb = f; } else { a = m; fa = f; } }
+    double s = (a + b) / 2; for (int c = 0; c < 3; c++) out[i * 3 + c] = p[c] + q[c] * s; }
+}
+void body_normal(const Body *B, const double *P, int n, double h, double *out) { for (int i = 0; i < n; i++) { const double *p = P + i * 3; double g[3], l = 0; for (int c = 0; c < 3; c++) { double a[3] = {p[0], p[1], p[2]}, b[3] = {p[0], p[1], p[2]}; a[c] += h; b[c] -= h; g[c] = bodyF(B, a[0], a[1], a[2]) - bodyF(B, b[0], b[1], b[2]); l += g[c] * g[c]; } l = sqrt(l) + 1e-30; for (int c = 0; c < 3; c++) out[i * 3 + c] = g[c] / l; } }
+void body_value(const Body *B, const double *P, int n, double *out) { for (int i = 0; i < n; i++) out[i] = bodyF(B, P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); }
+int body_size(void) { return sizeof(Body); }

@@ -6,37 +6,65 @@ Curves of a spec (metres; y forward from the middle between the axles, z up from
   nose  [(z, y)]  front in the middle                                        tail [(z, y)]  rear in the middle;  gate [(z, y)] steep rear end of the cabin (hatchbacks, vans)
   plan  [(y, x)]  half width at the widest height                            sect [(z, d)]  how far the flank stands back from it
   gh    [(z, x)]  half width of the cabin by height, ghp [(y, dx)] along y    bowf, bowr [(x, dy)]  how front and rear curve back towards the corners
+  bowfz, bowrz [(z, factor)]  the same bend stronger or weaker by height
+  feat  creases  dict(on="s" | "f" | "r", line=[(y or x, z)], y0, y1, fade, s = slope above, dent = (depth, height, width), edge = (step, softness, reach));  pads  raised or sunk rectangles dict(on, a, z, d, e)
   dlo   [(y, z)]  outline of the side windows                                 lid [(x, y)]  outline of bonnet .. boot lid seen from above (ridge = follow the pillars between ya and yb)
 """
 from veh_parts import *
 
 
+TABS = "top roof nose tail plan sect gh ghp bowf bowr bowg rt rg ru zb rise cr crr kw gate bzf bzr".split()
+_d, _i = ctypes.c_double, ctypes.c_int
+class Feat(ctypes.Structure): _fields_ = [(n, _d) for n in "y0 y1 fade s k da dc db ea ek eb on".split()] + [("line", Tab)]
+class Bulge(ctypes.Structure): _fields_ = [("h", _d), ("w", _d), ("y0", _d), ("y1", _d), ("x", Tab)]
+class Pad(ctypes.Structure): _fields_ = [(n, _d) for n in "on a0 a1 z0 z1 d e ez".split()]
+class BodyC(ctypes.Structure): _fields_ = [("t", Tab * len(TABS)), ("yf", _d), ("yr", _d), ("R", _d), ("arc", _d), ("fl", _d * 3), ("rf", _d), ("rr", _d), ("rb", _d), ("rgate", _d), ("gate", _i), ("nf", _i), ("nb", _i), ("np", _i), ("f", ctypes.POINTER(Feat)), ("b", ctypes.POINTER(Bulge)), ("p", ctypes.POINTER(Pad))]
+
+
+polys_l = lambda g: list(g.geoms) if hasattr(g, "geoms") else [g]
+
+
+class Surface:
+    """the blended profile surface; evaluated in vehk.c (bodyF)"""
+    def __init__(s, c):
+        sp, B = c.sp, BodyC(); s.keep = [c]
+        for i, n in enumerate(TABS): B.t[i] = (getattr(c, n) or c.top).tab()
+        B.yf, B.yr, B.R, B.arc, B.rf, B.rr, B.rb, B.rgate = c.yf, c.yr, c.R, c.arc, sp.get("rf", .16), sp.get("rr", .14), sp.get("rb", .03), sp.get("rgate", .07); B.fl = (_d * 3)(*sp.get("flare", (.010, .06, .06))); B.gate = c.gate is not None
+        L = [curve(f["line"], .08) for f in sp.get("feat", [])]; F = (Feat * max(1, len(L)))(); X = [curve(np.stack(b["x"], 1), .05) for b in sp.get("bulge", [])]; G = (Bulge * max(1, len(X)))(); s.keep += [L, F, X, G]
+        for q, f, l in zip(F, sp.get("feat", []), L): q.y0, q.y1, q.fade, q.s, q.k, q.line = f["y0"], f["y1"], f.get("fade", .3), f.get("s", 0), f.get("k", .005), l.tab(); q.da, q.dc, q.db = f.get("dent", (0, 0, 1)); q.ea, q.ek, q.eb = f.get("edge", (0, 1, 1)); q.on = dict(s=0, f=1, r=2)[f.get("on", "s")]
+        for q, b, x in zip(G, sp.get("bulge", []), X): q.h, q.w, q.y0, q.y1, q.x = b["h"], b["w"], b["y0"], b["y1"], x.tab()
+        D = sp.get("pads", []); H = (Pad * max(1, len(D)))(*[Pad(dict(s=0, f=1, r=2)[d["on"]], *d["a"], *d["z"], d["d"], *(d["e"] if np.ndim(d.get("e", .01)) else (d.get("e", .01),) * 2)) for d in D]); s.keep.append(H); B.nf, B.nb, B.np, B.f, B.b, B.p = len(L), len(X), len(D), F, G, H; s.B = B; s.lib = native(); assert s.lib is not None and s.lib.body_size() == ctypes.sizeof(BodyC), "vehk.c and BodyC differ"
+    _p = staticmethod(lambda a: a.ctypes.data_as(ctypes.POINTER(_d)))
+    def solve(s, o, d, L, sign): o, d = np.ascontiguousarray(o, np.float64), np.ascontiguousarray(d, np.float64); out = np.empty_like(o); s.lib.body_solve(ctypes.byref(s.B), s._p(o), s._p(d), len(o), _d(L), _d(sign), s._p(out)); return out
+    def normal(s, P, h=4e-4): P = np.ascontiguousarray(P, np.float64).reshape(-1, 3); out = np.empty_like(P); s.lib.body_normal(ctypes.byref(s.B), s._p(P), len(P), _d(h), s._p(out)); return out
+
+
+def remap(sp, Y, Z, X=1.0, **new):
+    """another car from a specification: Y and Z = [(old, new)] stations along the length and the height, X = factor for the width; new = keys that replace the result"""
+    f = lambda T: (lambda v: float(np.interp(v, *zip(*sorted(T)))) if sorted(T)[0][0] <= v <= sorted(T)[-1][0] else float(v + (sorted(T)[0][1] - sorted(T)[0][0] if v < sorted(T)[0][0] else sorted(T)[-1][1] - sorted(T)[-1][0])))
+    y, z, x, o = f(Y), f(Z), lambda v: v * X, lambda v: v; two = lambda a, b: lambda L: [(a(p), b(q)) for p, q in L]; tag = lambda L: [(p[0], x(p[1])) if p[0] in "FR" else (p[0], y(p[1]), z(p[2])) if p[0] == "s" else (p[0], x(p[1]), z(p[2])) for p in L] if isinstance(L[0][0], str) else [(y(p), z(q)) for p, q in L]
+    def lamp(v):
+        v = dict(v); v["at"] = tag(v["at"])
+        if "bulbs" in v: v["bulbs"] = [(tag([b[0]])[0], *b[1:]) for b in v["bulbs"]]
+        for n in ("drl", "light"):
+            if n in v: v[n] = [dict(w, at=tag(w["at"])) for w in v[n]]
+        for n in ("white", "amber"):
+            if n in v: v[n] = [tag(w) for w in v[n]]
+        if "bars" in v: v["bars"] = [x(b) for b in v["bars"]]
+        return v
+    K = dict(top=two(y, z), roof=two(y, z), nose=two(z, y), tail=two(z, y), gate=two(z, y), plan=two(y, x), sect=two(z, o), gh=two(z, x), ghp=two(y, o), bowf=two(x, o), bowr=two(x, o), rise=two(y, o), rt=two(y, o), rg=two(y, o), ru=two(y, o), zb=two(y, z), crown=two(y, o), crownr=two(y, o), wrap=two(y, o),
+             feat=lambda L: [dict(q, line=two(y, z)(q["line"]), y0=y(q["y0"]), y1=y(q["y1"])) if q.get("on", "s") == "s" else dict(q, line=two(x, z)(q["line"]), y0=x(q["y0"]), y1=x(q["y1"])) for q in L], pads=lambda L: [dict(q, a=tuple(sorted(map(y if q["on"] == "s" else x, q["a"]))), z=tuple(map(z, q["z"]))) for q in L], bowfz=two(z, o), bowrz=two(z, o), bulge=lambda L: [dict(q, x=([y(v) for v in q["x"][0]], [x(v) for v in q["x"][1]]), y0=y(q["y0"]), y1=y(q["y1"])) for q in L], ridge=lambda t: (y(t[0]), y(t[1])), ridge_deg=lambda L: two(y, o)(L) if np.ndim(L) else L, lid_f=two(x, y), lid_r=two(x, y), hood_y=y, scuttle_y=y, wind_y=y, roof_y=y, deck_y=y, sunroof=lambda t: (y(t[0]), y(t[1]), x(t[2])),
+             dlo=two(y, z), posts=lambda L: [tuple(y(v) for v in p) for p in L], post_gap=lambda L: [(y(a), z(b), y(c), z(d)) for a, b, c, d in L], cuts=lambda L: [tag(c) for c in L], lamps=lambda D: {n: lamp(v) for n, v in D.items()}, open=lambda D: {n: lamp(v) for n, v in D.items()}, panes=lambda D: {n: lamp(v) for n, v in D.items()}, trim=lambda D: {n: lamp(v) if "at" in v else v for n, v in D.items()}, cab=lambda t: (y(t[0]), y(t[1]), z(t[2])), floor=z, dash=lambda t: (y(t[0]), z(t[1])),
+             seats=lambda d: dict(x=x(d["x"]), front=(y(d["front"][0]), z(d["front"][1])), rear=[(y(r[0]), z(r[1]), x(r[2]), *r[3:]) for r in d.get("rear", ())]), shelf=lambda t: (y(t[0]), y(t[1]), z(t[2])), mirror=lambda d: dict(d, foot=(y(d["foot"][0]), z(d["foot"][1]))), handles=two(y, z), plates=lambda L: [(p[0], z(p[1]), *p[2:]) for p in L], wipers=lambda L: [tuple((x(a), y(b)) for a, b in w) for w in L], fin=y, flap=lambda t: (y(t[0]), z(t[1]), t[2]), exhaust=lambda L: [(x(a), y(b), z(c), r) for a, b, c, r in L], wb=lambda v: y(v / 2) - y(-v / 2), cyf=y, cyr=y, zlow=z, xc=x, cabw=x)
+    return {**{k: K[k](v) if k in K else v for k, v in sp.items() if k not in new or new[k] is not None and k not in new}, **{k: v for k, v in new.items() if v is not None}}
+
+
 class Car:
     def __init__(s, sp):
-        s.sp = sp; g = lambda k, d=None: sp.get(k, d); s.wb = sp["wb"]; s.yf, s.yr = s.wb / 2, -s.wb / 2; s.R = sp["R"]
+        s.sp = sp; g = lambda k, d=None: sp.get(k, d); s.wb = sp["wb"]; s.yf, s.yr = s.wb / 2, -s.wb / 2; s.R = sp["R"]; s.ax = sp.get("axles", (s.yf, s.yr)); s.arc = g("arch", s.R + .035)
         C = lambda k, sm, d=None: curve(sp.get(k, d), sm); s.top, s.roof, s.nose, s.tail = C("top", g("sm_top", .05)), C("roof", g("sm_roof", .055)), C("nose", .022), C("tail", .02); s.gate = C("gate", .03) if g("gate") else None; s.plan, s.sect, s.gh, s.ghp = C("plan", .12), C("sect", .022), C("gh", .03), C("ghp", .12, [(0, 0)])
-        s.bowf, s.bowr = C("bowf", .05), C("bowr", .05); s.bowg = C("bowg", .05, [(0, 0), (.3, .008), (.5, .03), (.65, .07), (.9, .16)]); s.rt, s.rg, s.ru = C("rt", .06), C("rg", .06), C("ru", .06, [(0, .02)]); s.zb = C("zb", .05); s.rise = C("rise", .15, [(0, 0)]); s.cr = C("crown", .1, [(0, .12)]); s.crr = C("crownr", .1, [(0, .12)]); s.kw = C("wrap", .15, [(-1, -.25), (1, .33)])
-        d = lambda f, q, h=.004: 1 / np.sqrt(1 + ((f(q + h) - f(q - h)) / (2 * h)) ** 2)
-        T = np.linspace(-4, 4, 1600); s._ct, s._cr = d(s.top, T, .01), d(s.roof, T, .01); X = np.linspace(0, 1.4, 300); s._cf, s._cb, s._cg = d(s.bowf, X), d(s.bowr, X), d(s.bowg, X); s.T, s.X = T, X
-        s.feat = [dict(f, line=curve(f["line"], .08)) for f in g("feat", [])]; s.arc = g("arch", s.R + .035)
-        s.sh = Shell(s.F, g("xc", .45), g("cyf"), g("cyr"), g("cR", .43), 1.4, g("ztop", 2.2)); s.S = s.outline()
-
-    # ------------------------------------------------------------ the surface
-    def F(s, P):
-        x, y, z = np.abs(P[..., 0]), P[..., 1], P[..., 2]; sp = s.sp; zr = z - s.rise(y); X = s.plan(y) - s.sect(zr); x2 = x * x
-        for f in s.feat:
-            q = z - f["line"](y); w = sstep(f["y0"], f["y0"] + f.get("fade", .3), y) * (1 - sstep(f["y1"] - f.get("fade", .3), f["y1"], y))
-            if f.get("s"): X = X - w * f["s"] * softplus(q, f.get("k", .005))
-            if f.get("dent"): a, c, b = f["dent"]; X = X - w * a * np.exp(-((q - c) / b) ** 2)
-            if f.get("edge"): a, k, b = f["edge"]; X = X + w * a / (1 + np.exp(-q / k)) * np.exp(-np.maximum(q, 0) / b)
-        fl = sp.get("flare", (.010, .06, .06))
-        for ya in (s.yf, s.yr): d = np.sqrt((y - ya) ** 2 + (z - s.R) ** 2) - s.arc; X = X + fl[0] * np.exp(-(np.maximum(d - .01, 0) / fl[1]) ** 2) * sstep(-.10, -.02, d + .02) * (1 - sstep(.0, .25, z - s.R - s.arc))
-        a = (x - X) * .97; f = (y - s.nose(z) + s.bowf(x)) * np.interp(x, s.X, s._cf); r = (s.tail(z) + s.bowr(x) - y) * np.interp(x, s.X, s._cb); t = (z - s.top(y) + s.cr(y) * x2)
-        for h in sp.get("bulge", ()): t = t - h["h"] * sstep(-h["w"], h["w"], x - np.interp(y, *h["x"])) * sstep(h["y0"] - .15, h["y0"] + .15, y)
-        t = t * np.interp(y, s.T, s._ct); low = smax(smax(a, f, sp.get("rf", .16)), r, sp.get("rr", .14)); low = smax(low, t, s.rt(y)); low = smax(low, s.zb(y) - z, sp.get("rb", .03))
-        Y = y + x2 * s.kw(y); g = (z - s.roof(Y) + s.crr(y) * x2) * np.interp(Y, s.T, s._cr); u = smax((x - s.gh(z) - s.ghp(y)) * .95, g, s.rg(y))
-        if s.gate is not None: u = smax(u, (s.gate(z) + s.bowg(x) - y) * np.interp(x, s.X, s._cg), sp.get("rgate", .07))
-        return smin(low, u, s.ru(y))
+        s.bowf, s.bowr = C("bowf", .05), C("bowr", .05); s.bowg = C("bowg", .05, [(0, 0), (.3, .008), (.5, .03), (.65, .07), (.9, .16)]); s.rt, s.rg, s.ru = C("rt", .06), C("rg", .06), C("ru", .06, [(0, .02)]); s.zb = C("zb", .05); s.rise = C("rise", .15, [(0, 0)]); s.cr = C("crown", .1, [(0, .12)]); s.crr = C("crownr", .1, [(0, .12)]); s.kw = C("wrap", .15, [(-1, -.25), (1, .33)]); s.bzf, s.bzr = C("bowfz", .05, [(0, 1), (2, 1)]), C("bowrz", .05, [(0, 1), (2, 1)])
+        s.sh = Shell(Surface(s), g("xc", .45), g("cyf"), g("cyr"), g("cR", .43), 1.4, g("ztop", 2.2)); s.S = s.outline(); assert s.S[0, 1] > s.sh.yf + .02 and s.S[-1, 1] < s.sh.yr - .02, "cyf / cyr must lie inside of the outline of the middle panels"
 
     # ------------------------------------------------------------ helpers
     def ridge(s, y, deg):
@@ -44,9 +72,22 @@ class Car:
         y = np.atleast_1d(y); x = np.linspace(.12, s.sp.get("xmax", .9), 90); U = np.stack(np.broadcast_arrays(x[None], y[:, None]), -1); P = s.sh.pos("t", U); N = s.sh.nrm(P).reshape(len(y), len(x), 3); a = np.degrees(np.arctan2(N[..., 0], N[..., 2])); d = np.interp(y, *zip(*sorted(deg))) if np.ndim(deg) else np.full(len(y), deg); out = []
         for i in range(len(y)): k = np.nonzero(a[i] > d[i])[0]; j = k[0] if len(k) else len(x) - 1; out.append(x[j] if j == 0 else np.interp(d[i], [a[i, j - 1], a[i, j]], [x[j - 1], x[j]]))
         return np.array(out)
+    def above(s, p, deg=42):
+        """moves points of the outline towards the middle of the car until they lie on the upper side and not on the front or rear face"""
+        p = np.array(p, float); d = np.sign(p[:, 1] - (s.sh.yf + s.sh.yr) / 2)
+        for _ in range(70):
+            n = s.sh.nrm(s.sh.pos("t", p)); q = s.sh.nrm(s.sh.pos("t", p - np.c_[np.zeros(len(p)), d] * .006)); bad = np.minimum(n[:, 2], q[:, 2] + .1) < cos(rad(deg))
+            if not bad.any(): break
+            p[bad, 1] -= d[bad] * .003
+        return p
     def outline(s):
         """edge between the middle panels (bonnet, screens, roof, boot lid) and the sides, seen from above, from the front to the rear"""
-        sp = s.sp; ya, yb = sp["ridge"]; y = np.linspace(ya, yb, 26); x = s.ridge(y, sp.get("ridge_deg", 32)); x = np.convolve(np.r_[2 * x[0] - x[3:0:-1], x, 2 * x[-1] - x[-2:-5:-1]], np.array([1, 3, 6, 7, 6, 3, 1]) / 27, "valid"); m = np.stack([x, y], 1); f, r = np.array(sp["lid_f"], float), np.array(sp["lid_r"], float); A = fillet(np.concatenate([f, m[:1]]), sp.get("lid_rad", .07), 4)[:-1]; B = fillet(np.concatenate([m[-1:], r]), sp.get("lid_rad_r", sp.get("lid_rad", .07)), 4)[1:]; q = np.concatenate([A, m, B]); d = np.linalg.norm(np.diff(q, axis=0), axis=1); return q[np.r_[True, d > .004]]
+        sp = s.sp; ya, yb = sp["ridge"]; y = np.linspace(ya, yb, 26); x = s.ridge(y, sp.get("ridge_deg", 32)); x = np.convolve(np.r_[2 * x[0] - x[3:0:-1], x, 2 * x[-1] - x[-2:-5:-1]], np.array([1, 3, 6, 7, 6, 3, 1]) / 27, "valid"); m = np.stack([x, y], 1); f, r = s.above(sp["lid_f"]), s.above(sp["lid_r"]); A = fillet(np.concatenate([f, m[:1]]), sp.get("lid_rad", .07), 4)[:-1]; B = fillet(np.concatenate([m[-1:], r]), sp.get("lid_rad_r", sp.get("lid_rad", .07)), 4)[1:]; q = np.concatenate([A, m, B]); d = np.linalg.norm(np.diff(q, axis=0), axis=1); q = np.array(LineString(q[np.r_[True, d > .004]]).segmentize(.035).coords)
+        for _ in range(9):                                          # the line is used in both charts: points close enough together that both chords are the same
+            P = s.sh.pos("t", q); W = np.stack([s.sh.of(P), P[:, 2]], 1); m = (q[1:] + q[:-1]) / 2; bad = np.nonzero(np.linalg.norm(s.sh.pos("w", (W[1:] + W[:-1]) / 2) - s.sh.pos("t", m), axis=1) > 3e-4)[0]
+            if not len(bad): break
+            q = np.insert(q, bad + 1, m[bad], axis=0)
+        return q
     def _t(s, val, z, k, lo, hi):
         t = np.linspace(lo, hi, 60); z = np.asarray(z, float); val = np.asarray(val, float); o = np.empty(len(z)); U = np.stack(np.broadcast_arrays(t[None], z[:, None]), -1); P = s.sh.pos("w", U).reshape(len(z), len(t), 3)[..., k]
         for i in range(len(z)): p = P[i]; o[i] = np.interp(val[i], p, t) if p[-1] > p[0] else np.interp(val[i], p[::-1], t[::-1])
@@ -67,39 +108,57 @@ class Car:
         if c.any(): t[c] = s._t(p[c, 0], p[c, 1], 0, s.sh.t3, s.sh.t4)
         return np.stack([t, p[:, 1]], 1)
     def chart(s, pts):
-        """points marked by their view: ('s', y, z), ('f', x, z), ('r', x, z)"""
-        return np.concatenate([dict(s=s.side, f=s.front, r=s.rear)[p[0]]([p[1:]]) for p in pts])
+        """points marked by their view: ('s', y, z), ('f', x, z), ('r', x, z), or ('F', x), ('R', x) = on the outline of the middle panels in front or at the rear"""
+        return np.concatenate([s.edge(*p) if p[0] in "FR" else dict(s=s.side, f=s.front, r=s.rear)[p[0]]([p[1:]]) for p in pts])
+    def edge(s, end, x, up=-.0015):
+        Sw, Sp = s.seam(); Sw, Sp = (Sw, Sp) if end == "F" else (Sw[::-1], Sp[::-1]); n = int(np.argmax(np.diff(Sp[:, 0]) <= 0)) + 1; return np.array([[np.interp(x, Sp[:n, 0], Sw[:n, 0]), np.interp(x, Sp[:n, 0], Sw[:n, 1]) + up]])
     def poly(s, pts, r=.0, seg=3): q = s.chart(pts) if isinstance(pts[0][0], str) else np.asarray(pts, float); return Polygon(fillet(q, r, seg, True) if np.ndim(r) or r > 0 else q).buffer(0)
     def seam(s): P = s.sh.pos("t", s.S); return np.stack([s.sh.of(P), P[:, 2]], 1), P
 
     # ------------------------------------------------------------ building
     def build(s, k):
-        sp, sh = s.sp, s.sh; L = k.L; q = k.q; T = dict(h=q(.035, .10, .3), tol=q(.0007, .0035, .015), ang=q(7, 16, 40), lmax=q(.22, .6, 1.6)); s.T_ = T; gap = sp.get("gap", .0045); lip = q((.0022, .010), None, None); s.gap = gap; line = s.S; Sw, Sp = s.seam(); zmax = float(Sp[:, 2].max()) + .02
+        k.alias = {"car_paint": s.sp["paint"]} if s.sp.get("paint") else {}; sp, sh = s.sp, s.sh; L = k.L; q = k.q; T = dict(h=q(.04, .10, .3), tol=q(.0012, .0035, .032), ang=q(11, 17, 62), lmax=q(.34, .6, 2.4)); s.T_ = T; gap = sp.get("gap", .0045); lip = q((.0022, .010), None, None); s.gap = gap; line = s.S; Sw, Sp = s.seam(); zmax = float(Sp[:, 2].max()) + .02
         zl = lambda t: np.interp(t, *zip(*sp["bottom"])) if "bottom" in sp else None
-        # chart points
-        PW = sh.points("w", (0, sp.get("zlow", .15), sh.t5, zmax), *q((.0007, 2.6, .20, .004, 11), (.004, 9, .45, .02, 7), (.02, 40, .9, .1, 3)))
-        xm = float(s.S[:, 0].max()) + .02; PT = sh.points("t", (0, float(s.S[:, 1].min()) - .02, xm, float(s.S[:, 1].max()) + .02), *q((.0007, 2.6, .20, .006, 10), (.004, 9, .45, .03, 6), (.02, 40, .9, .1, 3)))
+        # mesh lines: between the lower edge, the two lines of the flank, the waist and the outline of the middle panels
+        yt = lambda t: np.interp(t, [sh.t2, sh.t3], [sh.yf, sh.yr]); o = np.argsort(Sw[:, 0]); zs = lambda t: np.interp(t, Sw[o, 0], Sw[o, 1]); F_ = sorted([curve(f["line"], .08) for f in sp.get("feat", []) if f.get("on", "s") == "s"][:2], key=lambda f: float(f(0))); dl = np.array(sp["dlo"]); i = np.argsort(dl[:, 0]); belt = lambda t: np.interp(yt(t), *zip(*sp["belt"])) if "belt" in sp else np.full(np.shape(t), dl[:, 1].min() + .012); ends = {}
+        for e, D in (("f", sh.t1), ("r", sh.t4)):                   # crease lines of front and rear: z of the line by t
+            L_ = [curve(f["line"], .05) for f in sp.get("feat", []) if f.get("on") == e][:1]; Z = [d["z"][1] for d in sp.get("pads", []) if d["on"] == e and d["a"][1] > .6][:1]; tt = np.linspace(0, sh.t2, 30) if e == "f" else np.linspace(sh.t3, sh.t5, 30); up = None
+            if L_:
+                z = np.full(30, float(L_[0](.5)))
+                for _ in range(3): z = L_[0](sh.pos("w", np.stack([tt, z], 1))[:, 0])
+                up = (tt, z)
+            ends[e] = (None if not Z else ((tt[0], tt[-1]), (Z[0], Z[0])), up)
+        g0 = lambda t: s.low(t) - .012; gt = lambda t: zs(t) + .012; gs = [g0]
+        def crease(i, f):
+            def z(t):
+                v = f(yt(t)); a, b = ends["f"][i], ends["r"][i]; stp = lambda a, b, x: (lambda q: q * q * (3 - 2 * q))(np.clip((x - a) / (b - a), 0, 1))
+                if a: v = lerp(np.interp(t, *a), v, stp(sh.t1 + .55 * (sh.t2 - sh.t1), sh.t2 + .2, t))
+                return lerp(v, np.interp(t, *b), stp(sh.t3 - .2, sh.t3 + .45 * (sh.t4 - sh.t3), t)) if b else v
+            return z
+        for i, f in enumerate(F_): gs.append((lambda f, p: lambda t: np.clip(f(t), p(t) + .04, lerp(p(t), gt(t), .68)))(crease(i, f), gs[-1]))
+        gb = (lambda p: lambda t: np.minimum(np.maximum(belt(t), p(t) + .02), lerp(p(t), gt(t), .55)))(gs[-1]); gs += [gb, gt]
+        PW = Lattice(sh, "w", 0, sh.t5, gs, *q((.0018, 1.7, (.40, .20), (.030, .016), .82), (.006, 6, (.7, .34), (.07, .04), .78), (.045, 30, (1.8, .8), (.22, .14), .75))); so = np.argsort(s.S[:, 1]); xs = lambda y: np.interp(y, s.S[so, 1], np.maximum(s.S[so, 0], .05)) + .012; PT = Lattice(sh, "t", float(s.S[:, 1].min()) - .012, float(s.S[:, 1].max()) + .012, [lambda y: np.zeros(np.shape(y)), xs], *q((.0018, 1.7, (.36, .24), (.032, .020), .80), (.006, 6, (.7, .45), (.07, .05), .78), (.045, 30, (1.8, .9), (.22, .17), .75)))
         # ---- flank ring: sides, front and rear below and outside of the outline
         low = [(t, z) for t, z in s.lower()]; ring = np.concatenate([np.array(low), Sw[::-1]]); W = Polygon(ring).buffer(0); W0 = W
-        for ya in (s.yf, s.yr): W = W.difference(s.arch(ya, s.arc))
+        for ya in s.ax: W = W.difference(s.arch(ya, s.arc))
         dlo = Polygon(s.side(fillet(sp["dlo"], sp.get("dlo_r", .03), q(4, 2, 1), True))).buffer(0); s.dlo = dlo; holes = [dlo]; s.items = []
-        lamp = {n: s.poly(v["at"], v.get("r", .015), q(3, 2, 1)) for n, v in sp["lamps"].items()}; s.lamp = lamp; holes += list(lamp.values()); cut = {n: s.poly(v["at"], v.get("r", .02), q(3, 2, 1)) for n, v in sp.get("open", {}).items()}; holes += list(cut.values()); trim = {n: s.poly(v["at"], v.get("r", .0), 2) if "at" in v else s.trimpoly(v, W0) for n, v in sp.get("trim", {}).items()}
+        lamp = {n: s.poly(v["at"], v.get("r", .015), q(3, 2, 1)) for n, v in sp["lamps"].items() if L < 2 or v["kind"] != "plain"}; s.lamp = lamp; holes += list(lamp.values()); s.back = {n: s.poly(v["at"], v.get("r", .03), q(4, 2, 1)) for n, v in sp.get("panes", {}).items()}; holes += list(s.back.values()); cut = {n: s.poly(v["at"], v.get("r", .02), q(3, 2, 1)) for n, v in sp.get("open", {}).items() if L < 2 or n == "grille"}; holes += list(cut.values()); trim = {n: s.poly(v["at"], v.get("r", .0), 2) if "at" in v else s.trimpoly(v, W0) for n, v in sp.get("trim", {}).items() if L < 2 or not v.get("fine")}
         body = W.difference(unary_union(holes)); tr = unary_union([g for g in trim.values()]) if trim else None
-        cuts = [s.chart(c) if isinstance(c[0][0], str) else s.side(c) for c in sp.get("cuts", [])]; cuts = [fillet(c, sp.get("cut_r", .05), 4) for c in cuts]; s.cuts = cuts
+        cuts = [s.chart(c) if isinstance(c[0][0], str) else s.side(c) for c in sp.get("cuts", [])]; cuts = [fillet(c, sp.get("cut_r", .05), 4) for c in cuts]; inside = W0.buffer(-.001).difference(dlo); cuts = [max(polys_l(LineString(c).intersection(inside)), key=lambda l: l.length) for c in cuts]; cuts = s.cuts = [np.array(c.coords) for c in cuts]                # joints end at the edge of the flank
         if tr is not None: body = body.difference(tr.buffer(-.0005))
-        mid = lambda m: (m[:, 0] < 1e-4) | (m[:, 0] > sh.t5 - 1e-4) | (np.abs(shapely.distance(shapely.points(m), W0.exterior)) < 1e-4) & (m[:, 1] < sp.get("open_z", .5))
-        seam_open = lambda m: (m[:, 0] < 1e-4) | (m[:, 0] > sh.t5 - 1e-4)
+        seam_open = lambda m: np.min([np.abs(np.hypot(m[:, 0] - sh.ts(ya), m[:, 1] - s.R) - s.arc) for ya in s.ax], 0) > .004
         with k.both():
             if L == 0: body = body.difference(unary_union([LineString(c).buffer(gap / 2, cap_style="flat", join_style="round", quad_segs=2) for c in cuts])) if cuts else body
-            sh.skin(k, "w", body.buffer(-gap / 2 if L == 0 else 0) if False else body, "car_paint", PW, lip=lip, open_=seam_open, **T)
+            sh.skin(k, "w", body, "car_paint", PW, lip=lip, open_=seam_open, **T)
             if tr is not None:
-                for n, g in trim.items(): v = sp["trim"][n]; sh.skin(k, "w", g.intersection(W).difference(unary_union(holes)), v.get("m", "car_trim"), PW, off=v.get("off", .002), lip=q((.0025, .008), None, None), open_=seam_open, **T)
+                for n, g in trim.items(): v = sp["trim"][n]; sh.skin(k, "w", g.intersection(W).difference(unary_union(holes)), v.get("m", "car_trim"), PW, off=v.get("off", .002), lip=q((.0025, .008), None, None) if v.get("w") else None, **T)
             for c in cuts:
-                if L == 0: sh.strip(k, "w", c, gap + .012, "veh_gap", -.0085, tol=.0015)
+                if L == 0: sh.strip(k, "w", c, gap + .014, "veh_gap", -.006, tol=.0022, lmax=.45)
                 elif L == 1: sh.strip(k, "w", c, gap + .002, "veh_gap", .0012, tol=.003, lmax=.5)
-            s.centre(k, PT, line); s.windows(k, PW); s.lamps(k, PW); s.openings(k, PW, cut)
+            s.centre(k, PT, line); s.windows(k, PW); s.panes(k, PW); s.lamps(k, PW); s.openings(k, PW, cut)
             if L < 2: s.wells(k)
-        s.wheels(k); s.under(k)
+        if sp.get("wheels", True): s.wheels(k)
+        s.under(k)
         if L < 2: s.cabin(k); s.extras(k)
         return s
 
@@ -113,31 +172,31 @@ class Car:
     def trimpoly(s, v, W):
         """arch and sill mouldings"""
         g = []; w = v["w"]
-        for ya in (s.yf, s.yr): g.append(s.arch(ya, s.arc + w).intersection(sbox(-1, v.get("z0", 0), 20, 5)))
+        for ya in s.ax: g.append(s.arch(ya, s.arc + w).intersection(sbox(-1, v.get("z0", 0), 20, 5)))
         if v.get("sill"): g.append(sbox(s.sh.ts(s.yf), -1, s.sh.ts(s.yr), v["sill"]))
         if v.get("bumper"): f, r = v["bumper"]; g += [sbox(-1, -1, s.sh.ts(s.yf), f), sbox(s.sh.ts(s.yr), -1, 20, r)]
         return unary_union(g).intersection(W).buffer(.02).buffer(-.02).intersection(W)
 
     def centre(s, k, PT, line):
         """bonnet, scuttle, windscreen, roof, rear window, boot lid"""
-        sp, sh, q, L, T = s.sp, s.sh, k.q, k.L, s.T_; g = s.gap; O = Polygon(np.concatenate([line, [(0, line[-1, 1]), (0, line[0, 1])]])).buffer(0); O = O.buffer(-g / 2 if L < 2 else 0, join_style="mitre"); O = unary_union([O, O.intersection(sbox(0, -9, .3, 9)).buffer(0)]).union(sbox(0, line[-1, 1] + g / 2, .02, line[0, 1] - g / 2)); lip = q((.0022, .010), None, None); op = lambda m: m[:, 0] < 1e-4
+        sp, sh, q, L, T = s.sp, s.sh, k.q, k.L, s.T_; g = s.gap; O = Polygon(np.concatenate([line, [(0, line[-1, 1]), (0, line[0, 1])]])).buffer(0); O = O.buffer(-g if L < 2 else 0, join_style="mitre"); O = unary_union([O, O.intersection(sbox(0, -9, .3, 9)).buffer(0)]).union(sbox(0, line[-1, 1] + g, .02, line[0, 1] - g)); op = lambda m: m[:, 0] < 1e-4
         band = lambda f, y0, y1: O.intersection(Polygon([(0, f(0, y0)), *[(x, f(x, y0)) for x in np.linspace(.05, 1.1, 12)], *[(x, f(x, y1)) for x in np.linspace(1.1, .05, 12)], (0, f(0, y1))]).buffer(0))
-        fw = lambda x, y: y - x * x * sp.get("wrap_line", .30); fr = lambda x, y: y + x * x * sp.get("wrap_line_r", .22); flat = lambda x, y: y - x * x * sp.get("roof_line", .10); yh, yc, yw, yt = sp["hood_y"], sp["scuttle_y"], sp["wind_y"], sp["roof_y"]
+        fw = lambda x, y: y - x * x * sp.get("wrap_line", .30); fr = lambda x, y: y + x * x * sp.get("wrap_line_r", .22); flat = lambda x, y: y - x * x * sp.get("roof_line", .10); yh, yc, yw, yt = sp["hood_y"], sp["scuttle_y"], sp["wind_y"], sp.get("roof_y", -9)
         paint = [band(fw, 9, yh)]; seal = []; glass = [band(fw, yc, yw)]; roof = [flat, yw, yt]
-        rf = O.intersection(Polygon([(0, fw(0, yw)), *[(x, fw(x, yw)) for x in np.linspace(.05, 1.1, 12)], *[(x, fr(x, yt)) for x in np.linspace(1.1, .05, 12)], (0, yt)]).buffer(0)); edge = lambda p: p.difference(p.buffer(-.012).union(sbox(-1, -9, .001, 9))); cut = lambda p, a: p.intersection(p.buffer(-a).union(sbox(-1, -9, a * 1.5, 9).intersection(p.buffer(-a).union(p)))) if False else p
-        sh.skin(k, "t", paint[0], "car_paint", PT, lip=lip, open_=op, **T); sh.skin(k, "t", band(fw, yh - g, yc + .002), "car_trim", PT, off=-.006, **T)
+        rf = O.intersection(Polygon([(0, fw(0, yw)), *[(x, fw(x, yw)) for x in np.linspace(.05, 1.1, 12)], *[(x, fr(x, yt)) for x in np.linspace(1.1, .05, 12)], (0, yt)]).buffer(0))
+        sh.skin(k, "t", paint[0], "car_paint", PT, **T); sh.skin(k, "t", band(fw, yh - g, yc + .002), "car_trim", PT, off=-.006, **T)
         rf2 = rf
         if sp.get("sunroof") and L < 2: a, b, c = sp["sunroof"]; so = Polygon(rrect(2 * c, a - b, .06, q(4, 1), (0, (a + b) / 2))).intersection(sbox(0, -9, 9, 9)); rf2 = rf.difference(so); sh.skin(k, "t", so.buffer(-.003).union(so.intersection(sbox(0, b + .003, .1, a - .003))), "veh_glass_far", PT, off=-.001, lip=q((.002, .008), None), open_=op, **T)
-        sh.skin(k, "t", rf2, "car_paint", PT, lip=lip, open_=op, **T)
+        sh.skin(k, "t", rf2, "car_paint", PT, **T)
         if "deck_y" in sp:
-            yb = sp["deck_y"]; glass.append(O.intersection(Polygon([(0, yt), *[(x, fr(x, yt)) for x in np.linspace(.05, 1.1, 12)], *[(x, fr(x, yb)) for x in np.linspace(1.1, .05, 12)], (0, yb)]).buffer(0))); lid = O.intersection(Polygon([(0, yb), *[(x, fr(x, yb)) for x in np.linspace(.05, 1.1, 12)], (1.1, -9), (0, -9)]).buffer(0)); hole = sp.get("bed"); sh.skin(k, "t", lid if hole is None else lid.difference(Polygon(rrect(2 * hole[2], hole[0] - hole[1], .03, 2, (0, (hole[0] + hole[1]) / 2)))), "car_paint", PT, lip=lip, open_=op, **T)
+            yb = sp["deck_y"]; glass.append(O.intersection(Polygon([(0, yt), *[(x, fr(x, yt)) for x in np.linspace(.05, 1.1, 12)], *[(x, fr(x, yb)) for x in np.linspace(1.1, .05, 12)], (0, yb)]).buffer(0))); lid = O.intersection(Polygon([(0, yb), *[(x, fr(x, yb)) for x in np.linspace(.05, 1.1, 12)], (1.1, -9), (0, -9)]).buffer(0)); hole = sp.get("bed"); sh.skin(k, "t", lid if hole is None else lid.difference(Polygon(rrect(2 * hole[2], hole[0] - hole[1], .03, 2, (0, (hole[0] + hole[1]) / 2)))), "car_paint", PT, **T)
         for i, p in enumerate(glass):
             if L > 1: sh.skin(k, "t", p, "veh_glass_far", PT, off=-.003, **T); continue
             inner = p.buffer(-.006).union(p.intersection(sbox(0, p.bounds[1] + .006, .02, p.bounds[3] - .006))); b = sp.get("frit", .035); day = inner.buffer(-b).union(inner.intersection(sbox(0, inner.bounds[1] + b * 1.6, .06, inner.bounds[3] - b)))
             sh.skin(k, "t", p.difference(inner), "veh_seal", PT, off=-.004, **T); sh.skin(k, "t", inner.difference(day), "veh_gloss_black", None if L else PT, off=-.004, **T); sh.skin(k, "t", day, "glass_car", PT, off=-.0045, **T)
         # what shows in the joints
-        if L < 2: sh.strip(k, "t", line, q(.022, .012), "veh_gap", q(-.0095, .0012), tol=q(.0015, .004), lmax=.4)
-        if L == 0: sh.strip(k, "t", [(0, yh), *[(x, fw(x, yh)) for x in np.linspace(.05, .95, 10) if x < np.interp(yh, line[::-1, 1], line[::-1, 0]) - .01]], .03, "veh_gap", -.012)
+        if L < 2: sh.strip(k, "t", line, q(.020, .012), "veh_gap", q(-.006, .0012), tol=q(.0022, .004), lmax=.45)
+        if L == 0: sh.strip(k, "t", [(0, yh), *[(x, fw(x, yh)) for x in np.linspace(.05, .95, 10) if x < np.interp(yh, line[::-1, 1], line[::-1, 0]) - .01]], .03, "veh_gap", -.006)
         s.fw, s.fr = fw, fr
 
     def windows(s, k, PW):
@@ -151,29 +210,42 @@ class Car:
         for y in sp.get("post_gap", ()): sh.strip(k, "w", s.side([(y[0], y[1]), (y[2], y[3])]), .006, "veh_gap", -.0022)
         # dark inside of the doors and pillars, seen through the other windows
         W = Polygon(np.concatenate([[(sh.ts(sp["cab"][0]), sp["cab"][2]), (sh.ts(sp["cab"][1]), sp["cab"][2])], [p for p in s.seam()[0][::-1] if sh.ts(sp["cab"][0]) < p[0] < sh.ts(sp["cab"][1])]])).buffer(0)
-        with k.ao(.5): sh.skin(k, "w", W.difference(inner.difference(B)).buffer(-.004), "veh_cabin", None, off=-.045, flip=True, h=.12, tol=.004, ang=25, lmax=.5)
+        with k.ao(.5): sh.skin(k, "w", W.difference(unary_union([inner.difference(B), *s.back.values()])).buffer(-.004), "veh_cabin", None, off=-.045, flip=True, h=.12, tol=.004, ang=25, lmax=.5)
+
+    def panes(s, k, PW):
+        """single panes in the shell: rear window of a tailgate, side windows of a bus"""
+        sh, L, T = s.sh, k.L, s.T_; end = lambda m: (m[:, 0] > sh.t5 - 1e-4) | (m[:, 0] < 1e-4); full = lambda p, a: p.buffer(-a).union(p.intersection(sbox(sh.t5 - a * 1.6, p.bounds[1] + a, sh.t5, p.bounds[3] - a))) if p.bounds[2] > sh.t5 - 1e-3 else p.buffer(-a)
+        for n, g in s.back.items():
+            v = s.sp["panes"][n]
+            if L > 1 or v.get("blind"): sh.skin(k, "w", g, v.get("m", "veh_glass_far"), PW if L < 2 else None, off=-.003, lip=(.002, .005) if L == 0 else None, open_=end, **T); continue
+            i = full(g, .006); d = full(i, v.get("frit", .028)); sh.skin(k, "w", g.difference(i), "veh_seal", None, off=-.003, **T); sh.skin(k, "w", i.difference(d), "veh_gloss_black", None, off=-.003, **T); sh.skin(k, "w", d, "glass_car", None if L else PW, off=-.0035, **T)
 
     def lamps(s, k, PW):
         sp, sh, q, L, T = s.sp, s.sh, k.q, k.L, s.T_
         for n, v in sp["lamps"].items():
+            if n not in s.lamp: continue
             g = s.lamp[n]; kind = v["kind"]
             if L > 1: sh.skin(k, "w", g, {"head": "headlight", "tail": "taillight"}.get(kind, v.get("m", "veh_red")), None, off=-.002, **T); continue
             if kind == "plain": sh.skin(k, "w", g, v.get("m", "veh_red"), None, off=-.002, lip=q((.002, .006), None), **T); continue
             d = v.get("depth", .05); P0 = sh.on("w", np.array(g.exterior.coords)[:-1]); c = np.array(g.centroid.coords[0]); C, Nc = (a[0] for a in sh.eval("w", [c]))
             if kind == "head":
                 if L == 0:
-                    s.bowl(k, g, d, "veh_alloy_dark"); sh.skin(k, "w", g.buffer(-.0015), "veh_lens", None, off=-.0015, lip=(.002, .006), **T)
-                    for u in v["bulbs"]: p, nn = (a[0] for a in sh.eval("w", s.chart([u[0]]))); dr = unit(np.array((.10, 1, -.02))); bulb(k, p - nn * .022 - np.array((0, .012, 0)), dr, u[1], "headlight" if len(u) < 3 else u[2])
-                    for w in v.get("drl", ()): c = s.chart(w["at"]) if len(w["at"]) < 3 else fillet(s.chart(w["at"]), .02, 3); P, N = sh.eval("w", LineString(c).segmentize(.03).coords); k.sweep(P - N * .016, circle(w.get("r", .006), 6), "veh_drl", up=N, scale=np.linspace(1, w.get("end", .7), len(P)))
+                    with k.ao(.62): s.bowl(k, g, d, v.get("m", "veh_alloy_dark"))
+                    sh.skin(k, "w", g.buffer(-.0015), "veh_lens", None, off=-.0015, lip=(.002, .006), **T)
+                    with k.ao(.85):
+                        for u in v["bulbs"]: p, nn = (a[0] for a in sh.eval("w", s.chart([u[0]]))); dr = unit(np.array((.10, 1, -.02))); bulb(k, p - nn * .020 - np.array((0, .012, 0)), dr, u[1], "headlight" if len(u) < 3 else u[2])
+                    for w in v.get("drl", ()): c = s.chart(w["at"]) if len(w["at"]) < 3 else fillet(s.chart(w["at"]), .02, 3); P, N = sh.eval("w", LineString(c).segmentize(.05).coords); r = w.get("r", .006); k.sweep(P - N * .014, [(-r, -.006), (r, -.006), (r * .7, .004), (-r * .7, .004)], "veh_drl", up=N, scale=np.linspace(1, w.get("end", .7), len(P)))
+                    for w in v.get("fins", ()): P, N = sh.eval("w", LineString(s.chart(w["at"])).segmentize(.06).coords); h = w.get("w", .012) / 2; k.sweep(P - N * .022, [(-h, -.010), (h, -.010), (h, .006), (-h, .006)], w.get("m", "veh_chrome_soft"), up=N)
                 else:
                     sh.skin(k, "w", g, "veh_alloy_dark", None, off=-.004, **T)
                     for u in v["bulbs"]: p, nn = (a[0] for a in sh.eval("w", s.chart([u[0]]))); r = circle(u[1] * .8, 8, s.chart([u[0]])[0]); sh.skin(k, "w", Polygon(r).intersection(g), "headlight" if len(u) < 3 else u[2], None, off=.001, **T)
                     for w in v.get("drl", ()): sh.strip(k, "w", s.chart(w["at"]), w.get("r", .006) * 2.2, "veh_drl", .0015)
             if kind == "tail":
-                li = v.get("light", ()); red = g
+                li = v.get("light", ())
                 if L == 0:
-                    s.bowl(k, g, .03, "veh_red"); sh.skin(k, "w", g.buffer(-.0015), "veh_lens_red", None, off=-.0015, lip=(.002, .006), **T)
-                    for w in li: c = s.chart(w["at"]); c = fillet(c, .025, 3) if len(c) > 2 else c; P, N = sh.eval("w", LineString(c).segmentize(.03).coords); k.sweep(P - N * .010, [(-w["w"] / 2, -.005), (w["w"] / 2, -.005), (w["w"] / 2 - .003, .004), (-w["w"] / 2 + .003, .004)], "taillight", up=N)
+                    with k.ao(.85): s.bowl(k, g, .028, "veh_red")
+                    sh.skin(k, "w", g.buffer(-.0015), "veh_lens_red", None, off=-.0015, lip=(.002, .006), **T)
+                    for w in li: c = s.chart(w["at"]); c = fillet(c, .025, 3) if len(c) > 2 else c; P, N = sh.eval("w", LineString(c).segmentize(.05).coords); k.sweep(P - N * .009, [(-w["w"] / 2, -.008), (w["w"] / 2, -.008), (w["w"] / 2 - .003, .004), (-w["w"] / 2 + .003, .004)], "taillight", up=N)
                 else:
                     sh.skin(k, "w", g, "veh_red", None, off=-.001, **T)
                     for w in li: sh.strip(k, "w", s.chart(w["at"]), w["w"], "taillight", .0015)
@@ -194,12 +266,11 @@ class Car:
             x0, z0, x1, z1 = g.bounds
             if v.get("kind") == "slats":
                 nz = v.get("n", 6)
-                for i in range(1, nz): z = lerp(z0, z1, i / nz); l = LineString([(-1, z), (30, z)]).intersection(g); 
                 for i in range(1, nz):
                     z = lerp(z0, z1, i / nz)
                     for l in (lambda e: e.geoms if hasattr(e, "geoms") else [e])(LineString([(-1, z), (30, z)]).intersection(g)):
                         if l.length < .03: continue
-                        if L == 0: P, N = sh.eval("w", l.segmentize(.10).coords); k.sweep(P - N * v.get("in_", .016), [(-.012, -v.get("th", .010) / 2), (.010, -v.get("th", .010) / 2), (.012, 0), (.010, v.get("th", .010) / 2), (-.012, v.get("th", .010) / 2)], v.get("m", "veh_gloss_black"), up=(0, 0, 1), caps=(False, False)) if False else k.sweep(P - N * v.get("in_", .016), [(-v.get("th", .010) / 2, -.010), (v.get("th", .010) / 2, -.010), (v.get("th", .010) / 2 - .002, .007), (-v.get("th", .010) / 2 + .002, .007)], v.get("m", "veh_gloss_black"), up=N, caps=(False, False))
+                        if L == 0: P, N = sh.eval("w", l.segmentize(.14).coords); h = v.get("th", .010) / 2; k.sweep(P - N * v.get("in_", .016), [(-h, -.010), (h, -.010), (h - .002, .007), (-h + .002, .007)], v.get("m", "veh_gloss_black"), up=N, caps=(False, False))
                         else: sh.strip(k, "w", np.array(l.coords), v.get("th", .010) * 1.2, v.get("m", "veh_gloss_black"), .001)
                 for x in v.get("bars", ()):
                     if L == 0: P, N = sh.eval("w", s.front([(x, z0 + .004), (x, (z0 + z1) / 2), (x, z1 - .004)])); k.sweep(P - N * (v.get("in_", .016) + .003), [(-.004, -.010), (.004, -.010), (.003, .006), (-.003, .006)], v.get("m", "veh_gloss_black"), up=N, caps=(False, False))
@@ -210,13 +281,13 @@ class Car:
 
     def wells(s, k):
         """dark wheel houses"""
-        for ya in (s.yf, s.yr):
+        for ya in s.ax:
             a = np.linspace(-.25, pi + .25, k.q(13, 7)); r = s.arc + .012; y, z = ya - r * np.cos(a), s.R + r * np.sin(a); X = np.abs(s.sh.pos("w", np.stack([s.sh.ts(y), np.maximum(z, .25)], 1))[:, 0]) - .012; I = np.full(len(a), s.sp.get("well", .52)); k.grid(np.stack([np.stack([X, y, z], 1), np.stack([I, y, z], 1)]), "car_trim", angle=50); c = np.r_[np.stack([I, y, z], 1)]; k.tris("car_trim", c, [tuple(range(len(c)))[::-1]])
     def under(s, k):
         """floor pan: closes the body from below"""
-        sp, sh = s.sp, s.sh; n = k.q(26, 14, 9); t = np.linspace(0, sh.t5, n); z = s.low(t); P = sh.pos("w", np.stack([t, z], 1)); P[0, 0] = P[-1, 0] = 0; ar = np.array([min(abs(p[1] - s.yf), abs(p[1] - s.yr)) < s.arc + .02 for p in P]); X = np.where(ar, np.minimum(P[:, 0], sp.get("well", .52)), P[:, 0]); V = np.c_[X, P[:, 1], P[:, 2] + .012]; o = np.argsort(-V[:, 1], kind="stable"); m = V * (-1, 1, 1); R = np.concatenate([V, m[::-1][1:-1]]); k.tris("veh_chassis" if k.L < 2 else "car_trim", np.c_[R[:, :2], np.full(len(R), float(z.min()) + .02 if k.L < 2 else float(z.min()))], [tuple(range(len(R)))])
+        sp, sh = s.sp, s.sh; n = k.q(26, 14, 9); t = np.linspace(0, sh.t5, n); z = s.low(t); P = sh.pos("w", np.stack([t, z], 1)); P[0, 0] = P[-1, 0] = 0; ar = np.array([min(abs(p[1] - a) for a in s.ax) < s.arc + .02 for p in P]); X = np.where(ar, np.minimum(P[:, 0], sp.get("well", .52)), P[:, 0]); V = np.c_[X, P[:, 1], P[:, 2] + .012]; o = np.argsort(-V[:, 1], kind="stable"); m = V * (-1, 1, 1); R = np.concatenate([V, m[::-1][1:-1]]); k.tris("veh_chassis" if k.L < 2 else "car_trim", np.c_[R[:, :2], np.full(len(R), float(z.min()) + .02 if k.L < 2 else float(z.min()))], [tuple(range(len(R)))])
         if k.L == 0:
-            for q in sp.get("exhaust", ()): x, y, z, r = q; k.lathe([(r - .003, -.09), (r - .003, 0), (r, .002), (r + .001, -.002), (r + .001, -.12)][::-1], "chrome", 16, 40, (x, z, y) if False else (0, 0, 0)) if False else k.cyl((x, y + .14, z), (x, y, z), r, "chrome", 14, caps=False); k.cyl((x, y + .12, z), (x, y + .02, z), r - .004, "veh_gap", 14)
+            for q in sp.get("exhaust", ()): x, y, z, r = q; k.cyl((x, y + .14, z), (x, y, z), r, "chrome", 14, caps=False); k.cyl((x, y + .12, z), (x, y + .02, z), r - .004, "veh_gap", 14)
     def wheels(s, k):
         sp = s.sp
         for n, x, y in (("fr", 1, s.yf), ("fl", -1, s.yf), ("rr", 1, s.yr), ("rl", -1, s.yr)): wheel(k, n, x * (sp["track"] / 2), y, s.R, sp["tw"], sp["rim"], sp.get("wheel", "five_twin"), m=sp.get("rim_m", "veh_alloy"))
@@ -226,10 +297,13 @@ class Car:
         with k.ao(.55):
             k.box((0, (y0 + y1) / 2, zf - .02), (2 * w + .1, y0 - y1, .03), "veh_cabin", 0, 0)
             # headliner
-            O = [(p[0] - .02, p[1]) for p in s.S if sp["roof_y"] + .02 < p[1] < sp["wind_y"] - .02]
+            O = [(p[0] - .02, p[1]) for p in s.S if sp.get("roof_y", -9) + .02 < p[1] < sp["wind_y"] - .02]
             if len(O) > 3:
                 with k.both(): sh.skin(k, "t", Polygon([(0, O[0][1]), *O, (0, O[-1][1])]).buffer(0), "veh_headliner", None, off=-.032, flip=True, h=.2, tol=.004, ang=25, lmax=.6)
-            y, z = sp["dash"]; pr = np.array([(y + .52, z - .02), (y + .30, z + .035), (y + .08, z + .03), (y - .02, z - .01), (y - .03, z - .09), (y + .03, z - .20), (y + .10, zf)]); X = np.linspace(-w, w, 3); k.loft([np.c_[np.full(len(pr), x), pr] for x in X], "veh_cabin", angle=35)
+            y, z = sp["dash"]; X = np.linspace(-w, w, k.q(9, 5)); gy = np.linspace(y - .1, y + .9, 60); D = []
+            for x in X:                                             # its front edge follows the glass
+                h = sh.pos("t", np.c_[np.full(60, abs(x)), gy])[:, 2]; ye = gy[max(0, int(np.argmax(h < z + .045)) - 1)] - .02 if (h < z + .045).any() else gy[-1]; ye = max(min(ye, y + .52), y + .12); D.append([(x, ye, z - .02), (x, lerp(y, ye, .55), z + .032), (x, y + .08, z + .03), (x, y - .02, z - .01), (x, y - .03, z - .09), (x, y + .03, z - .20), (x, y + .10, zf)])
+            k.loft(D, "veh_cabin", angle=35)
             if L == 0: k.box((-.36, y + .02, z + .045), (.34, .16, .07), "veh_cabin", .03, 1); k.box((0, y - .025, z + .06), (.27, .018, .15), "screen_off", .006, 1, rx=-8); k.box((0, y - .035, z - .08), (.26, .02, .10), "veh_gloss_black", .006, 1)
             k.box((0, (c["front"][0] + y) / 2 + .1, zf + .13), (.24, y - c["front"][0] + .30, .27), "veh_cabin", .03, 1 if L == 0 else 0); steering(k, (-c["x"], y - .16, z - .015), .185, sp.get("wheel_tilt", 24)); k.tube([(-c["x"], y - .14, z - .02), (-c["x"], y + .1, z - .10)], .035, "veh_cabin", 6)
             for x in (-c["x"], c["x"]): seat(k, (x, c["front"][0], c["front"][1]))
@@ -242,16 +316,36 @@ class Car:
                         for x in (-w2 * .31, 0, w2 * .31): k.box((x, .005, .64), (.24, .09, .14), "veh_seat", .04, k.q(1, 0))
             if "shelf" in sp: a, b, z = sp["shelf"]; k.box((0, (a + b) / 2, z), (2 * w - .06, a - b, .02), "veh_cabin", 0, 0)
 
+    def plate(s, k, side, z, x=0.0, w=.520, h=.112):
+        """number plate on the front ('f') or rear ('r') at height z: rests on the points that stand out most, leans with the surface"""
+        X, Z = np.array([.0, .13, .255]), np.linspace(z - h / 2, z + h / 2, 5); d = 1 if side == "f" else -1; P = s.sh.pos("w", (s.front if d > 0 else s.rear)([(a, b) for a in X for b in Z])).reshape(3, 5, 3); y = (P[..., 1] * d).max(0); t = float(np.clip((y[0] - y[-1]) / h, -.10, .25)); plate(k, (x, d * (max(y + (Z - z) * t) + .003), z), 0 if d > 0 else 180, math.degrees(math.atan(t)), w, h)
+
     def extras(s, k):
+        with k.ghost(): s.fittings(k)
+        for f in s.sp.get("more", ()): f(s, k)
+
+    def spoiler(s, k, l=.10, w=.50, t=.022, m="car_paint"):
+        """lip that lengthens the roof over the rear window, with the third brake lamp"""
+        Sw, Sp = s.seam(); Sp = Sp[::-1]; n = int(np.argmax(np.diff(Sp[:, 0]) <= 0)) + 1; L = []
+        for x in np.linspace(-w, w, k.q(9, 5)):
+            a = abs(x); E = np.array([np.interp(a, Sp[:n, 0], Sp[:n, c]) for c in range(3)]); f = 1 - .4 * (a / w) ** 3; F = s.sh.pos("t", [(a, E[1] + .09)])[0]; G = s.sh.pos("w", s.rear([(a, E[2] - .05)]))[0]
+            L.append([(x, F[1], F[2] - .002), (x, E[1] + .01, E[2] + .008 + .004 * f), (x, E[1] - l * f, E[2] - .010), (x, E[1] - l * f + .006, E[2] - .010 - t), (x, G[1] + .004, G[2])])
+        k.loft(L, m, angle=40); k.box((0, L[len(L) // 2][2][1] - .001, L[len(L) // 2][2][2] - .012), (.24, .006, .012), "veh_red", 0, 0)
+
+    def fittings(s, k):
         sp, sh, L = s.sp, s.sh, k.L; mi = sp["mirror"]; P, N = sh.eval("w", s.side([mi["foot"]])); c = P[0] + np.array(mi.get("d", (.135, -.01, .055)))
         with k.both(): mirror(k, c, mi.get("size", (.205, .115, .140)), mi.get("m", "car_paint"), foot=P[0] - N[0] * .01)
         for y, z in sp.get("handles", ()):
             with k.both(): P, N = sh.eval("w", s.side([(y, z)])); handle(k, P[0], N[0])
-        for p in sp.get("plates", ()): plate(k, *p) if len(p) < 4 else plate(k, *p[:3], w=p[3], h=p[4])
+        for p in sp.get("plates", ()): s.plate(k, *p) if isinstance(p[0], str) else plate(k, *p)
         if "wipers" in sp:
             for a, b, pv in sp["wipers"]: Q = sh.pos("t", np.abs([a, b, pv])); Q[:, 0] *= np.sign([a[0], b[0], pv[0]]); n = sh.nrm(Q[:1])[0]; wiper(k, Q[0], Q[1], Q[2], n)
         if "fin" in sp and L == 0:
             y = sp["fin"]; z = float(sh.pos("t", [(0, y)])[0, 2]); H = [(0, .0), (.25, .30), (.55, .72), (.8, .98), (.95, .98), (1, .55), (1, 0)]; L3 = [[(x * w, y + .085 - .17 * a, z - .004 + .062 * b) for a, b in H] for x, w in ((-1, .016), (-.4, .0125), (.4, .0125), (1, .016))]; pts = []
             for a, h in ((0, .0), (.2, .25), (.45, .6), (.7, .92), (.9, 1.0), (1.0, .7)): wd = .022 * (1 - .15 * a); pts.append([(-wd, y + .09 - .18 * a, z - .006), (-wd * .5, y + .09 - .18 * a, z + .055 * h * .75), (0, y + .09 - .18 * a, z + .055 * h), (wd * .5, y + .09 - .18 * a, z + .055 * h * .75), (wd, y + .09 - .18 * a, z - .006)])
             k.loft(pts, "car_paint", angle=60)
-        for f in sp.get("more", ()): f(s, k)
+        if sp.get("roof_rail"):
+            a, b = sp["rail"]; y = np.linspace(a, b, k.q(9, 5)); x = np.interp(-y, -s.S[:, 1], s.S[:, 0]) - .045; P = sh.pos("t", np.c_[x, y]); h = np.full(len(y), .038); h[[0, -1]] = -.004; y2 = P[:, 1].copy(); P = P + np.c_[np.zeros(len(y)), np.zeros(len(y)), h]
+            with k.both(): k.sweep(fillet(P, .03, k.q(3, 1)), rrect(.030, .022, .008, k.q(2, 0)), sp.get("rail_m", "alu_silver"), up=(0, 0, 1))
+        if sp.get("spoiler"): s.spoiler(k, **sp["spoiler"])
+        if "flap" in sp and L == 0: y, z, a = sp["flap"]; c = s.side([(y, z)])[0]; r = rrect(a, a * .92, a * .22, 3, tuple(c)); sh.strip(k, "w", np.r_[r, r[:1]], .0045, "veh_gap", .0008, tol=.002)

@@ -223,7 +223,7 @@ def page():
 def foot(it, grow=0.):
     """floor area of the real model, stretched or scaled like the renderer does"""
     m = MODEL[it["id"]]
-    (x0, y0, _), (x1, y1, _) = m["bbox"]
+    x0, y0, x1, y1 = (v * it.get("s", 1) for q in m["bbox"] for v in q[:2])
     if it.get("wd") and m.get("stretch"):
         x0, x1 = -it["wd"][0] / 2, it["wd"][0] / 2
         if m["stretch"] == "wd":
@@ -316,14 +316,14 @@ def rings(id):
 
 def bits(it):
     """the placed model as an image, bit k = slice k is filled (63 = everything above 1.6 m), and its corner on the grid of the building"""
-    key = (it["id"], *it["p"], it.get("rot", 0), *it.get("wd", ()), it.get("z", 0))
+    key = (it["id"], *it["p"], it.get("rot", 0), *it.get("wd", ()), it.get("z", 0), it.get("s", 1))
     if key not in _bits:
         import cv2
-        m, wd, k = MODEL[it["id"]], it.get("wd"), 1.
+        m, wd, k = MODEL[it["id"]], it.get("wd"), it.get("s", 1.)
         (x0, y0, _), (x1, y1, _) = m["bbox"]
         h, d = np.array((max(-x0, x1), max(-y0, y1))), np.zeros(2)
         if wd and m.get("stretch"):                # src/render/glsl/uber_vertex.glsl.js
-            d[0], d[1] = wd[0] / 2 - h[0], wd[1] / 2 - h[1] if m["stretch"] == "wd" else 0
+            d[0], d[1] = wd[0] / k / 2 - h[0], wd[1] / k / 2 - h[1] if m["stretch"] == "wd" else 0
         elif wd and abs(wd[0] / h[0] / 2 - 1) > .06:
             k = math.sqrt(wd[0] * wd[1] / h[0] / h[1] / 4)
         i = np.maximum(h - (m.get("border") or min(.14, .3 * h.min())), .3 * h)
@@ -421,10 +421,31 @@ def models(only=()):
 
 
 def settle(only=(), far=.05):
-    """smallest step (5 mm grid) that frees a chair from furniture, walls and other chairs; without a free place the one with the least overlap"""
+    """smallest step that frees a chair from furniture, walls and other chairs; without a free place it stays where it is drawn, unless a step
+    takes away 40 % of the overlap.  Only the staff of a reception desk may go up to 0.2 m, out of its drawer units"""
     shell = [pt.wall_poly(w) for w in P["walls"] if pt.full_height(w)] + [pt.solid_poly(s) for s in P["solids"]] + [Polygon(P["outline"]).buffer(.4).difference(Polygon(P["inner"]))]
-    N = int(round(far / RES))
-    step = sorted(((i, j) for i in range(-N, N + 1) for j in range(-N, N + 1) if (i % 2 == j % 2 == 0 or max(abs(i), abs(j)) < 3) and math.hypot(i, j) <= N), key=lambda q: math.hypot(*q))
+
+    def search(i, near, solid, far):
+        """(columns, rows, erosion n): 2 = overlap up to 6 mm = free"""
+        N = int(round(far / RES))
+        step = sorted(((a, b) for a in range(-N, N + 1) for b in range(-N, N + 1) if (a % 2 == b % 2 == 0 or max(abs(a), abs(b)) < 3) and math.hypot(a, b) <= N), key=lambda q: math.hypot(*q))
+        A, lo = bits({**i, "p": i["was"]})
+        M = window(lo - N, (A.shape[0] + 2 * N, A.shape[1] + 2 * N), near, [g for g in solid if g.distance(Point(i["was"])) < .5 + far])
+        best = here = None                                             # here = overlap at the drawn place
+        for n in (2, 3, 4, 6, 8, 11, 15, 20, 30, 45):
+            E, F = erode(A, n), erode(M, n)
+            y, x = np.nonzero(E)
+            if not len(y):
+                break
+            E, y, x = E[y.min():y.max() + 1, x.min():x.max() + 1], y.min(), x.min()
+            hit = lambda a, b: (E & F[N + b + y:N + b + y + E.shape[0], N + a + x:N + a + x + E.shape[1]]).any()
+            here = n if here is None and not hit(0, 0) else here
+            best = best or next(((a, b, n) for a, b in step if not hit(a, b)), None)
+            if best and (best[2] == 2 or here):
+                break
+        best = best or (0, 0, 45)
+        return (0, 0, here) if best[2] > 2 and here and best[2] > .6 * here else best
+
     for off, q in PLANS.items():
         no = off.split("-")[1].lstrip("0")
         if only and no not in only:
@@ -437,30 +458,15 @@ def settle(only=(), far=.05):
             for i in I:
                 if not i["id"].startswith(("chair", "armchair")):
                     continue
-                A, lo = bits({**i, "p": i["was"]})
-                near = [bits(j) for j in I if j is not i and math.dist(i["was"], j["p"]) < .5 + math.hypot(*(j.get("wd") or MODEL[j["id"]]["size"][:2])) / 2]
-                M, best = window(lo - N, (A.shape[0] + 2 * N, A.shape[1] + 2 * N), near, [g for g in solid if g.distance(Point(i["was"])) < .6]), None
-                here = None                                            # overlap at the drawn place
-                for n in (2, 3, 4, 6, 8, 11, 15, 20, 30, 45):          # erosion: 2 = overlap up to 6 mm
-                    E, F = erode(A, n), erode(M, n)
-                    y, x = np.nonzero(E)
-                    if not len(y):
-                        break
-                    E, y, x = E[y.min():y.max() + 1, x.min():x.max() + 1], y.min(), x.min()
-                    hit = lambda a, b: (E & F[N + b + y:N + b + y + E.shape[0], N + a + x:N + a + x + E.shape[1]]).any()
-                    here = n if here is None and not hit(0, 0) else here
-                    best = best or next(((a, b, n) for a, b in step if not hit(a, b)), None)
-                    if best and (best[2] == 2 or here):
-                        break
-                best = best or (0, 0, 45)
-                if best[2] > 2 and here and best[2] > .6 * here:       # no free place, and a step would hardly help: it stays where it is drawn
-                    best = (0, 0, here)
-                n = best[2]
-                p = [round(i["was"][0] + best[0] * RES, 3), round(i["was"][1] + best[1] * RES, 3)]
+                around = [j for j in I if j is not i and math.dist(i["was"], j["p"]) < .7 + math.hypot(*(j.get("wd") or MODEL[j["id"]]["size"][:2])) / 2]
+                best = search(i, [bits(j) for j in around], solid, far)
+                if best[2] > 2 and i["id"] == "chair_task" and any(j["id"].startswith("reception") for j in around):
+                    best = search(i, [bits(j) for j in around], solid, .2)
+                d = [round(v * RES, 3) + 0. for v in best[:2]]
+                p = [round(a + b, 3) for a, b in zip(i["was"], d)]
                 again |= p != i["p"]
                 i["p"] = p
-                move[tuple(i["was"])] = (round(best[0] * RES, 3) + 0., round(best[1] * RES, 3) + 0.)
-                left[tuple(i["was"])] = (i["id"], n)
+                move[tuple(i["was"])], left[tuple(i["was"])] = tuple(d), (i["id"], best[2])
             if not again:
                 break
         move = {a: b for a, b in move.items() if b != (0, 0)}

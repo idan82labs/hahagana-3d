@@ -8,6 +8,7 @@ import { G, LAYER } from './globals.js';
 import { COMMON, VERTEX } from './glsl/common.glsl.js';
 import { createShadows, planSlices, readFrustum, SHADOWS } from './shadows.js';
 import { createGTAO } from './gtao.js';
+import { createSignGlow } from './sign_glow.js';
 import { createTAA } from './taa.js';
 import { createExposure, createLocalExposure } from './exposure.js';
 import { createBloom } from './bloom.js';
@@ -40,7 +41,7 @@ export async function create(ctx) {
   const HDR = halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
   if (!halfFloat) ctx.report?.('pipeline', 'no float render targets: HDR range is clipped');
   G.uBlueNoise.value = blueNoiseTexture();
-  const white = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat); white.needsUpdate = true; G.uAOTex.value = white;
+  const white = new THREE.DataTexture(new Uint8Array([255, 255]), 1, 1, THREE.RGFormat); white.needsUpdate = true; G.uAOTex.value = white;
 
   // ---------------------------------------------------------------- full-screen passes + driver scene
   const driver = new THREE.Scene(); driver.matrixWorldAutoUpdate = false; driver.matrixAutoUpdate = false;
@@ -54,6 +55,8 @@ export async function create(ctx) {
     material(name, fragmentShader, uniforms = {}, extra = {}) { return new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, vertexShader: FS_VERT, fragmentShader, uniforms: { ...G, ...uniforms }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...extra }); },
     target(w, h, o = {}) { const rt = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: HDR, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, ...o }); rt.texture.name = o.name || ''; return rt; },
     draw(material, target) { renderer.setRenderTarget(target); renderer.renderBufferDirect(cam, driver, triGeo, material, tri, null); },
+    /** a mesh of the scene with another material into the bound target */
+    drawGeometry(mesh, material) { renderer.renderBufferDirect(cam, driver, mesh.geometry, material, mesh, null); },
   };
 
   // ---------------------------------------------------------------- generic materials for meshes nobody prepared
@@ -67,7 +70,7 @@ export async function create(ctx) {
   const shadowGeneric = new THREE.ShaderMaterial({ name: 'shadow-generic', glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexShader: `${VERTEX} void main() { ${INST} gl_Position = clipPosition(wp.xyz); }`, fragmentShader: `void main() {}`, toneMapped: false });
 
   // ---------------------------------------------------------------- draw lists
-  const lists = { opaque: [], blend: [], glass: [], overlay: [], cast: [] }, proxies = [tri]; let dirtyLists = true, items = [];
+  const lists = { opaque: [], blend: [], glass: [], /** transparent things in front of the glass: userData.overGlass */ over: [], overlay: [], cast: [] }, proxies = [tri]; let dirtyLists = true, items = [];
   const planes = Array.from({ length: 6 }, () => new THREE.Vector4());
   const order = (a, b) => a.ro - b.ro || a.pid - b.pid || a.mid - b.mid || a.gid - b.gid;
   const effective = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
@@ -84,13 +87,13 @@ export async function create(ctx) {
       const u = m.userData, mask = m.layers.mask, isProxy = mask === (1 << LAYER.PROXY); if (isProxy) return;
       let it = old.get(m); if (!it) { it = { mesh: m, proxy: null, vis: false, seen: false, d: 0, x: 0, y: 0, z: 0, r: -1, e12: NaN, e13: 0, e14: 0, e0: 0, e5: 0, e10: 0 }; if (m.isInstancedMesh) m.addEventListener('pipeline', () => {}); }
       if (!it.proxy) it.proxy = Object.create(m, { material: { value: HIDDEN }, children: { value: EMPTY }, visible: { value: true }, frustumCulled: { value: false }, layers: { value: ALL } });
-      const mat = Array.isArray(m.material) ? m.material[0] : m.material; it.ro = m.renderOrder; it.pid = mat.name ? hash(mat.name) : 0; it.mid = mat.id; it.gid = m.geometry.id; it.hook = m.onBeforeRender !== NOOP;
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material; it.ro = m.renderOrder; it.pid = mat.name ? hash(mat.name) : 0; it.mid = mat.id; it.gid = m.geometry.id; it.hook = m.onBeforeRender !== NOOP; it.late = u.prepass === false;
       const solid = !mat.transparent && !m.isSprite; it.depth = u.depthMaterial === undefined ? (solid && m.isMesh ? depthGeneric : null) : u.depthMaterial; it.dynamic = !!u.dynamic; it.shadow = it.dynamic ? null : u.shadowMaterial === undefined ? (solid && m.isMesh ? shadowGeneric : null) : u.shadowMaterial;
       it.boundsDirty = true; items.push(it); proxies.push(it.proxy);
       if (it.shadow && !(mask & ((1 << LAYER.GLASS) | (1 << LAYER.OVERLAY)) && u.shadowMaterial === undefined)) { lists.cast.push(it); casters = true; }
       if (u.shadowOnly) return;
-      if (mask & (1 << LAYER.GLASS)) lists.glass.push(it); else if (mask & (1 << LAYER.OVERLAY)) lists.overlay.push(it); else if (!solid) lists.blend.push(it);
-      else { lists.opaque.push(it); if (it.depth) for (const q of Array.isArray(m.material) ? m.material : [m.material]) if (!q.userData.keepDepthState) { q.depthFunc = THREE.EqualDepth; q.depthWrite = false; } }
+      if (mask & (1 << LAYER.GLASS)) lists.glass.push(it); else if (mask & (1 << LAYER.OVERLAY)) lists.overlay.push(it); else if (!solid) (u.overGlass ? lists.over : lists.blend).push(it);
+      else { lists.opaque.push(it); if (it.depth) depthState(m.material, true); }
     });
     for (const k in lists) lists[k].sort(order);
     scene.updateMatrixWorld(); for (const it of items) { boundsOf(it); if (it.shadow && it.r > 0 && it.r < 400) { box.expandByPoint(_v.set(it.x - it.r, it.y - it.r, it.z - it.r)); box.expandByPoint(_v.set(it.x + it.r, it.y + it.r, it.z + it.r)); } }
@@ -117,6 +120,12 @@ export async function create(ctx) {
     const m = it.mesh; if (it.hook) m.onBeforeRender(renderer, scene, camera_, m.geometry, material, null);
     if (Array.isArray(material)) { for (const g of m.geometry.groups) { const q = material[g.materialIndex]; if (q && q.visible) renderer.renderBufferDirect(camera_, driver, m.geometry, q, m, g); } } else if (material.visible) renderer.renderBufferDirect(camera_, driver, m.geometry, material, m, null);
   }
+  /** nobody reads the normals of this frame (no AO, no traced light): meshes with userData.prepass = false are drawn once, in the opaque pass */
+  let lite = false;
+  const depthState = (m, done) => { for (const q of Array.isArray(m) ? m : [m]) if (!q.userData.keepDepthState) { q.depthFunc = done ? THREE.EqualDepth : THREE.LessEqualDepth; q.depthWrite = !done; } };
+  function solids() {
+    for (const it of lists.opaque) if (it.seen) { const m = it.mesh.material, late = lite && it.late && it.depth; if (late) depthState(m, false); one(it, cam, m); if (late) depthState(m, true); }
+  }
   const back = (a, b) => a.ro - b.ro || b.d - a.d, front = (a, b) => a.d - b.d;
   function drawCasters(c, pl, texel) {
     for (const it of lists.cast) {
@@ -127,7 +136,7 @@ export async function create(ctx) {
 
   // ---------------------------------------------------------------- targets
   const T = { hdr: null, normal: null, /** second colour of the prepass, only when a module sets pipeline.gloss (rtfx.js) */ gloss: null, depth: null, sceneCopy: null, ao: null, history: null, output: null }; let outW = 0, outH = 0, inW = 0, inH = 0, scale = 0, gloss = false;
-  const shadows = createShadows(gfx), gtao = createGTAO(gfx), bloom = createBloom(gfx), taa = createTAA(gfx), exposure = createExposure(gfx), local = createLocalExposure(gfx), grade = createGrade(gfx);
+  const shadows = createShadows(gfx), gtao = createGTAO(gfx), bloom = createBloom(gfx), taa = createTAA(gfx), exposure = createExposure(gfx), local = createLocalExposure(gfx), grade = createGrade(gfx), signGlow = createSignGlow(gfx);
   // a = distance along the view axis in metres: the glass pass cannot sample the depth buffer it is testing against
   const copyMat = gfx.material('copy-down', `${COMMON} uniform sampler2D uSrc; uniform vec2 uPx; uniform int uLevel; in vec2 vUv; layout(location=0) out vec4 o; vec4 t(float x, float y) { vec4 c = textureLod(uSrc, vUv + vec2(x, y) * uPx, 0.); return vec4(min(c.rgb, vec3(500.)), 1. / c.a); }
     void main() { if (uLevel == 0) { ivec2 p = ivec2(gl_FragCoord.xy); float d = texelFetch(uSceneDepth, p, 0).r; o = vec4(min(texelFetch(uSrc, p, 0).rgb, vec3(3e4)), isSkyDepth(d) ? 6e4 : clamp(linearDepth(d), 1e-3, 6e4)); return; }
@@ -168,7 +177,7 @@ export async function create(ctx) {
   }
 
   // ---------------------------------------------------------------- frame
-  const hooks = Object.fromEntries(STAGES.map(s => [s, []])), arg = { renderer, ctx, targets: T, camera: cam, dt: 0, gfx, /** frames the view has rested */ still: 0, /** resolved picture of the last frame { color, aux } in kilonits (its matrix: uPrevViewProj; aux.a = 1 / distance), null after a cut */ last: null, /** draws the visible glass, far to near, into the bound target; pick(mesh) -> material or null */ drawGlass(pick) { for (const it of lists.glass) if (it.seen) { const m = pick(it.mesh); if (m) one(it, cam, m); } }, /** the visible opaque meshes once more, with their main materials, into the bound target (it has to share T.depth) */ drawOpaque() { for (const it of lists.opaque) if (it.seen) one(it, cam, it.mesh.material); } }, carg = { ...arg, index: 0, frustum: null, texel: 0 }, last = { color: null, aux: null }, redraw = [], view = { eye: new THREE.Vector3(), dir: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), axis: new THREE.Vector3(), cx: 0, cy: 0, hx: 1, hy: 1, near: 1, ratio: 4 };
+  const hooks = Object.fromEntries(STAGES.map(s => [s, []])), arg = { renderer, ctx, targets: T, camera: cam, dt: 0, gfx, /** frames the view has rested */ still: 0, /** resolved picture of the last frame { color, aux } in kilonits (its matrix: uPrevViewProj; aux.a = 1 / distance), null after a cut */ last: null, /** draws the visible glass, far to near, into the bound target; pick(mesh) -> material or null */ drawGlass(pick) { for (const it of lists.glass) if (it.seen) { const m = pick(it.mesh); if (m) one(it, cam, m); } }, /** the visible opaque meshes once more, with their main materials, into the bound target (it has to share T.depth) */ drawOpaque() { solids(); } }, carg = { ...arg, index: 0, frustum: null, texel: 0 }, last = { color: null, aux: null }, redraw = [], view = { eye: new THREE.Vector3(), dir: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), axis: new THREE.Vector3(), cx: 0, cy: 0, hx: 1, hy: 1, near: 1, ratio: 4 };
   const run = (stage, extra) => { for (const f of hooks[stage]) try { f(extra || arg); } catch (e) { if (!f.__failed) { f.__failed = true; ctx.report?.('pipeline.' + stage, e); } } };
   const curVP = new THREE.Matrix4(), prevVP = new THREE.Matrix4(), lastVP = new THREE.Matrix4(), hero = new THREE.Box3(new THREE.Vector3(-1, -4, -40), new THREE.Vector3(72, 52, 1)), lastPose = new Float64Array(6); const lens = { /** aperture radius in metres, 0 = pinhole; .006 = 35 mm lens at f/2.8 */ aperture: 0, /** focus distance in metres, null = whatever is in the centre of the picture */ focus: null }; let moved = false, lensN = 0, focus = 10, still = 0, first = true, fresh = true, frameNo = 0, failed = false; // first: no usable history at all, fresh: internal targets are new
   let aa = true; const shadowsOn = params?.get('shadows') !== '0', refine = !ctx.deterministic || +params.get('frames') >= 32, /* short ?frames runs skip the sub-texel shadow refinement: it redraws a cascade per frame */ bloomOn = params?.get('bloom') !== '0';
@@ -203,7 +212,7 @@ export async function create(ctx) {
   }
   /** exposure, glare, display transform of an HDR image (kilonits) */
   function post(src) {
-    mark('exposure'); exposure.render(src, G.uDt.value, first); mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn); mark('grade'); if (viewId && src === T.output) debugView(); else { local.render(src); grade.render(src, null, local); }
+    mark('exposure'); exposure.render(src, G.uDt.value, first); mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn); mark('grade'); if (viewId && src === T.output) debugView(); else { local.render(src); grade.render(src, null, local, first); }
   }
 
   function frame() {
@@ -213,19 +222,20 @@ export async function create(ctx) {
     const sunLit = G.uSunE.value.x + G.uSunE.value.y + G.uSunE.value.z > 1e-6; shadows.enabled = shadowsOn; stats.cascades = 0;
     if (sunLit && shadows.enabled) { planSlices(view, hero, shadows.count, shadows.zone.radius); shadows.plan(view, G.uSunDir.value, redraw, aa && refine && !lensN ? still : 0); if (redraw.length) { mark('shadows'); run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) { carg.targets = T; carg.dt = arg.dt; carg.index = i; carg.camera = shadows.cams[i]; carg.frustum = shadows.state[i].planes; carg.texel = G.uShadowTexel.value.getComponent(i); run('cascade', carg); } shadows.render(i, drawCasters); stats.cascades++; } } if (shadows.pending) still = 0; }
     // 2. depth + normal prepass
-    mark('prepass'); renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); const L = lists.opaque; for (const it of L) if (it.seen && it.depth) one(it, cam, it.depth);
+    mark('prepass'); renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); const L = lists.opaque; lite = !(q.gtao > 0) && !T.gloss; for (const it of L) if (it.seen && it.depth && !(lite && it.late)) one(it, cam, it.depth);
     // 3. ambient occlusion
     mark('gtao'); gtao.render(q, still, first || fresh);
     if (hooks.afterPrepass.length) { mark('afterPrepass'); arg.still = still; arg.last = first ? null : last; last.color = T.output.textures[0]; last.aux = T.output.textures[1]; run('afterPrepass'); }
     // 4. opaque radiance + sky, then alpha-blended decals
-    mark('opaque'); renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, false, false); for (const it of L) if (it.seen) one(it, cam, it.mesh.material); if (lists.blend.length) { lists.blend.sort(back); for (const it of lists.blend) if (it.seen) one(it, cam, it.mesh.material); }
+    mark('opaque'); renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, false, false); solids(); if (lists.blend.length) { lists.blend.sort(back); for (const it of lists.blend) if (it.seen) one(it, cam, it.mesh.material); }
     // 5. blurred copy + glass, far to near
     let glass = false; for (const it of lists.glass) if (it.seen) { glass = true; break; } if (glass) lists.glass.sort(back);
     run('afterOpaque');
     if (glass) { mark('copy'); copyScene(); mark('glass'); renderer.setRenderTarget(T.hdr); for (const it of lists.glass) if (it.seen) one(it, cam, it.mesh.material); }
     run('afterGlass');
+    if (lists.over.length) { renderer.setRenderTarget(T.hdr); lists.over.sort(back); for (const it of lists.over) if (it.seen) one(it, cam, it.mesh.material); }
     // 6. resolve, exposure, bloom, grade
-    mark('taa'); taa.render(still, first, lensN, aa); run('afterTAA'); post(T.output);
+    mark('taa'); taa.render(still, first, lensN, aa); run('afterTAA'); post(T.output); signGlow.after();
     // 7. overlay (display-referred, unjittered)
     if (lists.overlay.length || hooks.overlay.length) { renderer.setRenderTarget(null); renderer.clear(false, true, false); cam.projectionMatrix.elements[8] += 2 * G.uJitter.value.x / inW; cam.projectionMatrix.elements[9] += 2 * G.uJitter.value.y / inH; lists.overlay.sort(back); for (const it of lists.overlay) if (it.seen) one(it, cam, it.mesh.material); run('overlay'); }
     mark(null); fresh = false;
@@ -243,7 +253,7 @@ export async function create(ctx) {
     if (failed || !outW || gl.isContextLost()) return; const t0 = performance.now(), q = ctx.quality, s = quantScale(ctx.renderScale || 1); aa = taa.enabled && q.taa !== false;
     if (Math.abs(s - scale) > 1e-6) { scale = s; allocate(); fresh = true; } // the resolve history has output size and survives
     const n = q.cascades || 3, size = q.shadow || 2048; shadows.configure(size, n); G.uShadowPar.value.set(.00465, 1, q.name === 'low' ? 5 : q.name === 'medium' ? 7 : q.name === 'ultra' ? 14 : 10, q.name === 'low' ? 0 : 2.5 - (refine ? Math.min(1.25, still * .1) : 0)); // w: once the view rests the sub-texel refinement replaces the wide filter
-    scene.updateMatrixWorld(); if (dirtyLists) rebuild(); setCamera(); moved = cull();
+    signGlow.before(); scene.updateMatrixWorld(); if (dirtyLists) rebuild(); setCamera(); moved = cull();
     if (pending.length) readTimers(); driver.children = proxies; sortWas = renderer.sortObjects; renderer.sortObjects = false; const shadowAuto = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false;
     if (reversed) renderer.state.buffers.depth.setReversed(true); // only while we draw: other modules may use plain THREE.Camera passes
     tList = performance.now(); try { renderer.render(driver, cam); } finally { if (reversed) renderer.state.buffers.depth.setReversed(false); }
@@ -251,7 +261,7 @@ export async function create(ctx) {
     prevVP.copy(curVP); first = false; frameNo++; stats.cpu += (performance.now() - t0 - stats.cpu) * .1; stats.draws = renderer.info.render.calls; stats.tris = renderer.info.render.triangles; stats.still = still; stats.scale = scale;
   }
   function resize(w, h) { w = Math.max(8, Math.round(w)); h = Math.max(8, Math.round(h)); if (w === outW && h === outH && scale) return; outW = w; outH = h; scale = quantScale(ctx.renderScale || 1); allocate(); first = true; }
-  canvas.addEventListener('webglcontextlost', () => { freeTargets(); for (const m of [gtao, taa, bloom, exposure, local]) m.lost(); }); // drop everything now, while deleting is still legal
+  canvas.addEventListener('webglcontextlost', () => { freeTargets(); for (const m of [gtao, taa, bloom, exposure, local, signGlow]) m.lost(); }); // drop everything now, while deleting is still legal
   canvas.addEventListener('webglcontextrestored', () => { gl.getExtension('EXT_clip_control'); gl.getExtension('EXT_color_buffer_float'); shadows.restore(); if (outW) allocate(); first = true; dirtyLists = true; });
   resize(renderer.domElement.width, renderer.domElement.height);
   { const lr = params?.get('local')?.split(',').map(Number); if (lr) local.range = [lr[0] || 0, lr[1] ?? lr[0] ?? 0]; } // ?local=shadows,highlights in stops, 0 = off

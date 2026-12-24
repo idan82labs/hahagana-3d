@@ -14,7 +14,7 @@
  {
   "item": "Floor 5, long cabinets",
   "what_is_missing": "Drawn as one rectangle 0.35-0.70 m deep, without divisions, height or legend",
-  "what_we_assumed": "Split into units near the natural width of the models. Kind by drawn depth and place: wall shelf up to about 0.42 m, credenza under windows, tall or low cabinet when deeper. Depths of the models are fixed: the back stands at the wall, the front %(cab)s",
+  "what_we_assumed": "Split into units near the natural width of the models, back at the wall. Kind by drawn depth and place: wall shelf up to about 0.42 m, credenza under windows and behind desks, tall or low cabinet when deeper. Where the model is more than 4 cm too deep or too flat the whole unit is scaled (0.75-1.26, height 1.58-2.65 m); its front then stands within 4.5 cm of the drawn line",
   "confidence": 0.65
  },
  {
@@ -26,13 +26,13 @@
  {
   "item": "Floor 5, kitchen counters",
   "what_is_missing": "Drawn 0.52-0.60 m deep with the sink at any place; the model is 0.65 m deep with its sink in the middle or 0.60 m from one end",
-  "what_we_assumed": "Back at the wall, front 5-13 cm further out than drawn. The sink of the model stands %(sink)s beside the drawn one. The drawn middle of the bowl is kept in \"sink\" [x, y]",
+  "what_we_assumed": "Back at the wall, front 5-13 cm further out than drawn. The sink of the model stands 0.68 m (office 12), 0.40 (office 8), 0.26 (office 16), 0.15 (office 17) and at most 0.12 m (other offices) beside the drawn one. The drawn middle of the bowl is kept in \"sink\" [x, y]",
   "confidence": 0.75
  },
  {
   "item": "Office 12, end of the kitchen at (23.3, 10.1)",
   "what_is_missing": "The front line of the counter runs on in front of the core wall, where it is only 0.27 m deep; no symbol",
-  "what_we_assumed": "Tall cabinet that ends the kitchen, its front 8 cm in front of the counter and 21 cm in front of the drawn line",
+  "what_we_assumed": "Tall cabinet that ends the kitchen, scaled to 0.36 m depth and 1.58 m height; its front stands 9 cm in front of the drawn line and 4 cm behind the front of the counter",
   "confidence": 0.6
  },
  {
@@ -44,7 +44,7 @@
  {
   "item": "Floor 5, chairs",
   "what_is_missing": "Drawn pushed in up to the table edge, some of them where the models have legs, drawers or panels",
-  "what_we_assumed": "%(chairs)s Under the table tops a few chair legs still touch a table leg, at most 4.5 cm",
+  "what_we_assumed": "69 chairs stand up to 5 cm (mean 3 cm) beside their drawn place, where they are clear of the model of the desk. The chair at the reception of office 13 stands 18 cm further back, between the drawer units of the model. Under the table tops some chairs still touch a leg, a panel or a cable tray, at most 4.5 cm deep",
   "confidence": 0.85
  },
  {
@@ -62,7 +62,7 @@
  {
   "item": "Floor 5, furniture at columns",
   "what_is_missing": "The furniture layer runs through the columns C-col-*",
-  "what_we_assumed": "Desks and cabinets end in front of the column and keep all other drawn edges (offices 1, 2, 3, 5, 6, 8, 9, 10, 11, 14, 16)",
+  "what_we_assumed": "Desks and cabinets end in front of the column and keep all other drawn edges",
   "confidence": 0.9
  },
  {
@@ -76,6 +76,12 @@
   "what_is_missing": "Drawn looking at the wall 0.6 m in front of them",
   "what_we_assumed": "Turned by 180 degrees, they look at the two armchairs of the same room",
   "confidence": 0.6
+ },
+ {
+  "item": "Office 7, deep cupboard at (57.97, 10.79)",
+  "what_is_missing": "Drawn 0.84 wide and 0.90 m deep, no legend",
+  "what_we_assumed": "Tall cabinet 0.60 m deep with its front on the drawn line, 0.30 m stay empty behind it",
+  "confidence": 0.65
  },
  {
   "item": "Office 7, small octagon at (65.47, 11.60)",

@@ -8,6 +8,7 @@ uplight        ground light flush with soil or paving                       box 
 table_round    round wooden top d 1.0 on one column (p13)                    chair_wood    wooden chair with a curved back (p13)
 bench          hardwood slats on steel, 1.8 m                                block         concrete seat 2.6 m (rear lawn, p10)
 set_a, set_b   cups, menu card, sugar bowl for a café table
+mound_red, mound_orange   low shrubs closed with flowers
 bin            litter bin                                                    hoop          stainless bike stand
 pot_tall       dark cylinder d .36, h .9                                     pot_tree      dark pot with a stem and a ring of tiny lamps for a clipped crown
 """
@@ -258,7 +259,78 @@ def hoop(K):
 
 ASSETS = dict(parasol_ring=parasol_ring, parasol_dark=parasol_dark, lantern=lantern, spot=spot, uplight=uplight, box=box_, pot_tall=pot_tall, pot_tree=pot_tree, table_round=table_round, chair_wood=chair_wood, bench=bench, block=block, bin=bin_, hoop=hoop, set_a=set_a, set_b=set_b)
 
+
+# ------------------------------------------------------------------ flowering mounds
+HEADS = ((.274, .835, .345, .876),)                                            # uv window of the orange and yellow flower heads in the atlas of the low plants
+
+
+def glb_lods(f):
+    """arrays of a plant asset: [(name, {P, N, UV, C, W}, faces)] and its material"""
+    import struct
+    T = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}; W = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}; b = Path(f).read_bytes(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n]); q = b[28 + n:]
+    def acc(i):
+        c = j["accessors"][i]; v = j["bufferViews"][c["bufferView"]]; w = W[c["type"]]; t = np.dtype(T[c["componentType"]]); o = v.get("byteOffset", 0) + c.get("byteOffset", 0); st = v.get("byteStride") or t.itemsize * w; k = c["count"]
+        return np.frombuffer(np.lib.stride_tricks.as_strided(np.frombuffer(q, np.uint8, count=st * (k - 1) + t.itemsize * w, offset=o), (k, t.itemsize * w), (st, 1)).tobytes(), t).reshape(-1, w)
+    out = []
+    for m in j["meshes"]: p = m["primitives"][0]; a = p["attributes"]; out.append((m["name"], dict(P=acc(a["POSITION"]).astype(float), N=acc(a["NORMAL"]) / 127., UV=acc(a["TEXCOORD_0"]) / 65535., C=acc(a["COLOR_0"]) / 255., W=acc(a["_WIND"]) / 255.), acc(p["indices"]).reshape(-1, 3).astype(int)))
+    return out, j["materials"][0]
+
+
+def glb_write(f, lods, material):
+    """same layout as the plant assets (quantised, bend and phase in _WIND)"""
+    import struct
+    buf, views, accs, meshes = bytearray(), [], [], []
+    def acc(a, ct, ty, target, norm=False, pad=0, mm=False):
+        while len(buf) % 4: buf.append(0)
+        e = {"componentType": ct, "count": a.size if ty == "SCALAR" else len(a), "type": ty}
+        if norm: e["normalized"] = True
+        if mm: e["min"], e["max"] = a.min(0).tolist(), a.max(0).tolist()
+        if pad: a = np.concatenate([a, np.zeros((len(a), pad), a.dtype)], 1)
+        views.append({"buffer": 0, "byteOffset": len(buf), "byteLength": a.nbytes, "target": target, **({"byteStride": a.shape[1] * a.itemsize} if target == 34962 else {})}); buf.extend(a.tobytes()); accs.append({"bufferView": len(views) - 1, **e}); return len(accs) - 1
+    q = lambda a, m, ty: np.clip(np.round(a * m), -m if ty == np.int8 else 0, m).astype(ty)
+    for name, g, I in lods: a = {"POSITION": acc(g["P"].astype("<f4"), 5126, "VEC3", 34962, mm=True), "NORMAL": acc(q(g["N"], 127, np.int8), 5120, "VEC3", 34962, True, 1), "TEXCOORD_0": acc(q(g["UV"], 65535, np.dtype("<u2")), 5123, "VEC2", 34962, True), "COLOR_0": acc(q(g["C"], 255, np.uint8), 5121, "VEC4", 34962, True), "_WIND": acc(q(g["W"], 255, np.uint8), 5121, "VEC2", 34962, True, 2)}; meshes.append({"name": name, "primitives": [{"attributes": a, "indices": acc(I.astype("<u2").reshape(-1, 1), 5123, "SCALAR", 34963), "material": 0}]})
+    while len(buf) % 4: buf.append(0)
+    j = json.dumps({"asset": {"version": "2.0", "generator": "build_plaza_assets"}, "extensionsUsed": ["KHR_mesh_quantization"], "extensionsRequired": ["KHR_mesh_quantization"], "scene": 0, "scenes": [{"nodes": list(range(len(meshes)))}], "nodes": [{"name": m["name"], "mesh": i} for i, m in enumerate(meshes)], "meshes": meshes, "materials": [material], "accessors": accs, "bufferViews": views, "buffers": [{"byteLength": len(buf)}]}, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4)
+    f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(j) + len(buf)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(buf), 0x004E4942) + bytes(buf))
+
+
+def mound(name, green, seed, leaf=(.80, .74, .62), src="shrub_orange_a"):
+    """low shrub under a closed coat of flowers, as in front of the shops on the client's pictures: leaves of the plant team's lantana, its flower heads spread over the whole dome.
+    green = range of the green channel of the tint: .15 red … .8 orange"""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    R = np.random.default_rng(seed); lods, mat = glb_lods(ROOT / f"assets/plants/{src}.glb"); out, proto, wide = [], None, 1.0; unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+    cloud = lods[0][1]["P"]; h = cloud[:, 1].max(); c0 = np.array([(cloud[:, 0].min() + cloud[:, 0].max()) / 2, .16 * h, (cloud[:, 2].min() + cloud[:, 2].max()) / 2]); rel = cloud - c0; rr = np.linalg.norm(rel, axis=1); ru = rel / np.maximum(rr, 1e-9)[:, None]
+    for l, (lod, g, I) in enumerate(lods):
+        n = len(g["P"]); lab = connected_components(coo_matrix((np.ones(3 * len(I)), (I.ravel(), np.roll(I, 1, 1).ravel())), (n, n)), directed=False)[1]; k = lab.max() + 1; cnt = np.bincount(lab, minlength=k); uv = np.stack([np.bincount(lab, g["UV"][:, i], k) / cnt for i in (0, 1)], 1); head = np.zeros(k, bool)
+        for a, b, c, d in HEADS: head |= (uv[:, 0] > a) & (uv[:, 0] < c) & (uv[:, 1] > b) & (uv[:, 1] < d)
+        flower = head.copy()
+        if l < 2 and not head.any(): raise SystemExit("flower heads not found: has the atlas of the low plants changed? see HEADS")
+        if l < 2: head |= (R.uniform(size=k) < .34) & (np.bincount(lab[I[:, 0]], minlength=k) == (8, 2)[l])                 # leaves that the flowers hide
+        use = ~head[lab]; new = np.cumsum(use) - 1; P, N, UV, C, W = [[g[q][use]] for q in ("P", "N", "UV", "C", "W")]; C[0] = C[0] * ((*leaf, 1) if l < 2 else (.95, .55, .45, 1)); F = [new[I[use[I[:, 0]]]]]; m = len(P[0])
+        if l < 2:                                                              # pattern: a head of this level, lying flat round its centre
+            s = sorted((np.flatnonzero(lab == i) for i in np.flatnonzero(flower & (uv[:, 0] < .30))), key=lambda v: np.ptp(g["P"][v], 0).max()); s = s[len(s) // 2]; q = g["P"][s] - g["P"][s].mean(0); nn = unit(g["N"][s].mean(0)); e = unit(np.cross(nn, (0, 0, 1.) if abs(nn[2]) < .9 else (1., 0, 0))); B = np.stack([e, np.cross(nn, e), nn], 1); at = {v: i for i, v in enumerate(s)}
+            proto = (q @ B, g["N"][s] @ B, g["UV"][s], np.array([[at[v] for v in f] for f in I if f[0] in at])); wide = np.ptp(proto[0][:, :2], 0).max()
+        else: a, b, c, d = .2805, .8415, .3085, .8695; r = wide / 2; proto = (np.array([(-r, -r, 0), (r, -r, 0), (r, r, 0), (-r, r, 0.)]), np.tile((0, 0, 1.), (4, 1)), np.array([(a, b), (c, b), (c, d), (a, d)]), np.array([[0, 1, 2], [0, 2, 3]]))
+        cnt, size_ = ((480, .066), (235, .096), (64, .205))[l]; u = (np.arange(cnt) + .5) / cnt; y = 1 - .98 * u; az = np.arange(cnt) * 2.39996 + R.uniform(0, 6); q = np.sqrt(np.maximum(0, 1 - y * y)); D = unit(np.stack([q * np.cos(az), y, q * np.sin(az)], 1) + R.normal(0, .085, (cnt, 3)))
+        for d in D:
+            if R.uniform() > lerp(.45, 1, min(1, max(0, d[1]) / .45)): continue                          # greener towards the foot
+            near = ru @ d > math.cos(.16)
+            if near.sum() < 4: continue
+            p = c0 + d * np.quantile(rr[near], .93) * (R.uniform(.94, 1.02) if l < 2 else .97)
+            if p[1] < .07: continue
+            nn = unit(d + np.array([0, .30, 0]) + R.normal(0, .16, 3)); e = unit(np.cross(nn, unit(R.normal(size=3)))); B = np.stack([e, np.cross(nn, e), nn], 1); s = size_ / wide * (R.uniform(.62, 1.30) if l < 2 else R.uniform(.85, 1.2)); gr = lerp(green[0], green[1], R.beta(1.5, 1.5)); lit = R.uniform(.86, 1); ao = lerp(.62, 1, min(1, p[1] / (.6 * h)))
+            v, vn, vt, f = proto; P.append(p + (v * s) @ B.T); N.append(unit(vn @ B.T * .6 + d * .4)); UV.append(vt); C.append(np.tile((lit, lit * gr, lit * gr * .8, ao), (len(v), 1))); W.append(np.tile((.10 + .28 * p[1] / h, R.uniform()), (len(v), 1))); F.append(f + m); m += len(v)
+        out.append((lod, dict(zip(("P", "N", "UV", "C", "W"), map(np.concatenate, (P, N, UV, C, W)))), np.concatenate(F)))
+    f = OUT / f"assets/street/plaza_{name}.glb"; glb_write(f, out, mat); a = out[0][1]["P"]; print(f"{f}: {[len(i) for _, _, i in out]} tris, size {[round(float(q), 2) for q in np.ptp(a, 0)[[0, 2, 1]]]}, {f.stat().st_size / 1e6:.2f} MB")
+
+
+MOUNDS = dict(mound_red=((.09, .33), 3), mound_orange=((.36, .80), 4))
+
+
 if __name__ == "__main__":
     for n, f in ASSETS.items():
         if sys.argv[1:] and n not in sys.argv[1:]: continue
         K = Kit(); f(K); save(K, f"assets/street/plaza_{n}.glb"); print("    ", {k: v.tri_count() for k, v in K.parts.items()})
+    for n, q in MOUNDS.items():
+        if not sys.argv[1:] or n in sys.argv[1:]: mound(n, *q)

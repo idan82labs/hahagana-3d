@@ -30,8 +30,8 @@ def asphalt_old():
 def asphalt_red():
     """bus lane: red pigmented binder over the asphalt, polished through on the stone tips, rubber film. Our own coat on the scanned relief"""
     s = scan("asphalt_pit_lane"); k = Kit("asphalt_red", 2.0, 2048); up = rng01(_hf(s)); stone = _grade(s, "#6a625b", .9, .40); t = np.clip(lum(stone) / lum(stone).mean(), .35, 2.6); w = .55 * k.fbm(5, 420, .95) + .95 * unit(up) + .45 * k.fbm(2, 12, 1.0); worn = smooth(.75, 2.3, w); gi, gd, gp = k.grains(.0022); g = k.r.standard_normal(len(gp)).astype(f32)[gi]
-    red = hexlin("#9c5053") * (np.exp(.10 * g + .05 * k.fbm(4, 200, 1.0)) * t ** .42)[..., None]; red = mix(red, hexlin("#ab7a77"), .35 * smooth(.2, 1.6, k.fbm(5, 260, 1.0))); c = mix(red, stone, .80 * worn); film = smooth(-.2, 2.0, k.fbm(3, 160, 1.0)); c = mix(c, np.array([.07, .062, .058], f32), .34 * film * (.4 + .6 * up)); c *= (1 - .38 * (1 - up) ** 2)[..., None]
-    n = blend_n(_amp(s["normal"], .95), k.normal(.00006 * g + .00005 * k.band(.0015))); finish("asphalt_red", c, .87 - .06 * worn - .05 * film + .02 * g, normal=n, ao=s["ao"], height=up, relief=.004, own=True, noisy=True)
+    red = hexlin("#a03a40") * (np.exp(.10 * g + .05 * k.fbm(4, 200, 1.0)) * t ** .42)[..., None]; red = mix(red, hexlin("#ae6868"), .35 * smooth(.2, 1.6, k.fbm(5, 260, 1.0))); c = mix(red, stone, .80 * worn); film = smooth(-.2, 2.0, k.fbm(3, 160, 1.0)); c = mix(c, np.array([.07, .062, .058], f32), .34 * film * (.4 + .6 * up)); c *= (1 - .38 * (1 - up) ** 2)[..., None]
+    n = blend_n(_amp(s["normal"], .95), k.normal(.00006 * g + .00005 * k.band(.0015))); finish("asphalt_red", saturate(c, .675) * 1.15, .87 - .06 * worn - .05 * film + .02 * g, normal=n, ao=s["ao"], height=up, relief=.004, own=True, noisy=True)
 
 
 def road_paint():
@@ -49,7 +49,7 @@ def soil():
 
 def soil_dry():
     """the Nesher lots: pale grey-beige clay, shrinkage cracks, limestone chips"""
-    s = scan("dry_ground_rocks"); c = _grade(s, "#b0a48f", .85, .42, 140, .25); finish("soil_dry", c, np.full(c.shape[:2], .93, f32) + .03 * (1 - rng01(s["height"])), normal=_amp(s["normal"], 1.0, 0.8), ao=_ao(s["ao"]), height=rng01(s["height"]), relief=.045, own=False, rdo=16)
+    s = scan("dry_ground_rocks"); c = _grade(s, "#b3a38b", .85, .50, 140, .25); finish("soil_dry", saturate(c, .84), np.full(c.shape[:2], .93, f32) + .03 * (1 - rng01(s["height"])), normal=_amp(s["normal"], 1.0, 0.8), ao=_ao(s["ao"]), height=rng01(s["height"]), relief=.045, own=False, rdo=16)
 
 
 def gravel():
@@ -70,9 +70,9 @@ def grass_dry():
 def scrub():
     """batha slope: clay and stones, straw and green weeds mixed by height (own composite, 4 m)"""
     n = 2048; k = Kit("scrub", 4.0, n); A = scan("dry_ground_rocks"); B = scan("withered_grass"); G = scan("forrest_ground_01"); T = lambda a: np.tile(_px(a, n // 2), (2, 2) + (1,) * (a.ndim - 2)); L = []
-    for s, m, ct, st, f in ((A, "#a4987f", .85, .42, lambda a: a), (B, "#9d8f6b", 1.0, .65, T), (G, "#6d7250", 1.0, .62, T)): L.append((f(_grade(s, m, ct, st, 110, .25)), f(s["normal"]), f(s["ao"]), rng01(f(s["height"]))))
+    for s, m, ct, st, f in ((A, "#a5967c", .85, .50, lambda a: a), (B, "#a08d5f", 1.0, .85, T), (G, "#6f7544", 1.0, .8, T)): L.append((f(_grade(s, m, ct, st, 110, .25)), f(s["normal"]), f(s["ao"]), rng01(f(s["height"]))))
     straw = k.fbm(4, 260, .9); weed = k.fbm(5, 200, .9); W = np.stack([.55 * L[0][3], .55 * L[1][3] + .55 * straw + .1, .55 * L[2][3] + .55 * weed - .15], -1); W = np.maximum(0, W - W.max(-1, keepdims=True) + .22); W /= W.sum(-1, keepdims=True)
-    c, nm = (sum(l[j] * W[..., i:i + 1] for i, l in enumerate(L)) for j in (0, 1)); ao, h = (sum(l[j] * W[..., i] for i, l in enumerate(L)) for j in (2, 3)); finish("scrub", c, .88 + .07 * (1 - h), normal=_amp(nm, 1, .8), ao=_ao(ao), height=rng01(h + .15 * unit(W[..., 1] + W[..., 2])), relief=.06, own=True, noisy=True, rdo=16)
+    c, nm = (sum(l[j] * W[..., i:i + 1] for i, l in enumerate(L)) for j in (0, 1)); ao, h = (sum(l[j] * W[..., i] for i, l in enumerate(L)) for j in (2, 3)); finish("scrub", saturate(c, .68), .88 + .07 * (1 - h), normal=_amp(nm, 1, .8), ao=_ao(ao), height=rng01(h + .15 * unit(W[..., 1] + W[..., 2])), relief=.06, own=True, noisy=True, rdo=16)
 
 
 def mulch():

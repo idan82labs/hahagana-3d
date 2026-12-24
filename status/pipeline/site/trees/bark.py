@@ -1,6 +1,6 @@
 """Four tileable bark sets from CC0 scans -> assets/tex/bark_{brown,grey,palm,eucalyptus}: crop, height-guided seam blending, large stains flattened, colour graded.
 usage: python3 -I bark.py [set …]      (also writes cache/bark/<set>.npz for look.py)"""
-import json, sys
+import functools, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv2
@@ -34,16 +34,20 @@ def seam(L, ax, n):
 def wrapblur(a, s): p = int(s * 3); q = np.pad(a, ((p, p), (p, p)) + ((0, 0),) * (a.ndim - 2), mode="wrap"); return cv2.GaussianBlur(q, (0, 0), s)[p:-p, p:-p]
 
 
-def heal(a, x0, y0, x1, y1, dx):
-    """covers a scar with the surface at the same height, dx further round (all in shares of the tile)"""
-    X0, Y0, X1, Y1 = (int(v * N) for v in (x0, y0, x1, y1)); h, w = Y1 - Y0, X1 - X0; m = np.zeros((h, w), np.float32); m[24:-24, 24:-24] = 1; m = cv2.GaussianBlur(m, (0, 0), 9); m = m if a.ndim == 2 else m[..., None]; s = np.roll(a, -int(dx * N), 1)[Y0:Y1, X0:X1].copy(); a[Y0:Y1, X0:X1] = a[Y0:Y1, X0:X1] * (1 - m) + s * m
+def heal(L, x0, y0, x1, y1, dx):
+    """covers a scar (all in shares of the tile): fine detail of the surface dx further round, tone from left and right of the scar at the same height, ragged wide edge"""
+    X0, Y0, X1, Y1 = (int(v * N) for v in (x0, y0, x1, y1)); s = (N // 2 - (Y0 + Y1) // 2, N // 2 - (X0 + X1) // 2); h, w = (Y1 - Y0) / 2, (X1 - X0) / 2; y, x = np.mgrid[:N, :N] - N / 2.; g = rng_of("heal", x0, y0); q = sum(cv2.resize(g.normal(size=(k, k)).astype(np.float32), (N, N), interpolation=cv2.INTER_CUBIC) * a for k, a in ((12, 14), (40, 9), (128, 5)))
+    d = np.minimum(w - np.abs(x), h - np.abs(y)); m = smoothstep(-6, 34, d + q).astype(np.float32) * (d > -26); keep = (m < .02).astype(np.float32); B = lambda a, sx, sy: cv2.GaussianBlur(a, (0, 0), sigmaX=sx, sigmaY=sy, borderType=cv2.BORDER_REFLECT); o = []
+    for a in L:
+        t = np.roll(a, s, (0, 1)); f = np.roll(t, -int(dx * N), 1); e = (lambda v: v) if a.ndim == 2 else (lambda v: v[..., None]); low = B(t * e(keep), 75, 7) / e(np.maximum(B(keep, 75, 7), 1e-4)); o.append(np.roll(t * (1 - e(m)) + (low + f - B(f, 18, 7)) * e(m), (-s[0], -s[1]), (0, 1)).astype(np.float32))
+    return o
 
 
 def build(name):
     from encode import encode_set, mips
     k = SETS[name]; L = load(k["src"]); H, W = L[0].shape[:2]
     if k["crop"]: x, y, w, h = k["crop"]; L = [a[y:min(H, y + h), x:x + w] for a in L]
-    L = seam(L, 1, k["seam"][0]); L = seam(L, 0, k["seam"][1]); sy, sx = N / L[0].shape[0], N / L[0].shape[1]; L = [cv2.resize(a, (N, N), interpolation=cv2.INTER_AREA) for a in L]; [heal(a, *q) for a in L for q in k.get("heal", ())]; c, n, ao, ro, h = L
+    L = seam(L, 1, k["seam"][0]); L = seam(L, 0, k["seam"][1]); sy, sx = N / L[0].shape[0], N / L[0].shape[1]; L = [cv2.resize(a, (N, N), interpolation=cv2.INTER_AREA) for a in L]; L = functools.reduce(lambda l, q: heal(l, *q), k.get("heal", ()), L); c, n, ao, ro, h = L; c = np.maximum(c, .002)
     n = n * (1, 1, 1); n[..., :2] *= k["bump"]; n = unit(n).astype(np.float32); m = c.mean((0, 1)); y = c @ np.array([.2126, .7152, .0722], np.float32); lo = wrapblur(y, 90); g = (y.mean() / np.maximum(lo, 1e-3)) ** k["flat"]; c = c * g[..., None]; y = y * g; c = y[..., None] * (1 + (c / np.maximum(y, 1e-4)[..., None] - 1) * k["sat"]); q = np.maximum(c / c.mean((0, 1)), 1e-4) ** k["con"]; c = q / q.mean((0, 1)) * np.array(k["mean"]); c = np.clip(c * (.55 + .45 * ao)[..., None] / np.mean(.55 + .45 * ao), .004, .85).astype(np.float32)
     ro = np.clip(k["rough"] + (ro - ro.mean()) * .6, .3, 1); h = np.clip((h - h.min()) / np.ptp(h), 0, 1); np.savez(OUT / f"{name}.npz", rgb=c, n=n, ao=ao, tile=k["tile"]); (encode_set(name, mips(c, n, ao, ro, h, k["rough"], soft=.5))); print(name, "mean", c.mean((0, 1)).round(3).tolist(), "scale", round(sx, 2), round(sy, 2), flush=True)
     b = np.tile(lin2srgb(c), (2, 2, 1)); e = np.tile(n * .5 + .5, (2, 2, 1)); return cv2.resize(np.concatenate([b, e], 1), (1600, 800), interpolation=cv2.INTER_AREA)

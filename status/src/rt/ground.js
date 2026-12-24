@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { G } from '../render/globals.js';
 import { COMMON } from '../render/glsl/common.glsl.js';
 import { RT, rtUniforms as U } from './trace.glsl.js';
+import { PAINT_ROW } from './flags.js';
 
 const SIZE = 360, X0 = 38 - SIZE / 2, Z0 = -14 - SIZE / 2, HN = 512, LOW = -60, HIGH = 140; // square around the building, world metres
 const TOP = /* glsl */`uniform vec4 uTop; in float aMat; in vec4 color; flat out int vMat; out vec3 vCol; out float vY;
@@ -15,7 +16,7 @@ export function createGround(ctx, { call, heights, job }) {
   const { renderer, assets, pipeline } = ctx, gl = renderer.getContext(), float = !!gl.getExtension('EXT_color_buffer_float'), gfx = pipeline?.gfx, meshes = new Map(), top = new THREE.Scene(), cam = new THREE.Camera(); top.matrixWorldAutoUpdate = false;
   let N = 0, alb = null, lit = null, dirty = true, band = -1, picture = null, version = 0, done = 0, sig = ''; const bands = () => (ctx.deterministic ? 1 : N > 1024 ? 6 : 3);
   const pass = (name, out) => new THREE.ShaderMaterial({ name: 'rt:' + name, glslVersion: THREE.GLSL3, vertexShader: TOP, fragmentShader: `uniform highp sampler2D uMatTex; uniform highp usampler2D uRtTex; flat in int vMat; in vec3 vCol; in float vY; layout(location=0) out vec4 o; void main() { ${out} }`, uniforms: { uMatTex: G.uMatTex, uRtTex: U.uRtTex, uTop: { value: new THREE.Vector4(X0, Z0, 1 / SIZE, 0) } }, side: THREE.DoubleSide, toneMapped: false });
-  const colour = pass('ground-colour', 'uint c = uint(min(vMat, 503)); vec2 relief = unpackHalf2x16(texelFetch(uRtTex, ivec2(int(c) * 2 + 1, 0), 0).z); o = vec4(sqrt(clamp(texelFetch(uMatTex, ivec2(5, vMat), 0).rgb * vCol, 0., 1.)), .5 + .5 * relief.x);'), height = pass('ground-height', 'o = vec4(vY, 1., 0., 1.);');
+  const colour = pass('ground-colour', `float relief = vMat < ${PAINT_ROW} ? unpackHalf2x16(texelFetch(uRtTex, ivec2(vMat * 2 + 1, 0), 0).z).x : 1.; o = vec4(sqrt(clamp(texelFetch(uMatTex, ivec2(5, vMat), 0).rgb * vCol, 0., 1.)), .5 + .5 * relief);`), height = pass('ground-height', 'o = vec4(vY, 1., 0., 1.);');
   const flat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
   let light = null;
 

@@ -79,10 +79,10 @@ export function createActions(app) {
 
     end(name) { ui.set({ end: ui.get('end') === name ? null : name }); }, tab(name) { ui.set({ tab: ui.get('tab') === name ? null : name, snap: 'half' }); },
     /** opens a tool panel on either form factor */
-    tool(name) { if (phone()) ui.set({ tab: ui.get('tab') === name ? null : name, snap: 'half' }); else A.end(name); }, sheet(name) { ui.set({ sheet: name }); },
+    tool(name) { if (phone()) ui.set({ tab: ui.get('tab') === name ? null : name, snap: 'half' }); else { if (matchMedia('(max-width: 1500px)').matches) ui.set({ big: false }); A.end(name); } }, sheet(name) { ui.set({ sheet: name }); },
     hide(v = !ui.get('hidden')) { ui.set({ hidden: v }); if (v) app.toast(t(app.touch() ? 'hiddenTouch' : 'hiddenHint'), null, 2600); }, lang(l = store.get('lang') === 'he' ? 'en' : 'he') { store.set({ lang: l }); },
     escape() {
-      const u = ui.get(); if (u.sheet) ui.set({ sheet: null }); else if (u.hidden) A.hide(false); else if (u.end) ui.set({ end: null }); else if (phone() && u.tab) { if (store.get('office') && u.tab === 'floors' && !inside()) A.back(); else ui.set({ tab: null }); } else if (u.big) ui.set({ big: false }); else if (inside()) A.leave(); else if (store.get('office')) A.back(); else if (store.get('level')) A.closeStart(); else return false; return true;
+      const u = ui.get(); if (u.sheet) ui.set({ sheet: null }); else if (u.hidden) A.hide(false); else if (u.end) ui.set({ end: null }); else if (phone() && u.tab) { if (store.get('office') && u.tab === 'floors' && !inside()) A.back(); else ui.set({ tab: null }); } else if (u.big && !store.get('office')) ui.set({ big: false }); else if (inside()) A.leave(); else if (store.get('office')) A.back(); else if (store.get('level')) A.closeStart(); else return false; return true;
     },
     counts: () => { const c = new Set([...Object.keys(store.get('layouts')), ...Object.keys(store.get('palettes'))]).size; return c ? n('share.fits', c) : ''; },
   };

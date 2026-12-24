@@ -30,7 +30,7 @@ export async function create(ctx) {
   const [SHADOWS, SKY, palFile] = await Promise.all([optional('./shadows.js', 'SHADOWS'), optional('./sky.js', 'SKY'), assets.jsonOpt('data/palettes.json')]), chunks = { SKY: SKY || STUB_SKY, SHADOWS: SHADOWS || STUB_SHADOWS };
 
   // ================================================================ material table
-  const ids = [], defs = {}, index = {}, missing = new Set(), layerOf = new Map(); let cap = 512, data = new Float32Array(cap * TEXELS * 4);
+  const ids = [], defs = {}, index = {}, missing = new Set(), layerOf = new Map(); const cap = Math.max(512, Math.ceil((Object.keys(ctx.matDefs || {}).length + 160) / 256) * 256), /* rows: what the data holds plus room for define() at runtime */ data = new Float32Array(cap * TEXELS * 4);
   const tex = new THREE.DataTexture(data, TEXELS, cap, THREE.RGBAFormat, THREE.FloatType); G.uMatTex.value = tex;
   const GRAIN = /wood|oak|walnut|ipe|slat|veneer|brushed|steel|corrugated|deck/, ANISO = /brushed|elevator_steel|handrail|steel_clad/, WET = /asphalt|paver|road_paint|curb|granite_steps|deck_porcelain|roof_(membrane|bitumen|sheet)|soil|gravel/, SMOOTH = /laminate|plastic|glass|chrome|mirror|paint_|panel|alu_|metal_|ceramic|screen|sign|led|lamp|car_|leather/;
   function write(i) {

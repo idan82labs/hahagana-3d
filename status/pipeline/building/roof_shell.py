@@ -242,7 +242,7 @@ class Shell:
                 a, b = np.array(a), np.array(b); u = unit(b - a); n = -right(u); L = math.dist(a, b)
                 if L < .4: continue
                 A, B = a + u * .03 + n * .022, b - u * .03 + n * .022; g.box(fr, (*((A + B) / 2 + n * .004), z + .004), (L - .06, w + .02, .03), "pergola_dark", math.degrees(math.atan2(u[1], u[0]))); q = [A - n * w / 2 + n * .004, B - n * w / 2 + n * .004, B + n * w / 2 + n * .004, A + n * w / 2 + n * .004]
-                v = [(*x, z) for x in q]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1]; g.q(led, "led_warm", *v); s.lamp((A + B) / 2 + n * .004, z, (L - .06, w), "led_warm", math.degrees(math.atan2(u[1], u[0])), "canopy")
+                v = [(*x, z) for x in q]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1]; g.q(led, "roof_led", *v); s.lamp((A + B) / 2 + n * .004, z, (L - .06, w), "roof_led", math.degrees(math.atan2(u[1], u[0])), "canopy")
         zc = top - rb["below_top"] - rb["h"] / 2; zb = top - bl["z_below_top"]; s.n_ribs = s.n_blades = 0
         for f in lp["fields"]:
             if f["canopy"] not in s.can: problem(f"louvre field for unknown canopy {f['canopy']}"); continue
@@ -312,7 +312,7 @@ class Shell:
         z = d["grazer"]
         for q in z["runs"]:
             f = F[(q["block"], q["face"])]; m = (q["from"] + q["to"]) / 2; n = q["to"] - q["from"]; c = f.p(m, z["off"], 0)[:2]; g.box(T, (*c, z["z"] + .002), (n, z["w"] + .016, .045), "bronze_dark", f.rot, .003); l, r = f.lr(q["from"] + .01, q["to"] - .01); w = z["w"] / 2
-            v = [f.p(l, z["off"] - w, z["z"]), f.p(r, z["off"] - w, z["z"]), f.p(r, z["off"] + w, z["z"]), f.p(l, z["off"] + w, z["z"])]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1]; g.q(led, "led_warm", *v); s.lamp(c, z["z"], (n - .02, z["w"]), "led_warm", f.rot, "grazer")
+            v = [f.p(l, z["off"] - w, z["z"]), f.p(r, z["off"] - w, z["z"]), f.p(r, z["off"] + w, z["z"]), f.p(l, z["off"] + w, z["z"])]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1]; g.q(led, "roof_led", *v); s.lamp(c, z["z"], (n - .02, z["w"]), "roof_led", f.rot, "grazer")
         b = d["box"]; f = F[(b["block"], b["face"])]; g.box(T, (*f.p(b["s"], .04 + b["d"] / 2, 0)[:2], b["z"][0]), (b["w"], b["d"], b["z"][1] - b["z"][0]), "metal_black", f.rot, .006)
 
     def frame(s, f, q):
@@ -357,4 +357,4 @@ class Shell:
                 z0, z1 = d["rail_z"][0], d["rail_z"][1]; o0, o1 = off(z0) - .035, off(z1) - .035
                 for p, q in (((ts[i], z0, o0), (ts[i + 1], z1, o1)), ((ts[i], z1, o1), (ts[i + 1], z0, o0))): g.tube(T, [(*(a + u * p[0] + n * p[2]), p[1]), (*(a + u * q[0] + n * (q[2] - .012)), q[1])], .006, "steel_brushed", 6)
             for i in range(0, k, d["washer_every"]):
-                m = (ts[i] + ts[i + 1]) / 2; c = a + u * m + n * (up["t"] + .06); g.box(T, (*c, 0), (.9, .07, .035), "metal_black", ang, .004); v = [(*(c + u * x + n * y), .038) for x, y in ((-.43, -.022), (.43, -.022), (.43, .022), (-.43, .022))]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] > 0 else v[::-1]; g.q(led, "led_warm", *v); s.lamp(c, .039, (.86, .044), "led_warm", ang, "washer", [0, 0, 1])
+                m = (ts[i] + ts[i + 1]) / 2; c = a + u * m + n * (up["t"] + .06); g.box(T, (*c, 0), (.9, .07, .035), "metal_black", ang, .004); v = [(*(c + u * x + n * y), .038) for x, y in ((-.43, -.022), (.43, -.022), (.43, .022), (-.43, .022))]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] > 0 else v[::-1]; g.q(led, "roof_led", *v); s.lamp(c, .039, (.86, .044), "roof_led", ang, "washer", [0, 0, 1])

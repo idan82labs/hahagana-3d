@@ -92,8 +92,8 @@ export function floorPlan(plan, opts) {
   svg.append(furn);
   if (plan) {
     const fac = (plan.facade || []).filter(f => f.a && f.b && f.kind !== 'punched').map(f => `M${XY(f.a)}L${XY(f.b)}`).join(''), win = (plan.facade || []).filter(f => f.a && f.b && f.kind === 'punched').map(f => { const L = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) || 1, at = q => XY([f.a[0] + (f.b[0] - f.a[0]) * q / L, f.a[1] + (f.b[1] - f.a[1]) * q / L]); return (f.windows || []).map(w => `M${at(w.s0)}L${at(w.s1)}`).join(''); }).join('');
-    svg.append(...wallPaths(plan.walls, plan.doors)); const sol = solidPath(plan.solids), st = stairPath(plan.stairs), li = liftPath(plan.elevators), arcs = doorArcs(plan.doors);
-    if (st) svg.append(s('path.p-thin', { d: st })); if (li) svg.append(s('path.p-thin', { d: li })); if (sol) svg.append(s('path.p-solid', { d: sol })); if (fac) svg.append(s('path.p-glass', { d: fac })); if (win) svg.append(s('path.p-glass', { d: win })); if (arcs) svg.append(arcs);
+    svg.append(...wallPaths(plan.walls, plan.doors)); const green = o => o.kind === 'planter', sol = solidPath((plan.solids || []).filter(o => !green(o))), beds = solidPath((plan.solids || []).filter(green)), st = stairPath(plan.stairs), li = liftPath(plan.elevators), arcs = doorArcs(plan.doors);
+    if (st) svg.append(s('path.p-thin', { d: st })); if (li) svg.append(s('path.p-thin', { d: li })); if (beds) svg.append(s('path.p-bed', { d: beds })); if (sol) svg.append(s('path.p-solid', { d: sol })); if (fac) svg.append(s('path.p-glass', { d: fac })); if (win) svg.append(s('path.p-glass', { d: win })); if (arcs) svg.append(arcs);
   }
   svg.append(top, text);
   // the street: Bar-Yehuda with the Metronit lane, as on the brochure plans
@@ -112,7 +112,7 @@ export function floorPlan(plan, opts) {
       g.append(s('text.lb-no', { y: f2(L(two ? -sz[1] * .54 : 0)), style: { '--px': sz[0] } }, o.no)); if (two) g.append(s('text.lb-area', { y: f2(L(sz[0] * .6)), style: { '--px': sz[1] }, direction: 'ltr' }, a));
       if (st.mod) g.append(s('circle.lb-mod', { cx: f2(L(sz[0] * .62 * String(o.no).length * .62 + 6)), cy: f2(L(two ? -sz[1] * .52 - 3.5 : -3.5)), r: f2(L(2.4)) })); text.append(g); marks.set(o.id, g);
     }
-    for (const { r, at } of zones) { const k = t(`room.${r.kind}`), name = k.startsWith('room.') ? r.name_he || '' : k, w = L(name.length * 6.2 + 8); const p = place(at, r.poly, w, L(15)), q = !p && big && place(at, r.poly, L(15), w); if (p) text.append(s('text.lb-room', { x: f2(p[0]), y: f2(-p[1]), direction: rtl() ? 'rtl' : 'ltr' }, name)); else if (q) text.append(s('text.lb-room', { transform: `translate(${f2(q[0])} ${f2(-q[1])}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, name)); }
+    for (const { r, at } of zones) { const k = t(`room.${r.kind}`), name = (r.kind === 'terrace' && r.name_en && r[rtl() ? 'name_he' : 'name_en']) || (k.startsWith('room.') ? r.name_he || '' : k), w = L(name.length * 6.2 + 8); const p = place(at, r.poly, w, L(15)), q = !p && big && place(at, r.poly, L(15), w); if (p) text.append(s('text.lb-room', { x: f2(p[0]), y: f2(-p[1]), direction: rtl() ? 'rtl' : 'ltr' }, name)); else if (q) text.append(s('text.lb-room', { transform: `translate(${f2(q[0])} ${f2(-q[1])}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, name)); }
     if (big) text.append(s('text.lb-room.side', { transform: `translate(${f2(x0 - L(11))} ${f2(-13.5)}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, t('lobbyEntrance')));
   }
   /** enlarged plan: a room tag – number box and area on a plate – where it hides the least furniture */

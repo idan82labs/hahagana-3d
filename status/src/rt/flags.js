@@ -2,8 +2,8 @@
 export const TWO_SIDED = 1, FOLIAGE = 2, GLASS = 4, UNIT_UV = 8, PAINT = 16, LAMP = 32, SKIP = 128; // PAINT is for worker.js only: the colour comes from the variant of the instance
 /** lamps do not stop shadow rays, so that these can aim at the middle of a luminaire; screens and signs do */
 const LAMPS = ['office', 'common', 'retail', 'facade', 'street'];
-/** rows of the first texture row that hold the car colours, one per variant; material ids stay below */
-export const PAINT_ROW = 504, PAINTS = [[.80, .81, .80], [.0055, .006, .007], [.055, .062, .07], [.42, .44, .46], [.013, .042, .12], [.26, .012, .014], [.46, .40, .31], [.012, .05, .032]], FLAT_PAINT = [0, 1, 5]; // as in glsl/uber_surface.glsl.js
+/** size of the material table: 10 bits per triangle pair, the last 8 rows are the car colours, one per variant. Later materials borrow the most similar row (aliases in tables.js) */
+export const PAINT_ROW = 1024 - 8, PAINTS = [[.80, .81, .80], [.0055, .006, .007], [.055, .062, .07], [.42, .44, .46], [.013, .042, .12], [.26, .012, .014], [.46, .40, .31], [.012, .05, .032]], FLAT_PAINT = [0, 1, 5]; // as in glsl/uber_surface.glsl.js
 /** table of the lamps of a floor: squares of 2 m from the corner of the building (B 0, 0) */
 export const SQUARES = [36, 20];
 /** panes that stop a reflection ray: they mirror or are dark behind. Balustrades, partitions, doors and glass objects are left out, a ray goes straight through */

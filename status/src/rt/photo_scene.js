@@ -23,8 +23,9 @@ export function collect(ctx) {
   function gpu(buffer, Type, size, first, count) { const out = new Type(size * count); gl.bindBuffer(gl.COPY_READ_BUFFER, buffer); gl.getBufferSubData(gl.COPY_READ_BUFFER, first * size * Type.BYTES_PER_ELEMENT, out); gl.bindBuffer(gl.COPY_READ_BUFFER, null); return out; }
   const extent = index => { let lo = Infinity, hi = -1; for (let i = 0; i < index.length; i++) { const v = index[i]; if (v < lo) lo = v; if (v > hi) hi = v; } return [lo, hi - lo + 1]; };
   const pages = [...(I?.pages.values() || [])], assets = [...(I?.assets.values() || [])], at = new Map(assets.map((a, i) => [a, i])), offices = G.uOfficeTex.value.image, pal = G.uPaletteTex.value.image, glass = ctx.glass, own = glassUniforms(scene);
+  const table = T.texture.image, wide = table.width * 4, value = (i, k) => table.data[i * wide + k];
   return {
-    rows: [...T.ids], defs: T.defs, palette: { data: pal.data, width: pal.width, count: pal.height }, offices: offices.data, lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], levelY: Array.from(M.uniforms.uLevelY.value), open: Array.from(M.uniforms.uLevelOpen.value), mask: Array.from(I?.levelMask || []),
+    rows: [...T.ids], defs: T.defs, /** strength of the large stains in colour and roughness, share of the rain that stays, flags: as in the material table of the shaders */ macro: T.ids.map((_, i) => [value(i, 24), value(i, 25), value(i, 28), value(i, 17)]), palette: { data: pal.data, width: pal.width, count: pal.height }, offices: offices.data, lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], levelY: Array.from(M.uniforms.uLevelY.value), open: Array.from(M.uniforms.uLevelOpen.value), mask: Array.from(I?.levelMask || []),
     outlines: M.light.outlines, wet: G.uWet.value, foliage: ctx.quality.foliage ?? 1, glass: glass?.types || {}, blinds: own && { office: own.uBlindTex.value.image.data, plan: own.uPlanTex.value.image.data }, meshes,
     assets: assets.map(a => ({ path: a.path, ready: a.state === 'ready', hx: a.hx, hy: a.hy, hz: a.hz, cy: a.cy, r: a.r, border: a.border, stretch: a.stretch, plant: a.plant, emit: !!a.emit, lods: a.lods.map(l => l.ranges.map(r => ({ page: pages.indexOf(r.page), start: r.start / 4, count: r.count }))) })),
     handles: [...(I?.handles || [])].filter(h => h.visible || h.light).map(h => ({ office: h.office, level: h.level, inside: h.inside, visible: h.visible, parts: [...h.parts].map(([a, list]) => [at.get(a), list]) })),
@@ -74,10 +75,10 @@ const LOD = [.05, .012, .0015], BEHIND_GLASS = 1 / .45, BACKING = [.03, .052, .0
 
 // ================================================================ scene of the photo
 /**
- * view: { world, proj (matrices of the camera, 16 numbers each), height (pixels) }; options: { triangles: limit of different triangles, lamps: false = none in the scene }
+ * view: { world, proj (matrices of the camera, 16 numbers each), height (pixels) }; options: { triangles: limit of different triangles, coarser: fixed factor for the detail of the furniture instead (tests) }
  * head: { materials (text), rows (text), glass, meshes, chunks: [[from, to]], sets, stats }; a mesh = { c: chunk, v, t, m, p, x: [offset, elements] in it } with the arrays of Tracer.add_mesh / add_instances
  */
-export function* pack(S, view, { triangles = 1.5e6 } = {}) {
+export function* pack(S, view, { triangles = 1.2e6, coarser = 0 } = {}) {
   const V = viewOf(view), { eye } = V, pixel = 2 * V.tan / view.height, stats = { meshes: 0, instances: 0, unique: 0, total: 0, blinds: 0, lamps: 0, coarse: 1 };
   const isIn = (l, x, y) => l >= 0 && l < 11 && !!S.outlines[l] && inPoly(S.outlines[l], x, y);
   let here = -1; for (let l = 0; l < 11; l++) if (eye[1] > S.levelY[l] && eye[1] < S.levelY[l] + (l ? 3.4 : 6.4) && isIn(l, eye[0], -eye[2])) here = l;
@@ -93,9 +94,10 @@ export function* pack(S, view, { triangles = 1.5e6 } = {}) {
       else { def = { color: '#808080' }; glass = [...t.r0, ...t.b0, ...t.t0, ...(t.kind === 1 ? BACKING : t.kind === 7 ? [1e-4, 1e-4, 1e-4] : [0, 0, 0]), t.ghost, t.kind < 2 ? 1 : 0, t.tilt, t.bow, t.wave]; } }
     else if (d.flags?.includes('foliage') && d.translucency === undefined) def = { ...d, translucency: .5 };
     else if (/^car_paint/.test(id)) def = { ...d, slot: 'paint' };
+    const q = S.macro?.[r]; if (q && !glass) def = { ...def, macro: q[0], macroRough: q[1], puddle: q[2], grain: (q[3] & 128) > 0, flags: [...(def.flags || []), ...(q[3] & 16 ? ['wet'] : [])] };
     plainRow.set(r, i = define(id, def, glass)); return i;
   }
-  const emits = r => !!S.defs[S.rows[r]]?.emit, hiddenRow = r => define(S.rows[r] + ' hidden', { color: '#000000', alphaTest: .5, set: 'hidden', emit: S.defs[S.rows[r]].emit, flags: S.defs[S.rows[r]].flags }); // gives light, but neither eye nor mirror sees it
+  const fast = Uint8Array.from(S.rows, id => (S.glass[id] || S.defs[id]?.emit ? 1 : 0)), emits = r => !!S.defs[S.rows[r]]?.emit, hiddenRow = r => define(S.rows[r] + ' hidden', { color: '#000000', alphaTest: .5, set: 'hidden', emit: S.defs[S.rows[r]].emit, flags: S.defs[S.rows[r]].flags }); // gives light, but neither eye nor mirror sees it
 
   // ---------------------------------------------------------------- output: whole meshes in chunks of about 8 MB
   const parts = [], chunks = [], meshes = []; let bytes = 0, from = 0;
@@ -108,6 +110,33 @@ export function* pack(S, view, { triangles = 1.5e6 } = {}) {
     vertex(P, N, T, C, i, ext) { const o = this.nv * 8, f = this.f, u = this.verts; f[o] = P[i * 3]; f[o + 1] = P[i * 3 + 1]; f[o + 2] = P[i * 3 + 2]; u[o + 3] = N ? oct(N[i * 4], N[i * 4 + 1], N[i * 4 + 2]) : 0; if (T) { f[o + 4] = T[i * 2]; f[o + 5] = T[i * 2 + 1]; } u[o + 6] = C ? (C[i * 4] | C[i * 4 + 1] << 8 | C[i * 4 + 2] << 16 | 0xff000000) >>> 0 : 0xffffffff; u[o + 7] = ext; return this.nv++; }
     corner(p, n, uv) { const o = this.nv * 8; this.f.set(p, o); this.verts[o + 3] = oct(...n); this.f[o + 4] = uv[0]; this.f[o + 5] = uv[1]; this.verts[o + 6] = 0xffffffff; return this.nv++; }
     tri(a, b, c, m) { const t = this.nt * 3; this.tris[t] = a; this.tris[t + 1] = b; this.tris[t + 2] = c; this.mats[this.nt++] = m; }
+  }
+
+  // ---------------------------------------------------------------- as fine as the view needs it
+  const FINE = (.4 * pixel) ** 2, COARSE = .0025, STEP = Float64Array.from({ length: 128 }, (_, i) => 2 ** ((i - 64) / 2)); // smallest detail as an angle: in the picture, and outside of it (seen in mirrors, lights the rest)
+  const slots = n => { const size = 2 ** Math.ceil(Math.log2(n * 1.6 + 8)), K = new Int32Array(size * 2), at = new Int32Array(size).fill(-1); return (a, b, v) => { for (let i = (a ^ a >>> 15) & size - 1; ; i = i + 1 & size - 1) { if (at[i] < 0) { K[i * 2] = a; K[i * 2 + 1] = b; return at[i] = v; } if (K[i * 2] === a && K[i * 2 + 1] === b) return at[i]; } }; };
+  /** Vertices of one material that share a cell of that size become one: small triangles vanish, surfaces stay closed. -> place, same: the vertex that lends its position / everything else */
+  function weld(M, q, keep) {
+    const { count: n, position: P, normal: N, uv: T, aMat: A } = q, place = new Int32Array(n), same = new Int32Array(n), cell = slots(n), look = slots(n), side = v => (v > 16000 ? 2 : v < -16000 ? 0 : 1); for (let v = 0; v < n; v++) {
+      const px = P[v * 3], py = P[v * 3 + 1], pz = P[v * 3 + 2], x = M[0] * px + M[4] * py + M[8] * pz + M[12], y = M[1] * px + M[5] * py + M[9] * pz + M[13], z = M[2] * px + M[6] * py + M[10] * pz + M[14], row = A[v * 2], dx = x - eye[0], dy = y - eye[1], dz = z - eye[2], c2 = (dx * dx + dy * dy + dz * dz) * (inside(x, y, z, 2) > 0 ? FINE : COARSE * COARSE); if (c2 < 9e-6 || keep(row)) { place[v] = same[v] = v; continue; }
+      const e = (bits(c2) >>> 23) - 127, s = STEP[e + 64], i = Math.floor(px / s), j = Math.floor(py / s), k = Math.floor(pz / s), a = Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791) ^ Math.imul(row * 97 + e, 1640531527), b = Math.imul(i, 1664525) + Math.imul(j, 1013904223) + Math.imul(k, 1540483477) + Math.imul(row * 89 + e, 668265263) | 0; place[v] = cell(a, b, v);
+      const f = (side(N[v * 4]) * 3 + side(N[v * 4 + 1])) * 3 + side(N[v * 4 + 2]) + 27 * A[v * 2 + 1], g = Math.floor(T[v * 2] / (s * 4)), h = Math.floor(T[v * 2 + 1] / (s * 4)); same[v] = look(a ^ Math.imul(f, 374761393) ^ Math.imul(g, 1103515245) ^ Math.imul(h, 1299709), b + Math.imul(f, 1181783497) + Math.imul(g, 69069) + Math.imul(h, 1597334677) | 0, v);
+    } return { place, same };
+  }
+  /** Lamps of a few pixels: closed shapes (bulbs) become octahedra, flat ones (spots) squares, with the same surface and so the same light. at(x, y, z) -> distance in lengths of the mesh, negative outside of the picture */
+  function plainLamps(bag, at) {
+    const f = bag.f, u = bag.verts, list = []; for (let t = 0; t < bag.nt; t++) if (rows[bag.mats[t]].def.emit) list.push(t); if (list.length < 12) return bag;
+    const point = slots(list.length * 3), up = new Int32Array(bag.nv).fill(-1), root = v => { while (up[v] !== v) v = up[v] = up[up[v]]; return v; }, own = v => { const o = v * 8, x = u[o] ^ u[o] >>> 15, y = u[o + 1] ^ u[o + 1] >>> 15, z = u[o + 2] ^ u[o + 2] >>> 15, /* shifted: two signs that change together must not cancel out */ r = point(Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791), Math.imul(x, 1664525) + Math.imul(y, 1013904223) + Math.imul(z, 1540483477) | 0, v); if (up[r] < 0) up[r] = r; if (up[v] < 0) up[v] = r; return r; }; // corners at the same point belong together
+    for (const t of list) { const a = root(own(bag.tris[t * 3])), b = root(own(bag.tris[t * 3 + 1])), c = root(own(bag.tris[t * 3 + 2])); up[b] = a; up[root(c)] = a; }
+    const groups = new Map(); for (const t of list) { const r = root(bag.tris[t * 3]); let g = groups.get(r); if (!g) groups.set(r, g = { t: [], lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], n: [0, 0, 0], area: 0 }); g.t.push(t); const [A, B, C] = [0, 1, 2].map(i => bag.tris[t * 3 + i] * 8), e = [0, 1, 2].map(i => f[B + i] - f[A + i]), d = [0, 1, 2].map(i => f[C + i] - f[A + i]), n = [e[1] * d[2] - e[2] * d[1], e[2] * d[0] - e[0] * d[2], e[0] * d[1] - e[1] * d[0]]; g.area += Math.hypot(...n) / 2; for (let i = 0; i < 3; i++) { g.n[i] += n[i] / 2; for (const o of [A, B, C]) { g.lo[i] = Math.min(g.lo[i], f[o + i]); g.hi[i] = Math.max(g.hi[i], f[o + i]); } } }
+    const gone = new Uint8Array(bag.nt), fresh = []; for (const g of groups.values()) {
+      const c = [0, 1, 2].map(i => (g.lo[i] + g.hi[i]) / 2), size = Math.hypot(...[0, 1, 2].map(i => g.hi[i] - g.lo[i])), d = at(...c), way = Math.hypot(...g.n) / g.area, closed = way < .1 && g.t.length > 8 && g.area > .25 * size * size, flat = way > .97 && g.t.length > 2 && g.area > .3 * size * size; if ((!closed && !flat) || size > (d < 0 ? -d * 4 * COARSE : d * 3 * pixel)) continue;
+      const m = bag.mats[g.t[0]], v0 = bag.tris[g.t[0] * 3] * 8, look = [u[v0 + 6], u[v0 + 7]]; for (const t of g.t) gone[t] = 1; if (closed) fresh.push({ c, m, look, r: Math.sqrt(g.area / 6.9282) }); else { const n = g.n.map(v => v / (way * g.area)); fresh.push({ c, m, look, n, r: Math.sqrt(g.area / 2) }); }
+    } if (!fresh.length) return bag;
+    let left = 0; for (let t = 0; t < bag.nt; t++) if (!gone[t]) left++; const to = new Bag(bag.nv + fresh.length * 24, left + fresh.length * 8), map = new Int32Array(bag.nv).fill(-1), take = v => { if (map[v] < 0) { to.verts.set(u.subarray(v * 8, v * 8 + 8), to.nv * 8); map[v] = to.nv++; } return map[v]; }; to.panes = bag.panes;
+    for (let t = 0; t < bag.nt; t++) if (!gone[t]) to.tri(take(bag.tris[t * 3]), take(bag.tris[t * 3 + 1]), take(bag.tris[t * 3 + 2]), bag.mats[t]);
+    for (const { c, m, look, n, r } of fresh) { const corner = (p, d) => { const v = to.corner(p, d, [0, 0]); to.verts[v * 8 + 6] = look[0]; to.verts[v * 8 + 7] = look[1]; return v; }; if (n) { const e = Math.abs(n[1]) > .9 ? [1, 0, 0] : [0, 1, 0], a = [e[1] * n[2] - e[2] * n[1], e[2] * n[0] - e[0] * n[2], e[0] * n[1] - e[1] * n[0]], l = Math.hypot(...a), U = a.map(v => v / l * r), W = [n[1] * U[2] - n[2] * U[1], n[2] * U[0] - n[0] * U[2], n[0] * U[1] - n[1] * U[0]], v = [U, W, U.map(v => -v), W.map(v => -v)].map(o => corner(c.map((q, i) => q + o[i]), n)); to.tri(v[0], v[1], v[2], m); to.tri(v[0], v[2], v[3], m); }
+      else for (let k = 0; k < 8; k++) { const s = [k & 1 ? -1 : 1, k & 2 ? -1 : 1, k & 4 ? -1 : 1], d = s.map(v => v * .57735), v = [0, 1, 2].map(i => corner(c.map((q, j) => (i === j ? q + s[i] * r : q)), d)); if (s[0] * s[1] * s[2] > 0) to.tri(v[0], v[1], v[2], m); else to.tri(v[0], v[2], v[1], m); } } return to;
   }
 
   // ---------------------------------------------------------------- what stands where: choice of the models
@@ -127,37 +156,39 @@ export function* pack(S, view, { triangles = 1.5e6 } = {}) {
           const seen = inside(x, wy + a.cy * sc, -y, r * 1.1) > 0, rel = r / (d * V.tan) * (behind ? 1 / BEHIND_GLASS : 1) * (seen ? 1 : .3) / coarse.k; if (rel < LOD[2] && !(a.emit && rel > LOD[2] * .2)) continue;
           let l = rel > LOD[0] ? 0 : rel > LOD[1] ? 1 : 2; if (!h.visible) l = 2; l = Math.min(l, a.lods.length - 1);
           const pal = h.office ? S.offices[h.office * 4] : 255, id = `${ai}|${l}|${dx.toFixed(3)}|${dz.toFixed(3)}|${h.visible ? '' : 'h'}`; if (count) { if (!used.has(id)) { used.add(id); for (const q of a.lods[l]) sum += q.count / 3; } continue; }
-          let p = picks.get(id); if (!p) picks.set(id, p = { a: ai, l, dx, dz, hidden: !h.visible, by: new Map() }); let g = p.by.get(pal); if (!g) p.by.set(pal, g = []);
-          const w = rot * Math.PI / 180, c = Math.cos(w) * sc, n = Math.sin(w) * sc; g.push([c, 0, -n, 0, sc, 0, n, 0, c, x, wy, -y, variant & 255, h.office], seen ? d - r : (d - r) * 4);
+          let p = picks.get(id); if (!p) picks.set(id, p = { a: ai, l, dx, dz, hidden: !h.visible, seen: false, by: new Map() }); p.seen ||= seen; let g = p.by.get(pal); if (!g) p.by.set(pal, g = []);
+          const w = rot * Math.PI / 180, c = Math.cos(w) * sc, n = Math.sin(w) * sc; g.push([c, 0, -n, 0, sc, 0, n, 0, c, x, wy, -y, a.plant ? Math.round(seedOf(x, y, k) * 255) : variant & 255, h.office], seen ? d - r : (d - r) * 4);
         }
       } }
     return sum;
   }
   // ---------------------------------------------------------------- the building: which meshes
   const list = S.meshes.map((m, i) => ({ m, i, d: Math.hypot(m.sphere[0] - eye[0], m.sphere[1] - eye[1], m.sphere[2] - eye[2]) - m.sphere[3], seen: inside(...m.sphere) > 0 })).filter(({ m, d, seen }) => !(here >= 0 && m.inner && m.level !== here) && !(!seen && /~fine/.test(m.name) && d > 4));
-  const fixed = (() => { const k = new Set(); let n = 0; for (const { m } of list) if (!k.has(m.key)) { k.add(m.key); n += m.count / 3; } return n; })();
-  while (fixed + choose(true) > triangles && coarse.k < 40) coarse.k *= 1.5; stats.coarse = coarse.k; stats.fixed = Math.round(fixed); choose(false); yield 'choice';
-
   // ---------------------------------------------------------------- the building: triangles
   const shared = new Map(), panes = [];
-  function convert(m, i, start, count, hidden) {
+  function convert(m, i, start, count, hidden, whole) { // whole: every triangle as it is, for meshes that stand in several places
     const q = S.mesh(i, start, count), { index, lo } = q, n = q.count, P = q.position, N = q.normal, T = q.uv, A = q.aMat, C = q.color, W = q.aPane, M = m.matrix, bag = new Bag(n, count / 3), map = new Int32Array(n).fill(-1), last = [0, 0, 0, 0, -1]; let offices = false;
+    const w = whole ? null : weld(M, q, r => fast[r] === 1), place = w?.place, same = w?.same;
     const near = (v, row) => { const x = M[0] * P[v * 3] + M[4] * P[v * 3 + 1] + M[8] * P[v * 3 + 2] + M[12], y = M[1] * P[v * 3] + M[5] * P[v * 3 + 1] + M[9] * P[v * 3 + 2] + M[13], z = M[2] * P[v * 3] + M[6] * P[v * 3 + 1] + M[10] * P[v * 3 + 2] + M[14], d = Math.hypot(x - eye[0], y - eye[1], z - eye[2]) * (inside(x, y, z, 1) > 0 ? 1 : 4); if (d < rows[row].near) rows[row].near = d; };
     const put_ = (v, office, facade) => {
       if (map[v] >= 0) return map[v]; let ext = office; if (W && W[v * 4] > 0 && W[v * 4 + 1] > 0) { const o = v * 4; if (last[4] < 0 || W[o] !== last[0] || W[o + 1] !== last[1] || W[o + 2] !== last[2] || W[o + 3] !== last[3]) { last[0] = W[o]; last[1] = W[o + 1]; last[2] = W[o + 2]; last[3] = W[o + 3]; last[4] = bag.panes.length / 4; bag.panes.push(W[o], W[o + 1], W[o + 2], W[o + 3]); if (facade && W[o + 1] > 1.2) panes.push({ m, w: W[o], h: W[o + 1], rnd: W[o + 2], office, uv: [T[v * 2], T[v * 2 + 1]], p: [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], n: [N[o], N[o + 1], N[o + 2]] }); } ext |= last[4] + 1 << 12; }
-      return map[v] = bag.vertex(P, N, T, C, v, ext);
+      map[v] = bag.vertex(P, N, T, C, v, ext); if (w && place[v] !== v) { const o = map[v] * 8, k = place[v] * 3; bag.f[o] = P[k]; bag.f[o + 1] = P[k + 1]; bag.f[o + 2] = P[k + 2]; } return map[v];
     };
     for (let t = 0; t < count; t += 3) {
-      const a = index[t] - lo, b = index[t + 1] - lo, c = index[t + 2] - lo; if (a === b || b === c || a === c) continue; let r = A[a * 2], o = A[a * 2 + 1] & INSIDE - 1; if (hidden && !emits(r)) continue;
+      let a = index[t] - lo, b = index[t + 1] - lo, c = index[t + 2] - lo; if (w) { if (place[a] === place[b] || place[b] === place[c] || place[a] === place[c]) continue; a = same[a]; b = same[b]; c = same[c]; } else if (a === b || b === c || a === c) continue; let r = A[a * 2], o = A[a * 2 + 1] & INSIDE - 1; if (hidden && !emits(r)) continue;
       if (o) { offices = true; o = Math.max(o + m.add, 0); if (S.offices[o * 4 + 2] & 2) continue; r = swap(S.offices[o * 4], r); }
       const id = S.rows[r], row = hidden ? hiddenRow(r) : plain(r), facade = S.glass[id]?.kind === 0; if (t % 9 === 0 || rows[row].near > 1e8) near(a, row); bag.tri(put_(a, o, facade), put_(b, o, facade), put_(c, o, facade), row);
     }
-    return { bag, offices };
+    const out = whole ? bag : plainLamps(bag, (x, y, z) => { const X = M[0] * x + M[4] * y + M[8] * z + M[12], Y = M[1] * x + M[5] * y + M[9] * z + M[13], Z = M[2] * x + M[6] * y + M[10] * z + M[14], d = Math.hypot(X - eye[0], Y - eye[1], Z - eye[2]); return inside(X, Y, Z, 1) > 0 ? d : -d; });
+    return { bag: out, offices };
   }
+  const uses = new Map(); for (const { m } of list) uses.set(m.key, (uses.get(m.key) || 0) + 1);
   for (const { m, i } of list) {
-    const M = m.matrix, item = [M[0], M[1], M[2], M[4], M[5], M[6], M[8], M[9], M[10], M[12], M[13], M[14], 0, 0]; let q = shared.get(m.key); if (!q) { const { bag, offices } = convert(m, i, m.start, m.count, false); q = emitMesh(bag); if (q && !offices && !bag.panes.length) shared.set(m.key, q); } if (q) { q.items.push(...item); stats.meshes++; stats.total += q.tris; }
+    const M = m.matrix, item = [M[0], M[1], M[2], M[4], M[5], M[6], M[8], M[9], M[10], M[12], M[13], M[14], 0, 0]; let q = shared.get(m.key); if (!q) { let c = uses.get(m.key) > 1 ? convert(m, i, m.start, m.count, false, true) : null; const alike = c && !c.offices && !c.bag.panes.length; if (!alike) c = convert(m, i, m.start, m.count, false); q = emitMesh(c.bag); if (q && alike) shared.set(m.key, q); } if (q) { q.items.push(...item); stats.meshes++; stats.total += q.tris; }
     if (m.hidden) { const h = emitMesh(convert(m, i, m.hidden[0], m.hidden[1], true).bag); if (h) { h.items.push(...item); stats.lamps++; } } yield 'building';
   }
+
+  stats.fixed = stats.unique; if (coarser) coarse.k = coarser; else while (stats.fixed + choose(true) > triangles && coarse.k < 40) { coarse.k *= 1.35; yield 'choice'; } stats.coarse = +coarse.k.toFixed(2); choose(false); yield 'choice';
 
   // ---------------------------------------------------------------- blinds and curtains: the shader of the façade draws them, here they hang behind the glass (glass_shade.glsl.js)
   if (S.blinds && panes.length) {
@@ -188,7 +219,7 @@ export function* pack(S, view, { triangles = 1.5e6 } = {}) {
         let P = q.position; if (p.dx || p.dz) { P = P.slice(); for (let i = 0; i < q.count; i++) { if (p.dx) P[i * 3] = stretch(P[i * 3], a.hx, p.dx, a.border); if (p.dz) P[i * 3 + 2] = stretch(P[i * 3 + 2], a.hz, p.dz, a.border); } } const map = new Int32Array(q.count).fill(-1), v = i => (map[i] < 0 ? map[i] = bag.vertex(P, q.normal, q.uv, q.color, i, 0) : map[i]);
         for (let t = 0; t < q.index.length; t += 3) { const x = q.index[t] - q.lo, y = q.index[t + 1] - q.lo, z = q.index[t + 2] - q.lo; let r = q.aMat[x * 2]; if (p.hidden && !emits(r)) continue; r = swap(pal, r); const row = p.hidden ? hiddenRow(r) : plain(r); if (near < rows[row].near) rows[row].near = near; bag.tri(v(x), v(y), v(z), row); }
       }
-      const g = emitMesh(bag); if (!g) continue; for (let i = 0; i < items.length; i += 2) g.items.push(...items[i]); stats.instances += items.length / 2; stats.total += g.tris * items.length / 2;
+      const big = items.reduce((s, q, i) => (i & 1 ? s : Math.max(s, Math.hypot(q[0], q[2]))), .01), g = emitMesh(p.seen ? plainLamps(bag, () => Math.max(near, .1) / big) : plainLamps(bag, () => -Math.max(near / 4, .1) / big)); if (!g) continue; for (let i = 0; i < items.length; i += 2) g.items.push(...items[i]); stats.instances += items.length / 2; stats.total += g.tris * items.length / 2;
     }
     yield 'furniture';
   }
@@ -197,5 +228,5 @@ export function* pack(S, view, { triangles = 1.5e6 } = {}) {
   flush(); from = bytes; for (const q of meshes) { q.x = put(new Float32Array(q.items)); delete q.items; } if (bytes > from) chunks.push([from, bytes]); // the last chunk: where everything stands
   const sets = new Map(); for (const { def, near, glass } of rows) { const set = !glass && (def.atlas || def.set); if (!set || set === 'hidden') continue; const e = sets.get(set) || sets.set(set, { set, atlas: !!def.atlas, cut: false, texels: 0 }).get(set); e.cut ||= def.alphaTest > 0; e.texels = Math.max(e.texels, (def.atlas ? 1.2 : def.tile || 1) / (Math.max(near, .35) * pixel)); }
   stats.here = here; stats.bytes = bytes; stats.rows = rows.length;
-  return { head: { materials: JSON.stringify(Object.fromEntries(rows.map((r, i) => ['m' + i, r.def]))), rows: rows.map((r, i) => 'm' + i).join('\n'), glass: rows.flatMap((r, i) => (r.glass ? [[i, r.glass]] : [])), meshes, chunks, sets: [...sets.values()], hidden: [...byKey.keys()].some(k => k.endsWith(' hidden')), lamps: S.lamps, dim: Array.from({ length: S.offices.length / 4 }, (_, i) => S.offices[i * 4 + 1] / 255), stats }, parts };
+  return { head: { materials: JSON.stringify(Object.fromEntries(rows.map((r, i) => ['m' + i, r.def]))), rows: rows.map((r, i) => 'm' + i).join('\n'), glass: rows.flatMap((r, i) => (r.glass ? [[i, r.glass]] : [])), meshes, chunks, sets: [...sets.values()], hidden: [...byKey.keys()].some(k => k.endsWith(' hidden')), lamps: S.lamps, wet: S.wet || 0, dim: Array.from({ length: S.offices.length / 4 }, (_, i) => S.offices[i * 4 + 1] / 255), stats }, parts };
 }

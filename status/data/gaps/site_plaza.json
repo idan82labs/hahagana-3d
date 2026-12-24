@@ -2,14 +2,14 @@
  {
   "item": "Entrance to the underground car park",
   "what_is_missing": "No plan or render shows where cars enter the underground car park named in the brief; the 2026 ortho photo shows the basement under construction with a lane along the SE boundary, the rear render (p10) shows lawn there",
-  "what_we_assumed": "Two-lane ramp at the E corner of the plot, along the boundary to the neighbour, from the asphalt apron at the end of the rear road down under the plaza (15 % slope, half of it at both ends, 2.5 m clear height), with barriers, height bar and a parking sign; shrubs screen it from the lawn. The ramp is one function (carpark in build_plaza.py) and can be left out or moved",
+  "what_we_assumed": "Two-lane ramp at the E corner of the plot, along the boundary to the neighbour, from the asphalt apron at the end of the rear road down under the plaza (about 14 % slope, half of it at both ends, 2.5 m clear height), with barriers, height bar and a parking sign; shrubs screen it from the lawn. The ramp is one function (carpark in build_plaza.py) and can be left out or moved",
   "confidence": 0.45
  },
  {
-  "item": "Pavement between the car-park ramp and the asphalt apron",
-  "what_is_missing": "A small wedge of scrub (surface nat_base~9 of ground.json) lies between the plot edge and the apron, outside of the plot",
-  "what_we_assumed": "Nothing was changed outside the plot; the wedge has to become a paved crossing (ground team)",
-  "confidence": 0.9
+  "item": "Boundary to the neighbour's yard (SE side)",
+  "what_is_missing": "Heights of our lawn along the boundary are not shown in any picture; panoramas put the yard 1.5 to 2 m below the plaza",
+  "what_we_assumed": "Lawn stays near plaza level and falls towards the rear road; a concrete retaining wall on the plot edge, up to 1.2 m high, closes the difference. The neighbour's sheet fence stands 0.10 m outside of it",
+  "confidence": 0.5
  },
  {
   "item": "Two dark signs at the junction",
@@ -19,8 +19,8 @@
  },
  {
   "item": "Planting plan",
-  "what_is_missing": "No landscape plan; the renders contradict each other: lavender, broad leaves and ivy over the wall (p13), clipped hedge with small lamps (web version of the same view), red and orange mounds with green domes (p3, p9), dense green shrubs (p24)",
-  "what_we_assumed": "p13 near the steps, orange and white accents along Bar-Yehuda as in p3 and p9, large domes where the entrance view shows them; species from the plant catalogue. Small garden lamps on the wall as in the web version",
+  "what_is_missing": "No landscape plan; the client's pictures differ: clipped hedge, pink flowers and one green dome in the corner planter (web version of the junction view), red and orange mounds with large green domes (p3, p9), lavender, broad leaves and ivy over the wall (p13), dense green shrubs (p24)",
+  "what_we_assumed": "The two pictures the first cameras are compared with (junction view, p3) decide: hedge on the wall, red band behind it, domes and red-orange mounds in the front bed; lavender beside the steps, silver plants and a few trailing groups from p13. Species from the plant catalogue; the dense red and orange mounds are our own variant of its lantana",
   "confidence": 0.7
  },
  {
@@ -43,8 +43,8 @@
  },
  {
   "item": "Street lanterns, benches, bike stands, litter bins",
-  "what_is_missing": "Lantern positions are measured (tour picture), their exact design is only visible in p13; benches, bike stands and bins are in no picture except one concrete seat on the rear lawn (p10)",
-  "what_we_assumed": "Classic four-sided lantern as in p13, plain hardwood benches at the front beds, five stands near the revolving door, two concrete seats on the rear lawn",
+  "what_is_missing": "Lantern positions are measured in the tour picture and agree with p3, but p14 (café corner) shows the corner without the first one; their exact design is only visible in p13. Benches, bike stands and bins are in no picture except one concrete seat on the rear lawn (p10)",
+  "what_we_assumed": "Classic four-sided lantern as in p13. The first one stands about 2.5 m further north along the wall than measured, so that it does not stand in front of the café camera. Plain hardwood benches at the front beds, five stands near the revolving door, two concrete seats on the rear lawn",
   "confidence": 0.5
  },
  {

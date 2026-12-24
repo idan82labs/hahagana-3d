@@ -183,7 +183,7 @@ def fridge(a, w=.60, d=.65, h=1.80):
     for z0, z1 in ((.300, .590), (.720, 1.270)):    # bar handles
         x = -w / 2 + .045; a.cyl(BLK, (x, y1 + .040, z0), .0095, z1 - z0, 20, b=.002)
         for z in (z0 + .035, z1 - .035): a.cyl(BLK, (x, y1 - .001, z), .0070, .037, 14, axis="y", caps="none"); a.cyl(BLK, (x, y1 - .0005, z), .0105, .003, 16, b=.0008, axis="y") if a.L == 0 else None
-    if a.L == 0: a.box("alu_silver", (w / 2 - .075, y1 + .0008, h - .085), (.070, .0016, .0095), .0004); a.box("sign_black", (.0, y1 + .0008, 1.42), (.110, .0016, .038), 0); [seg7(a_, "led_status_white", c, .014, u, 1.432, y1 + .0022) for a_, c, u in ((a, "4", -.018), (a, "1", .022), (a, "8", .034))]; flat(a, "led_status_white", [(.008, 1.4385), (.013, 1.4385), (.013, 1.4398), (.008, 1.4398)], y1 + .0022)
+    if a.L == 0: a.box("alu_silver", (w / 2 - .075, y1 + .0008, h - .085), (.070, .0016, .0095), .0004); a.box("screen_off", (.0, y1 + .0008, 1.42), (.110, .0016, .038), 0); [seg7(a_, "led_status_white", c, .014, u, 1.432, y1 + .0022) for a_, c, u in ((a, "4", -.018), (a, "1", .022), (a, "8", .034))]; flat(a, "led_status_white", [(.008, 1.4385), (.013, 1.4385), (.013, 1.4398), (.008, 1.4398)], y1 + .0022)
 
 
 def coffee_machine(a, w=.32, d=.42, h=.40, with_cup=True):
@@ -199,7 +199,7 @@ def coffee_machine(a, w=.32, d=.42, h=.40, with_cup=True):
     # touch screen on the inclined front
     p, q = V3(0, y0 + .3655, .238), V3(0, y0 + .3522, .335); tl = math.degrees(math.atan2(p[1] - q[1], q[2] - p[2]))
     with a.at(0, p[1] + .0008, p[2], rx=tl):
-        a.extrude_y("sign_black", rrect(.176, .096, .006, a.seg(4, 1), c=(0, .049)), -.001, .0026, b=.0008); a.extrude_y("screen_ui_navy", rrect(.158, .080, .003, 1, c=(0, .049)), .0024, .0031, b=0)
+        a.extrude_y("screen_off", rrect(.176, .096, .006, a.seg(4, 1), c=(0, .049)), -.001, .0026, b=.0008); a.extrude_y("screen_ui_navy", rrect(.158, .080, .003, 1, c=(0, .049)), .0024, .0031, b=0)
         for i in range(6):
             u, v = (i % 3 - 1) * .047, .068 - (i // 3) * .036; m_ = ["screen_ui_gold", "screen_ui_white", "screen_ui_mid"][i % 3]; flat(a, m_, [(u - .011, v + .007), (u - .008, v - .008), (u + .008, v - .008), (u + .011, v + .007)], .0040 if a.L == 0 else .0052, lod=1); flat(a, m_, [(u - .010, v - .0125), (u + .010, v - .0125), (u + .010, v - .0110), (u - .010, v - .0110)], .0040)
     # coffee outlet
@@ -229,10 +229,10 @@ def water_bar(a, w=.30, d=.36, h=.45):
     p, q = V3(0, y1 - .0085, h - .080), V3(0, y1 - .0352, h - .012); tl = math.degrees(math.atan2(p[1] - q[1], q[2] - p[2]))
     if a.L == 2:
         a.box(K, (0, y0 + .154, .07), (w * .62, .004, .20), 0, skip="y"); a.box(STEEL, (0, y1 - .096, .044), (.180, .130, .003), 0, skip="z")
-        with a.at(0, p[1] + .0020, p[2], rx=tl): a.quad("sign_black", [(.118, 0, .003), (-.118, 0, .003), (-.118, 0, .065), (.118, 0, .065)])
+        with a.at(0, p[1] + .0020, p[2], rx=tl): a.quad("screen_off", [(.118, 0, .003), (-.118, 0, .003), (-.118, 0, .065), (.118, 0, .065)])
         return
     with a.at(0, p[1] + .0004, p[2], rx=tl):      # glass touch panel with three round keys
-        a.extrude_y("sign_black", rrect(.236, .062, .010, a.seg(5, 2), c=(0, .034)), -.0006, .0014, b=.0006)
+        a.extrude_y("screen_off", rrect(.236, .062, .010, a.seg(5, 2), c=(0, .034)), -.0006, .0014, b=.0006)
         if a.L == 1: [flat(a, m_, np.array(circle(.0095, 10)) + (u, .034), .0034, lod=1) for u, m_ in ((-.068, "led_status_red"), (0, "led_status_white"), (.068, "led_status_blue"))]
         if a.L == 0:
             for u, m_ in ((-.068, "led_status_red"), (0, "led_status_white"), (.068, "led_status_blue")):
@@ -248,7 +248,7 @@ def water_bar(a, w=.30, d=.36, h=.45):
 
 def microwave(a, w=.48, d=.36, h=.28):
     """solo microwave oven on the counter (z = 0), back at y = -d/2 + 0.02"""
-    y0, y1 = -d / 2, d / 2; K, S = "sign_black", STEEL
+    y0, y1 = -d / 2, d / 2; K, S = "screen_off", STEEL
     a.box("plastic_black", (0, (y0 + y1 - .030) / 2, .012), (w, d - .030, h - .012), .004 if a.L < 2 else 0)
     xd = -w / 2 + .115
     if a.L == 2:

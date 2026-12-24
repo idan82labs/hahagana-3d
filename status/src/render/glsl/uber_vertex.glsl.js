@@ -36,9 +36,10 @@ float stretch1(float x, float h, float d, float b) { float a = abs(x), i = max(h
 
 #ifdef VOLUME
 uniform highp sampler3D uVol[4]; uniform vec4 uVolXf, uVolH; uniform float uVolLevel[12], uVolOn; out vec4 vVolR, vVolG, vVolB; // uVol: daylight SH-L1 of r, g, b + lamps (rgb, vertical ratio)
-void sampleVolume(vec3 loc, int level, float dim) {
+uniform highp sampler2D uOffData;      // texel 12 of an office row: colour of its lamps (mat_light.js)
+void sampleVolume(vec3 loc, int level, vec3 dim) {
   float l = level >= 0 ? uVolLevel[level] : -1.; vVolR = vec4(-9., 0., 0., 0.); vVolG = vVolB = vec4(0.); if (uVolOn < .5 || l < 0.) return;
-  vec3 c = vec3((vec2(loc.x, -loc.z) - uVolXf.xy) * uVolXf.zw + .5 / vec2(textureSize(uVol[0], 0).xy), (l * uVolH.z + clamp((loc.y - uVolH.x) * uVolH.y, 0., uVolH.z - 1.) + .5) / uVolH.w); vec4 a = textureLod(uVol[3], c, 0.) * vec4(vec3(dim), 1.);
+  vec3 c = vec3((vec2(loc.x, -loc.z) - uVolXf.xy) * uVolXf.zw + .5 / vec2(textureSize(uVol[0], 0).xy), (l * uVolH.z + clamp((loc.y - uVolH.x) * uVolH.y, 0., uVolH.z - 1.) + .5) / uVolH.w); vec4 a = textureLod(uVol[3], c, 0.) * vec4(dim, 1.);
   vVolR = textureLod(uVol[0], c, 0.) + a.r * vec4(1., 0., a.a, 0.); vVolG = textureLod(uVol[1], c, 0.) + a.g * vec4(1., 0., a.a, 0.); vVolB = textureLod(uVol[2], c, 0.) + a.b * vec4(1., 0., a.a, 0.);
 }
 #endif
@@ -73,7 +74,7 @@ void main() {
   vUv1 = uv1;
 #endif
 #ifdef VOLUME
-  sampleVolume(vLoc, vInside > .5 ? level : -1, office > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) : (level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y));
+  sampleVolume(vLoc, vInside > .5 ? level : -1, office > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) * texelFetch(uOffData, ivec2(12, min(office, uOfficeCount - 1)), 0).rgb : vec3(level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y));
 #endif
   gl_Position = clipPosition(wp);
   if ((flags & 2) != 0) gl_Position = vec4(2., 2., 2., 1.); // hidden office

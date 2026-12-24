@@ -174,7 +174,7 @@
  "civ_band": {
   "set": "corrugated",
   "tile": 0.5,
-  "color": "#c3c6c7",
+  "color": "#b7b6b6",
   "rough": 0.42,
   "roughTex": 1.0,
   "metal": 0.35,
@@ -517,19 +517,23 @@
  },
  "civ_graphite": {
   "set": "metal_coated",
-  "tile": 0.6,
-  "color": "#4c4e53",
-  "rough": 0.44,
+  "tile": 1.1,
+  "color": "#747376",
+  "rough": 0.46,
   "roughTex": 1.0,
-  "metal": 0.25,
-  "normal": 1,
+  "metal": 0.2,
+  "normal": 0.5,
   "spec": 0.5,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
   "emit": null,
-  "flags": [],
-  "slot": null
+  "flags": [
+   "stochastic"
+  ],
+  "slot": null,
+  "macro": 0.07,
+  "macroRough": 0.12
  },
  "civ_graphite_joint": {
   "set": null,

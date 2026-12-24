@@ -19,8 +19,8 @@ pub const HELP: &str = "rt-bake render --scene scene.json | --building [--levels
   camera (building frame B):  --cam x,y,z --look x,y,z --fov 50 (vertical)  |  --shot name (data/shots.json)  --aperture 0 --focus metres
   light:    --time 19.3  --lamps auto|on|off|office=.5,street=0  --sky clear|none|uniform|file.hdr  --sun 1 (share of the clear-sky sun added to an HDR sky)
   quality:  --spp 128  --budget seconds  --bounces 8  --split 3 (panes followed on both sides)  --clamp 0 (kilonits, default: automatic)  --exact (unbiased: no clamp, no regularisation)
-  image:    --w 1280  --h 720 (default: proportions of the shot, else 16:9)  --out x.png  --ev 0  --exposure N  --raw (no denoiser)  --strength .7  --pfm (also linear kilonits)  --aov (also guide images)
-  other:    --tex folder (PNG texture sets, repeatable)  --include 'L05/*' --exclude '*/ceiling'  --lod LOD0  --variant 0  --threads 4  --seed 0
+  image:    --w 1280  --h 720 (default: proportions of the shot, else 16:9)  --out x.png  --ev 0  --exposure N  --raw (no denoiser)  --strength .7  --pfm (also linear kilonits, noisy and _clean)  --aov (also guide images)
+  other:    --tex folder (PNG texture sets, repeatable)  --geo folder (its files replace those of the same name in assets/geo)  --include 'L05/*' --exclude '*/ceiling'  --lod LOD0  --variant 0  --threads 4  --seed 0
 rt-bake info  --scene scene.json      triangles, instances, materials, lamps, memory
 rt-bake bench [--scene scene.json]    Mrays/s and Mpaths/s from the scene's camera, or on a built-in 1.6 M triangle scene  [--mt: also all cores]";
 
@@ -29,6 +29,7 @@ pub fn load(a: &Args) -> Result<Project, String> {
         Some(s) => Project::load(Path::new(s))?,
         None => Project::new(status_dir(), "data/materials.json")?,
     };
+    p.use_drafts(a.text("geo").map(Path::new))?;
     let s = |k: &str| a.all(k).iter().map(|x| x.to_string()).collect::<Vec<_>>();
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     for g in a.all("glb") {
@@ -162,6 +163,9 @@ pub fn render(a: &Args) -> Result<(), String> {
     let side = |s: &str| out.with_file_name(format!("{}_{s}.png", out.file_stem().and_then(|s| s.to_str()).unwrap_or("render")));
     if a.flag("pfm") {
         write_pfm(&out.with_extension("pfm"), w, h, &l.color)?;
+        if !a.flag("raw") {
+            write_pfm(&out.with_file_name(format!("{}_clean.pfm", out.file_stem().and_then(|s| s.to_str()).unwrap_or("render"))), w, h, &color)?;
+        }
     }
     if a.flag("aov") {
         write_png(&side("noisy"), w, h, &tonemap::to_srgb8(&l.color, exposure, true))?;

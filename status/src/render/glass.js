@@ -12,7 +12,7 @@ import { TYPES, TYPE_OF } from './glsl/glass_optics.glsl.js';
 import './glsl/glass_caustics.glsl.js';
 import { glassVertex, glassGbuffer, glassTrace, glassMain, glassLayer } from './glsl/glass_shade.glsl.js';
 
-const TEXELS = 6, ROWS = 512, OFFICES = 256, MARK = { none: 0, dots: 1, lines: 2, band: 3 }, BLIND = { roller: 0, curtain: 1 }, QN = { low: 0, medium: 1, high: 2, ultra: 3 }, VIEWS = ['', 'mirror', 'through', 'normal', 'reflectance', 'slopes'];
+const TEXELS = 6, ROWS = 1024, OFFICES = 256, MARK = { none: 0, dots: 1, lines: 2, band: 3 }, BLIND = { roller: 0, curtain: 1 }, QN = { low: 0, medium: 1, high: 2, ultra: 3 }, VIEWS = ['', 'mirror', 'through', 'normal', 'reflectance', 'slopes'];
 const _c = new THREE.Color();
 
 export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
