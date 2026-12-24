@@ -29,6 +29,7 @@ fn rounded4(v: vec4f, r: u32) -> vec2u {
 export const kernels = /* wgsl */ `
 var<private> p_org: vec3f; var<private> p_dir: vec3f; var<private> p_beta: vec3f; var<private> p_pdf: f32; var<private> p_width: f32; var<private> p_spread: f32; var<private> p_dist: f32; var<private> p_total: f32;
 var<private> p_state: u32; var<private> p_bounces: u32; var<private> p_events: u32; var<private> p_splits: u32; var<private> p_pending: u32; var<private> p_pixel: u32; var<private> p_sample: u32;
+const MIRROR = 0.0081; // smoother than this (roughness .09) the denoiser leaves a reflection as it is
 var<private> p_specular: bool; var<private> p_primary: bool; var<private> p_mirrored: bool; var<private> p_delta: bool; var<private> p_sharp: bool; var<private> p_queued: bool;
 var<private> p_learn: bool; var<private> p_cell: u32; // a path that feeds the memory of light: its patch at the last surface; p_splits: patches before it
 var<private> p_from_n: vec3f; var<private> p_share: vec3f; var<private> acc_d: vec3f; var<private> acc_s: vec3f; var<private> acc_m: vec3f;
@@ -142,7 +143,7 @@ fn emitter(s: Surf, m: Row, front: bool) -> bool {
 // ---------------------------------------------------------------- what the ray has found: a surface to scatter at
 const END = 0u; const GO = 1u; const SCATTER = 2u; // the branch is over; it goes on with p_org, p_dir; it goes on at the surface described here
 var<private> j_s: Surf; var<private> j_ng: vec3f; var<private> j_ns: vec3f; var<private> j_look: Look; var<private> j_cover: u32; var<private> j_shines: bool; var<private> j_front: bool;
-fn plain(base: vec3f, rough: f32, spec: f32, trans: f32, n: vec3f, cover: u32) -> u32 { j_look = Look(base, rough, 0.0, spec, 0.0, 0.05, 0.0, trans); j_ns = n; j_cover = cover; j_shines = false; return SCATTER; }
+fn plain(base: vec3f, rough: f32, spec: f32, trans: f32, n: vec3f, cover: u32) -> u32 { j_look = look_of(base, rough, 0.0, spec, 0.0, 0.05, 0.0, trans); j_ns = n; j_cover = cover; j_shines = false; return SCATTER; }
 
 /// Thin glass: mirror and / or pass
 fn pane(m: Row) -> u32 {
@@ -178,6 +179,8 @@ fn pane(m: Row) -> u32 {
   p_org = s.p - ng * s.err; p_dir = w; return GO;
 }
 
+fn appearance(s: Surf, m: Row, n: vec3f, width: f32) -> Shaded { if (S.at_app != 0u) { if (mt(s.mat, 2u).y > 0.5) { return app_look(s, m, n, -p_dir, width); } } return look_at(s, m, n, width); }
+
 /// Next surface of the path
 fn arrive() -> u32 {
   let h = path[slot + 2u * S.slots];
@@ -192,7 +195,8 @@ fn arrive() -> u32 {
   }
   let shines = max3(m.emit) > 0.0; j_shines = false; j_cover = 0u;
   if (shines) { j_shines = emitter(s, m, front); }
-  let x = look_at(s, m, select(-s.ns, s.ns, front), p_width); j_look = x.look; j_ns = x.ns;
+  let x = appearance(s, m, select(-s.ns, s.ns, front), p_width); j_look = x.look; j_ns = x.ns; let only = (S.flags >> 8u) & 7u;
+  if (only != 0u) { var c = x.look.base; if (only == 2u) { c = facing() * 0.5 + 0.5; } else if (only == 3u) { c = vec3f(x.look.rough); } else if (only == 4u) { c = vec3f(f32(s.mat)); } add_light(c, vec3f(0.0), true); return END; }
   if (shines && max3(x.look.base) < 0.02) { if (p_primary) { first_hit(vec3f(0.0), vec3f(LAMP), x.ns, 0.0); } return END; } // a black lamp reflects nothing worth following
   if ((S.flags & REGULARIZE) != 0u && !p_specular) { j_look.rough = max(j_look.rough, 0.25); j_look.coat_rough = max(j_look.coat_rough, 0.25); }
   return SCATTER;
@@ -204,8 +208,8 @@ fn scatter() -> u32 {
   let s = j_s; let ng = j_ng; let wo = -p_dir; let ns = facing();
   var b = bsdf_new(j_look, ns, ng, wo); b.cover = j_cover; let first = p_primary;
   if (first) {
-    if (j_shines) { first_hit(vec3f(0.0), vec3f(LAMP), ns, 0.0); } else { first_hit(min(b.diff + b.trans, vec3f(1.0)), min(b.spec_albedo, vec3f(1.0)), ns, max(j_look.rough, 0.045)); }
-    p_sharp = (b.p.x > 0.0 && b.coat_alpha < 0.04) || (b.p.y > 0.0 && b.alpha < 0.04);
+    if (j_shines) { first_hit(vec3f(0.0), vec3f(LAMP), ns, 0.0); } else { first_hit(min(b.diff + b.trans, vec3f(1.0)), min(b.spec_albedo, vec3f(1.0)), ns, max(select(j_look.rough, min(j_look.rough, j_look.coat_rough), b.p.x > 0.05), 0.045)); }
+    p_sharp = (b.p.x > 0.0 && b.coat_alpha < MIRROR) || (b.p.y > 0.0 && b.alpha < MIRROR);
   }
   if (p_bounces > select(S.bounces, S.chain, p_learn)) { return END; } // this ray only looked for light sources
   let leaf = b.p.w > 0.0; let n = select(b.fr.n, vec3f(0.0), leaf); let each = p_bounces < S.full_nee; let sun = S.sun_on != 0u;
@@ -231,7 +235,7 @@ fn scatter() -> u32 {
       if (cs >= 0.01 && (dot(d, ng) > 0.0 || leaf)) { y.dir = d; y.dist = f32(j); y.kind = K_MIRROR; y.c = S.sun_radiance * glass_rt(glass_of(f.w + 1u), cs, true).r * (select(f32(walls), 1.0, each) / sun_pdf()); }
     }
     if (any(y.dir != vec3f(0.0))) {
-      let e = bsdf_eval(b, y.dir); let part = select(vec3f(0.0), e.fd / max(e.f, vec3f(1e-30)), e.f > vec3f(0.0));
+      var e: Eval; if (i == 0u && !next) { e = bsdf_sun(b, y.dir); } else { e = bsdf_eval(b, y.dir); } let part = select(vec3f(0.0), e.fd / max(e.f, vec3f(1e-30)), e.f > vec3f(0.0));
       if (next) {
         if (e.pdf > 1e-12 && max3(e.f) > 0.0) {
           if (first) { p_share = part; }
@@ -283,7 +287,7 @@ fn visit() {
   }
   if (last) { return; } // the last surface receives no light samples: it must not count as a visit in the dark
   p_cell = cell_claim(j_s.p, j_ng, edge); if (p_cell == NONE) { atomicAdd(&ctl.lost, 1u); }
-  j_look = Look(vec3f(1.0), 0.5, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0); p_beta = vec3f(1.0); p_share = vec3f(1.0);
+  j_look = look_of(vec3f(1.0), 0.5, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0); p_beta = vec3f(1.0); p_share = vec3f(1.0);
 }
 /// shading normals must not look away from the viewer
 fn facing() -> vec3f { let c = dot(j_ns, -p_dir); return select(j_ns, unit(j_ns - p_dir * (0.02 - c), j_ng), c < 0.02); }

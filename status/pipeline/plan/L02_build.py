@@ -36,7 +36,7 @@ OID = lambda no: f"{LEVEL}-{int(no):02d}"
 DIR = {"E": (1., 0.), "W": (-1., 0.), "N": (0., 1.), "S": (0., -1.)}
 ROT = {"N": 0, "W": 90, "S": 180, "E": 270}                         # a front that looks to N, W, S, E
 GAP = .003                                                          # air between furniture and wall faces (no coplanar surfaces)
-CAT = json.loads((pt.DATA / "furniture_catalog.json").read_text())    # lead's seed + measured values of the furniture teams (bbox, stretch, variants)
+CAT = json.loads((pt.DATA / "furniture.json").read_text())    # lead's seed + measured values of the furniture teams (bbox, stretch, variants)
 for f in sorted((pt.DATA / "furniture.d").glob("*.json")):
     for k, v in json.loads(f.read_text()).items():
         if isinstance(v, dict):

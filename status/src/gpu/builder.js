@@ -5,5 +5,5 @@ serve({
   async init({ module }) { wasm = await init({ module_or_path: module }); },
   async build(pack) { last?.free(); last = null; const b = last = await build({ lib, memory: wasm.memory }, pack), buffers = [0, 1, 2, 3].map(i => { const a = own(b.buffer(i)); b.drop(i); return a; }); return { layout: b.layout, stats: { ...b.stats, memory: wasm.memory.buffer.byteLength }, buffers, transfer: [...buffers] }; },
   /** other light on the same scene -> the part of the tables that changes */
-  async light({ sky, lamps, dim }) { const { at, data } = await last.light({ sky, lamps, dim }), d = own(data); return { at, data: d, lamps: last.stats.lamps, transfer: [d] }; },
+  async light({ sky, lamps, dim, tint }) { const { at, data } = await last.light({ sky, lamps, dim, tint }), d = own(data); return { at, data: d, lamps: last.stats.lamps, transfer: [d] }; },
 });

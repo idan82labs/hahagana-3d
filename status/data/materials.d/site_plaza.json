@@ -3,6 +3,7 @@
  "pla_sign_cream": { "set": null, "color": "#fff3da", "rough": 0.45, "metal": 0, "emit": { "color": "#ffe2b4", "knits": 2.6, "channel": "sign" } },
  "pla_sign_glow": { "set": null, "color": "#ffe2b0", "rough": 0.6, "metal": 0, "emit": { "color": "#ffc478", "knits": 1.5, "channel": "sign" } },
  "pla_lantern_glass": { "set": null, "color": "#fff4e0", "rough": 0.25, "metal": 0, "emit": { "color": "#ffd29a", "knits": 7.0, "channel": "street" } },
+ "pla_bollard_panel": { "set": null, "color": "#fff1d8", "rough": 0.4, "metal": 0, "emit": { "color": "#ffcf8f", "knits": 2.8, "channel": "street" } },
  "pla_garden_lens": { "set": null, "color": "#fff1d8", "rough": 0.3, "metal": 0, "emit": { "color": "#ffc27a", "knits": 40.0, "channel": "street" } },
  "pla_uplight_lens": { "set": null, "color": "#f3ead8", "rough": 0.12, "metal": 0, "coat": 1, "coatRough": 0.03, "emit": { "color": "#ffc27a", "knits": 22.0, "channel": "street" } },
  "pla_fairy": { "set": null, "color": "#ffe6b8", "rough": 0.4, "metal": 0, "emit": { "color": "#ffbe6b", "knits": 26.0, "channel": "street" } },

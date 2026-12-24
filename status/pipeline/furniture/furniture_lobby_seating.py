@@ -55,18 +55,43 @@ def pillow(w, h, t, mat, L, seed=0, tint=None, n=None):
     v = .97 + .03 * noise3(p.P, 5, seed + 3); p.C = np.repeat(v[:, None], 3, 1) * (lin(tint) if tint else 1); return p
 
 
+def loaf(a, b, z0, z1, ev, ep, zc, nu=170, nv=260):
+    """dense surface of a superellipsoid with its poles left and right: i from -x to +x, j from the back over the top and the front to the floor"""
+    th = np.linspace(.02, math.pi - .02, nu); ph = np.linspace(-.35, 1.5 * math.pi, nv); d = np.stack([-np.cos(th)[:, None] * np.ones(nv), -np.sin(th)[:, None] * np.cos(ph), np.sin(th)[:, None] * np.sin(ph)], -1)
+    e = np.where(d[..., 2] >= 0, *ev); f = ((np.abs(d[..., 0]) ** (2 / ep) + np.abs(d[..., 1]) ** (2 / ep)) ** (ep / e) + np.abs(d[..., 2]) ** (2 / e)) ** (-e / 2); q = d * f[..., None]; h = z1 - z0; z = q[..., 2]
+    return np.stack([q[..., 0] * a, q[..., 1] * b, np.where(z >= 0, zc * h + z * (1 - zc) * h, zc * h + z * zc * h) + z0], -1)
+
+
+def dense(G, fn):
+    """lift a dense surface along its normals"""
+    n = norm(np.cross(np.gradient(G, axis=0), np.gradient(G, axis=1))); return G + n * fn(G.reshape(-1, 3), n.reshape(-1, 3)).reshape(G.shape[:2])[..., None]
+
+
+def dress(p, var, seed, grain=(0, 0, 1)):
+    """metric unwrap + nap tint of a piece with fixed normals"""
+    q = finish(Piece(p.P, p.T, p.UV, p.mat, p.sa, p.w), None, var, seed, grain); assert len(q.T) == len(p.T); same = np.abs(q.P[q.T] - p.P[p.T]).max(); assert same < 1e-4, same
+    return soup(q, p.CN, q.C[q.T] * p.CD[..., None])
+
+
+# brightness of the wall of a joint over the depth below the surface of the cushion (m)
+TONE = ((-.030, -.003, .008, .017), (.08, .17, .72, 1))
+
+
 def armchair():
     M = "velvet_taupe"
     def b(L):
-        n, m, nn = ((58, 32, 7), (25, 15, 4), (9, 5, 2))[L]
+        n, m, nn = ((58, 31, 7), (25, 15, 4), (9, 5, 2))[L]
         half = [(0, -.372), (.17, -.362), (.315, -.300), (.405, -.185), (.430, -.045), (.424, .075), (.405, .178)]
         hgt = curve([0, .2, .38, .55, .72, .88, 1], [.72, .716, .692, .640, .572, .525, .505]); hg = lambda a: np.array([np.mean(hgt(np.clip(x + np.linspace(-.09, .09, 9), 0, 1))) for x in np.atleast_1d(a)])
         sh = tub_shell(half, hg, curve([0, .5, 1], [.078, .086, .092]), M, n, m, nose=.095, nn=nn, seams=(-.46, .46) if L == 0 else (), bulge=.020, zin=.30, top_r=.108)
-        k = ((17, 17, 12), (9, 9, 6), (4, 4, 3))[L]; x, y, z, T = superell(k, .468, .425, .012, .425, (.52, .26), .70, zc=.40); y = y + .05; f = smoothstep(-.1, .5, y); z = z - .024 * f * smoothstep(.2, .42, z) + .012 * (1 - (x / .47) ** 2) * smoothstep(.3, .42, z) * (1 - f)     # front rolls off, slight crown
-        P = np.stack([x, y, z], 1); c = P[T].mean(1); keep = (c[:, 2] > .0125) & ~((c[:, 1] < -.18) & (c[:, 2] < .36)) & (c[:, 1] > -.33) & ~((np.abs(c[:, 0]) > .44) & (c[:, 1] < .05) & (c[:, 2] < .3)); s = Piece(P, T[keep], np.zeros((keep.sum(), 3, 2)), M, 75, "angle")
-        if L == 2: s = soft_low(12, .468, .425, .62, [(.90, .012), (.985, .07), (1, .22), (.93, .34), (.66, .405)], M); s.P[:, 1] += .05; s.P[:, 2] -= .024 * smoothstep(-.1, .5, s.P[:, 1]) * smoothstep(.2, .42, s.P[:, 2])
-        if L < 2: displace(sh, lambda q, N: .0022 * noise3(q, 7.5, 3, 2)); displace(s, lambda q, N: .0030 * noise3(q * (1, 1, .6), 6.5, 9, 2) + .0020 * np.sin(q[:, 0] * 46 + 2.4 * noise3(q, 5, 2)) * smoothstep(-.02, -.20, q[:, 1]))
-        o = [finish(sh, None, .05, 2), finish(s, None, .05, 7, (0, 1, 0))]
+        if L == 2:
+            s = soft_low(12, .468, .425, .62, [(.90, .012), (.985, .07), (1, .22), (.93, .34), (.66, .405)], M); s.P[:, 1] += .05; s.P[:, 2] -= .024 * smoothstep(-.1, .5, s.P[:, 1]) * smoothstep(.2, .42, s.P[:, 2]); return [finish(sh, None, .05, 2), finish(s, None, .05, 7, (0, 1, 0))]
+        displace(sh, lambda q, N: .0022 * noise3(q, 7.5, 3, 2)); sh = finish(sh, None, .05, 2)
+        G = loaf(.468, .425, .012, .425, (.52, .26), .70, .40); x, y, z = G[..., 0], G[..., 1] + .05, G[..., 2]; f = smoothstep(-.1, .5, y); z = z - .024 * f * smoothstep(.2, .42, z) + .012 * (1 - (x / .47) ** 2) * smoothstep(.3, .42, z) * (1 - f)
+        G = dense(np.stack([x, y, z], -1), lambda q, N: (.0030 * noise3(q * (1, 1, .6), 6.5, 9, 2) + .0020 * np.sin(q[:, 0] * 46 + 2.4 * noise3(q, 5, 2)) * smoothstep(-.02, -.20, q[:, 1])) * smoothstep(0, .08, q[:, 2]))
+        s = nest(G, np.stack(np.meshgrid(np.arange(G.shape[0]), np.arange(G.shape[1]), indexing="ij"), -1), sh, M, gap=.006, step=(.036, .090)[L], chord=(.0007, .004)[L], size=((.026, .080), (.06, .20))[L], rows=((60, 30, 0), (0,))[L], key=3); fn = s.fn; s = dress(s, .05, 7, (0, 1, 0))
+        sh = cut(sh, fn, ((-.003, .008), (.004,))[L], TONE, -.034, (None, .35)[L])
+        o = [sh, s]
         if L == 0: o.append(prism(Polygon(fillet([(-.34, -.33), (.34, -.33), (.36, .30), (-.36, .30)], .16, 6, True)), [(0, 0), (0, .02)], "plastic_black"))
         return o
     make("lobby_armchair", b, note="faces +y; velvet tub chair of brochure p11", ao_dist=.35)
@@ -84,19 +109,17 @@ def sofa_curved():
         flat_half = np.array([(0, -.415), (.35, -.415), (.70, -.408), (.95, -.372), (1.105, -.265), (1.165, -.11), (1.168, .04), (1.150, .17)]); half = bend(np.c_[flat_half, np.zeros(len(flat_half))], R)[:, :2]; half[0, 0] = 0
         hgt = curve([0, .3, .52, .68, .80, .92, 1], [.74, .737, .717, .662, .592, .537, .515]); hg = lambda a: np.array([np.mean(hgt(np.clip(x + np.linspace(-.07, .07, 9), 0, 1))) for x in np.atleast_1d(a)])
         sh = tub_shell(half, hg, curve([0, .6, 1], [.095, .100, .100]), M, n, m, nose=.11, nn=nn, seams=(-.55, 0, .55) if L == 0 else (), bulge=.024, zin=.30, top_r=.125, tuck=.05)
-        # seat: lofted loaf (section in y-z along x), ends hidden in the arms, three panels with sewn seams
-        W2 = 1.215; js = (-.42, .42); e = .24; t0 = np.linspace(-(W2 - e), W2 - e, (37, 17, 5)[L]); t0 = np.array(sorted([v for v in t0 if L or all(abs(v - j) > .018 for j in js)] + ([j + d for j in js for d in (-.007, 0, .007)] if L == 0 else []))); q = np.sin(np.linspace(0, math.pi / 2, (9, 5, 2)[L]))[1:]; xs = np.r_[-(W2 - e) - e * q[::-1], t0, (W2 - e) + e * q]
-        k = np.sqrt(np.maximum(0, 1 - np.clip((np.abs(xs) - (W2 - e)) / e, 0, 1) ** 2.6)) ** (1 / 1.3); sec = np.array([(-.36, .20), (-.36, .36), (-.27, .415), (-.05, .428), (.17, .422), (.32, .394), (.415, .322), (.445, .220), (.438, .115), (.412, .035), (.37, .010), (.20, .010)]); S = spline(sec, (27, 13, 6)[L])
-        if L == 2: xs = np.array([-1.215, -1.14, -.78, -.26, .26, .78, 1.14, 1.215]); k = np.sqrt(np.maximum(0, 1 - np.clip((np.abs(xs) - (W2 - e)) / e, 0, 1) ** 2.6)) ** (1 / 1.3); S = np.array([(-.40, .412), (-.10, .424), (.20, .420), (.405, .330), (.445, .205), (.415, .015)])
-        X = np.empty((len(xs), len(S), 3)); cy, cz = .05, .20
-        for i, x in enumerate(xs):
-            j = min(abs(x - v) for v in js); d = norm(np.gradient(S, axis=0)); g = -.0042 if j < 1e-9 and L == 0 else 0; pill = -.006 * math.exp(-(j / .05) ** 2); Y = S + np.stack([-d[:, 1], d[:, 0]], 1) * (-(g + pill))[None] if False else S + np.stack([-d[:, 1], d[:, 0]], 1) * (g + pill) * 1.0
-            X[i] = np.c_[np.full(len(S), x), cy + (Y[:, 0] - cy) * (.25 + .75 * k[i]), np.where(Y[:, 1] > cz, cz + (Y[:, 1] - cz) * (.35 + .65 * k[i]), Y[:, 1])]
-        X = bend(X, R); s = grid(X, M, sa=75)
-        inv = tri_normals(s.P, s.T)[0]; inv = np.einsum("ij,ij->i", inv, s.P[s.T].mean(1) - s.P.mean(0)).mean() < 0; s = grid(X, M, sa=75, convex=-1 if inv else 1)
-        if inv: s.flip()
-        if L < 2: displace(sh, lambda q, N: .0028 * noise3(q, 6.0, 13, 2) * smoothstep(1.2, .9, np.abs(q[:, 0]))); displace(s, lambda q, N: .0042 * noise3(q * (1, 1, .7), 5.0, 19, 2))
-        o = [finish(sh, None, .035, 12), finish(s, None, .035, 17, (0, 1, 0))]
+        # seat: loaf (section in y-z along x) with round ends that reach into the arms, three panels with sewn seams
+        W2, e, js, cy, cz = 1.215, .24, (-.42, .42), .05, .20; end = lambda x: np.sqrt(np.maximum(0, 1 - np.clip((np.abs(x) - (W2 - e)) / e, 0, 1) ** 2.6)) ** (1 / 1.3)
+        def loft(xs, S, pill=.006):
+            j = np.abs(xs[:, None] - js).min(1); d = norm(np.gradient(S, axis=0)); Y = S[None] - np.stack([-d[:, 1], d[:, 0]], 1)[None] * (pill * np.exp(-(j / .05) ** 2))[:, None, None]; k = end(xs)[:, None]; return bend(np.stack([xs[:, None] * np.ones(len(S)), cy + (Y[..., 0] - cy) * (.25 + .75 * k), np.where(Y[..., 1] > cz, cz + (Y[..., 1] - cz) * (.35 + .65 * k), Y[..., 1])], -1), R)
+        if L == 2: s = grid(loft(np.array([-1.215, -1.14, -.78, -.26, .26, .78, 1.14, 1.215]), np.array([(-.40, .412), (-.10, .424), (.20, .420), (.405, .330), (.445, .205), (.415, .015)])), M, sa=75, convex=1); o = [finish(sh, None, .035, 12), finish(s, None, .035, 17, (0, 1, 0))]
+        else:
+            displace(sh, lambda q, N: .0028 * noise3(q, 6.0, 13, 2) * smoothstep(1.2, .9, np.abs(q[:, 0]))); sh = finish(sh, None, .035, 12)
+            q = np.sin(np.linspace(0, math.pi / 2, 90))[1:] ** (2 / 2.6) * e; xs = np.r_[-(W2 - e) - q[::-1], np.linspace(-(W2 - e), W2 - e, 281), (W2 - e) + q]; S = spline(np.array([(-.36, .20), (-.36, .36), (-.27, .415), (-.05, .428), (.17, .422), (.32, .394), (.415, .322), (.445, .220), (.438, .115), (.412, .035), (.37, .010), (.20, .010)]), 200)
+            G = dense(loft(xs, S), lambda q, N: .0042 * noise3(q * (1, 1, .7), 5.0, 19, 2) * smoothstep(0, .08, q[:, 2])); uv = np.stack([xs[:, None] * np.ones(len(S)), np.ones((len(xs), 1)) * seglen(S)], -1)
+            s = nest(G, uv, sh, M, gap=.006, z0=.0130, step=(.040, .100)[L], chord=(.0009, .005)[L], size=((.026, .085), (.07, .22))[L], rows=((60, 30, 0), (0,))[L], seams=[(j, .010, .0042) for j in js] if L == 0 else (), key=5); fn = s.fn; s = dress(s, .035, 17, (0, 1, 0))
+            sh = cut(sh, fn, ((-.003, .008), (.004,))[L], TONE, -.034, (None, .35)[L]); o = [sh, s]
         for (x, y, rz, rx, ry, z), w, c, sd in (((.70, -.185, 171, -24, 4, .612), .44, "#efe2d3", 4), ((-.76, -.165, 190, -27, -6, .600), .42, "#f5efe6", 8)): o.append(pillow(w, w * .97, .20, M, L, sd, c).ry(ry).rx(rx).rz(rz).move(*bend(np.array([x, y, z]), R)))
         if L == 0: base = bend(np.c_[fillet([(-1.05, -.36), (1.05, -.36), (1.05, .24), (-1.05, .24)], .2, 8, True), np.zeros(36)], R)[:, :2]; o.append(prism(Polygon(base), [(0, 0), (0, .02)], "plastic_black"))
         dy = -.02; return group(o, lambda p: p.move(0, dy))
@@ -127,13 +150,13 @@ def sofa_leg():
             return o
         body = []
         for sx in (-1, 1):                                                          # arms: slightly flared slabs
-            a = soft((0, 0, 0), (aw, D - .015, ah - z0), .055, (.010, .008, .010), co((1, 5, 3), (1, 3, 2), 1), 11 + sx); k = a.P[:, 2] / (ah - z0); a.P[:, 0] += sx * .012 * k; body.append(a.move(sx * (W / 2 - aw / 2 - .012), .0, z0))
+            a = soft((0, 0, 0), (aw, D - .015, ah - z0), .055, (.010, .008, .010), co((1, 5, 3), (1, 2, 2), 1), 11 + sx); k = a.P[:, 2] / (ah - z0); a.P[:, 0] += sx * .012 * k; body.append(a.move(sx * (W / 2 - aw / 2 - .012), .0, z0))
             if L == 0:                                                              # piping: outline of the front and the outer face, snapped to the upholstery
                 x0, x1 = sx * (W / 2 - aw + .004), sx * (W / 2 - .018); q = fillet([(x0, z0 + .03), (x1, z0 + .03), (x1, ah - .034), (x0, ah - .034)], .042, 5, True); q = subdivide(q, .10); q[:, 0] += sx * .012 * (q[:, 1] - z0) / (ah - z0); o.append(piping(snap(np.stack([q[:, 0], np.full(len(q), D / 2 + .01), q[:, 1]], 1), a, .0010), M))
                 q = fillet([(-D / 2 + .045, z0 + .045), (D / 2 - .050, z0 + .045), (D / 2 - .050, ah - .045), (-D / 2 + .045, ah - .045)], .060, 6, True); q = subdivide(q, .10); o.append(piping(snap(np.stack([np.full(len(q), sx * (W / 2 + .03)), q[:, 0], q[:, 1]], 1), a, .0010), M))
-        bk = soft((0, 0, 0), (iw + .03, .20, bh - z0), .06, (0, .012, .010), co((8, 1, 2), (4, 1, 1), 1), 21); bk.P[:, 1] -= .035 * bk.P[:, 2] / (bh - z0) * 0 + 0; body.append(bk.move(0, -D / 2 + .108, z0))
-        base = soft((0, .06, z0 + .004), (iw + .02, D - .20, .125), .035, (0, .006, 0), co((6, 1, 1), (3, 1, 1), 1), 31); body.append(base)
-        cu = soft((0, .085, z0 + .118), (iw - .006, D - .235, .150), .060, (.004, .016, .020), co((10, 5, 1), (5, 2, 1), 1), 41); body.append(cu)
+        bk = soft((0, 0, 0), (iw + .03, .20, bh - z0), .06, (0, .012, .010), co((7, 1, 2), (3, 1, 1), 1), 21); bk.P[:, 1] -= .035 * bk.P[:, 2] / (bh - z0) * 0 + 0; body.append(bk.move(0, -D / 2 + .108, z0))
+        base = soft((0, .06, z0 + .004), (iw + .02, D - .20, .125), .035, (0, .006, 0), co((4, 1, 1), (2, 1, 1), 1), 31); body.append(base)
+        cu = soft((0, .085, z0 + .118), (iw - .006, D - .235, .150), .060, (.004, .016, .020), co((9, 4, 1), (4, 2, 1), 1), 41); body.append(cu)
         o += [cut(p, signed([q for q in body if q is not p]), ((.0040, .0150), (.0090,))[L], ((-.0010, .0030, .0070, .0150), (.10, .22, .62, 1)), -.025) for p in body]      # joints: both sides get darker towards the bottom; what lies deep in a neighbour is left out
         if L == 0:
             for z in (z0 + .118 + .030, z0 + .118 + .120): yf = .085 + (D - .235) / 2; q = fillet([(-iw / 2 + .002, yf - .13), (-iw / 2 + .002, yf + .004), (iw / 2 - .002, yf + .004), (iw / 2 - .002, yf - .13)], [0, .062, .062, 0], 5); q = subdivide(q, .075, False); o.append(piping(snap(np.c_[q, np.full(len(q), z)], cu, .0012), M, False))

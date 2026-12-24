@@ -91,7 +91,7 @@ def cove(C, poly, z, w=.10, up=.09, mat="bld_led_cove", led=.03, close="ceiling_
 
 
 # glazing seen across the frame: (u into the pane, y from the middle of the glass, material); 3 mm gasket on the glass, then a bead of 15 x 15 mm
-BEAD = (((.018, .0002), (.018, .0036), (.0172, .0045), (.0150, .0045)), "rubber_black"), (((.015, .0045), (.015, .0187), (.0142, .0195), (0, .0195)), None)
+BEAD = (((.018, 0), (.018, .0036), (.0172, .0045), (.0150, .0045)), "rubber_black"), (((.015, .0045), (.015, .0187), (.0142, .0195), (0, .0195)), None)
 
 
 def beads(l, x0, x1, z0, z1, mat, screws=0):
@@ -104,7 +104,7 @@ def beads(l, x0, x1, z0, z1, mat, screws=0):
                 A, B = loop(u0), loop(u1); w = math.hypot(u1 - u0, y1 - y0)
                 for i in range(4):
                     j = (i + 1) % 4; q = [(*A[i], y0), (*A[j], y0), (*B[j], y1), (*B[i], y1)]; e = i % 2; g = [p[e] for p in q]; uv = list(zip((v, v, v + w, v + w), g)); q = [(p[0], k * p[2], p[1]) for p in q]
-                    if k > 0: q, uv = q[::-1], uv[::-1]
+                    if k < 0: q, uv = q[::-1], uv[::-1]
                     l.quad(m or mat, *q, uv)
                 v += w
     if not screws: return
@@ -161,17 +161,19 @@ def polys2lines(g): return [x for x in getattr(g, "geoms", [g]) if x.geom_type =
 
 
 def cut_floor(C, r, poly=None, w=.004):
-    """polished floor with its saw cuts, 4 mm wide; grey sealant with a hollow face lies just below the floor. The last 8 mm of the floor darken a little towards the cut: from far away
+    """polished floor with its saw cuts, 4 mm wide; grey sealant lies just below the floor, flat (so it takes the baked light of the floor) but shaded hollow. The last 8 mm of the floor darken a little towards the cut: from far away
     the line is wide and faint instead of thin and dark, so it does not break into dashes"""
     area = poly if poly is not None else C.area(r); L = getattr(C, "cuts", None) or []; e = .008; cut, rim = (unary_union([x.buffer(w / 2 + k, cap_style=2, join_style=2) for x in L] or [Polygon()]) for k in (0, e)); C.lay(r, "bld_floor_polished", 0, (0, 0), area.difference(rim) if L else area); done = Polygon()
     for p in polys(rim.difference(cut).intersection(area)) if L else ():
         if p.area < 1e-6: continue
-        v, t = triangulate(ring(orient(p, 1.0).exterior.coords), [ring(h.coords) for h in p.interiors]); d = np.array([cut.distance(Point(q)) for q in v]); k = np.interp(d, (0, e), (.84, 1)); C.floor.tris("bld_floor_polished", np.c_[v, np.zeros(len(v))], v, t, np.tile((0, 0, 1.0), (len(v), 1)), np.c_[k, k, k, np.ones(len(v))])
+        v, t = triangulate(ring(orient(p, 1.0).exterior.coords), [ring(h.coords) for h in p.interiors]); d = np.array([cut.distance(Point(q)) for q in v]); k = np.interp(d, (0, e), (.88, 1)); C.floor.tris("bld_floor_polished", np.c_[v, np.zeros(len(v))], v, t, np.tile((0, 0, 1.0), (len(v), 1)), np.c_[k, k, k, np.ones(len(v))])
+    laid = getattr(C, "sealed", Polygon()); new = []                                                                          # strips of the rooms before this one
     for x in L:
-        for q in polys2lines(x.intersection(area).difference(done)):
-            a, b = np.array(q.coords[0]), np.array(q.coords[-1]); n = math.dist(a, b); l = Loc(C.floor, a, math.degrees(math.atan2(*(b - a)[::-1]))); h = w / 2 + .001
-            P = [(t, y, z) for y, z in ((-h, -.0005), (0, -.0011), (h, -.0005)) for t in (0, n)]; l.tris("silicone_joint", P, [(p[1], p[0]) for p in P], [(0, 1, 3), (0, 3, 2), (2, 3, 5), (2, 5, 4)], [(0, k, 1) for k in (.4, .4, 0, 0, -.4, -.4)], (.70, .68, .67, 1))
+        for q in polys2lines(x.intersection(area).difference(done).difference(laid)):
+            a, b = np.array(q.coords[0]), np.array(q.coords[-1]); u = (b - a) / math.dist(a, b); a, b = (p + u * k * (.003 if area.exterior.distance(Point(p)) < 1e-4 else 0) for p, k in ((a, -1), (b, 1))); new.append(LineString([a, b]).buffer(w / 2 + .001, cap_style=2)); n = math.dist(a, b); l = Loc(C.floor, a, math.degrees(math.atan2(*(b - a)[::-1]))); h = w / 2 + .001
+            P = [(t, y, -.0008) for y in (-h, 0, h) for t in (0, n)]; l.tris("silicone_joint", P, [(p[1], p[0]) for p in P], [(0, 1, 3), (0, 3, 2), (2, 3, 5), (2, 5, 4)], [(0, k, 1) for k in (.4, .4, 0, 0, -.4, -.4)], (.775, .755, .745, 1))
         done = done.union(x.buffer(w / 2 + .001, cap_style=2))
+    C.sealed = unary_union([laid, *new])
 
 
 def hall(C, r, items):

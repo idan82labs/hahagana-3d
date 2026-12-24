@@ -42,7 +42,7 @@ FR = {None: Frame((0, 0), (1, 0)), "N": Frame((-.245, 27.165), (30.43, 38.494)),
 
 # --------------------------------------------------------------------------------------------------------- furniture catalogue
 def catalogue():
-    c = json.loads((DATA / "furniture_catalog.json").read_text())
+    c = json.loads((DATA / "furniture.json").read_text())
     for f in sorted((DATA / "furniture.d").glob("*.json")):
         for k, v in json.loads(f.read_text()).items():
             if isinstance(v, dict): c.setdefault(k, {}).update(v)

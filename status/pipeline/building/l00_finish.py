@@ -75,7 +75,7 @@ def glazed(C):
             for x0, x1, z0, z1 in ((0, e, 0, h), (L - e, L, 0, h), (e, L - e, h - e, h)): block(l, "metal_black", x0, x1, y0, y1, z0, z1, .002, "x" if z0 else "z")
             h -= e
         ends = [q for r in g.rooms for f in g.faces_of(r) for q in [glass_end(g, f)] if q and q[0] is w]
-        glass_wall(C, a + u * i0, b - u * i1, h, [(p - i0, q - i0, z) for p, q, z in sorted(doors)], max(w["t"], .05), cap=.09 if box_ else .05, wide=[(p - i0, q - i0) for _, p, q in ends], screws=0 if not box_ else 1 if side[0] is box_ else -1)
+        glass_wall(C, a + u * i0, b - u * i1, h, [(p - i0, q - i0, z) for p, q, z in sorted(doors)], max(w["t"], .05), cap=.09 if box_ else .05, wide=[(p - i0, q - i0) for _, p, q in ends], screws=0 if not box_ else -1 if side[0] is box_ else 1)
         if not box_ and not v: aprons(C, a, u, n, L, w["t"], h)
         hi = side[int(C.ceil_at(m - n * (w["t"] / 2 + .3)) > C.ceil_at(m + n * (w["t"] / 2 + .3)))]; hi = hi.style if hi is not None else None          # room that sees the wall above the glass
         if top > h + .1 and not box_ and not v: l = Loc(C.ceil, a, math.degrees(math.atan2(u[1], u[0]))); zs = (h + .12, (h + top) / 2, top - .1); block(l, "bld_stone_wall" if hi in ("north", "lift") else "bld_wall_concrete" if hi in ("hall", None) else "bld_plaster_beige" if hi in ("corridor", "meet") else "bld_paint_cream", finish_at(S, a, u, w["t"], zs), L - finish_at(S, b, -u, w["t"], zs), -w["t"] / 2, w["t"] / 2, h, top + .04, .006, "x", skip="u")          # bulkhead up to the ceiling of the hall
@@ -101,8 +101,8 @@ def pick(base, w, h, t, hand):
 
 def meet(C, r, items):
     """glazed meeting room: oak floor, slat wall behind the table, plain ceiling with a light line, lid above it; an open glass box shares walls, floor and beams with the hall"""
-    from l00_lobby import hang, oak_boards
-    g = C.g; area = g.free([r]); op = getattr(r, "open", None) is not None; C.lay(r, "bld_floor_polished" if op else "bld_floor_oak", 0); F = [f for f in g.faces_of(r) if f.column is None]; back = max((f for f in F if not f.openings), key=lambda f: f.L, default=None)
+    from l00_lobby import cut_floor, hang, oak_boards
+    g = C.g; area = g.free([r]); op = getattr(r, "open", None) is not None; cut_floor(C, r) if op else C.lay(r, "bld_floor_oak", 0); F = [f for f in g.faces_of(r) if f.column is None]; back = max((f for f in F if not f.openings), key=lambda f: f.L, default=None)
     high = max((C.ceil_at(np.array(f.P(f.L / 2, -.3))) for f in F), default=CEIL); low = min(Z_MEET, high) if not op else TOP - .62
     for f in g.faces_of(r):
         W = Wall(C, f, low + .05); W.sheet("bld_wall_concrete" if op else "bld_joint_dark" if f is back else "bld_plaster_beige")

@@ -87,7 +87,7 @@ def olive_tree():
 
 def pot(seg, L):
     prof = fillet([(.0, .003), (.255, .003), (.352, .105), (.374, .33), (.371, .640), (.343, .640), (.340, .55)], [0, .11, .10, .30, .010, .006, 0], (6, 2, 1)[L]) if L < 2 else np.array([(.262, .0), (.372, .20), (.371, .640), (.343, .640), (.341, .57)])
-    return lathe(prof, seg, "travertine", sa=50)
+    return lathe(prof, seg, "stone_beige", sa=50)
 
 
 # ------------------------------------------------------------------ areca palms
@@ -163,8 +163,8 @@ def planter_palm():
     W, D, H = 2.4, .8, .42; t = .035; zs = H - .05
     def b(L):
         o = []; R = fillet([(-W / 2, -D / 2), (W / 2, -D / 2), (W / 2, D / 2), (-W / 2, D / 2)], .11, (8, 4, 2)[L], True); Ri = fillet([(-W / 2 + t, -D / 2 + t), (W / 2 - t, -D / 2 + t), (W / 2 - t, D / 2 - t), (-W / 2 + t, D / 2 - t)], .075, (8, 4, 2)[L], True)
-        o.append(prism(R, [(.004, .014), (0, .018), (0, H - .006), (.0018, H - .0018), (.006, H)] if L == 0 else [(0, .014), (0, H)], "travertine", sa=40)); rim = Polygon(inset(R, .006 if L == 0 else 0)).difference(Polygon(inset(Ri, -.004 if L == 0 else 0))); o.append(prism(rim, [(0, H)], None, top="travertine"))
-        o.append(prism(Ri, [(0, zs - .02), (0, H - .004), (-.0035, H)] if L == 0 else [(0, zs - .02), (0, H)], "travertine", sa=40).flip())
+        o.append(prism(R, [(.004, .014), (0, .018), (0, H - .006), (.0018, H - .0018), (.006, H)] if L == 0 else [(0, .014), (0, H)], "stone_beige", sa=40)); rim = Polygon(inset(R, .006 if L == 0 else 0)).difference(Polygon(inset(Ri, -.004 if L == 0 else 0))); o.append(prism(rim, [(0, H)], None, top="stone_beige"))
+        o.append(prism(Ri, [(0, zs - .02), (0, H - .004), (-.0035, H)] if L == 0 else [(0, zs - .02), (0, H)], "stone_beige", sa=40).flip())
         if L < 2: o.append(prism(inset(R, .02), [(0, 0), (0, .016)], "metal_black"))
         soil = prism(Ri, [(0, zs)], None, top="soil"); o.append(soil)
         o += areca((.42, -.06, zs), 1.98, 6 if L == 0 else 5, 15, "palmA", L); o += areca((-.58, .02, zs), 1.42, 4, 10, "palmB", L)
@@ -191,7 +191,7 @@ def planter_round():
     C = np.array([0, 0, 1.17]); A = np.array([.385, .385, .30])
     def b(L):
         o = []; R = .255; H = .80; g = rng("ball")
-        prof = fillet([(0, .003), (R - .006, .003), (R, .008), (R, H - .19), (R - .004, H - .187), (R - .004, H - .183), (R, H - .180), (R, H), (R - .026, H), (R - .026, H - .06)], [0, .002, .002, .001, 0, 0, .001, .007, .004, 0], 2) if L == 0 else np.array([(0, .003), (R, .003), (R, H), (R - .026, H), (R - .026, H - .06)]); o.append(lathe(prof, (48, 24, 12)[L], "travertine", sa=40)); o.append(lathe([(R - .024, H - .05), (0, H - .045)], (32, 16, 8)[L], "soil"))
+        prof = fillet([(0, .003), (R - .006, .003), (R, .008), (R, H - .19), (R - .004, H - .187), (R - .004, H - .183), (R, H - .180), (R, H), (R - .026, H), (R - .026, H - .06)], [0, .002, .002, .001, 0, 0, .001, .007, .004, 0], 2) if L == 0 else np.array([(0, .003), (R, .003), (R, H), (R - .026, H), (R - .026, H - .06)]); o.append(lathe(prof, (48, 24, 12)[L], "stone_beige", sa=40)); o.append(lathe([(R - .024, H - .05), (0, H - .045)], (32, 16, 8)[L], "soil"))
         if L < 2:
             for i in range(5): a = i * 1.35; e = np.array([math.cos(a) * .17, math.sin(a) * .17, 1.12]); P = spline([(math.cos(a) * .022, math.sin(a) * .022, H - .06), (math.cos(a + .4) * .03, math.sin(a + .4) * .03, H + .13), e], 6 if L == 0 else 3); o.append(limb(P, np.linspace(.013, .005, len(P)), (6, 4)[L], key=("b", i)))
         else: o.append(limb(np.array([(0, 0, H - .06), (0, 0, C[2] - .1)]), [.03, .045], 4, key="b"))

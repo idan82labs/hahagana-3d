@@ -130,8 +130,8 @@ impl Builder {
             self.b.push(Instance { mesh, xf, variant: i[12] as u8, office: i[13] as u16 });
         }
     }
-    /// Builds hierarchies and tables. `offices`: number of offices with a dimmer
-    pub fn make(&mut self, offices: usize) {
+    /// Builds hierarchies and tables. `offices`: number of offices with a dimmer, `app`: lamps shine as the real-time renderer draws them
+    pub fn make(&mut self, offices: usize, app: bool) {
         let s = std::mem::take(&mut self.b).build(BuildOptions { accel: false, ..Default::default() });
         let l = &s.materials.list;
         let picture = |i: usize| l[i].set.as_ref().and_then(|n| self.pictures.get(n)).copied().unwrap_or_default();
@@ -140,16 +140,18 @@ impl Builder {
         self.g = Geometry::new(&s, &kinds);
         let lamps = Lamps::new(&s);
         self.count = [self.g.prims.len() as f64, s.insts.iter().map(|i| s.meshes[i.mesh as usize].tris.len()).sum::<usize>() as f64, self.g.nodes.len() as f64, self.g.depth as f64, lamps.total as f64, s.mirrors.len() as f64];
-        self.t = Tables::new(&s, &mut self.g, &lamps, offices, &|m| m.set.as_ref().and_then(|n| self.pictures.get(n)).copied().unwrap_or_default());
+        self.t = Tables::new(&s, &mut self.g, &lamps, offices, app, &|m| m.set.as_ref().and_then(|n| self.pictures.get(n)).copied().unwrap_or_default());
         self.lamps = Some(lamps);
     }
-    /// Dimmers 0..1 of the eight lamp channels and of every office. Returns the upper bound of the light output of all lamps
-    pub fn set_lamps(&mut self, channels: &[f32], offices: &[f32]) -> Res<f32> {
+    /// Dimmers 0..1 of the eight lamp channels and of every office, colour of the lamps of every office (three numbers each, equal luminance, may be empty). Returns the light output of all lamps
+    pub fn set_lamps(&mut self, channels: &[f32], offices: &[f32], tints: &[f32]) -> Res<f32> {
         let s = &mut self.lamps.as_mut().ok_or_else(|| err("call make first"))?.scene;
         s.lamps = Dimmers(channels.try_into().map_err(|_| err("eight channels expected"))?);
         s.office_dim = offices.to_vec();
         let l = Lights::new(s);
-        self.t.set_lamps(&l, offices);
+        // dimmed monitors turn to a warmer white
+        let screens = if self.t.app { vec3(1.32, 0.93, 0.6).lerp(Vec3::ONE, (channels[6] * 1.34 - 0.34).clamp(0.0, 1.0)) } else { Vec3::ONE };
+        self.t.set_lamps(&l, offices, tints, screens);
         Ok(l.flux)
     }
     /// Sampling tables of the sky picture (see `Far`). Returns its mean luminance

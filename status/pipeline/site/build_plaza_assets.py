@@ -12,7 +12,7 @@ mound_red, mound_orange   low shrubs closed with flowers
 bin            litter bin                                                    hoop          stainless bike stand
 pot_tall       dark cylinder d .36, h .9                                     pot_tree      dark pot with a stem and a ring of tiny lamps for a clipped crown
 """
-import sys
+import json, struct, sys
 
 from build_plaza_lib import *                                                  # noqa: F401,F403
 
@@ -325,6 +325,16 @@ def mound(name, green, seed, leaf=(.80, .74, .62), src="shrub_orange_a"):
     f = OUT / f"assets/street/plaza_{name}.glb"; glb_write(f, out, mat); a = out[0][1]["P"]; print(f"{f}: {[len(i) for _, _, i in out]} tris, size {[round(float(q), 2) for q in np.ptp(a, 0)[[0, 2, 1]]]}, {f.stat().st_size / 1e6:.2f} MB")
 
 
+def bollard():
+    """the bollard of the roof garden with a brighter light panel of its own: 2.8 kcd/m2 on 75 x 560 mm fading downwards are about 60 cd, what garden bollards of this
+    size give; the ones on the roof keep the light line's 0.6, their light is baked"""
+    src, dst = OUT / "assets/furniture/bollard_light.glb", OUT / "assets/street/plaza_bollard.glb"; b = src.read_bytes(); n = struct.unpack("<I", b[12:16])[0]; g = json.loads(b[20:20 + n])
+    for m in g["materials"]:
+        if m["name"] == "led_warm": m["name"] = "pla_bollard_panel"
+    j = json.dumps(g, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); rest = b[20 + n:]; dst.write_bytes(struct.pack("<4sII", b"glTF", 2, 20 + len(j) + len(rest)) + struct.pack("<I4s", len(j), b"JSON") + j + rest)
+    print(f"{dst}: {dst.stat().st_size} bytes")
+
+
 MOUNDS = dict(mound_red=((.09, .33), 3), mound_orange=((.36, .80), 4))
 
 
@@ -334,3 +344,4 @@ if __name__ == "__main__":
         K = Kit(); f(K); save(K, f"assets/street/plaza_{n}.glb"); print("    ", {k: v.tri_count() for k, v in K.parts.items()})
     for n, q in MOUNDS.items():
         if not sys.argv[1:] or n in sys.argv[1:]: mound(n, *q)
+    if not sys.argv[1:] or "bollard" in sys.argv[1:]: bollard()

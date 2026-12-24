@@ -5,8 +5,9 @@
 //   benchmark()  -> Promise<object>: rays per second, time per pass, time to the first pictures at this view; for the test button
 // Order: the scene is packed in small slices while the camera rests (rt/photo_scene.js) -> builder.js makes hierarchies and tables -> worker.js uploads and traces -> stage.js puts the tiles into an HDR picture.
 import { G } from '../render/globals.js';
-import { macroNoise } from '../render/mat_textures.js';
-import { collect, pack } from '../rt/photo_scene.js';
+import { helper } from '../core/native.js';
+import { macroNoise, gritNoise, waveNoise } from '../render/mat_textures.js';
+import { collect, pack, dimmers, tints } from '../rt/photo_scene.js';
 import { skyPicture, readTextures } from '../rt/photo_images.js';
 import { thread } from './threads.js';
 import { createStage } from './stage.js';
@@ -27,7 +28,8 @@ export async function create(ctx) {
   /** limits: 4 mm, 1/50 degree */
   const moved = (a, b) => Math.hypot(a.world[12] - b.world[12], a.world[13] - b.world[13], a.world[14] - b.world[14]) > .004 || [0, 1, 2, 4, 5, 6, 8, 9, 10].some(i => Math.abs(a.world[i] - b.world[i]) > 3.5e-4) || [0, 5, 8, 9].some(i => Math.abs(a.proj[i] - b.proj[i]) > 1e-3);
   const models = () => { let n = 0; for (const a of ctx.instancer?.assets?.values() || []) if (a.state === 'ready') n++; return n; }, shape = () => JSON.stringify([...SHAPE.map(k => store.get(k)), models()]);
-  const light = () => [...G.uSunDir.value.toArray(), ...G.uSunE.value.toArray(), ...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()].map(x => x.toPrecision(3)).join();
+  const lampsOf = () => { const d = G.uOfficeTex.value.image.data, t = ctx.materials.uniforms.uOffData.value.image; return { lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], dim: dimmers(d), tint: tints({ data: t.data, wide: t.width * 4 }, d.length / 4) }; };
+  const light = () => [...G.uSunDir.value.toArray(), ...G.uSunE.value.toArray(), ...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()].map(x => x.toPrecision(3)).join() + G.uOfficeTex.value.image.data.filter((_, i) => (i & 3) === 1).join('');
   const calm = () => performance.now() - rested > REST && frames > 3;
   /** the scene is made for one place: its detail follows the distance */
   const fits = v => world && world.shape === shape() && Math.hypot(...eyeOf(v).map((x, i) => x - world.eye[i])) < world.reach;
@@ -38,19 +40,21 @@ export async function create(ctx) {
     self.info = i.info; if (i.info.soft && !forced) { a.dispose(); throw new Error('WebGPU runs in software here'); }
     const b = await thread('build'); await b.call('init', { module: await WebAssembly.compile(await (await fetch(WASM)).arrayBuffer()) }); A = a; B = b; self.stats.open = Math.round(performance.now() - t0); self.state = 'ready';
   }
+  /** the noise pictures of the material system: large stains, grain, waves (render/mat_maps.js) */
+  let maps = null; async function noise() { if (!maps) { const w = 768, h = 512, k = await helper(ctx).catch(() => null), o = k && await k.call('noise', { w, h, n: 256 }).then(r => r.out, () => null); maps = { w, h, maps: o ? o.slice(0, 3) : [macroNoise(w, h), gritNoise(w, h), waveNoise(w, h)] }; } return maps; }
   function sky(t) { const s = skyPicture(renderer, t.sky); return { w: s.w, h: s.h, scale: s.scale, blob: new Blob([s.px]), sunDir: G.uSunDir.value.toArray(), sunE: G.uSunE.value.toArray() }; }
   async function load(v) {
     const w = loading = { shape: shape(), eye: eyeOf(v), light: '' }, t = tier(), t0 = performance.now(), times = {}, mark = k => { times[k] = Math.round(performance.now() - t0); }, same = () => { if (loading !== w || w.shape !== shape()) throw w; };
     const drain = async g => { let s = performance.now(); for (;;) { const q = g.next(); if (q.done) return q.value; if (performance.now() - s > (calm() ? SLICE : 3)) { await (calm() ? wait(0) : new Promise(requestAnimationFrame)); same(); s = performance.now(); } } };
     try {
-      const { head, parts } = await drain(pack(collect(ctx), { ...v, height: canvas.height }, { triangles: +params?.get('gputri') || t.triangles, around: true })); mark('pack'); const pics = await drain(readTextures(ctx, head.sets, t.textures)); mark('pictures'); w.light = light(); let at = 0;
-      const q = { head, blob: new Blob(parts), textures: { list: pics.map(({ px, ...e }) => { const o = { ...e, at }; at += px.length; return o; }), blob: new Blob(pics.map(e => e.px)) }, sky: sky(t), noise: { n: 256, px: macroNoise(256, 256) } }; await wait(0); same();
+      const { head, parts } = await drain(pack(collect(ctx), { ...v, height: canvas.height }, { triangles: +params?.get('gputri') || t.triangles, around: true, app: params?.get('gpulook') !== '0' })); mark('pack'); const pics = await drain(readTextures(ctx, head.sets, t.textures)); mark('pictures'); w.light = light(); let at = 0;
+      const q = { head, blob: new Blob(parts), textures: { list: pics.map(({ px, ...e }) => { const o = { ...e, at }; at += px.length; return o; }), blob: new Blob(pics.map(e => e.px)) }, sky: sky(t), noise: await noise() }; await wait(0); same();
       const { layout, stats, buffers } = await B.call('build', q); mark('build'); same(); const r = await A.call('scene', { head, textures: q.textures, sky: q.sky, noise: q.noise, layout, stats, buffers }, buffers); mark('upload'); same();
       const span = G.uCamPos.value.length(); w.reach = head.stats.here >= 0 ? 2.5 : Math.max(3, .12 * span); w.pixels = Math.max(2e5, (budget - r.bytes - r.fixed) / 92); world = w; Object.assign(self.stats, { scene: { ...stats, ...head.stats }, memory: r.bytes, times });
     } catch (e) { if (e !== w) throw e; } finally { if (loading === w) loading = null; }
   }
   async function relight() {
-    const w = loading = world, t = tier(), key = light(), O = G.uOfficeTex.value.image.data, q = { sky: sky(t), lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], dim: Array.from({ length: O.length / 4 }, (_, i) => O[i * 4 + 1] / 255) };
+    const w = loading = world, t = tier(), key = light(), q = { sky: sky(t), ...lampsOf() };
     try { const { at, data } = await B.call('light', q); await A.call('light', { at, data, sky: q.sky, lamps: q.lamps }, [data]); w.light = key; } finally { loading = null; }
   }
   /** anything wrong: the real-time picture stays, and the reason can be read */

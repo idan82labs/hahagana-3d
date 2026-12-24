@@ -151,6 +151,26 @@ def steps(G, M):
     return out
 
 
+def mouths(G, M):
+    """drives (survey_ground_data.MOUTHS): points on the line where the yard meets the pavement [x, y, height of the pavement above the reference field of the yard]"""
+    from shapely import unary_union
+    from shapely.ops import linemerge
+    S = G["surfaces"]; base = lambda i: i.split("~")[0].split(".")[0]; kerb = unary_union([LineString(c["path"] + c["path"][:1] if c["closed"] else c["path"]).buffer(.03) for c in G["curbs"]]); out = []
+    for ids, to in D.MOUTHS:
+        P = []; ref = None
+        for i, a in enumerate(S):
+            if base(a["id"]) not in ids: continue
+            for j in M.tree.query(M.poly[i]):
+                if base(S[j]["id"]) not in to: continue
+                e = M.poly[i].boundary.intersection(M.poly[j].boundary).difference(kerb); e = [q for q in getattr(e, "geoms", [e]) if q.geom_type == "LineString" and not q.is_empty]
+                if sum(q.length for q in e) < .3: continue
+                e = linemerge(e) if len(e) > 1 else e[0]; ref = a["ref"]
+                for q in getattr(e, "geoms", [e]):
+                    c = np.array([q.interpolate(t).coords[0] for t in np.linspace(0, q.length, max(2, round(q.length / .3) + 1))]); d = M.surface_z(S[j], c[:, 0], c[:, 1]) - M.ref(a["ref"], c[:, 0], c[:, 1]); P += [(x, y, v) for (x, y), v in zip(c, d) if abs(v - a["dz"]) < .35]
+        if P: out.append(dict(ids=list(ids), ref=ref, p=np.round(sorted(set(P)), 3).tolist()))
+    return out
+
+
 def table(M):
     """a few heights for people: top of the paving, metres relative to the plaza"""
     P = [(f"foot_{f['id']}", [(a + b) / 2 - .15 * u for a, b, u in zip(*f["foot"], f["up"])], "sidewalk at the foot of the steps") for f in M.stairs] + [(i, place.out(p), t) for i, p, t in D.LEVEL_POINTS]
@@ -169,7 +189,7 @@ if __name__ == "__main__":
     L = {"_doc": "Ground heights in metres above the plaza (0.00), frame B. `z` = 5 m grid, rows from south to north, z[j][i] at (x0+i*step, y0+j*step), bilinear in between; road surface on roads, soil elsewhere, sidewalks +0.13 come on top (dz in ground.json). "
                  f"`fields` = exact reference surfaces of the hero zone, see pipeline/site/ground_model.py. The bridge deck of Bar-Yehuda ({G['bridge']['x0']} < x < {G['bridge']['x1']}, z {D.BRIDGE['z_road']}) is in the grid, the ground below it is fields.terrain.",
          "frame": "B", "asl0": D.ASL0, "asl_datum": "EGM2008 (Copernicus DEM)", "asl0_sigma": .5, "x0": -400, "y0": -420, "step": 5, "nx": len(gx), "ny": len(gy), "z": np.round(Z, 3).tolist(), "fields": F}
-    M = Model(L, G); G["steps"] = steps(G, M); G["levels"] = table(M)
+    L["mouths"] = mouths(G, Model(L, G)); M = Model(L, G); G["steps"] = steps(G, M); G["levels"] = table(M)
     import survey_ground
     survey_ground.write(G)
     # smaller file: the terrain field is only needed around the hero zone

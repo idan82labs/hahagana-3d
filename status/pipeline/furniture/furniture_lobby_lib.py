@@ -443,10 +443,19 @@ def logo_poly(width, part="mark", tol=.0008):
     return affinity.scale(g, width, width, origin=(0, 0))
 
 
-def logo(width, depth, mat="gold_brushed", L=0, tagline=True, bevel=.0012):
+def tag_bold(width, tol):
+    """tagline of the reception desk on brochure p11: the same letters set 8 % wider and bolder, for a mark of 0.56 m 37 mm high with stems of 14 mm and arms of 8 mm (the thin drawing cannot be read from the entrance)"""
+    k, o, q = width / .56, [], .29                                         # q: letters are squeezed while they grow, so stems gain more than arms
+    for p in logo_poly(width, "tagline", tol * .5).geoms:
+        a, b, c, d = p.bounds; x, y = (a + c) / 2, (b + d) / 2; g = affinity.scale(p, 1.18 * q, 1.18, origin=(x, y)).buffer(.0011 * k, join_style=2, mitre_limit=2); o.append(affinity.translate(affinity.scale(g, 1 / q, 1, origin=(x, y)), x * .086, .0046 * k).simplify(tol * width, True))
+    return MultiPolygon([g for p in o for g in getattr(p, "geoms", [p])])
+
+
+def logo(width, depth, mat="gold_brushed", L=0, tagline=True, bevel=.0012, tone=None, bold=False):
     """raised logo in the x-z plane facing +y (reads correctly from +y), back at y=0, baseline of the lower row at z=0. LOD0: outline within 0.3 mm of the drawing at any width, curves smooth (only bends of 45 degrees and more are edges)"""
     lv = [(0, 0), (0, depth - bevel), (bevel, depth)] if L == 0 else [(0, 0), (0, depth)] if L == 1 else [(0, depth)]; o = [prism(logo_poly(width, "mark", (.00022 / width, .003, .016)[L]), lv, mat, top=mat, sa=44, swap=True)]
-    if tagline and L < 2: o.append(prism(logo_poly(width, "tagline", (.00015 / width, .004)[L]), [(0, 0), (0, depth * .6)] if L == 0 else [(0, depth * .6)], mat, top=mat, sa=44, swap=True))
+    if tagline and L < 2: o.append(prism((tag_bold if bold else lambda w, t: logo_poly(w, "tagline", t))(width, (.00015 / width, .004)[L]), [(0, 0), (0, depth * .6)] if L == 0 else [(0, depth * .6)], mat, top=mat, sa=44, swap=True))
+    if tone: [p.tint(tone) for p in flat(o)]                                 # darker shade of the same metal
     return group(flat(o), lambda p: p.xf(np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]], float)))     # x -> -x, y -> z, z -> +y
 
 
@@ -595,7 +604,7 @@ def nest(G, UV, shell, mat, gap=.005, r=.020, z0=.0135, step=.034, chord=.0007, 
     lines = []
     for u, hw, dep in seams:                                      # three lines per seam: shoulder, stitch line, shoulder
         i = np.interp(u, UV[:, K // 2, 0], np.arange(M)); jj = np.nonzero(ins[int(round(i))])[0]; J = np.linspace(jj[0] - .5, jj[-1] + .5, 400); S = np.r_[0, np.cumsum(np.linalg.norm(np.diff(at(G, np.c_[np.full(400, i), J]), axis=0), axis=1))]; J = np.interp(np.linspace(0, S[-1], max(6, int(S[-1] / (step * 1.1)))), S, J); di = np.interp(u + hw, UV[:, K // 2, 0], np.arange(M)) - i; lines.append([np.c_[np.full(len(J), i + o * di), J] for o in (-1, 0, 1)])
-    sl = np.concatenate([l for L_ in lines for l in L_]) if lines else np.zeros((0, 2)); w = (ins * ar / h ** 2).ravel(); cand = g.choice(M * K, min(26000, int((w > 0).sum())), False, w / w.sum()); cq = np.stack(np.unravel_index(cand, (M, K)), 1) + g.uniform(-.5, .5, (len(cand), 2)); cp, ch = at(G, cq), h.ravel()[cand]; fixed = at(G, np.concatenate([ring, sl])); keep = cKDTree(fixed).query(cp)[0] > np.minimum(ch, step) * .72; cq, cp, ch = cq[keep], cp[keep], ch[keep]; acc = np.empty((len(cp), 3)); ah = np.empty(len(cp)); ids = []
+    sl = np.concatenate([l for L_ in lines for l in L_]) if lines else np.zeros((0, 2)); w = (ins * ar / h ** 2).ravel(); cand = g.choice(M * K, min(26000, int((w > 0).sum())), False, w / w.sum()); cq = np.stack(np.unravel_index(cand, (M, K)), 1) + g.uniform(-.5, .5, (len(cand), 2)); q = points_in_poly(cq, ring); cq, cand = cq[q], cand[q]; cp, ch = at(G, cq), h.ravel()[cand]; fixed = at(G, np.concatenate([ring, (ring + np.roll(ring, -1, 0)) / 2, sl])); keep = cKDTree(fixed).query(cp)[0] > np.minimum(ch, step) * .72; cq, cp, ch = cq[keep], cp[keep], ch[keep]; acc = np.empty((len(cp), 3)); ah = np.empty(len(cp)); ids = []
     for i in range(len(cp)):
         k = len(ids)
         if k and (((acc[:k] - cp[i]) ** 2).sum(1) < (.86 * np.minimum(ah[:k], ch[i])) ** 2).any(): continue

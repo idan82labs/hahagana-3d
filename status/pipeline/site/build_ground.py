@@ -159,7 +159,7 @@ def heights(W, P, T, S):
             d, j = cKDTree(np.c_[x[b], y[b]]).query(np.c_[x[f], y[f]], k=min(6, len(b))); d, j = d.reshape(len(f), -1), j.reshape(len(f), -1); w = 1 / (d + .05) ** 2; t = (dz[j] * w).sum(1) / w.sum(1); z[f] += t * (1 - smooth(0, np.maximum(.45, 1.9 * abs(t)), d[:, 0]))
         q = W.S[i]; a = RELIEF.get(q["kind"], 0) * (.5 if W.lo else 1); d, _ = ht.query(np.c_[x[m], y[m]]); bed = q["group"] in ("island", "lawn")
         n = a * (.7 * fbm(x[m], y[m], .42, 3, 5) + .5 * fbm(x[m], y[m], 1.3, 2, 6)) + (.05 * smooth(.1, .9, d) * (1 + .5 * noise(x[m], y[m], .35, 9)) if bed and q["kind"] in ("mulch", "soil_dry") else 0); z[m] += n * smooth(.0, .55, d)
-    b = curbs.backs(W); m = np.flatnonzero(soft & k[v] & (W.lo | (W.plotd(x, y) > 42))); d, j = cKDTree(b[:, :2]).query(np.c_[x[m], y[m]]); q = (d < .25) & (abs(b[j, 2] - z[m]) < .12); z[m[q]] = b[j[q], 2] - .006          # further away soil ends at the top of the curb, whose back is left out there
+    b = curbs.backs(W); m = np.flatnonzero(soft & k[v] & (W.lo | (W.plotd(x, y) > curbs.NEAR - 1.5))); d, j = cKDTree(b[:, :2]).query(np.c_[x[m], y[m]]); q = (d < .25) & (abs(b[j, 2] - z[m]) < .12); z[m[q]] = b[j[q], 2] - .006          # further away soil ends at the top of the curb, whose back is left out there
     rut = 0 * x if W.lo else W.ruts(x, y); m = soft & (rut != 0); z[m] += rut[m]
     road = np.array([W.S[i]["group"] == "road" for i in ns]); d = W.near_curb(x, y, 2.0); z[road] -= .010 * (1 - smooth(.05, .45, d[road]))            # gutter
     return x, y, z, v, ns, N
@@ -206,7 +206,7 @@ def emit(W, SC, P, T, S, Z):
 def build(window=None, lo=False):
     t0 = time.time(); W = World(window, lo); SC = Scene(); print(f"{'coarse version' if lo else 'full version'}: survey {time.time() - t0:.1f}s", flush=True); W.ruts = ruts_field(W); W.points = marks.stain_points(W); W.zones = paint.zones(W)
     prep = W.strips.buffer(.004); prepare(prep); W.strip_vertices = lambda P: contains_xy(prep, P[:, 0], P[:, 1])
-    P, T, S, Z = plan(W); print(f"  plan {len(P)} points, {len(T)} triangles {time.time() - t0:.1f}s", flush=True); emit(W, SC, P, T, S, Z); W.H = marks.Surface(W); print(f"  surfaces {SC.tris()} {time.time() - t0:.1f}s", flush=True)
+    P, T, S, Z = plan(W); print(f"  plan {len(P)} points, {len(T)} triangles {time.time() - t0:.1f}s", flush=True); emit(W, SC, P, T, S, Z); W.H, W.mesh_z = marks.Surface(W), marks.MeshHeight(*W.mesh); print(f"  surfaces {SC.tris()} {time.time() - t0:.1f}s", flush=True)
     if clip := {k: f"{100 * a / b:.0f} %" for k, (a, b) in W.clip.items() if a > .01 * b}: print("  too bright for their material:", clip)
     curbs.build(W, SC); print(f"  + curbs {SC.tris()} {time.time() - t0:.1f}s", flush=True); marks.build(W, SC); print(f"  + markings, details {SC.tris()} {time.time() - t0:.1f}s", flush=True)
     return W, SC

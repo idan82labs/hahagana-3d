@@ -6,13 +6,14 @@
 #   SIZE=2048 SIZE_B=1024   pixels of the maps of variant A and B        SPP=32 SPP_B=64 CACHE_SPP=64 PROBES=128   samples per texel, of the coarse map, per point of the volume
 #   WORK=folder for copies and raw samples, 0.9 GB per storey (default ~/.cache/status-bake)     OUT=assets/bake     VARIANTS="A B"
 #   NEXT=folder with newer models and data, paths as in status/: they are used and then installed together with their maps
+#   EXCEPT=E1,E2 rooms whose lamps were changed on purpose: shown, but left out of the comparison with what the app shows now
 #   ANYWAY=1 the light may differ from what the app shows now (rt-bake test)
 #   FRESH=1 new copy although the last run was interrupted     RT_BAKE=program (default: built here)     FINISH="--step .03" more options for rt-bake finish
 #   HEAVY_LANE=build FINISH_LANE=build   other lanes of tools/heavy, for two of these scripts side by side (different storeys, same WORK)
 set -e
 cd "$(dirname "$0")/../.."
 SIZE=${SIZE:-2048} SIZE_B=${SIZE_B:-1024} SPP=${SPP:-32} SPP_B=${SPP_B:-64} CACHE_SPP=${CACHE_SPP:-64} PROBES=${PROBES:-128} WORK=${WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/status-bake} OUT=${OUT:-assets/bake}
-export NEXT LANE=${HEAVY_LANE:-bake}
+export NEXT EXCEPT LANE=${HEAVY_LANE:-bake}
 [ $# -gt 0 ] || set -- L00 L04 L05 L02 L03 L06 L11 L01
 if [ -z "$RT_BAKE" ]; then
   (cd engine && HEAVY_LANE= ../tools/heavy cargo build --release -p rt-bake)
@@ -37,7 +38,7 @@ for level in "$@"; do
     say="$level$v:"; o=(--level "$level" --variant $v --size "$size" --work "$WORK"); start=$SECONDS; how=(--spp "$spp" --cache-spp "$CACHE_SPP" --probes "$PROBES")
     # two minutes before a long run: is the light plausible, compared with what the app shows now?
     r=0; STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" bake "${o[@]}" "${how[@]}" --ask || r=$?
-    if [ $r = 4 ] && [ -z "$ANYWAY" ]; then STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" test --level "$level" --variant $v --against "$PWD/$OUT" --against-atlas "$PWD/pipeline/bake/atlas" || { echo "$say stopped"; exit 1; }; fi
+    if [ $r = 4 ] && [ -z "$ANYWAY" ]; then STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" test --level "$level" --variant $v --work "$WORK" --against "$PWD/$OUT" --against-atlas "$PWD/pipeline/bake/atlas" ${EXCEPT:+--except "$EXCEPT"} || { echo "$say stopped"; exit 1; }; fi
     while :; do
       r=0; STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" bake "${o[@]}" "${how[@]}" || r=$?
       [ $r = 3 ] || break # 3: time is up, continue

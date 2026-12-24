@@ -37,7 +37,7 @@ export function* readTextures(ctx, sets, budget, small = false) {
   const A = mk(true), B = mk(false), targets = new Map(), out = []; try {
     for (const q of list) {
       for (const [k, map] of KINDS.entries()) {
-        const m = q.atlas ? B : A, tex = q.atlas ? [q.u.uAtlasAlb, q.u.uAtlasNrm, q.u.uAtlasArh][k].value : T.arrays[map].tex, full = q.atlas ? tex.image?.width || 1 : T.arrays[map].size; if (full < 2) continue; const size = Math.min(full, k ? Math.max(q.size / 2, 64) : q.size), px = new Uint8Array(size * size * 4);
+        const m = q.atlas ? B : A, tex = q.atlas ? [q.u.uAtlasAlb, q.u.uAtlasNrm, q.u.uAtlasArh][k].value : T.arrays[map].tex, full = q.atlas ? tex.image?.width || 1 : T.arrays[map].size; if (full < 2 || (q.only && q.only !== map)) continue; const size = Math.min(full, k ? Math.max(q.size / 2, 64) : q.size), px = new Uint8Array(size * size * 4);
         let rt = targets.get(size); if (!rt) targets.set(size, rt = target2D(size, size, { ...near, type: THREE.UnsignedByteType })); m.uniforms.uTex.value = tex; m.uniforms.uPar.value.set(q.layer, Math.log2(full / size), k ? 0 : 1);
         guard(renderer, () => { draw(renderer, m, rt); renderer.readRenderTargetPixels(rt, 0, 0, size, size, px); }); out.push({ set: q.set, map, size, px, cut: q.cut });
       }

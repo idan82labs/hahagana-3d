@@ -5285,7 +5285,7 @@
   "sheen": 0,
   "emit": {
    "color": "#ffcb9c",
-   "knits": 0.19,
+   "knits": 0.5,
    "channel": "common"
   },
   "flags": [],
@@ -7612,6 +7612,17 @@
    0.3399
   ]
  },
+ "pla_bollard_panel": {
+  "set": null,
+  "color": "#fff1d8",
+  "rough": 0.4,
+  "metal": 0,
+  "emit": {
+   "color": "#ffcf8f",
+   "knits": 2.8,
+   "channel": "street"
+  }
+ },
  "pla_cloth_anthracite": {
   "set": "canvas",
   "tile": 0.32,
@@ -8116,7 +8127,7 @@
  "rug_beige": {
   "set": "rug_beige",
   "tile": 1,
-  "color": "#f2e6d5",
+  "color": "#e7dbcc",
   "rough": 0.96,
   "roughTex": 1,
   "metal": 0,
@@ -8133,9 +8144,9 @@
   "detail": false,
   "grain": false,
   "avg": [
-   0.5687,
-   0.5068,
-   0.4262
+   0.5667,
+   0.5024,
+   0.4282
   ]
  },
  "screen_off": {
@@ -11030,17 +11041,17 @@
   "slot": null
  },
  "velvet_taupe": {
-  "set": "velvet",
-  "tile": 0.6,
-  "color": "#aa9483",
-  "rough": 0.9,
+  "set": "boucle_cream",
+  "tile": 0.36,
+  "color": "#927e6f",
+  "rough": 0.95,
   "roughTex": 1,
   "metal": 0,
   "normal": 1,
   "spec": 0.3,
   "coat": 0,
   "coatRough": 0.05,
-  "sheen": 0.9,
+  "sheen": 0.6,
   "emit": null,
   "flags": [],
   "slot": null,
@@ -11049,9 +11060,9 @@
   "detail": false,
   "grain": false,
   "avg": [
-   0.2653,
-   0.1955,
-   0.1498
+   0.2353,
+   0.1707,
+   0.1298
   ]
  },
  "vinyl_light": {

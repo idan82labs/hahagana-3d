@@ -219,7 +219,7 @@ def bridge(W, SC):
 
 
 def build(W, SC):
-    W.decals = {}; W.mesh_z = MeshHeight(*W.mesh); markings(W, SC)
+    W.decals = {}; markings(W, SC)
     if not W.lo: wear.build(sys.modules[__name__], W, SC)
     flush(W, SC); covers(W, SC); drains(W, SC); paving.build(W, SC)
     if not W.lo: stones(W, SC)

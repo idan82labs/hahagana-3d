@@ -79,7 +79,7 @@ void main() { outGloss = vec4(0.);
 #ifdef WIND
     vSway > .003 ? 1. :
 #endif
-    (vIds.w & 512) != 0 ? 1. : 0.); // moves: the temporal filter must not trust its history here
+    float(vIds.w >> 10) / 255.); // things that move: their row in the table of instances + 1, the temporal filter follows them (taa.js); 1 = moves, nobody knows how
 #if !defined(FOLIAGE) && QUALITY >= 1
   outGloss = mirrorLayer();
 #endif

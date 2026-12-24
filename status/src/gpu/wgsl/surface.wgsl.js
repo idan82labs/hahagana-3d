@@ -63,7 +63,8 @@ fn texels(m: Row, st: vec2f, width: f32, turn: f32) -> Texel {
   }
   return Texel(o.color / sum, o.slope / sum, o.arh / sum);
 }
-fn noise_at(uv: vec2f, width: f32) -> vec4f { return textureSampleLevel(noise_map, tex_smp, uv, log2(max(width * f32(textureDimensions(noise_map).x), 1.0))); }
+fn map_at(layer: u32, uv: vec2f, width: f32) -> vec4f { return textureSampleLevel(noise_map, tex_smp, uv, layer, log2(max(width * f32(textureDimensions(noise_map).x), 1.0))); }
+fn noise_at(uv: vec2f, width: f32) -> vec4f { return map_at(0u, uv, width); }
 /// every plant has its own green; seed = random number of the instance
 fn plant_tint(seed: u32) -> vec3f { let r = f32(seed) / 255.0; return (1.0 + (r - 0.5) * vec3f(0.28, 0.16, 0.1)) * (1.0 + (fract(r * 7.13) - 0.5) * 0.22); }
 const PAINT = array<vec4f, 8>(vec4f(0.80, 0.81, 0.80, 0.0), vec4f(0.0055, 0.006, 0.007, 0.0), vec4f(0.055, 0.062, 0.07, 0.55), vec4f(0.42, 0.44, 0.46, 0.55), vec4f(0.013, 0.042, 0.12, 0.55), vec4f(0.26, 0.012, 0.014, 0.0), vec4f(0.46, 0.40, 0.31, 0.55), vec4f(0.012, 0.05, 0.032, 0.55));
@@ -71,7 +72,7 @@ const PAINT = array<vec4f, 8>(vec4f(0.80, 0.81, 0.80, 0.0), vec4f(0.0055, 0.006,
 struct Shaded { look: Look, ns: vec3f }
 /// textures, tints, relief. n = shading normal on the viewer's side, width = footprint of the ray in metres
 fn look_at(s: Surf, m: Row, n: vec3f, width: f32) -> Shaded {
-  var q = Look(m.avg * s.tint, m.rough, m.metal, m.spec, m.coat, m.coat_rough, m.sheen, m.trans); var ns = n; var height = 0.5;
+  var q = look_of(m.avg * s.tint, m.rough, m.metal, m.spec, m.coat, m.coat_rough, m.sheen, m.trans); var ns = n; var height = 0.5;
   if ((m.flags & CAR_PAINT) != 0u) { var paint = PAINT; let c = paint[s.variant & 7u]; q.base = c.rgb; q.metal = c.w; }
   let p = s.p; let a = abs(s.ng); let mp = select(vec2f(select(p.x, p.z, a.x > a.z), p.y), p.xz, a.y > 0.6);
   let mac = noise_at(mp * 0.0431, width * 0.0431); let mac2 = noise_at(mp.yx * 0.173 + 0.37, width * 0.173); let broad = (mac.x * 0.65 + mac2.y * 0.35) * 2.0 - 1.0;

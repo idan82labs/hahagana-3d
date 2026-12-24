@@ -63,17 +63,20 @@ packed ones of a release (meshopt). After a change of the sky model in `src/rend
 Models change while light is being computed, so every storey is baked from a frozen copy of the project (`STATUS_DIR` tells `rt-bake` where that is, `NEXT` adds newer
 models that must not be shown without their light), and `pipeline/bake/install.py` puts models, maps and manifest into the app in one step.
 
-1. `pipeline/bake/unwrap.py`: second texture coordinates in the GLBs and an atlas that says which surface every texel lies on.
+1. `pipeline/bake/unwrap.py`: second texture coordinates in the GLBs and an atlas that says which surface every texel lies on. The coordinates stand at the end of a file
+   and are cut off there before the next run; `pipeline/bake/tidy.py` puts them back to the end if a script has added data to a finished model.
 2. `rt-bake bake`: the light on every texel, separately for each source, so that the app can mix any time of day: four directions of low sky, high sky, seven positions
    of the sun (bounced light only, the app draws direct sun itself), lamps of offices, common areas and shops, colour of the daylight. The lamps are baked as if they
    were white with one kilonit: their rows in `data/materials.json` can change without a new bake, `finish` and `pack` multiply them in.
    A coarse map with all bounces comes first; then every texel looks around once and takes the light of what it sees from the coarse map, or from a grid of cells for
    things without a place in the atlas. Light straight from a lamp uses the exact formula for its shape, rays only tell how much of it is hidden, so it has no spots.
-   Every surface with an `emit` row of the channels office, common and retail is a lamp, in the building, the fit-out and the furniture; on the roof the channel facade
-   too. `emit.beam` (full angle at half intensity, degrees) makes it a spot, without it a surface shines evenly.
+   Which lamps matter is found out for every piece of 1.3 m of every chart on its own (neighbours in the atlas may lie in different rooms). Lamp faces that lie on their own
+   housing are left out: seen through the half millimetre in between, they would light the inside.
+   Every surface with an `emit` row of the channels office, common, retail and facade is a lamp, in the building, the fit-out and the furniture. The lamps in the ceilings of the
+   balconies shine as downlights of 75 degrees. Trees and furniture of the plaza stand in front of the ground floor and the first floor. `emit.beam` (full angle at half intensity, degrees) makes it a spot, without it a surface shines evenly.
    The irradiance volume (1 m grid, three heights, on the ground floor up to 5.4 m) lights furniture and small parts.
-3. `rt-bake finish`: noise filter (two halves of the samples filter each other, at two or three resolutions so that wide soft blotches go as well), single bright texels
-   that only one half knows, seams (lines where two charts of one surface meet with nothing in between; `joints` = shell and partition flush in one plane), filling of
+3. `rt-bake finish`: noise filter (two halves of the samples filter each other, at two or three resolutions so that wide soft blotches go as well); single bright samples that
+   neither the other half nor a neighbour confirms are taken out before and their light is spread over the next one or two metres, so that they leave no spots; seams (lines where two charts of one surface meet with nothing in between; `joints` = shell and partition flush in one plane), filling of
    hidden texels, compact file. The file is progressive: 512 px first, every further part doubles the size.
 4. `rt-bake pack`: volume (with the colour of the daylight for every point) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
    layout id differs from that in the GLB are left out, and the app checks the id again.
@@ -83,11 +86,15 @@ Furniture shades floors and walls in the maps, its own light comes from the volu
 shade a second time). Seen from a storey, only the storeys next to it are modelled; everything else is the façade, the site and a plain ground.
 
 Guards: before every long run `rt-bake test` computes a coarse map with few samples (two minutes) and compares it with the light the app shows now, by kind of surface: a
-fault shows as several times too much or too little light or contrast. `bake` stops at the first value that is not a number. `install.py` repeats the comparison with the
-finished maps and puts nothing into the app that differs too much; as long as a file `hold` lies in the work folder it also waits until somebody has looked at the rooms.
+fault shows as several times too much or too little light or contrast. Rooms whose lamps were changed on purpose can be named (`EXCEPT=E1,E2`): they are listed, but do not count
+in the total. `bake` stops at the first value that is not a number. `install.py` repeats the comparison with the finished maps and puts nothing into the app that differs too much;
+as long as a file `hold` lies in the work folder it also waits until somebody has looked at the rooms (finished files in `ready`, then `install.py … --now`). A model that has
+changed in the app since the copy was made is never overwritten: it gets the same coordinates, or, if its surfaces no longer fit the maps, nothing is installed. Lists of things and
+lamps are only replaced together with a shell that was handed over with them (`NEXT`).
 
 Quality control: `rt-bake view --sheet` shows every room lit by the finished files alone, `view --truth 64` compares one picture with traced light, `check` compares random
-texels of every room with light that is traced without any shortcut. `around` traces the light on six sides of single points in the air, to test what the app makes of the volume.
+texels of every room with light that is traced without any shortcut. `bake --band 45` computes 32 rows of a map into a file of their own, to look at the effect of a change on the
+raw samples. `around` traces the light on six sides of single points in the air, to test what the app makes of the volume.
 
 ## Tests
 `cargo test -p rt-core -p rt-bake -p lm-codec` runs everything natively; `cargo test -p rt-core --no-default-features --target wasm32-wasip1` runs the engine's tests in

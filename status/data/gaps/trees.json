@@ -32,7 +32,7 @@
  {
   "item": "Distance trees (assets/plants/trees_far.glb)",
   "what_is_missing": "The instancer has a fixed reach for the third level of vehicles only (REACH.vehicle, 150 m); for plants it is endless, so the fourth level comes on by size alone, from about 1.5 km",
-  "what_we_assumed": "Made like assets/vehicles/far.glb: one file, a node per tree, at most 16 triangles, `far` {glb, node} in data/plants.d/trees.json and data/furniture.d/trees.json; meant for REACH.plant = [38, 90, 140]",
+  "what_we_assumed": "Made like assets/vehicles/far.glb: one file, a node per tree, at most 16 triangles, `far` {glb, node} in data/plants.d/trees.json and data/furniture.d/trees.json; meant for REACH.plant = [38, 90, 260]. Pictures and colours carry the shade of the crown themselves, so material tree_far should get no sun shadow (it would darken the cards, which stand in the middle of the crown)",
   "confidence": 0.8
  }
 ]

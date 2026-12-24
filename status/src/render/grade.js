@@ -18,7 +18,9 @@ vec3 displayTransform(vec3 c, vec4 look, vec4 tint) {
   c = c * look.w; vec3 p = pow(c / .46, vec3(look.x)) * .46; c = mix(p, p / (1. + max(p - .82, 0.) * look.z), step(.82, p)); // contrast about middle grey with a soft shoulder
   c += tint.rgb * (1. - smoothstep(0., .55, l)); c = AGX_OUT * saturate(c); c = pow(max(c, vec3(0.)), vec3(2.2));
   if (tint.w > 0.) { const vec3 Y = vec3(.2627, .678, .0593); float y = min(dot(c, Y), 1.); c = mix(c, min(s * (y / max(dot(s, Y), 1e-9)), vec3(1.)), tint.w * smoothstep(.35, .9, y)); }
-  return saturate(TO709 * c);
+  c = TO709 * c; float g = dot(c, vec3(.2126, .7152, .0722)), k = (g - min3(c)) / max(g, 1e-5), x = max(k - .6, 0.) / .4; // colours too pure for the screen, or nearly so, go back along the line to their own grey: with the negative red just cut off, deep blue panes became poster paint
+  if (x > 0.) c = g + (c - g) * (.6 + .4 * x / (1. + x)) / k;
+  return saturate(c);
 }`;
 
 const FRAG = /* glsl */`${COMMON} ${SCATTER} ${TONEMAP}

@@ -15,7 +15,7 @@ uniform vec4 uObj;             // x added to office indices > 0, y level 0..11 (
 uniform float uLevelY[12];     // world y of every finished floor, incl. the explode offset
 uniform float uLevelLod[12];   // > 1: things on this floor are seen from outside through reflecting glass, coarser LODs will do (instancer.js)
 flat out int vMat;             // material row after palette substitution
-flat out ivec4 vIds;           // office index, state flags (1 highlight, 2 hidden, 4 selected), level (-1 none), variant (+ 512: moves)
+flat out ivec4 vIds;           // office index, state flags (1 highlight, 2 hidden, 4 selected), level (-1 none), variant (+ 512: moves, then its row in uInstTex + 1 from bit 10 on)
 flat out vec4 vInst;           // x lamp dimmer, y random 0..1, z layout variant, w LOD fade (1 = opaque)
 out vec3 vW; out vec3 vN; out vec2 vUv; out vec4 vCol; out vec3 vLoc; out float vInside;
 
@@ -56,7 +56,7 @@ void main() {
   if ((bits & 1024) != 0) { vec2 c = cos(i1.yz), s = sin(i1.yz); rot = rot * mat3(1., 0., 0., 0., c.x, s.x, 0., -s.x, c.x) * mat3(c.y, s.y, 0., -s.y, c.y, 0., 0., 0., 1.); } // on a slope: nose up and right side up take the place of the stretch
   else { if (i1.y != 0.) p.x = stretch1(p.x, d1.x, i1.y, d1.z); if (i1.z != 0.) p.z = stretch1(p.z, d1.y, i1.z, d1.z); }
   p *= i1.x;
-  office = int(i2.x + .5); level = int(i2.y + (i2.y < 0. ? -.5 : .5)); variant = bits & 767; seed = i1.w; vInside = (bits & 256) != 0 ? 1. : 0.; // 512 = moves
+  office = int(i2.x + .5); level = int(i2.y + (i2.y < 0. ? -.5 : .5)); variant = bits & 767; if ((bits & 512) != 0) variant |= min(id / 3 + 1, 254) << 10; /* its row: the resolve follows it (taa.js) */ seed = i1.w; vInside = (bits & 256) != 0 ? 1. : 0.; // 512 = moves
   #ifdef WIND
   { float ph = seed * 6.283 + aWind.y * 6.283, t = uTime * uWind.w, b = aWind.x * aWind.x * uWind.z * (vInside > .5 ? .04 : 1.); vec2 o = uWind.xy * (sin(t + ph + dot(i0.xz, vec2(.21, .17))) * .5 + .35 + .25 * sin(t * 2.7 + ph * 1.7)) + vec2(sin(t * 3.9 + ph * 3.), cos(t * 4.7 + ph * 2.)) * .22; vec3 q = rot * p; q.xz += o * b; q.y -= dot(o, o) * b * .25; wp = q; vSway = length(o) * b; }
   #else

@@ -45,7 +45,7 @@ class Model:
     def __init__(self, levels, ground):
         self.f = {k: Field(v) for k, v in levels["fields"].items()}; self.grid = Field(levels) if "z" in levels else None
         self.zone = ground["zone"]; self.surfaces = ground["surfaces"]; self.by_id = {s["id"]: s for s in self.surfaces}; self.stairs = ground["stairs"]; self.ramps = {r["id"]: r for r in ground.get("ramps", [])}
-        self.poly = [Polygon(s["poly"], s["holes"]) for s in self.surfaces]; self.tree = STRtree(self.poly)
+        self.poly = [Polygon(s["poly"], s["holes"]) for s in self.surfaces]; self.tree = STRtree(self.poly); self.mouths = [(set(m["ids"]), np.array(m["p"], float)) for m in levels.get("mouths", [])]
 
     def ref(self, name, x, y):
         x, y = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float))
@@ -59,8 +59,19 @@ class Model:
             return best[1]
         return self.f[name](x, y)
 
+    def mouth(self, i, dz, x, y):
+        """correction of a yard (id i, build-up dz) near its drive: it meets the pavement there without a step"""
+        x, y = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float)); out = np.zeros(x.shape); i = i.split("~")[0].split(".")[0]
+        for ids, p in self.mouths:
+            if i not in ids: continue
+            m = (x > p[:, 0].min() - 5) & (x < p[:, 0].max() + 5) & (y > p[:, 1].min() - 5) & (y < p[:, 1].max() + 5)
+            if not m.any(): continue
+            d = np.hypot(x[m][:, None] - p[:, 0], y[m][:, None] - p[:, 1]); w = 1 / (d + .01) ** 4; t = (w * p[:, 2]).sum(1) / w.sum(1) - dz; u = np.clip(d.min(1) / np.maximum(1.5, 14 * np.abs(t)), 0, 1); out[m] = t * (1 - u * u * (3 - 2 * u))
+        return out
+
     def dz(self, s, x, y):
         """build-up of surface s above its reference; not constant at the dropped kerbs of the crossings"""
+        if self.mouths and s["ref"] in ("south", "yard"): return s["dz"] + self.mouth(s["id"], s["dz"], x, y)
         return s["dz"] * rise(self.ramps[s["ramp"]], x, y) if "ramp" in s else s["dz"]
 
     def index(self, x, y):

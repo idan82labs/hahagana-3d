@@ -103,6 +103,20 @@ def fillet(pts, r, seg=4, closed=False):
     return np.array(out)
 
 
+def flow(pts, r=0.0, closed=False, wide=(20, 50), step=2.0):
+    """line through a few points as a smooth curve: shallow corners become arcs that reach half-way to the neighbours, corners sharper than wide[1] degrees keep their radius r
+    (one value or one per point; 0 = edge), in between a mixture. A piece of an arc turns by `step` degrees"""
+    P = [np.asarray(p, float) for p in pts]; P = [p for i, p in enumerate(P) if i == 0 or np.linalg.norm(p - P[i - 1]) > 1e-7] if np.isscalar(r) else P; n = len(P); out = []; R = [r] * n if np.isscalar(r) else list(r)
+    for i, b in enumerate(P):
+        if not closed and i in (0, n - 1): out.append(b); continue
+        a, c = P[i - 1], P[(i + 1) % n]; la, lc = np.linalg.norm(a - b), np.linalg.norm(c - b); u, v = (a - b) / max(la, 1e-12), (c - b) / max(lc, 1e-12); w = pi - math.acos(float(np.clip(u @ v, -1, 1))); th = math.tan(w / 2) if w < pi - .01 else 1e3
+        x = np.clip((np.degrees(w) - wide[0]) / (wide[1] - wide[0]), 0, 1); m = .5 * min(la, lc); t = max(min(R[i] * th, .49 * la, .49 * lc), m * (1 - x * x * (3 - 2 * x)))
+        if w < rad(.2) or t < 1e-6: out.append(b); continue
+        rr = t / th; o = b + unit(u + v) * rr / math.cos(w / 2); s, e = b + u * t - o, b + v * t - o; k = max(1, int(np.ceil(np.degrees(w) / step - 1e-6)))
+        for j in range(k + 1): f = j / k; out.append(o + (s * sin((1 - f) * w) + e * sin(f * w)) / sin(w))
+    q = np.array(out); d = np.linalg.norm(np.diff(q, axis=0), axis=1); return q[np.r_[True, d > 1e-6]]
+
+
 def spline(pts, n=24, closed=False):
     """smooth curve through points"""
     from scipy.interpolate import CubicSpline
@@ -315,7 +329,7 @@ class Lattice:
     """mesh lines of a chart that flow with the body: lines a = const (a = t on the walls, y on top) and lines that run between guide curves b(a). Spacing follows the change of the
     normals, so that reflections stay smooth with few triangles; `uv` turns chart coordinates into line numbers"""
     def __init__(s, sh, ch, a0, a1, guides, tol=.0012, ang=1.0, big=(.35, .20), small=(.02, .008), q=.88, n=(300, 170)):
-        s.ch, s.g, s.own = ch, guides, None; m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3)
+        s.ch, s.g, s.own, s.bend, s.edge = ch, guides, None, None, tol; m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3)
         def lines(X, ax, big, small):
             h = X[1] - X[0]; Q, M = np.moveaxis(P, ax, 0), np.moveaxis(N, ax, 0); d = lambda F: F[2:] - 2 * F[1:-1] + F[:-2]; eN = np.linalg.norm(d(M), axis=-1) / h ** 2 / (8 * rad(ang)); eP = np.abs(np.sum(d(Q) * M[1:-1], -1)) / h ** 2 / (8 * tol); L = np.linalg.norm(np.diff(Q, axis=0), axis=-1); ok = np.median(L, 1) / h; e = np.maximum(np.quantile(np.minimum(eN, 1 / (h * .5) ** 2 * 50), q, axis=1), np.quantile(eP, q, axis=1)); r = np.sqrt(np.r_[e[0], e, e[-1]]); r = np.convolve(np.pad(r, 3, mode="edge"), np.array([1, 2, 3, 4, 3, 2, 1]) / 16, "valid"); sp = np.r_[ok, ok[-1]]; r = np.clip(r, np.maximum(sp / big, 1e-6), sp / small); c = np.r_[0, np.cumsum((r[1:] + r[:-1]) / 2 * h)]; k = max(1, int(np.ceil(c[-1]))); return np.interp(np.linspace(0, c[-1], k + 1), c, X)
         s.A = lines(A, 0, big[0], small[0]); s.V = np.unique(np.r_[lines(V, 1, big[1], small[1]), np.arange(m + 1)]); keep = [0]
@@ -380,8 +394,25 @@ class Shell:
             A, B = C.copy(), C.copy(); A[hu, 2] = B[hu, 0] = m[hu, 0]; A[~hu, 3] = B[~hu, 1] = m[~hu, 1]; C = np.concatenate([A, B])
         C = np.concatenate(done + [C]); Q = np.concatenate([C[:, [0, 1]], C[:, [2, 1]], C[:, [0, 3]], C[:, [2, 3]]]); return np.unique(np.round(Q, 6), axis=0)
 
-    def ring(s, ch, c, h, tol, ang=8.0, lmax=.25):
+    def along(s, ch, at, L, fix, tol, bend=5.0, ang=None, lmax=.35, step=.0025, short=.005):
+        """points on a curve at(d), 0 <= d <= L, between the fixed places `fix` (sorted, first 0, last L): no piece turns by more than `bend` degrees or leaves the curve by more than `tol` (pieces shorter
+        than `short` are not split), ang = the same for the normals. The pieces are longer where the curve is straighter"""
+        n = max(16, int(L / step)); d = np.linspace(0, L, n + 1); P, N = s.eval(ch, at(d)); e = np.diff(P, axis=0); l = np.maximum(np.linalg.norm(e, axis=1), 1e-9); u = e / l[:, None]; w = np.r_[0, np.arccos(np.clip(np.sum(u[1:] * u[:-1], 1), -1, 1)), 0]
+        for f in fix: w[max(0, int(round(f / L * n)) - 1):int(round(f / L * n)) + 2] *= .5 if f in (0, L) else 1
+        for f in fix[1:-1]:                                         # a corner is a point anyway
+            i = int(round(f / L * n)); j = slice(max(0, i - 1), i + 2)
+            if w[j].max() > rad(14): w[j] = 0
+        g = np.ones(9) / 9; k = np.convolve(np.pad((w[:-1] + w[1:]) / 2, 4, mode="edge"), g, "valid") / l; q = np.maximum(np.sqrt(k / (8 * tol)), np.minimum(k / rad(bend), 1 / short)); q = np.maximum(q, 1 / lmax)
+        if ang: a = np.arccos(np.clip(np.sum(N[1:] * N[:-1], 1), -1, 1)); q = np.maximum(q, np.minimum(np.convolve(np.pad(a, 4, mode="edge"), g, "valid") / l / rad(ang), 1 / short))
+        c = np.r_[0, np.cumsum(q * l)]; out = []
+        for a, b in zip(fix[:-1], fix[1:]): ca, cb = np.interp([a, b], d, c); m = max(1, int(np.ceil(cb - ca - .15))); out += np.interp(ca + (cb - ca) * np.arange(m) / m, c, d).tolist()
+        return np.array(out)
+
+    def ring(s, ch, c, h, tol, ang=8.0, lmax=.25, bend=None):
         """chart polyline (closed) -> points that are close enough together for the surface"""
+        if bend:
+            c = np.asarray(c, float); e = np.roll(c, -1, 0) - c; l = np.linalg.norm(e, axis=1); c, e, l = c[l > 1e-7], e[l > 1e-7], l[l > 1e-7]; u = e / l[:, None]; turn = np.arccos(np.clip(np.sum(u * np.roll(u, 1, 0), 1), -1, 1)); a0 = int(np.argmax(turn)); c, turn, l = np.roll(c, -a0, 0), np.roll(turn, -a0), np.roll(l, -a0); st = np.r_[0, np.cumsum(l)]; L = st[-1]; at = lambda d: np.stack([np.interp(d, st, np.r_[c[:, k], c[0, k]]) for k in (0, 1)], 1); fix = [0.0, *st[1:-1][turn[1:] > rad(14)].tolist(), L]
+            q = s.along(ch, at, L, fix, tol, bend, ang, lmax); return at(q if len(q) > 2 else np.array([0, L / 3, 2 * L / 3]))
         c = np.asarray(c, float); n = len(c); e = np.roll(c, -1, 0) - c; k = np.maximum(1, np.ceil(np.linalg.norm(e, axis=1) / h).astype(int)); D = np.concatenate([c[i] + e[i] * (np.arange(k[i]) / k[i])[:, None] for i in range(n)]); st = np.r_[0, np.cumsum(k)][:-1]; u = unit(e); turn = np.arccos(np.clip(np.sum(u * np.roll(u, 1, 0), 1), -1, 1)); fix = sorted(st[turn > rad(9)].tolist())
         if len(D) < 5: return D
         P, N = s.eval(ch, D); m = len(D); fix = fix if len(fix) > 1 else sorted({0, m // 2, *fix}); keep = set(fix); X = np.concatenate([D, D[:1]]); P, N = np.concatenate([P, P]), np.concatenate([N, N]); st = [(a, b) for a, b in zip(fix, fix[1:] + [fix[0] + m])]
@@ -403,6 +434,7 @@ class Shell:
             near = lambda j: np.linalg.norm(W[i] - W[j])
             if f or ((not out or near(out[-1]) > .34) and all(near(j) > .34 for j in (np.nonzero([g for _, g in D])[0] if len(cor) else [0]) if abs(j - i) < 14 or abs(j - i) > len(D) - 14)): out.append(i)
         q = [D[i][0] for i in out]; q = q if len(q) > 2 else sorted({*q, L / 3, 2 * L / 3, 0.}); Q = []
+        if lat.bend: q0 = q[0]; return at((s.along(lat.ch, lambda d: at((d + q0) % L), L, [*(x - q0 for x in q), L], lat.edge, lat.bend) + q0) % L)
         for a, b in zip(q, q[1:] + [q[0] + L]):                     # accuracy of the edge itself
             Q.append(a); t = np.linspace(a, b, 9)[1:-1]; P = s.pos(s_ch := lat.ch, at(np.r_[a, t, b] % L)); g = P[-1] - P[0]; l2 = max(float(g @ g), 1e-14); f = np.clip((P[1:-1] - P[0]) @ g / l2, 0, 1); er = np.linalg.norm(P[1:-1] - P[0] - f[:, None] * g, axis=1).max(); n = int(np.ceil(np.sqrt(er / tol))) if er > tol else 1; Q += [a + (b - a) * j / n for j in range(1, min(n, 8))]
         return at(np.array(Q) % L)
@@ -433,9 +465,9 @@ class Shell:
             if new: new = np.unique(np.round(new, 6), axis=0); G = np.concatenate([G, new]); I = np.concatenate([I, lat.uv(new)])
         return Q, T, [np.arange(a, b) for a, b in zip(o[:-1], o[1:])]
 
-    def mesh(s, ch, p, pts, h=.03, tol=6e-4, margin=.4, k=2.0, ang=8.0, lmax=.25):
+    def mesh(s, ch, p, pts, h=.03, tol=6e-4, margin=.4, k=2.0, ang=8.0, lmax=.25, bend=None):
         """polygon with holes -> chart points, triangles (CCW in the chart) and rings of boundary indices"""
-        p = shapely.geometry.polygon.orient(p.simplify(5e-5), 1); R = [s.ring(ch, np.array(q.coords)[:-1], h, tol, ang, lmax) for q in [p.exterior, *p.interiors]]; R = [r for r in R if len(r) > 2]; S = np.array([1, k]) if ch == "w" else np.array([1.5, 1])
+        p = shapely.geometry.polygon.orient(p.simplify(5e-5), 1); R = [s.ring(ch, np.array(q.coords)[:-1], h, tol, ang, lmax, bend) for q in [p.exterior, *p.interiors]]; R = [r for r in R if len(r) > 2]; S = np.array([1, k]) if ch == "w" else np.array([1.5, 1])
         if len(pts):
             ins = pts[shapely.contains_xy(p, pts[:, 0], pts[:, 1])]; A = np.concatenate([r for r in R]); B = np.concatenate([np.roll(r, -1, 0) for r in R]); A, B = A * S, B * S
             if len(ins): # keep out of the circles over the boundary edges, so that these edges become part of the triangulation
@@ -453,10 +485,10 @@ class Shell:
             R = NR
         A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = (B - A)[:, 0] * (C - A)[:, 1] - (B - A)[:, 1] * (C - A)[:, 0]; c = (A + B + C) / 3; ok = (np.abs(ar) > 1e-10) & shapely.contains_xy(p, c[:, 0], c[:, 1]); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[ok]; o = np.cumsum([0] + [len(r) for r in R]); return Q, T, [np.arange(a, b) for a, b in zip(o[:-1], o[1:])]
 
-    def skin(s, k, ch, g, m, pts=None, off=0.0, lip=None, lipm=None, open_=None, flip=False, tint=None, h=.03, tol=6e-4, ang=8.0, lmax=.25, out=False):
+    def skin(s, k, ch, g, m, pts=None, off=0.0, lip=None, lipm=None, open_=None, flip=False, tint=None, h=.03, tol=6e-4, ang=8.0, lmax=.25, out=False, bend=None):
         """panel(s) g (shapely, chart coordinates) of material m, `off` metres above the surface. lip = (r, d): edge rounded with r and turned in by d; open_(uv of edge middles) -> edges that stay open; out = rim stands up from the surface below (raised part)"""
         for p in polys(g):
-            Q, T, R = s.lmesh(pts, p, tol) if isinstance(pts, Lattice) else s.mesh(ch, p, np.zeros((0, 2)) if pts is None else pts, h, tol, ang=ang, lmax=lmax); P, N = s.eval(ch, Q); P = P + N * off; fl = (ch == "w") != flip    # the wall chart is left-handed seen from outside
+            Q, T, R = s.lmesh(pts, p, tol) if isinstance(pts, Lattice) else s.mesh(ch, p, np.zeros((0, 2)) if pts is None else pts, h, tol, ang=ang, lmax=lmax, bend=bend); P, N = s.eval(ch, Q); P = P + N * off; fl = (ch == "w") != flip    # the wall chart is left-handed seen from outside
             k.raw(m, P, -N if flip else N, T[:, ::-1] if fl else T, uv=Q, tint=tint)
             if lip is None: continue
             r, d = lip

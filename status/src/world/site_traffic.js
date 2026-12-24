@@ -52,12 +52,12 @@ in vec2 vB; flat in float vI; layout(location=0) out vec4 o;
 void main() { // dipped beam: two cones, flat upper edge about 40 m ahead, wider and weaker to the sides. Lux on the road
   float x = vB.x, d = vB.y, E = 0.; for (int i = -1; i < 2; i += 2) { float u = (x - float(i) * .6) / (d + 1.2); E += exp(-u * u * 13.) * (1. + .5 * exp(-sq(u - .05) * 90.)); }
   E *= 30. * smoothstep(1.2, 6., d) * (1. - smoothstep(16., ${(REACH - 3).toFixed(1)}, d)) / (1. + d * d * .004); float edge = 1. - smoothstep(.72, 1., abs(x) / (1.7 + d * .3));
-  o = vec4(vec3(1., .95, .86) * (E * edge * vI * .001 * .1 * INV_PI), 0.); // kilolux * albedo of asphalt / pi
+  float l = E * edge * vI * .001 * .1 * INV_PI; o = vec4(vec3(1., .95, .86) * l, .75 * saturate(l * uExposure * 40.)); // kilolux * albedo of asphalt / pi; a: how much of hdr.a goes, this light must not stay behind on the road (render/taa.js)
 }`;
 function beamMesh(cap) {
   const g = new THREE.InstancedBufferGeometry(), P = [], I = []; for (let r = 0; r < ROWS; r++) for (const s of [-1, 1]) P.push(s, r, 0); for (let r = 0; r + 1 < ROWS; r++) { const a = r * 2; I.push(a, a + 1, a + 3, a, a + 3, a + 2); } g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
   const at = {}; for (const k of ['iPos', 'iDir', 'iZa', 'iZb', 'iZc']) { at[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); }
-  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'headlight-beams', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: BEAM_V, fragmentShader: BEAM_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'headlight-beams', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: BEAM_V, fragmentShader: BEAM_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
   m.frustumCulled = false; m.renderOrder = 4; m.layers.set(LAYER.OPAQUE); m.name = 'headlight-beams'; m.userData = { depthMaterial: null, shadowMaterial: null, dynamic: true }; m.matrixAutoUpdate = false; m.visible = false; return { mesh: m, at, g };
 }
 
@@ -132,12 +132,12 @@ export async function createTraffic(ctx) {
   }
 
   const seenAt = new THREE.Vector3(1e6, 0, 0); let beat = -1, level = -1, ran = false, met = false, lampAt = -1; const self = {
-    sim, cars, glow, beams, cast, proxies, /** true: everything stands still. Pictures with a fixed number of frames show the opening moment, ?traffic=run lets it run there too */ hold: !!ctx.deterministic && ctx.params?.get?.('traffic') !== 'run',
+    sim, cars, glow, beams, cast, proxies, /** true: everything stands still. Pictures with a fixed number of frames show the opening moment, ?traffic=run lets it run there too */ hold: !!ctx.deterministic && ctx.params?.get?.('traffic') !== 'run', /** seconds of traffic per second. For tests: metres per picture / (13 * dt) */ pace: 1,
     /** back to the opening moment */ reset() { V.forEach((w, i) => Object.assign(w, opening[i])); sim.time = data.start?.t || 0; ran = false; },
     /** after a failure: no lights without cars */ stop() { dead = true; glow.mesh.visible = beams.mesh.visible = false; try { cars.setVisible(false); } catch { /* the cars stay where they are */ } }, get count() { return V.filter(w => w.on).length; }, /** the lenses appear together with the signal heads */ set lit(v) { glow.mesh.visible = !!v; },
     update(dt) {
       if (!met && ctx.rt?.addProxy) { met = true; items.forEach((it, i) => { try { proxies[i] = ctx.rt.addProxy(it.id, { at: [it.p[0], it.z, -it.p[1], it.rot, 1], paint: it.v & 7, moving: true, visible: it.z > -800 }); } catch { proxies[i] = null; } }); }
-      const still = self.hold || !moves || ctx.photo?.busy || ctx.photo?.shown; if (!still) sim.step(dt);
+      const still = self.hold || !moves || ctx.photo?.busy || ctx.photo?.shown; if (!still) sim.step(dt * self.pace);
       const k = .5 + .5 * Math.min(1, Math.max(G.uSkyZen.value.y / 1.2, G.uSunE.value.y / 6)), b = Math.floor(sim.time * 20); if (b !== beat || Math.abs(k - level) > .01) { beat = b; level = k; signals(sim.time, k); if (still) glow.flush(nSig + N * 8, false); } // signal lamps are dimmed at night
       const cam = ctx.camera.position, lamp = G.uLampB.value.w; if (!still || !ran || Math.abs(lamp - lampAt) > .02 || cam.distanceToSquared(seenAt) > .25) { ran = true; lampAt = lamp; seenAt.copy(cam); place(); }
     },

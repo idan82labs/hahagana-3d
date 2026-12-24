@@ -433,14 +433,14 @@ def lights():
     if w and surf("bed_hedge_nw"):
         L = Line(w["path"]); s = .9
         while s < L.L - .5: x, y = L.at(L.L - s, w["w"] + .16); put("lights", STREET + "spot.glb", x, y, soil("bed_hedge_nw", x, y), 0); s += PZ["hedge"]["garden_lights"]["spacing"]
-        for s in (2.75, 9.9): x, y = L.at(L.L - s, w["w"] + .80); u = L.dir(L.L - s); put("lights", "bollard_light", x, y, soil("bed_hedge_nw", x, y), math.degrees(math.atan2(u[1], u[0])) + 180)                     # p14
+        for s in (2.75, 9.9): x, y = L.at(L.L - s, w["w"] + .80); u = L.dir(L.L - s); put("lights", "assets/street/plaza_bollard.glb", x, y, soil("bed_hedge_nw", x, y), math.degrees(math.atan2(u[1], u[0])) + 180)                     # p14
     for sid, step in (("bed_front_w", 4.6), ("bed_front_e", 5.2)):             # bollards in the beds: by the sidewalk and, offset, by the plaza
         if not surf(sid): continue
         e, dep = bed_axis(sid); s = 1.0; g = poly(sid).buffer(-.12)
         while s < e.L - 1:
             for u, d, face in ((s, .30, 180), (s + step / 2, dep(s + step / 2) - .30, 0)):
                 x, y = e.at(min(u, e.L - .1), d); t = e.dir(min(u, e.L - .1))
-                if u < e.L - .5 and g.contains(Point(x, y)): put("lights", "bollard_light", x, y, soil(sid, x, y), math.degrees(math.atan2(t[1], t[0])) + face)
+                if u < e.L - .5 and g.contains(Point(x, y)): put("lights", "assets/street/plaza_bollard.glb", x, y, soil(sid, x, y), math.degrees(math.atan2(t[1], t[0])) + face)
             s += step
     U = []; a = anchor("slab_sign_junction")                                   # uplights: at the sign, under the largest shrubs, under the trees
     if a: (x, y), (q, d) = a["p"], a["size"]; U += [(x - q * .28, y - d / 2 - .45), (x + q * .28, y - d / 2 - .45)]

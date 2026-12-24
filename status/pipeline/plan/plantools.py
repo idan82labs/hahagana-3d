@@ -987,7 +987,7 @@ _RCOL = {"office": (255, 200, 140), "corridor": (190, 230, 255), "lobby": (150, 
 
 def _catalog():
     if "cat" not in _mem:
-        c = json.loads((DATA / "furniture_catalog.json").read_text())
+        c = json.loads((DATA / "furniture.json").read_text())
         for f in sorted((DATA / "furniture.d").glob("*.json")) if (DATA / "furniture.d").exists() else []:
             try:
                 for k, v in json.loads(f.read_text()).items():
@@ -1171,6 +1171,9 @@ def save_plan(path, P):
         if isinstance(v, dict) and any(isinstance(x, (dict, list)) and len(js(x)) > 150 for x in v.values()):
             return "{\n" + ",\n".join(f'{ind} "{k}": {block(x, ind + " ")}' for k, x in v.items()) + "\n" + ind + "}"
         return js(v)
+    if Path(path).parent == DATA / "plan":     # what was corrected by hand after the first run (corrections.json)
+        import corrections; P = corrections.apply(Path(path).stem, dict(P))
+    if Path(path).parent == DATA / "layouts": import corrections; P = corrections.apply_layout(Path(path).stem, dict(P))
     P = _r3({k: v for k, v in P.items()})
     Path(path).write_text("{\n" + ",\n".join(f' "{k}": {block(v, " ")}' for k, v in P.items()) + "\n}\n", encoding="utf-8")
     if Path(path).parent == DATA / "layouts":  # the office options have their own sources (data/layouts.d): put them back, or a rebuild of "plan" would lose them

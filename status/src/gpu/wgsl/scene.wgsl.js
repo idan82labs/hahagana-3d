@@ -22,8 +22,10 @@ struct Params {
   at_cells: u32, cell_mask: u32, locks: u32, learn: u32, // where it begins, number of patches - 1 (0 = none), locks, how many of 256 new paths learn
   unit: f32, keep: f32, least: f32, chain: u32, // unit of the sums, visits after which old ones are forgotten, visits a patch needs to be believed, length of the paths that learn
   after: u32, // number of surfaces behind the first one that the memory of light must not stand for, plus one
+  at_app: u32, smudge: u32, wear: f32, // rows of the real-time renderer (app.wgsl.js, 0 = none), picture of wipe marks and hands, strength of everyday wear
+  level_y: array<vec4f, 3>, // height of the floors
 }
-const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; const SHOW = 64u; const EARLY = 128u; // Params.flags
+const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; const SHOW = 64u; const EARLY = 128u; // Params.flags; from bit 8 on: show only 1 colour, 2 normal, 3 roughness, 4 number of the material (tests)
 
 @group(0) @binding(0) var<uniform> S: Params;
 @group(0) @binding(1) var<storage, read> nodes: array<vec4u>;
@@ -33,7 +35,7 @@ const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; const SHOW = 64
 @group(0) @binding(5) var sky_map: texture_2d<f32>;
 @group(0) @binding(6) var sky_smp: sampler;
 @group(0) @binding(7) var tex_smp: sampler;
-@group(0) @binding(8) var noise_map: texture_2d<f32>;
+@group(0) @binding(8) var noise_map: texture_2d_array<f32>; // layers: large stains, grain finer than a texel, waves of polished surfaces
 ${Array.from({ length: arrays }, (_, i) => `@group(0) @binding(${9 + i}) var data${i}: texture_2d_array<f32>;\n@group(0) @binding(${9 + arrays + i}) var color${i}: texture_2d_array<f32>;`).join('\n')}
 
 fn tf(i: u32) -> vec4f { return bitcast<vec4f>(table[i]); }
@@ -55,11 +57,15 @@ fn row(mat: u32) -> Row {
 /// dimmed radiance of a lamp, kilonits
 fn emission(m: Row, office: u32, front: bool) -> vec3f {
   if (!(front || (m.flags & TWO_SIDED) != 0u) || all(m.emit <= vec3f(0.0))) { return vec3f(0.0); }
-  var k = S.lamps[(m.channel & 7u) >> 2u][m.channel & 3u];
-  if (m.channel == 0u && office < S.offices) { k *= table_float(S.at_dim, office); }
+  var k = vec3f(S.lamps[(m.channel & 7u) >> 2u][m.channel & 3u]);
+  if (m.channel == 0u && office < S.offices) { k *= tf(S.at_dim + office).rgb; }
+  if (m.channel == 6u && S.at_app != 0u) { k *= mix(vec3f(1.32, 0.93, 0.6), vec3f(1.0), clamp(k.x * 1.34 - 0.34, 0.0, 1.0)); } // dimmed monitors are warmer
   return m.emit * k;
 }
-/// radiance of a lamp that gathers its light around its normal, compared with an even one of the same flux
-fn beam_gain(beam: f32, c: f32) -> f32 { if (beam == 1.0) { return 1.0; } return 0.5 * (beam + 1.0) * pow(max(c, 1e-6), beam - 1.0); }
+/// radiance of a lamp that gathers its light around its normal, compared with an even one of the same flux. Negative: lamps as the real-time renderer draws them (rt-gpu/src/tables.rs, shine)
+fn beam_gain(beam: f32, c: f32) -> f32 {
+  if (beam == 1.0) { return 1.0; } if (beam > 0.0) { return 0.5 * (beam + 1.0) * pow(max(c, 1e-6), beam - 1.0); }
+  let m = max(c, 0.02); let opal = 0.51 + 0.85 * m * sqrt(m); if (beam == -1.0) { return opal; } return 0.47 * (1.0 - beam) * pow(m, -beam - 1.0) + 0.06 * opal;
+}
 fn find_pane(prim: u32) -> u32 { let a = prims[prim * 4u + 2u].zw; let b = prims[prim * 4u + 3u].x; return (a.x >> 24u) | ((a.y >> 24u) << 8u) | ((b >> 24u) << 16u); }
 `;

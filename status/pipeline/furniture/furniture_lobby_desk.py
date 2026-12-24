@@ -1,4 +1,4 @@
-"""Lobby reception desks: the curved travertine desk of p11 (gold logo, LED plinth, lit top edge, equipped staff side) and the straight desk of p12 (brown marble, bronze frame, large gold logo)."""
+"""Lobby reception desks: the curved stone desk of p11 (bronze logo, LED plinth, lit top edge, equipped staff side) and the straight desk of p12 (brown marble, bronze frame, large gold logo)."""
 from furniture_lobby_lib import *
 
 W, D, H = 4.2, 1.1, 1.12            # overall
@@ -65,14 +65,14 @@ def staff(L, CX=CX, yb=-.545):
 
 def lobby_desk():
     def b(L):
-        T, N, G = "travertine", "wood_walnut", "gold_brushed"; o = []
+        T, N, G = "stone_beige", "wood_walnut", "gold_brushed"; o = []; mark = dict(tone="#918773", bold=True)      # letters in old brass: seven times darker than the stone, as in the brochure
         P = outline(L); s = seglen(P); tot = s[-1]; mid = tot / 2; xs = W / 2 - R; joints = sorted([mid, mid - xs, mid + xs, mid - xs - (math.pi / 2) * R, mid + xs + (math.pi / 2) * R])
         # stone shell: underside return, face, eased top edge, narrow ledge, drop into the light groove
         if L < 2:
             Q, off = stations(P, joints if L == 0 else [], .0022, .0016); sec = fillet([(-.05, .058), (0, .058), (0, 1.1), (-.024, 1.1), (-.024, 1.082)], [0, .003, .004, .0015, 0], (3, 1)[L]); o.append(sweep(Q, sec, T, sec_closed=False, sa=35, off=off))
         else: o += [sweep(P, [(0, .055), (0, 1.1), (-.03, 1.1)], T, sec_closed=False), sweep(P, [(-.02, .010), (-.02, .056)], "lobby_led", sec_closed=False)]
         if L == 2:
-            o += flat(prism(u_plate(L, .036, CY), [(0, 1.1), (0, H)], T, T)); o.append(cbox((0, -.12, .70), (2 * CX, .6, .04), N, 0)); o.append(cbox((0, .30, 0), (2 * CX, .3, 1.09), N, 0, faces="y")); o += group(logo(.56, .014, L=2), lambda p: p.move(1.04, D / 2, .5)); return o + [q for x in (-.75, .75) for q in group(workplace(2), lambda p: p.move(x, .050, .742))]
+            o += flat(prism(u_plate(L, .036, CY), [(0, 1.1), (0, H)], T, T)); o.append(cbox((0, -.12, .70), (2 * CX, .6, .04), N, 0)); o.append(cbox((0, .30, 0), (2 * CX, .3, 1.09), N, 0, faces="y")); o += group(logo(.56, .014, L=2, **mark), lambda p: p.move(1.04, D / 2, .5)); return o + [q for x in (-.75, .75) for q in group(workplace(2), lambda p: p.move(x, .050, .742))]
         # light line under the top, brass trim, LED band in the shadow gap, brass foot
         o.append(sweep(P, [(-.036, 1.084), (-.036, 1.1115)], "lobby_led", sec_closed=False)); o.append(sweep(P, [(-.024, 1.084), (-.036, 1.084)], T, sec_closed=False).flip() if 0 else sweep(P, [(-.022, 1.0835), (-.038, 1.0835)], T, sec_closed=False))
         o.append(sweep(P, fillet([(-.06, .0455), (-.003, .0455), (-.003, .0585)], [0, .001, 0], 1), G, sec_closed=False)); o.append(sweep(P, [(-.028, .012), (-.028, .0415)], "lobby_led", sec_closed=False))
@@ -81,8 +81,8 @@ def lobby_desk():
         o += flat(prism(u_plate(L, .030, CY), [(.002, 1.1085), (0, 1.1105), (0, H - .003), (.003, H)] if L == 0 else [(0, 1.1085), (0, H)], T, T, T, sa=30))
         o += staff(L)
         # ---- logo
-        o += group(logo(.56, .018, L=L), lambda p: p.move(1.04, D / 2 - .0005, .50)); return o
-    make("lobby_desk", b, note="visitor side with gold logo = +y, staff sit at -y (worktop z=0.74, transaction top z=1.12); LED plinth and lit top edge; two workplaces with monitors are part of the model")
+        o += group(logo(.56, .018, L=L, **mark), lambda p: p.move(1.04, D / 2 - .0005, .50)); return o
+    make("lobby_desk", b, note="visitor side with bronze logo = +y, staff sit at -y (worktop z=0.74, transaction top z=1.12); LED plinth and lit top edge; two workplaces with monitors are part of the model")
 
 
 def lobby_desk_dark():

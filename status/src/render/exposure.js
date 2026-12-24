@@ -142,7 +142,7 @@ export function createLocalExposure(gfx) {
       range.value.set(s, h, pulled ? 0 : n, 0);
       base.uniforms.uSrc.value = src.texture; base.uniforms.uPx.value.set(.25 / tones.width, .25 / tones.height); base.uniformsNeedUpdate = true; gfx.draw(base, tones); const u = fuse.uniforms; u.uTone.value = model.uniforms.uTone.value = tones.textures[0]; u.uWeight.value = tones.textures[1];
       if (n < 1) { mips(tones.textures[0]); mips(tones.textures[1]); for (let i = N; i >= 0; i--) { u.uLevel.value = i; u.uAcc.value = acc[Math.min(N, i + 1)].texture; if (i === N) u.uAcc.value = ab.texture; fuse.uniformsNeedUpdate = true; gfx.draw(fuse, acc[i]); } }
-      const k = Math.max(1 / (still + 1), .04); model.blending = k < 1 ? THREE.CustomBlending : THREE.NoBlending; model.blendAlpha = k; model.uniforms.uAcc.value = acc[0].texture; model.uniformsNeedUpdate = true; gfx.draw(model, ab); self.result = ab.texture;
+      const k = Math.max(1 / (still + 1), n < 1 ? .25 : .04 /* in the open cars drive past: their brightness must not stay behind on the road */); model.blending = k < 1 ? THREE.CustomBlending : THREE.NoBlending; model.blendAlpha = k; model.uniforms.uAcc.value = acc[0].texture; model.uniformsNeedUpdate = true; gfx.draw(model, ab); self.result = ab.texture;
     },
   };
   return self;

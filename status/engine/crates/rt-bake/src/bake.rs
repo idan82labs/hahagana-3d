@@ -52,7 +52,7 @@ pub const BAND: usize = 32;
 /// mark in the key file of raw samples
 pub const FURNISHED: &str = " with furniture";
 /// raised when the results of older versions are no longer worth keeping
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 
 /// Everything the light needs: one storey with its neighbours, the envelope and the ground
 pub struct Stage {
@@ -605,24 +605,73 @@ pub fn options(bounces: u32) -> Options {
 
 /// Side of the tiles that share a list of lamps, in texels of the atlas: about 1.3 m
 const PATCH: usize = 32;
-/// The lamps that matter for every tile of the atlas
-fn lamps_near(a: &Atlas, st: &Stage) -> Vec<Near> {
-    let across = a.size / PATCH;
-    par::map(across * across, |t| {
-        let (x0, y0, k) = (t % across * PATCH / 4, t / across * PATCH / 4, 2);
-        let side = PATCH / 4;
-        let used: Vec<(usize, usize, u32)> = (0..side * side).map(|i| (x0 + i % side, y0 + i / side)).map(|(x, y)| (x, y, a.cells(x, y, k))).filter(|t| t.2 > 0).collect();
-        if used.is_empty() || st.lamps.is_empty() {
-            return Near::default();
+/// Fingerprint of a storey with its layout in the map, before `hide_buried`
+fn own_print(a: &Atlas, st: &Stage) -> u64 {
+    hash(hash(hash(st.print[0], bytemuck::cast_slice(&a.face)), bytemuck::cast_slice(&a.cover)), format!("{:?}", a.faces).as_bytes())
+}
+/// The lamps that matter for every tile of the atlas, for every chart in it: neighbours in the atlas may lie in different rooms
+pub struct Sight(Vec<Vec<(u32, Near)>>);
+impl Sight {
+    /// as the last start has left them in `file`, or new ones; `own`: see `own_print`
+    fn load(file: Option<&Path>, own: u64, a: &Atlas, st: &Stage) -> Sight {
+        let key = format!("version {VERSION}, lamps of storey {own:016x}");
+        if let Some(s) = file.and_then(|f| std::fs::read(f).ok()).and_then(|b| Sight::read(&b, &key, st)) {
+            return s;
         }
-        // golden ratio: any number of the first points is spread over the tile
-        let points: Vec<(Vec3, Vec3)> = (0..48).map(|i| {
-            let mut s = Sampler::sequence(t as u32, i, 57);
-            let (x, y, cells) = used[((i as f32 * 0.618_034 + 0.5).fract() * used.len() as f32) as usize % used.len()];
-            a.point(x, y, k, cells, s.next_2d())
-        }).collect();
-        st.lamps.near(st, &points, t as u32)
-    })
+        let s = Sight::new(a, st);
+        // only saves time: no error if it cannot be written
+        file.map(|f| std::fs::write(f, s.bytes(&key)));
+        s
+    }
+    fn new(a: &Atlas, st: &Stage) -> Sight {
+        let (across, side, k) = (a.size / PATCH, PATCH / 4, 2);
+        Sight(par::map(across * across, |t| {
+            let (x0, y0) = (t % across * side, t / across * side);
+            let mut charts: Vec<(u32, Vec<(usize, usize, u32)>)> = vec![];
+            for (x, y) in (0..side * side).map(|i| (x0 + i % side, y0 + i / side)) {
+                let (cells, Some(chart)) = (a.cells(x, y, k), a.chart_of_block(x, y, k)) else { continue };
+                if cells > 0 {
+                    match charts.iter_mut().find(|c| c.0 == chart) {
+                        Some(c) => c.1.push((x, y, cells)),
+                        None => charts.push((chart, vec![(x, y, cells)])),
+                    }
+                }
+            }
+            charts.into_iter().map(|(chart, used)| {
+                // golden ratio: any number of the first points is spread over the part
+                let points: Vec<(Vec3, Vec3)> = (0..48).map(|i| {
+                    let mut s = Sampler::sequence((t as u32).wrapping_add(chart.wrapping_mul(7717)), i, 57);
+                    let (x, y, cells) = used[((i as f32 * 0.618_034 + 0.5).fract() * used.len() as f32) as usize % used.len()];
+                    a.point(x, y, k, cells, s.next_2d())
+                }).collect();
+                (chart, st.lamps.near(st, &points, t as u32))
+            }).collect()
+        }))
+    }
+    #[inline]
+    fn get(&self, tile: usize, chart: u32) -> Option<&Near> {
+        let t = &self.0[tile];
+        t.iter().find(|n| n.0 == chart).or(t.first()).map(|n| &n.1)
+    }
+    /// for the next start of the program; `base`: see `bake`
+    fn bytes(&self, base: &str) -> Vec<u8> {
+        let mut b = format!("{base:<120}\n").into_bytes();
+        for t in &self.0 {
+            b.extend((t.len() as u32).to_le_bytes());
+            t.iter().for_each(|(chart, n)| { b.extend(chart.to_le_bytes()); n.write(&mut b); });
+        }
+        b
+    }
+    fn read(b: &[u8], base: &str, st: &Stage) -> Option<Sight> {
+        let mut b = b.strip_prefix(format!("{base:<120}\n").as_bytes())?;
+        let word = |b: &mut &[u8]| -> Option<u32> { let (w, rest) = b.split_at_checked(4)?; *b = rest; Some(u32::from_le_bytes(w.try_into().ok()?)) };
+        let mut out = vec![];
+        while !b.is_empty() {
+            let n = word(&mut b)?;
+            out.push((0..n).map(|_| Some((word(&mut b)?, Near::read(&mut b, st.lamps.len())?))).collect::<Option<Vec<_>>>()?);
+        }
+        (!out.is_empty()).then_some(Sight(out))
+    }
 }
 
 /// Light straight from the lamps on one block of texels, in two halves. `soft`: see shine::Lamps::light, in texels. The smallest texels get one point per half: four of
@@ -685,7 +734,7 @@ fn gather(a: &Atlas, st: &Stage, x: usize, y: usize, k: u32, spp: u32, seed: u32
 /// All light of the storey at a quarter of the resolution. A few complete light paths per texel give a first estimate; in two more passes every texel looks around
 /// once and takes what it sees from the estimate before. An error of the estimate shrinks by the reflectance of the room (about half) in every pass, and its
 /// noise disappears because every texel sees hundreds of others.
-pub fn coarse(a: &Atlas, st: &Stage, sun: &Map, near: &[Near], outside: &mut Outside, spp: u32) -> (Map, Guides) {
+pub fn coarse(a: &Atlas, st: &Stage, sun: &Map, near: &Sight, outside: &mut Outside, spp: u32) -> (Map, Guides) {
     let k = 2;
     let n = a.size >> k;
     let id = lightmap::chart_ids(a, k);
@@ -698,7 +747,7 @@ pub fn coarse(a: &Atlas, st: &Stage, sun: &Map, near: &[Near], outside: &mut Out
     let lap = |name: &str, t: Instant, c: f64| eprintln!("    {name}: {:.1} s, {:.1} s of CPU time", t.elapsed().as_secs_f32(), process_cpu() - c);
     let (t, c) = (Instant::now(), process_cpu());
     // the light straight from the lamps is the same in all passes
-    let lamps: Vec<Vec<[[f32; AO - LAMP]; 2]>> = par::map(tiles, |i| { let mut s = shine::Scratch::default(); texels(i).filter_map(|(x, y)| Some(a.cells(x, y, k)).filter(|c| *c > 0).map(|c| lamp_light(a, st, x, y, k, c, 100, 0.0, &near[i], &mut s))).collect() });
+    let lamps: Vec<Vec<[[f32; AO - LAMP]; 2]>> = par::map(tiles, |i| { let mut s = shine::Scratch::default(); texels(i).filter_map(|(x, y)| Some(a.cells(x, y, k)).filter(|c| *c > 0).map(|c| a.chart_of_block(x, y, k).and_then(|chart| near.get(i, chart)).map_or([[0.0; AO - LAMP]; 2], |near| lamp_light(a, st, x, y, k, c, 100, 0.0, near, &mut s)))).collect() });
     lap("light straight from the lamps", t, c);
     let (t, c) = (Instant::now(), process_cpu());
     outside.light(st, sun, None, 8);
@@ -859,7 +908,7 @@ pub fn bake(args: &Args) -> Result<(), String> {
     let bands = Bands { path: dir.join(format!("{level}{variant}.{size}.bands")), size };
     let probes = dir.join(format!("{level}{variant}.probes"));
     let (cache_spp, probe_spp): (u32, u32) = (args.or("cache-spp", 128)?, args.or("probes", 256)?);
-    let own = hash(hash(hash(st.print[0], bytemuck::cast_slice(&a.face)), bytemuck::cast_slice(&a.cover)), format!("{:?}", a.faces).as_bytes());
+    let own = own_print(&a, &st);
     let base = format!("version {VERSION}, coarse {cache_spp}, storey {own:016x}{}", if st.furnished { FURNISHED } else { "" });
     let high = if heights(level) == HEIGHTS { String::new() } else { format!(" at {:?} m", heights(level)) };
     let (key, rest) = (format!("{base}, {size} px, {spp} samples, {probe_spp} per probe{high}"), format!(", around {:016x}", st.print[1]));
@@ -875,7 +924,7 @@ pub fn bake(args: &Args) -> Result<(), String> {
         std::process::exit(if same { 0 } else { 4 });
     }
     if !same {
-        [&bands.path, &probes, &dir.join(format!("{level}{variant}.cache")), &dir.join(format!("{level}{variant}.near"))].iter().for_each(|p| { let _ = std::fs::remove_file(p); });
+        [&bands.path, &probes, &dir.join(format!("{level}{variant}.cache"))].iter().for_each(|p| { let _ = std::fs::remove_file(p); });
         std::fs::write(&note, key + &rest).map_err(|e| e.to_string())?;
     }
     let (t, c) = (Instant::now(), process_cpu());
@@ -891,17 +940,7 @@ pub fn bake(args: &Args) -> Result<(), String> {
     let mut outside = Outside::new(&a, &st)?;
     outside.collect(&a, &st);
     eprintln!("  {} cells for everything without a place in the map; {} lamps", outside.points.len(), st.lamps.len());
-    let file = dir.join(format!("{level}{variant}.near"));
-    let near = match std::fs::read(&file).ok().and_then(|b| near_stored(&b, &base, &st)) {
-        Some(n) => n,
-        None => {
-            let n = lamps_near(&a, &st);
-            let mut b = format!("{base:<120}\n").into_bytes();
-            n.iter().for_each(|n| n.write(&mut b));
-            std::fs::write(&file, b).map_err(|e| format!("{}: {e}", file.display()))?;
-            n
-        }
-    };
+    let near = Sight::load(Some(&dir.join(format!("{level}{variant}.near"))), own, &a, &st);
     lap("lamps in sight", t, c);
     let (t, c) = (Instant::now(), process_cpu());
     let file = dir.join(format!("{level}{variant}.cache"));
@@ -925,7 +964,9 @@ pub fn bake(args: &Args) -> Result<(), String> {
     f.set_len((from * bands.band_len()) as u64).and_then(|_| f.seek(SeekFrom::End(0))).map_err(|e| e.to_string())?;
     let o = options(6);
     let mut texels = 0usize;
-    for b in from..bands.total() {
+    // --band: only this one, into a file of its own, to look at the effect of a change
+    let only: Option<usize> = args.text("band").map(|b| b.parse().map_err(|_| "--band number".to_string())).transpose()?;
+    for b in only.map_or(from..bands.total(), |b| b..b + 1) {
         let tile = PATCH >> k;
         let across = size / tile;
         let tiles = par::map(across * (BAND / tile), |i| {
@@ -935,8 +976,8 @@ pub fn bake(args: &Args) -> Result<(), String> {
             let mut out = vec![];
             for y in y0..y0 + tile {
                 for x in x0..x0 + tile {
-                    let guide = a.chart_of_block(x, y, k).and_then(|c| guides.get(patch, c));
-                    if let Some(e) = gather(&a, &st, x, y, k, spp, 0, &o, Some(&near[patch]), guide, None, &mut g) {
+                    let Some(chart) = a.chart_of_block(x, y, k) else { continue };
+                    if let Some(e) = gather(&a, &st, x, y, k, spp, 0, &o, near.get(patch, chart), guides.get(patch, chart), None, &mut g) {
                         out.push((y - b * BAND, x, e, a.cells(x, y, k)));
                     }
                 }
@@ -954,6 +995,10 @@ pub fn bake(args: &Args) -> Result<(), String> {
                     buf[(h * CHANNELS + c) * len + y * size + x] = to_half(e[h][c]);
                 }
             }
+        }
+        if only.is_some() {
+            lap("band", t, c);
+            return std::fs::write(dir.join(format!("{level}{variant}.{size}.band{b}")), bytemuck::cast_slice(&buf)).map_err(|e| e.to_string());
         }
         f.write_all(bytemuck::cast_slice(&buf)).map_err(|e| e.to_string())?;
         let left = bands.total() - b - 1;
@@ -979,26 +1024,19 @@ pub fn bake(args: &Args) -> Result<(), String> {
 /// The coarse map of a storey with few samples, and the present light of the lamps: for `rt-bake test`
 pub fn coarse_only(a: &mut Atlas, variant: &str, args: &Args) -> Result<(Map, [Vec3; 3]), String> {
     let st = Stage::new(a, variant, args.text("geo").map(Path::new), !args.flag("empty"))?;
+    let own = own_print(a, &st);
     hide_buried(a, &st.scene);
     let sun = direct_sun(a, &st, 2);
     let mut outside = Outside::new(a, &st)?;
     outside.collect(a, &st);
-    let m = coarse(a, &st, &sun, &lamps_near(a, &st), &mut outside, args.or("cache-spp", 8)?).0;
+    // with --work the long run that follows finds the list of lamps there
+    let near = Sight::load(args.text("work").map(|w| Path::new(w).join(format!("{}{variant}.near", a.level))).as_deref(), own, a, &st);
+    let m = coarse(a, &st, &sun, &near, &mut outside, args.or("cache-spp", 8)?).0;
     Ok((m, main_lamps(&mut Project::new(status_dir(), "data/materials.json")?.builder.materials)))
 }
 /// A value that is not a number would spread through the whole storey and look like light in the finished files
 fn numbers_only<'a>(what: &str, mut v: impl Iterator<Item = &'a f32>) -> Result<(), String> {
     if v.all(|v| v.is_finite()) { Ok(()) } else { Err(format!("{what}: values that are not numbers, stopped")) }
-}
-
-/// The lamps around every patch as the last start has left them. `base`: see `bake`
-fn near_stored(b: &[u8], base: &str, st: &Stage) -> Option<Vec<Near>> {
-    let mut b = b.strip_prefix(format!("{base:<120}\n").as_bytes())?;
-    let mut out = vec![];
-    while !b.is_empty() {
-        out.push(Near::read(&mut b, st.lamps.len())?);
-    }
-    (!out.is_empty()).then_some(out)
 }
 
 /// The coarse map and the light of the cells outside, kept for the next start
@@ -1076,7 +1114,7 @@ pub fn around(args: &Args) -> Result<(), String> {
         Some((m, _)) => m,
         None => {
             eprintln!("  the coarse map belongs to other models, making a new one");
-            let m = coarse(&a, &st, &sun, &lamps_near(&a, &st), &mut outside, args.or("cache-spp", 48)?).0;
+            let m = coarse(&a, &st, &sun, &Sight::new(&a, &st), &mut outside, args.or("cache-spp", 48)?).0;
             outside.light(&st, &sun, Some(&m), 24);
             m
         }

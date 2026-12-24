@@ -76,13 +76,27 @@ export const compose = head + /* wgsl */ `
 @group(0) @binding(3) var in_d: texture_2d<f32>;
 @group(0) @binding(4) var in_s: texture_2d<f32>;
 @vertex fn corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
+/// what mirror-like layers show
+fn mirrored(i: u32) -> vec3f { let f = bitcast<vec4f>(film[i]); let l = film[i + S.width * S.height]; return max(f.xyz / max(f.w, 1.0) * S.gain - half4(l.xy).xyz - half4(l.zw).xyz, vec3f(0.0)); }
+/// share of it that stays: with few samples a point brighter than all but one of its neighbours is chance, not an image. Lamps (first_hit in path.wgsl.js gives them 4) and the far view stay
+fn settled(q: vec2i, i: u32, m: vec3f, spec: vec3f) -> f32 {
+  let n = bitcast<f32>(film[i].w); let l = lum(m); if (n >= 64.0 || l <= 0.0 || max3(spec) > 1.2) { return 1.0; } var a = 0.0; var b = 0.0;
+  for (var k = 0; k < 9; k++) { if (k == 4) { continue; } let c = clamp(q + vec2i(k % 3, k / 3) - 1, vec2i(0), vec2i(i32(S.width), i32(S.height)) - 1); let v = lum(mirrored(u32(c.y) * S.width + u32(c.x))); if (v > a) { b = a; a = v; } else { b = max(b, v); } }
+  return mix(min(b / l, 1.0), 1.0, sq(n / 64.0));
+}
+/// the same after smoothing: points that found no neighbours to share with (relief, edges)
+fn calmed(t: texture_2d<f32>, p: vec2i, n: f32) -> vec3f {
+  let v = textureLoad(t, p, 0).rgb; let l = lum(v); if (n >= 64.0 || l <= 0.0) { return v; } var a = 0.0; var b = 0.0;
+  for (var k = 0; k < 9; k++) { if (k == 4) { continue; } let x = lum(textureLoad(t, clamp(p + vec2i(k % 3, k / 3) - 1, vec2i(0), T.size - 1), 0).rgb); if (x > a) { b = a; a = x; } else { b = max(b, x); } }
+  return v * mix(min(b / l, 1.0), 1.0, sq(n / 64.0));
+}
 fn bytes(a: u32, b: u32, c: u32) -> vec4f { return vec4f(vec3f(vec3u(a, b, c) & vec3u(255u)) / 255.0, 1.0); }
 @fragment fn compose(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let t = vec2i(at.xy); let p = vec2i(t.x / 2, t.y / 2); let part = vec2i(t.x & 1, t.y & 1); if (any(p >= T.inner)) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   let q = p + T.border + T.origin; let P = S.width * S.height; let i = u32(q.y) * S.width + u32(q.x); let a = film[i + 2u * P]; let a1 = half4(a.zw);
   if (part.y == 0) {
-    let f = bitcast<vec4f>(film[i]); let l = film[i + P]; let a0 = half4(a.xy); let d = textureLoad(in_d, p + T.border, 0).rgb; let s = textureLoad(in_s, p + T.border, 0).rgb;
-    let c = clamp(f.xyz / max(f.w, 1.0) + (max(a0.xyz, vec3f(1e-3)) * d - half4(l.xy).xyz + max(vec3f(a0.w, a1.xy), vec3f(1e-3)) * s - half4(l.zw).xyz) / S.gain, vec3f(0.0), vec3f(60000.0));
+    let f = bitcast<vec4f>(film[i]); let l = film[i + P]; let a0 = half4(a.xy); let d = calmed(in_d, p + T.border, f.w); let s = calmed(in_s, p + T.border, f.w); let m = mirrored(i); var less = vec3f(0.0); if (half4(film[i + 3u * P].zw).w > 0.5) { less = m * (1.0 - settled(q, i, m, vec3f(a0.w, a1.xy))); }
+    let c = clamp(f.xyz / max(f.w, 1.0) + (max(a0.xyz, vec3f(1e-3)) * d - half4(l.xy).xyz + max(vec3f(a0.w, a1.xy), vec3f(1e-3)) * s - half4(l.zw).xyz - less) / S.gain, vec3f(0.0), vec3f(60000.0));
     let h = pack2x16float(c.xy); let k = pack2x16float(vec2f(c.z, 0.0)); if (part.x == 0) { return bytes(h, h >> 8u, h >> 16u); } return bytes(h >> 24u, k, k >> 8u);
   }
   let b = film[i + 3u * P]; let b1 = half4(b.zw);

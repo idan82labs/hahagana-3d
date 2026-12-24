@@ -23,12 +23,13 @@ export function collect(ctx) {
   function gpu(buffer, Type, size, first, count) { const out = new Type(size * count); gl.bindBuffer(gl.COPY_READ_BUFFER, buffer); gl.getBufferSubData(gl.COPY_READ_BUFFER, first * size * Type.BYTES_PER_ELEMENT, out); gl.bindBuffer(gl.COPY_READ_BUFFER, null); return out; }
   const extent = index => { let lo = Infinity, hi = -1; for (let i = 0; i < index.length; i++) { const v = index[i]; if (v < lo) lo = v; if (v > hi) hi = v; } return [lo, hi - lo + 1]; };
   const pages = [...(I?.pages.values() || [])], assets = [...(I?.assets.values() || [])], at = new Map(assets.map((a, i) => [a, i])), offices = G.uOfficeTex.value.image, pal = G.uPaletteTex.value.image, glass = ctx.glass, own = glassUniforms(scene);
-  const table = T.texture.image, wide = table.width * 4, value = (i, k) => table.data[i * wide + k];
+  const table = T.texture.image, wide = table.width * 4, value = (i, k) => table.data[i * wide + k], W = M.uniforms.uWear.value, tones = M.uniforms.uOffData.value.image;
   return {
+    /** material table of the shaders (32 numbers per row), wear (uWear), colour of the lamps of every office: 128 numbers per row, from 48 on */ table: { data: table.data, wide, wear: W.y, smudge: W.x > -.5, units: W.w > .5 }, tones: { data: tones.data, wide: tones.width * 4 },
     rows: [...T.ids], defs: T.defs, /** strength of the large stains in colour and roughness, share of the rain that stays, flags: as in the material table of the shaders */ macro: T.ids.map((_, i) => [value(i, 24), value(i, 25), value(i, 28), value(i, 17)]), palette: { data: pal.data, width: pal.width, count: pal.height }, offices: offices.data, lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], levelY: Array.from(M.uniforms.uLevelY.value), open: Array.from(M.uniforms.uLevelOpen.value), mask: Array.from(I?.levelMask || []),
     outlines: M.light.outlines, wet: G.uWet.value, foliage: ctx.quality.foliage ?? 1, glass: glass?.types || {}, blinds: own && { office: own.uBlindTex.value.image.data, plan: own.uPlanTex.value.image.data }, meshes,
     assets: assets.map(a => ({ path: a.path, ready: a.state === 'ready', hx: a.hx, hy: a.hy, hz: a.hz, cy: a.cy, r: a.r, border: a.border, stretch: a.stretch, plant: a.plant, emit: !!a.emit, lods: a.lods.map(l => l.ranges.map(r => ({ page: pages.indexOf(r.page), start: r.start / 4, count: r.count }))) })),
-    handles: [...(I?.handles || [])].filter(h => h.visible || h.light).map(h => ({ office: h.office, level: h.level, inside: h.inside, visible: h.visible, parts: [...h.parts].map(([a, list]) => [at.get(a), list]) })),
+    handles: [...(I?.handles || [])].filter(h => h.visible || h.light).map(h => ({ office: h.office, level: h.level, inside: h.inside, dynamic: !!h.dynamic, visible: h.visible, parts: [...h.parts].map(([a, list]) => [at.get(a), list]) })),
     /** vertex data of mesh i for the triangles start .. start + count; the arrays begin at vertex `lo` */
     mesh(i, start, count) {
       const g = objects[i].geometry, b = buffers[i], index = g.index.array ? g.index.array.subarray(start, start + count) : gpu(b.index, g.index.gpuType === THREE.IntType || b.wide ? Uint32Array : Uint16Array, 1, start, count), [lo, n] = extent(index), out = { index, lo, count: n };
@@ -71,14 +72,21 @@ export function viewOf({ world: m, proj: p }) {
   const eye = [m[12], m[13], m[14]], X = [m[0], m[1], m[2]], Y = [m[4], m[5], m[6]], Z = [m[8], m[9], m[10]], side = (s, k, axis) => { const a = p[k * 5], c = p[8 + k], n = axis.map((v, i) => s * a * v - (1 + s * c) * Z[i]), l = Math.hypot(...n); return n.map(v => v / l); };
   return { eye, axis: Z.map(v => -v), tan: 1 / p[5], planes: [side(1, 0, X), side(-1, 0, X), side(1, 1, Y), side(-1, 1, Y)] };
 }
+/** Dimmers of the offices from the state texture (4 bytes each): all rooms with their ceiling lamps, then the same rooms with their desk lamps. Below .2 only those are on (uber_light.glsl.js, "emission") */
+export function dimmers(state) { const n = state.length / 4, o = new Array(2 * n); for (let i = 0; i < n; i++) { const k = state[i * 4 + 1] / 255, late = k > 0 && k < .2; o[i] = late ? 0 : k; o[n + i] = late ? 1 : k; } return o; }
+/** colour of the lamps for the same list, three numbers each */
+export function tints({ data, wide }, n) { const o = new Float32Array(6 * n).fill(1); for (let i = 1; i < n; i++) for (let c = 0; c < 3; c++) o[i * 3 + c] = o[(n + i) * 3 + c] = data[i * wide + 48 + c]; return o; }
+/** where a thing stands, as the third column of the rows for src/gpu/wgsl/app.wgsl.js has it; PARKED: a car whose lights are off */
+const INDOORS = 1, STOREY = 2, PIECE = 4, MOVES = 8, PARKED = 16, NAME = i => 'm' + String(i).padStart(5, '0'); // rt-core sorts its table by name: with these the number of a material is that of its row
 const LOD = [.05, .012, .0015], BEHIND_GLASS = 1 / .45, BACKING = [.03, .052, .085];
 
 // ================================================================ scene of the photo
 /**
+ * app: also the rows of the real-time renderer, for a tracer with its surface model (src/gpu/wgsl/app.wgsl.js)
  * view: { world, proj (matrices of the camera, 16 numbers each), height (pixels) }; options: { triangles: limit of different triangles, coarser: fixed factor for the detail of the furniture instead (tests), around: as fine in all directions, for a camera that will turn }
  * head: { materials (text), rows (text), glass, meshes, chunks: [[from, to]], sets, stats }; a mesh = { c: chunk, v, t, m, p, x: [offset, elements] in it } with the arrays of Tracer.add_mesh / add_instances
  */
-export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false } = {}) {
+export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false, app = false } = {}) {
   const V = viewOf(view), { eye } = V, pixel = 2 * V.tan / view.height, stats = { meshes: 0, instances: 0, unique: 0, total: 0, blinds: 0, lamps: 0, coarse: 1 };
   const isIn = (l, x, y) => l >= 0 && l < 11 && !!S.outlines[l] && inPoly(S.outlines[l], x, y);
   let here = -1; for (let l = 0; l < 11; l++) if (eye[1] > S.levelY[l] && eye[1] < S.levelY[l] + (l ? 3.4 : 6.4) && isIn(l, eye[0], -eye[2])) here = l;
@@ -88,14 +96,16 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false 
   // ---------------------------------------------------------------- materials: rows of the page, rows of this scene
   const rows = [], byKey = new Map(), plainRow = new Map(), define = (key, def, glass = null) => { let i = byKey.get(key); if (i === undefined) { byKey.set(key, i = rows.length); rows.push({ def, glass, near: 1e9 }); } return i; };
   const swap = (pal, r) => { if (pal >= S.palette.count || r >= S.palette.width) return r; const v = S.palette.data[(pal * S.palette.width + r) * 4]; return v >= 0 ? v : r; };
-  function plain(r) {
-    let i = plainRow.get(r); if (i !== undefined) return i; const id = S.rows[r], d = S.defs[id] || { color: '#8f8c87', rough: .7 }, t = S.glass[id]; let def = d, glass = null;
+  const where = app ? k => k : k => k & PARKED, nOff = S.offices.length / 4, desk = Uint8Array.from(S.rows, id => { const e = S.defs[id]?.emit; return e?.channel === 'office' && !(e.beam && !S.defs[id].set) && e.knits <= 8 ? 1 : 0; }); // desk: lamps that stay on when the ceiling lamps are off
+  function plain(r, at = 0) {
+    const own = r * 32 + where(at); let i = plainRow.get(own); if (i !== undefined) return i; const id = S.rows[r], d = S.defs[id] || { color: '#8f8c87', rough: .7 }, t = S.glass[id]; let def = d, glass = null;
     if (t) { if (t.kind === 4 && t.frost > .5) def = { color: '#e4ebe8', rough: 1, spec: .5, translucency: .55, flags: ['two_sided'] }; // etched on both sides
       else { def = { color: '#808080' }; glass = [...t.r0, ...t.b0, ...t.t0, ...(t.kind === 1 ? BACKING : t.kind === 7 ? [1e-4, 1e-4, 1e-4] : [0, 0, 0]), t.ghost, t.kind < 2 ? 1 : 0, t.tilt, t.bow, t.wave]; } }
     else if (d.flags?.includes('foliage') && d.translucency === undefined) def = { ...d, translucency: .5 };
     else if (/^car_paint/.test(id)) def = { ...d, slot: 'paint' };
     const q = S.macro?.[r]; if (q && !glass) def = { ...def, macro: q[0], macroRough: q[1], puddle: q[2], grain: (q[3] & 128) > 0, flags: [...(def.flags || []), ...(q[3] & 16 ? ['wet'] : [])] };
-    plainRow.set(r, i = define(id, def, glass)); return i;
+    if (at & PARKED && def.emit?.channel === 'vehicle') def = { ...def, emit: undefined }; const real = app && !t && !!S.table; if (real && (def.colours || def.variants || (def.atlas && !def.flags?.includes('skin')))) def = { ...def, slot: 'paint' }; // copies with colours of their own must stay copies
+    plainRow.set(own, i = define(where(at) ? `${id} ${where(at)}` : id, def, glass)); if (real) rows[i].app = [r, at & 15]; return i;
   }
   const fast = Uint8Array.from(S.rows, id => (S.glass[id] || S.defs[id]?.emit ? 1 : 0)), emits = r => !!S.defs[S.rows[r]]?.emit, hiddenRow = r => define(S.rows[r] + ' hidden', { color: '#000000', alphaTest: .5, set: 'hidden', emit: S.defs[S.rows[r]].emit, flags: S.defs[S.rows[r]].flags }); // gives light, but neither eye nor mirror sees it
 
@@ -156,8 +166,8 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false 
           const seen = inside(x, wy + a.cy * sc, -y, r * 1.1) > 0, rel = r / (d * V.tan) * (behind ? 1 / BEHIND_GLASS : 1) * (seen ? 1 : .3) / coarse.k; if (rel < LOD[2] && !(a.emit && rel > LOD[2] * .2)) continue;
           let l = rel > LOD[0] ? 0 : rel > LOD[1] ? 1 : 2; if (!h.visible) l = 2; l = Math.min(l, a.lods.length - 1);
           const pal = h.office ? S.offices[h.office * 4] : 255, id = `${ai}|${l}|${dx.toFixed(3)}|${dz.toFixed(3)}|${h.visible ? '' : 'h'}`; if (count) { if (!used.has(id)) { used.add(id); for (const q of a.lods[l]) sum += q.count / 3; } continue; }
-          let p = picks.get(id); if (!p) picks.set(id, p = { a: ai, l, dx, dz, hidden: !h.visible, seen: false, by: new Map() }); p.seen ||= seen; let g = p.by.get(pal); if (!g) p.by.set(pal, g = []);
-          const w = rot * Math.PI / 180, c = Math.cos(w) * sc, n = Math.sin(w) * sc; g.push([c, 0, -n, 0, sc, 0, n, 0, c, x, wy, -y, a.plant ? Math.round(seedOf(x, y, k) * 255) : variant & 255, h.office], seen ? d - r : (d - r) * 4);
+          let p = picks.get(id); if (!p) picks.set(id, p = { a: ai, l, dx, dz, hidden: !h.visible, seen: false, by: new Map() }); p.seen ||= seen; const at = PIECE | (room ? INDOORS : 0) | (lv >= 0 ? STOREY : 0) | (h.dynamic ? MOVES : 0) | (variant & 8 ? PARKED : 0), sort = pal * 32 + where(at), seed = a.plant || app ? seedOf(h.dynamic ? 0 : x, h.dynamic ? 0 : y, k) : 0; let g = p.by.get(sort); if (!g) p.by.set(sort, g = []);
+          const w = rot * Math.PI / 180, c = Math.cos(w) * sc, n = Math.sin(w) * sc; g.push([c, 0, -n, 0, sc, 0, n, 0, c, x, wy, -y, a.plant ? Math.round(seed * 255) : app ? variant & 15 | (Math.round(seed * 15) ^ 8) << 4 : variant & 255, h.office], seen ? d - r : (d - r) * 4);
         }
       } }
     return sum;
@@ -175,9 +185,9 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false 
       map[v] = bag.vertex(P, N, T, C, v, ext); if (w && place[v] !== v) { const o = map[v] * 8, k = place[v] * 3; bag.f[o] = P[k]; bag.f[o + 1] = P[k + 1]; bag.f[o + 2] = P[k + 2]; } return map[v];
     };
     for (let t = 0; t < count; t += 3) {
-      let a = index[t] - lo, b = index[t + 1] - lo, c = index[t + 2] - lo; if (w) { if (place[a] === place[b] || place[b] === place[c] || place[a] === place[c]) continue; a = same[a]; b = same[b]; c = same[c]; } else if (a === b || b === c || a === c) continue; let r = A[a * 2], o = A[a * 2 + 1] & INSIDE - 1; if (hidden && !emits(r)) continue;
+      let a = index[t] - lo, b = index[t + 1] - lo, c = index[t + 2] - lo; if (w) { if (place[a] === place[b] || place[b] === place[c] || place[a] === place[c]) continue; a = same[a]; b = same[b]; c = same[c]; } else if (a === b || b === c || a === c) continue; let r = A[a * 2], o = A[a * 2 + 1] & INSIDE - 1; const at = (A[a * 2 + 1] & INSIDE ? INDOORS : 0) | (m.level >= 0 ? STOREY : 0); if (hidden && !emits(r)) continue;
       if (o) { offices = true; o = Math.max(o + m.add, 0); if (S.offices[o * 4 + 2] & 2) continue; r = swap(S.offices[o * 4], r); }
-      const id = S.rows[r], row = hidden ? hiddenRow(r) : plain(r), facade = S.glass[id]?.kind === 0; if (t % 9 === 0 || rows[row].near > 1e8) near(a, row); bag.tri(put_(a, o, facade), put_(b, o, facade), put_(c, o, facade), row);
+      if (o && desk[r]) o += nOff; const id = S.rows[r], row = hidden ? hiddenRow(r) : plain(r, at), facade = S.glass[id]?.kind === 0; if (t % 9 === 0 || rows[row].near > 1e8) near(a, row); bag.tri(put_(a, o, facade), put_(b, o, facade), put_(c, o, facade), row);
     }
     const out = whole ? bag : plainLamps(bag, (x, y, z) => { const X = M[0] * x + M[4] * y + M[8] * z + M[12], Y = M[1] * x + M[5] * y + M[9] * z + M[13], Z = M[2] * x + M[6] * y + M[10] * z + M[14], d = Math.hypot(X - eye[0], Y - eye[1], Z - eye[2]); return inside(X, Y, Z, 1) > 0 ? d : -d; });
     return { bag: out, offices };
@@ -212,21 +222,26 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false 
   const raw = new Map();
   for (const p of picks.values()) {
     const a = S.assets[p.a], key = `${p.a}|${p.l}`; let src = raw.get(key); if (!src) { src = a.lods[p.l].map(r => S.range(r)); const u = new Set(); for (const q of src) for (let i = 0; i < q.count; i++) u.add(q.aMat[i * 2]); lodRows.set(key, [...u]); raw.set(key, src); }
-    const kinds = new Map(); for (const [pal, items] of p.by) { const sig = rowsOf(p.a, p.l).map(r => swap(pal, r)).join(); const k = kinds.get(sig); if (k) k.items.push(...items); else kinds.set(sig, { pal, items: [...items] }); }
-    for (const { pal, items } of kinds.values()) {
+    const kinds = new Map(); for (const [sort, items] of p.by) { const pal = sort >> 5, at = sort & 31, used = rowsOf(p.a, p.l).map(r => swap(pal, r)), sig = `${at}|${used}`, k = kinds.get(sig); if (k) k.items.push(...items); else kinds.set(sig, { pal, at, items: [...items], late: used.some(r => desk[r]) }); }
+    for (const { pal, at, items, late } of kinds.values()) {
       const nv = src.reduce((s, q) => s + q.count, 0), nt = src.reduce((s, q) => s + q.index.length / 3, 0), bag = new Bag(nv, nt); let near = 1e9; for (let i = 1; i < items.length; i += 2) near = Math.min(near, items[i]);
       for (const q of src) {
         let P = q.position; if (p.dx || p.dz) { P = P.slice(); for (let i = 0; i < q.count; i++) { if (p.dx) P[i * 3] = stretch(P[i * 3], a.hx, p.dx, a.border); if (p.dz) P[i * 3 + 2] = stretch(P[i * 3 + 2], a.hz, p.dz, a.border); } } const map = new Int32Array(q.count).fill(-1), v = i => (map[i] < 0 ? map[i] = bag.vertex(P, q.normal, q.uv, q.color, i, 0) : map[i]);
-        for (let t = 0; t < q.index.length; t += 3) { const x = q.index[t] - q.lo, y = q.index[t + 1] - q.lo, z = q.index[t + 2] - q.lo; let r = q.aMat[x * 2]; if (p.hidden && !emits(r)) continue; r = swap(pal, r); const row = p.hidden ? hiddenRow(r) : plain(r); if (near < rows[row].near) rows[row].near = near; bag.tri(v(x), v(y), v(z), row); }
+        for (let t = 0; t < q.index.length; t += 3) { const x = q.index[t] - q.lo, y = q.index[t + 1] - q.lo, z = q.index[t + 2] - q.lo; let r = q.aMat[x * 2]; if (p.hidden && !emits(r)) continue; r = swap(pal, r); const row = p.hidden ? hiddenRow(r) : plain(r, at); if (near < rows[row].near) rows[row].near = near; bag.tri(v(x), v(y), v(z), row); }
       }
-      const big = items.reduce((s, q, i) => (i & 1 ? s : Math.max(s, Math.hypot(q[0], q[2]))), .01), g = emitMesh(p.seen ? plainLamps(bag, () => Math.max(near, .1) / big) : plainLamps(bag, () => -Math.max(near / 4, .1) / big)); if (!g) continue; for (let i = 0; i < items.length; i += 2) g.items.push(...items[i]); stats.instances += items.length / 2; stats.total += g.tris * items.length / 2;
+      const big = items.reduce((s, q, i) => (i & 1 ? s : Math.max(s, Math.hypot(q[0], q[2]))), .01), g = emitMesh(p.seen ? plainLamps(bag, () => Math.max(near, .1) / big) : plainLamps(bag, () => -Math.max(near / 4, .1) / big)); if (!g) continue; for (let i = 0; i < items.length; i += 2) { if (late && items[i][13]) items[i][13] += nOff; g.items.push(...items[i]); } stats.instances += items.length / 2; stats.total += g.tris * items.length / 2;
     }
     yield 'furniture';
   }
 
+  /** rows of the shaders for this scene: third column = where the thing stands, then the rows with the colours of the copies behind all others */
+  function realRows() {
+    const T = S.table, more = new Map(), of = r => T.data.subarray(r * T.wide, r * T.wide + 32); for (const q of rows) if (q.app) { const v = of(q.app[0])[18]; if (v > 7.5 && !more.has(v)) more.set(v, rows.length + more.size); }
+    const o = new Float32Array((rows.length + more.size) * 32); rows.forEach((q, i) => { if (!q.app) return; const [r, at] = q.app, d = i * 32, s = of(r); o.set(s, d); o.set([at, 1, 0, 0], d + 8); if (s[18] > 7.5) o[d + 18] = 8 + more.get(s[18]); if (!T.units) o[d + 29] = Math.floor(s[29] / 32768) * 32768; }); for (const [v, i] of more) o.set(of(Math.round(v) - 8), i * 32); return { app: o, wear: T.wear, levels: [...S.levelY] };
+  }
   // ---------------------------------------------------------------- description
   flush(); from = bytes; for (const q of meshes) { q.x = put(new Float32Array(q.items)); delete q.items; } if (bytes > from) chunks.push([from, bytes]); // the last chunk: where everything stands
   const sets = new Map(); for (const { def, near, glass } of rows) { const set = !glass && (def.atlas || def.set); if (!set || set === 'hidden') continue; const e = sets.get(set) || sets.set(set, { set, atlas: !!def.atlas, cut: false, texels: 0 }).get(set); e.cut ||= def.alphaTest > 0; e.texels = Math.max(e.texels, (def.atlas ? 1.2 : def.tile || 1) / (Math.max(near, .35) * pixel)); }
-  stats.here = here; stats.bytes = bytes; stats.rows = rows.length;
-  return { head: { materials: JSON.stringify(Object.fromEntries(rows.map((r, i) => ['m' + i, r.def]))), rows: rows.map((r, i) => 'm' + i).join('\n'), glass: rows.flatMap((r, i) => (r.glass ? [[i, r.glass]] : [])), meshes, chunks, sets: [...sets.values()], hidden: [...byKey.keys()].some(k => k.endsWith(' hidden')), lamps: S.lamps, wet: S.wet || 0, dim: Array.from({ length: S.offices.length / 4 }, (_, i) => S.offices[i * 4 + 1] / 255), stats }, parts };
+  stats.here = here; stats.bytes = bytes; stats.rows = rows.length; const look = app && S.table ? realRows() : {}; if (look.app && S.table.smudge) sets.set('smudge', { set: 'smudge', atlas: false, cut: false, texels: 512, only: 'arh' });
+  return { head: { materials: JSON.stringify(Object.fromEntries(rows.map((r, i) => [NAME(i), r.def]))), rows: rows.map((r, i) => NAME(i)).join('\n'), glass: rows.flatMap((r, i) => (r.glass ? [[i, r.glass]] : [])), meshes, chunks, sets: [...sets.values()], hidden: [...byKey.keys()].some(k => k.endsWith(' hidden')), lamps: S.lamps, wet: S.wet || 0, dim: dimmers(S.offices), tint: S.tones && app ? tints(S.tones, nOff) : [], ...look, stats }, parts };
 }

@@ -1,0 +1,30 @@
+[
+ {
+  "name": "MakeHuman base mesh, morph targets, rig and weights (data of MPFB 2)",
+  "author": "MakeHuman community",
+  "license": "CC0-1.0",
+  "url": "https://github.com/makehumancommunity/mpfb2",
+  "used_for": "bodies, faces and skeleton of the people"
+ },
+ {
+  "name": "MakeHuman system assets: skins, eyes, eyebrows, hair (short01, short02, short04, long01, ponytail01, afro01), shoes 01, 04, 05",
+  "author": "MakeHuman community",
+  "license": "CC0-1.0",
+  "url": "http://www.makehumancommunity.org",
+  "used_for": "skin, eyes, brows, hair and shoes of the people"
+ },
+ {
+  "name": "Hair 02",
+  "author": "culturalibre (MakeHuman community)",
+  "license": "CC0-1.0",
+  "url": "http://www.makehumancommunity.org/node/2892",
+  "used_for": "hair of one man"
+ },
+ {
+  "name": "Blunt bob, curled under bob, ballet flats",
+  "author": "MargaretToigo (MakeHuman community)",
+  "license": "CC0-1.0",
+  "url": "http://www.makehumancommunity.org/node/1669",
+  "used_for": "hair of two women, flat shoes"
+ }
+]

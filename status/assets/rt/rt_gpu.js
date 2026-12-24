@@ -213,11 +213,12 @@ export class Builder {
         return this;
     }
     /**
-     * Builds hierarchies and tables. `offices`: number of offices with a dimmer
+     * Builds hierarchies and tables. `offices`: number of offices with a dimmer, `app`: lamps shine as the real-time renderer draws them
      * @param {number} offices
+     * @param {boolean} app
      */
-    make(offices) {
-        wasm.builder_make(this.__wbg_ptr, offices);
+    make(offices, app) {
+        wasm.builder_make(this.__wbg_ptr, offices, app);
     }
     /**
      * triangles, triangles with copies, nodes, depth, lamps, mirroring façades, then the bounds (6 numbers)
@@ -318,17 +319,20 @@ export class Builder {
         }
     }
     /**
-     * Dimmers 0..1 of the eight lamp channels and of every office. Returns the upper bound of the light output of all lamps
+     * Dimmers 0..1 of the eight lamp channels and of every office, colour of the lamps of every office (three numbers each, equal luminance, may be empty). Returns the light output of all lamps
      * @param {Float32Array} channels
      * @param {Float32Array} offices
+     * @param {Float32Array} tints
      * @returns {number}
      */
-    set_lamps(channels, offices) {
+    set_lamps(channels, offices, tints) {
         const ptr0 = passArrayF32ToWasm0(channels, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passArrayF32ToWasm0(offices, wasm.__wbindgen_malloc);
         const len1 = WASM_VECTOR_LEN;
-        const ret = wasm.builder_set_lamps(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        const ptr2 = passArrayF32ToWasm0(tints, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ret = wasm.builder_set_lamps(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }

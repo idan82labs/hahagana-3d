@@ -72,7 +72,7 @@ def main():
     if l not in man["lightmaps"]: sys.exit(f"{l}: the maps do not belong to the models, nothing installed")
     if not os.environ.get("ANYWAY"):
         v = max("AB", key=lambda v: (stage / f"{l}{v}.json").stat().st_mtime if (stage / f"{l}{v}.json").exists() else 0) # the variant that was finished last
-        test = subprocess.run([a.rt_bake, "test", "--level", l, "--variant", v, "--files", stage, "--against", out, "--against-atlas", ROOT / "pipeline/bake/atlas"], env=dict(os.environ, STATUS_DIR=str(a.copy)))
+        test = subprocess.run([a.rt_bake, "test", "--level", l, "--variant", v, "--files", stage, "--against", out, "--against-atlas", ROOT / "pipeline/bake/atlas", *(["--except", os.environ["EXCEPT"]] if os.environ.get("EXCEPT") else [])], env=dict(os.environ, STATUS_DIR=str(a.copy)))
         if test.returncode: sys.exit(f"{l}: nothing installed")
         lost = [k for k in (json.loads((out / "manifest.json").read_text())["lightmaps"] if (out / "manifest.json").exists() else {}) if k not in man["lightmaps"]]
         if lost: sys.exit(f"{l}: nothing installed, {', '.join(lost)} would lose their light, because {prev} knows nothing about them (ANYWAY=1: install all the same)")
