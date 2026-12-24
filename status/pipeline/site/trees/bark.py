@@ -13,7 +13,7 @@ OUT = CACHE / "bark"; OUT.mkdir(exist_ok=True)
 SETS = {
     "bark_brown": dict(src="bark_willow_02", crop=None, seam=(0, 0), mean=(.215, .170, .128), sat=.75, con=1.05, bump=1.0, rough=.93, tile=1.0, flat=.65),
     "bark_grey": dict(src="sakura_bark", crop=None, seam=(0, 0), mean=(.330, .305, .268), sat=.35, con=.62, bump=.75, rough=.86, tile=1.0, flat=.85),
-    "bark_palm": dict(src="palm_tree_bark", crop=(0, 2230, 2048, 1866), seam=(0, 220), mean=(.330, .285, .228), sat=.85, con=1.0, bump=1.1, rough=.90, tile=1.0, flat=.45),
+    "bark_palm": dict(src="palm_tree_bark", crop=(0, 2230, 2048, 1866), seam=(0, 220), mean=(.330, .285, .228), sat=.85, con=1.0, bump=1.1, rough=.90, tile=1.0, flat=.45, heal=((.03, .03, .24, .30, .42), (.12, .80, .24, .98, .36))),
     "bark_eucalyptus": dict(src="japanese_sycamore", crop=(0, 2500, 2048, 1596), seam=(0, 260), mean=(.470, .415, .335), sat=1.05, con=.85, bump=.8, rough=.72, tile=1.1, flat=.75)}
 
 
@@ -34,11 +34,16 @@ def seam(L, ax, n):
 def wrapblur(a, s): p = int(s * 3); q = np.pad(a, ((p, p), (p, p)) + ((0, 0),) * (a.ndim - 2), mode="wrap"); return cv2.GaussianBlur(q, (0, 0), s)[p:-p, p:-p]
 
 
+def heal(a, x0, y0, x1, y1, dx):
+    """covers a scar with the surface at the same height, dx further round (all in shares of the tile)"""
+    X0, Y0, X1, Y1 = (int(v * N) for v in (x0, y0, x1, y1)); h, w = Y1 - Y0, X1 - X0; m = np.zeros((h, w), np.float32); m[24:-24, 24:-24] = 1; m = cv2.GaussianBlur(m, (0, 0), 9); m = m if a.ndim == 2 else m[..., None]; s = np.roll(a, -int(dx * N), 1)[Y0:Y1, X0:X1].copy(); a[Y0:Y1, X0:X1] = a[Y0:Y1, X0:X1] * (1 - m) + s * m
+
+
 def build(name):
     from encode import encode_set, mips
     k = SETS[name]; L = load(k["src"]); H, W = L[0].shape[:2]
     if k["crop"]: x, y, w, h = k["crop"]; L = [a[y:min(H, y + h), x:x + w] for a in L]
-    L = seam(L, 1, k["seam"][0]); L = seam(L, 0, k["seam"][1]); sy, sx = N / L[0].shape[0], N / L[0].shape[1]; L = [cv2.resize(a, (N, N), interpolation=cv2.INTER_AREA) for a in L]; c, n, ao, ro, h = L
+    L = seam(L, 1, k["seam"][0]); L = seam(L, 0, k["seam"][1]); sy, sx = N / L[0].shape[0], N / L[0].shape[1]; L = [cv2.resize(a, (N, N), interpolation=cv2.INTER_AREA) for a in L]; [heal(a, *q) for a in L for q in k.get("heal", ())]; c, n, ao, ro, h = L
     n = n * (1, 1, 1); n[..., :2] *= k["bump"]; n = unit(n).astype(np.float32); m = c.mean((0, 1)); y = c @ np.array([.2126, .7152, .0722], np.float32); lo = wrapblur(y, 90); g = (y.mean() / np.maximum(lo, 1e-3)) ** k["flat"]; c = c * g[..., None]; y = y * g; c = y[..., None] * (1 + (c / np.maximum(y, 1e-4)[..., None] - 1) * k["sat"]); q = np.maximum(c / c.mean((0, 1)), 1e-4) ** k["con"]; c = q / q.mean((0, 1)) * np.array(k["mean"]); c = np.clip(c * (.55 + .45 * ao)[..., None] / np.mean(.55 + .45 * ao), .004, .85).astype(np.float32)
     ro = np.clip(k["rough"] + (ro - ro.mean()) * .6, .3, 1); h = np.clip((h - h.min()) / np.ptp(h), 0, 1); np.savez(OUT / f"{name}.npz", rgb=c, n=n, ao=ao, tile=k["tile"]); (encode_set(name, mips(c, n, ao, ro, h, k["rough"], soft=.5))); print(name, "mean", c.mean((0, 1)).round(3).tolist(), "scale", round(sx, 2), round(sy, 2), flush=True)
     b = np.tile(lin2srgb(c), (2, 2, 1)); e = np.tile(n * .5 + .5, (2, 2, 1)); return cv2.resize(np.concatenate([b, e], 1), (1600, 800), interpolation=cv2.INTER_AREA)

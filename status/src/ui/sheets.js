@@ -2,7 +2,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { t, num, clock, getLang } from './i18n.js';
-import { SUNRISE, SUNSET } from './sun.js';
+import { SUN } from './sun.js';
 
 const kbd = k => h('kbd', { dir: 'ltr' }, k), row = (keys, text) => h('div.kr', null, h('dt', null, ...[keys].flat().map(k => (/^[\w?+\-–[\]↑↓←→ ]{1,5}$/.test(k) && !/[א-ת]/.test(k) ? kbd(k) : h('span', null, k)))), h('dd', null, text));
 const col = (title, ...rows) => h('section.col', null, h('h3', null, title), h('dl', null, ...rows));
@@ -25,11 +25,14 @@ export function pictureSheet(app, S) {
 }
 
 const list = v => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v).flat() : []).filter(x => x && typeof x === 'object');
+// The log names files and scripts here and there. In brackets they are cut out; a note that still speaks of files, teams or the contract is work in progress and not for the reader.
+const FILE = String.raw`[\w/*~.-]+\.(?:json|py|m?js|md|glb)\b`, BRACKET = new RegExp(String.raw`\s*\([^()]*${FILE}[^()]*\)`, 'g'), INTERNAL = new RegExp(String.raw`${FILE}|\bteams?\b|\bcontract\b`, 'i'), NOTE = ['item', 'what_is_missing', 'what_we_assumed'];
+const readable = l => l.map(x => ({ ...x, ...Object.fromEntries(NOTE.map(k => [k, String(x[k] ?? '').replace(BRACKET, '')])) })).filter(x => !NOTE.some(k => INTERNAL.test(x[k])));
 const safe = u => { try { const q = new URL(u); return /^https?:$/.test(q.protocol) ? q.href : null; } catch { return null; } };
 export function aboutSheet(app, S) {
   const { ctx, data } = app, L = ctx.levels, lv = id => L.levels.find(l => l.id === id);
-  const v = { floors: L.levels.filter(l => /^L(0[1-9]|10)$/.test(l.id)).length, storey: num(L.storey ?? lv('L05')?.h, 2), ground: num(lv('L00')?.h, 2), roof: num(lv('L11')?.ffl, 1), rise: clock(SUNRISE), set: clock(SUNSET) }, ul = (...keys) => h('ul', null, ...keys.map(k => h('li', null, t(`about.${k}`, v)))), gaps = h('div.gaps'), cred = h('div.creds', null, h('p', null, t('about.fonts')));
-  data.gaps().then(g => { const l = list(g); if (S.dead) return; if (!l.length) return;
+  const v = { floors: L.levels.filter(l => /^L(0[1-9]|10)$/.test(l.id)).length, storey: num(L.storey ?? lv('L05')?.h, 2), ground: num(lv('L00')?.h, 2), roof: num(lv('L11')?.ffl, 1), rise: clock(SUN.rise), set: clock(SUN.set) }, ul = (...keys) => h('ul', null, ...keys.map(k => h('li', null, t(`about.${k}`, v)))), gaps = h('div.gaps'), cred = h('div.creds', null, h('p', null, t('about.fonts')));
+  data.gaps().then(g => { const l = readable(list(g)); if (S.dead) return; if (!l.length) return;
     gaps.replaceChildren(h('details', null, h('summary', null, t('about.list'), h('span.cnt', null, num(l.length))), h('p.hint', null, t('about.listNote')), h('div.glist', { dir: 'auto' }, ...l.map(x => h('dl.gap', null, h('dt', { dir: 'auto' }, x[`item_${getLang()}`] || x.item || '', Number.isFinite(+x.confidence) && h('span.conf', { dir: getLang() === 'he' ? 'rtl' : 'ltr' }, t('about.conf', { n: Math.round(+x.confidence * (x.confidence > 1 ? 1 : 100)) }))), x.what_is_missing && h('dd', { dir: 'auto' }, h('b', null, `${t('about.missing')}: `), String(x.what_is_missing)), x.what_we_assumed && h('dd', { dir: 'auto' }, h('b', null, `${t('about.used')}: `), String(x.what_we_assumed))))))); });
   data.credits().then(c => { const l = list(c); if (S.dead || !l.length) return; const seen = new Set(), u = l.filter(x => { const k = `${x.name}|${x.author}`; if (seen.has(k)) return false; seen.add(k); return true; }); cred.append(h('details', null, h('summary', null, t('about.credits'), h('span.cnt', null, num(u.length))), h('ul.clist', { dir: 'ltr' }, ...u.map(x => h('li', null, safe(x.url) ? h('a', { href: safe(x.url), target: '_blank', rel: 'noopener noreferrer' }, x.name || x.url) : x.name || '', ` ${[x.author, x.license].filter(Boolean).join(' · ')}`))))); });
   return { title: t('about.title'), eb: 'ABOUT THIS MODEL', body: [h('p.lead', null, t('about.lead')), h('div.cols', null, h('section.col', null, h('h3', null, t('about.plans')), ul('p1', 'p2', 'p3')), h('section.col', null, h('h3', null, t('about.survey')), ul('s0', 's1', 's2')), h('section.col', null, h('h3', null, t('about.assumed')), ul('a1', 'a2', 'a3', 'a4', 'a5'))), gaps, cred, h('p.note', null, t('about.legal'))] };

@@ -7,6 +7,7 @@ platform  outline of the raised plaza (plots.platform), for orientation
 edge      the same line with extra points (every metre and wherever the paving outside changes): [x, y, z_out, z_in]
           z_out = top of the paving just outside (the height of the site_ground vertices on this line), z_in = top of our own ground just inside.
           Use these points on the common line and both meshes meet without cracks; where z_in > z_out a wall or a slope closes the difference.
+          At the mouth of the car-park ramp (MOUTH in build_ground_data.py) z_out = z_in: the asphalt outside rises to the level of the plot.
 outside   [first edge index, surface id, kind] of the surface that adjoins outside, in walking order
 """
 import json, sys
@@ -16,6 +17,7 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_ground_data as D
 import ground_model as gm
 
 STEP = 1.0
@@ -42,12 +44,12 @@ def boundary(G=None):
 
 
 def main():
-    M = gm.model(); G = json.loads((gm.SITE / "ground.json").read_text()); L, s = boundary(G); E, run = [], []
+    M = gm.model(); G = json.loads((gm.SITE / "ground.json").read_text()); L, s = boundary(G); E, run = [], []; mouth = LineString(D.b(D.MOUTH))
     for i, a in enumerate(s):
         p = L.interpolate(a); m = L.interpolate((a + (s[i + 1] if i + 1 < len(s) else L.length)) / 2); q, r = L.interpolate(max(a - .05, 0)), L.interpolate(min(a + .05, L.length))
         d = np.array([r.x - q.x, r.y - q.y]); d /= np.hypot(*d); n = np.array([d[1], -d[0]])                            # outside = right of a CCW ring
         o = M.surfaces[M.index(m.x + n[0] * .06, m.y + n[1] * .06)[0]]; j = M.surfaces[M.index(m.x - n[0] * .06, m.y - n[1] * .06)[0]]
-        E.append([round(p.x, 3), round(p.y, 3), round(M.surface_z(o, p.x, p.y), 3), round(M.surface_z(j, p.x, p.y), 3)])
+        zi = round(M.surface_z(j, p.x, p.y), 3); E.append([round(p.x, 3), round(p.y, 3), zi if mouth.distance(p) < .05 else round(M.surface_z(o, p.x, p.y), 3), zi])
         if not run or run[-1][1] != o["id"]: run.append([i, o["id"], o["kind"]])
     out = {"_doc": __doc__.split("\n\n", 2)[2].strip().replace("\n          ", " "), "frame": "B", "origin_local_EN": G["registration"]["origin_local_EN"],
            "poly": G["plots"]["status"], "platform": G["plots"]["platform"], "edge": E, "outside": run}

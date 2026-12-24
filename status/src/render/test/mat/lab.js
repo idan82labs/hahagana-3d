@@ -14,16 +14,22 @@ try {
   const assets = createAssets(renderer), [levels, matDefs, offices] = await Promise.all([assets.json('data/levels.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', [])]);
   if (Q.has('defs')) Object.assign(matDefs, JSON.parse(Q.get('defs')));
   if (!offices.length && !Q.has('nooffices')) offices.push(...[[1, 24.2, 32], [2, 32.1, 44], [3, 44.1, 60]].map(([index, a, b]) => ({ index, id: 'L05-' + index, level: 'L05', area: 0, poly: [[a, .15], [b, .15], [b, 8.5], [a, 8.5]] })));
+  const kind = Q.get('scene') || 'swatches', glbs = kind === 'level' ? Q.get('level').split(',').map(l => `assets/geo/bld_${l}.glb`) : kind === 'glb' ? Q.get('glb').split(',') : [];
+  if (Q.has('lean')) { // only the texture sets these models (and the first palette, plus ?lean=set,set) need
+    const S = new Set(['smudge', ...Q.get('lean').split(',')]), pal = await assets.jsonOpt('data/palettes.json', {}), first = Object.values(pal).find(v => v && typeof v === 'object' && !Array.isArray(v)) || {}, add = v => { const d = matDefs[typeof v === 'string' ? v : v?.base]; if (d?.set) S.add(d.set); };
+    for (const g of glbs) (await assets.glb(g)).scene.traverse(o => { if (o.isMesh) add(o.material.name); }); for (const [k, v] of Object.entries(first)) if (k === 'by_id') Object.values(v).forEach(add); else add(v); for (const i of (Q.get('ids') || '').split(',')) add(i); Q.set('texsets', [...S].join()); }
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(+(Q.get('fov') || 45), innerWidth / innerHeight, .1, 30000), q = Q.get('q') || 'high', store = createStore({ ...DEFAULTS, time: +(Q.get('time') || 10), ev: +(Q.get('ev') || 0), lights: Q.get('lights') || 'auto', weather: Q.has('wet') ? 'wet' : 'clear' });
   const ctx = window.__CTX = { THREE, renderer, canvas, scene, camera, store, assets, frames, levels, matDefs, offices, G, params: Q, deterministic: true, events: new EventTarget(), renderScale: +(Q.get('scale') || 1), ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), emit() {}, modules: {}, report, get quality() { return { name: q, ...TIERS[q] }; } };
   if (Q.has('bake')) S.fakeBake(assets);
   const aim = (eye, look) => { camera.position.copy(frames.b2three(...eye)); camera.lookAt(frames.b2three(...look)); camera.updateProjectionMatrix(); };
   for (const [k, p] of [['pipeline', '../../pipeline.js'], ['materials', '../../materials.js'], ['sky', '../../sky.js'], ['instancer', '../../instancer.js']]) { try { const m = await import(p); ctx[k] = ctx.modules[k] = await m.create(ctx); if (ctx[k].group) scene.add(ctx[k].group); } catch (e) { report(k, e); } }
-  const kind = Q.get('scene') || 'swatches'; let view = [[-1, -30, 2.2], [1, -20, .7]];
+  let view = [[-1, -30, 2.2], [1, -20, .7]];
   if (kind === 'swatches') { const ids = (Q.get('mats') || 'wood_oak,concrete_polished,steel_brushed,carpet_grey,fabric_a,asphalt,plaster_white,marble_white').split(','); const p = ctx.materials.prepare(S.swatches(ids)); scene.add(p.object); view = [[-8 + ids.length * .75 - .15, -27, 1.7], [-8 + ids.length * .75 - .15, -21.6, .6]]; }
   if (kind === 'office') { const p = ctx.materials.prepare(S.officeFloor('L05')); const g = p.object; g.position.y = ctx.ffl.L05; scene.add(g); view = [[34, 7.5, ctx.ffl.L05 + 1.6], [40, 1, ctx.ffl.L05 + 1.2]]; }
   if (kind === 'street') { scene.add(ctx.materials.prepare(S.street()).object); view = [[-4, -22, .7], [20, -4, 1.5]]; ctx.materials.addStreetLamps([0, 18, 36, 54].map(x => ({ x, y: 7, z: 12.5, ground: -1.05 }))); }
-  if (kind === 'glb') for (const g of Q.get('glb').split(',')) { const r = await assets.glb(g); scene.add(ctx.materials.prepare(r.scene).object); }
+  if (kind === 'glb') for (const g of glbs) { const r = await assets.glb(g); scene.add(ctx.materials.prepare(r.scene).object); }
+  if (kind === 'level') for (const l of Q.get('level').split(',')) { // real floors at their height, with the fixtures of the building
+    const r = await assets.glb(`assets/geo/bld_${l}.glb`), p = ctx.materials.prepare(r.scene, { level: l }), j = Q.has('bare') ? null : await assets.jsonOpt(`data/instances/bld_${l}.json`); p.object.position.y = ctx.ffl[l]; scene.add(p.object); if (j?.items?.length) await ctx.instancer.add({ asset: j.asset || null, items: j.items, level: l }).ready; }
   if (kind === 'lookdev') { scene.add(ctx.materials.prepare(S.boards((Q.get('mats') || 'wood_oak').split(','))).object); view = [[3, -24, 1.7], [3, -16, 1.2]]; }
   if (kind === 'empty') scene.add(ctx.materials.prepare(S.swatches([])).object);
   if (kind === 'stress') { scene.add(ctx.materials.prepare(S.swatches(['concrete_light'])).object); await X.stress(ctx, +(Q.get('nf') || 6000), +(Q.get('np') || 4000)); view = [[-30, -50, 22], [30, 10, 14]]; }

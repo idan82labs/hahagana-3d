@@ -1,0 +1,11 @@
+{
+"mid_boiler_1": {"size": [1.02, 2.193, 2.21], "lods": [340, 101, 21], "slots": [], "materials": ["mid_paint", "window_dark"], "note": "solar water heater for flat roofs: one collector tilted 41 degrees, white standing tank behind it; the collector looks to +y"},
+"mid_boiler_2": {"size": [2.1, 2.193, 2.21], "lods": [354, 115, 27], "slots": [], "materials": ["mid_paint", "window_dark"], "note": "the same with two collectors"},
+"mid_tank": {"size": [0.596, 1.059, 1.69], "lods": [246, 45, 15], "slots": [], "materials": ["mid_paint"], "note": "white water tank on three legs, stands beside collectors that lie on roof tiles; legs reach 0.35 m below the origin"},
+"mid_ac": {"size": [0.902, 0.434, 0.95], "lods": [112, 19, 12], "slots": [], "materials": ["mid_paint"], "note": "outdoor unit of a split air conditioner on brackets; wall face at y = 0, fan looks to +y; also stands on roofs"},
+"mid_hvac": {"size": [1.308, 1.016, 1.4], "lods": [220, 80, 20], "slots": [], "materials": ["mid_paint"], "note": "roof unit 1.3 x 1.0 x 1.4 m with two fans on top"},
+"mid_dish": {"size": [0.82, 0.656, 1.446], "lods": [142, 44, 18], "slots": [], "materials": ["mid_paint"], "note": "satellite dish 0.82 m on a pole, looks to +y, 47 degrees up"},
+"mid_railing": {"size": [2.025, 0.05, 1.15], "lods": [164, 94, 40], "slots": [], "materials": ["mid_paint"], "note": "steel railing with pickets, field of 2 m, 1.12 m high, post at -x, posts reach 0.3 m below the ground"},
+"mid_railing_green": {"size": [2.025, 0.05, 1.15], "lods": [164, 94, 40], "slots": [], "materials": ["mid_paint"], "note": "the same, dark green"},
+"mid_railing_brown": {"size": [2.025, 0.05, 1.15], "lods": [164, 94, 40], "slots": [], "materials": ["mid_paint"], "note": "the same, brown"}
+}

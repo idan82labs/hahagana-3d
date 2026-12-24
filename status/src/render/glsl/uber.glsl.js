@@ -5,6 +5,7 @@ import { BRDF } from './brdf.glsl.js';
 import { UBER_VERTEX } from './uber_vertex.glsl.js';
 import { UBER_SURFACE } from './uber_surface.glsl.js';
 import { UBER_LIGHT } from './uber_light.glsl.js';
+import { GLASS_CAUSTICS } from './glass_caustics.glsl.js';
 
 export const uberVertex = `${COMMON}${VERTEX}${UBER_VERTEX}`;
 
@@ -14,7 +15,7 @@ void lodClip(float f) { if (f >= 1.) return; float n = blueNoise(gl_FragCoord.xy
 
 export const uberMain = ({ SKY, SHADOWS }) => /* glsl */`${COMMON}${SKY}${SHADOWS}${BRDF}
 layout(location=0) out vec4 outColor;
-${UBER_SURFACE}${UBER_LIGHT}
+${UBER_SURFACE}${GLASS_CAUSTICS}${UBER_LIGHT}
 uniform vec4 uMark;                // rgb colour of highlighted offices, a pulse 0..1
 void main() {
   vec3 V = uCamPos - vW; float dist = length(V); V /= max(dist, 1e-4); Surf s = surface(V, dist);

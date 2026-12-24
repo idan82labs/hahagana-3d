@@ -14,8 +14,8 @@ const TOP = /* glsl */`uniform vec4 uTop; in float aMat; in vec4 color; flat out
 export function createGround(ctx, { call, heights, job }) {
   const { renderer, assets, pipeline } = ctx, gl = renderer.getContext(), float = !!gl.getExtension('EXT_color_buffer_float'), gfx = pipeline?.gfx, meshes = new Map(), top = new THREE.Scene(), cam = new THREE.Camera(); top.matrixWorldAutoUpdate = false;
   let N = 0, alb = null, lit = null, dirty = true, band = -1, picture = null, version = 0, done = 0, sig = ''; const bands = () => (ctx.deterministic ? 1 : N > 1024 ? 6 : 3);
-  const pass = (name, out) => new THREE.ShaderMaterial({ name: 'rt:' + name, glslVersion: THREE.GLSL3, vertexShader: TOP, fragmentShader: `uniform highp sampler2D uMatTex; flat in int vMat; in vec3 vCol; in float vY; layout(location=0) out vec4 o; void main() { ${out} }`, uniforms: { uMatTex: G.uMatTex, uTop: { value: new THREE.Vector4(X0, Z0, 1 / SIZE, 0) } }, side: THREE.DoubleSide, toneMapped: false });
-  const colour = pass('ground-colour', 'o = vec4(sqrt(clamp(texelFetch(uMatTex, ivec2(5, vMat), 0).rgb * vCol, 0., 1.)), 1.);'), height = pass('ground-height', 'o = vec4(vY, 1., 0., 1.);');
+  const pass = (name, out) => new THREE.ShaderMaterial({ name: 'rt:' + name, glslVersion: THREE.GLSL3, vertexShader: TOP, fragmentShader: `uniform highp sampler2D uMatTex; uniform highp usampler2D uRtTex; flat in int vMat; in vec3 vCol; in float vY; layout(location=0) out vec4 o; void main() { ${out} }`, uniforms: { uMatTex: G.uMatTex, uRtTex: U.uRtTex, uTop: { value: new THREE.Vector4(X0, Z0, 1 / SIZE, 0) } }, side: THREE.DoubleSide, toneMapped: false });
+  const colour = pass('ground-colour', 'uint c = uint(min(vMat, 503)); vec2 relief = unpackHalf2x16(texelFetch(uRtTex, ivec2(int(c) * 2 + 1, 0), 0).z); o = vec4(sqrt(clamp(texelFetch(uMatTex, ivec2(5, vMat), 0).rgb * vCol, 0., 1.)), .5 + .5 * relief.x);'), height = pass('ground-height', 'o = vec4(vY, 1., 0., 1.);');
   const flat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
   let light = null;
 
@@ -44,10 +44,10 @@ export function createGround(ctx, { call, heights, job }) {
   }
   const lighting = () => gfx.material('rt:ground-light', `${COMMON}${RT} uniform sampler2D uAlb; layout(location=0) out vec4 o;
     void main() {
-      vec4 a = texelFetch(uAlb, ivec2(gl_FragCoord.xy), 0); vec3 alb = a.a > .5 ? a.rgb * a.rgb : vec3(.17, .16, .13), p = vec3(gl_FragCoord.x, 0., gl_FragCoord.y) * uRtGroundPar.z + vec3(${X0.toFixed(1)}, 0., ${Z0.toFixed(1)}); p.y = rtGroundHeight(p);
-      vec3 n = normalize(vec3(p.y - rtGroundHeight(p + vec3(1.4, 0., 0.)), 1.4, p.y - rtGroundHeight(p + vec3(0., 0., 1.4)))); float sun = max(dot(n, uSunDir), 0.); int c = uShadowCount - 1; // the outer cascade only: it does not follow the camera
+      vec4 a = texelFetch(uAlb, ivec2(gl_FragCoord.xy), 0); float micro = a.a > .5 ? a.a * 2. - 1. : 1.; vec3 alb = a.a > .5 ? a.rgb * a.rgb : vec3(.17, .16, .13), p = vec3(gl_FragCoord.x, 0., gl_FragCoord.y) * uRtGroundPar.z + vec3(${X0.toFixed(1)}, 0., ${Z0.toFixed(1)}); p.y = rtGroundHeight(p);
+      vec3 n = normalize(vec3(p.y - rtGroundHeight(p + vec3(1.4, 0., 0.)), 1.4, p.y - rtGroundHeight(p + vec3(0., 0., 1.4)))); float nl = max(dot(n, uSunDir), 0.), sun = nl * clamp(nl + 2. * micro * micro - 1., 0., 1.); int c = uShadowCount - 1; // the outer cascade only: it does not follow the camera
       if (sun > 0. && c >= 0 && uShadowBox[c].z > .5) { vec3 q = (uShadowMat[c] * vec4(p + (n * 1.2 + uSunDir) * uShadowTexel[c], 1.)).xyz; vec2 e = abs(q.xy - .5); float m = max(e.x, e.y); if (m < .495 && q.z > 0. && q.z < 1.) sun *= mix(1., mix(textureGrad(uShadowTex, vec4(q.xy, float(c), q.z), vec2(0.), vec2(0.)), 1., smoothstep(.44, .495, m)), uShadowPar.y); }
-      o = vec4(alb * mix(1., .55, uWet) * INV_PI * (uSunE * sun + rtOutside(p, n, rtLamps(p))), 1.);
+      o = vec4(alb * mix(1., .55, uWet) * INV_PI * (uSunE * sun + rtOutside(p, n, rtLamps(p)) * multiBounceAO(micro, alb)), 1.);
     }`, { ...U, uRtGround: { value: null }, uAlb: { value: alb.texture } });
   const key = () => { const s = G.uSunE.value, d = G.uSunDir.value, a = G.uLampA.value, b = G.uLampB.value, z = G.uSkySH.value[0]; return [s.x, s.z, d.x, d.y, z.x, z.y, z.z, a.z, b.x, b.y, G.uWet.value].map(v => v.toPrecision(3)).join() + U.uOutTex.value?.version; };
 
@@ -65,7 +65,7 @@ export function createGround(ctx, { call, heights, job }) {
     zone: { x0: X0, z0: Z0, size: SIZE },
     add(mesh) { const g = mesh.geometry; if (!g?.attributes.aMat || meshes.has(mesh)) return; const m = new THREE.Mesh(g, colour); m.frustumCulled = m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; meshes.set(mesh, m); top.add(m); soon(); },
     update() { if (performance.now() < due || !gfx) return; due = Infinity; for (const [s, m] of meshes) { s.updateWorldMatrix(true, false); m.matrixWorld.copy(s.matrixWorld); } job('ground', async () => { if (meshes.size) await capture(); else if (picture) await fromPicture(); }); },
-    restore() { N = 0; if (meshes.size || picture) soon(); },
+    restore() { N = 0; if (meshes.size || picture) soon(); }, /** colours changed */ refresh() { if (meshes.size) soon(); },
     get stats() { return { meshes: meshes.size, size: N, lit: done }; },
   };
   /** no meshes, only a picture of the ground: flat at the level of the street unless data/site/levels.json knows better */

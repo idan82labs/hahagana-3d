@@ -1,10 +1,12 @@
 // Doors that move. A closed door is an ordinary instance; while it is open, a frame and its leaves (cut out of the same GLB) take its place.
 //   note(id)                 before the instancer loads the file (it empties the scene once the data is on the GPU)
 //   register(level, item, handle, office) -> record, forget(record)
+//   skin(level, door, skins)           a door that is part of a façade file: its triangles (findLeaves) leave the wall while it is open
 //   set({ level, id, c, open, kind })      id = plan door id (`ref` of the instance), c = [x, y] centre in plan; around(level, x, y, z) keeps revolving doors turning
 import * as THREE from 'three';
 import { mergeParts } from '../../render/mat_geometry.js';
 import { LAYER } from '../../render/globals.js';
+import { shareGeometry } from './parts.js';
 
 const SWING = 86 * Math.PI / 180, INSIDE = 32768;
 /** connected pieces of a triangle mesh (joined where positions coincide): [{ index, min, max, r: largest distance from the vertical axis }] in asset coordinates */
@@ -23,8 +25,25 @@ export function roleOf(q, material, { w, t, lift, double, spin }) {
   if (x0 > w / 2 || x1 < -w / 2 || (spans && y0 < -t / 2 + .03 && y1 > t / 2 - .03) || (spans && z1 < .03)) return 'frame'; return double ? (mid < 0 ? 'a' : 'b') : 'a';
 }
 
+/** leaves of a façade door of the plan { c, h, hinge, open_to, hinge2?, open_to2? }: [{ at: hinge, u: towards the closing edge, o: the way it opens, l: width, sign: +1 = counter-clockwise }] */
+export function leavesOf(d) {
+  const one = (h, to) => { const o = [to[0] - h[0], to[1] - h[1]], l = Math.hypot(...o); o[0] /= l; o[1] /= l; const s = (d.c[0] - h[0]) * -o[1] + (d.c[1] - h[1]) * o[0] < 0 ? -1 : 1; return { at: h, l, o, u: [-o[1] * s, o[0] * s], sign: -s }; }; return d.hinge && d.open_to ? [one(d.hinge, d.open_to), ...(d.hinge2 && d.open_to2 ? [one(d.hinge2, d.open_to2)] : [])] : [];
+}
+/** which triangles of a merged façade mesh are leaves of its doors [{ id, h, leaves }]: Map(id -> per leaf { tris: offsets in the index, front: its face on the opening side }) or null. Level-local, before the first upload */
+export function findLeaves(g, doors) {
+  const all = doors.flatMap(d => d.leaves.map(l => ({ ...l, id: d.id, h: d.h - .002 }))), P = g.attributes.position.array, I = g.index.array, n = P.length / 3, own = new Uint8Array(n), out = new Float32Array(n), at = new Float32Array(n), lists = all.map(() => ({ tris: [], front: -1 })); let any = false;
+  for (let i = 0; i < n; i++) { const z = P[i * 3 + 1]; if (z < .013 || z > 3) continue; const x = P[i * 3], y = -P[i * 3 + 2]; for (let k = 0; k < all.length; k++) { const q = all[k], dx = x - q.at[0], dy = y - q.at[1], u = dx * q.u[0] + dy * q.u[1]; if (u < -.04 || u > q.l + .004 || z > q.h) continue; const e = dx * q.o[0] + dy * q.o[1]; if (e < -.3 || e > .3) continue; own[i] = k + 1; out[i] = e; at[i] = u; break; } }
+  for (let i = 0; i < I.length; i += 3) { const a = I[i], b = I[i + 1], c = I[i + 2], k = own[a]; if (!k || own[b] !== k || own[c] !== k) continue; any = true; const q = lists[k - 1]; q.tris.push(i); if (Math.min(at[a], at[b], at[c]) < .03 && Math.max(P[a * 3 + 1], P[b * 3 + 1], P[c * 3 + 1]) - Math.min(P[a * 3 + 1], P[b * 3 + 1], P[c * 3 + 1]) > 1.2) q.front = Math.max(q.front, out[a], out[b], out[c]); }
+  if (!any) return null; const m = new Map(); all.forEach((q, k) => { if (!m.has(q.id)) m.set(q.id, []); m.get(q.id).push(lists[k]); }); return m;
+}
+/** takes the triangles of a door out of a geometry (own index buffer while a door of this floor is open) or puts them back. holes: Map(geometry -> { whole, cut, open }) */
+function hole(holes, g, id, on) {
+  const tris = g.userData.doors.get(id).flatMap(q => q.tris); if (!tris.length) return; let u = holes.get(g); if (!u) holes.set(g, u = { whole: g.index, cut: new THREE.BufferAttribute(g.index.array.slice(), 1).setUsage(THREE.DynamicDrawUsage), open: new Set() }); u.open[on ? 'add' : 'delete'](id);
+  const A = u.cut.array, W = u.whole.array; for (const t of tris) { A[t + 1] = on ? A[t] : W[t + 1]; A[t + 2] = on ? A[t] : W[t + 2]; } u.cut.needsUpdate = true; g.setIndex(u.open.size ? u.cut : u.whole);
+}
+
 export function createDoors(ctx, { parentOf, work }) {
-  const { assets, materials, instancer, pipeline } = ctx, sources = new Map(), kits = new Map(), list = new Map(), live = new Set(); let catalogue = null; assets.jsonOpt('data/furniture.json', {}).then(c => { catalogue = c || {}; });
+  const { assets, materials, instancer, pipeline } = ctx, sources = new Map(), kits = new Map(), list = new Map(), live = new Set(), holes = new WeakMap(); let catalogue = null; assets.jsonOpt('data/furniture.json', {}).then(c => { catalogue = c || {}; });
   const pathOf = id => (/[/.]/.test(id) ? id : catalogue?.[id]?.glb || `assets/furniture/${id}.glb`);
   function note(id) {
     const path = pathOf(id); if (sources.has(path)) return; const s = { path, prims: null, cat: catalogue?.[id] || Object.values(catalogue || {}).find(c => c.glb === path) || null }; sources.set(path, s);
@@ -50,18 +69,28 @@ export function createDoors(ctx, { parentOf, work }) {
     const s = sources.get(pathOf(d.item.id)); if (!s?.prims) return null; const k = kit(s, d.item.wd, d.office); if (!k.leaves.length) return null; const it = d.item, level = materials.levelIndex(d.level), g = new THREE.Group(); g.name = `door ${it.ref || it.id}`; g.position.set(it.p[0], it.z || 0, -it.p[1]); g.rotation.y = (it.rot || 0) * Math.PI / 180; if (it.s) g.scale.setScalar(it.s);
     meshes(k.frame, level, d.office, g); d.leaves = k.leaves.map(l => { const q = new THREE.Group(); q.position.set(l.pivot[0], 0, -l.pivot[1]); const inner = new THREE.Group(); inner.position.set(-l.pivot[0], 0, l.pivot[1]); q.add(inner); meshes(l.parts, level, d.office, inner); g.add(q); return { q, l }; }); d.dur = k.lift ? 1.5 : .95; d.spin = k.spin; return g;
   }
+  /** leaves of a façade door: the same vertex buffers, turned around the hinge */
+  function swing(d, door, list) {
+    const g = new THREE.Group(); g.name = `door ${door.id}`; d.dur = 1.1; d.leaves = door.leaves.map((l, k) => {
+      const mine = list.map(({ m, g }) => ({ m, g, q: g.userData.doors.get(door.id)[k] })).filter(e => e.q.tris.length), e = Math.max(...mine.map(t => t.q.front)) + .004, x = l.at[0] + l.u[0] * .006 + l.o[0] * e, y = l.at[1] + l.u[1] * .006 + l.o[1] * e, q = new THREE.Group(), inner = new THREE.Group(); q.position.set(x, 0, -y); inner.position.set(-x, 0, y); q.add(inner); g.add(q);
+      for (const { m, g: whole, q: { tris } } of mine) { const W = (holes.get(whole)?.whole || whole.index).array, J = new W.constructor(tris.length * 3); tris.forEach((t, i) => { J[i * 3] = W[t]; J[i * 3 + 1] = W[t + 1]; J[i * 3 + 2] = W[t + 2]; }); const h = shareGeometry(whole); h.userData = {}; h.setIndex(new THREE.BufferAttribute(J, 1)); h.boundingBox = null; h.boundingSphere = new THREE.Sphere(new THREE.Vector3(l.at[0] + l.u[0] * l.l / 2, door.h / 2, -l.at[1] - l.u[1] * l.l / 2), Math.hypot(l.l, door.h) / 2 + .3);
+        const c = new THREE.Mesh(h, m.material); c.name = 'door'; c.layers.mask = m.layers.mask; c.renderOrder = m.renderOrder; c.userData = { dynamic: true, depthMaterial: m.userData.depthMaterial, shadowMaterial: null, level: m.userData.level, office: m.userData.office }; inner.add(c); }
+      return { q, l: { pivot: [x, y], sign: l.sign, slide: 0 } }; }); return g;
+  }
   function pose(d) { const e = d.t * d.t * (3 - 2 * d.t); for (const { q, l } of d.leaves) { if (d.spin) q.rotation.y = d.angle || 0; else if (l.slide) q.position.x = l.pivot[0] + l.slide * e; else q.rotation.y = l.sign * SWING * e; } }
   /** 4 turns a minute; stops where the wings stand as in the model (every 120 degrees), then the instance takes over again */
   function turn(d, dt) { const third = 2 * Math.PI / 3; d.speed = (d.speed || 0) + ((d.goal ? .42 : .22) - (d.speed || 0)) * (1 - Math.exp(-dt * 1.4)); const a = (d.angle || 0) + d.speed * dt; if (!d.goal && Math.floor(a / third) > Math.floor((d.angle || 0) / third)) { d.angle = d.speed = 0; pose(d); show(d, false); return; } d.angle = a % (2 * Math.PI); pose(d); }
-  function show(d, on) { if (on === !!d.shown) return; if (on) { d.group ??= build(d); if (!d.group) return; parentOf(d.level)?.add(d.group); d.handle.setVisible(false); live.add(d); } else { d.group.removeFromParent(); if (d.alive) d.handle.setVisible(true); live.delete(d); } d.shown = on; pipeline?.collect?.(); }
-  const near = (d, c) => Math.hypot(d.item.p[0] - c[0], d.item.p[1] - c[1]);
+  function show(d, on) { if (on === !!d.shown) return; if (on) { d.group ??= make(d); if (!d.group) return; parentOf(d.level)?.add(d.group); d.handle.setVisible(false); live.add(d); } else { d.group.removeFromParent(); if (d.alive) d.handle.setVisible(true); live.delete(d); } d.shown = on; pipeline?.collect?.(); }
+  const make = d => (d.make ? d.make(d) : build(d)), near = (d, c) => Math.hypot(d.item.p[0] - c[0], d.item.p[1] - c[1]);
   function find({ level, id, c }) { const L = [...(list.get(level) || [])], same = id ? L.filter(d => d.item.ref === id) : []; if (same.length === 1 || !c) return same[0] || null; const q = same.length ? same : L.filter(d => near(d, c) < .45); return q.sort((a, b) => near(a, c) - near(b, c))[0] || null; } // the plan id decides, the position only where it is missing or not unique
   return {
     note, live, get count() { let n = 0; for (const l of list.values()) n += l.size; return n; }, find,
     register(level, item, handle, office = 0) { const d = { level, item, handle, office, t: 0, goal: 0, alive: true, shown: false, rest: 0 }; if (!list.has(level)) list.set(level, new Set()); list.get(level).add(d); return d; },
+    /** skins: [{ m: mesh, g: its whole geometry, more: other geometries of the same mesh }], userData.doors of each geometry from findLeaves */
+    skin(level, door, skins) { const has = g => g.userData.doors?.get(door.id)?.some(q => q.tris.length), list = skins.filter(q => has(q.g)); if (list.length) this.register(level, { id: 'facade', ref: door.id, p: door.c }, { ready: Promise.resolve(), setVisible(v) { for (const q of list) for (const g of [q.g, ...(q.more || [])]) if (has(g)) hole(holes, g, door.id, !v); } }).make = d => swing(d, door, list); },
     forget(d) { d.alive = false; list.get(d.level)?.delete(d); if (d.shown) show(d, false); },
     /** build the moving parts of the doors around a point before they are needed */
-    warm(level, x, y, r = 9) { for (const d of list.get(level) || []) if (!d.warm && Math.hypot(d.item.p[0] - x, d.item.p[1] - y) < r && sources.get(pathOf(d.item.id))?.prims) { d.warm = true; work(`door ${d.item.id}`, 1, () => { d.group ??= build(d); }); } },
+    warm(level, x, y, r = 9) { for (const d of list.get(level) || []) if (!d.warm && Math.hypot(d.item.p[0] - x, d.item.p[1] - y) < r && (d.make || sources.get(pathOf(d.item.id))?.prims)) { d.warm = true; work(`door ${d.item.id}`, 1, () => { d.group ??= make(d); }); } },
     set(e) { const d = find(e); if (!d) return false; d.goal = e.open ? 1 : 0; if (e.open || d.shown) { d.rest = 0; show(d, true); if (ctx.deterministic && d.shown) { d.t = d.goal; pose(d); } } return !!d.shown; },
     /** revolving doors turn while somebody is close (camera at x, y, z above the floor of `level`) */
     around(level, x, y, z) { for (const d of list.get(level) || []) if (/revolv/.test(d.item.id)) { const on = z > -2 && z < 9 && near(d, [x, y]) < (d.goal ? 22 : 17); if (on !== !!d.goal) { d.goal = +on; if (on) show(d, true); } } },

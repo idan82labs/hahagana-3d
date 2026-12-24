@@ -42,7 +42,7 @@ def nrm(L, *ms):
         if q["m"] in ms or any(m.endswith("*") and q["m"].startswith(m[:-1]) for m in ms): t = q["P"][q["I"]]; s += np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]).sum(0)
     return s / np.linalg.norm(s)
 FRONT = dict(       # id: (what proves the direction, value that must be > 0)
-    chair_task=("mesh back behind the seat", lambda L: mean(L, "fabric_a")[1] - mean(L, "mesh_black")[1] - .15), desk_bench=("cable flap at the far side (+y)", lambda L: mean(L, "rubber_black")[1] - .1),
+    chair_task=("mesh back behind the seat", lambda L: mean(L, "fabric_a")[1] - mean(L, "mesh_black")[1] - .15), desk_bench=("cable tray and leads at the far side (+y)", lambda L: mean(L, "rubber_black")[1] - .1),
     desk_sitstand=("handset under the user's edge (-y)", lambda L: -mean(L, "screen_ui_ink")[1] - .3), desk_exec=("lock on the user side (-y)", lambda L: -mean(L, "steel_brushed")[1] - .25), desk_return=("file labels face the user (-y)", lambda L: -mean(L, "steel_brushed")[1] - .1), desk_divider=("symmetric", lambda L: 1),
     pedestal=("lock on the drawer side (+y)", lambda L: max(q["P"][:, 1].max() for q in L if q["m"] == "steel_brushed") - .26), cabinet_low=("lock on the doors (+y)", lambda L: mean(L, "steel_brushed")[1] - .2), cabinet_tall=("file labels at the open side (+y)", lambda L: mean(L, "steel_brushed")[1] - .1),
     shelf_wall=("file rings at the open side (+y)", lambda L: mean(L, "steel_brushed")[1] - .05), lockers=("locks on the doors (+y)", lambda L: mean(L, "steel_brushed")[1] - .2), pc_monitor=("screen faces the user (-y)", lambda L: -nrm(L, "screen_ui_*")[1] - .95), pc_monitor_b=("screen faces the user (-y)", lambda L: -nrm(L, "screen_ui_*")[1] - .95),

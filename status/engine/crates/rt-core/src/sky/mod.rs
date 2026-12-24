@@ -95,6 +95,8 @@ pub struct Env {
     /// mean luminance over the sphere / over the upper half
     pub mean: f32,
     pub mean_up: f32,
+    /// Send light samples towards the sky (default). Off for baking with a uniform sky: there the sampling of the surface is just as good and saves a ray.
+    pub sampled: bool,
 }
 impl Env {
     pub fn new(sky: &dyn Sky, suns: Vec<Sun>, o: EnvOptions) -> Env {
@@ -170,7 +172,7 @@ impl Env {
             }
         }
         *marginal.last_mut().unwrap() = 1.0;
-        Env { w, h, px, iw, ih, marginal, conditional, suns, mean: mean as f32, mean_up: (sum_up / area_up.max(1e-9)) as f32 }
+        Env { w, h, px, iw, ih, marginal, conditional, suns, mean: mean as f32, mean_up: (sum_up / area_up.max(1e-9)) as f32, sampled: true }
     }
     /// Clear sky of CONTRACT section 6 for a sun bearing / elevation in degrees
     pub fn clear(azimuth: f64, elevation: f64, o: EnvOptions) -> Env {
@@ -210,6 +212,9 @@ impl Env {
     /// solid angle density of `sample`
     #[inline]
     pub fn pdf(&self, d: Vec3) -> f32 {
+        if !self.sampled {
+            return 0.0;
+        }
         let uv = Env::uv(d);
         let (x, y) = ((uv.x * self.iw as f32) as usize, (uv.y * self.ih as f32) as usize);
         self.cell_pdf(x, y, (d.x * d.x + d.z * d.z).sqrt())

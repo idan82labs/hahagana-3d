@@ -54,7 +54,22 @@ def hinge(a, x, y, z, h=.1, r=.0075, mat=STEEL, n=3, finial=True):
         for s, ax in ((1, "z"), (-1, "-z")): a.lathe(mat, [(r * .55, 0), (r * .8, .0015), (r * .7, .0045), (r * .35, .0065), (0, .007)], 12, (x, y, z + s * h / 2 - s * .0006), ax, crease=60)
 
 
-def closer(a, x, yl, yf, ztop, side=1, to=1, mat="alu_silver", zrail=None):
+def tie(a, mat, p, wht, ya=None):
+    """keeps a loose part of the door frame (seal, closer rail) with the frame when the door is opened. The viewer takes a door apart by connected pieces (src/world/lib/doors.js): a piece
+    that covers the whole width and depth of the opening is frame, everything else swings with the leaf. Two slivers inside the frame head connect the vertex of `mat` at p
+    (inside the frame) with both ends and both faces of the opening. wht = opening width, height, wall thickness"""
+    if a.L: return
+    M = a.M[-1]; p = M[:3, :3] @ np.array(p, float) + M[:3, 3]; w, h, t = wht; z = h - .010; e = np.array((0, .006, 0.)); parts = a.buf[a.L][mat]
+    D = [np.linalg.norm(q[0] - p, axis=1) for q in parts]; m = int(np.argmin([d.min() for d in D])); k = int(np.argmin(D[m])); assert D[m][k] < 2e-4, (a.id, mat, "no vertex at", p.round(4), D[m][k])
+    P, N, U, I, X = parts[m]; A, C = np.array((-w / 2 + .020, -t / 2 + .015 if ya is None else ya, z)), np.array((w / 2 - .020, t / 2 - .015, z)); n0 = len(P); out = [[P], [N], [U], [I], [X]]
+    for q, r, s, first in ((P[k], P[k] - e, A, k), (A, A + e, C, None)):
+        n = np.cross(r - q, s - q); n /= np.linalg.norm(n); d = (s - q) / np.linalg.norm(s - q); T = np.array([q, r, s])
+        for v, x in zip(out, (T, np.tile(n, (3, 1)), np.c_[(T - q) @ d, (T - q) @ np.cross(n, d)] + (U[k] if first is not None else 0), np.array([[n0 if first is None else first, n0 + 1, n0 + 2]]), np.zeros((3, 4)))): v.append(x)
+        n0 += 3
+    parts[m] = tuple(np.concatenate(v) for v in out)
+
+
+def closer(a, x, yl, yf, ztop, side=1, to=1, mat="alu_silver", zrail=None, wht=None):
     """overhead closer with slide rail. x = hinge edge of the leaf, yl/yf = y of the leaf face / frame face, ztop = top of the leaf, to = x direction towards the lock"""
     t = to * side
     zr = (ztop + .014) if zrail is None else zrail
@@ -64,7 +79,8 @@ def closer(a, x, yl, yf, ztop, side=1, to=1, mat="alu_silver", zrail=None):
         with a.at(bx, yl, ztop - .045, rx=90): a.extrude(mat, rrect(.25, .06, .008, a.seg(4, 2)), -.046, 0, b=.004, top=False)
         if a.L == 0:
             for q in (-1, 1): a.box("alu_dark", (bx + q * .1272, yl + .0215, ztop - .0755), (.0045, .041, .061), .0015)
-        rx = t * .33; a.box(mat, (rx, yf + .0105, zr), (.44, .021, .021), .0025); a.box("metal_black", (rx, yf + .0105, zr - .0006), (.41, .008, .002), 0) if a.L == 0 else None
+        rx = t * .33; a.box(mat, (rx, yf + .0105, zr), (.44, .021, .021), .0025); wht and tie(a, mat, (rx - .2175, yf, zr + .0025), wht)      # the rail stays on the frame, body and arm swing
+        if a.L == 0: a.box("metal_black", (rx, yf + .0105, zr - .0006), (.41, .008, .002), 0); wht and tie(a, "metal_black", (rx - .205, yf + .0065, zr + .0014), wht)
         sx, ex, za = bx + t * .075, rx + t * .11, (ztop - .015 + zr) / 2 - .0015  # spindle, slider
         a.cyl(mat, (sx, yl + .023, ztop - .016), .009, zr - ztop + .013, 14, b=.001)
         d = V3(ex - sx, yf + .0105 - yl - .023, 0); l = np.linalg.norm(d)
@@ -104,13 +120,27 @@ def flat(a, mat, ring, y=0.0, holes=(), u=0.0, v=0.0, s=1.0, lod=0):
     a.add(mat, np.c_[-P[:, 0], np.full(len(P), y), P[:, 1]], np.tile((0, 1.0, 0), (len(P), 1)), P, T)
 
 
+def few(ring, tol):
+    """outline with fewer points, for the far level of detail"""
+    from shapely.geometry import Polygon
+    return list(Polygon(ring).simplify(tol).exterior.coords)[:-1]
+
+
+class _Coarse(dict):
+    """glyph outlines for LOD2: small signs switch to it 6 m away, so their graphics have to stay"""
+    def __missing__(s, c): s[c] = {"p": [(few(o, .035), [few(h, .035) for h in hs]) for o, hs in _G[c]["p"]]}; return s[c]
+
+
+_coarse = _Coarse()
+
+
 def text(a, mat, s, h, u=0.0, v=0.0, y=0.0, align="c", track=0.0, lod=0):
     """lettering with cap height h, baseline v; Hebrew strings are given in logical order"""
     if a.L > lod: return
     if any("א" <= c <= "ת" for c in s): s = s[::-1]
-    k = h / CAP; w = [_G[c]["adv"] * k + track for c in s]; W = sum(w) - track; p = u - (W / 2 if align == "c" else 0 if align == "l" else W)
+    G = _G if a.L < 2 else _coarse; k = h / CAP; w = [_G[c]["adv"] * k + track for c in s]; W = sum(w) - track; p = u - (W / 2 if align == "c" else 0 if align == "l" else W)
     for c, q in zip(s, w):
-        for o, hs in _G[c]["p"]: flat(a, mat, o, y, hs, p, v, k, lod)
+        for o, hs in G[c]["p"]: flat(a, mat, o, y, hs, p, v, k, lod)
         p += q
     return W
 
@@ -132,8 +162,16 @@ def running_man():
                  (hp, (.51, .38), .068, .052), ((.51, .38), (.50, .13), .050, .040), ((.50, .13), (.60, .11), .038, .028), (hp, (.24, .25), .068, .052), ((.24, .25), (.03, .19), .050, .038), ((.03, .19), (-.01, .10), .036, .026)])
 
 
-def flame():
-    return [[(.50, 0), (.74, .06), (.90, .24), (.90, .46), (.80, .64), (.70, .56), (.72, .74), (.60, .92), (.44, 1.0), (.50, .84), (.42, .70), (.28, .56), (.24, .66), (.12, .50), (.08, .28), (.22, .08)]]
+def flame(n=5):
+    """flame pictogram in the unit square: (outline, holes), n points per curve"""
+    def path(p, *c):
+        out = []
+        for q in c:
+            for t in np.arange(n) / n: out.append(tuple(np.dot(((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3), (p, *q))))
+            p = q[2]
+        return out
+    o = path((.50, 0), ((.78, 0), (.94, .16), (.94, .37)), ((.94, .54), (.83, .62), (.80, .78)), ((.74, .72), (.70, .66), (.69, .58)), ((.67, .74), (.60, .90), (.44, 1.0)), ((.47, .84), (.40, .72), (.30, .60)), ((.28, .66), (.25, .70), (.20, .73)), ((.21, .58), (.06, .50), (.06, .33)), ((.06, .14), (.24, 0), (.50, 0)))
+    return o, [path((.52, .09), ((.66, .09), (.72, .19), (.70, .31)), ((.68, .41), (.58, .46), (.57, .60)), ((.44, .52), (.32, .39), (.32, .26)), ((.32, .16), (.40, .09), (.52, .09)))[::-1]]
 
 
 def hose_sign(a, s=.20, t=.003):
@@ -141,7 +179,7 @@ def hose_sign(a, s=.20, t=.003):
     if a.L == 2: a.box("door_red", (0, t / 2, -s / 2), (s, t, s), 0, skip="y"); return
     a.extrude_y("door_red", rrect(s, s, .04 * s, a.seg(4, 1)), 0, t, b=.0006 if t > .002 else 0)
     k, q, n, m = s / .20, *((3, 32, 24) if a.L == 0 else (1, 14, 8)); w = lambda ring, holes=(), u=0, v=0, z=k: flat(a, "label_white", ring, t + (.0008 if a.L == 0 else .0020), holes, u, v, z, lod=1); ring = lambda r, n: np.array(circle(r, n)) + (.038, .010)
-    w(rrect(.186, .186, .005, q), [rrect(.178, .178, .004, q)[::-1]]); [w(f, u=-.080 * k, v=-.055 * k, z=.080 * k) for f in flame()]
+    w(rrect(.186, .186, .005, q), [rrect(.178, .178, .004, q)[::-1]]); w(*flame(5 if a.L == 0 else 2), u=-.0835 * k, v=-.040 * k, z=.076 * k)
     w(ring(.040, n), [ring(.029, n)[::-1]]); w(ring(.014, m)); w([(.067, .010), (.078, .010), (.078, -.055), (.067, -.055)]); w([(.060, -.055), (.085, -.055), (.078, -.072), (.067, -.072)])
 
 

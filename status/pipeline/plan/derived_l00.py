@@ -39,10 +39,10 @@ WALLS = [
     # lift block to the parking levels: its N face is the stone wall of the lift hall picture (measured y 29.03-29.14)
     ("L00-lift-W", "core", (18.126, 26.255), (18.126, 29.0), .25), ("L00-lift-N", "core", (18.001, 28.875), (23.9, 28.875), .25),
     ("L00-lift-E", "core", (23.775, 26.255), (23.775, 29.0), .25), ("L00-lift-mid", "core", (20.95, 26.255), (20.95, 28.75), .20),
-    # glazed meeting room beside the reception (picture: front at y 15.18, corner at x 2.06, frame head 2.89)
-    ("L00-meet-N", "partition_glass", (2.03, 15.18), (8.1, 15.18), .06, dict(h=2.89)), ("L00-meet-W", "partition_glass", (2.06, 10.662), (2.06, 15.15), .06, dict(h=2.89)),
+    # glazed meeting room beside the reception (picture: front from x 1.98 to 6.34, frame head 2.92, daylight through the glass of its back wall); the way to the coffee shop runs between it and the wood wall of the core
+    ("L00-meet-N", "partition_glass", (2.00, 15.18), (6.34, 15.18), .06, dict(h=2.92)), ("L00-meet-W", "partition_glass", (2.03, 10.662), (2.03, 15.15), .06, dict(h=2.92)), ("L00-meet-E", "partition_glass", (6.31, 10.662), (6.31, 15.15), .06, dict(h=2.92)),
     # party walls of the shops along Bar-Yehuda street, W to E
-    ("L00-coffee-N", "demising", (.225, 10.562), (8.1, 10.562), .20), ("L00-party-12", "demising", (15.1, .225), (15.1, 9.706), .20),
+    ("L00-coffee-N1", "demising", (.225, 10.562), (2.35, 10.562), .20), ("L00-coffee-NG", "partition_glass", (2.35, 10.562), (5.95, 10.562), .06, dict(h=2.92)), ("L00-coffee-N2", "demising", (5.95, 10.562), (8.1, 10.562), .20), ("L00-party-12", "demising", (15.1, .225), (15.1, 9.706), .20),
     ("L00-party-23a", "partition_glass", (23.75, .225), (23.75, .836), .06, dict(h=4.2)), ("L00-party-23b", "partition_glass", (23.75, 2.136), (23.75, 9.706), .06, dict(h=4.2)),
     ("L00-party-34", "demising", (40.549, .225), (40.549, 12.081), .25), ("L00-party-45", "demising", (57.349, .225), (57.349, 15.181), .25),
     # back rooms of the shops
@@ -74,7 +74,7 @@ DOORS = [
     ("L00-d-hall", "L00-psg-W", 16.49, 1.60, "W", dict(kind="double", hinge="both", h=2.10, note="picture: opening y 15.64-17.34, head 2.08")),
     ("L00-d-passage", "L00-psg-E", 16.625, 1.60, "E", dict(kind="double", hinge="both")),
     ("L00-d-wcp", "L00-wcp-S", 16.30, 1.00, "N", dict(hinge="hi")),
-    ("L00-d-meeting", "L00-meet-N", 7.35, .95, "S", dict(kind="glass", hinge="hi")),
+    ("L00-d-meeting", "L00-meet-N", 5.45, .95, "S", dict(kind="glass", hinge="hi")), ("L00-d-hall-coffee", "L00-coffee-N2", 7.20, .95, "S", dict(kind="glass", hinge="hi")),
     ("L00-d-party12", "L00-party-12", 5.78, .95, "E", dict(kind="glass", hinge="hi", note="picture: opening about 1 m wide at y 5.25-6.3")),
     ("L00-d-party23a", "L00-party-23b", 4.025, .95, "E", dict(kind="glass", hinge="lo")), ("L00-d-party23b", "L00-party-23b", 4.975, .95, "E", dict(kind="glass", hinge="hi")),
     ("L00-d-coffee-k", "L00-coffee-kS", 14.45, .90, "N", dict(hinge="hi")),
@@ -104,7 +104,7 @@ ROOMS = [                                                                    # i
     ("L00-passage", "corridor", "מבואה", (16.3, 16.5), dict(name_en="Passage")),
     ("L00-corridor", "corridor", "מסדרון", (33, 16.6), dict(name_en="Corridor behind the shops, emergency exit at its SE end")),
     ("L00-corridor-N", "corridor", "מסדרון", (24.7, 22), dict(name_en="Corridor from the lift hall")),
-    ("meeting", "meeting", "חדר ישיבות", (5, 13), dict(name_en="Meeting room", open_top=True)),
+    ("meeting", "meeting", "חדר ישיבות", (4, 13), dict(name_en="Meeting room", open_top=True)),
     ("retail_1", "retail", "בית קפה", (5, 6.5), dict(name_en="Coffee", sign="coffee", front=["SW", "NW"])),
     ("retail_2", "retail", "בר כריכים", (19, 5), dict(name_en="Sandwich bar", sign="sandwich", front=["SW"])),
     ("retail_3", "retail", "גלריה לאמנות", (33, 5), dict(name_en="Art gallery", sign="art gallery", front=["SW"])),
@@ -140,33 +140,38 @@ def on_n(id, x, gap=.0, **k):
     return item(id, x + d * .34645, y_n(x) - d * .93807, N_ROT, **k)
 
 
+def pendant(id, x, y, z, s=1.):
+    """hanging lamp by the height of its shade; `z` of the item is the top of its rod, the ceiling is higher and the rod grows"""
+    return item(id, x, y, 0, z=round(z + s * {"lamp_globe_s": 1.45, "lamp_disc_gold": 2.0}[id], 3), s=s)
+
+
 def hall():
-    """reception hall, places solved from the brochure picture (camera p11), and lift hall (camera p12)"""
-    lamp = lambda id, x, y, z, s: item(id, x, y, 0, z=round(z + s * {"lamp_globe": 1.9, "lamp_globe_s": 1.45, "lamp_disc_gold": 2.0}[id], 3), s=s)      # z = centre of the shade
+    """reception hall as in the brochure picture (camera p11) and lift hall (camera p12): every piece was laid over its outline in the picture.
+    Three things differ on purpose: the desk has room for two people behind it, the clipped tree at the lift lobby stands beside its door, the palms are shorter"""
     return [
-        item("lobby_desk", 6.70, 24.10, "W"), item("chair_task", 7.52, 23.30, 84), item("chair_task", 7.52, 24.80, 97), against("lobby_screen", 8.1, 23.63, "W"),
-        item("rug_rect", 3.55, 24.70, 0, wd=[3.1, 4.0]), item("lobby_sofa", 2.10, 23.80, "E"), item("lobby_armchair", 4.32, 26.10, 133), item("lobby_table_l", 3.37, 24.90), item("lobby_table_s", 3.89, 25.485),
-        item("lobby_table_set", 3.37, 24.90, 20, z=.40), item("lobby_side_brass", 1.90, 25.45), item("lobby_olive", 7.05, 26.75),
-        item("lobby_planter_palm", 1.55, 18.72, "N"), item("lobby_planter_round", .85, 17.20),
-        lamp("lamp_globe_s", 5.05, 25.62, 2.55, 1.15), lamp("lamp_disc_gold", 4.54, 23.59, 2.51, 1.0), lamp("lamp_globe_s", 3.66, 22.86, 2.67, 1.15), lamp("lamp_globe_s", 3.14, 19.43, 2.64, 1.15),
-        lamp("lamp_disc_gold", 5.60, 20.40, 2.78, 1.0), lamp("lamp_globe", 4.60, 17.00, 3.05, 1.0),
+        # reception and lounge
+        item("lobby_desk", 6.80, 24.10, "W", s=.9), item("chair_task", 7.62, 23.35, 84), item("chair_task", 7.62, 24.85, 97), against("lobby_screen", 8.1, 23.63, "W", z=.33),
+        item("rug_rect", 3.42, 24.85, 0, wd=[2.9, 4.1]), item("lobby_sofa", 1.97, 23.75, 277), item("lobby_armchair", 4.35, 26.24, 144),
+        item("lobby_table_l", 3.36, 24.86, s=.85), item("lobby_table_s", 3.735, 25.40, s=.85), item("lobby_table_set", 3.36, 24.86, 20, z=.34, s=.85), item("lobby_side_brass", 1.80, 25.36),
+        item("lobby_olive", 7.10, 26.60, s=.9), item("lobby_planter_palm", 1.30, 18.62, "N", s=.85), item("lobby_planter_round", .95, 17.15),
+        pendant("lamp_globe_s", 5.02, 25.64, 2.54, 1.15), pendant("lamp_disc_gold", 4.55, 23.59, 2.53), pendant("lamp_globe_s", 3.68, 22.78, 2.69, 1.15), pendant("lamp_globe_s", 3.16, 19.24, 2.66, 1.15), pendant("lamp_disc_gold", 2.30, 19.13, 2.53),
+        pendant("lamp_globe_s", 2.22, 15.50, 3.94, .83), pendant("lamp_globe_s", 1.40, 13.67, 3.53),
         # lift hall
-        against("lobby_directory", 26.255, 9.85, "N"), item("lobby_planter_round", 24.62, 28.55), item("lobby_planter_round", 13.80, 27.05), item("lobby_planter_round", 5.90, 28.10),
-        on_n("lobby_sofa_leg", 18.55, .15), on_n("lobby_sofa_leg", 23.20, .15), item("lobby_side_stone", 20.62, 33.62),
+        against("lobby_directory", 26.255, 10.15, "N", s=1.3), item("lobby_planter_round", 24.42, 29.00), item("lobby_planter_round", 14.95, 27.60), item("lobby_planter_round", 7.07, 28.70),
+        on_n("lobby_sofa_leg", 17.65, .15), on_n("lobby_sofa_leg", 22.90, .15), item("lobby_side_stone", 20.08, 33.45),
         item("lobby_armchair", 31.15, 33.25, "W"), item("lobby_armchair", 31.15, 31.35, "W"), item("lobby_side_stone", 31.35, 32.30),
-        item("chandelier_ring", 20.20, 30.90, 20), item("chandelier_ring", 27.40, 31.60, 32), item("chandelier_ring", 12.50, 28.90, 8)]
+        item("chandelier_ring", 17.00, 31.00, 20), item("chandelier_ring", 25.60, 32.00, 32), item("chandelier_ring", 10.20, 28.50, 8)]
 
 
 def meeting_room():
-    return meeting("table_meeting_l", 4.95, 12.90, 0, 5) + [against("tv_wall", 8.1, 12.90, "W", s=1.25), against("credenza", 8.1, 12.90, "W"), against("whiteboard", 10.662, 4.95, "N"), item("plant_ficus", 2.65, 11.25),
-                                                            item("lamp_globe_s", 3.75, 12.90, 0, s=1.0, z=3.35), item("lamp_globe_s", 4.95, 12.90, 0, s=1.0, z=3.35), item("lamp_globe_s", 6.15, 12.90, 0, s=1.0, z=3.35)]
+    return meeting("table_meeting", 4.15, 12.90, 0, 4) + [item("plant_ficus", 2.55, 11.15), item("plant_snake", 5.95, 10.98)] + [item("lamp_globe_s", x, 12.90, 0, z=3.35) for x in (3.15, 4.15, 5.15)]
 
 
 def coffee():
     """corner shop, doors on both streets; counter seen from the corner view, wooden tables behind the glass"""
-    q = [against("cafe_backbar", 8.35, 12.0, "S", wd=[3.9, .466]), item("cafe_counter", 12.3, 6.68, "S", wd=[3.9, .803]), item("display_fridge", 13.55, 4.30, "W")]
+    q = [against("cafe_backbar", 8.35, 11.9, "S", wd=[3.9, .466]), item("cafe_counter", 12.1, 6.54, "S", wd=[3.9, .803]), item("display_fridge", 13.55, 4.10, "W")]
     q += [item("retail_shelf", x, y, r) for x in (4.0, 5.2) for y, r in ((4.525, "S"), (4.975, "N"))]
-    for x, y, r in ((3.35, 2.15, 90), (5.35, 2.15, 90), (8.35, 2.15, 90), (13.75, 1.95, 90), (3.3, 8.55, 0), (6.2, 8.55, 0)):
+    for x, y, r in ((3.35, 2.15, 90), (5.35, 2.15, 90), (8.35, 2.15, 90), (13.75, 1.80, 90), (3.3, 8.55, 0), (6.2, 8.55, 0)):
         q += group("wood", x, y, r)
     q += group("sq", 1.15, 7.75, 90) + group("sq", 7.7, 5.0, 0)
     return q + [item("plant_ficus", 8.78, 9.95), item("plant_monstera", .85, 2.75), item("waste_bin", 9.05, .62), item("plant_snake", 14.7, .65)]
@@ -180,21 +185,29 @@ def sandwich():
     """no street door of its own in the renders: entered from the coffee shop, the gallery and the toilets of core A"""
     q = [against("cafe_backbar", 10.492, 19.60, "S"), item("cafe_counter", 19.60, 8.72, "S"), against("retail_shelf", 10.492, 22.80, "S")]
     q += [item("rug_round", 17.95, 3.30), item("sofa_3", 18.10, 4.75, "S"), item("coffee_table_organic", 17.95, 3.40, 8), item("armchair_lounge", 17.10, 2.05, 340), item("armchair_lounge", 18.75, 2.05, 20)]
-    q += group("round", 21.35, 1.95, 45) + group("round", 21.25, 6.35, 45)
+    q += group("round", 21.35, 1.90, 45) + group("round", 21.40, 6.50, 45)
     return q + [item("plant_ficus", 16.05, .75), item("plant_monstera", 22.95, .72)]
+
+
+PICTURES = ("gallery_painting", "gallery_painting_c", "gallery_painting_b")
+
+
+def hang(face, side, at, first=0):
+    """row of pictures of three sizes on a wall"""
+    return [against(PICTURES[(i + first) % 3], face, a, side, z=.06) for i, a in enumerate(at)]
 
 
 def gallery():
     """picture wall, seating and round table as seen in the street view; plinths behind the wall"""
-    q = [item("rug_rect", 30.75, 4.15, 0, wd=[4.4, 3.4]), item("sofa_2", 30.40, 2.95, "N"), item("armchair_lounge", 29.55, 5.35, 212), item("armchair_lounge", 32.30, 5.35, 148), item("side_table_round", 30.55, 4.25), item("side_table_round", 31.35, 4.05), item("side_table_round", 32.55, 4.20)]
-    q += group("round150", 35.35, 3.55)
+    q = [item("rug_rect", 30.75, 4.15, 0, wd=[4.4, 3.4]), item("sofa_2", 30.40, 2.95, "N"), item("armchair_lounge", 29.55, 5.35, 212), item("armchair_lounge", 32.30, 5.35, 148)]
+    q += [item("side_table_round", *p) for p in ((30.55, 4.25), (31.35, 4.05), (32.55, 4.20))] + group("round150", 35.35, 3.55)
     q += [item("gallery_plinth", 29.2, 9.75), item("gallery_plinth", 35.0, 9.75), item("gallery_sculpture", 32.1, 9.7, 20), item("gallery_sculpture", 38.35, 9.6, 200), item("gallery_plinth", 25.35, 7.9), item("gallery_sculpture", 25.0, 10.1, 270)]
-    q += [item("reception_desk_s", 38.45, 5.95, "S"), item("chair_task", 38.45, 6.75, 184), item("waiting_bench", 32.05, 8.25, "N"), item("plant_ficus", 24.45, .78), item("plant_ficus", 39.75, .85), item("bench_pad", 0, 0)] if "bench_pad" in CAT else \
-         [item("reception_desk_s", 38.45, 5.95, "S"), item("chair_task", 38.45, 6.75, 184), item("waiting_bench", 32.05, 8.55, "N"), item("plant_ficus", 24.45, .78), item("plant_ficus", 39.75, .85)]
-    P = ("gallery_painting", "gallery_painting_c", "gallery_painting_b")
-    hang = lambda face, side, at: [against(P[i % 3], face, a, side, z=.06) for i, a in enumerate(at)]
-    q += hang(7.175, "S", (28.35, 30.25, 32.15, 33.85, 35.35)) + hang(7.425, "N", (28.6, 30.6, 32.6, 34.6)) + hang(11.881, "S", (29.6, 31.7, 33.7, 38.9)) + hang(40.424, "W", (4.0, 8.2, 10.2))
-    return q
+    q += [item("reception_desk_s", 38.45, 5.95, "S"), item("chair_task", 38.45, 6.75, 184), item("waiting_bench", 32.05, 8.55, "N"), item("plant_ficus", 24.45, .78), item("plant_ficus", 39.75, .85)]
+    return q + hang(7.175, "S", (28.35, 30.25, 32.15, 33.85, 35.35)) + hang(7.425, "N", (28.6, 30.6, 32.6, 34.6)) + hang(11.881, "S", (29.6, 31.7, 33.7, 38.9)) + hang(40.424, "W", (4.0, 8.2, 10.2))
+
+
+def gallery_store():
+    return [against("shelf_wall", 12.081, x, "N") for x in (29.25, 30.95)] + [item("table_meeting_s", 26.9, 13.85, 0), against("cabinet_tall", 32.2, 13.5, "W")]
 
 
 def bar():
@@ -206,20 +219,20 @@ def bar():
 
 
 def bar_kitchen():
-    return [against("kitchen_counter", 12.2, 53.25, "S"), against("kitchen_wall_units", 12.2, 53.25, "S"), against("fridge", 12.2, 55.12, "S"), against("fridge", 12.2, 54.50, "S") if 0 else against("cabinet_tall", 55.5, 10.25, "W")]
+    return [against("kitchen_counter", 12.2, 53.25, "S"), against("kitchen_wall_units", 12.2, 53.25, "S"), against("fridge", 12.2, 55.12, "S"), against("cabinet_tall", 55.5, 10.25, "W")]
 
 
 def biscuit():
     """bakery counter in front of the bakehouse, tables along both streets"""
-    q = [against("cafe_backbar", 10.625, 59.98, "S"), item("cafe_counter", 59.98, 8.85, "S"), item("display_fridge", 63.75, 8.85, "S")]
-    for x, y, r in ((58.75, 2.1, 90), (64.15, 2.1, 90), (67.55, 2.15, 90), (66.75, 5.35, 158), (65.55, 7.55, 158), (64.05, 12.95, 158)):
+    q = [against("cafe_backbar", 10.625, 59.98, "S"), item("cafe_counter", 59.98, 8.85, "S"), item("display_fridge", 64.30, 8.85, "S")]
+    for x, y, r in ((58.75, 2.1, 90), (64.15, 2.1, 90), (67.55, 2.15, 90), (66.75, 5.35, 158), (64.05, 12.95, 158)):
         q += group("wood", x, y, r)
     q += group("sq", 58.25, 5.45, 90) + group("sq", 63.35, 5.65, 0)
-    return q + [item("plant_ficus", 69.35, .85), item("plant_monstera", 63.05, 14.45), item("waste_bin", 57.85, .60), item("plant_ficus", 66.35, 9.25)]
+    return q + [item("plant_ficus", 69.35, .85), item("plant_monstera", 63.05, 14.45), item("waste_bin", 57.85, .60), item("plant_ficus", 66.30, 9.20)]
 
 
 def bakery_kitchen():
-    return [against("kitchen_counter", 15.081, 58.35, "S") if 0 else against("kitchen_counter", 10.775, 60.0, "N"), against("fridge", 10.775, 58.25, "N"), item("table_meeting_s", 60.0, 13.0, 0), against("shelf_wall", 57.474, 13.6, "E"), against("cabinet_tall", 15.081, 61.7, "S")]
+    return [against("kitchen_counter", 10.775, 60.0, "N"), against("fridge", 10.775, 58.25, "N"), item("table_meeting_s", 60.0, 13.0, 0), against("shelf_wall", 57.474, 13.6, "E"), against("cabinet_tall", 15.081, 61.7, "S")]
 
 
 def coffee_mate():
@@ -233,40 +246,43 @@ def coffee_mate():
 
 
 def mate_kitchen():
-    return [against("kitchen_counter", 21.4, 34.6, "S"), against("kitchen_wall_units", 21.4, 34.6, "S"), against("fridge", 21.4, 36.25, "S"), against("fridge", 21.4, 36.95, "S"), against("shelf_wall", 32.355, 19.8, "E"), item("table_meeting_s", 35.2, 19.6, 0) if 0 else against("cabinet_tall", 18.271, 36.6, "N")]
+    return [against("kitchen_counter", 21.4, 34.6, "S"), against("kitchen_wall_units", 21.4, 34.6, "S"), against("fridge", 21.4, 36.25, "S"), against("fridge", 21.4, 36.95, "S"), against("shelf_wall", 32.355, 19.8, "E"), against("cabinet_tall", 18.271, 36.6, "N")]
 
 
 def show():
     """rear gallery: the rear render shows pictures behind the glass between the cafe and the E corner"""
-    q = [item("gallery_plinth", 51.6, 22.4), item("gallery_sculpture", 54.1, 23.6, 30), item("gallery_plinth", 56.6, 22.2), item("gallery_sculpture", 59.2, 23.9, 210), item("gallery_plinth", 59.9, 20.4), item("waiting_bench", 54.1, 20.9, "S"), item("reception_desk_s", 50.6, 25.6, 320), item("chair_task", 50.05, 26.25, 320)]
-    P = ("gallery_painting", "gallery_painting_c", "gallery_painting_b")
-    q += [against(P[i % 3], 17.789, x, "N", z=.06) for i, x in enumerate((52.4, 54.4, 56.2, 58.6, 60.2))] + [against(P[(i + 1) % 3], 48.997, y, "E", z=.06) for i, y in enumerate((20.2, 22.3, 24.3))]
-    return q + [item("plant_ficus", 49.65, 27.0) if 0 else item("plant_ficus", 58.45, 26.75)]
+    q = [item("gallery_plinth", 51.6, 22.4), item("gallery_sculpture", 54.1, 23.6, 30), item("gallery_plinth", 56.6, 22.2), item("gallery_sculpture", 59.2, 23.9, 210), item("gallery_plinth", 59.9, 20.4), item("waiting_bench", 54.1, 20.9, "S")]
+    q += [item("reception_desk_s", 50.75, 25.45, 320), item("chair_task", 50.19, 24.80, 324), item("plant_ficus", 58.45, 26.75)]
+    return q + hang(17.789, "N", (52.4, 54.4, 56.2, 58.6, 60.2)) + hang(48.997, "E", (20.2, 22.3, 24.3), 1)
 
 
 def management_office():
-    q = [item("desk_exec", 27.25, 23.35, "N"), item("chair_task", 27.25, 22.72, 4), item("chair_visitor", 26.85, 24.25, 174), item("chair_visitor", 27.7, 24.25, 188), item("desk_exec", 30.35, 23.35, "N"), item("chair_task", 30.35, 22.72, 356), item("chair_visitor", 30.35, 24.25, 180)]
-    return q + [against("cabinet_tall", 32.155, 24.4, "W"), against("cabinet_low", 21.9, 28.8, "N"), against("credenza", 32.155, 22.7, "W") if 0 else item("plant_ficus", 31.65, 22.45), against("shelf_wall", 25.725, 25.0, "E", wd=[1.4, .413])]
+    q = [item("desk_exec", 28.25, 23.30, "N"), item("chair_task", 28.25, 22.62, 4), item("chair_visitor", 27.85, 24.25, 174), item("chair_visitor", 28.70, 24.25, 188), item("desk_exec", 31.05, 23.30, "N"), item("chair_task", 31.05, 22.62, 356), item("chair_visitor", 31.05, 24.25, 180)]
+    return q + [against("shelf_wall", 25.725, 25.10, "E", wd=[1.4, .413]), against("printer_mfp", 25.725, 23.90, "E"), against("cabinet_tall", 32.155, 24.95, "W"), item("plant_ficus", 26.10, 26.25)]
+
+
+def parcels():
+    return [against("lockers", 18.271, 27.33, "N"), against("lockers", 29.0, 19.60, "W"), against("shelf_wall", 21.8, 28.05, "S")]
 
 
 def layouts():
     """room id -> furniture and partitions"""
     shelter = {r: [{"id": f["id"], "p": f["p"], "rot": f["rot"], **({"wd": f["wd"]} if f.get("wd") else {})} for f in json.loads((DATA / "plan/common.json").read_text())["fixtures"] if f["room"] == r] for r in ("A-shelter", "B-shelter")}
     L = {
-        "lobby": layout_entry(hall(), zones=[{"kind": "reception", "poly": [[4.2, 21.9], [8.1, 21.9], [8.1, 26.25], [4.2, 26.25]]}, {"kind": "lounge", "poly": [[1.5, 22.45], [5.1, 22.45], [5.1, 26.75], [1.5, 26.75]]},
+        "lobby": layout_entry(hall(), zones=[{"kind": "reception", "poly": [[4.2, 21.9], [8.1, 21.9], [8.1, 26.25], [4.2, 26.25]]}, {"kind": "lounge", "poly": [[1.4, 22.45], [5.0, 22.45], [5.0, 26.90], [1.4, 26.90]]},
                                                   {"kind": "lounge", "poly": [[17.0, 31.6], [25.6, 34.8], [24.9, 35.9], [16.4, 32.8]]}]),
-        "meeting": layout_entry(meeting_room(), zones=[{"kind": "meeting", "poly": [[2.09, 10.662], [8.1, 10.662], [8.1, 15.15], [2.09, 15.15]]}]),
+        "meeting": layout_entry(meeting_room(), zones=[{"kind": "meeting", "poly": [[2.06, 10.662], [6.28, 10.662], [6.28, 15.15], [2.06, 15.15]]}]),
         "retail_1": layout_entry(coffee()), "retail_1_kitchen": layout_entry(coffee_kitchen()),
         "retail_2": layout_entry(sandwich()),
         "retail_3": layout_entry(gallery(), walls=[{"id": "p1", "kind": "partition", "a": [27.3, 7.3], "b": [36.3, 7.3], "t": .25, "h": 4.0, "note": "free-standing picture wall of the street view"}]),
-        "retail_3_store": layout_entry([against("shelf_wall", 12.081, x, "N") for x in (26.6, 28.4, 30.2)] + [item("table_meeting_s", 26.7, 14.2, 0), against("cabinet_tall", 32.2, 13.4, "W")]),
+        "retail_3_store": layout_entry(gallery_store()),
         "retail_4": layout_entry(bar(), walls=[{"id": "p1", "kind": "partition", "a": [46.9, 7.35], "b": [51.05, 7.35], "t": .15, "h": 3.4, "note": "back wall of the bar"}]),
         "retail_4_kitchen": layout_entry(bar_kitchen()),
         "retail_5": layout_entry(biscuit()), "retail_5_kitchen": layout_entry(bakery_kitchen()),
         "retail_6": layout_entry(coffee_mate()), "retail_6_kitchen": layout_entry(mate_kitchen()),
         "retail_7": layout_entry(show()),
         "management": layout_entry(management_office()),
-        "mail": layout_entry([against("lockers", 17.859, x, "N") for x in (27.0, 28.25)] + [against("shelf_wall", 21.8, 27.9, "S"), against("cabinet_low", 29.0, 19.75, "W")]),
+        "mail": layout_entry(parcels()),
         "cleaning": layout_entry([against("kitchen_counter_s", 32.155, 19.6, "W"), against("cabinet_tall", 21.8, 30.0, "S"), against("shelf_wall", 21.8, 31.3, "S", wd=[1.4, .413])]),
         "L00-service": layout_entry([against("shelf_wall", 40.653, 13.6, "W"), against("cabinet_tall", 32.3, 13.4, "E")]),
     }
@@ -349,13 +365,12 @@ def facade():
     nw_doors.sort(key=lambda d: d[2])
     exit_ = [q for q in st_se if 16 < q < 18]
     se_doors = [("L00-f-exit", "single", exit_[0], exit_[1], dict(assumed=True, note="emergency exit at the end of the corridor, not visible in the renders"))]
-    x0 = -(L(N_A, m0 := com["N"]["a"]) - 0) + N_CUT                           # s of the new run = s of the shared run - x0
+    x0 = N_CUT - L(N_A, com["N"]["a"])                                        # s of the new run = s of the shared run - x0
     win = [dict(w, s0=w["s0"] - x0, s1=w["s1"] - x0) for w in com["N"]["windows"]]
     scr = [dict(w) for w in com["N_screen"]["windows"]]
     split = [w for w in scr if w["s0"] > N_CUT]
     win = [dict(w, s0=w["s0"] - N_CUT, s1=w["s1"] - N_CUT) for w in split] + win
     lv = lambda q, sash: [{**{k: v for k, v in w.items() if k in ("s0", "s1")}, "sill": F["n_window_L00"][0], "head": F["n_window_L00"][1], "sash": sash} for w in q]
-    del m0
     return [
         run("SW", "SW", W0, S_CORNER, st_sw, sw_doors), run("SE", "SE", S_CORNER, E_CORNER, st_se, se_doors), run("NE", "NE", E_CORNER, (X_WING, Y_NE), st_ne, ne_doors), run("NE_wing", "SE", *wing, st_wi),
         {"id": "N_screen", "kind": "punched", "side": "N", "wall": "L00-N-screen", "a": N_A, "b": at(N_CUT), "stations": [], "windows": lv([w for w in scr if w["s0"] < N_CUT], "open"), "doors": [], "depth": N_T, "screen": True,
@@ -382,8 +397,8 @@ def structures(P):
     c, d = r["centre"], r["diameter"] / 2
     q += [{"id": "revolving-door", "kind": "revolving_door", "c": c, "r": d, "z0": 0, "z1": r["canopy_z"][0]}, {"id": "entrance-canopy", "kind": "canopy", "c": c, "r": d + .05, "z0": r["canopy_z"][0], "z1": r["canopy_z"][1]},
           {"id": "entrance-portal", "kind": "portal", "poly": box(-.06, r["posts_y"][0], .225, r["posts_y"][1]).exterior.coords[:-1], "z0": 0, "z1": F["door_transom"]}]
-    q += [{"id": "status-block", "kind": "status_block", "poly": box(.59, 23.80, 1.01, 26.00).exterior.coords[:-1], "z0": 0, "z1": .98, "front": "E", "note": "dark stone block with the STATUS mark in front of the glass at the end of the lift hall (picture of the lift hall)"},
-          {"id": "leaf-cloud", "kind": "leaf_cloud", "poly": box(.35, 22.75, 1.45, 27.05).exterior.coords[:-1], "z0": 3.2, "z1": 4.9, "note": "brass leaves above the block"},
+    q += [{"id": "status-block", "kind": "status_block", "poly": box(.59, 23.35, 1.01, 26.45).exterior.coords[:-1], "z0": 0, "z1": .98, "front": "E", "note": "dark stone block with the STATUS mark in front of the glass at the end of the lift hall, reaches to the column (picture of the lift hall)"},
+          {"id": "leaf-cloud", "kind": "leaf_cloud", "poly": box(.35, 23.05, 1.45, 26.75).exterior.coords[:-1], "z0": 2.0, "z1": 2.7, "note": "brass leaves on wires above the block"},
           {"id": "slats-column", "kind": "column_cladding", "of": "L00-col-15", "z0": 0, "z1": 5.47, "note": "walnut slats behind the palms (picture of the reception)"},
           {"id": "slats-desk", "kind": "wall_cladding", "line": [[8.1, 20.04], [8.1, 26.25]], "z0": 0, "z1": 4.9, "note": "walnut slats behind the reception desk"},
           {"id": "stone-lifts", "kind": "wall_cladding", "line": [[23.9, 29.0], [18.001, 29.0]], "z0": 0, "z1": 6.1, "note": "stone with portals round the lift doors"},
@@ -415,7 +430,7 @@ def build():
     wall_y, m_x, f_x = 15.081, 51.929, 55.5
     fx = [("wc_pan", 53.25, 12.58, "N", "retail_4_wcm"), ("urinal", 52.36, 12.475, "N", "retail_4_wcm"), ("wc_pan", 54.225, 12.58, "N", "retail_4_wcf"), ("wc_pan", 55.075, 12.58, "N", "retail_4_wcf")]
     fx = [item(i, x, y, r, room=o) for i, x, y, r, o in fx]
-    fx += [against("basin_counter", m_x, 13.75, "E", room="retail_4_wcm"), against("mirror_wall", m_x, 13.75, "E", wd=[.8, .03], room="retail_4_wcm"), against("hand_dryer", wall_y, 53.53, "S", room="retail_4_wcm") if 0 else against("hand_dryer", 53.7, 14.35, "W", room="retail_4_wcm"),
+    fx += [against("basin_counter", m_x, 13.75, "E", room="retail_4_wcm"), against("mirror_wall", m_x, 13.75, "E", wd=[.8, .03], room="retail_4_wcm"), against("hand_dryer", 53.7, 14.35, "W", room="retail_4_wcm"),
            against("basin_counter", f_x, 14.35, "W", room="retail_4_wcf"), against("mirror_wall", f_x, 14.35, "W", wd=[.8, .03], room="retail_4_wcf"), against("hand_dryer", wall_y, 55.0, "S", room="retail_4_wcf")]
     P["fixtures"] += [{**f, "assumed": True, "uid": f"{f['room']}.{f['id']}.{sum(g['room'] == f['room'] and g['id'] == f['id'] for g in fx[:n + 1])}"} for n, f in enumerate(fx)]
     P["structures"] = structures(P)

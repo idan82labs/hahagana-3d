@@ -3,7 +3,8 @@ from l00_ctx import *
 
 ROOMS = ("meeting", "office", "room", "management", "security", "storage_glass")
 Z_MEET, Z_BOX = 2.75, 2.90                                   # ceiling of a glazed room; height of the glass of a room that is open to the ceiling of the hall
-HUNG = ("lobby_screen", "lobby_directory", "menu_board", "gallery_painting", "tv_wall", "wall_art", "whiteboard", "acoustic_panel", "elevator_call", "sign_", "exit_sign", "fire_cabinet", "extinguisher", "kitchen_wall_units")
+HUNG = ("lobby_screen", "lobby_directory", "menu_board", "gallery_painting", "tv_wall", "wall_art", "whiteboard", "acoustic_panel", "elevator_call", "sign_", "exit_sign", "fire_cabinet", "extinguisher", "kitchen_wall_units", "wall_switch")
+FREE = ("lamp", "chandelier", "rug", "duct", "plant", "elevator", "lobby_", "chair", "stool", "table", "coffee_table", "side_table")          # never pushed away from a wall
 
 
 # ---------------------------------------------------------------------------- rooms closed off by partitions of the layout
@@ -25,21 +26,52 @@ def enclosures(C):
         if r.kind in ROOMS and r.style is None: r.style = "meet"
 
 
+def surfaces(parts):
+    T = np.concatenate([np.concatenate(b["p"])[np.concatenate(b["i"])] for P in parts for b in P.b.values() if b["p"]]); return T, T.min(1), T.max(1)
+
+
+def hits(Q, s, d):
+    """distances from s along d to the triangles that look at s"""
+    e1, e2 = Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0]; h = np.cross(d, e2); det = (h * e1).sum(1); k = det > 1e-9
+    if not k.any(): return np.zeros(0)
+    Q, e1, e2, h, det = Q[k], e1[k], e2[k], h[k], det[k]; v = s - Q[:, 0]; u = (v * h).sum(1) / det; q = np.cross(v, e1); w = (q @ d) / det; t = (q * e2).sum(1) / det; return t[(u > -1e-6) & (w > -1e-6) & (u + w < 1 + 1e-6)]
+
+
+def finish_at(S, p, d, t, zs, far=.5):
+    """thickness of what a wall is dressed with where a partition (thickness t) that runs in direction d starts at p"""
+    T, lo, hi = S; n = np.array([-d[1], d[0]]); q = [p, p + d * far]; a = np.array([*np.min(q, 0) - t, min(zs) - .01]); b = np.array([*np.max(q, 0) + t, max(zs) + .01]); Q = T[((hi >= a) & (lo <= b)).all(1)]
+    if not len(Q): return 0.0
+    r = [far - v for z in zs for k in (-1, 0, 1) for v in hits(Q, np.array([*(p + d * far + n * k * (t / 2 - .006)), z]), np.array([-d[0], -d[1], 0.0]))]; r = [v for v in r if .002 < v < .09]; return round(max(r), 4) if r else 0.0
+
+
 def glazed(C):
-    """frames and panes of all glazed partitions, their doors as assets"""
+    """frames and panes of all glazed partitions, their doors as assets; the frames stand against the finished walls"""
     from l00_lobby import glass_wall
-    g = C.g
+    g = C.g; S = surfaces((C.walls, C.ceil))
     for w in g.glass:
         a, b = np.array(w["a"], float), np.array(w["b"], float); L = math.dist(a, b); u = (b - a) / L; m = (a + b) / 2; n = np.array([-u[1], u[0]]); side = [g.room_at(m + n * k * (w["t"] / 2 + .3), .3) for k in (1, -1)]
         box_ = next((r for r in side if r is not None and getattr(r, "open", None) is not None and r.open in side), None)      # glass box below the ceiling of the hall
-        h = float(w.get("h") or 0) or (Z_BOX if box_ else 0) or min(C.ceil_at(m + n * k * (w["t"] / 2 + .3)) for k in (1, -1)); h = min(h, 4.2); D = [o for o in g.doors if o.wall is w]; doors = []
+        h = float(w.get("h") or 0) or (Z_BOX if box_ else 0) or min(C.ceil_at(m + n * k * (w["t"] / 2 + .3)) for k in (1, -1)); h = min(h, 4.2); D = [o for o in g.doors if o.wall is w]; doors = []; v = g.framed.get(w["id"])
         for o in D:
             x = float((o.c - a) @ u); hd = min(o.h, h - .12); doors.append((x - o.w / 2, x + o.w / 2, hd)); q = pick("door_glass", o.w, hd, w["t"], "l"); inside = next((k for k, r in zip((1, -1), side) if r is not None and r.style == "meet"), 1); f = n * inside
             if q: C.add(q, o.c, math.degrees(math.atan2(f[1], f[0])) - 90, part="doors", ref=o.id)
             else: C.say(f"door {o.id}: no glass door for {o.w:.2f} x {hd:.2f}")
-        top = max([C.ceil_at(m + n * k * (w["t"] / 2 + .3)) for k in (1, -1)]); glass_wall(C, a, b, h, sorted(doors), max(w["t"], .05), cap=.09 if box_ else .05)
-        if top > h + .1 and not box_: l = Loc(C.ceil, a, math.degrees(math.atan2(u[1], u[0]))); block(l, "bld_wall_concrete", 0, L, -w["t"] / 2, w["t"] / 2, h, top + .04, .006, "x", skip="u")          # bulkhead up to the ceiling of the hall
+        top = max([C.ceil_at(m + n * k * (w["t"] / 2 + .3)) for k in (1, -1)]); i0, i1 = finish_at(S, a, u, w["t"], (.4, 1.1, 1.9)), finish_at(S, b, -u, w["t"], (.4, 1.1, 1.9))
+        if v:                                                                                                                 # window in a wall: steel lining through the whole depth, a little proud of both finishes
+            i0 = i1 = e = .02; y0, y1 = (k * (v["t"] / 2 + max(finish_at(S, q + n * k * v["t"] / 2, n * k, .02, (1.0, 1.6)) for q in (a - u * .1, b + u * .1)) + .005) for k in (-1, 1)); l = Loc(C.frames, a, math.degrees(math.atan2(u[1], u[0])))
+            for x0, x1, z0, z1 in ((0, e, 0, h), (L - e, L, 0, h), (e, L - e, h - e, h)): block(l, "metal_black", x0, x1, y0, y1, z0, z1, .002, "x" if z0 else "z")
+            h -= e
+        glass_wall(C, a + u * i0, b - u * i1, h, [(p - i0, q - i0, z) for p, q, z in sorted(doors)], max(w["t"], .05), cap=.09 if box_ else .05)
+        hi = side[int(C.ceil_at(m - n * (w["t"] / 2 + .3)) > C.ceil_at(m + n * (w["t"] / 2 + .3)))]; hi = hi.style if hi is not None else None          # room that sees the wall above the glass
+        if top > h + .1 and not box_ and not v: l = Loc(C.ceil, a, math.degrees(math.atan2(u[1], u[0]))); zs = (h + .12, (h + top) / 2, top - .1); block(l, "bld_stone_wall" if hi in ("north", "lift") else "bld_wall_concrete" if hi in ("hall", None) else "bld_plaster_beige" if hi in ("corridor", "meet") else "bld_paint_cream", finish_at(S, a, u, w["t"], zs), L - finish_at(S, b, -u, w["t"], zs), -w["t"] / 2, w["t"] / 2, h, top + .04, .006, "x", skip="u")          # bulkhead up to the ceiling of the hall
         g.glazed = getattr(g, "glazed", set()) | {o.id for o in D}
+
+
+def wall_ends(C, over=.036, d=.012):
+    """white end profile on every wall and column that ends at the glass (seen from the street)"""
+    for a, b in C.g.tips:
+        t = (b - a) / math.dist(a, b); o = over if math.dist(a, b) < .6 else 0
+        for P, z0, z1 in ((C.walls, -.0, CUT), (C.ceil, CUT, TOP)): block(Loc(P, a, math.degrees(math.atan2(t[1], t[0]))), "panel_white", -o, math.dist(a, b) + o, -.002, d, z0, z1, .002, skip="d" if z0 < .1 else "du")
 
 
 def pick(base, w, h, t, hand):
@@ -78,21 +110,21 @@ def meet(C, r, items):
 
 # ---------------------------------------------------------------------------- wall-hung pieces
 def snap(C):
-    """moves everything that hangs on a wall to the outermost surface behind it, whatever the wall is dressed with"""
-    T = [np.concatenate(b["p"])[np.concatenate(b["i"])] for P in (C.walls, C.ceil, C.core) for m, b in P.b.items() if b["p"]]; T = np.concatenate(T); lo, hi = T.min(1), T.max(1); lost = 0
+    """moves everything that hangs on a wall or stands against it to the outermost surface behind it, whatever the wall is dressed with"""
+    (T, lo, hi), lost = surfaces((C.walls, C.ceil, C.core)), 0
     for i in C.items:
-        if not i["id"].startswith(HUNG) or i["id"] == "exit_sign" and i["part"] == "signs" and i["z"] > 2.6: continue
-        b = np.array(A.box(i["id"]), float) * i.get("s", 1.0); a = math.radians(i["rot"]); r, f = np.array([math.cos(a), math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0]); p = np.array([*i["p"], i["z"]]); S = []; up = np.array([0, 0, 1.0])
+        hung = i["id"].startswith(HUNG)
+        if not hung and (i["part"] != "furniture" or "/" in i["id"] or i["id"].startswith(FREE) or i["id"] not in A.CAT) or i["id"] == "exit_sign" and i["part"] == "signs" and i["z"] > 2.6: continue
+        b = np.array(A.box(i["id"]), float) * i.get("s", 1.0); a = math.radians(i["rot"]); r, f = np.array([math.cos(a), math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0]); p = np.array([*i["p"], i["z"]]); S = []; up = np.array([0, 0, 1.0]); w = i.get("wd"); p0 = p + f * b[1] * (w[1] / max(1e-6, b[4] - b[1]) if w and len(w) > 1 else 1)      # back plane of the piece
         k = i.get("wd", [b[3] - b[0]])[0] / max(1e-6, b[3] - b[0])
         for x in np.linspace(b[0] * k + .02, b[3] * k - .02, 5):
-            for z in np.linspace(max(b[2], .012) + .02, b[5] - .02, 6): S.append(p + r * x + up * z + f * .9)
+            for z in np.linspace(max(b[2], .012) + .02, b[5] - .02, 6): S.append(p0 + r * x + up * z + f * .9)
         S = np.array(S); q0, q1 = np.minimum(S.min(0), (S - f * 1.5).min(0)) - .01, np.maximum(S.max(0), (S - f * 1.5).max(0)) + .01; Q = T[((hi >= q0) & (lo <= q1)).all(1)]
+        if not len(Q) and not hung: continue
         if not len(Q): C.say(f"{i['id']} at {i['p']}: no wall behind it"); continue
-        e1, e2 = Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0]; d = -f; h = np.cross(d, e2); det = (h * e1).sum(1); ok = det > 1e-9; Q, e1, e2, h, det = Q[ok], e1[ok], e2[ok], h[ok], det[ok]; best = 9.0                 # faces that look at the piece
-        for s in S:
-            v = s - Q[:, 0]; u = (v * h).sum(1) / det; q = np.cross(v, e1); w = (q @ d) / det; t = (q * e2).sum(1) / det; t = t[(u > -1e-6) & (w > -1e-6) & (u + w < 1 + 1e-6) & (t > .25)]
-            if len(t): best = min(best, float(t.min()))
+        best = min([float(t.min()) for t in (hits(Q, s, -f) for s in S) for t in [t[t > .25]] if len(t)] or [9.0])
+        if not hung and not .006 < .9 - best < .07: continue                                                                  # cupboards and shelves that the plan sets against the bare wall
         if best > 1.5: C.say(f"{i['id']} ({i.get('ref', '')}) at {i['p']}: no wall surface within .6 m behind it"); continue
         m = .9 - best + .0012
         if abs(m) > .0008: i["p"] = [round(float(c), 4) for c in (p + f * m)[:2]]; lost += 1
-    C.g.notes.append(f"{lost} wall-hung pieces moved to the finished surface")
+    C.g.notes.append(f"{lost} pieces on or against walls moved to the finished surface")

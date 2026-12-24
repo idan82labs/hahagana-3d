@@ -2,7 +2,7 @@
  {
   "item": "door heights and types",
   "what_is_missing": "No door schedule or section exists; the plans show opening widths, hinges and swings only. Floors 6-10 exist as a raster plan only",
-  "what_we_assumed": "Widths, wall thickness and hand from the digitised plans L01-L10 (floors 6-10 +-2 to 3 cm); heights 2.05 / 2.10 / 2.12 / 2.30 from the plan data; leaf type by room: timber entrance doors, steel fire doors at stairs and service rooms, glazed lobby doors, two flush leaves with vents at shafts, timber pair at the toilet beside the stairs",
+  "what_we_assumed": "Widths, wall thickness and hand from the digitised plans L01-L10 (floors 6-10 +-2 to 3 cm); heights 2.05 / 2.10 / 2.12 / 2.30 from the plan data; leaf type by room: timber entrance doors, steel fire doors at stairs and service rooms, glazed lobby doors, two flush leaves with vents at shafts, timber pair at the toilet beside the stairs; interior doors of the furnished offices from the layout files (glass 0.80 x 2.35, timber 0.80 x 2.12)",
   "confidence": 0.65
  },
  {

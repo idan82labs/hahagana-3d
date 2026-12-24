@@ -12,6 +12,9 @@ G.uSceneTex ??= { value: null };                      // opaque scene copy, line
 G.uSceneMips ??= { value: 6 };                        // last useful mip of uSceneTex
 G.uSceneDepth ??= { value: null };                    // raw depth of the opaque scene (use linearDepth()); not while drawing into the hdr target, it is attached there
 G.uSceneNormal ??= { value: null };                   // prepass target: rg = octahedral view normal, b = roughness, a = flags
+G.uSceneGloss ??= { value: null };                    // second prepass target: the layer that mirrors (glsl/rtfx_layers.glsl.js), null when nothing traces reflections
+G.uRtfx ??= { value: null };                          // ray-traced light of this frame (rtfx.js): layer 0 mirror image, a = metres to what is mirrored (0 = none); layer 1 ratio of the final gather, a = contact shadow of the sun
+G.uRtfxOn ??= { value: new THREE.Vector4(0, 0, 0, -1) }; // x mirror images, y gather, z contact shadows: 0 = off; w level whose interior is traced (-1 none), below -1.5: write the irradiance instead of the picture
 G.uShadowAux ??= { value: null };                     // low-res blocker depths of every cascade (shadows.js)
 G.uShadowPar ??= { value: new THREE.Vector4(.00465, 1, 0, 0) }; // x tan(sun radius), y strength, z taps, w 0 = plain filter, else contact hardening with this many texels as smallest radius at grazing sun
 G.uShadowBox ??= { value: Array.from({ length: 4 }, () => new THREE.Vector4(1, 1, 1, 1)) }; // x half extent (m), y depth range (m), z valid 0|1, w -
@@ -29,6 +32,7 @@ uniform highp sampler3D uAerialTex; uniform float uAerialRange;
 uniform highp sampler2DArrayShadow uShadowTex; uniform highp sampler2DArray uShadowAux;
 uniform mat4 uShadowMat[4]; uniform vec4 uShadowTexel, uShadowBox[4], uShadowPar; uniform int uShadowCount;
 uniform sampler2D uAOTex, uBlueNoise, uSceneTex, uSceneNormal; uniform highp sampler2D uSceneDepth; uniform float uSceneMips;
+uniform highp sampler2D uSceneGloss; uniform highp sampler2DArray uRtfx; uniform vec4 uRtfxOn;
 uniform vec4 uLampA, uLampB;
 uniform highp sampler2D uOfficeTex; uniform int uOfficeCount;
 uniform highp sampler2D uMatTex, uPaletteTex; uniform highp sampler2DArray uAlbedoArr, uNormalArr, uArhArr;

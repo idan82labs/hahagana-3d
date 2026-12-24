@@ -18,7 +18,11 @@ class Ctx:
     def __init__(s, g):
         s.g, s.k = g, Kit()
         for n, q in dict(floor="floor", slab="slab", walls="walls", ceil="ceiling", lights="lights", core="core", led="led", glass="glass", frames="frames").items(): setattr(s, n, s.k.part(f"L00/{q}"))
-        s.bevels = set(); s.items, s.lamps, s.over, s.busy, s.skip = [], [], [], [], []          # skip: items of the layout that a built-in piece replaces
+        s.bevels = {}; s.items, s.lamps, s.over, s.busy, s.skip = [], [], [], [], []          # skip: items of the layout that a built-in piece replaces
+
+    def corner(s, p):
+        """height intervals of an outer corner that already have their bevel"""
+        k = next((k for k in s.bevels if abs(k[0] - p[0]) < .002 and abs(k[1] - p[1]) < .002), (p[0], p[1])); return s.bevels.setdefault(k, [])
 
     # ------------------------------------------------------------ instances and lamps
     def say(s, t): s.g.problems.append(t) if t not in s.g.problems else None
@@ -111,27 +115,28 @@ class Ctx:
 class Wall:
     """a wall face while it is being dressed. All zones are given in (x, z) of the face; y0 = distance of a finish in front of the raw wall"""
     def __init__(s, C, f, top):
-        s.C, s.f, s.L, s.top = C, f, f.L, top; s.lo, s.hi = on(C.walls, f), on(C.ceil, f); s.u0 = float(f.a @ f.t); s.doors = [q[4] for q in f.openings]
+        s.C, s.f, s.L, s.top = C, f, f.L, min(top, getattr(f, "h", None) or top); s.lo, s.hi = on(C.walls, f), on(C.ceil, f); s.u0 = float(f.a @ f.t); s.doors = [q[4] for q in f.openings]
 
     def split(s, z0=-FIN, z1=None):
         z1 = s.top if z1 is None else z1
         if z0 < CUT - 1e-6: yield s.lo, z0, min(z1, CUT)
         if z1 > CUT + 1e-6: yield s.hi, max(z0, CUT), z1
 
-    def holes(s, lap=0.0, down=.2): return [(a - lap, b + lap, c - down if c <= 0 else c - lap, d + lap) for a, b, c, d, _ in s.f.openings]
+    def holes(s, lap=0.0, down=.2): return [(a - q, b + q, c - down if c <= 0 else c - q, d + q) for a, b, c, d, o in s.f.openings for q in [0.0 if getattr(o, "kind", "") == "glazing" else min(lap, .018) if getattr(o, "kind", "") == "glass" else lap]]          # glass doors have a slim frame, windows a lining
 
     def region(s, x0, x1, z0, z1, lap=0.0, extra=()):
         g = sbox(x0, z0, x1, z1); h = [sbox(*(q[i] for i in (0, 2, 1, 3))) for q in list(s.holes(lap)) + list(extra)]; return g.difference(unary_union(h)) if h else g
 
     def sheet(s, mat, x0=None, x1=None, z0=-FIN, z1=None, y=0.0, lap=0.0, extra=(), uvo=None, color=None, turn=False):
         """flat finish; without x0/x1 the whole face with bevelled outer corners"""
-        full = x0 is None and x1 is None; c0, c1 = (CB if full and y == 0 and s.f.ends[k] > 0 and s.L > .05 else 0 for k in (0, 1)); x0 = c0 if x0 is None else x0; x1 = s.L - c1 if x1 is None else x1; uvo = (s.u0, 0) if uvo is None else uvo; g = s.region(x0, x1, z0, s.top if z1 is None else z1, lap, extra)
+        c0, c1 = (CB if y == 0 and s.f.ends[k] > 0 and s.L > .012 and (x is None or abs(x - q) < 1e-6) else 0 for k, x, q in ((0, x0, 0), (1, x1, s.L))); x0 = c0 if x0 is None or c0 else x0; x1 = s.L - c1 if x1 is None or c1 else x1; uvo = (s.u0, 0) if uvo is None else uvo; g = s.region(x0, x1, z0, s.top if z1 is None else z1, lap, extra)
         for l, a, b in s.split(z0, z1):
             for q in polys2(g.intersection(sbox(x0 - 1, a, x1 + 1, b))): flat(l, mat, q, y, uvo, color, turn)
             for c, x, d in ((c0, x0, -1), (c1, x1, 1)):
-                key = (*(round(v, 2) for v in s.f.P(x + d * CB)), round(a, 2))
-                if not c or key in s.C.bevels: continue
-                s.C.bevels.add(key); q = CB * 1.42 * d; k = slice(None, None, d); l.tris(mat, [(x, 0, a), (x + d * CB, CB, a), (x + d * CB, CB, b), (x, 0, b)][k], [(x + uvo[0], a), (x + q + uvo[0], a), (x + q + uvo[0], b), (x + uvo[0], b)][k], [[0, 1, 2], [0, 2, 3]], np.tile((.7071 * d, -.7071, 0), (4, 1)), color)
+                if not c: continue
+                have = s.C.corner(s.f.P(x + d * CB)); q = CB * 1.42 * d; k = slice(None, None, d)      # the neighbour may have made a part of it already
+                for za, zb in [i for i in intervals(a, b, have) if i[1] - i[0] > 1e-4]: l.tris(mat, [(x, 0, za), (x + d * CB, CB, za), (x + d * CB, CB, zb), (x, 0, zb)][k], [(x + uvo[0], za), (x + q + uvo[0], za), (x + q + uvo[0], zb), (x + uvo[0], zb)][k], [[0, 1, 2], [0, 2, 3]], np.tile((.7071 * d, -.7071, 0), (4, 1)), color)
+                have.append((a, b))
 
     def slat(s, x0, x1, z0=0.0, z1=None, seed=1, lap=LAP, extra=(), ends=True, **k):
         d = k.get("d", .03) + .004
@@ -139,7 +144,7 @@ class Wall:
         if ends:
             for l, a, b in s.split(z0, z1):
                 for x, open_ in ((x0, x0 > .02 or s.f.ends[0] > 0), (x1, x1 < s.L - .02 or s.f.ends[1] > 0)):
-                    if open_: q = (x - .012, x) if x == x0 else (x, x + .012); block(l, k.get("edge", "bronze_dark"), *q, -d - .003, 0, a, b, .0015, "z", skip="b")
+                    if open_: q = (x - .012, x) if x == x0 else (x, x + .012); block(l, k.get("edge", "bronze_dark"), *q, -d - .003, 0, a, b, .0015, "z")
 
     def stone(s, x0, x1, z0=0.0, z1=None, courses=((1.95,), (2.52,), (1.42, 2.52), (2.2,)), up=((4.35,), (5.0,), (3.9, 5.35), (4.7,)), seed=1, lap=LAP, extra=(), mat="bld_stone_wall", t=.03, zone=2.9, corner=True, keep=(), **k):
         """large slabs; bed joints change from zone to zone, one course line runs through at CUT"""
@@ -152,6 +157,8 @@ class Wall:
 
     def panel(s, x0, x1, mat, z0=0.0, z1=None, w=1.2, rows=(), lap=LAP, extra=(), seed=1, nx=None, **k):
         for l, a, b in s.split(z0, z1): panels(l, x0, x1, a, b, mat, nx, w, [q for q in rows if a + .1 < q < b - .1], holes=[h for h in list(s.holes(lap)) + list(extra) if h[2] < b and h[3] > a and h[0] < x1 and h[1] > x0], seed=seed + (a > 1), **k)
+        for x, e in ((x0, x0 < .001 and s.f.ends[0] > 0), (x1 - CB - .001, x1 > s.L - .001 and s.f.ends[1] > 0)):               # outer corner: closed towards the bevel of the other face
+            if e: [block(l, mat, x + .0005, x + CB + .0005, -.006, 0, a, b, 0) for l, a, b in s.split(z0, z1)]
 
     def skirt(s, mat="skirting", h=.08, t=.012, x0=None, x1=None, y=0.0, lap=LAP - .002, skip=()):
         a = (0.0 - (t if s.f.ends[0] > 0 else 0)) if x0 is None else x0; b = (s.L + (t if s.f.ends[1] > 0 else 0)) if x1 is None else x1

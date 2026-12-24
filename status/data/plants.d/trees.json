@@ -1,0 +1,6 @@
+{
+ "ficus_a": {"name_en": "Weeping fig street tree, round crown", "name_he": "פיקוס השדרות, צמרת עגולה", "size": [8.7, 8.34, 8.48], "bbox": [[-3.899, -4.363, -0.23], [4.804, 3.978, 8.48]], "lods": [19888, 4548, 660], "glb": "assets/plants/ficus_a.glb", "materials": ["bark_grey", "leaf_ficus"]},
+ "olive_a": {"name_en": "Old olive tree", "name_he": "עץ זית עתיק", "size": [6.47, 6.56, 5.95], "bbox": [[-3.33, -3.524, -0.339], [3.145, 3.039, 5.954]], "lods": [19388, 4544, 652], "glb": "assets/plants/olive_a.glb", "materials": ["bark_olive", "leaf_olive"]},
+ "eucalyptus_b": {"name_en": "River red gum, forked", "name_he": "אקליפטוס המקור, מפוצל", "size": [12.55, 13.99, 15.55], "bbox": [[-5.898, -7.315, -0.259], [6.652, 6.678, 15.549]], "lods": [15602, 4540, 654], "glb": "assets/plants/eucalyptus_b.glb", "materials": ["bark_eucalyptus", "leaf_eucalyptus"]},
+ "washingtonia_a": {"name_en": "Mexican fan palm, tall", "name_he": "וושינגטוניה חסונה, גבוהה", "size": [3.25, 3.22, 12.46], "bbox": [[-2.05, -1.39, -0.2], [1.2, 1.832, 12.461]], "lods": [9684, 2066, 427], "glb": "assets/plants/washingtonia_a.glb", "materials": ["bark_palm", "leaf_palm_dead", "leaf_washingtonia", "palm_petiole"]}
+}

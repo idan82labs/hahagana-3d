@@ -39,8 +39,11 @@ export async function createScene(renderer, module, { grid, rows }) {
         if (performance.now() - t > ms) break;
       } stats.step = performance.now() - t;
     },
-    /** new top level; the uniforms point to it afterwards */
-    commit() { if (!S.commit()) { grow(8 * ROW); S.commit(); } const [first, n] = S.fresh(); upload(first, n); U.uRtPar.value.z = S.root(0); U.uRtPar.value.w = S.root(1); },
+    /** new top level; the uniforms point to it afterwards. room: item that shadow rays of lamps ask alone */
+    commit(room = -1) {
+      if (!S.commit()) { grow(8 * ROW); S.commit(); } const [first, n] = S.fresh(); upload(first, n); U.uRtPar.value.z = S.root(0); U.uRtPar.value.w = S.root(1); let at = 0;
+      if (room >= 0) for (let i = first, w = new Uint32Array(wasm.memory.buffer, S.cells_ptr(), (first + n) * 8); i < first + n && !at; i++) if (w[i * 8 + 7] === room && w[i * 8 + 6] >>> 20) at = 6 << 20 | i; U.uRtRoom.value.x = at; // instances end with their number, nodes with an address beyond the first row
+    },
     dispose() { gl.deleteTexture(tex); S.free(); },
   };
 }

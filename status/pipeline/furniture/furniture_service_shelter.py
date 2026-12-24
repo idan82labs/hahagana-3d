@@ -162,15 +162,16 @@ def fire_cabinet(a, w=.90, d=.25, h=.90, z0=.70, hang_sign=True):
     a.sweep(RED, pr if a.L < 2 else [(0, y0), (0, yb), (.020, yb), (.020, y0)], rect_path(x0, x1, z0, z1), closed=True, crease=30)
     a.box("panel_white", (0, y0 + .002, z0 + t), (w - 2 * t, .002, h - 2 * t), 0, skip="xXzZy")
     # contents
-    zr = z0 + .455; xr = w / 2 - .285; ym = y0 + .125; yn = ym + .075     # reel axis, nozzle in front of its lower edge
+    zr = z0 + .455; xr = w / 2 - .285; ym = y0 + .125; yn = ym + .075; zn = z0 + .170     # reel axis, nozzle in front of its lower edge
     hose_reel(a, xr, ym, zr); extinguisher(a, -w / 2 + .125, y0 + .115, z0 + .012)
     if a.L < 2:   # reel bracket, supply pipe, brass ball valve, nozzle
         a.box(BLK, (xr, y0 + .012, zr - .05), (.06, .020, .10), .002); a.cyl(BLK, (xr, y0 + .010, zr), .016, .060, 18, axis="y"); M = "gold_brushed"; xv, zv = x1 - .055, z0 + .815
         a.cyl(GRV, (xv, y0 + .085, zv + .012), .0135, .072, 18); a.cyl(M, (xv, y0 + .085, zv - .036), .0185, .050, 20, b=.002); a.cyl(M, (xv, y0 + .085, zv - .052), .0205, .017, 6, exact=True); a.cyl(M, (xv, y0 + .085, zv + .010), .0205, .015, 6, exact=True)
         a.cyl(STEEL, (xv, y0 + .100, zv - .012), .0065, .024, 12, axis="y"); a.box("door_red", (xv - .034, y0 + .126, zv - .018), (.090, .004, .014), .0015)
         a.tube("rubber_black", spline([(xv, y0 + .085, zv - .052), (xv, y0 + .085, zv - .11), (xv - .012, y0 + .07, zv - .20), (xr + .17, y0 + .045, zr + .02), (xr + .03, y0 + .040, zr)], 6 if a.L == 0 else 3), .0118, 12)
-        a.lathe("plastic_black", [(0, 0), (.009, 0), (.0105, .004), (.0105, .050), (.0145, .056), (.0145, .094), (.0125, .098), (0, .098)], 20, (xr - .095, yn, z0 + .105), "x", crease=40); a.cyl(M, (xr + .003, yn, z0 + .105), .0125, .024, 18, b=.0015, axis="x")
-        a.tube("rubber_black", spline([(xr + .025, yn, z0 + .105), (xr + .075, yn, z0 + .106), (xr + .147, yn - .013, z0 + .135), (xr + .185, yn - .035, z0 + .22), (xr + .216, yn - .060, zr - .02)], 6 if a.L == 0 else 3), .0118, 12); a.box(STEEL, (xr - .040, yn, z0 + .083), (.012, .040, .010), .001)
+        a.lathe("plastic_black", [(0, 0), (.009, 0), (.0105, .004), (.0105, .050), (.0145, .056), (.0145, .094), (.0125, .098), (0, .098)], 20, (xr - .095, yn, zn), "x", crease=40); a.cyl(M, (xr + .003, yn, zn), .0125, .024, 18, b=.0015, axis="x")
+        a.tube("rubber_black", spline([(xr + .025, yn, zn), (xr + .075, yn, zn + .001), (xr + .147, yn - .013, zn + .026), (xr + .185, yn - .035, zn + .095), (xr + .216, yn - .060, zr - .02)], 6 if a.L == 0 else 3), .0118, 12); a.box(STEEL, (xr - .040, (y0 + yn) / 2 + .010, zn - .0178), (.016, yn - y0 + .016, .003), .0008); a.box(STEEL, (xr - .040, yn + .0165, zn - .0178), (.016, .003, .016), .0008)     # shelf bracket of the nozzle
+        a.box(STEEL, (xr - .040, y0 + .0045, zn - .040), (.016, .003, .045), .0008)
     # door: pressed frame with glass, lettering on the lower rail
     g = .0025; dx0, dx1, dz0, dz1 = x0 + g, x1 - g, z0 + g, z1 - g; fr, br = .055, .125; yd0, yd1 = yb + .0025, y1; W0, W1, Z0, Z1 = dx0 + fr, dx1 - fr, dz0 + br, dz1 - fr
     a.extrude_y(RED, rrect(dx1 - dx0, dz1 - dz0, 0, c=(0, (dz0 + dz1) / 2)), yd1 - .0165, yd1, holes=[rrect(W1 - W0, Z1 - Z0, .016, a.seg(5, 2), c=((W0 + W1) / 2, (Z0 + Z1) / 2))], b=.0025, hole_b=.0025)
@@ -180,7 +181,7 @@ def fire_cabinet(a, w=.90, d=.25, h=.90, z0=.70, hang_sign=True):
     if a.L < 2:
         for z in (z0 + .13, z1 - .13): hinge(a, x0 - .003, yb + .004, z, .070, .0050, RED if a.L else STEEL, 2, False)
         with a.at(x1 - .031, y1, z0 + .52): a.cyl("chrome", (0, 0, 0), .0145, .0035, 26, b=.001, axis="y"); a.cyl("chrome", (0, .003, 0), .0085, .004, 18, b=.001, axis="y"); a.extrude_y(BLK, [(-.0045, -.0026), (.0045, -.0026), (0, .0052)], .0068, .0074) if a.L == 0 else None; a.extrude_y(STEEL, rrect(.022, .072, .006, a.seg(4, 2), c=(0, -.072)), 0, .012, b=.003)
-        with a.at(0, y1 + .0008, z0 + g + br / 2): text(a, "label_white", "כיבוי אש", .046, -.005, -.018, 0, lod=1); text(a, "label_white", "FIRE HOSE", .020, .235, -.005, 0); [flat(a, "label_white", f, 0, (), -.335, -.038, .076, lod=1) for f in flame()]
+        with a.at(0, y1 + .0008, z0 + g + br / 2): text(a, "label_white", "כיבוי אש", .046, -.005, -.018, 0, lod=1); text(a, "label_white", "FIRE HOSE", .020, .235, -.005, 0); flat(a, "label_white", (fl := flame(5 if a.L == 0 else 2))[0], 0, fl[1], -.335, -.038, .076, lod=1)
     if hang_sign:   # flag sign on the wall above
         zs = z1 + .055
         with a.at(0, y0, zs + .10): hose_sign(a)

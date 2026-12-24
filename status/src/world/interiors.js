@@ -2,16 +2,17 @@
 //   ctx.interiors = { setLayout(officeId, layout), setPalette(officeId, palette), stats(officeId), layoutOf(officeId), proxies(level), lit(officeId) }
 //   event 'layout-changed' { office, level, layout } when the new furniture is standing
 // Files (a missing one is reported once, its offices stay bare):
-//   data/layouts/<plan>.json      CONTRACT 3.3. Office ids with or without leading zero; L07-L10 use the entries of L06. `doors` without a door among `items` are placed as catalogue doors by kind
+//   data/layouts/<plan>.json      CONTRACT 3.3. Office ids with or without leading zero; L07-L10 use the entries of L06. `extras` = more `items` (plants, monitors, rugs …); those that stand in a door are left out (`blocked`). `doors` without a door among `items` are placed as catalogue doors by kind
 //                                 (single, wc, glass, double, sliding, shelter), hinge and open_to decide the hand; every door can be opened (lib/doors.js)
 //   assets/geo/fitout_<plan>.glb  partitions, level-local, one node per office and layout: `<office id>/<layout>` or `<office id>/<layout>/<part>`, e.g. `L02-04/open/glass`.
 //                                 _OFFICE is optional (taken from the node name), tops of the walls closed: they are seen from above when the floor is cut open
 //                                 Without this file the partitions are drawn from the wall lists of the layouts (lib/walls.js).
 // Partitions of all offices and layouts of a plan share one vertex buffer; every floor has its own index buffer made of the chosen pieces: one draw call per floor, instant changes.
+// Frames and skirting (lib/parts.js, isFine) are meshes of their own that are only drawn from nearby.
 import * as THREE from 'three';
-import { layoutsOf, resolve, parseNode, parseId, groupItems, doorItems, summary, gather, LAYOUTS } from './lib/fitout.js';
+import { layoutsOf, resolve, parseNode, parseId, groupItems, doorItems, doorZones, inTheWay, summary, gather, LAYOUTS } from './lib/fitout.js';
 import { lampOf } from './lib/lamps.js';
-import { nodesOf, bundle, shareGeometry, indexCount } from './lib/parts.js';
+import { nodesOf, bundle, shareGeometry, indexCount, isFine } from './lib/parts.js';
 import { toSegments, officeShift, deepLimit } from './lib/levels.js';
 import { wallScene } from './lib/walls.js';
 
@@ -32,31 +33,40 @@ export async function create(ctx) {
   /** GLB -> { prepared, kinds: Map(kind -> { index, ranges: Map('no|layout' -> [start, count]), largest }) } */
   function* partitions(scene, plan) {
     const nodes = nodesOf(scene).map(n => ({ ...n, key: parseNode(n.name) })), known = nodes.filter(n => n.key && n.rt !== 'proxy'); if (!known.length) { ctx.report(`fitout_${plan}.glb`, 'no node name of the form <office>/<layout>'); return null; } yield;
-    known.sort((a, b) => a.key.no.localeCompare(b.key.no, 'en', { numeric: true }) || LAYOUTS.indexOf(a.key.layout) - LAYOUTS.indexOf(b.key.layout)); const defsM = materials.table.defs, kindOf = p => { const n = p.material?.name; return materials.isGlass(n) ? 'glass' : materials.isLeaf(defsM[n]) ? 'leaf' : 'solid'; };
-    const kinds = new Map(), untagged = []; for (const n of known) for (const p of n.prims) { const k = kindOf(p), q = kinds.get(k) || kinds.set(k, { ranges: new Map(), end: 0, verts: 0 }).get(k), id = `${n.key.no}|${n.key.layout}`, c = indexCount(p), r = q.ranges.get(id), nv = p.geometry.attributes.position.count; if (r) r[1] += c; else q.ranges.set(id, [q.end, c]); if (!p.geometry.attributes._office) untagged.push({ k, from: q.verts, n: nv, no: n.key.no }); q.end += c; q.verts += nv; }
-    const prepared = materials.prepare(bundle(`${plan}/fitout`, known.flatMap(n => n.prims)), { level: plan }); yield;
-    for (const m of [...prepared.meshes, ...prepared.glass]) { const k = m.name.endsWith('#glass') ? 'glass' : m.name.endsWith('#leaf') ? 'leaf' : 'solid', q = kinds.get(k); if (!q) continue; m.userData.kind = k; q.index = m.geometry.index.array; // vertices without office number get it from the node name
-      for (const u of untagged) if (u.k === k) { const o = byLevel.get(plan)?.find(r => r.no === u.no)?.index || 0, ids = m.geometry.attributes.aOffice.data.array; for (let i = u.from; i < u.from + u.n; i++) ids[i * 2 + 1] = (ids[i * 2 + 1] & 32768) | o; } }
+    known.sort((a, b) => a.key.no.localeCompare(b.key.no, 'en', { numeric: true }) || LAYOUTS.indexOf(a.key.layout) - LAYOUTS.indexOf(b.key.layout)); const defsM = materials.table.defs, kindOf = (p, part) => { const n = p.material?.name; return materials.isGlass(n) ? 'glass' : materials.isLeaf(defsM[n]) ? 'leaf' : isFine('fitout', part, n) ? 'fine' : 'solid'; };
+    const kinds = new Map(), untagged = []; const lists = [[], []]; for (const n of known) for (const p of n.prims) { const k = kindOf(p, n.part); lists[+(k === 'fine')].push(p); const q = kinds.get(k) || kinds.set(k, { ranges: new Map(), end: 0, verts: 0 }).get(k), id = `${n.key.no}|${n.key.layout}`, c = indexCount(p), r = q.ranges.get(id), nv = p.geometry.attributes.position.count; if (r) r[1] += c; else q.ranges.set(id, [q.end, c]); if (!p.geometry.attributes._office) untagged.push({ k, from: q.verts, n: nv, no: n.key.no }); q.end += c; q.verts += nv; }
+    const prepared = []; for (const [f, prims] of lists.entries()) if (prims.length) { const r = materials.prepare(bundle(`${plan}/fitout${f ? '~fine' : ''}`, prims), { level: plan }); yield; prepared.push(r); // frames and skirting apart: only drawn from nearby
+      for (const m of [...r.meshes, ...r.glass]) { const k = kindOfMesh(m), q = kinds.get(k); if (!q) continue; q.index = m.geometry.index.array; // vertices without office number get it from the node name
+        for (const u of untagged) if (u.k === k) { const o = byLevel.get(plan)?.find(r => r.no === u.no)?.index || 0, ids = m.geometry.attributes.aOffice.data.array; for (let i = u.from; i < u.from + u.n; i++) ids[i * 2 + 1] = (ids[i * 2 + 1] & 32768) | o; } } }
     return { prepared, kinds, used: false };
   }
 
   // ================================================================ floors
   const floors = new Map(); // level id -> { id, rooms, fit, meshes: [{ mesh, kind }], dirty, edge }
   async function openFloor(id) {
-    const list = byLevel.get(id); if (!list?.length || floors.has(id)) return; const F = { id, rooms: list, meshes: [], fit: null, dirty: false, edge: null }; floors.set(id, F); const plan = list[0].plan, f = await planFiles(plan), outline = B?.outline?.(id); F.edge = outline?.map((a, i) => [a, outline[(i + 1) % outline.length]]) || null;
+    const list = byLevel.get(id); if (!list?.length || floors.has(id)) return; const F = { id, rooms: list, meshes: [], fit: null, dirty: false, edge: null, zones: [] }; floors.set(id, F); const plan = list[0].plan, f = await planFiles(plan), outline = B?.outline?.(id), drawn = await assets.jsonOpt(`data/plan/${plan}.json`); F.zones = doorZones([...(drawn?.doors || []), ...(drawn?.facade || []).flatMap(q => q.doors || [])]); F.edge = outline?.map((a, i) => [a, outline[(i + 1) % outline.length]]) || null;
     for (const r of list) r.file = layoutsOf(f.lay, r.o, plan);
-    if (f.fit) await work(`partitions ${id}`, 2.6, () => { const own = !f.fit.used; f.fit.used = true; const p = own && id === plan ? f.fit.prepared : f.fit.prepared.place({ level: id, office: officeShift(offices, plan, id) }); F.fit = f.fit; for (const m of [...p.meshes, ...p.glass]) { const k = m.userData.kind || (m.name.endsWith('#glass') ? 'glass' : m.name.endsWith('#leaf') ? 'leaf' : 'solid'), q = f.fit.kinds.get(k); if (!q) continue; const g = shareGeometry(m.geometry); g.setIndex(new THREE.BufferAttribute(new q.index.constructor(roomSize(q, list)), 1).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0); m.geometry = g; F.meshes.push({ mesh: m, kind: k }); } B?.levelGroup(id)?.add(p.object); pipeline?.collect?.(); F.dirty = true; });
+    for (const r of list) r.bare = !r.file; lampSig = ''; // no layout: the lamps of the empty floor stay on
+    if (f.fit) await work(`partitions ${id}`, 2.6, () => {
+      const own = !f.fit.used && id === plan, office = officeShift(offices, plan, id); f.fit.used = true; F.fit = f.fit;
+      for (const r of f.fit.prepared) { const p = own ? r : r.place({ level: id, office }); for (const m of [...p.meshes, ...p.glass]) { const kind = kindOfMesh(m), q = f.fit.kinds.get(kind); if (!q) continue; if (kind === 'fine') m.userData.shadowMaterial = null; const g = shareGeometry(m.geometry); g.setIndex(new THREE.BufferAttribute(new q.index.constructor(roomSize(q, list)), 1).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0); m.geometry = g; F.meshes.push({ mesh: m, kind }); } B?.levelGroup(id)?.add(p.object); }
+      pipeline?.collect?.(); F.dirty = true; });
     await Promise.all(list.map(r => work(`office ${r.id}`, 3 + r.i * .01, () => apply(r, true))));
   }
+  const kindOfMesh = m => (m.name.includes('~fine') ? 'fine' : m.name.endsWith('#glass') ? 'glass' : m.name.endsWith('#leaf') ? 'leaf' : 'solid'), seen = (F, kind) => kind !== 'fine' || !B?.isClose || B.isClose(F.id);
   const roomSize = (q, list) => list.reduce((s, r) => s + Math.max(0, ...LAYOUTS.map(l => q.ranges.get(`${r.no}|${l}`)?.[1] || 0)), 0);
   function rebuildPartitions(F) {
-    F.dirty = false; for (const { mesh, kind } of F.meshes) { const q = F.fit.kinds.get(kind), g = mesh.geometry, n = gather(q.index, F.rooms.map(r => q.ranges.get(`${r.no}|${r.layout}`)), g.index.array); g.index.needsUpdate = true; g.setDrawRange(0, n); mesh.visible = n > 0; } pipeline?.invalidateShadows?.();
+    F.dirty = false; for (const { mesh, kind } of F.meshes) { const q = F.fit.kinds.get(kind), g = mesh.geometry, n = gather(q.index, F.rooms.map(r => q.ranges.get(`${r.no}|${r.layout}`)), g.index.array); g.index.needsUpdate = true; g.setDrawRange(0, n); mesh.visible = n > 0 && seen(F, kind); } pipeline?.invalidateShadows?.();
   }
 
   // ================================================================ one office
   const state = r => B?.floorState?.(r.level) || { visible: true, open: false }, shows = (r, s) => !(s.high && state(r).open) && (!s.deep || state(r).open || !!B?.isNear?.(r.level));
+  /** small things beside the furniture of the drawing; whatever would stand in a door is left out */
+  const free = new WeakMap(), blocked = new Set(), extrasOf = (r, l, layout) => {
+    if (!l.extras?.length) return []; if (!free.has(l)) { const zones = [...(floors.get(r.level)?.zones || []), ...doorZones(l.doors)]; free.set(l, l.extras.filter(it => { const bad = inTheWay(it, zones, catalogue[it?.id]); if (bad) blocked.add(`${r.plan}-${r.no}/${layout} ${it.id} ${it.p.map(v => v.toFixed(2))}`); return !bad; })); } return free.get(l);
+  };
   const makeSets = (r, layout, visible) => { // doors one by one: they can be opened (lib/doors.js)
-    const l = r.file?.[layout]; if (!l) return []; const edge = floors.get(r.level)?.edge, all = [...(l.items || []), ...doorItems(l, catalogue)], isDoor = it => /(^|\/|_)door_/.test(it?.id || ''), add = (items, s) => ({ high: s.high, deep: s.deep, handle: instancer.add({ asset: null, items, office: r.index, level: r.level, cast: s.cast, visible: visible && shows(r, s) }) });
+    const l = r.file?.[layout]; if (!l) return []; const edge = floors.get(r.level)?.edge, all = [...(l.items || []), ...extrasOf(r, l, layout), ...doorItems(l, catalogue)], isDoor = it => /(^|\/|_)door_/.test(it?.id || ''), add = (items, s) => ({ high: s.high, deep: s.deep, handle: instancer.add({ asset: null, items, office: r.index, level: r.level, cast: s.cast, visible: visible && shows(r, s) }) });
     const doors = all.filter(isDoor).map(it => { B?.doors?.note(it.id); return { ...add([it], { high: false, deep: false, cast: true }), item: it }; }); return [...groupItems(all.filter(it => !isDoor(it)), catalogue, edge ? (x, y) => toSegments(edge, x, y) > DEEP : undefined).map(s => add(s.items, s)), ...doors];
   };
   const settle = (r, sets) => { for (const s of sets) if (s.item) s.door = B?.doors?.register(r.level, s.item, s.handle, r.index); }, drop = sets => { for (const s of sets) { if (s.door) B.doors.forget(s.door); s.handle.remove(); } }, show = (r, s) => s.handle.setVisible(shows(r, s) && !s.door?.shown, { light: true });
@@ -79,14 +89,14 @@ export async function create(ctx) {
   let hover = null, lampSig = ''; const looking = () => { const l = store.get('cutaway') || store.get('level'); return l; };
   function lampTargets() {
     const time = store.get('time'), lights = store.get('lights'), level = looking(), office = store.get('office'), inside = ctx.nav?.place, sig = [Math.round(time * 20), lights, level, office, inside?.office, B?.officesSeen?.size, rooms.size].join(); if (sig === lampSig) return; lampSig = sig;
-    for (const r of rooms.values()) r.target = lampOf({ level: r.i, no: +r.no || r.index, time, lights, held: r.level === level || r.id === office || r.id === inside?.office });
+    for (const r of rooms.values()) r.target = lampOf({ level: r.i, no: +r.no || r.index, time, lights, held: r.bare || r.level === level || r.id === office || r.id === inside?.office });
     if (!rooms.size) for (const [k, l] of B?.officesSeen || []) { const r = loose.get(k) || loose.set(k, { index: k, i: at[l], lamp: null }).get(k); r.target = lampOf({ level: at[l], no: k, time, lights, held: l === level }); }
   }
   function stepLamps(dt) { for (const m of [rooms, loose]) for (const r of m.values()) if (r.target !== undefined && r.lamp !== r.target) { r.lamp = r.lamp === null || ctx.deterministic || Math.abs(r.target - r.lamp) < .02 ? r.target : r.lamp + (r.target - r.lamp) * (1 - Math.exp(-dt * 7)); materials.setOffice(r.index, { lamp: r.lamp }); } }
   function applyFlags() { const sel = store.get('office'), calm = !['orbit', undefined].includes(store.get('mode')); for (const r of rooms.values()) { const f = calm ? 0 : (r.id === sel ? 4 : 0) | (r.id === hover ? 1 : 0); if (f !== r.flags) { r.flags = f; materials.setOffice(r.index, { flags: f }); } } }
   events.addEventListener('hover', e => { const d = e.detail || {}, id = d.office && (d.source === 'ui' || B?.floorState?.(d.level)?.open) ? roomOf(d.office)?.id : null; if (id !== hover) { hover = id || null; applyFlags(); } });
   store.on('office', applyFlags); store.on('mode', applyFlags); applyFlags();
-  B?.watch?.(f => { const F = floors.get(f.id); if (F) for (const r of F.rooms) for (const s of r.sets) show(r, s); });
+  B?.watch?.(f => { const F = floors.get(f.id); if (!F) return; for (const r of F.rooms) for (const s of r.sets) show(r, s); for (const { mesh, kind } of F.meshes) if (kind === 'fine') mesh.visible = mesh.geometry.drawRange.count > 0 && seen(F, kind); });
 
   // ================================================================ loading: after the shells; near floors of the overview first
   const complete = Promise.resolve(B?.shellsReady).then(() => Promise.all([...byLevel.keys()].map(openFloor))).then(() => { if (missing.size) ctx.report('interiors: files not there yet', [...missing].join(' ')); });
@@ -97,6 +107,6 @@ export async function create(ctx) {
   return {
     update, complete, rooms, floors, setLayout: (id, l) => setIn('layouts', id, l), setPalette: (id, p) => setIn('palettes', id, p), layoutOf: id => roomOf(id)?.layout || null, lit: id => (roomOf(id)?.lamp || 0) > .05,
     stats(id) { const r = roomOf(id); return r && { office: r.id, layout: r.layout, palette: r.palette, layouts: LAYOUTS.filter(l => l === 'shell' || r.file?.[l]), area: r.o.area, ...summary(r.file?.[r.layout], catalogue) }; },
-    /** partitions of a floor as they stand now (their draw range is current) */ proxies: id => floors.get(id)?.meshes.map(m => m.mesh) || [], get missing() { return [...missing]; },
+    /** partitions of a floor as they stand now (their draw range is current) */ proxies: id => floors.get(id)?.meshes.filter(m => m.kind !== 'fine').map(m => m.mesh) || [], get missing() { return [...missing]; }, /** extras left out because they stand in a door */ get blocked() { return [...blocked]; },
   };
 }

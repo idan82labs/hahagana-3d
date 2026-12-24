@@ -103,8 +103,8 @@ export class RtBuilder {
         wasm.__wbg_rtbuilder_free(ptr, 0);
     }
     /**
-     * Attributes per vertex, empty = absent. `matrix`: 16 numbers as in three.js, or empty. `material`: row if `mat` is empty. Returns the number of the
-     * first triangle.
+     * Attributes per vertex, empty = absent. `matrix`: 16 numbers as in three.js, or empty. `material`: row if `mat` is empty. Rows + 32768: `uv` is the
+     * place in the lightmap. Returns the number of the first triangle.
      * @param {Float32Array} p
      * @param {Uint32Array} tri
      * @param {Uint16Array} mat
@@ -134,7 +134,7 @@ export class RtBuilder {
         return ret >>> 0;
     }
     /**
-     * Per material row: 1 two-sided, 2 foliage, 4 lets shadow rays pass, 8 uv is 0..1, 128 leave out
+     * Per material row: 1 two-sided, 2 foliage, 4 glass, 8 uv is 0..1, 32 lamp (shadow rays pass through 4 and 32), 128 leave out
      * @param {Uint8Array} flags
      */
     constructor(flags) {
@@ -431,7 +431,7 @@ export class RtScene {
         return ret >>> 0;
     }
     /**
-     * Is something other than glass in the way?
+     * Is something other than glass or a lamp in the way?
      * @param {number} ox
      * @param {number} oy
      * @param {number} oz

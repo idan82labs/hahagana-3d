@@ -8,7 +8,8 @@ from atlas import ATL, SETS, lay
 from treekit import CE
 
 _atl = {}
-BARK = {"bark_brown": "#6f5c46", "bark_grey": "#8f887b", "bark_palm": "#8a775d", "bark_eucalyptus": "#c9bda6", "wood_stake": "#b59a6e"}
+BARK = {"bark_brown": "#6f5c46", "bark_grey": "#8f887b", "bark_palm": "#8a775d", "bark_eucalyptus": "#c9bda6", "wood_stake": "#b59a6e", "rubber_black": "#1c1c1c", "palm_petiole": "#8f9350"}
+ALIAS = {"bark_olive": ("bark_brown", "#c9c4bb"), "bark_pine": ("bark_brown", "#f5d2ba"), "bark_cypress": ("bark_brown", "#fff6ea")}                  # materials that tint another set
 TR = {}
 
 
@@ -37,7 +38,7 @@ def camera(eye, look, fov, W, H):
     return proj, eye
 
 
-def shade(scene, cam, look, fov=40, W=900, H=900, sun=(.45, -.62, .64), mode="", ss=2, kind="near", sky=1.0, power=3.4, shadow=2048, bg=True, barktex=None):
+def shade(scene, cam, look, fov=40, W=900, H=900, sun=(.45, -.62, .64), mode="", ss=2, kind="near", sky=1.0, power=3.4, shadow=2048, bg=True, barktex=None, raw=False):
     A, F, fl, mi, mats = scene; at = atlas(kind); proj, eye = camera(cam, look, fov, W * ss, H * ss); S, dep = proj(A[:, :3]); ok = (dep[F] > .06).all(1); F, fl, mi = F[ok], fl[ok], mi[ok]; I, B, Z = zraster(W * ss, H * ss, S, F, A[:, 6:8], at["alpha"], fl); hit = I >= 0; t = I[hit]; b = B[hit]; f = F[t]; w = 1 / dep[f]; b = np.column_stack([1 - b.sum(1), b]) * w; b = (b / b.sum(1, keepdims=True)).astype(np.float32)
     A32 = A.astype(np.float32); a = A32[f[:, 0]] * b[:, :1] + A32[f[:, 1]] * b[:, 1:2] + A32[f[:, 2]] * b[:, 2:]; P = a[:, :3]; N = unit(a[:, 3:6]); G = np.cross(A[f[:, 1], :3] - A[f[:, 0], :3], A[f[:, 2], :3] - A[f[:, 0], :3]); V = unit(eye - P); back = (G * V).sum(1) < 0; N = np.where(back[:, None], -N, N); leaf = fl[t]; alb = np.ones((len(t), 3)); tr = np.zeros(len(t)); ro = np.full(len(t), .9); aoT = np.ones(len(t))
     H_, W_ = at["alpha"].shape; x = np.clip((a[:, 6] * W_).astype(int), 0, W_ - 1); y = np.clip(((1 - a[:, 7]) * H_).astype(int), 0, H_ - 1); q = leaf; T = srgb2lin(at["albedo"][y[q], x[q], :3] / 255.); alb[q] = T; m = at["arh"][y[q], x[q]] / 255.; aoT[q] = m[:, 0]; ro[q] = m[:, 1]; tr[q] = m[:, 2]
@@ -58,6 +59,7 @@ def shade(scene, cam, look, fov=40, W=900, H=900, sun=(.45, -.62, .64), mode="",
         if mode == "clay": alb = np.full_like(alb, .5); tr = tr * 0
         nl = (N * L).sum(1); up = N[:, 2:] * .5 + .5; amb = (np.array([.42, .56, .82]) * up + np.array([.24, .21, .17]) * (1 - up)) * sky * ao[:, None]; R = 2 * nl[:, None] * N - L; h = unit(L + V); sp = np.maximum(0, (N * h).sum(1)) ** (2 / np.maximum(ro, .2) ** 4) * (.08 * .16 / np.maximum(ro, .25) ** 4) * np.maximum(nl, 0)
         c = alb * amb + (alb / np.pi * np.maximum(nl, 0)[:, None] + sp[:, None]) * sh[:, None] * power * np.array([1, .93, .82]) + (tr * np.maximum(0, -nl) * sh)[:, None] * power / np.pi * alb ** .72 * np.array([1.05, 1.1, .55]) * .85 + tr[:, None] * .22 * amb[..., ::1] * alb ** .72 * np.array([1.05, 1.1, .55])
+    if raw: g = np.zeros((H * ss, W * ss, 4), np.float32); g[hit] = np.column_stack([c, np.ones(len(c))]); return cv2.resize(g, (W, H), interpolation=cv2.INTER_AREA)
     o = np.zeros((H * ss, W * ss, 3), np.float32); yy = np.linspace(0, 1, H * ss)[:, None, None]; o[:] = (np.array([.30, .47, .78]) * (1 - yy) + np.array([.74, .83, .92]) * yy) if not mode or mode == "clay" else .25; o[hit] = c; o = cv2.resize(o, (W, H), interpolation=cv2.INTER_AREA)
     if not mode or mode == "clay": o = o * 1.25; o = o * (2.51 * o + .03) / (o * (2.43 * o + .59) + .14)
     return (np.clip(lin2srgb(o), 0, 1) * 255 + .5).astype(np.uint8)[..., ::-1]
@@ -73,11 +75,27 @@ def merged(*parts):
 def barks():
     o = {}
     for f in (CACHE / "bark").glob("*.npz"): z = np.load(f); o[f.stem] = dict(rgb=z["rgb"].astype(np.float32), n=z["n"].astype(np.float32), ao=z["ao"].astype(np.float32), tile=float(z["tile"]))
+    for k, (b, c) in ALIAS.items(): o[k] = o[b] | {"rgb": (o[b]["rgb"] * hexlin(c)).astype(np.float32)}
     return o
 
 
-def views(meshes, size, shots=None, W=640, H=820, mode="", kind="near", **k):
+def weigh(meshes, h, d, px=72, az=(20, 140, 260), sun=(.45, -.62, .64)):
+    """how a tree looks from afar: mean light of its covered part (linear rgb) and covered area (m2), over four sides"""
+    sc = flat(meshes); r = max(h * .62, d * .72); D = r / math.tan(math.radians(6)); t = np.zeros(4)
+    for a in az: a = math.radians(a); g = shade(sc, (D * math.cos(a), D * math.sin(a), h * .5 + D * .08), (0, 0, h * .5), 12, px, px, sun, ss=4, shadow=256, raw=True); t += g.sum((0, 1))
+    return t[:3] / t[3], t[3] / len(az) * (2 * r / px) ** 2
+
+
+def views(meshes, size, shots=None, W=640, H=820, mode="", kind="near", pick="0123", **k):
     """default: front, side, close-up, from above"""
     g = ground(); sc = merged(flat(meshes, kind), (g[0], g[1], np.zeros(len(g[1]), bool), np.zeros(len(g[1]), int), ["ground"])); h, d = size; bt = barks(); r = max(h * .62, d * .72); D = r / math.tan(math.radians(17)); o = []
-    for s in shots or [((D * .77, -D * .64, h * .25 + 1), (0, 0, h * .47), 34), ((-D * .5, -D * .87, h * .25 + 1), (0, 0, h * .47), 34), ((max(d * .9, 2.8), -max(d * .75, 2.2), 1.6), (0, 0, h * .42), 60), ((D * .55, D * .5, h * 1.5), (0, 0, h * .5), 36)]: o.append(shade(sc, *s, W=W, H=H, mode=mode, kind=kind, barktex=bt, **k))
+    for s in shots or [q for i, q in enumerate([((D * .77, -D * .64, h * .25 + 1), (0, 0, h * .47), 34), ((-D * .5, -D * .87, h * .25 + 1), (0, 0, h * .47), 34), ((max(d * .9, 2.8), -max(d * .75, 2.2), 1.6), (0, 0, h * .42), 60), ((D * .55, D * .5, h * 1.5), (0, 0, h * .5), 36)]) if str(i) in pick]: o.append(shade(sc, *s, W=W, H=H, mode=mode, kind=kind, barktex=bt, **k))
     return np.concatenate(o, 1)
+
+
+def sheet(T, name, H=520):
+    """review picture of one tree: front, side, under the crown, trunk at 1.5 m; below LOD0..2 at the size where they change"""
+    h, d = T["size"]; g = ground(); G = (g[0], g[1], np.zeros(len(g[1]), bool), np.zeros(len(g[1]), int), ["ground"]); bt = barks(); S = [merged(flat(l), G) for l in T["lods"]]; r = max(h * .60, d * .66); D = r / math.tan(math.radians(17)); u = np.array([.77, -.64]); W = int(H * .78); e = d / 2 + 1.5
+    a = [shade(S[0], (D * .77, -D * .64, h * .25 + 1), (0, 0, h * .48), 34, W, H, barktex=bt), shade(S[0], (-D * .5, -D * .87, h * .25 + 1), (0, 0, h * .48), 34, W, H, barktex=bt), shade(S[0], (*(u * e), 1.65), (*(u * d * .15), max(1.75, h * .36)), 58, W, H, barktex=bt), shade(S[0], (*(np.array([-.35, -.94]) * 1.7), 1.5), (0, 0, .75), 50, W, H, barktex=bt)]; b = []
+    for i, px in ((0, 230), (1, 230), (1, 60), (2, 60)): q = shade(S[i], (D * 4 * .77, -D * 4 * .64, h * .25 + 6), (0, 0, h * .48), 2 * math.degrees(math.atan(math.tan(math.radians(17)) / 4)), int(px * .78), px, barktex=bt); b.append(cv2.resize(q, (W, 230 * W // 180), interpolation=cv2.INTER_NEAREST if px < 100 else cv2.INTER_CUBIC)[: 230 * W // 180])
+    P = np.concatenate([np.concatenate(a, 1), np.concatenate(b, 1)]); cv2.putText(P, f"{name}  {[sum(m.tris for m in l.values()) for l in T['lods']]}  {T.get('match')}", (8, 18), cv2.FONT_HERSHEY_SIMPLEX, .42, (20, 20, 20), 1, cv2.LINE_AA); return P

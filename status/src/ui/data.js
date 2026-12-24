@@ -95,5 +95,5 @@ export function summary(o, fit) {
   const A = P => Math.abs(P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2; let rooms = 0, inner = 0;
   for (const z of fit.zones || []) { if (/^(private|meeting|clinic)$/.test(z.kind)) rooms++; const a = z.poly?.length > 2 ? A(z.poly) : 0; if (z.kind !== 'open') inner += a; zones[z.kind] = (zones[z.kind] || 0) + a; }
   if (!fit.zones?.length) rooms = (fit.doors || []).length; const total = o.poly ? A(o.poly) : o.area || 0; if (zones.open) zones.open = Math.min(zones.open, Math.max(0, total - inner));
-  return { desks, seats, treat, rooms, zones, total, density: desks ? (o.area || total) / desks : null, empty: !(fit.items || []).length };
+  return { desks, seats, treat, rooms, zones, total, density: desks > 2 ? (o.area || total) / desks : null, empty: !(fit.items || []).length };
 }

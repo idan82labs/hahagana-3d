@@ -1,0 +1,1009 @@
+{
+"_doc": "Buildings of the far view as seen in the drone panorama of floor 10: key = OpenStreetMap way, bearing = left and right edge (degrees), top = elevation of the roof edge (degrees), both from landmark_camera of objects.json; levels counted; crown = [share of the roof, height] of the roof-top storey.",
+"w546652492": {
+"bearing": [
+248.27,
+250.1
+],
+"top": 9.46,
+"levels": 24,
+"style": "tower",
+"colour": "#d3cfc4",
+"crown": [
+0.45,
+3.5
+]
+},
+"w546652493": {
+"bearing": [
+247.85,
+248.75
+],
+"top": 9.34,
+"levels": 24,
+"style": "tower",
+"colour": "#cbc8be"
+},
+"w546652494": {
+"bearing": [
+249.5,
+250.9
+],
+"top": 8.91,
+"levels": 24,
+"style": "tower",
+"colour": "#cfcbc1"
+},
+"w546652495": {
+"bearing": [
+252.15,
+253.75
+],
+"top": 8.97,
+"levels": 24,
+"style": "tower",
+"colour": "#d6d2c7",
+"crown": [
+0.3,
+2.5
+]
+},
+"w546652496": {
+"bearing": [
+255.04,
+256.5
+],
+"top": 9.02,
+"levels": 24,
+"style": "tower_new",
+"colour": "#a9adb0"
+},
+"w546652497": {
+"bearing": [
+257.08,
+258.6
+],
+"top": 8.84,
+"levels": 24,
+"style": "tower_new",
+"colour": "#9aa3aa"
+},
+"w491972527": {
+"bearing": [
+254.65,
+256.38
+],
+"top": 8.08,
+"levels": 9,
+"style": "tower",
+"colour": "#ddd3bd"
+},
+"w491972528": {
+"bearing": [
+256.57,
+258.46
+],
+"top": 8.11,
+"levels": 9,
+"style": "tower",
+"colour": "#e2dac6"
+},
+"w1444863857": {
+"bearing": [
+257.8,
+259.48
+],
+"top": 9.09,
+"levels": 16,
+"style": "tower",
+"colour": "#e6e3da",
+"crown": [
+0.35,
+5
+]
+},
+"w91057495": {
+"bearing": [
+259.46,
+260.02
+],
+"top": 9.4,
+"levels": 30,
+"style": "tower_new",
+"colour": "#8fa6b8",
+"crown": [
+0.2,
+14
+]
+},
+"w546654310": {
+"bearing": [
+260.47,
+261.89
+],
+"top": 8.55,
+"levels": 10,
+"style": "tower",
+"colour": "#d9cdb3"
+},
+"w546654309": {
+"bearing": [
+262.32,
+263.42
+],
+"top": 8.62,
+"levels": 10,
+"style": "tower",
+"colour": "#d6cab1"
+},
+"w546654308": {
+"bearing": [
+263.85,
+265.2
+],
+"top": 8.62,
+"levels": 10,
+"style": "tower",
+"colour": "#d9cfb8"
+},
+"w491972572": {
+"bearing": [
+265.24,
+266.44
+],
+"top": 8.64,
+"levels": 18,
+"style": "tower",
+"colour": "#d6cbb4"
+},
+"w546653336": {
+"bearing": [
+272.5,
+273.22
+],
+"top": 7.78,
+"levels": 18,
+"style": "tower",
+"colour": "#c9ccca"
+},
+"w491603592": {
+"bearing": [
+273.25,
+274.05
+],
+"top": 7.87,
+"levels": 20,
+"style": "tower",
+"colour": "#e6dfcc"
+},
+"w546653339": {
+"bearing": [
+273.7,
+274.36
+],
+"top": 7.1,
+"levels": 14,
+"style": "tower",
+"colour": "#c4c9ca"
+},
+"w491603593": {
+"bearing": [
+274.36,
+275.02
+],
+"top": 7.67,
+"levels": 18,
+"style": "tower",
+"colour": "#e6dfcc"
+},
+"w231765354": {
+"bearing": [
+218.66,
+222.8
+],
+"top": 4.55,
+"levels": 16,
+"style": "tower",
+"colour": "#e2ddd0",
+"crown": [
+0.62,
+4.4
+],
+"crown_roof": "pavilion"
+},
+"w231765355": {
+"bearing": [
+222.84,
+226.32
+],
+"top": 4.5,
+"levels": 16,
+"style": "tower",
+"colour": "#e2ddd0",
+"crown": [
+0.62,
+4.4
+],
+"crown_roof": "pavilion"
+},
+"w231765352": {
+"bearing": [
+226.35,
+227.75
+],
+"top": 3.36,
+"levels": 8,
+"style": "slab",
+"colour": "#dcd5c4"
+},
+"w242635126": {
+"bearing": [
+237.95,
+239.59
+],
+"top": 5.85,
+"levels": 17,
+"style": "tower_new",
+"colour": "#bfc3c2"
+},
+"w242635127": {
+"bearing": [
+239.6,
+241.66
+],
+"top": 6.74,
+"levels": 19,
+"style": "tower_new",
+"colour": "#bcc1c1"
+},
+"w242635128": {
+"bearing": [
+242.46,
+244.82
+],
+"top": 7.11,
+"levels": 19,
+"style": "tower_new",
+"colour": "#c2c6c5"
+},
+"w242601913": {
+"bearing": [
+204.55,
+208.1
+],
+"top": 0.7,
+"levels": 5,
+"style": "slab",
+"colour": "#dfdacb"
+},
+"w242601921": {
+"bearing": [
+208.87,
+212.54
+],
+"top": 0.85,
+"levels": 5,
+"style": "slab",
+"colour": "#e0dac9"
+},
+"w224391742": {
+"bearing": [
+206.8,
+211.2
+],
+"top": 1.45,
+"levels": 4,
+"style": "slab",
+"colour": "#e3d8b9",
+"roof": "hip",
+"roof_colour": "#c4a694"
+},
+"w497719314": {
+"bearing": [
+207.3,
+211.4
+],
+"top": 2.85,
+"levels": 4,
+"style": "slab",
+"colour": "#c3b6a1"
+},
+"w497719315": {
+"bearing": [
+204.35,
+206.6
+],
+"top": 2.3,
+"levels": 4,
+"style": "slab",
+"colour": "#cfd6da"
+},
+"w224390740": {
+"bearing": [
+214.9,
+216.6
+],
+"top": 4.4,
+"levels": 3,
+"style": "slab",
+"colour": "#d9d2ba"
+},
+"w497719186": {
+"bearing": [
+213.1,
+214.9
+],
+"top": 4.3,
+"levels": 2,
+"style": "villa",
+"colour": "#d8cdb8"
+},
+"w1537204341": {
+"bearing": [
+213.9,
+216.25
+],
+"top": 5.05,
+"levels": 2,
+"style": "villa",
+"colour": "#c9a49a"
+},
+"w194195373": {
+"bearing": [
+245.8,
+251.12
+],
+"top": 1.07,
+"levels": 5,
+"style": "slab",
+"colour": "#d2cab8"
+},
+"w194195380": {
+"bearing": [
+251.56,
+255.44
+],
+"top": 1.4,
+"levels": 5,
+"style": "slab",
+"colour": "#cfc6b2"
+},
+"w194195368": {
+"bearing": [
+256.2,
+259.0
+],
+"top": 1.45,
+"levels": 5,
+"style": "slab",
+"colour": "#e4e1d8"
+},
+"w194195301": {
+"bearing": [
+259.0,
+261.2
+],
+"top": 1.35,
+"levels": 5,
+"style": "slab",
+"colour": "#d3cdbf"
+},
+"w194195394": {
+"bearing": [
+260.95,
+263.85
+],
+"top": 0.72,
+"levels": 7,
+"style": "slab",
+"colour": "#c9c5b9"
+},
+"w194195302": {
+"bearing": [
+263.65,
+266.28
+],
+"top": 0.75,
+"levels": 7,
+"style": "slab",
+"colour": "#c7c3b8"
+},
+"w194195324": {
+"bearing": [
+264.9,
+269.8
+],
+"top": 1.25,
+"levels": 5,
+"style": "slab",
+"colour": "#d2c9b6"
+},
+"w194195370": {
+"bearing": [
+266.8,
+269.35
+],
+"top": 0.55,
+"levels": 7,
+"style": "slab",
+"colour": "#cbc7ba"
+},
+"w194195355": {
+"bearing": [
+270.45,
+273.34
+],
+"top": 0.25,
+"levels": 5,
+"style": "slab",
+"colour": "#ebe8e0"
+},
+"w194195356": {
+"bearing": [
+271.9,
+274.6
+],
+"top": 0.75,
+"levels": 4,
+"style": "slab",
+"colour": "#d5cfc0"
+},
+"w194195343": {
+"bearing": [
+273.84,
+276.6
+],
+"top": -0.28,
+"levels": 6,
+"style": "slab",
+"colour": "#cfc7b1"
+},
+"w491972499": {
+"bearing": [
+270.0,
+275.0
+],
+"top": -2.0,
+"levels": 3,
+"style": "slab",
+"colour": "#cbbfb0"
+},
+"w498940749": {
+"bearing": [
+253.0,
+257.3
+],
+"top": -0.52,
+"levels": 3,
+"style": "office",
+"colour": "#dfe4e8"
+},
+"w498940750": {
+"bearing": [
+258.9,
+261.6
+],
+"top": -0.45,
+"levels": 2,
+"style": "public",
+"colour": "#dcbcc4"
+},
+"w491972487": {
+"bearing": [
+255.95,
+259.25
+],
+"top": -3.35,
+"levels": 4,
+"style": "slab",
+"colour": "#cdc2ae"
+},
+"w491972488": {
+"bearing": [
+258.0,
+261.4
+],
+"top": -4.25,
+"levels": 3,
+"style": "slab",
+"colour": "#d3cabb"
+},
+"w491972489": {
+"bearing": [
+261.4,
+266.2
+],
+"top": -4.2,
+"levels": 3,
+"style": "slab",
+"colour": "#cfc5b4"
+},
+"w194195338": {
+"bearing": [
+278.66,
+280.25
+],
+"top": 0.45,
+"levels": 8,
+"style": "slab",
+"colour": "#ddd6c4"
+},
+"w194195319": {
+"bearing": [
+280.7,
+282.6
+],
+"top": 0.68,
+"levels": 8,
+"style": "slab",
+"colour": "#d9d1be"
+},
+"w194195300": {
+"bearing": [
+282.6,
+283.95
+],
+"top": 0.83,
+"levels": 8,
+"style": "slab",
+"colour": "#dcd7ca"
+},
+"w194195327": {
+"bearing": [
+283.9,
+285.65
+],
+"top": 1.12,
+"levels": 8,
+"style": "slab",
+"colour": "#d3cdbf"
+},
+"w194195311": {
+"bearing": [
+285.55,
+286.4
+],
+"top": 1.3,
+"levels": 7,
+"style": "slab",
+"colour": "#d6d0c2"
+},
+"w498940748": {
+"bearing": [
+286.4,
+287.5
+],
+"top": 1.6,
+"levels": 8,
+"style": "slab",
+"colour": "#d9d4c8"
+},
+"w194195350": {
+"bearing": [
+284.4,
+286.75
+],
+"top": -0.7,
+"levels": 4,
+"style": "slab",
+"colour": "#dcdad2"
+},
+"w194195332": {
+"bearing": [
+287.86,
+290.4
+],
+"top": -1.22,
+"levels": 4,
+"style": "slab",
+"colour": "#e6e4dd"
+},
+"w498940740": {
+"bearing": [
+285.4,
+286.45
+],
+"top": -1.75,
+"levels": 5,
+"style": "slab",
+"colour": "#e8e6e0"
+},
+"w194195386": {
+"bearing": [
+265.35,
+266.7
+],
+"top": 5.57,
+"levels": 10,
+"style": "tower_new",
+"colour": "#b3aeab"
+},
+"w194195353": {
+"bearing": [
+264.05,
+265.65
+],
+"top": 5.12,
+"levels": 8,
+"style": "tower_new",
+"colour": "#aeb2b4"
+},
+"w194195385": {
+"bearing": [
+268.0,
+270.18
+],
+"top": 5.18,
+"levels": 10,
+"style": "tower_new",
+"colour": "#aeaaa8"
+},
+"w194195375": {
+"bearing": [
+270.7,
+272.6
+],
+"top": 4.62,
+"levels": 9,
+"style": "tower_new",
+"colour": "#b4b0ae"
+},
+"w194195361": {
+"bearing": [
+267.15,
+269.55
+],
+"top": 3.9,
+"levels": 8,
+"style": "tower_new",
+"colour": "#c6c0b4"
+},
+"w194195358": {
+"bearing": [
+268.9,
+271.07
+],
+"top": 3.5,
+"levels": 10,
+"style": "tower_new",
+"colour": "#c9c3b7"
+},
+"w194195299": {
+"bearing": [
+271.2,
+273.1
+],
+"top": 3.42,
+"levels": 8,
+"style": "tower_new",
+"colour": "#c4beb2"
+},
+"w194195365": {
+"bearing": [
+273.48,
+275.47
+],
+"top": 3.0,
+"levels": 10,
+"style": "tower_new",
+"colour": "#b2afab"
+},
+"w194195306": {
+"bearing": [
+271.0,
+272.95
+],
+"top": 5.73,
+"levels": 6,
+"style": "slab",
+"colour": "#ded2b4"
+},
+"w194195396": {
+"bearing": [
+272.9,
+274.1
+],
+"top": 5.59,
+"levels": 5,
+"style": "slab",
+"colour": "#ddd2b8"
+},
+"w194195308": {
+"levels": 6,
+"style": "slab",
+"colour": "#d8ccb3",
+"roof": "hip",
+"roof_colour": "#94665a"
+},
+"w194195393": {
+"levels": 6,
+"style": "slab",
+"colour": "#d8ccb3",
+"roof": "hip",
+"roof_colour": "#94665a"
+},
+"w194195329": {
+"levels": 6,
+"style": "slab",
+"colour": "#d8ccb3",
+"roof": "hip",
+"roof_colour": "#94665a"
+},
+"w194195313": {
+"levels": 6,
+"style": "slab",
+"colour": "#d8ccb3",
+"roof": "hip",
+"roof_colour": "#94665a"
+},
+"w194195296": {
+"levels": 6,
+"style": "slab",
+"colour": "#d8ccb3",
+"roof": "hip",
+"roof_colour": "#94665a"
+},
+"w194195377": {
+"levels": 6,
+"style": "slab",
+"colour": "#d8ccb3",
+"roof": "hip",
+"roof_colour": "#94665a"
+},
+"w194195334": {
+"top": 3.5,
+"levels": 4,
+"style": "slab",
+"colour": "#f1efe9",
+"roof_colour": "#eeece6"
+},
+"w194195384": {
+"top": 3.44,
+"levels": 4,
+"style": "slab",
+"colour": "#f1efe9",
+"roof_colour": "#eeece6"
+},
+"w194195317": {
+"top": 3.44,
+"levels": 4,
+"style": "slab",
+"colour": "#f1efe9",
+"roof_colour": "#eeece6"
+},
+"w194195351": {
+"top": 3.36,
+"levels": 4,
+"style": "slab",
+"colour": "#f1efe9",
+"roof_colour": "#eeece6"
+},
+"w194195360": {
+"top": 3.36,
+"levels": 4,
+"style": "slab",
+"colour": "#f1efe9",
+"roof_colour": "#eeece6"
+},
+"w194195330": {
+"top": 3.26,
+"levels": 4,
+"style": "slab",
+"colour": "#f1efe9",
+"roof_colour": "#eeece6"
+},
+"w194195348": {
+"top": 3.26,
+"levels": 4,
+"style": "slab",
+"colour": "#f1efe9",
+"roof_colour": "#eeece6"
+},
+"w194195325": {
+"top": 3.2,
+"levels": 4,
+"style": "slab",
+"colour": "#f1efe9",
+"roof_colour": "#eeece6"
+},
+"w194195363": {
+"levels": 4,
+"style": "slab",
+"colour": "#ecebe6",
+"roof_colour": "#e6e4de"
+},
+"w194195345": {
+"levels": 4,
+"style": "slab",
+"colour": "#ecebe6",
+"roof_colour": "#e6e4de"
+},
+"w194195346": {
+"levels": 4,
+"style": "slab",
+"colour": "#ecebe6",
+"roof_colour": "#e6e4de"
+},
+"w194195310": {
+"levels": 4,
+"style": "slab",
+"colour": "#ecebe6",
+"roof_colour": "#e6e4de"
+},
+"w497719333": {
+"levels": 3,
+"style": "rowhouse",
+"colour": "#e6dccb",
+"roof": "hip",
+"roof_colour": "#a2705f"
+},
+"w497719335": {
+"levels": 3,
+"style": "rowhouse",
+"colour": "#e6dccb",
+"roof": "hip",
+"roof_colour": "#a2705f"
+},
+"w497719337": {
+"levels": 3,
+"style": "rowhouse",
+"colour": "#e6dccb",
+"roof": "hip",
+"roof_colour": "#a2705f"
+},
+"w497719338": {
+"levels": 3,
+"style": "rowhouse",
+"colour": "#e6dccb",
+"roof": "hip",
+"roof_colour": "#a2705f"
+},
+"w497719339": {
+"levels": 3,
+"style": "rowhouse",
+"colour": "#e6dccb",
+"roof": "hip",
+"roof_colour": "#a2705f"
+},
+"w497719341": {
+"levels": 3,
+"style": "rowhouse",
+"colour": "#e6dccb",
+"roof": "hip",
+"roof_colour": "#a2705f"
+},
+"w497719342": {
+"levels": 3,
+"style": "rowhouse",
+"colour": "#e6dccb",
+"roof": "hip",
+"roof_colour": "#a2705f"
+},
+"w497719328": {
+"levels": 3,
+"style": "rowhouse",
+"colour": "#e6dccb",
+"roof": "hip",
+"roof_colour": "#a2705f"
+},
+"w497714977": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714978": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714979": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714983": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714984": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714985": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714986": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714990": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714992": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714997": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497714999": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497715000": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w497719325": {
+"levels": 4,
+"style": "slab",
+"colour": "#ded7c8"
+},
+"w491972518": {
+"bearing": [
+243.95,
+246.2
+],
+"top": 6.13,
+"levels": 5,
+"style": "slab",
+"colour": "#dcdad2"
+},
+"w491972524": {
+"bearing": [
+244.9,
+246.75
+],
+"top": 6.6,
+"levels": 6,
+"style": "slab",
+"colour": "#e2e0d9"
+},
+"w491972525": {
+"bearing": [
+246.1,
+248.0
+],
+"top": 6.95,
+"levels": 7,
+"style": "slab",
+"colour": "#e6e4dd"
+},
+"w491972511": {
+"bearing": [
+247.0,
+248.4
+],
+"top": 7.35,
+"levels": 7,
+"style": "slab",
+"colour": "#e6e4dc"
+},
+"w491972512": {
+"bearing": [
+248.4,
+249.9
+],
+"top": 7.76,
+"levels": 8,
+"style": "slab",
+"colour": "#d9d7cf"
+},
+"w491972516": {
+"levels": 5,
+"style": "slab",
+"colour": "#dedcd3"
+}
+}

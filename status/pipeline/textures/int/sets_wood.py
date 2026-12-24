@@ -11,6 +11,9 @@ def _ln(nx, ny, kx, ky, seed, wrap=True):
 def _oct(nx, ny, kx, ky, seed, n=3, gain=.5): return sum(_ln(nx, ny, kx * 2 ** i, ky * 2 ** i, (seed, i)) * gain ** i for i in range(n))
 
 
+def _sheen(seed, a=.014): return a * noise(("sheen", seed), 3, 170, .9, (14, 1))     # gloss changes in streaks along the grain; clouds would show as stains in window reflections
+
+
 OAK = dict(ring=.0030, rsd=.32, late=.055, early=.15, drift=.045, band=.05, pore=.17, porelen=.016, poredens=.9, fleck=.05, lateline=.05, fibre=.045)
 WAL = dict(ring=.0052, rsd=.42, late=.07, early=.0, drift=.10, band=.12, pore=.17, porelen=.011, poredens=.45, fleck=.0, lateline=.17, fibre=.05)
 
@@ -56,28 +59,28 @@ def _veneer(seed, tile, sp, base, leaves, cuts, figure=1.0, seam=.05, leaf_tone=
 def wood_oak(tile=1.2):
     """calm rift / crown cut European oak veneer, matt lacquer - desks, tables, fronts"""
     a, p, t = _veneer("oak0", tile, OAK, "#c39c6e", 6, ["rift", "rift", "crown", "rift", "quarter", "crown"], .8); px = tile / W
-    pack("wood_oak", a, np.clip(.50 + .16 * p + .03 * noise("wo", 2, 30, 1.2), .35, .8), -5e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
+    pack("wood_oak", a, np.clip(.50 + .16 * p + _sheen("wo"), .35, .8), -5e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
 
 def wood_walnut(tile=1.2):
     a, p, t = _veneer("walnut2", tile, WAL, "#7b5940", 5, ["crown", "rift", "crown", "rift", "crown"], 1.1, leaf_tone=.035); px = tile / W
-    pack("wood_walnut", a, np.clip(.47 + .16 * p + .03 * noise("ww", 2, 30, 1.2), .33, .8), -5e-5 * p + 1.0e-5 * t / .15, tile=tile, turn=True, mono=True, flat=True)
+    pack("wood_walnut", a, np.clip(.47 + .16 * p + _sheen("ww"), .33, .8), -5e-5 * p + 1.0e-5 * t / .15, tile=tile, turn=True, mono=True, flat=True)
 
 ASH = dict(ring=.0034, rsd=.38, late=.085, early=.085, drift=.035, band=.045, pore=.10, porelen=.014, poredens=.8, fleck=.0, lateline=.085, fibre=.04)
 def wood_ash(tile=1.2):
     """pale, white oiled ash: strong but soft ring figure, almost no yellow"""
     a, p, t = _veneer("ash1", tile, ASH, "#d8c8b0", 5, ["crown", "rift", "crown", "rift", "rift"], 1.0, leaf_tone=.02, sat=.8); px = tile / W
-    pack("wood_ash", a, np.clip(.52 + .15 * p + .02 * noise("was", 2, 30, 1.2), .35, .8), -5e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
+    pack("wood_ash", a, np.clip(.52 + .15 * p + _sheen("was", .012), .35, .8), -5e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
 
 def door_wood(tile=1.5):
     """crown cut oak veneer for flush doors, slightly toasted"""
     a, p, t = _veneer("door0", tile, OAK, "#a97f56", 5, ["crown", "crown", "rift", "crown", "rift"], 1.0, leaf_tone=.03); px = tile / W
-    pack("door_wood", a, np.clip(.47 + .15 * p + .02 * noise("wd", 2, 30, 1.2), .33, .8), -4e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
+    pack("door_wood", a, np.clip(.47 + .15 * p + _sheen("wd", .012), .33, .8), -4e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
 
 SLAT = dict(WAL, ring=.0034, band=.10, drift=.07, lateline=.13)
 def wood_slats(tile=1.2):
     """walnut brown solid slat wood: narrow quarter / rift strips, so neighbouring slats differ. For modelled slats"""
     a, p, t = _veneer("slats", tile, SLAT, "#8d694b", 26, ["rift", "quarter", "quarter", "rift", "quarter"], .8, seam=0, leaf_tone=.06); px = tile / W
-    pack("wood_slats", a, np.clip(.56 + .14 * p + .02 * noise("wsl", 2, 30, 1.2), .4, .85), -5e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
+    pack("wood_slats", a, np.clip(.56 + .14 * p + _sheen("wsl", .012), .4, .85), -5e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
 
 def wood_slats_panel(tile=1.2, n=28, gap=.0112, depth=.018):
     """the same wood as an acoustic slat panel for flat walls: 28 slats per tile, pitch 42.9 mm, 31.7 mm slat, 18 mm deep, black felt behind"""
@@ -105,7 +108,7 @@ def _planks(name, tile, sp, base, rows, two, tone_sd, rough, sat=1.0, figure=1.0
             prev = q; col = _shade(t, c, base, sat) * np.exp(q * np.array([.8, 1, 1.25], np.float32) + r.normal(0, 1) * np.array([.012, 0, -.02], np.float32)); y = (np.minimum(np.arange(ny), np.arange(ny)[::-1]) + .5) * px; xx = (np.minimum(np.arange(nx), np.arange(nx)[::-1]) + .5) * px
             d = np.minimum(y[:, None], xx[None, :]); ii = np.ix_(np.arange(e[j], e[j + 1]), (np.arange(a, b) + int(x0 * W)) % W); A[ii] = col; PO[ii] = p; D[ii] = d
     gap = 1 - smooth(.0003, .0016, D); bev = np.clip(D / .0028, 0, 1); A = A * (1 - .72 * gap)[..., None] * (1 - .10 * (1 - bev))[..., None]; H = -.0007 * (1 - bev) - 4e-5 * PO + 1.0e-5 * noise((name, "w"), 3, 30, 1.0, (4, 1))
-    pack(name, A, np.clip(rough + .13 * PO + .02 * noise((name, "r"), 2, 40, 1.2) + .3 * gap, .3, .9), H, tile=tile, turn=True, mono=True, flat=True)
+    pack(name, A, np.clip(rough + .13 * PO + _sheen(name) + .3 * gap, .3, .9), H, tile=tile, turn=True, mono=True, flat=True)
 
 def wood_oak_floor(tile=2.0): _planks("wood_oak_floor", tile, OAK, "#b9946b", 10, (0, 1, 0, 0, 1), .055, .47)
 def wood_walnut_floor(tile=2.0): _planks("wood_walnut_floor", tile, WAL, "#6e503b", 12, (0, 0, 1), .10, .46)

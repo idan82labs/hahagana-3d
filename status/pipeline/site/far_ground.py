@@ -94,7 +94,7 @@ def geo():
     if _geo: return _geo
     G = dict(road=[], rail=[], area=[], building=[], water=[], stream=[], path=[], wall=[], treerow=[])
     for f in features():
-        t = f["tags"]
+        t = dict(f["tags"], _id=f["id"])
         if f["kind"] == "line":
             p = np.array(f["line"]); x, y = en2b_np(p[:, 0], p[:, 1]); p = np.c_[x, y]
             if len(p) < 2 or t.get("tunnel") == "yes": continue
@@ -120,7 +120,8 @@ def geo():
     G["area"].sort(key=lambda q: -q[2].area); _geo = G; return G
 
 
-URBAN = {"residential", "industrial", "commercial", "retail", "school", "kindergarten", "university", "college", "place_of_worship", "construction", "hospital", "sports_centre", "community_centre", "works", "fuel", "farmyard"}
+HOMES = {"residential"}; WORKS = {"industrial", "commercial", "retail", "works", "fuel", "depot", "garages"}; SCHOOL = {"school", "kindergarten", "university", "college", "place_of_worship", "hospital", "sports_centre", "community_centre"}; BARE = {"construction", "farmyard", "quarry", "brownfield", "landfill"}
+URBAN = HOMES | WORKS | SCHOOL | BARE
 
 
 def classes(rgb, nir, k, seed=3):
@@ -145,39 +146,71 @@ def paint(level, trees=None, n=None, win=None):
     half = LEVELS[level][0]; n = n or LEVELS[level][1]; ss = 1 if level == 0 else 2; P = Paper(half, n, ss, win); WIN[:] = P.win[:2]; s = n / (2 * half); G = geo(); C, nir = satellite(P, 14 if level < 2 else 0); N = lambda m, sd, o=4: noise(P.shape, n, max(2.5, m * s), sd, o)
     put = lambda m, col, a=1.: C.__iadd__((np.asarray(col, np.float32) - C) * ((P.down(m).astype(np.float32) / 255 * a)[..., None] if m.dtype == np.uint8 else (m * a)[..., None]))
     S2 = C.copy(); green = smooth(.18, .5, (nir - C[..., 0]) / (nir + C[..., 0] + 1e-4)); fine = N(1.6, 1, 3); mid = N(9, 2); big = N(60, 3)
-    U = P.mask(); crop = P.mask(); wood = P.mask(); orch = P.mask(); yard = P.mask()
+    U, crop, wood, orch, zw, zs, zb = [P.mask() for _ in range(7)]
     for k, t, q in G["area"]:
         if not q.intersects(P.box): continue
-        if k in URBAN: P.fill(U, q)
+        if k in URBAN:
+            P.fill(U, q)
+            for z, m in ((WORKS, zw), (SCHOOL, zs), (BARE, zb)): P.fill(m, q, 255 if k in z else 0)
         elif k == "farmland": P.fill(crop, q); P.fill(U, q, 0)
         elif k in ("forest", "wood", "scrub"): P.fill(wood, q); P.fill(U, q, 0)
         elif k == "orchard": P.fill(orch, q)
-        elif k in ("meadow", "grass", "park", "cemetery", "quarry"): P.fill(U, q, 0)
-        elif k == "industrial": P.fill(yard, q)
-    u, cr, wd = [P.down(q).astype(np.float32) / 255 for q in (U, crop, wood)]
+        elif k in ("meadow", "grass", "park", "cemetery"): P.fill(U, q, 0)
+    u, cr, wd, zw, zs, zb = [P.down(q).astype(np.float32) / 255 for q in (U, crop, wood, zw, zs, zb)]
+    if level < 2: L_ = C.mean(-1); C *= np.where(L_ > .16, (.16 + .30 * (L_ - .16)) / np.maximum(L_, .01), 1.)[..., None]   # white sheds and glaring soil of the 10 m picture would lie on the meadows like clouds
     # --- plants and soil: blotches
     C *= np.clip(1 + (.10 * fine + .13 * mid + .05 * big) * (1 - .55 * cr), .45, 1.7)[..., None]
+    land(P, C, S2, s, N, fine, mid, level) if level < 3 else None
+    bb = P.box.bounds; near = lambda p: p[:, 0].max() > bb[0] - 9 and p[:, 0].min() < bb[2] + 9 and p[:, 1].max() > bb[1] - 9 and p[:, 1].min() < bb[3] + 9
+    side, asp, asp2, trk, mark, yel = [P.mask() for _ in range(6)]; streets(P, G, level, near, side, asp, asp2, trk, mark, yel)
     if level < 2:
-        rows(P, C, G, s)
-        # --- built-up ground between the houses: paving, bare soil, dry and green grass, all scaled to what the satellite sees on average
-        a = N(7, 11) + .35 * fine; b = N(11, 12) + .3 * fine; pav, soil, dry, grass = A(.30, .275, .24), A(.23, .175, .12), A(.24, .205, .115), A(.075, .115, .035)
-        yardc = np.where((a > .25)[..., None], pav, np.where((b > .28)[..., None], soil, np.where((b > -.25)[..., None], grass, dry))) * (1 + .12 * fine + .1 * mid)[..., None]; C += (yardc - C) * (u * .85)[..., None]; del yardc, a, b
+        rows(P, C, G, s); B = P.mask(); [P.fill(B, q) for t, q in G["building"] if q.intersects(P.box)]; [P.fill(B, q) for q in houses_extra()]
+        yards(C, s, P.down(B), np.maximum(P.down(asp), P.down(asp2)), u, zw, zs, zb, N, fine, mid)
     # --- water
     W = P.mask(); [P.fill(W, q) for t, q in G["water"]]; wet = P.down(W).astype(np.float32) / 255; bank = np.clip(cv2.GaussianBlur(wet, (0, 0), 5 * s) * 2.2, 0, 1) * (1 - wet) if level < 2 else 0 * wet
     C += (A(.105, .125, .05) * (1 + .3 * mid)[..., None] - C) * (bank * .6)[..., None]
     for t, p in G["stream"]:
         if level < 2 and t.get("waterway") in ("river", "canal"): P.line(W, p, 9)
     # --- areas
-    K = {}
+    K = {}; tracks(P, C, S2, near, s, fine, mid, N(3, 43, 3)) if level < 2 else None
+    for q in extra().get("areas", []) if level < 2 else []: K.setdefault(q["kind"] + "_" + q["surface"], []).append(Polygon(np.c_[en2b_np(*np.array(q["ring"]).T)]))
     for k, t, q in G["area"]:
         if q.intersects(P.box) and level < 2: K.setdefault({"parking": "parking", "pitch": "pitch_" + str(t.get("surface", t.get("sport", ""))), "playground": "playground", "swimming_pool": "pool", "pedestrian": "paved", "school": "paved2", "track": "tartan"}.get(k, "-"), []).append(q)
     for k, L in K.items():
         c = {"parking": A(.125, .125, .125), "playground": A(.30, .2, .13), "pool": A(.05, .26, .36), "paved": A(.32, .30, .27), "tartan": A(.24, .07, .045)}.get(k)
-        if k.startswith("pitch_"): c = A(.065, .13, .04) if any(z in k for z in ("grass", "turf", "soccer")) else A(.13, .17, .2) if "tennis" in k or "basket" in k else A(.25, .21, .15)
+        if k == "pitch_worn": c = A(.150, .135, .058) + (A(.085, .125, .042) - A(.150, .135, .058)) * smooth(-.3, .5, N(22, 31))[..., None]
+        elif k.startswith("pitch_"): c = A(.065, .13, .04) if any(z in k for z in ("grass", "turf", "soccer")) else A(.13, .17, .2) if "tennis" in k or "basket" in k else A(.25, .21, .15)
         if c is None: continue
         m = P.mask(); [P.fill(m, q) for q in L]; put(m, c * (1 + .06 * fine + .06 * mid)[..., None], .92)
+        if k.startswith("pitch_"): m = P.mask(); [lines_of_pitch(P, m, q) for q in L]; put(m, A(.55, .56, .52), .35 if k == "pitch_worn" else .8)
     # --- paths, tracks, roads
-    side, asp, asp2, trk, mark, yel, med = [P.mask() for _ in range(7)]; bb = P.box.bounds; near = lambda p: p[:, 0].max() > bb[0] - 9 and p[:, 0].min() < bb[2] + 9 and p[:, 1].max() > bb[1] - 9 and p[:, 1].min() < bb[3] + 9
+    put(side, A(.36, .33, .29) * (1 + .07 * fine)[..., None], .9); put(trk, A(.36, .29, .20) * (1 + .1 * fine + .08 * mid)[..., None], .75)
+    tone = (1 + .07 * fine + .10 * mid + .08 * N(25, 21))[..., None]; put(asp2, A(.128, .125, .12) * tone); put(asp, A(.10, .10, .10) * tone); put(mark, A(.62, .62, .6), .85); put(yel, A(.62, .43, .07), .85)
+    # --- railway: ballast, sleepers as a tone, rails
+    bal, rail = P.mask(), P.mask()
+    for t, p in G["rail"]:
+        if near(p) and level < 3:
+            P.line(bal, p, 5.2 if level > 1 else 7.)
+            if level < 2: L = LineString(p); [P.line(rail, np.asarray(z.coords), .16) for o in (-.75, .75) for q in [L.offset_curve(o)] for z in getattr(q, "geoms", [q]) if not z.is_empty]
+    put(bal, A(.21, .185, .16) * (1 + .12 * fine)[..., None], .95); put(rail, A(.09, .075, .065), .9)
+    # --- houses: dark seam around the walls, roof colour inside (seen only where a building is not drawn)
+    if level < 2:
+        b = P.down(B).astype(np.float32) / 255; ao = np.maximum(cv2.GaussianBlur(b, (0, 0), 1.6 * s), .8 * cv2.GaussianBlur(b, (0, 0), 5 * s)); C *= (1 - .45 * ao * (1 - b))[..., None]; C += (A(.42, .40, .37) - C) * (b * .9)[..., None]
+        if trees is not None and len(trees):
+            m = P.mask()
+            for x, y, r in trees:
+                if bb[0] - 9 < x < bb[2] + 9 and bb[1] - 9 < y < bb[3] + 9: cv2.circle(m, tuple(int(v * 16) for v in P.uv([(x, y)])[0]), int(r * 1.05 * P.s * 16), 255, -1, cv2.LINE_AA, 4)
+            q = P.down(m).astype(np.float32) / 255; q = cv2.GaussianBlur(q, (0, 0), .9 * s + .3); C *= (1 - .5 * q)[..., None]
+    # --- keep the average colour of the satellite outside the painted roads
+    if level < 2:
+        solid = np.maximum.reduce([P.down(q).astype(np.float32) / 255 for q in (asp, asp2, side, bal)]); keep = np.clip(1 - solid, 0, 1) * (1 - wet) * (1 - b); g = 9 * s; bl = lambda q: cv2.GaussianBlur(q, (0, 0), g); d = bl(keep) + 1e-3
+        r = np.stack([bl(np.minimum(S2[..., i], .17 + .3 * (S2[..., i] - .17))) / np.maximum(bl(C[..., i]), .004) for i in range(3)], -1); C *= 1 + (np.clip(r, .45, 1.9) - 1) * (keep * (.12 + .7 * (1 - u)))[..., None]
+    wet = np.maximum(wet, P.down(W).astype(np.float32) / 255); C += (A(.012, .028, .034) - C) * wet[..., None]
+    return np.clip(C, .003, .85), dict(water=wet, wood=np.clip(np.maximum(wd, 0), 0, 1), green=green)
+
+
+def streets(P, G, level, near, side, asp, asp2, trk, mark, yel):
+    """masks of footpaths, carriageways, tracks and lane lines"""
     for t, p in G["path"]:
         if near(p) and level < 2: P.line(side if t["highway"] != "path" else trk, p, 1.9 if t["highway"] != "path" else 1.4)
     for t, p in G["road"]:
@@ -198,29 +231,62 @@ def paint(level, trees=None, n=None, win=None):
                         if one or i != k / 2: [P.line(mark, d, .15) for d in dash(c, 3 if h != "motorway" else 6, 6)]
                         else: P.line(mark, c, .3)
                     elif h in ("motorway", "trunk", "primary"): P.line(yel if (i == 0) == one or not one else mark, c, .18)
-    put(side, A(.36, .33, .29) * (1 + .07 * fine)[..., None], .9); put(trk, A(.36, .29, .20) * (1 + .1 * fine + .08 * mid)[..., None], .75)
-    tone = (1 + .07 * fine + .10 * mid + .08 * N(25, 21))[..., None]; put(asp2, A(.128, .125, .12) * tone); put(asp, A(.10, .10, .10) * tone); put(mark, A(.62, .62, .6), .85); put(yel, A(.62, .43, .07), .85)
-    # --- railway: ballast, sleepers as a tone, rails
-    bal, rail = P.mask(), P.mask()
-    for t, p in G["rail"]:
-        if near(p) and level < 3:
-            P.line(bal, p, 5.2)
-            if level < 2: L = LineString(p); [P.line(rail, np.asarray(z.coords), .16) for o in (-.75, .75) for q in [L.offset_curve(o)] for z in getattr(q, "geoms", [q]) if not z.is_empty]
-    put(bal, A(.21, .185, .16) * (1 + .12 * fine)[..., None], .95); put(rail, A(.09, .075, .065), .9)
-    # --- houses: dark seam around the walls, roof colour inside (seen only where a building is not drawn)
-    if level < 2:
-        B = P.mask(); [P.fill(B, q) for t, q in G["building"]]; b = P.down(B).astype(np.float32) / 255; ao = np.maximum(cv2.GaussianBlur(b, (0, 0), 1.6 * s), .8 * cv2.GaussianBlur(b, (0, 0), 5 * s)); C *= (1 - .45 * ao * (1 - b))[..., None]; C += (A(.42, .40, .37) - C) * (b * .9)[..., None]
-        if trees is not None and len(trees):
-            m = P.mask()
-            for x, y, r in trees:
-                if bb[0] - 9 < x < bb[2] + 9 and bb[1] - 9 < y < bb[3] + 9: cv2.circle(m, tuple(int(v * 16) for v in P.uv([(x, y)])[0]), int(r * 1.05 * P.s * 16), 255, -1, cv2.LINE_AA, 4)
-            q = P.down(m).astype(np.float32) / 255; q = cv2.GaussianBlur(q, (0, 0), .9 * s + .3); C *= (1 - .5 * q)[..., None]
-    # --- keep the average colour of the satellite outside the painted roads
-    if level < 2:
-        solid = np.maximum.reduce([P.down(q).astype(np.float32) / 255 for q in (asp, asp2, side, bal)]); keep = np.clip(1 - solid, 0, 1) * (1 - wet); g = 9 * s; bl = lambda q: cv2.GaussianBlur(q, (0, 0), g); d = bl(keep) + 1e-3
-        r = np.stack([bl(S2[..., i]) / np.maximum(bl(C[..., i]), .004) for i in range(3)], -1); C *= 1 + (np.clip(r, .45, 1.9) - 1) * (keep * (.35 + .5 * (1 - u)))[..., None]
-    wet = np.maximum(wet, P.down(W).astype(np.float32) / 255); C += (A(.012, .028, .034) - C) * wet[..., None]
-    return np.clip(C, .003, .85), dict(water=wet, wood=np.clip(np.maximum(wd, 0), 0, 1), green=green)
+
+
+def lines_of_pitch(P, m, q):
+    """touch lines, halfway line, centre circle and penalty areas, by the size of the pitch"""
+    r = np.asarray(q.minimum_rotated_rectangle.exterior.coords)[:4]; a, b = r[1] - r[0], r[3] - r[0]
+    if np.hypot(*a) < np.hypot(*b): a, b = b, a
+    o = r[0]; la, lb = np.hypot(*a), np.hypot(*b); a, b = a / la, b / lb; i = 1.2 if la < 60 else 3.; pt = lambda u, v: o + a * u + b * v; w = .06 if la < 40 else .13; box_ = lambda u0, v0, u1, v1: P.line(m, np.array([pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1), pt(u0, v0)]), w); box_(i, i, la - i, lb - i); P.line(m, np.array([pt(la / 2, i), pt(la / 2, lb - i)]), w)
+    k = min(1, lb / 68); t = np.linspace(0, 2 * np.pi, 40); P.line(m, np.array([pt(la / 2 + 9.15 * k * np.cos(x), lb / 2 + 9.15 * k * np.sin(x)) for x in t]), w)
+    if la > 40: box_(i, lb / 2 - 20 * k, i + 16.5 * k, lb / 2 + 20 * k); box_(la - i - 16.5 * k, lb / 2 - 20 * k, la - i, lb / 2 + 20 * k)
+
+
+def extra(): f = HERE.parents[1] / "data/site/far_extra.json"; return json.loads(f.read_text()) if f.exists() else {}
+def to_b(line): return np.c_[en2b_np(*np.array(line, float).T)]
+def houses_extra(): return [Polygon(to_b(q["ring"])) for q in extra().get("buildings", [])]
+
+
+SURF = dict(sand=(.385, .335, .255), soil=(.225, .185, .135), dirt=(.24, .17, .115), gravel=(.255, .245, .22), dry=(.175, .155, .078), meadow=(.078, .122, .034), yard=(.235, .22, .195))
+def land(P, C, S2, s, N, fine, mid, level):
+    """open land around the plot: outlines measured on the aerial map, filled with the painter's own colours, ragged edges, wheel tracks"""
+    E = extra(); hexc = lambda h: np.array([((v / 255 + .055) / 1.055) ** 2.4 if v > 10 else v / 3294.6 for v in (int(h[i:i + 2], 16) for i in (1, 3, 5))], np.float32); r1, r2 = N(14, 41), N(4, 42, 3); lum = C.mean(-1, keepdims=True)
+    for q in E.get("fields", []):                             # as in the drone panorama; the pattern of the crop is drawn later over it
+        g = Polygon(to_b(q["ring"]))
+        if not g.intersects(P.box): continue
+        m = P.mask(); P.fill(m, g); m = P.down(m).astype(np.float32)[..., None] / 255; c = hexc(q["colour"]) * np.clip((lum / max(1e-3, float((lum * m).sum() / max(m.sum(), 1)))) ** .5, .8, 1.25) * (1 + .10 * r1 + .05 * mid)[..., None]
+        for X in (C, S2): X += (c - X) * m
+    if level > 1: return
+    for q in E.get("patches", []):
+        g = Polygon(to_b(q["ring"]))
+        if not g.intersects(P.box): continue
+        m = P.mask(); P.fill(m, g); m = cv2.GaussianBlur(P.down(m).astype(np.float32) / 255, (0, 0), 3.5 * s); k = q["surface"]; a = smooth(.36, .62, m + (.22 * r1 + .16 * r2) * np.minimum(1, 4 * m * (1.02 - m) + .25)); c = np.array(SURF[k], np.float32) * (1 + .10 * fine + .11 * mid + .10 * r1)[..., None]
+        if k in ("meadow", "dry"): o = A(.20, .165, .095) if k == "meadow" else A(.085, .108, .04); c = c + (o * (1 + .1 * fine)[..., None] - c) * (smooth(.18, .5, r1 + .35 * r2) * .8)[..., None]; a = a * .85
+        elif k in ("soil", "dirt"): c = c + (A(.085, .105, .04) - c) * (smooth(.25, .55, r2 + .4 * r1) * .75)[..., None]
+        for X in (C, S2): X += (c - X) * a[..., None]
+
+
+def tracks(P, C, S2, near, s, fine, mid, r2):
+    """farm tracks: two worn lanes, a paler middle with some grass"""
+    for q in extra().get("tracks", []):
+        p = to_b(q["line"])
+        if not near(p): continue
+        t = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; f = np.linspace(0, t[-1], int(t[-1] / 4) + 2); p = np.c_[np.interp(f, t, p[:, 0]), np.interp(f, t, p[:, 1])]; k = 5; pad = np.r_[np.repeat(p[:1], k, 0), p, np.repeat(p[-1:], k, 0)]; w = np.hanning(2 * k + 3)[1:-1]; w /= w.sum(); p = np.c_[np.convolve(pad[:, 0], w, "valid"), np.convolve(pad[:, 1], w, "valid")]
+        m = P.mask(); P.line(m, p, q["w"]); a = P.down(m).astype(np.float32) / 255; c = np.array(SURF[q.get("surface", "soil")], np.float32) * 1.12 * (1 + .10 * fine + .08 * mid)[..., None]; b = P.mask(); P.line(b, p, q["w"] * .28); g = P.down(b).astype(np.float32) / 255 * smooth(-.1, .35, r2); a = np.clip(a * (1 + .5 * r2), 0, 1) * .92
+        c = c + (A(.10, .115, .05) - c) * (g * .55)[..., None]
+        for X in (C, S2): X += (c - X) * a[..., None]
+
+
+def yards(C, s, house, road, u, works, school, bare, N, fine, mid):
+    """ground between the houses: paved strip along the walls, forecourts at the street, hedges on the plot borders, shrubs, lawn and dry earth; concrete yards between the workshops"""
+    dist, lab = cv2.distanceTransformWithLabels((house < 128).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_CCOMP); db = dist / s; dr = cv2.distanceTransform((road < 128).astype(np.uint8), cv2.DIST_L2, 5) / s
+    lab = lab.astype(np.float32); edge = ((np.abs(cv2.Sobel(lab, cv2.CV_32F, 1, 0)) + np.abs(cv2.Sobel(lab, cv2.CV_32F, 0, 1))) > 0).astype(np.float32); edge = cv2.GaussianBlur(edge, (0, 0), max(.5, .35 * s)) * smooth(1.2, 2.5, db); del dist, lab
+    g1, g2, g3, g4 = N(6, 11, 3), N(13, 12, 3), N(2.4, 13, 2), N(8, 14, 3); mix = lambda a, b, t: a + (b - a) * t[..., None]; near = smooth(26, 9, db)
+    pave = np.maximum(smooth(.9, -.7, db - 2.0 - 1.6 * g1), smooth(.25, .5, g4) * smooth(13, 5, dr)); shrub = np.clip(np.maximum(smooth(-.02, .28, g1 + .45 * g3), edge * (g2 > -.35)), 0, 1)
+    tile = (1 + .10 * fine + .10 * g2)[..., None]; col = mix(np.broadcast_to(A(.165, .135, .09), C.shape), np.broadcast_to(A(.075, .102, .036), C.shape), smooth(-.25, .3, g2)); col = mix(col, np.broadcast_to(A(.030, .044, .017), C.shape), shrub * .85); col = mix(col, A(.215, .20, .178) * tile, pave * (1 - .8 * edge)); w = np.maximum(u * (1 - works) * (1 - bare), near * (1 - u) * .8) * (1 - .35 * u * smooth(30, 60, db)); C += (col * (1 + .10 * fine + .08 * mid)[..., None] - C) * (w * .92)[..., None]
+    stain = smooth(.1, .6, g1 + .4 * g3); con = mix(A(.225, .215, .195) * tile, np.broadcast_to(A(.115, .11, .10), C.shape), np.clip(smooth(.05, .3, g2) + .5 * smooth(9, 3, dr), 0, 1)); con = mix(con, con * .72, stain); con = mix(con, np.broadcast_to(A(.085, .10, .042), C.shape), smooth(.35, .6, g4) * smooth(5, 11, db)); C += (con - C) * (u * works * .92)[..., None]
+    yard = mix(A(.23, .205, .17) * tile, np.broadcast_to(A(.075, .105, .037), C.shape), smooth(.05, .3, g2)); C += (yard - C) * (u * school * .7 * (1 - works))[..., None]
+    soil = mix(A(.235, .185, .13) * tile, np.broadcast_to(A(.12, .11, .06), C.shape), smooth(.2, .5, g1)); C += (soil - C) * (u * bare * .75)[..., None]
 
 
 def rows(P, C, G, s):

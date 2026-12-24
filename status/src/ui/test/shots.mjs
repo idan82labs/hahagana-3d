@@ -1,4 +1,4 @@
-// Pictures of every state of the interface. usage: status/tools/heavy node status/src/ui/test/shots.mjs --out DIR [--form desk,laptop,tablet,small,port,land] [--lang he,en] [--state floor,office] [--bg day|dusk|night|FILE] [--real 1]
+// Pictures of every state of the interface. usage: status/tools/heavy node status/src/ui/test/shots.mjs --out DIR [--form desk,full,hd,laptop,tablet,small,port,land] [--lang he,en] [--state floor,office] [--bg day|dusk|night|FILE] [--real 1] [--sample 1]
 import fs from 'node:fs';
 import path from 'node:path';
 import { args } from '../../../tools/browser.mjs';
@@ -9,6 +9,7 @@ const phone = p => p.viewportSize().width < 960, S = {
   home: null,
   strip: async p => { if (phone(p)) return p.app(() => __STATUS.ui.act.tab('floors')); await p.hover('[data-k=flL06]'); await p.app(() => {}); },
   floor: p => p.app(() => __STATUS.ui.act.floor('L05')), floor4: p => p.app(() => __STATUS.ui.act.floor('L04')), floor4big: p => p.app(() => { const u = __STATUS.ui; u.act.floor('L04'); u.state.set(u.state.get('form') === 'desk' ? { big: true } : { snap: 'full' }); }), floor6: p => p.app(() => __STATUS.ui.act.floor('L08')), ground: p => p.app(() => __STATUS.ui.act.floor('L00')), roof: p => p.app(() => __STATUS.ui.act.floor('L11')),
+  floor1: p => p.app(() => __STATUS.ui.act.floor('L01')), office1: p => p.app(() => __STATUS.ui.act.office('L01-01')), floor3: p => p.app(() => __STATUS.ui.act.floor('L03')), floor3big: p => p.app(() => { const u = __STATUS.ui; u.act.floor('L03'); u.state.set(u.state.get('form') === 'desk' ? { big: true } : { snap: 'full' }); }), office3: p => p.app(() => __STATUS.ui.act.office('L03-02a')), office9: p => p.app(() => __STATUS.ui.act.office('L04-09')),
   floorhot: async p => { await p.app(() => __STATUS.ui.act.floor('L05')); await p.app(() => __STATUS.ui.state.set({ hoverOffice: 'L05-10' })); },
   floorbig: async p => { await p.app(() => { const u = __STATUS.ui; u.act.floor('L05'); u.state.set(u.state.get('form') === 'desk' ? { big: true } : { snap: 'full' }); }); },
   office: p => p.app(() => __STATUS.ui.act.office('L05-10')), office2: p => p.app(() => __STATUS.ui.act.office('L08-3')),
@@ -25,7 +26,7 @@ const phone = p => p.viewportSize().width < 960, S = {
   hover: async p => { const { width: w, height: h } = p.viewportSize(); await p.mouse.move(w * .55, h * .4); await p.app(() => __STATUS.emit('hover', { level: 'L07', office: null, point: [30, 0, 32] })); },
   help: p => p.app(() => __STATUS.ui.act.sheet('help')), about: p => p.app(() => __STATUS.ui.act.sheet('about')), hint: p => p.app(() => __STATUS.ui.state.set({ hint: true })), hidden: p => p.app(() => __STATUS.ui.act.hide(true)), idle: p => p.app(() => { document.getElementById('ui').dataset.idle = 'soft'; }),
 };
-const states = pick(a.state, Object.keys(S)), ses = await session({ real: !!a.real }); let n = 0;
+const states = pick(a.state, Object.keys(S)), ses = await session({ real: !!a.real, sample: !!a.sample }); let n = 0;
 try {
   for (const f of forms) for (const l of langs) {
     const [w, h] = SIZES[f], p = await ses.open({ w, h, lang: l, touch: f === 'port' || f === 'land', bg: a.bg || 'dusk', dpr: +(a.dpr || 1), params: a.params || '' });

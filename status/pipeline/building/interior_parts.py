@@ -288,7 +288,7 @@ class Build:
             x0, y0, x1, y1 = p.bounds; hub = s.axis_of(p)
             s.flat(s.floor, "porcelain_corridor", f1, 0, uv_org=hub)
             s.flat(s.floor, "gold_brushed", f0.difference(f1), 0)
-            s.flat(s.floor, "porcelain_corridor", p.difference(f0), 0, uv_org=hub, color=(.40, .36, .33, 1))
+            s.flat(s.floor, "bld_int_border", p.difference(f0), 0, uv_org=hub)
         for r in L.rooms:
             if r.kind in COMMON or r.kind in ("shaft", "lift") or r.kind in OUT: continue
             g = s.area_of(r); s.on(r)
@@ -375,42 +375,39 @@ class Build:
         return out
 
     def zones_of(s, r):
-        """parts of an office ceiling with their own direction: [(polygon, origin, unit, module)]. Every room of the drawn layout votes with its walls; open space
-        follows a slanted facade up to the last partition parallel to it and the axes of the building behind that"""
+        """parts of an office ceiling with their own tile direction: [(polygon, origin, unit, module)]. The building axes rule; along a slanted facade runs one straight band
+        in its direction: as deep as the rooms drawn there (4.6 m without any), as long as no right-angled room of the drawn layout stands in it"""
         if hasattr(r, "zones"): return r.zones
-        L = s.L; G = [g[1:4] for g in s.grids_of(r)]; runs = [g[4] for g in s.grids_of(r)]; E1 = np.array([1.0, 0.0])
-        if not any(skew(g[1], E1) < 1.5 for g in G):                             # axes of the building: mullions of the longest straight facade
-            f = max((f for f in L.P["facade"] if skew(np.subtract(f["b"], f["a"]), E1) < 1.5 and len(f.get("stations") or []) > 2), key=lambda f: math.dist(f["a"], f["b"]), default=None); c = np.array(r.poly.centroid.coords[0])
-            if f: a = np.array(f["a"], float); u = unit(np.subtract(f["b"], f["a"]).astype(float)); q = min(f["stations"][1:-1], key=lambda q: abs(q - (c - a) @ u)); G.append((a + u * q + left(u) * ((f.get("profile") or {}).get("inner", .225) + POCKET), u, float(np.median(np.diff(f["stations"])))))
-            else: G.append((c, E1, 1.2))
-            runs.append(None)
-        walls = s.drawn(r); P = unary_union([pt.wall_poly(w).buffer(.01, join_style=2) for w in walls] or [Polygon()]); cells = polys(mitre(r.poly.difference(L.mass).difference(P), -.04)); parts = [[] for _ in G]; rim = L.outline.exterior
-        for c in cells if len(G) > 1 else []:
-            v = [0.0] * len(G); C = ring(orient(c, 1.0).exterior.coords)
-            for a, b in zip(C, C[1:] + C[:1]):
-                l = math.dist(a, b)
-                if l < .9: continue
-                d = np.subtract(b, a); k = min(range(len(G)), key=lambda i: skew(d, G[i][1])); v[k] += l * (1.6 if rim.distance(Point(np.add(a, b) / 2)) < .5 else 1) * (skew(d, G[k][1]) < 4)
-            k = int(np.argmax(v))
-            if c.area < 60: parts[k].append(c); continue
-            main = max((i for i in range(len(G)) if skew(G[i][1], E1) < 1.5), key=lambda i: v[i]); rest = [c]
-            for i, f in enumerate(runs):
-                if f is None or i == main or skew(G[i][1], E1) < 1.5: continue
-                a, u = np.array(f["a"], float), unit(np.subtract(f["b"], f["a"]).astype(float)); n = left(u); l = math.dist(f["a"], f["b"]); D = 4.6; far = []
-                for w in walls:
-                    d = np.subtract(w["b"], w["a"]).astype(float); m = np.add(w["a"], w["b"]) / 2 - a
-                    if abs(unit(d) @ n) < .06 and np.linalg.norm(d) > 1.9 and 1.5 < m @ n < 9.5 and -1 < m @ u < l + 1: far.append(float(m @ n) + w["t"] / 2 + .05)
-                band = rect(a, u, -6, l + 6, -1, max(far, default=D)); new = []
-                for q in rest: near, off = polys(q.intersection(band)), polys(q.difference(band)); parts[i] += [p for p in near if p.area >= 7]; parts[main] += [p for p in near if p.area < 7]; new += off
-                rest = new
-            parts[main] += rest
-        for i in range(len(G)):                                                  # tiny zones join the largest one
-            big = max(range(len(G)), key=lambda j: sum(p.area for p in parts[j]))
-            if i != big and sum(p.area for p in parts[i]) < 14: parts[big] += parts[i]; parts[i] = []
-        used = [i for i in range(len(G)) if parts[i]] or [0]
-        if len(used) == 1: r.zones = [(r.poly, *G[used[0]])]; return r.zones
-        r.zones = []; taken = Polygon()
-        for i in used: z = mitre(unary_union([mitre(p, .105) for p in parts[i]]), .001).intersection(r.poly).difference(taken); taken = taken.union(z); r.zones.append((z, *G[i]))
+        L = s.L; G = s.grids_of(r); E1 = np.array([1.0, 0.0]); slant = [g for g in G if skew(g[2], E1) > 1.5]; main = next((g[1:4] for g in G if skew(g[2], E1) <= 1.5), None)
+        if main is None:                                                        # mullions of the longest straight facade
+            f = max((f for f in L.P["facade"] if skew(np.subtract(f["b"], f["a"]), E1) < 1.5 and len(f.get("stations") or []) > 2), key=lambda f: math.dist(f["a"], f["b"]), default=None); c = np.array(r.poly.centroid.coords[0]); main = (c, E1, 1.2)
+            if f: a = np.array(f["a"], float); u = unit(np.subtract(f["b"], f["a"]).astype(float)); q = min(f["stations"][1:-1], key=lambda q: abs(q - (c - a) @ u)); main = (a + u * q + left(u) * ((f.get("profile") or {}).get("inner", .225) + POCKET), u, float(np.median(np.diff(f["stations"]))))
+        walls = s.drawn(r); P = unary_union([pt.wall_poly(w).buffer(.01, join_style=2) for w in walls] or [Polygon()]); r.cells = cells = polys(mitre(r.poly.difference(L.mass).difference(P), -.04)); rest = r.poly; r.zones = []
+        for _, org, u, mod, f in slant:
+            a, v = np.array(f["a"], float), unit(np.subtract(f["b"], f["a"]).astype(float)); n = left(v); own, other = [], []
+            for c in cells:
+                C = ring(orient(c, 1.0).exterior.coords); q = np.array(C) - a; x, y = q @ v, q @ n; w = [0.0, 0.0]
+                if c.area > 60: continue                                         # open space takes what the rooms leave
+                for d, e in zip(C, C[1:] + C[:1]):
+                    k = np.subtract(e, d); l = math.hypot(*k)
+                    if l > .9: w[0] += l * (skew(k, v) < 4); w[1] += l * (skew(k, E1) < 4)
+                (own if w[0] > w[1] else other).append((x.min(), x.max(), y.min(), y.max()))
+            C = np.array(r.poly.exterior.coords) - a; lo, hi = float((C @ v).min()) - 1, float((C @ v).max()) + 1; cuts = sorted((x0, x1) for x0, x1, y0, y1 in other if y0 < 3.0); free, x = [], lo
+            for x0, x1 in cuts + [(hi, hi)]:
+                if x0 - x > 5: free.append((x, x0))
+                x = max(x, x1)
+            if not free: continue
+            lo, hi = max(free, key=lambda q: (sum(min(q[1], x1) - max(q[0], x0) for x0, x1, _, _ in own if min(q[1], x1) > max(q[0], x0)), q[1] - q[0])); own = [q for q in own if q[0] > lo - .5 and q[1] < hi + .5]; far = [q[3] for q in own]
+            for w in walls:                                                      # partitions parallel to the facade
+                d = np.subtract(w["b"], w["a"]).astype(float); m = np.add(w["a"], w["b"]) / 2 - a
+                if abs(unit(d) @ n) < .06 and np.linalg.norm(d) > 1.9 and 1.5 < m @ n < 9.5 and lo < m @ v < hi: far.append(float(m @ n) + w["t"] / 2 + .05)
+            D = max(far, default=4.6); D = max([min([D] + [y0 - .05 for x0, x1, y0, y1 in other if y0 >= 3.0 and min(x1, hi) - max(x0, lo) > .3])] + [q[3] for q in own])
+            z = MultiPolygon([p for p in polys(rest.intersection(rect(a, v, lo, hi, -1, D))) if p.area > 7])
+            if z.area < 14: continue
+            r.zones.append((z, org, u, mod)); rest = rest.difference(z)
+        rest = MultiPolygon([p for p in polys(rest) if p.area > .02])
+        if not r.zones: r.zones = [(r.poly, *main)]
+        elif rest.area > .3: r.zones.append((rest, *main))
         return r.zones
 
     def office_ceiling(s, r):

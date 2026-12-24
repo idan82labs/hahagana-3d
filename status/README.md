@@ -1,0 +1,57 @@
+# STATUS Business House, Nesher: interactive 3D model
+
+The whole building with its 93 offices, furniture options, plaza and surroundings, in real time in the browser. Three.js with own shaders, and an own ray tracing engine in Rust that runs both in the page (WebAssembly + GLSL) and as a native renderer.
+
+**State: work in progress.** What is still missing is listed at the end.
+
+## Run it
+
+```
+python3 -m http.server 8080        # in the root of the repository
+http://localhost:8080/status/      # WebGL2, no build step
+```
+
+`node tools/release.mjs --out dist --check` makes the packed version for hosting (see the head of the file).
+
+## What is in here
+
+| Folder | Content |
+|---|---|
+| `src/core`, `src/main.js` | start, state, quality levels, loading |
+| `src/render` | frame pipeline, material system, instancing, sky, glass ([README](src/render/README.md)) |
+| `src/rt`, `engine` | ray tracing in the page, the Rust engine ([README](engine/README.md)) |
+| `src/world` | building, interiors, surroundings, far view |
+| `src/ui`, `src/nav` | interface (Hebrew, English), camera, walking, tours |
+| `data` | plans, levels, layouts, lights, materials, survey, gaps, credits |
+| `pipeline` | the scripts that produce every model and texture |
+| `qa`, `tools` | checks against the plans and pictures; packing, screenshots |
+
+`CONTRACT.md` is the technical reference: coordinate frame, units, file formats, interfaces.
+
+## How exact is it
+
+- Floors 1 to 5 and the typical floor 6-10 are digitised from the brochure plans. On the floors with printed dimensions (2 to 5) the model meets them within 3 cm, typically 0.5 cm.
+- Heights were never published. They are measured in the architect's pictures after solving the cameras: 3.80 m per office floor (about 90 % sure), 6.90 m for the ground floor (about 85 % sure).
+- The position on the map comes from the concrete cores on the 2026 aerial photo, good to about 0.12 m.
+- Roads, kerbs, markings, fences, trees and neighbours were surveyed on the 2026 aerial photo and on aerial panoramas from 2023.
+
+## What the published material does not contain
+
+| Missing | What the model shows instead |
+|---|---|
+| Plan of the ground floor, lobby and shops | built from the pictures on brochure pages 11 to 14 and the lines of the floors above |
+| Plan of the roof | built from the pictures on pages 4 and 5 |
+| Car park: levels, entrance, ramp | not modelled; nothing shows where the ramp meets the road |
+| Sections, ceiling heights, material specification | assumed: 2.95 m clear height in the offices, finishes after the pictures |
+| Dimensions on floors 1 and 6 to 10 | scaled from the drawings, checked against the printed areas |
+| Furniture and office numbers on floor 1 | own proposal |
+
+Contradictions in the material, and what the model follows: the pictures show 9 office floors, plans and text 10 (plans). The text names 7 lifts, the typical floor has 5 (plans). The north arrow of the brochure is wrong (map). The pictures draw the plot about 3 m longer than it is (survey).
+
+Every single assumption, with its confidence, is in `data/gaps.json` and in the application under "About the model".
+
+## Sources and licences
+
+Brochure, project website, aerial photo and panoramas were used to look at and to measure; none of their pictures is in this repository. Models and most textures are own work. Third-party parts: OpenStreetMap (ODbL), Copernicus elevation and Sentinel-2 data, CC0 textures, open fonts (SIL OFL), three.js (MIT). The full list is in `data/credits.json`.
+
+All plans, pictures and dimensions are for illustration only.

@@ -124,10 +124,10 @@ T1["fire_station"] = dict(
         dict(kind="shed", poly=[(22.45, -42.1), (19.75, -44.05), (22.1, -47.1), (24.4, -45.4)], z=3.0, h=2.5, mat="corrugated_white", note="white ribbed sheet roof on posts against the yard wall"),
         dict(kind="ladder_mast", p=(18.45, -47.8), z=3.5, h=11.9, mat="metal_red", note="red steel mast for drying hoses, 0.25 m thick, 1.5 m cross arm with pulleys on top, white aluminium ladder next to it"),
         *[dict(kind="lamp_post_red", p=p, z=z, h=6.0, mat="metal_red", note="red round post 0.14 m with a small white flat lamp head") for p, z in (((12.7, -54.4), 3.5), ((20.75, -39.9), 2.7), ((2.9, -36.8), 3.0), ((14.2, -26.7), 1.75))],
-          dict(kind="ibc_tanks", p=(16.3, -49.2), z=3.2, size=[3.3, 1.2, 1.15], bearing=139, mat="plastic_white", note="three white 1 m3 liquid tanks in wire cages in a row, small wooden table and chairs 3 m further west"), dict(kind="bin", p=(19.2, -46.8), z=3.1, size=[1.2, 1.0, 1.1], bearing=139, mat="metal_white"),
+          dict(kind="ibc_tanks", p=(14.6, -52.0), z=2.75, size=[3.3, 1.2, 1.15], bearing=322, mat="plastic_white", note="three white 1 m3 liquid tanks in wire cages in a row in front of the police fence, a white sheet over two of them, small wooden table and chairs 3 m further west"), dict(kind="bin", p=(19.2, -46.8), z=3.1, size=[1.2, 1.0, 1.1], bearing=139, mat="metal_white"),
           dict(kind="big_bag", p=(6.6, -33.4), z=2.6, size=[1.6, 1.0, 1.0], bearing=60, mat="plastic_white", note="two white bulk bags beside the red and white kerb"),
         *[dict(kind="trailer", p=p, z=2.65, size=[1.4, 2.4, 1.45], bearing=241, mat="metal_red", note="small single-axle trailer with a red tarpaulin box, drawbar towards WSW" + t) for p, t in (((17.05, -37.7), ""), ((15.9, -35.8), ", white lettering on its side"))],
-        dict(kind="booth", poly=[(2.9, -28.2), (1.7, -28.6), (.5, -25.7), (2.2, -25.3)], h=2.4, mat="metal_white", note="small guard booth beside the sliding gate, flat white sheet roof, half hidden by jacaranda crowns"),
+        dict(kind="booth", poly=[(3.2, -28.2), (2.5, -26.5), (-.6, -27.5), (.1, -29.1)], h=2.4, mat="metal_white", note="small guard booth beside the sliding gate, flat white sheet roof, half hidden by jacaranda crowns"),
         dict(kind="flag_pole", p=(-9.9, -50.3), z=2.9, h=7.2, note="white flag"), dict(kind="flag_pole", p=(-13.4, -50.5), z=2.9, h=6.0, note="red fire-service flag"), dict(kind="flag_pole", p=(-5.6, -55.4), z=2.9, h=7.2, note="national flag"),
     ],
     description="""Fire and rescue station on the south side of the junction, 72 m from our W corner. The yard climbs from z 1.7 at the sliding gate to 3.4 in front of the gates.
@@ -164,7 +164,12 @@ T1["police"] = dict(
         *[dict(kind="ac_unit", p=p, size=[1.0, .45, .9], bearing=128, mat="metal_white") for p in [(20.9, -57.4), (21.7, -58.4), (22.5, -59.4), (23.3, -60.4), (24.1, -61.4), (12.6, -62.6), (3.0, -68.6), (4.0, -67.8), (16.4, -74.0), (17.4, -73.2), (18.4, -72.4), (19.4, -71.6), (20.4, -70.8), (24.6, -66.6), (22.0, -61.8)]],
         dict(kind="antenna", p=(19.6, -56.2), h=4.0),
     ],
-    free=[dict(kind="water_tank", p=(4.4, -94.5), size=[3.0, 2.2, 2.4], bearing=52, mat="metal_white"), dict(kind="container", p=(7.8, -96.3), size=[3.2, 1.9, 2.2], bearing=52, mat="metal_white"),
+    free=[dict(kind="shed", poly=[(25.3, -55.0), (27.4, -53.7), (28.7, -56.8), (26.3, -57.9)], z=3.0, h=2.2, mat="corrugated_grey", ridge=[(26.2, -54.4), (27.6, -57.3)], note="grey garden shed with a low pitched roof and a white ridge strip, between the building and the fence"),
+          dict(kind="canopy", poly=[(24.4, -54.0), (26.9, -52.3), (27.4, -53.7), (25.3, -55.0)], z=3.0, h=2.0, mat="corrugated_grey", note="lean-to on the north-west side of the shed"),
+          dict(kind="pergola", poly=[(28.8, -64.4), (31.1, -62.4), (33.2, -65.7), (31.2, -67.4)], z=3.65, h=2.5, mat="metal_white", note="open white pergola: four posts, frame 0.2 m wide, two cross beams each way (3 x 3 open fields), benches below, on brick paving"),
+          dict(kind="shed", poly=[(27.7, -68.7), (30.1, -67.4), (31.2, -69.2), (28.8, -70.4)], z=3.85, h=2.6, mat="alu_silver", ridge=[(28.9, -68.1), (30.0, -69.8)], note="grey sheet-metal cabinet with a low pitched roof on a 0.5 m concrete base"),
+          dict(kind="box", p=(24.0, -70.1), z=3.8, size=[1.5, 1.3, 1.0], bearing=52, mat="metal_white", note="white box at the foot of the wall"),
+          dict(kind="water_tank", p=(4.4, -94.5), size=[3.0, 2.2, 2.4], bearing=52, mat="metal_white"), dict(kind="container", p=(7.8, -96.3), size=[3.2, 1.9, 2.2], bearing=52, mat="metal_white"),
           dict(kind="flag_pole", p=(27.5, -65.4), z=11.0, h=3.2, note="on the roof edge, national flag"), dict(kind="flag_pole", p=(25.9, -63.2), z=11.0, h=3.0, note="on the roof edge, orange flag")],
     description="""Two-storey public building of cream coursed stone, 60 m SW of our facade behind the bus shelter and a row of trees. Compact block 23 x 15 m, parapet z 11.8; the NE side towards the road has a blank stone slab 1.6 m in front of the wall with two lines of dark lettering and a grey perforated screen below them.
 Flat light roof with six dark solar fields, a white skylight box in the middle and about 15 small AC units along the NE and SE edge. Grey steel picket fence 1.9 m between stone piers round the yard, ten slim cypresses in a white-pebble bed along its NW side, flags on the roof edge and at the street gate.""",
@@ -311,7 +316,7 @@ T1["cemetery_house"] = dict(
 T1["container_white"] = dict(
     name="White container on the lot across HaShalom", storeys=1, ground=-3.1, h=2.4, z_top=-.7, roof="flat", roof_mat="corrugated_white",
     outline=[(166.1, -7.3), (170.9, -6.9), (171.1, -9.4), (166.3, -9.8)], parts=[dict(id="box", poly=[(166.1, -7.3), (170.9, -6.9), (171.1, -9.4), (166.3, -9.8)], z0=-3.1, z1=-.7, wall="corrugated_white", roof=dict(kind="flat", mat="corrugated_white", z=-.7))],
-    facade=dict(wall="corrugated_white"), features=[], roof_details=[], description="Single white office container 4.8 x 2.5 m in the scrub east of the turning loop.", refs=["yard_ortho.jpg"])
+    facade=dict(wall="corrugated_white"), features=[], roof_details=[], description="Single white office container 4.8 x 2.5 m in the scrub east of the turning loop.", refs=["container_white_ortho.jpg"])
 
 T1["cemetery_box"] = dict(
     name="Old cemetery, mausoleum roof", storeys=1, ground=-.6, h=2.6, z_top=2.0, roof="flat", roof_mat="concrete_light",
@@ -321,4 +326,4 @@ T1["cemetery_box"] = dict(
 T1["ruin_ne"] = dict(
     name="Concrete ruin in the scrub", storeys=1, ground=-5.3, h=2.8, z_top=-2.5, roof="flat", roof_mat="concrete_weathered",
     outline=[(209.2, 4.0), (217.9, 12.9), (220.6, 10.0), (211.4, .9)], parts=[dict(id="ruin", poly=[(209.2, 4.0), (217.9, 12.9), (220.6, 10.0), (211.4, .9)], z0=-5.6, z1=-2.5, wall="concrete_weathered", roof=dict(kind="flat", mat="concrete_weathered", z=-2.5), note="half of the roof slab is missing (NE end)")],
-    facade=dict(wall="concrete_weathered"), features=[], roof_details=[], description="Roofless-looking old concrete shed 12.5 x 4 m, walls stained and overgrown.", refs=["yard_ortho.jpg"])
+    facade=dict(wall="concrete_weathered"), features=[], roof_details=[], description="Roofless-looking old concrete shed 12.5 x 4 m, walls stained and overgrown.", refs=["ruin_ne_ortho.jpg"])

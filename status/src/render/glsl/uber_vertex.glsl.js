@@ -13,6 +13,7 @@ in vec4 aWind; uniform vec4 uWind;            // aWind: bend weight, phase · uW
 #endif
 uniform vec4 uObj;             // x added to office indices > 0, y level 0..11 (-1 = exterior / absolute), z -, w -
 uniform float uLevelY[12];     // world y of every finished floor, incl. the explode offset
+uniform float uLevelLod[12];   // > 1: things on this floor are seen from outside through reflecting glass, coarser LODs will do (instancer.js)
 flat out int vMat;             // material row after palette substitution
 flat out ivec4 vIds;           // office index, state flags (1 highlight, 2 hidden, 4 selected), level (-1 none), variant
 flat out vec4 vInst;           // x lamp dimmer, y random 0..1, z layout variant, w LOD fade (1 = opaque)
@@ -57,7 +58,7 @@ void main() {
   wp = rot * p;
   #endif
   n = rot * n; wp += vec3(i0.x, i0.y, i0.z); vLoc = wp; if (level >= 0) wp.y += uLevelY[level];
-  float dist = distance(vec3(i0.x, i0.y + (level >= 0 ? uLevelY[level] : 0.), i0.z), uCamPos) * i2.w; // LOD cross-fade: two neighbouring LODs are drawn with complementary dither masks (instancer.js uses the same distance)
+  float dist = distance(vec3(i0.x, i0.y + (level >= 0 ? uLevelY[level] : 0.), i0.z), uCamPos) * i2.w * (vInside > .5 && level >= 0 ? uLevelLod[level] : 1.); // LOD cross-fade: two neighbouring LODs are drawn with complementary dither masks (instancer.js uses the same distance)
   if (d0.y > 0.) fade = min(fade, smoothstep(d0.y * .92, d0.y * 1.08, dist)); if (d0.z > 0.) fade = min(fade, 1. - smoothstep(d0.z * .92, d0.z * 1.08, dist)) ; if (d0.y > 0. && dist < d0.y * 1.08) fade = -fade;
 #else
   office = int(aOffice + .5); vInside = office >= 32768 ? 1. : 0.; office &= 32767; if (office > 0) office = max(office + int(floor(uObj.x + .5)), 0);

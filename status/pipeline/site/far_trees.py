@@ -50,9 +50,23 @@ def build(view=False):
     C, _ = crowns(); x, y = en2b_np(C[:, 0], C[:, 1]); d = np.hypot(x - CENTRE[0], y - CENTRE[1]); k = d > O.get("radius", 320) + 2; C, x, y, d = C[k], x[k], y[k], d[k]
     bl = STRtree([p for t, p in G["building"]]); rd = STRtree([__import__("shapely").LineString(p) for t, p in G["road"]]); xy = np.c_[x, y]; pts = __import__("shapely").points(xy); inb = np.zeros(len(xy), bool); i, _ = bl.query(pts, predicate="within"); inb[i] = True; field = STRtree([q for k_, t, q in G["area"] if k_ == "farmland"]); i, _ = field.query(pts, predicate="within"); inb[i] = True
     wet = STRtree([q for t, q in G["water"]]); i, _ = wet.query(pts, predicate="within"); inb[i] = True; C, x, y = C[~inb], x[~inb], y[~inb]; z = T.z(x, y)
-    for (e, n, r, g, v), xx, yy, zz in zip(C, x, y, z):
+    # no crowns on carriageways; beside the highway and the railway stand low bushes only
+    L_ = __import__("shapely").LineString; from far_ground import width; pt = __import__("shapely").points(np.c_[x, y]); on = np.zeros(len(x), bool); side = np.zeros(len(x), bool)
+    for t, p in G["road"]:
+        if t["highway"] in ("track", "path"): continue
+        g = L_(p); b = g.bounds; big = t["highway"] in ("motorway", "trunk", "motorway_link", "trunk_link"); w = width(t)[0] / 2; m = np.nonzero((x > b[0] - 40) & (x < b[2] + 40) & (y > b[1] - 40) & (y < b[3] + 40) & ~on)[0]
+        if len(m): q = __import__("shapely").distance(pt[m], g); on[m[q < w + .4]] = True; side[m[big & (q < 34)]] = True
+    for t, p in G["rail"]:
+        g = L_(p); m = np.nonzero((np.abs(x - p[:, 0].mean()) < np.ptp(p[:, 0]) / 2 + 40) & (np.abs(y - p[:, 1].mean()) < np.ptp(p[:, 1]) / 2 + 40))[0]
+        if len(m): q = __import__("shapely").distance(pt[m], g); on[m[q < 5]] = True; side[m[q < 16]] = True
+    woods = STRtree([q for k_, t, q in G["area"] if k_ in ("forest", "wood", "scrub")]); inw = np.zeros(len(x), bool); i, _ = woods.query(pt, predicate="within"); inw[i] = True; dd = np.hypot(x - CENTRE[0], y - CENTRE[1])
+    keep = ~on & ~(side & (rng.random(len(x)) > .45)) & ~(inw & (rng.random(len(x)) < np.clip((dd - 850) / 500, 0, 1)))        # far woods are a relief of crowns in the ground shader
+    plain = ((z < 5) & (y > 170)) | side; C, x, y, z, plain, side = [q[keep] for q in (C, x, y, z, plain, side)]
+    for (e, n, r, g, v), xx, yy, zz, pl, sd in zip(C, x, y, z, plain, side):
         u = rng.random(); hill = zz > 25
-        if r <= 1.7: s, h = ("cypress", rng.uniform(6, 13)) if u < .16 else ("palm", rng.uniform(6, 11)) if u < .24 else ("shrub", rng.uniform(1.8, 3.2)) if u < .6 else ("olive", rng.uniform(3, 4.5))
+        if pl and (sd or r < 3.6): s, h = ("shrub", rng.uniform(1.3, 2.6) if sd else rng.uniform(1.6, 3.6)) if sd or u < .82 else ("palm", rng.uniform(6, 10)) if u < .86 else ("olive", rng.uniform(3, 4.5))
+        elif pl: s, h = ("broad", rng.uniform(4.5, 7)) if u < .6 else ("eucalyptus", rng.uniform(9, 15))
+        elif r <= 1.7: s, h = ("cypress", rng.uniform(6, 13)) if u < .16 else ("palm", rng.uniform(6, 11)) if u < .24 else ("shrub", rng.uniform(1.8, 3.2)) if u < .6 else ("olive", rng.uniform(3, 4.5))
         elif r <= 3.1: s, h = ("cypress", rng.uniform(9, 16)) if u < .09 else ("olive", rng.uniform(4, 5.5)) if u < .32 else ("ficus", rng.uniform(5, 8)) if u < .62 else ("pine", rng.uniform(7, 11)) if u < (.8 if hill else .68) else ("broad", rng.uniform(5, 8))
         else: s, h = ("pine", rng.uniform(9, 14)) if u < (.45 if hill else .15) else ("eucalyptus", rng.uniform(12, 19)) if u < (.52 if hill else .4) else ("ficus", rng.uniform(7, 11)) if u < .75 else ("broad", rng.uniform(7, 10))
         add(xx, yy, h, max(r, 1.1) * (1.0 if s not in ("cypress",) else .62) * rng.uniform(.95, 1.15), s, np.clip((v - .1) / .35, 0, 1))
@@ -60,7 +74,7 @@ def build(view=False):
     # beyond the ortho: woods and gardens by infrared brightness, only where they can be seen
     az, vr, vis = viewshed(T, 80, 8); half = 4200; m = 60000; q = rng.uniform(-half, half, (m, 2)) + CENTRE; e, nn = b2en_np(q[:, 0], q[:, 1]); d = np.hypot(*(q - CENTRE).T); a = (np.arctan2(q[:, 1] - CENTRE[1], q[:, 0] - CENTRE[0]) % (2 * np.pi) / (2 * np.pi) * len(az)).astype(int) % len(az); j = np.clip(np.searchsorted(vr, d), 0, len(vr) - 1)
     k = ((e < -1415) | (e > 1575) | (nn < -1495) | (nn > 1495)) & (d < half) & vis[a, j]; q, d = q[k], d[k]; rgb, ni = sat().refl(q[:, 0], q[:, 1]); nd = (ni - rgb[:, 0]) / (ni + rgb[:, 0]); pts = __import__("shapely").points(q); fl = np.zeros(len(q), bool); i, _ = field.query(pts, predicate="within"); fl[i] = True; i, _ = wet.query(pts, predicate="within"); fl[i] = True; i, _ = bl.query(pts, predicate="within"); fl[i] = True
-    wd = STRtree([z_ for k_, t, z_ in G["area"] if k_ in ("forest", "wood", "scrub")]); inw = np.zeros(len(q), bool); i, _ = wd.query(pts, predicate="within"); inw[i] = True; dens = np.where(inw, .75, .35) * np.clip((nd - .3) / .3, 0, 1) * np.clip((.16 - rgb[:, 1]) / .07, 0, 1); k = (~fl) & (rng.random(len(q)) < dens)
+    wd = STRtree([z_ for k_, t, z_ in G["area"] if k_ in ("forest", "wood", "scrub")]); inw = np.zeros(len(q), bool); i, _ = wd.query(pts, predicate="within"); inw[i] = True; dens = np.where(inw, np.where(d < 1600, .5, 0.), .35) * np.clip((nd - .3) / .3, 0, 1) * np.clip((.16 - rgb[:, 1]) / .07, 0, 1); k = (~fl) & (rng.random(len(q)) < dens)
     for (xx, yy), w in zip(q[k], inw[k]): u = rng.random(); s = "pine" if u < .5 else "broad" if u < .85 else "cypress"; add(xx, yy, rng.uniform(6, 12), rng.uniform(2.6, 4.6) * (.5 if s == "cypress" else 1), s, rng.random())
     P = np.array(P); H, R, S, V = [np.array(q) for q in (H, R, S, V)]; d = np.hypot(*(P - CENTRE).T); z = T.z(P[:, 0], P[:, 1]) - drop(d); o = np.argsort(d); np.savez_compressed(CACHE / "work/trees.npz", p=np.c_[P, z][o].astype("f4"), h=H[o].astype("f4"), r=R[o].astype("f4"), s=S[o].astype("u1"), v=V[o].astype("f4"))
     print("trees", len(P), "survey + ortho", n1, "by distance", np.histogram(d, [0, 200, 320, 600, 1000, 1500, 5000])[0], dict(zip(SPECIES, np.bincount(S, minlength=8))))

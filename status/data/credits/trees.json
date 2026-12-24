@@ -1,0 +1,30 @@
+[
+ {
+  "name": "Poly Haven: Bark Willow 02",
+  "author": "Charlotte Baglioni",
+  "license": "CC0-1.0",
+  "url": "https://polyhaven.com/a/bark_willow_02",
+  "used_for": "texture set bark_brown"
+ },
+ {
+  "name": "Poly Haven: Sakura Bark",
+  "author": "Charlotte Baglioni",
+  "license": "CC0-1.0",
+  "url": "https://polyhaven.com/a/sakura_bark",
+  "used_for": "texture set bark_grey"
+ },
+ {
+  "name": "Poly Haven: Palm Tree Bark",
+  "author": "Dimitrios Savva, Rico Cilliers",
+  "license": "CC0-1.0",
+  "url": "https://polyhaven.com/a/palm_tree_bark",
+  "used_for": "texture set bark_palm"
+ },
+ {
+  "name": "Poly Haven: Japanese Sycamore",
+  "author": "Charlotte Baglioni",
+  "license": "CC0-1.0",
+  "url": "https://polyhaven.com/a/japanese_sycamore",
+  "used_for": "texture set bark_eucalyptus"
+ }
+]

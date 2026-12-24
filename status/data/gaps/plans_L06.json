@@ -1,0 +1,140 @@
+[
+ {
+  "item": "Floors 6-10, dimensions",
+  "what_is_missing": "Page 22 prints no dimension at all; it is a 300-dpi raster with 2.08 cm per pixel",
+  "what_we_assumed": "Everything was measured in the raster with a sub-pixel line filter (repeatability 2 mm) and checked against the 15 printed areas; dims stays empty",
+  "confidence": 0.9
+ },
+ {
+  "item": "Columns inside the offices",
+  "what_is_missing": "Page 22 has its column layer switched off, pages 18-21 draw the columns",
+  "what_we_assumed": "Columns kept with the sizes of floor 5 (common.json). What stood in a column or behind one gave way: 21 desks moved (up to 1.94 m) or shortened (to 1.14 m at least), the chairs of 3 more desks, 12 cabinet runs shortened, 1 door. L06_data.FIX lists every piece with its column; the tables above it keep the drawn numbers",
+  "confidence": 0.75
+ },
+ {
+  "item": "Office 4, door of the storage room (L06-4-d04)",
+  "what_is_missing": "Column C-col-03 stands 9 cm in front of the drawn door",
+  "what_we_assumed": "Door moved 0.77 m W, to x 35.236-36.000, and made 0.76 wide instead of 0.87; the shelves on the west wall of the room start at y 13.20 instead of 12.37 to clear the leaf",
+  "confidence": 0.7
+ },
+ {
+  "item": "Office 3, workstation at column C-col-11",
+  "what_is_missing": "The column stands in one of two desks that are drawn back to back in the slanted wing",
+  "what_we_assumed": "That desk was turned by 90 degrees and placed 1.94 m further out, at the SE facade, with its chair and monitor; the other one moved 9 cm",
+  "confidence": 0.6
+ },
+ {
+  "item": "Office 1, desks at columns C-col-04, C-col-17 and C-NE",
+  "what_is_missing": "Seven drawn desks meet these columns",
+  "what_we_assumed": "Row of four at C-col-04 shortened from 1.30-1.62 to 1.14-1.23 m each, pair at C-col-17 moved 0.82 m N, desk at C-NE shortened from 1.61 to 1.19 m",
+  "confidence": 0.65
+ },
+ {
+  "item": "Office 5, desk clusters at C-col-round and C-col-16",
+  "what_is_missing": "Both blocks of four desks touch a column",
+  "what_we_assumed": "Blocks moved 0.27 m and 0.17 m in +x; the user next to C-col-round sits 0.6 m further along the desk. The cabinets at y 10.04 stay behind C-col-16 with a gap of 17 cm",
+  "confidence": 0.7
+ },
+ {
+  "item": "Office 5, lone task chair at (7.36, 25.91)",
+  "what_is_missing": "A chair is drawn without a desk",
+  "what_we_assumed": "Placed as drawn; it is the only chair that faces nothing",
+  "confidence": 0.8
+ },
+ {
+  "item": "Glazed office fronts",
+  "what_is_missing": "The page has no legend; the fronts are drawn 7-8 cm wide, the other partitions 17-19 cm",
+  "what_we_assumed": "Thin = partition_glass 0.05 with glass doors 2.35 high, thick = plasterboard 0.10 with solid doors 2.12, double doors 2.30, partitions up to the ceiling",
+  "confidence": 0.75
+ },
+ {
+  "item": "Partitions that end at the SE facade, office 3",
+  "what_is_missing": "The mullions of page 22 are drawn a little beside those of pages 18-21",
+  "what_we_assumed": "Partitions end on the mullions of common.json: 1.7-2.0 cm beside the drawn line, the glazed end L06-3-w08 3.1 cm. On the SW side they stand between the mullions as drawn (page 22 draws those mullions 50 mm further SE)",
+  "confidence": 0.85
+ },
+ {
+  "item": "Walls L06-w-1-5 and L06-w-2-3",
+  "what_is_missing": "Drawn against a window, not against a pier",
+  "what_we_assumed": "The walls run through the window reveal up to the glazing",
+  "confidence": 0.6
+ },
+ {
+  "item": "Corridor wall L06-w-corr-N2 at the cupboards of core B",
+  "what_is_missing": "Drawn 2 cm behind the cupboard fronts",
+  "what_we_assumed": "Modelled flush with them",
+  "confidence": 0.8
+ },
+ {
+  "item": "Heights, types and depths of cabinets",
+  "what_is_missing": "The plan shows rectangles 0.31-0.67 m deep without type or height",
+  "what_we_assumed": "Runs below windows low, all others tall; the model with the nearest depth is used (cabinet_tall and cabinet_low 0.47, credenza 0.45, shelf_wall 0.41). Length as drawn, depth up to 20 cm different; 12 ends of desks and side returns that touch such a front are 5.3-7.6 cm shorter than drawn, one more desk (office 4, x 23.84, y 10.03) ends 5.8 cm earlier at the wall face",
+  "confidence": 0.55
+ },
+ {
+  "item": "Monitors",
+  "what_is_missing": "The laptop symbol lies in a corner of the desk",
+  "what_we_assumed": "One pc_monitor for each of the 140 symbols, in front of the chair instead of in the corner, z 0.74, on executive desks 0.75",
+  "confidence": 0.8
+ },
+ {
+  "item": "Round tables",
+  "what_is_missing": "Drawn diameters 1.60 (four tables) and 1.38 (office 4); the model has 1.50 and does not stretch",
+  "what_we_assumed": "Model used as it is, chairs at most 5 cm away from the drawn places",
+  "confidence": 0.85
+ },
+ {
+  "item": "Organic coffee tables, side table of office 1",
+  "what_is_missing": "Drawn 1.24 x 0.92 m and 0.41 m in diameter; the models are 1.20 x 0.70 and 0.60",
+  "what_we_assumed": "Models at the drawn centre; the table of office 5 moved 16 cm so that the armchairs do not touch it",
+  "confidence": 0.7
+ },
+ {
+  "item": "Kitchen sinks",
+  "what_is_missing": "The models have the sink in the middle or 0.60 m from the end, the page draws it elsewhere",
+  "what_we_assumed": "Sink of the model 0.5 m (office 2), 0 (office 3), 0.3 m (office 4) and 0.6 m (office 5) beside the drawn one. The drawn position is stored in the item as sink [x, y]",
+  "confidence": 0.8
+ },
+ {
+  "item": "Bar shelf of office 3",
+  "what_is_missing": "Drawn 0.49 deep; the model table_high is 0.80 deep",
+  "what_we_assumed": "Back on the wall; the stools moved 9 cm towards the window, under the top and behind the foot rail",
+  "confidence": 0.7
+ },
+ {
+  "item": "Reception of office 1",
+  "what_is_missing": "One rectangle 2.57 x 0.75 with two visitors at it and no laptop symbol",
+  "what_we_assumed": "Two joined desk_exec of 1.29 m without monitor. The receptions of offices 2-5 are 0.90 deep and use reception_desk",
+  "confidence": 0.7
+ },
+ {
+  "item": "Executive desks",
+  "what_is_missing": "The model has its drawers on the right of the user; there is no mirrored version",
+  "what_we_assumed": "In 13 of 44 offices the knees of the user meet the drawers; at (66.21, 6.83) in office 3 the chair overlaps them by 8 cm. A mirrored model would solve it",
+  "confidence": 0.7
+ },
+ {
+  "item": "Chairs",
+  "what_is_missing": "Drawn tucked in up to the edge of the table",
+  "what_we_assumed": "Moved back or sideways, at most 5 cm, where legs would meet drawers, table legs or other chairs; the visitors at C-col-22 (office 4) turned by 4 instead of 11-12 degrees",
+  "confidence": 0.85
+ },
+ {
+  "item": "Slanted line in the lounge of office 3",
+  "what_is_missing": "Page 22 draws a line from (63.18, 7.17) to (63.53, 6.35) without a meaning",
+  "what_we_assumed": "Not modelled; probably the edge of a floor finish",
+  "confidence": 0.5
+ },
+ {
+  "item": "Printed areas of the shelters",
+  "what_is_missing": "The shelter of core A is printed with 34 m2, its walls give 31.4; core B 25 against 23.6",
+  "what_we_assumed": "Walls as drawn, the same as on pages 18-21",
+  "confidence": 0.8
+ },
+ {
+  "item": "Facade heights of floors 6-10",
+  "what_is_missing": "Not on the page",
+  "what_we_assumed": "Taken from levels.json when L06.py runs",
+  "confidence": 0.8
+ }
+]

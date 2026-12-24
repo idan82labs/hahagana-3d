@@ -1,0 +1,105 @@
+"""Packs everything of the far view: status/assets/far/far.bin.gz (one gzip file: JSON header + typed arrays) and KTX2 textures.
+
+    python3 far_build.py pack                 terrain, city, trees, lights, lines, facade tiles, skyline -> far.bin.gz
+    python3 far_build.py tex 0 1 2 3 cards    textures (levels that are not painted at full size yet are taken from a 1024 px draft with --draft)
+
+far.bin.gz, unpacked: u32 length of the header, header {name: [type, offset, count, itemsize]} + "meta", padded to 16 bytes, arrays little endian.
+"""
+import gzip, json, math, os, struct, subprocess, sys, tempfile
+from pathlib import Path
+import cv2, numpy as np
+
+HERE = Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "textures")]
+from far_osm import CACHE
+import frames as FR
+OUT = HERE.parents[1] / "assets/far"; SITE = HERE.parents[1] / "data/site"; BASISU = Path(os.environ.get("BASISU", CACHE.parent / "texcache/bin/basisu"))
+
+
+def basisu(img, dst, *opt, mips=True):
+    """img: uint8 RGB(A), row 0 = top of the picture = v 1 (stored bottom-up, uploaded without a flip)"""
+    with tempfile.TemporaryDirectory(dir=CACHE / "work") as t:
+        f = Path(t) / "a.png"; cv2.imwrite(str(f), cv2.cvtColor(img[::-1], cv2.COLOR_RGBA2BGRA if img.shape[2] == 4 else cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        p = subprocess.run([str(BASISU), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *(["-mipmap"] if mips else []), *map(str, opt), "-file", str(f), "-output_file", str(dst)], capture_output=True, text=True)
+        if p.returncode or not Path(dst).exists(): sys.exit(p.stdout[-2000:] + p.stderr[-2000:])
+    print(Path(dst).name, img.shape, round(Path(dst).stat().st_size / 1e6, 2), "MB", flush=True)
+
+
+def tex(names, draft):
+    import far_ground as g
+    for k in names:
+        if k == "cards":
+            A, N = np.load(CACHE / "work/cards_rgb.npy"), np.load(CACHE / "work/cards_nrm.npy"); basisu(np.dstack([g.srgb8(A[..., :3] * 2.5, False), np.uint8(np.clip(A[..., 3], 0, 1) * 255 + .5)]), OUT / "cards_rgb.ktx2", "-uastc", "-uastc_level", 2, "-uastc_rdo_l", 1.0, "-ktx2_zstandard_level", 18, "-mip_scale", 1.0)
+            basisu(np.uint8(np.clip(np.dstack([N[..., :3] * .5 + .5, N[..., 3]]), 0, 1) * 255 + .5), OUT / "cards_nrm.ktx2", "-uastc", "-linear", "-uastc_level", 2, "-uastc_rdo_l", 1.5, "-ktx2_zstandard_level", 18); continue
+        k = int(k)
+        if draft: z = np.load(CACHE / "work/trees.npz"); C, M = g.paint(k, np.c_[z["p"][:, :2], z["r"]], 1024); M = {a: np.uint8(b * 255) for a, b in M.items()}
+        else: C, M = g.join(k) if (CACHE / f"work/gnd{k}_0.npz").exists() else g.paint(k)
+        a = np.where(M["water"] > 127, 255, np.minimum(M["wood"] // 2, 110)).astype(np.uint8) if k < 2 else np.maximum(M["water"], 0).astype(np.uint8); basisu(np.dstack([g.srgb8(C * SCALE[k], True), a]), OUT / f"gnd{k}.ktx2", "-etc1s", "-q", 160 if k == 0 else 140, "-comp_level", 1 if draft else 2)
+
+
+SCALE = [2.0, 2.0, 2.0, 2.0]                                  # stored reflectance = real * scale (dark ground uses the range of 8 bit better)
+
+
+def lights(T):
+    """street lamps along the roads (x, y, z of the lamp, strength), thinned with the distance; house lights far away are derived in the browser"""
+    from far_ground import geo, width
+    from far_terrain import drop, CENTRE
+    from shapely.geometry import LineString
+    P = []; rng = np.random.default_rng(8)
+    for t, p in geo()["road"]:
+        h = t["highway"]; d = np.hypot(*(p - CENTRE).T).min()
+        if h in ("track", "service", "busway") and d > 700 or h == "track" or t.get("lit") == "no" or d > 12000: continue
+        big = h in ("motorway", "trunk", "primary", "secondary", "motorway_link", "trunk_link", "primary_link"); step = (42 if big else 33) * (1 if d < 3000 else 1.7 if d < 6000 else 2.6 if big else 4); L = LineString(p); w = width(t)[0] / 2 + .8
+        for s in np.arange(step * rng.random(), L.length, step):
+            a, b = np.array(L.interpolate(s).coords[0]), np.array(L.interpolate(min(L.length, s + 1)).coords[0]); v = b - a; n = np.hypot(*v); v = np.array([-v[1], v[0]]) / n if n > .1 else np.array([0, 1.]); q = a + v * w * (1 if int(s / step) % 2 or big else -1); P.append((*q, 11. if big else 7.5, 1.6 if big else .8))
+    P = np.array(P); d = np.hypot(*(P[:, :2] - CENTRE).T); k = (d > 160); P, d = P[k], d[k]; P[:, 2] += T.z(P[:, 0], P[:, 1]) - drop(d); return P.astype("f4")
+
+
+def shades(T):
+    """rough blocks of what the neighbours' team draws and of STATUS itself: they only throw shadows on the far ground (footprints, foot height, top)"""
+    from shapely.geometry import Polygon
+    P, S, R = [], [0], []
+    for b in json.loads((SITE / "objects.json").read_text())["buildings"]:
+        p = np.array(b["poly"], float); q = Polygon(p).simplify(.4); p = np.asarray(q.exterior.coords)[:-1] if q.geom_type == "Polygon" and not q.is_empty else p; p = p if Polygon(p).exterior.is_ccw else p[::-1]; z = b["ground_dz"]; P.append(p); S.append(S[-1] + len(p)); R.append([z - 1, z, b["z_top"]])
+    for p, t in (([[0, 0], [71, 0], [71, 28], [0, 28]], 45.9), ([[6, 7], [26, 7], [26, 27.5], [6, 27.5]], 49.3), ([[30, 7], [60.5, 7], [60.5, 18], [30, 18]], 49.3)): P.append(np.array(p, float)); S.append(S[-1] + 4); R.append([-3, 0, t])
+    n = len(R); r = np.zeros((n, 10), "f4"); r[:, :3] = R; r[:, 6] = 9999; r[:, 7] = 3; return np.concatenate(P).astype("<f4"), np.array(S, "<u4"), r
+
+
+def lamp_map(L, half=2048., n=1024):
+    """illuminance of the street lamps on the ground (lux), square-root coded: warm (sodium) and white lamps apart"""
+    out = np.zeros((2, n, n), np.float32); q = 2 * half / n
+    for i, (x, y, z, s) in enumerate(L):
+        u, v = (x - 40 + half) / q - .5, (17.5 + half - y) / q - .5
+        if not (-9 < u < n + 9 and -9 < v < n + 9): continue
+        h = 10.5 if s > 1 else 7.; I = 3300. if s > 1 else 1500.; r = int(math.ceil(34 / q)); i0, j0 = int(round(v)), int(round(u)); a, b = np.arange(max(0, i0 - r), min(n, i0 + r + 1)), np.arange(max(0, j0 - r), min(n, j0 + r + 1))
+        if not len(a) or not len(b): continue
+        d2 = ((a[:, None] - v) ** 2 + (b[None] - u) ** 2) * q * q + 1.5; out[1 if (i * 7919) % 100 < 45 else 0][np.ix_(a, b)] += I * h / (h * h + d2) ** 1.5 * np.clip(1.15 - np.sqrt(d2) / 34, 0, 1)
+    return np.uint8(np.clip(np.sqrt(out / 80.), 0, 1) * 255 + .5).transpose(1, 2, 0)[::-1]
+
+
+def heights(T):
+    """ground heights for the navigation (dm): 256 x 256 cells of 4 m and of 48 m around the building"""
+    out = []
+    for half, n in ((512., 257), (6144., 257)): g = np.linspace(-half, half, n); X, Y = np.meshgrid(40 + g, 17.5 + g); out.append(np.int16(np.round(T.z(X, Y) * 10)))
+    return np.stack(out)
+
+
+def pack():
+    from far_terrain import terrain, horizon, en2b_np, b2en_np, drop
+    T = terrain(); A = {}; m = np.load(CACHE / "work/terrain_mesh.npz"); V, N, t = m["V"], m["N"], m["t"]
+    order = np.argsort(np.floor(((np.arctan2(V[t].mean(1)[:, 1] - 14, V[t].mean(1)[:, 0] - 35) + 2 * np.pi) % (2 * np.pi)) / (np.pi / 3)) * 1e6 + np.hypot(V[t].mean(1)[:, 0], V[t].mean(1)[:, 1]) / 1e2, kind="stable"); t = t[order]       # six sectors, near to far
+    sec = np.floor(((np.arctan2(V[t].mean(1)[:, 1] - 14, V[t].mean(1)[:, 0] - 35) + 2 * np.pi) % (2 * np.pi)) / (np.pi / 3)).astype(int); A["ter_p"] = V.astype("<f4"); A["ter_n"] = np.int8(np.round(np.c_[N, np.zeros(len(N))] * 127)); A["ter_i"] = t.astype("<u4"); A["ter_s"] = np.searchsorted(sec, np.arange(7)).astype("<u4")
+    A["horizon"] = m["H"].astype("<f4"); c = np.load(CACHE / "work/city.npz"); A["city_p"] = c["p"].astype("<f4"); A["city_s"] = c["start"].astype("<u4"); A["city_r"] = c["rec"].astype("<f4"); A["city_c"] = c["col"]
+    z = np.load(CACHE / "work/trees.npz"); A["tree"] = np.c_[z["p"], z["h"]].astype("<f4"); A["tree_a"] = np.c_[np.clip(z["r"] / 12 * 255, 0, 255), z["s"], z["v"] * 255, np.random.default_rng(2).integers(0, 256, len(z["s"]))].astype("u1"); A["fac"] = np.load(CACHE / "work/facades.npy"); A["lamp"] = lights(T); A["lampmap"] = lamp_map(A["lamp"]); A["shade_p"], A["shade_s"], A["shade_r"] = shades(T); A["hgt"] = heights(T).astype("<i2")
+    if (CACHE / "work/sunvis.npy").exists(): A["sunvis"] = np.load(CACHE / "work/sunvis.npy")
+    if (CACHE / "work/marks.npz").exists():
+        for k, v in np.load(CACHE / "work/marks.npz").items(): A["mk_" + k] = v
+    H, o = {}, 0
+    for k, v in A.items(): H[k] = [v.dtype.str.lstrip("<|"), o, int(v.size), int(v.size // len(v)) if len(v) else 1]; o += (v.nbytes + 15) & ~15
+    H["meta"] = dict(origin=FR._F["origin_local_EN"], centre=[35.0, 14.0], ground=[[40.0, 17.5], [512, 2048, 12288, 49152]], scale=SCALE, facades=list(A["fac"].shape)); h = json.dumps(H).encode(); h += b" " * ((-(len(h) + 4)) % 16); raw = struct.pack("<I", len(h)) + h + b"".join(v.tobytes() + b"\0" * (-v.nbytes % 16) for v in A.values()); OUT.mkdir(exist_ok=True); f = OUT / "far.bin.gz"; f.write_bytes(gzip.compress(raw, 9, mtime=0))
+    print("far.bin.gz", round(len(raw) / 1e6, 2), "MB ->", round(f.stat().st_size / 1e6, 2), "MB", {k: v.shape for k, v in A.items()})
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[:1] == ["pack"]: pack()
+    elif a[:1] == ["tex"]: tex([k for k in a[1:] if not k.startswith("--")], "--draft" in a)

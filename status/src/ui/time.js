@@ -2,23 +2,23 @@
 import { h, s, clamp } from './dom.js';
 import { segmented } from './controls.js';
 import { t, rtl, clock, dirName } from './i18n.js';
-import { sunAt, phase, lightAt, PRESETS, SUNRISE, SUNSET, T0, T1 } from './sun.js';
+import { sunAt, phase, lightAt, PRESETS, SUN, T0, T1 } from './sun.js';
 import { ring } from './plan.js';
 
 const f1 = v => +v.toFixed(1), STEP = 1 / 12;
 export function timeDock(app, S) {
   const { store } = app, now = h('span.tm-c', { dir: 'ltr' }), ph = h('span.tm-p'), svg = s('svg.sunp', { 'aria-hidden': 'true' }), box = h('div.sunbox', { role: 'slider', tabindex: '0', 'data-k': 'time', 'aria-label': t('time.slider'), 'aria-valuemin': T0, 'aria-valuemax': T1 }, svg), dot = s('g.sun', null, s('circle.halo', { r: 11 }), s('circle.core', { r: 5.5 }));
-  let W = 0, H = 0, hor = 0; const u = x => (x - T0) / (T1 - T0), X = x => { const q = 10 + u(x) * (W - 20); return rtl() ? W - q : q; }, inv = px => { const q = rtl() ? W - px : px; return clamp(T0 + (q - 10) / (W - 20) * (T1 - T0), T0, T1); }, Y = x => { const { el } = sunAt(x); return el >= 0 ? hor - (hor - 8) * Math.sin(el * Math.PI / 180) / Math.sin(69.1 * Math.PI / 180) : hor + Math.min(1, -el / 32) * (H - hor - 17); };
+  let W = 0, H = 0, hor = 0; const u = x => (x - T0) / (T1 - T0), X = x => { const q = 10 + u(x) * (W - 20); return rtl() ? W - q : q; }, inv = px => { const q = rtl() ? W - px : px; return clamp(T0 + (q - 10) / (W - 20) * (T1 - T0), T0, T1); }, Y = x => { const { el } = sunAt(x); return el >= 0 ? hor - (hor - 8) * Math.sin(el * Math.PI / 180) / Math.sin(SUN.top * Math.PI / 180) : hor + Math.min(1, -el / 32) * (H - hor - 17); };
   function draw() {
-    W = box.clientWidth; H = box.clientHeight; if (!W) return; hor = H - 27; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); const id = 'daylight', L = [], day = [], pre = [], post = []; for (let i = 0; i <= 80; i++) { const x = T0 + (T1 - T0) * i / 80; (x < SUNRISE ? pre : x > SUNSET ? post : day).push(`${f1(X(x))} ${f1(Y(x))}`); if (i % 4 === 0) L.push([X(x) / W, lightAt(x)]); }
-    L.sort((a, b) => a[0] - b[0]); pre.push(`${f1(X(SUNRISE))} ${hor}`); day.unshift(`${f1(X(SUNRISE))} ${hor}`); day.push(`${f1(X(SUNSET))} ${hor}`); post.unshift(`${f1(X(SUNSET))} ${hor}`);
+    W = box.clientWidth; H = box.clientHeight; if (!W) return; hor = H - 27; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); const id = 'daylight', L = [], day = [], pre = [], post = []; for (let i = 0; i <= 80; i++) { const x = T0 + (T1 - T0) * i / 80; (x < SUN.rise ? pre : x > SUN.set ? post : day).push(`${f1(X(x))} ${f1(Y(x))}`); if (i % 4 === 0) L.push([X(x) / W, lightAt(x)]); }
+    L.sort((a, b) => a[0] - b[0]); pre.push(`${f1(X(SUN.rise))} ${hor}`); day.unshift(`${f1(X(SUN.rise))} ${hor}`); day.push(`${f1(X(SUN.set))} ${hor}`); post.unshift(`${f1(X(SUN.set))} ${hor}`);
     const mark = (x, c) => [s('path.tick', { d: `M${f1(X(x))} ${hor - 3}v6` }), s('text.tk', { x: f1(clamp(X(x), 17, W - 17)), y: H - 3 }, c)];
-    svg.replaceChildren(s('defs', null, s('linearGradient', { id, gradientUnits: 'userSpaceOnUse', x1: 0, x2: W, y1: 0, y2: 0 }, ...L.map(([o, c]) => s('stop', { offset: f1(o * 100) / 100, 'stop-color': c })))), s('path.horizon', { d: `M0 ${hor}H${W}` }), s('path.path-n', { d: `M${pre.join('L')}`, stroke: `url(#${id})` }), s('path.path-n', { d: `M${post.join('L')}`, stroke: `url(#${id})` }), s('path.path-d', { d: `M${day.join('L')}`, stroke: `url(#${id})` }), ...mark(SUNRISE, clock(SUNRISE)), ...mark(SUNSET, clock(SUNSET)), dot); paint(store.get('time'));
+    svg.replaceChildren(s('defs', null, s('linearGradient', { id, gradientUnits: 'userSpaceOnUse', x1: 0, x2: W, y1: 0, y2: 0 }, ...L.map(([o, c]) => s('stop', { offset: f1(o * 100) / 100, 'stop-color': c })))), s('path.horizon', { d: `M0 ${hor}H${W}` }), s('path.path-n', { d: `M${pre.join('L')}`, stroke: `url(#${id})` }), s('path.path-n', { d: `M${post.join('L')}`, stroke: `url(#${id})` }), s('path.path-d', { d: `M${day.join('L')}`, stroke: `url(#${id})` }), ...mark(SUN.rise, clock(SUN.rise)), ...mark(SUN.set, clock(SUN.set)), dot); paint(store.get('time'));
   }
   const pre = PRESETS.map(([k, x]) => h('button.pre', { type: 'button', 'data-k': `pre${k}`, 'aria-pressed': 'false', 'data-tip': clock(x), onclick: () => app.clock.glide(x) }, t(`phase.${k}`)));
   let last = ''; function paint(x) {
-    if (W) { dot.setAttribute('transform', `translate(${f1(X(x))} ${f1(Y(x))})`); dot.style.setProperty('--sun', lightAt(x)); dot.classList.toggle('down', x < SUNRISE || x > SUNSET); } const c = clock(x), p = t(`phase.${phase(x)}`), k = c + p; if (k === last) return; last = k;
-    now.textContent = c; ph.textContent = p; box.setAttribute('aria-valuenow', x.toFixed(2)); box.setAttribute('aria-valuetext', `${c}, ${p}`); PRESETS.forEach(([, v], i) => pre[i].setAttribute('aria-pressed', String(Math.abs(v - x) < .05)));
+    if (W) { dot.setAttribute('transform', `translate(${f1(X(x))} ${f1(Y(x))})`); dot.style.setProperty('--sun', lightAt(x)); dot.classList.toggle('down', x < SUN.rise || x > SUN.set); } const c = clock(x), p = t(`phase.${phase(x)}`), k = c + p; if (k === last) return; last = k;
+    now.textContent = c; ph.textContent = p; box.setAttribute('aria-valuenow', x.toFixed(2)); box.setAttribute('aria-valuetext', `${c}, ${p}`); PRESETS.forEach(([k], i) => pre[i].setAttribute('aria-pressed', String(k === phase(x)))); // the part of the day, also between the presets
   }
   const set = x => { app.clock.stop(); store.set({ time: clamp(Math.round(x / STEP) * STEP, T0, T1) }); };
   box.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); box.focus({ preventScroll: true }); box.setPointerCapture(e.pointerId); const mv = q => set(inv(q.clientX - box.getBoundingClientRect().left)), up = () => { box.removeEventListener('pointermove', mv); box.classList.remove('drag'); }; box.classList.add('drag'); mv(e); box.addEventListener('pointermove', mv); box.addEventListener('pointerup', up, { once: true }); box.addEventListener('pointercancel', up, { once: true }); });

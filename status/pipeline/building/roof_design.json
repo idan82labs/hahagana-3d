@@ -138,7 +138,7 @@
   "pots": [
     {"id": "p_wall_A", "c": [11.0, 9.75], "r": 0.52, "h": 0.62, "mat": "planter_concrete", "src": "o7"}, {"id": "p_front_A", "c": [16.0, 5.9], "r": 0.55, "h": 0.65, "mat": "planter_concrete", "src": "o7"},
     {"id": "p_core_E", "c": [25.0, 12.6], "r": 0.5, "h": 0.6, "mat": "planter_concrete", "src": "o7"}, {"id": "p_big", "c": [27.4, 9.2], "r": 0.62, "h": 0.85, "mat": "planter_concrete", "src": "p5"},
-    {"id": "p_tall", "c": [31.15, 16.6], "r": 0.42, "h": 0.8, "mat": "planter_white", "src": "o7"}, {"id": "p_slim", "c": [37.1, 8.55], "r": 0.33, "h": 0.55, "mat": "planter_concrete", "src": "o7"},
+    {"id": "p_tall", "c": [31.02, 16.8], "r": 0.42, "h": 0.8, "mat": "planter_white", "src": "o7"}, {"id": "p_slim", "c": [37.1, 8.55], "r": 0.33, "h": 0.55, "mat": "planter_concrete", "src": "o7"},
     {"id": "p_row1", "c": "=ph.planters.second_row_pots[0].xy", "r": 0.42, "h": 0.6, "mat": "pot_dark", "src": "o7"}, {"id": "p_row2", "c": "=ph.planters.second_row_pots[1].xy", "r": 0.4, "h": 0.6, "mat": "pot_dark", "src": "o7"}, {"id": "p_row3", "c": "=ph.planters.second_row_pots[2].xy", "r": 0.42, "h": 0.6, "mat": "pot_dark", "src": "o7"},
     {"id": "p_front52", "c": [52.2, 0.95], "r": 0.42, "h": 0.55, "mat": "pot_dark", "src": "p5"}, {"id": "p_front60", "c": [60.6, 0.95], "r": 0.45, "h": 0.7, "mat": "pot_dark", "src": "p5"}],
   "benches": [{"id": "wall_bench", "src": "p5", "c": [35.7, 8.92], "size": [2.2, 0.45], "h": 0.45, "rot": 0}, {"id": "passage", "src": "own", "c": [13.6, 17.2], "size": [2.0, 0.42], "h": 0.45, "rot": 0}]
@@ -188,7 +188,7 @@
 },
 
 "planter_assets": [
-  {"_doc": "front row (o7: anthracite cubes, p5: concrete troughs with full shrubs)", "asset": "planter_square", "p": ["=ph.planters.front_cubes.x[0]", 1.05], "plants": "cube_white"},
+  {"_doc": "front row (o7: anthracite cubes, p5: concrete troughs with full shrubs)", "asset": "planter_square", "p": ["=ph.planters.front_cubes.x[0]+0.15", 1.05], "plants": "cube_white"},
   {"asset": "planter_long", "wd": 1.1, "p": ["=ph.planters.front_cubes.x[1]+0.3", 0.9], "row": [["lavender_a", 0.72], ["shrub_gold_a", 0.8]]},
   {"asset": "planter_long", "wd": 1.7, "p": ["=ph.planters.front_cubes.x[2]-0.2", 0.9], "row": [["shrub_round_a", 0.72], ["shrub_gold_a", 0.95], ["shrub_round_a", 0.66]]},
   {"asset": "planter_square", "p": ["=ph.planters.front_cubes.x[3]", 0.95], "plants": "cube_lush"},
@@ -206,7 +206,7 @@
 "furniture": {
   "_doc": "group: table with n chairs on a circle (a0 = direction of the first chair, deg); rot = CCW",
   "groups": [
-    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": ["=ph.furniture.front_tables.centres[0][0]", "=max(1.0,ph.furniture.front_tables.centres[0][1])"], "n": 3, "a0": 12, "r": 0.95, "span": 156},
+    {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": ["=ph.furniture.front_tables.centres[0][0]", "=max(1.0,ph.furniture.front_tables.centres[0][1])"], "n": 3, "a0": 12, "r": 0.95, "span": 156, "shift": {"2": [0.133, 0.025]}},
     {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": ["=ph.furniture.front_tables.centres[1][0]", "=max(1.0,ph.furniture.front_tables.centres[1][1])"], "n": 3, "a0": 5, "r": 0.95, "span": 172},
     {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": ["=ph.furniture.front_tables.centres[2][0]", "=max(1.0,ph.furniture.front_tables.centres[2][1])"], "n": 3, "a0": 8, "r": 0.95, "span": 160},
     {"src": "o7", "table": "cafe_table_round", "chair": "roof_rope_chair", "c": ["=ph.furniture.front_tables.centres[3][0]", "=max(1.0,ph.furniture.front_tables.centres[3][1])"], "n": 3, "a0": 14, "r": 0.95, "span": 158},
@@ -225,7 +225,7 @@
     {"id": "roof_dining_set", "p": [20.6, 7.1], "rot": 0, "src": "o7"},
     {"_doc": "lounge in front of the NW end of the pavilion (o7)", "id": "roof_sofa", "p": [30.6, 13.2], "rot": 90, "src": "o7"}, {"id": "roof_sofa", "p": [28.9, 11.35], "rot": 0, "src": "o7"}, {"id": "roof_table_low", "p": [29.0, 13.1], "rot": 20, "src": "o7"}, {"id": "roof_rope_chair", "p": [27.3, 13.5], "rot": 262, "src": "o7"}, {"id": "roof_rope_chair", "p": [28.4, 14.9], "rot": 192, "src": "o7"},
     {"_doc": "lounge on the balustrade side (o7: sofa 46.9, 5.3)", "id": "roof_sofa", "p": "=ph.furniture.green_sofa.xy", "rot": 180, "src": "o7"}, {"id": "roof_table_low", "p": [47.0, 4.15], "rot": 0, "src": "o7"}, {"id": "roof_rope_chair", "p": [48.55, 4.55], "rot": 74, "src": "p4"},
-    {"_doc": "SE lounge between the flower beds (o7/p5)", "id": "roof_sofa", "p": [61.7, 13.1], "rot": 200, "src": "p5"}, {"id": "roof_table_low", "p": [61.3, 11.7], "rot": 0, "src": "p5"}, {"id": "roof_rope_chair", "p": [60.2, 12.4], "rot": 250, "src": "p5"}, {"id": "roof_rope_chair", "p": [60.4, 10.7], "rot": 318, "src": "p5"},
+    {"_doc": "SE lounge between the flower beds (o7/p5), leaves 1.2 m beside the pavilion for the way to the technical gate", "id": "roof_sofa", "p": [62.2, 13.1], "rot": 200, "src": "p5"}, {"id": "roof_table_low", "p": [61.68, 11.75], "rot": 0, "src": "p5"}, {"id": "roof_rope_chair", "p": [60.72, 12.4], "rot": 250, "src": "p5"}, {"id": "roof_rope_chair", "p": [60.9, 10.7], "rot": 318, "src": "p5"},
     {"id": "roof_rope_chair", "p": [62.4, 7.0], "rot": 200, "src": "p5"}, {"id": "roof_rope_chair", "p": [61.0, 6.5], "rot": 285, "src": "p5"}, {"id": "roof_table_low", "p": [62.1, 5.8], "rot": 0, "src": "p5"},
     {"_doc": "tower terrace", "id": "roof_sofa", "p": [6.3, 9.6], "rot": 90, "src": "own"}, {"id": "roof_table_low", "p": [4.9, 9.6], "rot": 0, "src": "own"}, {"id": "roof_rope_chair", "p": [3.7, 10.3], "rot": 256, "src": "own"}, {"id": "roof_rope_chair", "p": [3.7, 8.9], "rot": 284, "src": "own"}, {"id": "roof_rope_chair", "p": [4.3, 18.6], "rot": 270, "src": "own"}, {"id": "roof_rope_chair", "p": [6.2, 18.7], "rot": 95, "src": "own"}, {"id": "roof_table_low", "p": [5.25, 18.6], "rot": 0, "src": "own"},
     {"_doc": "bar (o7: U-shape 38.4-43.2 x 7.1-9.8, open to the wall): front from the asset, wings modelled", "id": "roof_bar", "p": [40.55, "=ph.furniture.bar.outline[1][1]+0.42"], "rot": 180, "wd": [4.0, 0.83], "src": "o7"},
@@ -237,7 +237,7 @@
     {"p": "=ph.parasols_open[0].xy", "s": 1.0, "src": "o7"}, {"p": "=ph.parasols_open[1].xy", "s": 1.0, "src": "o7"}, {"p": "=ph.parasols_open[2].xy", "s": 1.0, "src": "o7"},
     {"p": [39.7, 5.0], "s": 1.16, "src": "p5"}, {"p": [64.6, 4.7], "s": 1.12, "src": "p5"}, {"p": [63.3, 6.8], "s": 1.0, "src": "p5"},
     {"p": "=ph.tower_terrace.parasols_open[0].xy", "s": 1.0, "src": "o7"}, {"p": "=ph.tower_terrace.parasols_open[1].xy", "s": 1.0, "src": "o7"}],
-  "bollards": [[27.0, 6.4, 180], [31.0, 6.4, 180], [36.6, 6.2, 180], [49.8, 5.9, 180], [54.8, 5.6, 180], [59.9, 4.4, 180], [59.8, 14.6, 90], [26.9, 16.4, 90], [7.4, 6.4, 90], [7.4, 12.0, 90], [11.6, 3.2, 0], [17.6, 4.3, 0]]
+  "bollards": [[27.0, 6.4, 180], [31.0, 6.4, 180], [36.6, 6.2, 180], [49.8, 5.9, 180], [54.8, 5.6, 180], [59.9, 4.4, 180], [59.35, 21.4, 270], [26.9, 16.4, 90], [7.4, 6.4, 90], [7.4, 12.0, 90], [11.6, 3.2, 0], [17.6, 4.3, 0]]
 },
 "bar_wings": {"src": "o7", "x": [38.55, 42.55], "w": 0.6, "y": [7.95, 9.2], "h": 0.92, "top": 0.04},
 

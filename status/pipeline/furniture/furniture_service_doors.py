@@ -11,9 +11,10 @@ def wrap_frame(a, w, h, t, mat, A=.042, f=.030, s=.046, reb=.048, r=.002, gasket
     """pressed steel frame around the wall end; A = lap on the wall, f = face inside the opening, s = stop, reb = rebate for the leaf (+y side). Returns y of the front face."""
     yF, yB = t / 2 + lp, -t / 2 - lp; n = (2, 1, 0)[a.L] if a.L < 2 else 0
     p = [(-A, t / 2), (0, t / 2), (0, -t / 2), (-A, -t / 2), (-A, yB), (s, yB), (s, yF - reb), (f, yF - reb), (f, yF), (-A, yF)]
-    a.sweep(mat, round2(p, r, 1 if n else 0, keep=(0, 1, 2, 3, 7)), door_path(w, h))
+    if not A: p = [(0, yF), (0, yB), (s, yB), (s, yF - reb), (f, yF - reb), (f, yF)]      # between the posts of a glazed partition: no lap
+    a.sweep(mat, round2(p, r, 1 if n else 0, keep=(0, 1, 2, 3, 7) if A else (0, 1, 4)), door_path(w, h))
     if gasket and a.L == 0:
-        g = yF - reb; a.sweep("rubber_black", [(s - .0085, g - .001), (s + .0012, g - .001), (s + .0012, g + .0022), (s - .0085, g + .0022)], door_path(w, h, .006), crease=30)
+        g = yF - reb; a.sweep("rubber_black", [(s - .0085, g - .001), (s + .0012, g - .001), (s + .0012, g + .0022), (s - .0085, g + .0022)], door_path(w, h, .006), crease=30); tie(a, "rubber_black", (s - .0085 - w / 2, g - .001, h - s + .0085), (w, h, t), min(-t / 2 + .015, g - .006))
     return yF
 
 
@@ -33,7 +34,7 @@ def door_office(a, w=.95, h=2.12, t=.10, closer_=False, reader=False, tall_pull=
     else:
         for sd, y in ((1, y1), (-1, y1 - lt)): lever(a, xl, y, 1.03, sd, -1)
     for z in ((.23, 1.06, h - .26) if h < 2.2 else (.23, .85, 1.5, h - .26)): hinge(a, x0 - .0018, yF + .0035, z)
-    if closer_: closer(a, x0, y1, yF, z1, 1, 1)
+    if closer_: closer(a, x0, y1, yF, z1, 1, 1, wht=(w, h, t))
     if reader:  # access reader on the wall next to the lock side
         with a.at(w / 2 + .14, t / 2, 1.08):
             a.box("plastic_black", (0, .009, 0), (.052, .018, .115), .006, n=3)
@@ -46,7 +47,7 @@ def side_cyl(a, x, y, z):
 
 def door_glass(a, w=.95, h=2.35, t=.08):
     """slim aluminium framed glass leaf for glazed partitions"""
-    f, lt = .024, .040; yF = wrap_frame(a, w, h, t, "alu_dark", A=.022, f=f, s=.036, reb=.044, r=.0015, lp=.008); x0, x1, z0, z1 = leaf_box(w, h, f); y1 = yF - .001; yc = y1 - lt / 2
+    f, lt = .024, .040; thin = t < .065; yF = wrap_frame(a, w, h, t, "alu_dark", A=0 if thin else .022, f=f, s=.036, reb=.044, r=.0015, lp=.002 if thin else .008); x0, x1, z0, z1 = leaf_box(w, h, f); y1 = yF - .001; yc = y1 - lt / 2
     st, br = .048, .085
     if a.L == 2:
         for x in (x0 + st / 2, x1 - st / 2): a.box("alu_dark", (x, yc, z0), (st, lt, z1 - z0), 0)
@@ -57,7 +58,7 @@ def door_glass(a, w=.95, h=2.35, t=.08):
         for z, q in ((z0, br), (z1 - st, st)): a.box("alu_dark", (0, yc, z), (x1 - x0 - 2 * st - .0006, lt - .0006, q), b, sharp="xX")
         if a.L == 0:   # glazing gaskets
             for sd in (1, -1): a.sweep("rubber_black", [(0, -.0015), (.0045, -.0015), (.0025, .0025), (0, .0025)] if sd > 0 else [(0, -.0025), (.0025, -.0025), (.0045, .0015), (0, .0015)], rect_path(x0 + st, x1 - st, z0 + br, z1 - st, yc + sd * .0075), closed=True, crease=30)
-            a.box("rubber_black", (0, yc, z0 - .004), (x1 - x0 - .01, .010, .006), 0)
+            a.box("rubber_black", (0, yc, z0 - .004), (x1 - x0 - .034, .010, .006), 0)
     gx0, gx1, gz0, gz1 = x0 + st - .004, x1 - st + .004, z0 + br - .004, z1 - st + .004
     a.pane("glass_door", gx0, gx1, gz0, gz1, yc, kind=5)
     if a.L == 0:   # manifestation dots, both faces
@@ -73,7 +74,7 @@ def door_glass(a, w=.95, h=2.35, t=.08):
 
 def door_double(a, w=1.7, h=2.3, t=.10):
     """glazed double door (lift lobby / corridor smoke door)"""
-    f, lt = .032, .050; yF = wrap_frame(a, w, h, t, DARK, A=.045, f=f, s=.050, reb=.054); x0, x1, z0, z1 = leaf_box(w, h, f); y1 = yF - .0015; yc = y1 - lt / 2; g = .002
+    f, lt = .032, .050; yF = wrap_frame(a, w, h, t, DARK, A=.045 if t > .065 else 0, f=f, s=.050, reb=.054); x0, x1, z0, z1 = leaf_box(w, h, f); y1 = yF - .0015; yc = y1 - lt / 2; g = .002
     st, tr, br = .105, .110, .245
     for sd, (l, r) in ((-1, (x0, -g)), (1, (g, x1))):
         c, W = (l + r) / 2, r - l; b = .0015 if a.L == 0 else 0
@@ -94,7 +95,7 @@ def door_double(a, w=1.7, h=2.3, t=.10):
                 side = [(xl, y1, .62, 1)] if sd > 0 else []
                 for x, y, z, q in side: side_cyl(a, x, y, z)
                 a.box("rubber_black", (c, yc, z0 - .004), (W - .02, .012, .006), 0)
-        closer(a, x0 if sd < 0 else x1, y1, yF, z1, 1, -sd)
+        closer(a, x0 if sd < 0 else x1, y1, yF, z1, 1, -sd, wht=(w, h, t))
     if a.L == 0: a.box("rubber_black", (0, yc, z0), (.0045, .012, z1 - z0), 0)   # brush seal in the meeting gap
 
 
@@ -122,7 +123,7 @@ def door_steel(a, w=1.0, h=2.12, t=.20, mat="door_steel"):
             if a.L == 0:
                 for dz in (-.05, 0, .05): a.screw((x0 + .034 + .008 * (abs(dz) > .01), yo + .003, z + dz), .005)
         a.box(STEEL, ((x0 + x1) / 2, yi - .0007, z0 + .014), (x1 - x0 - .12, .0014, .22), .0006 if a.L == 0 else 0)
-    closer(a, x0, yo, yF, z1 - .004, 1, 1, zrail=z1 + .026)
+    closer(a, x0, yo, yF, z1 - .004, 1, 1, zrail=z1 + .026, wht=(w, h, t))
     if a.L == 0:  # approval plate and "keep shut" disc
         a.box("alu_silver", (x0 + .10, yo + .0006, h - .52), (.052, .0012, .076), 0); fire_disc(a, 0.0, yo, 1.55)
         a.box("rubber_black", ((x0 + x1) / 2, y1 - lt / 2, z0 - .005), (x1 - x0 - .02, .014, .007), 0)
@@ -151,7 +152,7 @@ def door_shelter(a, w=.91, h=2.05, t=.25):
         # pressed bead on the outer face
         a.sweep(M, [(0, -.001), (.012, -.001), (.0095, .0026), (.0025, .0026)], rect_path(-hw + .055, hw - .055, z0 + .060, hh - .055, yf), closed=True, crease=30)
     # threshold
-    a.box(STEEL, (0, 0, 0), (w, 2 * yF - .004, .012), .003, skip="z")
+    a.box(STEEL, (0, 0, 0), (w, 2 * yF - .004, .012), .003, skip="z", grain="x")
     # hinges: welded lugs + heavy barrels
     if a.L < 2:
         for z in (.30, h - .34):
@@ -188,10 +189,9 @@ def elevator_door(a, w=1.50, h=2.30, t=.25, digit="0", arrow=0, indicator=True):
     yd = yR - .010; th = .032; W = w - 2 * li
     for sd in (-1, 1):
         x0, x1 = (-W / 2 - .02, -.0012) if sd < 0 else (.0012, W / 2 + .02); a.box(D, ((x0 + x1) / 2, yd - th / 2, .006), (x1 - x0, th, h + .010), .0018, n=2, skip="Zy" if a.L else "Z")
-    if a.L == 0: a.box("rubber_black", (0, yd - .012, .008), (.0040, .010, h), 0)
     a.box("metal_black", (0, yd - th - .0035, 0), (w + .05, .006, h + .03), 0, skip="yz")
     # landing sill with running grooves, reveal floor
-    a.box(F, (0, (yF + yd + .014) / 2, 0), (W, yF - yd - .014, .003), .001 if a.L == 0 else 0, skip="z")
+    a.box(F, (0, (yF + yd + .014) / 2, 0), (W, yF - yd - .014, .003), .001 if a.L == 0 else 0, skip="z", grain="x")
     if a.L < 2:
         g = [(0, 0)]; y = 0.0
         for q in range(3): g += [(y + .010, 0), (y + .010, -.006), (y + .015, -.006), (y + .015, 0)] if a.L == 0 else []; y += .015
@@ -208,7 +208,11 @@ def elevator_door(a, w=1.50, h=2.30, t=.25, digit="0", arrow=0, indicator=True):
 def elevator_call(a):
     """destination call panel between two lifts: black glass slab on a steel back plate; origin = floor, z centre 1.12"""
     with a.at(0, 0, 1.12):
-        if a.L == 2: a.box("sign_black", (0, .010, -.15), (.115, .020, .30), 0); return
+        if a.L == 2:
+            a.box("steel_brushed", (0, .003, -.156), (.122, .006, .312), 0, skip="y"); a.box("sign_black", (0, .011, -.151), (.112, .010, .302), 0, skip="y"); y = .0185
+            seg7(a, "led_status_blue", "0", .030, .012, .100, y, lod=2); flat(a, "led_status_blue", [(-.034, .104), (-.012, .104), (-.023, .124)], y, lod=2)
+            for r, m, k in ((.0168, "led_status_blue", 0), (.0138, "steel_brushed", .0020)): flat(a, m, np.array(circle(r, 8)) + (0, -.088), y + k, lod=2)
+            return
         a.extrude_y("steel_brushed", rrect(.122, .312, .012, a.seg(5, 2)), 0, .006, b=.0015); a.extrude_y("sign_black", rrect(.112, .302, .009, a.seg(5, 2)), .006, .016, b=.002)
         y = .0172; K = 25 if a.L == 0 else 11; seg7(a, "led_status_blue", "0", .030, .012, .100, y, lod=1); flat(a, "led_status_blue", [(-.034, .104), (-.012, .104), (-.023, .124)], y, lod=1)
         for i, c in enumerate("123456789-0-"):
@@ -243,7 +247,7 @@ def door_shaft(a, w=.90, h=2.10, t=.15, vents=True, sign=None):
         x0, x1 = (e0, e1) if one else (e0, -.0014) if sd < 0 else (.0014, e1); c = (x0 + x1) / 2; W = x1 - x0; holes = []
         if vents and a.L == 0: holes = [rrect(W * .62, .010, .0049, 4, c=(c, z)) for z in np.arange(.16, .30, .024)] + [rrect(W * .62, .010, .0049, 4, c=(c, z)) for z in np.arange(z1 - .28, z1 - .14, .024)]
         a.extrude_y(M, [(x0, z0), (x1, z0), (x1, z1), (x0, z1)], y1 - lt, y1, holes=holes, b=.0012, b_bot=.0012, hole_b=0)
-        if holes: a.box("metal_black", (c, y1 - lt - .003, .13), (W * .7, .004, .20), 0); a.box("metal_black", (c, y1 - lt - .003, z1 - .31), (W * .7, .004, .20), 0)
+        if holes: [a.box("metal_black", (c, y1 - .0048, z), (W * .7, .004, .20), 0) for z in (.13, z1 - .31)]     # dark lining 3 mm behind the face: slots read as punched sheet
         if vents and a.L == 1:
             for z in [*np.arange(.16, .30, .024), *np.arange(z1 - .28, z1 - .14, .024)]: flat(a, "metal_black", rrect(W * .62, .010, 0, 0, c=(-c, z)), y1 + .0006, lod=1)
         if a.L < 2:
@@ -268,14 +272,13 @@ def exit_sign(a, both=True):
     if a.L < 2:
         for q in (-1, 1): a.cyl("steel_brushed", (q * .10, 0, -.045), .003, .02, 10)
     a.box("sign_exit_lit", (0, 0, zc - .095), (H, .012, .19), .0015 if a.L == 0 else 0)
-    if a.L == 2: return
     for sd in ((1, -1) if both else (1,)):
-        with side_frame(a, 0, sd * .0068, zc, sd):
+        with side_frame(a, 0, sd * (.0068 if a.L < 2 else .0085), zc, sd):
             m = "sign_exit_white"; dr = 1   # man and arrow point to the viewer's right on +y, mirrored on the back so both show the same way
             k = 1 if sd > 0 else -1; fl = lambda r: [(k * u, v) for u, v in r][:: k]
-            for r in running_man(): flat(a, m, fl([(-.150 + x * .125, -.070 + y * .125) for x, y in r]), 0, lod=1)
-            flat(a, m, fl([(-.055, -.075), (-.049, -.075), (-.049, .056), (.002, .056), (.002, -.075), (.008, -.075), (.008, .062), (-.055, .062)]), 0, lod=1)
-            flat(a, m, fl([(.030, -.012), (.085, -.012), (.085, -.040), (.135, .004), (.085, .048), (.085, .020), (.030, .020)]), 0, lod=1)
+            for r in running_man(): flat(a, m, fl([(-.150 + x * .125, -.070 + y * .125) for x, y in (r if a.L < 2 else few(r, .022))]), 0, lod=2)
+            flat(a, m, fl([(-.055, -.075), (-.049, -.075), (-.049, .056), (.002, .056), (.002, -.075), (.008, -.075), (.008, .062), (-.055, .062)]), 0, lod=2)
+            flat(a, m, fl([(.030, -.012), (.085, -.012), (.085, -.040), (.135, .004), (.085, .048), (.085, .020), (.030, .020)]), 0, lod=2)
             text(a, m, "יציאה", .026, k * .083, -.080, 0, lod=1)
 
 
@@ -287,13 +290,13 @@ def _hand(fn):
     f.__name__ = fn.__name__ + "_r"; return f
 
 
-def _door(i, fn, w, h, t, extra, sx=None, walls=(), hands=False, fit=.02, sizes=(), signs=(), **m):
+def _door(i, fn, w, h, t, extra, sx=None, walls=(), hands=False, fit=.02, sizes=(), signs=(), one=0, **m):
     """base asset, wall-thickness variants <id>_tNN (cm), plan sizes <id>_wNNN_tNN (w, h, (t, ...)[, other generator]), right-hand versions <...>_r and versions with a sign <...>_e / _f"""
     out, kw, size, base = [], m.pop("kw", {}), [], fn
     for W, H, q, fn in [(w, h, q, base) for q in sorted({t, *walls})] + [(W, H, q, *(o or (base,))) for W, H, T, *o in sizes for q in T]:
         n = i if (W, H, q) == (w, h, t) else i + (f"_w{round(W * 100):03d}" if W != w else "") + (f"_h{round(H * 100)}" if H != h else "") + f"_t{round(q * 100):02d}"; size.append([W, H, q, n])
         for r in ((False, True) if hands else (False,)):
-            out.append(dict(id=n + ("_r" if r else ""), fn=_hand(fn) if r else fn, kw=dict(w=W, h=H, t=q, **kw), size=[W, round(q + extra, 3), H], opening=[W, H], wall=q, wall_fit=[round(q - fit, 3), round(q + fit, 3)], hinge=("+x" if r else "-x") if hands else None, stretch="w", slice=[round(sx * W / w, 3), None], **m, **({} if n == i and not r else dict(variant_of=i)), **(dict(names=("Narrow pair of timber doors", "דלת עץ דו־כנפית צרה")) if fn is door_pair else {})))
+            out.append(dict(id=n + ("_r" if r else ""), fn=_hand(fn) if r else fn, kw=dict(w=W, h=H, t=q, **kw), size=[W, round(q + extra, 3), H], opening=[W, H], wall=q, wall_fit=[round(q - fit, 3), round(q + fit, 3)], hinge=("+x" if r else "-x") if hands or W < one else None, stretch="w", slice=[round(sx * W / w, 3), None], **m, **({} if n == i and not r else dict(variant_of=i)), **(dict(names=("Narrow pair of timber doors", "דלת עץ דו־כנפית צרה")) if fn is door_pair else {})))
     out.sort(key=lambda e: "variant_of" in e); out[0].update(sizes=size, right_hand="append _r" if hands else None)
     for s, nm, T in signs:      # only for openings that also exist without a sign
         for k in T: e = next(e for e in out if e["opening"] == [k[0], k[1]] and e["wall"] == k[2]); out.append({**{q: v for q, v in e.items() if q not in ("sizes", "right_hand")}, "id": e["id"] + "_" + s, "kw": {**e["kw"], "sign": s}, "sign": s, "variant_of": i, "names": nm})
@@ -302,14 +305,14 @@ def _door(i, fn, w, h, t, extra, sx=None, walls=(), hands=False, fit=.02, sizes=
 
 O = "origin = centre of the wall opening on the finished floor, y=0 = wall centre line; cut the opening exactly w x h; "
 ASSETS = [
-    *_door("door_office", door_office, .95, 2.12, .10, .024, .28, (.15, .20), True, sizes=((.90, 2.12, (.10, .15)), (1.0, 2.12, (.10, .15))), note=O + "timber leaf in a dark steel frame, lever handles, clear floor gap 7 mm; also the doors of WC rooms"),
+    *_door("door_office", door_office, .95, 2.12, .10, .024, .28, (.15, .20), True, sizes=((.80, 2.12, (.10,)), (.90, 2.12, (.10, .15)), (1.0, 2.12, (.10, .15))), note=O + "timber leaf in a dark steel frame, lever handles, clear floor gap 7 mm; also the doors of WC rooms"),
     *_door("door_entry", door_entry, 1.10, 2.12, .15, .024, .20, (.10, .20, .25), True, note=O + "office entrance: timber leaf with closer, bar pull and card reader (reader sits on the +y wall face, lock side)"),
-    *_door("door_glass", door_glass, .95, 2.35, .08, .016, .28, (.10,), True, fit=.013, note=O + "slim aluminium framed glass leaf for glazed partitions"),
-    *_door("door_double", door_double, 1.80, 2.30, .20, .024, .55, (.10, .15, .25), sizes=((1.35, 2.30, (.10,)), (1.60, 2.30, (.15, .20)), (1.74, 2.30, (.10, .15, .20, .25)), (1.56, 2.12, (.15,))), note=O + "glazed double door of lift lobbies and corridors (2.12 high: double office entrance), both leaves open to +y"),
+    *_door("door_glass", door_glass, .95, 2.35, .08, .016, .28, (.10,), True, fit=.013, sizes=((.80, 2.35, (.05,)),), note=O + "slim aluminium framed glass leaf for glazed partitions; _t05 = frame between the posts of a 5 cm partition, no lap"),
+    *_door("door_double", door_double, 1.80, 2.30, .20, .024, .55, (.10, .15, .25), sizes=((1.35, 2.30, (.10,)), (1.56, 2.30, (.05, .15)), (1.60, 2.30, (.15, .20)), (1.74, 2.30, (.10, .15, .20, .25))), note=O + "glazed double door of lift lobbies, corridors and large offices, both leaves open to +y"),
     *_door("door_steel", door_steel, 1.10, 2.12, .25, .024, .25, (.10, .15, .20, .30), True, sizes=((.96, 2.12, (.25,)), (1.0, 2.12, (.25,)), (1.16, 2.12, (.25,)), (1.20, 2.12, (.25,))), note=O + "fire door: closer and lever on the pull side +y, panic bar on the push side -y (escape direction = towards +y)"),
     *_door("door_shelter", door_shelter, .91, 2.05, .25, .020, .20, (.20, .30, .35), True, sizes=((.80, 2.05, (.25,)),), note=O + "shelter door: +y = corridor side, -y = protected space; w x h is the clear concrete opening (lined by an 8 mm cast-in frame), the leaf is 76 mm wider and lies on the +y face"),
     *_door("elevator_door", elevator_door, 1.50, 2.30, .25, .06, .35, (.20, .30), sizes=((1.10, 2.30, (.20, .25)),), note=O + "landing side +y, shaft at -y; closed panels sit behind the wall (y = -t/2 - 0.014 ... -0.052); floor indicator on the wall above, centre z = h + 0.20"),
-    *_door("door_shaft", door_shaft, .90, 2.10, .15, .012, .25, (.10,), 
+    *_door("door_shaft", door_shaft, .90, 2.10, .15, .012, .25, (.10,), one=.45,
            sizes=((.30, 2.10, (.10,)), (.40, 2.10, (.10,)), (.50, 2.10, (.10,)), (.56, 2.10, (.10,)), (.60, 2.10, (.10, .15)), (.70, 2.10, (.10,)), (.80, 2.10, (.10, .25, .30)), (.86, 2.10, (.10,)), (1.0, 2.10, (.10, .15)), (1.20, 2.10, (.10, .15)), (.76, 2.05, (.10,), door_pair), (.80, 2.05, (.10,), door_pair)),
            signs=(("e", ("Electrical cupboard doors", "דלתות ארון חשמל"), [(w, 2.10, .10) for w in (.40, .60, .90, 1.0, 1.20)]), ("f", ("Hose cupboard doors", "דלתות ארון כיבוי"), [(w, 2.10, .10) for w in (.86, .90, 1.0)])),
            note=O + "flush cupboard doors of the service shafts, two leaves (one below 0.45 m); _e = electricity sign, _f = fire hose sign; the 2.05 high sizes are the pair of timber leaves of the toilet beside the stairs"),

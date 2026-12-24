@@ -1,14 +1,13 @@
 """Packs cards into an atlas and encodes it (KTX2 with own mip levels that keep the opaque share of thin leaves).
 atlas_trees = twigs + foliage clumps (near), atlas_trees_far = distance pictures.
 usage: python3 atlas.py layout|compose|encode [near|far] …      uv: v points up in the picture; pictures are stored bottom-up."""
-import json, os, struct, subprocess, sys
+import json, os, shutil, struct, subprocess, sys
 import cv2
 import numpy as np
 from common import *
 from twigkit import bleed
 
-SETS = {"near": dict(name="atlas_trees", size=(4096, 4096), pad=6, dirs=(CELL, CACHE / "clump"), sub=(0, 1, 1)), "far": dict(name="atlas_trees_far", size=(2048, 2048), pad=4, dirs=(FAR,), sub=(0, 1, 1))}
-(CACHE / "clump").mkdir(exist_ok=True)
+SETS = {"near": dict(name="atlas_trees", size=(4096, 2048), pad=5, dirs=(CELL,), sub=(0, 1, 1), ao=.5, scale=.86), "far": dict(name="atlas_trees_far", size=(2048, 2048), pad=4, dirs=(FAR,), sub=(0, 1, 1), ao=1, scale=1)}
 
 
 def files(kind): return {f.stem: f for d in SETS[kind]["dirs"] for f in sorted(d.glob("*.npz"))}
@@ -35,7 +34,7 @@ def pack(sizes, W, H):
 
 def layout(kind="near"):
     S = SETS[kind]; P = S["pad"]; W, H = S["size"]; sz, win = {}, {}
-    for n, f in files(kind).items(): z = np.load(f); h, w = z["a"].shape; sz[n] = (w, h); win[n] = [float(v) for v in z["win"]]
+    for n, f in files(kind).items(): z = np.load(f); h, w = (max(4, round(q * S["scale"])) for q in z["a"].shape); sz[n] = (w, h); win[n] = [float(v) for v in z["win"]]
     box = {n: ((w + 2 * P + 3) // 4 * 4, (h + 2 * P + 3) // 4 * 4) for n, (w, h) in sz.items()}; pos = pack(box, W, H); print(f"{S['name']}: {len(sz)} cells, {sum(a * b for a, b in box.values()) / W / H:.3f} of the atlas")
     L = dict(size=[W, H], cells={n: dict(rect=[x + P, y + P, *sz[n]], win=win[n]) for n, (x, y) in pos.items()}); (ATL / f"{S['name']}.json").write_text(json.dumps(L)); return L
 
@@ -43,11 +42,19 @@ def layout(kind="near"):
 def lay(kind="near"): return json.loads((ATL / f"{SETS[kind]['name']}.json").read_text())
 
 
+def small(z, w, h):
+    """card picture at atlas size: colour, normal and surface weighted by the cover"""
+    z = {k: z[k] for k in ("rgb", "a", "n", "ao", "r", "t")}
+    if z["a"].shape == (h, w): return z
+    a = z["a"].astype(np.float32) / 255; g = np.maximum(a, .004)[..., None]; f = lambda q: cv2.resize(q, (w, h), interpolation=cv2.INTER_AREA).reshape(h, w, -1); W = f(g); q8 = lambda v: (np.clip(v, 0, 1) * 255 + .5).astype(np.uint8); n = f((z["n"].astype(np.float32) / 127.5 - 1) * g) / W; n = n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-6)
+    m = f(np.dstack([z[k] for k in ("ao", "r", "t")]).astype(np.float32) / 255 * g) / W; return dict(rgb=q8(lin2srgb(f(srgb2lin(z["rgb"] / 255.).astype(np.float32) * g) / W)), a=q8(np.clip((f(a[..., None])[..., 0] - .5) * 1.3 + .5, 0, 1)), n=q8(n * .5 + .5), ao=q8(m[..., 0]), r=q8(m[..., 1]), t=q8(m[..., 2]))
+
+
 def compose(kind="near"):
     S = SETS[kind]; L = lay(kind); P = S["pad"]; W, H = S["size"]; F = files(kind); A = np.zeros((H, W, 4), np.uint8); N = np.zeros((H, W, 3), np.uint8); M = np.zeros((H, W, 3), np.uint8); A[..., :3] = (70, 84, 46); N[:] = (128, 128, 255); M[:] = (255, 128, 0)
     for n, l in L["cells"].items():
-        z = np.load(F[n]); x, y, w, h = l["rect"]; s = np.s_[y - P:y + h + P, x - P:x + w + P]; e = lambda q: np.pad(q, ((P, P), (P, P)) + ((0, 0),) * (q.ndim - 2), mode="edge")
-        A[s] = np.dstack([e(z["rgb"]), np.pad(z["a"], P)]); N[s] = e(z["n"]); M[s] = e(np.dstack([255 - ((255 - z["ao"].astype(int)) // 2), z["r"], z["t"]]).astype(np.uint8))
+        z = small(np.load(F[n]), *l["rect"][2:]); x, y, w, h = l["rect"]; s = np.s_[y - P:y + h + P, x - P:x + w + P]; e = lambda q: np.pad(q, ((P, P), (P, P)) + ((0, 0),) * (q.ndim - 2), mode="edge")
+        A[s] = np.dstack([e(z["rgb"]), np.pad(z["a"], P)]); N[s] = e(z["n"]); M[s] = e(np.dstack([255 - (255 - z["ao"].astype(float)) * S["ao"], z["r"], z["t"]]).astype(np.uint8))
     np.savez(ATL / f"{S['name']}.npz", albedo=A, normal=N, arh=M)
 
 
@@ -84,7 +91,7 @@ def _dds(path, levels):
         for l in levels: l = l if l.shape[2] == 4 else np.dstack([l, np.ones(l.shape[:2])]); f.write((np.clip(l, 0, 1) * 255 + .5).astype(np.uint8).tobytes())
 
 
-OPT = {"albedo": ("-etc1s", "-force_alpha", "-q", 255, "-comp_level", 2), "normal": ("-uastc", "-linear", "-no_alpha", "-uastc_level", 2, "-uastc_rdo_l", 1.6, "-uastc_rdo_d", 4096, "-ktx2_zstandard_level", 20), "arh": ("-etc1s", "-linear", "-no_alpha", "-q", 220, "-comp_level", 2)}
+OPT = {"albedo": ("-etc1s", "-force_alpha", "-q", 235, "-comp_level", 1), "normal": ("-uastc", "-linear", "-no_alpha", "-uastc_level", 1, "-uastc_rdo_l", 2.0, "-uastc_rdo_d", 2048, "-ktx2_zstandard_level", 18), "arh": ("-etc1s", "-linear", "-no_alpha", "-q", 190, "-comp_level", 1)}
 
 
 def encode(kind="near", *maps):
@@ -92,8 +99,9 @@ def encode(kind="near", *maps):
     if not B.exists(): sys.exit("run pipeline/textures/build_basisu.sh first")
     for m, first in zip(OPT, S["sub"]):
         if maps and m not in maps: continue
-        M = chain(kind, m, first); t = ATL / f"{S['name']}_{m}.dds"; _dds(t, [l[::-1] for l in M]); f = out / f"{S['name']}_{m}.ktx2"; p = subprocess.run([str(B), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *map(str, OPT[m]), "-file", str(t), "-output_file", str(f)], capture_output=True, text=True); t.unlink()
+        M = chain(kind, m, first); t = ATL / f"{S['name']}_{m}.{os.getpid()}.dds"; _dds(t, [l[::-1] for l in M]); f = ATL / f"{S['name']}_{m}.ktx2"; f.unlink(missing_ok=True); p = subprocess.run([str(B), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *map(str, OPT[m]), "-file", str(t), "-output_file", str(f)], capture_output=True, text=True); t.unlink()
         if p.returncode or not f.exists(): sys.exit(p.stdout[-3000:] + p.stderr[-3000:])
+        g = out / f.name; shutil.copy(f, g.with_suffix(".part")); g.with_suffix(".part").replace(g); f = g                 # never a half written file in the product
         print(f.name, M[0].shape, f"{f.stat().st_size / 1048576:.2f} MB", flush=True)
 
 

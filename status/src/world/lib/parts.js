@@ -71,6 +71,42 @@ export function tagOffices(g, find) {
   if (n) { const buf = new THREE.InterleavedBuffer(ids, 2); g.setAttribute('aMat', new THREE.InterleavedBufferAttribute(buf, 1, 0)); g.setAttribute('aOffice', new THREE.InterleavedBufferAttribute(buf, 1, 1)); } return n;
 }
 
+// what is too thin or too small to be seen from the street: seals, joints, skirting, handrails and lift gear in the cores, goods on the shelves
+const THIN = /^(\w+_gasket|\w+_joint(_\w+)?|skirting)$/, GEAR = /^(handrail_steel|steel_\w+|metal_\w+|plastic_\w+|rubber_\w+|elevator_steel|alu_\w+|gold_brushed)$/, GOODS = /^(bld_(label|bread|wicker|glass_\w+)|ceramic_\w+)$/;
+const FINE = { // kind of the file -> part of the node -> materials
+  facade: { frames: /^(handrail_steel|steel_galv|alu_silver)$/ },
+  shell: { core: GEAR, ceiling: GEAR, floor: GEAR, walls: /^(bld_slat_\w+|bronze_dark|metal_\w+)$/ },
+  shop: { core: GEAR, ceiling: GEAR, floor: GEAR, lights: /^(metal|alu)_\w+$/, walls: GOODS },
+  fitout: { '*': /^(alu_\w+|metal_\w+|bronze_dark|rubber_\w+)$/ },
+};
+export const isFine = (kind, part, material) => !!FINE[kind] && (THIN.test(material) || !!(FINE[kind][part] || FINE[kind]['*'])?.test(material));
+
+const RISE = { from: 1.5, step: .055, n: 48 };
+/**
+ * Roof terrace behind a parapet: sorts the triangles by the slope of the steepest line of sight that still reaches them over the edge (`top` = height of the parapet,
+ * away(x, y) = distance to the outline). From the street a sixth of them is left. Returns the number of indices up to each step for riseCount().
+ */
+export function sortByRise(g, away, top) {
+  const P = g.attributes.position.array, I = g.index.array, n = I.length / 3, nv = P.length / 3, e = new Float32Array(nv), key = new Uint8Array(n), ends = new Uint32Array(RISE.n), J = new I.constructor(I.length);
+  for (let i = 0; i < nv; i++) e[i] = Math.max(.05, away(P[i * 3], -P[i * 3 + 2]));
+  for (let t = 0; t < n; t++) { const a = I[t * 3], b = I[t * 3 + 1], c = I[t * 3 + 2], k = (Math.max(P[a * 3 + 1], P[b * 3 + 1], P[c * 3 + 1]) - top), d = k > 0 ? Math.min(e[a], e[b], e[c]) : Math.max(e[a], e[b], e[c]); ends[key[t] = Math.min(RISE.n - 1, Math.max(0, Math.floor((RISE.from - k / d) / RISE.step)))] += 3; }
+  const at = new Uint32Array(RISE.n); for (let i = 1; i < RISE.n; i++) { at[i] = at[i - 1] + ends[i - 1]; } for (let i = 1; i < RISE.n; i++) ends[i] += ends[i - 1];
+  for (let t = 0; t < n; t++) { const o = at[key[t]]; J[o] = I[t * 3]; J[o + 1] = I[t * 3 + 1]; J[o + 2] = I[t * 3 + 2]; at[key[t]] += 3; } g.index.array = J; g.index.needsUpdate = true; return ends;
+}
+/** indices to draw for the lowest slope of the lines of sight over the edge (sightSlope() in levels.js) */
+export const riseCount = (ends, slope) => ends[Math.min(RISE.n, Math.max(1, Math.ceil((RISE.from - slope) / RISE.step))) - 1];
+
+/**
+ * A façade sorted by its bays (levels.js, baysOf), so that one draw range shows any run of neighbouring bays: { index, ends }: bay b = ends[b] .. ends[b + 1]. The list is there
+ * twice, one after the other, so that a run may go around the corner where the outline begins. Only what the closed floor shows (from index `from` on)
+ */
+export function sortByBay(g, bayAt, n, from = 0) {
+  const P = g.attributes.position.array, I = g.index.array, m = (I.length - from) / 3, bay = new Uint16Array(m), ends = new Uint32Array(n * 2 + 1), J = new I.constructor(m * 6), c = 1 / 3, seen = new Map();
+  for (let t = 0; t < m; t++) { const a = I[from + t * 3] * 3, b = I[from + t * 3 + 1] * 3, d = I[from + t * 3 + 2] * 3, x = (P[a] + P[b] + P[d]) * c, y = -(P[a + 2] + P[b + 2] + P[d + 2]) * c, k = Math.round(x * 20) * 1e5 + Math.round(y * 20); let q = seen.get(k); if (q === undefined) seen.set(k, q = bayAt(x, y)); bay[t] = q; ends[q + 1] += 3; ends[q + 1 + n] += 3; }
+  for (let i = 0; i < n * 2; i++) ends[i + 1] += ends[i]; const at = ends.slice(0, n), half = m * 3;
+  for (let t = 0; t < m; t++) { const o = at[bay[t]]; at[bay[t]] += 3; for (let k = 0; k < 3; k++) J[o + k] = J[o + k + half] = I[from + t * 3 + k]; } return { index: new THREE.BufferAttribute(J, 1), ends };
+}
+
 /** flat polygons at the height y, seen from above: the section through a wall. rings: [{ outer: [[x, y] …], holes: [[…] …] }] in plan coordinates */
 export function capMesh(rings, y, material) {
   const pos = [], nor = [], uv = [], idx = []; for (const r of rings) {

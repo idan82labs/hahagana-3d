@@ -305,7 +305,7 @@ def duct(B, c, size, L):
 
 
 def fittings(B):
-    """small things the plan draws as symbols: tactile strips, air grilles, the sleeve of the shelter ventilation, riser boxes"""
+    """small things the plan draws as symbols: tactile strips, air grilles, the sleeve of the shelter ventilation, riser boxes and panels"""
     L = B.L; B.on(0); W = B.core
     for y in L.P.get("symbols", []):
         nm, g = y["name"], Polygon(y["poly"]); r = L.by_id.get(y.get("room")); c = np.array(g.centroid.coords[0]); x0, y0, x1, y1 = g.bounds
@@ -332,7 +332,10 @@ def fittings(B):
                     seen.append(f.n); s = float((c - f.p) @ f.d); over = [o.h for o in L.open if o.poly.distance(Point(c)) < .3 and abs(float((c - o.c) @ o.u)) < o.w / 2 + .19]; z = max(over) + .30 if over else 1.95; m = f.p + f.d * s; ax = np.array([*f.n, 0.0])
                     for r0, r1, o0, o1, mat in ((.175, .175, 0, .012, "metal_white"), (.115, .115, .012, .060, "metal_white"), (.135, .120, .060, .085, "steel_galv")): ring_solid(W, np.array([*m, z]), ax, r0, r1, o0, o1, mat)
                     for k in range(8): a = math.pi / 4 * k; p = np.array([*(m + f.d * .148 * math.cos(a)), z + .148 * math.sin(a)]); ring_solid(W, p, ax, .010, .008, .012, .020, "steel_galv", 6)
-        elif nm == "riser_box": W.box((*c, .55), (x1 - x0, y1 - y0, 1.1), "metal_white", bevel=.004)
+        elif nm == "riser_box": W.box((*c, 0), (x1 - x0, y1 - y0, 1.1), "metal_white", bevel=.004)
+        elif nm == "inner_panel":                                                # sheet panels in front of the risers of a cupboard, floor to ceiling, one field per 0.9 m
+            R = np.array(orient(g.minimum_rotated_rectangle).exterior.coords)[:3]; a, b = R[1] - R[0], R[2] - R[1]; a, b = (a, b) if a @ a > b @ b else (b, a); l, w, u = math.hypot(*a) - .004, math.hypot(*b), unit(a); n = max(1, round(l / .9))
+            for i in range(n): m = c + u * l * ((i + .5) / n - .5); W.box((*m, 0), (l / n - .003, w, CEIL - .004), "metal_white", rot=math.degrees(math.atan2(u[1], u[0])), bevel=.002)
 
 
 def slab(part, mat, P, a0, a1, z0, z1, o0, o1):

@@ -35,7 +35,7 @@ def concrete_board():
     ph = k.shuffle(k.fbm(1, 9, 1.7, ax=.7, ay=1.8), i); g = np.sin(2 * np.pi * (k.per(i, 45, 95) * (x - lo) + 1.5 * ph + 2.2 * kn)); grain = .75 * (.5 + .5 * g) ** 2 + .22 * k.shuffle(k.streak(.0010, .006, .5, .3), i)
     saw = k.shuffle(k.fbm(60, 260, .3, ax=1.0, ay=.06), i); joint = 1 - smooth(.0006, .0026, eb); fin = np.exp(-((eb - .0004) / .0011) ** 2) * smooth(.1, 1.0, k.fbm(4, 40, 1.0, ax=.3)); leak = np.exp(-e / .007) * smooth(-.3, 1.4, k.fbm(5, 120, 1.0, ax=.4))
     l = l + k.per(seg, -.10, .10) - .16 * joint - .13 * leak + .075 * (grain - .5) + .016 * saw; run = smooth(.8, 2.4, k.fbm(5, 200, 1.0, ax=.12, ay=1.0)); l -= .16 * run; c = .385 * np.exp(l)[..., None] * np.array([1.02, 1.0, .935], f32); c = mix(c, c * .36, sat(pit * .9))
-    h = h + k.per(seg, -.0022, .0022) + (x - lo - wd / 2) * k.per(i, -.016, .016) + .00055 * grain + .00008 * saw - .0009 * joint + .0024 * fin; finish("concrete_board", c, .84 + .025 * cloud + .03 * leak, h, normal=k.normal(h), ao=k.ao(h, .015), white=False)          # true colours: other teams tint this set themselves
+    h = h + k.per(seg, -.0022, .0022) + (x - lo - wd / 2) * k.per(i, -.016, .016) + .00055 * grain + .00008 * saw - .0009 * joint + .0024 * fin; finish("concrete_board", c, .84 + .025 * cloud + .03 * leak, h, normal=k.normal(h), ao=k.ao(h, .015), white="level")          # true colours: other teams tint this set themselves
 
 
 def clad_rear():
@@ -46,12 +46,14 @@ def clad_rear():
 
 
 def panel_dark():
-    """dark honed slate-like stone of the shop sign band: water marks and drift running down, soft clouds, light flecks, a few hairlines and scratches"""
-    k = Kit("panel_dark", 2.4, 2048); patch = smooth(-1.0, 1.3, k.fbm(4, 24, 1.1)); cl = k.fbm(5, 60, 1.2); wob = k.fbm(3, 30, 1.8, ax=.8, ay=1) * .006; W = lambda x: k.warp(x, wob, 0 * wob); mo = k.fbm(14, 420, .85) * (.35 + .75 * patch)
-    s1 = W(k.streak(.018, .14, .26, .8, .9)); s2 = W(k.streak(.004, .026, .12, .5, .8)) * (.3 + .9 * patch); run = smooth(1.7, 3.2, W(k.streak(.008, .050, .24, .7, 1.0))) * smooth(-.6, 1.2, k.fbm(5, 40, 1.0)); m = k.fbm(60, 900, .5)
-    fl = k.pits(.022, .0005, .0019, .5, soft=.5); w = np.abs(k.fbm(4, 260, 1.3, ax=.45, ay=1.5)); vein = np.exp(-(w / .010) ** 2) * smooth(.8, 1.8, k.fbm(4, 30, 1.1)); scr = smooth(2.3, 3.0, k.fbm(20, 700, .5, ax=.10, ay=1.6)); pt = k.pits(.03, .0006, .0018, .5)
-    l = .085 * cl + .125 * mo + .085 * s1 + .055 * s2 + .06 * m; L = .046 * np.exp(l) + .036 * fl + .018 * vein + .012 * scr + .016 * run; c = L[..., None] * (np.array([1.0, .985, 1.01], f32) + (.014 * cl + .012 * s1)[..., None] * np.array([1, .2, -1], f32))
-    h = .00004 * m + .00004 * mo + .00002 * s2 - .00025 * pt - .00004 * vein; r = .50 + .025 * cl + .025 * mo + .03 * s1 + .02 * m + .10 * pt + .05 * vein + .06 * run; finish("panel_dark", c * (1 - .3 * pt)[..., None], r, h, normal=k.normal(h), ao=1 - .4 * pt)
+    """dark slate-like stone of the shop sign band (entrance render): mottled body, thin cleft layers with crisp edges, soft water marks running down, a few hairlines, light flecks. 3.6 m, so a panel never shows the same part twice"""
+    k = Kit("panel_dark", 3.6, 2048); cl = k.fbm(1.8, 26, 1.4); wob = k.fbm(2, 40, 1.5, ax=.7, ay=1) * .014; W = lambda x: k.warp(x, wob, 0 * wob); part = lambda: smooth(-.4, .9, k.fbm(2.5, 16, 1.0)); busy = smooth(-.5, 1.3, k.fbm(2, 10, 1.0, ay=.6)); mo = k.fbm(9, 200, 1.1, ax=1.2, ay=.8)
+    s1 = W(k.streak(.03, .20, .9, .7, 1.0)) * (.15 + busy); s2 = W(k.streak(.006, .04, .45, .5, 1.0)) * (.1 + .9 * busy); light = smooth(.8, 2.6, W(k.streak(.014, .09, .8, .7, 1.1)) + .35 * mo) * part(); dark = smooth(.8, 2.6, W(k.streak(.02, .11, .9, .7, 1.1)) + .3 * mo) * part()
+    q = k.fbm(3, 120, 1.45, ax=1.1, ay=.75); seen = smooth(-.3, 1.0, k.fbm(2, 14, 1.0)); lay = sum(smooth(-.02, .02, q - a) for a in (-1.3, -.45, .4, 1.25)); rim = sum(np.exp(-((q - a - .02) / .022) ** 2) for a in (-1.3, -.45, .4, 1.25)) * seen
+    m = k.fbm(60, 900, .5); vein = np.maximum(*(np.exp(-(k.fbm(3, 160, 1.5, ax=.6, ay=1.3) / .006) ** 2) * smooth(.7, 1.7, k.fbm(3, 30, 1.0)) for _ in (0, 1))); scr = smooth(2.5, 3.1, k.fbm(14, 700, .6, ax=.10, ay=1.6)) + smooth(2.6, 3.2, k.fbm(14, 700, .6, ax=1.5, ay=.14))
+    fl = k.pits(.040, .0010, .0034, .45, soft=.5); pt = k.pits(.05, .0008, .0022, .4)
+    l = .10 * cl + .095 * mo + .075 * s1 + .04 * s2 + .05 * m + .075 * (lay - 2) * (.3 + .7 * seen) - .30 * dark; L = .057 * np.exp(l) + .010 * rim + .030 * light + .026 * vein + .022 * scr + .040 * fl; c = np.repeat((L * (1 - .3 * pt))[..., None], 3, 2) * np.array([1.0, .985, .975], f32)
+    h = .00035 * k.blur(lay * seen, .002) + .00005 * m + .00006 * mo - .0003 * pt - .00006 * (vein + scr); r = .50 + .02 * cl + .025 * mo + .02 * s1 + .02 * m + .10 * pt + .05 * (vein + scr) + .07 * light - .03 * dark; finish("panel_dark", c, r, h, normal=k.normal(h), ao=1 - .4 * pt)
 
 
 def stucco():

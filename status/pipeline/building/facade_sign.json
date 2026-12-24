@@ -1,0 +1,44 @@
+{
+ "_doc": "STATUS sign on the tower. Every picture of the building shows the letters of the mark in another arrangement than the printed logo: a much taller first T, smaller S and A, heavier strokes. Boxes measured on the rectified architect's render (+-30 mm). mark = index of the letter in data/brand/logo.json, box = [left, bottom, right, top] as fractions of the extent of the sign (data/photogrammetry.json, signs.status_big_SW), add = metres added to the strokes on each side [horizontally, vertically], arm = metres by which the right arm of the U is higher than the left one",
+ "layout": "renders",
+ "_layout": "renders = as described above; logo = the printed logo unchanged, only with heavier strokes",
+ "letters": [
+  {
+   "letter": "S",
+   "mark": 5,
+   "box": [0.005, 0.4326, 0.2384, 0.8047],
+   "add": [0.075, 0.05]
+  },
+  {
+   "letter": "T",
+   "mark": 3,
+   "box": [0.2196, 0.4586, 0.6662, 1.0],
+   "add": [0.105, 0.055]
+  },
+  {
+   "letter": "A",
+   "mark": 0,
+   "box": [0.6424, 0.4586, 0.9737, 0.8208],
+   "add": [0.065, 0.05]
+  },
+  {
+   "letter": "T",
+   "mark": 4,
+   "box": [0.0, 0.0148, 0.3363, 0.4326],
+   "add": [0.08, 0.06]
+  },
+  {
+   "letter": "U",
+   "mark": 1,
+   "box": [0.3526, 0.0, 0.7516, 0.4536],
+   "add": [0.095, 0.06],
+   "arm": 0.19
+  },
+  {
+   "letter": "S",
+   "mark": 2,
+   "box": [0.7704, 0.0927, 1.0, 0.4536],
+   "add": [0.075, 0.05]
+  }
+ ]
+}

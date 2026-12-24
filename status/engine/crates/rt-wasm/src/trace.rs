@@ -123,7 +123,7 @@ impl World<'_> {
     fn outside(&self, o: Vec3, d: Vec3) -> Local {
         Local::new((o - self.grid.org) * self.grid.s, d * self.grid.s)
     }
-    /// Nearest hit before `tmax`; with `any` the first one found, looking through glass
+    /// Nearest hit before `tmax`; with `any` the first one found, looking through glass and lamps
     pub fn trace(&self, o: Vec3, d: Vec3, tmax: f32, any: bool, s: &mut Stats) -> Hit {
         let mut hit = Hit { t: tmax, prim: NONE, inst: NONE, v: 0.0, w: 0.0 };
         let mut stack = [0u32; STACK];
@@ -183,7 +183,7 @@ impl World<'_> {
                 } else {
                     s.pairs += 1;
                     let m = decode_pair(c).1;
-                    if !(any && m & meta::GLASS != 0) {
+                    if !(any && m & (meta::GLASS | meta::LAMP) != 0) {
                         if let Some((t, k, v, w)) = pair_hit(c, &r, m & meta::TWO_SIDED != 0, hit.t) {
                             if !(self.holes && m & meta::FOLIAGE != 0 && hole(r.o + r.d * t, r.d.length())) {
                                 hit = Hit { t, prim: cell * 2 + k, inst, v, w };

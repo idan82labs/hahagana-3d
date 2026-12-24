@@ -16,13 +16,13 @@ pub struct RtBuilder {
 }
 #[wasm_bindgen]
 impl RtBuilder {
-    /// Per material row: 1 two-sided, 2 foliage, 4 lets shadow rays pass, 8 uv is 0..1, 128 leave out
+    /// Per material row: 1 two-sided, 2 foliage, 4 glass, 8 uv is 0..1, 32 lamp (shadow rays pass through 4 and 32), 128 leave out
     #[wasm_bindgen(constructor)]
     pub fn new(flags: &[u8]) -> RtBuilder {
         RtBuilder { mesh: Mesh::default(), flags: flags.to_vec() }
     }
-    /// Attributes per vertex, empty = absent. `matrix`: 16 numbers as in three.js, or empty. `material`: row if `mat` is empty. Returns the number of the
-    /// first triangle.
+    /// Attributes per vertex, empty = absent. `matrix`: 16 numbers as in three.js, or empty. `material`: row if `mat` is empty. Rows + 32768: `uv` is the
+    /// place in the lightmap. Returns the number of the first triangle.
     #[allow(clippy::too_many_arguments)]
     pub fn add(&mut self, p: &[f32], tri: &[u32], mat: &[u16], uv: &[f32], tint: &[u8], office: &[u16], matrix: &[f32], material: u16) -> u32 {
         let m = if matrix.len() == 16 { Affine3A::from_cols_array(&[0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14].map(|i| matrix[i])) } else { Affine3A::IDENTITY };
@@ -167,7 +167,7 @@ impl RtScene {
         let m = decode_pair(&self.s.cells[c]).1;
         vec![h.t, n.x, n.y, n.z, if item == NONE { -1.0 } else { item as f32 }, self.s.src[c][(h.prim & 1) as usize] as f32, attr_office(&self.s.attr[c]) as f32, (m & meta::MATERIAL) as f32]
     }
-    /// Is something other than glass in the way?
+    /// Is something other than glass or a lamp in the way?
     #[allow(clippy::too_many_arguments)]
     pub fn occluded(&self, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, tmax: f32) -> bool {
         let (o, d) = (vec3(ox, oy, oz), vec3(dx, dy, dz));

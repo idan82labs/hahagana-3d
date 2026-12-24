@@ -8,7 +8,7 @@
  {
   "item": "facade glass optics",
   "what_is_missing": "No data sheet of the real glazing.",
-  "what_we_assumed": "Solar-control double glazing: outside reflectance 0.28 (bluish), light transmittance 0.42, exact Fresnel rise towards grazing angles, small tilt and pillowing per pane. The pane is a thin sheet: no refraction offset and no double image between the two panes.",
+  "what_we_assumed": "Same model as the real-time glass (data/gaps/glass.json): outside reflectance 0.28 (bluish), light transmittance 0.43, exact Fresnel rise towards grazing angles; every pane leans, is dished inwards and slightly wavy; the inner sheet adds a second, displaced mirror image. The pane is a thin sheet: light passes without the sideways shift of the glass thickness.",
   "confidence": 0.6
  },
  {

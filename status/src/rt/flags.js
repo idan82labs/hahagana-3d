@@ -1,12 +1,18 @@
 // What the hierarchy has to know about a material (RtBuilder in engine/crates/rt-wasm/src/bind.rs)
-export const TWO_SIDED = 1, FOLIAGE = 2, GLASS = 4, UNIT_UV = 8, PAINT = 16, SKIP = 128; // PAINT is for worker.js only: the colour comes from the variant of the instance
+export const TWO_SIDED = 1, FOLIAGE = 2, GLASS = 4, UNIT_UV = 8, PAINT = 16, LAMP = 32, SKIP = 128; // PAINT is for worker.js only: the colour comes from the variant of the instance
+/** lamps do not stop shadow rays, so that these can aim at the middle of a luminaire; screens and signs do */
+const LAMPS = ['office', 'common', 'retail', 'facade', 'street'];
 /** rows of the first texture row that hold the car colours, one per variant; material ids stay below */
 export const PAINT_ROW = 504, PAINTS = [[.80, .81, .80], [.0055, .006, .007], [.055, .062, .07], [.42, .44, .46], [.013, .042, .12], [.26, .012, .014], [.46, .40, .31], [.012, .05, .032]], FLAT_PAINT = [0, 1, 5]; // as in glsl/uber_surface.glsl.js
+/** table of the lamps of a floor: squares of 2 m from the corner of the building (B 0, 0) */
+export const SQUARES = [36, 20];
 /** panes that stop a reflection ray: they mirror or are dark behind. Balustrades, partitions, doors and glass objects are left out, a ray goes straight through */
 const SOLID_GLASS = /^glass_(facade|spandrel|retail|car)$/;
 export const glassKind = id => (id === 'glass_spandrel' || id === 'glass_car' ? 1 : id === 'glass_retail' ? 2 : 0); // argument of glassFar()
+/** drawn by the glass pass; everything else with glass in its name (bottles, windows of neighbours) is an opaque material */
+export const isPane = (id, d) => /^glass_/.test(id) || !!d?.flags?.includes('glass');
 /** id and entry of data/materials.json -> byte */
 export function rowFlags(id, d) {
-  const f = d?.flags || [], leaf = f.includes('foliage'), glass = f.includes('glass') || /^glass_|_glass_/.test(id); let r = 0;
-  if (leaf || f.includes('two_sided')) r |= TWO_SIDED; if (leaf) r |= FOLIAGE; if (glass) r |= SOLID_GLASS.test(id) ? GLASS : SKIP; if (d?.atlas) r |= UNIT_UV; if (d?.slot === 'paint' || id === 'car_paint') r |= PAINT; return r;
+  const f = d?.flags || [], leaf = f.includes('foliage'), glass = isPane(id, d); let r = 0;
+  if (leaf || f.includes('two_sided')) r |= TWO_SIDED; if (leaf) r |= FOLIAGE; if (glass) r |= SOLID_GLASS.test(id) ? GLASS : SKIP; if (d?.atlas) r |= UNIT_UV; if (d?.slot === 'paint' || id === 'car_paint') r |= PAINT; if (LAMPS.includes(d?.emit?.channel)) r |= LAMP; return r;
 }

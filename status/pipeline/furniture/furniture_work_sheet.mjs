@@ -1,5 +1,6 @@
 // Contact sheets of furniture GLBs (many views in one Chromium session).
 // usage: node status/pipeline/furniture/furniture_work_sheet.mjs --ids a,b,c [--views q,f,b,l,r,t,u,c | --shots shots.json] [--lod 0] [--mode pbr|clay|wire|back|uv|ao] [--tile 640x480] [--cols 4] [--ss 2] [--palette olive | '{"wood":"wood_walnut"}'] --out /tmp/x.png
+// shots.json: { tile, cols, shots: [{ items: [{ glb, p, rot, lod, wd: [w, d] }], cam | dir, look, fov, palette, label }] }; wd stretches an item like the runtime does.
 // views: q three-quarter user side (-y), f three-quarter front (+y), u from the user (-y), F straight front (+y), l r t sides/top, b from below.
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { launch, args, watch } from '../../tools/browser.mjs'; import { serve } from '../../tools/serve.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), a = args(), V = { q: [-.62, -.8, .42], f: [.62, .8, .42], Q: [.8, -.6, .3], u: [0, -1, .22], F: [0, 1, .22], l: [-1, 0, .12], r: [1, 0, .12], t: [0, -.001, 1], b: [-.5, -.6, -.55], B: [.5, .6, -.55] };

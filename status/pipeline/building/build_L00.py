@@ -42,7 +42,7 @@ def main():
         lamp = i["id"].startswith(("lamp_", "chandelier", "lobby_leaf"))
         if lamp: l00_lobby.hang(C, i["id"], i["p"], i.get("rot", 0), i.get("z"), i.get("s"), k, {q: i.get(q) for q in ("v",) if i.get(q)} or None)
         else: C.add(i["id"], i["p"], i.get("rot", 0), i.get("z", 0) or (l00_lobby.SCREEN_UP if i["id"] == "lobby_screen" else 0), i.get("wd"), ref=k, more={q: i.get(q) for q in ("v", "s")})
-    l00_finish.glazed(C); l00_finish.snap(C)
+    l00_finish.glazed(C); l00_finish.wall_ends(C); l00_finish.snap(C)
     C.lit_furniture(); root = Path(a.out) if a.out else ROOT; f = root / "assets/geo/bld_L00.glb"; f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(".tmp"); C.k.save(tmp, quiet=True); tmp.replace(f)
     dump(root / "data/instances/bld_L00.json", {"schema": "status-instances/1", "level": "L00", "frame": "B, z above the finished floor of the level", "asset": None}, C.items); dump(root / "data/lights/L00.json", None, C.lamps)
     n = {p.name.split("/")[1]: p.tri_count() for p in C.k.parts.values()}; print(f"L00: {sum(n.values())} tris {n}, {f.stat().st_size / 1e6:.2f} MB, {len(C.items)} instances, {len(C.lamps)} lamps {sum(l['klm'] for l in C.lamps):.0f} klm, {time.time() - t:.1f} s")

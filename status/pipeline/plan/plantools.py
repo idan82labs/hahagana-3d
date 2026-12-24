@@ -1173,6 +1173,9 @@ def save_plan(path, P):
         return js(v)
     P = _r3({k: v for k, v in P.items()})
     Path(path).write_text("{\n" + ",\n".join(f' "{k}": {block(v, " ")}' for k, v in P.items()) + "\n}\n", encoding="utf-8")
+    if Path(path).parent == DATA / "layouts":  # the office options have their own sources (data/layouts.d): put them back, or a rebuild of "plan" would lose them
+        try: sys.path.append(str(ROOT / "pipeline/fitout")); import options_merge; options_merge.merge(Path(path).stem)
+        except Exception as e: print(f"WARNING: office options not merged into {path}: {e!r}", file=sys.stderr)
 
 
 def room_entry(P, id, kind, name_he, seed, area_printed=None, cuts=(), columns=False, **more):

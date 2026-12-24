@@ -1,10 +1,10 @@
 // Opens the app for interface work. By default the render and world modules are replaced by empty stand-ins, so that a page is ready in about a
-// second on a machine without a GPU; `real: true` loads everything. `bg` is a picture (outside the repo) or 'day' | 'dusk' | 'night' gradient behind the panels.
+// second on a machine without a GPU; `real: true` loads everything. Data are the files on disk; `sample: true` hides offices.json, then the stand-in data is used. `bg` is a picture (outside the repo) or 'day' | 'dusk' | 'night' gradient behind the panels.
 import fs from 'node:fs';
 import { serve } from '../../../tools/serve.mjs';
 import { launch, watch } from '../../../tools/browser.mjs';
 
-export const SIZES = { desk: [1440, 900], laptop: [1280, 720], tablet: [1024, 768], small: [940, 700], port: [390, 844], land: [844, 390] };
+export const SIZES = { desk: [1440, 900], full: [1920, 1080], hd: [1366, 768], laptop: [1280, 720], tablet: [1024, 768], small: [940, 700], port: [390, 844], land: [844, 390] };
 const GRAD = {
   dusk: 'linear-gradient(#22406f 0%, #5d6f9d 34%, #d99a72 58%, #8a5f4d 66%, #2b2a2e 78%, #1b1c22 100%)', night: 'linear-gradient(#070b16 0%, #101a31 60%, #1b1c22 76%, #0c0d11 100%)',
   day: 'linear-gradient(#8fb9e6 0%, #cfe2f3 44%, #f6f3ea 60%, #d9d5c9 70%, #b9b4a6 100%)', white: '#fff',
@@ -18,13 +18,13 @@ export const RESET = () => {
 const BANDS = `export const create = ctx => ({ render() { const g = ctx.renderer.getContext(), W = g.drawingBufferWidth, H = g.drawingBufferHeight; g.bindFramebuffer(g.FRAMEBUFFER, null); g.enable(g.SCISSOR_TEST); [[.13,.25,.44],[.25,.33,.56],[.46,.46,.62],[.74,.54,.5],[.85,.6,.45],[.42,.3,.26],[.17,.16,.18],[.11,.11,.13]].forEach((c, i) => { g.scissor(0, H - Math.round(H * (i + 1) / 8), W, Math.ceil(H / 8) + 1); g.clearColor(...c, 1); g.clear(g.COLOR_BUFFER_BIT); }); g.disable(g.SCISSOR_TEST); ctx.renderer.resetState(); } });`;
 const STUB = /\/src\/(render\/(pipeline|materials|sky|instancer)|rt\/(index|photo)|world\/\w+)\.js/;
 
-export async function session({ real = false } = {}) {
+export async function session({ real = false, sample = false } = {}) {
   const { server, port } = await serve(0), browser = await launch(), errors = []; const base = `http://127.0.0.1:${port}/status/`;
   async function open({ w = 1440, h = 900, lang = 'he', params = '', touch = false, bg = 'dusk', live = false, dpr = 1, reduced = false, stub = {}, files = {}, contrast = null } = {}) {
     const context = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr, hasTouch: touch, isMobile: touch, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(contrast ? { contrast } : {}), permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(); page.setDefaultTimeout(20000);
     watch(page, m => { if (!/404 \(Not Found\)|Failed to load resource|GL Driver Message|GroupMarkerNotSet/.test(m)) errors.push(m); });
     if (!real) await page.route(STUB, r => { const name = STUB.exec(r.request().url())[0]; const own = Object.entries(stub).find(([k]) => name.includes(k)); return r.fulfill({ contentType: 'text/javascript', body: own ? own[1] : 'export const create = () => ({});' }); });
-    for (const [f, v] of Object.entries(files)) await page.route(`**/status/${f}`, r => r.fulfill({ contentType: 'application/json', body: typeof v === 'string' ? v : JSON.stringify(v) })); // data that is not there yet
+    for (const [f, v] of Object.entries({ ...(sample ? { 'data/offices.json': [] } : {}), ...files })) await page.route(`**/status/${f}`, r => r.fulfill({ contentType: 'application/json', body: typeof v === 'string' ? v : JSON.stringify(v) })); // other data than on disk
     if (bg && !GRAD[bg]) await page.route('**/__bg', r => r.fulfill({ contentType: 'image/jpeg', body: fs.readFileSync(bg) }));
     const q = new URLSearchParams(params); if (!q.has('lang')) q.set('lang', lang); if (!live) q.set('frames', '1'); await page.goto(`${base}?${q}`, { waitUntil: 'load', timeout: 60000 });
     if (!real && bg) await page.addStyleTag({ content: `#view{opacity:0} body{background:${GRAD[bg] || 'url(__bg) center / cover'} !important}` });

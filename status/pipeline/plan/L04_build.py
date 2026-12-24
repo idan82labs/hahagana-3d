@@ -6,9 +6,10 @@
     L04_build.py check                               plantools audit + clash check of the furniture (footprints from the furniture catalogue)
     L04_build.py overlay out.png x0 y0 x1 y1 [ppm]   the result over the plan
 
-Placement rules: storage and kitchen counters stand with their real back on the wall (the drawn depth is kept in "wd"); a piece that is drawn into a
-wall, a column or a neighbour is cut back on the side where the cut is smallest; long storage is split into units of the catalogue's proportions; a
-monitor stands on the depth axis of the desk in front of the chair."""
+Placement rules: "wd" is the footprint the piece really has in the scene.  Storage stands with its back on the wall in the drawn width and depth: pieces that
+can only be stretched in width get their depth from the scale "s" (0.69 ... 1.26), low ones of an unusual depth are credenzas (desk_return, any depth).
+Kitchen counters (0.65) and reception desks (0.90) keep the depth of the catalogue.  A piece that is drawn into a wall, a column or a neighbour is cut back
+on the side where the cut is smallest; long storage is split into units; a monitor stands on the depth axis of the desk in front of the chair."""
 import copy, json, math, sys
 from pathlib import Path
 
@@ -51,10 +52,10 @@ def catalogue():
 CAT = catalogue()
 
 
-def extents(id, wd=None):
-    """half widths of the real piece: [-x, +x, -y, +y] (all positive), after the runtime's stretch of `wd`"""
+def extents(id, wd=None, s=1.):
+    """half widths of the real piece: [-x, +x, -y, +y] (all positive), after the scale `s` and the runtime's stretch to `wd`"""
     v = CAT[id]; w, d = v["size"][:2]; bb = v.get("bbox") or [[-w / 2, -d / 2, 0], [w / 2, d / 2, 1]]
-    e = [-bb[0][0], bb[1][0], -bb[0][1], bb[1][1]]
+    e = [-bb[0][0] * s, bb[1][0] * s, -bb[0][1] * s, bb[1][1] * s]
     if wd:
         W, H = 2 * max(e[0], e[1]), 2 * max(e[2], e[3])
         if v.get("stretch"):
@@ -65,7 +66,7 @@ def extents(id, wd=None):
 
 
 def footprint(it, grow=0.):
-    id = it["id"]; v = CAT[id]; e = [q + grow for q in extents(id, it.get("wd"))]; a = math.radians(it.get("rot", 0)); c, s = math.cos(a), math.sin(a)
+    id = it["id"]; v = CAT[id]; e = [q + grow for q in extents(id, it.get("wd"), it.get("s", 1.))]; a = math.radians(it.get("rot", 0)); c, s = math.cos(a), math.sin(a)
     if id.startswith(("table_round", "side_table_round", "bar_stool")): return Point(it["p"]).buffer(max(e), 24)
     q = [(-e[0], -e[2]), (e[1], -e[2]), (e[1], e[3]), (-e[0], e[3])]
     return Polygon([(it["p"][0] + c * x - s * y, it["p"][1] + s * x + c * y) for x, y in q])
@@ -85,6 +86,7 @@ def plan():
         for e in P.get(k, []): e.pop("src", None)
     for k in ("how_to_merge", "scope", "corners"): P.pop(k, None)
     P.update(schema="status-plan/1", level="L04", applies_to=["L04"], source={"page": 20, "kind": "raster 300dpi + vector dims"})
+    for w in P["walls"]: w.update(M.WALL_FIX.get(w["id"], {}))
     # ---- demising walls
     a, b, c = corner10_11(); dem = copy.deepcopy(D.DEMISING)
     dem["L04-w-10-11a"] = ((10, 11), a, b); dem["L04-w-10-11b"] = ((10, 11), c, (c[0], 26.130))
@@ -174,9 +176,16 @@ def doors(o, W):
 # ------------------------------------------------------------------------------------------------------------------- furniture
 KIND = {"exec": "desk_exec", "bench": "desk_bench", "ret": "desk_return", "low": "cabinet_low", "tall": "cabinet_tall", "shelf": "shelf_wall", "sink": "kitchen_counter",
         "bar": "table_meeting_s", "r120": "table_round_120", "r150": "table_round_150", "t6": "side_table_round", "t7": "side_table_round"}
-UNIT = {"low": (1.2, 1.7), "tall": (1.0, 1.45), "shelf": (1.6, 1.95)}      # normal and largest width of one unit
+UNIT = {"cabinet_low": (1.2, 1.7), "cabinet_tall": (1.0, 1.45), "shelf_wall": (1.95, 1.95), "desk_return": (1.1, 1.4)}      # normal and largest width of one unit
 BACKED = ("low", "tall", "shelf", "sink")
 ORDER = ("recep", "sink", "shelf", "tall", "low", "meet", "bar", "exec", "ret", "bench")
+
+
+def storage(kind, d):
+    """asset and scale of a cabinet or shelf that is drawn d deep"""
+    if kind == "low": return ("cabinet_low", 1.) if abs(d - .474) < .03 else ("desk_return", 1.)
+    e = extents(KIND[kind]); k = d / (e[2] + e[3])
+    return KIND[kind], 1. if abs(k - 1) < .05 else round(min(1.26, max(.69, k)), 3)
 
 
 def polys(g): return [q for q in (g.geoms if hasattr(g, "geoms") else [g]) if q.geom_type == "Polygon" and q.area > 2e-6]
@@ -220,23 +229,25 @@ def furniture(o, P, W):
         f = FR[fr]; c = f.w((x0 + x1) / 2, (y0 + y1) / 2); turn = rot % 180 == 90; w, d = (y1 - y0, x1 - x0) if turn else (x1 - x0, y1 - y0); R = round((rot + f.ang) % 360, 2)
         name = f"{OFF(o)} {kind} {w:.2f}x{d:.2f} at {R3(c)}"; L = Local(c, R)
         id = KIND.get(kind)
-        if kind == "recep": id = "reception_desk" if w > 2.35 else "reception_desk_s"
+        if kind == "recep": id = ex.pop("id", "reception_desk" if w > 2.35 else "reception_desk_s")          # given by hand where the drawer units of the other one stand in the way of the chairs
         if kind == "meet": id = next(k for k, (lo, hi) in CAT["table_meeting"]["variants"].items() if lo - .1 <= w < hi)
         if kind == "sink": id = "kitchen_counter_s" if w < 1.7 else CAT["kitchen_counter"]["variants"][ex["v"]]
         others = [g for g, k in placed]
         if kind in BACKED or kind == "recep":
-            e = extents(id); y_back = -d / 2    # reception desks are deeper than drawn: the edge of the staff stays, the front moves out
+            k = 1.; y_back = -d / 2             # reception desks are deeper than drawn: the edge of the staff stays, the front moves out
             if kind in BACKED:                   # the wall behind: nearest solid along five lines from the piece backwards; one that is drawn free of the wall stays free
                 hit = [L.pts(q)[:, 1].max() for t in (-.4, -.2, 0, .2, .4) for q in polys(L.poly([-(t * w - .01), t * w + .01, d / 2 + .15, 0]).intersection(solid))]
                 if hit and max(hit) + d / 2 > -.05: y_back = max(hit) + .002
                 elif not hit or max(hit) + d / 2 < -.05: LOG.append(f"{name}: drawn free of the wall" + (f", {-(max(hit) + d / 2) * 100:.1f} cm" if hit else ""))
-            L = Local(L.w(0, y_back + e[2]), R); e2 = [w / 2, w / 2, e[2], e[3]]
-            e2, t = cut_back(L, e2, unary_union([solid] + others), (1, 1, 0, 0), .20, name)
+            if kind in ("low", "tall", "shelf"): id, k = storage(kind, d / 2 - y_back)       # what is left between the wall (or the column) and the drawn front
+            e = extents(id, [w, d / 2 - y_back] if id == "desk_return" else None, k); deep = e[2] + e[3]
+            if abs(y_back + deep - d / 2) > .05: LOG.append(f"{name}: {id} is {deep:.3f} deep, its front stands {(y_back + deep - d / 2) * 100:+.1f} cm from the drawn one")
+            L = Local(L.w(0, y_back + e[2]), R); e2, t = cut_back(L, [w / 2, w / 2, e[2], e[3]], unary_union([solid] + others), (1, 1, 0, 0), .20, name)
             if max(t) > .004: LOG.append(f"{name}: ends cut by {t[0] * 100:.1f} / {t[1] * 100:.1f} cm")
             W0 = e2[0] + e2[1]; L = Local(L.w((e2[1] - e2[0]) / 2, 0), R); n = 1
-            if kind in UNIT: n = max(1, math.ceil(W0 / UNIT[kind][1] - 1e-6), round(W0 / UNIT[kind][0]) if kind != "shelf" else 1)
+            if id in UNIT: n = max(1, math.ceil(W0 / UNIT[id][1] / k - 1e-6), round(W0 / UNIT[id][0] / k))
             for i in range(n):
-                items.append({"id": id, "p": R3(L.w(((n - 1) / 2 - i) * W0 / n, 0)), "rot": R, "wd": [round(W0 / n, 3), .9 if kind == "recep" else round(d, 3)], **ex})
+                items.append({"id": id, "p": R3(L.w(((n - 1) / 2 - i) * W0 / n, 0)), "rot": round((R + 180) % 360, 2) if id == "desk_return" else R, **({"s": k} if k != 1 else {}), "wd": [round(W0 / n, 3), round(deep, 3)], **ex})
             placed.append((L.poly([W0 / 2, W0 / 2, e2[2], e2[3]]), kind))
             continue
         e = [w / 2, w / 2, d / 2, d / 2]
@@ -270,12 +281,12 @@ def furniture(o, P, W):
             q = np.array(s["p"]) - L.c; x, y = q @ L.x, q @ L.y
             if abs(x) < w / 2 and -d / 2 - .40 < y < -d / 2 + .30 and (best is None or abs(y + d / 2) < best[0]): best = (abs(y + d / 2), x)
         if best is None: LOG.append(f"!! {OFF(o)} desk at {it['p']} has no chair"); continue
-        x = max(-w / 2 + .33, min(w / 2 - .33, best[1])); y = min(.045, d / 2 - .262)
+        x = max(-w / 2 + .33, min(w / 2 - .33, best[1])); y = min(.045, d / 2 - .290)                       # the monitor needs 0.29 m of desk behind its origin
         mon.append({"id": "pc_monitor", "p": R3(L.w(x, y)), "rot": it["rot"], "z": CAT[it["id"]]["size"][2] and (.75 if it["id"] == "desk_exec" else .74)})
     out = items + seats + mon
     for it in out:
         if not office.buffer(.02).contains(Point(it["p"])): LOG.append(f"!! {OFF(o)} {it['id']} at {it['p']} is outside the office")
-    return [{k: it[k] for k in ("id", "p", "rot", "z", "wd", "v", "sink", "note") if k in it} for it in out]
+    return [{k: it[k] for k in ("id", "p", "rot", "z", "s", "wd", "v", "sink", "note") if k in it} for it in out]
 
 
 # ----------------------------------------------------------------------------------------------------------------------- zones

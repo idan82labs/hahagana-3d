@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import shapely
 from scipy.ndimage import minimum_filter1d
-from shapely.geometry import MultiPolygon, Polygon
+from shapely.geometry import MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 from interior_plan import *
 from interior_parts import tile_of
@@ -43,7 +43,12 @@ class Light:
 
     def office_lamps(s, r):
         r.lamps = []; r.q = [s.frame(r, *z) for z in s.B.zones_of(r) if polys(r.poly.difference(unary_union([s.L.mass, s.B.pocket])).intersection(z[0]))]
-        for Q in r.q: s.room_lamps(r, Q); s.field_lamps(r, Q); s.corner_lamps(r, Q); s.niche_lamps(r, Q)
+        for Q in r.q: s.room_lamps(r, Q); s.field_lamps(r, Q); s.corner_lamps(r, Q)
+        if r.q: s.niche_lamps(r, r.q[0] if len(r.q) == 1 else s.frame(r, r.poly, r.q[-1].org, r.q[-1].u, r.q[-1].mod))
+
+    def scrap(s, r, Q, c):
+        """a small piece that the edge of a ceiling zone cuts off a larger drawn room: lit from there"""
+        i = np.argwhere(Q.lab == c); i = i[len(i) // 2]; p = Point(Q.world(*Q.xy(*i))); return Q.sizes[c] < 9 and Q.sizes[c] < .6 * next((k.area for k in r.cells if k.distance(p) < .06), 0)
 
     def views(s, Q):
         """room number -> True when its longest glazed side runs across the main facade of the zone"""
@@ -63,7 +68,7 @@ class Light:
         sh = np.array(sorted([(a * .12, b * .12) for a in range(-5, 6) for b in range(-6, 7)], key=lambda q: abs(q[0]) * 1.5 + abs(q[1])))
         for c in range(1, len(Q.sizes)):
             A = Q.sizes[c]
-            if not 4.5 < A < 46: continue
+            if not 4.5 < A < 46 or s.scrap(r, Q, c): continue
             I = np.argwhere(Q.lab == c); X, Y = Q.xy(I[:, 0], I[:, 1]); x0, x1 = np.percentile(X, (1, 99)); y0, y1 = np.percentile(Y, (1, 99)); w, d = x1 - x0 + .16, y1 - y0 + .16
             if A / (w * d) < .70: continue
             turn = look[c] if c in look else (d < 2.0 and w > d)
@@ -102,7 +107,7 @@ class Light:
                         x, y = (i + par) * pu, y00 + (j + yo) * step; k = Q.at(x, y)
                         if not (Q.x0 < x < Q.x1 and Q.y0 < y < Q.y1) or not Q.m[k] or not free[k]: continue
                         X, Y = x + sh[:, 0], y + sh[:, 1]; w = Q.at(X, Y); ok = (Q.lamp[w] > .42) & free[w] & ((Q.lab[k] == 0) | (Q.lab[w] == Q.lab[k]))
-                        for g in got[-60:]: ok &= (np.abs(X - g[0]) > 1.0) | (np.abs(Y - g[1]) > 1.75)
+                        for g in got[-60:]: ok &= (np.abs(X - g[0]) > .62 * pu) | (np.abs(Y - g[1]) > 1.75)
                         q = np.flatnonzero(ok)
                         if len(q): got.append((X[q[0]], Y[q[0]], abs(sh[q[0]]).sum()))
                         else: miss += 1
@@ -124,7 +129,7 @@ class Light:
         """rooms without a lamp of their own and far corners: another line, else a panel, else a downlight"""
         for c in range(1, len(Q.sizes)):
             area = Q.sizes[c]
-            if area < 1.1 or c in Q.done: continue
+            if area < 1.1 or c in Q.done or s.scrap(r, Q, c): continue
             I = np.argwhere(Q.lab == c); I = I[(I % 4 == 0).all(1)] if len(I) > 400 else I; X, Y = Q.xy(I[:, 0], I[:, 1]); k = (I[:, 0], I[:, 1]); room = np.minimum(Q.dt, Q.dp)[k]; D = np.full(len(I), 9.0)
             mine = [q for q in Q.pts if Q.lab[Q.at(*q)] == c]; have, want = len(mine), max(1, round(area / 9.5))
             for q in mine: D = np.minimum(D, np.hypot(X - q[0], Y - q[1]))
@@ -144,12 +149,12 @@ class Light:
             for p, d, l in r.lamps:                                              # lamps of the neighbouring zone count as well
                 for t in (-.6, 0, .6): c = p + d * t * (l > 0) - Q.org; i, j = Q.at(c @ Q.u, c @ Q.n); S[min(i // f, S.shape[0] - 1), min(j // f, S.shape[1] - 1)] = 1
             S &= F
-            for i in range(round(2.4 / g)): S = cv2.dilate(S, cross if i % 3 else sq) & F
+            for i in range(round(2.75 / g)): S = cv2.dilate(S, cross if i % 3 else sq) & F
             U = F & (1 - S); n, lab, st, _c = cv2.connectedComponentsWithStats(U, connectivity=4)
             U = np.isin(lab, [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] * g * g > 1.3 and room[lab == i].max() > .3]) if n > 1 else U * 0
             if not U.any(): break
             D = np.full(F.shape, 9.0)
-            for p, d, l in r.lamps: e = W - p; D = np.minimum(D, np.maximum(np.abs(e @ left(d)) * 1.6, np.abs(e @ d)))
+            for p, d, l in r.lamps: e = W - p; D = np.minimum(D, np.maximum(np.abs(e @ left(d)) * 1.25, np.abs(e @ d)))
             score = cv2.boxFilter(U.astype(np.float32), -1, (17, 17), normalize=False) * g * g + .8 * np.minimum(1.2, room); base = U.astype(bool) & (D > 1.9)
             o = next((o for o in (("lamp_linear", 0, Q.lamp[k] > .5), ("lamp_linear", 1, Q.across[k] > .5), ("lamp_linear", 0, Q.lamp[k] > CLEAR), ("lamp_linear", 1, Q.across[k] > CLEAR), ("lamp_panel", 0, room > .42), ("lamp_downlight_office", 0, room > .15)) if (o[2] & base).any()), None)
             if o is None: break
@@ -165,12 +170,12 @@ class Light:
         """air diffusers between the lamps, sprinklers, smoke detectors: on the tile raster of their zone"""
         if not r.lamps: return
         for Q in r.q:
-            t = Q.tile; G = s.lattice(mitre(Q.free, -.35), t, Q.org + Q.u * t / 2 + Q.n * t / 2, Q.u); area = sum(p.area for p in polys(Q.free))
+            t = Q.tile; G = s.lattice(mitre(Q.free, -.35), t, Q.org + Q.u * t / 2 + Q.n * t / 2, Q.u); area = sum(p.area for p in polys(Q.free)); tiles = shapely.prepared.prep(MultiPolygon(polys(mitre(MultiPolygon([q for q in s.B.fields if q.intersects(Q.free)]), -.29))))
             if not len(G): continue
-            E = G - Q.org; ok = Q.dp[Q.at(E @ Q.u, E @ Q.n)] > .38; K = np.full(len(G), 9.0); T = np.min([np.hypot((G - p) @ left(d), np.maximum(np.abs((G - p) @ d) - l, 0)) for p, d, l in r.lamps], 0)
+            E = G - Q.org; clear = Q.dp[Q.at(E @ Q.u, E @ Q.n)] > .38; whole = clear & np.array([tiles.contains(Point(g)) for g in G]); K = np.full(len(G), 9.0); T = np.min([np.hypot((G - p) @ left(d), np.maximum(np.abs((G - p) @ d) - l, 0)) for p, d, l in r.lamps], 0)
             for id, share, lamp, gap in (("diffuser_ac", 22, .50, 1.2), ("smoke_detector", 45, .28, .55), ("sprinkler", 12, .28, .50)):
                 if area < 6 and id == "diffuser_ac": continue
-                M = np.full(len(G), 9.0)
+                M = np.full(len(G), 9.0); ok = whole if id == "diffuser_ac" and whole.any() else clear      # diffusers replace a whole tile
                 for _ in range(max(1, round(area / share))):
                     c = np.where((T > lamp) & (K > gap) & ok, M + .15 * np.minimum(2.0, np.minimum(T, K)), -1); k = int(np.argmax(c))
                     if c[k] < 0: break

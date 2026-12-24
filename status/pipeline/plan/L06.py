@@ -8,19 +8,21 @@ data/plan/L06.json is self-contained: it repeats the shared shell of common.json
 RUN THIS SCRIPT AGAIN whenever build_shell.py, common.json or levels.json change.
 
 How the numbers become geometry
-  walls     centre lines as measured; partitions that end on a mullion are moved onto its station (at most 2 cm); ends are closed
+  walls     centre lines as measured; partitions that end on a mullion are moved onto its station (at most 3 cm); ends are closed
             with tidy_walls (corners, T-joints, facade)
   contact   an edge of a cabinet or desk that is drawn on a wall is put 5 mm in front of the modelled wall face
   desks     exact drawn rectangle in "wd" (both sizes stretch)
-  cabinets  the assets stretch in width only: long runs are split into equal modules, the back stands at the wall and "wd" gives the
-            module width and the drawn depth.  Runs less than 0.385 deep are open shelves (shelf_wall, 0.41), the others cabinets (0.47)
-  monitors  one per desk, in front of the chair, on the cable flap (4.5 cm behind the middle of the desk)"""
-import copy, json, math, sys
+  cabinets  the models have a fixed depth (0.41-0.47), the plan draws 0.30-0.66: the model with the nearest depth is taken (model()), long
+            runs are split into equal modules, "wd" gives the module width and the drawn depth.  A desk or a run that touches the drawn
+            front gives way to the real front (at most 9 cm)
+  chairs    drawn tucked in; moved back or sideways, at most 5 cm, to where they touch walls and the parts under the tops least (settle)
+  monitors  one per desk, in front of the chair, on the cable flap (4.5 cm behind the middle of the desk)
+  columns   page 22 omits columns of the building; L06_data.FIX holds what stands there instead, everything else is as drawn"""
+import json, math, sys
 from pathlib import Path
 
 import numpy as np
-from shapely.geometry import LineString, Point, Polygon, box
-from shapely.ops import unary_union
+from shapely.geometry import Point, Polygon
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -217,6 +219,8 @@ class Office:
         s.faces = [e for w in list(P["walls"]) + walls if pt.full_height(w) for e in s._edges(pt.wall_poly(w).exterior.coords)]
         s.faces += [e for q in P["solids"] if q["kind"] != "column" for e in s._edges(pt.solid_poly(q).exterior.coords)]
         s.faces += [(b, a) for a, b in s._edges(Polygon(P["inner"]).exterior.coords)]           # inner line of the facade, solid outside
+        s.mass = [pt.wall_poly(w) for w in list(P["walls"]) + walls if pt.full_height(w)] + [pt.solid_poly(q) for q in P["solids"]]
+        s.mass.append(Polygon(P["outline"]).buffer(1).difference(Polygon(P["inner"])))
 
     @staticmethod
     def _edges(c):
@@ -275,6 +279,13 @@ class Office:
                 back, v = {"N": r[1], "S": r[3], "E": r[0], "W": r[2]}[look], sum(VEC[look])
                 q.update(origin=back + v * b, front=back + v * (b + y1), n=max(1, round(((r[2] - r[0]) if along else (r[3] - r[1])) / MODULE[id])))
             R.append(q)
+        for a in R:                                                      # returns end at their desk
+            for b in R if "chair" in a else []:
+                if b["id"] == "desk_return" and a["fr"] == b["fr"] and min(a["r"][2], b["r"][2]) - max(a["r"][0], b["r"][0]) > .05:
+                    if 0 < a["r"][3] - b["r"][1] < .02:
+                        b["r"][1] = a["r"][3]
+                    if 0 < b["r"][3] - a["r"][1] < .02:
+                        b["r"][3] = a["r"][1]
         for a in R:                                                      # a neighbour that touches the drawn front of a cabinet gives way to the real front
             for b in R if "front" in a else []:
                 if b is a or a["fr"] != b["fr"]:
@@ -288,17 +299,41 @@ class Office:
                     b["r"][e] = a["front"] + v * .002
         return R
 
-    def pull(s, seats, solid=(), most=.05):
-        """moves chairs backwards, all by the same distance, until they are clear of `solid` and of each other, at most 5 cm"""
-        def shape(i, d):
+    def settle(s, seats, solid=(), side=0., most=.0495):
+        """chairs are drawn tucked in: moves them, all by the same distance, backwards and at most `side` sideways to where they overlap least with walls,
+        columns, `solid` (the parts below the tops) and each other; never more than 5 cm from the drawn place"""
+        def shape(i, d, e):
             f = Frame(i["rot"], i["p"])
-            return Polygon([f.B((x, y - d)) for x, y in SEAT[i["id"]]])
-        for d in np.arange(0, most + .001, .005):
-            g = [shape(i, d) for i in seats]
-            if not any(a.intersects(b) for a in g for b in solid) and not any(a.intersects(b) for n, a in enumerate(g) for b in g[:n]):
-                break
+            return Polygon([f.B((x + e, y - d)) for x, y in SEAT[i["id"]]])
+        near = [(q, 5.) for q in s.mass if any(q.distance(Point(i["p"])) < .6 for i in seats)] + [(q, 1.) for q in solid]
+        best = None
+        for e in np.arange(-side, side + .001, .01):
+            for d in np.arange(0, most + .001, .005):
+                if math.hypot(d, e) > most + .001:
+                    continue
+                g = [shape(i, d, e) for i in seats]
+                over = sum(a.intersection(b).area * w for a in g for b, w in near) + sum(a.intersection(b).area for n, a in enumerate(g) for b in g[:n])
+                cost = (max(0., over - 1e-5) * 1e3 + d + abs(e), d, e)   # 1 cm2 of overlap weighs like 10 cm of movement
+                if best is None or cost[0] < best[0] - 1e-9:
+                    best = cost
+        drawn = [np.array(i["p"]) for i in seats]
         for i in seats:
-            i["p"] = [float(v) for v in Frame(i["rot"], i["p"]).B((0, -d))]
+            i["p"] = [float(v) for v in Frame(i["rot"], i["p"]).B((best[2], -best[1]))]
+        for _ in range(40):                                              # neighbours at a round table: apart, but not more than `most` from the drawn place
+            free = True
+            for a, b in [(a, b) for n, a in enumerate(seats) for b in seats[:n]]:
+                q = shape(a, 0, 0).intersection(shape(b, 0, 0))
+                if q.area > 1e-5:
+                    c = list(q.minimum_rotated_rectangle.exterior.coords)
+                    v = np.array(a["p"]) - b["p"]
+                    v *= (min(math.dist(c[0], c[1]), math.dist(c[1], c[2])) / 2 + .001) / np.hypot(*v)
+                    a["p"], b["p"], free = [float(x) for x in np.array(a["p"]) + v], [float(x) for x in np.array(b["p"]) - v], False
+            for i, p in zip(seats, drawn):
+                v = np.array(i["p"]) - p
+                if np.hypot(*v) > most:
+                    i["p"] = [float(x) for x in p + v * most / np.hypot(*v)]
+            if free:
+                break
 
     def desk(s, q):
         (x0, y0, x1, y1), look, fr = q["r"], q["look"], q["fr"]
@@ -307,12 +342,12 @@ class Office:
         v = np.array(VEC[look], float)
         table = s.add(q["id"], fr, c, look, wd=size)
         solid = under(table)
-        s.pull([s.add("chair_task", fr, q["chair"], look)], solid)
+        s.settle([s.add("chair_task", fr, q["chair"], look)], solid, .05)
         u = np.array((v[1], -v[0]))                                      # along the desk
         a = float(np.clip((np.array(q["chair"], float) - c) @ u, -(size[0] / 2 - .32), size[0] / 2 - .32))
         s.add("pc_monitor", fr, c + u * a + v * .045, look, z=.74 if q["id"] == "desk_bench" else .75)
         if q["visitors"]:
-            s.pull([s.add("chair_visitor", fr, (x, y), ANG[OPP[look]] + da) for x, y, da in q["visitors"]], solid)
+            s.settle([s.add("chair_visitor", fr, (x, y), ANG[OPP[look]] + da) for x, y, da in q["visitors"]], solid, .05)
 
     def run(s, q):
         (x0, y0, x1, y1), look, along = q["r"], q["look"], q["look"] in "NS"
@@ -334,18 +369,23 @@ class Office:
             t = s.add("table_meeting", "G", ((x0 + x1) / 2, (y0 + y1) / 2), 0. if w > d else 90., wd=(max(w, d), min(w, d)))
             C = [(l, s.add("chair_meeting", "G", (x, y), l)) for x, y, l in chairs]
             for side in "NESW":                                          # the chairs of one side stay in line
-                s.pull([c for l, c in C if l == side], under(t), .045)
+                s.settle([c for l, c in C if l == side], under(t))
         for c, dia, chairs in D.ROUNDS.get(k, []):
             t = s.add("table_round_150", "G", c, 0.)
-            s.pull([s.add("chair_meeting", "G", (x, y), float(rot)) for x, y, rot in chairs], under(t))
+            s.settle([s.add("chair_meeting", "G", (x, y), float(rot)) for x, y, rot in chairs], under(t))
         if k in D.RECEPTION:
             r, front, staff, visitors = D.RECEPTION[k]
             x0, y0, x1, y1 = s.fit("G", r)
             size = (x1 - x0, y1 - y0) if front in "NS" else (y1 - y0, x1 - x0)
-            t = s.add("reception_desk" if size[1] > .82 else "desk_exec", "G", ((x0 + x1) / 2, (y0 + y1) / 2), front, wd=size)
-            s.pull([s.add("chair_task", "G", p, front) for p in staff], under(t))
+            if size[1] > .82:
+                T = [s.add("reception_desk", "G", ((x0 + x1) / 2, (y0 + y1) / 2), front, wd=size)]
+            else:                                                        # a table with two visitors sitting at it: two joined desks
+                T = [s.add("desk_exec", "G", (x0 + size[0] * q, (y0 + y1) / 2), front, wd=(size[0] / 2, size[1])) for q in (.25, .75)]
+            solid = [q for t in T for q in under(t)]
+            for p in staff:
+                s.settle([s.add("chair_task", "G", p, front)], solid, .05)
             if visitors:
-                s.pull([s.add("chair_visitor", "G", p, OPP[front]) for p in visitors], under(t))
+                s.settle([s.add("chair_visitor", "G", p, OPP[front]) for p in visitors], solid, .05)
         for table, id in ((D.KITCHEN, None), (D.BAR, "table_high")):     # one long piece against a wall
             if k not in table:
                 continue
@@ -365,6 +405,15 @@ class Office:
         return s.items
 
 
+def check_fix():
+    """every replacement in FIX belongs to exactly one drawn entry"""
+    for k, L in D.FIX.items():
+        drawn = [q[:2] for q in D.DOORS[k]] + [tuple(q[2][:2]) for q in D.DESKS[k] + D.CABINETS[k]] + [tuple(q[1:3]) for q in D.LOOSE.get(k, [])]
+        for why, key, _ in L:
+            assert drawn.count(key) == 1, f"office {k}: FIX {why} {key} matches {drawn.count(key)} drawn entries"
+        assert len({q[1] for q in L}) == len(L), f"office {k}: two replacements for one entry"
+
+
 def zones(P, F, k, W):
     """zones of an office: net polygons between the walls, open areas are divided by the cuts of L06_data"""
     cuts, seeds = D.ZONES[k]
@@ -372,17 +421,24 @@ def zones(P, F, k, W):
     for c in cuts:
         fr, c = (c[0], c[1:]) if isinstance(c[0], str) else ("G", c)
         lines += [(F[fr].B(p), F[fr].B(q)) for p, q in zip(c, c[1:])]
-    out = []
+    out, long = [], []
+    for w in W:                                                          # 1 cm longer: no leaks at the slanted facades
+        a, b = np.array(w["a"]), np.array(w["b"])
+        u = (b - a) / math.dist(a, b) * .01
+        long.append({**w, "a": a - u, "b": b + u})
     for kind, seed in seeds:
-        z = pt.net_poly(P, seed, lines, extra_walls=W)
-        assert z, f"office {k}: the seed {kind} {seed} is inside a wall"
-        out.append({"kind": kind, "area": z["area"], "poly": z["poly"]})
-        if z["holes"]:
-            print(f"office {k}: zone {kind} {seed} has {len(z['holes'])} islands")
+        z = pt.net_poly(P, seed, lines, extra_walls=long)
+        assert z and not z["holes"], f"office {k}: the seed {kind} {seed} is inside a wall or its zone has an island"
+        g = Polygon(z["poly"]).buffer(-.004, join_style=2).buffer(.004, join_style=2)           # no slits and spikes
+        g = max(getattr(g, "geoms", [g]), key=lambda q: q.area)
+        poly = pt.round_poly(g)
+        assert Polygon(poly).is_valid and Polygon(poly).contains(Point(seed)), f"office {k}: zone {kind} {seed}"
+        out.append({"kind": kind, "area": round(Polygon(poly).area, 2), "poly": poly})
     return out
 
 
 def layouts(P, F):
+    check_fix()
     out = {}
     for k in sorted(SEED):
         W, dd = partitions(P, F, k)

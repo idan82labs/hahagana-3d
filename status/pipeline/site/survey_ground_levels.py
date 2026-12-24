@@ -89,7 +89,7 @@ def south():
 
 def yard():
     P = [(x, y, z, 2 * w) for x, y, z, w in D.SPOTS_YARD]; Q = along([(53.0, 57.5), (59, 59.3), (63, 61.5), (69.6, 58.6), (71.2, 59.6), (76.5, 61.9), (79.8, 63.5)], 1.5); P += [(x, y, float(street(x, y)), 4) for x, y in Q]
-    return field(45, -25, 5, plate(45, -25, 5, 18, 22, P, .4))
+    return field(45, -25, 2.5, plate(45, -25, 2.5, 35, 43, P, 1.6))
 
 
 def verge():

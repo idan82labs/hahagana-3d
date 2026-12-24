@@ -1,0 +1,56 @@
+[
+ {
+  "item": "Entrance to the underground car park",
+  "what_is_missing": "No plan or render shows where cars enter the underground car park named in the brief; the 2026 ortho photo shows the basement under construction with a lane along the SE boundary, the rear render (p10) shows lawn there",
+  "what_we_assumed": "Two-lane ramp at the E corner of the plot, along the boundary to the neighbour, from the asphalt apron at the end of the rear road down under the plaza (15 % slope, half of it at both ends, 2.5 m clear height), with barriers, height bar and a parking sign; shrubs screen it from the lawn. The ramp is one function (carpark in build_plaza.py) and can be left out or moved",
+  "confidence": 0.45
+ },
+ {
+  "item": "Pavement between the car-park ramp and the asphalt apron",
+  "what_is_missing": "A small wedge of scrub (surface nat_base~9 of ground.json) lies between the plot edge and the apron, outside of the plot",
+  "what_we_assumed": "Nothing was changed outside the plot; the wedge has to become a paved crossing (ground team)",
+  "confidence": 0.9
+ },
+ {
+  "item": "Two dark signs at the junction",
+  "what_is_missing": "The aerial view and the tour picture show a dark slab sign at the W end of the planting bed and a tall slab with stacked letters in front of the shops; the entrance render, the brochure page p13 and the junction view show neither",
+  "what_we_assumed": "Both are built as measured (nodes site/signs); they cover a piece of the shop front in the camera entrance",
+  "confidence": 0.6
+ },
+ {
+  "item": "Planting plan",
+  "what_is_missing": "No landscape plan; the renders contradict each other: lavender, broad leaves and ivy over the wall (p13), clipped hedge with small lamps (web version of the same view), red and orange mounds with green domes (p3, p9), dense green shrubs (p24)",
+  "what_we_assumed": "p13 near the steps, orange and white accents along Bar-Yehuda as in p3 and p9, large domes where the entrance view shows them; species from the plant catalogue. Small garden lamps on the wall as in the web version",
+  "confidence": 0.7
+ },
+ {
+  "item": "Rear terrace and its furniture",
+  "what_is_missing": "Seen in one picture only, half hidden by the balustrade: positions of the parasols are good to 2 m, those of the date palms to 1.5 m",
+  "what_we_assumed": "Three dark parasols, four tables, palms as measured",
+  "confidence": 0.5
+ },
+ {
+  "item": "Heights of the coral parasols",
+  "what_is_missing": "The render draws them with the rim at 1.6 m, too low to walk under",
+  "what_we_assumed": "The furniture catalogue's parasol with its lowest edge at 2.0 m",
+  "confidence": 0.8
+ },
+ {
+  "item": "Handrails and tactile paving at the junction steps",
+  "what_is_missing": "The renders show neither; Israeli accessibility rules ask for both",
+  "what_we_assumed": "Steps as in the renders, with a dark contrast strip on every edge; the step-free way is the ramp in the middle of the Bar-Yehuda side",
+  "confidence": 0.6
+ },
+ {
+  "item": "Street lanterns, benches, bike stands, litter bins",
+  "what_is_missing": "Lantern positions are measured (tour picture), their exact design is only visible in p13; benches, bike stands and bins are in no picture except one concrete seat on the rear lawn (p10)",
+  "what_we_assumed": "Classic four-sided lantern as in p13, plain hardwood benches at the front beds, five stands near the revolving door, two concrete seats on the rear lawn",
+  "confidence": 0.5
+ },
+ {
+  "item": "Café terrace on the NW side",
+  "what_is_missing": "The surveyed sidewalk leaves about 0.9 m less depth than the renders",
+  "what_we_assumed": "The outer row of tables moved in by 0.9 m; round wooden tables as in p13, rectangular ones near the corner as in p14",
+  "confidence": 0.75
+ }
+]

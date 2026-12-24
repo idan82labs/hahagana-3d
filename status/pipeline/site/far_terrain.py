@@ -88,6 +88,11 @@ class Terrain:
         G, Z, S = self.g[0]; x0, y0, st, q = self.lev; ny, nx = q.shape                       # surveyed heights near the building, blended over the outer 90 m
         u, v = (G.X - x0) / st, (G.Y - y0) / st; e = np.minimum(np.minimum(u, nx - 1 - u), np.minimum(v, ny - 1 - v)) * st; w = np.clip(e / 90, 0, 1); w = w * w * (3 - 2 * w)
         m = e > 0; Q = ndi.map_coordinates(q, [v[m], u[m]], order=1, mode="nearest"); Z[m] = Z[m] * (1 - w[m]) + Q * w[m]
+        f = SITE / "far.json"; P = np.array(json.loads(f.read_text()).get("ground", []) if f.exists() else [], float).reshape(-1, 3)         # feet of buildings read off the panorama: the elevation data still contains part of the houses
+        if len(P):
+            x, y = en2b_np(P[:, 0], P[:, 1]); dz = np.clip(P[:, 2] - G.at(Z, x, y), -12, 0); a = np.zeros_like(Z); b = np.zeros_like(Z)
+            for i, j, k in zip(x, y, dz): g = np.exp(-((G.X - i) ** 2 + (G.Y - j) ** 2) / (2 * 30. ** 2)); a += g * k; b += g
+            Z += (a / np.maximum(1, b)).astype(Z.dtype)
 
     def near(self, x, y):
         """5 m survey grid and its weight"""
@@ -109,7 +114,7 @@ class Terrain:
 
 
 def terrain(refresh=False):
-    p = CACHE / "work/terrain.pkl"; stamp = (os.path.getmtime(SITE / "levels.json"), FR._F["origin_local_EN"], os.path.getmtime(__file__))
+    p = CACHE / "work/terrain.pkl"; stamp = (os.path.getmtime(SITE / "levels.json"), os.path.getmtime(SITE / "far.json") if (SITE / "far.json").exists() else 0, FR._F["origin_local_EN"], os.path.getmtime(__file__))
     if p.exists() and not refresh:
         d = pickle.loads(p.read_bytes())
         if d[0] == stamp: T = Terrain.__new__(Terrain); T.__dict__.update(d[1]); return T
@@ -120,6 +125,22 @@ def viewshed(T, eye=120., margin=12., na=1440, rmax=47500.):
     """(azimuths, radii, visible) seen from high above the building; used to spend triangles only where somebody can look"""
     az = (np.arange(na) + .5) / na * 2 * np.pi; r = np.geomspace(100, rmax, 520); R, A_ = np.meshgrid(r, az); x, y = CENTRE[0] + R * np.cos(A_), CENTRE[1] + R * np.sin(A_)
     h = T.dsm(x, y) - drop(R); t = (h - eye) / R; mx = np.maximum.accumulate(t, axis=1); v = t + margin / R >= mx; return az, r, ndi.binary_dilation(v, iterations=2)
+
+
+def sunvis(T, n=160, half=12000.):
+    """local sunrise and sunset (hours / 24, half floats) behind the hills on 21 April for n x n places; sun path = work/sun.json, written by src/render/sky/solar.js"""
+    S = np.array(json.loads((CACHE / "work/sun.json").read_text())); g = (np.arange(n) + .5) / n * 2 * half - half; X, Y = np.meshgrid(CENTRE[0] + g, CENTRE[1] + g); z0 = T.z(X, Y) + 6; out = np.zeros((n, n, 2), np.float32); r = np.geomspace(60, 24000, 46)
+    for k, (S_, sign) in enumerate(((S[S[:, 0] < 12.6], 1), (S[S[:, 0] >= 12.6], -1))):
+        w = S_[(S_[:, 2] > -.5) & (S_[:, 2] < 32)]; A = np.linspace(w[:, 1].min(), w[:, 1].max(), 9); Hz = []
+        for az in A:
+            b = np.radians(az - FR._F["building_frame"]["x_bearing_deg"]); ux, uy = np.cos(b), -np.sin(b); h = np.full((n, n), -.6, np.float32)
+            for q in r: h = np.maximum(h, np.degrees(np.arctan2(T._at(0, X + ux * q, Y + uy * q) - drop(q) - z0, q)))
+            Hz.append(h)
+        Hz = np.stack(Hz); t = np.full((n, n), np.nan, np.float32)
+        for hour, az, el in (w if sign > 0 else w[::-1]):                                # first minute after sunrise / last before sunset
+            f = np.clip((az - A[0]) / (A[-1] - A[0]) * 8, 0, 7.999); i = int(f); h = Hz[i] * (1 - f + i) + Hz[i + 1] * (f - i); m = np.isnan(t) & (el > h); t[m] = hour - .5 * .05 * sign
+        t[np.isnan(t)] = 12.6; out[..., k] = ndi.gaussian_filter(t, .6)
+    return (out / 24).astype(np.float16).view(np.uint16)
 
 
 def horizon(T, eye=26., na=720):
@@ -170,6 +191,7 @@ if __name__ == "__main__":
     from far_terrain import terrain, bare                  # so that the cache holds the classes of the importable module
     T = terrain("--refresh" in sys.argv); G, Z, S = T.g[0]; print("asl0", T.asl0, [(g[0].half, g[0].h, round(float(g[1].min()), 1), round(float(g[1].max()), 1)) for g in T.g])
     q, w = T.near(G.X, G.Y); m = w > .99; d = (bare(S, 10, 60, 90, 12) - q)[m]; print("bare DSM minus survey: mean %.2f, median %.2f, sigma %.2f" % (d.mean(), np.median(d), d.std()))
-    from far_terrain import mesh, horizon
+    from far_terrain import mesh, horizon, sunvis
+    if "--sun" in sys.argv: v = sunvis(T); np.save(CACHE / "work/sunvis.npy", v); h = v.view(np.float16) * 24.; print("sunrise, sunset at the building %.2f %.2f, earliest sunset %.2f, latest %.2f" % (*h[80, 80], h[..., 1].min(), h[..., 1].max())); sys.exit()
     V, N, t = mesh(T); r = np.hypot(V[:, 0] - 35, V[:, 1] - 14)[t].min(1); print("vertices", len(V), "triangles", len(t), "by distance", np.histogram(r, [0, 300, 700, 1500, 3000, 6000, 12000, 50000])[0]); H = horizon(T); np.savez(CACHE / "work/terrain_mesh.npz", V=V.astype("f4"), N=N.astype("f4"), t=t.astype("u4"), H=H)
     print("skyline every 30 deg of bearing", H[::60].round(1))

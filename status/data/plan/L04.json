@@ -122,7 +122,7 @@
   {"id":"C-lobN-N3", "kind":"demising", "a":[16.851, 27.953], "b":[16.851, 28.553], "t":0.1, "office":null},
   {"id":"C-lobN-cup", "kind":"partition", "a":[15.001, 28.003], "b":[15.901, 28.003], "t":0.1, "office":null},
   {"id":"C-lobN-cup2", "kind":"partition", "a":[15.851, 27.953], "b":[15.851, 28.553], "t":0.1, "office":null},
-  {"id":"C-corr-N", "kind":"demising", "a":[23.85, 17.783], "b":[40.391, 17.783], "t":0.15, "office":null},
+  {"id":"C-corr-N", "kind":"demising", "a":[23.85, 17.783], "b":[40.741, 17.783], "t":0.15, "office":null, "note":"page 20 closes the gap in front of the column B-col-W (x 40.391-40.741) with the same wall; common.json ends it at x 40.391, as pages 19 and 21 do"},
   {"id":"C-corr-S", "kind":"demising", "a":[23.699, 15.484], "b":[40.653, 15.484], "t":0.15, "office":null},
   {"id":"C-corr-S2", "kind":"demising", "a":[23.774, 15.112], "b":[23.774, 15.559], "t":0.15, "office":null},
   {"id":"C-NE", "kind":"ext_solid", "a":[30.2, 27.336], "b":[60.593, 27.336], "t":0.4, "office":null},
@@ -263,7 +263,7 @@
   {"id":"L04-d-5", "kind":"single", "wall":"L04-w-5-N", "c":[51.671, 6.247], "w":1.1, "h":2.12, "hinge":[51.156, 6.322], "open_to":[51.156, 7.352], "office":"L04-05"},
   {"id":"L04-d-6", "kind":"single", "wall":"L04-w-6-lobE", "c":[50.855, 8.521], "w":1.1, "h":2.12, "hinge":[50.93, 9.036], "open_to":[51.96, 9.036], "office":"L04-06"},
   {"id":"L04-d-7a", "kind":"single", "wall":"C-corr-S", "c":[31.129, 15.484], "w":1.1, "h":2.12, "hinge":[30.614, 15.409], "open_to":[30.614, 14.379], "office":"L04-07"},
-  {"id":"L04-d-7b", "kind":"single", "wall":"C-corr-S", "c":[40.053, 15.484], "w":1.1, "h":2.12, "hinge":[40.568, 15.559], "open_to":[40.568, 16.589], "office":"L04-07", "note":"page 20 draws the symbol 0.4 m into the core wall B-W; opening kept where its western jamb is drawn"},
+  {"id":"L04-d-7b", "kind":"single", "wall":"C-corr-S", "c":[40.053, 15.484], "w":1.1, "h":2.12, "hinge":[40.568, 15.559], "open_to":[40.568, 16.589], "office":"L04-07", "note":"page 20 draws the opening from x 40.03 to 41.13, half a metre into the core wall B-W (face at x 40.65); moved 0.5 m west so that it ends at the core wall"},
   {"id":"L04-d-8", "kind":"single", "wall":"C-lobS-E2", "c":[17.922, 8.734], "w":1.1, "h":2.12, "hinge":[17.847, 8.219], "open_to":[16.817, 8.219], "office":"L04-08"},
   {"id":"L04-d-9a", "kind":"single", "wall":"C-lobS-SW", "c":[8.425, 9], "w":1.1, "h":2.12, "hinge":[8.5, 8.485], "open_to":[9.53, 8.485], "office":"L04-09"},
   {"id":"L04-d-9b", "kind":"single", "wall":"C-lobS-S", "c":[11.95, 8.28], "w":1.1, "h":2.12, "hinge":[11.435, 8.355], "open_to":[11.435, 9.385], "office":"L04-09"}
@@ -402,7 +402,7 @@
   {"id":"C-lobN-cup", "kind":"utility", "name_he":"ארון שירות", "area_printed":null, "poly":[[15.101, 28.053], [15.801, 28.053], [15.801, 28.453], [15.101, 28.453]], "area_poly":0.28, "area_gross":0.4},
   {"id":"C-balcony", "kind":"balcony_shared", "name_he":"מרפסת", "area_printed":18, "area_printed_by_level":{"L02":18, "L03":18, "L04":18, "L05":18, "L06":19}, "poly":[[15.551, 0.075], [23.55, 0.075], [23.55, 2.2], [15.551, 2.2]], "area_poly":17, "area_gross":18.04},
   {"id":"C-balcony-asg", "kind":"balcony_assigned", "name_he":"מרפסת משוייכת", "area_printed":24, "area_printed_by_level":{"L02":24, "L03":24, "L04":24, "L05":24, "L06":25}, "poly":[[30.425, 27.536], [32.579, 27.536], [32.579, 38.862], [30.425, 38.066]], "area_poly":23.54, "area_gross":24.46, "office":"L04-11"},
-  {"id":"L04-01", "kind":"office", "name_he":"משרד 1", "area_printed":201, "poly":[[30.499, 17.858], [40.391, 17.858], [40.391, 18.921], [40.991, 18.921], [40.991, 18.839], [48.601, 18.839], [48.601, 18.921], [49.201, 18.921], [49.201, 17.858], [51.772, 17.858], [51.772, 27.136], [30.499, 27.136]], "area_poly":188.63, "label":[33.37, 21.45], "no":"1", "area_gross":200.6},
+  {"id":"L04-01", "kind":"office", "name_he":"משרד 1", "area_printed":201, "poly":[[30.499, 17.858], [40.391, 17.858], [40.391, 18.921], [40.991, 18.921], [40.991, 18.839], [48.601, 18.839], [48.601, 18.921], [49.201, 18.921], [49.201, 17.858], [51.772, 17.858], [51.772, 27.136], [30.499, 27.136]], "area_poly":188.63, "label":[33.37, 21.45], "no":"1", "area_gross":200.7},
   {"id":"L04-02", "kind":"office", "name_he":"משרד 2", "area_printed":95, "poly":[[51.922, 17.858], [53.658, 17.858], [53.658, 18.267], [63.539, 18.267], [59.933, 27.136], [51.922, 27.136]], "area_poly":87.75, "label":[54.27, 19.46], "no":"2", "area_gross":95.1},
   {"id":"L04-03", "kind":"office", "name_he":"משרד 3", "area_printed":88, "poly":[[53.808, 10.677], [66.624, 10.677], [63.6, 18.117], [53.808, 18.117]], "area_poly":84.1, "label":[55.77, 14.09], "no":"3", "area_gross":88.2},
   {"id":"L04-04", "kind":"office", "name_he":"משרד 4", "area_printed":140, "poly":[[57.421, 0.225], [70.873, 0.225], [66.685, 10.527], [53.808, 10.527], [53.808, 6.322], [57.421, 6.322]], "area_poly":132.2, "label":[55.92, 6.73], "no":"4", "area_gross":140.1},
@@ -413,7 +413,7 @@
   {"id":"L04-09", "kind":"office", "name_he":"משרד 9", "area_printed":202, "poly":[[0.225, 0.225], [15.151, 0.225], [15.151, 2.375], [15.225, 2.375], [15.225, 8.205], [8.35, 8.205], [8.35, 9.706], [8.1, 9.706], [8.1, 15.112], [6.7, 15.112], [6.7, 17.59], [2.38, 17.59], [2.38, 17.995], [0.225, 17.995]], "area_poly":191.23, "label":[4.7, 14.14], "no":"9", "area_gross":202.2},
   {"id":"L04-10", "kind":"office", "name_he":"משרד 10", "area_printed":90, "poly":[[0.225, 18.145], [2.53, 18.145], [2.53, 17.74], [6.75, 17.74], [6.75, 17.712], [8.1, 17.712], [8.1, 18.708], [9.198, 18.708], [9.198, 20.038], [8.1, 20.037], [8.099, 26.813], [7.122, 29.46], [0.225, 26.913]], "area_poly":82.78, "label":[4.27, 20.06], "no":"10", "area_gross":90.2},
   {"id":"L04-11", "kind":"office", "name_he":"משרד 11", "area_printed":235, "poly":[[8.249, 26.255], [15.001, 26.255], [15.001, 28.553], [16.901, 28.553], [16.901, 28.053], [18.001, 28.053], [18.001, 26.255], [23.9, 26.255], [23.9, 17.858], [30.349, 17.858], [30.349, 27.136], [30.2, 27.136], [30.2, 37.983], [7.262, 29.512], [8.249, 26.839]], "area_poly":217.91, "label":[18.12, 29.02], "no":"11", "area_gross":233.7},
-  {"id":"L04-corridor", "kind":"corridor", "name_he":"מסדרון", "area_printed":73, "poly":[[23.75, 15.559], [51.925, 15.559], [51.925, 17.708], [48.851, 17.708], [48.851, 17.639], [40.741, 17.639], [40.741, 17.821], [40.391, 17.821], [40.391, 17.708], [23.9, 17.708], [23.9, 17.612], [23.75, 17.612]], "area_poly":60.01, "label":[42.18, 16.32], "area_with":["B-cup-1", "B-cup-2", "B-cup-3", "B-cup-4", "B-cup-5", "B-cup-6", "B-cup-7"], "area_gross":64.8},
+  {"id":"L04-corridor", "kind":"corridor", "name_he":"מסדרון", "area_printed":73, "poly":[[23.75, 15.559], [51.925, 15.559], [51.925, 17.708], [48.851, 17.708], [48.851, 17.639], [40.741, 17.639], [40.741, 17.708], [23.9, 17.708], [23.9, 17.612], [23.75, 17.612]], "area_poly":59.97, "label":[42.18, 16.32], "area_with":["B-cup-1", "B-cup-2", "B-cup-3", "B-cup-4", "B-cup-5", "B-cup-6", "B-cup-7"], "area_gross":64.8},
   {"id":"C-lobby-E", "kind":"lobby", "name_he":"מבואה מזרחית", "area_printed":25, "poly":[[50.93, 6.322], [53.658, 6.322], [53.658, 17.708], [51.925, 17.708], [51.925, 15.559], [51.929, 15.559], [51.929, 9.282], [50.93, 9.282]], "area_poly":22.65, "label":[52.84, 10.61], "area_gross":25}
  ],
  "dims": [
@@ -430,7 +430,7 @@
   {"printed_cm":1253, "a":[28.2, 2.798], "b":[40.725, 2.798], "measured":12.525},
   {"printed_cm":1252, "a":[17.899, 27.107], "b":[30.423, 27.107], "measured":12.524},
   {"printed_cm":1175, "a":[32.167, 27.534], "b":[32.167, 39.288], "measured":11.754},
-  {"printed_cm":1129, "a":[65.477, 10.183], "b":[69.726, -0.275], "measured":11.288, "explained":"measured along the SE facade: from the facade post at wall 3|4 to the south corner, where the glazing meets the inner line of the SW facade"},
+  {"printed_cm":1129, "a":[65.477, 10.183], "b":[69.726, -0.275], "measured":11.288, "explained":"measured along the SE facade on the outer glass surface: from the north face of wall 3|4 to the south corner, where the glass meets the inner line of the SW facade (11.28 m here)"},
   {"printed_cm":1093, "a":[17.274, 2.798], "b":[28.2, 2.798], "measured":10.926},
   {"printed_cm":1060, "a":[63.912, 0], "b":[63.912, 10.602], "measured":10.602},
   {"printed_cm":996, "a":[30.424, 19.402], "b":[40.388, 19.402], "measured":9.964},
@@ -438,7 +438,7 @@
   {"printed_cm":992, "a":[53.725, 17.378], "b":[63.646, 17.378], "measured":9.921},
   {"printed_cm":975, "a":[35.661, 17.781], "b":[35.661, 27.534], "measured":9.753},
   {"printed_cm":975, "a":[50.659, 17.781], "b":[50.659, 27.534], "measured":9.753},
-  {"printed_cm":957, "a":[58.796, 26.627], "b":[62.398, 17.76], "measured":9.571, "explained":"measured along the SE facade: from the corner between the inner face of the NE wall (y 27.136) and the glazing to the facade end of wall 2|3"},
+  {"printed_cm":957, "a":[58.796, 26.627], "b":[62.398, 17.76], "measured":9.571, "explained":"measured along the SE facade on the outer glass surface: from the inner face of the NE wall (y 27.136) to the north face of wall 2|3 (9.57 m here)"},
   {"printed_cm":942, "a":[56.963, 18.117], "b":[56.963, 27.534], "measured":9.417, "explained":"picked on the south face of wall 2|3 (y 18.117) instead of its axis; the axis itself is fixed by the dimension 759"},
   {"printed_cm":909, "a":[1.054, 18.07], "b":[1.054, 27.163], "measured":9.093},
   {"printed_cm":881, "a":[40.388, 19.402], "b":[49.197, 19.402], "measured":8.809},
@@ -448,7 +448,7 @@
   {"printed_cm":833, "a":[51.847, 26.135], "b":[60.175, 26.135], "measured":8.328},
   {"printed_cm":828, "a":[13.318, 0], "b":[13.318, 8.281], "measured":8.281},
   {"printed_cm":825, "a":[0, 9.261], "b":[8.249, 9.261], "measured":8.249},
-  {"printed_cm":823, "a":[0, 18.768], "b":[8.225, 18.768], "measured":8.225},
+  {"printed_cm":823, "a":[0, 18.768], "b":[8.225, 18.768], "measured":8.225, "explained":"ends on the axis of the shelter wall A-shelter-W (x 8.224), which is drawn thicker than the cupboard wall in front of it"},
   {"printed_cm":822, "a":[40.725, 2.798], "b":[48.947, 2.798], "measured":8.222},
   {"printed_cm":818, "a":[62.398, 17.76], "b":[65.477, 10.183], "measured":8.179},
   {"printed_cm":778, "a":[0.068, 26.316], "b":[7.367, 29.011], "measured":7.781},
@@ -470,8 +470,8 @@
   {"printed_cm":205, "a":[30.423, 36.634], "b":[32.473, 36.634], "measured":2.05, "explained":"from the facade line of the wing to the outer face of the balcony railing (x 32.475), not to a wall axis"},
   {"printed_cm":197, "a":[15.299, 2.798], "b":[17.274, 2.798], "measured":1.975},
   {"printed_cm":188, "a":[51.847, 18.675], "b":[53.725, 18.675], "measured":1.878},
-  {"printed_cm":182, "a":[0.994, 13.861], "b":[2.814, 13.861], "measured":1.82, "explained":"free width of the kitchenette of office 9: from the front of the seats to the west face of the glass wall (x 2.815)"},
+  {"printed_cm":182, "a":[0.994, 13.861], "b":[2.814, 13.861], "measured":1.82, "explained":"free width of the kitchenette of office 9: from the middle of the row of seats (x .994) to the west face of the glass wall (x 2.815)"},
   {"printed_cm":135, "a":[6.75, 16.075], "b":[8.099, 16.075], "measured":1.35}
  ],
- "notes_level": ["south lobby: complete (C-lobS-*), only the office doors in its walls are missing", "corridor east end: wall x 53.660-53.806; wall x 50.780-50.930; north wall east of the cupboards y 17.690-17.830", "no wall between stairs B and their lobby on this page; the label 112 m2 of the main lobby contains the north and west lobby", "Corridor: north wall axis y 17.783 on both sides of the lobbies; the raster draws both corridor walls 2 cm lower, the printed dimensions decide", "Wall 1|2 meets a window of the NE facade, not a pier: it runs through the reveal and ends at the frame (y 27.261)", "Corridor and east lobby are one space with the cupboards B-cup-*; the room polygons are closed at x 23.75 and x 51.925", "The assigned balcony at the end of the wing is reached from office 11 only", "Thin walls (drawn 5 cm) of the layouts are read as glass partitions, thick ones (10 cm) as solid partitions"]
+ "notes_level": ["south lobby: complete (C-lobS-*), only the office doors in its walls are missing", "corridor east end: wall x 53.660-53.806; wall x 50.780-50.930; north wall east of the cupboards y 17.690-17.830", "no wall between stairs B and their lobby on this page; the label 112 m2 of the main lobby contains the north and west lobby", "Corridor: north wall axis y 17.783 on both sides of the lobbies; the raster draws both corridor walls 2 cm lower, the printed dimensions decide", "Wall 1|2 meets a window of the NE facade, not a pier: it runs through the reveal and ends at the frame (y 27.261)", "Corridor and east lobby are one space with the cupboards B-cup-*; the room polygons are closed at x 23.75 and x 51.925", "The assigned balcony at the end of the wing is reached from office 11 only", "Dashed double lines on pages 18-21 = beams or bulkheads overhead: x 8.10-8.40, y 15.30-17.50 (corridor at the west end of core A), x 15.15-17.35, y 10.495-10.745 (west lobby, between the two parts of core A) and x 21.55-22.65, y 17.61-17.86 (passage to stairs A); no height printed, not in the lists above", "Thin walls (drawn 5 cm) of the layouts are read as glass partitions, thick ones (10 cm) as solid partitions"]
 }

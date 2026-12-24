@@ -1,8 +1,8 @@
 [
  {
   "item": "Glazing line and shop doors of the ground floor",
-  "what_is_missing": "No ground-floor plan has been published; data/plan/L00.json did not exist when the podium was built",
-  "what_we_assumed": "Glazing under the edge of floor 1 on the module of the upper floors; mullions, shop doors, sign band and the revolving door where the architect's renders show them (photogrammetry.json). As soon as data/plan/L00.json exists, facade_ext.py takes line, stations and doors from it",
+  "what_is_missing": "The brochure has no plan of the ground floor",
+  "what_we_assumed": "Glazing under the edge of floor 1 on the module of the upper floors; mullions, shop doors, sign band and revolving door as measured in the architect's renders (data/plan/L00.json). The single emergency door on the SE side is our own design",
   "confidence": 0.7
  },
  {
@@ -36,6 +36,12 @@
   "confidence": 0.8
  },
  {
+  "item": "Second balcony door at the slot, floors 6 to 10",
+  "what_is_missing": "The plan of floors 6-10 draws one glass door to the slot balcony, the plans of floors 2-5 draw two",
+  "what_we_assumed": "Two doors on every floor, because one storey of the facade is repeated from floor 2 to 10",
+  "confidence": 0.6
+ },
+ {
   "item": "Number of rear windows",
   "what_is_missing": "The architect's render shows 17 windows in the N wall, the plans show 15 (NE: 12 in both)",
   "what_we_assumed": "Plans win for number, width and position; sill and head heights are measured in the render",
@@ -56,7 +62,7 @@
  {
   "item": "Depth and section of the curtain wall",
   "what_is_missing": "The plan shows 50 mm fins 150 mm in front of the glass and 225 mm total depth; no detail section",
-  "what_we_assumed": "Unitised system: cap 114 mm deep, dark neck, glass 150 mm behind the outer line, slim room-side frame, open unit joint at every storey, shadow box from the ceiling line to the next floor. The SE side of floor 1 and the wing are drawn flush in the plan and built flush",
+  "what_we_assumed": "Unitised system: cap 114 mm deep, dark neck, glass 150 mm behind the outer line, slim room-side frame, hairline unit joint at every storey, shadow box from the ceiling line to the next floor. The SE side of floor 1 and the wing are drawn flush in the plan and built flush",
   "confidence": 0.75
  },
  {
@@ -73,8 +79,8 @@
  },
  {
   "item": "STATUS sign",
-  "what_is_missing": "Exact size and stroke weight of the built letters",
-  "what_we_assumed": "Official outlines, every stroke 70 mm heavier on each side, which gives the black area of the brochure pictures; 8.16 m wide from mullion to mullion, 200 mm deep on a back-lit plate",
+  "what_is_missing": "No drawing of the sign. In every picture of the building the letters are arranged differently from the printed logo: a much taller first T, smaller S and A, heavier strokes",
+  "what_we_assumed": "Letter shapes of the official logo, but size, place and stroke weight of every letter as measured in the architect's render; 7.90 x 8.09 m, 200 mm deep, back-lit. One word in pipeline/building/facade_sign.json (layout: logo) brings back the printed arrangement",
   "confidence": 0.75
  },
  {

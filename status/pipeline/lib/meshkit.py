@@ -216,6 +216,7 @@ class Part:
         s = np.array([1.0, 0, 0]) if np.linalg.norm(s) < 1e-6 else _norm(s); u = np.cross(s, d)
         e = min(bevel, w * .45, h * .45); x, y = w / 2, h / 2
         ring = [(-x, -y), (x, -y), (x, y), (-x, y)] if e <= 0 else [(-x + e, -y), (x - e, -y), (x, -y + e), (x, y - e), (x - e, y), (-x + e, y), (-x, y - e), (-x, -y + e)]
+        ring = ring[::-1]  # s x u = -d: this order runs counter-clockwise seen from the end b
         R0 = [a + s * p + u * q for p, q in ring]; R1 = [q + d * L for q in R0]; n = len(ring); k = 0.0
         for i in range(n):
             j = (i + 1) % n; wd = float(np.linalg.norm(R0[j] - R0[i]))

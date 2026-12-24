@@ -92,7 +92,7 @@ class Shell:
             for r in b.rooms:
                 if r.deck or r.walls == "concrete_fair" or not r.floor: continue
                 fl = r.poly.union(unary_union([q.cut for q in b.doors if q.cut.intersects(r.poly) and not q.blind])).difference(unary_union(s.holes)).difference(unary_union([o.poly for o in b.rooms if o is not r and o.walls == "concrete_fair"])).intersection(b.outer.union(r.poly)); done = getattr(s, "_floors", Polygon()); g.flat(F, r.floor, fl.difference(done), 0.0); s._floors = done.union(fl)
-                sk = r.poly.difference(mitre(r.poly, -.012)).difference(unary_union([q.cut.buffer(.02) for q in b.doors]))
+                sk = r.poly.difference(mitre(r.poly, -.012)).difference(unary_union([q.cut.buffer(.02) for q in b.doors] + [h.buffer(.02) for h in s.holes]))          # none above an open well
                 for q in polys(sk): g.prism(g.part("trim"), q, 0, .08, "alu_silver", "alu_silver")
             for q in b.doors:
                 th = q.cut.intersection(b.foot).difference(getattr(s, "_floors", Polygon()))          # sill of a door whose room is not modelled
@@ -142,12 +142,13 @@ class Shell:
                 if last: l = l.difference(LineString(last).buffer(.1))
                 for q in [l] if l.geom_type == "LineString" else list(getattr(l, "geoms", [])):
                     if q.is_empty or q.length < .1: continue
-                    A, B = np.array(q.coords[0]) + n * .05, np.array(q.coords[-1]) + n * .05; L = math.dist(A, B); g.tube(p, [(*A, 1.08), (*B, 1.08)], .021, "handrail_steel", 10); g.tube(p, [(*A, .1), (*B, .1)], .01, "handrail_steel", 6); k = max(1, round(L / .11))
-                    for i in range(k + 1): c = A + (B - A) * i / k; g.cyl(p, c, .02 if i in (0, k) else .006, 0, 1.075, "handrail_steel", 8 if i in (0, k) else 5)
+                    A, B = np.array(q.coords[0]) + n * .05, np.array(q.coords[-1]) + n * .05; L = math.dist(A, B); g.tube(p, [(*A, 1.08), (*B, 1.08)], .021, "handrail_steel", 10); g.beam(p, (*A, .1), (*B, .1), .012, .035, "steel_painted_dark"); k = max(1, round(L / .11))
+                    for i in range(k + 1): c = A + (B - A) * i / k; g.cyl(p, c, .02 if i in (0, k) else .006, 0 if i in (0, k) else .1, 1.075, "steel_painted_dark", 8 if i in (0, k) else 5)          # dark bars below a steel handrail, like the flights of interior_core.py
 
     # ------------------------------------------------------------------ slab and deck
     def build_slab(s):
-        g = s.g; body = s.inner.difference(unary_union(s.holes)); g.prism(g.part("slab"), body, -s.D.slab, -FIN, "concrete_light", None, "concrete_light"); g.flat(g.part("slab"), "roof_membrane", body, -FIN)
+        g = s.g; body = s.inner.difference(unary_union(s.holes)); wells = unary_union([h for h in s.holes if any(h.intersection(Polygon(q["poly"])).area > 1 for q in s.D.core["stairs"])]).boundary
+        g.stack(g.part("slab"), [(-s.D.slab, -FIN, body)], lambda m, n, a, z, l: ("plaster_white" if Point(*m[:2]).distance(wells) < .01 else "concrete_light", None), lambda q, z: [(q, "roof_membrane")], lambda q, z: [(q, "concrete_light")])          # the slab edge in the stair wells is plastered like the walls above and below
 
     def wall_faces(s):
         """inner faces of walls of the exterior model along the slab edge: [(a, b)] with the outside on the right, found by ray casts, else design values"""
@@ -178,7 +179,8 @@ class Shell:
         g, d = s.g, s.d["deck"]; F, T = g.part("floor"), g.part("trim"); up = s.d["upstand"]; dr = d["drain"]; faces = s.walls_in = s.wall_faces(); room = s.inner
         for a, b, _ in faces:            # strip under the exterior wall bodies and the upstand
             u = unit(b - a); n = right(u); room = room.difference(Polygon([a - n * (up["t"] + .002) - u * .0, b - n * (up["t"] + .002) + u * .0, b + n * 3, a + n * 3]))
-        s.free = room.difference(s.foot).difference(s.screen).difference(s.tech); drains = unary_union([strip(q, dr["w"]) for q in dr["paths"]]).intersection(s.free); region = s.free.difference(drains); s.deck_shape = region; count = 0
+        s.free = room.difference(s.foot).difference(s.screen).difference(s.tech); s.free = unary_union([q for q in polys(s.free) if q.area > .01 * s.free.area])          # without the corner inside the tower screen
+        drains = unary_union([strip(q, dr["w"]) for q in dr["paths"]]).intersection(s.free); region = s.free.difference(drains); s.deck_shape = region; count = 0
         plan = unary_union([mitre(q, -.04) for q in s.planter_shapes().values()]); region = region.difference(plan).difference(getattr(s, "_floors", Polygon()))
         for z in d["zones"]: count += g.deck(F, region, z, d["texture"], d["mat"])
         for path in dr["paths"]:          # slot drain: two steel edges with a dark gap

@@ -263,8 +263,8 @@ fn read_primitive(g: &Glb, at: &Value, idx: Option<u64>, mat: u16, m: &Affine3A,
         let c = |k: usize| (f(&col, k, 1.0).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         out.verts.push(Vertex { pos: m.transform_point3(Vec3::from_slice(&p[i * 3..])).into(), normal: oct_encode(n.normalize_or(Vec3::Y)), uv: [f(&uv, 0, 0.0), f(&uv, 1, 0.0)], color: [c(0), c(1), c(2), c(3)], ext });
         if uv1.is_some() || !out.uv1.is_empty() {
-            out.uv1.resize(base as usize + i, [0.0; 2]);
-            out.uv1.push([f(&uv1, 0, 0.0), f(&uv1, 1, 0.0)]);
+            out.uv1.resize(base as usize + i, crate::scene::NO_CHART);
+            out.uv1.push([f(&uv1, 0, 1.0), f(&uv1, 1, 1.0)]);
         }
     }
     out.tris.extend(tris.iter().map(|t| t.map(|i| i + base)));

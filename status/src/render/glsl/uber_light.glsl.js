@@ -9,7 +9,7 @@ uniform highp sampler2D uOffData;  // per office / per level: windows, room box,
 uniform sampler2DArray uCeil;      // emitted radiance of the ceiling luminaires seen from below, one layer per level, box-filtered mips
 uniform vec4 uCeilXf;              // uv = xz * xy + zw, texel size in uCeilTexel
 uniform float uCeilTexel;
-uniform float uCeilOn[12];
+uniform float uCeilOn[12], uLevelOpen[12]; // open: 1 = ceiling taken off (cutaway, exploded view), daylight enters from above
 #endif
 #ifdef LIGHTMAP
 in vec2 vUv1; uniform highp sampler2DArray uLmTex; uniform vec4 uLm; uniform vec4 uLmScale[8]; // uLm: x 1 = baked, y first layer of this level in uLmTex
@@ -105,6 +105,9 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
 #endif
   vec4 m = outdoorMap(p); float hgt = max(p.y - 1., 0.); skyVis = mix(m.a, 1., clamp(hgt * .02, 0., 1.));
   vec3 E = skyIrradiance(n) * mix(1., skyVis, .5 + .5 * n.y); if (n.y < -.2) E = mix(E, groundRadiance(p, normalize(vec3(n.x, min(n.y, -.5), n.z))) * PI, .85 - .85 * smoothstep(-.9, -.2, n.y)); // soffits see the paving below them, not the far soil of the sky model
+  #if QUALITY >= 1
+  E += facadeGlints(p, n); // sunlight thrown back by the coated facades (glass_caustics.glsl.js)
+  #endif
   E *= ao; float o = .45 + .55 * n.y;
   E += (uOutCol[0] * (m.r * uLampB.x * exp(-hgt * .12)) + uOutCol[1] * (m.g * uLampB.y * exp(-hgt * .3)) + uOutCol[2] * (m.b * uLampA.z * exp(-hgt * .15))) * max(o, .25) * ao; return E;
 }
@@ -193,6 +196,9 @@ vec3 shade(Surf s, vec3 V, float dist) {
   #ifndef FOLIAGE
     if (stands && s.Ng.y > .7 && vLoc.y < .3) { vec3 dark = E * .2 * INV_PI; if (s.rough < .62) Lr = mix(Lr, dark, standingBlock(vLoc.xz, vLoc.y, R, s.rough, lv)); if (s.coat > 0.) Lc = mix(Lc, dark, standingBlock(vLoc.xz, vLoc.y, Rc, s.coatRough, lv)); }
   #endif
+    float op = uLevelOpen[lv]; if (op > 0.) { op *= mix(.4, 1., smoothstep(0., 3.1, vLoc.y)); // walls hide a part of the sky; the second term is the light of the sunlit floors and walls
+      E += (max(skyIrradiance(s.N), vec3(0.)) + uSunE * max(uSunDir.y, 0.) * .07) * (op * (1. - .6 * shadeF)) * mao;
+      Lr = mix(Lr, envRadiance(R, s.rough), op * smoothstep(-.1, .4, R.y)); if (s.coat > 0.) Lc = mix(Lc, envRadiance(Rc, s.coatRough), op * smoothstep(-.1, .4, Rc.y)); }
     if (inside < .98) { float sv; vec3 Eo = outdoorLight(vW, s.N, 1., sv) * mao; E = mix(Eo, E, inside); Lr = mix(envRadiance(R, s.rough) * sv, Lr, inside); Lc = mix(envRadiance(Rc, s.coatRough) * sv, Lc, inside); }
   } else
 #endif
@@ -220,7 +226,7 @@ vec3 shade(Surf s, vec3 V, float dist) {
   if (NoL > 0. && shd > 0.) {
     vec3 Es = uSunE * NoL * shd;
   #ifdef INTERIOR
-    Es *= mix(vec3(1.), uGlassT.rgb, vInside);
+    Es *= mix(vec3(1.), uGlassT.rgb, vInside * (1. - uLevelOpen[max(vIds.z, 0)] * smoothstep(.1, .4, uSunDir.y)));
   #endif
     Lo += brdfDirect(s, V, uSunDir, NoV, NoL, diff, ms, shCol, base) * Es * clamp(NoL + 2. * s.micro * s.micro - 1., 0., 1.); // micro shadowing by the relief
   }

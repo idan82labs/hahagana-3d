@@ -1,0 +1,12 @@
+{"schema":"status-instances/1",
+"frame":"B, z absolute",
+"asset":null,
+"items":[
+{"id":"assets/plants/olive_a.glb","p":[74.453,4.137],"z":-0.098,"rot":324.4,"s":0.655},
+{"id":"assets/plants/ficus_a.glb","p":[71.797,11.044],"z":-0.129,"rot":295.3,"s":0.531},
+{"id":"assets/plants/olive_a.glb","p":[69.499,17.017],"z":-0.122,"rot":209.1,"s":0.723},
+{"id":"assets/plants/ficus_a.glb","p":[-6.077,12.615],"z":-0.021,"rot":131.1,"s":0.413},
+{"id":"assets/plants/ficus_a.glb","p":[-6.129,17.814],"z":-0.018,"rot":289.5,"s":0.366},
+{"id":"assets/plants/ficus_a.glb","p":[75.928,-7.982],"z":0.562,"rot":58.3,"s":0.66},
+{"id":"assets/plants/ficus_a.glb","p":[64.489,-6.426],"z":0.408,"rot":131.5,"s":0.542}
+]}

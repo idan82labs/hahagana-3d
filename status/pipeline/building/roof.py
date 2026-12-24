@@ -69,6 +69,9 @@ class Roof(Shell, Fit, Proxy):
             v = v if "items" in v else v.get("plan") or {}; todo += [("layout", q) for q in v.get("items", [])]
             for t in ("walls", "doors"):
                 if v.get(t): problem(f"layouts/L11.json: {len(v[t])} {t} of {k} are not built, the roof garden takes only items from a layout")
+        s.stale = []; todo = [(k, q) for i, (k, q) in enumerate(todo) if not any(q is p or q == p for _, p in todo[:i])]
+        if "roof_design" in json.dumps((s.D.own or {}).get("source", "")):          # layout made from the furniture of roof_design.json: nothing to add, it only has to agree
+            mine = [i for i in s.items if i["part"] == "furniture"]; near = lambda q, L: any(i["id"] == q["id"] and math.dist(i["p"][:2], q["p"][:2]) < .05 for i in L); theirs = [q for _, q in todo]; s.stale = [f"{q['id']} at {np.round(q['p'][:2], 1).tolist()}" for q in theirs if not near(q, s.items)] + [f"{q['id']} at {np.round(q['p'], 1).tolist()}" for q in mine if theirs and not near(q, theirs)]; return
         for src, q in todo:
             if "id" not in q or "p" not in q: problem(f"{src} item without id or p: {json.dumps(q)[:80]}"); continue
             if not s.D.has(q["id"]) and not q["id"].startswith("assets/"): problem(f"{src} item {q['id']} at {q['p']} is not in the furniture catalogue and is left out"); continue
@@ -80,7 +83,7 @@ class Roof(Shell, Fit, Proxy):
         """reports what plan/L11.json shows and the model does not have"""
         P = s.D.own
         if not P: return
-        rooms = [r for b in s.blocks.values() for r in b.rooms]; solid = s.foot.difference(unary_union([r.poly for r in rooms])).union(s.screen); edge = s.inner.boundary.buffer(.45); lv = unary_union([LineString([q["a"], q["b"]]).buffer(.2) for q in s.d["screens"]["louvred"]]); built = unary_union([solid, edge, lv, unary_union([q.cut for b in s.blocks.values() for q in b.doors])]).buffer(.03); common = 0
+        rooms = [r for b in s.blocks.values() for r in b.rooms]; solid = s.foot.difference(unary_union([r.poly for r in rooms])).union(s.screen); edge = s.inner.boundary.buffer(.45); lv = unary_union([LineString([q["a"], q["b"]]).buffer(.2) for q in s.d["screens"]["louvred"]]); own = [o for _, o in s.obst]; built = unary_union([solid, edge, lv, LineString(s.rail_path).buffer(.05), *own, *[q.cut for b in s.blocks.values() for q in b.doors]]).buffer(.03); common = closed = 0
         for q in [*P.get("walls", []), *P.get("solids", [])]:
             if "a" in q: g = LineString([q["a"][:2], q["b"][:2]]).buffer(q["t"] / 2, cap_style=2)
             elif q.get("poly"): g = Polygon([p[:2] for p in q["poly"]]).buffer(0)
@@ -93,14 +96,20 @@ class Roof(Shell, Fit, Proxy):
         have = [(q.c, q.w) for b in s.blocks.values() for q in b.doors] + [((s.d["screens"]["wall"]["gate"]["at"], s.d["screens"]["wall"]["line"][0][1]), s.d["screens"]["wall"]["gate"]["w"])]
         for q in s.d["screens"]["louvred"]: u = np.subtract(q["b"], q["a"]); u = u / np.linalg.norm(u); have.append((np.add(q["a"], u * sum(q["gate"]) / 2), q["gate"][1] - q["gate"][0]))
         for q in P.get("doors", []):
+            if q.get("modelled") is False: closed += 1; continue
             d, w = min(((math.dist(c, q["c"][:2]), w) for c, w in have), key=lambda t: t[0])
             if d > .35 or abs(w - q["w"]) > .15:
                 if q.get("src") == "common": common += 1
                 else: problem(f"plan/L11.json: door {q['id']} at {tuple(np.round(q['c'][:2], 2).tolist())} is not in the model" + (f" (nearest door {d:.2f} m away)" if d > .35 else f" with its width ({w:.2f} instead of {q['w']:.2f} m)"))
+        if closed: note(f"plan/L11.json: {closed} doors of closed rooms are drawn in the plan only (modelled = false)")
         if common: note(f"plan/L11.json: {common} walls and doors of the common plan have no counterpart on the roof")
         for k in ("inner", "outline"):
             if P.get(k) and s.D.common.get(k): m = Polygon([p[:2] for p in P[k]]).buffer(0).symmetric_difference(Polygon([p[:2] for p in s.D.common[k]]).buffer(0)).area; m > 1 and problem(f"plan/L11.json: {k} differs by {m:.1f} m2 from common.json; the deck follows common.json because the parapets of bld_exterior.glb do")
-        other = {k: len(v) for k, v in P.items() if isinstance(v, (list, dict)) and v and k not in ("walls", "solids", "doors", "stairs", "elevators", "rooms", "inner", "outline", "slab", "items", "fixtures", "applies_to", "source", "built_by", "notes", "corners", "facade", "dims", "symbols", "differences")}
+        Q = [(q["kind"], q.get("trunk") or q["c"]) for q in P.get("structures", []) if q.get("trunk") or q.get("c")]; bi = s.d["built_in"]          # things with one centre: is the plan as old as the design?
+        for id, c, kinds in [*[(q["id"], q["c"], ("pot", "planter")) for q in bi["pots"]], *[(q["id"], q["c"], ("planter",)) for q in bi["planters"] if q["kind"] == "round"], *[(f"pole {i + 1}", q["p"], ("pole",)) for i, q in enumerate(s.d["festoon"]["poles"])], *[(f"tree {k}", c, ("tree", "blossom")) for k, c in s.trunks.items()]]:
+            if Q and not any(k in kinds and math.dist(c, p[:2]) < .05 for k, p in Q): s.stale.append(id)
+        if s.stale: problem(f"plan/L11.json or layouts/L11.json is older than roof_design.json ({len(s.stale)} things stand elsewhere: {', '.join(sorted(set(s.stale))[:6])}): run pipeline/plan/derived_l11.py")
+        other = {k: len(v) for k, v in P.items() if isinstance(v, (list, dict)) and v and k not in ("walls", "solids", "doors", "stairs", "elevators", "rooms", "inner", "outline", "slab", "items", "fixtures", "applies_to", "source", "built_by", "notes", "corners", "facade", "dims", "symbols", "differences", "structures")}
         if other: problem("plan/L11.json: not used by the generator: " + ", ".join(f"{k} ({n})" for k, n in other.items()))
 
     # ------------------------------------------------------------------ checks
@@ -113,7 +122,7 @@ class Roof(Shell, Fit, Proxy):
     def check(s):
         T = s.g.K.tri_count(); s.report = {"tris": T}
         if T > BUDGET: problem(f"{T} triangles, budget {BUDGET}")
-        F = [(i, s.foot_of(i)) for i in s.items if i["part"] in ("furniture", "planting", "lights") and i["z"] == 0]; F = [q for q in F if q[1] is not None]; ok = s.free.buffer(.012)
+        F = [(i, s.foot_of(i)) for i in s.items if i["part"] in ("furniture", "planting", "lights") and i["z"] == 0]; F = [q for q in F if q[1] is not None]; ok = s.free.buffer(.012).difference(LineString(s.rail_path).buffer(s.d["balustrade"]["shoe"]["w"] / 2))
         for i, f in F:
             if not ok.contains(f): problem(f"{i['id']} at {i['p']} leaves the deck or cuts a wall ({f.difference(ok).area:.2f} m2)")
             for n, o in s.obst:

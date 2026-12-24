@@ -104,7 +104,8 @@ def conv(d, z_at):
     o = dict(d)
     if "poly" in o: o["poly"] = poly(o["poly"])
     if "path" in o: o["path"] = [B(p) for p in o["path"]]
-    if "axis" in o: o["axis"] = [B(p) for p in o["axis"]]
+    for k in ("axis", "ridge"):
+        if k in o: o[k] = [B(p) for p in o[k]]
     if "p" in o: o["p"] = B(o["p"])
     if "bearing" in o: o["rot"] = rot(o.pop("bearing"))
     if "a" in o: o["a"], o["b"] = B(o["a"]), B(o["b"])
@@ -238,7 +239,7 @@ def street():
         n = np.array([-t[1], t[0]]); v = q - np.array(p); return rot_of(n if v @ n > 0 else -n)
     def add(asset, en, **k):
         p = B(en); r = k.pop("rot", 0.0); out.append(clean(dict(asset=asset, p=p, z=k.pop("z", None) if "z" in k else top(p))) | dict(rot=r) | clean(k))
-    for q in S.LAMPS_DOUBLE: add("lamp_double", q, rot=arm_rot(B(q)), h=10.5, arm=2.2)
+    for e, n, *h in S.LAMPS_DOUBLE: add("lamp_double", (e, n), rot=arm_rot(B((e, n))), h=h[0] if h else 10.5, arm=1.6 if h else 2.2)
     for e, n, *h in S.LAMPS_SINGLE: add("lamp_single", (e, n), rot=arm_rot(B((e, n))), h=h[0] if h else 10.5, arm=2.2)
     for e, n, h in S.LAMPS_POST: add("lamp_post", (e, n), rot=arm_rot(B((e, n))), h=h)
     for e, n, br, h, arm, note in S.SIGNALS: add("traffic_light", (e, n), rot=rot(br), h=h, arm=dict(len=arm[0], rot=rot(arm[1])) if arm else None, note=note)

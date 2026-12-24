@@ -84,6 +84,14 @@ class Fit(Light):
             office = next((r.office for r in (rm, rp) if r and r.kind == "office"), 0)
             s.add(id, o.c, n, office=office if o.kind != "elevator" else 0, part="doors", ref=o.id); o.front = n
 
+    def leaf_face(s, id, z, side):
+        """how far the front (side 1) or back (-1) of a door leaf stands off the middle of the wall, on the axis at height z"""
+        d = []
+        for _, P in asset_tris(id, "LOD0", OUT):
+            a, b, c = (P[:, i, :2].astype(float) - (.013, z) for i in range(3)); X = lambda u, v: u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]; w = np.stack([X(b, c), X(c, a), X(a, b)], 1); k = w.sum(1); ok = (abs(k) > 1e-9) & ((w * np.sign(k)[:, None]) >= 0).all(1)
+            d += (-(w[ok] * P[ok, :, 2]).sum(1) / k[ok] * side).tolist()
+        return max(d) if d else None
+
     # ------------------------------------------------------------------------------------------------ helpers for wall-mounted things
     def solid_all(s):
         if not hasattr(s, "_solid"): s._solid = unary_union([s.L.mass, s.L.ext, s.L.piers] + [pt.wall_poly(w) for w in s.L.low if w["kind"] != "parapet" and not w.get("cubicle")])
@@ -148,11 +156,11 @@ class Fit(Light):
             if hi and hi[1] == "panel": s.add("wc_partition_end", org + x * hi[0] - n * .75, n, part="sanitary", ref=wid + ":end")
 
     def symbols(s):
-        L = s.L; known = {"vanity_counter", "balustrade_corner", "shower_tray", "shower_seat", "grab_bar", "folding_changing_table", "emergency_toilet", "ceiling_batten", "tactile_strip", "air_grille", "vent_sleeve", "riser_box"}; s.batten_rooms = set()
+        L = s.L; known = {"vanity_counter", "balustrade_corner", "shower_tray", "shower_seat", "grab_bar", "folding_changing_table", "emergency_toilet", "ceiling_batten", "tactile_strip", "air_grille", "vent_sleeve", "riser_box", "inner_panel"}; s.batten_rooms = set()
         for i, y in enumerate(L.P.get("symbols", [])):
             nm, g = y["name"], Polygon(y["poly"]); r = L.by_id.get(y.get("room")); ref = y.get("uid") or f"{y.get('room')}:{nm}:{i}"; c = np.array(g.centroid.coords[0])
             if nm not in known: L.problems.append(f"symbol {nm} in {y.get('room')} is not modelled"); continue
-            if nm in ("vanity_counter", "balustrade_corner", "tactile_strip", "air_grille", "vent_sleeve", "riser_box"): continue        # part of the basin modules, of the facade, of interior_core.fittings
+            if nm in ("vanity_counter", "balustrade_corner", "tactile_strip", "air_grille", "vent_sleeve", "riser_box", "inner_panel"): continue        # part of the basin modules, of the facade, of interior_core.fittings
             R = np.array(ring(g.minimum_rotated_rectangle.exterior.coords)); e = [(math.dist(R[k], R[(k + 1) % 4]), unit(R[(k + 1) % 4] - R[k])) for k in (0, 1)]; (l, u), (w, v) = sorted(e, key=lambda q: -q[0])
             if nm == "ceiling_batten":
                 s.batten_rooms.add(y.get("room")); s.lamp("lamp_linear_120", c, math.degrees(math.atan2(u[1], u[0])), L.top - .006 if r and r.kind == "mamad" else CEIL, 0, ref=ref); continue
@@ -239,9 +247,16 @@ class Fit(Light):
                 if L.mass.distance(Point(q - m * .02)) < .001 and oth.poly.covers(Point(q + m * .05)): s.add("thermostat", q, m, office=oth.office, part="fittings", ref=o.id)
             if oth.kind in WET and o.kind in ("wc", "single", "double"):
                 id = {"wc_m": "sign_wc_m", "wc_f": "sign_wc_f", "wc_acc": "sign_wc_acc"}[oth.kind]
-                for sd in (side, -side):
-                    p = face + x * sd * (o.w / 2 + .18)
-                    if f is not None and .09 < float((p - f.p) @ f.d) < f.L - .09 and not any(a - .1 < float((p - f.p) @ f.d) < b + .1 for a, b, *_ in f.notch): s.add(id, p, n, part="signs", ref=o.id); break
+                w = (CAT.get(id) or {}).get("size", [.15])[0] / 2; done = False
+                for sd in (side, -side) if f is not None else ():              # beside the frame, 18 cm from the opening or centred on what a short wall leaves
+                    c = float((face + x * sd * o.w / 2 - f.p) @ f.d); k = 1 if float(x * sd @ f.d) > 0 else -1
+                    end = min([f.L] + [a - .05 for a, *_ in f.notch if a > c + .01]) if k > 0 else max([0.0] + [q[1] + .05 for q in f.notch if q[1] < c - .01]); room = abs(end - c) - .05
+                    if room < 2 * w + .02: continue
+                    p = f.p + f.d * (c + k * min(max(.18, .05 + w + .01), .05 + room / 2 if room < .28 else .18)); s.add(id, p, n, part="signs", ref=o.id); done = True; break
+                if not done:                                                   # no room beside the door: on the leaf
+                    t = s.leaf_face(next((i["id"] for i in s.items if i.get("ref") == o.id and i["part"] == "doors"), ""), 1.55, 1 if o.front @ n > 0 else -1)
+                    if t is not None: s.add(id, o.c + n * t, n, part="signs", ref=o.id)
+                    else: L.problems.append(f"{id}: no place at door {o.id}")
             if oth.kind == "stairs" and r.poly.area > 1:
                 p = o.c + n * (o.t / 2 + .55)
                 if r.poly.covers(Point(p).buffer(.2)): s.add("exit_sign", p, rot=math.degrees(math.atan2(n[1], n[0])), z=CEIL, part="signs", ref=o.id)

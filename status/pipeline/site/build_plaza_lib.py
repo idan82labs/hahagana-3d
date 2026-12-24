@@ -4,6 +4,7 @@ All positions come from data/site/ground.json + plot.json (survey, already in th
 `Fit` moves the drawn design onto the surveyed plot.  GROUND_SITE_DIR = other data/site folder, PLAZA_OUT = other status/ folder for the results.
 """
 import json, math, os, sys, zlib
+from bisect import bisect_right
 from pathlib import Path
 
 import numpy as np
@@ -74,9 +75,9 @@ class Line:
             if np.linalg.norm(p - Q[-1]) > 1e-4: Q.append(p)
         if closed and np.linalg.norm(Q[0] - Q[-1]) < 1e-4: Q.pop()
         self.P = np.array(Q); self.closed = closed; R = np.vstack([self.P, self.P[:1]]) if closed else self.P
-        d = np.diff(R, axis=0); self.l = np.linalg.norm(d, axis=1); self.t = d / self.l[:, None]; self.s = np.r_[0, np.cumsum(self.l)]; self.L = float(self.s[-1]); self.R = R
+        d = np.diff(R, axis=0); self.l = np.linalg.norm(d, axis=1); self.t = d / self.l[:, None]; self.s = np.r_[0, np.cumsum(self.l)]; self.L = float(self.s[-1]); self.R = R; self.sl = self.s.tolist()
 
-    def seg(self, s): return int(np.clip(np.searchsorted(self.s, s, side="right") - 1, 0, len(self.l) - 1))
+    def seg(self, s): return min(max(bisect_right(self.sl, s) - 1, 0), len(self.sl) - 2)
     def at(self, s, d=0.0): i = self.seg(s); return self.R[i] + self.t[i] * (s - self.s[i]) + self.n(s) * d
     def dir(self, s): return self.t[self.seg(s)]
 
@@ -138,8 +139,8 @@ def loft(p, mat, line, st, prof, smooth_deg=38, v0=None, mats=None, ends=(False,
         q = len(ip[m]); I = np.concatenate([np.array([[0, 1, 2], [0, 2, 3]]) + 4 * i for i in range(q)]); p.tris(m, np.array(ip[m]).reshape(-1, 3), np.array(iu[m]).reshape(-1, 2), I, np.array(iN[m]).reshape(-1, 3), np.array(ic[m], float).reshape(-1, 4))
     for on, i, sg in ((ends[0], 0, -1), (ends[1], n - 1, 1)):
         if not on: continue
-        r = [(D[i, j], Z[i, j]) for j in range(k)]; v, t = triangulate(r); s = st[i]; b, nn = line.at(s), line.n(s); T = np.array([nn[1], -nn[0]]); T = T / np.linalg.norm(T); q = [(*(b + nn * a), z) for a, z in v]; A = np.array(q); o = float(np.cross(A[t[0][1]] - A[t[0][0]], A[t[0][2]] - A[t[0][0]]) @ np.r_[T, 0]) * sg
-        col = np.array([min(((a - r[j][0]) ** 2 + (z - r[j][1]) ** 2, j) for j in range(k))[1] for a, z in v]); p.tris(mats[0] if mats and mats[0] else mat, q, v, t if o > 0 else t[:, ::-1], np.tile((*(T * sg), 0), (len(v), 1)), np.array([C[i][j] for j in col], float))
+        r = [(D[i, j], Z[i, j]) for j in range(k)]; v, t = triangulate(r); s = st[i]; b, nn = line.at(s), line.n(s); T = np.array([nn[1], -nn[0]]); T = T / np.linalg.norm(T) * sg; q = np.array([(*(b + nn * a), z) for a, z in v]); g = np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]) @ np.r_[T, 0]; t = np.where((g < 0)[:, None], t[:, ::-1], t)[np.abs(g) > 1e-9]
+        col = np.array([min(((a - r[j][0]) ** 2 + (z - r[j][1]) ** 2, j) for j in range(k))[1] for a, z in v]); p.tris(mats[0] if mats and mats[0] else mat, q, v, t, np.tile((*T, 0), (len(v), 1)), np.array([C[i][j] for j in col], float))
 
 
 def panels(L, pitch, gap, s0=0.0, s1=None, fixed=()):
@@ -201,6 +202,7 @@ class _SiteEdge:
         q = np.array([self.L.project(p)[0] for p in zip(np.atleast_1d(x), np.atleast_1d(y))]); r = np.interp(q, self.s, z); return r if np.ndim(x) else float(r[0])
 
     def z_out(self, x, y): return self._z(self.zo, x, y)
+    def z_in(self, x, y): return self._z(self.zi, x, y)
 
     def runs(self, sid):
         """stretches of the plot edge (inside on the left) along which surface `sid` lies, with all shared points"""
@@ -233,11 +235,59 @@ def soil_z(sid, x, y):
 def lawn_z(x, y): s = surf("plot_lawn"); x, y = np.asarray(x, float), np.asarray(y, float); d = _dist(poly("plot_lawn"), x, y); return M.surface_z(s, x, y) + (vnoise(x / 2.7, y / 2.7, 9) - .5) * .09 * smooth(.2, 1.5, d)
 
 
+def ramp():
+    """car-park ramp: dict with the axis (s along the neighbour's boundary from the plot edge under the plaza, d < 0 = into the plot), heights and areas"""
+    if not (surf("plot_lawn") and _site_edge and wall("balustrade_plaza")): return None
+    b = Line(wall("balustrade_plaza")["path"]); c1 = b.at(b.s[2]); E = _site_edge.E; P = [q for q in E if q[0] > c1[0] - 6 and c1[1] + 1 < q[1] < E[:, 1].max() - 1.8]     # straight piece of the boundary next to the lawn
+    if len(P) < 4: return None
+    P = sorted(P, key=lambda q: -q[1]); p0, p1 = np.array(P[0][:2]), np.array(P[min(len(P) - 1, 17)][:2]); t = (p1 - p0) / np.linalg.norm(p1 - p0); L = Line([p0 - t * 5, p0 + t * 32]); T, W0, W1 = .25, .60, 6.20                                                # wall thickness; inner faces of the side walls
+    g = poly("plot_lawn").union(poly("plaza")); strip = lambda s0, s1, w0, w1: Polygon([tuple(L.at(s0, -w1)), tuple(L.at(s0, -w0)), tuple(L.at(s1, -w0)), tuple(L.at(s1, -w1))])
+    mouth = max(L.project(q)[0] for q in (_first(g, L, w) for w in (W0 - T, (W0 + W1) / 2, W1 + T)) if q is not None); start = mouth + 1.4                                                                     # level landing with the barrier, then the slope
+    s_c = L.project(c1)[0]; portal = s_c - 2.4; z0 = float(np.mean([_site_edge.z_in(*L.at(mouth, -w)) for w in (W0, W1)])) - .03
+    soffit = min(float(lawn_z(np.array([L.at(portal, d)[0]]), np.array([L.at(portal, d)[1]]))[0]) for d in (-W0, -W1)) - .55; ks = [start, start + 3.2, portal - 1.2, portal + 1.8]; g1 = .075; za, zb = z0 - 3.2 * g1, soffit - 2.50 + 1.2 * g1
+    z = lambda s: float(np.interp(s, ks, [z0, za, zb, zb - 3 * g1]))          # half slope at both ends, 2.5 m clear height at the portal
+    area = strip(-1, start, W0 - T, W1 + T).intersection(poly("plot_lawn").buffer(-.01)); zo = lambda x, y: _site_edge.z_in(x, y)
+    def z_xy(x, y): x, y = np.atleast_1d(x), np.atleast_1d(y); q = np.array([[*L.project(p)] for p in zip(x, y)]); u = smooth(0, 1, np.clip((start - q[:, 0]) / 2.6, 0, 1)); return z0 * (1 - u) + np.array([zo(a, b) for a, b in zip(x, y)]) * u
+    return dict(axis=L, z=z, z_xy=z_xy, w=(W0, W1), wall=T, start=start, portal=portal, end=portal + 7.5, soffit=soffit, landing=area, hole=strip(-1, portal + .02, W0 - T, W1 + T))
+
+
+def _first(g, L, w):
+    """first point of the area on the line parallel to the axis"""
+    q = g.intersection(LineString([L.at(0, -w), L.at(L.L, -w)])); return None if q.is_empty else min((p for l in (q.geoms if hasattr(q, "geoms") else [q]) for p in l.coords), key=lambda p: L.project(p)[0])
+
+
+def lawn_area(): c = ramp(); g = poly("plot_lawn"); return g.difference(c["hole"]) if c else g
+
+
+def doors(depth=2.5, side=.30):
+    """areas in front of the entrances that stay free of furniture (data/plan/L00.json)"""
+    f = ROOT / "data/plan/L00.json"; out = []
+    if not f.exists(): note("data/plan/L00.json is missing: 2.5 m along the façade stay free"); return [box(-2.5, -2.5, 80, 45).intersection(BUILDING_HOLE.buffer(2.5, join_style=2))]
+    for w in json.loads(f.read_text())["facade"]:
+        a, b = np.array(w["a"], float), np.array(w["b"], float); t = (b - a) / np.linalg.norm(b - a); n = np.array([t[1], -t[0]])
+        for d in w.get("doors") or []: c = np.array(d["c"], float); h = d["w"] / 2 + side; k = depth + (d.get("r") or 0); out.append(Polygon([tuple(c - t * h - n * .3), tuple(c + t * h - n * .3), tuple(c + t * h + n * k), tuple(c - t * h + n * k)]))
+    return out
+
+
+BUILDING_HOLE = Polygon(surf("plaza")["holes"][0])
+
+
 def contact(d, lo=.45, r=.22): return 1 - (1 - lo) * np.exp(-np.maximum(np.asarray(d, float), 0) / r)
 
 
+def tidy(kit, sliver=3e-4):
+    """leave out triangles thinner than `sliver` (left over from cutting outlines) and tell about faces that are wound against their normals: back-face culling would hide them"""
+    for name, part in kit.parts.items():
+        for m, b in part.b.items():
+            P, N, k = [np.concatenate([np.asarray(x, float).reshape(-1, 3) for x in b[q]]) for q in "pn"] + [0]
+            for q, i in enumerate(b["i"]):
+                i = np.asarray(i).reshape(-1, 3); e = P[i]; g = np.cross(e[:, 1] - e[:, 0], e[:, 2] - e[:, 0]); a = np.linalg.norm(g, axis=1); thin = a < sliver * np.max(np.linalg.norm(e - np.roll(e, 1, 1), axis=2), axis=1); bad = ~thin & ((g * N[i].sum(1)).sum(1) < 0)
+                if bad.any(): note(f"{name} {m}: {int(bad.sum())} faces wound against their normals, {a[bad].sum() * 5e3:.0f} cm2, e.g. at {np.round(e[bad][0].mean(0), 2).tolist()}")
+                b["i"][q] = i[~thin]
+
+
 def save(kit, rel, quiet=False):
-    f = OUT / rel; f.parent.mkdir(parents=True, exist_ok=True); kit.save(str(f), quiet); return f
+    tidy(kit); f = OUT / rel; f.parent.mkdir(parents=True, exist_ok=True); kit.save(str(f), quiet); return f
 
 
 def write_json(rel, obj, rows=None):

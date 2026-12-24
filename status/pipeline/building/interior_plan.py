@@ -3,7 +3,7 @@
 Everything comes from data/plan (merged by plantools.load_level), data/offices.json and data/levels.json; nothing is copied into code.
 Rings are oriented with the solid on the left, so the room is on the right of every face (same rule as meshkit.Part.sides).
 """
-import json, math, sys
+import json, math, struct, sys
 from pathlib import Path
 import numpy as np
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
@@ -74,6 +74,20 @@ def rect(c, u, x0, x1, y0, y1):
     """rectangle in the frame (u, left(u)) around c"""
     n = left(u)
     return Polygon([c + u * x + n * y for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
+
+
+def asset_tris(id, lod, root=ROOT):
+    """[(material, corners [n, 3, 3] in glTF axes)] of a door or furniture model (catalogue id or path below the root) in one level of detail"""
+    f = next((p for p in (Path(root) / id, ROOT / id, ROOT / f"assets/furniture/{id}.glb") if p.is_file()), None); out = []
+    if f is None: return out
+    b = f.read_bytes(); n = struct.unpack("<I", b[12:16])[0]; g = json.loads(b[20:20 + n]); bin = b[28 + n:]; A = g["accessors"]
+    get = lambda i, t, k: np.frombuffer(bin, t, A[i]["count"] * k, g["bufferViews"][A[i]["bufferView"]].get("byteOffset", 0) + A[i].get("byteOffset", 0)).reshape(-1, k)
+    for nd in g["nodes"]:
+        if "mesh" not in nd or lod not in (nd.get("name") or lod): continue
+        for p in g["meshes"][nd["mesh"]]["primitives"]:
+            v = p["attributes"]["POSITION"]
+            if A[v]["componentType"] == 5126: out.append((g["materials"][p["material"]]["name"], get(v, "<f4", 3)[get(p["indices"], {5121: "<u1", 5123: "<u2", 5125: "<u4"}[A[p["indices"]]["componentType"]], 1).ravel()].reshape(-1, 3, 3)))
+    return out
 
 
 def offices():

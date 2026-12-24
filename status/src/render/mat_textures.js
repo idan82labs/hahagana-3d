@@ -8,6 +8,7 @@ import { G } from './globals.js';
 const KINDS = ['albedo', 'normal', 'arh'], UNI = { albedo: 'uAlbedoArr', normal: 'uNormalArr', arh: 'uArhArr' };
 
 export function createTextureArrays(ctx, sets, onReady) {
+  const only = ctx.params?.get('texsets')?.split(','); if (only) sets = new Set([...sets].filter(s => only.includes(s))); // ?texsets=a,b: small arrays for tests on machines without much memory
   const { renderer, assets } = ctx, gl = renderer.getContext(), utils = new THREE.WebGLUtils(gl, renderer.extensions), aniso = renderer.extensions.get('EXT_texture_filter_anisotropic');
   const order = [...sets].sort(), layer = new Map(order.map((s, i) => [s, i])), arrays = {}, state = new Map(), stats = { bytes: 0, sets: 0, missing: [], layers: order.length }; let forced = null, active = 0; const queue = [];
   let lost = false; const wanted = new Set();

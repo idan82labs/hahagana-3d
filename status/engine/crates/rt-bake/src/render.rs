@@ -1,5 +1,6 @@
 //! `rt-bake render` and `rt-bake info`
 use crate::args::Args;
+use crate::bench::process_cpu;
 use crate::images::*;
 use crate::project::*;
 use rt_core::denoise::{denoise_film, Settings};
@@ -138,7 +139,7 @@ pub fn render(a: &Args) -> Result<(), String> {
     }
     let budget: f32 = a.or("budget", f32::INFINITY)?;
     let mut film = Film::new(w, h);
-    let t = Instant::now();
+    let (t, cpu) = (Instant::now(), process_cpu());
     let mut done = 0;
     while done < spp {
         let n = (done.max(2)).min(spp - done).min(32);
@@ -150,7 +151,8 @@ pub fn render(a: &Args) -> Result<(), String> {
             break;
         }
     }
-    let t_render = t.elapsed().as_secs_f32();
+    let (t_render, cpu) = (t.elapsed().as_secs_f32(), (process_cpu() - cpu).max(0.01));
+    let paths = (w * h * done as usize) as f64 / 1e6;
     let l = film.layers();
     let t = Instant::now();
     let color = if a.flag("raw") { l.color.clone() } else { denoise_film(&film, &cam, &Settings { k: a.or("strength", Settings::default().k)?, ..Default::default() }) };
@@ -168,8 +170,8 @@ pub fn render(a: &Args) -> Result<(), String> {
     }
     let (unique, total, _, bytes) = scene.stats();
     println!(
-        "{}: {w}x{h}, {done} spp in {t_render:.1} s ({:.2} Mpaths/s), denoise {t_denoise:.1} s, load {t_load:.1} s, build {t_build:.1} s | {unique} triangles ({total} with instances, {} MB BVH), {} lamps | time {:.2} h, sun {:.1} deg, exposure {exposure:.4}, noise {:.3}",
-        out.display(), (w * h * done as usize) as f64 / t_render as f64 / 1e6, bytes / 1_000_000, lights.list.len(), p.time, p.sun_elevation(), film.noise()
+        "{}: {w}x{h}, {done} spp in {t_render:.1} s ({:.2} Mpaths/s, {:.2} per CPU second), denoise {t_denoise:.1} s, load {t_load:.1} s, build {t_build:.1} s | {unique} triangles ({total} with instances, {} MB BVH), {} lamps | time {:.2} h, sun {:.1} deg, exposure {exposure:.4}, noise {:.3}",
+        out.display(), paths / t_render as f64, paths / cpu, bytes / 1_000_000, lights.list.len(), p.time, p.sun_elevation(), film.noise()
     );
     Ok(())
 }

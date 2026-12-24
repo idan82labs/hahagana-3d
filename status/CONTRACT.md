@@ -17,7 +17,11 @@ This file is the single source of truth between teams. If reality forces a chang
 - `SCRATCH=/tmp/claude-0/s/725425805060/scratchpad`
 - No model names, no AI attributions in files.
 
+- **Vehicles and street objects (24 Dec, 12:15): made by two separate teams that have already started** (`assets/vehicles`, `data/vehicles.json`; `assets/street`, `data/street.json`). If your task text says "TEAM vehicles" or "TEAM street" and you start after that time through the assets workflow, somebody else has your job: check that those files exist, change nothing, and return at once with status "ok" and one sentence.
+
 ## 1. Frames, units, levels
+
+- **Position of the building (24 Dec, 12:26): `origin_local_EN` = [56.58, 17.59]**, measured on the 2026 ortho photo (cores and columns under construction, sigma 0.12 m). Before that it was [53.75, 18.0]; everything of the site moved by (-1.679, -2.315) m in building coordinates, plan data did not change. `data/site/{ground,levels,objects}.json` are rebuilt; a site model that is older than 12:26 stands 2.9 m off.
 - Metres everywhere. **Building frame B**: `x` along the Bar-Yehuda façade towards SE (bearing 152.3°), `y` = "plan up" towards NE (bearing 62.3°), `z` up. Origin = outer glass corner W (SW façade × NW façade) at plaza finished level ±0.00.
 - **Three.js / glTF world**: `X = x, Y = z, Z = -y`. Blender: use (x,y,z) of B directly; the glTF exporter's +Y-up conversion produces exactly this.
 - Angles in plan: degrees CCW from +x. `rot` of an object = CCW rotation about z; at `rot=0` the object's **front faces +y** (three.js −Z).

@@ -1,89 +1,12 @@
 {
  "_doc": "Envelope: shadow joints, seals, slate sign band, soffits, frame panels, halo of the STATUS sign. Look: brochure dusk pictures; geometry in pipeline/building/facade*.py.",
- "fac_joint": {
-  "set": null,
-  "color": "#17181a",
-  "rough": 0.92,
-  "metal": 0,
-  "spec": 0.2
- },
- "fac_gasket": {
-  "set": null,
-  "color": "#1b1c1e",
-  "rough": 0.7,
-  "metal": 0,
-  "spec": 0.4
- },
- "fac_panel": {
-  "set": "microtex",
-  "tile": 0.5,
-  "color": "#eceded",
-  "rough": 0.4,
-  "roughTex": 0.6,
-  "metal": 0,
-  "normal": 0.5,
-  "spec": 0.5
- },
- "fac_slate": {
-  "set": "granite_flamed",
-  "tile": 1.8,
-  "color": "#6a6764",
-  "rough": 0.62,
-  "roughTex": 0.9,
-  "metal": 0,
-  "normal": 0.8,
-  "spec": 0.5
- },
- "fac_soffit": {
-  "set": "concrete_polished",
-  "tile": 2.6,
-  "color": "#c9bfb2",
-  "rough": 0.72,
-  "roughTex": 0.6,
-  "metal": 0,
-  "normal": 0.6,
-  "spec": 0.4,
-  "flags": [
-   "stochastic"
-  ]
- },
- "fac_soffit_dark": {
-  "set": "microtex",
-  "tile": 0.5,
-  "color": "#45474a",
-  "rough": 0.62,
-  "roughTex": 0.6,
-  "metal": 0,
-  "normal": 0.6,
-  "spec": 0.4
- },
- "fac_screen_back": {
-  "set": null,
-  "color": "#35506e",
-  "rough": 0.5,
-  "metal": 0,
-  "spec": 0.5
- },
- "fac_beam": {
-  "set": "microtex",
-  "tile": 0.5,
-  "color": "#4a413b",
-  "rough": 0.5,
-  "roughTex": 0.6,
-  "metal": 0.25,
-  "normal": 0.5,
-  "spec": 0.5
- },
- "fac_halo": {
-  "set": null,
-  "color": "#ffe6bd",
-  "rough": 0.6,
-  "metal": 0,
-  "spec": 0.5,
-  "emit": {
-   "color": "#ffc684",
-   "knits": 2.2,
-   "channel": "sign"
-  }
- }
+ "fac_joint": {"set": null, "color": "#17181a", "rough": 0.92, "metal": 0, "spec": 0.2},
+ "fac_gasket": {"set": null, "color": "#1b1c1e", "rough": 0.7, "metal": 0, "spec": 0.4},
+ "fac_panel": {"set": "microtex", "tile": 0.5, "color": "#eceded", "rough": 0.4, "roughTex": 0.6, "metal": 0, "normal": 0.5, "spec": 0.5},
+ "fac_slate": {"set": "granite_flamed", "tile": 1.8, "color": "#6a6764", "rough": 0.62, "roughTex": 0.9, "metal": 0, "normal": 0.8, "spec": 0.5},
+ "fac_soffit": {"set": "concrete_polished", "tile": 2.6, "color": "#c9bfb2", "rough": 0.72, "roughTex": 0.6, "metal": 0, "normal": 0.6, "spec": 0.4, "flags": ["stochastic"]},
+ "fac_soffit_dark": {"set": "microtex", "tile": 0.5, "color": "#45474a", "rough": 0.62, "roughTex": 0.6, "metal": 0, "normal": 0.6, "spec": 0.4},
+ "fac_screen_back": {"set": null, "color": "#35506e", "rough": 0.5, "metal": 0, "spec": 0.5},
+ "fac_beam": {"set": "microtex", "tile": 0.5, "color": "#4a413b", "rough": 0.5, "roughTex": 0.6, "metal": 0.25, "normal": 0.5, "spec": 0.5},
+ "fac_halo": {"set": null, "color": "#5b6773", "rough": 0.45, "metal": 0, "spec": 0.5, "emit": {"color": "#ffbd74", "knits": 4, "channel": "sign"}}
 }

@@ -24,7 +24,11 @@ def wall_switch(a, gangs=3, z=1.10):
 def wall_socket(a, n=2, z=.30):
     """double earthed socket outlet: three round-slotted contacts in a Y, shuttered"""
     with a.at(0, 0, z):
-        if not _plate(a, .118, .078): return
+        if not _plate(a, .118, .078):
+            for i in range(n):
+                x = (i - (n - 1) / 2) * .0375; q = lambda u, v, w, h, y, m: flat(a, m, [(u - w / 2, v - h / 2), (u + w / 2, v - h / 2), (u + w / 2, v + h / 2), (u - w / 2, v + h / 2)], y, lod=2)
+                q(-x, 0, .0275, .0275, .0110, "plastic_grey"); [q(-x + u, v, .0048, .0068, .0130, "sign_black") for u, v in ((-.0090, .0055), (.0090, .0055), (0, -.0090))]
+            return
         for i in range(n):
             with a.at((i - (n - 1) / 2) * .0375, .0092, 0):
                 a.extrude_y(PLT, rrect(.0365, .0475, .0025, a.seg(3, 1)), -.0008, .0010, b=.0006)
@@ -36,7 +40,8 @@ def wall_socket(a, n=2, z=.30):
 
 def thermostat(a, z=1.45):
     with a.at(0, 0, z):
-        if not _plate(a, .086, .086, .016, PLT, .012): return
+        if not _plate(a, .086, .086, .016, PLT, .012):
+            flat(a, "sign_black", [(-.033, -.017), (.033, -.017), (.033, .033), (-.033, .033)], .0180, lod=2); [seg7(a, "led_status_white", c, .020, u, .000, .0200, lod=2) for c, u in (("2", -.0125), ("3", .0045))]; return
         a.extrude_y("sign_black", rrect(.066, .050, .005, a.seg(4, 1), c=(0, .008)), .0158, .0168, b=.0004)
         for c, u in (("2", -.0125), ("3", .0045)): seg7(a, "led_status_white", c, .020, u, .000, .0176, lod=1)
         if a.L == 0:
@@ -68,15 +73,16 @@ def _sign(a, w, h, z, mat="metal_black", t=.006):
 
 def sign_wc(a, kind="m", z=1.55):
     s, h = .16, .100; _sign(a, s, s, z)
-    with a.at(0, .0106, z):
-        for o, hs in person(kind): flat(a, "label_white", o, 0, hs, .0 if kind != "a" else -.006, -.050, h, lod=1)
+    with a.at(0, .0106 if a.L < 2 else .0125, z):
+        for o, hs in person(kind):
+            if a.L == 2: o, hs = few(o, .018), [few(q, .018) for q in hs]
+            flat(a, "label_white", o, 0, hs, .0 if kind != "a" else -.006, -.050, h, lod=2)
 
 
 def sign_number(a, txt="1", s=.16, h=.062, z=1.55):
     """raised numerals on a black plate"""
     _sign(a, s, s, z)
-    if a.L < 2:
-        with a.at(0, .0104, z): text(a, "label_white", txt, h, 0, -h / 2, .0004, lod=1)
+    with a.at(0, .0104 if a.L < 2 else .0121, z): text(a, "label_white", txt, h, 0, -h / 2, .0004, lod=2)
 
 
 def sign_floor(a, txt="1", h=.34, z=1.62):

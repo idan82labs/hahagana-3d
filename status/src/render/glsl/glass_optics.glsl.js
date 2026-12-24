@@ -9,10 +9,10 @@ import { float as f, vec } from '../sky/gpu.js';
  * bow       deflection of a long pane in its middle (m, + = outwards)      wave   slope of the roller waves of tempered glass (rad), 0.31 m apart along the height
  * dirt, smudge 0..1 amounts                                  edge   colour of the cut edge seen through the glass (rgb), null = framed
  */
-const COATED = { r0: [.245, .285, .345], b0: [.15, .14, .13], t0: [.41, .435, .395], ghost: .08, thick: .014, tilt: .0021, bow: -.0014, wave: .0007, dirt: 1, smudge: 0 };
+const COATED = { r0: [.245, .285, .345], b0: [.15, .14, .13], t0: [.415, .43, .405], ghost: .08, thick: .014, tilt: .0021, bow: -.0014, wave: .0007, dirt: 1, smudge: 0 };
 export const TYPES = {
   facade: { kind: 0, strong: 1, ...COATED },
-  spandrel: { kind: 1, strong: 1, ...COATED },
+  spandrel: { kind: 1, strong: 1, ...COATED, r0: [.15, .19, .265] },   // a weaker coating: the band at every floor is darker and bluer than the windows in all pictures of the project
   retail: { kind: 2, strong: 1, r0: [.145, .147, .149], b0: [.145, .147, .149], t0: [.80, .815, .80], ghost: .46, thick: .02, tilt: .001, bow: -.0009, wave: 0, dirt: .5, smudge: .6 },
   balustrade: { kind: 3, strong: 0, r0: [.08, .08, .08], b0: [.08, .08, .08], t0: [.83, .88, .855], ghost: 0, thick: .0215, tilt: .0014, bow: 0, wave: .0005, dirt: .7, smudge: .25, edge: [.10, .34, .25] },
   partition: { kind: 4, strong: 0, r0: [.08, .08, .08], b0: [.08, .08, .08], t0: [.88, .895, .885], ghost: 0, thick: .012, tilt: .0005, bow: 0, wave: .0003, dirt: 0, smudge: .25, edge: [.16, .38, .30] },
@@ -82,12 +82,12 @@ ${GLASS_OPTICS}
 #ifndef GLASS_FAR_GLSL
 #define GLASS_FAR_GLSL
 vec3 glassFar(vec3 p, vec3 n, vec3 rd, int kind, float seed) {
-  bool clear = kind >= 2; vec3 r0 = clear ? ${vec(TYPES.retail.r0)} : ${vec(COATED.r0)}, t0 = clear ? ${vec(TYPES.retail.t0)} : ${vec(COATED.t0)}, r, t; glassRT(clamp(-dot(rd, n), .02, 1.), r0, r0, t0, r, t);
+  bool clear = kind >= 2; vec3 r0 = clear ? ${vec(TYPES.retail.r0)} : kind == 1 ? ${vec(TYPES.spandrel.r0)} : ${vec(COATED.r0)}, t0 = clear ? ${vec(TYPES.retail.t0)} : ${vec(COATED.t0)}, r, t; glassRT(clamp(-dot(rd, n), .02, 1.), r0, r0, t0, r, t);
   vec3 m = reflect(rd, n), sky = envRadiance(vec3(m.x, abs(m.y) + .01, m.z), .08); if (m.y < 0.) sky = mix(sky, skyIrradiance(vec3(0., 1., 0.)) * .065, smoothstep(0., .08, -m.y));
   vec3 day = skyIrradiance(n) * t0; if (kind == 1) return r * sky + t * day * ${f(.047 / Math.PI)};
-  float h = fract(seed * 91.7 + floor(p.y * .263) * .379), blind = step(.8, fract(h * 7.31)), up = fract(p.y * .2632 + .1);                       // storey 3.8 m: brighter towards the ceiling
+  float f = p.y * .26316 + .184, up = fract(f), h = fract(seed * 91.7 + floor(f) * .379), q = fract(h * 7.31), drop = q > .97 ? 1. : q > .77 ? (q - .74) * 1.5 : 0.;   // storeys of 3.8 m from L02 = 10.7 m; blinds as in glass_shade
   float lamp = kind == 2 ? uLampB.y : uLampA.x * step(.22, h) * (.55 + .6 * fract(h * 13.7));
-  vec3 room = day * .035 + lamp * mix(.05, .17, up * up) * vec3(1., .86, .68); room = mix(room, day * .16 + lamp * .05 * vec3(1., .85, .66), blind * step(.3, up));
+  vec3 room = day * .035 + lamp * mix(.05, .17, up * up) * vec3(1., .86, .68); room = mix(room, day * .16 + lamp * .024 * vec3(1., .85, .66), step(.77 * (1. - drop), up) * step(.001, drop));   // brighter towards the ceiling
   return r * sky + t * room;
 }
 #endif

@@ -3,7 +3,7 @@ from l00_goods import *
 from l00_lobby import behind, cover_rects, spread, touches
 
 Z = round(FAC["sign_band"][0] - .045, 3)                     # shop ceilings, just below the panel that closes the sign band on the room side
-STYLE = (("coffee mate", "mate"), ("mate", "mate"), ("sandwich", "sandwich"), ("gallery", "gallery"), ("art", "gallery"), ("barley", "bar"), ("bree", "bar"), ("biscuit", "bakery"), ("bakery", "bakery"), ("coffee", "coffee"), ("cafe", "coffee"))
+STYLE = (("coffee mate", "mate"), ("mate", "mate"), ("sandwich", "sandwich"), ("exhibition", "show"), ("gallery", "gallery"), ("art", "gallery"), ("barley", "bar"), ("bree", "bar"), ("biscuit", "bakery"), ("bakery", "bakery"), ("coffee", "coffee"), ("cafe", "coffee"))
 COUNTER, BACKBAR = ("cafe_counter", "roof_bar"), ("cafe_backbar",)
 
 
@@ -19,12 +19,13 @@ def foot(i):
 class Shop:
     def __init__(s, C, r, items):
         s.C, s.r, s.items, g = C, r, list(items), C.g; s.area = g.free([r]); s.rnd = random.Random(sum(map(ord, r.id)))
-        fr = sorted(((touches(r.poly, [f]), k, f) for k, f in enumerate(C.curtain)), reverse=True, key=lambda q: q[0]); s.fronts = [f for w, _, f in fr if w > .5]; s.front = s.fronts[0] if s.fronts else None
+        main = (r.d.get("front") or [None])[0]; fr = sorted(((touches(r.poly, [f]), k, f) for k, f in enumerate(C.curtain)), reverse=True, key=lambda q: (q[0] > .5 and q[2].facade.get("side") == main, q[0])); s.fronts = [f for w, _, f in fr if w > .5]; s.front = s.fronts[0] if s.fronts else None
         F = g.faces_of(r); s.cols, s.walls = [f for f in F if f.column and not f.column["facade"]], [f for f in F if not f.column]; s.u = s.front.n if s.front else np.array([0, 1.0]); s.v = s.front.t if s.front else np.array([1.0, 0]); s.o = s.front.a if s.front else np.array(r.poly.centroid.coords[0])
         s.back = [f for f in s.walls if f.n @ s.u < -.7]; s.side = [f for f in s.walls if f.n @ s.u >= -.7]; q = np.array([c for p in polys(s.area) for c in p.exterior.coords]) - s.o; s.x0, s.x1, s.dep = (q @ s.v).min(), (q @ s.v).max(), (q @ s.u).max()
         s.nobar = False; s.ang = math.degrees(math.atan2(s.u[1], s.u[0])); s.counter = next((i for i in s.items if i["id"] in COUNTER), None); s.fe = None; s.auto = not s.items
         s.doors = [s.at(f.x_of(d["p"]) + (f.a - s.o) @ s.v if f is s.front else 0, 0) if f is s.front else f.P(f.x_of(d["p"])) for d in g.facade_doors for f in s.fronts if d.get("facade") == f.facade["id"] and 0 < f.x_of(d["p"]) < f.L]
         s.taken = [foot(i) for i in s.items if not i["id"].startswith(("lamp", "menu", "gallery_painting", "sign", "wall_art", "rug"))]
+        s.scr = [(w, strip(w)) for w in g.screens if r.poly.buffer(.01).covers(strip(w))]; s.taken += [q for _, q in s.scr]; s.trim = "bld_paint_gallery"
         if s.counter: s.fe = behind(C, s.counter["p"], s.counter.get("rot", 0), r, 6.0)
         if not s.fe and s.back: s.fe = s.pick()
 
@@ -61,7 +62,7 @@ class Shop:
 
     def hang(s, id, pts, rot=0.0, z=Z, m=.45, k=1.0):
         for p in pts:
-            if s.area.buffer(-m).covers(Point(p)): s.C.lamp(id, p, rot, z, ref=s.r.id, more=dict(s=k) if k != 1 else None)
+            if s.area.buffer(-m).covers(Point(p)) and all(q.distance(Point(p)) > .55 for _, q in s.scr): s.C.lamp(id, p, rot, z, ref=s.r.id, more=dict(s=k) if k != 1 else None)
 
     def tracks(s, ds, step=1.9, id="lamp_track_retail", rot=0.0, m=.35):
         for d in ds:
@@ -70,6 +71,13 @@ class Shop:
                 p = s.at(x, d); x += step
                 if s.area.buffer(-m).covers(Point(p)): s.C.lamp(id, p, s.ang - 90 + rot, Z, ref=s.r.id)
 
+    def copings(s, over=.0, h=.0):
+        """closes the top of the free-standing walls"""
+        for w, q in s.scr:
+            a, b = np.array(w["a"], float), np.array(w["b"], float); L = math.dist(a, b); z = float(w["h"]); P = s.C.ceil if z > CUT else s.C.walls
+            if h: block(Loc(P, a, math.degrees(math.atan2(*(b - a)[::-1]))), s.trim, -over, L + over, -w["t"] / 2 - over, w["t"] / 2 + over, z, z + h, .003, "x")
+            else: down(P, s.trim, q, z, up=True)
+
     def service(s):
         """sprinklers, detector, camera, diffusers"""
         for i, p in enumerate(spread(s.area, 3.6, .8)[:14]): s.C.add(("sprinkler", "diffuser_ac", "sprinkler", "smoke_detector", "cctv_dome")[i % 5], (p[0] + .31, p[1] + .23), s.ang, Z, part="ceiling", ref=s.r.id) if s.area.buffer(-.4).covers(Point(p[0] + .31, p[1] + .23)) else None
@@ -77,6 +85,14 @@ class Shop:
     def clear(s, f, d):
         """no furniture of the layout within d of a wall face"""
         g = box_at(np.array(f.P(0)), f.t, 0, f.L, -d, 0); return not any(g.intersects(foot(i)) for i in s.items if not i["id"].startswith(("lamp", "menu", "gallery_painting", "sign", "wall_art")))
+
+    def stretch(s, f, d, need=2.6, m=.06):
+        """longest piece (x0, x1) of a wall without doors and without furniture within d of it"""
+        X = [(q[0] - .2, q[1] + .2) for q in f.openings]; g = box_at(np.array(f.P(0)), f.t, 0, f.L, -d, 0)
+        for i in s.items:
+            if not i["id"].startswith(("lamp", "menu", "gallery_painting", "sign", "wall_art", "rug")):
+                for q in polys(g.intersection(foot(i))): x = [f.x_of(c) for c in q.exterior.coords]; X.append((min(x) - m, max(x) + m))
+        a, b = max(intervals(0, f.L, X), key=lambda q: q[1] - q[0], default=(0, 0)); return (a, b) if b - a >= need else None
 
     def put(s, id, p, rot, m=.05, **k):
         """a piece where there is room for it"""
@@ -138,9 +154,12 @@ def split_wall(W, low, high, h, trim="bronze_dark", skirt=("bronze_dark", .07, .
 
 
 def boards(s, W, x, ids, z=0.0, gap=.35, y=-.001, k=1.0, foot_=None):
-    """chalk boards side by side on a wall, centred on x; k = scale, foot_ = height of the lower edge"""
-    w = [A.CAT[i]["size"][0] * k for i in ids]; z = z if foot_ is None else foot_ - A.box(ids[0])[2] * k; q = x - (sum(w) + gap * (len(w) - 1)) / 2
-    for i, e in zip(ids, w): c = q + e / 2; q += e + gap; (.02 < c - e / 2 and c + e / 2 < W.L - .02 and all(b < c - e / 2 or a > c + e / 2 or d < 1 for a, b, _, d in W.holes(.06))) and s.C.add(i, W.f.P(c, y), W.f.rot + 180, z, ref=s.r.id, more=dict(s=k) if k != 1 else None)
+    """chalk boards side by side on a wall, centred on x or as near to it as the doors allow; k = scale, foot_ = height of the lower edge"""
+    w = [A.CAT[i]["size"][0] * k for i in ids]; Zs = [z if foot_ is None else foot_ - A.box(i)[2] * k for i in ids]; low = min(q + A.box(i)[2] * k for q, i in zip(Zs, ids)); n = sum(w) + gap * (len(w) - 1)
+    iv = [q for q in intervals(.04, W.L - .04, [(a, b) for a, b, _, d in W.holes(.06) if d > low - .04]) if q[1] - q[0] >= n]
+    if not iv: return boards(s, W, x, ids[:-1], z, gap, y, k, foot_) if len(ids) > 1 else None
+    x = min((min(max(x, a + n / 2), b - n / 2) for a, b in iv), key=lambda q: abs(q - x)); q = x - n / 2
+    for i, e, h in zip(ids, w, Zs): s.C.add(i, W.f.P(q + e / 2, y), W.f.rot + 180, h, ref=s.r.id, more=dict(s=k) if k != 1 else None); q += e + gap
 
 
 # ---------------------------------------------------------------------------- characters
@@ -159,7 +178,10 @@ def coffee(s):
             for a, b in free_iv(W, 0, f.L):
                 for p, q in intervals(a, b, [(x - 2.5, x + 2.5)]):
                     if q - p > 1.3: oak_shelves(s, W, (p + q) / 2 - min(1.1, (q - p) / 2 - .15), (p + q) / 2 + min(1.1, (q - p) / 2 - .15), (1.15, 1.6, 2.05, 2.5), r, .24)
-    for f in s.cols: W = s.W(f); W.sheet("bld_brick_tile"); W.skirt("metal_black", .09, .01)
+    e = [p for f in s.fronts for p in (f.a, f.b)]; eye = min(((p + q) / 2 for i, p in enumerate(e) for q in e[i + 1:]), key=lambda m: sum(sorted(math.dist(m, q) for q in e)[:2]), default=s.o) if len(s.fronts) > 1 else (e[0] + e[1]) / 2          # glass corner
+    for f in s.cols:
+        W = s.W(f); W.sheet("bld_brick_tile"); W.skirt("metal_black", .09, .01); c = np.array(f.column["g"].centroid.coords[0]); v = unit(eye - c)
+        if f.L > 1.2 and f.n @ v > .9: boards(s, W, f.L / 2, ("menu_board",), k=min(1.2, (f.L - .24) / A.CAT["menu_board"]["size"][0]), foot_=1.22)
     s.spots(2.72, 2.05, off=(.0, .35)); s.tracks((.75,), 2.72); cafe_lamps(s, "lamp_cafe", 2.04, (1.25, 3.35), .5, 1.22)
     if s.counter or s.auto: over_counter(s, "lamp_cafe", 3)
     s.service()
@@ -198,6 +220,14 @@ def cafe_wall(s, W, r):
             s.C.add("plant_pothos", W.f.P(m - 1.45, -.13), 20, 2.96, ref=s.r.id); s.C.add("plant_pothos", W.f.P(m + .5, -.13), 200, 2.48, ref=s.r.id)
         elif w > 3.6: m = (a + b) / 2; boards(s, W, m - w * .24, ("menu_board",), k=1.36, foot_=1.28); oak_shelves(s, W, m - .1, b - .3, (1.05, 1.52, 2.0, 2.48), r); s.put("plant_ficus", W.f.P(a + .45, -.60), r.uniform(0, 360), .02, more=dict(s=1.2))
         else: boards(s, W, (a + b) / 2, ("menu_board_wide",), .25)
+    z = max((q[3] for q in W.f.openings if q[1] - q[0] > 1.5), default=0) + .22                                               # above a window: boards and shelves with plants
+    if .5 < z < Z - 1.45:
+        hid = [sorted(W.f.x_of(p) for p in c["g"].exterior.coords) for c in s.C.g.columns if 0 < W.f.dist(c["g"].centroid.coords[0]) < 1.3]; a, b = max(intervals(.15, W.L - .15, [(q[0], q[-1]) for q in hid]), key=lambda q: q[1] - q[0], default=(0, 0)); w = b - a; m = (a + b) / 2
+        if w > 5.4: boards(s, W, a + .55, ("menu_board",), k=1.1, foot_=z); boards(s, W, b - 1.2, ("menu_board_wide",), k=1.15, foot_=z); shelf_row = (a + 1.4, b - 2.7)
+        elif w > 2.4: boards(s, W, m, ("menu_board_wide",), k=1.15, foot_=z); shelf_row = None
+        else: shelf_row = None
+        if shelf_row:
+            p, q = shelf_row; oak_shelves(s, W, p, q, (z + .02, z + .56), r, .26, ("jar", "bowl", "box", "jar", "cups"), .8); [s.C.add("plant_pothos", W.f.P(x, -.14), g, z + dz, ref=s.r.id) for x, dz, g in ((p + .25, .56, 20), (q - .3, .56, 200), ((p + q) / 2 + .2, .02, 110))]
 
 
 def cafe_side(s, W, r):
@@ -258,10 +288,10 @@ def side_panelled(s, W, wood, paint, h, r, pics=True):
 
 
 def gallery(s):
-    """art gallery: white room, polished concrete, free-standing walls, tracks"""
-    C, r = s.C, s.rnd; C.lay(s.r, "concrete_polished", 0, (0, 0)); down(C.ceil, "bld_paint_gallery", s.area, Z); C.cover(s.area, Z); s.edge("bld_paint_gallery"); art = ("gallery_painting", "gallery_painting_b", "gallery_painting_c"); have = any(i["id"].startswith("gallery_painting") for i in s.items); k = 0
+    """art gallery: white room, polished concrete, free-standing walls, tracks; the exhibition room at the rear has an oak floor, a dark ceiling and one ink wall"""
+    C, r = s.C, s.rnd; show = s.r.style == "show"; top = "bld_ceiling_dark" if show else "bld_paint_gallery"; C.lay(s.r, "wood_oak_floor" if show else "concrete_polished", s.ang if show else 0, (0, 0)); down(C.ceil, top, s.area, Z); C.cover(s.area, Z); s.edge(top); ink = max((f for f in s.walls if show and not f.h), key=lambda f: f.L, default=None); art = ("gallery_painting", "gallery_painting_b", "gallery_painting_c"); have = any(i["id"].startswith("gallery_painting") for i in s.items); k = 0
     for f in s.walls + s.cols:
-        W = s.W(f); W.sheet("bld_paint_gallery")
+        W = s.W(f); W.sheet("bld_paint_ink" if f is ink else "bld_paint_gallery")
         for a, b in intervals(0, f.L, [(q[0], q[1]) for q in W.holes(LAP) if q[2] <= 0]): rect(W.lo, "bld_joint_dark", a, b, .0, .022, -.0012)                 # shadow joint above the floor
         if f.column or have or f.L < 2.6: continue
         for a, b in free_iv(W, .5, f.L - .5, .3):
@@ -276,12 +306,14 @@ def gallery(s):
             s.taken.append(g); l = Loc(C.walls, p, math.degrees(math.atan2(u[1], u[0]))); block(l, "bld_paint_gallery", -w / 2, w / 2, -t / 2, t / 2, .022, h, .004, skip="d"); block(l, "bld_joint_dark", -w / 2 + .02, w / 2 - .02, -t / 2 + .02, t / 2 - .02, 0, .022, 0, skip="du")
             for sg in (1, -1): id = art[k % 3]; k += 1; q_ = l.w(0, -sg * (t / 2 + .001)); C.add(id, q_, l.rot + (180 if sg > 0 else 0), .06, ref=s.r.id)
         for x, d in ((.5, .28), (.16, .45), (.84, .45), (.5, .82)): p = s.at(s.x0 + (s.x1 - s.x0) * x, s.dep * d); s.put("gallery_plinth", p, s.ang, .6) if r.random() < .5 else s.put("gallery_sculpture", p, s.ang + 90, .6)
-    s.tracks((1.2, s.dep * .30 - 1.2, s.dep * .30 + 1.2, s.dep * .60 - 1.2, s.dep * .60 + 1.2, s.dep - 1.4), 1.9); s.spots(2.72, 2.4, r=.07, rim="alu_white" if "alu_white" in MAT else "metal_white"); s.service()
+    s.copings(); rows = [q for w, g in s.scr for e in [[float((np.array(c) - s.o) @ s.u) for c in g.exterior.coords]] for q in (min(e) - 1.3, max(e) + 1.3)] if s.scr else [s.dep * .30 - 1.2, s.dep * .30 + 1.2, s.dep * .60 - 1.2, s.dep * .60 + 1.2]; ds = []
+    for d in [*rows, s.dep - 1.4, 1.4, *np.arange(3.2, s.dep - 1.5, 2.4)]: ds += [d] if .8 < d < s.dep - .5 and all(abs(d - e) > 1.5 for e in ds) else []
+    s.tracks(sorted(ds), 1.9); s.spots(2.72, 2.4, r=.07, rim="metal_black" if show else "alu_white" if "alu_white" in MAT else "metal_white"); s.service()
 
 
 def bar(s):
     """restaurant bar: smoked oak, ink walls, back-lit bottles, curtains, walnut floor"""
-    C, r = s.C, s.rnd; s.C.skip += [i for i in s.items if i["id"] in BACKBAR]; C.lay(s.r, "wood_walnut_floor", s.ang - 90); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0)
+    C, r = s.C, s.rnd; low = [i for i in s.items if i["id"] == "cabinet_low"]; s.C.skip += [i for i in s.items if i["id"] in BACKBAR] + low; C.lay(s.r, "wood_walnut_floor", s.ang - 90); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0)
     for f in s.walls:
         W = s.W(f)
         if f is f0:
@@ -289,20 +321,33 @@ def bar(s):
             bottle_wall(s, W, a, b, r); [W.panel(p, q, "bld_plank_smoked", 0, 3.35, .62) for p, q in intervals(0, f.L, [(a - .02, b + .02)]) if q - p > .1]
         elif f.L > 2.5: W.panel(0, f.L, "bld_plank_smoked", 0, 1.35, .62); W.sheet("bld_paint_ink", 0, f.L, 1.35, None); brass_rail(W, 1.35); pictures_dark(s, W, r)
         else: W.sheet("bld_paint_ink"); W.skirt("metal_black", .09, .01)
+    for i in low: station(s, i, r)
     for f in s.cols: W = s.W(f); W.panel(0, f.L, "bld_plank_smoked", 0, None, 1.3)
     g = s.area.buffer(-.35, join_style=2); baffles(C.ceil, g, Z - .20, Z - .02, s.ang, .30, .05, "bld_plank_smoked"); C.cover(g, Z - .20)
     for f in s.fronts:                                                                                                        # curtains at both ends of the glass
         ln = LineString([tuple(f.a), tuple(f.b)]).buffer(.04).intersection(s.r.poly)
         for p in polys(ln):
             X = [f.x_of(c) for c in p.exterior.coords]; lo, hi = min(X), max(X)
-            for a, b in ((lo + .12, lo + 1.15), (hi - 1.15, hi - .12)): m = f.P((a + b) / 2, -.2); all(math.dist(m, q) > 1.6 for q in s.doors) and [curtain(on(q, f), a, b, z0, z1, -.22, "bld_curtain_rust", seed=int(a * 9)) for q, z0, z1 in ((C.walls, .02, CUT), (C.ceil, CUT, Z))]
+            for a, b in ((lo + .12, lo + 1.15), (hi - 1.15, hi - .12)): m = f.P((a + b) / 2, -.2); all(math.dist(m, q) > 1.6 for q in s.doors) and not any(q.intersects(LineString([f.P(a, -.22), f.P(b, -.22)]).buffer(.12)) for q in s.taken) and [curtain(on(q, f), a, b, z0, z1, -.22, "bld_curtain_rust", seed=int(a * 9)) for q, z0, z1 in ((C.walls, .02, CUT), (C.ceil, CUT, Z))]
     if s.auto: s.nobar = True; s.furnish((("rope", 1.7), ("lounge", 5.0), ("wood", 8.2)), stools=5)
     if f0: over_counter(s, "lamp_pendant_dome", 5, z=Z - .2)
+    s.trim = "bld_plank_smoked"; s.copings(.028, .03)
     P = [s.at(x, d) for x in np.arange(s.x0 + 1.4, s.x1, 2.4) for d in (1.6, 4.4, 7.2, 10.0)]; s.hang("lamp_cafe", P, 0, Z - .20, .7)
     for x in np.arange(s.x0 + 1.36, s.x1, 2.72):
         for d in (2.9, 5.7, 8.5, 11.3):
             p = s.at(x, d)
             if s.area.buffer(-.5).covers(Point(p)): C.spot(p, Z - .021, .065, "bld_spot_shop", can=.03)
+
+
+def station(s, i, r):
+    """service cabinet of the bar: smoked oak, dark stone top, glasses, bottles and a small lamp glow under the top; stands where the plan has a low cabinet"""
+    b = behind(s.C, i["p"], i.get("rot", 0), s.r, 1.2); w, d, h = 1.6, .44, .96
+    if not b: s.C.say(f"cabinet at {i['p']}: no wall behind it, left out"); return
+    f, x = b[0], b[1]; x = min(max(x, w / 2 + .05), f.L - w / 2 - .05); l = on(s.C.walls, f, x, -.0195); block(l, "bld_plank_smoked", -w / 2, w / 2, -d, 0, .08, h - .035, .003, skip="bd"); block(l, "metal_black", -w / 2 + .02, w / 2 - .02, -d + .04, 0, 0, .08, 0, skip="bdu"); block(l, "marble_white", -w / 2 - .012, w / 2 + .012, -d - .016, 0, h - .035, h, .004, "x", skip="b", color=(.25, .24, .23, 1))
+    for k in range(1, 4): q = -w / 2 + w * k / 4; block(l, "metal_black", q - .0015, q + .0015, -d - .0012, -d, .10, h - .05, 0, skip="b")
+    for k in range(4): q = -w / 2 + w * (k + (.86 if k % 2 == 0 else .14)) / 4; block(l, "bld_brass_dark", q - .006, q + .006, -d - .022, -d - .010, .58, .80, .002, "z"); [block(l, "bld_brass_dark", q - .004, q + .004, -d - .012, -d, z, z + .010, 0, skip="b") for z in (.60, .77)]
+    goods(l, -w / 2 + .05, -.18, h, d - .10, r, ("cups", "bowl", "cups"), .85, .03); q = .0
+    while q < w / 2 - .12: q += bottle(l, q + .06, -.15 + r.uniform(-.04, .04), h, r, r.uniform(.25, .34), seg=8) + .03
 
 
 def brass_rail(W, z):
@@ -334,14 +379,14 @@ def bottle_wall(s, W, a, b, r):
 def bakery(s):
     """biscuit bakery: clay tiles, blush plaster with arched niches, bread racks"""
     C, r = s.C, s.rnd; C.lay(s.r, "terrazzo", s.ang + 45, color=(1.0, .95, .90, 1)); down(C.ceil, "bld_paint_cream", s.area, Z); C.cover(s.area, Z); s.edge("bld_paint_cream"); f0, x0, d0 = s.fe or (None, 0, 0)
-    deep = [f for f in s.walls if f is not f0 and f.L > 4.2 and not f.openings and s.clear(f, .45)]; e0, e1 = (.55 if f0 is not None and any(min(math.dist(c, q) for q in (f.a, f.b)) < .1 for f in deep) else .2 for c in ((f0.a, f0.b) if f0 is not None else (0, 0)))
+    deep = {id(f): q for f in s.walls if f is not f0 and f.L > 4.2 for q in [s.stretch(f, .40)] if q}; e0, e1 = (.55 if f0 is not None and any(min(math.dist(c, f.P(q)) for q in deep[id(f)]) < .1 for f in s.walls if id(f) in deep) else .2 for c in ((f0.a, f0.b) if f0 is not None else (0, 0)))
     for f in s.walls:
         W = s.W(f)
         if f is f0:
             split_wall(W, "bld_zellige_clay", "bld_paint_blush", 2.65); boards(s, W, x0, ("menu_board_wide",), 1.25)
             for p, q in intervals(e0, f.L - e1, [(x0 - 2.4, x0 + 2.4)] + [(h[0], h[1]) for h in W.holes(.15)]):
                 if q - p > 1.1: bread_rack(s, W, p + .05, min(q - .05, p + 2.4), r)
-        elif f in deep: arches(s, W, r)
+        elif id(f) in deep: arches(s, W, r, *deep[id(f)])
         elif f in s.back: split_wall(W, "bld_zellige_clay", "bld_paint_blush", 2.65)
         else: W.sheet("bld_paint_blush"); W.skirt("wood_oak", .10, .014)
     for f in s.cols: split_wall(s.W(f), "bld_zellige_clay", "bld_paint_blush", 2.65)
@@ -375,14 +420,18 @@ def bread_rack(s, W, a, b, r):
                 else: loaf(l, x + .05, -.20, z + .055, r, .13, .10, .085, r.uniform(-.3, .3)); x += .27
 
 
-def arches(s, W, r):
-    """false wall with round-arched niches: shelves with bread and jars, warm light inside"""
-    L = W.L; d = .34; n = max(1, int((L - .7) / 1.75)); w = 1.12; H = 2.62; z0 = .92; P = []; m = 12
-    for i in range(n): c = L * (i + .5) / n; P.append([(c - w / 2, z0), (c + w / 2, z0)] + [(c + w / 2 * math.cos(t), H - w / 2 + w / 2 * math.sin(t)) for t in np.linspace(0, math.pi, m + 1)])
-    W.sheet("bld_paint_blush", y=0); full = sbox(0, 0, L, Z + .05); hs = unary_union([Polygon(p) for p in P])
+def arches(s, W, r, A0=0.0, B0=None):
+    """false wall with round-arched niches: shelves with bread and jars, warm light inside; A0 ... B0 = piece of the wall that it covers"""
+    B0 = W.L if B0 is None else B0; L = B0 - A0; d = .34; n = max(1, int((L - .5) / 1.75)); w = 1.12; H = 2.62; z0 = .92; P = []; m = 12; mat = "bld_paint_blush"
+    for i in range(n): c = A0 + L * (i + .5) / n; P.append([(c - w / 2, z0), (c + w / 2, z0)] + [(c + w / 2 * math.cos(t), H - w / 2 + w / 2 * math.sin(t)) for t in np.linspace(0, math.pi, m + 1)])
+    W.sheet(mat, y=0); full = sbox(A0, 0, B0, Z + .05); hs = unary_union([Polygon(p) for p in P]); e0, e1 = (A0 > .02 or W.f.ends[0] > 0), (B0 < W.L - .02 or W.f.ends[1] > 0); c = .008
     for l, a, b in W.split(0, None):
-        for q in polys2(full.intersection(sbox(-1, a, L + 1, b)).difference(hs)): flat(l, "bld_paint_blush", q, -d, (W.u0, 0))
-        for x, sg in ((0, 1), (L, -1)): l.quad("bld_paint_blush", *[(x, 0, a), (x, -d, a), (x, -d, b), (x, 0, b)][::sg])
+        for q in polys2(full.intersection(sbox(A0 + c * e0, a, B0 - c * e1, b)).difference(hs)): flat(l, mat, q, -d, (W.u0, 0))
+        for x, sg, e in ((A0, 1, e0), (B0, -1, e1)):
+            if not e: continue
+            l.quad(mat, *[(x, 0, a), (x, -d + c, a), (x, -d + c, b), (x, 0, b)][::sg]); q = [(x, -d + c, a), (x + c * sg, -d, a), (x + c * sg, -d, b), (x, -d + c, b)]; l.quad(mat, *q[::sg])
+    for a, b in ((0, A0), (B0, W.L)):
+        if b - a > .02: W.skirt("wood_oak", .10, .014, a, b)
     for p in P:
         k = len(p)
         for i in range(k):
@@ -391,7 +440,9 @@ def arches(s, W, r):
         c = (p[0][0] + p[1][0]) / 2; Q = Polygon(p).buffer(-.001); flat(W.lo, "bld_zellige_clay", Q, -.004)
         for z in (1.36, 1.80): shelf(W.lo, c - w / 2 + .004, c + w / 2 - .004, z, d - .07, .025, bracket=None, led="bld_led_shop", C=s.C); goods(W.lo, c - w / 2, c + w / 2, z, d - .07, r, ("jar", "bowl", "box", "jar"), .85)
         for q in (-.30, 0, .30): loaf(W.lo, c + q, -.17, z0, r, .14, .09, .08, r.uniform(-.5, .5))
-    for a, b in intervals(0, L, []): block(W.lo, "wood_oak", a, b, -d - .014, -d, 0, .10, .003, "x", skip="b")
+    block(W.lo, "wood_oak", A0 - .012 * e0, B0 + .012 * e1, -d - .014, -d + .002, 0, .10, .003, "x", skip="b")
+    for x, sg, e in ((A0, -1, e0), (B0, 1, e1)):
+        if e: block(W.lo, "wood_oak", *sorted((x, x + .012 * sg)), -d, 0, 0, .10, .003, "x", skip="b")
 
 
 def mate(s):
@@ -427,7 +478,7 @@ def store(s):
     s.spots(2.4, 2.4); s.tracks((1.2,), 1.9)
 
 
-DO = dict(coffee=coffee, sandwich=sandwich, gallery=gallery, bar=bar, bakery=bakery, mate=mate, store=store)
+DO = dict(coffee=coffee, sandwich=sandwich, gallery=gallery, show=gallery, bar=bar, bakery=bakery, mate=mate, store=store)
 
 
 def shops(C):
@@ -439,4 +490,5 @@ def shops(C):
         r.style = style_of(r); s = Shop(C, r, IT.get(r.id, []))
         if s.front is None: C.say(f"{r.id}: shop without glass front")
         DO[r.style](s)
+        if s.scr and r.style not in ("gallery", "show", "bar"): s.trim = "bronze_dark"; s.copings(.02, .012)
         if s.auto and r.style in ("coffee", "sandwich"): s.furnish((("cafe", 1.5), ("wood", 3.9)) if r.style == "coffee" else (("high", 1.55), ("cafe", 4.1)), stools=3 if r.style == "coffee" else 0)

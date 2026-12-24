@@ -1,1 +1,146 @@
-[]
+[
+ {
+  "item": "Floor 5, partitions and doors inside the offices",
+  "what_is_missing": "Page 21 has no legend for walls and not a single height",
+  "what_we_assumed": "Thin dark lines (5 cm) are glazed partitions with glass doors 0.80 x 2.35 m, grey filled ones (10-12 cm) are plasterboard with solid doors 0.80 x 2.12 m; all of them reach the ceiling. No door frames are drawn",
+  "confidence": 0.75
+ },
+ {
+  "item": "Floor 5, use of the rooms inside the offices",
+  "what_is_missing": "The rooms have no names",
+  "what_we_assumed": "The kind of a zone is read from its furniture; between areas that are open to each other (reception, lounge, kitchen, desks) straight lines were set by us",
+  "confidence": 0.7
+ },
+ {
+  "item": "Floor 5, long cabinets",
+  "what_is_missing": "Drawn as one rectangle 0.35-0.70 m deep, without divisions, height or legend",
+  "what_we_assumed": "Split into units near the natural width of the models. Kind by drawn depth and place: wall shelf up to about 0.42 m, credenza under windows, tall or low cabinet when deeper. Depths of the models are fixed: the back stands at the wall, the front %(cab)s",
+  "confidence": 0.65
+ },
+ {
+  "item": "Floor 5, reception desks",
+  "what_is_missing": "Drawn 0.59-0.72 m deep (office 11: 0.90), the model is 0.90 m with its counter",
+  "what_we_assumed": "Length and the edge of the staff as drawn, the front stands 11-31 cm further out; in office 3 the desk also grows 10 cm to the back to keep the entrance free",
+  "confidence": 0.75
+ },
+ {
+  "item": "Floor 5, kitchen counters",
+  "what_is_missing": "Drawn 0.52-0.60 m deep with the sink at any place; the model is 0.65 m deep with its sink in the middle or 0.60 m from one end",
+  "what_we_assumed": "Back at the wall, front 5-13 cm further out than drawn. The sink of the model stands %(sink)s beside the drawn one. The drawn middle of the bowl is kept in \"sink\" [x, y]",
+  "confidence": 0.75
+ },
+ {
+  "item": "Office 12, end of the kitchen at (23.3, 10.1)",
+  "what_is_missing": "The front line of the counter runs on in front of the core wall, where it is only 0.27 m deep; no symbol",
+  "what_we_assumed": "Tall cabinet that ends the kitchen, its front 8 cm in front of the counter and 21 cm in front of the drawn line",
+  "confidence": 0.6
+ },
+ {
+  "item": "Floor 5, desks of the private offices",
+  "what_is_missing": "Drawn as plain rectangles",
+  "what_we_assumed": "23 desk_exec. In 17 rooms desk_bench instead: in 14 the chair is drawn on the right half, where desk_exec has its drawers, in office 10 (3 desks) the seats of the visitors reach through its front panel. A mirrored desk_exec would fit the first 14",
+  "confidence": 0.8
+ },
+ {
+  "item": "Floor 5, chairs",
+  "what_is_missing": "Drawn pushed in up to the table edge, some of them where the models have legs, drawers or panels",
+  "what_we_assumed": "%(chairs)s Under the table tops a few chair legs still touch a table leg, at most 4.5 cm",
+  "confidence": 0.85
+ },
+ {
+  "item": "Floor 5, round tables",
+  "what_is_missing": "Drawn 1.38-1.40 m in diameter, the model has 1.50 m and does not stretch",
+  "what_we_assumed": "Model at the drawn centre, the chairs 4.5 cm further out than drawn",
+  "confidence": 0.85
+ },
+ {
+  "item": "Floor 5, monitors",
+  "what_is_missing": "The laptop symbol lies turned in a corner of the desk",
+  "what_we_assumed": "One pc_monitor for each of the 124 symbols, in front of the chair, facing the user; z 0.74, on desk_exec 0.75",
+  "confidence": 0.8
+ },
+ {
+  "item": "Floor 5, furniture at columns",
+  "what_is_missing": "The furniture layer runs through the columns C-col-*",
+  "what_we_assumed": "Desks and cabinets end in front of the column and keep all other drawn edges (offices 1, 2, 3, 5, 6, 8, 9, 10, 11, 14, 16)",
+  "confidence": 0.9
+ },
+ {
+  "item": "Office 1, narrow table at the window of the kitchen (25.0, 35.8)",
+  "what_is_missing": "0.40 m deep with two chairs, no legend",
+  "what_we_assumed": "Narrow desk_bench without monitor; it may be a bar",
+  "confidence": 0.6
+ },
+ {
+  "item": "Office 7, two visitor chairs at (63.2, 12.4) and (63.8, 12.4)",
+  "what_is_missing": "Drawn looking at the wall 0.6 m in front of them",
+  "what_we_assumed": "Turned by 180 degrees, they look at the two armchairs of the same room",
+  "confidence": 0.6
+ },
+ {
+  "item": "Office 7, small octagon at (65.47, 11.60)",
+  "what_is_missing": "0.38 m wide, no legend",
+  "what_we_assumed": "Small round side table (lobby_side_brass)",
+  "confidence": 0.6
+ },
+ {
+  "item": "Office 8, cabinets on the wall to office 7",
+  "what_is_missing": "The strip is drawn from x 53.80 on, through the swing of the entrance door L05-d-8",
+  "what_we_assumed": "It starts 0.52 m later, at x 54.325",
+  "confidence": 0.75
+ },
+ {
+  "item": "Office 15, grey bars at the ends of the desk rows (y 13.12)",
+  "what_is_missing": "No legend, drawn like partitions 0.10 m thick",
+  "what_we_assumed": "Partitions 0.10 m thick up to the ceiling; they may be lower screens",
+  "confidence": 0.55
+ },
+ {
+  "item": "Office 11, symbol on the core wall at (23.98, 14.91)",
+  "what_is_missing": "0.90 x 0.26 m, no legend",
+  "what_we_assumed": "Fire hose cabinet, the same symbol as in the cupboards of the corridor; entered as a fixture of the floor",
+  "confidence": 0.8
+ },
+ {
+  "item": "Office 4, short line at (44.06-44.77, 23.95)",
+  "what_is_missing": "A second line 4 cm below the glazed partition, 0.7 m long, without a meaning",
+  "what_we_assumed": "Left out, a line of the CAD file that runs on too far",
+  "confidence": 0.8
+ },
+ {
+  "item": "Office 5, 6 and 8, pieces beside desks without chair and laptop",
+  "what_is_missing": "The plan does not say whether they are returns, desks or low cabinets",
+  "what_we_assumed": "Pieces as deep as the desks beside them are desk_bench without monitor, narrower ones desk_return",
+  "confidence": 0.75
+ },
+ {
+  "item": "Corridor, wall at its east end (x 51.85)",
+  "what_is_missing": "The note of the shell calls it a glazed screen at x 51.72-51.87; page 21 fills it grey like the other corridor walls",
+  "what_we_assumed": "Wall 0.15 m thick with its axis at x 51.854 as measured, with a door 1.10 m wide",
+  "confidence": 0.75
+ },
+ {
+  "item": "Shelter of core B, south door (B-d-shelter-S)",
+  "what_is_missing": "common.json has its hinge on the east side, pages 18-21 draw it on the west side",
+  "what_we_assumed": "Hinge at x 49.715 in this file; the shared file should follow",
+  "confidence": 0.9
+ },
+ {
+  "item": "Dashed double lines over two passages of the main core",
+  "what_is_missing": "x 8.10-8.40, y 15.40-17.50 and x 15.30-17.35, y 10.50-10.75, no height printed",
+  "what_we_assumed": "Lintels of the core walls above the passages, not modelled",
+  "confidence": 0.65
+ },
+ {
+  "item": "Offices 1 and 12, printed areas",
+  "what_is_missing": "Both lie behind a balcony; the raster of the audit gives half of the facade between them to the balcony",
+  "what_we_assumed": "Calculated without the balconies by the rule of the brochure: 130.9 and 52.7 m2 against 131 and 53 printed. area_check is false so that the audit skips them",
+  "confidence": 0.95
+ },
+ {
+  "item": "Six of the 71 printed dimensions",
+  "what_is_missing": "1347, 920, 651, 145, 985 and 1385 do not run from axis to axis",
+  "what_we_assumed": "Each one says in \"explained\" which line it was measured to; the other 65 agree with the model within 2.8 cm",
+  "confidence": 0.9
+ }
+]

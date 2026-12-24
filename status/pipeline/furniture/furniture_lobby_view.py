@@ -1,10 +1,10 @@
 """Look at the models: one labelled sheet of preview renders.
 usage: python furniture_lobby_view.py id[,id…] [--views 3q,front,back,close] [--lods] [--clay] [--time dusk] [--w 560 --h 420] [--cols 3] [--out sheet.png]
 views: 3q 3qb front back left right top low closeN or "dx,dy,dz[@fov]" (direction from the object to the camera) or "cam:x,y,z>x,y,z[@fov]" """
-import json, os, subprocess, sys
+import json, os, subprocess, sys, tempfile
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[2]; S = Path("/tmp/claude-0/s/725425805060/scratchpad/furniture_lobby")
+HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[2]; S = Path(os.environ.get("SCRATCH") or tempfile.gettempdir()) / "furniture_lobby"
 DIR = {"3q": "0.75,0.85,0.42", "3ql": "-0.75,0.85,0.42", "3qb": "0.7,-0.85,0.45", "3qbl": "-0.7,-0.85,0.45", "front": "0.001,1,0.12", "back": "0.001,-1,0.12", "left": "-1,0.001,0.12", "right": "1,0.001,0.12", "top": "0.001,0.05,1", "low": "0.6,0.9,0.05", "under": "0.5,0.7,-0.6"}
 
 

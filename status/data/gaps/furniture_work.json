@@ -12,9 +12,9 @@
   "confidence": 0.8
  },
  {
-  "item": "desk cable entry and screen position",
+  "item": "screen position and cable outlets",
   "what_is_missing": "Nothing defines where screens stand on a desk.",
-  "what_we_assumed": "Every desk has a cable entry at (0, 0.297) in its own frame. Fields 'place' in the fragment give the offset from the desk centre at which the leads of pc_monitor, pc_monitor_b and pc_dual end in that entry (or the arm is clamped to the rear edge). desk_clutter_a / _b use the desk centre as origin and were tested for collisions with all three screens and the laptop.",
+  "what_we_assumed": "Screens can stand anywhere along a desk (the plans show them up to 0.46 m off centre), so pc_monitor and pc_monitor_b carry their own cable port and the desk tops have none. Fields 'place' in the fragment give a good offset from the centre of a desk 0.80 m deep; the foot plate of pc_dual belongs at the rear edge. desk_clutter_a / _b use the desk centre as origin and were tested for collisions with all three screens and the laptop.",
   "confidence": 0.9
  },
  {

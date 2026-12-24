@@ -35,7 +35,7 @@ export function createActions(app) {
       store.set({ level: o.level, office: id, ...(out ? { explode: 0, cutaway: o.level } : {}) }); ui.set(open()); if (out) cam.office(o, wait);
     },
     stepOffice(d) { const o = data.byId.get(store.get('office')); if (!o) return; const l = data.byLevel[o.level], q = l[(l.indexOf(o) + d + l.length) % l.length]; if (inside()) A.enter(q.id, 0, true); else A.office(q.id); },
-    back() { const id = store.get('level'); if (inside()) A.leave({ quiet: true }); store.set({ office: null, cutaway: id === 'L11' ? null : id }); if (id) cam.level(id); },
+    back() { const id = store.get('level'); if (inside()) A.leave({ quiet: true }); store.set({ level: id, office: null, cutaway: id === 'L11' ? null : id }); if (id) cam.level(id); },
     closeStart() { if (phone()) ui.set({ tab: null }); if (inside()) { ui.set({ start: false }); return; } store.set({ office: null, level: null, cutaway: null }); ui.set({ start: false, big: false }); const v = ui.get('home'); ui.set({ home: null }); if (v) cam.go(v); },
     /** a click on the model: a floor of the closed building opens, on an open floor the office does; a click beside it only closes a tool panel */
     pick(q) {
@@ -60,7 +60,7 @@ export function createActions(app) {
     /** out of an office: its card over the open floor. Out of a walk: back to where it began. A stopped tour leaves the visitor where he is */
     leave({ quiet = false } = {}) {
       const was = store.get('mode'), level = store.get('level'), o = data.byId.get(store.get('office')), b = ui.get('before'); ui.set({ lift: null, before: null }); if (was === 'tour') { cam.stopTour(); return; } cam.leave(); if (quiet) return;
-      if (was === 'office' && level) { store.set({ cutaway: level === 'L11' ? null : level }); ui.set(open()); if (o) cam.office(o); else cam.level(level); return; }
+      if (was === 'office' && level) { store.set({ level, office: o?.id || null, cutaway: level === 'L11' ? null : level }); /* navigation goes back to the floor where the visit began; he may have changed floors since */ ui.set(open()); if (o) cam.office(o); else cam.level(level); return; }
       store.set({ level: b?.level || null, office: b?.office || null, cutaway: b?.cutaway || null }); if (b?.start && b.level) ui.set(open()); const v = b?.pose || ui.get('home'); if (v) cam.go(v); else cam.shot('dusk_corner', { keepTime: true });
     },
     shot(name, o) { if (inside()) A.leave({ quiet: true }); ui.set({ home: null, start: false, big: false, ...(phone() ? { tab: null } : {}) }); cam.shot(name, o); },

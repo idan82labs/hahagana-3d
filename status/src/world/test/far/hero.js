@@ -1,0 +1,8 @@
+// Stand-in for the hero ground (grey sheet at its heights) so that the hole in the far terrain is closed in the test page.
+import * as THREE from 'three';
+export async function heroStandIn(ctx) {
+  const L = await ctx.assets.json('data/site/levels.json'), x0 = -110, x1 = 190, y0 = -115, y1 = 150, n = 60, p = [], idx = [], z = (x, y) => { const u = (x - L.x0) / L.step, v = (y - L.y0) / L.step, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; return (L.z[j][i] * (1 - a) + L.z[j][i + 1] * a) * (1 - b) + (L.z[j + 1][i] * (1 - a) + L.z[j + 1][i + 1] * a) * b; };
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * j / n; p.push(x, z(x, y), -y); if (i < n && j < n) { const k = j * (n + 1) + i; idx.push(k, k + 1, k + n + 2, k, k + n + 2, k + n + 1); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); g.setIndex(idx); g.computeVertexNormals(); const { COMMON, VERTEX, G_DECL } = await import('../../../render/glsl/common.glsl.js'), { SKY } = await import('../../../render/sky.js');
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: ctx.G, vertexShader: `${VERTEX} out vec3 vW, vN; void main() { vW = position; vN = normal; gl_Position = clipPosition(position); }`, fragmentShader: `${COMMON}${SKY} in vec3 vW, vN; layout(location=0) out vec4 o; void main() { vec3 n = normalize(vN); o = vec4(vec3(.2, .19, .17) * INV_PI * (uSunE * max(0., dot(n, uSunDir)) + skyIrradiance(n)), 1.); }` })); m.userData.shadowMaterial = null; m.name = 'hero stand-in'; return m;
+}

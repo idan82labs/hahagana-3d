@@ -1,0 +1,23 @@
+[
+ {
+  "name": "Copernicus DEM GLO-30",
+  "author": "European Union / ESA, produced from TanDEM-X data by Airbus Defence and Space (DLR e.V. 2010-2014, Airbus Defence and Space GmbH 2014-2018)",
+  "license": "Copernicus DEM licence (free use with attribution): Contains modified Copernicus DEM data, provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "url": "https://registry.opendata.aws/copernicus-dem/",
+  "used_for": "heights of the far terrain, the skyline and the times at which the hills hide the sun (assets/far/far.bin.gz)"
+ },
+ {
+  "name": "Sentinel-2 L2A",
+  "author": "European Union, Copernicus programme / ESA",
+  "license": "Copernicus Sentinel data legal notice (free, full and open): Contains modified Copernicus Sentinel data 2026",
+  "url": "https://registry.opendata.aws/sentinel-2-l2a-cogs/",
+  "used_for": "surface colours of fields, slopes, towns and water (assets/far/gnd0..3.ktx2)"
+ },
+ {
+  "name": "OpenStreetMap",
+  "author": "OpenStreetMap contributors",
+  "license": "ODbL-1.0",
+  "url": "https://www.openstreetmap.org/copyright",
+  "used_for": "roads, railway, water, land use, building footprints, power lines and tanks of the far view (assets/far)"
+ }
+]

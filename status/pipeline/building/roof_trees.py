@@ -4,6 +4,7 @@ grow(q) builds stems, boughs and twigs from curves and packs the twigs with leav
 import json, math, random, struct
 import numpy as np
 from meshkit import Kit
+from roof_materials import LEAVES, lin
 from roof_parts import G, unit
 
 LODS = ((1.0, 1.0, 8), (.30, 1.75, 5), (.055, 3.9, 3))          # share of the leaves, size of a leaf, segments of a stem
@@ -72,7 +73,7 @@ def grow(q):
     else: Dl = D * .55 + u * .85 + (0, 0, -.12); N = out * .35 + np.array([0, 0, 1.0]) + rs.normal(size=(n, 3)) * .42; X = X + u * .008
     N /= np.linalg.norm(N, axis=1)[:, None]; Dl /= np.linalg.norm(Dl, axis=1)[:, None]; ok = X[:, 2] > .05
     if keep: ok &= ~((X[:, 1] > keep["y"]) & (X[:, 2] > keep["z"]))          # does not grow through the pergola
-    X, D, Dl, N, S, out = X[ok], D[ok], Dl[ok], N[ok], S[ok], out[ok]; n = len(X); depth = np.linalg.norm((X - mid) / (r, r, max(.3, (H - low) * .56)), axis=1); ao = np.clip(.30 + .72 * depth ** 1.4, .34, 1.0); a, b = np.array(q["tone"][0]), np.array(q["tone"][1]); t = rs.beta(1.6, 1.6, size=(n, 1)); tone = (a * (1 - t) + b * t) * rs.uniform(.86, 1.0, (n, 1)); pick = rs.permutation(n)
+    X, D, Dl, N, S, out = X[ok], D[ok], Dl[ok], N[ok], S[ok], out[ok]; n = len(X); depth = np.linalg.norm((X - mid) / (r, r, max(.3, (H - low) * .56)), axis=1); ao = np.clip(.30 + .72 * depth ** 1.4, .34, 1.0); a, b = np.array(q["tone"][0]), np.array(q["tone"][1]); t = rs.beta(1.6, 1.6, size=(n, 1)); tone = (a * (1 - t) + b * t) * rs.uniform(.86, 1.0, (n, 1)) * lin(LEAVES[q["leaf"]]); pick = rs.permutation(n)
     for lod, (share, big, seg) in enumerate(LODS):
         if lod == 1 and q.get("lod1"): share, big = q["lod1"]
         if lod == 0 and q["kind"] == "leaf": share = .72

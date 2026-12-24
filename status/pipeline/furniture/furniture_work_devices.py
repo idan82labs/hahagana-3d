@@ -86,6 +86,12 @@ def stand(a, y, zc, m="alu_satin"):
     if a.L == 0: a.slab(rrect(.098, .026, .008, 4, (0, y + .0058)), [(0, .0060), (0, .0076), (.0008, .0084)], m, caps=(False, True), angle=50)       # foot socket
 
 
+def port(a, c):
+    """cable port that lies on the desk top: ring and lid with a slot. It belongs to the screen, so the screen may stand anywhere along any desk"""
+    a.lathe([(.0320, 0), (.0320, .0011), (.0309, .0022), (.0256, .0022), (.0246, .0012), (.0246, .0006)] if a.L == 0 else [(.0320, 0), (.0312, .0022), (.0246, .0022), (.0240, .0006), (0, .0006)], "plastic_black", a.q(40, 12), c=(*c, 0), angle=40)
+    if a.L == 0: a.flat(circle(.0246, 24, c), "plastic_black", .0006, tint=(.3, .3, .3)); a.slab(circle(.0244, 40, c), [(0, .0010), (0, .0017)], "plastic_black", caps=(False, True), holes=[(rrect(.0310, .0140, .0069, 5, c), .0007, 0)])
+
+
 def monitor(a, kind):
     y, t, zt = .080, 4.0, .520; zc = zt - (AH / 2 + .0080) * cos(rad(t)); stand(a, .1405, zc + .008)
     with a.at((0, y, zc), rx=-t), a.face((0, 0, 0), "-y"):
@@ -93,15 +99,16 @@ def monitor(a, kind):
         with a.at((0, .0046, 0)):
             if a.L < 2: a.lathe([(0, -.0600), (.0350, -.0600), (.0385, -.0570), (.0400, -.0455)] if a.L == 0 else [(0, -.0600), (.0400, -.0590), (.0400, -.0455)], "alu_satin", a.q(28, 12), angle=35)
     if a.L < 2: a.box((0, .1360, zc - .012), (.046, .016, .034), "plastic_black", r=.002)
-    if a.L < 2:         # two leads: out of the port bay, through the opening in the column, down to the desk and into its cable flap
-        for x0, dx, r, q in ((-.096, -.026, .0031, .0), (-.041, -.009, .0024, .005)): cable(a, [(x0, .0985, zc - .128), (x0 * .92, .1010, zc - .150), (dx * .75, .124, .130 + q), (dx * .15, .147, .101 + q), (dx * .3, .176, .062), (dx * .95, .204, .014), (dx * .90, .234, .0058), (dx * .90, .2485, .0040), (dx * .90, .2530, -.0060)], r, n=20)
+    if a.L < 2:         # two leads: out of the port bay, through the opening in the column and down into the cable port behind the foot
+        port(a, (-.0158, .2525))
+        for x0, dx, r, q in ((-.096, -.026, .0031, .0), (-.041, -.009, .0024, .005)): cable(a, [(x0, .0985, zc - .128), (x0 * .92, .1010, zc - .150), (dx * .75, .124, .130 + q), (dx * .15, .147, .101 + q), (dx * .3, .176, .062), (dx * .95, .204, .015), (dx * .90, .233, .0078), (dx * .90, .2475, .0052), (dx * .90, .2530, -.0030)], r, n=20)
 
 
 def workplace(a, kind):
     monitor(a, kind); keyboard(a, (-.052, -.185, 0)); mouse(a, (.232, -.180, 0), rz=-6)
 
 
-NOTE = "z = 0 is the desk top; user at -y, screen faces -y. At desk centre + (0, 0.045) the leads drop into the cable entry of desk_bench, desk_sitstand and desk_exec"
+NOTE = "z = 0 is the desk top; user at -y, screen faces -y. The leads end in a cable port that is part of the model: any position along any desk is fine, 0.29 m of desk are needed behind the origin"
 PLACE = {k: [0, .045] for k in ("desk_bench", "desk_sitstand", "desk_exec")}
 @asset("pc_monitor", note=NOTE + "; content: report, light", ao=dict(dist=.12, rays=64), place=PLACE)
 def pc_monitor(a): workplace(a, "doc")
@@ -111,7 +118,7 @@ def pc_monitor(a): workplace(a, "doc")
 def pc_monitor_b(a): workplace(a, "dash")
 
 
-@asset("pc_dual", note="two 27 inch screens on a dual arm clamped to the rear edge; z = 0 is the desk top; user at -y, screens face -y", ao=dict(dist=.12, rays=64), place={"desk_bench": [0, .035], "desk_sitstand": [0, .155], "desk_exec": [0, .155]})
+@asset("pc_dual", note="two 27 inch screens on a dual arm, foot plate at the rear edge: origin 0.245 m in front of it (y = desk depth / 2 - 0.245); z = 0 is the desk top; user at -y, screens face -y", ao=dict(dist=.12, rays=64), place={k: [0, .155] for k in PLACE})
 def pc_dual(a):
     yaw, t, zc = 9.0, 3.0, .345; hw = (AW / 2 + .0078); cx = hw * cos(rad(yaw)) + .0035; yc = .075; py = .214; m = "alu_satin"
     # clamp foot and column

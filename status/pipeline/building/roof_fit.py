@@ -108,7 +108,7 @@ class Fit:
             if q["table"] == "cafe_table_round": s.round_table(c); s.obst.append((grp, Point(c).buffer(.42)))
             else: s.add(q["table"], c, rot=R.choice((0, 0, 3, -4)), part="furniture", ref=grp)
             for i in range(n):
-                a = q["a0"] + (q["span"] / n * i if q["span"] >= 360 else q["span"] / max(1, n - 1) * i) + R.uniform(-7, 7); r = q["r"] + R.uniform(-.03, .07); t = math.radians(a); s.add(q["chair"], (c[0] + r * math.cos(t), c[1] + r * math.sin(t)), rot=a + 90 + R.uniform(-9, 9), part="furniture", ref=grp)
+                a = q["a0"] + (q["span"] / n * i if q["span"] >= 360 else q["span"] / max(1, n - 1) * i) + R.uniform(-7, 7); r = q["r"] + R.uniform(-.03, .07); t = math.radians(a); dx, dy = q.get("shift", {}).get(str(i), (0, 0)); s.add(q["chair"], (c[0] + r * math.cos(t) + dx, c[1] + r * math.sin(t) + dy), rot=a + 90 + R.uniform(-9, 9), part="furniture", ref=grp)
         for q in d["sets"]: s.add(q["id"], q["p"], rot=q["rot"], sc=q.get("s", 1), wd=q.get("wd"), part="furniture", ref=q.get("_doc") or q["src"])
         for q in d["parasols"]: s.add("parasol_white", q["p"], rot=R.uniform(0, 45), sc=q["s"], part="furniture")
         for x, y, r in d["bollards"]: s.fixture("bollard_light", (x, y), 0, r, [round(-math.sin(math.radians(r)), 4), round(math.cos(math.radians(r)), 4), 0])

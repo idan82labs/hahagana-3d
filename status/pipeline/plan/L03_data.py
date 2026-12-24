@@ -188,7 +188,7 @@ ITEMS = {
            ("d6", "desk_bench", 6.483, 2.678, 270, 1.603, 0.806)],
     "14": [("cabA", "cabinet_low", 1.526, 16.324, 180, 2.601, 0.466), ("cabB", "cabinet_low", 4.788, 16.324, 180, 3.823, 0.466),
            ("cabC", "cabinet_low", 1.529, 10.096, 0, 2.594, 0.447), ("deskA", "desk_exec", 1.023, 14.824, 180, 1.597, 0.775),
-           ("deskB", "desk_exec", 1.036, 11.604, 0, 1.608, 0.771), ("rec", "reception_desk", 5.354, 15.012, 180, 2.681, 0.711),
+           ("deskB", "desk_exec", 1.036, 11.604, 0, 1.608, 0.771), ("rec", "reception_desk_s", 5.354, 15.012, 180, 2.681, 0.711),
            ("d1", "desk_bench", 4.411, 12.280, 270, 1.622, 0.796), ("d2", "desk_bench", 4.411, 10.667, 270, 1.605, 0.796),
            ("d3", "desk_bench", 5.195, 12.280, 90, 1.622, 0.770), ("d4", "desk_bench", 5.195, 10.666, 90, 1.604, 0.770),
            ("d5", "desk_bench", 7.689, 12.280, 270, 1.622, 0.814), ("d6", "desk_bench", 7.687, 10.666, 270, 1.604, 0.811)],
@@ -273,17 +273,17 @@ ITEMS = {
            ("cabN", "cabinet_low", 63.633, 14.329, 180, 2.174, 0.329), ("deskA", "desk_exec", 63.341, 12.961, 180, 1.590, 0.775),
            ("deskB", "desk_exec", 64.441, 8.874, 90, 1.474, 0.782), ("cabE1", "cabinet_low", 66.745, 9.844, 112.12, 3.460, 0.404),
            ("cabE2", "cabinet_low", 65.479, 12.959, 112.12, 3.115, 0.404)],
-    "8": [("shN", "shelf_wall", 57.769, 7.838, 180, 7.947, 0.385), ("rec", "reception_desk", 59.790, 6.349, 90, 2.593, 0.628),
+    "8": [("shN", "shelf_wall", 57.769, 7.838, 180, 7.947, 0.385), ("rec", "reception_desk_s", 59.790, 6.349, 90, 2.593, 0.628),
            ("cabE", "cabinet_tall", 61.457, 6.361, 90, 2.569, 0.571), ("n1", "desk_bench", 63.157, 7.623, 0, 2.672, 0.814),
            ("n2", "desk_bench", 65.298, 7.623, 0, 1.610, 0.814), ("n3", "desk_bench", 66.898, 7.623, 0, 1.591, 0.814),
            ("s1", "desk_bench", 64.111, 4.797, 180, 1.609, 0.771), ("s2", "desk_bench", 65.712, 4.796, 180, 1.591, 0.772),
-           ("s3", "desk_bench", 67.642, 5.232, 202.12, 2.243, 0.781), ("kit", "kitchen_counter", 57.837, 1.720, 270, 2.980, 0.565),
+           ("s3", "desk_bench", 67.642, 5.232, 202.12, 2.243, 0.781), ("kit", "kitchen_counter_c", 57.837, 1.720, 270, 2.980, 0.565),
            ("cab1", "cabinet_low", 61.103, 0.422, 0, 3.037, 0.417), ("cab2", "cabinet_low", 64.280, 0.422, 0, 3.164, 0.417),
            ("deskA", "desk_exec", 61.102, 1.425, 270, 1.589, 0.776), ("deskB", "desk_exec", 64.085, 1.425, 270, 1.589, 0.779),
            ("e1", "desk_bench", 66.342, 2.558, 90, 1.517, 0.811), ("e2", "desk_bench", 66.346, 1.013, 90, 1.574, 0.802),
            ("f1", "desk_bench", 69.967, 1.419, 292.12, 1.601, 0.801), ("f2", "desk_bench", 69.365, 2.902, 292.12, 1.601, 0.802),
            ("f3", "desk_bench", 68.773, 4.355, 292.12, 1.537, 0.802)],
-    "8a": [("kit", "kitchen_counter", 50.640, 5.975, 180, 2.070, 0.594), ("d1", "reception_desk_s", 54.785, 5.351, 90, 1.842, 0.595),
+    "8a": [("kit", "kitchen_counter", 50.640, 5.975, 180, 2.070, 0.594), ("rec", "desk_exec", 54.785, 5.351, 90, 1.842, 0.595),
            ("cabA", "cabinet_tall", 56.829, 5.351, 90, 1.842, 0.579), ("cabB", "cabinet_tall", 56.829, 3.822, 90, 1.085, 0.579),
            ("w1", "desk_bench", 49.353, 3.389, 90, 1.602, 0.675), ("w2", "desk_bench", 49.353, 1.793, 90, 1.590, 0.674),
            ("w3", "desk_bench", 50.358, 0.607, 180, 2.685, 0.783), ("deskA", "desk_exec", 52.602, 2.006, 0, 1.598, 0.788),
@@ -318,6 +318,20 @@ ITEMS = {
            ("g1", "desk_bench", 35.046, 1.023, 270, 1.619, 0.782), ("g2", "desk_bench", 35.836, 1.024, 90, 1.618, 0.796)],
 }
 
+# desks without the laptop symbol: two bars and the small reception desk of 8.1.  That one is a desk_exec, because the visitors' chairs are
+# drawn 8 cm in front of it and a reception desk (0.90 deep, drawn is 0.60) would stand in them
+NO_SCREEN = {"1": ("bar",), "8a": ("bar", "rec")}
+# desks of private offices whose chairs are drawn where desk_exec has its drawers (right hand of the user) or its front panel: plain desk
+PLAIN = {"1": ("deskA", "deskC"), "2": ("deskW", "deskE"), "3": ("deskA",), "4": ("deskE",), "6": ("deskA",), "7": ("deskB",), "8": ("deskA", "deskB"), "8a": ("deskA",),
+         "9": ("deskA", "deskB", "deskC"), "10": ("deskA", "deskB", "deskC", "deskD", "deskE", "deskF", "deskG"), "12": ("deskD",), "14": ("deskB",), "15": ("deskA",), "17": ("deskA",)}
+# reception desks: the model is 0.90 deep, drawn are 0.58-0.73.  It stands on the drawn middle; where the drawn chair would then be in the
+# drawer units, it stands this much further towards the visitors
+REC_SHIFT = {"1": .094, "12": .094}
+# remarks that go with single pieces
+NOTE = {("1", "cabN"): "cupboard in the niche under the slanted wall, only its front line is drawn",
+        ("7", "clo3"): "cupboard in a niche 0.90 deep, only its front line is drawn",
+        ("8a", "rec"): "small reception desk", ("1", "bar"): "bar along the window", ("8a", "bar"): "bar along the wall",
+        ("1", "f1"): "filler between the wall and the desk row", ("6", "b0"): "filler between the wall and the desk row", ("7", "b4"): "filler between the wall and the desk row"}
 # chairs: office -> (t = chair_task | v = chair_visitor, x, y, rot)
 CHAIRS = {
     "13": [("t", 1.280, 8.310, 180), ("t", 1.270, 5.175, 180), ("t", 4.616, 8.683, 270), ("t", 1.092, 2.520, 0), ("t", 2.571, 2.520, 0),
@@ -339,9 +353,9 @@ CHAIRS = {
            ("v", 9.635, 0.938, 80), ("v", 12.725, 1.560, 260), ("v", 12.723, 0.955, 280)],
     "11": [("t", 20.600, 9.205, 90), ("t", 18.375, 4.872, 180), ("t", 18.378, 3.143, 0), ("t", 22.810, 3.705, 0), ("v", 22.550, 4.705, 190),
            ("v", 23.135, 4.700, 170)],
-    "1": [("t", 28.280, 18.845, 90), ("t", 25.310, 25.520, 270), ("t", 25.310, 27.865, 270), ("t", 25.190, 31.085, 270), ("t", 29.203, 36.723, 270),
+    "1": [("t", 28.303, 18.840, 90), ("t", 25.310, 25.520, 270), ("t", 25.310, 27.865, 270), ("t", 25.190, 31.085, 270), ("t", 29.203, 36.723, 270),
            ("t", 29.203, 35.233, 270), ("v", 26.238, 25.867, 100), ("v", 26.238, 25.268, 80), ("v", 26.240, 28.110, 100), ("v", 26.235, 27.510, 80),
-           ("v", 26.120, 31.432, 100), ("v", 26.118, 30.830, 80), ("v", 25.702, 35.747, 20.27), ("v", 26.265, 35.954, 20.27)],
+           ("v", 26.120, 31.432, 100), ("v", 26.118, 30.830, 80), ("v", 25.667, 35.817, 20.27), ("v", 26.233, 35.982, 20.27)],
     "2a": [("t", 31.948, 25.832, 180), ("t", 34.997, 25.825, 180), ("t", 32.730, 18.620, 270), ("v", 31.620, 24.830, 350), ("v", 32.218, 24.828, 10),
            ("v", 34.665, 24.820, 350), ("v", 35.265, 24.820, 10)],
     "2": [("t", 39.105, 25.825, 180), ("t", 43.273, 26.127, 90), ("t", 37.825, 18.945, 270), ("t", 42.243, 21.158, 90), ("t", 42.240, 19.572, 90),
@@ -356,7 +370,7 @@ CHAIRS = {
            ("v", 58.860, 24.820, 10)],
     "6": [("t", 58.625, 20.735, 180), ("t", 58.625, 18.920, 0), ("t", 60.093, 20.267, 90), ("t", 61.489, 20.883, 292.12), ("t", 62.071, 19.432, 292.12),
            ("t", 55.880, 15.492, 180), ("t", 57.473, 15.493, 180), ("t", 63.248, 15.880, 90), ("v", 62.185, 15.960, 260), ("v", 62.180, 15.277, 280)],
-    "7": [("t", 54.607, 10.945, 180), ("t", 57.913, 13.648, 0), ("t", 59.000, 13.648, 0), ("t", 61.117, 13.648, 0), ("t", 63.577, 13.435, 180),
+    "7": [("t", 54.609, 10.992, 180), ("t", 57.913, 13.648, 0), ("t", 59.000, 13.648, 0), ("t", 61.117, 13.648, 0), ("t", 63.577, 13.435, 180),
            ("t", 65.097, 9.235, 90), ("v", 63.247, 12.432, 350), ("v", 63.847, 12.430, 10), ("v", 64.035, 9.325, 260), ("v", 64.030, 8.640, 280),
            ("v", 55.515, 8.465, 0), ("v", 56.092, 8.465, 0), ("v", 56.610, 8.465, 0)],
     "8": [("t", 60.180, 6.495, 90), ("t", 63.710, 7.195, 0), ("t", 65.312, 7.195, 0), ("t", 66.722, 7.195, 0), ("t", 64.205, 5.258, 180),
@@ -366,7 +380,7 @@ CHAIRS = {
            ("v", 57.622, 3.877, 270)],
     "8a": [("t", 55.175, 5.147, 90), ("t", 49.665, 3.630, 90), ("t", 49.665, 2.030, 90), ("t", 50.960, 1.095, 180), ("t", 52.843, 1.532, 0),
            ("t", 56.090, 1.532, 0), ("v", 52.530, 2.547, 190), ("v", 53.133, 2.542, 170), ("v", 55.820, 2.545, 190), ("v", 56.410, 2.545, 170),
-           ("v", 53.565, 5.947, 180), ("v", 54.140, 5.947, 180), ("v", 49.750, 5.280, 90), ("v", 49.750, 4.700, 90)],
+           ("v", 53.565, 5.947, 180), ("v", 54.140, 5.947, 180), ("v", 49.667, 5.270, 90), ("v", 49.667, 4.680, 90)],
     "9": [("t", 39.690, 12.772, 180), ("t", 39.690, 11.033, 0), ("t", 39.690, 9.638, 180), ("t", 39.690, 7.898, 0), ("t", 39.690, 6.380, 180),
            ("t", 39.690, 4.647, 0), ("t", 42.147, 8.418, 270), ("t", 42.140, 6.810, 270), ("t", 42.140, 5.220, 270), ("t", 46.820, 8.415, 270),
            ("t", 38.622, 1.455, 270), ("t", 42.070, 1.455, 270), ("t", 45.777, 1.455, 270), ("v", 39.463, 1.548, 100), ("v", 39.460, 0.943, 80),
@@ -377,6 +391,9 @@ CHAIRS = {
            ("v", 26.185, 5.843, 100), ("v", 26.185, 5.162, 80), ("v", 30.363, 5.460, 260), ("v", 30.360, 4.783, 280), ("v", 34.993, 5.460, 260),
            ("v", 34.990, 4.780, 280), ("v", 26.183, 1.530, 100), ("v", 26.180, 0.845, 80), ("v", 29.620, 1.548, 260), ("v", 29.618, 0.863, 280)],
 }
+
+# small steps (dx, dy) that keep the models of the chairs clear of desks, gables and walls: office -> {drawn place: step}
+NUDGE = {}
 
 # round tables: office -> (x, y, diameter, chairs, radius of the chair circle, direction of the first chair in degrees)
 ROUND = {"13": (5.617, 5.491, 1.376, 6, .654, 59.3), "17": (21.941, 30.415, 1.376, 6, .654, 59.2), "6": (59.564, 15.679, 1.376, 6, .656, 59.4),
@@ -462,5 +479,53 @@ ZONES = {
            [("private", (24.9, 6.9)), ("private", (26.9, 2.3)), ("private", (29.0, 2.4)), ("open", (34.1, 2.4)), ("private", (29.3, 6.7)), ("private", (33.9, 6.9)), ("meeting", (29.0, 10.3)), ("meeting", (33.4, 10.2)),
             ("storage", (30.8, 12.6)), ("storage", (33.5, 13.6)), ("open", (35.4, 13.6)), ("reception", (25.3, 12.2)), ("open", (27.95, 6.0)), ("open", (33.0, 11.25))]),
 }
-NOTES = {}
-GAPS = []
+NOTES = {
+    "accuracy_L03": "Page 19 against this file (L03_check.py): axes of 149 walls mean 0.2 cm, largest 0.7; middles of 79 door openings mean 0.2, largest 1.7; free edges of 615 furniture sides mean 0.1, "
+                    "largest 1.6; centres of 347 chairs mean 0.2, largest 2; 57 of 57 printed dimensions within 3 cm (mean 0.3, largest 2.5), 4 more were picked at odd points in the CAD and say so in 'explained'.",
+    "page_19": ["Offices 2.1 and 8.1 have the ids L03-02a and L03-08a, the printed number is in 'no'",
+                "Office 9 has two entrances: from the corridor (L03-d-9) and from the east lobby (L03-d-9b)",
+                "L03-lobby-A is the printed 'lobby A, 13 m2' that belongs to the offices 3, 4 and 5; its double door L03-d-A stands in the corridor wall",
+                "The shared shelter of core B: its south door (B-d-shelter-S) has the hinge on the west side, common.json has it on the east side",
+                "Dashed double lines over two passages of the main core (x 8.09-8.40, y 15.30-17.52 and x 15.15-17.33, y 10.50-10.75) are lintels of the core walls above the passage, not walls: not modelled, no height is printed",
+                "dims: drawn_cm = distance between the digitised lines named in refs, measured = exact length of the printed dimension line in metres"],
+}
+GAPS = [
+    {"item": "Floor 3, heights of doors, partitions, cabinets", "what_is_missing": "Page 19 is a plan without a single height",
+     "what_we_assumed": "Entrance and solid doors 2.12, glass doors 2.35, double doors 2.30, partitions to the ceiling, furniture as in the catalogue", "confidence": .6},
+    {"item": "Floor 3, thin partitions (drawn 5 cm) and thick ones (10 cm)", "what_is_missing": "The page has no legend for wall types",
+     "what_we_assumed": "Thin = glass partition with glass doors, thick = plasterboard with solid doors. Thin pieces that carry a kitchen or a cupboard (office 7) or are stubs at a column (office 6) are solid", "confidence": .75},
+    {"item": "Double doors L03-d-A and L03-d-6", "what_is_missing": "Drawn with unequal leaves, 0.68 and 0.88 m; the catalogue door has equal leaves",
+     "what_we_assumed": "Both leaves entered as drawn (open_to, open_to2), opening 1.56 m", "confidence": .8},
+    {"item": "Shelter of core B, south door (B-d-shelter-S)", "what_is_missing": "common.json has its hinge on the east side, pages 18-21 draw it on the west side",
+     "what_we_assumed": "Hinge at x 49.715 as drawn; the shared file should follow", "confidence": .9},
+    {"item": "Beams above two passages of core A", "what_is_missing": "Dashed double lines (x 8.09-8.40, y 15.30-17.52 and x 15.15-17.33, y 10.50-10.75) without a height",
+     "what_we_assumed": "Lintels of the core walls, 0.30 and 0.25 m thick; described in notes.page_19, not modelled", "confidence": .7},
+    {"item": "Private desks with chairs in the place of the drawers or the front panel of desk_exec (25 of 41 desks)", "what_is_missing": "desk_exec has its drawers on the right hand of the user and a panel in front; 15 desks are drawn with the user on that side, 10 with the visitors deep under the top. There is no mirrored model",
+     "what_we_assumed": "desk_bench in the drawn size (the same rule as on floors 2 and 5)", "confidence": .7},
+    {"item": "Depth of cabinets, shelves and kitchen counters", "what_is_missing": "Drawn 0.29-0.64 m deep, the models have one depth each (0.41, 0.47, 0.65 m) and stretch in width only",
+     "what_we_assumed": "The back stands at the wall as drawn, so the front is up to 14 cm further out or 15 cm further back than drawn; wd keeps the drawn depth", "confidence": .8},
+    {"item": "Depth of reception desks", "what_is_missing": "Drawn 0.58-0.73 m deep (office 10: 0.92), the model is 0.90 m",
+     "what_we_assumed": "Middle and length as drawn, so both edges stand 9-16 cm further out; wd keeps the drawn depth", "confidence": .75},
+    {"item": "Reception desk of office 8.1", "what_is_missing": "Drawn 1.84 x 0.60 m with two visitors' chairs 8 cm in front of it; the catalogue desk would stand in these chairs",
+     "what_we_assumed": "desk_exec in the drawn size, without a screen (no laptop symbol is drawn)", "confidence": .6},
+    {"item": "Cabinets and shelves", "what_is_missing": "Only outlines are drawn, no doors, heights or shelves",
+     "what_we_assumed": "Low cabinets behind desks, under windows and in front of glass; open wall shelves along closed walls; tall cabinets where a piece is about 0.6 m deep, stands in a niche or in a kitchen or store", "confidence": .6},
+    {"item": "Niche cupboards (office 1 at x 24.87 y 32.66, office 7 at x 58.07 y 11.00)", "what_is_missing": "Only the front line is drawn across the niche",
+     "what_we_assumed": "Tall cabinets with their front on that line", "confidence": .65},
+    {"item": "Closed pieces between a desk row and a wall (office 1 y 34.17, office 6 x 54.32, office 7 x 62.08)", "what_is_missing": "No symbol says what they are",
+     "what_we_assumed": "desk_return of the drawn size with its drawers towards the users", "confidence": .6},
+    {"item": "Bars in office 1 (along the N windows) and office 8.1 (next to the sink)", "what_is_missing": "0.40 and 0.58 m deep tops with two half-hidden chairs each, no height, no bar stool symbol",
+     "what_we_assumed": "Tables 0.74 m high with the same chairs as at the desks", "confidence": .55},
+    {"item": "Kitchen of office 8 at column C-col-23", "what_is_missing": "The worktop is drawn 0.85 m deep around the column",
+     "what_we_assumed": "Counter 0.65 m deep in front of the column, the rest behind it closed with low walls 0.90 m high (L03-08-bx1, bx2, \"assumed\")", "confidence": .7},
+    {"item": "Kitchen counters, place of the sink", "what_is_missing": "The catalogue has the sink left, in the middle or right only",
+     "what_we_assumed": "v = nearest variant, \"sink\" = exact centre of the drawn bowl; the long counter of office 11 (4.03 m) is one stretched piece", "confidence": .75},
+    {"item": "Round tables", "what_is_missing": "Drawn 1.38 m across with 6 chairs and 1.58 m with 8 chairs, the catalogue has 1.20 and 1.50 m",
+     "what_we_assumed": "table_round_150 for all seven (\"dia\" = drawn diameter), chairs 4.5 cm further out than drawn", "confidence": .85},
+    {"item": "Furniture drawn through columns (C-col-01, 13, 16, 19, 22)", "what_is_missing": "The furniture layer ignores the columns",
+     "what_we_assumed": "Drawn size and place are kept and the piece carries \"around\": id of the column, which stands up to 24 cm inside it", "confidence": .8},
+    {"item": "Desks drawn into a wall or facade (office 5 x 61.03, office 6 x 62.06, office 9 x 39.94)", "what_is_missing": "One corner of the drawn desk lies 6-8 cm behind the wall face",
+     "what_we_assumed": "The desk is that much shorter, all other edges as drawn", "confidence": .9},
+    {"item": "Zones", "what_is_missing": "The plan prints no use of the rooms inside an office",
+     "what_we_assumed": "Kind read from the furniture; limits between open areas (reception, lounge, kitchen, desks) are straight lines set by us", "confidence": .6},
+]

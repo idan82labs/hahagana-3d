@@ -2,25 +2,10 @@
 from furniture_work_props import *
 
 
-def top_white(a, W=1.6, D=.8, H=.740, t=.025, holes=()):
+def top_white(a, W=1.6, D=.8, H=.740, t=.025):
     """25 mm board: white laminate face, solid oak lipping all round"""
     r = rrect(W, D, .005 if a.L < 2 else 0, a.q(3, 1, 0)); p = [(.0014, H - t), (0, H - t + .0014), (0, H - .0016), (.0016, H)] if a.L == 0 else [(0, H - t), (0, H - .0016), (.0016, H)] if a.L == 1 else [(0, H - t), (0, H)]
-    a.slab(r, p, "wood_oak", top="laminate_white", bottom="laminate_white", holes=holes, hm="plastic_black", grain="x", angle=50)
-
-
-def flap(a, c, w=.252, d=.092, H=.740):
-    """cable flap set flush into the desk top: the pocket is cut by top_white, this adds an aluminium frame and lid + the brush on the user side"""
-    x, y = c; e = .0040 if a.L == 0 else .0010; y0, y1 = y - d / 2 + .0160, y + d / 2 - e - .0008
-    if a.L == 0: r = rrect(w, d, .006, 3, c); a.loft([np.c_[inset(r, i), np.full(len(r), H + z)] for i, z in ((.0003, -.004), (.0003, .0006), (e, .0006), (e, -.006))], "alu_satin", caps=(False, False), angle=30)
-    a.box((x, (y0 + y1) / 2, H - .0040), (w - 2 * e - .0016, y1 - y0, .0043), "alu_satin", r=.0007); a.box((x, y - d / 2 + .0095, H - .0070), (w - 2 * e, .0110, .0055), "plastic_black", r=0)
-
-
-ENTRY = (0, .297)          # every desk takes the leads in here (brush of the flap or a round grommet)
-
-
-def grommet(a, c, H, m):
-    """round cable outlet: flange, open centre (the pocket under it is cut by the top)"""
-    a.lathe([(.0362, -.0080), (.0362, .0001), (.0400, .0001), (.0400, .0010), (.0392, .0016), (.0296, .0016), (.0286, .0008), (.0286, -.0080)] if a.L == 0 else [(.0400, 0), (.0395, .0016), (.0290, .0016), (.0286, -.0080)], m, a.q(32, 12), c=(*c, H), angle=40)
+    a.slab(r, p, "wood_oak", top="laminate_white", bottom="laminate_white", grain="x", angle=50)
 
 
 def portal(a, x, H=.707, ys=.285, yf=.352, w=.025, h=.045, m="metal_white"):
@@ -40,11 +25,9 @@ def beams(a, L, ys, z0, h=.040, w=.020, m="metal_white"):
                 for q in (-1, 1): a.cyl((s * (L / 2 - .004), y + q * .021, z0 + h / 2), .0042, .003 , "steel_brushed", 8, axis="x") if s < 0 else a.cyl((L / 2 - .0075, y + q * .021, z0 + h / 2), .0042, .003, "steel_brushed", 8, axis="x")
 
 
-@asset("desk_bench", stretch="wd", note="white laminate with oak lipping on a steel trestle; user at -y; desk top z = 0.740; cable flap at |x| < 0.13, y = 0.28..0.38 (keep free), leads enter at (0, 0.297)")
+@asset("desk_bench", stretch="wd", note="white laminate with oak lipping on a steel trestle; user at -y; desk top z = 0.740")
 def desk_bench(a):
-    H = .740; fl = (0, .330)
-    top_white(a, holes=[(rrect(.252, .092, .006, a.q(3, 1), fl), .014, a.q(.0006, 0))] if a.L < 2 else ())
-    if a.L < 2: flap(a, fl)
+    top_white(a)
     for x in (-.7635, .7635): portal(a, x)
     beams(a, 1.502, (-.190, .190), .6655)
     if a.L == 0:
@@ -58,12 +41,9 @@ def desk_bench(a):
         cable(a, [(.40, .262, .640), (.33, .268, .640), (.22, .262, .632), (.10, .262, .640)], .0042)
 
 
-@asset("desk_sitstand", note="electric sit-stand desk at 0.74; user at -y; desk top z = 0.740; handset under the front edge right of the user; leads enter at (0, 0.297)")
+@asset("desk_sitstand", note="electric sit-stand desk at 0.74; user at -y; desk top z = 0.740; handset under the front edge right of the user")
 def desk_sitstand(a):
-    H = .740; top_white(a, holes=[(circle(.0365, a.q(32, 12), ENTRY), .016, 0)] if a.L < 2 else ())
-    if a.L < 2:
-        grommet(a, ENTRY, H, "plastic_white")
-    xl = .565
+    top_white(a); xl = .565
     for s in (-1, 1):
         # foot: low cast profile, tapering to both ends
         S = [(-.350, .062, .018), (-.342, .068, .022), (-.200, .076, .029), (-.050, .082, .036), (.090, .082, .036), (.210, .076, .029), (.312, .068, .022), (.320, .062, .018)]; S = S if a.L == 0 else [S[0], S[3], S[4], S[7]]
@@ -104,12 +84,11 @@ def drawers(a, x0, x1, y, zs, m="wood_oak", side="-y", gap=.003, t=.019, grain="
         with a.face(((x0 + x1) / 2, y, z0 + gap / 2 + h / 2), side): a.slab(rrect(w, h), [(0, -t), (0, -.0012), (.0012, 0)] if a.L < 2 else [(0, -t), (0, 0)], m, caps=(False, True), grain=grain)
 
 
-@asset("desk_exec", stretch="wd", note="oak executive desk, inset writing pad, drawers towards the user (-y, right side), slatted modesty panel towards the visitors (+y); desk top z = 0.750; leads enter at (0, 0.297)")
+@asset("desk_exec", stretch="wd", note="oak executive desk, inset writing pad, drawers towards the user (-y, right side), slatted modesty panel towards the visitors (+y); desk top z = 0.750")
 def desk_exec(a):
     H = .750; pad = (0, -.165)
-    top_oak(a, 1.6, .8, H, holes=[(rrect(.720, .400, .012, a.q(4, 1), pad), .0040, a.q(.0006, 0)), (circle(.0365, a.q(32, 12), ENTRY), .016, 0)] if a.L < 2 else ())
-    if a.L < 2: grommet(a, ENTRY, H, "metal_black"); a.lathe([(.0364, -.0158), (0, -.0157)], "plastic_black", a.q(32, 12), c=(*ENTRY, H))
-    else: a.flat(rrect(.720, .400, c=pad), "leather_black", H + .0008)
+    top_oak(a, 1.6, .8, H, holes=[(rrect(.720, .400, .012, a.q(4, 1), pad), .0040, a.q(.0006, 0))] if a.L < 2 else ())
+    if a.L == 2: a.flat(rrect(.720, .400, c=pad), "leather_black", H + .0008)
     if a.L < 2: a.slab(rrect(.7176, .3976, .0110, a.q(4, 1), pad), [(0, H - .0038), (0, H - .0012), (.0009, H - .0004)], "leather_black", caps=(False, True))
     # left: steel loop leg
     x = -.700; Y, zt = .315, H - .034

@@ -47,10 +47,15 @@ def size(it):
     return w * it.get("s", 1.), d * it.get("s", 1.)
 
 
-def footprint(it):
-    """polygon of an item on the floor; models that are not centred on their origin use the measured bounding box"""
+POT = dict(lobby_olive=.374, lobby_planter_round=.255, plant_ficus=.19, plant_palm=.21, parasol_white=.309, parasol_coral=.455)      # radius of what stands on the floor below a wide crown (measured in the models)
+
+
+def footprint(it, pot=False):
+    """polygon of an item in plan; models that are not centred on their origin use the measured bounding box.  pot = only what stands on the floor"""
     c = CAT[it["id"]]
     s = it.get("s", 1.)
+    if pot and it["id"] in POT:
+        return Point(it["p"]).buffer(POT[it["id"]] * s, 16)
     b = c.get("bbox")
     if b:
         x0, y0, x1, y1 = b[0][0] * s, b[0][1] * s, b[1][0] * s, b[1][1] * s

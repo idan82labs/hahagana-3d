@@ -15,6 +15,7 @@ import { floorPanel } from './floor.js';
 import { officeCard } from './office.js';
 import { timeDock, compass } from './time.js';
 import { viewsPanel } from './views.js';
+import { useSky } from './sun.js';
 import { sectionPanel, qualityPanel, photoPanel, sharePanel, placePanel, morePanel } from './tools.js';
 import { helpSheet, aboutSheet, pictureSheet } from './sheets.js';
 
@@ -31,7 +32,7 @@ function createClock(app) {
 
 export async function create(ctx) {
   const root = document.getElementById('ui'), { store } = ctx; setLang(store.get('lang'));
-  const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false });
+  useSky(ctx.sky); const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false });
   ui.merge = ui.merge.bind(ui); const app = { ctx, store, data, ui, fitFov, dir: dirName, touch: () => matchMedia('(pointer: coarse)').matches };
   app.clock = createClock(app); app.cam = createCamera(app); app.act = createActions(app); const { act } = app, S = scope(); let part = null, dial = null, mode = null, seen = {};
   const guard = (name, f) => { try { return f(); } catch (e) { ctx.report?.(`ui.${name}`, e); return h('p.empty', null, name); } };

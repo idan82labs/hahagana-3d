@@ -109,11 +109,25 @@ def clumps(r, n, env, rad, inner=.0, gap=.8, tries=6000, squash=1.0, weight=None
     return np.array(C), np.array(R)
 
 
-def ellipsoid(c, rx, ry, rz, low=None, power=2.0):
-    """envelope; `low` = different half height below the centre"""
-    c = np.asarray(c, float); low = rz if low is None else low; m = min(rx, ry)
-    def f(p): q = p - c; z = np.where(q[:, 2] > 0, q[:, 2] / rz, q[:, 2] / low); h = np.hypot(q[:, 0] / rx, q[:, 1] / ry); return (1 - (h ** power + np.abs(z) ** power) ** (1 / power)) * m
+def ellipsoid(c, rx, ry, rz, low=None, power=2.0, rag=0.0, seed=0):
+    """envelope; `low` = different half height below the centre, rag = uneven outline (share of the radius)"""
+    c = np.asarray(c, float); low = rz if low is None else low; m = min(rx, ry); g = rng_of("rag", seed); W = [(unit(g.normal(size=3)), g.uniform(1.5, 4), g.uniform(0, 6.283)) for _ in range(5)]
+    def f(p):
+        q = p - c; u = unit(q); q = q / (1 + rag * sum(np.sin(u @ a * k + b) for a, k, b in W) / 2.2)[:, None]; z = np.where(q[:, 2] > 0, q[:, 2] / rz, q[:, 2] / low); h = np.hypot(q[:, 0] / rx, q[:, 1] / ry); return (1 - (h ** power + np.abs(z) ** power) ** (1 / power)) * m
     return c - (rx, ry, low), c + (rx, ry, rz), f
+
+
+def heads(r, n, env, rad, per, sub, inner=.0, gap=1.1, squash=1.0, sgap=.8):
+    """two levels: big separate heads, each made of `per` smaller clumps -> clump centres, radii, head centre and radius of every clump"""
+    H, Q = clumps(r, n, env, rad, inner, gap, squash=squash); C, R, I = [], [], []
+    for i, (h, q) in enumerate(zip(H, Q)):
+        k0 = len(C)
+        for _ in range(500):
+            if len(C) - k0 >= per: break
+            a = r.uniform(*sub); d = unit(r.normal(size=3) + (0, 0, .25)); c = h + d * (1, 1, squash) * max(0, q - a) * r.uniform(.75, 1.05)
+            if len(C) > k0 and (np.linalg.norm(np.array(C[k0:]) - c, axis=1) < sgap * (np.array(R[k0:]) + a) * .5).any(): continue
+            C.append(c); R.append(a); I.append(i)
+    return np.array(C), np.array(R), H[I], Q[I]
 
 
 def cloud(C, R, r, per=60, shell=.55, squash=(1, 1, .85)):

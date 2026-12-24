@@ -92,7 +92,7 @@ def main():
                 best = min((Point(c.x + math.cos(t * math.pi / 8) * .9, c.y + math.sin(t * math.pi / 8) * .9) for t in range(16)), key=lambda p: -poly.exterior.distance(p) if poly.contains(p) else 9); entry = [round(best.x, 3), round(best.y, 3)]
             m = poly.representative_point() if not poly.contains(poly.centroid) else poly.centroid
             o = dict(index=len(res) + 1, id=oid, level=L, no=number(r['id']), area=r.get('area_printed') or round(r.get('area_gross') or r['area_poly']), poly=[[round(c, 3) for c in p] for p in r['poly']],
-                     centroid=[round(m.x, 3), round(m.y, 3)], entry=entry or [round(m.x, 3), round(m.y, 3)], doors=[d['id'] for d in ds], facades=sides, views=v, layout_default='plan')
+                     centroid=[round(m.x, 3), round(m.y, 3)], entry=entry or [round(m.x, 3), round(m.y, 3)], doors=[d['id'] for d in ds], facades=sides, views=v, layout_default='plan' if src != 'L01' else 'open')  # the brochure furnishes floors 2-10 only
             if r.get('holes'): o['holes'] = r['holes']
             if not r.get('area_printed'): o['area_source'] = 'measured'
             if src != L: o['like'] = r['id']

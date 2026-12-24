@@ -6,7 +6,7 @@ import { uberVertex, uberMain, uberDepth, uberShadow, glassFallback } from './gl
 import { mergeParts, freeAfterUpload, floats } from './mat_geometry.js';
 import { createTextureArrays, macroNoise, macroTexture } from './mat_textures.js';
 import { createMaps, MW, MH } from './mat_maps.js';
-import { createLight } from './mat_light.js';
+import { createLight, inPoly } from './mat_light.js';
 import { createBake } from './mat_bake.js';
 
 const FLAG = { stochastic: 1, triplanar: 2, two_sided: 4, foliage: 8, wet: 16, glass: 32, detail: 64, grain: 128 }, TEXELS = 8;
@@ -68,7 +68,7 @@ export async function create(ctx) {
     uMacroTex: { value: macroTexture() }, uMipBias: { value: 0 }, uGlassT: { value: new THREE.Vector4(.42, .47, .48, 1) }, uLevelY: { value: new Float32Array(12) }, uWind: { value: new THREE.Vector4(.8, -.6, .05, 1.1) }, uMark: { value: new THREE.Vector4(.95, .68, .32, 1) },
     uOutTex: { value: null }, uOutXf: { value: new THREE.Vector4() }, uOutCol: { value: [new THREE.Vector3(1, .82, .6), new THREE.Vector3(1, .74, .45), new THREE.Vector3(.95, .97, 1)] },
     uFac: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFacPar: { value: new THREE.Vector4(0, 1, 52, 48) },
-    uOffData: { value: null }, uCeil: { value: null }, uCeilXf: { value: new THREE.Vector4() }, uCeilTexel: { value: 1 }, uCeilOn: { value: new Float32Array(12) },
+    uOffData: { value: null }, uCeil: { value: null }, uCeilXf: { value: new THREE.Vector4() }, uCeilTexel: { value: 1 }, uCeilOn: { value: new Float32Array(12) }, uLevelOpen: { value: new Float32Array(12) }, uLevelLod: { value: new Float32Array(12).fill(1) },
     uVol: { value: [] }, uVolXf: { value: new THREE.Vector4() }, uVolH: { value: new THREE.Vector4(0, 0, 1, 1) }, uVolLevel: { value: new Float32Array(12).fill(-1) }, uVolOn: { value: 0 },
   };
   const maps = createMaps(ctx, U); maps.set(0, macroNoise(MW, MH));
@@ -111,11 +111,17 @@ export async function create(ctx) {
   // ================================================================ prepare
   const levelIndex = l => (l === null || l === undefined ? -1 : typeof l === 'number' ? l : ctx.levels.levels.findIndex(x => x.id === l)), chunkLevel = name => (/^L\d\d/.test(name) ? levelIndex(name.slice(0, 3)) : -1);
   const isGlass = name => /^glass_|^mirror$/.test(name) || !!defs[name]?.flags?.includes('glass'), isLeaf = d => !!d?.flags?.includes('foliage');
-  /** set the "inside the enclosed floor" bit of every vertex (aOffice + 32768); faces are tested 12 cm in front of their surface */
-  function markInside(g, level) {
+  /** set the "inside the enclosed floor" bit of every vertex (aOffice + 32768); faces are tested 12 cm in front of their surface, panes 40 cm: doors in the glass line look at the street */
+  function markInside(g, level, front = .12) {
     if (level < 0 || level > 10) return 0; const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.attributes.aOffice.data.array, here = light.tests[level], below = light.tests[Math.max(0, level - 1)]; let n = 0;
-    for (let i = 0, c = P.length / 3; i < c; i++) { const y = P[i * 3 + 1], ny = N[i * 4 + 1] / 32767, k = .12 / 32767, x = P[i * 3] + N[i * 4] * k, z = P[i * 3 + 2] + N[i * 4 + 2] * k; if ((y < .02 && ny < -.5 ? below : here)(x, -z)) { I[i * 2 + 1] |= 32768; n++; } }
+    for (let i = 0, c = P.length / 3; i < c; i++) { const y = P[i * 3 + 1], ny = N[i * 4 + 1] / 32767, k = front / 32767, x = P[i * 3] + N[i * 4] * k, z = P[i * 3 + 2] + N[i * 4 + 2] * k; if ((y < .02 && ny < -.5 ? below : here)(x, -z)) { I[i * 2 + 1] |= 32768; n++; } }
     return n;
+  }
+  /** the office numbers in a file come from the offices.json of its build day; say so when they no longer fit, such rooms would get light and palette of another office */
+  function checkNumbers(g, level, name) {
+    const id = ctx.levels.levels[level]?.id, P = g.attributes.position.array, I = g.attributes.aOffice.data.array, seen = new Map(); if (!id || !ctx.offices?.length) return;
+    for (let i = 0, c = P.length / 3; i < c; i += 3) { const o = I[i * 2 + 1] & 32767; if (!o) continue; let q = seen.get(o); if (!q) { const r = ctx.offices.find(f => f.index === o); seen.set(o, q = { n: 0, ok: 0, open: !!r && !(r.poly?.length > 2), poly: r?.level === id ? r.poly : null }); } if (q.n < 80) { q.n++; const x = P[i * 3], y = -P[i * 3 + 2]; if (q.poly && (inPoly(q.poly, x + .4, y + .4) || inPoly(q.poly, x - .4, y + .4) || inPoly(q.poly, x + .4, y - .4) || inPoly(q.poly, x - .4, y - .4))) q.ok++; } }
+    const bad = [...seen].filter(([, q]) => q.n > 20 && !q.open && q.ok < q.n / 2).map(([o]) => o); if (bad.length) ctx.report?.(`offices ${id}`, `${name}: office numbers ${bad.join(' ')} do not fit data/offices.json, build the model again`);
   }
   /**
    * object3D: scene of a loaded GLB (contract section 4). Every node becomes at most one opaque, one foliage and one glass mesh, node transforms are baked into the vertices.
@@ -134,7 +140,7 @@ export async function create(ctx) {
         if (d?.emit && level >= 0 && ['office', 'common', 'retail'].includes(d.emit.channel) && /light|ceiling/.test(name)) { const c = lin(d.emit.color).map(v => v * d.emit.knits), P = floats(p.geometry.attributes.position, 3).slice(); for (let q = 0; q < P.length; q += 3) { _v.fromArray(P, q).applyMatrix4(matrix).toArray(P, q); } lamps.push({ pos: P, index: p.geometry.index ? p.geometry.index.array.slice() : null, rgb: c }); }
       }
       const spec = { name, level, userData: { ...node.userData }, lamps, meshes: [] };
-      for (const [k, g] of groups) { const geo = mergeParts(g.parts, { color: true, wind: k.startsWith('leaf') }); if (k !== 'proxy') { markInside(geo, level); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two }); }
+      for (const [k, g] of groups) { const geo = mergeParts(g.parts, { color: true, wind: k.startsWith('leaf') }); if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two }); }
       nodes.push(spec); for (const p of prims) { p.geometry.dispose(); p.geometry.attributes = {}; p.geometry.index = null; }
     }
     object3D.clear(); const res = object3D.userData.__prepared = build(nodes, object3D, opts); ctx.pipeline?.collect?.(); return res;
@@ -162,7 +168,7 @@ export async function create(ctx) {
   // ---------- compile the usual variants before the first GLB arrives: with KHR_parallel_shader_compile the driver does it in the background instead of freezing the page
   async function warmup() {
     const P = ctx.pipeline, md = !!renderer.extensions.get('WEBGL_multi_draw') && params?.get('md') !== '0', lm = bake.holder('L05') ? 'L05' : '', out = bake.holder('ground') ? 'ground' : '', vol = !!bake.manifest?.volume; if (!P?.targets?.hdr) return Promise.resolve();
-    const s = new THREE.Scene(), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); const mesh = (mat, multi) => { const m = new THREE.Mesh(geo, mat); if (multi) { m.isBatchedMesh = true; m._colorsTexture = null; } s.add(m); }, add = v => mesh(uber(v), v.multiDraw);
+    const s = new THREE.Scene(), geo = new THREE.BufferGeometry(); for (const k of ['position', 'normal']) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(9), 3)); /* three.js: a geometry without normals gets another program */ const mesh = (mat, multi) => { const m = new THREE.Mesh(geo, mat); if (multi) { m.isBatchedMesh = true; m._colorsTexture = null; } s.add(m); }, add = v => mesh(uber(v), v.multiDraw);
     for (const v of [{ interior: true, level: 5, lightmap: lm }, { interior: false, level: -1, lightmap: out }]) for (const twoSided of [false, true]) { const w = { office: 0, twoSided, atlas: undefined, wind: false, ...v }; add(w); if (w.lightmap && !twoSided) add({ ...w, lightmap: '' }); add({ ...w, interior: false, lightmap: '', pass: 'depth' }); if (!twoSided) add({ pass: 'shadow', atlas: undefined, wind: false, level: w.level, office: 0 }); }
     for (const [wind, leaf, two] of [[false, undefined, false], [false, undefined, true], [true, undefined, false], [true, '', false]]) for (const pass of ['main', 'depth', 'shadow']) add({ pass, instanced: true, multiDraw: md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && leaf === undefined && vol, twoSided: two, key: 'warm' });
     for (const v of [{ level: 5, office: 0, pane: true }, { instanced: true, multiDraw: md, key: 'warm' }]) { const g = glassMaterial(v); for (const m of g.userData.glass ? Object.values(g.userData.glass) : [g]) mesh(m, v.multiDraw); }
@@ -185,7 +191,8 @@ export async function create(ctx) {
   }
   const warm = params?.get('warm'), ready = warm === '1' || (!ctx.deterministic && warm !== '0') ? warmup().catch(e => ctx.report?.('materials.warmup', e)) : Promise.resolve();
   return {
-    /** resolves when the usual shader variants are compiled: wait for it behind the loading screen */ ready, prepare, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; }, update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, maps, textures, missing, uniforms: U, palettes: palNames,
+    /** resolves when the usual shader variants are compiled: wait for it behind the loading screen */ ready, prepare, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; },
+    /** daylight from above for a floor whose ceiling is taken off: 0 closed .. 1 open */ setLevelOpen(i, k) { const l = levelIndex(i); if (l >= 0) U.uLevelOpen.value[l] = k; }, update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, maps, textures, missing, uniforms: U, palettes: palNames,
     table: { index, ids, defs, texture: tex }, addStreetLamps: light.addStreetLamps, get stats() { return { materials: ids.length, missing: [...missing], textureBytes: textures.stats.bytes + maps.bytes, sets: textures.stats.sets, missingSets: textures.stats.missing, variants: cache.size }; },
   };
 }

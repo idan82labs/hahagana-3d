@@ -77,7 +77,7 @@ export function northArrow(x, y, r) {
 export function floorPlan(plan, opts) {
   const { offices = [] } = opts, rooms = plan?.rooms || [], polys = offices.map(o => o.poly).filter(Boolean), slab = plan?.slab?.outer?.length ? plan.slab.outer : null, outline = plan?.outline?.length ? plan.outline : null;
   const [x0, , x1, y1] = bounds(slab, outline, ...polys), pad = 1.2, foot = 6.1, W = x1 - x0 + 2 * pad, H = y1 + pad + foot, vb = [x0 - pad, -(y1 + pad), W, H].map(f2);
-  const svg = s('svg.plan', { viewBox: vb.join(' '), role: 'group', 'aria-label': opts.title || '' }), nodes = new Map(), marks = new Map(), top = s('g.p-top'), furn = s('g.p-furn'), text = s('g.p-text');
+  const svg = s('svg.plan', { viewBox: vb.join(' '), role: 'group', 'aria-label': opts.title || '', style: { '--ar': f2(W / H) } }), nodes = new Map(), marks = new Map(), top = s('g.p-top'), furn = s('g.p-furn'), text = s('g.p-text');
   if (slab) svg.append(s('path.p-slab', { d: ring(slab) + (plan.slab.holes || []).map(ring).join(''), 'fill-rule': 'evenodd' })); if (outline) svg.append(s('path.p-floor', { d: ring(outline) }));
   for (const r of rooms) if (r.kind !== 'office' && r.poly) svg.append(s(`path.p-room.k-${r.kind}`, { d: ring(r.poly) }));
   const shop = s('g.p-offices'); svg.append(shop);
@@ -100,22 +100,26 @@ export function floorPlan(plan, opts) {
   const yr = 3.6, cx = (x0 + x1) / 2; svg.append(s('g.road', null, s('path.r-line', { d: `M${f2(x0)} ${yr - 1}H${f2(x1)}M${f2(x0)} ${yr + 1}H${f2(x1)}` }), s('path.r-bus', { d: `M${f2(x0 + .6)} ${yr}H${f2(x1 - .6)}` }), s('text.r-text', { x: f2(cx), y: yr, direction: rtl() ? 'rtl' : 'ltr' }, t('road'))), northArrow(x1 - 5.2, y1 - 4.2, 2.6));
 
   let mpp = .17; const names = offices.map(o => ({ o, at: o.poly ? spots(o.poly) : [] }));
-  const zones = rooms.filter(r => /lobby|retail|terrace|balcony|mamad/.test(r.kind) && r.poly).map(r => ({ r, at: spots(r.poly) }));
+  const zones = [], size = P => Math.abs(P.reduce((v, p, i) => { const q = P[(i + 1) % P.length]; return v + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2; // a lobby consists of many small rooms: its largest one is named, once per core
+  for (const r of rooms.filter(r => /lobby|retail|terrace|balcony|mamad/.test(r.kind) && r.poly).sort((a, b) => size(b.poly) - size(a.poly))) { const c = heart(r.poly); if (r.kind !== 'lobby' || !zones.some(z => z.r.kind === 'lobby' && Math.hypot(z.at[0][0] - c[0], z.at[0][1] - c[1]) < 22)) zones.push({ r, at: spots(r.poly) }); }
+  const posts = (plan?.solids || []).map(q => (q.poly ? bounds(q.poly) : q.c ? [q.c[0] - q.r, q.c[1] - q.r, q.c[0] + q.r, q.c[1] + q.r] : null)).filter(Boolean); // columns: no text on top of them
+  const place = (at, P, w, h) => { const l = at.filter(p => fits(P, p[0], p[1], w, h)); return l.find(p => !clash(posts, p[0], p[1], w, h)) || l[0]; };
   function labels() {
-    text.replaceChildren(); const L = px => px * mpp, big = mpp < .1; svg.classList.toggle('big', big);
+    text.replaceChildren(); const L = px => px * mpp, big = mpp < .1, unit = big && names.every(({ o, at }) => !o.area || at.some(p => fits(o.poly, p[0], p[1], L(plate(o, true) + 8), L(29)))); svg.classList.toggle('big', big); // "m²" on every plate or on none
     for (const { o, at } of names) {
-      if (!at.length) continue; const a = num(o.area), st = opts.state?.(o.id) || {}; if (big) { const g = tag(o, a, at, st); text.append(g); marks.set(o.id, g); continue; }
-      const sz = [12.5, 11], find = (w, h) => at.find(p => fits(o.poly, p[0], p[1], L(w), L(h))), two = o.area ? find(Math.max(a.length * sz[1] * .6, String(o.no).length * sz[0] * .6) + 5, sz[0] + sz[1] + 4) : null, p = two || at[0], g = s('g.lb', { 'data-id': o.id, class: `t${st.tint ?? offices.indexOf(o) % 3}`, transform: `translate(${f2(p[0])} ${f2(-p[1])})` });
+      if (!at.length) continue; const st = opts.state?.(o.id) || {}; if (big) { const g = tag(o, at, st, unit); text.append(g); marks.set(o.id, g); continue; }
+      const a = num(o.area), sz = [12.5, 11], find = (w, h) => place(at, o.poly, L(w), L(h)), wn = String(o.no).length * sz[0] * .6, two = o.area ? find(Math.max(a.length * sz[1] * .6, wn) + 5, sz[0] + sz[1] + 4) : null, p = two || find(wn + 3, sz[0]) || at[0], g = s('g.lb', { 'data-id': o.id, class: `t${st.tint ?? offices.indexOf(o) % 3}`, transform: `translate(${f2(p[0])} ${f2(-p[1])})` });
       g.append(s('text.lb-no', { y: f2(L(two ? -sz[1] * .54 : 0)), style: { '--px': sz[0] } }, o.no)); if (two) g.append(s('text.lb-area', { y: f2(L(sz[0] * .6)), style: { '--px': sz[1] }, direction: 'ltr' }, a));
       if (st.mod) g.append(s('circle.lb-mod', { cx: f2(L(sz[0] * .62 * String(o.no).length * .62 + 6)), cy: f2(L(two ? -sz[1] * .52 - 3.5 : -3.5)), r: f2(L(2.4)) })); text.append(g); marks.set(o.id, g);
     }
-    for (const { r, at } of zones) { const k = t(`room.${r.kind}`), name = k.startsWith('room.') ? r.name_he || '' : k, w = L(name.length * 6.2 + 8); const p = at.find(p => fits(r.poly, p[0], p[1], w, L(15))), q = !p && big && at.find(p => fits(r.poly, p[0], p[1], L(15), w)); if (p) text.append(s('text.lb-room', { x: f2(p[0]), y: f2(-p[1]), direction: rtl() ? 'rtl' : 'ltr' }, name)); else if (q) text.append(s('text.lb-room', { transform: `translate(${f2(q[0])} ${f2(-q[1])}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, name)); }
+    for (const { r, at } of zones) { const k = t(`room.${r.kind}`), name = k.startsWith('room.') ? r.name_he || '' : k, w = L(name.length * 6.2 + 8); const p = place(at, r.poly, w, L(15)), q = !p && big && place(at, r.poly, L(15), w); if (p) text.append(s('text.lb-room', { x: f2(p[0]), y: f2(-p[1]), direction: rtl() ? 'rtl' : 'ltr' }, name)); else if (q) text.append(s('text.lb-room', { transform: `translate(${f2(q[0])} ${f2(-q[1])}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, name)); }
     if (big) text.append(s('text.lb-room.side', { transform: `translate(${f2(x0 - L(11))} ${f2(-13.5)}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, t('lobbyEntrance')));
   }
   /** enlarged plan: a room tag – number box and area on a plate – where it hides the least furniture */
-  function tag(o, a, at, st) {
-    const L = px => px * mpp, no = String(o.no), wn = 11 + no.length * 8.4, unit = `${a} ${t('m2')}`, B = blocks(opts.items?.(o.id), opts.sizes), hh = 21, best = w => { let b = null, bc = 1e9; at.forEach(([x, y], i) => { if (!fits(o.poly, x, y, L(w + 8), L(hh + 8))) return; const c = clash(B, x, y, L(w + 4), L(hh + 4)) + i * .002; if (c < bc) { bc = c; b = [x, y]; } }); return b; };
-    let txt = unit, wa = o.area ? 13 + unit.length * 6.5 : 0, p = best(wn + wa); if (!p && wa) { txt = a; wa = 12 + a.length * 7; p = best(wn + wa); } if (!p) { wa = 0; p = best(wn) || at[0]; } const W2 = (wn + wa) / 2, r = rtl(), n0 = r ? W2 - wn : -W2, a0 = r ? -W2 : -W2 + wn, box = (x, w, cls) => s(`rect.${cls}`, { x: f2(L(x)), y: f2(L(-hh / 2)), width: f2(L(w)), height: f2(L(hh)) });
+  const wide = o => 11 + String(o.no).length * 8.4, areaText = (o, unit) => (unit ? `${num(o.area)} ${t('m2')}` : num(o.area)), areaWide = (o, unit) => (o.area ? 12.5 + areaText(o, unit).length * (unit ? 6.5 : 7) : 0), plate = (o, unit) => wide(o) + areaWide(o, unit);
+  function tag(o, at, st, unit) {
+    const L = px => px * mpp, no = String(o.no), wn = wide(o), txt = o.area ? areaText(o, unit) : '', B = [...posts, ...blocks(opts.items?.(o.id), opts.sizes)], hh = 21, best = (w, m = 8) => { let b = null, bc = 1e9; at.forEach(([x, y], i) => { if (!fits(o.poly, x, y, L(w + m), L(hh + m))) return; const c = clash(B, x, y, L(w + 4), L(hh + 4)) + i * .002; if (c < bc) { bc = c; b = [x, y]; } }); return b; };
+    let wa = areaWide(o, unit), p = best(wn + wa) || best(wn + wa, 1); if (!p) { wa = 0; p = best(wn) || at[0]; } const W2 = (wn + wa) / 2, r = rtl(), n0 = r ? W2 - wn : -W2, a0 = r ? -W2 : -W2 + wn, box = (x, w, cls) => s(`rect.${cls}`, { x: f2(L(x)), y: f2(L(-hh / 2)), width: f2(L(w)), height: f2(L(hh)) });
     return s('g.lb', { 'data-id': o.id, transform: `translate(${f2(p[0])} ${f2(-p[1])})` }, wa && box(a0, wa, 'tg-a'), box(n0, wn, 'tg-n'), s('text.lb-no', { x: f2(L(n0 + wn / 2)), y: f2(L(.8)), style: { '--px': 13.5 } }, no), wa && s('text.lb-area', { x: f2(L(a0 + wa / 2)), y: f2(L(.8)), style: { '--px': 12.5 }, direction: r ? 'rtl' : 'ltr' }, txt), st.mod && s('circle.lb-mod', { cx: f2(L(r ? -W2 : W2)), cy: f2(L(-hh / 2)), r: f2(L(4)) }));
   }
   function furnish() { furn.replaceChildren(); if (mpp >= .1) return; for (const o of offices) { const l = opts.items?.(o.id); if (l) furn.append(...wallPaths(l.walls, l.doors), ...furnLayer(furniture(l.items, opts.sizes))); } }

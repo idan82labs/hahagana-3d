@@ -15,12 +15,13 @@ function ground(levels) {
   return Object.entries(bags).map(([material, l]) => ({ material, position: new Float32Array(l.p), index: new Uint32Array(l.i), uv: new Float32Array(l.uv) }));
 }
 
-/** real: trees come from the instancer (the ones made for the roof garden, scaled) instead of a few cards */
-export async function addWorld(ctx, { radius = 230, trees = 1, real = true } = {}) {
+/** real: trees come from the instancer (the ones made for the roof garden, scaled) instead of a few cards; site: the ground of the shipped site files instead of the simple one */
+export async function addWorld(ctx, { radius = 230, trees = 1, real = true, site = false } = {}) {
   const { assets, materials, scene } = ctx, [objects, levels] = await Promise.all(['objects', 'levels'].map(n => assets.json(`data/site/${n}.json`))), z = heights(levels), w = city({ objects: real ? { ...objects, trees: [] } : objects, levels, radius, trees }), add = r => { scene.add(r.object); r.object.updateMatrixWorld(true); return r; };
   const names = new Map(Object.keys(ctx.matDefs).map(k => [k, 1])), have = l => l.map(p => ({ ...p, material: names.has(p.material) ? p.material : p.material === 'lawn' ? ['grass_lawn', 'soil', 'gravel_grey'].find(k => names.has(k)) || 'paint_accent' : p.material === 'asphalt' ? [...names.keys()].find(k => /asphalt/.test(k)) : p.material === 'paver_grey' ? [...names.keys()].find(k => /paver/.test(k)) : [...names.keys()].find(k => /road_paint/.test(k)) || 'stucco_white' }));
   const groups = new Map(); for (const p of w.fixed) { const k = p.name.split('/')[0]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
-  for (const [k, l] of groups) add(materials.prepare(root(node(`site/${k}`, l, { rt: 'self' })))); add(materials.prepare(root(node('ground/all', have(ground(levels))))));
+  for (const [k, l] of groups) add(materials.prepare(root(node(`site/${k}`, l, { rt: 'self' })))); 
+  const files = site ? (await Promise.all(['site_ground', 'site_plaza'].map(f => assets.glb(`assets/geo/${f}.glb`).catch(() => null)))).filter(Boolean) : []; for (const f of files) add(materials.prepare(f.scene)); if (!files.length) add(materials.prepare(root(node('ground/all', have(ground(levels))))));
   if (real) { const kinds = ['std_a', 'std_b', 'bushy', 'pear'], sets = kinds.map(() => []); objects.trees.forEach((t, i) => { const [x, y] = t.p; if (Math.hypot(x - 35, y - 13) < radius) sets[i % 4].push([x, y, t.z ?? z(x, y), i * 77 % 360, Math.max(.4, t.h / 3.6), i % 8]); }); await Promise.all(kinds.map((k, i) => ctx.instancer.add({ asset: `assets/geo/bld_roof_tree_${k}.glb`, items: sets[i] }).ready)); }
   const lamps = objects.street.filter(s => /^lamp/.test(s.asset)).map(s => ({ x: s.p[0], y: (s.z ?? 0) + (s.h || 8), z: -s.p[1], ground: s.z ?? 0, cd: 3.2 })); materials.addStreetLamps(lamps);
   const cars = w.cars.map(([x, y, z, r]) => { const c = root(node('site/car', w.car.map(p => ({ ...p, position: p.position.slice(), index: p.index.slice(), uv: p.uv.slice(), color: p.color.slice() })), {})); const res = add(materials.prepare(c)); res.object.position.set(x, z, -y); res.object.rotation.y = r * Math.PI / 180; res.object.updateMatrixWorld(true); return { res, at: [x, z, -y, r] }; });

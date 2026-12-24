@@ -6,6 +6,9 @@ parasol_ring   navy and white rings, octagonal, d 2.9 (N corner)            para
 lantern        post with a four-sided lantern head, h 3.8 (Bar-Yehuda)      spot          low garden light with an opal dome
 uplight        ground light flush with soil or paving                       box           wooden flower box .66 x .45 x .36
 table_round    round wooden top d 1.0 on one column (p13)                    chair_wood    wooden chair with a curved back (p13)
+bench          hardwood slats on steel, 1.8 m                                block         concrete seat 2.6 m (rear lawn, p10)
+set_a, set_b   cups, menu card, sugar bowl for a café table
+bin            litter bin                                                    hoop          stainless bike stand
 pot_tall       dark cylinder d .36, h .9                                     pot_tree      dark pot with a stem and a ring of tiny lamps for a clipped crown
 """
 import sys
@@ -26,6 +29,12 @@ def lathe(p, mat, prof, seg, c=(0, 0), color=None, smooth_deg=40):
             if P[i][0] > 1e-6: I.append([j, j + 1, k + j + 1])
             if P[i + 1][0] > 1e-6: I.append([j, k + j + 1, k + j])
         p.tris(mat, np.concatenate(V), np.concatenate(U), I, np.concatenate(N), color)
+
+
+def plank(p, c, size, mat, rot=0.0, bevel=0.0, faces="xXyYzZ", key=0):
+    """box of wood, the grain runs along its first dimension; key shifts the pattern"""
+    n = len(p.b[mat]["uv"]); p.box(c, size, mat, rot=rot, bevel=bevel, faces=faces); B = p.b[mat]["uv"]; a, b = rnd("grain", key), rnd("niarg", key)
+    for i in range(n, len(B)): B[i] = np.c_[B[i][:, 1] + a, B[i][:, 0] + b]
 
 
 # ------------------------------------------------------------------ parasols
@@ -120,7 +129,7 @@ def box_(K):
         p = K.part(f"LOD{lod}"); n = 4; hb = (H - .03) / n; bv = .004 if lod == 0 else 0
         for i in range(n if lod < 2 else 1):
             z, h = (.03 + i * hb, hb - .006) if lod < 2 else (.03, H - .03); c = lerp(.86, 1.06, rnd("bx", i)); p.color = (c, c, c, 1)
-            for s in (-1, 1): p.box((0, s * (D / 2 - t / 2), z), (W, t, h), m, bevel=bv); p.box((s * (W / 2 - t / 2), 0, z), (D - 2 * t, t, h), m, rot=90, bevel=bv)
+            for s in (-1, 1): plank(p, (0, s * (D / 2 - t / 2), z), (W, t, h), m, bevel=bv, key=(i, s)); plank(p, (s * (W / 2 - t / 2), 0, z), (D - 2 * t, t, h), m, rot=90, bevel=bv, key=(i, s, 9))
         p.color = None
         if lod < 2:
             for sx in (-1, 1):
@@ -177,7 +186,7 @@ def chair_wood(K):
         n = (10, 5, 2)[lod]; at = lambda q, z, o: ((.215 * q), -.225 - (z - .60) * .20 - .055 * (1 - q * q) + o, z)                                     # back rest: band bent in plan, leaning back
         for z0, z1 in ((.655, .815),) if lod else ((.655, .815), (.555, .595)):
             for i in range(n):
-                q0, q1 = -1 + 2 * i / n, -1 + 2 * (i + 1) / n; F, B_ = [at(q, z, .007) for q, z in ((q0, z0), (q1, z0), (q1, z1), (q0, z1))], [at(q, z, -.007) for q, z in ((q0, z0), (q1, z0), (q1, z1), (q0, z1))]; uv = [(q0 * .22, z0), (q1 * .22, z0), (q1 * .22, z1), (q0 * .22, z1)]
+                q0, q1 = -1 + 2 * i / n, -1 + 2 * (i + 1) / n; F, B_ = [at(q, z, .007) for q, z in ((q0, z0), (q1, z0), (q1, z1), (q0, z1))], [at(q, z, -.007) for q, z in ((q0, z0), (q1, z0), (q1, z1), (q0, z1))]; uv = [(z0, q0 * .22), (z0, q1 * .22), (z1, q1 * .22), (z1, q0 * .22)]
                 nm = lambda q, s: tuple(np.array([.11 * q / .215, 1, .20]) * s / np.linalg.norm([.11 * q / .215, 1, .20])); T = lambda P, idx, nn, u: p.tris(m, P, u, idx, nn)
                 T(F, [[0, 2, 1], [0, 3, 2]], [nm(-q0, 1), nm(-q1, 1), nm(-q1, 1), nm(-q0, 1)], uv); T(B_, [[0, 1, 2], [0, 2, 3]], [nm(-q0, -1), nm(-q1, -1), nm(-q1, -1), nm(-q0, -1)], uv)
                 if lod < 2: T([F[3], F[2], B_[2], B_[3]], [[0, 2, 1], [0, 3, 2]], np.tile((0, 0, 1.0), (4, 1)), uv); T([F[0], F[1], B_[1], B_[0]], [[0, 1, 2], [0, 2, 3]], np.tile((0, 0, -1.0), (4, 1)), uv)
@@ -185,7 +194,69 @@ def chair_wood(K):
                 for q, sg in ((-1, -1), (1, 1)): P = [at(q, z0, .007), at(q, z1, .007), at(q, z1, -.007), at(q, z0, -.007)]; p.tris(m, P, [(0, 0), (0, .1), (.014, .1), (.014, 0)], [[0, 1, 2], [0, 2, 3]] if sg > 0 else [[0, 2, 1], [0, 3, 2]], np.tile((float(sg), 0, 0), (4, 1)))
 
 
-ASSETS = dict(parasol_ring=parasol_ring, parasol_dark=parasol_dark, lantern=lantern, spot=spot, uplight=uplight, box=box_, pot_tall=pot_tall, pot_tree=pot_tree, table_round=table_round, chair_wood=chair_wood)
+# ------------------------------------------------------------------ what stands on the tables (origin = table top)
+def cup(p, x, y, s, full=.8, a=0.0):
+    """espresso cup on a saucer, handle towards a"""
+    c = (x, y); lathe(p, "ceramic_white", [(.030, 0), (.040, .002), (.066, .011), (.067, .0125), (.042, .006), (0, .005)], s, c=c); lathe(p, "ceramic_white", [(.020, .006), (.026, .010), (.036, .034), (.039, .058), (.0365, .058), (.034, .036)], s, c=c)
+    z = .010 + .046 * full; r = float(np.interp(z, [.036, .058], [.034, .0365])); V = [(x + r * math.cos(2 * math.pi * i / s), y + r * math.sin(2 * math.pi * i / s), max(z, .037)) for i in range(s)]; p.tris("coffee", V, [(0, 0)] * s, [[0, i, i + 1] for i in range(1, s - 1)], np.tile((0, 0, 1.0), (s, 1)))
+    if s > 10: d = np.array([math.cos(a), math.sin(a)]); p.tube([(x + d[0] * r_, y + d[1] * r_, z_) for r_, z_ in ((.035, .046), (.052, .044), (.054, .030), (.032, .022))], .0035, "ceramic_white", seg=5, caps=False)
+
+
+def set_table(K, cups, card, jar):
+    for lod, s in enumerate((18, 8)):
+        p = K.part(f"LOD{lod}")
+        for x, y, full, a in cups: cup(p, x, y, s, full, a)
+        for x, y, r in card: n = (-math.sin(r), math.cos(r)); t = (math.cos(r), math.sin(r)); w, h, d = .052, .145, .030; A = [(x + t[0] * i * w + n[0] * j * d, y + t[1] * i * w + n[1] * j * d) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; T = [(x - t[0] * w, y - t[1] * w), (x + t[0] * w, y + t[1] * w)]; p.quad("paper", (*A[0], 0), (*A[1], 0), (*T[1], h), (*T[0], h)); p.quad("paper", (*A[2], 0), (*A[3], 0), (*T[0], h), (*T[1], h)); p.quad("screen_ui_ink", *[tuple(np.array(v) + (-n[0] * .0012, -n[1] * .0012, .0004)) for v in ((*lerp(np.array(A[0]), np.array(T[0]), .30), h * .30), (*lerp(np.array(A[1]), np.array(T[1]), .30), h * .30), (*lerp(np.array(A[1]), np.array(T[1]), .78), h * .78), (*lerp(np.array(A[0]), np.array(T[0]), .78), h * .78))])
+        for x, y in jar: lathe(p, "ceramic_matte", [(.030, 0), (.036, .006), (.040, .050), (.033, .062), (.036, .066), (.036, .070), (0, .072)], s, c=(x, y))
+    p = K.part("LOD2")
+    for x, y, _, _ in cups: p.box((x, y, 0), (.075, .075, .05), "ceramic_white", faces="xXyYZ")
+    for x, y, r in card: p.box((x, y, 0), (.10, .03, .14), "paper", rot=math.degrees(r), faces="xXyY")
+
+
+def set_a(K): set_table(K, [(-.17, .11, .85, .6), (.19, -.10, .55, 3.9)], [], [(.02, .06)])
+def set_b(K): set_table(K, [(.15, .13, .8, 1.2)], [(-.06, .02, .5)], [(-.16, .10)])
+
+
+# ------------------------------------------------------------------ benches, bin, bike stand
+def bench(K):
+    """seat of five hardwood slats on two flat-bar frames, 1.80 x .44 x .455"""
+    for lod in range(3):
+        p = K.part(f"LOD{lod}"); n = 5 if lod < 2 else 1; w = (.44 - .012 * (n - 1)) / n
+        for i in range(n): y = -.22 + w / 2 + i * (w + .012); c = lerp(.88, 1.06, rnd("bench", i)); p.color = (c, c, c, 1); plank(p, (0, y, .415), (1.80, w, .040), "wood_ipe", bevel=.004 if lod == 0 else 0, key=i)
+        p.color = None
+        for sx in (-.66, .66):
+            for y in (-.19, .19): p.box((sx, y, 0), (.012, .055, .403), "steel_painted_dark", faces="xXyY")
+            p.box((sx, 0, .403), (.050, .42, .012), "steel_painted_dark")
+            if lod < 2: p.box((sx, 0, 0), (.09, .42, .008), "steel_painted_dark", faces="xXyYZ")
+
+
+def block(K):
+    """solid concrete seat 2.60 x .52 x .45 with a shadow gap"""
+    for lod in range(3): p = K.part(f"LOD{lod}"); p.box((0, 0, -.12), (2.50, .42, .18), "concrete_fair", faces="xXyY"); p.box((0, 0, .06), (2.60, .52, .39), "concrete_fair", bevel=(.012, .008, 0)[lod])
+
+
+def bin_(K):
+    """litter bin .42 x .42 x .98: dark sheet steel, slot on two sides, stainless lid"""
+    for lod in range(3):
+        p = K.part(f"LOD{lod}"); b = .008 if lod == 0 else 0; d = "steel_painted_dark"; p.box((0, 0, 0), (.36, .36, .05), "metal_black", faces="xXyY"); p.box((0, 0, .05), (.42, .42, .68), d, bevel=b)
+        if lod < 2:
+            for sx in (-1, 1):
+                for sy in (-1, 1): p.box((sx * .19, sy * .19, .73), (.04, .04, .18), d, faces="xXyY")
+            p.box((0, 0, .731), (.34, .34, .012), "metal_black", faces="Z")
+        else: p.box((0, 0, .73), (.40, .40, .18), "metal_black", faces="xXyY")
+        p.box((0, 0, .91), (.44, .44, .035), "steel_brushed", bevel=b)
+
+
+def hoop(K):
+    """stainless bike stand, .75 wide, .80 high, along x"""
+    for lod, (g, k) in enumerate(((12, 7), (7, 4), (4, 1))):
+        p = K.part(f"LOD{lod}"); r = .16; w, h = .375 - .024, .80 - .024; P = [(-w, 0, 0), (-w, 0, h - r)] + [(-w + r - r * math.cos(a), 0, h - r + r * math.sin(a)) for a in np.linspace(0, math.pi / 2, k + 1)[1:]] + [(w - r + r * math.sin(a), 0, h - r + r * math.cos(a)) for a in np.linspace(0, math.pi / 2, k + 1)] + [(w, 0, 0)]
+        p.tube(P, .024, "handrail_steel", seg=g, caps=False)
+        if lod < 2:
+            for x in (-w, w): lathe(p, "handrail_steel", [(.055, 0), (.055, .005), (.025, .007)], 14 if lod == 0 else 8, c=(x, 0))
+
+
+ASSETS = dict(parasol_ring=parasol_ring, parasol_dark=parasol_dark, lantern=lantern, spot=spot, uplight=uplight, box=box_, pot_tall=pot_tall, pot_tree=pot_tree, table_round=table_round, chair_wood=chair_wood, bench=bench, block=block, bin=bin_, hoop=hoop, set_a=set_a, set_b=set_b)
 
 if __name__ == "__main__":
     for n, f in ASSETS.items():

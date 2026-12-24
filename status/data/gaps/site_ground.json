@@ -1,8 +1,8 @@
 [
  {
   "item": "Position of the building on the site",
-  "what_is_missing": "The contract origin (53.75, 18.0) was read before the survey. The concrete cores on the 2026 ortho photo stand 2.8 m away from it: (+1.6, +2.3) m in frame B; the photogrammetry team found the same independently (data/photogrammetry.json, registration: origin 56.58, 17.59)",
-  "what_we_assumed": "ground.json and levels.json follow origin_local_EN of data/frames.json. After changing it, run survey_ground.py and survey_ground_levels.py: the site moves by (-1.68, -2.32) and the plaza is rebuilt from the measured design, fitted to the surveyed plot edge",
+  "what_is_missing": "No survey plan and no coordinates in the brochure or on the website",
+  "what_we_assumed": "Position and direction measured on the 2026 ortho photo: the concrete cores and columns under construction fit the floor plans; accuracy about 0.1-0.2 m",
   "confidence": 0.95
  },
  {

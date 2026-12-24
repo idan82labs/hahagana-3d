@@ -1,6 +1,6 @@
 {
 "_doc": "Finishes of the ground floor (lobby, lifts, shops), written by pipeline/building/l00_materials.py",
-"bld_brick_tile": {"set": "bld_brick_tile", "tile": 1.2, "color": "#ffffff", "rough": 0.279, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0.15, "coatRough": 0.12, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [0.822, 0.743, 0.605]},
+"bld_brick_tile": {"set": "bld_brick_tile", "tile": 1.2, "color": "#ffffff", "rough": 0.279, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0.15, "coatRough": 0.12, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [0.811, 0.733, 0.596]},
 "bld_zellige_olive": {"set": "bld_zellige", "tile": 1.2, "color": "#6f7d4f", "rough": 0.229, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.55, "coat": 0.3, "coatRough": 0.1, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [0.1102, 0.1421, 0.0542]},
 "bld_zellige_clay": {"set": "bld_zellige", "tile": 1.2, "color": "#da8e6b", "rough": 0.229, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.55, "coat": 0.3, "coatRough": 0.1, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [0.4859, 0.1875, 0.1019]},
 "bld_zellige_white": {"set": "bld_zellige", "tile": 1.2, "color": "#fffff5", "rough": 0.229, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.55, "coat": 0.3, "coatRough": 0.1, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [0.693, 0.693, 0.6328]},

@@ -30,12 +30,17 @@ pub struct Options {
     pub clamp: f32,
     /// rough surfaces for paths that already scattered diffusely: removes most caustic noise
     pub regularize: bool,
-    /// Sunlight mirrored by façade glass onto diffuse surfaces, found by explicit connection (`Scene::mirrors`)
+    /// Sunlight mirrored by façade glass onto diffuse surfaces, found by explicit connection (`Scene::mirrors`). With `true` and no mirrors in the scene such
+    /// light is left out.
     pub sun_caustics: bool,
+    /// Surfaces that send all their shadow rays (`full_nee`) look at every sun of the environment instead of one of them
+    pub each_sun: bool,
+    /// `World::irradiance` looks for the sun from the receiver itself (off for maps that only hold bounced sunlight)
+    pub direct_sun: bool,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { max_bounces: 8, rr_start: 3, split_glass: 3, full_nee: 1, clamp: 0.0, regularize: true, sun_caustics: true }
+        Options { max_bounces: 8, rr_start: 3, split_glass: 3, full_nee: 1, clamp: 0.0, regularize: true, sun_caustics: true, each_sun: false, direct_sun: true }
     }
 }
 
@@ -64,6 +69,28 @@ pub struct FirstHit {
 }
 /// Guide value of lamps, above any reflectance: the denoiser then never mixes a lamp with the white ceiling around it
 pub const LAMP: Vec3 = Vec3::splat(4.0);
+/// A surface that scatters light, before light sampling there
+#[derive(Clone, Copy)]
+pub struct Contact<'a> {
+    pub surface: &'a Surface,
+    /// arriving on the outside
+    pub front: bool,
+    /// radiance leaving towards the path x `weight` = contribution to the result
+    pub weight: Vec3,
+    /// share of evenly distributed light that is reflected towards the path
+    pub albedo: Vec3,
+    /// scatterings between this surface and the camera or receiver, this one included: light straight from its source gets this number
+    pub bounces: u32,
+}
+/// What a visitor has added itself, so that the path tracer must leave it out
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Known {
+    Nothing,
+    /// light straight from the sun(s), mirrored sunlight included
+    Sun,
+    /// all light: the path ends here
+    Everything,
+}
 /// Receives what a path finds
 pub trait Visitor {
     /// `value` = radiance x path throughput (x weights). `bounces` = how often the light was scattered or mirrored between its source and the camera (or the
@@ -71,6 +98,11 @@ pub trait Visitor {
     fn light(&mut self, src: Source, bounces: u32, value: Vec3);
     #[inline(always)]
     fn first(&mut self, _: &FirstHit) {}
+    /// Lets the light baker add what it already knows about a surface
+    #[inline(always)]
+    fn surface(&mut self, _: &Contact) -> Known {
+        Known::Nothing
+    }
 }
 /// Sums everything up
 #[derive(Clone, Copy, Debug, Default)]
@@ -103,6 +135,10 @@ impl<V: Visitor> Visitor for Receiver<'_, V> {
     #[inline(always)]
     fn light(&mut self, src: Source, bounces: u32, value: Vec3) {
         self.0.light(src, bounces - 1, value * PI);
+    }
+    #[inline(always)]
+    fn surface(&mut self, c: &Contact) -> Known {
+        self.0.surface(&Contact { weight: c.weight * PI, bounces: c.bounces - 1, ..*c })
     }
 }
 
@@ -166,7 +202,7 @@ impl World<'_> {
         let v = &mut Receiver(v);
         let b = Bsdf::lambert(Vec3::ONE, n, n, n);
         let path = Path { ray: Ray::new(p, n), beta: Vec3::ONE, pdf: 0.0, from: p, from_n: n, dist: 0.0, bounces: 0, specular: true, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0 };
-        self.next_event(&b, p, p, err, &path, s, o, v);
+        self.next_event(&b, p, p, err, &path, o.direct_sun, s, o, v);
         let Some((d, w, pdf)) = b.sample(s.next_2d(), 0.5) else { return };
         self.walk(Path { ray: Ray::new(offset_origin(p, n, err), d), beta: w, pdf, bounces: 1, specular: false, ..path }, s, o, v);
     }
@@ -377,8 +413,12 @@ impl World<'_> {
         if p.bounces > o.max_bounces {
             return false; // the previous surface was the last one; this ray only looked for the light sources behind it
         }
+        let known = v.surface(&Contact { surface: sf, front, weight: p.beta, albedo: (b.diffuse_albedo() + b.specular_albedo()).min(Vec3::ONE), bounces: p.bounces + 1 });
+        if known == Known::Everything {
+            return false;
+        }
         let shadow_p = if front { sf.shadow_p } else { sf.p };
-        self.next_event(&b, sf.p, shadow_p, sf.err, p, s, o, v);
+        self.next_event(&b, sf.p, shadow_p, sf.err, p, known == Known::Nothing, s, o, v);
         let (u, uc) = (s.next_2d(), s.next_1d());
         let Some((d, w, pdf)) = b.sample(u, uc) else { return false };
         p.beta *= w;
@@ -407,7 +447,7 @@ impl World<'_> {
     /// Light sampling at a vertex: one candidate per strategy, then shadow rays
     #[inline]
     #[allow(clippy::too_many_arguments)]
-    fn next_event(&self, b: &Bsdf, p: Vec3, shadow_p: Vec3, err: f32, path: &Path, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
+    fn next_event(&self, b: &Bsdf, p: Vec3, shadow_p: Vec3, err: f32, path: &Path, sunlight: bool, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
         const NONE: Candidate = Candidate { src: Source::Sun(0), dir: Vec3::ZERO, dist: 0.0, c: Vec3::ZERO, mirror: None };
         let n = if b.is_translucent() { Vec3::ZERO } else { b.normal() };
         let ng = b.geometric_normal();
@@ -415,47 +455,55 @@ impl World<'_> {
         let mut cand = [NONE; 4];
         // --- sun(s)
         let suns = &self.env.suns;
-        if !suns.is_empty() {
+        if sunlight && !suns.is_empty() {
             let u = s.next_2d();
             let k = suns.len();
-            let (i, pick) = if k == 1 { (0, 1.0) } else { ((((s.next_1d() * k as f32) as usize).min(k - 1)), k as f32) };
-            let sun = &suns[i];
-            if sun.dir.dot(ng) > -0.01 || b.is_translucent() {
-                let d = sun.sample(u);
-                let (f, pb) = b.eval(d);
-                if f != Vec3::ZERO {
-                    cand[0] = Candidate { src: Source::Sun(i as u32), dir: d, dist: f32::INFINITY, c: f * sun.radiance * (mis(sun.pdf(), pb) * sun.solid_angle() * pick), mirror: None };
+            let each = o.each_sun && all;
+            let (picks, pick) = if k == 1 || each { (0..k, 1.0) } else { let i = ((s.next_1d() * k as f32) as usize).min(k - 1); (i..i + 1, k as f32) };
+            for i in picks {
+                let sun = &suns[i];
+                if sun.dir.dot(ng) > -0.01 || b.is_translucent() {
+                    let d = sun.sample(u);
+                    let (f, pb) = b.eval(d);
+                    if f != Vec3::ZERO {
+                        let x = Candidate { src: Source::Sun(i as u32), dir: d, dist: f32::INFINITY, c: f * sun.radiance * (mis(sun.pdf(), pb) * sun.solid_angle() * pick), mirror: None };
+                        if each {
+                            self.shoot(&x, 1.0, p, shadow_p, ng, err, path, o, v);
+                        } else {
+                            cand[0] = x;
+                        }
+                    }
                 }
-            }
-            // Sunlight that arrives by one reflection at façade glass: the bright patches in front of a glass building and on the houses opposite. All
-            // panes of a façade share a normal, so the mirrored sun is a direction: look there, and if there is glass, whether it sees the sun.
-            // (`escape` leaves this light out for paths that find it by chance.)
-            let m = &self.scene.mirrors;
-            if o.sun_caustics && !m.is_empty() {
-                let j = if m.len() == 1 { 0 } else { ((s.next_1d() * m.len() as f32) as usize).min(m.len() - 1) };
-                for (j, f) in m.iter().enumerate().filter(|(q, _)| all || *q == j) {
-                    let ds = sun.sample(u);
-                    let c = ds.dot(f.normal);
-                    let d = -reflect(ds, f.normal); // where the receiver sees the mirrored sun
-                    if c < 0.01 || (d.dot(ng) <= 0.0 && !b.is_translucent()) {
-                        continue; // the sun is behind this façade, or the façade behind the receiver
-                    }
-                    let (e, _) = b.eval(d);
-                    if e == Vec3::ZERO {
-                        continue;
-                    }
-                    let w = sun.solid_angle() * pick * if all { 1.0 } else { m.len() as f32 };
-                    let x = Candidate { src: Source::Sun(i as u32), dir: d, dist: f32::INFINITY, c: e * sun.radiance * f.glass.rt(c, true).0 * w, mirror: Some((j as u32, ds)) };
-                    if all {
-                        self.shoot(&x, 1.0, p, shadow_p, ng, err, path, o, v);
-                    } else {
-                        cand[3] = x;
+                // Sunlight that arrives by one reflection at façade glass: the bright patches in front of a glass building and on the houses opposite. All
+                // panes of a façade share a normal, so the mirrored sun is a direction: look there, and if there is glass, whether it sees the sun.
+                // (`escape` leaves this light out for paths that find it by chance.)
+                let m = &self.scene.mirrors;
+                if o.sun_caustics && !m.is_empty() {
+                    let j = if m.len() == 1 { 0 } else { ((s.next_1d() * m.len() as f32) as usize).min(m.len() - 1) };
+                    for (j, f) in m.iter().enumerate().filter(|(q, _)| all || *q == j) {
+                        let ds = sun.sample(u);
+                        let c = ds.dot(f.normal);
+                        let d = -reflect(ds, f.normal); // where the receiver sees the mirrored sun
+                        if c < 0.01 || (d.dot(ng) <= 0.0 && !b.is_translucent()) {
+                            continue; // the sun is behind this façade, or the façade behind the receiver
+                        }
+                        let (e, _) = b.eval(d);
+                        if e == Vec3::ZERO {
+                            continue;
+                        }
+                        let w = sun.solid_angle() * pick * if all { 1.0 } else { m.len() as f32 };
+                        let x = Candidate { src: Source::Sun(i as u32), dir: d, dist: f32::INFINITY, c: e * sun.radiance * f.glass.rt(c, true).0 * w, mirror: Some((j as u32, ds)) };
+                        if all {
+                            self.shoot(&x, 1.0, p, shadow_p, ng, err, path, o, v);
+                        } else {
+                            cand[3] = x;
+                        }
                     }
                 }
             }
         }
         // --- sky
-        if self.env.mean > 0.0 {
+        if self.env.mean > 0.0 && self.env.sampled {
             let (d, pl) = self.env.sample(s.next_2d());
             let (f, pb) = b.eval(d);
             if f != Vec3::ZERO && pl > 0.0 {

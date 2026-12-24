@@ -4,7 +4,7 @@
     data/layouts/L05.json     the 18 offices exactly as drawn: partitions, doors, furniture, zones; "common" = shared shelter rooms
     data/gaps/plans_L05.json  what the page does not say
 
-    python3 L05.py [--audit]
+    python3 L05.py [--offices] [--audit]        --offices: only the last two files, the floor plan stays as it is
 
 data/plan/L05.json is self-contained (the shared shell of common.json is copied in): RUN THIS SCRIPT AGAIN when common.json changes.
 
@@ -12,11 +12,12 @@ How the numbers become geometry
   walls      centre line + thickness, flat ends, running through their doors
   contact    a side of a desk or cabinet that is drawn on a wall stands 5 mm in front of the modelled wall face
   desks      "wd" = drawn size (the assets stretch both ways)
-  cabinets   the assets stretch in width only.  Long runs are split into units near the natural width; the back stands at the wall and
-             the middle is never more than 5 cm away from the drawn middle.  "wd" = [width of the unit, drawn depth]
+  cabinets   the assets stretch in width only.  Long runs are split into units near the natural width, back at the wall.  Where the drawn depth is
+             more than 4 cm away from the depth of the model, the whole unit is scaled ("s", 0.75 ... 1.26); fronts then stand within 4.5 cm of the
+             drawn line.  "wd" = [width, depth] of the unit in the scene
   monitors   on every desk with the laptop symbol, in front of the chair, on the cable flap 4.5 cm behind the middle of the desk
   chairs     at the drawn place; where the model would touch a table leg, pedestal or front panel they stand at the nearest free place
-             (D.NUDGE, at most 5 cm, found by "L05_check.py --settle")"""
+             (D.NUDGE, at most 5 cm, the chair of the reception of office 13 18 cm; found by "L05_check.py --settle")"""
 import copy, json, math, sys
 from pathlib import Path
 
@@ -31,9 +32,9 @@ import L05_data as D  # noqa: E402
 
 DATA = pt.DATA
 CLEAR = .005                                                       # furniture - wall
-UNIT = {"T": ("cabinet_tall", 1.0, .225), "L": ("cabinet_low", 1.2, .225), "S": ("shelf_wall", 1.6, .175), "C": ("credenza", 1.6, .225)}     # id, natural width, middle - back
+UNIT = {"T": ("cabinet_tall", 1.0, .225, .249), "L": ("cabinet_low", 1.2, .225, .249), "S": ("shelf_wall", 1.6, .175, .238), "C": ("credenza", 1.6, .225, .225)}     # id, natural width, middle - back, front - middle
 TOP = {"desk_bench": .74, "desk_exec": .75}
-ROUND_OUT = .030                                                   # chairs of round tables: drawn top 1.39 m, asset 1.50 m
+ROUND_OUT = .045                                                   # chairs of round tables: drawn top 1.39 m, asset 1.50 m
 DIR = {"N": (0, 1), "W": (-1, 0), "S": (0, -1), "E": (1, 0)}
 OID = lambda no: f"L05-{int(no):02d}"
 
@@ -177,10 +178,10 @@ class Office:
                     s.pulled.append((s.no, [round(q, 3) for q in r], "WSEN"[k], round(d, 3)))
         return r
 
-    def put(s, id, p, rot, f=FR[None], **k):
+    def put(o, id, p, rot, f=FR[None], **k):                       # o = the office (s is a key of the item: scale)
         q = f.B(p)
-        s.items.append({"id": id, "p": [float(q[0]), float(q[1])], "rot": round((f.ang + rot) % 360, 2) % 360, **{a: b for a, b in k.items() if b is not None}})
-        return s.items[-1]
+        o.items.append({"id": id, "p": [float(q[0]), float(q[1])], "rot": round((f.ang + rot) % 360, 2) % 360, **{a: b for a, b in k.items() if b is not None}})
+        return o.items[-1]
 
     # rot in the frame of the object; along = size across the front, deep = size along the front direction
     def rect(s, o):
@@ -212,16 +213,18 @@ class Office:
         k = w / sum(UNIT[q][1] for q in o["kinds"])
         at = -w / 2
         for q in o["kinds"]:
-            id, nat, back = UNIT[q]
-            m = d / 2 - back if o.get("hidden") else max(back, d / 2 - .05) - d / 2      # middle of the unit in front of the drawn middle
-            s.put(id, c + u * (at + nat * k / 2) + n * (m + o.get("out", 0)), o["rot"], f, wd=[nat * k, d], note=o.get("note"))
+            id, nat, back, front = UNIT[q]
+            z = o.get("s") or (1. if abs(d - back - front) <= .04 else round(min(max(d / (back + front), .75), 1.26), 3))
+            back, front = back * z, front * z
+            m = d / 2 - front if o.get("hidden") else max(back - d / 2, d / 2 - .045 - front)      # middle of the unit in front of the drawn middle
+            s.put(id, c + u * (at + nat * k / 2) + n * m, o["rot"], f, s=None if z == 1 else z, wd=[nat * k, back + front], note=o.get("note"))
             at += nat * k
 
     def counter(s, o):
         f, r, c, (w, d) = s.rect(o)
         x = float(turn(-o["rot"], f.L(o["sink"]) - c)[0])           # sink along the counter, + = left hand of the user
         v = int(np.argmin([abs(x - (w / 2 - .6)), abs(x), abs(x + (w / 2 - .6))]))
-        s.put(("kitchen_counter", "kitchen_counter_c", "kitchen_counter_r")[v], c + turn(o["rot"], (0, max(.325, d / 2 - .05) - d / 2)), o["rot"], f, wd=[w, d], v=v, sink=o["sink"], note=o.get("note"))
+        s.put(("kitchen_counter", "kitchen_counter_c", "kitchen_counter_r")[v], c + turn(o["rot"], (0, max(.325, d / 2 - .05) - d / 2)), o["rot"], f, wd=[w, .65], v=v, sink=o["sink"], note=o.get("note"))
 
     def chair(s, id, x, y, rot):
         """at the drawn place, moved by the few centimetres of D.NUDGE that keep the model clear of table legs and pedestals"""
@@ -242,7 +245,7 @@ class Office:
             else:
                 f, r, c, wd = s.rect(o)
                 if k == "reception_desk":                          # 0.90 deep, drawn 0.6 - 0.7: the edge of the staff stays, the counter grows to the front
-                    k, c = k if wd[0] > 2.9 else "reception_desk_s", c + turn(o["rot"], (0, .45 - wd[1] / 2 - o["back"]))
+                    k, c, wd = k if wd[0] > 2.9 else "reception_desk_s", c + turn(o["rot"], (0, .45 - wd[1] / 2 - o["back"])), (wd[0], .90)
                 elif k == "table_meeting" and wd[0] < 2.3:
                     k = "table_meeting_s"
                 s.put(k, c, o["rot"], f, wd=wd)
@@ -271,6 +274,8 @@ def zones(P, no, W):
         q = pt.net_poly(P, seed, D.ZONE_CUTS.get(no, ()), extra_walls=W)
         if q is None:
             raise ValueError(f"office {no}: zone seed {seed} lies in a wall")
+        if not Polygon(q["poly"]).is_valid:
+            raise ValueError(f"office {no}: outline of zone {kind} {seed} touches itself")
         out.append({"kind": kind, "poly": q["poly"]})
     return out
 
@@ -290,8 +295,11 @@ def layouts(P):
 
 
 def main():
-    P = plan()
-    write_plan(P)
+    if "--offices" in sys.argv:
+        P = json.loads((DATA / "plan/L05.json").read_text())
+    else:
+        P = plan()
+        write_plan(P)
     Y = layouts(P)
     pt.save_plan(DATA / "layouts/L05.json", Y)
     (DATA / "gaps/plans_L05.json").write_text(json.dumps(D.GAPS, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

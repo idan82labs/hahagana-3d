@@ -1,1 +1,116 @@
-[]
+[
+ {
+  "item": "Floor 3, heights of doors, partitions, cabinets",
+  "what_is_missing": "Page 19 is a plan without a single height",
+  "what_we_assumed": "Entrance and solid doors 2.12, glass doors 2.35, double doors 2.30, partitions to the ceiling, furniture as in the catalogue",
+  "confidence": 0.6
+ },
+ {
+  "item": "Floor 3, thin partitions (drawn 5 cm) and thick ones (10 cm)",
+  "what_is_missing": "The page has no legend for wall types",
+  "what_we_assumed": "Thin = glass partition with glass doors, thick = plasterboard with solid doors. Thin pieces that carry a kitchen or a cupboard (office 7) or are stubs at a column (office 6) are solid",
+  "confidence": 0.75
+ },
+ {
+  "item": "Double doors L03-d-A and L03-d-6",
+  "what_is_missing": "Drawn with unequal leaves, 0.68 and 0.88 m; the catalogue door has equal leaves",
+  "what_we_assumed": "Both leaves entered as drawn (open_to, open_to2), opening 1.56 m",
+  "confidence": 0.8
+ },
+ {
+  "item": "Shelter of core B, south door (B-d-shelter-S)",
+  "what_is_missing": "common.json has its hinge on the east side, pages 18-21 draw it on the west side",
+  "what_we_assumed": "Hinge at x 49.715 as drawn; the shared file should follow",
+  "confidence": 0.9
+ },
+ {
+  "item": "Beams above two passages of core A",
+  "what_is_missing": "Dashed double lines (x 8.09-8.40, y 15.30-17.52 and x 15.15-17.33, y 10.50-10.75) without a height",
+  "what_we_assumed": "Lintels of the core walls, 0.30 and 0.25 m thick; described in notes.page_19, not modelled",
+  "confidence": 0.7
+ },
+ {
+  "item": "Private desks with chairs in the place of the drawers or the front panel of desk_exec (18 desks)",
+  "what_is_missing": "desk_exec has its drawers on the right hand of the user and a panel in front; 15 desks are drawn with the chair on that side, 3 (office 9) with the visitors deep under the top. There is no mirrored model",
+  "what_we_assumed": "desk_bench in the drawn size (as on floors 2 and 5); a mirrored desk_exec could replace the 15: offices 1 (2), 2, 3, 4, 6, 7, 8.1, 10 (4), 12, 14, 15",
+  "confidence": 0.7
+ },
+ {
+  "item": "Depth of cabinets, shelves and kitchen counters",
+  "what_is_missing": "Drawn 0.29-0.64 m deep, the models have one depth each (0.41, 0.47, 0.65 m) and stretch in width only",
+  "what_we_assumed": "The back stands at the wall as drawn, so the front is up to 14 cm further out or 15 cm further back than drawn; wd keeps the drawn depth",
+  "confidence": 0.8
+ },
+ {
+  "item": "Depth of reception desks",
+  "what_is_missing": "Drawn 0.58-0.73 m deep (office 10: 0.92), the model is 0.90 m",
+  "what_we_assumed": "Middle and length as drawn, so both edges stand 9-16 cm further out; wd keeps the drawn depth",
+  "confidence": 0.75
+ },
+ {
+  "item": "Reception desk of office 8.1",
+  "what_is_missing": "Drawn 1.84 x 0.60 m with two visitors' chairs 8 cm in front of it; the catalogue desk would stand in these chairs",
+  "what_we_assumed": "desk_exec in the drawn size, without a screen (no laptop symbol is drawn)",
+  "confidence": 0.6
+ },
+ {
+  "item": "Cabinets and shelves",
+  "what_is_missing": "Only outlines are drawn, no doors, heights or shelves",
+  "what_we_assumed": "Low cabinets behind desks, under windows and in front of glass; open wall shelves along closed walls; tall cabinets where a piece is about 0.6 m deep, stands in a niche or in a kitchen or store",
+  "confidence": 0.6
+ },
+ {
+  "item": "Niche cupboards (office 1 at x 24.87 y 32.66, office 7 at x 58.07 y 11.00)",
+  "what_is_missing": "Only the front line is drawn across the niche",
+  "what_we_assumed": "Tall cabinets with their front on that line",
+  "confidence": 0.65
+ },
+ {
+  "item": "Closed pieces between a desk row and a wall (office 1 y 34.17, office 6 x 54.32, office 7 x 62.08)",
+  "what_is_missing": "No symbol says what they are",
+  "what_we_assumed": "desk_return of the drawn size with its drawers towards the users",
+  "confidence": 0.6
+ },
+ {
+  "item": "Bars in office 1 (along the N windows) and office 8.1 (next to the sink)",
+  "what_is_missing": "0.40 and 0.58 m deep tops with two half-hidden chairs each, no height, no bar stool symbol",
+  "what_we_assumed": "Tables 0.74 m high with the same chairs as at the desks",
+  "confidence": 0.55
+ },
+ {
+  "item": "Kitchen of office 8 at column C-col-23",
+  "what_is_missing": "The worktop is drawn 0.85 m deep around the column",
+  "what_we_assumed": "Counter 0.65 m deep in front of the column, the rest behind it closed with low walls 0.90 m high (L03-08-bx1, bx2, \"assumed\")",
+  "confidence": 0.7
+ },
+ {
+  "item": "Kitchen counters, place of the sink",
+  "what_is_missing": "The catalogue has the sink left, in the middle or right only",
+  "what_we_assumed": "v = nearest variant, \"sink\" = exact centre of the drawn bowl; the long counter of office 11 (4.03 m) is one stretched piece",
+  "confidence": 0.75
+ },
+ {
+  "item": "Round tables",
+  "what_is_missing": "Drawn 1.38 m across with 6 chairs and 1.58 m with 8 chairs, the catalogue has 1.20 and 1.50 m",
+  "what_we_assumed": "table_round_150 for all seven (\"dia\" = drawn diameter), chairs 4.5 cm further out than drawn",
+  "confidence": 0.85
+ },
+ {
+  "item": "Furniture drawn through columns (C-col-01, 13, 16, 19, 22)",
+  "what_is_missing": "The furniture layer ignores the columns",
+  "what_we_assumed": "Drawn size and place are kept and the piece carries \"around\": id of the column, which stands up to 24 cm inside it",
+  "confidence": 0.8
+ },
+ {
+  "item": "Desks drawn into a wall or facade (office 5 x 61.03, office 6 x 62.06, office 9 x 39.94)",
+  "what_is_missing": "One corner of the drawn desk lies 6-8 cm behind the wall face",
+  "what_we_assumed": "The desk is that much shorter, all other edges as drawn",
+  "confidence": 0.9
+ },
+ {
+  "item": "Zones",
+  "what_is_missing": "The plan prints no use of the rooms inside an office",
+  "what_we_assumed": "Kind read from the furniture; limits between open areas (reception, lounge, kitchen, desks) are straight lines set by us",
+  "confidence": 0.6
+ }
+]

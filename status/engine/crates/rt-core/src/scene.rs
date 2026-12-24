@@ -7,6 +7,8 @@ use crate::math::*;
 
 /// `_OFFICE` index bits inside `Vertex::ext`; the rest is 1 + index into `Mesh::panes`
 pub const OFFICE_BITS: u32 = 12;
+/// `Mesh::uv1` of vertices without a place in the lightmap (same mark as in the shaders: u >= 0.9999)
+pub const NO_CHART: [f32; 2] = [1.0; 2];
 /// Bit of `Mesh::mat`: the triangle belongs to a closed glass box (two faces per pane), not to a single sheet
 pub const CLOSED: u16 = 1 << 15;
 
@@ -97,9 +99,9 @@ impl Mesh {
         self.mat.extend_from_slice(&o.mat);
         self.panes.extend_from_slice(&o.panes);
         if !o.uv1.is_empty() || !self.uv1.is_empty() {
-            self.uv1.resize(kv as usize, [0.0; 2]);
+            self.uv1.resize(kv as usize, NO_CHART);
             self.uv1.extend_from_slice(&o.uv1);
-            self.uv1.resize(self.verts.len(), [0.0; 2]);
+            self.uv1.resize(self.verts.len(), NO_CHART);
         }
     }
     fn split_emitters(&mut self, mats: &MaterialTable, max: f32) {
@@ -360,6 +362,8 @@ pub struct Surface {
     pub pane: Option<Pane>,
     pub inst: u32,
     pub prim: u32,
+    /// weights of the triangle's second and third corner
+    pub bary: Vec2,
     /// Start of shadow rays: lifted onto the smooth surface implied by the vertex normals (Hanika 2021), avoids the stepped terminator on coarse meshes
     pub shadow_p: Vec3,
 }
@@ -455,6 +459,16 @@ impl Scene {
     }
 
     /// Geometry of a hit
+    /// Lightmap coordinates of a hit; `None` on surfaces without a chart
+    #[inline]
+    pub fn lightmap_uv(&self, inst: u32, prim: u32, bary: Vec2) -> Option<Vec2> {
+        let m = &self.meshes[self.insts[inst as usize].mesh as usize];
+        if m.uv1.is_empty() {
+            return None;
+        }
+        let [a, b, c] = m.tris[prim as usize].map(|k| Vec2::from(m.uv1[k as usize]));
+        (a.x < 0.9999 && b.x < 0.9999 && c.x < 0.9999).then(|| a + (b - a) * bary.x + (c - a) * bary.y)
+    }
     #[inline]
     pub fn surface(&self, h: &Hit) -> Surface {
         self.surface_at(h.inst, h.prim, h.u, h.v)
@@ -525,6 +539,7 @@ impl Scene {
             pane: (ext >> OFFICE_BITS).checked_sub(1).and_then(|k| mesh.panes.get(k as usize).copied()),
             inst,
             prim,
+            bary: vec2(u, v),
             shadow_p: p + lift,
         }
     }

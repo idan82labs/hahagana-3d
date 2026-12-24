@@ -103,7 +103,7 @@ pub fn bench(a: &Args) -> Result<(), String> {
     Ok(())
 }
 /// CPU seconds used by all threads of this program (Linux)
-fn process_cpu() -> f64 {
+pub(crate) fn process_cpu() -> f64 {
     let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
     let f: Vec<&str> = s.rsplit(')').next().unwrap_or("").split_whitespace().collect();
     [11, 12].iter().filter_map(|&i| f.get(i)?.parse::<f64>().ok()).sum::<f64>() / 100.0

@@ -1,0 +1,167 @@
+{
+ "civic_ac": {
+  "name_en": "Split air conditioner, outdoor unit",
+  "name_he": "יחידת מזגן חיצונית",
+  "group": "site",
+  "size": [
+   0.95,
+   0.36,
+   0.86
+  ],
+  "glb": "assets/furniture/civic_ac.glb",
+  "lods": [
+   440,
+   76,
+   18
+  ],
+  "slots": [],
+  "stretch": null,
+  "note": "fan side = front (+y), coil at the back",
+  "materials": [
+   "civ_coil",
+   "civ_white",
+   "metal_black",
+   "plastic_grey",
+   "plastic_white",
+   "steel_galv"
+  ]
+ },
+ "civic_vrf": {
+  "name_en": "VRF heat pump, roof unit",
+  "name_he": "יחידת VRF לגג",
+  "group": "site",
+  "size": [
+   1.25,
+   0.76,
+   1.71
+  ],
+  "glb": "assets/furniture/civic_vrf.glb",
+  "lods": [
+   630,
+   114,
+   30
+  ],
+  "slots": [],
+  "stretch": null,
+  "note": "two fans on top",
+  "materials": [
+   "civ_coil",
+   "civ_white",
+   "metal_black",
+   "steel_galv"
+  ]
+ },
+ "civic_pv": {
+  "name_en": "Solar module 2.28 x 1.13 m, 3 degrees",
+  "name_he": "פנל סולארי",
+  "group": "site",
+  "size": [
+   2.278,
+   1.134,
+   0.09
+  ],
+  "glb": "assets/furniture/civic_pv.glb",
+  "lods": [
+   20,
+   10,
+   10
+  ],
+  "slots": [],
+  "stretch": null,
+  "note": "lies in a field, long side along x, low edge at +y; z = underside of the low edge",
+  "materials": [
+   "alu_silver",
+   "solar_panel"
+  ]
+ },
+ "civic_pv_t10": {
+  "name_en": "Solar module 1.13 x 2.28 m on a 10 degree frame",
+  "name_he": "פנל סולארי על מעמד",
+  "group": "site",
+  "size": [
+   1.134,
+   2.278,
+   0.56
+  ],
+  "glb": "assets/furniture/civic_pv_t10.glb",
+  "lods": [
+   108,
+   74,
+   10
+  ],
+  "slots": [],
+  "stretch": null,
+  "note": "stands on ballast blocks, low edge at +y",
+  "materials": [
+   "alu_silver",
+   "concrete_light",
+   "solar_panel"
+  ]
+ },
+ "civic_picket": {
+  "name_en": "Steel picket fence, 2 m field, 1.9 m high",
+  "name_he": "גדר סורגים אפורה",
+  "group": "site",
+  "size": [
+   2.06,
+   0.06,
+   1.9
+  ],
+  "glb": "assets/furniture/civic_picket.glb",
+  "lods": [
+   228,
+   164,
+   60
+  ],
+  "slots": [],
+  "stretch": "w",
+  "note": "posts at both ends; stretch w to the length of the field",
+  "materials": [
+   "civ_picket"
+  ]
+ },
+ "civic_rail": {
+  "name_en": "Dark picket railing, 2 m field, 1 m high",
+  "name_he": "מעקה סורגים כהה",
+  "group": "site",
+  "size": [
+   2.05,
+   0.05,
+   1.0
+  ],
+  "glb": "assets/furniture/civic_rail.glb",
+  "lods": [
+   216,
+   156,
+   58
+  ],
+  "slots": [],
+  "stretch": "w",
+  "note": "posts at both ends",
+  "materials": [
+   "civ_rail_dark"
+  ]
+ },
+ "civic_rail_arc": {
+  "name_en": "Dark guard rail with hanging arcs, 2 m field",
+  "name_he": "מעקה כהה עם קשתות",
+  "group": "site",
+  "size": [
+   2.06,
+   0.06,
+   1.04
+  ],
+  "glb": "assets/furniture/civic_rail_arc.glb",
+  "lods": [
+   292,
+   220,
+   64
+  ],
+  "slots": [],
+  "stretch": "w",
+  "note": "posts at both ends",
+  "materials": [
+   "civ_rail_dark"
+  ]
+ }
+}

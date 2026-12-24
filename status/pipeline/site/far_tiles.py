@@ -38,13 +38,13 @@ class Sheet:
 
 
 def slab(seed=1, tower=False):
-    s = Sheet(seed); kinds = "WBwWBwBW" if not tower else "BWwBBwWB"
+    s = Sheet(seed); kinds = "WBwWBwBW" if not tower else "wW.Bw.WB"
     for f in range(8):
         s.box(0, f, 0, .965, 8, .035, c=.9, z=.03)
         for b, k in enumerate(kinds):
-            if k == "W": s.window(b, f, .2, .3, .56, .42)
-            elif k == "w": s.window(b, f, .12, .34, .26, .34, mull=0); s.window(b, f, .6, .45, .2, .24, mull=0); (s.r.random() < .55) and s.ac(b, f, .1, .08)
-            else: s.balcony(b, f, .06, .88, solid=not tower or s.r.random() < .4)
+            if k == "W": s.window(b, f, .26, .32, .46, .38) if not tower else s.window(b, f, .3, .32, .36, .40)
+            elif k == "w": s.window(b, f, .16, .36, .22, .30, mull=0); s.window(b, f, .64, .47, .15, .19, mull=0); (s.r.random() < .55) and not tower and s.ac(b, f, .1, .08)
+            elif k == "B": s.balcony(b, f, .10, .78, rail=.38, solid=not tower or s.r.random() < .6, closed=.5 if not tower else .3)
     for b in (2, 5): s.box(b, 0, .47, 0, .05, 8, c=.93, z=.12)
     s.stains(.13 if not tower else .06); return s.out()
 
@@ -54,9 +54,9 @@ def tower_new(seed=2):
     for f in range(8):
         s.box(0, f, 0, .0, 8, .10, c=1.12, a=.6, z=.05)
         for b, k in enumerate("GBGWWGBG"):
-            if k == "G": s.window(b, f, .06, .14, .88, .74, shut=.2 * s.r.random(), mull=2)
+            if k == "G": s.window(b, f, .12, .2, .76, .60, shut=.55 * s.r.random(), mull=2)
             elif k == "B": s.balcony(b, f, 0, 1.0, rail=.34, solid=False, closed=.1)
-            else: s.window(b, f, .22, .22, .5, .56)
+            else: s.window(b, f, .28, .28, .40, .44)
     s.stains(.03); return s.out()
 
 
@@ -65,10 +65,10 @@ def villa(seed=3, row=False):
     for f in range(8):
         for b in range(8):
             u = s.r.random()
-            if u < .16: continue
-            if u < .30: s.balcony(b, f, .05, .9, solid=False, closed=.05)
-            elif u < .55: s.window(b, f, .3, .28, .36, .44)
-            elif u < .8: s.window(b, f, .18, .22, .6, .54, mull=2)
+            if u < .24: continue
+            if u < .34: s.balcony(b, f, .05, .9, solid=False, closed=.05)
+            elif u < .58: s.window(b, f, .33, .30, .32, .38)
+            elif u < .8: s.window(b, f, .22, .24, .52, .46, mull=2)
             else: s.window(b, f, .4, .42, .22, .3, mull=0)
             if s.r.random() < .15: s.ac(b, f, .02, .05)
         if row: s.box(0, f, 0, .95, 8, .05, c=1.1, z=.05)
@@ -100,7 +100,7 @@ def public(seed=6):
     for f in range(8):
         s.box(0, f, 0, .93, 8, .07, c=1.08, z=.15)
         for b in range(8):
-            s.box(b, f, -.05, 0, .1, 1, c=1.05, z=.12); s.window(b, f, .12, .28, .76, .5, mull=2)
+            s.box(b, f, -.05, 0, .1, 1, c=1.05, z=.12); s.window(b, f, .16, .30, .68, .44, mull=2)
     s.stains(.08); return s.out()
 
 

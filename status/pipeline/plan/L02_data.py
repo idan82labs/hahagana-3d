@@ -8,15 +8,18 @@ DEMISING   id  ax ay bx by  office office     axis; walls run through their door
 ENTRANCES  office wall centre hinge leaf      centre along the wall; hinge = end of the opening (compass letter), leaf = side the door opens to
 
 OFFICES    one text per office
- w id G|T V x y0 y1 | H y x0 x1 | S ax ay bx by      partition: G = 5 cm (drawn as a thin wall), T = 10 cm; V vertical, H horizontal, S slanted
+ w id G|T|B V x y0 y1 | H y x0 x1 | S ax ay bx by    partition: G = 5 cm (drawn as a thin wall), T = 10 cm, B = 15 cm; V vertical, H horizontal, S slanted
  d wall from to hinge leaf                           door gap along that wall (x or y)
- exec bench return low tall shelf reception meeting  x0 y0 x1 y1 F        drawn box; F = side its front looks to: desk = view of the user, cabinet = doors,
-                                                                          return = drawers, reception = visitors
+ exec own bench return low cab tall shelf panel reception meeting  x0 y0 x1 y1 F     drawn box; F = side its front looks to: desk = view of the user,
+                                                     cabinet = doors, return = drawers, reception = visitors.  cab = low, always the two-door model;
+                                                     tall, shelf: a number behind F sets the scale of the model by hand; panel = thin strip on a wall;
+                                                     own = desk of a private office, gets the plain model (exec: desk_exec, not used, see NOTES); bench = other
+                                                     desks; reception ... s = compact model
  <same>@ cx cy w d rot                               turned box: centre, width, depth, catalogue rotation
  kitchen x0 y0 x1 y1 F sx sy | kitchen@ cx cy w d rot sx sy               counter and the centre of its sink unit
  r x y dia [tx ty]                                   round table with 6 chairs: centre of the ring of chairs, drawn diameter, centre of the top if it differs
  o x y dia                                           small round table
- t v m a  x y rot                                    task, visitor, meeting chair, armchair (centre of the drawn symbol)
+ t v m a  x y rot [px py]                            task, visitor, meeting chair, armchair (centre of the drawn symbol; px py: where the page has it, if moved by hand)
  l x y                                               black laptop symbol
  z kind x y | z kind x0 y0 x1 y1                     zone: the closed room around a point | a part of the open space (clipped to its room)
  # comment"""
@@ -96,6 +99,33 @@ EXPLAINED = {(1024, (7.477, 17.742)): "the CAD user picked the north face of the
 # narrow boxes with crossed diagonals; pages 19 and 21 draw the fire hose symbol in the same box
 FIRE = [("5", 53.802, 53.82, 54.12, 17.46, 18.35), ("11", 23.85, 23.86, 24.17, 14.46, 15.37)]
 
+# shared elements that page 18 draws differently from common.json
+SHELL_FIX = {"B-d-shelter-S": {"hinge": [49.715, 9.279], "open_to": [49.715, 8.300]},       # hinge on the west jamb
+             "C-corr-N": {"b": [40.741, 17.783]}}                                           # runs on in front of column B-col-W
+SYMBOLS = [{"uid": f"{room}.inner_panel.1", "name": "inner_panel", "room": room, "poly": [[x0, 14.927], [x1, 14.927], [x1, 14.978], [x0, 14.978]],
+            "note": "panel 5 cm thick inside the cupboard, 0.27 m behind its doors, in front of the risers; not in common.json"} for room, x0, x1 in (("A-cupS-1", 8.4, 9.35), ("A-cupS-2", 9.45, 11.545))]
+
+# chairs whose real model would touch a pedestal, a front panel or another chair: {office: {place: step}}, found by L02_check.py --settle
+NUDGE = {
+    "1": {(33.100, 25.755): (0.003, 0.009)},
+    "2": {(38.432, 20.319): (0.002, 0.005), (42.495, 22.640): (-0.052, 0.019), (42.030, 20.157): (-0.023, 0.009)},
+    "3": {(49.633, 24.020): (-0.005, -0.014), (46.550, 22.622): (-0.003, -0.007), (48.070, 20.056): (-0.061, -0.035)},
+    "4": {(53.528, 24.820): (-0.009, -0.023), (56.223, 24.822): (-0.009, -0.023)},
+    "7": {(59.888, 5.693): (0.060, 0.164), (61.630, 1.165): (-0.011, 0.064), (64.612, 1.165): (-0.011, 0.064)},
+    "8": {(53.135, 2.538): (0.012, 0.033)},
+    "9": {(42.928, 1.543): (0.019, -0.016), (42.925, 0.942): (0.110, 0.000), (46.393, 1.543): (0.019, -0.016), (46.390, 0.942): (0.110, 0.000)},
+    "10": {(39.672, 1.543): (0.010, -0.017), (39.668, 0.940): (0.100, 0.000), (39.325, 4.952): (-0.011, -0.031), (33.115, 9.645): (0.000, 0.100),
+           (34.900, 9.647): (0.016, 0.094), (33.100, 8.555): (-0.015, -0.084), (34.885, 8.555): (0.067, -0.080), (32.665, 14.396): (0.042, 0.000)},
+    "11": {(20.842, 9.742): (0.000, -0.050), (18.670, 4.708): (0.009, 0.023)},
+    "12": {(13.905, 3.995): (-0.011, -0.031), (13.582, 7.356): (0.165, -0.138)},
+    "13": {(1.537, 3.798): (0.008, 0.021)},
+    "15": {(1.550, 20.440): (0.011, 0.019), (5.455, 24.165): (0.017, 0.098), (6.630, 24.168): (0.053, 0.091), (5.437, 23.075): (-0.016, -0.094),
+           (6.615, 23.075): (-0.018, -0.103)},
+    "17": {(18.998, 28.953): (-0.074, 0.013), (23.280, 28.145): (0.019, 0.052)},
+    "18": {(29.195, 18.847): (0.010, -0.054), (25.558, 23.047): (0.017, 0.098), (26.750, 23.050): (0.053, 0.091), (25.540, 21.957): (0.000, -0.090),
+           (26.735, 21.958): (-0.032, -0.089), (26.238, 25.265): (0.003, 0.009), (25.070, 35.600): (-0.015, -0.003)},
+}
+
 OFFICES = {}
 OFFICES["13"] = """
 w a G V 3.003 .225 7.957
@@ -108,7 +138,7 @@ d c 3.31 4.07 W S
 w e T V 6.104 2.79 3.75
 w f T H 2.862 6.05 6.95
 # private room S
-exec .226 2.865 1.809 3.637 N
+own .226 2.865 1.809 3.637 N
 t 1.245 2.783 0
 v .940 3.800 190
 v 1.537 3.798 170
@@ -116,7 +146,7 @@ l .56 3.28
 return .226 1.880 .597 2.866 E
 low .226 1.474 1.809 1.880 N            # drawn across the round column
 # private room N
-exec .226 6.015 1.817 6.824 S
+own .226 6.015 1.817 6.824 S
 t 1.274 6.887 180
 v .943 5.895 350
 v 1.542 5.895 10
@@ -124,7 +154,7 @@ l .61 6.39
 return .226 6.823 .572 7.599 E
 low .226 7.599 2.975 7.945 S
 # team room
-exec 4.453 2.907 6.056 3.672 N
+bench 4.453 2.907 6.056 3.672 N
 t 5.359 2.745 0
 l 5.68 3.33
 bench 3.970 .222 4.777 1.824 E
@@ -163,7 +193,7 @@ kitchen .224 8.107 2.823 8.671 N 1.25 8.38
 tall .224 9.873 1.777 10.607 N
 a .705 11.062 285.6
 o 1.452 11.028 .58
-exec .224 12.455 1.817 13.247 S
+own .224 12.455 1.817 13.247 S
 t 1.263 13.309 180
 v .937 12.313 350
 v 1.537 12.310 10
@@ -171,7 +201,7 @@ l .60 12.82
 return .224 13.247 .616 14.244 E
 low .224 14.244 1.817 14.595 S
 # private room N
-exec .224 15.707 1.817 16.480 S
+own .224 15.707 1.817 16.480 S
 t 1.273 16.560 180
 v .943 15.558 350
 v 1.542 15.558 10
@@ -180,7 +210,7 @@ return .224 16.480 .635 17.476 E
 low .224 17.475 1.836 17.864 S
 # open space
 tall 2.867 8.107 6.633 8.671 N
-reception 4.009 9.873 6.636 10.585 N
+reception 4.009 9.873 6.636 10.585 N s
 t 5.155 9.829 0
 r 3.896 12.864 1.28 3.913 12.896
 bench 2.866 16.841 4.471 17.602 N
@@ -213,14 +243,14 @@ a 3.445 18.235 270
 a 5.300 18.255 90
 o 4.355 18.260 .68
 # private rooms
-exec .223 19.509 1.817 20.303 N
+own .223 19.509 1.817 20.303 N
 t 1.263 19.446 0
 v .950 20.442 190
 v 1.550 20.440 170
 l .57 19.93
 return .223 18.532 .616 19.509 E
 low .223 18.146 1.817 18.532 N          # column 15 stands 12 cm into its back
-exec .223 22.763 1.817 23.571 S
+own .223 22.763 1.817 23.571 S
 t 1.263 23.632 180
 v .930 22.638 350
 v 1.532 22.633 10
@@ -275,9 +305,9 @@ z reception 5.6 19.6 8.12 22.0
 OFFICES["16"] = """
 w a G V 11.191 26.255 30.10
 d a 28.48 29.24 N W
-w a2 T S 11.191 30.194 10.934 30.890
+w a2 B S 11.191 30.194 10.934 30.890
 # private room
-exec@ 8.863 28.627 1.615 .785 200.27
+own@ 8.863 28.627 1.615 .785 200.27
 t 8.936 29.158 200.27
 v 8.970 28.100 10.27
 v 9.535 28.305 30.27
@@ -332,7 +362,7 @@ kitchen 23.200 29.096 23.707 31.500 W 23.45 30.22      # its N end follows the s
 reception 17.193 28.061 19.724 28.762 S
 t 18.998 28.953 180
 # private room
-exec 22.175 27.228 23.707 28.021 N
+own 22.175 27.228 23.707 28.021 N
 t 22.840 27.027 0
 v 22.605 28.145 190
 v 23.280 28.145 170
@@ -385,17 +415,17 @@ m 26.735 21.958 0
 m 24.982 22.512 270
 m 27.160 22.498 90
 # private rooms
-exec 25.289 25.054 26.064 26.665 E
+own 25.289 25.054 26.064 26.665 E
 t 25.312 25.522 270
 v 26.238 25.265 80
 v 26.240 25.870 100
 l 25.69 26.30
-exec 25.289 26.746 26.063 28.345 E
+own 25.289 26.746 26.063 28.345 E
 t 25.312 27.871 270
 v 26.240 28.108 100
 v 26.238 27.505 80
 l 25.71 27.12
-exec 25.168 30.609 25.944 32.197 E
+own 25.168 30.609 25.944 32.197 E
 t 25.193 31.076 270
 v 26.120 31.430 100
 v 26.120 30.825 80
@@ -448,13 +478,13 @@ w e G H 21.156 30.999 33.469
 w f G H 22.320 34.65 36.285              # free-standing screen, open to the W
 # private room N
 low 30.999 24.756 31.368 27.146 E
-exec 32.145 25.541 32.937 27.146 E
+own 32.145 25.541 32.937 27.146 E
 t 32.177 26.020 270
 v 33.103 26.358 100
 v 33.100 25.755 80
 l 32.55 26.79
 # private room S
-exec 30.983 22.515 32.607 23.288 S
+own 30.983 22.515 32.607 23.288 S
 t 32.038 23.388 180
 v 31.710 22.378 350
 v 32.310 22.375 10
@@ -497,7 +527,7 @@ w g G V 40.562 18.92 21.318
 # strip of cabinets along the W wall
 low 36.427 18.271 36.792 26.497 E
 # private room NW
-exec 37.732 24.035 38.539 25.645 E
+own 37.732 24.035 38.539 25.645 E
 t 37.591 25.125 270
 v 38.647 25.350 100
 v 38.643 24.750 80
@@ -505,7 +535,7 @@ l 38.17 24.42
 a 39.137 26.765 184
 a 39.997 26.765 177
 # private room W
-exec 37.732 21.318 38.538 22.942 E
+own 37.732 21.318 38.538 22.942 E
 t 37.591 22.413 270
 v 38.647 22.640 100
 v 38.645 22.038 80
@@ -515,13 +545,13 @@ low 36.792 20.970 39.500 21.268 S
 reception 36.792 19.772 39.500 20.321 S
 t 38.432 20.319 180
 # private room E
-exec 42.607 21.318 43.381 22.901 W
+own 42.607 21.318 43.381 22.901 W
 t 43.541 22.393 90
 v 42.495 22.640 260
 v 42.490 22.038 280
 l 42.98 21.66
 # private room SE
-exec 42.161 18.839 42.956 20.420 W
+own 42.161 18.839 42.956 20.420 W
 t 43.033 19.872 90
 v 42.030 20.157 260
 v 42.027 19.555 280
@@ -571,21 +601,21 @@ t 45.872 24.870 180
 l 46.56 24.42
 # private room NE
 return 49.094 26.374 50.924 27.146 S     # deep surface under the window
-exec 49.373 24.162 50.924 24.952 S
+own 49.373 24.162 50.924 24.952 S
 t 49.922 25.033 180
 v 49.633 24.020 350
 v 50.233 24.017 10
 l 50.61 24.54
 # private room W
 low 44.491 21.353 44.887 23.995 E
-exec 45.656 21.351 46.431 22.901 E
+own 45.656 21.351 46.431 22.901 E
 t 45.495 22.393 270
 v 46.550 22.622 100
 v 46.547 22.020 80
 l 46.07 21.69
 # archive
 shelf 44.491 18.839 44.887 21.261 E
-shelf 44.887 20.665 46.740 21.262 S
+tall 44.887 20.665 46.740 21.262 S
 shelf 44.887 18.839 46.750 19.243 N
 # reception and waiting area
 tall 46.832 18.839 48.198 19.243 N
@@ -608,7 +638,7 @@ d a 55.10 55.86 W N
 d a 59.64 60.40 E N
 w b T V 54.914 23.814 27.136
 w c T V 57.594 23.814 27.136
-w e T H 22.600 52.366 54.727
+w e T H 22.590 52.366 54.727
 w e2 G H 22.608 54.727 61.89
 d e2 56.35 57.14 E S
 d e2 60.44 61.21 E S
@@ -617,20 +647,20 @@ w g T V 58.626 18.488 22.608
 # private rooms N
 a 51.500 26.612 189.4
 a 51.517 25.293 350.6
-exec 53.256 24.954 54.866 25.746 S
+own 53.256 24.954 54.866 25.746 S
 t 53.815 25.825 180
 v 53.528 24.820 350
 v 54.127 24.817 10
 l 54.51 25.34
 return 54.457 25.746 54.866 26.745 W
 low 53.256 26.743 54.866 27.146 S
-exec 55.962 24.954 57.547 25.747 S
+own 55.962 24.954 57.547 25.747 S
 t 56.527 25.826 180
 v 56.223 24.822 350
 v 56.817 24.817 10
 l 57.20 25.34
 low 55.962 26.745 57.139 27.146 S
-exec 57.644 24.954 59.254 25.747 S
+own 57.644 24.954 59.254 25.747 S
 t 58.685 25.826 180
 v 58.360 24.820 350
 v 58.960 24.820 10
@@ -651,7 +681,7 @@ return 54.777 18.488 55.528 19.392 E
 bench 57.811 19.385 58.583 20.971 E
 bench 57.811 20.971 58.583 22.579 E
 return 57.811 18.488 58.576 19.385 W
-low 55.528 18.489 57.811 19.080 N       # column 08 stands 20 cm into its back
+return 55.528 18.489 57.811 19.080 N    # column 08 stands 20 cm into its back
 t 55.736 21.713 90
 t 55.736 20.128 90
 t 57.645 21.713 270
@@ -694,11 +724,11 @@ w c2 T V 61.202 14.718 17.336
 kitchen 53.803 17.699 57.050 18.338 S 55.555 18.025
 low 53.801 14.854 54.253 17.699 E
 low 57.648 17.902 63.500 18.364 S
-low 58.053 14.713 58.486 17.902 W
+cab 58.053 14.713 58.486 17.902 W
 low 53.801 13.141 63.073 13.552 N
 r 56.587 16.133 1.376
 # private room
-exec 58.580 16.132 60.207 16.906 S
+own 58.580 16.132 60.207 16.906 S
 t 59.638 16.988 180
 v 59.308 15.985 350
 v 59.910 15.985 10
@@ -709,7 +739,7 @@ bench 61.242 14.713 62.037 16.155 W
 t 62.140 15.697 90
 l 61.62 15.06
 return 61.245 16.155 62.037 17.720 E    # same depth and height as the desk, no chair; column 11 stands in its corner
-bench@ 63.515 17.308 1.600 .797 292.12   # N end hidden by the strip along the wall
+bench@ 63.515 17.308 1.600 .797 292.12 under   # the far corner disappears under the strip along the wall
 bench@ 64.118 15.826 1.600 .797 292.12
 bench@ 64.720 14.341 1.605 .797 292.12
 t 62.999 17.220 292.12
@@ -742,7 +772,7 @@ reception 55.630 8.142 56.325 10.058 W
 t 56.467 9.041 90
 tall 57.156 8.144 57.446 10.221 W
 # private room
-exec 58.479 9.509 60.089 10.301 N
+own 58.479 9.509 60.089 10.301 N
 t 59.038 9.444 0
 v 58.763 10.443 190
 v 59.365 10.440 170
@@ -793,7 +823,7 @@ a 54.550 5.763 260.6
 a 56.615 5.782 99.4
 o 55.587 5.768 .68
 low 53.801 4.769 57.424 5.202 N
-reception 59.191 5.059 59.801 7.639 W
+reception 59.191 5.059 59.801 7.639 W s
 t 59.888 6.785 90
 t 59.888 5.693 90
 tall 61.166 5.095 61.736 7.639 W
@@ -837,13 +867,13 @@ l 70.15 1.03
 # kitchen room
 kitchen 57.548 .233 58.115 3.211 E 57.825 1.32
 # private rooms S
-exec 60.715 .622 61.489 2.215 E
+own 60.715 .622 61.489 2.215 E
 t 60.573 1.850 270
 v 61.633 1.845 100
 v 61.630 1.165 80
 l 61.13 1.00
 low 59.593 .225 62.614 .622 N
-exec 63.701 .622 64.476 2.215 E
+own 63.701 .622 64.476 2.215 E
 t 63.560 1.850 270
 v 64.618 1.845 100
 v 64.612 1.165 80
@@ -872,7 +902,7 @@ kitchen 47.856 4.247 48.439 6.172 E 48.145 5.26
 tall 53.154 4.612 53.669 6.172 W
 return 56.546 3.261 57.285 4.630 W       # deep surface in the corner
 # room for two
-exec 47.847 2.602 48.642 4.197 W
+bench 47.847 2.602 48.642 4.197 W
 t 48.625 3.618 90
 l 48.27 2.98
 return 47.847 2.313 48.891 2.602 N       # ledge behind the desk
@@ -881,14 +911,14 @@ t 50.166 1.093 180
 l 49.53 .58
 return 50.739 .221 51.716 1.006 N
 # private rooms
-exec 51.810 1.620 53.401 2.398 N
+own 51.810 1.620 53.401 2.398 N
 t 52.842 1.536 0
 v 52.535 2.543 190
 v 53.135 2.538 170
 l 52.16 2.02
 return 51.810 .622 52.201 1.621 E
 low 51.810 .220 53.401 .622 N
-exec 55.537 1.620 57.121 2.398 N
+own 55.537 1.620 57.121 2.398 N
 t 56.093 1.536 0
 v 55.825 2.540 190
 v 56.420 2.538 170
@@ -925,9 +955,9 @@ l 42.64 8.05
 l 42.64 6.45
 l 42.64 4.86
 # archive
-shelf 43.110 8.880 45.681 9.281 S
-shelf 43.110 6.950 43.464 8.880 E
-shelf 43.464 6.950 45.681 7.336 N
+shelf 43.110 8.880 45.681 9.281 S .935
+shelf 43.110 6.950 43.464 8.880 E .935
+shelf 43.464 6.950 45.681 7.336 N .935
 # meeting room
 low 43.110 4.450 43.464 6.850 E
 r 44.499 5.661 1.376
@@ -939,13 +969,13 @@ a 49.460 6.848 350.6
 a 50.390 6.870 10
 # private rooms S
 low 40.899 .220 41.246 3.068 E
-exec 42.124 .223 42.930 1.825 E
+own 42.124 .223 42.930 1.825 E
 t 42.076 1.455 270
 v 42.928 1.543 100
 v 42.925 .942 80
 l 42.55 .60
 low 44.280 .225 44.639 3.068 E
-exec 45.600 .223 46.387 1.825 E
+own 45.600 .223 46.387 1.825 E
 t 45.533 1.456 270
 v 46.393 1.543 100
 v 46.390 .942 80
@@ -992,24 +1022,24 @@ w k T H 11.837 34.20 35.826
 d k 34.84 35.60 W N
 w l T V 36.655 12.181 15.357
 # private rooms S
-exec 29.012 .221 29.806 1.824 E
+own 29.012 .221 29.806 1.824 E
 t 28.885 1.448 270
 v 29.938 1.543 100
 v 29.933 .942 80
 l 29.44 .61
 low 31.150 .221 31.554 2.622 E
-exec 32.486 .223 33.281 1.824 E
-t 32.655 1.455 270                       # drawn at (32.35, 1.455), half inside column 20
+own 32.486 .223 33.281 1.824 E
+t 32.655 1.455 270 32.35 1.455          # drawn half inside column 20
 v 33.392 1.538 100
 v 33.390 .937 80
 l 32.91 .60
-exec 35.758 .221 36.551 1.824 W
+own 35.758 .221 36.551 1.824 W
 t 36.663 1.452 90
 v 35.567 1.555 260
 v 35.565 .955 280
 l 36.14 .58
 low 37.590 .221 37.993 2.622 E
-exec 38.869 .223 39.657 1.820 E
+own 38.869 .223 39.657 1.820 E
 t 38.741 1.456 270
 v 39.672 1.543 100
 v 39.668 .940 80
@@ -1049,15 +1079,16 @@ l 32.32 6.88
 bench 35.369 4.064 36.147 5.669 E
 t 35.209 4.937 270
 l 35.78 5.33
+panel 31.955 7.236 36.147 7.299 S        # thin strip along the N wall of this room
 # private rooms E
-exec 39.055 5.098 40.655 5.872 S
+own 39.055 5.098 40.655 5.872 S
 t 39.610 5.948 180
 v 39.325 4.952 350
 v 39.915 4.950 10
 l 40.30 5.47
 return 40.249 5.872 40.655 6.867 W
 low 39.055 6.867 40.655 7.255 S
-exec 39.055 8.756 40.653 9.528 N
+own 39.055 8.756 40.653 9.528 N
 t 39.610 8.657 0
 v 39.340 9.668 190
 v 39.932 9.668 170
@@ -1076,7 +1107,7 @@ m 34.290 8.555 0
 m 34.885 8.555 0
 m 32.595 9.110 270
 m 35.312 9.090 90
-low 31.953 7.399 36.148 7.653 N          # pale strip along the S wall
+return 31.953 7.399 36.148 7.653 N       # pale strip along the S wall
 # entrance: waiting area, reception, archive, kitchen
 low 28.275 10.635 28.763 15.377 E
 a 29.188 14.623 261.2
@@ -1087,7 +1118,7 @@ t 32.665 14.396 90
 t 32.665 13.176 90
 tall 33.760 11.785 34.197 15.367 W
 shelf 34.293 11.884 34.620 15.367 E
-shelf 35.821 12.181 36.610 15.367 W
+tall 35.821 12.181 36.610 15.367 W
 r 37.839 13.943 1.28
 kitchen 40.064 10.635 40.653 15.357 W 40.35 13.83
 z private 28.6 2.3
@@ -1133,14 +1164,14 @@ reception 20.003 8.474 20.714 10.483 W
 t 20.842 9.742 90
 tall 21.712 7.152 22.161 10.483 W
 # private rooms S
-exec 17.345 3.779 18.948 4.570 N
+own 17.345 3.779 18.948 4.570 N
 t 18.379 3.698 0
 v 18.068 4.710 190
 v 18.670 4.708 170
 l 17.69 4.19
 return 17.345 2.785 17.747 3.780 E
 low 17.345 2.425 18.948 2.785 N
-exec 22.276 3.779 23.852 4.570 N
+own 22.276 3.779 23.852 4.570 N
 t 22.826 3.698 0
 v 22.553 4.713 190
 v 23.137 4.708 170
@@ -1219,14 +1250,14 @@ l 12.64 .61
 l 13.39 .57
 low 14.602 .220 15.148 2.602 W
 # private rooms
-exec 8.235 4.124 9.842 4.917 S
+own 8.235 4.124 9.842 4.917 S
 t 9.283 4.998 180
 v 8.960 3.995 350
 v 9.562 3.993 10
 l 8.62 4.50
 return 8.235 4.917 8.660 5.910 E
 low 8.235 5.910 9.842 6.302 S
-exec 13.642 4.126 15.235 4.917 S
+own 13.642 4.126 15.235 4.917 S
 t 14.201 4.998 180
 v 13.905 3.995 350
 v 14.507 3.993 10
@@ -1251,5 +1282,54 @@ z reception 12.1 6.3 15.25 8.75
 z lounge 12.0 8.75 14.75 10.55
 """
 
-NOTES = {}
+NOTES_LEVEL = [
+    "door B-d-shelter-S: page 18 (like 19, 20, 21) hangs it on the west jamb, common.json on the east one: corrected here",
+    "wall C-corr-N: page 18 (like 20) runs it on in front of column B-col-W up to the cupboards; common.json leaves a niche of 0.35 x 0.11 m there: closed here (drawn end at x 40.69, "
+    "wall taken to the column face at 40.741)",
+    "dashed double lines across the corridor at core A (x 8.10-8.40, y 15.30-17.50 and x 15.10-17.35, y 10.48-10.74) are beams or lintels above; no height is given, they are not modelled",
+]
+NOTES = {
+    "desks": "page 18 has one symbol for all desks. The 40 desks of private offices (keyword own in L02_data.py) are desk_bench too: the drawers of desk_exec, always at the user's right, "
+             "and its front panel would push the drawn chairs away by 5-24 cm in every one of them (L02_check.py --desks). For desk_exec change own to exec, build with --raw, settle, build",
+    "layout_keys": "keys beyond the contract in data/layouts/L02.json: s = uniform scale of the model (tall storage), drawn = box on the page where the piece stands or measures more than 1 cm differently, "
+                   "around = column that stands in the piece as drawn, run = units of one strip, sink = drawn centre of the sink unit, dia = drawn diameter of a round table, note",
+}
+
+
+def _g(item, missing, assumed, confidence):
+    GAPS.append({"item": item, "what_is_missing": missing, "what_we_assumed": assumed, "confidence": confidence})
+
+
 GAPS = []
+_g("Floor 2, heights of doors, partitions and cabinets", "Page 18 is a plan without a single height",
+   "Entrance and solid doors 2.12, glass doors 2.35, partitions up to the ceiling, furniture heights of the catalogue", .6)
+_g("Floor 2, material of the partitions", "The page has no legend for wall types",
+   "Thin ones (drawn 5 cm) are glass with glass doors, thick ones (10 cm; one of 15 cm in office 16) are plasterboard with solid doors, the same reading as on the other floors", .7)
+_g("Floor 2, private desks", "One symbol for all desks; the chairs are drawn tucked under them, just where the executive desk of the catalogue has its drawers and its front panel",
+   "desk_bench in all 40 private offices, so that the chairs stand where they are drawn; see notes.desks in data/plan/L02.json", .7)
+_g("Floor 2, chairs whose drawn place is taken by the model of the desk", "The chairs are drawn half under the desks",
+   "Moved to the nearest free place: 1-3 cm for most; more at the receptions of 12 (22 cm), 7 (17 cm), 3, 17 and 18 (5-8 cm), where the drawer units are, and for visitor chairs of 2, 7, 9, 10 and 17 (5-11 cm), "
+   "which are drawn deeper under the desk than cable tray and arms allow. Drawn place in \"drawn\"", .85)
+_g("Floor 2, kitchen counters", "Drawn 0.51-0.64 m deep, the catalogue has one depth of 0.65 m",
+   "Back on the wall; the front stands 1-10 cm further out than drawn, in office 17 15 cm. Variant with the sink nearest to the drawn one; the exact centre of the drawn sink is in \"sink\"", .8)
+_g("Floor 2, reception desks", "Drawn 0.55-0.71 m deep (0.92 m in office 10), the catalogue desk is 0.90 m deep; the open ends of the one in office 2 are not closed on the page",
+   "Middle of the desk on the middle of the drawn box, 10-18 cm over on both sides; the one in office 17 stands 10 cm further from the core wall. Lengths as drawn", .7)
+_g("Floor 2, strips along walls and beside desks", "Only outlines are drawn: no doors, heights or shelves",
+   "Beside desks and under windows desk_return in the drawn depth or cabinet_low (0.74-0.75 m high); along solid walls, in archives and behind receptions cabinet_tall and shelf_wall, scaled as a whole to "
+   "the drawn depth (key s, 0.70-1.26), so 1.47-2.65 m high. Strips deeper than 0.60 m (offices 10, 11, 13, 14, 18) keep the front on the drawn line and leave a gap behind", .55)
+_g("Floor 2, columns inside furniture", "The furniture layer ignores the columns: cabinets, desks and the round column in office 13 overlap",
+   "Drawn position kept, the column stands in the piece; every such piece names it in \"around\"", .8)
+_g("Office 10, private room at column C-col-20, desk chair", "Drawn at (32.35, 1.455), half inside the column",
+   "Moved 0.31 m along its desk to x 32.655", .8)
+_g("Office 10, two faint strips along the wall between the team room and the meeting room (y 7.24-7.30 and y 7.40-7.65)", "Single thin lines without any symbol",
+   "South side: acoustic panel on the wall; north side: low sideboard 0.25 m deep", .4)
+_g("Office 7, wedge-shaped piece between the desk row and the turned desk (x 66.5-67.1, y 4.64-5.20)", "The catalogue has rectangular pieces only",
+   "Rectangular return 0.60 x 0.56 m", .8)
+_g("Office 5, first of the three turned desks", "Its far corner is drawn under the strip along the wall", "Kept as drawn, the two pieces overlap in that corner", .8)
+_g("Round tables with six chairs", "Tops drawn 1.28 m (10, 11, 12, 13, 14) and 1.376 m (5, 9; in 6 the edge is not visible), chairs 0.655 m from the centre",
+   "table_round_120 and table_round_150, the drawn diameter is in \"dia\"; chairs 0.675 m from the centre so that the models do not touch", .7)
+_g("Office 18, narrow top 2.01 x 0.40 m with three chairs at the window of the kitchen room", "Neither height nor kind of the seats is given",
+   "Table height 0.74 m with meeting chairs; it could be a bar with stools", .5)
+_g("Fire hose cabinets in offices 5 and 11", "Crossed boxes at the wall, drawn over the kitchen counter", "Cabinet of the shared shell, hung above the counter top (0.95-1.85 m above the floor)", .5)
+_g("Lobby door of stairs B (B-d-stairs2)", "Page 18 draws the wall between the stairs and their lobby without a door", "The assumed door of common.json is kept: the stairs need an exit", .5)
+_g("Floor 2, use of the areas inside an office", "The page prints no room names", "Kinds of the zones read from the furniture; limits between open areas are straight lines set by us", .6)

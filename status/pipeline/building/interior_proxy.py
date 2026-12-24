@@ -1,6 +1,6 @@
 """Coarse stand-in of a storey for ray-traced reflections: node <Lxx>/proxy, extras {"rt": "proxy"}. Floors, ceilings, walls with closed doors, columns and the glowing
 faces of the lamps; stairs, shafts, lift cars and cupboards stay out (nothing reflective looks into them), the envelope has its own stand-in."""
-import json, math, struct
+import math
 import numpy as np
 from shapely.geometry import Point, box
 from interior_plan import *
@@ -13,17 +13,8 @@ _leaf = {}
 def leaf(id, root):
     """material with the largest area in the coarsest version of a door"""
     if id not in _leaf:
-        f = next((p for p in (root / id, ROOT / id, ROOT / f"assets/furniture/{id}.glb") if p.is_file()), None); best = {}
-        if f:
-            b = f.read_bytes(); n = struct.unpack("<I", b[12:16])[0]; g = json.loads(b[20:20 + n]); bin = b[28 + n:]
-            for nd in g["nodes"]:
-                if "mesh" not in nd or "LOD2" not in (nd.get("name") or "LOD2"): continue
-                for p in g["meshes"][nd["mesh"]]["primitives"]:
-                    get = lambda i, t, k: np.frombuffer(bin, t, g["accessors"][i]["count"] * k, g["bufferViews"][g["accessors"][i]["bufferView"]].get("byteOffset", 0) + g["accessors"][i].get("byteOffset", 0)).reshape(-1, k)
-                    I = get(p["indices"], {5121: "<u1", 5123: "<u2", 5125: "<u4"}[g["accessors"][p["indices"]]["componentType"]], 1).ravel()
-                    if g["accessors"][p["attributes"]["POSITION"]]["componentType"] != 5126: continue
-                    P = get(p["attributes"]["POSITION"], "<f4", 3)[I].reshape(-1, 3, 3); m = g["materials"][p["material"]]["name"]
-                    best[m] = best.get(m, 0) + float(np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1).sum())
+        best = {}
+        for m, P in asset_tris(id, "LOD2", root): best[m] = best.get(m, 0) + float(np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1).sum())
         _leaf[id] = max(best, key=best.get) if best else "door_steel"
     return _leaf[id]
 

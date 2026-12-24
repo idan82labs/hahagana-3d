@@ -1,0 +1,95 @@
+"""Everything of the tree team, in order (every step can be run alone, nothing depends on the machine or the time):
+    python3 -I fetch.py ; python3 -I bark.py          bark scans -> assets/tex/bark_*
+    python3 twigs.py                                  twig cards -> cache/cell
+    python3 atlas.py layout ; compose ; encode        -> assets/plants/atlas_trees_*.ktx2
+    python3 build.py trees [id …]                     grows the trees -> assets/plants/<id>.glb (LOD0..2)
+    python3 build.py far [id …] ; atlas.py layout far ; compose far ; encode far ; build.py farglb      distance pictures -> <id>_far.glb
+    python3 build.py data                             materials, plants.d, gaps
+"""
+import json, math, sys, time
+import numpy as np
+from common import *
+from treekit import CE, write_glb
+
+OUT = ROOT / "assets/plants"
+INFO = CACHE / "info"; INFO.mkdir(exist_ok=True)
+# id: (English, Hebrew, species [, form, taxon]) - the last three as in data/site/objects.json, for whoever places the trees
+NAMES = {
+    "ficus_a": ("Weeping fig street tree, round crown", "פיקוס השדרות, צמרת עגולה", "ficus"), "ficus_b": ("Weeping fig street tree, flat crown", "פיקוס השדרות, צמרת שטוחה", "ficus"),
+    "olive_a": ("Old olive tree", "עץ זית עתיק", "olive"), "olive_b": ("Olive tree, short trunk", "עץ זית, גזע נמוך", "olive"), "carob_a": ("Carob tree, wide", "חרוב מצוי, רחב", "carob"), "carob_b": ("Carob tree, small", "חרוב מצוי, קטן", "carob"),
+    "eucalyptus_a": ("River red gum, tall", "אקליפטוס המקור, גבוה", "eucalyptus"), "eucalyptus_b": ("River red gum, forked", "אקליפטוס המקור, מפוצל", "eucalyptus"), "cypress_a": ("Italian cypress, slender", "ברוש צריפי, צר", "cypress"), "cypress_b": ("Italian cypress, full", "ברוש צריפי, מלא", "cypress"),
+    "broad_cypress_a": ("Old Mediterranean cypress, broad cone", "ברוש מצוי בוגר, חרוט רחב", "cypress", "broad_cone"), "broad_cypress_b": ("Old Mediterranean cypress, two leaders", "ברוש מצוי בוגר, דו־ראשי", "cypress", "broad_cone"), "pine_aleppo_a": ("Aleppo pine", "אורן ירושלים", "pine", "umbrella"), "jacaranda_a": ("Jacaranda, summer foliage", "סיגלון עלי־מימוסה", "jacaranda"),
+    "washingtonia_a": ("Mexican fan palm, tall", "וושינגטוניה חסונה, גבוהה", "washingtonia"), "washingtonia_b": ("California fan palm with full skirt", "וושינגטוניה חוטית עם חצאית כפות יבשות", "washingtonia"), "date_palm_a": ("Date palm, tall", "תמר מצוי, גבוה", "date_palm"), "date_palm_b": ("Date palm, medium", "תמר מצוי, בינוני", "date_palm"),
+    "canary_palm_a": ("Canary Island date palm, young", "תמר קנרי, צעיר", "date_palm", None, "Phoenix canariensis"), "queen_palm_a": ("Queen palm", "סיאגרוס רומנזוף", "date_palm", None, "Syagrus romanzoffiana"), "blossom_pink_a": ("Judas tree in blossom", "כליל החורש בפריחה", "blossom"), "street_young_a": ("Young street tree with two stakes", "עץ רחוב צעיר עם שתי סמוכות", "street_young")}
+GAPS = [
+    ("Surveyed trees", "Portraits of the individual trees around the plot", "Generic, botanically typical trees in one or two shapes per species; the survey (data/site/objects.json) gives place, height and crown, the asset is scaled to them", .75),
+    ("Species near the plot", "No tree list of the municipality; species read from street panoramas and the ortho photo", "ficus = Ficus microcarpa/benjamina, eucalyptus = Eucalyptus camaldulensis, broad cypress = old Cupressus sempervirens, street_young = young broad-leaved street tree", .7),
+    ("Blossom tree of the roof terrace (brochure p4, p5)", "The brochure does not name the species", "Judas tree (Cercis siliquastrum) in full flower with a few young leaves, 3.7 m", .6),
+    ("Season", "One look per species only", "Summer foliage for all trees, jacaranda without flowers; only the roof tree is in blossom", .8),
+    ("Bark", "No CC0 scans of exactly these species", "Closest scans, tinted: willow for olive, pine, carob, cypress and the blossom tree; cherry for ficus, jacaranda and the young street tree; sycamore for eucalyptus; one palm trunk for all palms", .7),
+    ("Distance version (<id>_far.glb)", "The instancer draws at most three levels of detail per asset", "Own file per tree with at most 16 triangles, for trees that always stand more than about 100 m from the camera; not used by any list yet", .8)]
+
+
+def extent(L, step=.03):
+    """opaque size of a tree (the cards are larger than their leaves): x0 y0 z0 x1 y1 z1"""
+    from look import atlas, flat
+    A, F, fl, _, _ = flat(L); at = atlas(); P = A[:, :3]; lo, hi = P.min(0), P.max(0); o = []
+    for a, b, c in ((0, 2, 1), (1, 2, 0)):
+        W, H = int((hi[a] - lo[a]) / step) + 2, int((hi[b] - lo[b]) / step) + 2; I = zraster(W, H, np.column_stack([(P[:, a] - lo[a]) / step, (hi[b] - P[:, b]) / step, P[:, c]]), F, A[:, 6:8], at["alpha"], fl)[0] >= 0; x, y = np.nonzero(I.sum(0) > 2)[0], np.nonzero(I.sum(1) > 2)[0]; o.append((lo[a] + x[0] * step, lo[a] + (x[-1] + 1) * step, hi[b] - (y[-1] + 1) * step, hi[b] - y[0] * step))
+    return [o[0][0], o[1][0], 0., o[0][1], o[1][1], (o[0][3] + o[1][3]) / 2]
+
+
+def trees(ids):
+    import cv2, species
+    from look import sheet
+    (CACHE / "sheet").mkdir(exist_ok=True); src = max(f.stat().st_mtime for f in [HERE / f"{m}.py" for m in ("species", "skeleton", "treekit", "common")] + [ATL / "atlas_trees.json"]); force = "force" in ids; ids = [i for i in ids if i != "force"]
+    for n in ids or species.TREES:
+        if not force and (INFO / f"{n}.json").exists() and (INFO / f"{n}.json").stat().st_mtime > src and (OUT / f"{n}.glb").exists(): print(n, "is up to date", flush=True); continue
+        t = time.time(); T = species.TREES[n]["f"](); e = extent(T["lods"][0]); k = T["size"][0] / e[5]
+        for l in T["lods"]:
+            for m in l.values():
+                for a in m.a: a[:, :3] *= k                                     # design height = height of the opaque tree
+        b = [v * k for v in e]; tris, box = write_glb(OUT / f"{n}.glb", T["lods"]); np.savez_compressed(GLB / f"{n}.npz", **{f"{m}|{k}": v for m, q in T["lods"][0].items() for k, v in zip("af", (q.done()[0].astype(np.float32), q.done()[1].astype(np.int32)))}, ids=np.array(CE.ids))
+        (INFO / f"{n}.json").write_text(json.dumps(dict(lods=tris, bbox=b, materials=sorted({m for l in T["lods"] for m in l}), bytes=(OUT / f"{n}.glb").stat().st_size))); cv2.imwrite(str(CACHE / "sheet" / f"{n}.jpg"), sheet(T, n), [cv2.IMWRITE_JPEG_QUALITY, 88]); print(f"{n}: {tris} triangles, fit {T.get('match')}, {b[3] - b[0]:.1f} x {b[4] - b[1]:.1f} x {b[5]:.1f} m, {(OUT / f'{n}.glb').stat().st_size / 1e6:.2f} MB, {time.time() - t:.0f} s", flush=True)
+
+
+# ---------------------------------------------------------------- materials
+def materials():
+    import cv2
+    from atlas import lay
+    L = lay()["cells"]; c = lambda h: hexlin(h)
+    def mean(names): z = [np.load(next(d / f"{n}.npz" for d in (CELL,) if (d / f"{n}.npz").exists())) for n in names]; w = [q["a"].astype(float) / 255 for q in z]; return (sum((srgb2lin(q["rgb"] / 255.) * a[..., None]).sum((0, 1)) for q, a in zip(z, w)) / sum(a.sum() for a in w)) * .80
+    def leaf(names, rough=.5, trans=.55, **k): return {**dict(set=None, atlas="atlas_trees", tile=1, color="#ffffff", rough=rough, roughTex=1, metal=0, normal=.9, spec=.5, coat=0, coatRough=.05, sheen=0, emit=None, flags=["foliage", "two_sided"], alphaTest=.5, translucency=trans, slot=None, avg=[round(float(v), 4) for v in mean(names)]), **k}
+    def bark(set_, tile, rough, color="#ffffff", normal=1.0, avg=(.2, .17, .13)): return dict(set=set_, tile=tile, color=color, rough=rough, roughTex=1, metal=0, normal=normal, spec=.4, coat=0, coatRough=.05, sheen=0, emit=None, flags=[], alphaTest=0, translucency=0, slot=None, avg=[round(float(a * b), 4) for a, b in zip(avg, hexlin(color))])
+    def plain(color, rough, spec=.5): return dict(set=None, tile=1, color=color, rough=rough, roughTex=0, metal=0, normal=0, spec=spec, coat=0, coatRough=.05, sheen=0, emit=None, flags=[], alphaTest=0, translucency=0, slot=None, avg=[round(float(v), 4) for v in hexlin(color)])
+    br, gr, pa, eu = (.217, .172, .130), (.33, .305, .268), (.33, .285, .228), (.47, .415, .335)
+    return {"bark_brown": bark("bark_brown", 1.0, .93, "#f2ece6", avg=br), "bark_grey": bark("bark_grey", 1.0, .86, "#e6e2da", avg=gr), "bark_palm": bark("bark_palm", 1.0, .90, "#eee6da", avg=pa), "bark_eucalyptus": bark("bark_eucalyptus", 1.1, .72, avg=eu), "bark_olive": bark("bark_brown", .8, .93, "#d8d4cc", 1.1, br), "bark_pine": bark("bark_brown", 1.0, .93, "#f5d2ba", 1.1, br), "bark_cypress": bark("bark_brown", 1.0, .93, "#fff6ea", avg=br),
+            "leaf_ficus": leaf(["ficus0", "ficus1", "ficus2"], .5, .50), "leaf_olive": leaf(["olive0", "olive1", "olive2"], .5, .35), "leaf_carob": leaf(["carob0", "carob1", "carob2"], .5, .40), "leaf_eucalyptus": leaf(["eucb0", "eucb1"], .5, .50), "leaf_cypress": leaf(["cypress0", "cypress1"], .5, .35), "leaf_pine": leaf(["pineb0", "pineb1"], .5, .45), "leaf_jacaranda": leaf(["jac1", "jac2"], .5, .75), "leaf_street": leaf(["street0", "street1"], .5, .65), "petal_blossom": leaf(["blossom0", "blossom1"], .5, .75),
+            "leaf_date": leaf(["date0", "date1"], .5, .40), "leaf_syagrus": leaf(["syag0"], .5, .55), "leaf_washingtonia": leaf(["wash0", "wash1"], .5, .55), "leaf_palm_dead": leaf(["wash_dead0", "wash_dead1"], .5, .30), "palm_petiole": plain("#8f8a4c", .55), "wood_stake": plain("#a58a63", .80), "tree_far": leaf(["ficus0", "euc0", "olive0"], .6, .35, atlas="atlas_trees_far")}
+
+
+def far(ids):
+    import far as f
+    for n in ids or NAMES:
+        if (GLB / f"{n}.npz").exists(): t = time.time(); f.make(n); print(f"{n}: portraits {time.time() - t:.0f} s", flush=True)
+
+
+def farglb(ids):
+    """needs the layout of the far atlas"""
+    import far as f
+    for n in ids or NAMES:
+        if (FAR / f"{n}_v0.npz").exists(): keep = {i: (FAR / f"{n}_v{i}.npz").read_bytes() for i in range(4)}; M = f.make(n); [(FAR / f"{n}_v{i}.npz").write_bytes(b) for i, b in keep.items()]; print(n, "far", f.glb(n, M)[0], flush=True)
+
+
+def data():
+    M = materials(); (ROOT / "data/materials.d/trees.json").write_text("{\n" + ",\n".join(f' "{k}": {json.dumps(v)}' for k, v in M.items()) + "\n}\n"); D = {}
+    for n, (en, he, sp, *more) in NAMES.items():
+        f = INFO / f"{n}.json"
+        if not f.exists(): continue
+        i = json.loads(f.read_text()); b = i["bbox"]; D[n] = dict(name_en=en, name_he=he, species=sp, **{k: v for k, v in zip(("form", "taxon"), more) if v}, size=[round(b[3] - b[0], 2), round(b[4] - b[1], 2), round(b[5], 2)], bbox=[[round(v, 3) for v in b[:3]], [round(v, 3) for v in b[3:]]], lods=i["lods"], glb=f"assets/plants/{n}.glb", materials=i["materials"])
+        if (OUT / f"{n}_far.glb").exists(): D[n]["far"] = f"assets/plants/{n}_far.glb"
+    p = ROOT / "data/plants.d/trees.json"; p.write_text("{\n" + ",\n".join(f' "{k}": {json.dumps(v, ensure_ascii=False)}' for k, v in D.items()) + "\n}\n"); (ROOT / "data/gaps/trees.json").write_text(json.dumps([dict(item=a, what_is_missing=b, what_we_assumed=c, confidence=d) for a, b, c, d in GAPS], ensure_ascii=False, indent=1) + "\n"); print(p, len(D), "trees")
+
+
+if __name__ == "__main__":
+    c, *a = sys.argv[1:]; {"trees": trees, "far": far, "farglb": farglb, "data": lambda a: data()}[c](a)

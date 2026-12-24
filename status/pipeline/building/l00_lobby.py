@@ -22,7 +22,7 @@ def touches(poly, faces, m=.06): return sum(poly.intersection(LineString([tuple(
 def zoning(C):
     """splits the drawn lobby into reception hall, lift hall (along the slotted north wall) and corridors"""
     from l00_finish import enclosures
-    enclosures(C); g = C.g; N = g.envelope_faces("punched"); G = g.envelope_faces("curtain"); C.north, C.curtain = N, G
+    enclosures(C); g = C.g; N = g.envelope_faces("punched"); G = g.envelope_faces("curtain"); C.north, C.curtain = N, G; low = [LineString([w["a"], w["b"]]) for w in g.glass if 0 < float(w.get("h") or 0) < 4]
     for r in [r for r in g.rooms if r.kind == "lobby" and r.style is None]:
         if any(d.kind == "elevator" for d in r.doors) and r.poly.area < 40: r.style = "lift"; continue
         P = r.poly; parts = []; nb = [f for f in N if touches(P, [f]) > 2]; north = Polygon()
@@ -34,7 +34,7 @@ def zoning(C):
             if p.area < .02: north = north.union(p.buffer(2e-4)); continue
             wide = p.buffer(-1.45, join_style=2).buffer(1.451, join_style=2).intersection(p)
             for q in polys(p.difference(wide)):
-                if q.area < 2.5 or touches(q, G) > 1: wide = wide.union(q.buffer(2e-4, join_style=2)).intersection(p)
+                if q.area < 2.5 or touches(q, G) > 1 or sum(q.buffer(.12).intersection(l).length for l in low) > 2.5: wide = wide.union(q.buffer(2e-4, join_style=2)).intersection(p)
                 else: parts.append(("corridor", "corridor", q))
             for q in polys(wide):
                 if touches(q, G) > 2: hall.append(q)
@@ -111,17 +111,19 @@ def hall(C, r, items):
         if i["id"] in ("lobby_desk", "lobby_planter_palm", "lobby_screen", "lobby_screen_logo"):
             b = behind(C, i["p"], i.get("rot", 0), r)
             if b: feat.setdefault(id(b[0]), []).append((i["id"], b[1], i))
-    main = max((f for f in F if feat.get(id(f))), key=lambda f: (any(q[0] == "lobby_desk" for q in feat[id(f)]), f.L), default=None); palms = [np.array(i["p"], float) for i in items if i["id"] == "lobby_planter_palm"]
+    main = max((f for f in F if feat.get(id(f))), key=lambda f: (any(q[0] == "lobby_desk" for q in feat[id(f)]), f.L), default=None); palms = [np.array(i["p"], float) for i in items if i["id"] == "lobby_planter_palm"]; clad = {q.get("of") for q in g.structures.get("column_cladding", [])}
     for f in F:
         W = Wall(C, f, Z_INFILL + .05); fe = feat.get(id(f)); mid = np.array(f.P(f.L / 2))
         if f.column:
             if f.column["facade"]: continue
-            near = palms and f.column["g"].distance(Point(min(palms, key=lambda p: math.dist(p, mid)))) < 2.0 and f.L > .25          # the pier behind the palms wears slats
+            near = (f.column["id"] in clad if clad else palms and f.column["g"].distance(Point(min(palms, key=lambda p: math.dist(p, mid)))) < 2.0) and f.L > .25          # the pier behind the palms wears slats
             W.sheet("bld_joint_dark" if near else "bld_wall_concrete"); near and W.slat(0, f.L, mat="bld_slat_walnut", seed=13, **SLAT); continue
         fin = f.wall is not None and any(q is not f and q.wall is f.wall and q.room is r and q.n @ f.n < -.9 for q in F) and f.L < 4.5                                  # short wall that stands free in the hall
         W.sheet("bld_wall_concrete" if not fe and not fin else "bld_joint_dark"); doors = [q for q in f.openings]
         if fe and f.L > 2.2: hall_slats(C, W, fe, items, f)
         elif fin and f.L > .9: W.slat(0, f.L, mat="bld_slat_walnut", seed=13, **SLAT)
+        elif main is not None and f.n @ main.n > .95 and abs((mid - main.a) @ main.n) < .6 and doors and all(q[4].kind != "elevator" for q in doors):                                      # doorway next to the desk wall: bare concrete, light oak on what is left of the wall
+            iv = [q for q in intervals(0, f.L, [(q[0] - .42, q[1] + .42) for q in doors]) if q[1] - q[0] > 2.0]; W.skirt("bronze_dark", .06, .008, skip=iv); [oak_boards(W, *q) for q in iv]
         elif main is not None and f.n @ main.n > .95 and f.L > 2.0 and abs((mid - main.a) @ main.n) < .6 and not doors: oak_boards(W, 0, f.L)               # the lift wall goes on in light oak
         elif f.L > 1.0 and doors and all(q[4].kind not in ("elevator", "shelter") for q in doors) and sum(q[1] - q[0] for q in doors) > .1 * f.L: W.slat(0, f.L, mat="bld_slat_oak", seed=int(f.L * 100), pitch=.07, w=.052, d=.022)
         elif any(q[4].kind == "elevator" for q in doors): W.stone(0, f.L); [portal(C, W, q[4], STONE) for q in doors if q[4].kind == "elevator"]; lift_fittings(C, W, STONE)
@@ -144,7 +146,7 @@ def hall_slats(C, W, fe, items, f):
 
 
 def beams(C, r, E, items):
-    """concrete beams from the glass front to the core, wood-wool boards between them, spiral ducts in every second bay, pendants"""
+    """concrete beams from the glass front to the core, wood-wool boards between them, a spiral duct in every bay, pendants"""
     g = C.g; A0 = g.free([r, *r.over]); u, v = E.n, E.t; ang = math.degrees(math.atan2(u[1], u[0])); pt_ = lambda s, d: E.a + v * s + u * d
     q = np.array([c for p in polys(A0) for c in p.exterior.coords]); S = (q - E.a) @ v; s0, s1 = S.min(), S.max(); D = ((q - E.a) @ u).max()
     st = sorted(E.x_of(c["g"].centroid.coords[0]) for c in g.columns if "r" not in c and E.dist(c["g"].centroid.coords[0]) < 2.6 and s0 - 9 < E.x_of(c["g"].centroid.coords[0]) < s1 + 9); ax = []
@@ -234,9 +236,33 @@ def emblem(l, x, z, w, y=0.0, mat="gold_brushed", t=.006, tag=True):
                 for a, b in zip(c[:-1], c[1:]): l.quad(mat, (a[0], y, a[1]), (b[0], y, b[1]), (b[0], y - t, b[1]), (a[0], y - t, a[1]))
 
 
+LEAVES = 2.2                                                # middle of the cloud of leaves above the floor (picture of the lift hall)
+
+
+def dark_block(C, p, rot, w, d, h):
+    """the block itself; rot = direction of its long side as seen by somebody who looks at the front"""
+    l = Loc(C.walls, p, rot); block(l, "bld_stone_dark", -w / 2, w / 2, -d / 2, d / 2, .0, h, .006, "x", skip="d"); k = h / .98
+    for q in (0, 180): emblem(Loc(C.walls, p, rot + q), 0, .19 * k, .78 * k, -d / 2, "bld_label")                              # towards the room and towards the glass
+
+
+def leaves(C, p, rot):
+    z = Z_BEAM - .002; C.lamp("lobby_leaf_cloud", p, rot, z, ref="emblem", more=dict(s=round(min(1.0, (z - LEAVES) / 4.15), 3)))
+
+
+def drawn(q):
+    """centre, direction of the long side, length and depth of a rectangle of the plan"""
+    m = list(Polygon(q["poly"]).minimum_rotated_rectangle.exterior.coords); e = max(range(2), key=lambda i: math.dist(m[i], m[i + 1])); u = unit(np.array(m[e + 1]) - m[e]); return np.array(Polygon(q["poly"]).centroid.coords[0]), u, math.dist(m[e], m[e + 1]), math.dist(m[e + 1], m[(e + 2) % 4])
+
+
 def status_block(C, halls, north, taken):
-    """dark stone block with the emblem in front of the glass at the end of the lift hall, leaves of brass above it (skipped without room)"""
-    if any(i["id"] == "lobby_leaf_cloud" for i in taken) or not north: return
+    """dark stone block with the emblem in front of the glass at the end of the lift hall, leaves of brass above it: where the plan draws it, else at the best free place"""
+    S = C.g.structures; have = any(i["id"] == "lobby_leaf_cloud" for i in taken)
+    for q in S.get("status_block", []):
+        c, u, w, d = drawn(q); n = np.array(dict(N=(0, 1), S=(0, -1), E=(1, 0), W=(-1, 0)).get(q.get("front"), (0, 0)), float); n = left(u) * (1 if left(u) @ n >= 0 else -1); t = left(n)          # n = towards the viewer
+        dark_block(C, c, math.degrees(math.atan2(t[1], t[0])), w, d, float(q["z1"])); C.busy.append(Polygon(q["poly"]).buffer(.1, join_style=2))
+    for q in S.get("leaf_cloud", []):
+        if not have: c, u, w, d = drawn(q); leaves(C, c, math.degrees(math.atan2(u[1], u[0])))
+    if S.get("status_block") or have or not north: return
     c = np.array(max(north, key=lambda r: r.poly.area).poly.centroid.coords[0]); g = C.g; best = None; W_, D_ = 2.2, .42
     foot = [box_at(np.array(i["p"], float), np.array([math.cos(math.radians(i.get("rot", 0))), math.sin(math.radians(i.get("rot", 0)))]), *(k * q / 2 for q in (i.get("wd") or A.CAT.get(i["id"], {}).get("size", (1, 1))[:2]) for k in (-1, 1))) for i in taken if not i["id"].startswith(("lamp", "rug"))]
     big = max(north, key=lambda r: r.poly.area).poly.buffer(-.8); x0, y0, x1, y1 = big.bounds; eyes = [q for q in ((x0 + (x1 - x0) * i / 9, y0 + (y1 - y0) * j / 7) for i in range(10) for j in range(8)) if big.covers(Point(q))] or [tuple(c)]; wall = g.mass.buffer(-.01)
@@ -252,8 +278,7 @@ def status_block(C, halls, north, taken):
                     e = a * .3 + d * 2 - 60 * sum(not wall.intersects(LineString([q, tuple(p)])) for q in eyes) / len(eyes)                                # seen from as much of the lift hall as possible
                     if best is None or e < best[0]: best = (e, p, f)
     if not best: C.g.notes.append("no free place for the STATUS block in front of the glass"); return
-    _, p, f = best; l = Loc(C.walls, p, f.rot); block(l, "bld_stone_dark", -W_ / 2, W_ / 2, -D_ / 2, D_ / 2, .0, .98, .006, "x", skip="d"); [emblem(Loc(C.walls, p, f.rot + q), 0, .30, .62, -D_ / 2, "bld_label") for q in (0, 180)];          # towards the room and towards the entrance
-    C.lamp("lobby_leaf_cloud", f.P(f.x_of(p), -float((p - f.a) @ f.n) - .1), f.rot, ref="emblem"); C.busy.append(box_at(p, f.t, -1.3, 1.3, -.5, .5))
+    _, p, f = best; dark_block(C, p, f.rot, W_, D_, .98); leaves(C, f.P(f.x_of(p), -float((p - f.a) @ f.n) - .1), f.rot); C.busy.append(box_at(p, f.t, -1.3, 1.3, -.5, .5))
 
 
 def C_dist(C, f):
@@ -340,6 +365,8 @@ def corridor(C, r, high=()):
             if max(w, h) > 1.6 and min(w, h) > .2: c = ((x0 + x1) / 2, (y0 + y1) / 2); b = sbox(x0 + .1, c[1] - .03, x1 - .1, c[1] + .03) if w > h else sbox(c[0] - .03, y0 + .1, c[0] + .03, y1 - .1); slots += [b] if all(b.distance(q) > .3 for q in slots) else []
     S = unary_union(slots) if slots else None; C.board(a, Z_CORR, holes=S)
     if S is not None: C.glow("lamp_common", S, Z_CORR + .012)
+    for p in polys(a):                                                                                                        # small places without a light line
+        if p.area > 1.2 and not any(p.intersects(b) for b in slots): x0, y0, x1, y1 = p.bounds; n = max(1, round(max(x1 - x0, y1 - y0) / 1.8)); [C.spot(q, Z_CORR, .055, "bld_spot_lobby") for i in range(n) for q in [(x0 + (x1 - x0) * (i + .5) / n, (y0 + y1) / 2) if x1 - x0 > y1 - y0 else ((x0 + x1) / 2, y0 + (y1 - y0) * (i + .5) / n)] if p.buffer(-.15).covers(Point(q))]
     C.cover(a, Z_CORR)
 
 

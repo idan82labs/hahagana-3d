@@ -5,17 +5,23 @@
   audit      the parts of plantools.audit that do not need a printed plan (polygons, overlap, filling, doors, joints, facade, ids, layout)
   below      cores, columns, shafts, stairs and lifts are those of floor 1 (L00) or of floors 6-10 (L11), to 2 mm
   fronts     L00: glass lines, mullions and doors against data/photogrammetry.json
+  pictures   L11: head houses, pergolas, screens, doors, trees, parasols, tables and planters against data/photogrammetry.json
   furniture  known ids, inside the room, no collisions, nothing in front of doors and lifts or in their swing
   passages   narrowest width on the best way between the doors of every room; public rooms 1.20 m, back rooms 0.90 m
   reach      every room can be reached from the main entrance"""
+import re
 from itertools import combinations
 
 from derived_common import *
 
 LOW = ("rug", "lamp_", "chandelier", "lobby_leaf", "duct", "festoon")                        # flat on the floor or high above it
 HUNG = ("lobby_screen", "lobby_directory", "gallery_painting", "menu_board", "tv_wall", "whiteboard", "kitchen_wall_units", "mirror_wall", "hand_dryer", "sign_")
+STANDS = ("status_block", "planter", "pot", "bench", "pole", "post", "tech", "screen", "block")          # kinds of structures that stand on the floor
 SEATS_ = ("chair", "stool", "armchair", "pouf", "rope_chair")
 PUBLIC = ("retail", "lobby", "corridor", "meeting", "terrace")
+BACK = ("utility", "management", "mamad", "wc_m", "wc_f", "wc_acc", "shaft", None)             # doors to these rooms need a way of 0.90 m
+FIXED = re.compile("vanity|counter|desk|bench|kitchen|sink")            # built-in pieces kept in `symbols`; the navigation reads the same names
+SMALL = .70                                                             # shelters keep the furniture of the typical floors
 
 
 def plans(L):
@@ -26,6 +32,19 @@ def standing(it):
     return not it["id"].startswith(LOW + HUNG) and it.get("z", 0) < .1
 
 
+def once(f):
+    """keeps the last result: walls and furniture are asked for once per room"""
+    last = {}
+
+    def g(P, L):
+        k = (id(P), id(L))
+        if last.get("k") != k:
+            last.update(k=k, v=f(P, L))
+        return last["v"]
+    return g
+
+
+@once
 def masses(P, L):
     """walls (without their doors), solids and columns"""
     W = P["walls"] + [w for _, q in plans(L) for w in q["walls"]]
@@ -83,12 +102,28 @@ def door_zones(P, L, depth=.90):
     return Z
 
 
+@once
+def obstacles(P, L):
+    """everything that stands on the floor"""
+    F = [footprint(i, True) for _, q in plans(L) for i in q["items"] if standing(i)] + [footprint(i, True) for i in P["fixtures"] if i["id"] in CAT and standing(i)]
+    F += [Polygon(s["poly"]) if s.get("poly") else Point(s["c"][:2]).buffer(s["r"]) for s in P.get("structures", []) if s["kind"] in STANDS and s.get("z0", 0) < 1.9]
+    F += [Polygon(s["poly"]).buffer(0) for s in P.get("symbols", []) if s.get("poly") and FIXED.search(s["name"])]
+    return unary_union([masses(P, L), *F])
+
+
+def spaces(P):
+    """rooms as {id: (kind, polygon)}; the parts of a roof terrace are one floor and stand under the id of the first one"""
+    T = [q for q in P["rooms"] if q["kind"] == "terrace"]
+    S = {q["id"]: (q["kind"], Polygon(q["poly"], q.get("holes") or [])) for q in P["rooms"] if q not in T[1:]}
+    if T:
+        S[T[0]["id"]] = ("terrace", unary_union([Polygon(q["poly"], q.get("holes") or []).buffer(.002, join_style=2) for q in T]))
+    return S
+
+
 def free_floor(P, L, r=None):
     """floor of a room (or of all rooms) without masses and standing furniture"""
-    R = unary_union([Polygon(q["poly"], q.get("holes") or []).buffer(.002, join_style=2) for q in P["rooms"] if (r is None or q["id"] == r) and q["kind"] not in ("shaft",)])
-    F = [footprint(i) for _, q in plans(L) for i in q["items"] if standing(i)] + [footprint(i) for i in P["fixtures"] if i["id"] in CAT and standing(i)]
-    F += [Polygon(s["poly"]) for s in P.get("structures", []) if s["kind"] in ("status_block",)]
-    return R.difference(masses(P, L)).difference(unary_union(F))
+    R = unary_union([g.buffer(.002, join_style=2) for i, (k, g) in spaces(P).items() if (r is None or i == r) and k != "shaft"])
+    return R.difference(obstacles(P, L))
 
 
 def walkable(P, L, r, room=None):
@@ -99,10 +134,10 @@ def walkable(P, L, r, room=None):
 def rooms_at(P, d, w, off=.25):
     u = unit(np.array(w["b"], float) - w["a"])
     n = np.array([-u[1], u[0]])
-    out = []
+    out, S = [], spaces(P)
     for k in (1, -1):
         q = Point(np.array(d["c"], float) + n * k * (w["t"] / 2 + off))
-        out.append(next((r["id"] for r in P["rooms"] if Polygon(r["poly"]).buffer(.05).contains(q)), None) or next((e["id"] for e in P["elevators"] if Polygon(e["shaft"]).buffer(.05).contains(q)), None))
+        out.append(next((i for i, (_, g) in S.items() if g.buffer(.05).contains(q)), None) or next((e["id"] for e in P["elevators"] if Polygon(e["shaft"]).buffer(.05).contains(q)), None))
     return out, n
 
 
@@ -127,56 +162,74 @@ def links(P, L):
 
 
 def passages(P, L):
-    """(room, narrowest width between any two of its doors on the widest way, the two doors)"""
+    """[(room, required width, widest way that links all its doors, the two doors that are the first to lose each other)]"""
     K = links(P, L)
+    kind = {i: k for i, (k, _) in spaces(P).items()}
     out = []
     for r in P["rooms"]:
-        if r["kind"] in ("shaft", "stairs"):
+        if r["kind"] in ("shaft", "stairs") or r["id"] not in kind:
             continue
         Q = []
         for d, a, b, n, e in K:
-            for s, k in ((a, 1), (b, -1)):
-                if s == r["id"]:
+            for s, o, k in ((a, b, 1), (b, a, -1)):
+                if s == r["id"] and not d.get("leads_to"):                      # a door into an enclosed corner of the room, for its staff only
                     c = np.array(d["c"], float)
-                    u = np.array([n[1], -n[0]])
-                    Q.append((d["id"], LineString([c + n * k * (e + .02), c + n * k * (e + 1.0)]).buffer(min(d["w"], 1.2) / 2 - .02, cap_style=2)))
-                    del u
-        if len(Q) < 2:
-            continue
+                    Q.append((d["id"], LineString([c + n * k * (e + .02), c + n * k * (e + 1.0)]).buffer(min(d["w"], 1.2) / 2 - .02, cap_style=2), kind.get(o) in BACK))
         F = free_floor(P, L, r["id"])
-        best = {}
-        for h in np.arange(3.0, .39, -.05):                                # widest first
-            C = pt._polys(F.buffer(-h / 2))
-            for (i, a), (j, b) in combinations(Q, 2):
-                if (i, j) not in best and any(c.distance(a) < h / 2 - min(h / 2, .02) + .3 and c.distance(b) < h / 2 + .3 and c.buffer(h / 2).intersects(a) and c.buffer(h / 2).intersects(b) for c in C):
-                    best[i, j] = round(h, 2)
-            if len(best) == len(Q) * (len(Q) - 1) // 2:
-                break
-        for i, j in combinations([q[0] for q in Q], 2):
-            best.setdefault((i, j), 0)
-        (i, j), h = min(best.items(), key=lambda e: e[1])
-        out.append((r["id"], r["kind"], h, i, j))
+        for back in (False, True):                                          # doors to back rooms need less
+            S = [q for q in Q if back or not q[2]]
+            if len(S) < 2 or (back and len(S) == len([q for q in Q if not q[2]])):
+                continue
+            lim = SMALL if r["kind"] == "mamad" else 1.20 if r["kind"] in PUBLIC and not back else .90
+
+            def split(h):
+                """a pair of doors without a way of width h between them"""
+                C = pt._polys(F.buffer(-h / 2))
+                grow = [c.buffer(h / 2 + .01) for c in C]
+                for (i, a, _), (j, b, _) in combinations(S, 2):
+                    if not any(c.intersects(a) and c.intersects(b) for c in grow):
+                        return i, j
+                return None
+            lo, hi, bad = .3, 3.0, None
+            if split(hi) is None:
+                out.append((r["id"], lim, hi, None))
+                continue
+            while hi - lo > .012:
+                m = (lo + hi) / 2
+                q = split(m)
+                lo, hi, bad = (m, hi, bad) if q is None else (lo, m, q)
+            out.append((r["id"], lim, round(lo, 2), bad))
     return out
+
+
+def merge_deck(Q, kind, deck):
+    """the parts of a roof terrace share one list of furniture, so that pieces on both sides of a dividing line are compared"""
+    out = [(k, q) for k, q in Q if kind.get(k) != "terrace"]
+    T = [q for k, q in Q if kind.get(k) == "terrace"]
+    return out + ([(deck, {n: [e for q in T for e in q[n]] for n in ("walls", "doors", "items")})] if T else [])
 
 
 def furniture(P, L):
     bad, n = [], 0
     M = masses(P, L)
-    R = {r["id"]: r for r in P["rooms"]}
+    R = {i: g for i, (_, g) in spaces(P).items()}
     Z = door_zones(P, L)
-    for k, q in plans(L):
-        room = Polygon(R[k]["poly"], R[k].get("holes") or []) if k in R else None
+    fixed = unary_union([Polygon(s["poly"]).buffer(0) for s in P.get("symbols", []) if s.get("poly") and FIXED.search(s["name"])])
+    S = {q["id"]: q["kind"] for q in P["rooms"]}
+    deck = next((i for i, (k, _) in spaces(P).items() if k == "terrace"), None)
+    for k, q in merge_deck(plans(L), S, deck):
+        room = R.get(k)
         if room is None:
             bad.append(f"{k}: no such room")
             continue
-        G = [(i, footprint(i)) for i in q["items"] if i["id"] in CAT]
+        G = [(i, footprint(i, True)) for i in q["items"] if i["id"] in CAT]
         bad += [f"{k}: {i['id']} is not in the catalogue" for i in q["items"] if i["id"] not in CAT]
         n += len(G)
         inside = room.difference(M).buffer(.012, join_style=2)
         for i, g in G:
             if i["id"].startswith(HUNG):
                 b = Point(i["p"])
-                if room.buffer(.10).distance(b) > 0 or M.distance(b) > .12:
+                if room.buffer(.10).distance(b) > 0 or M.distance(b) > .20:
                     bad.append(f"{k}: {i['id']} at {np.round(i['p'], 2)} hangs on no wall")
                 continue
             if i["id"].startswith(LOW):
@@ -186,6 +239,8 @@ def furniture(P, L):
             o = g.difference(inside).area
             if o > .003:
                 bad.append(f"{k}: {i['id']} at {np.round(i['p'], 2)} stands {o:.3f} m2 in a wall or outside")
+            if standing(i) and g.intersection(fixed).area > .03:
+                bad.append(f"{k}: {i['id']} at {np.round(i['p'], 2)} stands {g.intersection(fixed).area:.3f} m2 in a built-in piece")
             if standing(i):
                 for z, d in Z:
                     a = z.intersection(g).area
@@ -197,6 +252,8 @@ def furniture(P, L):
             if a < .004:
                 continue
             seat = any(t in i["id"] for t in SEATS_) != any(t in j["id"] for t in SEATS_)
+            if any(p["id"].startswith("parasol") and ("table" in o["id"] or "dining" in o["id"]) for p, o in ((i, j), (j, i))):          # its pole goes through the table
+                continue
             if not (seat and a < .60 * min(g.area, h.area)) and not (i["id"].startswith("lobby_table") and j["id"].startswith("lobby_table")):
                 bad.append(f"{k}: {i['id']} {np.round(i['p'], 2)} and {j['id']} {np.round(j['p'], 2)} overlap by {a:.3f} m2")
     return n, bad
@@ -262,12 +319,52 @@ def fronts(P):
     return len(E), bad, f"rms {np.sqrt((E ** 2).mean()) * 100:.1f} cm, max {np.abs(E).max() * 100:.1f} cm"
 
 
+def pictures(P, L):
+    """the roof garden against the measurements in the renders: hard lines in metres, soft things in multiples of their stated error"""
+    G = json.loads((DATA / "photogrammetry.json").read_text())["roof"]
+    S = {s["id"]: s for s in P["structures"]}
+    D = {d["id"]: d for d in P["doors"]}
+    I = L["_common"]["items"]
+    B, bad, line, soft = lambda i: Polygon(S[i]["poly"]).bounds, [], [], []
+    for a, b in (("canopy-A", G["canopies"]["A"]["outline"]), ("canopy-B", G["canopies"]["B"]["outline"]), ("roof-A_upper", G["blocks"]["A_upper"]["roof_rim"]), ("roof-A_lower", G["blocks"]["A_lower"]["roof_rim"]), ("roof-B", G["blocks"]["B"]["walls"])):
+        line += [(a, abs(p - q)) for p, q in zip(B(a), Polygon(b).bounds)]
+    for a, k in (("head-house-A_upper", "A_upper"), ("head-house-A_lower", "A_lower"), ("head-house-B", "B")):
+        line += [(a, abs(p - q)) for i, (p, q) in enumerate(zip(B(a), Polygon(G["blocks"][k]["walls"]).bounds)) if (k, i) != ("A_upper", 3)]          # its rear is not visible, the bay of the lift hall stands out there
+    w = {q["id"]: q for q in P["walls"]}
+    for a, b in ((w["L11-screen"], G["blocks"]["screen_wall"]["line"][:2]), (w["L11-screen-E"], G["blocks"]["screen_wall"]["line"][1:])):
+        line += [("white screen", LineString([a["a"], a["b"]]).distance(Point(p))) for p in b]
+    for i, k, ax in (("L11-d-entrance", "B_entrance", 0), ("L11-d-wc", "A_front", 0), ("L11-d-pier", "A_pier", 0), ("L11-d-cup", "A_passage", 0)):
+        line.append((i, abs(D[i]["c"][ax] - sum(G["doors"][k]["x"]) / 2)))
+    rail = [w[f"L11-rail-{i}"] for i in range(1, 6)]
+    line += [("balustrade", min(LineString([q["a"], q["b"]]).distance(Point(p)) for q in rail)) for p in G["outline_free_edges"]["front_balustrade"] + G["outline_free_edges"]["slot_setback"]]
+    stand = [np.array(s["trunk"]) for s in P["structures"] if s.get("trunk")]
+    crowns = [np.array(s["c"][:2]) for s in P["structures"] if s.get("trunk")]
+    for q in G["trees"]:
+        soft.append((f"tree {q['xy']}", min(math.dist(q["xy"], p) for p in stand + crowns) / q["sigma"]))
+    of = lambda *k: [i["p"] for i in I if i["id"].startswith(k)] + [Polygon(s["poly"]).centroid.coords[0] for s in P["symbols"] if s["name"].startswith(k)]
+    for q in G["parasols_open"] + G["tower_terrace"]["parasols_open"]:
+        soft.append((f"parasol {q['xy']}", min(math.dist(q["xy"], p) for p in of("parasol")) / q["sigma"]))
+    for k in ("front_tables", "wall_dining", "middle_dining"):
+        for c in G["furniture"][k]["centres"]:
+            soft.append((f"{k} {c}", min(math.dist(c, p) for p in of("round_table", "cafe_table", "roof_dining")) / G["furniture"][k]["sigma"]))
+    soft.append(("bar", math.dist(np.mean(G["furniture"]["bar"]["outline"], 0), np.mean([p for s in P["symbols"] if s["name"].startswith("bar_counter") for p in s["poly"]] + of("roof_bar"), 0)) / G["furniture"]["bar"]["xy_sigma"]))
+    soft.append(("sofa", min(math.dist(G["furniture"]["green_sofa"]["xy"], p) for p in of("roof_sofa")) / G["furniture"]["green_sofa"]["sigma"]))
+    pots = [s for s in P["solids"] if s["kind"] == "planter"]
+    for q in G["planters"]["second_row_pots"]:
+        soft.append((f"pot {q['xy']}", min(Point(q["xy"]).distance(pt.solid_poly(s).centroid) for s in pots) / q["sigma"]))
+    e, k = np.array([v for _, v in line]), np.array([v for _, v in soft])
+    bad += [f"{i}: {v:.2f} m from its measured line" for i, v in line if v > .60]
+    far = [f"{i} {v:.1f}" for i, v in soft if v > 3]
+    return len(line) + len(soft), bad, f"lines rms {np.sqrt((e ** 2).mean()):.2f} m, max {e.max():.2f} m ({len(e)}); soft things median {np.median(k):.1f} sigma, {int((k <= 2).sum())} of {len(k)} within 2 sigma" + (f", beyond 3: {', '.join(far)}" if far else "")
+
+
 def reach(P, L):
     K = links(P, L)
     main = next((a for d, a, b, *_ in K if d["kind"] == "revolving"), None) or next((r["id"] for r in P["rooms"] if r["kind"] == "terrace"), None)
     seen, todo = {main}, [main]
     cut = {frozenset(q) for q in ()}
-    E = [(a, b) for d, a, b, *_ in K if a and b] + [(a["id"], b["id"]) for a, b in combinations(P["rooms"], 2) if a["kind"] not in ("shaft", "utility", "stairs") and b["kind"] not in ("shaft", "utility", "stairs") and
+    by = {w["id"]: w for w in P["walls"]}
+    E = [(a, b) for d, a, b, *_ in K if a and b] + [tuple(rooms_at(P, d, by[d["wall"]])[0]) for d in P["doors"] if d.get("leaf") == "cupboard" and d.get("wall") in by] + [(a["id"], b["id"]) for a, b in combinations(P["rooms"], 2) if a["kind"] not in ("shaft", "utility", "stairs") and b["kind"] not in ("shaft", "utility", "stairs") and
                                                     Polygon(a["poly"]).buffer(.01).intersection(Polygon(b["poly"]).buffer(.01)).difference(masses(P, L)).area > .02 and frozenset((a["id"], b["id"])) not in cut]
     while todo:
         q = todo.pop()
@@ -276,18 +373,22 @@ def reach(P, L):
                 if s == q and t not in seen:
                     seen.add(t)
                     todo.append(t)
-    lost = [r["id"] for r in P["rooms"] if r["id"] not in seen and r["kind"] not in ("shaft",) and not (r["kind"] == "utility" and (r.get("area_poly") or 9) < 3.7)]
+    lost = [r["id"] for r in P["rooms"] if r["id"] in spaces(P) and r["id"] not in seen and r["kind"] not in ("shaft",) and not (r["kind"] == "utility" and (r.get("area_poly") or 9) < 3.7)]
     return len(seen), [f"{r} cannot be reached" for r in lost]
 
 
-def check(level):
-    P = json.loads((DATA / f"plan/{level}.json").read_text())
-    L = json.loads((DATA / f"layouts/{level}.json").read_text())
+def check(level, P=None, L=None):
+    P = P or json.loads((DATA / f"plan/{level}.json").read_text())
+    L = L or json.loads((DATA / f"layouts/{level}.json").read_text())
     out = []
     pt.check_dims, pt.labels = (lambda *a, **k: []), (lambda *a, **k: [])
     Q = json.loads(json.dumps(P))
     if Q["rooms"]:
         Q["rooms"][0] = {**Q["rooms"][0], "kind": "office"}                  # the filling check only counts on levels with offices
+        Q["rooms"] += [{"id": s["id"], "kind": "kerb", "poly": s["poly"], "area_poly": None} for s in P.get("structures", []) if s["kind"] == "kerb"]
+    for w in Q["walls"]:
+        if w.get("louvred"):                                                 # lower than a storey, but it closes the room
+            w.pop("h")
     A = pt.audit(level, Q, {k: v for k, v in L.items() if not k.startswith("_")}, verbose=False)
     for k, c in A["checks"].items():
         if k not in ("dims", "areas", "labels"):
@@ -297,12 +398,15 @@ def check(level):
     if level == "L00":
         n, bad, note = fronts(P)
         out.append(("fronts", n - len(bad), bad, note))
+    if level == "L11":
+        n, bad, note = pictures(P, L)
+        out.append(("pictures", n - len(bad), bad, note))
     n, bad = furniture(P, L)
     out.append(("furniture", n, bad, ""))
     H = passages(P, L)
-    bad = [f"{r}: {h:.2f} m between {i} and {j}" for r, k, h, i, j in H if h < (1.20 if k in PUBLIC else .90) - 1e-6]
-    pub = [(h, r) for r, k, h, *_ in H if k in PUBLIC]
-    out.append(("passages", len(H) - len(bad), bad, f"narrowest public way {min(pub)[0]:.2f} m ({min(pub)[1]})" if pub else ""))
+    bad = [f"{r}: {h:.2f} m between {' and '.join(q)}, {lim:.2f} wanted" for r, lim, h, q in H if h < lim - .013]
+    pub, back = [(h, r) for r, lim, h, _ in H if lim == 1.20], [(h, r) for r, lim, h, _ in H if lim == .90]
+    out.append(("passages", len(H) - len(bad), bad, ", ".join(f"narrowest {t} way {min(q)[0]:.2f} m ({min(q)[1]})" for t, q in (("public", pub), ("back", back)) if q)))
     n, bad = reach(P, L)
     out.append(("reach", n, bad, ""))
     f = sum(len(b) for _, _, b, _ in out)

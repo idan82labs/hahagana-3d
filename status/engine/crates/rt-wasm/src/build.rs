@@ -103,7 +103,7 @@ impl Pair {
 
 /// Rows with this flag leave no trace (clear glass that reflections look through)
 pub const SKIP: u8 = 128;
-/// `flags`: per material row the bits of `cells::meta`, shifted down by 9, and SKIP
+/// `flags`: per material row the bits of `cells::meta`, shifted down by 9, and SKIP. Bit 15 of a material number: LIGHTMAP
 fn pairs(m: &Mesh, g: &Grid, flags: &[u8]) -> Vec<Pair> {
     let q: Vec<[u32; 3]> = m.p.iter().map(|&p| g.corner(p)).collect();
     let room = g.bounds();
@@ -116,7 +116,8 @@ fn pairs(m: &Mesh, g: &Grid, flags: &[u8]) -> Vec<Pair> {
         let p = t.map(|v| m.p[v as usize]);
         (0..3).all(|a| p.iter().any(|p| p[a] > room.lo[a]) && p.iter().any(|p| p[a] < room.hi[a]))
     };
-    let flag = |t: usize| *flags.get(m.mat[m.tri[t][0] as usize] as usize).unwrap_or(&0);
+    let row = |t: usize| m.mat[m.tri[t][0] as usize] as u32;
+    let flag = |t: usize| *flags.get((row(t) & meta::MATERIAL) as usize).unwrap_or(&0);
     let used: Vec<bool> = m.tri.iter().enumerate().map(|(i, t)| flag(i) & SKIP == 0 && inside(t) && has_area(t)).collect();
     // directed edges by end points; the partner of an edge runs the other way
     let ends = |e: u32| {
@@ -136,11 +137,12 @@ fn pairs(m: &Mesh, g: &Grid, flags: &[u8]) -> Vec<Pair> {
             (next[e], head[s]) = (head[s], e as u32);
         }
     }
-    let meta = |t: usize| m.mat[m.tri[t][0] as usize] as u32 & meta::MATERIAL | (flag(t) as u32) << 9;
-    let alike = |a: u32, b: u32, unit: bool| {
+    let meta = |t: usize| row(t) & meta::MATERIAL | (flag(t) as u32) << 9 | (row(t) >> 15) * (meta::LIGHTMAP | meta::UNIT_UV);
+    let alike = |a: u32, b: u32, kind: u32| {
         let (a, b) = (a as usize, b as usize);
+        let far = if kind & meta::LIGHTMAP != 0 { 1e-4 } else if kind & meta::UNIT_UV != 0 { 0.01 } else { 0.04 };
         let near = m.tint[a].to_le_bytes().iter().zip(m.tint[b].to_le_bytes()).all(|(x, y)| x.abs_diff(y) <= 12);
-        a == b || near && (m.uv[a] - m.uv[b]).abs().max_element() < if unit { 0.01 } else { 0.04 } && m.office[a] == m.office[b]
+        a == b || near && (m.uv[a] - m.uv[b]).abs().max_element() < far && m.office[a] == m.office[b]
     };
     let area = |t: &[u32]| {
         let mut b = Aabb::EMPTY;
@@ -160,7 +162,7 @@ fn pairs(m: &Mesh, g: &Grid, flags: &[u8]) -> Vec<Pair> {
                 let mut o = head[slot(b, a)];
                 while o != NONE {
                     let (u, (c, d)) = (o as usize / 3, ends(o));
-                    if u != t && mate[u].0 == NONE && q[c as usize] == q[b as usize] && q[d as usize] == q[a as usize] && meta(u) == meta(t) && alike(c, b, meta(t) & meta::UNIT_UV != 0) && alike(d, a, meta(t) & meta::UNIT_UV != 0) {
+                    if u != t && mate[u].0 == NONE && q[c as usize] == q[b as usize] && q[d as usize] == q[a as usize] && meta(u) == meta(t) && alike(c, b, meta(t)) && alike(d, a, meta(t)) {
                         let far = m.tri[u][(o as usize + 2) % 3];
                         let [x, y, z] = m.tri[t];
                         let gain = area(&[x, y, z, far]) / (area(&m.tri[t]) + area(&m.tri[u])).max(1e-20);

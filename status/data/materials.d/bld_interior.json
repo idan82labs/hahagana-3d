@@ -1,0 +1,4 @@
+{
+"_doc": "Finishes of the interior shell of floors 1-10, used by pipeline/building/interior*.py",
+"bld_int_border": {"set": "porcelain_corridor", "tile": 2.4, "color": "#897c6e", "rough": 0.68, "roughTex": 0.1, "metal": 0, "normal": 0.35, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null, "macro": 0.03, "macroRough": 0.0, "detail": false, "grain": false, "avg": [0.2045, 0.166, 0.126]}
+}

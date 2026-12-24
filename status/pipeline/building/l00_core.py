@@ -15,7 +15,10 @@ CLAD = {"north": .03, "lift": .03, "hall": .0}                # stone in front o
 def core(C, plan=None, layout=None, out=None):
     if out: interior_fit.OUT = Path(out); A.OUT.append(Path(out)); (Path(out) / "assets/geo").mkdir(parents=True, exist_ok=True)
     g = C.g; load = ip.pt.load_level; P = json.loads(json.dumps(g.P)); ip.pt.load_level = lambda lv, *a, **k: copy.deepcopy(P) if lv == "L00" else load(lv, *a, **k)
-    gl = {w["id"] for w in g.glass}; P["doors"] = [d for d in P["doors"] if d.get("wall") not in gl]                         # doors in glazed partitions: l00_finish
+    gl = {w["id"] for w in g.glass}; P["doors"] = [d for d in P["doors"] if d.get("wall") not in gl and d["kind"] != "glazing"]; P["walls"] += [dict(w) for w in g.framed.values()]          # doors in glazed partitions and windows: l00_finish
+    W = {w["id"]: w for w in P["walls"]}
+    for d in P["doors"]:                                                                                                    # some lift doors are drawn on the face of the wall
+        if d["kind"] == "elevator" and d.get("wall") in W: w = W[d["wall"]]; a = np.array(w["a"], float); u = unit(np.array(w["b"], float) - a); d["c"] = (a + u * float((np.array(d["c"], float) - a) @ u)).tolist()
     own = {c["id"] for c in g.columns if c["facade"]}; P["solids"] = [q for q in P["solids"] if q["id"] not in own]          # column of the facade team
     try: L = ip.Level("L00")
     finally: ip.pt.load_level = load
@@ -37,7 +40,7 @@ def core(C, plan=None, layout=None, out=None):
     for i in F.items: C.items.append(i)
     for l in F.lamps + B.lamps: C.lamps.append({**l, "c": [round(float(q), 3) for q in l["c"]], "size": [round(float(q), 3) for q in l["size"]], "rot": round(float(l["rot"]) % 360, 2), "klm": round(float(l["klm"]), 3)})
     for n in L.notes: g.notes.append("core: " + n) if n not in g.notes else None
-    signs(C); return L
+    signs(C); safety(C); return L
 
 
 def lift_doors(C, F, L):
@@ -85,3 +88,31 @@ def signs(C):
                     c = x + s * (o.w / 2 + .20)
                     if .1 < c < f.L - .1 and not any(a - .12 < c < b + .12 for a, b, *_ in f.openings): C.add(ID[q.kind], f.P(c, -.001), f.rot + 180, part="signs", ref=o.id); break
             elif q.kind == "stairs": p = f.P(x, -.55); C.add("exit_sign", p, f.rot, C.ceil_at(p), part="signs", ref=o.id) if C.ceil_at(p) < 3.6 else C.add("exit_sign", f.P(x, -.035), f.rot + 180, o.h + .42, part="signs", ref=o.id)
+
+
+def safety(C):
+    """hose cabinets near the stairs, exit signs in front of outer doors of the corridors, light switches beside the doors of the closed rooms"""
+    g = C.g; run = [f for f in g.faces if f.room is not None and f.room.style == "corridor" and f.column is None and f.L > 1.2]; have = []
+    for o in g.doors:
+        if not any(r is not None and r.kind == "stairs" for r in (o.left, o.right)): continue
+        best = None
+        for f in run:
+            for a, b in free_iv(Wall(C, f, 2.4), .15, f.L - .15, .16):
+                if b - a < 1.05: continue
+                x = min(max(f.x_of(o.c), a + .52), b - .52); p = np.array(f.P(x)); d = math.dist(p, o.c); front = box_at(p, f.t, -.5, .5, -1.25, -.02)
+                if d < 14 and (best is None or d < best[0]) and f.room.poly.covers(front) and all(math.dist(p, q) > 1.6 for q in have): best = (d, f, x)
+        if best: _, f, x = best; have.append(f.P(x)); C.add("fire_cabinet", f.P(x, -.127), f.rot + 180, part="fittings", ref="safety:" + o.id)
+        else: C.say(f"no free wall for a hose cabinet near {o.id}")
+    for d in g.facade_doors:
+        if d.get("n") is None: continue
+        p = np.array(d["p"], float) + np.array(d["n"], float) * .9; r = g.room_at(p)
+        if r is not None and r.style == "corridor": C.add("exit_sign", p, math.degrees(math.atan2(d["n"][1], d["n"][0])) - 90, C.ceil_at(p), part="signs", ref=d["id"])
+    for o in g.doors:
+        if o.kind not in ("single", "wc", "double") or o.d.get("leaf") == "cupboard" or o.wall["kind"] == "partition_glass": continue
+        for r in (o.left, o.right):
+            if r is None or r.kind in ("lobby", "corridor", "shaft", "lift", "stairs", "retail") or r.poly.area < 2.2: continue
+            f = next((f for f in g.faces if f.room is r and any(q[4] is o for q in f.openings)), None)
+            if f is None: continue
+            x = f.x_of(o.c); h = f.x_of(o.d["hinge"]) if o.d.get("hinge") else x - 1; k = 1 if h < x else -1                    # lock side first
+            for c in (x + k * (o.w / 2 + .19), x - k * (o.w / 2 + .19)):
+                if .08 < c < f.L - .08 and not any(a - .1 < c < b + .1 for a, b, *_ in f.openings): C.add("wall_switch", f.P(c, -.001), f.rot + 180, part="fittings", ref=o.id); break

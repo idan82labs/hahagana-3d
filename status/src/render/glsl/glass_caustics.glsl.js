@@ -22,8 +22,10 @@ float paneBeam(vec2 q, vec2 s, float seed, float H, vec2 sg, vec2 b, float fin) 
   bool tall = s.y > s.x; if (!tall) { q = q.yx; h = h.yx; k = k.yx; b = b.yx; }                                          // x = short side of the pane from here on
   float W = 2. * h.x, g = 3.2 * k.x / (W * h.x), e = 3.14159 / W * max(h.y - abs(q.y), 0.); g *= 1. - (1. + .5 * e) * exp(-e);  // the edge holds the sheet flat towards its short ends
   float x = q.x / h.x, u = x / max(1. + 1.4 * g, .3); u = clamp(x / max(1. + g * (3. - min(u * u, 1.)) * .5, .3), -1., 1.);
-  float gain = 1. / max(abs(1. + 1.5 * g * (1. - u * u)), .22 + b.x / W), hx = h.x * abs(1. + g), hy = h.y + 1.571 / W * k.y * (1. - u * u);
-  if (tall) hx -= fin; else hy -= fin; return gain * clamp((hx - abs(q.x)) / b.x + .5, 0., 1.) * clamp((hy - abs(q.y)) / b.y + .5, 0., 1.) * step(0., min(hx, hy));
+  float wide = max(abs(1. + g), g < -.667 ? sqrt(1. + .6667 / g) * -(g + .6667) : 0.);                                  // beyond the focus the light folds over
+  float gain = mix(1. / max(1. + 1.5 * g * (1. - u * u), .1 + .9 * b.x / W), 1. / max(wide, 1e-3), 1. - smoothstep(-.85, -.45, g));
+  vec2 c = vec2(h.x * wide, h.y + 1.571 / W * k.y * (1. - u * u)); if (tall) c.x *= max(1. - fin / h.x, 0.); else c.y -= fin; if (min(c.x, c.y) <= 0.) return 0.;
+  vec2 v = min(clamp((c - abs(q)) / b + .5, 0., 1.), 2. * c / b); return gain * v.x * v.y;                               // softened by the size of the sun, no light lost
 }
 vec3 facadeGlints(vec3 p, vec3 n) {
   vec3 E = vec3(0.); if (uGlintN == 0 || uSunDir.y < .01 || uSunE.g < .05) return E;

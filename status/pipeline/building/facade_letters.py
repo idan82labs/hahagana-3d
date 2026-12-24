@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Outlines of the shop signs -> facade_letters.json (metres at x-height 1, baseline at 0, origin at the left end of the text).
-Our own flattening of open fonts (SIL OFL / Apache 2.0): Manrope (in assets/ui/fonts), Inter Display, Caladea, Carlito, Liberation Serif from the system.
+Our own flattening of open fonts (SIL OFL / Apache 2.0): Manrope (in assets/ui/fonts), Inter Display, Caladea, Liberation Serif from the system.
 Only needed when a text or a font changes; reading Manrope (woff2) needs the python module `brotli`.
 usage: python3 status/pipeline/building/facade_letters.py"""
 import json, math, sys

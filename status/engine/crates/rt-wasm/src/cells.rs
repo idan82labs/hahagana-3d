@@ -31,6 +31,10 @@ pub mod meta {
     pub const GLASS: u32 = 1 << 11;
     /// uv is stored in 1/8192 (atlas coordinates) instead of 1/64 (metres)
     pub const UNIT_UV: u32 = 1 << 12;
+    /// uv is the place in the lightmap atlas (with UNIT_UV): triangles of different charts must not share corners
+    pub const LIGHTMAP: u32 = 1 << 13;
+    /// light source: does not stop shadow rays either, so that they can aim at the middle of a lamp
+    pub const LAMP: u32 = 1 << 14;
 }
 
 /// Integer grid of one hierarchy: boxes use whole units (16 bit), corners sixteenths (20 bit). Uniform, so angles survive.

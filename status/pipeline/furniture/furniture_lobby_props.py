@@ -94,14 +94,22 @@ def coffee_bag(L, w=.085, d=.055, h=.21, dark=True, key="b"):
 
 
 # ------------------------------------------------------------------ pastries
+# level .5 = second row of a display at LOD0: same look as level 0, a third of its triangles
+def _chips(g, k, R, top, col, s=.0054):
+    """chocolate chips / sugar pearls as small three-sided points; top(r) = height of the surface"""
+    o = []
+    for _ in range(k): a, r = g.uniform(0, TAU), R * math.sqrt(g.uniform(.02, 1)); o.append(lathe([(s, -.0014), (0, s * .36)], 4, MT, sa=20).scale(1, .78, 1).tint(col).rz(g.uniform(0, 120)).move(r * math.cos(a), r * math.sin(a), top(r)))
+    return o
+
+
 def _crust(p, a, b, key, f=22, lo=.0):
     """two-tone baked colour from noise and upward facing"""
     n, ar = tri_normals(p.P, p.T); acc = np.zeros_like(p.P); [np.add.at(acc, p.T[:, k], n * ar[:, None]) for k in range(3)]; up = norm(acc)[:, 2]; t = np.clip(.45 + .45 * up + .35 * noise3(p.P, f, sum(map(ord, str(key))) % 97, 2) - lo, 0, 1)[:, None]; p.C = lin(a) * (1 - t) + lin(b) * t; return p
 
 
 def croissant(L, key="cr", l=.15):
-    g = rng(key); n, m = ((23, 9), (11, 6), (6, 4))[L]; t = np.linspace(-1, 1, n); a = t * 1.25; R = l * .42; P = np.stack([R * 1.25 * np.sin(a), R * .85 * (np.cos(a) - .55), np.zeros(n)], 1); r = l * (.215 * (1 - np.abs(t) ** 2.3) ** .75 + .028); seg = (t + 1) / 2 * 7; r = r * (1 + (.12 if L < 2 else 0) * (np.abs(np.mod(seg, 1) - .5) * 2) ** .6 * (np.abs(t) < .93) - (.07 if L < 2 else 0)); P[:, 2] = r * .80
-    p = tube(P, r, MT, m, sa=70, up=(0, 0, 1)); p.P[:, 2] = np.maximum(p.P[:, 2] * .88, .0); return [_crust(p, "#8e4a17", "#d99a4e", key, 30)]
+    mid = L == .5; L = int(L); n, m = (15, 6) if mid else ((23, 9), (11, 6), (6, 5))[L]; t = np.linspace(-1, 1, n); a = t * 1.25; R = l * .42; P = np.stack([R * 1.25 * np.sin(a), R * .85 * (np.cos(a) - .55), np.zeros(n)], 1); r = l * (.215 * (1 - np.abs(t) ** 2.3) ** .75 + (.004 if mid else .028)); seg = (t + 1) / 2 * 7; r = r * (1 + (.12 if L < 2 else 0) * (np.abs(np.mod(seg, 1) - .5) * 2) ** .6 * (np.abs(t) < .93) - (.07 if L < 2 else 0)); P[:, 2] = r * .80
+    p = tube(P, r, MT, m, sa=70, up=(0, 0, 1), caps=not mid); p.P[:, 2] = np.maximum(p.P[:, 2] * .88, .0); return [_crust(p, "#8e4a17", "#d99a4e", key, 30)]
 
 
 def bun(L, r=.045, h=.05, a="#8f4f1c", b="#d08a3e", key="bn", seeds=0):
@@ -113,22 +121,24 @@ def bun(L, r=.045, h=.05, a="#8f4f1c", b="#d08a3e", key="bn", seeds=0):
 
 
 def muffin(L, dark=False, key="mf"):
-    n = S(L, 18, 9, 6); q = lathe([(0, .001), (.024, .001), (.0315, .040)], n, MT, sa=30).tint("#3a2a20" if dark else "#e8dcc4")
-    if L == 0: th = np.arctan2(q.P[:, 1], q.P[:, 0]); k = 1 + .035 * np.cos(th * n / 2); q.P[:, 0] *= k; q.P[:, 1] *= k
-    t = lathe([(.0315, .038), (.0385, .043), (.0395, .050), (.032, .062), (.016, .070), (0, .072)], n, MT, sa=75); displace(t, lambda v, N: .0022 * noise3(v, 70, 5, 2)) if L == 0 else None; o = [q, _crust(t, "#3b2114" if dark else "#a8642a", "#5f3a24" if dark else "#dca55c", key)]
-    if L == 0:
+    mid = L == .5; L = int(L); n = 11 if mid else S(L, 18, 9, 6); q = lathe([(.024, .001), (.0315, .040)], n, MT, sa=30).tint("#3a2a20" if dark else "#e8dcc4")
+    if L == 0 and not mid: th = np.arctan2(q.P[:, 1], q.P[:, 0]); k = 1 + .035 * np.cos(th * n / 2); q.P[:, 0] *= k; q.P[:, 1] *= k
+    t = lathe([(.0315, .038), (.0390, .045), (.0365, .056), (.022, .0675), (0, .072)] if mid else [(.0315, .038), (.0385, .043), (.0395, .050), (.032, .062), (.016, .070), (0, .072)], n, MT, sa=75); displace(t, lambda v, N: .0022 * noise3(v, 70, 5, 2)) if L == 0 else None; o = [q, _crust(t, "#3b2114" if dark else "#a8642a", "#5f3a24" if dark else "#dca55c", key)]
+    if mid: o += _chips(rng(key), 6, .027, lambda r: .0712 - 9.5 * r * r, "#24130b" if not dark else "#efe3cd")
+    elif L == 0:
         g = rng(key)
-        for i in range(7): a, r = g.uniform(0, TAU), g.uniform(.004, .027); o.append(cbox((r * math.cos(a), r * math.sin(a), .0705 - 9.5 * r * r - .003), (.007, .006, .005), MT, 0, rot=g.uniform(0, 90)).tint("#24130b" if not dark else "#efe3cd"))
+        for i in range(7): a, r = g.uniform(0, TAU), g.uniform(.004, .027); o.append(cbox((r * math.cos(a), r * math.sin(a), .0705 - 9.5 * r * r - .003), (.007, .006, .005), MT, 0, rot=g.uniform(0, 90), faces="xXyYZ").tint("#24130b" if not dark else "#efe3cd"))
     return o
 
 
 def tart(L, key="ta", berry=("#a51226", "#c22236", "#2c2350")):
-    n = S(L, 20, 10, 6); w = lathe([(.036, 0), (.046, .020), (.0435, .0205), (.040, .015), (0, .015)] if L < 2 else [(.036, 0), (.046, .02), (0, .02)], n, MT, sa=35)
+    mid = L == .5; L = int(L); n = 12 if mid else S(L, 20, 10, 6); w = lathe([(.036, 0), (.046, .020), (.0435, .0205), (.040, .015)] if L < 2 else [(.036, 0), (.046, .02), (0, .02)], n, MT, sa=35)
     if L == 0: th = np.arctan2(w.P[:, 1], w.P[:, 0]); k = 1 + .025 * np.cos(th * n / 2) * (np.hypot(w.P[:, 0], w.P[:, 1]) > .03); w.P[:, 0] *= k; w.P[:, 1] *= k
+    if L == 2: c = lin("#f3e2ae") * .45 + lin(berry[0]) * .30 + lin(berry[-1]) * .25; q = lathe([(.0405, .0202), (0, .0215)], n, MT, sa=35); q.C = np.tile(c, (len(q.P), 1)); return [_crust(w, "#a9682c", "#d9a05a", key), q]      # cream and berries as one mean colour
     o = [_crust(w, "#a9682c", "#d9a05a", key)]
     if L < 2:
         o.append(lathe([(.0415, .0165), (.030, .019), (0, .0195)], n, G).tint("#f3e2ae")); g = rng(key)
-        for i in range(9 if L == 0 else 4): r = .030 * math.sqrt((i + .3) / 9) if L == 0 else .020; a = i * 2.39996; o.append(lathe([(.0074, .001), (.0078, .0066), (0, .0128)], 6 if L == 0 else 4, G, sa=80).tint(berry[int(g.integers(len(berry)))], .15, (key, i)).move(r * math.cos(a), r * math.sin(a), .0175))
+        for i in range(8 if mid else 9 if L == 0 else 4): r = .030 * math.sqrt((i + .3) / 9) if L == 0 else .020; a = i * 2.39996; o.append(lathe([(.0074, .001), (.0078, .0066), (0, .0128)], 6 if L == 0 and not mid else 4, G, sa=80).tint(berry[int(g.integers(len(berry)))], .15, (key, i)).move(r * math.cos(a), r * math.sin(a), .0175))
     return o
 
 
@@ -159,18 +169,20 @@ def slice_(L, layers=("#5a321c", "#f1e4c8"), top="#f6efe0", h=.075, r=.115, ang=
 
 
 def cookie(L, key="co"):
-    g = rng(key); p = lathe([(0, 0), (.036, 0), (.040, .005), (.037, .010), (.018, .0125), (0, .012)] if L < 2 else [(.04, 0), (.038, .011), (0, .012)], S(L, 14, 8, 5), MT, sa=70); displace(p, lambda v, N: .0016 * noise3(v, 60, 3, 2)) if L == 0 else None; o = [_crust(p, "#9a5a26", "#cf9450", key)]
-    if L == 0:
-        for i in range(8): a, r = g.uniform(0, TAU), .030 * math.sqrt(g.random()); o.append(cbox((r * math.cos(a), r * math.sin(a), .0088), (.007, .006, .0055), MT, 0, rot=g.uniform(0, 90)).tint("#27140b"))
+    mid = L == .5; L = int(L); g = rng(key); p = lathe([(.037, 0), (.040, .005), (.031, .0115), (0, .0122)] if mid else [(.036, 0), (.040, .005), (.037, .010), (.018, .0125), (0, .012)] if L < 2 else [(.04, 0), (.038, .011), (0, .012)], 11 if mid else S(L, 14, 8, 7), MT, sa=70); displace(p, lambda v, N: .0016 * noise3(v, 60, 3, 2)) if L == 0 else None; o = [_crust(p, "#9a5a26", "#cf9450", key)]
+    if mid: o += _chips(g, 7, .029, lambda r: .0118, "#27140b", .0050)
+    elif L == 0:
+        for i in range(8): a, r = g.uniform(0, TAU), .030 * math.sqrt(g.random()); o.append(cbox((r * math.cos(a), r * math.sin(a), .0088), (.007, .006, .0055), MT, 0, rot=g.uniform(0, 90), faces="xXyYZ").tint("#27140b"))
     return o
 
 
 def baguette(L, key="sw", l=.21):
     """filled baguette lying along x"""
-    o = []; n, m = ((15, 9), (7, 6), (3, 4))[L]; t = np.linspace(-1, 1, n); r = .030 * (1 - np.abs(t) ** 4) ** .5 + .004
+    mid = L == .5; L = int(L); o = []; n, m = (9, 7) if mid else ((13, 9), (7, 6), (4, 4))[L]; prof = lambda x: .030 * (1 - np.abs(x) ** 4) ** .5 + .004; t = np.sin(np.linspace(-math.pi / 2, math.pi / 2, n)) * .4 + np.linspace(-1, 1, n) * .6 if L < 2 else np.array([-1, -.80, .80, 1]); r = prof(t)
     for half, z0, sq, col in ((0, 0, .62, ("#9c5a20", "#c98a44")), (1, .036, .85, ("#a7651f", "#dba455"))): p = tube(np.stack([t * l / 2, np.zeros(n), np.full(n, .0)], 1), r, MT, m, sa=70, up=(0, 0, 1)); p.P[:, 2] = np.where(p.P[:, 2] > 0, p.P[:, 2] * (sq if half else .25), p.P[:, 2] * (.25 if half else sq)); p.P[:, 1] *= 1.15; o.append(_crust(p.move(0, 0, z0 + (.018 if not half else 0)), *col, (key, half), 24))
     if L < 2:
-        for z, c, w, a in ((.0245, "#5f8a34", .038, .0055), (.0275, "#f2e6c8", .036, .002), (.0300, "#b9312b", .035, .003)): X = np.array([[(x * l / 2 * .93, s * (w + a * math.sin(9 * x * 3 + s)), z + (.0025 * math.sin(23 * x + 2 * s) if a > .004 else 0)) for s in (-1, 1)] for x in np.linspace(-1, 1, 15 if L == 0 else 5)]); q = grid(X.transpose(1, 0, 2)[::-1], MT, sa=70).tint(c); q2 = q.copy().flip(); q2.P[:, 2] -= .0012; o += [q, q2]
+        for z, c, w, a in ((.0245, "#5f8a34", .038, .0055), (.0275, "#f2e6c8", .036, .002), (.0300, "#b9312b", .035, .003)): X = np.array([[(x * l / 2 * .965, s * (min(w, 1.15 * prof(x * .965) + .0015) + a * math.sin(9 * x * 3 + s) * (1 - x ** 6)), z + (.0025 * math.sin(23 * x + 2 * s) if a > .004 else 0)) for s in (-1, 1)] for x in np.sin(np.linspace(-math.pi / 2, math.pi / 2, 11 if mid else 15 if L == 0 else 5))]); q = grid(X.transpose(1, 0, 2)[::-1], MT, sa=70).tint(c); q2 = q.copy().flip(); q2.P[:, 2] -= .0012; o += [q] if mid else [q, q2]
+    else: o.append(cbox((0, 0, .022), (l * .86, .074, .011), MT, 0, faces="xXyY").tint("#96603f"))
     return o
 
 
@@ -220,9 +232,14 @@ def espresso(L, w=.72, lean=False):
 
 
 def grinder(L):
-    """on-demand grinder with a bean hopper, front +y"""
-    o = [cbox((0, 0, .012), (.15, .20, .30), "metal_black", (.012, .006, 0)[L])] ; n = S(L, 20, 14, 6)
-    if L < 2: o += [cbox((0, .115, .012), (.13, .12, .020), "metal_black", .006), cbox((0, 0, 0), (.13, .17, .014), "rubber_black", 0), lathe([(0, 0), (.011, 0), (.020, .06)], n, "metal_black", sa=50).move(0, .108, .190), cbox((0, .105, .250), (.05, .05, .045), "metal_black", .004), cbox((-.0, .1005, .272), (.07, .002, .035), "screen_ui_grey" if L == 0 else "screen_off", 0, faces="xXYzZ").move(0, .0, .0) if 0 else cbox((0, .1005, .230), (.0, .0, .0), "metal_black", 0) if 0 else cbox((0, .1003, .285), (.085, .0015, .020), "screen_off", 0, faces="xXYzZ")]
+    """on-demand grinder with a bean hopper, front +y; level .5 = level 1 with the front details of level 0"""
+    full = L < 1; L = 1 if L == .5 else L; o = [cbox((0, 0, .012), (.15, .20, .30), "metal_black", (.012, .006, 0)[L])]; n = S(L, 20, 14, 6)
+    if L < 2:
+        o += [cbox((0, .115, .012), (.13, .12, .020), "metal_black", .006), cbox((0, 0, 0), (.13, .17, .014), "rubber_black", 0), cbox((0, .1003, .250), (.080, .0015, .038), "screen_off", 0, faces="xXYzZ")]      # tray, feet, display
+        o += [cbox((0, .112, .194), (.046, .052, .040), "metal_black", .004), lathe([(0, 0), (.011, 0), (.020, .050)], n, "metal_black", sa=50).move(0, .116, .146)]                                         # outlet below the display
+    if full:
+        o += [quad((a, .1023, z0), (b, .1023, z0), (b, .1023, z1), (a, .1023, z1), m) for a, b, z0, z1, m in ((.027, .018, .262, .279, "screen_ui_white"), (.014, .005, .262, .279, "screen_ui_white"), (-.003, -.012, .262, .279, "screen_ui_white"), (.030, -.016, .2555, .2575, "screen_ui_gold"))]
+        o += [cbox((x, .122, .116), (.007, .048, .007), "steel_brushed", 0, faces="xXYzZ") for x in (-.030, .030)]                                                                                    # fork that holds the portafilter
     o.append(lathe([(.045, .312), (.050, .325), (.082, .385), (.084, .470), (.080, .474), (0, .474)] if L < 2 else [(.05, .31), (.084, .39), (.084, .47), (0, .47)], n, G, sa=40).tint("#2e1a10")); o.append(lathe([(.086, .468), (.087, .470), (.087, .482), (.083, .485), (0, .485)] if L == 0 else [(.087, .468), (.087, .485), (0, .485)], n, "plastic_black", sa=40)); return o
 
 
@@ -230,14 +247,15 @@ def pos(L):
     """touch till on a stand, screen towards -y (staff), customer display towards +y"""
     o = []; w, h = .36, .245; b = .003 if L == 0 else 0
     if L == 2: return [cbox((0, 0, 0), (.2, .16, .02), "metal_black", 0), cbox((0, 0, .06), (w, .03, h), "metal_black", 0).rx(-20, (0, 0, .15))]
-    o += [cbox((0, .01, 0), (.20, .17, .012), "alu_silver", .003 if L == 0 else 0), cbox((0, .035, .010), (.060, .028, .16), "alu_silver", b)]; u = [cbox((0, 0, 0), (w, .016, h), "plastic_black", .004 if L == 0 else 0), quad((-w / 2 + .010, -.0085, .012), (w / 2 - .010, -.0085, .012), (w / 2 - .010, -.0085, h - .012), (-w / 2 + .010, -.0085, h - .012), "screen_ui_white")]
+    o += [cbox((0, .012, 0), (.20, .18, .012), "alu_silver", .003 if L == 0 else 0), cbox((0, .050, .010), (.060, .024, .128), "alu_silver", b)]     # the column ends in a hinge behind the leaning screen
+    u = [cbox((0, .019, .070), (.076, .024, .054), "plastic_black", b, faces="xXYzZ"), cbox((0, 0, 0), (w, .016, h), "plastic_black", .004 if L == 0 else 0), quad((-w / 2 + .010, -.0085, .012), (w / 2 - .010, -.0085, .012), (w / 2 - .010, -.0085, h - .012), (-w / 2 + .010, -.0085, h - .012), "screen_ui_white")]
     if L == 0:
         c = ["screen_ui_gold", "screen_ui_navy", "screen_ui_mid", "screen_ui_green", "screen_ui_grey", "screen_ui_red"]; y = -.0092
         for i in range(4):
             for j in range(3): x0 = -w / 2 + .018 + i * .051; z0 = .020 + j * .062; o_ = quad((x0, y, z0), (x0 + .046, y, z0), (x0 + .046, y, z0 + .056), (x0, y, z0 + .056), c[(i * 2 + j) % 6]); u.append(o_)
         x0 = -w / 2 + .018 + 4 * .051; x1 = w / 2 - .016; u += [quad((x0, y, z), (x0 + (x1 - x0) * f, y, z), (x0 + (x1 - x0) * f, y, z + .005), (x0, y, z + .005), "screen_ui_ink") for z, f in ((.205, .8), (.192, .6), (.179, .72), (.166, .5), (.153, .66))] + [quad((x0, y, .020), (x1, y, .020), (x1, y, .052), (x0, y, .052), "screen_ui_green")]
     o += group(u, lambda p: p.move(0, 0, .055).rx(-24, (0, 0, .055)))
-    v = [cbox((0, 0, 0), (.19, .010, .115), "plastic_black", b), quad((.088, .0056, .008), (-.088, .0056, .008), (-.088, .0056, .107), (.088, .0056, .107), "screen_ui_navy")] + ([quad((.050, .0062, .045), (-.050, .0062, .045), (-.050, .0062, .068), (.050, .0062, .068), "screen_ui_white")] if L == 0 else []); o += group(v, lambda p: p.rx(14).move(0, .066, .075)); return o
+    v = [cbox((0, 0, 0), (.19, .010, .115), "plastic_black", b), quad((.088, .0056, .008), (-.088, .0056, .008), (-.088, .0056, .107), (.088, .0056, .107), "screen_ui_navy")] + ([quad((.050, .0062, .045), (-.050, .0062, .045), (-.050, .0062, .068), (.050, .0062, .068), "screen_ui_white")] if L == 0 else []); o += group(v, lambda p: p.rx(14).move(0, .105, .030)); o.append(cbox((0, .075, .080), (.040, .030, .018), "plastic_black", 0, faces="xXzZ")); return o
 
 
 def card_reader(L):

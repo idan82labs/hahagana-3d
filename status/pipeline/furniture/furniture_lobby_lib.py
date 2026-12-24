@@ -8,7 +8,7 @@
 Metres, z up, front = +y. A Piece is a triangle soup with welded positions, per-corner UVs in metres, one material id and
 a smoothing angle; normals are area weighted (weighted-normal look on bevels). Vertex colour: rgb tint (linear), a = AO.
 """
-import fcntl, json, math, os, sys, time, zlib
+import fcntl, json, math, os, sys, tempfile, time, zlib
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
@@ -21,7 +21,7 @@ from meshkit import Kit
 ROOT = Path(__file__).resolve().parents[2]
 TEAM = "furniture_lobby"
 OUT = ROOT / "assets/furniture"
-SCRATCH = Path(os.environ.get("SCRATCH", "/tmp/claude-0/s/725425805060/scratchpad")) / TEAM
+SCRATCH = Path(os.environ.get("SCRATCH") or tempfile.gettempdir()) / TEAM
 MATS = json.loads((ROOT / "data/materials.json").read_text())
 GRAIN = "v"            # texture axis of the wood grain in the project's wood sets
 TAU = 2 * math.pi

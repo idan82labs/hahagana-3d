@@ -2,10 +2,11 @@
 """L05_check - does the furniture of data/layouts/L05.json really fit?  Uses the real models, not their bounding boxes.
 
     python3 L05_check.py [office no ...]
-    python3 L05_check.py --settle [office no ...]      nearest free place of every chair that touches something -> NUDGE in L05_data.py
+    python3 L05_check.py --settle [office no ...]      nearest free place, counted from the drawn one, of every chair that touches something
+                                                       -> NUDGE in L05_data.py
 
 Every model (assets/furniture/<id>.glb, finest LOD) is cut into horizontal slices of 25 mm; the outline of each slice is stretched like the
-renderer does (wd), turned and placed.  Reported are
+renderer does (wd, s), turned and placed.  Reported are
   wall     a slice reaches more than TOL into a wall, partition, column or the facade
   pair     two objects overlap by more than TOL at the same height (chairs may stand under a table, not in its legs)
   faces    a chair does not look at its desk or table
@@ -74,13 +75,47 @@ def triangles(id):
 
 
 _slices = {}
+BACK = ("cabinet", "shelf_wall", "credenza", "kitchen_counter")   # models without a back
+
+
+def outline(m, lo, back):
+    """polygons of one slice: the faces cut by it and what they enclose"""
+    y, x = np.nonzero(m)
+    if back:
+        m[max(0, y.min() - 1):y.min() + 3, x.min():x.max() + 1] = 255
+    m = cv2.resize(m, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)       # a face seen edge-on is one pixel wide
+    c, hy = cv2.findContours(m, cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
+    lev = np.zeros(len(c), int)
+    for i in range(len(c)):
+        j = hy[0][i][3]
+        while j >= 0:
+            lev[i], j = lev[i] + 1, hy[0][j][3]
+    for i in np.argsort(lev):                                      # odd level = area behind a closed line: 1 inside, 3 hollow, 5 inside ...
+        if lev[i] % 4 == 1:
+            cv2.drawContours(m, c, i, 255, -1)
+            for j in range(len(c)):                                # hollow parts of a frame stay open
+                if lev[j] == lev[i] + 2 and hy[0][hy[0][j][3]][3] == i:
+                    cv2.drawContours(m, c, j, 0, -1)
+                    cv2.drawContours(m, c, j, 255, 1)
+    g = []
+    c, hy = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    q = lambda r: (r[:, 0] + .5) / 2 / PX + lo - .5 / PX
+    for i, r in enumerate(c):
+        if hy[0][i][3] < 0 and len(r) > 2:
+            hole, h = [], hy[0][i][2]
+            while h >= 0:
+                if len(c[h]) > 2:
+                    hole.append(q(c[h]))
+                h = hy[0][h][0]
+            g.append(Polygon(q(r), hole).buffer(0))
+    return shapely.set_precision(unary_union(g).simplify(.002), .0005)
 
 
 def slices(id):
     """{slice number: outline of the model between k*DZ and (k+1)*DZ}, kept in the scratch folder until the model changes"""
     if id in _slices:
         return _slices[id]
-    f = pt.CACHE / f"slices_{id}_{(ROOT / f'assets/furniture/{id}.glb').stat().st_mtime_ns}.pkl"
+    f = pt.CACHE / f"slices2_{id}_{(ROOT / f'assets/furniture/{id}.glb').stat().st_mtime_ns}.pkl"
     if f.exists():
         _slices[id] = pickle.loads(f.read_bytes())
         return _slices[id]
@@ -110,18 +145,7 @@ def slices(id):
         m = np.zeros((H, W), np.uint8)
         for r in np.round((p - lo) * PX * 16).astype(np.int32)[ok.any(1)]:
             cv2.fillConvexPoly(m, r, 255, shift=4)
-        g = []
-        cs, hy = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-        for i, r in enumerate(cs):
-            if hy[0][i][3] < 0 and len(r) > 2:
-                hole, h = [], hy[0][i][2]
-                while h >= 0:
-                    if len(cs[h]) > 2:
-                        hole.append(cs[h][:, 0] / PX + lo)
-                    h = hy[0][h][0]
-                g.append(Polygon(r[:, 0] / PX + lo, hole).buffer(0))
-        if g:
-            out[k] = shapely.set_precision(unary_union(g).simplify(.002), .0005)
+        out[k] = outline(m, lo, id.startswith(BACK))
     _slices[id] = out
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_bytes(pickle.dumps(out))
@@ -131,8 +155,18 @@ def slices(id):
 _shapes = {}
 
 
-def shape(id, wd=None):
-    """({slice: outline}, their union) in the frame of the object, stretched like src/render/glsl/uber_vertex.glsl.js"""
+def shape(id, wd=None, s=1.):
+    """({slice: outline}, their union) in the frame of the object, stretched like src/render/glsl/uber_vertex.glsl.js and scaled by s"""
+    if s != 1:
+        key = (id, *(wd or ()), "s", s)
+        if key not in _shapes:
+            out = {}
+            for k, g in shape(id, wd and [q / s for q in wd])[0].items():
+                for z in range(math.floor(k * s + 1e-6), math.ceil((k + 1) * s - 1e-6)):
+                    out.setdefault(z, []).append(affinity.scale(g, s, s, origin=(0, 0)))
+            out = {k: shapely.union_all(g) for k, g in out.items()}
+            _shapes[key] = out, shapely.union_all([shapely.set_precision(g, .0005) for g in out.values()], grid_size=.0005)
+        return _shapes[key]
     c = CAT[id]
     (x0, y0, _), (x1, y1, _) = c.get("bbox") or ((-c["size"][0] / 2, -c["size"][1] / 2, 0), (c["size"][0] / 2, c["size"][1] / 2, 0))
     hx, hy = max(-x0, x1), max(-y0, y1)
@@ -164,7 +198,7 @@ def move(g, it):
 def placed(it):
     """{slice: outline in the building frame}"""
     z = int(round(it.get("z", 0) / DZ))
-    return {k + z: move(g, it) for k, g in shape(it["id"], it.get("wd"))[0].items()}
+    return {k + z: move(g, it) for k, g in shape(it["id"], it.get("wd"), it.get("s", 1.))[0].items()}
 
 
 def depth(g):
@@ -202,7 +236,7 @@ def check(level="L05", only=()):
         solid = unary_union(shell + [pt.wall_poly(w) for w in q["walls"]])
         I = [i for i in q["items"] if (ROOT / f"assets/furniture/{i['id']}.glb").exists()]
         S = [placed(i) for i in I]
-        U = [move(shape(i["id"], i.get("wd"))[1], i) for i in I]
+        U = [move(shape(i["id"], i.get("wd"), i.get("s", 1.))[1], i) for i in I]
         tag = lambda k: f"{I[k]['id']} ({I[k]['p'][0]:.2f}, {I[k]['p'][1]:.2f})"
         for k, s in enumerate(S):
             n["objects"] += 1
@@ -241,7 +275,8 @@ def check(level="L05", only=()):
 
 
 def settle(level="L05", only=(), free=.005, far=.05):
-    """{office: {(x, y): (dx, dy)}}: smallest step that frees a chair from the furniture, walls and other chairs around it"""
+    """{office: {(x, y) drawn: (dx, dy)}}: smallest step that frees a chair from the furniture, walls and other chairs around it"""
+    import L05_data as D
     P = json.loads((ROOT / f"data/plan/{level}.json").read_text())
     Y = json.loads((ROOT / f"data/layouts/{level}.json").read_text())
     shell = [pt.wall_poly(w) for w in P["walls"] if pt.full_height(w)] + [pt.solid_poly(s) for s in P["solids"]] + [Polygon(P["outline"]).buffer(.4).difference(Polygon(P["inner"]))]
@@ -252,38 +287,38 @@ def settle(level="L05", only=(), free=.005, far=.05):
             continue
         I = [i for i in L["plan"]["items"] if i["id"] != "pc_monitor" and (ROOT / f"assets/furniture/{i['id']}.glb").exists()]
         solid = unary_union(shell + [pt.wall_poly(w) for w in L["plan"]["walls"]])
+        drawn = lambda p: next(([*map(float, a)] for a, b in D.NUDGE.get(no, {}).items() if math.dist((a[0] + b[0], a[1] + b[1]), p) < .002), [float(q) for q in p])
         step = [(0., 0.)] + [(r * math.cos(a), r * math.sin(a)) for r in np.arange(.0025, far + 1e-6, .0025) for a in np.linspace(0, 2 * math.pi, 24, endpoint=False)]
         for turn in range(3):
             again = False
             for i in I:
                 if not i["id"].startswith("chair"):
                     continue
-                was = i.setdefault("was", [float(q) for q in i["p"]])     # steps are counted from the drawn place
+                was = i.setdefault("was", drawn(i["p"]))            # steps are counted from the drawn place
                 old, i["p"] = i["p"], was
                 near = [j for j in I if j is not i and math.dist(i["p"], j["p"]) < .35 + max((j.get("wd") or [.6])[0], .6) / 2 + (.45 if "round" in j["id"] else 0)]
                 N, me = [placed(j) for j in near], placed(i)
                 N.append({k: solid.intersection(Point(i["p"]).buffer(.6)) for k in me})
                 hot = sorted(((n, k) for n in range(len(N)) for k in N[n].keys() & me.keys()), key=lambda q: -me[q[1]].intersection(N[q[0]][q[1]]).area)
-                best = None
+                best = (9, 0, 0, 9)
                 for dx, dy in step:
-                    worst = 0
+                    worst, r = 0, .2 * math.hypot(dx, dy)          # no free place in reach: a step has to be worth it
                     for h, (n, k) in enumerate(hot):
                         g = affinity.translate(me[k], dx, dy)
                         if g.intersects(N[n][k]):
-                            e = depth(g.intersection(N[n][k]))
-                            worst = max(worst, e)
-                            if e > free:
+                            worst = max(worst, depth(g.intersection(N[n][k])))
+                            if worst > free and worst + r >= best[0]:
                                 hot.insert(0, hot.pop(h))
                                 break
-                    if best is None or worst < best[0]:
-                        best = worst, dx, dy
-                    if worst <= free:
-                        break
-                e, dx, dy = best
+                    else:
+                        best = worst + r, dx, dy, worst
+                        if worst <= free:
+                            break
+                _, dx, dy, e = best
                 i["p"] = [round(was[0] + dx, 3), round(was[1] + dy, 3)]
                 again |= i["p"] != old
                 out.setdefault(no, {})[tuple(was)] = (round(dx, 3) + 0., round(dy, 3) + 0.)
-                if e > free:
+                if e > free + .0015:
                     print("  no free place:", off, i["id"], i["p"], round(e, 3), flush=True)
             if not again:
                 break

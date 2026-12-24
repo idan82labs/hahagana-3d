@@ -34,6 +34,9 @@ def draw_item(ax, it, z=5, ids=False):
         return poly_patch(ax, g, fc="#efe6d8", ec="#d8c8ac", lw=.5, zorder=z - 1.5)
     if lamp:
         return poly_patch(ax, g, fc="none", ec=LAMP, lw=.7, ls=(0, (2, 1.5)), zorder=z + 3)
+    if id.startswith("parasol"):                                             # what stands below it stays visible
+        poly_patch(ax, g, fc="#ffffff", ec=INK, lw=.5, ls=(0, (5, 2)), alpha=.45, zorder=z + 2)
+        return ax.plot(*it["p"], marker="o", ms=1.6, color=INK, zorder=z + 2.1)
     c = GREEN if id.startswith(("plant", "lobby_planter", "lobby_olive")) else SEAT if any(k in id for k in ("chair", "stool", "sofa", "pouf", "bench")) else "#444" if hung else WOOD
     poly_patch(ax, g, fc=c, ec=INK, lw=.45, zorder=z + (1 if hung else 0) + (.2 if "chair" in id or "stool" in id else 0))
     if any(k in id for k in ("chair", "sofa", "bench", "desk", "counter", "backbar", "shelf", "bar", "cabinet", "lockers", "tv", "fridge")) and not round_item(id):     # line at the back, so that the direction can be read
@@ -94,7 +97,7 @@ def draw(level, out, region=None, ppm=40, ids=False, check=False, P=None, L=None
             c = np.array(d["c"], float)
             gaps.append(LineString([c - u * d["w"] / 2, c + u * d["w"] / 2]).buffer(w["t"] / 2 + .09, cap_style=2))
     gap = unary_union(gaps) if gaps else Polygon()
-    solid = unary_union([pt.wall_poly(w) for w in W if w["kind"] not in ("partition_glass", "parapet") and not (w.get("h") or 9) < 2.5] + [pt.solid_poly(s) for s in P["solids"] if s["kind"] not in ("planter",)])
+    solid = unary_union([pt.wall_poly(w) for w in W if w["kind"] not in ("partition_glass", "parapet") and not (w.get("h") or 9) < 2.5] + [pt.solid_poly(s) for s in P["solids"] if s["kind"] not in ("planter", "pole")])
     win = [(f, w) for f in P["facade"] if f["kind"] == "punched" for w in f["windows"]]
     cut = [Polygon([p for s, d_ in ((w["s0"], -.02), (w["s1"], -.02), (w["s1"], f["depth"] + .02), (w["s0"], f["depth"] + .02)) for p in [run_point(f, s, d_)]]) for f, w in win]
     poly_patch(ax, solid.difference(gap).difference(unary_union(cut) if cut else Polygon()), fc="#3a3f47", ec="none", zorder=6)
@@ -148,6 +151,9 @@ def draw(level, out, region=None, ppm=40, ids=False, check=False, P=None, L=None
         ax.plot(*q[[0, 2]].T, color="#999", lw=.4, zorder=2.6)
         ax.plot(*q[[1, 3]].T, color="#999", lw=.4, zorder=2.6)
         ax.text(*q.mean(0), e["id"], fontsize=5, ha="center", va="center", zorder=9)
+    for s in P.get("symbols", []):
+        if s.get("poly") and level == "L11":
+            poly_patch(ax, Polygon(s["poly"]), fc="#c08f5c" if "bench" in s["name"] else WOOD, ec=INK, lw=.45, zorder=5)
     for f in P["fixtures"] + [i for k, v in L.items() if not k.startswith("_") for i in (v.get("plan") or {}).get("items", [])]:
         if f["id"] in CAT:
             draw_item(ax, f, ids=ids)
@@ -191,23 +197,54 @@ def run_point(f, s, d):
     return a + u * s + np.array([-u[1], u[0]]) * d
 
 
-STRUCT = dict(canopy=("#d9b98a", .25), pergola=("#d9b98a", .25), deck=("#efe9dd", 1), paving=("#e9e6df", 1), gravel=("#dcdad4", 1), planter=("#9cc08a", .75), pot=("#9cc08a", .9), tree=("#7fae6c", .45), blossom=("#e79ab4", .55), block=("#c8b48f", .5), screen=("#8d949b", 1),
-              pv=("#36507a", .7), tech=("#b7bcc2", .8), sign_band=("#333", 1), parapet=("#8d949b", 1), glass=("#4aa3c7", .9), tower_screen=("#4aa3c7", .9), balustrade=("#4aa3c7", .9), status_block=("#30343a", 1), leaf_cloud=("#d9a441", .35), free_wall=("#ffffff", 0))
+STRUCT = dict(canopy=("#d9b98a", .25), pergola=("#c9a877", .10), deck=("#f1ebdf", 1), gravel=("#dfddd8", 1), kerb=("#ffffff", 1), planter=("#9cc08a", .85), pot=("#8fb87c", .95), tree=("#7fae6c", .40), blossom=("#e79ab4", .50), bench=("#c08f5c", 1), post=("#30343a", 1), pole=("#30343a", 1),
+              pv=("#36507a", .75), tech=("#b7bcc2", .9), duct=("#8f979f", .8), tray=("#8f979f", .8), walkway=("#c9c6bf", .9), ladder=("#30343a", 1), drain=("#a9a59b", 1), sign_band=("#333", 1), parapet=("#9aa0a6", 1), tower_screen=("#cfe3ec", 1), balustrade=("#4aa3c7", .9),
+              status_block=("#30343a", 1), leaf_cloud=("#d9a441", .35), light_slot=("#d98a1f", 1), wall_lamp=("#30343a", 1), light_line=("#d98a1f", .8), festoon=("#d98a1f", 1))
+HIDE = ("sign", "column_cladding", "wall_cladding", "free_wall", "portal", "head_house", "cladding", "screen_wall", "louvred_screen", "steel_ribs")       # walls show them already
+ORDER = {"deck": 1.2, "gravel": 1.2, "kerb": 1.2, "walkway": 1.3, "drain": 1.3, "tower_screen": 2, "duct": 5.2, "roof_sheet": 6.9, "tower_cap": 6.9, "canopy": 8, "pergola": 8, "tree": 8.2, "blossom": 8.3}
 
 
-def structure(ax, s):
-    c, a = STRUCT.get(s.get("style") or s["kind"], ("#999", .4))
-    z = {"deck": 1.2, "paving": 1.2, "gravel": 1.2, "canopy": 8, "pergola": 8, "tree": 8.2, "blossom": 8.3}.get(s["kind"], 5)
-    if s["kind"] in ("sign", "column_cladding", "wall_cladding", "free_wall", "portal"):
+def structure(ax, s, P=None):
+    c, a = STRUCT.get(s["kind"], ("#999", .4))
+    z = ORDER.get(s["kind"], 5)
+    if s["kind"] in HIDE:
         return
+    if s["kind"] in ("roof_sheet", "tower_cap"):                           # above the plane of the drawing
+        return poly_patch(ax, Polygon(s["poly"]), fc="none", ec="#8a7a5c", lw=.5, ls=(0, (6, 2, 1, 2)), zorder=z)
     if s.get("poly"):
-        poly_patch(ax, Polygon(s["poly"], s.get("holes") or []), fc=c, ec=INK, lw=.35, alpha=a, zorder=z)
+        g = Polygon(s["poly"], s.get("holes") or [])
+        poly_patch(ax, g, fc=c, ec="none" if s["kind"] in ("deck", "gravel") else INK, lw=.35, alpha=a, zorder=z)
+        if s["kind"] == "deck":                                              # joints along the slabs
+            x0, y0, x1, y1 = g.bounds
+            for y in np.arange(s["origin"][1] - 60 * s["slab"][1], y1, s["slab"][1]):
+                l = LineString([(x0, y), (x1, y)]).intersection(g) if y > y0 else LineString()
+                for q in getattr(l, "geoms", [l]):
+                    if q.geom_type == "LineString" and not q.is_empty:
+                        ax.plot(*np.array(q.coords).T, color="#d9d1c0", lw=.18, zorder=z + .01)
+        if s["kind"] == "pergola":
+            poly_patch(ax, g.difference(g.buffer(-s["beam"][0], join_style=2)), fc="#6b5638", ec="none", alpha=.9, zorder=z)
+            for q in s["louvres"]["lines"]:
+                ax.plot(q[::2], q[1::2], color="#8a7148", lw=.7, alpha=.55, zorder=z, solid_capstyle="butt")
+        if s["kind"] == "pv":
+            for t in np.linspace(g.bounds[1], g.bounds[3], s["modules"] + 1):
+                ax.plot((g.bounds[0], g.bounds[2]), (t, t), color="#fff", lw=.4, zorder=z + .1)
     elif "r" in s and "c" in s:
         ax.add_patch(Circle(s["c"][:2], s["r"], fc=c, ec=INK, lw=.3, alpha=a, zorder=z))
+        if s.get("trunk"):
+            ax.add_patch(Circle(s["trunk"], .09, fc="#5a4632", ec="none", zorder=z + .1))
     elif s.get("path"):
-        ax.plot(*np.array(s["path"])[:, :2].T, color=LAMP if s["kind"].startswith(("festoon", "string")) else c, lw=.8, zorder=9)
+        q = np.array(s["path"])[:, :2]
+        if s["kind"] == "festoon":
+            ax.plot(*q.T, color="#4a4a4a", lw=.35, zorder=9)
+            ax.plot(*q.T, ls="none", marker="o", ms=1.2, mfc="#f2b53c", mec="none", zorder=9.1)
+        else:
+            w = s.get("w") or (s["size"][0] if s.get("size") else 0)
+            q = [tuple(p) for i, p in enumerate(q) if not i or math.dist(p, q[i - 1]) > .01]
+            poly_patch(ax, LineString(q).buffer(max(w, .03) / 2, cap_style=2, join_style=2), fc=c, ec="none", alpha=a, zorder=z)
     elif s.get("line"):
-        ax.plot(*np.array(s["line"])[:, :2].T, color=c, lw=1.6, alpha=a, zorder=z)
+        ax.plot(*np.array(s["line"])[:, :2].T, color=c, lw=1.6 if s["kind"] != "light_line" else .5, alpha=a, zorder=z)
+    elif s.get("c"):
+        ax.plot(*s["c"][:2], marker="s", ms=1.6, color=c, zorder=7)
 
 
 if __name__ == "__main__":

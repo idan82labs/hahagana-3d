@@ -8,6 +8,8 @@ Every drift is given by its place in its own bed: s = metres along the bed, t = 
 """
 import sys
 
+from shapely import prepare
+
 from build_plaza_lib import *                                                  # noqa: F401,F403
 from build_plaza_lib import _site_edge
 
@@ -27,20 +29,22 @@ def put(kind, i, x, y, z, rot=0.0, s=1.0):
 # ------------------------------------------------------------------ planting engine
 class Bed:
     """an area that is filled with plants; crowns may overlap, but no plant stands inside another"""
-    def __init__(self, area, z, keep=()): self.area, self.z, self.keep, self.L = area, z, list(keep), []       # keep = [(polygon, highest plant allowed there)]
+    def __init__(self, area, z, keep=()):                                      # keep = [(polygon, highest plant allowed there)]
+        self.area, self.z, self.keep, self.G = area, z, list(keep), {}; self.rim = area.boundary; prepare(area); prepare(self.rim)
+
+    def near(self, x, y): i, j = int(x // 1.6), int(y // 1.6); return [q for a in (-1, 0, 1) for b in (-1, 0, 1) for q in self.G.get((i + a, j + b), ())]
 
     def ok(self, x, y, r, k, h):
         q = Point(x, y)
-        if not self.area.contains(q) or self.area.exterior.distance(q) < min(.34 * r, .30): return False
-        if any(h > hm and g.distance(q) < r * .75 for g, hm in self.keep): return False
-        return all((x - a) ** 2 + (y - b) ** 2 >= (k * (r + c)) ** 2 for a, b, c in self.L if abs(x - a) < 3.2 and abs(y - b) < 3.2)
+        if any((x - a) ** 2 + (y - b) ** 2 < (k * (r + c)) ** 2 for a, b, c in self.near(x, y)) or not self.area.contains(q) or self.rim.distance(q) < min(.34 * r, .30): return False
+        return not any(h > hm and g.distance(q) < r * .75 for g, hm in self.keep)
 
     def plant(self, i, x, y, s, k=.6, force=False):
         w, d, h = size(i); r = (w + d) / 4 * s
         if not (self.area.contains(Point(x, y)) if force else self.ok(x, y, r, k, h * s)): return False
-        self.L.append((x, y, r)); put("plants", i, x, y, float(self.z(np.array([x]), np.array([y]))[0]) - .02 * s, RNG.uniform(0, 360), s); return True
+        self.G.setdefault((int(x // 1.6), int(y // 1.6)), []).append((x, y, r)); put("plants", i, x, y, float(self.z(np.array([x]), np.array([y]))[0]) - .02 * s, RNG.uniform(0, 360), s); return True
 
-    def drift(self, at, theme, c, rad, n, k=.60, tries=60):
+    def drift(self, at, theme, c, rad, n, k=.60, tries=30):
         """n plants of one theme in an ellipse round c, dense in the middle; at(u, v) -> plan point"""
         done = 0
         for _ in range(n * tries):
@@ -48,10 +52,14 @@ class Bed:
             a, q = RNG.uniform(0, 2 * math.pi), math.sqrt(RNG.uniform()) * RNG.uniform(.85, 1.1); i, lo, hi = pick(theme); done += self.plant(i, *at(c[0] + rad[0] * q * math.cos(a), c[1] + rad[1] * q * math.sin(a)), RNG.uniform(lo, hi) * (1.06 - .16 * q), k)
         return done
 
-    def fill(self, choose, k, h):
-        """goes over the whole area on a jittered grid and closes the gaps; choose(x, y) -> theme"""
-        x0, y0, x1, y1 = self.area.bounds; P = [(x, y) for x in np.arange(x0, x1, h) for y in np.arange(y0, y1, h)]; RNG.shuffle(P)
+    def fill(self, choose, k, h, rim=99):
+        """goes over the area (or its outer `rim` metres) on a jittered grid and closes the gaps; choose(x, y) -> theme"""
+        x0, y0, x1, y1 = self.area.bounds; P = [(x, y) for x in np.arange(x0, x1, h) for y in np.arange(y0, y1, h) if rim > 9 or self.rim.distance(Point(x, y)) < rim]; RNG.shuffle(P)
         for x, y in P: x, y = x + RNG.uniform(-.4, .4) * h, y + RNG.uniform(-.4, .4) * h; i, lo, hi = pick(choose(x, y)); self.plant(i, x, y, RNG.uniform(lo, hi), k)
+
+    def close(self):
+        """ground cover wherever soil would still be seen"""
+        self.fill(lambda x, y: "cover", .50, .45); self.fill(lambda x, y: "cover_small", .48, .36, 1.1)
 
 
 THEMES = {                                                                     # (plant, share, smallest, largest)
@@ -59,11 +67,17 @@ THEMES = {                                                                     #
     "warm": [("shrub_orange_a", .72, .9, 1.3), ("shrub_yellow_a", .28, .8, 1.1)], "gold": [("shrub_gold_a", .6, .8, 1.15), ("shrub_yellow_a", .4, .8, 1.1)], "pink": [("shrub_pink_a", .8, 1.0, 1.45), ("bougainvillea_a", .2, .6, .8)], "white": [("shrub_white_a", .8, .75, 1.1), ("silver_shrub_a", .2, .8, 1.0)],
     "green": [("shrub_round_a", .7, .95, 1.3), ("scrub_a", .3, .9, 1.2)], "grass": [("pennisetum_a", .65, 1.0, 1.35), ("pennisetum_b", .35, .9, 1.15)], "leaf": [("broadleaf_a", 1, 1.0, 1.35)], "silver": [("silver_shrub_a", 1, .95, 1.35)], "blue": [("fescue_blue_a", 1, 1.4, 1.95)], "flax": [("phormium_a", 1, 1.0, 1.35)],
     "low": [("fescue_blue_a", .22, .9, 1.3), ("groundcover_a", .34, .75, 1.05), ("lavender_b", .16, .8, 1.1), ("broadleaf_a", .16, .55, .8), ("rosemary_a", .12, .55, .75)], "low_warm": [("shrub_orange_a", .3, .55, .75), ("groundcover_a", .4, .75, 1.05), ("shrub_yellow_a", .15, .5, .7), ("fescue_blue_a", .15, .9, 1.2)],
-    "low_white": [("shrub_white_a", .25, .4, .55), ("groundcover_a", .45, .75, 1.05), ("lavender_b", .15, .8, 1.0), ("fescue_blue_a", .15, .9, 1.2)], "cover": [("groundcover_a", 1, .7, 1.05)],
+    "low_white": [("shrub_white_a", .25, .4, .55), ("groundcover_a", .45, .75, 1.05), ("lavender_b", .15, .8, 1.0), ("fescue_blue_a", .15, .9, 1.2)], "cover": [("groundcover_a", 1, .7, 1.05)], "cover_small": [("groundcover_a", .6, .42, .6), ("fescue_blue_a", .2, .6, .8), ("lavender_b", .2, .5, .65)],
 }
 
 
-def pick(theme): T = THEMES[theme]; w = np.array([q[1] for q in T]); q = T[RNG.choice(len(T), p=w / w.sum())]; return q[0], q[2], q[3]
+def pick(theme):
+    """plant, smallest and largest scale"""
+    T = THEMES[theme]; u = RNG.uniform() * sum(q[1] for q in T)
+    for i, w, lo, hi in T:
+        u -= w
+        if u <= 0: break
+    return i, lo, hi
 def patches(names, scale, seed): return lambda x, y: names[int(vnoise(x / scale + seed, y / scale, seed) * (len(names) - 1e-3))]
 
 
@@ -93,11 +107,11 @@ def bed_west():
     for i, s, t, sc in (("shrub_round_a", .95, .88, .92), ("shrub_round_a", 2.1, .93, .85), ("lavender_a", 1.05, .42, 1.42), ("salvia_a", 1.75, .60, 1.25), ("broadleaf_a", 1.25, .13, 1.15), ("broadleaf_a", .55, .22, .9),
                         ("shrub_round_a", 7.1, .80, 1.78), ("scrub_a", 8.7, .72, 1.6), ("shrub_round_a", 10.0, .84, 1.6), ("shrub_white_a", 8.1, .42, 1.25),
                         ("shrub_round_a", 21.2, .80, 1.62), ("scrub_a", 22.8, .70, 1.45), ("shrub_round_a", 15.2, .86, 1.25), ("shrub_round_a", 27.6, .82, 1.4), ("scrub_a", 28.9, .7, 1.25)): B.plant(i, *A(s, t * dep(s)), sc, force=True)
-    for th, s, t, rs, rt, n in (("silver", 4.6, .20, .75, .7, 3), ("purple_big", 5.4, .56, 1.1, .95, 5), ("grass", 4.3, .74, .8, .8, 3), ("grass", 6.7, .38, .8, .7, 3), ("leaf", 6.0, .14, 1.0, .5, 4), ("violet", 2.9, .16, .8, .5, 5), ("purple", 9.8, .34, 1.4, .95, 6),
+    for th, s, t, rs, rt, n in (("warm", 3.5, .13, 1.2, .5, 6), ("silver", 5.3, .22, .75, .7, 3), ("purple_big", 5.4, .56, 1.1, .95, 5), ("grass", 4.3, .74, .8, .8, 3), ("grass", 6.7, .38, .8, .7, 3), ("leaf", 6.0, .14, 1.0, .5, 4), ("warm", 2.4, .30, .7, .5, 3), ("purple", 9.8, .34, 1.4, .95, 6),
                                 ("warm", 8.3, .12, 1.6, .55, 7), ("white", 12.0, .50, 1.1, .95, 4), ("warm", 12.9, .17, 1.9, .75, 9), ("green", 12.3, .85, 1.0, .7, 3), ("grass", 13.8, .62, .9, .8, 3), ("purple", 16.2, .45, 1.6, 1.1, 8), ("gold", 16.6, .14, 1.4, .55, 6), ("silver", 18.3, .30, .8, .7, 3), ("pink", 19.3, .55, 1.2, 1.1, 6), ("green", 17.8, .84, .9, .55, 3),
                                 ("warm", 20.6, .16, 1.9, .7, 9), ("purple", 23.9, .40, 1.5, 1.1, 7), ("white", 25.7, .62, 1.0, .95, 4), ("violet", 25.4, .15, 1.5, .55, 9), ("leaf", 23.2, .12, .8, .4, 3), ("warm", 28.2, .24, 1.8, .8, 9), ("grass", 26.6, .42, .7, .7, 3), ("purple", 30.4, .45, 1.2, .95, 6), ("green", 31.0, .8, .8, .55, 2), ("violet", 31.7, .2, .8, .55, 6)):
         B.drift(A, th, (s, t * dep(s)), (rs, rt), n)
-    B.fill(patches(("low_warm", "low", "low_white"), 2.6, 21), .56, .5); B.fill(lambda x, y: "cover", .50, .45)
+    B.fill(patches(("low_warm", "low", "low_white"), 2.6, 21), .56, .5); B.close()
 
 
 def bed_east():
@@ -110,7 +124,7 @@ def bed_east():
     front, mid, back = ("violet", "warm", "leaf", "gold", "violet", "pink", "warm", "blue"), ("purple", "warm", "grass", "white", "purple", "pink", "silver", "purple_big"), ("grass", "purple", "green", "warm", "violet", "silver", "green", "pink"); s, k = .9, 0
     while s < e.L - .5:
         d = max(.5, dep(s)); n = 1 if d > 4 else 0; B.drift(A, front[k % 8], (s, .10 * d + .1), (1.7, .55), 9); B.drift(A, mid[(k * 3 + 1) % 8], (s + 1.3, .33 * d), (1.7, .16 * d), 4 + 4 * n); B.drift(A, back[(k * 5 + 2) % 8], (s + .5, .82 * d), (1.6, .13 * d), 4 + 3 * n); s += 3.05; k += 1
-    B.fill(patches(("low_warm", "low", "low_white", "low"), 3.0, 22), .57, .55); B.fill(lambda x, y: "cover", .50, .5)
+    B.fill(patches(("low_warm", "low", "low_white", "low"), 3.0, 22), .57, .55); B.close()
 
 
 # ------------------------------------------------------------------ planting on the NW wall, corner planter
@@ -131,10 +145,10 @@ def bed_wall():
     seq = ("purple", "low", "warm", "green", "white", "purple", "grass", "pink", "green", "blue", "purple", "gold", "green", "white", "flax", "purple", "green", "pink"); s, k = 15.2, 0
     while s < L.L - .8: B.drift(lambda u, v: W(min(u, L.L - .2), v), seq[k % len(seq)], (s, tw + .42), (.95, .30), 3, k=.52); s += 1.62; k += 1
     B.fill(patches(("low", "low_white", "low", "low_warm"), 2.4, 23), .50, .34); B.fill(lambda x, y: "cover", .42, .34); s = .35
-    while s < L.L - .6:                                                        # trailing plants over the wall: closed near the steps, in groups further on
-        near = s < 11; n = float(vnoise(s / 2.3, .5, 31)); m = float(vnoise(s / 1.7, 2.5, 33))
-        if near or n > .47: hang("dichondra_trail_a" if 3.1 < s < 5.0 or (not near and m > .62) else "ivy_trail_a", L, L.L - s, zt, RNG.uniform(.5, .7) if 6 < s < 9 else RNG.uniform(.82, 1.08))
-        s += RNG.uniform(.72, .95) if near else RNG.uniform(.8, 1.15)
+    while s < L.L - .6:                                                        # trailing plants over the wall in groups of different length, bare concrete between them
+        near = s < 11; n = float(vnoise(s / (1.9 if near else 2.3), .5, 31)); m = float(vnoise(s / 1.7, 2.5, 33)); grey = 3.1 < s < 5.0 or (not near and m > .62)
+        if n > (.36 if near else .50): hang("dichondra_trail_a" if grey else "ivy_trail_a", L, L.L - s, zt, (.40 + .72 * min(1, (n - .3) / .55) * (.75 + .5 * m)) * RNG.uniform(.85, 1.15))
+        s += RNG.uniform(.55, .85) if near else RNG.uniform(.7, 1.1)
 
 
 def corner_planter():
@@ -149,11 +163,11 @@ def corner_planter():
 # ------------------------------------------------------------------ rear lawn
 def rear_lawn():
     if not surf("plot_lawn"): return
-    g = poly("plot_lawn"); b = Line(wall("balustrade_plaza")["path"]); B = Bed(g.buffer(-.35), lawn_z); at = lambda u, v: tuple(b.at(min(max(u, 0), b.L), -v)); c0, c1 = float(b.s[1]), float(b.s[2])     # v = metres down the slope from the balustrade
-    groups = [("purple", "grass", "silver", "leaf"), ("green", "grass", "purple"), ("purple_big", "silver", "green", "grass"), ("grass", "leaf", "purple"), ("green", "purple", "silver", "grass")]; s, k = c1 + 2.2, 0
+    g = lawn_area(); b = Line(wall("balustrade_plaza")["path"]); B = Bed(max(polys(g.buffer(-.35)), key=lambda q: q.area), lawn_z); at = lambda u, v: tuple(b.at(min(max(u, 0), b.L), -v)); c0, c1 = float(b.s[1]), float(b.s[2])     # v = metres down the slope from the balustrade
+    groups = [("green", "grass", "purple", "green"), ("grass", "gold", "green"), ("purple", "silver", "green", "grass"), ("green", "green", "gold"), ("grass", "leaf", "green", "violet"), ("silver", "green", "grass")]; s, k = c1 + 2.2, 0
     while s < b.L - 1.5:                                                       # groups of 8 to 12 plants, closest together near the balustrade
         v = (2.6, 5.2, 3.4, 7.6, 2.8, 5.8)[k % 6]; v = v if g.buffer(-1).contains(Point(at(s, v))) else 2.3
-        for j, th in enumerate(groups[k % 5]): a = j * 2.2 + k; B.drift(at, th, (s + 1.5 * math.cos(a), v + .95 * math.sin(a)), (1.15, .8), 3)
+        for j, th in enumerate(groups[k % 6]): a = j * 2.2 + k; B.drift(at, th, (s + 1.5 * math.cos(a), v + .95 * math.sin(a)), (1.15, .8), 3)
         s += (3.4, 2.9, 4.3, 3.1)[k % 4]; k += 1
     s = c1 + 3
     while s < b.L - 2:                                                         # single round shrubs lower down the slope
@@ -161,15 +175,35 @@ def rear_lawn():
         if g.buffer(-1.2).contains(Point(p)): B.plant("shrub_round_a", *p, RNG.uniform(.6, 1.05), k=.8)
     s = c0 + 1.2
     while s < c1 - 1: w = min(3.0, LineString([b.at(s), b.at(s, -9)]).intersection(g).length); B.drift(at, ("green", "purple", "grass", "white")[int(s) % 4], (s, w - .95), (1.0, .45), 3); s += 1.75                 # strip beside the SE façade, along the neighbour's fence
+    c = ramp()
+    if c:                                                                      # shrubs hide the walls of the car-park ramp
+        L = c["axis"]; w = c["w"][1] + c["wall"]; s, k = c["start"] + 1.8, 0
+        while s < c["portal"] + 1.6: B.drift(lambda u, v: tuple(L.at(u, -v)), ("green", "purple", "grass", "green", "white", "purple", "green", "silver")[k % 8], (s, w + 1.35), (1.1, .75), 4); s += 1.7; k += 1
 
 
 # ------------------------------------------------------------------ café terraces, pots, parasols
-def stand(i, x, y, rot=0.0, s=1.0): put("furniture", i, x, y, ZP, rot, s)
+FREE = poly("plaza").difference(unary_union(doors())); R_OF = (("chair", .22), ("table_wood", .42), ("table", .40), ("parasol", .32), ("tree", .22), ("pot", .18), ("bench", .30), ("", .20)); LOST = []
 
 
-def seats(x, y, rot, places, wob=9):
-    """chairs round a table: places = [(direction seen from the table, distance)…]; chairs look at the table"""
-    for a, d in places: a = math.radians(rot + a + RNG.uniform(-5, 5)); d += RNG.uniform(-.03, .11); stand("cafe_chair", x + d * math.cos(a), y + d * math.sin(a), math.degrees(a) + 90 + RNG.uniform(-wob, wob))
+def stand(i, x, y, rot=0.0, s=1.0):
+    """puts a piece on the paving; False if there is no room for it or if it would stand in front of a door"""
+    if not FREE.contains(Point(x, y).buffer(next(r for k, r in R_OF if k in i))): LOST.append((Path(i).stem, round(float(x), 1), round(float(y), 1))); return False
+    put("furniture", i, x, y, ZP, rot, s); return True
+
+
+def seats(x, y, rot, places, wob=9, chair="cafe_chair"):
+    """chairs round a table: places = [(direction seen from the table, distance)…]; chairs look at the table, some are pulled out"""
+    for a, d in places: a = math.radians(rot + a + RNG.uniform(-5, 5)); d += RNG.uniform(-.03, .09) + (RNG.uniform(.08, .28) if RNG.uniform() < .22 else 0); stand(chair, x + d * math.cos(a), y + d * math.sin(a), math.degrees(a) + 90 + RNG.uniform(-wob, wob))
+
+
+def table(i, x, y, rot, places, wob=9, chair="cafe_chair"):
+    """a table with its chairs; moves up to 0.8 m if the drawn place is taken by a door"""
+    for a, b in ((0, 0), (-.35, 0), (0, .4), (0, -.4), (-.35, .4), (-.35, -.4), (-.7, 0), (.4, 0), (0, .8), (0, -.8)):
+        if FREE.contains(Point(x + a, y + b).buffer(.95 if (a, b) != (0, 0) else .6)) and stand(i, x + a, y + b, rot):
+            q = RNG.uniform()
+            if q < .78: put("furniture", STREET + ("set_a.glb" if q < .45 else "set_b.glb"), x + a, y + b, ZP + (.751 if "round" in i else .741), rot + RNG.choice([0, 90, 180, 270]) + RNG.uniform(-15, 15))
+            return seats(x + a, y + b, rot, places, wob, chair)
+    LOST.append((Path(i).stem, round(float(x), 1), round(float(y), 1)))
 
 
 def kerb_y(x):
@@ -178,23 +212,30 @@ def kerb_y(x):
 
 
 POT_PLANTS = [("pennisetum_a", .42), ("salvia_a", .45), ("phormium_a", .5), ("shrub_pink_a", .55), ("lavender_b", .72)]
-def tall_pot(x, y): r = RNG.uniform(0, 360); stand(STREET + "pot_tall.glb", x, y, r); i, s = POT_PLANTS[len(ITEMS["furniture"]) % 5]; put("plants", i, x, y, ZP + .85, r, s); put("plants", "groundcover_a", x, y, ZP + .86, r + 90, .30)
+def tall_pot(x, y):
+    r = RNG.uniform(0, 360)
+    if stand(STREET + "pot_tall.glb", x, y, r): i, s = POT_PLANTS[len(ITEMS["furniture"]) % 5]; put("plants", i, x, y, ZP + .85, r, s); put("plants", "groundcover_a", x, y, ZP + .86, r + 90, .30)
+
+
 def moved(x, y, edge): return Fit.nw((x, y)) if x < edge else (x, y)            # outer things move in with the wall, things at the façade stay
 
 
 def terrace_nw():
-    c = PZ["cafe_terrace_nw"]
+    c = PZ["cafe_terrace_nw"]; wood = STREET + "chair_wood.glb"
     for k, (x, y) in enumerate(c["tables"]["centres"]):                       # outer row 0.9 m further in, because the wall moved
         x += .9 if x < -4.6 else 0; rot = RNG.uniform(-8, 8)
-        if k in (5, 7): stand("cafe_table_wood", x, y, 90 + rot); seats(x, y, 90 + rot, [(68, .78), (112, .78), (-68, .78), (-112, .78)] if k == 7 else [(90, .72), (-90, .72)])
-        else: stand(STREET + "table_round.glb", x, y, rot); seats(x, y, rot, [(d + (35 if k < 2 else 0), .86) for d in (0, 90, 180, 270)] if k % 3 else [(20, .84), (200, .84), (110, .86)], 14)
-    for q in c["potted_trees"]["xy"]: x, y = moved(*q, -5.5); r = RNG.uniform(0, 360); stand(STREET + "pot_tree.glb", x, y, r); put("plants", "topiary_ball_a", x, y, ZP + .86, r, .66)
+        if k in (5, 7): table("cafe_table_wood", x, y, 90 + rot, [(68, .78), (112, .78), (-68, .78), (-112, .78)] if k == 7 else [(90, .72), (-90, .72)])
+        else: table(STREET + "table_round.glb", x, y, rot, [(d + (35 if k < 2 else 0), .84) for d in (0, 90, 180, 270)] if k % 3 else [(20, .82), (200, .82), (110, .84)], 14, wood)
+    for q in c["potted_trees"]["xy"]:
+        x, y = moved(*q, -5.5); r = RNG.uniform(0, 360)
+        if stand(STREET + "pot_tree.glb", x, y, r): put("plants", "topiary_ball_a", x, y, ZP + .86, r, .66)
     for q in c["flower_boxes"]["tall_pots"]["xy"]: tall_pot(*moved(*q, -5))
     # wooden flower boxes: along the kerb of the wall planting and as a border on the north side
     mix = ("shrub_pink_a", "shrub_orange_a", "lavender_b", "shrub_white_a", "shrub_yellow_a", "salvia_a"); f = c["flower_boxes"]; n = [0]; h = curb("k_plaza_hedge")
     def one(x, y, rot):
-        stand(STREET + "box.glb", x, y, rot); a = math.radians(rot)
-        for o in (-.15, .15): i = mix[(n[0] * 5 + 2) % 6]; n[0] += 1; put("plants", i, x + o * math.cos(a), y + o * math.sin(a), ZP + .30, RNG.uniform(0, 360), RNG.uniform(.44, .55) / size(i)[0])
+        a = math.radians(rot)
+        if stand(STREET + "box.glb", x, y, rot):
+            for o in (-.15, .15): i = mix[(n[0] * 5 + 2) % 6]; n[0] += 1; put("plants", i, x + o * math.cos(a), y + o * math.sin(a), ZP + .30, RNG.uniform(0, 360), RNG.uniform(.44, .55) / size(i)[0])
     if h:
         k = Line(h["path"]); a, b = sorted(k.project(Fit.nw(f["row_west"]["line"][i]))[0] for i in (0, -1)); side = .36 if poly("plaza").contains(Point(k.at((a + b) / 2, .36))) else -.36; s = a
         while s < b:
@@ -207,31 +248,48 @@ def terrace_nw():
 def terrace_north():
     n = PZ["terrace_north_corner"]
     for q in n["parasols"]["xy"]: stand(STREET + "parasol_ring.glb", *moved(*q, -3), 22.5)
-    for q in n["tables"]["centres"]: x, y = moved(*q, -3); r = RNG.uniform(5, 45); stand("cafe_table_sq", x, y, r); seats(x, y, r, [(d, .70) for d in (0, 90, 180, 270)][:RNG.integers(3, 5)], 12)
+    for q in n["tables"]["centres"]: table("cafe_table_sq", *moved(*q, -3), RNG.uniform(5, 45), [(d, .70) for d in (0, 90, 180, 270)][:RNG.integers(3, 5)], 12)
     for q in n["planters"]["xy"]: tall_pot(*Fit.nw(q))
 
 
 def terraces_front():
-    """barley-bree: white parasols over wooden tables across the façade; biscuit: coral parasols beside small tables.  The rows stand at the bed, so that 2.5 m stay free in front of the shops"""
+    """barley-bree: white parasols over wooden tables across the façade; biscuit: coral parasols beside small tables.  The rows stand at the bed, so that the way in front of the shops stays free"""
     b, q = PZ["terrace_barley_bree"], PZ["terrace_biscuit"]
-    for x, _, _ in b["parasols"]["tips"]: y = kerb_y(x) + .98; r = 90 + RNG.uniform(-4, 4); stand("parasol_white", x, y, 11); stand("cafe_table_wood", x, y, r); seats(x, y, r, [(62, .80), (118, .80), (-62, .80), (-118, .80)])
+    for x, _, _ in b["parasols"]["tips"]: y = kerb_y(x) + .98; stand("parasol_white", x, y, 11); table("cafe_table_wood", x, y, 90 + RNG.uniform(-4, 4), [(62, .80), (118, .80), (-62, .80), (-118, .80)])
     x = b["plant"]["xy"][0] - .1; tall_pot(x, kerb_y(x) + .7)
-    for (x, _), (px, _, _) in zip(q["tables"]["centres"], q["parasols"]["tips"]): y = kerb_y(x) + .95; r = RNG.uniform(-8, 8); stand("cafe_table_sq", x, y, r); seats(x, y, r, [(0, .70), (180, .70), (-90, .66)] if int(x) % 2 else [(0, .70), (180, .70)]); stand("parasol_coral", x + (.55 if px > x else -.55), y + .55, 10)
+    for (x, _), (px, _, _) in zip(q["tables"]["centres"], q["parasols"]["tips"]): y = kerb_y(x) + .95; table("cafe_table_sq", x, y, RNG.uniform(-8, 8), [(0, .70), (180, .70), (-90, .66)] if int(x) % 2 else [(0, .70), (180, .70)]); stand("parasol_coral", x + (.55 if px > x else -.55), y + .55, 10)
 
 
 def terrace_rear():
-    (x0, y0), (x1, y1) = PZ["terrace_rear_corner"]["parasols"]["xy"]; inside = lambda x, y, r: poly("plaza").buffer(-r).contains(Point(x, y))
+    (x0, y0), (x1, y1) = PZ["terrace_rear_corner"]["parasols"]["xy"]
     for k, (x, y) in enumerate([(x0, y0), (x1, y1), ((x0 + x1) / 2 + .6, (y0 + y1) / 2 + 3.0)]):
-        if inside(x, y, .9): stand(STREET + "parasol_dark.glb", x, y, 8 + 20 * k); stand("cafe_table_wood", x + .1, y - .75, 5 + 9 * k); seats(x + .1, y - .75, 5 + 9 * k, [(65, .8), (115, .8), (-65, .8), (-115, .8)])
-    for x, y in ((x0 + 3.1, y0 - 1.2), (x1 - 2.6, y1 + 1.6)):
-        if inside(x, y, .7): stand("cafe_table_sq", x, y, 12); seats(x, y, 12, [(0, .7), (180, .7)])
+        if stand(STREET + "parasol_dark.glb", x, y, 8 + 20 * k): table("cafe_table_wood", x + .1, y - .75, 5 + 9 * k, [(65, .8), (115, .8), (-65, .8), (-115, .8)])
+    for x, y in ((x0 + 3.1, y0 - 1.2), (x1 - 2.6, y1 + 1.6)): table("cafe_table_sq", x, y, 12, [(0, .7), (180, .7)])
+
+
+def street_items():
+    """benches at the front beds, bike stands and bins; places between the shop doors, chosen here (not in the pictures)"""
+    w, e = curb("k_plaza_bed_w"), curb("k_plaza_bed_e")
+    for c, ks in ((w, (.16, .52, .80)), (e, (.38,))):
+        if not c: continue
+        L = Line(c["path"])
+        for k in ks: x = L.at(L.L * k)[0]; stand(STREET + "bench.glb", x, kerb_y(x) + .52, 0)
+    if w: x = Line(w["path"]).at(Line(w["path"]).L * .52)[0] + 1.6; stand(STREET + "bin.glb", x, kerb_y(x) + .45, 0)
+    h = curb("k_plaza_hedge"); (_, y) = PH["doors"]["NW_revolving_door"]["centre"]
+    if h:                                                                      # five stands north of the revolving door, square to the wall planting
+        L = Line(h["path"]); side = 1 if poly("plaza").contains(Point(L.at(L.project((-8, y))[0], .4))) else -1; s0 = L.project((-8, y + 1.2))[0]; d = 1 if L.at(s0 + 1)[1] > L.at(s0)[1] else -1
+        for j in range(5): s = s0 + d * j * .85; p, t = L.at(s, side * .62), L.dir(s); stand(STREET + "hoop.glb", p[0], p[1], math.degrees(math.atan2(t[1], t[0])) + 90)
+        s = s0 - d * 1.1; p = L.at(s, side * .42); stand(STREET + "bin.glb", p[0], p[1], math.degrees(math.atan2(L.dir(s)[1], L.dir(s)[0])))
+    if surf("plot_lawn"):                                                      # two concrete seats on the rear lawn beside the sidewalk (one is in p10)
+        r = max(_site_edge.runs("plot_lawn"), key=lambda q: max(v[1] for v in q)); L = Line([q for q in r if q[1] > 36]); lo = lawn_area().buffer(-.5)
+        for x in (18.0, 38.0): s = min(np.arange(0, L.L, .5), key=lambda s: abs(L.at(s)[0] - x)); p, t = L.at(s, .85), L.dir(s); (put("furniture", STREET + "block.glb", p[0], p[1], float(lawn_z(p[:1], p[1:])[0]) - .01, math.degrees(math.atan2(t[1], t[0]))) if lo.contains(Point(p)) else None)
 
 
 # ------------------------------------------------------------------ trees
 def tree(sp, x, y, z, h, n=0):
     """one of the tree team's assets of this species, scaled to the wanted height"""
-    c = sorted(k for k in PL if k.startswith(sp))
-    if not c: note(f"no tree {sp}* in data/plants.d yet"); return
+    c = next((c for q in sp.split("|") if (c := sorted(k for k in PL if k.startswith(q)))), None)
+    if not c: note(f"no tree {sp} in data/plants.d yet"); return
     put("trees", c[n % len(c)], x, y, z, RNG.uniform(0, 360), h / size(c[n % len(c)])[2])
 
 
@@ -239,9 +297,16 @@ def trees():
     lz = lambda x, y: float(lawn_z(np.array([x]), np.array([y]))[0]); t = PZ["trees"]; g = poly("plaza")
     for q in t["cypresses"]: x, y = q["xy"]; tree("cypress", x, max(y - .9, kerb_y(x) + 1.1), ZP, q["h"], int(x))
     for (x, y), h in zip(t["palms"]["xy"], t["palms"]["h"]): tree("date_palm", x, y, ZP if g.contains(Point(x, y)) else lz(x, y), h, int(y))
-    if surf("plot_lawn"):                                                      # row beside the SE façade (p9, p24)
-        b = Line(wall("balustrade_plaza")["path"]); s, k = float(b.s[1]) + 2.2, 0
-        while s < b.s[2] - 3: x, y = b.at(s, -1.45); tree(("ficus", "olive", "ficus", "jacaranda")[k % 4], x, y, lz(x, y), (6.4, 4.6, 5.8, 5.2)[k % 4], k); s += (8.2, 6.6, 7.6)[k % 3]; k += 1
+    if surf("plot_lawn"):                                                      # row beside the SE façade (p9, p24); small crowns, the strip is only 3 to 5 m wide
+        b = Line(wall("balustrade_plaza")["path"]); s, k = float(b.s[1]) + 2.6, 0
+        while s < b.s[2] - 5: x, y = b.at(s, -1.7); tree(("olive", "ficus", "olive")[k % 3], x, y, lz(x, y), (3.9, 4.5, 4.3)[k % 3], k); s += (7.4, 6.4, 8.0)[k % 3]; k += 1
+    w, sid = wall("wall_nw"), "bed_hedge_nw"
+    if w and surf(sid):                                                        # two young trees on the wall planting (p13 left, p24)
+        L = Line(w["path"])
+        for s, h in ((13.4, 3.5), (18.6, 3.1)): x, y = L.at(L.L - s, w["w"] + .55); tree("ficus", x, y, float(soil_z(sid, np.array([x]), np.array([y]))[0]), h)
+    if surf("bed_front_e"):                                                    # broad tree at the SE end (p9), a second one further on
+        e, dep = bed_axis("bed_front_e")
+        for u, v, h in ((.905, .46, 5.6), (.62, .60, 4.6)): x, y = e.at(e.L * u, v * dep(e.L * u)); tree("jacaranda|ficus", x, y, float(soil_z("bed_front_e", np.array([x]), np.array([y]))[0]), h, 1)
 
 
 # ------------------------------------------------------------------ lights
@@ -287,9 +352,10 @@ def plan(out):
 
 def main():
     if not DESIGNED: note("ground.json holds the squeezed plaza of the old building position: result is a draft")
-    for f in (bed_west, bed_east, bed_wall, corner_planter, rear_lawn, terrace_nw, terrace_north, terraces_front, terrace_rear, trees, lights): n = sum(map(len, ITEMS.values())); f(); print(f"  {f.__name__:15s} {sum(map(len, ITEMS.values())) - n:5d}")
+    for f in (bed_west, bed_east, bed_wall, corner_planter, rear_lawn, terrace_nw, terrace_north, terraces_front, terrace_rear, street_items, trees, lights): n = sum(map(len, ITEMS.values())); f(); print(f"  {f.__name__:15s} {sum(map(len, ITEMS.values())) - n:5d}")
     for k, v in ITEMS.items(): write_json(f"data/instances/plaza_{k}.json", {"schema": "status-instances/1", "frame": "B, z absolute", "asset": None, "items": v}, "items")
     print("  total", sum(map(len, ITEMS.values())), {k: len(v) for k, v in ITEMS.items()})
+    if LOST: print("  no room for", LOST)
     if "--plan" in sys.argv: plan(sys.argv[sys.argv.index("--plan") + 1])
 
 

@@ -35,12 +35,12 @@ impl Glass {
     /// Material ids of CONTRACT 3.5. `None`: not a glass id.
     pub fn from_id(id: &str) -> Option<Glass> {
         let clear = Glass { r_front: Vec3::splat(0.08), r_back: Vec3::splat(0.08), t: vec3(0.88, 0.895, 0.885), backing: Vec3::ZERO, ghost: 0.0, coated: false, tilt: 0.0005, bow: 0.0, wave: 0.0003 };
-        let facade = Glass { r_front: vec3(0.245, 0.285, 0.345), r_back: vec3(0.15, 0.14, 0.13), t: vec3(0.41, 0.435, 0.395), backing: Vec3::ZERO, ghost: 0.08, coated: true, tilt: 0.0021, bow: -0.0014, wave: 0.0007 };
+        let facade = Glass { r_front: vec3(0.245, 0.285, 0.345), r_back: vec3(0.15, 0.14, 0.13), t: vec3(0.415, 0.43, 0.405), backing: Vec3::ZERO, ghost: 0.08, coated: true, tilt: 0.0021, bow: -0.0014, wave: 0.0007 };
         Some(match id {
             // solar-control insulating glass: outside reflectance 0.28 (bluish), transmittance 0.43 (neutral to greenish, lit rooms stay warm)
             "glass_facade" => facade,
             // same coated pane in front of a dark blue shadow box
-            "glass_spandrel" => Glass { backing: vec3(0.030, 0.052, 0.085), ..facade },
+            "glass_spandrel" => Glass { r_front: vec3(0.15, 0.19, 0.265), backing: vec3(0.030, 0.052, 0.085), ..facade },
             // low-iron insulating glass
             "glass_retail" => Glass { r_front: vec3(0.145, 0.147, 0.149), r_back: vec3(0.145, 0.147, 0.149), t: vec3(0.80, 0.815, 0.80), ghost: 0.46, tilt: 0.001, bow: -0.0009, wave: 0.0, ..clear },
             // laminated 10.10, slightly green
@@ -194,7 +194,7 @@ mod tests {
                 assert!((x - y).abs() < 2e-6, "{id} {rnd}: {a} {b} instead of {want:?}");
             }
         }
-        for (cos, facade, room, retail) in [(1.0, [0.2850, 0.4350], 0.1400, [0.1470, 0.8150]), (0.7, [0.2933, 0.4025], 0.1500, [0.1569, 0.8006]), (0.4, [0.3548, 0.3461], 0.2240, [0.2303, 0.7270]), (0.15, [0.5828, 0.2169], 0.4982, [0.5023, 0.4688])] {
+        for (cos, facade, room, retail) in [(1.0, [0.2850, 0.4300], 0.1400, [0.1470, 0.8150]), (0.7, [0.2933, 0.3972], 0.1500, [0.1569, 0.8006]), (0.4, [0.3548, 0.3411], 0.2240, [0.2303, 0.7270]), (0.15, [0.5828, 0.2136], 0.4982, [0.5023, 0.4688])] {
             let (f, s) = (Glass::from_id("glass_facade").unwrap(), Glass::from_id("glass_retail").unwrap());
             let got = [f.rt(cos, true).0.y, f.rt(cos, true).1.y, f.rt(cos, false).0.y, s.rt(cos, true).0.y, s.rt(cos, true).1.y];
             for (x, y) in got.iter().zip([facade[0], facade[1], room, retail[0], retail[1]]) {
@@ -217,12 +217,13 @@ mod tests {
         }
         let dev = (sum / n as f32).sqrt();
         assert!((dev / g.tilt - 1.0).abs() < 0.05 && worst < 2.45 * g.tilt * 1.4143, "standard deviation {dev}, largest {worst}");
-        // the slopes belong to one surface: the way does not matter (curl-free), without waves and twist
+        // the slopes belong to one surface: the way does not matter (curl-free), without waves and twist. Nearly square panes: only away from the ends, where
+        // the formula is cut off at zero (an error of 3e-4 rad)
         let g = Glass { tilt: 0.0, wave: 0.0, bow: -0.002, ..g };
         for (w, h) in [(1.355, 2.95), (3.0, 1.2), (1.5, 1.5)] {
             let p = Pane { w, h, rnd: 0.4, kind: 0 };
             let walk = |a: Vec2, b: Vec2| (0..400).map(|i| { let q = a + (b - a) * ((i as f32 + 0.5) / 400.0); g.slopes(q, &p)[0].dot((b - a) * vec2(w, h)) / 400.0 }).sum::<f32>();
-            let (a, b) = (vec2(0.1, 0.05), vec2(0.6, 0.7));
+            let (a, b) = (vec2(0.1, 0.12), vec2(0.6, 0.7));
             let (x, y) = (walk(a, vec2(b.x, a.y)) + walk(vec2(b.x, a.y), b), walk(a, vec2(a.x, b.y)) + walk(vec2(a.x, b.y), b));
             assert!((x - y).abs() < 1e-6 && x.abs() > 1e-4, "{w} x {h}: {x} {y}");
         }

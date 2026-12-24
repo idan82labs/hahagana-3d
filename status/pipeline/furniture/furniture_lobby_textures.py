@@ -1,11 +1,11 @@
 """Picture sets of the lobby furniture team (drawn here, nothing photographic): chalk menus, paintings, printed matter -> assets/tex/lobby_{chalk,art,print}, olive bark (lobby_bark) and a dark brown marble (lobby_marble).
 usage: status/tools/heavy python status/pipeline/furniture/furniture_lobby_textures.py [chalk art print bark marble] [--png]      (--png = only write the picture to the scratch folder)
 Pictures are drawn at 2048 (row 0 = top) and reduced by pipeline/textures/encode.py. REGIONS gives the UV rectangles (u0, v0, u1, v1; v up) used by the models."""
-import math, os, subprocess, sys, tarfile
+import math, os, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 import cv2, numpy as np
 from PIL import Image, ImageDraw, ImageFont
-HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[1]; S = Path(os.environ.get("SCRATCH", "/tmp/claude-0/s/725425805060/scratchpad")) / "furniture_lobby"
+HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[1]; S = Path(os.environ.get("SCRATCH") or tempfile.gettempdir()) / "furniture_lobby"
 sys.path.insert(0, str(ROOT / "pipeline/textures")); sys.path.insert(0, str(HERE))
 N = 2048
 # pixel rectangles (x0, y0, x1, y1) in the 2048 picture, row 0 = top

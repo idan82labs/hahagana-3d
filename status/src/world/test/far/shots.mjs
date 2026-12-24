@@ -1,0 +1,8 @@
+// Pictures of the far view from one page load. usage: node shots.mjs jobs.json   jobs: { q: 'q=high', w, h, shots: [{ out, cam, bearing, elev, fov, time, frames, w, h, ev }] }
+import fs from 'node:fs'; import path from 'node:path';
+const { serve } = await import('../../../../tools/serve.mjs'), { launch, watch } = await import('../../../../tools/browser.mjs'), J = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), { server, port } = await serve(0), b = await launch(); let code = 0;
+try {
+  const t0 = Date.now(), p = await b.newPage({ viewport: { width: J.w || 960, height: J.h || 540 } }); watch(p, s => { if (!/404/.test(s)) console.log(s.slice(0, 2500)); }); p.on('console', m => { if (m.type() === 'info') console.log(m.text()); }); await p.goto(`http://127.0.0.1:${port}/status/src/world/test/far/index.html?${J.q || ''}`, { waitUntil: 'load', timeout: 60000 }); await p.waitForFunction(() => window.__READY === true || window.__FATAL, null, { timeout: 1000 * (J.timeout || 300), polling: 100 });
+  const f = await p.evaluate(() => window.__FATAL); if (f) throw new Error('FATAL ' + f); console.log('loaded', ((Date.now() - t0) / 1000).toFixed(1), 's', JSON.stringify(await p.evaluate(() => window.__STATS)));
+  for (const s of J.shots) { const t1 = Date.now(), r = await p.evaluate(o => window.__shot(o), s), url = await p.evaluate(() => document.getElementById('view').toDataURL('image/jpeg', .93)); fs.mkdirSync(path.dirname(s.out), { recursive: true }); fs.writeFileSync(s.out, Buffer.from(url.split(',')[1], 'base64')); console.log(path.basename(s.out), ((Date.now() - t1) / 1000).toFixed(1), 's', JSON.stringify(r)); }
+} catch (e) { console.error(e.stack || e); code = 1; } finally { await b.close(); server.close(); } process.exit(code);

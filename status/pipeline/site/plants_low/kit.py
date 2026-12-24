@@ -112,17 +112,17 @@ class Plant:
         M = frame(dir, up); P = np.stack([X, Y2, Z2], -1).reshape(-1, 3) @ M.T + np.asarray(at, float); G = np.stack([np.broadcast_to(nx, X.shape), np.broadcast_to(ny, X.shape), np.broadcast_to(nz, X.shape)], -1).reshape(-1, 3) @ M.T
         s._finish(s.mesh(mat), P, G, U, grid_faces(cols, k), tint, ph, ao, bend, wind, out, opaque(name, k, ybase))
 
-    def ribbon(s, name, pts, width, up=UP, tint=(1, 1, 1), ph=0.0, ao=None, bend=None, wind=None, mat=None, fold=0.0, roll=0.0, t0=0.0, t1=1.0, wscale=None, out=None):
-        """long leaf along a polyline; the outline of the leaf cell gives the width profile, `width` = full width of the leaf (None = real)"""
+    def ribbon(s, name, pts, width, up=UP, tint=(1, 1, 1), ph=0.0, ao=None, bend=None, wind=None, mat=None, fold=0.0, roll=0.0, t0=0.0, t1=1.0, wscale=None, out=None, straight=False):
+        """long leaf along a polyline; the outline of the leaf cell gives the width profile, `width` = full width of the leaf (None = real), straight = the picture shows a curved leaf: follow its midline"""
         pts = np.asarray(pts, float); k = len(pts) - 1; l = LAY[name]; key = ("rib", name, k, t0, t1)
         if key not in _strip: y, xl, xr = outline_uniform(name, k, t0, t1); _strip[key] = (y, xl, xr)
         y, xl, xr = _strip[key]; full = (xr - xl).max(); f = 1.0 if width is None else width / full; T = np.gradient(pts, axis=0); cols = 2; V, G, U = [], [], []
         for i in range(k + 1):
             M = frame(T[i], up); sd, nr = M[:, 0], M[:, 2]; r = roll * i / k
             if r: sd, nr = sd * math.cos(r) + nr * math.sin(r), nr * math.cos(r) - sd * math.sin(r)
-            w = f * (wscale(i / k) if wscale else 1); mid = 0.0
+            w = f * (wscale(i / k) if wscale else 1); mid = (xl[i] + xr[i]) / 2 if straight else 0.0
             for x, sg in ((xl[i], -1), (mid if fold else (xl[i] + xr[i]) / 2, 0), (xr[i], 1)):
-                V.append(pts[i] + sd * x * w * math.cos(fold) + nr * abs(x) * w * math.sin(fold)); G.append(nr * math.cos(fold) - sd * sg * math.sin(fold)); U.append(uvmap(name, np.array([x]), np.array([y[i]]))[0])
+                V.append(pts[i] + sd * (x - mid) * w * math.cos(fold) + nr * abs(x - mid) * w * math.sin(fold)); G.append(nr * math.cos(fold) - sd * sg * math.sin(fold)); U.append(uvmap(name, np.array([x]), np.array([y[i]]))[0])
         if not fold: V = [v for j, v in enumerate(V) if j % 3 != 1]; G = [v for j, v in enumerate(G) if j % 3 != 1]; U = [v for j, v in enumerate(U) if j % 3 != 1]; cols = 1
         s._finish(s.mesh(mat), np.array(V), np.array(G), np.array(U), grid_faces(cols, k), tint, ph, ao, bend, wind, out)
 

@@ -1,24 +1,36 @@
 #!/bin/bash
-# Machine-wide CPU limiter with four lanes, each served in order of arrival:
-#   quick = whatever took 30 s or less the last three times (known from the log), 2 jobs;  look = pictures and browser tests (node …), 2 jobs;
-#   build = cargo, 1 job;  batch = textures, models, path tracing, 2 jobs with lower priority.
+# Machine-wide CPU limiter with lanes, each served in order of arrival:
+#   quick  = whatever took 30 s or less the last three times (known from the log), 2 jobs;
+#   render = pictures and browser tests of the rendering team (light, glass, materials, look, ray tracing, runtime), 2 jobs: the client's first priority;
+#   look   = all other pictures and browser tests, 1 job, plus free render slots while nobody of the rendering team waits;
+#   bake   = path tracing with rt-bake, 1 job;  build = cargo, 1 job;  batch = textures, models, 2 jobs with lower priority.
+# At most three browser pages are open at the same time in all lanes together (up to 3 GB each, no swap); two of them stay reserved for the rendering team while it waits.
 # Re-entrant (nested calls run directly), 20 min cap.
-# usage: tools/heavy <cmd> [args…]      HEAVY_MAX=seconds changes the cap, HEAVY_LANE=quick|look|build|batch overrides the guess
+# usage: tools/heavy <cmd> [args…]      HEAVY_MAX=seconds changes the cap, HEAVY_LANE=quick|render|look|bake|build|batch overrides the guess
 [ -n "$HEAVY_HELD" ] && exec "$@"
-D=${HEAVY_DIR:-/tmp/claude-0/s/725425805060/scratchpad/locks}; mkdir -p "$D"; lane=$HEAVY_LANE; line=$(echo "$*" | tr '\n' ' ' | cut -c1-200)
+D=${HEAVY_DIR:-/tmp/claude-0/s/725425805060/scratchpad/locks}; mkdir -p "$D"; lane=$HEAVY_LANE; line=$(echo "$*" | tr '\n' ' ' | cut -c1-200); page=
+case " $* " in *" node "*|*.mjs*) page=1;; *) for a in "$@"; do [[ $a == *.sh && -f $a ]] && grep -qE '(^|[^a-z])node |\.mjs' "$a" && page=1; done;; esac
 if [ -z "$lane" ]; then lane=batch
   case " $* " in *" node "*|*.mjs*) lane=look;; *) for a in "$@"; do [[ $a == *.sh && -f $a ]] && grep -qE '(^|[^a-z])node |\.mjs' "$a" && ! grep -qE 'python3? |cargo |basisu' "$a" && lane=look; done;; esac
+  [ $lane = look ] && grep -qE '(src/render|src/rt)/|/(glass|materials|look|rtfx|rtweb|photo|bake|runtime)/|lookdev|render/test' <<<"$* $PWD/" && lane=render
+  [ $lane = batch ] && grep -qE 'rt-bake|bake_all' <<<"$*" && lane=bake
   t=$(grep -aF ": $line" "$D/log.txt" 2>/dev/null | grep -a "exit 0: " | tail -3) # the same command again; else the same script with the same first option
   [ -z "$t" ] && k=$(grep -oE '[^ /]+\.(mjs|js|py|sh)( --[a-z-]+ [^ ]+)?' <<<"$line" | head -1) && [ -n "$k" ] && t=$(grep -aF "$k" "$D/log.txt" 2>/dev/null | grep -a "exit 0: " | tail -3) && [ "$(wc -l <<<"$t")" -lt 2 ] && t=
   [[ " $* " == *cargo\ * ]] && lane=build t= # compile times jump: never in the quick lane
   [ -n "$t" ] && [ "$(sed -E 's/.* ran ([0-9]+)s .*/\1/' <<<"$t" | sort -n | tail -1)" -le 30 ] && lane=quick
 fi
-case $lane in quick) n=2; p=1;; look) n=2; p=3;; build) n=1; p=0;; *) n=2; p=12;; esac
+m=2500; case $lane in quick) n=2; p=-3;; render) n=2; p=-7;; look) n=1; p=-4;; bake) n=1; p=4;; build) n=1; p=0;; *) n=2; p=12;; esac
+case $lane in render|look) page=1;; esac; [ -n "$page" ] && m=4000
+slot() { local i; for ((i = 1; i <= $2; i++)); do exec 9>"$D/$1$i"; flock -n 9 && return 0; done; exec 9>&-; return 1; }
+idle() { (exec 7>"$D/render.gate"; flock -n 7); } # nobody of the rendering team waits
+tab() { local i k="3 2 1"; [ -z "$page" ] && return 0; if [ $lane = render ]; then k="1 2 3"; elif ! idle; then k=3; fi; for i in $k; do exec 6>"$D/page$i"; flock -n 6 && return 0; done; exec 6>&-; return 1; }
 s=$SECONDS; exec 8>"$D/$lane.gate"; flock 8 # wait in line
 while :; do
-  if [ "$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)" -gt 2500 ]; then for ((i = 1; i <= n; i++)); do exec 9>"$D/$lane$i"; flock -n 9 && break 2; done; fi
+  if [ "$(awk '/MemAvailable/{a=$2} /SwapFree/{b=$2} END{print int((a+b/3)/1024)}' /proc/meminfo)" -gt $m ] && tab; then slot $lane $n && break; [ $lane = look ] && idle && slot render 2 && break; exec 6>&-; fi
   sleep 0.4
 done
+[ -n "$page" ] && sleep 6 # the next one sees part of the memory this one takes
 flock -u 8; w=$((SECONDS - s)); s=$SECONDS # next one may look for a slot
-HEAVY_HELD=1 timeout -k 10 "${HEAVY_MAX:-1200}" nice -n $p "$@" 8>&- 9>&-; r=$?
+echo 500 >/proc/self/oom_score_adj 2>/dev/null # if memory runs out all the same, a job goes first and not the session
+HEAVY_HELD=1 timeout -k 10 "${HEAVY_MAX:-1200}" nice -n $p "$@" 6>&- 8>&- 9>&-; r=$?
 printf '%s %s waited %ss ran %ss exit %s: %s\n' "$(date +%T)" "$lane" "$w" "$((SECONDS - s))" "$r" "$line" >>"$D/log.txt"; exit $r

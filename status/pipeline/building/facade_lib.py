@@ -195,6 +195,9 @@ OUTER = Sys(name="outer", cap=(0.0, .114), wf=.05, neck=.034, glass=.150, frame=
 FLUSH = Sys(name="flush", cap=(0.0, .014), wf=.05, neck=.034, glass=.020, frame=(.045, .225), wi=.050, tr=(0.0, .014), flush=True)
 
 
+JOINT = .002                                                             # half width of the visible unit joint at a storey line: from the street both caps read as one light line
+
+
 def system(f):
     g = (f.get("profile") or {}).get("glass")
     return FLUSH if g and g[0] < .05 else OUTER
@@ -220,7 +223,7 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
     """
     G, F = K.part(nodes["glass"]), K.part(nodes["frames"]); hi = R.L if hi is None else hi; W = sys_.wf / 2; N = sys_.neck / 2; I = sys_.wi / 2
     P, fills = posts(R, ends, lo=lo, hi=hi); zb, zt = rows[0][0], rows[-1][1]
-    zj0 = zb + (.005 if rows[0][3] == "stack" else 0); zj1 = zt - (.005 if rows[-1][4] == "stack" else 0)
+    zj0 = zb + (JOINT if rows[0][3] == "stack" else 0); zj1 = zt - (JOINT if rows[-1][4] == "stack" else 0)
     cap0, cap1 = sys_.cap; e = .004 if cap1 - cap0 > .05 else .003; f0, f1 = sys_.frame; gl = sys_.glass
     # ---- mullions
     for s, kind in P:
@@ -275,13 +278,14 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
         for z, pos, (zz0, zz1, what, jb, ja) in bounds:
             jt = jb if pos in ("", "m") else ja
             if dr and pos == "" and dr.get("row", 0) == 0: continue
-            if jt == "stack": h = (z + .005, z + .030) if pos == "" else (z - .030, z - .005)
+            if jt == "stack": h = (z + JOINT, z + .030) if pos == "" else (z - .030, z - JOINT)
             elif jt == "cap": h = (z - .028, z + .028)
             elif jt == "base": h = None                                  # continuous kerb, see below
             elif jt == "head": h = (z - .036, z)
             else: h = None
             if h and b - a > .02:
-                hbar(F, R, a, b, [(t1, h[0]), (t1, h[1]), (t0 + .003, h[1]), (t0, h[1] - .003), (t0, h[0] + .003), (t0 + .003, h[0])], frame_mat, False, False)
+                e0, e1 = (.001 if jt == "stack" and pos == "" else .003), (.001 if jt == "stack" and pos != "" else .003)      # finer edge at the unit joint
+                hbar(F, R, a, b, [(t1, h[0]), (t1, h[1]), (t0 + e1, h[1]), (t0, h[1] - e1), (t0, h[0] + e0), (t0 + e0, h[0])], frame_mat, False, False)
                 if gl - t1 > .001:
                     for zq, up in ((h[0] + .006, False), (h[1] - .006, True)):
                         if (jt == "stack" and (up != (pos == ""))): continue
@@ -320,8 +324,14 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
         vbar(F, R, [(a, .06 if not sys_.flush else .002), (b, .06 if not sys_.flush else .002), (b, f1 - .002), (a, f1 - .002)], zj0, zj1, frame_mat)
     # ---- unit joint: sleeve at the bottom, lid on top (also light-tight against the slab edge)
     zb, zt = rows[0][0], rows[-1][1]
-    if rows[0][3] == "stack": hbar(F, R, max(lo, Q[0] - W), min(hi, Q[-1] + W), [(cap0 + .022 if not sys_.flush else .003, zb - .005), (f1, zb - .005), (f1, zb + .005), (cap0 + .022 if not sys_.flush else .003, zb + .005)], "fac_joint")
-    if lids and rows[-1][4] == "stack": hbar(F, R, max(lo, Q[0]), min(hi, Q[-1]), [(gl - .03, zt - .0075), (f1, zt - .0075), (f1, zt - .0055), (gl - .03, zt - .0055)], "steel_galv", False, False, mats=[(lambda q0, q1: q0[1] == zt - .0075 == q1[1], "fac_gasket")])
+    if rows[0][3] == "stack":
+        d0 = sys_.tr[0] + (.003 if sys_.flush else .012); hbar(F, R, max(lo, Q[0] - W), min(hi, Q[-1] + W), [(d0, zb - JOINT), (f1, zb - JOINT), (f1, zb + JOINT), (d0, zb + JOINT)], "fac_joint")
+        for s, kind in P if not sys_.flush else ():                      # the fins stand further out than the transoms
+            a, b = max(lo, s if kind == "half0" else s - W) + .002, min(hi, s if kind == "half1" else s + W) - .002
+            if b - a < .008 or any(abs(s - q) < .03 for q in no_fin): continue
+            rect(F, R, a, b, zb - JOINT, zb + JOINT, cap0 + .006, "fac_joint"); cross(F, R, a, cap0 + .006, d0, zb - JOINT, zb + JOINT, "fac_joint", False); cross(F, R, b, cap0 + .006, d0, zb - JOINT, zb + JOINT, "fac_joint", True)
+    l1 = zt - JOINT - .0005; l0 = l1 - .002
+    if lids and rows[-1][4] == "stack": hbar(F, R, max(lo, Q[0]), min(hi, Q[-1]), [(gl - .03, l0), (f1, l0), (f1, l1), (gl - .03, l1)], "steel_galv", False, False, mats=[(lambda q0, q1: q0[1] == l0 == q1[1], "fac_gasket")])
     # ---- room side above the vision zone: closed white panel up to the slab of the next storey
     if z_top_panel:
         z0, z1 = z_top_panel; r0, r1 = (v if v is not None else w for v, w in zip(room, (lo, hi)))
@@ -410,7 +420,7 @@ WORLD = Run(((0, 0), (1, 0)), "world")          # s = x, d = y: plan coordinates
 
 def corner(K, R, Q, sr, sq, sa, sb, z0, z1, nodes, blunt=None, stack=(True, True), mat="alu_white", in_mat="alu_white", inner=(None, None)):
     """corner unit of two curtain walls (convex). R ends, Q starts at the corner; sr, sq = systems; sa, sb = stations of the fins it replaces"""
-    F = K.part(nodes["frames"]); w = sr.wf / 2; za, zb = z0 + (.005 if stack[0] else 0), z1 - (.005 if stack[1] else 0); n = sr.neck / 2
+    F = K.part(nodes["frames"]); w = sr.wf / 2; za, zb = z0 + (JOINT if stack[0] else 0), z1 - (JOINT if stack[1] else 0); n = sr.neck / 2
     cut = (R.xy(sa + w + blunt, 0), Q.xy(sb - w - blunt, 0)) if blunt else None; vbar(F, WORLD, soften(wedge(R, Q, sa - w, sb + w, (0, sr.cap[1]), (0, sq.cap[1]), cut), .005), za, zb, mat)
     vbar(F, WORLD, wedge(R, Q, sa - n, sb + n, (sr.cap[1] - .002, sr.glass + .012), (sq.cap[1] - .002, sq.glass + .012)), za, zb, "fac_gasket", False, False, ao(.6))
     f = (sr.frame, sq.frame); M = meet(R, f[0][1], Q, f[1][1]); xa = min(sa - sr.wi / 2, R.s_of(M) - POST); xb = max(sb + sq.wi / 2, Q.s_of(M) + POST); zi = (inner[0] if inner[0] is not None else z0, inner[1] if inner[1] is not None else z1)
@@ -419,7 +429,7 @@ def corner(K, R, Q, sr, sq, sa, sb, z0, z1, nodes, blunt=None, stack=(True, True
     for lo, hi in ((za, zi[0]), (zi[1], zb)):
         if hi - lo > .02:
             for q0, q1 in ((R.xy(xa, o[0]), meet(R, o[0], Q, o[1])), (meet(R, o[0], Q, o[1]), Q.xy(xb, o[1]))): F.quad("fac_gasket", (*q0, lo), (*q1, lo), (*q1, hi), (*q0, hi))
-    if stack[0]: vbar(F, WORLD, wedge(R, Q, sa - w + .02, sb + w - .02, (.02, sr.frame[1]), (.02, sq.frame[1]), None if not blunt else [q - (R.n + Q.n) * .015 for q in cut]), z0 - .005, z0 + .005, "fac_joint")
+    if stack[0]: vbar(F, WORLD, wedge(R, Q, sa - w + .02, sb + w - .02, (.02, sr.frame[1]), (.02, sq.frame[1]), None if not blunt else [q - (R.n + Q.n) * .015 for q in cut]), z0 - JOINT, z0 + JOINT, "fac_joint")
 
 
 # ------------------------------------------------------------------ LED line

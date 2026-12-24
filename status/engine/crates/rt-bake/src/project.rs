@@ -87,12 +87,14 @@ pub struct Project {
     /// data/furniture.json
     catalogue: Value,
     pub warnings: Vec<String>,
+    /// keep the lightmap coordinates of the files loaded next; the light baker wants only those of one storey
+    pub lightmaps: bool,
 }
 
 fn read(p: &Path) -> Result<String, String> {
     std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
 }
-fn json(p: &Path) -> Result<Value, String> {
+pub(crate) fn json(p: &Path) -> Result<Value, String> {
     serde_json::from_str(&read(p)?).map_err(|e| format!("{}: {e}", p.display()))
 }
 fn nums(v: &Value) -> Vec<f32> {
@@ -102,7 +104,7 @@ fn v3(v: &Value) -> Option<Vec3> {
     let n = nums(v);
     (n.len() >= 3).then(|| vec3(n[0], n[1], n[2]))
 }
-fn strings(v: &Value) -> Vec<String> {
+pub(crate) fn strings(v: &Value) -> Vec<String> {
     match v {
         Value::String(s) => vec![s.clone()],
         Value::Array(a) => a.iter().filter_map(|x| x.as_str()).map(Into::into).collect(),
@@ -130,7 +132,7 @@ impl Project {
     pub fn new(root: PathBuf, materials: &str) -> Result<Project, String> {
         let table = MaterialTable::from_json(&read(&root.join(materials))?)?;
         let catalogue = json(&root.join("data/furniture.json")).unwrap_or(Value::Null);
-        Ok(Project { builder: SceneBuilder::new(table), root, sky: SkyDesc::Clear, time: 12.65, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue, warnings: vec![] })
+        Ok(Project { builder: SceneBuilder::new(table), root, sky: SkyDesc::Clear, time: 12.65, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue, warnings: vec![], lightmaps: false })
     }
     pub fn load(file: &Path) -> Result<Project, String> {
         let v = json(file)?;
@@ -177,7 +179,7 @@ impl Project {
     /// Meshes of a GLB (one per selected node), loaded once per file and LOD
     fn asset(&mut self, path: &str, lod: &str, include: &[String], exclude: &[String]) -> Result<Vec<u32>, String> {
         let file = if Path::new(path).is_absolute() { PathBuf::from(path) } else { self.root.join(path) };
-        let key = (file.clone(), format!("{lod}|{include:?}|{exclude:?}"));
+        let key = (file.clone(), format!("{lod}|{include:?}|{exclude:?}|{}", self.lightmaps));
         if let Some(m) = self.assets.get(&key) {
             return Ok(m.clone());
         }
@@ -187,8 +189,11 @@ impl Project {
         if nodes.is_empty() && lod != "LOD0" {
             nodes = glb::parse(&data, &mut self.builder.materials, |n, t| want("LOD0", n, t)).map_err(|e| format!("{}: {e}", file.display()))?;
         }
-        if nodes.is_empty() {
+        if nodes.is_empty() && exclude.is_empty() {
             self.warnings.push(format!("{path}: no geometry selected"));
+        }
+        if !self.lightmaps {
+            nodes.iter_mut().for_each(|n| n.mesh.uv1.clear());
         }
         let ids = glb::add_to(&mut self.builder, nodes, file.file_stem().and_then(|s| s.to_str()).unwrap_or(""));
         self.assets.insert(key, ids.clone());
@@ -315,11 +320,14 @@ impl Project {
         Ok(())
     }
     /// Geometry of one floor; files whose parts end above the floor's height are absolute already
-    fn add_storey(&mut self, path: &str, ffl: f32) -> Result<(), String> {
+    pub fn add_storey(&mut self, path: &str, ffl: f32) -> Result<(), String> {
+        self.add_storey_parts(path, ffl, &[], &[])
+    }
+    pub fn add_storey_parts(&mut self, path: &str, ffl: f32, include: &[String], exclude: &[String]) -> Result<(), String> {
         if !self.exists(path) {
             return Ok(());
         }
-        let ids = self.asset(path, "LOD0", &[], &[])?;
+        let ids = self.asset(path, "LOD0", include, exclude)?;
         let top = ids.iter().map(|&i| self.builder.mesh(i).bounds().hi.y).fold(f32::MIN, f32::max);
         let xf = placement(vec3(0.0, 0.0, if ffl > 3.0 && top > ffl { 0.0 } else { ffl }), 0.0, 1.0);
         for mesh in ids {
@@ -390,7 +398,7 @@ mod tests {
     /// as src/render/instancer.js and uber_vertex.glsl.js: the outer 12 cm keep their shape, the middle grows
     #[test]
     fn furniture_is_stretched_like_in_the_app() {
-        let mut p = Project { builder: SceneBuilder::default(), root: PathBuf::new(), sky: SkyDesc::None, time: 12.0, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue: Value::Null, warnings: vec![] };
+        let mut p = Project { builder: SceneBuilder::default(), root: PathBuf::new(), sky: SkyDesc::None, time: 12.0, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue: Value::Null, warnings: vec![], lightmaps: false };
         let mut m = Mesh::default();
         m.quad(0, [vec3(-0.8, 0.0, 0.4), vec3(0.75, 0.0, 0.34), vec3(0.8, 0.0, -0.4), vec3(-0.34, 0.0, -0.1)]);
         let id = p.builder.add_mesh(m);

@@ -64,15 +64,21 @@ for _i, (_L, _n, _s) in enumerate(((.46, 9, .21), (.40, 7, .23), (.32, 7, .18)))
     def _(T, L=_L, n=_n, s=_s, i=_i):
         for c in ramify(T, L, n, s, ang=(30, 48), bend=(.4 * (-1) ** i, 0, .1), wob=.3, r0=.003, r1=.0009, col="#8d8a76", col2="#a3a88a"): leafy(T, c, "olive", .0155, .055, .0118, ang=42, arr="opp", tuft=3, tilt=.65, curl=(-.1, .4), fold=(.05, .3), flip=.24, stalk=.05, shrink=.3, flat=.8)
 
+def carob_leaf(T, p, d, l, g):
+    r = T.r; q = curve(p, d, l, (0, .25, 0), 7, .12, r); T.tube(q, .0014, .0008, "#86703f", 4, "#8f9350"); k = int(r.integers(3, 6))
+    for e in range(k):
+        u = .28 + .72 * (e + .5) / k; a, b = at(q, u)
+        for w in (-1, 1): T.leaf("carob", a, sd(b, r.uniform(55, 74), w, r.normal() * .2), unit(UP + r.normal(size=3) * .34), r.uniform(.036, .050) * (1 - .15 * abs(u - .6)), r.uniform(.025, .032), curl=r.uniform(0, .5), fold=r.uniform(.05, .45), wave=.02, tint=g * r.uniform(.92, 1.08), stalk=.002, ny=6)
+
+
 for _i in range(3):
     @cell(f"carob{_i}", 860)
     def _(T, i=_i):
-        r = T.r; m = curve((0, 0, 0), (0, 1, .05), (.26, .22, .30)[i], (.3 * (-1) ** i, 0, 0), 8, .2, r); T.tube(m, .0045, .0022, "#7c6a4e", 6, "#8d7d58"); n = (9, 8, 10)[i]
-        for j in range(n + 2):
-            t = min(1, .1 + .9 * (j + .5) / n); p, d = at(m, t); s = 1 if j % 2 else -1; q = curve(p, sd(d, r.uniform(35, 62) * (1 if j < n else .3), s, r.normal() * .35 + .1), r.uniform(.13, .19) * (1 - .25 * t), (0, .25, 0), 7, .12, r); T.tube(q, .0014, .0008, "#86703f", 4, "#8f9350"); k = int(r.integers(3, 6)); g = tone(r, .8, 1.12)
-            for e in range(k):
-                u = .28 + .72 * (e + .5) / k; a, b = at(q, u)
-                for w in (-1, 1): T.leaf("carob", a, sd(b, r.uniform(55, 74), w, r.normal() * .2), unit(UP + r.normal(size=3) * .32), r.uniform(.040, .052) * (1 - .15 * abs(u - .6)), r.uniform(.030, .037), curl=r.uniform(0, .4), fold=r.uniform(.05, .35), wave=.02, tint=g * r.uniform(.92, 1.08), stalk=.002)
+        r = T.r; S = ramify(T, (.34, .30, .27)[i], (3, 3, 2)[i], (.19, .20, .20)[i], ang=(34, 60), t=(.2, .8), bend=(.35 * (-1) ** i, 0, 0), r0=.0045, r1=.0016, col="#7c6a4e", col2="#8d7d58", lift=.6, taper=.35)
+        for c in S:
+            n = max(3, int(np.linalg.norm(np.diff(c, axis=0), axis=1).sum() / .050))
+            for j in range(n + 1): t = min(1, .22 + .78 * (j + .5) / n); p, d = at(c, t); carob_leaf(T, p, sd(d, r.uniform(38, 72) * (1 if j < n else .3), 1 if j % 2 else -1, r.normal() * .6 + .1), r.uniform(.11, .17) * (1 - .15 * t), tone(r, .76, 1.12))
+
 
 for _i in range(3):
     @cell(f"street{_i}", 860)
@@ -148,20 +154,26 @@ def needles(T, pts, t0, n, L, col, w=.0016, ang=(22, 62)):
     n2 = len(P); T.blades(P, D, unit(np.array([0, 0, 1.]) + r.normal(size=(n2, 3)) * .4), L * r.uniform(.75, 1.15, n2), w, col, bend=r.normal(size=(n2, 3)) * .06, seg=3, var=.16, taper=.45)
 
 
+def puff(T, p, d, R, n, c, w, per=62):
+    """round needle tuft: shoots in all directions of the front half, long needles that thin out towards the rim"""
+    r = T.r; X, Y, Z = ortho(unit(d), UP)
+    for i in range(n):
+        a = math.acos(1 - (i + .5) / n * 1.15) * 1.0; f = i * 2.39996 + r.normal() * .3; q = curve(p, unit(Y * math.cos(a) + (X * math.cos(f) + Z * math.sin(f) * .8) * math.sin(a)), R * r.uniform(.45, .66) * (1 - .18 * a), (0, .3, .1), 5, .25, r); T.tube(q, .0022, .0014, "#a08a5c", 4, "#a8a25e"); needles(T, q, .05, per, R * r.uniform(.42, .56), c * r.uniform(.78, 1.16), w=w, ang=(34, 88))
+
+
 for _i in range(3):
     @cell(f"pine{_i}", 820)
     def _(T, i=_i):
-        r = T.r; c = hexlin("#7a9a4a"); S = ramify(T, (.26, .22, .16)[i], (5, 4, 4)[i], (.17, .17, .13)[i], ang=(30, 58), t=(.15, .85), r0=.0042, r1=.0022, col="#8a7355", col2="#a08a5c", lift=.5)
-        for q in S: needles(T, q, .22, 150, .078, c * r.uniform(.88, 1.12))
-        if i == 1: ball(T, S[0][3] + np.array([.012, 0, .02]), .021, "#8c6a48", .10, squash=1.0)
+        r = T.r; c = hexlin("#8fa658"); m = curve((0, 0, 0), (0, 1, .05), (.20, .17, .14)[i], (.3 * (-1) ** i, 0, 0), 6, .2, r); T.tube(m, .0042, .0024, "#8a7355", 5, "#a08a5c"); puff(T, m[-1], (.1 * (-1) ** i, 1, .25), .20, 11, c, .0017)
+        for j in range((3, 2, 2)[i]): p, d = at(m, r.uniform(.25, .7)); s = (-1) ** j; q = curve(p, sd(d, r.uniform(42, 68), s, r.normal() * .3), r.uniform(.07, .12), (0, .3, 0), 4, .2, r); T.tube(q, .003, .002, "#8a7355", 4); puff(T, q[-1], q[-1] - q[-2], .165, 8, c * r.uniform(.85, 1.1), .0017)
+        if i == 1: ball(T, m[2] + np.array([.012, 0, .03]), .021, "#8c6a48", .10)
 
 
 for _i in range(2):
     @cell(f"pineb{_i}", 470)
     def _(T, i=_i):
-        r = T.r; c = hexlin("#7a9a4a"); S = ramify(T, (.74, .66)[i], (9, 8)[i], (.36, .34)[i], ang=(30, 58), t=(.12, .92), r0=.008, r1=.0026, col="#8a7355", col2="#a08a5c", lift=.6, sub=2, wob=.3)
-        for q in S: needles(T, q, .30, 130, .082, c * r.uniform(.84, 1.12), w=.0019)
-        for k in (3, 6): ball(T, S[0][k] + np.array([.02 * (-1) ** k, 0, .03]), .023, "#8c6a48", .10)
+        r = T.r; c = hexlin("#8fa658"); S = ramify(T, (.62, .56)[i], (7, 6)[i], (.30, .30)[i], ang=(34, 62), t=(.15, .9), r0=.008, r1=.0026, col="#8a7355", col2="#a08a5c", lift=.7, sub=1, wob=.3)
+        for q in S: puff(T, q[-1], q[-1] - q[-2], .19, 8, c * r.uniform(.78, 1.14), .0022, 46)
 
 
 # ------------------------------------------------------------------ blossom (Judas tree): flowers sit directly on the bare wood

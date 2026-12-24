@@ -61,7 +61,7 @@ def build(out=None):
     # ---- base below the glazing: closes the joint between paving and floor slab
     enc = Polygon(L01["outline"]); near_deck = terrace(L01).buffer(.30, join_style=2)
     for g in polys_of(enc.buffer(-.026, join_style=2).difference(enc.buffer(-.222, join_style=2)).intersection(near_deck)):
-        if g.area > .01: K.part(nodes["frames"]).prism(ring_of(g), -.12, -.0052, "fac_joint", "fac_joint", "fac_joint", [list(h.coords)[:-1] for h in g.interiors])
+        if g.area > .01: K.part(nodes["frames"]).prism(ring_of(g), -.12, -JOINT - .0002, "fac_joint", "fac_joint", "fac_joint", [list(h.coords)[:-1] for h in g.interiors])
     # ---- N wall and screen: as on the floors above
     NA, ws = n_run(L01); sill = storey_joint(ws); n_wall(K, NA, ws, sill, HS + sill, nodes, W.b, NW.a, "N", PF["n_windows"]["lower_pane_rel"][1])
     # ---- slot frame: runs down to the lower edge of the terrace; the E pier becomes part of the main-block frame only above the terrace
@@ -132,7 +132,7 @@ def build(out=None):
         flat_poly(sf, "fac_joint", g, ZS + .012, False)
     for x, y in lamps: downlight(K, x, y, ZS, nodes["lights"])
     # ---- lower edge of the block above
-    zt = HS - .008; se = RC["SE"]; zb0 = zb; V = se.a; k = pj + .0; tip = meet(sw, -pj, se, -.03); rl_ = .36; ret = se.xy(rl_, -.03); x_l = x0 if x0 else sw.a[0] - .45
+    zt = HS - JOINT - .002; se = RC["SE"]; zb0 = zb; V = se.a; k = pj + .0; tip = meet(sw, -pj, se, -.03); rl_ = .36; ret = se.xy(rl_, -.03); x_l = x0 if x0 else sw.a[0] - .45
     ring = [(0, zb0 + .10), (0, zt - .004), (.004, zt), (pj + .13, zt), (pj + .13, zb0), (.115, zb0), (.0, zb0 + .10)]
     band = Trail([(x_l, sw.a[1] - pj), tip, ret]); sweep(tr, butt(band, 0), ring[:-1], "fac_panel", True, True, cuts=2.72, seg=[0]); sweep(tr, band, [(0, zb0 + .10), (0, zt - .004), (.004, zt), (.030, zt), (.030, zb0 + .05), (.028, zb0 + .05)], "fac_panel", True, True, seg=[1])
     vbar(tr, WORLD, wedge(sw, se, sw.L - .9, rl_ + .10, (-pj + .02, .20), (-.008, .20)), zt - .10, zt - .003, "fac_panel")

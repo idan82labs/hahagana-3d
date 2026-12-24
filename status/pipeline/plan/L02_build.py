@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """L02_build - writes data/plan/L02.json, data/layouts/L02.json and data/gaps/plans_L02.json from the numbers measured in L02_data.py and the
-shared shell in common.json.
+shared shell in common.json.  Run it again when common.json or the furniture catalogue changes.
 
-    python3 pipeline/plan/L02_build.py [--audit] [--check] [--log]
+    python3 pipeline/plan/L02_build.py [--audit] [--check] [--log] [--raw]        --raw: chairs exactly as drawn, input for L02_check.py --settle
 
 What it does with the measured numbers
   walls      closes the joints (far face at corners, axis at T-joints, faces of columns and facade, mitre at the 20 degree bends)
   boxes      an edge drawn within 3.5 cm of a wall, column or facade face goes exactly onto it; desks within 3 cm of 1.60 x 0.80 get that size, moved at
-             the free edge; cabinet strips are cut at partitions and columns that cross them and divided into modules near the catalogue width
-  placement  p = centre of the drawn box, wd = drawn size.  Cabinets, shelves and kitchen counters keep their catalogue depth at run time; where that is
-             deeper than drawn, p moves away from the wall just enough for the back not to enter it (at most 13 cm, "shift" in the log)
-  monitors   one per black laptop symbol, on the desk that carries the symbol, in front of the chair of that desk
+             the free edge; cabinet strips are cut at partitions and columns that cross them and divided into units near the catalogue width
+  storage    tall pieces are scaled as a whole ("s") to the drawn depth, 0.69 ... 1.26; deeper ones stand with the front on the drawn line.  Low ones of
+             0.45-0.50 are cabinet_low, all others desk_return, the only low model that stretches in depth
+  fixed      kitchen counters (0.65) stand with the back at the wall, reception desks (0.90) with the middle on the drawn middle (moved only out of walls)
+  ends       a strip loses at its end what the real footprint of a neighbour takes
+  monitors   one per black laptop symbol, on the desk that carries the symbol, in front of the chair of that desk, clear of columns
+  chairs     at the drawn place; D.NUDGE holds the few centimetres that keep the real models clear of pedestals, panels and each other
   zones      closed rooms from the partitions, parts of the open space from L02_data
+Keys beyond the contract: "drawn" = box on the page where the placement differs by more than 1 cm, "around" = column that stands in the piece (as drawn),
+"run" = units of one strip, "sink" = drawn centre of the sink.
 Other layouts (open, exec, ...) that already stand in data/layouts/L02.json are kept."""
 import json, math, sys
 from pathlib import Path
@@ -35,14 +40,17 @@ for f in sorted((pt.DATA / "furniture.d").glob("*.json")):
     for k, v in json.loads(f.read_text()).items():
         if isinstance(v, dict):
             CAT.setdefault(k, {}).update(v)
-KIND = {"exec": "desk_exec", "bench": "desk_bench", "return": "desk_return", "low": "cabinet_low", "tall": "cabinet_tall", "shelf": "shelf_wall",
-        "reception": "reception_desk", "kitchen": "kitchen_counter", "meeting": "table_meeting"}
-BACK = {"low": .225, "tall": .225, "shelf": .175, "kitchen": .325}  # origin to back plane of the catalogue models (their depth does not stretch)
-MODULE = {"low": 1.2, "tall": 1.0, "shelf": 1.6}
+KIND = {"exec": "desk_exec", "own": "desk_bench", "bench": "desk_bench", "reception": "reception_desk", "kitchen": "kitchen_counter", "meeting": "table_meeting",
+        "return": "desk_return", "panel": "acoustic_panel", "low": "", "cab": "", "tall": "", "shelf": ""}         # the last four: see storage()
+STORE = ("return", "low", "cab", "tall", "shelf", "panel")
+DESK = ("exec", "own", "bench")
+UNIT = {"cabinet_low": (1.2, 1.7), "cabinet_tall": (1.0, 1.45), "shelf_wall": (1.6, 1.95), "desk_return": (1.1, 1.4), "acoustic_panel": (1.2, 1.45)}      # normal and largest width of one unit
 TOP = {"desk_exec": .75, "desk_bench": .74}
+RING = .675                                                         # chairs of the round tables: drawn at 0.655, where the real models touch each other
 BENDS = [("L02-w-15-16", "L02-w-15-16b"), ("L02-w-16-17", "L02-w-16-17b"), ("L02-w-17-18", "L02-w-17-18b")]
 BENDS_IN = {"16": [("a", "a2")], "7": [("b2", "b3")]}
 LOG = []
+RAW = "--raw" in sys.argv
 r3 = lambda p: [round(float(c), 3) for c in p]
 
 
@@ -79,6 +87,8 @@ def close_facade(walls, ring):
 def build_plan():
     P = pt.load_level(LEVEL, own={})
     shared = {k: [pt.key_of(k, e) for e in P.get(k, [])] for k in pt.LISTS}
+    for e in P["doors"] + P["walls"]:
+        e.update(D.SHELL_FIX.get(e["id"], {}))
     W = []
     for line in D.DEMISING.strip().splitlines():
         i, *c, = line.split()[:5]
@@ -125,8 +135,9 @@ def build_plan():
             r["area_gross"] = G[r["id"]]
     # crossed boxes = fire hose cabinets above the kitchen counters
     for no, face, x0, x1, y0, y1 in D.FIRE:
-        P["fixtures"].append({"id": "fire_cabinet", "p": r3((face + .141, (y0 + y1) / 2)), "rot": 270, "z": .25, "wd": [.9, .28], "room": OID(no), "uid": f"{OID(no)}.fire_cabinet.1",
+        P["fixtures"].append({"id": "fire_cabinet", "p": r3((face + .127, (y0 + y1) / 2)), "rot": 270, "z": .25, "wd": [.9, .28], "room": OID(no), "uid": f"{OID(no)}.fire_cabinet.1",
                               "note": f"crossed box {x1 - x0:.2f} x {y1 - y0:.2f} at the wall, drawn over the kitchen counter: hung above the counter top (z)"})
+    P["symbols"] += D.SYMBOLS
     # printed dimensions
     drawn = {(d["printed_cm"], tuple(d["a"])): d for d in pt.check_dims(P, LEVEL)}
     P["dims"] = []
@@ -146,6 +157,7 @@ def build_plan():
     keep = ("corners", "outline", "inner", "slab", "walls", "solids", "doors", "facade", "stairs", "elevators", "rooms", "fixtures", "symbols", "dims", "notes_level")
     old = P.get("notes", {})
     notes = {**(old if isinstance(old, dict) else {"shell": old}), **D.NOTES}
+    P["notes_level"] = P.get("notes_level", []) + D.NOTES_LEVEL
     return {**head, **{k: P[k] for k in keep if k in P}, **({"remove": drop} if drop else {}), "notes": notes}
 
 
@@ -193,17 +205,85 @@ def quad(p, rot, w, d):
     return Polygon([f(-w / 2, -d / 2), f(w / 2, -d / 2), f(w / 2, d / 2), f(-w / 2, d / 2)])
 
 
-def foot(it):
-    """footprint of the model as the renderer shows it: only "wd" models stretch in depth, "w" models in width"""
-    c = CAT[it["id"]]
+def extent(id, s=1., wd=None):
+    """[x0, y0, x1, y1] of a model around its origin, scaled and stretched as src/render/instancer.js does it"""
+    c = CAT[id]
     (x0, y0), (x1, y1) = [q[:2] for q in c.get("bbox") or ((-c["size"][0] / 2, -c["size"][1] / 2), (c["size"][0] / 2, c["size"][1] / 2))]
-    wd, st = it.get("wd"), c.get("stretch")
-    if wd and st:
-        x0, x1 = -wd[0] / 2, wd[0] / 2
-        if st == "wd":
-            y0, y1 = -wd[1] / 2, wd[1] / 2
+    e = [s * v for v in (x0, y0, x1, y1)]
+    if wd and c.get("stretch"):
+        e[0], e[2] = -wd[0] / 2, wd[0] / 2
+        if c["stretch"] == "wd":
+            e[1], e[3] = -wd[1] / 2, wd[1] / 2
+    return e
+
+
+def foot(it):
+    """footprint of the model as the renderer shows it"""
+    x0, y0, x1, y1 = extent(it["id"], it.get("s", 1.), it.get("wd"))
     f = local(it["p"], it.get("rot", 0))[1]
     return Polygon([f(x0, y0), f(x1, y0), f(x1, y1), f(x0, y1)])
+
+
+def storage(k, d, scale=None):
+    """model and scale of a strip that is drawn d deep"""
+    if k == "panel":
+        return KIND[k], 1.
+    if k in ("return", "low", "cab"):
+        return "cabinet_low" if k == "cab" or k == "low" and abs(d - .474) < .031 else "desk_return", 1.
+    id = "shelf_wall" if k == "shelf" or d < .424 else "cabinet_tall"
+    e = extent(id)
+    q = scale or d / (e[3] - e[1])
+    return id, scale or 1. if abs(q - 1) < .055 else round(min(1.26, max(.69, q)), 3)
+
+
+class Piece:
+    """a drawn box: middle c, width w, depth d in the frame of its front (x along the width, y to the front); dy = origin of the model in front of c"""
+    def __init__(s, k, c, w, d, rot, more=(), run=""):
+        s.k, s.c, s.w, s.d, s.rot, s.more, s.run, s.s = k, np.array(c, float), w, d, rot, more, run, 1.
+        s.c0, s.w0, s.d0 = s.c.copy(), w, d                         # as drawn
+        s.id = KIND[k]
+        if k in STORE:
+            s.id, s.s = storage(k, d, *more[:1])
+        elif k == "reception" and (w < 2.35 or "s" in more):
+            s.id = "reception_desk_s"
+        elif k == "meeting" and w < 2.3:
+            s.id = "table_meeting_s"
+        s.dy, s.free = 0., CAT[s.id].get("stretch") == "wd"           # free: the model takes any depth
+        if not s.free and k != "reception":
+            e = extent(s.id, s.s)
+            s.dy = -d / 2 - e[1] if k == "kitchen" or e[3] - e[1] > d else d / 2 - e[3]       # back at the wall, or the front on the drawn front
+
+    def y(s):
+        """back and front of the real model, seen from c"""
+        e = extent(s.id, s.s, (s.w, s.d))
+        return s.dy + e[1], s.dy + e[3]
+
+    def real(s):
+        y0, y1 = s.y()
+        f = local(s.c, s.rot)[1]
+        return Polygon([f(-s.w / 2, y0), f(s.w / 2, y0), f(s.w / 2, y1), f(-s.w / 2, y1)])
+
+    def bounds(s, g):
+        f = local(s.c, s.rot)[0]
+        q = np.array([f(*c) for h in pt._polys(g) for c in h.exterior.coords])
+        return *q.min(0), *q.max(0)
+
+    def cuts(s, g):
+        """[(size of the cut, limit, side)] that free the piece from g: 0 left, 1 right end, 2 back, 3 front"""
+        x0, y0, x1, y1 = s.bounds(g)
+        a, b = s.y()
+        out = [(x1 + s.w / 2, .25 if s.k in STORE else .08, 0), (s.w / 2 - x0, .25 if s.k in STORE else .08, 1)] if s.k in STORE + DESK else []
+        return out + ([(y1 - a, .08, 2), (b - y0, .08, 3)] if s.free and s.k != "meeting" else [])
+
+    def shorten(s, cut, side):
+        f = local((0, 0), s.rot)[1]
+        cut += GAP
+        if side < 2:
+            s.w -= cut
+            s.c += np.array(f(cut / 2 * (1 if side == 0 else -1), 0))
+        else:
+            s.d -= cut
+            s.c += np.array(f(0, cut / 2 * (1 if side == 2 else -1)))
 
 
 def trim(name, cx, cy, w, d, rot, solids):
@@ -262,7 +342,7 @@ class Office:
             if l[0] == "w":
                 _, i, st, how, *c = l
                 a, b = {"V": lambda: ([c[0], c[1]], [c[0], c[2]]), "H": lambda: ([c[1], c[0]], [c[2], c[0]]), "S": lambda: (c[:2], c[2:4])}[how]()
-                W.append({"id": f"{s.id}-{i}", "kind": "partition_glass" if st == "G" else "partition", "a": a, "b": b, "t": .05 if st == "G" else .10, "office": s.id})
+                W.append({"id": f"{s.id}-{i}", "kind": "partition_glass" if st == "G" else "partition", "a": a, "b": b, "t": {"G": .05, "T": .10, "B": .15}[st], "office": s.id})
             elif l[0] == "d":
                 dr.append(l[1:])
         corner = {w["id"]: list(w["b"]) for w in W}
@@ -281,9 +361,9 @@ class Office:
             s.doors.append({"id": f"{s.id}-d{i}", "kind": "glass" if glass else "single", "wall": w["id"], "c": r3(c), "w": .8, "h": 2.35 if glass else 2.12, "hinge": r3(q), "open_to": r3(q + n * .8)})
 
     # -------------------------------------------------------------------------------------------- furniture
-    def put(s, id, p, rot=0, wd=None, **k):
+    def put(office, id, p, rot=0, wd=None, **k):                     # not "s": that is a key of the item (scale)
         it = {"id": id, "p": r3(p), "rot": round(float(rot) % 360, 2), **({"wd": r3(wd)} if wd else {}), **k}
-        s.items.append(it)
+        office.items.append(it)
         return it
 
     def furniture(s):
@@ -300,7 +380,7 @@ class Office:
                     e[j], fix[j] = v + nrm * GAP, True
             E.append((e, fix))
         for (e, fix), l in zip(E, B):                                # neighbours that share an edge hold it, desks get their nominal size
-            if l[0] not in ("exec", "bench"):
+            if l[0] not in DESK:
                 continue
             for j in range(4):
                 o, a = (j + 2) % 4, j % 2
@@ -308,29 +388,42 @@ class Office:
         out = []
         for (e, fix), l in zip(E, B):
             e = list(e)
-            if l[0] in ("exec", "bench"):
+            if l[0] in DESK:
                 along = 0 if l[5] in "NS" else 1
                 for a in (0, 1):
                     e[a], e[a + 2] = nominal([e[a], e[a + 2]], (fix[a], fix[a + 2]), 1.6 if a == along else .8, .03 if a == along else .035)
             out.append((e, fix))
-        for i, ((e, fix), l) in enumerate(zip(out, B)):
-            s.box_(l[0], e, fix, l[5], l[6:], i)
+        s.pieces = []
+        for n, ((e, fix), l) in enumerate(zip(out, B), 1):
+            s.box_(l[0], e, l[5], l[6:], n)
+        for l in s.lines:
+            if l[0].endswith("@"):
+                s.turned(l[0][:-1], *l[1:])
+        s.receptions()
+        s.ends()
+        for p in s.pieces:
+            s.emit(p)
         for l in s.lines:
             k = l[0]
-            if isinstance(k, str) and k.endswith("@"):
-                s.turned(k[:-1], *l[1:])
-            elif k in ("t", "v", "m", "a"):
-                id = {"t": "chair_task", "v": "chair_visitor", "m": "chair_meeting", "a": "armchair_lounge"}[k]
-                it = s.put(id, s.clear(id, l[1:3], l[3]), l[3])
+            if k in ("t", "v", "m", "a"):
+                it = s.seat({"t": "chair_task", "v": "chair_visitor", "m": "chair_meeting", "a": "armchair_lounge"}[k], l[1:3], l[3], l[4:6] or None)
                 if k == "t":
                     s.seats.append(it)
             elif k == "r":
                 x, y, dia, *top = l[1:]
                 s.put("table_round_120" if dia < 1.35 else "table_round_150", top or (x, y), 0, dia=dia)
                 for a in range(0, 360, 60):
-                    s.put("chair_meeting", (x + .655 * math.cos(math.radians(a)), y + .655 * math.sin(math.radians(a))), a + 90)
+                    c, n = math.cos(math.radians(a)), math.sin(math.radians(a))
+                    s.seat("chair_meeting", (x + RING * c, y + RING * n), a + 90, drawn=(x + .655 * c, y + .655 * n))
             elif k == "o":
                 s.put("side_table_round", l[1:3], 0, dia=l[3])
+
+    def seat(s, id, p, rot, drawn=None):
+        """a chair at its drawn place, moved by the few centimetres its real model needs"""
+        q = r3(s.clear(id, p, rot))
+        d = (0, 0) if RAW else D.NUDGE.get(s.no, {}).get(tuple(q), (0, 0))
+        q, drawn = r3((q[0] + d[0], q[1] + d[1])), drawn or p
+        return s.put(id, q, rot, **({"drawn": {"p": r3(drawn)}} if math.dist(q, drawn) > .01 else {}))
 
     def clear(s, id, p, rot):
         """the chair models are 1-3 cm larger than the drawn symbols: move one that touches a wall just clear of it"""
@@ -346,60 +439,86 @@ class Office:
         LOG.append(f"{s.id} {id} {p}: stands in a wall")
         return p
 
-    def box_(s, k, e, fix, F, more, n):
-        """axis-parallel box -> item(s)"""
+    def box_(s, k, e, F, more, n):
+        """axis-parallel box -> piece(s)"""
         along = 0 if F in "NS" else 1
-        rot, u = ROT[F], np.array(DIR[F])
-        back = {"N": 1, "E": 0, "S": 3, "W": 2}[F]                   # index of the edge at the back
         parts = [(e[along], e[along + 2])]
-        if k in MODULE:                                              # partitions and columns that cross a strip cut it
-            X = box(*e)
-            for g in pt._polys(s.mass.intersection(X.buffer(-.004))):
+        if k in ("low", "cab", "tall", "shelf"):                     # partitions and columns that cross a strip cut it
+            for g in pt._polys(s.mass.intersection(box(*e).buffer(-.004))):
                 b = g.bounds
                 if b[3 - along] - b[1 - along] < .6 * (e[3 - along] - e[1 - along]):
                     continue
                 lo, hi = b[along] - GAP, b[along + 2] + GAP
                 parts = [q for a, c in parts for q in ((a, min(c, lo)), (max(a, hi), c)) if q[1] - q[0] > .2]
-        d = e[3 - along] - e[1 - along]
-        mid = (e[1 - along] + e[3 - along]) / 2
-        shift = 0
-        if k in BACK and fix[back] and d / 2 + GAP < BACK[k]:
-            shift = BACK[k] - d / 2
-        if k == "reception" and fix[(back + 2) % 4]:                 # its front stands against a wall: the model is 0.90 deep
-            shift = d / 2 - .45
-        if abs(shift) > .05:
-            LOG.append(f"{s.id} {k} {e[0]:.2f},{e[1]:.2f}: drawn {d:.2f} deep, shift {100 * shift:.1f} cm")
         for j, (a, c) in enumerate(parts):
-            m = max(1, round((c - a) / MODULE[k])) if k in MODULE else 1
-            for i in range(m):
-                w = (c - a) / m
-                p = np.zeros(2)
-                p[along], p[1 - along] = a + w * (i + .5), mid
-                p = p + u * shift
-                t = {"run": f"{k}{n + 1}" + ("abcdefg"[j] if len(parts) > 1 else "")} if m > 1 else {}
-                s.item(k, p, rot + (180 if k == "return" else 0), w, d, more, **t)
+            p = np.zeros(2)
+            p[along], p[1 - along] = (a + c) / 2, (e[1 - along] + e[3 - along]) / 2
+            s.pieces.append(Piece(k, p, c - a, e[3 - along] - e[1 - along], ROT[F], more, f"{k}{n}" + ("abcdefg"[j] if len(parts) > 1 else "")))
 
     def turned(s, k, cx, cy, w, d, rot, *more):
         cx, cy, w, d = trim(f"{s.id} {k}@ {cx:g},{cy:g}", cx, cy, w, d, rot, [g for g in s.single if g.distance(Point(cx, cy)) < max(w, d) and not s.columns.buffer(.01).covers(g)])
-        f = local((cx, cy), rot)[1]
-        shift = max(0, BACK.get(k, 0) - d / 2)
-        m = max(1, round(w / MODULE[k])) if k in MODULE else 1
-        for i in range(m):
-            s.item(k, f(w / m * (i + .5) - w / 2, shift), rot, w / m, d, more, **({"run": f"{k}@"} if m > 1 else {}))
+        s.pieces.append(Piece(k, (cx, cy), w, d, rot + (180 if k == "return" else 0), more, f"{k}@"))
 
-    def item(s, k, p, rot, w, d, more, **t):
-        id = KIND[k]
-        if k == "reception" and w < 2.35:
-            id = "reception_desk_s"
-        if k == "meeting" and w < 2.3:
-            id = "table_meeting_s"
-        if k == "kitchen":                                           # sink left (local +x), in the middle or right as seen by the user
-            sx = local(p, rot)[0](*more[:2])[0]
-            v = min(range(3), key=lambda i: abs((w / 2 - .6, 0, .6 - w / 2)[i] - sx))
-            id, t = ("kitchen_counter", "kitchen_counter_c", "kitchen_counter_r")[v], {**t, "v": v, "sink": list(more[:2])}
-        it = s.put(id, p, rot, (w, d), **t)
-        if k in ("exec", "bench"):
-            s.desks.append(it)
+    def receptions(s):
+        """0.90 deep, drawn 0.55-0.71: the middle stays on the drawn middle unless the front or the back would enter a wall or a column"""
+        for p in s.pieces:
+            if p.k == "reception":
+                g = p.real().intersection(unary_union([s.mass, s.columns]))
+                if g.area > 1e-5:
+                    (a, b), (_, y0, _, y1) = p.y(), p.bounds(g)
+                    p.dy += y1 - a + GAP if y1 - a < b - y0 else y0 - b - GAP
+                    LOG.append(f"{s.id} {p.id} {r3(p.c)}: moved {100 * p.dy:+.1f} cm to its front, off a wall")
+
+    def ends(s):
+        """pieces that take any width (or depth) make room for the real footprints of their neighbours, storage before desks"""
+        for _ in range(5):
+            again = False
+            for i, p in enumerate(s.pieces):
+                for q in s.pieces[:i]:
+                    g = p.real().intersection(q.real())
+                    if g.area < 1e-5:
+                        continue
+                    c = min(((cut + (0 if o.k in STORE else .02), cut, side, n) for n, o in enumerate((p, q)) for cut, most, side in o.cuts(g) if cut < most), default=None)
+                    if c:
+                        o = (p, q)[c[3]]
+                        o.shorten(c[1], c[2])
+                        again = True
+                        if c[1] > .012:
+                            LOG.append(f"{s.id} {o.k} {r3(o.c0)}: {('left end', 'right end', 'back', 'front')[c[2]]} {100 * c[1]:.1f} cm shorter for {(q, p)[c[3]].id}")
+            if not again:
+                break
+
+    def emit(s, p):
+        """piece -> item(s)"""
+        f0, f = local(p.c0, p.rot)[1], local(p.c, p.rot)[1]
+        id, n, t = p.id, 1, {}
+        if p.k in STORE:
+            a, b = UNIT[id]
+            n = max(1, math.ceil(p.w / b / p.s - 1e-6), round(p.w / a / p.s))
+        y0, y1 = p.y()
+        deep = y1 - y0 if p.k in STORE and p.d - (y1 - y0) > .02 else p.d
+        if p.k == "kitchen":                                         # sink left (local +x), in the middle or right as seen by the user
+            sx, grow = local(p.c, p.rot)[0](*p.more[:2])[0], p.w / 2 - CAT[id]["size"][0] / 2
+            v = min(range(3), key=lambda k: abs((.6 + grow, 0, -.6 - grow)[k] - sx) + (.3 * abs(grow) if k == 1 else 0))      # the middle one stretches its sink too
+            id, t = ("kitchen_counter", "kitchen_counter_c", "kitchen_counter_r")[v], {"v": v, "sink": r3(p.more[:2])}
+            LOG.append(f"{s.id} {id} {p.w:.2f} x {p.d:.2f}: sink of the model {100 * ((.6 + grow, 0, -.6 - grow)[v] - sx):+.0f} cm along the counter from the drawn one, front {100 * (y1 - p.d / 2):+.1f} cm")
+        if p.s != 1:
+            t["s"] = p.s
+        if n > 1:
+            t["run"] = p.run
+        for i in range(n):
+            q, q0 = f((i + .5) * p.w / n - p.w / 2, p.dy), f0((i + .5) * p.w0 / n - p.w0 / 2, 0)
+            it = s.put(id, q, p.rot + (180 if id == "desk_return" else 0), (p.w / n, deep), **t)
+            if math.dist(q, q0) > .01 or abs(p.w - p.w0) / n > .01 or abs(deep - p.d0) > .01:
+                it["drawn"] = {"p": r3(q0), "wd": r3((p.w0 / n, p.d0))}
+            col = max(s.P["solids"], key=lambda c: foot(it).intersection(pt.solid_poly(c)).area)
+            if foot(it).intersection(pt.solid_poly(col)).area > 2e-4:
+                it["around"] = col["id"]
+                LOG.append(f"{s.id} {id} {r3(q)}: {col['kind']} {col['id']} stands in it, {1e4 * foot(it).intersection(pt.solid_poly(col)).area:.0f} cm2")
+            if "under" in p.more:
+                it["note"] = "its far corner runs under the strip along the wall, as drawn"
+            if p.k in DESK:
+                s.desks.append(it)
 
     def monitors(s):
         used = []
@@ -418,8 +537,13 @@ class Office:
             if not C:
                 LOG.append(f"{s.id}: desk {t['p']} has a laptop but no chair")
             x = min(C, key=lambda x: abs(x - g(q.x, q.y)[0])) if C else g(q.x, q.y)[0]
-            m = max(0, w / 2 - .33)
-            s.put("pc_monitor", f(max(-m, min(m, x)), min(.045, max(0, d / 2 - .29))), t["rot"], z=TOP[t["id"]])
+            m, y = max(0, w / 2 - .33), min(.045, max(0, d / 2 - .29))
+            x = max(-m, min(m, x))
+            solid = unary_union([s.mass, s.columns]).buffer(GAP)
+            y = next((v for v in np.arange(y, -.11, -.005) if foot({"id": "pc_monitor", "p": f(x, v), "rot": t["rot"]}).intersection(solid).area < 1e-5), y)
+            if abs(y - .045) > .011:
+                LOG.append(f"{s.id}: monitor on desk {t['p']} stands {100 * y:+.1f} cm behind its middle")
+            s.put("pc_monitor", f(x, y), t["rot"], z=TOP[t["id"]])
 
     # -------------------------------------------------------------------------------------------- zones
     def zones_(s):
@@ -481,38 +605,39 @@ def build_layouts(P):
 
 # ------------------------------------------------------------------------------------------------------------------------ own checks
 def check(P, O):
-    """what the audit does not look at: furniture against walls, columns and other furniture, chairs at their tables, door leaves.
-    Returns the number of items, the remarks about the drawn sizes and the ones that come only from the fixed depth of the catalogue models"""
-    bad, model, n = [], [], 0
+    """what the audit does not look at, with the footprints of the real models: furniture against walls and other furniture, chairs at their tables, door
+    leaves, distance from the drawn place.  Returns the number of items, the remarks and the distances [(m, office, item)]"""
+    bad, far, n = [], [], 0
     name = lambda it: f"{it['id']} {it['p']}"
+    wide = lambda g: 0 if g.is_empty else next((w for w in (.10, .05, .03, .02, .01, .006) if not g.buffer(-w / 2).is_empty), 0)      # width of an overlap
     for i, o in O.items():
-        col = o.columns
-        solid = o.mass.difference(col.buffer(.002))
-        F = [(it, quad(it["p"], it["rot"], *it["wd"]) if it.get("wd") else foot(it), foot(it)) for it in o.items if it["id"] != "pc_monitor"]
+        solid = o.mass.difference(o.columns.buffer(.002))
+        F = [(it, foot(it)) for it in o.items if it["id"] != "pc_monitor"]
         n += len(F)
+        for it in o.items:
+            if "drawn" in it:
+                far.append((math.dist(it["p"], it["drawn"]["p"]), i, name(it)))
+            for mass, t in ((solid, "wall"), (o.columns, "column")):
+                w = wide(foot(it).intersection(mass))
+                if w and "around" not in it:
+                    bad.append(f"{i} {name(it)}: {100 * w:.1f} cm or more inside a {t}")
         fix = [q for q in F if not q[0]["id"].startswith(("chair", "armchair"))]
-        for k, out in ((1, bad), (2, model)):
-            for q in F:
-                for mass, t in ((solid, "wall"), (col, "column")):
-                    a = q[k].intersection(mass).area
-                    if a > 2e-4 and not (out is model and q[1].intersection(mass).area > 2e-4):
-                        out.append(f"{i} {name(q[0])}: {1e4 * a:.0f} cm2 inside a {t}")
-            for a in range(len(fix)):
-                for b in range(a):
-                    q = fix[a][k].intersection(fix[b][k]).area
-                    if q > .004 and not (out is model and fix[a][1].intersection(fix[b][1]).area > .004):
-                        out.append(f"{i} {name(fix[a][0])} / {name(fix[b][0])}: {1e4 * q:.0f} cm2 on top of each other")
-        tables = [q[1] for q in F if q[0]["id"].startswith(("desk_", "table_", "reception"))]
+        for a in range(len(fix)):
+            for b in range(a):
+                w = wide(fix[a][1].intersection(fix[b][1]))
+                if w and "note" not in fix[a][0] and "note" not in fix[b][0]:
+                    bad.append(f"{i} {name(fix[a][0])} / {name(fix[b][0])}: overlap {100 * w:.1f} cm or more")
+        tables = [g for it, g in F if it["id"].startswith(("desk_", "table_", "reception"))]
         d = [box_door(o, q) for q in o.doors] + [box_door(o, q) for q in P["doors"] if q.get("office") == i]
-        for it, g, m in F:
+        for it, g in F:
             if it["id"] in ("chair_task", "chair_visitor", "chair_meeting"):
                 a = math.radians(it["rot"] + 90)
                 if min(t.distance(Point(it["p"][0] + .45 * math.cos(a), it["p"][1] + .45 * math.sin(a))) for t in tables) > .02:
                     bad.append(f"{i} {name(it)} does not look at a table")
             for z in d:
-                if g.intersection(z).area > .01:
-                    bad.append(f"{i} {name(it)}: {1e4 * g.intersection(z).area:.0f} cm2 in the way of a door leaf")
-    return n, bad, model
+                if wide(g.intersection(z)) > .01:
+                    bad.append(f"{i} {name(it)}: {100 * wide(g.intersection(z)):.0f} cm in the way of a door leaf")
+    return n, bad, sorted(far, reverse=True)
 
 
 def box_door(o, d):
@@ -540,11 +665,13 @@ def main():
           f"layouts: {sum(len(v['walls']) for v in q)} partitions, {sum(len(v['doors']) for v in q)} doors, {sum(len(v['items']) for v in q)} items, "
           f"{sum(i['id'] == 'pc_monitor' for v in q for i in v['items'])} monitors for {lap} laptop symbols, {sum(len(v['zones']) for v in q)} zones, common {len(L['common']['items'])} items")
     if "--check" in sys.argv:
-        n, bad, model = check(P, O)
-        print(f"own check: {n} items, {len(bad)} remarks on the drawn sizes, {len(model)} from the fixed depth of catalogue models")
+        n, bad, far = check(P, O)
+        k = [q for q, *_ in far]
+        print(f"own check: {n} items and {lap} monitors, {len(bad)} remarks; {len(k)} items stand more than 1 cm from their drawn place, {sum(q > .05 for q in k)} more than 5 cm, "
+              f"mean of all {100 * sum(k) / n:.2f} cm, largest {100 * max(k, default=0):.1f} cm")
         print("\n".join("  " + t for t in bad))
         if "--log" in sys.argv:
-            print("\n".join("    model: " + t for t in model))
+            print("\n".join(f"    {100 * q:.1f} cm from the drawn place: {i} {t}" for q, i, t in far if q > .045))
     if "--audit" in sys.argv:
         pt.audit(LEVEL)
 

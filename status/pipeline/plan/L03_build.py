@@ -4,12 +4,15 @@ common.json.  Run again after a change of either:  python3 pipeline/plan/L03_bui
 
 What it does with the measured numbers
   walls     closes the joints (mitre at bends, wall axis at T-joints, faces of columns and facade); rooms and zones follow from the walls
-  desks     "wd" = drawn size, edges that touch a wall trimmed to GAP in front of its face
+  desks     "wd" = drawn size, edges that touch a wall trimmed to GAP in front of its face; private desks are desk_exec, but desk_bench where the
+            chairs are drawn in the place of its drawers or front panel (D.PLAIN)
   cabinets  (shelves, kitchen counters) long runs are cut into equal modules near the catalogue width.  The models keep their own depth, so
             the back stands at the wall and p is never more than 5-7 cm away from the drawn middle; "wd" = [module, drawn depth]
   column    a piece drawn around a free-standing column stays as drawn and says so: "around": id of the column
-  monitors  one on every desk (each carries one black laptop symbol), in front of its chair, 4.5 cm behind the middle (cable flap)
-  chairs    as drawn; visitors' chairs and chairs of round tables stand a little further back, where the models would touch (*_OUT)"""
+  reception p = middle of the drawn counter; the models are 0.90 deep, drawn are 0.58-0.73 (exceptions: D.REC_SHIFT)
+  monitors  one on every desk with a black laptop symbol, in front of its chair, 4.5 cm behind the middle (cable flap)
+  chairs    at the drawn place; where the model would touch a pedestal, gable or front panel at the nearest free place, at most 5 cm away
+            (D.NUDGE, found by "L03_check.py settle" on the output of "L03_build.py --drawn")"""
 import json, math, sys
 from pathlib import Path
 
@@ -25,8 +28,8 @@ LEVEL, PAGE = "L03", 19
 GAP = .005                                    # distance kept between furniture and wall faces
 MODULE = {"cabinet_low": 1.2, "cabinet_tall": 1.0, "shelf_wall": 1.6}      # catalogue length; longer runs are cut into equal modules
 TOP = {"desk_bench": .74, "desk_exec": .75}   # desk tops, for the monitors
-BACK = {"cabinet_low": .225, "cabinet_tall": .225, "shelf_wall": .175, "kitchen_counter": .325}            # origin of the model to its back
-VISITOR_OUT, ROUND_OUT = .035, .030
+DEEP = {"cabinet_low": (.225, .249), "cabinet_tall": (.225, .249), "shelf_wall": (.175, .238), "kitchen_counter": (.325, .325)}     # model: middle to back, to front
+ROUND_OUT = .045                              # chairs of round tables: drawn tops 1.38 and 1.58 m, model 1.50 m
 CAT = pt._catalog()
 oid = lambda no: f"{LEVEL}-{no.zfill(2) if no.isdigit() else no.zfill(3)}"       # "4" -> L03-04, "2a" -> L03-02a
 U = {"E": (1, 0), "W": (-1, 0), "N": (0, 1), "S": (0, -1)}
@@ -75,9 +78,9 @@ def foot(it, size=None):
     return Polygon([f(-w / 2, -d / 2), f(w / 2, -d / 2), f(w / 2, d / 2), f(-w / 2, d / 2)])
 
 
-def fit(name, x, y, rot, w, d, obstacles):
-    """trim the rectangle at every wall it touches, on the side where the cut is smallest.  A free-standing column that stands more
-    than 3 cm inside the drawn rectangle is left there - the furniture is fitted around it, as drawn - and its id is returned"""
+def fit(name, x, y, rot, w, d, obstacles, sides=(0, 1, 2, 3)):
+    """trim the rectangle at every wall it touches, on the side (-x, -y, +x, +y) where the cut is smallest.  A free-standing column that
+    stands more than 3 cm inside the drawn rectangle is left there - the furniture is fitted around it, as drawn - and its id is returned"""
     g, f = local((x, y), rot)
     e, around = [-w / 2, -d / 2, w / 2, d / 2], []
     near = [(i, Polygon([g(*c) for c in o.exterior.coords[:-1]])) for i, o in obstacles if o.distance(Point(x, y)) < math.hypot(w, d) / 2 + .1]
@@ -88,7 +91,7 @@ def fit(name, x, y, rot, w, d, obstacles):
                 continue
             a = q.bounds
             cut = [a[2] + GAP - e[0], a[3] + GAP - e[1], e[2] - a[0] + GAP, e[3] - a[1] + GAP]
-            k = int(np.argmin(cut))
+            k = min(sides, key=lambda k: cut[k])
             if i and cut[k] > .03:
                 around += [i] * (i not in around)
                 continue
@@ -144,13 +147,21 @@ def build_plan():
             r["label"] = l
         if r["id"] == "C-balcony-asg":
             r["office"] = oid("1")
-    G = pt.gross_areas(P)
+    # brochure rule; without the balconies, because gross_areas() would give them half of the facade between them and the offices
+    G = pt.gross_areas({**P, "rooms": [r for r in P["rooms"] if r["kind"] not in pt.OUTSIDE]}, .01)
     for r in P["rooms"]:
         if r["kind"] not in pt.OUTSIDE:
             r["area_gross"] = G[r["id"]]
+        if r["id"] == oid("1"):
+            r["area_check"] = False
+            r["area_note"] = f"{r['area_gross']} m2 by the brochure's rule, {r['area_printed']} printed; the audit is told to skip it because its raster gives half of the balcony facade to the balcony (129.4)"
     P["fixtures"] += [dict(f) for f in D.FIXTURES]
     P["dims"] = [{"printed_cm": q["printed_cm"], "a": q["a"], "b": q["b"], "measured": q["measured"],
                   **next((dict(explained=t) for (cm, x, y), t in D.EXPLAINED.items() if cm == q["printed_cm"] and math.dist((x, y), q["a"]) < .1), {})} for q in pt.dims(LEVEL) if q["printed_cm"]]
+    for q in pt.check_dims(P, LEVEL):               # the same distance between the digitised lines, and which lines they are
+        d = next(d for d in P["dims"] if d["printed_cm"] == q["printed_cm"] and math.dist(d["a"], q["a"]) < .02 and math.dist(d["b"], q["b"]) < .02)
+        if "explained" not in d:
+            d.update(drawn_cm=q["measured"], refs=q["refs"])
     for k in pt.LISTS:
         for e in P.get(k, []):
             e.pop("src", None)
@@ -211,7 +222,8 @@ def build_layouts(P):
             if q.area > .03:
                 LOG.append(f"!! {oid(o)}: {q.area:.2f} m2 around ({q.representative_point().x:.2f}, {q.representative_point().y:.2f}) belong to no zone")
         out[oid(o)] = {"plan": {"walls": W, "doors": DR, "items": items, "zones": zones}}
-    out["common"] = {"items": [{k: f[k] for k in ("id", "p", "rot", "wd", "uid") if k in f} for f in P["fixtures"] if f.get("room") in ("A-shelter", "B-shelter") and ("table" in f["id"] or "chair" in f["id"])]}
+    out["common"] = {"note": "tables and chairs drawn in the shared shelter, the same objects as in data/plan/L03.json fixtures (same uid): place them once",
+                     "items": [{k: f[k] for k in ("id", "p", "rot", "wd", "uid") if k in f} for f in P["fixtures"] if f.get("room") in ("A-shelter", "B-shelter") and ("table" in f["id"] or "chair" in f["id"])]}
     return out
 
 
@@ -231,30 +243,34 @@ def furniture(o, solid):
         it = {"id": id, "p": [R(x), R(y)], "rot": round(float(rot) % 360, 2), **({"wd": [R(wd[0]), R(wd[1])]} if wd else {}), **({"z": z} if z else {}), **k}
         items.append(it)
         return it
+    def seat(id, x, y, rot):
+        dx, dy = (0, 0) if "--drawn" in sys.argv else D.NUDGE.get(o, {}).get((R(x), R(y)), (0, 0))
+        return put(id, R(x) + dx, R(y) + dy, rot)
+
     for name, id, x, y, rot, w, d in D.ITEMS.get(o, ()):
+        id = "desk_bench" if name in D.PLAIN.get(o, ()) else id
         x, y, rot, w, d, around = fit(f"{oid(o)} {name}", x, y, rot, w, d, solid)
         n = max(1, round(w / MODULE[id])) if id in MODULE else 1
         _, f = local((x, y), rot)
-        back, m = BACK.get(id[:-2] if id[-2:] in ("_c", "_r") else id), 0
+        (back, front), m = DEEP.get(id[:-2] if id[-2:] in ("_c", "_r") else id, (0, 0)), 0
         if back and any(q.distance(Point(f(0, -d / 2))) < .05 for _, q in solid):
             m = max(back, d / 2 - .05) - d / 2
+            if not around:                          # the front of the deeper model may reach a slanted wall
+                x, y, _, w, _, _ = fit(f"{oid(o)} {name} (model)", *f(0, m + (front - back) / 2), rot, w, back + front, solid, (0, 2))
+                _, f = local((x, y), rot)
+                m = (back - front) / 2
         elif back:
             LOG.append(f"{oid(o)} {name}: no wall behind it")
+        elif id.startswith("reception"):
+            m = D.REC_SHIFT.get(o, 0)
         for i in range(n):
-            it = put(id, *f(w / n * (i + .5) - w / 2, m), rot + 180 * (id == "desk_return"), (w / n, d), **({"run": name} if n > 1 else {}), **({"around": around[0]} if around else {}),
+            it = put(id, *f(w / n * (i + .5) - w / 2, m), rot + 180 * (id == "desk_return"), (w / n, d), **({"run": name} if n > 1 else {}), **({"around": around[0]} if around else {}), **({"note": D.NOTE[o, name]} if (o, name) in D.NOTE else {}),
                      **({"v": {"_c": 1, "_r": 2}.get(id[-2:], 0), "sink": list(D.SINK[o])} if id.startswith("kitchen") else {}))
-        if id in TOP and name != "bar":
+        if id in TOP and name not in D.NO_SCREEN.get(o, ()):
             desks.append(it)
     people = []
     for t, x, y, rot in D.CHAIRS.get(o, ()):
-        for q in items if t == "v" else ():
-            if q["id"] == "desk_exec":
-                g, f = local(q["p"], q["rot"])
-                u, v = g(x, y)
-                if abs(u) < q["wd"][0] / 2 + .1 and 0 < v < q["wd"][1] / 2 + .3:
-                    x, y = f(u, v + VISITOR_OUT)
-                    break
-        c = put("chair_task" if t == "t" else "chair_visitor", x, y, rot)
+        c = seat("chair_task" if t == "t" else "chair_visitor", x, y, rot)
         if t == "t":
             people.append(c)
     if o in D.ROUND:
@@ -263,18 +279,18 @@ def furniture(o, solid):
         r += ROUND_OUT
         for i in range(n):
             a = a0 + 360 / n * i
-            put("chair_meeting", x + r * math.cos(math.radians(a)), y + r * math.sin(math.radians(a)), a + 90)
+            seat("chair_meeting", x + r * math.cos(math.radians(a)), y + r * math.sin(math.radians(a)), a + 90)
     if o in D.LONG:
         (id, x, y, w, d), xs, (ys, yn), (xw, xe) = D.LONG[o]
         for q in xs:
-            put("chair_meeting", q, ys, 0)
-            put("chair_meeting", q, yn, 180)
-        put("chair_meeting", xw, y, 270)
-        put("chair_meeting", xe, y, 90)
+            seat("chair_meeting", q, ys, 0)
+            seat("chair_meeting", q, yn, 180)
+        seat("chair_meeting", xw, y, 270)
+        seat("chair_meeting", xe, y, 90)
     for x, y, dia in D.SMALL.get(o, ()):
-        put("side_table_round" if dia > .45 else "lobby_side_brass", x, y, 0, (dia, dia))
+        put("side_table_round" if dia > .5 else "lobby_side_brass", x, y, 0, (dia, dia))
     for x, y, rot in D.LOUNGE.get(o, ()):
-        put("armchair_lounge", x, y, rot)
+        seat("armchair_lounge", x, y, rot)
     # monitors: every desk of the plan has one black laptop symbol and one chair; screen in front of the chair, on the middle of the top
     for t in desks:
         g, f = local(t["p"], t["rot"])
@@ -283,8 +299,10 @@ def furniture(o, solid):
         if abs(u) > t["wd"][0] / 2 or not -.95 < v < 0:
             LOG.append(f"{oid(o)} {t['id']} {t['p']}: no chair in front of it")
             u = 0
+        if t["id"] == "desk_exec" and u > .12:
+            LOG.append(f"{oid(o)} {t['id']} {t['p']}: the user sits in front of the drawers")
         m = t["wd"][0] / 2 - .33
-        put("pc_monitor", *f(max(-m, min(m, u)), min(.045, t["wd"][1] / 2 - .29)), t["rot"], z=TOP[t["id"]])
+        put("pc_monitor", *f(max(-m, min(m, u)), 0 if "around" in t else min(.045, t["wd"][1] / 2 - .29)), t["rot"], z=TOP[t["id"]])
     return items
 
 

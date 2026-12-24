@@ -13,9 +13,9 @@ def paver_plaza():
     cloud = k.shuffle(k.fbm(5, 60, 1.5), i); flow = k.shuffle(k.fbm(6, 300, 1.25, ax=1.6, ay=.5), i); vein = np.exp(-(k.shuffle(k.fbm(4, 120, 1.5, ax=1.5, ay=.6), i) / .05) ** 2) * smooth(-.2, 1.2, cloud)
     gi, gd, gp = k.grains(.0045); tone = k.r.standard_normal(len(gp)).astype(f32); g = tone[gi]; fine = k.band(.0025, .5); spark = (tone > 1.75)[gi]; dark = (tone < -1.7)[gi]
     slab = k.per(i, 0, 1, True); warm = k.per(i, 0, 1, True)
-    L = .335 * np.exp(.055 * np.clip(slab, -1.6, 1.6) + .05 * cloud + .045 * flow - .10 * vein + .035 * g + .03 * fine + .16 * spark - .20 * dark)
+    L = .335 * np.exp(.055 * np.clip(slab, -1.6, 1.6) + .032 * cloud + .032 * flow - .07 * vein + .035 * g + .03 * fine + .16 * spark - .20 * dark)
     dust = smooth(-.4, 1.8, k.fbm(2, 40, 1.4)); rim = np.exp(-np.maximum(d, 0) / .012); L = L * (1 - .10 * rim * smooth(-1, 1.5, k.band(.05))) * (1 - .07 * dust)
-    c = L[..., None] * (np.array([1.0, .985, .95], f32) + .018 * (.6 * warm + .5 * cloud)[..., None] * np.array([1, .2, -1], f32))
+    c = L[..., None] * (np.array([1.0, .985, .95], f32) + .005 * warm[..., None] * np.array([1, .2, -1], f32))
     sand = np.array([.20, .185, .16], f32) * np.exp(.25 * k.band(.003))[..., None]; c = mix(sand, c, top)
     h = he + top * (k.per(i, -.0004, .0004) + (u * k.per(i, -.0007, .0007) + v * k.per(i, -.0012, .0012)) + (.00006 * g + .00007 * fine - .00012 * dark) * (.7 + .5 * smooth(-1, 1, flow)) + .00025 * k.shuffle(k.fbm(6, 30, 2), i) - .0002 * vein) + (1 - top) * .0006 * k.band(.003)
     r = mix(.93, .60 + .035 * cloud + .03 * fine + .05 * dust - .04 * spark, top)
@@ -57,7 +57,7 @@ def _granite(k, sizes=(.0036, .0021, .0012)):
 def granite_flamed():
     """light grey granite, flamed: crystals popped, crisp but not sharp"""
     k = Kit("granite_flamed", .8, 2048); c, bi, t = _granite(k); cloud = k.fbm(3, 40, 1.3); c = c * np.exp(.05 * cloud + .05 * k.band(.0015))[..., None]; c = fit(c, np.array([.355, .35, .335], f32), .78)
-    h = .00026 * k.blur(t, .0004) + .00012 * k.band(.003, .6) + .00012 * k.band(.0012, .5) - .00012 * bi + .00014 * k.band(.012, .5); r = .66 + .1 * (t - .5) - .16 * bi + .03 * cloud; finish("granite_flamed", c, r, h, normal=k.normal(h), ao=k.ao(h, .004), r0=.65, noisy=True, white=False)          # true colours: also used with other tints by the facade team
+    h = .00026 * k.blur(t, .0004) + .00012 * k.band(.003, .6) + .00012 * k.band(.0012, .5) - .00012 * bi + .00014 * k.band(.012, .5); r = .66 + .1 * (t - .5) - .16 * bi + .03 * cloud; finish("granite_flamed", c, r, h, normal=k.normal(h), ao=k.ao(h, .004), r0=.65, noisy=True, white="level")          # true colours: also used with other tints by the facade team
 
 
 def deck_porcelain():
@@ -92,5 +92,5 @@ def _curb_paint(name, paint):
     step = k.blur(1 - chip, .0005) * .0004; h = h0 * (.55 + .45 * chip) + step + .00004 * brush * (1 - chip); r = mix(.50 + .08 * thin + .20 * dirt + .02 * brush, .82, chip); finish(name, c, r, h, normal=k.normal(h), ao=k.ao(h, .008))
 
 
-def curb_red(): _curb_paint("curb_red", "#a8372c")
+def curb_red(): _curb_paint("curb_red", "#a14c3f")
 def curb_white(): _curb_paint("curb_white", "#dedbd2")

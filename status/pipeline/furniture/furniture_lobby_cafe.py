@@ -52,13 +52,13 @@ def counter():
                 else:
                     q = [quad((c + w / 2, -.12, .10), (c - w / 2, -.12, .10), (c - w / 2, -.12, .89), (c + w / 2, -.12, .89), "laminate_dark").flip(), cbox((c - w / 2 + .01, -.24, .10), (.02, .25, .79), "laminate_dark", 0), cbox((c + w / 2 - .01, -.24, .10), (.02, .25, .79), "laminate_dark", 0), cbox((c, -.24, .10), (w, .25, .02), "laminate_dark", 0), cbox((c, -.24, .48), (w - .04, .25, .02), "laminate_dark", 0)]; o = [p for p in o if not (p.mat == BLK and abs(p.P[:, 1].min() + .357) < 1e-6)] + [cbox((c + w / 2 + (xb - c - w / 2) / 2, -.355, .10), (xb - c - w / 2, .004, ZW - .13), BLK, 0, faces="y")]; o += q + at(plates(1 + L, 6), c - .16, -.25, .50) + at(plates(1 + L, 5, .085), c + .12, -.25, .50) + at(paper_cups(1 + L, 7), c - .20, -.25, .12) + at(paper_cups(1 + L, 5), c - .08, -.24, .12) + at(boxes(1, [(.24, .20, .12), (.22, .18, .10)], ["#b98f61", "#e8e1d3"]), c + .16, -.24, .12)
         # on the worktop: espresso machine, grinders, jugs
-        o += at(espresso(L, lean=L > 0), -1.02, -.135, ZW, 180) + (at(grinder(min(2, L * 2)), -1.56, -.10, ZW, 180) + at(grinder(1 + L), -1.76, -.10, ZW, 180) if L < 2 else [block(-1.84, -1.48, -.10, .17, ZW, .46, "#1f1c1a")])
+        o += at(espresso(L, lean=L > 0), -1.02, -.135, ZW, 180) + (at(grinder(min(2, L * 2)), -1.56, -.10, ZW, 180) + at(grinder(.5 if L == 0 else 1 + L), -1.76, -.10, ZW, 180) if L < 2 else [block(-1.84, -1.48, -.10, .17, ZW, .46, "#1f1c1a")])
         P = min(2, L * 2)                                                     # LOD of the small things
         if L < 2: o += at(pitcher(P), -.52, -.22, ZW, 200) + at(cups(P, 3, .036, .05, "ct"), -.30, -.08, ZW) + at(cups(P, 2, .036, .05, "cu"), -.20, -.16, ZW)
         # on the ledge: till, card reader, cake, croissants, take-away cups
-        o += at(pos(L), .80, .22, ZL) + at(card_reader(L), .52, .30, ZL, 8) + (at(cake(L), -.02, .23, ZL, 8) + at(dome(L), -.40, .235, ZL) if L < 2 else at([lathe([(.142, .0), (.115, .085), (.115, .165), (0, .165)], 7, "lobby_prop_matte").tint("#e9dfcc")], -.02, .23, ZL) + at([lathe([(.165, 0), (.15, .10), (.0, .19)], 7, "lobby_prop_matte").tint("#c98f4e")], -.40, .235, ZL))
+        o += at(pos(L), .80, .22, ZL) + at(card_reader(L), .52, .30, ZL, 8) + (at(cake(L), -.02, .23, ZL, 8) + at(dome(L), -.40, .235, ZL) if L < 2 else at([lathe([(.142, .0), (.115, .085), (.115, .165), (0, .165)], 7, "lobby_prop_matte").tint("#e9dfcc")], -.02, .23, ZL) + at([lathe([(.165, 0), (.160, .020), (.075, .072), (0, .095)], 6, "lobby_prop_matte").tint("#c39b68")], -.40, .235, ZL))
         if L < 2:
-            for i, (x, y, r, h) in enumerate(((-.055, -.03, 20, 0), (.05, .035, 75, 0), (.045, -.07, -30, 0), (-.05, .065, 140, 0), (.0, .0, 50, .048))): o += at(croissant(P if i in (3, 4) else 1 + L, ("k", i), .125), -.40 + x, .235 + y, ZL + .02 + h, r)
+            for i, (x, y, r, h) in enumerate(((-.055, -.03, 20, 0), (.05, .035, 75, 0), (.040, -.060, -30, 0), (-.040, .052, 140, 0), (.0, .0, 50, .048))): o += at(croissant(P if i in (3, 4) else .5 if L == 0 else 1 + L, ("k", i), .125), -.40 + x, .235 + y, ZL + .02 + h, r)
             o += at(tag(L), -.170, .345, ZL, -3) + at(tag(L, "card_choc"), .15, .345, ZL, 4)
         for i, (x, y, k) in enumerate(((-1.62, .25, 9), (-1.72, .20, 6), (-1.83, .26, 10))): o += at(paper_cups(P, k), x, y, ZL) if L < 2 or i == 2 else []
         # low part: menu card, tulips in a vase
@@ -164,16 +164,19 @@ def fridge():
             if L < 2: o.append(cbox((0, c + d / 2 + .004, z - .012), (W - .06, .008, .030), "alu_silver", .001 if L == 0 else 0)); o.append(cbox((0, c + d / 2 - .010, z - .017), (W - .10, .012, .006), "lobby_led", 0, faces="xXyYz")); o.append(cbox((0, c + d / 2 - .010, z - .011), (W - .10, .016, .002), "alu_silver", 0, faces="xXyYzZ" if L == 0 else "yYzZ")); o += [cbox((s * (W / 2 - .020), c, z - .020), (.012, d, .012), BLK, 0) for s in (-1, 1)]
         o.append(cbox((0, yf - .045, zt - .010), (W - .08, .020, .010), "lobby_led", 0, faces="xXyYz"))
         # goods: deck = cakes and tarts, middle = croissants and muffins, top = sandwiches and cookies
-        if L == 2: o += [cbox((x_, .10, zd + .006), (.36, .30, .06), "lobby_prop_matte", 0, faces="xXYZ").tint(c) for x_, c in ((.42, "#5f3a24"), (0, "#d9a05a"), (-.42, "#c9b08a"))] + [cbox((x_, -.06, z), (.55, .34, .05), "lobby_prop_matte", 0, faces="xXYZ").tint(c) for z in (.736, 1.016) for x_, c in ((.33, "#bd7c36"), (-.33, "#a8672d"))]; return o
-        d0 = zd + .006; hi = lambda i: 0 if i == 0 and L == 0 else 1 + L
+        if L == 2:                                                                # mean colours of tray and pastries, so that nothing jumps when the level changes
+            for x_, r, h, c in ((.46, .115, .088, "#5a3320"), (.14, .115, .072, "#efe7d4")): o += at([lathe([(r, 0), (r, h), (0, h)], 7, "lobby_prop_matte", sa=50).tint(c), lathe([(.142, .002), (0, .002)], 7, "ceramic_white")], x_, .10, zd + .010)
+            o += [cbox((x_, y_, z), (w_, d_, .034), "lobby_prop_matte", 0, faces="xXYZ").tint(c) for x_, y_, z, w_, d_, c in ((-.36, .11, zd + .006, .50, .36, "#c6a98c"), (.33, -.085, .7435, .60, .38, "#bb9468"), (-.32, -.085, .7435, .52, .38, "#a08672"), (.30, -.125, 1.0235, .62, .30, "#bd946a"), (-.35, -.125, 1.0235, .46, .32, "#c4a88a"))]
+            return o
+        d0 = zd + .006; hi = lambda i: (0 if i == 0 else .5) if L == 0 else 1 + L
         o += at(cake(L, .115, .088, ("#4a2817", "#efe0c4"), "#5a3320", 62, "c1", "#a51226", False), .46, .10, d0 + .012, -12) + at(cake(L, .115, .072, ("#e9cf9b", "#fbf4e4"), "#f6efe0", 62, "c2", "#7a1b22", False), .14, .10, d0 + .012, 14); o += [w for x_ in (.46, .14) for w in at([lathe([(0, 0), (.135, 0), (.142, .010), (.139, .012), (0, .010)] if L == 0 else [(.14, 0), (.14, .012), (0, .012)], S(L, 28, 14), "ceramic_white", sa=40)], x_, .10, d0)]
         o += at(tray(L, .52, .38), -.36, .11, d0)
         for i in range(12): o += at(tart(hi(i % 3), ("t", i), (("#a51226", "#c22236", "#2c2350"), ("#e8a22c", "#d98a1f", "#f0c04a"))[i % 4 // 2]), -.55 + (i // 3) * .125, .225 - (i % 3) * .115, d0 + .002, i * 50)
-        c = S_[0][2]; z = S_[0][0]; o += at(tray(L, .62, .42), .33, c, z) + at(tray(L, .56, .42), -.32, c, z)
+        c = S_[0][2]; z = S_[0][0] + .0085; o += at(tray(L, .62, .42), .33, c, z) + at(tray(L, .56, .42), -.32, c, z)
         for i in range(12): r = i % 3; o += at(croissant(hi(r), ("c", i), .142), .33 + (i // 3 - 1.5) * .148, c + .128 - r * .128, z + .002, 34 + (i * 37 % 13 - 6))
         for i in range(12): r = i % 3; o += at(muffin(hi(r), i // 3 % 2 == 1, ("m", i)), -.32 + (i // 3 - 1.5) * .130, c + .125 - r * .125, z + .002, i * 40)
-        c = S_[1][2]; z = S_[1][0]; o += at(tray(L, .66, .36), .30, c, z) + at(tray(L, .50, .36), -.35, c, z)
-        for i in range(5): o += at(baguette(0 if L == 0 and i % 2 else 1 + L, ("s", i), .22), .30 + (i - 2) * .125, c + .02, z + .002, 78)
+        c = S_[1][2]; z = S_[1][0] + .0085; o += at(tray(L, .66, .36), .30, c, z) + at(tray(L, .50, .36), -.35, c, z)
+        for i in range(5): o += at(baguette((0 if i % 2 else .5) if L == 0 else 1 + L, ("s", i), .22), .30 + (i - 2) * .125, c + .02, z + .002, 78)
         for i in range(12): r = i % 3; o += at(cookie(hi(r), ("k", i)), -.35 + (i // 3 - 1.5) * .108, c + .11 - r * .11, z + .002 + (0 if (i % 5) else .0), i * 33)
         if L == 0:
             for x_, y, z, k in ((.46, .30, d0, "choc"), (.14, .30, d0, "vanilla"), (-.36, .335, d0, "tart"), (.33, .1755, .7215, ""), (-.32, .1755, .7215, "muffin"), (.30, .0955, 1.0015, "sandwich"), (-.35, .0955, 1.0015, "cookie")): t = tag(L, f"card_{k}" if k else "card"); o += at(t if z < .5 else [p.rx(-14) for p in t if p.mat != BLK], x_, y, z)   # on the shelves the cards are clipped to the front rail

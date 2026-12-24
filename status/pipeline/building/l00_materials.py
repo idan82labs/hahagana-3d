@@ -5,7 +5,7 @@ import json, re, subprocess
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SETS = json.loads((ROOT / "pipeline/textures/int/sets.json").read_text())
-OWN = {"bld_brick_tile": dict(mean=(.822, .743, .605), rough=.279, tile=1.2), "bld_zellige": dict(mean=(.693,) * 3, rough=.229, tile=1.2), "bld_herringbone": dict(mean=(.557, .334, .150), rough=.468, tile=1.6971),
+OWN = {"bld_brick_tile": dict(mean=(.811, .733, .596), rough=.279, tile=1.2), "bld_zellige": dict(mean=(.693,) * 3, rough=.229, tile=1.2), "bld_herringbone": dict(mean=(.557, .334, .150), rough=.468, tile=1.6971),
        "concrete_board": dict(rough=.841, tile=2.4)}
 lin = lambda h: [(c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4) for c in (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))]
 srgb = lambda c: "#" + "".join(f"{round(255 * (12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055)):02x}" for x in (min(1.0, max(0.0, v)) for v in c))

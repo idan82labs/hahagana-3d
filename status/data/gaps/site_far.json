@@ -1,0 +1,44 @@
+[
+ {
+  "item": "Heights of the houses of Nesher and Haifa",
+  "what_is_missing": "The map gives a number of storeys for few houses only",
+  "what_we_assumed": "About 110 houses that shape the view from the building were read off the drone panorama of floor 10 (storeys, roof edge, colour: data/site/far_heights.json); all others get a height that is usual for their size and use",
+  "confidence": 0.7
+ },
+ {
+  "item": "Ground under the houses on the slope",
+  "what_is_missing": "The open elevation data is a 30 m surface model that still contains part of the houses and trees",
+  "what_we_assumed": "Lower envelope of the surface, corrected at 18 measured feet of buildings (data/site/far.json) and joined to the survey of the plot; typical error 1 to 3 m on the slope",
+  "confidence": 0.7
+ },
+ {
+  "item": "Yards, gardens and trees between the houses",
+  "what_is_missing": "No open source shows single gardens",
+  "what_we_assumed": "Painted from rules (paved strip along the walls, hedges on plot borders, lawn, dry earth) and tinted by the satellite colours; trees placed where the satellite and the current ortho photo show crowns",
+  "confidence": 0.6
+ },
+ {
+  "item": "Facades of the far houses",
+  "what_is_missing": "Real facades are not surveyed beyond 330 m",
+  "what_we_assumed": "Eleven window patterns drawn after the types seen from the building (slabs with service balconies, towers, terraced houses, halls); colours of the prominent ones as in the panorama",
+  "confidence": 0.6
+ },
+ {
+  "item": "Lights at night",
+  "what_is_missing": "All photographs show the place by day",
+  "what_we_assumed": "Street lamps every 33 to 42 m along lit roads, half of them warm, half white; the share of lit windows follows the hour; lights of the refinery and red warning lights by the usual practice",
+  "confidence": 0.5
+ },
+ {
+  "item": "Refinery and port",
+  "what_is_missing": "The closed cooling towers and several units are being removed; dates differ between the sources",
+  "what_we_assumed": "State of the drone photographs: one cooling tower, stacks and tanks where the panorama and the map show them",
+  "confidence": 0.7
+ },
+ {
+  "item": "Traffic",
+  "what_is_missing": "No counts",
+  "what_we_assumed": "Plausible densities: 9 vehicles per km and lane on the highway, 7 to 8 on the main roads, one train every few minutes",
+  "confidence": 0.5
+ }
+]

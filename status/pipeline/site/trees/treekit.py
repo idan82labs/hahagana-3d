@@ -13,7 +13,7 @@ class Cells:
     def __init__(s): s.c, s.ids = {}, []
     def __getitem__(s, n):
         if n not in s.c:
-            f = next(d / f"{n}.npz" for d in (CELL, CACHE / "clump", FAR) if (d / f"{n}.npz").exists()); z = np.load(f); s.c[n] = dict(name=n, a=z["a"], win=z["win"].astype(float), id=len(s.ids)); s.ids.append(n)
+            f = next(d / f"{n}.npz" for d in (CELL, FAR) if (d / f"{n}.npz").exists()); z = np.load(f); s.c[n] = dict(name=n, a=z["a"], win=z["win"].astype(float), id=len(s.ids)); s.ids.append(n)
         return s.c[n]
     def outline(s, n, ny, thr=60, levels=None):
         """tight strip around the opaque pixels -> y[ny+1], xl, xr (metres, from the lowest to the highest row)"""
@@ -122,6 +122,41 @@ def foliage(m, cards, outward, res=(2, 1), bend=.75, field=None, tipwind=.12, ao
         A = np.ones((n, h, w)) if field is None else field.light(P.reshape(-1, 3)).reshape(n, h, w); A = np.clip(ao[0] + (ao[1] - ao[0]) * A ** ao[2], 0, 1); T = np.broadcast_to(q["tint"][:, None, None], P.shape) * (1 - shade * (1 - A))[..., None]; W = np.stack([np.clip(q["w"][:, None, None] + tipwind * t * q["s"][:, None, None], 0, 1) * np.ones((n, h, w)), np.broadcast_to(q["ph"][:, None, None] % 1, (n, h, w))], -1)
         F = grid_faces(ny, nx); F = np.concatenate([(F if e > 0 else F[:, ::-1]) + i * h * w for i, e in enumerate(s)]); m.add(P.reshape(-1, 3), N.reshape(-1, 3), U.reshape(-1, 2), np.concatenate([T, A[..., None]], -1).reshape(-1, 4), W.reshape(-1, 2), F, CE[cell]["id"])
     return m
+
+
+def finish(m, P, G, U, F, outward, bend, tint, ao, wind, ph, cell):
+    """one free-form leaf surface (n, 3): faces and normals turned outwards, normals bent"""
+    O = outward if np.ndim(outward) == 2 else np.broadcast_to(outward, P.shape); g = np.sign((G * O).sum(-1).mean()) or 1.0; G = G * g; F = np.asarray(F) if g > 0 else np.asarray(F)[:, ::-1]; N = unit(G * (1 - bend) + O * bend); N = unit(N + G * np.maximum(0, .06 - (N * G).sum(-1, keepdims=True))); m.add(P, N, U, np.column_stack([np.broadcast_to(tint, P.shape), np.broadcast_to(ao, len(P))]), np.column_stack([np.clip(np.broadcast_to(wind, len(P)), 0, 1), np.full(len(P), ph % 1)]), F, CE[cell]["id"])
+
+
+def frond(m, cell, pts, up, fold=.4, wide=1.0, outward=None, bend=.35, tint=(1, 1, 1), ao=1.0, wind=None, ph=0.0, t0=0.0, roll=0.0, cols=2):
+    """feather leaf along the polyline pts (k+1 points); fold = V angle of the two halves against the plane (rad), roll = twist at the tip"""
+    pts = np.asarray(pts, float); k = len(pts) - 1; lv = np.linspace(t0, 1, k + 1); y, xl, xr = CE.outline(cell, k, levels=lv) if t0 == 0 else cut(cell, lv); x0, y0, x1, y1 = CE[cell]["win"]; T = np.gradient(pts, axis=0); X, Y, Z = ortho(T, up)
+    if roll: a = roll * np.linspace(0, 1, k + 1) ** 1.5; X, Z = X * np.cos(a)[:, None] + Z * np.sin(a)[:, None], Z * np.cos(a)[:, None] - X * np.sin(a)[:, None]
+    q = np.stack([xl, np.zeros(k + 1), xr], 1) if cols == 2 else np.stack([xl, xr], 1); f = np.broadcast_to(fold, k + 1)[:, None]; P = pts[:, None] + (q * wide * np.cos(f))[..., None] * X[:, None] + (np.abs(q) * wide * np.sin(f))[..., None] * Z[:, None]; G = unit(Z[:, None] * np.cos(f)[..., None] - (np.sign(q) * np.sin(f))[..., None] * X[:, None]); U = np.stack([(q - x0) / (x1 - x0), np.repeat(((y - y0) / (y1 - y0))[:, None], q.shape[1], 1)], -1)
+    n = q.shape[1]; O = Z if outward is None else outward(pts); O = np.repeat(O[:, None], n, 1).reshape(-1, 3); w = np.repeat((np.linspace(.1, .7, k + 1) if wind is None else np.asarray(wind, float))[:, None], n, 1).ravel(); a = ao(P.reshape(-1, 3)) if callable(ao) else ao; finish(m, P.reshape(-1, 3), G.reshape(-1, 3), U.reshape(-1, 2), grid_faces(k, n - 1), O, bend, tint, a, w, ph, cell)
+
+
+def cut(cell, lv):
+    """outline of the part of a frond above lv[0]"""
+    k = len(lv) - 1; y, a, b = CE.outline(cell, 24, levels=np.linspace(0, 1, 25)); q = y[0] + (y[-1] - y[0]) * np.asarray(lv); f = lambda v, g: np.array([g(v[(y >= q[max(i - 1, 0)] - 1e-6) & (y <= q[min(i + 1, k)] + 1e-6)].tolist() + [np.interp(q[i], y, v)]) if i < k else np.interp(q[i], y, v) for i in range(k + 1)]); return q, f(a, min), f(b, max)
+
+
+def fan(m, cell, hinge, d, up, scale=1.0, cone=.35, droop=.6, ns=7, nr=2, spread=118, outward=None, bend=.3, tint=(1, 1, 1), ao=1.0, wind=(.4, .8), ph=0.0, vfold=.25):
+    """palmate leaf: polar grid round the hinge; cone = rise of the rays, droop = bend of the tips, vfold = fold along the middle ray"""
+    x0, y0, x1, y1 = CE[cell]["win"]; a = CE[cell]["a"]; h, w = a.shape; ppm = w / (x1 - x0); X, Y, Z = (np.asarray(v, float) for v in ortho(d, up)); th = np.radians(np.linspace(-spread, spread, ns + 1)); key = ("fan", cell, ns, spread)
+    if key not in _out:
+        yy, xx = np.nonzero(a > 90); px, py = x0 + (xx + .5) / ppm, y1 - (yy + .5) / ppm; R, A = np.hypot(px, py), np.arctan2(px, py); r = np.zeros(ns + 1); j = np.clip(np.searchsorted(th, A) - 1, 0, ns - 1); dt = th[1] - th[0]; u = (A - th[j]) / dt
+        for _ in range(60):
+            # radius of the chord polygon at this angle
+            ra, rb = r[j], r[j + 1]; lim = ra * rb * math.sin(dt) / np.maximum(ra * np.sin(u * dt) + rb * np.sin((1 - u) * dt), 1e-6) if r.max() > 0 else np.zeros(len(R)); e = R - lim; k = int(np.argmax(e))
+            if e[k] < .004: break
+            r[j[k]] = max(r[j[k]], min(R[k] / math.cos(dt / 2) * (1 if r.max() == 0 else .5) + .5 * r[j[k]], R[k] * 1.12)); r[j[k] + 1] = max(r[j[k] + 1], min(R[k] / math.cos(dt / 2) * (1 if r.max() == 0 else .5) + .5 * r[j[k] + 1], R[k] * 1.12))
+        ex = np.stack([np.sin(th), np.cos(th)], 1); mx = np.min(np.stack([np.where(ex[:, 0] > 0, x1 / np.maximum(ex[:, 0], 1e-6), -x0 / np.maximum(-ex[:, 0], 1e-6)), np.where(ex[:, 1] > 0, y1 / np.maximum(ex[:, 1], 1e-6), -y0 / np.maximum(-ex[:, 1], 1e-6))]), 0); _out[key] = np.minimum(r, mx)
+    r = _out[key]; q = np.array([0, *np.linspace(.52, 1, nr)]) if nr > 1 else np.array([0, 1.]); L = r[:, None] * q[None, 1:] * scale; c, s = np.cos(th)[:, None], np.sin(th)[:, None]; b = droop * q[None, 1:] ** 2; up_ = cone * (1 - np.abs(th) / math.pi * .5)[:, None]; hor = L * np.cos(up_) * (1 - .30 * b ** 2); ver = L * (np.sin(up_) - .55 * b) + np.abs(s) * L * vfold
+    P = np.concatenate([np.asarray(hinge, float)[None], (np.asarray(hinge, float) + (hor * s)[..., None] * X + (hor * c)[..., None] * Y + ver[..., None] * Z).reshape(-1, 3)]); uv = np.concatenate([[[0, 0]], np.stack([r[:, None] * q[None, 1:] * s, r[:, None] * q[None, 1:] * c], -1).reshape(-1, 2)]); U = np.stack([(uv[:, 0] - x0) / (x1 - x0), (uv[:, 1] - y0) / (y1 - y0)], 1); F = [(0, 1 + i * nr, 1 + (i + 1) * nr) for i in range(ns)] + [t for i in range(ns) for k in range(nr - 1) for e in [1 + i * nr + k] for t in ((e, e + 1, e + nr + 1), (e, e + nr + 1, e + nr))]
+    F = np.array(F); G = np.zeros_like(P); fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); [np.add.at(G, F[:, k], fn) for k in range(3)]; G = unit(G); sg = np.sign((G @ Z).mean()) or 1; G = G * sg; F = F if (fn @ Z).mean() > 0 else F[:, ::-1]
+    O = np.broadcast_to(Z, P.shape) if outward is None else outward(P); wd = wind[0] + (wind[1] - wind[0]) * np.r_[0, np.tile(q[1:], ns + 1)]; finish(m, P, G, U, F, O, bend, tint, ao(P) if callable(ao) else ao, wd, ph, cell)
 
 
 class Field:

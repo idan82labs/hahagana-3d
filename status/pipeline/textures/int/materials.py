@@ -13,8 +13,8 @@ S = json.loads((HERE / "sets.json").read_text())
 HINT = {
     "concrete_polished": dict(macro=.24, macroRough=.28, detail=True, stochastic=True), "stone_beige": dict(macro=.15, macroRough=.20, detail=True, stochastic=True, grain=True), "terrazzo": dict(macro=.10, macroRough=.15, stochastic=True),
     "vinyl_light": dict(macro=.08, macroRough=.15, stochastic=True), "travertine": dict(macro=.05, macroRough=.12), "stone_beige_slabs": dict(macro=.04, macroRough=.15), "marble_white": dict(macro=.04, macroRough=.08), "porcelain_corridor": dict(macro=.04, macroRough=.15),
-    "tile_wc_wall": dict(macro=.02, macroRough=.05), "tile_wc_floor": dict(macro=.04, macroRough=.10), "wood_oak_floor": dict(macro=.05, macroRough=.12, grain=True), "wood_walnut_floor": dict(macro=.05, macroRough=.12, grain=True),
-    **{k: dict(macro=.05, macroRough=.08, grain=True) for k in ("wood_oak", "wood_walnut", "wood_ash", "door_wood", "wood_slats")}, "wood_slats_panel": dict(macro=0, macroRough=0, grain=True, parallax=.018),
+    "tile_wc_wall": dict(macro=.02, macroRough=.05), "tile_wc_floor": dict(macro=.04, macroRough=.10), "wood_oak_floor": dict(macro=.05, macroRough=.08, grain=True), "wood_walnut_floor": dict(macro=.05, macroRough=.08, grain=True),
+    **{k: dict(macro=.05, macroRough=.03, grain=True) for k in ("wood_oak", "wood_walnut", "wood_ash", "door_wood", "wood_slats")}, "wood_slats_panel": dict(macro=0, macroRough=0, grain=True, parallax=.018),
     "carpet_loop": dict(macro=.08, macroRough=0), "rug_beige": dict(macro=.05, macroRough=0), "paint_roller": dict(macro=.07, macroRough=.10, detail=True), "ceiling_acoustic": dict(macro=.03, macroRough=0), "ceiling_woodwool": dict(macro=.05, macroRough=0, parallax=.009),
     "ceiling_slab": dict(macro=.20, macroRough=.15), "felt": dict(macro=.06, macroRough=0, detail=True), "cork": dict(macro=.06, macroRough=0), "metal_brushed": dict(macro=0, macroRough=.06, grain=True),
 }
@@ -31,18 +31,18 @@ add("vinyl_light", "vinyl_light")
 add("wood_oak_floor", "wood_oak_floor", "#be9d78", coat=.12, cr=.30)
 add("wood_walnut_floor", "wood_walnut_floor", "#6d5847", coat=.12, cr=.30)
 C = lambda id, c, **k: add(id, "carpet_loop", c, .95, spec=.35, sheen=.15, **k)
-C("floor_office", "#888683", slot="floor"); C("carpet_grey", "#727270"); C("carpet_blue", "#4a5a6a"); C("carpet_sand", "#a99c87"); C("carpet_olive", "#6b6d55"); C("carpet_graphite", "#474543")
+C("floor_office", "#878786", slot="floor"); C("carpet_grey", "#717273"); C("carpet_blue", "#4a5a6a"); C("carpet_sand", "#b5a895"); C("carpet_olive", "#6b6d55"); C("carpet_graphite", "#464647")
 # ---- walls and ceilings
 P = lambda id, c, r=.85, **k: add(id, "paint_roller", c, r, **{"spec": .4, **k})
-P("plaster_white", "#eeece7"); P("paint_warm", "#e2dbd0"); P("paint_accent", "#365068", .8, slot="accent"); P("ceiling_gypsum", "#efeeea", .9, nrm=.5); P("skirting", "#d9d7d1", .55, nrm=.35, spec=.5)
-P("paint_petrol", "#365068", .8); P("paint_graphite", "#454443", .8); P("paint_clay", "#c0a48a", .82); P("paint_olive", "#696e54", .82)
+P("plaster_white", "#eeece7"); P("paint_warm", "#e2dbd0"); P("paint_accent", "#3b5267", .8, slot="accent"); P("ceiling_gypsum", "#efeeea", .9, nrm=.5); P("skirting", "#d9d7d1", .55, nrm=.35, spec=.5)
+P("paint_petrol", "#3b5267", .8); P("paint_graphite", "#444447", .8); P("paint_clay", "#cbb39c", .82); P("paint_olive", "#6c705b", .82)
 add("ceiling_acoustic", "ceiling_acoustic", spec=.35)
 add("ceiling_woodwool", "ceiling_woodwool", "#d3c0a6", spec=.3)
 add("ceiling_slab", "ceiling_slab", spec=.4)
 add("stone_beige", "stone_beige"); add("stone_beige_slabs", "stone_beige_slabs")
 add("tile_wc_wall", "tile_wc_wall")
 F = lambda id, c, **k: add(id, "felt", c, .97, spec=.3, sheen=.2, **k)
-F("acoustic_felt", "#5f6b66", slot="accent"); F("felt_petrol", "#46586a"); F("felt_graphite", "#4b4a48"); F("felt_clay", "#b59b84"); F("felt_olive", "#73775e")
+F("acoustic_felt", "#5f6b66", slot="accent"); F("felt_petrol", "#46586a"); F("felt_graphite", "#4a4a4c"); F("felt_clay", "#bba38d"); F("felt_olive", "#73775e")
 add("cork", "cork", spec=.35)
 # ---- stone for desks and tables
 add("travertine", "travertine"); add("marble_white", "marble_white", coat=.4, cr=.05)
@@ -50,7 +50,7 @@ add("travertine", "travertine"); add("marble_white", "marble_white", coat=.4, cr
 add("wood_oak", "wood_oak", "#c8a882", slot="wood"); add("wood_walnut", "wood_walnut", "#765f4c"); add("wood_ash", "wood_ash"); add("wood_smoked", "wood_oak", "#4c4036", .50); add("wood_slats", "wood_slats", "#8b7059"); add("wood_slats_panel", "wood_slats_panel", "#7a6350"); add("wood_slats_panel_oak", "wood_slats_panel", "#a78660"); add("door_wood", "door_wood", "#b38e68", slot="wood")
 # ---- laminate, lacquer, plastic
 L = lambda id, c, r=.42, **k: add(id, "microtex", c, r, **{"nrm": .7, **k})
-L("laminate_white", "#efeeea", .40, slot="laminate"); L("laminate_dark", "#383837", .45); L("laminate_cashmere", "#d9cebf"); L("laminate_olive", "#80836b", .45); L("door_white", "#e9e8e3", .48, nrm=.5)
+L("laminate_white", "#efeeea", .40, slot="laminate"); L("laminate_dark", "#373839", .45); L("laminate_cashmere", "#d9cebf"); L("laminate_olive", "#80836b", .45); L("door_white", "#e9e8e3", .48, nrm=.5)
 L("plastic_black", "#292a2c", .5, tile=.22, nrm=1.3); L("plastic_grey", "#8c8f92", .5, tile=.22, nrm=1.3); L("plastic_white", "#e8e8e5", .45, tile=.22, nrm=1.2); L("rubber_black", "#2a2a2b", .85, tile=.3, nrm=1.5, spec=.4)
 L("metal_white", "#e6e6e3", .42, tile=.26, nrm=1.4, slot="metal"); L("metal_black", "#2a2b2d", .44, tile=.26, nrm=1.4); L("metal_sand", "#c9bda9", .44, tile=.26, nrm=1.4); L("door_steel", "#8f979c", .42, tile=.32, nrm=1.2)
 # ---- metal
@@ -61,7 +61,7 @@ G_("chrome", "#d9dbdd", .08, metal=1); G_("ceramic_white", "#efeeea", .13, coat=
 # ---- textile
 A = lambda id, c, s="fabric_melange", r=.93, sh=.4, **k: add(id, s, c, r, sheen=sh, spec=.35, **k)
 A("fabric_a", "#5b6670", slot="fabric_a"); A("fabric_b", "#b98b5e", "fabric_hopsack", slot="fabric_b")
-A("fabric_slate", "#5b6670"); A("fabric_camel", "#b98b5e", "fabric_hopsack"); A("fabric_charcoal", "#434240"); A("fabric_mustard", "#b9852f", "fabric_hopsack"); A("fabric_linen", "#c4b7a2"); A("fabric_terracotta", "#9c6448", "fabric_hopsack"); A("fabric_moss", "#62664e"); A("fabric_oat", "#d2c7b4", "fabric_hopsack")
+A("fabric_slate", "#5b6670"); A("fabric_camel", "#b98b5e", "fabric_hopsack"); A("fabric_charcoal", "#414143"); A("fabric_mustard", "#b9852f", "fabric_hopsack"); A("fabric_linen", "#c4b7a2"); A("fabric_terracotta", "#9c6448", "fabric_hopsack"); A("fabric_moss", "#62664e"); A("fabric_oat", "#d2c7b4", "fabric_hopsack")
 add("boucle_cream", "boucle_cream", sheen=.5, spec=.3); add("velvet_taupe", "velvet", "#8d7a6c", .9, sheen=.9, spec=.3); add("rug_beige", "rug_beige", sheen=.3, spec=.3)
 add("leather_black", "leather", "#2f2c2a", .42); add("leather_tan", "leather", "#98704f", .45); add("leather_cognac", "leather", "#7a4b32", .44)
 add("mesh_black", "mesh_knit", "#2a2c2f", .8, sheen=.15, spec=.35, flags=["two_sided"]); add("rope_beige", "rope_beige", sheen=.15, spec=.35)

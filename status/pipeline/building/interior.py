@@ -1,6 +1,6 @@
 """Interior shell of the storeys: everything that stays when an office is bare.
 
-    python3 status/pipeline/building/interior.py [--level L03[,L04]] [--quiet] [--out DIR]
+    python3 status/pipeline/building/interior.py [--level L03[,L04]] [--stale] [--quiet] [--out DIR]        --stale: only storeys whose sources are newer than their model
 
 Reads data/plan (common + Lxx), data/layouts/Lxx.json (partitions of layout `plan`: lamps keep clear of them; key `common`: shelter furniture), data/offices.json,
 data/furniture.json, data/materials.json, data/levels.json. Writes
@@ -12,7 +12,7 @@ How the pieces meet: slab, floors, walls and ceilings end at the polygon `inner`
 including their inner plaster face, slot piers, balconies and terrace with paving, soffits and balustrades. The blind pocket behind the glazing is open towards that panel.
 Walls of node `walls` end at ceiling + 0.17 with a cap (section of the cutaway); what continues above (stairs, shafts, shelters) sits in `ceiling`.
 """
-import argparse, json, sys, time
+import argparse, json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from interior_plan import *  # noqa: E402
@@ -40,18 +40,33 @@ def free_floor(L):
     return out
 
 
+def storey_of(F, L, level):
+    """fittings of another storey with the same plan: office indices and floor numerals change"""
+    a, b = f"_{int(L.level[1:])}", f"_{int(level[1:])}"; ix = {0: 0, **{i: L.ix[o.replace(L.level, level, 1)] for o, i in L.ix.items() if o.startswith(L.level + "-")}}; G = type("G", (), {})()
+    name = lambda i: "sign_floor" + b if i == "sign_floor" + a else i
+    G.items = [{**i, "id": name(i["id"]), "office": ix[i["office"]]} for i in F.items]; G.lamps = [{**l, "office": ix[l["office"]]} for l in F.lamps]; return G
+
+
 def dump(path, head, key, items):
     path.parent.mkdir(parents=True, exist_ok=True); rows = ",\n".join(json.dumps(i, separators=(",", ":"), ensure_ascii=False) for i in items); tmp = path.with_suffix(".tmp")
     tmp.write_text("[\n" + rows + "\n]\n" if head is None else json.dumps(head, ensure_ascii=False)[:-1] + f', "{key}": [\n{rows}\n]}}\n'); tmp.replace(path)
 
 
+def stale(root, lv):
+    """is a source of this storey newer than what was written from it?"""
+    D = ROOT / "data"; src = [D / p for p in (f"plan/{lv}.json", "plan/common.json", f"layouts/{lv}.json", "offices.json", "levels.json", "furniture.json")] + [p for p in Path(__file__).resolve().parent.glob("interior*.py") if p.stem != "interior_check"]
+    out = [root / f"assets/geo/bld_{lv}.glb"] + [root / f"data/{k}{q}.json" for q in SAME.get(lv, (lv,)) for k in ("instances/bld_", "lights/")]
+    return not all(p.exists() for p in out) or min(p.stat().st_mtime for p in out) < max(p.stat().st_mtime for p in src if p.exists())
+
+
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("--level", default=",".join(GLB_LEVELS)); a.add_argument("--quiet", action="store_true"); a.add_argument("--out"); a = a.parse_args(); bad = 0
+    a = argparse.ArgumentParser(); a.add_argument("--level", default=",".join(GLB_LEVELS)); a.add_argument("--stale", action="store_true"); a.add_argument("--quiet", action="store_true"); a.add_argument("--out"); a = a.parse_args(); bad = 0
     root = Path(a.out) if a.out else ROOT; interior_fit.OUT = root
     for lv in a.level.split(","):
-        t = time.time(); L, B, F = build(lv); (root / "assets/geo").mkdir(parents=True, exist_ok=True); f = root / f"assets/geo/bld_{lv}.glb"; tmp = f.with_suffix(".tmp"); B.k.save(tmp, quiet=True); tmp.replace(f)
+        if a.stale and not stale(root, lv): print(f"{lv}: up to date"); continue
+        t = time.time(); L, B, F = build(lv); (root / "assets/geo").mkdir(parents=True, exist_ok=True); f = root / f"assets/geo/bld_{lv}.glb"; tmp = f.with_suffix(".tmp"); B.k.save(tmp, quiet=True); os.utime(tmp, (t, t)); tmp.replace(f)      # dated when reading began: --stale then sees sources saved meanwhile
         for q in SAME.get(lv, (lv,)):
-            G = F if q == lv else build(q)[2]
+            G = F if q == lv else storey_of(F, L, q)
             dump(root / f"data/instances/bld_{q}.json", {"schema": "status-instances/1", "level": q, "frame": "B, z above the finished floor of the level", "asset": None}, "items", G.items); dump(root / f"data/lights/{q}.json", None, None, G.lamps)
         n = {p.name.split("/")[1]: p.tri_count() for p in B.k.parts.values()}
         print(f"{lv}: {sum(n.values())} tris {n}, {f.stat().st_size / 1e6:.2f} MB, {len(F.items)} instances, {len(F.lamps)} lamps {sum(l['klm'] for l in F.lamps):.0f} klm, offices {'from offices.json' if L.final_ix else 'PROVISIONAL'}, {time.time() - t:.1f} s")

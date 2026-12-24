@@ -17,8 +17,9 @@ def cup(a, x, y, z, r=.040, h=.075, mat="ceramic_white", handle=0.0, fill=None):
 
 
 def plates(a, x, y, z, n=5, r=.115, mat="ceramic_white"):
-    if a.L == 2: a.cyl(mat, (x, y, z), r * .7, .009 * n, 8, r2=r, exact=True); return
-    if a.L == 1: a.cyl(mat, (x, y, z), r * .62, .0065 * n + .012, 20, r2=r); return
+    k = .0065 * (n - 1)
+    if a.L == 2: a.cyl(mat, (x, y, z), r * .94, k + .0165, 8, r2=r, exact=True); return
+    if a.L == 1: a.lathe(mat, [(r * .62, 0), (r, .0145), (r, k + .0165), (r * .62, k + .0055), (0, k + .0050)], 28, (x, y, z), crease=30); return     # outline of the whole stack
     for i in range(n): a.lathe(mat, [(r * .55, .000), (r * .62, .0015), (r, .0145), (r - .001, .0165), (r * .62, .0055), (0, .0050)], 28, (x, y, z + .0065 * i), crease=40)
 
 

@@ -10,7 +10,7 @@ from shapely.ops import nearest_points
 
 ZT = FFL["L11"]; ZD = FAC["door_transom"]; SB0, SB1 = FAC["sign_band"]; ZG = -.60                                       # ZG: walls continue below the plaza
 G0 = {k: v.replace("facade_typ", "L00") for k, v in N.items()}; G0["signs"] = "L00/signs"; G11 = {k: v.replace("facade_typ", "L11") for k, v in N.items()}
-PX0, PX11 = "L00/proxy", "L11/proxy"; LETTERS = json.loads((Path(__file__).parent / "facade_letters.json").read_text()); LOGO = read("data/brand/logo.json")
+PX0, PX11 = "L00/proxy", "L11/proxy"; LETTERS = json.loads((Path(__file__).parent / "facade_letters.json").read_text()); LOGO = read("data/brand/logo.json"); SIGN = json.loads((Path(__file__).parent / "facade_sign.json").read_text())
 LED_AT = .61                                                             # height of the LED line within a band, measured on the L02 band
 SIGN_T = .070                                                            # extra stroke weight of the STATUS letters, fitted to the black area in imgs_-003
 DOOR_H = 2.70                                                            # glass door leaves with overlight up to the shop transom (brochure p9, p10)
@@ -108,13 +108,29 @@ def heavy_mark(width, t, gap):
     return F
 
 
+def built_mark(X, Z):
+    """letters of the STATUS mark as they stand on the building in all pictures: official letter shapes with heavier strokes, size and place of every
+    letter from facade_sign.json; X, Z = extent of the sign"""
+    out = []
+    for q in SIGN["letters"]:
+        m = LOGO["mark"][q["mark"]]; P = np.array(Polygon(m["outer"]).simplify(.0012).exterior.coords)[:-1]; P = np.array([p for i, p in enumerate(P) if math.dist(p, P[i - 1]) > .003]); H = [np.array(h) for h in m["holes"] if Polygon(h).area > 1e-3]
+        (u0, v0), (u1, v1) = P.min(0), P.max(0); tx, tz = q["add"]; x0, x1 = (X[0] + (X[1] - X[0]) * q["box"][i] for i in (0, 2)); z0, z1 = (Z[0] + (Z[1] - Z[0]) * q["box"][i] for i in (1, 3)); a, b = (x1 - x0 - 2 * tx) / (u1 - u0), (z1 - z0 - 2 * tz) / (v1 - v0)
+        if "arm" in q: r = P[:, 0] > (u0 + u1) / 2; up = r & (P[:, 1] > (v0 + v1) / 2); P[up, 1] += P[~r, 1].max() - P[r, 1].max() + q["arm"] / b
+        f = lambda r: [((u - u0) * a + x0 + tx, ((v - v0) * b + z0 + tz) * tx / tz) for u, v in r]      # different widths: offset in a stretched frame
+        out.append(scale_(Polygon(f(P), [f(h) for h in H]).buffer(tx, join_style=2, mitre_limit=1.6), 1, tz / tx, origin=(0, 0)))
+    return out
+
+
 def status_sign(K, R, node):
     """STATUS mark: black letter bodies on a slightly larger luminous back plate, on stand-offs in front of the fins"""
     m = PHO["signs"]["status_big_SW"]; zc = sum(m["z"]) / 2; th = m["thickness"]; F = sorted(R.st); off = .105; p = K.part(node)
-    sa, sb = max(q for q in F if q <= R.s_of((m["x"][0], 0))), min(q for q in F if q >= R.s_of((m["x"][1], 0)))      # spans exactly from fin to fin
-    L = heavy_mark(sb - sa, SIGN_T, .040); x0, z0, x1, z1 = unary_union(L).bounds; g = unary_union([translate(q, (sa + sb) / 2 - (x0 + x1) / 2, zc - (z0 + z1) / 2).simplify(.002) for q in L])
+    if SIGN["layout"] == "logo":
+        sa, sb = max(q for q in F if q <= R.s_of((m["x"][0], 0))), min(q for q in F if q >= R.s_of((m["x"][1], 0)))      # spans exactly from fin to fin
+        L = heavy_mark(sb - sa, SIGN_T, .040); x0, z0, x1, z1 = unary_union(L).bounds; L = [translate(q, (sa + sb) / 2 - (x0 + x1) / 2, zc - (z0 + z1) / 2) for q in L]
+    else: L = built_mark([R.s_of((x, 0)) for x in m["x"]], m["z"])
+    g = unary_union([q.simplify(.002) for q in L])
     relief(p, R, g, -off - th, -off - .020, "sign_black", "sign_black", "sign_black")
-    halo = g.buffer(.030, join_style=1, quad_segs=3).simplify(.004); relief(p, R, halo, -off - .020, -off + .004, "fac_halo", "fac_halo", "fac_halo")
+    halo = g.buffer(.055, join_style=1, quad_segs=3).simplify(.004); relief(p, R, halo, -off - .020, -off + .004, "fac_halo", "fac_halo", "fac_halo")
     n = 0                                                                # carrier rails between the fins, letters bolted to them
     for q in polys_of(g):
         a0, b0, a1, b1 = q.bounds; fl, fr_ = max([v for v in F if v <= a0 + .01] + [F[0]]), min([v for v in F if v >= a1 - .01] + [F[-1]])
@@ -260,7 +276,7 @@ def portal_side(K, R, ends, dr, blk, nd, low, room, sf, free=None):
     curtain(K, R, R.sys, [*up, (SB0, SB1, "retail", "cap", "cap"), (SB1, Z1 - SLAB + .04, "retail", "cap", "none"), (Z1 - SLAB + .04, Z1, "spandrel", "seal", "stack")], (ends[0], "corner"), (), blk, None, hi=sp + .026, key="u", **kw)
     curtain(K, R, R.sys, [*up, (SB0, SB1, "blank", "cap", "cap"), (SB1, Z1, "spandrel", "cap", "stack")], ("corner", ends[1]), (), blk, None, lo=sp - .026, key="v", nodes=nd, no_fin=[sp, *R.nf], free=free)
     F = K.part(nd["frames"]); f1 = R.sys.frame[1]; back = lambda q0, q1: q0[0] == q1[0] == f1 - .008; hbar(F, R, sp, R.room[1] or R.L, [(f1 - .008, room[0]), (f1, room[0]), (f1, room[1]), (f1 - .008, room[1])], "panel_white", skip=[back]); hbar(F, R, 0, sp, [(f1 - .008, Z1 - SLAB + .03), (f1, Z1 - SLAB + .03), (f1, Z1 - .009), (f1 - .008, Z1 - .009)], "panel_white", skip=[back])
-    hbar(F, R, a, b, [(-.02, -.06), (f1 + .008, -.06), (f1 + .008, 0), (-.02, 0)], "alu_dark", False, False)              # floor plate under the drum up to the lobby floor
+    hbar(F, R, a, b, [(-.02, -.06), (f1 + .008, -.06), (f1 + .008, -.003), (-.02, -.003)], "alu_dark", False, False)      # floor plate under the drum, a little lower than the lobby floor that meets it
     # portal: posts, jamb plates, panel above, round canopy over the drum
     z0, z1 = D["canopy_z"]; m = "bronze_dark"; r = D["diameter"] / 2
     for s, x in ((a, -1), (b, 1)):
