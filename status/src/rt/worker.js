@@ -1,6 +1,6 @@
 // Builds hierarchies with the Rust engine (RtBuilder in engine/crates/rt-wasm/src/bind.rs), normally as a module worker. Where workers are not allowed,
 // builder.js imports this file and calls OPS itself.
-//   part = { position, index, ids (interleaved material row + office word), uv, color, material (row if there are no ids) }, arrays as in render/mat_geometry.js
+//   part = { position, normal, index, ids (interleaved material row + office word), uv, color, material (row if there are no ids) }, arrays as in render/mat_geometry.js
 import init, { RtBuilder, RtLights } from '../../assets/rt/rt_wasm.js';
 import { reduce, prune, triangles } from './reduce.js';
 import { FOLIAGE, PAINT, BLADES, PAINT_ROW, SQUARES } from './flags.js';
@@ -9,15 +9,33 @@ const F = new Float32Array(), I = new Uint32Array(), S = new Uint16Array(), B = 
 let flags = B, bare = B, glows = B, swap = null, alias = S; // swap: { rows, data } = replacement row of every material for every palette (uPaletteTex); alias: rows for materials from PAINT_ROW on
 const u32 = a => (a instanceof Uint32Array ? a : new Uint32Array(a)), leaf = p => !!(flags[p.ids ? p.ids[0] : p.material || 0] & FOLIAGE), lamp = p => !!glows[p.ids ? p.ids[0] : p.material || 0];
 
+const bends = new WeakMap(); /** corners whose normal is not the one of their triangles: 1. The others need none, a flat triangle knows its own exactly */
+function bent(p) {
+  const N = p.normal, P = p.position, n = P.length / 3; let out = bends.get(N); if (out) return out; bends.set(N, out = new Uint8Array(n)); const I = p.index ? p.index : { length: n };
+  for (let t = 0; t + 2 < I.length; t += 3) {
+    const v = p.index ? [I[t], I[t + 1], I[t + 2]] : [t, t + 1, t + 2], [a, b, c] = v, ux = P[3 * b] - P[3 * a], uy = P[3 * b + 1] - P[3 * a + 1], uz = P[3 * b + 2] - P[3 * a + 2], wx = P[3 * c] - P[3 * a], wy = P[3 * c + 1] - P[3 * a + 1], wz = P[3 * c + 2] - P[3 * a + 2];
+    const x = uy * wz - uz * wy, y = uz * wx - ux * wz, z = ux * wy - uy * wx, l = Math.hypot(x, y, z); if (!(l > 1e-12)) continue; for (const i of v) { const q = N[4 * i], r = N[4 * i + 1], s = N[4 * i + 2]; if (q * x + r * y + s * z < .9994 * l * Math.hypot(q, r, s)) out[i] = 1; }
+  } return out;
+}
+/** Corners with a plain tint hand over the normal of the surface instead, so that few triangles look round in a mirror: bytes 0 and 1 an octahedron, 2 tint and occlusion in one, 3 = 253 or, if its light is in the list, 252: rtCorner() in trace.glsl.js */
+function soft(p, m) {
+  const N = p.normal, n = p.position.length / 3, on = bent(p), C = p.color ? p.color.slice() : new Uint8Array(n * 4).fill(255), k = m && [0, 4, 8].map(i => 1 / (m[i] ** 2 + m[i + 1] ** 2 + m[i + 2] ** 2));
+  for (let o = 0; o < n * 4; o += 4) {
+    const lo = Math.min(C[o], C[o + 1], C[o + 2]), hi = Math.max(C[o], C[o + 1], C[o + 2]), a = C[o + 3]; if (hi - lo > 8 || !on[o >> 2]) { if (a === 252 || a === 253) C[o + 3] = 251; continue; } let x = N[o], y = N[o + 1], z = N[o + 2];
+    if (m) { const u = x * k[0], v = y * k[1], w = z * k[2]; x = m[0] * u + m[4] * v + m[8] * w; y = m[1] * u + m[5] * v + m[9] * w; z = m[2] * u + m[6] * v + m[10] * w; } const s = 127 / (Math.abs(x) + Math.abs(y) + Math.abs(z) || 1); x *= s; z *= s;
+    if (y < 0) [x, z] = [(127 - Math.abs(z)) * (x < 0 ? -1 : 1), (127 - Math.abs(x)) * (z < 0 ? -1 : 1)]; C[o] = Math.round(x) + 127; C[o + 1] = Math.round(z) + 127; C[o + 2] = (lo + hi) * a / 510; C[o + 3] = a === 254 ? 252 : 253;
+  } return C;
+}
+function plain(C) { for (let i = 3; i < C.length; i += 4) if (C[i] === 252 || C[i] === 253) C[i] = 251; return C; } // these two values mean a normal, see above
 function add(b, p, e, offices) {
   const n = p.position.length / 3, index = e.index ? u32(e.index) : p.index ? u32(p.index) : Uint32Array.from({ length: n }, (_, i) => i), paint = e.paint ?? -1; let mat = S, office = S, one = p.material || 0; if (!index.length) return;
   const row = (r, o) => { const pal = offices ? offices[o & 32767] ?? 255 : 255; if (swap && pal * swap.rows + r < swap.data.length) { const q = swap.data[pal * swap.rows + r]; if (q >= 0) r = q; } return paint >= 0 && flags[r] & PAINT ? PAINT_ROW + (paint & 7) : r < PAINT_ROW ? r : alias[r - PAINT_ROW] ?? 0; };
   if (p.ids) { mat = new Uint16Array(n); office = new Uint16Array(n); for (let i = 0; i < n; i++) { let o = p.ids[2 * i + 1]; if (e.word !== undefined) o = e.word; else if (o & 32767 && e.officeAdd) o += e.officeAdd; mat[i] = row(p.ids[2 * i], o) | (p.lm ? 32768 : 0); office[i] = o; } }
   else { one = row(one, e.word || 0); if (e.word !== undefined) office = new Uint16Array(n).fill(e.word); }
-  if (!p.listed || e.lit) p = listed(p, i => e.lit?.has(p.ids ? p.ids[2 * i] : p.material || 0)); const M = e.matrices, own = e.seeds && p.color && leaf(p) ? new Uint8Array(p.color.length) : null; // every plant gets its own shade, as the instanced ones have
+  if (!p.listed || e.lit) p = listed(p, i => e.lit?.has(p.ids ? p.ids[2 * i] : p.material || 0)); const M = e.matrices, own = e.seeds && p.color && leaf(p) ? new Uint8Array(p.color.length) : null, round = p.normal && !leaf(p), tint = round || !p.color ? B : plain(p.color); // every plant gets its own shade, as the instanced ones have
   for (let k = 0, c = M ? M.length / 16 : 1; k < c; k++) {
     if (own) { const j = e.seeds[k] - .5, t = [1 + j * .28, 1 + j * .16, 1 + j * .1]; for (let i = 0; i < own.length; i++) own[i] = i % 4 < 3 ? Math.min(255, p.color[i] * t[i % 4]) : p.color[i]; }
-    b.add(p.position, index, mat, p.uv || F, own || p.color || B, office, M ? M.subarray(k * 16, k * 16 + 16) : F, one);
+    const m = M ? M.subarray(k * 16, k * 16 + 16) : F; b.add(p.position, index, mat, p.uv || F, own ? plain(own) : round ? soft(p, M && m) : tint, office, m, one);
   }
 }
 

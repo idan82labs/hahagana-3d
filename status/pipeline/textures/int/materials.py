@@ -64,7 +64,7 @@ A("fabric_a", "#5b6670", slot="fabric_a"); A("fabric_b", "#b98b5e", "fabric_hops
 A("fabric_slate", "#5b6670"); A("fabric_camel", "#b98b5e", "fabric_hopsack"); A("fabric_charcoal", "#414143"); A("fabric_mustard", "#b9852f", "fabric_hopsack"); A("fabric_linen", "#c4b7a2"); A("fabric_terracotta", "#9c6448", "fabric_hopsack"); A("fabric_moss", "#62664e"); A("fabric_oat", "#d2c7b4", "fabric_hopsack")
 add("boucle_cream", "boucle_cream", sheen=.5, spec=.3); add("velvet_taupe", "boucle_cream", "#857365", .95, sheen=.6, spec=.3); add("rug_beige", "rug_beige", sheen=.3, spec=.3)
 add("leather_black", "leather", "#2f2c2a", .42); add("leather_tan", "leather", "#98704f", .45); add("leather_cognac", "leather", "#7a4b32", .44)
-add("mesh_black", "mesh_knit", "#2a2c2f", .8, sheen=.15, spec=.35, flags=["two_sided"]); add("rope_beige", "rope_beige", sheen=.15, spec=.35)
+add("mesh_black", "mesh_knit", "#2a2c2f", .8, sheen=.15, spec=.35, flags=["two_sided"], alphaTest=.18); add("rope_beige", "rope_beige", sheen=.15, spec=.35)
 # ---- small things
 add("paper", "paint_roller", "#eeebe2", .9, tile=.3, nrm=.3, spec=.35); add("books", "books", spec=.4)
 

@@ -8,7 +8,7 @@ import { G } from './globals.js';
 import * as TRACE from './glsl/rtfx_trace.glsl.js';
 import * as FILTER from './glsl/rtfx_filter.glsl.js';
 import * as GATHER from './glsl/rtfx_gather.glsl.js';
-import { LADDER, TIER, GOAL, createGovernor } from './rtfx_density.js';
+import { LADDER, TIER, GOAL, createGovernor, order } from './rtfx_density.js';
 import { createGuide } from './rtfx_guide.js';
 
 /** one ray for a cell of 1, 2, 4, 8 or 16 pixels: size of the cell as shifts */
@@ -88,13 +88,11 @@ export async function create(ctx) {
   }
 
   // ---------------------------------------------------------------- frame
-  /** Sets which pixel of its cell a ray starts from, and counts the rays of that pixel: the noise of common.glsl.js is a sequence per pixel, every second or fourth member of it alone would be a poor one. ray k of `of` in this frame.
-   *  The pixels of a cell come in another order in every round. The picture is shifted within a pixel by a sequence of base 2 (Halton) that counts the same frames: in a fixed order the even pixels would always see its right half and the odd ones
-   *  its left half, and every upright edge in a mirror would have teeth for ever. Shifts chosen so that the mean place of all pixels is the same within .08 of a pixel after 48 frames, and none waits longer than one frame more */
-  function turn(mode, k, of) { const [x, y] = CELL[mode], b = x + y, n = state.n, round = n >> b, shift = b === 1 ? round * .41421356 % 1 * 2 | 0 : b === 3 ? round * 3 : round; own.uGrid.value.set(x, y, (n - shift) & ((1 << b) - 1), mode); G.uFrame.value = round * of + k; }
+  /** Sets which pixel of its cell a ray starts from (see order()), and counts the rays of that pixel: the noise of common.glsl.js is a sequence per pixel, every second or fourth member of it alone would be a poor one. ray k of `of` in this frame */
+  function turn(mode, k, of) { const [x, y] = CELL[mode], [at, round] = order(x + y, state.n, state.still); own.uGrid.value.set(x, y, at, mode); G.uFrame.value = round * of + k; }
   function render(a) {
     const T = a.targets, on = G.uRtfxOn.value; if (!state.on || !T.gloss) { on.x = on.y = on.z = 0; state.has = false; state.run = 0; return; }
-    const n = state.n = G.uFrame.value, rest = a.still > 1; if (!a.last) state.has = false; // a cut; but when a path traced photo is taken off (pipeline.source), the averages of before go on
+    const n = state.n = G.uFrame.value, rest = a.still > 1; state.still = a.still; if (!a.last) state.has = false; // a cut; but when a path traced photo is taken off (pipeline.source), the averages of before go on
     const w = T.normal.width, h = T.normal.height, mode = modeOf(state.rate), fine = w / (canvas.clientWidth || w); use(w, h, settings.half ?? (ctx.quality.name === 'medium' || fine > 1.4 ? 1 : 0));
     if (mode !== S.mode) { S.mode = mode; S.rays = cells(S.rays, mode, { name: 'rtfx:rays' }); S.rad = cells(S.rad, mode, { count: 2, name: 'rtfx:rad' }, THREE.RedFormat); } own.uRays.value = S.rays.texture; if (n % 8) tick('gpu');
     try { mirror(a, rest, mode); light(a, rest); } finally { old = null; sets.trim(); G.uFrame.value = n; if (clock.open?.kind === 'gpu') tock(); }

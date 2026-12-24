@@ -75,7 +75,11 @@ void main() { outGloss = vec4(0.);
     vec2 uv = vUv * lt.y, dx = dFdx(uv), dy = dFdy(uv); arrived(lt.x, dx, dy); float a = textureGrad(uAlbedoArr, vec3(uv, lt.x), dx, dy).a, lod = .5 * log2(max(dot(dx, dx), dot(dy, dy)) * sq(float(textureSize(uAlbedoArr, 0).x)));
     if (mix((a - cut) / max(fwidth(a), 1e-4) + .5, a, clamp(lod - 2., 0., 1.)) < blueNoise(gl_FragCoord.xy, 2)) discard; }
 #endif
-  vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; outColor = vec4(octEncode(normalize(mat3(viewMatrix) * n)), texelFetch(uMatTex, ivec2(0, vMat), 0).a,
+  vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; n = vec3(octEncode(normalize(mat3(viewMatrix) * n)), texelFetch(uMatTex, ivec2(0, vMat), 0).a);
+#if defined(WIND) && QUALITY < 1
+  if (vSway > .003) { float q = sqrt(min(gl_FragCoord.w, 1.)) * 255.; n = vec3(floor(q) / 255., fract(q), 1.); } // nobody reads the normals of leaves here; how near they are instead (root of 1 / distance), because things that are drawn after the prepass may stand in front of them (rowOf in taa.js)
+#endif
+  outColor = vec4(n,
 #ifdef WIND
     vSway > .003 ? 1. :
 #endif

@@ -12,7 +12,7 @@
 // Phones (ctx.quality.lean): only the storey that is visited is furnished (building.js, `guest`); when it is left, partitions, furniture and lists go with their buffers.
 import * as THREE from 'three';
 import { layoutsOf, resolve, parseNode, parseId, groupItems, doorItems, doorZones, inTheWay, summary, gather, LAYOUTS } from './lib/fitout.js';
-import { lampOf } from './lib/lamps.js';
+import { lampOf, onBalcony } from './lib/lamps.js';
 import { nodesOf, bundle, shareGeometry, indexCount, isFine, drawOnce, cutLong } from './lib/parts.js';
 import { toSegments, officeShift, deepLimit, longest } from './lib/levels.js';
 import { wallScene } from './lib/walls.js';
@@ -22,7 +22,7 @@ export async function create(ctx) {
   const { assets, store, materials, instancer, pipeline, events } = ctx, B = ctx.building, defs = ctx.levels.levels, at = Object.fromEntries(defs.map((l, i) => [l.id, i])), pal0 = materials.palettes?.[0] ?? null, DEEP = deepLimit(ctx.quality?.name), lean = !!ctx.quality?.lean;
   const catalogue = await assets.jsonOpt('data/furniture.json', {}) || {}, queue = B?.queue, work = (name, prio, run, at) => (queue ? queue.add(run, { name, prio, at }) : Promise.resolve().then(run));
   const offices = (ctx.offices || []).filter(o => o.index > 0), rooms = new Map(), byLevel = new Map(), files = new Map(), missing = new Set();
-  for (const o of offices) { const p = parseId(o.id), r = { o, id: o.id, index: o.index, level: o.level, i: at[o.level], plan: defs[at[o.level]]?.plan || o.level, no: p?.no ?? String(o.no), file: null, layout: null, want: null, palette: undefined, sets: [], turn: 0, lamp: null, flags: 0 }; rooms.set(o.id, r); if (!byLevel.has(o.level)) byLevel.set(o.level, []); byLevel.get(o.level).push(r); }
+  for (const o of offices) { const p = parseId(o.id), r = { o, id: o.id, index: o.index, level: o.level, i: at[o.level], plan: defs[at[o.level]]?.plan || o.level, no: p?.no ?? String(o.no), late: onBalcony(o.poly), file: null, layout: null, want: null, palette: undefined, sets: [], turn: 0, lamp: null, flags: 0 }; rooms.set(o.id, r); if (!byLevel.has(o.level)) byLevel.set(o.level, []); byLevel.get(o.level).push(r); }
   const roomOf = id => rooms.get(id) || rooms.get(id?.replace(/-(\d)$/, '-0$1')) || rooms.get(id?.replace(/-0(\d)$/, '-$1')) || null;
 
   // ================================================================ files of a plan: layouts and partitions
@@ -101,7 +101,7 @@ export async function create(ctx) {
   let hover = null, lampSig = ''; const looking = () => { const l = store.get('cutaway') || store.get('level'); return l; };
   function lampTargets() {
     const time = store.get('time'), lights = store.get('lights'), level = looking(), office = store.get('office'), inside = ctx.nav?.place, sig = [Math.round(time * 20), lights, level, office, inside?.office, B?.officesSeen?.size, rooms.size].join(); if (sig === lampSig) return; lampSig = sig;
-    for (const r of rooms.values()) r.target = lampOf({ level: r.i, no: +r.no || r.index, time, lights, held: r.bare || r.level === level || r.id === office || r.id === inside?.office });
+    for (const r of rooms.values()) r.target = lampOf({ level: r.i, no: +r.no || r.index, time, lights, late: r.late, held: r.bare || r.level === level || r.id === office || r.id === inside?.office });
     if (!rooms.size) for (const [k, l] of B?.officesSeen || []) { const r = loose.get(k) || loose.set(k, { index: k, i: at[l], lamp: null }).get(k); r.target = lampOf({ level: at[l], no: k, time, lights, held: l === level }); }
   }
   function stepLamps(dt) { for (const m of [rooms, loose]) for (const r of m.values()) if (r.target !== undefined && r.lamp !== r.target) { r.lamp = r.lamp === null || ctx.deterministic || Math.abs(r.target - r.lamp) < .02 ? r.target : r.lamp + (r.target - r.lamp) * (1 - Math.exp(-dt * 7)); materials.setOffice(r.index, { lamp: r.lamp }); } }

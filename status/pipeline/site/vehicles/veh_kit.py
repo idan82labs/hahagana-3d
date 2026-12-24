@@ -257,11 +257,11 @@ class Kit:
         big = [f for f in F if len(f) > 4]; I = tri_faces([f for f in F if len(f) <= 4])
         for f in big: I = np.concatenate([I, _cap(V, f)])
         return s.tris(m, V, I, angle, tint)
-    def sweep(s, path, prof, m, up=(0, 0, 1), closed=False, caps=(True, True), scale=None, angle=40, tint=None):
-        """profile (x = right, y = up) carried along a path"""
+    def sweep(s, path, prof, m, up=(0, 0, 1), closed=False, caps=(True, True), scale=None, angle=40, tint=None, shut=True):
+        """profile (x = right, y = up) carried along a path; shut=False: open profile, listed from the left over the top to the right"""
         P = np.asarray(path, float); T, R, U = frames(P, up, closed); q = np.asarray(prof, float); L = []
         for i in range(len(P)): p = q * (1 if scale is None else np.ones(2) * scale[i]); L.append(P[i] + p[:, :1] * R[i] + p[:, 1:] * U[i])
-        return s.loft(L, m, True, caps, angle, tint, ring=closed)
+        return s.loft(L, m, shut, caps, angle, tint, ring=closed)
     def tube(s, pts, r, m, seg=8, bend=0.0, bseg=4, closed=False, tint=None, caps=(True, True), scale=None): return s.sweep(fillet(pts, bend, bseg, closed) if bend else np.asarray(pts, float), circle(r, seg), m, (.123, .456, .881), closed, caps, scale, 60, tint)
     def slab(s, ring, z0, z1, m, r=.0, holes=(), tint=None, seg=1, angle=40):
         """outline extruded along z, edges rounded with r"""
@@ -329,7 +329,7 @@ class Lattice:
     """mesh lines of a chart that flow with the body: lines a = const (a = t on the walls, y on top) and lines that run between guide curves b(a). Spacing follows the change of the
     normals, so that reflections stay smooth with few triangles; `uv` turns chart coordinates into line numbers"""
     def __init__(s, sh, ch, a0, a1, guides, tol=.0012, ang=1.0, big=(.35, .20), small=(.02, .008), q=.88, n=(300, 170)):
-        s.ch, s.g, s.own, s.bend, s.edge = ch, guides, None, None, tol; m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3)
+        s.ch, s.g, s.own, s.bend, s.edge, s.fine, s.dull = ch, guides, None, None, tol, None, -9; m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3)
         def lines(X, ax, big, small):
             h = X[1] - X[0]; Q, M = np.moveaxis(P, ax, 0), np.moveaxis(N, ax, 0); d = lambda F: F[2:] - 2 * F[1:-1] + F[:-2]; eN = np.linalg.norm(d(M), axis=-1) / h ** 2 / (8 * rad(ang)); eP = np.abs(np.sum(d(Q) * M[1:-1], -1)) / h ** 2 / (8 * tol); L = np.linalg.norm(np.diff(Q, axis=0), axis=-1); ok = np.median(L, 1) / h; e = np.maximum(np.quantile(np.minimum(eN, 1 / (h * .5) ** 2 * 50), q, axis=1), np.quantile(eP, q, axis=1)); r = np.sqrt(np.r_[e[0], e, e[-1]]); r = np.convolve(np.pad(r, 3, mode="edge"), np.array([1, 2, 3, 4, 3, 2, 1]) / 16, "valid"); sp = np.r_[ok, ok[-1]]; r = np.clip(r, np.maximum(sp / big, 1e-6), sp / small); c = np.r_[0, np.cumsum((r[1:] + r[:-1]) / 2 * h)]; k = max(1, int(np.ceil(c[-1]))); return np.interp(np.linspace(0, c[-1], k + 1), c, X)
         s.A = lines(A, 0, big[0], small[0]); s.V = np.unique(np.r_[lines(V, 1, big[1], small[1]), np.arange(m + 1)]); keep = [0]
@@ -434,7 +434,7 @@ class Shell:
             near = lambda j: np.linalg.norm(W[i] - W[j])
             if f or ((not out or near(out[-1]) > .34) and all(near(j) > .34 for j in (np.nonzero([g for _, g in D])[0] if len(cor) else [0]) if abs(j - i) < 14 or abs(j - i) > len(D) - 14)): out.append(i)
         q = [D[i][0] for i in out]; q = q if len(q) > 2 else sorted({*q, L / 3, 2 * L / 3, 0.}); Q = []
-        if lat.bend: q0 = q[0]; return at((s.along(lat.ch, lambda d: at((d + q0) % L), L, [*(x - q0 for x in q), L], lat.edge, lat.bend) + q0) % L)
+        if lat.bend: q0 = q[0]; return at((s.along(lat.ch, lambda d: at((d + q0) % L), L, [*(x - q0 for x in q), L], lat.edge, lat.bend, 4) + q0) % L)
         for a, b in zip(q, q[1:] + [q[0] + L]):                     # accuracy of the edge itself
             Q.append(a); t = np.linspace(a, b, 9)[1:-1]; P = s.pos(s_ch := lat.ch, at(np.r_[a, t, b] % L)); g = P[-1] - P[0]; l2 = max(float(g @ g), 1e-14); f = np.clip((P[1:-1] - P[0]) @ g / l2, 0, 1); er = np.linalg.norm(P[1:-1] - P[0] - f[:, None] * g, axis=1).max(); n = int(np.ceil(np.sqrt(er / tol))) if er > tol else 1; Q += [a + (b - a) * j / n for j in range(1, min(n, 8))]
         return at(np.array(Q) % L)
@@ -444,25 +444,34 @@ class Shell:
         p = shapely.geometry.polygon.orient(p.simplify(5e-5), 1); R = [s.lring(lat, np.array(q.coords)[:-1], tol) for q in [p.exterior, *p.interiors]]; R = [r for r in R if len(r) > 2]; G, I = lat.nodes(); ok = shapely.contains_xy(p, G[:, 0], G[:, 1]); G, I = G[ok], I[ok]; sk = np.array([[1, .0], [.03, 1.0]])
         W = [lat.uv(r) for r in R]; E = shapely.MultiLineString([np.r_[w, w[:1]] for w in W])
         if len(G): ok = shapely.distance(shapely.points(I), E) > .30; G, I = G[ok], I[ok]
-        X = {}
-        for t in range(16):
-            Q, U = np.concatenate([*R, G]), np.concatenate([*W, I]) @ sk; T = np.array([[0, 1, 2]]) if len(Q) == 3 else Delaunay(U, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); have = set((e[:, 0] * 1000003 + e[:, 1]).tolist()); o = 0; bad = False; NR = []
-            for r in R:
-                n = len(r); a = np.arange(o, o + n); b = np.r_[a[1:], o]; key = np.minimum(a, b) * 1000003 + np.maximum(a, b); miss = np.array([x not in have for x in key.tolist()]); o += n
-                if miss.any(): bad = True; m = (r + np.roll(r, -1, 0)) / 2; NR.append(np.concatenate([[x, y] if z else [x] for x, y, z in zip(r, m, miss)]))
-                else: NR.append(r)
-            if bad and t < 15: R = NR; W = [lat.uv(r) for r in R]; continue
-            A, B, C = U[T[:, 0]], U[T[:, 1]], U[T[:, 2]]; ar = cross2(B - A, C - A); c = (A + B + C) / 3; k = Polygon(W[0] @ sk, [w @ sk for w in W[1:]]); k = k if k.is_valid else k.buffer(0); T = T[(np.abs(ar) > 1e-9) & shapely.contains_xy(k, c[:, 0], c[:, 1])]; A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = cross2(B - A, C - A); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[np.abs(ar) > 1e-10]; o = np.cumsum([0] + [len(r) for r in R])
-            # triangles that face the wrong way in space (long and thin, where the chart sees the surface at a flat angle): split their longest edge, drop what stays thin
-            P, N = s.eval(lat.ch, Q); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * (-1 if lat.ch == "w" else 1); E3 = np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2); hgt = np.linalg.norm(f, axis=1) / np.maximum(E3.max(1), 1e-9); fl = np.sum(f * N[T].sum(1), 1) <= 0; w = np.nonzero(fl & (hgt > 2 * tol))[0]
-            if not len(w) or t > 6: T = T[~(fl & (hgt < .006))]; break
-            add = [{} for _ in R]; new = []
-            for q in w:
-                j = int(np.argmax(E3[q])); a, b = sorted((int(T[q, j]), int(T[q, (j + 1) % 3]))); i = int(np.searchsorted(o, a, "right")) - 1
-                if i < len(R) and b < o[i + 1] and (b - a == 1 or (a == o[i] and b == o[i + 1] - 1)): add[i][(a if b - a == 1 else b) - o[i]] = (Q[a] + Q[b]) / 2
-                else: new.append((Q[a] + Q[b]) / 2)
-            R = [np.array([z for x, y in enumerate(r) for z in ([y, d[x]] if x in d else [y])]) for r, d in zip(R, add)]; W = [lat.uv(r) for r in R]
-            if new: new = np.unique(np.round(new, 6), axis=0); G = np.concatenate([G, new]); I = np.concatenate([I, lat.uv(new)])
+        def fill(R, W, G, I):
+            for t in range(16):
+                Q, U = np.concatenate([*R, G]), np.concatenate([*W, I]) @ sk; T = np.array([[0, 1, 2]]) if len(Q) == 3 else Delaunay(U, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); have = set((e[:, 0] * 1000003 + e[:, 1]).tolist()); o = 0; bad = False; NR = []
+                for r in R:
+                    n = len(r); a = np.arange(o, o + n); b = np.r_[a[1:], o]; key = np.minimum(a, b) * 1000003 + np.maximum(a, b); miss = np.array([x not in have for x in key.tolist()]); o += n
+                    if miss.any(): bad = True; m = (r + np.roll(r, -1, 0)) / 2; NR.append(np.concatenate([[x, y] if z else [x] for x, y, z in zip(r, m, miss)]))
+                    else: NR.append(r)
+                if bad and t < 15: R = NR; W = [lat.uv(r) for r in R]; continue
+                A, B, C = U[T[:, 0]], U[T[:, 1]], U[T[:, 2]]; ar = cross2(B - A, C - A); c = (A + B + C) / 3; k = Polygon(W[0] @ sk, [w @ sk for w in W[1:]]); k = k if k.is_valid else k.buffer(0); T = T[(np.abs(ar) > 1e-9) & shapely.contains_xy(k, c[:, 0], c[:, 1])]; A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = cross2(B - A, C - A); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[np.abs(ar) > 1e-10]; o = np.cumsum([0] + [len(r) for r in R])
+                # triangles that face the wrong way in space (long and thin, where the chart sees the surface at a flat angle): split their longest edge, drop what stays thin
+                P, N = s.eval(lat.ch, Q); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * (-1 if lat.ch == "w" else 1); E3 = np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2); hgt = np.linalg.norm(f, axis=1) / np.maximum(E3.max(1), 1e-9); fl = np.sum(f * N[T].sum(1), 1) <= 0; w = np.nonzero(fl & (hgt > 2 * tol))[0]
+                if not len(w) or t > 6: T = T[~(fl & (hgt < .006))]; break
+                add = [{} for _ in R]; new = []
+                for q in w:
+                    j = int(np.argmax(E3[q])); a, b = sorted((int(T[q, j]), int(T[q, (j + 1) % 3]))); i = int(np.searchsorted(o, a, "right")) - 1
+                    if i < len(R) and b < o[i + 1] and (b - a == 1 or (a == o[i] and b == o[i + 1] - 1)): add[i][(a if b - a == 1 else b) - o[i]] = (Q[a] + Q[b]) / 2
+                    else: new.append((Q[a] + Q[b]) / 2)
+                R = [np.array([z for x, y in enumerate(r) for z in ([y, d[x]] if x in d else [y])]) for r, d in zip(R, add)]; W = [lat.uv(r) for r in R]
+                if new: new = np.unique(np.round(new, 6), axis=0); G = np.concatenate([G, new]); I = np.concatenate([I, lat.uv(new)])
+            return Q, T, o, R, W, G, I
+        Q, T, o, R, W, G, I = fill(R, W, G, I)
+        if lat.fine:                                                # more points where the normals between the corners stray from the true ones (creases, pressed edges)
+            thr, small, rounds = lat.fine
+            for _ in range(rounds):
+                P, N = s.eval(lat.ch, Q); e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); u, inv, cnt = np.unique(e, axis=0, return_inverse=True, return_counts=True); inv = inv.reshape(3, -1); m = (Q[u[:, 0]] + Q[u[:, 1]]) / 2; er = np.degrees(np.arccos(np.clip(np.sum(unit(N[u[:, 0]] + N[u[:, 1]]) * s.eval(lat.ch, m)[1], 1), -1, 1))); l = np.linalg.norm(P[u[:, 0]] - P[u[:, 1]], axis=1); er *= np.where(P[u[:, 0], 2] + P[u[:, 1], 2] < 2 * lat.dull, .4, 1) * np.clip(l / .035, .3, 1); er[(cnt < 2) | (l < small)] = 0        # small features may be coarser than large smooth faces
+                w = np.argmax(er[inv], 0); j = np.unique(inv[w, np.arange(len(w))][er[inv].max(0) > thr])
+                if not len(j): break
+                new = m[j]; G = np.concatenate([G, new]) if len(G) else new; I = np.concatenate([I, lat.uv(new)]) if len(I) else lat.uv(new); Q, T, o, R, W, G, I = fill(R, W, G, I)
         return Q, T, [np.arange(a, b) for a, b in zip(o[:-1], o[1:])]
 
     def mesh(s, ch, p, pts, h=.03, tol=6e-4, margin=.4, k=2.0, ang=8.0, lmax=.25, bend=None):

@@ -50,7 +50,7 @@ export async function create(ctx) {
   const tri = new THREE.Mesh(triGeo, HIDDEN); tri.frustumCulled = false; tri.layers.enableAll();
   const cam = new THREE.PerspectiveCamera(); cam.matrixAutoUpdate = cam.matrixWorldAutoUpdate = false; cam.layers.enableAll(); cam._reversedDepth = reversed; // jittered render camera
   const gfx = {
-    renderer, gl, reversed, HDR, ctx, cam,
+    renderer, gl, reversed, HDR, ctx, cam, /** table of the things that drive and how they have moved since the last picture (taa.js) */ ways: { value: null },
     /** full-screen ShaderMaterial with all shared uniforms */
     material(name, fragmentShader, uniforms = {}, extra = {}) { return new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, vertexShader: FS_VERT, fragmentShader, uniforms: { ...G, ...uniforms }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...extra }); },
     target(w, h, o = {}) { const rt = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: HDR, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, ...o }); rt.texture.name = o.name || ''; return rt; },
@@ -261,7 +261,7 @@ export async function create(ctx) {
     const sunLit = G.uSunE.value.x + G.uSunE.value.y + G.uSunE.value.z > 1e-6; shadows.enabled = shadowsOn; stats.cascades = 0;
     if (sunLit && shadows.enabled) { planSlices(view, hero, shadows.count, shadows.zone.radius); shadows.plan(view, G.uSunDir.value, redraw, aa && refine && !lensN ? still : 0); if (redraw.length) { mark('shadows'); run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) { carg.targets = T; carg.dt = arg.dt; carg.index = i; carg.camera = shadows.cams[i]; carg.frustum = shadows.state[i].planes; carg.texel = G.uShadowTexel.value.getComponent(i); run('cascade', carg); } shadows.render(i, drawCasters); stats.cascades++; } } if (shadows.pending) still = 0; }
     // 2. depth + normal prepass
-    arg.still = still; mark('prepass'); renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); const L = lists.opaque; lite = !(q.gtao > 0) && !T.gloss; for (const it of L) if (it.seen && it.depth && !(lite && it.late)) one(it, cam, it.depth);
+    taa.follow(); arg.still = still; mark('prepass'); renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); const L = lists.opaque; lite = !(q.gtao > 0) && !T.gloss; for (const it of L) if (it.seen && it.depth && !(lite && it.late)) one(it, cam, it.depth);
     // 3. ambient occlusion
     mark('gtao'); gtao.render(q, still, first);
     if (hooks.afterPrepass.length) { mark('afterPrepass'); arg.last = first ? null : last; last.color = T.output.textures[0]; last.aux = T.output.textures[1]; run('afterPrepass'); }

@@ -9,6 +9,15 @@ export const GOAL = { auto: 1000 / 60, dense: 1000 / 30 };
 /** the same while the view rests: nothing moves, so the time goes into rays */ export const CALM = { auto: 1000 / 30, dense: 45 };
 /** what the filters cost beside the rays, in rays per pixel */ const FILTERS = .7;
 
+/** Which pixel of a cell of 2, 4 or 8 gets its ray in picture a.still % 64 of a resting view. Every block of 2, 4 or 8 pictures holds each of them once. The picture is shifted within a pixel by a sequence that counts the same pictures (Halton, taa.js): in a plain
+ *  order the even pixels would always see its right half and the odd ones its left half, and every upright edge in a mirror would have teeth for ever. Searched so that at any time all pixels of a cell have covered an edge of any direction alike: test/rtfx/order.mjs */
+const ORDER = [null, '1001100110011010010101100101101010100101011010011010010101100110', '0213302131021230012303121320031221303102213012030123123010233201', '0742365121753064231506471435270643617520526370144731065253204716'];
+/** bits: log2 of the pixels in a cell, n: number of the picture, still: pictures since the view came to rest, 0 = it moves -> [pixel, number of its ray]. While the view moves the pixels come in another order in every round, none waits more than a few pictures longer than its turn */
+export function order(bits, n, still) {
+  const t = ORDER[bits] && still > 0 ? still : 0, round = t ? (n - t >> bits) + 1 + (t >> bits) : n >> bits;
+  return [(t ? +ORDER[bits][t & 63] + (t >> 6) /* the next 64 change places */ : n - (bits === 1 ? round * .41421356 % 1 * 2 | 0 : bits === 3 ? round * 3 : round)) & (1 << bits) - 1, round];
+}
+
 /** cover: { mirror, gather } share of the picture that sends rays. clock: { gpu, frame } ms of the graphics card for the rays with their filters and for the whole picture, 0 = unknown.
  *  Down at once when pictures come too late; up when the clock shows room for the next step (without a clock: after two calm seconds, on trial). A step that was too much stays closed for a while, longer each time.
  *  Where fewer rays do not help, the time goes elsewhere (processor, a slow screen): back to where it was, and quiet for a minute */

@@ -1,0 +1,20 @@
+// Light of the lamps in the soffits of the balconies and over the terrace of floor 1. The model shows them as discs with the soft glow of a recessed lens (bld_facade_typ.glb, bld_facade_L01.glb, bld_exterior.glb);
+// this is what they throw on deck, end walls, frames, plants and seats: 740 lm each, half intensity at 37 degrees, the same lamp the light program uses for the rooms behind (engine/crates/rt-bake, balcony_lamps).
+// Nothing casts a shadow in it. loc: position in the storey (three.js axes, y above its floor), lv: storey, n: normal.
+export const BALCONY = /* glsl */`
+const vec4 BAL_ROW[5] = vec4[5](vec4(16.673, .96, 1.965, 0.), vec4(31.502, 28.639, 0., 2.205), vec4(25.322, 1.15, 2.7445, 0.), vec4(68.549, 4.096, -1.1276, 2.7751), vec4(31.918, 25.851, 2.834, 0.)); // first lamp, step (plan, m)
+const vec2 BAL_NUM[5] = vec2[5](vec2(4., 3.376), vec2(5., 3.444), vec2(16., 2.906), vec2(8., 2.906), vec2(9., 2.906)); // how many, height above the floor
+/** illuminance (klx) with all lamps on */
+vec3 balconyLight(vec3 loc, int lv, vec3 n) {
+  if (lv < 1 || lv > 10 || loc.y > 3.7 || loc.y < -.05) return vec3(0.);
+  vec2 q = vec2(loc.x, -loc.z), side = vec2(0., -1.); int r = -1; // side: towards the open air
+  if (q.x > 15.45 && q.x < 23.65 && q.y > -.34 && q.y < 2.5) r = 0;
+  else if (q.x > 30.2 && q.x < 32.7 && q.y > 27.2 && q.y < 39.1) { r = 1; side = vec2(1., 0.); }
+  else if (lv == 1 && q.x > 23.4) { if (q.y < 3.4 && q.x < 68.) r = 2; else if (abs(dot(q - BAL_ROW[3].xy, vec2(.9265, .3765))) < 3.2) { r = 3; side = vec2(.9265, .3765); } else if (q.y > 23.4 && q.x < 58.) { r = 4; side = vec2(0., 1.); } }
+  if (r < 0) return vec3(0.);
+  vec4 w = BAL_ROW[r]; vec2 k = BAL_NUM[r]; vec3 m = vec3(n.x, -n.z, n.y); float at = floor(clamp(dot(q - w.xy, w.zw) / dot(w.zw, w.zw), 0., k.x - 1.) + .5), up = k.y - loc.y, e = 0.;
+  if (up > .02) for (int i = -2; i <= 2; i++) { float j = at + float(i); if (j < 0. || j > k.x - 1.) continue; vec3 l = vec3(w.xy + w.zw * j - q, up); float d = dot(l, l) + .004; l *= inversesqrt(d); e += l.z * l.z * l.z * max(dot(m, l), 0.) / d; }
+  float back = (.022 + .012 * max(-m.z, 0.)) * (1. - smoothstep(.2, .7, dot(m.xy, side))); // thrown back by deck, walls and soffit
+  return vec3(1.473, .919, .405) * (.471 * e + back); // colour of the lens with the luminance 1, 471 cd on the axis
+}
+`;

@@ -1,6 +1,7 @@
 // Lighting of the uber shader: sun, sky, baked transfer maps / irradiance volume, analytic interiors, outdoor lamp map, emission.
 // Radiance in kilonits, irradiance in kilolux. CONTRACT.md section 6.
 /** the panes of the facade stand this far (m) behind the outer line of the plan (measured: tower .150, gaskets to .164, punched windows .225): fins and frames in front of them belong to the outside */
+import { BALCONY } from './balcony.glsl.js';
 export const GLASS_LINE = .157;
 /** where a plan point lies; the prepass needs it too */
 export const UBER_OUTLINE = /* glsl */`
@@ -152,6 +153,7 @@ vec3 groundRadiance(vec3 p, vec3 R) {
   float gy = p.y > 1.2 ? 0. : p.y - .05, t = clamp((p.y - gy + .02) / max(-R.y, .02), 0., 120.); vec4 m = outdoorMap(p + R * t);
   vec3 E = skyIrradiance(vec3(0., 1., 0.)) * m.a + uSunE * max(uSunDir.y, 0.) * mix(.35, .85, m.a) + uOutCol[0] * (m.r * uLampB.x) + uOutCol[1] * (m.g * uLampB.y) + uOutCol[2] * (m.b * uLampA.z); return E * vec3(.21, .2, .185) * INV_PI * mix(1., .45, uWet);
 }
+${BALCONY}
 vec3 rtfxLamp = vec3(0.); // the part of the lamps in outdoorLight(): the gather of rtfx.js leaves them to their map
 /** sky + lamps for everything outside */
 vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
@@ -164,7 +166,7 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
   E += facadeGlints(p, n); // sunlight thrown back by the coated facades (glass_caustics.glsl.js)
   #endif
   E *= ao; float o = .45 + .55 * n.y;
-  rtfxLamp = (uOutCol[0] * (m.r * uLampB.x * exp(-hgt * .12)) + uOutCol[1] * (m.g * uLampB.y * exp(-hgt * .3)) + uOutCol[2] * (m.b * uLampA.z * exp(-hgt * .15))) * max(o, .25) * ao; return E + rtfxLamp;
+  rtfxLamp = (uOutCol[0] * (m.r * uLampB.x * exp(-hgt * .12)) + uOutCol[1] * (m.g * uLampB.y * exp(-hgt * .3)) + uOutCol[2] * (m.b * uLampA.z * exp(-hgt * .15))) * max(o, .25) * ao; if (uLampA.z > .01) rtfxLamp += balconyLight(vLoc, vIds.z, n) * (uLampA.z * ao); return E + rtfxLamp;
 }
 
 // ---- what glossy things outside mirror: the building itself (outline prism with a painted emission map) and the lit ground; everything else is uEnv

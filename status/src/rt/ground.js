@@ -19,7 +19,7 @@ export function createGround(ctx, { call, heights, job }) {
   const pass = (name, out) => new THREE.ShaderMaterial({ name: 'rt:' + name, glslVersion: THREE.GLSL3, vertexShader: TOP, fragmentShader: `uniform highp sampler2D uMatTex; uniform highp usampler2D uRtTex; flat in int vMat; in vec3 vCol; in float vY; layout(location=0) out vec4 o; void main() { ${out} }`, uniforms: { uMatTex: G.uMatTex, uRtTex: U.uRtTex, uTop: { value: new THREE.Vector4(X0, Z0, 1 / SIZE, 0) } }, side: THREE.DoubleSide, toneMapped: false });
   const colour = pass('ground-colour', `float relief = vMat < ${PAINT_ROW} ? unpackHalf2x16(texelFetch(uRtTex, ivec2(vMat * 2 + 1, 0), 0).z).x : 1.; o = vec4(sqrt(clamp(texelFetch(uMatTex, ivec2(5, vMat), 0).rgb * vCol, 0., 1.)), .5 + .5 * relief);`), height = pass('ground-height', 'o = vec4(vY, 1., 0., 1.);');
   const flat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
-  const full = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)).setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2)));
+  const full = new THREE.Mesh(new THREE.BufferGeometry()); full.geometry.setDrawRange(0, 3); // no vertex buffers: drawn outside of renderer.render() nobody would upload them
   let light = null;
 
   function draw(material, target, clear, layer = 0) {
@@ -52,7 +52,7 @@ export function createGround(ctx, { call, heights, job }) {
       vec3 n = normalize(vec3(p.y - rtGroundHeight(p + vec3(1.4, 0., 0.)), 1.4, p.y - rtGroundHeight(p + vec3(0., 0., 1.4)))); float nl = max(dot(n, uSunDir), 0.), sun = nl * clamp(nl + 2. * micro * micro - 1., 0., 1.); int c = uShadowCount - 1; // the outer cascade only: it does not follow the camera
       if (sun > 0. && c >= 0 && uShadowBox[c].z > .5) { vec3 q = (uShadowMat[c] * vec4(p + (n * 1.2 + uSunDir) * uShadowTexel[c], 1.)).xyz; vec2 e = abs(q.xy - .5); float m = max(e.x, e.y); if (m < .495 && q.z > 0. && q.z < 1.) sun *= mix(1., mix(textureGrad(uShadowTex, vec4(q.xy, float(c), q.z), vec2(0.), vec2(0.)), 1., smoothstep(.44, .495, m)), uShadowPar.y); }
       o = vec4(alb * mix(1., .55, uWet) * INV_PI * (uSunE * sun + rtOutside(p, n, rtLamps(p)) * multiBounceAO(micro, alb)), 1.);
-    }`, { ...U, uRtGround: { value: null }, uAlb: { value: alb.texture }, uPlace: { value: new THREE.Vector4() } });
+    }`, { ...U, uRtGround: { value: null }, uAlb: { value: alb.texture }, uPlace: { value: new THREE.Vector4() } }, { vertexShader: 'void main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); }' });
   const key = () => { const s = G.uSunE.value, d = G.uSunDir.value, a = G.uLampA.value, b = G.uLampB.value, z = G.uSkySH.value[0]; return [s.x, s.z, d.x, d.y, z.x, z.y, z.z, a.z, b.x, b.y, G.uWet.value].map(v => v.toPrecision(3)).join() + U.uOutTex.value?.version; };
 
   // after the shadows of a frame are drawn: one band per frame, first of the one layer, then of the other; mip levels when the last one is done

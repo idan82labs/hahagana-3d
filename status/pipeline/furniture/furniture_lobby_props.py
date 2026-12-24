@@ -95,6 +95,11 @@ def coffee_bag(L, w=.085, d=.055, h=.21, dark=True, key="b"):
 
 # ------------------------------------------------------------------ pastries
 # level .5 = second row of a display at LOD0: same look as level 0, a third of its triangles
+def berry(L, r=.0066, col="#8a1522", var=0.0, key=0):
+    """round fruit that sits half sunk: the upper half of a ball with 12 sides"""
+    return lathe([(r, 0), (r * .71, r * .71), (0, r)] if L == 0 else [(r, 0), (0, r)], 12 if L == 0 else 5, G, sa=80).tint(col, var, key)
+
+
 def _chips(g, k, R, top, col, s=.0054):
     """chocolate chips / sugar pearls as small three-sided points; top(r) = height of the surface"""
     o = []
@@ -108,8 +113,16 @@ def _crust(p, a, b, key, f=22, lo=.0):
 
 
 def croissant(L, key="cr", l=.15):
-    mid = L == .5; L = int(L); n, m = (15, 6) if mid else ((23, 9), (11, 6), (6, 5))[L]; t = np.linspace(-1, 1, n); a = t * 1.25; R = l * .42; P = np.stack([R * 1.25 * np.sin(a), R * .85 * (np.cos(a) - .55), np.zeros(n)], 1); r = l * (.215 * (1 - np.abs(t) ** 2.3) ** .75 + (.004 if mid else .028)); seg = (t + 1) / 2 * 7; r = r * (1 + (.12 if L < 2 else 0) * (np.abs(np.mod(seg, 1) - .5) * 2) ** .6 * (np.abs(t) < .93) - (.07 if L < 2 else 0)); P[:, 2] = r * .80
-    p = tube(P, r, MT, m, sa=70, up=(0, 0, 1), caps=not mid); p.P[:, 2] = np.maximum(p.P[:, 2] * .88, .0); return [_crust(p, "#8e4a17", "#d99a4e", key, 30)]
+    """rolled dough: a broad band in the middle and four on each side (second row of a display: three) that slip under each other. The edges stand 2 to 3 mm proud, slightly slanted and dark from the egg glaze, what comes out from under them is pale. Open underneath: it lies on a board"""
+    mid = L == .5; L = int(L); g = rng(("croissant", key)); sd = int(g.integers(97)); m = 6 if mid else (8, 5, 4)[L]; R = l * .42; cuts = ((.17, .42, .68) if mid else (.15, .37, .57, .76), (.18, .52), ())[L]; e = [*cuts, 1.0]
+    half = [(0, .0008, .62)]                                                 # rings from the middle to the tip: position t, proud of the envelope, share of brown
+    for c, d in zip(e, e[1:]): half += [(c, .0014, 1.0), (c, -.0014, -.40)] + ([((c + d) / 2, .0006, .52)] if L == 0 and not mid else [])
+    t, dr, br = np.array([(-a, b, c) for a, b, c in half[:0:-1]] + half + [(1, 0, .7)]).T if cuts else np.array([(a, 0, .45) for a in np.linspace(-1, 1, 6)]).T
+    if cuts: t, dr, br = np.r_[-1, t], np.r_[0, dr], np.r_[.7, br]
+    ph = np.radians(np.linspace(218, -38, m + 1)); t = np.clip(t[:, None] - .045 * np.sign(t)[:, None] * np.sin(np.abs(t) * math.pi)[:, None] * np.cos(ph + .5), -1, 1); a = 1.25 * t; r = l * (.206 * (1 - np.abs(t) ** 2.3) ** .75 + .012); r = r + dr[:, None] * np.sqrt(r / (.21 * l))
+    T = norm(np.stack([1.25 * np.cos(a), -.85 * np.sin(a)], -1)); z = r * (.5 + np.where(np.sin(ph) > 0, .95, .8) * np.sin(ph)); X = np.stack([R * 1.25 * np.sin(a) - T[..., 1] * r * np.cos(ph), R * .85 * (np.cos(a) - .55) + T[..., 0] * r * np.cos(ph), np.maximum(z, 0)], -1); p = grid(X, G, sa=60); assert len(p.P) == X.shape[0] * X.shape[1]
+    if L == 0: displace(p, lambda v, N: .0007 * noise3(v, 95, sd, 2))
+    k = np.clip((br[:, None] * (.55 + .5 * np.clip(np.sin(ph), 0, 1))).ravel() + .22 * noise3(p.P, 42, sd, 2), -.4, 1)[:, None]; pale, flank, ridge = lin("#e2ab66"), lin("#be7d3c"), lin("#6e3a16"); p.C = np.where(k < 0, flank * (1 + k / .4) - pale * k / .4, flank * (1 - k) + ridge * k); return [p]
 
 
 def bun(L, r=.045, h=.05, a="#8f4f1c", b="#d08a3e", key="bn", seeds=0):
@@ -131,33 +144,39 @@ def muffin(L, dark=False, key="mf"):
     return o
 
 
-def tart(L, key="ta", berry=("#a51226", "#c22236", "#2c2350")):
+def tart(L, key="ta", fruit=("#a51226", "#c22236", "#2c2350")):
     mid = L == .5; L = int(L); n = 12 if mid else S(L, 20, 10, 6); w = lathe([(.036, 0), (.046, .020), (.0435, .0205), (.040, .015)] if L < 2 else [(.036, 0), (.046, .02), (0, .02)], n, MT, sa=35)
     if L == 0: th = np.arctan2(w.P[:, 1], w.P[:, 0]); k = 1 + .025 * np.cos(th * n / 2) * (np.hypot(w.P[:, 0], w.P[:, 1]) > .03); w.P[:, 0] *= k; w.P[:, 1] *= k
-    if L == 2: c = lin("#f3e2ae") * .45 + lin(berry[0]) * .30 + lin(berry[-1]) * .25; q = lathe([(.0405, .0202), (0, .0215)], n, MT, sa=35); q.C = np.tile(c, (len(q.P), 1)); return [_crust(w, "#a9682c", "#d9a05a", key), q]      # cream and berries as one mean colour
+    if L == 2: c = lin("#f3e2ae") * .45 + lin(fruit[0]) * .30 + lin(fruit[-1]) * .25; q = lathe([(.0405, .0202), (0, .0215)], n, MT, sa=35); q.C = np.tile(c, (len(q.P), 1)); return [_crust(w, "#a9682c", "#d9a05a", key), q]      # cream and berries as one mean colour
     o = [_crust(w, "#a9682c", "#d9a05a", key)]
     if L < 2:
         o.append(lathe([(.0415, .0165), (.030, .019), (0, .0195)], n, G).tint("#f3e2ae")); g = rng(key)
-        for i in range(8 if mid else 9 if L == 0 else 4): r = .030 * math.sqrt((i + .3) / 9) if L == 0 else .020; a = i * 2.39996; o.append(lathe([(.0074, .001), (.0078, .0066), (0, .0128)], 6 if L == 0 and not mid else 4, G, sa=80).tint(berry[int(g.integers(len(berry)))], .15, (key, i)).move(r * math.cos(a), r * math.sin(a), .0175))
+        n_ = 8 if mid else 7 if L == 0 else 4
+        for i in range(n_): r = .031 * math.sqrt((i + .3) / n_) if L == 0 else .020; a = i * 2.39996; c = fruit[int(g.integers(len(fruit)))]; o.append((berry(0, .0086, c, .15, (key, i)) if L == 0 and not mid else lathe([(.0074, .001), (.0078, .0066), (0, .0128)], 4, G, sa=80).tint(c, .15, (key, i)).move(0, 0, -.0005)).move(r * math.cos(a), r * math.sin(a), .0180))
     return o
 
 
-def cake(L, r=.115, h=.085, layers=("#5a321c", "#f1e4c8"), top="#f6efe0", cut=60, key="ca", deco="#7a1b22", stand=True):
-    """layer cake with a missing slice on a footed plate"""
+def sponge(q, col, scale=2.3):
+    """crumb: the looped cloth at 0.4 of its size has loops and gaps of 0.5 to 2 mm; tinted to the colour of the dough"""
+    q.mat = "boucle_cream"; q.uvs(scale); q.C = np.tile(np.minimum(lin(col) / np.array([.797, .754, .659]), 1), (len(q.P), 1)); return q
+
+
+def cake(L, r=.115, h=.085, layers=("#4f2c18", "#f1e4c8"), top="#f6efe0", cut=60, key="ca", deco="#8a1522", stand=True):
+    """layer cake with a missing slice on a footed plate: layers of sponge with crumb, cream between them"""
     o = []; z = .0
-    if stand: o.append(lathe([(.055, 0), (.058, .004), (.020, .018), (.014, .045), (.018, .064), (.138, .072), (.142, .080), (.136, .079), (0, .079)] if L == 0 else [(.055, 0), (.014, .03), (.014, .06), (.142, .07), (.142, .08), (0, .08)] if L == 1 else [(.05, 0), (.03, .07), (.142, .07), (.142, .08)], S(L, 28, 14, 7), "ceramic_white", sa=45)); z = .079
+    if stand: o.append(lathe([(.055, 0), (.058, .004), (.020, .018), (.014, .045), (.018, .064), (.138, .072), (.142, .080), (.136, .079), (0, .079)] if L == 0 else [(.055, 0), (.014, .03), (.014, .06), (.142, .07), (.142, .08), (0, .08)] if L == 1 else [(.05, 0), (.03, .07), (.142, .07), (.142, .08)], S(L, 26, 14, 7), "ceramic_white", sa=45)); z = .079
     n = S(L, 24, 12, 6); a0, a1 = 90 + cut / 2, 90 + 360 - cut / 2; skin = []; b = lathe([(r, 0), (r + .001, h * .5), (r, h - .008), (r - .006, h - .001), (0, h)] if L < 2 else [(r, 0), (r, h), (0, h)], n, MT, a0=a0, a1=a1, sa=50).tint(top); o.append(b.move(0, 0, z)); m = 5 if L < 2 else 1
     for ang in (a0, a1):
         c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang)); nx = np.array([s, -c, 0]) * (1 if ang == a0 else -1); R2 = np.array([(0, 0), (r, 0), (r + .001, h * .5), (r, h - .008), (r - .006, h - .001), (0, h)]); F = np.array([[0, i, i + 1] for i in range(1, 5)]); P = np.stack([c * R2[:, 0], s * R2[:, 0], z + R2[:, 1]], 1)
         if tri_normals(P, F)[0].mean(0) @ nx < 0: F = F[:, ::-1]
         if L < 2: skin.append(Piece(P, F, R2[F], MT).tint(top))                  # icing seen from the side
-        for i in range(m): z0, z1 = z + (h - .004) * i / m, z + (h - .004) * (i + 1) / m; q = quad((0, 0, z0), (c * (r - .003), s * (r - .003), z0), (c * (r - .003), s * (r - .003), z1), (0, 0, z1), MT).tint(layers[i % 2]); q = q.flip() if (ang == a0) == (True) else q; o.append(q)
+        for i in range(m): z0, z1 = z + (h - .004) * i / m, z + (h - .004) * (i + 1) / m; q = quad((0, 0, z0), (c * (r - .003), s * (r - .003), z0), (c * (r - .003), s * (r - .003), z1), (0, 0, z1), MT).tint(layers[i % 2]); q = q.flip() if (ang == a0) == (True) else q; o.append(sponge(q, layers[0]) if L < 2 and i % 2 == 0 else q)
     for q in o[-2 * m:]:                                                      # cut faces look into the gap
-        nn, _ = tri_normals(q.P, q.T); d = np.array([0, 1, 0]); (q.flip() if nn[0] @ (d - q.P.mean(0) * 0) < 0 else None); q.P += tri_normals(q.P, q.T)[0][0] * .0005
+        nn, _ = tri_normals(q.P, q.T); d = np.array([0, 1, 0]); (q.flip() if nn[0] @ (d - q.P.mean(0) * 0) < 0 else None); q.P += tri_normals(q.P, q.T)[0][0] * (.0004 if q.mat != MT else .0012)
     o += skin
     if L < 2:
-        for i in range(9 if L == 0 else 5):
-            a = math.radians(a0 + 18 + (360 - cut - 36) * i / (8 if L == 0 else 4)); x, y = (r - .020) * math.cos(a), (r - .020) * math.sin(a); o.append(lathe([(.010, 0), (.0085, .005), (.004, .010), (0, .013)], S(L, 7, 4), MT, sa=70).tint(top).move(x, y, z + h - .001)); o.append(lathe([(.0060, .002), (.0062, .007), (0, .011)], 6, G, sa=80).tint(deco).move(x, y, z + h + .009)) if L == 0 else None
+        for i in range(8 if L == 0 else 5):
+            a = math.radians(a0 + 18 + (360 - cut - 36) * i / (7 if L == 0 else 4)); x, y = (r - .020) * math.cos(a), (r - .020) * math.sin(a); o.append(lathe([(.010, 0), (.0085, .005), (.004, .010), (0, .013)], S(L, 7, 4), MT, sa=70).tint(top).move(x, y, z + h - .001)); o.append(berry(0, .0074, deco, .12, (key, i)).move(x, y, z + h + .0075)) if L == 0 else None
     return o
 
 

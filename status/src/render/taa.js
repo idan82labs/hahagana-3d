@@ -33,9 +33,10 @@ vec3 toC(vec3 y) { float t = y.x - y.z; return vec3(t + y.y, y.x + y.z, t - y.y)
 vec3 safe(vec3 c) { return (c.x + c.y + c.z < 1e6) ? clamp(c, 0., 3e4) : vec3(0.); }
 vec3 enc(vec3 c) { return toY(c / (1. + uTune.x * max3(c) * uExposure)); }
 vec3 dec(vec3 y) { vec3 c = max(toC(y), vec3(0.)); return c / max(1. - uTune.x * max3(c) * uExposure, 2e-3); }
-/** line in uWays of the thing that this texel shows, 0 = nothing that could move, 254 = drives, 255 = sways, nobody knows how. Something may stand in front of it that is drawn after the prepass, so the place has to lie inside its box */
+/** line in uWays of the thing that this texel shows, 0 = nothing that could move, 254 = drives, 255 = sways, nobody knows how. Something may stand in front of it that is drawn after the prepass (low tier): the place has to lie inside its box, and leaves carry their distance in place of the normal (glsl/uber.glsl.js) */
 int rowOf(ivec2 p) {
-  int k = int(texelFetch(uSceneNormal, p, 0).a * 255. + .5); if (k == 0 || k > 253) return k; vec4 c = texelFetch(uWays, ivec2(3, k), 0), b = texelFetch(uWays, ivec2(4, k), 0);
+  vec4 f = texelFetch(uSceneNormal, p, 0); int k = int(f.a * 255. + .5); if (k == 255 && f.b > .997 && texelFetch(uWays, ivec2(0), 0).y > .5) { float q = f.r + f.g / 255.; return texelFetch(uSceneDepth, p, 0).r * uZ.z + uZ.w < q * q * 1.03 + 1e-4 ? 255 : 0; }
+  if (k == 0 || k > 253) return k; vec4 c = texelFetch(uWays, ivec2(3, k), 0), b = texelFetch(uWays, ivec2(4, k), 0);
   vec3 q = worldFromDepth((vec2(p) + .5) * uIn.zw, texelFetch(uSceneDepth, p, 0).r) - uCamPos - c.yzw; vec2 r = vec2(cos(b.x), sin(b.x)); return all(lessThan(abs(vec3(r.x * q.x - r.y * q.z, q.y, r.y * q.x + r.x * q.z)), b.yzw + vec3(.12, .3, .12))) ? k : 0;
 }
 float goes(int k) { return k > 0 && k < 255 ? texelFetch(uWays, ivec2(3, k), 0).x : 0.; } // 1: this thing drives, 2: and nobody knows how it got here
@@ -97,7 +98,7 @@ void main() {
 }`;
 
 /** How the things that drive (instancer.moves) went since the last picture. Line k = row k - 1 of the table of instances: three rows of the matrix that takes a point, as seen from the camera, back to where it was;
- *  [1 = drives, 2 = drives, and nobody knows how it got here, 0 = stands; the middle of its box as seen from the camera]; [heading, half width, half height, half length]. Texel 0: 1 = something that stood has started */
+ *  [1 = drives, 2 = drives, and nobody knows how it got here, 0 = stands; the middle of its box as seen from the camera]; [heading, half width, half height, half length]. Texel 0: 1 = something that stood has started, 1 = low tier */
 export function createWays() {
   const N = 256, L = 20, data = new Float32Array(N * L), tex = new THREE.DataTexture(data, 5, N, THREE.RGBAFormat, THREE.FloatType), A = new Float64Array(9), B = new Float64Array(9), KEYS = [0, 1, 2, 3, 5, 6]; const gone = new Uint8Array(N); let was = new Float32Array(0), count = -1, turn = -1;
   data[254 * L + 12] = 2; // rows beyond 252 share the last line
@@ -105,8 +106,8 @@ export function createWays() {
     const c = Math.cos(D[o + 3]), s = Math.sin(D[o + 3]), cx = Math.cos(D[o + 5]), sx = Math.sin(D[o + 5]), cz = Math.cos(D[o + 6]), sz = Math.sin(D[o + 6]);
     R[0] = c * cz + s * sx * sz; R[1] = s * sx * cz - c * sz; R[2] = s * cx; R[3] = cx * sz; R[4] = cx * cz; R[5] = -sx; R[6] = c * sx * sz - s * cz; R[7] = s * sz + c * sx * cz; R[8] = c * cx;
   };
-  return { uniform: { value: tex }, data, /** m = instancer.moves, cam = position of the camera; once per picture */ update(m, cam) {
-    const n = Math.min(m?.count || 0, 253), D = m?.rows, known = !!m && m.turn === turn && m.count === count; let go = 0; data[0] = 0;
+  return { uniform: { value: tex }, data, /** m = instancer.moves, cam = position of the camera, thin: the prepass is not complete (low tier); once per picture */ update(m, cam, thin) {
+    const n = Math.min(m?.count || 0, 253), D = m?.rows, known = !!m && m.turn === turn && m.count === count; let go = 0; const low = thin ? 1 : 0, fresh = data[1] !== low; data[0] = 0; data[1] = low;
     for (let i = 0; i < n; i++) {
       const o = i * 12, q = (i + 1) * L, b = i * 4, up = (m.box[b + 2] + m.box[b + 3]) / 2; let k = 2; if (known) { k = 0; for (const j of KEYS) if (Math.abs(D[o + j] - was[o + j]) > (j > 2 ? 1e-5 : 1e-4)) k = 1; if (k && Math.hypot(D[o] - was[o], D[o + 1] - was[o + 1], D[o + 2] - was[o + 2]) > 30) k = 2; }
       if (k === 1) {
@@ -115,12 +116,12 @@ export function createWays() {
       }
       if (k) { go++; if (!gone[i]) data[0] = 1; } gone[i] = k; data[q + 12] = k; data[q + 13] = D[o] - cam.x; data[q + 14] = D[o + 1] + up - cam.y; data[q + 15] = D[o + 2] - cam.z; data[q + 16] = D[o + 3]; data[q + 17] = m.box[b]; data[q + 18] = m.box[b + 3] - up; data[q + 19] = m.box[b + 1]; if (k) for (const j of KEYS) { if (was.length < D.length) break; was[o + j] = D[o + j]; }
     }
-    if (n && was.length < D.length) was = Float32Array.from(D); turn = m?.turn ?? -1; count = m?.count ?? -1; tex.needsUpdate = n > 0;
+    if (n && was.length < D.length) was = Float32Array.from(D); turn = m?.turn ?? -1; count = m?.count ?? -1; tex.needsUpdate = n > 0 || fresh;
   } };
 }
 
 export function createTAA(gfx) {
-  const ways = createWays();
+  const ways = createWays(); if (gfx.ways) gfx.ways.value = ways.uniform.value;
   const V4 = () => ({ value: new THREE.Vector4() }), m = gfx.material('taa', FRAG, { uCur: { value: null }, uHist: { value: null }, uHist2: { value: null }, uIn: V4(), uOut: V4(), uPar: V4(), uMemory: { value: 1e3 }, uStep: { value: 1 }, uMask: { value: null }, uWays: ways.uniform, uTune: { value: new THREE.Vector4(.25, 1.1, 1.2, 2.5) }, uHis: { value: new THREE.Vector4(-.65, .05, .4, 1.) }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
   const plain = gfx.material('taa-off', `${COMMON} ${SCATTER} uniform sampler2D uCur; in vec2 vUv; layout(location=0) out vec4 o; layout(location=1) out vec4 o2; void main() { vec3 c = max(textureLod(uCur, vUv, 0.).rgb, vec3(0.)); o = vec4(c, 1.); o2 = vec4(0., glareOf(c), 0., 0.); }`, { uCur: { value: null }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
   let T, a = null, b = null, phases = 8; const on = gfx.ctx.params?.get('taa') !== '0';
@@ -133,9 +134,10 @@ export function createTAA(gfx) {
       T = targets; if (!a || a.width !== ow || a.height !== oh) { a?.dispose(); b?.dispose(); a = make(ow, oh, 0); b = make(ow, oh, 1); }
       m.uniforms.uIn.value.set(iw, ih, 1 / iw, 1 / ih); m.uniforms.uOut.value.set(ow, oh, 1 / ow, 1 / oh); phases = Math.min(32, Math.ceil(8 * (ow / iw) * (oh / ih))); T.history = b; T.output = a;
     },
+    /** once per picture, before the prepass is read: how everything that drives has moved */ follow() { ways.update(gfx.ctx.instancer?.moves, gfx.ctx.G.uCamPos.value, gfx.ctx.quality.name === 'low'); },
     lost() { a?.dispose(); b?.dispose(); a = b = null; },
     render(still, first, lens = 0, on = self.enabled, memory = 1e3, mask = null, step = 1) {
-      const t = a; a = b; b = t; const mt = on ? m : plain, u = mt.uniforms; u.uCur.value = T.hdr.texture; ways.update(gfx.ctx.instancer?.moves, gfx.ctx.G.uCamPos.value);
+      const t = a; a = b; b = t; const mt = on ? m : plain, u = mt.uniforms; u.uCur.value = T.hdr.texture;
       if (on) { u.uHist.value = b.textures[0]; u.uHist2.value = b.textures[1]; u.uMemory.value = memory; const glide = mask && Math.abs(step - 1) > 1e-4; u.uStep.value = glide ? step : 1; u.uMask.value = (glide ? mask : T.hdr).texture; u.uPar.value.set(lens ? 2 : still > 0 ? 1 : 0, first ? 1 : 0, lens ? Math.max(.5, lens - 1) : self.maxMoving, u.uOut.value.x / u.uIn.value.x); }
       mt.uniformsNeedUpdate = true; gfx.draw(mt, a); T.output = a; T.history = b;
     },

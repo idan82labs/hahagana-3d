@@ -38,7 +38,9 @@ def renew(l, copy, m, work):
         q = d / m; q.unlink(); shutil.copyfile(ROOT / m, q); tidy(q)
         r = subprocess.run([sys.executable, ROOT / "pipeline/bake/unwrap.py", l, "--src", d, "--out", d])
         if r.returncode or ids(q) != ids(copy / m): return False
-        shutil.copyfile(q, copy / m); return True
+        shutil.copyfile(q, copy / m)
+        for p in (d / "pipeline/bake/atlas").glob(f"{l}.*"): shutil.copyfile(p, copy / "pipeline/bake/atlas" / p.name) # same layout, notes on the new file
+        return True
 
 
 def main():

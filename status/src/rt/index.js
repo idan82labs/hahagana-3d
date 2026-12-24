@@ -23,7 +23,7 @@ import { rowFlags, SQUARES, PAINT_ROW, PAINTS } from './flags.js';
 const GRID = [38, 60, -14, 327.68], NONE = 0xffffffff;        // cube around the building (centre, half size): 100 units per metre
 const CELLS = { low: 56, medium: 72, high: 112, ultra: 176 };  // how far a ray may go; 99 % of the facade reflections need fewer than 50
 const TRIANGLES = { low: 50e3, medium: 90e3, high: 150e3, ultra: 220e3 }, ROOM = { low: 30e3, medium: 45e3, high: 70e3, ultra: 90e3 }; // static world, furniture of one floor
-const NEAR = { low: [0, 0], medium: [4, 12e3], high: [7, 45e3], ultra: [9, 70e3] }; // around the camera things come from the middle level of their model and not from the coarsest: how far (m), triangles for that
+const NEAR = { low: [0, 0], medium: [6, 24e3], high: [7, 45e3], ultra: [9, 70e3] }; // around the camera things come from the middle level of their model and not from the coarsest: how far (m), triangles for that
 const ROWS = { low: 128, medium: 208, high: 320, ultra: 448 }; // of 1024 cells (64 kB): room for the old and the new version of what is being replaced; grows if need be
 const GROUND = /^(ground\/|site\/(ground|roads|sidewalks|median|yards|soil|curbs|markings|details|floor|steps|beds|lawn|paving)\b)/; // seen from above instead of traced, see ground.js
 const SHELL = /^[^/]+\/(?!.*(exterior|facade|proxy|fitout))/, WALLS = /\/fitout/, STUDS = .05; // loose pieces of a floor shell below 5 cm are left out
@@ -60,7 +60,7 @@ export async function create(ctx) {
   /** arrays of a geometry made by mergeParts; anything else is converted first */
   function partOf(g, material) {
     if (!g.attributes.aMat) g = mergeParts([{ geometry: g, material: M.matIndex(material?.name || 'default', material) }], { color: true });
-    const a = g.attributes; return { position: a.position.array, index: g.index?.array, ids: a.aMat.data.array, uv: a.uv?.array, color: a.color?.array };
+    const a = g.attributes; return { position: a.position.array, normal: a.normal?.array, index: g.index?.array, ids: a.aMat.data.array, uv: a.uv?.array, color: a.color?.array };
   }
   /** proxies come without the "inside the building" bit of the drawn meshes (markInside in materials.js). Returns the share of vertices inside */
   const marked = new WeakMap(); function markInside(g, level) {
@@ -212,7 +212,7 @@ export async function create(ctx) {
     t.handle = { set(x, y, z, yaw = 0, scale = 1) { const a = t.at; a[0] = x; a[1] = y; a[2] = z; a[3] = yaw; a[4] = scale; t.follow = null; }, show(on) { t.on = !!on; }, paint(v) { t.words.set(paintWords(v)); if (t.item >= 0) { eng.S.set_words(t.item, t.words); dirty = true; } }, remove() { take(t); byObject.delete(what); } }; if (o3) byObject.set(what, t); return t.handle;
   }
   async function assetOf(id) { const h = ctx.instancer?.add({ asset: id, items: [[0, 0, 0]], visible: false, cast: false }); if (!h) return null; await h.ready; const a = [...h.parts.keys()][0]; const low = a?.low; h.remove(); return low ? a : null; }
-  function gather(o) { o.updateWorldMatrix(true, true); const inv = _m.copy(o.matrixWorld).invert().clone(), list = []; o.traverse(m => { if (m.isMesh && m.geometry) list.push(m); }); const proxies = list.filter(m => m.userData.rt === 'proxy'); return (proxies.length ? proxies : list).map(m => { const p = partOf(m.geometry, m.material), k = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld).elements, P = p.position, q = new Float32Array(P.length); for (let i = 0; i < P.length; i += 3) for (let c = 0; c < 3; c++) q[i + c] = k[c] * P[i] + k[4 + c] * P[i + 1] + k[8 + c] * P[i + 2] + k[12 + c]; return { ...p, position: q }; }); }
+  function gather(o) { o.updateWorldMatrix(true, true); const inv = _m.copy(o.matrixWorld).invert().clone(), list = []; o.traverse(m => { if (m.isMesh && m.geometry) list.push(m); }); const proxies = list.filter(m => m.userData.rt === 'proxy'); return (proxies.length ? proxies : list).map(m => { const p = partOf(m.geometry, m.material), k = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld).elements, P = p.position, q = new Float32Array(P.length); for (let i = 0; i < P.length; i += 3) for (let c = 0; c < 3; c++) q[i + c] = k[c] * P[i] + k[4 + c] * P[i + 1] + k[8 + c] * P[i + 2] + k[12 + c]; return { ...p, normal: undefined, position: q }; }); }
   function boxes(list) { return list.map(([x, y, z, w, h, d, material, yaw = 0]) => { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); g.rotateY(yaw * Math.PI / 180).translate(x, y, z); return partOf(g, { name: material }); }); }
   const handleOf = what => (what?.set ? what : byObject.get(what)?.handle);
   /** setTransform(what, Matrix4) or (what, x, y, z, yaw°, scale): only turned about the vertical */

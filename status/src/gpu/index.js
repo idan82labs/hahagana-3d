@@ -1,7 +1,7 @@
 // ctx.gpu: when the camera rests, the graphics card traces the picture path by path (WebGPU, in threads of its own) and it fades in over the real-time picture; then it goes on refining.
 // Any movement: back to real time at once. Exposure, white balance, glare and display transform stay those of the pipeline (pipeline.source).
 //   state     none (not possible or not wanted) | waiting (starts when the camera rests) | loading | ready | tracing | shown | failed        reason: why not, for the statistics panel        info: graphics card
-//   progress  { spp, target }        stats: { scene, memory, times, change }        enabled = false switches it off
+//   progress  { spp, target, share: part of the picture in the making }        stats: { scene, memory, times, change }        enabled = false switches it off
 //   benchmark()  -> Promise<object>: rays per second, time per pass, time to the first pictures at this view; for the test button
 // Order: the scene is packed in small slices while the camera rests (rt/photo_scene.js) -> builder.js makes hierarchies and tables -> worker.js uploads and traces -> stage.js puts the tiles into an HDR picture.
 import { G } from '../render/globals.js';
@@ -28,7 +28,7 @@ export async function create(ctx) {
   /** limits: 4 mm, 1/50 degree */
   const moved = (a, b) => Math.hypot(a.world[12] - b.world[12], a.world[13] - b.world[13], a.world[14] - b.world[14]) > .004 || [0, 1, 2, 4, 5, 6, 8, 9, 10].some(i => Math.abs(a.world[i] - b.world[i]) > 3.5e-4) || [0, 5, 8, 9].some(i => Math.abs(a.proj[i] - b.proj[i]) > 1e-3);
   const models = () => { let n = 0; for (const a of ctx.instancer?.assets?.values() || []) if (a.state === 'ready') n++; return n; }, shape = () => JSON.stringify([...SHAPE.map(k => store.get(k)), models()]);
-  const lampsOf = () => { const d = G.uOfficeTex.value.image.data, t = ctx.materials.uniforms.uOffData.value.image; return { lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], dim: dimmers(d), tint: tints({ data: t.data, wide: t.width * 4 }, d.length / 4) }; };
+  const lampsOf = () => { const d = G.uOfficeTex.value.image.data, t = ctx.materials?.uniforms?.uOffData?.value?.image; return { lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], dim: dimmers(d), tint: t ? tints({ data: t.data, wide: t.width * 4 }, d.length / 4) : [] }; };
   const light = () => [...G.uSunDir.value.toArray(), ...G.uSunE.value.toArray(), ...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()].map(x => x.toPrecision(3)).join() + G.uOfficeTex.value.image.data.filter((_, i) => (i & 3) === 1).join('');
   const calm = () => performance.now() - rested > REST && frames > 3;
   /** the scene is made for one place: its detail follows the distance */
@@ -83,7 +83,7 @@ export async function create(ctx) {
   }
   function heard(m) {
     if (m.op === 'lost') fail(new Error('graphics card lost: ' + (m.reason || ''))); else if (m.op === 'slow') fail(new Error(`too slow here: ${m.ms.toFixed(0)} ms per pass`)); else if (m.op === 'trouble') console.warn('path tracer:', m.reason);
-    else if (!job || m.key !== job.key) return; else if (m.op === 'state') Object.assign(self.stats, { gpu: m }); else if (m.op === 'tile') { stage.tile(m); if (m.i === m.of - 1) { job.fresh = true; job.spp = m.spp; if (m.last) self.progress.target = m.spp; } }
+    else if (!job || m.key !== job.key) return; else if (m.op === 'state') { self.stats.gpu = m; if (m.share !== undefined) self.progress.share = m.share; } else if (m.op === 'tile') { stage.tile(m); if (m.i === m.of - 1) { job.fresh = true; job.spp = m.spp; if (m.last) self.progress.target = m.spp; } }
   }
 
   Object.assign(self, {

@@ -54,11 +54,11 @@ def counter():
         # on the worktop: espresso machine, grinders, jugs
         o += at(espresso(L, lean=L > 0), -1.02, -.135, ZW, 180) + (at(grinder(min(2, L * 2)), -1.56, -.10, ZW, 180) + at(grinder(.5 if L == 0 else 1 + L), -1.76, -.10, ZW, 180) if L < 2 else [block(-1.84, -1.48, -.10, .17, ZW, .46, "#1f1c1a")])
         P = min(2, L * 2)                                                     # LOD of the small things
-        if L < 2: o += at(pitcher(P), -.52, -.22, ZW, 200) + at(cups(P, 3, .036, .05, "ct"), -.30, -.08, ZW) + at(cups(P, 2, .036, .05, "cu"), -.20, -.16, ZW)
+        if L < 2: o += at(pitcher(P), -.52, -.22, ZW, 200) + at(cups(P, 3, .036, .05, "ct"), -.30, -.08, ZW) + at(cups(1 + L, 2, .036, .05, "cu"), -.20, -.16, ZW)
         # on the ledge: till, card reader, cake, croissants, take-away cups
         o += at(pos(L), .80, .22, ZL) + at(card_reader(L), .52, .30, ZL, 8) + (at(cake(L), -.02, .23, ZL, 8) + at(dome(L), -.40, .235, ZL) if L < 2 else at([lathe([(.142, .0), (.115, .085), (.115, .165), (0, .165)], 7, "lobby_prop_matte").tint("#e9dfcc")], -.02, .23, ZL) + at([lathe([(.165, 0), (.160, .020), (.075, .072), (0, .095)], 6, "lobby_prop_matte").tint("#c39b68")], -.40, .235, ZL))
         if L < 2:
-            for i, (x, y, r, h) in enumerate(((-.055, -.03, 20, 0), (.05, .035, 75, 0), (.040, -.060, -30, 0), (-.040, .052, 140, 0), (.0, .0, 50, .048))): o += at(croissant(P if i in (3, 4) else .5 if L == 0 else 1 + L, ("k", i), .125), -.40 + x, .235 + y, ZL + .02 + h, r)
+            for i, (x, y, r, h) in enumerate(((-.055, -.03, 20, 0), (.05, .035, 75, 0), (.040, -.060, -30, 0), (-.040, .052, 140, 0), (.0, .0, 50, .048))): o += at(croissant((0 if i in (1, 3, 4) else .5) if L == 0 else 1, ("k", i), .125), -.40 + x, .235 + y, ZL + .02 + h, r)
             o += at(tag(L), -.170, .345, ZL, -3) + at(tag(L, "card_choc"), .15, .345, ZL, 4)
         for i, (x, y, k) in enumerate(((-1.62, .25, 9), (-1.72, .20, 6), (-1.83, .26, 10))): o += at(paper_cups(P, k), x, y, ZL) if L < 2 or i == 2 else []
         # low part: menu card, tulips in a vase

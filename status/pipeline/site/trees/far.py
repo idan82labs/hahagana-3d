@@ -11,6 +11,15 @@ from twigkit import bleed
 BARKS = {"bark_brown": (.205, .150, .105), "bark_grey": (.262, .235, .188), "bark_palm": (.285, .235, .172), "bark_eucalyptus": (.47, .415, .335), "bark_olive": (.212, .169, .130), "bark_pine": (.198, .113, .064), "bark_cypress": (.217, .160, .108), "palm_petiole": (.223, .202, .061), "wood_stake": (.376, .254, .125), "rubber_black": (.01, .01, .01)}
 AZ = (0., 60., 120.)
 MESH = CACHE / "farmesh"; MESH.mkdir(exist_ok=True)
+# pictures that cross each other fill the gaps of an open crown: share of their cover that keeps the distance tree as open as LOD0 (measured on the finished trees, the tree 50 pixels high)
+OPEN = {"date_palm_a": .84, "date_palm_b": .79, "canary_palm_a": .87, "queen_palm_a": .81, "washingtonia_a": .91, "pine_aleppo_a": .80, "jacaranda_a": .905, "blossom_pink_a": .91, "street_young_a": .91, "eucalyptus_a": .906, "eucalyptus_b": .88}
+
+
+def thinner(a, share):
+    """cover with less weight on the texels that are only partly leaf; what is opaque stays opaque"""
+    lo, hi = 1., 5.
+    for _ in range(16): p = (lo + hi) / 2; lo, hi = (p, hi) if (a ** p).mean() > share * a.mean() else (lo, p)
+    return a ** p
 
 
 def scene(n):
@@ -62,7 +71,9 @@ def make(n, area=33000):
         top = Z is UP; lv = [None] if not top else ([cc[2] + .15 * cr[2]] if cr[2] < cr[0] * .5 else [cc[2] - .25 * cr[2], cc[2] + .42 * cr[2]]); y, xl, xr = CE.outline(name, 2 if not top else 1); w = c["win"]; Q = np.stack([np.stack([xl, y], 1), np.stack([xr, y], 1)], 1).reshape(-1, 2); F = [t for j in range(len(y) - 1) for b in [2 * j] for t in ((b, b + 1, b + 3), (b, b + 3, b + 2))]; U = np.stack([(Q[:, 0] - w[0]) / (w[2] - w[0]), (Q[:, 1] - w[1]) / (w[3] - w[1])], 1)
         for k, z in enumerate(lv): P = X * Q[:, :1] + Y * Q[:, 1:] + (0 if z is None else UP * z); f = 1 if not top else (.60 if k else .84); P = P if f == 1 else cc * (1, 1, 0) + (P - cc * (1, 1, 0)) * (f, f, 1); N = corner(P, X, Y, Z, cc, cr, top); M.add(P, N, U, (1, 1, 1, 1), np.column_stack([np.clip(P[:, 2] / H, 0, 1) ** 1.6 * .5, np.full(len(P), .3)]), F, CE[name]["id"])
         h_, w_ = c["a"].shape; Nv = corner(X * Q[:, :1] + Y * Q[:, 1:] + (UP * lv[0] if top else 0), X, Y, Z, cc, cr, top); nv = np.stack([Nv @ X, Nv @ Y, Nv @ Z], 1); I, B, _ = zraster(w_, h_, np.column_stack([U[:, 0] * w_, (1 - U[:, 1]) * h_, np.zeros(len(U))]), np.array(F)); g = np.array(F)[np.maximum(I, 0)]; v = nv[g[..., 0]] * (1 - B.sum(-1))[..., None] + nv[g[..., 1]] * B[..., :1] + nv[g[..., 2]] * B[..., 1:]; v = np.where((I >= 0)[..., None], unit(v), (0, 0, 1)); t = c["n"]; s = v[..., 2] / np.maximum(t[..., 2], .15); d = np.stack([s * t[..., 0] - v[..., 0], s * t[..., 1] - v[..., 1]], -1) / .9; d = d * np.minimum(1, 2.4 / np.maximum(np.linalg.norm(d, axis=-1), 1e-6))[..., None]; nm = unit(np.dstack([d, np.ones(d.shape[:2])]))
-        z = dict(np.load(FAR / f"{name}.npz")); z["n"] = (nm * 127.5 + 128).clip(0, 255).astype(np.uint8); np.savez(FAR / f"{name}.npz", **z)
+        z = dict(np.load(FAR / f"{name}.npz")); z["n"] = (nm * 127.5 + 128).clip(0, 255).astype(np.uint8)
+        if n in OPEN: z["a"] = q8(thinner(z["a"] / 255., OPEN[n]))
+        np.savez(FAR / f"{name}.npz", **z)
     return M
 
 

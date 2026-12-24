@@ -5833,7 +5833,7 @@
   "set": null,
   "atlas": "atlas_trees",
   "tile": 1,
-  "color": "#adadce",
+  "color": "#a6a6c8",
   "rough": 0.6,
   "roughTex": 1,
   "metal": 0,
@@ -5851,9 +5851,9 @@
   "translucency": 0.36,
   "slot": null,
   "avg": [
-   0.0951,
-   0.1479,
-   0.0388
+   0.086,
+   0.1338,
+   0.0363
   ]
  },
  "leather_black": {
@@ -5964,7 +5964,7 @@
   "coatRough": 0.05,
   "sheen": 0,
   "emit": {
-   "color": "#fff4e2",
+   "color": "#ffe2bd",
    "knits": 0.38,
    "channel": "facade"
   },
@@ -6078,7 +6078,7 @@
   "metal": 0,
   "spec": 0.5,
   "emit": {
-   "color": "#fff4e2",
+   "color": "#ffe2bd",
    "knits": 0.75,
    "channel": "facade"
   }
@@ -6365,6 +6365,7 @@
    "two_sided"
   ],
   "slot": null,
+  "alphaTest": 0.18,
   "macro": 0,
   "macroRough": 0,
   "detail": false,

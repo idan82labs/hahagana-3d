@@ -23,13 +23,14 @@ def plate(k, c, yaw=0.0, tilt=0.0, w=.520, h=.112):
 # ------------------------------------------------------------------ wheels
 def tyre(k, R, w, rr, drop, seg, groove=True, m="veh_tyre"):
     """standing tyre about the x axis, axle at the origin, flat where it touches the ground at z = -(R - drop)"""
-    h = R - rr; half = [(rr - .006, .395), (rr + .012, .455), (rr + .42 * h, .5), (R - .20 * h, .478), (R - .025 * h, .41)] if k.L == 0 else [(rr - .004, .44), (rr + .5 * h, .5), (R - .05 * h, .43)]
-    mid = [(R, .165), (R - .008, .15), (R - .008, .11), (R, .095)] if groove and k.L == 0 else [(R, .30)] if k.L == 0 else []
-    inn = [half[0], half[3], (R, .10)] if k.L == 0 else half; p = [(r, -x * w) for r, x in (inn if k.L == 0 else inn + mid)] + [(r, x * w) for r, x in (half + mid)[::-1]]; a = np.arange(seg) * tau / seg - pi / 2; P = np.array(p); V = np.stack([np.repeat(P[:, 1], seg), np.outer(P[:, 0], np.cos(a)).reshape(-1), np.outer(P[:, 0], np.sin(a)).reshape(-1)], 1)
-    g = -(R - drop); low = V[:, 2]; b = np.clip((-low - (rr + .02)) / (R - rr), 0, 1) * np.exp(-(V[:, 1] / (R * .33)) ** 2); V[:, 0] *= 1 + b * (.055 if drop > .004 else 0); V[:, 2] = np.maximum(V[:, 2], g); F = []; n = len(p)
-    for i in range(n - 1):
-        for j in range(seg): q = (j + 1) % seg; F.append((i * seg + j, i * seg + q, (i + 1) * seg + q, (i + 1) * seg + j))
-    A, B, C = V[F[0][0]], V[F[0][1]], V[F[0][2]]; F = F if np.cross(B - A, C - A)[0] < 0 else [f[::-1] for f in F]; k.tris(m, V, F, 38)
+    h = R - rr
+    def ring(p, seg):
+        a = np.arange(seg) * tau / seg - pi / 2; P = np.array(p); V = np.stack([np.repeat(P[:, 1], seg) * w, np.outer(P[:, 0], np.cos(a)).reshape(-1), np.outer(P[:, 0], np.sin(a)).reshape(-1)], 1)
+        g = -(R - drop); b = np.clip((-V[:, 2] - (rr + .02)) / (R - rr), 0, 1) * np.exp(-(V[:, 1] / (R * .33)) ** 2); V[:, 0] *= 1 + b * (.055 if drop > .004 else 0); V[:, 2] = np.maximum(V[:, 2], g); F = [(i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j) for i in range(len(p) - 1) for j in range(seg)]
+        A, B, C = V[F[0][0]], V[F[0][1]], V[F[0][2]]; k.tris(m, V, F if np.cross(B - A, C - A)[0] < 0 else [f[::-1] for f in F], 38)
+    if k.L: half = [(rr - .004, .44), (rr + .5 * h, .5), (R - .05 * h, .43)]; ring([(r, -x) for r, x in half] + [(r, x) for r, x in half[::-1]], seg); return
+    ring([(R, .30), (R - .022 * h, .415), (R - .20 * h, .478), (rr + .42 * h, .5), (rr + .012, .452), (rr - .006, .395)], seg)                                        # outer side
+    ring([(rr - .006, -.395), (rr + .42 * h, -.5), (R - .20 * h, -.478), (R - .002, -.40), *([(R - .002, .10), (R - .010, .115), (R - .010, .15), (R - .002, .165)] if groove else []), (R - .001, .32)], seg // 2)      # tread and inner side
 
 
 def spokes(k, style, rr, w, face, m="veh_alloy", dark="veh_alloy_dark"):
@@ -49,7 +50,7 @@ def spokes(k, style, rr, w, face, m="veh_alloy", dark="veh_alloy_dark"):
 
 def wheel(k, name, x, y, R, w, rim, style="five_twin", drop=.007, seg=None, disc=.155, m="veh_alloy", dual=False, tyre_m="veh_tyre", z=None):
     """wheel on the right (x > 0) or left side: node wheel_<name> turns with the axle, node tyre_<name> stays (it is flattened at the ground)"""
-    sg = 1 if x > 0 else -1; at = (x, y, R - drop if z is None else z); rr = rim; seg = seg or k.q(30, 16, 7)
+    sg = 1 if x > 0 else -1; at = (x, y, R - drop if z is None else z); rr = rim; seg = seg or k.q(56, 20, 7)
     with k.into(f"tyre_{name}", at), k.at(at, sc=(sg if k.L < 2 else 1, 1, 1)):
         if k.L < 2: tyre(k, R, w, rr, drop, seg)
         else: a = np.arange(seg) * tau / seg + pi / seg; c = np.stack([np.cos(a), np.sin(a)], 1) * R / cos(pi / seg) * .985; c[:, 1] = np.maximum(c[:, 1], -(R - drop)); L = [np.c_[np.full(seg, q * w / 2 * sg), c] for q in (-1, 1)]; k.loft(L, tyre_m, True, (True, False), 30); i = c * (rr / R); V = np.r_[np.c_[np.full(seg, w / 2 * sg), c], np.c_[np.full(seg, w / 2 * sg - .004 * sg), i]]; F = [(j, (j + 1) % seg, seg + (j + 1) % seg, seg + j) for j in range(seg)]; k.tris(tyre_m, V, F if sg > 0 else [f[::-1] for f in F], 20)
@@ -58,9 +59,9 @@ def wheel(k, name, x, y, R, w, rim, style="five_twin", drop=.007, seg=None, disc
         if k.L > 1: c = circle(rr, seg, a0=pi / seg) * .985; k.tris(m, np.c_[np.full(seg, w / 2 - .004), c], [tuple(range(seg))], tint=(.55, .55, .56)); return
         if k.L == 1:
             k.lathe([(rr + .008, w * .45), (rr - .012, w * .43), (rr - .02, w * .2)], m, seg, 30, axis="x"); k.lathe([(0, w * .10), (rr - .02, w * .10)][::-1], "car_trim", seg, axis="x"); spokes(k, style, rr, w, face); k.lathe([(.062, face - .02), (.05, face), (0, face + .003)], m, 8, 40, axis="x"); return
-        s2 = 30; k.lathe([(rr + .010, w * .425), (rr + .008, w * .462), (rr - .006, w * .455), (rr - .018, w * .39), (rr - .032, w * .05), (rr - .030, -w * .40)], m, s2, 35, axis="x"); spokes(k, style, rr, w, face, m)
+        k.lathe([(rr + .010, w * .425), (rr + .008, w * .462), (rr - .006, w * .455), (rr - .018, w * .39)], m, seg, 35, axis="x"); k.lathe([(rr - .018, w * .39), (rr - .032, w * .05), (rr - .030, -w * .40)], m, seg // 2, 35, axis="x"); spokes(k, style, rr, w, face, m)
         k.lathe([(0, -w * .28), (rr - .03, -w * .28)][::-1], "car_trim", 14, axis="x")                       # back of the well
-        if disc: k.lathe([(disc, -.02), (disc, .004), (.07, .004)], "veh_disc", 20, 30, axis="x"); a = np.radians(np.linspace(20, 95, 4)); L = [[(x0, r * sin(q), r * cos(q)) for x0, r in ((-.045, disc - .055), (.034, disc - .055), (.040, disc - .02), (.030, disc + .018), (-.045, disc + .018))] for q in a]; k.loft(L, "veh_caliper", angle=30)
+        if disc: k.lathe([(disc, -.02), (disc, .004), (.07, .004)], "veh_disc", 32, 30, axis="x"); a = np.radians(np.linspace(20, 95, 4)); L = [[(x0, r * sin(q), r * cos(q)) for x0, r in ((-.045, disc - .055), (.034, disc - .055), (.040, disc - .02), (.030, disc + .018), (-.045, disc + .018))] for q in a]; k.loft(L, "veh_caliper", angle=30)
         k.lathe([(.079, face - .045), (.076, face - .014), (.036, face - .005), (.030, face + .004)], m, 14, 35, axis="x"); k.lathe([(.031, face + .0035), (.026, face + .0065), (0, face + .0070)], "veh_gloss_black", 12, 35, axis="x")
         for i in range(5): a = tau * i / 5 + pi / 2 + pi / 5; k.lathe([(.0095, face - .012), (.0095, face - .002), (0, face - .002)], "veh_disc", 6, 30, c=(0, .052 * cos(a), .052 * sin(a)), axis="x")
 
@@ -89,14 +90,14 @@ def steering(k, c, r=.185, tilt=24, m="car_trim"):
 def mirror(k, c, size=(.215, .115, .145), m="car_paint", yaw=12, foot=None, amber=True):
     """door mirror of the right side: c = middle of the housing; foot = point on the door"""
     w, d, h = size; rc = h * .42 if h < w else w * .22; L = []
-    for f, s in ((0, .97), (.12, 1.0), (.45, .93), (.75, .74), (.93, .42), (1, .12)) if k.L == 0 else ((0, 1), (.5, .9), (1, .35)) if k.L == 1 else ((0, 1), (1, .45)): r = rrect(w * s, h * s, rc * s, k.q(4, 2, 1), (-(1 - s) * w * .18, 0)); L.append(np.c_[r[:, 0], np.full(len(r), -d * .45 + d * f), r[:, 1]])
+    for f, s in ((0, .97), (.12, 1.0), (.32, .97), (.52, .90), (.70, .785), (.84, .63), (.94, .43), (1, .14)) if k.L == 0 else ((0, 1), (.5, .9), (1, .35)) if k.L == 1 else ((0, 1), (1, .45)): r = rrect(w * s, h * s, rc * s, k.q(8, 2, 1), (-(1 - s) * w * .18, 0)); L.append(np.c_[r[:, 0], np.full(len(r), -d * .45 + d * f), r[:, 1]])
     if foot is not None and k.L < 2: a = np.asarray(foot, float); b = np.asarray(c, float) + (-w * .25, 0, -h * .32); k.sweep([a, lerp(a, b, .6) + (0, 0, -.004), b], rrect(.055, .026, .010, k.q(2, 0)), "veh_gloss_black", scale=[1.25, 1, .95])
     with k.at(c, rz=-yaw):
-        k.loft(L, m, angle=50, caps=(False, True)); o = rrect(w * .97, h * .97, rc * .98, k.q(4, 2, 1)); y = -d * .45; p = Polygon(o)
+        k.loft(L, m, angle=50, caps=(False, True)); o = rrect(w * .97, h * .97, rc * .98, k.q(8, 2, 1)); y = -d * .45; p = Polygon(o)
         if k.L > 1: k.tris("veh_gloss_black", np.c_[o[:, 0], np.full(len(o), y), o[:, 1]], [tuple(range(len(o)))[::1]]); return
-        with k.at((0, y, 0), rx=90): k.flat(p.difference(p.buffer(-.008)), .0, "car_trim"); k.flat(p.buffer(-.008), -.004, "mirror_silver"); k.solid(p.difference(p.buffer(-.007)), -.012, .0, "car_trim")
+        with k.at((0, y, 0), rx=90): i = p.buffer(-.0075).simplify(.0004); k.flat(p.difference(i), .0, "car_trim"); k.flat(i, -.004, "mirror_silver"); e = np.array(i.exterior.coords)[::-1]; k.grid(np.stack([np.c_[e, np.zeros(len(e))], np.c_[e, np.full(len(e), -.004)]]), "car_trim", angle=60)
         if amber and k.L == 0:                                      # repeater: a narrow strip that follows the housing towards the outside
-            f = np.array([.45, .75, .93, 1.0]); a = np.array([.93, .74, .42, .12]); o = np.array([(-w * .22, d * .55), *zip((w * a / 2 - (1 - a) * w * .18)[::-1], (d * (f - .45))[::-1])]); k.sweep(np.c_[o, np.full(len(o), -.014)], [(-.0045, -.004), (.0045, -.004), (.0035, .0022), (-.0035, .0022)], "veh_amber", up=(0, 0, 1))
+            f = np.array([.52, .70, .84, .94]); a = np.array([.90, .785, .63, .43]); o = np.array([(-w * .22, d * .55), *zip((w * a / 2 - (1 - a) * w * .18)[::-1], (d * (f - .45))[::-1])]); k.sweep(np.c_[o, np.full(len(o), -.014)], [(-.0045, -.004), (.0045, -.004), (.0035, .0022), (-.0035, .0022)], "veh_amber", up=(0, 0, 1))
 
 
 def handle(k, P, N, up=(0, 0, 1), l=.205, m="car_paint", keyless=True):
@@ -117,12 +118,19 @@ def wiper(k, a, b, pivot, N, blade=.60, m="car_trim"):
     if k.L == 0: k.cyl(p - N * .01, p + N * .022, .017, m, 10, r2=.012, ch=.003)
 
 
-def bulb(k, c, d, r, m, housing="veh_chrome_soft", depth=.035, seg=None, lens=True):
-    """lamp unit: bowl round a point, looking along d; bright core of material m"""
-    seg = seg or k.q(14, 8); d = unit(d); T, R, U = frames([np.zeros(3), d], (.1, .05, .99)); M = np.eye(4); M[:3, 0], M[:3, 1], M[:3, 2], M[:3, 3] = R[0], np.cross(d, R[0]), d, c; k.M.append(k.M[-1] @ M)
+def projector(k, c, d, r, m="headlight", deep=.034, square=2.0, ring="chrome", seg=None):
+    """lamp module that looks along d, c = middle of its front edge: barrel, polished ring, black funnel, lens (shines in the material m, black glass while it is off) and a clear dome before it.
+    square = 2 round, 4 to 6 a square lens with round corners"""
+    d = unit(d); T, R, U = frames([np.zeros(3), d], (0, 0, 1)); M = np.eye(4); M[:3, 0], M[:3, 1], M[:3, 2], M[:3, 3] = R[0], np.cross(d, R[0]), d, c; k.M.append(k.M[-1] @ M)
+    def turn(prof, m, tint=None, angle=50, seg=seg or k.q(28, 10)):
+        a = np.arange(seg) * tau / seg + pi / seg; C, S = np.cos(a), np.sin(a); f = (np.abs(C) ** square + np.abs(S) ** square) ** (-1 / square); C, S = C * f, S * f; V = np.concatenate([np.stack([r * q * C, r * q * S, np.full(seg, z)], 1) for q, z in prof]); k.tris(m, V, [(b * seg + i, b * seg + (i + 1) % seg, (b + 1) * seg + (i + 1) % seg, (b + 1) * seg + i) for b in range(len(prof) - 1) for i in range(seg)], angle, tint)
     try:
-        if k.L == 0: k.lathe([(r * .50, -depth), (r * .82, -depth * .55), (r, 0), (r * 1.05, .002), (r * 1.08, -.004)][::-1], housing, seg, 60)
-        k.lathe([(r * (.52 if k.L == 0 else 1), -depth * (.98 if k.L == 0 else .2)), (r * .46, -depth * .62), (r * .28, -depth * .40), (0, -depth * .33)] if k.L == 0 else [(r, 0), (0, .004)], m, seg, 60)
+        with k.ao(.55): turn([(1.10, -deep - .02), (1.10, -.003)], "car_trim")
+        with k.ao(.9): turn([(1.10, -.004), (1.07, .0014), (.98, .0014), (.94, -.004)], ring)
+        with k.ao(.34): turn([(.94, -.004), (.86, -.016), (.78, -deep * .80)], "veh_gloss_black")
+        L = [(.80, -deep * .82), (.74, -deep * .52), (.58, -deep * .27), (.34, -deep * .12), (0, -deep * .06)]
+        with k.ao(.75): turn(L, m, (.035, .037, .042), 80, 18)          # the glow of a lamp ignores the tint
+        with k.ao(1): turn([(q * 1.0, z + .0016) for q, z in L], "veh_lens", None, 80, 18)
     finally: k.M.pop()
 
 

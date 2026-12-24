@@ -1,4 +1,4 @@
-// Coarser copies of meshes for the reflection scene. part = { position, index, ids, uv, color } as in worker.js; plain arrays, runs anywhere.
+// Coarser copies of meshes for the reflection scene. part = { position, normal, index, ids, uv, color } as in worker.js; plain arrays, runs anywhere.
 const seq = n => Uint32Array.from({ length: n }, (_, i) => i), indexOf = p => p.index || seq(p.position.length / 3), scramble = i => { i = Math.imul(i ^ i >>> 15, 0x2c1b3c6d); i = Math.imul(i ^ i >>> 12, 0x297a2d39); return (i ^ i >>> 15) >>> 0; };
 export const triangles = p => (p.index ? p.index.length : p.position.length / 3) / 3;
 
@@ -17,7 +17,7 @@ function pick(p, list, scale = 1, within = null) {
   for (const q of list) for (const t of q.t) for (let c = 0; c < 3; c++) { const v = I[t * 3 + c]; let j = at.get(v); if (j === undefined) { at.set(v, j = src.length); src.push(v); const at3 = k => [0, 1, 2].map(a => { const m = (q.lo[a] + q.hi[a]) / 2; return m + (p.position[v * 3 + a] - m) * k; }); let k = scale, x = at3(k); if (within) while (k > 1 && !within(x)) x = at3(k = Math.max(1, k - .1)); pos.push(...x); } idx[k++] = j; }
   return gather(p, src, new Float32Array(pos), idx);
 }
-function gather(p, src, position, index) { const take = (A, s) => { if (!A) return undefined; const B = new A.constructor(src.length * s); src.forEach((v, i) => { for (let c = 0; c < s; c++) B[i * s + c] = A[v * s + c]; }); return B; }; return { ...p, position, index, ids: take(p.ids, 2), uv: take(p.uv, 2), color: take(p.color, 4) }; }
+function gather(p, src, position, index) { const take = (A, s) => { if (!A) return undefined; const B = new A.constructor(src.length * s); src.forEach((v, i) => { for (let c = 0; c < s; c++) B[i * s + c] = A[v * s + c]; }); return B; }; return { ...p, position, normal: take(p.normal, 4), index, ids: take(p.ids, 2), uv: take(p.uv, 2), color: take(p.color, 4) }; }
 
 /** is a point inside of the crown? How far it reaches from its axis in 16 directions at 12 heights: a crown is a cloud with cuts, not a box, and its outline is all that a mirror shows of a tree far away */
 function crown(p) {
@@ -42,7 +42,7 @@ export function cluster(p, target) {
   let a = size / 2048, b = size, best = b; for (let k = 0; k < 9; k++) { const m = Math.sqrt(a * b); if (run(m) > target) a = m; else best = b = m; } if (!run(best)) { run(best = a); }
   const mean = new Map(); for (let v = 0; v < nv; v++) { let q = mean.get(cell[v]); if (!q) mean.set(cell[v], q = [0, 0, 0, 0]); for (let k = 0; k < 3; k++) q[k] += P[v * 3 + k]; q[3]++; }
   const at = new Map(), src = [], pos = [], idx = []; for (let i = 0; i < I.length; i += 3) if (whole(i)) for (let c = 0; c < 3; c++) { const v = I[i + c], key = `${cell[v]}|${p.ids ? p.ids[v * 2] : 0}`; let j = at.get(key); if (j === undefined) { at.set(key, j = src.length); src.push(v); const q = mean.get(cell[v]); pos.push(q[0] / q[3], q[1] / q[3], q[2] / q[3]); } idx.push(j); }
-  return gather(p, src, new Float32Array(pos), new Uint32Array(idx));
+  return gather({ ...p, normal: undefined }, src, new Float32Array(pos), new Uint32Array(idx));
 }
 
 /** all parts of a thing with about `target` triangles together; leaf(part) tells which are foliage, glows(part) which are lamps: a lens stays a lens, it is what one sees of the thing in a mirror */

@@ -171,7 +171,8 @@ vec3 rtGroundLit(vec2 q, vec2 a, vec2 b) {
 }
 /** the ground as a height field: shortens t and returns true if the ray meets it first */
 bool rtGroundHit(vec3 ro, vec3 rd, inout float t) {
-  if (uRtGroundPar.w < .5) return false;
+  if (uRtGroundPar.w < .5) { // the picture is still being made: a plain at the level of the street, as far as the picture will reach. Without it a ray that goes down finds the horizon of the sky, at dusk an orange sea
+    float s = (-.9 - ro.y) / min(rd.y, -1e-4); vec2 q = abs(ro.xz + rd.xz * s - vec2(38., -14.)); if (rd.y > -1e-4 || ro.y < -.9 || s > t || max(q.x, q.y) > 180.) return false; t = s; return true; }
   float lo = uRtGroundPar.x - .1, hi = uRtGroundPar.y + .1; vec2 y = (vec2(hi, lo) - ro.y) / (abs(rd.y) < 1e-5 ? -1e-5 : rd.y); float a = max(min(y.x, y.y), 0.), b = min(max(y.x, y.y), t);
   vec2 inv = 1. / (rd.xz + vec2(equal(rd.xz, vec2(0.))) * 1e-9), l = ((0. - uRtGroundXf.zw) / uRtGroundXf.xy - ro.xz) * inv, h = ((1. - uRtGroundXf.zw) / uRtGroundXf.xy - ro.xz) * inv, n = min(l, h), f = max(l, h);
   a = max(a, max(n.x, n.y)); b = min(b, min(f.x, f.y)); if (a >= b) return false;
@@ -185,17 +186,22 @@ bool rtGroundHit(vec3 ro, vec3 rd, inout float t) {
   return false;
 }
 
+/** a corner of a triangle: tint and occlusion, or, if the last byte is 253 (252: its light is in the list), the normal of the round surface it lies on. See soft() in worker.js */
+vec4 rtCorner(uint k, vec3 g, out vec3 n) {
+  uvec4 b = uvec4(k) >> uvec4(0u, 8u, 16u, 24u) & 255u; n = g; if (b.w >> 1u != 126u) return vec4(b) / 255.; vec2 e = vec2(b.xy) / 127. - 1.; float t = max(abs(e.x) + abs(e.y) - 1., 0.);
+  n = normalize(vec3(e.x - (e.x < 0. ? -t : t), 1. - abs(e.x) - abs(e.y), e.y - (e.y < 0. ? -t : t))); return vec4(1., 1., 1., b.w == 252u ? 254. / 255. : float(b.z) / 255.);
+}
 bool rtTrace(vec3 ro, vec3 rd, float tmax, out RtHit h) {
   h = RtHit(tmax, vec3(0., 1., 0.), vec3(1.), 1., vec2(0.), -1, 0, -1, -1, 0.); rtPane = RT_FAR; rtBack = false; if (uRtPar.x < 1.) return false;
   float t = tmax; bool ground = rtGroundHit(ro, rd, t); uint prim, inst; vec2 wt;
   if (rtWalk(ro, rd, uRtPar.zw, false, t, prim, inst, wt)) {
     uint c = prim >> 1u; uvec4 A, B, C, D; rtRead(c, 0, A, B); rtRead(c, int(uRtPar.y), C, D); bool two = (prim & 1u) != 0u; uint meta = rtNibbles(B);
-    mat3x4 P = mat3x4(vec4(A & 0xfffffu), vec4(B & 0xfffffu), vec4(A >> 20u | (B >> 8u & 0xff000u))); vec3 a = vec4(1., 0., 0., 0.) * P, e = (two ? vec4(0., 0., 1., 0.) : vec4(0., 1., 0., 0.)) * P - a, f = (two ? vec4(0., 0., 0., 1.) : vec4(0., 0., 1., 0.)) * P - a, n = cross(e, f);
-    if (inst != RT_NONE) { uvec4 I, J; rtRead(inst, 0, I, J); vec2 r = uintBitsToFloat(I.xy); n = vec3(r.x * n.x - r.y * n.z, n.y * length(r), r.y * n.x + r.x * n.z); }
-    n = normalize(n); uvec3 k = two ? uvec3(C.x, C.z, C.w) : C.xyz, w = two ? uvec3(D.x, D.z, D.w) : D.xyz; vec3 q = vec3(1. - wt.x - wt.y, wt);
-    vec4 tint = (vec4(uvec4(k.x) >> uvec4(0u, 8u, 16u, 24u) & 255u) * q.x + vec4(uvec4(k.y) >> uvec4(0u, 8u, 16u, 24u) & 255u) * q.y + vec4(uvec4(k.z) >> uvec4(0u, 8u, 16u, 24u) & 255u) * q.z) / 255.;
+    mat3x4 P = mat3x4(vec4(A & 0xfffffu), vec4(B & 0xfffffu), vec4(A >> 20u | (B >> 8u & 0xff000u))); vec3 a = vec4(1., 0., 0., 0.) * P, e = (two ? vec4(0., 0., 1., 0.) : vec4(0., 1., 0., 0.)) * P - a, f = (two ? vec4(0., 0., 0., 1.) : vec4(0., 0., 1., 0.)) * P - a, n = normalize(cross(e, f)), g, n0, n1, n2; uvec3 k = two ? uvec3(C.x, C.z, C.w) : C.xyz, w = two ? uvec3(D.x, D.z, D.w) : D.xyz; vec3 q = vec3(1. - wt.x - wt.y, wt);
+    vec4 tint = rtCorner(k.x, n, n0) * q.x + rtCorner(k.y, n, n1) * q.y + rtCorner(k.z, n, n2) * q.z; g = n; n = n0 * q.x + n1 * q.y + n2 * q.z;
+    if (inst != RT_NONE) { uvec4 I, J; rtRead(inst, 0, I, J); vec2 r = uintBitsToFloat(I.xy); mat3 m = mat3(r.x, 0., r.y, 0., length(r), 0., -r.y, 0., r.x); g = normalize(m * g); n = m * n; } rtBack = dot(g, rd) > 0.; n = normalize(dot(n, rd) > 0. != rtBack && dot(n, g) < 0. ? -n : n); if (rtBack) { n = -n; g = -g; }
+    vec3 r = reflect(rd, n); float s = dot(r, g); if (s < .02) n = normalize(r + g * (.02 - s) - rd); // at the rim of a round thing of few triangles: never away from the ray, and what it mirrors never inside of it
     vec2 uv = vec2(uvec2(w.x, w.x >> 14u) & 16383u) * q.x + vec2(uvec2(w.y, w.y >> 14u) & 16383u) * q.y + vec2(uvec2(w.z, w.z >> 14u) & 16383u) * q.z;
-    rtBack = dot(n, rd) > 0.; h = RtHit(t, rtBack ? -n : n, tint.rgb, tint.a, (meta & 4096u) != 0u ? uv / 8192. - .5 : uv / 64. - 128., int(meta & 511u | meta >> 15u << 9u), int(rtNibbles(D)), int(prim), inst == RT_NONE ? -1 : int(inst), (meta & 8192u) != 0u ? -1. : float(pcg3(uvec3(a + .5 * (two ? e : f))).x >> 8u) / 16777216.);
+    h = RtHit(t, n, tint.rgb, tint.a, (meta & 4096u) != 0u ? uv / 8192. - .5 : uv / 64. - 128., int(meta & 511u | meta >> 15u << 9u), int(rtNibbles(D)), int(prim), inst == RT_NONE ? -1 : int(inst), (meta & 8192u) != 0u ? -1. : float(pcg3(uvec3(a + .5 * (two ? e : f))).x >> 8u) / 16777216.);
     return true;
   }
   if (ground) h.t = t; return ground;
@@ -334,6 +340,7 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
     float w = uPixelAngle * (length(ro - uCamPos) + h.t) + rtSpread * h.t; vec2 d = rd.xz / max(length(rd.xz), 1e-4); L = rtGroundLit(p.xz, vec2(-d.y, d.x) * w, d * (w / max(-rd.y, .02)));
     // from this side: rough ground is darker against the sun and shines at low angles, the more so when it is wet
     float rough = mix(.86, .35, uWet), r = rough * rough, up = max(nl, 0.), sun = up * rtSun(p, n, vec2(1.6, .6)); vec3 F0 = vec3(.04), F = specAlbedo(F0, envBRDF(nv, rough)), H = normalize(V + uSunDir);
+    if (uRtGroundPar.w < .5) L = vec3(.12, .12, .125) * INV_PI * (uSunE * sun + rtOutside(p, n, rtLamps(p)));
     L = L * (1. - F) * mix(1., PI * diffuseRough(nv, up, lv, .7), sun / (sun + luma(skyIrradiance(n)) / max(luma(uSunE), 1e-6) + 1e-6)) + F * .8 * envRadiance(dominantDir(n, reflect(rd, n), rough), rough)
       + uSunE * (sun * dGGX(max(dot(n, H), 0.), r) * vSmith(nv, up, r)) * fresnelSchlick(F0, max(dot(V, H), 0.));
   } else {

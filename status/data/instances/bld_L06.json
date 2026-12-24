@@ -545,8 +545,12 @@
 {"id":"roof_rope_chair","p":[17.531,0.709],"z":-0.015,"rot":261.0,"office":0,"part":"furniture","ref":"balcony"},
 {"id":"side_table_round","p":[18.319,0.596],"z":-0.015,"rot":0.7,"office":0,"part":"furniture","ref":"balcony"},
 {"id":"roof_rope_chair","p":[19.061,0.708],"z":-0.015,"rot":95.9,"office":0,"part":"furniture","ref":"balcony"},
-{"id":"plant_ficus","p":[22.977,0.606],"z":-0.015,"rot":304.0,"office":0,"part":"furniture","ref":"balcony","s":1.019},
-{"id":"plant_trough","p":[32.163,32.388],"z":-0.015,"rot":89.9,"office":0,"part":"furniture","ref":"balcony"},
-{"id":"plant_trough","p":[32.183,36.281],"z":-0.015,"rot":270.2,"office":0,"part":"furniture","ref":"balcony"},
-{"id":"plant_ficus","p":[30.969,37.219],"z":-0.015,"rot":1.7,"office":0,"part":"furniture","ref":"balcony","s":0.95}
+{"id":"balcony_pot","p":[15.837,0.386],"z":-0.015,"rot":0.7,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"balcony_shrub","p":[15.837,0.386],"z":0.785,"rot":14.0,"office":0,"part":"furniture","ref":"balcony","s":0.518},
+{"id":"balcony_pot","p":[23.103,0.488],"z":-0.015,"rot":4.0,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"balcony_shrub","p":[23.103,0.488],"z":0.785,"rot":138.4,"office":0,"part":"furniture","ref":"balcony","s":0.583},
+{"id":"plant_trough","p":[32.151,32.403],"z":-0.015,"rot":89.6,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"plant_trough","p":[32.208,36.286],"z":-0.015,"rot":269.7,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"balcony_pot","p":[30.974,37.207],"z":-0.015,"rot":-0.4,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"balcony_shrub","p":[30.974,37.207],"z":0.785,"rot":6.0,"office":0,"part":"furniture","ref":"balcony","s":0.518}
 ]}

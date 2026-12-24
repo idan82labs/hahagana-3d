@@ -55,10 +55,10 @@ def sheet(jobs, out, cols=2):
 
 
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(); a.add_argument("ids"); a.add_argument("--views", default="fq rq side front"); a.add_argument("--lod", default="0"); a.add_argument("--paint", default="4"); a.add_argument("--time", default="day"); a.add_argument("--mode", default="lit"); a.add_argument("--w", type=int, default=800); a.add_argument("--h", type=int, default=480); a.add_argument("--cols", type=int, default=2); a.add_argument("--ss", type=int, default=2); a.add_argument("--dir", default=str(ROOT / "assets/vehicles")); a.add_argument("--ev", type=float); a.add_argument("--nocull", action="store_true"); a.add_argument("--out", default="sheet.png"); a = a.parse_args(); J = []
+    a = argparse.ArgumentParser(); a.add_argument("ids"); a.add_argument("--views", default="fq rq side front"); a.add_argument("--lod", default="0"); a.add_argument("--paint", default="4"); a.add_argument("--time", default="day"); a.add_argument("--mode", default="lit"); a.add_argument("--w", type=int, default=800); a.add_argument("--h", type=int, default=480); a.add_argument("--cols", type=int, default=2); a.add_argument("--ss", type=int, default=2); a.add_argument("--dir", default=str(ROOT / "assets/vehicles")); a.add_argument("--ev", type=float); a.add_argument("--lights", type=float, help="brightness of the lamps, 0 = parked car"); a.add_argument("--nocull", action="store_true"); a.add_argument("--out", default="sheet.png"); a = a.parse_args(); J = []
     for i in a.ids.split(","):
         for l in a.lod.split(","):
             m = load(i if i.endswith(".glb") else f"{a.dir}/{i}.glb", int(l)); print(i, "LOD", l, len(m[3]), "triangles", np.round(m[0].min(0), 3), np.round(m[0].max(0), 3))
             for v in a.views.split():
-                for p in a.paint.split(","): J.append(dict(mesh=m, view=v, w=a.w, h=a.h, paint=int(p), dusk=a.time == "dusk", mode=a.mode, ss=a.ss, ev=a.ev, cull=not a.nocull))
+                for p in a.paint.split(","): J.append(dict(mesh=m, view=v, w=a.w, h=a.h, paint=int(p), dusk=a.time == "dusk", mode=a.mode, ss=a.ss, ev=a.ev, lights=a.lights, cull=not a.nocull))
     sheet(J, a.out, a.cols)

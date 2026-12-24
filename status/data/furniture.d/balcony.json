@@ -1,0 +1,5 @@
+{
+"_doc": "Tall pots with shrubs on the balconies, as in the brochure (aerial view at dusk). Placed by pipeline/building/balconies.py. Models of the plaza library, nothing new to load.",
+"balcony_pot": {"name_en": "Tall planter", "name_he": "עציץ גבוה", "size": [0.36, 0.36, 0.9], "bbox": [[-0.18, -0.18, 0], [0.18, 0.18, 0.9]], "lods": [544, 272, 119], "glb": "assets/street/plaza_pot_tall.glb", "materials": ["pot_dark", "mulch"], "group": "plant", "slots": [], "stretch": null, "mount": "floor"},
+"balcony_shrub": {"name_en": "Shrub", "name_he": "שיח", "size": [1.58, 1.53, 1.26], "bbox": [[-0.79, -0.765, 0], [0.79, 0.765, 1.26]], "lods": [5310, 1120, 64], "glb": "assets/plants/shrub_round_a.glb", "materials": ["fol_green"], "group": "plant", "slots": [], "stretch": null, "mount": "pot"}
+}
