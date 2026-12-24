@@ -188,7 +188,7 @@ def clusters(I):
     b[:, 2:4] += .012
     T = C.overlaps(b, b, 0)
     fix = [e["id"].startswith(HUNG) for e in I]
-    row = [e["id"].startswith(ROW) for e in I]
+    row = [e["id"].startswith(ROW) and e.get("z", 0) <= .3 for e in I]          # what stands on a cupboard belongs to it
     kit = [e["id"].startswith(KITCHEN) for e in I]
     up = [e.get("z", 0) > .3 for e in I]
     comp = list(range(len(I)))
@@ -221,7 +221,9 @@ def shorter(I, g, cut, P):
     J = list(I)
     for j in g:
         x = (V2(*I[j]["p"]) - c) @ v
-        J[j] = {**I[j], "p": [round(float(a), 3) for a in V2(*I[j]["p"]) + v * (s * cut / 2 + (x * (w - cut) / w - x if j != k else 0))]}
+        r = L.CAT[I[j]["id"]]["size"][0] / 2 + .01
+        new = s * cut / 2 if j == k else max(x, -w / 2 + cut + r) if s > 0 else min(x, w / 2 - cut - r)       # only what would stand over the end moves
+        J[j] = {**I[j], "p": [round(float(a), 3) for a in V2(*I[j]["p"]) + v * (new - (0 if j == k else x))]}
     J[k]["wd"] = [round(w - cut, 3), d]
     return J
 

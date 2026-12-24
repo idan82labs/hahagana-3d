@@ -29,7 +29,7 @@ GAPS = [
     ("Blossom tree of the roof terrace (brochure p4, p5)", "The brochure does not name the species", "Judas tree (Cercis siliquastrum) in full flower with a few young leaves, 3.7 m", .6),
     ("Season", "One look per species only", "Summer foliage for all trees, jacaranda without flowers; only the roof tree is in blossom", .8),
     ("Bark", "No CC0 scans of exactly these species", "Closest scans, tinted: willow for olive, pine, carob, cypress and the blossom tree; cherry for ficus, jacaranda and the young street tree; sycamore for eucalyptus; one palm trunk for all palms", .7),
-    ("Distance trees (assets/plants/trees_far.glb)", "The instancer has a fixed reach for the third level of vehicles only (REACH.vehicle, 150 m); for plants it is endless, so the fourth level comes on by size alone, from about 1.5 km", "Made like assets/vehicles/far.glb: one file, a node per tree, at most 16 triangles, `far` {glb, node} in data/plants.d/trees.json and data/furniture.d/trees.json; meant for REACH.plant = [38, 90, 140]", .8)]
+    ("Distance trees (assets/plants/trees_far.glb)", "The instancer has a fixed reach for the third level of vehicles only (REACH.vehicle, 150 m); for plants it is endless, so the fourth level comes on by size alone, from about 1.5 km", "Made like assets/vehicles/far.glb: one file, a node per tree, at most 16 triangles, `far` {glb, node} in data/plants.d/trees.json and data/furniture.d/trees.json; meant for REACH.plant = [38, 90, 260]. Pictures and colours carry the shade of the crown themselves, so material tree_far should get no sun shadow (it would darken the cards, which stand in the middle of the crown)", .8)]
 
 
 def extent(L, step=.03):

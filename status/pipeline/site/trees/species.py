@@ -84,8 +84,8 @@ def fill(cd, C, R, cc, names, r, n, scale, tints, wind=(.1, .6), H=1.0):
 
 def rootfoot(r, n, reach, h, base):
     """root ridges as part of the trunk surface: relative radius change for tube(bumps=…); reach (m) at ground level, h = height over which they fade (they end softly, wide enough for the sides of the tube), base = trunk radius there"""
-    a0 = r.uniform(0, 6.283); q = [(a0 + 6.283 * i / n + r.normal() * .22, .86 * reach * r.uniform(.5, 1.2) / base, r.uniform(.32, .50), 2.3 * h * r.uniform(.75, 1.3)) for i in range(n)]
-    def f(th, L, P): z = np.maximum(P[:, 2:], -.05); return sum(a * np.clip(1 - np.maximum(z, 0) / hh, 0, 1) ** 2.2 * (1 - .35 * np.minimum(z, 0) / .05) * np.exp(-(np.angle(np.exp(1j * (th - t))) / (w * (1 + 1.2 * np.maximum(z, 0)))) ** 2) for t, a, w, hh in q) - .05 * np.exp(-np.maximum(z, 0) / h)
+    a0 = r.uniform(0, 6.283); q = [(a0 + 6.283 * i / n + r.normal() * .22, .72 * reach * r.uniform(.5, 1.2) / base, r.uniform(.26, .42), 2.7 * h * r.uniform(.75, 1.3)) for i in range(n)]
+    def f(th, L, P): z = np.maximum(P[:, 2:], -.05); return sum(a * np.clip(1 - np.maximum(z, 0) / hh, 0, 1) ** 3 * (1 - .35 * np.minimum(z, 0) / .05) * np.exp(-(np.angle(np.exp(1j * (th - t))) / (w * (1 + 1.2 * np.maximum(z, 0)))) ** 2) for t, a, w, hh in q) - .05 * np.exp(-np.maximum(z, 0) / h)
     return f
 
 
