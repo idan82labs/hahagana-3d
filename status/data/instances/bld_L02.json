@@ -630,5 +630,14 @@
 {"id":"elevator_call","p":[15.001,23.655],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"d-E1"},
 {"id":"sign_floor_2","p":[15.001,23.655],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"floor"},
 {"id":"elevator_call","p":[15.001,22.958],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"d-E2"},
-{"id":"sign_floor_2","p":[15.001,22.958],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"floor"}
+{"id":"sign_floor_2","p":[15.001,22.958],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"floor"},
+{"id":"roof_rope_chair","p":[17.587,0.725],"z":-0.015,"rot":259.7,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"side_table_round","p":[18.307,0.599],"z":-0.015,"rot":359.2,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"roof_rope_chair","p":[19.086,0.727],"z":-0.015,"rot":93.7,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"plant_trough","p":[22.779,0.485],"z":-0.015,"rot":0.7,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"plant_palm","p":[22.836,1.482],"z":-0.015,"rot":154.5,"office":0,"part":"furniture","ref":"balcony","s":0.981},
+{"id":"roof_rope_chair","p":[30.952,32.902],"z":-0.015,"rot":283.4,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"side_table_round","p":[30.925,33.69],"z":-0.015,"rot":0.5,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"roof_rope_chair","p":[30.987,34.508],"z":-0.015,"rot":259.7,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"plant_trough","p":[32.179,36.584],"z":-0.015,"rot":90.9,"office":0,"part":"furniture","ref":"balcony"}
 ]}

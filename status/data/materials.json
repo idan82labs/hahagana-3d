@@ -752,7 +752,8 @@
   "wear": 0.12,
   "macro": 0.16,
   "macroRough": 0,
-  "detail": true
+  "detail": true,
+  "grit": 0.22
  },
  "bld_floor_walnut": {
   "set": "wood_walnut_floor",

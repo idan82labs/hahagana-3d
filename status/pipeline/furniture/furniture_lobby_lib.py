@@ -552,8 +552,8 @@ def soup(p, N=None, C=None):
     q = Piece(p.P[p.T].reshape(-1, 3), np.arange(len(p.T) * 3).reshape(-1, 3), p.UV, p.mat, p.sa, p.w); q.N = (corner_normals(p) if N is None else N).reshape(-1, 3); q.C = (np.ones((len(p.T), 3, 3)) if p.C is None else p.C[p.T]).reshape(-1, 3) if C is None else C.reshape(-1, 3); q.joint = True; return q
 
 
-def cut(p, fn, levels, tone, drop):
-    """cut a piece along the lines fn = level (texture, normals and colours go on unchanged across the cuts), remove what lies below `drop`; tone = (levels, factors) darkens the walls of a joint"""
+def cut(p, fn, levels, tone, drop, step=None):
+    """cut a piece along the lines fn = level (texture, normals and colours go on unchanged across the cuts), remove what lies below `drop`; tone = (levels, factors) darkens the walls of a joint; step = one factor for everything below the last line (coarse LOD)"""
     q = soup(p); A = np.c_[q.P, q.N, q.UV.reshape(-1, 2), q.C].reshape(-1, 3, 11); F = fn(A[:, :, :3])[0].reshape(-1, 3)
     for lv in levels:
         s = F > lv; m = s.any(1) & ~s.all(1)
@@ -565,7 +565,7 @@ def cut(p, fn, levels, tone, drop):
             for _ in range(3): w = fn(A0[:, :3] + (A1[:, :3] - A0[:, :3]) * t[:, None])[0] - lv; same = np.sign(w) == np.sign(u); lo, u, hi, v = np.where(same, t, lo), np.where(same, w, u), np.where(same, hi, t), np.where(same, v, w); t = lo + (hi - lo) * np.clip(u / np.where(np.abs(u - v) < 1e-12, 1, u - v), .02, .98)
             t = np.clip(t, .004, .996); X.append(A0 + (A1 - A0) * t[:, None]); G.append(np.full(len(a), float(lv)))
         x, y = X; tri = lambda *c: np.stack(c, 1); A = np.concatenate([A[~m], tri(a[:, 0], x, y), tri(x, a[:, 1], a[:, 2]), tri(x, a[:, 2], y)]); F = np.concatenate([F[~m], tri(g[:, 0], *G), tri(G[0], g[:, 1], g[:, 2]), tri(G[0], g[:, 2], G[1])])
-    k = F.min(1) > drop; k |= F.max(1) > drop + .004; A, F = A[k], F[k]; o = Piece(A[:, :, :3].reshape(-1, 3), np.arange(len(A) * 3).reshape(-1, 3), A[:, :, 6:8], p.mat, p.sa, p.w); o.N = norm(A[:, :, 3:6].reshape(-1, 3)); o.C = A[:, :, 8:].reshape(-1, 3) * np.interp(F, *tone).reshape(-1, 1); o.joint = True; return o
+    k = F.min(1) > drop; k |= F.max(1) > drop + .004; A, F = A[k], F[k]; o = Piece(A[:, :, :3].reshape(-1, 3), np.arange(len(A) * 3).reshape(-1, 3), A[:, :, 6:8], p.mat, p.sa, p.w); o.N = norm(A[:, :, 3:6].reshape(-1, 3)); o.C = A[:, :, 8:].reshape(-1, 3) * (np.interp(F, *tone) if step is None else np.where(F.mean(1, keepdims=True) < levels[-1], step, 1.0) * np.ones(3)).reshape(-1, 1); o.joint = True; return o
 
 
 def nest(G, UV, shell, mat, gap=.005, r=.020, z0=.0135, step=.034, chord=.0007, size=(.022, .075), rows=(60, 30, 0), seams=(), key=1):
@@ -611,7 +611,7 @@ def nest(G, UV, shell, mat, gap=.005, r=.020, z0=.0135, step=.034, chord=.0007, 
     f2 = np.einsum("ij,ij->i", np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), N[T].sum(1)) < 0; T[f2] = T[f2][:, ::-1]; CN = N[T].copy(); CD = D[T].copy(); nt = len(T) - len(tf)
     for i, k in mid.items():                                      # both cloths roll into the seam
         j = i - nb + R * nb; t, cc = np.nonzero(T == j); du = norm(at(np.gradient(G, axis=0), pts[i:i + 1]))[0]; right = pl(pts[tf[t - nt]].mean(1))[:, 0] > seams[k][0]; CN[t, cc] = norm(.75 * N[j] + np.where(right, -1, 1)[:, None] * du * .66)
-    p = Piece(P, T, np.zeros((len(T), 3, 2)), mat, 75, "angle"); p.CN, p.CD, p.fn = CN, CD, signed([grid(G, mat, U=np.arange(M), V=np.arange(K))]); return p
+    p = Piece(P, T, np.zeros((len(T), 3, 2)), mat, 75, "angle"); p.CN, p.CD = CN, CD; k = int(np.nonzero(np.median(G[..., 2], axis=0) > z0 + .012)[0].max()) + 2; p.fn = signed([grid(G[:, :k], mat, U=np.arange(M), V=np.arange(min(k, K)))]); return p      # fn without the underside: the feet of the shell stay as they are
 
 
 # ------------------------------------------------------------------ ambient occlusion
@@ -668,7 +668,7 @@ def compile_lod(pieces, planes, ao=True, ao_dist=.55, coarse=False):
         if extra is not None: a = u[:, -1]
         elif p.ao is not None: a = np.full(len(V), float(p.ao))
         elif MATS.get(p.mat, {}).get("emit") or not ao or tri is None: a = np.ones(len(V))
-        else: a = bake_ao(V, Nn, cm, tri, planes, ao_dist, spread=(.4, .75) if coarse and not getattr(p, "joint", False) else ()); a = a if getattr(p, "joint", False) else unbury(a, inv.reshape(-1, 3))
+        else: a = bake_ao(V, Nn, cm, tri, planes, ao_dist, spread=(.4, .75) if coarse else ()); a = a if getattr(p, "joint", False) else unbury(a, inv.reshape(-1, 3))
         d = res.setdefault((p.mat, tuple(np.round(p.pane, 4)) if p.pane is not None else None), []); d.append((V, Nn, p.UV.reshape(-1, 2)[first], np.c_[np.clip(c[first], 0, 1), a], inv.reshape(-1, 3)))
     return res
 

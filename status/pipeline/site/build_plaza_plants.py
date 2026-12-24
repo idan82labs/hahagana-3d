@@ -469,6 +469,23 @@ def plan(out):
     ax.set_aspect("equal"); ax.set_xlim(-13, 82); ax.set_ylim(-17, 57); f.tight_layout(); f.savefig(out, dpi=95); plt.close(f)
 
 
+def free_lamps(gap=.10):
+    """last pass: no crown higher than a bollard's light (0.30 m) may touch a bollard. The plant moves away from the lamp, within its bed; where there is no room it gets smaller"""
+    L = [q["p"] for q in ITEMS["lights"] if "bollard" in q["id"]]; beds = [g for g in (poly(sid).buffer(-.12) for sid in ("bed_front_w", "bed_front_e", "bed_hedge_nw")) if not g.is_empty]; names = {}; n = [0, 0]
+    for k, v in PL.items(): names[Path(v["glb"]).name] = v["size"]
+    for q in ITEMS["plants"]:
+        w, d, h = names.get(Path(q["id"]).name, (0, 0, 0)); r = (w + d) / 4 * q["s"]
+        if h * q["s"] <= .30: continue
+        for _ in range(3):
+            c = min(L, key=lambda c: math.dist(c, q["p"])); D = math.dist(c, q["p"]); need = r + .08 + gap
+            if D >= need - 1e-3: break
+            t = math.atan2(q["p"][1] - c[1], q["p"][0] - c[0]); g = next((g for g in beds if g.buffer(.15).contains(Point(q["p"]))), None)
+            way = [t + j * s * math.radians(15) for j in range(7) for s in (1, -1)]; to = next(((c[0] + need * math.cos(a), c[1] + need * math.sin(a)) for a in way if g is not None and g.contains(Point(c[0] + need * math.cos(a), c[1] + need * math.sin(a))) and all(math.dist((c[0] + need * math.cos(a), c[1] + need * math.sin(a)), o) >= need - 1e-3 for o in L)), None)
+            if to: q["p"] = [round(to[0], 3), round(to[1], 3)]; n[0] += 1
+            else: q["s"] = round(q["s"] * max(.45, (D - .08 - gap) / r), 3); r = (w + d) / 4 * q["s"]; n[1] += 1; break
+    print(f"  bollards: {n[0]} plants moved, {n[1]} made smaller")
+
+
 def main():
     if not DESIGNED: note("ground.json holds the squeezed plaza of the old building position: result is a draft")
     def run(*fs):
@@ -477,6 +494,7 @@ def main():
     for f, seed in ((bed_west, 31), (bed_east, 32), (bed_wall, 33), (corner_planter, 34), (rear_lawn, 35)):
         RNG.bit_generator.state = np.random.default_rng(seed).bit_generator.state; run(f); B = BEDS[-1]; T = lambda *p: {g: sum(v for (q, c), v in B.sum.items() if q in p and c == g) for g in MIX}; X, Y = T("front"), T("front", "back", "cover")
         print("      drifts", {g: f"{100 * v / max(1e-6, sum(X.values())):.0f}%" for g, v in X.items()}, " with background and cover", {g: f"{100 * v / max(1e-6, sum(Y.values())):.0f}%" for g, v in Y.items()})
+    free_lamps()
     for k, v in ITEMS.items(): write_json(f"data/instances/plaza_{k}.json", {"schema": "status-instances/1", "frame": "B, z absolute", "asset": None, "items": v}, "items")
     print("  total", sum(map(len, ITEMS.values())), {k: len(v) for k, v in ITEMS.items()})
     if LOST: print("  no room for", LOST)

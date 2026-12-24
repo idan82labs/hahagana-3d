@@ -90,8 +90,36 @@ def cove(C, poly, z, w=.10, up=.09, mat="bld_led_cove", led=.03, close="ceiling_
     C.glow(mat, band_, z + up - .004, "cove"); return keep
 
 
-def glass_wall(C, a, b, h, doors=(), t=.05, z0=0.0, mod=1.25, mat="metal_black", kind=4, cap=.05, wide=()):
-    """black steel frame with full-height panes; doors = [(s0, s1, head)] stay open for the door asset, wide = [(s0, s1)] posts where a wall ends at the glass"""
+# glazing seen across the frame: (u into the pane, y from the middle of the glass, material); 3 mm gasket on the glass, then a bead of 15 x 15 mm
+BEAD = (((.018, .0002), (.018, .0036), (.0172, .0045), (.0150, .0045)), "rubber_black"), (((.015, .0045), (.015, .0187), (.0142, .0195), (0, .0195)), None)
+
+
+def beads(l, x0, x1, z0, z1, mat, screws=0):
+    """gasket and glazing bead with mitred corners on both sides of a pane between the bars x0..x1, z0..z1; screws = side with a fixing screw every 250 mm"""
+    loop = lambda u: ((x0 + u, z0 + u), (x1 - u, z0 + u), (x1 - u, z1 - u), (x0 + u, z1 - u))
+    for k in (1, -1):
+        for prof, m in BEAD:
+            v = 0.0
+            for (u0, y0), (u1, y1) in zip(prof[:-1], prof[1:]):
+                A, B = loop(u0), loop(u1); w = math.hypot(u1 - u0, y1 - y0)
+                for i in range(4):
+                    j = (i + 1) % 4; q = [(*A[i], y0), (*A[j], y0), (*B[j], y1), (*B[i], y1)]; e = i % 2; g = [p[e] for p in q]; uv = list(zip((v, v, v + w, v + w), g)); q = [(p[0], k * p[2], p[1]) for p in q]
+                    if k > 0: q, uv = q[::-1], uv[::-1]
+                    l.quad(m or mat, *q, uv)
+                v += w
+    if not screws: return
+    a = np.arange(8) * math.pi / 4 + .39
+    for i in range(4):
+        (xa, za), (xb, zb) = loop(.0152)[i], loop(.0152)[(i + 1) % 4]; L = math.hypot(xb - xa, zb - za); n = max(1, round((L - .10) / .25)); t = np.array([xb - xa, zb - za]) / L; m = np.array([-t[1], t[0]])          # m = into the pane
+        for c in np.linspace(.05, L - .05, n + 1):
+            for r, d, mm, col in ((.0030, 0.0, "steel_brushed", (.42, .42, .42, 1)), (.0013, .0002, "rubber_black", None)):
+                P = [(xa + t[0] * (c + r * math.cos(b)) + m[0] * d, screws * (.0125 + r * math.sin(b)), za + t[1] * (c + r * math.cos(b)) + m[1] * d) for b in a]
+                if np.dot(np.cross(np.subtract(P[1], P[0]), np.subtract(P[2], P[0])), (m[0], 0, m[1])) < 0: P = P[::-1]
+                l.tris(mm, P, [(p[0], p[1]) for p in P], [(0, q, q + 1) for q in range(1, 7)], [(m[0], 0, m[1])] * 8, col)
+
+
+def glass_wall(C, a, b, h, doors=(), t=.05, z0=0.0, mod=1.25, mat="metal_black", kind=4, cap=.05, wide=(), screws=0):
+    """black steel frame with full-height panes, gaskets and glazing beads; doors = [(s0, s1, head)] stay open for the door asset, wide = [(s0, s1)] posts where a wall ends at the glass"""
     a, b = np.array(a, float), np.array(b, float); L = float(math.dist(a, b)); l = Loc(C.frames, a, math.degrees(math.atan2(*(b - a)[::-1])), z0); s = .035
     block(l, mat, 0, L, -t / 2, t / 2, h - cap, h, .003, "x"); iv = intervals(0, L, [(d[0], d[1]) for d in doors] + list(wide))
     for x0, x1 in iv: block(l, mat, x0, x1, -t / 2, t / 2, 0, .04, .003, "x")
@@ -103,11 +131,51 @@ def glass_wall(C, a, b, h, doors=(), t=.05, z0=0.0, mod=1.25, mat="metal_black",
     for x0, x1 in wide: block(l, mat, x0, x1, -t / 2, t / 2, .0, h - .02, .003, "z")
     for x0, x1, q0, q1 in cells:
         if q1 - q0 > .05: C.glass.pane(l.w(x0, 0), l.w(x1, 0), z0 + q0, z0 + q1, mat="glass_partition" if "glass_partition" in MAT else "glass_clear", kind=kind)
+        if q1 - q0 > .08:
+            free = max(intervals(x0, x1, [(x, x + s) for x in posts] + list(wide)), key=lambda q: q[1] - q[0], default=(0, 0))
+            if free[1] - free[0] > .08: beads(l, *free, q0, q1, mat, screws)
 
 
 # ---------------------------------------------------------------------------- reception hall
+def saw_cuts(C, r, items):
+    """lines of the saw cuts in the polished floor of the hall: across it at the columns and once between them, clear of the desk; along the middle of the glass room, which is a field of its own;
+    along the wall behind the desk where a recess opens in it"""
+    g = C.g; E = max((f for f in C.curtain if touches(r.poly, [f]) > 1), key=lambda f: touches(r.poly, [f]), default=None)
+    if E is None: return None
+    A0 = g.free([r]); q = (np.array([c for p in polys(A0) for c in p.exterior.coords]) - E.a) @ np.stack([E.t, E.n], 1); lo, hi = q.min(0), q.max(0); at = lambda s, d: tuple(E.a + E.t * s + E.n * d); along = lambda p: (np.asarray(p, float) - E.a) @ E.t
+    st = sorted({round(float(along(c["g"].centroid.coords[0])), 3) for c in g.columns if "r" not in c and E.dist(c["g"].centroid.coords[0]) < 2.6 and lo[0] - .6 < along(c["g"].centroid.coords[0]) < hi[0] + .6}); S = list(st)
+    desk = [(along(i["p"]) - A.CAT["lobby_desk"]["size"][0] / 2 - .2, along(i["p"]) + A.CAT["lobby_desk"]["size"][0] / 2 + .2) for i in items if i["id"] == "lobby_desk" and A.CAT.get("lobby_desk")]
+    for a, b in zip(st[:-1], st[1:]):
+        for m in np.linspace(a, b, max(2, math.ceil((b - a) / 5) + 1))[1:-1]:
+            for d0, d1 in desk: m = min((d0, d1), key=lambda e: abs(e - m)) if d0 < m < d1 and min(max(d0 - a, b - d0), max(d1 - a, b - d1)) < 5 else m
+            S.append(float(m))
+    box_ = next((o for o in g.rooms if getattr(o, "open", None) is r), None); mid, end = (lo[1] + hi[1]) / 2, (lo[0], hi[0])
+    if box_ is not None:                                                                                                       # its front wall is the first line across, its middle the line along the hall
+        k = (np.array(box_.poly.exterior.coords) - E.a) @ np.stack([E.t, E.n], 1); mid = float(k[:, 1].min() + k[:, 1].max()) / 2; c = float(np.mean(st)) if st else hi[0]; e = float(max(k[:, 0]) + .03 if k[:, 0].mean() < c else min(k[:, 0]) - .03); S.append(e); end = (e, hi[0] + 9) if k[:, 0].mean() < c else (lo[0] - 9, e)
+    main = max((f for f in g.faces_of(r) if f.n @ E.n < -.95 and any(i["id"] == "lobby_desk" and (np.array(i["p"]) - f.a) @ f.n < 3 for i in items)), key=lambda f: f.L, default=None); L = [LineString([at(s, -1), at(s, 60)]) for s in S] + [LineString([at(end[0], mid), at(end[1], mid)])]
+    if main is not None: L += [x for x in polys2lines(LineString([tuple(main.a - main.t * 30), tuple(main.b + main.t * 30)]).intersection(A0.buffer(-.02))) if .8 < x.length < 3]
+    return L
+
+
+def polys2lines(g): return [x for x in getattr(g, "geoms", [g]) if x.geom_type == "LineString" and x.length > .01]
+
+
+def cut_floor(C, r, poly=None, w=.004):
+    """polished floor with its saw cuts, 4 mm wide; grey sealant with a hollow face lies just below the floor. The last 8 mm of the floor darken a little towards the cut: from far away
+    the line is wide and faint instead of thin and dark, so it does not break into dashes"""
+    area = poly if poly is not None else C.area(r); L = getattr(C, "cuts", None) or []; e = .008; cut, rim = (unary_union([x.buffer(w / 2 + k, cap_style=2, join_style=2) for x in L] or [Polygon()]) for k in (0, e)); C.lay(r, "bld_floor_polished", 0, (0, 0), area.difference(rim) if L else area); done = Polygon()
+    for p in polys(rim.difference(cut).intersection(area)) if L else ():
+        if p.area < 1e-6: continue
+        v, t = triangulate(ring(orient(p, 1.0).exterior.coords), [ring(h.coords) for h in p.interiors]); d = np.array([cut.distance(Point(q)) for q in v]); k = np.interp(d, (0, e), (.84, 1)); C.floor.tris("bld_floor_polished", np.c_[v, np.zeros(len(v))], v, t, np.tile((0, 0, 1.0), (len(v), 1)), np.c_[k, k, k, np.ones(len(v))])
+    for x in L:
+        for q in polys2lines(x.intersection(area).difference(done)):
+            a, b = np.array(q.coords[0]), np.array(q.coords[-1]); n = math.dist(a, b); l = Loc(C.floor, a, math.degrees(math.atan2(*(b - a)[::-1]))); h = w / 2 + .001
+            P = [(t, y, z) for y, z in ((-h, -.0005), (0, -.0011), (h, -.0005)) for t in (0, n)]; l.tris("silicone_joint", P, [(p[1], p[0]) for p in P], [(0, 1, 3), (0, 3, 2), (2, 3, 5), (2, 5, 4)], [(0, k, 1) for k in (.4, .4, 0, 0, -.4, -.4)], (.70, .68, .67, 1))
+        done = done.union(x.buffer(w / 2 + .001, cap_style=2))
+
+
 def hall(C, r, items):
-    g = C.g; F = [f for f in g.faces_of(r)]; E = max((f for f in C.curtain if touches(r.poly, [f]) > 1), key=lambda f: touches(r.poly, [f]), default=None); C.lay(r, "bld_floor_polished", 0, (0, 0)); feat = {}
+    g = C.g; F = [f for f in g.faces_of(r)]; E = max((f for f in C.curtain if touches(r.poly, [f]) > 1), key=lambda f: touches(r.poly, [f]), default=None); cut_floor(C, r); feat = {}
     for i in items:
         if i["id"] in ("lobby_desk", "lobby_planter_palm", "lobby_screen", "lobby_screen_logo"):
             b = behind(C, i["p"], i.get("rot", 0), r)
@@ -216,7 +284,7 @@ def north(C, r, items):
     wood = min(look, key=lambda f: float((f.b - N[0].b) @ (N[0].b - N[0].a)) * 0 + min(C_dist(C, f), 1e9), default=None) if look else None; wash = []; A_ = C.area(r); front = Polygon()
     if wood is not None and any(q.style == "hall" and q.poly.distance(r.poly) < .01 for q in g.rooms):                        # up to the corner of the lift wall the concrete floor of the reception goes on
         front = A_.intersection(halfplane(wood.b, wood.t)); ln = max((q for q in [LineString([tuple(wood.b), tuple(wood.b + wood.n * 40)]).intersection(A_)] for q in getattr(q, "geoms", [q])), key=lambda q: q.length)
-        if front.area > 4 and ln.length > 1: C.lay(r, "bld_floor_polished", 0, (0, 0), front); C.strip(*(np.array(c) for c in (ln.coords[0], ln.coords[-1])), "brass_brushed" if "brass_brushed" in MAT else "gold_brushed", .02); r.front = True
+        if front.area > 4 and ln.length > 1: cut_floor(C, r, front); C.strip(*(np.array(c) for c in (ln.coords[0], ln.coords[-1])), "brass_brushed" if "brass_brushed" in MAT else "gold_brushed", .02); r.front = True
         else: front = Polygon()
     C.lay(r, "bld_stone_floor", 0, (0, 0), A_.difference(front) if not front.is_empty else None)
     for f in F:
@@ -409,6 +477,7 @@ def lobby(C):
     zoning(C); g = C.g; Z = sorted((r for r in g.rooms if r.style in ("hall", "north", "lift", "corridor", "meet")), key=lambda r: r.style == "meet"); tall = [r for r in Z if r.style in ("hall", "north")]; IT = {}
     for k, i in g.items():
         r = g.room_at(i["p"], .3); IT.setdefault(r.id if r else None, []).append(i)
+    C.cuts = next((saw_cuts(C, r, IT.get(r.id, [])) for r in tall if r.style == "hall"), None)
     for r in Z:
         q = IT.get(r.id, [])
         if r.style == "hall": hall(C, r, q)

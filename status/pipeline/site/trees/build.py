@@ -50,7 +50,7 @@ def trees(ids):
         t = time.time(); T = species.TREES[n]["f"](); e = extent(T["lods"][0]); k = T["size"][0] / e[5]
         for l in T["lods"]:
             for m in l.values():
-                for a in m.a: a[:, :3] *= k; a[:, 11] = lift(a[:, 11])          # design height = height of the opaque tree
+                for a in m.a: a[:, :3] *= k; a[:, 11] = lift(a[:, 11])          # design height = height of the opaque tree; occlusion as the renderer needs it
         b = [v * k for v in e]; tris, box = write_glb(OUT / f"{n}.glb", T["lods"]); np.savez_compressed(GLB / f"{n}.npz", **{f"{m}|{k}": v for m, q in T["lods"][0].items() for k, v in zip("af", (q.done()[0].astype(np.float32), q.done()[1].astype(np.int32)))}, ids=np.array(CE.ids))
         (INFO / f"{n}.json").write_text(json.dumps(dict(lods=tris, bbox=b, materials=sorted({m for l in T["lods"] for m in l}), bytes=(OUT / f"{n}.glb").stat().st_size)))
         if os.environ.get("SHEET") != "0": cv2.imwrite(str(CACHE / "sheet" / f"{n}.jpg"), sheet(T, n, short=os.environ.get("SHEET") == "2"), [cv2.IMWRITE_JPEG_QUALITY, 88])

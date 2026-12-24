@@ -24,8 +24,8 @@ Checked against the code on 24 December. "Partly" names the approximation.
 | Materials | GGX with compensation for multiple scattering, Fresnel, clear coat, cloth sheen, brushed metal; coated solar glass with its own transmission and absorption; textures without visible repeat; dust, wear, smudges, uneven roughness | texture sets have 1024 pixels: soft when seen from less than about 40 cm; two layers at most | |
 | Light | sky computed for date and hour as HDR light source; lamps with real lumens, colour and beam; contact shadows; haze and volumetric clouds | shape of long and flat lamps simplified in the live rays; refraction only in flat panes | light shafts in rooms |
 | Camera | exposure in real units, real focal lengths, temporal anti-aliasing, glare, vignette, local contrast | depth of field only in photo mode | |
-| Performance | resolution and number of rays follow the graphics card; every pixel of the screen is drawn when the view rests; timers per pass | files arrive in order of importance, but textures not in steps and nothing is unloaded; memory budgets written down, not enforced; light quality for phones, never tried on one | measured frame rates: so far no real graphics card has been available |
-| Checking | pictures from the running application, compared with the brochure by eye and by numbers and with path traced references | close-ups: list and rounds have just begun | comparison of the whole material library with photographs |
+| Performance | resolution and number of rays follow the graphics card; every pixel of the screen is drawn when the view rests; timers per pass; a performance test in the quality menu; files arrive in order of importance; own version for phones: smaller models and textures, one storey in memory at a time | memory limits are enforced on phones only, and tried on a simulated iPhone, not on a real one | measured frame rates: so far no real graphics card has been available |
+| Checking | pictures from the running application, compared with the brochure by eye and by numbers and with path traced references; close-ups of 60 components from 20 to 50 cm, every fault measured and listed | the list of faults from the close-ups is still being worked off | comparison of the whole material library with photographs |
 
 ## What is in here
 
@@ -51,11 +51,12 @@ Checked against the code on 24 December. "Partly" names the approximation.
 |---|---|---|---|
 | 1 | none (taken directly from the vector drawing) | | yes |
 | 2 | 63 | 2.9 cm | yes |
-| 3 | 61 | 2.5 cm | under way |
+| 3 | 61 | 2.5 cm | yes |
 | 4 (latest division, 11 offices) | 55 | 0.8 cm | yes |
 | 5 | 71 | 0.9 cm | yes |
 | 6-10 | none (measured in the drawing) | 3.1 cm; office areas within 1.1 % of the printed ones | yes |
 
+- The check of floor 3 was the most thorough: 298 distances between walls, measured again in the drawing, differ from the model by 0.6 cm on average and 2.6 cm at most. It found one fault, a 5 cm step in the wall of the men's toilet that the drawing does not have; it is corrected in the data of floors 3, 4 and 5.
 - Heights were never published. They are measured in the architect's pictures after solving the cameras: 3.80 m per office floor (about 90 % sure), 6.90 m for the ground floor (about 85 % sure).
 - The position on the map comes from the concrete cores on the 2026 aerial photo, good to about 0.12 m.
 - Roads, kerbs, markings, fences, trees and neighbours were surveyed on the 2026 aerial photo and on aerial panoramas from 2023.

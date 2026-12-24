@@ -18,7 +18,7 @@ def tub_shell(half, hgt, thk, mat, n, m, nose=.09, nn=6, z0=.012, zin=.29, bulge
         if any(abs(t[i] - s_) < 1e-9 for s_ in seams):                 # sewn seam: pulled in 3.5 mm along the surface normal of the section
             d = norm(np.gradient(Y, axis=0)); X[i, :, :2] -= O[i] * (d[:, 1] * .0038)[:, None]; X[i, :, 2] += d[:, 0] * .0038
     sg = np.sign(t)[:, None]; kz = np.clip(1 - X[:, :, 2] / np.maximum(H, .2)[:, None], 0, 1) ** 2; X[:, :, :2] -= (T * sg)[:, None] * (tuck * smoothstep(0, 1, np.clip((np.abs(t) - (1 - 2.2 * nz)) / (2.2 * nz), 0, 1))[:, None] * kz)[:, :, None]
-    return grid(X, mat, sa=70 if m > 6 else 120)
+    return grid(X, mat, sa=50 if m > 6 else 120)
 
 
 def superell(n, a, b, z0, z1, ev, ep, zc=.5):

@@ -52,7 +52,7 @@ def main():
     shutil.rmtree(stage, ignore_errors=True); stage.mkdir()
     for p in notes(a.work if first else prev, "L??") + notes(of, l): shutil.copy2(p, stage / p.name)
     for p in maps.glob(f"{l}[AB]_*.lm"): shutil.copy2(p, stage / p.name)
-    before, change = json.loads(note.read_text()), []
+    before, change = json.loads(note.read_text()), []; fresh = (a.copy / "next.txt").read_text().split("\n") if (a.copy / "next.txt").exists() else [] # what the copy took from NEXT
     for m in models:
         new, here = ids(a.copy / m), ids(ROOT / m)
         if here == new: continue
@@ -60,7 +60,8 @@ def main():
             print(f"{l}: {m} has been changed since the copy was made", flush=True)
             if not renew(l, a.copy, m, a.work): sys.exit(f"{l}: its surfaces have other places in the map now, nothing installed. Bake the storey again (FRESH=1)")
         change.append(m); shell = Path(m).stem
-        if shell.startswith("bld_L"): change += [f for f in (f"data/instances/{shell}.json", f"data/lights/{shell[4:]}.json") if (a.copy / f).exists() and (not (ROOT / f).exists() or (a.copy / f).read_bytes() != (ROOT / f).read_bytes())]
+        # lists of things and lamps are data of the shell: only with a shell that was handed over together with them
+        if shell.startswith("bld_L"): change += [f for f in (f"data/instances/{shell}.json", f"data/lights/{shell[4:]}.json") if m in fresh and f in fresh and (not (ROOT / f).exists() or (a.copy / f).read_bytes() != (ROOT / f).read_bytes())]
     # maps and manifest for the models as they will be
     drafts = a.copy / "install"; shutil.rmtree(drafts, ignore_errors=True); drafts.mkdir()
     for m in change:
@@ -88,6 +89,7 @@ def main():
     for tmp, b in new: os.replace(tmp, b)
     for f in out.glob("*.lm"):                                                  # of sizes or variants that are no longer used
         if f.name not in named: f.unlink()
+    if any(f.startswith("data/instances/") for f in change): subprocess.run([sys.executable, ROOT / "pipeline/building/balconies.py"], check=True, stdout=subprocess.DEVNULL) # adds the furniture of the balconies
     for p in notes(stage, "L??" if first else l): shutil.copy2(p, prev / p.name)
     shutil.rmtree(ready, ignore_errors=True)
     print(f"{l}: installed {', '.join(Path(f).name for f in change) or 'no models'}, {sum(b.suffix == '.lm' for _, b in new)} map files, {len(man['lightmaps'])} storeys in the manifest", flush=True)

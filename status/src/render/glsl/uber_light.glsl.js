@@ -346,7 +346,7 @@ vec3 shade(Surf s, vec3 V, float dist) {
   }
   Lo *= mix(1., s.cavity, .8);
   // ---- emission
-  if (s.channel >= 0) { float k = s.channel < 4 ? uLampA[s.channel] : uLampB[s.channel - 4], n = mt(3).x < -.5 ? mt(6).z : 0.; // n: exponent of a lamp with a beam, in the free column of rows without texture
+  if (s.channel >= 0) { float k = s.channel < 4 ? uLampA[s.channel] : uLampB[s.channel - 4], n = mt(3).x < -.5 && mt(6).z > 0. ? max(mt(6).z, 1.) : 0.; // n: exponent of a lamp with a beam, in the free column of rows without texture
     if (s.channel == 0) k *= vInst.x > 0. && vInst.x < .2 ? step(max3(s.emit) + 1e3 * n, 8.) : vInst.x; // dimmer below .2: a room lit by its desk lamps only, ceiling lamps (rows above 8 knits or with a beam) stay dark
     if (s.channel == 7 && (vIds.w & 8) != 0) k = 0.;                                          // parked: lights off
     if (s.channel < 2 || s.channel == 5) { // rooms and shops: opal glass and diffusers get darker towards the rim, so a globe looks round and a panel is no flat white patch; a lamp with a beam dazzles only inside of it. The flux stays the same

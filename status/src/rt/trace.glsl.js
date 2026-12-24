@@ -362,7 +362,7 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
       if (coat > .01) { float f = coat * (.04 + .96 * pow5(1. - nv)); vec3 Lc = in_ ? Lr : rtMirror(R0, .06, m), G = rtGlossF * (1. - f); L = L * (1. - f) + f * Lc; rtSunPart *= 1. - f; rtGlossL = (G * rtGlossL + f * Lc) / max(G + f, vec3(1e-5)); rtGlossF = G + f; rtGlossR = .06; }
     }
     if (e.y >= 0. && !(rtNoLamps && abs(h.ao * 255. - 254.) < .5)) { // as in uber_light.glsl.js
-      int c = int(e.y + .5); vec3 g = vec3(unpackHalf2x16(B.x), e.x), k = rtLampNow(c); float beam = unpackHalf2x16(B.z).y;
+      int c = int(e.y + .5); vec3 g = vec3(unpackHalf2x16(B.x), e.x), k = rtLampNow(c); float beam = unpackHalf2x16(B.z).y; if (beam > 0.) beam = max(beam, 1.); // wider than even: a ball, not a ring of light
       if (c == 0 && in_) { uvec4 X, Y; rtRead(uint(office > 0 ? office : uOfficeCount + level), int(uRtPar.y), X, Y); float d = unpackHalf2x16(X.y).y; k *= vec3(uvec3(Y.w, Y.w >> 10u, Y.w >> 20u) & 1023u) * ((d > 0. && d < .2 ? step(max3(g) + 1e3 * beam, 8.) : d) / 511.5); }
       if (c < 2 || c == 5) { float o = .51 + .85 * nv * sqrt(nv); k *= beam > 0. ? .47 * (beam + 1.) * pow(nv, beam - 1.) + .06 * o : o; } // opal glass gets darker towards the rim, a lamp with a beam dazzles only inside of it
       L += g * k; }
