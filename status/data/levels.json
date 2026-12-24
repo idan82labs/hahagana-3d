@@ -1,18 +1,24 @@
 {
-  "slab": 0.35, "ceiling": 2.95, "storey": 4.0, "sidewalk_w_corner": -0.90,
-  "tower_top": 51.20, "roof_balustrade_h": 1.10,
+  "_doc": "Heights in metres above the plaza. Measured 2026-12-24 from the architect's original renders on status-nesher.co.il (camera solved from 63 facade mullions / 12 windows of known plan position); see CONTRACT section 1.",
+  "slab": 0.35,
+  "ceiling": 2.95,
+  "storey": 3.8,
+  "sidewalk_w_corner": -1.05,
+  "tower_top": 48.15,
+  "roof_balustrade_h": 1.1,
+  "facade": {"_doc": "absolute heights; *_rel are relative to the storey's FFL", "door_transom": 3.91, "sign_band": [4.71, 5.81], "floor_transom_rel": 0.0, "spandrel_rel": [2.95, 3.8], "ne_window_rel": [0.0, 2.88], "n_window_rel": [-0.2, 2.83], "n_window_L00": [0.0, 5.94], "roof_band": [44.3, 45.2], "ne_parapet_top": 46.05, "n_parapet_top": 48.15, "tower_glass_top": 47.75, "terrace_edge_L01": [6.45, 6.95]},
   "levels": [
-    { "id": "L00", "ffl": 0.0,   "h": 8.10, "name_he": "קומת קרקע", "name_en": "Ground floor", "plan": "L00" },
-    { "id": "L01", "ffl": 8.10,  "h": 4.0,  "name_he": "קומה 1",  "name_en": "Floor 1",  "plan": "L01" },
-    { "id": "L02", "ffl": 12.10, "h": 4.0,  "name_he": "קומה 2",  "name_en": "Floor 2",  "plan": "L02" },
-    { "id": "L03", "ffl": 16.10, "h": 4.0,  "name_he": "קומה 3",  "name_en": "Floor 3",  "plan": "L03" },
-    { "id": "L04", "ffl": 20.10, "h": 4.0,  "name_he": "קומה 4",  "name_en": "Floor 4",  "plan": "L04" },
-    { "id": "L05", "ffl": 24.10, "h": 4.0,  "name_he": "קומה 5",  "name_en": "Floor 5",  "plan": "L05" },
-    { "id": "L06", "ffl": 28.10, "h": 4.0,  "name_he": "קומה 6",  "name_en": "Floor 6",  "plan": "L06" },
-    { "id": "L07", "ffl": 32.10, "h": 4.0,  "name_he": "קומה 7",  "name_en": "Floor 7",  "plan": "L06" },
-    { "id": "L08", "ffl": 36.10, "h": 4.0,  "name_he": "קומה 8",  "name_en": "Floor 8",  "plan": "L06" },
-    { "id": "L09", "ffl": 40.10, "h": 4.0,  "name_he": "קומה 9",  "name_en": "Floor 9",  "plan": "L06" },
-    { "id": "L10", "ffl": 44.10, "h": 4.0,  "name_he": "קומה 10", "name_en": "Floor 10", "plan": "L06" },
-    { "id": "L11", "ffl": 48.10, "h": 3.10, "name_he": "גג",      "name_en": "Rooftop",  "plan": "L11" }
+    { "id": "L00", "ffl": 0.00, "h": 6.90, "name_he": "קומת קרקע", "name_en": "Ground floor", "plan": "L00" },
+    { "id": "L01", "ffl": 6.90, "h": 3.80, "name_he": "קומה 1", "name_en": "Floor 1", "plan": "L01" },
+    { "id": "L02", "ffl": 10.70, "h": 3.80, "name_he": "קומה 2", "name_en": "Floor 2", "plan": "L02" },
+    { "id": "L03", "ffl": 14.50, "h": 3.80, "name_he": "קומה 3", "name_en": "Floor 3", "plan": "L03" },
+    { "id": "L04", "ffl": 18.30, "h": 3.80, "name_he": "קומה 4", "name_en": "Floor 4", "plan": "L04" },
+    { "id": "L05", "ffl": 22.10, "h": 3.80, "name_he": "קומה 5", "name_en": "Floor 5", "plan": "L05" },
+    { "id": "L06", "ffl": 25.90, "h": 3.80, "name_he": "קומה 6", "name_en": "Floor 6", "plan": "L06" },
+    { "id": "L07", "ffl": 29.70, "h": 3.80, "name_he": "קומה 7", "name_en": "Floor 7", "plan": "L06" },
+    { "id": "L08", "ffl": 33.50, "h": 3.80, "name_he": "קומה 8", "name_en": "Floor 8", "plan": "L06" },
+    { "id": "L09", "ffl": 37.30, "h": 3.80, "name_he": "קומה 9", "name_en": "Floor 9", "plan": "L06" },
+    { "id": "L10", "ffl": 41.10, "h": 3.80, "name_he": "קומה 10", "name_en": "Floor 10", "plan": "L06" },
+    { "id": "L11", "ffl": 44.90, "h": 3.25, "name_he": "גג", "name_en": "Rooftop", "plan": "L11" }
   ]
 }

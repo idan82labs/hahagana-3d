@@ -1,10 +1,12 @@
 #!/bin/bash
-# Machine-wide CPU limiter: at most 2 heavy jobs at once, niced. usage: tools/heavy <cmd> [args…]
+# Machine-wide CPU limiter: at most 2 heavy jobs at once, niced, 20 min cap. Re-entrant (nested calls run directly).
+# usage: tools/heavy <cmd> [args…]      HEAVY_MAX=seconds to change the cap
+[ -n "$HEAVY_HELD" ] && exec "$@"
 D=/tmp/claude-0/s/725425805060/scratchpad/locks; mkdir -p "$D"
 while :; do
   for i in 1 2; do
     exec 9>"$D/slot$i"
-    if flock -n 9; then nice -n 5 "$@" 9>&-; r=$?; flock -u 9; exit $r; fi
+    if flock -n 9; then HEAVY_HELD=1 timeout -k 10 "${HEAVY_MAX:-1200}" nice -n 5 "$@" 9>&-; r=$?; flock -u 9; exit $r; fi
   done
   sleep 0.$((RANDOM % 7 + 3))
 done

@@ -9,7 +9,7 @@ This file is the single source of truth between teams. If reality forces a chang
 - **No silent gaps**: when data is missing, make the best-supported choice, keep going, and record it in `status/data/gaps/<team>.json`
   (`[{ "item","what_is_missing","what_we_assumed","confidence":0-1 }]`).
 - **Look at your work**: every visual deliverable is rendered and *viewed* (Read the PNG) from several angles, compared with the references, fixed, re-rendered. "It ran" is not "it looks right".
-- **Ownership**: write only inside paths your team owns (section 2). Need something elsewhere → say it in your report. Never touch files outside `status/` (the repo root is another project).
+- **Ownership**: write only inside paths your team owns (section 2). Need something elsewhere → say it in your report. Never touch files outside `status/` (the repo root is another project). Files shared by several teams are split into per-team fragments (`materials.d/`, `furniture.d/`, `gaps/`, `credits/`).
 - **Git**: do not commit, push, branch or stash. The lead commits.
 - **References are not assets**: brochure pages, GovMap ortho-photos and 360° panoramas live in the scratchpad and are for looking/measuring only. Never copy them (or crops/derived textures) into the repo. Ship only: our own work, CC0 (Poly Haven, ambientCG), OSM (ODbL), Copernicus DEM / Sentinel-2. Log every third-party item in `status/data/credits/<team>.json` (`[{name,author,license,url,used_for}]`).
 - **Privacy**: no user names/e-mails in requests, files or headers. Generic User-Agent only.
@@ -24,7 +24,9 @@ This file is the single source of truth between teams. If reality forces a chang
   Front = the way a seated person looks (chairs, sofas, WC), the way doors/drawers face (cabinets, kitchenettes, basins), the way the *user looks* for desks (user sits at −y side of the desk), driving direction for vehicles.
 - North in plan ≈ (−0.885, +0.465) (computed: bearing 0°). The brochure's north arrow is wrong – ignore it.
 - Geo: `status/data/frames.json` + `status/pipeline/lib/frames.py` (B ↔ local EN ↔ ITM ↔ lat/lon, page pixels ↔ B).
-- Levels (`status/data/levels.json`): L00 0.00 (ground, retail + lobby, 8.10 high) · L01 8.10 · L02 12.10 · L03 16.10 · L04 20.10 · L05 24.10 · L06 28.10 · L07 32.10 · L08 36.10 · L09 40.10 · L10 44.10 · L11 roof 48.10 · tower screen top 51.20. Storey 4.00, slab 0.35, finished ceiling 2.95 above FFL. Plaza ±0.00 is ~6 risers (0.90) above the W-corner sidewalk.
+- **Levels** (`status/data/levels.json`, always read the file, never copy numbers): L00 0.00 (ground, retail + lobby, 6.90 high) · L01 6.90 · then 3.80 per storey: L02 10.70 · L03 14.50 · L04 18.30 · L05 22.10 · L06 25.90 · L07 29.70 · L08 33.50 · L09 37.30 · L10 41.10 · L11 roof 44.90 · tower screen top 48.15. Slab 0.35, finished ceiling 2.95 above FFL. Plaza ±0.00 is 7 risers (1.05) above the W-corner sidewalk.
+  **Revised 2026-12-24; these values replace the older 8.10 / 4.00 / 48.10 / 51.20 (and transom 4.62, sign band 5.68–8.10) wherever a task brief still quotes them.** Source: architect's original renders on status-nesher.co.il, cameras solved from 63 curtain-wall mullions (0.2–0.7 px rms) and 12 rear windows at their plan positions: storey 3.77–3.83 m in both, ground floor 1.80–1.82 storeys; cross-checks: terrace balustrade 1.12 m, people 1.78 m. Confidence 90 % storey, 85 % ground floor (that this is the designer's model; no section drawing is published).
+- **Facade heights** (`levels.json → facade`): shop-door transom 3.91 · sign band 4.71–5.81 · glazing strip above it to the floor line 6.90 · one strong transom per storey exactly at each FFL · spandrel/shadow box from the ceiling line (FFL+2.95) up to the next FFL (the slim transom at its lower edge is visible only in the newer brochure renders) · NE windows FFL+0.00…+2.88 (1.04 wide, pitch 2.097) · N windows FFL−0.20…+2.83 (1.00 wide, pitch 2.00) with a fixed lower pane (~1.0 high), ground-floor N windows 0…5.94 (tall slots) · dark reveals ≥ 0.25 deep · SW/SE white roof band 44.30–45.20, glass balustrade above · NE wall parapet 46.05 · N wall and tower screen 48.15 (one continuous high white wall on the N side, see slide-2).
 - L06–L10 share one plan (`L06`).
 
 ### Known geometry (approx.; the digitized JSON wins)
@@ -73,7 +75,8 @@ Layout ids: `plan` (exactly as drawn in the brochure), `open`, `exec`, `clinic`,
 Ceiling lights belong to the shell (same for every layout).
 
 ### 3.4 Furniture catalogue – `data/furniture_catalog.json`
-`{ id: {name_he,name_en,group,size:[w,d,h],glb,lods:[tris…],slots:[…],stretch:"w"|"wd"|null} }`. GLB = `assets/furniture/<id>.glb`, nodes `LOD0`,`LOD1`,`LOD2`; origin on the floor at footprint centre; front per section 1.
+`{ id: {name_he,name_en,group,size:[w,d,h],glb,lods:[tris…],slots:[…],stretch:"w"|"wd"|null} }`. GLB = `assets/furniture/<id>.glb`, nodes `LOD0`,`LOD1`,`LOD2`; origin on the floor at footprint centre (wall-mounted / ceiling items as noted in the seed); front per section 1.
+`furniture_catalog.json` is the lead's seed and read-only: each furniture team writes measured values (`size`, `lods`, `slots`, `stretch`, notes, extra assets) to `data/furniture.d/<team>.json`; the runtime merges them over the seed (`tools/merge-catalog.mjs`).
 
 ### 3.5 Materials – `data/materials.d/<team>.json`, merged by `tools/merge-materials.mjs` into `data/materials.json`
 ```jsonc
@@ -89,6 +92,9 @@ Ceiling lights belong to the shell (same for every layout).
 ```
 Texture set `assets/tex/<set>/{albedo,normal,arh}.ktx2`: 1024², tileable, `arh` = R ambient occlusion, G roughness, B height; normal = OpenGL (+Y).
 Glass ids (special shader): `glass_facade glass_spandrel glass_retail glass_balustrade glass_partition glass_door glass_car mirror`.
+
+**Foliage** (trees, shrubs, flowers, grass cards, indoor plants): alpha-tested cards use an atlas instead of a tiling set: `"atlas":"atlas_trees"`, `"flags":["foliage","two_sided"]`, `"alphaTest":0.5`, `"translucency":0..1`; files `assets/plants/<atlas>_{albedo,normal,arh}.ktx2` (albedo = RGBA with alpha, colours bled under the transparent area; arh.b = translucency mask). `TEXCOORD_0` = atlas uv 0..1 for those primitives. Wind: optional attribute `_WIND` vec2 = (bend weight 0..1, phase 0..1).
+**Vehicles**: body paint = material id `car_paint` (slot `paint`); the instance `variant` 0–7 picks white, black, graphite, silver, blue, red, beige, dark green.
 
 ### 3.6 Instances – `data/instances/<team>_<name>.json`
 `{ "asset":"assets/plants/olive_a.glb", "items":[[x,y,z,rotDeg,scale,variant],…] }` (B frame).
@@ -132,9 +138,13 @@ Total shipped ≤ 120 MB, first interactive view ≤ 35 MB, no file > 20 MB. In-
 ## 9. Checking your work
 - `node status/tools/preview.mjs --glb a.glb,b.glb --cam x,y,z --look x,y,z [--fov 45] [--time day|dusk] [--w 1280 --h 720] [--clay] [--wire] --out /path.png` – quick neutral render of GLBs with `materials.json` colours/textures (B-frame coordinates).
 - `node status/tools/shot.mjs --shot <name> [--time 18.9] [--q high] --out /path.png` – the real app.
-- `status/data/shots.json` – named cameras that match the brochure images.
+- `status/data/shots.json` – named cameras that match the brochure images. Optional keys: `pp:[x,y]` principal point as fraction of the frame from top-left (level street cameras with vertical shift; default centre), `size:[w,h]` of the matched reference, `note`.
+- `status/data/photogrammetry.json` – positions measured from the original renders (signs, slot frames, roof objects, plaza, solved cameras), with uncertainty. `render_z` = height in the 9-storey render, `z` = height in our 10-storey building (+3.80 for everything on the roof and the STATUS sign). Tools: `status/pipeline/lib/camsolve.py`, `status/qa/overlay.py`. Owner: Photogrammetry.
 
 ## 10. References (`$SCRATCH`)
+- **Which source wins.** Plans: brochure pages 17–22 (Dec 2026) over the website's plan PDFs (Mar 2025; floors 2, 3, 5 identical, floor 4 was re-divided from 18 to 11 offices). Proportions and geometry: the *original* renders in `web/` and the tour scene `e` (the brochure's pictures of the same views are retouched: floor lines are unevenly spaced). Look, materials, lobby design, mood: the brochure (newer).
+- `web/` original renders from the project website (1066×730): `slide-1` SW facade, `slide-2` **complete rear in daylight (NE + N + SE facades, terrace, rear shops, plaza edge, lawn, turning circle)**, `slide-3`/`img04.jpg` junction corner in daylight, `slide-4` cafe corner with steps and planters, `slide-7` roof, `slide-8` aerial in the real site with the designed plaza, `slide-5/-6` older lobby version (do not follow). `web/solve_front.py`, `web/solve_rear2.py` = camera solves.
+- `tour/e_front_low.jpg`, `tour/e_bldg_crop.jpg`: designed plaza from the air: revolving door on the NW face, slab sign STATUS at the junction steps, tall STATUS totem at x≈15.5 on the SW face, cafe terrace W/NW, two white-parasol and four coral-parasol groups towards SE, planting strip with one gap along Bar-Yehuda.
 - `pdf/pages/p-17…22.png` plans at 300 dpi (4167×2500); `pdf/src.pdf` (page 17 is full vector CAD; `pdf/p17.pkl` = parsed paths in B metres); `pdf/reg.json` page registration; `view/pg-NN.jpg` all 25 pages at 150 dpi.
 - Full-res renders: `pdf/imgs_-003` (aerial roof, p5), `-007` (SW façade dusk, p9), `-008` (rear, p10), `-009` (lobby, p11), `-010` (elevator lobby, p12), `-011` (entrance corner, p13), `-012` (street café, p14), last image (aerial dusk, p24); pages 3 and 4 for dusk corner and rooftop.
 - `gis/ortho_site.jpg` (2026 ortho; centre local E,N = 80,0; half 130 m; 8 px/m), `gis/ortho_bldg.jpg` (centre 86,−10; half 46 m; 20 px/m), `gis/ortho.py cx cy half z px_per_m out.jpg` for more, `gis/osm_*.xml` + `gis/osmload.py`.

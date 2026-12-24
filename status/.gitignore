@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+node_modules/
+engine/target/
+engine/**/target/
+*.blend1
+.DS_Store
