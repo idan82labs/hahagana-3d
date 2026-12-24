@@ -13,6 +13,7 @@
 //   RT_TEXTURES = colour textures at the hits (samples uAlbedoArr), RT_LIGHTMAP = baked lightmaps of the floor the camera is on (samples uRtLm): for sharp reflections in floors and tables
 // Everything a ray visits is one cell = 2 texels of uRtTex; the bit layout is described in cells.rs, the traversal is the same as in trace.rs.
 import * as THREE from 'three';
+import { BALCONY } from '../render/glsl/balcony.glsl.js';
 import { G } from '../render/globals.js';
 import { SKY, SKY_HD } from '../render/sky.js';
 import { BRDF } from '../render/glsl/brdf.glsl.js';
@@ -73,6 +74,7 @@ float rtNear = 0.;     // hits closer than that (m) do not count: for rays that 
 float rtSpread = 0.;   // how much wider than a pixel the ray is (m per metre of its length): textures and the ground are read blurred, for rough surfaces that send several rays
 bool rtNoLamps = false; // rtShade() leaves out what everything in the list of lights sends out itself: for shaders that add it with rtLightGuess or rtLampLight. What is too faint for the list stays
 bool rtBack = false;   // the last hit of rtTrace() shows its back side
+vec3 rtLift = vec3(0.); // from the last hit up to the round surface that its flat triangle stands for (m): there the sun is asked for, the flat one lies in the shade of what is drawn
 vec3 rtSunPart = vec3(0.); // part of what rtShade() gave last: sunlight that falls on the hit directly and leaves it matt, without the highlight (0 for leaves and ground; before the haze on the way)
 vec3 rtGlossF = vec3(0.), rtGlossL = vec3(0.); float rtGlossR = 1.; // the same for what a smooth hit mirrors (roughness below .3, or varnished): share of the mirror image, the light that rtShade() has assumed in it, roughness. Whoever follows the ray further adds rtGlossF * (found - rtGlossL)
 
@@ -192,13 +194,13 @@ vec4 rtCorner(uint k, vec3 g, out vec3 n) {
   n = normalize(vec3(e.x - (e.x < 0. ? -t : t), 1. - abs(e.x) - abs(e.y), e.y - (e.y < 0. ? -t : t))); return vec4(1., 1., 1., b.w == 252u ? 254. / 255. : float(b.z) / 255.);
 }
 bool rtTrace(vec3 ro, vec3 rd, float tmax, out RtHit h) {
-  h = RtHit(tmax, vec3(0., 1., 0.), vec3(1.), 1., vec2(0.), -1, 0, -1, -1, 0.); rtPane = RT_FAR; rtBack = false; if (uRtPar.x < 1.) return false;
+  h = RtHit(tmax, vec3(0., 1., 0.), vec3(1.), 1., vec2(0.), -1, 0, -1, -1, 0.); rtPane = RT_FAR; rtBack = false; rtLift = vec3(0.); if (uRtPar.x < 1.) return false;
   float t = tmax; bool ground = rtGroundHit(ro, rd, t); uint prim, inst; vec2 wt;
   if (rtWalk(ro, rd, uRtPar.zw, false, t, prim, inst, wt)) {
     uint c = prim >> 1u; uvec4 A, B, C, D; rtRead(c, 0, A, B); rtRead(c, int(uRtPar.y), C, D); bool two = (prim & 1u) != 0u; uint meta = rtNibbles(B);
     mat3x4 P = mat3x4(vec4(A & 0xfffffu), vec4(B & 0xfffffu), vec4(A >> 20u | (B >> 8u & 0xff000u))); vec3 a = vec4(1., 0., 0., 0.) * P, e = (two ? vec4(0., 0., 1., 0.) : vec4(0., 1., 0., 0.)) * P - a, f = (two ? vec4(0., 0., 0., 1.) : vec4(0., 0., 1., 0.)) * P - a, n = normalize(cross(e, f)), g, n0, n1, n2; uvec3 k = two ? uvec3(C.x, C.z, C.w) : C.xyz, w = two ? uvec3(D.x, D.z, D.w) : D.xyz; vec3 q = vec3(1. - wt.x - wt.y, wt);
-    vec4 tint = rtCorner(k.x, n, n0) * q.x + rtCorner(k.y, n, n1) * q.y + rtCorner(k.z, n, n2) * q.z; g = n; n = n0 * q.x + n1 * q.y + n2 * q.z;
-    if (inst != RT_NONE) { uvec4 I, J; rtRead(inst, 0, I, J); vec2 r = uintBitsToFloat(I.xy); mat3 m = mat3(r.x, 0., r.y, 0., length(r), 0., -r.y, 0., r.x); g = normalize(m * g); n = m * n; } rtBack = dot(g, rd) > 0.; n = normalize(dot(n, rd) > 0. != rtBack && dot(n, g) < 0. ? -n : n); if (rtBack) { n = -n; g = -g; }
+    vec4 tint = rtCorner(k.x, n, n0) * q.x + rtCorner(k.y, n, n1) * q.y + rtCorner(k.z, n, n2) * q.z; g = n; n = n0 * q.x + n1 * q.y + n2 * q.z; vec3 v = e * q.y + f * q.z; rtLift = (n0 * (q.x * min(dot(v, n0), 0.)) + n1 * (q.y * min(dot(v - e, n1), 0.)) + n2 * (q.z * min(dot(v - f, n2), 0.))) * -.0625;
+    if (inst != RT_NONE) { uvec4 I, J; rtRead(inst, 0, I, J); vec2 r = uintBitsToFloat(I.xy); mat3 m = mat3(r.x, 0., r.y, 0., length(r), 0., -r.y, 0., r.x); g = normalize(m * g); n = m * n; rtLift = m * rtLift / dot(r, r); } else rtLift /= uRtGrid.w; rtBack = dot(g, rd) > 0.; n = normalize(dot(n, rd) > 0. != rtBack && dot(n, g) < 0. ? -n : n); if (rtBack) { n = -n; g = -g; }
     vec3 r = reflect(rd, n); float s = dot(r, g); if (s < .02) n = normalize(r + g * (.02 - s) - rd); // at the rim of a round thing of few triangles: never away from the ray, and what it mirrors never inside of it
     vec2 uv = vec2(uvec2(w.x, w.x >> 14u) & 16383u) * q.x + vec2(uvec2(w.y, w.y >> 14u) & 16383u) * q.y + vec2(uvec2(w.z, w.z >> 14u) & 16383u) * q.z;
     h = RtHit(t, n, tint.rgb, tint.a, (meta & 4096u) != 0u ? uv / 8192. - .5 : uv / 64. - 128., int(meta & 511u | meta >> 15u << 9u), int(rtNibbles(D)), int(prim), inst == RT_NONE ? -1 : int(inst), (meta & 8192u) != 0u ? -1. : float(pcg3(uvec3(a + .5 * (two ? e : f))).x >> 8u) / 16777216.);
@@ -226,9 +228,11 @@ vec4 rtLamps(vec3 p) { return textureLod(uOutTex, p.xz * uOutXf.xy + uOutXf.zw, 
 /** radiance of the lit paving around p */
 vec3 rtPaving(vec4 m) { return (skyIrradiance(vec3(0., 1., 0.)) * m.a + uSunE * (max(uSunDir.y, 0.) * mix(.35, .85, m.a)) + uOutCol[0] * (m.r * uLampB.x) + uOutCol[1] * (m.g * uLampB.y) + uOutCol[2] * (m.b * uLampA.z)) * vec3(.21, .2, .185) * INV_PI * mix(1., .45, uWet); }
 float rtSkyVis(vec3 p, vec4 m) { return mix(m.a, 1., clamp(max(p.y - 1., 0.) * .02, 0., 1.)); }
+${BALCONY}
 /** irradiance from sky and lamps outside */
 vec3 rtOutside(vec3 p, vec3 n, vec4 m) {
   float h = max(p.y - 1., 0.), low = .5 - .5 * n.y; vec3 E = max(skyIrradiance(n) - max(skyIrradiance(vec3(0., -1., 0.)), 0.) * low, 0.) * mix(rtSkyVis(p, m), 1., low) + rtPaving(m) * (PI * low); // the ground of the sky is an even grey: here it is the street with its lamps
+  if (uLampA.z > .01 && p.y > uRtLevel[1].x - .1) { int l = 1; for (int i = 2; i < 11; i++) if (p.y > uRtLevel[i].x - .1) l = i; E += balconyLight(vec3(p.x, p.y - uRtLevel[l].x, p.z), l, n) * uLampA.z; }
   return E + (uOutCol[0] * (m.r * uLampB.x * exp(-h * .12)) + uOutCol[1] * (m.g * uLampB.y * exp(-h * .3)) + uOutCol[2] * (m.b * uLampA.z * exp(-h * .15))) * max(.45 + .55 * n.y, .25);
 }
 /** what a surface outside mirrors: sky, or lit paving below the horizon */
@@ -363,7 +367,7 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
         E = rtInside(q, n, office, level, h.seed < 0. ? h.uv : vec2(1.), dim, baked); Lr = E * (.5 * INV_PI); if (open > 0.) { float o = open * mix(.4, 1., smoothstep(0., 3.1, q.y)); E += (max(skyIrradiance(n), 0.) + uSunE * (max(uSunDir.y, 0.) * .07)) * o; Lr = mix(Lr, envRadiance(R, rough), o * smoothstep(-.1, .4, R.y)); } } else { E = rtOutside(p, n, m); Lr = rough < .7 || metal > .3 ? rtMirror(R, rough, m) : envRadiance(R, rough) * mix(.35, 1., rtSkyVis(p, m)); }
       E *= multiBounceAO(baked ? micro : ao, alb); vec3 Lg = Lr * (specOcclusion(nv, ao, rough) * horizonOcclusion(R, n)); L = diff * E * INV_PI + F * Lg; if (rough < .3) { rtGlossF = F; rtGlossL = Lg; rtGlossR = rough; }
       if (max3(uSunE) > 0.) {
-        float s = leaf ? rtSun(p + uSunDir * .06, uSunDir, vec2(0., .6)) : rtSun(p, n, vec2(1.6, .6)); vec3 sun = uSunE * s; if (in_) sun *= mix(uRtGlassT, vec3(1.), open * smoothstep(.1, .4, uSunDir.y));
+        float s = leaf ? rtSun(p + uSunDir * .06, uSunDir, vec2(0., .6)) : rtSun(p + rtLift, n, vec2(1.6, .6)); vec3 sun = uSunE * s; if (in_) sun *= mix(uRtGlassT, vec3(1.), open * smoothstep(.1, .4, uSunDir.y));
         if (leaf) L += pow(max(alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55) * (trans * INV_PI) * (sun * (clamp(-nl * .75 + .25, 0., 1.) + .9 * pow(max(-lv, 0.), 6.)) + (in_ ? vec3(0.) : skyIrradiance(-n) * (ao * .7)));
         if (nl > 0. && s > 0.) { vec3 H = normalize(V + uSunDir); float r = max(rough * rough, .09); sun *= nl * clamp(nl + 2. * micro * micro - 1., 0., 1.); vec3 matt = sun * diff * diffuseRough(nv, nl, lv, metal > .5 ? 0. : smoothstep(.55, .95, rough) * .8); L += matt + sun * (dGGX(max(dot(n, H), 0.), r) * vSmith(nv, nl, r)) * fresnelSchlick(F0, max(dot(V, H), 0.)); if (!leaf) rtSunPart = matt; } }
       if (coat > .01) { float f = coat * (.04 + .96 * pow5(1. - nv)); vec3 Lc = in_ ? Lr : rtMirror(R0, .06, m), G = rtGlossF * (1. - f); L = L * (1. - f) + f * Lc; rtSunPart *= 1. - f; rtGlossL = (G * rtGlossL + f * Lc) / max(G + f, vec3(1e-5)); rtGlossF = G + f; rtGlossR = .06; }

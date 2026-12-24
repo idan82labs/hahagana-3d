@@ -100,7 +100,7 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
   function plain(r, at = 0) {
     const own = r * 32 + where(at); let i = plainRow.get(own); if (i !== undefined) return i; const id = S.rows[r], d = S.defs[id] || { color: '#8f8c87', rough: .7 }, t = S.glass[id]; let def = d, glass = null;
     if (t) { if (t.kind === 4 && t.frost > .5) def = { color: '#e4ebe8', rough: 1, spec: .5, translucency: .55, flags: ['two_sided'] }; // etched on both sides
-      else { def = { color: '#808080' }; glass = [...t.r0, ...t.b0, ...t.t0, ...(t.kind === 1 ? BACKING : t.kind === 7 ? [1e-4, 1e-4, 1e-4] : [0, 0, 0]), t.ghost, t.kind < 2 ? 1 : 0, t.tilt, t.bow, t.wave]; } }
+      else { def = { color: '#808080' }; glass = [...t.r0, ...t.b0, ...t.t0, ...(t.kind === 1 ? BACKING : t.kind === 7 ? [1e-4, 1e-4, 1e-4] : [0, 0, 0]), t.ghost, t.kind < 2 ? 1 : 0, t.tilt, t.bow, t.wave, Math.max(0, ['none', 'dots', 'lines', 'band'].indexOf(t.mark))]; } }
     else if (d.flags?.includes('foliage') && d.translucency === undefined) def = { ...d, translucency: .5 };
     else if (/^car_paint/.test(id)) def = { ...d, slot: 'paint' };
     const q = S.macro?.[r]; if (q && !glass) def = { ...def, macro: q[0], macroRough: q[1], puddle: q[2], grain: (q[3] & 128) > 0, flags: [...(def.flags || []), ...(q[3] & 16 ? ['wet'] : [])] };

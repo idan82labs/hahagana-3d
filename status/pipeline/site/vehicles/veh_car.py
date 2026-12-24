@@ -174,7 +174,7 @@ class Car:
                     v = sp["trim"][n]
                     with k.ghost(): sh.skin(k, "w", g.intersection(W).difference(unary_union(holes)), v.get("m", "car_trim"), PM if v.get("m", "car_trim") in ("car_trim", "veh_alloy") else PW, off=v.get("off", .002), lip=q((.0025, .008), None, None) if v.get("w") else None, **T)
             for c in cuts:
-                if L == 0: sh.skin(k, "w", LineString(c).simplify(.001).buffer(gap / 2 + .007, cap_style="flat", join_style="mitre").difference(shut), "veh_gap", None, off=-.006, h=.010, tol=.0022, lmax=.45, ang=16)
+                if L == 0: sh.skin(k, "w", LineString(c).simplify(.001).buffer(gap / 2 + .009, cap_style="flat", join_style="mitre").difference(shut), "veh_gap", None, off=-.0036, h=.010, tol=.0012, lmax=.45, ang=16)
                 elif L == 1: sh.strip(k, "w", c, gap + .002, "veh_gap", .0014, h=.012, tol=.005, lmax=.7)
             s.centre(k, PT, line); s.windows(k, PW); s.panes(k, PW); s.openings(k, PW, cut)
             if L == 1:
@@ -221,7 +221,7 @@ class Car:
             inner = p.buffer(-.006).union(p.intersection(sbox(0, p.bounds[1] + .006, .02, p.bounds[3] - .006))); b = sp.get("frit", .035); day = inner.buffer(-b).union(inner.intersection(sbox(0, inner.bounds[1] + b * 1.6, .06, inner.bounds[3] - b)))
             s.ceil = s.ceil.difference(day); sh.skin(k, "t", p.difference(inner), "veh_seal", s.GT, off=-.004, **T); sh.skin(k, "t", inner.difference(day), "veh_gloss_black", None if L else s.GT, off=-.004, **T); sh.skin(k, "t", day, "glass_car", s.GT, off=-.0045, **T)
         # what shows in the joints
-        if L < 2: sh.strip(k, "t", line, q(.020, .012), "veh_gap", q(-.006, .0012), tol=q(.0022, .004), lmax=.45)
+        if L < 2: sh.strip(k, "t", line, q(.024, .012), "veh_gap", q(-.0036, .0012), tol=q(.0012, .004), lmax=.45)
         if L == 0: sh.strip(k, "t", [(0, yh), *[(x, fw(x, yh)) for x in np.linspace(.05, .95, 10) if x < np.interp(yh, line[::-1, 1], line[::-1, 0]) - .01]], .03, "veh_gap", -.006)
         s.fw, s.fr = fw, fr
 
@@ -376,7 +376,7 @@ class Car:
             with k.both(): sh.skin(k, "t", s.ceil, "veh_headliner", None, off=-.032, flip=True, h=.2, tol=.004, ang=25, lmax=.6)
             if sp.get("liner") == "end" and y1 < s.yr:                 # floor of the boot, above the wheels
                 P, N = sh.eval("w", np.c_[np.linspace(float(sh.ts(y1 + .06)), sh.t5, 9), np.full(9, 2 * s.R + .05)]); R = (P - N * .03)[:, :2]; R[-1, 0] = 0; R = np.r_[R, (R[:-1] * (-1, 1))[::-1]]; k.tris("veh_cabin", np.c_[R, np.full(len(R), 2 * s.R + .05)], [tuple(range(len(R)))[::-1]])
-            y, z = sp["dash"]; X = np.linspace(-w, w, k.q(9, 5)); gy = np.linspace(y - .1, y + .9, 60); D = []
+            y, z = sp["dash"]; wd = max(w, min(w + .22, float(sh.pos("w", np.c_[np.full(3, sh.ts(y + .05)), [zf + .04, (zf + z) / 2, z]])[:, 0].min()) - .048)); X = np.linspace(-wd, wd, k.q(9, 5)); gy = np.linspace(y - .1, y + .9, 60); D = []
             for x in X:                                             # its front edge follows the glass
                 h = sh.pos("t", np.c_[np.full(60, abs(x)), gy])[:, 2]; ye = gy[max(0, int(np.argmax(h < z + .045)) - 1)] - .02 if (h < z + .045).any() else gy[-1]; ye = max(min(ye, y + .52), y + .12); D.append([(x, ye, z - .02), (x, lerp(y, ye, .55), z + .032), (x, y + .08, z + .03), (x, y - .02, z - .01), (x, y - .03, z - .09), (x, y + .03, z - .20), (x, y + .10, zf)])
             k.loft(D, "veh_cabin", angle=35)

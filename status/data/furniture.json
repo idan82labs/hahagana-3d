@@ -423,7 +423,7 @@
 "group":"tree","slots":[],"stretch":null,"ready":true},
 "pine_aleppo_a":{"glb":"assets/plants/pine_aleppo_a.glb","name_en":"Aleppo pine","name_he":"אורן ירושלים","size":[5.79,7.33,10.8],"bbox":[[-2.289,-3.825,0],[3.506,3.506,10.8]],"lods":[18662,4532,646,16],"materials":["bark_pine","leaf_pine"],"far":{"glb":"assets/plants/trees_far.glb","node":"pine_aleppo_a"},
 "group":"tree","slots":[],"stretch":null,"ready":true},
-"jacaranda_a":{"glb":"assets/plants/jacaranda_a.glb","name_en":"Jacaranda, summer foliage","name_he":"סיגלון עלי־מימוסה","size":[7.24,7.01,8],"bbox":[[-3.939,-3.272,0],[3.299,3.735,8]],"lods":[12232,4448,646,16],"materials":["bark_grey","leaf_jacaranda"],"far":{"glb":"assets/plants/trees_far.glb","node":"jacaranda_a"},
+"jacaranda_a":{"glb":"assets/plants/jacaranda_a.glb","name_en":"Jacaranda, summer foliage","name_he":"סיגלון עלי־מימוסה","size":[7.24,7.01,8],"bbox":[[-3.939,-3.272,0],[3.299,3.735,8]],"lods":[12232,4454,646,16],"materials":["bark_grey","leaf_jacaranda"],"far":{"glb":"assets/plants/trees_far.glb","node":"jacaranda_a"},
 "group":"tree","slots":[],"stretch":null,"ready":true},
 "washingtonia_a":{"glb":"assets/plants/washingtonia_a.glb","name_en":"Mexican fan palm, tall","name_he":"וושינגטוניה חסונה, גבוהה","size":[3.06,3.18,12.4],"bbox":[[-1.91,-1.367,0],[1.152,1.815,12.4]],"lods":[8835,1682,363,16],"materials":["bark_palm","leaf_palm_dead","leaf_washingtonia","palm_petiole"],"far":{"glb":"assets/plants/trees_far.glb","node":"washingtonia_a"},
 "group":"tree","slots":[],"stretch":null,"ready":true},

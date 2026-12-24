@@ -235,6 +235,9 @@ fn spread(a: &[f32], b: &[f32], id: &[u32], n: usize, r: usize) -> Vec<f32> {
     let one: Vec<(f32, f32)> = par::map(n * n, |i| if id[i] == 0 { (0.0, 0.0) } else { (0.5 * sq(a[i] - b[i]), 1.0) });
     window(&one, id, n, r).into_iter().map(|s| if s.1 > 0.0 { s.0 / s.1 } else { 0.0 }).collect()
 }
+/// The most that one texel can add to the distance of two patches (weights end at 8 on average over the patch). Without a limit a single hot sample makes all patches
+/// around it unlike any other, and a disc of raw noise stays there. A line of texels, as an edge of a shadow, still tells patches apart
+const MOST: f32 = 40.0;
 /// Weighted means of `data`, weights from patches of `guide` with variance `var`
 fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], var: &[Vec<f32>], id: &[u32], normal: &[Vec3], n: usize, f: &Filter) -> Vec<Vec<f32>> {
     let ch = data.len();
@@ -276,7 +279,7 @@ fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], var: &[Vec<f32>], id: &[u32], nor
                         let scale = 1.0 / (f.k * f.k);
                         for (i, e) in row[x0..x1].iter_mut().enumerate() {
                             let (a, b) = (va[i], vb[i]);
-                            *e += (sq(ga[i] - gb[i]) - (a + b.min(a))) * scale / (a + b + fl);
+                            *e += ((sq(ga[i] - gb[i]) - (a + b.min(a))) * scale / (a + b + fl)).min(MOST);
                         }
                     }
                     for x in x0..x1 {
@@ -564,6 +567,25 @@ mod tests {
             assert!((o[0][48 * n + x] / truth(48 * n + x) - 1.0).abs() < 0.12 && (o[0][53 * n + x] / 0.2 - 1.0).abs() < 0.12, "edge at {x}: {} {}", o[0][48 * n + x], o[0][53 * n + x]);
             assert!((o[0][20 * n + 50] / 6.0 - 1.0).abs() < 0.1);
         }
+    }
+    /// a hot sample that is left in one half: the noise around it goes away like everywhere else, a shadow line one texel wide stays
+    #[test]
+    fn hot_samples_keep_no_noise_around_them() {
+        let n = 96;
+        let id = vec![1; n * n];
+        let hot = [(20, 20), (70, 30), (30, 70), (75, 75)];
+        let truth = |i: usize| if i % n == 50 { 0.3 } else { 1.0 };
+        let mut r = Rng::new(11);
+        let mut noisy = || vec![(0..n * n).map(|i| truth(i) * (1.0 + 0.4 * (r.f() + r.f() + r.f() + r.f() - 2.0))).collect::<Vec<f32>>(); 1];
+        let mut m = Halves { size: n, a: noisy(), b: noisy() };
+        hot.iter().for_each(|&(x, y)| m.a[0][y * n + x] = 40.0);
+        let o = denoise(&m, &id, &vec![Vec3::Y; n * n], &Filter::default());
+        let rough = |x: usize, y: usize| { let i = y * n + x; (o[0][i] - 0.25 * (o[0][i - 1] + o[0][i + 1] + o[0][i - n] + o[0][i + n])).abs() };
+        for (x, y) in hot {
+            let ring: Vec<f32> = (-3..=3).flat_map(|b: isize| (-3..=3).map(move |a: isize| (a, b))).filter(|q| q.0.abs().max(q.1.abs()) > 1).map(|(a, b)| rough((x as isize + a) as usize, (y as isize + b) as usize)).collect();
+            assert!(ring.iter().sum::<f32>() / ring.len() as f32 <= 0.03, "{x} {y}: {ring:?}");
+        }
+        assert!((10..90).all(|y| o[0][y * n + 50] < 0.5 && o[0][y * n + 52] > 0.8));
     }
     /// texels without light among neighbours a little below zero, as the estimate of the lamps gives them: nothing may become infinite, a bright dot goes away
     #[test]

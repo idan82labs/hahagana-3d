@@ -166,28 +166,31 @@ export function createLight(ctx, U, rows, maps_, store) {
 
   // ---------- outdoor lamp map (r street lamps, g shop-front spill, b facade LED, a sky visibility beside the building)
   const ON = 512, OS = 320, OX = -125, OZ = -175, out = new Uint16Array(ON * ON * 4), outTex = new THREE.DataTexture(out, ON, ON, THREE.RGBAFormat, THREE.HalfFloatType); outTex.minFilter = outTex.magFilter = THREE.LinearFilter; U.uOutTex.value = outTex; U.uOutXf.value.set(1 / OS, 1 / OS, -OX / OS, -OZ / OS);
-  const street = new Float32Array(ON * ON), spill = new Float32Array(ON * ON), led = new Float32Array(ON * ON), vis = new Float32Array(ON * ON).fill(1); let outDirty = false; const Q = Array.from({ length: 4 }, () => [0, 0, 0]);
-  /** form factor of a vertical rectangle on a horizontal element at height 0 */
+  const street = new Float32Array(ON * ON), spill = new Float32Array(ON * ON), led = new Float32Array(ON * ON), vis = new Float32Array(ON * ON).fill(1); let outDirty = false;
+  /** horizontal parts (x, z) of the light of the street lamps and of the shop fronts, in the units of street and spill: together with those, the direction it comes from. Phones do without */
+  const from = lean ? null : Array.from({ length: 4 }, () => new Float32Array(ON * ON)), SIDE = 3; const Q = Array.from({ length: 4 }, () => [0, 0, 0]);
+  /** form factor of a vertical rectangle on a horizontal element at height 0; FF = that for elements facing x, y and up */
+  const FF = [0, 0, 0];
   function quadFF(px, py, a, b, h0, h1) {
     const put = (i, x, y, z) => { const l = Math.hypot(x, y, z) || 1e-6; Q[i][0] = x / l; Q[i][1] = y / l; Q[i][2] = z / l; }; put(0, a[0] - px, a[1] - py, h0); put(1, b[0] - px, b[1] - py, h0); put(2, b[0] - px, b[1] - py, h1); put(3, a[0] - px, a[1] - py, h1);
-    let s = 0; for (let i = 0; i < 4; i++) { const u = Q[i], v = Q[(i + 1) % 4], t = Math.acos(Math.min(1, Math.max(-1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2]))), c = Math.sin(t); if (c > 1e-5) s += (u[0] * v[1] - u[1] * v[0]) * t / c; } return Math.abs(s) / (2 * Math.PI);
+    let s = 0, sx = 0, sy = 0; for (let i = 0; i < 4; i++) { const u = Q[i], v = Q[(i + 1) % 4], t = Math.acos(Math.min(1, Math.max(-1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2]))), c = Math.sin(t); if (c > 1e-5) { const k = t / c; s += (u[0] * v[1] - u[1] * v[0]) * k; sx += (u[1] * v[2] - u[2] * v[1]) * k; sy += (u[2] * v[0] - u[0] * v[2]) * k; } } const k = (s < 0 ? -1 : 1) / (2 * Math.PI); FF[0] = sx * k; FF[1] = sy * k; return FF[2] = s * k;
   }
   /** the building as a simple prism: outline of the typical floor without the balcony niche, at most 12 corners */
   const mass = () => { const o = ccw(outlines[5]); for (let t = 2.6; ; t += 1) { const s = simplify(o, t); if (s.length <= 12) return s; } };
   function buildOutdoor() {
-    const O = mass(), E = segs(O), G0 = segs(simplify(ccw(outlines[0]), .5)), n = 129, st = OS / (n - 1), cs = new Float32Array(n * n), cg = new Float32Array(n * n), cl = new Float32Array(n * n);
+    const O = mass(), E = segs(O), G0 = segs(simplify(ccw(outlines[0]), .5)), n = 129, st = OS / (n - 1), cs = new Float32Array(n * n), cg = new Float32Array(n * n), cl = new Float32Array(n * n), cx = new Float32Array(n * n), cz = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = OX + i * st, y = -(OZ + j * st), k = j * n + i; let f = 0, g = 0, l = 0; if (inPoly(O, x, y)) { cs[k] = .5; continue; }
       const side = (a, b) => ((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0])) / len(a, b);
       for (const [a, b] of E) if (side(a, b) > .05) { f += quadFF(x, y, a, b, 0, 48.5); if (a[1] < 1 && b[1] < 1) { const L2 = len(a, b) ** 2, t = Math.min(1, Math.max(0, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / L2)), q = Math.hypot(x - a[0] - t * (b[0] - a[0]), y - a[1] - t * (b[1] - a[1])), r = Math.hypot(q, 8); l += .56 * 8 * q / (r * r * r); } }
-      for (const [a, b] of G0) if (side(a, b) > .05 && Math.min(a[1], b[1]) < 1) g += quadFF(x, y, a, b, .1, 6) * Math.PI * .13;
+      for (const [a, b] of G0) if (side(a, b) > .05 && Math.min(a[1], b[1]) < 1) { const c = Math.PI * .13; g += quadFF(x, y, a, b, .1, 6) * c; cx[k] += FF[0] * c; cz[k] -= FF[1] * c; }
       cs[k] = Math.max(.12, 1 - f); cg[k] = g; cl[k] = l;
     }
-    const up = (src, dst) => { for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) { const x = (i + .5) / ON * (n - 1), y = (j + .5) / ON * (n - 1), a = Math.min(n - 2, x | 0), b = Math.min(n - 2, y | 0), u = x - a, v = y - b, k = b * n + a; dst[j * ON + i] = (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + n] * (1 - u) + src[k + n + 1] * u) * v; } }; up(cs, vis); up(cg, spill); up(cl, led); outDirty = true;
+    const up = (src, dst) => { for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) { const x = (i + .5) / ON * (n - 1), y = (j + .5) / ON * (n - 1), a = Math.min(n - 2, x | 0), b = Math.min(n - 2, y | 0), u = x - a, v = y - b, k = b * n + a; dst[j * ON + i] = (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + n] * (1 - u) + src[k + n + 1] * u) * v; } }; up(cs, vis); up(cg, spill); up(cl, led); if (from) { up(cx, from[2]); up(cz, from[3]); } outDirty = true;
   }
   /** lamps outside: [{x, y, z (world), ground = 0, cd = kilocandela straight down, side = kilocandela towards the horizon (lanterns, bollards)}] */
   function addStreetLamps(list, sign = 1) {
-    for (const p of list) { const h = Math.max(.4, p.y - (p.ground ?? 0)), R = Math.max(h, 2) * 5, cd = p.cd ?? 3.2, side = p.side ?? 0, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, r2 = q + h * h + .1; /* a texel is .62 m wide: the pool of a low lamp is as wide as that */ street[j * ON + i] = Math.max(0, street[j * ON + i] + sign * (cd * h + side * Math.sqrt(q)) * h / (r2 * r2) * Math.max(0, 1 - q / (R * R)) * 1.15); } }
+    for (const p of list) { const h = Math.max(.4, p.y - (p.ground ?? 0)), R = Math.max(h, 2) * 5, cd = p.cd ?? 3.2, side = p.side ?? 0, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, r2 = q + h * h + .1; /* a texel is .62 m wide: the pool of a low lamp is as wide as that */ const e = sign * (cd * h + side * Math.sqrt(q)) * h / (r2 * r2) * Math.max(0, 1 - q / (R * R)) * 1.15, o = j * ON + i; street[o] = Math.max(0, street[o] + e); if (from) { const c = e / Math.max(h, Math.sqrt(q) / SIDE); from[0][o] -= dx * c; from[1][o] -= dz * c; } } }
     outDirty = true;
   }
   // ---------- reflection proxy of the building: outline prism + emission map (perimeter x height), painted from the plan and the facade heights
@@ -207,7 +210,8 @@ export function createLight(ctx, U, rows, maps_, store) {
     }
     maps_.set(1, px);
   }
-  function uploadOutdoor() { if (!outDirty) return; outDirty = false; for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true; }
+  function uploadOutdoor() { if (!outDirty) return; outDirty = false; for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true;
+    if (from) { const px = new Uint8Array(ON * ON * 4), [a, b, c, d] = from, put = (o, x, z, m) => { const q = 127.5 / Math.max(SIDE * Math.max(m, 1e-5), Math.hypot(x, z)); px[o] = 128 + x * q; px[o + 1] = 128 + z * q; }; for (let k = 0; k < ON * ON; k++) { put(k * 4, a[k], b[k], street[k]); put(k * 4 + 2, c[k], d[k], spill[k]); } maps_.put(12, 0, 0, ON, ON, px); } }
 
   /** resolves when the plans are known; prepare() uses the outlines to tell inside from outside. A floor without a plan keeps the typical outline */
   const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { buildRooms(); buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });

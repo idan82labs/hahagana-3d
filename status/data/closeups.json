@@ -710,6 +710,60 @@
    "real": "Laminated glass 17 to 21 mm in a base shoe of 60 x 100 to 120 mm anodised aluminium, black wedge gaskets with straight 4 to 6 mm lips, joint of 10 mm between panes, green polished edge with a visible film line, cover sheet with 2 mm joints."
   },
   {
+   "id": "balcony_table",
+   "group": "facade",
+   "level": "L08",
+   "cam": [
+    18.78,
+    1.5,
+    34.12
+   ],
+   "look": [
+    18.36,
+    0.8,
+    33.62
+   ],
+   "fov": 45,
+   "time": 19.45,
+   "real": "Under the table top and the seats the deck has a quarter to a third of the light, with edges soft by 20 to 40 mm; a dark line of 1 to 3 mm where each glide stands; steel foot with satin powder coating, weld or bolt visible; porcelain slabs with open joints of 3 to 5 mm on pedestals."
+  },
+  {
+   "id": "balcony_soffit",
+   "group": "facade",
+   "level": "L08",
+   "cam": [
+    19.35,
+    0.35,
+    36.25
+   ],
+   "look": [
+    19.2,
+    0.95,
+    36.87
+   ],
+   "fov": 50,
+   "time": 19.45,
+   "real": "Light plaster or coated sheet that takes the warm light of the deck, darker only in the 8 mm joint; recessed lamp with a trim ring of 3 to 6 mm, the lens set back 5 to 20 mm, a soft bright ring on the board around it, no light line in the joint."
+  },
+  {
+   "id": "balcony_pot",
+   "group": "facade",
+   "level": "L08",
+   "cam": [
+    22.4,
+    1.12,
+    34.42
+   ],
+   "look": [
+    23.08,
+    0.52,
+    34.26
+   ],
+   "fov": 45,
+   "time": 19.45,
+   "real": "Pot of light fair-faced concrete with pin holes and a 5 to 10 mm rounded rim, substrate 30 to 50 mm below it, stems of 5 to 15 mm rising from the soil, single leaves of 30 to 60 mm that let light through, shade of the leaves on the wall behind."
+  },
+  {
    "id": "facade_cladding",
    "group": "facade",
    "level": "OUT",

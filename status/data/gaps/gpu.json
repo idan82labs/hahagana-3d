@@ -1,0 +1,20 @@
+[
+ {
+  "item": "WebGPU path tracer: speed on a real graphics card",
+  "what_is_missing": "No machine here has a graphics card; every run used the software device of the test browser",
+  "what_we_assumed": "Work per slice is measured while running and adapts to the card (slices of a few milliseconds); medium quality only takes part when the first slices are short enough. ctx.gpu.benchmark() measures rays per second and milliseconds per pass on the user's machine",
+  "confidence": 0.5
+ },
+ {
+  "item": "WebGPU path tracer: things of the drawn picture that it does not repeat",
+  "what_is_missing": "Edges rounded by the normals of the prepass, dirt that follows the shading of corners on the screen, baked corner shading in the vertices, roughness widened on the screen (seen in wide tile joints)",
+  "what_we_assumed": "Real shadows and light between surfaces replace the baked corner shading; the other three make small differences close to edges and joints",
+  "confidence": 0.7
+ },
+ {
+  "item": "WebGPU path tracer: difference to the reference in large rooms",
+  "what_is_missing": "Mean light of the lobby 3 to 4 % below and of an office 1 to 3 % above the Rust path tracer, measured with few paths per pixel in small pictures",
+  "what_we_assumed": "The remembered light of a patch has no direction, so the gloss of a surface seen by way of another one was only estimated; a correction is being tested",
+  "confidence": 0.6
+ }
+]

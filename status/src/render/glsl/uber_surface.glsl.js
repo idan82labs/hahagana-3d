@@ -28,7 +28,8 @@ struct Surf {
 };
 struct Tex { vec3 alb; vec2 dh; vec3 arh; };
 
-vec2 slopeOf(vec3 t) { vec3 n = t * 2. - 1.; return n.xy / max(n.z, .12); }
+/** slope of a normal map: x, y, z, or x and y alone with blue 0 (smaller files) */
+vec2 slopeOf(vec3 t) { vec2 n = t.xy * 2. - 1.; return n / max(t.z < .25 ? sqrt(max(1. - dot(n, n), 0.)) : t.z * 2. - 1., .12); }
 Tex texGrad(float l, vec2 uv, vec2 dx, vec2 dy) { return Tex(textureGrad(uAlbedoArr, vec3(uv, l), dx, dy).rgb, slopeOf(textureGrad(uNormalArr, vec3(uv, l), dx, dy).xyz), textureGrad(uArhArr, vec3(uv, l), dx, dy).rgb); }
 
 // ---- hex tiling (after Mikkelsen 2022): three randomly shifted (+ rotated) copies, blended by height so stones and blades stay crisp

@@ -23,7 +23,26 @@ def skin(b, P, face, mask, tint=(1, 1, 1)):
         if c == 1: q = q.copy(); q[:, 0] = np.where(q[:, 0] > .5665, 1.133 - q[:, 0], q[:, 0])
         if c == 3: q = np.tile([[.30, .60]], (len(q), 1)) + (q - q.mean(0)) * .1
         U[t] = atlas.cell(n + face)(q).reshape(-1, 3, 2)
-    m = mask & (k >= 0); q = np.round(U.reshape(-1, 2), 6); _, i, inv = np.unique(np.concatenate([w.reshape(-1, 1), np.repeat(k, 3)[:, None]], 1), axis=0, return_index=True, return_inverse=True); r = Mesh(p, f, q[i], inv.reshape(-1, 3), SKIN).faces(m); r.c[:, :3] = tint; return r
+    m = mask & (k >= 0); q = np.round(U.reshape(-1, 2), 6); _, i, inv = np.unique(np.concatenate([w.reshape(-1, 1), np.repeat(k, 3)[:, None]], 1), axis=0, return_index=True, return_inverse=True); r = Mesh(p, f, q[i], inv.reshape(-1, 3), SKIN); r.keep = np.ones(len(p), F32); L = rims(b)
+    for c in [b.p[L["mouth"]]] + [b.p[e] for e in L["eyes"]]: r.keep += 5 * np.exp(-(np.linalg.norm(b.p[:b.nb, None] - c[None, ::3], axis=2).min(1) / .007) ** 2).astype(F32) # lips and lids keep their shape longest
+    r = r.faces(m); r.c[:, :3] = tint; return r
+
+
+def rims(b):
+    """edges of the openings of the face: mouth, both eyes"""
+    if not hasattr(b, "rims"): L = [l for l in loops(b.f[charts(b) == 0]) if len(l) > 12]; m = max((l for l in L if abs(b.p[l, 0].mean()) < .01), key=lambda l: b.p[l, 1].mean()); b.rims = dict(mouth=m, eyes=[l for l in L if abs(b.p[l, 0].mean()) > .015 and b.p[l, 2].mean() > b.p[m, 2].mean() + .03 and b.p[l, 1].mean() > .08])
+    return b.rims
+
+
+def mouth(b, P):
+    """dark surface behind the lips: nobody looks through the head when they part a little"""
+    l = rims(b)["mouth"]; q = b.p[l].astype(float); l = np.roll(l, -int(np.argmin(q[:, 0]))); q = b.p[l].astype(float); e = int(np.argmax(q[:, 0])); A, B = list(range(e + 1)), [0] + list(range(len(l) - 1, e - 1, -1)); f = []; i = j = 0
+    while i < len(A) - 1 or j < len(B) - 1:
+        if j == len(B) - 1 or i < len(A) - 1 and q[A[i + 1], 0] <= q[B[j + 1], 0]: f.append((A[i], A[i + 1], B[j])); i += 1
+        else: f.append((A[i], B[j + 1], B[j])); j += 1
+    f = np.array([t for t in f if len(set(t)) == 3]); c = q.mean(0); q[:, 2] += np.sign(q[:, 2] - np.interp(q[:, 0], [q[0, 0], q[e, 0]], [q[0, 2], q[e, 2]])) * .0025; q[:, 0] += (q[:, 0] - c[0]) * .04; q[:, 1] -= .0028; p = P.skin(q, b.W[l]); m = Mesh(p, f, np.tile(atlas.spot("white"), (len(p), 1)), mat=ACC)
+    if (m.n @ P.bone("head")[0][:, 1]).sum() < 0: m.f = m.f[:, ::-1].copy(); m.w = m.w[:, ::-1].copy(); m.renormal()
+    m.c[:, :3] = (.085, .028, .024); return m
 
 
 def eyes(b, P, color="brown", tint=.92):

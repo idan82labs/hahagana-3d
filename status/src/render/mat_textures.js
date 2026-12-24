@@ -12,8 +12,8 @@ import { lean } from '../core/quality.js';
 
 const KINDS = ['albedo', 'normal', 'arh'], UNI = { albedo: 'uAlbedoArr', normal: 'uNormalArr', arh: 'uArhArr' };
 
-/** share of a layer number that says "only the levels from 128 px down are there" (arrived() in uber_wear.glsl.js); time of the change to the full set in ms */
-const PART = .1875, FADE = 300;
+/** share of a layer number that says "only the levels from 128 px down are there" (arrived() in uber_wear.glsl.js), and from 512 px down; time of the change to the full set in ms */
+const PART = .1875, HALF = PART / 3, FADE = 300;
 
 /**
  * sets: names of all sets of the material table. Two stages: assets/tex_lo (pipeline/textures/small.py) holds the levels from 128 px down of all sets in three files, they are there before the first picture; the full files
@@ -25,7 +25,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   const only = ctx.params?.get('texsets')?.split(','); if (only) sets = new Set([...sets].filter(s => only.includes(s))); // ?texsets=a,b: small arrays for tests on machines without much memory
   const { renderer, assets } = ctx, gl = renderer.getContext(), utils = new THREE.WebGLUtils(gl, renderer.extensions), aniso = renderer.extensions.get('EXT_texture_filter_anisotropic');
   const order = [...sets].sort(), layer = new Map(order.map((s, i) => [s, i])), arrays = {}, state = new Map(), stats = { bytes: 0, sets: 0, small: 0, missing: [], layers: order.length }; let forced = null, active = 0; const queue = [];
-  const wanted = new Set(), small = new Set(), fades = new Map(), failed = []; let life = 0 /* goes up when the context was lost: what is under way then is thrown away */, open = false /* stage 2 */, hold = ctx.params?.get('tex') === 'small' /* ?tex=small: stay with stage 1, until full() */, took = 0, rounds = 0;
+  const wanted = new Set(), small = new Set(), fades = new Map(), half = new Set() /* complete at 512 px: finer than anybody can see where they are used */, failed = []; let life = 0 /* goes up when the context was lost: what is under way then is thrown away */, open = false /* stage 2 */, hold = ctx.params?.get('tex') === 'small' /* ?tex=small: stay with stage 1, until full() */, took = 0, rounds = 0;
   for (const k of KINDS) { const t = new THREE.ExternalTexture(null); t.isDataArrayTexture = true; t.name = 'arr:' + k; arrays[k] = { tex: t, gl: null, format: 0, size: 0, levels: 0, block: 4 }; G[UNI[k]].value = t; }
 
   const packs = typeof document !== 'undefined' && !!document.documentElement.dataset.packs; // a release; the working tree has whole files only
@@ -74,9 +74,9 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   async function loadOne(set, k) {
     const mine = life, a = arrays[k], path = `assets/tex/${set}/${k}`, [t, hi] = await Promise.all([fetchMap(k, path + '.ktx2'), packs && (a.gl ? a.size : ctx.quality.texSize || 1024) > 512 ? fetchMap(k, path + '.hi.ktx2').catch(e => { if (e?.status === 404) return null; throw e; }) : null]), M = t.mipmaps; if (mine !== life) return false;
     if (hi) { M.unshift(...hi.mipmaps.filter(m => m.width > M[0].width)); hi.dispose(); }
-    if (!a.gl) { const max = limit(k, t.format); allocate(a, k, t.format, (M.find(m => m.width <= max) || M[M.length - 1]).width); }
-    if (t.format !== a.format || M[0].width !== M[0].height || !M.some(m => m.width === a.size)) throw new Error(`is ${M[0].width} x ${M[0].height}, expected a square of at least ${a.size}`);
-    upload(k, t, layer.get(set)); M.length = 0; t.dispose(); return true;
+    if (!a.gl) { const max = limit(k, t.format); allocate(a, k, t.format, Math.min(1024, max)); }
+    const w = M[0].width, short = w * 2 === a.size && w === 512; if (t.format !== a.format || w !== M[0].height || !(short || M.some(m => m.width === a.size))) throw new Error(`is ${w} x ${M[0].height}, expected a square of at least ${a.size}`);
+    upload(k, t, layer.get(set)); if (short) half.add(set); M.length = 0; t.dispose(); return true;
   }
   async function load(set) { // the new set counts when all three maps are in: a half-textured surface looks worse than a flat or a soft one
     const mine = life; let why = null; const r = await Promise.all(KINDS.map(k => loadOne(set, k).catch(e => { why ??= `${k}: ${e?.message || e}`; return false; }))); if (mine !== life) return;
@@ -98,7 +98,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   /** ask for a set (idempotent); front = visible now */
   function request(set, front = false) { if (!layer.has(set)) return; wanted.add(set); if (state.has(set)) { if (front && state.get(set) === 'queued') { const i = queue.indexOf(set); if (i > 0) { queue.splice(i, 1); queue.unshift(set); } } return; } state.set(set, 'queued'); front ? queue.unshift(set) : queue.push(set); pump(); }
   /** layer number for the shader, -1: nothing there yet */
-  const at = s => (state.get(s) === 'ready' ? layer.get(s) + PART * (fades.get(s)?.[1] ?? 0) : small.has(s) ? layer.get(s) + PART : -1);
+  const at = s => (state.get(s) === 'ready' ? layer.get(s) + Math.max(PART * (fades.get(s)?.[1] ?? 0), half.has(s) ? HALF : 0) : small.has(s) ? layer.get(s) + PART : -1);
   /** once per frame */
   function step() { if (!fades.size) return; const now = performance.now(), list = [...fades.keys()]; for (const [s, f] of fades) if ((f[1] = 1 - (now - f[0]) / FADE) <= 0) { fades.delete(s); ctx.pipeline?.history?.soften?.(); } onLayer(list, at); }
 
@@ -110,7 +110,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   }
   const first = begin();
   ctx.canvas?.addEventListener('webglcontextrestored', () => { life++; stats.bytes = stats.sets = 0; for (const k of KINDS) arrays[k].gl = null; state.clear(); small.clear(); fades.clear(); queue.length = failed.length = 0; onLayer(order, () => -1); begin().then(() => { for (const s of wanted) request(s); }); });
-  return { request, layer, arrays, stats, step, at, /** ends ?tex=small */ full: () => { hold = false; go(); }, /** the small versions are in (or there are none) */ first, /** all levels of the set are there */ isReady: s => state.get(s) === 'ready', ready: () => [...state].filter(([, v]) => v === 'ready').map(([k]) => k) };
+  return { request, layer, arrays, stats, step, at, /** ends ?tex=small */ full: () => { hold = false; go(); }, /** the small versions are in (or there are none) */ first, /** all levels of the set are there */ isReady: s => state.get(s) === 'ready', /** number of its finest level in the arrays: 1 for files that end at 512 px */ finest: s => +half.has(s), ready: () => [...state].filter(([, v]) => v === 'ready').map(([k]) => k) };
 }
 
 /** RGBA8 tileable noise (N x N, resampled to W x H): r broad fbm, g finer fbm, b puddle field (warped fbm, flat-topped), a cell noise */

@@ -4,20 +4,21 @@
 //   layers 2-4  furniture heights per level (0-11), four levels per layer (value * 2.55 m above the floor, 0 = nothing)
 //   layers 8-10 the same levels: share of the light from above that the furniture hides from the floor (shadeStamp)
 //   layer 11    where the light of the baked probes comes from: tiles of nx x ny texels, c1 / c0 of daylight and of the lamps (mat_bake.js)
+//   layer 12    where the light of the lamps outside comes from (mat_light.js): horizontal parts per unit of the light on level ground, street lamps rg, shop fronts ba, 512 x 512 texels, only the finest level; computers only
 //   layer 6     fine mineral structure for close-ups (gritNoise in mat_textures.js), .48 x .32 m
 //   layer 7     soft undulation of floors, sheet metal and lacquer (waveNoise in mat_textures.js)
 //   layer 5 r, g  heights and hidden light for everything that stands outside: vehicles, shrubs, benches, trees (above their own ground); a = the blue-noise tile of the pipeline (64 x 64, repeated)
 // The height maps darken the floor under desks, chairs and cars and keep lamps from being mirrored "through" them. They are painted on the CPU from
 // small top-view stamps of the assets (instancer.js), one level per frame, a moment after the last change. Rust does it on another thread (`far` below, engine/crates/status-core/src/maps.rs); the
 // JavaScript here gives the same bytes and is for browsers without WebAssembly (test: src/core/test/maps.mjs).
-// Phones (core/quality.js, lean): painted as everywhere, but every layer goes to the graphics card in half the size (7 instead of 34 MB); layer 12 takes the tiles that layer 11 has no room for.
+// Phones (core/quality.js, lean): painted as everywhere, but every layer goes to the graphics card in half the size (7 instead of 36 MB); there layer 12 takes the tiles that layer 11 has no room for.
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { macroNoise, macroTexture, gritNoise, waveNoise } from './mat_textures.js';
 import { helper } from '../core/native.js';
 import { lean } from '../core/quality.js';
 
-export const MW = 768, MH = 512, MAX_H = 2.55; /** texels of a layer on the graphics card (MAP in glsl/uber_wear.glsl.js) */ export const GW = lean ? MW / 2 : MW, GH = lean ? MH / 2 : MH; const SITE = 12, LAYERS = lean ? 13 : 12, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
+export const MW = 768, MH = 512, MAX_H = 2.55; /** texels of a layer on the graphics card (MAP in glsl/uber_wear.glsl.js) */ export const GW = lean ? MW / 2 : MW, GH = lean ? MH / 2 : MH; const SITE = 12, LAYERS = 13, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
 
 export function createMaps(ctx, U) {
   const { renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ext = new THREE.ExternalTexture(null), heights = [], pending = new Map(), rects = []; let tex = null; ext.isDataArrayTexture = true;

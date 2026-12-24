@@ -2244,9 +2244,9 @@
   ]
  },
  "ceiling_woodwool": {
-  "set": "ceiling_woodwool",
+  "set": "bld_woodwool",
   "tile": 1.2,
-  "color": "#f7e1c3",
+  "color": "#fee7c8",
   "rough": 0.95,
   "roughTex": 1,
   "metal": 0,
@@ -2264,9 +2264,13 @@
   "grain": false,
   "parallax": 0.009,
   "avg": [
-   0.6526,
-   0.5283,
-   0.3829
+   0.6551,
+   0.5282,
+   0.3818
+  ],
+  "units": [
+   2,
+   1
   ]
  },
  "ceramic_matte": {
@@ -4083,14 +4087,15 @@
   "spec": 0.5
  },
  "fac_soffit": {
-  "set": "concrete_polished",
-  "tile": 2.6,
-  "color": "#dacfc1",
-  "rough": 0.72,
+  "set": "stucco",
+  "tile": 2,
+  "color": "#d4cabd",
+  "rough": 0.78,
   "roughTex": 0.6,
   "metal": 0,
   "normal": 0.6,
   "spec": 0.4,
+  "macro": 0.06,
   "flags": [
    "stochastic"
   ]
@@ -10356,7 +10361,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.5,
+  "translucency": 0.33,
   "slot": null,
   "avg": [
    0.173,

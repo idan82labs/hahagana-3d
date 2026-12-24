@@ -37,7 +37,7 @@ P = lambda id, c, r=.85, **k: add(id, "paint_roller", c, r, **{"spec": .4, **k})
 P("plaster_white", "#eeece7"); P("paint_warm", "#e2dbd0"); P("paint_accent", "#3b5267", .8, slot="accent"); P("ceiling_gypsum", "#efeeea", .9, nrm=.5); P("skirting", "#d9d7d1", .45, nrm=.35, spec=.5)
 P("paint_petrol", "#3b5267", .8); P("paint_graphite", "#444447", .8); P("paint_clay", "#cbb39c", .82); P("paint_olive", "#6c705b", .82)
 add("ceiling_acoustic", "ceiling_acoustic", spec=.35)
-add("ceiling_woodwool", "ceiling_woodwool", "#d3c0a6", spec=.3)
+add("ceiling_woodwool", "bld_woodwool", "#d3c0a6", spec=.3, units=[2, 1])                                    # the set of the lobby walls (pipeline/building/l00_textures.py); the curly one of sets_surface.py is no longer built
 add("ceiling_slab", "ceiling_slab", spec=.4)
 add("stone_beige", "stone_beige"); add("stone_beige_slabs", "stone_beige_slabs")
 add("tile_wc_wall", "tile_wc_wall", None, .16)                                                          # glazed

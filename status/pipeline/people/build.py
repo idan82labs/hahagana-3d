@@ -40,6 +40,7 @@ def dress(fig):
         tuck = d.get("tuck"); e = only(d, "tuck", "kind", "ribbed", "placket", "lapel", "pocket", "button", "cuff", "rib"); e["neck"] = d["kind"]; e = {**e, **({"hem": wb - .022} if tuck else {})}; g = t.top(**e); g.mat = d["mat"]; th = np.full(B.shape[1], .0042 + extra, F32)
         if pants: th[:b.nb] += (.0095 if tuck else .0065) * smoothstep(t.hip[2] + wb + .012, t.hip[2] + wb - .004, z) # trousers and belt below the shirt
         pin = (g.nl > -.016) | (g.hem < .013) if tuck else g.nl > -.016; g.drape(Bs, Ts, th[:n0], pin.astype(float), scale=d.get("scale", 1.0), settle=48, **kw); G[name] = g; note(name, len(g.p))
+        if fig.get("free"): q = b.f[(fore[b.f] >= .5).all(1)]; g.x = smooth(X.push(Bvh(B[-1], q), g.x, .004, .035), g.f, 1, .4) # the hands lie on it at the end
         if fig.get("seat"): q = np.maximum(0, fig["seat"] + .006 + extra - g.x[:, 2]); g.x[:, 2] += q; m = B[-1, :b.nb][b.W[:b.nb, b.idx["spine05"]] > .3].mean(0); e = unit((g.x - m) * [1, 1, 0]); g.x += e * np.minimum(q, .03)[:, None] # the tail of a shirt lies on the seat
     if "top" in w: upper(w["top"], 0, "top")
     if "layer" in w: upper({"kind": "layer", **w["layer"]}, .0095, "layer", bend=1.5e-6, mass=1.5)
@@ -109,7 +110,7 @@ def assemble(fig, b, t, P, G, B, sole):
         if h.get("hold") == "pocket": i = b.W[:b.nb, [j for j, q in enumerate(b.names) if q.endswith("." + k) and q.startswith(("wrist", "metacarpal", "finger", "lowerarm02"))]].sum(1) > .5; hide |= i & (Bvh(G["bottom"].x, G["bottom"].f).signed(p, .08) < -.001)
     body = X.skin(b, P, c.get("face_id", fig["char"]), ~hide[b.f].all(1), c["tint"]); note("skin", body.tris)
     # head and hands get their own share of triangles
-    cc = X.charts(b)[~hide[b.f].all(1) & (X.charts(b) >= 0)]; M += [("head", body.faces(cc == 0)), ("limbs", body.faces((cc == 2) | (cc == 3))), ("hands", body.faces(cc == 1))]; M.append(("eyes", X.eyes(b, P, c["eye"]))); hs, hc = c["hair"]
+    cc = X.charts(b)[~hide[b.f].all(1) & (X.charts(b) >= 0)]; M += [("head", body.faces(cc == 0)), ("limbs", body.faces((cc == 2) | (cc == 3))), ("hands", body.faces(cc == 1))]; M.append(("eyes", merge([X.eyes(b, P, c["eye"]), X.mouth(b, P)]))); hs, hc = c["hair"]
     if hs and "scarf" not in w and not fig.get("helmet"): M.append(("hair", X.hair(b, P, hs, hc, target=1000)))
     if c.get("kippa") is not None and not fig.get("helmet"): M.append(("small", E.kippa(b, P, [m for q, m in M if q in ("head", "hair")], c["kippa"])))
     if fig.get("helmet"): M.append(("helmet", E.helmet(b, P, fig["helmet"])))

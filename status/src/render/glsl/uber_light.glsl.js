@@ -185,6 +185,10 @@ vec3 groundRadiance(vec3 p, vec3 R) {
   vec3 E = skyIrradiance(vec3(0., 1., 0.)) * m.a + uSunE * max(uSunDir.y, 0.) * mix(.35, .85, m.a) + uOutCol[0] * (m.r * uLampB.x) + uOutCol[1] * (m.g * uLampB.y) + uOutCol[2] * (m.b * uLampA.z); return E * vec3(.21, .2, .185) * INV_PI * mix(1., .45, uWet);
 }
 ${BALCONY}
+#if QUALITY >= 1
+/** light of lamps outside on a surface facing n, per unit of their light on level ground; k = horizontal parts of the direction it comes from (mat_light.js), w = width of the source: .06 a lamp, more for shop fronts, which one also sees from the side. The last part is what the lit paving throws back */
+float lampSide(vec3 n, vec2 k, float w) { float q = n.y + dot(n.xz, k); return (q + sqrt(q * q + w)) / (1. + sqrt(1. + w)) + .1 * (1. - n.y); }
+#endif
 vec3 rtfxLamp = vec3(0.); // the part of the lamps in outdoorLight(): the gather of rtfx.js leaves them to their map
 /** sky + lamps for everything outside */
 vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
@@ -196,8 +200,13 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
   #if QUALITY >= 1
   E += facadeGlints(p, n); // sunlight thrown back by the coated facades (glass_caustics.glsl.js)
   #endif
-  E *= ao; float o = .45 + .55 * n.y;
-  rtfxLamp = (uOutCol[0] * (m.r * uLampB.x * exp(-hgt * .12)) + uOutCol[1] * (m.g * uLampB.y * exp(-hgt * .3)) + uOutCol[2] * (m.b * uLampA.z * exp(-hgt * .15))) * max(o, .25) * ao; 
+  E *= ao; vec3 o = vec3(max(.45 + .55 * n.y, .25));
+  #if QUALITY >= 1
+  if (n.y < .995) { // people, cars, chairs and parasols have a side towards the lamps
+    vec2 q = clamp(p.xz * uOutXf.xy + uOutXf.zw, .001, .999); vec4 k = (textureLod(uMapArr, vec3(q.x * 512. / MAP.x, q.y, 12.), 0.) * 6. - 3.) * vec4(vec2(7. / max(7. - p.y, 2.5)), vec2(1. + .35 * clamp(p.y, 0., 4.))); // seen from higher up, lamps and windows stand lower
+    float w = .02 + .35 * dot(k.zw, k.zw); o = vec3(lampSide(n, k.xy, .06), lampSide(n, k.zw, w), lampSide(n, k.zw * .45, .2 * w)); }
+  #endif
+  rtfxLamp = (uOutCol[0] * (m.r * uLampB.x * exp(-hgt * .12) * o.r) + uOutCol[1] * (m.g * uLampB.y * exp(-hgt * .3) * o.g) + uOutCol[2] * (m.b * uLampA.z * exp(-hgt * .15) * o.b)) * ao;
   if (uLampA.z > .01) { vec3 B = balconyLight(vLoc, vIds.z, n) * (uLampA.z * ao); // what stands on deck and tables shades them
     if (B.r > 0. && n.y > .3 && uFurnOn[clamp(vIds.z, 0, 11)] > .5) B *= 1. - .8 * (vLoc.y < .06 ? floorShade(vLoc.xz, vIds.z, length(uCamPos - vW) * uPixelAngle) : standingShade(vLoc.xz, vLoc.y + .012, vIds.z)); rtfxLamp += B; }
   return E + rtfxLamp;
