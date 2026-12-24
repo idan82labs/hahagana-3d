@@ -68,7 +68,7 @@ Surf surface(vec3 V, float dist, float ssao) {
   if (m4.z > -1.5) { float jit = vInst.y - .5; alb *= vec3(1. + jit * .28, 1. + jit * .16, 1. + jit * .1) * (1. + (fract(vInst.y * 7.13) - .5) * .22); } // no two plants have the same green; skin and hair keep theirs
 #else
   if (m3.x > -.5) {
-    vec2 uv0 = vUv * m3.y, uvm = uv0; float l = m3.x, k_ = m3.y * exp2(uMipBias), turn = 1.; vec2 dx = dux * k_, dy = duy * k_; Tex t;
+    vec2 uv0 = vUv * m3.y, uvm = uv0; float l = m3.x, k_ = m3.y * exp2(uMipBias), turn = 1.; vec2 dx = dux * k_, dy = duy * k_; arrived(l, dx, dy); Tex t;
     int code = int(m7.y + .5), units = uWear.w > .5 ? code & 32767 : 0; vec4 uh = vec4(.5); vec2 uf = vec2(0.); if (units > 0) { laid = true; uvm = unitUv(uv0, units, uh, uf, turn); dx *= turn; dy *= turn; }
     #if QUALITY >= 1
     float shift = m6.z / max(dist * uPixelAngle, 1e-6); // relief depth in pixels
@@ -77,7 +77,7 @@ Surf surface(vec3 V, float dist, float ssao) {
     else
     #endif
     if ((fl & F_TRI) != 0) { // triplanar in metres
-      vec3 w = pow(an, vec3(6.)); w /= w.x + w.y + w.z; float k = m3.y; vec3 P = vLoc * k, gx = dFdx(vLoc) * k_, gy = dFdy(vLoc) * k_; Tex a = texGrad(l, P.zy, gx.zy, gy.zy), b = texGrad(l, P.xz, gx.xz, gy.xz), c = texGrad(l, P.xy, gx.xy, gy.xy);
+      vec3 w = pow(an, vec3(6.)); w /= w.x + w.y + w.z; float k = m3.y; vec3 P = vLoc * k, gx = dFdx(vLoc) * k_, gy = dFdy(vLoc) * k_; vec2 ax = gx.zy, ay = gy.zy, bx = gx.xz, by = gy.xz, cx = gx.xy, cy = gy.xy; arrived(l, ax, ay); arrived(l, bx, by); arrived(l, cx, cy); Tex a = texGrad(l, P.zy, ax, ay), b = texGrad(l, P.xz, bx, by), c = texGrad(l, P.xy, cx, cy);
       t = Tex(a.alb * w.x + b.alb * w.y + c.alb * w.z, vec2(0.), a.arh * w.x + b.arh * w.y + c.arh * w.z); vec3 g = vec3(0., a.dh.y, a.dh.x) * w.x + vec3(b.dh.x, 0., b.dh.y) * w.y + vec3(c.dh.xy, 0.) * w.z; s.N = normalize(Ng + (g - Ng * dot(g, Ng)) * m3.z); }
     #if QUALITY >= 1
     else if ((fl & F_STOCH) != 0) { t = texHex(l, uvm, dx, dy, (fl & F_GRAIN) != 0 ? 0. : 1.);
@@ -89,7 +89,7 @@ Surf surface(vec3 V, float dist, float ssao) {
       if (((fl & F_GRAIN) != 0 || (m0.a < .45 && (fl & F_WET) == 0)) && s.metal < .5) { // lacquered wood, polished stone and concrete are evenly glossy: keep the pores of the roughness map, flatten its clouds (> 10 cm), which lamps would show as stains
         float lod = max(log2(float(textureSize(uArhArr, 0).x)) - 5., 0.); t.arh.g += (textureLod(uArhArr, vec3(.5, .5, l), 12.).g - textureLod(uArhArr, vec3(uvm, l), lod).g) * .7; }
       if (s.aniso > .05) { // brushed metal: the lobe holds the scratches; a ground sheet has no streaks wider than a few millimetres, they would tear every lamp into strips. Its scratches are ten times finer than the texels, so what a pixel sees of them averages out sooner than in the picture
-        float keep = min(sqrt(.00004 / max(dist * uPixelAngle, 1e-6)), .7); // scratches .04 mm wide, side by side in a pixel: what is left of them falls with the root of their number
+        float mm = max(dist * uPixelAngle, 1e-6), keep = min(sqrt(.00004 / mm), .7) * (1. - smoothstep(.0002, .0006, mm)); // scratches .04 mm wide, side by side in a pixel: what is left of them falls with the root of their number; from half a millimetre per pixel on the face is even
         float size = float(textureSize(uNormalArr, 0).x), lod = log2(max(size * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 128.)); t.dh = (t.dh - slopeOf(textureLod(uNormalArr, vec3(uvm, l), lod).xyz)) * .6 * keep; float mean = textureLod(uArhArr, vec3(.5, .5, l), 12.).g; t.arh.g = mean + (t.arh.g + (mean - textureLod(uArhArr, vec3(uvm, l), lod).g) * .8 - mean) * keep; t.arh.r = mix(1., t.arh.r, keep); }
       #endif
       if (m6.x > 0. && units == 0) { // second frequency: only the soft part of a 5.8 times larger copy breaks the repeat; its grains would read as gravel in asphalt, as clouds in stone
@@ -134,7 +134,7 @@ Surf surface(vec3 V, float dist, float ssao) {
     #endif
     #ifndef INSTANCED
     { float g0 = min(rough, s.coat > .02 ? s.coatRough : 1.), foot = pixel / max(abs(dot(V, Ng)), .15); if (wk > 0. && g0 < .5 && foot < .3) { // nothing poured, ground or rolled is a plane: the mirror images of lamps waver by tenths of a degree
-      vec2 g = (textureLod(uMapArr, vec3(mp * vec2(.2, .3), 7.), max(log2(foot * .2 * 768.), 0.)).rg - .5) * (laid ? .012 : an.y > .6 ? .03 : .02) * wk; vec3 w = an.y > .6 ? vec3(g.x, 0., g.y) : an.x > an.z ? vec3(0., g.y, g.x) : vec3(g, 0.); s.N = normalize(s.N - w); s.coatN = normalize(s.coatN - w); } }
+      vec2 g = (textureLod(uMapArr, vec3(mp * vec2(.2, .3), 7.), max(log2(foot * .2 * MAP.x), 0.)).rg - .5) * (laid ? .012 : an.y > .6 ? .03 : .02) * wk; vec3 w = an.y > .6 ? vec3(g.x, 0., g.y) : an.x > an.z ? vec3(0., g.y, g.x) : vec3(g, 0.); s.N = normalize(s.N - w); s.coatN = normalize(s.coatN - w); } }
     #endif
     if (wk > 0.) wear(alb, rough, s.coatRough, s.coat, s.metal, Ng, vLoc, max(vInside > .5 ? vLoc.y : vW.y, 0.), vInside, vUv, dux * exp2(uMipBias), duy * exp2(uMipBias), mac, mac2, 1. - ssao, edge, crease, wk); }
 #endif

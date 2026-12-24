@@ -120,7 +120,7 @@ def views(meshes, size, shots=None, W=640, H=820, mode="", kind="near", pick="01
 def sheet(T, name, H=520, short=False):
     """review picture of one tree: front, side, under the crown, trunk at 1.5 m; below LOD0..2 at the size where they change (short: front, crown and trunk only)"""
     h, d = T["size"]; g = ground(); G = (g[0], g[1], np.zeros(len(g[1]), bool), np.zeros(len(g[1]), int), ["ground"]); bt = barks(); S = [merged(flat(l), G) for l in T["lods"]]; r = max(h * .60, d * .66); D = r / math.tan(math.radians(17)); u = np.array([.77, -.64]); W = int(H * .78); e = d / 2 + 1.5
-    V = [((D * .77, -D * .64, h * .25 + 1), (0, 0, h * .48), 34), ((-D * .5, -D * .87, h * .25 + 1), (0, 0, h * .48), 34), ((*(u * e), 1.65), (*(u * d * .15), max(1.75, h * .36)), 58), ((*(np.array([-.35, -.94]) * 1.7), 1.5), (0, 0, .75), 50)]
+    V = [((D * .77, -D * .64, h * .25 + 1), (0, 0, h * .48), 34), ((-D * .5, -D * .87, h * .25 + 1), (0, 0, h * .48), 34), ((*(u * e), 1.65), (*(u * d * .15), max(1.75, h * .36)), 58), ((*(np.array([-.35, -.94]) * 1.7), 1.5 if h > 6 else .7), (0, 0, .75 if h > 6 else .45), 50)]
     if short: return np.concatenate([shade(S[0], *V[k], W, H, barktex=bt, ss=2) for k in (0, 2, 3)], 1)
     a = [shade(S[0], *v, W, H, barktex=bt) for v in V]; b = []
     for i, px in ((0, 230), (1, 230), (1, 60), (2, 60)): q = shade(S[i], (D * 4 * .77, -D * 4 * .64, h * .25 + 6), (0, 0, h * .48), 2 * math.degrees(math.atan(math.tan(math.radians(17)) / 4)), int(px * .78), px, barktex=bt); b.append(cv2.resize(q, (W, 230 * W // 180), interpolation=cv2.INTER_NEAREST if px < 100 else cv2.INTER_CUBIC)[: 230 * W // 180])

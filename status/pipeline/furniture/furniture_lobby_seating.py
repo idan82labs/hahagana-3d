@@ -12,7 +12,7 @@ def tub_shell(half, hgt, thk, mat, n, m, nose=.09, nn=6, z0=.012, zin=.29, bulge
     for i in range(len(t)):
         w, h = th[i], H[i]; r = min(top_r, .45 * h); zi = zin - (zin - .02) * float(smoothstep(.70, .86, a[i])); pts = [(w * .35, z0), (w - .022, z0 + .001), (w - .004, z0 + .03)] + [(w + bulge * math.sin(math.pi * v) ** .9 + lean * (v * (h - r)), z0 + .05 + v * (h - r - z0 - .05)) for v in (.12, .3, .5, .7, .88, 1.0)]
         ang = np.radians([18, 40, 62, 82, 98, 118, 140, 162]); off = lean * (h - r); pts += [(w * np.cos(x) + off * (1 - .3 * (1 - np.cos(x)) / 2), h - r + r * np.sin(x)) for x in ang] + [(-w + off * .6 - .004, h - r - .012), (-w - .010 + off * .3, (h - r) * .55 + zi * .45), (-w - .004, zi)]
-        S = spline(np.array(pts), 160); s = seglen(S) / seglen(S)[-1]; X[i, :, :2] = P[i]; q = np.linspace(0, 1, m)
+        S = spline(np.array(pts), 160); s = seglen(S) / seglen(S)[-1]; X[i, :, :2] = P[i]; d_ = norm(np.gradient(S, axis=0)); w_ = np.r_[0, np.cumsum(np.hypot(np.diff(seglen(S)) / .065, np.degrees(np.arccos(np.clip((d_[1:] * d_[:-1]).sum(1), -1, 1))) / 13))]; q = np.interp(np.linspace(0, w_[-1], m), w_, s)      # rows closer together where the section bends
         if m <= 6: k_ = int(np.argmax(S[:, 1])); z_ = h - .62 * r; q = np.array([s[np.argmax(S[:, 1] > z0 + .02)], *([s[np.argmax(S[:, 1] > h * .45)]] if m == 6 else []), s[np.argmax(S[:, 1] > z_)], s[k_], s[k_ + np.argmax(S[k_:, 1] < z_)], 1.0])      # coarse LOD: rows on the feature lines (foot, bulge, shoulders, crown)
         Y = np.stack([np.interp(q, s, S[:, j]) for j in (0, 1)], 1); X[i, :, :2] += O[i] * (Y[:, 0] * (k[i] if u[i] > 0 else 1))[:, None]; X[i, :, 2] = Y[:, 1]
         if any(abs(t[i] - s_) < 1e-9 for s_ in seams):                 # sewn seam: pulled in 3.5 mm along the surface normal of the section
@@ -125,14 +125,16 @@ def sofa_leg():
             for sx in (-1, 1):
                 for sy in (-1, 1): o.append(cbox((sx * (W / 2 - .05), sy * (D / 2 - .06), 0), (.026, .02, z0), B, 0, faces="xXyY"))
             return o
+        body = []
         for sx in (-1, 1):                                                          # arms: slightly flared slabs
-            a = soft((0, 0, 0), (aw, D - .015, ah - z0), .055, (.010, .008, .010), co((1, 5, 3), (1, 3, 2), 1), 11 + sx); k = a.P[:, 2] / (ah - z0); a.P[:, 0] += sx * .012 * k; o.append(a.move(sx * (W / 2 - aw / 2 - .012), .0, z0))
+            a = soft((0, 0, 0), (aw, D - .015, ah - z0), .055, (.010, .008, .010), co((1, 5, 3), (1, 3, 2), 1), 11 + sx); k = a.P[:, 2] / (ah - z0); a.P[:, 0] += sx * .012 * k; body.append(a.move(sx * (W / 2 - aw / 2 - .012), .0, z0))
             if L == 0:                                                              # piping: outline of the front and the outer face, snapped to the upholstery
                 x0, x1 = sx * (W / 2 - aw + .004), sx * (W / 2 - .018); q = fillet([(x0, z0 + .03), (x1, z0 + .03), (x1, ah - .034), (x0, ah - .034)], .042, 5, True); q = subdivide(q, .10); q[:, 0] += sx * .012 * (q[:, 1] - z0) / (ah - z0); o.append(piping(snap(np.stack([q[:, 0], np.full(len(q), D / 2 + .01), q[:, 1]], 1), a, .0010), M))
                 q = fillet([(-D / 2 + .045, z0 + .045), (D / 2 - .050, z0 + .045), (D / 2 - .050, ah - .045), (-D / 2 + .045, ah - .045)], .060, 6, True); q = subdivide(q, .10); o.append(piping(snap(np.stack([np.full(len(q), sx * (W / 2 + .03)), q[:, 0], q[:, 1]], 1), a, .0010), M))
-        bk = soft((0, 0, 0), (iw + .03, .20, bh - z0), .06, (0, .012, .010), co((8, 1, 2), (4, 1, 1), 1), 21); bk.P[:, 1] -= .035 * bk.P[:, 2] / (bh - z0) * 0 + 0; o.append(bk.move(0, -D / 2 + .108, z0))
-        base = soft((0, .06, z0 + .004), (iw + .02, D - .20, .125), .035, (0, .006, 0), co((6, 1, 1), (3, 1, 1), 1), 31); o.append(base)
-        cu = soft((0, .085, z0 + .118), (iw - .006, D - .235, .150), .060, (.004, .016, .020), co((10, 5, 1), (5, 2, 1), 1), 41); o.append(cu)
+        bk = soft((0, 0, 0), (iw + .03, .20, bh - z0), .06, (0, .012, .010), co((8, 1, 2), (4, 1, 1), 1), 21); bk.P[:, 1] -= .035 * bk.P[:, 2] / (bh - z0) * 0 + 0; body.append(bk.move(0, -D / 2 + .108, z0))
+        base = soft((0, .06, z0 + .004), (iw + .02, D - .20, .125), .035, (0, .006, 0), co((6, 1, 1), (3, 1, 1), 1), 31); body.append(base)
+        cu = soft((0, .085, z0 + .118), (iw - .006, D - .235, .150), .060, (.004, .016, .020), co((10, 5, 1), (5, 2, 1), 1), 41); body.append(cu)
+        o += [cut(p, signed([q for q in body if q is not p]), ((.0040, .0150), (.0090,))[L], ((-.0010, .0030, .0070, .0150), (.10, .22, .62, 1)), -.025) for p in body]      # joints: both sides get darker towards the bottom; what lies deep in a neighbour is left out
         if L == 0:
             for z in (z0 + .118 + .030, z0 + .118 + .120): yf = .085 + (D - .235) / 2; q = fillet([(-iw / 2 + .002, yf - .13), (-iw / 2 + .002, yf + .004), (iw / 2 - .002, yf + .004), (iw / 2 - .002, yf - .13)], [0, .062, .062, 0], 5); q = subdivide(q, .075, False); o.append(piping(snap(np.c_[q, np.full(len(q), z)], cu, .0012), M, False))
         n = 4 if L < 2 else 0

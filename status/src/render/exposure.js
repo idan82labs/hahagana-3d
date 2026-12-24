@@ -34,7 +34,7 @@ export function createExposure(gfx) {
   const self = {
     /** metering + adaptation, all in stops */ settings: { lowCut: .22, highCut: .06, brighten: 1.5, darken: 4, min: -9.5, max: 7, white: 1.3, edge: 1.15,
       /** exposure of the hour in the open: [daylight in lux, stops, stops that a picture in the shade may be opened further]. From sunset on nothing is left to the picture, so dusk stays dusk and looks the same from every side of the building */
-      hour: [[.3, 5.2, 0], [3.4, 5, 0], [64, 4.35, 0], [206, 2.5, 0], [342, 1.95, 0], [1000, .85, 0], [3000, -.2, .2], [9000, -1.3, 1], [35000, -2.9, 3], [95000, -3.3, 3]],
+      hour: [[.3, 5.2, 0], [3.4, 5, 0], [64, 4.35, 0], [206, 3.1, 0], [342, 2.5, 0], [1000, 1.15, 0], [3000, -.2, .2], [9000, -1.3, 1], [35000, -2.9, 3], [95000, -3.3, 3]],
       /** in a room: weight of the view outside, stops that it may lie above the exposure of the hour, stops that local exposure may hold it back at most, where white walls are put and what the middle of the picture (median) may reach at most, each [by daylight, by lamp light]: a room full of light wood and brick must not be exposed like a white wall */ outside: .1, over: 1.5, pull: 3, wall: [.5, .54], middle: [.26, .24],
       /** lamps in a room may burn out: a picture full of them stays at most this many stops below the exposure for a white wall at the camera */ burn: 1 },
     grid, depth, W, H, mean: 0, /** log2 luminance of the light surfaces of the picture, 80th percentile: in a room the white walls; and of half of the picture */ light: 0, middle: 0, get ev() { return ev; }, get frames() { return seen; },

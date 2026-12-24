@@ -10,8 +10,11 @@ import { G } from './globals.js';
 import { MW, MH } from './mat_maps.js';
 import { GLASS_LINE } from './glsl/uber_light.glsl.js';
 import { loadPlan } from '../nav/plan.js';
+import { helper } from '../core/native.js';
+import { lean } from '../core/quality.js';
 
 const LV = 12, OW = 32, CW = 512, CH = 320, CX0 = -4, CY0 = -4, CT = 80 / CW; // ceiling map: 80 x 50 m, 0.156 m per texel
+const SKIP = lean ? 1 : 0; // phones: the finest level of the lamp maps stays off the graphics card (3 instead of 10 MB)
 /** typical floor outline (CONTRACT.md), for levels without a plan */
 const OUTLINE = [[0, 0], [71, 0], [60.5, 27.3], [32.5, 27.3], [32.55, 39.1], [0, 27.07]];
 const half = THREE.DataUtils.toHalfFloat, area = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
@@ -19,12 +22,18 @@ export const inPoly = (p, x, y) => { let c = false; for (let i = 0, j = p.length
 const segs = p => p.map((a, i) => [a, p[(i + 1) % p.length]]), len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]), ccw = p => (area(p) > 0 ? p : [...p].reverse());
 
 export { GLASS_LINE };
-/** test (x, y) -> behind the glass line of an outline */
-function behindGlass(p) {
-  const n = p.length * 5, E = new Float64Array(n); p.forEach((a, i) => { const b = p[(i + 1) % p.length], dx = b[0] - a[0], dy = b[1] - a[1]; E.set([a[0], a[1], dx, dy, 1 / (dx * dx + dy * dy || 1e-9)], i * 5); });
+/** test (x, y) -> behind the glass line of an outline. Asked for every vertex of every file: a table of cells of 25 cm knows the answer (0 no, 1 yes) or the only edge that is near (3 + its number), the
+ *  whole outline is looked at around its corners only (2). Without the table (`exact`) the answers are the same */
+export function behindGlass(p, exact = false) {
+  const m = p.length, n = m * 5, E = new Float64Array(n), S = 4, R = Math.SQRT1_2 / S + GLASS_LINE + 1e-3, turn = Math.sign(area(p)); p.forEach((a, i) => { const b = p[(i + 1) % m], dx = b[0] - a[0], dy = b[1] - a[1]; E.set([a[0], a[1], dx, dy, 1 / (dx * dx + dy * dy || 1e-9)], i * 5); });
+  const cut = (x, y) => { let c = false; for (let o = 0; o < n; o += 5) { const ay = E[o + 1], dy = E[o + 3]; if ((ay > y) !== (ay + dy > y) && x < E[o + 2] * (y - ay) / dy + E[o]) c = !c; } return c; }, off = (o, x, y) => { const wx = x - E[o], wy = y - E[o + 1], t = Math.min(1, Math.max(0, (wx * E[o + 2] + wy * E[o + 3]) * E[o + 4])), ex = wx - t * E[o + 2], ey = wy - t * E[o + 3]; return ex * ex + ey * ey; };
+  const whole = (x, y) => { if (!cut(x, y)) return false; for (let o = 0; o < n; o += 5) if (off(o, x, y) < GLASS_LINE * GLASS_LINE) return false; return true; }; if (exact || m > 250) return whole;
+  const [x0, y0, x1, y1] = [0, 1].map(c => Math.min(...p.map(q => q[c])) - 1).concat([0, 1].map(c => Math.max(...p.map(q => q[c])) + 1)), W = Math.ceil((x1 - x0) * S), H = Math.ceil((y1 - y0) * S), T = new Uint8Array(W * H).fill(255), at = i => (i + .5) / S;
+  for (let e = 0; e < m; e++) { const o = e * 5, [i0, i1] = [E[o], E[o] + E[o + 2]].sort((a, b) => a - b).map(v => (v - x0) * S), [j0, j1] = [E[o + 1], E[o + 1] + E[o + 3]].sort((a, b) => a - b).map(v => (v - y0) * S), r = R * S; for (let j = Math.floor(j0 - r); j <= j1 + r; j++) for (let i = Math.floor(i0 - r); i <= i1 + r; i++) if (off(o, x0 + at(i), y0 + at(j)) < R * R) T[j * W + i] = T[j * W + i] === 255 ? 3 + e : 2; }
+  for (let k = 0, last = -1; k < T.length; k++) if (T[k] !== 255) last = -1; else { if (last < 0 || k % W === 0) last = +cut(x0 + at(k % W), y0 + at(Math.floor(k / W))); T[k] = last; }
   return (x, y) => {
-    let c = false; for (let o = 0; o < n; o += 5) { const ay = E[o + 1], dy = E[o + 3]; if ((ay > y) !== (ay + dy > y) && x < E[o + 2] * (y - ay) / dy + E[o]) c = !c; } if (!c) return false;
-    for (let o = 0; o < n; o += 5) { const wx = x - E[o], wy = y - E[o + 1], t = Math.min(1, Math.max(0, (wx * E[o + 2] + wy * E[o + 3]) * E[o + 4])), ex = wx - t * E[o + 2], ey = wy - t * E[o + 3]; if (ex * ex + ey * ey < GLASS_LINE * GLASS_LINE) return false; } return true;
+    const i = Math.floor((x - x0) * S), j = Math.floor((y - y0) * S); if (!(i >= 0 && j >= 0 && i < W && j < H)) return false; const c = T[j * W + i]; if (c < 2) return c === 1; if (c === 2) return whole(x, y);
+    const o = (c - 3) * 5; return (E[o + 2] * (y - E[o + 1]) - E[o + 3] * (x - E[o])) * turn > 0 && off(o, x, y) >= GLASS_LINE * GLASS_LINE;
   };
 }
 /** closed outline without the piers, posts and niches smaller than `tol` metres (Douglas-Peucker) */
@@ -37,7 +46,7 @@ export function simplify(p, tol) {
 function rgb9e5(r, g, b) { const M = Math.max(r, g, b); if (!(M > 1e-6)) return 0; let e = Math.max(-16, Math.floor(Math.log2(M))) + 1 + 15, d = 2 ** (e - 24); if (Math.floor(M / d + .5) === 512) { d *= 2; e++; } return ((e << 27) | (Math.floor(b / d + .5) << 18) | (Math.floor(g / d + .5) << 9) | Math.floor(r / d + .5)) >>> 0; }
 
 export function createLight(ctx, U, rows, maps_, store) {
-  const { renderer, assets } = ctx, gl = renderer.getContext(), nOff = rows, levels = ctx.levels.levels, plans = [], outlines = Array.from({ length: LV }, () => OUTLINE), tests = outlines.map(behindGlass);
+  const { renderer, assets } = ctx, gl = renderer.getContext(), nOff = rows, levels = ctx.levels.levels, plans = [], outlines = Array.from({ length: LV }, () => OUTLINE), usual = behindGlass(OUTLINE), tests = outlines.map(() => usual);
   const off = store || new Float32Array(OW * (nOff + LV) * 4), offTex = new THREE.DataTexture(off, OW, nOff + LV, THREE.RGBAFormat, THREE.FloatType); U.uOffData.value = offTex;
   const rooms = Array.from({ length: nOff + LV }, () => null);
   // ---------- lamps: colour and level come from the rows of the material table, nothing here has numbers of its own
@@ -56,7 +65,7 @@ export function createLight(ctx, U, rows, maps_, store) {
     }
   }
   tints(0);
-  U.uCeilXf.value.set(1 / (CW * CT), -1 / (CH * CT), -CX0 / (CW * CT), -CY0 / (CH * CT)); U.uCeilTexel.value = CT; // v = (y_B - CY0) / 50 m, y_B = -Z
+  U.uCeilXf.value.set(1 / (CW * CT), -1 / (CH * CT), -CX0 / (CW * CT), -CY0 / (CH * CT)); U.uCeilTexel.value = CT * (1 + SKIP); // v = (y_B - CY0) / 50 m, y_B = -Z
 
   // ---------- rooms: which glazing does an office (or the common area of a level) see
   function windowsOf(poly, facade, H) {
@@ -102,13 +111,24 @@ export function createLight(ctx, U, rows, maps_, store) {
     offTex.needsUpdate = true;
   }
 
-  // ---------- ceiling lamp maps: emitted radiance seen from below, one layer per level
+  // ---------- ceiling lamp maps: emitted radiance seen from below, one layer per level. Drawn, packed and added up per room on the thread of core/worker.js (engine/crates/status-core/src/ceil.rs, `far`), or
+  // here with the same result where that does not run
   const maps = Array.from({ length: LV }, () => null), ceilExt = new THREE.ExternalTexture(null), ceilDirty = new Set(); let ceilGL = null; ceilExt.isDataArrayTexture = true; U.uCeil.value = ceilExt;
+  let far = null, timer = 0, rounds = 0; const out_ = new Set(), back = new Map();
+  /** something new for a level goes to the thread in a moment, together with what else comes */
+  function tell(level, what) { const m = maps[level] ??= { todo: [] }, last = m.todo.at(-1); if (what.lamps && last?.lamps) last.lamps.push(...what.lamps); else m.todo.push(what); ceilDirty.add(level); timer ||= setTimeout(send); }
+  function send() {
+    clearTimeout(timer); timer = 0;
+    for (const l of ceilDirty) {
+      if (out_.has(l)) continue; ceilDirty.delete(l); out_.add(l); const rows = rooms.flatMap((m, r) => (m?.level === l ? [r] : [])), todo = maps[l].todo; maps[l].todo = [];
+      const go = () => far.call('ceiling', { level: l, todo, polys: rows.map(r => Float64Array.from(rooms[r].poly.flat())) }).then(({ out }) => back.set(l, { ...out, rows }), e => ctx.report?.('lamp maps', e)).finally(() => { out_.delete(l); if (ceilDirty.has(l)) timer ||= setTimeout(send); }); if (assets.track) assets.track(`ceiling#${rounds++}`, go); else go();
+    }
+  }
   /** pos: triangle soup in level-local three.js coordinates, rgb: emitted radiance in knits; only faces that look down count */
-  function addCeiling(level, pos, index, rgb, matrix = null) {
-    if (!(level >= 0 && level < LV)) return; const m = maps[level] ??= { acc: new Float32Array(CW * CH * 3), hSum: 0, wSum: 0 }, v = new THREE.Vector3(), t = [0, 0, 0].map(() => new THREE.Vector3()), n = index ? index.length : pos.length / 3, ab = new THREE.Vector3(), ac = new THREE.Vector3();
+  function addCeiling(level, pos, index, rgb) {
+    if (!(level >= 0 && level < LV)) return; if (far) { tell(level, { points: pos, index, rgb }); return; } const m = maps[level] ??= { acc: new Float32Array(CW * CH * 3), hSum: 0, wSum: 0 }, v = new THREE.Vector3(), t = [0, 0, 0].map(() => new THREE.Vector3()), n = index ? index.length : pos.length / 3, ab = new THREE.Vector3(), ac = new THREE.Vector3();
     for (let i = 0; i < n; i += 3) {
-      for (let k = 0; k < 3; k++) { const q = (index ? index[i + k] : i + k) * 3; t[k].set(pos[q], pos[q + 1], pos[q + 2]); if (matrix) t[k].applyMatrix4(matrix); }
+      for (let k = 0; k < 3; k++) { const q = (index ? index[i + k] : i + k) * 3; t[k].set(pos[q], pos[q + 1], pos[q + 2]); }
       ab.subVectors(t[1], t[0]); ac.subVectors(t[2], t[0]); v.crossVectors(ab, ac); const A = v.length() * .5; if (A < 1e-7) continue; const down = -v.y / (2 * A); if (down < .15) continue;
       const g = Math.min(28, Math.max(1, Math.ceil(Math.sqrt(A / (CT * CT * .06))))), w = A * down / (CT * CT) / (g * g); // stratified points on the triangle
       for (let a = 0; a < g; a++) for (let b = 0; b < g; b++) { const r1 = Math.sqrt((a + .5) / g), r2 = (b + .5) / g, x = t[0].x + ab.x * r1 * (1 - r2) + ac.x * r1 * r2, z = t[0].z + ab.z * r1 * (1 - r2) + ac.z * r1 * r2, i0 = Math.floor((x - CX0) / CT), j0 = Math.floor((-z - CY0) / CT); if (i0 < 0 || j0 < 0 || i0 >= CW || j0 >= CH) continue; const o = (j0 * CW + i0) * 3; for (let c = 0; c < 3; c++) m.acc[o + c] += rgb[c] * w; }
@@ -118,27 +138,30 @@ export function createLight(ctx, U, rows, maps_, store) {
   }
   /** single luminaire (pendant, floor lamp …) at plan position x, y: rgb = downward flux / pi (knits m²), negative removes it again */
   function addLamp(level, x, y, h, rgb) {
-    if (!(level >= 0 && level < LV)) return; const m = maps[level] ??= { acc: new Float32Array(CW * CH * 3), hSum: 0, wSum: 0 }, u = (x - CX0) / CT - .5, v = (y - CY0) / CT - .5, i0 = Math.floor(u), j0 = Math.floor(v), w = 1 / (CT * CT), a = Math.abs(rgb[0]) + Math.abs(rgb[1]) + Math.abs(rgb[2]), sg = Math.sign(rgb[0] + rgb[1] + rgb[2]);
+    if (!(level >= 0 && level < LV)) return; if (far) { tell(level, { lamps: [x, y, h, ...rgb] }); return; } const m = maps[level] ??= { acc: new Float32Array(CW * CH * 3), hSum: 0, wSum: 0 }, u = (x - CX0) / CT - .5, v = (y - CY0) / CT - .5, i0 = Math.floor(u), j0 = Math.floor(v), w = 1 / (CT * CT), a = Math.abs(rgb[0]) + Math.abs(rgb[1]) + Math.abs(rgb[2]), sg = Math.sign(rgb[0] + rgb[1] + rgb[2]);
     for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) { const X = i0 + i, Y = j0 + j; if (X < 0 || Y < 0 || X >= CW || Y >= CH) continue; const k = Math.max(0, 1 - Math.abs(X - u) / 2) * Math.max(0, 1 - Math.abs(Y - v) / 2) / 4; for (let c = 0; c < 3; c++) { const o = (Y * CW + X) * 3 + c; m.acc[o] = Math.max(0, m.acc[o] + rgb[c] * w * k); } }
     m.hSum = Math.max(0, m.hSum + h * a * sg); m.wSum = Math.max(1e-6, m.wSum + a * sg); ceilDirty.add(level);
   }
   function uploadCeilings() {
-    if (!ceilDirty.size) return; const T = gl.TEXTURE_2D_ARRAY, S = renderer.state, lv = Math.floor(Math.log2(CW)) + 1; S.activeTexture(gl.TEXTURE0);
-    if (!ceilGL) { ceilGL = gl.createTexture(); S.bindTexture(T, ceilGL); gl.texStorage3D(T, lv, gl.RGB9_E5, CW, CH, LV); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); ceilExt.sourceTexture = ceilGL; } else S.bindTexture(T, ceilGL);
+    if (far && ceilDirty.size) send(); if (far ? !back.size : !ceilDirty.size) return; const T = gl.TEXTURE_2D_ARRAY, S = renderer.state, lv = Math.floor(Math.log2(CW)) + 1; S.activeTexture(gl.TEXTURE0);
+    if (!ceilGL) { ceilGL = gl.createTexture(); S.bindTexture(T, ceilGL); gl.texStorage3D(T, lv - SKIP, gl.RGB9_E5, CW >> SKIP, CH >> SKIP, LV); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); ceilExt.sourceTexture = ceilGL; } else S.bindTexture(T, ceilGL);
     renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    for (const l of ceilDirty) {
+    /** the level shines: sum(m, r) = light of its lamps in a room, H = their mean height */
+    const shine = (l, H, sum) => { U.uCeilOn.value[l] = 1; for (let r = 0; r < rooms.length; r++) { const m = rooms[r]; if (!m || m.level !== l) continue; const s = sum(m, r); if (!s) continue; const L = Math.max(...s); if (L > 0) { m.lamp = Math.PI * L / m.area; m.rgb = s.map(v => v / L); } if (H > 1) off[r * OW * 4 + 1] = m.H = H; } };
+    if (far) { let k = 0; for (const [l, { px, H, sums, rows }] of back) { if (++k > 2 && !ctx.deterministic) break; /* the rest in the next frames */ back.delete(l); for (let i = 0, w = CW, h = CH, o = 0; i < lv; i++) { if (i >= SKIP) gl.texSubImage3D(T, i - SKIP, 0, 0, l, w, h, 1, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, px.subarray(o, o + w * h)); o += w * h; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); } shine(l, H, (m, r) => sums[rows.indexOf(r)]); } }
+    else for (const l of ceilDirty) {
       const acc = maps[l].acc; let a = acc, w = CW, h = CH;
       for (let i = 0; i < lv; i++) {
-        const px = new Uint32Array(w * h); for (let k = 0; k < w * h; k++) px[k] = rgb9e5(a[k * 3], a[k * 3 + 1], a[k * 3 + 2]); gl.texSubImage3D(T, i, 0, 0, l, w, h, 1, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, px);
+        const px = new Uint32Array(w * h); for (let k = 0; k < w * h; k++) px[k] = rgb9e5(a[k * 3], a[k * 3 + 1], a[k * 3 + 2]); if (i >= SKIP) gl.texSubImage3D(T, i - SKIP, 0, 0, l, w, h, 1, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, px);
         const w2 = Math.max(1, w >> 1), h2 = Math.max(1, h >> 1), b = new Float32Array(w2 * h2 * 3); for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) { const x0 = Math.min(w - 1, 2 * x), x1 = Math.min(w - 1, 2 * x + 1), y0 = Math.min(h - 1, 2 * y), y1 = Math.min(h - 1, 2 * y + 1); for (let c = 0; c < 3; c++) b[(y * w2 + x) * 3 + c] = (a[(y0 * w + x0) * 3 + c] + a[(y0 * w + x1) * 3 + c] + a[(y1 * w + x0) * 3 + c] + a[(y1 * w + x1) * 3 + c]) / 4; } a = b; w = w2; h = h2;
       }
-      U.uCeilOn.value[l] = 1; const H = maps[l].hSum / maps[l].wSum;
-      for (let r = 0; r < rooms.length; r++) {
-        const m = rooms[r]; if (!m || m.level !== l) continue; const s = [0, 0, 0], xs = m.poly.map(p => p[0]), ys = m.poly.map(p => p[1]), y1 = Math.max(...ys), x1 = Math.max(...xs);
+      shine(l, maps[l].hSum / maps[l].wSum, m => {
+        const s = [0, 0, 0], xs = m.poly.map(p => p[0]), ys = m.poly.map(p => p[1]), y1 = Math.max(...ys), x1 = Math.max(...xs);
         for (let y = Math.min(...ys); y < y1; y += CT) for (let x = Math.min(...xs); x < x1; x += CT) { const i = Math.floor((x - CX0) / CT), j = Math.floor((y - CY0) / CT); if (i < 0 || j < 0 || i >= CW || j >= CH) continue; const o = (j * CW + i) * 3; if (acc[o] > 0 && inPoly(m.poly, x, y)) for (let c = 0; c < 3; c++) s[c] += acc[o + c] * CT * CT; }
-        const L = Math.max(...s); if (L > 0) { m.lamp = Math.PI * L / m.area; m.rgb = s.map(v => v / L); } if (H > 1) off[r * OW * 4 + 1] = m.H = H; }
+        return s;
+      });
     }
-    ceilDirty.clear(); offTex.needsUpdate = true; dirty = true;
+    if (!far) ceilDirty.clear(); offTex.needsUpdate = true; dirty = true;
   }
 
   // ---------- outdoor lamp map (r street lamps, g shop-front spill, b facade LED, a sky visibility beside the building)
@@ -187,6 +210,6 @@ export function createLight(ctx, U, rows, maps_, store) {
   function uploadOutdoor() { if (!outDirty) return; outDirty = false; for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true; }
 
   /** resolves when the plans are known; prepare() uses the outlines to tell inside from outside. A floor without a plan keeps the typical outline */
-  const ready = Promise.all(levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))).then(() => { buildRooms(); buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });
-  return { ready, update() { uploadCeilings(); uploadOutdoor(); bounce(); }, addCeiling, addLamp, addStreetLamps, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => level >= 0 && level < 11 && tests[level](x, y), invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
+  const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { buildRooms(); buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });
+  return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); }, addCeiling, addLamp, addStreetLamps, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => level >= 0 && level < 11 && tests[level](x, y), invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
 }

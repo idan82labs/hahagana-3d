@@ -187,6 +187,11 @@ def occlude_bark(m, field, floor=.10, ground=.35):
     return m
 
 
+def lift(a):
+    """occlusion as the renderer needs it.  The field knows only the leaves above a point; the light from the open sides and from the ground is missing, and the renderer multiplies with the occlusion of the leaf picture and of the screen: without this, shaded crowns and trunks are black"""
+    return .22 + .78 * np.clip(a, 0, 1) ** .75
+
+
 def read_glb(path, lod=0):
     """a level of a finished GLB -> {material: (vertex rows with atlas uv, faces)}, the format of look.direct"""
     b = Path(path).read_bytes(); k = int.from_bytes(b[12:16], "little"); J = json.loads(b[20:20 + k]); B = b[28 + k:]; T = {5126: np.float32, 5123: np.uint16, 5125: np.uint32, 5121: np.uint8, 5122: np.int16, 5120: np.int8}; W = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}; top = {np.uint8: 255, np.uint16: 65535, np.int16: 32767, np.int8: 127}; o = {}

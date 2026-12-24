@@ -66,11 +66,11 @@ void main() {
   march(y, uSunY, nu, D, g >= 0., ${A.steps}, ray, mie, T); o = vec4(TO_RGB * (uLayer == 0 ? ray : mie) * skyFilter(y) * uScale, 1.);
 }`;
 
-/** aerial perspective: rgb = light scattered into the view path from the camera height to distance d, 1 slice of the 3D table */
+/** aerial perspective: rgb = light scattered into the view path from the camera height to distance d, 1 slice of the 3D table. Filter as in the sky, but its band is the glow far behind the hills: it grows with the path (12 km), so near hills stay blue-grey after sunset */
 export const AERIAL_FS = /* glsl */`${ATMO_GLSL}${FILTER_GLSL} layout(location=0) out vec4 o; uniform float uSunY, uSlice; uniform vec3 uNightHor;
 void main() {
   vec2 p = floor(gl_FragCoord.xy) / vec2(${f(AERIAL.nx - 1)}, ${f(AERIAL.ny - 1)}); float s = p.y * 2. - 1., y = s * abs(s), w = uSlice / ${f(AERIAL.nz - 1)}, D = max(1e-4, ${f(AERIAL.range / 1000)} * w * w);
-  float nu = sqrt(max(0., 1. - y * y)) * sqrt(max(0., 1. - uSunY * uSunY)) * (1. - 2. * p.x * p.x) + y * uSunY; vec4 ray, mie, T; march(y, uSunY, nu, D, false, 20, ray, mie, T); o = vec4(max(TO_RGB * (ray + mie * phaseM(nu)), vec3(0.)) * (uSkyRim + uSkyBand) + uNightHor * .7 * (1. - T.y), 1.); // + haze lit by the city at night
+  float nu = sqrt(max(0., 1. - y * y)) * sqrt(max(0., 1. - uSunY * uSunY)) * (1. - 2. * p.x * p.x) + y * uSunY; vec4 ray, mie, T; march(y, uSunY, nu, D, false, 20, ray, mie, T); o = vec4(max(TO_RGB * (ray + mie * phaseM(nu)), vec3(0.)) * max(uSkyRim * exp(-uSkyGrad * max(y, 0.)) + uSkyBand * (exp(-20. * max(y, 0.)) * (1. - exp(-D / 12.))), vec3(0.)) + uNightHor * .7 * (1. - T.y), 1.); // + haze lit by the city at night
 }`;
 
 /** lookups used by the dome, the clouds and the environment cube; needs uSkyLut, uSkySun (true sun direction, xyz), uSkyPar (x 1/scale), night colours */

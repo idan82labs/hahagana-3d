@@ -258,11 +258,12 @@ fn scatter() -> u32 {
 }
 /// Is the light of this surface known? Then the path of a picture ends here. Sharp reflections and close corners need more than patches: they go on
 fn known() -> bool {
-  let show = (S.flags & SHOW) != 0u; if (S.cell_mask == 0u || p_learn || ((p_primary || p_specular || p_bounces < S.after) && !show)) { return false; }
-  let p = j_s.p; let edge = cell_edge(p); if (p_width < 0.5 * edge && !show) { return false; }
+  let show = (S.flags & SHOW) != 0u; let image = p_specular && (S.flags & EARLY) != 0u; // in the first pictures what mirrors show is lit by the memory as well: soft shadows there for a moment instead of grain
+  if (S.cell_mask == 0u || p_learn || ((p_primary || (p_specular && !image) || p_bounces < S.after) && !show)) { return false; }
+  let p = j_s.p; let edge = cell_edge(p); if (p_width < 0.5 * edge && !show && !image) { return false; }
   let u = next_2d(); let f = frame(j_ng); let q = p + (f.t * (u.x - 0.5) + f.b * (u.y - 0.5)) * edge; // chance blurs the borders of the patches
   var e = recall(q, j_ng, edge); if (e.w < S.least) { e = recall(p, j_ng, edge); if (e.w < S.least) { return false; } }
-  let b = bsdf_new(j_look, facing(), j_ng, -p_dir); var c = (b.diff + b.spec_albedo) * e.xyz;
+  let b = bsdf_new(j_look, facing(), j_ng, -p_dir); if (image && lum(b.spec_albedo) > lum(b.diff)) { return false; } var c = (b.diff + b.spec_albedo) * e.xyz;
   if (max3(b.trans) > 0.0) { let o = recall(q, -j_ng, edge); if (o.w < S.least) { return false; } c += b.trans * o.xyz; }
   add_light(limit(sound(p_beta * c), true), p_share, p_sharp); return true;
 }

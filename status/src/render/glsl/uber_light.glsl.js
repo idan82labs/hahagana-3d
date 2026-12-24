@@ -42,10 +42,11 @@ vec3 fieldE3(vec4 r, vec4 g, vec4 b, vec3 n) {
 float fieldE(vec4 c, vec3 n) { float k = length(c.yzw), q = min(k / max(2. * c.x, 1e-6), .95), p = 1. + 2. * q, a = (1. - q) / (1. + q); return c.x * (a + (1. - a) * (p + 1.) * pow(max(.5 + .5 * dot(c.yzw, n) / max(k, 1e-6), 1e-4), p)); }
 #if defined(LIGHTMAP) && defined(INTERIOR)
 uniform vec4 uDirXf, uDirTl, uVolH; uniform float uVolLevel[12]; uniform vec2 uVolZ[12]; // origin.xy and 1 / step of the probes · nx, ny, tiles per row, 1 = there are probes
-/** where the light in front of a surface comes from: c1 / c0 of the baked probes for daylight (kind 0) or lamps (1). Layer 11 of uMapArr, one tile per kind, storey and height */
+/** where the light in front of a surface comes from: c1 / c0 of the baked probes for daylight (kind 0) or lamps (1). Layer 11 of uMapArr (and 12, where one is too small), one tile per kind, storey and height */
+vec3 probeTile(float t, vec2 c) { vec2 q = vec2(mod(t, uDirTl.z), floor(t / uDirTl.z)); float n = floor(MAP.y / uDirTl.y), k = floor(q.y / n); q.y -= k * n; return textureLod(uMapArr, vec3((q * uDirTl.xy + c) / MAP, 11. + k), 0.).rgb; }
 vec3 probeDir(vec3 p, float l, float kind) {
-  vec2 c = clamp((vec2(p.x, -p.z) - uDirXf.xy) * uDirXf.z, vec2(0.), uDirTl.xy - 1.) + .5; float h = clamp((p.y - uVolZ[vIds.z].x) * uVolZ[vIds.z].y, 0., uVolH.z - 1.), h0 = floor(h), t = kind * uVolH.w + l * uVolH.z + h0; const vec2 S = vec2(768., 512.);
-  vec3 a = textureLod(uMapArr, vec3((vec2(mod(t, uDirTl.z), floor(t / uDirTl.z)) * uDirTl.xy + c) / S, 11.), 0.).rgb; if (h - h0 > .02) { t += 1.; a = mix(a, textureLod(uMapArr, vec3((vec2(mod(t, uDirTl.z), floor(t / uDirTl.z)) * uDirTl.xy + c) / S, 11.), 0.).rgb, h - h0); } return a * 3.2 - 1.6;
+  vec2 c = clamp((vec2(p.x, -p.z) - uDirXf.xy) * uDirXf.z, vec2(0.), uDirTl.xy - 1.) + .5; float h = clamp((p.y - uVolZ[vIds.z].x) * uVolZ[vIds.z].y, 0., uVolH.z - 1.), h0 = floor(h), t = kind * uVolH.w + l * uVolH.z + h0;
+  vec3 a = probeTile(t, c); if (h - h0 > .02) a = mix(a, probeTile(t + 1., c), h - h0); return a * 3.2 - 1.6;
 }
 /** light on the bumped normal against light on the plain one. The probe also sees what the surface itself throws back into the room: that half comes from behind and is taken out (refl = its albedo) */
 float relief(vec3 r, vec3 n, vec3 ng, float refl) { float w = clamp(.5 * refl * (1. + dot(r, ng)), 0., .6); vec4 c = vec4(1. - w, r + w * ng); return clamp(fieldE(c, n) / max(fieldE(c, ng), .02), .2, 2.5); }
@@ -109,11 +110,11 @@ vec3 bakedLight(vec3 n, vec3 ng, float dim) { return bakedLight(n, ng, vec3(dim)
 
 // ---- things that stand on the floor: top-view heights of the furniture per level (lv 0-10) and of cars, shrubs, benches outside (lv -1), layers 2-5 of uMapArr
 uniform vec4 uFurnXf, uSiteXf; uniform float uFurnOn[13]; // uv = xz * xy + zw; levels 0-11, 12 outside
-float topHeight(vec2 xz, vec4 xf, int lv, float metres) { vec4 t = textureLod(uMapArr, vec3(xz * xf.xy + xf.zw, lv < 0 ? 5. : float(2 + (lv >> 2))), max(log2(metres * xf.x * 768.), 0.)); return 2.55 * (lv < 0 ? t.r : dot(t, vec4(equal(ivec4(lv & 3), ivec4(0, 1, 2, 3))))); }
+float topHeight(vec2 xz, vec4 xf, int lv, float metres) { vec4 t = textureLod(uMapArr, vec3(xz * xf.xy + xf.zw, lv < 0 ? 5. : float(2 + (lv >> 2))), max(log2(metres * xf.x * MAP.x), 0.)); return 2.55 * (lv < 0 ? t.r : dot(t, vec4(equal(ivec4(lv & 3), ivec4(0, 1, 2, 3))))); }
 /** share of the light from above that they take from the floor: a map per storey, worked out for every model (mat_maps.js, shadeStamp), smoothed by a B-spline in four taps; foot: size of a pixel in metres */
 float floorShade(vec2 xz, int lv, float foot) {
-  vec4 xf = lv < 0 ? uSiteXf : uFurnXf; const vec2 S = vec2(768., 512.); vec2 q = (xz * xf.xy + xf.zw) * S - .5, f = fract(q), i = q - f + .5, f2 = f * f, f3 = f2 * f, w0 = (1. - 3. * f + 3. * f2 - f3) / 6., w1 = (4. - 6. * f2 + 3. * f3) / 6., w3 = f3 / 6., g0 = w0 + w1, g1 = 1. - g0, a = (i - 1. + w1 / g0) / S, b = (i + 1. + w3 / g1) / S;
-  float l = lv < 0 ? 5. : float(8 + (lv >> 2)), lod = max(log2(foot * xf.x * 768.), 0.); int c = lv < 0 ? 1 : lv & 3;
+  vec4 xf = lv < 0 ? uSiteXf : uFurnXf; const vec2 S = MAP; vec2 q = (xz * xf.xy + xf.zw) * S - .5, f = fract(q), i = q - f + .5, f2 = f * f, f3 = f2 * f, w0 = (1. - 3. * f + 3. * f2 - f3) / 6., w1 = (4. - 6. * f2 + 3. * f3) / 6., w3 = f3 / 6., g0 = w0 + w1, g1 = 1. - g0, a = (i - 1. + w1 / g0) / S, b = (i + 1. + w3 / g1) / S;
+  float l = lv < 0 ? 5. : float(8 + (lv >> 2)), lod = max(log2(foot * xf.x * MAP.x), 0.); int c = lv < 0 ? 1 : lv & 3;
   return (textureLod(uMapArr, vec3(a, l), lod)[c] * g0.x + textureLod(uMapArr, vec3(b.x, a.y, l), lod)[c] * g1.x) * g0.y + (textureLod(uMapArr, vec3(a.x, b.y, l), lod)[c] * g0.x + textureLod(uMapArr, vec3(b, l), lod)[c] * g1.x) * g1.y;
 }
 /** the same for an upward surface at height z (tops, seats): three rings of the kernel h^2 / (r^2 + h^2)^2 of a uniform ceiling (or sky) */
@@ -138,8 +139,8 @@ float standingBlock(vec2 xz, float z, vec3 R, float rough, int lv) {
   #endif
   for (int i = 0; i < N; i++) {
     float h = .28 + .78 / float(N - 1) * float(i), t = (h - z) / R.y; if (t <= 0.) continue;
-    vec2 q = ((xz + R.xz * t + jit * (t * rough * rough * 2.4)) * xf.xy + xf.zw) * vec2(768., 512.) - .5, f = fract(q); ivec2 o = ivec2(floor(q)); vec4 v;
-    for (int k = 0; k < 4; k++) v[k] = 2.55 * texelFetch(uMapArr, ivec3(clamp(o + ivec2(k & 1, k >> 1), ivec2(0), ivec2(767, 511)), l), 0)[c];
+    vec2 q = ((xz + R.xz * t + jit * (t * rough * rough * 2.4)) * xf.xy + xf.zw) * MAP - .5, f = fract(q); ivec2 o = ivec2(floor(q)); vec4 v;
+    for (int k = 0; k < 4; k++) v[k] = 2.55 * texelFetch(uMapArr, ivec3(clamp(o + ivec2(k & 1, k >> 1), ivec2(0), ivec2(MAP) - 1), l), 0)[c];
     vec4 s = smoothstep(vec4(h - .12), vec4(h), v); if (lv >= 0) s *= max(step(1.35, v), 1. - smoothstep(vec4(h + .18), vec4(h + .4), v));
     b = max(b, dot(s, vec4((1. - f.x) * (1. - f.y), f.x * (1. - f.y), (1. - f.x) * f.y, f.x * f.y))); }
   return b;
@@ -180,7 +181,7 @@ vec3 outdoorReflection(vec3 p, vec3 R, float rough, float skyVis) {
   for (int i = 0; i < 12; i++) {
     if (i >= n) break; vec4 e = uFac[i]; vec2 ab = e.zw - e.xy; float len = length(ab); ab /= len; vec2 nn = vec2(ab.y, -ab.x); float dp = dot(o - e.xy, nn), rn = -dot(d, nn);
     if (dp > .02 && rn > 1e-3) { float t = dp / rn; float r = .05 + t * (.012 + spread * .9), s = dot(o + d * t - e.xy, ab), y = p.y + R.y * t, c = softBox(s, len, r) * clamp((uFacPar.w - y) / r * .5 + .5, 0., 1.);
-      if (c > .003) { float lod = log2(max(r / uFacPar.y * 768., 1.)), e2 = min(exp2(lod) * .5 / 512., .25); vec4 f = textureLod(uMapArr, vec3((u0 + clamp(s, 0., len)) / uFacPar.y, clamp(y / uFacPar.z, e2, 1. - e2), 1.), lod); vec3 wn = vec3(nn.x, 0., -nn.y);
+      if (c > .003) { float lod = log2(max(r / uFacPar.y * MAP.x, 1.)), e2 = min(exp2(lod) * .5 / MAP.y, .25); vec4 f = textureLod(uMapArr, vec3((u0 + clamp(s, 0., len)) / uFacPar.y, clamp(y / uFacPar.z, e2, 1. - e2), 1.), lod); vec3 wn = vec3(nn.x, 0., -nn.y);
         vec3 glow = f.r * f.r * uFacLamp[0] * uLampA.x + f.g * f.g * uFacLamp[1] * uLampB.y + f.b * f.b * (y > 5.75 ? uFacLamp[2] * uLampA.z : uFacLamp[3] * uLampA.w);
         vec3 body = mix(envRadiance(reflect(R, wn), .12) * .16, (skyIrradiance(wn) + uSunE * max(dot(wn, uSunDir), 0.) * .8) * .6 * INV_PI, f.a), q = (glow + body) * c;
         if (i == hit + 1 || (zero && i == n - 1)) { F += q; cov += c; if (cov > 1.) { F /= cov; cov = 1.; } } // soft edges of two faces that share a corner add up to one

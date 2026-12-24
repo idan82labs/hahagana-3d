@@ -23,7 +23,7 @@ struct Params {
   unit: f32, keep: f32, least: f32, chain: u32, // unit of the sums, visits after which old ones are forgotten, visits a patch needs to be believed, length of the paths that learn
   after: u32, // number of surfaces behind the first one that the memory of light must not stand for, plus one
 }
-const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; const SHOW = 64u; // Params.flags
+const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; const SHOW = 64u; const EARLY = 128u; // Params.flags
 
 @group(0) @binding(0) var<uniform> S: Params;
 @group(0) @binding(1) var<storage, read> nodes: array<vec4u>;

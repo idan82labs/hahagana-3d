@@ -308,6 +308,16 @@ def boots(m, axis, r_of, z0, z1, r, dz=.021, w=.16, h=.17, out=.035, tint=lambda
         P = np.concatenate([V[list(f)] for f in F]); N = np.repeat([unit(np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]])) for f in F], 3, 0); N = unit(N * .65 + o * .5); m.add(P, N, np.stack([(P - p) @ s * 1.5 + i * .37, (P - p) @ UP * 1.5 + i * .11], 1), np.append(tint(u, r) * r.uniform(.8, 1.0), .82), (0, 0), np.arange(len(F) * 3).reshape(-1, 3))
 
 
+def stumps(m, axis, r_of, z0, z1, r, dz=.021, w=.16, h=.17, out=.035, tint=lambda u, r: np.array([1, .92, .8]), up=.6, nu=4, nv=2):
+    """the same leaf bases for the nearest level: rounded shields that wrap round the trunk, lean outwards and end in a slanting cut (20 triangles each)"""
+    t = np.linspace(-1, 1, nu + 1); v = np.linspace(0, 1, nv + 1)[:, None]; arch = 1 - np.abs(t) ** 2.6; g = np.arange(nv * (nu + 1)).reshape(nv, nu + 1)[:, :-1].ravel(); F = np.concatenate([np.stack([g, g + 1, g + nu + 2], 1), np.stack([g, g + nu + 2, g + nu + 1], 1)]); K = np.stack([np.arange(nu), np.arange(1, nu + 1), np.full(nu, nu + 1)], 1)
+    for i in range(int((z1 - z0) / dz)):
+        z = z0 + (i + .5) * dz; a = i * 2.39996 + r.normal() * .05; u = (z - z0) / (z1 - z0); c = axis(z); R = float(r_of(np.array(z))); q = r.uniform(.80, 1.08); W, Hh, O = w * q * .56, h * up * r.uniform(.82, 1.12), out * r.uniform(.75, 1.25) * (1 + 1.2 * u ** 6); lean, cut = r.normal() * .10, r.normal() * .10
+        wd = W * (1.12 - .44 * v ** 1.4) * t; ht = (v * (1 + .16 * (1 - t * t) + cut * t)) * Hh - .015; th = a + (wd + lean * W * v) / R; d = R * .985 + O * (.10 + .90 * v ** .85) * arch; P = c + np.stack([np.cos(th) * d, np.sin(th) * d, np.broadcast_to(ht, d.shape)], -1); o = np.array([math.cos(a), math.sin(a), 0]); tn = np.append(tint(u, r) * r.uniform(.74, 1.04), 1)
+        N = unit(np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0))); N = unit(N * np.sign((N * o).sum(-1, keepdims=True)) + o * .15); uv = np.stack([wd * 1.6 + i * .37, ht * 1.6 + i * .11 + 0 * wd], -1); C = np.empty(d.shape + (4,)); C[..., :3] = tn[:3] * (.86 + .14 * v[..., None]); C[..., 3] = (.34 + .62 * v) * (1 - .30 * np.abs(t) ** 2); m.add(P.reshape(-1, 3), N.reshape(-1, 3), uv.reshape(-1, 2), C.reshape(-1, 4), (0, 0), F)
+        top = np.vstack([P[-1], (P[-1, 0] + P[-1, -1]) / 2 - o * R * .02 - UP * .012]); nt = unit(UP + o * .35); q = np.column_stack([np.repeat((np.clip(tn[:3] * (1.16, 1.10, .98), 0, 1))[None], nu + 2, 0), np.r_[np.full(nu + 1, .95), .45]]); m.add(top, np.repeat(nt[None], nu + 2, 0), np.stack([(top - c) @ np.cross(UP, o) * 1.6 + i * .23, (top - c) @ o * 1.6], 1), q, (0, 0), K if np.cross(top[1] - top[0], top[-1] - top[0]) @ UP > 0 else K[:, ::-1])
+
+
 def sphere_out(c, k=.55): c = np.asarray(c, float); return lambda P: unit(unit(P - c) + UP * k)
 
 
@@ -352,7 +362,7 @@ def feather_palm(key, H, zt, r_of, nf, L, cells, mat, el, drop, strips, sides=20
         n = seg - 1; tube(S, q[:n + 1] - up[:n + 1] * .004, np.interp(np.linspace(0, 1, n + 1), [0, .08, .3, 1], [rach[0] * 1.7, rach[0], rach[0] * .62, rach[1]]), 4, (.5, .5), wind=(np.linspace(.06, .85, seg + 1) ** 1.2)[:n + 1], ph=ph, ao=ao(q[:n + 1]))
     for i in range(dead):
         az = i * 2.39996 * 1.7 + 1; q = arc(T + np.array([math.cos(az), math.sin(az), 0]) * R1 * .9 - UP * .15, az, math.radians(-28), L * .72, math.radians(58), 6, 0, .7); frond(D, "date_dead", q, frond_up(q), .5, 1.0, out, .3, np.array([1, .95, .9]) * r.uniform(.75, 1), ao, np.linspace(.05, .5, 7), (i * .37) % 1)
-    for zz, kw in boot or (): boots(B, ax, r_foot, *zz, r, **kw)
+    for zz, kw in boot or (): stumps(B, ax, r_foot, *zz, r, **kw)
     cone(B, T, R1 * .95, lift + .15); occlude_bark(B, fd, .2); lods = [{mat: M, barkid: B, rach_mat: S, **({"leaf_palm_dead": D} if dead else {})}]
     def level(lv, wf=1.0):
         B, S, M, D = Mesh(), Mesh(), Mesh(), Mesh(); trunk(B, zt, (lambda z: np.asarray(r_of(z)) * 1.07) if boot else r_of, rng_of(key), lean, (sides, 9, 5)[lv], (step, .8, 3.)[lv], (base, flare_h, []), wind=.25, tint=((.58, .54, .49), (.77, .72, .65))[lv - 1] if boot else (1, 1, 1)); k = 1 if lv == 1 else max(1, round(nf / 34)); idx = [0, 2, 4, 6, 7, 9] if lv == 1 else [0, 3, 6, 9]
@@ -379,19 +389,19 @@ def _(): return washingtonia("washingtonia_b", 8.2, .27, .21, 50, 250, 3.3, peti
 @tree("date_palm_a")
 def _():
     rad = lambda z: np.interp(z, [0, .5, 4.6, 5.6], [.215, .195, .185, .215]); gr = lambda u, r: np.array([.86, .82, .75]) * (1 - .10 * u); br = lambda u, r: np.array([.92, .80, .64])
-    return feather_palm("date_palm_a", 8.9, 5.6, rad, 58, 3.75, ["date0", "date1"], "leaf_date", ([0, .15, .5, .85, 1], [86, 72, 44, 10, -10]), ([0, .3, 1], [22, 62, 74]), ((.55, 1.0), (.12, 1.0)), lean=.35, boot=[((.02, 4.7), dict(dz=.0140, w=.19, h=.155, out=.030, tint=gr)), ((4.7, 5.75), dict(dz=.0135, w=.15, h=.24, out=.085, tint=br, up=.8))], tint=lambda u, r: np.array([.84, .88, .84]) + np.array([.10, .08, .02]) * (1 - u) * r.uniform(.4, 1), size=7.0, bend=.30)
+    return feather_palm("date_palm_a", 8.9, 5.6, rad, 58, 3.75, ["date0", "date1"], "leaf_date", ([0, .15, .5, .85, 1], [86, 72, 44, 10, -10]), ([0, .3, 1], [22, 62, 74]), ((.55, 1.0), (.12, 1.0)), lean=.35, boot=[((.02, 4.7), dict(dz=.0140, w=.19, h=.190, out=.032, tint=gr)), ((4.7, 5.75), dict(dz=.0135, w=.15, h=.24, out=.085, tint=br, up=.8))], tint=lambda u, r: np.array([.84, .88, .84]) + np.array([.10, .08, .02]) * (1 - u) * r.uniform(.4, 1), size=7.0, bend=.30)
 
 
 @tree("date_palm_b")
 def _():
     rad = lambda z: np.interp(z, [0, .5, 2.9, 3.9], [.235, .215, .205, .235]); gr = lambda u, r: np.array([.84, .80, .73]) * (1 - .10 * u); br = lambda u, r: np.array([.92, .80, .64])
-    return feather_palm("date_palm_b", 7.1, 3.9, rad, 50, 3.6, ["date1", "date0"], "leaf_date", ([0, .15, .5, .85, 1], [86, 70, 40, 4, -22]), ([0, .3, 1], [26, 66, 76]), ((.55, 1.0), (.12, 1.0)), lean=.22, boot=[((.02, 3.0), dict(dz=.0135, w=.20, h=.165, out=.038, tint=gr)), ((3.0, 4.05), dict(dz=.0130, w=.16, h=.26, out=.10, tint=br, up=.8))], tint=lambda u, r: np.array([.82, .88, .86]) + np.array([.10, .08, .02]) * (1 - u) * r.uniform(.4, 1), size=6.8, bend=.30, dead=6)
+    return feather_palm("date_palm_b", 7.1, 3.9, rad, 50, 3.6, ["date1", "date0"], "leaf_date", ([0, .15, .5, .85, 1], [86, 70, 40, 4, -22]), ([0, .3, 1], [26, 66, 76]), ((.55, 1.0), (.12, 1.0)), lean=.22, boot=[((.02, 3.0), dict(dz=.0135, w=.20, h=.200, out=.040, tint=gr)), ((3.0, 4.05), dict(dz=.0130, w=.16, h=.26, out=.10, tint=br, up=.8))], tint=lambda u, r: np.array([.82, .88, .86]) + np.array([.10, .08, .02]) * (1 - u) * r.uniform(.4, 1), size=6.8, bend=.30, dead=6)
 
 
 @tree("canary_palm_a")
 def _():
     rad = lambda z: np.interp(z, [0, .3, 1.0, 1.7], [.36, .33, .33, .40]); br = lambda u, r: np.array([.88, .77, .62])
-    return feather_palm("canary_palm_a", 5.2, 1.7, rad, 84, 3.55, ["date0", "date1"], "leaf_date", ([0, .12, .45, .8, 1], [88, 74, 46, 12, -16]), ([0, .3, 1], [24, 70, 92]), ((.60, 1.0), (.14, 1.0)), lean=.05, boot=[((.02, 1.85), dict(dz=.0095, w=.17, h=.17, out=.055, tint=br))], tint=lambda u, r: np.array([.62, .72, .50]) + np.array([.12, .10, .03]) * (1 - u) * r.uniform(.4, 1), size=6.8, bend=.35, rach=(.030, .007))
+    return feather_palm("canary_palm_a", 5.2, 1.7, rad, 84, 3.55, ["date0", "date1"], "leaf_date", ([0, .12, .45, .8, 1], [88, 74, 46, 12, -16]), ([0, .3, 1], [24, 70, 92]), ((.60, 1.0), (.14, 1.0)), lean=.05, boot=[((.02, 1.85), dict(dz=.0095, w=.215, h=.25, out=.060, tint=br))], tint=lambda u, r: np.array([.62, .72, .50]) + np.array([.12, .10, .03]) * (1 - u) * r.uniform(.4, 1), size=6.8, bend=.35, rach=(.030, .007))
 
 
 @tree("queen_palm_a")

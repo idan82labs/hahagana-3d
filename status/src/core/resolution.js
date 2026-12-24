@@ -16,7 +16,7 @@ export function canvasSize(w, h, ratio, tier) {
 }
 
 export function createResolution() {
-  const s = { key: '', /** share of the canvas width that is drawn while the view moves, while it rests */ move: 1, rest: 1, scale: 1, low: .5, wait: 60, roof: 9, open: 0, penalty: 480, before: 0, from: 0, vain: 0, quiet: 0, calm: 0, good: 0, mean: 0, refresh: 1000 / 60 }, ms = [], all = [];
+  const s = { key: '', /** share of the canvas width that is drawn while the view moves, while it rests */ move: 1, rest: 1, scale: 1, low: .5, /** never more than this while moving */ top: 1, wait: 60, roof: 9, open: 0, penalty: 480, before: 0, from: 0, vain: 0, quiet: 0, calm: 0, good: 0, mean: 0, refresh: 1000 / 60 }, ms = [], all = [];
   const forget = n => { ms.length = 0; s.wait = n; s.good = 0; };
   /** mean without the slowest tenth: single long frames come from loading and from the garbage collector */
   const mean = a => { const b = [...a].sort((x, y) => x - y), n = Math.max(1, Math.floor(b.length * .9)); let t = 0; for (let i = 0; i < n; i++) t += b[i]; return t / n; };
@@ -26,9 +26,9 @@ export function createResolution() {
      *  goal: length of a frame that is aimed at, spare: the ray density can still give time back (it goes first), gpu: measured ms of the graphics card, 0 = unknown, loading: files are arriving */
     step({ dt, js = 0, moving, tier, name, ratio = 1, pixels = 1, goal = 1000 / 60, spare = false, gpu = 0, loading = false }) {
       const key = name + ratio.toFixed(2) + goal.toFixed(0) + Math.round(pixels * 4);
-      if (s.key !== key) { s.low = grid(clamp(tier.css / ratio, .35, 1)); Object.assign(s, { key, move: Math.max(s.low, grid(Math.min(1, Math.sqrt(tier.start / pixels)))), rest: 1, roof: 9, open: 0, penalty: 480, before: 0, vain: 0, quiet: 0 }); forget(60); }
+      if (s.key !== key) { s.low = grid(clamp(tier.css / ratio, .35, 1)); s.top = tier.single ? grid(Math.min(1, Math.sqrt(tier.start / pixels))) : 1; Object.assign(s, { key, move: Math.max(s.low, grid(Math.min(1, Math.sqrt(tier.start / pixels)))), rest: 1, roof: 9, open: 0, penalty: 480, before: 0, vain: 0, quiet: 0 }); forget(60); }
       if (dt > 0 && dt < 250) { all.push(dt); if (all.length > 120) all.shift(); if (all.length === 120 && !(s.tick = (s.tick || 0) + 1 & 63)) s.refresh = clamp([...all].sort((x, y) => x - y)[6], 4, 1000 / 60); }
-      const was = s.calm < CALM; s.calm = moving ? 0 : s.calm + 1; const resting = s.calm >= CALM; if (was === resting) forget(resting ? 20 : 14); // the two states have their own cost
+      const was = s.calm < CALM && !tier.single; s.calm = moving ? 0 : s.calm + 1; const resting = s.calm >= CALM && !tier.single; if (was === resting && !tier.single) forget(resting ? 20 : 14); // the two states have their own cost. single (phones): one size for both, there is no memory for two
       if (s.open > 0 && --s.open === 0) s.roof = 9; if (s.quiet > 0) s.quiet--;
       if (s.wait > 0) s.wait--; else if (dt < 250 && !loading && js < Math.max(12, dt * .7)) { ms.push(dt); if (ms.length > N) ms.shift(); }
       const aim = Math.max(goal, s.refresh); if (ms.length === N) s.mean = mean(ms);
@@ -41,8 +41,8 @@ export function createResolution() {
         if (s.before > 0) { const helped = m < s.before * .96 || m < aim * 1.12; s.before = 0; s.vain = helped ? 0 : s.vain + 1; if (helped) s.from = 0; if (s.vain >= 3 || s.vain && s.move <= s.low) { s.move = Math.max(s.move, s.from); s.vain = 0; s.from = 0; s.quiet = 3600; s.roof = 9; forget(30); return s.scale = s.move; } } // fewer pixels do not help, or not enough: the brake is elsewhere, the screen is slow or the floor is reached
         if (m > aim * 1.18 && !roomy && !spare && !s.quiet && s.move > s.low) {
           const to = Math.max(s.low, Math.min(grid(s.move * clamp(Math.sqrt(aim / m), .78, .95)), s.move - .05)); s.from ||= s.move; s.before = m; s.roof = s.move; s.open = s.penalty; s.penalty = Math.min(s.penalty * 2, 7200); s.move = grid(to); forget(16);
-        } else if (m < aim * 1.08 && s.move < 1) {
-          const next = Math.min(1, grid(s.move + .05)), cost = gpu > 0 ? gpu * (next / s.move) ** 2 : 0; if (++s.good > (cost ? 10 : 40) && next < s.roof - .01 && !(cost > aim * .88)) { s.move = next; forget(16); }
+        } else if (m < aim * 1.08 && s.move < s.top) {
+          const next = Math.min(s.top, grid(s.move + .05)), cost = gpu > 0 ? gpu * (next / s.move) ** 2 : 0; if (++s.good > (cost ? 10 : 40) && next < s.roof - .01 && !(cost > aim * .88)) { s.move = next; forget(16); }
         } else s.good = 0;
       }
       return s.scale = s.move;

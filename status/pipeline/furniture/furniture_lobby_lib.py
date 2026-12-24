@@ -444,9 +444,9 @@ def logo_poly(width, part="mark", tol=.0008):
 
 
 def logo(width, depth, mat="gold_brushed", L=0, tagline=True, bevel=.0012):
-    """raised logo in the x-z plane facing +y (reads correctly from +y), back at y=0, baseline of the lower row at z=0"""
-    lv = [(0, 0), (0, depth - bevel), (bevel, depth)] if L == 0 else [(0, 0), (0, depth)] if L == 1 else [(0, depth)]; o = [prism(logo_poly(width, "mark", (.0012, .003, .016)[L]), lv, mat, top=mat, sa=30)]
-    if tagline and L < 2: o.append(prism(logo_poly(width, "tagline", (.0016, .004)[L]), [(0, 0), (0, depth * .6)] if L == 0 else [(0, depth * .6)], mat, top=mat, sa=30))
+    """raised logo in the x-z plane facing +y (reads correctly from +y), back at y=0, baseline of the lower row at z=0. LOD0: outline within 0.3 mm of the drawing at any width, curves smooth (only bends of 45 degrees and more are edges)"""
+    lv = [(0, 0), (0, depth - bevel), (bevel, depth)] if L == 0 else [(0, 0), (0, depth)] if L == 1 else [(0, depth)]; o = [prism(logo_poly(width, "mark", (.00022 / width, .003, .016)[L]), lv, mat, top=mat, sa=44, swap=True)]
+    if tagline and L < 2: o.append(prism(logo_poly(width, "tagline", (.00015 / width, .004)[L]), [(0, 0), (0, depth * .6)] if L == 0 else [(0, depth * .6)], mat, top=mat, sa=44, swap=True))
     return group(flat(o), lambda p: p.xf(np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]], float)))     # x -> -x, y -> z, z -> +y
 
 
@@ -521,16 +521,30 @@ def snap(path, pieces, off=0.0):
 
 # ------------------------------------------------------------------ joints between upholstered parts
 def signed(pieces, reach=.09):
-    """fn(points) -> (signed distance to the pieces, + outside, limited to `reach`; normal of the nearest face)"""
+    """fn(points) -> (signed distance to the pieces, + outside, limited to `reach`; normal of the nearest face). A point whose nearest place is an open border counts as outside"""
     _bpy(); from mathutils.bvhtree import BVHTree; from mathutils import Vector
     ps = flat(pieces); k = np.cumsum([0] + [len(p.P) for p in ps]); P = np.concatenate([p.P for p in ps]); T = np.concatenate([p.T + o for p, o in zip(ps, k)]); b = BVHTree.FromPolygons([Vector(v) for v in P], [tuple(int(i) for i in t) for t in T])
     def f(Q):
         Q = np.asarray(Q, float).reshape(-1, 3); d = np.full(len(Q), reach); n = np.zeros((len(Q), 3))
         for i, q in enumerate(Q):
             v = Vector(q); c, m, _, r = b.find_nearest(v, reach)
-            if c is not None: d[i] = r if (v - c).dot(m) >= 0 else -r; n[i] = m
+            if c is not None: d[i] = -r if (v - c).dot(m) < -.8 * r else r; n[i] = m
         return d, n
     return f
+
+
+def relax(P, T, N, locked=(), rounds=60000):
+    """turn inner edges of a triangulated surface until the angles opposite to them are small (Delaunay in space instead of in the plane of the triangulation). N = point normals, locked = edges {(a, b), a < b} that stay"""
+    T = [tuple(int(i) for i in t) for t in T]; E = {}; ang = lambda a, c, b: math.acos(max(-1., min(1., float(np.dot(P[a] - P[c], P[b] - P[c]) / max(1e-12, np.linalg.norm(P[a] - P[c]) * np.linalg.norm(P[b] - P[c]))))))
+    for i, (a, b, c) in enumerate(T): E[a, b] = E[b, c] = E[c, a] = i
+    todo = [e for e in E if e[0] < e[1]]
+    while todo and rounds:
+        a, b = todo.pop(); rounds -= 1; i, j = E.get((a, b)), E.get((b, a))
+        if i is None or j is None or (min(a, b), max(a, b)) in locked: continue
+        c, d = (next(v for v in T[k] if v != a and v != b) for k in (i, j)); m = N[a] + N[b] + N[c] + N[d]
+        if (c, d) in E or (d, c) in E or ang(a, c, b) + ang(a, d, b) <= math.pi + 1e-3 or min(np.dot(np.cross(P[d] - P[a], P[c] - P[a]), m), np.dot(np.cross(P[b] - P[d], P[c] - P[d]), m)) <= 0: continue
+        del E[a, b], E[b, a]; T[i], T[j] = (a, d, c), (d, b, c); E[a, d] = E[d, c] = E[c, a] = i; E[d, b] = E[b, c] = E[c, d] = j; todo += [(a, d), (d, b), (b, c), (c, a)]
+    return np.array(T)
 
 
 def soup(p, N=None, C=None):
@@ -546,14 +560,15 @@ def cut(p, fn, levels, tone, drop):
         if not m.any(): continue
         a, g, one = A[m], F[m], s[m]; one = np.where((one.sum(1) == 1)[:, None], one, ~one); r = np.argmax(one, 1); i = (np.arange(3)[None] + r[:, None]) % 3; a = np.take_along_axis(a, i[..., None], 1); g = np.take_along_axis(g, i, 1); X, G = [], []      # corner 0 stands alone on its side
         for k in (1, 2):
-            lo, hi, u, v = np.zeros(len(a)), np.ones(len(a)), g[:, 0] - lv, g[:, k] - lv; t = u / (u - v)
-            for _ in range(3): w = fn(a[:, 0, :3] + (a[:, k, :3] - a[:, 0, :3]) * t[:, None])[0] - lv; same = np.sign(w) == np.sign(u); lo, u, hi, v = np.where(same, t, lo), np.where(same, w, u), np.where(same, hi, t), np.where(same, v, w); t = lo + (hi - lo) * np.clip(u / np.where(np.abs(u - v) < 1e-12, 1, u - v), .02, .98)
-            t = np.clip(t, .004, .996); X.append(a[:, 0] + (a[:, k] - a[:, 0]) * t[:, None]); G.append(np.full(len(a), float(lv)))
+            d = a[:, 0, :3] - a[:, k, :3]; sw = np.where(np.abs(d[:, 0]) > 1e-9, d[:, 0] > 0, np.where(np.abs(d[:, 1]) > 1e-9, d[:, 1] > 0, d[:, 2] > 0)); A0, A1 = np.where(sw[:, None], a[:, k], a[:, 0]), np.where(sw[:, None], a[:, 0], a[:, k])      # same direction in both triangles of an edge: no cracks
+            lo, hi, u, v = np.zeros(len(a)), np.ones(len(a)), np.where(sw, g[:, k], g[:, 0]) - lv, np.where(sw, g[:, 0], g[:, k]) - lv; t = u / (u - v)
+            for _ in range(3): w = fn(A0[:, :3] + (A1[:, :3] - A0[:, :3]) * t[:, None])[0] - lv; same = np.sign(w) == np.sign(u); lo, u, hi, v = np.where(same, t, lo), np.where(same, w, u), np.where(same, hi, t), np.where(same, v, w); t = lo + (hi - lo) * np.clip(u / np.where(np.abs(u - v) < 1e-12, 1, u - v), .02, .98)
+            t = np.clip(t, .004, .996); X.append(A0 + (A1 - A0) * t[:, None]); G.append(np.full(len(a), float(lv)))
         x, y = X; tri = lambda *c: np.stack(c, 1); A = np.concatenate([A[~m], tri(a[:, 0], x, y), tri(x, a[:, 1], a[:, 2]), tri(x, a[:, 2], y)]); F = np.concatenate([F[~m], tri(g[:, 0], *G), tri(G[0], g[:, 1], g[:, 2]), tri(G[0], g[:, 2], G[1])])
     k = F.min(1) > drop; k |= F.max(1) > drop + .004; A, F = A[k], F[k]; o = Piece(A[:, :, :3].reshape(-1, 3), np.arange(len(A) * 3).reshape(-1, 3), A[:, :, 6:8], p.mat, p.sa, p.w); o.N = norm(A[:, :, 3:6].reshape(-1, 3)); o.C = A[:, :, 8:].reshape(-1, 3) * np.interp(F, *tone).reshape(-1, 1); o.joint = True; return o
 
 
-def nest(G, UV, shell, mat, gap=.005, r=.020, z0=.0135, step=.034, chord=.0007, size=(.022, .075), rows=(60, 30, 0), seams=(), finish=None, key=1):
+def nest(G, UV, shell, mat, gap=.005, r=.020, z0=.0135, step=.034, chord=.0007, size=(.022, .075), rows=(60, 30, 0), seams=(), key=1):
     """soft cushion that lies in a shell without touching it. G[i, j] = dense surface of the cushion (outside: dG/di x dG/dj), UV[i, j] = plane coordinates for the triangulation, shell = pieces around it.
     Along the shell the cushion ends `gap` before it with a lip of radius r and runs under it at the bottom of the joint (nothing shines through). seams = [(plane coordinate u, half width, depth)] sewn lines u = constant.
     -> piece with exact normals; colours are darker in the joint"""
@@ -570,7 +585,7 @@ def nest(G, UV, shell, mat, gap=.005, r=.020, z0=.0135, step=.034, chord=.0007, 
     for ph in rows:
         co, si = math.cos(math.radians(ph)), math.sin(math.radians(ph)); goal = gap + r * (1 - co)
         for _ in range(6): g_ = at(gr, q); q = np.clip(q - g_ * np.clip((at(A, q) - goal) / np.maximum((g_ * g_).sum(1), 1e-9), -6, 6)[:, None], 0, (M - 1, K - 1))
-        nS = norm(at(n, q)); x = at(G, q) - nS * (r * (1 - si)); d, m = fn(x); x = x + m * np.clip(goal - d, -.02, .02)[:, None]; w = norm(m - nS * (m * nS).sum(1, keepdims=True)); X.append(x); N.append(norm(-w * co + nS * si)); D.append(np.full(len(q), np.interp(ph, (0, 30, 60, 90), (.42, .82, 1, 1)))); un.append(q.copy())
+        nS = norm(at(n, q)); x = at(G, q) - nS * (r * (1 - si)); d, m = fn(x); x = x + m * np.clip(goal - d, -.02, .02)[:, None]; w = norm(m - nS * (m * nS).sum(1, keepdims=True)); X.append(x); N.append(norm(-w * co + nS * si)); D.append(np.full(len(q), np.interp(ph, (0, 30, 60, 90), (.34, .72, 1, 1)))); un.append(q.copy())
     x = X[-1] - nS * .007; d, m = fn(x); X.append(x - m * np.clip(d + .003, 0, .02)[:, None]); N.append(N[-1]); D.append(np.full(len(q), .15)); nb = len(B); R = len(X); T = []
     for a in range(R - 1): i = np.arange(nb - 1); u0, u1, v0, v1 = a * nb + i, a * nb + i + 1, (a + 1) * nb + i, (a + 1) * nb + i + 1; T += [np.stack([u0, u1, v1], 1), np.stack([u0, v1, v0], 1)]
     # field: free points, denser where the surface bends
@@ -589,13 +604,13 @@ def nest(G, UV, shell, mat, gap=.005, r=.020, z0=.0135, step=.034, chord=.0007, 
     for L_ in lines:
         for l in L_: edges += [(o + i, o + i + 1) for i in range(len(l) - 1)]; o += len(l)
     V, _, tf, vo, _, _ = delaunay_2d_cdt([tuple(map(float, v)) for v in pl(pts)], edges, [], 1, 1e-7); assert len(V) == len(pts), f"nest: crossing lines ({len(V)} of {len(pts)} points)"; src = np.array([v[0] for v in vo]); tf = src[np.array(tf)]
-    P = at(G, pts); Np = norm(at(n, pts)); Dp = np.ones(len(pts)); side = np.zeros(len(tf), int); mid = {}; o = len(ring)
+    P = at(G, pts); Np = norm(at(n, pts)); up = np.einsum("ij,ij->i", np.cross(P[tf[:, 1]] - P[tf[:, 0]], P[tf[:, 2]] - P[tf[:, 0]]), Np[tf].sum(1)); tf = tf if np.median(up) > 0 else tf[:, ::-1]; tf = relax(P, tf, Np, {(min(e), max(e)) for e in edges}); Dp = np.ones(len(pts)); side = np.zeros(len(tf), int); mid = {}; o = len(ring)
     for k, ((u, hw, dep), L_) in enumerate(zip(seams, lines)):
-        m = len(L_[0]); c_ = np.arange(o + m, o + 2 * m); P[c_] -= Np[c_] * dep; Dp[c_] = .42; side += (pl(pts[tf].mean(1))[:, 0] > u); mid.update({int(i): k for i in c_}); o += 3 * m
+        m = len(L_[0]); c_ = np.arange(o + m, o + 2 * m); P[c_] -= Np[c_] * dep; Dp[c_] = .60; side += (pl(pts[tf].mean(1))[:, 0] > u); mid.update({int(i): k for i in c_}); o += 3 * m
     fl = np.einsum("ij,ij->i", np.cross(P[tf[:, 1]] - P[tf[:, 0]], P[tf[:, 2]] - P[tf[:, 0]]), Np[tf].sum(1)) < 0; tf[fl] = tf[fl][:, ::-1]; idx = np.where(np.arange(len(pts)) < nb, np.arange(len(pts)), np.arange(len(pts)) - nb + R * nb); T = np.concatenate(T + [idx[tf]]); P = np.concatenate(X + [P[nb:]]); N = np.concatenate(N + [Np[nb:]]); D = np.concatenate(D + [Dp[nb:]])
     f2 = np.einsum("ij,ij->i", np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), N[T].sum(1)) < 0; T[f2] = T[f2][:, ::-1]; CN = N[T].copy(); CD = D[T].copy(); nt = len(T) - len(tf)
     for i, k in mid.items():                                      # both cloths roll into the seam
-        j = i - nb + R * nb; t, cc = np.nonzero(T == j); du = norm(at(np.stack(np.gradient(G, axis=0), 0) if False else np.gradient(G, axis=0), pts[i:i + 1]))[0]; right = pl(pts[tf[t - nt]].mean(1))[:, 0] > seams[k][0]; CN[t, cc] = norm(.55 * N[j] + np.where(right, -1, 1)[:, None] * du * .83)
+        j = i - nb + R * nb; t, cc = np.nonzero(T == j); du = norm(at(np.gradient(G, axis=0), pts[i:i + 1]))[0]; right = pl(pts[tf[t - nt]].mean(1))[:, 0] > seams[k][0]; CN[t, cc] = norm(.75 * N[j] + np.where(right, -1, 1)[:, None] * du * .66)
     p = Piece(P, T, np.zeros((len(T), 3, 2)), mat, 75, "angle"); p.CN, p.CD, p.fn = CN, CD, signed([grid(G, mat, U=np.arange(M), V=np.arange(K))]); return p
 
 
@@ -617,18 +632,11 @@ def bake_ao(V, N, cen, tris, planes=(), dist=.55, floor=.55, spread=()):
     from mathutils import Vector
     P, T = tris; bvh = BVHTree.FromPolygons([Vector(v) for v in P], [tuple(int(i) for i in t) for t in T], epsilon=0.0); D = _hemi(); out = np.empty(len(V))
     d = cen - V; l = np.linalg.norm(d, axis=1, keepdims=True); d = d * np.minimum(.18, .03 / np.maximum(l, 1e-6)); S = V + d + N * (.0015 - np.minimum((d * N).sum(1, keepdims=True), 0))      # convex corners of coarse shapes: lift the sample to the tangent plane
-    a = np.where(np.abs(N[:, 2:3]) < .9, [[0, 0, 1.0]], [[1.0, 0, 0]]); X = norm(np.cross(a, N)); Y = np.cross(N, X)
-    for i in range(len(V)):
-        W = D @ np.stack([X[i], Y[i], N[i]]); o = Vector(S[i]); occ = 0.0
-        for w in W:
-            h = bvh.ray_cast(o, Vector(w), dist); q = 1 - h[3] / dist if h[0] is not None else 0
-            for pt, pn in planes:
-                c = float(w @ pn)
-                if c < -1e-3:
-                    t = float((np.asarray(pt) - S[i]) @ pn) / c
-                    if 0 <= t < dist: q = max(q, (1 - t / dist) * floor)
-            occ += q ** .8
-        out[i] = 1 - occ / len(W)
+    a = np.where(np.abs(N[:, 2:3]) < .9, [[0, 0, 1.0]], [[1.0, 0, 0]]); X = norm(np.cross(a, N)); Y = np.cross(N, X); rc = bvh.ray_cast
+    for b in range(0, len(V), 800):
+        e = slice(b, b + 800); W = np.einsum("kj,ijl->ikl", D, np.stack([X[e], Y[e], N[e]], 1)); Q = np.zeros(W.shape[:2])
+        for pt, pn in planes: c = W @ pn; t = ((np.asarray(pt) - S[e]) @ pn)[:, None] / np.where(c < -1e-3, c, -1.0); Q = np.maximum(Q, np.where((c < -1e-3) & (t >= 0) & (t < dist), (1 - t / dist) * floor, 0))
+        H = np.array([[dist if (h := rc(o, w, dist)[3]) is None else h for w in ws] for o, ws in zip(S[e].tolist(), W.tolist())]); out[e] = 1 - (np.maximum(Q, 1 - H / dist) ** .8).mean(1)
     return np.clip(out, .12, 1)
 
 

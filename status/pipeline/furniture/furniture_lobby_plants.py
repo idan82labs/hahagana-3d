@@ -43,7 +43,7 @@ def pebble(c, r, key):
     """20-sided stone"""
     global ICO
     if ICO is None: a = (1 + 5 ** .5) / 2; V = norm(np.array([(-1, a, 0), (1, a, 0), (-1, -a, 0), (1, -a, 0), (0, -1, a), (0, 1, a), (0, -1, -a), (0, 1, -a), (a, 0, -1), (a, 0, 1), (-a, 0, -1), (-a, 0, 1)])); ICO = V, np.array([(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)])
-    g = rng(key); V, T = ICO; P = V * (1 + g.uniform(-.14, .14, (12, 1))) * r * np.array([1, g.uniform(.68, .95), g.uniform(.48, .68)]); p = Piece(P, T, np.zeros((20, 3, 2)), "lobby_prop_matte", 85, "angle"); p.rz(g.uniform(0, 360)).rx(g.uniform(-16, 16)); uv_box(p); return p.tint(["#cfc1a6", "#bcab8e", "#d9cdb7", "#a99a80", "#c6b59a", "#b3a48c"][int(g.integers(6))], .06, key).move(*c)
+    g = rng(key); V, T = ICO; P = V * (1 + g.uniform(-.14, .14, (12, 1))) * r * np.array([1, g.uniform(.68, .95), g.uniform(.48, .68)]); p = Piece(P, T, np.zeros((20, 3, 2)), "lobby_prop_matte", 180, "angle"); p.rz(g.uniform(0, 360)).rx(g.uniform(-16, 16)); uv_box(p); return p.tint(["#cfc1a6", "#bcab8e", "#d9cdb7", "#a99a80", "#c6b59a", "#b3a48c"][int(g.integers(6))], .06, key).move(*c)
 
 
 # ------------------------------------------------------------------ olive tree

@@ -8,14 +8,16 @@ import { cityGeometry } from './far_city.js';
 import { vehicles, parked, spread, createTraffic } from './far_vehicles.js';
 import { wedges } from './far_cull.js';
 import { createFarShadow } from './far_shadow.js';
+import { freeAfterUpload } from '../render/mat_geometry.js';
 import * as S from './far_glsl.js';
 
 const TYPE = { f4: Float32Array, u4: Uint32Array, u2: Uint16Array, i2: Int16Array, u1: Uint8Array, i1: Int8Array }, DIR = 'assets/far/';
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
-async function load(assets) {
+const KEPT = /^(hgt|horizon|mk_lane)/; // needed as long as the page is open: copies on phones, so that the rest of the file can go
+async function load(assets, lean) {
   const raw = await assets.bin(DIR + 'far.bin.gz'), h = new Uint8Array(raw, 0, 2), b = h[0] === 0x1f && h[1] === 0x8b ? await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : raw; // some servers unpack it themselves
-  const n = new DataView(b).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), D = { meta: H.meta }; for (const [k, v] of Object.entries(H)) if (k !== 'meta') { const T = TYPE[v[0]]; D[k] = new T(b, 4 + n + v[1], v[2]); } return D;
+  const n = new DataView(b).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), D = { meta: H.meta }; for (const [k, v] of Object.entries(H)) if (k !== 'meta') { const T = TYPE[v[0]]; D[k] = new T(b, 4 + n + v[1], v[2]); if (lean && KEPT.test(k)) D[k] = D[k].slice(); } return D;
 }
 
 const GLOW = [.75, 4.0e-4];                                   // town glow at the horizon: share of the sky's mean luminance, own part (kilonits)
@@ -24,14 +26,14 @@ const homes = (t, dark) => dark * (t < 5 ? .06 : t < 7 ? .22 : t < 12 ? .3 : t <
 
 export async function create(ctx) {
   const { assets, renderer, params } = ctx, q = ctx.quality || { far: 1 }, group = new THREE.Group(); group.name = 'far'; group.matrixAutoUpdate = false;
-  const SKY = await import('../render/sky.js').then(m => m.SKY, () => S.SKY_FALLBACK), D = await load(assets), M = D.meta, disposables = [];
+  const SKY = await import('../render/sky.js').then(m => m.SKY, () => S.SKY_FALLBACK), D = await load(assets, q.lean), M = D.meta, disposables = [];
   const tex = (n, srgb) => assets.tex(`${DIR}${n}.ktx2`, { srgb, repeat: false, aniso: q.far < 1 ? 4 : 12 }), blank = new THREE.DataTexture(new Uint8Array([0, 255, 0, 255]), 1, 1); blank.needsUpdate = true;
   const T = await Promise.all([tex('gnd0', true), tex('gnd1', true), tex('gnd2', true), tex('gnd3', true), tex('cards_rgb', true), tex('cards_nrm', false)]);
   const fs = M.facades, fac = new THREE.DataArrayTexture(D.fac, fs[2], fs[1], fs[0]); fac.format = THREE.RGBAFormat; fac.wrapS = fac.wrapT = THREE.RepeatWrapping; fac.minFilter = THREE.LinearMipmapLinearFilter; fac.magFilter = THREE.LinearFilter; fac.generateMipmaps = true; fac.anisotropy = 8; fac.needsUpdate = true; disposables.push(fac);
   let vis = blank; if (D.sunvis) { const n = Math.round(Math.sqrt(D.sunvis.length / 2)); vis = new THREE.DataTexture(D.sunvis, n, n, THREE.RGFormat, THREE.HalfFloatType); vis.minFilter = vis.magFilter = THREE.LinearFilter; vis.needsUpdate = true; }
 
   const lampTex = new THREE.DataTexture(D.lampmap || new Uint8Array(2), D.lampmap ? 1024 : 1, D.lampmap ? 1024 : 1, THREE.RGFormat); lampTex.minFilter = THREE.LinearMipmapLinearFilter; lampTex.magFilter = THREE.LinearFilter; lampTex.generateMipmaps = true; lampTex.needsUpdate = true; disposables.push(lampTex);
-  const shade = createFarShadow(renderer, { size: q.far < 1 ? 2048 : 3072, cards: { value: T[4] } });
+  const shade = createFarShadow(renderer, { size: q.lean ? 1024 : q.far < 1 ? 2048 : 3072, cards: { value: T[4] } });
   const U = { ...G, ...shade.uniforms, uLampMap: { value: lampTex }, uHaze: { value: 1.7 }, uGlow: { value: new THREE.Vector3() }, uWin: { value: 1 }, uPano: { value: new THREE.Vector4() }, uFarEye: { value: new THREE.Vector3(35, 24, -13) }, uSunVis: { value: vis }, uFarT: { value: new THREE.Vector4(12, 1, 0, 0) }, uFarSun: { value: new THREE.Vector3() }, uG0: { value: T[0] }, uG1: { value: T[1] }, uG2: { value: T[2] }, uG3: { value: T[3] },
     uGC: { value: new THREE.Vector2(...M.ground[0]) }, uGH: { value: new THREE.Vector4(...M.ground[1]) }, uGS: { value: new THREE.Vector4(...M.scale) }, uFac: { value: fac }, uCardA: { value: T[4] }, uCardN: { value: T[5] }, uCut: { value: 0 }, uLod: { value: 1 }, uSize: { value: 3 }, uMove: { value: 1 } };
   const PU = { ...U, uPano: { value: new THREE.Vector4(1, 0, 2 / (PANO.t1 - PANO.t0), 0) }, uCut: { value: .4 }, uLod: { value: 1 }, uSize: { value: 4 }, uResolution: { value: new THREE.Vector2(1, 1) } }; PU.uPano.value.w = -1 - PANO.t0 * PU.uPano.value.z; // second set: panorama and cube
@@ -77,6 +79,10 @@ export async function create(ctx) {
     const g = new THREE.BufferGeometry(), A = new THREE.BufferAttribute(a, 4), H = new THREE.BufferAttribute(h, 3); A.setUsage(THREE.DynamicDrawUsage); H.setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aL', A); g.setAttribute('aC', new THREE.BufferAttribute(c, 4, true)); g.setAttribute('aH', H); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2e4); add('lamp', g, { cls: THREE.Points }).renderOrder = 5;
     if (traffic) traffic.lights = () => { const o = n0 + n1; for (let j = 0; j < n2; j++) { a[(o + j) * 4] = traffic.place[j * 4]; a[(o + j) * 4 + 1] = traffic.place[j * 4 + 1]; a[(o + j) * 4 + 2] = traffic.place[j * 4 + 2] + .7; h.set(traffic.head.subarray(j * 3, j * 3 + 3), (o + j) * 3); } A.clearUpdateRanges(); A.addUpdateRange(o * 4, n2 * 4); A.needsUpdate = true; H.clearUpdateRanges(); H.addUpdateRange(o * 3, n2 * 3); H.needsUpdate = true; }; }
   for (const p of parts) disposables.push(p.mesh.geometry);
+  function slim() { // phones: numbers that are on the graphics card stay only there
+    if (!q.lean) return; const once = new Set(['ter', 'city', 'tree', 'car', 'wire']), drop = function () { this.array = null; }; for (const p of parts) if (once.has(p.kind)) { freeAfterUpload(p.mesh.geometry, []); p.mesh.geometry.index?.onUpload(drop); }
+    for (const m of shade.scene.children) { freeAfterUpload(m.geometry, []); m.geometry.index?.onUpload(drop); } for (const t of [fac, vis, lampTex]) if (t !== blank) t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; for (const k of Object.keys(D)) if (k !== 'meta' && !KEPT.test(k)) delete D[k];
+  }
 
   // --- what throws shadows on the open country
   for (const p of parts) if (p.kind === 'city' || p.kind === 'tree') { const g = p.ring.geometry(p.mesh.geometry); shade.add(p.kind === 'tree' ? 'tree' : 'solid', g); disposables.push(g); }
@@ -94,18 +100,18 @@ export async function create(ctx) {
   const twins = parts.filter(p => p.kind !== 'car' && p.kind !== 'move').map(p => { const g = p.ring ? p.ring.geometry(p.mesh.geometry) : p.mesh.geometry, m = new p.mesh.constructor(g, K[p.kind].cube); m.matrixAutoUpdate = false; m.frustumCulled = false; m.renderOrder = p.kind === 'lamp' ? 9 : p.kind === 'glow' ? 8 : p.kind === 'wire' ? 7 : 0; if (p.ring) { m.onBeforeRender = (r, sc, camera) => tile ? p.ring.turn(tile[0], tile[1], g) : p.ring.see(camera, g); disposables.push(g); } inner.add(m); return { mesh: m, kind: p.kind }; });
   const lit = parts.filter(p => p.kind === 'lamp' || p.kind === 'glow').map(p => p.mesh), only = kinds => { for (const t of twins) t.mesh.visible = kinds.includes(t.kind) && (U.uFarT.value.w > .01 || t.kind !== 'lamp' && t.kind !== 'glow'); }, use = k => { for (const t of twins) t.mesh.material = K[t.kind][k]; };
   const offEnv = ctx.sky?.onEnv?.(({ renderer: r, camera }) => { if (params?.get?.('cube') === '0') return; light(); use('cube'); only(['ter', 'city', 'tree', 'glow', 'lamp']); CU.uLod.value = 1; r.render(inner, camera); });
-  // The band is drawn in tiles of 1024 texels, each with 2 x 2 samples per texel. When sun, weather or lamps change, one tile per frame is renewed, so that nothing stutters
-  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1), PW = (q.far < 1 ? 2048 : (q.rtGlass ?? 1) < 1 ? 4096 : 8192), PH = q.far < 1 ? 256 : 512, NT = PW / 1024; let panoRT = null, tileRT = null, box = null, todo = 0, panoDirty = true, panoAge = 0, sig = '';
+  // The band is drawn in tiles of 1024 texels (phones 512), each with 2 x 2 samples per texel. When sun, weather or lamps change, one tile per frame is renewed, so that nothing stutters
+  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1), PW = (q.far < 1 ? 2048 : (q.rtGlass ?? 1) < 1 ? 4096 : 8192), PH = q.far < 1 ? 256 : 512, TW = q.lean ? 512 : 1024, NT = PW / TW; let panoRT = null, tileRT = null, box = null, todo = 0, panoDirty = true, panoAge = 0, sig = '';
   function drawTile(k) {
     if (!panoRT) {
-      const o = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, stencilBuffer: false, generateMipmaps: false }; PU.uResolution.value.set(2048, PH * 2); PU.uPano.value.x = NT / Math.PI;
-      panoRT = new THREE.WebGLRenderTarget(PW, PH, { ...o, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); panoRT.texture.wrapS = THREE.RepeatWrapping; panoRT.scissorTest = true; tileRT = new THREE.WebGLRenderTarget(2048, PH * 2, { ...o, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+      const o = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, stencilBuffer: false, generateMipmaps: false }; PU.uResolution.value.set(2 * TW, PH * 2); PU.uPano.value.x = NT / Math.PI;
+      panoRT = new THREE.WebGLRenderTarget(PW, PH, { ...o, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); panoRT.texture.wrapS = THREE.RepeatWrapping; panoRT.scissorTest = true; tileRT = new THREE.WebGLRenderTarget(2 * TW, PH * 2, { ...o, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
       box = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ name: 'far:box', glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending, uniforms: { uTile: { value: tileRT.texture }, uAt: { value: 0 } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }',
         fragmentShader: 'precision highp float; uniform highp sampler2D uTile; uniform float uAt; layout(location=0) out vec4 o; void main() { ivec2 p = (ivec2(gl_FragCoord.xy) - ivec2(int(uAt), 0)) * 2; o = .25 * (texelFetch(uTile, p, 0) + texelFetch(uTile, p + ivec2(1, 0), 0) + texelFetch(uTile, p + ivec2(0, 1), 0) + texelFetch(uTile, p + ivec2(1, 1), 0)); }' })); box.frustumCulled = false; box.matrixAutoUpdate = false; mats.push(box.material); disposables.push(box.geometry, tileRT);
     }
     const rt = renderer.getRenderTarget(), ac = renderer.autoClear, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), cp = G.uCamPos.value.clone(), pa = G.uPixelAngle.value, mid = (k + .5) * 2 * Math.PI / NT - Math.PI;
     renderer.autoClear = false; G.uCamPos.value.copy(U.uFarEye.value); G.uPixelAngle.value = Math.PI / PW; PU.uPano.value.y = mid; use('pano'); only(['ter', 'city', 'tree', 'wire', 'glow', 'lamp']); tile = [mid - Math.PI / NT - .02, mid + Math.PI / NT + .02];
-    renderer.setRenderTarget(tileRT); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(inner, flat); panoRT.viewport.set(k * 1024, 0, 1024, PH); panoRT.scissor.copy(panoRT.viewport); box.material.uniforms.uAt.value = k * 1024; renderer.setRenderTarget(panoRT); renderer.render(box, flat);
+    renderer.setRenderTarget(tileRT); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(inner, flat); panoRT.viewport.set(k * TW, 0, TW, PH); panoRT.scissor.copy(panoRT.viewport); box.material.uniforms.uAt.value = k * TW; renderer.setRenderTarget(panoRT); renderer.render(box, flat);
     tile = null; G.uCamPos.value.copy(cp); G.uPixelAngle.value = pa; renderer.autoClear = ac; renderer.setClearColor(cc, ca); renderer.setRenderTarget(rt);
   }
   function mirrorBand(dt) {
@@ -131,7 +137,7 @@ export async function create(ctx) {
     light(); U.uSize.value = Math.max(2.6, 2.6 * G.uResolution.value.y / 1080); const s = [U.uFarT.value.x.toFixed(3), U.uFarT.value.w.toFixed(2), U.uFarSun.value.x.toFixed(2), ctx.store?.get?.('weather'), Math.round(6 * Math.log2(seen + 1e-7))].join(); if (s !== sig) { sig = s; panoDirty = true; } mirrorBand(dt);
     if (traffic) { traffic.update(G.uTime.value); moving.geometry.attributes.aP.needsUpdate = true; if (U.uFarT.value.w > .01) traffic.lights(); }
   }
-  light(); ctx.sky?.invalidateEnv?.();
+  light(); ctx.sky?.invalidateEnv?.(); slim();
   return { group, update, resize() {}, horizon, height, shadowScene: shade.scene, uniforms: U, materials: K, pano: () => panoRT, data: D, /** triangles per part: [drawn in the last frame, whole circle] */ stats: () => Object.fromEntries(parts.map((p, i) => { const g = p.mesh.geometry, n = g.isInstancedBufferGeometry ? g.instanceCount : 1; return [p.mesh.name.slice(4) + i, [Math.min(g.drawRange.count, g.index?.count || 0) / 3 * n, (p.ring ? p.ring.tris : (g.index?.count || 0) / 3) * n]]; })),
     dispose() { offEnv?.(); shade.dispose(); panoRT?.dispose(); mats.forEach(m => m.dispose()); disposables.forEach(d => d.dispose()); group.removeFromParent(); } };
 }

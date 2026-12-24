@@ -1,5 +1,5 @@
 // First row of both halves of uRtTex: what a hit needs from the material and light tables of the page, packed so that shading a hit costs one more texel pair.
-//   cell m         material m: average colour, roughness, metal, translucency, flags (materials.js; 256 paint of the instance, 512 * kind of glass, bits 16-23 specular, 24-31 clear coat)
+//   cell m         material m: average colour, roughness, metal, translucency, flags (the first 8 of materials.js; 256 paint of the instance, 512 * kind of glass, bits 16-23 specular, 24-31 clear coat)
 //                  | emission, lamp channel, light that the relief leaves over, exponent of the beam (0 = none), colour texture (tiles per metre, layer + 1;
 //                  0 = average colour, also while the full files of a set are on their way: its layer number has a fraction then, the fine levels are still empty)
 //   from PAINT_ROW on: car colours, one per variant
@@ -17,7 +17,7 @@ const put = (T, c, w) => T.set(w, c * 8), byte = v => Math.round(Math.min(1, Mat
 export function writeMaterials(T, M, micro) {
   const { texture, ids, defs } = M.table, D = texture.image.data, W = texture.image.width * 4;
   for (let m = 0; m < Math.min(ids.length, PAINT_ROW); m++) {
-    const o = m * W, glass = isPane(ids[m], defs[ids[m]]), fl = (D[o + 17] | (glass ? 32 | glassKind(ids[m]) * 512 : 0) | (D[o + 18] === 7 ? 256 : 0) | byte(D[o + 16]) << 16 | byte(D[o + 5]) << 24) >>> 0;
+    const o = m * W, glass = isPane(ids[m], defs[ids[m]]), fl = (D[o + 17] & 255 | (glass ? 32 | glassKind(ids[m]) * 512 : 0) | (D[o + 18] === 7 ? 256 : 0) | byte(D[o + 16]) << 16 | byte(D[o + 5]) << 24) >>> 0;
     put(T, m, [two(D[o + 20], D[o + 21]), two(D[o + 22], D[o + 3]), two(D[o + 4], D[o + 19]), fl, two(D[o + 8], D[o + 9]), two(D[o + 10], D[o + 11]), two(.1 + .9 * (micro.get(D[o + 12]) ?? 1), D[o + 11] >= 0 && D[o + 12] < -.5 ? D[o + 26] : 0), (h(D[o + 13]) | (D[o + 12] % 1 ? 0 : D[o + 12] + 1) << 16) >>> 0]);
   }
   PAINTS.forEach(([r, g, b], k) => put(T, PAINT_ROW + k, [two(r, g), two(b, .32), two(FLAT_PAINT.includes(k) ? 0 : .55, 0), 0xff800000, 0, two(0, -1), two(1, 0), 0]));

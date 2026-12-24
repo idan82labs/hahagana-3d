@@ -2,9 +2,12 @@
 //! stands in between. Where nothing does, the result has no noise at all.
 use crate::bake::{Stage, LIFT};
 use rt_core::bvh::Ray;
+use rt_core::light::Light;
 use rt_core::material::beam_gain;
 use rt_core::math::*;
+use rt_core::par;
 use rt_core::sampler::Sampler;
+use rt_core::scene::Scene;
 
 /// Radiance per group of lamps (bake::LAMPS), each as if its main lamp were white with one kilonit
 pub type Lit = [Vec3; 3];
@@ -203,6 +206,15 @@ impl Tri {
     }
 }
 
+/// The faces of `list` that shine into the open. Lenses are often closed bodies: the back lies on the housing and lights nothing, but it would take part of the samples,
+/// and at half a millimetre from the housing it is easily seen through it
+pub fn open(s: &Scene, list: &[Light]) -> Vec<Light> {
+    let free = par::map(list.len(), |i| {
+        let l = &list[i];
+        l.two_sided || [(1.0 / 3.0, 1.0 / 3.0), (0.1, 0.1), (0.8, 0.1), (0.1, 0.8)].iter().any(|&(a, b)| !s.occluded(&Ray::segment(l.p + l.e1 * a + l.e2 * b + l.n * 5e-5, l.n, 2e-3)))
+    });
+    list.iter().zip(free).filter(|l| l.1).map(|l| l.0.clone()).collect()
+}
 impl Lamps {
     /// `group` and `white`: see bake::Stage
     pub fn new(list: &[rt_core::light::Light], group: &[Option<usize>; 8], white: &[Vec3; 3]) -> Lamps {
@@ -325,7 +337,7 @@ impl Lamps {
         if l < 1e-4 {
             return Vec3::ONE;
         }
-        st.scene.transmittance(&Ray::segment(org, d / l, l * 0.9998 - 1e-3))
+        st.scene.transmittance(&Ray::segment(org, d / l, l * 0.9998 - 1e-4))
     }
     /// Looks at every lamp from some of the `points`; the first ones should already be spread well
     pub fn near(&self, st: &Stage, points: &[(Vec3, Vec3)], seed: u32) -> Near {

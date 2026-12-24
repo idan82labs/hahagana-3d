@@ -22,7 +22,7 @@ async function picture(r, spp, last) {
 /** one view, until it is finished or something else begins */
 async function trace(r) {
   const { view: v, options: o } = r, n = v.w * v.h, eye = v.world.slice(12, 15), exposure = o.exposure || 1; await prepare(v.w, v.h); if (run !== r) return;
-  T.view(v.world, v.proj, v).options({ bounces: 8, roulette: 1, splits: 3, full_nee: 1, flags: 1 | 2 | (o.split ? 4 : 0), log2_spp: Math.ceil(Math.log2(o.spp)), seed: 1, spp: 2, limit: 10 / exposure, tries: 1, gain: 2 ** Math.round(Math.log2(exposure)), learn: 0, after: 1 });
+  const flags = 1 | 2 | (o.split ? 4 : 0); T.view(v.world, v.proj, v).options({ bounces: 8, roulette: 1, splits: 3, full_nee: 1, flags: flags | 128, log2_spp: Math.ceil(Math.log2(o.spp)), seed: 1, spp: 2, limit: 10 / exposure, tries: 1, gain: 2 ** Math.round(Math.log2(exposure)), learn: 0, after: 1 });
   if (M.cells && (M.stale || distance(M.mid, eye) > 10 || Math.abs(Math.log2(M.exposure / exposure)) > 5)) { T.forget({ mid: eye, unit: 10 / exposure / 8192 }); Object.assign(M, { stale: false, mid: eye, exposure, visits: 0 }); } T.reset();
   let rounds = 1, seen = 0, done = 0, knew = 0, goal = 0; const t0 = performance.now(), S = { rounds: 0, gpu: 0, first: 0, learned: 0 }, enough = M.cells * 4;
   while (run === r) {
@@ -30,7 +30,7 @@ async function trace(r) {
     const q = await T.slice(rounds), ms = q.ms / rounds; pace = pace ? pace * .8 + .2 * ms / T.slots : ms / T.slots; if (run !== r) return; S.rounds += rounds; S.gpu += q.ms; if (alone) S.learned += q.ms; if (o.brake && S.rounds >= 4 && S.gpu / S.rounds > o.brake) { run = null; post({ op: 'slow', ms: S.gpu / S.rounds }); return; }
     rounds = Math.min(clamp(Math.floor(SLICE / Math.max(ms, .02)), 1, 64), rounds * 2); M.visits += (q.learned - knew) >>> 0; knew = q.learned; done += (q.done - seen) >>> 0; seen = q.done; if (!goal || done < n * goal) continue;
     const spp = goal, last = spp >= o.spp || S.gpu * 2 > (o.most || MOST); await picture(r, spp, last); S.first ||= performance.now() - t0; if (run !== r) return; post({ op: 'state', key: r.key, spp, ms: performance.now() - t0, round: ms, slots: T.slots, bytes: mem.bytes, visits: M.visits, lost: q.lost, ...S }); if (last) break;
-    T.options({ spp: goal = Math.min(o.spp, spp * 2), limit: (10 + 2 * spp) / exposure, after: spp < 32 ? 1 : 2 }); /* later on the memory of light only stands for what comes after the second surface */
+    T.resume(spp).options({ spp: goal = Math.min(o.spp, spp * 2), limit: (10 + 2 * spp) / exposure, after: spp < 32 ? 1 : 2, flags: spp < 8 ? flags | 128 : flags }); /* later on the memory of light only stands for what comes after the second surface */
   }
   if (run === r) { const ms = S.gpu / S.rounds; run = null; pool = clamp(ms < 2 ? pool * 2 : ms > 6 ? pool / 2 : pool, ...SLOTS); } // the next view gets a pool that suits this card
 }
@@ -54,5 +54,5 @@ serve({
   },
   async light(o) { await quiet(); await scene.light(o); M.stale = true; },
   async start({ key, view, options }) { if (!await quiet()) return; if (!scene) throw new Error('no scene'); const r = run = { key, view, options }; work = trace(r).catch(e => { if (run === r) run = null; post({ op: 'lost', reason: String(e?.stack || e) }); }); },
-  async benchmark(o) { await quiet(); if (!scene) throw new Error('no scene'); return measure(o); }, async stop() { await quiet(); }, async free() { await quiet(); drop(); scene?.dispose(); scene = null; }, state: () => ({ bytes: mem.bytes, pool, visits: M.visits }),
+  async benchmark(o) { await quiet(); if (!scene) throw new Error('no scene'); return measure(o); }, async stop() { await quiet(); }, async free() { await quiet(); drop(); scene?.dispose(); scene = null; }, state: async () => ({ bytes: mem.bytes, pool, visits: M.visits, busy: !!run, ...(T && await T.progress()) }),
 });

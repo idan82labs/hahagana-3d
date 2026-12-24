@@ -55,9 +55,9 @@ L("plastic_black", "#292a2c", .5, tile=.22, nrm=1.3); L("plastic_grey", "#8c8f92
 L("metal_white", "#e6e6e3", .42, tile=.26, nrm=1.4, slot="metal"); L("metal_black", "#2a2b2d", .44, tile=.26, nrm=1.4); L("metal_sand", "#c9bda9", .44, tile=.26, nrm=1.4); L("door_steel", "#8f979c", .42, tile=.32, nrm=1.2)
 # ---- metal
 B = lambda id, c, r=.30, **k: add(id, "metal_brushed", c, r, metal=1, **{"aniso": .7, **k})
-B("steel_brushed", "#c3c3c1"); B("elevator_steel", "#c0b6a8", .28); B("handrail_steel", "#bfc0c0", .24, tile=.4, nrm=.7); B("gold_brushed", "#d2ba85", .27, nrm=.8); B("bronze_dark", "#5a4632", .36, nrm=.8)
+B("steel_brushed", "#c3c3c1"); B("elevator_steel", "#c0b6a8", .28); B("handrail_steel", "#bfc0c0", .24, tile=.4, nrm=.7); B("gold_brushed", "#d2ba85", .27, nrm=.8); B("bronze_dark", "#524a3f", .36, nrm=.8)
 G_ = lambda id, c, r, **k: add(id, "smudge", c, r, **k)
-G_("chrome", "#d9dbdd", .02, metal=1, rt=.3); G_("ceramic_white", "#efeeea", .03, rt=.3); G_("whiteboard", "#eff0f0", .12, rt=.8); G_("screen_off", "#0c0d0f", .02, spec=.55, rt=.3)
+G_("chrome", "#d9dbdd", .02, metal=1, rt=.3); G_("ceramic_white", "#efeeea", .03, rt=.3); G_("whiteboard", "#eff0f0", .12, rt=.8); G_("screen_off", "#0c0d0f", .02, spec=.2, rt=.3)
 # ---- textile
 A = lambda id, c, s="fabric_melange", r=.93, sh=.4, **k: add(id, s, c, r, sheen=sh, spec=.35, **k)
 A("fabric_a", "#5b6670", slot="fabric_a"); A("fabric_b", "#b98b5e", "fabric_hopsack", slot="fabric_b")

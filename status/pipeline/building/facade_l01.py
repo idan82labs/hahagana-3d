@@ -185,8 +185,8 @@ def lines_of(g): return [q for q in (g.geoms if hasattr(g, "geoms") else [g]) if
 def proxy1(K, R, RC, area, cols, ov, P, band, REC):
     p = K.part(PX1, rt="proxy")
     for k in ("SW_tower", "NW", "SW_lobby", "SW_slot", "NE_wing"):
-        if k in R: proxy_curtain(K, PX1, R[k], system(R[k].f), [(0, SPAN, "glass_facade"), (SPAN, HS, "glass_spandrel")]); rect(p, R[k], 0, R[k].L, SPAN, HS, .225, "panel_white", False)
-    for k in ("SW_main", "SE", "NE_main"): proxy_curtain(K, PX1, R[k], system(R[k].f), [(0, ZS, "glass_facade")])
+        if k in R: proxy_curtain(K, PX1, R[k], system(R[k].f), [(0, SPAN, "glass_facade"), (SPAN, HS, "glass_spandrel")], dark=k in ("SW_lobby", "SW_slot", "NE_wing")); rect(p, R[k], 0, R[k].L, SPAN, HS, .225, "panel_white", False)
+    for k in ("SW_main", "SE", "NE_main"): proxy_curtain(K, PX1, R[k], system(R[k].f), [(0, ZS, "glass_facade")], dark=k == "SW_main")
     for q, a in ((R["N"], "plaster_white"), (R.get("N_screen") or RC["N_screen"], "clad_rear")):
         ws = openings(q); z0 = storey_joint(ws); skin(p, q, 0, q.L, z0, z0 + HS, 0, "clad_rear", ws); skin(p, q, 0, q.L, z0, z0 + HS, .4, a, ws, False)
         for w in ws:

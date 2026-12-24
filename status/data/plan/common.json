@@ -418,6 +418,8 @@
  "dims": [],
  "differences": {
   "L02": [
+   {"op":"remove", "list":"walls", "id":"A-wcm-step", "note":"pages 18-21 draw no step in the men's toilets; only page 17 has one of 0.05 m"},
+   {"op":"replace", "list":"walls", "id":"A-wca-W", "value":{"kind":"wc", "a":[12.13, 10.492], "b":[12.13, 12.978], "t":0.1, "office":null}},
    {"op":"remove", "list":"walls", "id":"C-lobS-S"},
    {"op":"remove", "list":"walls", "id":"C-lobS-SW"},
    {"op":"remove", "list":"walls", "id":"C-lobS-W4"},
@@ -494,6 +496,8 @@
    {"note":"wall between stairs B and their lobby is drawn without a door: B-d-stairs2 is assumed"}
   ],
   "L03": [
+   {"op":"remove", "list":"walls", "id":"A-wcm-step", "note":"pages 18-21 draw no step in the men's toilets; only page 17 has one of 0.05 m"},
+   {"op":"replace", "list":"walls", "id":"A-wca-W", "value":{"kind":"wc", "a":[12.13, 10.492], "b":[12.13, 12.978], "t":0.1, "office":null}},
    {"op":"remove", "list":"walls", "id":"C-lobS-W4"},
    {"op":"replace", "list":"walls", "id":"C-lobS-E", "value":{"kind":"demising", "a":[17.275, 2.275], "b":[17.275, 6.987], "t":0.15, "office":null}},
    {"op":"replace", "list":"walls", "id":"C-lobS-E3", "value":{"kind":"demising", "a":[17.2, 6.912], "b":[17.911, 6.912], "t":0.15, "office":null}},
@@ -536,6 +540,8 @@
    {"note":"wall between stairs B and their lobby is drawn without a door: B-d-stairs2 is assumed"}
   ],
   "L04": [
+   {"op":"remove", "list":"walls", "id":"A-wcm-step", "note":"pages 18-21 draw no step in the men's toilets; only page 17 has one of 0.05 m"},
+   {"op":"replace", "list":"walls", "id":"A-wca-W", "value":{"kind":"wc", "a":[12.13, 10.492], "b":[12.13, 12.978], "t":0.1, "office":null}},
    {"op":"remove", "list":"walls", "id":"B-stairs-E"},
    {"op":"remove", "list":"walls", "id":"C-lobS-W4"},
    {"op":"replace", "list":"solids", "id":"C-col-09", "value":{"kind":"column", "poly":[[65.551, 10.136], [65.951, 10.136], [65.951, 11.036], [65.551, 11.036]]}},
@@ -582,6 +588,8 @@
    {"note":"no wall between stairs B and their lobby on this page; the label 112 m2 of the main lobby contains the north and west lobby"}
   ],
   "L05": [
+   {"op":"remove", "list":"walls", "id":"A-wcm-step", "note":"pages 18-21 draw no step in the men's toilets; only page 17 has one of 0.05 m"},
+   {"op":"replace", "list":"walls", "id":"A-wca-W", "value":{"kind":"wc", "a":[12.13, 10.492], "b":[12.13, 12.978], "t":0.1, "office":null}},
    {"note":"south lobby: complete (C-lobS-*), only the office doors in its walls are missing"},
    {"note":"corridor east end: wall x 53.660-53.806; wall x 50.850-51.000; glazed screen x 51.720-51.870 with door y 16.25-17.30; north wall east of the cupboards y 17.640-17.805"},
    {"note":"wall between stairs B and their lobby is drawn without a door: B-d-stairs2 is assumed"}

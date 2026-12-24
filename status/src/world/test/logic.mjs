@@ -22,6 +22,25 @@ await test('queue: order, generators, errors, tracking', async () => {
   const seen = [], tracked = [], q = createQueue({ rush: 5, hurry: () => true, track: (k, f) => tracked.push(f()), report: () => {} });
   const a = q.add(() => seen.push('b'), { prio: 2 }), b = q.add(function* () { seen.push('a1'); yield; seen.push('a2'); return 7; }, { prio: 1 }), c = q.add(() => { throw new Error('x'); }, { prio: 3 }).catch(() => 'caught'); assert.equal(await b, 7); await a; assert.equal(await c, 'caught'); await q.idle(); await Promise.all(tracked); assert.deepEqual(seen, ['a1', 'a2', 'b']); assert.ok(!q.busy);
 });
+/** a page whose clock is ours: jobs of 1 ms each; frame(gap, cost) = one picture: `cost` ms on the main thread, the next one `gap` ms after it. Returns the jobs done in between */
+function page(o = {}) {
+  let now = 1000, due = []; const q = createQueue({ clock: () => now, raf: f => due.push(f), report: () => {}, ...o }), job = at => q.add(() => { now += 1; }, { at }).catch(() => {});
+  return { q, job, async frame(gap, cost) { const t = now, had = q.stats.jobs; due.splice(0).forEach(f => f(t)); now += cost; for (let k = 0, seen = -1; k < 4;) { await new Promise(r => setTimeout(r, 1)); k = q.stats.slices === seen ? k + 1 : 0; seen = q.stats.slices; } now = Math.max(now, t + gap); return q.stats.jobs - had; } };
+}
+await test('queue: one short slice at 60 or 30 pictures a second, more of them on a slow card, never a long block', async () => {
+  const p = page(); for (let i = 0; i < 6000; i++) p.job(); const mean = async (gap, cost) => { for (let i = 0; i < 9; i++) await p.frame(gap, cost); let n = 0; for (let i = 0; i < 4; i++) n += await p.frame(gap, cost); return n / 4; };
+  const a = await mean(16.7, 4), b = await mean(33.4, 4), c = await mean(100, 10), d = await mean(300, 290), e = await mean(16.7, 4); assert.ok(a >= 7 && a <= 8, `60: ${a}`); assert.ok(b >= 7 && b <= 8, `30: ${b}`); assert.ok(c >= 45 && c <= 60, `10: ${c}`); assert.ok(d >= 65 && d <= 98, `picture that takes the main thread: ${d}, at most a quarter of the whole`); assert.ok(e <= 8, `60 again: ${e}`); assert.ok(p.q.stats.slices > p.q.stats.jobs / 9, 'slices stay short'); return `${a} ${b} ${c} ${d} ${e} ms of work a picture`;
+});
+await test('queue: what belongs to the place somebody looks at comes first', async () => {
+  const p = page(), seen = [], add = (name, prio, at) => p.q.add(() => seen.push(name), { name, prio, at }).catch(() => {}); add('shell L03', 1, 'L03'); add('office L02-1', 3, ['L02-1', 'L02']); add('office L04-1', 3, ['L04-1', 'L04']); add('lamps L04', 2, 'L04'); p.q.focus(['L04-2', 'L04', undefined]); add('office L04-2', 3, ['L04-2', 'L04']); add('any', 0);
+  assert.deepEqual(p.q.names, ['office L04-2', 'lamps L04', 'office L04-1', 'any', 'shell L03', 'office L02-1']); p.q.focus([]); assert.deepEqual(p.q.names, ['any', 'shell L03', 'lamps L04', 'office L02-1', 'office L04-1', 'office L04-2']); for (let i = 0; i < 4 && p.q.busy; i++) await p.frame(16.7, 2); assert.equal(seen.length, 6); assert.ok(!p.q.busy);
+});
+const LN = await import('../lib/lean.js');
+await test('phones: buffers go to the card, a file is read again only when it was used up', async () => {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int16Array([32767, 0, -32767, 0, 0, 23170, 23170, 0, 0, 0, 32767, 0]), 4, true)); g.setIndex([0, 1, 2]); LN.slim(g, { index: true }); const N = g.attributes.normal; assert.deepEqual([...N.array], [127, 0, -127, 0, 0, 90, 90, 0, 0, 0, 127, 0]); assert.equal(N.getX(0), 1); for (const a of [g.attributes.position, N, g.index]) a.onUploadCallback(); assert.equal(g.attributes.position.array, null); assert.equal(g.index.array.length, 3); assert.equal(g.attributes.position.count, 3);
+  let gone = 0; const o = new THREE.Group(), m = new THREE.Mesh(g), root = new THREE.Group(); root.add(o); o.add(m); g.addEventListener('dispose', () => gone++); LN.discard(o); assert.equal(gone, 1); assert.equal(o.parent, null); assert.ok(!m.geometry.attributes.position);
+  let kept = null, reads = 0; const load = async () => (kept ??= { no: ++reads }), assets = { forget() { kept = null; } }, a = await LN.fresh(load, 'x', assets), b = await LN.fresh(load, 'x', assets); assert.deepEqual([a.no, b.no], [1, 2]); const c = await LN.fresh(load, 'x'); assert.equal(c.no, 3); LN.giveBack(c); assert.equal(await LN.fresh(load, 'x'), c); setTimeout(() => { kept = null; }, 300); assert.equal((await LN.fresh(load, 'x')).no, 4); assert.equal(await LN.fresh(async () => null, 'y'), null);
+});
 const LA = await import('../lib/lamps.js'), F = await import('../lib/fitout.js'), D = await import('../lib/doors.js');
 await test('lit offices: share follows the clock, seeded, overrides', () => {
   const all = []; for (let level = 2; level <= 10; level++) for (let no = 1; no <= 18; no++) all.push({ level, no }); const share = (time, o = {}) => all.filter(q => LA.lampOf({ ...q, time, ...o }) > .05).length / all.length;

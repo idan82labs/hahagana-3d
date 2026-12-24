@@ -12,6 +12,15 @@ def frame(w, h, face, depth, mat, L, y0=0.0, b=.0015, lip=None, grain=True):
     return sweep(P, fillet(s, r, 1, True) if L == 0 else s, mat, closed=True, up=(0, 1, 0), sa=40, swap=grain)
 
 
+def mitres(w, h, face, y, t=.0005):
+    """hairline joints of a mitred frame: thin dark strips on the diagonals of the front face"""
+    o = []
+    for sx in (-1, 1):
+        for z, sz in ((0, 1), (h, -1)):
+            a, b, n = np.array([sx * (w / 2 - .0012), y, z + sz * .0012]), np.array([sx * (w / 2 - face), y, z + sz * face]), np.array([sz * sx, 0, 1.0]) * t / 2 * .7071; q = quad(a - n, a + n, b + n, b - n, "metal_black"); o.append(q if tri_normals(q.P, q.T)[0][0, 1] > 0 else q.flip())
+    return [p.ghost() for p in o]
+
+
 def pic(x0, x1, z0, z1, y, name, mat, lying=False, rect=None):
     """printed / painted rectangle facing +y; x0 < x1. The left edge of the picture is at +x (viewer's left)"""
     u0, v0, u1, v1 = rect or reg(name); t = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
@@ -22,7 +31,7 @@ def pic(x0, x1, z0, z1, y, name, mat, lying=False, rect=None):
 def wall_text(txt, fam, wt, h, mat, L, depth=.002, align="c", track=0.0, tol=.0012):
     """raised lettering facing +y, reference point at x = 0, baseline z = 0, back at y = 0"""
     he = any("\u0590" <= c <= "\u05ff" for c in txt); font(fam, "hebrew" if he else "latin", wt, 32); f = str(SCRATCH / f"fonts/{fam}-{'hebrew' if he else 'latin'}-{wt}.ttf")
-    p = prism(text_poly(txt, f, h, track, tol, align), [(0, 0), (0, depth)] if L == 0 else [(0, depth)], mat, top=mat, sa=30); return group(flat(p), lambda q: q.xf(np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]], float)))
+    p = prism(text_poly(txt, f, h, track, tol, align), [(0, 0), (0, depth)] if L == 0 else [(0, depth)], mat, top=mat, sa=44, swap=True); return group(flat(p), lambda q: q.xf(np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]], float)))
 
 
 # ------------------------------------------------------------------ display
@@ -31,11 +40,11 @@ def screen(aid="lobby_screen", mark=False):
     def b(L):
         o = []
         if L < 2: o.append(cbox((0, .021, .06), (W - .16, .042, H - .12), "metal_black", .004 if L == 0 else 0, faces="xXYzZ"))   # housing, stands off the frame like a slim commercial display
-        o.append(frame(W, H, .012, .036, "bronze_dark", L, .040, .0012, (.007, .030)) if L < 2 else cbox((0, .058, 0), (W, .036, H), "bronze_dark", 0, faces="xXYzZ"))
+        o.append(frame(W, H, .012, .036, "bronze_dark", L, .040, .0012, (.003, .0325)) if L < 2 else cbox((0, .058, 0), (W, .036, H), "bronze_dark", 0, faces="xXYzZ"))
         if L < 2: o.append(cbox((0, .0445, .007), (W - .014, .009, H - .014), "metal_black", 0, faces="y"))
-        o.append(quad((W / 2 - .0065, .0715 if L < 2 else .0765, .0065), (-W / 2 + .0065, .0715 if L < 2 else .0765, .0065), (-W / 2 + .0065, .0715 if L < 2 else .0765, H - .0065), (W / 2 - .0065, .0715 if L < 2 else .0765, H - .0065), "screen_off"))
-        if L == 0: o.append(cbox((W / 2 - .06, .0717, .012), (.006, .001, .002), "led_status_white", 0, faces="Y"))
-        if mark: o += group(logo(.52, .0012, "screen_ui_gold", max(L, 1)), lambda p: p.move(0, .0718 if L < 2 else .0774, H / 2 - .23))
+        e, y = (.0102, .0740) if L < 2 else (.0065, .0765); plate = lambda e, y, m: quad((W / 2 - e, y, e), (-W / 2 + e, y, e), (-W / 2 + e, y, H - e), (W / 2 - e, y, H - e), m); o.append(plate(e, y, "screen_off"))      # glass 2 mm behind the face of the frame, black gasket of 1.2 mm around it
+        if L == 0: o.append(plate(.0088, .0737, "metal_black").ghost()); o += mitres(W, H, .009, .07615); o.append(cbox((W / 2 - .06, .0742, .014), (.006, .001, .002), "led_status_white", 0, faces="Y"))
+        if mark: o += group(logo(.52, .0012, "screen_ui_gold", max(L, 1)), lambda p: p.move(0, .0743 if L < 2 else .0774, H / 2 - .23))
         return group(o, lambda p: p.move(0, 0, Z))
     make(aid, b, mount="wall", note=f"wall mounted: origin on the floor below, bottom z={Z}, centre z={Z + H / 2:.2f}, faces +y" + ("; gold STATUS mark glows on the panel (channel screen)" if mark else ""), extra=dict(name_en="Lobby display with logo", name_he="מסך לובי עם לוגו") if mark else None)
 
@@ -45,7 +54,7 @@ FLOORS = [("roof", None), (10, 5), (9, 5), (8, 5), (7, 5), (6, 5), (5, 18), (4, 
 def directory():
     W, H, Z = 1.0, 1.8, .62; f = .020; pitch = .0640; pw, ph = .1545, .0515; xr = -(W / 2 - f - .018)                          # xr = right edge for the viewer
     def b(L):
-        o = [frame(W, H, f, .056, "bronze_dark", L, 0, .0016)]
+        o = [frame(W, H, f, .056, "bronze_dark", L, 0, .0016)] + (mitres(W, H, f - .0016, .05615) if L == 0 else [])
         o.append(quad((W / 2 - f, .018, f), (-W / 2 + f, .018, f), (-W / 2 + f, .018, H - f), (W / 2 - f, .018, H - f), "bronze_dark"))
         top = H - f - .222
         if L < 2:

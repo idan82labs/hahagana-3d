@@ -14,8 +14,9 @@ def _oct(nx, ny, kx, ky, seed, n=3, gain=.5): return sum(_ln(nx, ny, kx * 2 ** i
 def _sheen(seed, a=.014): return a * noise(("sheen", seed), 3, 170, .9, (14, 1))     # gloss changes in streaks along the grain; clouds would show as stains in window reflections
 
 
-OAK = dict(ring=.0030, rsd=.32, late=.055, early=.15, drift=.045, band=.05, pore=.17, porelen=.016, poredens=.9, fleck=.05, lateline=.05, fibre=.045)
-WAL = dict(ring=.0052, rsd=.42, late=.07, early=.0, drift=.10, band=.12, pore=.17, porelen=.011, poredens=.45, fleck=.0, lateline=.17, fibre=.05)
+# contrast across the grain within a hand's width, measured on photographs: .045-.067 of the brightness
+OAK = dict(ring=.0030, rsd=.32, late=.09, early=.25, drift=.045, band=.07, pore=.32, porelen=.016, poredens=.9, fleck=.05, lateline=.09, fibre=.068)
+WAL = dict(ring=.0052, rsd=.42, late=.10, early=.0, drift=.10, band=.16, pore=.30, porelen=.011, poredens=.55, fleck=.0, lateline=.25, fibre=.07)
 
 
 def _cut(nx, ny, px, seed, sp, cut="crown", figure=1.0, periodic=True):
@@ -65,7 +66,7 @@ def wood_walnut(tile=1.2):
     a, p, t = _veneer("walnut2", tile, WAL, "#7b5940", 5, ["crown", "rift", "crown", "rift", "crown"], 1.1, leaf_tone=.035); px = tile / W
     pack("wood_walnut", a, np.clip(.47 + .16 * p + _sheen("ww"), .33, .8), -5e-5 * p + 1.0e-5 * t / .15, tile=tile, turn=True, mono=True, flat=True)
 
-ASH = dict(ring=.0034, rsd=.38, late=.085, early=.085, drift=.035, band=.045, pore=.10, porelen=.014, poredens=.8, fleck=.0, lateline=.085, fibre=.04)
+ASH = dict(ring=.0034, rsd=.38, late=.12, early=.125, drift=.035, band=.06, pore=.17, porelen=.014, poredens=.8, fleck=.0, lateline=.12, fibre=.058)
 def wood_ash(tile=1.2):
     """pale, white oiled ash: strong but soft ring figure, almost no yellow"""
     a, p, t = _veneer("ash1", tile, ASH, "#d8c8b0", 5, ["crown", "rift", "crown", "rift", "rift"], 1.0, leaf_tone=.02, sat=.8); px = tile / W
@@ -76,7 +77,7 @@ def door_wood(tile=1.5):
     a, p, t = _veneer("door0", tile, OAK, "#a97f56", 5, ["crown", "crown", "rift", "crown", "rift"], 1.0, leaf_tone=.03); px = tile / W
     pack("door_wood", a, np.clip(.47 + .15 * p + .02 * noise("wd", 2, 30, 1.2), .33, .8), -4e-5 * p + 1.2e-5 * t / .1, tile=tile, turn=True, mono=True, flat=True)
 
-SLAT = dict(WAL, ring=.0034, band=.10, drift=.07, lateline=.13)
+SLAT = dict(WAL, ring=.0034, band=.13, drift=.07, lateline=.20)
 def wood_slats(tile=1.2):
     """walnut brown solid slat wood: narrow quarter / rift strips, so neighbouring slats differ. For modelled slats"""
     a, p, t = _veneer("slats", tile, SLAT, "#8d694b", 26, ["rift", "quarter", "quarter", "rift", "quarter"], .8, seam=0, leaf_tone=.06); px = tile / W

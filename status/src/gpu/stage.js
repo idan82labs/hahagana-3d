@@ -41,7 +41,7 @@ void main() {
     background(total, budget) {
       const t = performance.now(), X = P.exposure?.settings, pull = X?.pull; job ??= { n: 0, lost: 0, sum: null }; if (!back) back = target2D(renderer.domElement.width, renderer.domElement.height);
       if (P.far) {
-        const w = back.width, h = back.height; job.sum ||= target2D(w, h, { type: THREE.FloatType }); if (!job.n) guard(renderer, () => { renderer.setRenderTarget(job.sum); renderer.setClearColor(0, 0); renderer.clear(true, false, false); });
+        const w = back.width, h = back.height; job.sum ||= target2D(w, h); if (!job.n) guard(renderer, () => { renderer.setRenderTarget(job.sum); renderer.setClearColor(0, 0); renderer.clear(true, false, false); });
         for (; job.n < total && performance.now() - t < budget; job.n++) { const x = halton(job.n + 1, 2) - .5, y = halton(job.n + 1, 3) - .5, tex = P.far(x, y), q = P.targets.hdr; if (!tex) { if (++job.lost > 200) throw new Error('no far view'); return false; } near1.uniforms.uTex.value = tex; near1.uniforms.uJit.value.set(x, y, Math.max(1, w / q.width), Math.max(1, h / q.height)); near1.uniformsNeedUpdate = true; guard(renderer, () => draw(renderer, near1, job.sum)); }
         if (job.n >= total) { even.uniforms.uTex.value = job.sum.texture; even.uniformsNeedUpdate = true; guard(renderer, () => draw(renderer, even, back)); job.sum.dispose(); }
       }

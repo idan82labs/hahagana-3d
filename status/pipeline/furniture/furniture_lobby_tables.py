@@ -45,6 +45,14 @@ def book(w, d, h, cover, pages="paper", L=0, cu=None, spine=-1, key="b"):
     c = prism(Polygon(sec), [(0, -d / 2), (0, d / 2)], "lobby_prop_matte", "lobby_prop_matte", "lobby_prop_matte", sa=40); c = merge([c]); c.xf(np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)); uv_box(c); o.append(c.tint(cover)); return o
 
 
+def leaves(w, d, z0, z1, key, mat="paper"):
+    """cut edges of a bound block (spine at +x): signatures that stand some tenths of a millimetre in or out, a dark line between them"""
+    g = rng(key); z = np.r_[0, np.cumsum(g.uniform(.9, 1.7, max(3, int((z1 - z0) / .0014))))]; z = z0 + (z1 - z0) * z / z[-1]; S, C = [], []
+    for a, b in zip(z, z[1:]): o, c = g.uniform(-.0004, 0), g.uniform(.90, 1); S += [(o, a + .00010), (o, b - .00010), (-.0010, b)]; C += [c, c, .30]
+    S, C = S[:-1], C[:-1]; P = [(w / 2, d / 2, 0, 1), (-w / 2, d / 2, -1, 1), (-w / 2, -d / 2, -1, -1), (w / 2, -d / 2, 0, -1)]; X = np.array([[(x + nx * s, y + ny * s, h) for s, h in S] for x, y, nx, ny in P])
+    return grid(X, mat, sa=20, C=np.repeat(np.tile(np.array(C)[None, :, None], (4, 1, 1)), 3, 2))
+
+
 def side_stone():
     def b(L):
         o = []; seg = (64, 32, 14)[L]; R = .225
@@ -62,10 +70,10 @@ def table_set():
     """what lies on the large table on p11: architecture magazine, round white vase with olive shoots"""
     from furniture_lobby_textures import uv as reg; from furniture_lobby_plants import olive_shoot
     def b(L):
-        o = []; w, d, h = .230, .305, .017; m = []; t = .0009; P = "lobby_print"                              # soft cover: pages between two printed sheets, glued square spine
+        o = []; w, d, h = .230, .305, .017; m = []; t = .0004 if L == 0 else .0009; P = "lobby_print"                              # soft cover: pages between two printed sheets, glued square spine
         def face(z, name, up):
             u0, v0, u1, v1 = reg(name, 3); q = quad((w / 2, d / 2, z), (-w / 2, d / 2, z), (-w / 2, -d / 2, z), (w / 2, -d / 2, z), P, uv=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)]); return q if up else q.flip()
-        if L < 2: m += [cbox((-.0012, 0, t), (w - .0034, d - .003, h - 2 * t), "paper", 0, faces="xyY"), cbox((0, 0, 0), (w, d, t), "lobby_prop_gloss", 0, faces="xyYz").tint("#e9e6df"), cbox((0, 0, h - t), (w, d, t), "lobby_prop_gloss", 0, faces="xyY").tint("#f4f3ef"), cbox((w / 2 - t / 2, 0, 0), (t, d, h), "lobby_prop_gloss", 0, faces="XyY").tint("#f4f3ef"), face(h + .0001, "mag", True)]
+        if L < 2: m += [leaves(w - .0006, d - .0006, t, h - t, "mag") if L == 0 else cbox((-.0012, 0, t), (w - .0034, d - .003, h - 2 * t), "paper", 0, faces="xyY"), cbox((0, 0, 0), (w, d, t), "lobby_prop_gloss", 0, faces="xyYz").tint("#e9e6df"), cbox((0, 0, h - t), (w, d, t), "lobby_prop_gloss", 0, faces="xyY").tint("#f4f3ef"), cbox((w / 2 - t / 2, 0, 0), (t, d, h), "lobby_prop_gloss", 0, faces="XyY").tint("#f4f3ef"), face(h + .0001, "mag", True)]
         else: m += [cbox((0, 0, 0), (w, d, h - .0002), "paper", 0, faces="xXyY"), face(h, "mag", True)]
         o += group(m, lambda p: p.rz(-24).move(.27, .10))
         R = .152; k = spline([(.078, .0), (.128, .036), (R, .108), (.126, .180), (.062, .215), (.0365, .228), (.0375, .243)], (21, 11, 5)[L]); vx, vy = -.10, -.10    # 0.30 m wide, as on the brochure table

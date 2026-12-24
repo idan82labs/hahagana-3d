@@ -205,18 +205,29 @@ def polys_of(g): return [q for q in (g.geoms if hasattr(g, "geoms") else [g]) if
 
 
 # ------------------------------------------------------------------ light version for the ray tracer
-def proxy_curtain(K, node, R, sys_, rows, posts_=None, lo=0.0, hi=None, skip=()):
-    """rows = [(z0, z1, glass id)]"""
+def proxy_curtain(K, node, R, sys_, rows, posts_=None, lo=0.0, hi=None, skip=(), dark=False):
+    """rows = [(z0, z1, glass id)]; dark: recessed glazing with dark frames. Colours as in facade_lib.finish: pale front, dark flanks"""
+    front, flank = ("alu_dark", "alu_dark") if dark else ("alu_fin", "alu_fin_side")
     p = K.part(node, rt="proxy"); hi = R.L if hi is None else hi; P = [q for q, _ in (posts_ or posts(R)[0])]
     for a, b in zip(P[:-1], P[1:]):
         if any(q0 < (a + b) / 2 < q1 for q0, q1 in skip): continue
         for j, (z0, z1, m) in enumerate(rows): pane(p, R, a, b, z0, z1, sys_.glass, m, 1 if "spandrel" in m else 0, ("px", j))
-    z0, z1 = rows[0][0], rows[-1][1]; w = sys_.wf / 2; c0, c1 = sys_.cap
+    z0, z1 = rows[0][0], rows[-1][1]; w = sys_.wf / 2; c0, c1 = sys_.cap; g = sys_.glass; neck = g - c1 > .01; back = c1 if neck else g; n = sys_.neck / 2
     for s in P:
         a, b = max(lo, s - w), min(hi, s + w)
         if b - a < .01: continue
-        rect(p, R, a, b, z0, z1, c0, "alu_white"); cross(p, R, a, c0, sys_.glass, z0, z1, "alu_white", False); cross(p, R, b, c0, sys_.glass, z0, z1, "alu_white", True)
-    rect(p, R, P[0], P[-1], z0, z0 + .03, sys_.tr[0], "alu_white"); rect(p, R, P[0], P[-1], z1 - .03, z1, sys_.tr[0], "alu_white")
+        rect(p, R, a, b, z0, z1, c0, front); cross(p, R, a, c0, back, z0, z1, flank, False); cross(p, R, b, c0, back, z0, z1, flank, True)
+        if neck:                                                         # back of the cap and gasket: next to a bar the glass mirrors these, not the street
+            na, nb = max(a, s - n), min(b, s + n); rect(p, R, a, na, z0, z1, c1, "fac_gasket", False); rect(p, R, nb, b, z0, z1, c1, "fac_gasket", False)
+            cross(p, R, na, c1, g, z0, z1, "fac_gasket", False); cross(p, R, nb, c1, g, z0, z1, "fac_gasket", True)
+    t0, t1 = sys_.tr; A, B = P[0], P[-1]
+    for lo_, hi_, m in [(z0, z0 + .03, 1), (z1 - .03, z1, -1)] + [(q[1] - .028, q[1] + .028, 0) for q in rows[:-1] if q[2] == "glass_retail"]:   # half bars at the storey joints, whole ones over the shop windows (upstairs vision and spandrel glass meet flush)
+        rect(p, R, A, B, lo_, hi_, t0, front)
+        for z, up in ((hi_, True), (lo_, False)):
+            if m == (-1 if up else 1): continue
+            flat(p, R, A, B, t0, t1 if neck else g, z, flank, up)
+            if neck: flat(p, R, A, B, t1, g, z - (.011 if up else -.011), "fac_gasket", up)
+        if neck: rect(p, R, A, B, lo_, hi_, t1, "fac_gasket", False)
 
 
 def proxy_box(K, node, poly, z0, z1, mat, top=None, bottom=None):

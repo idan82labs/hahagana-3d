@@ -45,6 +45,7 @@ export async function create(ctx) {
   root.replaceChildren(stage, hov, toasts, tip, peek, modal, live); if (ctx.deterministic) root.classList.add('still');
   app.say = x => { live.textContent = ''; requestAnimationFrame(() => { live.textContent = x; }); };
   app.toast = (text, action, ms = 4200) => { const el = h('div.toast.field', null, h('span', null, text), action && h('button.txt', { type: 'button', onclick: () => { action.run(); drop(); } }, action.label)), drop = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }; toasts.replaceChildren(el); setTimeout(drop, action ? 7000 : ms); };
+  if (ctx.ended) ctx.events.addEventListener('ready', () => app.toast(t('broke', ctx.ended), null, 9000), { once: true }); // phones: the visit before was broken off by the system
 
   // --- side panel contents, shared by all forms
   const startKind = () => (store.get('office') && data.byId.has(store.get('office')) ? 'office' : store.get('level') && data.level(store.get('level')) ? 'floor' : null);

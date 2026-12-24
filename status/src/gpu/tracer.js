@@ -32,6 +32,8 @@ export function createTracer({ device, mem, kernels: { layouts, pipes }, scene, 
     options(o) { P.set(o); return T; },
     /** forgets everything: next round starts sample 0 */
     reset() { scene.flush(); const e = device.createCommandEncoder(); e.clearBuffer(own.path, 4 * slots * 16, slots * 16); e.clearBuffer(M.buffer, 4, CTL * 4 - 4); e.clearBuffer(own.film); device.queue.submit([e.finish()]); return T; },
+    /** all samples below spp are finished: more of them start there (paths without work have counted on meanwhile) */
+    resume(spp) { device.queue.writeBuffer(M.buffer, 4, new Uint32Array([0, spp])); return T; },
     /** the light has changed, or the view is in another place: everything learned is forgotten. unit: brightness that counts as 1 / 65536 of the brightest sample */
     forget({ mid, size = .08, unit }) { const e = device.createCommandEncoder(); M.clear(e); device.queue.submit([e.finish()]); P.set({ cell_mid: mid, cell_size: size, unit }); return T; },
     steps() { const groups = Math.ceil(slots / 64); return [['begin', 1], ['shade', groups], ['plan', 1], ...(P.get('sun_on') && P.get('mirrors') && (P.get('flags') & 2) ? [['mirrors', ~0]] : []), ['shadows', ~16], ['extend', groups]]; },

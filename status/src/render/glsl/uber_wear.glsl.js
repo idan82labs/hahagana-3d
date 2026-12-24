@@ -1,13 +1,29 @@
 // Close-up realism of the uber shader: units of tiled sets shuffled so that no picture repeats, rounded edges, dust and grime in creases, smudges and everyday wear.
 // Everything fades out with the distance at which a pixel can no longer show it. Strengths come from texel 7 of the material table (README.md "Material table").
+import { lean } from '../../core/quality.js';
 
 /** the noise tile of the pipeline, read from the free channel of the maps array: saves a texture unit. Paste after COMMON, before everything that calls blueNoise() */
 export const MAP_NOISE = /* glsl */`
+const vec2 MAP = vec2(${lean ? '384., 256.' : '768., 512.'}); // texels of a layer
 uniform highp sampler2DArray uMapArr; // auxiliary maps (mat_maps.js); layer 0 = tileable noise: r broad fbm, g finer fbm, b puddle field, a cell noise; 6 grain, 7 undulation
 float mapNoise(vec2 f, int ch) { ivec2 p = (ivec2(f) + ivec2(ch * 23, ch * 41)) & 63; return fract(texelFetch(uMapArr, ivec3(p, 5), 0).a + float(uFrame & 1023) * .61803398875 + float(ch) * .3819); }
 vec2 mapNoise2(vec2 f) { ivec2 p = ivec2(f); return fract(vec2(texelFetch(uMapArr, ivec3(p & 63, 5), 0).a, texelFetch(uMapArr, ivec3((p + ivec2(23, 41)) & 63, 5), 0).a) + float(uFrame & 1023) * vec2(.75487766625, .56984029099)); }
 #define blueNoise mapNoise
 #define blueNoise2 mapNoise2
+`;
+
+/**
+ * Texture sets come in two stages (mat_textures.js). Until all levels are there the layer number l in the material table carries a fraction: whole number + .1875 t, t 1 = only the levels from 128 px down .. 0 = everything.
+ * The footprint of a pixel (dx, dy in tiles) then grows to at least the texels that are there; close to that limit it also becomes a circle, so that no kind of anisotropic filter reaches for a finer level.
+ * What is far enough away does not change at all. A complete set costs one comparison
+ */
+export const ARRIVED = /* glsl */`
+void arrived(float l, inout vec2 dx, inout vec2 dy) {
+  float t = fract(l) * 5.3333; if (t < .003) return;
+  float m = exp2(3. * t) * (1.06 / 1024.), a = dx.x * dx.x + dy.x * dy.x, b = dx.y * dx.y + dy.y * dy.y, q = dx.x * dx.y + dy.x * dy.y, h = .5 * (a + b), g = .5 * (a - b), s = sqrt(g * g + q * q), P = sqrt(h + s), Q = sqrt(max(h - s, 0.)); if (Q > 4. * m) return; // half axes of the ellipse
+  P = max(P, m); Q = max(Q, m); float f = t * (1. - smoothstep(2., 4., Q / m)), i = pow(P, .6) * pow(Q, .4); vec2 v = s < 1e-12 || f > .999 ? vec2(1., 0.) : normalize(g > 0. ? vec2(g + s, q) : vec2(q, s - g));
+  dx = v * mix(P, i, f); dy = vec2(-v.y, v.x) * mix(Q, i, f);
+}
 `;
 
 export const UBER_WEAR = /* glsl */`
@@ -48,7 +64,7 @@ vec3 edgeBend(vec3 px, vec3 py, vec3 Ng, float r, float pixel, out float edge, o
 void wear(inout vec3 alb, inout float rough, inout float coatRough, float coat, float metal, vec3 Ng, vec3 loc, float h, float in_, vec2 uv, vec2 dx, vec2 dy, vec4 mac, vec2 mac2, float occ, float edge, float crease, float k) {
   float up = smoothstep(.5, .85, Ng.y), side = 1. - smoothstep(.25, .6, abs(Ng.y)); bool floor_ = up > .5 && (in_ < .5 || h < .02);
   if (uWear.x > -.5 && min(rough, coat > .02 ? coatRough : 1.) < .66) { // the smudge set is a roughness factor (g * 2, 1 = clean): wide mop arcs on floors, the size of hands on everything else
-    float z = floor_ ? .37 : 1., blur = floor_ ? 3. * z : z; const mat2 R = mat2(.8829, .4695, -.4695, .8829); float g = min(textureGrad(uArhArr, vec3(R * uv * z, uWear.x), R * dx * blur, R * dy * blur).g * 2., 1.2), /* drops look like splashed paint: only their trace; on floors just a breath, sharp marks would pass for puddles */ a = k * (floor_ ? mix(.15, .3, in_) : mix(.35, .8, smoothstep(.6, .9, h) * (1. - smoothstep(1.4, 1.9, h))));
+    float z = floor_ ? .37 : 1., blur = floor_ ? 3. * z : z; const mat2 R = mat2(.8829, .4695, -.4695, .8829); vec2 sx = R * dx * blur, sy = R * dy * blur; arrived(uWear.x, sx, sy); float g = min(textureGrad(uArhArr, vec3(R * uv * z, uWear.x), sx, sy).g * 2., 1.2), /* drops look like splashed paint: only their trace; on floors just a breath, sharp marks would pass for puddles */ a = k * (floor_ ? mix(.15, .3, in_) : mix(.35, .8, smoothstep(.6, .9, h) * (1. - smoothstep(1.4, 1.9, h)))) * (1. - .75 * metal); // on metal the edge of every lamp would follow the marks
     rough *= mix(1., g, a); coatRough = min(coatRough * mix(1., g * g, a), 1.); alb += (g - 1.) * .012 * a * (1. - metal) * (1. - smoothstep(.02, .12, max3(alb))); } // grease and dust show as a light film on dark gloss
   rough *= 1. + ((mac.r - .5) * .26 + (mac2.r - .5) * .2) * k * (.35 + .65 * up);
   float n = mac2.g, dirt = smoothstep(mix(.12, .3, in_), mix(.6, .85, in_), occ) * (.25 + .9 * n) * mix(.5, 1., up); vec3 dust = mix(vec3(.15, .128, .105), vec3(.25, .23, .205), in_);

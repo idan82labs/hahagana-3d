@@ -156,6 +156,12 @@ impl Stage {
         for f in ["ground", "plaza", "near_civic", "near_yard", "mid"] {
             p.add_storey(&format!("assets/geo/site_{f}.glb"), 0.0)?;
         }
+        // trees, tables and parasols of the plaza stand in front of the two lower storeys
+        for f in ["plaza_trees", "plaza_furniture"].into_iter().filter(|_| me <= 1) {
+            let mut q = json(&status_dir().join(format!("data/instances/{f}.json")))?;
+            q["lod"] = "LOD1".into();
+            p.add_instances(&q, 0.0)?;
+        }
         // the land beyond the modelled site
         p.add_ground("asphalt", -6.0, 3000.0);
         let white = main_lamps(&mut p.builder.materials).map(|e| Vec3::ONE / e.max(Vec3::splat(1e-6)));
@@ -178,7 +184,7 @@ impl Stage {
         let g = rt_core::glass::Glass::from_id("glass_facade").unwrap().t;
         let mut print = fingerprints(&scene, &white, &group);
         print[0] = hash(print[0], placed.as_bytes());
-        let shine = shine::Lamps::new(&lights.list, &group, &white);
+        let shine = shine::Lamps::new(&shine::open(&scene, &lights.list), &group, &white);
         Ok(Stage { scene, lights, lamps: shine, env, sun_tint: g / luminance(g), group, white, furnished: furniture && (single || !placed.is_empty()), print, warnings: p.warnings })
     }
     pub fn world(&self) -> World<'_> {
@@ -270,7 +276,7 @@ impl Map {
     }
 }
 
-/// Takes texels out of `cover` that lie inside or directly behind something the atlas does not know (doors, fittings). Returns the number of quarters.
+/// Takes texels out of `cover` that lie inside or directly behind something the atlas does not know (doors, fittings). Returns the number of cells (sixteenths of a texel).
 pub fn hide_buried(a: &mut Atlas, s: &Scene) -> usize {
     let n = a.size;
     let probe = |p: Vec3, d: Vec3| -> (bool, f32) {
@@ -288,20 +294,20 @@ pub fn hide_buried(a: &mut Atlas, s: &Scene) -> usize {
         for (x, c) in row.iter_mut().enumerate() {
             let Some(f) = a.face_at(x, y).filter(|_| *c != 0) else { continue };
             let (t, b) = onb(f.n);
-            for q in [0u32, 2, 8, 10] {
-                let m = *c & (0b110011 << q) as u16;
-                if m == 0 {
-                    continue;
-                }
-                let bit = m.trailing_zeros();
+            let buried = |bit: u32| {
                 let st = vec2(x as f32 + ((bit & 3) as f32 + 0.5) * 0.25, y as f32 + ((bit >> 2) as f32 + 0.5) * 0.25);
                 let p = f.o + f.u * st.x + f.v * st.y + f.n * LIFT;
                 let (back, dist) = probe(p, f.n);
-                let gone = dist < 0.006 || back && [t + b, -t, t - b].iter().filter(|e| probe(p, (f.n + **e * 0.8).normalize()).0).count() >= 2;
-                if gone {
-                    *c &= !m;
-                    hidden += 1;
-                }
+                dist < 0.006 || back && [t + b, -t, t - b].iter().filter(|e| probe(p, (f.n + **e * 0.8).normalize()).0).count() >= 2
+            };
+            for q in [0u32, 2, 8, 10] {
+                let m = *c & (0b110011 << q) as u16;
+                // two cells of a quarter that lie across from each other; where they differ, each of the four for itself
+                let (Some(a), Some(b)) = ([0, 5, 1, 4].map(|i| q + i).into_iter().find(|i| m >> i & 1 != 0), [5, 0, 4, 1].map(|i| q + i).into_iter().find(|i| m >> i & 1 != 0)) else { continue };
+                let (ga, gb) = (buried(a), if a == b { false } else { buried(b) });
+                let gone = if a == b && ga || ga && gb { m } else if ga || gb { [0, 1, 4, 5].map(|i| q + i).into_iter().filter(|&i| m >> i & 1 != 0 && if i == a { ga } else if i == b { gb } else { buried(i) }).fold(0, |s, i| s | 1 << i) } else { 0 };
+                *c &= !gone;
+                hidden += gone.count_ones() as usize;
             }
         }
         (row, hidden)
@@ -422,8 +428,12 @@ impl Outside {
                             r = Ray::new(offset_origin(f.p, r.dir, f.err), r.dir);
                             continue;
                         }
-                        if st.scene.lightmap_uv(h.inst, h.prim, f.bary).is_none() {
-                            let m = if f.ng.dot(r.dir) < 0.0 { f.ng } else { -f.ng };
+                        // not the inside of a body (from texels that lie partly in it), and not a face in a gap: next to the lens of a lamp such a point is a
+                        // thousand times brighter than the rest of its cell
+                        let back = f.ng.dot(r.dir) > 0.0;
+                        let m = if back { -f.ng } else { f.ng };
+                        let shell = st.scene.material(h.inst, h.prim).flags & (flag::TWO_SIDED | flag::FOLIAGE) != 0;
+                        if st.scene.lightmap_uv(h.inst, h.prim, f.bary).is_none() && (shell || !back) && !st.scene.occluded(&Ray::segment(offset_origin(f.p, m, f.err), m, 0.004)) {
                             out.push((self.key(f.p, m), (y * n + x) as u32 * 16 + i, f.p, m));
                         }
                         break;
@@ -724,12 +734,13 @@ pub fn coarse(a: &Atlas, st: &Stage, sun: &Map, near: &[Near], outside: &mut Out
             }
         }
         let with_data: Vec<u32> = id.iter().zip(&known).map(|(i, k)| if *k { *i } else { 0 }).collect();
-        lightmap::calm(&mut h, &with_data, &(0..LAMP).map(|c| c..c + 1).chain([LAMP..LAMP + 3, LAMP + 3..LAMP + 6, LAMP + 6..AO, DAY..CHANNELS]).collect::<Vec<_>>());
+        let rest = lightmap::sparse(&mut h, &with_data, &(0..LAMP).map(|c| c..c + 1).chain([LAMP..LAMP + 3, LAMP + 3..LAMP + 6, LAMP + 6..AO, DAY..CHANNELS]).collect::<Vec<_>>(), 2u32.saturating_sub(k));
         let f = lightmap::Filter { radius: 4, patch: 1, ..Default::default() };
         let mut px: Vec<Vec<f32>> = vec![];
         for g in [0..SUN, SUN..LAMP, LAMP..LAMP + 3, LAMP + 3..LAMP + 6, LAMP + 6..AO, AO..DAY, DAY..CHANNELS] {
             px.extend(lightmap::denoise(&lightmap::Halves { size: n, a: h.a[g.clone()].to_vec(), b: h.b[g].to_vec() }, &with_data, &normal, &f));
         }
+        rest.back(&mut px, &with_data, n);
         lightmap::fill(&mut px, &known, &id, n);
         let mut m = Map::new(n, CHANNELS);
         for i in (0..n * n).filter(|&i| id[i] != 0) {
@@ -870,7 +881,7 @@ pub fn bake(args: &Args) -> Result<(), String> {
     let (t, c) = (Instant::now(), process_cpu());
     let used = a.cover.iter().filter(|&&c| c != 0).count();
     let hidden = hide_buried(&mut a, &st.scene);
-    eprintln!("  {used} of {} texels are used, {hidden} quarters of a texel are hidden", a.size * a.size);
+    eprintln!("  {used} of {} texels are used, {hidden} sixteenths of a texel are hidden", a.size * a.size);
     lap("hidden texels", t, c);
 
     let (t, c) = (Instant::now(), process_cpu());

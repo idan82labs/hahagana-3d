@@ -18,10 +18,24 @@ const toFloat = r => { if (r.ct === 5126) return r.a; const d = { 5120: 127, 512
 function expo(f, e) { const o = new Int32Array(f.length), k = 2 ** -e; for (let i = 0; i < f.length; i++) { const m = Math.round(f[i] * k); if (Math.abs(m) > 8388607) throw new Error(`value ${f[i]} does not fit the grid 2^${e}`); o[i] = (e << 24) | (m & 0xffffff); } return new Uint8Array(o.buffer); }
 const maxAbs = f => { let m = 0; for (const v of f) if (Math.abs(v) > m) m = Math.abs(v); return m; }, fit = (f, e) => { while (maxAbs(f) * 2 ** -e > 8388000) e++; return e; };
 
+/** Which nodes of a model are its finest detail level (LOD0), when a file without them is worth having: there is a next level, and the finest has more than `min` triangles. → [node numbers] or null */
+export function finest(file, min = 0) {
+  const b = fs.readFileSync(file); if (b.length < 20 || b.readUInt32LE(0) !== 0x46546c67) return null; const j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12))), N = j.nodes || [], name = n => n.extras?.name || n.name || ''; if (j.extensionsRequired?.includes(X)) return null;
+  const at = r => N.map((n, i) => (r.test(name(n)) ? i : -1)).filter(i => i >= 0), top = at(/^LOD0/), tris = i => (N[i].mesh === undefined || N[i].extras?.rt === 'proxy' ? 0 : j.meshes[N[i].mesh].primitives.reduce((s, p) => s + j.accessors[p.indices ?? p.attributes.POSITION].count / 3, 0)) + (N[i].children || []).reduce((s, c) => s + tris(c), 0);
+  return top.length && at(/^LOD1/).length && top.reduce((s, i) => s + tris(i), 0) > min ? top : null;
+}
+/** leaves only these nodes (with what is above and below them) in a parsed model, or, with `not`, everything else */
+export function keepNodes(j, list, not = false) {
+  const N = j.nodes, inside = new Set(), up = new Map(), add = i => { inside.add(i); (N[i].children || []).forEach(add); }; N.forEach((n, i) => (n.children || []).forEach(c => up.set(c, i))); list.forEach(add); const stay = new Set(not ? N.map((_, i) => i).filter(i => !inside.has(i)) : inside); if (!not) for (const i of list) for (let q = up.get(i); q !== undefined; q = up.get(q)) stay.add(q);
+  const node = new Map(), mesh = new Map(), above = i => !not && !inside.has(i); [...stay].sort((a, b) => a - b).forEach((i, k) => node.set(i, k)); const M = j.meshes; j.meshes = [];
+  j.nodes = [...node.keys()].map(i => { const n = { ...N[i] }; if (n.children) { n.children = n.children.filter(c => node.has(c)).map(c => node.get(c)); if (!n.children.length) delete n.children; } if (n.mesh !== undefined) { if (above(i)) delete n.mesh; else { if (!mesh.has(n.mesh)) { mesh.set(n.mesh, j.meshes.length); j.meshes.push(M[n.mesh]); } n.mesh = mesh.get(n.mesh); } } return n; });
+  for (const s of j.scenes || []) s.nodes = s.nodes.filter(i => node.has(i)).map(i => node.get(i)); return j;
+}
+
 /** file → { data: packed GLB, src: bytes before, step, err } or { same } when it is packed already; throws when the result differs from the original */
-export function pack(file) {
+export function pack(file, edit = null) { // edit(j): changes the parsed model before it is packed
   const src = fs.readFileSync(file); if (src.readUInt32LE(0) !== 0x46546c67) throw new Error('not a GLB'); const jl = src.readUInt32LE(12), j = JSON.parse(src.subarray(20, 20 + jl)), bin = src.subarray(28 + jl, 28 + jl + src.readUInt32LE(20 + jl));
-  if (j.extensionsRequired?.includes(X)) return { same: src }; const chunks = [], views = [], acc = []; let len = 0, fall = 0, checks = [];
+  if (j.extensionsRequired?.includes(X)) return { same: src }; edit?.(j); const chunks = [], views = [], acc = []; let len = 0, fall = 0, checks = [];
   const put = b => { const o = len; chunks.push(Buffer.from(b.buffer, b.byteOffset, b.byteLength)); len += b.byteLength; const p = -len & 3; if (p) { chunks.push(Buffer.alloc(p)); len += p; } return o; };
   const coded = (bytes, count, size, mode, filter, target) => { const c = E.encodeGltfBuffer(bytes, count, size, mode, 1), v = { buffer: 1, byteOffset: fall, byteLength: count * size, ...(mode === 'ATTRIBUTES' && { byteStride: size }), target, extensions: { [X]: { buffer: 0, byteOffset: put(c), byteLength: c.length, byteStride: size, count, mode, ...(filter && { filter }) } } }; fall += (count * size + 3) & ~3; views.push(v); return views.length - 1; };
   const keep = (i, target) => { const r = read(j, bin, i), a = r.a, b = new Uint8Array(a.buffer), o = put(b); views.push({ buffer: 0, byteOffset: o, byteLength: b.length, ...(target && { target }) }); const { bufferView, byteOffset, ...c } = j.accessors[i]; acc.push({ ...c, bufferView: views.length - 1 }); return acc.length - 1; };

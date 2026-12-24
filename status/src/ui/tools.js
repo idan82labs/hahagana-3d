@@ -23,7 +23,7 @@ const big = v => (v >= 1e6 ? `${num(v / 1e6, 1)}M` : num(v)), LIVE = [
 ];
 export function qualityPanel(app, S) {
   const { store, ui, ctx } = app, now = h('small'), rows = new Map(), list = h('div.radios', { role: 'radiogroup', 'aria-label': t('quality') });
-  for (const k of ['auto', 'low', 'medium', 'high', 'ultra']) { const b = h('label.rad', null, h('input', { type: 'radio', name: 'quality', value: k, 'data-k': `q${k}`, onchange: () => { store.set({ quality: k }); mem.set('status.quality', k); } }), h('span', null, t(`q.${k}`)), k === 'auto' && now); rows.set(k, b.firstChild); list.append(b); }
+  for (const k of ['auto', 'low', 'medium', 'high', 'ultra']) { if (ctx.quality?.lean && /high|ultra/.test(k)) continue; /* phones: core/quality.js */ const b = h('label.rad', null, h('input', { type: 'radio', name: 'quality', value: k, 'data-k': `q${k}`, onchange: () => { store.set({ quality: k }); mem.set('status.quality', k); } }), h('span', null, t(`q.${k}`)), k === 'auto' && now); rows.set(k, b.firstChild); list.append(b); }
   const rays = segmented({ label: t('rays'), cls: 'wide rays', options: RAYS.map(id => ({ id, label: t(`rays.${id}`) })), value: store.get('rays'), onpick: v => { store.set({ rays: v }); mem.set('status.rays', v); } }), about = h('p.hint.one');
   const mark = () => {
     const q = store.get('quality'), r = store.get('rays'), tier = ctx.quality?.name || 'high'; for (const [k, b] of rows) b.checked = k === q; now.textContent = t('q.autoNow', { q: t(`q.${tier}`) });

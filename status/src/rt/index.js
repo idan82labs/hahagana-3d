@@ -23,6 +23,7 @@ import { rowFlags, SQUARES, PAINT_ROW, PAINTS } from './flags.js';
 const GRID = [38, 60, -14, 327.68], NONE = 0xffffffff;        // cube around the building (centre, half size): 100 units per metre
 const CELLS = { low: 56, medium: 72, high: 112, ultra: 176 };  // how far a ray may go; 99 % of the facade reflections need fewer than 50
 const TRIANGLES = { low: 50e3, medium: 90e3, high: 150e3, ultra: 220e3 }, ROOM = { low: 30e3, medium: 45e3, high: 70e3, ultra: 90e3 }; // static world, furniture of one floor
+const NEAR = { low: [0, 0], medium: [4, 12e3], high: [7, 45e3], ultra: [9, 70e3] }; // around the camera things come from the middle level of their model and not from the coarsest: how far (m), triangles for that
 const ROWS = { low: 128, medium: 208, high: 320, ultra: 448 }; // of 1024 cells (64 kB): room for the old and the new version of what is being replaced; grows if need be
 const GROUND = /^(ground\/|site\/(ground|roads|sidewalks|median|yards|soil|curbs|markings|details|floor|steps|beds|lawn|paving)\b)/; // seen from above instead of traced, see ground.js
 const SHELL = /^[^/]+\/(?!.*(exterior|facade|proxy|fitout))/, WALLS = /\/fitout/, STUDS = .05; // loose pieces of a floor shell below 5 cm are left out
@@ -113,16 +114,23 @@ export async function create(ctx) {
   const seedOf = (x, y, i) => { let h = Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((y * 1000) | 0, 19349663) ^ Math.imul(i + 1, 83492791); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; }; // as in instancer.js: the same shade as the drawn copy
   /** wanted size: the instancer moves the borders only, here the whole thing is stretched */
   const scaled = (a, s, wd) => { if (!wd) return [s, s, s]; const kx = wd[0] / (a.hx * 2), kz = wd[1] / (a.hz * 2); if (a.stretch) return [kx, s, a.stretch === 'wd' ? kz : s]; const k = Math.abs(kx / s - 1) > .06 ? s * Math.sqrt(Math.max(.4, kx / s * kz / s)) : s; return [k, k, k]; };
-  /** Round lamps are bright and hang where everybody looks, eight corners would show in every pane: in the room they are made from their middle level (`a.mid` of the instancer) */
+  /** Round lamps are bright and hang where everybody looks, eight corners would show in every pane: in the room they are made from their middle level (`a.mid` of the instancer). The same for round tables, pots and the revolving door, if there are only a few */
+  const wheels = new WeakMap(), isWheel = a => { if (!a.mid || isLamp(a) || a.hx < .2 || Math.abs(a.hx - a.hz) > .05 * a.hx) return false; if (wheels.has(a)) return wheels.get(a); const R = Math.max(a.hx, a.hz) * .93, sides = new Set(); for (const { attributes: { position: p } } of a.mid) for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); if (Math.hypot(x, z) > R) sides.add(Math.floor(Math.atan2(z, x) * 12 / Math.PI)); } wheels.set(a, sides.size > 18); return sides.size > 18; };
+  /** plants of the rooms: at their coarsest they are boxes with a picture of leaves on them, and rays do not see the picture */
+  const plants = new WeakMap(), isPlant = a => { if (!a.mid) return false; if (!plants.has(a)) { const row = M.matIndex('fol_indoor'); plants.set(a, a.mid.some(({ attributes: { aMat: { data: { array: I } } } }) => { for (let i = 0; i < I.length; i += 2) if (I[i] === row) return true; return false; })); } return plants.get(a); };
   const rounds = new WeakMap(), isRound = a => { if (!a.mid || !isLamp(a) || a.hx < .12 || Math.abs(a.hx - a.hz) > .02 * a.hx) return false; if (rounds.has(a)) return rounds.get(a); const sides = new Set(); for (const { attributes: { normal: { array: N, itemSize: s } } } of a.low) for (let i = 0; i < N.length; i += s) if (Math.hypot(N[i], N[i + 2]) > 16384) sides.add(Math.round(Math.atan2(N[i + 2], N[i]) * 3)); rounds.set(a, sides.size > 5); return sides.size > 5; };
-  const assetsSent = new Set(); /** copies for `build` in the worker, which chooses their level of detail. items: [{ a: asset, it: item, up: height of its floor, weight, word }]; fine: round lamps round */
+  /** where there are only a few round things they stay as they are: made coarser they would be as angular as before. Returns the triangles they need */
+  const keepRound = (items, round) => { let extra = 0; for (const [a, n] of round) if (n > 12 && !isLamp(a)) round.delete(a); for (const i of items) if (round.has(i.a)) { const few = round.get(i.a) < 13; i.mid = true; i.weight *= few ? 30 : 4; extra += few ? i.a.tris[1] : 200; } return Math.min(extra, 16e3); };
+  /** what stands near the camera, the nearest first; things of another room count as 3 m further away. Returns the triangles it needs */
+  const keepNear = (items, level) => { const [reach, most] = NEAR[ctx.quality.name] || NEAR.high, { x, z } = eye, here = squares(level)[(Math.max(0, -z / 2) | 0) * SQUARES[0] + (Math.max(0, x / 2) | 0)] ?? 0; let left = most; for (const [, i] of items.filter(i => i.a.mid).map(i => [Math.hypot(i.it[0] - x, i.it[1] + z) - i.a.r * i.it[4] + ((i.word & 32767) === here ? 0 : 3), i]).filter(q => q[0] < reach).sort((a, b) => a[0] - b[0])) { const n = i.a.tris[1]; if (n > left) continue; left -= n; i.mid = true; i.weight = 1e6; } return most - left; };
+  const assetsSent = new Set(); /** copies for `build` in the worker, which chooses their level of detail. items: [{ a: asset, it: item, up: height of its floor, weight, word, mid: from its middle level }]; fine: whatever glows as it is */
   async function copies(items, budget, fine = false) {
     const index = new Map(), names = [], data = new Float32Array(items.length * 12); let fresh = [], o = 0; const send = async () => { const things = fresh; fresh = []; if (things.length) await eng.call('keep', { things }); };
-    for (const { a, it: [x, y, z, rot, s, variant, wd, no], up, weight, word } of items) {
-      if (!index.has(a)) { const round = fine && isRound(a), key = round ? `${a.path}#1` : a.path; index.set(a, index.size); names.push(key); if (!assetsSent.has(key)) { assetsSent.add(key); fresh.push([key, (round ? a.mid : a.low).map(g => partOf(g))]); if (fresh.length > 23) await send(); } }
+    for (const { a, it: [x, y, z, rot, s, variant, wd, no], up, weight, word, mid } of items) {
+      const key = mid ? `${a.path}#1` : a.path; if (!index.has(key)) { index.set(key, index.size); names.push(key); if (!assetsSent.has(key)) { assetsSent.add(key); fresh.push([key, (mid ? a.mid : a.low).map(g => partOf(g))]); if (fresh.length > 23) await send(); } }
       if (!(o % 768) && due()) await pause();
       const [sx, sy, sz] = scaled(a, s, wd);
-      data[o] = index.get(a); data[o + 1] = x; data[o + 2] = z + up; data[o + 3] = -y; data[o + 4] = rot * Math.PI / 180; data[o + 5] = sx; data[o + 6] = sy; data[o + 7] = sz; data[o + 8] = weight; data[o + 9] = seedOf(x, y, no); data[o + 10] = variant & 7; data[o + 11] = word; o += 12;
+      data[o] = index.get(key); data[o + 1] = x; data[o + 2] = z + up; data[o + 3] = -y; data[o + 4] = rot * Math.PI / 180; data[o + 5] = sx; data[o + 6] = sy; data[o + 7] = sz; data[o + 8] = weight; data[o + 9] = seedOf(x, y, no); data[o + 10] = variant & 7; data[o + 11] = word; o += 12;
     }
     await send(); return { keys: names, data, budget, fine };
   }
@@ -134,17 +142,19 @@ export async function create(ctx) {
   // ================================================================ static world
   let building = false, lifted = false; async function buildStatic() {
     building = true; todo.world.due = Infinity; try {
-      await tables(); const list = [], items = []; let own = 0, n = 0, s = 7, late = false;
+      await tables(); const list = [], items = [], round = new Map(); let own = 0, n = 0, s = 7, late = false;
       for (const [m, f] of fixed) { if (!f.free && !seen(m, false)) { let top = m; while (top.parent) top = top.parent; if (top !== ctx.scene) late = true; continue; } if (f.part) { own += f.tris = (await eng.call('keep', { things: [[f.key, [f.part]]] })).out[0]; f.part = null; } else own += f.tris; m.updateWorldMatrix(true, false); list.push({ key: f.key, matrices: new Float32Array(m.matrixWorld.elements) }); }
       todo.world.due = Infinity; if (late) ask(todo.world, 400, 5000); // meshes that came during that loop are in it
-      since = performance.now(); for (const { h, a, it } of instances(-1)) { if (!(++n & 63) && due()) await pause(); const size = sizeOf(a, it); if (size < .004) continue; s = mark(s, a, it); items.push({ a, it, up: levelY(h.level), weight: size * size, word: -1 }); }
-      outside = s; lifted = items.some(q => q.up); const { out, ms } = await eng.call('build', { list, copies: await copies(items, Math.max(20e3, TRIANGLES[ctx.quality.name] - own)), grid: new Float32Array(GRID) }), id = await load(out), old = staticId; staticId = id; eng.S.set_fixed(id ?? NONE); if (old !== null) eng.S.drop_blas(old); dirty = true;
+      since = performance.now(); for (const { h, a, it } of instances(-1)) { if (!(++n & 63) && due()) await pause(); const size = sizeOf(a, it); if (size < .004) continue; s = mark(s, a, it); items.push({ a, it, up: levelY(h.level), weight: size * size, word: -1 }); if (away(it[0], it[1]) < 2 && isWheel(a)) round.set(a, (round.get(a) || 0) + 1); } // the revolving door
+      outside = s; lifted = items.some(q => q.up); const extra = keepRound(items, round), { out, ms } = await eng.call('build', { list, copies: await copies(items, Math.max(20e3, TRIANGLES[ctx.quality.name] - own) + extra), grid: new Float32Array(GRID) }), id = await load(out), old = staticId; staticId = id; eng.S.set_fixed(id ?? NONE); if (old !== null) eng.S.drop_blas(old); dirty = true;
       stats.triangles.static = out[3] || 0; stats.ms.static = Math.round(ms); stats.copies = items.length;
     } finally { building = false; seenV.inst = -1; } // what came in the meantime is found by the next scan
   }
 
   // ================================================================ the room around the camera
-  let room = null, focus = -1, focusAt = 0, next = -1, roomBusy = false;
+  let room = null, focus = -1, focusAt = 0, next = -1, roomBusy = false, restedAt = 0; const eye = new THREE.Vector3(), spot = new THREE.Vector3(); // eye: where the camera was when it was chosen what is near
+  /** the camera has gone so far that other things are near now; while it moves nobody sees the difference as well */
+  function strayed(now) { const p = ctx.camera.position; if (spot.distanceToSquared(p) > 1e-6) { spot.copy(p); restedAt = now; } if (!(NEAR[ctx.quality.name]?.[0] > 0) || eye.distanceTo(p) < (det || now - restedAt > 400 ? 1.5 : 4.5)) return false; eye.copy(p); return true; }
   /** the floor whose inside can be reflected: where the camera is, else the one that is open for a look from above */
   function focusLevel() {
     const p = ctx.camera.position; for (let l = 0; l < 11; l++) { const y = levelY(l); if (p.y > y && p.y < y + (l ? 3.4 : 6.4) && M.light.inside(l, p.x, -p.z)) return l; }
@@ -173,15 +183,14 @@ export async function create(ctx) {
   let layouts = 0; events?.addEventListener('layout-changed', () => { layouts++; ask(todo.room, 120, 600); });
   async function buildRoom(level) {
     roomBusy = true; todo.room.due = Infinity; try {
-      const sig = signature(level); if (room?.sig === sig) return; await tables(); const id = levels[level].id, list = [], items = [], walls = ctx.interiors?.proxies?.(id) || [], things = [], tidy = [], round = new Map(); let extra = 0;
+      const base = signature(level), sig = `${base}|${eye.toArray().map(v => v.toFixed(1))}|${ctx.quality.name}`, same = room?.base === base; if (room?.sig === sig) return; await tables(); const id = levels[level].id, list = [], items = [], walls = ctx.interiors?.proxies?.(id) || [], things = [], tidy = [], round = new Map();
       for (const s of shells.get(level) || []) { if (parts.has(s.key)) { (s.walls ? things : tidy).push([s.key, [parts.get(s.key)]]); parts.delete(s.key); sent.add(s.key); } if (!s.walls) list.push({ key: s.key, officeAdd: s.officeAdd }); }
-      if (tidy.length) await eng.call('keep', { things: tidy, tiny: STUDS }); if (things.length) await eng.call('keep', { things }); const lights = await lightsOf(level, list.slice());
+      if (tidy.length) await eng.call('keep', { things: tidy, tiny: STUDS }); if (things.length) await eng.call('keep', { things }); const lights = same ? undefined : await lightsOf(level, list.slice()); // same: the camera has only gone on, their table stays
       for (const m of walls) { const g = m.geometry, n = Math.min(g.drawRange.count, g.index?.count || 0); if (n && sent.has(keyOf(g))) list.push({ key: keyOf(g), index: g.index.array.slice(0, n), officeAdd: m.userData.office || 0 }); }
-      for (const { h, a, it } of instances(level)) { const r = a.r * it[4]; if (r < .12 && !a.glow) continue; items.push({ a, it, up: 0, weight: Math.max(r * r, .02), word: 32768 | h.office }); if (isRound(a)) round.set(a, (round.get(a) || 0) + 1); }
-      for (const i of items) if (round.has(i.a)) { const few = round.get(i.a) < 13; i.weight *= few ? 30 : 4; extra += few ? i.a.tris[1] : 200; } // made coarser a globe is as angular as before: where there are few of them, they stay as they are
-      if (!list.length && !items.length) return; const { out, ms } = await eng.call('build', { list, copies: await copies(items, (ROOM[ctx.quality.name] || ROOM.high) + Math.min(extra, 16e3), true), passes: 0, lights, offices: Uint8Array.from({ length: G.uOfficeCount.value }, (_, i) => G.uOfficeTex.value.image.data[i * 4]) });
-      const blas = await load(out); if (blas === null) return; const old = room; room = { level, sig, thing: put({ shape: { id: blas, key: `room${++jobs}`, users: 1, tris: 0 }, at: [0, levelY(level), 0, 0, 1], on: true, words: new Uint32Array([0, 0, level | 128 << 8, 0, 0, 0, 0, 0]), follow: null }) }; if (old) take(old.thing); await writeLamps(); // both rooms change in the same top level
-      stats.triangles.room = out[3]; stats.ms.room = Math.round(ms); stats.room = level;
+      for (const { h, a, it } of instances(level)) { const r = a.r * it[4]; if (r < .12 && !a.glow) continue; items.push({ a, it, up: 0, weight: Math.max(r * r, .02), word: 32768 | h.office, mid: isPlant(a) }); if (isRound(a) || isWheel(a)) round.set(a, (round.get(a) || 0) + 1); }
+      if (!list.length && !items.length) return; const extra = keepRound(items, round) + keepNear(items, level), { out, ms } = await eng.call('build', { list, copies: await copies(items, (ROOM[ctx.quality.name] || ROOM.high) + extra, true), passes: 0, lights, offices: Uint8Array.from({ length: G.uOfficeCount.value }, (_, i) => G.uOfficeTex.value.image.data[i * 4]) });
+      const blas = await load(out); if (blas === null) return; const old = room; room = { level, sig, base, thing: put({ shape: { id: blas, key: `room${++jobs}`, users: 1, tris: 0 }, at: [0, levelY(level), 0, 0, 1], on: true, words: new Uint32Array([0, 0, level | 128 << 8, 0, 0, 0, 0, 0]), follow: null }) }; if (old) take(old.thing); if (!same) await writeLamps(); ctx.pipeline?.history?.soften(); // both rooms change in the same top level; the averages forget the old one
+      stats.triangles.room = out[3]; stats.triangles.near = extra; stats.ms.room = Math.round(ms); stats.room = level;
     } finally { roomBusy = false; }
   }
 
@@ -236,11 +245,11 @@ export async function create(ctx) {
     scanning = true; let s = 7, n = 0; since = performance.now(); for (const { a, it } of instances(-1)) { if (!(++n & 63) && due()) await pause(); if (sizeOf(a, it) >= .004) s = mark(s, a, it); } scanning = false; if (s !== outside && !building) ask(todo.world, 600, 5000);
   }
   function watch() {
-    const now = performance.now(), v = ctx.instancer?.version ?? 0; if (v !== seenV.inst && now >= seenV.at) { seenV.inst = v; seenV.at = soonest(250); if (!scanning) job('scan', scan); if (focus >= 0) ask(todo.room, 300, 1500); }
+    const now = performance.now() + (det ? 1e6 : 0), v = ctx.instancer?.version ?? 0; if (v !== seenV.inst && now >= seenV.at) { seenV.inst = v; seenV.at = soonest(250); if (!scanning) job('scan', scan); if (focus >= 0) ask(todo.room, 300, 1500); }
     const lift = levelY(11); if (lift !== seenV.lift) { if (seenV.lift && lifted) ask(todo.world, 400, 1e9); seenV.lift = lift; } // moved while the floors move apart: things on the terrace are rebuilt when they have come to rest
-    const f = focusLevel(); if (f !== next) { next = f; focusAt = soonest(150); } if (f !== focus && now >= focusAt) { focus = f; if (f >= 0) ask(todo.room, 0, 0); }
+    const f = focusLevel(); if (f !== next) { next = f; focusAt = soonest(150); } if (f !== focus && now >= focusAt) { focus = f; if (f >= 0) { eye.copy(ctx.camera.position); ask(todo.room, 0, 0); } } else if (f >= 0 && f === focus && room?.level === f && strayed(now)) ask(todo.room, 0, 0);
     if (room) { room.thing.on = focus === room.level; room.thing.at[1] = levelY(room.level); if (lampsDue && !roomBusy) job('lamps', writeLamps); } const here = room?.thing.on; U.uRtRoom.value.w = here ? room.level : -1; U.uRtRoom.value.z = here ? stats.lamps || 0 : 0;
-    if (now >= todo.world.due && !building) job('static world', buildStatic); if (now >= todo.room.due && !roomBusy) { if (focus < 0) todo.room.due = Infinity; else job('room', () => buildRoom(focus)); } eng.ground?.update();
+    if (now >= todo.world.due && !building) job('static world', buildStatic); if (now >= todo.room.due && !roomBusy) { if (focus < 0) todo.room.due = Infinity; else if (det || room?.level !== focus) job('room', () => buildRoom(focus)); else buildRoom(focus).catch(e => ctx.report?.('rt room', e)); } /* the same floor again: nothing that a loading bar should show */ eng.ground?.update();
   }
   function update() {
     if (!wanted()) { U.uRtPar.value.x = 0; return; } if (!eng) { start(); return; }

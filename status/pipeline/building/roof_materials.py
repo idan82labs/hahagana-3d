@@ -12,8 +12,8 @@ def mat(color, set=None, tile=1.0, rough=.6, metal=0.0, normal=1.0, spec=.5, emi
 
 glow = lambda color, knits: {"color": color, "knits": knits, "channel": "facade"}
 MATERIALS = {
-    "wood_cedar": mat("#cfb28e", "wood_slats", 1.2, .56, grain=True),                        # p4, p5: pale oak, vertical timber of the pavilion; the honey colour there is lamp light
-    "wood_reclaimed": mat("#c9b69a", "wood_ash", 1.2, .7, grain=True),                       # p5: pale, streaky horizontal boards of the lift block
+    "wood_cedar": mat("#d6b893", "wood_slats", 1.2, .56, grain=True),                        # p4, p5: pale oak, vertical timber of the pavilion; the honey colour there is lamp light
+    "wood_reclaimed": mat("#cdba9d", "wood_ash", 1.2, .7, grain=True),                       # p5: pale, streaky horizontal boards of the lift block
     "bronze_fascia": mat("#68503d", "metal_coated", .6, .42, .5),                            # p5: dark brown bronze edge of the pergolas, golden only where the terrace lights it
     "louvre_brown": mat("#3a312c", "metal_coated", .6, .72, 0.0, spec=.3),                    # p5: matt brown-black ribs and blades between the light caps
     "roof_sheet": mat("#aab0b4", "metal_coated", .6, .42, .15),                              # p5: light ribbed roof fields

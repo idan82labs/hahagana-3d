@@ -6,11 +6,12 @@ import { icon } from './icons.js';
 import { heading } from './controls.js';
 import { t, num, ltr } from './i18n.js';
 import { cardOf } from './rays.js';
+import { lean } from '../core/quality.js';
 
 // --- 1. arithmetic ------------------------------------------------------------------------------------------------------------------------------
 /** seconds of a part: warm-up (already moving, not counted), movement; rest at the end */
 export const LAST = { one: [1, 5, 2], all: [1, 3, 2] };
-export const STEPS = ['low', 'medium', 'high', 'ultra'];
+export const STEPS = lean ? ['low', 'medium'] : ['low', 'medium', 'high', 'ultra'];
 const RATES = [24, 25, 30, 48, 50, 60, 72, 75, 85, 90, 100, 120, 144, 165, 175, 180, 200, 240, 280, 300, 360, 480, 500], add = l => l.reduce((a, b) => a + b, 0);
 
 /** refresh rate of the screen (Hz) out of the times between frames in which next to nothing was drawn; null = cannot be told */
@@ -39,7 +40,7 @@ export const goalOf = (hz, dense) => Math.min(hz || 60, dense ? 30 : 60);
 /** what follows from the parts in motion. rows: [{ id, ...tally() }]. suggest: { quality } or { rays } or null; why: room | slow | dense | lightest; brake: 'other' = the graphics card is not what the frames wait for */
 export function verdict({ rows, quality, goal, dense = false }) {
   const slow = rows.reduce((a, b) => (b.fps < a.fps ? b : a)), i = STEPS.indexOf(quality), card = rows.every(r => r.gpu > 0) ? Math.max(...rows.map(r => r.gpu)) : 0, v = { ok: slow.fps >= goal * .95, worst: slow.id, fps: slow.fps, even: rows.every(r => Math.round(r.fps) === Math.round(slow.fps)), suggest: null, why: '', brake: '' };
-  if (v.ok) { if (card && card < 500 / goal && i >= 0 && i < 3) { v.suggest = { quality: STEPS[i + 1] }; v.why = 'room'; } return v; }
+  if (v.ok) { if (card && card < 500 / goal && i >= 0 && i < STEPS.length - 1) { v.suggest = { quality: STEPS[i + 1] }; v.why = 'room'; } return v; }
   const far = slow.gpu > 0 ? slow.gpu > 2000 / goal : slow.fps < goal * .45; // half of the pictures is what a frame gets that misses its refresh by a little: the time of the card tells more
   if (slow.gpu > 0 && slow.gpu < 700 / goal) v.brake = 'other'; // measured against the time a frame may take: one that just misses a refresh waits for the next
   if (dense) { v.suggest = { rays: 'auto' }; v.why = 'dense'; } else if (i > 0) { v.suggest = { quality: STEPS[Math.max(0, i - (far ? 2 : 1))] }; v.why = 'slow'; } else v.why = 'lightest'; return v;

@@ -4,7 +4,7 @@ import { COMMON, VERTEX } from './common.glsl.js';
 import { BRDF } from './brdf.glsl.js';
 import { UBER_VERTEX } from './uber_vertex.glsl.js';
 import { UBER_SURFACE } from './uber_surface.glsl.js';
-import { MAP_NOISE, UBER_WEAR } from './uber_wear.glsl.js';
+import { ARRIVED, MAP_NOISE, UBER_WEAR } from './uber_wear.glsl.js';
 import { GLASS_LINE, UBER_LIGHT, UBER_OUTLINE } from './uber_light.glsl.js';
 import { GLASS_CAUSTICS } from './glass_caustics.glsl.js';
 import { RTFX_LAYERS } from './rtfx_layers.glsl.js';
@@ -18,7 +18,7 @@ void lodClip(float f, float e) { if (f >= 1.) return; float n = blueNoise(gl_Fra
 
 export const uberMain = ({ SKY, SHADOWS }) => /* glsl */`${COMMON}${MAP_NOISE}${SKY}${SHADOWS}${BRDF}
 layout(location=0) out vec4 outColor;
-${UBER_WEAR}${UBER_SURFACE}${GLASS_CAUSTICS}${RTFX_LAYERS}${UBER_LIGHT}
+${ARRIVED}${UBER_WEAR}${UBER_SURFACE}${GLASS_CAUSTICS}${RTFX_LAYERS}${UBER_LIGHT}
 uniform vec4 uMark;                // rgb colour of highlighted offices, a pulse 0..1
 #ifdef INSTANCED
 ${LOD_CLIP}
@@ -42,7 +42,7 @@ void main() {
 }`;
 
 /** view normal (octahedral), roughness, motion flag; alpha test + LOD dither happen here, the main pass runs with depthFunc EQUAL (things without a prepass do both in the main pass) */
-export const uberDepth = /* glsl */`${COMMON}${MAP_NOISE}
+export const uberDepth = /* glsl */`${COMMON}${MAP_NOISE}${ARRIVED}
 layout(location=0) out vec4 outColor; layout(location=1) out vec4 outGloss; // 1: the layer that mirrors (rtfx_layers.glsl.js), dropped when nobody asked for it
 #ifdef WIND
 in float vSway;
@@ -72,7 +72,7 @@ void main() { outGloss = vec4(0.);
 #ifdef CUTOUT
   float cut = texelFetch(uMatTex, ivec2(5, vMat), 0).a; vec2 lt = texelFetch(uMatTex, ivec2(3, vMat), 0).xy;
   if (cut > 0. && lt.x > -.5) { // mesh fabric: crisp holes close by, coverage as dither once the holes are smaller than two pixels
-    vec2 uv = vUv * lt.y, dx = dFdx(uv), dy = dFdy(uv); float a = textureGrad(uAlbedoArr, vec3(uv, lt.x), dx, dy).a, lod = .5 * log2(max(dot(dx, dx), dot(dy, dy)) * sq(float(textureSize(uAlbedoArr, 0).x)));
+    vec2 uv = vUv * lt.y, dx = dFdx(uv), dy = dFdy(uv); arrived(lt.x, dx, dy); float a = textureGrad(uAlbedoArr, vec3(uv, lt.x), dx, dy).a, lod = .5 * log2(max(dot(dx, dx), dot(dy, dy)) * sq(float(textureSize(uAlbedoArr, 0).x)));
     if (mix((a - cut) / max(fwidth(a), 1e-4) + .5, a, clamp(lod - 2., 0., 1.)) < blueNoise(gl_FragCoord.xy, 2)) discard; }
 #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; outColor = vec4(octEncode(normalize(mat3(viewMatrix) * n)), texelFetch(uMatTex, ivec2(0, vMat), 0).a,

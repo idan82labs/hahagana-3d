@@ -115,20 +115,17 @@ def acoustic_slats(L):
 def rug_wave(x, y, seed): return .0012 * fbm(x, y, seed, 2, .9)
 
 
-@asset("rug_rect", note="low loop rug with a woven border tape; 12 mm thick; scale freely")
+@asset("rug_rect", note="low loop rug, plain pile, edge bound with cream wool like the pile; 12 mm thick; scale freely")
 def rug_rect(L):
-    w, d, t = 2.40, 1.70, .012; b = .030
-    if L == 2: return [slab("tape", rrect(w, d, .012, 1), [(0, 0), (.004, .0070)], "fabric_b", angle=40), slab("rug", rrect(w - 2 * b, d - 2 * b, .002, 1), [(0, .006), (0, t)], "rug_beige", angle=40, bottom=False)]
-    objs = []; X, Y = w / 2 - b, d / 2 - b; F = [(-X, -.46, -Y, .18, .93), (-X, -.46, .18, Y, 1.03), (-.46, .60, -Y, Y, 1.), (.60, X, -Y, -.30, 1.03), (.60, X, -.30, Y, .88)]      # carved composition: five fields between grooves
-    if L == 1: F = [(-X, X, -Y, Y, 1.)]
-    for i, (x0, x1, y0, y1, k) in enumerate(F):
-        e = (.0035, .010) if L == 0 else (); xs, ys = stations(x0, x1, (.24, .8)[L], e), stations(y0, y1, (.24, .8)[L], e); A, B = np.meshgrid(xs, ys, indexing="ij"); q = np.minimum.reduce([A - x0, x1 - A, B - y0, y1 - B])
-        z = t - .0042 * (1 - bull(q, .010)) + rug_wave(A, B, "rug") * sstep(0, .2, q); objs.append(set_tint(grid(f"pile{i}", np.stack([A, B, z], 2), "rug_beige", uv=np.stack([A, B], 2)), (k, k * .995, k * .985)))
-    # border tape: rounded, folded around the edge, mitred corners
+    w, d, t = 2.40, 1.70, .012; b = .030; M = "rug_beige"
+    if L == 2: return [set_tint(slab("tape", rrect(w, d, .012, 1), [(0, 0), (.004, .0070)], M, angle=40), (.95, .945, .935)), slab("rug", rrect(w - 2 * b, d - 2 * b, .002, 1), [(0, .006), (0, t)], M, angle=40, bottom=False)]
+    objs = []; X, Y = w / 2 - b, d / 2 - b; e = (.0035, .010, .024) if L == 0 else (); xs, ys = stations(-X, X, (.24, .8)[L], e), stations(-Y, Y, (.24, .8)[L], e); A, B = np.meshgrid(xs, ys, indexing="ij"); q = np.minimum.reduce([A + X, X - A, B + Y, Y - B])
+    z = t - .0042 * (1 - bull(q, .010)) + rug_wave(A, B, "rug") * sstep(0, .2, q); objs.append(set_tint(grid("pile", np.stack([A, B, z], 2), M, uv=np.stack([A, B], 2)), (1., .995, .985)))
+    # binding: rounded, folded around the edge, mitred corners; the same wool in finer loops
     P = rrect(w - b, d - b, .0220, (4, 1)[L]); P = resample_keep(P, .22 if L == 0 else .8); q = b / 2; sec = np.array([(q, 0), (q, .0040), (q - .0030, .0088), (q - .0090, .0106), (-q + .0040, .0104), (-q - .0010, .0084), (-q - .0010, 0)]) if L == 0 else np.array([(q, 0), (q, .006), (q - .006, .0106), (-q, .009), (-q, 0)])
     # section x = outward
-    N = np.roll(P, -1, 0) - np.roll(P, 1, 0); N = norm(np.stack([N[:, 1], -N[:, 0]], 1)); G = np.array([[(*(P[i] + N[i] * s), z) for s, z in sec] for i in range(len(P))]); per = arclen(P, True); ls = arclen(sec); uv = np.stack([np.repeat(per[:, None], len(sec), 1), np.repeat(ls[None], len(per), 0)], -1)
-    objs.append(grid("tape", G, "fabric_b", close_u=True, uv=uv, angle=50)); return objs
+    N = np.roll(P, -1, 0) - np.roll(P, 1, 0); N = norm(np.stack([N[:, 1], -N[:, 0]], 1)); G = np.array([[(*(P[i] + N[i] * s), z) for s, z in sec] for i in range(len(P))]); per = arclen(P, True); ls = arclen(sec); uv = np.stack([np.repeat(per[:, None], len(sec), 1), np.repeat(ls[None], len(per), 0)], -1) * 1.6
+    objs.append(set_tint(grid("tape", G, M, close_u=True, uv=uv, angle=50), (.95, .945, .935))); return objs
 
 
 def resample_keep(P, step):

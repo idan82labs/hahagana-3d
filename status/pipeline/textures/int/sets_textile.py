@@ -52,11 +52,14 @@ def _loops(seed, tile, m, rad, yr, z, arc=(4.2, 7.0), k=15, ell=(.6, 1.0), wig=.
     rr = R[:, None] * (1 + wig * np.sin(a * 2 + r.uniform(0, 6.283, (m, 1))) + (t - .5) * r.uniform(-.5, .5, (m, 1))); X, Y = rr * np.cos(a), rr * np.sin(a) * e[:, None]; c, s = np.cos(th)[:, None], np.sin(th)[:, None]
     Z = r.uniform(*z, m)[:, None] / px + r.uniform(.15, .55, (m, 1)) * R[:, None] * np.sin(a + r.uniform(0, 6.283, (m, 1))) * .6; return np.stack([p[:, :1] + X * c - Y * s, p[:, 1:] + X * s + Y * c, Z], -1), np.broadcast_to((r.uniform(*yr, m) / px)[:, None], (m, k)).astype(np.float32)
 
-def boucle_cream(tile=.36):
-    """bouclé: curled wool loops over a woven ground"""
-    px = tile / W; r = rng("bc"); m = 15000; P, R = _loops("bc", tile, m, (.0014, .0036), (.00072, .00105), (0, .0021)); S = Strands(base=-.0022 / px).draw(P, R, flat=.95, pw=.5); ID = np.maximum(S.ID, 0); H = S.H * px
-    lo = smooth(-.0012, .0022, H); tone = r.normal(0, .035, m)[ID] + .04 * _along(S.S, ID, m, .002 / px, "bc", 16) + .05 * np.sin(6.2832 * (S.S * px / .0015 + S.V * .6)) + .055 * _fib("bcf", tile, .36, 1.0) - .22 * (1 - lo); H = H + 4e-5 * _fib("bcg", tile, .4, 1.1)
-    alb = hexlin("#e9e2d5") * np.exp(tone[..., None] * np.array([.85, 1, 1.25], np.float32)); pack("boucle_cream", alb, np.full((W, W), .96, np.float32), H, tile=tile, occ=_occ(H, px, .004, .7), rough_nom=.96, soft=0.8, mono=True)
+def boucle_cream(tile=.36, cells=112, more=1.35, k=.42, n=13):
+    """bouclé: knots of thick soft yarn in loose rows, curls that stick out of them, and narrow gaps where one looks down to the ground weave"""
+    px = tile / W; r = rng("bcl4"); a, b = np.meshgrid(np.arange(cells), np.arange(cells)); base = np.stack([a, b], -1).reshape(-1, 2).astype(np.float32); base[:, 0] += .5 * (base[:, 1] % 2); extra = r.random((int(more * cells * cells), 2)) * cells; C = (np.concatenate([base + r.normal(0, .27, base.shape), extra])) * tile / cells; m = len(C); curl = np.concatenate([np.zeros(len(base), bool), r.random(len(extra)) < .04])
+    u = np.linspace(0, 1, n)[None]; rad = np.where(curl, .00135, .00090) * np.exp(r.normal(0, .26, m)); arc = np.where(curl, r.uniform(4.2, 6.6, m), r.uniform(2.2, 4.6, m)); a0 = r.uniform(0, 6.2832, m); el = r.uniform(.7, 1.15, (m, 2)); th = a0[:, None] + arc[:, None] * (u - .5); dome = np.sin(np.pi * u)
+    x = C[:, :1] + rad[:, None] * el[:, :1] * np.cos(th); y = C[:, 1:] + rad[:, None] * el[:, 1:] * np.sin(th); z = np.where(curl, .0016, .0004)[:, None] + r.normal(0, .00052, (m, 1)) + (.0015 * dome - .0006); R = np.where(curl, .00062, .00112)[:, None] * np.exp(r.normal(0, .14, (m, 1))) * (.62 + .38 * dome)
+    S = Strands(base=-.0009 / px).draw((np.stack([x, y, z], -1) / px).astype(np.float32), (R / px).astype(np.float32), flat=.85, pw=.62); ID = np.maximum(S.ID, 0); H = S.H * px; fuzz = _fib("bcf", tile, .36, 1.0); fine = _fib("bcg", tile, .4, 1.1); ply = np.sin(6.2832 * (S.S * px / .0010 + S.V * .55)); H = H + 1.1e-4 * fine + 5e-5 * ply
+    occ = ao(blur(H, .6), px, .0042, 12, 12); crease = np.clip((blur(H, .00055 / px) - H) / .00022, 0, 1.2); occ = occ * (1 - .35 * crease)
+    tone = r.normal(0, .05, m)[ID] - .24 * crease + .06 * ply + .09 * fuzz - k * (1 - occ); alb = np.exp(tone[..., None] * np.array([.9, 1, 1.15], np.float32)); alb *= np.array([.7952, .7507, .6595]) / alb.mean((0, 1)); pack("boucle_cream", alb, np.full((W, W), .96, np.float32), H, tile=tile, occ=occ, rough_nom=.96, soft=0.8, mono=True)
 
 
 def velvet_taupe(tile=.6):
@@ -67,12 +70,15 @@ def velvet_taupe(tile=.6):
 
 
 def rug_beige(tile=1.0):
-    """hand tufted loop rug: thick three-ply wool in slightly wandering rows"""
-    px = tile / W; r = rng("rg"); nx, ny = 104, 84; gx, gy = W / nx, W / ny; I, J = np.meshgrid(np.arange(nx), np.arange(ny)); I, J = I.ravel(), J.ravel(); m = len(I); wx = noise("rgw", 2, 8, 1.4) * .0028 / px; bx, by = (I + .5) * gx, (J + .5 + .37 * (I % 3)) * gy; cx = bx + wx[np.mod(by, W).astype(int), np.mod(bx, W).astype(int)] + r.normal(0, .06, m) * gx; cy = by + r.normal(0, .12, m) * gy
-    t = np.linspace(-1, 1, 11); arch = np.sqrt(np.clip(1 - (t * .98) ** 2, 0, 1)); lean = r.normal(0, .10, (m, 1)) * gx; top = (.0062 + r.normal(0, .0007, m) + .0009 * noise("rgh", 4, 30, .9)[np.mod(cy, W).astype(int), np.mod(cx, W).astype(int)]) / px; L = gy * .68 * r.uniform(.9, 1.12, (m, 1)); PP, RR, II = [], [], []
-    for k in range(3): ph = 2.094 * k + r.uniform(0, 6.28, (m, 1)); a = ph + t * 2.6; o = .00135 / px; PP.append(np.stack([cx[:, None] + lean * t + o * np.cos(a), cy[:, None] + t * L, top[:, None] * arch - .003 / px + o * np.sin(a)], -1)); RR.append(np.full((m, 11), .0020 / px, np.float32)); II.append(np.arange(m) * 3 + k)
-    S = Strands(base=-.0035 / px).draw(np.concatenate(PP), np.concatenate(RR), ids=np.concatenate(II), flat=.9, pw=.5); ID = np.maximum(S.ID, 0); H = S.H * px + 6e-5 * _fib("rgf", tile, 1.1, 3); lo = smooth(-.002, .004, H)
-    lt = r.normal(0, .055, m) + .05 * noise("rgt", 6, 40, .8)[np.mod(cy, W).astype(int), np.mod(cx, W).astype(int)]; tone = lt[ID // 3] + r.normal(0, .03, 3 * m)[ID] - .3 * (1 - lo) - .08 * np.abs(S.V) ** 3 + .055 * _fib("rgg", tile, 1.0, 2.6); alb = np.exp(tone)[..., None] * hexlin("#d3c9b9"); pack("rug_beige", alb, np.full((W, W), .96, np.float32), H, tile=tile, occ=_occ(H, px, .009, .75), rough_nom=.96, soft=0.7, mono=True)
+    """tufted loop rug: single loops of soft wool 5 to 6 mm wide, in rows that one only just feels; cream with a few darker loops"""
+    px = tile / W; r = rng("rug", 2); nx, ny = 178, 164; m = nx * ny; w = lambda k, a: noise(k, 3, 18, 1.0) * a / px; at = lambda f, x, y: f[np.mod(y, W).astype(int), np.mod(x, W).astype(int)]
+    I, J = np.meshgrid(np.arange(nx), np.arange(ny)); I, J = I.ravel(), J.ravel(); bx, by = (I + .5) * W / nx, (J + .5 + .5 * (I % 2)) * W / ny; cx = bx + at(w("rgx", .0016), bx, by) + r.normal(0, .14, m) * W / nx; cy = by + at(w("rgy", .0016), bx, by) + r.normal(0, .17, m) * W / ny
+    t = np.linspace(-1, 1, 7); th = r.normal(1.5708, .55, m)[:, None]; L = r.uniform(.0030, .0040, (m, 1)) / px; top = (.0046 + r.normal(0, .0005, m) + .0004 * at(noise("rgh", 5, 40, .7), cx, cy))[:, None] / px; bow = r.normal(0, .0007, (m, 1)) / px * (1 - t * t)
+    P = np.stack([cx[:, None] + np.cos(th) * t * L - np.sin(th) * bow, cy[:, None] + np.sin(th) * t * L + np.cos(th) * bow, top * np.sqrt(1 - (t * .97) ** 2) - .0012 / px], -1); R = np.broadcast_to((r.uniform(.0022, .0027, m) / px)[:, None], (m, 7)) * (1 + .10 * np.cos(t * 5))
+    S = Strands(base=-.0004 / px).draw(P, R.astype(np.float32), flat=.8, pw=.5); ID = np.maximum(S.ID, 0); H = S.H * px + 1.1e-4 * _fib("rgf", tile, 1.0, 3.2); occ = ao(blur(H, .7), px, .0045, 10, 10); lo = smooth(.0004, .0036, blur(H, 1.0))
+    lt = r.normal(0, .045, m) - .15 * (r.random(m) < .07) + .025 * at(noise("rgt", 5, 40, .8), cx, cy); tone = lt[ID] - .46 * (1 - lo) - .20 * (1 - occ) - .05 * np.abs(S.V) ** 3 + .05 * _fib("rgg", tile, 1.0, 2.6) - .25 * (S.ID < 0)
+    alb = np.exp(tone)[..., None] * np.ones(3); alb = alb * (np.array([.5692, .5055, .425]) / alb.mean((0, 1))); o = 1 - (1 - occ) * .72
+    pack("rug_beige", alb, np.full((W, W), .96, np.float32), H, tile=tile, occ=o, rough_nom=.96, soft=0.7, mono=True)
 
 
 def leather(tile=.45):

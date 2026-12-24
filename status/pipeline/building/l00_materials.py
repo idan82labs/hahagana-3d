@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SETS = json.loads((ROOT / "pipeline/textures/int/sets.json").read_text())
 OWN = {"bld_brick_tile": dict(mean=(.811, .733, .596), rough=.279, tile=1.2), "bld_zellige": dict(mean=(.693,) * 3, rough=.229, tile=1.2), "bld_herringbone": dict(mean=(.557, .334, .150), rough=.468, tile=1.6971),
-       "bld_woodwool": dict(mean=(.783,) * 3, rough=.9, tile=1.2), "bld_oak_boards": dict(mean=(.688,) * 3, rough=.562, tile=1.2)}
+       "bld_woodwool": dict(mean=(0.661,) * 3, rough=0.953, tile=1.2), "bld_oak_boards": dict(mean=(.688,) * 3, rough=.562, tile=1.2)}
 lin = lambda h: [(c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4) for c in (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))]
 srgb = lambda c: "#" + "".join(f"{round(255 * (12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055)):02x}" for x in (min(1.0, max(0.0, v)) for v in c))
 M = {}
@@ -38,18 +38,18 @@ for n, c in dict(olive="#5d6942", clay="#b9785a", white="#e6dfd0", petrol="#2f55
 add("bld_herringbone", None, "bld_herringbone", .62, rt=.4, spec=.45, **cloud(.05))
 # concrete, stone joints, veneers
 add("bld_beam_concrete", "#68615a", "concrete_light", .66, rt=.5, tile=3.0, nrm=.5, spec=.45, flags=["stochastic"], grain=True, **cloud(.30, .20))
-add("bld_wall_concrete", "#aca69e", "concrete_light", .74, rt=.6, tile=3.0, nrm=.9, spec=.42, flags=["stochastic"], grain=True, **cloud(.35, .20)); add("bld_floor_polished", "#afa99f", "concrete_polished", .20, rt=.10, nrm=.35, flags=["stochastic"], wear=.12, **cloud(.16, 0)); add("bld_terrazzo", None, "terrazzo", .25, rt=.12, nrm=.35, flags=["stochastic"], wear=.15, **cloud(.06, 0))      # satin: a sharp clear coat breaks the mirror images of the lamps into islands
+add("bld_wall_concrete", "#aca69e", "concrete_light", .74, rt=.6, tile=3.0, nrm=.9, spec=.42, flags=["stochastic"], grain=True, **cloud(.35, .20)); add("bld_floor_polished", "#afa99f", "concrete_polished", .20, rt=.10, nrm=.35, flags=["stochastic"], wear=.12, detail=True, **cloud(.16, 0)); add("bld_terrazzo", None, "terrazzo", .25, rt=.12, nrm=.35, flags=["stochastic"], wear=.15, **cloud(.06, 0))      # satin: a sharp clear coat breaks the mirror images of the lamps into islands
 add("bld_floor_oak", MEANS["wood_oak_floor"], "wood_oak_floor", .33, rt=.25, nrm=.5, grain=True, wear=.2, **cloud(.05, 0)); add("bld_floor_walnut", MEANS["wood_walnut_floor"], "wood_walnut_floor", .33, rt=.25, nrm=.5, grain=True, wear=.2, **cloud(.05, 0))
 add("bld_woodwool", "#bdb0a2", "bld_woodwool" if (ROOT / "assets/tex/bld_woodwool/arh.ktx2").exists() else "ceiling_woodwool", .95, spec=.25, parallax=.010, units=[2, 1], **cloud(.05)); add("bld_joint_dark", "#2a241d", rough=.95, spec=.2, **cloud(0))
 add("bld_slat_walnut", "#856b57", "wood_walnut", .62, rt=.4, spec=.42, grain=True, **cloud(.05)); add("bld_slat_warm", "#8f7056", "wood_walnut", .62, rt=.4, spec=.42, grain=True, **cloud(.05)); add("bld_slat_oak", "#b1875a", "wood_oak", .62, rt=.4, spec=.42, grain=True, **cloud(.05))
 add("bld_oak_boards", "#aa8156", "bld_oak_boards", .62, rt=.4, spec=.42, grain=True, parallax=.010, units=[16, 1, 2], **cloud(.05)); add("bld_plank_oak", "#ba9160", "wood_oak", .62, rt=.4, spec=.42, grain=True, **cloud(.05)); add("bld_plank_smoked", "#4a3626", "wood_oak", .64, rt=.4, spec=.42, grain=True, **cloud(.05))
 add("bld_mirror_bronze", "#6d5039", rough=.02, metal=1, cr=.05); add("bld_brass_dark", "#a38a5f", "metal_brushed", .30, metal=1, aniso=.5)
-add("bld_portal", "#bfa68c", "metal_brushed", .32, rt=.5, metal=.85, aniso=.5); add("bld_duct_zinc", "#c6c2ba", "metal_galv", .20, rt=.3, tile=.5, nrm=.5, metal=.9, spec=.6, **cloud(.08, .04))
+add("bld_portal", "#beaa97", "metal_brushed", .32, rt=.5, metal=1.0, aniso=.5); add("bld_duct_zinc", "#c6c2ba", "metal_galv", .20, rt=.3, tile=.5, nrm=.5, metal=.9, spec=.6, **cloud(.08, .04))
 add("bld_stone_wall", "#d3c5b9", "stone_beige", .63, rt=.4, spec=.5, flags=["stochastic"], grain=True, **cloud(.18, .12)); add("bld_stone_floor", "#c3b7aa", "stone_beige_slabs", .24, rt=.15, nrm=.4, spec=.5, wear=.15, **cloud(.08, 0))
 add("bld_door_hall", "#8f8981", "microtex", .5, tile=.4, nrm=.5, spec=.45, detail=False, **cloud(0))
 add("bld_stone_dark", "#37312c", "stone_beige", .30, rt=.3, nrm=.6, spec=.5, flags=["stochastic"], grain=True, **cloud(.15, .10))
 # goods
-add("bld_glass_amber", "#7a3f10", rough=.08, spec=.6, coat=.8, cr=.03); add("bld_glass_green", "#1f3a20", rough=.08, spec=.6, coat=.8, cr=.03); add("bld_glass_clear", "#c3cdc8", rough=.06, spec=.6, coat=.8, cr=.03)
+add("bld_glass_amber", "#7a3f10", rough=.03, spec=1); add("bld_glass_green", "#1f3a20", rough=.03, spec=1); add("bld_glass_clear", "#c3cdc8", rough=.03, spec=1)
 add("bld_label", "#ffffff", rough=.7, spec=.4, **cloud(0)); add("bld_bread", "#ffffff", rough=.8, spec=.35, sheen=.1, **cloud(0)); add("bld_wicker", "#b98d55", "rope_beige", .85, spec=.35, **cloud(0))
 # light
 add("bld_led_shop", "#fff1d8", rough=.5, emit=led("#ffc574", 5.0, "retail")); add("bld_backlit_amber", "#e0a45c", rough=.6, spec=.4, emit=led("#ff8a2a", .05, "retail")); add("bld_backlit_white", "#ffffff", rough=.6, spec=.4, emit=led("#ffe9cc", .5, "retail"))

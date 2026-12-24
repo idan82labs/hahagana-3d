@@ -2,23 +2,38 @@
 // KTX2 -> BC7 / ASTC / ETC2 / BC1 (whatever the GPU has) -> compressedTexSubImage3D into an immutable GL array, without keeping CPU copies.
 // Colour and arh are ETC1S files: BC1 or ETC2 (4 bits per texel) hold them as well as BC7 would (measured: error 2.3 instead of 1.9 of 255 for oak, 4.6 and 4.6 for carpet), so all three maps can have
 // 1024 px on medium too: 2.8 MB per set. Only a GPU without either of them pays 4.2 MB and gets arh in 512 px on medium.
-// Missing sets keep layer -1 in the material table (flat colour); a set whose format differs is transcoded again to the format of the array.
+// Every set is there from the first picture on with 128 px (assets/tex_lo) and gets its full files afterwards, nearest first. Sets without any file keep layer -1 in the material table (flat colour);
+// a file whose format differs is transcoded again to the format of the array.
+// A release keeps the level of 1024 px in a file of its own, <map>.hi.ktx2; <map>.ktx2 then begins with 512 px (tools/release.mjs). Phones, whose arrays end there, do without the first one.
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { G } from './globals.js';
+import { lean } from '../core/quality.js';
 
 const KINDS = ['albedo', 'normal', 'arh'], UNI = { albedo: 'uAlbedoArr', normal: 'uNormalArr', arh: 'uArhArr' };
 
-export function createTextureArrays(ctx, sets, onReady) {
+/** share of a layer number that says "only the levels from 128 px down are there" (arrived() in uber_wear.glsl.js); time of the change to the full set in ms */
+const PART = .1875, FADE = 300;
+
+/**
+ * sets: names of all sets of the material table. Two stages: assets/tex_lo (pipeline/textures/small.py) holds the levels from 128 px down of all sets in three files, they are there before the first picture; the full files
+ * of assets/tex follow after it, or as soon as the line is quiet, those first that the picture lacks most.
+ *   onLayer(sets, layerOf)  the layer number of these sets has changed: a whole number, or a fraction above it while the full set is missing or just coming in
+ *   rank()                  Map set -> { need, seen }: small `need` first; seen = in view, its change is faded
+ */
+export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map() }) {
   const only = ctx.params?.get('texsets')?.split(','); if (only) sets = new Set([...sets].filter(s => only.includes(s))); // ?texsets=a,b: small arrays for tests on machines without much memory
   const { renderer, assets } = ctx, gl = renderer.getContext(), utils = new THREE.WebGLUtils(gl, renderer.extensions), aniso = renderer.extensions.get('EXT_texture_filter_anisotropic');
-  const order = [...sets].sort(), layer = new Map(order.map((s, i) => [s, i])), arrays = {}, state = new Map(), stats = { bytes: 0, sets: 0, missing: [], layers: order.length }; let forced = null, active = 0; const queue = [];
-  let lost = false; const wanted = new Set();
+  const order = [...sets].sort(), layer = new Map(order.map((s, i) => [s, i])), arrays = {}, state = new Map(), stats = { bytes: 0, sets: 0, small: 0, missing: [], layers: order.length }; let forced = null, active = 0; const queue = [];
+  const wanted = new Set(), small = new Set(), fades = new Map(), failed = []; let life = 0 /* goes up when the context was lost: what is under way then is thrown away */, open = false /* stage 2 */, hold = ctx.params?.get('tex') === 'small' /* ?tex=small: stay with stage 1, until full() */, took = 0, rounds = 0;
   for (const k of KINDS) { const t = new THREE.ExternalTexture(null); t.isDataArrayTexture = true; t.name = 'arr:' + k; arrays[k] = { tex: t, gl: null, format: 0, size: 0, levels: 0, block: 4 }; G[UNI[k]].value = t; }
 
+  const packs = typeof document !== 'undefined' && !!document.documentElement.dataset.packs; // a release; the working tree has whole files only
   const cfg = assets.ktx2.workerConfig || {}, bc1 = !!cfg.dxtSupported && !cfg.etc2Supported && !cfg.etc1Supported && renderer.extensions.has('WEBGL_compressed_texture_s3tc_srgb') && ctx.params?.get('bc1') !== '0'; // where the loader itself would take BC7
   const blockBytes = f => ([THREE.RGB_ETC2_Format, THREE.RGB_ETC1_Format, THREE.RGBA_S3TC_DXT1_Format, THREE.RGB_S3TC_DXT1_Format].includes(f) ? 8 : 16);
   const internal = (f, srgb) => (f === THREE.RGBAFormat ? (srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8) : utils.convert(f, srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace));
+  /** most texels a side that this tier spends on a map */
+  const limit = (k, format) => Math.min(ctx.quality.texSize || 1024, format === THREE.RGBAFormat || (k === 'arh' && blockBytes(format) > 8 && ctx.quality.name === 'medium') ? 512 : 4096);
   function allocate(a, k, format, size) {
     a.format = format; a.size = size; a.levels = Math.floor(Math.log2(size)) + 1; a.gl = gl.createTexture(); const T = gl.TEXTURE_2D_ARRAY, S = renderer.state;
     S.activeTexture(gl.TEXTURE0); S.bindTexture(T, a.gl); gl.texStorage3D(T, a.levels, internal(format, k === 'albedo'), size, size, Math.max(1, order.length));
@@ -29,32 +44,73 @@ export function createTextureArrays(ctx, sets, onReady) {
   /** loader restricted to one target format: BC1 where the common loader would take BC7, or the format of the array when a file does not match it */
   function forcedLoader(format) {
     if (!forced) forced = new Map(); if (forced.has(format)) return forced.get(format);
-    const l = (assets.packedLoader || (x => x))(new KTX2Loader()).setTranscoderPath(assets.ktx2.transcoderPath); l.setWorkerLimit?.(2); l.workerConfig = { astcSupported: format === THREE.RGBA_ASTC_4x4_Format, astcHDRSupported: false, etc1Supported: false, etc2Supported: format === THREE.RGB_ETC2_Format || format === THREE.RGBA_ETC2_EAC_Format, dxtSupported: format === THREE.RGBA_S3TC_DXT1_Format || format === THREE.RGBA_S3TC_DXT5_Format, bptcSupported: format === THREE.RGBA_BPTC_Format, pvrtcSupported: false };
+    const l = (assets.packedLoader || (x => x))(new KTX2Loader()).setTranscoderPath(assets.ktx2.transcoderPath); l.setWorkerLimit?.(lean ? 1 : 2); l.workerConfig = { astcSupported: format === THREE.RGBA_ASTC_4x4_Format, astcHDRSupported: false, etc1Supported: false, etc2Supported: format === THREE.RGB_ETC2_Format || format === THREE.RGBA_ETC2_EAC_Format, dxtSupported: format === THREE.RGBA_S3TC_DXT1_Format || format === THREE.RGBA_S3TC_DXT5_Format, bptcSupported: format === THREE.RGBA_BPTC_Format, pvrtcSupported: false };
     forced.set(format, l); return l;
   }
+  const fetchMap = async (k, path) => { // in the format of its array
+    const url = assets.url(path), a = arrays[k], t = await (bc1 && k !== 'normal' ? forcedLoader(THREE.RGBA_S3TC_DXT1_Format) : assets.ktx2).loadAsync(url); if (!a.gl || t.format === a.format) return t;
+    t.dispose(); const u = await forcedLoader(a.format).loadAsync(url); if (u.format !== a.format) throw new Error(`cannot be stored in the shared array (format ${u.format} instead of ${a.format})`); return u;
+  };
+  /** copies images first .. first + n - 1 of a file with `of` images a level into the layers from l on; levels above the size of the array are left out */
+  function upload(k, t, l, first = 0, n = 1, of = 1) {
+    const a = arrays[k], S = renderer.state, T = gl.TEXTURE_2D_ARRAY, f = internal(a.format, k === 'albedo'); S.activeTexture(gl.TEXTURE0); S.bindTexture(T, a.gl);
+    S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    for (const m of t.mipmaps) { const i = Math.round(Math.log2(a.size / m.width)), b = m.data.length / of, d = of > 1 ? m.data.subarray(first * b, (first + n) * b) : m.data; if (i < 0 || i >= a.levels) continue;
+      if (a.format === THREE.RGBAFormat) gl.texSubImage3D(T, i, 0, 0, l, m.width, m.width, n, gl.RGBA, gl.UNSIGNED_BYTE, d); else gl.compressedTexSubImage3D(T, i, 0, 0, l, m.width, m.width, n, f, d); }
+  }
+
+  // ---------------------------------------------------------------- stage 1: all sets in three files
+  async function loadSmall() {
+    const mine = life, info = await assets.jsonOpt('assets/tex_lo/sets.json'), all = info?.sets || [], list = order.filter(s => all.includes(s)); if (!list.length) return;
+    const files = await Promise.all(KINDS.map(k => fetchMap(k, `assets/tex_lo/${k}.ktx2`))); if (mine !== life) return;
+    KINDS.forEach((k, q) => { const a = arrays[k], t = files[q]; if (!a.gl) allocate(a, k, t.format, Math.min(1024, limit(k, t.format))); if (t.format !== a.format) throw new Error(`${k}: format ${t.format} instead of ${a.format}`); });
+    for (let i = 0; i < list.length;) { // neighbours go together
+      const l = layer.get(list[i]), at = all.indexOf(list[i]); let n = 1; while (i + n < list.length && layer.get(list[i + n]) === l + n && all[at + n] === list[i + n]) n++;
+      if (list.slice(i, i + n).some(s => state.get(s) === 'ready')) n = 1; if (state.get(list[i]) !== 'ready') KINDS.forEach((k, q) => upload(k, files[q], l, at, n, all.length)); i += n; }
+    for (const t of files) { t.mipmaps.length = 0; t.dispose(); } const fresh = list.filter(s => state.get(s) !== 'ready'); for (const s of fresh) small.add(s); stats.small = small.size; onLayer(fresh, at); ctx.pipeline?.history?.soften?.();
+  }
+
+  // ---------------------------------------------------------------- stage 2: the full files, one set after the other
   async function loadOne(set, k) {
-    const url = assets.url(`assets/tex/${set}/${k}.ktx2`), a = arrays[k]; let t = await (bc1 && k !== 'normal' ? forcedLoader(THREE.RGBA_S3TC_DXT1_Format) : assets.ktx2).loadAsync(url); if (lost) return false;
-    const max = Math.min(ctx.quality.texSize || 1024, t.format === THREE.RGBAFormat || (k === 'arh' && blockBytes(t.format) > 8 && ctx.quality.name === 'medium') ? 512 : 4096);
-    if (!a.gl) { const m = t.mipmaps.find(m => m.width <= max) || t.mipmaps[t.mipmaps.length - 1]; allocate(a, k, t.format, m.width); }
-    if (t.format !== a.format) { t.dispose(); t = await forcedLoader(a.format).loadAsync(url); if (t.format !== a.format) { console.warn(`textures: ${set}/${k} cannot be stored in the shared array (format ${t.format} instead of ${a.format})`); return false; } }
-    const first = t.mipmaps.findIndex(m => m.width === a.size); if (first < 0 || t.mipmaps[0].width !== t.mipmaps[0].height) { console.warn(`textures: ${set}/${k} is ${t.mipmaps[0].width}x${t.mipmaps[0].height}, expected square >= ${a.size}`); return false; }
-    const S = renderer.state, T = gl.TEXTURE_2D_ARRAY, l = layer.get(set), f = internal(a.format, k === 'albedo'); S.activeTexture(gl.TEXTURE0); S.bindTexture(T, a.gl);
-    renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    for (let i = 0; i < a.levels; i++) {
-      const m = t.mipmaps[Math.min(first + i, t.mipmaps.length - 1)], s = Math.max(1, a.size >> i); if (m.width !== s) break; // incomplete chain: the last levels stay black, never reached in practice
-      if (a.format === THREE.RGBAFormat) gl.texSubImage3D(T, i, 0, 0, l, s, s, 1, gl.RGBA, gl.UNSIGNED_BYTE, m.data); else gl.compressedTexSubImage3D(T, i, 0, 0, l, s, s, 1, f, m.data);
-    }
-    t.mipmaps.length = 0; t.dispose(); return true;
+    const mine = life, a = arrays[k], path = `assets/tex/${set}/${k}`, [t, hi] = await Promise.all([fetchMap(k, path + '.ktx2'), packs && (a.gl ? a.size : ctx.quality.texSize || 1024) > 512 ? fetchMap(k, path + '.hi.ktx2').catch(e => { if (e?.status === 404) return null; throw e; }) : null]), M = t.mipmaps; if (mine !== life) return false;
+    if (hi) { M.unshift(...hi.mipmaps.filter(m => m.width > M[0].width)); hi.dispose(); }
+    if (!a.gl) { const max = limit(k, t.format); allocate(a, k, t.format, (M.find(m => m.width <= max) || M[M.length - 1]).width); }
+    if (t.format !== a.format || M[0].width !== M[0].height || !M.some(m => m.width === a.size)) throw new Error(`is ${M[0].width} x ${M[0].height}, expected a square of at least ${a.size}`);
+    upload(k, t, layer.get(set)); M.length = 0; t.dispose(); return true;
   }
-  async function load(set) { // all three maps, or none: a half-textured surface looks worse than a flat one (arh alone may be absent)
-    const r = await Promise.all(KINDS.map(k => loadOne(set, k).catch(e => { if (!/404|not found/i.test(String(e?.message || e?.response?.status || e))) console.warn(`textures: ${set}/${k}`, e?.message || e); return false; })));
-    if (r[0] && r[1] && r[2]) { state.set(set, 'ready'); stats.sets++; onReady(set, layer.get(set)); ctx.pipeline?.history?.soften?.(); } else { state.set(set, 'missing'); stats.missing.push(set); }
+  async function load(set) { // the new set counts when all three maps are in: a half-textured surface looks worse than a flat or a soft one
+    const mine = life; let why = null; const r = await Promise.all(KINDS.map(k => loadOne(set, k).catch(e => { why ??= `${k}: ${e?.message || e}`; return false; }))); if (mine !== life) return;
+    if (r.every(Boolean)) { const soft = small.has(set) && !ctx.deterministic && rank().get(set)?.seen; state.set(set, 'ready'); stats.sets++; if (soft) fades.set(set, [performance.now(), 1]); onLayer([set], at); if (soft || !small.has(set)) ctx.pipeline?.history?.soften?.(); }
+    else { state.set(set, small.has(set) ? 'failed' : 'missing'); (small.has(set) ? failed : stats.missing).push(set); if (!small.has(set) && !/404|not found/i.test(why || '')) console.warn(`textures: ${set}/${why}`); }
   }
-  function pump() { while (active < 4 && queue.length) { const s = queue.shift(); active++; assets.track('texset:' + s, () => load(s)).catch(e => console.warn('textures', s, e)).finally(() => { active--; pump(); }); } }
+  /** the queued set that the picture lacks most; without that knowledge the first one */
+  function next() {
+    if (queue.length < 2) return queue.shift(); const R = rank(); let best = 0, need = Infinity; queue.forEach((s, i) => { const n = R.get(s)?.need ?? 1e6; if (n < need) { need = n; best = i; } }); return queue.splice(best, 1)[0];
+  }
+  let whole = null; assets.track('texsets', () => new Promise(f => { whole = f; })); // "still loading" for everybody who asks assets.pending, also between two sets
+  function pump() {
+    if (!open) return; while (queue.length && active < (took > 1500 ? 2 : 4)) { // on a slow line the first sets are complete sooner when fewer share it
+      const s = next(), t = performance.now(); active++; state.set(s, 'loading'); assets.track(`texset:${s}#${life}.${rounds}`, () => load(s)).catch(e => console.warn('textures', s, e)).finally(() => { active--; took = took ? took * .6 + (performance.now() - t) * .4 : performance.now() - t; pump(); }); }
+    if (active || queue.length) return; whole?.(); whole = null;
+    if (failed.length && rounds < 3) { const again = failed.splice(0); setTimeout(() => { rounds++; for (const s of again) if (state.get(s) === 'failed') { state.set(s, 'queued'); queue.push(s); } pump(); }, 4000 * 4 ** rounds); }
+    else if (failed.length) { console.warn(`textures: ${failed.length} sets stay at 128 px, their files cannot be read: ${failed.join(' ')}`); failed.length = 0; }
+  }
   /** ask for a set (idempotent); front = visible now */
   function request(set, front = false) { if (!layer.has(set)) return; wanted.add(set); if (state.has(set)) { if (front && state.get(set) === 'queued') { const i = queue.indexOf(set); if (i > 0) { queue.splice(i, 1); queue.unshift(set); } } return; } state.set(set, 'queued'); front ? queue.unshift(set) : queue.push(set); pump(); }
-  ctx.canvas?.addEventListener('webglcontextrestored', () => { stats.bytes = 0; stats.sets = 0; for (const k of KINDS) arrays[k].gl = null; state.clear(); queue.length = 0; for (const s of wanted) request(s); });
-  return { request, layer, arrays, stats, isReady: s => state.get(s) === 'ready', ready: () => [...state].filter(([, v]) => v === 'ready').map(([k]) => k) };
+  /** layer number for the shader, -1: nothing there yet */
+  const at = s => (state.get(s) === 'ready' ? layer.get(s) + PART * (fades.get(s)?.[1] ?? 0) : small.has(s) ? layer.get(s) + PART : -1);
+  /** once per frame */
+  function step() { if (!fades.size) return; const now = performance.now(), list = [...fades.keys()]; for (const [s, f] of fades) if ((f[1] = 1 - (now - f[0]) / FADE) <= 0) { fades.delete(s); ctx.pipeline?.history?.soften?.(); } onLayer(list, at); }
+
+  const go = () => { if (hold) { whole?.(); whole = null; } else if (!open) { open = true; pump(); } };
+  function begin() { // the full files wait for the first picture, or (fast line, shaders still compiling) until the models have asked for their sets and nothing else has been loading for a second; pictures with a fixed number of frames need them anyway
+    let quiet = 0;
+    return assets.track('tex_lo#' + life, loadSmall).catch(e => console.warn('textures: assets/tex_lo cannot be used:', e?.message || e)).then(() => {
+      if (!small.size || hold || ctx.deterministic || !ctx.events) return go(); ctx.events.addEventListener('ready', go, { once: true }); const t0 = performance.now(), look = () => { if (open || hold) return; quiet = queue.length < 8 || assets.waiting?.some(k => k !== 'texsets') ? 0 : quiet + 1; if (quiet > 9 || performance.now() - t0 > 60000) go(); else setTimeout(look, 100); }; look(); });
+  }
+  const first = begin();
+  ctx.canvas?.addEventListener('webglcontextrestored', () => { life++; stats.bytes = stats.sets = 0; for (const k of KINDS) arrays[k].gl = null; state.clear(); small.clear(); fades.clear(); queue.length = failed.length = 0; onLayer(order, () => -1); begin().then(() => { for (const s of wanted) request(s); }); });
+  return { request, layer, arrays, stats, step, at, /** ends ?tex=small */ full: () => { hold = false; go(); }, /** the small versions are in (or there are none) */ first, /** all levels of the set are there */ isReady: s => state.get(s) === 'ready', ready: () => [...state].filter(([, v]) => v === 'ready').map(([k]) => k) };
 }
 
 /** RGBA8 tileable noise (N x N, resampled to W x H): r broad fbm, g finer fbm, b puddle field (warped fbm, flat-topped), a cell noise */
@@ -104,4 +160,4 @@ export function waveNoise(W, H) {
   return new Uint8Array(out.buffer);
 }
 /** the same noise as a plain 2D texture (uMacroTex), for shaders outside the family, e.g. glass */
-export function macroTexture(N = 256) { const t = new THREE.DataTexture(macroNoise(N, N, N), N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
+export function macroTexture(N = 256, px = macroNoise(N, N, N)) { const t = new THREE.DataTexture(px, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }

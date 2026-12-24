@@ -90,24 +90,128 @@ pub fn double(v: &[f32], small: &[u32], id: &[u32], n: usize) -> Vec<f32> {
         if w > 0.0 { s / w } else { 0.0 }
     })
 }
-/// Cuts down single texels that are far brighter than everything around them, but only in one of the halves: a ray that found something small and bright by chance.
-/// `groups`: channels that belong together (one colour) and are cut by the same factor
-pub fn calm(m: &mut Halves, id: &[u32], groups: &[std::ops::Range<usize>]) {
-    const LIMIT: f32 = 4.0;
+/// Chart numbers at half the resolution. Every halving must keep the charts apart.
+fn halve(id: &[u32], n: usize) -> Vec<u32> {
+    let half = n / 2;
+    par::map(half * half, |i| { let j = i / half * 2 * n + i % half * 2; [j, j + 1, j + n, j + n + 1].into_iter().map(|j| id[j]).find(|c| *c != 0).unwrap_or(0) })
+}
+/// What `sparse` took out of a map, in blocks of texels
+pub struct Rest {
+    groups: Vec<std::ops::Range<usize>>,
+    /// per channel: light to give back for every unit of the weight that a texel has
+    share: Vec<Vec<f32>>,
+    /// per group: part of the weight that does not depend on the texel
+    floor: Vec<Vec<f32>>,
+}
+/// Takes single hot samples out: far brighter than their surroundings and only in one of the halves, a ray that found something small and bright by chance (a lamp
+/// mirrored in a door handle). They are up to 7 % of the texels and carry up to 8 % of the lamplight; the noise filter would make pale spots of them. `Rest::back`
+/// spreads their light over a metre or two, in proportion to the light that is there. `groups`: channels of one colour. Blocks of `2^k` texels
+pub fn sparse(m: &mut Halves, id: &[u32], groups: &[std::ops::Range<usize>], k: u32) -> Rest {
+    const REACH: usize = 4;
     let n = m.size;
+    let (mut ids, mut size) = (id.to_vec(), n);
+    for _ in 0..k {
+        (ids, size) = (halve(&ids, size), size / 2);
+    }
+    let mut out = Rest { groups: groups.to_vec(), share: vec![vec![]; m.a.len()], floor: vec![] };
     for g in groups {
         let sum = |h: &[Vec<f32>]| -> Vec<f32> { par::map(n * n, |i| g.clone().map(|c| h[c][i]).sum()) };
         let (a, b) = (sum(&m.a), sum(&m.b));
-        // mean of both halves over 5 x 5 texels without the one in the middle
-        let own: Vec<(f32, f32)> = (0..n * n).map(|i| if id[i] == 0 { (0.0, 0.0) } else { (0.5 * (a[i] + b[i]), 1.0) }).collect();
-        let around = window(&own, id, n, 2);
-        let keep = |own: f32, other: f32, i: usize| { let (s, k) = (around[i].0 - 0.5 * (a[i] + b[i]), around[i].1 - 1.0); let top = (LIMIT * s / k.max(1.0)).max(2.0 * other).max(0.0); if k >= 3.0 && own > top { top / own } else { 1.0 } }; // single values may be a little below 0
-        let f: Vec<(f32, f32)> = par::map(n * n, |i| if id[i] == 0 { (1.0, 1.0) } else { (keep(a[i], b[i], i), keep(b[i], a[i], i)) });
+        let keep: Vec<(f32, f32)> = par::map(n * n, |i| {
+            if id[i] == 0 {
+                return (1.0, 1.0);
+            }
+            let (x, y) = (i % n, i / n);
+            let area = |r: usize| (y.saturating_sub(r)..=(y + r).min(n - 1)).flat_map(move |y| (x.saturating_sub(r)..=(x + r).min(n - 1)).map(move |x| y * n + x)).filter(|&j| id[j] == id[i]);
+            let (lo, hi) = (a[i].min(b[i]), a[i].max(b[i]));
+            // most texels are no brighter than those beside them
+            if x > 0 && y > 0 && x + 1 < n && y + 1 < n {
+                let mut s = [i - 1, i + 1, i - n, i + n].map(|j| if id[j] == id[i] { a[j].min(b[j]) } else { f32::MIN });
+                s.sort_unstable_by(f32::total_cmp);
+                if hi <= 1.5 * s[1] {
+                    return (1.0, 1.0);
+                }
+            }
+            // medians of 5 x 5 texels: of each half, and of their difference
+            let (mut v, mut q) = ([[0f32; 25]; 3], 0);
+            for j in area(2) {
+                (v[0][q], v[1][q], v[2][q]) = (a[j], b[j], (a[j] - b[j]).abs());
+                q += 1;
+            }
+            let [p, r, d] = v.map(|mut v| *v[..q].select_nth_unstable_by(q / 2, f32::total_cmp).1);
+            let (mid, noise) = (0.5 * (p + r).max(0.0), d / 0.954);
+            let top = 1.5 * mid + 4.0 * noise;
+            // light that is really there shows in both halves, and in a texel beside this one too
+            let real = if lo > top { area(1).any(|j| j != i && a[j].min(b[j]) > top) } else { hi <= 1.25 * lo + 4.0 * noise };
+            if q < 6 || hi <= top || real {
+                return (1.0, 1.0);
+            }
+            let f = |v: f32| if v > top { mid / v } else { 1.0 };
+            (f(a[i]), f(b[i]))
+        });
+        // per block: what is taken from every channel, what stays, number of texels
+        let block = |v: &(dyn Fn(usize) -> f32 + Sync)| -> Vec<f32> { par::map(size * size, |q| { let j = (q / size * n + q % size) << k; (0..1usize << (2 * k)).map(|t| j + (t >> k) * n + (t & ((1 << k) - 1))).filter(|&i| id[i] != 0).map(v).sum() }) };
+        let wide = |v: Vec<f32>, w: Vec<f32>| -> Vec<(f32, f32)> { let v: Vec<(f32, f32)> = v.into_iter().zip(w).collect(); window(&window(&v, &ids, size, REACH), &ids, size, REACH) };
+        let left = |i: usize| 0.5 * (a[i] * keep[i].0 + b[i] * keep[i].1);
+        let around = wide(block(&|i| left(i).max(0.0)), block(&|_| 1.0));
+        let all = wide(block(&|i| 0.5 * (a[i] + b[i]).max(0.0)), block(&|_| 1.0));
+        let floor: Vec<f32> = all.iter().map(|s| if s.1 > 0.0 { 0.05 * s.0 / s.1 } else { 0.0 }).collect();
         for c in g.clone() {
-            m.a[c].iter_mut().zip(&f).for_each(|(v, f)| *v *= f.0);
-            m.b[c].iter_mut().zip(&f).for_each(|(v, f)| *v *= f.1);
+            let gone = wide(block(&|i| 0.5 * (m.a[c][i] * (1.0 - keep[i].0) + m.b[c][i] * (1.0 - keep[i].1))), vec![0.0; size * size]);
+            out.share[c] = (0..size * size).map(|q| { let w = around[q].0 + around[q].1 * floor[q]; if w > 0.0 { (gone[q].0 / w).max(0.0) } else { 0.0 } }).collect();
+        }
+        out.floor.push(floor);
+        for c in g.clone() {
+            m.a[c].iter_mut().zip(&keep).for_each(|(v, f)| *v *= f.0);
+            m.b[c].iter_mut().zip(&keep).for_each(|(v, f)| *v *= f.1);
         }
     }
+    out
+}
+impl Rest {
+    /// Adds the light to the filtered map
+    pub fn back(&self, px: &mut [Vec<f32>], id: &[u32], n: usize) {
+        let mut ids = vec![id.to_vec()];
+        while (n >> (ids.len() - 1)).pow(2) > self.floor[0].len() {
+            ids.push(halve(&ids[ids.len() - 1], n >> (ids.len() - 1)));
+        }
+        let up = |v: &Vec<f32>| (1..ids.len()).rev().fold(v.clone(), |v, l| double(&v, &ids[l], &ids[l - 1], n >> (l - 1)));
+        for (g, floor) in self.groups.iter().zip(&self.floor) {
+            let floor = up(floor);
+            let weight: Vec<f32> = par::map(n * n, |i| if id[i] == 0 { 0.0 } else { g.clone().map(|c| px[c][i]).sum::<f32>().max(0.0) + floor[i] });
+            for c in g.clone() {
+                px[c].iter_mut().zip(up(&self.share[c])).zip(&weight).for_each(|((p, s), w)| *p += s * w);
+            }
+        }
+    }
+}
+/// For raw samples from before the lamps were cleared of faces inside their housing: patches of up to six texels that are more than three times as bright as
+/// everything around them, in both halves. Returns the number of texels
+pub fn spots(m: &mut Halves, id: &[u32], g: std::ops::Range<usize>) -> usize {
+    const R: isize = 6;
+    let n = m.size as isize;
+    let v: Vec<f32> = par::map(id.len(), |i| g.clone().map(|c| 0.5 * (m.a[c][i] + m.b[c][i])).sum());
+    let mean = v.iter().zip(id).filter(|(_, i)| **i != 0).map(|(v, _)| *v as f64).sum::<f64>() / id.iter().filter(|i| **i != 0).count().max(1) as f64;
+    let keep: Vec<f32> = par::map(id.len(), |i| {
+        if id[i] == 0 || v[i] < 0.5 * mean as f32 {
+            return 1.0;
+        }
+        let (x, y) = (i as isize % n, i as isize / n);
+        let around = [(1, 0), (0, 1), (1, 1), (1, -1)].iter().map(|&(dx, dy)| {
+            let (mut l, mut k) = ([0f32; 2 * R as usize + 1], 0);
+            for j in (-R..=R).map(|t| (x + t * dx, y + t * dy)).filter(|q| q.0 >= 0 && q.1 >= 0 && q.0 < n && q.1 < n).map(|q| (q.1 * n + q.0) as usize).filter(|&j| id[j] == id[i]) {
+                l[k] = v[j];
+                k += 1;
+            }
+            *l[..k].select_nth_unstable_by((k - 1) / 2, f32::total_cmp).1
+        }).fold(0.0, f32::max);
+        if v[i] > 3.0 * around { around / v[i] } else { 1.0 }
+    });
+    for c in g {
+        m.a[c].iter_mut().zip(&keep).for_each(|(v, f)| *v *= f);
+        m.b[c].iter_mut().zip(&keep).for_each(|(v, f)| *v *= f);
+    }
+    keep.iter().filter(|f| **f < 1.0).count()
 }
 /// Sums over (2 r + 1)² texels of the same chart
 fn window(v: &[(f32, f32)], id: &[u32], n: usize, r: usize) -> Vec<(f32, f32)> {
@@ -464,12 +568,37 @@ mod tests {
     /// texels without light among neighbours a little below zero, as the estimate of the lamps gives them: nothing may become infinite, a bright dot goes away
     #[test]
     fn single_dots_are_cut_and_zeros_stay() {
-        let n = 16;
+        let n = 32;
+        let id = vec![1; n * n];
         let mut a = vec![-1e-4f32; n * n];
         (a[5 * n + 5], a[9 * n + 9], a[12 * n + 3]) = (0.0, 50.0, -3e-5);
         let mut m = Halves { size: n, a: vec![a.clone(), a], b: vec![vec![-1e-4; n * n], vec![0.0; n * n]] };
-        calm(&mut m, &vec![1; n * n], &[0..2, 1..2]);
+        let rest = sparse(&mut m, &id, &[0..1, 1..2], 1);
         assert!(m.a.iter().chain(&m.b).flatten().all(|v| v.is_finite() && v.abs() < 1e-3), "{:?}", m.a[0].iter().fold(0f32, |a, b| a.max(b.abs())));
+        let mut px = m.a.clone();
+        rest.back(&mut px, &id, n);
+        let sum = px[1].iter().sum::<f32>();
+        assert!(px.iter().flatten().all(|v| v.is_finite() && *v < 1.0) && (15.0..35.0).contains(&sum), "{sum}"); // spread, and not lost
+    }
+    /// every thirtieth texel of a half holds a hot sample: no spots, and their light comes back where there is light
+    #[test]
+    fn hot_samples_leave_no_spots() {
+        let n = 256;
+        let id: Vec<u32> = (0..n * n).map(|i| match i % n { 0..=119 => 1, 120..=127 => 0, _ => 2 }).collect();
+        let truth = |i: usize| -> f32 { if (60..80).contains(&(i % n)) { 0.1 } else { 1.0 + 0.3 * ((i / n) as f32 * 0.03).sin() } };
+        let mut r = Rng::new(5);
+        let mut noisy = || vec![(0..n * n).map(|i| if id[i] == 0 { 777.0 } else { truth(i) * (1.0 + 0.03 * (r.f() + r.f() - 1.0) + if r.f() < 0.033 { 2.0 + 4.0 * r.f() } else { 0.0 }) }).collect::<Vec<f32>>(); 1];
+        let mut m = Halves { size: n, a: noisy(), b: noisy() };
+        let rest = sparse(&mut m, &id, &[0..1], 2);
+        let mut px = clean(m, &id, &vec![Vec3::Y; n * n], &[4, 5, 7], &Filter::default());
+        rest.back(&mut px, &id, n);
+        let look = |x: std::ops::Range<usize>| {
+            let e: Vec<f32> = (0..n * n).filter(|&i| id[i] != 0 && x.contains(&(i % n))).map(|i| px[0][i] / truth(i)).collect();
+            let mean = e.iter().sum::<f32>() / e.len() as f32;
+            (mean, (e.iter().map(|v| sq(v / mean - 1.0)).sum::<f32>() / e.len() as f32).sqrt())
+        };
+        let (light, dark) = (look(100..n), look(66..74));
+        assert!((light.0 / 1.132 - 1.0).abs() < 0.03 && light.1 < 0.03 && (dark.0 / 1.18 - 1.0).abs() < 0.12, "{light:?} {dark:?}");
     }
     /// a wall with a soft gradient and a narrow shadow: several resolutions leave less noise and keep the shadow
     #[test]
@@ -482,8 +611,9 @@ mod tests {
         let mut m = Halves { size: n, a: noisy(), b: noisy() };
         let up = vec![Vec3::Y; n * n];
         let old = denoise(&m, &id, &up, &Filter::default());
-        calm(&mut m, &id, &[0..1]);
-        let new = clean(m, &id, &up, &[4, 5, 7], &Filter::default());
+        let rest = sparse(&mut m, &id, &[0..1], 2);
+        let mut new = clean(m, &id, &up, &[4, 5, 7], &Filter::default());
+        rest.back(&mut new, &id, n);
         // the light over a field of 8 x 8 texels, away from the shadow: what one sees as clouds
         let clouds = |p: &[f32]| { let e: Vec<f32> = (0..32 * 32).filter(|q| !(6..=9).contains(&(q % 32)) && q % 32 != 14).map(|q| { let (mut a, mut b) = (0.0, 0.0); (0..64).for_each(|j| { let i = (q / 32 * 8 + j / 8) * n + q % 32 * 8 + j % 8; (a, b) = (a + p[i], b + truth(i)); }); sq(a / b - 1.0) }).collect(); (e.iter().sum::<f32>() / e.len() as f32).sqrt() };
         assert!(clouds(&new[0]) < 0.8 * clouds(&old[0]), "{} -> {}", clouds(&old[0]), clouds(&new[0]));
@@ -495,9 +625,13 @@ mod tests {
         let n = 32;
         let id = vec![1u32; n * n];
         let mut m = Halves { size: n, a: vec![vec![1.0; n * n]], b: vec![vec![1.0; n * n]] };
-        (m.a[0][500], m.a[0][300], m.b[0][300]) = (40.0, 9.0, 9.0); // one half only; a real small light in both
-        calm(&mut m, &id, &[0..1]);
-        assert!(m.a[0][500] < 4.1 && m.a[0][300] == 9.0 && m.a[0][10] == 1.0);
+        for (i, v) in [(300, 9.0), (301, 8.0)] {
+            (m.a[0][i], m.b[0][i]) = (v, v); // a real small light shows in both halves
+        }
+        m.a[0][500] = 40.0;
+        sparse(&mut m, &id, &[0..1], 1);
+        assert!((m.a[0][500] - 1.0).abs() < 1e-5 && m.a[0][300] == 9.0 && m.a[0][10] == 1.0);
+        assert!(spots(&mut m, &id, 0..1) == 2 && (m.a[0][300] - 1.0).abs() < 1e-5 && (m.b[0][301] - 1.0).abs() < 1e-5);
     }
     #[test]
     fn filling_stays_inside_the_chart() {

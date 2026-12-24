@@ -43,6 +43,17 @@ def turnstile():
 
 
 # ------------------------------------------------------------------ revolving door
+def pile(length, depth, t, key, n):
+    """brush seal: fibres from the holder at x = 0 to a slightly ragged tip at x = depth, running along z from 0 to length"""
+    r = rng(key); j = r.uniform(-.0009, .0009, n + 1); z = np.linspace(0, length, n + 1); a = np.zeros(n + 1); P = np.stack([np.stack([a, a - t / 2, z], 1), np.stack([depth + j, a, z], 1), np.stack([a, a + t / 2, z], 1)], 1)
+    g = grid(P, "rubber_black", sa=40, flip=True); g.C = np.repeat(1 - .45 * r.uniform(0, 1, n + 1), 3)[:, None] * np.ones(3); return g
+
+
+def screw(r=.0042):
+    """countersunk screw with a socket, head up along z"""
+    return [lathe([(r, 0), (r * .92, .0004), (r * .52, .0010), (r * .44, .0001)], 10, "gold_brushed", sa=30), lathe([(r * .44, .0001), (0, .0001)], 10, "metal_black")]
+
+
 def revolving():
     R, Rg, zc, H = 1.40, 1.352, 2.24, 2.60; M = "bronze_dark"
     def b(L):
@@ -60,10 +71,11 @@ def revolving():
         # drum walls: 120 degrees of curved glass on either side, three posts, bottom rail
         for sx in (0, 180):
             aa = lambda a, r, z=0: np.array([r * math.cos(math.radians(a + sx)), r * math.sin(math.radians(a + sx)), z])
-            n = (20, 10, 3)[L]; path = np.array([aa(a, Rg) for a in np.linspace(-59, 59, n + 1)]); s = [(-.024, 0), (.024, 0), (.024, .098), (-.024, .098)]; o.append(sweep(path + (0, 0, .006), fillet(s, [0, 0, .003, .003], 1, True) if L == 0 else s, M, sa=30)) if L < 2 else o.append(sweep(path + (0, 0, .006), [(.024, 0), (.024, .098)], M, sec_closed=False))
-            for a, w, d in ((-59, .050, .078), (0, .026, .050), (59, .050, .078)):
+            n = (20, 10, 3)[L]; path = np.array([aa(a, Rg) for a in np.linspace(-59, 59, n + 1)]); s = [(-.012, 0), (.036, 0), (.036, .098), (-.012, .098)]; o.append(sweep(path + (0, 0, .006), fillet(s, [0, 0, .003, .003], 1, True) if L == 0 else s, M, sa=30)) if L < 2 else o.append(sweep(path + (0, 0, .006), [(.036, 0), (.036, .098)], M, sec_closed=False))
+            for a, w, d in ((-59, .050, .057), (0, .026, .040), (59, .050, .057)):
                 if L == 2 and a == 0: continue
-                p = cbox((0, 0, .006), (d, w, zc - .006), M, .004 if L == 0 else 0, faces="xXyY" if L else "xXyYzZ"); o.append(p.rz(a + sx).move(*aa(a, Rg)))
+                p = cbox((d / 2 - .012, 0, .006), (d, w, zc - .006), M, .004 if L == 0 else 0, faces="xXyY" if L else "xXyYzZ"); o.append(p.rz(a + sx).move(*aa(a, Rg)))
+                if L == 0 and a: y = math.copysign(w / 2 - .009, a); o += [q.rz(a + sx).move(*aa(a, Rg)) for q in (cbox((-.0145, y, .008), (.005, .010, zc - .010), "alu_dark", 0, faces="xyY"), pile(zc - .012, .012, .006, f"drum{a + sx}", 138).rz(180).move(-.017, y, .009))]
             for k, (a0, a1) in enumerate(((-58, 0), (0, 58))): q = np.array([aa(a, Rg)[:2] for a in np.linspace(a0, a1, (10, 5, 2)[L] + 1)]); o.append(pane(q, None, .10, zc, "glass_door", 5, .13 * k + .3 * (sx > 0)))
             if L == 0:                                                           # glass marking: two rows of small gold squares
                 for z in (1.02, 1.50):
@@ -78,9 +90,15 @@ def revolving():
             w += [cbox(((r0 + r0 + .046) / 2, 0, .018), (.046, d, 2.196), M, be, faces=f), cbox((r1 - .026, 0, .018), (.052, d, 2.196), M, be, faces=f), cbox(((r0 + r1) / 2, 0, .018), (r1 - r0 - .097, d - .002, .112), M, be, faces=f), cbox(((r0 + r1) / 2, 0, 2.150), (r1 - r0 - .097, d - .002, .064), M, be, faces=f)]
             w.append(pane((r0 + .045, 0), (r1 - .051, 0), .129, 2.151, "glass_door", 5, .2 + .25 * k))
             if L < 2:
-                w += [cbox((r1 + .010, 0, .020), (.022, .008, 2.19), "rubber_black", 0, faces="XyY"), cbox(((r0 + r1) / 2, 0, .0045), (r1 - r0, .010, .014), "rubber_black", 0, faces="xXyY"), cbox(((r0 + r1) / 2, 0, 2.213), (r1 - r0, .010, .025), "rubber_black", 0, faces="xXyY")]
-                y = -.074; w.append(tube([(.17, y, 1.02), (1.21, y, 1.02)] if L else [(.166, y, 1.02), (.17, y, 1.02), (1.21, y, 1.02), (1.214, y, 1.02)], (.015 if L else [.011, .015, .015, .011]), "gold_brushed", (14, 6)[L]))
-                for r in (.082, 1.292): w.append(tube([(r, -.020, 1.02), (r, y + .0 - .0, 1.02), (r + (.095 if r < .5 else -.090), y, 1.02)], .0085, "gold_brushed", (8, 4)[L]))
+                y, zb = -.074, 1.02; rl = r1 - r0
+                if L: w += [cbox((r1 + .010, 0, .020), (.020, .006, 2.19), "rubber_black", 0, faces="XyY"), cbox(((r0 + r1) / 2, 0, .0045), (rl, .008, .014), "rubber_black", 0, faces="xXyY"), cbox(((r0 + r1) / 2, 0, 2.213), (rl, .008, .025), "rubber_black", 0, faces="xXyY"), tube([(.17, y, zb), (1.21, y, zb)], .015, "gold_brushed", 6)]
+                else:                                                            # brush seals in aluminium holders on the three free edges
+                    w += [cbox((r1 + .0025, 0, .019), (.005, .010, 2.194), "alu_dark", 0, faces="XyYzZ"), pile(2.192, .015, .006, f"leaf{k}", 157).move(r1 + .005, 0, .020)]
+                    w += [cbox(((r0 + r1) / 2, 0, .013), (rl, .010, .005), "alu_dark", 0, faces="xXyYz"), pile(rl - .002, .0085, .006, f"foot{k}", 24).ry(90).move(r0 + .001, 0, .013), cbox(((r0 + r1) / 2, 0, 2.214), (rl, .010, .005), "alu_dark", 0, faces="xXyYZ"), pile(rl - .002, .0195, .006, f"head{k}", 24).ry(-90).move(r1 - .001, 0, 2.219)]
+                    e = [(.0085, 0), (.0122, 0), (.0136, .0004), (.0146, .0014), (.015, .0028)]; w.append(lathe(e + [(r, 1.048 - z) for r, z in e[::-1]], 24, "gold_brushed", sa=40).ry(90).move(.166, y, zb))          # push bar with rounded ends
+                for r, x in ((.083, .176), (1.292, 1.204)):                      # arm with a soft bend, on a plate with four screws
+                    q = .022 * (1 if x > r else -1); a = np.radians(np.linspace(0, 90, 6)); w.append(tube([(r, -.022, zb), (r, y, zb), (x, y, zb)] if L else [(r, -.025, zb), *[(r + q * (1 - math.cos(t)), y + .022 * (1 - math.sin(t)), zb) for t in a], (x, y, zb)], .0085, "gold_brushed", (16, 4)[L], caps=False))
+                    if L == 0: w += [u.rx(90).move(r, -.022, zb) for u in flat(prism(fillet([(-.017, -.039), (.017, -.039), (.017, .039), (-.017, .039)], .005, 3, True), [(0, 0), (0, .0042), (.0008, .005)], "gold_brushed", top="gold_brushed"), lathe([(.0135, .0045), (.0125, .0068), (.0085, .0075)], 16, "gold_brushed", sa=40), *[[v.move(sx_ * .0112, sy_ * .031, .005) for v in screw()] for sx_ in (-1, 1) for sy_ in (-1, 1)])]
             if L == 0:
                 for z in (1.50,):
                     for r in np.arange(.17, 1.23, .0965): w += [quad((r + .007, .0018, z - .007), (r - .007, .0018, z - .007), (r - .007, .0018, z + .007), (r + .007, .0018, z + .007), "gold_brushed"), quad((r - .007, -.0018, z - .007), (r + .007, -.0018, z - .007), (r + .007, -.0018, z + .007), (r - .007, -.0018, z + .007), "gold_brushed")]

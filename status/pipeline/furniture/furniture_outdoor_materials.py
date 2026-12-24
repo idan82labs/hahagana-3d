@@ -4,7 +4,7 @@ import json, subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CANVAS, MELANGE, LEATHER, OAK = ("canvas", .32, .84), ("fabric_melange", .24, .5496), ("leather", .30, .70), ("wood_oak", 1.2, .822)      # set, tile in metres, linear mean albedo
+CANVAS, MELANGE, LEATHER, OAK = ("canvas", .32, .84), ("fabric_melange", .24, .5496), ("leather", .30, .70), ("wood_oak", 1.2, 0.770)      # set, tile in metres, linear mean albedo
 M = {
     "fabric_outdoor": ("#d2c7b5", (CANVAS, MELANGE), dict(rough=.94, sheen=.35)),
     "fabric_outdoor_dark": ("#8b7d6c", (CANVAS, MELANGE), dict(rough=.94, sheen=.35)),

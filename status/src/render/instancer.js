@@ -1,6 +1,7 @@
 // GPU instancing of furniture, plants, vehicles, street furniture. All assets of one shading class live in ONE growing vertex/index buffer and are
 // drawn with a single instanced multi-draw call (WEBGL_multi_draw); without the extension every (asset, LOD) is one instanced draw.
-// CPU side: typed arrays, frustum + size culling, LOD choice with dithered cross-fade, office/level visibility. No allocation per frame.
+// CPU side: typed arrays, frustum + size culling, LOD choice with dithered cross-fade, office/level visibility. No allocation per frame. Rust does it (cull.js, engine/crates/status-core/
+// src/instances.rs); the JavaScript here is the same thing for browsers without WebAssembly, test: src/core/test/instances.mjs. Whoever changes one changes both.
 //
 //   create(ctx) -> { group, add, remove, setVisible, setLevelVisible, update, stats }
 //   add({ asset, items, office = 0, level = null, cast = true, inside, visible = true }) -> handle { ready: Promise, setVisible(b, { light = false }), remove() }; light: true keeps the lamps of hidden items in the light maps
@@ -9,16 +10,22 @@
 //            variant & 7 = car paint, variant & 8 = lights off (lamp channel `vehicle` dark for this instance: parked cars); { …, tilt: [nose up, right side up] } in degrees for things on a slope (not together with wd)
 //     dynamic: true -> handle.set(i, x, y, z, rotDeg, noseUpDeg = 0, rightUpDeg = 0, variant?) moves item i, cheap enough for every frame. Moving things cast no sun shadow and are missing in the mirror and shade maps of the ground
 //     office offices.json index: palette, lamp dimmer, highlight, hidden (materials.setOffice)
+//   release()  phones only (ctx.quality.lean): models that no handle uses any more leave the graphics card, the next add() loads them again. There the buffers are chunks of a fixed size with 16 bit indices, and big
+//     models, vehicles, plants and everything in the street start with LOD1 (it stands in `lods` twice, so that the numbers of the levels stay as they are)
 import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
 import { mergeParts, floats } from './mat_geometry.js';
 import { canopyFrom, columns, shadeStamp, topStamp } from './mat_maps.js';
 import { GLASS_LINE } from './mat_light.js';
+import { kernel } from '../core/native.js';
+import { createCull } from './cull.js';
 
 const LOD_F = [.13, .034, .012, .0045], BAND = .08, LW = 1024, ONCE = 40 /* m, solid things beyond it skip the prepass */, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .25, low: 1 / .2 }, OPEN = { ultra: 1, high: 1 / .55, medium: 1 / .55, low: 1 / .5 } /* exploded view: thousands of small things in the open */;   // projected radius / half screen height below which the next LOD (or nothing) is used
 /** farthest use of LOD0, LOD1, LOD2 in metres at a field of view of 45 degrees, however big the model is, times REACH_Q. Vehicles have a fourth model (56 triangles) in assets/vehicles/far.glb */
 const REACH = { plant: [38, 90, 1e9], vehicle: [22, 70, 150], thing: [1e9, 1e9, 1e9] }, REACH_Q = { ultra: 1.6, high: 1.25, medium: 1, low: .62 };
 const ATTR = { position: ['FLOAT', 3, 4, false, 12], normal: ['SHORT', 4, 2, true, 8], uv: ['FLOAT', 2, 4, false, 8], aMat: ['UNSIGNED_SHORT', 2, 2, false, 4], color: ['UNSIGNED_BYTE', 4, 1, true, 4], aWind: ['UNSIGNED_BYTE', 4, 1, true, 4] };
+const SLIM = { ...ATTR, normal: ['BYTE', 4, 1, true, 4], uv: ['HALF_FLOAT', 2, 2, false, 4] }; // phones: 28 instead of 36 bytes
+const slim = { normal: a => { const b = new Int8Array(a.length); for (let i = 0; i < b.length; i++) b[i] = Math.round(a[i] / 258.007874); return b; }, uv: a => { const b = new Uint16Array(a.length); for (let i = 0; i < b.length; i++) b[i] = THREE.DataUtils.toHalfFloat(a[i]); return b; } };
 
 export async function create(ctx) {
   const { renderer, assets, materials } = ctx, gl = renderer.getContext(), M = materials, group = new THREE.Group(); group.name = 'instances'; group.matrixAutoUpdate = false;
@@ -27,23 +34,26 @@ export async function create(ctx) {
     const base = md.multiDrawElementsWEBGL; md.__instanced = true;
     md.multiDrawElementsWEBGL = (mode, counts, co, type, starts, so, n) => { const inst = counts.__instances; if (!inst) return base.call(md, mode, counts, co, type, starts, so, n); md.multiDrawElementsInstancedWEBGL(mode, counts, 0, type, starts, 0, inst, 0, n); let t = 0; for (let i = 0; i < n; i++) t += counts[i] * (inst[i] - 1); renderer.info.render.triangles += t / 3; };
   }
-  const catalogue = Object.assign({}, ...(await Promise.all(['data/vehicles.json', 'data/furniture.json'].map(f => assets.jsonOpt(f, {})))).map(q => q || {}));
+  const native = await kernel(ctx), catalogue = Object.assign({}, ...(await Promise.all(['data/vehicles.json', 'data/furniture.json'].map(f => assets.jsonOpt(f, {})))).map(q => q || {}));
 
   // ================================================================ GPU tables
   const raw = (internal, fmt, type) => { // integer / float table uploaded row-wise with raw GL (three.js re-uploads whole textures)
-    const ext = new THREE.ExternalTexture(null), t = { ext, tex: null, w: 0, h: 0, set(arr, w, rows) { const S = renderer.state; S.activeTexture(gl.TEXTURE0); if (!t.tex || rows > t.h || w !== t.w) { if (t.tex) gl.deleteTexture(t.tex); t.tex = gl.createTexture(); t.w = w; t.h = Math.max(4, Math.ceil(rows * 1.5)); S.bindTexture(gl.TEXTURE_2D, t.tex); gl.texStorage2D(gl.TEXTURE_2D, 1, internal, t.w, t.h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); ext.sourceTexture = t.tex; } else S.bindTexture(gl.TEXTURE_2D, t.tex);
-      renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 4); if (rows) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, rows, fmt, type, arr); } }; return t; };
+    const ext = new THREE.ExternalTexture(null), t = { ext, tex: null, w: 0, h: 0, set(arr, w, rows, from = 0, to = rows /* rows that changed */) { if (t.tex && rows <= t.h && w === t.w && to <= from) return; const S = renderer.state; S.activeTexture(gl.TEXTURE0); if (!t.tex || rows > t.h || w !== t.w) { if (t.tex) gl.deleteTexture(t.tex); t.tex = gl.createTexture(); t.w = w; t.h = Math.max(4, Math.ceil(rows * 1.5)); S.bindTexture(gl.TEXTURE_2D, t.tex); gl.texStorage2D(gl.TEXTURE_2D, 1, internal, t.w, t.h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); ext.sourceTexture = t.tex; from = 0; to = rows; } else S.bindTexture(gl.TEXTURE_2D, t.tex);
+      renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 4); if (rows) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, from, w, to - from, fmt, type, arr, from * w * (fmt === gl.RED_INTEGER ? 1 : 4)); } }; return t; };
   const instTex = raw(gl.RGBA32F, gl.RGBA, gl.FLOAT);
   /** one set of draw lists: the view, or a shadow cascade */
   const makeLists = () => ({ list: raw(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT), draw: raw(gl.RGBA32F, gl.RGBA, gl.FLOAT), ids: new Uint32Array(LW * 4), table: new Float32Array(LW * 4 * 2), draws: 0 });
   const VIEW = makeLists(), CAST = makeLists();
 
   // ================================================================ pages: one growing buffer per shading class
-  const pages = new Map();
-  function page(kind, two) {
-    const key = kind + (two ? '|2' : ''); if (pages.has(key)) return pages.get(key);
-    const leaf = kind.startsWith('leaf:') ? kind.slice(5) : undefined, wind = kind === 'plant' || leaf !== undefined, glass = kind === 'glass', names = Object.keys(ATTR).filter(n => n !== 'aWind' || wind), p = { key, kind, names, nv: 0, ni: 0, capV: 0, capI: 0, buf: {}, view: null, cast: null, far: null, viewSets: [], castSets: [] }, plain = !glass && !wind && !two /* mesh fabric gets its holes in the prepass */;
-    const mat = (pass, L, far) => { const uniforms = { uInstTex: { value: instTex.ext }, uListTex: { value: L.list.ext }, uDrawTex: { value: L.draw.ext }, uDrawBase: { value: 0 } }, v = { pass, instanced: true, multiDraw: !!md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && !!M.bake.manifest?.volume, twoSided: two, far: !!far, key: `inst:${key}:${L === VIEW ? (far ? 'f' : 'v') : 's'}`, uniforms }; return glass ? M.glassMaterial(v) : M.uber(v); };
+  const pages = new Map(), lean = !!ctx.quality?.lean, layout = lean ? SLIM : ATTR; let chunks = 0;
+  /** phones: the first gap between the models of a chunk that has room for so many vertices and indices, as a place in its list; -1: none */
+  const gap = (p, nv, ni) => { for (let k = 0, v = 0, i = 0; k <= p.live.length; k++) { const n = p.live[k]; if ((n ? n.v : p.capV) - v >= nv && (n ? n.i : p.capI) - i >= ni) return k; if (n) { v = n.v + n.nv; i = n.i + n.ni; } } return -1; };
+  function page(kind, two, nv = 0, ni = 0) {
+    const cls = kind + (two ? '|2' : ''); let key = cls, more = 0; if (lean) { for (const p of pages.values()) if (p.cls === cls) { if (gap(p, nv, ni) >= 0) return p; more++; } key += '#' + ++chunks; } else if (pages.has(key)) return pages.get(key);
+    const leaf = kind.startsWith('leaf:') ? kind.slice(5) : undefined, wind = kind === 'plant' || leaf !== undefined, glass = kind === 'glass', names = Object.keys(layout).filter(n => n !== 'aWind' || wind), p = { key, cls, kind, names, nv: 0, ni: 0, capV: 0, capI: 0, size: 4 /* bytes per index */, live: null, buf: {}, view: null, cast: null, far: null, viewSets: [], castSets: [] }, plain = !glass && !wind && !two /* mesh fabric gets its holes in the prepass */;
+    if (lean) { p.live = []; p.capV = Math.max(Math.min(8192 << more, 65535), nv); p.capI = Math.max(p.capV * (leaf === undefined ? 3 : 2), ni); if (p.capV < 65536) p.size = 2; } // 65535 itself would end a strip
+    const mat = (pass, L, far) => { const uniforms = { uInstTex: { value: instTex.ext }, uListTex: { value: L.list.ext }, uDrawTex: { value: L.draw.ext }, uDrawBase: { value: 0 } }, v = { pass, instanced: true, multiDraw: !!md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && !!M.bake.manifest?.volume, twoSided: two, far: !!far, key: `inst:${cls}:${L === VIEW ? (far ? 'f' : 'v') : 's'}`, uniforms }; return glass ? M.glassMaterial(v) : M.uber(v); };
     const geometry = new THREE.BufferGeometry(); geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); p.geometry = geometry;
     const mesh = (material, shadow, name, far = false) => { // the pipeline draws it like any other mesh
       const o = { material, name, shadow, sets: far ? [4] : shadow || !glass && !two ? [0] : [0, 4], starts: new Int32Array(64), counts: new Int32Array(64), inst: new Int32Array(64), n: 0, base: 0, pool: [], mesh: null }; o.counts.__instances = o.inst;
@@ -55,6 +65,7 @@ export async function create(ctx) {
     p.viewSets = p.far ? [p.view, p.far] : [p.view]; p.castSets = p.cast ? [p.cast] : []; pages.set(key, p); ctx.pipeline?.collect?.(); return p;
   }
   function reserve(p, dv, di) {
+    if (p.live) { if (!p.buf.index) { for (const n of [...p.names, 'index']) { const [t, s, es, norm, stride] = layout[n] || [p.size > 2 ? 'UNSIGNED_INT' : 'UNSIGNED_SHORT', 1, p.size, false, p.size], T = n === 'index' ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER, c = n === 'index' ? p.capI : p.capV, b = p.buf[n] = gl.createBuffer(); gl.bindBuffer(T, b); gl.bufferData(T, c * stride, gl.STATIC_DRAW); gl.bindBuffer(T, null); const a = new THREE.GLBufferAttribute(b, gl[t], s, es, c, norm); if (n === 'index') p.geometry.setIndex(a); else p.geometry.setAttribute(n, a); } } return; }
     const grow = (old, bytes, used, target) => { const b = gl.createBuffer(); gl.bindBuffer(gl.COPY_WRITE_BUFFER, b); gl.bufferData(gl.COPY_WRITE_BUFFER, bytes, gl.STATIC_DRAW); if (old && used) { gl.bindBuffer(gl.COPY_READ_BUFFER, old); gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, used); gl.bindBuffer(gl.COPY_READ_BUFFER, null); } gl.bindBuffer(gl.COPY_WRITE_BUFFER, null); return b; };
     if (p.nv + dv > p.capV) { p.capV = Math.max(32768, Math.ceil((p.nv + dv) * 1.5)); for (const n of p.names) { const [t, s, es, norm, stride] = ATTR[n], old = p.buf[n], b = p.buf[n] = grow(old, p.capV * stride, p.nv * stride); if (old) gl.deleteBuffer(old); p.geometry.setAttribute(n, new THREE.GLBufferAttribute(b, gl[t], s, es, p.capV, norm)); } }
     if (p.ni + di > p.capI) { p.capI = Math.max(98304, Math.ceil((p.ni + di) * 1.5)); const old = p.buf.index; // an ELEMENT_ARRAY buffer may only be bound to element or copy targets: create it there first
@@ -62,33 +73,47 @@ export async function create(ctx) {
   }
   function append(p, g) { // copy one merged geometry into the page; returns the index range
     const nv = g.attributes.position.count, ni = g.index.count, vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING); gl.bindVertexArray(null); reserve(p, nv, ni); // an index buffer must not be touched while a VAO is bound
-    for (const n of p.names) { const a = g.attributes[n], arr = n === 'aMat' ? a.data.array : a?.array, stride = ATTR[n][4]; if (!arr) continue; gl.bindBuffer(gl.ARRAY_BUFFER, p.buf[n]); gl.bufferSubData(gl.ARRAY_BUFFER, p.nv * stride, arr); } gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    const src = g.index.array, idx = new Uint32Array(ni); for (let i = 0; i < ni; i++) idx[i] = src[i] + p.nv; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.buf.index); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, p.ni * 4, idx); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-    const r = { page: p, start: p.ni * 4, count: ni }; p.nv += nv; p.ni += ni; gl.bindVertexArray(vao); return r; // (renderer.resetState() would also lose the depth clear value of the reversed-z pipeline)
+    const k = p.live ? gap(p, nv, ni) : 0, before = p.live?.[k - 1], v0 = !p.live ? p.nv : before ? before.v + before.nv : 0, i0 = !p.live ? p.ni : before ? before.i + before.ni : 0;
+    for (const n of p.names) { const a = g.attributes[n], src = n === 'aMat' ? a.data.array : a?.array, stride = layout[n][4], arr = src && p.live && slim[n] ? slim[n](src) : src; if (!arr) continue; gl.bindBuffer(gl.ARRAY_BUFFER, p.buf[n]); gl.bufferSubData(gl.ARRAY_BUFFER, v0 * stride, arr); } gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const src = g.index.array, idx = new (p.size > 2 ? Uint32Array : Uint16Array)(ni); for (let i = 0; i < ni; i++) idx[i] = src[i] + v0; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.buf.index); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, i0 * p.size, idx); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    const r = { page: p, start: i0 * p.size, count: ni }; if (p.live) p.live.splice(k, 0, Object.assign(r, { v: v0, nv, i: i0, ni })); p.nv += nv; p.ni += ni; gl.bindVertexArray(vao); return r; // (renderer.resetState() would also lose the depth clear value of the reversed-z pipeline)
+  }
+  /** phones: a model leaves its chunk, the last one takes the chunk along */
+  function drop(r) {
+    const p = r.page, k = p.live.indexOf(r); if (k < 0) return; p.live.splice(k, 1); p.nv -= r.nv; p.ni -= r.ni; if (p.live.length) return;
+    pages.delete(p.key); for (const o of [...p.viewSets, ...p.castSets]) for (const m of [o.mesh, ...o.pool]) if (m) { group.remove(m); if (m.geometry !== p.geometry) m.geometry.dispose(); } p.geometry.dispose(); for (const b of Object.values(p.buf)) gl.deleteBuffer(b); p.buf = {}; ctx.pipeline?.collect?.();
+  }
+  function release() {
+    if (!lean) return 0; let n = 0; for (const a of assetList) if (a.state === 'ready' && a.users <= 0) { new Set(a.lods.flatMap(l => l.ranges)).forEach(drop); a.lods = []; a.tris = []; a.state = 'away'; n++; } if (n) { built++; structure = true; } return n;
   }
 
   // ================================================================ assets
   const registry = new Map(), assetList = [], lodErr = await assets.jsonOpt('data/lod.json', {}) || {};
   function asset(id) {
-    const path = /[/.]/.test(id) ? id : catalogue[id]?.glb || `assets/furniture/${id}.glb`; if (registry.has(path)) return registry.get(path);
-    const cat = catalogue[id] || Object.values(catalogue).find(c => c?.glb === path) || {}, a = { index: assetList.length, path, cat, lods: [], hx: .5, hy: .5, hz: .5, cy: .5, r: 1, border: .12, stretch: cat.stretch || null, emit: null, low: null, plant: /plants\/|_tree_/.test(path) || cat.group === 'plant', kind: 'thing', err: lodErr[path.replace(/^assets\/|\.glb$/g, '')] || null /* mm, data/lod.json */, state: 'loading', users: 0, tris: [] }; assetList.push(a); registry.set(path, a); if (a.plant) a.kind = 'plant'; else if (/vehicles\//.test(path)) a.kind = 'vehicle';
-    a.ready = Promise.all([assets.glb(path), cat.far ? farModels(cat.far.glb) : null]).then(([f, more]) => { build(a, f.scene, more?.get(cat.far.node)); a.state = 'ready'; structure = true; }).catch(e => { a.state = 'missing'; if (!/404/.test(e?.message || '')) ctx.report?.('instancer ' + path, e); else missing.add(path); }); return a;
+    const path = /[/.]/.test(id) ? id : catalogue[id]?.glb || `assets/furniture/${id}.glb`; if (registry.has(path)) { const a = registry.get(path); if (a.state === 'away') load(a); return a; }
+    const cat = catalogue[id] || Object.values(catalogue).find(c => c?.glb === path) || {}, a = { index: assetList.length, path, cat, lods: [], hx: .5, hy: .5, hz: .5, cy: .5, r: 1, border: .12, stretch: cat.stretch || null, emit: null, low: null, rows: new Set() /* its materials */, plant: /plants\/|_tree_/.test(path) || cat.group === 'plant', kind: 'thing', err: lodErr[path.replace(/^assets\/|\.glb$/g, '')] || null /* mm, data/lod.json */, state: 'loading', users: 0, tris: [] }; assetList.push(a); registry.set(path, a); if (a.plant) a.kind = 'plant'; else if (/vehicles\//.test(path)) a.kind = 'vehicle'; return load(a);
+  }
+  function load(a) {
+    const { path, cat } = a, again = a.state === 'away'; a.state = 'loading'; const file = async () => { for (let i = 0; ; i++) { const f = await assets.glb(path); if (!again || f.scene.children.length || i > 2) return f; await new Promise(ok => setTimeout(ok, 4500)); } }; // the loader still has the file that build() emptied
+    a.ready = Promise.all([file(), cat.far ? farModels(cat.far.glb) : null]).then(([f, more]) => { build(a, f.scene, more?.get(cat.far.node)); a.state = 'ready'; structure = true; built++; if (lean && a.users <= 0) release(); /* not wanted any more */ }).catch(e => { a.state = 'missing'; if (!/404/.test(e?.message || '')) ctx.report?.('instancer ' + path, e); else missing.add(path); }); return a;
   }
   const farFiles = new Map(), farModels = path => { if (!farFiles.has(path)) farFiles.set(path, assets.glb(path).then(f => { f.scene.updateMatrixWorld(true); return new Map(f.scene.children.map(o => [o.userData?.name || o.name, o])); }, () => null)); return farFiles.get(path); }; // one file with the farthest model of every vehicle
   const todo = [] /* models whose shade on the floor is still to be worked out */, path_ = a => a.path.split('/').pop(), missing = new Set(), _m = new THREE.Matrix4(), _c = new THREE.Color(), _p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   function build(a, scene, farthest) {
-    scene.updateMatrixWorld(true); const lodRoots = [], find = o => { const m = /^LOD(\d)/.exec(o.userData?.name || o.name || ''); if (m) { lodRoots[+m[1]] ??= []; lodRoots[+m[1]].push(o); } else for (const c of o.children) find(c); }; find(scene); if (!lodRoots.length) lodRoots[0] = [scene];
+    scene.updateMatrixWorld(true); const lodRoots = [], find = o => { const m = /^LOD(\d)/.exec(o.userData?.name || o.name || ''); if (m) { lodRoots[+m[1]] ??= []; lodRoots[+m[1]].push(o); } else for (const c of o.children) find(c); }; find(scene); if (!lodRoots.length) lodRoots[0] = [scene]; a.lods = []; a.tris = [];
+    const big = roots => { let n = 0; for (const r of roots || []) r.traverse(o => { if (o.isMesh && o.userData?.rt !== 'proxy') n += (o.geometry.index || o.geometry.attributes.position).count / 3; }); return n > 4000; }, top = lean && lodRoots[1] && (!lodRoots[0] /* a release keeps it in a file of its own that phones do not load */ || a.kind !== 'thing' || !/^assets\/furniture\//.test(a.path) || big(lodRoots[0])) ? 1 : 0; // the finest level that is kept
     const box = new THREE.Box3(), views = [], viewLod = Math.min(1, lodRoots.length - 1); a.emit = a.glow = null;
     const level = (roots, l) => { if (!roots) return; const classes = new Map(); let tris = 0;
-      for (const r of roots) { const inv = _m.copy(r.matrixWorld).invert().clone(); r.traverse(o => { if (!o.isMesh || o.userData?.rt === 'proxy') return; const mn = o.material?.name || 'default', mi = M.matIndex(mn, o.material), d = M.table.defs[mn], leaf = M.isLeaf(d), kind = M.isGlass(mn) ? 'glass' : leaf ? `leaf:${d.atlas || ''}` : a.plant || o.geometry.attributes._wind ? 'plant' : 'solid', two = !!d?.flags?.includes('two_sided') && !leaf, k = kind + (two ? '|2' : ''); M.useMaterial(mi, true);
+      for (const r of roots) { const inv = _m.copy(r.matrixWorld).invert().clone(); r.traverse(o => { if (!o.isMesh || o.userData?.rt === 'proxy') return; const mn = o.material?.name || 'default', mi = M.matIndex(mn, o.material), d = M.table.defs[mn], leaf = M.isLeaf(d), kind = M.isGlass(mn) ? 'glass' : leaf ? `leaf:${d.atlas || ''}` : a.plant || o.geometry.attributes._wind ? 'plant' : 'solid', two = !!d?.flags?.includes('two_sided') && !leaf, k = kind + (two ? '|2' : ''); M.useMaterial(mi, true); a.rows.add(mi);
         const root = roots.length > 1 || r !== o ? new THREE.Matrix4().multiplyMatrices(r.matrixWorld.clone().multiply(inv), o.matrixWorld) : o.matrixWorld.clone(); if (!classes.has(k)) classes.set(k, { kind, two, parts: [] }); classes.get(k).parts.push({ geometry: o.geometry, matrix: root, material: mi });
-        if (l === 0 && d?.emit) (a.glow ??= []).push({ position: o.geometry.attributes.position, index: o.geometry.index, matrix: root, material: mi }); // for the list of lights (src/rt)
-        if (l === 0 && d?.emit && ['office', 'common', 'retail', 'facade', 'street'].includes(d.emit.channel)) emitter(a, o.geometry, root, d.emit); }); }
-      const lod = { ranges: [] }, low = []; for (const c of classes.values()) { const g = mergeParts(c.parts, { color: true, wind: c.kind === 'plant' || c.kind.startsWith('leaf') }); if (l < 3) box.union(g.boundingBox); tris += g.index.count / 3; if (l === viewLod && c.kind !== 'glass') views.push([g.attributes.position.array, g.index.array]); g.userData.kind = c.kind; if (g.index.count) low.push(g); lod.ranges.push(append(page(c.kind, c.two), g)); } if (low.length && l < 3) a.low = low; if (l === 1) a.mid = low; if (lod.ranges.length) { lod.level = l; a.lods.push(lod); a.tris.push(tris); } };
-    lodRoots.slice(0, 3).forEach(level); if (farthest && a.lods.length === 3) level([farthest], 3); if (!a.emit || a.emit.channel === 'street' || a.tris[1] > 1600) a.mid = null; // round lamps in mirror images (src/rt)
-    a.hx = Math.max(Math.abs(box.min.x), Math.abs(box.max.x)); a.hz = Math.max(Math.abs(box.min.z), Math.abs(box.max.z)); a.cy = (box.min.y + box.max.y) / 2; a.hy = (box.max.y - box.min.y) / 2; a.r = Math.hypot(a.hx, a.hy, a.hz); a.border = a.cat.border ?? Math.min(.14, .3 * Math.min(a.hx, a.hz)); a.stamp = views.length && box.max.y > .16 && box.max.y < 3.2 ? topStamp(views, a.hx, a.hz, 32, canopyFrom(views, box.max.y, a.hx, a.hz)) : null;
-    if (views.length && box.min.y < .6 && box.max.y > .06 && box.max.y < 16 && !/door/.test(path_(a))) { a.grid = columns(views, a.hx, a.hz); todo.push(a); } a.top = box.max.y;
-    scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.geometry.attributes = {}; o.geometry.index = null; } }); scene.clear(); // stamp: what the floor below sees of it (trees: only their real shadow)
+        if (l === top && !lean && d?.emit) (a.glow ??= []).push({ position: o.geometry.attributes.position, index: o.geometry.index, matrix: root, material: mi }); // for the list of lights (src/rt)
+        if (l === top && d?.emit && ['office', 'common', 'retail', 'facade', 'street'].includes(d.emit.channel)) emitter(a, o.geometry, root, d.emit); }); }
+      const lod = { ranges: [] }, low = []; for (const c of classes.values()) { const g = mergeParts(c.parts, { color: true, wind: c.kind === 'plant' || c.kind.startsWith('leaf') }); if (l < 3) box.union(g.boundingBox); tris += g.index.count / 3; if (l === viewLod && c.kind !== 'glass') views.push([g.attributes.position.array, g.index.array]); g.userData.kind = c.kind; if (g.index.count) low.push(g); lod.ranges.push(append(page(c.kind, c.two, g.attributes.position.count, g.index.count), g)); } if (low.length && l < 3) a.low = lean ? [] : low; if (l === 1) a.mid = low; if (lod.ranges.length) { lod.level = l; for (let k = l === 1 ? top : 0; k >= 0; k--) { a.lods.push(lod); a.tris.push(tris); } } };
+    lodRoots.slice(0, 3).forEach((r, l) => { if (l >= top) level(r, l); }); if (farthest && a.lods.length === 3) level([farthest], 3);
+    a.hx = Math.max(Math.abs(box.min.x), Math.abs(box.max.x)); a.hz = Math.max(Math.abs(box.min.z), Math.abs(box.max.z)); a.cy = (box.min.y + box.max.y) / 2; a.hy = (box.max.y - box.min.y) / 2; a.r = Math.hypot(a.hx, a.hy, a.hz); if (lean || a.tris[1] > 5000 || a.emit?.channel === 'street' || !/^assets\/(furniture|geo)\//.test(a.path)) a.mid = null; /* for mirror images: src/rt */ for (const g of a.mid || []) if (!a.low.includes(g)) for (const n of Object.keys(g.attributes)) if (!/^(position|uv|color|aMat)$/.test(n)) g.deleteAttribute(n); a.border = a.cat.border ?? Math.min(.14, .3 * Math.min(a.hx, a.hz)); a.top = box.max.y; const tall = views.length > 0 && a.top > .16 && a.top < 3.2, dark = views.length > 0 && box.min.y < .6 && a.top > .06 && a.top < 16 && !/door/.test(path_(a));
+    if (a.seen) { /* again: its top view is known */ } else if (M.maps.far) { a.stamp = tall; a.shade = dark; if (tall || dark) { const [margin, density] = reachOf(a); M.maps.far.model({ i: a.index, views, hx: a.hx, hz: a.hz, top: a.top, margin, density, what: +tall | dark << 1 }); } }
+    else { a.stamp = tall ? topStamp(views, a.hx, a.hz, 32, canopyFrom(views, a.top, a.hx, a.hz)) : null; if (dark) { a.grid = columns(views, a.hx, a.hz); todo.push(a); } }
+    scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.geometry.attributes = {}; o.geometry.index = null; } }); scene.clear(); a.seen = true; // stamp: what the floor below sees of it (trees: only their real shadow)
   }
   /** light of the lamp surfaces of an asset in knits m2, feeds the lamp maps of floors and streets. rgb = flux below the horizon / pi (a facet sends the share (1 - n.y) / 2 of its light there); down, side = intensity straight down and towards the horizon */
   function emitter(a, g, matrix, e) {
@@ -97,7 +122,8 @@ export async function create(ctx) {
   }
 
   // ================================================================ instances
-  const handles = new Set(); let version = 0, structure = false, N = 0, ND = 0 /* the first ones move */, moving = false, cap = 0, X, Y, Z, R, S, LV, AS, FL, LODM, LODV, EG, RH, TOP, BOT, DATA, forceView = true; const FLG = { CAST: 1, INSIDE: 2, PLANT: 4, MOVES: 8 }, DEG = Math.PI / 180;
+  const handles = new Set(); let version = 0, built = 0, structure = false, N = 0, ND = 0 /* the first ones move */, moving = false, cap = 0, X, Y, Z, R, S, LV, AS, FL, LODM, LODV, EG, RH, TOP, BOT, DATA, forceView = true; const FLG = { CAST: 1, INSIDE: 2, PLANT: 4, MOVES: 8 }, DEG = Math.PI / 180;
+  const cull = native && createCull(native, q => { ({ X, Y, Z, R, S, EG, RH, TOP, BOT, DATA, AS, LV, FL, LODV, LODM } = q.arrays); LIM = q.limits; }); // its memory may move whenever it is called
   const levelMask = new Uint8Array(13).fill(1), seedOf = (x, y, i) => { let h = Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((y * 1000) | 0, 19349663) ^ Math.imul(i + 1, 83492791); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
   function add({ asset: id = null, items = [], office = 0, level = null, cast = true, inside, visible = true, group: tag = null, dynamic = false, walls = null }) {
     const h = { id, office, level: M.levelIndex(level), cast: cast && !dynamic, inside, visible, tag, dynamic, walls, rows: [], at: [], parts: new Map(), lamps: false, light: false, alive: true, count: items.length, setVisible(v, o) { const light = !v && !!o?.light; if (h.visible !== v || h.light !== light) { h.visible = v; h.light = light; structure = true; } }, remove() { remove(h); },
@@ -115,7 +141,7 @@ export async function create(ctx) {
   const toGlass = (lv, x, y) => { const p = M.light.outlines[lv]; let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const ax = p[j][0] - x, ay = p[j][1] - y, ux = p[i][0] - p[j][0], uy = p[i][1] - p[j][1], t = Math.min(1, Math.max(0, -(ax * ux + ay * uy) / Math.max(ux * ux + uy * uy, 1e-9))); d = Math.min(d, Math.hypot(ax + ux * t, ay + uy * t)); } return Math.max(d - GLASS_LINE, 0); };
   function rebuild() { // structure changed: rewrite the instance table (a few ms for 10 000 instances, only when layouts change)
     structure = false; version++; let n = 0; for (const h of handles) for (const [a, l] of h.parts) if (a.state === 'ready') n += l.length;
-    if (n > cap) { cap = Math.ceil(n * 1.4) + 256; X = new Float32Array(cap); Y = new Float32Array(cap); Z = new Float32Array(cap); R = new Float32Array(cap); S = new Float32Array(cap); LV = new Int8Array(cap); AS = new Uint16Array(cap); FL = new Uint8Array(cap); LODM = new Uint8Array(cap); LODV = new Uint8Array(cap); EG = new Float32Array(cap); RH = new Float32Array(cap); TOP = new Float32Array(cap); BOT = new Float32Array(cap); DATA = new Float32Array(Math.ceil(cap * 3 / LW) * LW * 4); }
+    if (n > cap) { cap = Math.ceil(n * 1.4) + 256; if (!cull) { X = new Float32Array(cap); Y = new Float32Array(cap); Z = new Float32Array(cap); R = new Float32Array(cap); S = new Float32Array(cap); LV = new Int8Array(cap); AS = new Uint16Array(cap); FL = new Uint8Array(cap); LODM = new Uint8Array(cap); LODV = new Uint8Array(cap); EG = new Float32Array(cap); RH = new Float32Array(cap); TOP = new Float32Array(cap); BOT = new Float32Array(cap); DATA = new Float32Array(Math.ceil(cap * 3 / LW) * LW * 4); } } cull?.reserve(cap, assetList.length);
     n = 0; let still = false; for (const h of [...handles].sort((a, b) => b.dynamic - a.dynamic)) { let all = true; if (!h.dynamic && !still) { still = true; ND = n; } h.at.length = 0; for (const [a, list] of h.parts) {
       if (a.state !== 'ready') { all &&= a.state === 'missing'; continue; } if (!h.visible) continue;
       for (const it of list) {
@@ -125,20 +151,31 @@ export async function create(ctx) {
         X[n] = x; Y[n] = z; Z[n] = -y; S[n] = sc; R[n] = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc; LV[n] = lv; AS[n] = a.index; FL[n] = (h.cast ? FLG.CAST : 0) | (inside ? FLG.INSIDE : 0) | (a.plant ? FLG.PLANT : 0) | (h.dynamic ? FLG.MOVES : 0);
         EG[n] = inside && lv > 0 && lv < 11 ? (it[9] ??= toGlass(lv, x, y)) : 0; RH[n] = Math.hypot(a.hx + Math.max(dx, 0), a.hz + Math.max(dz, 0)) * sc; TOP[n] = (a.cy + a.hy) * sc; BOT[n] = (a.cy - a.hy) * sc; n++; } }
       if (all && h.alive) lampsOf(h, h.visible || h.light ? 1 : -1); }
-    N = n; if (!still) ND = n; moving = false; if (n) instTex.set(DATA, LW, Math.ceil(n * 3 / LW)); forceView = true; ctx.pipeline?.invalidateShadows?.(); restamp();
+    N = n; if (!still) ND = n; moving = false; if (cull) { plan(); cull.settle(N, ND); } if (n) instTex.set(DATA, LW, Math.ceil(n * 3 / LW)); forceView = true; ctx.pipeline?.invalidateShadows?.(); restamp();
   }
 
   // ================================================================ top-view heights and shade for the floors below (mat_maps.js), one level per frame once the layout has settled
   const SITE = M.maps.SITE, stale = new Uint8Array(SITE + 1); let stampAt = Infinity, foliageOf = ctx.quality.foliage ?? 1;
-  let job = null; // the level that is being painted
-  function restamp() { job = null; stampAt = performance.now() + 300; for (let i = 0; i < N; i++) stale[LV[i] < 0 ? SITE : LV[i]] = 1; for (let l = 0; l <= SITE; l++) if (M.uniforms.uFurnOn.value[l]) stale[l] = 1; }
+  let job = null; /* the level that is being painted */ const sent = new Uint8Array(SITE + 1);
+  function restamp() { job = null; stampAt = performance.now() + 300; for (let i = 0; i < N; i++) stale[LV[i] < 0 ? SITE : LV[i]] = 1; for (let l = 0; l <= SITE; l++) if (sent[l] || M.uniforms.uFurnOn.value[l]) stale[l] = 1; }
   /** small plants that the lower tiers leave out (picture, shadow and height map alike) */
   const thinned = i => (FL[i] & FLG.PLANT) !== 0 && R[i] < 1.2 && DATA[i * 12 + 7] > (ctx.quality.foliage ?? 1);
   /** walls of a storey: those of the plan and of the layouts on show (add({ walls })) */
   const wallsOf = lv => { const out = [], put = w => { if (w?.a && w.b) out.push([w.a[0], w.a[1], w.b[0], w.b[1]]); }; if (lv < 0) return out; (M.light.plans?.[lv]?.walls || []).forEach(put); for (const l of new Set([...handles].filter(h => h.level === lv && h.visible && h.walls).map(h => h.walls))) l.forEach(put); return out; };
   const nearWalls = (W, x, y, r) => { const q = []; for (const [ax, ay, bx, by] of W) { const ux = bx - ax, uy = by - ay, t = Math.min(1, Math.max(0, ((x - ax) * ux + (y - ay) * uy) / Math.max(ux * ux + uy * uy, 1e-9))); if (Math.hypot(ax + ux * t - x, ay + uy * t - y) < r) q.push(ax, ay, bx, by); } return q; };
+  /** how far the shade of a model reaches beyond its plan (m), and how dense it is */
+  const reachOf = a => { const tree = a.plant && a.top > 2.5; return [Math.min(tree ? 4 : 1.8, Math.max(.3, 1.5 * a.top)), a.plant ? (tree || a.top < .6 ? .6 : .85) : 1]; };
+  /** Rust, on another thread: only the lists are made here, one level per frame */
+  function sendHeights(far) {
+    do {
+      const l = stale.indexOf(1); if (l < 0) { stampAt = Infinity; far.done(); return; } stale[l] = 0; const lv = l === SITE ? -1 : l, T = [];
+      for (let i = ND; i < N; i++) { if (LV[i] !== lv || FL[i] & FLG.MOVES || thinned(i)) continue; const a = assetList[AS[i]], o = i * 12, sc = DATA[o + 4], base = lv < 0 ? 0 : DATA[o + 1], st = DATA[o + 10] & 1024 ? 0 : 1, what = (a.stamp && base < 1.5 ? 1 : 0) | (a.shade && base <= .3 ? 2 : 0); if (what) T.push(a.index, DATA[o], -DATA[o + 2], DATA[o + 3], sc, (a.hx + DATA[o + 5] * st) * sc, (a.hz + DATA[o + 6] * st) * sc, base, what); }
+      sent[l] = +(T.length > 0); far.paint(l, new Float64Array(T), new Float64Array(wallsOf(lv).flat()));
+    } while (ctx.deterministic);
+  }
   function paintHeights() { // at most about 2.5 ms per frame; pictures with a fixed number of frames get everything at once
-    const t0 = performance.now(), late = () => !ctx.deterministic && performance.now() - t0 > 2.5; while (todo.length) { const a = todo.pop(), tree = a.plant && a.top > 2.5; a.shade = shadeStamp(a.grid, a.hx, a.hz, Math.min(tree ? 4 : 1.8, Math.max(.3, 1.5 * a.top)), a.plant ? (tree || a.top < .6 ? .6 : .85) : 1); a.grid = null; if (late()) return; }
+    if (M.maps.far) return sendHeights(M.maps.far);
+    const t0 = performance.now(), late = () => !ctx.deterministic && performance.now() - t0 > 2.5; while (todo.length) { const a = todo.pop(); a.shade = shadeStamp(a.grid, a.hx, a.hz, ...reachOf(a)); a.grid = null; if (late()) return; }
     for (;;) { if (!job) { const l = stale.indexOf(1); if (l < 0) { stampAt = Infinity; return; } stale[l] = 0; job = paintLevel(l); } if (job.next().done) job = null; if (late()) return; }
   }
   function* paintLevel(l) {
@@ -151,6 +188,10 @@ export async function create(ctx) {
   let bucket = new Int32Array(0), offset = new Int32Array(0); const P = new Float32Array(24), stats = { instances: 0, visible: 0, draws: 0, calls: 0, cpu: 0, tris: 0, updates: 0, castCpu: 0 };
   /** masks: LODs to draw per item, bits 0-3 with prepass, 4-7 without; near, far: distances of the cross-fade for the shader */
   function fill(L, shadow, near, far) {
+    if (cull) { // the lists are there; only rows that changed go to the graphics card
+      const { ids, table, used, out: [total, d, tris, once, a, b, c, e] } = cull.lists[+shadow]; cull.sets[+shadow].forEach(({ set: o }, k) => { o.n = used[2 * k]; o.base = used[2 * k + 1]; show(o.page, o); });
+      if (total) L.list.set(ids, LW, Math.ceil(total / LW), a, b); if (d) L.draw.set(table, LW, Math.ceil(d * 2 / LW), c, e); L.draws = d; L.total = total; L.tris = tris; L.once = once; return d;
+    }
     const masks = shadow ? LODM : LODV;
     const nb = assetList.length * 8; if (bucket.length < nb) { bucket = new Int32Array(nb); offset = new Int32Array(nb); } bucket.fill(0, 0, nb); let total = 0;
     for (let i = 0; i < N; i++) for (let m = masks[i], b = AS[i] * 8; m; m >>= 1, b++) if (m & 1) bucket[b]++;
@@ -161,37 +202,49 @@ export async function create(ctx) {
         if (o.n >= o.starts.length) { const g = (A, T) => { const q = new T(A.length * 2); q.set(A); return q; }; o.starts = g(o.starts, Int32Array); o.counts = g(o.counts, Int32Array); o.inst = g(o.inst, Int32Array); o.counts.__instances = o.inst; if (o.mesh) { o.mesh._multiDrawStarts = o.starts; o.mesh._multiDrawCounts = o.counts; } }
         o.starts[o.n] = r.start; o.counts[o.n] = r.count; o.inst[o.n] = n; o.n++; tris += r.count / 3 * n; if (o === p.far) once += r.count / 3 * n; if ((d + 1) * 8 > L.table.length) { const q = new Float32Array(L.table.length * 2); q.set(L.table); L.table = q; }
         const t = d * 8, T = L.table; T[t] = offset[b] - n; T[t + 1] = near ? near(a, l) : 0; T[t + 2] = far ? far(a, l) : 0; T[t + 3] = l; T[t + 4] = a.hx; T[t + 5] = a.hz; T[t + 6] = a.border; T[t + 7] = 0; d++; } } }
-      if (o.mesh) { o.mesh._multiDrawCount = o.n; const v = o.n > 0; if (!shadow && o.mesh.visible !== v) o.mesh.visible = v; } else pool(p, o); }
+      show(p, o); }
     if (total) L.list.set(L.ids, LW, Math.ceil(total / LW)); if (d) L.draw.set(L.table, LW, Math.ceil(d * 2 / LW)); L.draws = d; L.total = total; L.tris = tris; L.once = once; return d;
+  }
+  const show = (p, o) => { if (!o.mesh) return pool(p, o); o.mesh._multiDrawCount = o.n; const v = o.n > 0; if (!o.shadow && o.mesh.visible !== v) o.mesh.visible = v; };
+  /** for Rust: everything that fill() can draw, in its order */
+  let planned = ''; function plan() {
+    const sign = `${assetList.length} ${pages.size} ${built}`; if (sign === planned) return; planned = sign; const ready = assetList.filter(a => a.state === 'ready');
+    for (const shadow of [false, true]) { const sets = [], far = [], list = []; for (const p of pages.values()) for (const o of shadow ? p.castSets : p.viewSets) { o.page = p; for (const a of ready) for (const set of o.sets) for (let l = 0; l < a.lods.length; l++) for (const r of a.lods[l].ranges) if (r.page === p) list.push(sets.length, a.index * 8 + set + l, r.start, r.count, l); sets.push(o); far.push(+(o === p.far)); } cull.plan(shadow, sets, far, list); }
+    cull.models(ready.map(a => [a.index, a.lods.length, a.hx, a.hz, a.border]));
   }
   /** fallback without WEBGL_multi_draw: one instanced draw per range */
   function pool(p, o) {
     while (o.pool.length < o.n) { const g = new THREE.InstancedBufferGeometry(); g.boundingSphere = p.geometry.boundingSphere; const m = o.setup(new THREE.Mesh(g, o.material)); m.onBeforeRender = (r, s, c, g_, used) => { used.uniforms.uDrawBase.value = m.userData.draw; used.uniformsNeedUpdate = true; }; o.pool.push(m); ctx.pipeline?.collect?.(); }
     // casters stay visible: toggling would invalidate the cached shadows
-    o.pool.forEach((m, i) => { if (o.shadow) { m.visible = true; m.geometry.instanceCount = 0; } else m.visible = i < o.n; if (i >= o.n) return; const g = m.geometry; for (const n of p.names) if (g.attributes[n] !== p.geometry.attributes[n]) g.setAttribute(n, p.geometry.attributes[n]); if (g.index !== p.geometry.index) g.setIndex(p.geometry.index); g.setDrawRange(o.starts[i] / 4, o.counts[i]); g.instanceCount = o.inst[i]; m.userData.draw = o.base + i; });
+    o.pool.forEach((m, i) => { if (o.shadow) { m.visible = true; m.geometry.instanceCount = 0; } else m.visible = i < o.n; if (i >= o.n) return; const g = m.geometry; for (const n of p.names) if (g.attributes[n] !== p.geometry.attributes[n]) g.setAttribute(n, p.geometry.attributes[n]); if (g.index !== p.geometry.index) g.setIndex(p.geometry.index); g.setDrawRange(o.starts[i] / p.size, o.counts[i]); g.instanceCount = o.inst[i]; m.userData.draw = o.base + i; });
   }
   const cam = { e: new Float32Array(16), p: new Float32Array(4), q: '', open: 0, lift: 0 }, _vp = new THREE.Matrix4();
   let lodK = 1, tanH = 1, LIM = new Float32Array(0) /* per asset: end of LOD0, 1, 2 and of everything (m at scale 1) */; const dist = l => 1 / (LOD_F[l] * tanH * lodK), nearOf = (a, l) => (l > 0 ? LIM[a.index * 4 + l - 1] : 0), farOf = (a, l) => LIM[a.index * 4 + (l === a.lods.length - 1 ? 3 : l)];
   /** cells of .4 m that lie inside the outline of a floor with all four corners: its slab */
   /** LOD l ends where the next one departs from the model by less than .8 pixel (1080 lines), within .5 .. 2.5 times the distance that its size alone gives (test/mat/lod_errors.mjs measures it) */
   const endOf = (a, l) => { const d = a.r * dist(l), e = rules.lods && a.kind === 'thing' ? a.err?.[l] : undefined; return e === undefined ? d : Math.min(Math.max(e * .675 / (tanH * lodK), d * .5), d * 2.5); };
-  const rules = { slabs: true, lods: true }, slabs = [], SX = 192, SY = 128; M.light.ready?.then?.(() => { slabs.length = 0; forceView = true; });
-  function slab(l, x, z) {
+  const rules = { slabs: true, lods: true }, slabs = [], given = [] /* those that Rust has */, SX = 192, SY = 128; M.light.ready?.then?.(() => { slabs.length = 0; forceView = true; });
+  function slabOf(l) {
     let a = slabs[l]; if (!a) { a = slabs[l] = new Uint8Array(SX * SY); const O = M.light.outlines[l], c = new Uint8Array((SX + 1) * (SY + 1)), X = [];
       for (let j = 0; j <= SY; j++) { const y = j * .4 - 4 + 1e-4; X.length = 0; for (let k = 0, m = O.length - 1; k < O.length; m = k++) { const [ax, ay] = O[m], [bx, by] = O[k]; if (ay > y !== by > y) X.push(ax + (bx - ax) * (y - ay) / (by - ay)); } X.sort((p, q) => p - q); for (let k = 0; k + 1 < X.length; k += 2) for (let i = Math.max(0, Math.ceil((X[k] + 3) * 2.5)); i <= Math.min(SX, Math.floor((X[k + 1] + 3) * 2.5)); i++) c[j * (SX + 1) + i] = 1; }
-      for (let j = 0, o = 0; j < SY; j++) for (let i = 0; i < SX; i++, o++) { const q = o + j; a[o] = c[q] & c[q + 1] & c[q + SX + 1] & c[q + SX + 2]; } }
-    const i = Math.floor((x + 3) * 2.5), j = Math.floor((4 - z) * 2.5); return i >= 0 && j >= 0 && i < SX && j < SY && a[j * SX + i] === 1;
+      for (let j = 0, o = 0; j < SY; j++) for (let i = 0; i < SX; i++, o++) { const q = o + j; a[o] = c[q] & c[q + 1] & c[q + SX + 1] & c[q + SX + 2]; } } return a;
+  }
+  function slab(l, x, z) {
+    const a = slabOf(l), i = Math.floor((x + 3) * 2.5), j = Math.floor((4 - z) * 2.5); return i >= 0 && j >= 0 && i < SX && j < SY && a[j * SX + i] === 1;
   }
   function cullView(end = N) { // end < N: the camera stands still, only the moving things have to be looked at again
     const c = ctx.camera, q = ctx.quality, e = c.matrixWorld.elements, lvY = M.uniforms.uLevelY.value; tanH = Math.tan(c.fov * Math.PI / 360) / (c.zoom || 1); lodK = q.lod || 1;
     _vp.multiplyMatrices(c.projectionMatrix, _im.copy(c.matrixWorld).invert()); const v = _vp.elements; for (let k = 0; k < 4; k++) { const s = k & 1 ? -1 : 1, j = k >> 1, a = v[3] + s * v[j], b = v[7] + s * v[4 + j], cc = v[11] + s * v[8 + j], d = v[15] + s * v[12 + j], n = 1 / Math.hypot(a, b, cc); P[k * 4] = a * n; P[k * 4 + 1] = b * n; P[k * 4 + 2] = cc * n; P[k * 4 + 3] = d * n; }
     const ex = e[12], ey = e[13], ez = e[14], fx = -e[8], fy = -e[9], fz = -e[10], end3 = dist(3) * (1 + BAND), foliage = q.foliage ?? 1, reach = .4142 / tanH * (REACH_Q[q.name] || 1); let vis = 0;
-    if (LIM.length < assetList.length * 4) LIM = new Float32Array(assetList.length * 8); for (const a of assetList) { const o = a.index * 4, R = REACH[a.kind]; LIM[o + 3] = a.r * dist(3); for (let l = 2; l >= 0; l--) LIM[o + l] = Math.min(endOf(a, l), rules.lods ? R[l] * reach : 1e9, LIM[o + l + 1] * .85); }
+    if (!cull && LIM.length < assetList.length * 4) LIM = new Float32Array(assetList.length * 8); for (const a of assetList) { const o = a.index * 4, R = REACH[a.kind]; LIM[o + 3] = a.r * dist(3); for (let l = 2; l >= 0; l--) LIM[o + l] = Math.min(endOf(a, l), rules.lods ? R[l] * reach : 1e9, LIM[o + l + 1] * .85); }
     // inside the building only the floor we stand on can be seen (plus everything outside)
     let here = -1; if (autoLevel) for (let l = 0; l < 11; l++) if (ey > lvY[l] && ey < lvY[l] + (l ? 3.4 : 6.4) && M.light.inside(l, ex, -ez)) here = l;
     // upper floors seen from outside: coarser models behind the reflecting glass, nothing that the edge of the floor slab or of the slab above hides
     const far_ = M.uniforms.uLevelLod.value, dim = BEHIND_GLASS[ctx.quality.name] || 1 / .45; for (let l = 0; l < 12; l++) far_[l] = !rules.lods ? 1 : here < 0 && l > 0 && l < 11 && !(cam.open >> l & 1) ? dim : here < 0 && l < 11 && cam.open & (cam.open - 1) ? OPEN[ctx.quality.name] || 1 : 1;
-    for (let i = 0; i < end; i++) {
+    if (cull) {
+      if (rules.slabs) for (let l = 0; l < 11; l++) if (cam.open >> l & 1) for (let k = l; k <= Math.min(l + 1, 10); k++) if (given[k] !== slabOf(k)) cull.slab(k, given[k] = slabs[k]);
+      const q = cull.args; for (let k = 0; k < 16; k++) q[k] = P[k]; q[16] = ex; q[17] = ey; q[18] = ez; q[19] = fx; q[20] = fy; q[21] = fz; q[22] = end3; q[23] = foliage; q[24] = spin; q[25] = here; q[26] = cam.open; q[27] = +rules.slabs; q[28] = BAND; q[29] = ONCE; for (let l = 0; l < 13; l++) { q[33 + l] = lvY[l] ?? 0; q[46 + l] = levelMask[l]; q[59 + l] = far_[l] ?? 1; } vis = cull.view(end < N);
+    } else for (let i = 0; i < end; i++) {
       LODV[i] = 0; const l = LV[i]; if (l >= 0 && !levelMask[l]) continue; if (here >= 0 && l !== here && (FL[i] & 2)) continue; if (foliage < 1 && thinned(i)) continue;
       const x = X[i] - ex, y0 = Y[i] + (l >= 0 ? lvY[l] : 0), y = y0 - ey, z = Z[i] - ez, r = R[i], k = l >= 0 && FL[i] & 2 ? far_[l] : 1, glass = k > 1 && l > 0 && !(cam.open >> l & 1), d = Math.sqrt(x * x + y * y + z * z), rel = d * k / r; if (rel > end3) continue; if (x * fx + y * fy + z * fz < -r * 1.5) continue;
       const m = r * 1.25 + d * (.03 + spin); let ok = true; for (let q = 0; q < 16; q += 4) if (P[q] * X[i] + P[q + 1] * y0 + P[q + 2] * Z[i] + P[q + 3] < -m) { ok = false; break; } if (!ok) continue;
@@ -209,7 +262,9 @@ export async function create(ctx) {
   const _im = new THREE.Matrix4(); let autoLevel = true, spin = 0; // spin: wider frustum while the camera turns (navigation may move it after this module's update)
   /** caster list of one cascade: 4 side planes + size in shadow texels */
   function cullCascade({ frustum, texel, index }) {
-    const t0 = performance.now(), lvY = M.uniforms.uLevelY.value; for (let i = 0; i < N; i++) {
+    const t0 = performance.now(), lvY = M.uniforms.uLevelY.value;
+    if (cull) { const q = cull.args; frustum.forEach((p, k) => { if (k > 3) return; q[k * 4] = p.x; q[k * 4 + 1] = p.y; q[k * 4 + 2] = p.z; q[k * 4 + 3] = p.w; }); q[23] = ctx.quality.foliage ?? 1; q[30] = texel * 2.5; q[31] = texel * 7; q[32] = texel; for (let l = 0; l < 13; l++) { q[33 + l] = lvY[l] ?? 0; q[46 + l] = levelMask[l]; } cull.cascade(); }
+    else for (let i = 0; i < N; i++) {
       LODM[i] = 0; if (!(FL[i] & 1) || thinned(i)) continue; const l = LV[i], r = R[i], inside = FL[i] & 2; if (l >= 0 && !levelMask[l]) continue; if (r < texel * (inside ? 7 : 2.5)) continue; const y = Y[i] + (l >= 0 ? lvY[l] : 0); let ok = true;
       for (let k = 0; k < 4; k++) { const p = frustum[k]; if (p.x * X[i] + p.y * y + p.z * Z[i] + p.w < -r * 1.25) { ok = false; break; } } if (!ok) continue; const nl = assetList[AS[i]].lods.length, big = r / texel; LODM[i] = 1 << Math.min(nl - 1, big > 220 ? 0 : big > 60 ? 1 : 2);
     }
@@ -222,5 +277,11 @@ export async function create(ctx) {
     if (cam.q !== ctx.quality.name && cam.q) { ctx.pipeline?.invalidateShadows?.(); if (foliageOf !== (ctx.quality.foliage ?? 1)) restamp(); } foliageOf = ctx.quality.foliage ?? 1; // another tier leaves out other plants
     if (moving) instTex.set(DATA, LW, Math.ceil(ND * 3 / LW)); if (!moved && !moving) return; const t0 = performance.now(), all = moved; moving = false; cam.e.set(e); o[0] = p[0]; o[1] = p[5]; o[2] = p[8]; o[3] = p[9]; cam.q = ctx.quality.name; cam.open = open; cam.lift = lift; forceView = false; cullView(all ? N : ND); if (all) ctx.pipeline?.history?.soften?.(); /* another list or level under a still camera: the frames gathered at rest do not count any more */ stats.cpu = performance.now() - t0;
   }
-  return { group, add, remove, setVisible, setLevelVisible, update, handles, assets: registry, missing, levelMask, /** goes up whenever instances or level visibility change */ get version() { return version; }, get stats() { let v = 0, b = 0; for (const p of pages.values()) { v += p.nv; b += p.capI * 4; for (const n of p.names) b += p.capV * ATTR[n][4]; } return { ...stats, multiDraw: !!md, pages: pages.size, vertices: v, bufferBytes: b, missing: missing.size }; }, set autoLevel(v) { autoLevel = v; forceView = true; }, invalidate() { forceView = true; }, pages, rules /* for tests */ };
+  /** put(material row, distance in m, in view) for the nearest use of every material: which textures are needed first (materials.js) */
+  function nearest(put) {
+    const c = ctx.camera?.matrixWorld.elements, lvY = M.uniforms.uLevelY.value, n = assetList.length, D = new Float32Array(n * 2).fill(1e9); if (!c) return;
+    for (let i = 0; i < N; i++) { const l = LV[i]; if (l >= 0 && !levelMask[l]) continue; const x = X[i] - c[12], y = Y[i] + (l >= 0 ? lvY[l] : 0) - c[13], z = Z[i] - c[14], d = Math.max(Math.sqrt(x * x + y * y + z * z) - R[i], 0), k = AS[i] * 2 + (LODV[i] ? 0 : 1); if (d < D[k]) D[k] = d; }
+    for (const a of assetList) for (let k = 0; k < 2; k++) if (D[a.index * 2 + k] < 1e9) for (const r of a.rows) put(r, D[a.index * 2 + k], k === 0);
+  }
+  return { group, add, remove, release, setVisible, setLevelVisible, update, nearest, handles, assets: registry, missing, levelMask, /** goes up whenever instances or level visibility change */ get version() { return version; }, get stats() { let v = 0, b = 0; for (const p of pages.values()) { v += p.nv; b += p.capI * p.size; for (const n of p.names) b += p.capV * ATTR[n][4]; } return { ...stats, multiDraw: !!md, pages: pages.size, vertices: v, bufferBytes: b, missing: missing.size }; }, set autoLevel(v) { autoLevel = v; forceView = true; }, invalidate() { forceView = true; }, pages, rules, rust: !!cull /* for tests */ };
 }

@@ -422,7 +422,7 @@
   "set": null,
   "tile": 1.0,
   "color": "#1b2327",
-  "rough": 0.07,
+  "rough": 0.03,
   "roughTex": 0.0,
   "metal": 0,
   "normal": 1.0,

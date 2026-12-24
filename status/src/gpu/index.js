@@ -1,6 +1,6 @@
 // ctx.gpu: when the camera rests, the graphics card traces the picture path by path (WebGPU, in threads of its own) and it fades in over the real-time picture; then it goes on refining.
 // Any movement: back to real time at once. Exposure, white balance, glare and display transform stay those of the pipeline (pipeline.source).
-//   state     none (not possible or not wanted) | loading | ready | tracing | shown | failed        reason: why not, for the statistics panel        info: graphics card
+//   state     none (not possible or not wanted) | waiting (starts when the camera rests) | loading | ready | tracing | shown | failed        reason: why not, for the statistics panel        info: graphics card
 //   progress  { spp, target }        stats: { scene, memory, times, change }        enabled = false switches it off
 //   benchmark()  -> Promise<object>: rays per second, time per pass, time to the first pictures at this view; for the test button
 // Order: the scene is packed in small slices while the camera rests (rt/photo_scene.js) -> builder.js makes hierarchies and tables -> worker.js uploads and traces -> stage.js puts the tiles into an HDR picture.
@@ -17,7 +17,7 @@ const TIER = { medium: { spp: 256, bytes: 350 * MB, triangles: 7e5, textures: 4e
 
 export async function create(ctx) {
   const { renderer, camera, store, pipeline: P, params } = ctx, canvas = renderer.domElement, forced = params?.get('gpu') === '1', self = { state: 'none', reason: '', info: null, progress: { spp: 0, target: 0 }, stats: {}, enabled: true };
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent), no = params?.get('gpu') === '0' ? 'switched off' : !navigator.gpu ? 'this browser has no WebGPU' : !P || !G.uExposure ? 'no pipeline' : ctx.deterministic ? 'pictures with a fixed number of frames' : mobile && !forced ? 'not on phones and tablets' : ''; if (no) { self.reason = no; return self; }
+  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent), no = params?.get('gpu') === '0' ? 'switched off' : !navigator.gpu ? 'this browser has no WebGPU' : !P || !G.uExposure ? 'no pipeline' : ctx.deterministic ? 'pictures with a fixed number of frames' : mobile && !forced ? 'not on phones and tablets' : ''; if (no) { self.reason = no; return self; } self.state = 'waiting';
   const tier = () => TIER[ctx.quality.name] || (ctx.quality.name === 'ultra' ? TIER.high : forced ? TIER.medium : null), goal = () => +params?.get('gpuspp') || tier().spp, draw = P.render, stage = createStage(ctx, (dt, c) => draw.call(P, dt, c)), wait = ms => new Promise(r => setTimeout(r, ms));
   let A = null, B = null, budget = 0, world = null, loading = null, job = null, hold = false, locked = null, veil = null, last = null, rested = 0, frames = 0, keys = 0, booting = false, busy = false; // A: worker.js, B: builder.js, world: the scene over there, job: the picture in the making or on the screen, veil: the last real-time picture, laid over the view
   P.render = (dt, c) => { if (!hold || dt === 0) draw.call(P, dt, c); }; // from the first samples on the view is only drawn when there is something new, so that the graphics card is free for the paths. dt = 0: somebody wants a picture now

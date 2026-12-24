@@ -541,5 +541,12 @@
 {"id":"elevator_call","p":[15.001,22.958],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"d-E2"},
 {"id":"sign_floor_9","p":[15.001,22.958],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"floor"},
 {"id":"fire_cabinet","p":[21.027,17.486],"z":0.0,"rot":180.0,"office":0,"part":"fittings","ref":"safety:A-d-stairs"},
-{"id":"fire_cabinet","p":[49.96,15.685],"z":0.0,"rot":0.0,"office":0,"part":"fittings","ref":"safety:B-d-stairs2"}
+{"id":"fire_cabinet","p":[49.96,15.685],"z":0.0,"rot":0.0,"office":0,"part":"fittings","ref":"safety:B-d-stairs2"},
+{"id":"plant_snake","p":[17.377,0.441],"z":-0.015,"rot":29.3,"office":0,"part":"furniture","ref":"balcony","s":0.921},
+{"id":"plant_snake","p":[17.923,0.406],"z":-0.015,"rot":211.4,"office":0,"part":"furniture","ref":"balcony","s":0.924},
+{"id":"plant_ficus","p":[23.006,0.637],"z":-0.015,"rot":31.9,"office":0,"part":"furniture","ref":"balcony","s":1.021},
+{"id":"plant_monstera","p":[23.022,1.662],"z":-0.015,"rot":101.7,"office":0,"part":"furniture","ref":"balcony","s":0.975},
+{"id":"roof_sofa","p":[30.927,34.219],"z":-0.015,"rot":269.9,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"side_table_round","p":[30.84,35.607],"z":-0.015,"rot":0.8,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"plant_ficus","p":[31.009,36.982],"z":-0.015,"rot":41.4,"office":0,"part":"furniture","ref":"balcony","s":0.916}
 ]}

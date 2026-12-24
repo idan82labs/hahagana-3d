@@ -86,7 +86,7 @@ impl Maps {
         Ok(h.into_iter().map(bake::from_half).collect())
     }
     /// The slow part: noise filter over the raw samples
-    fn make(&self, a: &Atlas, k: u32, bands: &Bands) -> Result<(), String> {
+    fn make(&self, a: &Atlas, k: u32, bands: &Bands, spots: bool) -> Result<(), String> {
         let (size, t) = (self.size, Instant::now());
         let cover = bands.plane(COVER)?;
         let known: Vec<bool> = cover.iter().map(|c| *c > 0.0).collect();
@@ -101,8 +101,12 @@ impl Maps {
             let half = |h: usize| (from..to).map(|c| bands.plane(h * CHANNELS + c)).collect::<Result<Vec<_>, _>>();
             let mut h = Halves { size, a: half(0)?, b: half(1)? };
             let colour = from >= LAMP;
-            lightmap::calm(&mut h, &with_data, &if colour { vec![0..to - from] } else { (0..to - from).map(|c| c..c + 1).collect() });
+            let rest = lightmap::sparse(&mut h, &with_data, &if colour { vec![0..to - from] } else { (0..to - from).map(|c| c..c + 1).collect::<Vec<_>>() }, 2u32.saturating_sub(k));
+            if spots && (LAMP..AO).contains(&from) {
+                eprintln!("  {} texels with light that leaked out of lamps", lightmap::spots(&mut h, &with_data, 0..to - from));
+            }
             let mut px = if h.a.iter().all(|p| p.iter().all(|v| *v == 0.0)) { h.a } else { lightmap::clean(h, &with_data, &normal, &[4, 5, 7][k.min(2) as usize..], &Filter::default()) };
+            rest.back(&mut px, &with_data, size);
             lightmap::fill(&mut px, &known, &id, size);
             px.iter().try_for_each(|p| put(p))?;
             eprintln!("  channels {from} to {} filtered: {:.1} s", to - 1, t.elapsed().as_secs_f32());
@@ -128,7 +132,7 @@ pub fn finish(args: &Args) -> Result<(), String> {
         if bands.done() < bands.total() {
             return Err(format!("{}: {} of {} bands", bands.path.display(), bands.done(), bands.total()));
         }
-        maps.make(&a, k, &bands)?;
+        maps.make(&a, k, &bands, args.flag("spots"))?;
     }
     if args.flag("tidy") {
         let _ = std::fs::remove_file(&bands.path);

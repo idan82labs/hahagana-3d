@@ -1,5 +1,5 @@
 // What the hierarchy has to know about a material (RtBuilder in engine/crates/rt-wasm/src/bind.rs)
-export const TWO_SIDED = 1, FOLIAGE = 2, GLASS = 4, UNIT_UV = 8, PAINT = 16, LAMP = 32, SKIP = 128; // PAINT is for worker.js only: the colour comes from the variant of the instance
+export const TWO_SIDED = 1, FOLIAGE = 2, GLASS = 4, UNIT_UV = 8, PAINT = 16, LAMP = 32, BLADES = 64, SKIP = 128; // for worker.js only: PAINT, the colour comes from the variant of the instance; BLADES, leaves modelled one by one, not cards that need holes
 /** lamps do not stop shadow rays, so that these can aim at the middle of a luminaire; screens and signs do */
 const LAMPS = ['office', 'common', 'retail', 'facade', 'street'];
 /** size of the material table: 10 bits per triangle pair, the last 8 rows are the car colours, one per variant. Later materials borrow the most similar row (aliases in tables.js) */
@@ -14,5 +14,5 @@ export const isPane = (id, d) => /^glass_/.test(id) || !!d?.flags?.includes('gla
 /** id and entry of data/materials.json -> byte */
 export function rowFlags(id, d) {
   const f = d?.flags || [], leaf = f.includes('foliage'), glass = isPane(id, d); let r = 0;
-  if (leaf || f.includes('two_sided')) r |= TWO_SIDED; if (leaf) r |= FOLIAGE; if (glass) r |= SOLID_GLASS.test(id) ? GLASS : SKIP; if (d?.atlas) r |= UNIT_UV; if (d?.slot === 'paint' || id === 'car_paint') r |= PAINT; if (LAMPS.includes(d?.emit?.channel)) r |= LAMP; return r;
+  if (leaf || f.includes('two_sided')) r |= TWO_SIDED; if (leaf) r |= id === 'fol_indoor' ? FOLIAGE | BLADES : FOLIAGE; if (glass) r |= SOLID_GLASS.test(id) ? GLASS : SKIP; if (d?.atlas) r |= UNIT_UV; if (d?.slot === 'paint' || id === 'car_paint') r |= PAINT; if (LAMPS.includes(d?.emit?.channel)) r |= LAMP; return r;
 }

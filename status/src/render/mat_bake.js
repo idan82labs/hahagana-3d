@@ -1,4 +1,5 @@
 // Baked transfer light (CONTRACT.md section 6): lightmap atlases T0-T3 per level and layout variant, irradiance volume for furniture.
+// Phones (ctx.quality.lean): one variant of each map, and only for the first and the last storey, the ground, and the storey that is visited (setHigh); the others are lit by the probes.
 // Everything is optional: without assets/bake/manifest.json the analytic light in glsl/uber_light.glsl.js stays active, and so does it for every level, variant or model without a fitting map.
 //
 // manifest.json (schema "status-bake/1"):
@@ -16,7 +17,8 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { createBakeLoader } from './bake_codec.js';
-import { MW, MH } from './mat_maps.js';
+import { GW, GH } from './mat_maps.js';
+import { lean as small } from '../core/quality.js';
 const half = THREE.DataUtils.toHalfFloat, mid = (a, b) => ((a & b) + (((a ^ b) >>> 1) & 0x7f7f7f7f)) | 0; // mean of two RGBA8 colours, all four channels at once
 /** an RGBA8 picture of w x w at twice the size, bilinear, an eighth of it per turn of the event loop */
 export async function twice(px, w, pause = () => null) {
@@ -34,7 +36,7 @@ export async function createBake(ctx, U, aux) {
   /** was the map of level `id` made for this model? layouts = asset.extras.lightmap.id of its GLB, { level: id of the atlas }. A model with another atlas spoils map A of the whole storey (its walls threw other shadows); map B, the bare floor, stays good for the others. A model that names no atlas was built again and not unwrapped yet: only that one goes without its map */
   const told = new Set(), spoiled = new Set(); out.layout = id => entry(id)?.layout || 'plan'; out.fits = (id, layouts, name = '') => { const e = entry(id), want = Object.values(e?.geo || {}); if (!e) return false; const have = layouts?.[id] ?? layouts?.[src(id)]; if (!want.length || want.includes(have)) return true; if (have && !e.single && !spoiled.has(src(id))) { spoiled.add(src(id)); ids.forEach((q, l) => { if (src(q) === src(id) && holders[l].lm.x) holders[l].lm.x = bits(e, id); }); } const k = `${id} ${have}`; if (!told.has(k)) { told.add(k); console.warn(`light maps ${id}: ${name || 'a model'} ${have ? `has another atlas (${have})` : 'does not name its atlas'}, it gets the analytic light`); } return false; };
 
-  const codec = ctx.bakeCodec || createBakeLoader(assets, man, base), variants = e => ['A', 'B'].filter(v => e.lm[v]?.length), pause = () => (ctx.deterministic ? null : new Promise(f => setTimeout(f)));
+  const codec = ctx.bakeCodec || createBakeLoader(assets, man, base), lean = !!ctx.quality?.lean, last = ctx.levels.levels.length - 1, /** phones: its map stays */ kept = id => { const l = ids.indexOf(id); return !lean || l === 0 || l >= last; }, variants = e => ['A', 'B'].filter(v => e.lm[v]?.length).slice(0, lean ? 1 : 2), pause = () => (ctx.deterministic ? null : new Promise(f => setTimeout(f)));
   /** which of the two layouts have a map (uLm.x) */
   function bits(e, id) { if (e.single) return 3; const V = variants(e), a = V.includes('A') && !spoiled.has(src(id)); return V.includes('B') ? (a ? 3 : 2) : a ? 3 : 0; }
   function arrayTexture(size, layers) {
@@ -48,28 +50,28 @@ export async function createBake(ctx, U, aux) {
   /** unpacks the variants of one level one after the other into layers first, first + 4 */
   async function fill(id, a, first, alive = () => true) { for (const [n, v] of variants(entry(id)).entries()) { const m = await codec.loadMap(src(id), v, a.size); if (!alive()) return false; if (m.width > a.size) throw new Error(`light map of ${m.width} px, expected ${a.size}`); for (let [k, q] of m.layers.entries()) { for (let w = m.width; w < a.size; w *= 2) { q = await twice(q, w, pause); if (!alive()) return false; } /* map B may be coarser than A */ await a.put(first + n * 4 + k, q); if (!alive()) return false; } } return true; }
   function show(h, id, a, first) {
-    const e = entry(id), V = variants(e); for (let v = 0; v < 2; v++) { const k = 'AB'[v], c = e.tint?.[k] || e.tint?.[V[0]] || [[1, 1, 1], [1, 1, 1]], s = e.scale?.[k] || e.scale?.[V[0]] || [1, 1, 1, 1]; c.forEach((q, i) => h.tint.value[v * 2 + i].fromArray(q)); for (let i = 0; i < 4; i++) Array.isArray(s[i]) ? h.scale.value[v * 4 + i].fromArray(s[i]) : h.scale.value[v * 4 + i].setScalar(s[i]); }
+    const e = entry(id), V = variants(e); for (let v = 0; v < 2; v++) { const k = lean ? V[0] : 'AB'[v], c = e.tint?.[k] || e.tint?.[V[0]] || [[1, 1, 1], [1, 1, 1]], s = e.scale?.[k] || e.scale?.[V[0]] || [1, 1, 1, 1]; c.forEach((q, i) => h.tint.value[v * 2 + i].fromArray(q)); for (let i = 0; i < 4; i++) Array.isArray(s[i]) ? h.scale.value[v * 4 + i].fromArray(s[i]) : h.scale.value[v * 4 + i].setScalar(s[i]); }
     h.tex.value = a.ext; h.lm.set(bits(e, id), first, V.length > 1 ? 4 : 0, e.furnished ? 1 : 0); ctx.pipeline?.history?.soften?.();
   }
 
   // ---------- low resolution: one array per size for all levels, a level is lit by its map as soon as that is there
-  const uniq = [...new Set(ids.filter(id => entry(id)?.lm).map(src))], bySize = new Map(); for (const id of uniq) { const q = bySize.get(maps[id].lm.low) || bySize.set(maps[id].lm.low, []).get(maps[id].lm.low); q.push(id); }
+  const uniq = [...new Set(ids.filter(id => entry(id)?.lm && kept(id)).map(src))], bySize = new Map(); for (const id of uniq) { const q = bySize.get(maps[id].lm.low) || bySize.set(maps[id].lm.low, []).get(maps[id].lm.low); q.push(id); }
   if (uniq.length) assets.track('bake:low', async () => { for (const [size, list] of bySize) { const a = arrayTexture(size, list.reduce((s, id) => s + variants(maps[id]).length * 4, 0)); let at = 0; for (const id of list) { const first = at; at += variants(maps[id]).length * 4; try { await fill(id, a, first); a.finish(); ids.forEach((q, l) => { if (src(q) !== id) return; const h = holders[l]; h.low = [a, first]; if (out.high?.level !== l) show(h, q, a, first); out.low.push(q); }); } catch (e) { ctx.report?.('light maps ' + id, e); } } } });
   // ---------- high resolution for the level the camera is in
-  let want = -1, turn = 0; const back = l => { const h = holders[l]; h.low ? show(h, ids[l], ...h.low) : h.lm.set(0, 0, 0, 0); };
+  let want = -1, turn = 0; const back = l => { const h = holders[l]; if (h.low) show(h, ids[l], ...h.low); else { h.lm.set(0, 0, 0, 0); h.tex.value = null; } };
   out.setHigh = async l => {
     const id = l >= 0 ? ids[l] : null, max = ctx.quality.lmHi || 2048, key = l >= 0 ? l * 8192 + max : -1; if (want === key) return; want = key; const mine = ++turn, old = out.high; let from = 0;
     if (old && id && src(ids[old.level]) === src(id)) { if (old.level !== l) { back(old.level); old.level = l; show(holders[l], id, old.a, 0); } if (old.a.size <= max) from = old.a.size; } else if (old) { out.high = null; back(old.level); old.a.dispose(); }
-    const q = id && entry(id)?.lm, steps = []; if (!q) return; for (let s = Math.min(q.size, max); s > Math.max(q.low, from); s /= 2) steps.unshift(s); if (ctx.deterministic) steps.splice(0, steps.length - 1);
+    const q = id && entry(id)?.lm, steps = []; if (!q) return; const all = kept(id) || kept(src(id)); /* false: there is no small one yet */ for (let s = Math.max(Math.min(q.size, max), all ? 0 : q.low); s > Math.max(all ? q.low : q.low / 2, from); s /= 2) steps.unshift(s); if (ctx.deterministic) steps.splice(0, steps.length - 1);
     for (const size of steps) { const a = arrayTexture(size, variants(entry(id)).length * 4), ok = await fill(id, a, 0, () => turn === mine).catch(e => { ctx.report?.('light maps ' + id, e); return false; }); if (!ok || turn !== mine) { a.dispose(); return; } a.finish(); show(holders[l], id, a, 0); out.high?.a.dispose(); out.high = { level: l, a }; }
   };
   // ---------- irradiance volume: transfer probes are combined with the current light on the CPU, RGBA16F 3D textures on the GPU: c0 + c1.xyz of daylight for r, g, b, and the lamps
   if (man.volume) assets.track('bake:volume', async () => {
     const v = man.volume, [raw, col] = await Promise.all([assets.bin(base + v.file), v.tints ? assets.bin(base + v.tints).catch(e => { ctx.report?.('bake volume tints', e); return null; }) : null]), bytes = new Uint8Array(raw), tints = col && col.byteLength * 15 === raw.byteLength ? new Uint8Array(col) : null, [nx, ny] = v.size, nh = v.heights.length, nl = v.levels.length, n = nx * ny * nh, CH = 15, make = (type, T) => { const t = new THREE.Data3DTexture(new T(n * nl * 4), nx, ny, nh * nl); t.format = THREE.RGBAFormat; t.type = type; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }, tex = [0, 1, 2, 3].map(() => make(THREE.HalfFloatType, Uint16Array)), lampWay = make(THREE.UnsignedByteType, Uint8Array); // the ray tracer reads the four parts too (src/rt/volume.js)
     U.uVol.value = tex; U.uVolDir.value = lampWay; U.uVolXf.value.set(v.origin[0], v.origin[1], 1 / (v.step * nx), 1 / (v.step * ny)); U.uVolH.value.set(v.heights[0], nh > 1 ? 1 / (v.heights[1] - v.heights[0]) : 0, nh, nl * nh); ctx.levels.levels.forEach((l, i) => { const k = v.levels.indexOf(src(l.id)) >= 0 ? src(l.id) : l.id, z = v.heightsOf?.[k] || v.heights; U.uVolLevel.value[i] = v.levels.indexOf(k); U.uVolZ.value[i].set(z[0], nh > 1 ? 1 / (z[1] - z[0]) : 0); });
-    // tiles of layer 11: first daylight, then lamps, each storey by storey and height by height
-    const per = Math.floor(MW / nx), room = per * Math.floor(MH / ny), dirs = room >= 2 * nl * nh, ratio = r => Math.max(0, Math.min(255, Math.round((r / 3.2 + .5) * 255))), LUM = [.2126, .7152, .0722];
-    const tile = (t, px, at) => aux?.put(11, (t % per) * nx, Math.floor(t / per) * ny, nx, ny, px.slice(at * 4, (at + nx * ny) * 4));
+    // tiles of layer 11 (phones: and 12): first daylight, then lamps, each storey by storey and height by height
+    const per = Math.floor(GW / nx), rows = Math.floor(GH / ny), dirs = per * rows * (small ? 2 : 1) >= 2 * nl * nh, ratio = r => Math.max(0, Math.min(255, Math.round((r / 3.2 + .5) * 255))), LUM = [.2126, .7152, .0722];
+    const tile = (t, px, at) => aux?.put(11 + Math.floor(t / (per * rows)), (t % per) * nx, (Math.floor(t / per) % rows) * ny, nx, ny, px.slice(at * 4, (at + nx * ny) * 4));
     U.uDirXf.value.set(v.origin[0], v.origin[1], 1 / v.step, 0); U.uDirTl.value.set(nx, ny, per, 0);
     const w = new Float32Array(CH * 3), sig = { k: '' }; let cursor = nl;
     const lampDir = lampWay.image.data, dayDir = new Uint8Array(n * nl * 4); lampDir.fill(128); dayDir.fill(128);

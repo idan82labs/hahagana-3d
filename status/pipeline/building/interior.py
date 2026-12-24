@@ -19,7 +19,7 @@ import argparse, json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from interior_plan import *  # noqa: E402
-import interior_core, interior_fit, interior_parts, interior_proxy  # noqa: E402
+import balconies, interior_core, interior_fit, interior_parts, interior_proxy  # noqa: E402
 
 GLB_LEVELS = ("L01", "L02", "L03", "L04", "L05", "L06"); SAME = {"L06": ("L06", "L07", "L08", "L09", "L10")}
 
@@ -106,7 +106,7 @@ def main():
         os.utime(f if kept else tmp, (t, t)); kept or tmp.replace(f)            # dated when reading began: --stale then sees sources saved meanwhile
         for q in SAME.get(lv, (lv,)):
             G = F if q == lv else storey_of(F, L, q)
-            dump(root / f"data/instances/bld_{q}.json", {"schema": "status-instances/1", "level": q, "frame": "B, z above the finished floor of the level", "asset": None}, "items", G.items); dump(root / f"data/lights/{q}.json", None, None, G.lamps)
+            dump(root / f"data/instances/bld_{q}.json", {"schema": "status-instances/1", "level": q, "frame": "B, z above the finished floor of the level", "asset": None}, "items", G.items + balconies.items(q)); dump(root / f"data/lights/{q}.json", None, None, G.lamps)
         n = {p.name.split("/")[1]: p.tri_count() for p in B.k.parts.values()}
         print(f"{lv}: {sum(n.values())} tris {n}, {f.stat().st_size / 1e6:.2f} MB, {len(F.items)} instances, {len(F.lamps)} lamps {sum(l['klm'] for l in F.lamps):.0f} klm, offices {'from offices.json' if L.final_ix else 'PROVISIONAL'}, {time.time() - t:.1f} s, {'same model as before' if kept else f'NEW model: its light map coordinates have to be made again, pipeline/bake/unwrap.py {lv}'}")
         if not a.quiet:

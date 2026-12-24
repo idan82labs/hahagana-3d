@@ -11,7 +11,7 @@
 import json, math, os, sys, time
 import numpy as np
 from common import *
-from treekit import CE, write_glb
+from treekit import CE, lift, write_glb
 
 OUT = ROOT / "assets/plants"
 INFO = CACHE / "info"; INFO.mkdir(exist_ok=True)
@@ -50,7 +50,7 @@ def trees(ids):
         t = time.time(); T = species.TREES[n]["f"](); e = extent(T["lods"][0]); k = T["size"][0] / e[5]
         for l in T["lods"]:
             for m in l.values():
-                for a in m.a: a[:, :3] *= k                                     # design height = height of the opaque tree
+                for a in m.a: a[:, :3] *= k; a[:, 11] = lift(a[:, 11])          # design height = height of the opaque tree
         b = [v * k for v in e]; tris, box = write_glb(OUT / f"{n}.glb", T["lods"]); np.savez_compressed(GLB / f"{n}.npz", **{f"{m}|{k}": v for m, q in T["lods"][0].items() for k, v in zip("af", (q.done()[0].astype(np.float32), q.done()[1].astype(np.int32)))}, ids=np.array(CE.ids))
         (INFO / f"{n}.json").write_text(json.dumps(dict(lods=tris, bbox=b, materials=sorted({m for l in T["lods"] for m in l}), bytes=(OUT / f"{n}.glb").stat().st_size)))
         if os.environ.get("SHEET") != "0": cv2.imwrite(str(CACHE / "sheet" / f"{n}.jpg"), sheet(T, n, short=os.environ.get("SHEET") == "2"), [cv2.IMWRITE_JPEG_QUALITY, 88])
@@ -69,7 +69,7 @@ def materials():
     br, gr, pa, eu = (.217, .172, .130), (.33, .305, .268), (.33, .285, .228), (.47, .415, .335)
     M = {"bark_brown": bark("bark_brown", 1.0, .93, "#f2ece6", avg=br), "bark_grey": bark("bark_grey", 1.0, .86, "#e6e2da", avg=gr), "bark_palm": bark("bark_palm", 1.0, .90, "#eee6da", avg=pa), "bark_eucalyptus": bark("bark_eucalyptus", 1.1, .72, avg=eu), "bark_olive": bark("bark_brown", .8, .93, "#fcfdff", 1.1, br), "bark_pine": bark("bark_brown", 1.0, .93, "#f5d2ba", 1.1, br), "bark_cypress": bark("bark_brown", 1.0, .93, "#fff6ea", avg=br),
             "leaf_ficus": leaf(["ficus0", "ficus1", "ficus2"]), "leaf_olive": leaf(["olive0", "olive1", "olive2"]), "leaf_carob": leaf(["carob0", "carob1", "carob2"]), "leaf_eucalyptus": leaf(["eucb0", "eucb1"]), "leaf_cypress": leaf(["cypress0", "cypress1"]), "leaf_pine": leaf(["pineb0", "pineb1"]), "leaf_jacaranda": leaf(["jac1", "jac2"]), "leaf_street": leaf(["street0", "street1"]), "petal_blossom": leaf(["blossom0", "blossom1"]),
-            "leaf_date": leaf(["date0", "date1"]), "leaf_syagrus": leaf(["syag0"]), "leaf_washingtonia": leaf(["wash0", "wash1"]), "leaf_palm_dead": leaf(["wash_dead0", "wash_dead1"]), "palm_petiole": plain("#827c46", .55), "wood_stake": {**plain("#bda684", .74), "set": "wood_oak", "tile": 1.2, "roughTex": 1, "normal": 1.2, "grain": True, "avg": [.418, .312, .190]}, "tree_far": leaf(["ficus0", "euc0", "olive0"], atlas="atlas_trees_far")}
+            "leaf_date": leaf(["date0", "date1"]), "leaf_syagrus": leaf(["syag0"]), "leaf_washingtonia": leaf(["wash0", "wash1"]), "leaf_palm_dead": leaf(["wash_dead0", "wash_dead1"]), "palm_petiole": plain("#827c46", .55), "wood_stake": {**plain("#c3ab88", .74), "set": "wood_oak", "tile": 1.2, "roughTex": 1, "normal": 1.2, "grain": True, "avg": [.418, .312, .190]}, "tree_far": leaf(["ficus0", "euc0", "olive0"], atlas="atlas_trees_far")}
     for k, (r, t, s) in LEAFMAT.items(): M[k].update(rough=r, translucency=t, spec=s)
     for k, c in LEAF.items(): M[k]["color"] = "#" + "".join(f"{round(float(v) * 255):02x}" for v in lin2srgb(c)); M[k]["avg"] = [round(a * b, 4) for a, b in zip(M[k]["avg"], c)]
     return M

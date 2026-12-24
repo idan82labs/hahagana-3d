@@ -86,8 +86,13 @@ class Shop:
             else: down(P, s.trim, q, z, up=True)
 
     def service(s):
-        """sprinklers, detector, camera, diffusers"""
-        for i, p in enumerate(spread(s.area, 3.6, .8)[:14]): s.C.add(("sprinkler", "diffuser_ac", "sprinkler", "smoke_detector", "cctv_dome")[i % 5], (p[0] + .31, p[1] + .23), s.ang, Z, part="ceiling", ref=s.r.id) if s.area.buffer(-.4).covers(Point(p[0] + .31, p[1] + .23)) else None
+        """sprinklers, detector, camera, diffusers; what would sit under a lamp moves aside"""
+        lamps = unary_union([foot(i) for i in s.C.items if i.get("ref") == s.r.id and i["id"].startswith("lamp_") and abs(i["z"] - Z) < .05]).buffer(.03); room = s.area.buffer(-.4)
+        for i, p in enumerate(spread(s.area, 3.6, .8)[:14]):
+            id = ("sprinkler", "diffuser_ac", "sprinkler", "smoke_detector", "cctv_dome")[i % 5]; p = np.array([p[0] + .31, p[1] + .23])
+            if not room.covers(Point(p)): continue
+            for q in [p] + [p + d * (s.v * math.cos(a) + s.u * math.sin(a)) for d in (.15, .3, .45, .6) for a in np.arange(8) * math.pi / 4]:
+                if room.covers(Point(q)) and not foot(dict(id=id, p=q, rot=s.ang)).intersects(lamps): s.C.add(id, q, s.ang, Z, part="ceiling", ref=s.r.id); break
 
     def clear(s, f, d):
         """no furniture of the layout within d of a wall face"""

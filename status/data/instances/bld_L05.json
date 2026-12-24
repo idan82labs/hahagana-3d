@@ -628,5 +628,11 @@
 {"id":"elevator_call","p":[15.001,23.655],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"d-E1"},
 {"id":"sign_floor_5","p":[15.001,23.655],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"floor"},
 {"id":"elevator_call","p":[15.001,22.958],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"d-E2"},
-{"id":"sign_floor_5","p":[15.001,22.958],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"floor"}
+{"id":"sign_floor_5","p":[15.001,22.958],"z":0.0,"rot":90.0,"office":0,"part":"signs","ref":"floor"},
+{"id":"plant_ficus","p":[22.994,0.629],"z":-0.015,"rot":21.7,"office":0,"part":"furniture","ref":"balcony","s":1.026},
+{"id":"plant_monstera","p":[23.029,1.693],"z":-0.015,"rot":102.5,"office":0,"part":"furniture","ref":"balcony","s":1.012},
+{"id":"cafe_table_wood","p":[32.054,33.597],"z":-0.015,"rot":89.7,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"cafe_chair","p":[32.021,32.561],"z":-0.015,"rot":5.7,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"cafe_chair","p":[32.062,34.635],"z":-0.015,"rot":186.6,"office":0,"part":"furniture","ref":"balcony"},
+{"id":"plant_palm","p":[31.196,36.897],"z":-0.015,"rot":201.7,"office":0,"part":"furniture","ref":"balcony","s":0.945}
 ]}

@@ -82,12 +82,7 @@ void main() {
 #ifdef LIGHTMAP
   if (uv1.x < .9999) probes = false;
 #endif
-  sampleVolume(
-#ifdef INSTANCED
-    vLoc,
-#else
-    vLoc + normalize(n) * .1, // thin parts sit in the walls: ask the room in front of them
-#endif
+  sampleVolume(vLoc + normalize(n) * .1, // thin parts, door frames and pictures sit in the walls: ask the room in front of them
     probes ? level : -1, office > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) * texelFetch(uMatTex, ivec2(4, OFF_ROW + min(office, uOfficeCount - 1) * 4 + 1), 0).rgb : vec3(level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y));
 #endif
   gl_Position = clipPosition(wp);

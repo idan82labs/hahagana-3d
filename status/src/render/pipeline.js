@@ -57,7 +57,7 @@ export async function create(ctx) {
     draw(material, target) { renderer.setRenderTarget(target); renderer.renderBufferDirect(cam, driver, triGeo, material, tri, null); },
     /** render targets that depend on the internal size. The view moves with fewer pixels than it rests with (core/resolution.js), so two sizes stay allocated: the largest and the one in use; changing between them costs nothing.
      *  get(w, h, key) -> what make(w, h, key) returned, plus w, h, key, at; trim() after the last use of the old size, once per frame; key: other formats of the same size; most: megapixels of both sizes together */
-    sizes(make, free, most = () => ({ low: 2.6, medium: 6.5, high: 14, ultra: 25 })[ctx.quality.name] ?? 14) {
+    sizes(make, free, most = () => (ctx.quality.lean ? 1.2 * ctx.quality.start : ({ low: 2.6, medium: 6.5, high: 14, ultra: 25 })[ctx.quality.name] ?? 14)) { // lean: one size only
       let all = [], now = null, clock = 0; const area = s => s.w * s.h; return {
         get(w, h, key = 0) { let s = all.find(s => s.w === w && s.h === h && s.key === key); if (!s) all.push(s = Object.assign(make(w, h, key), { w, h, key })); s.at = ++clock; return now = s; },
         /** allocates a size before it is needed; targets(s) -> list */ ahead(w, h, targets) { if (!now || all.some(s => s.w === w && s.h === h && s.key === now.key) || (area(now) + w * h) / 1e6 > most()) return; const s = Object.assign(make(w, h, now.key), { w, h, key: now.key, at: ++clock }); all.push(s); for (const t of targets(s)) renderer.initRenderTarget(t); },

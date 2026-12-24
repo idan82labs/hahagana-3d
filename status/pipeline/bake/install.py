@@ -4,12 +4,13 @@
     install.py L04 COPY --note                                          remember which models the app has now (when the frozen copy is made)
     install.py L04 COPY --rt-bake PROGRAM --work DIR [--out assets/bake] [--now]
 
-A model is only exchanged if the one in the app has other light map coordinates than the copy. If somebody has put a third version there since the copy was made, nothing is installed:
-that storey needs a new bake. Nor is anything installed if the light differs too much from what the app shows now (`rt-bake test`; if the difference is wanted: ANYWAY=1). Everything is
+A model is only exchanged if the one in the app has other light map coordinates than the copy. If somebody has put a third version there since the copy was made, it is not overwritten:
+the coordinates are made for that version (unwrap.py); if its surfaces lie in the same places of the map, it is installed, if not, nothing is and the storey needs a new bake. Nor is anything installed if the light differs too much from what the app shows now (`rt-bake test`; if the difference is wanted: ANYWAY=1). Everything is
 copied next to its place first and then renamed, the manifest last, so the app never sees models and maps that do not belong together.
 As long as there is a file "hold" in the work folder, only calls with --now install anything: somebody wants to look at the finished rooms first (rt-bake view --sheet)."""
-import argparse, json, os, shutil, struct, subprocess, sys
+import argparse, json, os, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
+from tidy import tidy
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -21,10 +22,29 @@ def ids(p):
     except (OSError, KeyError, ValueError, struct.error): return {}
 
 
+def shape(p):
+    """fingerprint of everything in a model but the light map coordinates"""
+    from unwrap import Glb
+    with tempfile.TemporaryDirectory() as d: q = Path(d) / "m.glb"; shutil.copyfile(p, q); tidy(q); return Glb(q).base
+
+
+def renew(l, copy, m, work):
+    """the app has a newer version of model m than the copy: the same light map coordinates for it. False if they come out differently"""
+    with tempfile.TemporaryDirectory(dir=work) as d:
+        d = Path(d); (d / "assets/geo").mkdir(parents=True); (d / "pipeline/bake").mkdir(parents=True); (d / "data").symlink_to((copy / "data").resolve()); shutil.copytree(copy / "pipeline/bake/atlas", d / "pipeline/bake/atlas")
+        for p in (copy / "assets/geo").glob("*.glb"): (d / "assets/geo" / p.name).symlink_to(p.resolve())
+        for p in (copy / "assets").iterdir():
+            if p.name != "geo": (d / "assets" / p.name).symlink_to(p.resolve())
+        q = d / m; q.unlink(); shutil.copyfile(ROOT / m, q); tidy(q)
+        r = subprocess.run([sys.executable, ROOT / "pipeline/bake/unwrap.py", l, "--src", d, "--out", d])
+        if r.returncode or ids(q) != ids(copy / m): return False
+        shutil.copyfile(q, copy / m); return True
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("level"); a.add_argument("copy", type=Path); a.add_argument("--note", action="store_true"); a.add_argument("--now", action="store_true"); a.add_argument("--rt-bake"); a.add_argument("--work", type=Path); a.add_argument("--out", type=Path, default=Path("assets/bake")); a = a.parse_args()
     l, note, out = a.level, a.copy / "before.json", ROOT / a.out; atlas = json.loads((a.copy / f"pipeline/bake/atlas/{l}.atlas.json").read_text()); models = [f["glb"] for f in atlas["files"]]
-    if a.note: note.write_text(json.dumps({m: ids(ROOT / m) for m in models})); return
+    if a.note: note.write_text(json.dumps({m: {"id": ids(ROOT / m), "shape": shape(ROOT / m) if (ROOT / m).exists() else None} for m in models})); return
     # What the app shows now is known from the notes in "prev"; pack sees these and the new ones of this storey, whatever else is finished or under way in the work folder.
     prev, ready, stage = a.work / "prev", a.work / "ready" / l, a.work / "stage"; first = not prev.exists(); prev.mkdir(exist_ok=True)
     notes = lambda of, which: [p for p in sorted(of.glob(f"{which}[AB].*")) if p.suffix in (".json", ".air")]
@@ -36,7 +56,9 @@ def main():
     for m in models:
         new, here = ids(a.copy / m), ids(ROOT / m)
         if here == new: continue
-        if here != before[m]: sys.exit(f"{l}: {m} has been replaced since the copy was made, nothing installed. Bake the storey again (FRESH=1)")
+        if (ROOT / m).exists() and shape(ROOT / m) not in (before[m].get("shape"), shape(a.copy / m)):
+            print(f"{l}: {m} has been changed since the copy was made", flush=True)
+            if not renew(l, a.copy, m, a.work): sys.exit(f"{l}: its surfaces have other places in the map now, nothing installed. Bake the storey again (FRESH=1)")
         change.append(m); shell = Path(m).stem
         if shell.startswith("bld_L"): change += [f for f in (f"data/instances/{shell}.json", f"data/lights/{shell[4:]}.json") if (a.copy / f).exists() and (not (ROOT / f).exists() or (a.copy / f).read_bytes() != (ROOT / f).read_bytes())]
     # maps and manifest for the models as they will be

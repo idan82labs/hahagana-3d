@@ -3,7 +3,7 @@
 //   part = { position, index, ids (interleaved material row + office word), uv, color, material (row if there are no ids) }, arrays as in render/mat_geometry.js
 import init, { RtBuilder, RtLights } from '../../assets/rt/rt_wasm.js';
 import { reduce, prune, triangles } from './reduce.js';
-import { FOLIAGE, PAINT, PAINT_ROW, SQUARES } from './flags.js';
+import { FOLIAGE, PAINT, BLADES, PAINT_ROW, SQUARES } from './flags.js';
 
 const F = new Float32Array(), I = new Uint32Array(), S = new Uint16Array(), B = new Uint8Array(), things = new Map(), coarse = new Map(), DETAIL = [400, 150, 60, 20]; // things: key -> parts, coarse: key -> [{ parts, n: triangles } …] from fine to coarse
 let flags = B, bare = B, glows = B, swap = null, alias = S; // swap: { rows, data } = replacement row of every material for every palette (uPaletteTex); alias: rows for materials from PAINT_ROW on
@@ -57,7 +57,7 @@ function spread({ keys, data, budget, fine }) {
 export const OPS = {
   async init(m) { await init({ module_or_path: m.module }); },
   /** per material row, see RtBuilder.new; palettes for `offices` of a build */
-  tables(m) { if (m.glow) { if (lights) lights.materials(m.glow); else lights = new RtLights(m.glow); glows = new Uint8Array(flags.length || 1024); } if (m.flags) { flags = m.flags; bare = flags.map(f => f & ~PAINT); } if (m.glow) { glows = new Uint8Array(flags.length); for (let i = 0; i < m.glow.length; i += 6) glows[m.glow[i]] = m.glow[i + 5] > 1 ? 2 : 1; } if (m.swap) swap = m.swap; if (m.alias) alias = m.alias; },
+  tables(m) { if (m.glow) { if (lights) lights.materials(m.glow); else lights = new RtLights(m.glow); glows = new Uint8Array(flags.length || 1024); } if (m.flags) { flags = m.flags; bare = flags.map(f => f & ~(PAINT | BLADES | (f & BLADES ? FOLIAGE : 0))); } if (m.glow) { glows = new Uint8Array(flags.length); for (let i = 0; i < m.glow.length; i += 6) glows[m.glow[i]] = m.glow[i + 5] > 1 ? 2 : 1; } if (m.swap) swap = m.swap; if (m.alias) alias = m.alias; },
   /** things: [[key, parts]]; tiny: loose pieces below this size (m) are left out. Returns triangles per thing */
   keep(m) { return m.things.map(([k, parts]) => { const list = m.tiny ? parts.map(p => prune(p, m.tiny)) : parts; things.set(k, list); coarse.delete(k); done.delete(k); return count(list); }); },
   drop(m) { for (const k of m.keys) { things.delete(k); coarse.delete(k); done.delete(k); } },

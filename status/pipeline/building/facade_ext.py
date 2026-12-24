@@ -13,6 +13,7 @@ G0 = {k: v.replace("facade_typ", "L00") for k, v in N.items()}; G0["signs"] = "L
 PX0, PX11 = "L00/proxy", "L11/proxy"; LETTERS = json.loads((Path(__file__).parent / "facade_letters.json").read_text()); LOGO = read("data/brand/logo.json"); SIGN = json.loads((Path(__file__).parent / "facade_sign.json").read_text())
 LED_AT = .61                                                             # height of the LED line within a band, measured on the L02 band
 SIGN_T = .070                                                            # extra stroke weight of the STATUS letters, fitted to the black area in imgs_-003
+SIGN_RIM = .025                                                          # how far the luminous plate stands out beyond the letters (brochure pages 3 and 25)
 DOOR_H = 2.70                                                            # glass door leaves with overlight up to the shop transom (brochure p9, p10)
 ZC = Z1 + EDGE[0] + .006                                                 # soffit below the terrace edge
 
@@ -92,7 +93,7 @@ def shop_sign(K, R, text, s0, s1, z, d, node, xh=.43):
     if not L: problem(f"no letters for '{text}'"); return
     k = min(xh, (s1 - s0) / L["width"]); w = L["width"] * k; x = (s0 + s1 - w) / 2; g = [translate(scale_(q, k, k, origin=(0, 0)), x, z) for q in shapes(L["shapes"])]
     p = K.part(node); body = unary_union(g); relief(p, R, body, d - .100, d - .030, "fac_letter", "alu_white", "fac_halo")
-    relief(p, R, body.buffer(.010, join_style=2, mitre_limit=2).simplify(.002), d - .030, d - .018, "fac_halo", "fac_halo")
+    relief(p, R, body.buffer(.010, join_style=2, mitre_limit=2).simplify(.0001), d - .030, d - .018, "fac_halo", "fac_halo")
 
 
 def heavy_mark(width, t, gap):
@@ -130,7 +131,7 @@ def status_sign(K, R, node):
     else: L = built_mark([R.s_of((x, 0)) for x in m["x"]], m["z"])
     g = unary_union([q.simplify(.002) for q in L])
     relief(p, R, g, -off - th, -off - .020, "sign_black", "sign_black", "sign_black")
-    halo = g.buffer(.055, join_style=1, quad_segs=3).simplify(.004); relief(p, R, halo, -off - .020, -off + .004, "fac_halo", "fac_halo", "fac_halo")
+    halo = g.buffer(SIGN_RIM, join_style=1, quad_segs=3).simplify(.003); relief(p, R, halo, -off - .020, -off + .004, "fac_halo", "fac_halo", "fac_halo")
     n = 0                                                                # clamps on the fins that pass behind a stroke, so that nothing shows beside the letters
     for q in polys_of(g):
         a0, b0, a1, b1 = q.bounds; core = q.buffer(-.080); m0 = n
@@ -348,7 +349,7 @@ def build_roof(K):
 def proxy0(K, order, NA, ws, top):
     p = K.part(PX0, rt="proxy")
     for r in order:
-        side = r.f.get("side"); zt = Z1 if side == "NW" else ZC; proxy_curtain(K, PX0, r, r.sys, [(0.0, ZD, "glass_retail"), (ZD, SB0, "glass_retail"), (SB0, zt, "glass_spandrel" if side != "NW" else "glass_facade")]); rect(p, r, 0, r.L, ZD - .03, ZD + .03, r.sys.tr[0], "alu_white")
+        side = r.f.get("side"); zt = Z1 if side == "NW" else ZC; proxy_curtain(K, PX0, r, r.sys, [(0.0, ZD, "glass_retail"), (ZD, SB0, "glass_retail"), (SB0, zt, "glass_spandrel" if side != "NW" else "glass_facade")])
         if side == "SW": rect(p, r, 1.4, r.L - .3, SB0, SB1, -.1, "fac_slate"); flat(p, r, 1.4, r.L - .3, -.1, .1, SB0, "fac_slate", False); flat(p, r, 1.4, r.L - .3, -.1, .1, SB1, "fac_slate", True)
     skin(p, NA, 0, NA.L, ZG, top, 0, "clad_rear", ws); skin(p, NA, 0, NA.L, 0, top, .4, "plaster_white", ws, False)
     for w in ws: pane(p, NA, w["s0"], w["s1"], w["sill"], w["head"], .2, "glass_facade", 0, ("px",)); loop(p, NA, w["s0"], w["s1"], w["sill"], w["head"], [(0, 0), (0, .2)], "alu_dark")

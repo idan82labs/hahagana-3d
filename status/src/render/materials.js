@@ -4,10 +4,11 @@ import * as THREE from 'three';
 import { G, LAYER, LAMP_CHANNEL } from './globals.js';
 import { uberVertex, uberMain, uberDepth, uberShadow, glassFallback } from './glsl/uber.glsl.js';
 import { mergeParts, splitLong, freeAfterUpload, floats } from './mat_geometry.js';
-import { createTextureArrays, macroNoise, macroTexture, gritNoise, waveNoise } from './mat_textures.js';
+import { createTextureArrays } from './mat_textures.js';
 import { createMaps, MW, MH } from './mat_maps.js';
 import { createLight, inPoly } from './mat_light.js';
 import { createBake } from './mat_bake.js';
+import { lean } from '../core/quality.js';
 
 /** slot column of the table: index in SLOTS, -1 none, -2 skin and hair (atlas material that is no leaf: flag `skin`), 8 + r: row r holds the eight colours of `variants` */
 const FLAG = { stochastic: 1, triplanar: 2, two_sided: 4, foliage: 8, wet: 16, glass: 32, detail: 64, grain: 128, flat: 256 }, TEXELS = 8;
@@ -25,11 +26,13 @@ const BUILTIN = { car_paint: { color: '#e9eaea', rough: .32, coat: 1, coatRough:
 const optional = async (path, key) => { try { return (await import(path))[key]; } catch (e) { if (!/Failed to fetch|404|error loading/i.test(String(e))) console.warn(`materials: ${path} not usable:`, e.message); return null; } };
 const STUB_SKY = /* glsl */`vec3 skyRadiance(vec3 d) { return uSkyZen; } vec3 envRadiance(vec3 d, float r) { return uSkyZen; } vec3 skyIrradiance(vec3 n) { return uSkyZen * 3.14; } vec3 applyAerial(vec3 c, vec3 w) { return c; }`;
 const STUB_SHADOWS = /* glsl */`float sunShadow(vec3 w, vec3 n) { return 1.; }`;
-const _c = new THREE.Color(), lin = hex => { _c.set(hex || '#cccccc'); return [_c.r, _c.g, _c.b]; }; // three converts sRGB hex to the linear working space
+const _v = new THREE.Vector3(), _box = new THREE.Box3(), _vp = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _c = new THREE.Color(), lin = hex => { _c.set(hex || '#cccccc'); return [_c.r, _c.g, _c.b]; }; // three converts sRGB hex to the linear working space
 const px1 = (r, g, b, a = 255) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, a]), 1, 1); t.needsUpdate = true; return t; };
 
 /** sets that show equal tiles, slabs or boards: units along u, along v, mode (unitUv() in uber_wear.glsl.js); a material can overrule it with `units` (null = off) */
 const UNITS = { porcelain_corridor: [2, 2], stone_beige_slabs: [1, 2], tile_wc_wall: [12, 4], tile_wc_floor: [2, 2], bld_zellige: [12, 12], ceiling_acoustic: [2, 2], paver_plaza: [2, 4, 1], deck_porcelain: [2, 4, 1], bld_brick_tile: [4, 12, 5], paver_brick: [8, 16, 4], wood_oak_floor: [10, 1, 2], wood_walnut_floor: [12, 1, 2], wood_slats_panel: [28, 1, 2], carpet_loop: [2, 2, 3] };
+/** share of the contrast in the gloss map of a set that is used: the grain of a powder coat is finer than 1 mm and even from 1 m on; the dull pores of a varnished floor are drawn 2-4 mm wide, real ones have .3 mm */
+const GLOSS = { metal_coated: .35, wood_oak_floor: .35, wood_walnut_floor: .3, wood_oak: .6, wood_walnut: .6, wood_ash: .6, door_wood: .6 };
 /** contrast of the mineral grain (stone), the pores (wood) or the fibres (cloth) that the 1-3 mm texels of a set cannot hold (0..1), first match of id + set; a material can overrule it with `grit` */
 const GRIT = [[/travertine/, .04], [/carpet|rug_/, .3], [/fabric|canvas|felt/, .22], [/boucle/, .2], [/velvet/, .1], [/granite/, .5], [/curb|kerb/, .42], [/paver|brick|deck_porcelain/, .34], [/asphalt|gravel|soil/, .3], [/concrete_polished|terrazzo/, .1], [/marble/, .03], [/concrete|grc|ceiling_slab/, .24], [/porcelain|stone|slab|travertine|marble/, .15], [/plaster|gypsum|paint_roller|stucco/, .07], [/wood|oak|walnut|slat|veneer|teak|ash\b/, .45]];
 
@@ -47,7 +50,7 @@ export async function create(ctx) {
     const o = i * TEXELS * 4, l = d.set ? layerOf.get(d.set) ?? -1 : -1, c = d.set && l < 0 ? d.avg || lin(d.color).map(v => v * .4) : lin(d.color), e = d.emit, ec = e ? lin(e.color) : [0, 0, 0], key = `${id} ${d.set || ''}`, u = d.units === undefined ? UNITS[d.set] : d.units; let f = 0; for (const k of d.flags || []) f |= FLAG[k] || 0;
     const grain = d.grain ?? GRAIN.test(key), met = d.metal ?? 0, macro = d.macro ?? (e ? 0 : f & FLAG.stochastic ? .55 : SMOOTH.test(id) ? .05 : (d.rough ?? .7) > .7 ? .35 : grain ? .22 : .16); if (grain) f |= FLAG.grain; if (FLAT.has(d.set)) f |= FLAG.flat; if (WET.test(key)) f |= FLAG.wet; if (d.detail ?? (d.set && !SMOOTH.test(id) && met < .5)) f |= FLAG.detail;
     data.set([...c, d.rough ?? .7, met, d.coat ?? 0, d.coatRough ?? .05, d.sheen ?? 0, ...ec.map(v => v * (e?.knits ?? 0)), e ? LAMP_CHANNEL[e.channel] ?? 1 : -1,
-      l, 1 / (d.tile || 1), d.normal ?? 1, d.roughTex ?? 1, d.spec ?? .5, f, d.variants ? 8 + coloursOf(id, d) : d.flags?.includes('skin') ? -2 : SLOTS.indexOf(d.slot), d.translucency ?? (f & FLAG.foliage ? .5 : f & FLAG.two_sided && /^(canvas|fabric)/.test(d.set || '') ? .3 : 0) /* cloth: about a fifth of the light comes through white canvas */,
+      l, 1 / (d.tile || 1), d.normal ?? 1, (d.roughTex ?? 1) * (GLOSS[d.set] ?? 1), d.spec ?? .5, f, d.variants ? 8 + coloursOf(id, d) : d.flags?.includes('skin') ? -2 : SLOTS.indexOf(d.slot), d.translucency ?? (f & FLAG.foliage ? .5 : f & FLAG.two_sided && /^(canvas|fabric)/.test(d.set || '') ? .3 : 0) /* cloth: about a fifth of the light comes through white canvas */,
       ...(d.avg || c), d.alphaTest ?? 0, macro, d.macroRough ?? macro, e?.beam && !d.set ? Math.log(.5) / Math.log(Math.cos(Math.min(e.beam, 175) * Math.PI / 360)) /* lamps have no relief: exponent of the beam, `emit.beam` = full angle at half intensity in degrees, 0 = opal */ : d.parallax ?? ((d.relief ?? 0) >= .004 ? d.relief : 0), d.aniso ?? (met > .5 && ANISO.test(key) ? .7 : 0), d.puddle ?? (/asphalt|road_paint|soil|gravel/.test(key) ? 1 : .3), (u ? u[0] + 64 * u[1] + 4096 * (u[2] || 0) : 0) + 32768 * Math.round(255 * (e || !d.set || met > .5 ? 0 : d.grit ?? GRIT.find(q => q[0].test(key))?.[1] ?? 0)), d.wear ?? (e || f & (FLAG.foliage | FLAG.glass) || /ceiling|gypsum/.test(id) ? 0 : 1), d.edge ?? (e || f & (FLAG.foliage | FLAG.glass) || NOEDGE.test(id) ? 0 : EDGE.find(q => q[0].test(id))?.[1] ?? .001)], o);
   }
   /** row with the colours that the instances of a material choose from (`variants`: up to 8 colours, picked by variant & 7) */
@@ -61,10 +64,27 @@ export async function create(ctx) {
     missing.add(name); const c = src?.color ? '#' + src.color.getHexString() : ''; return define(name, { color: !c || c === '#ffffff' ? BUILTIN.__missing.color : c, rough: .7 });
   };
   let textures = null, remap = null; for (const [k, d] of Object.entries(ctx.matDefs)) { index[k] = ids.length; ids.push(k); defs[k] = d; }
-  const atlasSets = new Set(Object.values(ctx.matDefs).map(d => d.atlas).filter(Boolean));
-  textures = createTextureArrays(ctx, new Set(Object.values(ctx.matDefs).map(d => d.set).filter(Boolean)), (set, layer) => { layerOf.set(set, layer); ids.forEach((id, i) => { if (defs[id].set === set) write(i); }); tex.needsUpdate = true; });
+  const atlasSets = new Set(Object.values(ctx.matDefs).map(d => d.atlas).filter(Boolean)), places = [] /* static models: { mesh, parts: [[row, box], …] } */, wish = new Map(), usedPal = new Set(); let ranked = new Map(), rankedAt = -1e9;
+  textures = createTextureArrays(ctx, new Set(Object.values(ctx.matDefs).map(d => d.set).filter(Boolean)), { rank, onLayer: (sets, layer) => { // the row as a whole when a set appears, later only its layer number
+    const fresh = new Set(); for (const s of sets) { if (!(layerOf.get(s) >= 0)) fresh.add(s); layerOf.set(s, layer(s)); } const hit = new Set(sets); ids.forEach((id, i) => { const s = defs[id].set; if (!hit.has(s)) return; if (fresh.has(s) || layerOf.get(s) < 0) write(i); else data[(i * TEXELS + 3) * 4] = layerOf.get(s); }); tex.needsUpdate = true; } });
   ids.forEach((_, i) => write(i)); tex.needsUpdate = true;
-  const useMaterial = (i, front) => { const s = defs[ids[i]].set; if (s) textures.request(s, front); };
+  const useMaterial = (i, front) => { const s = defs[ids[i]].set; if (!s) return; if (front) wish.set(s, 3); textures.request(s, front); };
+  /**
+   * What does the picture lack most? Map set -> { need, seen }: need = pixels per texel of the 128 px version at the nearest place where the set is used (small = it looks soft), four times as much outside the view; seen = in view
+   * and close enough to show the difference. mat_textures.js asks whenever it has room for another set
+   */
+  function rank() {
+    const now = performance.now(), c = ctx.camera; if (now - rankedAt < 400 || !c) return ranked; rankedAt = now; ranked = new Map(); const e = c.matrixWorld.elements, px = 128 * (G.uPixelAngle?.value || .001), v = _vp.multiplyMatrices(c.projectionMatrix, _inv.copy(c.matrixWorld).invert()).elements;
+    const put = (i, d, seen) => { const q = defs[ids[i]]; if (!q?.set) return; const a = Math.max(d, .5) / (q.tile || 1) * px, need = seen ? a : a * 4 + 1, r = ranked.get(q.set); if (!r) ranked.set(q.set, { need, seen: seen && a < 2 }); else { r.need = Math.min(r.need, need); r.seen ||= seen && a < 2; } };
+    const each = (i, d, seen) => { put(i, d, seen); for (const p of usedPal) { const r = palData[(p * cap + i) * 4]; if (r >= 0) put(r, d * 1.5, seen); } };
+    if (lean) for (let i = places.length - 1; i >= 0; i--) if (!places[i].mesh.parent) places.splice(i, 1); // of a storey that was left
+    for (const { mesh, parts } of places) {
+      let o = mesh, shown = true; for (; o.parent && shown; o = o.parent) shown = o.visible; if (!shown || (ctx.scene && o !== ctx.scene)) continue;
+      for (const [i, b] of parts) { _box.copy(b).applyMatrix4(mesh.matrixWorld); const x = (_box.min.x + _box.max.x) / 2, y = (_box.min.y + _box.max.y) / 2, z = (_box.min.z + _box.max.z) / 2, X = _box.max.x - x, Y = _box.max.y - y, Z = _box.max.z - z; let seen = true;
+        for (let k = 0; k < 4 && seen; k++) { const s = k & 1 ? -1 : 1, j = k >> 1, A = v[3] + s * v[j], B = v[7] + s * v[4 + j], C = v[11] + s * v[8 + j]; seen = A * x + B * y + C * z + v[15] + s * v[12 + j] + Math.abs(A) * X + Math.abs(B) * Y + Math.abs(C) * Z > 0; }
+        each(i, Math.hypot(Math.max(Math.abs(e[12] - x) - X, 0), Math.max(Math.abs(e[13] - y) - Y, 0), Math.max(Math.abs(e[14] - z) - Z, 0)), seen); } }
+    ctx.instancer?.nearest?.(each); if (textures.layer.has('smudge')) ranked.set('smudge', { need: .3, seen: false }); for (const [s, need] of wish) if (!ranked.has(s)) ranked.set(s, { need: need * 10, seen: false }); return ranked;
+  }
 
   // ---------- palettes: material row -> replacement row, one table line per palette. `slot` entries apply to every material of that slot, `by_id` to single materials
   const palettes = { ...PALETTES }; for (const [k, v] of Object.entries(palFile || {})) if (v && typeof v === 'object' && !k.startsWith('_')) palettes[k] = { ...palettes[k], ...v };
@@ -77,26 +97,26 @@ export async function create(ctx) {
 
   // ================================================================ shared uniforms of the family
   const U = {
-    uMacroTex: { value: macroTexture() }, uMipBias: { value: 0 }, uGlassT: { value: new THREE.Vector4(.42, .47, .48, 1) }, uWear: { value: new THREE.Vector4(-1, 1, 1, 1) }, uLevelY: { value: new Float32Array(12) }, uWind: { value: new THREE.Vector4(.8, -.6, .05, 1.1) }, uMark: { value: new THREE.Vector4(.95, .68, .32, 1) },
+    uMacroTex: { value: null }, uMipBias: { value: 0 }, uGlassT: { value: new THREE.Vector4(.42, .47, .48, 1) }, uWear: { value: new THREE.Vector4(-1, 1, 1, 1) }, uLevelY: { value: new Float32Array(12) }, uWind: { value: new THREE.Vector4(.8, -.6, .05, 1.1) }, uMark: { value: new THREE.Vector4(.95, .68, .32, 1) },
     uOutTex: { value: null }, uOutXf: { value: new THREE.Vector4() }, uOutCol: { value: [new THREE.Vector3(1, .82, .6), new THREE.Vector3(1, .74, .45), new THREE.Vector3(.95, .97, 1)] },
     uFac: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFacPar: { value: new THREE.Vector4(0, 1, 52, 48) },
     uOffData: { value: null }, uCeil: { value: null }, uCeilXf: { value: new THREE.Vector4() }, uCeilTexel: { value: 1 }, uCeilOn: { value: new Float32Array(12) }, uLevelOpen: { value: new Float32Array(12) }, uLevelLod: { value: new Float32Array(12).fill(1) },
     uVol: { value: [] }, uVolDir: { value: null }, uVolXf: { value: new THREE.Vector4() }, uVolH: { value: new THREE.Vector4(0, 0, 1, 1) }, uVolLevel: { value: new Float32Array(12).fill(-1) }, uVolZ: { value: Array.from({ length: 12 }, () => new THREE.Vector2(0, 1)) }, uVolOn: { value: 0 }, uDirXf: { value: new THREE.Vector4(0, 0, 1, 0) }, uDirTl: { value: new THREE.Vector4(1, 1, 1, 0) },
   };
-  const maps = createMaps(ctx, U); maps.set(0, macroNoise(MW, MH)); maps.set(6, gritNoise(MW, MH)); maps.set(7, waveNoise(MW, MH));
+  const maps = createMaps(ctx, U);
   ctx.levels.levels.forEach((l, i) => { U.uLevelY.value[i] = l.ffl; });
   // ---------- office state texture: palette, lamp, flags, layout variant
   const off = new Uint8Array(nOff * 4); for (let i = 0; i < nOff; i++) { off[i * 4] = i ? 0 : AS_AUTHORED; off[i * 4 + 1] = 255; }
   const offTex = new THREE.DataTexture(off, nOff, 1, THREE.RGBAFormat); offTex.needsUpdate = true; G.uOfficeTex.value = offTex; G.uOfficeCount.value = nOff;
   if (!G.uAOTex.value) G.uAOTex.value = px1(255, 255, 255);
-  const light = createLight(ctx, U, nOff, maps, data.subarray(cap * TEXELS * 4)), [bake] = await Promise.all([createBake(ctx, U, maps), light.ready]);
+  const light = createLight(ctx, U, nOff, maps, data.subarray(cap * TEXELS * 4)), [bake] = await Promise.all([createBake(ctx, U, maps), light.ready, maps.ready]);
 
   // ================================================================ materials
   const cache = new Map(), white = px1(255, 255, 255), flatN = px1(128, 128, 255), neutral = px1(255, 128, 255), atlases = new Map(), QN = { low: 0, medium: 1, high: 2, ultra: 3 }, dbg = { albedo: 1, normal: 2, rough: 3, ao: 4, height: 5 }[params?.get('mat')];
   const mainText = uberMain(chunks), glassText = glassFallback(chunks);
   function atlas(name) { // foliage atlases: assets/plants/<atlas>_{albedo,normal,arh}.ktx2
     if (atlases.has(name)) return atlases.get(name); const a = { uAtlasAlb: { value: white }, uAtlasNrm: { value: flatN }, uAtlasArh: { value: neutral } }; atlases.set(name, a);
-    if (atlasSets.has(name)) for (const [u, k, srgb] of [['uAtlasAlb', 'albedo', true], ['uAtlasNrm', 'normal', false], ['uAtlasArh', 'arh', false]]) assets.tex(`assets/plants/${name}_${k}.ktx2`, { srgb, repeat: false, aniso: 4 }).then(t => { a[u].value = t; ctx.pipeline?.history?.soften?.(); }).catch(e => console.warn(`foliage atlas ${name}_${k}:`, e.message));
+    if (atlasSets.has(name)) for (const [u, k, srgb] of [['uAtlasAlb', 'albedo', true], ['uAtlasNrm', 'normal', false], ['uAtlasArh', 'arh', false]]) assets.tex(`assets/plants/${name}_${k}.ktx2`, { srgb, repeat: false, aniso: 4, ...(lean ? { max: srgb ? 1024 : 512 } : {}) }).then(t => { a[u].value = t; ctx.pipeline?.history?.soften?.(); }).catch(e => console.warn(`foliage atlas ${name}_${k}:`, e.message));
     return a;
   }
   /**
@@ -149,11 +169,12 @@ export async function create(ctx) {
       const name = node.userData?.name || node.name, proxy = node.userData?.rt === 'proxy', level = opts.level !== undefined ? levelIndex(opts.level) : chunkLevel(name), groups = new Map(), lamps = [];
       for (const p of prims) {
         const mn = p.material?.name || 'default', i = matIndex(mn, p.material), d = defs[mn], matrix = new THREE.Matrix4().multiplyMatrices(inv, p.matrixWorld), k = proxy ? 'proxy' : isGlass(mn) ? 'glass' : isLeaf(d) ? `leaf:${d.atlas || ''}` : 'solid';
-        if (!groups.has(k)) groups.set(k, { parts: [], two: false }); const g = groups.get(k); g.parts.push({ geometry: p.geometry, matrix, material: i }); g.two ||= !!d?.flags?.includes('two_sided'); if (!proxy) useMaterial(i, true);
+        if (!groups.has(k)) groups.set(k, { parts: [], two: false, where: new Map() }); const g = groups.get(k); g.parts.push({ geometry: p.geometry, matrix, material: i });
+        if (!proxy && (d?.set || d?.slot)) { if (!p.geometry.boundingBox) p.geometry.computeBoundingBox(); const b = p.geometry.boundingBox.clone().applyMatrix4(matrix); g.where.get(i)?.union(b) || g.where.set(i, b); } g.two ||= !!d?.flags?.includes('two_sided'); if (!proxy) useMaterial(i, true);
         if (d?.emit && level >= 0 && ['office', 'common', 'retail'].includes(d.emit.channel) && /light|ceiling/.test(name)) { const c = lin(d.emit.color).map(v => v * d.emit.knits), P = floats(p.geometry.attributes.position, 3).slice(); for (let q = 0; q < P.length; q += 3) { _v.fromArray(P, q).applyMatrix4(matrix).toArray(P, q); } lamps.push({ pos: P, index: p.geometry.index ? p.geometry.index.array.slice() : null, rgb: c }); }
       }
       const spec = { name, level, userData: { ...node.userData }, lamps, meshes: [] };
-      for (const [k, g] of groups) { const geo = mergeParts(g.parts, { color: true, wind: k.startsWith('leaf') }); if (!opts.refined && k === 'solid' && level >= 0 && level < 11 && bake.manifest?.volume && (geo.attributes.uv1 || /partition|door/.test(name))) splitLong(geo, 2.203); /* refine() cuts at 2.2 */ if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two }); }
+      for (const [k, g] of groups) { const geo = mergeParts(g.parts, { color: true, wind: k.startsWith('leaf') }); if (!opts.refined && k === 'solid' && level >= 0 && level < 11 && bake.manifest?.volume && (geo.attributes.uv1 || /partition|door/.test(name))) splitLong(geo, 2.203); /* refine() cuts at 2.2 */ if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two, where: [...g.where] }); }
       nodes.push(spec); for (const p of prims) { p.geometry.dispose(); p.geometry.attributes = {}; p.geometry.index = null; }
     }
     object3D.clear(); const res = object3D.userData.__prepared = build(nodes, object3D, opts); ctx.pipeline?.collect?.(); return res;
@@ -168,7 +189,7 @@ export async function create(ctx) {
         if (s.kind === 'proxy') { m.material = proxyMat; m.layers.set(LAYER.PROXY); m.visible = false; res.proxies.push(m); }
         else if (s.kind === 'glass') { m.material = glassMaterial({ level, office, pane: !!s.geometry.attributes.aPane }); m.layers.set(LAYER.GLASS); m.renderOrder = 10; m.userData.shadowMaterial = null; m.userData.depthMaterial = null; res.glass.push(m); }
         else { m.material = uber(v); m.layers.set(LAYER.OPAQUE); m.userData.depthMaterial = uber({ ...v, interior: false, lightmap: '', pass: 'depth' }); m.userData.shadowMaterial = opts.cast === false ? null : uber({ pass: 'shadow', atlas: leaf, wind: v.wind, level, office }); res.meshes.push(m); }
-        holder.add(m);
+        holder.add(m); if (s.where.length) places.push({ mesh: m, parts: s.where });
       }
       for (const l of n.lamps) light.addCeiling(level, l.pos, l.index, l.rgb); root.add(holder); res.byName.set(n.name, holder);
     }
@@ -176,7 +197,7 @@ export async function create(ctx) {
     res.place = o => { const r = build(nodes, new THREE.Group(), { ...opts, ...o }); ctx.pipeline?.collect?.(); return r; };
     ctx.emit?.('chunk', { res, opts }); return res; // synchronous: CPU arrays of a new GLB are still complete here (placed copies share its geometries, which may have been freed by then)
   }
-  const proxyMat = new THREE.MeshBasicMaterial({ visible: false }), _v = new THREE.Vector3();
+  const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
 
   // ---------- compile the usual variants before the first GLB arrives: with KHR_parallel_shader_compile the driver does it in the background instead of freezing the page
   async function warmup() {
@@ -190,7 +211,7 @@ export async function create(ctx) {
   }
 
   // ================================================================ state
-  const paletteIndex = p => (typeof p === 'string' ? (palNames.indexOf(p) < 0 ? AS_AUTHORED : palNames.indexOf(p)) : p), usedPal = new Set();
+  const paletteIndex = p => (typeof p === 'string' ? (palNames.indexOf(p) < 0 ? AS_AUTHORED : palNames.indexOf(p)) : p);
   function usePalette(i) { if (usedPal.has(i) || i >= palNames.length) return; usedPal.add(i); for (const m of [...Object.values(swaps[i].slot), ...Object.values(swaps[i].by_id)]) if (m >= 0) useMaterial(m, false); }
   /** palette: name or index (AS_AUTHORED = 255), lamp 0..1, flags 1 highlight | 2 hidden | 4 selected, layout 0 plan | 1 other */
   function setOffice(i, { palette, lamp, flags, layout } = {}) {
@@ -200,14 +221,13 @@ export async function create(ctx) {
   if (ctx.offices?.length) usePalette(0);
   let offSeen = -1; textures.request('smudge');
   function update() {
-    U.uWear.value.x = textures.isReady('smudge') ? textures.layer.get('smudge') : -1;
-    light.update(); if (U.uOffData.value.version !== offSeen) { offSeen = U.uOffData.value.version; tex.needsUpdate = true; } maps.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l < 11; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + ctx.levels.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here < 0) { let n = 0; for (let l = 0; l < 11; l++) if (U.uLevelOpen.value[l] > .5) { here = l; n++; } if (n > 1) here = -1; } /* seen from above with the ceiling taken off */ if (here >= 0) bake.setHigh(here); }
+    textures.step(); U.uWear.value.x = textures.at('smudge'); light.update(); if (U.uOffData.value.version !== offSeen) { offSeen = U.uOffData.value.version; tex.needsUpdate = true; } maps.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l < 11; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + ctx.levels.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here < 0) { let n = 0; for (let l = 0; l < 11; l++) if (U.uLevelOpen.value[l] > .5) { here = l; n++; } if (n > 1) here = -1; } /* seen from above with the ceiling taken off */ const guest = ctx.building?.guest; if (lean && guest !== undefined) here = guest ? levelIndex(guest) : -1; /* phones: the one storey that is furnished */ if (here >= 0) bake.setHigh(here); }
     const rest = Math.min(1, Math.max(0, ((ctx.pipeline?.stats?.still || 0) - 6) / 20)); U.uMipBias.value = Math.log2(Math.max(.4, ctx.renderScale || 1)) - (ctx.quality.taa === false ? 0 : .5 + .5 * rest); // the resolve averages many shifted pictures while the view rests: they may be sharper than one picture alone could be
     U.uMark.value.w = .5 + .5 * Math.sin(G.uTime.value * 2.2);
   }
-  const warm = params?.get('warm'), ready = warm === '1' || (!ctx.deterministic && warm !== '0') ? warmup().catch(e => ctx.report?.('materials.warmup', e)) : Promise.resolve();
+  const warm = params?.get('warm'), ready = Promise.all([textures.first, warm === '1' || (!ctx.deterministic && warm !== '0') ? warmup().catch(e => ctx.report?.('materials.warmup', e)) : null]).then(() => {});
   return {
-    /** resolves when the usual shader variants are compiled: wait for it behind the loading screen */ ready, prepare, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; },
+    /** resolves when the usual shader variants are compiled and every texture set is there with 128 px: wait for it behind the loading screen */ ready, prepare, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; },
     /** daylight from above for a floor whose ceiling is taken off: 0 closed .. 1 open */ setLevelOpen(i, k) { const l = levelIndex(i); if (l >= 0) U.uLevelOpen.value[l] = k; },
     /** layout of the offices that the baked light of a level belongs to, 'plan' or 'open': setOffice(i, { layout: 0 }) means this one, 1 the other */ bakedLayout: level => bake.layout(typeof level === 'number' ? ctx.levels.levels[level]?.id : level), update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, maps, textures, missing, uniforms: U, palettes: palNames,
     /** cut long edges of a loaded primitive before you count its triangles: prepare() then leaves it as it is and keeps the order of the primitives. Nothing happens without a baked volume */

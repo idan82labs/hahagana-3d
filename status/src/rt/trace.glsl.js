@@ -24,11 +24,11 @@ const layer = () => { const t = new THREE.DataArrayTexture(new Uint8Array(4), 1,
 
 export const rtUniforms = {
   uRtTex: { value: one(new Uint32Array(4), THREE.RGBAIntegerFormat, THREE.UnsignedIntType, 'RGBA32UI') },
-  uRtGround: { value: one(new Uint16Array(4), THREE.RGBAFormat, THREE.HalfFloatType) }, // ground from above, lit (ground.js)
+  uRtGround: { value: layer() },                          // ground from above, lit (ground.js): layer 0 the whole square, layer 1 the finer one around the building
   uRtHeight: { value: one(new Uint16Array(1), THREE.RedFormat, THREE.HalfFloatType) },  // its height (m)
   uRtPar: { value: new THREE.Vector4(0, 0, 0, 0) },       // x cells a ray may read (0 = no scene: always the environment), y first row of the second half, z w where to start: static hierarchy, top level
   uRtGrid: { value: new THREE.Vector4(0, 0, 0, 1) },      // grid of the static hierarchy: origin, units per metre
-  uRtGroundXf: { value: new THREE.Vector4(1, 1, 0, 0) },  // uv = p.xz * xy + zw
+  uRtGroundXf: { value: new THREE.Vector4(1, 1, 0, 0) }, uRtGroundNear: { value: new THREE.Vector4(0, 0, 9, 9) }, // uv = p.xz * xy + zw of the two; the heights go with the first
   uRtGroundPar: { value: new THREE.Vector4(0, 0, 1, 0) }, // x lowest, y highest point (m), z texel (m), w 1 = present
   uRtRoom: { value: new THREE.Vector4(0, 0, 0, -1) },     // inside of the floor the camera is on: x where to start, y first cell of the lamp table, z number of lamps, w level
   uRtLevel: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -1, 0)) }, // per level: x height of the floor (m), y 1 = ceiling taken off, z place in uRtVol | -1, w 1 = ceiling map present
@@ -48,8 +48,8 @@ export const RT = /* glsl */`${SKY}${SKY_HD}${GLASS_FAR}${BRDF}
 #define RT_FAR 1e5
 #define RT_NONE 0xffffffffu
 #define RT_STACK 28
-uniform highp usampler2D uRtTex; uniform highp sampler2D uRtGround, uRtHeight;
-uniform vec4 uRtPar, uRtGrid, uRtGroundXf, uRtGroundPar, uRtRoom, uRtLevel[12]; uniform vec3 uRtGlassT;
+uniform highp usampler2D uRtTex; uniform highp sampler2DArray uRtGround; uniform highp sampler2D uRtHeight;
+uniform vec4 uRtPar, uRtGrid, uRtGroundXf, uRtGroundNear, uRtGroundPar, uRtRoom, uRtLevel[12]; uniform vec3 uRtGlassT;
 #ifndef RT_CAP
 #define RT_CAP uRtPar.x
 #endif
@@ -72,6 +72,7 @@ float rtPane = RT_FAR; // where the last ray left the building through a pane, s
 float rtNear = 0.;     // hits closer than that (m) do not count: for rays that start on leaves, cloth or coarse copies of what is drawn
 float rtSpread = 0.;   // how much wider than a pixel the ray is (m per metre of its length): textures and the ground are read blurred, for rough surfaces that send several rays
 bool rtNoLamps = false; // rtShade() leaves out what everything in the list of lights sends out itself: for shaders that add it with rtLightGuess or rtLampLight. What is too faint for the list stays
+bool rtBack = false;   // the last hit of rtTrace() shows its back side
 vec3 rtSunPart = vec3(0.); // part of what rtShade() gave last: sunlight that falls on the hit directly and leaves it matt, without the highlight (0 for leaves and ground; before the haze on the way)
 vec3 rtGlossF = vec3(0.), rtGlossL = vec3(0.); float rtGlossR = 1.; // the same for what a smooth hit mirrors (roughness below .3, or varnished): share of the mirror image, the light that rtShade() has assumed in it, roughness. Whoever follows the ray further adds rtGlossF * (found - rtGlossL)
 
@@ -162,6 +163,12 @@ bool rtWalk(vec3 ro, vec3 rd, vec2 roots, bool any, inout float best, out uint p
 }
 
 float rtGroundHeight(vec3 p) { return textureLod(uRtHeight, p.xz * uRtGroundXf.xy + uRtGroundXf.zw, 0.).r; }
+/** radiance (kilonits) of the ground at q = p.xz, averaged over the footprint a, b of the pixel (m) */
+vec3 rtGroundLit(vec2 q, vec2 a, vec2 b) {
+  vec4 k = uRtGroundNear; vec2 u = q * k.xy + k.zw, e = abs(u - .5); float far = smoothstep(.45, .49, max(e.x, e.y)); vec3 L = vec3(0.);
+  if (far < 1.) L = textureGrad(uRtGround, vec3(u, 1.), a * k.xy, b * k.xy).rgb; k = uRtGroundXf;
+  return far > 0. ? mix(L, textureGrad(uRtGround, vec3(q * k.xy + k.zw, 0.), a * k.xy, b * k.xy).rgb, far) : L;
+}
 /** the ground as a height field: shortens t and returns true if the ray meets it first */
 bool rtGroundHit(vec3 ro, vec3 rd, inout float t) {
   if (uRtGroundPar.w < .5) return false;
@@ -179,7 +186,7 @@ bool rtGroundHit(vec3 ro, vec3 rd, inout float t) {
 }
 
 bool rtTrace(vec3 ro, vec3 rd, float tmax, out RtHit h) {
-  h = RtHit(tmax, vec3(0., 1., 0.), vec3(1.), 1., vec2(0.), -1, 0, -1, -1, 0.); rtPane = RT_FAR; if (uRtPar.x < 1.) return false;
+  h = RtHit(tmax, vec3(0., 1., 0.), vec3(1.), 1., vec2(0.), -1, 0, -1, -1, 0.); rtPane = RT_FAR; rtBack = false; if (uRtPar.x < 1.) return false;
   float t = tmax; bool ground = rtGroundHit(ro, rd, t); uint prim, inst; vec2 wt;
   if (rtWalk(ro, rd, uRtPar.zw, false, t, prim, inst, wt)) {
     uint c = prim >> 1u; uvec4 A, B, C, D; rtRead(c, 0, A, B); rtRead(c, int(uRtPar.y), C, D); bool two = (prim & 1u) != 0u; uint meta = rtNibbles(B);
@@ -188,7 +195,7 @@ bool rtTrace(vec3 ro, vec3 rd, float tmax, out RtHit h) {
     n = normalize(n); uvec3 k = two ? uvec3(C.x, C.z, C.w) : C.xyz, w = two ? uvec3(D.x, D.z, D.w) : D.xyz; vec3 q = vec3(1. - wt.x - wt.y, wt);
     vec4 tint = (vec4(uvec4(k.x) >> uvec4(0u, 8u, 16u, 24u) & 255u) * q.x + vec4(uvec4(k.y) >> uvec4(0u, 8u, 16u, 24u) & 255u) * q.y + vec4(uvec4(k.z) >> uvec4(0u, 8u, 16u, 24u) & 255u) * q.z) / 255.;
     vec2 uv = vec2(uvec2(w.x, w.x >> 14u) & 16383u) * q.x + vec2(uvec2(w.y, w.y >> 14u) & 16383u) * q.y + vec2(uvec2(w.z, w.z >> 14u) & 16383u) * q.z;
-    h = RtHit(t, dot(n, rd) > 0. ? -n : n, tint.rgb, tint.a, (meta & 4096u) != 0u ? uv / 8192. - .5 : uv / 64. - 128., int(meta & 511u | meta >> 15u << 9u), int(rtNibbles(D)), int(prim), inst == RT_NONE ? -1 : int(inst), (meta & 8192u) != 0u ? -1. : float(pcg3(uvec3(a + .5 * (two ? e : f))).x >> 8u) / 16777216.);
+    rtBack = dot(n, rd) > 0.; h = RtHit(t, rtBack ? -n : n, tint.rgb, tint.a, (meta & 4096u) != 0u ? uv / 8192. - .5 : uv / 64. - 128., int(meta & 511u | meta >> 15u << 9u), int(rtNibbles(D)), int(prim), inst == RT_NONE ? -1 : int(inst), (meta & 8192u) != 0u ? -1. : float(pcg3(uvec3(a + .5 * (two ? e : f))).x >> 8u) / 16777216.);
     return true;
   }
   if (ground) h.t = t; return ground;
@@ -215,7 +222,7 @@ vec3 rtPaving(vec4 m) { return (skyIrradiance(vec3(0., 1., 0.)) * m.a + uSunE * 
 float rtSkyVis(vec3 p, vec4 m) { return mix(m.a, 1., clamp(max(p.y - 1., 0.) * .02, 0., 1.)); }
 /** irradiance from sky and lamps outside */
 vec3 rtOutside(vec3 p, vec3 n, vec4 m) {
-  float h = max(p.y - 1., 0.); vec3 E = skyIrradiance(n) * mix(1., rtSkyVis(p, m), .5 + .5 * n.y); if (n.y < -.2) E = mix(E, rtPaving(m) * PI, .85 - .85 * smoothstep(-.9, -.2, n.y));
+  float h = max(p.y - 1., 0.), low = .5 - .5 * n.y; vec3 E = max(skyIrradiance(n) - max(skyIrradiance(vec3(0., -1., 0.)), 0.) * low, 0.) * mix(rtSkyVis(p, m), 1., low) + rtPaving(m) * (PI * low); // the ground of the sky is an even grey: here it is the street with its lamps
   return E + (uOutCol[0] * (m.r * uLampB.x * exp(-h * .12)) + uOutCol[1] * (m.g * uLampB.y * exp(-h * .3)) + uOutCol[2] * (m.b * uLampA.z * exp(-h * .15))) * max(.45 + .55 * n.y, .25);
 }
 /** what a surface outside mirrors: sky, or lit paving below the horizon */
@@ -324,7 +331,7 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
   rtSunPart = rtGlossF = vec3(0.);
   vec3 p = ro + rd * h.t, V = -rd, n = h.n, L; float nv = clamp(dot(n, V), .02, 1.), nl = dot(n, uSunDir), lv = dot(V, uSunDir);
   if (h.mat < 0) { // lit once from above (ground.js), as if it were paper; the pixel covers an ellipse that is stretched along the ray
-    float w = uPixelAngle * (length(ro - uCamPos) + h.t) + rtSpread * h.t; vec2 d = rd.xz / max(length(rd.xz), 1e-4); L = textureGrad(uRtGround, p.xz * uRtGroundXf.xy + uRtGroundXf.zw, vec2(-d.y, d.x) * w * uRtGroundXf.xy, d * (w / max(-rd.y, .02)) * uRtGroundXf.xy).rgb;
+    float w = uPixelAngle * (length(ro - uCamPos) + h.t) + rtSpread * h.t; vec2 d = rd.xz / max(length(rd.xz), 1e-4); L = rtGroundLit(p.xz, vec2(-d.y, d.x) * w, d * (w / max(-rd.y, .02)));
     // from this side: rough ground is darker against the sun and shines at low angles, the more so when it is wet
     float rough = mix(.86, .35, uWet), r = rough * rough, up = max(nl, 0.), sun = up * rtSun(p, n, vec2(1.6, .6)); vec3 F0 = vec3(.04), F = specAlbedo(F0, envBRDF(nv, rough)), H = normalize(V + uSunDir);
     L = L * (1. - F) * mix(1., PI * diffuseRough(nv, up, lv, .7), sun / (sun + luma(skyIrradiance(n)) / max(luma(uSunE), 1e-6) + 1e-6)) + F * .8 * envRadiance(dominantDir(n, reflect(rd, n), rough), rough)
@@ -332,6 +339,7 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
   } else {
     uvec4 A, B; rtRead(uint(h.mat), 0, A, B); vec2 a = unpackHalf2x16(A.y), b = unpackHalf2x16(A.z), e = unpackHalf2x16(B.y); vec3 alb = vec3(unpackHalf2x16(A.x), a.x) * h.tint; float rough = max(a.y, MIN_ROUGH), metal = b.x, trans = b.y; uint fl = A.w;
     int level = 0, office = h.office & 32767; vec3 dim = vec3(1.); float jit = .5, micro = unpackHalf2x16(B.z).x, open = 0.; bool in_ = (h.office & 32768) != 0, leaf = (fl & 8u) != 0u, baked = false; // micro: light that the relief of the material leaves over
+    if (rtBack && in_ && h.t < .25 && (fl & 44u) == 0u) return vec3(0.); // the inner side of a solid (no cloth, leaf or pane): the ray has slipped through the gap behind a lining, no light gets there
     if (h.inst >= 0) { // words of the instance: paint, level, random number, shift of the office numbers
       uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); level = int(I.z & 15u); jit = float(I.z >> 8u & 255u) / 255.; if (office > 0) office += int(I.w); if ((fl & 256u) != 0u) { alb = vec3(unpackHalf2x16(I.x), unpackHalf2x16(I.y).x) * h.tint; metal = unpackHalf2x16(I.y).y; } }
     vec3 q = vec3(p.x, p.y - uRtLevel[level].x, p.z); if (in_) { open = uRtLevel[level].y; if (open > .5 && n.y < -.5 && q.y > 2.2) return skyRadianceHD(rd); } // the ceiling is not there while one looks into the floor from above

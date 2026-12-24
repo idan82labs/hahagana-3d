@@ -1030,22 +1030,22 @@
    "real": "Terrazzo top of 20 to 30 mm with chips of 3 to 20 mm cut through at the edge, chamfer 2 mm; glasses with sharp highlights, dark rims and the room upside down in them; card reader with 0.5 mm part lines."
   },
   {
-   "id": "cafe_backbar",
+   "id": "cafe_machine",
    "group": "cafe",
    "level": "L00",
    "cam": [
-    12.05,
-    7.42,
-    1.45
+    12.72,
+    7.56,
+    1.5
    ],
    "look": [
-    11.95,
-    8.05,
-    1.12
+    13.1,
+    6.84,
+    1.21
    ],
    "fov": 45,
    "time": 19.35,
-   "real": "Cups stacked in twos and threes, never exactly in line; steel and glass with sharp mirror images of the lamps; labels readable at this distance; shelf light 10 to 15 mm behind the front edge."
+   "real": "Espresso machine: chrome pipes and group heads mirror lamps and room as sharp stripes bent along the curve, bright beside black; steam wand polished to the tip; cups of white glazed porcelain with one small sharp highlight per lamp, foot ring unglazed; drip tray with slots of 3 mm, water marks on the steel."
   },
   {
    "id": "roof_pergola",

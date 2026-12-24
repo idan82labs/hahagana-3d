@@ -100,7 +100,7 @@ export function shareGeometry(g) { const q = new THREE.BufferGeometry(); Object.
 
 /** windows of a façade that several floors share get the number of the office behind them: find(x, y) -> index or 0. Only the id buffer is copied, everything else stays shared */
 export function tagOffices(g, find) {
-  const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array, ids = g.attributes.aOffice.data.array.slice(), k = .6 / 32767; let n = 0;
+  const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array, ids = g.attributes.aOffice.data.array.slice(), k = .6 / (N instanceof Int8Array ? 127 : 32767); let n = 0;
   for (let i = 0; i < I.length; i += 3) { const a = I[i], b = I[i + 1], c = I[i + 2], x = (P[a * 3] + P[b * 3] + P[c * 3]) / 3 - N[a * 4] * k, z = (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3 - N[a * 4 + 2] * k, o = find(x, -z); if (!o) continue; n++; for (const v of [a, b, c]) ids[v * 2 + 1] = (ids[v * 2 + 1] & 32768) | o; }
   if (n) { const buf = new THREE.InterleavedBuffer(ids, 2); g.setAttribute('aMat', new THREE.InterleavedBufferAttribute(buf, 1, 0)); g.setAttribute('aOffice', new THREE.InterleavedBufferAttribute(buf, 1, 1)); } return n;
 }

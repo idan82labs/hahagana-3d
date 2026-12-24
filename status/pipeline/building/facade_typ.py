@@ -140,7 +140,7 @@ def open_bay(K, R, w, nodes, i, t):
 def proxy(K, R):
     p = K.part(PX, rt="proxy")
     for k in ("SW_tower", "SW_main", "SE", "NW", "SW_slot", "NE_wing"):
-        q = R[k]; S = system(q.f); proxy_curtain(K, PX, q, S, [(0, SPAN, "glass_facade"), (SPAN, HS, "glass_spandrel")])
+        q = R[k]; S = system(q.f); proxy_curtain(K, PX, q, S, [(0, SPAN, "glass_facade"), (SPAN, HS, "glass_spandrel")], dark=k in ("SW_slot", "NE_wing"))
         rect(p, q, 0, q.L, SPAN, HS, .225, "panel_white", False)
     for k, m in (("NE", "clad_rear"), ("N", "clad_rear"), ("N_screen", "clad_rear")):
         q = R[k]; ws = openings(q); z0 = storey_joint(ws); z1 = z0 + HS; skin(p, q, 0, q.L, z0, z1, 0.0, m, ws); skin(p, q, 0, q.L, z0, z1, .4, m if k == "N_screen" else "plaster_white", ws, False)

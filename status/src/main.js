@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { createStore, DEFAULTS } from './core/store.js';
 import { createAssets } from './core/assets.js';
-import { TIERS, guessTier } from './core/quality.js';
+import { TIERS, guessTier, lean } from './core/quality.js';
+import * as guard from './core/guard.js';
 import { createResolution, canvasSize } from './core/resolution.js';
 import * as frames from './core/frames.js';
 import { G } from './render/globals.js';
@@ -12,13 +13,15 @@ const MODULES = [ // [key, path] – created in this order; `pipeline`, `materia
   ['rt', './rt/index.js'], ['rtfx', './render/rtfx.js'], ['building', './world/building.js'], ['interiors', './world/interiors.js'], ['site', './world/site.js'],
   ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['gpu', './gpu/index.js'], ['ui', './ui/index.js'], ['far', './world/far.js', true], // true: nobody waits for it; 20 MB of pictures must not hold up the controls
 ];
+// phones have no room for the ray hierarchy and what is built on it; there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
+if (lean) { for (const k of ['rt', 'rtfx', 'photo', 'gpu']) MODULES.splice(MODULES.findIndex(m => m[0] === k), 1); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
 const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);
 const saved = k => { try { return localStorage.getItem(k); } catch { return null; } }; // storage can be blocked (embedded page, private window)
 const boot = document.getElementById('boot'), problems = (window.__PROBLEMS = []);
 const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.error(`[${k}]`, e?.stack || e); };
 
 async function main() {
-  const canvas = document.getElementById('view');
+  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') || Q.has('cam') });
   renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   const assets = createAssets(renderer);
@@ -29,7 +32,7 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000); // real aspect from the start: navigation converts the fov of a shared link while it is created
   const ctx = {
     THREE, renderer, canvas, scene, camera, store, assets, events, frames, frameDef, levels, shots, matDefs, offices, G, params: Q, ui: Q.get('ui') !== '0', deterministic: Q.has('frames'),
-    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { const t = store.get('quality'), n = t === 'auto' ? autoTier : t; return qNow?.name === n ? qNow : (qNow = { name: n, ...TIERS[n] }); }, renderScale: 1,
+    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { const t = store.get('quality'), n = t in TIERS ? t : autoTier; return qNow?.name === n ? qNow : (qNow = { name: n, ...TIERS[n] }); }, renderScale: 1, /** visits in a row that the system broke off (phones, core/guard.js), and where the last one ended */ broke, ended: guard.ended,
     emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report,
   };
   window.__STATUS = ctx;
@@ -40,14 +43,14 @@ async function main() {
   const init = { time: +(Q.get('time') || shot.time) }; for (const k of ['level', 'office', 'mode', 'cutaway', 'weather', 'lights']) if (Q.has(k)) init[k] = Q.get(k); for (const k of ['explode', 'ev']) if (Q.has(k)) init[k] = +Q.get(k); store.set(init);
   // what belongs to the storey the visitor goes to is loaded first
   const plan = Object.fromEntries(levels.levels.map(l => [l.id, l.plan || l.id])), storey = id => assets.focus(!id ? '' : id === 'L00' ? 'L00|lobby|doors|furniture-(plant|decor|other)' : id === 'L11' ? 'L11|atlas_|plants|furniture-outdoor' : `${plan[id]}|floors|doors|atlas_lobby|furniture-(work|meet|service|clinic|other|plant|decor)`);
-  store.on('level', storey); storey(store.get('level'));
+  store.on('level', storey); storey(store.get('level')); store.on('level', id => guard.step(id || 'outside'));
   assets.onProgress((d, t) => { boot.querySelector('i').style.width = `${Math.round(100 * d / t)}%`; });
   // --- modules
   const only = Q.get('only')?.split(','), late = [];
   for (const [key, path, alone] of MODULES) {
     if (only && !only.includes(key) && !['pipeline', 'materials', 'sky', 'instancer'].includes(key)) continue;
     if (!ctx.ui && key === 'ui' || key === 'gpu' && Q.get('gpu') !== '1') continue; // the path tracer on the graphics card stays behind ?gpu=1 until its take-over is proven
-    const make = async () => { try { const m = await import(path); const inst = await m.create(ctx); ctx.modules[key] = ctx[key] = inst || {}; if (inst?.group && !inst.group.parent) scene.add(inst.group); if (alone) inst?.resize?.(innerWidth, innerHeight); } catch (e) { report(key, e); } };
+    const make = async () => { guard.step(key); try { const m = await import(path); const inst = await m.create(ctx); ctx.modules[key] = ctx[key] = inst || {}; if (inst?.group && !inst.group.parent) scene.add(inst.group); ctx.pipeline?.collect?.(); /* the lists of the pipeline: what comes last would never be drawn otherwise */ if (alone) inst?.resize?.(innerWidth, innerHeight); } catch (e) { report(key, e); } };
     if (alone) late.push(make()); else await make();
   }
   // --- size: the canvas has the real pixels of the screen
@@ -71,7 +74,8 @@ async function main() {
   const began = window.__START = {}, mark = k => { began[k] = +(performance.now() / 1000).toFixed(1); }; mark('modules'); // seconds after the page was opened: the performance test shows them
   const nap = ms => new Promise(r => setTimeout(r, ms)), calm = async () => { for (let k = 0; k < 4; k = assets.urgent ? 0 : k + 1) await nap(50); };
   await Promise.race([Promise.all([ctx.materials?.ready?.then(() => mark('shaders')), calm().then(() => mark('files')), Promise.race([Promise.all(late), nap(4000)])]), nap(45000)]);
-  mark('shown'); boot.classList.add('done'); setTimeout(() => boot.remove(), 900);
+  // the loading screen itself goes when two pictures are drawn: the first ones may still wait for the graphics driver
+  const open = () => { mark('shown'); boot.classList.add('done'); setTimeout(() => boot.remove(), 900); };
   // how many of the pixels are drawn per frame: core/resolution.js. The density of the rays gives way first (down to step 3 of its ladder), then the resolution
   const size = createResolution(), pose = new Float64Array(8); let js = 0;
   function speed() { // of the picture, in pixels per frame
@@ -83,7 +87,7 @@ async function main() {
     const ms = t - (last || t), T = ctx.pipeline?.targets?.hdr; last = t; ema += (Math.min(100, ms) - ema) * .05;
     if (!document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source) ctx.renderScale = size.step({ dt: ms, js, moving: speed() > .2, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0, loading: assets.pending > 0 && t < 9e4 });
     window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), drawn: T ? [T.width, T.height] : null, canvas: [canvas.width, canvas.height], ratio, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems };
-    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; if (n === 2) { mark('picture'); window.__READY = true; ctx.emit('ready'); }
+    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; if (n === 2) { mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
   });
 }
 main().catch(e => { window.__FATAL = e?.stack || String(e); report('boot', e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });

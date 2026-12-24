@@ -25,7 +25,7 @@ take() {
   cp -rp data "$n/" && cp -rp assets/geo assets/furniture assets/plants "$n/assets/" && cp -p pipeline/bake/atlas/"$1".* "$n/pipeline/bake/atlas/" 2>/dev/null
   for d in assets/*; do [ -e "$n/$d" ] || ln -s "$PWD/$d" "$n/$d"; done
   [ -z "$NEXT" ] || (cd "$NEXT" && find . -type f) | while read -r f; do if [ "$NEXT/$f" -nt "$f" ]; then mkdir -p "$n/${f%/*}"; cp -p "$NEXT/$f" "$n/$f"; echo "$1: ${f#./} of $(date -r "$NEXT/$f" +%T) from $NEXT"; fi; done
-  python3 pipeline/bake/unwrap.py "$1" --src "$n" --out "$n" && python3 pipeline/bake/install.py "$1" "$n" --note && rm -rf "$2" && mv "$n" "$2" && touch "$2/open"
+  python3 pipeline/bake/tidy.py "$n"/assets/geo/*.glb && python3 pipeline/bake/unwrap.py "$1" --src "$n" --out "$n" && python3 pipeline/bake/install.py "$1" "$n" --note && rm -rf "$2" && mv "$n" "$2" && touch "$2/open"
 }
 export -f take
 for level in "$@"; do
