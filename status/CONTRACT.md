@@ -1,0 +1,141 @@
+# STATUS Business House – build contract
+
+Everything in `status/` is one product: an interactive, photoreal, real-time Three.js model of the STATUS
+Business House (Bar-Yehuda Rd / HaShalom junction, Nesher), with custom GLSL shaders and a custom Rust ray tracer.
+This file is the single source of truth between teams. If reality forces a change, edit the section you own and say so in your report.
+
+## 0. Ground rules
+- **Accuracy first**: spacings on every floor must match the plans (walls ±3 cm, printed dimensions ±3 cm, façade modules ±2 cm).
+- **No silent gaps**: when data is missing, make the best-supported choice, keep going, and record it in `status/data/gaps/<team>.json`
+  (`[{ "item","what_is_missing","what_we_assumed","confidence":0-1 }]`).
+- **Look at your work**: every visual deliverable is rendered and *viewed* (Read the PNG) from several angles, compared with the references, fixed, re-rendered. "It ran" is not "it looks right".
+- **Ownership**: write only inside paths your team owns (section 2). Need something elsewhere → say it in your report. Never touch files outside `status/` (the repo root is another project).
+- **Git**: do not commit, push, branch or stash. The lead commits.
+- **References are not assets**: brochure pages, GovMap ortho-photos and 360° panoramas live in the scratchpad and are for looking/measuring only. Never copy them (or crops/derived textures) into the repo. Ship only: our own work, CC0 (Poly Haven, ambientCG), OSM (ODbL), Copernicus DEM / Sentinel-2. Log every third-party item in `status/data/credits/<team>.json` (`[{name,author,license,url,used_for}]`).
+- **Privacy**: no user names/e-mails in requests, files or headers. Generic User-Agent only.
+- **Machine**: 4 cores, 15 GB RAM, no GPU, shared by ~10 agents. Wrap anything that is CPU-heavy for >10 s (bpy renders, bakes, cargo release builds, texture encodes, Chromium screenshots) in `status/tools/heavy <cmd…>` (2 machine-wide slots, waits its turn, niced). Keep any single check/measurement script ≤ ~60 s; split long work into independent parts. Kill only processes you started. Temp files go to `$SCRATCH/<your-team>/`, not the repo.
+- `SCRATCH=/tmp/claude-0/s/725425805060/scratchpad`
+- No model names, no AI attributions in files.
+
+## 1. Frames, units, levels
+- Metres everywhere. **Building frame B**: `x` along the Bar-Yehuda façade towards SE (bearing 152.3°), `y` = "plan up" towards NE (bearing 62.3°), `z` up. Origin = outer glass corner W (SW façade × NW façade) at plaza finished level ±0.00.
+- **Three.js / glTF world**: `X = x, Y = z, Z = -y`. Blender: use (x,y,z) of B directly; the glTF exporter's +Y-up conversion produces exactly this.
+- Angles in plan: degrees CCW from +x. `rot` of an object = CCW rotation about z; at `rot=0` the object's **front faces +y** (three.js −Z).
+  Front = the way a seated person looks (chairs, sofas, WC), the way doors/drawers face (cabinets, kitchenettes, basins), the way the *user looks* for desks (user sits at −y side of the desk), driving direction for vehicles.
+- North in plan ≈ (−0.885, +0.465) (computed: bearing 0°). The brochure's north arrow is wrong – ignore it.
+- Geo: `status/data/frames.json` + `status/pipeline/lib/frames.py` (B ↔ local EN ↔ ITM ↔ lat/lon, page pixels ↔ B).
+- Levels (`status/data/levels.json`): L00 0.00 (ground, retail + lobby, 8.10 high) · L01 8.10 · L02 12.10 · L03 16.10 · L04 20.10 · L05 24.10 · L06 28.10 · L07 32.10 · L08 36.10 · L09 40.10 · L10 44.10 · L11 roof 48.10 · tower screen top 51.20. Storey 4.00, slab 0.35, finished ceiling 2.95 above FFL. Plaza ±0.00 is ~6 risers (0.90) above the W-corner sidewalk.
+- L06–L10 share one plan (`L06`).
+
+### Known geometry (approx.; the digitized JSON wins)
+Floors 2–10 outline: (0,0)→(71.0,0) SW curtain wall; →(≈60.5,27.3) slanted SE curtain wall; →(≈32.5,27.3) NE façade (light solid cladding, vertical punched windows); up the wing to the apex (≈32.55,39.1); slanted N façade back to (0,27.07) (solid piers + windows); (0,27.07)→(0,0) NW full curtain wall. Balcony slot in the SW façade x≈15.5–23.9, 2.2 deep, white LED-lit frame. Curtain-wall module ≈1.355. Assigned balcony 2.15×10.96 on the wing's SE side. L01: glazing recessed (~2.3 SW, ~3+ NE/SE) behind a continuous terrace; upper floors overhang. Lobby entrance on the NW side. Tower (x<15.5) and main block (x>23.9) read as two volumes; tower rises above roof as a screen.
+
+## 2. Layout and ownership
+| path | owner |
+|---|---|
+| `CONTRACT.md`, `tools/`, `pipeline/lib/`, `src/core/`, `src/main.js`, `index.html`, `data/{frames,levels,shots}.json` | lead |
+| `pipeline/plan/`, `data/plan/`, `data/offices.json` | Plans |
+| `engine/` (Rust), `src/rt/`, `pipeline/bake/`, `assets/{bake,rt}/` | Engine |
+| `src/render/` | Renderer |
+| `pipeline/textures/`, `assets/tex/`, `data/materials.d/*` (each team one fragment file) | Materials (+ each team its fragment) |
+| `pipeline/furniture/`, `assets/furniture/`, `data/furniture_catalog.json` | Furniture |
+| `pipeline/fitout/`, `data/layouts/`, `assets/geo/fitout_*.glb` | Fit-out |
+| `pipeline/building/`, `assets/geo/bld_*.glb` | Building |
+| `pipeline/site/`, `assets/geo/site_*.glb`, `assets/{far,plants,vehicles,street}/`, `data/instances/`, `data/site/` | Site |
+| `src/ui/`, `src/nav/`, `src/world/`, `assets/ui/`, `style.css` | App |
+| `qa/` | QA |
+
+## 3. Data schemas
+### 3.1 Plan – `data/plan/common.json`, `data/plan/L00…L06,L11.json`
+All coordinates metres in B, 3 decimals. Polygons CCW without repeated end point.
+```jsonc
+{ "schema":"status-plan/1","level":"L02","applies_to":["L02"],"source":{"page":18,"kind":"raster 300dpi + vector dims"},
+  "outline":[[x,y],…],                      // outer face of the enclosed floor (glass outer face / solid outer face)
+  "slab":{"outer":[[…]],"holes":[[[…]],…]}, // incl. balconies/terraces; holes = stairs, elevators, shafts
+  "walls":[{"id","kind":"core|mamad|demising|partition|partition_glass|wc|ext_solid|parapet|shaft","a":[x,y],"b":[x,y],"t":0.10,"office":"L02-04"|null}], // centre line + thickness
+  "solids":[{"id","kind":"pier|column|core","poly":[…]}],          // anything not a straight wall (façade piers, columns; round: {"c":[x,y],"r":0.35})
+  "doors":[{"id","kind":"single|double|glass|sliding|elevator|shelter|wc","wall":"id","c":[x,y],"w":0.9,"h":2.1,"hinge":[x,y]|null,"open_to":[x,y]|null}],
+  "facade":[{"id":"SW_main","kind":"curtain|punched|recessed","a":[x,y],"b":[x,y],"stations":[0,1.355,…],"windows":[{"s0","s1","sill","head"}],"doors":[…]}],
+  "stairs":[{"id","poly","flights":[…],"direction_up":[x,y],"risers":n}],"elevators":[{"id","shaft":[…],"car":[…],"door":[[x,y],[x,y]]}],
+  "rooms":[{"id":"L02-04","kind":"office|corridor|lobby|mamad|wc_m|wc_f|wc_acc|stairs|shaft|balcony_shared|balcony_assigned|terrace|utility","name_he":"משרד 4","area_printed":101,"poly":[…],"area_poly":98.7}],
+  "fixtures":[{"id":"wc_pan","p":[x,y],"rot":90}],
+  "dims":[{"printed_cm":680,"a":[x,y],"b":[x,y],"measured":6.80}] }
+```
+`layouts/Lxx.json` holds what is *inside* offices (3.3). Interior partitions drawn inside an office belong to layout `plan`, not to `walls`.
+
+### 3.2 Offices – `data/offices.json`
+`[{ "index":1.., "id":"L02-04","level":"L02","no":"4","area":101,"poly":[…],"entry":[x,y],"facades":["SW","NE"…],"views":[{"id":"L02-04-a","eye":[x,y,z_above_ffl],"look_bearing_plan_deg":…,"side":"SW|NE|SE|NW"}], "layout_default":"plan" }]`
+Index 0 = common areas. L06–L10 give 25 units (`L06-1`…`L10-5`) that share polygons.
+
+### 3.3 Fit-out layouts – `data/layouts/L02.json`
+`{ "L02-04": { "plan": {"walls":[…3.1…],"doors":[…],"items":[{"id":"chair_task","p":[x,y],"rot":180,"z":0,"wd":[1.4,0.7]?,"v":0?}], "zones":[{"kind":"open|private|meeting|lounge|kitchen|reception|clinic","poly":[…]}]}, "open":{…}, "exec":{…}, "clinic":{…}, "studio":{…}, "shell":{…} } }`
+Layout ids: `plan` (exactly as drawn in the brochure), `open`, `exec`, `clinic`, `studio`, `shell` (bare). Palettes (orthogonal to layout): `oak`, `graphite`, `sand`, `olive`.
+Ceiling lights belong to the shell (same for every layout).
+
+### 3.4 Furniture catalogue – `data/furniture_catalog.json`
+`{ id: {name_he,name_en,group,size:[w,d,h],glb,lods:[tris…],slots:[…],stretch:"w"|"wd"|null} }`. GLB = `assets/furniture/<id>.glb`, nodes `LOD0`,`LOD1`,`LOD2`; origin on the floor at footprint centre; front per section 1.
+
+### 3.5 Materials – `data/materials.d/<team>.json`, merged by `tools/merge-materials.mjs` into `data/materials.json`
+```jsonc
+"wood_walnut": { "set":"wood_walnut"|null, "tile":1.2,            // metres per texture repeat
+  "color":"#ffffff",        // sRGB; multiplies the texture, or is the base colour when set=null
+  "rough":0.55,"roughTex":1.0, // roughness = rough * mix(1, 2*tex.g, roughTex), clamped
+  "metal":0,"normal":1.0,"spec":0.5,          // F0 = 0.08*spec for dielectrics
+  "coat":0,"coatRough":0.05,"sheen":0,
+  "emit":null | {"color":"#ffd9a8","knits":3.0,"channel":"office|common|facade|sign|street|retail|screen|vehicle"},
+  "flags":["stochastic","triplanar","two_sided","foliage","wet"],
+  "slot":null | "floor|accent|wood|fabric_a|fabric_b|metal|laminate",   // palette-swappable
+  "avg":[r,g,b] }           // linear mean albedo after tint, filled by the tool; used by the ray tracer
+```
+Texture set `assets/tex/<set>/{albedo,normal,arh}.ktx2`: 1024², tileable, `arh` = R ambient occlusion, G roughness, B height; normal = OpenGL (+Y).
+Glass ids (special shader): `glass_facade glass_spandrel glass_retail glass_balustrade glass_partition glass_door glass_car mirror`.
+
+### 3.6 Instances – `data/instances/<team>_<name>.json`
+`{ "asset":"assets/plants/olive_a.glb", "items":[[x,y,z,rotDeg,scale,variant],…] }` (B frame).
+
+## 4. GLB conventions
+- glTF 2.0 binary, world = section 1, real metres. **Architecture per floor is authored relative to its FFL (z=0)** and placed by the runtime; ground, roof, site and full-height façade trims are absolute.
+- Node name `<chunk>/<part>`: chunks `L00…L11`, `facade_typ`, `ground`, `site`, … ; parts `floor, slab, walls, ceiling, lights, doors, core, stairs, glass, frames, trim, led, signs`. The app hides/offsets parts by name (cutaway = hide `ceiling`,`lights`, everything above).
+- One primitive per material, **material name = material id** (no textures inside architecture GLBs).
+- `TEXCOORD_0` in metres (1 uv = 1 m; walls: u along, v = height; floors: u=x, v=y). `TEXCOORD_1` = lightmap UV (written by the bake step). `COLOR_0` (optional, linear): rgb = tint multiplier, a = ambient occlusion.
+- `_OFFICE` (optional float per vertex) = `offices.json` index; 0 = common.
+- Glass panes: one quad (or thin box) per pane, `TEXCOORD_0` = pane uv 0..1, attribute `_PANE` vec4 = (width m, height m, random 0..1, kind 0 vision/1 spandrel/2 retail/3 balustrade/4 partition/5 door).
+- Bevel/chamfer visible edges (3–10 mm) – razor edges read as CG. Consistent outward normals, no z-fighting (≥2 mm offsets), no T-junction cracks, watertight solids where practical.
+- Optional node extras `{"rt":"proxy"}` = only for ray-traced reflections; `{"rt":"self"}` = use as is; otherwise not in the reflection scene.
+
+## 5. Runtime
+Vanilla ES modules, import map to `../vendor/three` (r187), **no bundler**. WebGL2. Fully custom materials (ShaderMaterial, GLSL3) – no MeshStandardMaterial in the product.
+- `createX(ctx)` returns `{ group?, update?(dt, ctx), resize?, dispose? }`. `ctx = { renderer, scene, camera, store, assets, frames, levels, offices, materials, quality, events, pipeline, sun, rt }`.
+- `store` (`src/core/store.js`): observable state – `time` (hours, local), `level`, `office`, `layouts{officeId}`, `palettes{officeId}`, `mode` (orbit|walk|office|tour|photo), `cutaway`, `explode`, `lights`, `weather`, `quality`, `lang`.
+- URL params make every frame reproducible: `?shot=<name in data/shots.json>&time=18.9&q=high&ui=0&frames=8`. When stable the page sets `window.__READY=true`.
+- Frame: cached cascaded shadows → depth/normal prepass → GTAO → opaque HDR (RGBA16F) + sky → copy → glass (ray-traced reflections + refraction of the copy) → TAA → bloom + auto exposure → AgX grade, sharpen, dither.
+- Shared uniforms live in `src/render/globals.js`; every shader (including reflection-hit shading) uses the same sun, sky, fog and lamp values.
+- Building interior uses per-office state (`palette, lamp dimmer, flags, layout`) in a data texture indexed by `_OFFICE`.
+
+## 6. Light
+- Photometric: radiance in **kilonits**, illuminance in **kilolux** (noon sun ⟂ ≈ 100, office desk 0.5, LED edge line 5–10, LED panel 3–5). Auto exposure + EV bias. Same numbers in the Rust engine and GLSL.
+- Date fixed at 21 April, lat 32.7682, lon 35.0507, UTC+3. `time` drives the sun. Default hero time = blue hour, as in the brochure.
+- **Baked transfer model** (makes GI follow the time slider). Four RGBA8 maps per atlas (sqrt-encoded, scale in manifest):
+  - T0 = irradiance transfer from the low sky (elevation 0–35°) split by azimuth lobes around B directions +x, +y, −x, −y with weights `max(0,cos)²` (sum to 1);
+  - T1 = [zenith sky (35–90°), sun key 0,1,2]; T2 = [sun keys 3,4,5,6]; sun keys = *indirect only* irradiance per unit sun illuminance at local times 6:40, 8:00, 10:00, 12:40, 15:00, 17:00, 18:40;
+  - T3 = rgb lamp irradiance (kilolux at 100 %) + a = ambient occlusion.
+  - `E = Σ T0_k·L_low,k + T1.r·L_zen + Σ w_j(t)·T_sun,j·E_sun + T3.rgb·dimmer`. An unoccluded up-facing surface under a uniform sky of radiance 1 gives E = π.
+  - Variants: shell lit with layout `plan` partitions (A) and without (B). Furniture uses an irradiance volume (SH-L1, 1.5 m grid, 2 heights per level) with the same channels.
+- Everything must also look right *before* bakes exist (analytic fallback).
+
+## 7. Rust engine
+`engine/crates/{rt-core,rt-bake,rt-wasm}`. Our own code for BVH (binned SAH, two-level with instances), traversal, sampling, BRDFs, path integrator (NEE + MIS), denoiser; no external ray-tracing crates. Uses: (1) native baker/renderer CLI, (2) WASM: builds the GPU BVH for real-time reflections, picking/collision rays, progressive path-traced photo mode in workers (must work without cross-origin isolation), (3) reference renders. The GLSL traversal of the Rust-built BVH lives in `src/rt/`.
+
+## 8. Budgets
+Total shipped ≤ 120 MB, first interactive view ≤ 35 MB, no file > 20 MB. In-view triangles ≤ 4 M high / 1.5 M medium. Draw calls ≤ 800. GPU textures ≤ 700 MB high, 300 MB medium. 60 fps target on a mid-range discrete/Apple-silicon GPU at 1080p "high"; quality tiers + dynamic resolution below that.
+
+## 9. Checking your work
+- `node status/tools/preview.mjs --glb a.glb,b.glb --cam x,y,z --look x,y,z [--fov 45] [--time day|dusk] [--w 1280 --h 720] [--clay] [--wire] --out /path.png` – quick neutral render of GLBs with `materials.json` colours/textures (B-frame coordinates).
+- `node status/tools/shot.mjs --shot <name> [--time 18.9] [--q high] --out /path.png` – the real app.
+- `status/data/shots.json` – named cameras that match the brochure images.
+
+## 10. References (`$SCRATCH`)
+- `pdf/pages/p-17…22.png` plans at 300 dpi (4167×2500); `pdf/src.pdf` (page 17 is full vector CAD; `pdf/p17.pkl` = parsed paths in B metres); `pdf/reg.json` page registration; `view/pg-NN.jpg` all 25 pages at 150 dpi.
+- Full-res renders: `pdf/imgs_-003` (aerial roof, p5), `-007` (SW façade dusk, p9), `-008` (rear, p10), `-009` (lobby, p11), `-010` (elevator lobby, p12), `-011` (entrance corner, p13), `-012` (street café, p14), last image (aerial dusk, p24); pages 3 and 4 for dusk corner and rooftop.
+- `gis/ortho_site.jpg` (2026 ortho; centre local E,N = 80,0; half 130 m; 8 px/m), `gis/ortho_bldg.jpg` (centre 86,−10; half 46 m; 20 px/m), `gis/ortho.py cx cy half z px_per_m out.jpg` for more, `gis/osm_*.xml` + `gis/osmload.py`.
+- `tour/` 360° drone panoramas (`dl.py <scene> <level> [faces]`; scene `e` = architect's model composited into the real site, `current` = as is, `2…10` = real view from each floor's height); sheets `sheet_*.jpg`; `gcp_d.jpg` = straight-down junction (road markings).

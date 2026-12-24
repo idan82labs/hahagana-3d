@@ -1,0 +1,8 @@
+{
+  "units": "m",
+  "building_frame": { "origin": "outer glass corner W (SW facade x NW facade), plaza finished level", "x_bearing_deg": 152.3, "y_bearing_deg": 62.3 },
+  "origin_local_EN": [53.75, 18.0],
+  "local_EN_origin": { "lat": 32.768206, "lon": 35.050729, "itm_E0": 205053.79944721982, "itm_N0": 741518.9969081177, "itm_epsg": 2039 },
+  "plan_pixels": { "raster": "pdftoppm -r 300, 4167x2500", "base_page": 18, "origin_px": [530, 2052], "m_per_px": 0.0203234 },
+  "three_world": "X=x, Y=z, Z=-y"
+}

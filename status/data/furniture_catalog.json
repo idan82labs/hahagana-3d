@@ -1,0 +1,1821 @@
+{
+"desk_bench": {
+"name_en": "Bench desk",
+"name_he": "שולחן עבודה",
+"group": "work",
+"size": [
+1.6,
+0.8,
+0.74
+],
+"glb": "assets/furniture/desk_bench.glb",
+"lods": [],
+"slots": [],
+"stretch": "wd",
+"note": "plan symbol: rectangle ~1.60x0.80 with black laptop icon; user at -y"
+},
+"desk_exec": {
+"name_en": "Executive desk",
+"name_he": "שולחן מנהל",
+"group": "work",
+"size": [
+1.6,
+0.8,
+0.75
+],
+"glb": "assets/furniture/desk_exec.glb",
+"lods": [],
+"slots": [],
+"stretch": "wd",
+"note": "plan symbol: desk in a private office with two round visitor chairs"
+},
+"desk_return": {
+"name_en": "Desk return",
+"name_he": "שלוחת שולחן",
+"group": "work",
+"size": [
+1.0,
+0.45,
+0.74
+],
+"glb": "assets/furniture/desk_return.glb",
+"lods": [],
+"slots": [],
+"stretch": "wd",
+"note": "narrow side return / credenza next to desk_exec"
+},
+"chair_task": {
+"name_en": "Task chair",
+"name_he": "כיסא משרדי",
+"group": "work",
+"size": [
+0.64,
+0.64,
+1.02
+],
+"glb": "assets/furniture/chair_task.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "plan symbol: square chair with back bar"
+},
+"chair_visitor": {
+"name_en": "Visitor chair",
+"name_he": "כיסא אורח",
+"group": "meet",
+"size": [
+0.56,
+0.56,
+0.82
+],
+"glb": "assets/furniture/chair_visitor.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "plan symbol: white rounded chair at desks"
+},
+"chair_meeting": {
+"name_en": "Meeting chair",
+"name_he": "כיסא ישיבות",
+"group": "meet",
+"size": [
+0.6,
+0.6,
+0.9
+],
+"glb": "assets/furniture/chair_meeting.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "plan symbol: white rounded chair around tables"
+},
+"table_meeting": {
+"name_en": "Meeting table",
+"name_he": "שולחן ישיבות",
+"group": "meet",
+"size": [
+2.8,
+1.1,
+0.74
+],
+"glb": "assets/furniture/table_meeting.glb",
+"lods": [],
+"slots": [],
+"stretch": "wd",
+"note": "8-12 seats"
+},
+"table_round_120": {
+"name_en": "Round table 6",
+"name_he": "שולחן עגול",
+"group": "meet",
+"size": [
+1.2,
+1.2,
+0.74
+],
+"glb": "assets/furniture/table_round_120.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"table_round_150": {
+"name_en": "Round table 8",
+"name_he": "שולחן עגול גדול",
+"group": "meet",
+"size": [
+1.5,
+1.5,
+0.74
+],
+"glb": "assets/furniture/table_round_150.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"armchair_lounge": {
+"name_en": "Lounge armchair",
+"name_he": "כורסה",
+"group": "meet",
+"size": [
+0.7,
+0.7,
+0.76
+],
+"glb": "assets/furniture/armchair_lounge.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "plan symbol: larger square seat, waiting areas"
+},
+"side_table_round": {
+"name_en": "Side table",
+"name_he": "שולחן צד",
+"group": "meet",
+"size": [
+0.6,
+0.6,
+0.45
+],
+"glb": "assets/furniture/side_table_round.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"coffee_table_organic": {
+"name_en": "Organic coffee table",
+"name_he": "שולחן סלון",
+"group": "meet",
+"size": [
+1.2,
+0.7,
+0.38
+],
+"glb": "assets/furniture/coffee_table_organic.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"reception_desk": {
+"name_en": "Reception desk",
+"name_he": "דלפק קבלה",
+"group": "service",
+"size": [
+3.4,
+0.9,
+1.1
+],
+"glb": "assets/furniture/reception_desk.glb",
+"lods": [],
+"slots": [],
+"stretch": "w",
+"note": "long counter with 1-2 task chairs behind; visitor side = +y"
+},
+"kitchen_counter": {
+"name_en": "Kitchenette",
+"name_he": "מטבחון",
+"group": "service",
+"size": [
+2.4,
+0.62,
+0.92
+],
+"glb": "assets/furniture/kitchen_counter.glb",
+"lods": [],
+"slots": [],
+"stretch": "w",
+"note": "counter with sink; doors face +y; v = sink position 0 left 1 centre 2 right"
+},
+"kitchen_wall_units": {
+"name_en": "Wall units",
+"name_he": "ארונות עליונים",
+"group": "service",
+"size": [
+2.4,
+0.35,
+0.75
+],
+"glb": "assets/furniture/kitchen_wall_units.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"cabinet_low": {
+"name_en": "Low cabinet",
+"name_he": "ארון נמוך",
+"group": "work",
+"size": [
+1.2,
+0.45,
+0.75
+],
+"glb": "assets/furniture/cabinet_low.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"cabinet_tall": {
+"name_en": "Tall cabinet",
+"name_he": "ארון גבוה",
+"group": "work",
+"size": [
+1.0,
+0.45,
+2.1
+],
+"glb": "assets/furniture/cabinet_tall.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"shelf_wall": {
+"name_en": "Open shelving",
+"name_he": "כוננית",
+"group": "work",
+"size": [
+1.6,
+0.35,
+2.1
+],
+"glb": "assets/furniture/shelf_wall.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"bar_stool": {
+"name_en": "Bar stool",
+"name_he": "כיסא בר",
+"group": "service",
+"size": [
+0.4,
+0.4,
+0.78
+],
+"glb": "assets/furniture/bar_stool.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"pc_monitor": {
+"name_en": "Monitor + keyboard",
+"name_he": "עמדת מחשב",
+"group": "work",
+"size": [
+0.62,
+0.5,
+0.52
+],
+"glb": "assets/furniture/pc_monitor.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "on a desk: z = desk top; front = user looks +y"
+},
+"pc_dual": {
+"name_en": "Dual monitors",
+"name_he": "שני מסכים",
+"group": "work",
+"size": [
+1.25,
+0.5,
+0.52
+],
+"glb": "assets/furniture/pc_dual.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"laptop": {
+"name_en": "Laptop",
+"name_he": "מחשב נייד",
+"group": "work",
+"size": [
+0.34,
+0.25,
+0.23
+],
+"glb": "assets/furniture/laptop.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"desk_sitstand": {
+"name_en": "Sit-stand desk",
+"name_he": "שולחן מתכוונן",
+"group": "work",
+"size": [
+1.6,
+0.8,
+0.74
+],
+"glb": "assets/furniture/desk_sitstand.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"desk_divider": {
+"name_en": "Desk screen",
+"name_he": "מחיצת שולחן",
+"group": "work",
+"size": [
+1.6,
+0.04,
+0.45
+],
+"glb": "assets/furniture/desk_divider.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"pedestal": {
+"name_en": "Pedestal",
+"name_he": "ארונית ניידת",
+"group": "work",
+"size": [
+0.42,
+0.55,
+0.58
+],
+"glb": "assets/furniture/pedestal.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"desk_lamp": {
+"name_en": "Desk lamp",
+"name_he": "מנורת שולחן",
+"group": "work",
+"size": [
+0.2,
+0.45,
+0.5
+],
+"glb": "assets/furniture/desk_lamp.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"desk_clutter_a": {
+"name_en": "Desk set A",
+"name_he": "אביזרי שולחן",
+"group": "work",
+"size": [
+0.9,
+0.4,
+0.2
+],
+"glb": "assets/furniture/desk_clutter_a.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"desk_clutter_b": {
+"name_en": "Desk set B",
+"name_he": "אביזרי שולחן",
+"group": "work",
+"size": [
+0.9,
+0.4,
+0.25
+],
+"glb": "assets/furniture/desk_clutter_b.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"printer_mfp": {
+"name_en": "Printer",
+"name_he": "מדפסת",
+"group": "work",
+"size": [
+0.65,
+0.7,
+1.15
+],
+"glb": "assets/furniture/printer_mfp.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lockers": {
+"name_en": "Lockers",
+"name_he": "לוקרים",
+"group": "work",
+"size": [
+1.2,
+0.45,
+1.8
+],
+"glb": "assets/furniture/lockers.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"waste_bin": {
+"name_en": "Bin",
+"name_he": "פח",
+"group": "work",
+"size": [
+0.28,
+0.28,
+0.35
+],
+"glb": "assets/furniture/waste_bin.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"coat_stand": {
+"name_en": "Coat stand",
+"name_he": "מתלה",
+"group": "work",
+"size": [
+0.4,
+0.4,
+1.75
+],
+"glb": "assets/furniture/coat_stand.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"sofa_2": {
+"name_en": "Two-seat sofa",
+"name_he": "ספה דו-מושבית",
+"group": "meet",
+"size": [
+1.7,
+0.88,
+0.78
+],
+"glb": "assets/furniture/sofa_2.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"sofa_3": {
+"name_en": "Three-seat sofa",
+"name_he": "ספה תלת-מושבית",
+"group": "meet",
+"size": [
+2.3,
+0.9,
+0.78
+],
+"glb": "assets/furniture/sofa_3.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"sofa_corner": {
+"name_en": "Corner sofa",
+"name_he": "ספה פינתית",
+"group": "meet",
+"size": [
+2.8,
+2.0,
+0.76
+],
+"glb": "assets/furniture/sofa_corner.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"pouf": {
+"name_en": "Pouf",
+"name_he": "פוף",
+"group": "meet",
+"size": [
+0.5,
+0.5,
+0.42
+],
+"glb": "assets/furniture/pouf.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"table_high": {
+"name_en": "High table",
+"name_he": "שולחן בר",
+"group": "meet",
+"size": [
+2.4,
+0.8,
+1.05
+],
+"glb": "assets/furniture/table_high.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"tv_wall": {
+"name_en": "Wall display",
+"name_he": "מסך קיר",
+"group": "meet",
+"size": [
+1.65,
+0.06,
+0.95
+],
+"glb": "assets/furniture/tv_wall.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "origin on the floor below, screen centre z=1.5, faces +y"
+},
+"whiteboard": {
+"name_en": "Whiteboard",
+"name_he": "לוח מחיק",
+"group": "meet",
+"size": [
+1.8,
+0.05,
+1.2
+],
+"glb": "assets/furniture/whiteboard.glb",
+"lods": [],
+"slots": [],
+"stretch": "w",
+"note": "wall mounted, bottom at z=0.9"
+},
+"phone_booth": {
+"name_en": "Phone booth",
+"name_he": "תא טלפון",
+"group": "meet",
+"size": [
+1.0,
+1.0,
+2.25
+],
+"glb": "assets/furniture/phone_booth.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"acoustic_panel": {
+"name_en": "Acoustic panel",
+"name_he": "פאנל אקוסטי",
+"group": "meet",
+"size": [
+1.2,
+0.05,
+2.4
+],
+"glb": "assets/furniture/acoustic_panel.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"rug_rect": {
+"name_en": "Rug",
+"name_he": "שטיח",
+"group": "meet",
+"size": [
+2.4,
+1.7,
+0.012
+],
+"glb": "assets/furniture/rug_rect.glb",
+"lods": [],
+"slots": [],
+"stretch": "wd"
+},
+"rug_round": {
+"name_en": "Round rug",
+"name_he": "שטיח עגול",
+"group": "meet",
+"size": [
+2.2,
+2.2,
+0.012
+],
+"glb": "assets/furniture/rug_round.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"credenza": {
+"name_en": "Credenza",
+"name_he": "מזנון",
+"group": "meet",
+"size": [
+1.6,
+0.45,
+0.72
+],
+"glb": "assets/furniture/credenza.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"fridge": {
+"name_en": "Fridge",
+"name_he": "מקרר",
+"group": "service",
+"size": [
+0.6,
+0.65,
+1.8
+],
+"glb": "assets/furniture/fridge.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"coffee_machine": {
+"name_en": "Coffee machine",
+"name_he": "מכונת קפה",
+"group": "service",
+"size": [
+0.32,
+0.42,
+0.4
+],
+"glb": "assets/furniture/coffee_machine.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "on counter"
+},
+"water_bar": {
+"name_en": "Water bar",
+"name_he": "בר מים",
+"group": "service",
+"size": [
+0.3,
+0.36,
+0.45
+],
+"glb": "assets/furniture/water_bar.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"wc_pan": {
+"name_en": "WC",
+"name_he": "אסלה",
+"group": "service",
+"size": [
+0.37,
+0.56,
+0.42
+],
+"glb": "assets/furniture/wc_pan.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "wall hung; back at -y"
+},
+"urinal": {
+"name_en": "Urinal",
+"name_he": "משתנה",
+"group": "service",
+"size": [
+0.35,
+0.35,
+0.65
+],
+"glb": "assets/furniture/urinal.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"basin_counter": {
+"name_en": "Vanity basin",
+"name_he": "כיור על משטח",
+"group": "service",
+"size": [
+0.75,
+0.52,
+0.88
+],
+"glb": "assets/furniture/basin_counter.glb",
+"lods": [],
+"slots": [],
+"stretch": "w",
+"note": "one bowl per module; mirror separately"
+},
+"basin_acc": {
+"name_en": "Accessible basin",
+"name_he": "כיור נגיש",
+"group": "service",
+"size": [
+0.55,
+0.45,
+0.85
+],
+"glb": "assets/furniture/basin_acc.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"grab_bars": {
+"name_en": "Grab bars",
+"name_he": "מאחזים",
+"group": "service",
+"size": [
+0.8,
+0.7,
+0.85
+],
+"glb": "assets/furniture/grab_bars.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"mirror_wall": {
+"name_en": "Mirror",
+"name_he": "מראה",
+"group": "service",
+"size": [
+1.0,
+0.03,
+1.1
+],
+"glb": "assets/furniture/mirror_wall.glb",
+"lods": [],
+"slots": [],
+"stretch": "w",
+"note": "bottom z=1.0"
+},
+"wc_partition": {
+"name_en": "WC cubicle front/side",
+"name_he": "מחיצת תא",
+"group": "service",
+"size": [
+0.9,
+1.5,
+2.05
+],
+"glb": "assets/furniture/wc_partition.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"hand_dryer": {
+"name_en": "Hand dryer",
+"name_he": "מייבש ידיים",
+"group": "service",
+"size": [
+0.3,
+0.23,
+0.7
+],
+"glb": "assets/furniture/hand_dryer.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"elevator_door": {
+"name_en": "Elevator doors",
+"name_he": "דלתות מעלית",
+"group": "service",
+"size": [
+1.1,
+0.2,
+2.3
+],
+"glb": "assets/furniture/elevator_door.glb",
+"lods": [],
+"slots": [],
+"stretch": "w",
+"note": "steel doors + frame + indicator; landing side +y"
+},
+"door_office": {
+"name_en": "Office door",
+"name_he": "דלת משרד",
+"group": "service",
+"size": [
+0.95,
+0.12,
+2.12
+],
+"glb": "assets/furniture/door_office.glb",
+"lods": [],
+"slots": [],
+"stretch": "w",
+"note": "leaf + frame, hinge at -x, opens to +y; closed"
+},
+"door_glass": {
+"name_en": "Glass door",
+"name_he": "דלת זכוכית",
+"group": "service",
+"size": [
+0.95,
+0.08,
+2.35
+],
+"glb": "assets/furniture/door_glass.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"door_double": {
+"name_en": "Double door",
+"name_he": "דלת כפולה",
+"group": "service",
+"size": [
+1.7,
+0.12,
+2.3
+],
+"glb": "assets/furniture/door_double.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"door_steel": {
+"name_en": "Fire door",
+"name_he": "דלת אש",
+"group": "service",
+"size": [
+1.0,
+0.14,
+2.12
+],
+"glb": "assets/furniture/door_steel.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"door_shelter": {
+"name_en": "Shelter door",
+"name_he": "דלת ממ\"מ",
+"group": "service",
+"size": [
+0.95,
+0.2,
+2.05
+],
+"glb": "assets/furniture/door_shelter.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"mamad_window": {
+"name_en": "Shelter window",
+"name_he": "חלון ממ\"מ",
+"group": "service",
+"size": [
+1.1,
+0.3,
+1.1
+],
+"glb": "assets/furniture/mamad_window.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"mamad_filter": {
+"name_en": "Air filter unit",
+"name_he": "מערכת סינון",
+"group": "service",
+"size": [
+0.6,
+0.45,
+1.6
+],
+"glb": "assets/furniture/mamad_filter.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"fire_cabinet": {
+"name_en": "Fire hose cabinet",
+"name_he": "ארון כיבוי",
+"group": "service",
+"size": [
+0.8,
+0.25,
+0.9
+],
+"glb": "assets/furniture/fire_cabinet.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lamp_linear": {
+"name_en": "Linear light",
+"name_he": "גוף תאורה ליניארי",
+"group": "service",
+"size": [
+1.5,
+0.07,
+0.07
+],
+"glb": "assets/furniture/lamp_linear.glb",
+"lods": [],
+"slots": [],
+"stretch": "w",
+"note": "ceiling, top at z=0 hangs down; emissive lamp_office"
+},
+"lamp_panel": {
+"name_en": "LED panel",
+"name_he": "פאנל לד",
+"group": "service",
+"size": [
+0.6,
+0.6,
+0.03
+],
+"glb": "assets/furniture/lamp_panel.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lamp_downlight": {
+"name_en": "Downlight",
+"name_he": "ספוט שקוע",
+"group": "service",
+"size": [
+0.11,
+0.11,
+0.05
+],
+"glb": "assets/furniture/lamp_downlight.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lamp_pendant_dome": {
+"name_en": "Dome pendant",
+"name_he": "מנורת תלייה",
+"group": "service",
+"size": [
+0.42,
+0.42,
+1.0
+],
+"glb": "assets/furniture/lamp_pendant_dome.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "top z=0, hangs to -1.0"
+},
+"lamp_track": {
+"name_en": "Track spots",
+"name_he": "פס ספוטים",
+"group": "service",
+"size": [
+1.5,
+0.12,
+0.2
+],
+"glb": "assets/furniture/lamp_track.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"diffuser_ac": {
+"name_en": "AC diffuser",
+"name_he": "מפזר מיזוג",
+"group": "service",
+"size": [
+0.6,
+0.6,
+0.02
+],
+"glb": "assets/furniture/diffuser_ac.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"duct_spiral": {
+"name_en": "Spiral duct",
+"name_he": "תעלת אוויר",
+"group": "service",
+"size": [
+3.0,
+0.45,
+0.45
+],
+"glb": "assets/furniture/duct_spiral.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"lobby_desk": {
+"name_en": "Lobby reception desk",
+"name_he": "דלפק קבלה לובי",
+"group": "lobby",
+"size": [
+4.2,
+1.1,
+1.12
+],
+"glb": "assets/furniture/lobby_desk.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "curved travertine desk, gold STATUS logo, LED plinth"
+},
+"lobby_armchair": {
+"name_en": "Curved velvet armchair",
+"name_he": "כורסת קטיפה",
+"group": "lobby",
+"size": [
+1.05,
+0.95,
+0.72
+],
+"glb": "assets/furniture/lobby_armchair.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_sofa": {
+"name_en": "Curved boucle sofa",
+"name_he": "ספת בוקלה",
+"group": "lobby",
+"size": [
+2.6,
+1.1,
+0.74
+],
+"glb": "assets/furniture/lobby_sofa.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_sofa_leg": {
+"name_en": "Boucle sofa with legs",
+"name_he": "ספה",
+"group": "lobby",
+"size": [
+2.2,
+0.95,
+0.8
+],
+"glb": "assets/furniture/lobby_sofa_leg.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_table_l": {
+"name_en": "Travertine table large",
+"name_he": "שולחן טרוורטין גדול",
+"group": "lobby",
+"size": [
+1.35,
+1.35,
+0.36
+],
+"glb": "assets/furniture/lobby_table_l.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_table_s": {
+"name_en": "Travertine table small",
+"name_he": "שולחן טרוורטין קטן",
+"group": "lobby",
+"size": [
+0.8,
+0.8,
+0.3
+],
+"glb": "assets/furniture/lobby_table_s.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_side_brass": {
+"name_en": "Brass side table",
+"name_he": "שולחן צד פליז",
+"group": "lobby",
+"size": [
+0.45,
+0.45,
+0.52
+],
+"glb": "assets/furniture/lobby_side_brass.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_side_stone": {
+"name_en": "Stone side table",
+"name_he": "שולחן צד אבן",
+"group": "lobby",
+"size": [
+0.45,
+0.45,
+0.5
+],
+"glb": "assets/furniture/lobby_side_stone.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lamp_globe": {
+"name_en": "Opal globe pendant",
+"name_he": "מנורת כדור",
+"group": "lobby",
+"size": [
+0.55,
+0.55,
+2.2
+],
+"glb": "assets/furniture/lamp_globe.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "top z=0, globe centre z=-1.9"
+},
+"lamp_disc_gold": {
+"name_en": "Gold disc pendant",
+"name_he": "מנורת דיסק זהב",
+"group": "lobby",
+"size": [
+1.0,
+1.0,
+2.0
+],
+"glb": "assets/furniture/lamp_disc_gold.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"chandelier_ring": {
+"name_en": "LED ring chandelier",
+"name_he": "נברשת טבעות",
+"group": "lobby",
+"size": [
+2.6,
+2.6,
+3.2
+],
+"glb": "assets/furniture/chandelier_ring.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_screen": {
+"name_en": "Lobby display",
+"name_he": "מסך לובי",
+"group": "lobby",
+"size": [
+2.4,
+0.08,
+1.4
+],
+"glb": "assets/furniture/lobby_screen.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_directory": {
+"name_en": "Tenant directory",
+"name_he": "שלט דיירים",
+"group": "lobby",
+"size": [
+1.0,
+0.06,
+1.8
+],
+"glb": "assets/furniture/lobby_directory.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_olive": {
+"name_en": "Potted olive tree",
+"name_he": "עץ זית בעציץ",
+"group": "lobby",
+"size": [
+1.4,
+1.4,
+2.8
+],
+"glb": "assets/furniture/lobby_olive.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"lobby_planter_palm": {
+"name_en": "Planter with palms",
+"name_he": "אדנית דקלים",
+"group": "lobby",
+"size": [
+2.4,
+0.8,
+2.4
+],
+"glb": "assets/furniture/lobby_planter_palm.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"turnstile": {
+"name_en": "Speed gate",
+"name_he": "שער מהיר",
+"group": "lobby",
+"size": [
+1.4,
+0.3,
+1.0
+],
+"glb": "assets/furniture/turnstile.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"revolving_door": {
+"name_en": "Revolving door",
+"name_he": "דלת מסתובבת",
+"group": "lobby",
+"size": [
+2.8,
+2.8,
+2.6
+],
+"glb": "assets/furniture/revolving_door.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"cafe_counter": {
+"name_en": "Cafe counter",
+"name_he": "דלפק קפה",
+"group": "lobby",
+"size": [
+4.5,
+0.8,
+1.15
+],
+"glb": "assets/furniture/cafe_counter.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"cafe_backbar": {
+"name_en": "Cafe back bar",
+"name_he": "קיר בר",
+"group": "lobby",
+"size": [
+4.5,
+0.45,
+2.6
+],
+"glb": "assets/furniture/cafe_backbar.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"cafe_table_sq": {
+"name_en": "Cafe table",
+"name_he": "שולחן קפה",
+"group": "outdoor",
+"size": [
+0.7,
+0.7,
+0.74
+],
+"glb": "assets/furniture/cafe_table_sq.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"cafe_table_wood": {
+"name_en": "Wood cafe table",
+"name_he": "שולחן עץ",
+"group": "outdoor",
+"size": [
+1.4,
+0.75,
+0.74
+],
+"glb": "assets/furniture/cafe_table_wood.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"cafe_chair": {
+"name_en": "Slatted cafe chair",
+"name_he": "כיסא בית קפה",
+"group": "outdoor",
+"size": [
+0.45,
+0.52,
+0.82
+],
+"glb": "assets/furniture/cafe_chair.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "black steel, slatted wood seat (p14)"
+},
+"menu_board": {
+"name_en": "Menu chalkboard",
+"name_he": "לוח תפריט",
+"group": "lobby",
+"size": [
+0.9,
+0.06,
+1.3
+],
+"glb": "assets/furniture/menu_board.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"display_fridge": {
+"name_en": "Pastry display",
+"name_he": "ויטרינה",
+"group": "lobby",
+"size": [
+1.4,
+0.8,
+1.35
+],
+"glb": "assets/furniture/display_fridge.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"gallery_plinth": {
+"name_en": "Gallery plinth",
+"name_he": "פודיום",
+"group": "lobby",
+"size": [
+0.45,
+0.45,
+1.1
+],
+"glb": "assets/furniture/gallery_plinth.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"gallery_painting": {
+"name_en": "Painting",
+"name_he": "תמונה",
+"group": "lobby",
+"size": [
+1.4,
+0.05,
+1.0
+],
+"glb": "assets/furniture/gallery_painting.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "centre z=1.55"
+},
+"retail_shelf": {
+"name_en": "Retail shelving",
+"name_he": "מדף חנות",
+"group": "lobby",
+"size": [
+1.2,
+0.45,
+2.3
+],
+"glb": "assets/furniture/retail_shelf.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"exam_bed": {
+"name_en": "Examination bed",
+"name_he": "מיטת טיפולים",
+"group": "clinic",
+"size": [
+0.7,
+1.9,
+0.8
+],
+"glb": "assets/furniture/exam_bed.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"exam_stool": {
+"name_en": "Doctor stool",
+"name_he": "שרפרף רופא",
+"group": "clinic",
+"size": [
+0.5,
+0.5,
+0.6
+],
+"glb": "assets/furniture/exam_stool.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"med_trolley": {
+"name_en": "Medical trolley",
+"name_he": "עגלת טיפולים",
+"group": "clinic",
+"size": [
+0.6,
+0.45,
+0.95
+],
+"glb": "assets/furniture/med_trolley.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"med_cabinet": {
+"name_en": "Medical cabinet",
+"name_he": "ארון תרופות",
+"group": "clinic",
+"size": [
+0.9,
+0.42,
+1.9
+],
+"glb": "assets/furniture/med_cabinet.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"exam_lamp": {
+"name_en": "Examination lamp",
+"name_he": "מנורת בדיקה",
+"group": "clinic",
+"size": [
+0.6,
+0.6,
+1.7
+],
+"glb": "assets/furniture/exam_lamp.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"waiting_bench": {
+"name_en": "Waiting bench",
+"name_he": "ספסל המתנה",
+"group": "clinic",
+"size": [
+1.9,
+0.62,
+0.82
+],
+"glb": "assets/furniture/waiting_bench.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"dental_chair": {
+"name_en": "Dental unit",
+"name_he": "כיסא שיניים",
+"group": "clinic",
+"size": [
+1.0,
+1.9,
+1.4
+],
+"glb": "assets/furniture/dental_chair.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"basin_clinic": {
+"name_en": "Clinic basin",
+"name_he": "כיור רופא",
+"group": "clinic",
+"size": [
+0.6,
+0.5,
+0.95
+],
+"glb": "assets/furniture/basin_clinic.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"scale_med": {
+"name_en": "Medical scale",
+"name_he": "משקל",
+"group": "clinic",
+"size": [
+0.4,
+0.5,
+1.5
+],
+"glb": "assets/furniture/scale_med.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"plant_ficus": {
+"name_en": "Fiddle-leaf fig",
+"name_he": "פיקוס כינורי",
+"group": "plant",
+"size": [
+0.8,
+0.8,
+1.8
+],
+"glb": "assets/furniture/plant_ficus.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"plant_monstera": {
+"name_en": "Monstera",
+"name_he": "מונסטרה",
+"group": "plant",
+"size": [
+0.9,
+0.9,
+1.1
+],
+"glb": "assets/furniture/plant_monstera.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"plant_snake": {
+"name_en": "Snake plant",
+"name_he": "סנסיווריה",
+"group": "plant",
+"size": [
+0.4,
+0.4,
+0.95
+],
+"glb": "assets/furniture/plant_snake.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"plant_palm": {
+"name_en": "Kentia palm",
+"name_he": "דקל קנטיה",
+"group": "plant",
+"size": [
+1.1,
+1.1,
+2.0
+],
+"glb": "assets/furniture/plant_palm.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"plant_pothos": {
+"name_en": "Pothos",
+"name_he": "פוטוס",
+"group": "plant",
+"size": [
+0.45,
+0.45,
+0.4
+],
+"glb": "assets/furniture/plant_pothos.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "on shelf/cabinet"
+},
+"plant_trough": {
+"name_en": "Planter trough",
+"name_he": "אדנית",
+"group": "plant",
+"size": [
+1.2,
+0.35,
+1.1
+],
+"glb": "assets/furniture/plant_trough.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"vase_branch": {
+"name_en": "Vase with branches",
+"name_he": "אגרטל",
+"group": "decor",
+"size": [
+0.25,
+0.25,
+0.5
+],
+"glb": "assets/furniture/vase_branch.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"books_stack": {
+"name_en": "Books",
+"name_he": "ספרים",
+"group": "decor",
+"size": [
+0.3,
+0.24,
+0.14
+],
+"glb": "assets/furniture/books_stack.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"shelf_decor": {
+"name_en": "Shelf decor",
+"name_he": "חפצי נוי",
+"group": "decor",
+"size": [
+0.8,
+0.28,
+0.3
+],
+"glb": "assets/furniture/shelf_decor.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"wall_art_a": {
+"name_en": "Framed art",
+"name_he": "תמונה",
+"group": "decor",
+"size": [
+1.0,
+0.04,
+0.7
+],
+"glb": "assets/furniture/wall_art_a.glb",
+"lods": [],
+"slots": [],
+"stretch": null,
+"note": "centre z=1.55"
+},
+"floor_lamp": {
+"name_en": "Floor lamp",
+"name_he": "מנורת עמידה",
+"group": "decor",
+"size": [
+0.45,
+0.45,
+1.65
+],
+"glb": "assets/furniture/floor_lamp.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"roof_rope_chair": {
+"name_en": "Rope lounge chair",
+"name_he": "כורסת חבל",
+"group": "outdoor",
+"size": [
+0.78,
+0.8,
+0.78
+],
+"glb": "assets/furniture/roof_rope_chair.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"roof_sofa": {
+"name_en": "Outdoor sofa",
+"name_he": "ספת חוץ",
+"group": "outdoor",
+"size": [
+1.9,
+0.85,
+0.72
+],
+"glb": "assets/furniture/roof_sofa.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"roof_table_low": {
+"name_en": "Outdoor low table",
+"name_he": "שולחן נמוך",
+"group": "outdoor",
+"size": [
+0.9,
+0.9,
+0.35
+],
+"glb": "assets/furniture/roof_table_low.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"roof_dining_set": {
+"name_en": "Outdoor dining set",
+"name_he": "פינת אוכל חוץ",
+"group": "outdoor",
+"size": [
+2.6,
+2.2,
+0.8
+],
+"glb": "assets/furniture/roof_dining_set.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"parasol_white": {
+"name_en": "White parasol",
+"name_he": "שמשייה לבנה",
+"group": "outdoor",
+"size": [
+2.8,
+2.8,
+2.7
+],
+"glb": "assets/furniture/parasol_white.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"parasol_coral": {
+"name_en": "Coral parasol",
+"name_he": "שמשייה",
+"group": "outdoor",
+"size": [
+2.4,
+2.4,
+2.6
+],
+"glb": "assets/furniture/parasol_coral.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"planter_square": {
+"name_en": "Concrete planter",
+"name_he": "עציץ בטון",
+"group": "outdoor",
+"size": [
+0.9,
+0.9,
+0.8
+],
+"glb": "assets/furniture/planter_square.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+},
+"planter_long": {
+"name_en": "Long planter",
+"name_he": "אדנית ארוכה",
+"group": "outdoor",
+"size": [
+2.0,
+0.6,
+0.7
+],
+"glb": "assets/furniture/planter_long.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"roof_bar": {
+"name_en": "Outdoor bar",
+"name_he": "בר חוץ",
+"group": "outdoor",
+"size": [
+3.6,
+0.8,
+1.1
+],
+"glb": "assets/furniture/roof_bar.glb",
+"lods": [],
+"slots": [],
+"stretch": "w"
+},
+"bollard_light": {
+"name_en": "Bollard light",
+"name_he": "עמודון תאורה",
+"group": "outdoor",
+"size": [
+0.12,
+0.12,
+0.7
+],
+"glb": "assets/furniture/bollard_light.glb",
+"lods": [],
+"slots": [],
+"stretch": null
+}
+}

@@ -1,0 +1,18 @@
+{
+  "_doc": "Named cameras, B frame [x,y,z] metres (z up, plaza = 0). ref = brochure page they imitate. QA refines them by camera matching.",
+  "dusk_corner":   { "eye": [-46, -58, 2.2],  "look": [14, 6, 20],    "fov": 52, "time": 19.45, "ref": "p3" },
+  "sw_facade":     { "eye": [-16, -72, 1.4],  "look": [36, 6, 19],    "fov": 56, "time": 19.40, "ref": "p9" },
+  "rear":          { "eye": [66, 78, 1.0],    "look": [34, 27, 21],   "fov": 55, "time": 10.5,  "ref": "p10" },
+  "entrance":      { "eye": [-24, -27, 1.2],  "look": [6, 2, 9],      "fov": 62, "time": 19.35, "ref": "p13" },
+  "cafe":          { "eye": [2, -9, 1.5],     "look": [9, 1, 4.2],    "fov": 50, "time": 19.3,  "ref": "p14" },
+  "roof_terrace":  { "eye": [50, 6, 49.8],    "look": [64, 30, 49.2], "fov": 50, "time": 18.9,  "ref": "p4" },
+  "aerial_roof":   { "eye": [-20, -48, 72],   "look": [34, 14, 44],   "fov": 45, "time": 19.45, "ref": "p5" },
+  "aerial_dusk":   { "eye": [-62, -72, 78],   "look": [28, 14, 24],   "fov": 40, "time": 19.35, "ref": "p24" },
+  "lobby":         { "eye": [2.5, 15, 1.6],   "look": [18, 23, 2.6],  "fov": 60, "time": 17.0,  "ref": "p11" },
+  "elevator_lobby":{ "eye": [6, 26, 1.6],     "look": [24, 31, 2.8],  "fov": 62, "time": 8.5,   "ref": "p12" },
+  "office_sw":     { "eye": [30, 6, 29.7],    "look": [36, -40, 26],  "fov": 68, "time": 17.5,  "ref": null },
+  "office_ne":     { "eye": [45, 20, 29.7],   "look": [50, 80, 26],   "fov": 68, "time": 9.5,   "ref": null },
+  "aerial_day":    { "eye": [-70, -85, 85],   "look": [30, 12, 20],   "fov": 42, "time": 15.5,  "ref": null },
+  "street_day":    { "eye": [-16, -72, 1.4],  "look": [36, 6, 19],    "fov": 56, "time": 15.5,  "ref": "p9" },
+  "top":           { "eye": [35, 14, 330],    "look": [35, 14.01, 0], "fov": 45, "time": 12.7,  "ref": "ortho" }
+}
