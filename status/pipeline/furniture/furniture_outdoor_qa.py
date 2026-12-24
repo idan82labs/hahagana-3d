@@ -1,7 +1,7 @@
 """Automatic checks of the outdoor and clinic furniture: python3 furniture_outdoor_qa.py [ids...]
 
 On the modelled parts: every part hangs together with the floor (no floating pieces), closed solids point outwards, no two faces of different parts
-lie in the same plane (z-fighting), no face is seen from behind, UV0 is metric. On the written GLB files: LOD nodes, known materials, unit normals, triangle budgets, size against
+lie in the same plane (z-fighting), no face is seen from behind, no contents stick through a panel, UV0 is metric. On the written GLB files: LOD nodes, known materials, unit normals, triangle budgets, size against
 the catalogue, matching LOD boxes, feet on z = 0, tall side at the back (-y)."""
 import json, math, struct, sys
 import numpy as np
@@ -91,6 +91,22 @@ def uvscale(p):
     return a[ok], np.sqrt(b[ok] / a[ok])
 
 
+CONTENT = {"paper", "glass_partition", "book_cover", "bronze_dark"}
+
+
+def pokes(parts, lo, hi):
+    """contents (boxes, bottles, glasses) that go right through a thin panel of the furniture"""
+    out = []; e = hi - lo
+    for j, p in enumerate(parts):
+        k = int(np.argmin(e[j])); o = [i for i in range(3) if i != k]
+        if p.mat in CONTENT or p.mat.startswith("glass") or e[j, k] > .03 or e[j, o].min() < .12: continue
+        for i in np.nonzero((lo[:, k] < lo[j, k] - 6e-4) & (hi[:, k] > hi[j, k] + 6e-4))[0]:
+            if parts[i].mat not in CONTENT: continue
+            P = parts[i].P; P = P[np.all((P[:, o] > lo[j, o] + .002) & (P[:, o] < hi[j, o] - .002), axis=1)][:, k]
+            if len(P) and P.min() < lo[j, k] - 6e-4 and P.max() > hi[j, k] + 6e-4: out.append(f"{parts[i].mat} through {p.mat} at {np.round((lo[i] + hi[i]) / 2, 3).tolist()}")
+    return out
+
+
 def read_glb(path):
     b = path.read_bytes(); n = struct.unpack("<I", b[12:16])[0]; J = json.loads(b[20:20 + n]); D_ = b[28 + n:]; ct = {5126: ("f4", 4), 5125: ("u4", 4), 5123: ("u2", 2), 5121: ("u1", 1), 5122: ("i2", 2), 5120: ("i1", 1)}; w = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
     def acc(i):
@@ -109,6 +125,8 @@ def check(aid):
         fl, T, lo, hi = contacts(g.parts, S(q, .0022, .005, .03))
         if fl: bad.append(f"LOD{q} floating {len(fl)}: " + "; ".join(f"{g.parts[i].mat} {np.round((lo[i] + hi[i]) / 2, 3).tolist()} size {np.round(hi[i] - lo[i], 3).tolist()}" for i in fl[:6]))
         if q < 2:
+            z = pokes(g.parts, lo, hi)
+            if z: bad.append(f"LOD{q} contents stick through a panel {len(z)}: " + "; ".join(z[:6]))
             z = fights(g.parts, T, lo, hi)
             if z: bad.append(f"LOD{q} coplanar {len(z)}: " + "; ".join(f"{a} cm2 {m}/{k} at {c}" for a, m, k, c in z[:6]))
         io = [x for x in inside_out(g.parts, S(q, 84, 64, 64), VIEWS if q == 0 else [v for v in VIEWS if v[2] > 0]) if x[0] >= S(q, .02, .04, .06)]
@@ -123,6 +141,7 @@ def check(aid):
         P = np.concatenate([a["POSITION"] for _, a, _ in G[n]]); box_[n] = (P.min(0), P.max(0)); tris.append(sum(len(i) // 3 for *_, i in G[n]))
         for m, a, i in G[n]:
             if m not in materials(): bad.append(f"unknown material {m}")
+            if "COLOR_0" not in a: bad.append(f"{n} {m}: no COLOR_0")
             N = a["NORMAL"]; l = np.linalg.norm(N, axis=1)
             if not np.all(np.isfinite(a["POSITION"])) or abs(l - 1).max() > .02: bad.append(f"{n} {m}: normals {l.min():.3f}..{l.max():.3f}")
             t = i.reshape(-1, 3); fn = np.cross(a["POSITION"][t[:, 1]] - a["POSITION"][t[:, 0]], a["POSITION"][t[:, 2]] - a["POSITION"][t[:, 0]]); w = np.linalg.norm(fn, axis=1); d = np.sum(nrm(fn)[:, None] * N[t], 2).min(1); f = float(w[d < 0].sum() / max(1e-12, w.sum()))

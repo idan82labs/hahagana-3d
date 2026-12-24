@@ -20,7 +20,7 @@ import { helpSheet, aboutSheet, pictureSheet } from './sheets.js';
 
 const TOOLS = { views: viewsPanel, section: sectionPanel, photo: photoPanel, share: sharePanel, place: placePanel, quality: qualityPanel, more: morePanel }, SHEETS = { help: helpSheet, about: aboutSheet, picture: pictureSheet };
 const IDLE = 6000, IDLE_INSIDE = 3500;
-const formOf = (w, h) => (w < 900 && h >= w ? 'port' : h < 560 ? 'land' : 'desk');
+const formOf = (w, h) => (w < 900 && h >= w ? 'port' : h < 560 || w < 960 ? 'land' : 'desk'); // small windows get the compact layout as well
 const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 /** moves the hour towards a preset instead of jumping */
@@ -108,7 +108,7 @@ export async function create(ctx) {
   let last = '', raf = 0; const sizes = new ResizeObserver(() => layout()), NONE = { top: 0, right: 0, bottom: 0, left: 0 };
   function insets() {
     if (!part || ui.get('hidden')) return { ...NONE }; const r = { ...NONE }, a = rtl() ? 'right' : 'left', b = rtl() ? 'left' : 'right', f = ui.get('form');
-    if (f === 'desk') { r[a] = part.spine.offsetWidth + (part.start.classList.contains('on') ? part.start.offsetWidth : 0); r[b] = ui.get('end') ? part.end.offsetWidth : 0; r.bottom = part.dock.offsetHeight; } else if (f === 'port') r.bottom = part.tabs.offsetHeight + (ui.get('tab') ? Math.min(part.sheet.offsetHeight, innerHeight * .6) : 0); else r[a] = part.tabs.offsetWidth + (ui.get('tab') ? part.sheet.offsetWidth : 0); return r;
+    if (f === 'desk') { r[a] = Math.min(innerWidth * .62, part.spine.offsetWidth + (part.start.classList.contains('on') ? part.start.offsetWidth : 0)); r[b] = ui.get('end') ? part.end.offsetWidth : 0; r.bottom = part.dock.offsetHeight; } else if (f === 'port') r.bottom = part.tabs.offsetHeight + (ui.get('tab') ? Math.min(part.sheet.offsetHeight, innerHeight * .6) : 0); else r[a] = part.tabs.offsetWidth + (ui.get('tab') ? part.sheet.offsetWidth : 0); return r;
   }
   app.view = () => ({ w: innerWidth, h: innerHeight, inset: insets() });
   function publish() { const i = insets(), k = JSON.stringify(i); if (part?.start) root.style.setProperty('--start', `${part.start.classList.contains('on') ? part.start.offsetWidth : 0}px`); if (k === last) return; last = k; ctx.uiInsets = i; ctx.nav?.setInsets?.(i, !!ctx.deterministic); ctx.emit?.('ui:insets', i); }

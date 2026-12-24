@@ -50,11 +50,8 @@ float specularAA(vec3 N, float rough) { vec3 dx = dFdx(N), dy = dFdy(N); float k
 // ---- cloth
 float dCharlie(float NoH, float a) { float ia = 1. / max(a, .05), s = sqrt(max(1. - NoH * NoH, 1e-4)); return (2. + ia) * pow(s, ia) / (2. * BRDF_PI); }
 float vNeubelt(float NoV, float NoL) { return 1. / max(4. * (NoL + NoV - NoL * NoV), 1e-3); }
-/** directional albedo of the sheen lobe (fit used for the environment and for darkening the base) */
-float sheenAlbedo(float NoV, float rough) {
-  float r2 = rough * rough, a = rough < .25 ? -339.2 * r2 + 161.4 * rough - 25.9 : -8.48 * r2 + 14.3 * rough - 9.95, b = rough < .25 ? 44. * r2 - 23.7 * rough + 3.26 : 1.97 * r2 - 3.27 * rough + .72;
-  return clamp(exp(a * NoV + b) + (rough < .25 ? 0. : .1 * (rough - .25)), 0., 1.);
-}
+/** directional albedo of D_Charlie(rough²) · V_Neubelt · cos (own fit to a numerical integration, rms .007, rough .3 … 1): lights the sheen from the environment and darkens the base */
+float sheenAlbedo(float NoV, float rough) { float r = clamp(rough, .3, 1.), x = NoV; return min(exp(1.2228 + r * (1.5013 * r - 3.0897) + (r * (10.4351 - 6.8372 * r) - 3.8988) * x + (.9235 * r - 1.8685) * sqrt(x) + (2.3948 * r - 2.7634) * x * x), 1.); }
 /** Fujii's qualitative Oren-Nayar / pi, energy balanced: flatter, chalkier diffuse for plaster, concrete, carpet */
 float diffuseRough(float NoV, float NoL, float LoV, float s) { float k = LoV - NoL * NoV, t = k > 0. ? max(NoL, NoV) : 1., A = 1. / (1. + .287793 * s); return A * (1. + s * k / max(t, 1e-3)) / BRDF_PI + (1. - A * (1. + .072488 * s)) / BRDF_PI; }
 #endif

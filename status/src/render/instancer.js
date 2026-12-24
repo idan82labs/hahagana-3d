@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
 import { mergeParts, floats } from './mat_geometry.js';
+import { topStamp } from './mat_maps.js';
 
 const LOD_F = [.13, .034, .0045], BAND = .08, LW = 1024;   // projected radius / half screen height below which the next LOD (or nothing) is used
 const ATTR = { position: ['FLOAT', 3, 4, false, 12], normal: ['SHORT', 4, 2, true, 8], uv: ['FLOAT', 2, 4, false, 8], aMat: ['UNSIGNED_SHORT', 2, 2, false, 4], color: ['UNSIGNED_BYTE', 4, 1, true, 4], aWind: ['UNSIGNED_BYTE', 4, 1, true, 4] };
@@ -63,19 +64,20 @@ export async function create(ctx) {
   const registry = new Map(), assetList = [];
   function asset(id) {
     const path = /[/.]/.test(id) ? id : catalogue[id]?.glb || `assets/furniture/${id}.glb`; if (registry.has(path)) return registry.get(path);
-    const cat = catalogue[id] || Object.values(catalogue).find(c => c.glb === path) || {}, a = { index: assetList.length, path, cat, lods: [], hx: .5, hy: .5, hz: .5, cy: .5, r: 1, border: .12, stretch: cat.stretch || null, emit: null, plant: /plants\//.test(path) || cat.group === 'plant', state: 'loading', users: 0, tris: [] }; assetList.push(a); registry.set(path, a);
+    const cat = catalogue[id] || Object.values(catalogue).find(c => c.glb === path) || {}, a = { index: assetList.length, path, cat, lods: [], hx: .5, hy: .5, hz: .5, cy: .5, r: 1, border: .12, stretch: cat.stretch || null, emit: null, low: null, plant: /plants\//.test(path) || cat.group === 'plant', state: 'loading', users: 0, tris: [] }; assetList.push(a); registry.set(path, a);
     a.ready = assets.glb(path).then(f => { build(a, f.scene); a.state = 'ready'; structure = true; }).catch(e => { a.state = 'missing'; if (!/404/.test(e?.message || '')) ctx.report?.('instancer ' + path, e); else missing.add(path); }); return a;
   }
   const missing = new Set(), _m = new THREE.Matrix4(), _c = new THREE.Color(), _p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   function build(a, scene) {
     scene.updateMatrixWorld(true); const lodRoots = [], find = o => { const m = /^LOD(\d)/.exec(o.userData?.name || o.name || ''); if (m) { lodRoots[+m[1]] ??= []; lodRoots[+m[1]].push(o); } else for (const c of o.children) find(c); }; find(scene); if (!lodRoots.length) lodRoots[0] = [scene];
-    const box = new THREE.Box3(); a.emit = null;
+    const box = new THREE.Box3(), views = [], viewLod = Math.min(1, lodRoots.length - 1); a.emit = null;
     lodRoots.forEach((roots, l) => { if (!roots) return; const classes = new Map(); let tris = 0;
       for (const r of roots) { const inv = _m.copy(r.matrixWorld).invert().clone(); r.traverse(o => { if (!o.isMesh || o.userData?.rt === 'proxy') return; const mn = o.material?.name || 'default', mi = M.matIndex(mn, o.material), d = M.table.defs[mn], leaf = M.isLeaf(d), kind = M.isGlass(mn) ? 'glass' : leaf ? `leaf:${d.atlas || ''}` : a.plant || o.geometry.attributes._wind ? 'plant' : 'solid', two = !!d?.flags?.includes('two_sided') && !leaf, k = kind + (two ? '|2' : ''); M.useMaterial(mi, true);
         const root = roots.length > 1 || r !== o ? new THREE.Matrix4().multiplyMatrices(r.matrixWorld.clone().multiply(inv), o.matrixWorld) : o.matrixWorld.clone(); if (!classes.has(k)) classes.set(k, { kind, two, parts: [] }); classes.get(k).parts.push({ geometry: o.geometry, matrix: root, material: mi });
         if (l === 0 && d?.emit && ['office', 'common', 'retail', 'facade', 'street'].includes(d.emit.channel)) emitter(a, o.geometry, root, d.emit); }); }
-      const lod = { ranges: [] }; for (const c of classes.values()) { const g = mergeParts(c.parts, { color: true, wind: c.kind === 'plant' || c.kind.startsWith('leaf') }); box.union(g.boundingBox); tris += g.index.count / 3; lod.ranges.push(append(page(c.kind, c.two), g)); } if (lod.ranges.length) { lod.level = l; a.lods.push(lod); a.tris.push(tris); } });
-    a.hx = Math.max(Math.abs(box.min.x), Math.abs(box.max.x)); a.hz = Math.max(Math.abs(box.min.z), Math.abs(box.max.z)); a.cy = (box.min.y + box.max.y) / 2; a.hy = (box.max.y - box.min.y) / 2; a.r = Math.hypot(a.hx, a.hy, a.hz); a.border = a.cat.border ?? Math.min(.14, .3 * Math.min(a.hx, a.hz)); scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.geometry.attributes = {}; o.geometry.index = null; } }); scene.clear();
+      const lod = { ranges: [] }, low = []; for (const c of classes.values()) { const g = mergeParts(c.parts, { color: true, wind: c.kind === 'plant' || c.kind.startsWith('leaf') }); box.union(g.boundingBox); tris += g.index.count / 3; if (l === viewLod && c.kind !== 'glass') views.push([g.attributes.position.array, g.index.array]); g.userData.kind = c.kind; if (g.index.count) low.push(g); lod.ranges.push(append(page(c.kind, c.two), g)); } if (low.length) a.low = low; if (lod.ranges.length) { lod.level = l; a.lods.push(lod); a.tris.push(tris); } });
+    a.hx = Math.max(Math.abs(box.min.x), Math.abs(box.max.x)); a.hz = Math.max(Math.abs(box.min.z), Math.abs(box.max.z)); a.cy = (box.min.y + box.max.y) / 2; a.hy = (box.max.y - box.min.y) / 2; a.r = Math.hypot(a.hx, a.hy, a.hz); a.border = a.cat.border ?? Math.min(.14, .3 * Math.min(a.hx, a.hz)); a.stamp = views.length && box.max.y > .16 && box.max.y < 3.2 ? topStamp(views, a.hx, a.hz) : null;
+    scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.geometry.attributes = {}; o.geometry.index = null; } }); scene.clear(); // stamp: what the floor below sees of it (trees: only their real shadow)
   }
   /** total lamp flux of an asset (pendants, floor lamps): feeds the ceiling / street lamp maps */
   function emitter(a, g, matrix, e) {
@@ -84,7 +86,7 @@ export async function create(ctx) {
   }
 
   // ================================================================ instances
-  const handles = new Set(); let structure = false, N = 0, cap = 0, X, Y, Z, R, S, LV, AS, FL, LODM, HD = [], DATA, forceView = true; const FLG = { CAST: 1, INSIDE: 2, PLANT: 4 };
+  const handles = new Set(); let version = 0, structure = false, N = 0, cap = 0, X, Y, Z, R, S, LV, AS, FL, LODM, HD = [], DATA, forceView = true; const FLG = { CAST: 1, INSIDE: 2, PLANT: 4 };
   const levelMask = new Uint8Array(13).fill(1), seedOf = (x, y, i) => { let h = Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((y * 1000) | 0, 19349663) ^ Math.imul(i + 1, 83492791); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
   function add({ asset: id = null, items = [], office = 0, level = null, cast = true, inside, visible = true, group: tag = null }) {
     const h = { id, office, level: M.levelIndex(level), cast, inside, visible, tag, parts: new Map(), lamps: false, alive: true, count: items.length, setVisible(v) { if (h.visible !== v) { h.visible = v; structure = true; } }, remove() { remove(h); } };
@@ -92,12 +94,12 @@ export async function create(ctx) {
     handles.add(h); structure = true; h.ready = Promise.all([...h.parts.keys()].map(a => a.ready)).then(() => h); return h;
   }
   function remove(h) { if (!handles.delete(h)) return; lampsOf(h, -1); h.alive = false; for (const a of h.parts.keys()) a.users--; structure = true; }
-  const setVisible = (h, v) => h.setVisible(v), setLevelVisible = (l, v) => { const i = M.levelIndex(l); if (i >= 0 && levelMask[i] !== +v) { levelMask[i] = +v; forceView = true; ctx.pipeline?.invalidateShadows?.(); } };
+  const setVisible = (h, v) => h.setVisible(v), setLevelVisible = (l, v) => { const i = M.levelIndex(l); if (i >= 0 && levelMask[i] !== +v) { levelMask[i] = +v; forceView = true; version++; ctx.pipeline?.invalidateShadows?.(); } };
   function lampsOf(h, sign) {
     if ((sign > 0) === h.lamps) return; h.lamps = sign > 0; for (const [a, list] of h.parts) { if (!a.emit) continue; for (const [x, y, z, , s] of list) { const e = a.emit, hgt = e.y / Math.max(e.w, 1e-6) * s + z; if (h.level >= 0 && e.channel !== 'street') M.light.addLamp(h.level, x, y, hgt, e.rgb.map(v => v * s * s * sign)); else if (h.level < 0) M.light.addStreetLamps([{ x, y: hgt, z: -y, ground: z, cd: Math.max(...e.rgb) * s * s }], sign); } }
   }
   function rebuild() { // structure changed: rewrite the instance table (a few ms for 10 000 instances, only when layouts change)
-    structure = false; let n = 0; for (const h of handles) for (const [a, l] of h.parts) if (a.state === 'ready') n += l.length;
+    structure = false; version++; let n = 0; for (const h of handles) for (const [a, l] of h.parts) if (a.state === 'ready') n += l.length;
     if (n > cap) { cap = Math.ceil(n * 1.4) + 256; X = new Float32Array(cap); Y = new Float32Array(cap); Z = new Float32Array(cap); R = new Float32Array(cap); S = new Float32Array(cap); LV = new Int8Array(cap); AS = new Uint16Array(cap); FL = new Uint8Array(cap); LODM = new Uint8Array(cap); DATA = new Float32Array(Math.ceil(cap * 3 / LW) * LW * 4); }
     n = 0; for (const h of handles) { let all = true; for (const [a, list] of h.parts) {
       if (a.state !== 'ready') { all &&= a.state === 'missing'; continue; } if (!h.visible) continue;
@@ -107,7 +109,14 @@ export async function create(ctx) {
         DATA[o] = x; DATA[o + 1] = z; DATA[o + 2] = -y; DATA[o + 3] = rot * Math.PI / 180; DATA[o + 4] = sc; DATA[o + 5] = dx; DATA[o + 6] = dz; DATA[o + 7] = seed; DATA[o + 8] = h.office; DATA[o + 9] = lv; DATA[o + 10] = (variant & 255) + (inside ? 256 : 0); DATA[o + 11] = 1 / sc;
         X[n] = x; Y[n] = z; Z[n] = -y; S[n] = sc; R[n] = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc; LV[n] = lv; AS[n] = a.index; FL[n] = (h.cast ? FLG.CAST : 0) | (inside ? FLG.INSIDE : 0) | (a.plant ? FLG.PLANT : 0); n++; } }
       if (all && h.alive) lampsOf(h, h.visible ? 1 : -1); }
-    N = n; if (n) instTex.set(DATA, LW, Math.ceil(n * 3 / LW)); forceView = true; ctx.pipeline?.invalidateShadows?.();
+    N = n; if (n) instTex.set(DATA, LW, Math.ceil(n * 3 / LW)); forceView = true; ctx.pipeline?.invalidateShadows?.(); stampAt = performance.now() + 300; for (let i = 0; i < n; i++) stale[LV[i] < 0 ? SITE : LV[i]] = 1; for (let l = 0; l < 12; l++) if (M.uniforms.uFurnOn.value[l]) stale[l] = 1;
+  }
+
+  // ================================================================ top-view heights for the floors below (mat_maps.js), one level per frame once the layout has settled
+  const SITE = M.maps.SITE, stale = new Uint8Array(12); let stampAt = Infinity;
+  function paintHeights() {
+    const l = stale.indexOf(1); if (l < 0) { stampAt = Infinity; return; } stale[l] = 0; const lv = l === SITE ? -1 : l;
+    M.maps.furniture(l, put => { for (let i = 0; i < N; i++) { if (LV[i] !== lv) continue; const a = assetList[AS[i]], o = i * 12, sc = DATA[o + 4], base = lv < 0 ? 0 : DATA[o + 1]; if (a.stamp && base < 1.5) put(DATA[o], -DATA[o + 2], DATA[o + 3], (a.hx + DATA[o + 5]) * sc, (a.hz + DATA[o + 6]) * sc, a.stamp, 32, sc, base); } });
   }
 
   // ================================================================ culling + LOD -> draw lists
@@ -161,9 +170,9 @@ export async function create(ctx) {
   }
   ctx.pipeline?.addPass?.('cascade', a => { if (N) cullCascade(a); });
   function update() {
-    if (structure) rebuild(); if (!N) { for (const p of pages.values()) for (const o of [p.view, p.cast]) if (o?.mesh) { o.mesh._multiDrawCount = 0; } return; }
+    if (structure) rebuild(); else if (performance.now() > stampAt) paintHeights(); if (!N) { for (const p of pages.values()) for (const o of [p.view, p.cast]) if (o?.mesh) { o.mesh._multiDrawCount = 0; } return; }
     const c = ctx.camera; c.updateMatrixWorld(); const e = c.matrixWorld.elements; let moved = forceView || cam.fov !== c.fov || cam.aspect !== c.aspect || cam.q !== ctx.quality.name; { let s = 0; for (let k = 0; k < 11; k++) s += Math.abs(e[k] - cam.e[k]); spin = Math.min(.35, s * .6); moved ||= s > .02 || Math.hypot(e[12] - cam.e[12], e[13] - cam.e[13], e[14] - cam.e[14]) > .12; }
     if (!moved) return; const t0 = performance.now(); cam.e.set(e); cam.fov = c.fov; cam.aspect = c.aspect; cam.q = ctx.quality.name; forceView = false; cullView(); stats.cpu = performance.now() - t0;
   }
-  return { group, add, remove, setVisible, setLevelVisible, update, handles, assets: registry, missing, get stats() { let v = 0, b = 0; for (const p of pages.values()) { v += p.nv; b += p.capI * 4; for (const n of p.names) b += p.capV * ATTR[n][4]; } return { ...stats, multiDraw: !!md, pages: pages.size, vertices: v, bufferBytes: b, missing: missing.size }; }, set autoLevel(v) { autoLevel = v; forceView = true; }, invalidate() { forceView = true; }, pages };
+  return { group, add, remove, setVisible, setLevelVisible, update, handles, assets: registry, missing, levelMask, /** goes up whenever instances or level visibility change */ get version() { return version; }, get stats() { let v = 0, b = 0; for (const p of pages.values()) { v += p.nv; b += p.capI * 4; for (const n of p.names) b += p.capV * ATTR[n][4]; } return { ...stats, multiDraw: !!md, pages: pages.size, vertices: v, bufferBytes: b, missing: missing.size }; }, set autoLevel(v) { autoLevel = v; forceView = true; }, invalidate() { forceView = true; }, pages };
 }

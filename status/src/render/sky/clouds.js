@@ -53,7 +53,7 @@ export const WEATHER = {
   none: { cum: [1.15, 3.1, 26, 0], mix: 0, alt: [6.8, .16, 10, 0], altB: [.72, .46, 0, 1 / 58], cir: [10.5, 0, 0, 1 / 70] }, // for measurements
   clear: { cum: [1.15, 3.1, 30, 1], mix: 0, alt: [6.8, .17, 9, .78], altB: [.72, .46, .9, 1 / 58], cir: [10.5, .48, .92, 1 / 70] },
   clouds: { cum: [1.05, 3.0, 32, 1], mix: 1, alt: [6.8, .22, 12, .66], altB: [.62, .42, 1.0, 1 / 60], cir: [10.5, .46, .76, 1 / 70] },
-  wet: { cum: [.95, 3.0, 34, 1], mix: 1, alt: [6.0, .30, 11, 1.06], altB: [.40, .62, .7, 1 / 64], cir: [10.5, .4, .7, 1 / 70] }, // after the rain: a mid-level deck with breaks
+  wet: { cum: [.95, 3.0, 34, 1], mix: 1, alt: [6.8, .28, 11, 1.02], altB: [.40, .62, .7, 1 / 64], cir: [10.5, .4, .7, 1 / 70] }, // after the rain: a mid-level deck with breaks
 };
 
 /** first-order SH of the light around a cloud layer, spectral bands, axes: up and the sun's azimuth */

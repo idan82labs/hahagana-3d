@@ -1,0 +1,86 @@
+[
+ {
+  "item": "Ceiling lamps of the offices",
+  "what_is_missing": "The brochure plans show no ceiling plan",
+  "what_we_assumed": "Direct lamps 1.5 m long across the main facade on the grid of the curtain wall, one per 7-9 m2, moved off the partitions drawn in the brochure; every drawn room has at least one lamp. About 420-450 lm per m2 (400-500 lx on desks)",
+  "confidence": 0.6
+ },
+ {
+  "item": "Ceilings of the office floors",
+  "what_is_missing": "No section, no ceiling type",
+  "what_we_assumed": "2.95 m clear height (levels.json). Offices: acoustic field in a 0.30 m gypsum margin with a 12 mm shadow gap at the walls and a pocket for roller blinds at the glass; corridors gypsum with a recessed light line; shelters and stairs without a suspended ceiling",
+  "confidence": 0.6
+ },
+ {
+  "item": "Finishes of corridors and lift lobbies on the office floors",
+  "what_is_missing": "The brochure shows only the lift hall of the ground floor (page 12)",
+  "what_we_assumed": "Same family on every storey: greige stone panels with dark joints at the lifts, walnut battens with warm light lines at the glazed doors, warm white walls and beige porcelain with a darker border in the corridors",
+  "confidence": 0.65
+ },
+ {
+  "item": "Wall between lift lobby and corridor, battens beside the office doors",
+  "what_is_missing": "Not in the plans",
+  "what_we_assumed": "Decoration up to 28 mm in front of the drawn wall; the walls themselves are where the plans show them",
+  "confidence": 0.7
+ },
+ {
+  "item": "Office floors when bare",
+  "what_is_missing": "Handover condition of the offices is not stated",
+  "what_we_assumed": "Shown with carpet tiles, white walls, skirting, ceiling and lamps (floor finish can be changed by the fit-out palette)",
+  "confidence": 0.6
+ },
+ {
+  "item": "Door leaves and fittings",
+  "what_is_missing": "The plans show swing and width, not the type",
+  "what_we_assumed": "Offices to corridor: wooden entrance doors with card reader; stairs and technical rooms: steel fire doors with closers; shelters: gas-tight steel doors; toilets: laminate doors; cupboards and shafts: white metal doors with vents; lift lobby: glazed double doors",
+  "confidence": 0.7
+ },
+ {
+  "item": "Lifts",
+  "what_is_missing": "Only shaft, car and door outline are drawn",
+  "what_we_assumed": "Car 2.34 m clear with steel panels, walnut dado, mirror at the back and a light ceiling; the same call panel and floor display on every storey; the cars stand at every floor at the same time",
+  "confidence": 0.6
+ },
+ {
+  "item": "Stairs, construction",
+  "what_is_missing": "No section",
+  "what_we_assumed": "Steps 0.158-0.173 m as drawn, waist 0.15 m, landing 0.20 m, terrazzo treads with dark nosing strips, bar railing at the well and a round handrail on the walls 0.92 m above the nosing",
+  "confidence": 0.65
+ },
+ {
+  "item": "Pressurisation grille in the stairs",
+  "what_is_missing": "Height not drawn",
+  "what_we_assumed": "0.50 x 0.40 m, lower edge 2.30 m above the floor",
+  "confidence": 0.5
+ },
+ {
+  "item": "Air pipe through the wall of the shelters",
+  "what_is_missing": "Height not drawn",
+  "what_we_assumed": "The plan shows it across the door opening, so it sits above the door frame (centre 0.30 m above the opening)",
+  "confidence": 0.6
+ },
+ {
+  "item": "Contents of shafts and cupboards",
+  "what_is_missing": "Not drawn",
+  "what_we_assumed": "Riser pipes and an air duct in the open shafts; cupboards are empty behind closed doors, the two unidentified black boxes are plain cabinets 1.10 m high",
+  "confidence": 0.4
+ },
+ {
+  "item": "Sprinklers, smoke detectors, air outlets, exit signs, switches",
+  "what_is_missing": "No services drawings",
+  "what_we_assumed": "Regular grids as usual in Israeli offices (sprinklers about 3.6 m apart), aligned with the ceiling fields and clear of the lamps",
+  "confidence": 0.5
+ },
+ {
+  "item": "Signs on the office floors",
+  "what_is_missing": "Not shown",
+  "what_we_assumed": "Office number beside every entrance, large storey numeral at the lifts, pictograms at toilets, stairs and shelters. Floors 6-10 have their own numbers",
+  "confidence": 0.6
+ },
+ {
+  "item": "Shelter furniture",
+  "what_is_missing": "Drawn on pages 18-22 only",
+  "what_we_assumed": "Table and chairs exactly as drawn; floor 1 has none",
+  "confidence": 0.8
+ }
+]

@@ -40,7 +40,8 @@ class G:
         z = s.z0; p.quad(mat, (*a[:2], a[2] + z), (*b[:2], b[2] + z), (*c[:2], c[2] + z), (*d[:2], d[2] + z), uv, pane, color)
 
     def flat(s, p, mat, g, z, up=True, rot=0.0, org=(0, 0), color=None):
-        for q in polys(g): p.flat(mat, ring(q.exterior.coords), [ring(i.coords) for i in q.interiors], z + s.z0, up, rot, org, color)
+        for q in polys(g):
+            if q.area > 1e-7: p.flat(mat, ring(q.exterior.coords), [ring(i.coords) for i in q.interiors], z + s.z0, up, rot, org, color)
 
     def prism(s, p, g, z0, z1, side, top=None, bottom=None, chamfer=0.0, smooth=0.0):
         """extruded shapely polygon with chamfered top edge (outer ring and holes)"""
@@ -68,9 +69,13 @@ class G:
         p.box((c[0], c[1], c[2] + s.z0), size, mat, rot, bevel, faces); p.color = old
 
     def beam(s, p, a, b, w, h, mat, up=UP, bevel=0.0, color=None):
-        old = p.color
-        if color: p.color = color
-        p.beam((a[0], a[1], a[2] + s.z0), (b[0], b[1], b[2] + s.z0), w, h, mat, up, bevel); p.color = old
+        """rectangular bar between two points, w across and h along `up`, faces outwards (Part.beam of meshkit turns them inwards)"""
+        a, b = np.array((*a[:2], a[2] + s.z0), float), np.array((*b[:2], b[2] + s.z0), float); L = float(np.linalg.norm(b - a))
+        if L < 1e-6: return
+        d = (b - a) / L; r = np.cross(up, d); r = np.array([1.0, 0, 0]) if np.linalg.norm(r) < 1e-6 else unit(r); u = np.cross(d, r); e = min(bevel, w * .45, h * .45); x, y = w / 2, h / 2          # r, u, d is right-handed
+        R = [(-x, -y), (x, -y), (x, y), (-x, y)] if e <= 0 else [(-x + e, -y), (x - e, -y), (x, -y + e), (x, y - e), (x - e, y), (-x + e, y), (-x, y - e), (-x, -y + e)]; A = [a + r * i + u * j for i, j in R]; B = [q + b - a for q in A]; n = len(R); k = 0.0
+        for i in range(n): j = (i + 1) % n; wd = math.dist(R[i], R[j]); p.quad(mat, A[i], A[j], B[j], B[i], [(k, 0), (k + wd, 0), (k + wd, L), (k, L)], None, color); k += wd
+        for V, t, nn in ((A, [[0, i + 1, i] for i in range(1, n - 1)], -d), (B, [[0, i, i + 1] for i in range(1, n - 1)], d)): p.tris(mat, V, R, t, np.tile(nn, (n, 1)), color)
 
     def tube(s, p, path, r, mat, seg=8, caps=True): p.tube([(a[0], a[1], a[2] + s.z0) for a in path], r, mat, seg, caps)
 
@@ -93,7 +98,7 @@ class G:
             (r0, z0), (r1, z1) = pr[i], pr[i + 1]; d = unit((r1 - r0, z1 - z0)); n = (d[1], -d[0]); m = mats[i] if mats else mat
             if m is None: continue
             V = [(c[0] + r * math.cos(a), c[1] + r * math.sin(a), z + s.z0) for a in A for r, z in ((r0, z0), (r1, z1))]; N = [(n[0] * math.cos(a), n[0] * math.sin(a), n[1]) for a in A for _ in (0, 1)]
-            R = max(r0, r1); UV = [(a * R, ln[i + k]) for a in A for k in (0, 1)]; I = [t for j in range(seg) for t in ([2 * j, 2 * j + 2, 2 * j + 3], [2 * j, 2 * j + 3, 2 * j + 1])]
+            flat = abs(z1 - z0) < abs(r1 - r0); R = (r0 + r1) / 2; UV = [(r * math.cos(a), r * math.sin(a)) for a in A for r in (r0, r1)] if flat else [(a * R, ln[i + k]) for a in A for k in (0, 1)]; I = [t for j in range(seg) for t in ([2 * j, 2 * j + 2, 2 * j + 3], [2 * j, 2 * j + 3, 2 * j + 1])]
             I = [t for t in I if np.linalg.norm(np.cross(np.subtract(V[t[1]], V[t[0]]), np.subtract(V[t[2]], V[t[0]]))) > 1e-9]; p.tris(m, V, UV, I, N)
         if not full:
             for a, flip in ((A[0], False), (A[-1], True)):
@@ -181,7 +186,7 @@ class G:
                     else:
                         for q in polys(region.intersection(box(a, ya, a + W, yb))):
                             if q.area < 2e-5: continue
-                            v, t3 = triangulate(ring(q.exterior.coords), [ring(h.coords) for h in q.interiors]); p.tris(mat, np.c_[v, np.full(len(v), Z)], [(U(x), vv(y)) for x, y in v], t3, np.tile(n_up, (len(v), 1)), col)
+                            v, t3 = triangulate(ring(q.exterior.coords), [ring(h.coords) for h in q.interiors]); t3 = [k for k in t3 if abs(np.linalg.det(np.array([v[k[1]] - v[k[0]], v[k[2]] - v[k[0]]]))) > 1e-8]; p.tris(mat, np.c_[v, np.full(len(v), Z)], [(U(x), vv(y)) for x, y in v], t3, np.tile(n_up, (len(v), 1)), col)
         return n
 
     # ------------------------------------------------------------------ planters
@@ -189,7 +194,7 @@ class G:
         """box planter over a plan shape: dark recessed plinth with a light line, body with chamfered rim, soil"""
         gap = .045; rec = mitre(shape, -.035); inn = mitre(shape, -t); s.prism(trim, rec, 0, gap + .01, "panel_dark")
         if light:
-            for q in polys(mitre(shape, -.033)): led.sides("led_warm", ring(orient(q, 1.0).exterior.coords), .012 + s.z0, .034 + s.z0)
+            for q in polys(mitre(shape, -.0325)): led.sides("led_warm", ring(orient(q, 1.0).exterior.coords), .012 + s.z0, .034 + s.z0)
         s.flat(trim, "panel_dark", shape.difference(mitre(shape, -.036)), gap, False); body = shape.difference(inn)
         s.prism(trim, body, gap, h, mat, mat, None, cham); s.flat(trim, soil, inn, h - drop)
 

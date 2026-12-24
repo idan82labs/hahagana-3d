@@ -42,6 +42,24 @@ def bar3(part, a, b, w, h, mat):
     part.quad(mat, *[a + r for r in R[::-1]]); part.quad(mat, *[b + r for r in R])
 
 
+def tube(part, path, r, mat, seg=10, caps=True):
+    """round bar along a polyline, joints mitred, ends closed"""
+    P = [np.asarray(q, float) for q in path]; P = [P[0]] + [b for a, b in zip(P[:-1], P[1:]) if np.linalg.norm(b - a) > 1e-4]
+    if len(P) < 2: return
+    D = [(b - a) / np.linalg.norm(b - a) for a, b in zip(P[:-1], P[1:])]; ref = np.array([0, 0, 1.0]) if abs(D[0][2]) < .9 else np.array([1.0, 0, 0]); s = np.cross(D[0], ref); s /= np.linalg.norm(s); V, N, U, I = [], [], [], []; L = 0.0; ang = [2 * math.pi * k / seg for k in range(seg + 1)]
+    for i, p in enumerate(P):
+        a, b = D[max(0, i - 1)], D[min(len(D) - 1, i)]; t = a + b; t = t / np.linalg.norm(t) if np.linalg.norm(t) > 1e-6 else b; k = 1 / max(.5, float(t @ b)); L += float(np.linalg.norm(p - P[i - 1])) if i else 0.0
+        s = s - t * float(s @ t); s /= np.linalg.norm(s); u = np.cross(t, s); q = a - b; q = q / np.linalg.norm(q) if np.linalg.norm(q) > 1e-6 else None
+        for g in ang:
+            o = s * math.cos(g) + u * math.sin(g); w = o if q is None else o + q * float(o @ q) * (k - 1); V.append(p + w * r); N.append(o); U.append((g * r, L))
+    w = seg + 1
+    for i in range(len(P) - 1):
+        for k in range(seg): a, b = i * w + k, i * w + k + 1; I += [[a, b, b + w], [a, b + w, a + w]]
+    part.tris(mat, V, U, I, N)
+    for i, d in ((0, -D[0]), (len(P) - 1, D[-1])) if caps else ():
+        R = V[i * w:i * w + seg]; R = R if i else R[::-1]; e = R[0] - P[i]; e = e / np.linalg.norm(e); f = np.cross(d, e); part.tris(mat, R, [(float((q - P[i]) @ e), float((q - P[i]) @ f)) for q in R], [[0, k, k + 1] for k in range(1, seg - 1)], np.tile(d, (seg, 1)))
+
+
 def stairs(B):
     L = B.L
     for d in L.P.get("stairs", []):
@@ -95,9 +113,14 @@ def flight(B, st, f, i):
 
 def landing(B, st, d):
     if len(st.F) < 2 or not d.get("landing"): return
-    L = B.L; z = st.mid; p = Polygon(d["landing"]); fl = [rect(f["o"], f["up"], f["S"][0] - .3 if i else f["S"][-1] - .3, f["S"][0] if i else f["S"][-1] + .006, 0, f["w"]) for i, f in enumerate(st.F)]
+    L = B.L; z = st.mid; p = Polygon(d["landing"]); e = [rect(f["o"], f["up"], *sorted((f["S"][0] if i else f["S"][-1], float(((np.array(p.centroid.coords[0])) - f["o"]) @ f["up"]))), 0, f["w"]) for i, f in enumerate(st.F)]; p = clean(unary_union([p, *e]), .002)      # up to the first and last riser
+    fl = [rect(f["o"], f["up"], f["S"][0] - .3 if i else f["S"][-1] - .3, f["S"][0] if i else f["S"][-1] + .006, 0, f["w"]) for i, f in enumerate(st.F)]
     B.flat(B.core, "terrazzo", p.difference(fl[0]), z); B.flat(B.core, "plaster_white", p, z - LANDING, up=False)
     near = unary_union([rect(f["o"], f["up"], (f["S"][0] if i else f["S"][-1]) - .02, (f["S"][0] if i else f["S"][-1]) + .02, -.001, f["w"] + .001) for i, f in enumerate(st.F)])
+    f = st.F[1]; sl = st.rh / ((f["S"][-1] - f["S"][0]) / (len(f["S"]) - 1)); lo = z - WAIST * math.sqrt(1 + sl * sl); a, b = f["o"] + f["up"] * f["S"][0], f["o"] + f["up"] * f["S"][0] + f["side"] * f["w"]
+    if lo > z - LANDING:                                                         # step between the undersides of landing and second flight, faces the flight
+        if float(np.array([(b - a)[1], -(b - a)[0]]) @ f["up"]) < 0: a, b = b, a
+        B.core.quad("plaster_white", (*a, z - LANDING), (*b, z - LANDING), (*b, lo), (*a, lo))
     for r in rings(p):                                                           # free edge at the well only: flights and walls close the others
         for a, b in zip(r, r[1:] + r[:1]):
             g = LineString([a, b]).difference(near)
@@ -140,7 +163,7 @@ def rails(B, st, d):
         Q = [np.array([q[0], q[1], z]) for q, z in zip(out, zs)]; free = walls.distance(Point(P[0])) > .12 and min(walls.distance(Point(p[:2])) for p in Q) > .12
         T = [q + [0, 0, RAIL_H] for q in Q]
         for part, lo, hi in ((B.core, -9, TOP + .9), (B.ceil, TOP + .9, 99)):
-            for s in clip_path(T, lo, hi): part.tube(round_path(s, .05), .021, "handrail_steel", seg=10)
+            for s in clip_path(T, lo, hi): tube(part, round_path(s, .05), .021, "handrail_steel", 10)
         if not free:                                                           # brackets every ~1.1 m
             for a, b in zip(T[:-1], T[1:]):
                 l = float(np.linalg.norm(b - a)); k = max(1, round(l / 1.1))
@@ -148,7 +171,7 @@ def rails(B, st, d):
                 for i in range(k):
                     c = a + (b - a) * (i + .5) / k; near = min((walls.exterior if walls.geom_type == "Polygon" else walls.boundary,), key=lambda g: g.distance(Point(c[:2])))
                     w = np.array(near.interpolate(near.project(Point(c[:2]))).coords[0]); part = B.core if c[2] < TOP + .9 else B.ceil
-                    m = c - [0, 0, .06]; part.tube([(*c[:2], c[2] - .018), (*(c[:2] * .75 + w * .25), m[2]), (*w, m[2])], .007, "handrail_steel", seg=6)
+                    m = c - [0, 0, .06]; tube(part, [(*c[:2], c[2] - .008), (*(c[:2] * .75 + w * .25), m[2]), (*w, m[2])], .007, "handrail_steel", 6, False)
             continue
         for a, b in zip(Q[:-1], Q[1:]):                                        # balustrade: bottom rail, bars, posts
             l = float(math.dist(a[:2], b[:2]))
@@ -201,7 +224,9 @@ def round_path(P, r, k=3):
         if lu < 1e-6 or lv < 1e-6: continue
         cs = float(u @ v / lu / lv)
         if cs < -.9995: continue
-        d = min(r, lu * .45, lv * .45); p, q = b + u / lu * d, b + v / lv * d
+        d = min(r, lu * .45, lv * .45)
+        if d < .034: out.append(b); continue                                     # too tight for a bend: mitred corner
+        p, q = b + u / lu * d, b + v / lv * d
         for i in range(k + 1): t = i / k; out.append(p * (1 - t) ** 2 + b * 2 * t * (1 - t) + q * t * t)
     out.append(P[-1]); return out
 
@@ -227,16 +252,16 @@ def lifts(B):
                 s0, s1 = t + (l - 2 * t) * i / m + .002, t + (l - 2 * t) * (i + 1) / m - .002
                 for z0, z1, mat in ((.10, 1.02, "wood_walnut"), (1.06, H - .05, "mirror" if back else "elevator_steel")):
                     W.quad(mat, G(s1, t, z0), G(s0, t, z0), G(s0, t, z1), G(s1, t, z1), [(-s1, z0), (-s0, z0), (-s0, z1), (-s1, z1)])
-            W.quad("steel_dark_mirror", G(l - t, t - .004, 0), G(t, t - .004, 0), G(t, t - .004, H), G(l - t, t - .004, H))
+            q = t - .004; W.quad("steel_dark_mirror", G(l - q, q, 0), G(q, q, 0), G(q, q, H), G(l - q, q, H))
             W.quad("steel_galv", G(0, 0, H + .02), G(l, 0, H + .02), G(l - t, t, H + .02), G(t, t, H + .02)); W.quad("steel_dark_mirror", G(l - t, t, H), G(t, t, H), G(t, t, H + .02), G(l - t, t, H + .02))
-            W.tube([G(.18, t + .045, .92), G(l - .18, t + .045, .92)], .017, "handrail_steel", seg=8)
+            tube(W, [G(.18, t + .045, .92), G(l - .18, t + .045, .92)], .017, "handrail_steel", 8)
         for a, b in ((x0, dx - hw), (dx + hw, x1)):
             if b - a > .01: box_(W, "elevator_steel", (a, y1 - t, 0), (b, y1, H))
         box_(W, "elevator_steel", (dx - hw, y1 - t, 2.12 if o.h < 2.2 else 2.30), (dx + hw, y1, H))
         for k in (-1, 1): a, b = sorted((dx, dx + k * hw)); box_(W, "elevator_steel", (a + .001, y1 - .030, .004), (b - .001, y1 - .004, 2.31))
         box_(W, "steel_brushed", (dx + hw + .012 if x1 - dx - hw > dx - hw - x0 else dx - hw - .15, y1 - t - .008, .85), (dx + hw + .15 if x1 - dx - hw > dx - hw - x0 else dx - hw - .012, y1 - t, 1.95)) if max(x1 - dx - hw, dx - hw - x0) > .2 else None
         # roof and light belong to the ceiling part: the cutaway looks into the car
-        C = B.ceil; C.quad("elevator_steel", P(x0 + t, y1 - t, H), P(x1 - t, y1 - t, H), P(x1 - t, y0 + t, H), P(x0 + t, y0 + t, H)); box_(C, "steel_galv", (x0, y0, H + .02), (x1, y1, H + .10))
+        C = B.ceil; C.quad("elevator_steel", P(x0 + q, y1 - t, H), P(x1 - q, y1 - t, H), P(x1 - q, y0 + q, H), P(x0 + q, y0 + q, H)); box_(C, "steel_galv", (x0, y0, H + .02), (x1, y1, H + .10))
         a, b, g, h = x0 + .32, x1 - .32, y0 + .32, y1 - .38; z = H - .012
         B.lights.quad("lamp_common", P(a, h, z), P(b, h, z), P(b, g, z), P(a, g, z)); box_(C, "alu_white", (a - .03, g - .03, H - .010), (b + .03, h + .03, H - .001))
         m = P((a + b) / 2, (g + h) / 2, z); B.lamps.append(dict(office=0, c=list(m), size=[b - a, h - g], rot=math.degrees(math.atan2(u[1], u[0])), klm=1.8, color="#ffe9cf", kind="lift"))
@@ -246,7 +271,7 @@ def lifts(B):
             w = (x - lo) if k < 0 else (hi - x)
             if w < .05: continue
             m = x + k * min(w * .5, .06); box_(W, "steel_brushed", (m - .008, -.045, -SLAB), (m + .008, .045, TOP)); box_(C, "steel_brushed", (m - .008, -.045, TOP), (m + .008, .045, L.top))
-        for x in (-.06, -.02, .02, .06): C.tube([P(x, 0, H + .1), P(x, 0, L.top)], .006, "steel_brushed", seg=5, caps=False)
+        for x in (-.06, -.02, .02, .06): tube(C, [P(x, 0, H + .1), P(x, 0, L.top)], .006, "steel_brushed", 5, False)
 
 
 def shafts(B):
@@ -304,8 +329,8 @@ def fittings(B):
                 seen = []
                 for f in faces[:4]:                                              # a flange on both sides of the wall
                     if any(f.n @ q > .9 for q in seen): continue
-                    seen.append(f.n); s = float((c - f.p) @ f.d); z = 1.95; m = f.p + f.d * s; ax = np.array([*f.n, 0.0])
-                    for r0, r1, o0, o1, mat in ((.175, .175, 0, .012, "paint_white"), (.115, .115, .012, .060, "paint_white"), (.135, .120, .060, .085, "steel_galv")): ring_solid(W, np.array([*m, z]), ax, r0, r1, o0, o1, mat)
+                    seen.append(f.n); s = float((c - f.p) @ f.d); over = [o.h for o in L.open if o.poly.distance(Point(c)) < .3 and abs(float((c - o.c) @ o.u)) < o.w / 2 + .19]; z = max(over) + .30 if over else 1.95; m = f.p + f.d * s; ax = np.array([*f.n, 0.0])
+                    for r0, r1, o0, o1, mat in ((.175, .175, 0, .012, "metal_white"), (.115, .115, .012, .060, "metal_white"), (.135, .120, .060, .085, "steel_galv")): ring_solid(W, np.array([*m, z]), ax, r0, r1, o0, o1, mat)
                     for k in range(8): a = math.pi / 4 * k; p = np.array([*(m + f.d * .148 * math.cos(a)), z + .148 * math.sin(a)]); ring_solid(W, p, ax, .010, .008, .012, .020, "steel_galv", 6)
         elif nm == "riser_box": W.box((*c, .55), (x1 - x0, y1 - y0, 1.1), "metal_white", bevel=.004)
 

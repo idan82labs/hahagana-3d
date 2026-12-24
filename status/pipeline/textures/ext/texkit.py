@@ -139,15 +139,24 @@ def whiten(c, top=.92):
     m = c.reshape(-1, 3).mean(0); w = c / m; k = min(.85, top / float(np.percentile(w[::2, ::2], 99.8))); return (np.clip(w * k, 0, top), m / k) if k >= m.max() else (c, np.ones(3, f32))
 
 
-def finish(name, albedo, rough, h=None, px=None, normal=None, ao=None, height=None, r0=None, soft=None, rdo=None, q=None, relief=None, encode=None, own=True, noisy=None, white=True, **kw):
+def finish(name, albedo, rough, h=None, px=None, normal=None, ao=None, height=None, r0=None, soft=None, rdo=None, q=None, relief=None, encode=None, own=True, noisy=None, white=True, spec_aa=1.0):
     """albedo linear, rough absolute, h metres (or a ready normal map). Writes drafts (PNG) and, unless DRAFT=1, the KTX2 files; stats.json feeds materials.py"""
     d = OUT / name; d.mkdir(parents=True, exist_ok=True)
     noisy = not own if noisy is None else noisy; soft = (1.0 if noisy else .65) if soft is None else soft; rdo = (10 if noisy else 3) if rdo is None else rdo; q = q or ((205, 130) if noisy else (225, 155))      # noise hides coding errors
     if height is None: height = rng01(h, .1, 99.9) if h is not None else np.full(rough.shape, .5, f32)
     if relief is None: relief = float(np.percentile(h, 99.9) - np.percentile(h, .1)) if h is not None else 0
-    albedo = np.clip(albedo, .008, .9); albedo, tint = whiten(albedo) if white else (albedo, np.ones(3, f32)); r0 = float(r0 or np.clip(rough, 0, 1).mean()); L = mips(albedo, normal, np.ones_like(rough) if ao is None else ao, rough, height, r0, soft=soft, **kw)
+    albedo = np.clip(albedo, .008, .9); albedo, tint = whiten(albedo) if white else (albedo, np.ones(3, f32)); r0 = float(r0 or np.clip(rough, 0, 1).mean()); L = mips(albedo, normal, np.ones_like(rough) if ao is None else ao, rough, height, r0, spec_aa, soft)
     for k, a in zip(("albedo", "normal", "arh"), (lin2srgb(L[0][0]), L[0][1] * .5 + .5, L[0][2])): cv2.imwrite(str(d / f"{k}.png"), np.round(a * 255).astype(np.uint8)[..., ::-1])
-    s = dict(mean=[round(float(x), 4) for x in albedo.reshape(-1, 3).mean(0)], tint=[round(float(x), 4) for x in tint], rough=round(r0, 3), relief=round(relief, 5), own=own); (d / "stats.json").write_text(json.dumps(s))
-    if encode is None: encode = not os.environ.get("DRAFT")
-    if encode: s["bytes"] = encode_set(name, L, q=q, rdo=rdo); (d / "stats.json").write_text(json.dumps(s))
+    s = dict(mean=[round(float(x), 4) for x in albedo.reshape(-1, 3).mean(0)], tint=[round(float(x), 4) for x in tint], rough=round(r0, 4), relief=round(relief, 5), own=own, rdo=rdo, q=list(q)); _encode(name, L, s, not os.environ.get("DRAFT") if encode is None else encode)
+
+
+def _encode(name, L, s, do=True):
+    p = OUT / name / "stats.json"; p.write_text(json.dumps(s))
+    if do: s["bytes"] = encode_set(name, L, q=s["q"], rdo=s["rdo"], comp=1); p.write_text(json.dumps(s))
     print(name, s, flush=True)
+
+
+def encode_draft(name):
+    """approved PNG draft -> KTX2, without computing the set again"""
+    d = OUT / name; s = json.loads((d / "stats.json").read_text()); a, n, m = (cv2.imread(str(d / f"{k}.png"))[..., ::-1].astype(f32) / 255 for k in ("albedo", "normal", "arh")); s.pop("bytes", None)
+    _encode(name, mips(srgb2lin(a), n * 2 - 1, m[..., 0], np.clip(m[..., 1] * 2 * s["rough"], 0, 1), m[..., 2], s["rough"], soft=s.pop("resoft", 0)), s)

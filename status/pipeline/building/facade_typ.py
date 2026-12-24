@@ -59,15 +59,15 @@ def build(out=None):
     K = Kit(); R = runs(COM); nodes = N
     # ---- curtain walls
     need(R, "SW_tower", "common.facade"); SWT, SWM, SE, NW = R["SW_tower"], R["SW_main"], R["SE"], R["NW"]; panel = (SPAN + .001, HS - .006)
-    curtain(K, SWT, OUTER, ROWS, ("corner", "wall"), doors(SWT), blocked(SWT), panel, nodes, no_fin=[SWT.st[0]])
-    curtain(K, NW, OUTER, ROWS, ("wall", "corner"), doors(NW), blocked(NW), panel, nodes, no_fin=[NW.st[-1]])
-    curtain(K, SWM, OUTER, ROWS, ("wall", "corner"), doors(SWM), blocked(SWM), panel, nodes, no_fin=[SWM.st[-1]])
-    curtain(K, SE, OUTER, ROWS, ("corner", "wall"), doors(SE), blocked(SE), panel, nodes, no_fin=[SE.st[0]])
+    curtain(K, SWT, OUTER, ROWS, ("corner", "wall"), doors(SWT), blocked(SWT), panel, nodes, no_fin=[SWT.st[0]], room=inside(SWT, NW))
+    curtain(K, NW, OUTER, ROWS, ("wall", "corner"), doors(NW), blocked(NW), panel, nodes, no_fin=[NW.st[-1]], room=inside(NW, None, SWT))
+    curtain(K, SWM, OUTER, ROWS, ("wall", "corner"), doors(SWM), blocked(SWM), panel, nodes, no_fin=[SWM.st[-1]], room=inside(SWM, None, SE))
+    curtain(K, SE, OUTER, ROWS, ("corner", "wall"), doors(SE), blocked(SE), panel, nodes, no_fin=[SE.st[0]], room=inside(SE, SWM))
     corner(K, NW, SWT, OUTER, OUTER, NW.st[-1], SWT.st[0], 0, HS, nodes, inner=(0, SPAN + .004))
     corner(K, SWM, SE, OUTER, OUTER, SWM.st[-1], SE.st[0], 0, HS, nodes, blunt=.018, inner=(0, SPAN + .004))
     slot = R["SW_slot"]; curtain(K, slot, system(slot.f), ROWS, ("wall", "wall"), doors(slot, mat=DARK), blocked(slot), panel, nodes, frame_mat=DARK)
     wing = R["NE_wing"]; curtain(K, wing, system(wing.f), ROWS, ("wall", "wall"), doors(wing, mat=DARK), blocked(wing), panel, nodes, frame_mat=DARK)
-    J = item(COM, "solids", "C-jamb-wing")
+    J = item(COM, "solids", "C-jamb-wing", True)
     if J: vbar(K.part(nodes["walls"]), WORLD, orient(J["poly"]), .001, HS - .006, "plaster_white")
     # ---- rear walls
     NE = R["NE"]; ws = openings(NE); t = NE.f.get("depth", .4)
@@ -81,15 +81,20 @@ def build(out=None):
     slot_frame(K, COM, 0, HS, nodes, "C-slotframe-W", ["C-pier-bal-E", "C-slotframe-E"]); pier_faces(K, COM, ["C-pier-bal-W", "C-pier-bal-E"], 0, HS - .006, nodes)
     B = item(COM, "rooms", "C-balcony"); rl = item(COM, "walls", "C-rail-slot"); band = PF["slot_balconies"]["slab_band_rel"][0]
     if B and rl:
-        q = ccw(B["poly"]); y0 = min(v[1] for v in q); xs = [v[0] for v in q]; E = Run(((min(xs), y0), (max(xs), y0))); ym = (y0 + slot.a[1]) / 2; n = 4; x0, x1 = clear_span(E, .02, sol)
+        q = ccw(B["poly"]); y0 = min(v[1] for v in q); xs = [v[0] for v in q]; E = Run(((min(xs), y0), (max(xs), y0))); ym = (y0 + slot.a[1]) / 2; n = 4; x0, x1 = clear_span(E, .02, sol); threshold(K, slot, N)
         balcony(K, E, q, sol, (rl["a"], rl["b"]), nodes, z_bot=band, led=-.085, joints=[(x, rl["a"][1]) for x in PF["slot_balconies"]["glass_joints_x"]], h=rl.get("h", 1.1),
                 lights=[(E.a[0] + x0 + (x1 - x0) * (i + .5) / n, ym) for i in range(n)], key="slot")
     # ---- wing balcony
     B = item(COM, "rooms", "C-balcony-asg"); rl = item(COM, "walls", "C-rail-wing")
     if B and rl:
-        q = ccw(B["poly"]); xm = max(v[0] for v in q); ys = sorted(v[1] for v in q if abs(v[0] - xm) < .01); E = Run(((xm, ys[0]), (xm, ys[-1])))
+        threshold(K, wing, N); q = ccw(B["poly"]); xm = max(v[0] for v in q); ys = sorted(v[1] for v in q if abs(v[0] - xm) < .01); E = Run(((xm, ys[0]), (xm, ys[-1])))
         n = 5; xc = (xm + wing.a[0]) / 2; balcony(K, E, q, [], (rl["a"], rl["b"]), nodes, z_bot=-.50, dark=.15, h=rl.get("h", 1.1), pitch=1.9, lights=[(xc, ys[0] + (ys[-1] - .3 - ys[0]) * (i + .5) / n) for i in range(n)], key="wing")
     proxy(K, R); return K
+
+
+def threshold(K, R, nodes, z=-.020):
+    """drain channel between paving and balcony glazing"""
+    S = system(R.f); d = S.glass if S.flush else S.cap[1]; hbar(K.part(nodes["frames"]), R, 0, R.L, [(-.004, z - .06), (d, z - .06), (d, z), (-.004, z)], "steel_galv", False, False, ao(.8))
 
 
 def n_run(plan):

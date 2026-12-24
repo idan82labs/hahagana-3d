@@ -1,0 +1,86 @@
+[
+ {
+  "item": "Position of the building on the site",
+  "what_is_missing": "The contract origin (53.75, 18.0) was read before the survey. The concrete cores on the 2026 ortho photo stand 2.8 m away from it: (+1.6, +2.3) m in frame B; the photogrammetry team found the same independently (data/photogrammetry.json, registration: origin 56.58, 17.59)",
+  "what_we_assumed": "ground.json and levels.json follow origin_local_EN of data/frames.json. After changing it, run survey_ground.py and survey_ground_levels.py: the site moves by (-1.68, -2.32) and the plaza is rebuilt from the measured design, fitted to the surveyed plot edge",
+  "confidence": 0.95
+ },
+ {
+  "item": "Plaza between facade and sidewalk (while the contract origin is used)",
+  "what_is_missing": "The renders show about 9 m of plaza and beds in front of the glass; between the facade line of the contract position and the surveyed sidewalk there are only 6.6-7 m (x < 45)",
+  "what_we_assumed": "Clear width in front of the glass 4.2 m, planting beds narrowed to 2.4-2.8 m, steps, planter and slab sign moved with the sidewalk edge (up to 1 m). Disappears with the corrected origin",
+  "confidence": 0.6
+ },
+ {
+  "item": "Steps at the junction",
+  "what_is_missing": "Number and height of the steps are not dimensioned anywhere",
+  "what_we_assumed": "Two flights with 7 risers each (render), 0.82 m in all; each starts at the surveyed sidewalk height, so the risers are 0.11 and 0.13 m high",
+  "confidence": 0.75
+ },
+ {
+  "item": "Entrance to the underground car park",
+  "what_is_missing": "No plan, render or photo shows where the ramp meets the road",
+  "what_we_assumed": "Not modelled: the kerb runs through. Likely places are the local road NE or the yard side SE",
+  "confidence": 0.3
+ },
+ {
+  "item": "Rear and SE side of the plot",
+  "what_is_missing": "Lawn, balustrade and terrace behind the building appear only in one render at eye level; the levels towards the yard are unknown",
+  "what_we_assumed": "Terrace 3-6 m deep with glass balustrade, lawn falling evenly to the sidewalk (2 m) and to the yard (0.2-1.8 m); the boundary with the yard follows the fence on the 2026 photo",
+  "confidence": 0.5
+ },
+ {
+  "item": "Metronit (bus rapid transit)",
+  "what_is_missing": "No station or platform is visible within the hero zone on the 2026 photo or in the 2023 panoramas",
+  "what_we_assumed": "Only the two red lanes with their markings; no platform invented",
+  "confidence": 0.9
+ },
+ {
+  "item": "Absolute height of the plaza",
+  "what_is_missing": "No levelling data. Derived from the Copernicus surface model along the roads, the street model and the 0.82 m between sidewalk and plaza in the renders",
+  "what_we_assumed": "Plaza 0.00 = 14.8 m above sea level (EGM2008), sigma 0.5 m. Relative heights within the hero zone are much better",
+  "confidence": 0.7
+ },
+ {
+  "item": "Street heights",
+  "what_is_missing": "Triangulated from road markings in two aerial panoramas, no levelling",
+  "what_we_assumed": "Bar-Yehuda, junction and local road about +-0.15 m; street S of the station yards +-0.4 m; Bar-Yehuda E of the bridge joint +-0.4 m",
+  "confidence": 0.75
+ },
+ {
+  "item": "Yards, slopes and natural ground",
+  "what_is_missing": "The surface model shows roofs and trees too; ground hidden by containers, trees and the bridge could not be measured",
+  "what_we_assumed": "Lower envelope of the surface model plus spot heights from the panoramas: yards +-0.4 m, wooded parts and the hollow under the bridge +-0.5-1 m",
+  "confidence": 0.55
+ },
+ {
+  "item": "Bridge of Bar-Yehuda (x > 146)",
+  "what_is_missing": "Deck thickness, piers, abutment and underside are not visible",
+  "what_we_assumed": "Deck 1.3 m thick with 0.95 m parapets above an open hollow 3-4 m deep; surfaces and the 5 m grid contain the deck, the ground below is the field `terrain`. Next to the deck edge the grid blends both levels over one cell",
+  "confidence": 0.5
+ },
+ {
+  "item": "Faint or hidden markings",
+  "what_is_missing": "Arrows on the local road, lane lines of the S street and everything under trees at its E end (x > 180, y < -70) can hardly be recognised",
+  "what_we_assumed": "Completed by analogy with the visible ones; everything else measured, +-0.1-0.2 m on the 2026 photo",
+  "confidence": 0.6
+ },
+ {
+  "item": "Changes between 2023 and 2026",
+  "what_is_missing": "The panoramas (2023) and the ortho photo (2026) differ in some markings and islands",
+  "what_we_assumed": "2026 wins; construction hoardings, containers and temporary kerbs around our plot are left out",
+  "confidence": 0.85
+ },
+ {
+  "item": "Condition of kerb paint",
+  "what_is_missing": "Colours are certain where the panoramas show them, their wear is not",
+  "what_we_assumed": "`wear` 0.25-0.55 per kerb line; stones 1 m long on painted kerbs, 0.5 m otherwise",
+  "confidence": 0.6
+ },
+ {
+  "item": "Dropped kerbs at crossings",
+  "what_is_missing": "Depth and flare of the ramps behind the kerb are too small to measure",
+  "what_we_assumed": "Ramp depth and flare from the usual Israeli detail, kerb 2 cm above the road",
+  "confidence": 0.7
+ }
+]

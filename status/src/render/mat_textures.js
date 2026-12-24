@@ -30,7 +30,7 @@ export function createTextureArrays(ctx, sets, onReady) {
   }
   async function loadOne(set, k) {
     const url = assets.url(`assets/tex/${set}/${k}.ktx2`), a = arrays[k]; let t = await assets.ktx2.loadAsync(url); if (lost) return false;
-    const max = Math.min(ctx.quality.texSize || 1024, t.format === THREE.RGBAFormat || (k === 'arh' && ctx.quality.name === 'medium') ? 512 : 4096); // medium tier: occlusion, roughness and height at half size save a quarter of the memory
+    const max = Math.min(ctx.quality.texSize || 1024, t.format === THREE.RGBAFormat || (k !== 'albedo' && ctx.quality.name === 'medium') ? 512 : 4096); // medium tier: only the colour keeps 1024 px, which halves the memory
     if (!a.gl) { const m = t.mipmaps.find(m => m.width <= max) || t.mipmaps[t.mipmaps.length - 1]; allocate(a, k, t.format, m.width); }
     if (t.format !== a.format) { t.dispose(); t = await forcedLoader(a.format).loadAsync(url); if (t.format !== a.format) { console.warn(`textures: ${set}/${k} cannot be stored in the shared array (format ${t.format} instead of ${a.format})`); return false; } }
     const first = t.mipmaps.findIndex(m => m.width === a.size); if (first < 0 || t.mipmaps[0].width !== t.mipmaps[0].height) { console.warn(`textures: ${set}/${k} is ${t.mipmaps[0].width}x${t.mipmaps[0].height}, expected square >= ${a.size}`); return false; }
@@ -53,8 +53,14 @@ export function createTextureArrays(ctx, sets, onReady) {
   return { request, layer, arrays, stats, isReady: s => state.get(s) === 'ready', ready: () => [...state].filter(([, v]) => v === 'ready').map(([k]) => k) };
 }
 
-/** RGBA8 tileable noise 256²: r broad fbm, g finer fbm, b puddle field (warped fbm, flat-topped), a cell noise */
-export function macroTexture(N = 256) {
+/** RGBA8 tileable noise (N x N, resampled to W x H): r broad fbm, g finer fbm, b puddle field (warped fbm, flat-topped), a cell noise */
+const noiseOf = new Map();
+export function macroNoise(W, H, N = 256) {
+  if (!noiseOf.has(N)) noiseOf.set(N, baseNoise(N)); const px = noiseOf.get(N);
+  const out = new Uint8Array(W * H * 4); for (let j = 0, o = 0; j < H; j++) { const v = (j + .5) / H * N - .5 + N, y0 = Math.floor(v), b = v - y0, r0 = (y0 % N) * N, r1 = ((y0 + 1) % N) * N; for (let i = 0; i < W; i++) { const u = (i + .5) / W * N - .5 + N, x0 = Math.floor(u), a = u - x0, c0 = x0 % N, c1 = (x0 + 1) % N; for (let c = 0; c < 4; c++) out[o++] = Math.round((px[(r0 + c0) * 4 + c] * (1 - a) + px[(r0 + c1) * 4 + c] * a) * (1 - b) + (px[(r1 + c0) * 4 + c] * (1 - a) + px[(r1 + c1) * 4 + c] * a) * b); } }
+  return out;
+}
+function baseNoise(N) {
   let seed = 90210; const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const lattice = p => { const g = new Float32Array(p * p * 2); for (let i = 0; i < p * p; i++) { const a = rnd() * Math.PI * 2; g[i * 2] = Math.cos(a); g[i * 2 + 1] = Math.sin(a); } return g; };
   const perlin = (g, p, x, y) => { x *= p; y *= p; const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, q = t => t * t * t * (t * (t * 6 - 15) + 10), u = q(fx), v = q(fy), d = (ix, iy) => { const k = ((((iy % p) + p) % p) * p + (((ix % p) + p) % p)) * 2; return g[k] * (x - ix) + g[k + 1] * (y - iy); }; const a = d(x0, y0), b = d(x0 + 1, y0), c = d(x0, y0 + 1), e = d(x0 + 1, y0 + 1); return (a + (b - a) * u) * (1 - v) + (c + (e - c) * u) * v; };
@@ -66,5 +72,7 @@ export function macroTexture(N = 256) {
     const cx = Math.floor(x * 24), cy = Math.floor(y * 24); let m = 9, v = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const p = pts[((cy + b + 24) % 24) * 24 + (cx + a + 24) % 24]; let dx = p[0] - x, dy = p[1] - y; dx -= Math.round(dx); dy -= Math.round(dy); const d = dx * dx + dy * dy; if (d < m) { m = d; v = p[2]; } } f[3][k] = v;
   }
   const px = new Uint8Array(N * N * 4); for (let c = 0; c < 4; c++) { const s = Float32Array.from(f[c]).sort(), rank = v => { let a = 0, b = s.length - 1; while (a < b) { const m = (a + b) >> 1; if (s[m] < v) a = m + 1; else b = m; } return a / (s.length - 1); }; for (let k = 0; k < N * N; k++) px[k * 4 + c] = Math.round(255 * (c === 3 ? f[3][k] : c === 2 ? rank(f[2][k]) : .5 + (rank(f[c][k]) - .5) * .9)); }
-  const t = new THREE.DataTexture(px, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+  return px;
 }
+/** the same noise as a plain 2D texture (uMacroTex), for shaders outside the family, e.g. glass */
+export function macroTexture(N = 256) { const t = new THREE.DataTexture(macroNoise(N, N, N), N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }

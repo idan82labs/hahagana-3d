@@ -1,11 +1,13 @@
 """Roof garden, part 2: planters, trees, planting, furniture, string lights, technical zone."""
 import math
+import random
 import numpy as np
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 from roof_data import note, polys, problem, rect, ring
 from roof_parts import mitre, right, unit
+from roof_trees import grow
 
 rot_of = lambda n: math.degrees(math.atan2(-n[0], n[1])) % 360
 
@@ -24,6 +26,8 @@ class Fit:
             else: problem(f"planter {q['id']}: kind {q['kind']} is unknown"); continue
             if q.get("round"): g = mitre(g, -q["round"]).buffer(q["round"], 6)
             if not s.free.buffer(.01).contains(g): problem(f"planter {q['id']} leaves the deck ({g.difference(s.free).area:.2f} m2)")
+            for id, o in s._pl.items():
+                if o.distance(g) < .02: problem(f"planters {id} and {q['id']} touch or overlap ({o.intersection(g).area:.3f} m2)")
             s._pl[q["id"]] = g
         return s._pl
 
@@ -82,49 +86,24 @@ class Fit:
 
     # ------------------------------------------------------------------ trees
     def build_trees(s):
+        """trees of roof_trees.py, one asset per species, scaled to the measured height and crown"""
+        own = s.d["own_trees"]; s.assets = {}
         for t in s.d["trees"]:
             if t["in"] not in s.soil: problem(f"tree {t['id']}: container {t['in']} does not exist"); continue
-            shape, z = s.soil[t["in"]]; p = t.get("p") or list(shape.centroid.coords[0]); sp = s.d["species"].get(t["species"])
+            if t["species"] not in own: problem(f"tree {t['id']}: species {t['species']} is unknown"); continue
+            shape, z = s.soil[t["in"]]; p = t.get("p") or list(shape.centroid.coords[0]); q = {**own[t["species"]]}; s.trunks[t["id"]] = p; id = t["species"]
             if not Point(p).within(shape.buffer(.02)): problem(f"tree {t['id']} stands outside of its container {t['in']}")
-            if sp is None: problem(f"tree {t['id']}: species {t['species']} is unknown"); continue
-            id = next((a for a in sp["assets"] if s.D.plant(a)), None); s.tree_top = max(getattr(s, "tree_top", 0), t["top"]); s.trunks[t["id"]] = p
-            if id:
-                w, d, h, _ = s.D.plant(id); sc = min((t["top"] - z) / h, 1.35 * t["crown_d"] / max(w, d)); s.plant(id, p, z, sc); continue
-            s.fallback.add(t["species"]); s.own_tree(t, sp, p, z)
-
-    def own_tree(s, t, sp, p, z):
-        """stem and boughs modelled here, crown = clumps of existing low plants"""
-        g, R = s.g, s.g.rnd; T = g.part("trees"); r = t["crown_d"] / 2; clumps = [c for c in sp["clumps"] if s.D.plant(c)] or sp["clumps"][:1]; top = t["top"]
-        if "stems" in t:          # spreading multi-stem tree
-            c = np.array(t["crown"]); low = t["low"]; n = 30; cz = low + (top - low) * .45; ends = []; keep = t.get("keep_below")
-            for i in range(n):
-                f = (i + .5) / n; e = math.asin(1 - 1.62 * f); a = i * 2.39996 + .5; k = .80 if i % 4 else .45; q = np.array([c[0] + r * k * math.cos(e) * math.cos(a), c[1] + r * k * math.cos(e) * math.sin(a), cz + (top - low) * .47 * math.sin(e) * (1.0 if i % 4 else .6)]); sc = R.uniform(.62, .86) * r / 2.5; id = clumps[i % len(clumps)]; h = (s.D.plant(id) or (2, 2, 1.2, 0))[2] * sc
-                if keep and q[1] + .55 * sc > keep["y"] and q[2] + h * .5 > keep["z"]: continue
-                ends.append(q); s.plant(id, q[:2], q[2] - h * .5, sc)
-            k = t["stems"]; tips = [[] for _ in range(k)]; base = np.array([*p, z]); az = [math.atan2(q[1] - p[1], q[0] - p[0]) for q in ends]; order = np.argsort(az)
-            for j, i in enumerate(order): tips[min(k - 1, j * k // len(order))].append(ends[i])
-            for j, q in enumerate(tips):
-                if not q: continue
-                m = np.mean(q, 0); a = 2 * math.pi * j / k; b0 = base + (.13 * math.cos(a), .13 * math.sin(a), -.05); fork = base * .52 + m * .48; fork[2] = z + (m[2] - z) * .62; mid = b0 * .55 + fork * .45 + (R.uniform(-.12, .12), R.uniform(-.12, .12), .12); P = s.spline([b0, mid, fork], 7); g.limb(T, P, np.linspace(.085, .05, len(P)), sp["bark"], 9, False)
-                for e in q:
-                    m1 = fork * .5 + np.array(e) * .5 + (R.uniform(-.1, .1), R.uniform(-.1, .1), R.uniform(.02, .16)); Q = s.spline([fork - (0, 0, .02), m1, e], 5); g.limb(T, Q, np.linspace(.036, .009, len(Q)), sp["bark"], 6, False)
-            return
-        id0 = clumps[0]; w, _, h, _ = s.D.plant(id0) or (1.5, 1.5, 1.2, 0); H = min(2 * r * 1.05, top - z - .5); cz = top - H / 2; lean = (R.uniform(-.06, .06), R.uniform(-.06, .06)); crown = np.array([p[0] + lean[0], p[1] + lean[1], cz]); multi = 3 if t.get("bushy") else 1
-        for j in range(multi): a = 2 * math.pi * j / multi + 1; o = .09 if multi > 1 else 0; P = s.spline([(p[0] + o * math.cos(a), p[1] + o * math.sin(a), z - .05), (p[0] + o * 1.6 * math.cos(a) + R.uniform(-.03, .03), p[1] + o * 1.6 * math.sin(a), (z + cz) / 2), crown + (o * 3 * math.cos(a), o * 3 * math.sin(a), .1)], 6); g.limb(T, P, np.linspace(.036 + .012 * r, .018, len(P)), sp["bark"], 8, False)
-        n = 7 if t.get("bushy") else 5 if t["species"] == "standard" else 4
-        for i in range(n):          # overlapping clumps, the lower ones wider
-            f = (i + .5) / n; a = i * 2.39996; e = -.75 + 1.5 * f; k = .5 if i else 0; q = crown + (r * k * math.cos(a) * math.cos(e), r * k * math.sin(a) * math.cos(e), H * .30 * math.sin(e)); sc = (1.25 if n > 4 else 1.45) * r / w * R.uniform(.92, 1.08) * (1.0 if n > 4 else .95); id = clumps[i % len(clumps)]; hh = (s.D.plant(id) or (1, 1, h, 0))[2] * sc; q[2] = min(max(q[2], cz - H / 2 + hh / 2), top - hh / 2); s.plant(id, q[:2], q[2] - hh / 2, sc)
-
-    @staticmethod
-    def spline(P, n):
-        """quadratic curve through three points"""
-        a, m, b = [np.asarray(q, float) for q in P]; c = 2 * m - (a + b) / 2; t = np.linspace(0, 1, n)[:, None]; return (1 - t) ** 2 * a + 2 * t * (1 - t) * c + t * t * b
+            if "crown" in t: q.update(d=t["crown_d"], h=t["top"] - z, low=t["low"] - z, off=(t["crown"][0] - p[0], t["crown"][1] - p[1]), keep={"y": t["keep_below"]["y"] - p[1], "z": t["keep_below"]["z"] - z}); sc, rot = 1.0, 0.0
+            else: sc = min((t["top"] - z) / q["h"], 1.2 * t["crown_d"] / q["d"]); rot = s.g.rnd.uniform(0, 360)
+            if id in s.assets and "crown" in t: problem(f"tree {t['id']}: species {id} with its own crown can stand only once"); continue
+            if id not in s.assets: s.assets[id] = (grow(q), q)
+            s.add(f"assets/geo/bld_roof_tree_{id}.glb", p, z=z, rot=rot, sc=sc, part="planting")
 
     # ------------------------------------------------------------------ furniture
     def build_furniture(s):
         d, g = s.d["furniture"], s.g; T = g.part("trim"); R = g.rnd
         for q in d["groups"]:
-            c = q["c"]; n = q["n"]; grp = f"group {c[0]:.1f},{c[1]:.1f}"
+            c = q["c"]; n = q["n"]; grp = f"group {c[0]:.1f},{c[1]:.1f}"; R = random.Random(f"{q['table']} {c[0]:.2f} {c[1]:.2f}")          # jitter of a group does not depend on the others
             if q["table"] == "cafe_table_round": s.round_table(c); s.obst.append((grp, Point(c).buffer(.42)))
             else: s.add(q["table"], c, rot=R.choice((0, 0, 3, -4)), part="furniture", ref=grp)
             for i in range(n):
@@ -190,7 +169,8 @@ class Fit:
         for z in np.arange(.28, H + .3, .28): g.tube(E, [(*(b - u * .24), z), (*(b + u * .24), z)], .013, "steel_galv", 6, False)
         for z in (.9, 2.2, 3.3):
             for e in (-.24, .24): g.beam(E, (*(b + u * e), z), (*(b + u * e - n * .21), z), .04, .006, "steel_galv")
-        q = d["mast"]; g.cyl(E, q["p"], .02, s.d["blocks"]["top"] - .1, s.d["blocks"]["top"] + q["h"], "steel_galv", 8, r1=.006); s.tech_used = used
+        s.tech_used = used
+        if d.get("mast"): q = d["mast"]; g.cyl(E, q["p"], .02, s.d["blocks"]["top"] - .1, s.d["blocks"]["top"] + q["h"], "steel_galv", 8, r1=.006)
 
     def condenser(s, E, c, rot, z0):
         g = s.g; sg = 1 if rot == 0 else -1; x, y = c; w, d, h = 1.24, .76, 1.66; z = z0 + .1; g.box(E, (x, y, z), (w, d, h), "panel_white", 0, .012); k = .006

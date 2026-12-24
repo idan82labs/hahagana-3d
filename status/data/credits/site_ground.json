@@ -1,0 +1,9 @@
+[
+ {
+  "name": "Copernicus DEM GLO-30, tile N32 E035 (digital surface model)",
+  "author": "European Space Agency / European Union",
+  "license": "Copernicus DEM licence, attribution: (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "url": "https://registry.opendata.aws/copernicus-dem/",
+  "used_for": "heights outside the streets and absolute height of the plaza: resampled to 25 m in pipeline/site/survey_ground_data.py (DEM), evaluated into data/site/levels.json"
+ }
+]

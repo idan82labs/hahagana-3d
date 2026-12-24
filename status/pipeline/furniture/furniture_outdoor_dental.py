@@ -171,7 +171,7 @@ def dental_chair(q):
     g = Geo(49)
     if q == 2:
         def slab(P, w0, w1, t, m): P = np.array(P, float); return loft(np.stack([np.array([(-w / 2, p[0], p[1] - t / 2), (w / 2, p[0], p[1] - t / 2), (w / 2, p[0], p[1] + t / 2), (-w / 2, p[0], p[1] + t / 2)]) for p, w in zip(P, (w0, w1))]), m, caps=False).solid()
-        for P, w0, w1, t, m in ((((-.17, .465), (.35, .455)), .48, .48, .090, UPH), (((.35, .455), (.935, .385)), .48, .34, .070, UPH), (((-.70, .975), (-.19, .505)), .36, .46, .085, UPH), (((-.865, 1.13), (-.717, .992)), .24, .25, .070, UPH)): g.add(slab(P, w0, w1, t, m))
+        for P, w0, w1, t, m in ((((-.17, .465), (.35, .455)), .48, .48, .090, UPH), (((.35, .465), (.935, .385)), .48, .34, .070, UPH), (((-.70, .975), (-.19, .505)), .36, .46, .085, UPH), (((-.865, 1.13), (-.717, .992)), .24, .25, .070, UPH)): g.add(slab(P, w0, w1, t, m))
         
         for j, c in ((-2, [[0, 3, 2, 1], [4, 5, 6, 7]]), (-1, [[0, 3, 2, 1], [4, 5, 6, 7]]), (-3, [[4, 5, 6, 7]]), (-4, [[0, 3, 2, 1]])):      # end caps that can be seen
             p = g.parts[j]; F_ = np.r_[p.F, c]; n_ = nrm(Part(p.P, F_, np.zeros((len(F_), 4, 2)), UPH).fn()); o_ = np.stack([p.P[f].mean(0) for f in F_]) - p.P.mean(0); F_ = np.array([f if a @ b > 0 else f[::-1] for f, a, b in zip(F_, n_, o_)]); g.parts[j] = Part(p.P, F_, boxuv(p.P, F_), UPH)

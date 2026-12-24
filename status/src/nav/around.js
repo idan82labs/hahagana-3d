@@ -1,6 +1,6 @@
 // What stands around the building (data/site/objects.json): obstacles for pedestrians, and a height field that lifts moving cameras over the
 // neighbours' roofs, the yard and parked cars. Pure (runs in node tests too).
-import { bbox, clamp, D2R, sdPoly } from './math.js';
+import { bbox, clamp, D2R, pip, sdPoly, segHit } from './math.js';
 
 const arr = v => (Array.isArray(v) ? v : []), isP = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]), polyOK = P => Array.isArray(P) && P.length > 2 && P.every(isP), num = (v, d) => (Number.isFinite(v) ? v : d);
 const box = (p, w, d, rot = 0) => { const a = rot * D2R, c = Math.cos(a), s = Math.sin(a); return [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, y]) => [p[0] + (x * c - y * s) / 2, p[1] + (x * s + y * c) / 2]); };
@@ -10,12 +10,13 @@ const top = p => Math.max(num(p.z1, -1e9), ...Object.entries(p.roof || {}).filte
 
 /** C, reach: the height field covers this circle (further out the orbit stays higher anyway)
  *  → { obstacles: [{id, poly | c, r | a, b, t, top}] (top = height above the ground there), rise(x, y) → m a camera has to stay above the ground there,
- *  over(x, y) → the same with the crowns of the trees, for flights (an orbit may pass below them) } or null */
+ *  over(x, y) → the same with the crowns of the trees, for flights (an orbit may pass below them),
+ *  hit(o, d) → distance at which a ray meets a neighbouring building, Infinity = free sight } or null */
 export function around(O, C = [33, 16], reach = 230) {
-  if (!O || !(arr(O.buildings).length || arr(O.street).length || arr(O.trees).length)) return null; const obstacles = [], roofs = [], crowns = [], put = (o, cam = true) => { obstacles.push(o); if (cam) roofs.push(o); };
+  if (!O || !(arr(O.buildings).length || arr(O.street).length || arr(O.trees).length)) return null; const obstacles = [], roofs = [], crowns = [], vols = [], put = (o, cam = true) => { obstacles.push(o); if (cam) roofs.push(o); };
   for (const b of arr(O.buildings)) {
-    const g = num(b.ground_dz, 0), parts = arr(b.parts).filter(p => polyOK(p.poly) && top(p) > -1e8); if (!parts.length) { if (polyOK(b.poly)) put({ id: b.id, poly: b.poly, top: num(b.z_top - g, num(b.h, 6)) }); continue; }
-    for (const p of parts) { const o = { id: `${b.id}/${p.id}`, poly: p.poly, top: top(p) - g }; if (p.wall === null || num(p.z0, g) > g + 2) roofs.push(o); else put(o); }
+    const g = num(b.ground_dz, 0), parts = arr(b.parts).filter(p => polyOK(p.poly) && top(p) > -1e8); if (!parts.length) { if (polyOK(b.poly)) { const h = num(b.z_top - g, num(b.h, 6)); put({ id: b.id, poly: b.poly, top: h }); vols.push({ P: b.poly, z0: g - 1, z1: g + h }); } continue; }
+    for (const p of parts) { if (p.wall !== null) vols.push({ P: p.poly, z0: num(p.z0, g) - 1, z1: top(p) }); const o = { id: `${b.id}/${p.id}`, poly: p.poly, top: top(p) - g }; if (p.wall === null || num(p.z0, g) > g + 2) roofs.push(o); else put(o); }
     for (const f of arr(b.free)) if (polyOK(f.poly)) roofs.push({ id: f.kind, poly: f.poly, top: num(f.h, 3) }); else if (isP(f.p) && arr(f.size).length > 1) put({ id: f.kind, poly: box(f.p, f.size[0], f.size[1], f.rot), top: num(f.size[2], 2) }); else if (isP(f.p)) put({ id: f.kind, c: f.p, r: .1, top: num(f.h, 3) }, false);
   }
   const line = (o, t, cam) => { const P = arr(o.path).filter(isP); for (let i = 1; i < P.length; i++) put({ id: o.id || o.kind || o.species, a: P[i - 1], b: P[i], t, top: num(o.h, 1) }, cam); };
@@ -23,9 +24,19 @@ export function around(O, C = [33, 16], reach = 230) {
   for (const t of arr(O.trees)) if (isP(t.p)) { const k = BUSHY[t.species]; if (!k || t.h >= 4) crowns.push({ c: t.p, r: num(t.crown_d, 2) * .45, top: num(t.h, 3) }); put({ id: t.species, c: t.p, r: k ? Math.max(.15, num(t.crown_d, 1) * k) : TRUNK[t.species] || .15, top: num(t.h, 3) }, k && t.h < 4 && t.h > .8); }
   for (const s of arr(O.street)) if (isP(s.p)) { const z = arr(s.size), airy = AIRY.test(s.asset); if (z.length > 1) { const o = { id: s.asset, poly: box(s.p, z[0], z[1], s.rot), top: num(z[2], 1.5) }; if (airy) { if (o.top > 1) roofs.push(o); } else put(o); } else put(s.asset === 'bench' ? { id: s.asset, poly: box(s.p, 1.8, .6, s.rot), top: .8 } : { id: s.asset, c: s.p, r: POST[s.asset] || .09, top: num(s.h, 2) }, false); }
   for (const v of arr(O.vehicles_parked)) if (isP(v.p) && arr(v.size).length > 1) put({ id: v.type, poly: box(v.p, v.size[1], v.size[0], v.rot), top: num(v.size[2], 1.6) }); // size = length, width, height; the front looks along +y
-  const G = grid(C, reach), low = G.draw(roofs); return { obstacles, rise: G.hills(low), over: G.hills(G.draw(crowns, low)) };
+  const G = grid(C, reach), low = G.draw(roofs); return { obstacles, rise: G.hills(low), over: G.hills(G.draw(crowns, low)), hit: (o, d, far = 600) => block(vols, o, d, far) };
 }
 
+/** nearest wall or roof of the volumes {P, z0, z1} on a ray */
+function block(vols, o, d, far) {
+  let best = Infinity; const ex = o[0] + d[0] * far, ey = o[1] + d[1] * far, x0 = Math.min(o[0], ex), x1 = Math.max(o[0], ex), y0 = Math.min(o[1], ey), y1 = Math.max(o[1], ey);
+  for (const v of vols) {
+    const b = v.box ||= bbox(v.P); if (b[0] > x1 || b[2] < x0 || b[1] > y1 || b[3] < y0) continue;
+    for (let i = 0, j = v.P.length - 1; i < v.P.length; j = i++) { const t = segHit(o[0], o[1], ex, ey, v.P[j][0], v.P[j][1], v.P[i][0], v.P[i][1]) * far, z = o[2] + d[2] * t; if (t >= 0 && t < best && z > v.z0 && z < v.z1) best = t; }
+    const t = d[2] < 0 ? (v.z1 - o[2]) / d[2] : -1; if (t > 0 && t < best && pip(v.P, o[0] + d[0] * t, o[1] + d[1] * t)) best = t;
+  }
+  return best;
+}
 /** Everything as smooth hills: its height + some air, falling off with a slope of about 45°. 0 where there is nothing. */
 function grid([cx, cy], reach, C = 2, SLOPE = .95) {
   const n = Math.ceil((reach + 24) * 2 / C), x0 = cx - n * C / 2, y0 = cy - n * C / 2, a = SLOPE * C, d = a * Math.SQRT2;

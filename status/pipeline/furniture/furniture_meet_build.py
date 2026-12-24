@@ -46,15 +46,15 @@ def z_fights(P, T, mat, eps):
 
 
 def leaks(P, T, res=.0015):
-    """light leaks: shadow passes draw back faces, so every ray that meets the piece must also meet a back face -> worst open area in cm2 over five sun directions"""
+    """light leaks: shadow passes draw back faces, so every ray that meets the piece must also meet a back face -> worst open area over five sun directions: (cm2, share of the silhouette, direction)"""
     from PIL import Image, ImageDraw, ImageFilter
-    X = P[T].astype(float)[:, :, [0, 2, 1]] * [1, -1, 1]; g = np.cross(X[:, 1] - X[:, 0], X[:, 2] - X[:, 0]); worst = (0., None)
+    X = P[T].astype(float)[:, :, [0, 2, 1]] * [1, -1, 1]; g = np.cross(X[:, 1] - X[:, 0], X[:, 2] - X[:, 0]); worst = (0., 0., None)
     for d in ((.55, .62, .85), (-.55, -.60, .85), (-.7, .5, .45), (.05, -.9, .5), (.02, .03, 1.)):
         w = norm(np.array(d)); u = norm(np.cross([0, 1, 0] if abs(w[1]) < .9 else [1, 0, 0], w)); v = np.cross(w, u); Q = np.stack([X @ u, X @ v], -1); lo = Q.reshape(-1, 2).min(0) - 4 * res; Q = (Q - lo) / res; sz = tuple(int(k) for k in np.ceil(Q.reshape(-1, 2).max(0)) + 5); back = g @ w < 0; im = []
         for sel in (np.ones(len(T), bool), back):
             i = Image.new("1", sz); D = ImageDraw.Draw(i); [D.polygon([tuple(k) for k in q], fill=1) for q in Q[sel].tolist()]; im.append(i.convert("L"))
         a = np.array(im[0].filter(ImageFilter.MinFilter(5))) > 0; b = np.array(im[1]) > 0; area = float((a & ~b).sum()) * res * res * 1e4
-        if area > worst[0]: worst = (area, d)
+        if area > worst[0]: worst = (area, float((a & ~b).sum() / max(1, a.sum())), d)
     return worst
 
 
@@ -90,7 +90,8 @@ def check(id_):
         if id_ not in HOLLOW and (q := inside_out(P, T)): bad.append(f"{name}: inside-out parts {q[:3]}")
         if (z := z_fights(P, T, np.concatenate([[m] * len(t) for m, _, t in prims]), {"LOD0": .00015, "LOD1": .0003, "LOD2": .0008}[name])): bad.append(f"{name}: coplanar faces (cm2) {z}")
         solid = np.concatenate([[not m.startswith("glass")] * len(t) for m, _, t in prims]); lk = leaks(P, T[solid])
-        if lk[0] > (3, 8, 40)[int(name[3])] and not id_.startswith("rug"): bad.append(f"{name}: light leak {lk[0]:.1f} cm2 from {lk[1]}")
+        k = int(name[3])      # both limits: slivers of a few mm along a 2.8 m sofa are thinner than a shadow texel, the same area under a chair is not
+        if lk[0] > (3, 8, 40)[k] and lk[1] > (.002, .005, .01)[k] and not id_.startswith("rug"): bad.append(f"{name}: light leak {lk[0]:.1f} cm2 ({lk[1]:.2%} of the silhouette) from {lk[2]}")
         hl = holes(P, T[solid], id_ in WALL or id_.startswith("acoustic"))
         if hl[0] > (2, 8, 40)[int(name[3])]: bad.append(f"{name}: open to the eye {hl[0]:.1f} cm2 from az/el {hl[1]} at {hl[2]}")
         if name == "LOD0" and seed:

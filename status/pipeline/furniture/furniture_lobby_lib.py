@@ -408,7 +408,7 @@ def pane(a, b, z0, z1, mat="glass_partition", kind=4, rnd=0.0):
 def hglass(poly, z, mat="glass_partition", kind=4, rnd=0.0, t=.008, edge="lobby_glass_edge"):
     """horizontal glass shelf: sheet at mid height + visible polished edge"""
     out, _ = rings_of(poly if isinstance(poly, Polygon) else Polygon(poly)); lo, hi = out.min(0), out.max(0); v, tt = triangulate(out); uv = (v - lo) / (hi - lo); g = Piece(np.c_[v, np.full(len(v), z + t)], tt, uv[tt], mat, pane=(*(hi - lo), rnd, kind), ao=1.0)
-    e = grid(np.stack([np.c_[out, np.full(len(out), z)], np.c_[out, np.full(len(out), z + t)]], 1), edge, cu=True, sa=35); return [g, e]
+    e = grid(np.stack([np.c_[out, np.full(len(out), z)], np.c_[out, np.full(len(out), z + t)]], 1), edge, cu=True, sa=35); return [g, e, e.copy().flip()]          # polished edges are seen from both sides
 
 
 # ------------------------------------------------------------------ text and logo

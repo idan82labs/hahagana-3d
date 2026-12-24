@@ -20,7 +20,7 @@ OUT = T.ROOT / "assets" / "tex"
 
 def bld_brick_tile(tile=1.2):
     """glazed cream tiles with soft, uneven edges; the glaze pools at the rim and every tile sits at its own small angle"""
-    px = tile / W; c = lambda mm: tile / (mm * 1e-3); nu, nv = 4, 12; ids, lx, ly, _, (a, b) = _tiles(tile, nu, nv, "bt", .004, shift=.5); m = nu * nv; r = rng("bt")
+    px = tile / W; c = lambda mm: tile / (mm * 1e-3); nu, nv = 4, 12; ids, lx, ly, _, (a, b) = _tiles(tile, nu, nv, "bt", .006, shift=.5); m = nu * nv; r = rng("bt")
     wx, wy = noise("btx", 6, c(60), 1.2) * .0005, noise("bty", 6, c(60), 1.2) * .00045
     dx = a / 2 - np.abs(lx + wx + r.normal(0, .0007, m)[ids]); dy = b / 2 - np.abs(ly + wy + r.normal(0, .0007, m)[ids]); q = .006                              # rounded corners
     e = np.where((dx < q) & (dy < q), q - np.hypot(np.maximum(q - dx, 0), np.maximum(q - dy, 0)), np.minimum(dx, dy)) - .0016
@@ -28,7 +28,7 @@ def bld_brick_tile(tile=1.2):
     pil = .0016 * (1 - np.exp(-np.maximum(e, 0) / .0030)); H = wv[..., 0] * 9e-5 + wv[..., 1] * 1.1e-5 + pil; rim = np.exp(-np.maximum(e, 0) / .0034)
     tone = r.normal(0, .035, m)[ids] - .06 * rim + .020 * wv[..., 2] + .012 * wv[..., 0]; warm = r.normal(0, 1, m)[ids] * .010 + .030 * rim
     alb = hexlin("#ece2cf") * np.exp(tone[..., None] * np.array([.92, 1, 1.15], np.float32) + warm[..., None] * np.array([.5, -.2, -1.6], np.float32))
-    g = noise("btg", c(7), c(2), .4); alb = mix(hexlin("#cbbfa9") * (1 + .05 * g + .05 * noise("btg2", 3, 20, 1.2))[..., None], alb, face[..., None])
+    g = noise("btg", c(7), c(2), .4); alb = mix(hexlin("#9c8f79") * (1 + .05 * g + .05 * noise("btg2", 3, 20, 1.2))[..., None], alb, face[..., None])
     tx, ty = r.normal(0, .012, m), r.normal(0, .010, m); bow = r.normal(.010, .010, m); H = mix(-.0008 + g * 4e-5, H, face); sx, sy = slopes(H, px)
     sx = sx + (tx[ids] - bow[ids] * lx / .15) * face; sy = sy + ty[ids] * face; occ = ao(H, px, .010, 10, 10, .9)
     T.pack("bld_brick_tile", alb, mix(.88, .24 + .02 * wv[..., 1] + .05 * rim, face), H, slope=(sx, sy), occ=occ, tile=tile, alb_uastc=False, out=OUT / "bld_brick_tile", note="running bond 300 x 100")

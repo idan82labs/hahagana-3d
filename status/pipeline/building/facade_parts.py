@@ -22,9 +22,9 @@ def need(d, key, where):
     return d[key]
 
 
-def item(plan, lst, id_):
+def item(plan, lst, id_, optional=False):
     q = next((o for o in plan.get(lst, []) if o.get("id") == id_), None)
-    if q is None: problem(f"{plan.get('level')}: {lst} '{id_}' missing")
+    if q is None and not optional: problem(f"{plan.get('level')}: {lst} '{id_}' missing")
     return q
 
 
@@ -76,7 +76,7 @@ def window(K, R, s0, s1, sill, head, nodes, key, sash="fixed", transom=None, flo
             hbar(F, R, x - .013, x + .013, [(d1 + .012, zc - .035), (d1 + .024, zc - .035), (d1 + .024, zc + .035), (d1 + .012, zc + .035)], "handrail_steel"); hbar(F, R, x - .105, x + .010, [(d1 + .024, zc - .009), (d1 + .046, zc - .009), (d1 + .046, zc + .009), (d1 + .024, zc + .009)], "handrail_steel")
         x0, x1, y0, y1 = s0 + t + o, s1 - t - o, a + o, b - o
         pane(G, R, x0 - .003, x1 + .003, y0 - .003, y1 + .003, gl, glass, kind, (key, j))
-        loop(F, R, x0, x1, y0, y1, [(0, gl - .004), (.008, gl - .004)], "fac_gasket"); loop(F, R, x0, x1, y0, y1, [(.008, gl + .004), (0, gl + .004)], "fac_gasket")
+        bead(F, R, x0, x1, y0, y1, gl)
     # sill flashing with drip edge
     hbar(F, R, s0 + .002, s1 - .002, [(d0 + .004, sill + .026), (-.030, sill + .008), (-.034, sill + .004), (-.034, sill - .022), (-.031, sill - .022), (-.031, sill + .002), (-.004, sill + .005), (d0 + .004, sill + .022)], m)
 
@@ -142,11 +142,11 @@ def clear_span(R, d, solids, lo=0.0, hi=None):
     g = max(g.geoms, key=lambda q: q.length) if hasattr(g, "geoms") else g; s = sorted(R.s_of(q) for q in (g.coords[0], g.coords[-1])); return s
 
 
-def soffit(K, polys, z, nodes, mat="fac_soffit", R=None, step=2.0, gap=.008, up=.012):
+def soffit(K, polys, z, nodes, mat="fac_soffit", R=None, step=2.0, gap=.008, up=.012, lights=()):
     """panelled soffit below a slab: joints across the run direction every `step` metres"""
-    p = K.part(nodes["slab"])
+    p = K.part(nodes["slab"]); o = light_holes(lights)
     for g in polys:
-        for h in split_strips(g, R, step, gap):
+        for h in [v for q in split_strips(g, R, step, gap) for v in (polys_of(q.difference(o)) if o else [q])]:
             col = 1 - .05 * rnd("soffit", round(h.centroid.x, 1), round(h.centroid.y, 1)); flat_poly(p, mat, h, z, False, (col, col, col, .82), math.atan2(R.t[1], R.t[0]) if R else 0)
             q = ring_of(h); p.sides(mat, q, z, z + up, color=(col, col, col, .5))
         flat_poly(p, "fac_joint", g, z + up, False)
@@ -185,7 +185,7 @@ def balcony(K, R, poly, solids, rail, nodes, z_top=-.015, z_bot=-.45, face="fac_
         ds, bw = .080, .220; hbar(T, R, s0, s1, [(ds, z_bot + .004), (ds, zf + .002), (ds + bw, zf + .002), (ds + bw, z_bot + .004), (ds + bw - .004, z_bot), (ds + .004, z_bot)], "fac_beam", True, True); flat(T, R, s0, s1, fr, ds, zf + .001, face, False)
     if led: led_h(K, R, s0, s1, 0.0, led, nodes["led"], c0=False, c1=False)
     inset = fr if dark is None else ds + bw; zs = z_bot + .02 if dark is None else -SLAB - .012; under = Polygon([R.xy(-1, -1), R.xy(R.L + 1, -1), R.xy(R.L + 1, inset), R.xy(-1, inset)])
-    sof = [q for g in body for q in polys_of(g.difference(under))]; soffit(K, sof, zs, nodes, R=R, step=panel_step)
+    sof = [q for g in body for q in polys_of(g.difference(under))]; soffit(K, sof, zs, nodes, R=R, step=panel_step, lights=lights)
     if dark is None: hbar(T, R, s0, s1, [(fr, z_bot), (fr, z_bot + .034), (fr - .004, z_bot + .034), (fr - .004, z_bot)], face, False, False)
     for x, y in lights: downlight(K, x, y, zs, nodes["lights"])
     if rail is not None:

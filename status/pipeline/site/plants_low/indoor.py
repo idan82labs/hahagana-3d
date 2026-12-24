@@ -16,7 +16,7 @@ H = lambda a, z=0.0: np.array([math.cos(a), math.sin(a), z])
 
 def pot(p, L, rt, rb, h, mat="planter_white", wall=.02, deep=.035, belly=.012, seed="pot"):
     """turned fibre-stone pot: recessed foot, rounded lower edge, soft rim, hollow top with a pebble cover"""
-    seg = (40, 20)[L]; t = ([0, .035, .10, .20, .34, .50, .66, .82, .965, 1], [0, .15, .4, .7, 1])[L]; R = lambda q: rb + (rt - rb) * q + belly * np.sin(q * math.pi); z0, z1 = .030, h - .012; body = [(R(q), z0 + (z1 - z0) * q) for q in t]
+    seg = (40, 20)[L]; t = ([0, .035, .10, .20, .34, .53, .76, .965, 1], [0, .15, .4, .7, 1])[L]; R = lambda q: rb + (rt - rb) * q + belly * np.sin(q * math.pi); z0, z1 = .030, h - .012; body = [(R(q), z0 + (z1 - z0) * q) for q in t]
     prof = [(rb - .030, .0), (rb - .030, .008), (rb - .012, .008), (rb - .004, .0125), (rb - .0005, .019)] + body + [(rt - .0015, h - .0055), (rt - .006, h - .0012), (rt - .010, h), (rt - wall + .007, h), (rt - wall + .003, h - .0015), (rt - wall, h - .006), (rt - wall - .003, h - deep - .02)]
     if L: prof = [(rb - .012, .0), (rb - .002, .014)] + body + [(rt - .008, h), (rt - wall, h - .004), (rt - wall - .003, h - deep - .01)]
     top = h - deep; ri = rt - wall - .0015; p.lathe(mat, prof, seg, (0, 0, 0), 40, ao=lambda r, z: (1 - .42 * math.exp(-z / .055)) * (.55 if abs(r - ri) < .0032 and top - .03 < z < h - .004 else 1)); p.cover("pebbles", (0, 0, top), rt - wall + .001, (20, 12)[L], (3, 2)[L], .005, rnd(seed, "cover"), .92); return top
@@ -89,14 +89,14 @@ def _(L):
     occlude([p], .07, .45, .26, keep=.5, only=("fol_indoor",)); return p
 
 
-def vines(p, L, starts, seed, n_node, leafsize, path, tnt=(.76, 1.0), grid=((4, 4), (2, 3))):
+def vines(p, L, starts, seed, n_node, leafsize, path, tnt=(.76, 1.0), grid=((4, 4), (2, 3)), fine=True):
     """pothos vines: path(i, r) -> polyline; heart-shaped leaves at every node on a short petiole"""
     for i in range(starts):
-        r = rnd(seed, i); pts = path(i, r); p.tube("petiole", pts[::(1, 2)[L]], [.0025, .0017], (4, 3)[L], bend=0, rep=.4, ph=i * .37)
+        r = rnd(seed, i); pts = path(i, r); p.tube("petiole", pts[::(1, 2)[L]], [.0025, .0017], 4 if fine and L == 0 else 3, bend=0, rep=.4, ph=i * .37)
         for j in range(n_node):
             t = (j + .6) / n_node; q, d = along(pts, t); sd = 1 if j % 2 else -1; o = q[:2] - p.c[:2]; o = np.r_[unit(np.r_[o, 1e-6])[:2], 0]; F = frame(d, UP + o * .7); up = unit(UP * .8 + o * .75 + r.normal(size=3) * .22); dr = unit(d * r.uniform(.25, .9) + F[:, 0] * sd * r.uniform(.4, 1.0) + F[:, 2] * .25); e = q + unit(F[:, 0] * sd * .6 + up * .8 + d * .3) * r.uniform(.022, .042); s = leafsize * r.uniform(.78, 1.12) * (1 - .42 * t ** 3); s_ = s
             if L and (i * 7 + j) % 3 == 2: continue
-            p.tube("petiole", [q, (q + e) / 2 + UP * .003, e], [.0017, .0014], 3, bend=0, ao=.8); p.leaf(f"pothos{(i + j) % 3}", e, dr, up, s_ * (1, 1.15)[L], nx=grid[L][0], ny=grid[L][1], curl=r.uniform(.35, .95), fold=-r.uniform(.05, .22), cup=.16, twist=r.normal() * .2, tint=tint(r, *tnt, .05), ph=r.random())
+            p.tube("petiole", [q, (q + e) / 2 + UP * .003, e] if fine and L == 0 else [q, e], [.0017, .0014], 3, bend=0, ao=.8); p.leaf(f"pothos{(i + j) % 3}", e, dr, up, s_ * (1, 1.15)[L], nx=grid[L][0], ny=grid[L][1], curl=r.uniform(.35, .95), fold=-r.uniform(.05, .22), cup=.16, twist=r.normal() * .2, tint=tint(r, *tnt, .05), ph=r.random())
 
 
 @iplant("plant_pothos", "Pothos", "פוטוס", (.45, .45, .4), pot=(.092, .074, .150))
@@ -104,8 +104,8 @@ def _(L):
     p = Plant("fol_indoor", (0, 0, .14), (.21, .21, .22), .15, hmax=.4, wind=(0, .03)); top = pot(p, L, .092, .074, .150, mat="ceramic_white", wall=.008, deep=.018, belly=.006, seed="pp")
     def path(i, r):
         a = i * 2.39996 + .3; short = i % 3 == 0; b = H(a) * .035 + UP * top; rim = H(a) * .097 + UP * (.168 + .02 * r.random())
-        if short: q = H(a + r.normal() * .3) * r.uniform(.06, .12); return curve(b, unit(q * 4 + UP), r.uniform(.13, .20), H(a) * .7 - UP * .2, 8, .05, r)
-        z = r.uniform(.022, .05); e = H(a + r.normal() * .25) * r.uniform(.150, .185); K = np.array([b, (b + rim) / 2 + UP * .015, rim, H(a) * .118 + UP * .13, H(a) * .130 + UP * .075, e * .92 + UP * (z + .012), e * 1.0 + UP * z]); from scipy.interpolate import CubicSpline; return CubicSpline(np.linspace(0, 1, 7), K)(np.linspace(0, 1, 13))
+        if short: q = H(a + r.normal() * .3) * r.uniform(.06, .12); return curve(b, unit(q * 4 + UP), r.uniform(.13, .20), H(a) * .7 - UP * .2, 7, .05, r)
+        z = r.uniform(.022, .05); e = H(a + r.normal() * .25) * r.uniform(.150, .185); K = np.array([b, (b + rim) / 2 + UP * .015, rim, H(a) * .118 + UP * .13, H(a) * .130 + UP * .075, e * .92 + UP * (z + .012), e * 1.0 + UP * z]); from scipy.interpolate import CubicSpline; return CubicSpline(np.linspace(0, 1, 7), K)(np.linspace(0, 1, 10))
     vines(p, L, 13, "poth", 6, .088, path)
     for m in p.m["fol_indoor"].P: m[:, 2] = np.maximum(m[:, 2], .003)
     occlude([p], .025, .5, .26, keep=.6, only=("fol_indoor",)); return p
@@ -131,17 +131,17 @@ def _(L):
     for g in range(9):
         rc = rnd("trc", g); xc, yc = -.485 + .97 * g / 8 + rc.normal() * .010, rc.uniform(-.030, .030); hg = rc.uniform(.84, 1.03)
         for i, (x, y, e, l, face) in enumerate(rosette(f"trs{g}", (3, 7), (.014, .050), (.03, .16), (.66, .54), 1.15, .95)):
-            r = rnd("trs", g, i); d = unit(H(face) * e * np.array([1, .6, 1]) + UP + r.normal(size=3) * .012); l = min(l * hg * r.uniform(.76, 1.04) + .02, (1.115 - z) / d[2] * .985); p.leaf(f"snake{(i + g) % 3}", (xc + x, yc + y, z - .020), d, H(face + r.normal() * .16) * (1 if i % 2 else -1), l, nx=2, ny=(7, 3)[L], curl=r.uniform(-.10, .10), fold=r.uniform(.25, .50), twist=r.normal() * .32, wide=r.uniform(.90, 1.14), wave=.04 if L == 0 else 0, waves=1.3, tint=tint(r, .82, 1, .03), ph=r.random())
+            r = rnd("trs", g, i); d = unit(H(face) * e * np.array([1, .6, 1]) + UP + r.normal(size=3) * .012); l = min(l * hg * r.uniform(.76, 1.04) + .02, (1.115 - z) / d[2] * .985); p.leaf(f"snake{(i + g) % 3}", (xc + x, yc + y, z - .020), d, H(face + r.normal() * .16) * (1 if i % 2 else -1), l, nx=(2, 1)[L], ny=(7, 3)[L], curl=r.uniform(-.10, .10), fold=r.uniform(.25, .50), twist=r.normal() * .32, wide=r.uniform(.90, 1.14), wave=.04 if L == 0 else 0, waves=1.3, tint=tint(r, .82, 1, .03), ph=r.random())
     def path(i, r):
-        x = -.53 + 1.06 * (i + .5) / 20; s = 1 if i % 2 else -1; b = np.array([x, s * .06, z]); return curve(b, unit([r.normal() * .5, s * .55, .9]), r.uniform(.15, .22), (r.normal() * .3, s * .55, -1.35), 8, .05, r)
-    c0 = p.c.copy(); vines(p, L, 20, "trv", 5, .100, path, grid=((2, 3), (2, 2))); p.c = c0
+        x = -.53 + 1.06 * (i + .5) / 20; s = 1 if i % 2 else -1; b = np.array([x, s * .06, z]); return curve(b, unit([r.normal() * .5, s * .55, .9]), r.uniform(.15, .22), (r.normal() * .3, s * .55, -1.35), 7, .05, r)
+    c0 = p.c.copy(); vines(p, L, 20, "trv", 5, .100, path, grid=((2, 3), (2, 2)), fine=False); p.c = c0
     occlude([p], .04, .5, .24, keep=.6, only=("fol_indoor",)); return p
 
 
 def far_with_pot(id, make, **k):
     def f(lod0):
         from lod2 import mound
-        q = make(); m = mound(id, PLANTS[id], lod0, top=False, **k); m.wind = (0, 0); return [q, m]
+        q = make(); m = mound(id, PLANTS[id], lod0, discs=(), **k); m.wind = (0, 0); return [q, m]
     return f
 
 

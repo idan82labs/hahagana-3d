@@ -1,12 +1,12 @@
 """Where the survey sits in the building frame B, and our plot as the architect drew it.
 
-survey_ground_data.py was measured while frame B had the origin SURVEY_ORIGIN.  data/frames.json says where the building stands now:
-    S     what has to be added to survey coordinates (x, y) to get frame B
-    UP    what has to be added to surveyed heights: they count from the plaza, whose height above the junction follows from the same step
+survey_ground_data.py was measured while frame B had the origin SURVEY_ORIGIN, with the plaza 1.05 m above the sidewalk at the W corner.
+    S     what has to be added to survey coordinates (x, y) to get today's frame B: from origin_local_EN in data/frames.json
+    UP    what has to be added to surveyed heights, which count from the plaza: from sidewalk_w_corner in data/levels.json
 survey_ground.py and survey_ground_levels.py work in survey coordinates and move what they write with out().
 
-While frames.json holds the survey origin nothing moves, and our plot is the squeezed design of survey_ground_data.PLOT.  With any other
-origin the plot is built from the measured design in data/photogrammetry.json ("plaza"), fitted to the surveyed plot edge ("registration.fit_to_map").
+While frames.json holds the survey origin, our plot is the squeezed design of survey_ground_data.PLOT.  With any other origin it is built from
+the measured design in data/photogrammetry.json ("plaza"), fitted to the surveyed plot edge ("registration.fit_to_map").
 
 To move the site:  change origin_local_EN in data/frames.json, then run survey_ground.py and survey_ground_levels.py (in this order).
 To try it first:   GROUND_ORIGIN=56.58,17.59 GROUND_SITE_DIR=/some/dir python3 survey_ground.py      (same for the levels and ground_model)
@@ -21,14 +21,14 @@ from shapely.geometry.polygon import orient
 import survey_ground_data as D
 
 ROOT = Path(__file__).resolve().parents[2]
-SURVEY_ORIGIN = (53.75, 18.0)                       # origin_local_EN of frame B during the survey
+SURVEY_ORIGIN, SURVEY_SIDEWALK = (53.75, 18.0), -1.05                        # origin_local_EN of frame B and height of the W-corner sidewalk during the survey
 
 _F = json.loads((ROOT / "data/frames.json").read_text()); _try = os.environ.get("GROUND_ORIGIN")
 ORIGIN = tuple(map(float, _try.split(","))) if _try else tuple(_F["origin_local_EN"])
 _a, _b = (math.radians(_F["building_frame"][k]) for k in ("x_bearing_deg", "y_bearing_deg")); _e, _n = SURVEY_ORIGIN[0] - ORIGIN[0], SURVEY_ORIGIN[1] - ORIGIN[1]
 S = (round(_e * math.sin(_a) + _n * math.cos(_a), 3) + 0.0, round(_e * math.sin(_b) + _n * math.cos(_b), 3) + 0.0)
 MOVED = math.hypot(*S) > .002
-UP = 0.0
+UP = round(json.loads((ROOT / "data/levels.json").read_text())["sidewalk_w_corner"] - SURVEY_SIDEWALK, 3)
 into = lambda P: [(round(x - S[0], 3), round(y - S[1], 3)) for x, y, *_ in P]                       # frame B -> survey coordinates
 
 
@@ -47,7 +47,7 @@ def move(G):
                 if f in o: o[f] = out(o[f])
     G["plots"] = {k: out(v) for k, v in G["plots"].items()}; b = G["bridge"] = json.loads(json.dumps(G["bridge"]))
     b["x0"], b["x1"], b["joint"] = round(b["x0"] + S[0], 3), round(b["x1"] + S[0], 3), out(b["joint"])
-    for p in b["parapets"]: p["path"] = out(p["path"])
+    for p in [*b["parapets"], b["abutment"]]: p["path"] = out(p["path"])
     return G
 
 
@@ -117,14 +117,17 @@ def _design(Z, sign, fit, d):
     return q(outline), q(fence), P
 
 
-if MOVED:
-    _p = json.loads((ROOT / "data/photogrammetry.json").read_text()); _r = _p["registration"]; UP = round(_r["plaza_to_sidewalk_at_steps"]["new"] - _r["plaza_to_sidewalk_at_steps"]["old"], 3)
-    x0, x1, y0, y1 = D.ZONE; D.ZONE = (round(x0 - S[0], 3), round(x1 - S[0], 3), round(y0 - S[1], 3), round(y1 - S[1], 3)); D.TOWER = into(D.TOWER)              # the zone and the building stay in frame B
+# heights count from the plaza
+D.ASL0 = round(D.ASL0 - UP, 3); D.STREET_S = [(x, y, z + UP, c) for x, y, z, c in D.STREET_S]; D.ROAD_E = [(x, a, b, z + UP) for x, a, b, z in D.ROAD_E]; D.VERGE_S = [(x, y, z + UP) for x, y, z in D.VERGE_S]
+for _k in ("SPOTS_TERRAIN", "SPOTS_YARD", "SPOTS_SOUTH"): setattr(D, _k, [(x, y, z + UP, w) for x, y, z, w in getattr(D, _k)])
+D.BRIDGE = {**D.BRIDGE, "z_road": round(D.BRIDGE["z_road"] + UP, 3)}
+
+if MOVED:                                           # the zone and the building stay in frame B, the survey moves
+    _p = json.loads((ROOT / "data/photogrammetry.json").read_text()); _r = _p["registration"]
+    x0, x1, y0, y1 = D.ZONE; D.ZONE = (round(x0 - S[0], 3), round(x1 - S[0], 3), round(y0 - S[1], 3), round(y1 - S[1], 3)); D.TOWER = into(D.TOWER)
     D.CURVES["plot_edge"], D.CURVES["plot_se"], D.PLOT = _design(_p["plaza"], _p["signs"]["slab_sign_junction"], _r["fit_to_map"], tuple(v if abs(v) > .05 else 0.0 for v in (S[0] - _r["shift_site"][0], S[1] - _r["shift_site"][1])))
-    # heights count from the plaza
-    D.ASL0 = round(D.ASL0 - UP, 3); D.STREET_S = [(x, y, z + UP, c) for x, y, z, c in D.STREET_S]; D.ROAD_E = [(x, a, b, z + UP) for x, a, b, z in D.ROAD_E]; D.VERGE_S = [(x, y, z + UP) for x, y, z in D.VERGE_S]
-    for _k in ("SPOTS_TERRAIN", "SPOTS_YARD", "SPOTS_SOUTH"): setattr(D, _k, [(x, y, z + UP, w) for x, y, z, w in getattr(D, _k)])
-    D.BRIDGE = {**D.BRIDGE, "z_road": round(D.BRIDGE["z_road"] + UP, 3)}
+else:
+    _w = next(w for w in D.PLOT["walls"] if w["id"] == "cheek_b"); _w["z_top"][-1] = round(_w["z_top"][-1] + UP, 3)       # its lower end stands on the sidewalk
 
 INFO = dict(survey_origin_EN=list(SURVEY_ORIGIN), origin_local_EN=list(ORIGIN), shift=list(S), up=UP, plaza="as designed, fitted to the surveyed plot edge (data/photogrammetry.json)" if MOVED else "squeezed between facade and sidewalk, see data/gaps/site_ground.json",
             _doc="shift/up = added to the survey (survey_ground_data.py) to get this file; see pipeline/site/survey_ground_place.py for moving the building")

@@ -19,7 +19,6 @@ BIG = {"lyrata0": (640, .34), "lyrata1": (560, .30), "monstera0": (640, .42), "m
 GAIN = {"strap0": "#5c7f36", "strap2": "#4f7230", "reed0": "#7f9455", "reed2": "#8c9a5c"}
 
 # distance views: reserved boxes (filled by lod2.py).  name -> (w px, h px)
-VIEWS = {}
 
 
 def strips():
@@ -123,19 +122,28 @@ def compose(maps=("albedo", "normal", "arh")):
         np.save(ATL / f"{k}.npy", O.astype(np.float16)); v = np.clip(O[..., [2, 1, 0, 3]] if k == "albedo" else O[..., ::-1] * .5 + .5 if k == "normal" else O[..., ::-1], 0, 1); v = (v * 255 + .5).astype(np.uint8); cv2.imwrite(str(ATL / f"{k}.png"), v, [cv2.IMWRITE_PNG_COMPRESSION, 1]); cv2.imwrite(str(ATL / f"half_{k}.png"), cv2.resize(v, (S // 2, S // 2), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_PNG_COMPRESSION, 1])
 
 
-def chain(top=S):
-    """mip levels [(albedo sRGB+a, normal, arh)…]; colour weighted by alpha, alpha rescaled per cell so that the opaque share stays the same (thin leaves do not dissolve), roughness raised by lost normal detail"""
-    L = json.loads((CACHE / "layout.json").read_text()); A, N, Q = (np.load(ATL / f"{k}.npy").astype(np.float32) for k in ("albedo", "normal", "arh")); C = srgb2lin(np.clip(A[..., :3], 0, 1)).astype(np.float32); a = A[..., 3]; o = []; half = lambda x: (x[::2, ::2] + x[1::2, ::2] + x[::2, 1::2] + x[1::2, 1::2]) / 4; k = 1
-    cov = {n: float((a[y:y + h, x:x + w] > .5).mean()) for n, (x, y, w, h) in ((n, l["rect"]) for n, l in L.items())}; raw = a
+def chain(m, first=0):
+    """mip levels of one map (levels above `first` are skipped); colour weighted by alpha, alpha rescaled per cell so that the opaque share stays the same (thin leaves do not dissolve), roughness raised by lost normal detail"""
+    L = json.loads((CACHE / "layout.json").read_text()); load = lambda k: np.load(ATL / f"{k}.npy").astype(np.float32); a = load("albedo"); X = [srgb2lin(np.clip(a[..., :3], 0, 1)).astype(np.float32)] if m == "albedo" else [load("normal")] if m == "normal" else [load("arh"), load("normal")]; a = a[..., 3].copy(); o = []; half = lambda x: (x[::2, ::2] + x[1::2, ::2] + x[::2, 1::2] + x[1::2, 1::2]) / 4; k = 1
+    cov = {n: float((a[y:y + h, x:x + w] > .5).mean()) for n, (x, y, w, h) in ((n, l["rect"]) for n, l in L.items())}
     while True:
-        b = raw.copy()
-        if k > 1:
-            for n, l in L.items():
-                if not .002 < cov[n] < .985: continue
-                x, y, w, h = l["rect"]; s = np.s_[y // k:max(y // k + 1, -(-(y + h) // k)), x // k:max(x // k + 1, -(-(x + w) // k))]; q = raw[s]; t = np.quantile(q, 1 - min(1, cov[n] * w * h / (q.size * k * k))); b[s] = np.clip(q * np.clip(.5 / max(t, .02), .8, 6), 0, 1)
-        o.append((np.dstack([lin2srgb(np.clip(C, 0, 1)), np.clip(b, 0, 1)]), N / np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-6), np.clip(np.dstack([Q[..., 0], np.sqrt(np.clip(Q[..., 1] ** 2 + .35 * (1 - np.minimum(1, np.linalg.norm(N, axis=2))), 0, 1)), Q[..., 2]]), 0, 1)))
-        if raw.shape[0] <= 4: return o
-        w = np.maximum(raw, .02)[..., None]; W = half(w); C, N, Q, raw = half(C * w) / W, half(N * w) / W, half(Q * w) / W, half(raw); k *= 2
+        if k >= 1 << first:
+            if m == "albedo":
+                b = a.copy()
+                for n, l in L.items() if k > 1 else ():
+                    if not .002 < cov[n] < .985: continue
+                    x, y, w, h = l["rect"]; s = np.s_[y // k:max(y // k + 1, -(-(y + h) // k)), x // k:max(x // k + 1, -(-(x + w) // k))]; q = a[s]; t = np.quantile(q, 1 - min(1, cov[n] * w * h / (q.size * k * k))); b[s] = np.clip(q * np.clip(.5 / max(t, .02), .8, 6), 0, 1)
+                o.append(np.dstack([lin2srgb(np.clip(X[0], 0, 1)), np.clip(b, 0, 1)]))
+            elif m == "normal": o.append(X[0] / np.maximum(np.linalg.norm(X[0], axis=2, keepdims=True), 1e-6) * .5 + .5)
+            else: Q = X[0]; o.append(np.clip(np.dstack([Q[..., 0], np.sqrt(np.clip(Q[..., 1] ** 2 + .35 * (1 - np.minimum(1, np.linalg.norm(X[1], axis=2))), 0, 1)), Q[..., 2]]), 0, 1))
+        if a.shape[0] <= 4: return o
+        w = np.maximum(a, .02)[..., None]; W = half(w); X = [half(x * w) / W for x in X]; a = half(a); k *= 2
+
+
+def preview():
+    """albedo with its final mip levels, 2048 px, uncompressed: view.mjs with atlas "half" (no encoder needed)"""
+    with open(ATL / "half.bin", "wb") as f:
+        for l in chain("albedo", 1): f.write((np.clip(l[::-1], 0, 1) * 255 + .5).astype(np.uint8).tobytes())
 
 
 def _dds(path, levels):
@@ -145,15 +153,19 @@ def _dds(path, levels):
         for l in levels: l = l if l.shape[2] == 4 else np.dstack([l, np.ones(l.shape[:2])]); f.write((np.clip(l, 0, 1) * 255 + .5).astype(np.uint8).tobytes())
 
 
-def encode():
+MAPS = {"albedo": (0, "-etc1s", "-force_alpha", "-q", 255, "-comp_level", 2), "normal": (1, "-uastc", "-linear", "-no_alpha", "-uastc_level", 2, "-uastc_rdo_l", 1.6, "-uastc_rdo_d", 4096, "-ktx2_zstandard_level", 20), "arh": (1, "-etc1s", "-linear", "-no_alpha", "-q", 220, "-comp_level", 2)}
+
+
+def encode(maps=tuple(MAPS)):
+    """-> assets/plants/atlas_low_*.ktx2 (own mip levels, pictures stored bottom-up); first number = level that becomes the top one"""
     import os
     B = Path(os.environ.get("BASISU", str(CACHE.parent.parent / "texcache/bin/basisu")))
     if not B.exists(): sys.exit("run pipeline/textures/build_basisu.sh first")
-    M = chain(); out = ROOT / "assets/plants"; out.mkdir(parents=True, exist_ok=True)
-    for k, i, d, opt in (("albedo", 0, 0, ("-etc1s", "-force_alpha", "-q", 255, "-comp_level", 2)), ("normal", 1, 1, ("-uastc", "-linear", "-no_alpha", "-uastc_level", 2, "-uastc_rdo_l", 1.6, "-uastc_rdo_d", 4096, "-ktx2_zstandard_level", 20)), ("arh", 2, 1, ("-etc1s", "-linear", "-no_alpha", "-q", 220, "-comp_level", 2))):
-        t = ATL / f"{k}.dds"; _dds(t, [(m[i] * .5 + .5 if k == "normal" else m[i])[::-1] for m in M[d:]]); f = out / f"atlas_low_{k}.ktx2"; p = subprocess.run([str(B), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *map(str, opt), "-file", str(t), "-output_file", str(f)], capture_output=True, text=True); t.unlink()
+    out = ROOT / "assets/plants"; out.mkdir(parents=True, exist_ok=True)
+    for m in maps:
+        d, *opt = MAPS[m]; M = chain(m, d); t = ATL / f"{m}.dds"; _dds(t, [l[::-1] for l in M]); f = out / f"atlas_low_{m}.ktx2"; p = subprocess.run([str(B), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *map(str, opt), "-file", str(t), "-output_file", str(f)], capture_output=True, text=True); t.unlink()
         if p.returncode or not f.exists(): sys.exit(p.stdout[-3000:] + p.stderr[-3000:])
-        print(f.name, M[d][i].shape[0], f"{f.stat().st_size / 1048576:.2f} MB", flush=True)
+        print(f.name, M[0].shape[0], f"{f.stat().st_size / 1048576:.2f} MB", flush=True)
 
 
 if __name__ == "__main__":

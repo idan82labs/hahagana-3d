@@ -106,7 +106,7 @@ class Shell:
             for l in [line] if line.geom_type == "LineString" else list(getattr(line, "geoms", [])):
                 if l.length < .2: continue
                 A, B = np.array(l.coords[0]), np.array(l.coords[-1]); u = unit(B - A); r = right(u); A, B = A + u * .02, B - u * .02; T = w * .28; P = lambda c, o, zz: (*(c + r * o), zz)
-                for o0, z0, o1, z1 in ((w / 2, z, T, z + h), (T, z + h, -T, z + h), (-T, z + h, -w / 2, z)): L = math.dist(A, B); s.g.q(p, "alu_white", P(A, o0, z0), P(B, o0, z0), P(B, o1, z1), P(A, o1, z1), [(0, 0), (0, L), (.04, L), (.04, 0)])
+                for o0, z0, o1, z1 in ((w / 2, z, T, z + h), (T, z + h, -T, z + h), (-T, z + h, -w / 2, z)): L = math.dist(A, B); s.g.q(p, "alu_white", P(A, o0, z0), P(B, o0, z0), P(B, o1, z1), P(A, o1, z1), [(0, 0), (0, L), (math.hypot(o1 - o0, z1 - z0), L), (math.hypot(o1 - o0, z1 - z0), 0)])
                 for c, sg in ((A, -1), (B, 1)): v = [P(c, w / 2, z), P(c, -w / 2, z), P(c, -T, z + h), P(c, T, z + h)]; s.g.q(p, "alu_white", *(v if sg > 0 else v[::-1]))
 
     def place_door(s, b, q):
@@ -132,9 +132,10 @@ class Shell:
             for a, b in zip(r, r[1:] + r[:1]):
                 l = LineString([a, b])
                 if l.length < .05: continue
-                g.part("slab").quad("plaster_white", (*b, g.z0 - FIN), (*a, g.z0 - FIN), (*a, g.z0), (*b, g.z0))
-                if Point(l.interpolate(.5, True)).distance(room.poly.boundary) < .15: continue
-                u = unit(np.subtract(b, a)); n = right(u); e = .03; g.box(p, (*(np.add(a, b) / 2 + n * .02), -.012), (l.length, .04, .0135), "steel_brushed", math.degrees(math.atan2(u[1], u[0])))      # nosing
+                wall = Point(l.interpolate(.5, True)).distance(room.poly.boundary)
+                if wall > .003: g.part("slab").quad("plaster_white", (*b, g.z0 - FIN), (*a, g.z0 - FIN), (*a, g.z0), (*b, g.z0))
+                if wall < .15: continue
+                u = unit(np.subtract(b, a)); n = right(u); g.box(p, (*(np.add(a, b) / 2 + n * .017), -.012), (l.length, .04, .0148), "steel_brushed", math.degrees(math.atan2(u[1], u[0])))      # nosing
                 if last: l = l.difference(LineString(last).buffer(.1))
                 for q in [l] if l.geom_type == "LineString" else list(getattr(l, "geoms", [])):
                     if q.is_empty or q.length < .1: continue
@@ -175,11 +176,11 @@ class Shell:
         for a, b, _ in faces:            # strip under the exterior wall bodies and the upstand
             u = unit(b - a); n = right(u); room = room.difference(Polygon([a - n * (up["t"] + .002) - u * .0, b - n * (up["t"] + .002) + u * .0, b + n * 3, a + n * 3]))
         s.free = room.difference(s.foot).difference(s.screen).difference(s.tech); drains = unary_union([strip(q, dr["w"]) for q in dr["paths"]]).intersection(s.free); region = s.free.difference(drains); s.deck_shape = region; count = 0
-        plan = unary_union([mitre(q, -.04) for q in s.planter_shapes().values()]); region = region.difference(plan)
+        plan = unary_union([mitre(q, -.04) for q in s.planter_shapes().values()]); region = region.difference(plan).difference(getattr(s, "_floors", Polygon()))
         for z in d["zones"]: count += g.deck(F, region, z, d["texture"], d["mat"])
         for path in dr["paths"]:          # slot drain: two steel edges with a dark gap
-            full = strip(path, dr["w"]).intersection(s.free); slot = strip(path, dr["slot"]).intersection(full); g.flat(F, "steel_brushed", full.difference(slot), -.001, rot=0 if abs(path[0][0] - path[-1][0]) < abs(path[0][1] - path[-1][1]) else math.pi / 2); g.flat(F, "panel_dark", slot, -.02)
-            for q in polys(slot): F.sides("panel_dark", ring(orient(q, 1.0).exterior.coords)[::-1], g.z0 - .02, g.z0 - .001)
+            full = strip(path, dr["w"]).intersection(s.free); slot = strip(path, dr["slot"]).intersection(full); g.flat(F, "steel_brushed", full.difference(slot), -.003, rot=0 if abs(path[0][0] - path[-1][0]) < abs(path[0][1] - path[-1][1]) else math.pi / 2); g.flat(F, "panel_dark", slot, -.02)
+            for q in polys(slot): F.sides("panel_dark", ring(orient(q, 1.0).exterior.coords)[::-1], g.z0 - .02, g.z0 - .003)
         for q in polys(region):          # step down to the membrane of the technical zone
             for r in [ring(orient(q, 1.0).exterior.coords)] + [ring(i.coords) for i in orient(q, 1.0).interiors]:
                 for a, b in zip(r, r[1:] + r[:1]):
@@ -278,17 +279,18 @@ class Shell:
             f = F[(i["block"], i["face"])]; b = s.blocks[i["block"]]; cuts = []
             for q in b.doors:
                 if abs(np.dot(q.n, f.n)) > .9 and abs(q.c[1 - f.axis] - f.at) < .6: cuts.append((q.c[f.axis] - q.w / 2 - .06, q.c[f.axis] + q.w / 2 + .06, -1, q.h + .06)); s.frame(f, q)
-            cuts += [(q["s"] - q["w"] / 2 - .035, q["s"] + q["w"] / 2 + .035, -1, 9) for q in slots if (q["block"], q["face"]) == (i["block"], i["face"])]; a, e = max(i["from"], f.lo), min(i["to"], f.hi); jy = []
+            cuts += [(q["s"] - q["w"] / 2 - .035, q["s"] + q["w"] / 2 + .035, -1, 9) for q in slots if (q["block"], q["face"]) == (i["block"], i["face"])]; a, e = max(i["from"], f.lo), min(i["to"], f.hi)
             if i["type"] == "battens": s.n_battens = getattr(s, "n_battens", 0) + g.battens(W, f, a, e, d["battens"], cuts)
             elif i["type"] == "boards":
                 g.boards(W, f, a, e, d["boards"], cuts, i.get("posts", []))
                 for q in i.get("posts", []): c = f.p(q, .02, 0); g.box(T, (*c[:2], .02), (.05, .04, d["boards"]["z"][1] - .02), "bronze_dark", f.rot, .003)
             elif i["type"] == "panel":
-                l, r = f.lr(a, e); jy = [i["mat"]]; x0 = min(l, r); n = 1
-                spans = [(a, e)]; 
-                for c0, c1, _, h in cuts: spans = [t for x, y in spans for t in ((x, min(y, c0)), (max(x, c1), y)) if t[1] - t[0] > .02]
-                for x, y in spans: l, r = f.lr(x, y); g.q(W, i["mat"], f.p(l, .012, 0), f.p(r, .012, 0), f.p(r, .012, 3.47), f.p(l, .012, 3.47), [(0, 0), (abs(r - l), 0), (abs(r - l), 3.47), (0, 3.47)])
-                for c0, c1, _, h in cuts: l, r = f.lr(c0, c1); g.q(W, i["mat"], f.p(l, .012, h), f.p(r, .012, h), f.p(r, .012, 3.47), f.p(l, .012, 3.47))
+                t, zt = .012, 3.47; mine = [(max(c0, a), min(c1, e), h) for c0, c1, _, h in cuts if c1 > a + .01 and c0 < e - .01]; spans = [(a, e, 0.0)]          # plaster coat, 12 mm, closed at its edges
+                for c0, c1, h in mine: spans = [q for x, y, z in spans for q in ((x, min(y, c0), z), (max(x, c1), y, z)) if q[1] - q[0] > .02]
+                for x, y, z in spans + [(c0, c1, h) for c0, c1, h in mine if h < zt - .02]:
+                    l, r = f.lr(x, y); u = abs(r - l); q = lambda s_, o, z_: f.p(s_, o, z_); g.q(W, i["mat"], q(l, t, z), q(r, t, z), q(r, t, zt), q(l, t, zt), [(0, z), (u, z), (u, zt), (0, zt)])
+                    g.q(W, i["mat"], q(l, 0, z), q(l, t, z), q(l, t, zt), q(l, 0, zt)); g.q(W, i["mat"], q(r, t, z), q(r, 0, z), q(r, 0, zt), q(r, t, zt)); g.q(W, i["mat"], q(l, t, zt), q(r, t, zt), q(r, 0, zt), q(l, 0, zt))
+                    if z > 0: g.q(W, i["mat"], q(l, 0, z), q(r, 0, z), q(r, t, z), q(l, t, z))
             else: problem(f"cladding type {i['type']} is unknown")
         for q in slots:
             f = F[(q["block"], q["face"])]; z0, z1 = q["z"]; h = q["w"] / 2; l, r = f.lr(q["s"] - h, q["s"] + h); g.q(led, "slot_glow", f.p(l, .008, z0), f.p(r, .008, z0), f.p(r, .008, z1), f.p(l, .008, z1))
@@ -337,7 +339,7 @@ class Shell:
             u = unit(b - a); n = -right(u); L = math.dist(a, b); k = max(1, round((L - 1.0) / d["rib_pitch"])); ts = np.linspace(.5, L - .5, k + 1); ang = math.degrees(math.atan2(u[1], u[0])); up = s.d["upstand"]; b0 = up["h"] + .02
             for i, t in enumerate(ts):          # tapered steel fin with foot plate
                 c = a + u * t; P = lambda o, x, z: (*(c + n * o + u * x), z); e = .006
-                for x, sg in ((e, 1), (-e, -1)): v = [P(.003, x, b0), P(d0, x, b0), P(d1, x, H), P(.003, x, H)]; s.g.q(T, "alu_white", *(v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0])) @ np.array([*u, 0]) * sg > 0 else v[::-1]))
+                for x, sg in ((e, 1), (-e, -1)): v = [P(.003, x, b0), P(d0, x, b0), P(d1, x, H), P(.003, x, H)]; w = [(.003, b0), (d0, b0), (d1, H), (.003, H)]; ok = np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0])) @ np.array([*u, 0]) * sg > 0; s.g.q(T, "alu_white", *(v if ok else v[::-1]), w if ok else w[::-1])
                 g.beam(T, P(d0, 0, b0), P(d1, 0, H), .05, .012, "alu_white", up=(*n, 0), bevel=.002); g.box(T, (*(c + n * (d0 / 2 + .01)), b0 - .012), (.16, d0 + .02, .012), "steel_galv", ang, .002)
                 for x in (-.055, .055): g.cyl(T, c + n * (d0 - .02) + u * x, .009, b0, b0 + .016, "steel_galv", 6, top="steel_galv")
             off = lambda z: d0 + (d1 - d0) * (z - b0) / (H - b0)
@@ -347,4 +349,4 @@ class Shell:
                 z0, z1 = d["rail_z"][0], d["rail_z"][1]; o0, o1 = off(z0) - .035, off(z1) - .035
                 for p, q in (((ts[i], z0, o0), (ts[i + 1], z1, o1)), ((ts[i], z1, o1), (ts[i + 1], z0, o0))): g.tube(T, [(*(a + u * p[0] + n * p[2]), p[1]), (*(a + u * q[0] + n * (q[2] - .012)), q[1])], .006, "steel_brushed", 6)
             for i in range(0, k, d["washer_every"]):
-                m = (ts[i] + ts[i + 1]) / 2; c = a + u * m + n * (up["t"] + .06); g.box(T, (*c, 0), (.9, .07, .035), "metal_black", ang, .004); v = [(*(c + u * x + n * y), .036) for x, y in ((-.43, -.022), (.43, -.022), (.43, .022), (-.43, .022))]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] > 0 else v[::-1]; g.q(led, "led_warm", *v); s.lamp(c, .037, (.86, .044), d["washer_klm"], "#ffcf8f", ang, "washer", True)
+                m = (ts[i] + ts[i + 1]) / 2; c = a + u * m + n * (up["t"] + .06); g.box(T, (*c, 0), (.9, .07, .035), "metal_black", ang, .004); v = [(*(c + u * x + n * y), .038) for x, y in ((-.43, -.022), (.43, -.022), (.43, .022), (-.43, .022))]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] > 0 else v[::-1]; g.q(led, "led_warm", *v); s.lamp(c, .039, (.86, .044), d["washer_klm"], "#ffcf8f", ang, "washer", True)

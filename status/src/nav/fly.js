@@ -8,6 +8,9 @@ const len3 = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 /** direction from p to f; close to the vertical the azimuth fades to `az` so that top views do not spin */
 const aim = (p, f, az) => { const dx = f[0] - p[0], dy = f[1] - p[1], dz = f[2] - p[2], h = Math.hypot(dx, dy); if (h < 1e-3) return [az, Math.sign(dz) * 89.5 * D2R]; const a = Math.atan2(dy, dx), k = smooth(.04, .25, h / (Math.abs(dz) + 1e-6)); return [az + wrap(a - az) * k, Math.atan2(dz, h)]; };
 
+/** a straight way that has no room for the shoulders: a wall or a jamb within .3 m of it */
+const tight = (L, x0, y0, x1, y1) => { const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy); if (l < .8) return false; const n = [-dy / l * .3, dx / l * .3], t0 = Math.min(.45, .5 / l), t1 = 1 - Math.min(.3, .35 / l); return [-1, 1].some(s => L.blocked(x0 + dx * t0 + n[0] * s, y0 + dy * t0 + n[1] * s, x0 + dx * t1 + n[0] * s, y0 + dy * t1 + n[1] * s, ['wall', 'solid'], true)); };
+
 export class Planner {
   constructor(world) { this.w = world; }
 
@@ -38,7 +41,7 @@ export class Planner {
       for (const s of bays) {
         if (Math.abs(s - s0) > 5) continue; const q = [f.a[0] + u[0] * s, f.a[1] + u[1] * s], d = Math.hypot(q[0] - x, q[1] - y); if (d > reach || !pip(out, q[0] - n[0] * .6, q[1] - n[1] * .6)) continue; // (not the open screen in front of a balcony)
         if (L.blocked(x, y, q[0] - n[0] * .35, q[1] - n[1] * .35, ['wall', 'solid', 'furn'], true)) continue;
-        const turn = az === null ? 0 : (1 - (Math.cos(az) * n[0] + Math.sin(az) * n[1])) * 5, out4 = this.w.sd2(q[0] + n[0] * 4.5, q[1] + n[1] * 4.5), c = d + Math.abs(s - s0) * .8 + turn + Math.max(0, 4 - out4) * 3; // rather not beside a wing, a balcony or a screen
+        const turn = az === null ? 0 : (1 - (Math.cos(az) * n[0] + Math.sin(az) * n[1])) * 5, out4 = this.w.sd2(q[0] + n[0] * 4.5, q[1] + n[1] * 4.5), c = d + Math.abs(s - s0) * .8 + turn + Math.max(0, 4 - out4) * 3 + (tight(L, x, y, q[0] - n[0] * .7, q[1] - n[1] * .7) ? 4 : 0); // rather not beside a wing, a balcony or a screen
         all.push({ q, n, d, f, c });
       }
     }
@@ -87,7 +90,8 @@ export class Planner {
   }
   _through(def, v, q, dist) {
     const p = [v.x, v.y, v.z], z = def.ffl + EYE, h = this._hover(q, dist), i = [q.q[0] - q.n[0] * .7, q.q[1] - q.n[1] * .7], o = [q.q[0] + q.n[0] * 2, q.q[1] + q.n[1] * 2];
-    return { rows: [p, [...i, z], [...o, z], [...h, z + .5]], out: [...h, z + .5], portal: q, view: v };
+    const L = this.w.lv[def.id], r = L && tight(L, v.x, v.y, ...i) ? L.route(v.x, v.y, ...i, { fly: true }) : null, S = r ? r.slice(1, -1) : []; // through the middle of the doors on the way
+    return { rows: [p, ...S.map((c, k) => [c[0], c[1], lerp(v.z, z, (k + 1) / (S.length + 1))]), [...i, z], [...o, z], [...h, z + .5]], out: [...h, z + .5], portal: q, view: v };
   }
   /** between its passages a track must not touch the building */
   _clear(rows, s, e, top) {

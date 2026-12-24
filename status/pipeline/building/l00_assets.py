@@ -8,10 +8,16 @@ MAT = json.loads((ROOT / "data/materials.json").read_text())
 CAT = json.loads((ROOT / "data/furniture.json").read_text()); CAT = CAT.get("items", CAT)
 
 
+OUT = [ROOT]                                                  # further roots for assets made during the build (ids with a path)
+
+
+def file(id): return next((r / id for r in OUT[::-1] if (r / id).exists()), ROOT / id) if "/" in id else ROOT / f"assets/furniture/{id}.glb"
+
+
 @lru_cache(None)
 def load(id):
     """{material: (positions Nx3 in B, triangle indices)} of LOD0"""
-    f = ROOT / f"assets/furniture/{id}.glb"; b = f.read_bytes(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n]); q = memoryview(b)[28 + n:]; out = {}
+    f = file(id); b = f.read_bytes(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n]); q = memoryview(b)[28 + n:]; out = {}
     node = next((x for x in j["nodes"] if x.get("name") == "LOD0"), j["nodes"][0]); T = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
     def acc(i, w):
         a = j["accessors"][i]; v = j["bufferViews"][a["bufferView"]]; o = v.get("byteOffset", 0) + a.get("byteOffset", 0); t = np.dtype(T[a["componentType"]]); st = v.get("byteStride") or t.itemsize * w

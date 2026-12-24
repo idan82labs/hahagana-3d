@@ -30,7 +30,7 @@ float sunShadow(vec3 wpos, vec3 n) {
   float ext = uShadowBox[c].x * 2., range = uShadowBox[c].y, lay = float(c), sgn = uClipFar > .5 ? 1. : -1.;
   // receiver plane: metres of light depth per metre in the shadow map plane
   vec2 slope = clamp((mat3(uShadowMat[c]) * n).xy * ext / max(nl, .08), -8., 8.) * sgn / range; // d(depth)/d(metre)
-  float phi = rnd.y * TAU, t = uClipFar > .5 ? q.z : 1. - q.z, maxR = min(.9, ext * .02), radius = texel * .75;
+  float phi = rnd.y * TAU, t = uClipFar > .5 ? q.z : 1. - q.z, maxR = min(.9, ext * .02), radius = texel * 1.25;
   if (uShadowPar.w > 0.) { // blocker search
     float sum = 0., cnt = 0.; ivec2 asz = textureSize(uShadowAux, 0).xy; float bias = (texel * 4. * (length(slope) * range + .5)) / range;
     for (int i = 0; i < 6; i++) { vec2 o = vogelDisc(i, 6, phi) * maxR; float b = texelFetch(uShadowAux, ivec3((q.xy + o / ext) * vec2(asz), c), 0).r; if (b < t - bias) { sum += b; cnt += 1.; } }
@@ -54,7 +54,7 @@ export function createShadows(gfx, opts = {}) {
   const aux32 = !!gl.getExtension('EXT_color_buffer_float');
   let size = 0, count = 0, tex = null, auxTex = null, fbs = [], auxFbs = [], rts = [], auxRts = [], ext = null, auxExt = null;
   const cams = Array.from({ length: 4 }, () => { const c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; return c; });
-  const state = Array.from({ length: 4 }, () => ({ valid: false, dirty: true, r: 0, cx: 0, cy: 0, sun: new THREE.Vector3(), age: 0, planes: Array.from({ length: 4 }, () => new THREE.Vector4()) }));
+  const state = Array.from({ length: 4 }, () => ({ valid: false, dirty: true, r: 0, cx: 0, cy: 0, jx: 0, jy: 0, sun: new THREE.Vector3(), age: 0, planes: Array.from({ length: 4 }, () => new THREE.Vector4()) }));
   const auxMat = gfx.material('shadow-aux', /* glsl */`${COMMON}
     uniform highp sampler2DArray uDepthArr; uniform int uLayer; layout(location = 0) out vec4 o;
     void main() { ivec2 p = ivec2(gl_FragCoord.xy) * 4; float m = 1.; for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) { float d = texelFetch(uDepthArr, ivec3(p + ivec2(x, y), uLayer), 0).r; m = min(m, uClipFar > .5 ? d : 1. - d); } o = vec4(m, 0., 0., 1.); }`,
@@ -73,9 +73,9 @@ export function createShadows(gfx, opts = {}) {
       st.bindFramebuffer(gl.FRAMEBUFFER, null); return [t, list];
     };
     [tex, fbs] = make(s, gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, gl.FLOAT, gl.DEPTH_ATTACHMENT); compare(true);
-    if (aux32) [auxTex, auxFbs] = make(s >> 2, gl.R32F, gl.RED, gl.FLOAT, gl.COLOR_ATTACHMENT0);
+    [auxTex, auxFbs] = make(s >> 2, aux32 ? gl.R32F : gl.R16F, gl.RED, aux32 ? gl.FLOAT : gl.HALF_FLOAT, gl.COLOR_ATTACHMENT0);
     rts = fbs.map(f => extRT(s, f)); auxRts = auxFbs.map(f => extRT(s >> 2, f));
-    ext = new THREE.ExternalTexture(tex); auxExt = new THREE.ExternalTexture(auxTex || tex); ext.isDataArrayTexture = auxExt.isDataArrayTexture = true;
+    ext = new THREE.ExternalTexture(tex); auxExt = new THREE.ExternalTexture(auxTex); ext.isDataArrayTexture = auxExt.isDataArrayTexture = true;
     G.uShadowTex.value = ext; G.uShadowAux.value = auxExt; auxMat.uniforms.uDepthArr.value = ext;
     G.uShadowCount.value = n; for (const q of state) { q.valid = false; q.dirty = true; q.r = 0; } for (let i = 0; i < 4; i++) G.uShadowBox.value[i].z = 0;
   }
@@ -85,47 +85,53 @@ export function createShadows(gfx, opts = {}) {
     gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, on ? gl.LINEAR : gl.NEAREST); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, on ? gl.LINEAR : gl.NEAREST);
   }
 
+  const stale = []; let clock = 0;
   const S = {
-    get size() { return size; }, get count() { return count; }, cams, state, enabled: true,
+    get size() { return size; }, get count() { return count; }, cams, state, enabled: true, /** cascades refreshed per frame while the sun or the scene keeps changing (invalid ones are always drawn) */ budget: 1, /** true while a refresh is still outstanding */ pending: false, /** redraws per cascade with sub-texel offsets while the view rests: the accumulated picture gets shadow edges without texel steps */ refine: 8,
     /** metres of light-axis range that must be covered (union of all casters); set by the pipeline on collect() */
     bounds: new THREE.Sphere(new THREE.Vector3(38, 10, -14), 260),
     configure(s, n) { if (s !== size || n !== count || !tex) allocate(s, n); },
     restore() { allocate(size, count, true); },
     invalidate(sphere) { for (const q of state) if (!sphere || !q.valid || overlaps(q, sphere)) q.dirty = true; },
-    /** choose the boxes for this view, return the list of cascades that must be redrawn (writes into `out`, no allocation) */
-    plan(view, sunDir, out) {
+    /** choose the boxes for this view, return the list of cascades that must be redrawn (writes into `out`, no allocation); still = number of frames the view has been at rest */
+    plan(view, sunDir, out, still = 0) {
       out.length = 0; if (!count || !S.enabled) return out;
       const up = sunDir.y > -.02; // moonlight and sun both light the scene from above the horizon
       if (!up) { for (let i = 0; i < 4; i++) { G.uShadowBox.value[i].z = 0; state[i].valid = false; } G.uShadowCount.value = 0; return out; }
-      G.uShadowCount.value = count;
+      G.uShadowCount.value = count; S.pending = false; stale.length = 0;
       for (let i = 0; i < count; i++) {
         const q = state[i], last = i === count - 1; let r;
         if (last) { r = zone.radius; _c.copy(zone.center); } else { // bounding sphere of a view-depth slice, with a guard band so small camera moves cost nothing
           const n0 = i === 0 && view.near < 5 ? 0 : view.near * Math.pow(view.ratio, i), f0 = view.near * Math.pow(view.ratio, i + 1), t2 = view.tanDiag * view.tanDiag;
           const m = Math.min(f0, (f0 + n0) * (1 + t2) * .5); r = quant(Math.min(Math.sqrt((f0 - m) * (f0 - m) + f0 * f0 * t2) * 1.22, zone.radius * .9), q.r); _c.copy(view.eye).addScaledVector(view.dir, m);
         }
-        const moved = q.sun.distanceToSquared(sunDir) > 1e-8; if (r !== q.r) q.dirty = true;
+        const moved = q.sun.distanceToSquared(sunDir) > 1e-8;
         // light basis of this cascade; reuse the old one while the sun is unchanged
         _z.copy(sunDir).normalize(); _x.set(0, 1, 0).cross(_z); if (_x.lengthSq() < 1e-4) _x.set(1, 0, 0); _x.normalize(); _y.copy(_z).cross(_x);
-        const texel = 2 * r / size, step = texel * Math.max(1, Math.round(size / 16)); let cx = _c.dot(_x), cy = _c.dot(_y);
-        if (moved || q.dirty || Math.abs(cx - q.cx) > r * .18 || Math.abs(cy - q.cy) > r * .18) { cx = Math.round(cx / step) * step; cy = Math.round(cy / step) * step; if (cx !== q.cx || cy !== q.cy || moved || q.dirty) {
-          q.cx = cx; q.cy = cy; q.r = r; q.sun.copy(sunDir); setup(i, texel); out.push(i); } }
+        q.nx = _c.dot(_x); q.ny = _c.dot(_y); q.nr = r; const drift = Math.max(Math.abs(q.nx - q.cx), Math.abs(q.ny - q.cy)) > r * .18 || r !== q.r; // the view has left the guard band
+        if (!q.valid || (drift && !moved)) place(i, sunDir, out); else if (moved || q.dirty) stale.push(i);
       }
+      if (stale.length) { stale.sort((a, b) => state[a].age - state[b].age || a - b); const n = gfx.ctx.deterministic ? 4 : S.budget; for (let k = 0; k < stale.length; k++) if (k < n) place(stale[k], sunDir, out); else S.pending = true; }
+      if (!out.length && still > 2 && still <= 2 + S.refine * count) { const i = (still - 3) % count, k = 1 + Math.floor((still - 3) / count); place(i, sunDir, out, halton(k, 2) - .5, halton(k, 3) - .5); }
       return out;
     },
     /** draw cascade i: `draw(camera, planes, texel)` issues the casters */
     render(i, draw) {
       renderer.setRenderTarget(rts[i]); renderer.clear(false, true, false); draw(cams[i], state[i].planes, G.uShadowTexel.value.getComponent(i));
-      if (aux32) { compare(false); auxMat.uniforms.uLayer.value = i; auxMat.uniformsNeedUpdate = true; gfx.draw(auxMat, auxRts[i]); compare(true); }
+      compare(false); auxMat.uniforms.uLayer.value = i; auxMat.uniformsNeedUpdate = true; gfx.draw(auxMat, auxRts[i]); compare(true);
       state[i].dirty = false; state[i].valid = true; G.uShadowBox.value[i].z = 1;
     },
     dispose: free,
   };
-  function quant(r, old) { const s = 9 * Math.pow(2, Math.ceil(Math.log2(r / 9) * 2 - .1) / 2); return old && Math.abs(Math.log2(r / old)) < .36 ? old : s; } // sqrt(2) steps with hysteresis
+  const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+  function place(i, sunDir, out, jx = 0, jy = 0) { // snap to whole texels so edges do not crawl when the box moves
+    const q = state[i], r = q.nr, texel = 2 * r / size, step = texel * Math.max(1, Math.round(size / 16)); q.cx = Math.round(q.nx / step) * step; q.cy = Math.round(q.ny / step) * step; q.r = r; q.jx = jx * texel; q.jy = jy * texel; q.sun.copy(sunDir); q.age = ++clock; setup(i, texel); out.push(i);
+  }
+  function quant(r, old) { const s = 9 * Math.pow(2, Math.ceil(Math.log2(r / 9) * 4 - .1) / 4); return old && r <= old * 1.02 && r > old * .7 ? old : s; } // quarter octaves with hysteresis
   function setup(i, texel) {
     const q = state[i], c = cams[i], b = S.bounds, zc = b.center.dot(_z), near = zc + b.radius, far = zc - b.radius, range = near - far;
     c.left = -q.r; c.right = q.r; c.top = q.r; c.bottom = -q.r; c.near = 0; c.far = range; c._reversedDepth = gfx.reversed; c.updateProjectionMatrix();
-    _v.set(0, 0, 0).addScaledVector(_x, q.cx).addScaledVector(_y, q.cy).addScaledVector(_z, near);
+    _v.set(0, 0, 0).addScaledVector(_x, q.cx + q.jx).addScaledVector(_y, q.cy + q.jy).addScaledVector(_z, near);
     c.matrixWorld.makeBasis(_x, _y, _z).setPosition(_v); c.matrixWorldInverse.copy(c.matrixWorld).invert();
     _m.copy(c.projectionMatrix).multiply(c.matrixWorldInverse); const M = G.uShadowMat.value[i];
     // ndc -> uv, and ndc.z -> stored depth

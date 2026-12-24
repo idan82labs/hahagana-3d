@@ -2,7 +2,7 @@
 from l00_goods import *
 from l00_lobby import behind, cover_rects, spread, touches
 
-Z = 4.665                                                    # shop ceilings, just below the panel that closes the sign band on the room side
+Z = round(FAC["sign_band"][0] - .045, 3)                     # shop ceilings, just below the panel that closes the sign band on the room side
 STYLE = (("coffee mate", "mate"), ("mate", "mate"), ("sandwich", "sandwich"), ("gallery", "gallery"), ("art", "gallery"), ("barley", "bar"), ("bree", "bar"), ("biscuit", "bakery"), ("bakery", "bakery"), ("coffee", "coffee"), ("cafe", "coffee"))
 COUNTER, BACKBAR = ("cafe_counter", "roof_bar"), ("cafe_backbar",)
 
@@ -12,13 +12,17 @@ def style_of(r):
     return next((s for k, s in STYLE if k in t), "store")
 
 
+def foot(i):
+    z = i.get("wd") or A.CAT.get(i["id"], {}).get("size", (.6, .6)); a = math.radians(i.get("rot", 0)); return box_at(np.array(i["p"], float), np.array([math.cos(a), math.sin(a)]), -z[0] / 2, z[0] / 2, -z[1] / 2, z[1] / 2)
+
+
 class Shop:
     def __init__(s, C, r, items):
         s.C, s.r, s.items, g = C, r, list(items), C.g; s.area = g.free([r]); s.rnd = random.Random(sum(map(ord, r.id)))
         fr = sorted(((touches(r.poly, [f]), k, f) for k, f in enumerate(C.curtain)), reverse=True, key=lambda q: q[0]); s.fronts = [f for w, _, f in fr if w > .5]; s.front = s.fronts[0] if s.fronts else None
-        F = g.faces_of(r); s.cols, s.walls = [f for f in F if f.column], [f for f in F if not f.column]; s.u = s.front.n if s.front else np.array([0, 1.0]); s.v = s.front.t if s.front else np.array([1.0, 0]); s.o = s.front.a if s.front else np.array(r.poly.centroid.coords[0])
+        F = g.faces_of(r); s.cols, s.walls = [f for f in F if f.column and not f.column["facade"]], [f for f in F if not f.column]; s.u = s.front.n if s.front else np.array([0, 1.0]); s.v = s.front.t if s.front else np.array([1.0, 0]); s.o = s.front.a if s.front else np.array(r.poly.centroid.coords[0])
         s.back = [f for f in s.walls if f.n @ s.u < -.7]; s.side = [f for f in s.walls if f.n @ s.u >= -.7]; q = np.array([c for p in polys(s.area) for c in p.exterior.coords]) - s.o; s.x0, s.x1, s.dep = (q @ s.v).min(), (q @ s.v).max(), (q @ s.u).max()
-        s.ang = math.degrees(math.atan2(s.u[1], s.u[0])); s.counter = next((i for i in s.items if i["id"] in COUNTER), None); s.fe = None; s.auto = not s.items
+        s.nobar = False; s.ang = math.degrees(math.atan2(s.u[1], s.u[0])); s.counter = next((i for i in s.items if i["id"] in COUNTER), None); s.fe = None; s.auto = not s.items
         s.doors = [s.at(f.x_of(d["p"]) + (f.a - s.o) @ s.v if f is s.front else 0, 0) if f is s.front else f.P(f.x_of(d["p"])) for d in g.facade_doors for f in s.fronts if d.get("facade") == f.facade["id"] and 0 < f.x_of(d["p"]) < f.L]
         if s.counter: s.fe = behind(C, s.counter["p"], s.counter.get("rot", 0), r, 6.0)
         if not s.fe and s.back: s.fe = s.pick()
@@ -69,27 +73,53 @@ class Shop:
         """sprinklers, detector, camera, diffusers"""
         for i, p in enumerate(spread(s.area, 3.6, .8)[:14]): s.C.add(("sprinkler", "diffuser_ac", "sprinkler", "smoke_detector", "cctv_dome")[i % 5], (p[0] + .31, p[1] + .23), s.ang, Z, part="ceiling", ref=s.r.id) if s.area.buffer(-.4).covers(Point(p[0] + .31, p[1] + .23)) else None
 
+    def clear(s, f, d):
+        """no furniture of the layout within d of a wall face"""
+        g = box_at(np.array(f.P(0)), f.t, 0, f.L, 0, d); return not any(g.intersects(foot(i)) for i in s.items if not i["id"].startswith(("lamp", "menu", "gallery_painting", "sign", "wall_art")))
+
     def put(s, id, p, rot, m=.05, **k):
         """furniture of the fallback layout, only where there is room"""
         z = A.CAT.get(id, {}).get("size", (1, 1, 1)); g = box_at(np.array(p, float), np.array([math.cos(math.radians(rot)), math.sin(math.radians(rot))]), -z[0] / 2, z[0] / 2, -z[1] / 2, z[1] / 2)
         if s.area.buffer(-m).covers(g) and all(g.distance(q) > .04 for q in s.taken) and all(Point(d).distance(g) > 1.25 for d in s.doors): s.taken.append(g); s.C.add(id, p, rot, ref=s.r.id, **k); return True
         return False
 
-    def furnish(s, table="cafe_table_sq", chair="cafe_chair", rows=(1.5, 3.7), px=2.45, counter=True):
-        """fallback when the layout has nothing for the shop: counter in front of the back wall, tables along the glass"""
+    def group(s, kind, p, rot, m=.45):
+        """a table with its seats as one block, only where all of it fits"""
+        table, seats = GROUPS[kind]; a = math.radians(rot); u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]); p = np.array(p, float); L = [(table, 0, 0, 0)] + [(q, x, y, r) for q, x, y, r in seats]; F = []
+        for id, x, y, r in L:
+            z = A.CAT[id]["size"]; b = math.radians(rot + r); F.append(box_at(p + u * x + v * y, np.array([math.cos(b), math.sin(b)]), -z[0] / 2, z[0] / 2, -z[1] / 2, z[1] / 2))
+        g = unary_union(F).convex_hull; ok = s.area.buffer(-m if m > .1 else -.03).covers(Point(p)) and s.area.buffer(-.05).covers(g) and all(g.distance(q) > .55 for q in s.taken) and all(Point(d).distance(g) > 1.25 for d in s.doors)
+        if not ok: return False
+        s.taken.append(g)
+        for id, x, y, r in L: seat = id not in (table,) and not id.startswith(("rug", "sofa", "side", "floor", "plant")); s.C.add(id, p + u * x + v * y, rot + r + (s.rnd.uniform(-9, 9) if seat else 0), ref=s.r.id)
+        return True
+
+    def furnish(s, rows=(("cafe", 1.5), ("cafe", 3.7)), px=2.45, counter=True, stools=0, plants=2):
+        """fallback when the layout has nothing for the shop: counter in front of the back wall, rows of tables along the glass"""
         s.taken = []; C = s.C; C.g.notes.append(f"{s.r.id}: no furniture in the layout, furnished by rule")
         if s.fe and counter:
-            f, x, _ = s.fe; w = 4.5; rot = f.rot + 180; x = min(max(x, 2.35), f.L - 2.35) if f.L > 4.7 else f.L / 2
-            if f.L > 4.6: s.put("cafe_backbar", f.P(x, -.30), rot, 0); s.put("cafe_counter", f.P(x, -1.75), rot, 0); s.fe = (f, x, 1.75)
-            else: s.put("cafe_counter", f.P(x, -1.75), rot, 0) or s.put("display_fridge", f.P(x, -1.75), rot, 0)
-        for d in rows:
-            x = math.ceil((s.x0 + .9) / px) * px + (.6 if d > 2.5 else 0)
-            while x < s.x1 - .8:
-                p = s.at(x, d); x += px; z = A.CAT[table]["size"]
-                if s.put(table, p, s.ang - 90, .5):
-                    for k in ((1, -1) if z[0] < 1 else (1, -1)):
-                        for q in ((0,) if z[0] < 1 else (-.35, .35)):
-                            c = np.array(p) + (s.v * k * (z[0] / 2 + .22) if z[0] < 1 else s.u * k * (z[1] / 2 + .22) + s.v * q); face = np.array(p) + (0 if z[0] < 1 else s.v * q) - c; C.add(chair, c, math.degrees(math.atan2(face[1], face[0])) - 90 + s.rnd.uniform(-12, 12), ref=s.r.id)
+            f, x, _ = s.fe; rot = f.rot + 180; x = min(max(x, 2.35), f.L - 2.35) if f.L > 4.7 else f.L / 2
+            if f.L > 4.6 and s.put("cafe_counter", f.P(x, -1.75), rot, 0): s.nobar or s.put("cafe_backbar", f.P(x, -.30), rot, 0); s.fe = (f, x, 1.75)
+            else: s.put("display_fridge", f.P(x, -1.75), rot, 0)
+            for i in range(stools): s.put("bar_stool", f.P(x + (i - (stools - 1) / 2) * .68, -2.50), f.rot, .3)
+        for k in range(plants):                                                                                               # at the ends of the glass front
+            q = [s.at(a, .62) for a in ((s.x0 + .62, s.x1 - .62) if s.rnd.random() < .5 else (s.x1 - .62, s.x0 + .62))][k % 2]; s.put(("plant_ficus", "plant_monstera", "plant_palm")[(k + len(s.r.id) + int(s.x1)) % 3], q, s.rnd.uniform(0, 360), .05)
+        for kind, d in rows:
+            w = PITCH.get(kind, px); x = math.ceil((s.x0 + .9) / w) * w + (.6 if d > 2.5 else 0)
+            while x < s.x1 - .8: s.group(kind, s.at(x, d), s.ang - 90 + TURN.get(kind, 0)); x += w
+
+
+# seat = (asset, x, y, rot) around the table, which stands at 0,0 with its long side along x
+GROUPS = dict(
+    cafe=("cafe_table_sq", [("cafe_chair", .60, 0, 90), ("cafe_chair", -.60, 0, -90)]),
+    bistro=("cafe_table_sq", [("chair_visitor", .63, .04, 90), ("chair_visitor", -.63, -.03, -90)]),
+    round=("table_round_120", [("chair_visitor", .80, 0, 90), ("chair_visitor", -.80, 0, -90), ("chair_visitor", 0, .80, 180), ("chair_visitor", 0, -.80, 0)]),
+    wood=("cafe_table_wood", [("cafe_chair", -.36, .58, 180), ("cafe_chair", .36, .58, 180), ("cafe_chair", -.36, -.58, 0), ("cafe_chair", .36, -.58, 0)]),
+    rope=("cafe_table_wood", [("roof_rope_chair", -.42, .70, 180), ("roof_rope_chair", .42, .70, 180), ("roof_rope_chair", -.42, -.70, 0), ("roof_rope_chair", .42, -.70, 0)]),
+    high=("table_high", [("bar_stool", x, y, r) for x in (-.78, 0, .78) for y, r in ((.62, 180), (-.62, 0))]),
+    lounge=("coffee_table_organic", [("rug_round", 0, 0, 0), ("sofa_2", 0, -1.05, 0), ("armchair_lounge", -.62, 1.0, 172), ("armchair_lounge", .62, 1.0, 188)]))
+PITCH = dict(cafe=2.45, bistro=2.45, round=3.1, wood=2.45, rope=2.9, high=3.6, lounge=4.4)
+TURN = {}
 
 
 # ---------------------------------------------------------------------------- ceilings
@@ -247,7 +277,7 @@ def gallery(s):
 
 def bar(s):
     """restaurant bar: smoked oak, ink walls, back-lit bottles, curtains, walnut floor"""
-    C, r = s.C, s.rnd; C.lay(s.r, "wood_walnut_floor", s.ang - 90); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0)
+    C, r = s.C, s.rnd; s.C.skip += [i for i in s.items if i["id"] in BACKBAR]; C.lay(s.r, "wood_walnut_floor", s.ang - 90); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0)
     for f in s.walls:
         W = s.W(f)
         if f is f0:
@@ -262,7 +292,7 @@ def bar(s):
         for p in polys(ln):
             X = [f.x_of(c) for c in p.exterior.coords]; lo, hi = min(X), max(X)
             for a, b in ((lo + .12, lo + 1.15), (hi - 1.15, hi - .12)): m = f.P((a + b) / 2, -.2); all(math.dist(m, q) > 1.6 for q in s.doors) and [curtain(on(q, f), a, b, z0, z1, -.22, "bld_curtain_rust", seed=int(a * 9)) for q, z0, z1 in ((C.walls, .02, CUT), (C.ceil, CUT, Z))]
-    if s.auto: s.furnish("cafe_table_wood", rows=(1.6, 4.4), px=2.72)
+    if s.auto: s.nobar = True; s.furnish((("rope", 1.7), ("lounge", 5.0), ("wood", 8.2)), stools=5)
     if f0: over_counter(s, "lamp_pendant_dome", 5, z=Z - .2)
     P = [s.at(x, d) for x in np.arange(s.x0 + 1.4, s.x1, 2.4) for d in (1.6, 4.4, 7.2, 10.0)]; s.hang("lamp_cafe", P, 0, Z - .20, .7)
     for x in np.arange(s.x0 + 1.36, s.x1, 2.72):
@@ -300,19 +330,20 @@ def bottle_wall(s, W, a, b, r):
 def bakery(s):
     """biscuit bakery: clay tiles, blush plaster with arched niches, bread racks"""
     C, r = s.C, s.rnd; C.lay(s.r, "terrazzo", s.ang + 45, color=(1.0, .95, .90, 1)); down(C.ceil, "bld_paint_cream", s.area, Z); C.cover(s.area, Z); s.edge("bld_paint_cream"); f0, x0, d0 = s.fe or (None, 0, 0)
+    deep = [f for f in s.walls if f is not f0 and f.L > 4.2 and not f.openings and s.clear(f, .45)]; e0, e1 = (.55 if f0 is not None and any(min(math.dist(c, q) for q in (f.a, f.b)) < .1 for f in deep) else .2 for c in ((f0.a, f0.b) if f0 is not None else (0, 0)))
     for f in s.walls:
         W = s.W(f)
         if f is f0:
             split_wall(W, "bld_zellige_clay", "bld_paint_blush", 2.65); boards(s, W, x0, ("menu_board_wide",), 1.25)
-            for p, q in intervals(.2, f.L - .2, [(x0 - 2.4, x0 + 2.4)] + [(h[0], h[1]) for h in W.holes(.15)]):
+            for p, q in intervals(e0, f.L - e1, [(x0 - 2.4, x0 + 2.4)] + [(h[0], h[1]) for h in W.holes(.15)]):
                 if q - p > 1.1: bread_rack(s, W, p + .05, min(q - .05, p + 2.4), r)
-        elif f.L > 4.2 and not f.openings: arches(s, W, r)
+        elif f in deep: arches(s, W, r)
         elif f in s.back: split_wall(W, "bld_zellige_clay", "bld_paint_blush", 2.65)
         else: W.sheet("bld_paint_blush"); W.skirt("wood_oak", .10, .014)
     for f in s.cols: split_wall(s.W(f), "bld_zellige_clay", "bld_paint_blush", 2.65)
     isl = spread(s.area, 4.4, 2.3)[:4]
     for p in isl: ring_light(s, p, 1.35)
-    if s.auto: s.furnish(rows=(1.6, 3.9), px=2.4)
+    if s.auto: s.furnish((("bistro", 1.6), ("round", 4.3)))
     cafe_lamps(s, "lamp_pendant_dome", 2.72, (1.6,), .5); s.spots(2.72, 2.2, r=.07, rim="metal_white", avoid=unary_union([Point(p).buffer(1.6) for p in isl]) if isl else None); s.service()
 
 
@@ -328,7 +359,7 @@ def bread_rack(s, W, a, b, r):
     """slanting oak shelves full of bread"""
     l = W.lo; d = .42; n = max(1, round((b - a) / 1.2)); z1 = 2.35
     for i in range(n + 1): x = a + (b - a - .03) * i / n; block(l, "wood_oak", x, x + .03, -d, 0, 0, z1, .003, "z", (i, 0), skip="bd")
-    block(l, "wood_oak", a, b, -d, 0, z1, z1 + .03, .003, "x", skip="b"); rect(l, "wood_oak", a + .01, b - .01, .05, z1, -.012, turn=True); block(l, "wood_oak", a, b, -d + .02, 0, .06, .42, .003, "x", skip="b")
+    block(l, "wood_oak", a, b, -d, 0, z1, z1 + .03, .003, "x", skip="b"); rect(l, "wood_oak", a + .01, b - .01, .05, z1, -.012, turn=True); block(l, "wood_oak", a + .004, b - .004, -d + .02, 0, .06, .42, .003, "x", skip="blr")
     for k, z in enumerate((.62, 1.05, 1.48, 1.91)):
         for i in range(n):
             x0, x1 = a + (b - a - .03) * i / n + .03, a + (b - a - .03) * (i + 1) / n; q = [(x0, -.02, z + .10), (x1, -.02, z + .10), (x1, -d + .02, z), (x0, -d + .02, z)]
@@ -352,7 +383,7 @@ def arches(s, W, r):
         k = len(p)
         for i in range(k):
             (xa, za), (xb, zb) = p[i], p[(i + 1) % k]; g = math.hypot(xb - xa, zb - za)
-            W.lo.quad("bld_zellige_clay" if i else "wood_oak", (xb, -d, zb), (xa, -d, za), (xa, 0, za), (xb, 0, zb), [(0, 0), (g, 0), (g, d), (0, d)])
+            W.lo.quad("bld_zellige_clay" if i else "wood_oak", (xa, -d, za), (xb, -d, zb), (xb, 0, zb), (xa, 0, za), [(0, 0), (g, 0), (g, d), (0, d)])
         c = (p[0][0] + p[1][0]) / 2; Q = Polygon(p).buffer(-.001); flat(W.lo, "bld_zellige_clay", Q, -.004)
         for z in (1.36, 1.80): shelf(W.lo, c - w / 2 + .004, c + w / 2 - .004, z, d - .07, .025, bracket=None, led="bld_led_shop", C=s.C); goods(W.lo, c - w / 2, c + w / 2, z, d - .07, r, ("jar", "bowl", "box", "jar"), .85)
         for q in (-.30, 0, .30): loaf(W.lo, c + q, -.17, z0, r, .14, .09, .08, r.uniform(-.5, .5))
@@ -378,8 +409,8 @@ def mate(s):
         for i in range(nx):
             for j in range(ny):
                 g = sbox(x0_ + w * i + .22, y0 + h * j + .22, x0_ + w * (i + 1) - .22, y0 + h * (j + 1) - .22); C.board(g, Z - .24, "ceiling_woodwool", org=(x0_ + w * i + .22, y0 + h * j + .22), lip=.05)
-                a, b, c, d = g.bounds; C.glow("bld_led_shop", sbox(a + .2, (b + d) / 2 - .02, c - .2, (b + d) / 2 + .02) if w >= h else sbox((a + c) / 2 - .02, b + .2, (a + c) / 2 + .02, d - .2), Z - .243)
-    if s.auto: s.furnish(rows=(1.5, 3.7, 5.9), px=2.4)
+                a, b, c, d = g.bounds; C.glow("bld_led_shop", sbox(a + .2, (b + d) / 2 - .035, c - .2, (b + d) / 2 + .035) if w >= h else sbox((a + c) / 2 - .035, b + .2, (a + c) / 2 + .035, d - .2), Z - .243)
+    if s.auto: s.furnish((("cafe", 1.5), ("wood", 3.9), ("lounge", 7.0), ("cafe", 9.8)))
     cafe_lamps(s, "lamp_cafe", 2.72, (1.55,), .5); s.spots(2.72, 2.6, r=.065, avoid=unary_union([sbox(*q) for q in R]) if R else None)
     if s.counter or s.auto and f0: over_counter(s, "lamp_pendant_dome", 4)
     s.service()
@@ -404,4 +435,4 @@ def shops(C):
         r.style = style_of(r); s = Shop(C, r, IT.get(r.id, []))
         if s.front is None: C.say(f"{r.id}: shop without glass front")
         DO[r.style](s)
-        if s.auto and r.style in ("coffee", "sandwich"): s.furnish(rows=(1.5, 3.6), px=2.45)
+        if s.auto and r.style in ("coffee", "sandwich"): s.furnish((("cafe", 1.5), ("wood", 3.9)) if r.style == "coffee" else (("high", 1.55), ("cafe", 4.1)), stools=3 if r.style == "coffee" else 0)

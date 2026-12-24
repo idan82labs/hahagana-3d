@@ -9,7 +9,7 @@ tint = lambda r, k=None: (*(TINT[r.randrange(len(TINT)) if k is None else k]), 1
 def bottle(l, x, y, z, r, h=None, mat=None, seg=8, label=True):
     h = h or r.uniform(.26, .33); R = r.uniform(.034, .042); mat = mat or r.choice(("bld_glass_amber", "bld_glass_green", "bld_glass_amber", "bld_glass_clear")); n = R * .36
     lathe(l, mat, (x, y, z), [(R * .9, 0), (R, .008), (R, h * .60), (n, h * .76), (n, h * .93), (n * 1.25, h * .935), (n * 1.25, h), (0, h)], seg)
-    if label: q = R + .0008; lathe(l, "bld_label", (x, y, z), [(q, h * .16), (q, h * .46)], seg, tint(r, r.choice((0, 3, 6, 7, 5))))
+    if label: q = R + .0018; lathe(l, "bld_label", (x, y, z), [(q, h * .16), (q, h * .46)], seg, tint(r, r.choice((0, 3, 6, 7, 5))))
     return 2 * R + r.uniform(.006, .02)
 
 
@@ -86,8 +86,8 @@ def rack(C, l, x0, x1, z0, z1, rows, d=.32, mat="wood_oak", back=None, what=("bo
 
 def picture(C, W, x, z, w, h, r, y=0.0, mat="metal_black", t=.022):
     """framed print: passe-partout and a few colour fields"""
-    l = W.lo if z + h < CUT + .4 else W.hi; block(l, mat, x - w / 2, x + w / 2, y - t, y - .001, z, z + h, .002, skip="b"); f = y - t - .0008; b = .022; rect(l, "bld_label", x - w / 2 + b, x + w / 2 - b, z + b, z + h - b, f, color=(.93, .92, .89, 1)); m = b + min(w, h) * .13
-    X0, X1, Z0, Z1 = x - w / 2 + m, x + w / 2 - m, z + m, z + h - m; q = f - .0006
+    l = W.lo if z + h < CUT + .4 else W.hi; block(l, mat, x - w / 2, x + w / 2, y - t, y - .001, z, z + h, .002, skip="b"); f = y - t - .002; b = .022; rect(l, "bld_label", x - w / 2 + b, x + w / 2 - b, z + b, z + h - b, f, color=(.93, .92, .89, 1)); m = b + min(w, h) * .13
+    X0, X1, Z0, Z1 = x - w / 2 + m, x + w / 2 - m, z + m, z + h - m; q = f - .0016
     for i in range(r.randint(2, 4)):
         a, c = sorted((r.uniform(X0, X1), r.uniform(X0, X1))); e, g = sorted((r.uniform(Z0, Z1), r.uniform(Z0, Z1)))
-        if c - a > .04 and g - e > .04: rect(l, "bld_label", a, c, e, g, q - i * .0004, color=tint(r))
+        if c - a > .04 and g - e > .04: rect(l, "bld_label", a, c, e, g, q - i * .0012, color=tint(r))

@@ -9,13 +9,14 @@ def S(L, a, b=None, c=None): return (a, b or max(6, a // 2), c or max(4, a // 4)
 
 
 # ------------------------------------------------------------------ crockery
-def cup(L, r=.041, h=.058, mat="ceramic_white", handle=True, saucer=False, fill=None, ang=0, fine=True, hollow=True):
-    """cappuccino cup (r = rim radius), handle towards +x"""
+def cup(L, r=.041, h=.058, mat="ceramic_white", handle=True, saucer=False, fill=None, ang=0, fine=True, hollow=True, foot=False):
+    """cappuccino cup (r = rim radius), handle towards +x; foot = closed underside for cups that stand upside down"""
     n = S(L, 20) if fine else S(L, 13, 8, 5); o = []; z = .009 if saucer else 0
     if L == 0 and not fine: p = [(r * .60, 0), (r * .63, .006), (r * .93, h * .55), (r, h), (r - .003, h), (r * .84, h * .5), (0, h * .4)][:None if hollow else 5]
     elif L == 0: p = fillet([(0, .003), (r * .50, .003), (r * .54, 0), (r * .60, 0), (r * .62, .006), (r * .93, h * .55), (r, h), (r - .0028, h), (r * .87, h * .52), (r * .52, .010), (0, .008)], [0, 0, .001, .001, .004, .02, .001, .001, .02, .008, 0], (2 if True else 1))
     elif L == 1: p = [(r * .6, 0), (r * .93, h * .55), (r, h), (r - .004, h), (0, h * .55)]
     else: p = [(r * .62, 0), (r, h), (0, h)]
+    if foot: p = [(0, .001)] + list(p)
     o.append(lathe(p, n, mat, sa=60))
     if fill and L < 2: o.append(lathe([(r * .955, h - .0085), (r * .55, h - .0075), (0, h - .0075)], n, G).tint(fill))
     if handle and L < 2: t = spline([(r * .90, 0, h * .84), (r * 1.38, 0, h * .86), (r * 1.56, 0, h * .56), (r * 1.20, 0, h * .30), (r * .80, 0, h * .30)], (9 if fine else 6, 4)[L]); o.append(tube(t, .0036, mat, (6 if fine else 4, 3)[L], caps=False))
@@ -59,14 +60,14 @@ def bowl_stack(L, k=3, r=.075, mat="ceramic_matte", col=None):
     n = S(L, 24); o = []
     n = S(L, 20)
     for i in range(k if L < 2 else 1):
-        z = i * .020; p = lathe(([(r * .45, z), (r * .82, z + .026), (r, z + .062), (r - .0035, z + .062)] + ([(r * .78, z + .028), (r * .3, z + .010), (0, z + .010)] if i == k - 1 else [])) if L == 0 else [(r * .45, z), (r, z + .062), (0, z + .02)], n, mat, sa=60); o.append(p.tint(col) if col else p)
+        z = i * .020; p = lathe(([(r * .45, z), (r * .82, z + .026), (r, z + .062), (r - .0035, z + .062)] + ([(r * .78, z + .028), (r * .3, z + .010), (0, z + .010)] if i == k - 1 else [(r * .86, z + .036)])) if L == 0 else [(r * .45, z), (r, z + .062), (0, z + .02)], n, mat, sa=60); o.append(p.tint(col) if col else p)
     return o
 
 
 def jar(L, r=.055, h=.16, mat="ceramic_white", lid="wood_oak", label=False, tint=None):       # label = True or the name of a printed label
     """storage jar with a turned lid"""
-    n = S(L, 16, 10, 6); p = lathe([(r * .94, .0), (r, .005), (r, h * .86), (r * .88, h * .94), (r * .86, h)] if L == 0 else [(r, 0), (r, h * .88), (r * .86, h * .94), (0, h)], n, mat, sa=45); o = [p.tint(tint) if tint else p]
-    if lid: o.append(lathe([(r * .93, h), (r * .95, h + .017), (r * .92, h + .020), (r * .20, h + .021), (r * .22, h + .036), (0, h + .045)] if L == 0 else [(r * .94, h), (r * .94, h + .02), (r * .2, h + .021), (r * .2, h + .043), (0, h + .043)] if L == 1 else [(r * .9, h), (r * .9, h + .03), (0, h + .03)], n if L < 2 else 6, lid, sa=45))
+    n = S(L, 16, 10, 6); p = lathe([(r * .94, .0), (r, .005), (r, h * .86), (r * .87, h * .97)] if L == 0 else [(r, 0), (r, h * .88), (r * .87, h * .97)] if L == 1 else [(r, 0), (r, h * .88), (r * .86, h * .94), (0, h)], n, mat, sa=45); o = [p.tint(tint) if tint else p]
+    if lid: o.append(lathe([(r * .85, h * .965), (r * .93, h * .965), (r * .95, h + .017), (r * .92, h + .020), (r * .20, h + .021), (r * .22, h + .036), (0, h + .045)] if L == 0 else [(r * .85, h * .965), (r * .94, h * .965), (r * .94, h + .02), (r * .2, h + .021), (r * .2, h + .043), (0, h + .043)] if L == 1 else [(r * .9, h), (r * .9, h + .03), (0, h + .03)], n if L < 2 else 6, lid, sa=45))
     if label and L < 2:                                                       # printed label, wraps 100 degrees around the front
         u0, v0, u1, v1 = reg(label if isinstance(label, str) else "label", 3); m = (9, 5)[L]; a = np.radians(np.linspace(140, 40, m)); hh = r * 1.7 * .5; z0 = h * .22; rl = r + .0006 if L == 0 else r * 1.05; P = np.stack([np.stack([rl * np.cos(a), rl * np.sin(a), np.full(m, z)], 1) for z in (z0, z0 + hh)], 1); q = grid(P[::-1] if False else P, PR, U=np.linspace(u1, u0, m), V=[v0, v1], sa=70); nn, _ = tri_normals(q.P, q.T); q = q.flip() if nn[:, 1].mean() < 0 else q; o.append(q)
     return o
@@ -136,12 +137,15 @@ def cake(L, r=.115, h=.085, layers=("#5a321c", "#f1e4c8"), top="#f6efe0", cut=60
     """layer cake with a missing slice on a footed plate"""
     o = []; z = .0
     if stand: o.append(lathe([(.055, 0), (.058, .004), (.020, .018), (.014, .045), (.018, .064), (.138, .072), (.142, .080), (.136, .079), (0, .079)] if L == 0 else [(.055, 0), (.014, .03), (.014, .06), (.142, .07), (.142, .08), (0, .08)] if L == 1 else [(.05, 0), (.03, .07), (.142, .07), (.142, .08)], S(L, 28, 14, 7), "ceramic_white", sa=45)); z = .079
-    n = S(L, 24, 12, 6); a0, a1 = 90 + cut / 2, 90 + 360 - cut / 2; b = lathe([(r, 0), (r + .001, h * .5), (r, h - .008), (r - .006, h - .001), (0, h)] if L < 2 else [(r, 0), (r, h), (0, h)], n, MT, a0=a0, a1=a1, sa=50).tint(top); o.append(b.move(0, 0, z)); m = 5 if L < 2 else 1
+    n = S(L, 24, 12, 6); a0, a1 = 90 + cut / 2, 90 + 360 - cut / 2; skin = []; b = lathe([(r, 0), (r + .001, h * .5), (r, h - .008), (r - .006, h - .001), (0, h)] if L < 2 else [(r, 0), (r, h), (0, h)], n, MT, a0=a0, a1=a1, sa=50).tint(top); o.append(b.move(0, 0, z)); m = 5 if L < 2 else 1
     for ang in (a0, a1):
-        c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang)); nx = np.array([s, -c, 0]) * (1 if ang == a0 else -1); R2 = np.array([(0, 0), (r, 0), (r + .001, h * .5), (r, h - .008), (r - .006, h - .001), (0, h)]); F = np.array([[0, i, i + 1] for i in range(1, 5)]); P = np.stack([c * R2[:, 0], s * R2[:, 0], z + R2[:, 1]], 1)
+        if tri_normals(P, F)[0].mean(0) @ nx < 0: F = F[:, ::-1]
+        if L < 2: skin.append(Piece(P, F, R2[F], MT).tint(top))                  # icing seen from the side
         for i in range(m): z0, z1 = z + (h - .004) * i / m, z + (h - .004) * (i + 1) / m; q = quad((0, 0, z0), (c * (r - .003), s * (r - .003), z0), (c * (r - .003), s * (r - .003), z1), (0, 0, z1), MT).tint(layers[i % 2]); q = q.flip() if (ang == a0) == (True) else q; o.append(q)
     for q in o[-2 * m:]:                                                      # cut faces look into the gap
-        nn, _ = tri_normals(q.P, q.T); d = np.array([0, 1, 0]); (q.flip() if nn[0] @ (d - q.P.mean(0) * 0) < 0 else None)
+        nn, _ = tri_normals(q.P, q.T); d = np.array([0, 1, 0]); (q.flip() if nn[0] @ (d - q.P.mean(0) * 0) < 0 else None); q.P += tri_normals(q.P, q.T)[0][0] * .0005
+    o += skin
     if L < 2:
         for i in range(9 if L == 0 else 5):
             a = math.radians(a0 + 18 + (360 - cut - 36) * i / (8 if L == 0 else 4)); x, y = (r - .020) * math.cos(a), (r - .020) * math.sin(a); o.append(lathe([(.010, 0), (.0085, .005), (.004, .010), (0, .013)], S(L, 7, 4), MT, sa=70).tint(top).move(x, y, z + h - .001)); o.append(lathe([(.0060, .002), (.0062, .007), (0, .011)], 6, G, sa=80).tint(deco).move(x, y, z + h + .009)) if L == 0 else None
@@ -174,13 +178,13 @@ def baguette(L, key="sw", l=.21):
 def tray(L, w, d, mat="steel_brushed", h=.012):
     """shallow tray with a turned-up rim"""
     if L == 2: return [cbox((0, 0, 0), (w, d, h * .6), mat, 0, faces="xXyYZ")]
-    r = fillet([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)], .012, (3, 1)[L], True); lv = [(.004, 0), (.0, h)]; return flat([prism(r, lv, mat, sa=40), prism(inset(r, .0012), [(.0035, .0012), (0, h)], mat, sa=40).flip(), prism(inset(r, .0047), [(0, .0012)], None, top=mat)])
+    r = fillet([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)], .012, (3, 1)[L], True); lv = [(.004, 0), (.0, h)]; return flat([prism(r, lv, mat, sa=40), prism(r, [(.0047, .0012), (0, h)], mat, sa=40).flip(), prism(inset(r, .0047), [(0, .0012)], None, top=mat)])
 
 
 def tag(L, name="card", w=.075, h=.046):
     """price card on a small foot"""
     if L == 2: return []
-    u0, v0, u1, v1 = reg(name, 3); a = math.radians(14); q = quad((w / 2, 0, .004), (-w / 2, 0, .004), (-w / 2, -h * math.sin(a), .004 + h * math.cos(a)), (w / 2, -h * math.sin(a), .004 + h * math.cos(a)), PR, uv=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)]); b = quad((-w / 2, -.0012, .004), (w / 2, -.0012, .004), (w / 2, -h * math.sin(a) - .0012, .004 + h * math.cos(a)), (-w / 2, -h * math.sin(a) - .0012, .004 + h * math.cos(a)), MT).tint("#e9e5da"); return [q, b] + ([cbox((0, -.004, 0), (w * .5, .016, .006), "metal_black", .001)] if L == 0 else [])
+    u0, v0, u1, v1 = reg(name, 3); a = math.radians(14); q = quad((w / 2, 0, .004), (-w / 2, 0, .004), (-w / 2, -h * math.sin(a), .004 + h * math.cos(a)), (w / 2, -h * math.sin(a), .004 + h * math.cos(a)), PR, uv=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)]); b = quad((-w / 2, 0, .004), (w / 2, 0, .004), (w / 2, -h * math.sin(a), .004 + h * math.cos(a)), (-w / 2, -h * math.sin(a), .004 + h * math.cos(a)), MT).tint("#e9e5da"); return [q, b] + ([cbox((0, -.004, 0), (w * .5, .016, .006), "metal_black", .001)] if L == 0 else [])
 
 
 # ------------------------------------------------------------------ machines
@@ -194,7 +198,7 @@ def espresso(L, w=.72, lean=False):
     o += [cbox((0, .055, .335), (w - .04, .20, .085), St, be), cbox((0, -.03, h - .040), (w - .04, .34, .018), St, .002 if L == 0 else 0)]                                   # head, cup rail tray
     if L == 0:
         o.append(cbox((0, .1565, .352), (w - .10, .003, .050), "screen_off", .001)); o += [cbox((x, .1585, .371), (.026, .0012, .010), m, 0, faces="xXYzZ") for x, m in ((-.20, "led_status_white"), (-.15, "led_status_white"), (.15, "led_status_white"), (.20, "led_status_white"), (0, "led_status_blue"))]
-        rail = fillet([(-w / 2 + .03, -.185), (w / 2 - .03, -.185), (w / 2 - .03, .125), (-w / 2 + .03, .125)], .03, 4, True); o.append(tube(np.c_[rail, np.full(len(rail), h + .018)], .0045, "chrome", 6, closed=True)); o += [tube([(x, y, h - .022), (x, y, h + .018)], .004, "chrome", 6, caps=False) for x in (-w / 2 + .035, 0, w / 2 - .035) for y in (-.185, .125)]
+        rail = fillet([(-w / 2 + .03, -.185), (w / 2 - .03, -.185), (w / 2 - .03, .125), (-w / 2 + .03, .125)], .03, 4, True); o.append(tube(np.c_[rail, np.full(len(rail), h + .018)], .0045, "chrome", 6, closed=True)); o += [tube([(x, y, h - .022), (x, y, h + .018)], .004, "chrome", 6, caps=False) for x in (-w / 2 + .068, 0, w / 2 - .068) for y in (-.185, .125)]
     for x in (-.155, .155):                                                    # groups with portafilters
         n = (18, 10)[L]; o.append(lathe([(0, .262), (.034, .262), (.036, .266), (.036, .300), (.030, .306), (.030, .336)], n, "chrome", sa=40).move(x, .085)); o.append(lathe([(0, .232), (.012, .232), (.028, .240), (.0335, .246), (.0335, .264), (0, .264)], n, "chrome", sa=40).move(x, .085)); o.append(tube([(x, .115, .253), (x, .150, .250), (x, .162, .248), (x, .245, .236), (x, .252, .235)], [.006, .007, .0125, .0140, .009], "plastic_black", (10, 6)[L]))
         if L == 0: o += [tube([(x + s * .004, .085, .236), (x + s * .014, .085, .226), (x + s * .016, .085, .214)], .005, "chrome", 7) for s in (-1, 1)]
@@ -207,14 +211,14 @@ def espresso(L, w=.72, lean=False):
         for j in range(2):
             x = -.27 + i * (.108 if L == 0 else .18)
             if L == 0 and (i, j) in ((1, 1), (4, 0)): continue
-            o += group(cup(L, .036, .050, "ceramic_white", True, ang=g.uniform(0, 360), fine=False), lambda q: q.rx(180, (0, 0, .025)).move(x, -.125 + j * .115, h - .022))
+            o += group(cup(L, .036, .050, "ceramic_white", True, ang=g.uniform(0, 360), fine=False, foot=True), lambda q: q.rx(180, (0, 0, .025)).move(x, -.125 + j * .115, h - .022))
     return o
 
 
 def grinder(L):
     """on-demand grinder with a bean hopper, front +y"""
     o = [cbox((0, 0, .012), (.15, .20, .30), "metal_black", (.012, .006, 0)[L])] ; n = S(L, 20, 14, 6)
-    if L < 2: o += [cbox((0, .115, .012), (.13, .12, .020), "metal_black", .006), cbox((0, 0, 0), (.13, .17, .014), "rubber_black", 0), lathe([(.010, 0), (.018, .045), (.020, .06)], n, "metal_black", sa=50).move(0, .118, .190), cbox((0, .105, .250), (.05, .05, .045), "metal_black", .004), cbox((-.0, .1005, .272), (.07, .002, .035), "screen_ui_grey" if L == 0 else "screen_off", 0, faces="xXYzZ").move(0, .0, .0) if 0 else cbox((0, .1005, .230), (.0, .0, .0), "metal_black", 0) if 0 else cbox((0, .1003, .285), (.085, .0015, .020), "screen_off", 0, faces="xXYzZ")]
+    if L < 2: o += [cbox((0, .115, .012), (.13, .12, .020), "metal_black", .006), cbox((0, 0, 0), (.13, .17, .014), "rubber_black", 0), lathe([(0, 0), (.011, 0), (.020, .06)], n, "metal_black", sa=50).move(0, .118, .190), cbox((0, .105, .250), (.05, .05, .045), "metal_black", .004), cbox((-.0, .1005, .272), (.07, .002, .035), "screen_ui_grey" if L == 0 else "screen_off", 0, faces="xXYzZ").move(0, .0, .0) if 0 else cbox((0, .1005, .230), (.0, .0, .0), "metal_black", 0) if 0 else cbox((0, .1003, .285), (.085, .0015, .020), "screen_off", 0, faces="xXYzZ")]
     o.append(lathe([(.045, .312), (.050, .325), (.082, .385), (.084, .470), (.080, .474), (0, .474)] if L < 2 else [(.05, .31), (.084, .39), (.084, .47), (0, .47)], n, G, sa=40).tint("#2e1a10")); o.append(lathe([(.086, .468), (.087, .470), (.087, .482), (.083, .485), (0, .485)] if L == 0 else [(.087, .468), (.087, .485), (0, .485)], n, "plastic_black", sa=40)); return o
 
 

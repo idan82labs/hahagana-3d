@@ -79,7 +79,7 @@ const FILTER = /* glsl */`${COMMON} ${VIEWPOS} uniform sampler2D uCur; uniform i
 void main() {
   ivec2 ip = ivec2(gl_FragCoord.xy); float d = texelFetch(uSceneDepth, ip, 0).r; if (isSkyDepth(d)) { o = vec4(1.); return; }
   float z = linearDepth(d); vec3 P = viewPos(gl_FragCoord.xy, z), N = normalAt(ip); ivec2 lim = textureSize(uCur, 0) - 1; float k = uHalf == 1 ? .5 : 1.; ivec2 c0 = ivec2(gl_FragCoord.xy * k);
-  vec4 c = texelFetch(uCur, min(c0, lim), 0); float n = c.b; int R = uHalf == 1 ? 2 : (n > 40. ? 0 : n > 14. ? 1 : 2); float sum = 0., wsum = 0., sig = 1. / (z * uProj.x * 2.5 + .004); vec2 ctr = gl_FragCoord.xy * k - .5;
+  vec4 c = texelFetch(uCur, min(c0, lim), 0); float n = c.b; int R = uHalf == 1 ? (n > 8. ? 1 : 2) : (n > 40. ? 0 : n > 14. ? 1 : 2); float sum = 0., wsum = 0., sig = 1. / (z * uProj.x * 2.5 + .004); vec2 ctr = gl_FragCoord.xy * k - .5;
   for (int y = -R; y <= R; y++) for (int x = -R; x <= R; x++) { ivec2 q = c0 + ivec2(x, y); if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, lim))) continue; vec4 v = texelFetch(uCur, q, 0);
     vec2 qp = uHalf == 1 ? vec2(q) * 2. + 1. : vec2(q) + .5; vec3 Q = viewPos(qp, v.g) - P; vec2 dd = vec2(q) - ctr; float w = exp(-.28 * dot(dd, dd)) * exp(-abs(dot(Q, N)) * sig * .5); vec3 M = normalAt(min(ivec2(qp), ivec2(uResolution) - 1)); w *= pow(saturate(dot(M, N)), 12.) + 1e-5; sum += v.r * w; wsum += w; }
   float ao = wsum > 1e-6 ? sum / wsum : c.r; ao = pow(saturate(ao), uPower); o = vec4(saturate(ao + (texelFetch(uBlueNoise, ip & 63, 0).r - .5) / 255.));
@@ -88,7 +88,7 @@ void main() {
 export function createGTAO(gfx) {
   const U = () => ({ uProj: { value: new THREE.Vector4() }, uZ1: { value: null }, uZ2: { value: null }, uZ3: { value: null }, uZ4: { value: null }, uHalf: { value: 0 } });
   const mip = gfx.material('gtao-mip', MIP, { uSrc: { value: null }, uRaw: { value: 1 } }), sh = U();
-  const main = gfx.material('gtao', MAIN, { ...sh, uSlices: { value: 2 }, uSteps: { value: 4 }, uDist: { value: new THREE.Vector2(2, 1) }, uAO: { value: new THREE.Vector4(.8, 2.6, .14, 300) } });
+  const main = gfx.material('gtao', MAIN, { ...sh, uSlices: { value: 2 }, uSteps: { value: 4 }, uDist: { value: new THREE.Vector2(2, 1) }, uAO: { value: new THREE.Vector4(.8, 2.6, .2, 300) } });
   const temp = gfx.material('gtao-temporal', TEMPORAL, { uCur: { value: null }, uHist: { value: null }, uHalf: sh.uHalf, uTemp: { value: new THREE.Vector3(10, 1, 0) } });
   const filt = gfx.material('gtao-filter', FILTER, { ...sh, uCur: { value: null }, uRad: { value: 2 }, uPower: { value: 1.0 } });
   const white = G.uAOTex.value, F32 = !!gfx.gl.getExtension('EXT_color_buffer_float'), type = F32 ? THREE.FloatType : THREE.HalfFloatType, NN = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
@@ -96,13 +96,14 @@ export function createGTAO(gfx) {
   const free = () => { for (const t of [...Z, raw, a, b, out]) t?.dispose(); Z = []; raw = a = b = out = null; half = -1; };
   function build(h) { free(); half = h; const w = h ? W >> 1 : W, g = h ? H >> 1 : H; for (let i = 1; i <= 4; i++) Z.push(gfx.target(W >> i, H >> i, { type, format: THREE.RedFormat, name: 'z' + i, ...NN })); raw = gfx.target(w, g, { format: THREE.RGFormat, name: 'aoRaw', ...NN }); a = gfx.target(w, g, { name: 'aoA', ...NN }); b = gfx.target(w, g, { name: 'aoB', ...NN }); out = gfx.target(W, H, { type: THREE.UnsignedByteType, format: THREE.RedFormat, name: 'ao' }); sh.uZ1.value = Z[0].texture; sh.uZ2.value = Z[1].texture; sh.uZ3.value = Z[2].texture; sh.uZ4.value = Z[3].texture; fresh = true; }
   const run = (m, t) => { m.uniformsNeedUpdate = true; gfx.draw(m, t); };
+  const arg = k => gfx.ctx.params?.get(k)?.split(',').map(Number), off = arg('ao')?.[0] === 0, tune = arg('aoq'), thick = arg('aoz'); if (thick) main.uniforms.uAO.value.z = thick[0]; // tuning: ?aoq=slices,steps &aoz=thickness
   return {
     settings: main.uniforms, filter: filt.uniforms,
-    resize(w, h, targets) { T = targets; W = w; H = h; free(); G.uAOTex.value = white; },
+    resize(w, h, targets) { T = targets; W = w; H = h; free(); G.uAOTex.value = white; }, lost: free,
     render(q, still, first) {
-      const level = gfx.ctx.params?.get('ao') === '0' ? 0 : q.gtao ?? 1; if (!level) { if (half >= 0) free(); G.uAOTex.value = white; T.ao = null; return; }
+      const level = off ? 0 : q.gtao ?? 1; if (!level) { if (half >= 0) free(); G.uAOTex.value = white; T.ao = null; return; }
       const h = level < 1 ? 1 : 0; if (h !== half) build(h); const e = gfx.cam.projectionMatrix.elements; sh.uProj.value.set(2 / (e[0] * W), 2 / (e[5] * H), (e[8] - 1) / e[0], (e[9] - 1) / e[5]); sh.uHalf.value = h;
-      const u = main.uniforms; u.uSlices.value = q.name === 'ultra' ? 3 : 2; u.uSteps.value = h ? 4 : 5; const dbg = gfx.ctx.params?.get('aoq'); if (dbg) { const [a_, b_] = dbg.split(','); u.uSlices.value = +a_; u.uSteps.value = +b_; } const dd = gfx.ctx.params?.get('aod'); if (dd) u.uDist.value.set(...dd.split(',').map(Number)); u.uAO.value.w = H * .38;
+      const u = main.uniforms; u.uSlices.value = tune ? tune[0] : q.name === 'ultra' ? 3 : 2; u.uSteps.value = tune ? tune[1] : h ? 4 : 5; u.uAO.value.w = H * .38;
       let src = T.depth; for (let i = 0; i < 4; i++) { mip.uniforms.uSrc.value = src; mip.uniforms.uRaw.value = i ? 0 : 1; run(mip, Z[i]); src = Z[i].texture; }
       run(main, raw); [a, b] = [b, a]; temp.uniforms.uCur.value = raw.texture; temp.uniforms.uHist.value = b.texture; temp.uniforms.uTemp.value.set(still > 0 ? 64 : 12, fresh || first ? 1 : 0, 0); run(temp, a); filt.uniforms.uCur.value = a.texture; run(filt, out); fresh = false; T.ao = out; G.uAOTex.value = out.texture;
     },

@@ -2,6 +2,8 @@
 
 Coordinates: local EN metres.  bearing = compass bearing of the FRONT (lens side of a signal, readable side of a sign, open side of a shelter);
 None = towards the nearest traffic lane (lamps).  arm = (length, bearing) of a mast arm, h = height above the ground at the pole.
+Street names: the cross road at our junction is Derech Moshe in OpenStreetMap; this project calls it HaShalom (the name of its continuation north-west and
+of the residential street south-east of the second junction).
 How measured: positions on the 2026 ortho (8 px/m, poles by foot and shadow), masts and signals of the two junctions by casting the pixels of the
 solved drone panorama "current" (camera 42.6 m above the junction) on the ground: +-0.3 m, heights +-0.3 m.
 """
@@ -13,9 +15,9 @@ LAMPS_DOUBLE = [  # stand in medians, two arms across the road
     (-81.7, -48.5), (-101.2, -64.3), (-47.9, -54.8), (215.0, -143.5), (205.1, -155.0), (243.6, -142.8), (185.4, -177.5)]
 LAMPS_SINGLE = [  # stand at the back of the sidewalk, arm over the road
     (55.5, -2.1), (68.1, -26.1), (78.2, -52.6), (95.3, -98.5), (111.2, -133.5), (124.7, -156.9), (137.8, -178.9), (26.2, -33.2), (43.6, -59.6), (55.5, -79.8), (70.9, -109.2), (91.5, -144.0),
-    (105.0, -167.5), (118.9, -190.3), (-13.4, 27.7), (-24.8, 51.0), (-41.3, 72.6), (-55.9, 92.0), (-72.9, 113.3), (23.0, 50.5), (47.9, 13.8), (156.0, -5.1), (150.5, 13.0), (-35.5, -44.0), (-2.6, -171.2), (-94.9, -203.0)]
+    (105.0, -167.5), (118.9, -190.3), (-13.4, 27.7), (-24.8, 51.0), (-41.3, 72.6), (-55.9, 92.0), (-72.9, 113.3), (23.0, 50.5), (47.9, 13.8), (156.0, -5.1), (150.5, 13.0), (-35.5, -44.0), (-2.6, -171.2), (-94.9, -203.0), (-2.9, -111.2, 9.8), (19.4, -129.3, 10.0), (38.3, -152.4, 9.5), (-19.3, -90.3, 9.7), (54.4, -133.9)]    # (e, n[, h if not 10.5])
 LAMPS_DISC = [(-11.3, -25.5, 8.7), (-51.1, -10.8, 10.4), (14.2, -16.3, 7.7)]             # grey pole with a short arm and a flat round (the last one: rectangular) lamp head (e, n, h)
-LAMPS_POST = [(-8.2, -82.3, 4.0), (-105.0, 19.0, 10.9), (-131.9, 17.0, 11.3), (-147.3, 25.4, 11.0), (-116.7, 45.9, 9.0), (-72.2, -4.2, 12.1)]            # single straight posts (e, n, h)
+LAMPS_POST = [(-8.2, -82.3, 4.0), (4.6, -100.3, 3.8), (-17.3, -112.6, 3.9), (16.0, -148.8, 3.5), (-105.0, 19.0, 10.9), (-131.9, 17.0, 11.3), (-147.3, 25.4, 11.0), (-116.7, 45.9, 9.0), (-72.2, -4.2, 12.1)]            # single straight posts (e, n, h)
 
 # ---------------------------------------------------------------- traffic signals: grey galvanised poles, black heads with visors, 200 mm lenses
 # (e, n, bearing of the lenses, h, arm or None, note)
@@ -35,16 +37,16 @@ SIGNALS = [
     (-5.2, 24.5, 328, 3.7, None, "slip lane to HaShalom south-west"),
     (9.4, 32.1, 328, 6.8, (3.6, 245), "Bar-Yehuda south-east bound and bus lane, left side, two heads on the pole at 3 m"),
     (13.5, 36.6, 148, 5.7, (1.5, 278), "far-side signal, blue diamond sign with yellow text on the arm"),
-    # junction HaShalom / Moshe Goshen road, 85 m south-west
+    # junction HaShalom road / residential street, 85 m south-west
     (-53.4, -34.8, 235, 5.4, (2.6, 178), "far-side head on the arm; second head at 3 m faces north-east (left turn)"),
     (-61.0, -20.0, 55, 5.0, (4.6, 160), "for traffic from the main junction, no-left-turn disc above the head"),
     (-73.1, -41.6, 55, 5.5, (2.8, 300), "far-side signal; second head at 2.7 m faces south-west"),
     (-66.0, -54.5, 235, 5.6, (4.1, 301), "for traffic from the south-west"),
     (-76.9, -27.1, 315, 5.3, None, "for traffic from HaShalom north-west"), (-80.7, -32.1, 315, 4.8, None, "right turn from HaShalom north-west"),
     (-51.2, -51.9, 138, 3.7, None, "for traffic from the residential street, left side"), (-43.8, -45.5, 138, 3.4, None, "for traffic from the residential street, right side"),
-    # junction Moshe Goshen road / Dvora street, 285 m
+    # junction with Dvora street, 285 m south-west
     (-202.0, -111.5, 330, 5.0, None, ""), (-200.2, -116.1, 60, 5.0, None, ""), (-206.4, -115.1, 330, 3.5, None, ""), (-193.9, -111.7, 60, 5.0, (4.0, 140), ""), (-186.9, -122.4, 60, 5.0, None, ""), (-208.8, -132.3, 235, 5.0, None, ""),
-    # junction Bar-Yehuda / HaKishon, 200 m south-east
+    # junction Bar-Yehuda / HaKishon street (road to the stadium), 200 m south-east
     (150.8, -194.3, 330, 5.0, (4.0, 240), ""), (159.0, -203.0, 40, 5.0, None, ""), (164.7, -208.3, 40, 5.0, None, ""), (171.0, -225.6, 145, 5.0, None, ""), (178.2, -232.8, 145, 5.0, (4.0, 235), ""), (144.5, -211.2, 330, 5.0, None, ""),
     (160.4, -232.3, 145, 5.0, None, ""), (139.7, -219.3, 330, 5.0, (4.0, 60), ""), (129.6, -208.8, 235, 3.5, None, "")]
 PED_SIGNALS = [  # (e, n, bearing, h, note)
@@ -57,12 +59,14 @@ SIGNS = [  # (asset, e, n, bearing, h, text / note)
     ("sign_keep_right", -73.1, -41.4, 55, 1.4, ""), ("sign_keep_right", -73.8, -30.3, 45, 1.3, ""), ("sign_keep_right", -5.0, 27.5, 330, .8, "tip of the traffic island"),
     ("sign_bus_lane", 27.1, -8.2, 148, 3.0, "blue board, beginning of the bus lane"), ("sign_board_red", 21.3, 3.3, 235, 1.0, "red board 1.4 x 0.35 m with white lettering at the end of the median railing"),
     ("sign_board_yellow", 43.6, -59.6, 330, 3.2, "yellow board 0.9 x 1.1 m on the lamp"), ("sign_board_red", 29.5, -12.2, 330, 3.2, "dark-red advertising board 1.2 x 1.5 m with white lettering on the double lamp"), ("sign_board_red", 59.1, -49.6, 330, 3.0, "red board 0.9 x 1.2 m on the double lamp"), ("sign_board_dark", 45.6, -23.5, 330, 3.0, "black-backed board 1.2 x 1.4 m on the lamp"), ("sign_warning", -55.1, -12.2, 55, 3.0, "white board with a black exclamation mark"),
-    ("sign_street_name", -2.9, 20.5, 330, 2.5, "דרך השלום"), ("sign_street_name", -68.2, -54.8, 30, 2.3, "רחוב הקוממיות"), ("sign_street_name", -72.2, -19.2, 70, 2.5, "דרך השלום"), ("sign_plate", -14.4, 15.8, 60, 2.9, "no-stopping plate"),
+    ("sign_street_name", -2.9, 20.5, 330, 2.5, "דרך משה"), ("sign_street_name", -68.2, -54.8, 30, 2.3, "דרך השלום"), ("sign_street_name", -72.2, -19.2, 70, 2.5, "דרך השלום"), ("sign_plate", -14.4, 15.8, 60, 2.9, "no-stopping plate"), ("sign_plate", 12.5, -109.6, 330, 2.7, "small blue and white parking plate"),
+    ("sign_direction", 215.4, -119.0, 133, 5.2, "direction board 1.9 x 1.3 m on two grey posts behind the cemetery wall, faces the roundabout; grey back towards our building"),
     ("sign_parking_disabled", -63.6, 104.6, 230, 2.2, "Target 5 forecourt"), ("sign_parking_disabled", -61.2, 101.4, 230, 2.2, "Target 5 forecourt"), ("sign_gantry", 186.4, -194.0, 330, 7.5, "lattice sign gantry over the road to the stadium"),
     ("billboard_pole", -91.0, 124.0, 150, 13.0, "event hall sign: black board 5 x 2.5 m, white lettering הינומה, single steel post")]
 
 STREET = [  # (asset, e, n, bearing, extras)
     ("bus_shelter", 25.2, -35.7, 62, dict(size=[4.5, 2.0, 2.6], note="white flat roof on a dark steel frame, bench, glass back")), ("bus_shelter", -42.0, -4.7, 145, dict(size=[4.4, 1.9, 2.6], note="white roof, dark frame")),
+    ("bus_shelter", 2.4, -117.2, 42, dict(size=[4.3, 1.9, 2.4], note="white flat roof on a dark steel frame, glass back, advertising panel at the south-east end, bench")), ("bin_litter", .2, -114.6, 42, dict(h=1.0, note="square dark-brown bin")),
     ("bench", 21.4, -30.2, 62, {}), ("bench", 22.5, -32.1, 62, {}),
     ("kiosk_wood", -56.3, -58.8, 50, dict(size=[2.4, 2.4, 2.9], note="small timber booth with a red tile roof under the olive trees")),
     ("utility_cabinet", 6.3, 36.5, 230, dict(size=[.9, .5, 1.8], note="signal controller, white")), ("utility_cabinet", -59.9, -17.8, 160, dict(size=[1.1, .5, 2.2], note="white")), ("utility_cabinet", -58.6, -16.8, 160, dict(size=[.7, .5, 2.1], note="white")),
@@ -70,12 +74,13 @@ STREET = [  # (asset, e, n, bearing, extras)
     ("planter_hex", -37.1, -43.5, 0, dict(size=[2.2, 2.2, .8], note="hexagonal concrete planter with an olive")),
     ("power_mast_lattice", -2.5, -88.8, 40, dict(h=10.5, note="square steel lattice, 0.6 m base, three insulators")), ("power_mast_transformer", -64.5, -20.2, 40, dict(h=15.7, note="square steel lattice, base 1.1 m, transformer 1.2 m at 6.5 m, two rows of insulators")),
     ("pole_wood", -77.8, -25.9, 0, dict(h=10.7, note="wooden pole with a street lamp, wires to the lattice mast")), ("pole_wood", 127.3, -94.6, 0, dict(h=11.0, note="cemetery, three wires towards the yard")), ("pole_wood", 97.5, -48.2, 0, dict(h=9.5, note="yard, three wires")),
+    ("pole_wood", -12.2, -104.3, 0, dict(h=7.4, note="electricity pole of the residential street, cables to the lattice mast and to the houses")), ("utility_cabinet", -20.5, -90.0, 42, dict(size=[.9, .5, 2.2], note="grey meter cabinet")),
+    *[("flag_pole", e, -123.7, 0, dict(h=5.0, note="south corner of the ambulance station")) for e in (36.9, 37.7, 38.5)],
     ("pole_wood", 251.0, 303.0, 0, dict(h=10.0)), ("pole_wood", 343.7, 287.5, 0, dict(h=10.0)), ("pole_wood", 350.0, 210.0, 0, dict(h=10.0)), ("pole_wood", 364.0, 133.6, 0, dict(h=10.0)), ("rail_signal", 210.7, 302.0, 140, dict(h=8.0)),
     ("rail_gantry", 295.0, 206.0, 40, dict(size=[18.4, .6, 7.0], note="from (289,199) to (301,213), beside the track")),
     ("water_valves", 65.6, -108.4, 60, dict(size=[4.0, 1.4, 1.3], note="white water-main valves and pipe bends on a concrete slab")), ("water_valves", -17.5, 36.0, 40, dict(size=[2.2, .8, 1.1], note="blue pipes with red valves beside the first planter of Target 5")),
     ("hydrant", -15.9, 36.5, 0, dict(h=.9, note="red")), ("hydrant", 13.2, -15.3, 0, dict(h=.9, note="red")),
-    ("service_hut", 4.6, -94.5, 40, dict(size=[3.2, 2.6, 2.3], note="white rendered hut with a flat roof")), ("service_hut", 8.0, -96.9, 40, dict(size=[2.0, 3.2, 2.1], note="grey sheet-metal hut")),
-    ("pergola_wood", -8.4, -110.9, 50, dict(size=[4.4, 3.2, 2.6], note="timber shelter with bench")), ("pergola_wood", -4.0, -114.8, 20, dict(size=[4.4, 3.2, 2.6], note="timber shelter with bench")), ("pergola_wood", 17.3, -135.3, 75, dict(size=[4.2, 2.8, 2.6])), ("pergola_wood", 21.0, -139.0, 60, dict(size=[4.2, 2.8, 2.6])),
+    ("pergola_fan", -8.4, -110.9, 50, dict(size=[4.4, 3.2, 2.8], note="fan-shaped roof of dark slats on six dark steel posts, bench with a low table below")), ("pergola_fan", -4.0, -114.8, 20, dict(size=[4.4, 3.2, 2.8], note="fan-shaped roof of dark slats on six dark steel posts, bench with a low table below")), ("pergola_fan", 17.3, -135.3, 75, dict(size=[4.2, 2.8, 2.8], note="fan-shaped roof of dark slats on six dark steel posts, bench with a low table below")), ("pergola_fan", 21.0, -139.0, 60, dict(size=[4.2, 2.8, 2.8], note="fan-shaped roof of dark slats on six dark steel posts, bench with a low table below")),
     ("metronit_station", 176.5, -247.8, 52, dict(size=[6.0, 2.6, 3.2], note="station canopies of the bus rapid transit, white steel, glass back")), ("metronit_station", 186.7, -262.3, 52, dict(size=[10.2, 2.6, 3.2])), ("metronit_station", 186.6, -277.1, 52, dict(size=[10.0, 2.6, 3.2])),
     ("canopy", 141.7, -246.0, 130, dict(size=[8.5, 3.0, 3.0], note="white and teal canopy")), ("canopy", 116.2, -221.3, 0, dict(size=[2.5, 5.0, 2.8], note="turquoise shade over disabled bays")), ("canopy", 118.6, -223.7, 0, dict(size=[2.5, 5.0, 2.8])),
     *[("umbrella_white", e, n, 0, dict(size=[3.6, 3.6, 2.8])) for e, n in [(-146.7, 145), (-143.3, 143.4), (-148, 139.3), (-145.9, 137.4), (-143.3, 134.8), (-141.3, 132.5), (-135, 133), (-131.9, 134.1), (-136.3, 130.2), (-131.9, 127.8), (-133.7, 125.7), (-129, 131.2), (-129, 128.9), (-135.5, 122.3), (-141, 127.8)]],
@@ -84,7 +89,7 @@ STREET = [  # (asset, e, n, bearing, extras)
     ("barrel_canopy", -188.5, 120.0, 45, dict(size=[9.0, 5.0, 3.6], note="dark-green barrel canopy over the car-park entrance")),
     ("concrete_slab", 283.7, -43.0, 0, dict(size=[3.3, 8.0, .4])), ("concrete_slab", 283.0, -10.0, 0, dict(size=[3.6, 14.0, .4])), ("concrete_slab", 83.0, 102.5, 35, dict(size=[4.6, 3.4, .3])),
     ("rock_pile_white", 114.2, 44.5, 0, dict(size=[6.0, 4.0, 1.0], note="limestone rubble")), ("rock_pile_white", 118.7, 41.2, 0, dict(size=[4.0, 3.0, .8])), ("rock_pile_white", 165.0, -19.0, 0, dict(size=[7.0, 5.0, 1.0])),
-    ("roundabout_island", 230.5, -133.4, 0, dict(size=[13.0, 13.0, .4], note="gravel and low shrubs, sculpture 3 m")),
+    ("roundabout_island", 230.5, -133.4, 0, dict(size=[13.0, 13.0, .4], note="dry grass and low shrubs")),
     ("shade_sail", -143.0, -154.5, 30, dict(size=[9.0, 7.0, 3.5], variant="blue")), ("shade_sail", -103.5, -280.5, 20, dict(size=[9.0, 11.0, 4.0], variant="green_purple", note="playground")), ("shade_sail", -206.0, -55.0, 20, dict(size=[13.0, 13.0, 4.5], variant="green_purple_grey", note="playground, four sails")), ("shade_sail", -89.0, -200.0, 5, dict(size=[4.0, 6.0, 3.0], variant="green"))]
 
 # ---------------------------------------------------------------- fences and walls: (id, kind, h, material, path, note)
@@ -110,6 +115,9 @@ FENCES = [
     ("f_corner_rail", "railing_picket", 1.0, "steel_painted_dark", [(20.5, -27.9), (15.5, -20.7)], "dark railing at the back of the sidewalk, next to the bus shelter"),
     ("f_hashalom_rail", "railing_pipe", 1.0, "steel_galv", [(-60.0, -15.3), (-55.4, -12.2), (-51.3, -9.3), (-48.8, -6.8), (-47.5, -5.0)], "two horizontal pipes on posts behind the sidewalk, ends at the bus shelter"),
     ("f_hst_ne", "railing_picket", 1.1, "metal_brown", [(-105.3, 5.3), (-112.3, 12.2), (-121.4, 21.3), (-125.7, 30.2), (-135.0, 41.7)], "brown picket railing at the back of the north-east sidewalk of HaShalom street, partly overgrown"),
+    ("f_cemetery_nw", "corrugated", 1.9, "corrugated_blue", [(167.5, -32.0), (173.0, -26.9)], "pale-blue sheets on wooden posts between the cemetery and the scrub, two sheets missing before the next part, bushes grow through it"),
+    ("f_cemetery_nw_b", "corrugated", 1.9, "corrugated_blue", [(175.0, -25.0), (180.4, -19.2), (187.5, -12.3), (193.7, -6.2), (199.6, -.4), (210.0, 11.0)], "same fence, uneven tops, some sheets bent"),
+    ("f_s_yard", "corrugated", 2.0, "corrugated_grey", [(-3.4, -129.0), (-9.2, -123.3)], "light-grey sheets in front of the first garden behind the bus shelter"), ("f_s_garden", "wood_and_mesh", 1.8, "wood_fence", [(13.5, -140.6), (7.2, -134.2)], "dark horizontal timber slats on a 0.5 m stone base"),
     ("f_dirt_road", "mesh", 1.8, "fence_mesh", [(188, 260), (213, 240), (226, 230), (240, 222), (252, 215), (270, 200), (285, 189), (310, 171)], "rusty mesh fence along the dirt road"),
     ("f_lot_e", "corrugated", 2.2, "corrugated_blue", [(276, 73), (300, 98), (340, 140)], "blue sheets, north-west side of the levelled lot"),
     ("f_road_ne", "mesh", 1.6, "fence_mesh", [(-110, 196), (-66, 153), (-43, 129.5), (-27, 113.5)], "behind the sidewalk north-west of the junction, overgrown"),
@@ -131,8 +139,12 @@ WALLS = [
     ("w_bridge_ne", "parapet", .95, "concrete_light", [(126.4, -161.3), (137.6, -177.8), (149.9, -194.6)], "continues `bridge.parapets.parapet_n` of ground.json towards the next junction"),
     ("w_bridge_sw", "parapet", .95, "concrete_light", [(106.8, -171.6), (119.2, -190.4), (137.9, -226.9)], "continues `bridge.parapets.parapet_s` of ground.json"),
     ("w_boulders", "boulders", .7, "stone_beige", [(41.8, -62.5), (46.0, -69.8), (49.5, -77.0), (52.6, -83.0), (55.3, -88.0), (58.3, -93.2), (61.2, -98.5), (66.3, -107.0)], "row of white limestone boulders 0.4 to 0.9 m at the top of the slope behind the south-west sidewalk"),
-    ("w_cemetery_nw", "stone_wall", 1.2, "stone_beige", [(167.5, -32), (175, -25), (180.4, -19.2), (187.5, -12.3), (193.7, -6.2), (199.6, -.4), (210, 11)], "old low stone wall with a mesh fence on top"),
-    ("w_cemetery_se", "stone_wall", 1.6, "stone_beige", [(211, -128), (228, -109)], ""), ("w_old_a", "stone_wall", 1.0, "stone_beige", [(19.6, 113), (45, 136.5), (62, 154), (78, 170), (93, 186)], "old field wall, partly fallen, overgrown"),
+    ("w_cemetery_se", "retaining", 1.5, "stone_beige", [(226.8, -109.9), (212.0, -128.1), (200.3, -142.9), (190.0, -157.4), (184.8, -164.5), (177.9, -171.2), (170.2, -180.0), (162.6, -188.6), (158.5, -192.5), (152.9, -194.2), (149.9, -194.6)], "rubble stone wall between the cemetery and the sidewalk of the road to the stadium, from the roundabout to the bridge parapet; about 1.5 m high on the cemetery side, 0.5 to 0.8 m above the sidewalk"),
+    ("w_gate_track", "concrete_wall", .8, "concrete_light", [(228.3, -115.8), (234.3, -115.0)], "white concrete barrier that closes the old track at the roundabout"),
+    ("w_cem_track_nw", "stone_row", .3, "stone_beige", [(201.0, -64.4), (194.1, -72.5), (188.1, -79.3), (184.5, -83.8), (178.8, -90.2), (175.2, -95.5), (170.7, -100.3), (166.7, -103.9), (160.3, -110.4)], "fist to head-sized field stones along the cypress avenue of the cemetery"),
+    ("w_cem_track_se", "stone_row", .3, "stone_beige", [(198.2, -75.3), (192.5, -81.0), (188.1, -86.2), (183.6, -92.2), (179.6, -96.3), (175.6, -101.5), (171.5, -106.0), (163.5, -113.6), (157.8, -120.0), (152.2, -125.7), (145.3, -133.4), (139.7, -139.8), (134.0, -145.9)], "other side of the avenue"),
+    ("w_cem_row_w", "stone_row", .4, "stone_beige", [(202.6, -8.0), (202.4, -20.0), (202.3, -32.0), (202.6, -46.0), (202.9, -61.0)], "remains of a field wall"), ("w_cem_row_e", "stone_row", .4, "stone_beige", [(207.3, -9.0), (207.2, -25.0), (207.0, -40.0), (207.3, -53.0)], "remains of a field wall"),
+    ("w_cem_row_s", "stone_row", .4, "stone_beige", [(207.3, -54.0), (210.3, -51.5), (214.0, -48.0), (218.0, -43.8)], ""), ("w_cem_row_t", "stone_row", .4, "stone_beige", [(213.8, -58.5), (217.5, -55.0), (222.0, -49.0), (227.0, -43.5), (231.0, -38.8)], ""), ("w_old_a", "stone_wall", 1.0, "stone_beige", [(19.6, 113), (45, 136.5), (62, 154), (78, 170), (93, 186)], "old field wall, partly fallen, overgrown"),
     ("w_old_b", "stone_wall", 1.0, "stone_beige", [(6.5, 101.5), (11.5, 105.5)], ""), ("w_old_c", "concrete_wall", 1.8, "concrete_light", [(117, 200), (157, 240), (171, 255), (178, 254)], "weathered"),
     ("w_old_d", "stone_wall", .9, "stone_beige", [(128, 191), (160, 169)], "ruin"), ("w_old_e", "stone_wall", .9, "stone_beige", [(167, 169), (189, 183)], "ruin"), ("w_old_f", "stone_wall", .9, "stone_beige", [(206, 177), (222, 165)], "ruin"), ("w_old_g", "stone_wall", .9, "stone_beige", [(220, 152), (226, 160)], "ruin"),
     ("w_old_h", "stone_wall", .9, "stone_beige", [(194, 138), (199, 144)], "ruin"), ("w_old_i", "stone_wall", .9, "stone_beige", [(200, 124), (204, 128)], "ruin"), ("w_old_j", "stone_wall", .9, "stone_beige", [(214, 109), (225, 102)], "ruin"),

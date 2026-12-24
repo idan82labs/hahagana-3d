@@ -104,8 +104,8 @@ def mamad_filter(a):
     # signs
     if a.L == 0:
         with a.at(D[0], D[1], .40): 
-            with a.at(rz=-20): _wrap(a, "paint_yellow", R + .0010, .150, .088, 0); _wrap(a, "panel_dark", R + .0018, .130, .006, .024); _wrap(a, "panel_dark", R + .0018, .130, .003, .008); _wrap(a, "panel_dark", R + .0018, .100, .003, -.004, -.015); _wrap(a, "panel_dark", R + .0018, .118, .003, -.016, -.006); _wrap(a, "door_red", R + .0018, .130, .008, -.032)
-    with a.at(.150, yw, .925): a.extrude_y("sign_exit_green", rrect(.150, .075, .004, 2), 0, .002, top=False); text(a, "paint_white", "מערכת סינון", .0165, 0, .008, .0026); text(a, "paint_white", "AIR FILTRATION", .0095, 0, -.017, .0026)
+            with a.at(rz=-20): _wrap(a, "sign_yellow", R + .0010, .150, .088, 0); _wrap(a, "panel_dark", R + .0018, .130, .006, .024); _wrap(a, "panel_dark", R + .0018, .130, .003, .008); _wrap(a, "panel_dark", R + .0018, .100, .003, -.004, -.015); _wrap(a, "panel_dark", R + .0018, .118, .003, -.016, -.006); _wrap(a, "door_red", R + .0018, .130, .008, -.032)
+    with a.at(.150, yw, .925): a.extrude_y("sign_exit_green", rrect(.150, .075, .004, 2), 0, .002, top=False); text(a, "sign_white", "מערכת סינון", .0165, 0, .008, .0026); text(a, "sign_white", "AIR FILTRATION", .0095, 0, -.017, .0026)
 
 
 def _hose1(D, z1, yw):
@@ -125,7 +125,7 @@ def extinguisher(a, x, y, z, h=.50, r=.072):
     """6 kg powder extinguisher"""
     if a.L == 2:
         a.lathe(RED, [(r, 0), (r, h * .69), (r * .50, h * .805), (.020, h * .815)], 8, (x, y, z), exact=True, a0=22.5, a1=382.5); w = r * .383 * 1.9
-        a.quad("paint_white", [(x + w / 2, y + r * .924 + .002, z + h * .27), (x - w / 2, y + r * .924 + .002, z + h * .27), (x - w / 2, y + r * .924 + .002, z + h * .53), (x + w / 2, y + r * .924 + .002, z + h * .53)]); a.box(BLK, (x, y + .040, z + h * .81), (.026, .120, h * .16), 0, skip="z"); return
+        a.quad("sign_white", [(x + w / 2, y + r * .924 + .002, z + h * .27), (x - w / 2, y + r * .924 + .002, z + h * .27), (x - w / 2, y + r * .924 + .002, z + h * .53), (x + w / 2, y + r * .924 + .002, z + h * .53)]); a.box(BLK, (x, y + .040, z + h * .81), (.026, .120, h * .16), 0, skip="z"); return
     a.cyl("plastic_black", (x, y, z), r + .002, .022, 32, b=.003); a.lathe(RED, [(r - .002, .020), (r, .026), (r, h * .68), (r * .96, h * .725), (r * .80, h * .775), (r * .50, h * .805), (.020, h * .815)], 36, (x, y, z), crease=50); a.cyl("gold_brushed", (x, y, z + h * .81), .017, .030, 20, b=.001)
     zt = z + h * .81 + .028; a.box(BLK, (x, y, zt), (.026, .040, .020), .003)
     a.box(BLK, (x, y + .048, zt + .011), (.022, .096, .006), .002); a.cyl(STEEL, (x - .0145, y + .008, zt + .021), .0042, .029, 12, axis="x")
@@ -133,9 +133,9 @@ def extinguisher(a, x, y, z, h=.50, r=.072):
     a.cyl("chrome", (x + .012, y - .004, zt + .008), .0125, .008, 18, b=.001, axis="x"); a.cyl("paper", (x + .0202, y - .004, zt + .008), .0105, .0006, 16, axis="x") if a.L == 0 else None
     a.tube("rubber_black", spline([(x - .012, y, zt + .010), (x - .050, y + .010, zt + .004), (x - r - .012, y + .020, zt - .09), (x - r - .012, y + .022, z + h * .36)], 6 if a.L == 0 else 3), .0085, 12); a.cyl("plastic_black", (x - r - .012, y + .022, z + h * .20), .0085, h * .17, 14, r2=.0115)
     if a.L == 1:
-        with a.at(x, y, z + h * .40): _wrap(a, "paint_white", r + .0020, .120, .135, 0); _wrap(a, RED, r + .0040, .108, .020, .050); _wrap(a, "sign_blue", r + .0040, .100, .022, -.006)
+        with a.at(x, y, z + h * .40): _wrap(a, "sign_white", r + .0020, .120, .135, 0); _wrap(a, RED, r + .0040, .108, .020, .050); _wrap(a, "sign_blue", r + .0040, .100, .022, -.006)
     if a.L == 0:
-        with a.at(x, y, z + h * .40): _wrap(a, "paint_white", r + .0008, .120, .135, 0); _wrap(a, RED, r + .0015, .108, .020, .050); _wrap(a, "panel_dark", r + .0015, .100, .003, .026); _wrap(a, "panel_dark", r + .0015, .100, .003, .016); _wrap(a, "sign_blue", r + .0015, .100, .022, -.006); _wrap(a, "panel_dark", r + .0015, .100, .003, -.030); _wrap(a, "panel_dark", r + .0015, .080, .003, -.040, -.01); _wrap(a, "panel_dark", r + .0015, .100, .003, -.050)
+        with a.at(x, y, z + h * .40): _wrap(a, "sign_white", r + .0008, .120, .135, 0); _wrap(a, RED, r + .0015, .108, .020, .050); _wrap(a, "panel_dark", r + .0015, .100, .003, .026); _wrap(a, "panel_dark", r + .0015, .100, .003, .016); _wrap(a, "sign_blue", r + .0015, .100, .022, -.006); _wrap(a, "panel_dark", r + .0015, .100, .003, -.030); _wrap(a, "panel_dark", r + .0015, .080, .003, -.040, -.01); _wrap(a, "panel_dark", r + .0015, .100, .003, -.050)
 
 
 def hose_reel(a, x, y, z, R=.255, wd=.105, hose="rubber_black"):
@@ -154,7 +154,7 @@ def hose_reel(a, x, y, z, R=.255, wd=.105, hose="rubber_black"):
     for i in range(5 if a.L == 0 else 0): q = rad(72 * i + 90); a.cyl(BLK, (x + .078 * cos(q), y1 + .0138, z + .078 * sin(q)), .0105, .0010, 18, axis="y")
 
 
-def fire_cabinet(a, w=.80, d=.25, h=.90, z0=.70, hang_sign=True):
+def fire_cabinet(a, w=.90, d=.28, h=.90, z0=.70, hang_sign=True):
     """red steel cabinet with glazed door: hose reel, valve, extinguisher; wall at y = -d/2"""
     y0, y1 = -d / 2, d / 2; t = .0016; x0, x1, z1 = -w / 2, w / 2, z0 + h; yb = y1 - .024     # body front
     # body: outer tray with return flanges, light inside
@@ -162,8 +162,8 @@ def fire_cabinet(a, w=.80, d=.25, h=.90, z0=.70, hang_sign=True):
     a.sweep(RED, pr if a.L < 2 else [(0, y0), (0, yb), (.020, yb), (.020, y0)], rect_path(x0, x1, z0, z1), closed=True, crease=30)
     a.box("panel_white", (0, y0 + .002, z0 + t), (w - 2 * t, .002, h - 2 * t), 0, skip="xXzZy")
     # contents
-    zr = z0 + .455; xr = .115; ym = y0 + .110
-    hose_reel(a, xr, ym, zr); extinguisher(a, -.285, y0 + .105, z0 + .012)
+    zr = z0 + .455; xr = w / 2 - .285; ym = y0 + .125
+    hose_reel(a, xr, ym, zr); extinguisher(a, -w / 2 + .125, y0 + .115, z0 + .012)
     if a.L < 2:   # reel bracket, supply pipe, brass ball valve, nozzle
         a.box(BLK, (xr, y0 + .012, zr - .05), (.06, .020, .10), .002); a.cyl(BLK, (xr, y0 + .010, zr), .016, .060, 18, axis="y"); M = "gold_brushed"; xv, zv = x1 - .055, z0 + .815
         a.cyl(GRV, (xv, y0 + .085, zv + .012), .0135, .072, 18); a.cyl(M, (xv, y0 + .085, zv - .036), .0185, .050, 20, b=.002); a.cyl(M, (xv, y0 + .085, zv - .052), .0205, .017, 6, exact=True); a.cyl(M, (xv, y0 + .085, zv + .010), .0205, .015, 6, exact=True)
@@ -180,15 +180,10 @@ def fire_cabinet(a, w=.80, d=.25, h=.90, z0=.70, hang_sign=True):
     if a.L < 2:
         for z in (z0 + .13, z1 - .13): hinge(a, x0 - .003, yb + .004, z, .070, .0050, RED if a.L else STEEL, 2, False)
         with a.at(x1 - .031, y1, z0 + .52): a.cyl("chrome", (0, 0, 0), .0145, .0035, 26, b=.001, axis="y"); a.cyl("chrome", (0, .003, 0), .0085, .004, 18, b=.001, axis="y"); a.extrude_y(BLK, [(-.0045, -.0026), (.0045, -.0026), (0, .0052)], .0068, .0074) if a.L == 0 else None; a.extrude_y(STEEL, rrect(.022, .072, .006, a.seg(4, 2), c=(0, -.072)), 0, .012, b=.003)
-        with a.at(0, y1 + .0008, z0 + g + br / 2): text(a, "paint_white", "כיבוי אש", .046, -.005, -.018, 0, lod=1); text(a, "paint_white", "FIRE HOSE", .020, .235, -.005, 0); [flat(a, "paint_white", f, 0, (), -.335, -.038, .076, lod=1) for f in flame()]
+        with a.at(0, y1 + .0008, z0 + g + br / 2): text(a, "sign_white", "כיבוי אש", .046, -.005, -.018, 0, lod=1); text(a, "sign_white", "FIRE HOSE", .020, .235, -.005, 0); [flat(a, "sign_white", f, 0, (), -.335, -.038, .076, lod=1) for f in flame()]
     if hang_sign:   # flag sign on the wall above
         zs = z1 + .055
-        if a.L == 2: a.box(RED, (0, y0 + .002, zs), (.20, .004, .20), 0, skip="y"); return
-        a.extrude_y(RED, rrect(.20, .20, .008, a.seg(4, 1), c=(0, zs + .10)), y0, y0 + .003, b=.0006)
-        q, n, m = (3, 32, 24) if a.L == 0 else (1, 14, 8); white = lambda ring, holes=(), **k: flat(a, "paint_white", ring, 0, holes, lod=1, **k)     # the pictogram stays at LOD1
-        with a.at(0, y0 + (.0038 if a.L == 0 else .0050), zs + .10):
-            white(rrect(.186, .186, .005, q), [rrect(.178, .178, .004, q)[::-1]]); [white(f, u=-.080, v=-.055, s=.080) for f in flame()]
-            c = np.array(circle(.040, n)) + (.038, .010); white(c, [(np.array(circle(.029, n)) + (.038, .010))[::-1]]); white(np.array(circle(.014, m)) + (.038, .010)); white([(.067, .010), (.078, .010), (.078, -.055), (.067, -.055)]); white([(.060, -.055), (.085, -.055), (.078, -.072), (.067, -.072)])
+        with a.at(0, y0, zs + .10): hose_sign(a)
 
 
 ASSETS = [
@@ -196,6 +191,6 @@ ASSETS = [
     dict(id="mamad_window_t25", fn=mamad_window, kw=dict(t=.25), size=[1.1, .25, 1.1], opening=[1.1, 1.1], wall=.25, mount="wall", z0=1.0, variant_of="mamad_window", note="wall 0.25"),
     dict(id="mamad_window_t40", fn=mamad_window, kw=dict(t=.40), size=[1.1, .40, 1.1], opening=[1.1, 1.1], wall=.40, mount="wall", z0=1.0, variant_of="mamad_window", note="wall 0.40"),
     dict(id="mamad_filter", fn=mamad_filter, size=[.6, .45, 1.6], mount="wall+floor", note="origin on the floor, wall plane at y=-0.225; blower and pre-filter hang on the wall, drum stands on castors"),
-    dict(id="fire_cabinet", fn=fire_cabinet, size=[.8, .25, .9], mount="wall", z0=.70, note="origin on the floor, wall plane at y=-0.125; cabinet z 0.70-1.60, door faces +y (hinge -x), sign on the wall above up to z=1.86"),
+    dict(id="fire_cabinet", fn=fire_cabinet, size=[.9, .28, .9], mount="wall", z0=.70, note="0.90 x 0.28 as drawn in the plans; origin on the floor, wall plane at y=-0.14; cabinet z 0.70-1.60, door faces +y (hinge -x), sign on the wall above up to z=1.86"),
     dict(id="extinguisher", fn=lambda a: extinguisher(a, 0, 0, 0), size=[.17, .17, .50], mount="floor", note="6 kg extinguisher, free standing or on a bracket"),
 ]

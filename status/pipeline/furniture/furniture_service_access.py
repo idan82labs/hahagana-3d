@@ -76,8 +76,8 @@ def changing_table(a, w=.90, d=.11, h=.56, z0=.80):
         a.extrude_y("plastic_grey", rrect(.150, .034, .015, a.seg(6, 2), c=(0, z0 + h - .060)), -.001, .0006, b=0); a.box(W0, (0, .006, z0 + h - .052), (.136, .013, .010), .003)
         with a.at(0, .0008, zc - .10):
             flat(a, "sign_blue", rrect(.150, .150, .012, 4, c=(0, .075)), 0, lod=1)
-            B = blob([((-.036, .092), .0145), ((-.036, .066), (-.030, .040), .0150, .0135), ((-.030, .040), (-.002, .032), .0085, .0070), ((-.034, .072), (-.006, .060), .0068, .0060)]) + blob([((.034, .050), .0105), ((.022, .034), (-.004, .034), .0100, .0085)]); [flat(a, "paint_white", r, .0008, lod=1) for r in B]
-            flat(a, "paint_white", rrect(.112, .0065, 0, 0, c=(0, .0205)), .0008, lod=1); [flat(a, "paint_white", rrect(.0065, .012, 0, 0, c=(s * .044, .0125)), .0008, lod=1) for s in (-1, 1)]
+            B = blob([((-.036, .092), .0145), ((-.036, .066), (-.030, .040), .0150, .0135), ((-.030, .040), (-.002, .032), .0085, .0070), ((-.034, .072), (-.006, .060), .0068, .0060)]) + blob([((.034, .050), .0105), ((.022, .034), (-.004, .034), .0100, .0085)]); [flat(a, "sign_white", r, .0008, lod=1) for r in B]
+            flat(a, "sign_white", rrect(.112, .0065, 0, 0, c=(0, .0205)), .0008, lod=1); [flat(a, "sign_white", rrect(.0065, .012, 0, 0, c=(s * .044, .0125)), .0008, lod=1) for s in (-1, 1)]
     for s in (-1, 1): a.cyl("plastic_grey", (s * (w / 2 - .11) - .03, y0 + .040, z0 + .012), .011, .060, 16, b=.002, axis="x")
 
 
@@ -88,8 +88,8 @@ def curtain(a, p, q, z0, z1, mat, amp=.017, pitch=.130, seed=0):
     for i in range(H + 1):
         t = i / H; am = amp * (1.0 - .35 * t) * (1 + .25 * np.sin(5 * s + seed)); w = am * np.sin(2 * PI * m * s + ph * (1 + t)); xy = p + np.outer(s * L, u) + np.outer(w, n); g.append(np.c_[xy, np.full(K + 1, z1 + (z0 - z1) * t)])
     G = np.array(g); du = np.r_[0, np.cumsum(np.linalg.norm(np.diff(G[0], axis=0), axis=1))]; UV = np.stack([np.tile(du, (H + 1, 1)), G[..., 2]], -1); V = G.reshape(-1, 3); w = K + 1; i, j = np.meshgrid(np.arange(H), np.arange(K), indexing="ij"); A = (i * w + j).ravel(); Q = np.stack([A, A + w, A + w + 1, A + 1], 1); U = UV.reshape(-1, 2)[Q]
-    o = np.r_[n * .0002, 0]      # nearly coincident skins: culling hides the far one, a wider gap would show as dark slivers at the pleats
-    a.mesh(mat, V + o, Q, crease=75, uv=(U, [])); a.mesh(mat, V - o, Q[:, ::-1], crease=75, uv=(U[:, ::-1], []))
+    # front and back skin share the same points: culling always hides one of them; any gap between them shows as dark slivers at the pleats
+    a.mesh(mat, V, Q, crease=75, uv=(U, [])); a.mesh(mat, V, Q[:, ::-1], crease=75, uv=(U[:, ::-1], []))
 
 
 def emergency_toilet(a, w=.90, d=.90, h=2.05):
@@ -124,7 +124,7 @@ WN = "wall plane at y=-{}, faces +y, origin on the floor below; "
 ASSETS = [
     dict(id="grab_bar", fn=grab_bar, size=[.62, .08, .07], mount="wall", stretch="w", slice=[.24, None], names=("Wall grab bar", "מאחז קיר"), note=WN.format("0.04") + "bar axis z=0.85"),
     dict(id="shower_tray", fn=shower_tray, size=[1.18, 1.18, .005], stretch="wd", names=("Level shower floor", "רצפת מקלחון"), note="walls at y=-0.59 (drain side) and at one x side; surface 5 mm above the finished floor"),
-    dict(id="shower_set", fn=shower_set, mount="wall", names=("Shower set", "מערכת מקלחת"), note=WN.format("0.08") + "mixer z=1.05, rail up to 1.99"),
+    dict(id="shower_set", fn=shower_set, size=[.28, .16, 1.34], mount="wall", names=("Shower set", "מערכת מקלחת"), note=WN.format("0.08") + "mixer z=1.05, rail up to 1.99"),
     dict(id="shower_seat", fn=shower_seat, size=[.415, .355, .48], mount="wall", names=("Folding shower seat", "מושב מקלחת מתקפל"), note=WN.format("0.1775") + "opened, seat z=0.48"),
     dict(id="changing_table", fn=changing_table, size=[.90, .11, .56], mount="wall", z0=.80, names=("Baby changing station", "משטח החתלה מתקפל"), note=WN.format("0.055") + "folded, z 0.80-1.36; needs 0.60 clear in front when opened"),
     dict(id="emergency_toilet", fn=emergency_toilet, size=[.90, .90, 2.05], names=("Shelter toilet booth", "תא שירותים לחירום"), note="booth with curtains and a portable toilet facing +y, back (open side) at y=-0.45 against a wall"),

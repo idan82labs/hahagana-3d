@@ -38,9 +38,14 @@ def photo(lod, view, win, px, ss=4, ao_mix=.75):
     A = np.isfinite(zb).astype(np.float32).reshape(H, W); O = out.reshape(H, W, 9); rs = lambda v: cv2.resize(v, px, interpolation=cv2.INTER_AREA); c = rs(A); dv = np.maximum(c, 1e-4)[..., None]; f = lambda a, b: rs(O[..., a:b] * A[..., None]) / dv; return f(0, 3), c, f(3, 6), f(6, 9)
 
 
-def solid(A):
+def d_fill(id):
+    import outdoor, indoor
+    return {**outdoor.PLANTS, **indoor.PLANTS}[id].get("fill")
+
+
+def solid(A, k=None):
     """alpha for the test at .5 that keeps the covered area; airy plants a little less, because several cards add up"""
-    e = [(np.flatnonzero(r)[-1] - np.flatnonzero(r)[0] + 1) for r in A > .3 if r.any()]; fill = float(A.sum()) / max(1, sum(e)); t = float(A.mean()) * lerp(.60, 1.04, float(smoothstep(.40, .85, fill))); return np.clip(A * .5 / float(np.clip(np.quantile(A, 1 - t), .04, .72)), 0, 1)
+    e = [(np.flatnonzero(r)[-1] - np.flatnonzero(r)[0] + 1) for r in A > .3 if r.any()]; fill = float(A.sum()) / max(1, sum(e)); t = float(A.mean()) * (k or lerp(.60, 1.04, float(smoothstep(.40, .85, fill)))); return np.clip(A * .5 / float(np.clip(np.quantile(A, 1 - t), .04, .72)), 0, 1)
 
 
 def views_of(id, lod, force=False):
@@ -57,31 +62,24 @@ def views_of(id, lod, force=False):
         else: hi[1] += w / asp - h
         stamp = zlib.crc32(b"".join(np.round(q, 4).astype(np.float32).tobytes() for m in fol.values() for q in (m[0], m[3])) + json.dumps([list(px), n]).encode()); old = IMP / f"{n}.npz"
         if not force and old.exists() and "stamp" in (z := np.load(old)) and int(z["stamp"]) == stamp: continue
-        rgb, A, N, Q = photo(fol, v, (*lo, *hi), px); N = N * np.array([.55, .55, 1]) + np.array([0, 0, .35]); N = N / np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-6); A0, A = A, solid(A)
+        rgb, A, N, Q = photo(fol, v, (*lo, *hi), px); N = N * np.array([.55, .55, 1]) + np.array([0, 0, .35]); N = N / np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-6); A0, A = A, solid(A, d_fill(id))
         u8 = lambda x: (np.clip(x, 0, 1) * 255 + .5).astype(np.uint8); np.savez_compressed(IMP / f"{n}.npz", rgb=u8(lin2srgb(np.clip(bleed(rgb, A), 0, 1))), a=u8(A), a0=u8(A0), n=u8(bleed(N, A) * .5 + .5), ao=np.full(A.shape, 255, np.uint8), r=u8(bleed(Q[..., 1:2], A)[..., 0]), t=u8(bleed(Q[..., 2:3], A)[..., 0]), window=np.array([*lo, *hi]), stamp=stamp); print(" ", n, px, f"cover {float((A > .5).mean()):.2f}", flush=True)
 
 
 # ------------------------------------------------------------------ geometry of the distance level
-def mound(id, d, lod0, n=3, k=2, top=True, ao=(.62, 1.0), g=5):
-    """n crossed side cards + the top view draped over the plant like a cloth"""
-    P0 = np.concatenate([a[0] for m, a in lod0.items() if m.startswith("fol_")]); lo, hi = np.percentile(P0, 1, 0), np.percentile(P0, 99.5, 0); c = (lo + hi) / 2; r = (hi - lo) / 2; H = hi[2]; mat = max((m for m in lod0 if m.startswith("fol_")), key=lambda m: len(lod0[m][5])); p = Plant(mat, (c[0], c[1], .25 * H), (max(r[0], .05), max(r[1], .05), .8 * H), .92, hmax=H, wind=d.get("far_wind", (.0, .55))); W0 = np.concatenate([a[4] for m, a in lod0.items() if m.startswith("fol_")])[:, 0]; hh = P0[:, 2] / H; wt = float(np.percentile(W0[hh > .8], 60)) if (hh > .8).any() else .2; p.wind = (0, wt); gain = np.array(GAIN.get(id, (1, 1, 1)), float)
+def mound(id, d, lod0, n=3, k=2, discs=((.34, 1.0), (.70, .66)), ao=(.62, 1.0)):
+    """n crossed side cards + the top view on flat discs (z / height, radius share): from the side only the side views are visible, from above the discs fill the plant"""
+    P0 = np.concatenate([a[0] for m, a in lod0.items() if m.startswith("fol_")]); lo, hi = np.percentile(P0, 1, 0), np.percentile(P0, 99.5, 0); c = (lo + hi) / 2; r = (hi - lo) / 2; H = hi[2]; mat = max((m for m in lod0 if m.startswith("fol_")), key=lambda m: len(lod0[m][5]))
+    W0 = np.concatenate([a[4] for m, a in lod0.items() if m.startswith("fol_")])[:, 0]; hh = P0[:, 2] / H; wt = float(np.percentile(W0[hh > .8], 60)) if (hh > .8).any() else .2; p = Plant(mat, (c[0], c[1], .25 * H), (max(r[0], .05), max(r[1], .05), .8 * H), .92, hmax=H, wind=(0, wt))
     for i in range(n):
         a = math.pi * i / n; s = f"{id}_s{i % 2}"
         if s not in LAY or not LAY[s].get("win"): raise KeyError(f"distance view {s} (run lod2.py, then atlas.py compose)")
-        x = np.array([math.cos(a), math.sin(a), 0]); p.card(s, (0, 0, 0), UP, np.cross(x, UP), 1.0, k, cols=2, ph=.37 * i, tint=gain, ao=None, ybase=None); C = p.mesh().C[-1]; z = p.mesh().P[-1][:, 2]; C[:, 3] = ao[0] + (ao[1] - ao[0]) * smoothstep(0, .7 * H, z)
+        x = np.array([math.cos(a), math.sin(a), 0]); p.card(s, (0, 0, 0), UP, np.cross(x, UP), 1.0, k, cols=2, ph=.37 * i, ao=None, ybase=None); C = p.mesh().C[-1]; z = p.mesh().P[-1][:, 2]; C[:, 3] = ao[0] + (ao[1] - ao[0]) * smoothstep(0, .7 * H, z)
     t = f"{id}_t"
-    if top and t in LAY and LAY[t].get("win"):
-        x0, y0, x1, y1 = LAY[t]["win"]; al = alpha(t) > .3; ys, xs = np.where(al); hh, ww = al.shape; bx, by = np.percentile(xs, [.5, 99.5]), np.percentile(ys, [.5, 99.5]); u, v = np.meshgrid(np.linspace(0, 1, g + 1), np.linspace(0, 1, g + 1)); X = x0 + (bx[0] + (bx[1] + 1 - bx[0]) * u) / ww * (x1 - x0); Y = y1 - (by[0] + (by[1] + 1 - by[0]) * (1 - v)) / hh * (y1 - y0)
-        S = np.concatenate([a[0][a[5]].mean(1) for m, a in lod0.items() if m.startswith("fol_")]); R = .62 * max(X[0, 1] - X[0, 0], Y[1, 0] - Y[0, 0]); Z = np.array([np.percentile(q, 72) if len(q := S[(np.abs(S[:, 0] - a) < R) & (np.abs(S[:, 1] - b) < R), 2]) > 6 else np.nan for a, b in zip(X.ravel(), Y.ravel())]).reshape(X.shape); Z = np.where(np.isfinite(Z), Z, .08 * H); Pp = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1); F = grid_faces(g, g); keep = []
-        for j, f in enumerate(F):
-            i0, j0 = (j // 2) % g, (j // 2) // g; ya, yb = [int(by[0] + (by[1] - by[0]) * q) for q in (1 - (j0 + 1) / g, 1 - j0 / g)]; xa, xb = [int(bx[0] + (bx[1] - bx[0]) * q) for q in (i0 / g, (i0 + 1) / g)]
-            if al[ya:yb + 1, xa:xb + 1].mean() > .06: keep.append(f)
-        p.mesh().add(Pp, p.outward(Pp) * .6 + UP * .4, uvmap(t, X.ravel(), Y.ravel()), np.c_[np.tile(gain, (len(Pp), 1)), np.ones(len(Pp))], np.c_[p.sway(Pp), np.full(len(Pp), .5)], keep)
+    for z, f in discs if t in LAY and LAY[t].get("win") else ():
+        x0, y0, x1, y1 = LAY[t]["win"]; ys, xs = np.where(alpha(t) > .3); hh, ww = alpha(t).shape; bx, by = np.percentile(xs, [.5, 99.5]) / ww, 1 - np.percentile(ys, [99.5, .5]) / hh; X0, X1, Y0, Y1 = x0 + bx[0] * (x1 - x0), x0 + bx[1] * (x1 - x0), y0 + by[0] * (y1 - y0), y0 + by[1] * (y1 - y0)
+        g = np.arange(8) * math.pi / 4 + math.pi / 8; q = f * (1.06 if f == 1 else 1); V = np.c_[np.clip((X0 + X1) / 2 + (X1 - X0) / 2 * q * np.cos(g), x0, x1), np.clip((Y0 + Y1) / 2 + (Y1 - Y0) / 2 * q * np.sin(g), y0, y1), np.full(8, z * H)]; p.mesh().add(V, p.outward(V) * .5 + UP * .5, uvmap(t, V[:, 0], V[:, 1]), np.c_[np.ones((8, 3)), np.full(8, lerp(ao[0], ao[1], z))], np.c_[p.sway(V), np.full(8, .5)], [(0, i, i + 1) for i in range(1, 7)])
     ground(p, 0.0); return p
-
-
-# colour of the distance level relative to the photographs (they contain no cast shadows): measured with calibrate.py on LOD0 / LOD2 pictures in sun light
-GAIN = {}
 
 
 def ground(p, z):

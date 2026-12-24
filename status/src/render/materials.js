@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { G, LAYER, LAMP_CHANNEL } from './globals.js';
 import { uberVertex, uberMain, uberDepth, uberShadow, glassFallback } from './glsl/uber.glsl.js';
 import { mergeParts, freeAfterUpload, floats } from './mat_geometry.js';
-import { createTextureArrays, macroTexture } from './mat_textures.js';
+import { createTextureArrays, macroNoise, macroTexture } from './mat_textures.js';
+import { createMaps, MW, MH } from './mat_maps.js';
 import { createLight, inPoly } from './mat_light.js';
 import { createBake } from './mat_bake.js';
 
@@ -31,13 +32,13 @@ export async function create(ctx) {
   // ================================================================ material table
   const ids = [], defs = {}, index = {}, missing = new Set(), layerOf = new Map(); let cap = 512, data = new Float32Array(cap * TEXELS * 4);
   const tex = new THREE.DataTexture(data, TEXELS, cap, THREE.RGBAFormat, THREE.FloatType); G.uMatTex.value = tex;
-  const GRAIN = /wood|oak|walnut|ipe|slat|veneer|brushed|steel|corrugated|deck/, ANISO = /brushed|elevator_steel|handrail|steel_clad/, SMOOTH = /laminate|plastic|glass|chrome|mirror|paint_|panel|alu_|metal_|ceramic|screen|sign|led|lamp|car_|leather/;
+  const GRAIN = /wood|oak|walnut|ipe|slat|veneer|brushed|steel|corrugated|deck/, ANISO = /brushed|elevator_steel|handrail|steel_clad/, WET = /asphalt|paver|road_paint|curb|granite_steps|deck_porcelain|roof_(membrane|bitumen|sheet)|soil|gravel/, SMOOTH = /laminate|plastic|glass|chrome|mirror|paint_|panel|alu_|metal_|ceramic|screen|sign|led|lamp|car_|leather/;
   function write(i) {
     const id = ids[i], d = defs[id], o = i * TEXELS * 4, l = d.set ? layerOf.get(d.set) ?? -1 : -1, c = d.set && l < 0 ? d.avg || lin(d.color).map(v => v * .4) : lin(d.color), e = d.emit, ec = e ? lin(e.color) : [0, 0, 0], key = `${id} ${d.set || ''}`; let f = 0; for (const k of d.flags || []) f |= FLAG[k] || 0;
-    const grain = d.grain ?? GRAIN.test(key), met = d.metal ?? 0, macro = d.macro ?? (e ? 0 : f & FLAG.stochastic ? .55 : SMOOTH.test(id) ? .05 : (d.rough ?? .7) > .7 ? .35 : grain ? .22 : .16); if (grain) f |= FLAG.grain; if (d.detail ?? (d.set && !SMOOTH.test(id) && met < .5)) f |= FLAG.detail;
+    const grain = d.grain ?? GRAIN.test(key), met = d.metal ?? 0, macro = d.macro ?? (e ? 0 : f & FLAG.stochastic ? .55 : SMOOTH.test(id) ? .05 : (d.rough ?? .7) > .7 ? .35 : grain ? .22 : .16); if (grain) f |= FLAG.grain; if (WET.test(key)) f |= FLAG.wet; if (d.detail ?? (d.set && !SMOOTH.test(id) && met < .5)) f |= FLAG.detail;
     data.set([...c, d.rough ?? .7, met, d.coat ?? 0, d.coatRough ?? .05, d.sheen ?? 0, ...ec.map(v => v * (e?.knits ?? 0)), e ? LAMP_CHANNEL[e.channel] ?? 1 : -1,
       l, 1 / (d.tile || 1), d.normal ?? 1, d.roughTex ?? 1, d.spec ?? .5, f, SLOTS.indexOf(d.slot), d.translucency ?? (f & FLAG.foliage ? .5 : 0),
-      ...(d.avg || c), d.alphaTest ?? 0, macro, d.macroRough ?? macro, d.parallax ?? ((d.relief ?? 0) >= .004 ? d.relief : 0), d.aniso ?? (met > .5 && ANISO.test(key) ? .7 : 0), 0, 0, 0, 0], o);
+      ...(d.avg || c), d.alphaTest ?? 0, macro, d.macroRough ?? macro, d.parallax ?? ((d.relief ?? 0) >= .004 ? d.relief : 0), d.aniso ?? (met > .5 && ANISO.test(key) ? .7 : 0), d.puddle ?? (/asphalt|road_paint|soil|gravel/.test(key) ? 1 : .3), 0, 0, 0], o);
   }
   /** add or change a material at runtime; returns its row */
   function define(id, def) {
@@ -66,16 +67,17 @@ export async function create(ctx) {
   const U = {
     uMacroTex: { value: macroTexture() }, uMipBias: { value: 0 }, uGlassT: { value: new THREE.Vector4(.42, .47, .48, 1) }, uLevelY: { value: new Float32Array(12) }, uWind: { value: new THREE.Vector4(.8, -.6, .05, 1.1) }, uMark: { value: new THREE.Vector4(.95, .68, .32, 1) },
     uOutTex: { value: null }, uOutXf: { value: new THREE.Vector4() }, uOutCol: { value: [new THREE.Vector3(1, .82, .6), new THREE.Vector3(1, .74, .45), new THREE.Vector3(.95, .97, 1)] },
-    uFac: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFacPar: { value: new THREE.Vector4(0, 1, 52, 48) }, uFacTex: { value: null },
+    uFac: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFacPar: { value: new THREE.Vector4(0, 1, 52, 48) },
     uOffData: { value: null }, uCeil: { value: null }, uCeilXf: { value: new THREE.Vector4() }, uCeilTexel: { value: 1 }, uCeilOn: { value: new Float32Array(12) },
     uVol: { value: [] }, uVolXf: { value: new THREE.Vector4() }, uVolH: { value: new THREE.Vector4(0, 0, 1, 1) }, uVolLevel: { value: new Float32Array(12).fill(-1) }, uVolOn: { value: 0 },
   };
+  const maps = createMaps(ctx, U); maps.set(0, macroNoise(MW, MH));
   ctx.levels.levels.forEach((l, i) => { U.uLevelY.value[i] = l.ffl; });
   // ---------- office state texture: palette, lamp, flags, layout variant
   const nOff = Math.max(256, (ctx.offices?.length || 0) + 8), off = new Uint8Array(nOff * 4); for (let i = 0; i < nOff; i++) { off[i * 4] = i ? 0 : AS_AUTHORED; off[i * 4 + 1] = 255; }
   const offTex = new THREE.DataTexture(off, nOff, 1, THREE.RGBAFormat); offTex.needsUpdate = true; G.uOfficeTex.value = offTex; G.uOfficeCount.value = nOff;
   if (!G.uAOTex.value) G.uAOTex.value = px1(255, 255, 255);
-  const light = createLight(ctx, U, nOff), [bake] = await Promise.all([createBake(ctx, U), light.ready]);
+  const light = createLight(ctx, U, nOff, maps), [bake] = await Promise.all([createBake(ctx, U), light.ready]);
 
   // ================================================================ materials
   const cache = new Map(), white = px1(255, 255, 255), flatN = px1(128, 128, 255), neutral = px1(255, 128, 255), atlases = new Map(), QN = { low: 0, medium: 1, high: 2, ultra: 3 }, dbg = { albedo: 1, normal: 2, rough: 3, ao: 4, height: 5 }[params?.get('mat')];
@@ -153,9 +155,19 @@ export async function create(ctx) {
     }
     /** another copy for a floor that shares the plan (L06 -> L07 … L10): geometry is shared, office indices are shifted, lamps are registered */
     res.place = o => { const r = build(nodes, new THREE.Group(), { ...opts, ...o }); ctx.pipeline?.collect?.(); return r; };
-    return res;
+    ctx.emit?.('chunk', { res, opts }); return res; // synchronous: CPU arrays of a new GLB are still complete here (placed copies share its geometries, which may have been freed by then)
   }
   const proxyMat = new THREE.MeshBasicMaterial({ visible: false }), _v = new THREE.Vector3();
+
+  // ---------- compile the usual variants before the first GLB arrives: with KHR_parallel_shader_compile the driver does it in the background instead of freezing the page
+  function warmup() {
+    const P = ctx.pipeline, md = !!renderer.extensions.get('WEBGL_multi_draw') && params?.get('md') !== '0', lm = bake.holder('L05') ? 'L05' : '', out = bake.holder('ground') ? 'ground' : '', vol = !!bake.manifest?.volume; if (!P?.targets?.hdr) return Promise.resolve();
+    const s = new THREE.Scene(), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); const add = v => { const m = new THREE.Mesh(geo, uber(v)); if (v.multiDraw) { m.isBatchedMesh = true; m._colorsTexture = null; } s.add(m); };
+    for (const v of [{ interior: true, level: 5, lightmap: lm }, { interior: false, level: -1, lightmap: out }]) { const w = { office: 0, twoSided: false, atlas: undefined, wind: false, ...v }; add(w); if (w.lightmap) add({ ...w, lightmap: '' }); add({ ...w, interior: false, lightmap: '', pass: 'depth' }); add({ pass: 'shadow', atlas: undefined, wind: false, level: w.level, office: 0 }); }
+    for (const [wind, leaf, two] of [[false, undefined, false], [false, undefined, true], [true, undefined, false], [true, '', false]]) for (const pass of ['main', 'depth', 'shadow']) add({ pass, instanced: true, multiDraw: md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && leaf === undefined && vol, twoSided: two, key: 'warm' });
+    const rev = !!P.gfx?.reversed, D = renderer.state.buffers.depth, target = renderer.getRenderTarget(); renderer.setRenderTarget(P.targets.hdr); if (rev) D.setReversed(true); // same state as while drawing, otherwise three.js would build other programs
+    try { return renderer.compileAsync(s, P.gfx?.cam || ctx.camera).then(() => {}); } finally { if (rev) D.setReversed(false); renderer.setRenderTarget(target); }
+  }
 
   // ================================================================ state
   const paletteIndex = p => (typeof p === 'string' ? (palNames.indexOf(p) < 0 ? AS_AUTHORED : palNames.indexOf(p)) : p), usedPal = new Set();
@@ -167,11 +179,12 @@ export async function create(ctx) {
   function setLampChannels(v) { for (const [k, x] of Object.entries(v)) { const c = LAMP_CHANNEL[k]; if (c !== undefined) (c < 4 ? G.uLampA : G.uLampB).value.setComponent(c % 4, x); } }
   if (ctx.offices?.length) usePalette(0);
   function update() {
-    light.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l < 11; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + ctx.levels.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here >= 0) bake.setHigh(here); }
+    light.update(); maps.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l < 11; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + ctx.levels.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here >= 0) bake.setHigh(here); }
     U.uMipBias.value = Math.log2(Math.max(.4, ctx.renderScale || 1)) - (ctx.quality.taa === false ? 0 : .5); U.uMark.value.w = .5 + .5 * Math.sin(G.uTime.value * 2.2);
   }
+  const warm = params?.get('warm'), ready = warm === '1' || (!ctx.deterministic && warm !== '0') ? warmup().catch(e => ctx.report?.('materials.warmup', e)) : Promise.resolve();
   return {
-    prepare, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; }, update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, textures, missing, uniforms: U, palettes: palNames,
-    table: { index, ids, defs, texture: tex }, addStreetLamps: light.addStreetLamps, get stats() { return { materials: ids.length, missing: [...missing], textureBytes: textures.stats.bytes, sets: textures.stats.sets, missingSets: textures.stats.missing, variants: cache.size }; },
+    /** resolves when the usual shader variants are compiled: wait for it behind the loading screen */ ready, prepare, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; }, update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, maps, textures, missing, uniforms: U, palettes: palNames,
+    table: { index, ids, defs, texture: tex }, addStreetLamps: light.addStreetLamps, get stats() { return { materials: ids.length, missing: [...missing], textureBytes: textures.stats.bytes + maps.bytes, sets: textures.stats.sets, missingSets: textures.stats.missing, variants: cache.size }; },
   };
 }

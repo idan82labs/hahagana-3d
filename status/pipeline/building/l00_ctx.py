@@ -18,13 +18,13 @@ class Ctx:
     def __init__(s, g):
         s.g, s.k = g, Kit()
         for n, q in dict(floor="floor", slab="slab", walls="walls", ceil="ceiling", lights="lights", core="core", led="led", glass="glass", frames="frames").items(): setattr(s, n, s.k.part(f"L00/{q}"))
-        s.items, s.lamps, s.over, s.busy = [], [], [], []
+        s.items, s.lamps, s.over, s.busy, s.skip = [], [], [], [], []          # skip: items of the layout that a built-in piece replaces
 
     # ------------------------------------------------------------ instances and lamps
     def say(s, t): s.g.problems.append(t) if t not in s.g.problems else None
 
     def add(s, id, p, rot=0.0, z=0.0, wd=None, part="furniture", ref=None, more=None):
-        if id not in A.CAT and not (ROOT / f"assets/furniture/{id}.glb").exists(): s.say(f"asset {id} ({ref or ''}) is not in the catalogue, left out"); return None
+        if id not in A.CAT and not A.file(id).exists(): s.say(f"asset {id} ({ref or ''}) is not in the catalogue, left out"); return None
         it = {"id": id, "p": [round(float(p[0]), 4), round(float(p[1]), 4)], "z": round(float(z), 4), "rot": round(float(rot), 2) % 360, "office": 0, "part": part}
         if wd: it["wd"] = [round(float(q), 4) for q in wd]
         if ref: it["ref"] = ref
@@ -137,7 +137,7 @@ class Wall:
                 for x, open_ in ((x0, x0 > .02 or s.f.ends[0] > 0), (x1, x1 < s.L - .02 or s.f.ends[1] > 0)):
                     if open_: q = (x - .012, x) if x == x0 else (x, x + .012); block(l, k.get("edge", "bronze_dark"), *q, -d - .003, 0, a, b, .0015, "z", skip="b")
 
-    def stone(s, x0, x1, z0=0.0, z1=None, courses=((1.95,), (2.52,), (1.42, 2.52), (2.2,)), up=((4.35,), (5.0,), (3.9, 5.35), (4.7,)), seed=1, lap=LAP, extra=(), mat="stone_beige", t=.03, zone=2.9, corner=True, keep=(), **k):
+    def stone(s, x0, x1, z0=0.0, z1=None, courses=((1.95,), (2.52,), (1.42, 2.52), (2.2,)), up=((4.35,), (5.0,), (3.9, 5.35), (4.7,)), seed=1, lap=LAP, extra=(), mat="bld_stone_wall", t=.03, zone=2.9, corner=True, keep=(), **k):
         """large slabs; bed joints change from zone to zone, one course line runs through at CUT"""
         r = random.Random(seed); H = list(s.holes(lap)) + list(extra); keep = sorted({q for h in H for q in h[:2] if x0 + .1 < q < x1 - .1} | {q for q in keep if x0 + .05 < q < x1 - .05}); e1 = x1 + (t if corner and s.f.ends[1] > 0 and x1 > s.L - .01 else 0); xs = [x0]
         while e1 - xs[-1] > zone * 1.45:

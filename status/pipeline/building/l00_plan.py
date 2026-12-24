@@ -104,7 +104,8 @@ class Ground:
             elif w.get("h") and w["h"] < 2.4 or w.get("cubicle"): s.low.append(w)
             elif w["kind"] == "partition_glass": s.glass.append(w)
             else: W.append(w)
-        s.columns = [dict(q, g=solid(q)) for q in s.P["solids"] if q["kind"] == "column"]
+        s.columns = [dict(q, g=solid(q)) for q in s.P["solids"] if q["kind"] == "column"]; fc = s.P.get("facade") or []; tips = [np.array(f["a"], float) for f in fc for h in fc if f is not h and f["kind"] == h["kind"] == "curtain" and math.dist(f["a"], h["b"]) < .8]
+        for c in s.columns: c["facade"] = "r" in c and any(math.dist(c["c"], t) < 3.5 for t in tips)                          # round column behind a glass corner: built by the facade team
         S = [solid(q) for q in s.P["solids"] if q["kind"] != "column"]; s.clip = mitre(s.inner, .008)                       # laps 8 mm into the envelope: no open joint
         s.wall_mass = tidy(unary_union([strip(w) for w in W] + S).intersection(s.clip)); s.wall_list = W
         s.col_mass = unary_union([c["g"] for c in s.columns]).intersection(s.clip) if s.columns else Polygon()

@@ -1,6 +1,7 @@
 // Glare. A small fraction of every pixel's light is scattered (more for sources above display white: LED lines, lamps, the sun, glints) through a
 // pyramid whose level weights follow the ~1/r^2.4 fall-off of a clean camera lens. The composite removes exactly the light that was scattered, so
-// black levels stay black: nothing glows unless it is really brighter than its surroundings.
+// black levels stay black: nothing glows unless it is really brighter than its surroundings. The scattered energy is measured before the temporal
+// resolve compresses highlights (history.textures[1].g), so an LED line thinner than a pixel glows with its true power.
 import * as THREE from 'three';
 import { COMMON } from './glsl/common.glsl.js';
 
@@ -13,7 +14,7 @@ export function createBloom(gfx) {
   const TAPS = /* glsl */`uniform sampler2D uSrc; uniform vec2 uPx; in vec2 vUv; layout(location=0) out vec4 o;
     vec3 src(float x, float y) { vec3 c = textureLod(uSrc, vUv + vec2(x, y) * uPx, 0.).rgb; return PICK(c); }`;
   const BODY = /* glsl */`void main() { vec3 a = src(-2., 2.), b = src(0., 2.), c = src(2., 2.), d = src(-2., 0.), e = src(0., 0.), f = src(2., 0.), h = src(-2., -2.), i = src(0., -2.), j = src(2., -2.), k = src(-1., 1.), l = src(1., 1.), m = src(-1., -1.), n = src(1., -1.); vec4 s = grp(k, l, m, n, .5) + grp(a, b, d, e, .125) + grp(b, c, e, f, .125) + grp(d, e, h, i, .125) + grp(e, f, i, j, .125); o = vec4(max(s.rgb / s.w, vec3(0.)), 1.); }`;
-  const first = gfx.material('bloom-pick', `${COMMON} ${SCATTER} vec3 pick(vec3 c) { c = c.r + c.g + c.b < 1e6 ? c : vec3(0.); return c * scatterOf(c); }\n#define PICK pick\n${TAPS} vec4 grp(vec3 a, vec3 b, vec3 c, vec3 d, float w) { vec3 s = (a + b + c + d) * .25; float k = w / (1. + .5 * luma(s) * uExposure); return vec4(s * k, k); } ${BODY}`, { uSrc: { value: null }, uPx: V2(), uScatter: scatter });
+  const first = gfx.material('bloom-pick', `${COMMON} ${SCATTER} uniform sampler2D uAux; uniform int uHasAux;\n#define PICK\n${TAPS.replace('return PICK(c);', 'float l = luma(c), g = uHasAux == 1 ? textureLod(uAux, vUv + vec2(x, y) * uPx, 0.).g : l * scatterOf(c); return l < 1e6 ? c * min(g / max(l, 1e-7), 1.5) : vec3(0.);')} vec4 grp(vec3 a, vec3 b, vec3 c, vec3 d, float w) { vec3 s = (a + b + c + d) * .25; float k = w / (1. + .5 * luma(s) * uExposure); return vec4(s * k, k); } ${BODY}`, { uSrc: { value: null }, uAux: { value: null }, uHasAux: { value: 1 }, uPx: V2(), uScatter: scatter });
   const down = gfx.material('bloom-down', `${COMMON}\n#define PICK\n${TAPS} vec4 grp(vec3 a, vec3 b, vec3 c, vec3 d, float w) { return vec4((a + b + c + d) * .25 * w, w); } ${BODY}`, { uSrc: { value: null }, uPx: V2() });
   // 3x3 tent up-sampling, adds the (weighted) finer level
   const up = gfx.material('bloom-up', `${COMMON} uniform sampler2D uSrc, uAdd; uniform vec2 uPx, uW; in vec2 vUv; layout(location=0) out vec4 o;
@@ -24,9 +25,10 @@ export function createBloom(gfx) {
       T = targets; for (const t of [...D, ...U]) t.dispose(); D = []; U = []; const n = Math.max(3, Math.min(8, Math.round(Math.log2(h / 8.4))));
       for (let i = 1; i <= n; i++) { const a = Math.max(2, Math.ceil(w / (1 << i))), b = Math.max(2, Math.ceil(h / (1 << i))); D.push(gfx.target(a, b, { name: 'bloomD' + i })); if (i < n) U.push(gfx.target(a, b, { name: 'bloomU' + i })); } T.bloom = null;
     },
+    lost() { for (const t of [...D, ...U]) t.dispose(); D = []; U = []; },
     render(src, on) {
       T.bloom = null; if (!on) return; let s = src; const n = D.length;
-      for (let i = 0; i < n; i++) { const m = i ? down : first, u = m.uniforms; u.uSrc.value = s.texture; u.uPx.value.set(1 / s.width, 1 / s.height); m.uniformsNeedUpdate = true; gfx.draw(m, D[i]); s = D[i]; }
+      for (let i = 0; i < n; i++) { const m = i ? down : first, u = m.uniforms; u.uSrc.value = s.texture; if (!i) { const aux = src.textures?.[1]; u.uAux.value = aux || s.texture; u.uHasAux.value = aux ? 1 : 0; } u.uPx.value.set(1 / s.width, 1 / s.height); m.uniformsNeedUpdate = true; gfx.draw(m, D[i]); s = D[i]; }
       let total = 0; for (let i = 0; i < n; i++) total += Math.pow(self.falloff, i);
       for (let i = n - 2; i >= 0; i--) { const u = up.uniforms; u.uSrc.value = s.texture; u.uAdd.value = D[i].texture; u.uPx.value.set(1 / s.width, 1 / s.height); u.uW.value.set(Math.pow(self.falloff, i) / total, i === n - 2 ? Math.pow(self.falloff, n - 1) / total : 1); up.uniformsNeedUpdate = true; gfx.draw(up, U[i]); s = U[i]; }
       T.bloom = s;

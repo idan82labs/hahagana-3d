@@ -101,7 +101,9 @@ impl Pair {
     }
 }
 
-/// `flags`: per material row the bits of `cells::meta`, shifted down by 9
+/// Rows with this flag leave no trace (clear glass that reflections look through)
+pub const SKIP: u8 = 128;
+/// `flags`: per material row the bits of `cells::meta`, shifted down by 9, and SKIP
 fn pairs(m: &Mesh, g: &Grid, flags: &[u8]) -> Vec<Pair> {
     let q: Vec<[u32; 3]> = m.p.iter().map(|&p| g.corner(p)).collect();
     let room = g.bounds();
@@ -114,7 +116,8 @@ fn pairs(m: &Mesh, g: &Grid, flags: &[u8]) -> Vec<Pair> {
         let p = t.map(|v| m.p[v as usize]);
         (0..3).all(|a| p.iter().any(|p| p[a] > room.lo[a]) && p.iter().any(|p| p[a] < room.hi[a]))
     };
-    let used: Vec<bool> = m.tri.iter().map(|t| inside(t) && has_area(t)).collect();
+    let flag = |t: usize| *flags.get(m.mat[m.tri[t][0] as usize] as usize).unwrap_or(&0);
+    let used: Vec<bool> = m.tri.iter().enumerate().map(|(i, t)| flag(i) & SKIP == 0 && inside(t) && has_area(t)).collect();
     // directed edges by end points; the partner of an edge runs the other way
     let ends = |e: u32| {
         let t = &m.tri[e as usize / 3];
@@ -133,8 +136,7 @@ fn pairs(m: &Mesh, g: &Grid, flags: &[u8]) -> Vec<Pair> {
             (next[e], head[s]) = (head[s], e as u32);
         }
     }
-    let row = |t: usize| m.mat[m.tri[t][0] as usize];
-    let meta = |t: usize| row(t) as u32 & meta::MATERIAL | (*flags.get(row(t) as usize).unwrap_or(&0) as u32) << 9;
+    let meta = |t: usize| m.mat[m.tri[t][0] as usize] as u32 & meta::MATERIAL | (flag(t) as u32) << 9;
     let alike = |a: u32, b: u32, unit: bool| {
         let (a, b) = (a as usize, b as usize);
         let near = m.tint[a].to_le_bytes().iter().zip(m.tint[b].to_le_bytes()).all(|(x, y)| x.abs_diff(y) <= 12);

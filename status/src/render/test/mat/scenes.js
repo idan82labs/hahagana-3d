@@ -52,6 +52,11 @@ export function boards(ids) {
   return root(b.node(), g.node());
 }
 
+/** sample wall for close-ups: 0.58 m panels with a 22 cm ball in front, all materials in one picture. Panels face -y */
+export function tiles(name, ids, { x = 0, y = 0, z = .3, cols = 4, cell = .62, office = 0 } = {}) {
+  const b = new Builder(name), rows = Math.ceil(ids.length / cols); ids.forEach((id, i) => { const a = x + (i % cols) * cell, c = z + (rows - 1 - Math.floor(i / cols)) * cell, w = cell - .04; b.box(id, a, y, c, a + w, y + .03, c + w, { office }); b.sphere(id, [a + w - .13, y - .11, c + .12], .11, 96, { uv: [.69, .345], office }); }); return root(b.node());
+}
+
 /** one office floor with a curtain wall on SW, partition walls, ceiling grid lights: enough to judge interiors without any GLB */
 export function officeFloor(level = 'L05', { office = 1 } = {}) {
   const f = new Builder(level + '/floor'), w = new Builder(level + '/walls'), c = new Builder(level + '/ceiling'), l = new Builder(level + '/lights'), gl = new Builder(level + '/glass'), fr = new Builder(level + '/frames'), sl = new Builder(level + '/slab'), H = 2.95;

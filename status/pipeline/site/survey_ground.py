@@ -1,31 +1,37 @@
-"""Hero-zone ground survey -> data/site/ground.json   (python3 status/pipeline/site/survey_ground.py [plan.png])
+"""Hero-zone ground survey -> data/site/ground.json   (python3 status/pipeline/site/survey_ground.py)
 
-Input: survey_ground_data.py (measured control points).  Heights live in data/site/levels.json (survey_ground_levels.py).
+Input: survey_ground_data.py (measured control points).  Heights live in data/site/levels.json: run survey_ground_levels.py afterwards.
 
 How it works: every area is "painted" in a fixed order (later = on top); all outlines are noded together on a 1 mm grid and cut
 into faces, each face belongs to the top-most area that covers it.  So neighbouring surfaces share exactly the same vertices:
 no gaps, no overlaps, no T-junctions.  Slivers thinner than 6 cm are given to the neighbour with the longest common edge.
 
+Position: the survey keeps its own coordinates; survey_ground_place.py moves the result to the building position in data/frames.json.
+
 ground.json (frame B, metres, angles in degrees CCW)
   surfaces  {id, group, kind, ref, dz, uv_rot, poly (CCW), holes (CW)}   height of a point = ref surface + dz, see ground_model.surface_z
+            those with a key `ramp` lie behind a dropped kerb: height per vertex `dzv` (same order as poly) instead of the constant dz
   curbs     {id, path, closed, kind, h, w, ref, dz, joint, wear}   path = kerb face on the road side; raised side on the LEFT; the stone occupies
             0..w to the left of the path; its top lies dz + h above the reference surface `ref` (dz = level of the lower side, road = 0);
             h <= .03 = dropped kerb at a crossing; h1 (if present) = height at the end of the path: stones that slope down to a dropped kerb;
-            joint = stone length = length of one colour; wear 0 fresh paint .. 1 gone
-  ramps     paving behind the dropped kerbs: height rises from 0 at the kerb (path) to dz within `depth`, side flares `flare` long; the surfaces are
-            cut along the ramps: those with a key `ramp` have a height per vertex (dzv, same order as poly) instead of a constant dz
+            joint = stone length = length of one colour (which colour a path starts with was not measured); wear 0 fresh paint .. 1 gone
+  ramps     paving behind the dropped kerbs: rises from 0 at the kerb (path) to dz within `depth`, side flares `flare` long, s = dropped part of the path
   markings  solid|dashed|double|stop: path, w, dash [on, gap] (a dash starts at the first point), sep (double: distance of the centre lines)
-            crosswalk|hatch|blocks: quads (ready polygons)      arrow_*|diamond: p, rot (0 = points to +y), glyph polygon in `glyphs`
+            crosswalk|hatch|blocks: quads (ready polygons)      arrow_*|diamond: p, rot (0 = points to +y), size, polygon in `glyphs`
   lanes     centre lines in driving direction with the measured lane width, for traffic
-  stairs    foot and top line (seen from the street: foot first), up = plan direction, risers, tread
-  walls     like curbs: occupy 0..w to the left of the path, z_top relative to the plaza (one value or one per vertex)
+  stairs    foot and top line (seen from the street: foot first), up = plan direction, risers, tread, z_foot, z_top; the lowest riser goes down to the sidewalk
+  walls     like curbs: occupy 0..w to the left of the path, z_top relative to the plaza (one value or one per vertex), bottom = ground on the right-hand side
+  steps     (written by survey_ground_levels.py) vertical faces needed between neighbouring surfaces that no kerb closes: path [x, y, z low, z high],
+            higher surface on the left.  Those with the key `bridge` are the edges of the bridge deck: solid only for `bridge.deck_thickness`, open below
+  levels    (written by survey_ground_levels.py) heights of a few well-known points; the model itself is levels.json + ground_model.py
+  materials ids of data/materials.json: curbs = colours that alternate stone by stone (length `joint`), markings = paint per colour
 """
 import json, math, sys
 from pathlib import Path
 
 import numpy as np
-from shapely import STRtree, set_precision, unary_union
-from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box
+from shapely import STRtree, unary_union
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, substring, linemerge
 
@@ -35,6 +41,8 @@ import survey_ground_place as place                 # may move D, therefore befo
 from ground_model import SITE, rise
 
 OUT = SITE / "ground.json"
+MATERIALS = dict(curbs=dict(curb_stone=["curb_stone"], curb_red_white=["curb_red", "curb_white"], curb_black_white=["curb_black", "curb_white"], curb_red_yellow=["curb_red", "paint_yellow"]),
+                 markings=dict(white="paint_white", yellow="paint_yellow"))
 X0, X1, Y0, Y1 = D.ZONE
 RECT = box(X0, Y0, X1, Y1)
 NARROW = .06
@@ -63,8 +71,15 @@ def poly(parts):
 
 
 def smooth(g, n=2):
-    """corner cutting for natural outlines"""
-    P = np.array(g.exterior.coords[:-1]); P[:, 0] += 60 * (P[:, 0] > 197.9) - 60 * (P[:, 0] < -113.9); P[:, 1] += 60 * (P[:, 1] > 153.9) - 60 * (P[:, 1] < -118.9)     # corners on the outer border of the survey: push away
+    """corner cutting for natural outlines; edges that leave the survey (x -114..198, y -119..154) run on straight, so that its border does not round them"""
+    P = np.array(g.exterior.coords[:-1]); m = len(P); o = np.c_[1.0 * (P[:, 0] > 197.9) - (P[:, 0] < -113.9), 1.0 * (P[:, 1] > 153.9) - (P[:, 1] < -118.9)]; edge = o.any(1); Q = []
+    far = lambda a, b: b + 40 * (b - a) / np.hypot(*(b - a))
+    for k in range(m):
+        a, p, b = P[k - 1], P[k], P[(k + 1) % m]; ea, eb = edge[k - 1], edge[(k + 1) % m]
+        if not edge[k]: Q.append(p)
+        elif ea and eb: Q.append(p + 60 * o[k])
+        else: Q += ([] if ea else [p, far(a, p)]) + ([] if eb else [far(b, p), p])
+    P = np.array(Q)
     for _ in range(n): Q = np.roll(P, -1, 0); P = np.stack([.75 * P + .25 * Q, .25 * P + .75 * Q], 1).reshape(-1, 2)
     return Polygon(P).buffer(0).simplify(.06)
 
@@ -104,7 +119,7 @@ UV = {}                                                                         
 
 def ref_of(i, group):
     if i in REF: return REF[i]
-    if i.startswith(("nat_", "cem_")) or i in ("w_lot_dirt", "s_e_field", "s_s_field", "s_s_lawn1"): return "terrain"
+    if i.startswith(("nat_", "cem_")) or i in ("w_lot_dirt", "s_e_field", "s_e_lawn", "s_s_field", "s_s_lawn1"): return "terrain"
     if i.startswith(("fs_", "amb_", "cul_", "mun_yard")): return "south"
     return "street"
 
@@ -256,7 +271,8 @@ def kerbs():
     areas = {a[0]: a[4] for a in D.AREAS}
     for i, (h, dz) in D.INNER_KERBS.items():
         R = ring(areas[i] if i in areas else [i]); R = R if Polygon(R).exterior.is_ccw else R[::-1]; run("k_" + i, R, "curb_stone", .12, h, (), True, (), dz)
-    for i, P, ref, dz, h, w in D.PLOT["kerbs"]: add(i, P, "curb_stone", w, h, False, dz, 0, ref)                # low kerbs of the beds on our plaza
+    plot = poly(["plot_edge", "plot_se"])
+    for i, P, ref, dz, h, w in D.PLOT["kerbs"]: add(i, max(lines_of(LineString(P) & plot), key=lambda q: q.length).coords, "curb_stone", w, h, False, dz, 0, ref)                # low kerbs of the beds on our plaza
     return out
 
 
@@ -397,6 +413,7 @@ def build():
     G = {"_doc": "Ground survey of the hero zone, frame B, metres. Built by pipeline/site/survey_ground.py; heights: levels.json + pipeline/site/ground_model.py (surface_z, top_z). "
                  "curbs: raised side on the left of the path. markings: rot 0 = pointing to +y. ids with ~n = further parts of the same area.",
          "frame": "B", "zone": [round(v + place.S[i // 2], 3) for i, v in enumerate(D.ZONE)], "registration": place.INFO,
+         "materials": MATERIALS,
          "refs": {"street": "street model (levels.json z_street); road = dz 0", "terrain": "natural ground", "yard": "building-materials yard, below the road", "south": "station yards, above the road",
                   "verge": "slope between the Bar-Yehuda path and those yards", "plaza": "our plaza 0.00", "plot": "our lawns, beds and ramp (fine grid)", "stairs": "see stairs"},
          "surfaces": [dict(id=s["id"], group=s["group"], kind=s["kind"], ref=s["ref"], dz=s["dz"], uv_rot=s["uv_rot"], **{k: s[k] for k in ("ramp", "dzv") if k in s}, poly=xy(s["geom"].exterior.coords[:-1]), holes=[xy(r.coords[:-1]) for r in s["geom"].interiors]) for s in S],

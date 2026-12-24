@@ -24,7 +24,7 @@ export function createPicker(world, { offset, cutaway, explode }) {
       return best;
     },
     /** → {level, office, point, kind} or null */
-    outside(r) { const h = this.cast(r); if (!h || !h.level || h.kind === 'roof') return h?.level ? { level: 'L11', office: null, point: h.p, kind: h.kind } : null; const l = offices(h.level), o = (h.q && l.find(o => o.poly && pip(o.poly, h.q[0], h.q[1]))) || nearestOffice(l, h.p[0], h.p[1], h.kind === 'floor' ? .3 : 2.6); return { level: h.level, office: o?.id || null, point: h.p, kind: h.kind }; },
+    outside(r) { const h = this.cast(r); if (h && world.near && world.near.hit(r.o, r.d) < h.t - 1) return null; /* a neighbour is in front */ if (!h || !h.level || h.kind === 'roof') return h?.level ? { level: 'L11', office: null, point: h.p, kind: h.kind } : null; const l = offices(h.level), o = (h.q && l.find(o => o.poly && pip(o.poly, h.q[0], h.q[1]))) || nearestOffice(l, h.p[0], h.p[1], h.kind === 'floor' ? .3 : 2.6); return { level: h.level, office: o?.id || null, point: h.p, kind: h.kind }; },
     /** from inside storey L: the floor point (or the wall in front of it) */
     inside(r, L, z = L.ffl) { const { o, d } = r, open = L.open; let t = d[2] < -1e-4 ? (z - o[2]) / d[2] : 60, kind = d[2] < -1e-4 ? 'floor' : 'far'; if (open) for (let k = 0; k < 3 && kind === 'floor'; k++) t = (L.ffl + L.floorZ(o[0] + d[0] * t, o[1] + d[1] * t, 0) - o[2]) / d[2]; const w = L.ray(o[0], o[1], d[0], d[1], t, null, true); if (w < t - .02) { t = w; kind = 'wall'; } const p = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]; return { level: L.id, office: L.officeAt(p[0], p[1])?.id || null, point: p, kind, dist: t }; },
   };

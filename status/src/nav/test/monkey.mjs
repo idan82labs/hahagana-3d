@@ -1,9 +1,9 @@
 // Random commands and input that interrupt each other, checked frame by frame: the camera is finite, never underground, never in or through a wall,
-// mode and state agree, nothing gets stuck, no errors. usage: node src/nav/test/monkey.mjs [--data real] [--seed 1] [--n 160] [--log]
+// mode and state agree, nothing gets stuck, no errors. usage: node src/nav/test/monkey.mjs [--data real|none] [--seed 1] [--n 160] [--log]
 import { bench } from './headless.mjs'; import { done, ok, rng, town } from './kit.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i < 0 ? d : process.argv[i + 1]; }, data = arg('--data', 'fixture'), seed = +arg('--seed', 1), N = +arg('--n', 160), verbose = process.argv.includes('--log');
 const b = await bench({ params: `data=${data}&manual=1&model=0&aa=0&shot=dusk_corner` }), R = rng(seed), T = globalThis.T, W = T.world, nav = T.nav, pick = l => l[Math.floor(R() * l.length)], { mouse: M, keyboard: K } = b.page, trail = [], issues = new Map(), px = () => [80 + R() * 1120, 60 + R() * 600];
-const bump = town(); let high = 0; const note = (k, d) => { if (!issues.has(k)) issues.set(k, { n: 0, d, trail: trail.slice(-5) }); issues.get(k).n++; };
+const bump = data === 'none' ? () => null : town(); let high = 0; const note = (k, d) => { if (!issues.has(k)) issues.set(k, { n: 0, d, trail: trail.slice(-5) }); issues.get(k).n++; };
 const offices = T.ctx.offices.map(o => o.id), levels = W.defs.map(d => d.id), shots = Object.keys(T.ctx.shots).filter(k => T.ctx.shots[k]?.eye);
 const act = { shot: [5, () => { const n = pick(shots); nav.goShot(n); return n; }], office: [offices.length ? 6 : 0, () => { const o = pick(offices); nav.enterOffice(o, Math.floor(R() * 3)); return o; }], exitOffice: [3, () => { nav.exitOffice(); }], other: [3, () => { nav.otherSide(); }], next: [2, () => { nav.nextView(); }],
   walk: [4, () => { const l = pick([...levels, undefined]); nav.enterWalk(l); return l; }], exitWalk: [2, () => { nav.exitWalk(); }], lift: [4, () => { const l = pick(levels); nav.takeElevator(l); return l; }], walkTo: [5, () => { const w = nav.debug.walk.walker; if (w) nav.walkTo(w.x + (R() - .5) * 26, w.y + (R() - .5) * 26); }],

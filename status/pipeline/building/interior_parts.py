@@ -1,17 +1,19 @@
 """Walls, skirting, floors, slab, ceilings and wall cladding of one storey (called by interior.py)."""
-import math, zlib
+import json, math, zlib
 import numpy as np
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
 from interior_plan import *
-from meshkit import Kit, triangulate, ccw
+from meshkit import Kit
 
 GAP = .012           # shadow gap between ceiling boards and walls
 SOFT = CEIL + .05    # upper end of the visible board edges
 TOP = CEIL + .17     # closing plate above the ceilings = top of the blind pocket = top of the walls in part "walls"
 POCKET = .19         # width of the blind pocket behind the glazing
 MARGIN = .30         # plain gypsum margin around the acoustic field
-SLAT = 1.2 / 28      # pitch of the slats in the texture wood_slats_panel
+MATS = {k: v for k, v in json.loads((ROOT / "data/materials.json").read_text()).items()}
+pick = lambda *ids: next((i for i in ids if i in MATS), ids[-1])
+STONE, SLATS, JOINT = pick("bld_stone_wall", "stone_beige"), pick("bld_slat_walnut", "wood_walnut"), pick("bld_joint_dark", "metal_black")      # same finishes as the lobby on the ground floor
 CH = .005            # bevel of outer wall corners
 Z0 = -.02            # walls and finishes start a little inside the concrete
 rnd = lambda *k: zlib.crc32(repr(tuple(round(float(v), 2) if not isinstance(v, str) else v for v in k)).encode()) / 2 ** 32
@@ -19,7 +21,7 @@ rnd = lambda *k: zlib.crc32(repr(tuple(round(float(v), 2) if not isinstance(v, s
 # room kind -> wall material, tint, skirting (material, height, thickness)
 SKIRT_OFFICE, SKIRT_COMMON = ("skirting", .08, .012), ("bronze_dark", .07, .008)
 WALL = {"office": ("plaster_white", None, SKIRT_OFFICE), "corridor": ("paint_warm", None, SKIRT_COMMON), "lobby": ("paint_warm", None, SKIRT_COMMON),
-        "lift_lobby": ("stone_beige", (.32, .30, .28, 1), None), "mamad": ("plaster_white", None, ("skirting", .08, .01)), "stairs": ("plaster_white", None, ("terrazzo", .09, .012)),
+        "lift_lobby": (JOINT, None, None), "mamad": ("plaster_white", None, ("skirting", .08, .01)), "stairs": ("plaster_white", None, ("terrazzo", .09, .012)),
         "wet": ("tile_wc_wall", None, None), "utility": ("plaster_white", None, None), "shaft": ("concrete_light", None, None), "lift": ("concrete_light", None, None)}
 FLOOR = {"office": "floor_office", "corridor": "porcelain_corridor", "lobby": "porcelain_corridor", "mamad": "vinyl_light", "stairs": "terrazzo", "wet": "tile_wc_floor", "utility": "concrete_polished",
          "balcony_shared": "deck_porcelain", "balcony_assigned": "deck_porcelain", "terrace": "deck_porcelain"}
@@ -49,14 +51,14 @@ class Build:
         """polygon given in (s, z) on the vertical plane through p along d; the front looks to right(d)"""
         n = right(d); o = np.asarray(p, float) + n * off
         for q in polys(poly):
-            v, t = triangulate(ring(q.exterior.coords), [ring(h.coords) for h in q.interiors])
+            v, t = tri(q)
             if not len(t): continue
             part.tris(mat, np.c_[o[0] + d[0] * v[:, 0], o[1] + d[1] * v[:, 0], v[:, 1]], np.c_[v[:, 0] + uv[0], v[:, 1] + uv[1]], t, np.tile((n[0], n[1], 0.0), (len(v), 1)), color)
 
     def flat(s, part, mat, g, z, up=True, uv_rot=0.0, uv_org=(0, 0), color=None, scale=1.0):
         for q in polys(g):
             if q.area < 1e-6: continue
-            v, t = triangulate(ring(q.exterior.coords), [ring(h.coords) for h in q.interiors])
+            v, t = tri(q)
             if not len(t): continue
             c, w = math.cos(uv_rot), math.sin(uv_rot); e = (v - np.asarray(uv_org, float)) * scale
             part.tris(mat, np.c_[v, np.full(len(v), z)], np.c_[e[:, 0] * c + e[:, 1] * w, -e[:, 0] * w + e[:, 1] * c], t if up else t[:, ::-1], np.tile((0, 0, 1.0 if up else -1.0), (len(v), 1)), color)
@@ -154,9 +156,13 @@ class Build:
         for o in L.open:
             mat = "concrete_light" if o.kind in ("elevator", "shelter") else "plaster_white"
             for k in (-1, 1):
-                c = o.c + o.u * k * o.w / 2; d = o.n * k                     # room (the opening) on the right
-                if L.mass.distance(Point(c + o.u * k * .01)) > .001: continue
+                c = o.c + o.u * k * o.w / 2; d = -o.n * k                    # the opening is on the right
+                if L.mass.distance(Point(c + o.u * k * .01)) > .001 or any(q is not o and q.cut.covers(Point(c + o.u * k * .01)) for q in L.open): continue      # wall ends or the next opening begins here
                 p = c - d * o.t / 2; s.plane(s.walls, mat, p, d, box(0, Z0, o.t, o.h), (0, 0))
+            for k in (-1, 1):                                                    # a cross wall that reaches into the opening shows its end
+                g = LineString([o.c - o.u * o.w / 2 + o.n * k * (o.t / 2 + .006), o.c + o.u * o.w / 2 + o.n * k * (o.t / 2 + .006)]).intersection(L.mass); d = o.u * k; p = o.c + o.n * k * o.t / 2
+                for q in getattr(g, "geoms", [g]):
+                    if q.geom_type == "LineString" and q.length > .003: a, b = sorted(float((np.array(c) - p) @ d) for c in (q.coords[0], q.coords[-1])); s.plane(s.walls, "plaster_white", p, d, box(a, Z0, b, o.h))
             s.flat(s.walls, mat, o.poly, o.h, up=False)
         # section through the walls (seen in the cutaway): concrete grey, light partitions white
         solid = unary_union([pt.wall_poly(w) for w in L.walls.values() if w["kind"] in ("core", "mamad", "shaft") and pt.full_height(w)] + [g for _, g in L.solids])
@@ -368,7 +374,7 @@ class Build:
             for g in getattr(ln, "geoms", [ln]):
                 if g.geom_type == "LineString" and g.length > .5:
                     e0, e1 = (np.array(c) for c in (g.coords[0], g.coords[-1])); w = unit(e1 - e0)
-                    s.ceil.tube([(*(e0 + w * .03), TOP - .055), (*(e1 - w * .03), TOP - .055)], .034, "blind_screen" if "blind_screen" in s.mats else "fabric_oat", seg=8, caps=False)
+                    s.ceil.tube([(*(e0 + w * .03), TOP - .055), (*(e1 - w * .03), TOP - .055)], .034, "fabric_oat", seg=8, caps=False)
 
     def common_ceiling(s):
         """gypsum with a flush light line on the axis of every straight stretch; lift lobby with a light joint along the walls"""
@@ -422,9 +428,10 @@ class Build:
         u = (rnd(f.p[0], f.p[1], x0, z0) * 2.4, rnd(f.p[1], x1, z0, "v") * 2.4) if shift else (float(f.p @ f.d), 0.0); q = lambda a, b: (a + u[0], b + u[1])
         s.walls.quad(mat, P(x0 + j, t, z0 + j), P(x1 - j, t, z0 + j), P(x1 - j, t, z1 - j), P(x0 + j, t, z1 - j), [q(x0 + j, z0 + j), q(x1 - j, z0 + j), q(x1 - j, z1 - j), q(x0 + j, z1 - j)], color=color)
         o = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]; i = [(x0 + j, z0 + j), (x1 - j, z0 + j), (x1 - j, z1 - j), (x0 + j, z1 - j)]
+        c4 = np.array([(.10, .09, .08, .4)] * 2 + [tuple(color or (1, 1, 1, 1))] * 2)   # the bevels run into a dark joint
         for k in range(4):
             a, b, c, d = o[k], o[(k + 1) % 4], i[(k + 1) % 4], i[k]
-            s.walls.quad(mat, P(a[0], 0, a[1]), P(b[0], 0, b[1]), P(c[0], t, c[1]), P(d[0], t, d[1]), [q(*a), q(*b), q(*c), q(*d)], color=color)
+            s.walls.quad(mat, P(a[0], 0, a[1]), P(b[0], 0, b[1]), P(c[0], t, c[1]), P(d[0], t, d[1]), [q(*a), q(*b), q(*c), q(*d)], color=c4)
 
     def stone_wall(s, f, t=.010):
         """large stone panels like the lift lobby of the brochure: a course above the door heads, irregular wide and narrow panels below"""
@@ -438,32 +445,37 @@ class Build:
             for i in range(len(cuts) - 1):
                 x0, x1 = cuts[i], cuts[i + 1]; r = rnd(x0, x1, f.p[0], "z")
                 zz = [0.0, head] if r < .42 else [0.0, 1.17, head] if r < .72 else [0.0, 1.56, head]
-                for z0, z1 in zip(zz[:-1], zz[1:]): s.slab_panel(f, x0, x1, z0, z1, t, "stone_beige")
+                for z0, z1 in zip(zz[:-1], zz[1:]): s.slab_panel(f, x0, x1, z0, z1, t, STONE)
         k = max(1, round(f.L / 1.55)); q = [.7 + .6 * rnd(f.p[0], f.p[1], i, "t") for i in range(k)]; q = np.concatenate([[0], np.cumsum(q) / sum(q)]) * f.L
         for x0, x1 in zip(q[:-1], q[1:]):
             g = [n for n in f.notch if n[3] + .01 > head + .02 and n[0] < x1 and n[1] > x0]
-            if not g: s.slab_panel(f, x0, x1, head, H, t, "stone_beige")
+            if not g: s.slab_panel(f, x0, x1, head, H, t, STONE)
 
-    def slat_panel(s, f, x0, x1, z1=None, t=.018, trim=.010, gaps=()):
-        """walnut slats between bronze edges, `gaps` = [(lo, hi, z)] door openings that are left out; returns the thickness"""
-        z1 = CEIL - .012 if z1 is None else z1; G = box(x0, 0, x1, z1); u0 = x0 + trim
-        for lo, hi, z in gaps: G = G.difference(box(lo, -1, hi, z))
-        inner = G.intersection(box(x0 + trim, 0, x1 - trim, z1 - trim)); s.plane(s.walls, "wood_slats_panel", f.p, f.d, inner, (-u0, 0), off=t); T = t + .005
-        s.plane(s.walls, "bronze_dark", f.p, f.d, G.difference(inner), (0, 0), off=T); P = lambda q, off, z: (*(f.p + f.d * q + f.n * off), z)
-        for g in polys(G):
-            for r in rings(g):
-                for a, b in zip(r, r[1:] + r[:1]):
-                    if a[1] < 1e-6 and b[1] < 1e-6: continue
-                    Q = [P(a[0], 0, a[1]), P(b[0], 0, b[1]), P(b[0], T, b[1]), P(a[0], T, a[1])]; s.walls.quad("bronze_dark", *Q)
-        for g in polys(inner):
-            for r in rings(g):
-                for a, b in zip(r, r[1:] + r[:1]):
-                    if abs(a[0] - b[0]) < 1e-6 and min(abs(a[0] - x0 - trim), abs(a[0] - x1 + trim)) < 1e-6 or abs(a[1] - b[1]) < 1e-6 and abs(a[1] - z1 + trim) < 1e-6: s.walls.quad("bronze_dark", P(b[0], t, b[1]), P(a[0], t, a[1]), P(a[0], T, a[1]), P(b[0], T, b[1]))
-        s.clad.setdefault(id(f), []).append((x0, x1, t)); return t
-
-    def slat_width(s, w, trim=.010):
-        """largest width not above w that ends in a joint between two slats"""
-        return math.floor((w - 2 * trim) / SLAT + 1e-6) * SLAT + 2 * trim
+    def slat_panel(s, f, x0, x1, z1=None, gaps=(), d=.022, pitch=.060, w=.040, trim=.010, base=.07):
+        """walnut battens in front of a dark ground in a bronze frame with a plinth; `gaps` = [(lo, hi, z)] door openings that are left out; returns the thickness"""
+        z1 = CEIL - .012 if z1 is None else z1; b0, F = .003, .003 + d; T, ch, W = F + .004, .003, s.walls; P = lambda q, off, z: (*(f.p + f.d * q + f.n * off), z)
+        G = box(x0, 0, x1, z1); I = box(x0 + trim, base, x1 - trim, z1 - trim); gaps = [g for g in gaps if g[1] > x0 + .001 and g[0] < x1 - .001]
+        for lo, hi, z in gaps: G = G.difference(box(lo, -1, hi, z)); I = I.difference(box(lo - trim, -1, hi + trim, z + trim))
+        G, I = (MultiPolygon([q for q in polys(mitre(mitre(g, -.004), .004)) if q.area > 1e-3]) for g in (G, I)); s.plane(W, JOINT, f.p, f.d, I, off=b0, color=(1, 1, 1, .45)); s.plane(W, "bronze_dark", f.p, f.d, G.difference(I), off=T)
+        for g, inward in ((G, False), (I, True)):
+            for q in polys(g):
+                for r in rings(q):
+                    for a, b in zip(r, r[1:] + r[:1]):
+                        if not inward and a[1] < 1e-6 and b[1] < 1e-6: continue
+                        a, b, o = (b, a, b0) if inward else (a, b, 0); W.quad("bronze_dark", P(a[0], o, a[1]), P(b[0], o, b[1]), P(b[0], T, b[1]), P(a[0], T, a[1]))
+        xs = sorted({x0 + trim, x1 - trim, *(min(max(v, x0 + trim), x1 - trim) for lo, hi, _ in gaps for v in (lo - trim, hi + trim))}); V, U, N, C = [], [], [], []
+        for a, b in zip(xs[:-1], xs[1:]):                                        # own division beside and above the doors: battens end cleanly at their frames
+            if b - a < .030: continue
+            z0 = max([base] + [z + trim for lo, hi, z in gaps if lo < (a + b) / 2 < hi]); n = max(1, round((b - a) / pitch)); p = (b - a) / n; h = w / 2 * min(1.0, p / pitch)
+            prof = np.array([(-h, b0), (-h, F - ch), (-h + ch, F), (h - ch, F), (h, F - ch), (h, b0)]); seg = np.diff(prof, axis=0); ln = np.hypot(*seg.T); per = np.r_[0, np.cumsum(ln)]
+            if z1 - trim - z0 < .05: continue
+            for i in range(n):
+                c = a + (i + .5) * p; u, v = rnd(f.p[0], f.p[1], c, "u") * 1.2, rnd(f.p[0], f.p[1], c, "v") * 1.2; k = 1 - .12 * rnd(c, f.p[1], f.p[0], "k")
+                for j in range(5):
+                    (qa, oa), (qb, ob) = prof[j], prof[j + 1]; m = f.d * (-seg[j, 1] / ln[j]) + f.n * (seg[j, 0] / ln[j]); V += [P(c + qa, oa, z0), P(c + qb, ob, z0), P(c + qb, ob, z1 - trim), P(c + qa, oa, z1 - trim)]; N += [(*m, 0)] * 4
+                    U += [(u + per[j], z0 + v), (u + per[j + 1], z0 + v), (u + per[j + 1], z1 + v), (u + per[j], z1 + v)]; C += [(k, k, k, q) for q in ((.4, 1, 1, .4) if j == 0 else (1, .4, .4, 1) if j == 4 else (1, 1, 1, 1))]
+        if V: q = np.arange(len(V) // 4)[:, None] * 4; W.tris(SLATS, V, U, np.concatenate([q + [0, 1, 2], q + [0, 2, 3]], 1).reshape(-1, 3), N, np.array(C))
+        s.clad.setdefault(id(f), []).append((x0, x1, F)); return F
 
     def claddings(s):
         """stone and slats in the lift lobby, a slatted portal around the way to it, slats beside the office entrances"""
@@ -473,21 +485,21 @@ class Build:
             glazed = [q for q in f.notch if q[4].kind in ("double", "glass", "sliding") and q[4].h > 2.0]
             if f.room.role == "lift":
                 if any(o.kind == "elevator" for *_, o in f.notch) or not glazed: s.stone_wall(f); continue
-                w = .014                                                         # light line in both corners, slats from corner to corner
-                for a in (0.0, f.L - w): s.plane(s.walls, "lobby_led", f.p, f.d, box(a, 0, a + w, CEIL + .03), off=.004)
-                s.slat_panel(f, w, f.L - w, z1=CEIL + .03, gaps=[(lo - lap, hi + lap, z1 + lap) for lo, hi, _, z1, _ in f.notch]); s.clad[id(f)] = [(0, f.L, .018)]; continue
+                e, w = .011, .031                                                # light line beside the stone in both corners, slats in between
+                for a in (e, f.L - w): s.plane(s.walls, "lobby_led", f.p, f.d, box(a, 0, a + w - e, CEIL + .03), off=.004)
+                t = s.slat_panel(f, w, f.L - w, z1=CEIL + .03, gaps=[(lo - lap, hi + lap, z1 + lap) for lo, hi, _, z1, _ in f.notch]); s.clad[id(f)] = [(0, f.L, t)]; continue
             if any(o.kind == "elevator" for *_, o in f.notch): s.stone_wall(f); continue
             for lo, hi, z0, z1, o in f.notch:
                 other = o.rp if o.rm is f.room else o.rm
                 if other is None: continue
                 iv = s.free_iv(f, .052); lft = [q for q in iv if abs(q[1] - (lo - .052)) < .01]; rgt = [q for q in iv if abs(q[0] - (hi + .052)) < .01]
                 if other.role == "lift":                                         # portal around the way to the lifts
-                    a, b = (lft[0][0] if lft else lo - lap), (rgt[0][1] if rgt else hi + lap); a, b = max(a, lo - 1.25), min(b, hi + 1.25); b = a + s.slat_width(b - a); s.slat_panel(f, a, b, gaps=[(lo - lap, hi + lap, z1 + lap)])
+                    a, b = (lft[0][0] if lft else lo - lap), (rgt[0][1] if rgt else hi + lap); a, b = max(a, lo - 1.25), min(b, hi + 1.25); s.slat_panel(f, a, b, gaps=[(lo - lap, hi + lap, z1 + lap)])
                 elif o.kind == "single" and other.kind == "office":
                     hinge = o.d.get("hinge") or o.d["c"]; side = float((np.array(hinge) - o.c) @ f.d)          # slats on the lock side
                     q = (rgt if side < 0 else lft) or (lft if side < 0 else rgt)
                     if not q: continue
-                    q = q[0]; right_side = q[0] > hi; w = s.slat_width(min(.56, q[1] - q[0] - .06))
+                    q = q[0]; right_side = q[0] > hi; w = min(.56, q[1] - q[0] - .06)
                     if w < .23: continue
                     a = q[0] if right_side else q[1] - w; t = s.slat_panel(f, a, a + w); s.portal[o.id] = (f, a + w / 2, t)
 

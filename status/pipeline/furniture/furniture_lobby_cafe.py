@@ -32,15 +32,15 @@ def counter():
         o.append(cbox(((xs + xl - T) / 2, 0, ZA - T), (xl - T - xs, D, T), STONE, be)); o += slab([(-.40, 0), (.40, 0), (.40, ZA), (-.40, ZA)], xl - T, T, STONE, L)
         # customer front
         x0, x1 = xr + T + .004, xs - .022; xm = (x0 + xs) / 2
-        o += batten_wall(x0, x1, yf, .105, ZL - T - .030, L); o.append(cbox((xm, yf - .035, 0), (xs - x0, .02, .105), BLK, 0, faces="YZ"))
-        if L < 2: o += [cbox((xm, yf + .004, .098), (xs - x0, .044, .008), "bronze_dark", 0), cbox((xm, yf + .002, ZL - T - .028), (xs - x0, .012, .028), BLK, 0, faces="yYz")]
+        o += batten_wall(x0, x1, yf, .105, ZL - T - .026, L); o.append(cbox((xm, yf - .035, 0), (xs - x0, .02, .105), BLK, 0, faces="YZ"))
+        if L < 2: o += [cbox((xm, yf + .004, .098), (xs - x0, .044, .008), "bronze_dark", 0), cbox((xm, yf + .002, ZL - T - .028), (xs - x0, .012, .028), BLK, 0, faces="Y"), cbox((xm, yf + .005, ZL - T - .028), (xs - x0, .032, .006), BLK, 0, faces="YzZ")]
         o.append(quad((xs - .02, yf + .016, ZL - T - .0015), (x0, yf + .016, ZL - T - .0015), (x0, yf + .034, ZL - T - .0015), (xs - .02, yf + .034, ZL - T - .0015), "lobby_led") if L == 2 else cbox((xm, yf + .018, ZL - T - .009), (xs - x0 - .03, .014, .009), "lobby_led", 0, faces="xXyYz"))
         o += slab([(-.38, 0), (yf + .012, 0), (yf + .012, ZL - T), (.10, ZL - T), (.10, ZW - .03), (-.38, ZW - .03)], xs - .020, .020, OAK, L, .002)
         # low part: apron and back panel leave knee space towards the customer
         o.append(cbox(((xs + xl - T) / 2, -.17, 0), (xl - T - xs, .02, ZA - T), OAK, 0, grain="z", key="lowback", faces="yY"))
         if L < 2: o.append(cbox(((xs + xl - T) / 2, -.156, .0), (xl - T - xs, .008, .08), BLK, 0, faces="YZ")); o.append(cbox(((xs + xl - T) / 2, .352, ZA - T - .008), (xl - T - xs - .04, .012, .008), "lobby_led", 0, faces="xXyYz"))
         # staff side: steel worktop, upstand, modules
-        xa, xb = xr + T, xs - .02; o.append(cbox(((xa + xb) / 2, -.15, ZW - .03), (xb - xa, .50, .03), ST, be)); o.append(cbox(((xa + xb) / 2, .105, ZW), (xb - xa, .010, ZL - T - ZW), ST, 0, faces="yY" if L else "yYz")); o.append(cbox(((xa + xb) / 2, -.30, 0), (xb - xa, .02, .10), BLK, 0, faces="yZ")); n = 5; w = (xb - xa) / n
+        xa, xb = xr + T, xs - .02; o.append(cbox(((xa + xs) / 2 - .001, -.1475, ZW - .03), (xs - xa + .006, .505, .03), ST, be)); o.append(cbox(((xa + xb) / 2, .105, ZW), (xb - xa, .010, ZL - T - ZW), ST, 0, faces="yY" if L else "yYz")); o.append(cbox(((xa + xb) / 2, -.30, 0), (xb - xa, .02, .10), BLK, 0, faces="yZ")); n = 5; w = (xb - xa) / n
         if L == 2: o.append(quad((xa, -.375, .10), (xb, -.375, .10), (xb, -.375, ZW - .03), (xa, -.375, ZW - .03), "laminate_dark"))
         else:
             o.append(cbox(((xa + xb) / 2, -.355, .10), (xb - xa, .004, ZW - .13), BLK, 0, faces="y"))
@@ -62,7 +62,7 @@ def counter():
             o += at(tag(L), -.170, .345, ZL, -3) + at(tag(L, "card_choc"), .15, .345, ZL, 4)
         for i, (x, y, k) in enumerate(((-1.62, .25, 9), (-1.72, .20, 6), (-1.83, .26, 10))): o += at(paper_cups(P, k), x, y, ZL) if L < 2 or i == 2 else []
         # low part: menu card, tulips in a vase
-        if L < 2: u = reg("open"); w_, h_ = .16, .099; q = [quad((w_ / 2, .0, .004), (-w_ / 2, .0, .004), (-w_ / 2, -.026, h_), (w_ / 2, -.026, h_), "lobby_print", uv=[(u[0], u[1]), (u[2], u[1]), (u[2], u[3]), (u[0], u[3])]), quad((-w_ / 2, -.0015, .004), (w_ / 2, -.0015, .004), (w_ / 2, -.0275, h_), (-w_ / 2, -.0275, h_), "lobby_prop_matte").tint("#2a2c2e"), cbox((0, -.012, 0), (.11, .05, .008), BLK, .001 if L == 0 else 0)]; o += at(q, 1.52, .22, ZA, 0)
+        if L < 2: u = reg("open"); w_, h_ = .16, .099; q = [quad((w_ / 2, .0, .004), (-w_ / 2, .0, .004), (-w_ / 2, -.026, h_), (w_ / 2, -.026, h_), "lobby_print", uv=[(u[0], u[1]), (u[2], u[1]), (u[2], u[3]), (u[0], u[3])]), quad((-w_ / 2, 0, .004), (w_ / 2, 0, .004), (w_ / 2, -.026, h_), (-w_ / 2, -.026, h_), "lobby_prop_matte").tint("#2a2c2e"), cbox((0, -.012, 0), (.11, .05, .008), BLK, .001 if L == 0 else 0)]; o += at(q, 1.52, .22, ZA, 0)
         return o + (at(pot_plant(L, .055, .095, 0, "cp"), 1.98, .05, ZA) if L < 2 else [])
     make("cafe_counter", b, stretch="w", ao_dist=.35, note="customer side +y, staff side -y; ledge 1.15 m, worktop 0.92 m, accessible part 0.80 m high at the +x end (left for the customer); till, espresso machine and goods are part of the model, stretch only within about +/-15 %", extra=dict(name_en="Cafe counter", name_he="דלפק בית קפה"))
 

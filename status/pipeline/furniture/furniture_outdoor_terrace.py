@@ -196,7 +196,7 @@ def roof_bar(q):
     from furniture_outdoor_kit import _offset as _of
     def _o(R, e): return _of(np.asarray(R), e)
     def _fan(n, P): F = np.array([[0, i, i + 1, -1] for i in range(1, n - 1)]); return F, boxuv(P, F)
-    g.add(bowl(hole, .17), bowl(hole2, .20)); 
+    g.add(bowl(hole, .17), bowl(hole2, .15)); 
     if q == 0: g.add(lathe([(0, 0), (.022, 0), (.026, .0015), (.020, .003), (0, .002)], "chrome", seg=16).move(sx, syc, zt - .170)); g.add(rbox((.340, .235, .015), "plastic_white", (.245, syc - .010, zt), r=.004, seg=2)); g.add(tube([(.150, syc - .02, zt + .0162), (.268, syc - .028, zt + .0162)], None, SS, sec=np.array([(-.012, -.0006), (.010, -.0010), (.010, .0010), (-.012, .0006)]), up=(0, 0, 1), caps="flat")); g.add(rbox((.108, .021, .015), "plastic_black", (.322, syc - .0315, zt + .0150), r=.005, seg=2))
     # tap
     tx, ty = sx, -.050; g.add(tube(fillet([(tx, ty, zt - .002), (tx, ty, zt + .285), (tx, ty - .155, zt + .285), (tx, ty - .155, zt + .205)], (0, .060, .060, 0), S(q, 6, 2, 1)), .0105, "chrome", seg=S(q, 12, 6, 3), up=(1, 0, 0))); g.add(lathe([(.026, 0), (.026, .004), (.018, .010), (.016, .050), (.0105, .052)] if q == 0 else [(.026, 0), (.016, .05)], "chrome", seg=S(q, 16, 8, 4)).move(tx, ty, zt - .001))
@@ -225,7 +225,7 @@ def roof_bar(q):
         def bottle(x, y, z, r, h, m): return lathe([(0, z), (r, z), (r, z + h * .58), (r * .42, z + h * .76), (r * .38, z + h * .97), (0, z + h)], m, seg=7, ang=45).move(x, y, 0)
         for z in (.100, .341, .591):
             for i in range(6): x = a + .085 + i * .088; g.add(bottle(x + rn.uniform(-.004, .004), -.300 + rn.uniform(-.01, .01), z, .031, .205, "plastic_white").dye(((.17, .075, .025), (.055, .15, .065), (.62, .17, .04))[int(rn.integers(0, 3))]))
-        for z, h, r in ((.353, .115, .034), (.603, .145, .030)):
+        for z, h, r in ((.353, .115, .034), (.603, .125, .030)):
             for i in range(6): g.add(lathe([(r * .78, z), (r, z + h), (r * .90, z + h), (r * .70, z + .008), (0, z + .008)], "glass_partition", seg=8).move(cols[2] + .085 + i * .102, -.300, 0))
         g.add(rbox((.46, .30, .20), "wood_oak", ((cols[2] + cols[3]) / 2, -.215, .100), r=.004, seg=1, grain="x"))
     return g

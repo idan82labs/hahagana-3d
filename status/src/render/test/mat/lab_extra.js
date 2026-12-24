@@ -14,3 +14,11 @@ export async function stress(ctx, nf = 6000, np = 4000) {
   await Promise.all(hs.map(h => h.ready)); return hs;
 }
 export async function lineup(ctx, ids, opts = {}) { const { x0 = -6, y0 = -20, pitch = 2 } = opts; return ctx.instancer.add({ items: ids.map((id, i) => ({ id, p: [x0 + (i % 6) * pitch, y0 + Math.floor(i / 6) * 2.4], rot: 180 - 25, z: 0 })), office: 0 }).ready; }
+/** stand-in car (extruded profile, bevelled) until assets/vehicles exists: tests car paint, coat and the shade under cars */
+export function fakeCar(ctx, path = 'assets/vehicles/test_car.glb') {
+  const root = new THREE.Group(), g = new THREE.Group(); g.name = g.userData.name = 'LOD0'; const add = (geo, name) => { if (!geo.index) geo.setIndex([...Array(geo.attributes.position.count).keys()]); g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ name }))); };
+  const ex = (pts, w, b, name) => { const s = new THREE.Shape(); s.moveTo(...pts[0]); s.splineThru(pts.slice(1).map(p => new THREE.Vector2(...p))); s.closePath(); const e = new THREE.ExtrudeGeometry(s, { depth: w - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 4, curveSegments: 24 }); e.translate(0, 0, -(w - 2 * b) / 2); add(e, name); };
+  ex([[-2.15, .32], [-2.2, .62], [-1.95, .86], [-.9, .95], [.6, .98], [1.9, .95], [2.15, .78], [2.12, .34]], 1.8, .07, 'car_paint'); ex([[-1.0, .94], [-.35, 1.36], [.5, 1.42], [1.3, 1.3], [1.85, .96]], 1.5, .1, 'glass_dark' in ctx.matDefs ? 'plastic_black' : 'plastic_black');
+  for (const x of [-1.35, 1.35]) for (const z of [-.8, .8]) { const t = new THREE.CylinderGeometry(.33, .33, .22, 28); t.rotateX(Math.PI / 2); t.translate(x, .33, z); add(t, 'rubber_black'); const r = new THREE.CylinderGeometry(.2, .2, .235, 20); r.rotateX(Math.PI / 2); r.translate(x, .33, z); add(r, 'chrome'); }
+  root.add(g); ctx.assets.track(path, async () => ({ scene: root })); return path;
+}

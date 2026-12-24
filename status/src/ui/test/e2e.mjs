@@ -1,16 +1,17 @@
 // Walks through the interface like a visitor and checks what the model state, the page and a reloaded share link say.
-// usage: status/tools/heavy node status/src/ui/test/e2e.mjs [--real 1] [--only desk,links,floor4,keys,phone,framed,data] [--shots DIR]
+// usage: status/tools/heavy node status/src/ui/test/e2e.mjs [--real 1] [--only desk,links,floor4,layout,keys,phone,framed,data] [--shots DIR]
+//        short jobs: --only layout --form desk,laptop,tablet,small,port,land --lang he,en   |   --only framed --frame strict,open,phone
 import fs from 'node:fs';
 import path from 'node:path';
 import { args } from '../../../tools/browser.mjs';
-import { session } from './harness.mjs';
+import { session, SIZES, RESET } from './harness.mjs';
 
 const a = args(), only = a.only ? String(a.only).split(',') : null, ses = await session({ real: !!a.real }); let good = 0, bad = 0;
 const ok = (c, what, seen) => { if (c) { good++; console.log(`  ok    ${what}`); } else { bad++; console.log(`  FAIL  ${what}${seen === undefined ? '' : `  → ${JSON.stringify(seen)}`}`); } return !!c; };
 const st = p => p.evaluate(() => { const { mode, level, office, layouts, palettes, cutaway, time, lang, weather, lights } = window.__STATUS.store.get(); return { mode, level, office, layouts, palettes, cutaway, time: +time.toFixed(2), lang, weather, lights }; });
 const rest = p => p.waitForFunction(() => !window.__STATUS.nav?.moving, null, { timeout: 25000, polling: 100 }).then(() => p.waitForTimeout(250)), pic = async (p, n) => { if (a.shots) { fs.mkdirSync(a.shots, { recursive: true }); await p.screenshot({ path: path.join(a.shots, `${n}.png`) }); } };
 const pose = p => p.evaluate(() => { const { eye, look, fov } = window.__STATUS.nav.getPose(), d = look.map((v, i) => v - eye[i]), l = Math.hypot(...d); return { eye, dir: d.map(v => v / l), fov }; }), dist = (u, v) => Math.hypot(...u.map((x, i) => x - v[i]));
-const text = (p, q) => p.locator(q).first().innerText();
+const asked = (k, v) => !a[k] || String(a[k]).split(',').includes(v), text = (p, q) => p.locator(q).first().innerText();
 /** everything one can press: size, name, and whether it is really on top at its centre */
 const targets = p => p.evaluate(() => [...document.querySelectorAll('#ui button, #ui a, #ui input, #ui [role=slider]')].filter(e => e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && !e.closest('[inert]') && !e.disabled).map(e => {
   const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, name = e.getAttribute('aria-label') || e.innerText?.trim() || e.labels?.[0]?.innerText || ''; let box = r; if (e.matches('input[type=radio]')) box = e.closest('label').getBoundingClientRect();
@@ -60,6 +61,31 @@ const parts = {
     }
   },
 
+  /** every window size, both languages: panels never cover each other, and whatever can be pressed is really on top and complete */
+  async layout() {
+    console.log('layout'); const states = {
+      start: () => {}, floor: c => c.act.floor('L05'), big: c => { c.act.floor('L05'); if (c.state.get('form') === 'desk') c.state.set({ big: true }); else c.state.set({ snap: 'full' }); }, office: c => { c.act.office('L05-10'); c.act.setFit('L05-10', { layout: 'exec' }); }, views: c => c.act.tool('views'), officeshare: c => { c.act.office('L05-10'); c.act.tool('share'); },
+      inside: c => c.act.enter('L05-10', 0), insidefit: c => { c.act.enter('L05-10', 0); if (c.state.get('form') === 'desk') c.state.set({ start: true }); else c.act.tab('floors'); }, walk: c => { c.act.walk('L00'); c.state.set({ place: { level: 'L00', office: null, room: { kind: 'lobby' } } }); }, tour: c => c.act.tour('arrival'), help: c => c.act.sheet('help'), about: c => c.act.sheet('about'),
+    };
+    for (const [form, [w, h]] of Object.entries(SIZES)) for (const lang of ['he', 'en']) { if (!asked('form', form) || !asked('lang', lang)) continue;
+      const p = await ses.open({ w, h, lang, touch: form === 'port' || form === 'land' }), bad = [];
+      for (const [k, f] of Object.entries(states)) {
+        await p.app(RESET); await p.app(src => (0, eval)(`(${src})`)(window.__STATUS.ui), f.toString()); await p.waitForTimeout(60);
+        const l = await p.evaluate(() => {
+          const out = [], seen = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !e.closest('[inert]') && e.getBoundingClientRect().width > 1, name = e => e.dataset.k || e.getAttribute('class') || e.tagName, box = e => e.getBoundingClientRect(), modal = document.querySelector('.modals.on');
+          const P = modal ? [] : ['.spine', '.start', '.modebar', '.bar', '.end', '.dock', '.dial', '.lift', '.caption', '.tabs', '.sheet', '.ptop .mark', '.ptop .lang'].flatMap(q => [...document.querySelectorAll(`#ui ${q}`)]).filter(seen);
+          for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const a = box(P[i]), b = box(P[j]), x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (x > 1.5 && y > 1.5 && !P[j].contains(P[i]) && !(P[i].closest('.ptop') && P[j].matches('.sheet') && document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2)?.closest('.sheet'))) out.push(`${name(P[i])} × ${name(P[j])} ${Math.round(x)}×${Math.round(y)}`); }
+          for (const e of (modal || document.getElementById('ui')).querySelectorAll('button, a, input, summary')) {
+            if (!seen(e) || e.disabled || e.closest('.ptop')) continue; let r = box(e), scroll = null; for (let q = e.parentElement; q && !scroll; q = q.parentElement) if (/auto|scroll/.test(getComputedStyle(q).overflowY + getComputedStyle(q).overflowX)) scroll = q; const x = r.left + r.width / 2, y = r.top + r.height / 2, c = scroll && box(scroll); if (c && (x < c.left || x > c.right || y < c.top || y > c.bottom)) continue;
+            if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) { out.push(`${name(e)} outside`); continue; } const on = document.elementFromPoint(x, y); if (on && !e.contains(on) && !on.contains(e) && !e.closest('label')?.contains(on) && !(scroll && on.closest('.eh, .chips'))) out.push(`${name(e)} under ${name(on)}`); if (e.scrollWidth > e.clientWidth + 1 && !e.matches('input')) out.push(`${name(e)} cut ${e.scrollWidth}>${e.clientWidth}`);
+          }
+          if (document.documentElement.scrollWidth > innerWidth) out.push('page wider than the window'); return [...new Set(out)].slice(0, 8);
+        }); if (l.length) bad.push(`${k}: ${l.join(', ')}`);
+      }
+      ok(!bad.length, `${form} ${w}×${h} ${lang}: nothing overlaps, nothing is cut off (${Object.keys(states).length} states)`, bad); await p.done();
+    }
+  },
+
   async keys() {
     console.log('keyboard and small print'); const p = await ses.open({ live: true, lang: 'en' });
     await p.keyboard.press('KeyV'); ok(await p.locator('.end.on [data-k=shotlobby], .end.on .row').first().isVisible(), 'V opens the views'); await p.keyboard.press('Escape'); ok(!(await p.locator('.end.on').count()), 'Escape closes them');
@@ -87,7 +113,7 @@ const parts = {
 
   /** a private hosted page: sandboxed frame, no address, no storage, no downloads, no windows. Pictures are shown instead of saved, views travel as a code */
   async framed() {
-    for (const strict of [true, false]) {
+    for (const strict of [true, false]) { if (!asked('frame', strict ? 'strict' : 'open')) continue;
       console.log(`in a sandboxed frame, ${strict ? 'opaque origin' : 'same origin'}`); const { page: q, frame: p, done } = await ses.framed({ strict }), files = []; q.on('download', d => files.push(d.suggestedFilename()));
       const env = await p.evaluate(() => { let s = 'open'; try { localStorage.getItem('x'); } catch { s = 'throws'; } return { s, query: location.search, lang: document.documentElement.lang, time: window.__STATUS.store.get('time') }; }); ok(env.s === (strict ? 'throws' : 'open') && env.query === '' && env.lang === 'he', `opens in Hebrew without an address, storage ${env.s}`, env); ok(await p.locator('.spine').isVisible() && await p.locator('.bar').isVisible(), 'the interface is there');
       await p.click('[data-k=barphoto]'); await p.click('[data-k=quick]'); await p.waitForSelector('.m-picture img'); await p.waitForFunction(() => document.querySelector('.m-picture img')?.naturalWidth > 0); const size = await p.evaluate(() => { const i = document.querySelector('.m-picture img'), r = i.getBoundingClientRect(), c = window.__STATUS.canvas; return { shown: [Math.round(r.width), Math.round(r.height)], real: [i.naturalWidth, i.naturalHeight], canvas: [c.width, c.height], fits: r.bottom <= innerHeight && r.width > innerWidth * .4 }; });
@@ -103,7 +129,7 @@ const parts = {
       await p.locator('.toast .txt').click(); await p.waitForTimeout(300); const s3 = await st(p); ok(s3.time === 8 && s3.level === null && !Object.keys(s3.layouts).length, 'undo leads back', s3);
       await p.click('[data-k=barplace]'); ok((await text(p, '.end.on a.btn')).includes('status-nesher.co.il'), 'the website is written out, in case the frame blocks the link', await text(p, '.end.on a.btn')); await done();
     }
-    const { page: q, frame: p, done } = await ses.framed({ w: 390, h: 844, touch: true }); await p.tap('[data-k=tabmore]'); await p.locator('.sheet.on .row').nth(1).tap(); await p.waitForSelector('.sheet.on [data-k=quick]'); await p.waitForTimeout(400); await p.tap('[data-k=quick]'); await p.waitForFunction(() => document.querySelector('.m-picture img')?.naturalWidth > 0); await p.waitForTimeout(400); ok(/לחיצה ארוכה/.test(await text(p, '.m-picture .hint')), 'on a phone: press and hold', await text(p, '.m-picture .hint')); await pic(q, 'framed_picture_phone');
+    if (!asked('frame', 'phone')) return; const { page: q, frame: p, done } = await ses.framed({ w: 390, h: 844, touch: true }); await p.tap('[data-k=tabmore]'); await p.locator('.sheet.on .row').nth(1).tap(); await p.waitForSelector('.sheet.on [data-k=quick]'); await p.waitForTimeout(400); await p.tap('[data-k=quick]'); await p.waitForFunction(() => document.querySelector('.m-picture img')?.naturalWidth > 0); await p.waitForTimeout(400); ok(/לחיצה ארוכה/.test(await text(p, '.m-picture .hint')), 'on a phone: press and hold', await text(p, '.m-picture .hint')); await pic(q, 'framed_picture_phone');
     await p.tap('[data-k=mclose]'); await p.tap('[data-k=shback]'); await p.locator('.sheet.on .row').nth(2).tap(); await p.waitForSelector('.sheet.on [data-k=paste]'); await p.waitForTimeout(400); await pic(q, 'framed_code_phone'); await q.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(400); await p.evaluate(() => window.__STATUS.ui.act.sheet('picture')); await p.waitForTimeout(400); await pic(q, 'framed_picture_land'); await done();
   },
 

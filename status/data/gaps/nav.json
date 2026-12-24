@@ -1,14 +1,14 @@
 [
  {
   "item": "Reference camera sw_facade / street_day",
-  "what_is_missing": "The architect's scene is flat; the surveyed terrain at the matched camera position (73.2, -53.8) lies 2.7 m above the camera",
-  "what_we_assumed": "Comparison renders keep the exact camera. Visitors stand 9.1 m further along the same line of sight on firm ground, eye at least 1.6 m above it, with a wider lens so that the building keeps its size",
+  "what_is_missing": "The architect's scene is flat; the surveyed terrain at the matched camera position (73.2, -53.8) lies 2.9 m above the camera",
+  "what_we_assumed": "Comparison renders keep the exact camera. Visitors stand 12.5 m further along the same line of sight on firm ground, eye at least 1.6 m above it, with a wider lens so that the building keeps its size",
   "confidence": 0.8
  },
  {
-  "item": "Hand-set cameras office_sw, office_ne, roof_terrace in shots.json",
-  "what_is_missing": "Their heights (29.7 and 49.8 m) belong to the earlier storey table",
-  "what_we_assumed": "Interior shots are always seen from 1.6 m above the floor of the storey they are in (now floor 7); floor 6 would be 27.5 m, the roof terrace 46.55 m",
+  "item": "Hand-set cameras office_sw, office_ne in shots.json",
+  "what_is_missing": "Their height (29.7 m) belongs to the earlier storey table; today it is the floor of storey 7",
+  "what_we_assumed": "Interior shots are always seen from 1.6 m above the floor of the storey they are in (now floor 7); floor 6 would be 27.5 m",
   "confidence": 0.9
  },
  {
@@ -31,8 +31,8 @@
  },
  {
   "item": "Ways across the site",
-  "what_is_missing": "Position of planted trees, benches and parked cars as obstacles",
-  "what_we_assumed": "Obstacles come from the walls, planters and signs of data/site/ground.json; anything else is avoided as soon as data/site/obstacles.json lists it",
-  "confidence": 0.7
+  "what_is_missing": "Parked cars and goods in the yard next door are the picture of one survey day; gates and opening hours are unknown",
+  "what_we_assumed": "Everything in data/site/objects.json and ground.json is a permanent obstacle for visitors on foot; moving cameras pass above neighbours, fences and cars",
+  "confidence": 0.8
  }
 ]

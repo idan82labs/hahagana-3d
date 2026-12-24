@@ -1172,13 +1172,13 @@
   ]
  },
  "registration": {
-  "_doc": "Two different things. origin_local_EN.new = where the building really stands on the map (real_structure): this is the value for data/frames.json. shift_site = the shift of surveyed data at which the plot edge DRAWN in the renders meets the surveyed plot edge (render_plot_edge); it is not the position of the building. Read by pipeline/site/survey_ground_place.py, which keeps wall, hedge, steps and planter at the sidewalk by moving them by the difference. Nothing is applied by this file.",
-  "origin_local_EN": {"old": [53.75, 18.0], "new": [56.58, 17.59], "sigma": 0.12},
-  "survey_shift_at_new_origin": {"value": [-1.68, -2.32], "sigma": [0.12, 0.12], "note": "what surveyed coordinates get added in B once frames.json holds the new origin"},
+  "_doc": "Where the building stands on the map. Not applied by this file; data/frames.json and data/site belong to others. shift_site = translation of surveyed site data expressed in B; the building moves by the opposite amount on the map. The top-level values are the recommended ones (real_structure). pipeline/site/survey_ground_place.py reads shift_site, plaza_to_sidewalk_at_steps and fit_to_map: keep these keys and their meaning.",
+  "recommended": "real_structure",
+  "shift_site": [-1.68, -2.32],
+  "shift_sigma": [0.12, 0.12],
   "rotation_deg": 0.0,
   "rotation_sigma": 0.1,
-  "shift_site": [-3.3, -2.2],
-  "shift_sigma": [0.1, 0.2],
+  "origin_local_EN": {"old": [53.75, 18.0], "new": [56.58, 17.59], "sigma": 0.12},
   "plaza_to_sidewalk_at_steps": {"old": -1.05, "new": -0.82, "sigma": 0.05},
   "real_structure": {
    "method": "the 2026 ortho photo shows the building under construction. Wall tops of concrete core B, 15 columns and the openings of core A were matched to the plan (plan/common.json, L01.json)",
@@ -1210,12 +1210,24 @@
   },
   "comparison": "y agrees within 0.12 m, x differs by 1.62 m, far more than the errors allow. With the real position the drawn plot sticks out over the surveyed plot at both ends: 1.3 m on average at the NW wall (1.5-1.9 on its straight part), 0.9-1.5 m at the SE wall. The drawn plot is therefore about 3 m too long, and matching only its NW edge pushed the building SE",
   "fit_to_map": {
-   "rule": "building at the new origin. Retaining wall, hedge, steps, planter, cheek and wing wall and the slab sign move together, unscaled, by survey_shift_at_new_origin minus shift_site; paving and everything standing at the facade stays",
-   "move_xy": [1.62, -0.12],
-   "sigma": 0.2,
-   "result": "wall and steps lie on the surveyed plot edge within 0.23 m rms; the NW plaza becomes 8.5 m deep instead of about 10.1 (outer wall edge at x -8.3 to -8.7 instead of -9.9 to -10.3 for y 6-22)",
-   "furniture_nw": "flower boxes, tall pots, garden lights and the round shrubs move with the hedge (+1.62). Of the cafe tables the outer row (x -5.4 to -6) moves about +0.9, the inner row stays, so that a lane of about 1 m remains",
-   "se_wall": "the drawn SE wall ends up 0.9-1.5 m inside the neighbouring yard. Either move it by (-1.2,-0.25) to (77.4,-0.2)-(78.5,-4.9), or keep it as drawn and let the yard fence give way"
+   "rule": "building at the real position; every outer plaza edge goes to the surveyed plot edge; parts attached to an edge move with it, parts at the facade stay. Lengths and heights of steps, planter and furniture are not scaled",
+   "nw_wall": "outer edge = surveyed plot edge; NW plaza 8.5 m deep instead of about 10.1 (wall at x=-8.5 instead of -9.9 to -10.3 for y 6-22). Hedge, inner kerb, shrubs, garden lights and flower boxes move with the wall",
+   "moves_xy": [
+    {"near_y": -3.7, "dx": 0.64, "dy": 0.63},
+    {"near_y": 0.2, "dx": 1.16, "dy": 0.36},
+    {"near_y": 3.8, "dx": 1.62, "dy": 0.29},
+    {"near_y": 8.1, "dx": 1.83, "dy": 0.02},
+    {"near_y": 13.9, "dx": 1.63, "dy": 0.02},
+    {"near_y": 23.1, "dx": 1.47, "dy": -0.12},
+    {"near_y": 28.4, "dx": 1.64, "dy": -0.59},
+    {"near_y": 32.7, "dx": 1.2, "dy": -0.73},
+    {"near_y": 35.2, "dx": 0.64, "dy": -0.82},
+    {"near_y": 36.5, "dx": 0, "dy": 0}
+   ],
+   "junction_steps": {"move": [0.5, 0.6], "applies_to": "both flights, planter, cheek wall, wing wall, slab sign and the lanterns beside them, as one rigid group", "residual": 0.2},
+   "se_wall": {"move": [-1.2, -0.25], "note": "wall (77.4,-0.2)-(78.5,-4.9) after the move"},
+   "cafe_tables_nw": "outer table row (x about -5.4 to -6) moves about +0.9, inner row stays",
+   "sigma": 0.2
   },
   "checks": {
    "SE_end": "now conclusive: the drawn SE wall lies 0.9-1.5 m outside the surveyed plot edge at the real position (2.5-3.2 m with render_plot_edge)",

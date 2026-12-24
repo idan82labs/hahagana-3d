@@ -1,5 +1,5 @@
 """Build the service furniture group.  python3 status/pipeline/furniture/furniture_service_build.py [id,id,... | module | all] [--nocheck]
-      ... --custom door_office w=1.02 h=2.10 t=0.18 hand=r out=/path/name.glb      ... --plan status/data/plan/L01.json > doors.json
+      ... --custom door_office w=1.02 h=2.10 t=0.18 hand=r out=/path/name.glb      ... --plan L06 (or a plan json) > doors.json
 Writes assets/furniture/<id>.glb (LOD0..2) and data/furniture.d/furniture_service.json (measured size, lods, slots, placement data)."""
 import importlib, json, os, re, sys, time
 from furniture_service_kit import *
@@ -67,21 +67,31 @@ def check(a):
 def custom(arg):
     """exact-fit version for other teams: --custom door_office w=1.02 h=2.10 t=0.18 hand=r out=/path/name.glb"""
     R = registry(); x = R[arg[0]]; k = dict(q.split("=", 1) for q in arg[1:]); out = k.pop("out"); fn = R.get(arg[0] + "_r", x)["fn"] if k.pop("hand", "l") == "r" else x["fn"]
-    a = build(arg[0], fn, **{**x.get("kw", {}), **{q: float(v) for q, v in k.items()}}); a.save(out); print(out, [a.tris(L) for L in range(3)], a.bbox())
+    a = build(arg[0], fn, **{**x.get("kw", {}), **{q: v if q == "sign" else float(v) for q, v in k.items()}}); a.save(out); print(out, [a.tris(L) for L in range(3)], a.bbox())
 
 
-def plan(path):
-    """asset, position and rotation for every door of a floor plan (data/plan/L*.json): --plan status/data/plan/L01.json > doors.json
+def level(q):
+    """merged floor: path of a json file, or a level id such as L06 (common core + differences + own file)"""
+    if Path(q).exists(): return json.loads(Path(q).read_text())
+    sys.path.insert(0, str(ROOT / "pipeline/plan")); import plantools; return plantools.load_level(q)
+
+
+def plan(q):
+    """asset, position and rotation for every door of a floor: --plan L06 (or a json file) > doors.json
     p = opening centre on the wall centre line, rot = degrees (three: rotation.y), fit = exact | custom (then "make" holds the --custom arguments)"""
-    P = json.loads(Path(path).read_text()); W = {w["id"]: w for w in P["walls"]}; R = registry(); out = []
-    lifts = {e["id"]: np.mean(e["shaft"], 0) for e in P.get("elevators", [])}
+    from shapely.geometry import Point, Polygon
+    P = level(q); W = {w["id"]: w for w in P["walls"]}; R = registry(); out = []; lifts = {e["id"]: np.mean(e["shaft"], 0) for e in P.get("elevators", [])}
+    rooms = [(r, Polygon(r["poly"])) for r in P["rooms"] if r.get("poly")]; hose = {f.get("room") for f in P.get("fixtures", []) if f["id"] == "fire_cabinet"}
     for d in P["doors"]:
         w = W.get(d.get("wall")); k, c = d["kind"], np.array(d["c"], float)
         if d.get("leaf") == "cubicle" or not w: continue
         base = dict(elevator="elevator_door", shelter="door_shelter", wc="door_office", glass="door_glass", sliding="door_glass").get(k) or ("door_double" if d["h"] > 2.2 else "door_shaft") if k != "single" else "door_steel" if re.search("stair|shelter|util|liftlobby", d["id"]) else "door_entry"
         u = unit(np.subtract(w["b"], w["a"]).astype(float)); n = np.array([-u[1], u[0]]); to = c * 2 - lifts[d["lift"]] if d.get("lift") in lifts else d.get("open_to") or d.get("hinge") or (c + n); n = n if (np.asarray(to) - c) @ n >= 0 else -n
         rot = round(float(np.degrees(np.arctan2(n[1], n[0]))) - 90, 2) % 360; x = np.array([n[1], -n[0]]); r = bool(d.get("hinge") and R[base].get("hinge") and (np.array(d["hinge"]) - c) @ x > 0)
-        q = min((e for e in R.values() if e["fn"].__name__ == R[base]["fn"].__name__ + ("_r" if r else "") and "opening" in e and abs(e["opening"][1] - d["h"]) < .03 and -.015 < e["opening"][0] - d["w"] < .035 and e["wall_fit"][0] - .001 <= w["t"] <= e["wall_fit"][1] + .001), key=lambda e: abs(e["opening"][0] - d["w"]) + abs(e["wall"] - w["t"]), default=None)
+        inside = next((r_ for r_, g in rooms if r_["kind"] == "utility" and g.covers(Point(c - n * (w["t"] / 2 + .12)))), {}); he = inside.get("name_he") or ""
+        sign = None if base != "door_shaft" else "f" if "כיבוי" in he or inside.get("id") in hose else "e" if "חשמל" in he else None
+        fit = [e for i, e in R.items() if (i == base or i.startswith(base + "_")) and i.endswith("_r") == r and "opening" in e and abs(e["opening"][1] - d["h"]) < .03 and -.0155 < e["opening"][0] - d["w"] < .0355 and e["wall_fit"][0] - .004 <= w["t"] <= e["wall_fit"][1] + .004]
+        q = min(fit, key=lambda e: (e.get("sign") != sign) * .001 + abs(e["opening"][0] - d["w"]) + abs(e["wall"] - w["t"]) + (.5 if e.get("sign") not in (None, sign) else 0), default=None)
         o = dict(door=d["id"], id=q["id"] if q else base, p=[round(float(v), 3) for v in c], rot=rot, fit="exact" if q else "custom"); q or o.update(make=[base, f"w={d['w']}", f"h={d['h']}", f"t={w['t']}", f"hand={'r' if r else 'l'}"]); out.append(o)
     print(json.dumps(out, indent=0)); print(len(out), "doors,", sum(o["fit"] == "exact" for o in out), "with a ready asset", file=sys.stderr)
 

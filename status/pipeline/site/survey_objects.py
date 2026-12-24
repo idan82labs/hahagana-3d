@@ -1,7 +1,6 @@
 """Builds data/site/objects.json: everything that stands up within about 320 m of the building, plus traffic paths and far landmarks.
 
     python3 pipeline/site/survey_objects.py                                       build + checks
-    python3 pipeline/site/survey_objects.py --overlay out.jpg ortho.png e0 n0 e1 n1 scale     draw a window of the result on an ortho (8 px/m, see OV)
 
 Sources (local EN metres, so a new building position in data/frames.json only needs a rerun):
     survey_objects_tier1.py    buildings within 120 m, written for the modeller
@@ -227,7 +226,7 @@ def street():
     def add(asset, en, **k):
         p = B(en); r = k.pop("rot", 0.0); out.append(clean(dict(asset=asset, p=p, z=k.pop("z", None) if "z" in k else top(p))) | dict(rot=r) | clean(k))
     for q in S.LAMPS_DOUBLE: add("lamp_double", q, rot=arm_rot(B(q)), h=10.5, arm=2.2)
-    for q in S.LAMPS_SINGLE: add("lamp_single", q, rot=arm_rot(B(q)), h=10.5, arm=2.2)
+    for e, n, *h in S.LAMPS_SINGLE: add("lamp_single", (e, n), rot=arm_rot(B((e, n))), h=h[0] if h else 10.5, arm=2.2)
     for e, n, h in S.LAMPS_POST: add("lamp_post", (e, n), rot=arm_rot(B((e, n))), h=h)
     for e, n, br, h, arm, note in S.SIGNALS: add("traffic_light", (e, n), rot=rot(br), h=h, arm=dict(len=arm[0], rot=rot(arm[1])) if arm else None, note=note)
     for e, n, h in S.LAMPS_DISC: add("lamp_disc", (e, n), rot=arm_rot(B((e, n))), h=h, arm=1.6)
@@ -236,7 +235,7 @@ def street():
     for a, e, n, br, h, note in S.SIGNS: add(a, (e, n), rot=rot(br), h=h, **({"text": note} if a == "sign_street_name" else {"note": note}))
     for a, e, n, br, x in S.STREET: add(a, (e, n), rot=rot(br), **x)
     for e, n, l, w, h, br, v in S.GOODS: add("goods_stack", (e, n), rot=rot(br), size=[w, l, h], variant=v)
-    for e, n, l, w, br in K.GRAVES: add("grave_white", (e, n), rot=rot(br), size=[w, l, .5])
+    for e, n, l, w, br, k in K.GRAVES: add("grave_" + k, (e, n), rot=rot(br), size=[w, l, dict(white=.55, ring=.25, plot=.6, dark=.5)[k]])
     for i, e, n, zt in F.STADIUM_MASTS: p = B((e, n)); add("stadium_mast", (e, n), rot=rot(math.degrees(math.atan2(319 - e, -281 - n))), h=r2(zt - top(p)), id=i)
     for o in out:
         P = Point(o["p"])

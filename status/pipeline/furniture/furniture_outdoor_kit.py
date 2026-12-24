@@ -730,11 +730,14 @@ def save_asset(aid, fn, meta=None, ao=True, out=None, quiet=False, lods=(0, 1, 2
         for g in G.values():
             for p in g.parts: p.move(*-c)
         lo, hi = lo - c, hi - c
+    for p in G[2].parts if 2 in G else ():      # a flat mirror face shows one single direction: far away a mid grey is closer to the look of a round chrome tube
+        if p.mat == "chrome": p.mat, p.tint = "plastic_white", np.asarray(p.tint, float) * .55
     ad = meta.pop("ao_dist", .45); occ = Occluder(G[lods[0]], ad) if ao else None; k = Kit(); used = []
     for q in lods:
         part = k.part(f"LOD{q}")
         for m, (P, N, UV, C, I, pn) in bake(G[q], occ if q == lods[0] or not ao else Pair(occ, Occluder(G[q], ad))).items():
             if m not in materials(): print("WARNING unknown material", m, file=sys.stderr)
+            C[0, 3] = min(C[0, 3], .996)      # meshkit leaves COLOR_0 out when everything is 1; a viewer that expects it then reads black
             part.tris(m, P, UV, I, N, C, pn if pn.any() else None); used.append(m)
     path = Path(out) if out else OUT / f"{aid}.glb"; path.parent.mkdir(parents=True, exist_ok=True); tmp = path.with_suffix(".tmp"); k.save(str(tmp), quiet=True); tmp.replace(path)
     tris = [k.parts[f"LOD{q}"].tri_count() for q in lods]; size = [round(float(v), 3) for v in hi - lo]; ctr = [round(float(v), 3) for v in (lo + hi) / 2]

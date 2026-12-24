@@ -5,7 +5,7 @@ const a = args(), here = path.dirname(fileURLToPath(import.meta.url)), S = proce
 const own = JSON.parse(fs.readFileSync(here + '/../../../data/materials.d/textures_int.json')), ids = a.mats ? a.mats.split(',') : a.all ? Object.keys(own).filter(k => k[0] !== '_') : [], pals = a.palettes ? (a.palettes === true || a.palettes === '1' ? ['oak', 'graphite', 'sand', 'olive'] : a.palettes.split(',')) : [], W = +(a.w || 640), H = +(a.h || 400);
 // furnished corner for the palettes: lounge and work place in front of the accent wall (x = 44.1, faces -x)
 const FURN = [['rug_rect', 41.35, 6.05, 90], ['sofa_2', 42.75, 6.05, 90], ['coffee_table_organic', 41.25, 6.05, 90], ['armchair_lounge', 40.75, 7.6, 160], ['acoustic_panel', 44.07, 5.45, 90], ['acoustic_panel', 44.07, 6.65, 90], ['floor_lamp', 43.35, 7.45, 0], ['credenza', 43.86, 3.55, 90],
-  ['desk_bench', 41.7, 2.55, 270], ['desk_divider', 42.12, 2.55, 270], ['chair_task', 40.95, 2.55, 262], ['desk_bench', 41.7, .95, 270], ['chair_task', 40.95, .95, 285], ['plant_snake', 43.6, 4.75, 20]].map(([id, x, y, rot]) => ({ id, p: [x, y], rot, z: 0 }));
+  ['desk_bench', 41.7, 2.55, 270], ['desk_divider', 42.12, 2.55, 270], ['chair_task', 40.95, 2.55, 262], ['desk_bench', 41.7, .95, 270], ['chair_task', 40.95, .95, 285], ['plant_snake', 43.6, 4.75, 20]].map(([id, x, y, rot]) => ({ id, p: [x, y], rot, z: id === 'desk_divider' ? .74 : 0 }));
 const { server, port } = await serve(0), b = await launch(); let bad = 0; const T0 = Date.now(), T = () => `${((Date.now() - T0) / 1000).toFixed(0)}s`;
 try {
   const p = await b.newPage({ viewport: { width: W, height: H } }); watch(p, m => { if (!/404|glass\.js/.test(m)) console.error(m.slice(0, 600)); });

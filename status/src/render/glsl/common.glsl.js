@@ -8,12 +8,12 @@ G.uBlueNoise ??= { value: null };                     // 64x64 R8 void-and-clust
 G.uZ ??= { value: new THREE.Vector4(1, 0, 0, 1) };    // depth buffer d -> ndc.z = d*x + y ; 1/viewDistance = d*z + w
 G.uClipFar ??= { value: 1 };                          // ndc z of the far plane: 0 with reversed-z, 1 without
 G.uPixelAngle ??= { value: .001 };                    // size in metres of one internal pixel at 1 m distance
-G.uSceneTex ??= { value: null };                      // opaque scene copy, linear HDR, blurred mips (glass pass only)
+G.uSceneTex ??= { value: null };                      // opaque scene copy, linear HDR with blurred mips, a = view-axis distance in metres (glass pass only)
 G.uSceneMips ??= { value: 6 };                        // last useful mip of uSceneTex
-G.uSceneDepth ??= { value: null };                    // raw depth of the opaque scene (use linearDepth())
+G.uSceneDepth ??= { value: null };                    // raw depth of the opaque scene (use linearDepth()); not while drawing into the hdr target, it is attached there
 G.uSceneNormal ??= { value: null };                   // prepass target: rg = octahedral view normal, b = roughness, a = flags
 G.uShadowAux ??= { value: null };                     // low-res blocker depths of every cascade (shadows.js)
-G.uShadowPar ??= { value: new THREE.Vector4(.00465, 1, 0, 0) }; // x tan(sun radius), y strength, z taps, w 1/(aux size)
+G.uShadowPar ??= { value: new THREE.Vector4(.00465, 1, 0, 0) }; // x tan(sun radius), y strength, z taps, w 1 = contact hardening
 G.uShadowBox ??= { value: Array.from({ length: 4 }, () => new THREE.Vector4(1, 1, 1, 1)) }; // x half extent (m), y depth range (m), z valid 0|1, w -
 
 export const G_DECL = /* glsl */`

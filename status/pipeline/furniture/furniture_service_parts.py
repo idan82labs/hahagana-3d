@@ -136,6 +136,15 @@ def flame():
     return [[(.50, 0), (.74, .06), (.90, .24), (.90, .46), (.80, .64), (.70, .56), (.72, .74), (.60, .92), (.44, 1.0), (.50, .84), (.42, .70), (.28, .56), (.24, .66), (.12, .50), (.08, .28), (.22, .08)]]
 
 
+def hose_sign(a, s=.20, t=.003):
+    """fire hose sign, white on red: square plate with its back on y = 0, centred on the local origin; the pictogram stays at LOD1"""
+    if a.L == 2: a.box("door_red", (0, t / 2, -s / 2), (s, t, s), 0, skip="y"); return
+    a.extrude_y("door_red", rrect(s, s, .04 * s, a.seg(4, 1)), 0, t, b=.0006 if t > .002 else 0)
+    k, q, n, m = s / .20, *((3, 32, 24) if a.L == 0 else (1, 14, 8)); w = lambda ring, holes=(), u=0, v=0, z=k: flat(a, "sign_white", ring, t + (.0008 if a.L == 0 else .0020), holes, u, v, z, lod=1); ring = lambda r, n: np.array(circle(r, n)) + (.038, .010)
+    w(rrect(.186, .186, .005, q), [rrect(.178, .178, .004, q)[::-1]]); [w(f, u=-.080 * k, v=-.055 * k, z=.080 * k) for f in flame()]
+    w(ring(.040, n), [ring(.029, n)[::-1]]); w(ring(.014, m)); w([(.067, .010), (.078, .010), (.078, -.055), (.067, -.055)]); w([(.060, -.055), (.085, -.055), (.078, -.072), (.067, -.072)])
+
+
 def seg7(a, mat, ch, h, u=0.0, v=0.0, y=0.0, lod=0):
     """seven-segment digit, width = .55 h"""
     if a.L > lod: return

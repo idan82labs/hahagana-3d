@@ -26,7 +26,7 @@ export const DICT = {
     'palette.oak': 'אלון', 'palette.graphite': 'גרפיט', 'palette.sand': 'חול', 'palette.olive': 'זית',
     // directions and what is out there (checked against the 360° photographs taken at the height of every floor)
     'dir.n': 'צפון', 'dir.ne': 'צפון־מזרח', 'dir.e': 'מזרח', 'dir.se': 'דרום־מזרח', 'dir.s': 'דרום', 'dir.sw': 'דרום־מערב', 'dir.w': 'מערב', 'dir.nw': 'צפון־מערב',
-    'see.sw': 'נשר ורכס הכרמל, מעל דרך בר יהודה', 'see.nw': 'צומת השלום, צ׳ק פוסט ומפרץ חיפה', 'see.n': 'עמק זבולון, הקריות ומפרץ חיפה', 'see.ne': 'פארק האגמים וגבעות הגליל התחתון', 'see.se': 'מורדות הכרמל לכיוון יגור', 'see.s': 'מורדות הכרמל',
+    'see.sw': 'נשר ורכס הכרמל, מעל דרך בר יהודה', 'see.nw': 'צומת השלום, צ׳ק פוסט ומפרץ חיפה', 'see.n': 'עמק זבולון, הקריות ומפרץ חיפה', 'see.ne': 'האגמים וגבעות הגליל התחתון', 'see.se': 'מורדות הכרמל לכיוון יגור', 'see.s': 'מורדות הכרמל',
     'seen.sw': 'הכרמל', 'seen.nw': 'המפרץ', 'seen.n': 'הקריות', 'seen.ne': 'האגמים', 'seen.se': 'יגור', 'seen.s': 'הכרמל',
     // time
     time: 'שעה', 'time.slider': 'השעה ביום', lights: 'תאורת הבניין', 'lights.auto': 'אוטומטית', 'lights.on': 'דולקת', 'lights.off': 'כבויה', weather: 'מזג אוויר', 'weather.clear': 'בהיר', 'weather.clouds': 'מעונן', 'weather.wet': 'אחרי הגשם', 
@@ -86,7 +86,7 @@ export const DICT = {
     'layoutd.plan': 'Partitions and furniture exactly as drawn in the floor plan.', 'layoutd.open': 'Shared desks, a meeting room and a kitchenette.', 'layoutd.exec': 'Private offices along the façade and a large boardroom.', 'layoutd.clinic': 'Treatment rooms, reception and a waiting area.', 'layoutd.studio': 'A high table, work corners and a lounge.', 'layoutd.shell': 'No partitions and no furniture.',
     'palette.oak': 'Oak', 'palette.graphite': 'Graphite', 'palette.sand': 'Sand', 'palette.olive': 'Olive',
     'dir.n': 'north', 'dir.ne': 'north-east', 'dir.e': 'east', 'dir.se': 'south-east', 'dir.s': 'south', 'dir.sw': 'south-west', 'dir.w': 'west', 'dir.nw': 'north-west',
-    'see.sw': 'Nesher and the Carmel ridge, across Bar-Yehuda Road', 'see.nw': 'HaShalom junction, Check Post and Haifa Bay', 'see.n': 'Zevulun Valley, the Krayot and Haifa Bay', 'see.ne': 'The Lakes Park and the Lower Galilee hills', 'see.se': 'The Carmel slopes towards Yagur', 'see.s': 'The Carmel slopes',
+    'see.sw': 'Nesher and the Carmel ridge, across Bar-Yehuda Road', 'see.nw': 'HaShalom junction, Check Post and Haifa Bay', 'see.n': 'Zevulun Valley, the Krayot and Haifa Bay', 'see.ne': 'The lakes and the Lower Galilee hills', 'see.se': 'The Carmel slopes towards Yagur', 'see.s': 'The Carmel slopes',
     'seen.sw': 'Carmel', 'seen.nw': 'The bay', 'seen.n': 'The Krayot', 'seen.ne': 'The lakes', 'seen.se': 'Yagur', 'seen.s': 'Carmel',
     time: 'Time', 'time.slider': 'Time of day', lights: 'Building lights', 'lights.auto': 'Auto', 'lights.on': 'On', 'lights.off': 'Off', weather: 'Weather', 'weather.clear': 'Clear', 'weather.clouds': 'Cloudy', 'weather.wet': 'After rain', 
     'phase.night': 'Night', 'phase.dawn': 'Dawn', 'phase.morning': 'Morning', 'phase.noon': 'Noon', 'phase.afternoon': 'Afternoon', 'phase.golden': 'Golden hour', 'phase.blue': 'Blue hour',

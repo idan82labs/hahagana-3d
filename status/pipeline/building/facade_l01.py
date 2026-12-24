@@ -42,19 +42,19 @@ def build(out=None):
     panel_t = (SPAN + .001, HS - .006); panel_r = (ZS + .001, HS - .006); REC = [(0.0, ZS, "vision", "stack", "head")]; dk = dict(frame_mat=DARK)
     # ---- glazing
     SWT, NW, SWM, SE, NEM, W = (need(R, k, "L01.facade") for k in ("SW_tower", "NW", "SW_main", "SE", "NE_main", "NE_wing"))
-    curtain(K, SWT, OUTER, ROWS, ("corner", "wall"), doors(SWT), blocked(SWT), panel_t, nodes, no_fin=[SWT.st[0]])
-    curtain(K, NW, OUTER, ROWS, ("wall", "corner"), doors(NW), blocked(NW), panel_t, nodes, no_fin=[NW.st[-1]])
+    curtain(K, SWT, OUTER, ROWS, ("corner", "wall"), doors(SWT), blocked(SWT), panel_t, nodes, no_fin=[SWT.st[0]], room=inside(SWT, NW))
+    curtain(K, NW, OUTER, ROWS, ("wall", "corner"), doors(NW), blocked(NW), panel_t, nodes, no_fin=[NW.st[-1]], room=inside(NW, None, SWT))
     corner(K, NW, SWT, OUTER, OUTER, NW.st[-1], SWT.st[0], 0, HS, nodes, inner=(0, SPAN + .004))
     for k in ("SW_lobby", "SW_slot"):
         if k in R: curtain(K, R[k], system(R[k].f), ROWS, ("wall", "wall"), doors(R[k], mat=DARK), blocked(R[k]), panel_t, nodes, **dk)
     s1, s2 = system(SWM.f), system(SE.f)
     # S corner of the recessed glazing: corner unit at the end of SW_main, SE starts without a mullion of its own
     SWM.st = [q for q in SWM.st if q < SWM.L - .15] + [SWM.L - .045]; SE.st = [.045] + [q for q in SE.st if .30 < q < SE.L - .30] + [SE.L - .045]
-    curtain(K, SWM, s1, REC, ("wall", "corner"), doors(SWM, mat=DARK), blocked(SWM), panel_r, nodes, no_fin=[SWM.st[-1]], **dk)
-    curtain(K, SE, s2, REC, ("corner", "corner"), doors(SE), blocked(SE), panel_r, nodes, no_fin=[SE.st[0], SE.st[-1]])
+    curtain(K, SWM, s1, REC, ("wall", "corner"), doors(SWM, mat=DARK), blocked(SWM), panel_r, nodes, no_fin=[SWM.st[-1]], room=inside(SWM, None, SE), **dk)
+    curtain(K, SE, s2, REC, ("corner", "corner"), doors(SE), blocked(SE), panel_r, nodes, no_fin=[SE.st[0], SE.st[-1]], room=inside(SE, SWM, NEM))
     corner(K, SWM, SE, s1, s2, SWM.st[-1], SE.st[0], 0, ZS, nodes, stack=(True, False))
     s3, s4 = system(NEM.f), system(W.f); NEM.st = [.045] + [q for q in NEM.st if .30 < q < NEM.L - .30] + [NEM.L - .05]; W.st = [.05] + [q for q in W.st if .30 < q < W.L + .01]
-    curtain(K, NEM, s3, REC, ("corner", "corner"), doors(NEM), blocked(NEM), panel_r, nodes, no_fin=[NEM.st[0], NEM.st[-1]])
+    curtain(K, NEM, s3, REC, ("corner", "corner"), doors(NEM), blocked(NEM), panel_r, nodes, no_fin=[NEM.st[0], NEM.st[-1]], room=inside(NEM, SE))
     corner(K, SE, NEM, s2, s3, SE.st[-1], NEM.st[0], 0, ZS, nodes, stack=(True, False))
     curtain(K, W, s4, ROWS, ("corner", "wall"), doors(W, mat=DARK), blocked(W), panel_t, nodes, no_fin=[W.st[0]], **dk)
     d = .225; post = [NEM.P(NEM.L - .075, d, 0), NEM.P(NEM.L - .075, -.06, 0), NEM.P(NEM.L + d, -.06, 0), NEM.P(NEM.L + d, d, 0)]; vbar(K.part(nodes["frames"]), WORLD, soften(orient([q[:2] for q in post]), .004), .002, HS - .006, "alu_white")
@@ -70,7 +70,7 @@ def build(out=None):
         xs2, ys2 = [q[0] for q in E["poly"]], [q[1] for q in E["poly"]]; column(K, E["poly"], -.02, zb, nodes["walls"]); x0, x1 = min(xs2) - .05, max(xs2)
     pier_faces(K, L01, ["L01-pier-bal-W", "L01-pier-bal-E"], 0, HS - .006, nodes)
     # ---- terrace: deck, edge, drain
-    area = terrace(L01); cols = terrace_columns(L01, area); tw = item(L01, "walls", "L01-terrace-wall"); blk = [c["poly"] for c in cols] + sol + ([WF["poly"]] if WF and WF["poly"] not in sol else [])
+    area = terrace(L01); cols = terrace_columns(L01, area); tw = item(L01, "walls", "L01-terrace-wall"); blk = [ring_of(Polygon(c["poly"]).buffer(-.03, join_style=2)) for c in cols] + sol + ([WF["poly"]] if WF and WF["poly"] not in sol else [])
     NN = R["N"]; sL = NA.s_of(NN.a); scr = Polygon([NA.xy(-.1, -.1), NA.xy(sL + .3, -.1), NA.xy(sL + .3, .402), NA.xy(-.1, .402)]); yg = R["SW_slot"].a[1] + .002
     if WF: flank(K, Run(((max(xs), yf + .30), (max(xs), yg))), .0, HS, nodes["trim"])
     so_ = [tuple(q) for q in L01["slab"]["outer"]]; i0 = min(range(len(so_)), key=lambda i: math.hypot(so_[i][0] - 15.151, so_[i][1] + .225) if False else abs(so_[i][0] - min(xs)) + abs(so_[i][1] - min(q[1] for q in so_)))
@@ -114,35 +114,35 @@ def build(out=None):
     for c in cols: column(K, c["poly"], -.015, ZS, nodes["walls"])
     if tw: column(K, orient(list(twp.exterior.coords)[:-1]), -.015, ZS, nodes["walls"])
     # ---- soffit of the overhang with downlights
-    above = Polygon(COM["outline"]).buffer(0); enc = Polygon(L01["outline"]).buffer(0); piers = [Polygon(q) for q in sol]
-    ov = [q for q in polys_of(above.difference(unary_union([enc.buffer(.02), *piers, *[Polygon(c["poly"]) for c in cols], *([twp] if tw else []), scr])).buffer(-.03, join_style=2).buffer(.03, join_style=2)) if q.area > .5]
+    sw = RC["SW_main"]; slope = .25; above = Polygon(COM["outline"]).buffer(0).difference(Polygon([sw.xy(-2, -2), sw.xy(sw.L + 3, -2), sw.xy(sw.L + 3, slope), sw.xy(-2, slope)])); enc = Polygon(L01["outline"]).buffer(0); piers = [Polygon(q) for q in sol]
+    ov = [q for q in polys_of(above.difference(unary_union([enc.buffer(-.10, join_style=2), *piers, *[Polygon(c["poly"]) for c in cols], *([twp] if tw else []), scr])).buffer(-.03, join_style=2).buffer(.03, join_style=2)) if q.area > .5]
     sf = K.part(nodes["slab"]); nej = [w["s0"] for w in openings(RC["NE"])]
-    for g in ov:
-        for h in tiles(g, 2.72, 1.36): c = 1 - .06 * rnd("s1", round(h.centroid.x, 1), round(h.centroid.y, 1)); flat_poly(sf, "fac_soffit", h, ZS, False, (c, c, c, .8)); sf.sides("fac_soffit", ring_of(h), ZS, ZS + .012, color=(c, c, c, .5))
-        flat_poly(sf, "fac_joint", g, ZS + .012, False)
     ug = unary_union(ov).buffer(-.25); lamps = []
     for q, off, step in ((SWM, -1.05, 2.72), (SE, -1.35, 2.72), (NEM, -1.45, 2.72)):
-        n = int(q.L / step)
-        for i in range(n):
-            p = q.xy(q.L * (i + .5) / n, off)
-            if ug.contains(Point(*p)): lamps.append(p)
+        n = int(q.L / step); lamps += [tuple(p) for p in (q.xy(q.L * (i + .5) / n, off) for i in range(n)) if ug.contains(Point(*p))]
+    o = light_holes(lamps)
+    for g in ov:
+        for h in [v for q in tiles(g, 2.72, 1.36) for v in polys_of(q.difference(o))]:
+            c = 1 - .06 * rnd("s1", round(h.centroid.x, 1), round(h.centroid.y, 1)); flat_poly(sf, "fac_soffit", h, ZS, False, (c, c, c, .8)); sf.sides("fac_soffit", ring_of(h), ZS, ZS + .012, color=(c, c, c, .5))
+        flat_poly(sf, "fac_joint", g, ZS + .012, False)
     for x, y in lamps: downlight(K, x, y, ZS, nodes["lights"])
     # ---- lower edge of the block above
-    zt = HS - .035; sw = RC["SW_main"]; se = RC["SE"]; zb0 = zb; V = se.a; k = pj + .0; tip = meet(sw, -pj, se, -.03); ret = se.xy(.42, -.03); x_l = x0 if x0 else sw.a[0] - .45
+    zt = HS - .008; se = RC["SE"]; zb0 = zb; V = se.a; k = pj + .0; tip = meet(sw, -pj, se, -.03); rl_ = .36; ret = se.xy(rl_, -.03); x_l = x0 if x0 else sw.a[0] - .45
     ring = [(0, zb0 + .10), (0, zt - .004), (.004, zt), (pj + .13, zt), (pj + .13, zb0), (.115, zb0), (.0, zb0 + .10)]
     band = Trail([(x_l, sw.a[1] - pj), tip, ret]); sweep(tr, band, ring[:-1], "fac_panel", True, True, cuts=2.72, seg=[0]); sweep(tr, band, [(0, zb0 + .10), (0, zt - .004), (.004, zt), (.030, zt), (.030, zb0 + .05), (.028, zb0 + .05)], "fac_panel", True, True, seg=[1])
+    vbar(tr, WORLD, wedge(sw, se, sw.L - .9, rl_ + .10, (-pj + .02, .20), (-.012, .20)), zt - .10, zt - .003, "fac_panel")
     zled = sum(PF_led_band()) / 2 - Z1; led_path(K, band, 0.0, zled, nodes["led"])
     if E:                                                                # corner where the frame leg meets the bottom band
         xl2 = sum(PF["main_block_frame"]["left_x"]) / 2; led_v(K, Run(((x_l, sw.a[1] - pj), (x1, sw.a[1] - pj))), xl2 - x_l, zled, HS, 0.0, nodes["led"], w=.11, top=False, bot=False)
     # sloped soffit from the band back to the recess, closed at both ends
-    ya, yb = sw.a[1] - pj + .115, sw.a[1] + .25; q = [se.a + se.t * (y - se.a[1]) / se.t[1] for y in (ya, yb)]; wl_ = math.hypot(yb - ya, zb0 - ZS); sm = "fac_soffit"
+    ya, yb = sw.a[1] - pj + .115, sw.a[1] + slope; SQ = se.moved(-.012); q = [SQ.a + SQ.t * (y - SQ.a[1]) / SQ.t[1] for y in (ya, yb)]; wl_ = math.hypot(yb - ya, zb0 - ZS); sm = "fac_soffit"
     sf.quad(sm, (x_l, yb, ZS), (float(q[1][0]), yb, ZS), (float(q[0][0]), ya, zb0), (x_l, ya, zb0), [(x_l, 0), (float(q[1][0]), 0), (float(q[0][0]), wl_), (x_l, wl_)], color=ao(.85))
     fs = lambda R_, pts, m: face_poly(tr, R_, pts, 0.0, m)
     LE = Run(((x_l, yg), (x_l, ya - .115))); sy = lambda y: LE.s_of((x_l, y)); fs(LE, [(0, ZS), (sy(yb), ZS), (sy(ya), zb0), (sy(ya - .115), zb0 + .10), (sy(ya - .115), HS - .004), (0, HS - .004)], "fac_panel")
-    SQ = se.moved(-.012); ty = lambda y: (y - se.a[1]) / se.t[1]; fs(SQ, [(ty(ya), zb0), (ty(yb), ZS), (.43, ZS), (.43, zt), (ty(ya), zt)], "fac_soffit_dark")
+    ty = lambda y: (y - SQ.a[1]) / SQ.t[1]; fs(SQ, [(ty(ya), zb0), (ty(yb), ZS), (rl_ + .01, ZS), (rl_ + .01, zt), (ty(ya), zt)], "fac_soffit_dark")
     # SE: dark band with a light upper line; NE: cladding strip with bright drip edge
     lo, hi = (v - Z1 for v in PF["overhang_L02"]["SE_dark_band_z"]); lo = max(lo, ZS)
-    hbar(tr, se, .42, se.L, [(-.012, ZS), (-.012, zt - .06), (.05, zt - .06), (.05, ZS)], "fac_soffit_dark", True, True); hbar(tr, se, .42, se.L, [(-.022, zt - .06), (-.022, zt), (.05, zt), (.05, zt - .06)], "alu_white", True, True)
+    hbar(tr, se, rl_, se.L, [(-.012, ZS), (-.012, zt - .06), (.05, zt - .06), (.05, ZS)], "fac_soffit_dark", True, True); hbar(tr, se, rl_, se.L, [(-.022, zt - .06), (-.022, zt), (.05, zt), (.05, zt - .06)], "alu_white", True, True)
     NE = RC["NE"]; zd = PF["overhang_L02"]["NE_cladding_bottom_z"] - Z1; t = NE.f.get("depth", .4); clad_wall(K, NE, zd + .12, HS, [], nodes, t, first=nej)
     hbar(tr, NE, -.012, NE.L, [(-.015, zd + .004), (-.015, zd + .114), (-.011, zd + .118), (.020, zd + .118), (.020, zd), (-.011, zd)], "alu_white", True, True)
     wl = K.part(nodes["walls"]); cross(wl, NE, 0, .012, t, zd + .12, HS, "clad_rear", False); cross(tr, NE, 0, .02, t, zd, zd + .12, "alu_white", False); out_e = NE.s_of(se.b); rect(wl, NE, 0, out_e, zd, HS, t, "clad_rear", False); flat(wl, NE, 0, out_e, .02, t, zd, "clad_rear", False)

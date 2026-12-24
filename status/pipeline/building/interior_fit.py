@@ -89,7 +89,7 @@ class Fit:
     def wall_item(s, id, p, n, depth_plan, room, wd=None, ref=None, high=False, **k):
         """snap the back of an item to the wall behind it; p = centre of the plan footprint"""
         v = CAT.get(id, {}); D = v.get("size", [0, depth_plan])[1]; n = np.asarray(n, float); p = np.asarray(p, float)
-        b = s.back(p, n, low=not high)
+        b = s.back(p, n, max(.6, depth_plan / 2 + .25), low=not high)
         if b is None or abs(b - depth_plan / 2) > .14:
             s.L.notes.append(f"{ref or id} at {np.round(p, 2).tolist()}: wall {'not found' if b is None else f'{b - depth_plan / 2:+.2f} m away'} behind it"); c = p - n * depth_plan / 2
         else: c = p - n * b

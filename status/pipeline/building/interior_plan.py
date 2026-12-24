@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 for q in ("pipeline/lib", "pipeline/plan", "pipeline/building"):
     if str(ROOT / q) not in sys.path: sys.path.insert(0, str(ROOT / q))
 import plantools as pt  # noqa: E402
+from meshkit import triangulate  # noqa: E402
 
 LEVELS = json.loads((ROOT / "data/levels.json").read_text())
 LV = {l["id"]: l for l in LEVELS["levels"]}
@@ -50,6 +51,13 @@ def clean(g, tol=.004, close=.008):
         s = orient(p.simplify(tol, preserve_topology=True), 1.0)
         out.append(s)
     return MultiPolygon(out) if len(out) != 1 else out[0]
+
+
+def tri(poly):
+    """triangles of a polygon without empty ones -> vertices, indices (counter-clockwise)"""
+    v, t = triangulate(ring(poly.exterior.coords), [ring(h.coords) for h in poly.interiors])
+    if not len(t): return v, t
+    a = (v[t[:, 1], 0] - v[t[:, 0], 0]) * (v[t[:, 2], 1] - v[t[:, 0], 1]) - (v[t[:, 1], 1] - v[t[:, 0], 1]) * (v[t[:, 2], 0] - v[t[:, 0], 0]); t = t.copy(); t[a < 0] = t[a < 0][:, ::-1]; e = np.max([np.hypot(*(v[t[:, i]] - v[t[:, (i + 1) % 3]]).T) for i in range(3)], 0); return v, t[np.abs(a) > 3e-5 * e]      # thinner than 30 um: nothing left in single precision
 
 
 def ring(cs):

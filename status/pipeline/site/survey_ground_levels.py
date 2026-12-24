@@ -133,18 +133,21 @@ def steps(G, M):
             e = linemerge(e) if len(e) > 1 else e[0]
             for q in getattr(e, "geoms", [e]):
                 c = np.array(q.coords); s = np.unique(np.round(np.r_[np.arange(0, q.length, 1.0), [q.project(Point(p)) for p in c], q.length], 4)); c = np.array([q.interpolate(t).coords[0] for t in s])
+                xb = G["bridge"]["x0"]; under = "terrain" in (S[i]["ref"], S[j]["ref"]) and S[i]["ref"] != S[j]["ref"]
+                if under and c[:, 0].min() < xb < c[:, 0].max(): c = np.concatenate([np.r_[[p], [p + (n - p) * (xb - p[0]) / (n[0] - p[0])]] if (p[0] - xb) * (n[0] - xb) < 0 else [p] for p, n in zip(c, c[1:])] + [c[-1:]]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
                 a, b = M.surface_z(S[i], c[:, 0], c[:, 1]), M.surface_z(S[j], c[:, 0], c[:, 1]); d = a - b
                 if np.abs(d).max() < .008: continue
                 t = np.diff(c, axis=0); m = (c[1:] + c[:-1]) / 2 + .01 * np.c_[-t[:, 1], t[:, 0]] / np.diff(s)[:, None]; k = np.argsort(-np.diff(s))[:9]                # which side is on the left: vote of the longest pieces
                 left = i if sum(g[i].distance(Point(p)) < g[j].distance(Point(p)) for p in m[k]) * 2 > len(k) else j
                 Q = np.c_[c, a, b]; cut = [k for k in range(1, len(d)) if d[k - 1] * d[k] < 0]                                  # the higher side changes: separate pieces
                 for k in cut[::-1]: u = d[k - 1] / (d[k - 1] - d[k]); Q = np.insert(Q, k, Q[k - 1] + (Q[k] - Q[k - 1]) * u, 0)
-                k = [0, *[n + 1 + v for v, n in enumerate(k - 1 for k in cut)], len(Q) - 1]
+                k = [0, *[n + 1 + v for v, n in enumerate(k - 1 for k in cut)], len(Q) - 1]; k = sorted({*k, *(np.flatnonzero(np.abs(Q[1:-1, 0] - xb) < 1e-6) + 1 if under else ())})      # and at the bridge joint
                 for u, v in zip(k, k[1:]):
                     R = Q[u:v + 1]; r = R[:, 2] - R[:, 3]
                     if np.abs(r).max() < .008: continue
                     hi = i if r.sum() > 0 else j; R = R if hi == left else R[::-1]
-                    out.append(dict(low=S[j if hi == i else i]["id"], high=S[hi]["id"], path=np.round(thin(np.c_[R[:, :2], R[:, 2:].min(1), R[:, 2:].max(1)]), 3).tolist()))
+                    deck = under and R[:, 0].min() > xb - .01 and np.abs(r).max() > 1.3
+                    out.append(dict(low=S[j if hi == i else i]["id"], high=S[hi]["id"], **({"bridge": True} if deck else {}), path=np.round(thin(np.c_[R[:, :2], R[:, 2:].min(1), R[:, 2:].max(1)]), 3).tolist()))
     return out
 
 
@@ -159,6 +162,7 @@ if __name__ == "__main__":
     G = json.loads((SITE / "ground.json").read_text()); sx, sy = place.S; xs, ys = np.arange(-130, 200.1, 2.5), np.arange(-130, 165.1, 2.5)
     F = dict(street=field(-130, -130, 2.5, street(*np.meshgrid(xs, ys)))); F["yard"] = yard(); F["terrain"], F["south"], F["verge"], F["plot"] = terrain(F["yard"]), south(), verge(), plot(F["yard"])
     for f in F.values(): f["x0"], f["y0"] = round(f["x0"] + sx, 3), round(f["y0"] + sy, 3)                                           # from here on frame B
+    for f in G["stairs"]: f["z_foot"] = round(float(np.mean(street(*np.array(place.into(along(f["foot"], .2))).T))) + .13, 3)                        # the flights start at the sidewalk: 7 equal risers of .11-.13
     T = Field(F["terrain"]); L = dict(fields=F); M = Model(L, G)
     gx, gy = np.arange(-400, 480.1, 5), np.arange(-420, 440.1, 5); X, Y = np.meshgrid(gx, gy); Z = T(X, Y); a, b, c, d = G["zone"]; m = (X >= a) & (X <= b) & (Y >= c) & (Y <= d); Z[m] = M.ground_z(X[m], Y[m])
     E = np.array(D.ROAD_E); m = (X > b) & (X < D.BRIDGE["x1"] + sx) & (Y > np.interp(X - sx, E[:, 0], E[:, 1]) + sy) & (Y < np.interp(X - sx, E[:, 0], E[:, 2]) + sy); Z[m] = D.BRIDGE["z_road"]

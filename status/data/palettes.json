@@ -34,7 +34,7 @@
    "vinyl_medical": "vinyl_medical_graphite"
   },
   "swatches": [
-   "#33363a",
+   "#383837",
    "#4b3c31",
    "#7a4b32"
   ]
@@ -55,8 +55,8 @@
   },
   "swatches": [
    "#d9c8b1",
-   "#c4b7a2",
-   "#af8867"
+   "#c0a48a",
+   "#9c6448"
   ]
  },
  "olive": {
@@ -74,7 +74,7 @@
    "vinyl_medical": "vinyl_medical_olive"
   },
   "swatches": [
-   "#785a45",
+   "#765f4c",
    "#696e54",
    "#d2c7b4"
   ]

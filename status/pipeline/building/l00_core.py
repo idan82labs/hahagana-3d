@@ -12,13 +12,14 @@ MAX_RISE = .19
 CLAD = {"north": .03, "lift": .03, "hall": .0}                # stone in front of the wall of a lift door
 
 
-def core(C, plan=None, layout=None):
+def core(C, plan=None, layout=None, out=None):
+    if out: interior_fit.OUT = Path(out); A.OUT.append(Path(out)); (Path(out) / "assets/geo").mkdir(parents=True, exist_ok=True)
     g = C.g; load = ip.pt.load_level; P = json.loads(json.dumps(g.P)); ip.pt.load_level = lambda lv, *a, **k: copy.deepcopy(P) if lv == "L00" else load(lv, *a, **k)
     try: L = ip.Level("L00")
     finally: ip.pt.load_level = load
     for p in L.problems:
         if "is missing: only the shell" not in p and "looks at no room" not in p and "has no index" not in p: C.say("core: " + p)
-    known = KINDS + ("retail", "lobby", "corridor"); odd = [r for r in L.rooms if r.kind not in known]
+    from l00_finish import ROOMS; known = KINDS + ROOMS + ("retail", "lobby", "corridor"); odd = [r for r in L.rooms if r.kind not in known]
     for r in odd: C.say(f"{r.id}: kind {r.kind} is not known on the ground floor, built as a plain back room"); r.kind = "utility"
     B = interior_parts.Build(L); B.k = C.k; B.mats = MAT; B.floor, B.slab, B.walls, B.ceil, B.lights, B.core = C.floor, C.slab, C.walls, C.ceil, C.lights, C.core; B.common = []
     every = list(L.rooms); L.rooms = [r for r in every if r.kind in KINDS]; L.faces = [f for f in L.faces if f.room is not None and f.room.kind in KINDS]; B.shelter = Polygon()
@@ -26,7 +27,8 @@ def core(C, plan=None, layout=None):
     for r in L.rooms:
         q = r.poly.difference(L.mass)
         if r.kind == "mamad": down(C.ceil, "plaster_white", r.poly.buffer(.002), CUT - .004)
-        elif r.kind in ip.WET or (r.kind == "utility" and r.poly.area > 3): B.board(q.buffer(-.012, join_style=2), "ceiling_gypsum")
+        elif r.kind in ip.WET or (r.kind == "utility" and r.poly.area > 3): B.board(q.buffer(-.012, join_style=2), "ceiling_gypsum"); down(C.ceil, "ceiling_gypsum", r.poly.buffer(.002), CUT - .004, color=(.6, .6, .6, 1))
+        elif r.kind == "utility": down(C.ceil, "concrete_light", r.poly.buffer(.002), CUT - .004)
     interior_core.lifts(B); interior_core.shafts(B); stairs(C, B, L)
     F = interior_fit.Fit(B); F.layout = g.layout; F.doors(); F.sanitary(); st = L.P.get("stairs", []); L.P = dict(L.P, stairs=[]); F.lights(); L.P["stairs"] = st; F.furniture()
     lift_doors(C, F, L)

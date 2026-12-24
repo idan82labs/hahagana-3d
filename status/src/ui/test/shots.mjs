@@ -1,11 +1,11 @@
-// Pictures of every state of the interface. usage: status/tools/heavy node status/src/ui/test/shots.mjs --out DIR [--form desk,tablet,port,land] [--lang he,en] [--state floor,office] [--bg day|dusk|night|FILE] [--real 1]
+// Pictures of every state of the interface. usage: status/tools/heavy node status/src/ui/test/shots.mjs --out DIR [--form desk,laptop,tablet,small,port,land] [--lang he,en] [--state floor,office] [--bg day|dusk|night|FILE] [--real 1]
 import fs from 'node:fs';
 import path from 'node:path';
 import { args } from '../../../tools/browser.mjs';
-import { session, SIZES } from './harness.mjs';
+import { session, SIZES, RESET } from './harness.mjs';
 
-const a = args(), out = path.resolve(a.out || 'ui-shots'), pick = (v, all) => (v && v !== true ? String(v).split(',') : all), forms = pick(a.form, Object.keys(SIZES)), langs = pick(a.lang, ['he', 'en']); fs.mkdirSync(out, { recursive: true });
-const phone = p => p.viewportSize().width < 900, S = {
+const a = args(), out = path.resolve(a.out || 'ui-shots'), pick = (v, all) => (v && v !== true ? String(v).split(',') : all), forms = pick(a.form, ['desk', 'tablet', 'port', 'land']), langs = pick(a.lang, ['he', 'en']); fs.mkdirSync(out, { recursive: true });
+const phone = p => p.viewportSize().width < 960, S = {
   home: null,
   strip: async p => { if (phone(p)) return p.app(() => __STATUS.ui.act.tab('floors')); await p.hover('[data-k=flL06]'); await p.app(() => {}); },
   floor: p => p.app(() => __STATUS.ui.act.floor('L05')), floor4: p => p.app(() => __STATUS.ui.act.floor('L04')), floor4big: p => p.app(() => { const u = __STATUS.ui; u.act.floor('L04'); u.state.set(u.state.get('form') === 'desk' ? { big: true } : { snap: 'full' }); }), floor6: p => p.app(() => __STATUS.ui.act.floor('L08')), ground: p => p.app(() => __STATUS.ui.act.floor('L00')), roof: p => p.app(() => __STATUS.ui.act.floor('L11')),
@@ -24,11 +24,6 @@ const phone = p => p.viewportSize().width < 900, S = {
   lift: async p => { await p.app(async () => { const c = __STATUS; c.ui.act.walk('L00'); await new Promise(r => setTimeout(r, 400)); c.ui.state.set({ place: { level: 'L00', office: null, room: { kind: 'lobby' } }, lift: { level: 'L00', levels: c.levels.levels.map(l => l.id) } }); }); },
   hover: async p => { const { width: w, height: h } = p.viewportSize(); await p.mouse.move(w * .55, h * .4); await p.app(() => __STATUS.emit('hover', { level: 'L07', office: null, point: [30, 0, 32] })); },
   help: p => p.app(() => __STATUS.ui.act.sheet('help')), about: p => p.app(() => __STATUS.ui.act.sheet('about')), hint: p => p.app(() => __STATUS.ui.state.set({ hint: true })), hidden: p => p.app(() => __STATUS.ui.act.hide(true)), idle: p => p.app(() => { document.getElementById('ui').dataset.idle = 'soft'; }),
-};
-/** back to the state of a fresh page */
-const RESET = () => {
-  const c = window.__STATUS, u = c.ui.state; u.set({ start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false }); c.nav?.stopTour?.();
-  c.store.set({ mode: 'orbit' }); c.store.set({ time: 19.35, level: null, office: null, layouts: {}, palettes: {}, cutaway: null, explode: 0, lights: 'auto', weather: 'clear', ev: 0 }); delete c.photo; delete document.getElementById('ui').dataset.idle; document.querySelector('.toasts').replaceChildren(); c.emit('hover', {}); document.activeElement?.blur?.();
 };
 const states = pick(a.state, Object.keys(S)), ses = await session({ real: !!a.real }); let n = 0;
 try {

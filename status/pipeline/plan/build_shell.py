@@ -488,8 +488,8 @@ CORNERS = [
     dict(id="slot_W", p=[15.151, -.225], note="pier 0.40 x 2.60 stands 225 mm in front of the glass line; on floors 2-5 a 70 mm metal frame wraps it at (15.080..15.691, -0.351), page 22 draws the bare pier"),
     dict(id="slot_E", p=[23.950, -.225], note="pier 0.40 x 2.60; the first fin of SW_main (x 23.925) is let into its east face, therefore station -0.025"),
     dict(id="S", p=[71.2075, 0], note="open notch: the SW fin line stops at (71.07, 0), the SE fin line at (71.10, 0.25); the glass bands meet at (70.90, 0.225)"),
-    dict(id="E", p=[60.593, 27.136], note="the 0.40 m NE wall runs 0.417 m past the SE glass; the SE curtain wall (line x = 71.2075 - 0.40653 y) ends against the inner face of that wall at (60.176, 27.136)"),
-    dict(id="inner_N", p=[30.425, 27.536], note="NE wall meets the wing: wall end at x 30.200, jamb block 30.200-30.355 x 27.536-27.600, the wing glazing (flush, outer face x 30.425) starts above it"),
+    dict(id="E", p=[60.593, 27.136], note="the 0.40 m NE wall runs 0.417 m past the SE glass; the SE curtain wall (line x = 71.2075 - 0.40653 y) ends against the inner face of that wall at (60.176, 27.136); its last mullion (station 29.322) is half let into the wall"),
+    dict(id="inner_N", p=[30.425, 27.536], note="NE wall meets the wing: wall end at x 30.200; the wing glazing (flush, outer face x 30.425) starts on its outer face with the first mullion at y 27.545-27.595"),
     dict(id="N", p=[32.570, 39.284], note="north wall 0.40 m thick: rooms end at s = 32.70, the wall goes on as free-standing screen to s = 37.10 with open bays 32.70-33.70 and 34.70-35.70"),
     dict(id="NW", p=[-.2453, 27.1654], note="the slanted north wall starts 0.245 m in front of the NW glass line and hides its end; first mullion of NW 26.832, last panel 0.31 m wide"),
 ]

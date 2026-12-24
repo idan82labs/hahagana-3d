@@ -2,7 +2,7 @@
 // QUALITY 0 low … 3 ultra switches the expensive parts at compile time. Table layout: see README.md "Material table".
 export const UBER_SURFACE = /* glsl */`
 flat in int vMat; flat in ivec4 vIds; flat in vec4 vInst; in vec3 vW; in vec3 vN; in vec2 vUv; in vec4 vCol; in vec3 vLoc; in float vInside;
-uniform sampler2D uMacroTex;       // tileable: r broad fbm, g finer fbm, b puddle field, a cell noise
+uniform highp sampler2DArray uMapArr; // auxiliary maps (mat_maps.js); layer 0 = tileable noise: r broad fbm, g finer fbm, b puddle field, a cell noise
 uniform float uMipBias;
 #ifdef FOLIAGE
 uniform sampler2D uAtlasAlb, uAtlasNrm, uAtlasArh;
@@ -57,7 +57,7 @@ Surf surface(vec3 V, float dist) {
   s.emit = m2.rgb; s.channel = int(floor(m2.w + .5));
   vec3 tint = m0.rgb * vCol.rgb, alb = vec3(1.), T, B; float rough = m0.a, ao = vCol.a; vec2 dh = vec2(0.); uvFrame(Ng, px, py, dux, duy, T, B);
   // world-space macro field, planar on the dominant axis (metres): large soft stains and sheen changes that no 1 m tile can have
-  vec3 an = abs(Ng); vec2 mp = an.y > .6 ? vLoc.xz : vec2(an.x > an.z ? vLoc.z : vLoc.x, vLoc.y); vec4 mac = texture(uMacroTex, mp * .0431); vec2 mac2 = texture(uMacroTex, mp.yx * .173 + .37).rg; float broad = (mac.r * .65 + mac2.g * .35) * 2. - 1.;
+  vec3 an = abs(Ng); vec2 mp = an.y > .6 ? vLoc.xz : vec2(an.x > an.z ? vLoc.z : vLoc.x, vLoc.y); vec4 mac = texture(uMapArr, vec3(mp * .0431, 0.)); vec2 mac2 = texture(uMapArr, vec3(mp.yx * .173 + .37, 0.)).rg; float broad = (mac.r * .65 + mac2.g * .35) * 2. - 1.;
 #ifdef FOLIAGE
   { vec4 a = texture(uAtlasAlb, vUv, uMipBias); alb = textureSize(uAtlasAlb, 0).x < 8 ? mt(5).rgb : a.rgb; /* atlas not loaded: mean colour */ dh = slopeOf(texture(uAtlasNrm, vUv, uMipBias).xyz) * m3.z; vec3 q = texture(uAtlasArh, vUv, uMipBias).rgb; ao *= q.r; rough *= mix(1., 2. * q.g, m3.w); s.trans *= q.b; s.height = 1.; }
   float jit = vInst.y - .5; alb *= vec3(1. + jit * .28, 1. + jit * .16, 1. + jit * .1) * (1. + (fract(vInst.y * 7.13) - .5) * .22);
@@ -78,12 +78,16 @@ Surf surface(vec3 V, float dist) {
     #endif
     else {
       t = texGrad(l, uvm, dx, dy);
+      #if QUALITY >= 1
+      if ((fl & F_GRAIN) != 0 && s.metal < .5) { // lacquered wood is evenly glossy: keep the pores of the roughness map, flatten its clouds (> 10 cm), which lamps would show as stains
+        float lod = max(log2(float(textureSize(uArhArr, 0).x)) - 5., 0.); t.arh.g += (textureLod(uArhArr, vec3(.5, .5, l), 12.).g - textureLod(uArhArr, vec3(uvm, l), lod).g) * .7; }
+      #endif
       if (m6.x > 0.) { // second frequency: only the luminance of a much larger copy, breaks the repeat without blurring detail
         float lo = luma(textureGrad(uAlbedoArr, vec3(uvm.yx * .1713 + .29, l), dx.yx * .1713, dy.yx * .1713).rgb), mean = luma(textureLod(uAlbedoArr, vec3(.5, .5, l), 12.).rgb); t.alb *= mix(1., clamp(lo / max(mean, .01), .6, 1.5), m6.x * 1.6); }
     }
     #if QUALITY >= 2
     if ((fl & F_DETAIL) != 0 && dist < 3.5) { // the set again at 6.3x: micro relief for close-ups
-      const mat2 R = mat2(.9553, .2955, -.2955, .9553); float k = smoothstep(3.5, 1., dist); vec2 q = R * uvm * 6.31, qx = R * dx * 6.31, qy = R * dy * 6.31, e = slopeOf(textureGrad(uNormalArr, vec3(q, l), qx, qy).xyz) * R; float hh = textureGrad(uArhArr, vec3(q, l), qx, qy).b - .5;
+      const mat2 R = mat2(.9553, .2955, -.2955, .9553); float k = 1. - smoothstep(1., 3.5, dist); vec2 q = R * uvm * 6.31, qx = R * dx * 6.31, qy = R * dy * 6.31, e = slopeOf(textureGrad(uNormalArr, vec3(q, l), qx, qy).xyz) * R; float hh = textureGrad(uArhArr, vec3(q, l), qx, qy).b - .5;
       t.dh += e * .45 * k; t.alb *= 1. + hh * .22 * k; t.arh.g += hh * .1 * k; }
     #endif
     alb = t.alb; dh = t.dh * m3.z; s.micro = mix(1., t.arh.r, .9); ao *= s.micro; s.height = t.arh.b; rough *= mix(1., 2. * t.arh.g, m3.w);
@@ -92,7 +96,7 @@ Surf surface(vec3 V, float dist) {
   #ifdef INSTANCED
   if (int(m4.z) == 7) { // car paint: the instance variant picks the colour, flakes glitter close by
     int k = vIds.w & 7; tint = k == 0 ? vec3(.80, .81, .80) : k == 1 ? vec3(.0055, .006, .007) : k == 2 ? vec3(.055, .062, .07) : k == 3 ? vec3(.42, .44, .46) : k == 4 ? vec3(.013, .042, .12) : k == 5 ? vec3(.26, .012, .014) : k == 6 ? vec3(.46, .40, .31) : vec3(.012, .05, .032);
-    s.metal = k == 0 || k == 1 || k == 5 ? 0. : .55; if (dist < 12.) { float f = hash12(floor(vUv * 900.)); dh += (vec2(f, fract(f * 57.3)) - .5) * .22 * s.metal * smoothstep(12., 3., dist); } }
+    s.metal = k == 0 || k == 1 || k == 5 ? 0. : .55; if (dist < 12.) { float f = hash12(floor(vUv * 900.)); dh += (vec2(f, fract(f * 57.3)) - .5) * .22 * s.metal * (1. - smoothstep(3., 12., dist)); } }
   else alb *= 1. + (vInst.y - .5) * .07;
   #endif
 #endif
@@ -101,9 +105,10 @@ Surf surface(vec3 V, float dist) {
   s.sigma = s.metal > .5 ? 0. : smoothstep(.55, .95, rough) * .8;
   // ---- rain: damp film everywhere (glossier where the relief is low), puddles in the low spots of flat ground
   if ((fl & F_WET) != 0 && uWet > 0.) {
-    float flat_ = smoothstep(.75, .97, Ng.y), low = .5 - s.height, field = texture(uMacroTex, mp * vec2(.047, .061) + .11).b * .62 + texture(uMacroTex, mp * .21).b * .2 + mac2.g * .18, lvl = mix(1.15, .56, uWet);
-    float pud = smoothstep(lvl - .1, lvl + .09, field + low * .5) * flat_, damp = uWet * mix(.55, 1., flat_) * mix(.8, 1., mac.g), por = clamp((rough - .35) * 1.7, 0., 1.);
-    alb *= mix(vec3(1.), mix(vec3(.62), vec3(.3, .31, .32), por), damp); s.coat = max(s.coat, mix(damp * .7, 1., pud)); s.coatF0 = .022; s.coatRough = mix(mix(.3, .42, clamp(s.height + mac2.r * .3, 0., 1.)), .035, smoothstep(0., .85, pud));
+    float hold = mt(7).x; // share of the rain that stays: asphalt 1, pavers drain through their joints
+    float flat_ = smoothstep(.75, .97, Ng.y), low = .5 - s.height, field = texture(uMapArr, vec3(mp * vec2(.047, .061) + .11, 0.)).b * .62 + texture(uMapArr, vec3(mp * .21, 0.)).b * .2 + mac2.g * .18, lvl = mix(1.15, .68, uWet) + (1. - hold) * .2; // about one sixth of a wet road stands under water
+    float pud = smoothstep(lvl - .08, lvl + .07, field + low * .4) * flat_, damp = uWet * mix(.55, 1., flat_) * mix(.8, 1., mac.g) * mix(.6, 1., hold), por = clamp((rough - .35) * 1.7, 0., 1.);
+    alb *= mix(vec3(1.), mix(vec3(.8), vec3(.3, .31, .32), por), damp); s.coat = max(s.coat, mix(damp * .7, 1., pud)); s.coatF0 = .022; s.coatRough = mix(mix(.3, .42, clamp(s.height + mac2.r * .3, 0., 1.)), .035, smoothstep(0., .85, pud));
     s.coatN = normalize(mix(s.N, Ng + vec3(mac.a - .5, 0., mac2.r - .5) * .003, mix(.45, 1., pud))); s.N = normalize(mix(s.N, Ng, pud * .8)); rough = mix(rough, rough * .75, damp); ao = mix(ao, 1., pud * .7); s.cavity = mix(s.cavity, 1., pud); }
   s.alb = alb; s.ao = clamp(ao, 0., 1.); s.rough = clamp(rough, MIN_ROUGH, 1.); s.F0 = mix(vec3(.08 * m4.x), alb, s.metal);
   return s;

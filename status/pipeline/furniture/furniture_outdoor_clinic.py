@@ -164,7 +164,7 @@ def fill(g, q, rows, iw):
             if k == 1 and -.03 < x < .12 and q < 2:   # first-aid case
                 g.add(rbox((.230, .110, .170), PW, (x + .115, -.010, z), r=.010, seg=S(q, 2, 1, 0))); c = np.array([x + .115, .0456, z + .080]); g.add([quad(c + [-a, 0, -b], c + [a, 0, -b], c + [a, 0, b], c + [-a, 0, b], "book_cover", (0, 1, 0), tint=(.03, .36, .17)) for a, b in ((.040, .0135), (.0135, .040))]); g.add(tube(fillet([(x + .080, -.010, z + .168), (x + .080, -.010, z + .186), (x + .150, -.010, z + .186), (x + .150, -.010, z + .168)], .008, 2), .0045, PG, seg=6, caps=None)) if q == 0 else None; x += .245; continue
             if kind < 7:   # a stack or a row of boxes
-                w, h = r.uniform(.055, .105), min(ch, r.uniform(.080, .175)); d = r.uniform(.05, .10); n = 1 if q else int(r.integers(1, 4)); t0, b0 = tone[int(r.integers(0, 5))], band[int(r.integers(0, 6))]
+                w, h = r.uniform(.055, .105), min(ch, r.uniform(.080, .175)); d = r.uniform(.05, .10); n = 1 if q else min(int(r.integers(1, 4)), int(.262 / (d + .004))); t0, b0 = tone[int(r.integers(0, 5))], band[int(r.integers(0, 6))]
                 if x + w > iw / 2 - .02: break
                 for j in range(n):
                     y = .075 - j * (d + .004) - d / 2; g.add(box((w, d, h), "paper", (x + w / 2, y, z), tint=t0))

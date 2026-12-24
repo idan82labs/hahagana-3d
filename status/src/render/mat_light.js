@@ -5,6 +5,7 @@
 //   10 daylight bounce rgb   11 lamp bounce rgb at 100 %, a = mean direct lamp illuminance (kilolux)   12 [outline vertices]   13.. outline, two vertices per texel (level rows only)
 import * as THREE from 'three';
 import { G } from './globals.js';
+import { MW, MH } from './mat_maps.js';
 
 const LV = 12, OW = 32, CW = 512, CH = 320, CX0 = -4, CY0 = -4, CT = 80 / CW; // ceiling map: 80 x 50 m, 0.156 m per texel
 /** typical floor outline (CONTRACT.md), used until data/plan exists */
@@ -16,7 +17,7 @@ const segs = p => p.map((a, i) => [a, p[(i + 1) % p.length]]), len = (a, b) => M
 /** shared exponent RGB9E5 (filterable, 4 bytes, no float extension needed) */
 function rgb9e5(r, g, b) { const M = Math.max(r, g, b); if (!(M > 1e-6)) return 0; let e = Math.max(-16, Math.floor(Math.log2(M))) + 1 + 15, d = 2 ** (e - 24); if (Math.floor(M / d + .5) === 512) { d *= 2; e++; } return ((e << 27) | (Math.floor(b / d + .5) << 18) | (Math.floor(g / d + .5) << 9) | Math.floor(r / d + .5)) >>> 0; }
 
-export function createLight(ctx, U, rows) {
+export function createLight(ctx, U, rows, maps_) {
   const { renderer, assets } = ctx, gl = renderer.getContext(), nOff = rows, levels = ctx.levels.levels, plans = [], outlines = Array.from({ length: LV }, () => OUTLINE);
   const off = new Float32Array(OW * (nOff + LV) * 4), offTex = new THREE.DataTexture(off, OW, nOff + LV, THREE.RGBAFormat, THREE.FloatType); U.uOffData.value = offTex;
   const rooms = Array.from({ length: nOff + LV }, () => null);
@@ -131,19 +132,19 @@ export function createLight(ctx, U, rows) {
   }
   // ---------- reflection proxy of the building: outline prism + emission map (perimeter x height), painted from the plan and the facade heights
   function buildFacade() {
-    const O = ccw(outlines[5]), E = segs(O).slice(0, 12), P = E.reduce((s, [a, b]) => s + len(a, b), 0), W = 1024, H = 128, HM = 52, px = new Uint8Array(W * H * 4), F = ctx.levels.facade || {}, pl = plans[5], sign = F.sign_band || [4.71, 5.81]; let u0 = 0, k = 7919; const rnd = () => ((k = (Math.imul(k, 1103515245) + 12345) >>> 0) / 4294967296);
-    E.forEach(([a, b], i) => U.uFac.value[i].set(...a, ...b)); U.uFacPar.value.set(E.length, P, HM, 47.5);
+    const O = ccw(outlines[5]), E = segs(O).slice(0, 12), P = E.reduce((s, [a, b]) => s + len(a, b), 0), W = MW, H = MH, HM = 52, px = new Uint8Array(W * H * 4), F = ctx.levels.facade || {}, pl = plans[5], sign = F.sign_band || [4.71, 5.81]; let u0 = 0, k = 7919; const rnd = () => ((k = (Math.imul(k, 1103515245) + 12345) >>> 0) / 4294967296);
+    const storey = Int8Array.from({ length: H }, (_, y) => levels.findIndex((l, i) => i > 0 && (y + .5) / H * HM >= l.ffl && (y + .5) / H * HM < l.ffl + l.h)); E.forEach(([a, b], i) => U.uFac.value[i].set(...a, ...b)); U.uFacPar.value.set(E.length, P, HM, 47.5);
     const lit = Array.from({ length: 12 }, () => Array.from({ length: 64 }, () => (rnd() < .72 ? .45 + .55 * rnd() : .12))), signs = Array.from({ length: 64 }, () => rnd() < .45);
     for (const [a, b] of E) {
       const L = len(a, b), solid = !(Math.min(a[1], b[1]) < 1 || Math.max(a[0], b[0]) < 1 || (a[1] < 1 || b[1] < 1) || (Math.abs(b[0] - a[0]) < 14 && Math.abs(b[1] - a[1]) > 20 && Math.max(a[0], b[0]) > 55)), x0 = Math.round(u0 / P * W), x1 = Math.round((u0 + L) / P * W);
       for (let x = x0; x < x1; x++) { const s = (x + .5) / W * P - u0, bay = Math.floor((s + u0) / 6.8);
-        for (let y = 0; y < H; y++) { const h = (y + .5) / H * HM, o = (y * W + x) * 4, st = levels.findIndex((l, i) => i > 0 && h >= l.ffl && h < l.ffl + l.h), inBay = ((s + u0) % 6.8); let r = 0, g = 0, bl = 0, al = 0;
+        for (let y = 0; y < H; y++) { const h = (y + .5) / H * HM, o = (y * W + x) * 4, st = storey[y], inBay = ((s + u0) % 6.8); let r = 0, g = 0, bl = 0, al = 0;
           if (h < sign[0] - .3) g = inBay > .5 && inBay < 6.3 ? .62 + .3 * lit[0][bay % 64] : .1; else if (h < sign[1] && signs[bay % 64] && inBay > 2 && inBay < 5) bl = .5;
           if (Math.abs(h - sign[1] - .2) < .21) bl = .42; if (st > 0 && st < 11) { const rel = h - levels[st].ffl, win = solid ? (s % 2.097) < 1.04 : true; if (rel < 2.95 && win) r = lit[st][bay % 64]; al = solid && !win ? 1 : 0; } else if (h > 44.9) al = 1;
           px[o] = r * 255; px[o + 1] = g * 255; px[o + 2] = bl * 255; px[o + 3] = al * 255; } }
       u0 += L;
     }
-    if (U.uFacTex.value) U.uFacTex.value.dispose(); const t = new THREE.DataTexture(px, W, H, THREE.RGBAFormat); t.wrapS = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; U.uFacTex.value = t;
+    maps_.set(1, px);
   }
   function uploadOutdoor() { if (!outDirty) return; outDirty = false; for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true; }
 
