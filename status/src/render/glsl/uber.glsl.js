@@ -71,9 +71,9 @@ void main() { outGloss = vec4(0.);
 #endif
 #ifdef CUTOUT
   float cut = texelFetch(uMatTex, ivec2(5, vMat), 0).a; vec2 lt = texelFetch(uMatTex, ivec2(3, vMat), 0).xy;
-  if (cut > 0. && lt.x > -.5) { // mesh fabric: crisp holes close by, coverage as dither once the holes are smaller than two pixels
-    vec2 uv = vUv * lt.y, dx = dFdx(uv), dy = dFdy(uv); arrived(lt.x, dx, dy); float a = textureGrad(uAlbedoArr, vec3(uv, lt.x), dx, dy).a, lod = .5 * log2(max(dot(dx, dx), dot(dy, dy)) * sq(float(textureSize(uAlbedoArr, 0).x)));
-    if (mix((a - cut) / max(fwidth(a), 1e-4) + .5, a, clamp(lod - 2., 0., 1.)) < blueNoise(gl_FragCoord.xy, 2)) discard; }
+  if (cut > 0. && lt.x > -.5) { // mesh cloth: what is darker than the threshold in its colour map is open. Crisp holes close by; shut where a mesh is less than three pixels wide, there the map holds the mean of yarn and hole
+    vec2 uv = vUv * lt.y, dx = dFdx(uv), dy = dFdy(uv); arrived(lt.x, dx, dy); float px = .025 / sqrt(max(max(dot(dx, dx), dot(dy, dy)), 1e-12)) /* 40 meshes on a tile */, a = mix(1., min(textureGrad(uAlbedoArr, vec3(uv, lt.x), dx, dy).r / (2. * cut), 1.), smoothstep(2.5, 4.5, px));
+    if ((a - .5) / max(fwidth(a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; }
 #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; n = vec3(octEncode(normalize(mat3(viewMatrix) * n)), texelFetch(uMatTex, ivec2(0, vMat), 0).a);
 #if defined(WIND) && QUALITY < 1

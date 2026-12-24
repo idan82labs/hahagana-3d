@@ -27,7 +27,7 @@ def tyre(k, R, w, rr, drop, seg, groove=True, m="veh_tyre"):
     def ring(p, seg):
         a = np.arange(seg) * tau / seg - pi / 2; P = np.array(p); V = np.stack([np.repeat(P[:, 1], seg) * w, np.outer(P[:, 0], np.cos(a)).reshape(-1), np.outer(P[:, 0], np.sin(a)).reshape(-1)], 1)
         g = -(R - drop); b = np.clip((-V[:, 2] - (rr + .02)) / (R - rr), 0, 1) * np.exp(-(V[:, 1] / (R * .33)) ** 2); V[:, 0] *= 1 + b * (.055 if drop > .004 else 0); V[:, 2] = np.maximum(V[:, 2], g); F = [(i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j) for i in range(len(p) - 1) for j in range(seg)]
-        A, B, C = V[F[0][0]], V[F[0][1]], V[F[0][2]]; k.tris(m, V, F if np.cross(B - A, C - A)[0] < 0 else [f[::-1] for f in F], 38)
+        f = V[list(F[0])]; n = np.cross(f[1] - f[0], f[2] - f[0]); c = f.mean(0); u = c * (0, 1, 1); k.tris(m, V, F if n @ (c - u / np.linalg.norm(u) * (R + rr) / 2) > 0 else [q[::-1] for q in F], 38)      # seen from outside of the tyre's section
     if k.L: half = [(rr - .004, .44), (rr + .5 * h, .5), (R - .05 * h, .43)]; ring([(r, -x) for r, x in half] + [(r, x) for r, x in half[::-1]], seg); return
     ring([(R, .30), (R - .022 * h, .415), (R - .20 * h, .478), (rr + .42 * h, .5), (rr + .012, .452), (rr - .006, .395)], seg)                                        # outer side
     ring([(rr - .006, -.395), (rr + .42 * h, -.5), (R - .20 * h, -.478), (R - .002, -.40), *([(R - .002, .10), (R - .010, .115), (R - .010, .15), (R - .002, .165)] if groove else []), (R - .001, .32)], seg // 2)      # tread and inner side
@@ -90,10 +90,10 @@ def steering(k, c, r=.185, tilt=24, m="car_trim"):
 def mirror(k, c, size=(.215, .115, .145), m="car_paint", yaw=12, foot=None, amber=True):
     """door mirror of the right side: c = middle of the housing; foot = point on the door"""
     w, d, h = size; rc = h * .42 if h < w else w * .22; L = []
-    for f, s in ((0, .97), (.12, 1.0), (.32, .97), (.52, .90), (.70, .785), (.84, .63), (.94, .43), (1, .14)) if k.L == 0 else ((0, 1), (.5, .9), (1, .35)) if k.L == 1 else ((0, 1), (1, .45)): r = rrect(w * s, h * s, rc * s, k.q(8, 2, 1), (-(1 - s) * w * .18, 0)); L.append(np.c_[r[:, 0], np.full(len(r), -d * .45 + d * f), r[:, 1]])
+    for f, s in ((0, .97), (.12, 1.0), (.32, .97), (.52, .90), (.70, .785), (.84, .63), (.94, .43), (1, .14)) if k.L == 0 else ((0, 1), (.5, .9), (1, .35)) if k.L == 1 else ((0, 1), (1, .45)): r = rrect(w * s, h * s, rc * s, k.q(6, 2, 1), (-(1 - s) * w * .18, 0)); L.append(np.c_[r[:, 0], np.full(len(r), -d * .45 + d * f), r[:, 1]])
     if foot is not None and k.L < 2: a = np.asarray(foot, float); b = np.asarray(c, float) + (-w * .25, 0, -h * .32); k.sweep([a, lerp(a, b, .6) + (0, 0, -.004), b], rrect(.055, .026, .010, k.q(2, 0)), "veh_gloss_black", scale=[1.25, 1, .95])
     with k.at(c, rz=-yaw):
-        k.loft(L, m, angle=50, caps=(False, True)); o = rrect(w * .97, h * .97, rc * .98, k.q(8, 2, 1)); y = -d * .45; p = Polygon(o)
+        k.loft(L, m, angle=50, caps=(False, True)); o = rrect(w * .97, h * .97, rc * .98, k.q(6, 2, 1)); y = -d * .45; p = Polygon(o)
         if k.L > 1: k.tris("veh_gloss_black", np.c_[o[:, 0], np.full(len(o), y), o[:, 1]], [tuple(range(len(o)))[::1]]); return
         with k.at((0, y, 0), rx=90): i = p.buffer(-.0075).simplify(.0004); k.flat(p.difference(i), .0, "car_trim"); k.flat(i, -.004, "mirror_silver"); e = np.array(i.exterior.coords)[::-1]; k.grid(np.stack([np.c_[e, np.zeros(len(e))], np.c_[e, np.full(len(e), -.004)]]), "car_trim", angle=60)
         if amber and k.L == 0:                                      # repeater: a narrow strip that follows the housing towards the outside
@@ -107,8 +107,8 @@ def handle(k, P, N, up=(0, 0, 1), l=.205, m="car_paint", keyless=True):
         if k.L: k.box((0, 0, .015), (l, .024, .014), m, .0, 0); return
         x = np.linspace(-l / 2, l / 2, 9); L = []
         for q in x: f = abs(q) / (l / 2); z = .030 * (1 - max(0, (f - .62) / .38) ** 2 * .62); h = .0125 * (1 - .30 * f ** 4); L.append([(q, h * a, z + .0065 * b) for a, b in ((-.7, -1), (.7, -1), (1, -.2), (.75, .8), (0, 1.05), (-.75, .8), (-1, -.2))])
-        k.loft(L, m, angle=45); k.solid(Polygon(rrect(.115, .046, .022, 4, (0, -.002))), -.004, .0012, "veh_gap", .0008, bottom=False)
-        for q in (-1, 1): k.box((q * (l / 2 - .016), 0, .008), (.030, .021, .020), m, .005, 1)
+        k.loft(L, m, angle=45); k.flat(Polygon(rrect(.115, .046, .022, 6, (0, -.002))), .0012, "veh_gap")
+        for q in (-1, 1): k.box((q * (l / 2 - .016), 0, .008), (.030, .021, .020), m, 0, 0)
     finally: k.M.pop()
 
 
@@ -125,6 +125,11 @@ def projector(k, c, d, r, m="headlight", deep=.034, square=2.0, ring="chrome", s
     def turn(prof, m, tint=None, angle=50, seg=seg or k.q(28, 10)):
         a = np.arange(seg) * tau / seg + pi / seg; C, S = np.cos(a), np.sin(a); f = (np.abs(C) ** square + np.abs(S) ** square) ** (-1 / square); C, S = C * f, S * f; V = np.concatenate([np.stack([r * q * C, r * q * S, np.full(seg, z)], 1) for q, z in prof]); k.tris(m, V, [(b * seg + i, b * seg + (i + 1) % seg, (b + 1) * seg + (i + 1) % seg, (b + 1) * seg + i) for b in range(len(prof) - 1) for i in range(seg)], angle, tint)
     try:
+        if k.L:                                                     # the same in few faces
+            turn([(1.10, -.022), (1.08, .001), (.93, .0)], ring, None, 50, 12)
+            with k.ao(.4): turn([(.93, 0), (.79, -deep * .75)], "veh_gloss_black", None, 50, 12)
+            with k.ao(.8): turn([(.80, -deep * .78), (.62, -deep * .28), (0, -deep * .06)], m, (.05, .052, .058), 80, 12)
+            return
         with k.ao(.55): turn([(1.10, -deep - .02), (1.10, -.003)], "car_trim")
         with k.ao(.9): turn([(1.10, -.004), (1.07, .0014), (.98, .0014), (.94, -.004)], ring)
         with k.ao(.34): turn([(.94, -.004), (.86, -.016), (.78, -deep * .80)], "veh_gloss_black")

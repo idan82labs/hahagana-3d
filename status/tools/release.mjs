@@ -42,11 +42,14 @@ const ABOUT = JSON.stringify({ about: 'Data of the 3D model on this page. One fi
 const prio = g => (/^(data|layouts)$/.test(g) ? 0 : /^(envelope|floors|bld_L|site_ground_lo|site_plaza|light-volume|tex_lo)/.test(g) ? 1 : /^(doors|light-|fitout_|site_ground|street|atlas_low|furniture-outdoor)/.test(g) ? 2 : /^(far|tex-|texhi-)/.test(g) ? 4 : 3);
 /** how a file is written: [kind as in src/core/unpack.js, content]; textures are compressed already */
 const store = (p, b) => { if (p.endsWith('.json')) return [0, b]; const z = p.endsWith('.ktx2') && b.readUInt32LE(44) ? null : zlib.deflateSync(b, { level: 9 }), k = z && z.length < b.length * .97 ? 2 : 1; return [k, Buffer.from((k === 2 ? z : b).toString('base64'))]; };
+const same = new Map(); // files with the same content share one record
 for (const [g, list] of packs) for (let i = 0, part = 0; i < list.length; part++) {
   const out = [Buffer.from(`[\n${ABOUT}`)]; let at = out[0].length, n = 0;
   while (i < list.length && (!n || at + list[i][1].length < MAX)) {
-    const [p, b] = list[i++], [kind, v] = store(p, b), pre = Buffer.from(`,\n{"name":${JSON.stringify(p)},"type":"${TYPE[path.extname(p).slice(1)] || 'application/octet-stream'}","bytes":${b.length},${kind ? `${kind === 2 ? '"deflate":true,' : ''}"base64":"` : '"json":'}`), post = Buffer.from(kind ? '"}' : '}');
-    I.files[p] = [I.packs.length, at + pre.length, v.length, kind]; out.push(pre, v, post); at += pre.length + v.length + post.length; n++;
+    const [p, b] = list[i++], id = `${path.extname(p)}${createHash('sha256').update(b).digest('hex')}`, twin = b.length > 2000 && same.get(id);
+    if (twin) { I.files[p] = twin.at; if (twin.at[0] === I.packs.length) n++; else I.packs[twin.at[0]].count++; const l = Buffer.from(`,\n{"name":${JSON.stringify(p)},"sameAs":${JSON.stringify(twin.p)}}`); out.push(l); at += l.length; continue; }
+    const [kind, v] = store(p, b), pre = Buffer.from(`,\n{"name":${JSON.stringify(p)},"type":"${TYPE[path.extname(p).slice(1)] || 'application/octet-stream'}","bytes":${b.length},${kind ? `${kind === 2 ? '"deflate":true,' : ''}"base64":"` : '"json":'}`), post = Buffer.from(kind ? '"}' : '}');
+    I.files[p] = [I.packs.length, at + pre.length, v.length, kind]; same.set(id, { p, at: I.files[p] }); out.push(pre, v, post); at += pre.length + v.length + post.length; n++;
   }
   out.push(Buffer.from('\n]\n')); const z = Buffer.concat(out), f = `assets/packs/${g}${part ? `-${part + 1}` : ''}.${createHash('sha256').update(z).digest('hex').slice(0, 8)}.json`; put(f, z); I.packs.push({ file: f, count: n, bytes: z.length, prio: prio(g) }); (size[label(g)] ??= { files: 0, raw: 0, out: 0 }).out += z.length;
 }

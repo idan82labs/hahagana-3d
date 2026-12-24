@@ -7,13 +7,14 @@
 #   WORK=folder for copies and raw samples, 0.9 GB per storey (default ~/.cache/status-bake)     OUT=assets/bake     VARIANTS="A B"
 #   NEXT=folder with newer models and data, paths as in status/: they are used and then installed together with their maps
 #   EXCEPT=E1,E2 rooms whose lamps were changed on purpose: shown, but left out of the comparison with what the app shows now
+#   NEW_LAYOUT=1 go on although a model that several storeys share has other surfaces than in the app (keep.py): all these storeys then need new light
 #   ANYWAY=1 the light may differ from what the app shows now (rt-bake test)
 #   FRESH=1 new copy although the last run was interrupted     RT_BAKE=program (default: built here)     FINISH="--step .03" more options for rt-bake finish
 #   HEAVY_LANE=build FINISH_LANE=build   other lanes of tools/heavy, for two of these scripts side by side (different storeys, same WORK)
 set -e
 cd "$(dirname "$0")/../.."
 SIZE=${SIZE:-2048} SIZE_B=${SIZE_B:-1024} SPP=${SPP:-32} SPP_B=${SPP_B:-64} CACHE_SPP=${CACHE_SPP:-64} PROBES=${PROBES:-128} WORK=${WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/status-bake} OUT=${OUT:-assets/bake}
-export NEXT EXCEPT LANE=${HEAVY_LANE:-bake}
+export NEXT EXCEPT NEW_LAYOUT LANE=${HEAVY_LANE:-bake}
 [ $# -gt 0 ] || set -- L00 L04 L05 L02 L03 L06 L11 L01
 if [ -z "$RT_BAKE" ]; then
   (cd engine && HEAVY_LANE= ../tools/heavy cargo build --release -p rt-bake)
@@ -26,7 +27,7 @@ take() {
   cp -rp data "$n/" && cp -rp assets/geo assets/furniture assets/plants "$n/assets/" && cp -p pipeline/bake/atlas/"$1".* "$n/pipeline/bake/atlas/" 2>/dev/null
   for d in assets/*; do [ -e "$n/$d" ] || ln -s "$PWD/$d" "$n/$d"; done
   [ -z "$NEXT" ] || (cd "$NEXT" && find . -type f) | while read -r f; do if [ "$NEXT/$f" -nt "$f" ]; then mkdir -p "$n/${f%/*}"; cp -p "$NEXT/$f" "$n/$f"; echo "${f#./}" >>"$n/next.txt"; echo "$1: ${f#./} of $(date -r "$NEXT/$f" +%T) from $NEXT"; fi; done
-  python3 pipeline/bake/tidy.py "$n"/assets/geo/*.glb && python3 pipeline/bake/unwrap.py "$1" --src "$n" --out "$n" && python3 pipeline/bake/install.py "$1" "$n" --note && rm -rf "$2" && mv "$n" "$2" && touch "$2/open"
+  python3 pipeline/bake/tidy.py "$n"/assets/geo/*.glb && python3 pipeline/bake/unwrap.py "$1" --src "$n" --out "$n" && { python3 pipeline/bake/keep.py "$1" "$n" || [ -n "$NEW_LAYOUT" ]; } && python3 pipeline/bake/install.py "$1" "$n" --note && rm -rf "$2" && mv "$n" "$2" && touch "$2/open"
 }
 export -f take
 for level in "$@"; do

@@ -11,7 +11,7 @@ from wear import Tailor, Garment, loops, border, smooth, clip
 import atlas, extras as E, figures as F, parts as X
 from parts import Lay, SKIN, HAIRM, ACC
 
-OUT = TMP / "fig"; GLB = ROOT / "assets/people"; BUDGET = (9000, 1800, 250); T0 = time.time()
+OUT = TMP / "fig"; GLB = ROOT / "assets/people"; BUDGET = (9000, 1700, 250); T0 = time.time()
 MATS = __import__("json").loads((ROOT / "data/materials.d/people.json").read_text()) if (ROOT / "data/materials.d/people.json").exists() else {}
 hexlin = lambda h: [float(atlas.S2L(np.float32(int(h[i:i + 2], 16) / 255))) for i in (1, 3, 5)]
 
@@ -35,7 +35,7 @@ def dress(fig):
         for k, h in fig["P"]["hands"].items(): # a hand in the pocket fills it
             if h.get("hold") == "pocket": i = b.W[:b.nb, [j for j, n in enumerate(b.names) if n.endswith("." + k) and n.startswith(("wrist", "metacarpal", "finger"))]].sum(1) > .5; q = b.f[i[b.f].all(1)]; q = q[(B[-1][q][:, :, 2] < g.x[:, 2].max() - .045).all(1)]; g.x = X.push(Bvh(B[-1], q), g.x, .0035, .06); g.x = smooth(g.x, g.f, 1, .4)
     if "skirt" in w: d = w["skirt"]; g = t.skirt(**only(d)); g.mat = d["mat"]; g.drape(B, BL, .0040, (g.band < .034).astype(float), settle=60); G["skirt"] = g; note("skirt", len(g.p))
-    n0 = o if fig.get("seat") else B.shape[1]; Bs = B[:, :n0]; Ts = np.concatenate(tr[:2])
+    n0 = o if fig.get("seat") else B.shape[1]; Bs = B[:, :n0]; fore = b.W[:b.nb, [i for i, n in enumerate(b.names) if n.startswith(("lowerarm", "wrist", "metacarpal", "finger"))]].sum(1); Ts = np.concatenate([b.f[(fore[b.f] < .5).all(1)] if fig.get("free") else b.f, tr[1]]) # free: forearms and hands do not touch the cloth
     def upper(d, extra, name, **kw):
         tuck = d.get("tuck"); e = only(d, "tuck", "kind", "ribbed", "placket", "lapel", "pocket", "button", "cuff", "rib"); e["neck"] = d["kind"]; e = {**e, **({"hem": wb - .022} if tuck else {})}; g = t.top(**e); g.mat = d["mat"]; th = np.full(B.shape[1], .0042 + extra, F32)
         if pants: th[:b.nb] += (.0095 if tuck else .0065) * smoothstep(t.hip[2] + wb + .012, t.hip[2] + wb - .004, z) # trousers and belt below the shirt
@@ -76,6 +76,12 @@ def under(q, over, reach=.035, margin=.016, lift=None):
     return h
 
 
+def trunk(g):
+    """a garment without its sleeves or legs"""
+    from types import SimpleNamespace
+    return SimpleNamespace(x=g.x, f=g.f[(np.asarray(g.part)[g.f] == 0).all(1)])
+
+
 def covered(p, n, garments, depth=.09, margin=.030):
     """points with cloth in front of them (seen from its inner side), further than `margin` from the next open edge"""
     from scipy.spatial import cKDTree
@@ -98,7 +104,7 @@ def assemble(fig, b, t, P, G, B, sole):
         for q in ("top", "bottom", "skirt"):
             if q in G: outside(G["apron"], G[q], .005, reach=.05)
     if "scarf" in w: d = w["scarf"]; G["scarf"] = E.scarf(t, P, [G[q] for q in ("top", "layer") if q in G], d.get("style", "hijab"), d.get("mat", "people_dress"))
-    g = list(G.values()); cov = covered(p, n, g) | under(p, g, .03, .030, .0035); ft = sum(b.W[:b.nb, i] for i, q in enumerate(b.names) if q.startswith(("foot", "toe"))) > .5; hide = cov | (ft if w["shoes"][0] != "flats" else np.zeros(b.nb, bool))
+    g = list(G.values()); cov = covered(p, n, g) | under(p, g, .03, .030, .0035); hn = b.W[:b.nb, [i for i, q in enumerate(b.names) if q.startswith(("metacarpal", "finger"))]].sum(1) > .4; cov &= ~hn; ft = sum(b.W[:b.nb, i] for i, q in enumerate(b.names) if q.startswith(("foot", "toe"))) > .5; hide = cov | (ft if w["shoes"][0] != "flats" else np.zeros(b.nb, bool))
     for k, h in fig["P"]["hands"].items():
         if h.get("hold") == "pocket": i = b.W[:b.nb, [j for j, q in enumerate(b.names) if q.endswith("." + k) and q.startswith(("wrist", "metacarpal", "finger", "lowerarm02"))]].sum(1) > .5; hide |= i & (Bvh(G["bottom"].x, G["bottom"].f).signed(p, .08) < -.001)
     body = X.skin(b, P, c.get("face_id", fig["char"]), ~hide[b.f].all(1), c["tint"]); note("skin", body.tris)
@@ -108,10 +114,13 @@ def assemble(fig, b, t, P, G, B, sole):
     if c.get("kippa") is not None and not fig.get("helmet"): M.append(("small", E.kippa(b, P, [m for q, m in M if q in ("head", "hair")], c["kippa"])))
     if fig.get("helmet"): M.append(("helmet", E.helmet(b, P, fig["helmet"])))
     if c.get("glasses"): M.append(("small", E.glasses(b, P, c["glasses"])))
-    M.append(("shoes", X.shoes(b, P, *w["shoes"])))
-    for q in G: # what lies hidden below a jacket or an apron is left out
-        m = G[q].mesh(G[q].mat); over = [G[k] for k in ("layer", "apron", "scarf") if k in G and k != q] if q in ("top", "bottom", "skirt") else []
+    sh = X.shoes(b, P, *w["shoes"]); legs = [G[q] for q in ("bottom", "skirt") if q in G]
+    if legs: hid = under(sh.p, legs, .035, .014, .008); sh = sh.faces(~hid[sh.f].all(1)) # socks and tops of the shoes in the trouser legs
+    M.append(("shoes", sh)); loose = "top" in G and not tuck
+    for q in G: # what lies hidden below a jacket, an apron or the tail of a shirt is left out
+        m = G[q].mesh(G[q].mat); low = q in ("bottom", "skirt"); over = [trunk(G[k]) if low else G[k] for k in ("layer", "apron", "scarf") if k in G] if low or q == "top" else []
         if over: hid = under(G[q].x, over); m = m.faces(~hid[m.f].all(1))
+        if low and loose: hid = under(m.p, [trunk(G["top"])], .040, .030); m = m.faces(~hid[m.f].all(1))
         M.append((q, m))
     L = {q: Lay(G[q]) for q in G}; nk = t.neck
     if coll is not None:
@@ -143,15 +152,17 @@ def assemble(fig, b, t, P, G, B, sole):
     if "apron" in G:
         n0 = len(M); M += E.apron_parts(t, G["apron"], L, P)
         for _, m in M[n0:]: m.name = "own"
+    n1 = len(M)
     if "belt" in w and "bottom" in w:
         wb = t.hip[2] + w["bottom"].get("waist", .095); ax = unit(np.array([0, .12, 1.0])); M.append(("detail", L["bottom"].ring((0, nk[1] - .01, wb - .001), ax, (0, 1, 0), (-.0365, -.036, -.004, -.0035), (.0, .0045, .0045, .0), "people_leather", n=30, uv=1, tint=w["belt"]))); q, nn = L["bottom"].at(L["bottom"].rays([[.004, .4, wb - .020]], (0, -1, 0)), .0065); R = np.stack([np.cross(nn[0], (0, 0, 1)), nn[0], np.cross(np.cross(nn[0], (0, 0, 1)), nn[0]) * -1], 1); M.append(("small", X.box((.040, .004, .034), atlas.spot("metal"), (.75, .73, .68)).move(R, q[0])))
     if "bottom" in w and not w["bottom"].get("plain"):
         m = w["bottom"]["mat"]; wb = t.hip[2] + w["bottom"].get("waist", .095)
         for s in (1, -1): a, e = np.array([s * .085, .5, wb - .038]), np.array([s * .150, .5, wb - .155]); u = np.linspace(0, 1, 6)[:, None]; ln = a + (e - a) * u; dr = unit(np.array([-s * .45, -1, 0])); ln[:, 0] += s * .22; M.append(("small", L["bottom"].strip(ln, .006, .0014, m, side=unit(np.array([.87, 0, .49 * s])), look=dr, tint=.72, start=.0)))
         z = np.linspace(wb - .040, wb - .165, 5); M.append(("small", L["bottom"].strip(np.stack([0 * z + .012, 0 * z + nk[1], z], 1), .005, .0014, m, tint=.75)))
-    if "layer" in G or "scarf" in G or "apron" in G: # sewing details below a jacket too
+    for _, m in M[n1:]: m.name = "low"
+    if "layer" in G or "scarf" in G or "apron" in G or loose: # sewing details below a jacket too
         for i, (q, m) in enumerate(M):
-            over = [G[k] for k in ("layer", "apron", "scarf") if k in G and not (k == "layer" and m.mat == G["layer"].mat and m.name == "own")]
+            over = [trunk(G[k]) if m.name == "low" else G[k] for k in ("layer", "apron", "scarf") if k in G and not (k == "layer" and m.mat == G["layer"].mat and m.name == "own")] + ([trunk(G["top"])] if m.name == "low" and loose else [])
             if q in ("detail", "small") and m.mat != ACC and over and m.name != "own": hid = under(m.p, over, .03, .012); M[i] = (q, m.faces(~hid[m.f].all(1)))
         M = [(q, m) for q, m in M if m.tris]
     for pr in fig.get("props", []): M += E.props(pr, fig, b, t, P, L, G)
@@ -162,21 +173,39 @@ SHARE = {"scarf": 1300, "apron": 650, "helmet": 330, "top": 2900, "bottom": 2150
 KN = {"scarf": 1.2e-3, "apron": 1.2e-3, "head": 6e-4, "hands": 3e-4, "limbs": 3e-4, "top": 1.2e-3, "bottom": 1.2e-3, "skirt": 1.2e-3, "layer": 1.2e-3}
 
 
+RANK = {"shoes": 0, "head": 0, "limbs": 0, "bottom": 1, "skirt": 1, "top": 2, "layer": 3, "apron": 4, "scarf": 4} # what is worn over what
+CLOTH = ("top", "bottom", "skirt", "layer", "scarf", "apron")
+
+
+def beneath(pr, gap, tuck, reach=.022):
+    """fewer triangles cut corners: what is worn below goes back to at least `gap` below what is worn over it"""
+    A = {q: r for q, r in pr if q in RANK}; lim = {q: Bvh(r.p, r.f[(r.part[r.f] == 0).all(1)] if r.part is not None else r.f) for q, r in A.items() if RANK[q]}; full = {q: Bvh(r.p, r.f) for q, r in A.items() if RANK[q]}
+    for q, r in A.items():
+        for Q in A:
+            if RANK[Q] <= RANK[q] or q in ("bottom", "skirt") and Q == "top" and tuck or q == "shoes" and Q != "bottom": continue
+            B = (lim if RANK[q] == 1 else full)[Q]
+            if not len(B.f): continue
+            t, u, d = B.closest(r.p, reach); g = __import__("types").SimpleNamespace(x=B.p, f=B.f); m = inner(g, t, u, .007) & (B.signed(r.p, reach) > -gap)
+            if m.any(): n = B.at(t[m], u[m], normals(B.p, B.f)); r.p[m] -= (n * (B.signed(r.p[m], reach) + gap)[:, None]).astype(F32)
+
+
 def levels(M, fig):
     """decimated meshes, occlusion from the full figure"""
-    full = merge([m for _, m in M]); occ = Bvh(full.p, full.f); A = [[], [], []]; tot = 0; pr = []
-    det = sum(m.tris for q, m in M if q in ("detail", "small")); M = [(q, m.decimate(max(8, int(m.tris * 1700 / det)), kn=2e-5, border=2.0) if det > 1700 and q in ("detail", "small") and m.tris > 40 else m) for q, m in M]
-    ex = sum(m.tris for q, m in M if q not in SHARE); base = sum(min(SHARE[q], m.tris) for q, m in M if q in SHARE); k = min(1.0, (BUDGET[0] - 330 - 230 * sum(q in ("top", "bottom", "skirt", "layer", "scarf", "apron") for q, _ in M) - ex) / base)
-    for q, m in M:
-        r = m if q not in SHARE else m.decimate(int(SHARE[q] * k), kn=KN.get(q, 6e-4), border=12.0); r = r.copy(); a = occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0); r.c[:, 3] = np.clip(.12 + .92 * a, 0, 1) if q not in ("hair", "eyes") else np.clip((.45 if q == "hair" else .62) + .55 * a, 0, 1); pr.append((q, r)); A[0].append(r)
-        if q in ("top", "bottom", "skirt", "layer", "scarf", "apron"): A[0] += X.hems(r, *((.012, .003) if q == "scarf" else ()))
-    note("LOD0", {q: r.tris for q, r in pr}, sum(m.tris for m in A[0])); k1 = {"scarf": 220, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 80, "hands": 90, "hair": 210, "shoes": 110}
-    for q, r in pr:
-        if q in k1: A[1].append(r.decimate(k1[q], kn=4e-4, border=5.0))
-        elif q == "prop": A[1].append(r.decimate(max(24, int(r.tris * .4)), kn=2e-4, border=5.0) if r.tris > 60 else r)
-    s1 = sum(m.tris for m in A[1])
-    if s1 > BUDGET[1]: f = (BUDGET[1] - 20) / s1; A[1] = [m.decimate(max(12, int(m.tris * f)), kn=4e-4, border=5.0) for m in A[1]]
-    A[2] = far(pr, full); note("LOD1", sum(m.tris for m in A[1]), "LOD2", sum(m.tris for m in A[2])); return A
+    full = merge([m for _, m in M]); occ = Bvh(full.p, full.f); A = [[], [], []]; tuck = fig["wear"].get("top", {}).get("tuck")
+    det = sum(m.tris for q, m in M if q in ("detail", "small")); M = [(q, m.decimate(max(8, int(m.tris * 1600 / det)), kn=2e-5, border=2.0) if det > 1600 and q in ("detail", "small") and m.tris > 40 else m) for q, m in M]
+    ex = sum(m.tris for q, m in M if q not in SHARE); base = sum(min(SHARE[q], m.tris) for q, m in M if q in SHARE); k = min(1.0, (BUDGET[0] - 330 - 230 * sum(q in CLOTH for q, _ in M) - ex) / base)
+    for i in range(4): # seams and hems come on top: until the sum fits
+        pr = [(q, (m if q not in SHARE else m.decimate(int(SHARE[q] * k), kn=KN.get(q, 6e-4), border=12.0)).copy()) for q, m in M]; beneath(pr, .003, tuck); he = [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]; tot = sum(r.tris for _, r in pr) + sum(h.tris for h in he)
+        if tot <= BUDGET[0]: break
+        k *= .995 - (tot - BUDGET[0]) / sum(r.tris for q, r in pr if q in SHARE)
+    for q, r in pr: a = occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0); r.c[:, 3] = np.clip(.12 + .92 * a, 0, 1) if q not in ("hair", "eyes") else np.clip((.45 if q == "hair" else .62) + .55 * a, 0, 1)
+    A[0] = [r for _, r in pr] + [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]
+    note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 220, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 80, "hands": 90, "hair": 210, "shoes": 110}; f = 1.0
+    for i in range(4):
+        P1 = [(q, r.decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * f)), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
+        if s1 <= BUDGET[1]: break
+        f *= .985 * BUDGET[1] / s1
+    beneath(P1, .005, tuck); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
 
 
 _T = None

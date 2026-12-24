@@ -158,7 +158,7 @@ def pack(name, albedo, rough, H=None, px=None, slope=None, occ=None, height=None
     soft (px) = low-pass of the normal map for yarn and pile: pixel noise costs a lot of data and is only visible below 0.3 m; its variance goes into the roughness.
     mono = store grey values only and hand the mean colour to `color` (ETC1S base colours have 5 bits per channel: near-neutral stone, tiles and wood would break up into pink and green patches).
     flat = the set has no usable relief: AO and height follow the gloss map, which then survives ETC1S without block halos (three unrelated channels do not)."""
-    UA = ["--uastc", "--rdo", str(max(rdo, 2.) if soft else rdo)] + (["--skip", "60"] if soft else []) + (["--level", "2", "--dict", "4096"] if hq else ["--level", "1", "--dict", "1024"])                                    # hq: calmer normals for mirror-like floors, 5x slower
+    UA = ["--uastc", "--plain", "--rdo", str(max(rdo, 2.) if soft else rdo)] + (["--skip", "60"] if soft else []) + (["--level", "2", "--dict", "4096"] if hq else ["--level", "1", "--dict", "1024"])                                    # hq: calmer normals for mirror-like floors, 5x slower
     t0 = time.time(); n0 = albedo.shape[0]; px = px or tile / n0
     sx, sy = (np.clip(q, -3, 3) for q in (slope if slope is not None else slopes(H, px)))
     if turn: T = lambda a: None if a is None else np.swapaxes(a, 0, 1); sx, sy = -T(sy), -T(sx); albedo, rough, occ, height, H, alpha = map(T, (albedo, rough, occ, height, H, alpha))
@@ -182,6 +182,8 @@ def pack(name, albedo, rough, H=None, px=None, slope=None, occ=None, height=None
         R.append(q8(np.dstack([np.clip(.96 + .5 * d, 0, 1), g, np.clip(.5 + d, 0, 1)] if flat else [m[5], g, m[6]]))[::-1])
     WORK.mkdir(parents=True, exist_ok=True); d = Path(out) if out else Path(os.environ.get("TEXOUT") or ROOT / "assets/tex") / name; d.mkdir(parents=True, exist_ok=True); size = {}
     for nm, lv in (("albedo", A), ("normal", Nn), ("arh", R)): cv2.imwrite(str(WORK / f"{name}_{nm}.png"), np.ascontiguousarray(lv[0][::-1])[..., [2, 1, 0] + ([3] if lv[0].shape[2] == 4 else [])])
+    if "t.z < .25" in (ROOT / "src/render/glsl/uber_surface.glsl.js").read_text():
+        for l in Nn: l[..., 2] = 0                                                                                                                 # x and y only, the shader works out z: a tenth less data and a little more precise
     if encode:
         for nm, lv, opt in (("albedo", A, ["--srgb"] + (UA if alb_uastc else ["--q", str(q_alb)]) + (["--alpha"] if alpha is not None else [])),
                             ("normal", Nn, UA), ("arh", R, UA if arh_uastc else ["--q", str(q_arh)])):

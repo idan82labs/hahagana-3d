@@ -23,8 +23,8 @@ def thinner(a, share):
 
 
 def scene(n):
-    """LOD0 of a tree: vertex rows (atlas uv resolved), faces, leaf flag, base colour per triangle, factors for the light through the leaves (tree_far has one material for all species)"""
-    z = np.load(GLB / f"{n}.npz"); L = lay()["cells"]; W, H = lay()["size"]; ids = [str(i) for i in z["ids"]]; A, F, fl, col, rt, k = [], [], [], [], [], 0; T0 = LEAFMAT["tree_far"][1]
+    """LOD0 of a tree: vertex rows (atlas uv resolved), faces, leaf flag, base colour per triangle, factors for the light through the leaves: 1 in the atlas = a leaf that lets T0 through.  The material tree_far lets less through (common.LEAFMAT), as these cards get no shadow of their own crown; with .33 front and back differ like those of LOD2"""
+    z = np.load(GLB / f"{n}.npz"); L = lay()["cells"]; W, H = lay()["size"]; ids = [str(i) for i in z["ids"]]; A, F, fl, col, rt, k = [], [], [], [], [], 0; T0 = .5
     for m in sorted({q.split("|")[0] for q in z.files if "|" in q}):
         a, f = z[f"{m}|a"].astype(float).copy(), z[f"{m}|f"]; id_ = np.round(a[:, 14]).astype(int); leaf = id_[0] >= 0
         if leaf: R = np.array([L[c]["rect"] if c in L else (0, 0, 1, 1) for c in ids], float)[id_]; a[:, 6] = (R[:, 0] + a[:, 6] * R[:, 2]) / W; a[:, 7] = 1 - (R[:, 1] + (1 - a[:, 7]) * R[:, 3]) / H

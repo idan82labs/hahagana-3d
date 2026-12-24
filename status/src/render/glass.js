@@ -50,7 +50,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
   for (const t of [tabTex, blTex, planTex]) { t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; }
 
   // ---------------------------------------------------------------- materials
-  const own = { uGlassTab: { value: tabTex }, uBlindTex: { value: blTex }, uPlanTex: { value: planTex }, uGlassPar: { value: new THREE.Vector4(0, 1, -1, Math.max(0, VIEWS.indexOf(params?.get('glass') || ''))) }, uGlassG: { value: null }, uGlassL: { value: null }, uGlassSign: { value: matIndex('fac_halo') } }, P = own.uGlassPar.value;
+  const own = { uGlassTab: { value: tabTex }, uBlindTex: { value: blTex }, uPlanTex: { value: planTex }, uGlassPar: { value: new THREE.Vector4(0, 1, -1, Math.max(0, VIEWS.indexOf(params?.get('glass') || ''))) }, uGlassG: { value: null }, uGlassL: { value: null }, uGlassSign: { value: matIndex('fac_halo') }, /** sub-pixel offset of the last picture */ uGlassJit: { value: new THREE.Vector2() } }, P = own.uGlassPar.value;
   const vertex = glassVertex(uberVertex), text = { main: glassMain(chunks), layer: glassLayer(chunks) }, cache = new Map(), quality = () => QN[ctx.quality.name] ?? 2;
   function material(v = {}) {
     const key = [v.instanced ? 1 : 0, v.multiDraw ? 1 : 0, v.level ?? -1, v.office || 0, v.key || ''].join('|'); if (cache.has(key)) return cache.get(key); attach();
@@ -67,7 +67,9 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
     gbuffer: new THREE.WebGLRenderTarget(w, h, { ...near, format: THREE.RGIntegerFormat, type: THREE.UnsignedIntType, internalFormat: 'RG32UI', depthBuffer: true, stencilBuffer: false, generateMipmaps: false }),
     image: gfx.target(w, h, { ...near, name: 'glass-image' }) }), s => { s.gbuffer.dispose(); s.image.dispose(); });
   ctx.canvas?.addEventListener('webglcontextlost', () => { sizes?.clear(); now = null; });
+  const offset = new THREE.Vector2();
   function before({ targets: T, gfx, drawGlass, still }) {
+    own.uGlassJit.value.copy(offset); offset.copy(G.uJitter.value);
     now = (sizes ??= allocate(gfx)).get(T.hdr.width, T.hdr.height); const { gbuffer, image } = now; own.uGlassG.value = gbuffer.texture; own.uGlassL.value = image.texture; stats.bytes = now.w * now.h * 20;
     const forced = params?.get('rt'), want = +(forced ?? ctx.quality.rtGlass ?? 1), tex = ctx.materials?.textures; P.x = !rt ? 0 : want > 0 && want < 1 && still > 0 ? 1 : want; /* the view rests: every pixel gets its ray */ P.z = tex?.isReady?.('smudge') ? tex.layer.get('smudge') : -1; if (tex && P.z < 0) tex.request('smudge');
     renderer.setRenderTarget(gbuffer); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); seen = 0; drawGlass(m => { const g = m.material.userData.glass; if (g) seen++; return g?.gbuffer || null; }); stats.meshes = seen; stats.rate = P.x;

@@ -329,7 +329,7 @@ class Lattice:
     """mesh lines of a chart that flow with the body: lines a = const (a = t on the walls, y on top) and lines that run between guide curves b(a). Spacing follows the change of the
     normals, so that reflections stay smooth with few triangles; `uv` turns chart coordinates into line numbers"""
     def __init__(s, sh, ch, a0, a1, guides, tol=.0012, ang=1.0, big=(.35, .20), small=(.02, .008), q=.88, n=(300, 170)):
-        s.ch, s.g, s.own, s.bend, s.edge, s.fine, s.dull = ch, guides, None, None, tol, None, -9; m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3)
+        s.ch, s.g, s.own, s.bend, s.edge, s.fine, s.dull, s.calm = ch, guides, None, None, tol, None, -9, (); m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3)
         def lines(X, ax, big, small):
             h = X[1] - X[0]; Q, M = np.moveaxis(P, ax, 0), np.moveaxis(N, ax, 0); d = lambda F: F[2:] - 2 * F[1:-1] + F[:-2]; eN = np.linalg.norm(d(M), axis=-1) / h ** 2 / (8 * rad(ang)); eP = np.abs(np.sum(d(Q) * M[1:-1], -1)) / h ** 2 / (8 * tol); L = np.linalg.norm(np.diff(Q, axis=0), axis=-1); ok = np.median(L, 1) / h; e = np.maximum(np.quantile(np.minimum(eN, 1 / (h * .5) ** 2 * 50), q, axis=1), np.quantile(eP, q, axis=1)); r = np.sqrt(np.r_[e[0], e, e[-1]]); r = np.convolve(np.pad(r, 3, mode="edge"), np.array([1, 2, 3, 4, 3, 2, 1]) / 16, "valid"); sp = np.r_[ok, ok[-1]]; r = np.clip(r, np.maximum(sp / big, 1e-6), sp / small); c = np.r_[0, np.cumsum((r[1:] + r[:-1]) / 2 * h)]; k = max(1, int(np.ceil(c[-1]))); return np.interp(np.linspace(0, c[-1], k + 1), c, X)
         s.A = lines(A, 0, big[0], small[0]); s.V = np.unique(np.r_[lines(V, 1, big[1], small[1]), np.arange(m + 1)]); keep = [0]
@@ -355,6 +355,31 @@ class Lattice:
         if s.own is None: return G, I
         c, r, X = s.own; ok = np.linalg.norm(G[:, None] - c[None], axis=2).min(1) > r; return np.concatenate([G[ok], X]), np.concatenate([I[ok], s.uv(X)])
     def _nodes(s): return s.pt(np.repeat(s.A, len(s.V)), np.tile(s.V, len(s.A))), np.stack([np.repeat(np.arange(len(s.A)), len(s.V)), np.tile(np.arange(len(s.V)), len(s.A))], 1).astype(float)
+
+
+def mend(Q, T, P, N, sg):
+    """triangles that face the wrong way in space: swap the diagonal with the neighbour across their longest edge; slivers that no swap turns round are dropped"""
+    T = T.copy(); A2 = lambda t: cross2(Q[t[:, 1]] - Q[t[:, 0]], Q[t[:, 2]] - Q[t[:, 0]]); G = lambda t: np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]]) * sg; ok = lambda t: np.sum(G(t) * N[t].sum(1), 1)
+    for _ in range(12):
+        bad = np.nonzero(ok(T) <= 0)[0]
+        if not len(bad): return T
+        own = {}
+        for i, t in enumerate(T.tolist()):
+            for a, b in ((0, 1), (1, 2), (2, 0)): own[t[a], t[b]] = i
+        used, n = set(), 0
+        for i in bad.tolist():
+            if i in used: continue
+            t = T[i]; l = np.linalg.norm(P[t] - P[np.roll(t, -1)], axis=1); best = None
+            for j in np.argsort(-l).tolist():
+                a, b, c = int(t[j]), int(t[(j + 1) % 3]), int(t[(j + 2) % 3]); o = own.get((b, a))
+                if o is None or o in used or o == i: continue
+                d = next(x for x in T[o].tolist() if x != a and x != b); new = np.array([[a, d, c], [d, b, c]])
+                if (A2(new) > 1e-12).all():
+                    v = ok(new); q = v.min()
+                    if q > min(ok(T[[i, o]])) and (best is None or q > best[0]): best = q, o, new
+            if best: T[i], T[best[1]] = best[2]; used |= {i, best[1]}; n += 1
+        if not n: break
+    f = np.linalg.norm(G(T), axis=1) / np.maximum(np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2).max(1), 1e-9); return T[~((ok(T) <= 0) & (f < .0012))]
 
 
 class Shell:
@@ -455,7 +480,7 @@ class Shell:
                 A, B, C = U[T[:, 0]], U[T[:, 1]], U[T[:, 2]]; ar = cross2(B - A, C - A); c = (A + B + C) / 3; k = Polygon(W[0] @ sk, [w @ sk for w in W[1:]]); k = k if k.is_valid else k.buffer(0); T = T[(np.abs(ar) > 1e-9) & shapely.contains_xy(k, c[:, 0], c[:, 1])]; A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = cross2(B - A, C - A); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[np.abs(ar) > 1e-10]; o = np.cumsum([0] + [len(r) for r in R])
                 # triangles that face the wrong way in space (long and thin, where the chart sees the surface at a flat angle): split their longest edge, drop what stays thin
                 P, N = s.eval(lat.ch, Q); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * (-1 if lat.ch == "w" else 1); E3 = np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2); hgt = np.linalg.norm(f, axis=1) / np.maximum(E3.max(1), 1e-9); fl = np.sum(f * N[T].sum(1), 1) <= 0; w = np.nonzero(fl & (hgt > 2 * tol))[0]
-                if not len(w) or t > 6: T = T[~(fl & (hgt < .006))]; break
+                if not len(w) or t > 6: T = mend(Q, T, P, N, -1 if lat.ch == "w" else 1); break
                 add = [{} for _ in R]; new = []
                 for q in w:
                     j = int(np.argmax(E3[q])); a, b = sorted((int(T[q, j]), int(T[q, (j + 1) % 3]))); i = int(np.searchsorted(o, a, "right")) - 1
@@ -466,9 +491,12 @@ class Shell:
             return Q, T, o, R, W, G, I
         Q, T, o, R, W, G, I = fill(R, W, G, I)
         if lat.fine:                                                # more points where the normals between the corners stray from the true ones (creases, pressed edges)
-            thr, small, rounds = lat.fine
+            thr, small, rounds, off = lat.fine
             for _ in range(rounds):
-                P, N = s.eval(lat.ch, Q); e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); u, inv, cnt = np.unique(e, axis=0, return_inverse=True, return_counts=True); inv = inv.reshape(3, -1); m = (Q[u[:, 0]] + Q[u[:, 1]]) / 2; er = np.degrees(np.arccos(np.clip(np.sum(unit(N[u[:, 0]] + N[u[:, 1]]) * s.eval(lat.ch, m)[1], 1), -1, 1))); l = np.linalg.norm(P[u[:, 0]] - P[u[:, 1]], axis=1); er *= np.where(P[u[:, 0], 2] + P[u[:, 1], 2] < 2 * lat.dull, .4, 1) * np.clip(l / .035, .3, 1); er[(cnt < 2) | (l < small)] = 0        # small features may be coarser than large smooth faces
+                P, N = s.eval(lat.ch, Q); e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); u, inv, cnt = np.unique(e, axis=0, return_inverse=True, return_counts=True); inv = inv.reshape(3, -1); m = (Q[u[:, 0]] + Q[u[:, 1]]) / 2; er = np.degrees(np.arccos(np.clip(np.sum(unit(N[u[:, 0]] + N[u[:, 1]]) * s.eval(lat.ch, m)[1], 1), -1, 1))); l = np.linalg.norm(P[u[:, 0]] - P[u[:, 1]], axis=1); er *= np.where(P[u[:, 0], 2] + P[u[:, 1], 2] < 2 * lat.dull, .4, 1) * np.clip(l / .035, .3, 1)
+                er = np.maximum(er, thr * 1.01 * (np.linalg.norm(s.pos(lat.ch, m) - (P[u[:, 0]] + P[u[:, 1]]) / 2, axis=1) > off * np.where(P[u[:, 0], 2] + P[u[:, 1], 2] < 2 * lat.dull, 2, 1)))      # and where the face itself strays from the skin
+                for x0, z0, x1, z1 in lat.calm: er[(m[:, 0] > x0) & (m[:, 0] < x1) & (m[:, 1] > z0) & (m[:, 1] < z1)] *= .3      # pressed recesses
+                er[(cnt < 2) | (l < small)] = 0        # small features may be coarser than large smooth faces
                 w = np.argmax(er[inv], 0); j = np.unique(inv[w, np.arange(len(w))][er[inv].max(0) > thr])
                 if not len(j): break
                 new = m[j]; G = np.concatenate([G, new]) if len(G) else new; I = np.concatenate([I, lat.uv(new)]) if len(I) else lat.uv(new); Q, T, o, R, W, G, I = fill(R, W, G, I)

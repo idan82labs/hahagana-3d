@@ -57,6 +57,7 @@ Checked against the code on 24 December. "Partly" names the approximation.
 | 6-10 | none (measured in the drawing) | 3.1 cm; office areas within 1.1 % of the printed ones | yes |
 
 - The check of floor 3 was the most thorough: 298 distances between walls, measured again in the drawing, differ from the model by 0.6 cm on average and 2.6 cm at most. It found one fault, a 5 cm step in the wall of the men's toilet that the drawing does not have; it is corrected in the data of floors 3, 4 and 5.
+- The floors were also checked against each other (`python3 pipeline/plan/stack_check.py`): lift shafts, stairs and shafts stand exactly above each other from the ground floor to the roof, and every column stands on the one below. The columns become thinner on the way up, as printed (1.30 m to 0.90 m, 1.70 m to 1.30 m). Two places differ between the pages of the brochure and are built as drawn: two columns near the short facade move by 0.20 m between floors 4 and 5, and the plan of floor 4 leaves out one wall beside the second staircase.
 - Heights were never published. They are measured in the architect's pictures after solving the cameras: 3.80 m per office floor (about 90 % sure), 6.90 m for the ground floor (about 85 % sure).
 - The position on the map comes from the concrete cores on the 2026 aerial photo, good to about 0.12 m.
 - Roads, kerbs, markings, fences, trees and neighbours were surveyed on the 2026 aerial photo and on aerial panoramas from 2023.

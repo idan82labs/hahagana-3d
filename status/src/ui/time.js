@@ -27,8 +27,9 @@ export function timeDock(app, S) {
 
   const lights = segmented({ label: t('lights'), look: 'icons', options: [['auto', 'auto'], ['on', 'bulb'], ['off', 'off']].map(([id, icon]) => ({ id, icon, label: t(`lights.${id}`) })), value: store.get('lights'), onpick: v => store.set({ lights: v }) }), weather = segmented({ label: t('weather'), look: 'icons', options: [['clear', 'sun'], ['clouds', 'cloud'], ['wet', 'wet']].map(([id, icon]) => ({ id, icon, label: t(`weather.${id}`) })), value: store.get('weather'), onpick: v => store.set({ weather: v }) });
   const wet = () => weather.show('wet', !!ui.get('traced') || store.get('weather') === 'wet'); // wet ground without traced mirror images looks wrong: no such choice then
+  const people = app.ctx.people && segmented({ label: t('people'), look: 'icons', options: [[true, 'walk', 'on'], [false, 'hide', 'off']].map(([id, icon, k]) => ({ id, icon, label: t(`people.${k}`) })), value: store.get('people'), onpick: v => store.set({ people: v }) }); if (people) S.on(store, 'people', people.set);
   S.on(store, 'lights', lights.set); S.on(store, 'weather', v => { weather.set(v); wet(); }); S.on(ui, 'traced', wet); wet();
-  return h('div.time', null, h('div.tm', null, now, ph), h('div.tm-m', null, box, h('div.pres', { role: 'group', 'aria-label': t('time') }, ...pre)), h('div.tm-s', null, h('div.tm-g', null, h('span.lab', null, t('lights')), lights.el), h('div.tm-g', null, h('span.lab', null, t('weather')), weather.el)));
+  return h('div.time', null, h('div.tm', null, now, ph), h('div.tm-m', null, box, h('div.pres', { role: 'group', 'aria-label': t('time') }, ...pre)), h('div.tm-s', null, h('div.tm-g', null, h('span.lab', null, t('lights')), lights.el), h('div.tm-g', null, h('span.lab', null, t('weather')), weather.el), people && h('div.tm-g', null, h('span.lab', null, t('people')), people.el)));
 }
 
 /** compass: the direction of view is up, the building turns with it, a small sun shows where the light comes from */

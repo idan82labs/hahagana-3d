@@ -32,8 +32,8 @@ vec3 specAlbedo(vec3 F0, vec2 ab) { return (F0 * ab.x + brdfF90(F0) * ab.y) * ms
 
 // ---- environment
 float envLod(float rough) { return uEnvMips * rough * (1.7 - .7 * rough); }
-/** off-specular lobe: towards the normal for rough surfaces */
-vec3 dominantDir(vec3 N, vec3 R, float rough) { float s = 1. - rough; return normalize(mix(N, R, s * (sqrt(s) + rough))); }
+/** centre of the GGX lobe around the mirror direction R, one degree off the integral on average (the usual formula, fed with rough instead of its square, was 4) */
+vec3 dominantDir(vec3 N, vec3 R, float rough) { float g = 1. - max(dot(N, R), 0.), r2 = rough * rough, h = 1. - r2 * rough; return normalize(mix(N, R, h * sqrt(h) * (1. - 3. * r2 * (1. - rough) * g * g))); }
 vec3 envSpecular(vec3 N, vec3 V, float rough, vec3 F0) {
   float NoV = clamp(abs(dot(N, V)), 1e-3, 1.); vec2 ab = envBRDF(NoV, rough);
   return textureLod(uEnv, dominantDir(N, reflect(-V, N), rough), envLod(rough)).rgb * specAlbedo(F0, ab);

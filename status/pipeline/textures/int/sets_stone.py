@@ -93,9 +93,9 @@ def stone_beige(tile=1.6):
     pack("stone_beige", alb, .52 + .03 * md + .05 * df - .05 * lf, 1e-5 * md - 6e-5 * df + 3e-5 * lf, tile=tile, mono=True, flat=True)
 
 def stone_beige_slabs(tile=2.4):
-    """floor of 2400 x 1200 slabs of the same stone: joints of 3 mm, filled with grout a tone darker, half a millimetre low; hardly duller than the stone, because the shader takes what is dull in a flat set for a deep pore"""
+    """floor of 2400 x 1200 slabs of the same stone: joints of 3 mm, filled with darker grout, half a millimetre low; hardly duller than the stone, because the shader takes what is dull in a flat set for a deep pore"""
     tone, cl, md, lf, df, th = _limestone("sb", tile); ids, lx, ly, e, _ = _tiles(tile, 1, 2, "sbs", .003); d = _reprint(np.dstack([tone, cl, md, lf, df]), ids, 2, "sbs"); tone, cl, md, lf, df = np.moveaxis(d, 2, 0); px = tile / W; face = smooth(-px * .6, px * .6, e)
-    tone = tone + rng("sbt").normal(0, .02, 2)[ids]; alb = hexlin("#cbb69c") * np.exp(tone[..., None] * np.array([.9, 1, 1.2], np.float32) + (.35 * cl + .5 * md)[..., None] * np.array([.006, 0, -.012], np.float32)); grout = hexlin("#cbb69c") * np.array([.64, .62, .59], np.float32) * np.exp(.09 * noise("sbg", 300, 900, .2))[..., None]; alb = mix(grout, alb, face[..., None])
+    tone = tone + rng("sbt").normal(0, .02, 2)[ids]; alb = hexlin("#cbb69c") * np.exp(tone[..., None] * np.array([.9, 1, 1.2], np.float32) + (.35 * cl + .5 * md)[..., None] * np.array([.006, 0, -.012], np.float32)); grout = hexlin("#cbb69c") * np.array([.45, .43, .40], np.float32) * np.exp(.09 * noise("sbg", 300, 900, .2))[..., None]; alb = mix(grout, alb, face[..., None])
     H = np.minimum(smooth(-.0008, .0016, e), 1) * .0006 + 1e-5 * md - 6e-5 * df; pack("stone_beige_slabs", alb, mix(.60, .52 + .03 * md + .05 * df - .05 * lf, face), H, tile=tile, mono=True, flat=True)
 
 

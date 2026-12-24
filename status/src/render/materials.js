@@ -38,6 +38,7 @@ const GRIT = [[/travertine/, .04], [/carpet|rug_/, .3], [/fabric|canvas|felt/, .
 
 export async function create(ctx) {
   const { renderer, assets, store } = ctx, params = ctx.params;
+  { const c = renderer.capabilities, gl = renderer.getContext?.(), all = gl?.getParameter?.(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS); if (c && all > c.maxTextures) c.maxTextures = all; } // the vertex stage has 16 texture units of its own (the instance tables). three.js holds the sum of both stages against the limit of one, which only makes it write a warning to the console, for each of these textures in every draw call
   const [SHADOWS, SKY, palFile] = await Promise.all([optional('./shadows.js', 'SHADOWS'), optional('./sky.js', 'SKY'), assets.jsonOpt('data/palettes.json')]), chunks = { SKY: SKY || STUB_SKY, SHADOWS: SHADOWS || STUB_SHADOWS };
 
   // ================================================================ material table

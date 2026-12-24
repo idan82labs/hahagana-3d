@@ -20,7 +20,7 @@ vec2 hammersley(int i, int n) { uint b = uint(i); b = (b << 16u) | (b >> 16u); b
 #define NS 1024
 /** brute force: integral of brdfDirect * incoming radiance * cos over the hemisphere, half cosine, half GGX half-vector samples (balance heuristic) */
 vec3 integrate(Surf s, vec3 V, bool env, float lobe) {
-  float NoV = clamp(dot(s.N, V), 1e-3, 1.); vec2 ab = envBRDF(NoV, s.rough); vec3 ms = msCompensation(s.F0, ab), Fr = specAlbedo(s.F0, ab), diff = s.alb * (1. - s.metal) * (1. - max3(Fr)), shCol = mix(vec3(1.), s.alb / max(max3(s.alb), .02), .55), sum = vec3(0.);
+  float NoV = clamp(dot(s.N, V), 1e-3, 1.); vec2 ab = envBRDF(NoV, s.rough); vec3 ms = msCompensation(s.F0, ab), Fr = specAlbedo(s.F0, ab), diff = s.alb * (1. - s.metal) * (1. - max3(Fr)), shCol = sqrt(s.alb), sum = vec3(0.);
   float sh = s.sheen > 0. ? s.sheen * sheenAlbedo(NoV, max(s.rough, .3)) : 0., Fc = s.coat * (s.coatF0 + (1. - s.coatF0) * brdfPow5(1. - NoV)), base = (1. - sh) * (1. - Fc), a = max(lobe * lobe, .002); mat3 M = basisFromNormal(s.N);
   for (int i = 0; i < NS; i++) { vec2 u = hammersley(i >> 1, NS / 2); vec3 L; if ((i & 1) == 0) { float r = sqrt(u.y); vec2 d = vec2(cos(TAU * u.x), sin(TAU * u.x)) * r; L = M * vec3(d, sqrt(max(0., 1. - u.y))); } else { float c = sqrt((1. - u.y) / (1. + (a * a - 1.) * u.y)), t = sqrt(max(0., 1. - c * c)); vec3 H = M * vec3(cos(TAU * u.x) * t, sin(TAU * u.x) * t, c); L = reflect(-V, H); }
     float NoL = dot(s.N, L); if (NoL <= 0.) continue; vec3 H = normalize(V + L); float NoH = clamp(dot(s.N, H), 0., 1.), VoH = clamp(dot(V, H), 1e-4, 1.), pdf = .5 * NoL * INV_PI + .5 * dGGX(NoH, a) * NoH / (4. * VoH);

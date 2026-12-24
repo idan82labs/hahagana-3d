@@ -65,9 +65,9 @@ class Mesh:
     """points p, triangles f; per corner a wedge number w into uv (texture coordinates may differ at one point); per point n, c (rgb tint + occlusion); one material"""
     def __init__(s, p, f, uv=None, w=None, mat="people_far", c=None, n=None, name=""):
         s.p = np.asarray(p, F32).reshape(-1, 3); s.f = np.asarray(f, I32).reshape(-1, 3); s.uv = np.zeros((len(s.p), 2), F32) if uv is None else np.asarray(uv, F32); s.w = s.f.copy() if w is None else np.asarray(w, I32).reshape(-1, 3)
-        s.mat = mat; s.c = np.ones((len(s.p), 4), F32) if c is None else np.asarray(c, F32); s.n = normals(s.p, s.f) if n is None else np.asarray(n, F32); s.name = name; s.keep = None; s.lock = None
+        s.mat = mat; s.c = np.ones((len(s.p), 4), F32) if c is None else np.asarray(c, F32); s.n = normals(s.p, s.f) if n is None else np.asarray(n, F32); s.name = name; s.keep = None; s.lock = None; s.part = None
     def _extra(s, m, pick=None):
-        for k in ("keep", "lock"): a = getattr(s, k); setattr(m, k, None if a is None else a.copy() if pick is None else a[pick])
+        for k in ("keep", "lock", "part"): a = getattr(s, k); setattr(m, k, None if a is None else a.copy() if pick is None else a[pick])
         return m
     def copy(s): return s._extra(Mesh(s.p.copy(), s.f.copy(), s.uv.copy(), s.w.copy(), s.mat, s.c.copy(), s.n.copy(), s.name))
     @property
@@ -82,7 +82,7 @@ class Mesh:
         f, w = s.f[mask], s.w[mask]; u, fi = np.unique(f, return_inverse=True); uw, wi = np.unique(w, return_inverse=True)
         return s._extra(Mesh(s.p[u], fi.reshape(-1, 3), s.uv[uw], wi.reshape(-1, 3), s.mat, s.c[u], s.n[u], s.name), u)
     def decimate(s, target, kn=2e-3, border=30.0):
-        """fewer triangles; the points that remain keep their exact attributes. s.keep: weight per point, s.lock: 1 = never removed"""
+        """fewer triangles; the points that remain keep their exact attributes. s.keep: weight per point, s.lock: 1 = never removed; s.part: which limb of a garment, only carried along"""
         if s.tris <= target: return s.copy()
         f, w = i32(s.f.copy()), i32(s.w.copy()); lock = np.zeros(len(s.p), np.uint8) if s.lock is None else np.ascontiguousarray(s.lock, np.uint8); keep = f32(np.ones(len(s.p)) if s.keep is None else s.keep); p, uv, n = f32(s.p), f32(s.uv), f32(s.n)
         m = L.decimate(fp(p), len(p), ip(f), ip(w), len(f), fp(uv), up(lock), fp(keep), fp(n), C.c_float(kn), C.c_float(border), int(target)); q = s.copy(); q.f, q.w = f[:m], w[:m]; return q.faces(np.ones(m, bool))

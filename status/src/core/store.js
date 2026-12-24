@@ -20,6 +20,7 @@ export const DEFAULTS = {
   explode: 0,           // 0..1
   lights: 'auto',       // auto | on | off
   weather: 'clear',     // clear | clouds | wet
+  people: true,         // figures on the plaza, in the cafe, in some offices (src/world/people.js)
   quality: 'auto', lang: 'he', ev: 0,
   rays: 'auto',         // live ray tracing: auto (density follows the graphics card, 60 pictures a second) | dense (as many rays as 30 pictures a second allow) | off
 };

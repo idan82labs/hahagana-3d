@@ -56,6 +56,9 @@ def main():
     for p in maps.glob(f"{l}[AB]_*.lm"): shutil.copy2(p, stage / p.name)
     before, change = json.loads(note.read_text()), []; fresh = (a.copy / "next.txt").read_text().split("\n") if (a.copy / "next.txt").exists() else [] # what the copy took from NEXT
     for m in models:
+        if Path(m).stem == "bld_exterior" and (ROOT / m).exists(): # model of two storeys: the coordinates of the other one as they are in the app now
+            from keep import neat, whole
+            if b := whole(l, a.copy / m, neat(ROOT / m)[0]): (a.copy / m).write_bytes(b)
         new, here = ids(a.copy / m), ids(ROOT / m)
         if here == new: continue
         if (ROOT / m).exists() and shape(ROOT / m) not in (before[m].get("shape"), shape(a.copy / m)):

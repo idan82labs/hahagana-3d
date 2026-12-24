@@ -119,4 +119,4 @@ class Garment:
             front = unit(front - ax * (front @ ax)); side = np.cross(ax, front); d = q - a; th = np.arctan2(d @ side, d @ front); th[:, 1:] += np.round((th[:, :1] - th[:, 1:]) / (2 * np.pi)) * 2 * np.pi; U[T, :, 0] = th * r + k * .37; U[T, :, 1] = d @ ax
         uv = np.round(U.reshape(-1, 2), 5); key = np.concatenate([f.reshape(-1, 1), np.round(uv * 1e4)], 1); _, i, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); s.uv = uv[i].astype(F32); s.w = inv.reshape(-1, 3)
     def drape(s, frames, tris, thick, pin, scale=1.0, **kw): s.x = drape(s.p, s.f, s.p, frames, tris, thick, pin, scale=scale, **kw).astype(float); return s
-    def mesh(s, mat): return Mesh(s.x, s.f, s.uv, s.w, mat)
+    def mesh(s, mat): m = Mesh(s.x, s.f, s.uv, s.w, mat); m.part = np.asarray(s.part); return m
