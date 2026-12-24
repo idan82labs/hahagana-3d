@@ -38,8 +38,8 @@ export function cluster(p, target) {
   return gather(p, src, new Float32Array(pos), new Uint32Array(idx));
 }
 
-/** all parts of a thing with about `target` triangles together; leaf(part) tells which are foliage */
-export function reduce(parts, target, leaf) {
+/** all parts of a thing with about `target` triangles together; leaf(part) tells which are foliage, glows(part) which are lamps: a lens stays a lens, it is what one sees of the thing in a mirror */
+export function reduce(parts, target, leaf, glows = () => false) {
   const n = parts.map(triangles), sum = n.reduce((a, b) => a + b, 0); if (sum <= target) return parts; const solid = parts.reduce((s, p, i) => s + (leaf(p) ? 0 : n[i]), 0), wood = Math.min(solid, Math.max(8, Math.round(target * (solid === sum ? 1 : .2)))); // a tree is mostly crown
-  return parts.map((p, i) => (leaf(p) ? thin(p, Math.max(4, Math.round((target - wood) * n[i] / (sum - solid)))) : cluster(p, Math.max(8, Math.round(wood * n[i] / solid)))));
+  return parts.map((p, i) => (leaf(p) ? thin(p, Math.max(4, Math.round((target - wood) * n[i] / (sum - solid)))) : cluster(p, Math.max(glows(p) ? 24 : 8, Math.round(wood * n[i] / solid)))));
 }

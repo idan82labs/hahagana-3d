@@ -11,13 +11,20 @@ const GRAD = {
 };
 /** back to the state of a fresh page */
 export const RESET = () => {
-  const c = window.__STATUS, u = c.ui.state; u.set({ start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, traced: false }); c.nav?.stopTour?.();
+  const c = window.__STATUS, u = c.ui.state; u.set({ start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, traced: false, bench: null }); c.nav?.stopTour?.();
   c.store.set({ mode: 'orbit' }); c.store.set({ time: 19.35, level: null, office: null, layouts: {}, palettes: {}, cutaway: null, explode: 0, lights: 'auto', weather: 'clear', ev: 0, rays: 'auto' }); delete c.photo; c.rtfx = {}; delete document.getElementById('ui').dataset.idle; document.querySelector('.toasts').replaceChildren(); c.emit('hover', {}); document.activeElement?.blur?.();
 };
 /** a stand-in for the ray tracing module, and a usual graphics card */
 export const TRACE = (stats = {}) => {
   const g = WebGL2RenderingContext.prototype, f = g.getParameter; if (!g.__card) { g.__card = true; g.getParameter = function (k) { return k === 37446 ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)' : f.call(this, k); }; }
   window.__STATUS.rtfx = { enabled: true, settings: { average: [48, 1024, 8] }, stats: { rate: 1, gatherRate: 1, step: 7, perPixel: 1, collected: 128, mraysPerSecond: 124.4, raysPerFrame: 2073600, ...stats } };
+};
+/** an invented result of the performance test: slow | fine | room | all */
+export const BENCH = async kind => {
+  const { verdict, choose } = await import('/status/src/ui/benchmark.js'), part = (id, fps, gpu, rayGpu, drawn, more = {}) => ({ id, frames: Math.round(fps * 5), seconds: 5, fps, low: fps * .82, worst: 1400 / fps, late: fps < 57 ? .384 : .003, long: 0, gpu, rayGpu, perPixel: 1.42, rays: 124e6, drawn, canvas: [1920, 1080], open: 0, ...more }), rest = part('rest', 33.1, 24.2, 11.5, [1920, 1080], { perPixel: 6.8, rays: 472e6 });
+  const slow = [part('outside', 59.7, 14.2, 4.4, [1728, 972]), part('lobby', 40.8, 23.4, 8.1, [1152, 648]), part('office', 57.9, 16.1, 5, [1440, 810])], fine = slow.map((p, i) => ({ ...p, fps: 60, low: [58, 51, 60][i], late: [0, .007, 0][i], gpu: [12.1, 13.8, 11.4][i] })), room = fine.map(p => ({ ...p, gpu: p.gpu / 2, drawn: [1920, 1080] })), facts = { kind: 'one', speed: 1, card: 'NVIDIA GeForce RTX 3060', quality: 'high', auto: true, rays: 'auto', hz: 60, goal: 60, canvas: [1920, 1080] };
+  const sets = [['low', 60, 60, 60], ['medium', 60, 59.6, 60], ['high', 59.7, 40.8, 57.9], ['ultra', 44.2, 27.1, 38.3]].map(([quality, ...f]) => ({ quality, rows: ['outside', 'lobby', 'office'].map((id, i) => part(id, f[i], 900 / f[i], 4, [1920, 1080])), rest })), R = kind === 'all' ? { ...facts, kind, canvas: null, sets, ...choose(sets, 'high', 60) } : (l => ({ ...facts, parts: [...l, rest], ...verdict({ rows: l, quality: 'high', goal: 60 }) }))({ slow, fine, room }[kind]);
+  window.__STATUS.ui.bench.result = R; window.__STATUS.ui.act.sheet('bench');
 };
 /** draws bands of sky and street, so that a saved picture shows something */
 const BANDS = `export const create = ctx => ({ render() { const g = ctx.renderer.getContext(), W = g.drawingBufferWidth, H = g.drawingBufferHeight; g.bindFramebuffer(g.FRAMEBUFFER, null); g.enable(g.SCISSOR_TEST); [[.13,.25,.44],[.25,.33,.56],[.46,.46,.62],[.74,.54,.5],[.85,.6,.45],[.42,.3,.26],[.17,.16,.18],[.11,.11,.13]].forEach((c, i) => { g.scissor(0, H - Math.round(H * (i + 1) / 8), W, Math.ceil(H / 8) + 1); g.clearColor(...c, 1); g.clear(g.COLOR_BUFFER_BIT); }); g.disable(g.SCISSOR_TEST); ctx.renderer.resetState(); } });`;

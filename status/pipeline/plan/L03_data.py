@@ -510,8 +510,11 @@ ZONES = {
             ("storage", (30.8, 12.6)), ("storage", (33.5, 13.6)), ("open", (35.4, 13.6)), ("reception", (25.3, 12.2)), ("open", (27.95, 6.0)), ("open", (33.0, 11.25))]),
 }
 NOTES = {
-    "accuracy_L03": "Page 19 against this file (L03_check.py): axes of 149 walls mean 0.2 cm, largest 0.7; middles of 79 door openings mean 0.2, largest 1.7; free edges of 613 furniture sides mean 0.1, "
-                    "largest 1.6 (3 more end at slanted walls and cannot be told from the wall line); widths and depths of 155 pieces mean 0.1, largest 1.6; centres of 347 chairs mean 0.2, largest 2; 57 of 57 printed dimensions within 3 cm (mean 0.3, largest 2.5), 4 more were picked at odd points in the CAD and say so in 'explained'.",
+    "accuracy_L03": "Page 19 against this file (L03_check.py page): axes of 149 walls mean 0.2 cm, largest 0.7, at the ends of 136 long ones largest 0.8; middles of 79 door openings mean 0.2, largest 1.7; "
+                    "free edges of 613 furniture sides mean 0.1, largest 1.6 (3 more end at slanted walls and cannot be told from the wall line); widths and depths of 155 pieces mean 0.1, largest 1.6; directions "
+                    "of 260 pieces within 0.6 degrees; digitised centres of 347 chairs mean 0.2, largest 1.6, directions mean 0.4 degrees, 346 within 3 (the last one, office 7, is crossed by a laptop symbol). "
+                    "104 of these chairs were then moved on purpose, see 'Chairs moved beside their drawn place' in gaps/plans_L03.json. 57 of 57 printed dimensions within 3 cm (mean 0.3, largest 2.5), 4 more "
+                    "were picked at odd points in the CAD and say so in 'explained'.",
     "page_19": ["Offices 2.1 and 8.1 have the ids L03-02a and L03-08a, the printed number is in 'no'",
                 "Office 9 has two entrances: from the corridor (L03-d-9) and from the east lobby (L03-d-9b)",
                 "L03-lobby-A is the printed 'lobby A, 13 m2' that belongs to the offices 3, 4 and 5; its double door L03-d-A stands in the corridor wall",
@@ -558,6 +561,10 @@ GAPS = [
      "what_we_assumed": "table_round_150 for all seven (\"dia\" = drawn diameter), chairs 4.5 cm further out than drawn", "confidence": .85},
     {"item": "Chairs at the meeting tables of offices 1, 9, 10 and 12", "what_is_missing": "The legs of the tables are not drawn; the models have a leg where the outer chairs stand",
      "what_we_assumed": "Chairs stay as drawn, so 3-6 cm of a seat is inside a leg, hidden below the top; there is no free place within 5 cm", "confidence": .8},
+    {"item": "Chairs moved beside their drawn place (104 of 347)", "what_is_missing": "The chair models are 1-3 cm larger than the drawn symbols and the round tables 1.50 m instead of 1.38 and 1.58 m, so in the drawn places they would stand in desks, walls or each other",
+     "what_we_assumed": "56 chairs moved by 3.1 cm on average and 4.6 cm at most, but the staff chair of the reception of office 12 by 15.9 cm; the 48 chairs at round tables 4.5 cm outwards. The JSON holds the moved places, the drawn ones are in pipeline/plan/L03_data.py (CHAIRS, ROUND; steps in NUDGE)", "confidence": .85},
+    {"item": "Two armchairs of office 10 (x 24.30 y 13.87, x 24.34 y 12.05)", "what_is_missing": "Drawn with another symbol than the other 25: 0.65 x 0.69 m with a separate back; the catalogue has one armchair",
+     "what_we_assumed": "armchair_lounge like the others, in the drawn centre and direction", "confidence": .7},
     {"item": "Railing along the slanted N edge of the balcony of office 1", "what_is_missing": "Drawn on pages 18-21, 0.28 m inside the inner line of the N wall, but not in common.json; no height",
      "what_we_assumed": "Recorded as symbol C-balcony-asg.rail.1, not modelled as a wall, so that the floors stay alike", "confidence": .85},
     {"item": "Long desk of office 8 (x 65.95-66.76, y 0.24-3.32)", "what_is_missing": "Drawn as one piece of 3.08 m with two chairs and two laptop symbols, without a line between",

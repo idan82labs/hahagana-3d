@@ -12,7 +12,7 @@
 "label_yellow": {"set": null, "tile": 1.0, "color": "#f0b41c", "rough": 0.45, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
 "hose_red": {"set": null, "tile": 1.0, "color": "#a5261e", "rough": 0.55, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
 "hose_grey": {"set": null, "tile": 1.0, "color": "#9aa0a3", "rough": 0.6, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
-"steel_dark_mirror": {"set": null, "tile": 1.0, "color": "#4a4d50", "rough": 0.08, "roughTex": 1.0, "metal": 1, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
+"steel_dark_mirror": {"set": null, "tile": 1.0, "color": "#4a4d50", "rough": 0.03, "roughTex": 1.0, "metal": 1, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
 "led_office_warm": {"set": null, "tile": 1.0, "color": "#fff0d6", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": {"color": "#ffcf8f", "knits": 4.2, "channel": "office"}, "flags": [], "slot": null},
 "coffee_bean": {"set": null, "tile": 1.0, "color": "#3a2214", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null}
 }

@@ -71,15 +71,20 @@ models that must not be shown without their light), and `pipeline/bake/install.p
    things without a place in the atlas. Light straight from a lamp uses the exact formula for its shape, rays only tell how much of it is hidden, so it has no spots.
    Every surface with an `emit` row of the channels office, common and retail is a lamp, in the building, the fit-out and the furniture; on the roof the channel facade
    too. `emit.beam` (full angle at half intensity, degrees) makes it a spot, without it a surface shines evenly.
-   The irradiance volume (1 m grid, three heights) lights furniture and small parts.
+   The irradiance volume (1 m grid, three heights, on the ground floor up to 5.4 m) lights furniture and small parts.
 3. `rt-bake finish`: noise filter (two halves of the samples filter each other, at two or three resolutions so that wide soft blotches go as well), single bright texels
-   that only one half knows, seams, filling of hidden texels, compact file. The file is progressive: 512 px first, every further part doubles the size.
+   that only one half knows, seams (lines where two charts of one surface meet with nothing in between; `joints` = shell and partition flush in one plane), filling of
+   hidden texels, compact file. The file is progressive: 512 px first, every further part doubles the size.
 4. `rt-bake pack`: volume (with the colour of the daylight for every point) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
    layout id differs from that in the GLB are left out, and the app checks the id again.
 
 Variant A (2048 px) is the storey with partitions, doors and furniture of the layout its offices open with (`layout` in the manifest if that is not the plan), B (1024 px) the bare shell; ground floor, first floor and roof have only one, with their fixed furniture.
 Furniture shades floors and walls in the maps, its own light comes from the volume, which is computed without it (`furnished` in the manifest tells the app not to draw the
 shade a second time). Seen from a storey, only the storeys next to it are modelled; everything else is the façade, the site and a plain ground.
+
+Guards: before every long run `rt-bake test` computes a coarse map with few samples (two minutes) and compares it with the light the app shows now, by kind of surface: a
+fault shows as several times too much or too little light or contrast. `bake` stops at the first value that is not a number. `install.py` repeats the comparison with the
+finished maps and puts nothing into the app that differs too much; as long as a file `hold` lies in the work folder it also waits until somebody has looked at the rooms.
 
 Quality control: `rt-bake view --sheet` shows every room lit by the finished files alone, `view --truth 64` compares one picture with traced light, `check` compares random
 texels of every room with light that is traced without any shortcut. `around` traces the light on six sides of single points in the air, to test what the app makes of the volume.

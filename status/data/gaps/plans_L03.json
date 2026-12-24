@@ -108,6 +108,18 @@
   "confidence": 0.8
  },
  {
+  "item": "Chairs moved beside their drawn place (104 of 347)",
+  "what_is_missing": "The chair models are 1-3 cm larger than the drawn symbols and the round tables 1.50 m instead of 1.38 and 1.58 m, so in the drawn places they would stand in desks, walls or each other",
+  "what_we_assumed": "56 chairs moved by 3.1 cm on average and 4.6 cm at most, but the staff chair of the reception of office 12 by 15.9 cm; the 48 chairs at round tables 4.5 cm outwards. The JSON holds the moved places, the drawn ones are in pipeline/plan/L03_data.py (CHAIRS, ROUND; steps in NUDGE)",
+  "confidence": 0.85
+ },
+ {
+  "item": "Two armchairs of office 10 (x 24.30 y 13.87, x 24.34 y 12.05)",
+  "what_is_missing": "Drawn with another symbol than the other 25: 0.65 x 0.69 m with a separate back; the catalogue has one armchair",
+  "what_we_assumed": "armchair_lounge like the others, in the drawn centre and direction",
+  "confidence": 0.7
+ },
+ {
   "item": "Railing along the slanted N edge of the balcony of office 1",
   "what_is_missing": "Drawn on pages 18-21, 0.28 m inside the inner line of the N wall, but not in common.json; no height",
   "what_we_assumed": "Recorded as symbol C-balcony-asg.rail.1, not modelled as a wall, so that the floors stay alike",

@@ -9,8 +9,8 @@ import { G } from './render/globals.js';
 
 const MODULES = [ // [key, path] – created in this order; `pipeline`, `materials`, `sky` must exist before the world
   ['pipeline', './render/pipeline.js'], ['materials', './render/materials.js'], ['sky', './render/sky.js'], ['instancer', './render/instancer.js'],
-  ['rt', './rt/index.js'], ['rtfx', './render/rtfx.js'], ['building', './world/building.js'], ['interiors', './world/interiors.js'], ['site', './world/site.js'], ['far', './world/far.js'],
-  ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['ui', './ui/index.js'],
+  ['rt', './rt/index.js'], ['rtfx', './render/rtfx.js'], ['building', './world/building.js'], ['interiors', './world/interiors.js'], ['site', './world/site.js'],
+  ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['ui', './ui/index.js'], ['far', './world/far.js', true], // true: nobody waits for it; 20 MB of pictures must not hold up the controls
 ];
 const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);
 const saved = k => { try { return localStorage.getItem(k); } catch { return null; } }; // storage can be blocked (embedded page, private window)
@@ -40,12 +40,12 @@ async function main() {
   const init = { time: +(Q.get('time') || shot.time) }; for (const k of ['level', 'office', 'mode', 'cutaway', 'weather', 'lights']) if (Q.has(k)) init[k] = Q.get(k); for (const k of ['explode', 'ev']) if (Q.has(k)) init[k] = +Q.get(k); store.set(init);
   assets.onProgress((d, t) => { boot.querySelector('i').style.width = `${Math.round(100 * d / t)}%`; });
   // --- modules
-  const only = Q.get('only')?.split(',');
-  for (const [key, path] of MODULES) {
+  const only = Q.get('only')?.split(','), late = [];
+  for (const [key, path, alone] of MODULES) {
     if (only && !only.includes(key) && !['pipeline', 'materials', 'sky', 'instancer'].includes(key)) continue;
     if (!ctx.ui && key === 'ui') continue;
-    try { const m = await import(path); const inst = await m.create(ctx); ctx.modules[key] = ctx[key] = inst || {}; if (inst?.group && !inst.group.parent) scene.add(inst.group); }
-    catch (e) { report(key, e); }
+    const make = async () => { try { const m = await import(path); const inst = await m.create(ctx); ctx.modules[key] = ctx[key] = inst || {}; if (inst?.group && !inst.group.parent) scene.add(inst.group); if (alone) inst?.resize?.(innerWidth, innerHeight); } catch (e) { report(key, e); } };
+    if (alone) late.push(make()); else await make();
   }
   // --- size: the canvas has the real pixels of the screen
   let ratio = 1; const resize = () => { const w = innerWidth, h = innerHeight, d = devicePixelRatio || 1; let W, H; [W, H, ratio] = ctx.deterministic ? [Math.round(w * d), Math.round(h * d), d] : canvasSize(w, h, d, ctx.quality); renderer.setPixelRatio(1); renderer.setSize(W, H, false); camera.aspect = w / h; camera.updateProjectionMatrix(); ctx.pipeline?.resize?.(W, H); for (const m of Object.values(ctx.modules)) if (m !== ctx.pipeline) m.resize?.(w, h); };
@@ -61,10 +61,10 @@ async function main() {
   };
   if (ctx.deterministic) { // reproducible screenshots: wait for assets, then a fixed number of fixed steps
     const N = +Q.get('frames') || 8; const idle = async () => { for (let c = 0; c < 3;) { await new Promise(r => setTimeout(r, 60)); c = assets.pending === 0 ? c + 1 : 0; } };
-    await idle(); frame(1 / 60); await idle(); for (let i = 0; i < N; i++) { frame(1 / 60); await new Promise(r => setTimeout(r)); }
+    await Promise.all(late); await idle(); frame(1 / 60); await idle(); for (let i = 0; i < N; i++) { frame(1 / 60); await new Promise(r => setTimeout(r)); }
     boot.remove(); window.__STATS = { frames: N, problems, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, tier: ctx.quality.name }; window.__READY = true; return;
   }
-  await Promise.race([ctx.materials?.ready, new Promise(r => setTimeout(r, 15000))]); // shaders are compiled behind the loading screen, not in the first visible frames
+  await Promise.race([Promise.all([ctx.materials?.ready, Promise.race([Promise.all(late), new Promise(r => setTimeout(r, 4000))])]), new Promise(r => setTimeout(r, 15000))]); // shaders are compiled behind the loading screen, not in the first visible frames
   boot.classList.add('done'); setTimeout(() => boot.remove(), 900);
   // how many of the pixels are drawn per frame: core/resolution.js. The density of the rays gives way first (down to step 3 of its ladder), then the resolution
   const size = createResolution(), pose = new Float64Array(8); let js = 0;

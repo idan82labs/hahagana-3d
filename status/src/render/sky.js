@@ -75,8 +75,8 @@ vec3 skyAsLight(vec3 d, vec3 L) { float y = max(d.y, 0.); vec3 c = L / (uSkyRim 
 `;
 
 export const PRESETS = [
-  { id: 'morning', hours: 7.75, he: 'בוקר', en: 'Morning' }, { id: 'noon', hours: 12.65, he: 'צהריים', en: 'Noon' }, { id: 'golden', hours: 18.45, he: 'שעת זהב', en: 'Golden hour' },
-  { id: 'sunset', hours: 19.12, he: 'שקיעה', en: 'Sunset' }, { id: 'blue', hours: 19.5, he: 'שעה כחולה', en: 'Blue hour' }, { id: 'night', hours: 21, he: 'לילה', en: 'Night' },
+  { id: 'morning', hours: 7.75, he: 'בוקר', en: 'Morning' }, { id: 'noon', hours: 12.65, he: 'צהריים', en: 'Noon' }, { id: 'golden', hours: 18.33, he: 'שעת זהב', en: 'Golden hour' },
+  { id: 'sunset', hours: 18.67, he: 'שקיעה', en: 'Sunset' }, { id: 'blue', hours: 19.5, he: 'שעה כחולה', en: 'Blue hour' }, { id: 'night', hours: 21, he: 'לילה', en: 'Night' },
 ];
 export const SUN_KEYS = [6 + 40 / 60, 8, 10, 12 + 40 / 60, 15, 17, 18 + 40 / 60];
 /** interpolation weights of the baked sun keys; the first / last key is held until uSunE has faded at the horizon */

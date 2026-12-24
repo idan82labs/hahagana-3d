@@ -42,20 +42,22 @@ fn surface_at(k: u32, inst: u32, org: vec3f, dir: vec3f) -> Surf {
 struct Texel { color: vec3f, slope: vec2f, arh: vec3f }
 fn texel(m: Row, uv: vec2f, width: f32) -> Texel {
   var t = Texel(vec3f(1.0), vec2f(0.0), vec3f(1.0, 0.5, 0.5)); let st = vec2f(uv.x, -uv.y);
-  if (m.albedo != 0u) { t.color = color_tex(m.albedo, st, width).rgb; }
-  if (m.normals != 0u) { let n = data_tex(m.normals, st, width).rgb * 2.0 - 1.0; t.slope = n.xy / max(n.z, 0.12); }
-  if (m.arh != 0u) { t.arh = data_tex(m.arh, st, width).rgb; }
+  for (var i = 0u; i < 3u; i++) {
+    let h = select(select(m.arh, m.normals, i == 1u), m.albedo, i == 0u); if (h == 0u) { continue; }
+    let v = tex(h, st, width).rgb;
+    if (i == 0u) { t.color = v; } else if (i == 1u) { let n = v * 2.0 - 1.0; t.slope = n.xy / max(n.z, 0.12); } else { t.arh = v; }
+  }
   return t;
 }
-/// tiling without repeats: three shifted and turned copies, blended by height (after Mikkelsen 2022)
-fn texel_hex(m: Row, st: vec2f, width: f32, turn: f32) -> Texel {
+/// Texel at st. turn >= 0: tiling without repeats, three shifted and (up to turn / 2) turned copies, blended by height (after Mikkelsen 2022)
+fn texels(m: Row, st: vec2f, width: f32, turn: f32) -> Texel {
+  if (turn < 0.0) { return texel(m, st, width); }
   let g0 = st * 3.4641016; let g = vec2f(g0.x - 0.57735027 * g0.y, 1.1547005 * g0.y); let b = floor(g); let f = g - b; let z = 1.0 - f.x - f.y;
   let i = select(0.0, 1.0, z <= 0.0); let s = 2.0 * i - 1.0; var o = Texel(vec3f(0.0), vec2f(0.0), vec3f(0.0)); var sum = 0.0;
-  let ws = vec3f(-z * s, i - f.y * s, i - f.x * s); let vs = array<vec2f, 3>(b + vec2f(i, i), b + vec2f(i, 1.0 - i), b + vec2f(1.0 - i, i));
   for (var k = 0u; k < 3u; k++) {
-    let w0 = max(ws[k], 0.0); let w1 = w0 * w0 * w0 * w0 * w0;
+    let w0 = max(select(select(i - f.x * s, i - f.y * s, k == 1u), -z * s, k == 0u), 0.0); let w1 = w0 * w0 * w0 * w0 * w0;
     if (w1 < 4e-4) { continue; } // the largest of the three is at least 0.004
-    let v = vs[k]; let sc = sincos_tau((hash22(v + 0.37).x - 0.5) * turn); let d = st - vec2f(v.x + 0.5 * v.y, v.y * 0.8660254) / 3.4641016;
+    let v = b + select(select(vec2f(1.0 - i, i), vec2f(i, 1.0 - i), k == 1u), vec2f(i, i), k == 0u); let sc = sincos_tau((hash22(v + 0.37).x - 0.5) * turn); let d = st - vec2f(v.x + 0.5 * v.y, v.y * 0.8660254) / 3.4641016;
     let t = texel(m, vec2f(sc.y * d.x - sc.x * d.y, sc.x * d.x + sc.y * d.y) + hash22(v), width); let w = w1 * (t.arh.z * 1.4 + 0.25);
     o.color += t.color * w; o.slope += vec2f(sc.y * t.slope.x + sc.x * t.slope.y, sc.y * t.slope.y - sc.x * t.slope.x) * w; o.arh += t.arh * w; sum += w;
   }
@@ -80,14 +82,12 @@ fn look_at(s: Surf, m: Row, n: vec3f, width: f32) -> Shaded {
       density = 1.0; dv = vec3f(0.0, 1.0, 0.0); uv = p.xy; du = vec3f(1.0, 0.0, 0.0);
       if (a.y >= a.x && a.y >= a.z) { uv = p.xz; dv = vec3f(0.0, 0.0, 1.0); } else if (a.x >= a.z) { uv = p.zy; du = vec3f(0.0, 0.0, 1.0); }
     }
-    let k = select(1.0 / m.tile, 1.0, atlas); let st = uv * k; let foot = width * density * k; var t: Texel;
-    if (atlas) { t = texel(m, vec2f(st.x, -st.y), foot); }
-    else if ((m.flags & STOCHASTIC) != 0u && !tri) { t = texel_hex(m, st, foot, select(1.0, 0.0, grain)); }
-    else {
-      t = texel(m, st, foot);
-      if (m.arh != 0u && grain && m.metal < 0.5) { t.arh.y += (m.mean_rough - data_tex(m.arh, vec2f(st.x, -st.y), 1.0 / 32.0).y) * 0.7; } // lacquer is evenly glossy: pores stay, clouds go
+    let k = select(1.0 / m.tile, 1.0, atlas); let st = uv * k; let foot = width * density * k; let hex = !atlas && (m.flags & STOCHASTIC) != 0u && !tri;
+    var t = texels(m, select(st, vec2f(st.x, -st.y), atlas), foot, select(-1.0, select(1.0, 0.0, grain), hex));
+    if (!atlas && !hex) {
+      if (m.arh != 0u && grain && m.metal < 0.5) { t.arh.y += (m.mean_rough - tex(m.arh, vec2f(st.x, -st.y), 1.0 / 32.0).y) * 0.7; } // lacquer is evenly glossy: pores stay, clouds go
       if (m.albedo != 0u && m.macro_color > 0.0) { // brightness of a much larger copy breaks the repeat
-        let r = lum(color_tex(m.albedo, vec2f(st.y * 0.1713 + 0.29, -(st.x * 0.1713 + 0.29)), foot * 0.1713).rgb) / max(m.mean_lum, 0.01);
+        let r = lum(tex(m.albedo, vec2f(st.y * 0.1713 + 0.29, -(st.x * 0.1713 + 0.29)), foot * 0.1713).rgb) / max(m.mean_lum, 0.01);
         t.color *= mix(1.0, clamp(r, 0.6, 1.5), m.macro_color * 1.6);
       }
     }

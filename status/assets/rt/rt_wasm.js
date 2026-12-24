@@ -36,6 +36,11 @@ function passArrayF32ToWasm0(arg, malloc) {
     return ptr;
 }
 
+function getArrayF32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
 let cachedUint32ArrayMemory0 = null;
 
 function getUint32ArrayMemory0() {
@@ -50,6 +55,11 @@ function passArray32ToWasm0(arg, malloc) {
     getUint32ArrayMemory0().set(arg, ptr / 4);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
+}
+
+function getArrayU32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
 }
 
 let cachedUint16ArrayMemory0 = null;
@@ -75,14 +85,9 @@ function passArray8ToWasm0(arg, malloc) {
     return ptr;
 }
 
-function getArrayU32FromWasm0(ptr, len) {
+function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
-    return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
-}
-
-function getArrayF32FromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
 }
 
 const RtBuilderFinalization = (typeof FinalizationRegistry === 'undefined')
@@ -159,6 +164,136 @@ export class RtBuilder {
         var v2 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v2;
+    }
+}
+
+const RtLightsFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_rtlights_free(ptr >>> 0, 1));
+/**
+ * Luminaires of a floor as lights (lights.rs)
+ */
+export class RtLights {
+
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        RtLightsFinalization.unregister(this);
+        return ptr;
+    }
+
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_rtlights_free(ptr, 0);
+    }
+    /**
+     * Per glowing material: row, knits r g b, group of lamps, exponent of the beam (1 = even)
+     * @param {Float32Array} rows
+     */
+    constructor(rows) {
+        const ptr0 = passArrayF32ToWasm0(rows, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.rtlights_new(ptr0, len0);
+        this.__wbg_ptr = ret >>> 0;
+        RtLightsFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * 19 numbers per light of the floor, for checks: place, axis, direction, half axes, radiance, beam, side, shape, group, office
+     * @returns {Float32Array}
+     */
+    list() {
+        const ret = wasm.rtlights_list(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Illuminance of light `i` at a point without anything in between, for checks
+     * @param {number} i
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @param {number} nx
+     * @param {number} ny
+     * @param {number} nz
+     * @returns {Float32Array}
+     */
+    guess(i, x, y, z, nx, ny, nz) {
+        const ret = wasm.rtlights_guess(this.__wbg_ptr, i, x, y, z, nx, ny, nz);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * `copies`: 9 numbers each = thing, x, y above the floor, z, yaw (rad), scale x y z, office (below 0: as in the mesh, and -1 - k = k more). `here`: office per square of 2 m,
+     * `nx` in a row, 255 = outside. `room`: result of RtBuilder.build for the floor, or empty
+     * @param {Float32Array} copies
+     * @param {Uint8Array} here
+     * @param {number} nx
+     * @param {Uint32Array} room
+     */
+    place(copies, here, nx, room) {
+        const ptr0 = passArrayF32ToWasm0(copies, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(here, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArray32ToWasm0(room, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        wasm.rtlights_place(this.__wbg_ptr, ptr0, len0, ptr1, len1, nx, ptr2, len2);
+    }
+    /**
+     * Cells for the texture with the header of a hierarchy; `dim`: r g b and dimmer per office for lamps of the group `office`. Word 14 = number of lights
+     * @param {Float32Array} dim
+     * @param {number} office
+     * @returns {Uint32Array}
+     */
+    table(dim, office) {
+        const ptr0 = passArrayF32ToWasm0(dim, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.rtlights_table(this.__wbg_ptr, ptr0, len0, office);
+        var v2 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v2;
+    }
+    /**
+     * Adds the lights of a mesh to thing `id`. `mat`, `office`: per vertex or empty (`material` for all). Result: per vertex 1 = its glow is in the list; empty = no light
+     * @param {number} id
+     * @param {Float32Array} p
+     * @param {Uint32Array} tri
+     * @param {Uint16Array} mat
+     * @param {Uint16Array} office
+     * @param {number} material
+     * @returns {Uint8Array}
+     */
+    thing(id, p, tri, mat, office, material) {
+        const ptr0 = passArrayF32ToWasm0(p, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray32ToWasm0(tri, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArray16ToWasm0(mat, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArray16ToWasm0(office, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ret = wasm.rtlights_thing(this.__wbg_ptr, id, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, material);
+        var v5 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v5;
+    }
+    /**
+     * @param {number} id
+     */
+    forget(id) {
+        wasm.rtlights_forget(this.__wbg_ptr, id);
+    }
+    /**
+     * the table again, after materials were added
+     * @param {Float32Array} rows
+     */
+    materials(rows) {
+        const ptr0 = passArrayF32ToWasm0(rows, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.rtlights_materials(this.__wbg_ptr, ptr0, len0);
     }
 }
 

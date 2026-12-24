@@ -6,6 +6,8 @@
 Without a name: all levels. One line per level, levels whose models, plan and materials did not change are skipped, exit code 1 if a level could not be done (it stays as it was, the
 others are finished all the same). RUN IT AFTER EVERY REBUILD OF A MODEL: a new model has neither coordinates nor id. The same geometry always gives the same layout and the same id.
 --src: folder with newer models (looked up before status/), --out: write there instead of status/. A fresh clone has no atlas files: the first run makes them again.
+New rules in this program (VERSION) give new ids, and new ids need new light. So a level in status/ keeps the version of its atlas; a run with --out, the copy for the next bake
+(bake_all.sh), takes the newest, and installing the copy brings it here.
 Partitions (fitout_Lxx.glb): only those of the layout an office opens with (layout_default in data/offices.json) get coordinates, the other layouts take the irradiance volume.
 
 One atlas per LEVEL ID, because the app binds one set of maps per level (L07-L10 use L06). The surfaces of a level come from several models, see FILES. The models are written in
@@ -13,12 +15,14 @@ place: positions, indices, names and all other data stay byte for byte, the coor
 asset.extras.lightmap.id = {level: id} equals files[].id of the atlas: maps baked for another id do not fit this model.
 
 Written per level to pipeline/bake/atlas/ (not shipped, not in git)
-  Lxx.atlas.json   size, metres per texel of each class, files (id, sha1, crc32, bytes, all taken after the coordinates were written), charts, faces, seams
+  Lxx.atlas.json   size, version, metres per texel of each class, files (id, sha1, crc32, bytes, all taken after the coordinates were written), charts, faces, seams, joints
   Lxx.face.png     16 bit, size x size, first row = v 0: 0 = unused, else index of the face + 1, for every texel that filtering can reach
   Lxx.cover.png    16 bit: which of the 4 x 4 sub-cells of a texel (bit x + 4 y) lie on visible surface; 0 = take the value from neighbours of the same chart. Made without the
                    partitions: what they stand on counts as visible
 Column i, row j <-> uv1 = ((i + .5) / size, (j + .5) / size). Position of the atlas point (s, t) in texels: o + u s + v t of its face, in the coordinates of its model file ("at" = height
-of that file's zero). Seams: [chart, chart, s, t, s, t, s, t, s, t] = the same line on two surfaces that continue smoothly. Vertices without lightmap have uv1 = (1, 1) or no TEXCOORD_1.
+of that file's zero). Seams: [chart, chart, s, t, s, t, s, t, s, t] = the same line on two surfaces that look like one, so the light has to be the same on both sides; no line where a
+wall, a pane or a door stands between them. Joints: the same between shell and partitions, only for maps that contain partitions. Neither is part of the id. Vertices without lightmap have
+uv1 = (1, 1) or no TEXCOORD_1.
 
 Who gets texels
   - opaque surfaces inside the building, on its balconies, terraces and roof that do not glow and that somebody can see: there is air in front of them (vertical lines through the model:
@@ -31,8 +35,8 @@ Who gets texels
 Who does not: glass, lamps, letters, leaves, tubes and handrails, handles, door fittings, thinner frames, grooves (COLOR_0.a < 0.8), slabs that only show in a slit. They take the irradiance
 volume or the analytic light.
 Density: the finest that fits. "main" = rooms, "half" = ceilings, everything above 2.2 m, stairs above eye level, shafts, shelters, technical rooms, strips and metal, "fine" = lobby and
-shops of L00. The shell only uses the lower 74 % of the map on levels with partitions: when partitions change, coordinates and id of the shell stay, and the maps without partitions (variant
-B) stay valid. The typical facade is the same block in L02 ... L06, because all of them share its model.
+shops of L00. The shell only uses the lower 74 % of the map on levels with partitions, so that its coordinates, its id and the maps without partitions (variant B) stay when partitions change
+(in version 3 not always: partitions that touch battens or edges of the shell). The typical facade is the same block in L02 ... L06, because all of them share its model.
 Charts are never mirrored or stretched by more than 2.5 % and lie straight along the building axes or the facade they belong to. They are not folded around corners, so that no light
 bleeds over an edge. Borders lie on texel centres of the large map. A block of 4 x 4 texels belongs to one chart at most: filtering stays inside the chart at 2048, 1024 and 512, and block
 compression never mixes charts.
@@ -56,7 +60,7 @@ from shapely.strtree import STRtree
 
 cv2.setNumThreads(1); warnings.filterwarnings("ignore", category=RuntimeWarning, module="shapely")
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = 3                                   # raise it when the result changes
+VERSION = NEWEST = 4                          # raise it when the result changes. New ids need new light: in the project a level keeps the version of its atlas, the copy for a new bake (--out) gets the newest
 SIZE, CELL = 2048, 4
 CEIL = 2.95                                   # finished ceiling of the offices: a whole number of texels
 NEAR = .0155                                  # relief that shares a chart with the surface behind it
@@ -66,7 +70,8 @@ DEEP, SHAFT = .12, .30                        # narrower gaps in front of a surf
 MIN_W, MIN_A = .065, .02
 THIN = {"L00": .048}                          # narrowest strip on a level, else MIN_W: here the profiles of the shop fronts
 WHOLE = {"L00": .35, "L11": .35}              # strips up to this width have texels over their whole length, also where they go behind something (the typical levels do without: 3 of 65000 points matter there)
-APART = ("L01",)                              # edges look for their chart among the shell or among the partitions, so that partitions never change the id of the shell. For all levels as soon as VERSION is raised: today it would give L02-L06 new ids and make their maps invalid
+APART = ("L01",)                              # an edge looks for its chart among the shell or among the partitions, so that partitions never change the id of the shell; from version 4 on all levels
+NOTCH = {"L11": 4.2}                          # from version 4: recesses of the outline up to twice this width belong to the level, because one looks across them
 SNAP = .025                                   # largest change of scale that brings the far border to a texel centre
 GEO = "assets/geo/"
 TYP, TYP_N = "bld_facade_typ", 60             # shared by five levels: fixed place, fixed density (texels per 2.95 m)
@@ -229,8 +234,9 @@ class Plan:
     def __init__(s, level):
         sys.path[:0] = [str(ROOT / "pipeline/plan"), str(ROOT / "pipeline/lib")]; import plantools as pt
         P = pt.load_level(level); s.level = level; s.layouts = {q["id"]: q.get("layout_default") or "plan" for q in load_json(ROOT / "data/offices.json") if q["level"] == level}; s.rooms = [{"id": e["id"], "kind": "shaft", "poly": e["shaft"]} for e in P.get("elevators", []) if e.get("shaft")] + [r for r in P.get("rooms", []) if len(r.get("poly") or []) > 2]; g = [Polygon(r["poly"]).buffer(0) for r in s.rooms]; s.tree = STRtree(g) if g else None
+        W = {w["id"]: np.subtract(w["b"], w["a"]) for w in P.get("walls", [])}; s.doors = np.array([[*d["c"], *(W[d["wall"]] / np.linalg.norm(W[d["wall"]])), d["w"] / 2 + .02, d["h"] + .02] for d in P.get("doors", []) if d.get("wall") in W]).reshape(-1, 6)      # centre, direction, half the width, height: the leaves are not part of the models, but the light is baked with closed doors
         if not P.get("outline"): P = pt.load_level("L06")
-        s.tall, s.duct = (shapely.union_all([mitre(q, .05) for q, r in zip(g, s.rooms) if r["kind"] == k]) for k in ("stairs", "shaft")); s.inner = Polygon(P["inner"]); s.zone = shapely.union_all([Polygon(P["outline"]).buffer(0)] + [mitre(q, .05) for q, r in zip(g, s.rooms) if r["kind"] in OUTDOOR]); s.key = json.dumps([P["outline"], P["inner"], [[r["id"], r["kind"], r["poly"]] for r in s.rooms]] + [q for q in [sorted(s.layouts.items())] if set(s.layouts.values()) - {"plan"}])
+        s.tall, s.duct = (shapely.union_all([mitre(q, .05) for q, r in zip(g, s.rooms) if r["kind"] == k]) for k in ("stairs", "shaft")); s.inner = Polygon(P["inner"]); s.zone = shapely.union_all([Polygon(P["outline"]).buffer(0)] + [mitre(q, .05) for q, r in zip(g, s.rooms) if r["kind"] in OUTDOOR]); s.zone = closed(s.zone, NOTCH[level]) if VERSION > 3 and level in NOTCH else s.zone; s.key = json.dumps([P["outline"], P["inner"], [[r["id"], r["kind"], r["poly"]] for r in s.rooms]] + [q for q in [sorted(s.layouts.items())] if set(s.layouts.values()) - {"plan"}])
 
     def at(s, XY):
         out = np.full(len(XY), -1)
@@ -285,7 +291,9 @@ def runs(x, w, a, b):
 
 def look(S, air, plan):
     """S.see: 0 = nobody sees the piece, 1 = all of it, 2 = part of it; S.reg = the part that needs texels, S.vis = the part that is seen"""
-    S.see = np.zeros(S.N, int); S.reg = S.poly.copy(); S.vis = np.empty(S.N, object); S.zone = shapely.contains_xy(plan.zone, *xy(S.mid + S.n * .12).T); on = (S.dir >= 0) & S.solid & ~S.lamp & S.zone
+    S.see = np.zeros(S.N, int); S.reg = S.poly.copy(); S.vis = np.empty(S.N, object); S.zone = shapely.contains_xy(plan.zone, *xy(S.mid + S.n * .12).T)
+    if VERSION > 3 and plan.level in NOTCH: S.zone |= (S.n[:, 1] > .7) & shapely.contains_xy(mitre(plan.zone, 1.1), *xy(S.mid).T)       # copings and gravel strips on the outer edge
+    on = (S.dir >= 0) & S.solid & ~S.lamp & S.zone
     if not air.more: on &= (S.n[:, 1] > -.5) | (S.mid[:, 1] > -.01)               # the underside of a slab lies in the ceiling void of the storey below
     if plan.level == "L00": on &= (S.hi[:, 1] > .005) | (S.n[:, 1] > .5)         # foundations
     # covered by something flat right in front; S.link = what shows through the slits between battens or tiles, with these; S.back = covered by something that is less than EDGE away
@@ -368,7 +376,7 @@ def planar_charts(S, plan):
         for p, q in zip(A, B): U.join(p, q)
         pos = {int(x): j for j, x in enumerate(idx)}
         for x, f in S.link:
-            for y in f if int(x) in pos else (): U.join(pos[int(x)], pos.get(int(y), pos[int(x)]))
+            for y in f if int(x) in pos else (): U.join(pos[int(x)], pos.get(int(y), pos[int(x)]) if VERSION < 4 or S.fit[x] == S.fit[y] else pos[int(x)])
         # small ones (joints, skirting, battens, frames) go to the large neighbour they share most with, the rest among themselves
         m = big[a] != big[b]; A, B = np.where(big[a], a, b)[m], np.where(big[a], b, a)[m]; host = np.full(len(idx), -1)
         if len(A): near = shapely.area(shapely.intersection(mitre(G[B], .02), G[A])); o = np.lexsort((A, -near, B)); f = np.r_[True, B[o][1:] != B[o][:-1]]; host[B[o][f]] = A[o][f]
@@ -578,24 +586,54 @@ def coordinates(charts):
     return UV
 
 
-def seams(charts):
-    """lines where two charts of one plane meet (doors, change of density) and where a column closes"""
-    out = []; by = defaultdict(list)
+def blocked(S, P, Q):
+    """does something, glass too, cross the straight way from P to Q?"""
+    b, a = STRtree(shapely.box(*np.minimum(P, Q)[:, [0, 2]].T, *np.maximum(P, Q)[:, [0, 2]].T)).query(shapely.box(*S.lo[:, [0, 2]].T, *S.hi[:, [0, 2]].T))
+    m = (S.lo[b, 1] <= np.maximum(P, Q)[a, 1]) & (S.hi[b, 1] >= np.minimum(P, Q)[a, 1]); a, b = a[m], b[m]; st = np.r_[np.flatnonzero(np.r_[True, b[1:] != b[:-1]]), len(b)] if len(b) else [0]; out = np.zeros(len(P), bool)
+    for x, y in zip(st, st[1:]):
+        V, I = S.tris(b[x]); A = V[I[:, 0]]; e, f = V[I[:, 1]] - A, V[I[:, 2]] - A; k = a[x:y]; d = (Q - P)[k][:, None]; h = np.cross(d, f[None]); g = (e * h).sum(2); g = np.where(np.abs(g) < 1e-12, np.inf, g)
+        s = P[k][:, None] - A; c = np.cross(s, e[None]); u, v, r = (s * h).sum(2) / g, (d * c).sum(2) / g, (f * c).sum(2) / g; out[k] |= ((u > -1e-6) & (v > -1e-6) & (u + v < 1 + 1e-6) & (r > 0) & (r < 1)).any(1)
+    return out
+
+
+def shut(doors, P, Q):
+    """does the way from P to Q cross a door leaf (4 cm thick)?"""
+    d = doors[None]; along, over = ([(xy(X)[:, None, 0] - d[..., 0]) * a + (xy(X)[:, None, 1] - d[..., 1]) * b for X in (P, Q)] for a, b in ((d[..., 2], d[..., 3]), (-d[..., 3], d[..., 2])))
+    return ((np.minimum(*over) < .02) & (np.maximum(*over) > -.02) & (np.abs(over[0] - over[1]) > .02) & (np.abs(along[0] + along[1]) / 2 < d[..., 4]) & ((P + Q)[:, None, 1] / 2 < d[..., 5])).any(1)
+
+
+def seams(charts, doors):
+    """lines where two charts meet on what looks like one surface (change of density, flush joints up to 15 mm apart in depth, end of a room) and where a column closes: the light has to be the
+    same on both sides. No line where a wall, a pane or a closed door stands between them. Second list: shell and partition, for maps that contain both"""
+    lines, rings = [], []; by = defaultdict(list)
     for i, c in enumerate(charts):
         if not c.round: by[id(c.S), int(c.S.dir[c.main])].append(i)
-        elif c.ring: _, y0, w, y1 = (c.vis or c.region).bounds; w = c.region.bounds[2]; out.append([i, i, *texel(c, np.array([[0, y0], [0, y1], [w, y0], [w, y1]])).ravel()])
+        elif c.ring: _, y0, w, y1 = (c.vis or c.region).bounds; w = c.region.bounds[2]; rings.append([i, i, *texel(c, np.array([[0, y0], [0, y1], [w, y0], [w, y1]])).ravel()])
     for ks in by.values():
         G = np.array([charts[k].vis or charts[k].region for k in ks], object); a, b = STRtree(G).query(G, predicate="dwithin", distance=.012); m = a < b
         for i, j in zip(a[m], b[m]):
             A, B = charts[ks[i]], charts[ks[j]]
-            if min(abs(p - q) for p, _ in A.layers for q, _ in B.layers) > .003 or A.S.fit[A.main] != B.S.fit[B.main]: continue
+            if min(abs(p - q) for p, _ in A.layers for q, _ in B.layers) > NEAR: continue
             g = shapely.intersection(shapely.boundary(G[i]), mitre(G[j], .013)); g = shapely.simplify(shapely.line_merge(g) if g.geom_type == "MultiLineString" else g, .003)
             for l in getattr(g, "geoms", [g]):
                 P = np.array(l.coords) if l.geom_type == "LineString" else []
                 for p, q in zip(P, P[1:]):
-                    x = shapely.points((p + q) / 2); da, db = ([d for d, f in c.layers if f.distance(x) < .014] for c in (A, B))
-                    if np.hypot(*(q - p)) > .15 and da and db and min(abs(s - t) for s in da for t in db) < .003: out.append([ks[i], ks[j], *texel(A, np.array([p, q])).ravel(), *texel(B, np.array([p, q])).ravel()])
-    return out
+                    x = shapely.points((p + q) / 2); da, db = ([d for d, f in c.layers if f.distance(x) < .014] for c in (A, B)); r = np.hypot(*(q - p))
+                    if r < .15 or not da or not db or min(abs(s - t) for s in da for t in db) > NEAR: continue
+                    n = max(1, round(r / .25)); w = np.array([p[1] - q[1], q[0] - p[0]]) / r; reach = 2 * max(A.ru, A.rv, B.ru, B.rv); k = np.arange(n); X = p + (q - p) * ((k + .5) / n)[:, None]; w = -w if shapely.distance(G[i], shapely.points(X[n // 2] + w * .03)) < shapely.distance(G[i], shapely.points(X[n // 2] - w * .03)) else w
+                    far = [np.select([shapely.dwithin(H, shapely.points(X + s * w * reach * f), .01) for f in (1, .5, .25)], [reach, reach / 2, reach / 4], .02) for H, s in ((G[i], -1), (G[j], 1))]      # as far as the first texels of a map with 1024 texels reach
+                    lines.append((ks[i], ks[j], p, q, n, X - w * far[0][:, None], X + w * far[1][:, None], max(da + db)))
+    if lines:
+        P, Q = [], []; all_ = {id(c.S): c.S for c in charts}.values()
+        for i, j, p, q, n, a, b, d in lines:
+            n, u, v = charts[i].S.dirs[int(charts[i].S.dir[charts[i].main])]
+            for h in (.03, .12): P.append(a[:, :1] * u + a[:, 1:] * v + n * (d + h)); Q.append(b[:, :1] * u + b[:, 1:] * v + n * (d + h))
+        P, Q = np.concatenate(P), np.concatenate(Q); bad = np.any([blocked(S, P, Q) for S in all_] + [shut(doors, P, Q)], 0); at = 0
+    out, more = [], []
+    for i, j, p, q, n, *_ in lines:
+        ok = ~(bad[at:at + n] | bad[at + n:at + 2 * n]); at += 2 * n; f = np.flatnonzero(np.diff(np.r_[False, ok, False])); A, B = charts[i], charts[j]
+        for x, y in zip(f[::2], f[1::2]): e = p + (q - p) * np.array([[x / n], [y / n]]); (out if A.S.fit[A.main] == B.S.fit[B.main] else more).append([i, j, *texel(A, e).ravel(), *texel(B, e).ravel()])
+    return out + rings, more
 
 
 # ---------------------------------------------------------------------------------------------------------------- levels
@@ -609,7 +647,7 @@ def load(S, G, name, part, src, dy, plan=None):
 
 
 def charts_of(S, plan, more=()):
-    S.finish(); S.planes(); air = Air(S, plan, more); look(S, air, plan); c = planar_charts(S, plan) + round_charts(S, air, plan); edges(S, c, plan.level in WHOLE, plan.level in APART); return c
+    S.finish(); S.planes(); air = Air(S, plan, more); look(S, air, plan); c = planar_charts(S, plan) + round_charts(S, air, plan); edges(S, c, plan.level in WHOLE, VERSION > 3 or plan.level in APART); return c
 
 
 def share(S, charts):
@@ -646,15 +684,15 @@ def compute(job):
     def ident(f):
         """changes with the coordinates of this level in the file and with the position of its charts, not with colours; other layouts in a file with partitions do not matter"""
         return sha(*[repr(k).encode() + v for k, v in sorted(((rank[f][k[1]] if f in rank else k[1], k[2]), v.astype("<f4").tobytes()) for k, v in UV.items() if k[0] == f)], (np.round([q[1:] for c in charts if c.S.file[c.main] == f for q in faces[slice(*c.faces)]], 3) + 0.0).tobytes())[:8]
-    a, b = (sum(q) for q in zip(*done)); J = {"schema": "status-atlas/1", "level": level, "size": SIZE, "low": SIZE // CELL, "cell": CELL, "ffl": lv["ffl"], "inputs": inputs(plan, mats, [g.j for g in G.values()]), "coverage": round(a / (a + b), 4), "classes": {k: round(v, 5) for k, v in classes.items()},
+    a, b = (sum(q) for q in zip(*done)); J = {"schema": "status-atlas/1", "version": VERSION, "level": level, "size": SIZE, "low": SIZE // CELL, "cell": CELL, "ffl": lv["ffl"], "inputs": inputs(plan, mats, [g.j for g in G.values()]), "coverage": round(a / (a + b), 4), "classes": {k: round(v, 5) for k, v in classes.items()},
         "files": [{"glb": f"{GEO}{f}.glb", "id": ident(f), "base": G[f].base, "nodes": sorted({q["node"] for q in S.prim + T.prim if q["file"] == f}), "at": 0.0 if level in ("L00", "L11") else lv["ffl"], "variant": "A" if f.startswith("fitout") else None} for f in names],
-        "charts": X, "faces": [[f[0], *[round(float(q), 6) for q in f[1:]]] for f in faces], "seams": [[a, b, *[round(float(q), 3) for q in s]] for a, b, *s in seams(charts)]}
+        "charts": X, "faces": [[f[0], *[round(float(q), 6) for q in f[1:]]] for f in faces], **{k: [[a, b, *[round(float(q), 3) for q in s]] for a, b, *s in v] for k, v in zip(("seams", "joints"), seams(charts, plan.doors))}}
     return dict(level=level, J=J, F=F, C=C, UV=UV, note=f"{level}: {len(charts)} charts, {len(faces)} faces, {len(J['seams'])} seams, {', '.join(f'{k} {100 * v:.1f}' for k, v in classes.items())} cm per texel, {100 * J['coverage']:.1f} % of the visible surface, map {100 * (F > 0).mean():.0f} % used, {100 * (C > 0).mean():.0f} % lit  ({t1 - t0:.1f} + {t2 - t1:.1f} + {time.time() - t2:.1f} s)")
 
 
 def dump(J):
     """one line per chart, face and seam"""
-    rows = lambda k: "[\n" + ",\n".join(json.dumps(q, separators=(",", ":")) for q in J[k]) + "\n]"; big = ("charts", "faces", "seams"); return (json.dumps({k: v for k, v in J.items() if k not in big})[:-1] + "".join(f', "{k}": {rows(k)}' for k in big) + "}\n").encode()
+    rows = lambda k: "[\n" + ",\n".join(json.dumps(q, separators=(",", ":")) for q in J[k]) + "\n]"; big = ("charts", "faces", "seams", "joints"); return (json.dumps({k: v for k, v in J.items() if k not in big})[:-1] + "".join(f', "{k}": {rows(k)}' for k in big) + "}\n").encode()
 
 
 def child(job, pipe):
@@ -688,7 +726,7 @@ def stamp(src): return {n: (p.stat().st_mtime_ns, p.stat().st_size) for n, p in 
 
 def attempt(job):
     """one level: the result of compute(), or in "error" why there is none"""
-    level, src = job
+    global VERSION; level, src, VERSION = job; job = level, src
     try: was = stamp(src)
     except OSError as e: return dict(level=level, error=str(e), again=True)
     try: return dict(compute(job), was=was)
@@ -725,6 +763,12 @@ def install(r, src, A, D):
         if q["base"] == n["base"] and q["sha1"] != n["sha1"]: q.update({k: n[k] for k in ("sha1", "crc32", "bytes")}); put(o, dump(K))
 
 
+def version(f, new):
+    """a level that is baked anew gets the newest layout, else it keeps the one its light belongs to"""
+    try: return NEWEST if new else load_json(f).get("version", 3)
+    except (OSError, ValueError): return NEWEST
+
+
 def current(l, src, A, D, mats):
     """do models, plan and materials still belong to the atlas that is there?"""
     f = D / f"{l}.atlas.json"
@@ -735,7 +779,7 @@ def current(l, src, A, D, mats):
 
 
 def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("levels", nargs="*", metavar="LEVEL"); a.add_argument("--force", action="store_true"); a.add_argument("--src", action="append", default=[]); a.add_argument("--out"); a.add_argument("--jobs", type=int, default=3); a = a.parse_args()
+    global VERSION; a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("levels", nargs="*", metavar="LEVEL"); a.add_argument("--force", action="store_true"); a.add_argument("--src", action="append", default=[]); a.add_argument("--out"); a.add_argument("--jobs", type=int, default=3); a = a.parse_args()
     levels = list(dict.fromkeys(a.levels)) or list(FILES); roots = [Path(p) for p in a.src] + [ROOT]; A = Path(a.out) if a.out else ROOT; D = A / "pipeline/bake/atlas"; bad = 0
     if set(levels) - set(FILES): a = ", ".join(sorted(set(levels) - set(FILES))); sys.exit(f"unknown level {a}, there are {' '.join(FILES)}")
     D.mkdir(parents=True, exist_ok=True); mats = load_json(ROOT / "data/materials.json"); mine = [locked(D / f".{l}.lock", f"{l}: another run is working on it, waiting") for l in sorted(levels)]      # every level once at a time, always in this order
@@ -744,12 +788,13 @@ def main():
         jobs, late = [], []
         for l in levels:
             src = {f: p for f, _ in FILES[l] for p in [next((p for r in roots for p in (r / GEO / f"{f}.glb", r / f"{f}.glb") if p.exists()), None)] if p}; gone = [f for f, _ in FILES[l] if f not in src and not f.startswith("fitout")]
+            VERSION = v = version(D / f"{l}.atlas.json", a.out)
             try: fresh = not a.force and not gone and current(l, src, A, D, mats)
             except Exception: fresh = False                                      # half a file: compute() says what is wrong with it
             if gone: print(f"{l}: FAILED, no {', '.join(f'{GEO}{f}.glb' for f in gone)}", flush=True); bad += 1
             elif fresh: print(f"{l}: up to date", flush=True)
-            else: jobs.append((l, src))
-        for (l, src), r in results(jobs, a.jobs):
+            else: jobs.append((l, src, v))
+        for (l, src, _), r in results(jobs, a.jobs):
             name = None
             if "error" not in r:
                 both = locked(D)                                                 # some models belong to several levels: only one writes

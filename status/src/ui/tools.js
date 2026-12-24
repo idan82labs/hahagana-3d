@@ -5,6 +5,7 @@ import { heading, range, segmented } from './controls.js';
 import { t, num, nameOf, officeName, clock, ltr, dirName } from './i18n.js';
 import { buildCode, buildLink, read, show } from './share.js';
 import { RAYS, rayStats, gathered, cardOf } from './rays.js';
+import { benchGroup } from './benchmark.js';
 
 export function sectionPanel(app, S) {
   const { store, data } = app, L = data.levels.filter(l => l.id !== 'L11'), whole = L.length, idx = v => { const i = L.findIndex(l => l.id === v); return i < 0 ? whole : i; };
@@ -30,13 +31,13 @@ export function qualityPanel(app, S) {
   };
   S.on(store, 'quality', mark); S.on(store, 'rays', v => { rays.set(v); mark(); measure(); }); S.on(ui, 'traced', () => measure()); mark();
 
-  const cells = LIVE.map(([k, get, write]) => { const dd = h('dd', { dir: 'ltr' }); return { k, get, write, dd, el: h('div', null, h('dt', null, t(`q.${k}`)), dd) }; }), dl = h('dl.cells.two', { hidden: true }), wait = h('p.hint', null, t('q.wait')), card = cardOf(ctx.renderer), scale = h('dd', { dir: 'ltr' }), inner = h('div', { hidden: true }, h('dt', null, t('q.scale')), scale); let shown = '';
+  const cells = LIVE.map(([k, get, write]) => { const dd = h('dd', { dir: 'ltr' }); return { k, get, write, dd, el: h('div', null, h('dt', null, t(`q.${k}`)), dd) }; }), dl = h('dl.cells.two', { hidden: true }), wait = h('p.hint', null, t('q.wait')), card = cardOf(ctx.renderer), scale = h('dd'), inner = h('div', { hidden: true }, h('dt', null, t('q.scale')), scale); let shown = '';
   function measure() {
     const a = window.__STATS || {}, r = ui.get('traced') ? { ...rayStats(ctx), collected: gathered(ctx) } : {}, l = cells.filter(c => { const v = c.get(a, r); if (!Number.isFinite(v)) return false; c.dd.textContent = c.write(v); return true; }), key = l.map(c => c.k).join(); if (key !== shown) { shown = key; dl.replaceChildren(...l.map(c => c.el)); dl.hidden = !l.length; wait.hidden = !!l.length; }
-    inner.hidden = !a.ms; if (a.ms) scale.textContent = `${num((a.scale ?? 1) * 100)}%`; mark();
+    inner.hidden = !a.drawn || !a.canvas; if (!inner.hidden) scale.textContent = t('bench.of', { a: ltr(a.drawn.join(' × ')), b: ltr(a.canvas.join(' × ')) }); mark();
   }
   measure(); const id = setInterval(measure, 500); S.add(() => clearInterval(id));
-  return [list, heading(t('rays')), rays.el, about, heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner), h('p.hint', null, t('q.hint'))];
+  return [list, heading(t('rays')), rays.el, about, heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner), h('p.hint', null, t('q.hint')), ...benchGroup(app, S)];
 }
 
 const fileName = app => `STATUS${app.store.get('office') ? `-${app.store.get('office')}` : app.store.get('level') ? `-${app.store.get('level')}` : ''}-${clock(app.store.get('time')).replace(':', '')}.png`;

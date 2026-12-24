@@ -44,6 +44,8 @@ pub struct Atlas {
     pub faces: Vec<Face>,
     pub charts: Vec<Chart>,
     pub seams: Vec<Seam>,
+    /// the same for shell and partitions that meet in one plane: only where both exist
+    pub joints: Vec<Seam>,
     pub files: Vec<AtlasFile>,
     /// face number + 1 per texel, 0 = unused; row 0 = v 0
     pub face: Vec<u16>,
@@ -93,13 +95,14 @@ impl Atlas {
             .flatten()
             .map(|c| Chart { kind: c["kind"].as_str().unwrap_or("").into(), room: c["room"].as_str().unwrap_or("-").into(), rect: std::array::from_fn(|i| (c["box"][i].as_u64().unwrap_or(0) as usize).min(size)), variant: c["file"].as_u64().and_then(|k| files.get(k as usize)).and_then(|f| f.variant.clone()) })
             .collect();
-        let seams = v["seams"].as_array().into_iter().flatten().map(|s| { let p = |i: usize| vec2(num(&s[i]), num(&s[i + 1])); Seam { charts: [0, 1].map(|i| s[i].as_u64().unwrap_or(0) as u32), a: [p(2), p(4)], b: [p(6), p(8)] } }).collect();
+        let lines = |name: &str| v[name].as_array().into_iter().flatten().map(|s| { let p = |i: usize| vec2(num(&s[i]), num(&s[i + 1])); Seam { charts: [0, 1].map(|i| s[i].as_u64().unwrap_or(0) as u32), a: [p(2), p(4)], b: [p(6), p(8)] } }).collect();
+        let (seams, joints) = (lines("seams"), lines("joints"));
         let (face, cover) = (grey16(&dir.join(format!("{level}.face.png")), size)?, grey16(&dir.join(format!("{level}.cover.png")), size)?);
         let bad = face.iter().any(|&f| f as usize > faces.len()) || faces.iter().any(|f| f.chart as usize >= charts.len());
         if bad || !size.is_power_of_two() {
             return Err(format!("{}: numbers do not fit together", dir.display()));
         }
-        Ok(Atlas { level: level.into(), size, faces, charts, seams, files, face, cover })
+        Ok(Atlas { level: level.into(), size, faces, charts, seams, joints, files, face, cover })
     }
     #[inline(always)]
     pub fn face_at(&self, x: usize, y: usize) -> Option<&Face> {

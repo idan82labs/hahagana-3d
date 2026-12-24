@@ -10,6 +10,8 @@ BAKED LAYOUTS STAY AS THEY ARE, byte for byte: the layout of each office that ca
 computed for. The other layouts are never baked and always renewed. Baked layouts that data or scripts would change by now are listed in the output and in the file (asset.extras.fitout.kept).
 --plan renews them too and writes new lightmap coordinates (pipeline/bake/unwrap.py). The baked light of such a level is void from then on, so do that only together with the next bake.
 With --out the result goes to DIR and nothing in assets/geo changes; baked layouts are still taken from assets/geo.
+IN A FRESH CLONE assets/geo holds compressed copies (tools/pack.mjs). They count as up to date as long as nothing has changed. After a change a level without baked light is built completely; one
+with baked light is left alone with a message, because its baked layouts cannot be taken over from a compressed copy: put the original back, or use --plan and bake again.
 
 Nodes  <office>/<layout>         all solid parts: plaster, skirting, profiles, accents        e.g. L04-05/plan
        <office>/<layout>/glass   panes, one quad each with uv 0..1 and _PANE = width, height, random, 4
@@ -17,12 +19,12 @@ Frame B like the shell, z = 0 on the finished floor; L06 serves the floors 6 to 
 Which walls: every wall and door of the layout, at its drawn place. How they are built: partitions_plan.py (outlines), partitions_parts.py (bodies), partitions_accents.py (wood, felt,
 colour, markings). Checks: partitions_check.py. Pictures: partitions_view.py. Doors are not part of the file: the runtime puts the leaves with their frames into the openings.
 """
-import argparse, hashlib, json, os, subprocess, sys, time
+import argparse, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from partitions_plan import ROOT, Fit, Site  # noqa: E402
 from partitions_accents import dress, fittings, portals  # noqa: E402
-from partitions_keep import Glb, compose, head, mark, proof, triangles  # noqa: E402
+from partitions_keep import Glb, compose, head, mark, packed, proof, triangles  # noqa: E402
 from partitions_parts import Model  # noqa: E402
 from meshkit import Kit  # noqa: E402
 
@@ -60,7 +62,16 @@ def keys(level, lay=None):
 
 def build(level, out, quiet=False, plan=False, force=False):
     """brings one model up to date; [messages] of the whole level, None if nothing had to be done"""
-    t = time.time(); f, here = out / f"fitout_{level}.glb", ROOT / f"assets/geo/fitout_{level}.glb"; data = layouts(level); K, D = keys(level, data), first(level); baked = Glb(here) if here.exists() else None; old = Glb(f) if f.exists() else baked
+    t = time.time(); f, here = out / f"fitout_{level}.glb", ROOT / f"assets/geo/fitout_{level}.glb"; data = layouts(level); K, D = keys(level, data), first(level)
+    if here.exists() and packed(here):                                                       # a fresh clone: the repository holds compressed copies
+        e = head(here)["asset"].get("extras") or {}; H = (e.get("fitout") or {}).get("keys") or {}; new = [n for n in K if H.get(n) != K[n]]
+        if not (plan or force or new) and (not f.exists() or packed(f)):
+            if f.resolve() != here.resolve(): out.mkdir(parents=True, exist_ok=True); shutil.copyfile(here, f)
+            print(f"{level}: up to date (compressed copy from the repository)"); return None
+        if (e.get("lightmap") or {}).get("id") and not plan: raise SystemExit(f"{level}: nothing written. {len(new)} layouts are older than data or scripts ({' '.join(new[:6])}{' ...' if len(new) > 6 else ''}), but assets/geo/fitout_{level}.glb is the compressed copy from the repository: the layouts with baked light cannot be taken over from it.\nEither put the original file back, or renew the whole level with --plan and bake its light again (pipeline/bake).")
+        baked = None
+    else: baked = Glb(here) if here.exists() else None
+    old = Glb(f) if f.exists() and not packed(f) else baked
     note = (old.extras.get("fitout") or {}) if old else {}; H = note.get("keys") or {}; kept = set(note.get("kept") or []) if H else set(); lit = [n for n in baked.lit(D) if n in K] if baked else []
     todo = [n for n in K if force or H.get(n) != K[n] or (plan and n in kept)]
     if not todo and f.exists() and list(H) == list(K) and (plan or not lit or not proof(old, baked, D)[0]): print(f"{level}: up to date{behind(sorted(kept))}"); return None
@@ -112,15 +123,17 @@ def unwrap(levels):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("levels", nargs="*"); a.add_argument("--plan", action="store_true"); a.add_argument("--force", action="store_true"); a.add_argument("--quiet", action="store_true"); a.add_argument("--out"); a.add_argument("--no-unwrap", action="store_true"); a = a.parse_args()
-    out = Path(a.out) if a.out else ROOT / "assets/geo"; levels = a.levels or [f"L0{i}" for i in range(1, 7) if (ROOT / f"data/layouts/L0{i}.json").exists()]; found, dark = {}, []
+    out = Path(a.out) if a.out else ROOT / "assets/geo"; levels = a.levels or [f"L0{i}" for i in range(1, 7) if (ROOT / f"data/layouts/L0{i}.json").exists()]; found, dark, failed = {}, [], []
     for lv in levels:
         if not layouts(lv): print(f"{lv}: no layouts"); continue
-        p = build(lv, out, a.quiet, a.plan, a.force)
+        try: p = build(lv, out, a.quiet, a.plan, a.force)
+        except SystemExit as e: print(e); failed.append(lv); continue
         if p is not None: found[lv] = p
-        if not (head(out / f"fitout_{lv}.glb")["asset"]["extras"].get("lightmap") or {}).get("id"): dark.append(lv)      # no lightmap coordinates yet
-    if a.out: return
+        if not packed(out / f"fitout_{lv}.glb") and not (head(out / f"fitout_{lv}.glb")["asset"]["extras"].get("lightmap") or {}).get("id"): dark.append(lv)      # no lightmap coordinates yet
+    if a.out: return int(bool(failed))
     if found: gaps(found)
     if not a.no_unwrap: unwrap(dark)
+    return int(bool(failed))
 
 
-if __name__ == "__main__": main()
+if __name__ == "__main__": sys.exit(main())

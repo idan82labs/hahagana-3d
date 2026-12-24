@@ -10,6 +10,8 @@ import { LAYER } from '../../render/globals.js';
 import { shareGeometry } from './parts.js';
 
 const SWING = 86 * Math.PI / 180, INSIDE = 32768;
+/** toilet cubicles: side wall, front and door in one model */
+export const CUBICLE = /(^|\/)wc_partition(_w\d+)?(_front)?(\.glb)?$/;
 /** connected pieces of a triangle mesh (joined where positions coincide): [{ index, min, max, r: largest distance from the vertical axis }] in asset coordinates */
 export function pieces(geometry, matrix) {
   const P = geometry.attributes.position, n = P.count, I = geometry.index ? geometry.index.array : Uint32Array.from({ length: n }, (_, i) => i), pos = new Float32Array(n * 3), v = new THREE.Vector3(), ids = new Map(), root = new Int32Array(n); let m = 0;
@@ -18,9 +20,10 @@ export function pieces(geometry, matrix) {
   const out = new Map(); for (let i = 0; i < I.length; i += 3) { const r = find(root[I[i]]); let g = out.get(r); if (!g) out.set(r, g = { index: [], min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9], r: 0 }); for (let k = 0; k < 3; k++) { const q = I[i + k]; g.index.push(q); g.r = Math.max(g.r, Math.hypot(pos[q * 3], pos[q * 3 + 2])); for (let c = 0; c < 3; c++) { const x = pos[q * 3 + c]; if (x < g.min[c]) g.min[c] = x; if (x > g.max[c]) g.max[c] = x; } } }
   return [...out.values()];
 }
-/** which piece moves: 'frame' stays, 'a' / 'b' = leaf at -x / +x, 'drop' = blind behind lift doors. door = { w, t, lift, double } */
-export function roleOf(q, material, { w, t, lift, double, spin }) {
+/** which piece moves: 'frame' stays, 'a' / 'b' = leaf at -x / +x, 'drop' = blind behind lift doors. door = { w, t, lift, double, spin, panel: the leaf of a toilet cubicle [x0, x1, y of its inner face] } */
+export function roleOf(q, material, { w, t, lift, double, spin, panel }) {
   const [x0, z0, d0] = q.min, [x1, z1, d1] = q.max, y0 = -d1, y1 = -d0, mid = (x0 + x1) / 2, spans = x0 < -w / 2 + .04 && x1 > w / 2 - .04, tall = z1 - z0 > 1.5; // asset space: up = y, plan y = -z
+  if (panel) return x0 > panel[0] - .002 && x1 < panel[1] + .002 && y0 > panel[2] - .06 && material !== 'rubber_black' ? 'a' : 'frame'; // with its lock, hook and one half of the hinges; the seal is on the stop
   if (spin) return q.r < (tall ? 1.348 : 1.33) && z1 > .012 && z0 < 2.22 && x1 - x0 < 2 && y1 - y0 < 2 ? 'a' : 'frame'; // revolving door: whatever fits inside the drum and does not fill it
   if (lift) return tall && (material === 'elevator_steel' || (material === 'rubber_black' && Math.abs(mid) < .02)) ? (mid < 0 ? 'a' : 'b') : material === 'metal_black' && tall && spans ? 'drop' : 'frame'; // the seal between the panels goes with one of them
   if (x0 > w / 2 || x1 < -w / 2 || (spans && y0 < -t / 2 + .03 && y1 > t / 2 - .03) || (spans && z1 < .03)) return 'frame'; return double ? (mid < 0 ? 'a' : 'b') : 'a';
@@ -67,14 +70,14 @@ export function createDoors(ctx, { parentOf, work }) {
   /** frame and leaves of one door size: { frame: [{ kind, geometry }], leaves: [{ parts, pivot, sign, slide }] } */
   function kit(s, wd, office) {
     const cat = s.cat || {}, box = cat.bbox, hx = box ? Math.max(Math.abs(box[0][0]), Math.abs(box[1][0])) : .52, border = cat.border ?? .14, dx = cat.stretch && wd ? (wd[0] - hx * 2) / 2 : 0, key = `${s.path}|${dx.toFixed(3)}|${office ? 1 : 0}`; if (kits.has(key)) return kits.get(key);
-    const name = s.path.split('/').pop(), size = /_w(\d+)_h(\d+)_t(\d+)/.exec(name), w = cat.opening?.[0] || (size ? size[1] / 1000 : cat.size?.[0] || .95), t = cat.wall || (size ? size[3] / 1000 : .12), lift = /elevator/.test(name), spin = /revolv/.test(name), double = !lift && !spin && (/double/.test(name) || cat.hinge === null), right = cat.hinge === '+x' || (!cat.hinge && /_r\.glb$/.test(name)), D = { w, t, lift, double, spin };
+    const name = s.path.split('/').pop(), size = /_w(\d+)_h(\d+)_t(\d+)/.exec(name), w = cat.opening?.[0] || (size ? size[1] / 1000 : cat.size?.[0] || .95), t = cat.wall || (size ? size[3] / 1000 : .12), lift = /elevator/.test(name), spin = /revolv/.test(name), double = !lift && !spin && (/double/.test(name) || cat.hinge === null), right = cat.hinge === '+x' || (!cat.hinge && /_r\.glb$/.test(name)), all = s.prims.map(p => pieces(p.geometry, p.matrix)), panel = CUBICLE.test(name) ? all.flat().filter(q => q.max[1] - q.min[1] > 1.5 && q.max[0] - q.min[0] > .5).sort((a, b) => b.max[2] - b.min[2] - a.max[2] + a.min[2])[0] : null, D = { w, t, lift, double, spin, panel: panel && [panel.min[0], panel.max[0], -panel.max[2]] };
     const G = { frame: [], a: [], b: [] }, ext = { a: [1e9, -1e9, -1e9], b: [1e9, -1e9, -1e9] }; // x0, x1, front (plan y)
-    for (const p of s.prims) { const by = { frame: [], a: [], b: [], drop: [] }; for (const q of pieces(p.geometry, p.matrix)) { const r = roleOf(q, p.material, D); by[r].push(...q.index); if (ext[r] && q.max[1] - q.min[1] > 1.2) { ext[r][0] = Math.min(ext[r][0], q.min[0]); ext[r][1] = Math.max(ext[r][1], q.max[0]); ext[r][2] = Math.max(ext[r][2], -q.min[2]); } }
+    for (const [i, p] of s.prims.entries()) { const by = { frame: [], a: [], b: [], drop: [] }; for (const q of all[i]) { const r = roleOf(q, p.material, D); by[r].push(...q.index); if (ext[r] && q.max[1] - q.min[1] > 1.2) { ext[r][0] = Math.min(ext[r][0], q.min[0]); ext[r][1] = Math.max(ext[r][1], q.max[0]); ext[r][2] = Math.max(ext[r][2], -q.min[2]); } }
       for (const r of ['frame', 'a', 'b']) if (by[r].length) { const g = new THREE.BufferGeometry(); Object.assign(g.attributes, p.geometry.attributes); g.setIndex(by[r]); G[r].push({ geometry: g, matrix: p.matrix, name: p.material }); } }
     const lim = Math.max(.01, hx - border), stretch = x => (dx ? (Math.abs(x) >= lim ? x + Math.sign(x) * dx : x * (lim + dx) / lim) : x);
     const make = prims => { const kinds = new Map(); for (const p of prims) { const k = materials.isGlass(p.name) ? 'glass' : 'solid'; (kinds.get(k) || kinds.set(k, []).get(k)).push({ geometry: p.geometry, matrix: p.matrix, material: materials.matIndex(p.name), office: (office ? 1 : 0) | INSIDE }); materials.useMaterial(materials.matIndex(p.name), true); }
       return [...kinds].map(([kind, parts]) => { let geometry = compact(mergeParts(parts, { color: true })); if (kind === 'solid' && materials.refine) geometry = materials.refine(geometry) || geometry; const P = geometry.attributes.position.array; for (let i = 0; i < P.length; i += 3) P[i] = stretch(P[i]); geometry.computeBoundingBox(); geometry.computeBoundingSphere(); return { kind, geometry }; }); };
-    const leaf = r => { const [x0, x1, y] = ext[r], at = r === 'b' || right ? stretch(x1) : stretch(x0); return { parts: make(G[r]), pivot: lift || spin ? [0, 0] : [at, y + .004], sign: r === 'b' || right ? -1 : 1, slide: lift ? (r === 'b' ? 1 : -1) * (w / 2 + dx - .02) : 0 }; };
+    const leaf = r => { if (D.panel) return { parts: make(G[r]), pivot: [stretch(D.panel[0]) - .0015, D.panel[2] - .0075], sign: -1, slide: 0 }; /* into the cubicle, around the pins of its hinges */ const [x0, x1, y] = ext[r], at = r === 'b' || right ? stretch(x1) : stretch(x0); return { parts: make(G[r]), pivot: lift || spin ? [0, 0] : [at, y + .004], sign: r === 'b' || right ? -1 : 1, slide: lift ? (r === 'b' ? 1 : -1) * (w / 2 + dx - .02) : 0 }; };
     const k = { frame: make(G.frame), leaves: ['a', 'b'].filter(r => G[r].length && ext[r][1] > -1e8).map(leaf), lift, spin }; kits.set(key, k); return k;
   }
   function meshes(parts, level, office, into) {

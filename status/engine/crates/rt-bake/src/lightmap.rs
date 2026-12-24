@@ -101,7 +101,7 @@ pub fn calm(m: &mut Halves, id: &[u32], groups: &[std::ops::Range<usize>]) {
         // mean of both halves over 5 x 5 texels without the one in the middle
         let own: Vec<(f32, f32)> = (0..n * n).map(|i| if id[i] == 0 { (0.0, 0.0) } else { (0.5 * (a[i] + b[i]), 1.0) }).collect();
         let around = window(&own, id, n, 2);
-        let keep = |own: f32, other: f32, i: usize| { let (s, k) = (around[i].0 - 0.5 * (a[i] + b[i]), around[i].1 - 1.0); let top = (LIMIT * s / k.max(1.0)).max(2.0 * other); if k >= 3.0 && own > top { top / own } else { 1.0 } };
+        let keep = |own: f32, other: f32, i: usize| { let (s, k) = (around[i].0 - 0.5 * (a[i] + b[i]), around[i].1 - 1.0); let top = (LIMIT * s / k.max(1.0)).max(2.0 * other).max(0.0); if k >= 3.0 && own > top { top / own } else { 1.0 } }; // single values may be a little below 0
         let f: Vec<(f32, f32)> = par::map(n * n, |i| if id[i] == 0 { (1.0, 1.0) } else { (keep(a[i], b[i], i), keep(b[i], a[i], i)) });
         for c in g.clone() {
             m.a[c].iter_mut().zip(&f).for_each(|(v, f)| *v *= f.0);
@@ -460,6 +460,16 @@ mod tests {
             assert!((o[0][48 * n + x] / truth(48 * n + x) - 1.0).abs() < 0.12 && (o[0][53 * n + x] / 0.2 - 1.0).abs() < 0.12, "edge at {x}: {} {}", o[0][48 * n + x], o[0][53 * n + x]);
             assert!((o[0][20 * n + 50] / 6.0 - 1.0).abs() < 0.1);
         }
+    }
+    /// texels without light among neighbours a little below zero, as the estimate of the lamps gives them: nothing may become infinite, a bright dot goes away
+    #[test]
+    fn single_dots_are_cut_and_zeros_stay() {
+        let n = 16;
+        let mut a = vec![-1e-4f32; n * n];
+        (a[5 * n + 5], a[9 * n + 9], a[12 * n + 3]) = (0.0, 50.0, -3e-5);
+        let mut m = Halves { size: n, a: vec![a.clone(), a], b: vec![vec![-1e-4; n * n], vec![0.0; n * n]] };
+        calm(&mut m, &vec![1; n * n], &[0..2, 1..2]);
+        assert!(m.a.iter().chain(&m.b).flatten().all(|v| v.is_finite() && v.abs() < 1e-3), "{:?}", m.a[0].iter().fold(0f32, |a, b| a.max(b.abs())));
     }
     /// a wall with a soft gradient and a narrow shadow: several resolutions leave less noise and keep the shadow
     #[test]

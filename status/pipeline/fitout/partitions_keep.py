@@ -22,8 +22,16 @@ def head(path):
     b = Path(path).read_bytes(); return json.loads(b[20:20 + struct.unpack_from("<I", b, 12)[0]])
 
 
+class Packed(ValueError):
+    """the compressed copy that tools/pack.mjs makes for the repository and the release: right for the app, but its numbers cannot be taken over byte for byte"""
+
+
+def packed(path): return "KHR_meshopt_compression" in (head(path).get("extensionsUsed") or [])
+
+
 class Glb:
     def __init__(s, path):
+        if packed(path): raise Packed(f"{path} is a compressed copy")
         b = Path(path).read_bytes(); n = struct.unpack_from("<I", b, 12)[0]; s.j, s.bin = json.loads(b[20:20 + n]), b[28 + n:]; s.extras = s.j["asset"].get("extras") or {}; s.light = (s.extras.get("lightmap") or {}).get("id"); s.layouts = {}
         for i in s.j["scenes"][s.j.get("scene", 0)]["nodes"]:
             q = s.j["nodes"][i]; m = s.j["meshes"][q["mesh"]]
@@ -33,7 +41,7 @@ class Glb:
 
     def accessor(s, i):
         a = s.j["accessors"][i]; v = s.j["bufferViews"][a["bufferView"]]; w = SIZE[a["componentType"]] * WIDTH[a["type"]]; o = v.get("byteOffset", 0) + a.get("byteOffset", 0)
-        if v.get("byteStride", w) != w or "sparse" in a: raise ValueError("accessor is not packed")
+        if v.get("byteStride", w) != w or "sparse" in a: raise ValueError("accessor with gaps")
         return {k: q for k, q in a.items() if k not in ("bufferView", "byteOffset")}, v.get("target"), s.bin[o:o + w * a["count"]]
 
     def lit(s, default):

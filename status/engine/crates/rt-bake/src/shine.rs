@@ -33,6 +33,35 @@ struct Lamp {
     colour: Vec3,
     /// squared distance from which it counts as a point
     far2: f32,
+    /// for the others, without `flow`: intensity in all directions (luminance x area x cosine), octahedral map of `ROUND` x `ROUND` nodes; empty if there are few triangles
+    round: Vec<f32>,
+    /// running sum of luminance x area over its triangles
+    parts: Vec<f32>,
+}
+const ROUND: usize = 33;
+/// Unit vector to the square 0 … 1
+#[inline]
+fn octahedral(d: Vec3) -> Vec2 {
+    let q = d / (d.x.abs() + d.y.abs() + d.z.abs()).max(1e-20);
+    let p = if q.y >= 0.0 { vec2(q.x, q.z) } else { vec2((1.0 - q.z.abs()) * 1f32.copysign(q.x), (1.0 - q.x.abs()) * 1f32.copysign(q.z)) };
+    p * 0.5 + 0.5
+}
+fn direction(p: Vec2) -> Vec3 {
+    let p = p * 2.0 - 1.0;
+    let y = 1.0 - p.x.abs() - p.y.abs();
+    let t = (-y).max(0.0);
+    vec3(p.x - t * 1f32.copysign(p.x), y, p.y - t * 1f32.copysign(p.y)).normalize()
+}
+impl Lamp {
+    /// intensity towards `d`
+    #[inline]
+    fn towards(&self, d: Vec3) -> f32 {
+        let p = octahedral(d) * (ROUND - 1) as f32;
+        let (x, y) = ((p.x as usize).min(ROUND - 2), (p.y as usize).min(ROUND - 2));
+        let (fx, fy) = (p.x - x as f32, p.y - y as f32);
+        let at = |x: usize, y: usize| self.round[y * ROUND + x];
+        lerp(lerp(at(x, y), at(x + 1, y), fx), lerp(at(x, y + 1), at(x + 1, y + 1), fx), fy)
+    }
 }
 #[derive(Default)]
 pub struct Lamps {
@@ -46,6 +75,34 @@ pub struct Near {
     seen: Vec<(u32, Vec3, f32)>,
     /// the others: may still shine through a gap
     rest: Vec<u32>,
+}
+impl Near {
+    /// for the next start of the program
+    pub fn write(&self, out: &mut Vec<u8>) {
+        out.extend((self.seen.len() as u32).to_le_bytes());
+        out.extend((self.rest.len() as u32).to_le_bytes());
+        for (i, share, doubt) in &self.seen {
+            out.extend(i.to_le_bytes());
+            [share.x, share.y, share.z, *doubt].iter().for_each(|v| out.extend(v.to_le_bytes()));
+        }
+        self.rest.iter().for_each(|i| out.extend(i.to_le_bytes()));
+    }
+    /// Takes one entry from the front of `b`; `lamps` = how many there are
+    pub fn read(b: &mut &[u8], lamps: usize) -> Option<Near> {
+        let mut next = || -> Option<u32> { let (a, rest) = b.split_at_checked(4)?; *b = rest; Some(u32::from_le_bytes(a.try_into().ok()?)) };
+        let (seen, rest) = (next()? as usize, next()? as usize);
+        if seen > lamps || rest > lamps {
+            return None;
+        }
+        let mut n = Near::default();
+        for _ in 0..seen {
+            let i = next()?;
+            let v = [next()?, next()?, next()?, next()?].map(f32::from_bits);
+            n.seen.push((i, vec3(v[0], v[1], v[2]), v[3]));
+        }
+        n.rest = (0..rest).map(|_| next()).collect::<Option<_>>()?;
+        (n.seen.iter().all(|s| (s.0 as usize) < lamps) && n.rest.iter().all(|&i| (i as usize) < lamps)).then_some(n)
+    }
 }
 /// Memory that is used again and again
 #[derive(Default)]
@@ -162,7 +219,7 @@ impl Lamps {
                     (c.lo, c.hi, c.power) = (c.lo.min(lo), c.hi.max(hi), c.power + power);
                     tris.push(t);
                 }
-                None => found.push((Lamp { tris: 0..0, lo, hi, power, group: g, beam: l.beam, flow: Vec3::ZERO, colour: Vec3::ONE, far2: 0.0 }, vec![t])),
+                None => found.push((Lamp { tris: 0..0, lo, hi, power, group: g, beam: l.beam, flow: Vec3::ZERO, colour: Vec3::ONE, far2: 0.0, round: vec![], parts: vec![] }, vec![t])),
             }
         }
         let mut out = Lamps::default();
@@ -176,6 +233,14 @@ impl Lamps {
             }
             let sum = tris.iter().map(|t| t.l * t.area).sum::<Vec3>();
             c.colour = sum / luminance(sum).max(1e-12);
+            if c.flow == Vec3::ZERO && tris.len() > 4 {
+                c.round = (0..ROUND * ROUND).map(|i| {
+                    let d = direction(vec2((i % ROUND) as f32, (i / ROUND) as f32) / (ROUND - 1) as f32);
+                    tris.iter().map(|t| luminance(t.l) * t.area * if t.both { t.n.dot(d).abs() } else { t.n.dot(d).max(0.0) }).sum()
+                }).collect();
+            }
+            let mut sum = 0.0;
+            c.parts = tris.iter().map(|t| { sum += luminance(t.l) * t.area; sum }).collect();
             out.tris.extend(tris);
             out.lamps.push(c);
         }
@@ -190,14 +255,22 @@ impl Lamps {
     /// Unhindered light of a lamp at (x, n)
     #[inline]
     fn full(&self, c: &Lamp, x: Vec3, n: Vec3) -> Vec3 {
-        if c.flow != Vec3::ZERO {
-            let d = (c.lo + c.hi) * 0.5 - x;
-            let d2 = d.length_squared();
-            if d2 > c.far2 {
-                let (a, b) = (d.dot(n), -d.dot(c.flow));
-                // close to the horizon the exact formula cuts the lamp
-                if a * a > 0.02 * d2 || a < 0.0 {
-                    return if a > 0.0 && b > 0.0 { c.colour * (a * b / (d2 * d2) * beam_gain(c.beam, b / (c.power * d2.sqrt()))) } else { Vec3::ZERO };
+        let d = (c.lo + c.hi) * 0.5 - x;
+        let d2 = d.length_squared();
+        if d2 > c.far2 {
+            let a = d.dot(n);
+            // close to the horizon the exact formula cuts the lamp
+            if a * a > 0.02 * d2 || a < 0.0 {
+                if a <= 0.0 {
+                    return Vec3::ZERO;
+                }
+                if c.flow != Vec3::ZERO {
+                    let b = -d.dot(c.flow);
+                    return if b > 0.0 { c.colour * (a * b / (d2 * d2) * beam_gain(c.beam, b / (c.power * d2.sqrt()))) } else { Vec3::ZERO };
+                }
+                if !c.round.is_empty() {
+                    let l = d2.sqrt();
+                    return c.colour * (c.towards(d / -l) * a / (l * d2));
                 }
             }
         }
@@ -217,6 +290,20 @@ impl Lamps {
     /// Share of the lamp's light that arrives: a ray to a point of the part that shines on (x, n)
     #[inline]
     fn look(&self, st: &Stage, c: &Lamp, each: &mut Vec<f32>, x: Vec3, n: Vec3, u: f32, s: &mut Sampler) -> Vec3 {
+        if c.parts.len() > 4 && ((c.lo + c.hi) * 0.5 - x).length_squared() > c.far2 {
+            // from far away every part that is turned this way counts by its size
+            let mut u = u;
+            for _ in 0..8 {
+                let v = u * c.parts[c.parts.len() - 1];
+                let t = &self.tris[c.tris.start + c.parts.partition_point(|e| *e <= v).min(c.parts.len() - 1)];
+                let y = t.point(s.next_2d());
+                let cos = t.n.dot((x - y).normalize_or_zero());
+                if (y - x).dot(n) > 0.0 && s.next_1d() < if t.both { cos.abs() } else { cos } {
+                    return self.through(st, x, n, y);
+                }
+                u = s.next_1d();
+            }
+        }
         self.parts(c, x, n, each);
         let v = u * each[each.len() - 1];
         let t = &self.tris[c.tris.start + each.iter().position(|e| *e > v).unwrap_or(each.len() - 1)];
@@ -368,6 +455,16 @@ mod tests {
         assert!((half - upper).abs() < 1e-5 && upper > 0.1, "{half} {upper}");
     }
     #[test]
+    fn lamps_around_a_patch_come_back() {
+        let list = [Near { seen: vec![(3, vec3(0.1, 0.2, 0.3), 1.0), (0, Vec3::ONE, 0.15)], rest: vec![1, 2] }, Near::default()];
+        let mut b = vec![];
+        list.iter().for_each(|n| n.write(&mut b));
+        let mut r = &b[..];
+        let back = [Near::read(&mut r, 4).unwrap(), Near::read(&mut r, 4).unwrap()];
+        assert!(r.is_empty() && back[0].seen == list[0].seen && back[0].rest == list[0].rest && back[1].seen.is_empty());
+        assert!(Near::read(&mut &b[..], 3).is_none() && Near::read(&mut &b[..20], 4).is_none());
+    }
+    #[test]
     fn closest_point_of_a_triangle() {
         let p = [vec3(0.0, 0.0, 0.0), vec3(1.0, 0.2, 0.0), vec3(0.3, 0.9, 0.4)];
         let mut s = Sampler::sequence(3, 0, 1);
@@ -399,6 +496,31 @@ mod tests {
             let flux = PI * l.lamps[0].power;
             assert!((sum / flux - 1.0).abs() < 0.03, "beam {beam}: {sum} {flux}");
             assert!((e(0.0) / (flux * (beam + 1.0) / (2.0 * PI) / 9.0) - 1.0).abs() < 0.01, "beam {beam}: {}", e(0.0));
+        }
+    }
+    #[test]
+    fn round_lamps_from_far_match_their_triangles() {
+        // a diffuser: tube of 1.2 m x 6 cm with 12 sides, open ends
+        let at = |i: usize, x: f32| vec3(x, 3.0 + (i as f32 * PI / 6.0).cos() * 0.03, (i as f32 * PI / 6.0).sin() * 0.03);
+        let list: Vec<_> = (0..12).flat_map(|i| [[at(i, 0.0), at(i + 1, 0.0), at(i + 1, 1.2)], [at(i, 0.0), at(i + 1, 1.2), at(i, 1.2)]]).map(|p| {
+            let m = (p[1] - p[0]).cross(p[2] - p[0]);
+            let out = m.normalize() * 1f32.copysign(m.dot((p[0] + p[1] + p[2]) / 3.0 - vec3(0.6, 3.0, 0.0)));
+            Light { p: p[0], e1: p[1] - p[0], e2: p[2] - p[0], n: out, area: m.length() * 0.5, radiance: vec3(1.0, 0.8, 0.5), beam: 1.0, two_sided: false, channel: 0, office: 0 }
+        }).collect();
+        let l = Lamps::new(&list, &[Some(0), None, None, None, None, None, None, None], &[Vec3::ONE; 3]);
+        assert!(l.len() == 1 && l.lamps[0].flow == Vec3::ZERO && !l.lamps[0].round.is_empty());
+        for x in [vec3(0.6, 0.0, 6.5), vec3(8.0, 0.0, 2.0), vec3(-3.0, 1.0, -7.0), vec3(12.0, 2.0, 0.5), vec3(9.0, 7.0, 3.0)] {
+            let n = (vec3(0.6, 3.0, 0.0) - x + vec3(0.8, 1.5, -1.0)).normalize();
+            let exact = l.tris.iter().map(|t| t.l * t.form(x, n)).sum::<Vec3>();
+            let e = l.full(&l.lamps[0], x, n);
+            // from the side it is brightest; almost along its axis little light is left and the table may be off by a small part of the brightest
+            let side = 0.06 * 1.2 / x.distance_squared(vec3(0.6, 3.0, 0.0));
+            assert!((e.x - exact.x).abs() < 0.04 * exact.x + 0.02 * side && (e.y / e.x - 0.8).abs() < 1e-3, "{x}: {e} {exact}");
+        }
+        let mut s = Sampler::sequence(5, 0, 1);
+        for _ in 0..200 {
+            let d = (vec3(s.next_1d(), s.next_1d(), s.next_1d()) * 2.0 - 1.0).normalize();
+            assert!(direction(octahedral(d)).distance(d) < 1e-4, "{d}");
         }
     }
     #[test]

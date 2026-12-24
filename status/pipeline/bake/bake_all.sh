@@ -6,6 +6,7 @@
 #   SIZE=2048 SIZE_B=1024   pixels of the maps of variant A and B        SPP=32 SPP_B=64 CACHE_SPP=64 PROBES=128   samples per texel, of the coarse map, per point of the volume
 #   WORK=folder for copies and raw samples, 0.9 GB per storey (default ~/.cache/status-bake)     OUT=assets/bake     VARIANTS="A B"
 #   NEXT=folder with newer models and data, paths as in status/: they are used and then installed together with their maps
+#   ANYWAY=1 the light may differ from what the app shows now (rt-bake test)
 #   FRESH=1 new copy although the last run was interrupted     RT_BAKE=program (default: built here)     FINISH="--step .03" more options for rt-bake finish
 #   HEAVY_LANE=build FINISH_LANE=build   other lanes of tools/heavy, for two of these scripts side by side (different storeys, same WORK)
 set -e
@@ -33,15 +34,18 @@ for level in "$@"; do
   if [ -f "$now/assets/geo/fitout_$level.glb" ]; then list=${VARIANTS:-A B}; else list=B; fi # without a fit-out there is only the shell, with its own furniture
   for v in $list; do
     size=$SIZE spp=$SPP; [ "$list" != B ] && [ $v = B ] && size=$SIZE_B spp=$SPP_B
-    say="$level$v:"; o=(--level "$level" --variant $v --size "$size" --work "$WORK"); start=$SECONDS
+    say="$level$v:"; o=(--level "$level" --variant $v --size "$size" --work "$WORK"); start=$SECONDS; how=(--spp "$spp" --cache-spp "$CACHE_SPP" --probes "$PROBES")
+    # two minutes before a long run: is the light plausible, compared with what the app shows now?
+    r=0; STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" bake "${o[@]}" "${how[@]}" --ask || r=$?
+    if [ $r = 4 ] && [ -z "$ANYWAY" ]; then STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" test --level "$level" --variant $v --against "$PWD/$OUT" --against-atlas "$PWD/pipeline/bake/atlas" || { echo "$say stopped"; exit 1; }; fi
     while :; do
-      r=0; STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" bake "${o[@]}" --spp "$spp" --cache-spp "$CACHE_SPP" --probes "$PROBES" || r=$?
+      r=0; STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" bake "${o[@]}" "${how[@]}" || r=$?
       [ $r = 3 ] || break # 3: time is up, continue
     done
     [ $r = 0 ] || { echo "$say failed"; exit $r; }
     note=$WORK/$level$v.json; raw=$WORK/$level$v.$size
-    if [ "$raw.maps" -nt "$note" ] || [ "$raw.bands" -nt "$raw.maps" ] || [ data/materials.json -nt "$note" ] || [ ! -f "$note" ] || ! grep -q "\"size\": $size" "$note"; then
-      STATUS_DIR=$now HEAVY_LANE=${FINISH_LANE:-$LANE} tools/heavy "$RT_BAKE" finish "${o[@]}" --out "$WORK/files" --materials "$PWD/data/materials.json" $FINISH
+    if [ "$raw.maps" -nt "$note" ] || [ "$raw.bands" -nt "$raw.maps" ] || [ data/materials.json -nt "$note" ] || [ ! -f "$note" ] || ! grep -q "\"baked\": $size" "$note"; then
+      STATUS_DIR=$now HEAVY_LANE=${FINISH_LANE:-$LANE} tools/heavy "$RT_BAKE" finish "${o[@]}" --as "$SIZE" --out "$WORK/files" --materials "$PWD/data/materials.json" $FINISH
       exec 9>"$WORK/lock"; flock 9 # several storeys may be under way at once
       python3 pipeline/bake/install.py "$level" "$now" --rt-bake "$RT_BAKE" --work "$WORK" --out "$OUT"
       exec 9>&-; echo "$say done after $((SECONDS - start)) s, $(date +%T)"

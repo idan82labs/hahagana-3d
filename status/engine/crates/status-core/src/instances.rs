@@ -1,6 +1,7 @@
 //! What is drawn of the instances (src/render/instancer.js): frustum, size on the screen, hidden floors, level of detail with its cross-fade, and the draw lists of the
-//! multi-draw calls. The decisions are those of the JavaScript over there, in the same order and precision (test: src/core/test/instances.mjs). What makes it fast: blocks of
-//! up to 64 neighbours that are looked at together, then four at a time in single precision with a margin, and the exact test only for what is left.
+//! multi-draw calls. The decisions are those of the JavaScript over there, in the same precision (test: src/core/test/instances.mjs). What makes it fast: blocks of up to 64
+//! neighbours that are looked at together, then four at a time in single precision, and one by one in double precision only where four at a time come close to a limit.
+use crate::four::{f4, u4, F4};
 
 const LW: usize = 1024; // ids per row of the list texture
 const BLOCK: usize = 64;
@@ -77,6 +78,27 @@ struct Lists {
     out: [f64; 8],
 }
 
+/// instances to be drawn with the number of their bucket (asset * 8 + number of the bit), twice where two levels of detail overlap
+#[derive(Default)]
+struct Run {
+    n: usize,
+    id: Vec<u32>,
+    key: Vec<u32>,
+}
+impl Run {
+    #[inline(always)]
+    fn push(&mut self, i: usize, asset: u16, mut mask: u32) {
+        while mask != 0 {
+            (self.id[self.n], self.key[self.n]) = (i as u32, asset as u32 * 8 + mask.trailing_zeros());
+            self.n += 1;
+            mask &= mask - 1;
+        }
+    }
+    fn all(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.id[..self.n].iter().copied().zip(self.key[..self.n].iter().copied())
+    }
+}
+
 #[derive(Default)]
 pub struct Instances {
     cap: usize,
@@ -93,56 +115,22 @@ pub struct Instances {
     mask: [Vec<u8>; 2],
     blocks: Vec<Block>,
     /// visible ones: moving, resting
-    seen: [Vec<u32>; 2],
+    seen: [Run; 2],
     lods: Vec<u8>,
     limit: Vec<f32>,
+    /// what `ends` was made from
+    known: Vec<f32>,
+    /// distances (m) up to which the first three levels of detail are drawn, per instance; none = infinity
+    ends: [Vec<f32>; 3],
     size: Vec<f32>,
     bucket: Vec<u32>,
     offset: Vec<u32>,
+    /// casters of the last cascade
+    shades: Run,
     slab: Vec<Vec<u8>>,
     lists: [Lists; 2],
 }
 
-/// bit k is set if instance i + k may be visible
-#[cfg(target_arch = "wasm32")]
-#[inline(always)]
-#[allow(clippy::too_many_arguments)]
-unsafe fn four(c: &[Vec<f32>; 9], i: usize, v: &Fast, y0: f32, planes: usize) -> u32 {
-    use core::arch::wasm32::*;
-    let get = |k: usize| v128_load(c[k].as_ptr().add(i) as *const v128);
-    let s = f32x4_splat;
-    let mad = |a, b, c| f32x4_add(f32x4_mul(a, b), c);
-    let (x, y, z, r) = (get(0), f32x4_add(get(1), s(y0)), get(2), get(3));
-    let mut ok = i32x4_splat(-1);
-    let mut m = f32x4_mul(r, s(1.25));
-    if v.view {
-        let (dx, dy, dz) = (f32x4_sub(x, s(v.eye[0])), f32x4_sub(y, s(v.eye[1])), f32x4_sub(z, s(v.eye[2])));
-        let d = f32x4_sqrt(mad(dx, dx, mad(dy, dy, f32x4_mul(dz, dz))));
-        ok = v128_and(f32x4_le(f32x4_mul(d, s(v.k)), mad(r, s(v.end), s(0.01))), f32x4_ge(mad(dx, s(v.forward[0]), mad(dy, s(v.forward[1]), f32x4_mul(dz, s(v.forward[2])))), f32x4_sub(f32x4_mul(r, s(-1.5)), s(0.01))));
-        m = mad(d, s(v.wide), m);
-    }
-    m = f32x4_neg(f32x4_add(m, s(0.01)));
-    for p in &v.planes[..planes] {
-        ok = v128_and(ok, f32x4_ge(mad(x, s(p[0]), mad(y, s(p[1]), mad(z, s(p[2]), s(p[3])))), m));
-    }
-    i32x4_bitmask(ok) as u32
-}
-#[cfg(not(target_arch = "wasm32"))]
-#[inline(always)]
-unsafe fn four(c: &[Vec<f32>; 9], i: usize, v: &Fast, y0: f32, planes: usize) -> u32 {
-    (0..4).filter(|&k| i + k < c[0].len()).map(|k| {
-        let j = i + k;
-        let (x, y, z, r) = (c[0][j], c[1][j] + y0, c[2][j], c[3][j]);
-        let (mut ok, mut m) = (true, r * 1.25 + 0.01);
-        if v.view {
-            let q = [x - v.eye[0], y - v.eye[1], z - v.eye[2]];
-            let d = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt();
-            ok = d * v.k <= r * v.end + 0.01 && q[0] * v.forward[0] + q[1] * v.forward[1] + q[2] * v.forward[2] >= -1.5 * r - 0.01;
-            m += d * v.wide;
-        }
-        ((ok && v.planes[..planes].iter().all(|p| p[0] * x + p[1] * y + p[2] * z + p[3] >= -m)) as u32) << k
-    }).sum()
-}
 /// the view in single precision, for one floor
 struct Fast {
     view: bool,
@@ -159,7 +147,10 @@ impl Instances {
         let cap = cap.next_multiple_of(LW);
         if cap > self.cap {
             self.cap = cap;
-            self.col = std::array::from_fn(|_| vec![0.0; cap + 4]); // `four` may read beyond the last one
+            self.col = std::array::from_fn(|_| vec![0.0; cap + 4]); // four at a time may read beyond the last one
+            self.ends = std::array::from_fn(|_| vec![0.0; cap + 4]);
+            let run = || Run { n: 0, id: vec![0; cap * 4], key: vec![0; cap * 4] };
+            (self.seen, self.shades) = ([run(), run()], run());
             self.data = vec![0.0; cap * 12];
             (self.asset, self.level, self.flags) = (vec![0; cap], vec![0; cap], vec![0; cap]);
             self.mask = std::array::from_fn(|_| vec![0; cap]);
@@ -193,8 +184,9 @@ impl Instances {
     /// The columns were written anew: `n` instances, the first `moving` of them move
     pub fn settle(&mut self, n: usize, moving: usize) {
         (self.n, self.moving) = (n, moving);
+        self.known.clear();
         self.blocks.clear();
-        let kind = |i: usize| (self.level[i], self.flags[i] & (CAST | INSIDE | MOVES));
+        let kind = |i: usize| (self.level[i], self.flags[i] & (CAST | INSIDE | MOVES | PLANT));
         let mut from = 0;
         while from < n {
             let k = kind(from);
@@ -246,15 +238,17 @@ impl Instances {
     }
     /// `only_moving`: the camera stands still, the others keep their masks. Returns the number of visible ones among those looked at
     pub fn view(&mut self, v: &View, only_moving: bool) -> usize {
+        self.limits();
         let end = if only_moving { self.moving } else { self.n };
         let (mut seen, mut vis) = (std::mem::take(&mut self.seen), 0);
-        seen[0].clear();
         self.mask[0][..end].fill(0);
+        seen[0].n = 0;
         if !only_moving {
-            seen[1].clear();
+            seen[1].n = 0;
         }
         let open = v.open as u32;
         let mut f = fast(v, true);
+        let (reach, wide, near, far, once) = (f4(f.end), f4(f.wide), f4(1.0 - v.band as f32), f4(1.0 + v.band as f32), f4(v.once as f32));
         for bi in 0..self.blocks.len() {
             let b = self.blocks[bi];
             if b.from as usize >= end {
@@ -271,34 +265,107 @@ impl Instances {
             }
             let glass = k > 1.0 && l > 0 && open >> l & 1 == 0;
             let slabs = !glass && v.slabs != 0.0 && (0..11).contains(&l) && open >> l & 1 != 0;
-            let mut i = b.from as usize;
-            while i < b.to as usize {
-                let mut bits = unsafe { four(&self.col, i, &f, y as f32, 4) };
-                bits &= (1u32 << (b.to as usize - i).min(4)) - 1;
-                while bits != 0 {
-                    let q = i + bits.trailing_zeros() as usize;
-                    bits &= bits - 1;
-                    if let Some(m) = self.one(v, q, l, y, k, glass, slabs) {
-                        self.mask[0][q] = m;
-                        vis += 1;
-                        if m != 0 {
-                            seen[(q >= self.moving) as usize].push(q as u32);
-                        }
-                    }
+            let (leaves, moves, low) = (b.flags & PLANT != 0, b.flags & MOVES != 0, (v.eye[1] < y) as u32 as f32);
+            let thin = leaves && v.foliage < 1.0;
+            for i in (b.from as usize..b.to as usize).step_by(4) {
+                let get = |a: &[f32]| unsafe { F4::read(a[i..i + 4].as_ptr()) };
+                let (x, y0, z, r) = (get(&self.col[0]), get(&self.col[1]) + f4(y as f32), get(&self.col[2]), get(&self.col[3]));
+                let (dx, dy, dz) = (x - f4(f.eye[0]), y0 - f4(f.eye[1]), z - f4(f.eye[2]));
+                let flat = dx * dx + dz * dz;
+                let d = (flat + dy * dy).sqrt();
+                let dk = d * f4(f.k);
+                // everything that has to be positive, in metres; what is closer to zero than `eps` is decided in double precision
+                let mut free = (r * reach - dk).min(dx * f4(f.forward[0]) + dy * f4(f.forward[1]) + dz * f4(f.forward[2]) + r * f4(1.5));
+                let m = r * f4(1.25) + d * wide;
+                for p in &f.planes {
+                    free = free.min(x * f4(p[0]) + y0 * f4(p[1]) + z * f4(p[2]) + f4(p[3]) + m);
                 }
-                i += 4;
+                if glass {
+                    // where its sight line meets the facade at the earliest
+                    let (rh, top, bot) = (get(&self.col[6]), y0 + get(&self.col[7]), y0 + get(&self.col[8]));
+                    let e = (get(&self.col[5]) - rh).max(f4(0.0)) / (flat.sqrt() + rh);
+                    free = free.min(if low > 0.0 { top - (top - f4(f.eye[1])) * e - f4(y as f32 + 0.05) } else { f4(y as f32 + 3.0) - bot - (f4(f.eye[1]) - bot) * e });
+                }
+                let eps = f4(0.01) + dk * f4(1e-5);
+                let some = free.ge(f4(0.0) - eps).bits() & ((1 << (b.to as usize - i).min(4)) - 1);
+                if some == 0 {
+                    continue;
+                }
+                let ends = [get(&self.ends[0]), get(&self.ends[1]), get(&self.ends[2])];
+                let mut close = if leaves || moves { f4(f32::INFINITY) } else { (d - once).abs() };
+                let [a, b2, c] = ends.map(|e| { let (lo, hi) = (dk - e * near, dk - e * far); close = close.min(lo.abs()).min(hi.abs()); (lo.ge(f4(0.0)), hi.lt(f4(0.0))) });
+                let mask = a.1 & u4(1) | a.0 & b2.1 & u4(2) | b2.0 & c.1 & u4(4) | c.0 & u4(8);
+                // leaves keep the prepass up to LOD2: without it every layer of the crown would be shaded; moving things need its flag
+                let near_mask = mask & u4(3) | (mask & u4(12)).shl(4);
+                let mask = if moves { mask } else if leaves { near_mask } else { d.lt(once).pick(near_mask, mask.shl(4)) }.lanes();
+                let sure = free.min(close).ge(eps).bits();
+                let mut bits = some;
+                while bits != 0 {
+                    let (j, q) = (bits.trailing_zeros() as usize, i + bits.trailing_zeros() as usize);
+                    bits &= bits - 1;
+                    let m = if sure >> j & 1 != 0 {
+                        if thin && self.thinned(v, q) || slabs && self.hidden(v, q, l, y) {
+                            continue;
+                        }
+                        mask[j]
+                    } else if let Some(m) = self.one(v, q, l, y, k, glass, slabs) {
+                        m
+                    } else {
+                        continue;
+                    };
+                    self.mask[0][q] = m as u8;
+                    vis += 1;
+                    seen[!moves as usize].push(q, self.asset[q], m);
+                }
             }
         }
         self.seen = seen;
-        self.fill(false, Some(v));
+        self.fill(false, true);
         vis
     }
+    /// Columns with the ends of the levels of detail, again if the limits or the instances have changed
+    fn limits(&mut self) {
+        let n = self.lods.len();
+        if self.known.len() == n * 5 && self.known[..n * 4] == self.limit[..n * 4] && self.known[n * 4..].iter().zip(&self.lods).all(|(a, &b)| *a == b as f32) {
+            return;
+        }
+        self.known.clear();
+        self.known.extend_from_slice(&self.limit[..n * 4]);
+        self.known.extend(self.lods.iter().map(|&l| l as f32));
+        for i in 0..self.n {
+            let (a, s) = (self.asset[i] as usize, self.col[4][i]);
+            for j in 0..3 {
+                self.ends[j][i] = if j + 1 < self.lods[a] as usize { self.limit[a * 4 + j] * s } else { f32::INFINITY };
+            }
+        }
+    }
+    /// small plants that poorer tiers leave out
     #[inline(always)]
+    fn thinned(&self, v: &View, i: usize) -> bool {
+        self.flags[i] & PLANT != 0 && self.col[3][i] < 1.2 && self.data[i * 12 + 7] as f64 > v.foliage
+    }
+    /// open floor (exploded view, cutaway): hidden by its own slab from below, by the slab of the next floor from above. The sight lines to the nearest and the most exposed point decide
+    fn hidden(&self, v: &View, i: usize, l: i32, floor: f64) -> bool {
+        let next = if l < 10 && v.level_on[l as usize + 1] != 0.0 { v.level_y[l as usize + 1] } else { 1e9 };
+        let ([ex, ey, ez], up) = (v.eye, v.eye[1] < floor);
+        if !up && ey <= next {
+            return false;
+        }
+        let c = |a: usize| self.col[a][i] as f64;
+        let (x, y0, z) = (c(0) - ex, c(1) + floor, c(2) - ez);
+        let (rh, top, bot) = (c(6), y0 + c(7), y0 + c(8));
+        let dh = (x * x + z * z).sqrt() + 1e-6;
+        let (q, h, s) = ((rh / dh).min(1.0), if up { floor } else { next }, if up { l } else { l + 1 } as usize);
+        let (t, u) = ((1.0 - q) * (h - ey) / (if up { top } else { bot } - ey), if up { 1.0 } else { 1.0 + q } * (h - ey) / (if up { bot } else { top } - ey));
+        [t, u].iter().all(|w| self.on_slab(s, ex + (x - z * q) * w, ez + (z + x * q) * w) && self.on_slab(s, ex + (x + z * q) * w, ez + (z - x * q) * w))
+    }
+    /// The same for one instance in double precision, as JavaScript does it
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    fn one(&self, v: &View, i: usize, l: i32, floor: f64, k: f64, glass: bool, slabs: bool) -> Option<u8> {
+    fn one(&self, v: &View, i: usize, l: i32, floor: f64, k: f64, glass: bool, slabs: bool) -> Option<u32> {
         let c = |a: usize| self.col[a][i] as f64;
         let (flags, r) = (self.flags[i], c(3));
-        if v.foliage < 1.0 && flags & PLANT != 0 && r < 1.2 && self.data[i * 12 + 7] as f64 > v.foliage {
+        if v.foliage < 1.0 && self.thinned(v, i) {
             return None;
         }
         let [ex, ey, ez] = v.eye;
@@ -312,25 +379,14 @@ impl Instances {
         if v.planes.chunks_exact(4).any(|p| p[0] * c(0) + p[1] * y0 + p[2] * c(2) + p[3] < -m) {
             return None;
         }
-        let (rh, top, bot) = (c(6), y0 + c(7), y0 + c(8));
         if glass {
-            // where its sight line meets the facade at the earliest
+            let (rh, top, bot) = (c(6), y0 + c(7), y0 + c(8));
             let e = (c(5) - rh).max(0.0) / ((x * x + z * z).sqrt() + rh);
             if if ey < floor { top - (top - ey) * e < floor + 0.05 } else { bot + (ey - bot) * e > floor + 3.0 } {
                 return None;
             }
-        } else if slabs {
-            // hidden by its own slab from below, by the slab of the next floor from above
-            let next = if l < 10 && v.level_on[l as usize + 1] != 0.0 { v.level_y[l as usize + 1] } else { 1e9 };
-            let up = ey < floor;
-            if up || ey > next {
-                let dh = (x * x + z * z).sqrt() + 1e-6;
-                let (q, h, s) = ((rh / dh).min(1.0), if up { floor } else { next }, if up { l } else { l + 1 } as usize);
-                let (t, u) = ((1.0 - q) * (h - ey) / (if up { top } else { bot } - ey), if up { 1.0 } else { 1.0 + q } * (h - ey) / (if up { bot } else { top } - ey));
-                if [t, u].iter().all(|w| self.on_slab(s, ex + (x - z * q) * w, ez + (z + x * q) * w) && self.on_slab(s, ex + (x + z * q) * w, ez + (z - x * q) * w)) {
-                    return None;
-                }
-            }
+        } else if slabs && self.hidden(v, i, l, floor) {
+            return None;
         }
         let a = self.asset[i] as usize;
         let (n, lim, ds) = (self.lods[a] as usize, |j: usize| self.limit[a * 4 + j] as f64, d * k / c(4));
@@ -341,16 +397,16 @@ impl Instances {
             }
         }
         if flags & MOVES == 0 {
-            // leaves keep the prepass up to LOD2: without it every layer of the crown would be shaded; moving things need its flag
             mask = if d > v.once && flags & PLANT == 0 { mask << 4 } else { mask & 3 | (mask & 12) << 4 };
         }
-        Some(mask as u8)
+        Some(mask)
     }
     /// Casters of one cascade
     pub fn cascade(&mut self, v: &View) {
         let f = fast(v, false);
         self.mask[1][..self.n].fill(0);
-        let mut list = vec![];
+        let mut own = std::mem::take(&mut self.shades);
+        own.n = 0;
         for b in &self.blocks {
             let (l, small) = (b.level as i32, v.small[(b.flags & INSIDE != 0) as usize]);
             if b.flags & CAST == 0 || l >= 0 && v.level_on[l as usize] == 0.0 || (b.r as f64) < small {
@@ -361,31 +417,38 @@ impl Instances {
                 continue;
             }
             for i in (b.from as usize..b.to as usize).step_by(4) {
-                let mut bits = unsafe { four(&self.col, i, &f, y as f32, 4) } & ((1u32 << (b.to as usize - i).min(4)) - 1);
+                let get = |a: &[f32]| unsafe { F4::read(a[i..i + 4].as_ptr()) };
+                let (x, y0, z, r) = (get(&self.col[0]), get(&self.col[1]) + f4(y as f32), get(&self.col[2]), get(&self.col[3]));
+                let (m, mut free) = (r * f4(1.25), f4(f32::INFINITY));
+                for p in &f.planes {
+                    free = free.min(x * f4(p[0]) + y0 * f4(p[1]) + z * f4(p[2]) + f4(p[3]) + m);
+                }
+                let mut bits = free.ge(f4(-0.01)).bits() & ((1 << (b.to as usize - i).min(4)) - 1);
+                let sure = free.ge(f4(0.01)).bits();
                 while bits != 0 {
-                    let q = i + bits.trailing_zeros() as usize;
+                    let (j, q) = (bits.trailing_zeros() as usize, i + bits.trailing_zeros() as usize);
                     bits &= bits - 1;
                     let c = |a: usize| self.col[a][q] as f64;
-                    let (r, y0) = (c(3), c(1) + y);
-                    if self.flags[q] & PLANT != 0 && r < 1.2 && self.data[q * 12 + 7] as f64 > v.foliage || r < small || v.planes.chunks_exact(4).any(|p| p[0] * c(0) + p[1] * y0 + p[2] * c(2) + p[3] < -r * 1.25) {
+                    let r = c(3);
+                    if r < small || self.thinned(v, q) || sure >> j & 1 == 0 && v.planes.chunks_exact(4).any(|p| p[0] * c(0) + p[1] * (c(1) + y) + p[2] * c(2) + p[3] < -r * 1.25) {
                         continue;
                     }
                     let big = r / v.texel;
-                    self.mask[1][q] = 1 << (self.lods[self.asset[q] as usize] as u32 - 1).min(if big > 220.0 { 0 } else if big > 60.0 { 1 } else { 2 });
-                    list.push(q as u32);
+                    let m = 1 << (self.lods[self.asset[q] as usize] as u32 - 1).min(if big > 220.0 { 0 } else if big > 60.0 { 1 } else { 2 });
+                    self.mask[1][q] = m as u8;
+                    own.push(q, self.asset[q], m);
                 }
             }
         }
-        let own = std::mem::replace(&mut self.seen, [list, vec![]]);
-        self.fill(true, None);
-        self.seen = own;
+        self.shades = own;
+        self.fill(true, false);
     }
-    /// Ids sorted by asset and level of detail, and one entry per range of the index buffer that has any
-    fn fill(&mut self, shadow: bool, v: Option<&View>) {
-        let (mask, l) = (&self.mask[shadow as usize], &mut self.lists[shadow as usize]);
+    /// Ids sorted by asset and level of detail, and one entry per range of the index buffer that has any. `fade`: distances of the cross-fade for the shader
+    fn fill(&mut self, shadow: bool, fade: bool) {
+        let runs = if shadow { std::slice::from_ref(&self.shades) } else { &self.seen[..] };
+        let l = &mut self.lists[shadow as usize];
         self.bucket.fill(0);
-        let bits = |i: u32| { let (m, a) = (mask[i as usize], self.asset[i as usize] as usize * 8); (0..8).filter(move |b| m >> b & 1 != 0).map(move |b| a + b) };
-        self.seen.iter().flatten().for_each(|&i| bits(i).for_each(|b| self.bucket[b] += 1));
+        runs.iter().for_each(|r| r.key[..r.n].iter().for_each(|&k| self.bucket[k as usize] += 1));
         let mut total = 0;
         for (o, n) in self.offset.iter_mut().zip(&self.bucket) {
             *o = total;
@@ -395,11 +458,10 @@ impl Instances {
         if l.ids.len() < rows * LW {
             l.ids.resize(rows * LW * 3 / 2 / LW * LW + LW, 0);
         }
-        for &i in self.seen.iter().flatten() {
-            for b in bits(i) {
-                l.ids[self.offset[b] as usize] = i;
-                self.offset[b] += 1;
-            }
+        for (i, k) in runs.iter().flat_map(Run::all) {
+            let o = &mut self.offset[k as usize];
+            l.ids[*o as usize] = i;
+            *o += 1;
         }
         let (mut d, mut tris, mut once) = (0, 0.0, 0.0);
         for (k, s) in l.sets.iter().enumerate() {
@@ -417,7 +479,7 @@ impl Instances {
                 if s.far {
                     once += t;
                 }
-                let (near, far) = if v.is_some() { (if e.lod > 0 { self.limit[a * 4 + e.lod as usize - 1] } else { 0.0 }, self.limit[a * 4 + if e.lod + 1 == self.lods[a] as u32 { 3 } else { e.lod as usize }]) } else { (0.0, 0.0) };
+                let (near, far) = if fade { (if e.lod > 0 { self.limit[a * 4 + e.lod as usize - 1] } else { 0.0 }, self.limit[a * 4 + if e.lod + 1 == self.lods[a] as u32 { 3 } else { e.lod as usize }]) } else { (0.0, 0.0) };
                 l.table[d * 8..d * 8 + 8].copy_from_slice(&[(self.offset[b] - n) as f32, near, far, e.lod as f32, self.size[a * 3], self.size[a * 3 + 1], self.size[a * 3 + 2], 0.0]);
                 d += 1;
             }
@@ -438,7 +500,8 @@ fn changed<T: Copy + Default + PartialEq>(now: &[T], sent: &mut Vec<T>, rows: us
     if fresh {
         sent.resize(now.len(), T::default());
     }
-    let same = |r: usize, s: &[T]| !fresh && now[r * w..(r + 1) * w] == s[r * w..(r + 1) * w];
+    // compared in chunks of four, which the compiler turns into SIMD
+    let same = |r: usize, s: &[T]| !fresh && now[r * w..(r + 1) * w].chunks_exact(16).zip(s[r * w..(r + 1) * w].chunks_exact(16)).all(|(a, b)| a.iter().zip(b).fold(true, |ok, (a, b)| ok & (a == b)));
     let from = (0..rows).find(|&r| !same(r, sent)).unwrap_or(rows);
     let to = (from..rows).rev().find(|&r| !same(r, sent)).map_or(from, |r| r + 1);
     sent[from * w..to * w].copy_from_slice(&now[from * w..to * w]);

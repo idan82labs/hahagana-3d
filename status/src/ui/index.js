@@ -19,8 +19,9 @@ import { useSky } from './sun.js';
 import { sectionPanel, qualityPanel, photoPanel, sharePanel, placePanel, morePanel } from './tools.js';
 import { helpSheet, aboutSheet, pictureSheet } from './sheets.js';
 import { RAYS, rayWatch, raysLine } from './rays.js';
+import { createBenchmark, benchLayer, benchSheet } from './benchmark.js';
 
-const TOOLS = { views: viewsPanel, section: sectionPanel, photo: photoPanel, share: sharePanel, place: placePanel, quality: qualityPanel, more: morePanel }, SHEETS = { help: helpSheet, about: aboutSheet, picture: pictureSheet };
+const TOOLS = { views: viewsPanel, section: sectionPanel, photo: photoPanel, share: sharePanel, place: placePanel, quality: qualityPanel, more: morePanel }, SHEETS = { help: helpSheet, about: aboutSheet, picture: pictureSheet, bench: benchSheet };
 const IDLE = 6000, IDLE_INSIDE = 3500;
 const formOf = (w, h) => (w < 900 && h >= w ? 'port' : h < 560 || w < 960 ? 'land' : 'desk'); // small windows get the compact layout as well
 
@@ -32,10 +33,10 @@ function createClock(app) {
 
 export async function create(ctx) {
   const root = document.getElementById('ui'), { store } = ctx; setLang(store.get('lang'));
-  useSky(ctx.sky); const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, /** rays at work */ traced: false });
+  useSky(ctx.sky); const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, /** rays at work */ traced: false, /** what the running performance test does */ bench: null });
   if (!ctx.deterministic && store.get('rays') === 'auto' && RAYS.includes(mem.get('status.rays'))) store.set({ rays: mem.get('status.rays') }); // per device, like the quality
   ui.merge = ui.merge.bind(ui); const app = { ctx, store, data, ui, fitFov, dir: dirName, touch: () => matchMedia('(pointer: coarse)').matches };
-  app.clock = createClock(app); app.cam = createCamera(app); app.act = createActions(app); const { act } = app, S = scope(); let part = null, dial = null, mode = null, line = null, seen = {};
+  app.clock = createClock(app); app.cam = createCamera(app); app.act = createActions(app); app.bench = createBenchmark(app); const { act } = app, S = scope(); let part = null, dial = null, mode = null, line = null, seen = {};
   const guard = (name, f) => { try { return f(); } catch (e) { ctx.report?.(`ui.${name}`, e); return h('p.empty', null, name); } };
   restore(app); { const o = data.byId.get(store.get('office')); if (o && store.get('level') !== o.level) store.set({ level: o.level }); } if (store.get('level') && !act.inside()) ui.set({ start: true, ...(ui.get('form') !== 'desk' ? { tab: 'floors' } : {}) });
 
@@ -109,7 +110,7 @@ export async function create(ctx) {
   // --- free part of the window: published for navigation, used for framing
   let last = '', raf = 0; const sizes = new ResizeObserver(() => layout()), NONE = { top: 0, right: 0, bottom: 0, left: 0 };
   function insets() {
-    if (!part || ui.get('hidden')) return { ...NONE }; const r = { ...NONE }, a = rtl() ? 'right' : 'left', b = rtl() ? 'left' : 'right', f = ui.get('form');
+    if (!part || ui.get('hidden') || ui.get('bench')) return { ...NONE }; const r = { ...NONE }, a = rtl() ? 'right' : 'left', b = rtl() ? 'left' : 'right', f = ui.get('form');
     if (f === 'desk') { r[a] = Math.min(innerWidth * .62, part.spine.offsetWidth + (part.start.classList.contains('on') ? part.start.offsetWidth : 0)); r[b] = ui.get('end') ? part.end.offsetWidth : 0; r.bottom = part.dock.offsetHeight; } else if (f === 'port') r.bottom = part.tabs.offsetHeight + (ui.get('tab') ? Math.min(part.sheet.offsetHeight, innerHeight * .6) : 0); else r[a] = part.tabs.offsetWidth + (ui.get('tab') ? part.sheet.offsetWidth : 0); return r;
   }
   app.view = () => ({ w: innerWidth, h: innerHeight, inset: insets() });
@@ -123,8 +124,9 @@ export async function create(ctx) {
   }
 
   // --- full sheets (help, about)
+  const reach = () => { stage.inert = !!(ui.get('sheet') || ui.get('hidden') || ui.get('bench')); };
   let untrap = null, M = null, back = null; function sheetSync() {
-    const k = ui.get('sheet'); untrap?.(); untrap = null; M?.end(); M = null; stage.inert = !!k; if (!k) { modal.replaceChildren(); modal.classList.remove('on'); back?.focus?.({ preventScroll: true }); back = null; return; } M = S.child(); if (!modal.contains(document.activeElement)) back = document.activeElement;
+    const k = ui.get('sheet'); untrap?.(); untrap = null; M?.end(); M = null; reach(); if (!k) { modal.replaceChildren(); modal.classList.remove('on'); back?.focus?.({ preventScroll: true }); back = null; return; } M = S.child(); if (!modal.contains(document.activeElement)) back = document.activeElement;
     const q = guard(k, () => SHEETS[k](app, M)), card = h(`div.modal-card.m-${k}`, { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'mt' }, h('header.mh', null, h('div', null, eyebrow(q.eb || ''), h('h2', { id: 'mt', tabindex: '-1' }, q.title || '')), iconBtn('close', t('close'), () => act.sheet(null), { 'data-k': 'mclose' })), h('div.mb', null, ...(q.body || [q])));
     modal.replaceChildren(h('div.shade', { onclick: () => act.sheet(null) }), card); modal.classList.add('on'); untrap = trap(card); card.querySelector('h2').focus({ preventScroll: true });
   }
@@ -141,12 +143,19 @@ export async function create(ctx) {
   // --- quiet when nothing happens
   let idleT = 0; const busy = () => ui.get('sheet') || ui.get('end') || ui.get('hint') || ui.get('photo') === 'running' || (ui.get('form') !== 'desk' && ui.get('tab')) || stage.querySelector('.field:hover') || stage.querySelector(':focus-visible'), sleep = () => { if (busy()) wake(); else { root.dataset.idle = act.inside() ? 'deep' : 'soft'; hideTip(); } }, wake = () => { if (root.dataset.idle) delete root.dataset.idle; clearTimeout(idleT); if (!ctx.deterministic) idleT = setTimeout(sleep, act.inside() ? IDLE_INSIDE : IDLE); };
   for (const k of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']) S.listen(window, k, wake, { passive: true, capture: true }); S.on(store, 'mode', wake); S.add(() => clearTimeout(idleT));
-  S.on(ui, 'hidden', v => { root.classList.toggle('hidden', v); stage.inert = v; hideTip(); layout(); wake(); }); peek.inert = true; S.on(ui, 'hidden', v => { peek.inert = !v; });
+  S.on(ui, 'hidden', v => { root.classList.toggle('hidden', v); reach(); hideTip(); layout(); wake(); }); peek.inert = true; S.on(ui, 'hidden', v => { peek.inert = !v; });
+
+  // --- performance test: its card, everything else out of the way
+  let T = null; S.on(ui, 'bench', v => {
+    const on = !!v; if (on === !!T) return; root.classList.toggle('testing', on); reach(); hideTip(); layout(); if (!on) { T.end(); T = null; root.querySelector('.bl')?.remove(); wake(); return; }
+    T = S.child(); const el = benchLayer(app, T); root.append(el); T.add(trap(el)); el.querySelector('button').focus({ preventScroll: true });
+  });
 
   // --- keyboard: physical keys, so that a Hebrew layout works too. Movement keys belong to navigation.
   const TOOL = { KeyV: 'views', KeyX: 'section', KeyP: 'photo' };
   S.listen(window, 'keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return; const el = e.target, typing = el.closest?.('input:not([type=range]):not([type=radio]),textarea,select,[contenteditable]'), done = () => { e.preventDefault(); e.stopPropagation(); };
+    if (ui.get('bench')) { if (e.key === 'Escape') { app.bench.stop(); done(); } else if (!/^(?:Tab|Enter|NumpadEnter|Space|F\d+)$/.test(e.code)) done(); return; } // nobody walks during the performance test
     if (e.key === 'Escape') { if (act.escape()) done(); return; } if (typing || ui.get('sheet') || e.repeat && !/Bracket/.test(e.code)) return; const d = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
     const m = store.get('mode'), nav = ctx.nav || {}; if (m === 'tour' && nav.tour && !el.closest?.('button')) { if (e.code === 'Space') { app.cam.pauseTour(); done(); return; } if (e.code === 'PageDown' || e.code === 'PageUp') { app.cam.stepTour(e.code === 'PageDown' ? 1 : -1); done(); return; } } // also what a presenter's remote control sends
     if (e.code === 'KeyH') { act.hide(); done(); } else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { act.sheet('help'); done(); } else if (e.code === 'KeyL') { if ((m === 'walk' || m === 'office') && nav.pointerLock) return; act.lang(); done(); } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { app.clock.stop(); store.set({ time: clamp(Math.round((store.get('time') + (e.code === 'BracketRight' ? .25 : -.25)) * 4) / 4, 5.5, 22) }); done(); }
@@ -176,7 +185,7 @@ export async function create(ctx) {
 
   const watch = rayWatch(app); let acc = 0, slow = 0, fresh = true; return {
     act, state: ui, toast: app.toast, link: () => buildLink(app), insets, fit: { encode: () => encodeFit(store.get('layouts'), store.get('palettes'), data), decode: s => decodeFit(s, data) },
-    update(dt) { app.clock.update(dt); acc += dt; if (acc < .045) return; slow += acc; line?.update(acc); acc = 0; const b = app.cam.bearing(); dial?.update(b); mode?.look(b); mode?.tour?.(); if (slow > .4) { slow = 0; watch(); root.classList.toggle('busy', (ctx.assets?.pending || 0) > 0); const i = ctx.nav?.viewIndex; if (i >= 0 && store.get('mode') === 'office' && !ctx.nav.moving && i !== ui.get('viewIndex')) ui.set({ viewIndex: i }); } },
+    update(dt) { app.bench.update(); app.clock.update(dt); acc += dt; if (acc < .045) return; slow += acc; line?.update(acc); acc = 0; const b = app.cam.bearing(); dial?.update(b); mode?.look(b); mode?.tour?.(); if (slow > .4) { slow = 0; watch(); root.classList.toggle('busy', (ctx.assets?.pending || 0) > 0); const i = ctx.nav?.viewIndex; if (i >= 0 && store.get('mode') === 'office' && !ctx.nav.moving && i !== ui.get('viewIndex')) ui.set({ viewIndex: i }); } },
     resize(w = innerWidth, h2 = innerHeight) { const f = formOf(w, h2); if (f !== ui.get('form')) ui.set({ form: f, ...(f === 'desk' ? { tab: null } : { end: null, big: false, tab: store.get('level') && ui.get('start') && !act.inside() ? 'floors' : null }) }); layout(); if (fresh) { fresh = false; settle(app); } }, dispose() { S.end(); root.replaceChildren(); },
   };
 }

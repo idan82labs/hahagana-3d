@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 from common import *
 from skeleton import Skeleton, clumps, cloud, ellipsoid, heads, resample, spline, wander
-from treekit import CE, Cards, Field, Mesh, fan, foliage, frond, occlude_bark, rdp, tube
+from treekit import CE, Cards, Field, Mesh, fan, foliage, frond, occlude_bark, rdp_rank, tube
 
 TREES = {}
 
@@ -27,19 +27,23 @@ def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=N
     """tubes for a whole skeleton with about `budget` triangles: tolerance found by bisection; foot = height up to which the trunk has twice as many sides"""
     ch = [c for c in sk.chains() if len(c) > 1]; rad = sk.R; H = sk.P[:, 2].max(); wd = wind or (lambda i: np.zeros(len(i)))
     def sides_of(q): return int(np.clip(round(3 + (sides[0] - 3) * (q / rad.max()) ** .55), sides[1], sides[0]))
+    pre = []
+    for c in ch:
+        c = np.array(c); q = rad[c].copy()
+        if c[0] != 0 and len(c) > 1: q[0] = min(q[1] * 1.12, q[0] * .55)                         # starts inside the parent: no cut edge at the fork
+        else:
+            for i in range(1, len(c)): q[i] = max(q[i], q[i - 1] - .22 * np.linalg.norm(sk.P[c[i]] - sk.P[c[i - 1]]))      # the trunk flows into its main limb: no ledge where the others leave
+        big = np.nonzero(q > rmin)[0]
+        if len(big) < 2: continue
+        c = c[:big[-1] + 1]; q = q[:big[-1] + 1]; v = rdp_rank(np.column_stack([sk.P[c], q * 1.5]), q * .5 + .012)
+        if rings: v[sk.tag[c] == 7] = np.inf
+        pre.append((c, q, sides_of(q.max()), v))
     def plan(tol):
         o, n = [], 0
-        for c in ch:
-            c = np.array(c); q = rad[c].copy()
-            if c[0] != 0 and len(c) > 1: q[0] = min(q[1] * 1.12, q[0] * .55)                     # starts inside the parent: no cut edge at the fork
-            else:
-                for i in range(1, len(c)): q[i] = max(q[i], q[i - 1] - .22 * np.linalg.norm(sk.P[c[i]] - sk.P[c[i - 1]]))      # the trunk flows into its main limb: no ledge where the others leave
-            big = np.nonzero(q > rmin)[0]
-            if len(big) < 2: continue
-            c = c[:big[-1] + 1]; q = q[:big[-1] + 1]; k = rdp(np.column_stack([sk.P[c], q * 1.5]), np.maximum(tol * (q * .5 + .012), 1e-4)); k = np.union1d(k, np.nonzero(sk.tag[c] == 7)[0]) if rings else k; s = sides_of(q.max()); n += (len(k) - 1 + (int((sk.P[c[k], 2] < foot).sum()) if c[0] == 0 else 0)) * s * 2; o.append((c[k], q[k], s, c, k))
+        for c, q, s, v in pre: k = np.nonzero(v > tol)[0]; n += (len(k) - 1 + (int((sk.P[c[k], 2] < foot).sum()) if c[0] == 0 else 0)) * s * 2; o.append((c[k], q[k], s, c, k))
         return o, n
     a, b = .02, 60.
-    for _ in range(22):
+    for _ in range(20):
         t = math.sqrt(a * b); o, n = plan(t)
         if n > budget: a = t
         else: b = t
@@ -333,7 +337,7 @@ def feather_palm(key, H, zt, r_of, nf, L, cells, mat, el, drop, strips, sides=20
     """date palms, queen palm.  el / drop: tables over the age u (0 = youngest, upright); strips = [(V angle, width)…] planes of leaflets per frond"""
     r = rng_of(key); B, S, M, D = Mesh(), Mesh(), Mesh(), Mesh(); ax = trunk(B, zt, r_of, r, lean, sides, step, (base, flare_h, [(4, .10, 1.), (7, .06, 2.), (12, .035, .5)]), bumps, wind=.25, tint=(.50, .46, .42) if boot else (1, 1, 1), foot=.5); r_foot = lambda z: r_of(z) * (1 + base * np.exp(-z / flare_h)); T = ax(zt); fr = []; cd = Cards(); R1 = float(r_of(np.array(zt))); cc = T + UP * .3; out = sphere_out(cc - UP * 1.2, out_k)
     for i in range(nf):
-        u = (i + .5) / nf; az = i * 2.39996 + r.normal() * .10; e = math.radians(np.interp(u, *el) + r.normal() * 4); dr = math.radians(np.interp(u, *drop) * r.uniform(.85, 1.15)); l = L * r.uniform(.90, 1.06) * np.interp(u, [0, .12, .3, 1], [.62, .85, 1, .94]); p0 = T + UP * (lift * (1 - u) - .12 * u) + np.array([math.cos(az), math.sin(az), 0]) * R1 * (.25 + .6 * u); q = arc(p0, az, e, l, dr, seg, r.normal() * side, pw); fr.append((q, u, i, cells[int(r.integers(len(cells)))], r.normal() * roll))
+        u = (i + .5) / nf; az = i * 2.39996 + r.normal() * .10; e = math.radians(np.interp(u, *el) + r.normal() * 4); dr = math.radians(np.interp(u, *drop) * r.uniform(.85, 1.15)); l = L * r.uniform(.90, 1.06) * np.interp(u, [0, .12, .3, 1], [.62, .85, 1, .94]); p0 = T + UP * (lift * (1 - u) - .12 * u) + np.array([math.cos(az), math.sin(az), 0]) * R1 * (.25 + .6 * u); q = arc(p0, az, e, l, dr, seg, r.normal() * side, pw); q[:, 2] = np.where(q[:, 2] < .53, .18 + .35 * np.exp((q[:, 2] - .53) / .35), q[:, 2]); fr.append((q, u, i, cells[int(r.integers(len(cells)))], r.normal() * roll))       # low fronds come to lie on the ground
         for j in range(1, seg, 2): cd.add("ficus0", q[j], unit(q[j + 1] - q[j]), UP, 1.6)
     fd = Field(cd, .32); ao = lambda P: np.clip(.18 + .82 * fd.light(P) ** .8, 0, 1)
     for q, u, i, c, ro in fr:

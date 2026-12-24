@@ -85,16 +85,13 @@ fn bsdf_eval(b: Bsdf, wi_w: vec3f) -> Eval {
   if (b.cover != 0u) { let t = glass_rt(glass_of(b.cover), nol, true).t; fd *= t; fs *= t; }
   return Eval((fd + fs) * nol, fd * nol, pdf);
 }
-struct Bounce { ok: bool, dir: vec3f, w: vec3f, wd: vec3f, pdf: f32 }
-fn bsdf_sample(b: Bsdf, u: vec2f, uc: f32) -> Bounce {
-  var c = uc; var pick = 4u;
+/// a direction for the way on; zero = none
+fn bsdf_dir(b: Bsdf, u: vec2f, uc: f32) -> vec3f {
+  var c = uc; var pick = 4u; var wi: vec3f;
   for (var i = 0u; i < 4u; i++) { if (b.p[i] > 0.0) { pick = i; if (c < b.p[i]) { break; } c -= b.p[i]; } }
-  var wi: vec3f; let none = Bounce(false, vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0);
-  if (pick < 2u) { wi = mirror(b.wo, sample_ggx(b.wo, select(b.alpha, b.coat_alpha, pick == 0u), u)); if (wi.z <= 0.0) { return none; } }
+  if (pick < 2u) { wi = mirror(b.wo, sample_ggx(b.wo, select(b.alpha, b.coat_alpha, pick == 0u), u)); if (wi.z <= 0.0) { return vec3f(0.0); } }
   else if (pick < 4u) { wi = cosine_hemisphere(u); if (pick == 3u) { wi = -wi; } }
-  else { return none; }
-  let w = normalize(to_world(b.fr, wi)); let e = bsdf_eval(b, w);
-  if (!(e.pdf > 1e-12 && max3(e.f) > 0.0)) { return none; }
-  return Bounce(true, w, e.f / e.pdf, e.fd / e.pdf, e.pdf);
+  else { return vec3f(0.0); }
+  return normalize(to_world(b.fr, wi));
 }
 `;

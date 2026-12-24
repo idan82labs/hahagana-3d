@@ -104,8 +104,11 @@ def mesh(G, table):
 
 
 def rooms(P=[]):
-    """a place in every room of the pavilions, the shafts are closed"""
-    if not P: from roof import Roof; R = Roof(); R.shapes(); P += [tuple(r.poly.representative_point().coords[0]) for b in R.blocks.values() for r in b.rooms if r.walls != "concrete_fair"]
+    """a place in every room of the pavilions (the shafts are closed) and in the middle of every stretch of the walkways through the technical zone"""
+    if not P:
+        from roof import Roof
+        R = Roof(); R.shapes(); P += [tuple(r.poly.representative_point().coords[0]) for b in R.blocks.values() for r in b.rooms if r.walls != "concrete_fair"]
+        P += [tuple(np.add(a, b) / 2) for w in R.d["tech"]["walkway"] for a, b in zip(w[:-1], w[1:])]
     return P
 
 
@@ -114,7 +117,7 @@ def views(z0):
     v = []
     for x, y in ((5, 8), (3, 22), (14, 6), (28, 5), (29, 13), (38, 6.2), (50, 4), (57, 5), (63, 6), (66, 12), (62, 17), (20, 5.2), (9, 16.6), (17, 16.5)):
         for a in range(0, 360, 90): v.append(((x, y, z0 + 1.6), (x + 5 * math.cos(math.radians(a + 7 * x)), y + 5 * math.sin(math.radians(a + 7 * x)), z0 + 1.6 + (1.6 if a % 180 else -1.6)), 88))
-    for x, y in [(28, 20), (40, 19.1), (55, 20), (36, 25)] + rooms(): v += [((x, y, z0 + 1.7), (x + 5 * math.cos(a), y + 5 * math.sin(a), z0 + b), 85) for a, b in ((0, .4), (1.57, 2.6), (3.14, .6), (4.71, 2.6))]
+    for x, y in [(28, 20), (55, 20), (36, 25)] + rooms(): v += [((x, y, z0 + 1.7), (x + 5 * math.cos(a), y + 5 * math.sin(a), z0 + b), 85) for a, b in ((0, .4), (1.57, 2.6), (3.14, .6), (4.71, 2.6))]
     for x, y, h in ((-20, -30, 32), (30, -40, 22), (80, -30, 26), (95, 20, 24), (60, 55, 26), (20, 60, 30), (-25, 25, 22), (38, 8, 70)): v.append(((x, y, z0 + h), (36, 11, z0), 34))
     return v
 

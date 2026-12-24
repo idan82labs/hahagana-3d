@@ -137,7 +137,7 @@ pub fn finish(args: &Args) -> Result<(), String> {
     let low = (a.size >> 2).min(512);
     let kl = (size / low).trailing_zeros();
     let id_low = lightmap::chart_ids(&a, k + kl);
-    let seams = |k: u32| -> Vec<atlas::Seam> { let f = 1.0 / (1 << k) as f32; a.seams.iter().map(|s| atlas::Seam { charts: s.charts, a: s.a.map(|p| p * f), b: s.b.map(|p| p * f) }).collect() };
+    let seams = |k: u32| -> Vec<atlas::Seam> { let f = 1.0 / (1 << k) as f32; a.seams.iter().chain(if variant == "A" { &a.joints[..] } else { &[] }).map(|s| atlas::Seam { charts: s.charts, a: s.a.map(|p| p * f), b: s.b.map(|p| p * f) }).collect() };
     let cover = maps.plane(PROBE)?;
     let known: Vec<bool> = cover.iter().map(|c| *c > 0.0).collect();
     // daylight, then the lamps with the colours they have now

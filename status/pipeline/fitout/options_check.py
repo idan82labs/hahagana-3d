@@ -10,6 +10,8 @@ hard (the run ends with 1)
   swing     something stands in the way of a door leaf (partition doors, doors of the building, facade doors) or directly in front of a door, a partition
             stands in front of a door of the building
   facade    a partition meets the glass between two mullions or in a window; a partition or door is broken (door outside its wall, partition in the air)
+  way       a plant, a coat stand or a lamp narrows a way: from the entrance to every door (1.10 m) and to every desk (0.76 m), or stands free in the room
+            with nothing behind it; a door is reached through less than 0.90 m (exact outlines, options_ways.py)
 soft (listed)
   reach     a door, a desk, a cabinet ... that cannot be reached by a passage of 0.90 m (inside rooms 0.76 m)
   chair     less than 0.75 m behind the back of a chair pulled up to a desk or table
@@ -156,7 +158,50 @@ def wall_checks(o, q, shell):
 CHAIRS = ("chair_task", "chair_meeting")
 
 
-def check(o, q, kind, deep=True, shell=None):
+LOOSE = ("plant_ficus", "plant_monstera", "plant_palm", "plant_snake", "plant_pothos", "plant_olive", "coat_stand", "floor_lamp")
+ALONE = .32                                            # what stands further than this from walls and furniture stands free in the room
+
+
+def loose_of(I):
+    """the loose things on the floor -> their numbers"""
+    return [k for k, (e, b) in enumerate(zip(I, boxes(I))) if e["id"].startswith(LOOSE) and b[6] < .5 and e.get("z", 0) < .3] if I else []
+
+
+def firm_of(o, q):
+    """walls, columns and furniture a loose thing can stand at"""
+    b = boxes(q["items"])
+    return unary_union([o.P.exterior] + [pt.wall_poly(w) for w in q["walls"]] + [Polygon(c) for c in corners(np.array(o.solids + o.fixtures, float).reshape(-1, 8))] +
+                       [Polygon(c) for c, x in zip(corners(b), b) if x[7] > .4 and x[6] < .3 and x[7] - x[6] > .2])
+
+
+def in_ways(o, q, extras):
+    """loose things that hinder (extras: only those, the drawing is not judged) and narrow ways"""
+    import options_ways as Y
+    out = [("way", f"{tag(e)} {t}", w) for e, t, w in bad_loose(o, q, extras)]
+    if not extras:
+        out += [("way", f"door {d} is reached through less than 0.90 m", 1) for d in Y.closed(o, q)]
+    return out
+
+
+def bad_loose(o, q, extras=False):
+    """[(thing, what is wrong, size)]"""
+    import options_ways as Y
+    I = q.get("extras", []) if extras else q["items"]
+    n = loose_of(I)
+    if not n:
+        return []
+    loose = [I[k] for k in n]
+    rest = q if extras else {**q, "items": [e for k, e in enumerate(I) if k not in n]}
+    out = [(loose[k], f"leaves {w:.2f} m of a way", w) for k, w in Y.hinder(o, rest, loose)]
+    firm = firm_of(o, rest)
+    for e, c in zip(loose, corners(boxes(loose))):
+        a = firm.distance(Polygon(c))
+        if a > ALONE:
+            out.append((e, "stands free in the room", round(a, 2)))
+    return out
+
+
+def check(o, q, kind, deep=True, shell=None, ways=False):
     """-> [(what, text, size)]; what in HARD or soft"""
     out = []
     extras = kind == "plan"
@@ -221,6 +266,8 @@ def check(o, q, kind, deep=True, shell=None):
             g = zones[j][1]
             if X.move(X.shape(I[k]["id"], I[k].get("wd"), I[k].get("s", 1.))[1], I[k]).intersection(g).area > 1e-4 and X.depth(X.move(X.shape(I[k]["id"], I[k].get("wd"), I[k].get("s", 1.))[1], I[k]).intersection(g)) > zones[j][2]:
                 out.append(("swing", f"{tag(I[k])} at door {zones[j][0]}", 1))
+    if ways:
+        out += in_ways(o, q, extras)
     if extras:
         return out
     # ---- soft: walking, chairs, room widths, glass
@@ -254,7 +301,7 @@ def check(o, q, kind, deep=True, shell=None):
     return out
 
 
-HARD = ("pair", "wall", "swing", "facade")
+HARD = ("pair", "wall", "swing", "facade", "way")
 
 
 def raster(o, q, I, b, res=RES):
@@ -343,7 +390,7 @@ def main(a):
                 q = (Y.get(o.id) or {}).get(k)
                 if not q or ("--layout" in opt and k not in opt["--layout"]):
                     continue
-                R = check(o, q, k if not (v == "L01" and k == "plan") else "own", shell=sh)
+                R = check(o, q, k if not (v == "L01" and k == "plan") else "own", shell=sh, ways=k != "shell")
                 seen["layouts"] += 1
                 seen["items"] += len(q.get("items", [])) + len(q.get("extras", []))
                 for w, t, s in R:

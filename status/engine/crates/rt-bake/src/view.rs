@@ -50,6 +50,13 @@ impl Baked {
         let px = d.rgba().chunks_exact(size * size * 4).map(|c| c.to_vec()).collect();
         Ok(Baked { size, px, scale: std::array::from_fn(|i| numbers(&e["scale"][v][i], 1.0)), tint: tint(&e["tint"][v]) })
     }
+    pub fn size(&self) -> usize {
+        self.size
+    }
+    /// The same as `read` for one texel
+    pub fn texel(&self, x: usize, y: usize) -> [f32; 16] {
+        std::array::from_fn(|c| { let v = self.px[c / 4][(y * self.size + x) * 4 + c % 4] as f32 / 255.0; if c == 15 { v } else { v * v * self.scale[c / 4][c % 4] } })
+    }
     /// 15 channels and the place between the two colours of the daylight
     pub fn read(&self, uv: Vec2) -> [f32; 16] {
         let n = self.size;

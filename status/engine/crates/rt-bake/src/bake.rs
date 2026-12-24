@@ -803,10 +803,13 @@ pub const HELP: &str = "Baked light, one storey at a time (pipeline/bake/bake_al
   --size 1024 (default: size of the atlas)  --atlas DIR (default pipeline/bake/atlas)  --geo DIR (drafts, as above)  --threads 4  --empty (no furniture)
 rt-bake bake    --work DIR  light maps and irradiance volume, raw samples. Exit code 3 = time is up, the same command continues; does nothing if nothing has changed
                 --spp 64  --cache-spp 128 (coarse map with all bounces)  --probes 256  --budget 840 (seconds)  --loose (ignore changes outside the storey)  --fresh
+                --ask (computes nothing: exit code 4 = has to start from the beginning)
 rt-bake finish  --work DIR --out DIR  noise filter, seams, compact files .lm   --step .02 (larger = smaller files)  --raw, --png (8 bit maps too)  --float (planes for squeeze)  --tidy (delete raw samples)
                 --materials FILE  table with the lamps, if not data/materials.json
 rt-bake pack    --work DIR --out DIR  joins all finished storeys: volume.bin and manifest.json. Runs again in a second after a lamp row of data/materials.json has changed (finish too)
 rt-bake check   --bake DIR  finished maps against light traced from scratch, by channel, room and time of day   --texels 24 (per room)  --spp 1024  --rooms a,b  --list (worst texels)
+rt-bake test    plausible? Coarse map with few samples (two minutes) against the maps the app has: light and contrast of the lamps and of the day, by surface (--all: by room)
+                --against DIR (finished files to compare with)  --against-atlas DIR (their atlas)  --files DIR (test these finished files instead of a coarse map)  --cache-spp 8
 rt-bake view    --bake DIR --cam x,y,z --look x,y,z --fov 60 --time 10.5  picture lit by the finished files only   --lamps on|off  --light (no colours)  --res low  --truth 64 (compare with traced light)
                 --pick x,y (what is there)  --w 960  --o view.png   |   --sheet (every room by day and at night)
 rt-bake around  --work DIR --points in.json --out out.json  light on six sides at single points of a finished bake   --time 10.5,17  --spp 4096
@@ -844,8 +847,12 @@ pub fn bake(args: &Args) -> Result<(), String> {
         println!("{level}{variant}: up to date");
         return Ok(());
     }
+    if args.flag("ask") {
+        println!("{level}{variant}: {}", if same { "to be continued" } else { "to be computed" });
+        std::process::exit(if same { 0 } else { 4 });
+    }
     if !same {
-        [&bands.path, &probes, &dir.join(format!("{level}{variant}.cache"))].iter().for_each(|p| { let _ = std::fs::remove_file(p); });
+        [&bands.path, &probes, &dir.join(format!("{level}{variant}.cache")), &dir.join(format!("{level}{variant}.near"))].iter().for_each(|p| { let _ = std::fs::remove_file(p); });
         std::fs::write(&note, key + &rest).map_err(|e| e.to_string())?;
     }
     let (t, c) = (Instant::now(), process_cpu());
@@ -861,7 +868,17 @@ pub fn bake(args: &Args) -> Result<(), String> {
     let mut outside = Outside::new(&a, &st)?;
     outside.collect(&a, &st);
     eprintln!("  {} cells for everything without a place in the map; {} lamps", outside.points.len(), st.lamps.len());
-    let near = lamps_near(&a, &st);
+    let file = dir.join(format!("{level}{variant}.near"));
+    let near = match std::fs::read(&file).ok().and_then(|b| near_stored(&b, &base, &st)) {
+        Some(n) => n,
+        None => {
+            let n = lamps_near(&a, &st);
+            let mut b = format!("{base:<120}\n").into_bytes();
+            n.iter().for_each(|n| n.write(&mut b));
+            std::fs::write(&file, b).map_err(|e| format!("{}: {e}", file.display()))?;
+            n
+        }
+    };
     lap("lamps in sight", t, c);
     let (t, c) = (Instant::now(), process_cpu());
     let file = dir.join(format!("{level}{variant}.cache"));
@@ -870,6 +887,7 @@ pub fn bake(args: &Args) -> Result<(), String> {
         None => {
             let (m, g) = coarse(&a, &st, &sun, &near, &mut outside, cache_spp);
             outside.light(&st, &sun, Some(&m), 24);
+            numbers_only("coarse map", m.px.iter().chain(outside.e.iter().flatten()))?;
             store(&file, &base, &m, &outside, &g)?;
             (m, g)
         }
@@ -902,6 +920,7 @@ pub fn bake(args: &Args) -> Result<(), String> {
             }
             out
         });
+        numbers_only("map", tiles.iter().flatten().flat_map(|t| t.2.iter().flatten()))?;
         let mut buf = vec![0u16; bands.band_len() / 2];
         let len = BAND * size;
         for (y, x, e, cells) in tiles.into_iter().flatten() {
@@ -926,11 +945,37 @@ pub fn bake(args: &Args) -> Result<(), String> {
     // no furniture around the points of the volume: a point below a table would darken its top
     let empty = if st.furnished { Some(Stage::new(&a, variant, geo, false)?) } else { None };
     let v = volume(&a, empty.as_ref().unwrap_or(&st), &sun, &cache, &outside, probe_spp)?;
+    numbers_only("light volume", v.iter())?;
     std::fs::write(&probes, bytemuck::cast_slice::<f32, u8>(&v)).map_err(|e| e.to_string())?;
     lap("probes", t, c);
     let n = texels as f64 * spp as f64 / 1e6;
     println!("{level}{variant}: {size} px, {texels} texels x {spp} samples, {:.2} million per second of CPU time", n / (process_cpu() - gather_cpu).max(0.01));
     Ok(())
+}
+
+/// The coarse map of a storey with few samples, and the present light of the lamps: for `rt-bake test`
+pub fn coarse_only(a: &mut Atlas, variant: &str, args: &Args) -> Result<(Map, [Vec3; 3]), String> {
+    let st = Stage::new(a, variant, args.text("geo").map(Path::new), !args.flag("empty"))?;
+    hide_buried(a, &st.scene);
+    let sun = direct_sun(a, &st, 2);
+    let mut outside = Outside::new(a, &st)?;
+    outside.collect(a, &st);
+    let m = coarse(a, &st, &sun, &lamps_near(a, &st), &mut outside, args.or("cache-spp", 8)?).0;
+    Ok((m, main_lamps(&mut Project::new(status_dir(), "data/materials.json")?.builder.materials)))
+}
+/// A value that is not a number would spread through the whole storey and look like light in the finished files
+fn numbers_only<'a>(what: &str, mut v: impl Iterator<Item = &'a f32>) -> Result<(), String> {
+    if v.all(|v| v.is_finite()) { Ok(()) } else { Err(format!("{what}: values that are not numbers, stopped")) }
+}
+
+/// The lamps around every patch as the last start has left them. `base`: see `bake`
+fn near_stored(b: &[u8], base: &str, st: &Stage) -> Option<Vec<Near>> {
+    let mut b = b.strip_prefix(format!("{base:<120}\n").as_bytes())?;
+    let mut out = vec![];
+    while !b.is_empty() {
+        out.push(Near::read(&mut b, st.lamps.len())?);
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// The coarse map and the light of the cells outside, kept for the next start

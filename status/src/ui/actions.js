@@ -78,6 +78,7 @@ export function createActions(app) {
     revert(id) { A.setFit(id, base(data.byId.get(id))); },
 
     end(name) { ui.set({ end: ui.get('end') === name ? null : name }); }, tab(name) { ui.set({ tab: ui.get('tab') === name ? null : name, snap: 'half' }); },
+    /** performance test: 'one' = the quality that is set, 'all' = every quality */ bench: kind => app.bench.start(kind),
     /** opens a tool panel on either form factor */
     tool(name) { if (phone()) ui.set({ tab: ui.get('tab') === name ? null : name, snap: 'half' }); else { if (matchMedia('(max-width: 1500px)').matches) ui.set({ big: false }); A.end(name); } }, sheet(name) { ui.set({ sheet: name }); },
     hide(v = !ui.get('hidden')) { ui.set({ hidden: v }); if (v) app.toast(t(app.touch() ? 'hiddenTouch' : 'hiddenHint'), null, 2600); }, lang(l = store.get('lang') === 'he' ? 'en' : 'he') { store.set({ lang: l }); },

@@ -160,7 +160,7 @@ class Fit:
             sh = LineString(q["path"]).buffer(q["w"] / 2, cap_style=2, join_style=2); z = q["z"]; g.prism(E, sh, z - .003, z, "steel_galv", "steel_galv", "steel_galv"); lip = sh.difference(mitre(sh, -.004)); g.prism(E, lip, z, z + .06, "steel_galv", "steel_galv")
             for a, b in zip(q["path"][:-1], q["path"][1:]):
                 L = math.dist(a, b); u = unit(np.subtract(b, a)); n = right(u)
-                for k in range(3): o = (-.08, 0, .07)[k]; g.tube(E, [(*(np.add(a, n * o)), z + .022), (*(np.add(b, n * o)), z + .022)], (.018, .014, .02)[k], ("rubber_black", "steel_galv", "rubber_black")[k], 6, False)
+                for k in range(3): o = (-.08, 0, .07)[k]; g.tube(E, [(*(np.add(a, n * o)), z + .022), (*(np.add(b, n * o)), z + .022)], (.018, .014, .02)[k], ("rubber_black", "steel_galv", "rubber_black")[k], 6)
                 for t in np.arange(.5, L, 1.6): c = np.add(a, u * t); g.box(E, (*c, z0), (.36 if abs(u[1]) > .5 else .08, .08 if abs(u[1]) > .5 else .36, .05), "rubber_black"); g.box(E, (*c, z0 + .05), (.04, .04, z - z0 - .053), "steel_galv")
         q = d["ladder"]; (x, y), n = q["p"], np.array(q["n"], float); u = np.array([n[1], -n[0]]); H = s.d["blocks"]["top"]; b = np.array([x, y]) + n * .22          # access ladder to the pavilion roof
         for e in (-.24, .24): g.tube(E, [(*(b + u * e), z0), (*(b + u * e), H + .9), (*(b + u * e - n * .25), H + 1.02), (*(b + u * e - n * .55), H + .9), (*(b + u * e - n * .55), H + .02)], .02, "steel_galv", 8)
@@ -168,7 +168,7 @@ class Fit:
         for z in (.9, 2.2, 3.3):
             for e in (-.24, .24): g.beam(E, (*(b + u * e), z), (*(b + u * e - n * .21), z), .04, .006, "steel_galv")
         s.tech_used = used
-        if d.get("mast"): q = d["mast"]; g.cyl(E, q["p"], .02, s.d["blocks"]["top"] - .1, s.d["blocks"]["top"] + q["h"], "steel_galv", 8, r1=.006)
+        if d.get("mast"): q = d["mast"]; g.cyl(E, q["p"], .02, s.d["blocks"]["top"] - .1, s.d["blocks"]["top"] + q["h"], "steel_galv", 8, top="steel_galv", r1=.006)
 
     def condenser(s, E, c, rot, z0):
         g = s.g; sg = 1 if rot == 0 else -1; x, y = c; w, d, h = 1.24, .76, 1.66; z = z0 + .1; g.box(E, (x, y, z), (w, d, h), "panel_white", 0, .012); k = .006

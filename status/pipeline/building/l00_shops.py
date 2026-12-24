@@ -66,12 +66,13 @@ class Shop:
         for p in pts:
             if s.area.buffer(-m).covers(Point(p)) and all(q.distance(Point(p)) > .55 for _, q in s.scr): s.C.lamp(id, p, rot, z, ref=s.r.id, more=dict(s=k) if k != 1 else None)
 
-    def tracks(s, ds, step=1.9, id="lamp_track_retail", rot=0.0, m=.35):
+    def tracks(s, ds, step=1.9, id="lamp_track_retail", rot=0.0, m=.35, low=None):
+        """rows of track spots, ds behind the glass, aimed into the shop; low = (area, z): below this area (timber baffles) they hang at z"""
         for d in ds:
             x = math.ceil((s.x0 + .9) / step) * step
             while x < s.x1 - .8:
                 p = s.at(x, d); x += step
-                if s.area.buffer(-m).covers(Point(p)): s.C.lamp(id, p, s.ang - 90 + rot, Z, ref=s.r.id)
+                if s.area.buffer(-m).covers(Point(p)): s.C.lamp(id, p, s.ang - 90 + rot, low[1] if low and low[0].covers(Point(p)) else Z, ref=s.r.id)
 
     def copings(s, over=.0, h=.0):
         """closes the top of the free-standing walls"""
@@ -192,8 +193,8 @@ def coffee(s):
 def cafe_lamps(s, id, px, ds, off=0.0, k=1.0):
     """rows of pendants along the glass, px apart and ds behind it; k = scale"""
     P = []
-    for k, d in enumerate(ds):
-        x = math.floor(s.x0 / px) * px + off * px + (px / 2 if k % 2 else 0)
+    for row, d in enumerate(ds):
+        x = math.floor(s.x0 / px) * px + off * px + (px / 2 if row % 2 else 0)
         while x < s.x1: P.append(s.at(x, d)); x += px
     for f in s.fronts[1:]:                                                                                                    # second glass front at a corner
         x = 1.6
@@ -260,7 +261,7 @@ def sandwich(s):
     P = [s.at(x, d) for x in np.arange(s.x0 + 1.1, s.x1, 2.2) for d in (2.0, 4.6, 7.2, 9.8, 12.4)]
     for p in P:
         if s.area.buffer(-.5).covers(Point(p)): q = isl and sbox(*isl).covers(Point(p)); C.spot(p, Z - (.165 if q else .004), .075, "bld_spot_shop", can=.12 if q else .004)
-    cafe_lamps(s, "lamp_pendant_dome", 2.72, (1.7,), .5); s.service()
+    cafe_lamps(s, "lamp_pendant_dome", 1.36, (1.7,), .5); s.tracks((.75, 3.4), low=(sbox(*isl).buffer(.08), Z - .165) if isl else None); s.service()      # seen from the street this shop glows like the gallery next to it (cover of the brochure)
 
 
 def canopy(s, W, a, b, d, z=3.02, t=.16):
@@ -334,7 +335,7 @@ def bar(s):
     if s.auto: s.nobar = True; s.furnish((("rope", 1.7), ("lounge", 5.0), ("wood", 8.2)), stools=5)
     if f0: over_counter(s, "lamp_pendant_dome", 5, z=Z - .2)
     s.trim = "bld_plank_smoked"; s.copings(.028, .03)
-    P = [s.at(x, d) for x in np.arange(s.x0 + 1.4, s.x1, 2.4) for d in (1.6, 4.4, 7.2, 10.0)]; s.hang("lamp_cafe", P, 0, Z - .20, .7)
+    P = [s.at(x, d) for x in np.arange(s.x0 + 1.4, s.x1, 2.4) for d in (1.6, 4.4, 7.2, 10.0)]; s.hang("lamp_cafe", P, 0, Z - .20, .7); s.tracks((.75,), low=(g.buffer(.08), Z - .205))      # spots behind the glass: the tables at the window are what the street sees
     for x in np.arange(s.x0 + 1.36, s.x1, 2.72):
         for d in (2.9, 5.7, 8.5, 11.3):
             p = s.at(x, d)

@@ -1,11 +1,11 @@
 """Distance trees: portraits of LOD0 from three sides and from above -> atlas_trees_far, crossed cards with at most 16 triangles -> assets/plants/trees_far.glb.
-The light of the crown lives in the normals: a round share in the corners of the cards, the rest in the normal map, so a card shades like the tree it shows."""
+The light of the crown lives in the normals: a round share in the corners of the cards, the rest in the normal map, so a card shades like the tree it shows; meant to be drawn without sun shadow."""
 import math
 import cv2
 import numpy as np
 from common import *
 from atlas import ATL, SETS, lay
-from treekit import CE, Mesh, write_glb
+from treekit import CE, Mesh, read_glb, write_glb
 from twigkit import bleed
 
 BARKS = {"bark_brown": (.205, .150, .105), "bark_grey": (.262, .235, .188), "bark_palm": (.285, .235, .172), "bark_eucalyptus": (.47, .415, .335), "bark_olive": (.212, .169, .130), "bark_pine": (.198, .113, .064), "bark_cypress": (.217, .160, .108), "palm_petiole": (.223, .202, .061), "wood_stake": (.376, .254, .125), "rubber_black": (.01, .01, .01)}
@@ -60,7 +60,7 @@ def make(n, area=33000):
     M = Mesh()
     for name, X, Y, Z, c in C:                                                                              # cards, then the normal map keeps what the corners do not say
         top = Z is UP; lv = [None] if not top else ([cc[2] + .15 * cr[2]] if cr[2] < cr[0] * .5 else [cc[2] - .25 * cr[2], cc[2] + .42 * cr[2]]); y, xl, xr = CE.outline(name, 2 if not top else 1); w = c["win"]; Q = np.stack([np.stack([xl, y], 1), np.stack([xr, y], 1)], 1).reshape(-1, 2); F = [t for j in range(len(y) - 1) for b in [2 * j] for t in ((b, b + 1, b + 3), (b, b + 3, b + 2))]; U = np.stack([(Q[:, 0] - w[0]) / (w[2] - w[0]), (Q[:, 1] - w[1]) / (w[3] - w[1])], 1)
-        for k, z in enumerate(lv): P = X * Q[:, :1] + Y * Q[:, 1:] + (0 if z is None else UP * z); f = 1 if not top else (.80 if k else 1.0); P = P if f == 1 else cc * (1, 1, 0) + (P - cc * (1, 1, 0)) * (f, f, 1); N = corner(P, X, Y, Z, cc, cr, top); M.add(P, N, U, (1, 1, 1, 1), np.column_stack([np.clip(P[:, 2] / H, 0, 1) ** 1.6 * .5, np.full(len(P), .3)]), F, CE[name]["id"])
+        for k, z in enumerate(lv): P = X * Q[:, :1] + Y * Q[:, 1:] + (0 if z is None else UP * z); f = 1 if not top else (.60 if k else .84); P = P if f == 1 else cc * (1, 1, 0) + (P - cc * (1, 1, 0)) * (f, f, 1); N = corner(P, X, Y, Z, cc, cr, top); M.add(P, N, U, (1, 1, 1, 1), np.column_stack([np.clip(P[:, 2] / H, 0, 1) ** 1.6 * .5, np.full(len(P), .3)]), F, CE[name]["id"])
         h_, w_ = c["a"].shape; Nv = corner(X * Q[:, :1] + Y * Q[:, 1:] + (UP * lv[0] if top else 0), X, Y, Z, cc, cr, top); nv = np.stack([Nv @ X, Nv @ Y, Nv @ Z], 1); I, B, _ = zraster(w_, h_, np.column_stack([U[:, 0] * w_, (1 - U[:, 1]) * h_, np.zeros(len(U))]), np.array(F)); g = np.array(F)[np.maximum(I, 0)]; v = nv[g[..., 0]] * (1 - B.sum(-1))[..., None] + nv[g[..., 1]] * B[..., :1] + nv[g[..., 2]] * B[..., 1:]; v = np.where((I >= 0)[..., None], unit(v), (0, 0, 1)); t = c["n"]; s = v[..., 2] / np.maximum(t[..., 2], .15); d = np.stack([s * t[..., 0] - v[..., 0], s * t[..., 1] - v[..., 1]], -1) / .9; d = d * np.minimum(1, 2.4 / np.maximum(np.linalg.norm(d, axis=-1), 1e-6))[..., None]; nm = unit(np.dstack([d, np.ones(d.shape[:2])]))
         z = dict(np.load(FAR / f"{name}.npz")); z["n"] = (nm * 127.5 + 128).clip(0, 255).astype(np.uint8); np.savez(FAR / f"{name}.npz", **z)
     return M
@@ -71,8 +71,18 @@ def keep(n, M):
     a, f = M.done(); np.savez(MESH / f"{n}.npz", a=a, f=f, cells=np.array([CE.ids[i] for i in np.round(a[:, 14]).astype(int)]))
 
 
+def tone(n, M):
+    """colour factor (rgb) for the distance cards of a tree: mean light of its LOD2 over four sides.  The cards get no sun shadow (they stand in the middle of the crown, its own shadow would fall on them), so the share of the crown that shades itself must be in their colour"""
+    from look import direct, flat, shade
+    a, b = direct(read_glb(ROOT / f"assets/plants/{n}.glb", 2)), flat({"tree_far": M}, "far"); P = a[0][:, :3]; h = P[:, 2].max(); d = 2 * np.hypot(P[:, 0], P[:, 1]).max(); r = max(h * .62, d * .62); D = r / math.tan(math.radians(6)); t = np.zeros((2, 4))
+    for az, up in ((20, .08), (110, .40), (200, .08), (290, .40)):
+        q = math.radians(az); cam = np.array([math.cos(q), math.sin(q), up]); cam = cam / np.linalg.norm(cam) * D + (0, 0, h * .5)
+        for i, (S, k) in enumerate(((a, "near"), (b, "far"))): t[i] += shade(S, cam, (0, 0, h * .5), 12, 72, 72, ss=3, kind=k, shadow=256, raw=True, cast=not i).sum((0, 1))
+    k = (t[0, :3] / t[0, 3]) / (t[1, :3] / t[1, 3]); g = float(k @ (.2126, .7152, .0722)); return np.clip(g * (k / g) ** .5, .35, 1.), t[1, 3] / t[0, 3]                 # half of the hue only: the trunk on the same card is not in the shade of leaves
+
+
 def glb(ids):
     """one file with a node per tree: the fourth level of detail, same convention as assets/vehicles/far.glb"""
     L = []
-    for n in ids: z = np.load(MESH / f"{n}.npz"); a = z["a"].copy(); a[:, 14] = [CE[c]["id"] for c in z["cells"]]; M = Mesh(); M.a, M.f, M.n = [a], [z["f"]], len(a); L.append({"tree_far": M})
+    for n in ids: z = np.load(MESH / f"{n}.npz"); a = z["a"].copy(); a[:, 14] = [CE[c]["id"] for c in z["cells"]]; k, q = tone(n, (a, z["f"])); a[:, 8:11] *= k; print(f"{n}: tone {k.round(2).tolist()}, cover {q:.2f} of LOD2", flush=True); M = Mesh(); M.a, M.f, M.n = [a], [z["f"]], len(a); L.append({"tree_far": M})
     return write_glb(ROOT / "assets/plants/trees_far.glb", L, "far", roots=ids)[0]

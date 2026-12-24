@@ -12,7 +12,7 @@ S = json.loads((HERE / "sets.json").read_text())
 # (only where the pattern has no direction and no joints), grain = never rotate it, stochastic = hex tiling (only without joints), parallax = metres between arh.b 0 and 1.
 HINT = {
     "concrete_polished": dict(macro=.24, macroRough=.28, detail=True, stochastic=True), "stone_beige": dict(macro=.15, macroRough=.20, detail=True, stochastic=True, grain=True), "terrazzo": dict(macro=.10, macroRough=.15, stochastic=True),
-    "vinyl_light": dict(macro=.08, macroRough=.15, stochastic=True), "travertine": dict(macro=.05, macroRough=.12), "stone_beige_slabs": dict(macro=.04, macroRough=.15), "marble_white": dict(macro=.04, macroRough=.08), "porcelain_corridor": dict(macro=.04, macroRough=.15),
+    "vinyl_light": dict(macro=.08, macroRough=.15, stochastic=True), "travertine": dict(macro=.05, macroRough=.12, detail=True), "stone_beige_slabs": dict(macro=.04, macroRough=.15), "marble_white": dict(macro=.04, macroRough=.08), "porcelain_corridor": dict(macro=.04, macroRough=.15),
     "tile_wc_wall": dict(macro=.02, macroRough=.05), "tile_wc_floor": dict(macro=.04, macroRough=.10), "wood_oak_floor": dict(macro=.05, macroRough=.08, grain=True), "wood_walnut_floor": dict(macro=.05, macroRough=.08, grain=True),
     **{k: dict(macro=.05, macroRough=.03, grain=True) for k in ("wood_oak", "wood_walnut", "wood_ash", "door_wood", "wood_slats")}, "wood_slats_panel": dict(macro=0, macroRough=0, grain=True, parallax=.018),
     "carpet_loop": dict(macro=.08, macroRough=0), "rug_beige": dict(macro=.05, macroRough=0), "paint_roller": dict(macro=.07, macroRough=.03, detail=True), "ceiling_acoustic": dict(macro=.03, macroRough=0), "ceiling_woodwool": dict(macro=.05, macroRough=0, parallax=.009),
@@ -45,7 +45,7 @@ F = lambda id, c, **k: add(id, "felt", c, .97, spec=.3, sheen=.2, **k)
 F("acoustic_felt", "#5f6b66", slot="accent"); F("felt_petrol", "#46586a"); F("felt_graphite", "#4a4a4c"); F("felt_clay", "#bba38d"); F("felt_olive", "#73775e")
 add("cork", "cork", spec=.35)
 # ---- stone for desks and tables
-add("travertine", "travertine"); add("marble_white", "marble_white", coat=.4, cr=.05)
+add("travertine", "travertine"); add("marble_white", "marble_white", rough=.04)
 # ---- wood: satin lacquer, 20 to 30 gloss units
 add("wood_oak", "wood_oak", "#c8a882", .42, slot="wood"); add("wood_walnut", "wood_walnut", "#765f4c", .38); add("wood_ash", "wood_ash", None, .45); add("wood_smoked", "wood_oak", "#4c4036", .40); add("wood_slats", "wood_slats", "#8b7059"); add("wood_slats_panel", "wood_slats_panel", "#7a6350"); add("wood_slats_panel_oak", "wood_slats_panel", "#a78660"); add("door_wood", "door_wood", "#b38e68", .40, slot="wood")
 # ---- laminate, lacquer, plastic
@@ -55,9 +55,9 @@ L("plastic_black", "#292a2c", .5, tile=.22, nrm=1.3); L("plastic_grey", "#8c8f92
 L("metal_white", "#e6e6e3", .42, tile=.26, nrm=1.4, slot="metal"); L("metal_black", "#2a2b2d", .44, tile=.26, nrm=1.4); L("metal_sand", "#c9bda9", .44, tile=.26, nrm=1.4); L("door_steel", "#8f979c", .42, tile=.32, nrm=1.2)
 # ---- metal
 B = lambda id, c, r=.30, **k: add(id, "metal_brushed", c, r, metal=1, **{"aniso": .7, **k})
-B("steel_brushed", "#c3c3c1"); B("elevator_steel", "#c0b6a8", .28); B("handrail_steel", "#bfc0c0", .24, tile=.4, nrm=.7); B("gold_brushed", "#cfa862", .27, nrm=.8); B("bronze_dark", "#5a4632", .36, nrm=.8)
+B("steel_brushed", "#c3c3c1"); B("elevator_steel", "#c0b6a8", .28); B("handrail_steel", "#bfc0c0", .24, tile=.4, nrm=.7); B("gold_brushed", "#d2ba85", .27, nrm=.8); B("bronze_dark", "#5a4632", .36, nrm=.8)
 G_ = lambda id, c, r, **k: add(id, "smudge", c, r, **k)
-G_("chrome", "#d9dbdd", .05, metal=1); G_("ceramic_white", "#efeeea", .13, coat=.6, rt=.6); G_("whiteboard", "#eff0f0", .12, rt=.8); G_("screen_off", "#0c0d0f", .10, spec=.55)
+G_("chrome", "#d9dbdd", .02, metal=1, rt=.3); G_("ceramic_white", "#efeeea", .03, rt=.3); G_("whiteboard", "#eff0f0", .12, rt=.8); G_("screen_off", "#0c0d0f", .02, spec=.55, rt=.3)
 # ---- textile
 A = lambda id, c, s="fabric_melange", r=.93, sh=.4, **k: add(id, s, c, r, sheen=sh, spec=.35, **k)
 A("fabric_a", "#5b6670", slot="fabric_a"); A("fabric_b", "#b98b5e", "fabric_hopsack", slot="fabric_b")

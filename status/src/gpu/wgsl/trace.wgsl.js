@@ -81,7 +81,7 @@ fn opaque_at(prim: u32, mat: u32, at: vec2f) -> bool {
     return ((h * 0x85EBCA6Bu) >> 31u) == 0u;
   }
   let uv = bitcast<vec4f>(prims[4u * prim + 1u]); let uv2 = bitcast<vec2f>(prims[4u * prim + 2u].xy);
-  return color_tex(table[i + 6u].z, uv.xy * (1.0 - at.x - at.y) + uv.zw * at.x + uv2 * at.y, 0.0).a >= test;
+  return tex(table[i + 6u].z, uv.xy * (1.0 - at.x - at.y) + uv.zw * at.x + uv2 * at.y, 0.0).a >= test;
 }
 ${shadow ? `/// what a pane lets through; n = normal of its triangle in object space
 fn pane_between(prim: u32, mat: u32, n: vec3f, entry: u32, dir: vec3f, at: vec2f) -> vec3f {

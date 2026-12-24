@@ -16,22 +16,26 @@ void main() {
   o = vec4(pack16((s / 16. - (${L0}.)) / ${L1 - L0}.), pack16(log2(max(zn, .02) * 32.) / 21.));
 }`;
 
-/** Is a point in the room (true) or part of the view outside, seen from the floor the camera stands on? uHull: that floor as half planes, its outline 0.6 m wider. uPull: gain that holds the view through the windows
+/** Is a point in the room (true) or part of the view outside, seen from the floor the camera stands on? uHull: that floor as half planes, its outline a little wider; uNotch: two pockets of it that are open air (balconies, inner corner of the wing), three half planes each, w = distance of the eye from the plane: what is seen through one of them is outside. uPull: gain that holds the view through the windows
  *  back while the camera is in a room, else 1. In afterPrepass it is the gain in the last resolved picture, from afterOpaque on that of this frame: rays that reuse the last picture divide by it where !here(point),
  *  passes that add light to something outside multiply by it */
-export const BEYOND = /* glsl */`uniform vec3 uHull[8]; uniform float uPull; bool here(vec3 w) { for (int i = 0; i < 8; i++) if (dot(uHull[i].xy, w.xz) > uHull[i].z) return false; return true; }`;
-G.uHull ??= { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 1e9)) }; G.uPull ??= { value: 1 };
+export const BEYOND = /* glsl */`uniform vec3 uHull[8]; uniform vec4 uNotch[6]; uniform float uPull;
+bool pocket(int k, vec2 p) { float t0 = 0., t1 = 1.; for (int i = k; i < k + 3; i++) { vec4 v = uNotch[i]; float b = dot(v.xy, p) - v.z; if (v.w <= 0. && b <= 0.) return false; if (v.w < 0.) t0 = max(t0, v.w / (v.w - b)); else if (b < 0.) t1 = min(t1, v.w / (v.w - b)); } return t0 < t1; }
+bool here(vec3 w) { for (int i = 0; i < 8; i++) if (dot(uHull[i].xy, w.xz) > uHull[i].z) return false; return !pocket(0, w.xz) && !pocket(3, w.xz); }`;
+G.uHull ??= { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 1e9)) }; G.uNotch ??= { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 1, -1)) }; G.uPull ??= { value: 1 };
+/** 1 where the depth buffer holds the view outside */
+const VIEW = /* glsl */`${BEYOND} float beyond(vec2 uv) { float d = textureLod(uSceneDepth, uv, 0.).r; return isSkyDepth(d) || !here(worldFromDepth(uv, d)) ? 1. : 0.; }`;
 
 export function createExposure(gfx) {
   const { gl, renderer, ctx } = gfx, grid = gfx.target(W, H, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, name: 'probe' });
   const mat = gfx.material('probe', GRID, { uSrc: { value: null } }), px = new Uint8Array(N * 4), hist = new Float32Array(BINS), weight = new Float32Array(N), depth = new Float32Array(N).fill(50), zHist = new Uint16Array(168);
   for (let i = 0; i < N; i++) { const x = ((i % W) + .5) / W - .5, y = (Math.floor(i / W) + .5) / H - .5; weight[i] = .25 + Math.exp(-5 * (x * x + y * y * 1.4)); }
-  const ring = Array.from({ length: 3 }, () => ({ buf: null, sync: null })); let head = 0, ev = null, seen = 0, rush = 0;
+  const ring = Array.from({ length: 3 }, () => ({ buf: null, sync: null })); let head = 0, ev = null, seen = 0, rush = 0, lift = 0;
   const self = {
     /** metering + adaptation, all in stops */ settings: { lowCut: .22, highCut: .06, brighten: 1.5, darken: 4, min: -9.5, max: 7, white: 1.3, edge: 1.15,
       /** exposure of the hour in the open: [daylight in lux, stops, stops that a picture in the shade may be opened further]. From sunset on nothing is left to the picture, so dusk stays dusk and looks the same from every side of the building */
       hour: [[.3, 5.2, 0], [3.4, 5, 0], [64, 4.35, 0], [206, 2.5, 0], [342, 1.95, 0], [1000, .85, 0], [3000, -.2, .2], [9000, -1.3, 1], [35000, -2.9, 3], [95000, -3.3, 3]],
-      /** in a room: weight of the view outside, stops that it may lie above the exposure of the hour, stops that local exposure may hold it back at most, where white walls are put: in daylight, when the window is the brightest thing, and in lamp light, when nothing is brighter than the walls; and the middle of the picture (median): a room full of light wood and brick must not be exposed like a white wall */ outside: .1, over: 1.5, pull: 3, wall: [.4, .54], middle: .2 },
+      /** in a room: weight of the view outside, stops that it may lie above the exposure of the hour, stops that local exposure may hold it back at most, where white walls are put and what the middle of the picture (median) may reach at most, each [by daylight, by lamp light]: a room full of light wood and brick must not be exposed like a white wall */ outside: .1, over: 1.5, pull: 3, wall: [.5, .54], middle: [.26, .2] },
     grid, depth, W, H, mean: 0, /** log2 luminance of the light surfaces of the picture, 80th percentile: in a room the white walls; and of half of the picture */ light: 0, middle: 0, get ev() { return ev; }, get frames() { return seen; },
     /** exposure that the view through a window should have, seen from a room (stops) */ view: 0,
     /** visible depth statistics in metres: nearest (2nd percentile), focus = centre, far = farthest non-sky */
@@ -40,8 +44,9 @@ export function createExposure(gfx) {
     key(L) { return .32 * Math.pow(2, Math.max(-3, Math.min(0, (L + 5.5) * .75))); },
     /** log2 luminance of the brightest things that matter: 95th percentile, held near `white`, and 98.5th, held near `edge` in the open (white profiles in the sun keep their shape) */ high: 0, peak: 0,
     resize() {}, /** the light itself was changed by the user: adapt fast for a moment */ hurry() { rush = 1; },
-    render(src, dt, first) {
-      mat.uniforms.uSrc.value = src.texture; mat.uniformsNeedUpdate = true; gfx.draw(mat, grid); const sync = first || ctx.deterministic || ev === null;
+    /** pulled: gain that the view through the windows already has in this picture; it is metered as it was */
+    render(src, dt, first, pulled = 1) {
+      lift = -Math.log2(pulled) * BINS / (L1 - L0); mat.uniforms.uSrc.value = src.texture; mat.uniformsNeedUpdate = true; gfx.draw(mat, grid); const sync = first || ctx.deterministic || ev === null;
       if (sync) { gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); drop(); digest(); adapt(dt, true); }
       else {
         const s = ring[head]; if (!s.sync) { s.buf ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, px.byteLength, gl.STREAM_READ); /* orphan: keeps Chrome's read-back shadow copy valid */ gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); s.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); head = (head + 1) % 3; }
@@ -57,7 +62,7 @@ export function createExposure(gfx) {
   function digest() {
     hist.fill(0); zHist.fill(0); let sum = 0, nz = 0, zf = 0; seen++; const S = self.settings, room = indoors(), white = ctx.pipeline?.grade?.white, away = 1 + (S.outside - 1) * room, cam = ctx.camera, V = room > 0 && cam ? cam.matrixWorld.elements : null, Q = V && cam.projectionMatrix.elements;
     for (let i = 0; i < N; i++) {
-      const l = (px[i * 4] * 256 + px[i * 4 + 1]) / 65535 * BINS, b = Math.min(BINS - 1, l | 0), e = (px[i * 4 + 2] * 256 + px[i * 4 + 3]) / 65535 * 21, z = Math.pow(2, e) / 32; let w = weight[i]; if (V) { const X = (((i % W) + .5) / W * 2 - 1 + Q[8]) / Q[0], Y = ((Math.floor(i / W) + .5) / H * 2 - 1 + Q[9]) / Q[5]; if (white.beyond(V[12] + z * (X * V[0] + Y * V[4] - V[8]), V[14] + z * (X * V[2] + Y * V[6] - V[10]))) w *= away; } hist[b] += w; sum += w; depth[i] = z; if (z < 4e4) { nz++; zHist[Math.min(167, e * 8 | 0)]++; if (z > zf) zf = z; } // 1/8 stop bins
+      let l = (px[i * 4] * 256 + px[i * 4 + 1]) / 65535 * BINS; const e = (px[i * 4 + 2] * 256 + px[i * 4 + 3]) / 65535 * 21, z = Math.pow(2, e) / 32; let w = weight[i]; if (V) { const X = (((i % W) + .5) / W * 2 - 1 + Q[8]) / Q[0], Y = ((Math.floor(i / W) + .5) / H * 2 - 1 + Q[9]) / Q[5]; if (white.beyond(V[12] + z * (X * V[0] + Y * V[4] - V[8]), V[14] + z * (X * V[2] + Y * V[6] - V[10]))) { w *= away; l += lift; } } hist[Math.min(BINS - 1, l | 0)] += w; sum += w; depth[i] = z; if (z < 4e4) { nz++; zHist[Math.min(167, e * 8 | 0)]++; if (z > zf) zf = z; } // 1/8 stop bins
     }
     const lo = sum * S.lowCut, hi = sum * (1 - S.highCut), top = sum * .95, tip = sum * .985, lit = sum * .8, half = sum * .5; let acc = 0, m = 0, mw = 0;
     for (let b = 0; b < BINS; b++) { const a0 = acc, a1 = acc + hist[b], w = Math.max(0, Math.min(a1, hi) - Math.max(a0, lo)); acc = a1; if (a0 < half && a1 >= half) self.middle = L0 + (b + (half - a0) / Math.max(hist[b], 1e-9)) * (L1 - L0) / BINS; if (a0 < lit && a1 >= lit) self.light = L0 + (b + (lit - a0) / Math.max(hist[b], 1e-9)) * (L1 - L0) / BINS; if (a0 < top && a1 >= top) self.high = L0 + (b + .5) * (L1 - L0) / BINS; if (a0 < tip && a1 >= tip) self.peak = L0 + (b + .5) * (L1 - L0) / BINS; m += w * (L0 + (b + .5) * (L1 - L0) / BINS); mw += w; }
@@ -72,13 +77,13 @@ export function createExposure(gfx) {
   /** exposure of a room in stops: its light surfaces (80th percentile) where white walls belong, by the share of daylight in the light at the camera (white.js), but the middle of the picture not above
    *  `middle`, unless the light at the camera tells that the middle really is white, as in an empty white room. The lower one counts, with a soft change-over */
   function roomEv() {
-    const S = self.settings, L = ctx.pipeline?.grade?.white?.light, lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], d = L ? lum(L.day) : 1, a = L ? lum(L.lamp) : 0, t = Math.min(1, Math.max(0, (d / Math.max(d + a, 1e-9) - .25) / .5)), wall = S.wall[1] + (S.wall[0] - S.wall[1]) * t * t * (3 - 2 * t);
-    const w = Math.log2(wall) - self.light, white = Math.log2(wall / Math.max((d + a) * .27, 1e-6)), m = Math.max(Math.log2(S.middle) - self.middle, white), k = Math.max(0, .5 - Math.abs(w - m)); return Math.min(w, m) - k * k * .5; // .27 = reflectance of a white wall / pi
+    const S = self.settings, L = ctx.pipeline?.grade?.white?.light, lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], d = L ? lum(L.day) : 1, a = L ? lum(L.lamp) : 0, t = Math.min(1, Math.max(0, (d / Math.max(d + a, 1e-9) - .25) / .5)), by = v => v[1] + (v[0] - v[1]) * t * t * (3 - 2 * t), wall = by(S.wall), middle = by(S.middle);
+    const w = Math.log2(wall) - self.light, white = Math.log2(wall / Math.max((d + a) * .27, 1e-6)), m = Math.max(Math.log2(middle) - self.middle, white), k = Math.max(0, .5 - Math.abs(w - m)); return Math.min(w, m) - k * k * .5; // .27 = reflectance of a white wall / pi
   }
   function adapt(dt, snap) {
-    const S = self.settings, n = indoors(), bias = +ctx.store?.get('ev') || 0, key = self.key(self.mean), dark = Math.log2(key / .32), open = Math.log2(key) - self.mean; let e0 = open;
+    const S = self.settings, n = indoors(), bias = +ctx.store?.get('ev') || 0, top = ceiling(), key = self.key(self.mean), dark = Math.log2(key / .32), open = Math.log2(key) - self.mean; let e0 = open;
     if (n > 0) e0 += (dark + roomEv() - open) * n;
-    const over = (h, w) => Math.max(0, e0 + h - Math.log2(w)), hold = Math.max(.6 * over(self.high, S.white * (1 + n)), .7 * over(self.peak, S.edge) * (1 - n)), target = fixed ? +fixed : Math.min(S.max, ceiling(), Math.max(S.min, e0 - hold)) + bias; self.view += bias;
+    const over = (h, w) => Math.max(0, e0 + h - Math.log2(w)), hold = Math.max(.6 * over(self.high, S.white * (1 + n)), .7 * over(self.peak, S.edge) * (1 - n)), target = fixed ? +fixed : Math.min(S.max, top, Math.max(S.min, e0 - hold)) + bias; self.view += bias;
     if (snap || ev === null) ev = target; else ev += (target - ev) * (1 - Math.exp(-dt * (target < ev ? S.darken : S.brighten) * (1 + 5 * rush))); // eyes close faster than they open
     rush = Math.max(0, rush - dt * .8);
     G.uExposure.value = Math.pow(2, ev); self.target = target;
@@ -91,15 +96,19 @@ export function createExposure(gfx) {
  * In the open the frame is toned at three exposures (shadows opened, as metered, highlights held back) and fused in a Laplacian pyramid, each region taking
  * most from the exposure that shows it best, without halos. The pyramid is a quarter of the picture; the grade gets a local linear model (gain in stops =
  * a * tone + b) that follows the edges of the full picture.
- * In a room the view through the windows gets the exposure of a picture taken outside (exposure.view), one gain for all of it, so it keeps its contrast; the
- * mask comes from the depth and is fitted to the edges of the picture by the same kind of linear model. The room itself gets a soft shoulder in the grade.
+ * In a room the view through the windows gets the exposure of a picture taken outside (exposure.view), one gain for all of it, so it keeps its contrast, as if
+ * the panes had a grey filter. The gain goes into the scene itself, behind the glass (pull): every sample is weighted before anything is averaged, so window
+ * frames, leaves and blinds have clean edges against the sky, frosted glass blurs the view as it is shown, and what the panes mirror keeps the exposure of the
+ * room. A picture from elsewhere (photo mode) is finished: there the mask is fitted to its edges by the same kind of linear model as in the open.
+ * The room itself gets a soft shoulder in the grade.
  */
 export function createLocalExposure(gfx) {
-  const { gl, renderer } = gfx, N = 5, FS = 'in vec2 vUv; layout(location=0) out', V4 = () => ({ value: new THREE.Vector4() }), range = V4(), hull = { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 1e9)) };
-  const base = gfx.material('local-tones', `${COMMON} uniform sampler2D uSrc; uniform vec4 uRange; uniform vec3 uHull[8]; uniform vec2 uPx; ${FS} vec4 o; layout(location=1) out vec4 o2;
-    float beyond(vec2 uv) { float d = textureLod(uSceneDepth, uv, 0.).r; if (isSkyDepth(d)) return 1.; vec3 w = worldFromDepth(uv, d); for (int i = 0; i < 8; i++) if (dot(uHull[i].xy, w.xz) > uHull[i].z) return 1.; return 0.; }
+  const { gl, renderer } = gfx, N = 5, FS = 'in vec2 vUv; layout(location=0) out', V4 = () => ({ value: new THREE.Vector4() }), range = V4();
+  const mask = gfx.material('view-mask', `${COMMON} ${VIEW} ${FS} vec4 o; void main() { o = vec4(beyond((floor(gl_FragCoord.xy) + .5) / uResolution)); }`, {});
+  const pull = gfx.material('view-gain', `${COMMON} uniform sampler2D uMask; uniform float uPull; ${FS} vec4 o; void main() { if (texelFetch(uMask, ivec2(gl_FragCoord.xy), 0).r < .5) discard; o = vec4(uPull); }`, { uMask: { value: null } }); Object.assign(pull, { blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  const base = gfx.material('local-tones', `${COMMON} uniform sampler2D uSrc; uniform vec4 uRange; uniform vec2 uPx; ${VIEW} ${FS} vec4 o; layout(location=1) out vec4 o2;
     void main() { vec3 d = vec3(0.), ev = exp2(vec3(uRange.x, 0., -uRange.y)); for (int i = 0; i < 4; i++) { vec3 c = textureLod(uSrc, vUv + (vec2(i & 1, i >> 1) * 2. - 1.) * uPx, 0.).rgb, t = min(luma(c), 3e4) * uExposure * ev; d += t / (t + .18); }
-      d *= .25; vec3 q = d - .5, w = exp(-12.5 * q * q) + 1e-4; float m = 0.; if (uRange.z > 0.) for (int i = 0; i < 16; i++) m += beyond(vUv + (vec2(i & 3, i >> 2) - 1.5) * uPx); o = vec4(d, m / 16.); o2 = vec4(w / (w.x + w.y + w.z), 1.); }`, { uSrc: { value: null }, uRange: range, uHull: hull, uPx: { value: new THREE.Vector2() } });
+      d *= .25; vec3 q = d - .5, w = exp(-12.5 * q * q) + 1e-4; float m = 0.; if (uRange.z > 0.) for (int i = 0; i < 16; i++) m += beyond(vUv + (vec2(i & 3, i >> 2) - 1.5) * uPx); o = vec4(d, m / 16.); o2 = vec4(w / (w.x + w.y + w.z), 1.); }`, { uSrc: { value: null }, uRange: range, uPx: { value: new THREE.Vector2() } });
   const fuse = gfx.material('local-fuse', `${COMMON} uniform sampler2D uTone, uWeight, uAcc; uniform int uLevel; ${FS} float o; void main() { float l = float(uLevel); vec3 d = textureLod(uTone, vUv, l).rgb, w = textureLod(uWeight, vUv, l).rgb; o = uLevel == ${N} ? dot(d, w) : textureLod(uAcc, vUv, 0.).r + dot(d - textureLod(uTone, vUv, l + 1.).rgb, w); }`, { uTone: { value: null }, uWeight: { value: null }, uAcc: { value: null }, uLevel: { value: 0 } });
   const model = gfx.material('local-model', `${COMMON} uniform sampler2D uTone, uAcc; uniform vec4 uRange; ${FS} vec4 o;
     vec2 line(vec4 s) { float a = (s.w - s.x * s.y) / (s.z - s.x * s.x + 1e-3); return vec2(a, s.y - a * s.x); } // s: means of x, y, x x, x y
@@ -113,17 +122,21 @@ export function createLocalExposure(gfx) {
   const self = {
     /** in the open: how far shadows may be opened / highlights held back, in stops; [0, 0] = off */ range: [.7, 1],
     /** in a room: pivot (stops above or below white = 1) and slope of the shoulder, pivot and lift of the shadows. A gentle shoulder and no lift: light walls near 190 of 255, the darkest tenth near 65, lamps and sunny spots clearly above the walls, 3 to 3.5 stops in the picture (fitted to path traced rooms) */ room: [-.2, .55, -2.3, 0],
-    /** for the grade: x share of the room, y gain of the view outside in stops */ state: new THREE.Vector4(), result: null,
+    /** for the grade: x share of the room, y gain of the view outside in stops, 0 when the picture already has it */ state: new THREE.Vector4(), result: null,
     resize(w, h) {
       free(); const a = Math.max(64, Math.round(w / 256) * 64), b = Math.max(64, Math.round(h / 128) * 32); // divisible by 2^N: every mip is an exact half
       tones = gfx.target(a, b, { count: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, name: 'localTones' }); ab = gfx.target(a, b, { name: 'localModel' });
       for (let i = 0; i <= N; i++) acc.push(gfx.target(a >> i, b >> i, { format: THREE.RedFormat, name: 'localAcc' + i }));
     },
     lost: free,
-    /** still: frames the view has rested; the model is averaged over them, because depth and picture are sampled at other points every frame */
-    render(src, exposure, still = 0) {
-      const [s, h] = self.range, white = gfx.ctx.pipeline?.grade?.white; let n = white?.inside ?? 0; n = n < .001 ? 0 : n > .999 ? 1 : n; self.result = null; if (!(s > 0 || h > 0) || !tones) return;
-      self.state.set(n, Math.min(0, Math.max(-exposure.settings.pull - 1, exposure.view - exposure.ev)), 0, 0); range.value.set(s, h, n, 0); if (n) hull.value.forEach((v, i) => v.copy(white.hull[i]));
+    /** stops that the view through the windows is held back in this frame */
+    stops(exposure) { return exposure.ev === null ? 0 : (gfx.ctx.pipeline?.grade?.white?.inside ?? 0) * Math.min(0, Math.max(-exposure.settings.pull - 1, exposure.view - exposure.ev)); },
+    /** holds the view back in the scene (T.hdr) before the glass is drawn; T.view keeps the mask */
+    pull(T) { mask.uniformsNeedUpdate = pull.uniformsNeedUpdate = true; gfx.draw(mask, T.view); pull.uniforms.uMask.value = T.view.texture; gfx.draw(pull, T.hdr); },
+    /** still: frames the view has rested; the model is averaged over them, because depth and picture are sampled at other points every frame. pulled: the picture already has the gain */
+    render(src, exposure, still, pulled) {
+      const [s, h] = self.range; let n = gfx.ctx.pipeline?.grade?.white?.inside ?? 0; n = n < .001 ? 0 : n > .999 ? 1 : n; self.result = null; self.state.set(n, pulled || !n ? 0 : self.stops(exposure) / n, 0, 0); if (!(s > 0 || h > 0) || !tones || (n === 1 && pulled)) return;
+      range.value.set(s, h, pulled ? 0 : n, 0);
       base.uniforms.uSrc.value = src.texture; base.uniforms.uPx.value.set(.25 / tones.width, .25 / tones.height); base.uniformsNeedUpdate = true; gfx.draw(base, tones); const u = fuse.uniforms; u.uTone.value = model.uniforms.uTone.value = tones.textures[0]; u.uWeight.value = tones.textures[1];
       if (n < 1) { mips(tones.textures[0]); mips(tones.textures[1]); for (let i = N; i >= 0; i--) { u.uLevel.value = i; u.uAcc.value = acc[Math.min(N, i + 1)].texture; if (i === N) u.uAcc.value = ab.texture; fuse.uniformsNeedUpdate = true; gfx.draw(fuse, acc[i]); } }
       const k = Math.max(1 / (still + 1), .04); model.blending = k < 1 ? THREE.CustomBlending : THREE.NoBlending; model.blendAlpha = k; model.uniforms.uAcc.value = acc[0].texture; model.uniformsNeedUpdate = true; gfx.draw(model, ab); self.result = ab.texture;

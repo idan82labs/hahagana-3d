@@ -2,7 +2,7 @@
  {
   "item": "Ceiling lamps of the offices",
   "what_is_missing": "The brochure plans show no ceiling plan",
-  "what_we_assumed": "Linear lamps 1.5 m long, one per 8 m2. Every closed room drawn in the brochure has its own centred grid, across the glazing it looks through; open space has rows on every second facade module, clear of the drawn partitions; small rooms and corners get a panel or a downlight. About 400-450 lm per m2 (400-500 lx on desks)",
+  "what_we_assumed": "Linear lamps 1.5 m long, one per 8 m2. Every closed room drawn in the brochure has its own centred grid, across the glazing it looks through; open space has rows on every second facade module, clear of the partitions of the layout each office opens with (as drawn; floor 1, where nothing is drawn: `open`); small rooms and corners get a panel or a downlight. About 400-450 lm per m2 (400-500 lx on desks). The lamps are the same for every layout (contract 3.3), so partitions of the other layouts cross some of them",
   "confidence": 0.6
  },
  {

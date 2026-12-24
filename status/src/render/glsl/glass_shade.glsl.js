@@ -72,21 +72,23 @@ uint packNormal(vec3 n) { uvec2 e = uvec2(octEncode(n) * 65535. + .5); return e.
 vec3 unpackNormal(uint k) { return octDecode(vec2(k & 65535u, k >> 16u) / 65535.); }
 `;
 
-/** main pane of every pixel: bent normal towards the eye + distance along the view axis (float bits, negative = seen from a room) */
+/** main pane of every pixel: bent normal towards the eye + distance along the view axis (float bits, negative = seen from a room; the lowest six tell neighbouring panes apart) */
 export const glassGbuffer = `${IN}${PACK}
 layout(location=0) out highp uvec4 o;
 void main() {
   float lz = 1. / gl_FragCoord.w; if (linearDepth(texelFetch(uSceneDepth, ivec2(gl_FragCoord.xy), 0).r) < lz * .9998 - .001) discard;   // hidden by the opaque scene
-  Pane s = pane(); o = uvec4(packNormal(s.n), floatBitsToUint(s.room ? -lz : lz), 0u, 0u);
+  Pane s = pane(); o = uvec4(packNormal(s.n), (floatBitsToUint(s.room ? -lz : lz) & ~63u) | uint(fract(vPane.z) * 64.), 0u, 0u);
   float z = gl_FragCoord.z; bool far0 = uClipFar < .5; gl_FragDepth = far0 == (z < .5) && marking(s.p, s.fp) > .02 ? (far0 ? z + .5 : z - .5) : z;   // a frosted spot owns its pixel like coated glass does, also in front of a window: it has to blur that view
 }`;
 
-/** one ray per glass pixel: rgb radiance arriving at the pane, a = distance of what it shows (m, sky 6e4); 0 = no glass, -1 = not traced in this frame */
+/** one ray per glass pixel: rgb radiance arriving at the pane, a = distance of what it shows (m, sky 6e4); 0 = no glass, -1 = no ray in this frame, r and g then tell whether both neighbours above and below, left and right show the same pane */
 export const glassTrace = (RT, FAR_PANO = 'vec4 farPano(vec3 d) { return vec4(0.); }') => `${COMMON}${RT}${FAR_PANO}${PACK}
 uniform highp usampler2D uGlassG; uniform vec4 uGlassPar; uniform float uPull; in vec2 vUv; layout(location=0) out vec4 o;
+bool same(ivec2 q, uint g) { uint h = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(uResolution))) ? 0u : texelFetch(uGlassG, q, 0).g; return h != 0u && ((h ^ g) & 0x8000003Fu) == 0u; }
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy); uvec2 g = texelFetch(uGlassG, px, 0).rg; o = vec4(0.); if (g.y == 0u) return;
-  if (uGlassPar.x < .75 && ((px.x + px.y + uFrame) & 1) == 1) { o.a = -1.; return; }
+  if (uGlassPar.x < .75 && ((px.x + px.y + uFrame) & 1) == 1) { // half rate: this pixel is filled from its neighbours (mirrorImage). Without a pair on the same pane, in corners and slivers, it gets its own ray
+    vec2 k = vec2(same(px + ivec2(0, 1), g.y) && same(px - ivec2(0, 1), g.y), same(px + ivec2(1, 0), g.y) && same(px - ivec2(1, 0), g.y)); if (k.x + k.y > 0.) { o = vec4(k, 0., -1.); return; } }
   float lz = uintBitsToFloat(g.y), d; bool room = lz < 0.; lz = abs(lz); vec3 n = unpackNormal(g.x), p = worldFromDepth(gl_FragCoord.xy / uResolution, (1. / lz - uZ.w) / uZ.z), rd = normalize(p - uCamPos), r = reflect(rd, n), q = p + n * .02, c; RtHit h;
   if (rtTrace(q, r, 900., h)) { d = h.t; c = rtShade(h, q, r); }
   else if (room && rtPane > 900.) { d = 4.; c = textureLod(uSceneTex, gl_FragCoord.xy / uResolution, uSceneMips).rgb; }                                // interior not in the ray tracing scene: mean of the last picture
@@ -113,8 +115,9 @@ vec3 mirrorEnv(vec3 p, vec3 r, float rough, out float dist) {
 export const glassMain = ({ SKY }) => `${IN}${SKY}${SUN_TAP}${ENV}${BEYOND}
 uniform highp usampler2D uGlassG; uniform highp sampler2D uGlassL; layout(location=0) out vec4 o;
 vec4 traced(ivec2 q) { return texelFetch(uGlassL, clamp(q, ivec2(0), ivec2(uResolution) - 1), 0); }
-vec4 mirrorImage(ivec2 q) { // half rate: the pixels without a ray take the mean of their traced neighbours
-  vec4 t = traced(q); if (t.a >= 0.) return t; vec4 a = traced(q + ivec2(1, 0)), b = traced(q - ivec2(1, 0)), c = traced(q + ivec2(0, 1)), d = traced(q - ivec2(0, 1)), w = step(vec4(.001), vec4(a.a, b.a, c.a, d.a)); return (a * w.x + b * w.y + c * w.z + d * w.w) / max(dot(w, vec4(1.)), 1e-3);
+vec4 mirrorImage(ivec2 q) { // half rate: a pixel without a ray takes the mean of its neighbours above and below or left and right on the same pane (opposite ones: their mirrored directions average to its own), more of the pair that agrees better, so edges in the mirror image stay sharp. Half the error of a mean of all four
+  vec4 t = traced(q); if (t.a >= 0.) return t; vec4 a = traced(q + ivec2(0, 1)), b = traced(q - ivec2(0, 1)), c = traced(q + ivec2(1, 0)), d = traced(q - ivec2(1, 0));
+  vec2 w = t.xy / (vec2(luma(abs(a.rgb - b.rgb)), luma(abs(c.rgb - d.rgb))) + .01 * luma(a.rgb * t.x + c.rgb * t.y) + 1e-5); w /= w.x + w.y; return vec4((a.rgb + b.rgb) * .5 * w.x + (c.rgb + d.rgb) * .5 * w.y, w.x > w.y ? min(a.a, b.a) : min(c.a, d.a));
 }
 /** roller screen or curtain behind the glass. d = view ray in the pane frame (z = into the room), E = daylight behind the glass (klx). rgb radiance, a cover. From the room (inside 1) they are drawn up: nobody wants the view blocked */
 vec4 blind(vec2 p, vec2 s, vec3 d, float gap, float fp, vec3 E, float inside) {
@@ -134,7 +137,7 @@ float dirt(vec2 p, vec2 s, float fp) {
 }
 
 void main() {
-  ivec2 px = ivec2(gl_FragCoord.xy); Pane s = pane(); if (abs(abs(uintBitsToFloat(texelFetch(uGlassG, px, 0).g)) - s.lz) > s.lz * 3e-4 + .002) discard;        // not the main pane here: drawn by the layer passes
+  ivec2 px = ivec2(gl_FragCoord.xy); Pane s = pane(); vec2 dx = dFdx(s.p), dy = dFdy(s.p); if (abs(abs(uintBitsToFloat(texelFetch(uGlassG, px, 0).g)) - s.lz) > s.lz * 3e-4 + .002) discard;        // not the main pane here: drawn by the layer passes
   vec2 S = vPane.xy, scr = gl_FragCoord.xy / uResolution; int kind = int(vGd.x + .5); bool out_ = s.side > 0. && vInside < .5; vec3 R, T; glassRT(s.c, kind, s.side > 0. ? vGa.rgb : vGb.rgb, vGa.rgb, vGc.rgb, R, T);
   vec3 Tb = s.side < 0. && kind < 3 ? T / max(luma(T), 1e-4) : T;                                                                      // from a room the copy of the scene is dimmed already (glassLayer), only the hue is missing
 
@@ -155,7 +158,7 @@ void main() {
     vec3 b = uCamPos + s.rd * (bg.a * toWorld) + (s.u * d.x + s.v * d.y) * (vGb.w * (inversesqrt(1. - st * st * .43283) / 1.52 - 1. / d.z)); vec4 q = uViewProj * vec4(b, 1.); q = texelFetch(uSceneTex, clamp(ivec2((q.xy / q.w * .5 + .5) * uResolution), ivec2(0), ivec2(uResolution) - 1), 0); if (q.a > s.lz) bg = q; }
 #endif
   if (s.drop.z > 0.) bg = mix(bg, textureLod(uSceneTex, scr - s.drop.xy * vec2(uResolution.y / uResolution.x, 1.) * s.side * .22, 3.), s.drop.z);  // a drop shows the whole view upside down
-  float gap = max(bg.a - s.lz, 0.) * toWorld; float pull = here(vW) ? 1. : uPull;   // seen from a room, the copy of the scene holds the view outside darkened already (exposure.js): what panes out there add must follow
+  float gap = max(bg.a - s.lz, 0.) * toWorld; float pull = uPull < 1. && !here(vW) ? uPull : 1.;   // seen from a room, the copy of the scene holds the view outside darkened already (exposure.js): what panes out there add must follow
   vec3 fog = s.dist > 20. ? applyAerial(vec3(0.), vW) * pull : vec3(0.), far = max(bg.rgb - fog, vec3(0.)), near = vec3(0.);
 
   // ---- daylight on the pane, for everything that scatters: dust, blinds, shadow boxes
@@ -183,13 +186,15 @@ void main() {
   vec3 c = mir + thr; if (s.dist > 20.) c = applyAerial(c, vW); c *= pull; mir *= pull; thr *= pull; vec3 thro = Tb * far;
   // ---- two pictures slide over each other here, the history can follow only one. Following one drags the other along by v pixels: look up what would arrive here and take the smaller error (a smooth sky may slide over the lamps of a room, not the other way round)
   float cT = .05 * luma(thro), cM = .05 * luma(mir), dM = min(s.dist + hit, 6e4), dT = bg.a * toWorld; bool own = max(cover, mark) > .5; if (own) { cT = .3 * luma(cover > .5 ? thr : thro); dT = s.dist + (s.side < 0. ? -.05 : .1); }
+  vec4 pa = uPrevViewProj * vec4(s.rd, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pm = pa * dM + pb, pt = pa * dT + pb, ps = pa * s.dist + pb; vec2 v = (pm.xy / pm.w - pt.xy / pt.w) * .5 * uResolution;
 #if QUALITY > 0
-  vec4 pa = uPrevViewProj * vec4(s.rd, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pm = pa * dM + pb, pt = pa * dT + pb; vec2 v = (pm.xy / pm.w - pt.xy / pt.w) * .5 * uResolution;
   if (dot(v, v) > .04) {
     if (!own) cT += luma(Tb * abs(textureLod(uSceneTex, scr + v / uResolution, 1.).rgb - bg.rgb));
     if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + uFrame) & 1; vec4 g = traced(q); if (g.a > 0.) cM += pull * luma(R * abs(g.rgb - L)); } }
 #endif
   float a = cM > cT ? 1. + dM : own ? 1. + dT : 1.;
+  if (!own && S.x > 0.) { // where the chosen picture was one frame ago a bar may have stood. The raster misses a bar thinner than a pixel in some frames, and then its colour would be dragged across the pane: beside bars the history follows the pane itself
+    vec2 w = ((cM > cT ? pm.xy / pm.w : pt.xy / pt.w) - ps.xy / ps.w) * .5 * uResolution, q = s.p + dx * w.x + dy * w.y; if (dot(w, w) > .01 && any(lessThan(abs(fract(q / S + .5) - .5) * S, 1.5 * (abs(dx) + abs(dy)) + .04))) a = 1. + s.dist; }
   o = vec4(min(c + thro, vec3(6e4)), a);
   if (uGlassPar.w > .5) { int k = int(uGlassPar.w + .5); o.rgb = k == 1 ? mir : k == 2 ? thro + thr : k == 3 ? (s.n * .5 + .5) / max(uExposure, 1e-6) * .5 : k == 4 ? R / max(uExposure, 1e-6) * .5 : vec3(abs(s.sl.xy) * 200., 0.) / max(uExposure, 1e-6) * .5; }
 }`;
@@ -203,7 +208,7 @@ void main() {
   vec3 L = s.room ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb : mirrorEnv(vW, reflect(s.rd, s.n), 0., hit), c = R * L; float t = luma(T);
   if (vGe.w > .5 && vPane.x > 0. && s.dist < 60.) { vec2 d = vec2(dot(s.rd, s.u), dot(s.rd, s.v)), q = s.p + d * (vGb.w * inversesqrt(1. - dot(d, d) * .43283) / 1.52), a = min(q, vPane.xy - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y));
     c = mix(c, c + vGe.rgb * (vInside > .5 ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb * 1.4 : skyIrradiance(s.ng) * .5 * INV_PI) * T, e); t *= 1. - e; }
-  float pull = here(vW) ? 1. : uPull; c *= pull;
+  float pull = uPull < 1. && !here(vW) ? uPull : 1.; c *= pull;
   if (uGlassLayer < 0.) { float k = marking(s.p, s.fp); if (k > .02) { c = c * (1. - .6 * k) + T * frosted(scr, lz, 2.) * k; t *= 1. - k; } }
   if (s.dist > 20.) c = applyAerial(c, vW) - (1. - pull * (1. - t)) * applyAerial(vec3(0.), vW);
   o = vec4(max(c, vec3(0.)), t);

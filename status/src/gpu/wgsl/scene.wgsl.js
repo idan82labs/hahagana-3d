@@ -9,7 +9,7 @@ struct Params {
   sun_dir: vec3f, sun_omc: f32, // 1 - cos of the radius
   sun_radiance: vec3f, sun_on: u32,
   lamps: array<vec4f, 2>,
-  bounces: u32, roulette: u32, splits: u32, full_nee: u32,
+  bounces: u32, roulette: u32, splits: u32, full_nee: u32, // ..., panes of which both ways are followed, surfaces that send a ray to every kind of light
   limit: f32, flags: u32, log2_spp: u32, seed: u32,
   slots: u32, extra: u32, tiles: u32, spp: u32, // paths in flight, room for further shadow rays, 8 x 8 pixel tiles per row, samples per pixel to stop at
   at_lobes: u32, at_rows: u32, at_glass: u32, at_insts: u32,
@@ -17,7 +17,10 @@ struct Params {
   at_lnodes: u32, at_lights: u32, at_lslots: u32, at_env: u32,
   root: u32, mirrors: u32, lights: u32, offices: u32,
   tex_size: array<vec4f, 2>, // edge of the pictures in each array
-  wet: f32, sky_on: u32, order: u32, pad0: u32,
+  wet: f32, sky_on: u32, tries: u32, gain: f32, // rain, is there a sky, lamps tried at the first surface, power of two that brings the light near 1
+  cell_mid: vec3f, cell_size: f32, // memory of light (cache.wgsl.js): centre, edge of the smallest patches
+  at_cells: u32, cell_mask: u32, locks: u32, learn: u32, // where it begins, number of patches - 1 (0 = none), locks, how many of 256 new paths learn
+  unit: f32, keep: f32, least: f32, chain: u32, // unit of the sums, visits after which old ones are forgotten, visits a patch needs to be believed, length of the paths that learn
 }
 const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; // Params.flags
 
@@ -35,15 +38,10 @@ ${Array.from({ length: arrays }, (_, i) => `@group(0) @binding(${9 + i}) var dat
 fn tf(i: u32) -> vec4f { return bitcast<vec4f>(table[i]); }
 fn table_float(at: u32, i: u32) -> f32 { return bitcast<f32>(table[at + (i >> 2u)][i & 3u]); }
 
-/// Texture handle 0 = none, else 1 + layer + 4096 x array. uv: one repeat = 1, first row at v = 0; width of the look-up in the same units
-fn pick_lod(h: u32, width: f32) -> f32 { let c = (h - 1u) >> 12u; return log2(max(width * S.tex_size[c >> 2u][c & 3u], 1.0)); }
-fn data_tex(h: u32, uv: vec2f, width: f32) -> vec4f {
-  let l = (h - 1u) & 4095u; let lod = pick_lod(h, width);
-  switch (h - 1u) >> 12u { ${Array.from({ length: arrays }, (_, i) => `${i < arrays - 1 ? `case ${i}u` : 'default'}: { return textureSampleLevel(data${i}, tex_smp, uv, l, lod); }`).join(' ')} }
-}
-fn color_tex(h: u32, uv: vec2f, width: f32) -> vec4f {
-  let l = (h - 1u) & 4095u; let lod = pick_lod(h, width);
-  switch (h - 1u) >> 12u { ${Array.from({ length: arrays }, (_, i) => `${i < arrays - 1 ? `case ${i}u` : 'default'}: { return textureSampleLevel(color${i}, tex_smp, uv, l, lod); }`).join(' ')} }
+/// Picture handle: 0 = none, else 1 + layer + 4096 x array (+ ${arrays} arrays: read as sRGB colour). uv: one repeat = 1, first row at v = 0; width of the look-up in the same units
+fn tex(h: u32, uv: vec2f, width: f32) -> vec4f {
+  let l = (h - 1u) & 4095u; let a = (h - 1u) >> 12u; let c = a % ${arrays}u; let lod = log2(max(width * S.tex_size[c >> 2u][c & 3u], 1.0));
+  switch a { ${Array.from({ length: arrays * 2 }, (_, i) => `${i < arrays * 2 - 1 ? `case ${i}u` : 'default'}: { return textureSampleLevel(${i < arrays ? 'data' : 'color'}${i % arrays}, tex_smp, uv, l, lod); }`).join(' ')} }
 }
 
 // ---------------------------------------------------------------- materials

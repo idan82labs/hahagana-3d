@@ -37,6 +37,16 @@ fn unpack10(e: u32) -> vec3f { return vec3f(f32(e & 1023u), f32((e >> 10u) & 102
 fn pack9(v: vec3f) -> u32 { let q = vec3u(round(clamp(v, vec3f(0.0), vec3f(1.0)) * 511.0)); return q.x | (q.y << 9u) | (q.z << 18u); }
 fn unpack9(e: u32) -> vec3f { return vec3f(f32(e & 511u), f32((e >> 9u) & 511u), f32((e >> 18u) & 511u)) / 511.0; }
 
+fn half4(e: vec2u) -> vec4f { return vec4f(unpack2x16float(e.x), unpack2x16float(e.y)); }
+fn to_half4(v: vec4f) -> vec2u { return vec2u(pack2x16float(v.xy), pack2x16float(v.zw)); }
+/// three positive numbers with a common exponent
+fn pack9e5(v: vec3f) -> u32 {
+  let c = clamp(v, vec3f(0.0), vec3f(65408.0)); let m = max(max3(c), 1.53e-5); var e = i32(bitcast<u32>(m) >> 23u) - 111; if (m * scale2(24 - e) >= 511.5) { e++; }
+  let q = vec3u(round(c * scale2(24 - e))); return q.x | (q.y << 9u) | (q.z << 18u) | (u32(e) << 27u);
+}
+fn unpack9e5(e: u32) -> vec3f { return vec3f(f32(e & 511u), f32((e >> 9u) & 511u), f32((e >> 18u) & 511u)) * scale2(i32(e >> 27u) - 24); }
+fn scale2(e: i32) -> f32 { return bitcast<f32>(u32(e + 127) << 23u); }
+
 /// (sin, cos) of TAU * u: the built-in functions may be off by 5e-4
 fn sincos_tau(u: f32) -> vec2f {
   let x = u * 4.0; let q = floor(x + 0.5); let r = (x - q) * (TAU / 4.0); let r2 = r * r;

@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { createQueue } from './lib/queue.js';
 import { nodesOf, bundle, isAbsolute, cutGeometry, shareGeometry, tagOffices, openUndersides, indexCount, capMesh, isFine, sortByRise, riseCount, sortByBay, drawOnce, cutLong } from './lib/parts.js';
 import { offsets, floorState, peel, standIns, officeShift, inPoly, toSegments, deepLimit, reachOf, longest, sightSlope, depthIn, baysOf, baysFrom, runOf } from './lib/levels.js';
-import { createDoors, leavesOf, findLeaves, liftsOf, findCarDoors } from './lib/doors.js';
+import { createDoors, leavesOf, findLeaves, liftsOf, findCarDoors, CUBICLE } from './lib/doors.js';
 import { coarse, sourceOf } from './lib/coarse.js';
 
 const GEO = 'assets/geo/', CEILING = new Set(['ceiling', 'lights']), SHADOWLESS = new Set(['lights', 'ceiling', 'signs', 'fittings']);
@@ -143,8 +143,11 @@ export async function create(ctx) {
       rooms = items.some(i => i.office) && own ? [] : (ctx.offices || []).filter(o => o.level === f.id && o.poly); // a file without office numbers: look them up
     for (const q of items) {
       const it = absolute ? { ...q, z: (q.z || 0) - f.def.ffl } : q, part = it.part || 'furniture', office = rooms.length ? rooms.find(o => inPoly(o.poly, it.p[0], it.p[1]))?.index || 0 : it.office || 0; if (office) officesSeen.set(office, f.id);
-      if (part === 'doors') { doors.note(it.id); work(`door ${f.id}`, PRIO.rest + f.i * .01, () => { const s = { high: false, deep: false, handle: instancer.add({ asset: null, items: [it], office, level: f.id }) }; f.sets.push(s); s.door = doors.register(f.id, it, s.handle, office); }); continue; }
-      const high = CEILING.has(part) || (part === 'signs' && it.z > 2), deep = !!edge && part !== 'lights' && toSegments(edge, it.p[0], it.p[1]) > DEEP, cast = !SHADOWLESS.has(part), cls = part === 'lights' ? 'lamps' : deep ? 'deep' : edge ? 'rest' : 'near', rise = sizes ? riseOf(f, it, sizes.get(it.id)) : undefined, key = [cls, office, +high, +cast, rise].join();
+      const high = CEILING.has(part) || (part === 'signs' && it.z > 2), deep = !!edge && part !== 'lights' && toSegments(edge, it.p[0], it.p[1]) > DEEP, cast = !SHADOWLESS.has(part), cls = part === 'lights' ? 'lamps' : deep ? 'deep' : edge ? 'rest' : 'near';
+      if (part === 'doors' || CUBICLE.test(it.id)) { // one by one: they can be opened
+        doors.note(it.id); work(`door ${f.id}`, (part === 'doors' ? PRIO.rest : PRIO[cls]) + f.i * .01, () => { const s = { high: false, deep: deep && part !== 'doors' }; s.handle = instancer.add({ asset: null, items: [it], office, level: f.id, cast, visible: shows(f, s) }); f.sets.push(s); s.door = doors.register(f.id, it, { setVisible: v => hide(s, v && shows(f, s)) }, office); }); continue;
+      }
+      const rise = sizes ? riseOf(f, it, sizes.get(it.id)) : undefined, key = [cls, office, +high, +cast, rise].join();
       if (!sets.has(key)) sets.set(key, { office, high, deep, cast, rise, prio: PRIO[cls], items: [] }); sets.get(key).items.push(it);
     }
     for (const { items, office, cast, prio, high, deep, rise } of sets.values()) work(`fittings ${f.id}`, prio + f.i * .01, () => { const s = { high, deep, rise }; s.handle = instancer.add({ asset: null, items, office, level: f.id, cast, visible: high || shows(f, s) }); f.sets.push(s); if (!shows(f, s)) hide(s, false); }); // lamps are added visible even on an open floor: their light counts

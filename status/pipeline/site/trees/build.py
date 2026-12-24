@@ -6,6 +6,7 @@
     python3 build.py far [id …] ; atlas.py layout far ; compose far ; encode far ; build.py farglb      distance pictures -> trees_far.glb, a node per tree
     python3 build.py data                             materials.d, plants.d, furniture.d (where the instancer looks for the distance trees), gaps
     node ../../../tools/merge-materials.mjs ; node ../../../tools/merge-catalog.mjs
+    python3 build.py check                            budgets, materials, normals, faces of every finished file
 """
 import json, math, os, sys, time
 import numpy as np
@@ -102,5 +103,23 @@ def data():
     print(len(D), "trees"); (ROOT / "data/gaps/trees.json").write_text(json.dumps([dict(item=a, what_is_missing=b, what_we_assumed=c, confidence=d) for a, b, c, d in GAPS], ensure_ascii=False, indent=1) + "\n")
 
 
+def check(ids):
+    """every finished file against CONTRACT 3.x: levels and budgets, known materials, finite numbers, unit normals, faces that look the way their normals do, no empty triangles, uv inside the atlas, foot on the ground"""
+    from treekit import read_glb
+    known = json.loads((ROOT / "data/materials.json").read_text()); far = OUT / "trees_far.glb"; total = 0
+    def one(M, cap):
+        e = []; t = sum(len(f) for _, f in M.values()); e += [f"{t} > {cap} triangles"] if t > cap else []
+        for m, (a, f) in M.items():
+            P, N = a[f][..., :3], a[f][..., 3:6]; g = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); A = np.linalg.norm(g, axis=1) / 2; against = float(A[(g * N.sum(1)).sum(1) < 0].sum() / A.sum()); ln = np.linalg.norm(a[:, 3:6], axis=1)
+            e += [f"{m}: unknown material"] * (m not in known) + [f"{m}: not finite"] * (not np.isfinite(a).all()) + [f"{m}: normals {ln.min():.2f} .. {ln.max():.2f}"] * bool(ln.min() < .95 or ln.max() > 1.05) + [f"{m}: {(A < 1e-9).sum()} empty triangles"] * bool((A < 1e-9).sum() > .002 * len(f)) + [f"{m}: {against:.1%} of the area faces against its normals"] * (against > (.03 if a[0, 14] >= 0 else .004)) + [f"{m}: uv outside of the atlas"] * bool(a[0, 14] >= 0 and (a[:, 6:8].min() < 0 or a[:, 6:8].max() > 1)) + [f"{m}: black vertices"] * bool((a[:, 8:11].max(1) < .02).any())
+        return t, e
+    for n in ids or NAMES:
+        L = [read_glb(OUT / f"{n}.glb", l) for l in range(3)]; r = [one(M, c) for M, c in zip(L, (22000, 5000, 700))]; P = np.concatenate([a[:, :3] for a, _ in L[0].values()]); box = P.max(0) - P.min(0); e = [f"LOD{l} {q}" for l, (_, k) in enumerate(r) for q in k] + [f"foot at {P[:, 2].min():.2f} m"] * bool(P[:, 2].min() > 0 or P[:, 2].min() < -.6); total += bool(e)
+        print(f"{n:16s} {str([t for t, _ in r]):20s} {box[0]:5.1f} x {box[1]:4.1f} x {P[:, 2].max():4.1f} m  {(OUT / f'{n}.glb').stat().st_size / 1e6:.2f} MB  {'; '.join(e) or 'ok'}", flush=True)
+    if far.exists():
+        b = far.read_bytes(); J = json.loads(b[20:20 + int.from_bytes(b[12:16], "little")]); t = {q["name"]: sum(J["accessors"][p["indices"]]["count"] // 3 for p in J["meshes"][q["mesh"]]["primitives"]) for q in J["nodes"]}; print("trees_far.glb", len(t), "trees, triangles", sorted(set(t.values())), "missing:", [n for n in NAMES if n not in t] or "none"); total += max(t.values()) > 16
+    print("all in order" if not total else f"{total} files with findings"); return total
+
+
 if __name__ == "__main__":
-    c, *a = sys.argv[1:]; {"cells": lambda a: __import__("twigs").main(a), "trees": trees, "far": far, "farglb": farglb, "data": lambda a: data()}[c](a)
+    c, *a = sys.argv[1:]; {"cells": lambda a: __import__("twigs").main(a), "trees": trees, "far": far, "farglb": farglb, "data": lambda a: data(), "check": check}[c](a)

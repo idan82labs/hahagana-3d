@@ -7,12 +7,15 @@ float glCoarse(vec3 n) { vec2 e = floor((glOct(n) * .5 + .5) * 31. + .5); return
 vec3 glCoarseDir(float v) { float y = floor(v / 32.); return glDir(vec2(v - 32. * y, y) / 15.5 - 1.); }
 `;
 
+/** a plain mirror has no noise, so there is nothing to average: the picture of this very frame is as sharp as it gets, and the resolve of the pipeline smooths its edges like those of everything else */
+const PURE = /* glsl */`bool isPure(Gloss g, float r) { return r < .05 && !g.brushed && (g.share > .95 || g.share < .05); }`;
+
 /**
  * In: this frame's rays (uRad, one per cell) and last frame's average. Out 0: rgb average, a number of rays in it. Out 1: x 1 / way of the ray (0 = sky), y distance of the surface, z its normal, w light of the luminaires that gets through (steady() in rtfx_trace.glsl.js).
  * Moving view: the mirror image is a picture that hangs `way` metres behind the surface, so its old place is found by projecting that point; the neighbourhood of this frame's rays limits what the old picture may add.
  * Resting view: a true average per pixel.
  */
-export const temporalPass = () => /* glsl */`${HEAD}${COARSE}
+export const temporalPass = () => /* glsl */`${HEAD}${COARSE}${PURE}
 uniform sampler2D uRad, uTop, uH0, uH1; uniform mat4 uPrevJ, uPrevJInv; uniform vec3 uPrevCam;
 uniform vec4 uAcc;                   // x 1 = the view rests, y longest average then, z 1 = there is a history, w exposure for comparing colours
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
@@ -20,7 +23,7 @@ vec3 squash(vec3 c) { return c / (1. + uAcc.w * luma(c)); }
 vec3 spread(vec3 c) { return c / max(1. - uAcc.w * luma(c), .02); }
 /** last frame's average at uv if it belongs to the same plane, sum of the bilinear weights that count */
 float oldAt(vec2 uv, vec3 P, vec3 N, float D, out vec4 h0, out vec4 h1) {
-  h0 = h1 = vec4(0.); if (min(uv.x, uv.y) < 0. || max(uv.x, uv.y) > 1.) return 0.; vec4 e = uPrevJInv * vec4(uv * 2. - 1., uClipFar < .5 ? .5 : -.5, 1.); vec3 d = normalize(e.xyz / e.w - uPrevCam); vec2 q = uv * uResolution - .5, f = fract(q); ivec2 b = ivec2(floor(q)), hi = ivec2(uResolution) - 1; float s = 0.;
+  h0 = h1 = vec4(0.); if (min(uv.x, uv.y) < 0. || max(uv.x, uv.y) > 1.) return 0.; vec4 e = uPrevJInv * vec4(uv * 2. - 1., uClipFar < .5 ? .5 : -.5, 1.); vec3 d = normalize(e.xyz / e.w - uPrevCam); ivec2 hi = textureSize(uH0, 0) - 1; vec2 q = uv * vec2(hi + 1) - .5, f = fract(q); ivec2 b = ivec2(floor(q)); float s = 0.; // the last frame may have had more or fewer pixels
   for (int i = 0; i < 4; i++) { ivec2 k = ivec2(i & 1, i >> 1), t = clamp(b + k, ivec2(0), hi); vec4 y = texelFetch(uH1, t, 0); float w = (k.x == 1 ? f.x : 1. - f.x) * (k.y == 1 ? f.y : 1. - f.y); if (y.y <= 0. || w < .004) continue;
     if (abs(dot(uPrevCam + d * y.y - P, N)) > .006 * D + .015 || dot(glCoarseDir(y.z), N) < .9) continue; vec4 x = texelFetch(uH0, t, 0); if (x.a <= 0.) continue; h0 += x * w; h1 += y * w; s += w; }
   if (s > 0.) { h0 /= s; h1 /= s; } return s;
@@ -29,7 +32,7 @@ float oldAt(vec2 uv, vec3 P, vec3 N, float D, out vec4 h0, out vec4 h1) {
 float same(vec4 a, vec4 b) { vec2 d = abs(a.xy - b.xy); return d.x + d.y < .2 && abs(a.w - b.w) < 200. ? 1. : 0.; }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); vec4 gt = texelFetch(uSceneGloss, p, 0); o0 = o1 = vec4(0.); if (gt.w < 1.) return;
-  Gloss g = glRead(gt); float r = glRough(g), al = r * r; vec3 P = surfaceAt(p), d = P - uCamPos; float D = length(d); d /= D; bool rest = uAcc.x > .5;
+  Gloss g = glRead(gt); float r = glRough(g), al = r * r; vec3 P = surfaceAt(p), d = P - uCamPos; float D = length(d); d /= D; bool rest = uAcc.x > .5, pure = isPure(g, r);
   // what is known already
   ivec2 c = p >> uGrid.xy, hi = textureSize(uRad, 0) - 1; bool mine = cellPixel(c) == p; vec4 mid = abs(texelFetch(uRad, c, 0)), h0 = vec4(0.), h1 = vec4(0.); float N = 0.;
   if (uAcc.z > .5) {
@@ -37,10 +40,11 @@ void main() {
       if (N <= 0.) for (int i = 0; i < 4; i++) { ivec2 q = clamp(p + ivec2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0), ivec2(0), ivec2(uResolution) - 1); vec4 y = texelFetch(uH1, q, 0); if (y.y > 0. && abs(y.y - D) < .02 * D + .01 && dot(glCoarseDir(y.z), g.n) > .9) { h0 = texelFetch(uH0, q, 0); h1 = y; N = min(h0.a, 6.); break; } } } // silhouettes: the jitter shows now this surface, now another
     else { float way = mid.a > 0. ? mid.a : 6e4, far = (1. - al) * (sqrt(1. - al) + al) * way; vec4 q = uPrevJ * vec4(uCamPos + d * (D + far), 1.); float s = q.w > 0. ? oldAt(q.xy / q.w * .5 + .5, P, g.n, D, h0, h1) : 0.;
       if (s < .4) { q = uPrevJ * vec4(P, 1.); vec4 a, b; float s2 = q.w > 0. ? oldAt(q.xy / q.w * .5 + .5, P, g.n, D, a, b) : 0.; if (s2 > s) { s = s2; h0 = a; h1 = b; h0.a = min(h0.a, 3.); } }
-      N = s > .15 ? h0.a * min(1., s * 1.5) : 0.; }
+      N = s > .15 ? h0.a * min(1., s * 1.5) : 0.; if (textureSize(uH0, 0).x < int(uResolution.x)) N = min(N, mix(1., 64., smoothstep(.04, .25, r))); } // from a smaller picture: too soft for what is sharp
   }
+  if (pure && (mine ? mid.a > 0. : rest && N >= 1.)) { o0 = mine ? vec4(mid.rgb, 1.) : h0; o1 = mine ? vec4(1. / mid.a, D, glCoarse(g.n), 0.) : h1; return; }
   // rays around this pixel: they count as far as the lobe is wider than the distance to them, bright strays less until the average is long
-  float it = N > 0. ? h1.x : mid.a > 0. ? 1. / mid.a : .1, way = 1. / max(it, 1.6e-5), wide = clamp(.45 * al * way / (way + D) / uPixelAngle, .33, 2.2), k2 = .5 / (wide * wide), stray = uAcc.w * (rest ? .3 * max(1. - N * .125, 0.) : .6 * g.f) * smoothstep(.04, .1, r); // lamps are 100 times brighter than white and a floor mirrors a twentieth: whoever weakens them loses the highlight
+  float it = N > 0. ? h1.x : mid.a > 0. ? 1. / mid.a : .1, way = 1. / max(it, 1.6e-5), wide = clamp(.45 * al * way / (way + D) / uPixelAngle, .33, 2.2), k2 = .5 / (wide * wide), stray = uAcc.w * (rest ? .3 * max(1. - N * .02, 0.) : .6 * g.f) * smoothstep(.04, .1, r); // lamps are 100 times brighter than white and a floor mirrors a twentieth: whoever weakens them loses the highlight
   vec4 cur = vec4(0.); vec3 m1 = vec3(0.), m2 = vec3(0.); float n = 0., ws = 0., wn = 0., v = 0., lo = 1e9, up = 0., y1 = 0., y2 = 0., wt = 0.; vec3 star = vec3(0.); bool moves = g.moves, lamps = uPlane.x > .5 && g.inside && max(g.base, g.share < 1. ? g.coat : 0.) > .1;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     ivec2 q = c + ivec2(x, y); if (q != clamp(q, ivec2(0), hi)) continue; vec4 s = texelFetch(uRad, q, 0); if (s.a < 0.) { s.a = -s.a; moves = true; } if (s.a <= 0.) continue; ivec2 t = cellPixel(q); vec2 e = vec2(t - p); if ((x != 0 || y != 0 || !mine) && same(texelFetch(uSceneGloss, t, 0), gt) < .5) continue;
@@ -56,7 +60,7 @@ void main() {
 }`;
 
 /** out: rgb what the pixel mirrors, a way to it in metres (0 = nothing traced) */
-export const spatialPass = () => /* glsl */`${HEAD}
+export const spatialPass = () => /* glsl */`${HEAD}${PURE}
 uniform highp sampler2DArray uCeil; uniform vec4 uCeilXf; uniform float uCeilTexel; // the lamp map of the ceilings, see mat_light.js
 float probit(float p) { float t = sqrt(-2. * log(max(min(p, 1. - p), 1e-4))); t -= (2.30753 + .27061 * t) / (1. + (.99229 + .04481 * t) * t); return p < .5 ? -t : t; }
 /** the luminaires of the ceiling as a lobe of this roughness mirrors them. The slopes of GGX are a sum of bell curves whose sharpness is distributed exponentially: every tap draws one of them, spread along the view by its place, blurred across it by the mip level.
@@ -69,13 +73,14 @@ vec3 lampLobe(vec3 P, vec3 N, vec3 V, float rough, vec2 u) {
     float k = H / R.y; vec2 X = P.xz + R.xz * k, B = (b.xz - R.xz * (b.y / R.y)) * (2. * vh * k); L += textureLod(uCeil, vec3(X * uCeilXf.xy + uCeilXf.zw, uPlane.z), log2(max(2. * s * length(B) / uCeilTexel, 1.))).rgb * w; }
   return L / W;
 }
-uniform sampler2D uS0, uS1; uniform vec4 uBlur; // x largest radius in pixels, y taps, z strength
+uniform sampler2D uS0, uS1; uniform vec4 uBlur; // x largest radius in pixels, y taps, z strength, w 1 = the view rests: every pixel gets rays of its own, so the blur only bridges the first frames and never touches what is polished
 layout(location=0) out vec4 o;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); vec4 gt = texelFetch(uSceneGloss, p, 0); o = vec4(0.); if (gt.w < 1.) return; vec4 h0 = texelFetch(uS0, p, 0), h1 = texelFetch(uS1, p, 0);
   Gloss g = glRead(gt); float r = glRough(g), al = r * r, N = h0.a, way = 1. / max(h1.x, 1.6e-5); vec3 P = surfaceAt(p), V = uCamPos - P; float D = length(V); V /= D;
   // the lobe seen from here: full height in the plane of the reflection, narrower across it at low angles (that is why lights on a wet road are stripes)
   float open = 1.3 * al * way / (way + D) / uPixelAngle, few = uBlur.z / sqrt(1. + N * .35), lobe = min(open, uBlur.x) * few, nv = max(dot(g.n, V), .12), across = min(open * nv, uBlur.x * .4) * few; vec2 a, b;
+  if (N >= 1. && isPure(g, r)) lobe = across = 0.; else if (uBlur.w > .5) { float k = 9. / sqrt(max(N, 1.)) * mix(smoothstep(.05, .13, r), 1., exp(-.3 * N)); lobe = min(lobe, max(k, .2 * open)); across = min(across, max(k, .2 * open * nv)); } // a fifth of what the material itself blurs cannot be seen, but it takes the grain out of brushed steel
   if (g.brushed) { vec3 s, t; glBasis(g.n, s, t); vec2 q = (mat3(viewMatrix) * (s * cos(g.angle) + t * sin(g.angle))).xy; q = normalize(q + 1e-5); a = q * lobe * 1.7; b = vec2(-q.y, q.x) * lobe * .3; }
   else { vec2 q = (mat3(viewMatrix) * g.n).xy; q = length(q) > .03 ? normalize(q) : vec2(0., 1.); a = q * lobe; b = vec2(-q.y, q.x) * min(across, lobe); }
   if (N < 1. && r > .04) { a *= max(1., 1.5 / max(length(a), 1e-3)); b *= max(1., 1.5 / max(length(b), 1e-3)); } // no ray of its own yet

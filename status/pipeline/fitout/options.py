@@ -13,6 +13,7 @@ import numpy as np
 from shapely.geometry import Polygon
 
 import options_check as C
+import options_extras as E
 import options_lib as L
 import options_merge as M
 import options_plan as P
@@ -118,7 +119,10 @@ def one(job):
             if not rep:
                 break
         if best and kind != "shell":
-            q, rep = Y.widen(o, best[1], "own" if kind == "plan" else kind, best[2], sh)
+            ck = "own" if kind == "plan" else kind
+            q, rep = E.tidy(o, best[1], ck, best[2], sh)       # plants off the ways, narrow ways wider, and once more what has moved
+            q, rep = Y.widen(o, q, ck, rep, sh)
+            q, rep = E.tidy(o, q, ck, rep, sh)
             best = (best[0], q, rep, best[3])
         C.save()
         if not best:

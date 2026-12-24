@@ -5,8 +5,10 @@
 //   vec3 rtShade(RtHit h, vec3 ro, vec3 rd)                   radiance (kilonits) that arrives from the hit, haze on the way included
 //   vec3 rtReflect(vec3 ro, vec3 rd, out float dist)          both together, sky / environment on a miss (dist = RT_FAR)
 //   vec3 rtStart(vec3 p, vec3 n)                              where a ray leaves the drawn surface p; global rtNear: hits closer than that do not count
-//   int rtLampNear(vec3 q, int k)                             the 8 lamps that matter most around q (k = 0 .. 7) as numbers for rtLampLight(i, q, n, out l, out d); -1 = none
-//   vec3 rtLampRest(vec3 q, vec3 n)                           what all other lamps of the floor give together. Also rtLampCount(), rtLampAt(); global rtNoLamps: see rtShade
+//   int rtLightNear(vec3 q, int k)                            the 16 lights that matter most around q (k = 0 .. 15), -1 = no more; int rtLightFar(r, out pdf): one of all the others, by power
+//   void rtLight(int i, out RtLight l)                        its place, shape, axis, radiance now. rtLightGuess(l, q, n): illuminance without shadow; rtLightPoint(l, xi): where to aim the shadow ray
+//   int rtLampNear(vec3 q, int k)                             the first 8 of them (k = 0 .. 7) as numbers for rtLampLight(i, q, n, out l, out d); -1 = none
+//   vec3 rtLampRest(vec3 q, vec3 n)                           what all lamps but these 8 give together. Also rtLampCount(), rtLampAt(); global rtNoLamps: see rtShade
 // #define before the chunk: RT_NO_VOLUME = never the baked light volume, RT_NO_CEILING = never the lamp map of the ceilings, which only counts where nothing is baked (one sampler less each), RT_CAP = other limit for the length of a walk
 //   RT_TEXTURES = colour textures at the hits (samples uAlbedoArr), RT_LIGHTMAP = baked lightmaps of the floor the camera is on (samples uRtLm): for sharp reflections in floors and tables
 // Everything a ray visits is one cell = 2 texels of uRtTex; the bit layout is described in cells.rs, the traversal is the same as in trace.rs.
@@ -69,7 +71,8 @@ ivec4 rtCount = ivec4(0); // nodes, pairs, instances, longest stack
 float rtPane = RT_FAR; // where the last ray left the building through a pane, seen from inside
 float rtNear = 0.;     // hits closer than that (m) do not count: for rays that start on leaves, cloth or coarse copies of what is drawn
 float rtSpread = 0.;   // how much wider than a pixel the ray is (m per metre of its length): textures and the ground are read blurred, for rough surfaces that send several rays
-bool rtNoLamps = false; // rtShade() leaves out what the luminaires of the lamp list send out themselves: for shaders that add them with rtLampLight. Screens, signs and light lines stay
+bool rtNoLamps = false; // rtShade() leaves out what everything in the list of lights sends out itself: for shaders that add it with rtLightGuess or rtLampLight. What is too faint for the list stays
+vec3 rtSunPart = vec3(0.); // part of what rtShade() gave last: sunlight that falls on the hit directly and leaves it matt, without the highlight (0 for leaves and ground; before the haze on the way)
 
 /** mat = row of the material table, -1 = ground; office = aOffice word (bit 15 = inside the building); inst = cell of the instance record or -1; seed = 0..1, stable per quad, or -1: uv is the place in the lightmap of the floor */
 struct RtHit { float t; vec3 n; vec3 tint; float ao; vec2 uv; int mat; int office; int prim; int inst; float seed; };
@@ -216,7 +219,7 @@ vec3 rtOutside(vec3 p, vec3 n, vec4 m) {
 }
 /** what a surface outside mirrors: sky, or lit paving below the horizon */
 vec3 rtMirror(vec3 R, float rough, vec4 m) { vec3 L = envRadiance(R, rough); float w = rough * rough * .5; return R.y < .25 ? mix(L, rtPaving(m), smoothstep(-.02 - w, .02 + w, -R.y)) : L; }
-/** form factor of a window pane (four corners as seen from the surface) */
+/** one edge of a polygon of light seen from a surface: the sum over its edges is the vector form factor */
 vec3 rtEdge(vec3 a, vec3 b) { float x = dot(a, b), y = abs(x), v = (.8543985 + (.4965155 + .0145206 * y) * y) / (3.417594 + (4.1616724 + y) * y); return cross(a, b) * (x > 0. ? v : .5 * inversesqrt(max(1. - x * x, 1e-7)) - v); }
 vec2 rtFix(uint v) { return vec2(v & 65535u, v >> 16u); }
 #ifdef RT_LIGHTMAP
@@ -226,6 +229,8 @@ vec3 rtLightmap(vec2 uv, int v, vec3 dim) {
   return tint * (uSkyLow[0] * a.x + uSkyLow[1] * a.y + uSkyLow[2] * a.z + uSkyLow[3] * a.w + uSkyZen * b.x + uSunE * (dot(b.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(c, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6])))) + d.rgb * dim;
 }
 #endif
+/** how bright a group of lamps is now; dimmed screens turn to a warmer white */
+vec3 rtLampNow(int c) { return c < 4 ? vec3(uLampA[c]) : uLampB[c - 4] * (c == 6 ? mix(vec3(1.32, .93, .6), vec3(1.), saturate(uLampB.z * 1.34 - .34)) : vec3(1.)); }
 vec3 rtDimOf(uvec4 A, uvec4 B, int office, int level) { return vec3(uvec3(B.w, B.w >> 10u, B.w >> 20u) & 1023u) * ((office > 0 ? (level == 0 ? uLampB.y : uLampA.x * unpackHalf2x16(A.y).y) : level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y) / 511.5); } // A, B: row of the office or floor in the table
 /** light in a room at p, metres above its floor. lm: place in the lightmap, .x = 1: none. baked: from the lightmap or the light volume (mat_bake.js). Otherwise as roomLight() in uber_light.glsl.js: windows as area lights, luminaires of the ceiling
  *  map and the mean of everything bounced (tables in the first row of uRtTex). dim = lamps of the office: dimmer times colour */
@@ -259,22 +264,55 @@ vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out vec3 dim, out 
 /** lamps of an office (0: of the common areas) of a level: dimmer times colour, the dim of rtInside() alone */
 vec3 rtDim(int office, int level) { uvec4 A, B; rtRead(uint(office > 0 ? office : uOfficeCount + level), int(uRtPar.y), A, B); return rtDimOf(A, B, office, level); }
 
-// ---- lamps of the floor the camera is on (lampTable in worker.js): squares of 2 m with their 8 strongest lamps and the sum of the others, then lamp by lamp
+// ---- lights of the floor the camera is on, term by term as in engine/crates/rt-wasm/src/lights.rs: ${SQUARES[0] * SQUARES[1]} squares of 2 m that know which lights matter there, then the lights
 int rtLampCount() { return int(uRtRoom.z); }
-/** p: middle of the light (world), I: intensity straight down (kilocandela, as bright as it is now), r: radius (m) */
-void rtLampAt(int i, out vec3 p, out vec3 I, out float r) {
-  uvec4 A, B; rtRead(uint(uRtRoom.y) + uint(i), int(uRtPar.y), A, B); vec2 k = unpackHalf2x16(B.y); int c = int(k.y + .5); p = uintBitsToFloat(A.xyz) + vec3(0., uRtLevel[int(uRtRoom.w)].x, 0.); r = uintBitsToFloat(A.w);
-  I = vec3(unpackHalf2x16(B.x), k.x) * (c < 4 ? uLampA[c] : uLampB[c - 4]);
+/** shape: 0 rectangle, 1 disc, 2 sphere (radius h.x), 3 tube (half length h.x, radius h.y). p middle (world), n where it shines, u direction of h.x, L radiance as it is now (knits), beam exponent (1 = even), side: glowing strips along it, lid: way to the front of its housing as the rays know it */
+struct RtLight { vec3 p, n, u, L; vec2 h; float beam, side, lid; int shape; };
+void rtLight(int i, out RtLight l) {
+  uvec4 A, B; rtRead(uint(uRtRoom.y) + ${SQUARES[0] * SQUARES[1]}u + uint(i), 0, A, B); vec2 q = vec2(A.w & 65535u, A.w >> 16u) / 32767.5 - 1., g = unpackHalf2x16(B.y), c = unpackHalf2x16(B.z); float z = 1. - abs(q.x) - abs(q.y), t = max(-z, 0.);
+  vec3 n = normalize(vec3(q.x + (q.x < 0. ? t : -t), q.y + (q.y < 0. ? t : -t), z)); float s = n.z < 0. ? -1. : 1., a = -1. / (s + n.z), b = n.x * n.y * a, w = float(B.x & 4095u) * (2. * PI / 4096.); int k = int(B.w >> 18u & 7u);
+  l.p = uintBitsToFloat(A.xyz) + vec3(0., uRtLevel[int(uRtRoom.w)].x, 0.); l.n = n; l.u = vec3(1. + s * n.x * n.x * a, s * b, -s * n.x) * cos(w) + vec3(b, s + n.y * n.y * a, -n.y) * sin(w);
+  l.h = vec2(unpackHalf2x16(B.x).y, g.x); l.beam = g.y; l.side = float(B.x >> 12u & 15u) / 30.; l.shape = int(B.w >> 16u & 3u); l.lid = float(B.w >> 21u & 63u) * .001; l.L = vec3(c, unpackHalf2x16(B.w).x) * rtLampNow(k);
 }
-/** illuminance (kilolux) that lamp i gives to a surface at q with normal n if nothing is in between; l, d = direction and distance for the shadow ray */
-vec3 rtLampLight(int i, vec3 q, vec3 n, out vec3 l, out float d) {
-  vec3 p, I; float r; rtLampAt(i, p, I, r); l = p - q; d = length(l); l /= max(d, 1e-4); return I * (max(l.y, 0.) * max(dot(l, n), 0.) / (d * d + r * r)); // luminaires shine downwards, evenly bright from all sides
+float rtLightArea(RtLight l) { return l.h.x * l.h.y * (l.shape == 1 || l.shape == 2 ? PI : 4.); }
+float rtWrap(float c, float f) { float s = sqrt(min(f, 1.)); return c < s ? pow(max(s + c, 0.), 2.) / max(4. * s, 1e-6) : c; } // cosine for a light that covers the share f of the hemisphere: soft where the horizon cuts it
+/** illuminance (kilolux) at q with normal n if nothing is in between: exact for an even rectangle, other shapes count as the rectangle that looks the same from there */
+vec3 rtLightGuess(RtLight l, vec3 q, vec3 n) {
+  vec3 c = l.p - q; float d2 = max(dot(c, c), 1e-8), e, f; vec3 w = c * inversesqrt(d2); float front = l.shape > 1 ? 1. : -dot(w, l.n), up = dot(w, n); if (front <= 0.) return vec3(0.);
+  if (l.shape == 2) { f = min(l.h.x * l.h.x / d2, 1.); return l.L * (PI * f * rtWrap(up, f)); }
+  vec3 v = cross(l.n, l.u); float A = rtLightArea(l); if (l.shape == 3) { v = cross(l.u, w); f = length(v); v = f > 1e-6 ? v / f : l.n; A *= d2 > 25. * dot(l.h, l.h) ? f : 1.; } // a tube turns its side to everybody
+  if (d2 > 25. * dot(l.h, l.h)) e = A * front * max(up, 0.) / d2;
+  else { vec3 a = l.u * l.h.x, b = v * l.h.y; if (l.shape == 1) { a *= .886227; b *= .886227; } vec3 q0 = normalize(c - a - b), q1 = normalize(c + a - b), q2 = normalize(c + a + b), q3 = normalize(c - a + b), s = rtEdge(q0, q1) + rtEdge(q1, q2) + rtEdge(q2, q3) + rtEdge(q3, q0);
+    f = max(length(s), 1e-9); e = PI * f * rtWrap(dot(dot(s, w) < 0. ? -s : s, n) / f, f); }
+  if (l.side > 0.) e += A * l.side * abs(dot(w, v)) * max(up, 0.) * inversesqrt(d2 * (d2 + l.h.x * l.h.x));
+  return l.L * (e * (l.beam > 1. ? .5 * (l.beam + 1.) * pow(front, l.beam - 1.) : 1.));
+}
+/** a place on the light for the shadow ray (rtOccludedRoom), 15 mm outside of its housing; xi = two random numbers */
+vec3 rtLightPoint(RtLight l, vec2 xi) {
+  vec3 b = cross(l.n, l.u), o = l.p + l.n * (l.lid + .015); float a = xi.y * 2. * PI, x = 2. * xi.x - 1.; if (l.shape == 0) return o + l.u * (l.h.x * x) + b * (l.h.y * (2. * xi.y - 1.));
+  if (l.shape == 1) return o + (l.u * (l.h.x * cos(a)) + b * (l.h.y * sin(a))) * sqrt(xi.x); if (l.shape == 3) return l.p + l.u * (l.h.x * x) + (l.n * cos(a) + b * sin(a)) * l.h.y;
+  return l.p + (l.n * x + (l.u * cos(a) + b * sin(a)) * sqrt(max(1. - x * x, 0.))) * l.h.x;
 }
 
-uint rtSqAt = RT_NONE; uvec4 rtSqA, rtSqB; // the square that was read last
-void rtSquare(vec3 q) { ivec2 s = clamp(ivec2(floor(vec2(q.x, -q.z) * .5)), ivec2(0), ivec2(${SQUARES[0]}, ${SQUARES[1]}) - 1); uint c = uint(uRtRoom.y) + uint(s.y * ${SQUARES[0]} + s.x); if (c != rtSqAt) { rtRead(c, 0, rtSqA, rtSqB); rtSqAt = c; } }
-int rtLampNear(vec3 q, int k) { if (uRtRoom.z < 1.) return -1; rtSquare(q); return int(rtSqA[k >> 1] >> uint((k & 1) << 4) & 65535u) - 1; }
-/** illuminance (kilolux), nothing in between is considered; q is on the floor or in the room above it */
+uint rtSqAt = RT_NONE; uvec4 rtSqA, rtSqB, rtSqC; bool rtSqMore = false; // the square that was read last: 8 lights, the sum of all others, 8 more lights
+void rtSquare(vec3 q) { ivec2 s = clamp(ivec2(floor(vec2(q.x, -q.z) * .5)), ivec2(0), ivec2(${SQUARES[0]}, ${SQUARES[1]}) - 1); uint c = uint(uRtRoom.y) + uint(s.y * ${SQUARES[0]} + s.x); if (c != rtSqAt) { rtRead(c, 0, rtSqA, rtSqB); rtSqAt = c; rtSqMore = false; } }
+void rtSquareMore() { if (!rtSqMore) { rtSqC = texelFetch(uRtTex, ivec2(int(rtSqAt & 1023u) * 2, int(rtSqAt >> 10u & 1023u) + int(uRtPar.y)), 0); rtSqMore = true; } }
+/** the 16 lights that give most to the surroundings of q, strongest first, walls and furniture considered: k = 0 .. 15, -1 = no more */
+int rtLightNear(vec3 q, int k) { if (uRtRoom.z < 1. || k > 15) return -1; rtSquare(q); uint w; if (k < 8) w = rtSqA[k >> 1]; else { rtSquareMore(); w = rtSqC[(k - 8) >> 1]; } return int(w >> uint((k & 1) << 4) & 65535u) - 1; }
+/** one of all lights of the floor, drawn by its power with the random number r; pdf = its probability. -1 if it is one of the 16 of the square that was asked for last: they are not to be counted twice */
+int rtLightFar(float r, out float pdf) {
+  int n = rtLampCount(); pdf = 1.; if (n < 1) return -1; float x = r * float(n); int i = min(int(x), n - 1); uint c = uint(uRtRoom.y) + ${SQUARES[0] * SQUARES[1]}u + uint(i); uvec4 A = texelFetch(uRtTex, ivec2(int(c & 1023u) * 2, int(c >> 10u & 1023u) + int(uRtPar.y)), 0);
+  bool own = (x - float(i)) * 65535. < float(A.x & 65535u); pdf = uintBitsToFloat(own ? A.y : A.z); if (!own) i = int(A.x >> 16u); if (rtSqAt == RT_NONE) return i; rtSquareMore();
+  uvec4 w = uvec4(i + 1); return any(equal(rtSqA & 65535u, w)) || any(equal(rtSqA >> 16u, w)) || any(equal(rtSqC & 65535u, w)) || any(equal(rtSqC >> 16u, w)) ? -1 : i;
+}
+
+// ---- the same lights as points: 8 per square and the sum of all others
+/** p: middle of the light (world), I: intensity on its axis (kilocandela, as bright as it is now), r: radius of a disc of the same size (m) */
+void rtLampAt(int i, out vec3 p, out vec3 I, out float r) { RtLight l; rtLight(i, l); float A = rtLightArea(l); p = l.p + (l.shape == 2 ? vec3(0.) : l.n * (l.lid + .015)); I = l.L * (A * (l.beam > 1. ? .5 * (l.beam + 1.) : 1.)); r = sqrt(A / PI); }
+/** illuminance (kilolux) that lamp i gives to a surface at q with normal n if nothing is in between, its shape and beam included; l, d = direction and distance for the shadow ray */
+vec3 rtLampLight(int i, vec3 q, vec3 n, out vec3 l, out float d) { RtLight k; rtLight(i, k); l = k.p + (k.shape == 2 ? vec3(0.) : k.n * (k.lid + .015)) - q; d = length(l); l /= max(d, 1e-4); return rtLightGuess(k, q, n); }
+int rtLampNear(vec3 q, int k) { return k < 8 ? rtLightNear(q, k) : -1; }
+/** illuminance (kilolux) of all lamps but the 8; q is on the floor or in the room above it */
 vec3 rtLampRest(vec3 q, vec3 n) {
   if (uRtRoom.z < 1.) return vec3(0.); rtSquare(q); vec2 a = unpackHalf2x16(rtSqB.x), b = unpackHalf2x16(rtSqB.y), c = unpackHalf2x16(rtSqB.z), d = unpackHalf2x16(rtSqB.w);
   float k = clamp(1. - (q.y - uRtLevel[int(uRtRoom.w)].x) / max(d.y, .1), 0., 1.); // the higher up, the lower the angle under which they arrive
@@ -282,6 +320,7 @@ vec3 rtLampRest(vec3 q, vec3 n) {
 }
 
 vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
+  rtSunPart = vec3(0.);
   vec3 p = ro + rd * h.t, V = -rd, n = h.n, L; float nv = clamp(dot(n, V), .02, 1.), nl = dot(n, uSunDir), lv = dot(V, uSunDir);
   if (h.mat < 0) { // lit once from above (ground.js), as if it were paper; the pixel covers an ellipse that is stretched along the ray
     float w = uPixelAngle * (length(ro - uCamPos) + h.t) + rtSpread * h.t; vec2 d = rd.xz / max(length(rd.xz), 1e-4); L = textureGrad(uRtGround, p.xz * uRtGroundXf.xy + uRtGroundXf.zw, vec2(-d.y, d.x) * w * uRtGroundXf.xy, d * (w / max(-rd.y, .02)) * uRtGroundXf.xy).rgb;
@@ -310,10 +349,14 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
       if (max3(uSunE) > 0.) {
         float s = leaf ? rtSun(p + uSunDir * .06, uSunDir, vec2(0., .6)) : rtSun(p, n, vec2(1.6, .6)); vec3 sun = uSunE * s; if (in_) sun *= mix(uRtGlassT, vec3(1.), open * smoothstep(.1, .4, uSunDir.y));
         if (leaf) L += pow(max(alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55) * (trans * INV_PI) * (sun * (clamp(-nl * .75 + .25, 0., 1.) + .9 * pow(max(-lv, 0.), 6.)) + (in_ ? vec3(0.) : skyIrradiance(-n) * (ao * .7)));
-        if (nl > 0. && s > 0.) { vec3 H = normalize(V + uSunDir); float r = max(rough * rough, .09); L += sun * (nl * clamp(nl + 2. * micro * micro - 1., 0., 1.)) * (diff * diffuseRough(nv, nl, lv, metal > .5 ? 0. : smoothstep(.55, .95, rough) * .8) + dGGX(max(dot(n, H), 0.), r) * vSmith(nv, nl, r) * fresnelSchlick(F0, max(dot(V, H), 0.))); } }
-      if (coat > .01) { float f = coat * (.04 + .96 * pow5(1. - nv)); L = L * (1. - f) + f * (in_ ? Lr : rtMirror(R0, .06, m)); }
+        if (nl > 0. && s > 0.) { vec3 H = normalize(V + uSunDir); float r = max(rough * rough, .09); sun *= nl * clamp(nl + 2. * micro * micro - 1., 0., 1.); vec3 matt = sun * diff * diffuseRough(nv, nl, lv, metal > .5 ? 0. : smoothstep(.55, .95, rough) * .8); L += matt + sun * (dGGX(max(dot(n, H), 0.), r) * vSmith(nv, nl, r)) * fresnelSchlick(F0, max(dot(V, H), 0.)); if (!leaf) rtSunPart = matt; } }
+      if (coat > .01) { float f = coat * (.04 + .96 * pow5(1. - nv)); L = L * (1. - f) + f * (in_ ? Lr : rtMirror(R0, .06, m)); rtSunPart *= 1. - f; }
     }
-    if (e.y >= 0. && !(rtNoLamps && abs(h.ao * 255. - 254.) < .5)) { int c = int(e.y + .5); L += vec3(unpackHalf2x16(B.x), e.x) * (c < 4 ? uLampA[c] : uLampB[c - 4]) * (c == 0 && in_ ? dim / max(uLampA.x, 1e-3) : vec3(1.)); }
+    if (e.y >= 0. && !(rtNoLamps && abs(h.ao * 255. - 254.) < .5)) { // as in uber_light.glsl.js
+      int c = int(e.y + .5); vec3 g = vec3(unpackHalf2x16(B.x), e.x), k = rtLampNow(c); float beam = unpackHalf2x16(B.z).y;
+      if (c == 0 && in_) { uvec4 X, Y; rtRead(uint(office > 0 ? office : uOfficeCount + level), int(uRtPar.y), X, Y); float d = unpackHalf2x16(X.y).y; k *= vec3(uvec3(Y.w, Y.w >> 10u, Y.w >> 20u) & 1023u) * ((d > 0. && d < .2 ? step(max3(g) + 1e3 * beam, 8.) : d) / 511.5); }
+      if (c < 2 || c == 5) { float o = .51 + .85 * nv * sqrt(nv); k *= beam > 0. ? .47 * (beam + 1.) * pow(nv, beam - 1.) + .06 * o : o; } // opal glass gets darker towards the rim, a lamp with a beam dazzles only inside of it
+      L += g * k; }
   }
   return applyAerial(L, uCamPos + rd * h.t);
 }

@@ -59,15 +59,15 @@ class Mesh:
 
 
 # ---------------------------------------------------------------- bark
-def rdp(P, tol):
-    """indices kept by Ramer-Douglas-Peucker with a tolerance per point"""
-    keep = np.zeros(len(P), bool); keep[[0, -1]] = True; st = [(0, len(P) - 1)]
+def rdp_rank(P, w):
+    """Ramer-Douglas-Peucker for every tolerance at once: the largest t with which a point is still needed when the line may stray by t * w"""
+    v = np.zeros(len(P)); v[[0, -1]] = np.inf; st = [(0, len(P) - 1, np.inf)]
     while st:
-        a, b = st.pop()
+        a, b, top = st.pop()
         if b - a < 2: continue
-        d = P[b] - P[a]; l = np.linalg.norm(d); q = P[a + 1:b] - P[a]; h = np.linalg.norm(q - np.outer(np.clip(q @ d / max(l * l, 1e-12), 0, 1), d), axis=1) / tol[a + 1:b]; k = int(np.argmax(h))
-        if h[k] > 1: k += a + 1; keep[k] = True; st += [(a, k), (k, b)]
-    return np.nonzero(keep)[0]
+        d = P[b] - P[a]; l = np.linalg.norm(d); q = P[a + 1:b] - P[a]; h = np.linalg.norm(q - np.outer(np.clip(q @ d / max(l * l, 1e-12), 0, 1), d), axis=1) / w[a + 1:b]; k = int(np.argmax(h)); t = min(top, float(h[k])); k += a + 1; v[k] = t
+        if t > 1e-3: st += [(a, k, t), (k, b, t)]
+    return v
 
 
 def tube(m, P, R, sides, tile=(1, 1), flare=None, bumps=None, tint=(1, 1, 1), wind=None, ph=0.0, v0=0.0, ao=1.0, collar=0.0, close=False, rough_ring=0.0, r=None, foot=0.0):

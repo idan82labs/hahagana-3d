@@ -18,6 +18,7 @@ DOOR = {"single": "door_office", "wc": "door_office", "glass": "door_glass", "do
 class Glb:
     def __init__(s, path):
         b = Path(path).read_bytes(); n = struct.unpack_from("<I", b, 12)[0]; s.j, s.bin = json.loads(b[20:20 + n]), b[28 + n:]
+        if "KHR_meshopt_compression" in (s.j.get("extensionsUsed") or []): raise SystemExit(f"{path} is a compressed copy (tools/pack.mjs). Build the original first: the generator of the model writes it.")
 
     def get(s, i):
         a = s.j["accessors"][i]; v = s.j["bufferViews"][a["bufferView"]]; k = NC[a["type"]]; r = np.frombuffer(s.bin, CT[a["componentType"]], a["count"] * k, v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, k)

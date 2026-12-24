@@ -38,7 +38,7 @@
  {
   "item": "Partitions beside columns",
   "what_is_missing": "How partitions close against columns and mullions that are not on the partition grid",
-  "what_we_assumed": "Partitions meet the glass only at mullions; in about 40 of 360 option layouts a partition runs within 100 mm of a column, the gap is closed by the partition builder with a profile",
+  "what_we_assumed": "Partitions meet the glass only at mullions; in about 40 of 355 option layouts a partition runs within 100 mm of a column, the gap is closed by the partition builder with a profile",
   "confidence": 0.7
  },
  {

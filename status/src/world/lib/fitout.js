@@ -21,12 +21,14 @@ export function groupItems(items, catalogue = {}, deepOf = () => false) {
 const DOOR = { single: 'door_office', wc: 'door_office', glass: 'door_glass', double: 'door_double', sliding: 'door_glass', shelter: 'door_shelter' };
 /** catalogue entry of a door type that fits the wall best: `sizes` = [[w, h, wall, id] …], right-hand leaves have the suffix _r */
 export function doorId(base, w, t, right, cat = {}) { let id = base, c = Infinity; for (const s of cat[base]?.sizes || []) { const q = Math.abs(s[2] - t) * 8 + Math.abs(s[0] - w); if (q < c - 1e-9) { c = q; id = s[3]; } } return right && (cat[id + '_r'] || !cat[base]) ? id + '_r' : id; }
+/** width of the whole model for an opening of w metres: the lining fills the opening, the casing lies on the wall beside it */
+export const outerWidth = (w, m) => w + (m?.bbox && m.opening ? Math.max(-m.bbox[0][0], m.bbox[1][0]) * 2 - m.opening[0] : 0);
 export function doorItems(layout, cat = {}) {
   if (!layout?.doors?.length || layout.items?.some(i => /door/.test(i.id))) return [];
   return layout.doors.filter(d => d.c && DOOR[d.kind || 'single']).map(d => {
     const q = (layout.walls || []).find(q => q.id === d.wall), t = q ? Math.atan2(q.b[1] - q.a[1], q.b[0] - q.a[0]) : 0, n = [-Math.sin(t), Math.cos(t)], o = d.open_to; let rot = t * 180 / Math.PI; if (o && (o[0] - d.c[0]) * n[0] + (o[1] - d.c[1]) * n[1] < 0) rot += 180; // the leaf opens towards +y of the asset
-    const u = [Math.cos(rot * Math.PI / 180), Math.sin(rot * Math.PI / 180)], base = DOOR[d.kind || 'single'], right = base !== 'door_double' && !!d.hinge && (d.hinge[0] - d.c[0]) * u[0] + (d.hinge[1] - d.c[1]) * u[1] > 0, w = d.w || .9;
-    return { id: doorId(base, w, q?.t || .1, right, cat), p: d.c, rot, z: 0, wd: [w, q?.t || .1], ref: d.id };
+    const u = [Math.cos(rot * Math.PI / 180), Math.sin(rot * Math.PI / 180)], base = DOOR[d.kind || 'single'], right = base !== 'door_double' && !!d.hinge && (d.hinge[0] - d.c[0]) * u[0] + (d.hinge[1] - d.c[1]) * u[1] > 0, w = d.w || .9, id = doorId(base, w, q?.t || .1, right, cat);
+    return { id, p: d.c, rot, z: 0, wd: [outerWidth(w, cat[id]), q?.t || .1], ref: d.id };
   });
 }
 // ---------- extras (plants, monitors, rugs … that the brochure does not draw): never in the way of a door

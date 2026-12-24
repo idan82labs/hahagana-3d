@@ -11,4 +11,5 @@ pub mod kernels;
 pub mod project;
 pub mod render;
 pub mod shine;
+pub mod test;
 pub mod view;

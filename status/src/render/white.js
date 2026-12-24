@@ -36,12 +36,23 @@ export function createWhite(ctx) {
     if (t > 0) W = axis.map(c => .8 * s[c] + Math.max(0, S[0][c] + S[1][c] - S[6][c] - S[8][c])); else { const k = Math.min(1, Math.max(0, (C.from - el) / (C.from - C.full))); W = daylight(1e6 / (1e6 / C.day + (1e6 / C.dusk - 1e6 / C.day) * k)); share = 1; }
     adaptation(W, share, plain); for (let i = 0; i < 9; i++) { const k = gain[i % 3]; plain[i] *= k + (1 - k) * t; }
   }
-  /** the floor the camera stands on as half planes (x, z, distance): the convex hull of its outline, 0.6 m wider. What lies beyond is the view outside */
-  const hull = Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 1e9)); let hullOf = null;
-  function buildHull(P) {
+  /** the floor the camera stands on as half planes (x, z, distance): the convex hull of its outline, a little wider. What lies beyond is the view outside. notch: two pockets of the outline that are open air
+   *  (balcony between two offices, inner corner of the wing), each the overlap of three half planes, w = distance of the eye from the plane. What the eye sees through a pocket is outside too, a railing as well as the facade across */
+  const hull = Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 1e9)), notch = Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 1, -1)); let hullOf = null;
+  function pocket(k, x, z) {
+    let t0 = 0, t1 = 1; for (let i = k; i < k + 3; i++) { const v = notch[i], a = v.w, b = v.x * x + v.y * z - v.z; if (a <= 0 && b <= 0) return false; if (a < 0) t0 = Math.max(t0, a / (a - b)); else if (b < 0) t1 = Math.min(t1, a / (a - b)); } return t0 < t1;
+  }
+  function buildHull(P, wide) {
     const turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), p = [...P].sort((a, b) => a[0] - b[0] || a[1] - b[1]), chain = q => { const h = []; for (const a of q) { while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], a) <= 0) h.pop(); h.push(a); } h.pop(); return h; };
-    const H = [...chain(p), ...chain(p.reverse())], E = H.map((a, i) => { const b = H[(i + 1) % H.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return { L, a, x: (b[1] - a[1]) / L, y: (a[0] - b[0]) / L }; }).sort((a, b) => b.L - a.L); hullOf = P;
-    hull.forEach((v, i) => { const e = E[i]; if (e) v.set(e.x, -e.y, e.x * e.a[0] + e.y * e.a[1] + .6); else v.set(0, 0, 1e9); });
+    const H = [...chain(p), ...chain(p.reverse())], E = H.map((a, i) => { const b = H[(i + 1) % H.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return { L, a, b, x: (b[1] - a[1]) / L, y: (a[0] - b[0]) / L }; }).sort((a, b) => b.L - a.L); hullOf = P;
+    hull.forEach((v, i) => { const e = E[i]; if (e) v.set(e.x, -e.y, e.x * e.a[0] + e.y * e.a[1] + wide); else v.set(0, 0, 1e9); });
+    const edge = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9; return { L, a, b, x: (b[1] - a[1]) / L, y: (a[0] - b[0]) / L }; }, over = (e, q) => e.x * (q[0] - e.a[0]) + e.y * (q[1] - e.a[1]), area = p => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
+    const O = area(P) > 0 ? P : [...P].reverse(), pockets = []; // counter-clockwise like the hull: open air lies to the right of every edge
+    for (const e of E) {
+      const c = [e.a]; for (let i = O.indexOf(e.a), n = 0; c[c.length - 1] !== e.b && n < O.length; n++) c.push(O[++i % O.length]); if (Math.max(...c.map(q => -over(e, q))) < .8) continue;
+      const S = c.slice(1).map((b, i) => edge(c[i], b)).filter(s => s.L > 1.5).sort((a, b) => b.L - a.L); if (!S.length) continue; const m = S[0], q = [(m.a[0] + m.b[0]) / 2 + m.x * .1, (m.a[1] + m.b[1]) / 2 + m.y * .1]; pockets.push({ A: Math.abs(area(c)), S: S.filter(s => over(s, q) > 0).slice(0, 3) });
+    }
+    pockets.sort((a, b) => b.A - a.A); notch.forEach((v, i) => { const p = pockets[i / 3 | 0], e = p?.S[i % 3]; if (e) v.set(e.x, -e.y, e.x * e.a[0] + e.y * e.a[1] + .03, 0); else v.set(0, 0, p ? -1 : 1, p ? 1 : -1); }); // .03: the fins of the facade belong to the room
   }
   /** row of the room the camera stands in, -1 outside */
   function rowAt(U, light, p) {
@@ -64,12 +75,12 @@ export function createWhite(ctx) {
     /** outside by day: how far the balance follows sun + sky, and the elevations of the sun between which that sets in */ day: { share: .75, from: 6, full: 22 },
     /** outside after sunset: colour temperature by day and in the blue hour, and the elevations of the sun between which it slides (sunset to 25 minutes later) */ camera: { day: 6500, dusk: 4900, from: 0, full: -6 },
     /** how far the balance follows the light of a room: [offices and shops, lobby and halls]. Where people work, between red and green nearly all the way, between blue and yellow less, so white walls stay a little warm in the evening but never turn salmon; lobby and halls keep more of the gold of their lamps and of the low sun, as in the pictures of the brochure */ share: [.88, .7], blue: [.72, .5], /** seconds for about two thirds of the way */ time: .35,
-    /** 0 outside … 1 inside a room (moves smoothly) */ inside: 0, /** 0 office … 1 lobby or hall (moves smoothly) */ common: 0, level: -1, row: -1, /** daylight and lamp light at the camera, kilolux */ light: { day: sunny, lamp }, /** column-major, linear Rec.709 */ matrix: now, hull,
-    /** does the point (world) belong to the view outside, seen from the floor the camera stands on */ beyond(x, z) { for (const v of hull) if (v.x * x + v.y * z > v.z) return true; return false; },
+    /** 0 outside … 1 inside a room (moves smoothly) */ inside: 0, /** 0 office … 1 lobby or hall (moves smoothly) */ common: 0, level: -1, row: -1, /** daylight and lamp light at the camera, kilolux */ light: { day: sunny, lamp }, /** column-major, linear Rec.709 */ matrix: now, hull, notch,
+    /** does the point (world) belong to the view outside, seen from the floor the camera stands on */ beyond(x, z) { for (const v of hull) if (v.x * x + v.y * z > v.z) return true; return pocket(0, x, z) || pocket(3, x, z); },
     /** el: elevation of the sun; gain: r g b trim of the look in the open; p: where the camera stands; snap: no gliding */
     update(el, gain, p, dt, snap) {
       const M = ctx.materials, U = M?.uniforms; self.row = U?.uOffData?.value && G.uOfficeTex.value && M.light?.inside ? rowAt(U, M.light, p) : -1; open(el, gain);
-      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O); measure(U, M.light, self.row, p); for (let c = 0; c < 3; c++) mix[c] = sunny[c] + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5), c = self.row >= G.uOfficeCount.value ? 1 : 0, part = a => (a[0] + (a[1] - a[0]) * c) * k; place = c; adaptation(mix, part(self.share), goal, part(self.blue)); } else goal.set(plain); // in the dark nothing adapts
+      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O, self.level > 0 ? .3 : .05); for (const v of notch) if (v.x || v.y) v.w = v.x * p.x + v.y * p.z - v.z; measure(U, M.light, self.row, p); for (let c = 0; c < 3; c++) mix[c] = sunny[c] + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5), c = self.row >= G.uOfficeCount.value ? 1 : 0, part = a => (a[0] + (a[1] - a[0]) * c) * k; place = c; adaptation(mix, part(self.share), goal, part(self.blue)); } else goal.set(plain); // in the dark nothing adapts
       const k = snap || !started ? 1 : 1 - Math.exp(-dt / self.time); started = true; for (let i = 0; i < 9; i++) now[i] += (goal[i] - now[i]) * k; self.common += (place - self.common) * (self.inside < .01 ? 1 : k); self.inside += ((self.row >= 0 ? 1 : 0) - self.inside) * k; return now;
     },
   };

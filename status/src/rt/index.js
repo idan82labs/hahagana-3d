@@ -8,8 +8,8 @@
 //   · the ground from above (ground.js) from nodes `ground/…`
 // Moving things call addProxy once and setTransform per frame. Interfaces and examples: src/render/README.md "Ray tracing".
 import * as THREE from 'three';
-import { G, LAYER, LAMP_CHANNEL } from '../render/globals.js';
-import { mergeParts } from '../render/mat_geometry.js';
+import { G, LAYER } from '../render/globals.js';
+import { mergeParts, floats } from '../render/mat_geometry.js';
 import { inPoly } from '../render/mat_light.js';
 import { rtUniforms as U } from './trace.glsl.js';
 import { createScene } from './scene.js';
@@ -18,7 +18,7 @@ import { createGround } from './ground.js';
 import { createRelief } from './relief.js';
 import { createVolume } from './volume.js';
 import { writeMaterials, writeOffices, tintsOf, shareLight, paintWords, aliases } from './tables.js';
-import { rowFlags, SQUARES } from './flags.js';
+import { rowFlags, SQUARES, PAINT_ROW, PAINTS } from './flags.js';
 
 const GRID = [38, 60, -14, 327.68], NONE = 0xffffffff;        // cube around the building (centre, half size): 100 units per metre
 const CELLS = { low: 56, medium: 72, high: 112, ultra: 176 };  // how far a ray may go; 99 % of the facade reflections need fewer than 50
@@ -51,7 +51,8 @@ export async function create(ctx) {
   /** material flags and palette rows for the worker; sent again when materials were added */
   let sentRows = 0; async function tables() {
     const { ids, defs } = M.table; if (ids.length === sentRows) return; sentRows = ids.length; const flags = Uint8Array.from(ids, id => rowFlags(id, defs[id]));
-    const p = G.uPaletteTex.value?.image, swap = p?.data ? { rows: p.width, data: Int16Array.from({ length: p.width * p.height }, (_, i) => p.data[i * 4]) } : null; await eng.call('tables', { flags, swap, alias: aliases(M, flags) });
+    const p = G.uPaletteTex.value?.image, swap = p?.data ? { rows: p.width, data: Int16Array.from({ length: p.width * p.height }, (_, i) => p.data[i * 4]) } : null; const D = M.table.texture.image.data, W = M.table.texture.image.width * 4, glow = Float32Array.from(ids.flatMap((id, i) => { const o = i * W + 8, b = defs[id]?.emit?.beam; return D[o + 3] >= 0 && D[o] + D[o + 1] + D[o + 2] > 0 ? [i, D[o], D[o + 1], D[o + 2], D[o + 3], b ? Math.log(.5) / Math.log(Math.cos(b * Math.PI / 360)) : 1] : []; })); // beam: full angle at half intensity -> exponent of the cosine
+    await eng.call('tables', { flags, swap, alias: aliases(M, flags), glow });
   }
   const keys = new WeakMap(); let keyNo = 0; /** the same for a geometry and all that share its vertices (the building replaces attributes when it cuts a floor) */
   const keyOf = g => { const p = g.attributes.position, k = keys.get(g) || keys.get(p) || `g${++keyNo}`; keys.set(g, k); keys.set(p, k); return k; };
@@ -110,6 +111,8 @@ export async function create(ctx) {
 
   // ================================================================ instances of the instancer
   const seedOf = (x, y, i) => { let h = Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((y * 1000) | 0, 19349663) ^ Math.imul(i + 1, 83492791); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; }; // as in instancer.js: the same shade as the drawn copy
+  /** wanted size: the instancer moves the borders only, here the whole thing is stretched */
+  const scaled = (a, s, wd) => { if (!wd) return [s, s, s]; const kx = wd[0] / (a.hx * 2), kz = wd[1] / (a.hz * 2); if (a.stretch) return [kx, s, a.stretch === 'wd' ? kz : s]; const k = Math.abs(kx / s - 1) > .06 ? s * Math.sqrt(Math.max(.4, kx / s * kz / s)) : s; return [k, k, k]; };
   /** Round lamps are bright and hang where everybody looks, eight corners would show in every pane: in the room they are made from their middle level (`a.mid` of the instancer) */
   const rounds = new WeakMap(), isRound = a => { if (!a.mid || !isLamp(a) || a.hx < .12 || Math.abs(a.hx - a.hz) > .02 * a.hx) return false; if (rounds.has(a)) return rounds.get(a); const sides = new Set(); for (const { attributes: { normal: { array: N, itemSize: s } } } of a.low) for (let i = 0; i < N.length; i += s) if (Math.hypot(N[i], N[i + 2]) > 16384) sides.add(Math.round(Math.atan2(N[i + 2], N[i]) * 3)); rounds.set(a, sides.size > 5); return sides.size > 5; };
   const assetsSent = new Set(); /** copies for `build` in the worker, which chooses their level of detail. items: [{ a: asset, it: item, up: height of its floor, weight, word }]; fine: round lamps round */
@@ -118,10 +121,10 @@ export async function create(ctx) {
     for (const { a, it: [x, y, z, rot, s, variant, wd, no], up, weight, word } of items) {
       if (!index.has(a)) { const round = fine && isRound(a), key = round ? `${a.path}#1` : a.path; index.set(a, index.size); names.push(key); if (!assetsSent.has(key)) { assetsSent.add(key); fresh.push([key, (round ? a.mid : a.low).map(g => partOf(g))]); if (fresh.length > 23) await send(); } }
       if (!(o % 768) && due()) await pause();
-      let sx = s, sy = s, sz = s; if (wd) { const kx = wd[0] / (a.hx * 2), kz = wd[1] / (a.hz * 2); if (a.stretch) { sx = kx; if (a.stretch === 'wd') sz = kz; } else if (Math.abs(kx / s - 1) > .06) sx = sy = sz = s * Math.sqrt(Math.max(.4, kx / s * kz / s)); } // wanted size: the instancer moves the borders only, here the whole thing is stretched
+      const [sx, sy, sz] = scaled(a, s, wd);
       data[o] = index.get(a); data[o + 1] = x; data[o + 2] = z + up; data[o + 3] = -y; data[o + 4] = rot * Math.PI / 180; data[o + 5] = sx; data[o + 6] = sy; data[o + 7] = sz; data[o + 8] = weight; data[o + 9] = seedOf(x, y, no); data[o + 10] = variant & 7; data[o + 11] = word; o += 12;
     }
-    await send(); return { keys: names, data, budget, lamps: [...index.keys()].map(isLamp) };
+    await send(); return { keys: names, data, budget, fine };
   }
   const box = M.light.outlines?.[5] || [[0, 0], [71, 39]], [x0, x1, y0, y1] = [0, 1].flatMap(k => [Math.min(...box.map(p => p[k])), Math.max(...box.map(p => p[k]))]), away = (x, y) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
   const sizeOf = (a, it) => a.r * it[4] / (away(it[0], it[1]) + 15); // seen from the building
@@ -147,22 +150,23 @@ export async function create(ctx) {
     const p = ctx.camera.position; for (let l = 0; l < 11; l++) { const y = levelY(l); if (p.y > y && p.y < y + (l ? 3.4 : 6.4) && M.light.inside(l, p.x, -p.z)) return l; }
     const open = store?.get('cutaway'); return open ? levelIndex(open) : -1;
   }
-  // ---------- lamps of that floor, for shaders that send shadow rays to them (rtLampNear … in trace.glsl.js)
-  const plans = new Map(); /** office number per square of the lamp table */
-  const squares = level => { let q = plans.get(level); if (!q) { const rooms = (ctx.offices || []).filter(o => o.level === levels[level].id && o.poly?.length > 2), [nx, ny] = SQUARES; plans.set(level, q = Uint8Array.from({ length: nx * ny }, (_, i) => rooms.find(o => inPoly(o.poly, (i % nx) * 2 + 1, (i / nx | 0) * 2 + 1))?.index || 0)); } return q; };
-  // A lamp is one point, 15 mm below the lowest thing that glows: shadow rays that aim at it (or beside it) must not end in its housing or in the ceiling
-  const DROP = .015, bottoms = new WeakMap(), bottomOf = (a, glows) => { let y = bottoms.get(a); if (y !== undefined) return y; y = Infinity; for (const g of a.low || []) { const { position, ids } = partOf(g); for (let i = 0; i < position.length / 3; i++) if (glows.has(ids[i * 2])) y = Math.min(y, position[i * 3 + 1]); } if (y === Infinity) return a.emit.y / Math.max(a.emit.w, 1e-6); bottoms.set(a, y); return y; };
-  let lampId = null, lampNo = 0, lampsDue = false; async function lampsOf(level, keys) {
-    const list = [], D = M.table.texture.image.data, W = M.table.texture.image.width * 4, { ids, defs } = M.table, rows = ids.map((id, i) => (['office', 'common', 'retail'].includes(defs[id]?.emit?.channel) ? i : -1)).filter(i => i >= 0), glows = new Set(rows);
-    for (const h of ctx.instancer?.handles || []) if (h.level === level && (h.visible || h.light)) for (const [a, items] of h.parts) if (isLamp(a)) for (const [x, y, z, , s] of items) list.push({ x, y: bottomOf(a, glows) * s + z - DROP, z: -y, I: a.emit.rgb.map(v => v * s * s), r: Math.sqrt(.45 * a.emit.w / Math.PI) * s, channel: LAMP_CHANNEL[a.emit.channel], office: h.office }); // 45 % of the light goes down, see instancer.js
-    const { out } = await eng.call('lamps', { keys, rows }); for (let i = 0; i < out.length; i += 8) { const [x, y, z, A, r, row, office, shut] = out.subarray(i, i + 8), o = row * W + 8; list.push({ x, y: y - DROP, z, I: [D[o] * A, D[o + 1] * A, D[o + 2] * A], r, channel: D[o + 3], office: office & 32767, shut }); }
-    return list;
+  // ---------- lights of that floor: whatever glows in it, as the engine finds it in the meshes (lights.rs); for shaders rtLight…, rtLamp… in trace.glsl.js
+  const plans = new Map(); /** office number per square of the table, 0 = common areas, 255 = outside of the building */
+  const squares = level => { let q = plans.get(level); if (!q) { const rooms = (ctx.offices || []).filter(o => o.level === levels[level].id && o.poly?.length > 2), [nx, ny] = SQUARES, spots = [[1, 1], [.1, .1], [1.9, .1], [1.9, 1.9], [.1, 1.9]]; plans.set(level, q = Uint8Array.from({ length: nx * ny }, (_, i) => { const x = (i % nx) * 2, y = (i / nx | 0) * 2; return spots.some(([a, b]) => M.light.inside(level, x + a, y + b)) ? rooms.find(o => inPoly(o.poly, x + 1, y + 1))?.index || 0 : 255; })); } return q; };
+  /** what glows of an asset, placed as in the asset (finest level: `a.glow` of the instancer) */
+  const glowing = a => a.glow.map(({ position, index, matrix: { elements: k }, material }) => { const P = floats(position, 3), q = new Float32Array(P.length); for (let i = 0; i < P.length; i += 3) for (let c = 0; c < 3; c++) q[i + c] = k[c] * P[i] + k[4 + c] * P[i + 1] + k[8 + c] * P[i + 2] + k[12 + c]; return { position: q, index: index && Uint32Array.from(index.array), material }; });
+  const glowSent = new Set(); let lampId = null, lampNo = 0, lampsDue = false; async function lightsOf(level, shell) {
+    const keys = [], at = new Map(), copies = [], fresh = []; for (const h of ctx.instancer?.handles || []) if (h.level === level && (h.visible || h.light)) for (const [a, items] of h.parts) {
+      if (a.state !== 'ready' || !a.glow) continue; if (!at.has(a)) { at.set(a, keys.push(a.path) - 1); if (!glowSent.has(a.path)) { glowSent.add(a.path); fresh.push([a.path, glowing(a)]); a.glow.length = 0; } }
+      for (const [x, y, z, rot, s, variant, wd] of items) if (!(variant & 8)) copies.push(at.get(a), x, z, -y, rot * Math.PI / 180, ...scaled(a, s, wd), h.office); // & 8: switched off
+    }
+    for (const { key, officeAdd } of shell) copies.push(keys.push(key) - 1, 0, 0, 0, 0, 1, 1, 1, -1 - officeAdd);
+    if (fresh.length) await eng.call('lights', { things: fresh }); await eng.call('lamps', { keys: shell.map(q => q.key) }); return { keys, copies: Float32Array.from(copies), here: squares(level) };
   }
   async function writeLamps() {
-    lampsDue = false; const no = ++lampNo, { level, lamps } = room, dim = G.uOfficeTex.value.image.data, tint = tintsOf(M), list = new Float32Array(lamps.length * 10);
-    lamps.forEach((l, i) => { const own = l.channel === LAMP_CHANNEL.office && l.office > 0, k = own ? dim[l.office * 4 + 1] / 255 : 1, c = own ? tint(l.office) : [1, 1, 1]; list.set([l.x, l.y, l.z, l.r, l.I[0] * k * c[0], l.I[1] * k * c[1], l.I[2] * k * c[2], l.channel, l.office, l.shut || 0], i * 10); });
-    const { out } = await eng.call('lampTable', { list, here: squares(level) }), id = await load(out); if (no !== lampNo) { if (id !== null) eng.S.drop_blas(id); return; }
-    const old = lampId; lampId = id; U.uRtRoom.value.y = id === null ? 0 : eng.S.first(id); stats.lamps = id === null ? 0 : lamps.length; if (old !== null) eng.S.drop_blas(old);
+    lampsDue = false; const no = ++lampNo, D = G.uOfficeTex.value.image.data, tint = tintsOf(M), dim = new Float32Array(G.uOfficeCount.value * 4); for (let r = 0; r < dim.length / 4; r++) { dim.set(tint(r), r * 4); dim[r * 4 + 3] = D[r * 4 + 1] / 255; }
+    const { out } = await eng.call('lampTable', { dim }), id = await load(out); if (no !== lampNo) { if (id !== null) eng.S.drop_blas(id); return; }
+    const old = lampId; lampId = id; U.uRtRoom.value.y = id === null ? 0 : eng.S.first(id); stats.lamps = id === null ? 0 : out[14]; if (old !== null) eng.S.drop_blas(old);
   }
   const palettesOf = level => { const o = G.uOfficeTex.value.image.data; return (ctx.offices || []).filter(q => q.level === levels[level]?.id).map(q => o[q.index * 4]).join(); };
   const signature = level => { let n = 0, s = 0; for (const { h, a, it } of instances(level)) { n++; s = (Math.imul(s, 31) + it[0] * 100 + it[1] * 7919 + it[3] * 13 + a.index * 101 + h.office) | 0; } return [level, n, s, palettesOf(level), layouts, shells.get(level)?.length || 0].join('|'); };
@@ -171,12 +175,12 @@ export async function create(ctx) {
     roomBusy = true; todo.room.due = Infinity; try {
       const sig = signature(level); if (room?.sig === sig) return; await tables(); const id = levels[level].id, list = [], items = [], walls = ctx.interiors?.proxies?.(id) || [], things = [], tidy = [], round = new Map(); let extra = 0;
       for (const s of shells.get(level) || []) { if (parts.has(s.key)) { (s.walls ? things : tidy).push([s.key, [parts.get(s.key)]]); parts.delete(s.key); sent.add(s.key); } if (!s.walls) list.push({ key: s.key, officeAdd: s.officeAdd }); }
-      if (tidy.length) await eng.call('keep', { things: tidy, tiny: STUDS }); if (things.length) await eng.call('keep', { things }); const lamps = await lampsOf(level, list.map(e => e.key));
+      if (tidy.length) await eng.call('keep', { things: tidy, tiny: STUDS }); if (things.length) await eng.call('keep', { things }); const lights = await lightsOf(level, list.slice());
       for (const m of walls) { const g = m.geometry, n = Math.min(g.drawRange.count, g.index?.count || 0); if (n && sent.has(keyOf(g))) list.push({ key: keyOf(g), index: g.index.array.slice(0, n), officeAdd: m.userData.office || 0 }); }
-      for (const { h, a, it } of instances(level)) { const r = a.r * it[4]; if (r < .12 && !a.emit) continue; items.push({ a, it, up: 0, weight: Math.max(r * r, .02), word: 32768 | h.office }); if (isRound(a)) round.set(a, (round.get(a) || 0) + 1); }
+      for (const { h, a, it } of instances(level)) { const r = a.r * it[4]; if (r < .12 && !a.glow) continue; items.push({ a, it, up: 0, weight: Math.max(r * r, .02), word: 32768 | h.office }); if (isRound(a)) round.set(a, (round.get(a) || 0) + 1); }
       for (const i of items) if (round.has(i.a)) { const few = round.get(i.a) < 13; i.weight *= few ? 30 : 4; extra += few ? i.a.tris[1] : 200; } // made coarser a globe is as angular as before: where there are few of them, they stay as they are
-      if (!list.length && !items.length) return; const { out, ms } = await eng.call('build', { list, copies: await copies(items, (ROOM[ctx.quality.name] || ROOM.high) + Math.min(extra, 16e3), true), passes: 0, offices: Uint8Array.from({ length: G.uOfficeCount.value }, (_, i) => G.uOfficeTex.value.image.data[i * 4]) });
-      const blas = await load(out); if (blas === null) return; const old = room; room = { level, sig, thing: put({ shape: { id: blas, key: `room${++jobs}`, users: 1, tris: 0 }, at: [0, levelY(level), 0, 0, 1], on: true, words: new Uint32Array([0, 0, level | 128 << 8, 0, 0, 0, 0, 0]), follow: null }), lamps }; if (old) take(old.thing); await writeLamps(); // both rooms change in the same top level
+      if (!list.length && !items.length) return; const { out, ms } = await eng.call('build', { list, copies: await copies(items, (ROOM[ctx.quality.name] || ROOM.high) + Math.min(extra, 16e3), true), passes: 0, lights, offices: Uint8Array.from({ length: G.uOfficeCount.value }, (_, i) => G.uOfficeTex.value.image.data[i * 4]) });
+      const blas = await load(out); if (blas === null) return; const old = room; room = { level, sig, thing: put({ shape: { id: blas, key: `room${++jobs}`, users: 1, tris: 0 }, at: [0, levelY(level), 0, 0, 1], on: true, words: new Uint32Array([0, 0, level | 128 << 8, 0, 0, 0, 0, 0]), follow: null }) }; if (old) take(old.thing); await writeLamps(); // both rooms change in the same top level
       stats.triangles.room = out[3]; stats.ms.room = Math.round(ms); stats.room = level;
     } finally { roomBusy = false; }
   }
@@ -208,10 +212,12 @@ export async function create(ctx) {
 
   // ================================================================ questions on the processor: same data, same answers as the picture
   const at = (ray, f, ...more) => { const o = ray.origin, d = ray.direction; return f.call(eng.S, o.x, o.y, o.z, d.x, d.y, d.z, ...more); };
-  /** nearest surface along a THREE.Ray (unit direction): { distance, point, normal, kind: 'static' | 'ground' | 'thing', thing, office, inside, material } or null */
+  /** mean colour (linear) of a row of the material table; where the thing brings its paint along, that one */
+  const colourOf = (row, thing) => { if (row >= PAINT_ROW) return PAINTS[row - PAINT_ROW]; const { data: D, width: w } = M.table.texture.image, o = row * w * 4, h = THREE.DataUtils.fromHalfFloat; return D[o + 18] === 7 && thing ? [h(thing.words[0] & 65535), h(thing.words[0] >>> 16), h(thing.words[1] & 65535)] : [D[o + 20], D[o + 21], D[o + 22]]; };
+  /** nearest surface along a THREE.Ray (unit direction): { distance, point, normal, kind: 'static' | 'ground' | 'thing', thing, office, inside, material, row: of the material table, albedo: [r, g, b] | null } or null */
   function pick(ray, far = 900) {
     if (!eng || !live) return null; const r = at(ray, eng.S.pick, far); if (!r.length) return null; let thing = null; if (r[4] >= 0) for (const t of placed) if (t.item === r[4]) { thing = t; break; }
-    return { distance: r[0], point: ray.origin.clone().addScaledVector(ray.direction, r[0]), normal: new THREE.Vector3(r[1], r[2], r[3]), kind: r[4] >= 0 ? 'thing' : r[4] < -1 ? 'ground' : 'static', thing: thing?.follow || thing?.handle || null, office: r[6] & 32767, inside: !!(r[6] & 32768), material: M.table.ids[r[7]] ?? null, triangle: r[5] };
+    return { distance: r[0], point: ray.origin.clone().addScaledVector(ray.direction, r[0]), normal: new THREE.Vector3(r[1], r[2], r[3]), kind: r[4] >= 0 ? 'thing' : r[4] < -1 ? 'ground' : 'static', thing: thing?.follow || thing?.handle || null, office: r[6] & 32767, inside: !!(r[6] & 32768), material: M.table.ids[r[7]] ?? null, row: r[7], albedo: r[4] < -1 ? null : colourOf(r[7], thing), triangle: r[5] };
   }
   const occluded = (ray, far = 900) => !!eng && live && at(ray, eng.S.occluded, far);
   /** how far a ball can go: { distance, normal | null } */
