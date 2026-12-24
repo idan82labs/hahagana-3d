@@ -1,5 +1,6 @@
 """Boxes reserved in the atlas for the distance views (LOD2): <plant>_s0/_s1 = side views, <plant>_t = top view.  px = (w, h)"""
 VIEWS = {}
+HEAD = .8      # the pictures are stored brighter by 1 / HEAD and tinted with HEAD, so that gain.json can also brighten a plant
 def _v(name, w, h, top=None, n=2):
     for i in range(n): VIEWS[f"{name}_s{i}"] = (w, h)
     if top: VIEWS[f"{name}_t"] = (top, top) if isinstance(top, int) else top

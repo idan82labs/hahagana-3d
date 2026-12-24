@@ -47,6 +47,7 @@ void main() {
   vec4 hv, h2; vec3 his; vec2 keep = vec2(1.);
   if (still > .5) { hv = texelFetch(uHist, ivec2(gl_FragCoord.xy), 0); h2 = texelFetch(uHist2, ivec2(gl_FragCoord.xy), 0); his = enc(hv.rgb); h2.b = fract(h2.b); }
   else {
+    vec4 pf = pa * (near / max(back, 1e-9)) + pb; float slip = pf.w > 0. ? length((pf.xy / pf.w - pc.xy / pc.w) * .5 * uOut.xy) : 9.; // how far the background slides behind the edge in this pixel
     vec2 p = floor(h * uOut.xy - .5) + .5; float zh = 1. / max(max(max(hz(p), hz(p + vec2(1., 0.))), max(hz(p + vec2(0., 1.)), hz(p + 1.))), 1e-6);
     float slope = near / max(back, 1e-9) - 1.; // depth range of the neighbourhood: a floor seen at a grazing angle is no edge
     if (zh < pc.w * (1. - clamp(slope * 1.5, .015, .3))) {
@@ -54,10 +55,12 @@ void main() {
       if (t > 0.) { // g: from the background's previous position to that of the nearer surface; hit: how much of this pixel it still touches
         vec2 g = ((pa.xy * t + pb.xy) / zh * .5 + .5) - n0, q = (h + g) * uOut.xy - .5, f = fract(q); q = floor(q) + .5; px = length(g * uOut.xy);
         float hit = dot(step(abs(vec4(hz(q), hz(q + vec2(1., 0.)), hz(q + vec2(0., 1.)), hz(q + 1.)) * zh - 1.), vec4(.03)), vec4((1. - f.x) * (1. - f.y), f.x * (1. - f.y), (1. - f.x) * f.y, f.x * f.y));
+        if (any(lessThan(h + g, vec2(0.))) || any(greaterThan(h + g, vec2(1.)))) hit = 0.; // it came in from outside the picture: nothing is known about it
         if (hit > .5) { age = floor(texelFetch(uHist2, clamp(ivec2((h + g) * uOut.xy), ivec2(0), ivec2(uOut.xy) - 1), 0).b) + 1.; if (age < 9.) { h += g; px = 0.; near /= t; } else age = 0.; }
       }
       keep = 1. - smoothstep(uHis.yy, uHis.zw, vec2(px));
     }
+    keep.x *= 1. - smoothstep(uHis.z, uHis.z * 3., slip); // the memory of flicker holds only while both move together: a light passing behind an edge must not stick to it
     h2 = textureLod(uHist2, h, 0.); h2.b = fract(texelFetch(uHist2, clamp(ivec2(h * uOut.xy), ivec2(0), ivec2(uOut.xy) - 1), 0).b); hv = textureLod(uHist, h, 0.); his = history(h);
   }
   float n = hv.a * keep.y, live = max(max(dyn, h2.b * .9), 1. - resp), st = sqrt(max(h2.r, 0.)) * keep.x; // temporal deviation of this surface point

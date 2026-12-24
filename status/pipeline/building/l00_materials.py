@@ -38,14 +38,14 @@ add("bld_joint_dark", "#2a241d", rough=.95, spec=.2)
 add("bld_slat_walnut", "#806551", "wood_walnut", .55, spec=.42, grain=True); add("bld_slat_warm", "#94694a", "wood_walnut", .52, spec=.42, grain=True); add("bld_slat_oak", "#c59a68", "wood_oak", .52, spec=.42, grain=True)
 add("bld_plank_oak", "#c8a070", "wood_oak", .5, spec=.42, grain=True); add("bld_plank_smoked", "#4a3626", "wood_oak", .55, spec=.42, grain=True)
 add("bld_mirror_bronze", "#6d5039", rough=.06, metal=1, cr=.05); add("bld_brass_dark", "#a9824c", "metal_brushed", .30, metal=1, aniso=.5)
-add("bld_stone_wall", "#cabdac", "stone_beige", .55, spec=.5, flags=["stochastic"], grain=True); add("bld_stone_floor", "#a4978a", "stone_beige_slabs", .34, spec=.5, coat=.15, cr=.12)
+add("bld_stone_wall", "#cabfb1", "stone_beige", .55, spec=.5, flags=["stochastic"], grain=True); add("bld_stone_floor", "#a4998d", "stone_beige_slabs", .34, spec=.5, coat=.15, cr=.12)
 add("bld_stone_dark", "#37312c", "stone_beige", .38, spec=.5, coat=.2, cr=.12, flags=["stochastic"], grain=True)
 # goods
 add("bld_glass_amber", "#7a3f10", rough=.08, spec=.6, coat=.8, cr=.03); add("bld_glass_green", "#1f3a20", rough=.08, spec=.6, coat=.8, cr=.03); add("bld_glass_clear", "#c3cdc8", rough=.06, spec=.6, coat=.8, cr=.03)
 add("bld_label", "#ffffff", rough=.7, spec=.4); add("bld_bread", "#ffffff", rough=.8, spec=.35, sheen=.1); add("bld_wicker", "#b98d55", "rope_beige", .85, spec=.35)
 # light
 add("bld_led_shop", "#fff1d8", rough=.5, emit=led("#ffc987", 5.0, "retail")); add("bld_backlit_amber", "#ffe2b4", rough=.6, spec=.4, emit=led("#ffb35c", .42, "retail")); add("bld_backlit_white", "#ffffff", rough=.6, spec=.4, emit=led("#ffe9cc", .5, "retail"))
-add("bld_spot_shop", "#fff1d8", rough=.4, emit=led("#ffc98f", 62.0, "retail")); add("bld_spot_lobby", "#fff1d8", rough=.4, emit=led("#ffdcae", 26.0, "common"))
+add("bld_spot_shop", "#fff1d8", rough=.4, emit=led("#ffc98f", 62.0, "retail")); add("bld_spot_lobby", "#fff1d8", rough=.4, emit=led("#ffe3c0", 26.0, "common"))
 add("bld_uplight", "#fff1d8", rough=.4, emit=led("#ffc27a", 9.0, "common")); add("bld_ceiling_glow", "#fffaf0", rough=.7, spec=.3, emit=led("#ffe3bf", .55, "common"))
 # soft goods and paints
 add("bld_curtain_linen", "#d9c7a5", "fabric_melange", .94, nrm=.7, spec=.3, sheen=.25, flags=["two_sided"]); add("bld_curtain_rust", "#8a4a30", "fabric_melange", .94, nrm=.7, spec=.3, sheen=.3, flags=["two_sided"])

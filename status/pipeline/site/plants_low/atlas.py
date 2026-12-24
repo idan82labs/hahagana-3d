@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 from common import *
 from leaves import bleed
+from views import HEAD, VIEWS
 
 S, PAD = 4096, 6
 ATL = CACHE / "atlas"; IMP = CACHE / "imp"; ATL.mkdir(exist_ok=True); IMP.mkdir(exist_ok=True)
@@ -95,11 +96,10 @@ def cells():
 
 def layout():
     C = cells(); sz = {n: (c["size"][0] + 2 * PAD, c["size"][1] + 2 * PAD) for n, c in C.items()}
-    from views import VIEWS as V
-    sz.update({n: (w + 2 * PAD, h + 2 * PAD) for n, (w, h) in V.items()}); sz = {n: ((w + 3) // 4 * 4, (h + 3) // 4 * 4) for n, (w, h) in sz.items()}; print(f"{len(sz)} cells, {sum(a * b for a, b in sz.values()) / S / S:.3f} of the atlas"); pos = pack(sz); L = {}
+    sz.update({n: (w + 2 * PAD, h + 2 * PAD) for n, (w, h) in VIEWS.items()}); sz = {n: ((w + 3) // 4 * 4, (h + 3) // 4 * 4) for n, (w, h) in sz.items()}; print(f"{len(sz)} cells, {sum(a * b for a, b in sz.values()) / S / S:.3f} of the atlas"); pos = pack(sz); L = {}
     for n, (x, y) in pos.items():
         if n in C: w, h = C[n]["size"]; L[n] = dict(rect=[x + PAD, y + PAD, w, h], win=[float(v) for v in C[n]["win"]])
-        else: L[n] = dict(rect=[x + PAD, y + PAD, *V[n]], win=None)
+        else: L[n] = dict(rect=[x + PAD, y + PAD, *VIEWS[n]], win=None)
     (CACHE / "layout.json").write_text(json.dumps(L)); return L
 
 
@@ -116,23 +116,33 @@ def compose(maps=("albedo", "normal", "arh")):
             c = C[n]; x, y, w, h = l["rect"]; wr = bool(c["wrap"]) if "wrap" in c or isinstance(c, Cell) else False
             def pw(q): z = ((0, 0),) * (q.ndim - 2); return np.pad(np.pad(q, ((0, 0), (P, P)) + z, mode="wrap" if wr else "edge"), ((P, P), (0, 0)) + z, mode="edge")
             s = np.s_[y - P:y + h + P, x - P:x + w + P]
-            if k == "albedo": O[s] = np.dstack([pw(c["rgb"]), pw(c["a"]) if wr else np.pad(c["a"], P)])
+            if k == "albedo": rgb = lin2srgb(np.clip(srgb2lin(c["rgb"]) / HEAD, 0, 1)) if n in VIEWS else c["rgb"]; O[s] = np.dstack([pw(rgb), pw(c["a"]) if wr else np.pad(c["a"], P)])
             elif k == "normal": O[s] = pw(c["n"])
             else: O[s] = pw(np.dstack([1 - .5 * (1 - c["ao"]), c["r"], c["t"]]))
         np.save(ATL / f"{k}.npy", O.astype(np.float16)); v = np.clip(O[..., [2, 1, 0, 3]] if k == "albedo" else O[..., ::-1] * .5 + .5 if k == "normal" else O[..., ::-1], 0, 1); v = (v * 255 + .5).astype(np.uint8); cv2.imwrite(str(ATL / f"{k}.png"), v, [cv2.IMWRITE_PNG_COMPRESSION, 1]); cv2.imwrite(str(ATL / f"half_{k}.png"), cv2.resize(v, (S // 2, S // 2), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_PNG_COMPRESSION, 1])
 
 
+def cover_gain(q, mask, cap=8.0):
+    """factor for the alpha q of a smaller picture, so that every part of it keeps the opaque share it has in `mask` (test at .5); thin outer blades survive like the dense middle"""
+    import cv2
+    h, w = q.shape; ny, nx = max(1, min(6, h // 5)), max(1, min(6, w // 5)); C = cv2.resize(mask.astype(np.float32), (nx, ny), interpolation=cv2.INTER_AREA).reshape(ny, nx); T = np.ones((ny, nx), np.float32); y, x = np.linspace(0, h, ny + 1).round().astype(int), np.linspace(0, w, nx + 1).round().astype(int)
+    for j in range(ny):
+        for i in range(nx):
+            if C[j, i] > .003: T[j, i] = np.quantile(q[y[j]:y[j + 1], x[i]:x[i + 1]], 1 - min(1, C[j, i]))
+    return np.clip(.5 / np.maximum(cv2.resize(T, (w, h), interpolation=cv2.INTER_LINEAR).reshape(h, w), .02), .8, cap)
+
+
 def chain(m, first=0):
-    """mip levels of one map (levels above `first` are skipped); colour weighted by alpha, alpha rescaled per cell so that the opaque share stays the same (thin leaves do not dissolve), roughness raised by lost normal detail"""
+    """mip levels of one map (levels above `first` are skipped); colour weighted by alpha, alpha rescaled so that the opaque share stays the same (thin leaves do not dissolve), roughness raised by lost normal detail"""
     L = json.loads((CACHE / "layout.json").read_text()); load = lambda k: np.load(ATL / f"{k}.npy").astype(np.float32); a = load("albedo"); X = [srgb2lin(np.clip(a[..., :3], 0, 1)).astype(np.float32)] if m == "albedo" else [load("normal")] if m == "normal" else [load("arh"), load("normal")]; a = a[..., 3].copy(); o = []; half = lambda x: (x[::2, ::2] + x[1::2, ::2] + x[::2, 1::2] + x[1::2, 1::2]) / 4; k = 1
-    cov = {n: float((a[y:y + h, x:x + w] > .5).mean()) for n, (x, y, w, h) in ((n, l["rect"]) for n, l in L.items())}
+    msk = {n: a[y:y + h, x:x + w] > .5 for n, (x, y, w, h) in ((n, l["rect"]) for n, l in L.items())} if m == "albedo" else {}
     while True:
         if k >= 1 << first:
             if m == "albedo":
                 b = a.copy()
                 for n, l in L.items() if k > 1 else ():
-                    if not .002 < cov[n] < .985: continue
-                    x, y, w, h = l["rect"]; s = np.s_[y // k:max(y // k + 1, -(-(y + h) // k)), x // k:max(x // k + 1, -(-(x + w) // k))]; q = a[s]; t = np.quantile(q, 1 - min(1, cov[n] * w * h / (q.size * k * k))); b[s] = np.clip(q * np.clip(.5 / max(t, .02), .8, 6), 0, 1)
+                    if not .002 < msk[n].mean() < .985: continue
+                    x, y, w, h = l["rect"]; s = np.s_[y // k:max(y // k + 1, -(-(y + h) // k)), x // k:max(x // k + 1, -(-(x + w) // k))]; b[s] = np.clip(a[s] * cover_gain(a[s], msk[n]), 0, 1)
                 o.append(np.dstack([lin2srgb(np.clip(X[0], 0, 1)), np.clip(b, 0, 1)]))
             elif m == "normal": o.append(X[0] / np.maximum(np.linalg.norm(X[0], axis=2, keepdims=True), 1e-6) * .5 + .5)
             else: Q = X[0]; o.append(np.clip(np.dstack([Q[..., 0], np.sqrt(np.clip(Q[..., 1] ** 2 + .35 * (1 - np.minimum(1, np.linalg.norm(X[1], axis=2))), 0, 1)), Q[..., 2]]), 0, 1))

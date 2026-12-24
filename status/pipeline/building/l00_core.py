@@ -15,6 +15,8 @@ CLAD = {"north": .03, "lift": .03, "hall": .0}                # stone in front o
 def core(C, plan=None, layout=None, out=None):
     if out: interior_fit.OUT = Path(out); A.OUT.append(Path(out)); (Path(out) / "assets/geo").mkdir(parents=True, exist_ok=True)
     g = C.g; load = ip.pt.load_level; P = json.loads(json.dumps(g.P)); ip.pt.load_level = lambda lv, *a, **k: copy.deepcopy(P) if lv == "L00" else load(lv, *a, **k)
+    gl = {w["id"] for w in g.glass}; P["doors"] = [d for d in P["doors"] if d.get("wall") not in gl]                         # doors in glazed partitions: l00_finish
+    own = {c["id"] for c in g.columns if c["facade"]}; P["solids"] = [q for q in P["solids"] if q["id"] not in own]          # column of the facade team
     try: L = ip.Level("L00")
     finally: ip.pt.load_level = load
     for p in L.problems:
@@ -59,14 +61,14 @@ def stairs(C, B, L):
         else: turns = [F] * max(2, round(H / n / .16)); C.g.notes.append(f"stairs {d['id']}: {n} risers in the plan, {n * len(turns)} built ({H / n / len(turns) * 1000:.0f} mm each, {len(turns)} turns)")
         total = sum(f["risers"] for t in turns for f in t); z = 0.0; r = next((r for r in L.rooms if r.id == d["id"]), None); room = (r.poly if r else Polygon(d["poly"])).buffer(.001)
         used = [Polygon([*(tuple(p) for p in f["treads"][0]), *(tuple(p) for p in f["treads"][-1][::-1])]).convex_hull for f in F] + ([Polygon(d["landing"])] if d.get("landing") else []) + ([Polygon(d["well"])] if d.get("well") else [])
-        mid = room.difference(unary_union(used).buffer(.02, join_style=2)).buffer(-.12, join_style=2).buffer(.12, join_style=2); mid = max(polys(mid), key=lambda p: p.area, default=Polygon())
+        mid = room.difference(unary_union(used).buffer(.002, join_style=2)).buffer(-.12, join_style=2).buffer(.12, join_style=2); mid = max(polys(mid), key=lambda p: p.area, default=Polygon())
         for k, t in enumerate(turns):
             h = H * sum(f["risers"] for f in t) / total; q = copy.copy(L); q.h = h; q.P = dict(stairs=[dict(d, flights=t, risers=sum(f["risers"] for f in t))]); b = copy.copy(B); b.L = q; b.core, b.ceil = (Loc(C.core if k == 0 else C.ceil, z=z), Loc(C.ceil, z=z)); interior_core.stairs(b)
             if d.get("landing"): c = Polygon(d["landing"]); x0, y0, x1, y1 = c.bounds; C.lamp("lamp_linear_120", c.centroid.coords[0], 0 if x1 - x0 > y1 - y0 else 90, z + h * t[0]["risers"] / sum(f["risers"] for f in t) - .205, ref=d["id"])
             z += h; last = k == len(turns) - 1
             if not last and not mid.is_empty:
-                B.flat(C.ceil, "terrazzo", mid, z); B.flat(C.ceil, "plaster_white", mid, z - .20, up=False); B.edges(C.ceil, "plaster_white", mid, z - .20, z)
-            if not mid.is_empty: C.lamp("lamp_linear_120", mid.representative_point().coords[0], 0, TOP if last else z - .205, ref=d["id"])
+                B.flat(C.ceil, "terrazzo", mid, z); B.flat(C.ceil, "plaster_white", mid, z - SLAB, up=False); B.edges(C.ceil, "plaster_white", mid, z - SLAB, z)        # as thick as a slab: the flights end against it
+            if not mid.is_empty: C.lamp("lamp_linear_120", mid.representative_point().coords[0], 0, TOP if last else z - SLAB - .002, ref=d["id"])
 
 
 def signs(C):

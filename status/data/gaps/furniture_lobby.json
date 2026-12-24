@@ -6,6 +6,12 @@
   "confidence": 0.7
  },
  {
+  "item": "lobby_desk_dark (page 12 desk)",
+  "what_is_missing": "Page 12 shows a second, straight desk with a dark front, half hidden behind a man. Its length, its back side and the stone type cannot be read, and it is not known whether the building gets both desks.",
+  "what_we_assumed": "3.30 m long, 1.12 m high, bronze frame, polished brown marble with light veins (own texture), logo 0.80 m wide in the middle, warm light line at the foot; staff side like the page 11 desk. Use one of the two desks, or both on different floors.",
+  "confidence": 0.5
+ },
+ {
   "item": "lobby_table_l / lobby_table_s heights",
   "what_is_missing": "The seed heights (0.36 and 0.30 m) do not let the small table slide under the large one as on page 11.",
   "what_we_assumed": "Large table 0.40 m high (underside of the top 0.285 m), small table 0.28 m. Place the small one 0.78 m from the centre of the large one.",

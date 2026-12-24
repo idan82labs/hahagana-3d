@@ -45,7 +45,7 @@ def ground(p, z=.002):
             elif d > 0: P[:, 2] = np.maximum(P[:, 2], z)
 
 
-@plant("lavender_a", "Lavender, large mound", "לבנדר, גוש גדול", (1.2, 1.2, .95))
+@plant("lavender_a", "Lavender, large mound", "לבנדר, גוש גדול", (1.2, 1.2, .95), far=dict(q=86, cap="side", rings=(0, .36, .74)))
 def _(L): return lavender("lavender_a", L, 1.2, .95, (470, 260), (40, 32), (170, 110))
 
 
@@ -54,7 +54,7 @@ def _(L): return lavender("lavender_b", L, .7, .6, (280, 150), (24, 20), (110, 7
 
 
 # ------------------------------------------------------------------ Mexican bush sage
-@plant("salvia_a", "Mexican bush sage", "מרווה סגולה", (1.35, 1.35, 1.1))
+@plant("salvia_a", "Mexican bush sage", "מרווה סגולה", (1.35, 1.35, 1.1), far=dict(q=86, cap="side", rings=(0, .36, .74)))
 def _(L):
     p = Plant("fol_purple", (0, 0, .15), (.62, .62, .92), .65, hmax=1.1, wind=(.02, .85)); big = (1, 1.25)[L]
     for i in range((170, 100)[L]):
@@ -65,7 +65,7 @@ def _(L):
 
 
 # ------------------------------------------------------------------ rosemary
-@plant("rosemary_a", "Rosemary", "רוזמרין", (.95, .95, .78))
+@plant("rosemary_a", "Rosemary", "רוזמרין", (.95, .95, .78), far=dict(q=86, cap="side", rings=(0, .36, .74)))
 def _(L):
     p = Plant("fol_green", (0, 0, .10), (.46, .46, .66), .62, hmax=.78, wind=(.02, .45)); big = (1, 1.15)[L]
     for i in range((560, 330)[L]):
@@ -163,10 +163,10 @@ def _(L):
                 if P4[:, 2].max() < .0: continue
                 if np.cross(P4[1] - P4[0], P4[2] - P4[0]) @ q[0] < 0: P4, q = P4[::-1], q[::-1]
                 P4 = P4.copy(); P4[:, 2] = np.maximum(P4[:, 2], .0); quad(p, "fill_box", P4, q, rnd("tc", f, i, j), .60 + .22 * float(np.clip(q[:, 2].mean(), -.5, 1)))
-    for i in range((980, 520)[L]):
-        r = rnd("tb", i); d = hemi(i, 1, -.90, 1); b = c + d * (.655 + r.uniform(-.012, .018)); t = unit(np.cross(d, r.normal(size=3))); t = unit(t + UP * .35 * (1 - abs(d[2]))); g = unit(t * r.uniform(.55, .95) + d * r.uniform(.55, .95)); q = r.uniform(.80, 1.08) * (1, 1.32)[L]; T = b + g * q * .13; e = np.linalg.norm(T - c); b = b - d * max(0, e - (.752 + r.uniform(-.01, .008))); u = .5 + .5 * d[2]
+    for i in range((2050, 520)[L]):
+        r = rnd("tb", i); d = hemi(i, 1, -.90, 1); b = c + d * (.655 + r.uniform(-.012, .018)); t = unit(np.cross(d, r.normal(size=3))); t = unit(t + UP * .35 * (1 - abs(d[2]))); g = unit(t * r.uniform(.55, .95) + d * r.uniform(.55, .95)); q = r.uniform(.80, 1.08) * (.66, 1.32)[L]; T = b + g * q * .13; e = np.linalg.norm(T - c); b = b - d * max(0, e - (.752 + r.uniform(-.01, .008))); u = .5 + .5 * d[2]
         if (b + g * .05)[2] < .02: continue
-        p.card(f"box{i % 4}", b, g, d + r.normal(size=3) * .25, q, (2, 1)[L], r.uniform(-.2, .5), tint=tint(r, .74, 1, .07), ph=r.random(), ao=(.62 + .38 * u) * r.uniform(.86, 1), out=unit(d + r.normal(size=3) * .12))
+        p.card(f"box{i % 4}", b, g, d + r.normal(size=3) * .25, q, 1, r.uniform(-.2, .5), tint=tint(r, .74, 1, .07), ph=r.random(), ao=(.62 + .38 * u) * r.uniform(.86, 1), out=unit(d + r.normal(size=3) * .12))
     p.tube("bark_wood", [(0, 0, 0), (0, 0, .12)], [.045, .04], 6, tint=(.8, .75, .7)); ground(p, 0); return p
 
 
@@ -188,94 +188,96 @@ def _(L):
             for i in range((2, 1)[L]):
                 n1, n2 = (3, 2)[L], (2, 1)[L]; y0, y1 = -D / 2 + e + (D - 2 * e) * i / n2, -D / 2 + e + (D - 2 * e) * (i + 1) / n2; z0, z1 = (H - e) * j / n1, (H - e) * (j + 1) / n1; xe = s * (W / 2 - .045); P4 = np.array([(xe, y0, z0), (xe, y1, z0), (xe, y1, z1), (xe, y0, z1)]); N = np.tile([s, 0, 0], (4, 1)); P4 = P4 if s > 0 else P4[::-1]; quad(p, "fill_box", P4, N, rnd("he", s, i, j), .55)
     per = np.array([0, H, D - .06, H, 0]); tot = 2 * H + D
-    for i in range((720, 400)[L]):
+    for i in range((1450, 400)[L]):
         r = rnd("hb", i); u, v = seq(i, 2); s = u * tot; x = (v - .5) * W
         if s < H: P, d = np.array([x, -D / 2 + e, s]), np.array([0, -1, 0.])
         elif s < H + D: P, d = np.array([x, -D / 2 + (s - H), H - e]), UP
         else: P, d = np.array([x, D / 2 - e, s - H - D]), np.array([0, 1., 0])
         if d[2] == 0 and P[2] > H - .10: d = unit(d + UP * (P[2] - H + .10) * 8)
         elif d[2] > .5 and abs(P[1]) > D / 2 - .10: d = unit(UP + np.array([0, np.sign(P[1]), 0]) * (abs(P[1]) - D / 2 + .10) * 8)
-        P = P - d * .02; P[1] = np.clip(P[1], -D / 2 + e - .01, D / 2 - e + .01); P[2] = min(P[2], H - e); t = unit(np.cross(d, r.normal(size=3))); t = unit(t + UP * .5 * (1 - abs(d[2]))); g = unit(t * r.uniform(.6, .95) + d * r.uniform(.45, .8)); q = r.uniform(.78, 1.05) * (1, 1.32)[L]; tip = P + g * q * .135; hw = .045 * q; ov = max(0, abs(tip[1]) + hw * abs(d[1]) * .4 - (D / 2 + .008)) * (abs(d[1]) > .3), max(0, tip[2] - (H + .008)); P = P - np.array([0, np.sign(tip[1]) * ov[0], ov[1]])
+        P = P - d * .02; P[1] = np.clip(P[1], -D / 2 + e - .01, D / 2 - e + .01); P[2] = min(P[2], H - e); t = unit(np.cross(d, r.normal(size=3))); t = unit(t + UP * .5 * (1 - abs(d[2]))); g = unit(t * r.uniform(.6, .95) + d * r.uniform(.45, .8)); q = r.uniform(.78, 1.05) * (.66, 1.32)[L]; tip = P + g * q * .135; hw = .045 * q; ov = max(0, abs(tip[1]) + hw * abs(d[1]) * .4 - (D / 2 + .008)) * (abs(d[1]) > .3), max(0, tip[2] - (H + .008)); P = P - np.array([0, np.sign(tip[1]) * ov[0], ov[1]])
         if P[2] + g[2] * .06 < .015: P[2] = .02
-        p.card(f"box{i % 4}", P, g, d + r.normal(size=3) * .25, q, (2, 1)[L], r.uniform(-.2, .45), tint=tint(r, .74, 1, .07), ph=r.random(), ao=(.66 + .34 * smoothstep(0, .8, P[2])) * r.uniform(.84, 1), out=unit(d + r.normal(size=3) * .14))
-    for i in range((130, 70)[L]):      # leaves of the ends (hidden when modules are lined up)
-        r = rnd("hn", i); u, v = seq(i // 2, 3); s = 1 if i % 2 else -1; d = np.array([s, 0, 0.]); P = np.array([s * (W / 2 - .062), (u - .5) * (D - .12), .04 + v * (H - .10)]); g = unit(unit(np.cross(d, r.normal(size=3))) + UP * .35 + d * .55); p.card(f"box{i % 4}", P, g, d, r.uniform(.75, .95) * (1, 1.5)[L], (2, 1)[L], .3, tint=tint(r, .74, 1, .07), ph=r.random(), ao=.8, out=d)
+        p.card(f"box{i % 4}", P, g, d + r.normal(size=3) * .25, q, 1, r.uniform(-.2, .45), tint=tint(r, .74, 1, .07), ph=r.random(), ao=(.66 + .34 * smoothstep(0, .8, P[2])) * r.uniform(.84, 1), out=unit(d + r.normal(size=3) * .14))
+    for i in range((560, 90)[L]):      # shoots of the ends (hidden when modules are lined up)
+        r = rnd("hn", i); u, v = seq(i // 2, 3); s = 1 if i % 2 else -1; y, z = (u - .5) * (D - 2 * e + .02), .02 + v * (H - e - .02); ry, rz = max(0, abs(y) - D / 2 + .11) * 9, max(0, z - H + .13) * 7; d = unit(np.array([s, np.sign(y) * ry, rz])); P = np.array([s * (W / 2 - .050), y, z]); t = unit(np.cross(d, r.normal(size=3))); t = unit(t + UP * .5 * (1 - abs(d[2]))); g = unit(t * r.uniform(.6, .95) + d * r.uniform(.5, .9)); q = r.uniform(.78, 1.05) * (.68, 1.45)[L]; tip = P + g * q * .135; P = P - np.array([max(0, abs(tip[0]) - W / 2 - .03) * s, np.sign(tip[1]) * max(0, abs(tip[1]) - D / 2 - .005), max(0, tip[2] - H - .005)])
+        if P[2] + g[2] * .06 < .015: P[2] = .02
+        p.card(f"box{i % 4}", P, g, d + r.normal(size=3) * .25, q, 1, r.uniform(-.2, .45), tint=tint(r, .74, 1, .07), ph=r.random(), ao=(.66 + .34 * smoothstep(0, .8, P[2])) * r.uniform(.84, 1), out=unit(d + r.normal(size=3) * .14))
     ground(p); return p
 
 
 # ------------------------------------------------------------------ strap-leaved perennials
-@plant("agapanthus_a", "Agapanthus, blue", "אגפנטוס כחול", (.95, .95, .95), far=dict(n=2, discs=((.3, 1.0),)))
+@plant("agapanthus_a", "Agapanthus, blue", "אגפנטוס כחול", (.95, .95, .95), far=dict(body=False))
 def _(L):
     p = Plant("fol_purple", (0, 0, .10), (.45, .45, .55), .45, hmax=.95, wind=(.02, .55))
-    for i in range((112, 92)[L]):
-        r = rnd("aga", 1, i); a = i * 2.39996; e = .06 + .70 * ((i * .75488) % 1) * r.uniform(.8, 1.15); d = unit([math.cos(a) * e, math.sin(a) * e, 1]); b = np.array([math.cos(a), math.sin(a), 0]) * r.uniform(.01, .09); l = r.uniform(.50, .70); pts = curve(b, d, l, np.array([math.cos(a) * .75, math.sin(a) * .75, -.62 - 1.05 * e * r.uniform(.6, 1.2)]), (5, 3)[L], .02, r); pts[:, 2] = np.maximum(pts[:, 2], .015 + .01 * r.random()); p.ribbon(("strap0", "strap2")[i % 2], pts, r.uniform(.026, .036) * (1, 1.05)[L], UP + np.array([math.cos(a), math.sin(a), 0]) * -.2, tint(r, .70, 1), r.random(), fold=.28 if L == 0 else 0, roll=r.normal() * .5)
-    for i in range((13, 13)[L]):
-        r = rnd("aga", 2, i); a = i * 2.39996 + .5; e = r.uniform(.08, .34); d = unit([math.cos(a) * e, math.sin(a) * e, 1]); b = np.array([math.cos(a), math.sin(a), 0]) * r.uniform(.02, .07); pts = curve(b, d, r.uniform(.62, .84), (0, 0, .12), (4, 3)[L], .02, r); p.tube("stem_green", pts, [.0055, .0042], (5, 3)[L], tint=(.85, .95, .8), ph=r.random(), rep=.5); c = pts[-1]; ph = r.random(); W = float(p.sway(c[None])[0])
+    for i in range((112, 92, 22)[L]):
+        r = rnd("aga", 1, i); a = i * 2.39996; e = .06 + .70 * ((i * .75488) % 1) * r.uniform(.8, 1.15); d = unit([math.cos(a) * e, math.sin(a) * e, 1]); b = np.array([math.cos(a), math.sin(a), 0]) * r.uniform(.01, .09); l = r.uniform(.50, .70); pts = curve(b, d, l, np.array([math.cos(a) * .75, math.sin(a) * .75, -.62 - 1.05 * e * r.uniform(.6, 1.2)]), (5, 3, 2)[L], .02, r); pts[:, 2] = np.maximum(pts[:, 2], .015 + .01 * r.random()); p.ribbon(("strap0", "strap2")[i % 2], pts, r.uniform(.026, .036) * (1, 1.05, 2.0)[L], UP + np.array([math.cos(a), math.sin(a), 0]) * -.2, tint(r, .70, 1), r.random(), fold=.28 if L == 0 else 0, roll=r.normal() * .5)
+    for i in range(13):
+        r = rnd("aga", 2, i); a = i * 2.39996 + .5; e = r.uniform(.08, .34); d = unit([math.cos(a) * e, math.sin(a) * e, 1]); b = np.array([math.cos(a), math.sin(a), 0]) * r.uniform(.02, .07); pts = curve(b, d, r.uniform(.62, .84), (0, 0, .12), (4, 3, 3)[L], .02, r); L < 2 and p.tube("stem_green", pts, [.0055, .0042], (5, 3)[L], tint=(.85, .95, .8), ph=r.random(), rep=.5); c = pts[-1]; ph = r.random(); W = float(p.sway(c[None])[0])
         if L == 0:
             for j in range(38): q = rnd("aga", 3, i, j); z = 1 - 1.6 * (j + .5) / 38; th = 2.39996 * j; s = math.sqrt(max(0, 1 - z * z)); g = unit(np.array([s * math.cos(th), s * math.sin(th), z]) + q.normal(size=3) * .08); p.card(f"aga_floret{(0, 0, 1, 0, 2)[j % 5]}", c - UP * .002, g, perp(g, q), q.uniform(1.08, 1.32), 2, .15, tint=tint(q, .82, 1, .03), ph=ph, out=g, bend=.6, ao=.62 + .38 * max(0, z), wind=W)
         else:
-            for j in range(3): t = math.pi * j / 3 + a; p.card("aga_umbel", c - UP * .115, UP, (math.cos(t), math.sin(t), 0), 1.04, 1, tint=tint(r, .60, .74, .03), ph=ph, ao=.85, wind=W, ybase=None)
+            for j in range((2, 2, 1)[L]): t = math.pi * j / 2 + a; p.card("aga_umbel", c - UP * .108, UP, (math.cos(t), math.sin(t), 0), (1, .94, 1.0)[L], 1, tint=tint(r, .90, 1, .03), ph=ph, ao=.85, wind=W, ybase=None)
     occlude([p], .05, .5, .18, keep=.5); return p
 
 
-@plant("phormium_a", "New Zealand flax", "פורמיום", (1.25, 1.25, 1.05), far=dict(discs=((.3, 1.0),)))
+@plant("phormium_a", "New Zealand flax", "פורמיום", (1.25, 1.25, 1.05), far="own")
 def _(L):
     p = Plant("fol_green", (0, 0, .15), (.6, .6, .85), .35, hmax=1.05, wind=(.01, .35))
-    for i in range((62, 60)[L]):
-        r = rnd("pho", i); a = i * 2.39996; e = .06 + .70 * ((i * .75488) % 1) ** .8 * r.uniform(.8, 1.2); d = unit([math.cos(a) * e, math.sin(a) * e, 1]); b = np.array([math.cos(a), math.sin(a), 0]) * (.02 + .06 * e); l = r.uniform(.78, 1.05) * (1 - .18 * e); pts = curve(b, d, l, np.array([math.cos(a), math.sin(a), -.9]) * r.uniform(.10, .70) * (.35 + e), (7, 3)[L], .015, r); p.ribbon(f"phorm{i % 2}", pts, r.uniform(.036, .050) * (1, 1.1)[L], -np.array([math.cos(a), math.sin(a), 0]) + UP * .3, tint(r, .74, 1), r.random(), fold=.42 if L == 0 else 0, roll=r.normal() * .4)
+    for i in range((62, 60, 29)[L]):
+        r = rnd("pho", i); a = i * 2.39996; e = .06 + .70 * ((i * .75488) % 1) ** .8 * r.uniform(.8, 1.2); d = unit([math.cos(a) * e, math.sin(a) * e, 1]); b = np.array([math.cos(a), math.sin(a), 0]) * (.02 + .06 * e); l = r.uniform(.78, 1.05) * (1 - .18 * e); pts = curve(b, d, l, np.array([math.cos(a), math.sin(a), -.9]) * r.uniform(.10, .70) * (.35 + e), (7, 3, 2)[L], .015, r); p.ribbon(f"phorm{i % 2}", pts, r.uniform(.036, .050) * (1, 1.1, 1.8)[L], -np.array([math.cos(a), math.sin(a), 0]) + UP * .3, tint(r, .74, 1), r.random(), fold=.42 if L == 0 else 0, roll=r.normal() * .4)
     ground(p); occlude([p], .05, .5, .16); return p
 
 
 # ------------------------------------------------------------------ ornamental grasses
 def pennisetum(id, L, mat, blades, plumes):
     p = Plant(mat, (0, 0, .10), (.55, .55, .85), .6, hmax=1.2, wind=(.02, 1.0))
-    for i in range((96, 64)[L]):
-        r = rnd(id, 1, i); a = i * 2.39996; e = .08 + .80 * math.sqrt((i * .75488) % 1) * r.uniform(.8, 1.1); d = unit([math.cos(a) * e, math.sin(a) * e, 1]); b = np.array([math.cos(a), math.sin(a), 0]) * r.uniform(.01, .07); q = r.uniform(.78, 1.02) * (1.0 - .12 * e); p.card(blades[i % len(blades)], b, d, roll(d, UP - np.array([math.cos(a), math.sin(a), 0]) * .05, r.normal() * .45), q, (4, 2)[L], r.uniform(.5, 1.15) * (.42 + .75 * e), tint=tint(r, .72, 1, .05), ph=r.random(), wide=(1, 1.7)[L] * r.uniform(.85, 1.15))
-    for i in range((86, 60)[L]):
+    for i in range((96, 64, 24)[L]):
+        r = rnd(id, 1, i); a = i * 2.39996; e = .08 + .80 * math.sqrt((i * .75488) % 1) * r.uniform(.8, 1.1); d = unit([math.cos(a) * e, math.sin(a) * e, 1]); b = np.array([math.cos(a), math.sin(a), 0]) * r.uniform(.01, .07); q = r.uniform(.78, 1.02) * (1.0 - .12 * e); p.card(blades[i % len(blades)], b, d, roll(d, UP - np.array([math.cos(a), math.sin(a), 0]) * .05, r.normal() * .45), q, (4, 2, 1)[L], r.uniform(.5, 1.15) * (.42 + .75 * e), tint=tint(r, .72, 1, .05), ph=r.random(), wide=(1, 1.7, 2.6)[L] * r.uniform(.85, 1.15))
+    for i in range((86, 60, 34)[L]):
         r = rnd(id, 2, i); a = i * 2.39996 + 1; e = .06 + .62 * math.sqrt((i * .75488 + .3) % 1); h = np.array([math.cos(a), math.sin(a), 0]); d = unit(h * e + UP); l = r.uniform(.52, .74); s = curve(h * .03, d, l, h * .25 * e - UP * .1, 4, .02, r); q = r.uniform(.95, 1.25); t, g = along(s, 1); b = t - g * .02 * 0
         if L == 0:
             u, cu, tn, ph = roll(g, UP - h * .1, r.normal() * .8), r.uniform(.25, .75) * (.5 + .6 * e), tint(r, .88, 1, .04), r.random(); p.card(plumes[i % 3], b, g, u, q, 2, cu, tint=tn, ph=ph, wide=1.15, bend=.45); p.card(plumes[(i + 1) % 3], b, g, rot(g, 1.45) @ u, q * .97, 2, 0, side=-cu * .5, tint=tn, ph=ph, wide=1.15, bend=.45); p.tube("stem_pale", s[[0, 2, 4]], [.0016, .0013], 3, tint=(.95, .92, .8), ph=ph)
-        else: p.card(plumes[i % 3], b - g * .10, g, roll(g, UP - h * .1, r.normal() * .8), q * 1.15, 2, r.uniform(.25, .75) * (.5 + .6 * e), tint=tint(r, .80, 1, .04), ph=r.random(), wide=1.75)
+        else: p.card(plumes[i % 3], b - g * .10, g, roll(g, UP - h * .1, r.normal() * .8), q * 1.15, (2, 2, 1)[L], r.uniform(.25, .75) * (.5 + .6 * e), tint=tint(r, .80, 1, .04), ph=r.random(), wide=(1, 1.75, 2.6)[L])
     ground(p); occlude([p], .06, .45, .20); return p
 
 
-@plant("pennisetum_a", "Fountain grass", "זיפנוצה, ירוקה", (1.35, 1.35, 1.2), far=dict(n=2, discs=((.3, 1.0),)))
+@plant("pennisetum_a", "Fountain grass", "זיפנוצה, ירוקה", (1.35, 1.35, 1.2), far="own")
 def _(L): return pennisetum("pa", L, "fol_grass", ["pns_blade0", "pns_blade1"], ["pns_plume0", "pns_plume2", "pns_plume1"])
 
 
-@plant("pennisetum_b", "Fountain grass, golden", "זיפנוצה, זהובה", (1.35, 1.35, 1.2), far=dict(n=2, discs=((.3, 1.0),)))
+@plant("pennisetum_b", "Fountain grass, golden", "זיפנוצה, זהובה", (1.35, 1.35, 1.2), far="own")
 def _(L): return pennisetum("pb", L, "fol_straw", ["pns_blade2", "pns_blade2", "pns_blade0"], ["pns_plume2", "pns_plume0", "pns_plume2"])
 
 
-@plant("fescue_blue_a", "Blue fescue", "פסטוקה כחולה", (.62, .62, .36), far=dict(n=2, discs=((.3, 1.0),)))
+@plant("fescue_blue_a", "Blue fescue", "פסטוקה כחולה", (.62, .62, .36), far="own")
 def _(L):
     p = Plant("fol_silver", (0, 0, .02), (.30, .30, .34), .6, hmax=.36, wind=(.02, .5))
-    for i in range((380, 200)[L]):
-        r = rnd("fes", i); d = hemi(i, 1, .02, 1); g = unit(d + UP * .22 + r.normal(size=3) * .10); q = r.uniform(.62, .86) * (1, 1.1)[L]; b = d * [1, 1, 0] * r.uniform(0, .05); p.card(f"fes{i % 2}", b, g, roll(g, UP + d * .3, r.normal() * .9), q, (2, 1)[L], r.uniform(.05, .6), tint=tint(r, .74, 1, .04), ph=r.random(), wide=(.8, .86)[L])
+    for i in range((380, 200, 58)[L]):
+        r = rnd("fes", i); d = hemi(i, 1, .02, 1); g = unit(d + UP * .22 + r.normal(size=3) * .10); q = r.uniform(.62, .86) * (1, 1.1, 1.15)[L]; b = d * [1, 1, 0] * r.uniform(0, .05); p.card(f"fes{i % 2}", b, g, roll(g, UP + d * .3, r.normal() * .9), q, (2, 1, 1)[L], r.uniform(.05, .6), tint=tint(r, .74, 1, .04), ph=r.random(), wide=(.8, .86, 1.7)[L])
     ground(p); occlude([p], .035, .45, .20); return p
 
 
 # ------------------------------------------------------------------ wild
 def drygrass(id, L, size, mix, nb):
     w, h = size; p = Plant("fol_straw", (0, 0, .05), (w / 2, w / 2, h * .8), .6, hmax=h, wind=(.02, 1.0))
-    for i in range((44, 40)[L]):
-        r = rnd(id, 1, i); a = i * 2.39996; rr = w * .30 * math.sqrt((i + .5) / 44); b = np.array([math.cos(a), math.sin(a), 0]) * rr * r.uniform(.6, 1.1); e = r.uniform(.05, .55); d = unit(np.array([math.cos(a), math.sin(a), 0]) * e + UP + r.normal(size=3) * .10); p.card(mix[i % len(mix)], b, d, roll(d, UP, r.normal() * 1.2), r.uniform(.72, 1.05) * h / .62 * (1, 1.05)[L], (3, 2)[L], r.uniform(.1, .7), tint=tint(r, .74, 1, .05), ph=r.random(), wide=(.8, .95)[L])
-    for i in range((nb, nb // 3)[L]):
-        r = rnd(id, 2, i); a = r.uniform(0, 6.283); rr = w * .36 * math.sqrt(r.random()); b = np.array([math.cos(a), math.sin(a), 0]) * rr; a += r.normal() * .8; e = r.uniform(.05, .65); H = np.array([math.cos(a), math.sin(a), 0]); d = unit(H * e + UP); l = r.uniform(.22, .52) * h / .62; p.ribbon("reed2", curve(b, d, l, H * .5 - UP * r.uniform(.2, 1.5), (4, 2)[L], .04, r), r.uniform(.003, .0055) * (1, 1.8)[L], UP, np.array([1.0, .82, .60]) * r.uniform(.62, 1), r.random(), roll=r.normal())
-    for i in range((9, 8)[L]):
-        r = rnd(id, 3, i); a = i * 2.39996 + .7; b = np.array([math.cos(a), math.sin(a), 0]) * w * .22 * math.sqrt((i + .5) / 9); d = unit(np.array([math.cos(a), math.sin(a), 0]) * r.uniform(0, .25) + UP); p.card(f"oat{i % 2}", b, d, perp(d, r), r.uniform(.85, 1.08) * h / .72, (4, 2)[L], r.uniform(.1, .5), tint=tint(r, .82, 1, .04), ph=r.random())
+    for i in range((44, 40, 34)[L]):
+        r = rnd(id, 1, i); a = i * 2.39996; rr = w * .30 * math.sqrt((i + .5) / 44); b = np.array([math.cos(a), math.sin(a), 0]) * rr * r.uniform(.6, 1.1); e = r.uniform(.05, .55); d = unit(np.array([math.cos(a), math.sin(a), 0]) * e + UP + r.normal(size=3) * .10); p.card(mix[i % len(mix)], b, d, roll(d, UP, r.normal() * 1.2), r.uniform(.72, 1.05) * h / .62 * (1, 1.05, 1.05)[L], (3, 2, 1)[L], r.uniform(.1, .7), tint=tint(r, .74, 1, .05), ph=r.random(), wide=(.8, .95, 1.2)[L])
+    for i in range((nb, nb // 3, 14)[L]):
+        r = rnd(id, 2, i); a = r.uniform(0, 6.283); rr = w * .36 * math.sqrt(r.random()); b = np.array([math.cos(a), math.sin(a), 0]) * rr; a += r.normal() * .8; e = r.uniform(.05, .65); H = np.array([math.cos(a), math.sin(a), 0]); d = unit(H * e + UP); l = r.uniform(.22, .52) * h / .62; p.ribbon("reed2", curve(b, d, l, H * .5 - UP * r.uniform(.2, 1.5), (4, 2, 1)[L], .04, r), r.uniform(.003, .0055) * (1, 1.8, 3)[L], UP, np.array([1.0, .82, .60]) * r.uniform(.62, 1), r.random(), roll=r.normal())
+    for i in range((9, 8, 7)[L]):
+        r = rnd(id, 3, i); a = i * 2.39996 + .7; b = np.array([math.cos(a), math.sin(a), 0]) * w * .22 * math.sqrt((i + .5) / 9); d = unit(np.array([math.cos(a), math.sin(a), 0]) * r.uniform(0, .25) + UP); p.card(f"oat{i % 2}", b, d, perp(d, r), r.uniform(.85, 1.08) * h / .72, (4, 2, 1)[L], r.uniform(.1, .5), tint=tint(r, .82, 1, .04), ph=r.random())
     ground(p); occlude([p], .06, .45, .22); return p
 
 
-@plant("grass_dry_a", "Dry wild grass", "עשב בר יבש", (.85, .85, .72), far=dict(n=2, discs=((.3, 1.0),)))
+@plant("grass_dry_a", "Dry wild grass", "עשב בר יבש", (.85, .85, .72), far="own")
 def _(L): return drygrass("ga", L, (.85, .72), ["dry0", "dry1", "dry2"], 150)
 
 
-@plant("grass_dry_b", "Dry wild grass, green at the base", "עשב בר יבש, בסיס ירוק", (.7, .7, .55), far=dict(n=2, discs=((.3, 1.0),)))
+@plant("grass_dry_b", "Dry wild grass, green at the base", "עשב בר יבש, בסיס ירוק", (.7, .7, .55), far="own")
 def _(L): return drygrass("gb", L, (.70, .55), ["dry1", "pns_blade0", "dry1", "dry2"], 150)
 
 
-@plant("reeds_a", "Reeds", "קנה", (1.6, 1.4, 2.9), far=dict(discs=()), fill=.62)
+@plant("reeds_a", "Reeds", "קנה", (1.6, 1.4, 2.9), far=dict(body=False), fill=.8)
 def _(L):
     p = Plant("fol_grass", (0, 0, .9), (.75, .65, 1.6), .5, hmax=2.8, wind=(.0, 1.0)); n = (24, 21)[L]
     for i in range(n):
@@ -293,7 +295,7 @@ def _(L):
 def _(L):
     p = Plant("fol_green", (0, 0, -3), (3, 3, 3), .8, hmax=.07, wind=(0, .12))
     for i in range((760, 250)[L]):
-        r = rnd("lawn", i); u, v = seq(i, 1); b = np.array([(u - .5) * .97, (v - .5) * .97, -.004]); a = r.uniform(0, 6.283); d = unit([math.cos(a) * r.uniform(0, .5), math.sin(a) * r.uniform(0, .5), 1]); p.card(f"lawn{i % 3}", b, d, (math.cos(a + 1.2), math.sin(a + 1.2), .2), r.uniform(.72, 1.05) * (1, 1.25)[L], 1, tint=tint(r, .50, .82, .07), ph=r.random(), ao=None, wide=(1, 1.3)[L])
+        r = rnd("lawn", i); u, v = seq(i, 1); b = np.array([u - .5, v - .5, -.004]); a = r.uniform(0, 6.283); d = unit([math.cos(a) * r.uniform(0, .5), math.sin(a) * r.uniform(0, .5), 1]); p.card(f"lawn{i % 3}", b, d, (math.cos(a + 1.2), math.sin(a + 1.2), .2), r.uniform(.72, 1.05) * (1, 1.25)[L], 1, tint=tint(r, .50, .82, .07), ph=r.random(), ao=None, wide=(1, 1.3)[L])
     m = p.mesh()
     for P, C in zip(m.P, m.C): C[:, 3] = .42 + .58 * smoothstep(.0, .055, P[:, 2])
     return p

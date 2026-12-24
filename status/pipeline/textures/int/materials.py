@@ -31,7 +31,7 @@ add("vinyl_light", "vinyl_light")
 add("wood_oak_floor", "wood_oak_floor", "#be9d78", coat=.12, cr=.30)
 add("wood_walnut_floor", "wood_walnut_floor", "#6d5847", coat=.12, cr=.30)
 C = lambda id, c, **k: add(id, "carpet_loop", c, .95, spec=.35, sheen=.15, **k)
-C("floor_office", "#888683", slot="floor"); C("carpet_grey", "#727270"); C("carpet_blue", "#4a5a6a"); C("carpet_sand", "#a99c87"); C("carpet_olive", "#6b6d55"); C("carpet_graphite", "#484542")
+C("floor_office", "#888683", slot="floor"); C("carpet_grey", "#727270"); C("carpet_blue", "#4a5a6a"); C("carpet_sand", "#a99c87"); C("carpet_olive", "#6b6d55"); C("carpet_graphite", "#474543")
 # ---- walls and ceilings
 P = lambda id, c, r=.85, **k: add(id, "paint_roller", c, r, **{"spec": .4, **k})
 P("plaster_white", "#eeece7"); P("paint_warm", "#e2dbd0"); P("paint_accent", "#365068", .8, slot="accent"); P("ceiling_gypsum", "#efeeea", .9, nrm=.5); P("skirting", "#d9d7d1", .55, nrm=.35, spec=.5)
@@ -47,7 +47,7 @@ add("cork", "cork", spec=.35)
 # ---- stone for desks and tables
 add("travertine", "travertine"); add("marble_white", "marble_white", coat=.4, cr=.05)
 # ---- wood
-add("wood_oak", "wood_oak", "#c8a882", slot="wood"); add("wood_walnut", "wood_walnut", "#765f4c"); add("wood_ash", "wood_ash"); add("wood_smoked", "wood_oak", "#4b3c31", .50); add("wood_slats", "wood_slats", "#8b7059"); add("wood_slats_panel", "wood_slats_panel", "#7a6350"); add("wood_slats_panel_oak", "wood_slats_panel", "#a78660"); add("door_wood", "door_wood", "#b38e68", slot="wood")
+add("wood_oak", "wood_oak", "#c8a882", slot="wood"); add("wood_walnut", "wood_walnut", "#765f4c"); add("wood_ash", "wood_ash"); add("wood_smoked", "wood_oak", "#4c4036", .50); add("wood_slats", "wood_slats", "#8b7059"); add("wood_slats_panel", "wood_slats_panel", "#7a6350"); add("wood_slats_panel_oak", "wood_slats_panel", "#a78660"); add("door_wood", "door_wood", "#b38e68", slot="wood")
 # ---- laminate, lacquer, plastic
 L = lambda id, c, r=.42, **k: add(id, "microtex", c, r, **{"nrm": .7, **k})
 L("laminate_white", "#efeeea", .40, slot="laminate"); L("laminate_dark", "#383837", .45); L("laminate_cashmere", "#d9cebf"); L("laminate_olive", "#80836b", .45); L("door_white", "#e9e8e3", .48, nrm=.5)

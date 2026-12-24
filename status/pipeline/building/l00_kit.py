@@ -124,7 +124,7 @@ def slats(l, x0, x1, z0, z1, y=0.0, pitch=.095, w=.072, d=.03, mat="wood_slats",
     if m: l.tris(mat, P, T, I, N, np.array(C))
 
 
-def cladding(l, x0, x1, z0, z1, courses, mat="stone_beige", seed=1, holes=(), y=0.0, t=.03, joint=.004, ch=.002, widths=(.32, .45, .6, .9, 1.2, 1.5), keep=(), back="bld_joint_dark", tone=.05, tile=2.4, sides=False):
+def cladding(l, x0, x1, z0, z1, courses, mat="stone_beige", seed=1, holes=(), y=0.0, t=.03, joint=.008, ch=.003, widths=(.32, .45, .6, .9, 1.2, 1.5), keep=(), back="bld_joint_dark", tone=.05, tile=2.4, sides=False):
     """large stone slabs in uneven widths with open dark joints. courses = heights of the bed joints, keep = x positions that must be butt joints, holes = [(x0, x1, z0, z1)]"""
     r = random.Random(seed); zs = [z0] + [c for c in courses if z0 + .15 < c < z1 - .15] + [z1]; H = [sbox(a - 0, c, b + 0, d) for a, b, c, d in holes]; hu = unary_union(H) if H else None
     for q in polys2(sbox(x0, z0, x1, z1).difference(hu.buffer(-.002, join_style=2)) if hu is not None else sbox(x0, z0, x1, z1)):

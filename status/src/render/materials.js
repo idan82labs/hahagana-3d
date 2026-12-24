@@ -6,7 +6,7 @@ import { uberVertex, uberMain, uberDepth, uberShadow, glassFallback } from './gl
 import { mergeParts, freeAfterUpload, floats } from './mat_geometry.js';
 import { createTextureArrays, macroNoise, macroTexture } from './mat_textures.js';
 import { createMaps, MW, MH } from './mat_maps.js';
-import { createLight, inPoly } from './mat_light.js';
+import { createLight } from './mat_light.js';
 import { createBake } from './mat_bake.js';
 
 const FLAG = { stochastic: 1, triplanar: 2, two_sided: 4, foliage: 8, wet: 16, glass: 32, detail: 64, grain: 128 }, TEXELS = 8;
@@ -113,8 +113,8 @@ export async function create(ctx) {
   const isGlass = name => /^glass_|^mirror$/.test(name) || !!defs[name]?.flags?.includes('glass'), isLeaf = d => !!d?.flags?.includes('foliage');
   /** set the "inside the enclosed floor" bit of every vertex (aOffice + 32768); faces are tested 12 cm in front of their surface */
   function markInside(g, level) {
-    if (level < 0 || level > 10) return 0; const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.attributes.aOffice.data.array, here = light.outlines[level], below = light.outlines[Math.max(0, level - 1)]; let n = 0;
-    for (let i = 0, c = P.length / 3; i < c; i++) { const y = P[i * 3 + 1], ny = N[i * 4 + 1] / 32767, k = .12 / 32767, x = P[i * 3] + N[i * 4] * k, z = P[i * 3 + 2] + N[i * 4 + 2] * k; if (inPoly(y < .02 && ny < -.5 ? below : here, x, -z)) { I[i * 2 + 1] |= 32768; n++; } }
+    if (level < 0 || level > 10) return 0; const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.attributes.aOffice.data.array, here = light.tests[level], below = light.tests[Math.max(0, level - 1)]; let n = 0;
+    for (let i = 0, c = P.length / 3; i < c; i++) { const y = P[i * 3 + 1], ny = N[i * 4 + 1] / 32767, k = .12 / 32767, x = P[i * 3] + N[i * 4] * k, z = P[i * 3 + 2] + N[i * 4 + 2] * k; if ((y < .02 && ny < -.5 ? below : here)(x, -z)) { I[i * 2 + 1] |= 32768; n++; } }
     return n;
   }
   /**
@@ -160,11 +160,12 @@ export async function create(ctx) {
   const proxyMat = new THREE.MeshBasicMaterial({ visible: false }), _v = new THREE.Vector3();
 
   // ---------- compile the usual variants before the first GLB arrives: with KHR_parallel_shader_compile the driver does it in the background instead of freezing the page
-  function warmup() {
+  async function warmup() {
     const P = ctx.pipeline, md = !!renderer.extensions.get('WEBGL_multi_draw') && params?.get('md') !== '0', lm = bake.holder('L05') ? 'L05' : '', out = bake.holder('ground') ? 'ground' : '', vol = !!bake.manifest?.volume; if (!P?.targets?.hdr) return Promise.resolve();
-    const s = new THREE.Scene(), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); const add = v => { const m = new THREE.Mesh(geo, uber(v)); if (v.multiDraw) { m.isBatchedMesh = true; m._colorsTexture = null; } s.add(m); };
-    for (const v of [{ interior: true, level: 5, lightmap: lm }, { interior: false, level: -1, lightmap: out }]) { const w = { office: 0, twoSided: false, atlas: undefined, wind: false, ...v }; add(w); if (w.lightmap) add({ ...w, lightmap: '' }); add({ ...w, interior: false, lightmap: '', pass: 'depth' }); add({ pass: 'shadow', atlas: undefined, wind: false, level: w.level, office: 0 }); }
+    const s = new THREE.Scene(), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); const mesh = (mat, multi) => { const m = new THREE.Mesh(geo, mat); if (multi) { m.isBatchedMesh = true; m._colorsTexture = null; } s.add(m); }, add = v => mesh(uber(v), v.multiDraw);
+    for (const v of [{ interior: true, level: 5, lightmap: lm }, { interior: false, level: -1, lightmap: out }]) for (const twoSided of [false, true]) { const w = { office: 0, twoSided, atlas: undefined, wind: false, ...v }; add(w); if (w.lightmap && !twoSided) add({ ...w, lightmap: '' }); add({ ...w, interior: false, lightmap: '', pass: 'depth' }); if (!twoSided) add({ pass: 'shadow', atlas: undefined, wind: false, level: w.level, office: 0 }); }
     for (const [wind, leaf, two] of [[false, undefined, false], [false, undefined, true], [true, undefined, false], [true, '', false]]) for (const pass of ['main', 'depth', 'shadow']) add({ pass, instanced: true, multiDraw: md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && leaf === undefined && vol, twoSided: two, key: 'warm' });
+    for (const v of [{ level: 5, office: 0, pane: true }, { instanced: true, multiDraw: md, key: 'warm' }]) { const g = glassMaterial(v); for (const m of g.userData.glass ? Object.values(g.userData.glass) : [g]) mesh(m, v.multiDraw); }
     const rev = !!P.gfx?.reversed, D = renderer.state.buffers.depth, target = renderer.getRenderTarget(); renderer.setRenderTarget(P.targets.hdr); if (rev) D.setReversed(true); // same state as while drawing, otherwise three.js would build other programs
     try { return renderer.compileAsync(s, P.gfx?.cam || ctx.camera).then(() => {}); } finally { if (rev) D.setReversed(false); renderer.setRenderTarget(target); }
   }

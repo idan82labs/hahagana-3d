@@ -63,9 +63,13 @@ fn build(scene: &Value, mats: &Value) -> Scene {
     b.build(BuildOptions::default())
 }
 
-const SEEDS: usize = 16;
+/// Independent runs per region; their spread is our noise. RT_SEEDS=n uses more, RT_TABLE=1 lists every region (with `-- --nocapture`).
+fn seeds() -> usize {
+    std::env::var("RT_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(64)
+}
 
 fn compare(name: &str, spp: u32) {
+    let (seeds, table) = (seeds(), std::env::var_os("RT_TABLE").is_some());
     let data: Value = serde_json::from_str(include_str!("data/cycles_reference.json")).unwrap();
     let sc = &data["scenes"][name];
     let scene = build(sc, &data["materials"]);
@@ -81,8 +85,8 @@ fn compare(name: &str, spp: u32) {
     let up = r.cross(fw);
     let [w, h, g]: [usize; 3] = std::array::from_fn(|i| data["size"][i].as_u64().unwrap() as usize);
     let n = (w / g) * (h / g);
-    let runs = rt_core::par::map(n * SEEDS, |j| {
-        let (i, seed) = (j / SEEDS, (j % SEEDS) as u32);
+    let runs = rt_core::par::map(n * seeds, |j| {
+        let (i, seed) = (j / seeds, (j % seeds) as u32);
         let (x, y) = ((i % (w / g) * g) as f32, (i / (w / g) * g) as f32);
         let mut sum = Vec3::ZERO;
         for k in 0..spp {
@@ -100,16 +104,20 @@ fn compare(name: &str, spp: u32) {
     let (want, noise) = (list("regions"), list("error"));
     assert_eq!((want.len(), noise.len()), (n, n));
     let mean = want.iter().sum::<Vec3>() / n as f32;
-    let (mut ours, mut rms, mut worst, mut bad) = (Vec3::ZERO, 0f32, (0f32, 0usize), vec![]);
-    for (i, s) in runs.chunks(SEEDS).enumerate() {
-        let m = s.iter().sum::<Vec3>() / SEEDS as f32;
-        let var = s.iter().map(|x| (*x - m) * (*x - m)).sum::<Vec3>() / (SEEDS * (SEEDS - 1)) as f32;
+    let (mut ours, mut rms, mut expected, mut worst, mut bad) = (Vec3::ZERO, 0f32, 0f32, (0f32, 0usize), vec![]);
+    for (i, s) in runs.chunks(seeds).enumerate() {
+        let m = s.iter().sum::<Vec3>() / seeds as f32;
+        let var = s.iter().map(|x| (*x - m) * (*x - m)).sum::<Vec3>() / (seeds * (seeds - 1)) as f32;
         ours += m / n as f32;
         // dark regions are judged against a twentieth of the image mean
         let scale = want[i].max(mean * 0.05);
         let d = (m - want[i]) / scale;
         let sigma = (var + noise[i] * noise[i]).map(f32::sqrt) / scale;
         rms += d.length_squared() / (3 * n) as f32;
+        expected += sigma.length_squared() / (3 * n) as f32;
+        if table {
+            println!("{i:4} ({:2}, {:2})  {:7.2} %  noise ours {:5.2} % reference {:5.2} %   light {:.4}", i % (w / g), i / (w / g), d.y * 100.0, (var.map(f32::sqrt) / scale).y * 100.0, (noise[i] / scale).y * 100.0, want[i].y);
+        }
         if d.abs().max_element() > worst.0 {
             worst = (d.abs().max_element(), i);
         }
@@ -118,9 +126,12 @@ fn compare(name: &str, spp: u32) {
         }
     }
     let total = ((ours - mean) / mean).abs().max_element();
-    println!("{name}: image mean differs by {:.2} %, regions by {:.2} % rms, most by {:.2} % (region {})", total * 100.0, rms.sqrt() * 100.0, worst.0 * 100.0, worst.1);
+    println!(
+        "{name}: image mean differs by {:.2} %, regions by {:.2} % rms ({:.2} % expected from the noise of both), most by {:.2} % (region {})",
+        total * 100.0, rms.sqrt() * 100.0, expected.sqrt() * 100.0, worst.0 * 100.0, worst.1
+    );
     assert!(bad.is_empty(), "{name}: {bad:#?}");
-    assert!(total < 0.005 && rms.sqrt() < 0.012, "{name}: mean {total}, rms {}", rms.sqrt());
+    assert!(total < 0.005 && rms < expected + sq(0.008), "{name}: mean {total}, rms {}", rms.sqrt());
 }
 
 #[test]

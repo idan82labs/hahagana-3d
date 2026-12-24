@@ -100,6 +100,8 @@ def pokes(parts, lo, hi):
     for j, p in enumerate(parts):
         k = int(np.argmin(e[j])); o = [i for i in range(3) if i != k]
         if p.mat in CONTENT or p.mat.startswith("glass") or e[j, k] > .03 or e[j, o].min() < .12: continue
+        full = np.linalg.norm(p.fn(), axis=1).sum() / np.prod(e[j, o]) if e[j, k] < 1e-6 else abs(p.vol()) / np.prod(e[j])
+        if full < .6: continue      # an open bracket or frame, not a panel
         for i in np.nonzero((lo[:, k] < lo[j, k] - 6e-4) & (hi[:, k] > hi[j, k] + 6e-4))[0]:
             if parts[i].mat not in CONTENT: continue
             P = parts[i].P; P = P[np.all((P[:, o] > lo[j, o] + .002) & (P[:, o] < hi[j, o] - .002), axis=1)][:, k]

@@ -1,0 +1,875 @@
+{
+ "lavender_a": {
+  "name_en": "Lavender, large mound",
+  "name_he": "לבנדר, גוש גדול",
+  "size": [
+   1.37,
+   1.32,
+   0.92
+  ],
+  "bbox": [
+   [
+    -0.662,
+    -0.634,
+    0.002
+   ],
+   [
+    0.708,
+    0.687,
+    0.926
+   ]
+  ],
+  "lods": [
+   2880,
+   868,
+   64
+  ],
+  "glb": "assets/plants/lavender_a.glb",
+  "materials": [
+   "fol_purple"
+  ],
+  "spacing": 1.0
+ },
+ "lavender_b": {
+  "name_en": "Lavender, small",
+  "name_he": "לבנדר, צמח קטן",
+  "size": [
+   0.8,
+   0.8,
+   0.57
+  ],
+  "bbox": [
+   [
+    -0.409,
+    -0.4,
+    0.002
+   ],
+   [
+    0.393,
+    0.403,
+    0.577
+   ]
+  ],
+  "lods": [
+   1752,
+   520,
+   64
+  ],
+  "glb": "assets/plants/lavender_b.glb",
+  "materials": [
+   "fol_purple"
+  ],
+  "spacing": 0.55
+ },
+ "salvia_a": {
+  "name_en": "Mexican bush sage",
+  "name_he": "מרווה סגולה",
+  "size": [
+   1.33,
+   1.29,
+   1.11
+  ],
+  "bbox": [
+   [
+    -0.663,
+    -0.622,
+    0.002
+   ],
+   [
+    0.666,
+    0.67,
+    1.116
+   ]
+  ],
+  "lods": [
+   2880,
+   720,
+   64
+  ],
+  "glb": "assets/plants/salvia_a.glb",
+  "materials": [
+   "fol_purple"
+  ],
+  "spacing": 1.0
+ },
+ "rosemary_a": {
+  "name_en": "Rosemary",
+  "name_he": "רוזמרין",
+  "size": [
+   0.96,
+   0.99,
+   0.81
+  ],
+  "bbox": [
+   [
+    -0.449,
+    -0.489,
+    0.002
+   ],
+   [
+    0.514,
+    0.497,
+    0.809
+   ]
+  ],
+  "lods": [
+   2528,
+   660,
+   64
+  ],
+  "glb": "assets/plants/rosemary_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "spacing": 0.75
+ },
+ "shrub_yellow_a": {
+  "name_en": "Euryops, yellow daisies",
+  "name_he": "אוריופס צהוב",
+  "size": [
+   1.02,
+   1.02,
+   0.81
+  ],
+  "bbox": [
+   [
+    -0.498,
+    -0.501,
+    0.002
+   ],
+   [
+    0.517,
+    0.522,
+    0.808
+   ]
+  ],
+  "lods": [
+   5680,
+   1240,
+   64
+  ],
+  "glb": "assets/plants/shrub_yellow_a.glb",
+  "materials": [
+   "fol_yellow"
+  ],
+  "spacing": 0.8
+ },
+ "shrub_orange_a": {
+  "name_en": "Lantana, orange",
+  "name_he": "לנטנה כתומה",
+  "size": [
+   1.05,
+   0.95,
+   0.74
+  ],
+  "bbox": [
+   [
+    -0.498,
+    -0.496,
+    0.002
+   ],
+   [
+    0.556,
+    0.455,
+    0.741
+   ]
+  ],
+  "lods": [
+   4260,
+   1020,
+   64
+  ],
+  "glb": "assets/plants/shrub_orange_a.glb",
+  "materials": [
+   "fol_orange"
+  ],
+  "spacing": 0.8
+ },
+ "shrub_pink_a": {
+  "name_en": "Pentas, pink",
+  "name_he": "פנטס ורודה",
+  "size": [
+   0.96,
+   0.92,
+   0.67
+  ],
+  "bbox": [
+   [
+    -0.482,
+    -0.462,
+    0.002
+   ],
+   [
+    0.478,
+    0.462,
+    0.67
+   ]
+  ],
+  "lods": [
+   3650,
+   840,
+   64
+  ],
+  "glb": "assets/plants/shrub_pink_a.glb",
+  "materials": [
+   "fol_pink"
+  ],
+  "spacing": 0.7
+ },
+ "shrub_white_a": {
+  "name_en": "White-flowering shrub",
+  "name_he": "שיח פורח לבן",
+  "size": [
+   1.42,
+   1.28,
+   1.1
+  ],
+  "bbox": [
+   [
+    -0.707,
+    -0.643,
+    0.002
+   ],
+   [
+    0.71,
+    0.635,
+    1.097
+   ]
+  ],
+  "lods": [
+   5270,
+   1230,
+   64
+  ],
+  "glb": "assets/plants/shrub_white_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "spacing": 1.05
+ },
+ "shrub_round_a": {
+  "name_en": "Round evergreen shrub",
+  "name_he": "שיח ירוק-עד עגול",
+  "size": [
+   1.51,
+   1.43,
+   1.23
+  ],
+  "bbox": [
+   [
+    -0.774,
+    -0.708,
+    0.002
+   ],
+   [
+    0.736,
+    0.722,
+    1.231
+   ]
+  ],
+  "lods": [
+   5310,
+   1120,
+   64
+  ],
+  "glb": "assets/plants/shrub_round_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "spacing": 1.2
+ },
+ "shrub_gold_a": {
+  "name_en": "Golden duranta",
+  "name_he": "דורנטה זהובה",
+  "size": [
+   1.04,
+   0.98,
+   0.8
+  ],
+  "bbox": [
+   [
+    -0.524,
+    -0.504,
+    0.002
+   ],
+   [
+    0.518,
+    0.479,
+    0.806
+   ]
+  ],
+  "lods": [
+   3500,
+   740,
+   64
+  ],
+  "glb": "assets/plants/shrub_gold_a.glb",
+  "materials": [
+   "fol_yellow"
+  ],
+  "spacing": 0.8
+ },
+ "silver_shrub_a": {
+  "name_en": "Silver-leaved shrub",
+  "name_he": "שיח כסוף",
+  "size": [
+   1.04,
+   1.01,
+   0.81
+  ],
+  "bbox": [
+   [
+    -0.498,
+    -0.489,
+    0.002
+   ],
+   [
+    0.54,
+    0.522,
+    0.817
+   ]
+  ],
+  "lods": [
+   3500,
+   740,
+   64
+  ],
+  "glb": "assets/plants/silver_shrub_a.glb",
+  "materials": [
+   "fol_silver"
+  ],
+  "spacing": 0.8
+ },
+ "broadleaf_a": {
+  "name_en": "Broad-leaved perennial",
+  "name_he": "צמח רחב-עלים",
+  "size": [
+   1.18,
+   1.12,
+   0.73
+  ],
+  "bbox": [
+   [
+    -0.605,
+    -0.585,
+    0.002
+   ],
+   [
+    0.577,
+    0.533,
+    0.731
+   ]
+  ],
+  "lods": [
+   3480,
+   680,
+   64
+  ],
+  "glb": "assets/plants/broadleaf_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "spacing": 0.85
+ },
+ "scrub_a": {
+  "name_en": "Mediterranean scrub (mastic)",
+  "name_he": "שיח חורש (אלת מסטיק)",
+  "size": [
+   1.55,
+   1.39,
+   1.07
+  ],
+  "bbox": [
+   [
+    -0.778,
+    -0.662,
+    0.002
+   ],
+   [
+    0.768,
+    0.729,
+    1.076
+   ]
+  ],
+  "lods": [
+   3970,
+   800,
+   64
+  ],
+  "glb": "assets/plants/scrub_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "spacing": 1.2
+ },
+ "topiary_ball_a": {
+  "name_en": "Clipped ball, boxwood",
+  "name_he": "כדור גזום, תאשור",
+  "size": [
+   1.47,
+   1.48,
+   1.43
+  ],
+  "bbox": [
+   [
+    -0.735,
+    -0.737,
+    0.0
+   ],
+   [
+    0.733,
+    0.739,
+    1.43
+   ]
+  ],
+  "lods": [
+   4412,
+   1160,
+   120
+  ],
+  "glb": "assets/plants/topiary_ball_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "spacing": 2.0
+ },
+ "hedge_module_a": {
+  "name_en": "Clipped hedge, 1 m module",
+  "name_he": "גדר חיה גזומה, מודול 1 מ׳",
+  "size": [
+   1.16,
+   0.67,
+   0.93
+  ],
+  "bbox": [
+   [
+    -0.576,
+    -0.335,
+    0.002
+   ],
+   [
+    0.588,
+    0.337,
+    0.933
+   ]
+  ],
+  "lods": [
+   4124,
+   1016,
+   24
+  ],
+  "glb": "assets/plants/hedge_module_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "stretch": "x",
+  "spacing": 1.0
+ },
+ "agapanthus_a": {
+  "name_en": "Agapanthus, blue",
+  "name_he": "אגפנטוס כחול",
+  "size": [
+   1.36,
+   1.34,
+   0.91
+  ],
+  "bbox": [
+   [
+    -0.679,
+    -0.653,
+    -0.002
+   ],
+   [
+    0.679,
+    0.683,
+    0.913
+   ]
+  ],
+  "lods": [
+   4736,
+   838,
+   24
+  ],
+  "glb": "assets/plants/agapanthus_a.glb",
+  "materials": [
+   "fol_purple"
+  ],
+  "spacing": 0.8
+ },
+ "phormium_a": {
+  "name_en": "New Zealand flax",
+  "name_he": "פורמיום",
+  "size": [
+   1.46,
+   1.43,
+   0.99
+  ],
+  "bbox": [
+   [
+    -0.616,
+    -0.776,
+    0.002
+   ],
+   [
+    0.842,
+    0.653,
+    0.99
+   ]
+  ],
+  "lods": [
+   1736,
+   360,
+   116
+  ],
+  "glb": "assets/plants/phormium_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "spacing": 1.1
+ },
+ "pennisetum_a": {
+  "name_en": "Fountain grass",
+  "name_he": "זיפנוצה, ירוקה",
+  "size": [
+   1.54,
+   1.55,
+   1.11
+  ],
+  "bbox": [
+   [
+    -0.789,
+    -0.732,
+    0.002
+   ],
+   [
+    0.748,
+    0.818,
+    1.116
+   ]
+  ],
+  "lods": [
+   2488,
+   496,
+   116
+  ],
+  "glb": "assets/plants/pennisetum_a.glb",
+  "materials": [
+   "fol_grass"
+  ],
+  "spacing": 1.0
+ },
+ "pennisetum_b": {
+  "name_en": "Fountain grass, golden",
+  "name_he": "זיפנוצה, זהובה",
+  "size": [
+   1.54,
+   1.57,
+   1.08
+  ],
+  "bbox": [
+   [
+    -0.809,
+    -0.779,
+    0.002
+   ],
+   [
+    0.733,
+    0.788,
+    1.079
+   ]
+  ],
+  "lods": [
+   2488,
+   496,
+   116
+  ],
+  "glb": "assets/plants/pennisetum_b.glb",
+  "materials": [
+   "fol_straw"
+  ],
+  "spacing": 1.0
+ },
+ "fescue_blue_a": {
+  "name_en": "Blue fescue",
+  "name_he": "פסטוקה כחולה",
+  "size": [
+   0.72,
+   0.72,
+   0.34
+  ],
+  "bbox": [
+   [
+    -0.362,
+    -0.379,
+    0.002
+   ],
+   [
+    0.36,
+    0.345,
+    0.342
+   ]
+  ],
+  "lods": [
+   1520,
+   400,
+   116
+  ],
+  "glb": "assets/plants/fescue_blue_a.glb",
+  "materials": [
+   "fol_silver"
+  ],
+  "spacing": 0.45
+ },
+ "grass_dry_a": {
+  "name_en": "Dry wild grass",
+  "name_he": "עשב בר יבש",
+  "size": [
+   1.57,
+   1.42,
+   0.8
+  ],
+  "bbox": [
+   [
+    -0.781,
+    -0.699,
+    0.002
+   ],
+   [
+    0.792,
+    0.723,
+    0.803
+   ]
+  ],
+  "lods": [
+   1536,
+   392,
+   110
+  ],
+  "glb": "assets/plants/grass_dry_a.glb",
+  "materials": [
+   "fol_straw"
+  ],
+  "spacing": 0.6
+ },
+ "grass_dry_b": {
+  "name_en": "Dry wild grass, green at the base",
+  "name_he": "עשב בר יבש, בסיס ירוק",
+  "size": [
+   1.07,
+   1.04,
+   0.76
+  ],
+  "bbox": [
+   [
+    -0.549,
+    -0.493,
+    0.002
+   ],
+   [
+    0.523,
+    0.552,
+    0.758
+   ]
+  ],
+  "lods": [
+   1536,
+   392,
+   110
+  ],
+  "glb": "assets/plants/grass_dry_b.glb",
+  "materials": [
+   "fol_straw"
+  ],
+  "spacing": 0.5
+ },
+ "reeds_a": {
+  "name_en": "Reeds",
+  "name_he": "קנה",
+  "size": [
+   2.02,
+   2.1,
+   2.78
+  ],
+  "bbox": [
+   [
+    -0.918,
+    -0.971,
+    -0.002
+   ],
+   [
+    1.097,
+    1.125,
+    2.782
+   ]
+  ],
+  "lods": [
+   5712,
+   1232,
+   24
+  ],
+  "glb": "assets/plants/reeds_a.glb",
+  "materials": [
+   "fol_grass"
+  ],
+  "spacing": 1.1
+ },
+ "lawn_tuft_a": {
+  "name_en": "Lawn patch (3D blades)",
+  "name_he": "משטח דשא",
+  "size": [
+   1.15,
+   1.16,
+   0.13
+  ],
+  "bbox": [
+   [
+    -0.578,
+    -0.566,
+    -0.036
+   ],
+   [
+    0.571,
+    0.593,
+    0.093
+   ]
+  ],
+  "lods": [
+   1520,
+   500,
+   112
+  ],
+  "glb": "assets/plants/lawn_tuft_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "spacing": 1.0
+ },
+ "groundcover_a": {
+  "name_en": "Ground cover, 1 m patch",
+  "name_he": "צמח כיסוי, משטח 1 מ׳",
+  "size": [
+   1.14,
+   1.17,
+   0.26
+  ],
+  "bbox": [
+   [
+    -0.569,
+    -0.579,
+    -0.103
+   ],
+   [
+    0.568,
+    0.587,
+    0.157
+   ]
+  ],
+  "lods": [
+   2230,
+   500,
+   115
+  ],
+  "glb": "assets/plants/groundcover_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "spacing": 0.95
+ },
+ "bougainvillea_a": {
+  "name_en": "Bougainvillea, magenta",
+  "name_he": "בוגנוויליאה",
+  "size": [
+   1.88,
+   2.1,
+   1.27
+  ],
+  "bbox": [
+   [
+    -0.923,
+    -1.069,
+    0.002
+   ],
+   [
+    0.953,
+    1.033,
+    1.274
+   ]
+  ],
+  "lods": [
+   4000,
+   1012,
+   64
+  ],
+  "glb": "assets/plants/bougainvillea_a.glb",
+  "materials": [
+   "fol_pink"
+  ],
+  "spacing": 1.6
+ },
+ "ivy_trail_a": {
+  "name_en": "Ivy, hanging over a planter edge (1 m)",
+  "name_he": "קיסוס נשפך, 1 מ׳",
+  "size": [
+   1.38,
+   0.58,
+   1.03
+  ],
+  "bbox": [
+   [
+    -0.734,
+    -0.378,
+    -0.851
+   ],
+   [
+    0.649,
+    0.198,
+    0.176
+   ]
+  ],
+  "lods": [
+   1520,
+   376,
+   76
+  ],
+  "glb": "assets/plants/ivy_trail_a.glb",
+  "materials": [
+   "fol_green"
+  ],
+  "stretch": "x",
+  "origin": "top outer edge of the planter; hangs down on +y",
+  "spacing": 1.0
+ },
+ "dichondra_trail_a": {
+  "name_en": "Silver dichondra, hanging (1 m)",
+  "name_he": "דיכונדרה כסופה נשפכת, 1 מ׳",
+  "size": [
+   1.35,
+   0.46,
+   0.99
+  ],
+  "bbox": [
+   [
+    -0.686,
+    -0.306,
+    -0.893
+   ],
+   [
+    0.661,
+    0.15,
+    0.1
+   ]
+  ],
+  "lods": [
+   2216,
+   608,
+   108
+  ],
+  "glb": "assets/plants/dichondra_trail_a.glb",
+  "materials": [
+   "fol_silver"
+  ],
+  "stretch": "x",
+  "origin": "top outer edge of the planter; hangs down on +y",
+  "spacing": 1.0
+ }
+}

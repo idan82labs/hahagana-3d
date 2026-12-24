@@ -50,7 +50,7 @@ async function main() {
   const resize = () => { const w = innerWidth, h = innerHeight, dpr = ctx.deterministic ? devicePixelRatio : Math.min(devicePixelRatio, ctx.quality.dpr); renderer.setPixelRatio(1); renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); camera.aspect = w / h; camera.updateProjectionMatrix(); ctx.pipeline?.resize?.(Math.round(w * dpr), Math.round(h * dpr)); for (const m of Object.values(ctx.modules)) if (m !== ctx.pipeline) m.resize?.(w, h); };
   addEventListener('resize', resize); store.on('quality', resize); resize();
   // --- loop
-  const order = () => Object.entries(ctx.modules).filter(([k]) => k !== 'pipeline'); let last = performance.now(), n = 0, ema = 16;
+  const order = () => Object.entries(ctx.modules).filter(([k]) => k !== 'pipeline'); let last = 0, n = 0, ema = 16;
   const frame = (dt) => {
     G.uTime.value += dt; G.uDt.value = dt; G.uFrame.value = n++; renderer.info.reset();
     for (const [k, m] of order()) try { m.update?.(dt, ctx); } catch (e) { if (!m.__failed) { m.__failed = true; report(k + '.update', e); } }
@@ -62,9 +62,10 @@ async function main() {
     await idle(); frame(1 / 60); await idle(); for (let i = 0; i < N; i++) { frame(1 / 60); await new Promise(r => setTimeout(r)); }
     boot.remove(); window.__STATS = { frames: N, problems, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, tier: ctx.quality.name }; window.__READY = true; return;
   }
+  await Promise.race([ctx.materials?.ready, new Promise(r => setTimeout(r, 15000))]); // shaders are compiled behind the loading screen, not in the first visible frames
   boot.classList.add('done'); setTimeout(() => boot.remove(), 900);
   renderer.setAnimationLoop(t => { // governor: trade internal resolution for frame time
-    const dt = Math.min(.1, Math.max(.001, (t - last) / 1000)); last = t; ema += (dt * 1000 - ema) * .05;
+    const dt = Math.min(.1, Math.max(.001, (t - (last || t)) / 1000)); last = t; ema += (dt * 1000 - ema) * .05;
     if (n % 45 === 44 && !document.hidden) { const q = ctx.quality; if (ema > 21) ctx.renderScale = Math.max(q.minScale, ctx.renderScale * .92); else if (ema < 14.5) ctx.renderScale = Math.min(1, ctx.renderScale * 1.04); }
     window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems }; frame(dt); if (n === 2) { window.__READY = true; ctx.emit('ready'); }
   });

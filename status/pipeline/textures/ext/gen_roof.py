@@ -9,7 +9,7 @@ def roof_tile_red():
     edge = np.minimum(u, W - u); prof = ribs + pan + lip + nose + .026 * (1 - np.clip(v / L, 0, 1)); prof = prof - .010 * (1 - smooth(.0, .0016, edge)); step = 1 - smooth(0, .003, v); prof = prof - .026 * step * (v < .003); prof = k.blur(prof.astype(f32), .0009)
     m = int(ident.max()) + 1; P = np.stack([hexlin(h) for h in ("#b0583d", "#a34f38", "#bb6547", "#96493a", "#c07254")]); base = (P[k.r.choice(5, m, p=[.36, .24, .2, .1, .1])] * np.exp(k.r.normal(0, .07, (m, 1))))[ident].astype(f32); cl = k.shuffle(k.fbm(6, 200, 1.1), ident); g = k.band(.0018, .5); st = k.fbm(5, 400, .95, ax=.35, ay=1.0)
     low = np.exp(-v / .045); lich = smooth(.55, 1.6, .75 * k.fbm(9, 380, .9) + .9 * low + .5 * k.per(ident, -1, 1)); pale = smooth(.1, 1.9, st + .4 * unit(ribs)); c = base * np.exp(.07 * cl + .035 * g)[..., None]; c = mix(c, np.array([.50, .33, .235], f32), .26 * pale); c = mix(c, np.array([.060, .052, .046], f32), .55 * lich); occ = k.ao(prof, .035, steps=9); c *= (.55 + .45 * occ)[..., None]
-    h = prof + .00012 * g + .0003 * cl; finish("roof_tile_red", c, .80 + .10 * lich + .03 * g, h, normal=k.normal(h), ao=occ, height=rng01(prof), rdo=5)
+    h = prof + .00012 * g + .0003 * cl; finish("roof_tile_red", c, .80 + .10 * lich + .03 * g, h, normal=k.normal(h), ao=occ, height=rng01(prof), rdo=8)
 
 
 def roof_membrane():

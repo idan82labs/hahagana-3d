@@ -90,63 +90,72 @@ Forecourt between building and road: light/dark grey mosaic concrete pavers, cre
     refs=["target5_se_corner.jpg", "target5_front.jpg", "target5_aerial.jpg", "target5_top.jpg", "target5_ortho.jpg"])
 
 T1["fire_station"] = dict(
-    name="Fire and rescue station", storeys=1, ground=2.3, h=5.4, z_top=8.5, roof="flat", roof_mat="roof_membrane",
-    outline=[(-6.8, -29.7), (-19.4, -40.6), (-16.9, -44.0), (-17.4, -44.8), (-12.6, -49.8), (-11.1, -47.9), (-9.4, -49.6), (.1, -59.8), (8.2, -52.9), (-1.0, -42.6), (2.6, -38.9), (-3.4, -31.9), (-4.1, -32.7)],
+    name="Fire and rescue station", storeys=1, ground=3.3, h=5.65, z_top=8.95, roof="flat", roof_mat="roof_membrane",
+    outline=[(-7.0, -29.7), (-19.4, -40.6), (-16.9, -44.0), (-17.4, -44.8), (-12.6, -49.7), (-11.2, -47.7), (-9.7, -49.5), (0, -59.9), (8.0, -53.0), (-1.6, -42.4), (2.2, -38.9), (-3.5, -32.0), (-4.4, -33.0)],
     parts=[
-        dict(id="office", poly=[(-6.8, -29.7), (-19.4, -40.6), (-16.9, -44.0), (-17.4, -44.8), (-12.6, -49.8), (-11.1, -47.9), (-9.4, -49.6), (-1.0, -42.6), (2.6, -38.9), (-3.4, -31.9), (-4.1, -32.7)],
-             z0=1.7, z1=7.6, wall="stone_cream", roof=dict(kind="flat", mat="roof_membrane", z=6.7)),
-        dict(id="garage", poly=[(-1.0, -42.6), (-9.4, -49.6), (.1, -59.8), (8.2, -52.9)], z0=2.9, z1=8.5, wall="stucco_cream", roof=dict(kind="flat", mat="roof_membrane", z=8.0)),
-        dict(id="patio_roof", poly=[(-14.1, -41.9), (-7.6, -36.6), (-2.7, -42.3), (-9.4, -47.9)], z0=1.7, z1=6.5, wall="stucco_cream", roof=dict(kind="shed", mat="corrugated_white", z_low=5.9, z_high=6.3, low_edge="SE"), note="sunken centre of the office part, white corrugated sheets behind 1 m parapets"),
+        dict(id="office", poly=[(-7.0, -29.7), (-19.4, -40.6), (-16.9, -44.0), (-17.4, -44.8), (-12.6, -49.7), (-11.2, -47.7), (-9.7, -49.5), (-1.6, -42.4), (2.2, -38.9), (-3.5, -32.0), (-4.4, -33.0)],
+             z0=2.4, z1=7.85, wall="stone_cream", roof=dict(kind="flat", mat="roof_membrane", z=7.4), note="white plaster on the NW wall, cream stone cladding on the NE and SE walls; NE and NW roof edges are nearly flush (0.15 m), white parapet 0.5 m on the SW side"),
+        dict(id="garage", poly=[(-1.6, -42.4), (-9.7, -49.5), (0, -59.9), (8.0, -53.0)], z0=3.3, z1=8.95, wall="stucco_white", roof=dict(kind="flat", mat="roof_membrane", z=8.5), note="0.45 m parapet on the SE and SW sides, NE and NW edge flush"),
+        dict(id="patio_roof", poly=[(-12.2, -42.1), (-8.1, -38.5), (-4.7, -42.6), (-8.8, -46.3)], z0=2.4, z1=7.1, wall="stucco_cream", roof=dict(kind="shed", mat="corrugated_white", z_low=6.9, z_high=7.2, low_edge="SE"), note="ribbed white sheets over the sunken patio, 0.3 m below the office roof and inside the patio walls"),
     ],
-    facade=dict(wall="stone_cream", frame="alu_dark", rhythm="office: horizontal dark window strip 1.1 high round the N corner, single 1.2 x 1.2 windows with grilles on the NW side every 3 m; garage: three gates between grey piers under a red header",
-                colours={"wall": "#ddd3c0", "gate": "#b3261e", "pier": "#8f8f8c", "header": "#a92a22", "parapet": "#efece4"}),
+    facade=dict(wall="stone_cream", frame="alu_dark", rhythm="office NW wall: white plaster, dark glass band 3.4 m high from the N corner to half length and round the corner, two small high windows after it; NE wall stone with two sliding windows; garage: three red sectional gates between light-grey piers under a plain white band",
+                colours={"wall": "#ddd3c0", "gate": "#b3261e", "pier": "#c3c3bf", "parapet": "#efece4", "letters": "#8e1f1a"}),
     features=[
-        *[dict(kind="gate", a=(-1.0, -42.6), b=(8.2, -52.9), s=s, z=[2.9, 7.1], mat="door_red", note="red sectional gate 3.6 x 4.2, second panel from the top is a white-framed glazed strip") for s in ([.75, 4.35], [5.1, 8.7], [9.45, 13.05])],
-        dict(kind="band", a=(-1.0, -42.6), b=(8.2, -52.9), s=[0, 13.8], z=[7.1, 7.7], mat="metal_red", note="red header above the gates, white parapet above it"),
-        dict(kind="sign", a=(-19.4, -40.6), b=(-6.8, -29.7), s=[5.0, 12.5], z=[6.0, 6.8], text="תחנת כיבוי והצלה", colour="#7c1f1a", note="dark-red metal letters near the top of the NW wall"),
-        dict(kind="window_strip", a=(-19.4, -40.6), b=(-6.8, -29.7), s=[12.6, 16.6], z=[3.4, 4.5], mat="window_dark"),
-        dict(kind="window_strip", a=(-6.8, -29.7), b=(-4.1, -32.7), s=[0, 3.6], z=[3.4, 4.5], mat="window_dark"),
-        dict(kind="window_rows", a=(-19.4, -40.6), b=(-6.8, -29.7), s=[1.2, 11.4], z=[3.4, 4.6], rows=1, pitch=3.0, size=[1.2, 1.2], mat="window_dark"),
-        dict(kind="door", a=(-3.4, -31.9), b=(2.6, -38.9), s=[3.2, 4.4], z=[1.8, 4.0], mat="door_red"),
-        dict(kind="window_rows", a=(-3.4, -31.9), b=(2.6, -38.9), s=[.6, 9.0], z=[3.2, 4.4], rows=1, pitch=2.1, size=[1.3, 1.2], mat="window_dark"),
+        *[dict(kind="gate", a=(-1.6, -42.4), b=(8.0, -53.0), s=s, z=[3.45, 7.6], mat="door_red", note="red sectional gate of three fields: closed red panel z 6.5 to 7.6, glazed strip z 4.95 to 6.1 (two rows of panes in white frames), closed red panel below; one gate usually stands open, only its top field shows") for s in ([.6, 4.55], [5.2, 9.0], [9.75, 13.65])],
+        *[dict(kind="alarm_lamp", a=(-1.6, -42.4), b=(8.0, -53.0), s=[s, s + .25], z=[6.6, 6.9], mat="taillight", note="red lamp on the pier, white flood light 0.4 m above it") for s in (4.75, 9.25, 13.85)],
+        dict(kind="sign", a=(-19.4, -40.6), b=(-7.0, -29.7), s=[2.9, 12.3], z=[7.2, 7.8], text="שרותי כבאות אזור חיפה  תחנת נשרים", colour="#8e1f1a", note="dark-red metal letters 0.55 high along the top edge of the wall, red round emblem 0.6 m between the two halves (s 8.8)"),
+        dict(kind="window_strip", a=(-19.4, -40.6), b=(-7.0, -29.7), s=[8.6, 16.5], z=[3.35, 6.75], mat="window_dark", note="dark glass in a black grid 1.1 x 1.1 m, white plinth 0.35 m"),
+        dict(kind="window_strip", a=(-7.0, -29.7), b=(-4.4, -33.0), s=[0, 4.1], z=[3.35, 6.75], mat="window_dark", note="the same band round the N corner"),
+        dict(kind="window", a=(-19.4, -40.6), b=(-7.0, -29.7), s=[5.0, 5.5], z=[5.9, 6.4], mat="window_dark"), dict(kind="window", a=(-19.4, -40.6), b=(-7.0, -29.7), s=[7.2, 7.7], z=[5.9, 6.4], mat="window_dark"),
+        dict(kind="window", a=(-3.5, -32.0), b=(2.2, -38.9), s=[4.4, 5.9], z=[4.95, 5.95], mat="window_dark", frame="alu_silver", note="sliding window"), dict(kind="window", a=(-3.5, -32.0), b=(2.2, -38.9), s=[1.4, 2.7], z=[4.95, 5.95], mat="window_dark", frame="alu_silver"),
+        dict(kind="door", a=(2.2, -38.9), b=(-1.6, -42.4), s=[2.0, 3.0], z=[3.45, 5.5], mat="door_white", note="light-blue steel door"), dict(kind="cat_ladder", a=(2.2, -38.9), b=(-1.6, -42.4), s=[.5, 1.0], z=[3.5, 8.6], mat="steel_galv"),
     ],
     roof_details=[
         *[dict(kind="solar", poly=p, z=z, tilt=10, face="SW", mat="solar_panel") for p, z in [
-            ([(-18.2, -40.4), (-7.7, -30.7), (-5.4, -32.3), (-16.0, -41.6)], 7.0), ([(-6.9, -35.8), (-4.4, -33.8), (-3.0, -35.4), (-5.2, -37.4)], 7.0), ([(-3.3, -39.9), (.25, -35.7), (2.1, -38.5), (-1.9, -41.9)], 7.0),
-            ([(-16.6, -42.9), (-15.2, -41.8), (-10.5, -46.8), (-12.4, -48.3)], 7.0), ([(-8.3, -49.3), (-1.3, -43.3), (6.3, -52.1), (-.4, -58.2)], 8.3)]],
-        dict(kind="ac_unit", p=(-8.9, -44.6), size=[1.0, .5, .9], bearing=45, mat="metal_white"), dict(kind="ac_unit", p=(-10.4, -43.2), size=[1.0, .5, .9], bearing=45, mat="metal_white"),
+            ([(-18.2, -40.4), (-7.7, -30.7), (-5.4, -32.3), (-16.0, -41.6)], 7.6), ([(-6.9, -35.8), (-4.4, -33.8), (-3.0, -35.4), (-5.2, -37.4)], 7.6), ([(-3.3, -39.9), (.25, -35.7), (2.0, -38.5), (-1.9, -41.9)], 7.6),
+            ([(-16.6, -42.9), (-15.2, -41.8), (-10.5, -46.8), (-12.4, -48.3)], 7.6), ([(-8.3, -49.3), (-1.6, -43.3), (6.3, -52.1), (-.4, -58.2)], 8.7)]],
+        dict(kind="parapet", path=[(-2.2, -42.7), (-7.9, -36.5), (-14.1, -42.3), (-8.8, -48.4)], z=7.4, h=.65, w=.2, mat="stucco_white", note="patio wall, stands 0.65 m above the office roof; the fourth side is the garage wall. Between it and the white sheets a 0.6 m gap down to z 5"),
+        dict(kind="ac_unit", p=(-12.9, -41.2), size=[1.0, .5, .9], bearing=45, mat="metal_white", note="hangs on the inside of the patio wall"), dict(kind="ac_unit", p=(-8.6, -44.6), size=[1.0, .5, .9], bearing=45, mat="metal_white"),
+        dict(kind="solar_boiler", p=(-3.4, -37.9), bearing=200), dict(kind="roof_hood", p=(-.8, -50.6), size=[1.7, 1.7, 1.1], z=8.5, bearing=138, mat="metal_white", note="sheet-metal ventilator: square curb 0.5 m high, two tilted flaps above it"),
+        dict(kind="antenna", p=(-2.4, -42.8), z=8.1, h=5.0),
     ],
     free=[
-        dict(kind="shade_canopy", poly=[(13.6, -44.6), (20.4, -39.6), (22.2, -42.0), (15.4, -46.9)], h=3.2, mat="shade_net_green", note="dark-green shade net on four steel posts"),
-        dict(kind="shed", poly=[(21.6, -43.6), (24.6, -43.6), (24.6, -46.4), (21.6, -46.4)], h=2.6, mat="corrugated_white"),
-        dict(kind="ladder_mast", p=(19.4, -49.2), h=9.0, mat="metal_red", note="red training ladder / antenna mast"),
-        dict(kind="trailer", p=(16.5, -35.5), size=[4.0, 2.0, 1.9], bearing=62, mat="metal_red"),
-        dict(kind="flag_pole", p=(2.6, -29.8), h=7.0), dict(kind="flag_pole", p=(4.0, -29.4), h=7.0),
+        dict(kind="shade_canopy", poly=[(19.2, -37.9), (14.9, -40.55), (17.3, -44.9), (21.4, -42.3)], z=3.0, h=2.5, mat="shade_net_green", note="dark-green shade net 5 x 5 m, sagging, on four red and rusty steel posts; white parking marks below"),
+        dict(kind="shed", poly=[(22.45, -42.1), (19.75, -44.05), (22.1, -47.1), (24.4, -45.4)], z=3.0, h=2.5, mat="corrugated_white", note="white ribbed sheet roof on posts against the yard wall"),
+        dict(kind="ladder_mast", p=(18.45, -47.8), z=3.5, h=11.9, mat="metal_red", note="red steel mast for drying hoses, 0.25 m thick, 1.5 m cross arm with pulleys on top, white aluminium ladder next to it"),
+        *[dict(kind="lamp_post_red", p=p, z=z, h=6.0, mat="metal_red", note="red round post 0.14 m with a small white flat lamp head") for p, z in (((12.7, -54.4), 3.5), ((20.75, -39.9), 2.7), ((2.9, -36.8), 3.0), ((14.2, -26.7), 1.75))],
+          dict(kind="ibc_tanks", p=(16.3, -49.2), z=3.2, size=[3.3, 1.2, 1.15], bearing=139, mat="plastic_white", note="three white 1 m3 liquid tanks in wire cages in a row, small wooden table and chairs 3 m further west"), dict(kind="bin", p=(19.2, -46.8), z=3.1, size=[1.2, 1.0, 1.1], bearing=139, mat="metal_white"),
+          dict(kind="big_bag", p=(6.6, -33.4), z=2.6, size=[1.6, 1.0, 1.0], bearing=60, mat="plastic_white", note="two white bulk bags beside the red and white kerb"),
+        *[dict(kind="trailer", p=p, z=2.65, size=[1.4, 2.4, 1.45], bearing=241, mat="metal_red", note="small single-axle trailer with a red tarpaulin box, drawbar towards WSW" + t) for p, t in (((17.05, -37.7), ""), ((15.9, -35.8), ", white lettering on its side"))],
+        dict(kind="booth", poly=[(2.9, -28.2), (1.7, -28.6), (.5, -25.7), (2.2, -25.3)], h=2.4, mat="metal_white", note="small guard booth beside the sliding gate, flat white sheet roof, half hidden by jacaranda crowns"),
+        dict(kind="flag_pole", p=(-9.9, -50.3), z=2.9, h=7.2, note="white flag"), dict(kind="flag_pole", p=(-13.4, -50.5), z=2.9, h=6.0, note="red fire-service flag"), dict(kind="flag_pole", p=(-5.6, -55.4), z=2.9, h=7.2, note="national flag"),
     ],
-    description="""Fire and rescue station on the south side of the junction, 72 m from our W corner, on a yard 2-3 m above the road.
-Two volumes: a low cream office part (stone cladding in 0.3 m courses, top z 7.6) with a chamfered N corner and a dark window strip, and a taller garage (top z 8.5) with three red sectional gates facing NE to the yard, grey concrete piers and a red header. Both flat roofs are nearly covered with solar panels (rows of dark blue modules, 10 degrees).
-Yard in front (NE and E): asphalt, red trailers, a green shade canopy on posts, a white shed, a red ladder mast, two flags. Towards the junction a cream wall with piers every 2.5 m and white/grey railing panels, 6 cypress-like conifers and jacaranda trees; sliding white gate from (3.7,-26.7) to (12.7,-24.5).""",
-    refs=["fire_police_aerial.jpg", "fire_police_photo.jpg", "fire_police_ortho.jpg"])
+    description="""Fire and rescue station on the south side of the junction, 72 m from our W corner. The yard climbs from z 1.7 at the sliding gate to 3.4 in front of the gates.
+Two volumes: a low office part (top z 7.85, white and cream) with a dark glass band wrapped round the N corner, red lettering along the top edge and a sunken patio with white ribbed sheets in the middle; and a taller white garage (top z 8.95) with three red sectional gates facing NE between light-grey piers, plain white band 1.3 m above them. Both flat roofs are nearly covered with solar panels since 2025 (rows of dark blue modules, 10 degrees).
+Yard in front (NE and E): worn asphalt with white bay marks, red trailers, a dark-green shade canopy, a red 12 m hose-drying mast, red and white kerbs, two royal palms at the office. Towards the junction cream piers 2 m high every 5.5 m with light-grey picket panels on a low wall (3 m along the drive), grey-green shrubs in front, jacaranda and cypress-like conifers behind; light-grey sliding gate 6.6 m.""",
+    refs=["fire_station_ortho.jpg", "fire_station_gates.jpg", "fire_station_aerial.jpg", "fire_station_nw.jpg", "fire_station_drive.jpg", "fire_station_wire.jpg"])
 
 T1["police"] = dict(
-    name="Municipal control centre and police", storeys=2, ground=3.1, h=8.7, z_top=12.4, roof="flat", roof_mat="roof_membrane",
+    name="Municipal control centre and police", storeys=2, ground=3.1, h=8.7, z_top=12.9, roof="flat", roof_mat="roof_membrane",
     outline=[(18.7, -53.3), (.4, -67.7), (10.1, -79.6), (28.2, -65.5), (25.7, -62.2), (27.0, -61.2), (21.4, -54.0), (20.1, -55.0)],
     parts=[
         dict(id="main", poly=[(18.7, -53.3), (.4, -67.7), (10.1, -79.6), (28.2, -65.5), (25.7, -62.2), (20.1, -55.0)], z0=3.1, z1=11.8, wall="stone_cream", roof=dict(kind="flat", mat="roof_membrane", z=10.9)),
-        dict(id="ne_panel", poly=[(20.1, -55.0), (25.7, -62.2), (27.0, -61.2), (21.4, -54.0)], z0=5.6, z1=12.4, wall="stone_cream", roof=dict(kind="flat", mat="stone_cream", z=12.4), note="blank stone panel projecting 1.6 m over the entrance"),
+        dict(id="ne_panel", poly=[(20.1, -55.0), (25.7, -62.2), (27.0, -61.2), (21.4, -54.0)], z0=3.4, z1=12.9, wall="stone_cream", roof=dict(kind="flat", mat="stone_cream", z=12.9), note="blank stone slab 9.1 m wide, 1.6 m in front of the NE wall and 1.1 m higher than the roof, reaches the ground; dark recess behind its N end"),
         dict(id="skylight", poly=[(11.4, -65.0), (15.0, -61.8), (20.0, -66.5), (15.7, -69.3)], z0=10.9, z1=12.3, wall="stucco_white", roof=dict(kind="flat", mat="roof_membrane", z=12.3)),
     ],
-    facade=dict(wall="stone_cream", frame="alu_dark", rhythm="coursed cream Jerusalem stone 0.3 x 0.6; NW side two rows of 0.9 x 0.9 windows every 2.6 m, a string course at z 7.4 and one tall slot window; NE side blank panel with lettering, two bays of grilled windows left of it",
+    facade=dict(wall="stone_cream", frame="alu_dark", rhythm="coursed cream Jerusalem stone 0.3 x 0.6; NW side two rows of four grilled windows 1.0 x 1.5 m, a stone string course at z 9.7 that turns down as a frame at the N end, one tall slot window; NE side blank slab with lettering, two bays of grilled windows left of it",
                 colours={"wall": "#e2d8c3", "lettering": "#2b2b2b", "screen": "#9ea1a2"}),
     features=[
-        dict(kind="sign", a=(21.4, -54.0), b=(27.0, -61.2), s=[1.0, 8.0], z=[9.4, 11.2], text="המוקד העירוני נשר / משטרת ישראל", colour="#2b2b2b", note="two lines of dark metal letters, round municipal and police emblems left of them"),
-        dict(kind="screen", a=(21.4, -54.0), b=(27.0, -61.2), s=[1.4, 7.9], z=[5.7, 9.2], mat="metal_perforated_grey", note="grey perforated screen 6.5 x 3.7 m below the lettering"),
-        dict(kind="door", a=(21.4, -54.0), b=(27.0, -61.2), s=[3.4, 5.6], z=[3.1, 5.4], mat="glass_door"),
-        dict(kind="window_rows", a=(25.7, -62.2), b=(28.2, -65.5), s=[.3, 3.8], z=[4.2, 9.8], rows=2, pitch=1.9, size=[1.3, 1.7], mat="window_dark", note="dark grilles"),
-        dict(kind="window_rows", a=(.4, -67.7), b=(18.7, -53.3), s=[1.5, 19.0], z=[4.6, 9.9], rows=2, pitch=2.6, size=[.9, .9], mat="window_dark"),
-        dict(kind="window", a=(.4, -67.7), b=(18.7, -53.3), s=[19.8, 20.5], z=[4.2, 10.2], mat="window_dark", note="tall slot of the stair"),
-        dict(kind="window_rows", a=(10.1, -79.6), b=(.4, -67.7), s=[1.5, 13.8], z=[4.6, 9.9], rows=2, pitch=2.8, size=[1.0, 1.1], mat="window_dark"),
-        dict(kind="window_rows", a=(28.2, -65.5), b=(10.1, -79.6), s=[1.5, 21.4], z=[4.6, 9.9], rows=2, pitch=2.8, size=[1.0, 1.1], mat="window_dark"),
+        dict(kind="sign", a=(21.4, -54.0), b=(27.0, -61.2), s=[1.5, 6.95], z=[11.35, 12.75], text="מוקד ופיקוח עירוני נשר / משטרת נשר - מחוז חוף", colour="#3a3f57", note="two lines of dark blue-grey metal letters 0.55 m high; round snowflake-like emblem 0.9 m left of them (s 7.6 to 8.5, z 12.1)"),
+        dict(kind="screen", a=(21.4, -54.0), b=(27.0, -61.2), s=[.75, 6.5], z=[6.2, 9.85], mat="metal_perforated_grey", note="grey metal screen with square holes 0.1 to 0.45 m, larger towards the top, dark behind"),
+        dict(kind="ac_unit", a=(21.4, -54.0), b=(27.0, -61.2), s=[1.2, 2.0], z=[3.6, 4.5], mat="metal_white"),
+        *[dict(kind="window", a=(25.7, -62.2), b=(28.2, -65.5), s=s, z=z, mat="window_dark", note="dark grille") for z in ([8.25, 9.7], [4.95, 6.35]) for s in ([0, 1.0], [2.0, 3.15])],
+        *[dict(kind="window", a=(.4, -67.7), b=(18.7, -53.3), s=[c - .5, c + .5], z=z, mat="window_dark", note="dark grille") for z in ([7.7, 9.2], [4.4, 6.05]) for c in (4.1, 14.1, 17.15, 20.1)],
+        dict(kind="window", a=(.4, -67.7), b=(18.7, -53.3), s=[7.75, 8.9], z=[4.75, 9.15], mat="window_dark", note="tall slot of the stair, grille"),
+        dict(kind="ac_unit", a=(.4, -67.7), b=(18.7, -53.3), s=[4.9, 5.8], z=[5.0, 5.8], mat="metal_white"), dict(kind="louvre", a=(.4, -67.7), b=(18.7, -53.3), s=[6.1, 6.6], z=[4.6, 5.3], mat="alu_dark"),
+        dict(kind="band", a=(.4, -67.7), b=(18.7, -53.3), s=[.5, 20.9], z=[9.6, 9.8], mat="stone_cream", note="stone string course projecting 0.1 m, runs down to the ground at s 20.9 as a frame round the windows"),
+        dict(kind="window_rows", a=(10.1, -79.6), b=(.4, -67.7), s=[1.5, 13.8], z=[4.6, 9.2], rows=2, pitch=2.8, size=[1.0, 1.5], mat="window_dark", note="not visible in any picture: rhythm of the NW side assumed; the main entrance is on this side"),
+        dict(kind="window_rows", a=(28.2, -65.5), b=(10.1, -79.6), s=[1.5, 21.4], z=[4.6, 9.2], rows=2, pitch=2.8, size=[1.0, 1.5], mat="window_dark", note="not visible in any picture: assumed"),
     ],
     roof_details=[
         *[dict(kind="solar", poly=p, z=11.2, tilt=10, face="SW", mat="solar_panel") for p in [
@@ -156,10 +165,10 @@ T1["police"] = dict(
         dict(kind="antenna", p=(19.6, -56.2), h=4.0),
     ],
     free=[dict(kind="water_tank", p=(4.4, -94.5), size=[3.0, 2.2, 2.4], bearing=52, mat="metal_white"), dict(kind="container", p=(7.8, -96.3), size=[3.2, 1.9, 2.2], bearing=52, mat="metal_white"),
-          dict(kind="flag_pole", p=(29.8, -62.3), h=6.5), dict(kind="flag_pole", p=(30.6, -63.3), h=6.5)],
-    description="""Two-storey public building of cream coursed stone, 60 m SW of our facade behind the bus shelter and a row of trees. Compact block 21 x 15 m, parapet z 11.8; the entrance side (NE, towards the road) has a blank stone panel 1.6 m in front of the wall with two lines of dark lettering and a grey perforated screen below it.
-Flat light roof with six dark solar fields, a white skylight box in the middle and about 15 small AC units along the NE and SE edge. Dark steel picket fence 1.8 m on a low stone wall round the yard, two flags at the entrance.""",
-    refs=["fire_police_aerial.jpg", "fire_police_photo.jpg", "fire_police_ortho.jpg", "police_front.jpg"])
+          dict(kind="flag_pole", p=(27.5, -65.4), z=11.0, h=3.2, note="on the roof edge, national flag"), dict(kind="flag_pole", p=(25.9, -63.2), z=11.0, h=3.0, note="on the roof edge, orange flag")],
+    description="""Two-storey public building of cream coursed stone, 60 m SW of our facade behind the bus shelter and a row of trees. Compact block 23 x 15 m, parapet z 11.8; the NE side towards the road has a blank stone slab 1.6 m in front of the wall with two lines of dark lettering and a grey perforated screen below them.
+Flat light roof with six dark solar fields, a white skylight box in the middle and about 15 small AC units along the NE and SE edge. Grey steel picket fence 1.9 m between stone piers round the yard, ten slim cypresses in a white-pebble bed along its NW side, flags on the roof edge and at the street gate.""",
+    refs=["police_front.jpg", "police_side.jpg", "police_ortho.jpg", "police_wire.jpg", "stations_from_10.jpg"])
 
 T1["ambulance_station"] = dict(
     name="Magen David Adom ambulance station", storeys=1, ground=3.6, h=4.4, z_top=9.6, roof="flat", roof_mat="corrugated_beige",
@@ -182,82 +191,122 @@ T1["ambulance_station"] = dict(
     ],
     roof_details=[dict(kind="ac_unit", p=p, size=[1.0, .45, .9], bearing=140, mat="metal_white", note="stands on the ground between sail wall and building, z 3.6") for p in [(24.9, -101.2), (26.3, -102.9), (27.7, -104.5), (29.1, -106.2)]],
     free=[dict(kind="wall", path=[(33.7, -82.0), (39.1, -87.9)], h=3.2, t=.3, mat="stone_cream", note="separate stone wall with the station name"),
-          dict(kind="flag_pole", p=(33.0, -80.2), h=7.0), dict(kind="flag_pole", p=(34.0, -79.4), h=7.0)],
+          dict(kind="flag_pole", p=(36.9, -90.0), z=8.0, h=4.0, note="on the roof beside the NE fin, national flag"), dict(kind="flag_pole", p=(35.3, -87.8), z=8.0, h=3.6, note="on the roof beside the NE fin, white and red flag of the service")],
     description="""Single-storey ambulance station 67 m SW of our facade, next to the police building. The red mono-pitch roof over four open bays (always one or two yellow-white ambulances inside) faces NW and is held between two cream stone fin walls whose top edges sweep up to the back. Behind it the main block with a flat ribbed beige metal roof. Two flags, red clay-paver apron.""",
-    refs=["ambulance_aerial.jpg", "ambulance_rulers.jpg", "ambulance_side.jpg"])
+    refs=["ambulance_front.jpg", "ambulance_side.jpg", "ambulance_ortho.jpg", "ambulance_wire.jpg", "stations_from_10.jpg"])
 
 T1["yard_shop"] = dict(
-    name="Building-materials yard, shop", storeys=1, ground=-1.1, h=4.2, z_top=3.4, roof="shed", roof_mat="corrugated_white",
-    outline=[(126.3, -27.85), (135.9, -18.45), (147.6, -30.6), (139.2, -39.0)],
+    name="Building-materials yard, shop", storeys=1, ground=-1.6, h=4.3, z_top=2.7, roof="shed", roof_mat="corrugated_white",
+    outline=[(126.3, -27.8), (131.5, -22.0), (135.05, -18.1), (147.6, -30.6), (143.8, -34.4), (139.4, -39.0), (137.0, -37.35)],
     parts=[
-        dict(id="shop", poly=[(126.3, -27.85), (131.9, -22.2), (141.9, -32.5), (137.3, -37.25)], z0=-1.0, z1=2.6, wall="stucco_lightblue", roof=dict(kind="shed", mat="corrugated_white", z_low=2.6, z_high=3.4, low_edge="SW")),
-        dict(id="open_shed", poly=[(131.9, -22.2), (135.9, -18.45), (147.6, -30.6), (143.8, -34.4)], z0=-1.1, z1=2.3, wall=None, roof=dict(kind="shed", mat="corrugated_grey", z_low=2.3, z_high=2.8, low_edge="NE"), note="open on the NE side, steel posts every 4 m"),
-        dict(id="annex", poly=[(137.3, -37.25), (141.9, -32.5), (143.8, -34.4), (139.2, -39.0)], z0=-1.3, z1=1.2, wall="stucco_lightblue", roof=dict(kind="shed", mat="corrugated_grey", z_low=.8, z_high=1.6, low_edge="SE")),
+        dict(id="shop", poly=[(126.3, -27.8), (131.5, -22.0), (142.1, -31.6), (137.0, -37.35)], z0=-1.6, z1=1.0, wall="stucco_lightblue", roof=dict(kind="shed", mat="corrugated_white", z_low=1.0, z_high=2.75, low_edge="SW"),
+             note="bright-white ribbed sheets, ribs run SW-NE; the SW wall stands 1.5 m behind the eaves (covered strip along the shop front), the NW wall is flush"),
+        dict(id="open_shed", poly=[(131.5, -22.0), (135.05, -18.1), (147.6, -30.6), (144.3, -34.0), (142.1, -31.6)], z0=-1.7, z1=2.1, wall=None, roof=dict(kind="shed", mat="corrugated_white", z_low=2.1, z_high=2.65, low_edge="NE"), note="older cream-grey sheets, 0.1 m below the shop ridge; open at the NW end (pallets inside), rear wall NE, grown over by shrubs"),
+        dict(id="annex", poly=[(137.0, -37.35), (142.1, -31.6), (144.0, -34.2), (139.4, -39.0)], z0=-1.6, z1=.75, wall="stucco_white", roof=dict(kind="shed", mat="corrugated_white", z_low=.75, z_high=1.5, low_edge="SW"), note="lower strip at the SE end, same wall line as the shop front"),
     ],
-    facade=dict(wall="stucco_lightblue", rhythm="open shop front on the SW side under a white fascia 0.6 high with an orange sign; one barred brown window and an AC unit on the NW wall", colours={"wall": "#c4d0d4", "roof": "#e9ebea", "sign": "#e2731d"}),
+    facade=dict(wall="stucco_lightblue", rhythm="NW wall: pale blue-grey render, one brown sliding window, wall lamp, AC unit on the roof edge with a white pipe down the wall, pinkish panel at the W corner. SW front: white wall behind stacked goods, doors, a brown window and a pair of white windows at the SE end",
+                colours={"wall": "#c4d0d4", "roof": "#f2f3f2", "old_roof": "#d9d6cc", "sign": "#d9583a"}),
     features=[
-        dict(kind="opening", a=(126.3, -27.85), b=(137.3, -37.25), s=[1.0, 10.5], z=[-1.0, 1.7], note="shop front: three roller shutters, usually open, goods on racks behind"),
-        dict(kind="sign", a=(126.3, -27.85), b=(137.3, -37.25), s=[2.0, 9.0], z=[1.9, 2.55], text="", colour="#e2731d", note="orange fascia sign, lettering not legible"),
-        dict(kind="window", a=(126.3, -27.85), b=(131.9, -22.2), s=[2.6, 3.8], z=[.2, 1.3], mat="window_dark", note="brown frame with bars"),
-        dict(kind="ac_unit", a=(126.3, -27.85), b=(131.9, -22.2), s=[4.6, 5.5], z=[1.4, 2.0], mat="metal_white"),
+        dict(kind="window", a=(126.3, -27.8), b=(131.5, -22.0), s=[3.2, 4.35], z=[-.35, .7], mat="window_dark", note="brown aluminium frame, two sashes"),
+        dict(kind="ac_unit", a=(126.3, -27.8), b=(131.5, -22.0), s=[2.4, 3.2], z=[1.55, 2.2], mat="metal_white", note="stands on the roof edge, white pipe duct down to z -0.6"),
+        dict(kind="panel", a=(126.3, -27.8), b=(131.5, -22.0), s=[1.75, 2.9], z=[-1.5, -.5], mat="stucco_pink", note="box with pinkish cover at the corner post"),
+        dict(kind="opening", a=(126.3, -27.8), b=(137.0, -37.35), s=[4.4, 6.8], z=[-1.6, .5], note="shop door 1, set back 1.5 m under the eaves"), dict(kind="opening", a=(126.3, -27.8), b=(137.0, -37.35), s=[8.2, 10.4], z=[-1.6, .5], note="shop door 2, usually open"),
+        dict(kind="window", a=(126.3, -27.8), b=(137.0, -37.35), s=[11.9, 13.9], z=[-.55, .35], mat="window_dark", note="brown frame"),
+        dict(kind="window_rows", a=(137.0, -37.35), b=(139.4, -39.0), s=[.1, 2.6], z=[-.9, .3], rows=1, pitch=1.25, size=[.9, 1.1], mat="window_dark", frame="alu_white", note="two white windows side by side in the annex"),
+        dict(kind="sign", a=(126.3, -27.8), b=(137.0, -37.35), s=[3.6, 5.8], z=[.72, .95], text="", colour="#d9583a", note="small faded red lettering on the white eaves board, not legible"),
     ],
-    roof_details=[], description="""Low shop and store of the yard directly behind our plot (SE side), 20 m from the building: long light-blue rendered shed 14 x 8 m with a white ribbed mono-pitch roof, a lower open steel shed along its NE side and a small lean-to at the SE end. Everything is used and dusty: rust streaks on the sheets, pallets against the walls.""",
-    refs=["yard_from_10.jpg", "yard_rulers.jpg", "yard_ortho.jpg"])
+    roof_details=[dict(kind="flue", p=(144.0, -33.7), z=1.9, h=1.95, mat="steel_galv", note="thin pipe with a white cap at the S corner of the open shed")],
+    free=[dict(kind="tarpaulin", poly=[(133.0, -19.3), (134.6, -17.7), (135.2, -18.3), (133.6, -19.9)], z=-1.65, h=2.6, mat="tarp_orange", note="folded orange-red door leaves and curtain at the open NW end"),
+          *[dict(kind="drum_stack", p=p, z=-1.6, size=s, bearing=138, mat=m, note=n) for p, s, m, n in [((128.6, -29.8), [1.2, 1.2, 1.1], "metal_red", "red paint buckets on a pallet"), ((129.9, -31.0), [1.2, 2.4, 1.1], "metal_black", "black and white buckets on two pallets")]]],
+    description="""Low shop of the yard directly behind our plot (SE side), about 20 m from our SE facade and seen from above by every SE office: the roofs matter most. A bright-white ribbed mono-pitch roof 14.4 x 7.8 m rises from z 1.0 at the shop front to 2.75; behind the ridge an older cream-grey sheet roof falls the other way to z 2.1; at the SE end a lower strip 3 m deep.
+The NW gable end that faces our entrance ramp is pale blue-grey render, grey-stained at the foot, with one brown window. Along the front stand pallets with buckets (red, black), wrapped plaster-board stacks and gas bottles; shrubs lean over the NE edge.""",
+    refs=["yard_aerial.jpg", "yard_shop_10.jpg", "yard_shop_front.jpg", "yard_shop_ortho.jpg", "yard_wire_10.jpg", "yard_wire_junction.jpg"])
 
 T1["yard_canopy"] = dict(
-    name="Building-materials yard, open canopy", storeys=1, ground=-.1, h=3.6, z_top=3.5, roof="flat", roof_mat="corrugated_white",
-    outline=[(130.25, -40.05), (133.2, -43.2), (115.2, -56.2), (112.75, -53.1)],
-    parts=[dict(id="canopy", poly=[(130.25, -40.05), (133.2, -43.2), (115.2, -56.2), (112.75, -53.1)], z0=-.1, z1=3.5, wall=None, roof=dict(kind="shed", mat="corrugated_white", z_low=3.2, z_high=3.5, low_edge="NW"), note="open on all sides, seven frames of orange-painted square tube, posts 0.12 m every 3.6 m")],
-    facade=dict(wall=None, rhythm="open", colours={"steel": "#d9691e", "roof": "#dfe2e1"}), features=[], roof_details=[],
-    free=[dict(kind="tarpaulin", poly=[(131.6, -39.0), (134.4, -42.2), (131.8, -44.2), (129.0, -40.9)], h=3.2, mat="tarp_orange", note="folded dark-orange tarpaulin hanging at the NE end"),
-          *[dict(kind="board_stack", p=p, size=[2.4, 1.2, h], bearing=54, mat=m) for p, h, m in [((127.6, -43.2), 1.6, "board_blue"), ((124.9, -45.2), 1.4, "board_teal"), ((122.2, -47.1), 1.7, "board_pink"), ((119.5, -49.1), 1.2, "board_grey"), ((116.8, -51.0), 1.5, "board_grey")]]],
-    description="""Narrow open canopy, 22 x 4 m, on thin orange steel frames, protecting stacks of gypsum boards wrapped in blue, teal, pink and grey film. It runs parallel to our SE facade, 25 m away.""",
-    refs=["yard_from_10.jpg", "yard_rulers.jpg", "yard_ortho.jpg"])
+    name="Building-materials yard, open canopy", storeys=1, ground=-1.3, h=5.2, z_top=3.95, roof="shed", roof_mat="corrugated_white",
+    outline=[(130.2, -39.95), (133.0, -43.15), (115.1, -56.65), (112.7, -53.6)],
+    parts=[dict(id="canopy", poly=[(130.2, -39.95), (133.0, -43.15), (115.1, -56.65), (112.7, -53.6)], z0=-1.3, z1=3.62, wall=None, roof=dict(kind="shed", mat="corrugated_white", z_low=3.62, z_high=3.95, low_edge="NW"),
+                note="white trapezoidal sheets with a white eaves gutter 0.2 m; leans on the hall wall at the back, dark steel posts 0.12 m every 5.5 m along the front, back wall in light sheets, SW end closed with white sheets")],
+    facade=dict(wall=None, rhythm="open to the NW", colours={"steel": "#4a4a48", "roof": "#eceeed", "curtain": "#a8431f"}), features=[], roof_details=[],
+    free=[*[dict(kind="tarpaulin", poly=p, z=-1.4, h=4.9, mat="tarp_orange", note="orange-red curtain gathered at the end of the canopy, 0.4 m thick at the top, 1.2 m wide at the foot") for p in ([(129.0, -40.9), (129.9, -40.2), (130.3, -40.8), (129.4, -41.5)], [(112.3, -53.9), (113.2, -53.1), (113.7, -53.8), (112.8, -54.6)])],
+          *[dict(kind="board_stack", p=p, z=-1.35, size=[2.5, 1.25, h], bearing=52, mat=m, note="boards 2.5 x 1.25 m on wooden bearers, bundles of 0.35 m") for p, h, m in [
+              ((127.9, -42.9), 1.7, "board_blue"), ((125.3, -44.9), 3.4, "board_blue"), ((122.6, -46.9), 3.6, "board_blue"), ((119.9, -48.9), 3.4, "board_blue"), ((117.2, -50.9), 2.6, "board_grey"), ((114.8, -52.9), 3.2, "board_grey"),
+              ((124.5, -43.9), 1.2, "board_grey"), ((121.7, -45.9), 1.5, "board_teal"), ((118.9, -47.9), 1.9, "board_pink"), ((116.3, -50.0), 1.2, "board_grey"), ((113.9, -51.6), 1.9, "board_teal"), ((112.6, -51.0), .8, "board_teal")]]],
+    description="""Long narrow canopy, 22 x 4 m, white ribbed roof z 3.6 to 3.95, open towards our SE facade 25 m away. Below it two rows of plaster-board and insulation stacks in blue, teal, pink and grey wrapping: the rear row nearly reaches the roof, the front row is lower and sticks out 0.5 m. A gathered orange-red curtain hangs at each end. Everything below is in deep shade before noon.""",
+    refs=["yard_aerial.jpg", "yard_canopy_front.jpg", "yard_ortho.jpg", "yard_wire_10.jpg", "yard_wire_junction.jpg"])
 
 T1["yard_hall"] = dict(
-    name="Building-materials yard, vaulted hall", storeys=1, ground=-.2, h=4.4, z_top=6.7, roof="vault", roof_mat="corrugated_white",
-    outline=[(130.4, -44.8), (140.0, -54.1), (125.6, -68.4), (115.9, -58.9)],
-    parts=[dict(id="hall", poly=[(130.4, -44.8), (140.0, -54.1), (125.6, -68.4), (115.9, -58.9)], z0=-.2, z1=4.2, wall="corrugated_white", roof=dict(kind="vault", mat="metal_white_painted", z_eave=4.2, z_crown=6.7, axis=[(135.2, -49.5), (120.8, -63.6)]), note="barrel vault, brushed white bitumen paint with visible patches; gable ends closed with vertical corrugated sheets")],
-    facade=dict(wall="corrugated_white", rhythm="gable NE: sliding door 4 x 3.6 m in the middle under the blue-grey canopy; long sides closed", colours={"wall": "#dadddc", "roof": "#ecebe6"}),
-    features=[dict(kind="gate", a=(130.4, -44.8), b=(140.0, -54.1), s=[4.4, 8.6], z=[-.2, 3.4], mat="door_steel")], roof_details=[],
-    free=[dict(kind="canopy", poly=[(133.7, -46.2), (135.5, -44.0), (139.8, -48.1), (138.7, -50.8)], h=3.4, mat="corrugated_blue", note="blue-grey canopy on posts in front of the NE gable")],
-    description="""The dominant building of the yard: a 20 x 13.5 m hall with a white-painted barrel-vault roof (eaves z 4.2, crown z 6.7), axis NE-SW, very visible from the SE offices and the roof.""",
-    refs=["yard_from_10.jpg", "yard_rulers.jpg", "yard_ortho.jpg"])
+    name="Building-materials yard, vaulted hall", storeys=1, ground=-1.2, h=5.4, z_top=7.15, roof="vault", roof_mat="metal_white_painted",
+    outline=[(130.4, -45.15), (133.4, -46.4), (136.8, -48.8), (139.2, -51.9), (139.65, -54.6), (125.45, -68.7), (114.6, -56.75)],
+    parts=[dict(id="hall", poly=[(130.4, -45.15), (133.4, -46.4), (136.8, -48.8), (139.2, -51.9), (139.65, -54.6), (125.45, -68.7), (114.6, -56.75)], z0=-1.2, z1=4.2, wall="corrugated_white",
+                roof=dict(kind="vault", mat="metal_white_painted", z_eave=4.2, z_crown=7.1, axis=[(135.7, -49.2), (120.0, -62.75)]),
+                note="barrel vault, circular arc of radius 8.8 m at the NE end: z above the NE gable, metres from the N corner: 0 4.2, 1.4 5.0, 2.5 6.0, 4 6.65, 5.9 7.1, 7.2 7.15; eaves z 4.5 at the W corner. The NE roof edge bows out 1 m in front of the gable at the crown. Sprayed white foam and paint: smooth, lumpy, no ribs visible, grey dirt streaks along the lower third")],
+    facade=dict(wall="corrugated_white", rhythm="closed; the SW end touches the office block, the NW side is hidden by the canopy", colours={"wall": "#dadddc", "roof": "#f0efea", "dirt": "#b9b8b2"}),
+    features=[dict(kind="gate", a=(130.4, -45.15), b=(139.65, -54.6), s=[4.0, 8.4], z=[-1.2, 2.6], mat="door_steel", note="opening below the blue-grey canopy, in shade")],
+    roof_details=[*[dict(kind="roof_vent", p=p, h=.4, mat="steel_galv", note="gooseneck vent 0.12 m thick") for p in [(131.4, -52.65), (129.0, -53.75), (130.0, -54.9), (127.7, -56.0), (125.0, -57.0), (126.3, -58.5), (123.65, -59.6), (122.4, -62.45), (120.7, -60.6)]],
+                  dict(kind="banner", poly=[(116.6, -57.3), (118.6, -55.9), (120.5, -58.4), (118.6, -60.1)], mat="sign_white", text="כנען", note="advertising sheet lying on the lower SW end of the vault; blue print in the panoramas, faded to grey-brown in 2026")],
+    free=[dict(kind="canopy", poly=[(135.7, -44.0), (139.9, -48.2), (138.3, -50.9), (133.5, -46.6)], z=-1.2, h=4.0, mat="corrugated_blue", note="pale blue-grey ribbed sheets on a red-brown steel frame in front of the NE gable, falls 0.3 m to the NE")],
+    description="""The dominant roof of the yard: a 20 m long vaulted hall, 13.2 m wide at the NE and 16 m at the SW end, painted white (eaves z 4.2, crown 7.1), axis NE-SW, 30 m from our SE facade and very visible from the SE offices and the roof garden. No ribs: a smooth, slightly lumpy sprayed skin with streaks, nine small bent vent pipes in two rows, an advertising sheet at the SW end.""",
+    refs=["yard_aerial.jpg", "yard_store_10.jpg", "yard_office_10.jpg", "yard_ortho.jpg", "yard_wire_10.jpg", "yard_wire_junction.jpg"])
 
 T1["yard_store"] = dict(
-    name="Building-materials yard, metal store", storeys=1, ground=-.9, h=3.8, z_top=3.3, roof="shed", roof_mat="corrugated_white",
-    outline=[(140.65, -46.0), (152.6, -35.2), (159.5, -42.1), (147.5, -53.1), (142.3, -57.9), (138.7, -51.6)],
+    name="Building-materials yard, metal store", storeys=1, ground=-1.2, h=4.1, z_top=3.95, roof="shed", roof_mat="corrugated_white",
+    outline=[(140.65, -46.0), (151.9, -35.3), (159.8, -42.3), (145.4, -51.2), (145.0, -53.0), (142.2, -57.8), (138.1, -51.3), (142.1, -47.0)],
     parts=[
-        dict(id="store", poly=[(140.65, -46.0), (152.6, -35.2), (159.5, -42.1), (147.5, -53.1)], z0=-.9, z1=2.75, wall="corrugated_grey", roof=dict(kind="shed", mat="corrugated_white", z_low=2.75, z_high=3.2, low_edge="NW"), note="one row of sheets is translucent"),
-        dict(id="box", poly=[(142.2, -47.5), (138.7, -51.6), (142.3, -57.9), (147.4, -53.2)], z0=-.8, z1=3.3, wall="corrugated_grey", roof=dict(kind="flat", mat="corrugated_white", z=3.3)),
+        dict(id="store", poly=[(140.65, -46.0), (151.9, -35.3), (156.6, -39.4), (144.1, -49.5), (142.1, -47.0)], z0=-1.2, z1=2.85, wall="corrugated_grey", roof=dict(kind="shed", mat="corrugated_white", z_low=2.8, z_high=3.55, low_edge="NW"), note="NW wall stands 1.2 m behind the eaves; ribs run NW-SE"),
+        dict(id="store_back", poly=[(156.6, -39.4), (159.8, -42.3), (145.4, -51.2), (144.1, -49.5)], z0=-1.6, z1=2.9, wall="corrugated_grey", roof=dict(kind="shed", mat="corrugated_white", z_low=2.8, z_high=3.55, low_edge="SE"), note="falls the other way; ragged sheet ends, half covered by tree crowns"),
+        dict(id="box", poly=[(142.1, -47.0), (145.0, -52.0), (142.2, -57.8), (138.1, -51.3)], z0=-1.3, z1=3.9, wall="corrugated_white", roof=dict(kind="shed", mat="corrugated_white", z_low=2.9, z_high=3.95, low_edge="SE"), note="taller lean-to between the store and the hall"),
+        dict(id="north_lean_to", poly=[(151.5, -33.3), (153.0, -35.1), (150.8, -36.7), (148.6, -34.6)], z0=-1.8, z1=1.4, wall="stucco_white", roof=dict(kind="shed", mat="corrugated_white", z_low=1.4, z_high=1.8, low_edge="NW"), note="small white shed at the N end, wall 1.6 m wide visible, the rest in shrubs"),
     ],
-    facade=dict(wall="corrugated_grey", rhythm="sliding door 3.6 x 3 m in the NW wall, otherwise closed vertical ribs", colours={"wall": "#c3c7c8", "roof": "#e4e6e4"}),
-    features=[dict(kind="gate", a=(140.65, -46.0), b=(152.6, -35.2), s=[5.5, 9.1], z=[-.9, 2.1], mat="door_steel")], roof_details=[],
-    description="""Metal store with light-grey ribbed walls and a white mono-pitch roof, 16 x 9.5 m, with a lower square box at its SW end.""", refs=["yard_from_10.jpg", "yard_ortho.jpg"])
+    facade=dict(wall="corrugated_grey", rhythm="NW wall: pale-grey vertical ribs, dark open door 2.45 m wide, yellow poster and notices right of it, dark rail of a sliding door along the top, shelf rack with timber left of the door; SE wall not visible", colours={"wall": "#c3cbd0", "roof": "#f0f1ef", "poster": "#e3c11f"}),
+    features=[dict(kind="gate", a=(140.65, -46.0), b=(151.9, -35.3), s=[5.6, 8.1], z=[-1.2, 1.55], mat="door_steel", note="stands open: dark interior"),
+              dict(kind="poster", a=(140.65, -46.0), b=(151.9, -35.3), s=[4.1, 4.9], z=[-.2, .9], mat="sign_yellow"), dict(kind="rail", a=(140.65, -46.0), b=(151.9, -35.3), s=[2.6, 10.9], z=[1.75, 1.95], mat="metal_black", note="track of the sliding door"),
+              dict(kind="shelf_rack", a=(140.65, -46.0), b=(151.9, -35.3), s=[9.2, 12.8], z=[-1.2, 1.5], mat="wood_reclaimed", note="stands in front of the wall: three shelves with laths, reeds, rolls")],
+    roof_details=[dict(kind="skylight", poly=[(148.0, -46.4), (147.3, -47.1), (145.8, -45.6), (146.55, -44.95)], z=3.33, mat="glass_green", note="translucent sheets, look dark")],
+    free=[dict(kind="pallet_goods", p=(144.4, -43.6), z=-1.2, size=[1.2, 4.6, .8], bearing=44, mat="plastic_white", note="long bundles in white film on trestles"), dict(kind="pallet_goods", p=(147.4, -39.0), z=-1.2, size=[1.6, 1.4, 1.5], bearing=44, mat="paint_blue", note="blue and white sacks")],
+    description="""Metal store at the end of the yard, 45 m from our SE corner: white ribbed roof (eaves z 2.8, ridge 3.55) 15.5 m long, 6 m deep at the SW and 10 m at the NE end, partly under tree crowns; a taller white lean-to joins it to the vaulted hall. The pale-grey ribbed front with the dark open door closes the view through the yard lane.""",
+    refs=["yard_aerial.jpg", "yard_store_10.jpg", "yard_store_front.jpg", "yard_store_ortho.jpg", "yard_wire_10.jpg", "yard_wire_junction.jpg"])
 
 T1["yard_office"] = dict(
-    name="Building-materials yard, office", storeys=2, ground=.1, h=5.4, z_top=5.5, roof="flat", roof_mat="roof_membrane",
-    outline=[(114.6, -55.2), (110.6, -56.6), (109.9, -59.2), (111.6, -61.0), (110.3, -63.2), (118.4, -71.3), (121.8, -73.2), (125.6, -70.0), (121.0, -65.2), (117.9, -61.4)],
+    name="Building-materials yard, office", storeys=2, ground=-1.15, h=6.7, z_top=5.5, roof="flat", roof_mat="roof_membrane",
+    outline=[(113.0, -54.1), (111.3, -54.9), (110.3, -55.9), (110.0, -57.0), (110.1, -58.4), (110.8, -59.7), (111.9, -60.8), (110.1, -63.5), (116.8, -69.25), (117.6, -69.2), (118.0, -69.7), (121.6, -73.1), (125.3, -68.8), (116.6, -59.2), (114.9, -57.4)],
     parts=[
-        dict(id="rounded", poly=[(114.6, -55.2), (110.6, -56.6), (109.9, -59.2), (111.6, -61.0), (117.9, -61.4)], z0=.1, z1=3.0, wall="stucco_beige", roof=dict(kind="flat", mat="roof_membrane", z=2.8), note="rounded NW end, shop window all round"),
-        dict(id="strip", poly=[(111.6, -61.0), (110.3, -63.2), (117.9, -69.4), (121.0, -65.2), (117.9, -61.4)], z0=.1, z1=3.0, wall="stucco_beige", roof=dict(kind="flat", mat="roof_membrane", z=2.8)),
-        dict(id="upper", poly=[(121.0, -65.2), (117.9, -69.4), (118.4, -71.3), (121.8, -73.2), (125.6, -70.0)], z0=.1, z1=5.5, wall="stucco_beige", roof=dict(kind="flat", mat="roof_membrane", z=5.2)),
+        dict(id="rounded", poly=[(113.0, -54.1), (111.3, -54.9), (110.3, -55.9), (110.0, -57.0), (110.1, -58.4), (110.8, -59.7), (111.9, -60.8), (113.6, -61.4), (115.2, -59.3), (114.6, -57.2)], z0=-1.2, z1=2.05, wall="stucco_beige", roof=dict(kind="flat", mat="roof_membrane", z=2.0),
+             note="closed curved wall, grey and patched render, roof flush with the wall; a flat white panel 1.6 x 0.9 m lies on it at (111.1,-58.2)"),
+        dict(id="strip", poly=[(111.9, -60.8), (110.1, -63.5), (116.8, -69.25), (117.8, -68.2), (113.4, -62.6), (113.6, -61.4)], z0=-1.1, z1=2.4, wall="stucco_beige", roof=dict(kind="flat", mat="roof_membrane", z=2.35),
+             note="0.35 m higher than the rounded part. Its W end is a rounded white roof slab over a recessed entrance porch 2.2 m deep with one round pillar 0.3 m at (111.0,-63.6)"),
+        dict(id="upper", poly=[(116.6, -59.2), (115.5, -59.3), (113.15, -62.55), (118.5, -68.4), (122.2, -71.9), (125.3, -68.8)], z0=2.2, z1=5.45, wall="stucco_beige", roof=dict(kind="flat", mat="roof_membrane", z=5.4), note="flat roof with a thin projecting edge, two-storey block; lower storey is hidden behind the strip"),
+        dict(id="lean_to", poly=[(118.0, -69.7), (119.3, -68.8), (122.6, -72.0), (121.6, -73.1)], z0=-1.0, z1=4.4, wall="stucco_beige", roof=dict(kind="shed", mat="corrugated_white", z_low=4.2, z_high=5.0, low_edge="SW"), note="small upper room at the SE end, dark door facing NW"),
     ],
-    facade=dict(wall="stucco_beige", rhythm="1.2 x 1.1 sliding windows with white frames every 2.6 m, AC units under them", colours={"wall": "#d6c9ae"}),
-    features=[dict(kind="window_rows", a=(110.3, -63.2), b=(117.9, -69.4), s=[1.0, 9.0], z=[1.1, 2.2], rows=1, pitch=2.6, size=[1.2, 1.1], mat="window_dark"),
-              dict(kind="shopfront", a=(110.6, -56.6), b=(109.9, -59.2), s=[.2, 2.5], z=[.4, 2.6], mat="glass_retail")],
-    roof_details=[dict(kind="ac_unit", p=(114.6, -63.0), size=[1.0, .5, .9], bearing=45, mat="metal_white"), dict(kind="solar_boiler", p=(121.4, -69.4), bearing=180)],
-    free=[dict(kind="billboard", a=(117.9, -67.2), b=(125.4, -68.9), bearing=193, z=[5.8, 7.9], mat="sign_white", text="כנען / הרשת המקצועית לבונה ולמשפץ", colour="#111111", note="white board 7.7 x 2.1 m of eight panels on black steel posts and raking struts on the roof, front towards the south (road), grey back with the steel frame towards our building; first word large in a black frame, second line small")],
-    description="""Beige office and showroom of the yard towards the road: a single-storey part with a rounded glazed end, continued by a small two-storey block; white billboard frame on its road side. White vans, an orange forklift, pallets and a skip stand between it and our fence.""",
-    refs=["yard_from_10.jpg", "yard_ortho.jpg"])
+    facade=dict(wall="stucco_beige", rhythm="irregular: single small white windows, stains, steel brackets; no shop window", colours={"wall": "#d9d2c3", "stained": "#a9a69d", "white": "#efeee9"}),
+    features=[
+        dict(kind="window", a=(113.0, -54.1), b=(111.3, -54.9), s=[.35, 1.35], z=[.1, 1.0], mat="window_dark", frame="alu_white", note="small window with two open white shutters 0.45 m wide"),
+        dict(kind="lamp", a=(111.3, -54.9), b=(110.3, -55.9), s=[.3, .5], z=[1.2, 1.45], mat="metal_black"),
+        dict(kind="sign", a=(110.0, -57.0), b=(110.1, -58.4), s=[.5, 1.0], z=[.9, 1.15], text="", colour="#c0392b", note="small faded red text"),
+        dict(kind="porch", a=(111.9, -60.8), b=(110.1, -63.5), s=[.6, 3.2], z=[-1.1, 1.75], mat="stucco_white", note="recessed entrance, white inside, high louvre window left of the opening and two small dark windows above the door"),
+        dict(kind="window", a=(115.5, -59.3), b=(113.15, -62.55), s=[1.5, 2.5], z=[3.1, 4.15], mat="window_dark", frame="alu_white", note="two sashes, drip moulding 1.7 m long above; the wall is grey stained render"),
+        dict(kind="window_rows", a=(113.15, -62.55), b=(118.5, -68.4), s=[2.3, 5.4], z=[3.4, 4.4], rows=1, pitch=1.9, size=[.6, 1.0], mat="window_dark", note="two narrow windows, rust runs below them; three thin steel brackets carry nothing"),
+        dict(kind="door", a=(118.0, -69.7), b=(119.3, -68.8), s=[.3, 1.2], z=[2.5, 4.4], mat="door_steel", note="open, dark"),
+    ],
+    roof_details=[dict(kind="ac_unit", p=(112.55, -59.05), z=2.0, size=[.85, .35, .65], bearing=320, mat="metal_white")],
+    free=[
+        dict(kind="billboard", a=(116.3, -59.4), b=(118.3, -67.0), bearing=255, z=[6.1, 8.15], mat="sign_white", text="כנען / הרשת המקצועית לבונה ולמשפץ", colour="#111111", note="stands on the roof of the upper block on four black posts with raking struts to the NE. White board: right half the first word, heavy black letters 1 m high in a black frame; left half a pale second word; one line 0.35 m high below. Faces the junction and our building"),
+        dict(kind="billboard", a=(118.3, -67.0), b=(125.5, -68.9), bearing=195, z=[6.25, 8.1], mat="sign_white", text="כנען", colour="#111111", back="metal_white", note="second board, forms a V with the first; front towards traffic from the SE, not seen by us. Its back faces our building: eight light-grey sheets in two rows on a black frame, the last two rusty brown, black posts every 1.9 m and raking struts"),
+        dict(kind="billboard", a=(83.05, -57.15), b=(88.25, -54.7), bearing=155, z=[4.05, 6.05], mat="sign_white", back="metal_blue", colour="#111111", posts=3, z_foot=.3, note="road corner of the yard, 5.8 x 2 m on three black posts down to the ground. Front towards the traffic from the SE (content not seen by any camera), back towards our building: blue-grey sheets in a black frame, 5 x 3 fields"),
+        *[dict(kind="profile_rack", p=p, z=-1.0, size=[1.3, 6.0, 1.7], bearing=136, mat="steel_galv", note="cantilever rack with bundles of galvanised profiles 3 to 6 m long, in front of the SW wall") for p in [(112.6, -66.6), (116.6, -70.6)]],
+    ],
+    description="""Beige office of the yard, 35 m from our S corner. A single-storey part with a rounded, closed NW end (roof z 2.05) next to the canopy, a slightly higher strip along the road side with a white entrance porch, and behind it a two-storey block (roof z 5.45) with one small window towards us. On the block stand two large white billboards in a V on black steel posts, the most eye-catching object of the yard: we read the first one and see the grey back of the second. Render patched, grey streaks, rust. A third billboard stands at the road corner beside the sidewalk.""",
+    refs=["yard_aerial.jpg", "yard_office_10.jpg", "yard_office_front.jpg", "yard_corner_10.jpg", "yard_office_ortho.jpg", "yard_wire_10.jpg", "yard_wire_junction.jpg"])
 
 T1["cemetery_house"] = dict(
-    name="Old cemetery, prayer house", storeys=1, ground=-1.5, h=3.0, z_top=1.7, roof="flat", roof_mat="concrete_weathered",
-    outline=[(143.4, -114.3), (153.0, -103.7), (159.6, -108.6), (150.0, -119.2)],
-    parts=[dict(id="house", poly=[(143.4, -114.3), (153.0, -103.7), (159.6, -108.6), (150.0, -119.2)], z0=-1.5, z1=1.7, wall="stucco_weathered", roof=dict(kind="flat", mat="concrete_weathered", z=1.3))],
-    facade=dict(wall="stucco_weathered", rhythm="open arcade of four bays towards the NE, closed elsewhere, two small high windows on the SW side", colours={"wall": "#cfc8b8", "roof": "#a9a497"}),
-    features=[*[dict(kind="opening", a=(153.0, -103.7), b=(143.4, -114.3), s=[1.0 + 3.4 * i, 3.6 + 3.4 * i], z=[-1.5, .9]) for i in range(4)]], roof_details=[],
-    description="""Low weathered concrete building (14 x 8 m) between the cypresses of the old cemetery, flat roof with a 0.4 m parapet, stained walls. Mostly hidden by the trees.""", refs=["cemetery_from_10.jpg"])
+    name="Old cemetery, flat-roofed prayer house", storeys=1, ground=-2.3, h=3.1, z_top=.85, roof="flat", roof_mat="concrete_weathered",
+    outline=[(143.7, -114.3), (154.0, -103.2), (157.5, -107.9), (148.0, -118.5)],
+    parts=[dict(id="house", poly=[(143.7, -114.3), (154.0, -103.2), (157.5, -107.9), (148.0, -118.5)], z0=-2.4, z1=.8, wall="stone_beige", roof=dict(kind="flat", mat="concrete_weathered", z=.65), note="built into the slope: the NW wall stands 3 m free, on the SE side the roof lies only about 1 m above the ground and is edged by a row of field stones; a second, 0.5 m lower slab strip 1 m wide runs along the NW and SW edge")],
+    facade=dict(wall="stone_beige", rhythm="old rubble masonry with traces of render, two dark door openings towards the NW, hidden by a row of olive trees", colours={"wall": "#b9b0a0", "roof": "#b3aca3", "edge": "#d8d4cb"}),
+    features=[*[dict(kind="opening", a=(143.7, -114.3), b=(154.0, -103.2), s=s, z=[-2.3, -.2]) for s in ([6.6, 7.9], [10.6, 11.8])]],
+    roof_details=[dict(kind="kerb", path=[(144.9, -114.3), (154.1, -105.0), (157.0, -108.2), (148.2, -117.2), (144.9, -114.3)], z=.65, h=.15, w=.15, mat="stucco_white", note="white-washed upstand round the slab"),
+                  dict(kind="kerb", path=[(147.6, -111.7), (149.6, -113.8)], z=.65, h=.12, w=.12, mat="stucco_white"), dict(kind="kerb", path=[(152.2, -106.9), (155.4, -110.2)], z=.65, h=.08, w=.1, mat="concrete_light")],
+    description="""Low old stone building with a flat concrete roof in the middle of the cemetery, 15 x 6 m, long side parallel to the cypress avenue. From our building only the pale roof slab with its white edge is visible between olive trees and cypresses; no parapet, stained grey-beige.""", refs=["cemetery_house_10.jpg", "cemetery_house_ortho.jpg", "cemetery_house_wire.jpg"])
 
 T1["container_white"] = dict(
     name="White container on the lot across HaShalom", storeys=1, ground=-3.1, h=2.4, z_top=-.7, roof="flat", roof_mat="corrugated_white",

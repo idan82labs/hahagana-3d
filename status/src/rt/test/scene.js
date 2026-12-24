@@ -1,0 +1,57 @@
+// Rasterised picture next to primary rays through the hierarchy, same camera, same light: ?views=street,nb&times=15,19.4&radius=230&q=high&building=1&w=320&h=180
+// One row per view and time: drawn | traced | ratio (blue = traced darker, red = brighter, one stop = full colour) | what was hit. Returns ratios per material and costs.
+// The drawn half needs a minute of shader compiling in software: run.mjs --save file.bin keeps it, then ?plain=1 with --file drawn=file.bin compares against the kept one.
+import * as THREE from 'three';
+import { createStore, DEFAULTS } from '../../core/store.js';
+import { createAssets } from '../../core/assets.js';
+import { TIERS } from '../../core/quality.js';
+import * as frames from '../../core/frames.js';
+import { G } from '../../render/globals.js';
+import { COMMON } from '../../render/glsl/common.glsl.js';
+import { RT, rtUniforms } from '../trace.glsl.js';
+import { addWorld } from './world.js';
+
+export const VIEWS = { street: [[-32, -46, 1.7], [30, 6, 12], 58], air: [[-60, -95, 58], [30, 8, 14], 45], corner: [[-14, -26, 1.6], [20, 2, 11], 62], south: [[60, -70, 6], [30, 10, 14], 50], over: [[35, -55, 90], [35, -10, 0], 60], nb: [[36, 0, 24], [30, -120, 6], 62], room: [[20, 6, 35.3], [40, 14, 34.6], 70] };
+export async function boot(Q, modules = ['pipeline', 'materials', 'sky', 'instancer', 'rt']) {
+  const canvas = document.getElementById('view'), W = +(Q.get('w') || 480), H = +(Q.get('h') || 270), renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, preserveDrawingBuffer: true }); renderer.autoClear = false; renderer.info.autoReset = false; renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  const assets = createAssets(renderer), [levels, matDefs, offices, frameDef, shots] = await Promise.all([assets.json('data/levels.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json'), assets.json('data/shots.json')]), problems = [];
+  const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.error(k, e?.stack || e); }, tier = Q.get('q') || 'high', store = createStore({ ...DEFAULTS, time: +(Q.get('time') || 15), lights: Q.get('lights') || 'auto', level: Q.get('level') || null, cutaway: Q.get('cutaway') || null }), events = new EventTarget(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, W / H, .1, 30000);
+  const ctx = window.__STATUS = { THREE, renderer, canvas, scene, camera, store, assets, events, frames, frameDef, levels, shots, matDefs, offices, G, params: Q, ui: false, deterministic: true, ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), quality: { name: tier, ...TIERS[tier] }, renderScale: 1, emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report };
+  const v = VIEWS[Q.get('view')] || VIEWS.street, num = s => s.split(',').map(Number), eye = Q.has('cam') ? num(Q.get('cam')) : v[0], look = Q.has('look') ? num(Q.get('look')) : v[1]; camera.position.copy(frames.b2three(...eye)); camera.lookAt(frames.b2three(...look)); camera.fov = +(Q.get('fov') || v[2]); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  const path = { pipeline: '../../render/pipeline.js', materials: '../../render/materials.js', sky: '../../render/sky.js', instancer: '../../render/instancer.js', rt: '../index.js', building: '../../world/building.js', interiors: '../../world/interiors.js' };
+  for (const k of modules) try { const m = await import(path[k]); ctx[k] = ctx.modules[k] = (await m.create(ctx)) || {}; if (ctx[k].group && !ctx[k].group.parent) scene.add(ctx[k].group); } catch (e) { report(k, e); }
+  ctx.pipeline.resize(W, H); let n = 0; const light = Q.get('plain') === '1', frame = (dt = 1 / 60) => { if (light) plain(ctx); G.uTime.value += dt; G.uDt.value = dt; G.uFrame.value = n++; renderer.info.reset(); for (const [k, m] of Object.entries(ctx.modules)) if (k !== 'pipeline') try { m.update?.(dt, ctx); } catch (e) { report(k + '.update', e); } camera.updateMatrixWorld(); G.uCamPos.value.copy(camera.position); ctx.pipeline.render(dt, ctx); };
+  const idle = async () => { for (let c = 0; c < 3;) { await new Promise(r => setTimeout(r, 40)); c = assets.pending === 0 ? c + 1 : 0; } }; /** one frame with `fn` inside a stage of the pipeline: full-screen draws need its render state */ const within = (stage, fn) => { let r; const off = ctx.pipeline.addPass(stage, () => { r = fn(); }); frame(); off(); return r; };
+  return { ctx, frame, idle, within, problems, W, H };
+}
+export const PRIMARY = `vec3 rayOf(vec2 frag) { vec4 a = uInvViewProj * vec4(frag / uResolution * 2. - 1., .5, 1.); return normalize(a.xyz / a.w - uCamPos); }`;
+/** nothing is drawn, shadows stay: for runs that only need the traced half */
+export function plain(ctx) { ctx.scene.traverse(m => { if (m.isMesh && !m.userData.sky) m.userData.shadowOnly = true; }); }
+export const aim = (ctx, Q, name) => { const { camera, frames } = ctx, v = VIEWS[name] || VIEWS.street, num = s => s.split(',').map(Number); camera.position.copy(frames.b2three(...(Q.has('cam') ? num(Q.get('cam')) : v[0]))); camera.lookAt(frames.b2three(...(Q.has('look') ? num(Q.get('look')) : v[1]))); camera.fov = +(Q.get('fov') || v[2]); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); };
+export async function run(Q) {
+  const T0 = performance.now(), log = { ms: {} }, lap = k => { log.ms[k] = Math.round(performance.now() - T0); }, { ctx, frame, idle, within, problems, W, H } = await boot(Q, ['pipeline', 'materials', 'sky', 'instancer', 'rt', ...(Q.get('building') === '0' ? [] : ['building']), ...(Q.get('interiors') === '1' ? ['interiors'] : [])]); lap('boot');
+  if (Q.get('world') !== '0') await addWorld(ctx, { radius: +(Q.get('radius') || 230), real: Q.get('trees') !== 'cards' }); await idle(); const views = (Q.get('views') || Q.get('view') || 'street').split(','), times = (Q.get('times') || Q.get('time') || '15').split(',').map(Number), light = Q.get('plain') === '1', kept = light ? new Float32Array(await (await fetch('/__file/drawn')).arrayBuffer()) : null; lap('world');
+  const { renderer, pipeline, store } = ctx, gl = renderer.getContext(), gfx = pipeline.gfx, o = { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }, size = W * H * 4, read = t => { const p = new Float32Array(size); renderer.readRenderTargetPixels(t, 0, 0, W, H, p); return p; };
+  const traced = gfx.material('test:traced', `${COMMON}#define RT_COUNT\n${RT}${PRIMARY} uniform int uMode; layout(location=0) out vec4 o; void main() { vec3 d = rayOf(gl_FragCoord.xy); RtHit h; bool hit = rtTrace(uCamPos, d, 900., h); if (uMode == 0) o = vec4(hit ? rtShade(h, uCamPos, d) : skyRadianceHD(d), hit ? h.t : 0.); else o = vec4(hit ? float(h.mat) : -2., float(rtCount.x + rtCount.z), float(rtCount.y), float(rtCount.w)); }`, { ...rtUniforms, uMode: { value: 0 } });
+  const copy = gfx.material('test:copy', `${COMMON} uniform sampler2D uSrc; layout(location=0) out vec4 o; void main() { o = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0); }`, { uSrc: { value: null } });
+  const rows = [], by = new Map(), L = (p, i) => .2126 * p[i] + .7152 * p[i + 1] + .0722 * p[i + 2], med = l => l.sort((x, y) => x - y)[l.length >> 1]; log.cost = {}; let first = true;
+  for (const time of times) for (const view of views) {
+    store.set({ time }); aim(ctx, Q, view); pipeline.history.reset(); frame(); if (first) lap('first'); first = false; await idle(); for (let i = 0; i < +(Q.get('frames') || 4); i++) { pipeline.history.reset(); frame(); await idle(); }
+    const A = gfx.target(W, H, o), B = gfx.target(W, H, o), C = gfx.target(W, H, o), k = rows.length, name = `${view} ${time}`; pipeline.history.reset();
+    let [a, b, c] = within('afterGlass', () => { copy.uniforms.uSrc.value = pipeline.targets.hdr.texture; gfx.draw(copy, A); const a = read(A); traced.uniforms.uMode.value = 0; traced.uniformsNeedUpdate = true; const t = performance.now(); gfx.draw(traced, B); const b = read(B); log.traceMs = Math.round(performance.now() - t); traced.uniforms.uMode.value = 1; traced.uniformsNeedUpdate = true; gfx.draw(traced, C); return [a, b, read(C)]; });
+    let tex = A.texture, e = G.uExposure.value; if (light) { a = kept.subarray(k * size, (k + 1) * size); e = a[3]; tex = new THREE.DataTexture(a, W, H, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true; } else a[3] = e; if (Q.has('expo')) e = 2 ** +Q.get('expo');
+    rows.push({ a, tex, B, C, e }); let nodes = 0, pairs = 0; const cells = [], hit = new Map();
+    for (let i = 0; i < W * H; i++) { const m = c[i * 4]; nodes += c[i * 4 + 1]; pairs += c[i * 4 + 2]; cells.push(c[i * 4 + 1] + c[i * 4 + 2]); if (!hit.has(m)) hit.set(m, []); hit.get(m).push(i * 4); }
+    // medians over the pixels where the traced picture hit the material
+    for (const [m, l] of hit) { if (l.length < 12) continue; const q = f => med(l.map(f)), la = q(i => L(a, i)); if (!by.has(m)) by.set(m, { n: 0, t: [] }); const r = by.get(m); r.n += l.length; r.t.push(`${name}: ${la.toPrecision(3)} x${(q(i => L(b, i)) / la).toFixed(2)} (${[0, 1, 2].map(j => (q(i => b[i + j]) / q(i => a[i + j])).toFixed(2)).join(' ')})`); }
+    cells.sort((x, y) => x - y); log.cost[name] = `nodes ${(nodes / W / H).toFixed(1)} pairs ${(pairs / W / H).toFixed(1)} p99 ${cells[W * H * .99 | 0]} max ${cells[W * H - 1]} exposure ${e.toPrecision(3)}`; lap(name);
+  }
+  log.materials = Object.fromEntries([...by].sort((x, y) => y[1].n - x[1].n).slice(0, +(Q.get('rows') || 24)).map(([m, r]) => [`${m === -2 ? 'sky' : m === -1 ? 'ground' : ctx.materials.table.ids[m] ?? m} ${r.n}`, r.t.join(' | ')]));
+  if (!light) { const all = new Float32Array(size * rows.length); rows.forEach((r, i) => all.set(r.a, i * size)); window.__BIN = all; }
+  const show = gfx.material('test:show', `${COMMON} uniform sampler2D uA, uB, uC; uniform float uE; uniform int uTop; layout(location=0) out vec4 o; vec3 tone(vec3 c) { c *= uE; return linearToSrgb(saturate(c * (1. + c * .02) / (1. + c * .55))); } vec3 hue(float h) { return saturate(abs(fract(h + vec3(0., 2. / 3., 1. / 3.)) * 6. - 3.) - 1.); }
+    void main() { ivec2 s = textureSize(uB, 0), p = ivec2(gl_FragCoord.xy) - ivec2(0, uTop); int k = p.x / s.x; p.x -= k * s.x; vec3 a = texelFetch(uA, p, 0).rgb, b = texelFetch(uB, p, 0).rgb; vec4 c = texelFetch(uC, p, 0); float r = log2((luma(b) + 1e-6) / (luma(a) + 1e-6));
+      o = vec4(k == 0 ? tone(a) : k == 1 ? tone(b) : k == 2 ? (r > 0. ? mix(vec3(1.), vec3(.9, .1, .1), min(r, 1.)) : mix(vec3(1.), vec3(.1, .2, .9), min(-r, 1.))) : c.x < -1.5 ? vec3(0.) : c.x < 0. ? vec3(.3) : hue(c.x * .381966) * .8, 1.); }`, { uA: { value: null }, uB: { value: null }, uC: { value: null }, uE: { value: 1 }, uTop: { value: 0 } });
+  const cols = +(Q.get('cols') || 4); renderer.setSize(W * cols, H * rows.length, false);
+  within('overlay', () => { renderer.setRenderTarget(null); renderer.setScissorTest(true); rows.forEach((r, i) => { const u = show.uniforms, y = (rows.length - 1 - i) * H; renderer.setScissor(0, y, W * cols, H); u.uA.value = r.tex; u.uB.value = r.B.texture; u.uC.value = r.C.texture; u.uE.value = r.e; u.uTop.value = y; show.uniformsNeedUpdate = true; gfx.draw(show, null); }); renderer.setScissorTest(false); }); lap('shown');
+  log.rt = JSON.stringify(ctx.rt?.stats); log.problems = problems.map(s => s.slice(0, 400)); const g = gl.getError(); if (g) log.glError = g; return log;
+}

@@ -2,7 +2,6 @@
 use crate::args::Args;
 use crate::images::*;
 use crate::project::*;
-use rt_core::camera::Camera;
 use rt_core::denoise::{denoise_film, Settings};
 use rt_core::film::Film;
 use rt_core::integrator::{Options, World};
@@ -15,11 +14,11 @@ use rt_core::tonemap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-pub const HELP: &str = "rt-bake render --scene scene.json | --glb model.glb [--glb …] [--ground material]
+pub const HELP: &str = "rt-bake render --scene scene.json | --building [--levels L05,L06] | --glb model.glb [--glb …]   [--ground material]
   camera (building frame B):  --cam x,y,z --look x,y,z --fov 50 (vertical)  |  --shot name (data/shots.json)  --aperture 0 --focus metres
   light:    --time 19.3  --lamps auto|on|off|office=.5,street=0  --sky clear|none|uniform|file.hdr  --sun 1 (share of the clear-sky sun added to an HDR sky)
   quality:  --spp 128  --budget seconds  --bounces 8  --split 3 (panes followed on both sides)  --clamp 0 (kilonits, default: automatic)  --exact (unbiased: no clamp, no regularisation)
-  image:    --w 1280 --h 720  --out x.png  --ev 0  --exposure N  --raw (no denoiser)  --strength .7  --pfm (also linear kilonits)  --aov (also guide images)
+  image:    --w 1280  --h 720 (default: proportions of the shot, else 16:9)  --out x.png  --ev 0  --exposure N  --raw (no denoiser)  --strength .7  --pfm (also linear kilonits)  --aov (also guide images)
   other:    --tex folder (PNG texture sets, repeatable)  --include 'L05/*' --exclude '*/ceiling'  --lod LOD0  --variant 0  --threads 4  --seed 0
 rt-bake info  --scene scene.json      triangles, instances, materials, lamps, memory
 rt-bake bench [--scene scene.json]    Mrays/s and Mpaths/s from the scene's camera, or on a built-in 1.6 M triangle scene  [--mt: also all cores]";
@@ -34,6 +33,10 @@ pub fn load(a: &Args) -> Result<Project, String> {
     for g in a.all("glb") {
         let path = if cwd.join(g).is_file() { cwd.join(g) } else { status_dir().join(g) };
         p.add_glb(path.to_str().ok_or("path is not UTF-8")?, a.text("lod").unwrap_or("LOD0"), &s("include"), &s("exclude"), &[(Affine3A::IDENTITY, a.or("variant", 0)?, 0)])?;
+    }
+    if a.flag("building") {
+        let levels: Vec<&str> = a.text("levels").map_or(vec![], |l| l.split(',').collect());
+        p.add_building(&serde_json::json!({ "levels": levels }))?;
     }
     if let Some(m) = a.text("ground") {
         p.add_ground(m, 0.0, 400.0);
@@ -98,19 +101,21 @@ pub fn render(a: &Args) -> Result<(), String> {
     let env = p.env(EnvOptions::default())?;
     let world = World { scene: &scene, lights: &lights, env: &env };
 
-    let (w, h) = (a.or("w", 1280usize)?, a.or("h", 720usize)?);
     // default view: the whole model from the front right
     let b = scene.bounds;
     let auto = || {
         let (c, r) = (world_to_b(b.center()), b.extent().length() * 0.5);
-        Shot { eye: c + vec3(0.55, -0.75, 0.42).normalize() * r.min(60.0) * 2.4, look: c, fov: 40.0, time: None }
+        Shot::new(c + vec3(0.55, -0.75, 0.42).normalize() * r.min(60.0) * 2.4, c, 40.0)
     };
-    let c = p.camera.unwrap_or_else(auto);
-    let eye = a.vec3("cam")?.unwrap_or(c.eye);
-    let look = a.vec3("look")?.unwrap_or(c.look);
-    let mut cam = Camera::look_at(b_to_world(eye), b_to_world(look), a.or("fov", c.fov)?, w as u32, h as u32);
+    let mut c = p.camera.unwrap_or_else(auto);
+    c.eye = a.vec3("cam")?.unwrap_or(c.eye);
+    c.look = a.vec3("look")?.unwrap_or(c.look);
+    c.fov = a.or("fov", c.fov)?;
+    let w = a.or("w", 1280usize)?;
+    let h = a.or("h", (w as f32 * c.size.y / c.size.x).round().max(1.0) as usize)?;
+    let mut cam = c.camera(w, h);
     cam.aperture = a.or("aperture", 0.0)?;
-    cam.focus = a.or("focus", (look - eye).length())?;
+    cam.focus = a.or("focus", (c.look - c.eye).length())?;
 
     let spp: u32 = a.or("spp", 128)?;
     let log2 = spp.max(1).next_power_of_two().trailing_zeros();

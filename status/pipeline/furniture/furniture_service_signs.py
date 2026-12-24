@@ -69,14 +69,14 @@ def _sign(a, w, h, z, mat="metal_black", t=.006):
 def sign_wc(a, kind="m", z=1.55):
     s, h = .16, .100; _sign(a, s, s, z)
     with a.at(0, .0106, z):
-        for o, hs in person(kind): flat(a, "sign_white", o, 0, hs, .0 if kind != "a" else -.006, -.050, h, lod=1)
+        for o, hs in person(kind): flat(a, "label_white", o, 0, hs, .0 if kind != "a" else -.006, -.050, h, lod=1)
 
 
 def sign_number(a, txt="1", s=.16, h=.062, z=1.55):
     """raised numerals on a black plate"""
     _sign(a, s, s, z)
     if a.L < 2:
-        with a.at(0, .0104, z): text(a, "sign_white", txt, h, 0, -h / 2, .0004, lod=1)
+        with a.at(0, .0104, z): text(a, "label_white", txt, h, 0, -h / 2, .0004, lod=1)
 
 
 def sign_floor(a, txt="1", h=.34, z=1.62):
@@ -102,5 +102,6 @@ ASSETS = [
     dict(id="thermostat", fn=thermostat, mount="wall", names=("Thermostat", "תרמוסטט"), note=N.format(1.45)),
     *[dict(id=f"sign_wc_{k}", fn=sign_wc, kw=dict(kind=k[0]), mount="wall", names=(n, h), note=N.format(1.55) + "; pictogram plate 0.16 x 0.16") for k, n, h in (("m", "WC sign, men", "שלט שירותי גברים"), ("f", "WC sign, women", "שלט שירותי נשים"), ("acc", "WC sign, accessible", "שלט שירותים נגישים"))],
     *[dict(id=f"sign_office_{i}", fn=sign_number, kw=dict(txt=str(i)), mount="wall", names=(f"Office number {i}", f"שלט משרד {i}"), note=N.format(1.55) + "; office number plate 0.16 x 0.16 beside the entrance") for i in range(1, 21)],
+    *[dict(id=f"sign_office_{i}", fn=sign_number, kw=dict(txt=t, h=.056), mount="wall", variant_of="sign_office_1", names=(f"Office number {t}", f"שלט משרד {t}"), note=N.format(1.55) + f"; plate of the part office {t} (plan id ending in {i})") for i, t in (("2a", "2.1"), ("8a", "8.1"))],
     *[dict(id=f"sign_floor_{i}", fn=sign_floor, kw=dict(txt=str(i)), mount="wall", names=(f"Floor number {i}", f"מספר קומה {i}"), note=N.format(1.62) + "; brass numeral 0.34 high for lift lobby and stairs") for i in range(0, 11)],
 ]

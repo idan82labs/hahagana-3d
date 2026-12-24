@@ -26,13 +26,13 @@
  {
   "item": "paver_brick, paver_grey",
   "what_is_missing": "Exact paver units of the municipal sidewalks",
-  "what_we_assumed": "20 x 10 cm concrete pavers: red in 90 degree herringbone, grey in stretcher bond (brochure p13 and ortho-photo colours)",
+  "what_we_assumed": "20 x 10 cm concrete pavers: faded red in running bond with the long side along v (across the main kerb), grey in 90 degree herringbone (entrance render p13, aerial photo colours)",
   "confidence": 0.6
  },
  {
   "item": "asphalt_red",
   "what_is_missing": "Surface system of the Metronit lanes",
-  "what_we_assumed": "red pigmented binder on dense asphalt, polished in the wheel tracks (360 tour nadir view)",
+  "what_we_assumed": "crimson pigmented binder on dense asphalt, polished on the stone tips, rubber film (straight-down photo of the junction)",
   "confidence": 0.8
  },
  {

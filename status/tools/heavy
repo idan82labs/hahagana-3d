@@ -13,7 +13,7 @@ if [ -z "$lane" ]; then lane=batch
   [[ " $* " == *cargo\ * ]] && lane=build t= # compile times jump: never in the quick lane
   [ -n "$t" ] && [ "$(sed -E 's/.* ran ([0-9]+)s .*/\1/' <<<"$t" | sort -n | tail -1)" -le 30 ] && lane=quick
 fi
-case $lane in quick) n=2; p=1;; look) n=2; p=3;; build) n=1; p=5;; *) n=2; p=12;; esac
+case $lane in quick) n=2; p=1;; look) n=2; p=3;; build) n=1; p=0;; *) n=2; p=12;; esac
 s=$SECONDS; exec 8>"$D/$lane.gate"; flock 8 # wait in line
 while :; do
   if [ "$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)" -gt 2500 ]; then for ((i = 1; i <= n; i++)); do exec 9>"$D/$lane$i"; flock -n 9 && break 2; done; fi

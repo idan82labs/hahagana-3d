@@ -85,7 +85,7 @@ def plan(q):
     for d in P["doors"]:
         w = W.get(d.get("wall")); k, c = d["kind"], np.array(d["c"], float)
         if d.get("leaf") == "cubicle" or not w: continue
-        base = dict(elevator="elevator_door", shelter="door_shelter", wc="door_office", glass="door_glass", sliding="door_glass").get(k) or ("door_double" if d["h"] > 2.2 else "door_shaft") if k != "single" else "door_steel" if re.search("stair|shelter|util|liftlobby", d["id"]) else "door_entry"
+        base = dict(elevator="elevator_door", shelter="door_shelter", wc="door_office", glass="door_glass", sliding="door_glass").get(k) or ("door_double" if d["h"] > 2.2 or d["w"] > 1.25 else "door_shaft") if k != "single" else "door_steel" if re.search("stair|shelter|util|liftlobby", d["id"]) else "door_entry"
         u = unit(np.subtract(w["b"], w["a"]).astype(float)); n = np.array([-u[1], u[0]]); to = c * 2 - lifts[d["lift"]] if d.get("lift") in lifts else d.get("open_to") or d.get("hinge") or (c + n); n = n if (np.asarray(to) - c) @ n >= 0 else -n
         rot = round(float(np.degrees(np.arctan2(n[1], n[0]))) - 90, 2) % 360; x = np.array([n[1], -n[0]]); r = bool(d.get("hinge") and R[base].get("hinge") and (np.array(d["hinge"]) - c) @ x > 0)
         inside = next((r_ for r_, g in rooms if r_["kind"] == "utility" and g.covers(Point(c - n * (w["t"] / 2 + .12)))), {}); he = inside.get("name_he") or ""
@@ -102,10 +102,12 @@ def main():
     arg = [x for x in sys.argv[1:] if not x.startswith("--")]; R = registry(); want = [q for x in arg for q in x.split(",") if q] or ["all"]; groups = {x["module"].removeprefix("furniture_service_") for x in R.values()}
     if bad := [q for q in want if q != "all" and q not in R and q not in groups]: sys.exit("unknown id or group: " + ", ".join(bad))
     ids = [i for i, x in R.items() if "all" in want or i in want or x["module"].removeprefix("furniture_service_") in want]; M = materials(); D = json.loads(OUT.read_text()) if OUT.exists() else {}
+    own = {k for k in json.loads((ROOT / f"data/materials.d/{TEAM}.json").read_text()) if k[0] != "_"}      # the merge keeps the first definition of an id: never hide one of another team
+    if clash := [f"{k} ({f.name})" for f in sorted((ROOT / "data/materials.d").glob("*.json")) if f.stem != TEAM for k in sorted(own & set(re.findall(r'"(\w+)"\s*:\s*{', f.read_text())))]: sys.exit("material ids already in use, choose other names: " + ", ".join(clash))
     for i in ids:
         x = R[i]; t0 = time.time(); a = build(i, x["fn"], **x.get("kw", {})); path = a.save(); lo, hi = a.bbox(); used = sorted({m for b in a.buf for m in b}); tr = [a.tris(L) for L in range(3)]
         slots = sorted({M[m]["slot"] for m in used if M.get(m, {}).get("slot")}); r3 = lambda v: [round(float(q), 3) for q in v]
-        e = {k: v for k, v in x.items() if k not in ("id", "fn", "kw", "module")}; names(i, e); e.setdefault("group", "service"); e["glb"] = f"assets/furniture/{i}.glb"; e.setdefault("size", r3(hi - lo)); e["bbox"] = [r3(lo), r3(hi)]; sl = e.get("slice"); sl and sl[0] and e.update(border=round(float(max(-lo[0], hi[0])) - sl[0], 3)); e["lods"] = tr; e["slots"] = slots; e["materials"] = used; e.setdefault("stretch", None); D[i] = e
+        e = {k: v for k, v in x.items() if k not in ("id", "fn", "kw", "module")}; names(i, e); e.setdefault("group", "service"); e["glb"] = f"assets/furniture/{i}.glb"; e.setdefault("size", r3(hi - lo)); e["bbox"] = [r3(lo), r3(hi)]; e.get("mount") == "wall" and "opening" not in e and e.setdefault("wall_y", 0 if lo[1] > -.002 else round(-e["size"][1] / 2, 4)); sl = e.get("slice"); sl and sl[0] and e.update(border=round(float(max(-lo[0], hi[0])) - sl[0], 3)); e["lods"] = tr; e["slots"] = slots; e["materials"] = used; e.setdefault("stretch", None); D[i] = e
         miss = [m for m in used if m not in M]; print(f"{i:28s} tris {tr}  {path.stat().st_size / 1024:5.0f} kB  bbox {r3(lo)} {r3(hi)}  {time.time() - t0:.1f}s", ("MISSING " + ",".join(miss)) if miss else "")
         if "--nocheck" not in sys.argv:
             for q in check(a)[:12]: print("    !", q)

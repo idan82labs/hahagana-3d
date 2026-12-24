@@ -94,9 +94,12 @@ class Shell:
                 fl = r.poly.union(unary_union([q.cut for q in b.doors if q.cut.intersects(r.poly) and not q.blind])).difference(unary_union(s.holes)).difference(unary_union([o.poly for o in b.rooms if o is not r and o.walls == "concrete_fair"])).intersection(b.outer.union(r.poly)); done = getattr(s, "_floors", Polygon()); g.flat(F, r.floor, fl.difference(done), 0.0); s._floors = done.union(fl)
                 sk = r.poly.difference(mitre(r.poly, -.012)).difference(unary_union([q.cut.buffer(.02) for q in b.doors]))
                 for q in polys(sk): g.prism(g.part("trim"), q, 0, .08, "alu_silver", "alu_silver")
-            for q in b.doors: s.place_door(b, q)
+            for q in b.doors:
+                th = q.cut.intersection(b.foot).difference(getattr(s, "_floors", Polygon()))          # sill of a door whose room is not modelled
+                if th.area > 1e-3: g.flat(F, "steel_brushed", th, 0.0); s._floors = getattr(s, "_floors", Polygon()).union(th)
+                s.place_door(b, q)
             for r in b.rooms:
-                for id, x, y in r.lamps: s.add(id, (x, y), z=r.ceil, part="lights"); s.lamp((x, y), r.ceil - .02, *{"lamp_panel_common": ((.6, .6), 3.6, "#fff1df")}.get(id, ((.1, .1), 1.0, "#ffd9ac")), kind=id)
+                for id, x, y in r.lamps: s.fixture(id, (x, y), r.ceil)
         g.part("trim")
 
     def ribs(s, p, shape, z, axis, pitch, size):
@@ -198,10 +201,13 @@ class Shell:
     def build_balustrade(s):
         d, g = s.d["balustrade"], s.g; T, Gl = g.part("trim"), g.part("glass"); off = d["se_off"]; o = ring(orient(mitre(s.D.outline, -off), 1.0).exterior.coords); i = max(range(len(o)), key=lambda i: o[i][0] - o[i][1] * .01); c0 = o[i]; c1 = o[(i + 1) % len(o)]
         yn = max(q[1] for q in s.D.common["inner"] if q[0] > 59); f = (yn - .002 - c0[1]) / (c1[1] - c0[1]); c1 = tuple(np.add(c0, np.subtract(c1, c0) * f)); slot = [tuple(q) for q in d["slot"]]; front = [tuple(q) for q in d["front"]]
-        path = [slot[0], front[0], front[1], c0, c1]; J = sorted(q for x in s.D.series(d["joints"], "balustrade.joints") for q in [x + (s.pitch(d) / d["posts_per_joint"]) * k for k in range(d["posts_per_joint"])]); kerb = d["kerb"]
+        ret, kerb = d.get("screen_return"), d["kerb"]          # glass from the set-back run to the end of the tower screen, on the kerb strip of the facade
+        if ret:
+            c = s.D.exterior_cover(g.z0 + kerb - .03, g.z0 + kerb + .03).intersection(box(slot[0][0] - 1, ret["y"] + .05, slot[0][0] + 1, ret["y"] + .6)); xe = (slot[0][0] + ret["overhang"] if c.is_empty else c.bounds[2]) - ret["inset"]; slot[0] = (xe, slot[0][1])
+        path = [*([(slot[0][0], ret["y"] + .002)] if ret else []), slot[0], front[0], front[1], c0, c1]; J = sorted(q for x in s.D.series(d["joints"], "balustrade.joints") for q in [x + (s.pitch(d) / d["posts_per_joint"]) * k for k in range(d["posts_per_joint"])])
         x0, xi, yi, y0 = s.d["tower_screen"]["end_x"], *s.slot_corner(), min(q[1] for q in s.D.common["inner"]); w = d["shoe"]["w"] / 2 + .012          # white kerb that carries the set-back run beside the balcony slot
         k = Polygon([(min(x0, xi), yi + .002), (xi + .002, yi + .002), (xi + .002, y0 + .002), (front[0][0] + w, y0 + .002), (front[0][0] + w, front[0][1] + w), (min(x0, xi), front[0][1] + w)]).buffer(0)
-        k = k.difference(box(-1, -1, x0 + .002, 60)); g.prism(T, k, -FIN, kerb, "stucco_white", "stucco_white", None, .008); s.kerb = k
+        k = k.difference(box(-1, -1, x0 + .002, 60)).difference(s.D.exterior_cover(g.z0 + kerb - .03, g.z0 + kerb + .03).buffer(.001)); g.prism(T, k, -FIN, kerb, "stucco_white", "stucco_white", None, .008); s.kerb = k
         for a, b in zip(path[:-1], path[1:]):
             a, b = np.array(a, float), np.array(b, float); u = unit(b - a); n = right(u); L = math.dist(a, b); pts = np.linspace(.05, .95, 7)[:, None] * (b - a) + a; h = s.D.exterior_top(pts, g.z0 - .3, g.z0 + .6) - g.z0; h = h[~np.isnan(h)]; on = LineString([a, b]).buffer(.02).intersects(k.buffer(-.03))
             z = kerb if on or len(h) < 4 else float(np.median(h)); z += .001
@@ -234,7 +240,7 @@ class Shell:
                 a, b = np.array(a), np.array(b); u = unit(b - a); n = -right(u); L = math.dist(a, b)
                 if L < .4: continue
                 A, B = a + u * .03 + n * .022, b - u * .03 + n * .022; g.box(fr, (*((A + B) / 2 + n * .004), z + .004), (L - .06, w + .02, .03), "pergola_dark", math.degrees(math.atan2(u[1], u[0]))); q = [A - n * w / 2 + n * .004, B - n * w / 2 + n * .004, B + n * w / 2 + n * .004, A + n * w / 2 + n * .004]
-                v = [(*x, z) for x in q]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1]; g.q(led, "led_warm", *v); s.strip_lamp((A + B) / 2 + n * .004, z, L - .06, w, math.degrees(math.atan2(u[1], u[0])), d["led"]["klm_m"], "canopy")
+                v = [(*x, z) for x in q]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1]; g.q(led, "led_warm", *v); s.lamp((A + B) / 2 + n * .004, z, (L - .06, w), "led_warm", math.degrees(math.atan2(u[1], u[0])), "canopy")
         zc = top - rb["below_top"] - rb["h"] / 2; zb = top - bl["z_below_top"]; s.n_ribs = s.n_blades = 0
         for f in lp["fields"]:
             if f["canopy"] not in s.can: problem(f"louvre field for unknown canopy {f['canopy']}"); continue
@@ -247,13 +253,13 @@ class Shell:
                 for x in full:
                     e = s.extent(inn, k, x, n0, n1)
                     if e is None: problem(f"louvre {f['canopy']} {f['where']} at {across}={x:.2f} has no room between frame and roof"); continue
-                    ext[x] = e; a, b = ((x, e[0]), (x, e[1])) if k == 0 else ((e[0], x), (e[1], x)); g.beam(fr, (*a, zc), (*b, zc), rb["w"], rb["h"], "pergola_dark", bevel=.004); u = unit(np.subtract(b, a)); g.beam(fr, (*(np.add(a, u * .004)), zc + rb["h"] / 2 + .003), (*(np.subtract(b, u * .004)), zc + rb["h"] / 2 + .003), rb["cap_w"], .006, "alu_silver", bevel=.002); s.n_ribs += 1
+                    ext[x] = e; a, b = ((x, e[0]), (x, e[1])) if k == 0 else ((e[0], x), (e[1], x)); g.beam(fr, (*a, zc), (*b, zc), rb["w"], rb["h"], rb["mat"], bevel=.004); u = unit(np.subtract(b, a)); g.beam(fr, (*(np.add(a, u * .004)), zc + rb["h"] / 2 + .003), (*(np.subtract(b, u * .004)), zc + rb["h"] / 2 + .003), rb["cap_w"], .006, "alu_silver", bevel=.002); s.n_ribs += 1
                 for x, y in zip(full[:-1], full[1:]):
                     if x not in ext or y not in ext: continue
                     m = (y - x - rb["w"]) / bl["n"]; e0, e1 = max(ext[x][0], ext[y][0]), min(ext[x][1], ext[y][1]); t = math.radians(bl["tilt"])
                     for i in range(bl["n"]):
                         c = x + rb["w"] / 2 + (i + .5) * m; e = s.extent(inn, k, c, n0, n1) or (e0, e1); e = (max(e[0], min(ext[x][0], ext[y][0])), min(e[1], max(ext[x][1], ext[y][1]))); a, b = ((c, e[0] + .004), (c, e[1] - .004)) if k == 0 else ((e[0] + .004, c), (e[1] - .004, c)); sd = (math.cos(t), 0, math.sin(t)) if k == 0 else (0, math.cos(t), math.sin(t)); nrm = np.cross(sd, (0, 1, 0) if k == 0 else (1, 0, 0))
-                        g.beam(fr, (*a, zb), (*b, zb), bl["w"], bl["t"], "pergola_dark", up=nrm); s.n_blades += 1
+                        g.beam(fr, (*a, zb), (*b, zb), bl["w"], bl["t"], rb["mat"], up=nrm); s.n_blades += 1
         for q in d["posts"]: g.box(fr, (*q["p"], 0), (q["size"], q["size"], top - bm["h"]), "bronze_dark", 0, .004)
 
     @staticmethod
@@ -296,15 +302,15 @@ class Shell:
             f = F[(q["block"], q["face"])]; z0, z1 = q["z"]; h = q["w"] / 2; l, r = f.lr(q["s"] - h, q["s"] + h); g.q(led, "slot_glow", f.p(l, .008, z0), f.p(r, .008, z0), f.p(r, .008, z1), f.p(l, .008, z1))
             for e in (-1, 1): c = f.p(q["s"] + e * (h + .014), .024, 0); g.box(T, (*c[:2], .03), (.026, .05, d["battens"]["z"][1] - .03), "bronze_dark", f.rot, .003)
             for z in (.03, z1): c = f.p(q["s"], .014, 0); g.box(T, (*c[:2], z), (2 * h + .002, .026, (z0 - .03) if z < 1 else d["battens"]["z"][1] - z1), "bronze_dark", f.rot)
-            s.lamps.append({"office": 0, "c": [round(v, 3) for v in (*f.p(q["s"], .01, 0)[:2], (z0 + z1) / 2)], "size": [q["w"], round(z1 - z0, 3)], "rot": f.rot, "klm": round(math.pi * s.knits("slot_glow") * q["w"] * (z1 - z0), 3), "color": s.colour("slot_glow"), "kind": "slot", "dir": [*f.n, 0]})
+            s.lamp(f.p(q["s"], .01, 0), (z0 + z1) / 2, (q["w"], z1 - z0), "slot_glow", f.rot, "slot", [*f.n, 0])
         for q in [x for x in slots if x.get("lamp")] + d["lamps"]:
             f = F[(q["block"], q["face"])]; c = f.p(q["s"], L["off"] + .036, 0)[:2]; r = L["d"] / 2; z0, z1 = L["z"] - L["h"] / 2, L["z"] + L["h"] / 2; g.lathe(T, c, [(r - .012, z0 + .02), (r - .004, z0), (r, z0 + .004), (r, z1 - .004), (r - .004, z1), (r - .012, z1 - .02)], "metal_black", 20); w = f.p(q["s"], (L["off"] + .036) / 2, 0)[:2]; g.box(T, (*w, L["z"] - .03), (.06, L["off"] + .036 - r + .004, .06), "metal_black", f.rot, .004)
             for z, up in ((z0 + .018, False), (z1 - .018, True)): g.flat(led, "spot_warm", Point(c).buffer(r - .011, 5), z, up)
-            s.lamp(c, z0 + .015, (.085, .085), L["klm_down"], "#ffcf8f", kind="wall lamp"); s.lamp(c, z1 - .015, (.085, .085), L["klm_up"], "#ffcf8f", kind="wall lamp", up=True)
+            ar = math.pi * (r - .011) ** 2; s.lamp(c, z0 + .015, (2 * r - .022,) * 2, "spot_warm", 0, "wall lamp", None, ar); s.lamp(c, z1 - .015, (2 * r - .022,) * 2, "spot_warm", 0, "wall lamp", [0, 0, 1], ar)
         z = d["grazer"]
         for q in z["runs"]:
             f = F[(q["block"], q["face"])]; m = (q["from"] + q["to"]) / 2; n = q["to"] - q["from"]; c = f.p(m, z["off"], 0)[:2]; g.box(T, (*c, z["z"] + .002), (n, z["w"] + .016, .045), "bronze_dark", f.rot, .003); l, r = f.lr(q["from"] + .01, q["to"] - .01); w = z["w"] / 2
-            v = [f.p(l, z["off"] - w, z["z"]), f.p(r, z["off"] - w, z["z"]), f.p(r, z["off"] + w, z["z"]), f.p(l, z["off"] + w, z["z"])]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1]; g.q(led, "led_warm", *v); s.strip_lamp(c, z["z"], n, z["w"], f.rot, z["klm_m"], "grazer")
+            v = [f.p(l, z["off"] - w, z["z"]), f.p(r, z["off"] - w, z["z"]), f.p(r, z["off"] + w, z["z"]), f.p(l, z["off"] + w, z["z"])]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1]; g.q(led, "led_warm", *v); s.lamp(c, z["z"], (n - .02, z["w"]), "led_warm", f.rot, "grazer")
         b = d["box"]; f = F[(b["block"], b["face"])]; g.box(T, (*f.p(b["s"], .04 + b["d"] / 2, 0)[:2], b["z"][0]), (b["w"], b["d"], b["z"][1] - b["z"][0]), "metal_black", f.rot, .006)
 
     def frame(s, f, q):
@@ -349,4 +355,4 @@ class Shell:
                 z0, z1 = d["rail_z"][0], d["rail_z"][1]; o0, o1 = off(z0) - .035, off(z1) - .035
                 for p, q in (((ts[i], z0, o0), (ts[i + 1], z1, o1)), ((ts[i], z1, o1), (ts[i + 1], z0, o0))): g.tube(T, [(*(a + u * p[0] + n * p[2]), p[1]), (*(a + u * q[0] + n * (q[2] - .012)), q[1])], .006, "steel_brushed", 6)
             for i in range(0, k, d["washer_every"]):
-                m = (ts[i] + ts[i + 1]) / 2; c = a + u * m + n * (up["t"] + .06); g.box(T, (*c, 0), (.9, .07, .035), "metal_black", ang, .004); v = [(*(c + u * x + n * y), .038) for x, y in ((-.43, -.022), (.43, -.022), (.43, .022), (-.43, .022))]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] > 0 else v[::-1]; g.q(led, "led_warm", *v); s.lamp(c, .039, (.86, .044), d["washer_klm"], "#ffcf8f", ang, "washer", True)
+                m = (ts[i] + ts[i + 1]) / 2; c = a + u * m + n * (up["t"] + .06); g.box(T, (*c, 0), (.9, .07, .035), "metal_black", ang, .004); v = [(*(c + u * x + n * y), .038) for x, y in ((-.43, -.022), (.43, -.022), (.43, .022), (-.43, .022))]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] > 0 else v[::-1]; g.q(led, "led_warm", *v); s.lamp(c, .039, (.86, .044), "led_warm", ang, "washer", [0, 0, 1])

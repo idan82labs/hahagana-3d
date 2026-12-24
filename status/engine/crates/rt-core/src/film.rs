@@ -84,7 +84,7 @@ impl Film {
                     let n = p.n.max(1.0);
                     let m = luminance(Vec3::from(p.sum)) / n;
                     let within = (p.sq / n - m * m).max(0.0) / n;
-                    // difference of the halves sees the gain from stratification, the sample variance is less noisy: geometric middle
+                    // the halves see the gain from stratification, the sample variance is less noisy itself: take the middle
                     let odd = (n * 0.5).floor().max(1.0);
                     let a = luminance(Vec3::from(p.half)) / odd;
                     let b = luminance(Vec3::from(p.sum) - Vec3::from(p.half)) / (n - odd).max(1.0);

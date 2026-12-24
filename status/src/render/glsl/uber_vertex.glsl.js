@@ -60,7 +60,7 @@ void main() {
   float dist = distance(vec3(i0.x, i0.y + (level >= 0 ? uLevelY[level] : 0.), i0.z), uCamPos) * i2.w; // LOD cross-fade: two neighbouring LODs are drawn with complementary dither masks (instancer.js uses the same distance)
   if (d0.y > 0.) fade = min(fade, smoothstep(d0.y * .92, d0.y * 1.08, dist)); if (d0.z > 0.) fade = min(fade, 1. - smoothstep(d0.z * .92, d0.z * 1.08, dist)) ; if (d0.y > 0. && dist < d0.y * 1.08) fade = -fade;
 #else
-  office = int(aOffice + .5); vInside = office >= 32768 ? 1. : 0.; office &= 32767; if (office > 0) office += int(uObj.x + .5);
+  office = int(aOffice + .5); vInside = office >= 32768 ? 1. : 0.; office &= 32767; if (office > 0) office = max(office + int(floor(uObj.x + .5)), 0);
   wp = (modelMatrix * vec4(p, 1.)).xyz; n = mat3(modelMatrix) * n; vLoc = level >= 0 ? p : wp;
 #endif
   vec4 st = texelFetch(uOfficeTex, ivec2(min(office, uOfficeCount - 1), 0), 0) * 255.; int flags = int(st.b + .5);

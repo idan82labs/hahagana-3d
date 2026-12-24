@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
 import { COMMON, VERTEX } from './glsl/common.glsl.js';
-import { createShadows, SHADOWS } from './shadows.js';
+import { createShadows, planSlices, readFrustum, SHADOWS } from './shadows.js';
 import { createGTAO } from './gtao.js';
 import { createTAA } from './taa.js';
 import { createExposure, createLocalExposure } from './exposure.js';
@@ -167,9 +167,9 @@ export async function create(ctx) {
   }
 
   // ---------------------------------------------------------------- frame
-  const hooks = Object.fromEntries(STAGES.map(s => [s, []])), arg = { renderer, ctx, targets: T, camera: cam, dt: 0, gfx, /** draws the visible glass, far to near, into the bound target; pick(mesh) -> material or null */ drawGlass(pick) { for (const it of lists.glass) if (it.seen) { const m = pick(it.mesh); if (m) one(it, cam, m); } } }, carg = { ...arg, index: 0, frustum: null, texel: 0 }, redraw = [], view = { eye: new THREE.Vector3(), dir: new THREE.Vector3(), near: 1, ratio: 4, tanDiag: 1 };
+  const hooks = Object.fromEntries(STAGES.map(s => [s, []])), arg = { renderer, ctx, targets: T, camera: cam, dt: 0, gfx, /** draws the visible glass, far to near, into the bound target; pick(mesh) -> material or null */ drawGlass(pick) { for (const it of lists.glass) if (it.seen) { const m = pick(it.mesh); if (m) one(it, cam, m); } } }, carg = { ...arg, index: 0, frustum: null, texel: 0 }, redraw = [], view = { eye: new THREE.Vector3(), dir: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), axis: new THREE.Vector3(), cx: 0, cy: 0, hx: 1, hy: 1, near: 1, ratio: 4 };
   const run = (stage, extra) => { for (const f of hooks[stage]) try { f(extra || arg); } catch (e) { if (!f.__failed) { f.__failed = true; ctx.report?.('pipeline.' + stage, e); } } };
-  const curVP = new THREE.Matrix4(), prevVP = new THREE.Matrix4(), lastVP = new THREE.Matrix4(), hero = new THREE.Box3(new THREE.Vector3(-1, -4, -40), new THREE.Vector3(72, 52, 1)), ray = new THREE.Ray(), lastPose = new Float64Array(6); const lens = { /** aperture radius in metres, 0 = pinhole; .006 = 35 mm lens at f/2.8 */ aperture: 0, /** focus distance in metres, null = whatever is in the centre of the picture */ focus: null }; let moved = false, lensN = 0, focus = 10, still = 0, first = true, fresh = true, frameNo = 0, failed = false; // first: no usable history at all, fresh: internal targets are new
+  const curVP = new THREE.Matrix4(), prevVP = new THREE.Matrix4(), lastVP = new THREE.Matrix4(), hero = new THREE.Box3(new THREE.Vector3(-1, -4, -40), new THREE.Vector3(72, 52, 1)), lastPose = new Float64Array(6); const lens = { /** aperture radius in metres, 0 = pinhole; .006 = 35 mm lens at f/2.8 */ aperture: 0, /** focus distance in metres, null = whatever is in the centre of the picture */ focus: null }; let moved = false, lensN = 0, focus = 10, still = 0, first = true, fresh = true, frameNo = 0, failed = false; // first: no usable history at all, fresh: internal targets are new
   let aa = true; const shadowsOn = params?.get('shadows') !== '0', refine = !ctx.deterministic || +params.get('frames') >= 32, /* short ?frames runs skip the sub-texel shadow refinement: it redraws a cascade per frame */ bloomOn = params?.get('bloom') !== '0';
   const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
   const stats = { cpu: 0, /** ms three.js spends on the proxy list, part of cpu */ list: 0, gpu: {}, profile: !!params?.has('gpu'), draws: 0, tris: 0, cascades: 0, still: 0, scale: 1 };
@@ -178,7 +178,7 @@ export async function create(ctx) {
     camera.updateMatrixWorld(); cam.matrixWorld.copy(camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.position.setFromMatrixPosition(cam.matrixWorld); cam.fov = camera.fov; cam.aspect = camera.aspect; cam.near = reversed ? .05 : adaptiveNear(); cam.far = 30000;
     const v = camera.view, top0 = cam.near * Math.tan(THREE.MathUtils.DEG2RAD * .5 * camera.fov) / camera.zoom, h0 = 2 * top0, w0 = camera.aspect * h0; let left = -.5 * w0, top = top0, w = w0, h = h0; if (v && v.enabled) { left += v.offsetX * w / v.fullWidth; top -= v.offsetY * h / v.fullHeight; w *= v.width / v.fullWidth; h *= v.height / v.fullHeight; }
     const P = cam.projectionMatrix; P.makePerspective(left, left + w, top, top - h, cam.near, cam.far, THREE.WebGLCoordinateSystem, reversed);
-    curVP.multiplyMatrices(P, cam.matrixWorldInverse); view.tanDiag = Math.hypot(w, h) * .5 / cam.near; G.uPixelAngle.value = h / cam.near / inH;
+    curVP.multiplyMatrices(P, cam.matrixWorldInverse); readFrustum(view, P, cam.matrixWorld); G.uPixelAngle.value = h / cam.near / inH;
     planesFrom(curVP); const e = P.elements, p22 = e[10], p32 = e[14], sx = reversed ? 1 : 2, sy = reversed ? 0 : -1; G.uZ.value.set(sx, sy, sx / p32, (sy + p22) / p32); G.uClipFar.value = reversed ? 0 : 1;
     const e1 = cam.matrixWorld.elements, turn = e1[8] * lastPose[0] + e1[9] * lastPose[1] + e1[10] * lastPose[2], jump = Math.hypot(e1[12] - lastPose[3], e1[13] - lastPose[4], e1[14] - lastPose[5]); if (turn < .85 || jump > 30) first = true; // camera cut
     lastPose[0] = e1[8]; lastPose[1] = e1[9]; lastPose[2] = e1[10]; lastPose[3] = e1[12]; lastPose[4] = e1[13]; lastPose[5] = e1[14]; const same = curVP.equals(lastVP); still = same && !moved ? still + 1 : 0; lastVP.copy(curVP);
@@ -200,13 +200,6 @@ export async function create(ctx) {
     _v.setFromMatrixPosition(camera.matrixWorld); const d = hero.distanceToPoint(_v), R = exposure.range, base = d > 0 ? Math.min(2, Math.max(.08, .03 * Math.min(d + 1, Math.abs(_v.y) + 1))) : .06, n = R.valid ? Math.max(base, Math.min(d > 0 ? 2 : .3, R.near * .25)) : base;
     if (n < nearNow * .8 || n > nearNow * 1.4) nearNow = n; return nearNow;
   }
-  /** depth range of the visible hero zone -> cascade slices */
-  function planView() {
-    const e = cam.matrixWorld.elements; view.eye.copy(cam.position); view.dir.set(-e[8], -e[9], -e[10]).normalize(); const inside = hero.containsPoint(view.eye); let near = inside ? 1.2 : 200; const ty = Math.tan(THREE.MathUtils.DEG2RAD * camera.fov * .5), tx = ty * camera.aspect;
-    if (!inside) for (let k = 0; k < 9; k++) { const x = (k % 3 - 1) * tx * .95, y = (Math.floor(k / 3) - 1) * ty * .95; ray.origin.copy(view.eye); ray.direction.set(e[0] * x + e[4] * y - e[8], e[1] * x + e[5] * y - e[9], e[2] * x + e[6] * y - e[10]); if (ray.direction.y < -1e-3 && view.eye.y > 0) near = Math.min(near, view.eye.y / -ray.direction.y); if (ray.intersectBox(hero, _v)) near = Math.min(near, _v.sub(view.eye).dot(view.dir)); }
-    near = Math.max(1, near * .85); view.near = view.near && Math.abs(Math.log2(near / view.near)) < .4 ? view.near : near; const n = Math.max(1, shadows.count - 1), far = inside ? 20 : Math.min(260, Math.max(view.near * 3, 70)); view.ratio = Math.min(6.5, Math.max(1.5, Math.pow(far / view.near, 1 / n)));
-  }
-
   /** exposure, glare, display transform of an HDR image (kilonits) */
   function post(src) {
     mark('exposure'); exposure.render(src, G.uDt.value, first); mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn); mark('grade'); if (viewId && src === T.output) debugView(); else { local.render(src); grade.render(src, null, local); }
@@ -217,7 +210,7 @@ export async function create(ctx) {
     stats.list += (performance.now() - tList - stats.list) * .1; const q = ctx.quality; renderer.sortObjects = sortWas; arg.dt = G.uDt.value;
     // 1. shadows
     const sunLit = G.uSunE.value.x + G.uSunE.value.y + G.uSunE.value.z > 1e-6; shadows.enabled = shadowsOn; stats.cascades = 0;
-    if (sunLit && shadows.enabled) { planView(); shadows.plan(view, G.uSunDir.value, redraw, aa && refine && !lensN ? still : 0); if (redraw.length) { mark('shadows'); run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) { carg.targets = T; carg.dt = arg.dt; carg.index = i; carg.camera = shadows.cams[i]; carg.frustum = shadows.state[i].planes; carg.texel = G.uShadowTexel.value.getComponent(i); run('cascade', carg); } shadows.render(i, drawCasters); stats.cascades++; } } if (shadows.pending) still = 0; }
+    if (sunLit && shadows.enabled) { planSlices(view, hero, shadows.count, shadows.zone.radius); shadows.plan(view, G.uSunDir.value, redraw, aa && refine && !lensN ? still : 0); if (redraw.length) { mark('shadows'); run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) { carg.targets = T; carg.dt = arg.dt; carg.index = i; carg.camera = shadows.cams[i]; carg.frustum = shadows.state[i].planes; carg.texel = G.uShadowTexel.value.getComponent(i); run('cascade', carg); } shadows.render(i, drawCasters); stats.cascades++; } } if (shadows.pending) still = 0; }
     // 2. depth + normal prepass
     mark('prepass'); renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); const L = lists.opaque; for (const it of L) if (it.seen && it.depth) one(it, cam, it.depth);
     // 3. ambient occlusion
@@ -247,7 +240,7 @@ export async function create(ctx) {
   function render(dt) {
     if (failed || !outW || gl.isContextLost()) return; const t0 = performance.now(), q = ctx.quality, s = quantScale(ctx.renderScale || 1); aa = taa.enabled && q.taa !== false;
     if (Math.abs(s - scale) > 1e-6) { scale = s; allocate(); fresh = true; } // the resolve history has output size and survives
-    const n = q.cascades || 3, size = q.shadow || 2048; shadows.configure(size, n); G.uShadowPar.value.set(.00465, 1, q.name === 'low' ? 5 : q.name === 'medium' ? 7 : q.name === 'ultra' ? 14 : 10, q.name === 'low' ? 0 : 1);
+    const n = q.cascades || 3, size = q.shadow || 2048; shadows.configure(size, n); G.uShadowPar.value.set(.00465, 1, q.name === 'low' ? 5 : q.name === 'medium' ? 7 : q.name === 'ultra' ? 14 : 10, q.name === 'low' ? 0 : 2.5 - (refine ? Math.min(1.25, still * .1) : 0)); // w: once the view rests the sub-texel refinement replaces the wide filter
     scene.updateMatrixWorld(); if (dirtyLists) rebuild(); setCamera(); moved = cull();
     if (pending.length) readTimers(); driver.children = proxies; sortWas = renderer.sortObjects; renderer.sortObjects = false; const shadowAuto = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false;
     if (reversed) renderer.state.buffers.depth.setReversed(true); // only while we draw: other modules may use plain THREE.Camera passes

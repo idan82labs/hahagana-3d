@@ -77,17 +77,17 @@
     {"block": "A_lower", "face": "front", "s": 13.6}, {"block": "A_lower", "face": "front", "s": 18.7}, {"block": "A_lower", "face": "front", "s": 22.4}, {"block": "A_lower", "face": "nw", "s": 13.0},
     {"block": "A_lower", "face": "se", "s": 12.9}, {"block": "A_upper", "face": "front", "s": 8.55}, {"block": "A_upper", "face": "front", "s": 11.6}, {"block": "A_upper", "face": "front", "s": 14.5}, {"block": "A_upper", "face": "front", "s": 19.4}, {"block": "A_upper", "face": "nw", "s": 22.6}
   ],
-  "lamp": {"d": 0.11, "h": "=ph.wall_lights.above_deck[1]-ph.wall_lights.above_deck[0]", "z": "=(ph.wall_lights.above_deck[0]+ph.wall_lights.above_deck[1])/2", "off": 0.13, "klm_down": 0.9, "klm_up": 0.6},
-  "grazer": {"_doc": "LED channel on the wall head under the louvres, washes the cladding (p5: brightest at the top)", "w": 0.05, "off": 0.12, "z": 3.4, "klm_m": 0.75,
+  "lamp": {"d": 0.11, "h": "=ph.wall_lights.above_deck[1]-ph.wall_lights.above_deck[0]", "z": "=(ph.wall_lights.above_deck[0]+ph.wall_lights.above_deck[1])/2", "off": 0.13},
+  "grazer": {"_doc": "linear LED profile hung under the louvre ribs 0.42 m in front of the wall: smooth fall-off from top to foot (p5)", "w": 0.07, "off": 0.42, "z": 3.455,
     "runs": [{"block": "B", "face": "front", "from": 32.4, "to": 58.7}, {"block": "B", "face": "nw", "from": 9.5, "to": 15.3}, {"block": "B", "face": "se", "from": 9.5, "to": 15.3}, {"block": "A_lower", "face": "front", "from": 12.4, "to": 23.7}, {"block": "A_lower", "face": "nw", "from": 10.7, "to": 15.1}, {"block": "A_upper", "face": "front", "from": 8.3, "to": 15.0}, {"block": "A_upper", "face": "front", "from": 18.0, "to": 23.7}]},
   "box": {"_doc": "small black box beside the entrance (p5)", "block": "B", "face": "front", "s": 52.05, "z": [0.6, 0.8], "w": 0.15, "d": 0.12}
 },
 
 "canopies": {
   "beam": {"w": "=ph.canopies.frame.beam.width", "h": 0.25, "top": "=ph.canopies.frame.above_deck[1]", "mat": "bronze_fascia", "cap": 0.012, "src": "o7 0.20, p5 0.33"},
-  "rib": {"w": "=ph.canopies.louvres.section[0]", "h": "=ph.canopies.louvres.section[1]", "below_top": "=ph.canopies.louvres.top_below_rim", "cap_w": 0.055},
+  "rib": {"w": "=ph.canopies.louvres.section[0]", "h": "=ph.canopies.louvres.section[1]", "below_top": "=ph.canopies.louvres.top_below_rim", "cap_w": 0.078, "mat": "louvre_brown"},
   "blades": {"n": 3, "w": 0.15, "t": 0.018, "tilt": 28, "z_below_top": 0.2, "src": "p4: flat dark blades between the ribs"},
-  "led": {"w": 0.03, "klm_m": 0.6},
+  "led": {"w": 0.022},
   "tree_cut": {"canopy": "B", "poly": [[42.3, 6.9], [46.6, 6.9], [46.6, 8.2], [42.3, 8.2]], "use": false},
   "list": [
     {"id": "A", "outline": "=ph.canopies.A.outline", "close": true}, {"id": "B", "outline": "=ph.canopies.B.outline", "close": true, "rear_on_screen_to_x": "=ph.blocks.screen_wall.line[1][0]"}],
@@ -115,12 +115,14 @@
 "balustrade": {
   "front": "=ph.outline_free_edges.front_balustrade", "slot": "=ph.outline_free_edges.slot_setback", "se_off": "=ph.outline_free_edges.front_balustrade[2][1]",
   "top": "=ph.balustrade.above_deck[1]", "kerb": "=ph.balustrade.above_deck[0]", "joints": "=ph.balustrade.joints_x", "posts_per_joint": 2,
+  "screen_return": {"y": 1.35, "inset": 0.07, "overhang": 0.14, "src": "own: no picture shows the 1.4 m between the set-back run and the end of the tower screen, but it is an open edge"},
   "shoe": {"w": 0.1, "h": 0.09}, "post": [0.012, 0.045], "rail": [0.045, 0.03], "glass_t": 0.0
 },
 
-"tower_screen": {"wall_x": 1.2, "wall_y": 1.2, "end_x": "=ph.tower_screen.end_at_slot_x", "rib_pitch": 2.71, "rib": [0.09, 0.16, 0.05], "rail_z": [1.25, 2.55], "top": "=lv.facade.tower_glass_top-ffl if 'tower_glass_top' in lv.facade.__dict__ else 2.85", "brace_every": 2, "washer_every": 1, "washer_klm": 0.7},
+"tower_screen": {"wall_x": 1.2, "wall_y": 1.2, "end_x": "=ph.tower_screen.end_at_slot_x", "rib_pitch": 2.71, "rib": [0.09, 0.16, 0.05], "rail_z": [1.25, 2.55], "top": "=lv.facade.tower_glass_top-ffl if 'tower_glass_top' in lv.facade.__dict__ else 2.85", "brace_every": 2, "washer_every": 1},
 
 "built_in": {
+  "led_h": 0.014,
   "_doc": "planters, pots and benches made here (assets planter_long / planter_square are placed as instances below); h = height, led = light line in the shadow gap (p4)",
   "planters": [
     {"id": "blossom", "src": "o7", "kind": "round", "c": [44.7, 7.35], "r": 1.15, "h": 0.5, "mat": "planter_white", "led": true, "seat": [150, 390], "plants": "blossom_bed"},
@@ -144,11 +146,11 @@
 
 "own_trees": {
   "_doc": "potted trees made by roof_trees.py -> assets/geo/bld_roof_tree_<id>.glb. d crown width, h height above the soil, low = lowest leaves, fork = end of the stem, twigs per bough, step/bunch = distance and number of leaves on a twig, size of a leaf (petals: radius), tone = darkest and lightest tint",
-  "std_a": {"kind": "leaf", "shape": "round", "seed": 5, "d": 2.1, "h": 2.7, "low": 0.85, "fork": 1.05, "stems": 1, "girth": 0.045, "boughs": 17, "twigs": 6, "twig": 0.42, "step": 0.036, "bunch": 3, "size": [0.07, 0.115], "leaf": "leaf_roof_tree", "tone": [[0.62, 0.70, 0.50], [1.0, 0.98, 0.80]], "bark": "bark_grey"},
-  "std_b": {"kind": "leaf", "shape": "round", "seed": 23, "d": 2.3, "h": 2.6, "low": 0.80, "fork": 1.0, "stems": 1, "girth": 0.048, "boughs": 18, "twigs": 6, "twig": 0.46, "step": 0.038, "bunch": 3, "size": [0.07, 0.115], "leaf": "leaf_roof_tree", "tone": [[0.62, 0.70, 0.50], [1.0, 0.98, 0.80]], "bark": "bark_grey"},
-  "bushy": {"kind": "leaf", "shape": "round", "seed": 31, "d": 2.6, "h": 2.7, "low": 0.25, "fork": 0.62, "stems": 4, "girth": 0.032, "boughs": 26, "twigs": 6, "twig": 0.46, "step": 0.040, "bunch": 3, "size": [0.075, 0.12], "leaf": "leaf_roof_tree", "tone": [[0.50, 0.62, 0.46], [0.90, 0.92, 0.74]], "bark": "bark_grey"},
-  "pear": {"kind": "leaf", "shape": "pear", "seed": 12, "d": 1.25, "h": 2.7, "low": 0.45, "fork": 0.55, "stems": 1, "girth": 0.034, "boughs": 18, "twigs": 5, "twig": 0.30, "step": 0.032, "bunch": 3, "size": [0.055, 0.09], "leaf": "leaf_roof_tree", "tone": [[0.62, 0.72, 0.52], [0.96, 1.0, 0.78]], "bark": "bark_grey"},
-  "blossom": {"kind": "petals", "shape": "umbrella", "seed": 7, "stems": 5, "girth": 0.075, "boughs": 34, "twigs": 6, "twig": 0.72, "lift": 0.35, "step": 0.026, "bunch": 1, "size": [0.026, 0.046], "puff": 0.05, "leaf": "petal_pink", "tone": [[0.80, 0.58, 0.86], [1.0, 1.0, 1.0]], "bark": "bark_brown"}
+  "std_a": {"kind": "leaf", "shape": "round", "seed": 5, "d": 2.65, "h": 2.7, "low": 0.78, "fork": 1.05, "stems": 1, "girth": 0.045, "boughs": 27, "twigs": 7, "twig": 0.38, "lift": 0.35, "step": 0.033, "bunch": 4, "size": [0.075, 0.12], "leaf": "leaf_roof_tree", "tone": [[0.62, 0.70, 0.50], [1.0, 0.98, 0.80]], "bark": "bark_grey"},
+  "std_b": {"kind": "leaf", "shape": "round", "seed": 41, "d": 2.7, "h": 2.6, "low": 0.80, "fork": 1.0, "stems": 1, "girth": 0.048, "boughs": 28, "twigs": 7, "twig": 0.42, "lift": 0.35, "step": 0.035, "bunch": 4, "size": [0.075, 0.12], "leaf": "leaf_roof_tree", "tone": [[0.62, 0.70, 0.50], [1.0, 0.98, 0.80]], "bark": "bark_grey"},
+  "bushy": {"kind": "leaf", "shape": "round", "seed": 31, "d": 2.6, "h": 2.7, "low": 0.25, "fork": 0.62, "stems": 4, "girth": 0.032, "boughs": 38, "twigs": 6, "twig": 0.44, "lift": 0.3, "step": 0.038, "bunch": 4, "size": [0.08, 0.13], "leaf": "leaf_roof_tree", "tone": [[0.50, 0.62, 0.46], [0.90, 0.92, 0.74]], "bark": "bark_grey"},
+  "pear": {"kind": "leaf", "shape": "pear", "seed": 12, "d": 1.25, "h": 2.7, "low": 0.45, "fork": 0.7, "stems": 1, "girth": 0.034, "boughs": 18, "twigs": 5, "twig": 0.30, "step": 0.032, "bunch": 4, "size": [0.055, 0.09], "leaf": "leaf_roof_tree", "tone": [[0.62, 0.72, 0.52], [0.96, 1.0, 0.78]], "bark": "bark_grey"},
+  "blossom": {"kind": "petals", "shape": "umbrella", "seed": 7, "stems": 5, "girth": 0.075, "boughs": 44, "twigs": 7, "twig": 0.72, "lift": 0.30, "step": 0.027, "bunch": 1, "size": [0.034, 0.058], "puff": 0.05, "lod1": [0.44, 1.45], "leaf": "petal_pink", "tone": [[0.80, 0.58, 0.86], [1.0, 1.0, 1.0]], "bark": "bark_brown"}
 },
 "trees": [
   {"id": "blossom", "src": "o7+p4", "species": "blossom", "in": "blossom", "p": [44.7, 7.35], "crown": [43.75, 5.35], "crown_d": "=ph.trees[0].crown_d", "top": "=ph.trees[0].crown_h[1]", "low": "=ph.trees[0].crown_h[0]", "stems": 5, "keep_below": {"y": 6.75, "z": 3.3}},
@@ -157,14 +159,14 @@
   {"id": "t_frontA", "src": "o7", "species": "std_a", "in": "p_front_A", "crown_d": "=ph.trees[3].crown_d", "top": 3.45},
   {"id": "t_coreE", "src": "o7", "species": "std_b", "in": "p_core_E", "crown_d": 1.9, "top": "=ph.trees[4].top_h"},
   {"id": "t_big", "src": "p5", "species": "std_a", "in": "p_big", "crown_d": 2.0, "top": 3.4},
-  {"id": "t_tall", "src": "o7", "species": "std_b", "in": "p_tall", "crown_d": 1.7, "top": "=ph.trees[5].top_h"},
+  {"id": "t_tall", "src": "o7", "species": "std_b", "in": "p_tall", "crown_d": "=ph.trees[5].crown_d", "top": "=ph.trees[5].top_h"},
   {"id": "t_cornerW", "src": "o7", "species": "bushy", "in": "pavilion_corner_W", "p": [33.4, 8.1], "crown_d": 2.1, "top": "=ph.trees[6].top_h"},
   {"id": "t_slim", "src": "o7", "species": "pear", "in": "p_slim", "crown_d": "=ph.trees[7].crown_d", "top": "=ph.trees[7].top_h"},
   {"id": "t_cornerE", "src": "o7+p5", "species": "bushy", "in": "pavilion_corner_E", "p": [58.3, 8.0], "crown_d": 2.6, "top": 3.3},
   {"id": "t_long1", "src": "o7", "species": "pear", "in": "long_box", "p": "=ph.trees[10].xy", "crown_d": 1.2, "top": 3.3}, {"id": "t_long2", "src": "o7", "species": "pear", "in": "long_box", "p": "=ph.trees[11].xy", "crown_d": 1.2, "top": 3.5}, {"id": "t_long3", "src": "o7", "species": "pear", "in": "long_box", "p": [23.4, 3.6], "crown_d": 1.2, "top": 3.4},
   {"id": "t_se1", "src": "o7", "species": "bushy", "in": "se_edge", "p": ["=SE(5.6,1.15)", 5.6], "crown_d": 2.9, "top": 3.4}, {"id": "t_se2", "src": "p5", "species": "bushy", "in": "se_edge", "p": ["=SE(8.1,1.15)", 8.1], "crown_d": 2.3, "top": 3.0},
   {"id": "t_se3", "src": "p5", "species": "bushy", "in": "se_edge", "p": ["=SE(10.6,1.15)", 10.6], "crown_d": 2.7, "top": 3.5}, {"id": "t_se4", "src": "p5", "species": "bushy", "in": "se_edge", "p": ["=SE(13.4,1.15)", 13.4], "crown_d": 2.4, "top": 3.1},
-  {"id": "t_front52", "src": "p5", "species": "std_a", "in": "p_front52", "crown_d": 1.05, "top": 2.1}
+  {"id": "t_front52", "src": "p5", "species": "std_a", "in": "p_front52", "crown_d": 1.35, "top": 2.1}
 ],
 
 "plants": {
@@ -240,7 +242,7 @@
 "bar_wings": {"src": "o7", "x": [38.55, 42.55], "w": 0.6, "y": [7.95, 9.2], "h": 0.92, "top": 0.04},
 
 "festoon": {
-  "bulb_r": 0.045, "spacing": "=ph.festoon_lights.bulb_spacing", "cable_r": 0.0045, "klm": 0.12,
+  "bulb_r": 0.045, "spacing": "=ph.festoon_lights.bulb_spacing", "cable_r": 0.0045,
   "poles": [{"p": "=ph.festoon_lights.poles[0].xy", "h": "=ph.festoon_lights.poles[0].h"}, {"p": "=ph.festoon_lights.poles[1].xy", "h": "=ph.festoon_lights.poles[1].h"}, {"p": [49.6, 2.75], "h": 3.3, "src": "own"}, {"p": [67.9, 3.1], "h": 3.3, "src": "p5"}, {"p": [59.9, 14.9], "h": 3.3, "src": "p5"}],
   "strings": [
     {"src": "p5", "path": [[8.75, 17.45, 3.25], [9.25, 14.25, 2.9], [11.0, 9.75, 2.95], [16.0, 5.9, 3.05]], "sag": 0.45},
@@ -275,5 +277,18 @@
   "walkway": [[[24.6, 19.1], [57.9, 19.1]], [[46.9, 19.1], [46.9, 26.0]], [[24.6, 19.1], [24.6, 28.0], [10.0, 28.0]]],
   "ladder": {"p": [54.2, "=w('B-N').y1"], "n": [0, 1]},
   "mast": null
-}
+},
+
+"gaps": [
+  {"item": "Roof plan of the terrace level", "what_is_missing": "The brochure has no plan of the roof; only the aerial picture (page 5), the terrace picture (page 4), two original renders and the virtual tour show it.", "what_we_assumed": "Head houses stand on the cores of the floor below, their outlines and the pergolas come from the solved cameras, inner walls and doors follow the core plan. If data/plan/L11.json appears, its doors and stairs win.", "confidence": 0.7},
+  {"item": "Technical zone behind the white screen wall", "what_is_missing": "No picture shows it.", "what_we_assumed": "Heat pumps, ventilation units, ducts, tanks and a small solar field in rows with 0.6 m walkways, sized for a 1,000 m2 office floor plate.", "confidence": 0.35},
+  {"item": "Solar panels on the pergolas", "what_is_missing": "Every picture shows light ribbed roof sheets between dark louvres, no solar modules.", "what_we_assumed": "Pavilions get ribbed sheets and louvres as pictured; 24 solar modules stand in the technical zone.", "confidence": 0.7},
+  {"item": "Balustrade beside the tower screen", "what_is_missing": "The 1.4 m between the set-back run over the balcony slot and the end of the tower screen is hidden in all pictures.", "what_we_assumed": "Closed with one more glass panel on the kerb strip of the facade.", "confidence": 0.6},
+  {"item": "South-east end of the terrace", "what_is_missing": "Seen only from far away: dark planting, timber planter, screens.", "what_we_assumed": "Planting belt along the edge, louvred screens between block B and the north parapet, louvres over the end wall like at the other end.", "confidence": 0.45},
+  {"item": "Tower terrace at the north-west", "what_is_missing": "Partly visible above the parapet: umbrella, tree, planter.", "what_we_assumed": "Two lounge groups, one umbrella, a long planter along the screen.", "confidence": 0.5},
+  {"item": "Furniture groups", "what_is_missing": "Page 5 shows about 20 groups, some hidden by people and plants.", "what_we_assumed": "Positions of umbrellas, big plants, bar and lounge groups are measured, chairs are arranged around them.", "confidence": 0.65},
+  {"item": "People", "what_is_missing": "Page 5 shows about 60 people on the terrace.", "what_we_assumed": "No figures: the catalogue has none.", "confidence": 1.0},
+  {"item": "Deck slabs", "what_is_missing": "Formats can be read only roughly: long boards at the north-west, a larger grid in the east.", "what_we_assumed": "Porcelain 1.20 x 0.30 m and 1.20 x 0.60 m with 4 mm joints.", "confidence": 0.6},
+  {"item": "Power of the luminaires", "what_is_missing": "Only their appearance in the dusk picture is known.", "what_we_assumed": "Opal globes 0.14 klm, light lines 0.35 klm/m, wall washers 1.1 klm/m, so that timber, deck and globes keep the ratio of the picture at dusk.", "confidence": 0.5}
+]
 }

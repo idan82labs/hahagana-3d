@@ -10,7 +10,7 @@
 //   compass (bearing of the picture centre, deg) fov (vertical deg) mode  moving  pick(clientX, clientY) → {level, office, point}|null  project([x,y,z]) → {x, y, depth, on}
 //   shift {enabled, strength 0..1, amount, x, y}   setInsets({left,right,top,bottom})   autoRotate (bool)   pointerLock(on)   reducedMotion (bool|null = system)
 // Events (ctx.events): hover, select {level, office, point}|nulls · open {office, level, handled} double click, set handled to take over
-//   door {level, id, open, kind} · elevator {level, id, near, levels, handled} set handled to show your own floor list, then call takeElevator; with `ride` = target storey
+//   door {level, id, c: [x, y] centre in plan, office (fit-out it belongs to, else null), open, kind} · elevator {level, id, near, levels, handled} set handled to show your own floor list, then call takeElevator; with `ride` = target storey
 //   when a ride starts · place {level, office, room}
 //   tour {state: step|play|pause|stop|end, id, index, count, title_*, caption_*, dur} · flight {state: start|end|stop, mode, level, office, dur}
 // Plans: `loadPlan(load, level, src)` in plan.js merges common.json, its differences and Lxx.json exactly like plantools.load_level() (test/plan.mjs).
@@ -79,7 +79,7 @@ export async function create(ctx) {
   /** doors on the way of a flight or a tour, seen from outside too */
   function passDoors() { const d = inside(), L = d ? world.lv[d.id] : view.z < 5 && world.sd2(view.x, view.y) < 6 ? world.lv.L00 : null; if (!L) { walk.doorsOff(); return; } const q = {}, way = [0, .2, .4, .6, .85, 1.1, 1.4, 1.7].map(t => { if (trip) trip.flight.ahead(t, q); else player.ahead(t, q); return [q.x, q.y]; }); walk.doors(L, view.x, view.y, 0, 0, 0, way); }
   /** lift doors: L = storey, e = its elevator */
-  const liftDoor = (L, e, open) => { if (!e) return; const d = L.doors.find(q => q.kind === 'elevator' && Math.hypot(q.c[0] - e.c[0], q.c[1] - e.c[1]) < .6); emit('door', { level: L.id, id: d?.id || e.id, elevator: e.id, open, kind: 'elevator' }); };
+  const liftDoor = (L, e, open) => { if (!e) return; const d = L.doors.find(q => q.kind === 'elevator' && Math.hypot(q.c[0] - e.c[0], q.c[1] - e.c[1]) < .6); const c = (d || e).c; emit('door', { level: L.id, id: d?.id || e.id, c: [c[0], c[1]], office: null, elevator: e.id, open, kind: 'elevator' }); };
   /** a drag, the wheel or a movement key takes over; inside the building the flight only hurries, it never stops in a wall or window */
   function interrupt() { if (player.on) { if (trip && inside()) { trip.flight.rate = 2.6; return false; } drop(); player.stop(); return true; } if (want) { drop(); handover(); return true; } if (!trip) return true; if (inside() || Math.abs(world.sdHull(view.x, view.y, view.z, env.top())) < 1) { trip.flight.rate = 2.6; return false; } drop(); handover(); return true; }
   /** continue from wherever the camera is now, in the mode that fits the place; a tour that is stopped on the plaza leaves a pedestrian there */

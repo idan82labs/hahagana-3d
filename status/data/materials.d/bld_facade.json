@@ -1,5 +1,5 @@
 {
- "_doc": "Envelope: shadow joints, seals, slate sign band, soffits, frame panels, render. Generated look: brochure dusk pictures; geometry in pipeline/building/facade*.py.",
+ "_doc": "Envelope: shadow joints, seals, slate sign band, soffits, frame panels, halo of the STATUS sign. Look: brochure dusk pictures; geometry in pipeline/building/facade*.py.",
  "fac_joint": {
   "set": null,
   "color": "#17181a",
@@ -23,16 +23,6 @@
   "metal": 0,
   "normal": 0.5,
   "spec": 0.5
- },
- "fac_render": {
-  "set": "paint_roller",
-  "tile": 1.4,
-  "color": "#f3f0ea",
-  "rough": 0.86,
-  "roughTex": 0.8,
-  "metal": 0,
-  "normal": 1.0,
-  "spec": 0.4
  },
  "fac_slate": {
   "set": "granite_flamed",
@@ -83,5 +73,17 @@
   "metal": 0.25,
   "normal": 0.5,
   "spec": 0.5
+ },
+ "fac_halo": {
+  "set": null,
+  "color": "#ffe6bd",
+  "rough": 0.6,
+  "metal": 0,
+  "spec": 0.5,
+  "emit": {
+   "color": "#ffc684",
+   "knits": 2.2,
+   "channel": "sign"
+  }
  }
 }

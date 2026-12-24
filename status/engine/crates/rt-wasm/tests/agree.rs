@@ -1,4 +1,7 @@
 //! The cell hierarchy against rt-core on soups: same hits, distances and triangles.
+use rt_core::bvh::{Blas, BlasCfg, Hit, Opaque, Prep, T, V};
+use rt_core::glb;
+use rt_core::material::MaterialTable;
 use rt_core::math::*;
 use rt_core::testscene::{Rng, Soup};
 use rt_wasm::build::{build, Mesh, Part, Settings};
@@ -70,7 +73,7 @@ fn same_hits_as_brute_force() {
             let cfg = Settings { split: [0.0, 0.5][round % 2], ..Default::default() };
             let b = build(&m, &flags, grid, &cfg);
             let g = b.grid.unwrap();
-            let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0] };
+            let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false };
             for _ in 0..4000 {
                 let o = (r.v3() * 1.4 - 0.2) * vec3(40.0, 12.0, 40.0);
                 let d = uniform_sphere(r.v2());
@@ -101,4 +104,70 @@ fn same_hits_as_brute_force() {
     }
     println!("{rays} rays, {hits} hits, {odd} differ");
     assert!(odd * 5000 < rays, "{odd} of {rays}");
+}
+
+/// All meshes of a file as one
+fn file(path: &std::path::Path, lod: &str) -> Mesh {
+    let mut table = MaterialTable::default();
+    let mut m = Mesh::default();
+    for n in glb::parse(&std::fs::read(path).unwrap(), &mut table, |n, t| glb::wanted(lod, n, t)).unwrap() {
+        let p: Vec<f32> = n.mesh.verts.iter().flat_map(|v| v.pos).collect();
+        let i: Vec<u32> = n.mesh.tris.iter().flatten().copied().collect();
+        m.add(Part { p: &p, tri: &i, ..Default::default() }, &Affine3A::IDENTITY);
+    }
+    m
+}
+/// Real files against rt-core's own hierarchy on the unsnapped corners. More files: RT_GEO=folder
+#[test]
+fn same_hits_as_rt_core_on_files() {
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/furniture");
+    let mut files: Vec<_> = std::fs::read_dir(here).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "glb")).collect();
+    files.sort();
+    files = files.into_iter().step_by(9).collect();
+    if let Ok(dir) = std::env::var("RT_GEO") {
+        files.extend(std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "glb")));
+    }
+    let (mut r, flags) = (Rng::new(21), [1u8; 512]);
+    let (mut all, mut hits, mut miss, mut far, mut twin) = (0, 0, 0, 0, 0);
+    for f in &files {
+        let m = file(f, "LOD0");
+        if m.tri.is_empty() {
+            continue;
+        }
+        let b = build(&m, &flags, None, &Settings { passes: 1, ..Default::default() });
+        let g = b.grid.unwrap();
+        let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false };
+        let e = Blas::build(m.tri.len(), |i| m.tri[i as usize].map(|v| m.p[v as usize]), |_| 0, BlasCfg::default());
+        let (size, cell) = (b.bounds.extent(), 1.0 / (g.s * Grid::SUB));
+        let (mut from, mut odd) = (None, [0; 3]);
+        for i in 0..8000 {
+            // half of them anywhere, half of them mirrored at the surface that the one before hit
+            let (o, d) = from.take().unwrap_or_else(|| (b.bounds.lo + (r.v3() * 1.6 - 0.3) * size.max(Vec3::splat(0.2 * size.max_element())), uniform_sphere(r.v2())));
+            let mut x = Hit::new(500.0);
+            e.closest::<V, T>(&Prep::new(o, d, 0.0), e.tree.root, 0, &mut x, &mut Opaque);
+            let h = w.trace(o, d, 500.0, false, &mut Stats::default());
+            all += 1;
+            if x.is_hit() != h.is_hit() {
+                odd[0] += 1;
+            } else if x.is_hit() {
+                hits += 1;
+                let t = m.tri[x.prim as usize].map(|v| m.p[v as usize]);
+                let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or(Vec3::Y);
+                let slack = 4.0 * cell / n.dot(d).abs().max(1e-3) + 2e-6 * (x.t + size.max_element());
+                if (x.t - h.t).abs() > slack {
+                    odd[1] += 1;
+                } else if b.sheet.src[(h.prim >> 1) as usize][(h.prim & 1) as usize] != x.prim {
+                    odd[2] += 1; // same place, other triangle: shared edges and faces that lie on each other
+                }
+                if i % 2 == 0 {
+                    let n = if n.dot(d) > 0.0 { -n } else { n };
+                    from = Some((o + d * x.t + n * 0.01, d - n * (2.0 * d.dot(n))));
+                }
+            }
+        }
+        println!("{:40} {:7} tris: hit or miss {:3}, distance {:3}, twin {:4} of 8000", f.file_name().unwrap().to_string_lossy(), m.tri.len(), odd[0], odd[1], odd[2]);
+        (miss, far, twin) = (miss + odd[0], far + odd[1], twin + odd[2]);
+    }
+    println!("{all} rays, {hits} hits: {miss} hit or miss, {far} other distance, {twin} same place on another triangle");
+    assert!((miss + far) * 1000 < all, "{miss} + {far} of {all}");
 }

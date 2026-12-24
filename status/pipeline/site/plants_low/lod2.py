@@ -1,9 +1,9 @@
 """Distance level (LOD2, <= 120 triangles): the full plant is photographed from two sides and from above into reserved atlas cells, then rebuilt as
-3 crossed tight cards + a domed top card with outward normals.  Clipped forms, trailing plants and lawn use the ordinary cells instead.
+a simple body with these pictures and 3 crossed tight cards for the outline.  Grasses, strap-leaved plants, clipped forms, trailing plants and lawn use the ordinary cells instead.
 usage: python3 lod2.py [id …]   (no ids = all whose shape changed; needs atlas.py compose first, run atlas.py compose again afterwards)"""
 import sys
 from kit import *
-from views import VIEWS
+from views import HEAD, VIEWS
 
 IMP = CACHE / "imp"; IMP.mkdir(exist_ok=True)
 
@@ -44,8 +44,9 @@ def d_fill(id):
 
 
 def solid(A, k=None):
-    """alpha for the test at .5 that keeps the covered area; airy plants a little less, because several cards add up"""
-    e = [(np.flatnonzero(r)[-1] - np.flatnonzero(r)[0] + 1) for r in A > .3 if r.any()]; fill = float(A.sum()) / max(1, sum(e)); t = float(A.mean()) * (k or lerp(.60, 1.04, float(smoothstep(.40, .85, fill)))); return np.clip(A * .5 / float(np.clip(np.quantile(A, 1 - t), .04, .72)), 0, 1)
+    """alpha for the test at .5 that keeps the covered area everywhere in the picture; airy plants a little less, because several cards add up"""
+    from atlas import cover_gain
+    e = [(np.flatnonzero(r)[-1] - np.flatnonzero(r)[0] + 1) for r in A > .3 if r.any()]; fill = float(A.sum()) / max(1, sum(e)); return np.clip(A * np.clip(cover_gain(A, A * (k or lerp(.70, 1.04, float(smoothstep(.40, .85, fill))))), .6, 6), 0, 1)
 
 
 def views_of(id, lod, force=False):
@@ -67,18 +68,22 @@ def views_of(id, lod, force=False):
 
 
 # ------------------------------------------------------------------ geometry of the distance level
-def mound(id, d, lod0, n=3, k=2, discs=((.34, 1.0), (.70, .66)), ao=(.62, 1.0)):
-    """n crossed side cards + the top view on flat discs (z / height, radius share): from the side only the side views are visible, from above the discs fill the plant"""
-    P0 = np.concatenate([a[0] for m, a in lod0.items() if m.startswith("fol_")]); lo, hi = np.percentile(P0, 1, 0), np.percentile(P0, 99.5, 0); c = (lo + hi) / 2; r = (hi - lo) / 2; H = hi[2]; mat = max((m for m in lod0 if m.startswith("fol_")), key=lambda m: len(lod0[m][5]))
-    W0 = np.concatenate([a[4] for m, a in lod0.items() if m.startswith("fol_")])[:, 0]; hh = P0[:, 2] / H; wt = float(np.percentile(W0[hh > .8], 60)) if (hh > .8).any() else .2; p = Plant(mat, (c[0], c[1], .25 * H), (max(r[0], .05), max(r[1], .05), .8 * H), .92, hmax=H, wind=(0, wt))
+def mound(id, d, lod0, n=3, k=2, seg=8, body=True, ao=(.50, 1.0), rings=(0, .36, .70), q=72, cap="top"):
+    """closed body in the shape of the plant (side view wrapped around it, top view on the cap) + n crossed side cards for the loose outline.  The body hides the crossing cards, so they throw no dark lines on each other"""
+    fol = [a for m, a in lod0.items() if m.startswith("fol_")]; P0 = np.concatenate([a[0] for a in fol]); lo, hi = np.percentile(P0, 1, 0), np.percentile(P0, 99.5, 0); c = (lo + hi) / 2; r = (hi - lo) / 2; H = hi[2]; mat = max((m for m in lod0 if m.startswith("fol_")), key=lambda m: len(lod0[m][5]))
+    W0 = np.concatenate([a[4] for a in fol])[:, 0]; hh = P0[:, 2] / H; wt = float(np.percentile(W0[hh > .8], 60)) if (hh > .8).any() else .2; p = Plant(mat, (c[0], c[1], .25 * H), (max(r[0], .05), max(r[1], .05), .8 * H), .92, hmax=H, wind=(0, wt)); dark = lambda z: ao[0] + (ao[1] - ao[0]) * smoothstep(0, .62 * H, z)
     for i in range(n):
         a = math.pi * i / n; s = f"{id}_s{i % 2}"
         if s not in LAY or not LAY[s].get("win"): raise KeyError(f"distance view {s} (run lod2.py, then atlas.py compose)")
-        x = np.array([math.cos(a), math.sin(a), 0]); p.card(s, (0, 0, 0), UP, np.cross(x, UP), 1.0, k, cols=2, ph=.37 * i, ao=None, ybase=None); C = p.mesh().C[-1]; z = p.mesh().P[-1][:, 2]; C[:, 3] = ao[0] + (ao[1] - ao[0]) * smoothstep(0, .7 * H, z)
-    t = f"{id}_t"
-    for z, f in discs if t in LAY and LAY[t].get("win") else ():
-        x0, y0, x1, y1 = LAY[t]["win"]; ys, xs = np.where(alpha(t) > .3); hh, ww = alpha(t).shape; bx, by = np.percentile(xs, [.5, 99.5]) / ww, 1 - np.percentile(ys, [99.5, .5]) / hh; X0, X1, Y0, Y1 = x0 + bx[0] * (x1 - x0), x0 + bx[1] * (x1 - x0), y0 + by[0] * (y1 - y0), y0 + by[1] * (y1 - y0)
-        g = np.arange(8) * math.pi / 4 + math.pi / 8; q = f * (1.06 if f == 1 else 1); V = np.c_[np.clip((X0 + X1) / 2 + (X1 - X0) / 2 * q * np.cos(g), x0, x1), np.clip((Y0 + Y1) / 2 + (Y1 - Y0) / 2 * q * np.sin(g), y0, y1), np.full(8, z * H)]; p.mesh().add(V, p.outward(V) * .5 + UP * .5, uvmap(t, V[:, 0], V[:, 1]), np.c_[np.ones((8, 3)), np.full(8, lerp(ao[0], ao[1], z))], np.c_[p.sway(V), np.full(8, .5)], [(0, i, i + 1) for i in range(1, 7)])
+        x = np.array([math.cos(a), math.sin(a), 0]); p.card(s, (0, 0, 0), UP, np.cross(x, UP), 1.0, k, cols=2, ph=.37 * i, tint=(HEAD,) * 3, ao=None, ybase=None); p.mesh().C[-1][:, 3] = dark(p.mesh().P[-1][:, 2])
+    if body and LAY.get(f"{id}_t", {}).get("win"):
+        S3 = np.concatenate([a[0][a[5]].mean(1) for a in fol]); D = S3[:, :2] - c[:2]; rad, ang = np.hypot(*D.T), np.arctan2(D[:, 1], D[:, 0]); top = np.percentile(S3[:, 2], 97 if cap == "top" else 99.5); A = np.arange(seg) * 2 * math.pi / seg + .2; V, U = [], []
+        for z in rings:
+            for i, a in enumerate(A): k_ = (np.cos(ang - a) > .82) & (np.abs(S3[:, 2] - z * top) < .16 * top); R = float(np.percentile(rad[k_], q)) if k_.sum() > 5 else .4 * float(r[:2].min()); V.append((c[0] + R * math.cos(a), c[1] + R * math.sin(a), z * top)); U.append(uvmap(f"{id}_s0", c[0] + (-1) ** i * math.sin(math.pi / seg) * R, z * top))
+        F = [t for j in range(len(rings) - 1) for i in range(seg) for a, b in (((j * seg + i), (j * seg + (i + 1) % seg)),) for t in ((a, b, b + seg), (a, b + seg, a + seg))]; m = len(V); tip = (c[0], c[1], float(np.percentile(S3[rad < .35 * r[:2].max(), 2], 90 if cap == "top" else 96)))
+        if cap == "top": E = [*V[-seg:], tip]; V += E; U += [uvmap(f"{id}_t", x, y) for x, y, _ in E]; F += [(m + i, m + (i + 1) % seg, m + seg) for i in range(seg)]
+        else: V.append(tip); U.append(uvmap(f"{id}_s0", tip[0], tip[2] * .97)); F += [(m - seg + i, m - seg + (i + 1) % seg, m) for i in range(seg)]
+        V = np.array(V); N = p.outward(V); N[:, 2] = np.maximum(N[:, 2], .1); p.mesh().add(V, unit_rows(N), np.array(U), np.c_[np.full((len(V), 3), HEAD), dark(V[:, 2])], np.c_[p.sway(V), np.full(len(V), .5)], F)
     ground(p, 0.0); return p
 
 
@@ -90,7 +95,8 @@ def ground(p, z):
 def far(id, d, lod0):
     """LOD2 for a plant"""
     k = d.get("far")
-    if callable(k): p = k(lod0)
+    if k == "own": p = d["f"](2)
+    elif callable(k): p = k(lod0)
     else: p = mound(d.get("lod2") or id, d, lod0, **(k or {})) if not d.get("lod2") else scaled(d["lod2"], d, lod0)
     ps = p if isinstance(p, list) else [p]; normalise_tint(ps); return merge(ps)
 
@@ -98,7 +104,7 @@ def far(id, d, lod0):
 def scaled(src, d, lod0):
     """small sister plant: distance view of the big one, scaled to its box"""
     import outdoor
-    big = outdoor.PLANTS[src]; P = np.concatenate([a[0] for a in lod0.values()]); q = merge([big["f"](1)]); p = mound(src, big, q); B = np.concatenate([a[0] for a in q.values()]); s = (np.percentile(P, 99, 0) - np.percentile(P, 1, 0)) / (np.percentile(B, 99, 0) - np.percentile(B, 1, 0))
+    big = outdoor.PLANTS[src]; P = np.concatenate([a[0] for a in lod0.values()]); q = merge([big["f"](1)]); p = mound(src, big, q, **(big.get("far") or {})); B = np.concatenate([a[0] for a in q.values()]); s = (np.percentile(P, 99, 0) - np.percentile(P, 1, 0)) / (np.percentile(B, 99, 0) - np.percentile(B, 1, 0))
     for m in p.m.values():
         for V in m.P: V *= s
     return p

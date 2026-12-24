@@ -445,7 +445,7 @@ def logo_poly(width, part="mark", tol=.0008):
 
 def logo(width, depth, mat="gold_brushed", L=0, tagline=True, bevel=.0012):
     """raised logo in the x-z plane facing +y (reads correctly from +y), back at y=0, baseline of the lower row at z=0"""
-    lv = [(0, 0), (0, depth - bevel), (bevel, depth)] if L == 0 else [(0, 0), (0, depth)] if L == 1 else [(0, depth)]; o = [prism(logo_poly(width, "mark", (.0012, .003, .012)[L]), lv, mat, top=mat, sa=30)]
+    lv = [(0, 0), (0, depth - bevel), (bevel, depth)] if L == 0 else [(0, 0), (0, depth)] if L == 1 else [(0, depth)]; o = [prism(logo_poly(width, "mark", (.0012, .003, .016)[L]), lv, mat, top=mat, sa=30)]
     if tagline and L < 2: o.append(prism(logo_poly(width, "tagline", (.0016, .004)[L]), [(0, 0), (0, depth * .6)] if L == 0 else [(0, depth * .6)], mat, top=mat, sa=30))
     return group(flat(o), lambda p: p.xf(np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]], float)))     # x -> -x, y -> z, z -> +y
 

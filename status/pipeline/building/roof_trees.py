@@ -45,13 +45,16 @@ def skeleton(q, R):
     return c, stems, boughs, twigs
 
 
-def leaf_faces(kind, C, N, D, S, tone, lod):
+def leaf_faces(kind, C, N, D, S, tone, lod, simple=False):
     """C centre, N normal, D direction of the leaf, S size -> vertices, normals, uv, colours (rgb), triangles of all leaves"""
     U = D - N * np.sum(D * N, 1)[:, None]; U /= np.linalg.norm(U, axis=1)[:, None]; W = np.cross(N, U); n = len(C)
     if kind == "petals" and lod < 2:
-        five = lod == 1; m = 5 if five else 10; a = np.arange(m) * 2 * math.pi / m; rad = np.full(m, .92) if five else np.where(np.arange(m) % 2 == 0, 1.0, .50); cup = np.full(m, .22) if five else np.where(np.arange(m) % 2 == 0, .30, .10)
+        five = lod == 1 or simple; m = 5 if five else 10; a = np.arange(m) * 2 * math.pi / m; rad = np.full(m, .92) if five else np.where(np.arange(m) % 2 == 0, 1.0, .74); cup = np.full(m, .22) if five else np.where(np.arange(m) % 2 == 0, .30, .10)
         rim = C[:, None] + S[:, None, None] * (U[:, None] * (rad * np.cos(a))[None, :, None] + W[:, None] * (rad * np.sin(a))[None, :, None] + N[:, None] * cup[None, :, None]); V = np.concatenate([C[:, None], rim], 1); nr = N[:, None] * .8 + (rim - C[:, None]) / S[:, None, None] * .35; nn = np.concatenate([N[:, None], nr], 1)
         uv = np.concatenate([np.zeros((1, 2)), np.stack([rad * np.cos(a), rad * np.sin(a)], 1)])[None] * S[:, None, None]; col = np.repeat(tone[:, None], m + 1, 1) * np.concatenate([[[.66, .42, .60]], np.ones((m, 3))])[None]; I = np.array([[0, 1 + i, 1 + (i + 1) % m] for i in range(m)])
+    elif kind != "petals" and lod == 0:          # ovate leaf folded along the midrib, drooping tip
+        x = np.array([0, .27, .64, 1.0, .64, .27]); y = np.array([0, .5, .39, 0, -.39, -.5]) * .54; z = np.array([0, .085, .05, -.09, .05, .085]); V = C[:, None] + S[:, None, None] * (U[:, None] * x[None, :, None] + W[:, None] * y[None, :, None] + N[:, None] * z[None, :, None])
+        nn = N[:, None] + W[:, None] * (y * -.42)[None, :, None] + U[:, None] * (x * .16)[None, :, None]; uv = np.stack([y, x], 1)[None] * S[:, None, None]; col = np.repeat(tone[:, None], 6, 1) * np.array([.96, .80, .84, 1, .84, .80])[None, :, None]; I = np.array([[0, 3, 2], [0, 2, 1], [0, 4, 3], [0, 5, 4]])
     else:
         x = np.array([0, .46, 1.0, .46]) - (.5 if kind == "petals" else 0.0); y = np.array([0, .5, 0, -.5]) * (.95 if kind == "petals" else .52); z = np.array([0, .07, -.05, .07]); V = C[:, None] + S[:, None, None] * (U[:, None] * x[None, :, None] + W[:, None] * y[None, :, None] + N[:, None] * z[None, :, None]) * (2.0 if kind == "petals" else 1.0)
         nn = N[:, None] + W[:, None] * (y * -.35)[None, :, None]; uv = np.stack([y, x], 1)[None] * S[:, None, None]; col = np.repeat(tone[:, None], 4, 1) * np.array([.82, 1, 1, 1])[None, :, None]; I = np.array([[0, 2, 1], [0, 3, 2]])          # two halves folded along the rib
@@ -71,7 +74,10 @@ def grow(q):
     if keep: ok &= ~((X[:, 1] > keep["y"]) & (X[:, 2] > keep["z"]))          # does not grow through the pergola
     X, D, Dl, N, S, out = X[ok], D[ok], Dl[ok], N[ok], S[ok], out[ok]; n = len(X); depth = np.linalg.norm((X - mid) / (r, r, max(.3, (H - low) * .56)), axis=1); ao = np.clip(.30 + .72 * depth ** 1.4, .34, 1.0); a, b = np.array(q["tone"][0]), np.array(q["tone"][1]); t = rs.beta(1.6, 1.6, size=(n, 1)); tone = (a * (1 - t) + b * t) * rs.uniform(.86, 1.0, (n, 1)); pick = rs.permutation(n)
     for lod, (share, big, seg) in enumerate(LODS):
-        p = g.K.part(f"LOD{lod}"); i = np.sort(pick[:max(40, int(n * share))]); V, nn, uv, col, I, m = leaf_faces(q["kind"], X[i], N[i], Dl[i], S[i] * big, tone[i], lod); w = .55; nv = nn.reshape(-1, 3) * w + np.repeat(out[i], m, 0) * (1 - w) + (0, 0, .12); p.tris(q["leaf"], V, uv, I, nv / np.linalg.norm(nv, axis=1)[:, None], np.hstack([col.reshape(-1, 3), np.repeat(ao[i], m)[:, None]]))
+        if lod == 1 and q.get("lod1"): share, big = q["lod1"]
+        if lod == 0 and q["kind"] == "leaf": share = .72
+        p = g.K.part(f"LOD{lod}"); i = np.sort(pick[:max(40, int(n * share))]); w = .55; near = i % 5 < 2          # LOD0: two of five flowers with real petals, the others as cups
+        for i, simple in ((i[near], False), (i[~near], True)) if petals and lod == 0 else ((i, False),): V, nn, uv, col, I, m = leaf_faces(q["kind"], X[i], N[i], Dl[i], S[i] * big, tone[i], lod, simple); nv = nn.reshape(-1, 3) * w + np.repeat(out[i], m, 0) * (1 - w) + (0, 0, .12); p.tris(q["leaf"], V, uv, I, nv / np.linalg.norm(nv, axis=1)[:, None], np.hstack([col.reshape(-1, 3), np.repeat(ao[i], m)[:, None]]))
         p.color = (1, 1, 1, .85)
         for j, (P, r0, r1) in enumerate(stems + boughs + (twigs if lod == 0 else [])):
             thin = j >= len(stems) + len(boughs); limb = j >= len(stems)

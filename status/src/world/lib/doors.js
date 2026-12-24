@@ -1,0 +1,76 @@
+// Doors that move. A closed door is an ordinary instance; while it is open, a frame and its leaves (cut out of the same GLB) take its place.
+//   note(id)                 before the instancer loads the file (it empties the scene once the data is on the GPU)
+//   register(level, item, handle, office) -> record, forget(record)
+//   set({ level, id, c, open, kind })      id = plan door id (`ref` of the instance), c = [x, y] centre in plan; around(level, x, y, z) keeps revolving doors turning
+import * as THREE from 'three';
+import { mergeParts } from '../../render/mat_geometry.js';
+import { LAYER } from '../../render/globals.js';
+
+const SWING = 86 * Math.PI / 180, INSIDE = 32768;
+/** connected pieces of a triangle mesh (joined where positions coincide): [{ index, min, max, r: largest distance from the vertical axis }] in asset coordinates */
+export function pieces(geometry, matrix) {
+  const P = geometry.attributes.position, n = P.count, I = geometry.index ? geometry.index.array : Uint32Array.from({ length: n }, (_, i) => i), pos = new Float32Array(n * 3), v = new THREE.Vector3(), ids = new Map(), root = new Int32Array(n); let m = 0;
+  for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i).applyMatrix4(matrix).toArray(pos, i * 3); const k = `${Math.round(v.x * 5e3)},${Math.round(v.y * 5e3)},${Math.round(v.z * 5e3)}`; let q = ids.get(k); if (q === undefined) ids.set(k, q = m++); root[i] = q; }
+  const up = Int32Array.from({ length: m }, (_, i) => i), find = a => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; }; for (let i = 0; i < I.length; i += 3) { const a = find(root[I[i]]), b = find(root[I[i + 1]]); up[b] = a; up[find(root[I[i + 2]])] = find(a); }
+  const out = new Map(); for (let i = 0; i < I.length; i += 3) { const r = find(root[I[i]]); let g = out.get(r); if (!g) out.set(r, g = { index: [], min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9], r: 0 }); for (let k = 0; k < 3; k++) { const q = I[i + k]; g.index.push(q); g.r = Math.max(g.r, Math.hypot(pos[q * 3], pos[q * 3 + 2])); for (let c = 0; c < 3; c++) { const x = pos[q * 3 + c]; if (x < g.min[c]) g.min[c] = x; if (x > g.max[c]) g.max[c] = x; } } }
+  return [...out.values()];
+}
+/** which piece moves: 'frame' stays, 'a' / 'b' = leaf at -x / +x, 'drop' = blind behind lift doors. door = { w, t, lift, double } */
+export function roleOf(q, material, { w, t, lift, double, spin }) {
+  const [x0, z0, d0] = q.min, [x1, z1, d1] = q.max, y0 = -d1, y1 = -d0, mid = (x0 + x1) / 2, spans = x0 < -w / 2 + .04 && x1 > w / 2 - .04, tall = z1 - z0 > 1.5; // asset space: up = y, plan y = -z
+  if (spin) return q.r < (tall ? 1.348 : 1.33) && z1 > .012 && z0 < 2.22 && x1 - x0 < 2 && y1 - y0 < 2 ? 'a' : 'frame'; // revolving door: whatever fits inside the drum and does not fill it
+  if (lift) return material === 'elevator_steel' && tall ? (mid < 0 ? 'a' : 'b') : material === 'metal_black' && tall && spans ? 'drop' : 'frame';
+  if (x0 > w / 2 || x1 < -w / 2 || (spans && y0 < -t / 2 + .03 && y1 > t / 2 - .03) || (spans && z1 < .03)) return 'frame'; return double ? (mid < 0 ? 'a' : 'b') : 'a';
+}
+
+export function createDoors(ctx, { parentOf, work }) {
+  const { assets, materials, instancer, pipeline } = ctx, sources = new Map(), kits = new Map(), list = new Map(), live = new Set(); let catalogue = null; assets.jsonOpt('data/furniture.json', {}).then(c => { catalogue = c || {}; });
+  const pathOf = id => (/[/.]/.test(id) ? id : catalogue?.[id]?.glb || `assets/furniture/${id}.glb`);
+  function note(id) {
+    const path = pathOf(id); if (sources.has(path)) return; const s = { path, prims: null, cat: catalogue?.[id] || Object.values(catalogue || {}).find(c => c.glb === path) || null }; sources.set(path, s);
+    s.ready = assets.glb(path).then(g => { g.scene.updateMatrixWorld(true); const prims = []; g.scene.traverse(o => { let q = o, lod = ''; while (q && !lod) { lod = /^LOD(\d)/.exec(q.userData?.name || q.name || '')?.[1] || ''; q = q.parent; } if (o.isMesh && (lod === '0' || !lod)) { const c = new THREE.BufferGeometry(); Object.assign(c.attributes, o.geometry.attributes); c.index = o.geometry.index; prims.push({ geometry: c, material: o.material?.name || 'default', matrix: o.matrixWorld.clone() }); } }); s.prims = prims; }).catch(() => {});
+  }
+  /** frame and leaves of one door size: { frame: [{ kind, geometry }], leaves: [{ parts, pivot, sign, slide }] } */
+  function kit(s, wd, office) {
+    const cat = s.cat || {}, box = cat.bbox, hx = box ? Math.max(Math.abs(box[0][0]), Math.abs(box[1][0])) : .52, border = cat.border ?? .14, dx = cat.stretch && wd ? (wd[0] - hx * 2) / 2 : 0, key = `${s.path}|${dx.toFixed(3)}|${office ? 1 : 0}`; if (kits.has(key)) return kits.get(key);
+    const name = s.path.split('/').pop(), size = /_w(\d+)_h(\d+)_t(\d+)/.exec(name), w = cat.opening?.[0] || (size ? size[1] / 1000 : cat.size?.[0] || .95), t = cat.wall || (size ? size[3] / 1000 : .12), lift = /elevator/.test(name), spin = /revolv/.test(name), double = !lift && !spin && (/double/.test(name) || cat.hinge === null), right = cat.hinge === '+x' || (!cat.hinge && /_r\.glb$/.test(name)), D = { w, t, lift, double, spin };
+    const G = { frame: [], a: [], b: [] }, ext = { a: [1e9, -1e9, -1e9], b: [1e9, -1e9, -1e9] }; // x0, x1, front (plan y)
+    for (const p of s.prims) { const by = { frame: [], a: [], b: [], drop: [] }; for (const q of pieces(p.geometry, p.matrix)) { const r = roleOf(q, p.material, D); by[r].push(...q.index); if (ext[r] && q.max[1] - q.min[1] > 1.2) { ext[r][0] = Math.min(ext[r][0], q.min[0]); ext[r][1] = Math.max(ext[r][1], q.max[0]); ext[r][2] = Math.max(ext[r][2], -q.min[2]); } }
+      for (const r of ['frame', 'a', 'b']) if (by[r].length) { const g = new THREE.BufferGeometry(); Object.assign(g.attributes, p.geometry.attributes); g.setIndex(by[r]); G[r].push({ geometry: g, matrix: p.matrix, name: p.material }); } }
+    const lim = Math.max(.01, hx - border), stretch = x => (dx ? (Math.abs(x) >= lim ? x + Math.sign(x) * dx : x * (lim + dx) / lim) : x);
+    const make = prims => { const kinds = new Map(); for (const p of prims) { const k = materials.isGlass(p.name) ? 'glass' : 'solid'; (kinds.get(k) || kinds.set(k, []).get(k)).push({ geometry: p.geometry, matrix: p.matrix, material: materials.matIndex(p.name), office: (office ? 1 : 0) | INSIDE }); materials.useMaterial(materials.matIndex(p.name), true); }
+      return [...kinds].map(([kind, parts]) => { const geometry = compact(mergeParts(parts, { color: true })); const P = geometry.attributes.position.array; for (let i = 0; i < P.length; i += 3) P[i] = stretch(P[i]); geometry.computeBoundingBox(); geometry.computeBoundingSphere(); return { kind, geometry }; }); };
+    const leaf = r => { const [x0, x1, y] = ext[r], at = r === 'b' || right ? stretch(x1) : stretch(x0); return { parts: make(G[r]), pivot: lift || spin ? [0, 0] : [at, y + .004], sign: r === 'b' || right ? -1 : 1, slide: lift ? (r === 'b' ? 1 : -1) * (w / 2 + dx - .02) : 0 }; };
+    const k = { frame: make(G.frame), leaves: ['a', 'b'].filter(r => G[r].length && ext[r][1] > -1e8).map(leaf), lift, spin }; kits.set(key, k); return k;
+  }
+  function meshes(parts, level, office, into) {
+    for (const p of parts) { const glass = p.kind === 'glass', v = { level, office: office ? office - 1 : 0, interior: true }, m = new THREE.Mesh(p.geometry, glass ? materials.glassMaterial({ level, office: v.office, pane: false }) : materials.uber(v)); m.name = 'door'; m.layers.set(glass ? LAYER.GLASS : LAYER.OPAQUE); if (glass) m.renderOrder = 10; m.userData = { dynamic: true, depthMaterial: glass ? null : materials.uber({ level, office: v.office, pass: 'depth' }), shadowMaterial: null, level, office }; into.add(m); }
+  }
+  function build(d) {
+    const s = sources.get(pathOf(d.item.id)); if (!s?.prims) return null; const k = kit(s, d.item.wd, d.office); if (!k.leaves.length) return null; const it = d.item, level = materials.levelIndex(d.level), g = new THREE.Group(); g.name = `door ${it.ref || it.id}`; g.position.set(it.p[0], it.z || 0, -it.p[1]); g.rotation.y = (it.rot || 0) * Math.PI / 180; if (it.s) g.scale.setScalar(it.s);
+    meshes(k.frame, level, d.office, g); d.leaves = k.leaves.map(l => { const q = new THREE.Group(); q.position.set(l.pivot[0], 0, -l.pivot[1]); const inner = new THREE.Group(); inner.position.set(-l.pivot[0], 0, l.pivot[1]); q.add(inner); meshes(l.parts, level, d.office, inner); g.add(q); return { q, l }; }); d.dur = k.lift ? 1.5 : .95; d.spin = k.spin; return g;
+  }
+  function pose(d) { const e = d.t * d.t * (3 - 2 * d.t); for (const { q, l } of d.leaves) { if (d.spin) q.rotation.y = d.angle || 0; else if (l.slide) q.position.x = l.pivot[0] + l.slide * e; else q.rotation.y = l.sign * SWING * e; } }
+  /** 4 turns a minute; stops where the wings stand as in the model (every 120 degrees), then the instance takes over again */
+  function turn(d, dt) { const third = 2 * Math.PI / 3; d.speed = (d.speed || 0) + ((d.goal ? .42 : .22) - (d.speed || 0)) * (1 - Math.exp(-dt * 1.4)); const a = (d.angle || 0) + d.speed * dt; if (!d.goal && Math.floor(a / third) > Math.floor((d.angle || 0) / third)) { d.angle = d.speed = 0; pose(d); show(d, false); return; } d.angle = a % (2 * Math.PI); pose(d); }
+  function show(d, on) { if (on === !!d.shown) return; if (on) { d.group ??= build(d); if (!d.group) return; parentOf(d.level)?.add(d.group); d.handle.setVisible(false); live.add(d); } else { d.group.removeFromParent(); if (d.alive) d.handle.setVisible(true); live.delete(d); } d.shown = on; pipeline?.collect?.(); }
+  const near = (d, c) => Math.hypot(d.item.p[0] - c[0], d.item.p[1] - c[1]);
+  function find({ level, id, c }) { const L = [...(list.get(level) || [])], same = id ? L.filter(d => d.item.ref === id) : []; if (same.length === 1 || !c) return same[0] || null; const q = same.length ? same : L.filter(d => near(d, c) < .45); return q.sort((a, b) => near(a, c) - near(b, c))[0] || null; } // the plan id decides, the position only where it is missing or not unique
+  return {
+    note, live, get count() { let n = 0; for (const l of list.values()) n += l.size; return n; }, find,
+    register(level, item, handle, office = 0) { const d = { level, item, handle, office, t: 0, goal: 0, alive: true, shown: false, rest: 0 }; if (!list.has(level)) list.set(level, new Set()); list.get(level).add(d); return d; },
+    forget(d) { d.alive = false; list.get(d.level)?.delete(d); if (d.shown) show(d, false); },
+    /** build the moving parts of the doors around a point before they are needed */
+    warm(level, x, y, r = 9) { for (const d of list.get(level) || []) if (!d.warm && Math.hypot(d.item.p[0] - x, d.item.p[1] - y) < r && sources.get(pathOf(d.item.id))?.prims) { d.warm = true; work(`door ${d.item.id}`, 1, () => { d.group ??= build(d); }); } },
+    set(e) { const d = find(e); if (!d) return false; d.goal = e.open ? 1 : 0; if (e.open || d.shown) { d.rest = 0; show(d, true); if (ctx.deterministic && d.shown) { d.t = d.goal; pose(d); } } return !!d.shown; },
+    /** revolving doors turn while somebody is close (camera at x, y, z above the floor of `level`) */
+    around(level, x, y, z) { for (const d of list.get(level) || []) if (/revolv/.test(d.item.id)) { const on = z > -2 && z < 9 && near(d, [x, y]) < (d.goal ? 22 : 17); if (on !== !!d.goal) { d.goal = +on; if (on) show(d, true); } } },
+    update(dt) { for (const d of [...live]) { if (d.spin) { turn(d, dt); continue; } if (d.t !== d.goal) { d.t = d.goal > d.t ? Math.min(1, d.t + dt / d.dur) : Math.max(0, d.t - dt / d.dur); pose(d); d.rest = 0; } else if (!d.goal && (d.rest += dt) > 2.5) show(d, false); } },
+  };
+}
+/** drops the vertices that the index does not use */
+function compact(g) {
+  const I = g.index.array, n = g.attributes.position.count, map = new Int32Array(n).fill(-1); let m = 0; for (const i of I) if (map[i] < 0) map[i] = m++; if (m === n) return g; const J = m > 65535 ? new Uint32Array(I.length) : new Uint16Array(I.length); for (let i = 0; i < I.length; i++) J[i] = map[I[i]];
+  const pick = (A, s) => { const B = new A.constructor(m * s); for (let i = 0; i < n; i++) if (map[i] >= 0) for (let c = 0; c < s; c++) B[map[i] * s + c] = A[i * s + c]; return B; }, q = new THREE.BufferGeometry(); let ib = null;
+  for (const [k, a] of Object.entries(g.attributes)) { if (a.isInterleavedBufferAttribute) { ib ??= new THREE.InterleavedBuffer(pick(a.data.array, a.data.stride), a.data.stride); q.setAttribute(k, new THREE.InterleavedBufferAttribute(ib, a.itemSize, a.offset, a.normalized)); } else q.setAttribute(k, new THREE.BufferAttribute(pick(a.array, a.itemSize), a.itemSize, a.normalized)); } q.setIndex(new THREE.BufferAttribute(J, 1)); return q;
+}

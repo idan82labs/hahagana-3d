@@ -376,10 +376,11 @@ impl Scene {
         let mut c: Vec<Facade> = vec![]; // `normal` = area-weighted sum
         for i in &self.insts {
             let m = &self.meshes[i.mesh as usize];
+            let side = if i.xf.matrix3.determinant() < 0.0 { -0.5 } else { 0.5 }; // mirroring turns the winding around
             for (k, &mat) in m.mat.iter().enumerate() {
-                let Some(glass) = self.materials.list[(mat & !CLOSED) as usize].glass.filter(|g| g.bow > 0.0) else { continue };
+                let Some(glass) = self.materials.list[(mat & !CLOSED) as usize].glass.filter(|g| g.bow != 0.0) else { continue };
                 let t = m.tri(k as u32).map(|p| i.xf.transform_point3(p));
-                let n = (t[1] - t[0]).cross(t[2] - t[0]) * 0.5;
+                let n = (t[1] - t[0]).cross(t[2] - t[0]) * side;
                 let a = n.length();
                 if a < 0.05 {
                     continue;
@@ -399,14 +400,16 @@ impl Scene {
         c.iter_mut().for_each(|q| q.normal = q.normal.normalize());
         self.mirrors = c;
     }
-    /// Is the first thing on the ray a pane of this façade? Returns the pane's tint, the point on it, its normal and the position error.
+    /// Is the first thing on the ray a pane of this façade? Returns the pane's reflectance relative to the average pane, the point on it, its normal and the
+    /// position error.
     pub fn find_mirror(&self, r: &Ray, f: &Facade) -> Option<(Vec3, Vec3, Vec3, f32)> {
         let h = self.closest(r);
         if !h.is_hit() || self.material(h.inst, h.prim).glass.as_ref()?.r_front != f.glass.r_front {
             return None;
         }
         let s = self.surface(&h);
-        (s.ng.dot(f.normal) > 0.99996).then(|| (s.pane.map_or(Vec3::ONE, |p| p.tint()), s.p, s.ng, s.err))
+        let c = -r.dir.dot(f.normal);
+        (s.ng.dot(f.normal) > 0.99996).then(|| (s.pane.map_or(Vec3::ONE, |p| f.glass.of(&p).rt(c, true).0 / f.glass.rt(c, true).0), s.p, s.ng, s.err))
     }
     /// (unique triangles, triangles including instances, TLAS entries, BVH bytes)
     pub fn stats(&self) -> (usize, usize, usize, usize) {

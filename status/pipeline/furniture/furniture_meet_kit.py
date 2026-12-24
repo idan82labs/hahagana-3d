@@ -696,7 +696,7 @@ def record(id_, rec):
     DATA.parent.mkdir(parents=True, exist_ok=True)
     with open(str(DATA) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX); d = json.loads(DATA.read_text()) if DATA.exists() else {}; seed = json.loads((ROOT / "data/furniture_catalog.json").read_text()).get(id_, {})
-        e = {"glb": f"assets/furniture/{id_}.glb", "group": seed.get("group", "meet"), "stretch": seed.get("stretch"), **rec}; d[id_] = e
+        e = {"glb": f"assets/furniture/{id_}.glb", "group": seed.get("group", "meet"), "stretch": seed.get("stretch"), "mount": "floor", **rec}; d[id_] = e      # wall pieces: mount "wall", wall_y = y of the wall face
         DATA.write_text("{\n" + ",\n".join(f'{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}' for k, v in sorted(d.items())) + "\n}\n")
     os.path.exists(str(DATA) + ".lock") and os.remove(str(DATA) + ".lock")
 

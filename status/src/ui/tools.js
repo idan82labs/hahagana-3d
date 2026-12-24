@@ -2,7 +2,7 @@
 import { h, framed } from './dom.js';
 import { icon } from './icons.js';
 import { heading, range, segmented } from './controls.js';
-import { t, num, nameOf, clock, ltr, dirName } from './i18n.js';
+import { t, num, nameOf, officeName, clock, ltr, dirName } from './i18n.js';
 import { buildCode, buildLink, read, show } from './share.js';
 
 export function sectionPanel(app, S) {
@@ -62,7 +62,7 @@ export function photoPanel(app, S) {
 /** a link, or a short code where the page has no address of its own; and a field for a code (or a link) that somebody sent */
 export function sharePanel(app, S) {
   const { store, act } = app, kind = framed ? 'code' : 'link', box = h('input.link', { type: 'text', readonly: true, dir: 'ltr', 'aria-label': t(`share.${kind}`), 'data-k': 'link', onfocus: e => e.target.select() }), inc = h('ul.inc.col'), parcel = () => ({ title: 'STATUS Business House', [framed ? 'text' : 'url']: box.value });
-  const paint = () => { box.value = (framed ? buildCode : buildLink)(app); const s = store.get(), o = app.data.byId.get(s.office), fits = act.counts(); inc.replaceChildren(...[t('share.view', { dir: dirName(app.cam.bearing()) }), clock(s.time), o ? `${t('office', { no: o.no })}, ${nameOf(app.data.level(o.level))}` : s.level && nameOf(app.data.level(s.level)), fits && fits, s.weather !== 'clear' && t(`weather.${s.weather}`), s.lights !== 'auto' && `${t('lights')}: ${t(`lights.${s.lights}`)}`].filter(Boolean).map(x => h('li', null, x))); };
+  const paint = () => { box.value = (framed ? buildCode : buildLink)(app); const s = store.get(), o = app.data.byId.get(s.office), fits = act.counts(); inc.replaceChildren(...[t('share.view', { dir: dirName(app.cam.bearing()) }), clock(s.time), o ? `${officeName(o)}, ${nameOf(app.data.level(o.level))}` : s.level && nameOf(app.data.level(s.level)), fits, s.weather !== 'clear' && t(`weather.${s.weather}`), s.lights !== 'auto' && `${t('lights')}: ${t(`lights.${s.lights}`)}`].filter(Boolean).map(x => h('li', null, x))); };
   let raf = 0; S.on(store, '*', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); }); S.add(() => cancelAnimationFrame(raf)); paint();
   const copy = async () => { paint(); const ok = t(`share.copied.${kind}`); try { await navigator.clipboard.writeText(box.value); app.toast(ok); } catch { box.focus(); box.select(); app.toast(document.execCommand?.('copy') ? ok : t('share.manual')); } };
   const bad = h('p.bad', { id: 'badcode', role: 'alert' }), field = h('input.link.in', { type: 'text', dir: 'ltr', placeholder: 'STATUS-…', 'aria-label': t('share.paste'), 'aria-describedby': 'badcode', 'data-k': 'paste', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });

@@ -2,7 +2,7 @@
 use crate::build::{build, Mesh, Part, Settings};
 use crate::cells::*;
 use crate::scene::{Ground, Scene};
-use crate::trace::{Stats, NONE};
+use crate::trace::{Stats, World, NONE};
 use rt_core::math::*;
 use wasm_bindgen::prelude::*;
 
@@ -183,9 +183,17 @@ impl RtScene {
         }
         vec![t, n.x, n.y, n.z]
     }
+    /// Number of the source triangle of a hit (pair cell * 2 + triangle) within its hierarchy
+    pub fn source(&self, prim: u32) -> u32 {
+        self.s.src[(prim >> 1) as usize][(prim & 1) as usize]
+    }
+    /// Item that an instance cell of the current top level belongs to
+    pub fn item_of(&self, cell: u32) -> u32 {
+        self.s.cells[cell as usize][7]
+    }
     /// For checks: rays as origin, direction, tmax; per ray t, pair cell * 2 + triangle, instance cell (both -1 = none), nodes, pairs, instances, stack
     pub fn trace_many(&self, rays: &[f32], any: bool) -> Vec<f32> {
-        let w = self.s.world();
+        let w = World { holes: true, ..self.s.world() };
         let n = |v: u32| if v == NONE { -1.0 } else { v as f32 };
         rays.chunks_exact(7).flat_map(|r| {
             let mut s = Stats::default();

@@ -3,6 +3,8 @@
 pub mod bind;
 pub mod build;
 pub mod cells;
+#[cfg(feature = "check")]
+pub mod check;
 pub mod optimize;
 #[cfg(feature = "photo")]
 pub mod photo;

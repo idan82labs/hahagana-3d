@@ -32,7 +32,7 @@ def paver_brick():
     dust = smooth(-.2, 1.8, k.fbm(2, 60, 1.3)); c = mix(c, np.array([.30, .25, .205], f32), .14 * dust); c *= (1 - .45 * pit)[..., None]; rim = np.exp(-np.maximum(d, 0) / .005); c *= (1 - .22 * rim)[..., None]
     sand = np.array([.235, .19, .145], f32) * np.exp(.3 * k.band(.0022))[..., None] * (.75 + .3 * smooth(-1, 1, k.fbm(4, 40, 1.3)))[..., None]; c = mix(sand, c, top)
     h = he + top * (k.per(i, -.0007, .0007) + u * k.per(i, -.006, .006) + v * k.per(i, -.008, .008) + (.00013 * g + .0001 * fine) * (1.15 - .5 * wear) - .0011 * pit) + (1 - top) * (.0008 * k.band(.0025) + .0012 * k.band(.04))
-    r = mix(.95, .80 + .03 * fine + .03 * cloud - .07 * wear + .05 * dust, top); finish("paver_brick", c, r, h, normal=k.normal(h), ao=k.ao(h, .012), rdo=5)
+    r = mix(.95, .80 + .03 * fine + .03 * cloud - .07 * wear + .05 * dust, top); finish("paver_brick", c, r, h, normal=k.normal(h), ao=k.ao(h, .012), rdo=8)
 
 
 def paver_grey():
@@ -44,7 +44,7 @@ def paver_grey():
     dust = smooth(-.3, 1.8, k.fbm(2, 60, 1.3)); c = mix(c, np.array([.34, .295, .235], f32), .13 * dust); c *= (1 - .22 * np.exp(-np.maximum(d, 0) / .005))[..., None]; stain = smooth(1.0, 2.2, k.fbm(3, 60, 1.5)); c *= (1 - .16 * stain)[..., None]
     sand = np.array([.215, .185, .145], f32) * np.exp(.3 * k.band(.0022))[..., None]; c = mix(sand, c, top)
     h = he + top * (k.per(i, -.0007, .0007) + u * k.per(i, -.006, .006) + v * k.per(i, -.008, .008) + (.00013 * g + .0001 * fine) * (1.15 - .5 * wear) - .0011 * pit) + (1 - top) * (.0008 * k.band(.0025) + .0012 * k.band(.04))
-    r = mix(.95, .79 + .03 * fine + .03 * cloud - .07 * wear + .04 * dust, top); finish("paver_grey", c, r, h, normal=k.normal(h), ao=k.ao(h, .012), rdo=5)
+    r = mix(.95, .79 + .03 * fine + .03 * cloud - .07 * wear + .04 * dust, top); finish("paver_grey", c, r, h, normal=k.normal(h), ao=k.ao(h, .012), rdo=8)
 
 
 def _granite(k, sizes=(.0036, .0021, .0012)):

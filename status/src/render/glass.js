@@ -16,7 +16,8 @@ const TEXELS = 6, ROWS = 512, OFFICES = 256, MARK = { none: 0, dots: 1, lines: 2
 const _c = new THREE.Color();
 
 export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
-  const { renderer, params } = ctx; let rt = null; try { rt = await import('../rt/trace.glsl.js'); } catch (e) { ctx.report?.('glass: no ray tracing', e); }
+  const { renderer, params } = ctx; let rt = null, far = null; try { rt = await import('../rt/trace.glsl.js'); } catch (e) { ctx.report?.('glass: no ray tracing', e); }
+  try { far = (await import('../world/far_pano.glsl.js')).FAR_PANO; } catch { /* the far view brings its sharp panorama later */ }
 
   // ---------------------------------------------------------------- table: one line per material row
   const tab = new Float32Array(TEXELS * ROWS * 4), tabTex = new THREE.DataTexture(tab, TEXELS, ROWS, THREE.RGBAFormat, THREE.FloatType), types = {};
@@ -35,16 +36,20 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
 
   // ---------------------------------------------------------------- blinds and curtains per office: r closed share, g mean drop, b kind, a tone. Office 0 = everything without a number
   const bl = new Uint8Array(OFFICES * 4), blTex = new THREE.DataTexture(bl, OFFICES, 1, THREE.RGBAFormat), byte = x => Math.round(255 * Math.min(1, Math.max(0, x)));
-  /** office: index or 'all'. closed 0..1 = share of the windows with something in front, drop 0..1 = how far down (curtain: how far across), kind 'roller' | 'curtain', tone 0..1 dark to white */
+  /** office: index or 'all'. closed 0..1 = share of the windows with something in front (one in eight of them shut), drop 0..1 = how far down the others are on average (curtain: how far across), kind 'roller' | 'curtain', tone 0..1 dark to white */
   function setBlinds(office, { closed, drop, kind, tone } = {}) {
     for (let i = office === 'all' ? 0 : office, e = office === 'all' ? OFFICES : office + 1; i < e; i++) { if (closed !== undefined) bl[i * 4] = byte(closed); if (drop !== undefined) bl[i * 4 + 1] = byte(drop); if (kind !== undefined) bl[i * 4 + 2] = BLIND[kind] ?? 0; if (tone !== undefined) bl[i * 4 + 3] = byte(tone); }
     blTex.needsUpdate = true; ctx.pipeline?.history?.soften?.();
   }
-  for (let i = 0; i < OFFICES; i++) { const h = k => (Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1 * .5 + .5; bl.set([byte(i ? .5 * h(1) ** 2 : .22), byte(.25 + .35 * h(2)), i && h(3) > .78 ? 1 : 0, byte(.35 + .6 * h(4))], i * 4); }
-  for (const t of [tabTex, blTex]) { t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; }
+  for (let i = 0; i < OFFICES; i++) { const h = k => (Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1 * .5 + .5; bl.set([byte(.23 * (i ? .4 + 1.2 * h(1) : 1)), byte(.2), i && h(3) > .78 ? 1 : 0, byte(.35 + .6 * h(4))], i * 4); } // 3 % of the panes closed, 20 % between 5 and 35 % down
+  const plan = new Uint8Array(160 * 88 * 12), planTex = new THREE.DataTexture(plan, 160, 88 * 12, THREE.RedFormat); // office behind every half metre of the plan, for panes without a number of their own
+  for (const o of ctx.offices || []) { const l = ctx.levels?.levels.findIndex(v => v.id === o.level) ?? -1, P = o.poly; if (l < 0 || !(P?.length > 2)) continue; const X = P.map(p => p[0]), Y = P.map(p => p[1]);
+    for (let j = Math.max(0, Math.floor(Math.min(...Y) * 2) + 4), je = Math.min(87, Math.ceil(Math.max(...Y) * 2) + 4); j <= je; j++) for (let i = Math.max(0, Math.floor(Math.min(...X) * 2) + 4), ie = Math.min(159, Math.ceil(Math.max(...X) * 2) + 4); i <= ie; i++) {
+      const x = (i - 3.5) / 2, y = (j - 3.5) / 2; let a = false; for (let k = 0, m = P.length - 1; k < P.length; m = k++) if (P[k][1] > y !== P[m][1] > y && x < (P[m][0] - P[k][0]) * (y - P[k][1]) / (P[m][1] - P[k][1]) + P[k][0]) a = !a; if (a) plan[(l * 88 + j) * 160 + i] = o.index; } }
+  for (const t of [tabTex, blTex, planTex]) { t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; }
 
   // ---------------------------------------------------------------- materials
-  const own = { uGlassTab: { value: tabTex }, uBlindTex: { value: blTex }, uGlassPar: { value: new THREE.Vector4(0, 1, -1, Math.max(0, VIEWS.indexOf(params?.get('glass') || ''))) }, uGlassG: { value: null }, uGlassL: { value: null } }, P = own.uGlassPar.value;
+  const own = { uGlassTab: { value: tabTex }, uBlindTex: { value: blTex }, uPlanTex: { value: planTex }, uGlassPar: { value: new THREE.Vector4(0, 1, -1, Math.max(0, VIEWS.indexOf(params?.get('glass') || ''))) }, uGlassG: { value: null }, uGlassL: { value: null } }, P = own.uGlassPar.value;
   const vertex = glassVertex(uberVertex), text = { main: glassMain(chunks), layer: glassLayer(chunks) }, cache = new Map(), quality = () => QN[ctx.quality.name] ?? 2;
   function material(v = {}) {
     const key = [v.instanced ? 1 : 0, v.multiDraw ? 1 : 0, v.level ?? -1, v.office || 0, v.key || ''].join('|'); if (cache.has(key)) return cache.get(key); attach();
@@ -66,7 +71,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
     const w = T.hdr.width, h = T.hdr.height; if (!gbuffer || gbuffer.width !== w || gbuffer.height !== h) allocate(gfx, w, h);
     const forced = params?.get('rt'), want = +(forced ?? ctx.quality.rtGlass ?? 1), tex = ctx.materials?.textures; P.x = rt ? want : 0; P.z = tex?.isReady?.('smudge') ? tex.layer.get('smudge') : -1; if (tex && P.z < 0) tex.request('smudge');
     renderer.setRenderTarget(gbuffer); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); seen = 0; drawGlass(m => { const g = m.material.userData.glass; if (g) seen++; return g?.gbuffer || null; }); stats.meshes = seen; stats.rate = P.x;
-    if (seen && P.x > 0) { trace ??= gfx.material('glass:trace', (swapTrace || glassTrace)(rt.RT), { ...rt.rtUniforms, ...own }); trace.uniformsNeedUpdate = true; gfx.draw(trace, image); }
+    if (seen && P.x > 0) { trace ??= gfx.material('glass:trace', (swapTrace || glassTrace)(rt.RT, far || undefined), { ...rt.rtUniforms, ...own }); trace.uniformsNeedUpdate = true; gfx.draw(trace, image); }
     if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('behind')); }
   }
   function after({ targets: T, drawGlass }) { if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('front')); } }

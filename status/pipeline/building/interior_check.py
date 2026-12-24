@@ -2,6 +2,7 @@
 
  slice   cuts bld_Lxx.glb at z = 1.2 m and measures the section against the walls of data/plan (limit 1 cm, both directions) and against the ink of the brochure page (limit 3 cm)
  mesh    winding against normals, degenerate triangles and texture coordinates, triangle budget, unknown materials
+ fit     lamps and ceiling fittings: none through a wall, a drawn partition or each other, floor area per lamp, office index against the position
  leaks   looks out of every room in all directions through the shell, the storey above and the facade: nothing may be missing or seen from behind
  --pic   section drawn over the plan page, one picture per level
 """
@@ -47,7 +48,7 @@ def dots(S, step=.05):
 
 
 def section(level, geo, z=1.2):
-    G = load(geo / f"assets/geo/bld_{level}.glb"); W = [cut(g[2], g[6], z) for g in G if g[0].endswith("/walls") and g[1] not in CLAD]; C = [cut(g[2], g[6], z) for g in G if g[0].endswith("/walls") and g[1] in CLAD]
+    G = [g for g in load(geo / f"assets/geo/bld_{level}.glb") if not g[0].endswith("/proxy")]; W = [cut(g[2], g[6], z) for g in G if g[0].endswith("/walls") and g[1] not in CLAD]; C = [cut(g[2], g[6], z) for g in G if g[0].endswith("/walls") and g[1] in CLAD]
     return G, np.concatenate(W), np.concatenate(C) if C else np.zeros((0, 2, 2))
 
 
@@ -55,6 +56,7 @@ def slice_check(level, geo, pic=None):
     """section against the plan data (read without interior_plan) and the page"""
     G, W, C = section(level, geo); src = LV[level]["plan"]; P = pt.load_level(src); inner = Polygon(P["inner"])
     skip = ("ext_solid", "parapet", "partition_glass"); m = unary_union([pt.wall_poly(w) for w in P["walls"] if w["kind"] not in skip and pt.full_height(w)] + [pt.solid_poly(q) for q in P["solids"] if q["kind"] != "pier" and not q.get("clad")])
+    m = m.union(MultiPolygon([p for p in polys(m.buffer(.0249, join_style=2, mitre_limit=4).buffer(-.0249, join_style=2, mitre_limit=4).difference(m)) if p.area > 5e-4]))      # slits below 5 cm are closed on purpose
     doors = []
     for d in P["doors"]:
         w = next((w for w in P["walls"] if w["id"] == d.get("wall")), None)
@@ -69,11 +71,18 @@ def slice_check(level, geo, pic=None):
         c = np.array(g.coords)[:, :2]; Y.append(dots(np.stack([c[:-1], c[1:]], 1)[np.hypot(*(c[1:] - c[:-1]).T) > 1e-6])[0])
     Y = np.concatenate(Y); Y = Y[[inner.exterior.distance(Point(p)) > .02 and piers.distance(Point(p)) > .01 and not jambs.covers(Point(p)) for p in Y]]; back = np.array([lines[tree.nearest(Point(p))].distance(Point(p)) for p in Y]); r.update(missing_over_1cm=int((back > .010).sum()), clad_max_mm=round(float(max([B.distance(Point(p)) for p in dots(C)[0]] or [0]) * 1000), 1))
     worst = [np.round(p, 2).tolist() for p in X[bad][:4]] + [np.round(p, 2).tolist() for p in Y[back > .010][:4]]
-    # ink of the page: distance of the section to the nearest edge between ink and paper
+    # line work of the page: signed distance along the wall normal from the section to the centre of the nearest drawn line
     page = pt.page_of(level) if level != "L01" else 17
     try:
-        x0, y0, x1, y1 = inner.bounds; x0 -= 1; y0 -= 1; x1 += 1; y1 += 1; ppm = 100; I = pt.crop(page, x0, y0, x1, y1, ppm); g = cv2.cvtColor(I, cv2.COLOR_BGR2GRAY) if I.ndim == 3 else I; g = cv2.GaussianBlur(g, (0, 0), 1.0); E = cv2.Canny(g, 40, 110); dt = cv2.distanceTransform(255 - E, cv2.DIST_L2, 5) / ppm
-        q = np.round(np.c_[(X[:, 0] - x0) * ppm, (y1 - X[:, 1]) * ppm]).astype(int); q = np.clip(q, 0, [g.shape[1] - 1, g.shape[0] - 1]); a = dt[q[:, 1], q[:, 0]]; a = a[~near]; r.update(page=page, page_p50_mm=round(float(np.median(a) * 1000), 1), page_p95_mm=round(float(np.percentile(a, 95) * 1000), 1), page_over_3cm=round(float((a > .03).mean()), 4)); far = X[~near][a > .03]
+        x0, y0, x1, y1 = inner.bounds; x0 -= 1; y0 -= 1; x1 += 1; y1 += 1; ppm = 100; I = pt.crop(page, x0, y0, x1, y1, ppm); g = cv2.cvtColor(I, cv2.COLOR_BGR2GRAY) if I.ndim == 3 else I; pen = pt.PEN[page]
+        ink = 255 - cv2.GaussianBlur(g, (0, 0), max(.8, pen * ppm * .3)).astype(np.float32); o = np.arange(-.080, .0801, .005); N = np.c_[-D[:, 1], D[:, 0]]; q = X[:, None] + N[:, None] * o[None, :, None]; m = ((q[..., 0] - x0) * ppm - .5).astype(np.float32), ((y1 - q[..., 1]) * ppm - .5).astype(np.float32)
+        F = cv2.remap(ink, *m, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        def peak(F, low):                                                        # strongest feature close to the section -> signed offset, clear enough?
+            k = np.argmax(F - 250 * np.abs(o), 1); top = F[np.arange(len(F)), k]; side = np.minimum(F[np.arange(len(F)), np.maximum(k - 5, 0)], F[np.arange(len(F)), np.minimum(k + 5, len(o) - 1)])
+            w = np.clip(F - .6 * top[:, None], 0, None) * (np.abs(o - o[k][:, None]) < .021); return (w * o).sum(1) / np.maximum(w.sum(1), 1e-6), (top - side > 25) & (top > low)
+        (d1, l1), (d2, l2) = peak(F, 60), peak(np.abs(np.gradient(F, axis=1)) * 3, 40); l1 &= page != 17      # outline pens; edges of filled areas (all of page 17, some walls of page 20)
+        dev = np.where(l1 & (~l2 | (np.abs(d1) < np.abs(d2))), d1, d2); line = (l1 | l2) & ~near; a = np.abs(dev)[line]
+        r.update(page=page, page_p50_mm=round(float(np.median(a) * 1000), 1), page_p95_mm=round(float(np.percentile(a, 95) * 1000), 1), page_mean_mm=round(float(dev[line].mean() * 1000), 1), page_over_3cm=round(float((a > .03).mean()), 4), page_no_line=round(float(1 - line.sum() / (~near).sum()), 3)); far = X[line][a > .03]
         if pic:
             o = cv2.addWeighted(I if I.ndim == 3 else cv2.cvtColor(I, cv2.COLOR_GRAY2BGR), .55, np.full((*g.shape, 3), 255, np.uint8), .45, 0); T = lambda s: np.round((s - [x0, y1]) * [ppm, -ppm] * 16).astype(np.int32)
             for s in C: cv2.line(o, *[tuple(map(int, v)) for v in T(s)], (0, 150, 255), 2, cv2.LINE_AA, 4)
@@ -95,6 +104,34 @@ def mesh_check(G):
         if mat not in M and mat != "floor_office": bad.append(f"unknown material {mat}")
         if not np.isfinite(P).all() or not np.isfinite(U).all(): bad.append(f"{node} {mat}: not finite")
     return tris, bad
+
+
+def fit_check(level, geo):
+    """fittings of data/instances against the plan and the drawn layout"""
+    L = Level(level); src = LV[level]["plan"]; f = ROOT / f"data/layouts/{src}.json"; lay = json.loads(f.read_text()) if f.exists() else {}; I = json.loads((Path(geo) / f"data/instances/bld_{level}.json").read_text())["items"]; CAT = json.loads((ROOT / "data/furniture.json").read_text()); bad = []
+    P = [(w["id"], pt.wall_poly(w)) for v in lay.values() if isinstance(v, dict) for w in (v.get("plan") or {}).get("walls", []) if pt.full_height(w)]; walls = unary_union([L.mass] + [p for _, p in P]); lit, C = {}, []
+
+    def foot(i):
+        b = CAT[i["id"]]["bbox"]; a = math.radians(i["rot"]); u, n, p = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]), np.array(i["p"])
+        return Polygon([p + u * x + n * y for x, y in ((b[0][0], b[0][1]), (b[1][0], b[0][1]), (b[1][0], b[1][1]), (b[0][0], b[1][1]))])
+    office = {r.office: r for r in L.rooms if r.kind == "office"}; n = {}
+    for i in I:
+        if i["id"] not in CAT:
+            if not (ROOT / i["id"]).exists() and not (Path(geo) / i["id"]).exists(): bad.append(f"{i['id']}: no such asset")
+            continue
+        n[i["part"]] = n.get(i["part"], 0) + 1
+        if i["part"] in ("lights", "ceiling"): C.append((i, foot(i)))
+        if i["office"] and i["part"] in ("lights", "ceiling") and not (i["office"] in office and office[i["office"]].poly.buffer(.01).covers(Point(i["p"]))): bad.append(f"{i['id']} at {i['p']} carries office {i['office']} but lies elsewhere")
+    own = {d["id"]: L.by_id[d["office"]].office for d in L.P["doors"] if d.get("office") in L.by_id}
+    bad += [f"door {i['ref']} carries office {i['office']}, the plan says {own[i['ref']]}" for i in I if i["part"] == "doors" and own.get(i.get("ref"), i["office"]) != i["office"]]
+    for k, (i, g) in enumerate(C):
+        if g.intersection(walls).area > 1e-4: bad.append(f"{i['id']} at {i['p']} cuts a wall or partition ({[q for q, p in P if p.intersects(g)][:2]})")
+        if i["part"] == "lights" and i["office"]: lit.setdefault(i["office"], []).append(i)
+        for j, h in C[k + 1:]:
+            if math.dist(i["p"], j["p"]) < 2 and g.intersection(h).area > 1e-4: bad.append(f"{i['id']} at {i['p']} meets {j['id']} at {j['p']}")
+    A = {o: r.poly.difference(L.mass).area / max(1, len(lit.get(o, []))) for o, r in office.items()}; near = [g.distance(walls) for i, g in C if i["id"] == "lamp_linear" and i["office"]]
+    a = sorted(A.values())
+    return {"m2_per_lamp": [round(a[0], 1), round(float(np.median(a)), 1), round(a[-1], 1)] if a else None, "lamp_to_wall_min": round(min(near), 2) if near else None, "items": n}, bad
 
 
 RAST = r"""
@@ -156,7 +193,8 @@ def main():
         r, worst, G = slice_check(lv, Path(a.geo), a.pic); tris, bad = mesh_check(G); ok = r["json_over_1cm"] == 0 and r["missing_over_1cm"] == 0 and tris <= BUDGET and not bad; fail += not ok
         print(f"{lv} {'ok ' if ok else 'BAD'} {tris} tris {json.dumps(r)}")
         if worst: print("   section off at", worst)
-        for b in bad: print("   !", b)
+        fit, odd = fit_check(lv, a.geo); fail += bool(odd); print("   fit", json.dumps(fit))
+        for b in bad + odd: print("   !", b)
         if a.leaks:
             for (w, n, m), v in sorted(leaks(lv, G, a.geo, a.facade).items(), key=lambda q: -sum(x[2] for x in q[1])): v.sort(key=lambda x: -x[2]); print(f"   {w} {n} {m}: {sum(x[2] for x in v)} px, {v[:3]}")
     return 1 if fail else 0

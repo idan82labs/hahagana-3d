@@ -331,6 +331,9 @@ impl Bsdf {
             3 => -cosine_hemisphere(u),
             _ => return None,
         };
+        if lobe < 2 && wi.z <= 0.0 {
+            return None; // reflected into the surface: lost, not to be mistaken for light passing through a leaf
+        }
         let w = self.fr.to_world(wi).normalize();
         let (f, pdf) = self.eval(w);
         if pdf > 1e-12 && f != Vec3::ZERO {

@@ -153,7 +153,7 @@ def basin_acc(a):
     a.tube(M, fillet([(0, yt, zt + .092), (0, yt + .070, zt + .106), (0, yt + .195, zt + .112)], .03, 3), [.0062] * 1 + [.0062] * 4 + [.0085], 12, caps="round") if a.L == 0 else a.tube(M, [(0, yt, zt + .092), (0, yt + .070, zt + .106), (0, yt + .195, zt + .112)], .0075, 10)
     for x in (-.10, .10):   # stop valves and braided hoses
         a.cyl(M, (x, y0, .555), .009, .035, 14, axis="y"); a.cyl(M, (x, y0, .555), .021, .004, 20, b=.001, axis="y"); a.cyl(M, (x, y0 + .030, .555), .0125, .022, 12, b=.002, axis="y"); a.cyl(M, (x, y0 + .022, .555), .0065, .026, 12)
-        a.tube("steel_galv", spline([(x, y0 + .022, .578), (x, y0 + .022, .63), (x * .55, y0 + .040, .70), (x * .12, y0 + .056, .765)], 5 if a.L == 0 else 2), .0052, 10)
+        a.tube("chrome", spline([(x, y0 + .022, .578), (x, y0 + .022, .63), (x * .55, y0 + .040, .70), (x * .12, y0 + .056, .765)], 5 if a.L == 0 else 2), .0052, 10)
 
 
 def grab_bars(a, x=.35, reach=.70, sides=(-1, 1)):

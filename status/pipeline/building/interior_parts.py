@@ -27,6 +27,17 @@ FLOOR = {"office": "floor_office", "corridor": "porcelain_corridor", "lobby": "p
          "balcony_shared": "deck_porcelain", "balcony_assigned": "deck_porcelain", "terrace": "deck_porcelain"}
 
 
+def skew(u, v):
+    """angle between two directions modulo 90 degrees"""
+    return abs((math.degrees(math.atan2(u[1], u[0]) - math.atan2(v[1], v[0])) + 45) % 90 - 45)
+
+
+def tile_of(mod):
+    """ceiling tile that divides a facade module evenly"""
+    t = mod / 2 if mod < 1.5 else mod / 4 if mod > 1.9 else .6
+    return t if .45 < t < .75 else .6
+
+
 def style(room):
     if room.role == "lift": return "lift_lobby"
     return "wet" if room.kind in WET else room.kind if room.kind in WALL else "utility"
@@ -34,7 +45,7 @@ def style(room):
 
 class Build:
     def __init__(s, L):
-        s.L, s.k, n = L, Kit(), L.level; s.mats = {}
+        s.L, s.k, n = L, Kit(), L.level; s.mats = {}; f = ROOT / f"data/layouts/{L.src}.json"; s.layout = json.loads(f.read_text()) if f.exists() else {}
         s.floor, s.slab, s.walls, s.ceil, s.lights, s.core = (s.k.part(f"{n}/{q}") for q in ("floor", "slab", "walls", "ceiling", "lights", "core"))
         s.lamps = []                       # emitting surfaces for the lights file
         s.fields = []                      # acoustic fields, 8 mm higher than the gypsum around them
@@ -340,33 +351,77 @@ class Build:
         if holes is not None: g = g.difference(holes)
         s.flat(s.ceil, mat, g, CEIL, up=False); s.edges(s.ceil, mat, g, CEIL, SOFT)
 
-    def grid_of(s, r):
-        """(origin, unit along the facade, module): ceiling tiles and lamps follow the main glazed side of the office"""
-        L = s.L; best = None
+    def drawn(s, r):
+        """full-height partitions that layout `plan` draws in an office"""
+        return [w for w in ((s.layout.get(r.id) or {}).get("plan") or {}).get("walls", []) if pt.full_height(w)]
+
+    def grids_of(s, r):
+        """facade sides of an office, the longest first, one per direction (mod 90 degrees): [(weight, origin on a mullion axis, unit along the facade, module, run)]"""
+        L = s.L; G = []
         for f in L.P["facade"]:
             if f.get("screen"): continue
             a, b = np.array(f["a"], float), np.array(f["b"], float); u = unit(b - a); n = left(u); l = float(math.dist(a, b)); D = (f.get("profile") or {}).get("inner", f.get("depth", .225))
             g = r.poly.boundary.intersection(rect(a, u, 0, l, D - .1, D + .1)); w = g.length * (1.0 if f["kind"] != "punched" else .55)
-            if w < .8 or (best and w <= best[0]): continue
+            if w < .8: continue
             if f["kind"] == "punched" and f.get("windows"):
                 c = [(q["s0"] + q["s1"]) / 2 for q in f["windows"]]; mod = float(np.median(np.diff(sorted(c)))) if len(c) > 1 else 2.0; st = c
             else:
                 st = f.get("stations") or [0]; mod = float(np.median(np.diff(st))) if len(st) > 2 else 1.36; st = [q for q in st[1:-1]] or st
             mid = float((np.array(g.centroid.coords[0]) - a) @ u); s0 = min(st, key=lambda q: abs(q - mid))
-            best = (w, a + u * s0 + n * (D + (POCKET if f["kind"] != "punched" else 0)), u, mod, f)
-        if not best:
-            x0, y0, x1, y1 = r.poly.bounds; return np.array([(x0 + x1) / 2, (y0 + y1) / 2]), np.array([1.0, 0.0]), 1.2, None
-        return best[1:]
+            G.append((w, a + u * s0 + n * (D + (POCKET if f["kind"] != "punched" else 0)), u, mod, f))
+        out = []
+        for g in sorted(G, key=lambda g: -g[0]):
+            if all(skew(g[2], h[2]) > 1.5 for h in out): out.append(g)
+        return out
+
+    def zones_of(s, r):
+        """parts of an office ceiling with their own direction: [(polygon, origin, unit, module)]. Every room of the drawn layout votes with its walls; open space
+        follows a slanted facade up to the last partition parallel to it and the axes of the building behind that"""
+        if hasattr(r, "zones"): return r.zones
+        L = s.L; G = [g[1:4] for g in s.grids_of(r)]; runs = [g[4] for g in s.grids_of(r)]; E1 = np.array([1.0, 0.0])
+        if not any(skew(g[1], E1) < 1.5 for g in G):                             # axes of the building: mullions of the longest straight facade
+            f = max((f for f in L.P["facade"] if skew(np.subtract(f["b"], f["a"]), E1) < 1.5 and len(f.get("stations") or []) > 2), key=lambda f: math.dist(f["a"], f["b"]), default=None); c = np.array(r.poly.centroid.coords[0])
+            if f: a = np.array(f["a"], float); u = unit(np.subtract(f["b"], f["a"]).astype(float)); q = min(f["stations"][1:-1], key=lambda q: abs(q - (c - a) @ u)); G.append((a + u * q + left(u) * ((f.get("profile") or {}).get("inner", .225) + POCKET), u, float(np.median(np.diff(f["stations"])))))
+            else: G.append((c, E1, 1.2))
+            runs.append(None)
+        walls = s.drawn(r); P = unary_union([pt.wall_poly(w).buffer(.01, join_style=2) for w in walls] or [Polygon()]); cells = polys(mitre(r.poly.difference(L.mass).difference(P), -.04)); parts = [[] for _ in G]; rim = L.outline.exterior
+        for c in cells if len(G) > 1 else []:
+            v = [0.0] * len(G); C = ring(orient(c, 1.0).exterior.coords)
+            for a, b in zip(C, C[1:] + C[:1]):
+                l = math.dist(a, b)
+                if l < .9: continue
+                d = np.subtract(b, a); k = min(range(len(G)), key=lambda i: skew(d, G[i][1])); v[k] += l * (1.6 if rim.distance(Point(np.add(a, b) / 2)) < .5 else 1) * (skew(d, G[k][1]) < 4)
+            k = int(np.argmax(v))
+            if c.area < 60: parts[k].append(c); continue
+            main = max((i for i in range(len(G)) if skew(G[i][1], E1) < 1.5), key=lambda i: v[i]); rest = [c]
+            for i, f in enumerate(runs):
+                if f is None or i == main or skew(G[i][1], E1) < 1.5: continue
+                a, u = np.array(f["a"], float), unit(np.subtract(f["b"], f["a"]).astype(float)); n = left(u); l = math.dist(f["a"], f["b"]); D = 4.6; far = []
+                for w in walls:
+                    d = np.subtract(w["b"], w["a"]).astype(float); m = np.add(w["a"], w["b"]) / 2 - a
+                    if abs(unit(d) @ n) < .06 and np.linalg.norm(d) > 1.9 and 1.5 < m @ n < 9.5 and -1 < m @ u < l + 1: far.append(float(m @ n) + w["t"] / 2 + .05)
+                band = rect(a, u, -6, l + 6, -1, max(far, default=D)); new = []
+                for q in rest: near, off = polys(q.intersection(band)), polys(q.difference(band)); parts[i] += [p for p in near if p.area >= 7]; parts[main] += [p for p in near if p.area < 7]; new += off
+                rest = new
+            parts[main] += rest
+        for i in range(len(G)):                                                  # tiny zones join the largest one
+            big = max(range(len(G)), key=lambda j: sum(p.area for p in parts[j]))
+            if i != big and sum(p.area for p in parts[i]) < 14: parts[big] += parts[i]; parts[i] = []
+        used = [i for i in range(len(G)) if parts[i]] or [0]
+        if len(used) == 1: r.zones = [(r.poly, *G[used[0]])]; return r.zones
+        r.zones = []; taken = Polygon()
+        for i in used: z = mitre(unary_union([mitre(p, .105) for p in parts[i]]), .001).intersection(r.poly).difference(taken); taken = taken.union(z); r.zones.append((z, *G[i]))
+        return r.zones
 
     def office_ceiling(s, r):
         L = s.L; C = r.poly.difference(L.mass); P0 = C.intersection(s.pocket)
         b = mitre(C, -GAP).difference(s.pocket); b = MultiPolygon([p for p in polys(b) if p.area > .02])
-        org, u, mod, f = s.grid_of(r); tile = mod / 2 if mod < 1.5 else mod / 4 if mod > 1.9 else .6; tile = tile if .45 < tile < .75 else .6
-        fld = mitre(b, -MARGIN); fld = mitre(mitre(fld, -.4), .4); fld = MultiPolygon([p for p in polys(fld) if p.area > 3])
-        s.flat(s.ceil, "ceiling_gypsum", b.difference(fld), CEIL, up=False); s.edges(s.ceil, "ceiling_gypsum", b, CEIL, SOFT)
-        ang = math.atan2(u[1], u[0]); s.fields += polys(fld)
-        s.flat(s.ceil, "ceiling_acoustic", fld, CEIL + .008, up=False, uv_rot=ang, uv_org=org, scale=.6 / tile)
-        s.edges(s.ceil, "ceiling_gypsum", fld, CEIL, CEIL + .008, inward=True)
+        F = Polygon()
+        for z, org, u, mod in s.zones_of(r):
+            tile = tile_of(mod); fld = mitre(b.intersection(z), -MARGIN); fld = mitre(mitre(fld, -.4), .4); fld = MultiPolygon([p for p in polys(fld) if p.area > 3]); F = F.union(fld); s.fields += polys(fld)
+            s.flat(s.ceil, "ceiling_acoustic", fld, CEIL + .008, up=False, uv_rot=math.atan2(u[1], u[0]), uv_org=org, scale=.6 / tile)
+            s.edges(s.ceil, "ceiling_gypsum", fld, CEIL, CEIL + .008, inward=True)
+        s.flat(s.ceil, "ceiling_gypsum", b.difference(F), CEIL, up=False); s.edges(s.ceil, "ceiling_gypsum", b, CEIL, SOFT)
         # blind pocket: fascia up to the closing plate and a roller
         s.edges(s.ceil, "ceiling_gypsum", b, SOFT, TOP, keep=lambda m, n: s.pocket.distance(Point(m + n * .02)) < 1e-9)
         for a, d, l, D, q in s.back:
@@ -390,7 +445,8 @@ class Build:
                 if max(w, h) < 2.2 or min(w, h) < .9 or max(w, h) / min(w, h) < 1.35: continue
                 c = ((x0 + x1) / 2, (y0 + y1) / 2); m = .45
                 b = box(x0 + m, c[1] - .03, x1 - m, c[1] + .03) if w > h else box(c[0] - .03, y0 + m, c[0] + .03, y1 - m)
-                if any(b.distance(q) < .25 for q in slots) or not g.contains(mitre(b, .1)): continue
+                b = max(polys(b.difference(unary_union([mitre(q, .45) for q in slots]))) or [Polygon()], key=lambda q: q.area)      # ends short of a crossing line
+                if b.area < .06 * 1.5 or not g.contains(mitre(b, .1)) or b.intersection(unary_union([mitre(q, 1.6) for q in slots])).area > .6 * b.area: continue      # bays beside a line stay plain
                 slots.append(b)
             for b in slots: s.light_strip(b, CEIL + .010, "lamp_common"); s.lines.append(b)
             s.board(g, "ceiling_gypsum", unary_union(slots) if slots else None)
@@ -515,7 +571,7 @@ def rect_cover(p, minarea=1.0):
     X, Y = axis(C[:, 0]), axis(C[:, 1]); out = []
     if len(X) < 2 or len(Y) < 2 or len(X) > 60 or len(Y) > 60: return out
     from shapely.prepared import prep
-    g = prep(mitre(p, .03)); M = np.array([[g.contains(box(X[i], Y[j], X[i + 1], Y[j + 1])) for i in range(len(X) - 1)] for j in range(len(Y) - 1)], bool)
+    g = prep(mitre(p, .065)); M = np.array([[g.contains(box(X[i], Y[j], X[i + 1], Y[j + 1])) for i in range(len(X) - 1)] for j in range(len(Y) - 1)], bool)
     for _ in range(8):
         best = (0,)
         for j0 in range(len(Y) - 1):

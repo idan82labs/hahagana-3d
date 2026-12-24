@@ -156,7 +156,7 @@ class G:
                     while st[-1] + (first if len(st) == 1 else spec["len"]) < y - .5: st.append(st[-1] + (first if len(st) == 1 else spec["len"]))
                     st.append(y)
                     for t0, t1 in zip(st[:-1], st[1:]):
-                        col = s.tone(.62, 1.0, .06); m = (t0 + t1) / 2; c = F.p(m, d / 2, a); u0, v0 = s.rnd.uniform(0, 1), s.rnd.uniform(0, 1); L, R = F.lr(t0 + .0015, t1 - .0015); e = .003; w = abs(R - L); H = b - a
+                        col = s.tone(.44, .64, .08) if s.rnd.random() < .28 else s.tone(.74, 1.0, .06); m = (t0 + t1) / 2; c = F.p(m, d / 2, a); u0, v0 = s.rnd.uniform(0, 1), s.rnd.uniform(0, 1); L, R = F.lr(t0 + .0015, t1 - .0015); e = .003; w = abs(R - L); H = b - a
                         fr = [F.p(L, d, a + e), F.p(R, d, a + e), F.p(R, d, b - e), F.p(L, d, b - e)]; s.q(p, spec["mat"], *fr, [(u0, v0), (u0, v0 + w), (u0 + H, v0 + w), (u0 + H, v0)], col)
                         s.q(p, spec["mat"], F.p(L, d, b - e), F.p(R, d, b - e), F.p(R, 0, b), F.p(L, 0, b), [(u0 + H, v0), (u0 + H, v0 + w), (u0 + H + d, v0 + w), (u0 + H + d, v0)], col)
                         s.q(p, spec["mat"], F.p(L, 0, a), F.p(R, 0, a), F.p(R, d, a + e), F.p(L, d, a + e), [(u0, v0), (u0, v0 + w), (u0 + d, v0 + w), (u0 + d, v0)], (*[q * .6 for q in col[:3]], 1))
@@ -174,7 +174,7 @@ class G:
             for i in range(I0, I1 + 1):
                 a = ox + sh + i * W; c = box(a, y0, a + W, y0 + H)
                 if not pr.intersects(c): continue
-                r = s.rnd.randrange(4); u0 = (0 if r % 2 == 0 else TW / 2) + TW * s.rnd.randrange(2); v0 = TH * r; t = s.rnd.uniform(.86, 1.0); w = s.rnd.uniform(-.015, .015); col = (min(1, t * (1 + w)), t, min(1, t * (1 - w)), 1.0); flip = s.rnd.random() < .5; n += 1
+                r = s.rnd.randrange(4); u0 = (0 if r % 2 == 0 else TW / 2) + TW * s.rnd.randrange(2); v0 = TH * r; t = 1 - .22 * s.rnd.random() ** 1.3; w = s.rnd.uniform(-.02, .02); col = (min(1, t * (1 + w)), t, min(1, t * (1 - w)), 1.0); flip = s.rnd.random() < .5; n += 1
                 top = H < TH - 1e-6         # narrower than the texture slab: the last strip shows the upper edge of the slab, so both long joints are drawn
                 U = (lambda x: u0 + (a + W - x) if flip else u0 + x - a); V = lambda y: v0 + (y - y0) if not top or y < y0 + H - e + 1e-9 else v0 + TH - (y0 + H - y)
                 parts = [(y0, y0 + H)] if not top else [(y0, y0 + H - e), (y0 + H - e, y0 + H)]; full = pr.contains(c)
@@ -194,7 +194,7 @@ class G:
         """box planter over a plan shape: dark recessed plinth with a light line, body with chamfered rim, soil"""
         gap = .045; rec = mitre(shape, -.035); inn = mitre(shape, -t); s.prism(trim, rec, 0, gap + .01, "panel_dark")
         if light:
-            for q in polys(mitre(shape, -.0325)): led.sides("led_warm", ring(orient(q, 1.0).exterior.coords), .012 + s.z0, .034 + s.z0)
+            for q in polys(mitre(shape, -.0325)): led.sides("led_warm", ring(orient(q, 1.0).exterior.coords), .012 + s.z0, .012 + light + s.z0)
         s.flat(trim, "panel_dark", shape.difference(mitre(shape, -.036)), gap, False); body = shape.difference(inn)
         s.prism(trim, body, gap, h, mat, mat, None, cham); s.flat(trim, soil, inn, h - drop)
 
@@ -210,7 +210,7 @@ class G:
 
     def bulb(s, trim, led, q, r):
         """socket and globe hanging from the cable point q"""
-        x, y, z = q; s.cyl(trim, (x, y), .014, z - .05, z - .002, "metal_black", 6, top="metal_black"); prof = [(1e-4, z - .05 - 2 * r), (r * .72, z - .05 - 1.7 * r), (r, z - .05 - r), (r * .72, z - .05 - .3 * r), (.013, z - .049)]; seg = 8; V, N, I = [], [], []; c = np.array([x, y, z - .05 - r])
+        x, y, z = q; s.cyl(trim, (x, y), .014, z - .05, z - .002, "metal_black", 6, top="metal_black"); prof = [(1e-4, z - .05 - 2 * r), (r * .62, z - .05 - 1.785 * r), (r * .97, z - .05 - 1.24 * r), (r * .94, z - .05 - .66 * r), (r * .56, z - .05 - .17 * r), (.013, z - .049)]; seg = 12; V, N, I = [], [], []; c = np.array([x, y, z - .05 - r])
         for a in range(seg): 
             for rr, zz in prof: v = np.array([x + rr * math.cos(2 * math.pi * a / seg), y + rr * math.sin(2 * math.pi * a / seg), zz]); V.append(v + (0, 0, s.z0)); N.append(unit(v - c))
         m = len(prof)
@@ -220,7 +220,7 @@ class G:
                 if k: I.append([a * m + k, b * m + k, b * m + k + 1])
                 else: I.append([a * m, b * m + 1, a * m + 1]); continue
                 I.append([a * m + k, b * m + k + 1, a * m + k + 1])
-        led.tris("bulb_warm", V, [(0, 0)] * len(V), I, N)
+        led.tris("bulb_festoon", V, [(0, 0)] * len(V), I, N)
 
 
 class Face:

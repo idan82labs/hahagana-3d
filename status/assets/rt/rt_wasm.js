@@ -389,6 +389,24 @@ export class RtScene {
         return ret;
     }
     /**
+     * Number of the source triangle of a hit (pair cell * 2 + triangle) within its hierarchy
+     * @param {number} prim
+     * @returns {number}
+     */
+    source(prim) {
+        const ret = wasm.rtscene_source(this.__wbg_ptr, prim);
+        return ret >>> 0;
+    }
+    /**
+     * Item that an instance cell of the current top level belongs to
+     * @param {number} cell
+     * @returns {number}
+     */
+    item_of(cell) {
+        const ret = wasm.rtscene_item_of(this.__wbg_ptr, cell);
+        return ret >>> 0;
+    }
+    /**
      * `yaw` in degrees about the vertical. `data`: up to 8 words for shading
      * @param {number} blas
      * @param {number} x

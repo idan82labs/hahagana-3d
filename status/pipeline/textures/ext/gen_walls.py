@@ -46,10 +46,12 @@ def clad_rear():
 
 
 def panel_dark():
-    """dark honed basalt / sintered stone of the shop sign band: clouds, faint vertical drift, light flecks and a few hairlines"""
-    k = Kit("panel_dark", 2.4, 2048); patch = smooth(-.9, 1.3, k.fbm(2, 16, 1.2)); cl = k.fbm(3, 70, 1.35); mo = k.fbm(14, 520, .95) * (.3 + .8 * patch); v = k.fbm(4, 420, 1.0, ax=.28, ay=2.0); m = k.fbm(60, 900, .5); fl = k.pits(.020, .0005, .0019, .5, soft=.5); w = np.abs(k.fbm(3, 260, 1.3, ax=.5, ay=1.4)); vein = np.exp(-(w / .012) ** 2) * smooth(.7, 1.7, k.fbm(3, 30, 1.1)); scr = smooth(2.3, 3.0, k.fbm(20, 700, .5, ax=.10, ay=1.6))
-    l = .17 * cl + .15 * mo + .09 * v + .06 * m; L = .037 * np.exp(l) + .040 * fl + .020 * vein + .012 * scr; c = L[..., None] * (np.array([1.0, 1.0, 1.02], f32) + .02 * cl[..., None] * np.array([1, .2, -1], f32)); pt = k.pits(.03, .0006, .0018, .5)
-    h = .00004 * m + .00004 * mo - .00025 * pt - .00004 * vein; r = .50 + .03 * cl + .025 * mo + .02 * m + .10 * pt + .05 * vein; finish("panel_dark", c * (1 - .3 * pt)[..., None], r, h, normal=k.normal(h), ao=1 - .4 * pt)
+    """dark honed slate-like stone of the shop sign band: water marks and drift running down, soft clouds, light flecks, a few hairlines and scratches"""
+    k = Kit("panel_dark", 2.4, 2048); patch = smooth(-1.0, 1.3, k.fbm(4, 24, 1.1)); cl = k.fbm(5, 60, 1.2); wob = k.fbm(3, 30, 1.8, ax=.8, ay=1) * .006; W = lambda x: k.warp(x, wob, 0 * wob); mo = k.fbm(14, 420, .85) * (.35 + .75 * patch)
+    s1 = W(k.streak(.018, .14, .26, .8, .9)); s2 = W(k.streak(.004, .026, .12, .5, .8)) * (.3 + .9 * patch); run = smooth(1.7, 3.2, W(k.streak(.008, .050, .24, .7, 1.0))) * smooth(-.6, 1.2, k.fbm(5, 40, 1.0)); m = k.fbm(60, 900, .5)
+    fl = k.pits(.022, .0005, .0019, .5, soft=.5); w = np.abs(k.fbm(4, 260, 1.3, ax=.45, ay=1.5)); vein = np.exp(-(w / .010) ** 2) * smooth(.8, 1.8, k.fbm(4, 30, 1.1)); scr = smooth(2.3, 3.0, k.fbm(20, 700, .5, ax=.10, ay=1.6)); pt = k.pits(.03, .0006, .0018, .5)
+    l = .085 * cl + .125 * mo + .085 * s1 + .055 * s2 + .06 * m; L = .046 * np.exp(l) + .036 * fl + .018 * vein + .012 * scr + .016 * run; c = L[..., None] * (np.array([1.0, .985, 1.01], f32) + (.014 * cl + .012 * s1)[..., None] * np.array([1, .2, -1], f32))
+    h = .00004 * m + .00004 * mo + .00002 * s2 - .00025 * pt - .00004 * vein; r = .50 + .025 * cl + .025 * mo + .03 * s1 + .02 * m + .10 * pt + .05 * vein + .06 * run; finish("panel_dark", c * (1 - .3 * pt)[..., None], r, h, normal=k.normal(h), ao=1 - .4 * pt)
 
 
 def stucco():

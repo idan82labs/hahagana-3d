@@ -5,7 +5,7 @@ import { createStore } from '../core/store.js';
 import { h, scope, slot, clamp, reduced, trap } from './dom.js';
 import { icon } from './icons.js';
 import { iconBtn, eyebrow } from './controls.js';
-import { t, num, has, setLang, getLang, rtl, nameOf, dirName, sector } from './i18n.js';
+import { t, num, has, setLang, getLang, rtl, nameOf, officeName, dirName, sector } from './i18n.js';
 import { createData } from './data.js';
 import { createCamera } from './camera.js';
 import { createActions } from './actions.js';
@@ -51,7 +51,7 @@ export async function create(ctx) {
   const langBtn = cls => h(`button.ib.lang.${cls}`, { type: 'button', 'data-k': 'lang', lang: getLang() === 'he' ? 'en' : 'he', 'aria-label': t('switchLang'), 'data-tip': t('switchLang'), onclick: () => act.lang() }, t('otherLang'));
 
   /** where a walking visitor is: "Lobby, Ground floor" */
-  function placeText() { const q = ui.get('place'), l = q?.level && data.level(q.level); if (!l) return t(q ? 'mode.outside' : 'mode.walk'); const o = data.byId.get(q.office), r = o ? t('office', { no: o.no }) : q.room && has(`room.${q.room.kind}`) ? t(`room.${q.room.kind}`) : ''; return r ? t('mode.at', { office: r, floor: nameOf(l) }) : nameOf(l); }
+  function placeText() { const q = ui.get('place'), l = q?.level && data.level(q.level); if (!l) return t(q ? 'mode.outside' : 'mode.walk'); const o = data.byId.get(q.office), r = o ? officeName(o) : q.room && has(`room.${q.room.kind}`) ? t(`room.${q.room.kind}`) : ''; return r ? t('mode.at', { office: r, floor: nameOf(l) }) : nameOf(l); }
   /** the running tour as navigation tells it */
   function tourNow() { const q = ctx.nav?.tour; if (!q || typeof q !== 'object') return null; const l = getLang(); return { id: q.id, name: nameOf(q), index: q.index ?? 0, count: q.count || 1, title: q[`title_${l}`] || '', text: q[`caption_${l}`] || '', playing: q.playing !== false, progress: clamp(q.progress || 0, 0, 1) }; }
   /** what the visitor is in the middle of: an office, a walk or a tour */
@@ -60,7 +60,7 @@ export async function create(ctx) {
     const exit = (label, k) => h('button.btn.line.sm', { type: 'button', 'data-k': 'exit', onclick: () => act.leave() }, icon(k, 16), label), ctl = (k, ic, label, run, cls) => iconBtn(ic, label, run, { 'data-k': k, cls });
     function sync() {
       const m = store.get('mode'), o = data.byId.get(store.get('office')), k = document.activeElement?.closest?.('.modebar [data-k]')?.dataset.k; kind = m === 'office' && o ? 'office' : m === 'walk' || m === 'office' ? 'walk' : m === 'tour' ? 'tour' : null; el.classList.toggle('on', !!kind); el.dataset.kind = kind || ''; el.inert = !kind; segs = []; if (!kind) return;
-      if (kind === 'office') { const v = o.views[ui.get('viewIndex')], q = act.other(); el.replaceChildren(h('div.mb-t', null, h('b', null, t('mode.at', { office: t('office', { no: o.no }), floor: nameOf(data.level(o.level)) })), look, v && !port && h('span.mb-s', null, t(`see.${sector(v.bearing)}`))), h('div.mb-a', null, (q || ctx.nav?.otherSide) && h('button.btn.sm', { type: 'button', 'data-k': 'flip', 'data-tip': `${t('mode.flip')} (O)`, onclick: () => act.flip() }, icon('swap', 16), t('mode.flipShort')), h('button.btn.line.sm', { type: 'button', 'data-k': 'openfit', 'aria-pressed': String(form === 'desk' ? ui.get('start') : ui.get('tab') === 'floors'), onclick: () => (form === 'desk' ? ui.set({ start: !ui.get('start') }) : act.tab('floors')) }, icon('fit', 16), t('openFit')), exit(t('exit'), 'close'))); }
+      if (kind === 'office') { const v = o.views[ui.get('viewIndex')], q = act.other(); el.replaceChildren(h('div.mb-t', null, h('b', null, t('mode.at', { office: officeName(o), floor: nameOf(data.level(o.level)) })), look, v && !port && h('span.mb-s', null, t(`see.${sector(v.bearing)}`))), h('div.mb-a', null, (q || ctx.nav?.otherSide) && h('button.btn.sm', { type: 'button', 'data-k': 'flip', 'data-tip': `${t('mode.flip')} (O)`, onclick: () => act.flip() }, icon('swap', 16), t('mode.flipShort')), h('button.btn.line.sm', { type: 'button', 'data-k': 'openfit', 'aria-pressed': String(form === 'desk' ? ui.get('start') : ui.get('tab') === 'floors'), onclick: () => (form === 'desk' ? ui.set({ start: !ui.get('start') }) : act.tab('floors')) }, icon('fit', 16), t('openFit')), exit(t('exit'), 'close'))); }
       else if (kind === 'walk') el.replaceChildren(h('div.mb-t', null, h('b', null, placeText()), look, h('span.mb-s', null, t(app.touch() ? 'mode.walkTouch' : 'mode.walkHint'))), h('div.mb-a', null, exit(t('mode.exitWalk'), 'close')));
       else { const q = tourNow(); step = q ? `${q.index}|${q.playing}` : ''; segs = Array.from({ length: q?.count || 0 }, () => h('i')); el.replaceChildren(h('div.mb-t', null, h('b', null, q?.name || t('mode.tour')), h('span.mb-l', null, q && t('mode.step', { i: q.index + 1, n: q.count }))), h('div.mb-a.tc', null, q && ctl('tprev', 'chevron', t('tour.prev'), () => app.cam.stepTour(-1), 'rev'), q && ctl('tplay', q.playing ? 'pause' : 'play', t(q.playing ? 'tour.pause' : 'tour.play'), () => app.cam.pauseTour()), q && ctl('tnext', 'chevron', t('tour.next'), () => app.cam.stepTour(1)), exit(t('mode.stop'), 'stop')), h('div.mb-p', { 'aria-hidden': 'true' }, ...segs)); tick(q); }
       if (k) (el.querySelector(`[data-k="${k}"]`) || el.querySelector('[data-k="exit"]'))?.focus({ preventScroll: true });
@@ -129,8 +129,8 @@ export async function create(ctx) {
   S.on(ui, 'sheet', sheetSync);
 
   // --- first visit: one line that points at the building strip
-  function hint() { stage.querySelector('.hintbox')?.remove(); if (!ui.get('hint') || store.get('level') || act.inside()) return; const el = h('div.hintbox.field', { role: 'note' }, h('span', null, t('hintFloor')), h('button.txt', { type: 'button', 'data-k': 'gotit', onclick: () => { mem.set('status.seen', '1'); ui.set({ hint: false }); } }, t('gotIt'))); stage.append(el); }
-  S.on(ui, 'hint', hint); S.on(store, 'level', v => { if (v && ui.get('hint')) { mem.set('status.seen', '1'); ui.set({ hint: false }); } }); S.on(store, 'mode', hint); if (!ctx.deterministic && !mem.get('status.seen')) ctx.events?.addEventListener('ready', () => setTimeout(() => ui.set({ hint: true }), 1400), { once: true });
+  function hint() { stage.querySelector('.hintbox')?.remove(); if (!ui.get('hint') || store.get('level') || act.inside() || (ui.get('form') !== 'desk' && ui.get('tab'))) return; const el = h('div.hintbox.field', { role: 'note' }, h('span', null, t('hintFloor')), h('button.txt', { type: 'button', 'data-k': 'gotit', onclick: () => { mem.set('status.seen', '1'); ui.set({ hint: false }); } }, t('gotIt'))); stage.append(el); }
+  S.on(ui, 'hint', hint); S.on(ui, 'tab', hint); S.on(store, 'level', v => { if (v && ui.get('hint')) { mem.set('status.seen', '1'); ui.set({ hint: false }); } }); S.on(store, 'mode', hint); if (!ctx.deterministic && !mem.get('status.seen')) ctx.events?.addEventListener('ready', () => setTimeout(() => ui.set({ hint: true }), 1400), { once: true });
 
   // --- tooltips
   let tipFor = null, tipT = 0; const hideTip = () => { clearTimeout(tipT); tipFor = null; tip.classList.remove('on'); }, showTip = (el, wait) => { if (el === tipFor) return; hideTip(); tipFor = el; tipT = setTimeout(() => { if (!el.isConnected) return; tip.textContent = el.dataset.tip; tip.classList.add('on'); const r = el.getBoundingClientRect(), w = tip.offsetWidth, hh = tip.offsetHeight, y = r.bottom + hh + 10 > innerHeight ? r.top - hh - 8 : r.bottom + 8, side = r.width < 90 && (r.left < 80 || r.right > innerWidth - 80) && r.top > 90; tip.style.left = `${side ? (r.left < 80 ? r.right + 10 : r.left - w - 10) : clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8)}px`; tip.style.top = `${side ? r.top + r.height / 2 - hh / 2 : y}px`; }, wait); };
@@ -158,7 +158,7 @@ export async function create(ctx) {
   S.listen(window, 'pointermove', e => { at.x = e.clientX; at.y = e.clientY; if (label) put(); }, { passive: true, capture: true });
   on('hover', d => {
     if (d.source === 'ui') return; const l = data.level(d.level), open = store.get('level') === d.level && !!store.get('cutaway'), o = open && data.byId.get(d.office); ui.set({ hoverLevel: d.level || null, hoverOffice: o ? o.id : null }); label = !!l && !act.inside() && (!open || !!o); hov.classList.toggle('on', label); if (!label) return;
-    hov.replaceChildren(h('b', null, o ? t('office', { no: o.no }) : nameOf(l)), h('span', null, o ? (o.area ? t('areaEach', { a: num(o.area) }) : '') : floorFacts(app, l.id)[0] || '')); put();
+    hov.replaceChildren(h('b', null, o ? officeName(o) : nameOf(l)), h('span', null, o?.area ? t('areaEach', { a: num(o.area) }) : !o || o.part ? floorFacts(app, l.id)[0] || '' : '')); put();
   });
   on('select', d => { picked = { ...d, t: performance.now() }; act.pick(d); });
   on('open', d => { const q = picked?.office && performance.now() - picked.t < 700 ? picked : d; if (!data.byId.has(q.office)) return; d.handled = true; act.enter(q.office, 0); }); // double click: straight into the office that was under the first click

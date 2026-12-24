@@ -26,7 +26,11 @@ export function materials(extra = {}) {
   const depth = new THREE.ShaderMaterial({ name: 'test-depth', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: VERT, fragmentShader: /* glsl */`${COMMON} in vec3 vN; in vec4 vC; layout(location=0) out vec4 o; void main() { vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; o = vec4(octEncode(normalize(mat3(viewMatrix) * n)), vC.a, 0.); }` });
   const shadow = new THREE.ShaderMaterial({ name: 'test-shadow', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: VERT, fragmentShader: `void main() {}`, side: THREE.DoubleSide });
   const glass = new THREE.ShaderMaterial({ name: 'test-glass', glslVersion: THREE.GLSL3, uniforms: { ...G, ...SKYU }, vertexShader: VERT, fragmentShader: /* glsl */`${COMMON} ${SKYGLSL} in vec3 vW, vN; layout(location=0) out vec4 o;
-    void main() { vec3 n = normalize(vN), v = normalize(uCamPos - vW); if (dot(n, v) < 0.) n = -n; float f = .06 + .94 * pow5(1. - saturate(dot(n, v))); vec3 t = textureLod(uSceneTex, gl_FragCoord.xy / uResolution, 0.).rgb * vec3(.62, .74, .78); o = vec4(mix(t, testSky(reflect(-v, n)), f), 1.); }`, side: THREE.DoubleSide, depthWrite: false });
+    void main() { vec3 n = normalize(vN), v = normalize(uCamPos - vW); if (dot(n, v) < 0.) n = -n; float f = .06 + .94 * pow5(1. - saturate(dot(n, v))); vec3 t = textureLod(uSceneTex, gl_FragCoord.xy / uResolution, 0.).rgb * vec3(.62, .74, .78); vec3 d = reflect(-v, n); o = vec4(mix(t, testSky(d), f), 1.);
+    #ifdef MIRROR // a checkered wall 40 m in front of the facade, seen in the glass; hdr.a tells the resolve how far away its mirror image is (MIRROR 2: it does not)
+      if (d.z > .01) { float l = (40. - vW.z) / d.z; vec3 q = vW + d * l; if (q.y > 0. && q.y < 60.) { vec2 c = floor(q.xy * .5), e = abs(fract(q.xy * .5) - .5); float k = mod(c.x + c.y, 2.); o.rgb = mix(vec3(.25, .3, .4), vec3(6., 5., 4.), k) * (max(e.x, e.y) > .46 ? .2 : 1.); if (MIRROR == 1) o.a = 1. + length(uCamPos - vW) + l; } else if (MIRROR == 1) o.a = 6e4; }
+    #endif
+    }`, side: THREE.DoubleSide, depthWrite: false });
   return { main, depth, shadow, glass };
 }
 class Boxes {
@@ -42,6 +46,7 @@ class Boxes {
 export { Boxes };
 export function buildScene(scene, opt = {}) {
   const M = materials(), add = (b, name) => { const m = new THREE.Mesh(b.geo(), M.main); m.name = name; m.userData.depthMaterial = M.depth; m.userData.shadowMaterial = M.shadow; scene.add(m); return m; };
+  if (opt.mirror) M.glass.defines = { MIRROR: opt.mirror };
   const W = 71, D = 27, mod = 1.355, white = [.72, .71, .68], dark = [.05, .055, .06], wood = [.35, .2, .1], led = [1, .97, .92], warm = [1, .8, .55]; let rnd = 7; const R = () => ((rnd = (Math.imul(rnd, 1103515245) + 12345) >>> 0) / 4294967296);
   for (let f = 0; f < 11; f++) {
     const y = f === 0 ? 0 : 8.1 + (f - 1) * 4, h = f === 0 ? 8.1 : 4, b = new Boxes(); b.box(0, y - .35, -D, W, y, 0, [.45, .43, .4], .5); // slab
@@ -61,6 +66,7 @@ export function buildScene(scene, opt = {}) {
   for (let x = -200; x < 300; x += 6) { gr.quad([x, -.896, 40.1], [x + 3, -.896, 40.1], [x + 3, -.896, 39.95], [x, -.896, 39.95], [0, 1, 0], [.8, .8, .8], .6); gr.quad([x, -.896, 32.1], [x + 3, -.896, 32.1], [x + 3, -.896, 31.95], [x, -.896, 31.95], [0, 1, 0], [.8, .8, .8], .6); }
   gr.box(-200, -.9, 24, 300, -.75, 24.3, [.7, .7, .68], .8); for (let x = -40; x < 110; x += 2) gr.box(x, -.75, 24.1, x + .05, .35, 24.15, [.5, .5, .5], .4); gr.box(-40, .3, 24.1, 110, .35, 24.15, [.5, .5, .5], .4); gr.box(-40, -.2, 24.11, 110, -.17, 24.14, [.5, .5, .5], .4); for (let x = -40; x < 110; x += .14) gr.box(x, -.7, 24.115, x + .012, .3, 24.13, [.5, .5, .5], .4); add(gr, 'ground');
   const near = new Boxes(); for (const [x, z] of [[-14, 50], [-10, 56], [2, 30], [30, 20]]) { near.box(x - .06, -.9, z - .06, x + .06, 7, z + .06, [.3, .3, .32], .4); near.box(x - .06, 6.9, z - .06, x + 1.6, 7, z + .06, [.3, .3, .32], .4); near.box(x + 1.1, 6.82, z - .12, x + 1.6, 6.9, z + .12, warm, .5, 30); } near.box(-12, -.9, 44, -7.6, .5, 45.8, [.5, .05, .04], .25); near.box(4, 0, 6, 6, .9, 7, white, .6); add(near, 'near');
+  if (opt.canopy) { const c = new Boxes(); c.box(2, 0, 14, 34, 5, 14.3, white).box(2, 4.4, 14.3, 34, 5, 14.8, dark); add(c, 'canopy'); } // wall under an overhang: shadow edge at grazing sun
   if (opt.far !== false) { // far terrain to 30 km, plus thin layers close to each other to expose z-fighting
     const g = new THREE.PlaneGeometry(60000, 60000, 160, 160).rotateX(-Math.PI / 2), p = g.attributes.position, n = p.count, c = new Float32Array(n * 4), e = new Float32Array(n); for (let i = 0; i < n; i++) { const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z); p.setY(i, -12 - (r < 900 ? 4 : 0) + Math.max(0, r - 1500) * .045 * (.5 + .5 * Math.sin(x * .0011) * Math.cos(z * .0013))); c.set([.12, .16, .07, .95], i * 4); } g.computeVertexNormals(); g.setAttribute('aCol', new THREE.BufferAttribute(c, 4)); g.setAttribute('aEmit', new THREE.BufferAttribute(e, 1)); g.deleteAttribute('uv');
     const m = new THREE.Mesh(g, M.main); m.name = 'far'; m.userData.depthMaterial = M.depth; m.userData.shadowMaterial = null; scene.add(m);

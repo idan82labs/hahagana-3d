@@ -59,8 +59,17 @@ function extend(g, add) {
     const q = new THREE.BufferAttribute(grow(a.array, a.itemSize, name !== 'aPane'), a.itemSize, a.normalized); if (a.onUploadCallback) q.onUploadCallback = a.onUploadCallback; g.setAttribute(name, q);
   }
 }
+/** undersides of the slabs only show in the exploded view: they get the light of the open air instead of that of the room below them (which has its own ceiling) */
+export function openUndersides(g) { const P = g.attributes.position.array, N = g.attributes.normal.array, ids = g.attributes.aOffice.data.array; let n = 0; for (let i = 0, c = P.length / 3; i < c; i++) if (N[i * 4 + 1] < -16000 && P[i * 3 + 1] < -.05 && ids[i * 2 + 1] & 32768) { ids[i * 2 + 1] &= 32767; n++; } return n; }
 /** same buffers, own draw range */
 export function shareGeometry(g) { const q = new THREE.BufferGeometry(); Object.assign(q.attributes, g.attributes); q.index = g.index; q.boundingBox = g.boundingBox; q.boundingSphere = g.boundingSphere; q.userData = g.userData; return q; }
+
+/** windows of a façade that several floors share get the number of the office behind them: find(x, y) -> index or 0. Only the id buffer is copied, everything else stays shared */
+export function tagOffices(g, find) {
+  const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array, ids = g.attributes.aOffice.data.array.slice(), k = .6 / 32767; let n = 0;
+  for (let i = 0; i < I.length; i += 3) { const a = I[i], b = I[i + 1], c = I[i + 2], x = (P[a * 3] + P[b * 3] + P[c * 3]) / 3 - N[a * 4] * k, z = (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3 - N[a * 4 + 2] * k, o = find(x, -z); if (!o) continue; n++; for (const v of [a, b, c]) ids[v * 2 + 1] = (ids[v * 2 + 1] & 32768) | o; }
+  if (n) { const buf = new THREE.InterleavedBuffer(ids, 2); g.setAttribute('aMat', new THREE.InterleavedBufferAttribute(buf, 1, 0)); g.setAttribute('aOffice', new THREE.InterleavedBufferAttribute(buf, 1, 1)); } return n;
+}
 
 /** flat polygons at the height y, seen from above: the section through a wall. rings: [{ outer: [[x, y] …], holes: [[…] …] }] in plan coordinates */
 export function capMesh(rings, y, material) {

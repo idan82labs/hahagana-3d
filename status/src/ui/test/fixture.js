@@ -145,13 +145,6 @@ function floor(level, F) {
 }
 const single = (level, slab, outline, rooms) => ({ schema: 'status-plan/1', level, applies_to: [level], fixture: true, outline, slab: { outer: slab, holes: [] }, walls: [], solids: [], doors: [], facade: [], stairs: [], elevators: F2.shafts.map((shaft, i) => ({ id: `e${i}`, shaft, car: shaft })), fixtures: [], dims: [], rooms });
 
-/** stand-in fit-outs for a real office whose layout file is still missing */
-export function standIn(o) {
-  const sides = o.sides?.length ? o.sides : ['SW'], door = o.entry || o.poly[0], made = {}, set = {};
-  for (const k of ['plan', 'open', 'exec', 'clinic', 'studio', 'shell']) Object.defineProperty(set, k, { enumerable: true, get: () => (made[k] ||= fill(o.poly, sides, door, k)) });
-  return set;
-}
-
 export function makeFixture() {
   const offices = [], layouts = { L02: {}, L04: {}, L06: {} }, KINDS = ['plan', 'open', 'exec', 'clinic', 'studio', 'shell'];
   const push = (level, F) => { for (const [no, [area, sides, poly, entry]] of Object.entries(F.offices)) {

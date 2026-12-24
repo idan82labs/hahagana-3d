@@ -10,8 +10,8 @@
   "aerial_dusk": { "eye": [-50.971, -117.0, 74.424], "look": [-19.923, -69.303, 55.422], "fov": 43.849, "pp": [0.50357, 0.51023], "roll": -0.033, "size": [1066, 730], "time": 19.35, "ref": "p24", "note": "eye as solved (not raised): ground, plaza and shop level coincide with the reference, the roof sits 3.80 m higher" },
   "lobby": { "eye": [2.5, 15, 1.6], "look": [18, 23, 2.6], "fov": 60, "time": 17.0, "ref": "p11" },
   "elevator_lobby": { "eye": [6, 26, 1.6], "look": [24, 31, 2.8], "fov": 62, "time": 8.5, "ref": "p12" },
-  "office_sw": { "eye": [30, 6, 29.7], "look": [36, -40, 26], "fov": 68, "time": 17.5, "ref": null},
-  "office_ne": { "eye": [45, 20, 29.7], "look": [50, 80, 26], "fov": 68, "time": 9.5, "ref": null},
+  "office_sw": { "eye": [3.42, 4.22, 31.3], "look": [-0.58, -2.7, 30.55], "fov": 66, "time": 17.5, "ref": null, "note": "corner office L07-5" },
+  "office_ne": { "eye": [28.63, 32.66, 31.3], "look": [24.63, 39.59, 30.55], "fov": 66, "time": 9.5, "ref": null, "note": "office L07-1, slanted rear side" },
   "aerial_day": { "eye": [-15.05, -75.18, 52.25], "look": [10.858, -21.062, 52.25], "fov": 46.924, "pp": [0.45346, 0.07282], "size": [3008, 2060], "time": 15.5, "ref": null, "note": "eye as solved (not raised). The reference is a warped composite; compare with $SCRATCH/photogrammetry/ref/ref_aerial_day.png, which is resampled into this frame" },
   "street_day": { "eye": [73.235, -53.837, 0.727], "look": [42.901, -2.07, 0.727], "fov": 62.896, "pp": [0.5, 0.8587], "size": [1359, 952], "time": 15.5, "ref": "p9", "note": "same camera as sw_facade, daylight" },
   "top": { "eye": [35, 14, 330], "look": [35, 14.01, 0], "fov": 45, "time": 12.7, "ref": "ortho" }

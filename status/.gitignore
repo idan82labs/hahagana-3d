@@ -5,3 +5,4 @@ engine/target/
 engine/**/target/
 *.blend1
 .DS_Store
+dist/

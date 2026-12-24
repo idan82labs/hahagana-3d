@@ -1,0 +1,26 @@
+[
+ {
+  "item": "Species and positions of the planting",
+  "what_is_missing": "The brochure renders show plant types but no planting plan or species list",
+  "what_we_assumed": "Mediterranean species that match the pictures and grow in Nesher: lavender, Mexican bush sage, rosemary, euryops, lantana, pentas, agapanthus, fountain grass, blue fescue, New Zealand flax, boxwood, mastic, bougainvillea, ivy, silver dichondra",
+  "confidence": 0.6
+ },
+ {
+  "item": "Plant sizes",
+  "what_is_missing": "No sizes in the brochure",
+  "what_we_assumed": "Read from the renders on p. 9, 10, 13 and 14 against door height and people: lavender mounds 1.2-1.4 m wide, clipped balls 1.5 m, other shrubs 0.8-1.4 m",
+  "confidence": 0.55
+ },
+ {
+  "item": "Indoor plants and pots",
+  "what_is_missing": "Only the lobby (p. 11, 12) shows indoor planting, offices are not shown with product data",
+  "what_we_assumed": "Common office plants in plain off-white fibre-stone pots with natural pebbles; pot shape is our own design",
+  "confidence": 0.5
+ },
+ {
+  "item": "Season",
+  "what_is_missing": "The renders show everything in flower at once",
+  "what_we_assumed": "All flowering plants are modelled in full bloom; the wild grass is dry (May to October)",
+  "confidence": 0.7
+ }
+]

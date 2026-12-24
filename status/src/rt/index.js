@@ -1,0 +1,209 @@
+// The scene for ray traced reflections: gathers coarse geometry, has hierarchies built in a worker, keeps them in the texture that trace.glsl.js walks through.
+//   ctx.rt = { uniforms, ready, stats, pick(ray), occluded(ray), sweep(ray, radius), addProxy(what, opts), removeProxy(what), setTransform(what, …), update, refresh() }
+// What gets in, without anybody doing anything:
+//   · nodes with extras { rt: 'proxy' | 'self' } of every file that goes through materials.prepare (event 'chunk'). On a floor (L00 … L11) they follow it: explode, cutaway
+//   · instances of the instancer outside of the rooms (trees, parked cars, lamps …), from their coarsest LOD, coarser still with the distance from the building
+//   · the floor the camera is on (or looks into): shell, partitions, furniture and lamps, so that windows mirror the room at night
+//   · the ground from above (ground.js) from nodes `ground/…`
+// Moving things call addProxy once and setTransform per frame. Interfaces and examples: src/render/README.md "Ray tracing".
+import * as THREE from 'three';
+import { G, LAYER } from '../render/globals.js';
+import { mergeParts } from '../render/mat_geometry.js';
+import { rtUniforms as U } from './trace.glsl.js';
+import { createScene } from './scene.js';
+import { createBuilder } from './builder.js';
+import { createGround } from './ground.js';
+import { writeMaterials, writeOffices, shareLight, paintWords } from './tables.js';
+import { rowFlags } from './flags.js';
+
+const GRID = [38, 60, -14, 327.68], NONE = 0xffffffff;        // cube around the building (centre, half size): 100 units per metre
+const CELLS = { low: 56, medium: 72, high: 112, ultra: 176 };  // how far a ray may go; 99 % of the facade reflections need fewer than 50
+const TRIANGLES = { low: 50e3, medium: 90e3, high: 150e3, ultra: 220e3 }, ROOM = { low: 30e3, medium: 45e3, high: 70e3, ultra: 90e3 }; // static world, furniture of one floor
+const ROWS = { low: 128, medium: 208, high: 320, ultra: 448 }; // of 1024 cells (64 kB): room for the old and the new version of what is being replaced; grows if need be
+const GROUND = /^(ground\/|site\/(ground|roads|sidewalks|median|yards|soil|curbs|markings|details|floor|steps|beds|lawn|paving)\b)/; // seen from above instead of traced, see ground.js
+const SHELL = /^[^/]+\/(?!.*(exterior|facade|proxy|fitout))/, WALLS = /\/fitout/, STUDS = .05; // loose pieces of a floor shell below 5 cm are left out
+
+export async function create(ctx) {
+  const { renderer, assets, events, store, params } = ctx, levels = ctx.levels.levels, M = ctx.materials, det = !!ctx.deterministic;
+  const wanted = () => +(params?.get('rt') ?? ctx.quality.rtGlass ?? 0) > 0, soonest = ms => performance.now() + (det ? 0 : ms), levelIndex = l => M.levelIndex(l);
+  let eng = null, starting = null, jobs = 0, dirty = false, live = false, done; const ready = new Promise(ok => { done = ok; });
+  const stats = { on: false, worker: '', triangles: { static: 0, room: 0, placed: 0 }, ms: { static: 0, room: 0 }, room: -1, dropped: 0 };
+  /** work that a reproducible screenshot has to wait for */
+  const job = (name, run) => assets.track(`rt:${name}:${++jobs}`, () => Promise.resolve().then(run).then(() => {}).catch(e => ctx.report?.('rt ' + name, e)));
+  const load = blob => { const p = eng.scene.load(blob); if (det) eng.scene.step(1e9); return p; };
+
+  // ================================================================ engine
+  function start() {
+    return starting ??= job('engine', async () => {
+      const module = await WebAssembly.compile(await assets.bin('assets/rt/rt_wasm_bg.wasm')), scene = await createScene(renderer, module, { grid: GRID, rows: ROWS[ctx.quality.name] || ROWS.high }), builder = await createBuilder(module);
+      eng = { scene, S: scene.S, call: builder.call, ground: null }; stats.on = true; stats.worker = builder.mode; await tables();
+      eng.ground = createGround(ctx, { call: builder.call, job, heights: (x0, z0, step, n, y) => eng.S.set_ground(x0, z0, step, n, n, y) }); for (const m of grounds) eng.ground.add(m); staticDue = 0;
+    }).then(() => { if (!eng) done(); });
+  }
+  /** material flags and palette rows for the worker; sent again when materials were added */
+  let sentRows = 0; async function tables() {
+    const { ids, defs } = M.table; if (ids.length === sentRows) return; sentRows = ids.length; const flags = new Uint8Array(512); ids.forEach((id, i) => { if (i < 512) flags[i] = rowFlags(id, defs[id]); });
+    const p = G.uPaletteTex.value?.image, swap = p?.data ? { rows: p.width, data: Int16Array.from({ length: p.width * p.height }, (_, i) => p.data[i * 4]) } : null; await eng.call('tables', { flags, swap });
+  }
+  const keys = new WeakMap(); let keyNo = 0; /** the same for a geometry and all that share its vertices (the building replaces attributes when it cuts a floor) */
+  const keyOf = g => { const p = g.attributes.position, k = keys.get(g) || keys.get(p) || `g${++keyNo}`; keys.set(g, k); keys.set(p, k); return k; };
+  /** arrays of a geometry made by mergeParts; anything else is converted first */
+  function partOf(g, material) {
+    if (!g.attributes.aMat) g = mergeParts([{ geometry: g, material: M.matIndex(material?.name || 'default', material) }], { color: true });
+    const a = g.attributes; return { position: a.position.array, index: g.index?.array, ids: a.aMat.data.array, uv: a.uv?.array, color: a.color?.array };
+  }
+
+  // ================================================================ placed things: one hierarchy per shape, one instance per copy
+  const shapes = new Map(), placed = new Set(), byObject = new Map(), MOVES = new Float32Array(6 * 512);
+  function shape(key, parts) { // parts: () => [part …]
+    let s = shapes.get(key); if (!s) { shapes.set(key, s = { key, users: 0, id: null, tris: 0, load: null }); s.load = async () => { const list = await parts(); if (!list?.length || !s.users) return; const { out } = await eng.call('build', { list: [{ parts: list }] }); const id = await load(out); s.load = null; if (!s.users) { if (id !== null) eng.S.drop_blas(id); return; } s.id = id; s.tris = out[3] || 0; stats.triangles.placed += s.tris; }; }
+    s.users++; return s;
+  }
+  const release = s => { if (--s.users > 0) return; shapes.delete(s.key); if (s.id !== null) { eng.S.drop_blas(s.id); s.id = null; stats.triangles.placed -= s.tris; } };
+  /** t: { shape, at: [x, y, z, yaw°, scale], on, words, follow: Object3D | null, free: need not be in the scene } */
+  function put(t) { t.item = -1; t.sent = [NaN, 0, 0, 0, 0]; t.shown = false; placed.add(t); return t; }
+  function take(t) { if (!placed.delete(t)) return; if (t.item >= 0) { eng.S.drop_item(t.item); dirty = true; } release(t.shape); }
+  const seen = (o, free) => { let p = o.layers.mask === 1 << LAYER.PROXY ? o.parent : o; for (; p; p = p.parent) { if (!p.visible) return false; if (p === ctx.scene) return true; } return !!free; };
+  function follow() {
+    let n = 0; const S = eng.S; for (const t of placed) {
+      const s = t.shape; if (s.id === null) { if (s.load && !s.busy) { s.busy = true; job('shape', s.load); } continue; }
+      const on = t.on && (!t.follow || seen(t.follow, t.free)); if (t.follow && on) { const e = t.follow.matrixWorld.elements; t.at[0] = e[12]; t.at[1] = e[13]; t.at[2] = e[14]; t.at[3] = Math.atan2(-e[2], e[0]) * 180 / Math.PI; t.at[4] = Math.hypot(e[0], e[1], e[2]); }
+      if (t.item < 0) { if (!on) continue; t.item = S.add_item(s.id, ...t.at, t.words); t.at.forEach((v, i) => { t.sent[i] = v; }); t.shown = dirty = true; continue; }
+      if (on !== t.shown) { S.show_item(t.item, on); t.shown = on; dirty = true; } if (!on) continue;
+      const a = t.at, b = t.sent; if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 1e-4 && Math.abs(a[3] - b[3]) < 1e-3 && a[4] === b[4]) continue;
+      MOVES[n * 6] = t.item; for (let i = 0; i < 5; i++) MOVES[n * 6 + 1 + i] = b[i] = a[i]; dirty = true; if (++n === 512) { S.move_items(MOVES); n = 0; }
+    }
+    if (n) S.move_items(MOVES.subarray(0, n * 6));
+  }
+
+  // ================================================================ files: event 'chunk' of materials.prepare
+  const fixed = new Map(), shells = new Map(), grounds = new Set(); let staticDue = Infinity, staticId = null, outside = 0; // fixed: mesh -> { key, part }
+  events?.addEventListener('chunk', ({ detail: { res, opts } }) => {
+    const drawn = [...res.meshes, ...res.glass]; for (const m of res.proxies) register(m, false); for (const m of drawn) if (m.userData.rt === 'self' && !GROUND.test(m.name)) register(m, false);
+    for (const m of drawn) {
+      const { level = -1, rt } = m.userData; if (rt === 'ground' || GROUND.test(m.name)) { if (!m.name.endsWith('#glass')) { grounds.add(m); eng?.ground.add(m); } continue; } if (level < 0 || !(SHELL.test(m.name) || WALLS.test(m.name))) continue;
+      if (!shells.has(level)) shells.set(level, []); const key = keyOf(m.geometry); shells.get(level).push({ key, walls: WALLS.test(m.name), officeAdd: opts.office || 0 }); if (!parts.has(key) && !sent.has(key)) parts.set(key, { ...partOf(m.geometry), uv: undefined }); roomDue = Math.min(roomDue, soonest(500));
+    }
+  });
+  const parts = new Map(), sent = new Set(); // vertex data of floor shells: kept here until somebody goes to that floor, then in the worker
+  /** a mesh of a file: static world, or an instance that follows its floor */
+  function register(m, free) {
+    if (byObject.has(m) || fixed.has(m)) return byObject.get(m) || null; const level = m.userData.level ?? -1, key = keyOf(m.geometry);
+    if (level >= 0) { const part = partOf(m.geometry, m.material), t = put({ shape: shape(key, () => [part]), at: [0, 0, 0, 0, 1], on: true, words: new Uint32Array([0, 0, level | 128 << 8, 0, 0, 0, 0, 0]), follow: m, free }); byObject.set(m, t); return t; }
+    const b = m.geometry.boundingBox || (m.geometry.computeBoundingBox(), m.geometry.boundingBox); m.updateWorldMatrix(true, false); _b.copy(b).applyMatrix4(m.matrixWorld); if (Math.max(Math.abs(_b.min.x - GRID[0]), Math.abs(_b.max.x - GRID[0]), Math.abs(_b.min.z - GRID[2]), Math.abs(_b.max.z - GRID[2])) > GRID[3]) { stats.dropped++; return null; } // far away: the environment shows it
+    fixed.set(m, { key, part: partOf(m.geometry, m.material), free }); staticDue = Math.min(staticDue, soonest(Math.max(350, stats.ms.static * 2))); return null;
+  }
+  const _b = new THREE.Box3(), _m = new THREE.Matrix4();
+
+  // ================================================================ instances of the instancer
+  const seedOf = (x, y, i) => { let h = Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((y * 1000) | 0, 19349663) ^ Math.imul(i + 1, 83492791); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; }; // as in instancer.js: the same shade as the drawn copy
+  const assetsSent = new Set(); /** copies for `build` in the worker, which chooses their level of detail. items: [{ a: asset, it: item, up: height of its floor, weight, word }] */
+  async function copies(items, budget) {
+    const index = new Map(), fresh = [], data = new Float32Array(items.length * 12); let o = 0;
+    for (const { a, it: [x, y, z, rot, s, variant, wd, no], up, weight, word } of items) {
+      if (!index.has(a)) { index.set(a, index.size); if (!assetsSent.has(a.path)) { assetsSent.add(a.path); fresh.push([a.path, a.low.map(g => partOf(g))]); } }
+      let sx = s, sy = s, sz = s; if (wd) { const kx = wd[0] / (a.hx * 2), kz = wd[1] / (a.hz * 2); if (a.stretch) { sx = kx; if (a.stretch === 'wd') sz = kz; } else if (Math.abs(kx / s - 1) > .06) sx = sy = sz = s * Math.sqrt(Math.max(.4, kx / s * kz / s)); } // wanted size: the instancer moves the borders only, here the whole thing is stretched
+      data[o] = index.get(a); data[o + 1] = x; data[o + 2] = z + up; data[o + 3] = -y; data[o + 4] = rot * Math.PI / 180; data[o + 5] = sx; data[o + 6] = sy; data[o + 7] = sz; data[o + 8] = weight; data[o + 9] = seedOf(x, y, no); data[o + 10] = variant & 7; data[o + 11] = word; o += 12;
+    }
+    if (fresh.length) await eng.call('keep', { things: fresh }); return { keys: [...index.keys()].map(a => a.path), data, budget };
+  }
+  const box = M.light.outlines?.[5] || [[0, 0], [71, 39]], X = box.map(p => p[0]), Y = box.map(p => p[1]), away = (x, y) => Math.hypot(Math.max(Math.min(...X) - x, 0, x - Math.max(...X)), Math.max(Math.min(...Y) - y, 0, y - Math.max(...Y)));
+  const inside = (h, it) => h.level >= 0 && (h.inside ?? M.light.inside(h.level, it[0], it[1])), levelY = l => (l >= 0 ? M.uniforms.uLevelY.value[l] : 0);
+  function* instances(level) { for (const h of ctx.instancer?.handles || []) { if (!h.visible || (level >= 0 ? h.level !== level : h.level >= 0 && !ctx.instancer.levelMask[h.level])) continue; for (const [a, items] of h.parts) if (a.state === 'ready' && a.low?.length) for (const it of items) if (inside(h, it) === level >= 0) yield { h, a, it }; } }
+
+  // ================================================================ static world
+  let building = false, lifted = false; async function buildStatic() {
+    building = true; staticDue = Infinity; try {
+      await tables(); const list = [], items = []; let own = 0;
+      for (const [m, f] of fixed) { if (!f.free && !seen(m, false)) { let top = m; while (top.parent) top = top.parent; if (top !== ctx.scene) staticDue = performance.now() + 400; continue; } if (f.part) { own += f.tris = (await eng.call('keep', { things: [[f.key, [f.part]]] })).out[0]; f.part = null; } else own += f.tris; m.updateWorldMatrix(true, false); list.push({ key: f.key, matrices: new Float32Array(m.matrixWorld.elements) }); }
+      for (const { h, a, it } of instances(-1)) { const d = away(it[0], it[1]) + 15, size = a.r * it[4] / d; if (size < .004) continue; items.push({ a, it, up: levelY(h.level), weight: size * size, word: -1 }); }
+      lifted = items.some(q => q.up); const { out, ms } = await eng.call('build', { list, copies: await copies(items, Math.max(20e3, TRIANGLES[ctx.quality.name] - own)), grid: new Float32Array(GRID) }), id = await load(out), old = staticId; staticId = id; eng.S.set_fixed(id ?? NONE); if (old !== null) eng.S.drop_blas(old); dirty = true;
+      stats.triangles.static = out[3] || 0; stats.ms.static = Math.round(ms); stats.copies = items.length;
+    } finally { building = false; }
+  }
+
+  // ================================================================ the room around the camera
+  let roomDue = Infinity, room = null, roomSig = '', focus = -1, focusAt = 0, next = -1, roomBusy = false;
+  /** the floor whose inside can be reflected: where the camera is, else the one that is open for a look from above */
+  function focusLevel() {
+    const p = ctx.camera.position; for (let l = 0; l < 11; l++) { const y = levelY(l); if (p.y > y && p.y < y + (l ? 3.4 : 6.4) && M.light.inside(l, p.x, -p.z)) return l; }
+    const open = store?.get('cutaway'); return open ? levelIndex(open) : -1;
+  }
+  const palettesOf = level => { const o = G.uOfficeTex.value.image.data; return (ctx.offices || []).filter(q => q.level === levels[level]?.id).map(q => o[q.index * 4]).join(); };
+  const signature = level => { let n = 0, s = 0; for (const { h, a, it } of instances(level)) { n++; s = (Math.imul(s, 31) + it[0] * 100 + it[1] * 7919 + it[3] * 13 + a.index * 101 + h.office) | 0; } return [level, n, s, palettesOf(level), layouts, shells.get(level)?.length || 0].join('|'); };
+  let layouts = 0; events?.addEventListener('layout-changed', () => { layouts++; roomDue = Math.min(roomDue, soonest(120)); });
+  async function buildRoom(level) {
+    roomBusy = true; roomDue = Infinity; try {
+      const sig = signature(level); if (room?.sig === sig) return; await tables(); const id = levels[level].id, list = [], items = [], walls = ctx.interiors?.proxies?.(id) || [], things = [], tidy = [];
+      for (const s of shells.get(level) || []) { if (parts.has(s.key)) { (s.walls ? things : tidy).push([s.key, [parts.get(s.key)]]); parts.delete(s.key); sent.add(s.key); } if (!s.walls) list.push({ key: s.key, officeAdd: s.officeAdd }); }
+      if (tidy.length) await eng.call('keep', { things: tidy, tiny: STUDS }); if (things.length) await eng.call('keep', { things });
+      for (const m of walls) { const g = m.geometry, n = Math.min(g.drawRange.count, g.index?.count || 0); if (n && sent.has(keyOf(g))) list.push({ key: keyOf(g), index: g.index.array.slice(0, n), officeAdd: m.userData.office || 0 }); }
+      for (const { h, a, it } of instances(level)) { const r = a.r * it[4]; if (r < .12 && !a.emit) continue; items.push({ a, it, up: 0, weight: Math.max(r * r, .02), word: 32768 | h.office }); }
+      if (!list.length && !items.length) return; const { out, ms } = await eng.call('build', { list, copies: await copies(items, ROOM[ctx.quality.name] || ROOM.high), passes: 0, offices: Uint8Array.from({ length: G.uOfficeCount.value }, (_, i) => G.uOfficeTex.value.image.data[i * 4]) });
+      const blas = await load(out); if (blas === null) return; const old = room; room = { level, sig, thing: put({ shape: { id: blas, key: `room${++jobs}`, users: 1, tris: 0 }, at: [0, levelY(level), 0, 0, 1], on: true, words: new Uint32Array([0, 0, level | 128 << 8, 0, 0, 0, 0, 0]), follow: null }) }; if (old) take(old.thing); // both in the same top level
+      stats.triangles.room = out[3]; stats.ms.room = Math.round(ms); stats.room = level;
+    } finally { roomBusy = false; }
+  }
+
+  // ================================================================ interface for moving things
+  /**
+   * what: Mesh / Object3D (its triangles, following its matrixWorld and visibility unless opts.at is given), asset path or catalogue id (coarsest LOD of the instancer's asset),
+   *       { boxes: [[x, y, z, w, h, d, material, yaw° = 0] …] } (metres, y up, relative to the thing), { parts: [{ position, index, uv, color, material: id }], key }.
+   * opts: { at: [x, y, z, yaw° = 0, scale = 1] (three.js world), paint: variant 0-7, level: 0-11 | id, fixed: true = part of the static world, visible }
+   * Returns a handle { set(x, y, z, yaw, scale), show(on), paint(variant), remove() }, or null for meshes that become part of the static world.
+   */
+  function addProxy(what, opts = {}) {
+    if (byObject.has(what)) return byObject.get(what).handle || null; const o3 = what?.isObject3D ? what : null; if (o3?.isMesh && !opts.at && (opts.fixed || (o3.geometry.attributes.aMat && (o3.userData.level ?? -1) < 0 && !opts.moving))) { register(o3, true); return null; }
+    let key, make; if (typeof what === 'string') { key = `a:${what}`; make = async () => { const a = ctx.instancer?.assets.get(what) || await assetOf(what); return a?.low?.map(g => partOf(g)); }; }
+    else if (what?.boxes) { key = `b:${JSON.stringify(what.boxes)}`; make = () => boxes(what.boxes); }
+    else if (what?.parts) { key = `p:${what.key ?? ++keyNo}`; make = () => what.parts.map(p => (typeof p.material === 'string' ? { ...p, material: M.matIndex(p.material) } : p)); }
+    else if (o3) { const one = o3.isMesh && !o3.children.length; key = one ? keyOf(o3.geometry) : `o:${++keyNo}`; const list = one ? [partOf(o3.geometry, o3.material)] : gather(o3); make = () => list; } else throw new Error('rt.addProxy: mesh, asset path, { boxes } or { parts }');
+    const level = opts.level === undefined ? o3?.userData.level ?? -1 : levelIndex(opts.level), words = new Uint32Array([0, 0, Math.max(0, level) | (Math.random() * 255 | 0) << 8, 0, 0, 0, 0, 0]); words.set(paintWords(opts.paint || 0)); const [x = 0, y = 0, z = 0, yaw = 0, scale = 1] = opts.at || [];
+    const t = put({ shape: shape(key, make), at: [x, y, z, yaw, scale], on: opts.visible !== false, words, follow: o3 && !opts.at ? o3 : null, free: true });
+    t.handle = { set(x, y, z, yaw = 0, scale = 1) { const a = t.at; a[0] = x; a[1] = y; a[2] = z; a[3] = yaw; a[4] = scale; t.follow = null; }, show(on) { t.on = !!on; }, paint(v) { t.words.set(paintWords(v)); if (t.item >= 0) { eng.S.set_words(t.item, t.words); dirty = true; } }, remove() { take(t); byObject.delete(what); } }; if (o3) byObject.set(what, t); return t.handle;
+  }
+  async function assetOf(id) { const h = ctx.instancer?.add({ asset: id, items: [[0, 0, 0]], visible: false, cast: false }); if (!h) return null; await h.ready; const a = [...h.parts.keys()][0]; const low = a?.low; h.remove(); return low ? a : null; }
+  function gather(o) { o.updateWorldMatrix(true, true); const inv = _m.copy(o.matrixWorld).invert().clone(), list = []; o.traverse(m => { if (m.isMesh && m.geometry) list.push(m); }); const proxies = list.filter(m => m.userData.rt === 'proxy'); return (proxies.length ? proxies : list).map(m => { const p = partOf(m.geometry, m.material), k = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld).elements, P = p.position, q = new Float32Array(P.length); for (let i = 0; i < P.length; i += 3) for (let c = 0; c < 3; c++) q[i + c] = k[c] * P[i] + k[4 + c] * P[i + 1] + k[8 + c] * P[i + 2] + k[12 + c]; return { ...p, position: q }; }); }
+  function boxes(list) { return list.map(([x, y, z, w, h, d, material, yaw = 0]) => { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); g.rotateY(yaw * Math.PI / 180).translate(x, y, z); return partOf(g, { name: material }); }); }
+  const handleOf = what => (what?.set ? what : byObject.get(what)?.handle);
+  /** setTransform(what, Matrix4) or (what, x, y, z, yaw°, scale): only turned about the vertical */
+  function setTransform(what, x, y, z, yaw, scale) { const h = handleOf(what); if (!h) return; if (!x?.elements) return h.set(x, y, z, yaw, scale); const e = x.elements; h.set(e[12], e[13], e[14], Math.atan2(-e[2], e[0]) * 180 / Math.PI, Math.hypot(e[0], e[1], e[2])); }
+  function removeProxy(what) { if (fixed.delete(what)) { staticDue = soonest(200); return; } const t = byObject.get(what); if (t) { byObject.delete(what); take(t); } else what?.remove?.(); }
+
+  // ================================================================ questions on the processor: same data, same answers as the picture
+  const at = (ray, f, ...more) => { const o = ray.origin, d = ray.direction; return f.call(eng.S, o.x, o.y, o.z, d.x, d.y, d.z, ...more); };
+  /** nearest surface along a THREE.Ray (unit direction): { distance, point, normal, kind: 'static' | 'ground' | 'thing', thing, office, inside, material } or null */
+  function pick(ray, far = 900) {
+    if (!eng || !live) return null; const r = at(ray, eng.S.pick, far); if (!r.length) return null; let thing = null; if (r[4] >= 0) for (const t of placed) if (t.item === r[4]) { thing = t; break; }
+    return { distance: r[0], point: ray.origin.clone().addScaledVector(ray.direction, r[0]), normal: new THREE.Vector3(r[1], r[2], r[3]), kind: r[4] >= 0 ? 'thing' : r[4] < -1 ? 'ground' : 'static', thing: thing?.follow || thing?.handle || null, office: r[6] & 32767, inside: !!(r[6] & 32768), material: M.table.ids[r[7]] ?? null, triangle: r[5] };
+  }
+  const occluded = (ray, far = 900) => !!eng && live && at(ray, eng.S.occluded, far);
+  /** how far a ball can go: { distance, normal | null } */
+  function sweep(ray, radius, far = 10) { if (!eng || !live) return { distance: far, normal: null }; const r = at(ray, eng.S.sweep, far, radius); return { distance: r[0], normal: r[1] || r[2] || r[3] ? new THREE.Vector3(r[1], r[2], r[3]) : null }; }
+
+  // ================================================================ frame
+  const seenV = { mat: -1, off: -1, state: -1, inst: -1, at: 0, pal: '', lift: 0 };
+  function refreshTables() {
+    let write = false; const m = M.table.texture.version, o = M.uniforms.uOffData.value?.version ?? 0, s = G.uOfficeTex.value.version;
+    if (m !== seenV.mat) { seenV.mat = m; writeMaterials(eng.scene.table, M); write = true; } if (o !== seenV.off || s !== seenV.state) { if (s !== seenV.state && focus >= 0) { const p = palettesOf(focus); if (p !== seenV.pal) { seenV.pal = p; roomDue = Math.min(roomDue, soonest(120)); } } seenV.off = o; seenV.state = s; if (M.uniforms.uOffData.value) writeOffices(eng.scene.table, M); write = true; }
+    if (write) eng.scene.writeTable(); shareLight(U, M);
+  }
+  function watch() {
+    const now = performance.now(), v = ctx.instancer?.version ?? 0; if (v !== seenV.inst && now >= seenV.at) { seenV.inst = v; seenV.at = soonest(250); const s = [...instances(-1)].reduce((q, { a, it }) => (Math.imul(q, 31) + it[0] * 100 + it[1] * 7919 + it[4] * 57 + a.index * 101) | 0, 7); if (s !== outside) { outside = s; staticDue = Math.min(staticDue, soonest(500)); } if (focus >= 0) roomDue = Math.min(roomDue, soonest(300)); }
+    const lift = levelY(11); if (lift !== seenV.lift) { if (seenV.lift && lifted) staticDue = soonest(400); seenV.lift = lift; } // moved while the floors move apart: things on the terrace are rebuilt when they have come to rest
+    const f = focusLevel(); if (f !== next) { next = f; focusAt = soonest(150); } if (f !== focus && now >= focusAt) { focus = f; if (f >= 0) roomDue = Math.min(roomDue, now); }
+    if (room) { room.thing.on = focus === room.level; room.thing.at[1] = levelY(room.level); }
+    if (now >= staticDue && !building) job('static world', buildStatic); if (now >= roomDue && !roomBusy) { if (focus < 0) roomDue = Infinity; else job('room', () => buildRoom(focus)); } eng.ground.update();
+  }
+  function update() {
+    if (!wanted()) { U.uRtPar.value.x = 0; return; } if (!eng) { start(); return; }
+    refreshTables(); watch(); follow(); eng.scene.step(det ? 1e9 : 1.5); if (dirty) { eng.scene.commit(); dirty = false; if (!live) { live = true; done(); } }
+    U.uRtPar.value.x = live || U.uRtGroundPar.value.w ? CELLS[ctx.quality.name] ?? CELLS.high : 0;
+  }
+  renderer.domElement.addEventListener?.('webglcontextrestored', () => { if (!eng) return; eng.scene.restore(); eng.ground.restore(); dirty = true; });
+  if (wanted()) start(); else done();
+  return {
+    uniforms: U, ready, update, pick, occluded, sweep, addProxy, removeProxy, setTransform, /** rebuild the static world, e.g. after many removals */ refresh() { staticDue = 0; },
+    get stats() { return { ...stats, ...(eng ? { items: [...placed].filter(t => t.shown).length, rows: eng.scene.rows, free: eng.S.free_cells(), stack: eng.S.stack(), textureBytes: eng.scene.bytes, uploaded: eng.scene.stats.uploaded, step: +eng.scene.stats.step.toFixed(2), ground: eng.ground?.stats } : {}) }; }, get engine() { return eng; },
+  };
+}

@@ -1,6 +1,6 @@
 // Connection to worker.js: `call(op, data, transfer)` -> Promise<{ out, ms }>, answered in order. Falls back to a worker made from source text (pages in a
 // sandboxed frame may not load worker files) and finally to the main thread.
-const FILES = ['./worker.js', '../../assets/rt/rt_wasm.js'].map(f => new URL(f, import.meta.url));
+const WORKER = new URL('./worker.js', import.meta.url), PARTS = [new URL('../../assets/rt/rt_wasm.js', import.meta.url), new URL('./reduce.js', import.meta.url), new URL('./flags.js', import.meta.url)]; // written out: tools/release.mjs looks for these
 
 function spawn(url) {
   return new Promise((ok, no) => {
@@ -10,12 +10,13 @@ function spawn(url) {
   });
 }
 async function spawnFromText() {
-  const [src, glue] = await Promise.all(FILES.map(f => fetch(f).then(r => { if (!r.ok) throw new Error(r.status + ' ' + f); return r.text(); }))), blob = s => URL.createObjectURL(new Blob([s], { type: 'text/javascript' }));
-  return spawn(blob(src.replace(/(['"])[^'"]*rt_wasm\.js\1/, `'${blob(glue)}'`)));
+  const text = f => fetch(f).then(r => { if (!r.ok) throw new Error(r.status + ' ' + f); return r.text(); }), blob = s => URL.createObjectURL(new Blob([s], { type: 'text/javascript' })), [main, ...parts] = await Promise.all([WORKER, ...PARTS].map(text));
+  return spawn(blob(parts.reduce((s, p, i) => s.replace(new RegExp(`(['"])[^'"]*/${PARTS[i].pathname.split('/').pop().replace('.', '\\.')}\\1`), `'${blob(p)}'`), main)));
 }
 
-export async function createBuilder(module, { worker = true } = {}) {
-  let w = null, mode = 'main'; if (worker) for (const [name, make] of [['worker', () => spawn(FILES[0])], ['blob', spawnFromText]]) try { w = await make(); mode = name; break; } catch { /* next */ }
+/** only: 'worker' | 'blob' | 'main' for checks */
+export async function createBuilder(module, { only } = {}) {
+  let w = null, mode = 'main'; for (const [name, make] of [['worker', () => spawn(WORKER)], ['blob', spawnFromText]]) if (!only || only === name) try { w = await make(); mode = name; break; } catch { /* next */ }
   const open = new Map(); let seq = 0, ops = null, chain = Promise.resolve();
   if (w) {
     w.onmessage = ({ data: m }) => { const p = open.get(m.id); if (!p) return; open.delete(m.id); if (m.error) p[1](new Error(m.error)); else p[0](m); };

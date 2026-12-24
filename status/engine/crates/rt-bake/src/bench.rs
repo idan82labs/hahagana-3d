@@ -17,7 +17,8 @@ fn cpu() -> f64 {
     thread_local!(static T0: Instant = Instant::now());
     std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|s| s.split(' ').next().and_then(|n| n.parse::<f64>().ok())).map_or_else(|| T0.with(|t| t.elapsed().as_secs_f64()), |n| n * 1e-9)
 }
-fn rate(n: usize, mut f: impl FnMut()) -> f64 {
+/// millions per CPU second, best of a few repetitions
+pub(crate) fn rate(n: usize, mut f: impl FnMut()) -> f64 {
     let mut best = 0f64;
     let mut spent = 0.0;
     for _ in 0..8 {

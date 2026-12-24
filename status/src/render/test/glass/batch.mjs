@@ -1,10 +1,13 @@
-// Pictures from few page loads. usage: node batch.mjs jobs.json   jobs: [{ q: 'time=19.3', w, h, files: { 'x.glb': path }, eval, shots: [{ out, view | cam, look, fov, time, frames, … }] }]
+// Pictures from few page loads. usage: node batch.mjs jobs.json   jobs: [{ q: 'time=19.3', w, h, files: { 'x.glb': path }, patch: { file: [[old, new]] }, eval, shots: [{ out, view | cam, look, fov, time, frames, … }] }]
 // live mode: node batch.mjs --live dir [q] keeps one page open, runs dir/*.json (lists of shots, or { reload: n }) as they appear, answers in dir/*.log, ends after 60 s without work or when dir/stop appears
-import { serve } from '../../../../tools/serve.mjs'; import { launch, watch } from '../../../../tools/browser.mjs'; import fs from 'node:fs'; import path from 'node:path';
+import fs from 'node:fs'; import path from 'node:path';
+const live0 = process.argv[2] === '--live', firstJob = JSON.parse(fs.readFileSync(live0 ? path.join(process.argv[3], 'page.json') : process.argv[2], 'utf8')), over = (live0 ? firstJob : firstJob[0])?.overlay; if (over) process.env.STATUS_OVERLAY = over; // folders with drafts, see tools/serve.mjs
+const { serve } = await import('../../../../tools/serve.mjs'), { launch, watch } = await import('../../../../tools/browser.mjs');
 const { server, port } = await serve(0), b = await launch(), live = process.argv[2] === '--live' ? process.argv[3] : null; let code = 0;
 async function open(j, log) {
   const p = await b.newPage({ viewport: { width: j.w || 640, height: j.h || 360 } }), t0 = Date.now(); watch(p, s => { if (!/404/.test(s)) log(s.slice(0, 1800)); });
   const files = j.files || {}; await p.route('**/__file/**', r => { const f = files[r.request().url().split('/__file/')[1]]; f ? r.fulfill({ path: f }) : r.fulfill({ status: 404 }); });
+  for (const [k, list] of Object.entries(j.patch || {})) await p.route('**/status/' + k + '*', r => { let t = fs.readFileSync(path.resolve(import.meta.dirname, '../../../..', k), 'utf8'); for (const [a, b] of list) { if (!t.includes(a)) log('patch not found', k, a.slice(0, 60)); t = t.replace(a, b); } r.fulfill({ body: t, contentType: 'text/javascript' }); }); // try a change in somebody else's file
   if (j.rt) await p.route('**/src/rt/*.js', r => { const f = path.join(j.rt, path.basename(new URL(r.request().url()).pathname)); fs.existsSync(f) ? r.fulfill({ path: f, contentType: 'text/javascript' }) : r.continue(); });
   await p.goto(`http://127.0.0.1:${port}/status/src/render/test/glass/index.html?${j.q || ''}`, { waitUntil: 'load', timeout: 60000 }); await p.waitForFunction(() => window.__READY === true || window.__FATAL, null, { timeout: 1000 * (j.timeout || 400), polling: 200 });
   const f = await p.evaluate(() => window.__FATAL); if (f) throw new Error('FATAL ' + f); log(`# ${j.q || ''} ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(await p.evaluate(() => window.__STATS))); return p;

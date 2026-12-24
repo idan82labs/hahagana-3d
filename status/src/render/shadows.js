@@ -30,12 +30,12 @@ float sunShadow(vec3 wpos, vec3 n) {
   float ext = uShadowBox[c].x * 2., range = uShadowBox[c].y, lay = float(c), sgn = uClipFar > .5 ? 1. : -1.;
   // receiver plane: metres of light depth per metre in the shadow map plane
   vec2 slope = clamp((mat3(uShadowMat[c]) * n).xy * ext / max(nl, .08), -8., 8.) * sgn / range; // d(depth)/d(metre)
-  float phi = rnd.y * TAU, t = uClipFar > .5 ? q.z : 1. - q.z, maxR = min(.9, ext * .02), radius = texel * 1.25;
+  float phi = rnd.y * TAU, t = uClipFar > .5 ? q.z : 1. - q.z, maxR = min(.9, ext * .02), graze = 1. - smoothstep(.15, .5, nl), radius = texel * mix(1.25, max(uShadowPar.w, 1.25), graze); // steps of the map are stretched where the sun only grazes a wall: filter wider
   if (uShadowPar.w > 0.) { // blocker search
     float sum = 0., cnt = 0.; ivec2 asz = textureSize(uShadowAux, 0).xy; float bias = (texel * 4. * (length(slope) * range + .5)) / range;
     for (int i = 0; i < 6; i++) { vec2 o = vogelDisc(i, 6, phi) * maxR; float b = texelFetch(uShadowAux, ivec3((q.xy + o / ext) * vec2(asz), c), 0).r; if (b < t - bias) { sum += b; cnt += 1.; } }
     if (cnt > 0.) radius = clamp((t - sum / cnt) * range * uShadowPar.x, radius, maxR);
-  } else radius = texel * 1.5;
+  } else radius = texel * (1.5 + graze);
   int taps = int(uShadowPar.z); float s = 0.;
   for (int i = 0; i < 24; i++) { if (i >= taps) break; vec2 o = vogelDisc(i, taps, phi) * radius; s += texture(uShadowTex, vec4(q.xy + o / ext, lay, q.z + dot(o, slope))); }
   s /= float(taps);
@@ -46,6 +46,36 @@ float sunShadow(vec3 wpos, vec3 n) {
 `;
 
 const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m = new THREE.Matrix4();
+
+const _r = new THREE.Ray(), GUARD = 1.22; // boxes are this much larger than their slice, so that small camera moves cost nothing
+
+/** the frustum a projection matrix really draws, in world space: `axis` runs through the middle of the picture (1 m of depth long), hx / hy = half the picture at 1 m,
+ *  cx / cy = where its middle sits beside the optical axis. Read from the matrix, so a shifted lens (`camera.view`, nav/rig.js), zoom and any aspect are included */
+export function readFrustum(view, projection, matrixWorld) {
+  const p = projection.elements, m = matrixWorld.elements; view.hx = 1 / p[0]; view.hy = 1 / p[5]; view.cx = p[8] / p[0]; view.cy = p[9] / p[5];
+  view.eye.set(m[12], m[13], m[14]); view.right.set(m[0], m[1], m[2]); view.up.set(m[4], m[5], m[6]); view.dir.set(-m[8], -m[9], -m[10]); view.axis.copy(view.dir).addScaledVector(view.right, view.cx).addScaledVector(view.up, view.cy); return view;
+}
+/** view.near = where the visible part of the hero zone begins, view.ratio = depth ratio of the slices: a geometric progression whose last member is the fixed
+ *  cascade around the whole zone (radius `reach`), so shadow texels stay about equally large in the picture */
+export function planSlices(view, hero, count, reach) {
+  const inside = hero.containsPoint(view.eye), h = Math.max(view.eye.y, .8); let near = inside ? 1.2 : 200; // h: height above the ground (parts of the streets lie below level 0)
+  if (!inside) for (let k = 0; k < 17; k++) {
+    if (k < 9) { // rays through the corners, the middle of the sides and the middle of the picture
+      _r.origin.copy(view.eye); const d = _r.direction.copy(view.axis).addScaledVector(view.right, (k % 3 - 1) * view.hx).addScaledVector(view.up, (Math.floor(k / 3) - 1) * view.hy);
+      if (d.y < -1e-3) near = Math.min(near, h / -d.y); if (_r.intersectBox(hero, _v)) near = Math.min(near, _v.sub(view.eye).dot(view.dir));
+    } else { // corners of the zone that are in the picture
+      const i = k - 9; _v.set((i & 1 ? hero.max : hero.min).x, (i & 2 ? hero.max : hero.min).y, (i & 4 ? hero.max : hero.min).z).sub(view.eye); const d = _v.dot(view.dir); if (d > 0 && d < near && Math.abs(_v.dot(view.right) / d - view.cx) < view.hx && Math.abs(_v.dot(view.up) / d - view.cy) < view.hy) near = d;
+    }
+  }
+  near = Math.max(1, near * .85); view.near = view.near && Math.abs(Math.log2(near / view.near)) < .4 ? view.near : near;
+  view.ratio = Math.min(6.5, Math.max(1.3, Math.pow(reach / (GUARD * fitSlice(view, 0, 1, _v) * view.near), 1 / Math.max(1, count)))); return view;
+}
+/** sphere around the part of the frustum between the depths n and f, centred on the middle of the picture -> radius, centre in `c` */
+export function fitSlice(view, n, f, c) {
+  const a = Math.abs(view.cx), b = Math.abs(view.cy), K = 1 + a * a + b * b, M = a * view.hx + b * view.hy, h2 = view.hx * view.hx + view.hy * view.hy, L = f - n;
+  const s = Math.min(f, n + L * (K * L + 2 * M * f + h2 * (f + n)) / (2 * (K * L + M * (f + n)))), d = f - s; // there the near and the far corners are equally distant
+  c.copy(view.eye).addScaledVector(view.axis, s); return Math.hypot(a * d + view.hx * f, b * d + view.hy * f, d);
+}
 
 /** gfx = the helper object of pipeline.js; opts.zone = {center: Vector3, radius} hero zone covered by the last cascade */
 export function createShadows(gfx, opts = {}) {
@@ -87,7 +117,7 @@ export function createShadows(gfx, opts = {}) {
 
   const stale = []; let clock = 0;
   const S = {
-    get size() { return size; }, get count() { return count; }, cams, state, enabled: true, /** cascades refreshed per frame while the sun or the scene keeps changing (invalid ones are always drawn) */ budget: 1, /** true while a refresh is still outstanding */ pending: false, /** redraws per cascade with sub-texel offsets while the view rests: the accumulated picture gets shadow edges without texel steps */ refine: 8,
+    get size() { return size; }, get count() { return count; }, zone, cams, state, enabled: true, /** cascades refreshed per frame while the sun or the scene keeps changing (invalid ones are always drawn) */ budget: 1, /** true while a refresh is still outstanding */ pending: false, /** redraws per cascade with sub-texel offsets while the view rests: the accumulated picture gets shadow edges without texel steps */ refine: 8,
     /** metres of light-axis range that must be covered (union of all casters); set by the pipeline on collect() */
     bounds: new THREE.Sphere(new THREE.Vector3(38, 10, -14), 260),
     configure(s, n) { if (s !== size || n !== count || !tex) allocate(s, n); },
@@ -102,8 +132,7 @@ export function createShadows(gfx, opts = {}) {
       for (let i = 0; i < count; i++) {
         const q = state[i], last = i === count - 1; let r;
         if (last) { r = zone.radius; _c.copy(zone.center); } else { // bounding sphere of a view-depth slice, with a guard band so small camera moves cost nothing
-          const n0 = i === 0 && view.near < 5 ? 0 : view.near * Math.pow(view.ratio, i), f0 = view.near * Math.pow(view.ratio, i + 1), t2 = view.tanDiag * view.tanDiag;
-          const m = Math.min(f0, (f0 + n0) * (1 + t2) * .5); r = quant(Math.min(Math.sqrt((f0 - m) * (f0 - m) + f0 * f0 * t2) * 1.22, zone.radius * .9), q.r); _c.copy(view.eye).addScaledVector(view.dir, m);
+          const n0 = i === 0 && view.near < 5 ? 0 : view.near * Math.pow(view.ratio, i), f0 = view.near * Math.pow(view.ratio, i + 1); r = quant(Math.min(fitSlice(view, n0, f0, _c) * GUARD, zone.radius * .9), q.r);
         }
         const moved = q.sun.distanceToSquared(sunDir) > 1e-8;
         // light basis of this cascade; reuse the old one while the sun is unchanged

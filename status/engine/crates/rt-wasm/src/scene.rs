@@ -283,7 +283,7 @@ impl Scene {
         true
     }
     pub fn world(&self) -> World<'_> {
-        World { cells: &self.cells, grid: self.grid, roots: self.roots }
+        World { cells: &self.cells, grid: self.grid, roots: self.roots, holes: false }
     }
     /// Nearest thing including the ground: hit, number of the instance (NONE = static geometry), true = ground
     pub fn closest(&self, o: Vec3, d: Vec3, tmax: f32, s: &mut Stats) -> (Hit, u32, bool) {

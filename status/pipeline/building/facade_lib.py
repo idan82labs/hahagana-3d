@@ -137,7 +137,7 @@ def loop(p, R, s0, s1, z0, z1, prof, mat, color=None, sides="brtl", closed=False
 
 def bead(p, R, s0, s1, z0, z1, gl, w=.008, o=.004):
     """glazing gaskets on both sides of a pane at depth gl"""
-    for a, b in ((gl - o, gl - .002), (gl + .002, gl + o)): loop(p, R, s0, s1, z0, z1, [(0, a), (w, a), (w, b), (0, b)], "fac_gasket")
+    for a, b in ((gl - o, gl - .0006), (gl + .0006, gl + o)): loop(p, R, s0, s1, z0, z1, [(0, a), (w, a), (w, b), (0, b)], "fac_gasket")
 
 
 def rect(p, R, s0, s1, z0, z1, d, mat, out=True, color=None):
@@ -228,16 +228,16 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
         if kind == "half0": a, b = s, s + W
         if kind == "half1": a, b = s - W, s
         if b - a > .012 and not any(abs(s - q) < .03 for q in no_fin):
-            vbar(F, R, [(a, cap1), (a, cap0 + e), (a + e, cap0), (b - e, cap0), (b, cap0 + e), (b, cap1)], zj0, zj1, frame_mat)
-            na, nb = (a, s + N) if kind == "half0" else (s - N, b) if kind == "half1" else (max(lo, s - N), min(hi, s + N))
-            if gl - cap1 > .001 and nb - na > .004:
-                for q, plus in ((na, False), (nb, True)): cross(F, R, q, cap1, gl, zj0, zj1, "fac_gasket", plus, ao(.55))
+            na, nb = (a, s + N) if kind == "half0" else (s - N, b) if kind == "half1" else (max(lo, s - N), min(hi, s + N)); neck = gl - cap1 > .001 and nb - na > .004
+            vbar(F, R, [(a, cap1), (a, cap0 + e), (a + e, cap0), (b - e, cap0), (b, cap0 + e), (b, cap1)], zj0, zj1, frame_mat, skip=[lambda q0, q1: neck and q0[1] == cap1 == q1[1]])
+            if neck:                      # neck between the outer cap and the room-side profile
+                for q, plus in ((na, False), (nb, True)): cross(F, R, q, cap1, f0, zj0, zj1, "fac_gasket", plus, ao(.55))
                 for q0, q1 in ((a, na), (nb, b)): 
                     if q1 - q0 > .001: rect(F, R, q0, q1, zj0, zj1, cap1, "fac_gasket", False)
     # ---- cells
     Q = [q for q, _ in P]; zones = []
     for z0, z1, what, jb, ja in rows: zones.append((z0, z1, what, jb, ja))
-    clr = {"stack": .026, "cap": .024, "seal": .009, "base": .055, "head": .030, "none": 0.0}
+    clr = {"stack": .026, "cap": .024, "seal": .009, "base": .110, "head": .030, "none": 0.0}
     for i, (sa, sb) in enumerate(zip(Q[:-1], Q[1:])):
         ka, kb = P[i][1], P[i + 1][1]; ga = sa + (N - .004 if ka == "fin" else N); gb = sb - (N - .004 if kb == "fin" else N)
         ia, ib = max(lo, sa + (I if ka == "fin" else sys_.wi * .7)), min(hi, sb - (I if kb == "fin" else sys_.wi * .7)); mid = (sa + sb) / 2
@@ -255,18 +255,21 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
                 mat = (cell_mat or {}).get(what) or ("glass_retail" if what == "retail" else "glass_facade"); pane(G, R, ga, gb, g0, g1, gl, mat, 2 if what == "retail" else 0, k)
                 w = .024                                                 # edge seal: dark frame printed on the glass edge
                 loop(F, R, ga, gb, g0, g1, [(0, gl + .003), (w, gl + .003), (w, gl + .006), (0, gl + .006)], "fac_gasket")
-            else:                                                        # shadow box
-                scr = what == "screen"; bk = f1 - .008
+            else:                                                        # shadow box; next to a corner it stops at the mitre of the two back panels
+                scr = what == "screen"; bk = f1 - .008; m = "fac_screen_back" if scr else "spandrel_navy"
+                x0 = max(sa + I, room[0] * bk / f1) if i == 0 and ends[0] == "corner" and room[0] else sa + I; x1 = min(sb - I, R.L - (R.L - room[1]) * bk / f1) if i == len(Q) - 2 and ends[1] == "corner" and room[1] else sb - I
                 pane(G, R, ga, gb, g0, g1, gl, "glass_facade" if scr else "glass_spandrel", 1, k)
                 loop(F, R, ga, gb, g0, g1, [(0, gl + .003), (.020, gl + .003)], "fac_gasket")
-                m = "fac_screen_back" if scr else "spandrel_navy"
-                rect(F, R, sa, sb, z0, z1, bk, m, True, ao(.8))
-                for sd, d in (("rl", f0 - .002), ("bt", gl + .001)): loop(F, R, sa + I, sb - I, z0 + .012, z1 - .012, [(0, d), (0, bk)], m, ao(.6), sides=sd)
+                rect(F, R, x0, x1, z0, z1, bk, m, True, ao(.8))
+                for sd, d in (("rl", f0 - .002), ("bt", gl + .001)): loop(F, R, x0, x1, z0 + .012, z1 - .012, [(0, d), (0, bk)], m, ao(.6), sides=sd)
+                rect(F, R, sa, x0, z0, z1, f0 - .002, "fac_gasket", True, ao(.7)); rect(F, R, x1, sb, z0, z1, f0 - .002, "fac_gasket", True, ao(.7))
     # ---- transoms, inner frames
     vis = [(z0, z1) for z0, z1, w, *_ in zones if w in ("vision", "retail")]
     bounds = [(zones[0][0], "", zones[0])] + [(a[1], "m", b) for a, b in zip(zones[:-1], zones[1:])] + [(zones[-1][1], "t", zones[-1])]
     for i, (sa, sb) in enumerate(zip(Q[:-1], Q[1:])):
         ka, kb = P[i][1], P[i + 1][1]; a, b = sa + W, sb - W; ia, ib = max(lo, sa + I), min(hi, sb - I); mid = (sa + sb) / 2
+        if i == 0 and ends[0] == "corner" and room[0] is not None: ia = max(ia, room[0] + POST - .002)      # rails end at the room-side corner post
+        if i == len(Q) - 2 and ends[1] == "corner" and room[1] is not None: ib = min(ib, room[1] - POST + .002)
         dr = next((q for q in doors if sa - .06 < q["s"] < sb + .06 and q["s"] - q["w"] / 2 < mid < q["s"] + q["w"] / 2), None)
         t0, t1 = sys_.tr
         for z, pos, (zz0, zz1, what, jb, ja) in bounds:
@@ -274,19 +277,18 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
             if dr and pos == "" and dr.get("row", 0) == 0: continue
             if jt == "stack": h = (z + .005, z + .030) if pos == "" else (z - .030, z - .005)
             elif jt == "cap": h = (z - .028, z + .028)
-            elif jt == "base": h = (z - .040, z + .060)
+            elif jt == "base": h = None                                  # continuous kerb, see below
             elif jt == "head": h = (z - .036, z)
             else: h = None
             if h and b - a > .02:
-                pr = -.030 if jt == "base" else t0
-                hbar(F, R, a, b, [(t1, h[0]), (t1, h[1]), (pr + .003, h[1]), (pr, h[1] - .003), (pr, h[0] + .003), (pr + .003, h[0])], frame_mat, False, False)
+                hbar(F, R, a, b, [(t1, h[0]), (t1, h[1]), (t0 + .003, h[1]), (t0, h[1] - .003), (t0, h[0] + .003), (t0 + .003, h[0])], frame_mat, False, False)
                 if gl - t1 > .001:
                     for zq, up in ((h[0] + .006, False), (h[1] - .006, True)):
                         if (jt == "stack" and (up != (pos == ""))): continue
                         flat(F, R, a, b, t1, gl, zq, "fac_gasket", up, ao(.6))
             if jt == "seal":                                             # flush silicone joint
                 rect(F, R, sa + N, sb - N, z - .010, z + .010, gl - .002, seal_mat)
-                rect(F, R, sa + N, sb - N, z - .012, z + .012, gl + .004, "fac_gasket", False)
+                rect(F, R, sa + N, sb - N, z - .012, z + .012, gl + .004, "fac_gasket", False); rect(F, R, sa + N, sb - N, z - .012, z + .012, gl + .0032, "fac_gasket")
         # inner rails of the vision zones
         for z0, z1 in vis:
             if dr and z0 <= zones[0][0] + 1e-6 and dr.get("row", 0) == 0: rails = [(z1, "u")]
@@ -298,14 +300,12 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
                     if inner: continue
                     h = (z - .062, z + .004)
                 hbar(F, R, ia, ib, [(f0, h[0]), (f1 - .003, h[0]), (f1 - .001, h[0] + .002), (f1 - .001, h[1] - .002), (f1 - .003, h[1]), (f0, h[1])], in_mat, False, False, mats=[(lambda q0, q1: q0[0] == f0 == q1[0], "fac_gasket")])
-    # ---- inner mullions: two half profiles with the open unit joint between them; cover strip behind the glass joint in the shadow-box zones
+    # ---- inner mullions: two half profiles with the open unit joint between them
     glz = [(lambda q0, q1: q0[1] == f0 == q1[1], "fac_gasket")]
     for s, kind in P:
         a, b = max(lo, s - I), min(hi, s + I)
         if kind == "half0": a, b = s, s + sys_.wi * .7
         if kind == "half1": a, b = s - sys_.wi * .7, s
-        for z0, z1, w, *_ in zones:
-            if w not in ("vision", "retail"): rect(F, R, a, b, z0, z1, f0 - .002, "fac_gasket", True, ao(.7))
         if any(abs(s - q) < .03 for q in no_fin): continue
         for z0, z1 in vis:
             lo_, hi_ = max(z0, zones[0][0]), z1 + .004
@@ -314,17 +314,35 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
                     x0, x1 = sorted((s + sg * .0015, s + sg * I)); c = .002; vbar(F, R, [(x0, f0), (x1, f0), (x1, f1 - c), (x1 - c, f1), (x0 + c, f1), (x0, f1 - c)], lo_, hi_, in_mat, False, False, mats=glz)
                 rect(F, R, s - .0015, s + .0015, lo_, hi_, f1 - .006, "fac_joint", False); rect(F, R, s - .0015, s + .0015, lo_, hi_, f0 + .004, "fac_gasket")
             else: vbar(F, R, [(a, f0), (b, f0), (b, f1), (a, f1)], lo_, hi_, in_mat, False, False, mats=glz)
+    if rows[0][3] == "base": kerb(K, R, P, W, rows[0][0], sys_, ends, [q for q in doors if q.get("row", 0) == 0], nodes, frame_mat, lo, hi)
     # ---- closing strips at walls
     for a, b in fills:
-        vbar(F, R, [(a, .06 if not sys_.flush else .002), (b, .06 if not sys_.flush else .002), (b, f1), (a, f1)], zj0, zj1, frame_mat)
+        vbar(F, R, [(a, .06 if not sys_.flush else .002), (b, .06 if not sys_.flush else .002), (b, f1 - .002), (a, f1 - .002)], zj0, zj1, frame_mat)
     # ---- unit joint: sleeve at the bottom, lid on top (also light-tight against the slab edge)
     zb, zt = rows[0][0], rows[-1][1]
     if rows[0][3] == "stack": hbar(F, R, max(lo, Q[0] - W), min(hi, Q[-1] + W), [(cap0 + .022 if not sys_.flush else .003, zb - .005), (f1, zb - .005), (f1, zb + .005), (cap0 + .022 if not sys_.flush else .003, zb + .005)], "fac_joint")
-    if lids and rows[-1][4] == "stack": [flat(F, R, max(lo, Q[0]), min(hi, Q[-1]), gl - .03, f1, zt - z, m, u) for z, m, u in ((.0055, "steel_galv", True), (.0075, "fac_gasket", False))]
+    if lids and rows[-1][4] == "stack": hbar(F, R, max(lo, Q[0]), min(hi, Q[-1]), [(gl - .03, zt - .0075), (f1, zt - .0075), (f1, zt - .0055), (gl - .03, zt - .0055)], "steel_galv", False, False, mats=[(lambda q0, q1: q0[1] == zt - .0075 == q1[1], "fac_gasket")])
     # ---- room side above the vision zone: closed white panel up to the slab of the next storey
     if z_top_panel:
         z0, z1 = z_top_panel; r0, r1 = (v if v is not None else w for v, w in zip(room, (lo, hi)))
         hbar(F, R, r0, r1, [(f1 - .008, z0), (f1, z0), (f1, z1), (f1 - .008, z1)], "panel_white", skip=[lambda q0, q1: q0[0] == q1[0] and q0[0] < f1 - .004])
+
+
+POST = .045                                                              # leg of the room-side corner post beyond the mitre point
+KERB = (-.040, .115, -.030)                                              # z from, z to, front (photogrammetry: base_sill)
+
+
+def kerb(K, R, P, W, z, sys_, ends, doors, nodes, mat, lo, hi):
+    """white kerb profile below the glass: runs through in front of the mullions, interrupted at the doors"""
+    F = K.part(nodes["frames"]); Q = [q for q, _ in P]; z0, z1, pr = KERB; t1, gl = sys_.cap[1], sys_.glass; seg = []
+    for sa, sb in zip(Q[:-1], Q[1:]):
+        if any(q["s"] - q["w"] / 2 < (sa + sb) / 2 < q["s"] + q["w"] / 2 for q in doors): continue
+        if seg and abs(seg[-1][1] - sa) < 1e-6: seg[-1][1] = sb
+        else: seg.append([sa, sb])
+    for a, b in seg:
+        c0, c1 = not (ends[0] == "corner" and a == Q[0]), not (ends[1] == "corner" and b == Q[-1]); a, b = (max(lo, a - W) if c0 else a), (min(hi, b + W) if c1 else b)
+        hbar(F, R, a, b, [(t1, z + z0), (t1, z + z1), (pr + .004, z + z1), (pr, z + z1 - .004), (pr, z + z0)], mat, c0, c1)
+        if gl - t1 > .001: flat(F, R, a, b, t1, gl, z + z1 - .006, "fac_gasket", True, ao(.6))
 
 
 def door(K, R, sa, sb, z0, z1, g1, dr, sys_, nodes, key, frame_mat, in_mat):
@@ -345,7 +363,7 @@ def door(K, R, sa, sb, z0, z1, g1, dr, sys_, nodes, key, frame_mat, in_mat):
     for i in range(n):
         x0, x1 = a + i * w + .004, a + (i + 1) * w - .004; y0, y1 = z0 + .016, zh - .004; t, bt = .062, .105; c0, c1 = gl - .024, gl + .024
         # leaf frame: mitred ring, deeper bottom rail
-        loop(F, R, x0, x1, y0, y1, [(0, c1), (0, c0 + .003), (.003, c0), (t - .003, c0), (t, c0 + .003), (t, gl - .004)], lm)
+        loop(F, R, x0, x1, y0, y1, [(0, c1 - .003), (0, c0 + .003), (.003, c0), (t - .003, c0), (t, c0 + .003), (t, gl - .004)], lm)
         loop(F, R, x0, x1, y0, y1, [(t, gl + .004), (t, c1 - .003), (t - .003, c1), (.003, c1), (0, c1 - .003)], lm)
         for d, out in ((c0 - .001, True), (c1 + .001, False)): rect(F, R, x0 + t, x1 - t, y0 + t, y0 + bt, d + (.002 if out else -.002), lm, out)
         flat(F, R, x0 + t, x1 - t, c0 + .001, c1 - .001, y0 + bt, lm)
@@ -368,6 +386,13 @@ def inside(R, prev=None, nxt=None, d=.225, dp=.225, dn=.225):
     return (R.s_of(meet(prev, dp, R, d)) if prev else None, R.s_of(meet(R, d, nxt, dn)) if nxt else None)
 
 
+def end_station(R, Q, sr, back=.045):
+    """last mullion of run R before a corner with run Q: its glass has to stay `back` behind the outer line of Q (matters at acute corners)"""
+    d = sr.glass + .012; s = R.L - .045
+    while Q.d_of(R.xy(s - sr.neck / 2, d)) < back and s > R.L - .6: s -= .005
+    return s
+
+
 def wedge(R, Q, a, b, dr, dq, cut=None):
     """plan ring of a corner: depths dr = (d0, d1) behind run R from s = a to the corner, dq behind run Q from the corner to s = b; any convex angle.
     cut = two plan points: the tip outside this line is taken off"""
@@ -388,9 +413,12 @@ def corner(K, R, Q, sr, sq, sa, sb, z0, z1, nodes, blunt=None, stack=(True, True
     F = K.part(nodes["frames"]); w = sr.wf / 2; za, zb = z0 + (.005 if stack[0] else 0), z1 - (.005 if stack[1] else 0); n = sr.neck / 2
     cut = (R.xy(sa + w + blunt, 0), Q.xy(sb - w - blunt, 0)) if blunt else None; vbar(F, WORLD, soften(wedge(R, Q, sa - w, sb + w, (0, sr.cap[1]), (0, sq.cap[1]), cut), .005), za, zb, mat)
     vbar(F, WORLD, wedge(R, Q, sa - n, sb + n, (sr.cap[1] - .002, sr.glass + .012), (sq.cap[1] - .002, sq.glass + .012)), za, zb, "fac_gasket", False, False, ao(.6))
-    f = (sr.frame, sq.frame); M = meet(R, f[0][1], Q, f[1][1]); xa = min(sa - sr.wi / 2, R.s_of(M) - .045); xb = max(sb + sq.wi / 2, Q.s_of(M) + .045); zi = (inner[0] if inner[0] is not None else z0, inner[1] if inner[1] is not None else z1)
-    vbar(F, WORLD, wedge(R, Q, xa, xb, *f), zi[0], zi[1], in_mat, False, False); o = [v[0] - .002 for v in f]
-    for q0, q1 in ((R.xy(xa, o[0]), meet(R, o[0], Q, o[1])), (meet(R, o[0], Q, o[1]), Q.xy(xb, o[1]))): F.quad("fac_gasket", (*q0, za), (*q1, za), (*q1, zb), (*q0, zb))
+    f = (sr.frame, sq.frame); M = meet(R, f[0][1], Q, f[1][1]); xa = min(sa - sr.wi / 2, R.s_of(M) - POST); xb = max(sb + sq.wi / 2, Q.s_of(M) + POST); zi = (inner[0] if inner[0] is not None else z0, inner[1] if inner[1] is not None else z1)
+    at = lambda q0, q1: any(abs(X.d_of(q0) - v[0]) < 1e-4 and abs(X.d_of(q1) - v[0]) < 1e-4 for X, v in ((R, f[0]), (Q, f[1])))
+    vbar(F, WORLD, wedge(R, Q, xa, xb, *f), zi[0], zi[1], in_mat, False, False, mats=[(at, "fac_gasket")]); o = [v[0] - .002 for v in f]
+    for lo, hi in ((za, zi[0]), (zi[1], zb)):
+        if hi - lo > .02:
+            for q0, q1 in ((R.xy(xa, o[0]), meet(R, o[0], Q, o[1])), (meet(R, o[0], Q, o[1]), Q.xy(xb, o[1]))): F.quad("fac_gasket", (*q0, lo), (*q1, lo), (*q1, hi), (*q0, hi))
     if stack[0]: vbar(F, WORLD, wedge(R, Q, sa - w + .02, sb + w - .02, (.02, sr.frame[1]), (.02, sq.frame[1]), None if not blunt else [q - (R.n + Q.n) * .015 for q in cut]), z0 - .005, z0 + .005, "fac_joint")
 
 
@@ -475,10 +503,17 @@ class Trail:
         return meet(A, d, B, d)
 
 
+def butt(path, i, e=.0015):
+    """copy of a Trail whose segment i runs on to the face of segment i + 1 instead of ending at the mitre (the next segment is a thin return)"""
+    q = Trail(path.pts, path.closed); base = q.end
+    q.end = lambda k, hi, d: meet(q.r[i], d, q.r[i + 1], e) if k == i and hi else base(k, hi, d)
+    return q
+
+
 def sweep(p, path, ring, mat, c0=True, c1=True, skip=(), color=None, cuts=None, gap=.006, back=None, mats=None, seg=None):
     """closed profile ring = [(d, z)…] along a Trail. cuts = panel length: open joints with a dark backing"""
     if not isinstance(path, Trail): path = Trail(path)
-    r = orient(ring); n = len(r); dm = min(q[0] for q in r)
+    r = orient(ring); n = len(r)
     for i, R in enumerate(path.r):
         if seg is not None and i not in seg: continue
         k = max(1, round(R.L / cuts)) if cuts else 1; ends = [(None if q == 0 else R.L * q / k + gap / 2, None if q == k - 1 else R.L * (q + 1) / k - gap / 2) for q in range(k)]
@@ -506,7 +541,6 @@ def sweep(p, path, ring, mat, c0=True, c1=True, skip=(), color=None, cuts=None, 
             for h in (g.geoms if hasattr(g, "geoms") else [g]):
                 if h.is_empty: continue
                 for q in range(1, k): hbar(p, R, R.L * q / k - gap / 2 - .001, R.L * q / k + gap / 2 + .001, list(h.exterior.coords)[:-1], "fac_joint", False, False)
-    del dm
 
 
 def led_path(K, path, d, z, node, w=.11, proud=.012, c0=True, c1=True):

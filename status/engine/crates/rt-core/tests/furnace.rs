@@ -3,18 +3,24 @@ use rt_core::bsdf::*;
 use rt_core::math::*;
 use rt_core::sampler::Sampler;
 use rt_core::testscene::Rng;
+use std::f32::consts::PI;
 
-/// Hemispherical reflectance for one direction: (by importance sampling, by uniform sphere sampling of eval, integral of the pdf)
-fn albedo(b: &Bsdf, n: u32) -> (Vec3, Vec3, f32) {
+/// Hemispherical reflectance for the viewing direction `wo(cos, n)`: (by the material's own importance sampling, by integrating `eval`, integral of the pdf).
+/// The integrals run over angles around the mirror direction, dense near it: narrow lobes are resolved without help of the code under test.
+fn albedo(b: &Bsdf, cos: f32, n: u32) -> (Vec3, Vec3, f32) {
+    let around = Frame::new(reflect(wo(cos, b.normal()), b.normal()));
     let (mut s, mut e, mut p) = (Vec3::ZERO, Vec3::ZERO, 0.0f64);
     for i in 0..n {
         let mut q = Sampler::sequence(1, i, 7);
         if let Some((_, w, _)) = b.sample(q.next_2d(), q.next_1d()) {
             s += w;
         }
-        let (f, pdf) = b.eval(uniform_sphere(q.next_2d()));
-        e += f * (4.0 * std::f32::consts::PI);
-        p += pdf as f64 * 4.0 * std::f64::consts::PI;
+        let u = q.next_2d();
+        let (theta, phi) = (PI * u.x * u.x * u.x, 2.0 * PI * u.y);
+        let k = theta.sin() * 3.0 * PI * u.x * u.x * 2.0 * PI;
+        let (f, pdf) = b.eval(around.to_world(vec3(theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos())));
+        e += f * k;
+        p += (pdf * k) as f64;
     }
     (s / n as f32, e / n as f32, (p / n as f64) as f32)
 }
@@ -29,8 +35,8 @@ fn white_metal_reflects_everything() {
     for rough in [0.045, 0.1, 0.2, 0.35, 0.5, 0.75, 1.0] {
         for c in COS {
             let b = Bsdf::new(&Params { base: Vec3::ONE, metal: 1.0, rough, ..Default::default() }, n, n, wo(c, n));
-            let (s, _, _) = albedo(&b, 16384);
-            assert!((s.x - 1.0).abs() < 0.012, "rough {rough} cos {c}: {s}");
+            let (s, e, _) = albedo(&b, c, 16384);
+            assert!((s.x - 1.0).abs() < 0.012 && (e.x - 1.0).abs() < 0.02, "rough {rough} cos {c}: {s} {e}");
         }
     }
 }
@@ -42,8 +48,8 @@ fn diffuse_reflects_exactly_its_albedo() {
         for c in COS {
             for a in [1.0, 0.5] {
                 let b = Bsdf::new(&Params { base: Vec3::splat(a), spec: 0.0, rough, ..Default::default() }, n, n, wo(c, n));
-                let (s, e, _) = albedo(&b, 16384);
-                assert!((s.x - a).abs() < 0.006 && (e.x - a).abs() < 0.02, "rough {rough} cos {c} albedo {a}: {s} {e}");
+                let (s, e, _) = albedo(&b, c, 16384);
+                assert!((s.x - a).abs() < 0.006 && (e.x - a).abs() < 0.01, "rough {rough} cos {c} albedo {a}: {s} {e}");
             }
         }
     }
@@ -56,15 +62,15 @@ fn white_dielectric_loses_nothing() {
     for rough in [0.045, 0.3, 0.6, 1.0] {
         for c in COS {
             let b = Bsdf::new(&Params { base: Vec3::ONE, rough, ..Default::default() }, n, n, wo(c, n));
-            let (s, _, _) = albedo(&b, 16384);
-            assert!((s.x - 1.0).abs() < 0.012, "rough {rough} cos {c}: {s}");
+            let (s, e, _) = albedo(&b, c, 16384);
+            assert!((s.x - 1.0).abs() < 0.012 && (e.x - 1.0).abs() < 0.02, "rough {rough} cos {c}: {s} {e}");
         }
     }
 }
 
 #[test]
 fn no_material_creates_energy_and_pdfs_are_consistent() {
-    let mut r = Rng::new(11);
+    let (mut r, mut worst) = (Rng::new(11), 0f32);
     for i in 0..300 {
         let m = Params {
             base: if i % 3 == 0 { Vec3::ONE } else { r.v3() },
@@ -79,13 +85,15 @@ fn no_material_creates_energy_and_pdfs_are_consistent() {
         let n = uniform_sphere(r.v2());
         let c = r.range(0.05, 1.0);
         let b = Bsdf::new(&m, n, n, wo(c, n));
-        let (s, e, p) = albedo(&b, 65536);
+        let (s, e, p) = albedo(&b, c, 65536);
+        worst = worst.max((s - e).abs().max_element());
         assert!(s.max_element() < 1.012, "{m:?} cos {c}: {s}");
         // independent estimates of the same integral agree
-        assert!((s - e).abs().max_element() < 0.03 + 0.03 * s.max_element(), "{m:?} cos {c}: sampled {s}, evaluated {e}");
+        assert!((s - e).abs().max_element() < 0.005, "{m:?} cos {c}: sampled {s}, evaluated {e}");
         // the density integrates to one (minus the little that would go below the surface)
-        assert!(p < 1.03 && p > 0.90, "{m:?} cos {c}: pdf integral {p}");
+        assert!(p < 1.01 && p > 0.90, "{m:?} cos {c}: pdf integral {p}");
     }
+    println!("sampled and integrated reflectance differ by at most {worst}");
 }
 
 #[test]
@@ -114,7 +122,7 @@ fn directional_albedo_table_matches_brute_force() {
             assert!(a >= 0.0 && b >= 0.0 && a + b <= 1.001);
             let n = Vec3::Z;
             // white metal has compensation 1 / (a + b): if the table is right the furnace result is 1
-            let s = albedo(&Bsdf::new(&Params { base: Vec3::ONE, metal: 1.0, rough, ..Default::default() }, n, n, wo(c, n)), 32768).0.x;
+            let s = albedo(&Bsdf::new(&Params { base: Vec3::ONE, metal: 1.0, rough, ..Default::default() }, n, n, wo(c, n)), c, 32768).0.x;
             assert!((s - 1.0).abs() < 0.015, "rough {rough} cos {c}: {s}");
         }
     }

@@ -60,7 +60,7 @@ def side_stone():
 
 def table_set():
     """what lies on the large table on p11: architecture magazine, round white vase with olive shoots"""
-    from furniture_lobby_textures import uv as reg; from furniture_lobby_plants import card, SIZE
+    from furniture_lobby_textures import uv as reg; from furniture_lobby_plants import olive_shoot
     def b(L):
         o = []; w, d, h = .230, .305, .017; m = []; t = .0009; P = "lobby_print"                              # soft cover: pages between two printed sheets, glued square spine
         def face(z, name, up):
@@ -68,11 +68,12 @@ def table_set():
         if L < 2: m += [cbox((-.0012, 0, t), (w - .0034, d - .003, h - 2 * t), "paper", 0, faces="xyY"), cbox((0, 0, 0), (w, d, t), "lobby_prop_gloss", 0, faces="xyYz").tint("#e9e6df"), cbox((0, 0, h - t), (w, d, t), "lobby_prop_gloss", 0, faces="xyY").tint("#f4f3ef"), cbox((w / 2 - t / 2, 0, 0), (t, d, h), "lobby_prop_gloss", 0, faces="XyY").tint("#f4f3ef"), face(h + .0001, "mag", True)]
         else: m += [cbox((0, 0, 0), (w, d, h - .0002), "paper", 0, faces="xXyY"), face(h, "mag", True)]
         o += group(m, lambda p: p.rz(-24).move(.27, .10))
-        R = .086; k = spline([(.044, .0), (.074, .022), (R, .062), (.070, .103), (.036, .122), (.0225, .129), (.0235, .137)], (17, 9, 5)[L]); v = lathe(np.concatenate([[(.040, .0012)], k, [(.0195, .1372), (.0165, .124), (.0165, .06)]]) if L == 0 else np.concatenate([k, [(0, .13)]]), (40, 20, 9)[L], "ceramic_matte", sa=70); v.C = np.ones((len(v.P), 3)); vx, vy = -.10, -.03; o.append(v.move(vx, vy))
-        C = np.array([vx, vy, .30])                                                                      # three olive shoots
-        for i, (az, el, sc, nm) in enumerate(((160, 58, .72, 0), (20, 66, .66, 2), (265, 74, .52, 3))):
-            a, e = math.radians(az), math.radians(el); dd = np.array([math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e)]); b0 = np.array([vx, vy, .128]) + dd * (1, 1, 0) * .012; W, H = SIZE[f"olive{nm}"]; o.append(card(b0, dd, np.array([-math.sin(a), math.cos(a), 0]) + np.array([0, 0, .9 if i % 2 else -.9]), W * sc, H * sc, f"olive{nm}", (4, 2, 1)[L], .16, C, 1, .25))
-            if L == 0: o.append(tube([(vx, vy, .07), b0 + dd * .012], .0013, "lobby_bark", 4, caps=False))
+        R = .152; k = spline([(.078, .0), (.128, .036), (R, .108), (.126, .180), (.062, .215), (.0365, .228), (.0375, .243)], (21, 11, 5)[L]); vx, vy = -.10, -.10    # 0.30 m wide, as on the brochure table
+        v = lathe(np.concatenate([[(.072, .0015)], k, [(.0330, .2436), (.0285, .226), (.0285, .120)]]) if L == 0 else np.concatenate([k, [(0, .236)]]), (48, 24, 10)[L], "ceramic_matte", sa=70); v.C = np.ones((len(v.P), 3)); o.append(v.move(vx, vy))
+        q = lambda *p: [(vx + x, vy + y, z) for x, y, z in p]                                              # two olive shoots, the taller one forked
+        o += olive_shoot(q((-.016, .006, .125), (.012, -.002, .245), (.050, -.012, .34), (.078, -.030, .45), (.120, -.036, .555)), "s1", L, 9, t0=.40)
+        o += olive_shoot(q((.022, -.004, .272), (.085, .022, .325), (.155, .045, .355), (.232, .060, .385)), "s2", L, 7, ll=.052, t0=.24, r=.0013)
+        o += olive_shoot(q((.016, -.008, .125), (-.010, .004, .245), (-.045, .030, .315), (-.095, .046, .375), (-.150, .050, .430)), "s3", L, 8, t0=.53)
         return o
     make("lobby_table_set", b, mount="table", ao_dist=.12, note="extra: magazine and vase of brochure p11, origin on the table top; stands on lobby_table_l (z=0.40)", extra=dict(name_en="Magazine and vase with olive branch", name_he="מגזין ואגרטל עם ענף זית"))
 

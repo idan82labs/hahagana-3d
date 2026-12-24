@@ -3,7 +3,7 @@
 // CPU side: typed arrays, frustum + size culling, LOD choice with dithered cross-fade, office/level visibility. No allocation per frame.
 //
 //   create(ctx) -> { group, add, remove, setVisible, setLevelVisible, update, stats }
-//   add({ asset, items, office = 0, level = null, cast = true, inside, visible = true }) -> handle { ready: Promise, setVisible(b), remove() }
+//   add({ asset, items, office = 0, level = null, cast = true, inside, visible = true }) -> handle { ready: Promise, setVisible(b, { light = false }), remove() }; light: true keeps the lamps of hidden items in the light maps
 //     asset  'assets/plants/olive_a.glb' or a catalogue id ('chair_task'); null = every item brings its own `id` (layout items)
 //     items  [x, y, z, rotDeg, scale = 1, variant = 0] (B frame, z above the floor of `level`, absolute without level) or { id, p:[x,y], rot, z, wd:[w,d], v, s }
 //     office offices.json index: palette, lamp dimmer, highlight, hidden (materials.setOffice)
@@ -89,12 +89,12 @@ export async function create(ctx) {
   const handles = new Set(); let version = 0, structure = false, N = 0, cap = 0, X, Y, Z, R, S, LV, AS, FL, LODM, HD = [], DATA, forceView = true; const FLG = { CAST: 1, INSIDE: 2, PLANT: 4 };
   const levelMask = new Uint8Array(13).fill(1), seedOf = (x, y, i) => { let h = Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((y * 1000) | 0, 19349663) ^ Math.imul(i + 1, 83492791); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
   function add({ asset: id = null, items = [], office = 0, level = null, cast = true, inside, visible = true, group: tag = null }) {
-    const h = { id, office, level: M.levelIndex(level), cast, inside, visible, tag, parts: new Map(), lamps: false, alive: true, count: items.length, setVisible(v) { if (h.visible !== v) { h.visible = v; structure = true; } }, remove() { remove(h); } };
+    const h = { id, office, level: M.levelIndex(level), cast, inside, visible, tag, parts: new Map(), lamps: false, light: false, alive: true, count: items.length, setVisible(v, o) { const light = !v && !!o?.light; if (h.visible !== v || h.light !== light) { h.visible = v; h.light = light; structure = true; } }, remove() { remove(h); } };
     items.forEach((it, i) => { const arr = Array.isArray(it), key = arr ? id : it.id || id; if (!key) return; const a = asset(key); if (!h.parts.has(a)) { h.parts.set(a, []); a.users++; } h.parts.get(a).push(arr ? [it[0], it[1], it[2] || 0, it[3] || 0, it[4] || 1, it[5] || 0, null, i] : [it.p[0], it.p[1], it.z || 0, it.rot || 0, it.s || 1, it.v || 0, it.wd || null, i]); });
     handles.add(h); structure = true; h.ready = Promise.all([...h.parts.keys()].map(a => a.ready)).then(() => h); return h;
   }
   function remove(h) { if (!handles.delete(h)) return; lampsOf(h, -1); h.alive = false; for (const a of h.parts.keys()) a.users--; structure = true; }
-  const setVisible = (h, v) => h.setVisible(v), setLevelVisible = (l, v) => { const i = M.levelIndex(l); if (i >= 0 && levelMask[i] !== +v) { levelMask[i] = +v; forceView = true; version++; ctx.pipeline?.invalidateShadows?.(); } };
+  const setVisible = (h, v, o) => h.setVisible(v, o), setLevelVisible = (l, v) => { const i = M.levelIndex(l); if (i >= 0 && levelMask[i] !== +v) { levelMask[i] = +v; forceView = true; version++; ctx.pipeline?.invalidateShadows?.(); } };
   function lampsOf(h, sign) {
     if ((sign > 0) === h.lamps) return; h.lamps = sign > 0; for (const [a, list] of h.parts) { if (!a.emit) continue; for (const [x, y, z, , s] of list) { const e = a.emit, hgt = e.y / Math.max(e.w, 1e-6) * s + z; if (h.level >= 0 && e.channel !== 'street') M.light.addLamp(h.level, x, y, hgt, e.rgb.map(v => v * s * s * sign)); else if (h.level < 0) M.light.addStreetLamps([{ x, y: hgt, z: -y, ground: z, cd: Math.max(...e.rgb) * s * s }], sign); } }
   }
@@ -108,7 +108,7 @@ export async function create(ctx) {
         if (wd) { const w = wd[0] / s, d = wd[1] / s, W = a.hx * 2, D = a.hz * 2; if (a.stretch) { dx = (w - W) / 2; if (a.stretch === 'wd') dz = (d - D) / 2; if (Math.abs(dx) < .004) dx = 0; if (Math.abs(dz) < .004) dz = 0; } else if (Math.abs(w / W - 1) > .06) sc *= Math.sqrt(Math.max(.4, (w / W) * (d / D))); }
         DATA[o] = x; DATA[o + 1] = z; DATA[o + 2] = -y; DATA[o + 3] = rot * Math.PI / 180; DATA[o + 4] = sc; DATA[o + 5] = dx; DATA[o + 6] = dz; DATA[o + 7] = seed; DATA[o + 8] = h.office; DATA[o + 9] = lv; DATA[o + 10] = (variant & 255) + (inside ? 256 : 0); DATA[o + 11] = 1 / sc;
         X[n] = x; Y[n] = z; Z[n] = -y; S[n] = sc; R[n] = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc; LV[n] = lv; AS[n] = a.index; FL[n] = (h.cast ? FLG.CAST : 0) | (inside ? FLG.INSIDE : 0) | (a.plant ? FLG.PLANT : 0); n++; } }
-      if (all && h.alive) lampsOf(h, h.visible ? 1 : -1); }
+      if (all && h.alive) lampsOf(h, h.visible || h.light ? 1 : -1); }
     N = n; if (n) instTex.set(DATA, LW, Math.ceil(n * 3 / LW)); forceView = true; ctx.pipeline?.invalidateShadows?.(); stampAt = performance.now() + 300; for (let i = 0; i < n; i++) stale[LV[i] < 0 ? SITE : LV[i]] = 1; for (let l = 0; l < 12; l++) if (M.uniforms.uFurnOn.value[l]) stale[l] = 1;
   }
 
@@ -142,7 +142,7 @@ export async function create(ctx) {
     // casters stay visible: toggling would invalidate the cached shadows
     o.pool.forEach((m, i) => { if (o.shadow) { m.visible = true; m.geometry.instanceCount = 0; } else m.visible = i < o.n; if (i >= o.n) return; const g = m.geometry; for (const n of p.names) if (g.attributes[n] !== p.geometry.attributes[n]) g.setAttribute(n, p.geometry.attributes[n]); if (g.index !== p.geometry.index) g.setIndex(p.geometry.index); g.setDrawRange(o.starts[i] / 4, o.counts[i]); g.instanceCount = o.inst[i]; m.userData.draw = o.base + i; });
   }
-  const cam = { x: NaN, y: 0, z: 0, e: new Float32Array(16), fov: 0 }, _vp = new THREE.Matrix4();
+  const cam = { e: new Float32Array(16), p: new Float32Array(4), q: '' }, _vp = new THREE.Matrix4();
   let lodK = 1, tanH = 1; const dist = (l) => 1 / (LOD_F[l] * tanH * lodK), nearOf = (a, l) => (l > 0 ? a.r * dist(l - 1) : 0), farOf = (a, l) => a.r * dist(l === a.lods.length - 1 ? 2 : l);
   function cullView() {
     const c = ctx.camera, q = ctx.quality, e = c.matrixWorld.elements, lvY = M.uniforms.uLevelY.value; tanH = Math.tan(c.fov * Math.PI / 360) / (c.zoom || 1); lodK = q.lod || 1;
@@ -171,8 +171,8 @@ export async function create(ctx) {
   ctx.pipeline?.addPass?.('cascade', a => { if (N) cullCascade(a); });
   function update() {
     if (structure) rebuild(); else if (performance.now() > stampAt) paintHeights(); if (!N) { for (const p of pages.values()) for (const o of [p.view, p.cast]) if (o?.mesh) { o.mesh._multiDrawCount = 0; } return; }
-    const c = ctx.camera; c.updateMatrixWorld(); const e = c.matrixWorld.elements; let moved = forceView || cam.fov !== c.fov || cam.aspect !== c.aspect || cam.q !== ctx.quality.name; { let s = 0; for (let k = 0; k < 11; k++) s += Math.abs(e[k] - cam.e[k]); spin = Math.min(.35, s * .6); moved ||= s > .02 || Math.hypot(e[12] - cam.e[12], e[13] - cam.e[13], e[14] - cam.e[14]) > .12; }
-    if (!moved) return; const t0 = performance.now(); cam.e.set(e); cam.fov = c.fov; cam.aspect = c.aspect; cam.q = ctx.quality.name; forceView = false; cullView(); stats.cpu = performance.now() - t0;
+    const c = ctx.camera; c.updateMatrixWorld(); const e = c.matrixWorld.elements, p = c.projectionMatrix.elements, o = cam.p; let moved = forceView || cam.q !== ctx.quality.name || Math.abs(p[0] - o[0]) + Math.abs(p[5] - o[1]) + Math.abs(p[8] - o[2]) + Math.abs(p[9] - o[3]) > 1e-4; /* zoom, aspect, lens shift */ { let s = 0; for (let k = 0; k < 11; k++) s += Math.abs(e[k] - cam.e[k]); spin = Math.min(.35, s * .6); moved ||= s > .02 || Math.hypot(e[12] - cam.e[12], e[13] - cam.e[13], e[14] - cam.e[14]) > .12; }
+    if (!moved) return; const t0 = performance.now(); cam.e.set(e); o[0] = p[0]; o[1] = p[5]; o[2] = p[8]; o[3] = p[9]; cam.q = ctx.quality.name; forceView = false; cullView(); stats.cpu = performance.now() - t0;
   }
   return { group, add, remove, setVisible, setLevelVisible, update, handles, assets: registry, missing, levelMask, /** goes up whenever instances or level visibility change */ get version() { return version; }, get stats() { let v = 0, b = 0; for (const p of pages.values()) { v += p.nv; b += p.capI * 4; for (const n of p.names) b += p.capV * ATTR[n][4]; } return { ...stats, multiDraw: !!md, pages: pages.size, vertices: v, bufferBytes: b, missing: missing.size }; }, set autoLevel(v) { autoLevel = v; forceView = true; }, invalidate() { forceView = true; }, pages };
 }

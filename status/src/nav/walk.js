@@ -24,7 +24,9 @@ export class Walker {
 /** env: {emit(type, detail), goal(level) → may block when a level is missing, touch() bool} */
 export function createWalk({ world, rig, env }) {
   const s = { az: Spr(0), el: Spr(0), ez: Spr(0), fov: Spr(66) }; let W = null, path = null, T = .07, stuck = 0, stick = [0, 0], open = new Map(), lift = null, turn = null, held = false;
-  const doorsOff = (L = null) => { for (const [k, d] of open) if (!L || d.L === L) { d.d.open = false; env.emit('door', { level: d.L.id, id: d.d.id, open: false }); open.delete(k); } };
+  /** open = door → its storey (by object: the ids of doors in fit-outs repeat from office to office); c = centre in plan, office = whose fit-out the door belongs to */
+  const tell = (L, d, on) => { d.open = on; if (on) open.set(d, L); else open.delete(d); env.emit('door', { level: L.id, id: d.id, c: [d.c[0], d.c[1]], office: d.tag || null, open: on, kind: d.kind }); };
+  const doorsOff = (L = null) => { for (const [d, M] of open) if (!L || M === L) tell(M, d, false); };
   const o = {
     s, name: 'walk', get walker() { return W; }, get level() { return W?.L || null; }, get path() { return path; }, get lift() { return lift; }, get busy() { return !!path || !!(W && (W.vx || W.vy)) || Object.values(s).some(q => q.x !== q.g); },
     /** stand at (x,y) on storey L; the look direction and eye height continue from the given view */
@@ -58,12 +60,12 @@ export function createWalk({ world, rig, env }) {
      *  way = the next metres of a known path [[x,y],…]: then exactly the doors that it crosses */
     doors(L, x, y, near = 1.9, hx = 0, hy = 0, way = null) {
       const m = Math.hypot(hx, hy) || 1, to = d => { const rx = d.c[0] - x, ry = d.c[1] - y; if (!way) { const f = (rx * hx + ry * hy) / m; return f > 0 && Math.abs(rx * hy - ry * hx) / m < d.w / 2 + .1 + f * .12; } const w = d.w / 2 + .15, ax = d.c[0] - d.u[0] * w, ay = d.c[1] - d.u[1] * w, bx = d.c[0] + d.u[0] * w, by = d.c[1] + d.u[1] * w; for (let i = 1; i < way.length; i++) if (segHit(way[i - 1][0], way[i - 1][1], way[i][0], way[i][1], ax, ay, bx, by) >= 0) return true; return false; };
+      for (const [d, M] of open) if (M !== L || !L.doors.includes(d)) tell(M, d, false); // another storey, or the office has been refitted
       for (const d of L.doors) {
-        if (!d.pass) continue; const key = L.id + d.id, q = Math.hypot(d.c[0] - x, d.c[1] - y), r = way ? 9 : near + Math.max(0, d.w - 1) * .4, is = open.has(key);
-        if (!is && q < r && (way ? to(d) : (d.auto || q < .7 || to(d)) && !L.blocked(x, y, d.c[0] + (x - d.c[0]) * .12, d.c[1] + (y - d.c[1]) * .12, ['wall', 'solid']))) { d.open = true; open.set(key, { L, d }); env.emit('door', { level: L.id, id: d.id, open: true, kind: d.kind }); }
-        else if (is && q > (way ? 2.4 : r + .8) && !(way && to(d))) { d.open = false; open.delete(key); env.emit('door', { level: L.id, id: d.id, open: false, kind: d.kind }); }
+        if (!d.pass) continue; const q = Math.hypot(d.c[0] - x, d.c[1] - y), r = way ? 9 : near + Math.max(0, d.w - 1) * .4, is = open.has(d);
+        if (!is && q < r && (way ? to(d) : (d.auto || q < .7 || to(d)) && !L.blocked(x, y, d.c[0] + (x - d.c[0]) * .12, d.c[1] + (y - d.c[1]) * .12, ['wall', 'solid']))) tell(L, d, true);
+        else if (is && q > (way ? 2.4 : r + .8) && !(way && to(d))) tell(L, d, false);
       }
-      for (const [k, e] of open) if (e.L !== L && !e.hold) { e.d.open = false; open.delete(k); env.emit('door', { level: e.L.id, id: e.d.id, open: false }); }
     }, doorsOff,
     /** in front of a lift and facing its door: offer the storeys (not to somebody who walks past or has just stepped out) */
     lifts() { let e = null; for (const q of W.L.elevators) { const d = Math.hypot(q.stand[0] - W.x, q.stand[1] - W.y), t = Math.abs(wrap(s.az.x - Math.atan2(-q.n[1], -q.n[0]))); if (d < (lift === q ? 1.7 : 1.15) && t < (lift === q ? 1.9 : 1.05) && Math.abs(W.z) < .1 && (!e || d < e.d)) e = { q, d }; } const n = e?.q || null; if (n !== lift) { lift = n; env.lift?.(n, W.L); } },

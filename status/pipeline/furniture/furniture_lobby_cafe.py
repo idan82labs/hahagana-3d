@@ -40,7 +40,7 @@ def counter():
         o.append(cbox(((xs + xl - T) / 2, -.17, 0), (xl - T - xs, .02, ZA - T), OAK, 0, grain="z", key="lowback", faces="yY"))
         if L < 2: o.append(cbox(((xs + xl - T) / 2, -.156, .0), (xl - T - xs, .008, .08), BLK, 0, faces="YZ")); o.append(cbox(((xs + xl - T) / 2, .352, ZA - T - .008), (xl - T - xs - .04, .012, .008), "lobby_led", 0, faces="xXyYz"))
         # staff side: steel worktop, upstand, modules
-        xa, xb = xr + T, xs - .02; o.append(cbox(((xa + xs) / 2 - .001, -.1475, ZW - .03), (xs - xa + .006, .505, .03), ST, be)); o.append(cbox(((xa + xb) / 2, .105, ZW), (xb - xa, .010, ZL - T - ZW), ST, 0, faces="yY" if L else "yYz")); o.append(cbox(((xa + xb) / 2, -.30, 0), (xb - xa, .02, .10), BLK, 0, faces="yZ")); n = 5; w = (xb - xa) / n
+        xa, xb = xr + T, xs - .02; o.append(cbox(((xa + xs) / 2 - .001, -.1475, ZW - .03), (xs - xa + .006, .505, .03), ST, be)); o.append(cbox(((xa + xb) / 2, .105, ZW), (xb - xa, .010, ZL - T - ZW), ST, 0, faces="yY" if L else "xXyYz")); o.append(cbox(((xa + xb) / 2, -.30, 0), (xb - xa, .02, .10), BLK, 0, faces="yZ")); n = 5; w = (xb - xa) / n
         if L == 2: o.append(quad((xa, -.375, .10), (xb, -.375, .10), (xb, -.375, ZW - .03), (xa, -.375, ZW - .03), "laminate_dark"))
         else:
             o.append(cbox(((xa + xb) / 2, -.355, .10), (xb - xa, .004, ZW - .13), BLK, 0, faces="y"))
@@ -62,7 +62,7 @@ def counter():
             o += at(tag(L), -.170, .345, ZL, -3) + at(tag(L, "card_choc"), .15, .345, ZL, 4)
         for i, (x, y, k) in enumerate(((-1.62, .25, 9), (-1.72, .20, 6), (-1.83, .26, 10))): o += at(paper_cups(P, k), x, y, ZL) if L < 2 or i == 2 else []
         # low part: menu card, tulips in a vase
-        if L < 2: u = reg("open"); w_, h_ = .16, .099; q = [quad((w_ / 2, .0, .004), (-w_ / 2, .0, .004), (-w_ / 2, -.026, h_), (w_ / 2, -.026, h_), "lobby_print", uv=[(u[0], u[1]), (u[2], u[1]), (u[2], u[3]), (u[0], u[3])]), quad((-w_ / 2, 0, .004), (w_ / 2, 0, .004), (w_ / 2, -.026, h_), (-w_ / 2, -.026, h_), "lobby_prop_matte").tint("#2a2c2e"), cbox((0, -.012, 0), (.11, .05, .008), BLK, .001 if L == 0 else 0)]; o += at(q, 1.52, .22, ZA, 0)
+        if L < 2: o += at(group(card("open", .16, .098, "#2a2c2e", 15), lambda p: p.move(0, 0, .004)) + [cbox((0, -.012, 0), (.11, .05, .008), BLK, .001 if L == 0 else 0)], 1.52, .22, ZA, 0)
         return o + (at(pot_plant(L, .055, .095, 0, "cp"), 1.98, .05, ZA) if L < 2 else [])
     make("cafe_counter", b, stretch="w", ao_dist=.35, note="customer side +y, staff side -y; ledge 1.15 m, worktop 0.92 m, accessible part 0.80 m high at the +x end (left for the customer); till, espresso machine and goods are part of the model, stretch only within about +/-15 %", extra=dict(name_en="Cafe counter", name_he="דלפק בית קפה"))
 
@@ -134,7 +134,7 @@ def backbar():
         sx = -.35; o.append(cbox((sx, .01, ZW + .0004), (.44, .30, .0012), ST, 0, faces="xXyYZ")); r = fillet([(-.20, -.13), (.20, -.13), (.20, .13), (-.20, .13)], .03, (4, 1)[L], True); o += group([prism(r, [(0, .0018)], None, top="screen_off")], lambda p: p.move(sx, .01, ZW)); o += at(faucet(L), sx, -.155, ZW)
         o += at(brewer(P), .42, -.03, ZW) + at(kettle(P), .78, .02, ZW, 160) + at(grinder(Q), 1.92, -.05, ZW) + at(cups(P, 4, .041, .058, "w1"), 1.60, -.06, ZW) + at(cup(1 + L, saucer=True, fill="#b98a5a"), 1.42, .09, ZW, 40)
         o.append(cbox((-1.35, -.172, ZW + .004), (.36, .022, .27), "wood_walnut", .004 if L == 0 else 0, grain="z", key="cb").rx(9, (0, -.183, ZW + .004))); o.append(cbox((-1.16, -.145, ZW + .004), (.26, .020, .21), OAK, .004 if L == 0 else 0, grain="z", key="cc").rx(10, (0, -.155, ZW + .004))); o += at(tray(L, .40, .28), -1.70, .03, ZW) + [w for i in range(5) for w in at(bun(Q, .046, .052, key=("bb", i)), -1.70 + (-.11, .0, .11, -.055, .055)[i], .03 + (-.06, -.05, -.06, .055, .055)[i], ZW + .002, i * 70)] + at(jar(P, .06, .17, "ceramic_white", OAK, True), -2.05, -.08, ZW); return o
-    make("cafe_backbar", b, stretch="w", ao_dist=.3, note="stands against a wall (back at y=-0.225), faces +y; menu board, crockery and goods are part of the model, stretch only within about +/-15 %", extra=dict(name_en="Cafe back bar", name_he="בר אחורי לבית קפה"))
+    make("cafe_backbar", b, stretch="w", ao_dist=.3, note="stands against a wall (back at y=-0.225, rear side open, never place it free-standing), faces +y; menu board, crockery and goods are part of the model, stretch only within about +/-15 %", extra=dict(name_en="Cafe back bar", name_he="בר אחורי לבית קפה"))
 
 
 # ------------------------------------------------------------------ pastry display
@@ -161,7 +161,7 @@ def fridge():
         S_ = [(.735, .50, -.085), (1.015, .42, -.125)]
         for z, d, c in S_:
             r = [(-W / 2 + .03, c - d / 2), (W / 2 - .03, c - d / 2), (W / 2 - .03, c + d / 2), (-W / 2 + .03, c + d / 2)]; o += hglass(r, z, "glass_retail", 2, .2) if L < 2 else [cbox((0, c, z - .006), (W - .06, d, .008), "lobby_glass_edge", 0)]
-            if L < 2: o.append(cbox((0, c + d / 2 + .004, z - .012), (W - .06, .008, .030), "alu_silver", .001 if L == 0 else 0)); o.append(cbox((0, c + d / 2 - .010, z - .017), (W - .10, .012, .006), "lobby_led", 0, faces="xXyYz")); o += [cbox((s * (W / 2 - .020), c, z - .020), (.012, d, .012), BLK, 0) for s in (-1, 1)]
+            if L < 2: o.append(cbox((0, c + d / 2 + .004, z - .012), (W - .06, .008, .030), "alu_silver", .001 if L == 0 else 0)); o.append(cbox((0, c + d / 2 - .010, z - .017), (W - .10, .012, .006), "lobby_led", 0, faces="xXyYz")); o.append(cbox((0, c + d / 2 - .010, z - .011), (W - .10, .016, .002), "alu_silver", 0, faces="xXyYzZ" if L == 0 else "yYzZ")); o += [cbox((s * (W / 2 - .020), c, z - .020), (.012, d, .012), BLK, 0) for s in (-1, 1)]
         o.append(cbox((0, yf - .045, zt - .010), (W - .08, .020, .010), "lobby_led", 0, faces="xXyYz"))
         # goods: deck = cakes and tarts, middle = croissants and muffins, top = sandwiches and cookies
         if L == 2: o += [cbox((x_, .10, zd + .006), (.36, .30, .06), "lobby_prop_matte", 0, faces="xXYZ").tint(c) for x_, c in ((.42, "#5f3a24"), (0, "#d9a05a"), (-.42, "#c9b08a"))] + [cbox((x_, -.06, z), (.55, .34, .05), "lobby_prop_matte", 0, faces="xXYZ").tint(c) for z in (.736, 1.016) for x_, c in ((.33, "#bd7c36"), (-.33, "#a8672d"))]; return o
@@ -170,7 +170,7 @@ def fridge():
         o += at(tray(L, .52, .38), -.36, .11, d0)
         for i in range(12): o += at(tart(hi(i % 3), ("t", i), (("#a51226", "#c22236", "#2c2350"), ("#e8a22c", "#d98a1f", "#f0c04a"))[i % 4 // 2]), -.55 + (i // 3) * .125, .225 - (i % 3) * .115, d0 + .002, i * 50)
         c = S_[0][2]; z = S_[0][0]; o += at(tray(L, .62, .42), .33, c, z) + at(tray(L, .56, .42), -.32, c, z)
-        for i in range(12): r = i % 3; o += at(croissant(hi(r), ("c", i), .15), .33 + (i // 3 - 1.5) * .150, c + .130 - r * .130, z + .002, 90 + (i * 37 % 13 - 6))
+        for i in range(12): r = i % 3; o += at(croissant(hi(r), ("c", i), .142), .33 + (i // 3 - 1.5) * .148, c + .128 - r * .128, z + .002, 34 + (i * 37 % 13 - 6))
         for i in range(12): r = i % 3; o += at(muffin(hi(r), i // 3 % 2 == 1, ("m", i)), -.32 + (i // 3 - 1.5) * .130, c + .125 - r * .125, z + .002, i * 40)
         c = S_[1][2]; z = S_[1][0]; o += at(tray(L, .66, .36), .30, c, z) + at(tray(L, .50, .36), -.35, c, z)
         for i in range(5): o += at(baguette(0 if L == 0 and i % 2 else 1 + L, ("s", i), .22), .30 + (i - 2) * .125, c + .02, z + .002, 78)

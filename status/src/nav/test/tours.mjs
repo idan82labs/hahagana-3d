@@ -26,6 +26,8 @@ for (const T of TOURS) {
   }
   if (doPlot) for (const q of paths) panels.push({ title: `${T.id}/${q.id}`, paths: [{ p: q.P.filter((_, i) => i % 6 === 0).map(p => [p.x, p.y, p.z, p.az]) }], rays: q.P.filter((_, i) => i % 45 === 0).map(p => [p.x, p.y, p.az, /arrival|enter|view|roof|fitout/.test(`${T.id}/${q.id}`) ? 1.6 : 12, '#1d4ed8']) });
 }
+// office views: the posts of the curtain wall stand beside the centre of the picture
+if (!only.length) { const V = []; for (const d of w.defs) for (const o of w.officesOn(d.id)) for (const q of spots(w, o.id)) { let a = 90; for (const f of w.lv[d.id].plan.facade || []) for (const t of f.stations || []) { const l = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]), x = f.a[0] + (f.b[0] - f.a[0]) * t / l - q.x, y = f.a[1] + (f.b[1] - f.a[1]) * t / l - q.y; if (Math.hypot(x, y) < 3.3) a = Math.min(a, Math.abs(wrap(Math.atan2(y, x) - q.az)) / D2R); } V.push([q.id, +a.toFixed(1)]); } const bad = V.filter(v => v[1] < 8); if (V.length) ok(bad.length <= V.length * .1, `office views: post in the centre of ${bad.length} of ${V.length} ${JSON.stringify(bad.slice(0, 5))}`); }
 if (doPlot) { for (const [name, L, f, box] of [['tour_L00', L0, p => /arrival/.test(p.title), [-20, -22, 40, 34]], ['tour_L06', L6, p => /offices\/(enter|view|fitout)/.test(p.title), [-3, -3, 74, 30]], ['tour_out', L0, p => /building|day|offices\/floor/.test(p.title), [-85, -110, 145, 125]]]) { const q = panels.filter(f).map(p => ({ ...p, obs: obsOf(L), polys: [{ P: L.outline, ec: '#333' }], box })); if (q.length) console.log('plot', plot(name, { w: 20, h: name === 'tour_out' ? 20 : 14, cols: name === 'tour_out' ? 3 : 2, dpi: 75, panels: q })); } }
 
 // flights: shots ↔ shots, shots ↔ offices, office ↔ office, floors ↔ floors

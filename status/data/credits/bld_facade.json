@@ -1,0 +1,30 @@
+[
+ {
+  "name": "Manrope (variable font)",
+  "author": "The Manrope Project Authors",
+  "license": "OFL-1.1",
+  "url": "https://github.com/googlefonts/manrope",
+  "used_for": "letter outlines of the shop signs coffee, coffee mate and biscuit"
+ },
+ {
+  "name": "Inter Display",
+  "author": "The Inter Project Authors",
+  "license": "OFL-1.1",
+  "url": "https://github.com/rsms/inter",
+  "used_for": "letter outlines of the shop sign sandwich"
+ },
+ {
+  "name": "Liberation Serif",
+  "author": "Google Corporation, Red Hat, Inc.",
+  "license": "OFL-1.1",
+  "url": "https://github.com/liberationfonts",
+  "used_for": "letter outlines of the shop sign art gallery"
+ },
+ {
+  "name": "Caladea",
+  "author": "The Caladea Project Authors",
+  "license": "OFL-1.1",
+  "url": "https://github.com/huertatipografica/Caladea",
+  "used_for": "letter outlines of the shop sign barley-bree"
+ }
+]

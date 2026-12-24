@@ -2,13 +2,13 @@
  {
   "item": "Ceiling lamps of the offices",
   "what_is_missing": "The brochure plans show no ceiling plan",
-  "what_we_assumed": "Direct lamps 1.5 m long across the main facade on the grid of the curtain wall, one per 7-9 m2, moved off the partitions drawn in the brochure; every drawn room has at least one lamp. About 420-450 lm per m2 (400-500 lx on desks)",
+  "what_we_assumed": "Linear lamps 1.5 m long, one per 8 m2. Every closed room drawn in the brochure has its own centred grid, across the glazing it looks through; open space has rows on every second facade module, clear of the drawn partitions; small rooms and corners get a panel or a downlight. About 400-450 lm per m2 (400-500 lx on desks)",
   "confidence": 0.6
  },
  {
   "item": "Ceilings of the office floors",
   "what_is_missing": "No section, no ceiling type",
-  "what_we_assumed": "2.95 m clear height (levels.json). Offices: acoustic field in a 0.30 m gypsum margin with a 12 mm shadow gap at the walls and a pocket for roller blinds at the glass; corridors gypsum with a recessed light line; shelters and stairs without a suspended ceiling",
+  "what_we_assumed": "2.95 m clear height (levels.json). Offices: acoustic field in a 0.30 m gypsum margin with a 12 mm shadow gap at the walls and a pocket for roller blinds at the glass. Next to a slanted facade the tiles follow the facade as deep as the drawn rooms do, behind that the axes of the building. Corridors gypsum with a recessed light line; shelters and stairs without a suspended ceiling",
   "confidence": 0.6
  },
  {
@@ -81,6 +81,12 @@
   "item": "Shelter furniture",
   "what_is_missing": "Drawn on pages 18-22 only",
   "what_we_assumed": "Table and chairs exactly as drawn; floor 1 has none",
+  "confidence": 0.8
+ },
+ {
+  "item": "Slits of 2-4 cm between two walls (floor 5 and floors 6-10, at the shafts north of the corridor)",
+  "what_is_missing": "The plans leave a gap that cannot be built",
+  "what_we_assumed": "Closed with the wall material; everything else stays where the plan shows it",
   "confidence": 0.8
  }
 ]

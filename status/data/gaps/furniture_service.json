@@ -1,8 +1,8 @@
 [
  {
   "item": "door heights and types",
-  "what_is_missing": "No door schedule or section exists; the plans show opening widths, hinges and swings only",
-  "what_we_assumed": "Widths, wall thickness and hand from the digitised plan (L01), heights 2.05 / 2.12 / 2.30 from the plan data, leaf type by room (timber entrance doors, steel fire doors at stairs and service rooms, glazed lobby doors, vented cupboard doors at shafts)",
+  "what_is_missing": "No door schedule or section exists; the plans show opening widths, hinges and swings only. Floors 6-10 exist as a raster plan only",
+  "what_we_assumed": "Widths, wall thickness and hand from the digitised plans L01-L10 (floors 6-10 +-2 to 3 cm); heights 2.05 / 2.10 / 2.12 / 2.30 from the plan data; leaf type by room: timber entrance doors, steel fire doors at stairs and service rooms, glazed lobby doors, two flush leaves with vents at shafts, timber pair at the toilet beside the stairs",
   "confidence": 0.65
  },
  {
@@ -28,6 +28,12 @@
   "what_is_missing": "No manufacturer data; it is not known whether the protected rooms use individual or collective filtration",
   "what_we_assumed": "Collective unit with drum filter, wall blower with hand crank and pre-filter; steel blast door with two-point lever, leaf overlapping the 0.91 opening by 38 mm as drawn; inner glazed sash plus sliding steel shutter; portable toilets in curtain booths",
   "confidence": 0.5
+ },
+ {
+  "item": "fire hose cabinet",
+  "what_is_missing": "Contents and mounting height; the plans draw a 0.90 x 0.28 box",
+  "what_we_assumed": "Steel cabinet 0.90 x 0.25 x 0.90 (drawn 0.28 deep), lower edge 0.70, with hose reel, valve, nozzle and one extinguisher behind a glazed door; cupboards named so in the plans get shaft doors with a fire hose sign",
+  "confidence": 0.6
  },
  {
   "item": "light fittings, diffusers, ducts",

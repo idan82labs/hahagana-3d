@@ -1,0 +1,12 @@
+{
+ "_doc": "Plaza: lit letters of the two STATUS slabs, lanterns, garden lights, parasol cloths of the N corner and of the rear cafe, wooden flower boxes.",
+ "pla_sign_cream": { "set": null, "color": "#fff3da", "rough": 0.45, "metal": 0, "emit": { "color": "#ffe2b4", "knits": 2.6, "channel": "sign" } },
+ "pla_sign_glow": { "set": null, "color": "#ffe2b0", "rough": 0.6, "metal": 0, "emit": { "color": "#ffc478", "knits": 1.5, "channel": "sign" } },
+ "pla_lantern_glass": { "set": null, "color": "#fff4e0", "rough": 0.25, "metal": 0, "emit": { "color": "#ffd29a", "knits": 7.0, "channel": "street" } },
+ "pla_garden_lens": { "set": null, "color": "#fff1d8", "rough": 0.3, "metal": 0, "emit": { "color": "#ffc27a", "knits": 40.0, "channel": "street" } },
+ "pla_uplight_lens": { "set": null, "color": "#f3ead8", "rough": 0.12, "metal": 0, "coat": 1, "coatRough": 0.03, "emit": { "color": "#ffc27a", "knits": 22.0, "channel": "street" } },
+ "pla_fairy": { "set": null, "color": "#ffe6b8", "rough": 0.4, "metal": 0, "emit": { "color": "#ffbe6b", "knits": 26.0, "channel": "street" } },
+ "pla_cloth_navy": { "set": "canvas", "tile": 0.32, "color": "#24407a", "rough": 0.868, "metal": 0, "flags": ["two_sided"], "relief": 0.00019 },
+ "pla_cloth_anthracite": { "set": "canvas", "tile": 0.32, "color": "#3a3d42", "rough": 0.868, "metal": 0, "flags": ["two_sided"], "relief": 0.00019 },
+ "pla_wood_box": { "set": "wood_ipe", "tile": 1.2, "color": "#b98a5e", "rough": 0.62, "metal": 0, "relief": 0.00036 }
+}

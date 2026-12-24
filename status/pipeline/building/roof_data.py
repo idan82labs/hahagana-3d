@@ -19,6 +19,7 @@ import plantools as pt  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 PROBLEMS, NOTES = [], []
+PLAN, LAYOUT = ROOT / "data/plan/L11.json", ROOT / "data/layouts/L11.json"          # roof.py --plan / --layout replace them for tests
 
 
 def problem(s):
@@ -58,21 +59,37 @@ def rect(x0, y0, x1, y1): return box(min(x0, x1), min(y0, y1), max(x0, x1), max(
 
 class Data:
     def __init__(s):
-        s.levels = json.loads((ROOT / "data/levels.json").read_text()); s.LV = {l["id"]: l for l in s.levels["levels"]}
+        s._glow = {}; s.levels = json.loads((ROOT / "data/levels.json").read_text()); s.LV = {l["id"]: l for l in s.levels["levels"]}
         s.ffl = float(s.LV["L11"]["ffl"]); s.slab = float(s.levels["slab"]); s.ceiling = float(s.levels["ceiling"])
         s.ph = json.loads((ROOT / "data/photogrammetry.json").read_text())["roof"]
         s.files = [HERE / "roof_design.json", ROOT / "data/levels.json", ROOT / "data/photogrammetry.json", ROOT / "data/plan/common.json", ROOT / "data/furniture.json"]
         s.core = pt.load_level("L06"); s.common = json.loads((ROOT / "data/plan/common.json").read_text()); s.own = None
-        f = ROOT / "data/plan/L11.json"
-        if f.exists(): s.own = json.loads(f.read_text()); s.files.append(f)
+        f = PLAN
+        if f.exists(): s.own = pt.load_level("L11", own=json.loads(f.read_text())); s.files.append(f); s._overlay()
         else: note("data/plan/L11.json does not exist: walls, doors and rooms come from photogrammetry.json, the top-floor cores and roof_design.json")
-        f = ROOT / "data/layouts/L11.json"; s.layout = json.loads(f.read_text()) if f.exists() else None
+        f = LAYOUT; s.layout = json.loads(f.read_text()) if f.exists() else None
         if s.layout is not None: s.files.append(f)
         s.cat = json.loads((ROOT / "data/furniture.json").read_text()); s.cat = s.cat.get("items", s.cat)
         s.walls = {w["id"]: w for w in s.core["walls"]}; s.doors = {q["id"]: q for q in s.core["doors"]}
         s.raw = json.loads((HERE / "roof_design.json").read_text()); s.D = s._resolve()
         s.inner = Polygon(s.common.get("inner") or s.common["outline"]); s.outline = Polygon(s.common["outline"])
         s.ext = None; s._plants = {}
+
+    def _overlay(s):
+        """plan/L11.json wins over the cores of the top floor wherever both name the same thing"""
+        need = {"walls": ("a", "b", "t"), "doors": ("c", "w", "h"), "stairs": ("poly",), "elevators": ("shaft",), "rooms": ("poly",)}; moved, n = [], 0
+        pts = lambda q: np.array([p[:2] for p in ([q["a"], q["b"]] if "a" in q else [q["c"]] if "c" in q else q.get("poly") or q["shaft"])], float)
+        for k, keys in need.items():
+            at = {q["id"]: i for i, q in enumerate(s.core.get(k, []))}; good = []
+            for q in s.own.get(k, []):
+                miss = [t for t in ("id", *keys) if q.get(t) is None]
+                if miss: problem(f"plan/L11.json: entry {q.get('id', '?')} of {k} has no {', '.join(miss)} and is left out"); continue
+                good.append(q)
+                if q["id"] in at:
+                    p = s.core[k][at[q["id"]]]; A, B = pts(p), pts(q); d = float(np.abs(A - B).max()) if A.shape == B.shape else 9.0; s.core[k][at[q["id"]]] = q; n += 1
+                    if d > .02: moved.append((d, q["id"]))
+            s.own[k] = good
+        note(f"plan/L11.json: {n} walls, doors, wells and rooms replace those of the top floor" + (f", {len(moved)} of them moved: " + ", ".join(f"{i} {'other shape' if d == 9.0 else f'{d:.2f} m'}" for d, i in sorted(moved, reverse=True)[:8]) if moved else ""))
 
     # ---------------------------------------------------------------- formulas
     def wall_rect(s, id):
@@ -149,6 +166,24 @@ class Data:
     def has(s, id):
         return (ROOT / f"assets/furniture/{id}.glb").exists() or s.plant(id) is not None
 
+    def glow(s, id, mats):
+        """glowing surface of a catalogue luminaire that can be seen from outside: (area m2, material, height of its centre, footprint).
+        Closed light profiles have faces towards the fixture itself; a ray along the normal finds them."""
+        from roof_check import load
+        if id not in s._glow:
+            f = ROOT / f"assets/furniture/{id}.glb"; tri, own, m0 = [], [], None
+            for _, m, P, _, _, _, I in load(f, 0) if f.exists() else []:
+                lit = bool((mats.get(m) or {}).get("emit")); m0 = m if lit else m0; tri.append(P[I].astype(float)); own.append(np.full(len(I), lit))
+            if m0 is None: s._glow[id] = (0.0, None, 0.0, (0.0, 0.0)); return s._glow[id]
+            T, lit = np.concatenate(tri), np.concatenate(own); E1, E2 = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]; A = 0.0
+            for t in T[lit]:
+                n = np.cross(t[1] - t[0], t[2] - t[0]); l = float(np.linalg.norm(n))
+                if l < 1e-10: continue
+                n = n / l; o = t.mean(0) + n * 4e-4; h = np.cross(n, E2); d = (E1 * h).sum(1); d = np.where(np.abs(d) < 1e-12, 1e-12, d); q = o - T[:, 0]; u = (q * h).sum(1) / d; k = np.cross(q, E1); v = (k @ n) / d; w = (E2 * k).sum(1) / d
+                if not ((u >= 0) & (v >= 0) & (u + v <= 1) & (w > 0) & (w < 4)).any(): A += l / 2
+            P = T[lit].reshape(-1, 3); s._glow[id] = (A, m0, float((P[:, 2].min() + P[:, 2].max()) / 2), tuple(np.round(np.ptp(P, 0)[:2], 3).tolist()))
+        return s._glow[id]
+
     def plant(s, id):
         """size (w, d, h, z0) of assets/plants/<id>.glb or None"""
         if id not in s._plants:
@@ -179,6 +214,15 @@ class Data:
                     if len(h): out[i] = np.nanmax([out[i], h.max()])
         return out
 
+
+    def exterior_cover(s, z0, z1):
+        """plan area covered by upward faces of bld_exterior.glb between two absolute heights (empty if the file is missing)"""
+        f = ROOT / "assets/geo/bld_exterior.glb"; out = []
+        if not f.exists(): return Polygon()
+        if s.ext is None: s.ext = read_glb(f)
+        for P, I in s.ext:
+            T = P[I].astype(float); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); l = np.linalg.norm(n, axis=1); m = (l > 1e-7) & (n[:, 2] > .99 * l) & (T[:, :, 2].min(1) >= z0) & (T[:, :, 2].max(1) <= z1); out += [Polygon(t[:, :2]) for t in T[m]]
+        return unary_union([q for q in out if q.area > 1e-7]) if out else Polygon()
 
     def exterior_section(s, z):
         """2-D segments of bld_exterior.glb at the absolute height z, None if the file is missing"""

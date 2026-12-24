@@ -1,12 +1,12 @@
 // What the interface can do. Components call these; everything visible follows from the two stores (ctx.store and app.ui).
-import { t, n, nameOf } from './i18n.js';
+import { t, n, nameOf, officeName } from './i18n.js';
 
 const INSIDE = new Set(['office', 'walk', 'tour']);
 export function createActions(app) {
   const { ctx, store, data, ui, cam } = app, apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
-  const base = o => ({ layout: o?.layout_default || 'plan', palette: data.palettes[0]?.id || 'oak' });
+  const base = o => ({ layout: data.shown(o, o?.layout_default || 'plan'), palette: data.palettes[0]?.id || 'oak' });
   /** current fit-out of an office */
-  app.fit = id => { const b = base(data.byId.get(id)); return { layout: store.get('layouts')[id] || b.layout, palette: store.get('palettes')[id] || b.palette }; };
+  app.fit = id => { const o = data.byId.get(id), b = base(o); return { layout: data.shown(o, store.get('layouts')[id] || b.layout), palette: store.get('palettes')[id] || b.palette }; };
   app.modded = id => { const b = base(data.byId.get(id)), f = app.fit(id); return f.layout !== b.layout || f.palette !== b.palette; };
   function write(fits) { // {officeId: {layout, palette}} – defaults are left out so that links stay short
     const layouts = { ...store.get('layouts') }, palettes = { ...store.get('palettes') };
@@ -45,7 +45,7 @@ export function createActions(app) {
 
     enter(id, i = 0, stay = false) {
       const o = data.byId.get(id); if (!o) return; if (!store.get('level') && !ui.get('home')) ui.set({ home: cam.pose() });
-      ui.set({ viewIndex: i, end: null, big: false, ...(stay ? {} : { start: false, tab: null }) }); cam.enter(o, i); app.say(`${t('office', { no: o.no })}. ${t('mode.looking', { dir: app.dir(o.views[i]?.bearing ?? 0) })}`);
+      ui.set({ viewIndex: i, end: null, big: false, ...(stay ? {} : { start: false, tab: null }) }); cam.enter(o, i); app.say(`${officeName(o)}. ${t('mode.looking', { dir: app.dir(o.views[i]?.bearing ?? 0) })}`);
     },
     /** the opposite side: another view of the same office, or the neighbour across the corridor */
     other() {
@@ -69,7 +69,7 @@ export function createActions(app) {
     /** the compass: the usual picture of whatever is open */
     recentre() { const o = data.byId.get(store.get('office')), l = store.get('level'); if (inside()) return; if (o) cam.office(o); else if (l) cam.level(l); else A.home(); },
 
-    setFit(id, patch) { const a = app.fit(id), b = { ...a, ...patch }; if (a.layout === b.layout && a.palette === b.palette) return; write({ [id]: b }); ui.merge('compare', { [id]: { a, b, side: 'b' } }); },
+    setFit(id, patch) { const a = app.fit(id), b = { ...a, ...patch }; b.layout = data.shown(data.byId.get(id), b.layout); if (a.layout === b.layout && a.palette === b.palette) return; write({ [id]: b }); ui.merge('compare', { [id]: { a, b, side: 'b' } }); },
     compare(id, side) { const c = ui.get('compare')[id]; if (!c || c.side === side) return; write({ [id]: c[side] }); ui.merge('compare', { [id]: { ...c, side } }); },
     fitFloor(id) {
       const o = data.byId.get(id), f = app.fit(id), before = [store.get('layouts'), store.get('palettes')], l = data.byLevel[o.level]; write(Object.fromEntries(l.map(q => [q.id, f])));
@@ -84,7 +84,7 @@ export function createActions(app) {
     escape() {
       const u = ui.get(); if (u.sheet) ui.set({ sheet: null }); else if (u.hidden) A.hide(false); else if (u.end) ui.set({ end: null }); else if (phone() && u.tab) { if (store.get('office') && u.tab === 'floors' && !inside()) A.back(); else ui.set({ tab: null }); } else if (u.big) ui.set({ big: false }); else if (inside()) A.leave(); else if (store.get('office')) A.back(); else if (store.get('level')) A.closeStart(); else return false; return true;
     },
-    counts: () => n('share.fits', new Set([...Object.keys(store.get('layouts')), ...Object.keys(store.get('palettes'))]).size),
+    counts: () => { const c = new Set([...Object.keys(store.get('layouts')), ...Object.keys(store.get('palettes'))]).size; return c ? n('share.fits', c) : ''; },
   };
   return A;
 }

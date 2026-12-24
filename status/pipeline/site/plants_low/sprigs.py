@@ -20,7 +20,6 @@ Z = np.array([0, 0, 1.0])
 def jit(rng, a): return rng.normal(size=3) * a
 
 
-def shoot(s, pts, r, col, col2=None, seg=6): s.tube(pts, r, col, col2, seg)
 
 
 # ------------------------------------------------------------------ lavender

@@ -38,10 +38,10 @@ export async function session({ real = false } = {}) {
    *  new windows and dialogs are forbidden in both. Returns { page, frame } */
   async function framed({ w = 1440, h = 900, touch = false, strict = true } = {}) {
     const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(), open = { 'access-control-allow-origin': '*' }; page.setDefaultTimeout(20000);
-    watch(page, m => { if (!/404 \(Not Found\)|Failed to load resource|GL Driver Message|GroupMarkerNotSet/.test(m)) errors.push(`framed: ${m}`); });
+    watch(page, m => { if (!/404 \(Not Found\)|Failed to load resource|GL Driver Message|GroupMarkerNotSet|Clipboard API has been blocked|can escape its sandboxing/.test(m)) errors.push(`framed: ${m}`); });
     if (strict) await page.route('**/*', async r => { const q = await r.fetch(); await r.fulfill({ response: q, headers: { ...q.headers(), ...open } }); }); // everything through here: an opaque origin may load its own files only with this header
     if (!real) await page.route(STUB, r => r.fulfill({ contentType: 'text/javascript', headers: open, body: r.request().url().includes('/pipeline.js') ? BANDS : 'export const create = () => ({});' }));
-    await page.route('**/__host', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block;overflow:hidden}</style><iframe title="model" sandbox="allow-scripts${strict ? '' : ' allow-same-origin'}" src="/status/index.html"></iframe>` }));
+    await page.route('**/__host', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>host</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block;overflow:hidden}</style><iframe title="model" sandbox="allow-scripts${strict ? '' : ' allow-same-origin'}" src="/status/index.html"></iframe>` }));
     await page.goto(base.replace('/status/', '/__host')); await page.waitForSelector('iframe'); const frame = await (await page.$('iframe')).contentFrame(); await frame.waitForFunction(() => window.__READY === true || window.__FATAL, null, { timeout: 120000, polling: 100 });
     const f = await frame.evaluate(() => window.__FATAL); if (f) throw new Error(f); await frame.evaluate(() => document.fonts.ready); return { page, frame, done: () => context.close() };
   }

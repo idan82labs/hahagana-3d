@@ -1,0 +1,168 @@
+"""Tree meshes: bark tubes with trunk flare, bent foliage cards, normals bent to clump and crown, occlusion through a voxel field of the leaves, wind weights, GLB writer.
+Local frame z up, metres, origin on the ground at the trunk; glTF X = x, Y = z, Z = -y."""
+import json, math, struct
+import numpy as np
+from common import *
+from atlas import lay
+
+_out = {}
+
+
+class Cells:
+    """card geometry data from the picture files (window metres, tight outline); uv stay local (0..1 of the window, v up) until the export"""
+    def __init__(s): s.c, s.ids = {}, []
+    def __getitem__(s, n):
+        if n not in s.c:
+            f = next(d / f"{n}.npz" for d in (CELL, CACHE / "clump", FAR) if (d / f"{n}.npz").exists()); z = np.load(f); s.c[n] = dict(name=n, a=z["a"], win=z["win"].astype(float), id=len(s.ids)); s.ids.append(n)
+        return s.c[n]
+    def outline(s, n, ny, thr=60, levels=None):
+        """tight strip around the opaque pixels -> y[ny+1], xl, xr (metres, from the lowest to the highest row)"""
+        c = s[n]; key = (n, ny, None if levels is None else tuple(levels))
+        if key in _out: return _out[key]
+        a = c["a"] > thr; h, w = a.shape; x0, y0, x1, y1 = c["win"]; rows = np.nonzero(a.any(1))[0]; L = np.argmax(a[rows], 1) - .8; R = w - np.argmax(a[rows][:, ::-1], 1) + .8; top, bot = rows[0] - .8, rows[-1] + 1.8; yy = rows + .5
+        def fit(lv):
+            j = np.clip(np.searchsorted(lv, yy, side="right") - 1, 0, len(lv) - 2); t = (yy - lv[j]) / np.maximum(lv[j + 1] - lv[j], 1e-6); o = []
+            for e, sg in ((L, -1.), (R, 1.)):
+                v = np.full(len(lv), -1e9); q = e * sg
+                for k in range(len(lv)): m = np.abs(yy - lv[k]) <= max(1.5, .10 * (bot - top) / (len(lv) - 1)); v[k] = q[m].max() if m.any() else -1e9
+                v = np.where(v < -1e8, np.interp(lv, yy, q), v)
+                lim = 2.5 if sg < 0 else w + 2.5; v = np.minimum(v, lim)                         # never into the neighbour in the atlas
+                for _ in range(160):
+                    d = q - (v[j] * (1 - t) + v[j + 1] * t); k = int(np.argmax(d))
+                    if d[k] <= .05: break
+                    n2 = (1 - t[k]) ** 2 + t[k] ** 2; v[j[k]] += d[k] * (1 - t[k]) / n2; v[j[k] + 1] += d[k] * t[k] / n2; v = np.minimum(v, lim)
+                o.append(v * sg)
+            return o, float(np.trapezoid(o[1] - o[0], lv))
+        if levels is None:
+            lv = np.linspace(top, bot, ny + 1); best = (*fit(lv), lv); g = rng_of("outline", n, ny)
+            for i in range(0 if ny == 1 else 60 * (ny - 1)):
+                l = best[2].copy(); q = g.integers(1, ny); l[q] = np.clip(l[q] + g.normal() * .15 * (bot - top), l[q - 1] + 3, l[q + 1] - 3); f = fit(l)
+                if f[1] < best[1]: best = (*f, l)
+        else: lv = top + (bot - top) * (1 - np.asarray(levels, float))[::-1]; best = (*fit(lv), lv)
+        (xl, xr), _, lv = best; f = lambda q: x0 + q / w * (x1 - x0); _out[key] = tuple(v[::-1].copy() for v in (y1 - lv / h * (y1 - y0), f(xl), f(xr))); return _out[key]
+    def share(s, n, ny=2):
+        """opaque share inside the tight outline and leaf area of the card (m2)"""
+        c = s[n]; y, a, b = s.outline(n, ny); x0, y0, x1, y1 = c["win"]; m = float((c["a"] > 127).mean()) * (x1 - x0) * (y1 - y0); return m / max(1e-9, float(np.trapezoid(b - a, y))), m
+
+
+CE = Cells()
+
+
+class Mesh:
+    """one material; K = per triangle: cell id (foliage) or -1"""
+    def __init__(s): s.a, s.f, s.k, s.n = [], [], [], 0
+    def add(s, P, N, U, C, W, F, cell=-1):
+        n = len(P); s.a.append(np.column_stack([P, N, U, np.broadcast_to(C, (n, 4)), np.broadcast_to(W, (n, 2)), np.full(n, float(cell))])); s.f.append(np.asarray(F, np.int64).reshape(-1, 3) + s.n); s.k.append(np.full(len(s.f[-1]), cell)); s.n += n; return s
+    def done(s): return np.concatenate(s.a), np.concatenate(s.f)
+    @property
+    def tris(s): return sum(len(f) for f in s.f)
+
+
+# ---------------------------------------------------------------- bark
+def rdp(P, tol):
+    """indices kept by Ramer-Douglas-Peucker with a tolerance per point"""
+    keep = np.zeros(len(P), bool); keep[[0, -1]] = True; st = [(0, len(P) - 1)]
+    while st:
+        a, b = st.pop()
+        if b - a < 2: continue
+        d = P[b] - P[a]; l = np.linalg.norm(d); q = P[a + 1:b] - P[a]; h = np.linalg.norm(q - np.outer(np.clip(q @ d / max(l * l, 1e-12), 0, 1), d), axis=1) / tol[a + 1:b]; k = int(np.argmax(h))
+        if h[k] > 1: k += a + 1; keep[k] = True; st += [(a, k), (k, b)]
+    return np.nonzero(keep)[0]
+
+
+def tube(m, P, R, sides, tile=(1, 1), flare=None, bumps=None, tint=(1, 1, 1), wind=None, ph=0.0, v0=0.0, ao=1.0, collar=0.0, close=False, rough_ring=0.0, r=None):
+    """bark along a polyline.  flare = (amount, height, [(lobes, strength, phase)…]) for the foot, bumps(theta, length, point) -> relative radius change; whole texture repeats round the stem, v keeps the texture square"""
+    P, R = np.asarray(P, float), np.asarray(R, float).copy(); n = len(P); T = np.empty_like(P); T[1:-1] = unit(P[2:] - P[1:-1]) + unit(P[1:-1] - P[:-2]); T[0] = P[1] - P[0]; T[-1] = P[-1] - P[-2]; T = unit(T); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    if collar: R = R * (1 + collar * np.exp(-L / np.maximum(R[0] * 2.2, 1e-4)))
+    X = np.empty_like(P); x = ortho(T[0], (.2, .9, .1) if abs(T[0][2]) > .6 else UP)[0]
+    for i in range(n): x = unit(x - T[i] * (x @ T[i])); X[i] = x
+    Y = np.cross(T, X); th = np.arange(sides + 1) / sides * 2 * np.pi; c, s = np.cos(th), np.sin(th); rad = np.repeat(R[:, None], sides + 1, 1)
+    if flare:
+        a, h, lob = flare; z = np.maximum(P[:, 2], 0); e = np.exp(-z / h)[:, None]; e2 = np.exp(-z / (h * 2.6))[:, None]; w = sum(k[1] * np.cos(k[0] * th + k[2] + .25 * z[:, None]) for k in lob); rad = rad * (1 + a * e * (1 + w) + .16 * e2 * w)
+    if bumps: rad = rad * (1 + bumps(th[None], L[:, None], P))
+    rad[:, -1] = rad[:, 0]; Q = P[:, None] + rad[..., None] * (c[None, :, None] * X[:, None] + s[None, :, None] * Y[:, None])
+    du = (np.roll(Q[:, :-1], -1, 1) - np.roll(Q[:, :-1], 1, 1)); du = np.concatenate([du, du[:, :1]], 1); dv = np.gradient(Q, axis=0) if n > 2 else np.repeat((Q[1] - Q[0])[None], 2, 0); N = unit(np.cross(du, dv)); sg = np.sign((N * (Q - P[:, None])).sum(-1)); N = N * np.where(sg == 0, 1, sg)[..., None]
+    k = max(1, round(2 * math.pi * float(np.average(R, weights=np.gradient(L) + 1e-6)) / tile[0])); U = np.broadcast_to(th / (2 * np.pi) * k * tile[0], (n, sides + 1)); f = k * tile[0] / np.maximum(2 * np.pi * R, 1e-4); f = np.minimum(f, f.min() * 3); V = v0 + np.r_[0, np.cumsum(np.diff(L) * (f[1:] + f[:-1]) / 2)]; V = np.repeat(V[:, None], sides + 1, 1)
+    i, j = np.meshgrid(np.arange(n - 1), np.arange(sides), indexing="ij"); a = (i * (sides + 1) + j).ravel(); w = sides + 1; F = np.concatenate([np.stack([a, a + 1, a + w + 1], 1), np.stack([a, a + w + 1, a + w], 1)])
+    g = np.cross(Q.reshape(-1, 3)[F[0, 1]] - Q.reshape(-1, 3)[F[0, 0]], Q.reshape(-1, 3)[F[0, 2]] - Q.reshape(-1, 3)[F[0, 0]])
+    if g @ N.reshape(-1, 3)[F[0, 0]] < 0: F = F[:, ::-1]
+    W = np.zeros((n, 2)) if wind is None else np.column_stack([np.clip(wind, 0, 1), np.full(n, ph % 1)]); C = np.concatenate([np.broadcast_to(np.asarray(tint, float).reshape(-1, 1, 3) if np.ndim(tint) == 2 else np.asarray(tint, float), (n, sides + 1, 3)), np.broadcast_to(np.asarray(ao, float).reshape(-1, 1, 1) if np.ndim(ao) else ao, (n, sides + 1, 1))], 2)
+    m.add(Q.reshape(-1, 3), N.reshape(-1, 3), np.stack([U, V], -1).reshape(-1, 2), C.reshape(-1, 4), np.repeat(W, sides + 1, 0), F)
+    if close: e = m.n; m.add(np.vstack([P[-1:], Q[-1]]), np.repeat(T[-1:], sides + 2, 0), np.vstack([[0, 0], np.column_stack([c, s]) * R[-1]]), np.r_[np.asarray(tint, float).ravel()[-3:], 1.], W[-1], [(0, q + 1, q + 2) for q in range(sides)])
+    return m
+
+
+# ---------------------------------------------------------------- foliage cards
+class Cards:
+    """list of cards of one material"""
+    def __init__(s): s.d = {k: [] for k in ("cell", "p", "d", "u", "s", "curl", "fold", "twist", "tint", "ph", "w", "k", "sx")}
+    def add(s, cell, p, d, u, scale=1.0, curl=0.0, fold=0.0, twist=0.0, tint=(1, 1, 1), ph=0.0, w=0.0, k=0, sx=1.0):
+        for a, v in zip(s.d.values(), (cell, p, d, u, scale, curl, fold, twist, tint, ph, w, k, sx)): a.append(v)
+    def done(s): return {k: np.array(v) if k == "cell" else np.array(v, float) for k, v in s.d.items()}
+    def __len__(s): return len(s.d["p"])
+
+
+def card_grid(cell, D, ny, nx, levels=None):
+    """vertices (n, ny+1, nx+1, 3), geometric normals, local uv for the cards D (dict of rows) of one cell"""
+    y, xl, xr = CE.outline(cell, ny, levels=levels); q = np.linspace(0, 1, nx + 1); X = xl[:, None] * (1 - q) + xr[:, None] * q; Yy = np.repeat(y[:, None], nx + 1, 1); x0, y0, x1, y1 = CE[cell]["win"]; U = np.stack([(X - x0) / (x1 - x0), (Yy - y0) / (y1 - y0)], -1)
+    n = len(D["p"]); S = D["s"][:, None, None]; L = max(y[-1], 1e-6); t = np.clip(Yy / L, 0, 1)[None]; cu, fo, tw = (D[k][:, None, None] for k in ("curl", "fold", "twist")); x = X[None] * S * D["sx"][:, None, None]; z = np.abs(x) * np.sin(fo); x = x * np.cos(fo) * np.ones_like(z); a = cu * t; sm = np.abs(cu) < 1e-3; Rr = L * S / np.where(sm, 1, cu); yb = np.where(sm | (Yy[None] < 0), Yy[None] * S, Rr * np.sin(a)); zb = np.where(sm | (Yy[None] < 0), 0, -Rr * (1 - np.cos(a)))
+    ny_, nz_ = np.sin(a) * np.ones_like(z), np.cos(a) * np.ones_like(z); nx_ = -np.sign(X)[None] * np.sin(fo) * np.ones_like(z); yb, zb = yb + z * ny_, zb + z * nz_; c, w = np.cos(tw * t), np.sin(tw * t); x, zb = x * c - zb * w, x * w + zb * c; nx_, nz_ = nx_ * c - nz_ * w, nx_ * w + nz_ * c
+    A, B, C = (v[:, None, None] for v in ortho(D["d"], D["u"])); P = D["p"][:, None, None] + x[..., None] * A + yb[..., None] * B + zb[..., None] * C; G = unit(nx_[..., None] * A + ny_[..., None] * B + nz_[..., None] * C); return P, G, np.broadcast_to(U, P.shape[:3] + (2,)), t
+
+
+def grid_faces(ny, nx): j, i = np.meshgrid(np.arange(ny), np.arange(nx), indexing="ij"); a = (j * (nx + 1) + i).ravel(); w = nx + 1; return np.stack([np.stack([a, a + 1, a + w + 1], 1), np.stack([a, a + w + 1, a + w], 1)], 1).reshape(-1, 3)
+
+
+def foliage(m, cards, outward, res=(2, 1), bend=.75, field=None, tipwind=.12, ao=(.12, 1.0, 1.0), ao_w=None, shade=.0, cell_res=None):
+    """cards -> mesh.  outward(P, k) = bent normal; ao = (floor, ceiling, gamma) applied to the mean transmittance through `field`"""
+    D = cards.done() if isinstance(cards, Cards) else cards
+    for cell in sorted(set(D["cell"])):
+        ny, nx = (cell_res or {}).get(cell, res); q = {k: v[D["cell"] == cell] for k, v in D.items()}; P, G, U, t = card_grid(cell, q, ny, nx); n, h, w = P.shape[:3]; O = outward(P.reshape(-1, 3), np.repeat(q["k"].astype(int), h * w)).reshape(P.shape); s = np.sign((G * O).sum(-1).mean((1, 2))); s[s == 0] = 1; G = G * s[:, None, None, None]; N = unit(G * (1 - bend) + O * bend)
+        g = (N * G).sum(-1, keepdims=True); N = unit(N + G * np.maximum(0, .06 - g))                                             # never past the edge of the card: the renderer flips normals of back faces
+        A = np.ones((n, h, w)) if field is None else field.light(P.reshape(-1, 3)).reshape(n, h, w); A = np.clip(ao[0] + (ao[1] - ao[0]) * A ** ao[2], 0, 1); T = np.broadcast_to(q["tint"][:, None, None], P.shape) * (1 - shade * (1 - A))[..., None]; W = np.stack([np.clip(q["w"][:, None, None] + tipwind * t * q["s"][:, None, None], 0, 1) * np.ones((n, h, w)), np.broadcast_to(q["ph"][:, None, None] % 1, (n, h, w))], -1)
+        F = grid_faces(ny, nx); F = np.concatenate([(F if e > 0 else F[:, ::-1]) + i * h * w for i, e in enumerate(s)]); m.add(P.reshape(-1, 3), N.reshape(-1, 3), U.reshape(-1, 2), np.concatenate([T, A[..., None]], -1).reshape(-1, 4), W.reshape(-1, 2), F, CE[cell]["id"])
+    return m
+
+
+class Field:
+    """voxel field of leaf area: how much of the sky is seen from a point"""
+    def __init__(s, cards, cell=.28, G=.5, extra=None, dirs=48, up=.35):
+        D = cards.done() if isinstance(cards, Cards) else cards; s.c, s.dirs, s.up = cell, dirs, up; Q, A = [], []
+        for c in sorted(set(D["cell"])): q = {k: v[D["cell"] == c] for k, v in D.items()}; P = card_grid(c, q, 3, 2)[0]; M = (P[:, :-1, :-1] + P[:, 1:, 1:]) / 2; Q.append(M.reshape(-1, 3)); A.append(np.repeat(CE.share(c)[1] * q["s"] ** 2 * q["sx"] / 6, 6))
+        if extra is not None: Q.append(extra[0]); A.append(extra[1])
+        Q, A = np.concatenate(Q), np.concatenate(A); s.lo = Q.min(0) - 2 * cell; n = np.ceil((Q.max(0) + 2 * cell - s.lo) / cell).astype(int); g = np.zeros(n); f = (Q - s.lo) / cell - .5; i = np.floor(f).astype(int); f -= i
+        for k in range(8): o = np.array([k & 1, k >> 1 & 1, k >> 2]); w = np.prod(np.where(o, f, 1 - f), 1); np.add.at(g, tuple((i + o).T), w * A * G / cell ** 3)
+        s.g = g; s.area = A.sum()
+    def light(s, P): return transmit(P, s.g, s.lo, s.c, s.dirs, .6, lambda D: np.maximum(0, s.up + (1 - s.up) * D[:, 2]) + .06)
+
+
+# ---------------------------------------------------------------- output
+def occlude_bark(m, field, floor=.10, ground=.35):
+    """multiplies the bark occlusion with the light that comes through the crown"""
+    for a in m.a: z = np.maximum(a[:, 2], 0); a[:, 11] = np.clip(a[:, 11] * (floor + (1 - floor) * field.light(a[:, :3] + a[:, 3:6] * .12)) * (1 - ground * np.exp(-z / .35)), 0, 1)
+    return m
+
+
+def write_glb(path, lods, kind="near", extras=None):
+    """lods = [{material: Mesh}]"""
+    L = lay(kind); W, H = L["size"]; names = CE.ids; B, V, A, G = bytearray(), [], [], []; mats = sorted({m for l in lods for m in l})
+    def view(b, tgt, stride=None):
+        while len(B) % 4: B.append(0)
+        v = dict(buffer=0, byteOffset=len(B), byteLength=len(b), target=tgt); v.update({"byteStride": stride} if stride else {}); B.extend(b); V.append(v); return len(V) - 1
+    def acc(v, ct, typ, n, norm=False, lo=None, hi=None): a = dict(bufferView=v, componentType=ct, count=n, type=typ); a.update({"normalized": True} if norm else {}); a.update({"min": lo, "max": hi} if lo else {}); A.append(a); return len(A) - 1
+    nodes, meshes, tris, box = [], [], [], []
+    for i, l in enumerate(lods):
+        prims, nt = [], 0
+        for mat in sorted(l):
+            a, f = l[mat].done(); id_ = np.round(a[:, 14]).astype(int); U = a[:, 6:8].copy(); fol = id_[0] >= 0
+            if fol:
+                R = np.array([L["cells"][n]["rect"] if n in L["cells"] else (0, 0, 1, 1) for n in names], float)[id_]; U = np.column_stack([(R[:, 0] + U[:, 0] * R[:, 2]) / W, 1 - (R[:, 1] + (1 - U[:, 1]) * R[:, 3]) / H])
+            P = np.column_stack([a[:, 0], a[:, 2], -a[:, 1]]).astype(np.float32); N = unit(np.column_stack([a[:, 3], a[:, 5], -a[:, 4]])); n = len(P); box.append((P.min(0), P.max(0))); q = lambda v, k, t: np.clip(np.round(v * k), -k, k).astype(t); C = q(np.clip(a[:, 8:12], 0, 1), 255, np.uint8); w2 = q(np.clip(a[:, 12:14], 0, 1), 255, np.uint8)
+            at = dict(POSITION=acc(view(P.tobytes(), 34962, 12), 5126, "VEC3", n, lo=P.min(0).tolist(), hi=P.max(0).tolist()), NORMAL=acc(view(np.column_stack([q(N, 127, np.int8), np.zeros(n, np.int8)]).tobytes(), 34962, 4), 5120, "VEC3", n, True))
+            at["TEXCOORD_0"] = acc(view(np.clip(np.round(U * 65535), 0, 65535).astype(np.uint16).tobytes(), 34962, 4), 5123, "VEC2", n, True) if fol else acc(view(U.astype(np.float32).tobytes(), 34962, 8), 5126, "VEC2", n)
+            at["COLOR_0"] = acc(view(C.tobytes(), 34962, 4), 5121, "VEC4", n, True); at["_WIND"] = acc(view(np.column_stack([w2, np.zeros((n, 2), np.uint8)]).tobytes(), 34962, 4), 5121, "VEC2", n, True); big = n > 65535; ix = acc(view(f.astype(np.uint32 if big else np.uint16).tobytes(), 34963), 5125 if big else 5123, "SCALAR", f.size)
+            prims.append(dict(attributes=at, indices=ix, material=mats.index(mat))); nt += len(f)
+        meshes.append(dict(name=f"{path.stem}_LOD{i}", primitives=prims)); nodes.append(dict(name=f"LOD{i}", mesh=i)); tris.append(int(nt))
+    lo, hi = np.min([b[0] for b in box], 0), np.max([b[1] for b in box], 0)
+    J = dict(asset=dict(version="2.0", generator="status trees"), extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"], scene=0, scenes=[dict(nodes=[len(nodes)])], nodes=nodes + [dict(name=path.stem, children=list(range(len(nodes))), extras=extras or {})], meshes=meshes, materials=[dict(name=m, doubleSided=not m.startswith("bark"), pbrMetallicRoughness=dict(metallicFactor=0)) for m in mats], accessors=A, bufferViews=V, buffers=[dict(byteLength=len(B))])
+    j = json.dumps(J, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); B.extend(b"\0" * (-len(B) % 4)); path.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(j) + len(B)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(B), 0x004E4942) + bytes(B)); return tris, [float(v) for v in (lo[0], -hi[2], lo[1], hi[0], -lo[2], hi[1])]

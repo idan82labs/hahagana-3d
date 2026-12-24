@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Roof garden (level L11): python3 status/pipeline/building/roof.py [--draft dir] [--if-changed]
 
-  assets/geo/bld_L11.glb        absolute heights, deck = FFL of L11; nodes L11/slab floor walls ceiling glass frames trim stairs led equipment
+  assets/geo/bld_L11.glb        absolute heights, deck = FFL of L11; nodes L11/slab floor walls ceiling glass frames trim stairs led equipment proxy (coarse, for ray-traced reflections)
   assets/geo/bld_roof_tree_*.glb    potted trees and the blossom tree, instanced assets with LOD0..LOD2
   data/instances/bld_L11.json   doors, lamps, furniture, planters, plants; z above the deck
   data/lights/L11.json          all luminaires for the light baker; z above the deck
   data/materials.d/bld_roof.json, data/gaps/bld_roof.json
 
-Inputs: plan, photogrammetry, levels, furniture catalogue, roof_design.json (roof_data.py). Geometry: roof_parts.py, roof_shell.py, roof_fit.py."""
+Inputs: plan, photogrammetry, levels, furniture catalogue, roof_design.json (roof_data.py). Geometry: roof_parts.py, roof_shell.py, roof_fit.py, roof_proxy.py."""
 import argparse, json, math, sys, time
 from collections import Counter
 from pathlib import Path
@@ -22,13 +22,14 @@ from roof_data import NOTES, PROBLEMS, ROOT, note, polys, problem  # noqa: E402
 from roof_fit import Fit  # noqa: E402
 from roof_materials import MATERIALS, TABLE  # noqa: E402
 from roof_parts import G  # noqa: E402
+from roof_proxy import Proxy  # noqa: E402
 from roof_shell import Shell  # noqa: E402
 from roof_trees import add_wind  # noqa: E402
 
 BUDGET = 180_000
 
 
-class Roof(Shell, Fit):
+class Roof(Shell, Fit, Proxy):
     def __init__(s):
         s.D = rd.Data(); s.d = s.D.D; s.g = G(s.D.ffl); s.items, s.lamps, s.obst, s.missing, s.trunks = [], [], [], set(), {}; s.mats = {**TABLE, **MATERIALS}; s.stem_at = [t["p"] for t in s.d["trees"] if t.get("p")]
 
@@ -40,26 +41,67 @@ class Roof(Shell, Fit):
         it = {"id": id, "p": [round(float(p[0]), 4), round(float(p[1]), 4)], "z": round(float(z), 4), "rot": round(float(rot) % 360, 2)}
         if abs(sc - 1) > 1e-6: it["s"] = round(float(sc), 4)
         if wd: it["wd"] = [round(float(q), 4) for q in wd]
-        it.update(v=len(s.items) % 8, office=0, part=part); s.items.append(it); return it
+        it.update(v=len(s.items) % 8, office=0, part=part)
+        if ref in ("plan", "layout"): it["ref"] = ref
+        s.items.append(it); return it
 
-    def lamp(s, c, z, size, klm, color, rot=0.0, kind="lamp", up=False, dirn=None):
-        q = {"office": 0, "c": [round(float(c[0]), 3), round(float(c[1]), 3), round(float(z), 3)], "size": [round(float(v), 3) for v in size], "rot": round(float(rot) % 360, 2), "klm": round(float(klm), 3), "color": color, "kind": kind}
-        if up or dirn: q["dir"] = dirn or [0, 0, 1]
-        s.lamps.append(q)
+    def lamp(s, c, z, size, mat, rot=0.0, kind="lamp", dirn=None, area=None, **more):
+        """luminaire that is modelled as a glowing surface: flux = pi * luminance of the material * glowing area"""
+        a = size[0] * size[1] if area is None else area
+        if not s.knits(mat): problem(f"lamp {kind}: material {mat} does not glow")
+        s.lamps.append({"office": 0, "c": [round(float(c[0]), 3), round(float(c[1]), 3), round(float(z), 3)], "size": [round(float(v), 3) for v in size], "rot": round(float(rot) % 360, 2), "klm": round(math.pi * s.knits(mat) * a, 3), "color": s.colour(mat), "kind": kind, **({"dir": dirn} if dirn else {}), **more})
 
-    def strip_lamp(s, c, z, length, w, rot, klm_m, kind): s.lamp(c, z, (length, w), klm_m * length, s.colour("led_warm"), rot, kind)
+    def fixture(s, id, p, z, rot=0.0, dirn=None):
+        """catalogue luminaire: glowing area and height are read from its GLB"""
+        area, mat, zc, size = s.D.glow(id, s.mats); s.add(id, p, z=z, rot=rot, part="lights")
+        if not area: problem(f"{id} has no glowing surface"); return
+        s.lamp(p, z + zc, size, mat, rot, id, dirn, area)
 
     def build(s):
-        for f in ("shapes", "build_blocks", "stair_heads", "build_slab", "build_deck", "build_balustrade", "build_canopies", "build_cladding", "build_screens", "build_tower_screen", "build_planters", "build_trees", "build_furniture", "build_festoon", "build_tech", "extra_items", "check"):
+        for f in ("shapes", "build_blocks", "stair_heads", "build_slab", "build_deck", "build_balustrade", "build_canopies", "build_cladding", "build_screens", "build_tower_screen", "build_planters", "build_trees", "build_furniture", "build_festoon", "build_tech", "extra_items", "build_proxy", "compare_plan", "check"):
             t = time.time(); n = s.g.K.tri_count(); getattr(s, f)(); s.log = getattr(s, "log", []) + [f"{f} {s.g.K.tri_count() - n} tris {time.time() - t:.1f}s"]
 
     def extra_items(s):
-        """objects of plan/L11.json and layouts/L11.json"""
-        for src in (s.D.own, s.D.layout):
-            for q in (src or {}).get("items", []):
-                if "id" not in q or "p" not in q: problem(f"layout item without id or p: {json.dumps(q)[:80]}"); continue
-                if any(i["id"] == q["id"] and math.dist(i["p"], q["p"][:2]) < .6 for i in s.items): continue
-                s.add(q["id"], q["p"], z=q.get("z", 0), rot=q.get("rot", 0), wd=q.get("wd"), part="furniture", ref="layout")
+        """objects of plan/L11.json (items, fixtures) and layouts/L11.json (at the top or per area, variant plan); they replace own furniture that stands in their place"""
+        L = s.D.layout or {}; todo = [("plan", q) for k in ("items", "fixtures") for q in (s.D.own or {}).get(k, [])] + [("layout", q) for q in (L.get("items", []) if isinstance(L, dict) else L)]
+        for k, v in (L.items() if isinstance(L, dict) else ()):
+            if not isinstance(v, dict): continue
+            v = v if "items" in v else v.get("plan") or {}; todo += [("layout", q) for q in v.get("items", [])]
+            for t in ("walls", "doors"):
+                if v.get(t): problem(f"layouts/L11.json: {len(v[t])} {t} of {k} are not built, the roof garden takes only items from a layout")
+        for src, q in todo:
+            if "id" not in q or "p" not in q: problem(f"{src} item without id or p: {json.dumps(q)[:80]}"); continue
+            if not s.D.has(q["id"]) and not q["id"].startswith("assets/"): problem(f"{src} item {q['id']} at {q['p']} is not in the furniture catalogue and is left out"); continue
+            if any(i["id"] == q["id"] and math.dist(i["p"], q["p"][:2]) < .6 for i in s.items): continue
+            it = s.add(q["id"], q["p"], z=q.get("z", 0), rot=q.get("rot", 0), wd=q.get("wd"), part="furniture", ref=src); f = s.foot_of(it); out = [i for i in s.items if i is not it and i["part"] == "furniture" and i.get("ref") is None and f is not None and s.foot_of(i) is not None and s.foot_of(i).intersection(f).area > .01]
+            if out: note(f"{src} item {q['id']} at {q['p'][:2]} replaces " + ", ".join(i["id"] for i in out)); s.items = [i for i in s.items if not any(i is o for o in out)]
+
+    def compare_plan(s):
+        """reports what plan/L11.json shows and the model does not have"""
+        P = s.D.own
+        if not P: return
+        rooms = [r for b in s.blocks.values() for r in b.rooms]; solid = s.foot.difference(unary_union([r.poly for r in rooms])).union(s.screen); edge = s.inner.boundary.buffer(.45); lv = unary_union([LineString([q["a"], q["b"]]).buffer(.2) for q in s.d["screens"]["louvred"]]); built = unary_union([solid, edge, lv, unary_union([q.cut for b in s.blocks.values() for q in b.doors])]).buffer(.03); common = 0
+        for q in [*P.get("walls", []), *P.get("solids", [])]:
+            if "a" in q: g = LineString([q["a"][:2], q["b"][:2]]).buffer(q["t"] / 2, cap_style=2)
+            elif q.get("poly"): g = Polygon([p[:2] for p in q["poly"]]).buffer(0)
+            elif q.get("c") and q.get("r"): g = Point(q["c"][:2]).buffer(q["r"])
+            else: problem(f"plan/L11.json: solid {q.get('id')} has no shape"); continue
+            m = g.difference(built).area
+            if m > max(.03, .08 * g.area):
+                if q.get("src") == "common": common += 1
+                else: problem(f"plan/L11.json: {q.get('kind', 'solid')} {q.get('id')} is not in the model ({m:.2f} of {g.area:.2f} m2 missing around {g.centroid.x:.1f}, {g.centroid.y:.1f})")
+        have = [(q.c, q.w) for b in s.blocks.values() for q in b.doors] + [((s.d["screens"]["wall"]["gate"]["at"], s.d["screens"]["wall"]["line"][0][1]), s.d["screens"]["wall"]["gate"]["w"])]
+        for q in s.d["screens"]["louvred"]: u = np.subtract(q["b"], q["a"]); u = u / np.linalg.norm(u); have.append((np.add(q["a"], u * sum(q["gate"]) / 2), q["gate"][1] - q["gate"][0]))
+        for q in P.get("doors", []):
+            d, w = min(((math.dist(c, q["c"][:2]), w) for c, w in have), key=lambda t: t[0])
+            if d > .35 or abs(w - q["w"]) > .15:
+                if q.get("src") == "common": common += 1
+                else: problem(f"plan/L11.json: door {q['id']} at {tuple(np.round(q['c'][:2], 2).tolist())} is not in the model" + (f" (nearest door {d:.2f} m away)" if d > .35 else f" with its width ({w:.2f} instead of {q['w']:.2f} m)"))
+        if common: note(f"plan/L11.json: {common} walls and doors of the common plan have no counterpart on the roof")
+        for k in ("inner", "outline"):
+            if P.get(k) and s.D.common.get(k): m = Polygon([p[:2] for p in P[k]]).buffer(0).symmetric_difference(Polygon([p[:2] for p in s.D.common[k]]).buffer(0)).area; m > 1 and problem(f"plan/L11.json: {k} differs by {m:.1f} m2 from common.json; the deck follows common.json because the parapets of bld_exterior.glb do")
+        other = {k: len(v) for k, v in P.items() if isinstance(v, (list, dict)) and v and k not in ("walls", "solids", "doors", "stairs", "elevators", "rooms", "inner", "outline", "slab", "items", "fixtures", "applies_to", "source", "built_by", "notes", "corners", "facade", "dims", "symbols", "differences")}
+        if other: problem("plan/L11.json: not used by the generator: " + ", ".join(f"{k} ({n})" for k, n in other.items()))
 
     # ------------------------------------------------------------------ checks
     def foot_of(s, i):
@@ -96,7 +138,7 @@ class Roof(Shell, Fit):
         rows = lambda q: ",\n".join(json.dumps(i, separators=(",", ":"), ensure_ascii=False) for i in q); head = {"schema": "status-instances/1", "level": "L11", "frame": "B, z above the finished floor of the level", "inside": False, "asset": None}
         w(out / "data/instances/bld_L11.json").write_text(json.dumps(head, ensure_ascii=False)[:-1] + ', "items": [\n' + rows(s.items) + "\n]}\n"); w(out / "data/lights/L11.json").write_text("[\n" + rows(s.lamps) + "\n]\n")
         if out == ROOT:
-            G_ = [{"what": n, "level": "L11"} for n in NOTES] + s.d.get("gaps", []); w(ROOT / "data/gaps/bld_roof.json").write_text(json.dumps(G_, indent=1, ensure_ascii=False) + "\n")
+            G_ = [{"item": "Roof garden, generator", "what_is_missing": n, "what_we_assumed": None, "confidence": None} for n in [*PROBLEMS, *(q for q in NOTES if "does not exist" in q or "bld_exterior" in q)]] + s.d.get("gaps", []); w(ROOT / "data/gaps/bld_roof.json").write_text(json.dumps(G_, indent=1, ensure_ascii=False) + "\n")
         return f
 
 
@@ -106,8 +148,11 @@ def write_materials():
 
 
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(); a.add_argument("--draft", help="write below this folder instead of status/"); a.add_argument("--if-changed", action="store_true"); a.add_argument("--level"); a = a.parse_args(); out = Path(a.draft) if a.draft else ROOT; t = time.time(); R = Roof(); f = out / "assets/geo/bld_L11.glb"
-    src = [p for p in R.D.files + list(HERE.glob("roof*.py")) + [ROOT / "assets/geo/bld_exterior.glb", ROOT / "data/plan/L11.json", ROOT / "data/layouts/L11.json"] if p.exists()]
+    a = argparse.ArgumentParser(); a.add_argument("--draft", help="write below this folder instead of status/"); a.add_argument("--if-changed", action="store_true"); a.add_argument("--level"); a.add_argument("--plan", help="test: this file instead of data/plan/L11.json"); a.add_argument("--layout", help="test: this file instead of data/layouts/L11.json"); a = a.parse_args()
+    if a.plan: rd.PLAN = Path(a.plan)
+    if a.layout: rd.LAYOUT = Path(a.layout)
+    out = Path(a.draft) if a.draft else ROOT; t = time.time(); R = Roof(); f = out / "assets/geo/bld_L11.glb"
+    src = [p for p in R.D.files + list(HERE.glob("roof*.py")) + [ROOT / "assets/geo/bld_exterior.glb", rd.PLAN, rd.LAYOUT] if p.exists()]
     if a.if_changed and f.exists() and f.stat().st_mtime > max(p.stat().st_mtime for p in src): print("bld_L11 is up to date"); sys.exit(0)
     if out == ROOT: write_materials()
     R.build(); f = R.save(out); n = {k: p.tri_count() for k, p in R.g.K.parts.items()}; c = Counter(i["part"] for i in R.items)

@@ -1,0 +1,68 @@
+[
+ {
+  "item": "Roof garden, generator",
+  "what_is_missing": "data/plan/L11.json does not exist: walls, doors and rooms come from photogrammetry.json, the top-floor cores and roof_design.json",
+  "what_we_assumed": null,
+  "confidence": null
+ },
+ {
+  "item": "Roof plan of the terrace level",
+  "what_is_missing": "The brochure has no plan of the roof; only the aerial picture (page 5), the terrace picture (page 4), two original renders and the virtual tour show it.",
+  "what_we_assumed": "Head houses stand on the cores of the floor below, their outlines and the pergolas come from the solved cameras, inner walls and doors follow the core plan. If data/plan/L11.json appears, its doors and stairs win.",
+  "confidence": 0.7
+ },
+ {
+  "item": "Technical zone behind the white screen wall",
+  "what_is_missing": "No picture shows it.",
+  "what_we_assumed": "Heat pumps, ventilation units, ducts, tanks and a small solar field in rows with 0.6 m walkways, sized for a 1,000 m2 office floor plate.",
+  "confidence": 0.35
+ },
+ {
+  "item": "Solar panels on the pergolas",
+  "what_is_missing": "Every picture shows light ribbed roof sheets between dark louvres, no solar modules.",
+  "what_we_assumed": "Pavilions get ribbed sheets and louvres as pictured; 24 solar modules stand in the technical zone.",
+  "confidence": 0.7
+ },
+ {
+  "item": "Balustrade beside the tower screen",
+  "what_is_missing": "The 1.4 m between the set-back run over the balcony slot and the end of the tower screen is hidden in all pictures.",
+  "what_we_assumed": "Closed with one more glass panel on the kerb strip of the facade.",
+  "confidence": 0.6
+ },
+ {
+  "item": "South-east end of the terrace",
+  "what_is_missing": "Seen only from far away: dark planting, timber planter, screens.",
+  "what_we_assumed": "Planting belt along the edge, louvred screens between block B and the north parapet, louvres over the end wall like at the other end.",
+  "confidence": 0.45
+ },
+ {
+  "item": "Tower terrace at the north-west",
+  "what_is_missing": "Partly visible above the parapet: umbrella, tree, planter.",
+  "what_we_assumed": "Two lounge groups, one umbrella, a long planter along the screen.",
+  "confidence": 0.5
+ },
+ {
+  "item": "Furniture groups",
+  "what_is_missing": "Page 5 shows about 20 groups, some hidden by people and plants.",
+  "what_we_assumed": "Positions of umbrellas, big plants, bar and lounge groups are measured, chairs are arranged around them.",
+  "confidence": 0.65
+ },
+ {
+  "item": "People",
+  "what_is_missing": "Page 5 shows about 60 people on the terrace.",
+  "what_we_assumed": "No figures: the catalogue has none.",
+  "confidence": 1.0
+ },
+ {
+  "item": "Deck slabs",
+  "what_is_missing": "Formats can be read only roughly: long boards at the north-west, a larger grid in the east.",
+  "what_we_assumed": "Porcelain 1.20 x 0.30 m and 1.20 x 0.60 m with 4 mm joints.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Power of the luminaires",
+  "what_is_missing": "Only their appearance in the dusk picture is known.",
+  "what_we_assumed": "Opal globes 0.14 klm, light lines 0.35 klm/m, wall washers 1.1 klm/m, so that timber, deck and globes keep the ratio of the picture at dusk.",
+  "confidence": 0.5
+ }
+]

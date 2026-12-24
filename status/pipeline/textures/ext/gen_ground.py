@@ -39,27 +39,27 @@ def road_paint():
 
 def soil():
     """dark garden soil for beds and planters"""
-    s = scan("brown_mud_dry"); c = _grade(s, "#624c39", .92, .62); finish("soil", c, .92 + .05 * (1 - rng01(s["height"])), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=rng01(s["height"]), relief=.03, own=False)
+    s = scan("brown_mud_dry"); c = _grade(s, "#624c39", .92, .62); finish("soil", c, .92 + .05 * (1 - rng01(s["height"])), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=rng01(s["height"]), relief=.03, own=False, rdo=16)
 
 
 def soil_dry():
     """the Nesher lots: pale grey-beige clay, shrinkage cracks, limestone chips"""
-    s = scan("dry_ground_rocks"); c = _grade(s, "#b3a38b", .85, .50, 140, .25); finish("soil_dry", c, np.full(c.shape[:2], .93, f32) + .03 * (1 - rng01(s["height"])), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=rng01(s["height"]), relief=.045, own=False)
+    s = scan("dry_ground_rocks"); c = _grade(s, "#b3a38b", .85, .50, 140, .25); finish("soil_dry", c, np.full(c.shape[:2], .93, f32) + .03 * (1 - rng01(s["height"])), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=rng01(s["height"]), relief=.045, own=False, rdo=16)
 
 
 def gravel():
     """crushed limestone 16-25 mm, light grey with a warm dust"""
-    s = scan("gravel_floor_02"); k = Kit("gravel", 2.0, 2048); c = _grade(s, "#aba497", .95, .55); c = mix(c, np.array([.42, .36, .28], f32), .14 * smooth(-.6, 1.6, k.fbm(4, 60, 1.1)) + .12 * (1 - rng01(s["height"]))); finish("gravel", c, .88 + .06 * (1 - rng01(s["height"])), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=rng01(s["height"]), relief=.028, own=False)
+    s = scan("gravel_floor_02"); k = Kit("gravel", 2.0, 2048); c = _grade(s, "#aba497", .95, .55); c = mix(c, np.array([.42, .36, .28], f32), .14 * smooth(-.6, 1.6, k.fbm(4, 60, 1.1)) + .12 * (1 - rng01(s["height"]))); finish("gravel", c, .88 + .06 * (1 - rng01(s["height"])), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=rng01(s["height"]), relief=.028, own=False, rdo=16)
 
 
 def grass_lawn():
     """kikuyu lawn, a little sun-tired"""
-    s = scan("Grass004"); k = Kit("grass_lawn", 2.0, 2048); c = _grade(s, "#5b7434", .95, .82); up = rng01(s["height"]); y = smooth(-.2, 2.0, k.fbm(4, 160, 1.0)); c = mix(c, c * np.array([1.45, 1.12, .9], f32), .45 * y); c *= (.62 + .5 * up)[..., None]; finish("grass_lawn", c, .78 + .12 * (1 - up), normal=_amp(s["normal"], .9), ao=s["ao"], height=up, relief=.035, own=False)
+    s = scan("Grass004"); k = Kit("grass_lawn", 2.0, 2048); c = _grade(s, "#5b7434", .95, .82); up = rng01(s["height"]); y = smooth(-.2, 2.0, k.fbm(4, 160, 1.0)); c = mix(c, c * np.array([1.45, 1.12, .9], f32), .45 * y); c *= (.62 + .5 * up)[..., None]; finish("grass_lawn", c, .78 + .12 * (1 - up), normal=_amp(s["normal"], .9), ao=s["ao"], height=up, relief=.035, own=False, rdo=16)
 
 
 def grass_dry():
     """summer-dry grass over soil"""
-    s = scan("withered_grass"); k = Kit("grass_dry", 2.0, 2048); c = _grade(s, "#ae976e", 1.22, .92, 110, .4); up = rng01(s["height"]); g = smooth(.6, 1.9, k.fbm(4, 90, 1.0)); c = mix(c, lum(c)[..., None] * np.array([.86, 1.10, .50], f32) * .8, .22 * g); finish("grass_dry", c, .86 + .08 * (1 - up), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=up, relief=.035, own=False)
+    s = scan("withered_grass"); k = Kit("grass_dry", 2.0, 2048); c = _grade(s, "#ae976e", 1.22, .92, 110, .4); up = rng01(s["height"]); g = smooth(.6, 1.9, k.fbm(4, 90, 1.0)); c = mix(c, lum(c)[..., None] * np.array([.86, 1.10, .50], f32) * .8, .22 * g); finish("grass_dry", c, .86 + .08 * (1 - up), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=up, relief=.035, own=False, rdo=16)
 
 
 def scrub():
@@ -67,9 +67,9 @@ def scrub():
     n = 2048; k = Kit("scrub", 4.0, n); A = scan("dry_ground_rocks"); B = scan("withered_grass"); G = scan("forrest_ground_01"); T = lambda a: np.tile(_px(a, n // 2), (2, 2) + (1,) * (a.ndim - 2)); L = []
     for s, m, ct, st, f in ((A, "#a5967c", .85, .50, lambda a: a), (B, "#a08d5f", 1.0, .85, T), (G, "#6f7544", 1.0, .8, T)): L.append((f(_grade(s, m, ct, st, 110, .25)), f(s["normal"]), f(s["ao"]), rng01(f(s["height"]))))
     straw = k.fbm(4, 260, .9); weed = k.fbm(5, 200, .9); W = np.stack([.55 * L[0][3], .55 * L[1][3] + .55 * straw + .1, .55 * L[2][3] + .55 * weed - .15], -1); W = np.maximum(0, W - W.max(-1, keepdims=True) + .22); W /= W.sum(-1, keepdims=True)
-    c, nm = (sum(l[j] * W[..., i:i + 1] for i, l in enumerate(L)) for j in (0, 1)); ao, h = (sum(l[j] * W[..., i] for i, l in enumerate(L)) for j in (2, 3)); finish("scrub", c, .88 + .07 * (1 - h), normal=nm / np.linalg.norm(nm, axis=2, keepdims=True), ao=ao, height=rng01(h + .15 * unit(W[..., 1] + W[..., 2])), relief=.06, own=True, noisy=True)
+    c, nm = (sum(l[j] * W[..., i:i + 1] for i, l in enumerate(L)) for j in (0, 1)); ao, h = (sum(l[j] * W[..., i] for i, l in enumerate(L)) for j in (2, 3)); finish("scrub", c, .88 + .07 * (1 - h), normal=nm / np.linalg.norm(nm, axis=2, keepdims=True), ao=ao, height=rng01(h + .15 * unit(W[..., 1] + W[..., 2])), relief=.06, own=True, noisy=True, rdo=16)
 
 
 def mulch():
     """shredded bark mulch in the planting beds"""
-    s = scan("wood_chips"); k = Kit("mulch", 2.0, 2048); c = _grade(s, "#61462f", .85, .72); up = rng01(s["height"]); finish("mulch", c * (.7 + .4 * up)[..., None], .88 + .07 * (1 - up), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=up, relief=.03, own=False)
+    s = scan("wood_chips"); k = Kit("mulch", 2.0, 2048); c = _grade(s, "#61462f", .85, .72); up = rng01(s["height"]); finish("mulch", c * (.7 + .4 * up)[..., None], .88 + .07 * (1 - up), normal=_amp(s["normal"], 1.0), ao=s["ao"], height=up, relief=.03, own=False, rdo=16)

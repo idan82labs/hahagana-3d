@@ -18,7 +18,7 @@ class Ctx:
     def __init__(s, g):
         s.g, s.k = g, Kit()
         for n, q in dict(floor="floor", slab="slab", walls="walls", ceil="ceiling", lights="lights", core="core", led="led", glass="glass", frames="frames").items(): setattr(s, n, s.k.part(f"L00/{q}"))
-        s.items, s.lamps, s.over, s.busy, s.skip = [], [], [], [], []          # skip: items of the layout that a built-in piece replaces
+        s.bevels = set(); s.items, s.lamps, s.over, s.busy, s.skip = [], [], [], [], []          # skip: items of the layout that a built-in piece replaces
 
     # ------------------------------------------------------------ instances and lamps
     def say(s, t): s.g.problems.append(t) if t not in s.g.problems else None
@@ -36,11 +36,11 @@ class Ctx:
     def lamp(s, id, p, rot=0.0, z=None, wd=None, ref=None, more=None):
         """ceiling lamp hung at z (default: the ceiling above p) and its entry in the lights file"""
         z = s.ceil_at(p) if z is None else z; it = s.add(id, p, rot, z, wd, "lights", ref, more); l = A.light(id) if it else None
-        if l: s._lit(id, p, rot, z, l, (wd[0] / A.CAT[id]["size"][0]) if wd and id in A.CAT else 1.0)
+        if l: s._lit(id, p, rot, z, l, (wd[0] / A.CAT[id]["size"][0]) if wd and id in A.CAT else 1.0, (more or {}).get("s", 1.0))
         return it
 
-    def _lit(s, kind, p, rot, z, l, k=1.0):
-        a = math.radians(rot); c, q = math.cos(a), math.sin(a); x, y, h = l["c"]; x *= k
+    def _lit(s, kind, p, rot, z, l, k=1.0, u=1.0):
+        a = math.radians(rot); c, q = math.cos(a), math.sin(a); x, y, h = (e * u for e in l["c"]); x *= k; l = dict(l, size=[e * u for e in l["size"]], klm=l["klm"] * u * u)
         s.lamps.append(dict(office=0, c=[round(float(p[0] + x * c - y * q), 3), round(float(p[1] + x * q + y * c), 3), round(float(z + h), 3)], size=[round(float(l["size"][0] * k), 3), round(float(l["size"][1]), 3)], rot=round(float(rot) % 360, 2), klm=round(float(l["klm"] * k), 3), color=l["color"], kind=kind))
 
     def lit_furniture(s):
@@ -48,7 +48,7 @@ class Ctx:
         for i in s.items:
             if i["part"] == "lights" or "wd" in i and i["id"] not in A.CAT: continue
             l = A.light(i["id"])
-            if l and l["channel"] in ("common", "retail"): s._lit(i["id"], i["p"], i["rot"], i["z"], l, (i["wd"][0] / A.CAT[i["id"]]["size"][0]) if i.get("wd") and i["id"] in A.CAT else 1.0)
+            if l and l["channel"] in ("common", "retail"): s._lit(i["id"], i["p"], i["rot"], i["z"], l, (i["wd"][0] / A.CAT[i["id"]]["size"][0]) if i.get("wd") and i["id"] in A.CAT else 1.0, i.get("s", 1.0))
 
     def glow(s, mat, poly, z, kind="line", part=None):
         """modelled light surface that looks down"""
@@ -58,9 +58,9 @@ class Ctx:
             down(part or s.lights, mat, p, z); r = p.minimum_rotated_rectangle; c = list(r.exterior.coords); a, b = math.dist(c[0], c[1]), math.dist(c[1], c[2]); u = np.subtract(c[1], c[0]) if a >= b else np.subtract(c[2], c[1])
             s.lamps.append(dict(office=0, c=[round(r.centroid.x, 3), round(r.centroid.y, 3), round(z, 3)], size=[round(max(a, b), 3), round(min(a, b), 3)], rot=round(math.degrees(math.atan2(u[1], u[0])) % 180, 2), klm=round(math.pi * e["knits"] * p.area, 3), color=e["color"], kind=kind))
 
-    def spot(s, p, z, r=.055, mat="bld_spot_shop", rim="metal_black", seg=12):
-        """recessed downlight: rim ring 4 mm proud, lens a little inside"""
-        l = Loc(s.lights, p, 0, z); lathe(l, rim, (0, 0, 0), [(r, .02), (r, -.002), (r + .004, -.004), (r + .014, -.004), (r + .016, 0)][::-1], seg)
+    def spot(s, p, z, r=.055, mat="bld_spot_shop", rim="metal_black", seg=12, can=0):
+        """recessed downlight: rim ring 4 mm proud, lens a little inside; can = visible height of the housing above z"""
+        l = Loc(s.lights, p, 0, z); lathe(l, rim, (0, 0, 0), [(r, .02), (r, -.002), (r + .004, -.004), (r + .014, -.004), (r + .016, 0)] + ([(r + .016, can)] if can else []), seg)
         a = np.linspace(0, 2 * math.pi, seg + 1)[:-1]; e = MAT[mat]["emit"]; ring_ = [(p[0] + r * math.cos(t), p[1] + r * math.sin(t)) for t in a]; s.lights.flat(mat, ring_, (), z + .018, False)
         s.lamps.append(dict(office=0, c=[round(float(p[0]), 3), round(float(p[1]), 3), round(z, 3)], size=[2 * r, 2 * r], rot=0, klm=round(math.pi * e["knits"] * math.pi * r * r, 3), color=e["color"], kind="spot"))
 
@@ -91,7 +91,7 @@ class Ctx:
 
     def board(s, poly, z, mat="ceiling_gypsum", gap=.0, rot=0.0, org=(0, 0), holes=None, lip=.05, color=None):
         """suspended board; gap = shadow joint along its edge; lip = visible height of the edge"""
-        g = poly.buffer(-gap, join_style=2) if gap else poly; g = g.difference(holes) if holes is not None else g; down(s.ceil, mat, g, z, rot, org, color)
+        g = poly.buffer(-gap, join_style=2) if gap else poly; g = g.buffer(-.004, join_style=2).buffer(.004, join_style=2); g = g.difference(holes) if holes is not None else g; down(s.ceil, mat, g, z, rot, org, color)
         if lip:
             for p in polys(g):
                 p = orient(p, 1.0); s.ceil.sides(mat, ring(p.exterior.coords), z, z + lip)
@@ -103,6 +103,7 @@ class Ctx:
         e = low.buffer(.02, join_style=2).intersection(high.buffer(.02, join_style=2)); g = e.buffer(w, join_style=2, cap_style=3).intersection(low).buffer(-.001, join_style=2).buffer(.001, join_style=2) if not e.is_empty else Polygon()
         g = unary_union([p for p in polys(g) if p.area > .05]) if not g.is_empty else g
         if g.is_empty: return g
+        g = g.buffer(.009, join_style=2).difference(high.poly if hasattr(high, "poly") else high); g = unary_union([p for p in polys(g) if p.area > .05]); low = g
         for p in polys(g): drop(s.ceil, mat, p.minimum_rotated_rectangle.intersection(low.buffer(.002)) if p.minimum_rotated_rectangle.area < p.area * 1.02 else p, zl, top, ch, bottom)
         s.cover(g, zl); return g
 
@@ -127,7 +128,10 @@ class Wall:
         full = x0 is None and x1 is None; c0, c1 = (CB if full and y == 0 and s.f.ends[k] > 0 and s.L > .05 else 0 for k in (0, 1)); x0 = c0 if x0 is None else x0; x1 = s.L - c1 if x1 is None else x1; uvo = (s.u0, 0) if uvo is None else uvo; g = s.region(x0, x1, z0, s.top if z1 is None else z1, lap, extra)
         for l, a, b in s.split(z0, z1):
             for q in polys2(g.intersection(sbox(x0 - 1, a, x1 + 1, b))): flat(l, mat, q, y, uvo, color, turn)
-            if c1: q = CB * 1.42; l.tris(mat, [(x1, 0, a), (x1 + CB, CB, a), (x1 + CB, CB, b), (x1, 0, b)], [(x1 + uvo[0], a), (x1 + q + uvo[0], a), (x1 + q + uvo[0], b), (x1 + uvo[0], b)], [[0, 1, 2], [0, 2, 3]], np.tile((.7071, -.7071, 0), (4, 1)), color)
+            for c, x, d in ((c0, x0, -1), (c1, x1, 1)):
+                key = (*(round(v, 2) for v in s.f.P(x + d * CB)), round(a, 2))
+                if not c or key in s.C.bevels: continue
+                s.C.bevels.add(key); q = CB * 1.42 * d; k = slice(None, None, d); l.tris(mat, [(x, 0, a), (x + d * CB, CB, a), (x + d * CB, CB, b), (x, 0, b)][k], [(x + uvo[0], a), (x + q + uvo[0], a), (x + q + uvo[0], b), (x + uvo[0], b)][k], [[0, 1, 2], [0, 2, 3]], np.tile((.7071 * d, -.7071, 0), (4, 1)), color)
 
     def slat(s, x0, x1, z0=0.0, z1=None, seed=1, lap=LAP, extra=(), ends=True, **k):
         d = k.get("d", .03) + .004

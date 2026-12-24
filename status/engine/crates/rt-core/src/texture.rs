@@ -55,7 +55,7 @@ pub(crate) fn srgb_lut() -> &'static [f32; 256] {
 impl Texture {
     pub fn new(mut levels: Vec<Image>, map: Map) -> Option<Texture> {
         let srgb = map == Map::Albedo;
-        if levels.first().is_none_or(|l| l.w == 0 || l.h == 0 || l.px.len() != l.w * l.h) {
+        if levels.is_empty() || levels.iter().any(|l| l.w == 0 || l.h == 0 || l.px.len() != l.w * l.h) {
             return None;
         }
         while levels.last().unwrap().w.max(levels.last().unwrap().h) > 1 {

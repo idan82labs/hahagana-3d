@@ -69,13 +69,14 @@ def _run(src, dst, *opt):
     if p.returncode or not Path(dst).exists(): sys.exit(p.stdout[-3000:] + p.stderr[-3000:])
 
 
-def encode_set(name, L, q=(230, 170), rdo=2.5, out=None, comp=2, level=1):
-    """q = ETC1S quality of (albedo, arh); rdo = UASTC lambda of the normal map (level 1 is as good as 2 once RDO is on, in 40 % of the time). Returns bytes per file."""
+def encode_set(name, L, q=(230, 170), rdo=2.5, out=None, comp=2, level=1, only=None):
+    """q = ETC1S quality of (albedo, arh); rdo = UASTC lambda of the normal map (level 1 is as good as 2 once RDO is on, in 40 % of the time). only = e.g. ("normal",). Returns bytes per file."""
     if not BASISU.exists(): sys.exit("run pipeline/textures/build_basisu.sh first")
     d = Path(out or ROOT / "assets/tex") / name; d.mkdir(parents=True, exist_ok=True); t = CACHE / "dds" / name; t.mkdir(parents=True, exist_ok=True)
     for i, (k, f, o) in enumerate((("albedo", lin2srgb, ("-etc1s", "-q", q[0], "-comp_level", comp)), ("normal", lambda x: x * .5 + .5, ("-uastc", "-linear", "-uastc_level", level, "-uastc_rdo_l", rdo, "-uastc_rdo_d", 4096, "-ktx2_zstandard_level", 20)), ("arh", lambda x: x, ("-etc1s", "-linear", "-q", q[1], "-comp_level", comp)))):
+        if only and k not in only: continue
         _dds(t / f"{k}.dds", [f(m[i])[::-1] for m in L]); _run(t / f"{k}.dds", d / f"{k}.ktx2", *o); (t / f"{k}.dds").unlink()
-    s = {k: (d / f"{k}.ktx2").stat().st_size for k in ("albedo", "normal", "arh")}; print(f"{name}: " + ", ".join(f"{k} {v / 1024:.0f}" for k, v in s.items()) + f" = {sum(s.values()) / 1024:.0f} kB", flush=True); return s
+    s = {k: (d / f"{k}.ktx2").stat().st_size for k in ("albedo", "normal", "arh") if (d / f"{k}.ktx2").exists()}; print(f"{name}: " + ", ".join(f"{k} {v / 1024:.0f}" for k, v in s.items()) + f" = {sum(s.values()) / 1024:.0f} kB", flush=True); return s
 
 
 def decode(path, level=0):

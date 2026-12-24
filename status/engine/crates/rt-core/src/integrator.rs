@@ -23,7 +23,8 @@ pub struct Options {
     pub rr_start: u32,
     /// number of panes seen by the camera (directly or in mirrors) whose reflected and transmitted light are both followed
     pub split_glass: u32,
-    /// vertices with one shadow ray per light strategy instead of one in total
+    /// Surfaces with one shadow ray each for sun, sky and lamps; later ones send one in total, mostly towards the strongest. Use a large number where the
+    /// sources are kept apart (light baking): the sum does not need it, the share of the weaker ones does.
     pub full_nee: u32,
     /// upper limit for one light contribution after a bounce, kilonits (0 = off): removes fireflies at the price of a little energy
     pub clamp: f32,
@@ -52,6 +53,7 @@ pub enum Source {
 pub struct FirstHit {
     /// share of the pixel (product of glass reflectances / transmittances on the way)
     pub weight: Vec3,
+    /// reflectance; `LAMP` for things that shine
     pub albedo: Vec3,
     pub normal: Vec3,
     /// path length from the camera, metres; INFINITY = sky
@@ -60,10 +62,12 @@ pub struct FirstHit {
     pub inst: u32,
     pub prim: u32,
 }
+/// Guide value of lamps, above any reflectance: the denoiser then never mixes a lamp with the white ceiling around it
+pub const LAMP: Vec3 = Vec3::splat(4.0);
 /// Receives what a path finds
 pub trait Visitor {
-    /// `value` = radiance x path throughput (x weights). `bounces` = 0: light directly from the source, possibly through glass; else it was scattered or
-    /// mirrored on the way.
+    /// `value` = radiance x path throughput (x weights). `bounces` = how often the light was scattered or mirrored between its source and the camera (or the
+    /// receiver of `World::irradiance`); 0 = straight from the source, possibly through glass.
     fn light(&mut self, src: Source, bounces: u32, value: Vec3);
     #[inline(always)]
     fn first(&mut self, _: &FirstHit) {}
@@ -91,6 +95,14 @@ impl Visitor for Radiance {
             self.distance = f.distance;
             self.seen = true;
         }
+    }
+}
+
+struct Receiver<'a, V>(&'a mut V);
+impl<V: Visitor> Visitor for Receiver<'_, V> {
+    #[inline(always)]
+    fn light(&mut self, src: Source, bounces: u32, value: Vec3) {
+        self.0.light(src, bounces - 1, value * PI);
     }
 }
 
@@ -150,15 +162,13 @@ impl World<'_> {
     /// One sample of the irradiance (kilolux) on a surface element at `p` with unit normal `n`: the contributions' mean is E, light directly from the
     /// sun, sky or a lamp has `bounces` = 0. `err` = distance by which rays start above the surface.
     pub fn irradiance(&self, p: Vec3, n: Vec3, err: f32, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
+        // a white surface in front of a camera, whose radiance is E / π and whose own scattering does not count
+        let v = &mut Receiver(v);
         let b = Bsdf::lambert(Vec3::ONE, n, n, n);
-        let mut path = Path { ray: Ray::new(p, n), beta: Vec3::splat(PI), pdf: 0.0, from: p, from_n: n, dist: 0.0, bounces: 0, specular: false, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0 };
+        let path = Path { ray: Ray::new(p, n), beta: Vec3::ONE, pdf: 0.0, from: p, from_n: n, dist: 0.0, bounces: 0, specular: true, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0 };
         self.next_event(&b, p, p, err, &path, s, o, v);
-        let u = s.next_2d();
-        let Some((d, w, pdf)) = b.sample(u, 0.5) else { return };
-        path.ray = Ray::new(offset_origin(p, n, err), d);
-        path.beta *= w;
-        path.pdf = pdf;
-        self.walk(path, s, o, v);
+        let Some((d, w, pdf)) = b.sample(s.next_2d(), 0.5) else { return };
+        self.walk(Path { ray: Ray::new(offset_origin(p, n, err), d), beta: w, pdf, bounces: 1, specular: false, ..path }, s, o, v);
     }
 
     fn walk(&self, start: Path, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
@@ -219,7 +229,7 @@ impl World<'_> {
         if m.is_emissive() && max3(q.base) < 0.02 {
             // a black lamp reflects nothing worth following
             if p.primary {
-                v.first(&FirstHit { weight: p.beta, albedo: Vec3::ONE, normal: n, distance: p.total, p: sf.p, inst: sf.inst, prim: sf.prim });
+                v.first(&FirstHit { weight: p.beta, albedo: LAMP, normal: n, distance: p.total, p: sf.p, inst: sf.inst, prim: sf.prim });
             }
             return None;
         }
@@ -288,20 +298,23 @@ impl World<'_> {
             return None;
         }
         // every pane is a slightly different mirror
-        let mut n = if front { sf.ns } else { -sf.ns };
-        let mut tint = Vec3::ONE;
+        let (mut g, mut n) = (*g, if front { sf.ns } else { -sf.ns });
+        let mut mirror = n;
         if let Some(pane) = &sf.pane {
-            n = g.normal(n, sf.dpdu.normalize_or_zero(), sf.dpdv.normalize_or_zero(), sf.uv, pane);
-            tint = pane.tint();
+            let side = if front { 1.0 } else { -1.0 };
+            let [outer, inner] = g.normals(sf.ng, sf.uv, pane).map(|n| n * side);
+            g = g.of(pane);
+            (n, mirror) = (outer, outer);
+            // the second image comes from the inner sheet, behind the glass and coating of the first
+            if g.ghost > 0.0 && s.next_1d() < g.ghost * g.rt(-n.dot(d), front).1.y / g.t.y {
+                mirror = inner;
+            }
         }
-        let c = -n.dot(d);
-        if c < 1e-3 {
+        if -n.dot(d) < 1e-3 {
             n = ng;
         }
-        let (r, mut t) = g.rt(-n.dot(d), front);
-        let r = (r * tint).min(Vec3::ONE);
-        t = t.min(Vec3::ONE - r);
-        let mut dir_r = reflect(-d, n);
+        let (r, t) = g.rt(-n.dot(d), front);
+        let mut dir_r = reflect(-d, mirror);
         if dir_r.dot(ng) < 1e-4 {
             dir_r = reflect(-d, ng);
         }
@@ -321,7 +334,7 @@ impl World<'_> {
             let q = reflected(p, r);
             if opaque {
                 p.beta *= t;
-                self.shade(p, sf, ng, front, &Params { base: g.backing, spec: 0.0, rough: 0.6, ..Default::default() }, n, Some(*g), s, o, v).then_some(Some(q)).or_else(|| { *p = q; Some(None) })
+                self.shade(p, sf, ng, front, &Params { base: g.backing, spec: 0.0, rough: 0.6, ..Default::default() }, n, Some(g), s, o, v).then_some(Some(q)).or_else(|| { *p = q; Some(None) })
             } else {
                 p.beta *= t;
                 p.ray = Ray::new(offset_origin(sf.p, -ng, sf.err), d);
@@ -339,7 +352,7 @@ impl World<'_> {
             } else {
                 p.beta *= t / (1.0 - q);
                 if opaque {
-                    self.shade(p, sf, ng, front, &Params { base: g.backing, spec: 0.0, rough: 0.6, ..Default::default() }, n, Some(*g), s, o, v).then_some(None)
+                    self.shade(p, sf, ng, front, &Params { base: g.backing, spec: 0.0, rough: 0.6, ..Default::default() }, n, Some(g), s, o, v).then_some(None)
                 } else {
                     p.ray = Ray::new(offset_origin(sf.p, -ng, sf.err), d);
                     Some(None)
@@ -359,13 +372,13 @@ impl World<'_> {
         let mut b = Bsdf::new(q, ns, ng, wo);
         b.cover = cover;
         if p.primary {
-            v.first(&FirstHit { weight: p.beta, albedo: (b.diffuse_albedo() + b.specular_albedo()).min(Vec3::ONE), normal: ns, distance: p.total, p: sf.p, inst: sf.inst, prim: sf.prim });
+            v.first(&FirstHit { weight: p.beta, albedo: if self.scene.emission(sf.mat, sf.office, front) != Vec3::ZERO { LAMP } else { (b.diffuse_albedo() + b.specular_albedo()).min(Vec3::ONE) }, normal: ns, distance: p.total, p: sf.p, inst: sf.inst, prim: sf.prim });
+        }
+        if p.bounces > o.max_bounces {
+            return false; // the previous surface was the last one; this ray only looked for the light sources behind it
         }
         let shadow_p = if front { sf.shadow_p } else { sf.p };
         self.next_event(&b, sf.p, shadow_p, sf.err, p, s, o, v);
-        if p.bounces >= o.max_bounces {
-            return false;
-        }
         let (u, uc) = (s.next_2d(), s.next_1d());
         let Some((d, w, pdf)) = b.sample(u, uc) else { return false };
         p.beta *= w;
@@ -497,7 +510,7 @@ impl World<'_> {
             let Some((tint, q, qn, qerr)) = self.scene.find_mirror(&Ray::new(org, c.dir), f) else { return };
             let tr = self.scene.transmittance(&Ray::new(offset_origin(q, qn, qerr), ds));
             if tr != Vec3::ZERO {
-                v.light(c.src, path.bounces + 1, self.limit(path.beta * c.c * tint * tr * k, path, o));
+                v.light(c.src, path.bounces + 2, self.limit(path.beta * c.c * tint * tr * k, path, o));
             }
             return;
         }
@@ -511,7 +524,7 @@ impl World<'_> {
         };
         let tr = self.scene.transmittance(&ray);
         if tr != Vec3::ZERO {
-            v.light(c.src, path.bounces, self.limit(path.beta * c.c * tr * k, path, o));
+            v.light(c.src, path.bounces + 1, self.limit(path.beta * c.c * tr * k, path, o));
         }
     }
 }

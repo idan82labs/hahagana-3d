@@ -108,6 +108,25 @@ def leaflets(P, ln, key, L, pairs):
     V, T, UV = np.array(V), np.array(T), np.array(UV); nn, _ = tri_normals(V, T); fl = nn[:, 2] < 0; T[fl] = T[fl][:, ::-1]; return Piece(V, T, UV[T], F, 80, "angle", ao=np.array(AO))
 
 
+def olive_shoot(P, key, L, nodes, ll=.056, lw=.0125, t0=.30, r=.0017, tint=((.62, .68, .60), (1.0, 1.0, .96))):
+    """cut olive shoot for a vase: thin stem with opposite pairs of modelled lanceolate leaves, each folded along its midrib"""
+    g = rng(key); P = spline(P, (13, 7, 4)[L]); n = len(P); sp = np.linspace(0, 1, n); at = lambda t: np.array([np.interp(t, sp, P[:, k]) for k in range(3)]); V, T, UV, AO, C = [], [], [], [], []
+    o = [limb(P, np.linspace(r, r * .45, n), (5, 3, 3)[L], "lobby_bark", key=key)]; nodes = (nodes, (nodes + 1) // 2, (nodes + 1) // 2)[L]; T0, T1 = np.array(tint)
+    for i in range(nodes + 1):
+        s = i / nodes; t = t0 + (1 - t0) * s ** .95; b = at(t); d = norm(at(min(1, t + .02)) - at(t - .04)); a0 = norm(np.cross(d, (.31, .17, .93))); b0 = np.cross(d, a0); ph = i * math.pi / 2 + g.normal(0, .35) + .4
+        for q in ((0,) if i == nodes else (0, 1)):                              # the shoot ends in one single leaf
+            an = math.radians(g.normal(6, 4) if i == nodes else 56 - 26 * s + g.normal(0, 7)); rd = a0 * math.cos(ph + q * math.pi) + b0 * math.sin(ph + q * math.pi); e = norm(d * math.cos(an) + rd * math.sin(an)); up = norm(d - e * (d @ e) + (0 if i < nodes else rd)); up = norm(up - e * (up @ e)); wd = np.cross(e, up)
+            l = ll * (.62 + .42 * math.sin(math.pi * min(1, .22 + .70 * s))) * g.uniform(.88, 1.10) * (1, 1.12, 1.2)[L]; w = lw * g.uniform(.86, 1.12) * (1, 1.45, 2.0)[L] / 2; cu = g.uniform(.02, .16); k = len(V); mid = lambda f: b + e * l * f - up * cu * l * f * f - np.array([0, 0, .06]) * l * f * f
+            st = ((.20, .72), (.48, 1.0), (.78, .66)) if L == 0 else ((.45, 1.0),); V.append(b); UV.append((0, 0)); AO.append(.70)
+            for f_, ww in st:
+                m = mid(f_); rim = [m - wd * w * ww + up * w * ww * .30, m, m + wd * w * ww + up * w * ww * .30] if L == 0 else [m - wd * w * ww, m + wd * w * ww]; V += rim; UV += [(x, l * f_) for x in np.linspace(-w * ww, w * ww, len(rim))]; AO += [.80 + .2 * f_] * len(rim)
+            V.append(mid(1.0)); UV.append((0, l)); AO.append(1.0); m = 3 if L == 0 else 2; e_ = k + 1 + m * len(st); F_ = [(k, k + 1 + j + 1, k + 1 + j) for j in range(m - 1)]
+            for r_ in range(len(st) - 1):
+                for j in range(m - 1): p, u = k + 1 + r_ * m + j, k + 1 + (r_ + 1) * m + j; F_ += [(p, p + 1, u + 1), (p, u + 1, u)]
+            F_ += [(e_ - m + j, e_ - m + j + 1, e_) for j in range(m - 1)]; T += F_; C += [T0 + (T1 - T0) * g.uniform(0, 1)] * (e_ + 1 - k)
+    V, T, UV = np.array(V), np.array(T), np.array(UV); q = Piece(V, T, UV[T], "lobby_olive_leaf", 80, "angle", ao=np.array(AO)); q.C = np.array(C); return o + [q]
+
+
 def areca(base, height, canes, fronds, key, L):
     """clump of canes with arching fronds"""
     g = rng(key); o = []; base = np.asarray(base, float); k = 0

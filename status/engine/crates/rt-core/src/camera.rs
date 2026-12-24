@@ -25,6 +25,16 @@ impl Camera {
         let t = (fov.to_radians() * 0.5).tan();
         Camera { pos, axes: [r, r.cross(f), f], width, height, tan: vec2(t * width as f32 / height as f32, t), aperture: 0.0, focus: 1.0, shift: Vec2::ZERO }
     }
+    /// Shift lens: `pp` = where the view axis meets the picture, as a fraction from its top left corner (centre = 0.5, 0.5)
+    pub fn with_principal_point(self, pp: Vec2) -> Camera {
+        Camera { shift: vec2(1.0 - 2.0 * pp.x, 2.0 * pp.y - 1.0), ..self }
+    }
+    /// Turned clockwise around the view axis
+    pub fn rolled(self, degrees: f32) -> Camera {
+        let (s, c) = degrees.to_radians().sin_cos();
+        let [r, u, f] = self.axes;
+        Camera { axes: [r * c - u * s, r * s + u * c, f], ..self }
+    }
     /// same view at another resolution
     pub fn resized(self, width: u32, height: u32) -> Camera {
         Camera { width, height, ..self }
@@ -52,4 +62,26 @@ impl Camera {
 fn tent(u: f32) -> f32 {
     let x = 2.0 * u;
     0.8 * if x < 1.0 { x.sqrt() - 1.0 } else { 1.0 - (2.0 - x).sqrt() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Picture position of a direction by the formulas of src/nav/rig.js (building frame, roll clockwise)
+    #[test]
+    fn shift_and_roll_agree_with_the_app() {
+        let (eye, look) = (vec3(-32.059, -45.646, 1.026), vec3(7.794, -0.794, 4.0));
+        let (fov, roll, pp, w, h) = (59.1f32, 7f32, vec2(0.49682, 0.8348), 1265u32, 784u32);
+        let d = look - eye;
+        let (az, el, q) = (d.y.atan2(d.x), d.z.atan2(d.x.hypot(d.y)), roll.to_radians());
+        let (r0, u0) = (vec3(az.sin(), -az.cos(), 0.0), vec3(-az.cos() * el.sin(), -az.sin() * el.sin(), el.cos()));
+        let (f, r, u) = (vec3(az.cos() * el.cos(), az.sin() * el.cos(), el.sin()), r0 * q.cos() - u0 * q.sin(), r0 * q.sin() + u0 * q.cos());
+        let k = h as f32 / 2.0 / (fov.to_radians() / 2.0).tan();
+        let cam = Camera::look_at(b_to_world(eye), b_to_world(look), fov, w, h).with_principal_point(pp).rolled(roll);
+        for (i, j) in [(0, 0), (w - 1, h - 1), (100, 700), (632, 392)] {
+            let d = world_to_b(cam.ray(i, j, vec2(0.5, 0.5), Vec2::ZERO).dir);
+            let p = pp * vec2(w as f32, h as f32) + vec2(d.dot(r), -d.dot(u)) * (k / d.dot(f));
+            assert!((p - vec2(i as f32 + 0.5, j as f32 + 0.5)).length() < 0.02, "pixel {i}, {j} -> {p}");
+        }
+    }
 }

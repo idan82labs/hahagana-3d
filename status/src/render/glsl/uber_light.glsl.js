@@ -170,7 +170,7 @@ vec3 shade(Surf s, vec3 V, float dist) {
   // ---- ambient
   vec3 E, Lr, Lc;
 #ifdef INTERIOR
-  float inside = vInside; if (inside > .004 && inside < .996) { vec3 q = vLoc + s.Ng * .1; inside = smoothstep(-.03, .03, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0))); }
+  float inside = vInside; if (inside > .004 && inside < .996) { vec3 q = vLoc + s.Ng * .1; inside = smoothstep(-.03, .03, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) - .2); } // .2 m: glass line, see mat_light.js
   if (inside > .02) {
     vec3 Eb = vec3(0.); bool baked = false;
   #ifdef LIGHTMAP

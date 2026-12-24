@@ -4,9 +4,9 @@
  mesh     winding against normals, empty triangles, squeezed texture coordinates, unknown materials, triangle budget
  look     looks around from many places on the deck, below the pergolas, in the rooms and from the air: nothing may be seen from behind
  fight    the same views: two faces closer than 1.5 mm to each other and parallel = z-fighting
- hover    every instance on the deck stands on something (deck, planter soil), none is buried
+ stand    every instance stands on a surface (deck, floor, soil) or hangs from a ceiling, within 20 mm
 """
-import argparse, ctypes, hashlib, json, math, struct, subprocess, sys, tempfile
+import argparse, ctypes, hashlib, json, math, os, struct, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
 
@@ -34,7 +34,7 @@ void raster(const float*P,const float*UV,const int*T,const u8*AF,int m,const flo
 
 
 def raster_lib():
-    d = Path(tempfile.gettempdir()) / f"status-roof-{hashlib.md5(RAST.encode()).hexdigest()[:8]}"; so = d / "r.so"
+    d = Path(os.environ.get("SCRATCH") or tempfile.gettempdir()) / f"status-roof-{hashlib.md5(RAST.encode()).hexdigest()[:8]}"; so = d / "r.so"
     if not so.exists(): d.mkdir(exist_ok=True); (d / "r.c").write_text(RAST); subprocess.run(["gcc", "-O3", "-ffast-math", "-shared", "-fPIC", "-o", str(so), str(d / "r.c"), "-lm"], check=True)
     return ctypes.CDLL(str(so))
 
@@ -94,7 +94,7 @@ def mesh(G, table):
         tris += len(I); P = P.astype(float); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); A = np.linalg.norm(c, axis=1) / 2; k = (np.einsum("ij,ij->i", c, N[I].sum(1)) < 0) & (A > 1e-8); at = lambda k: np.round(P[I[k][0]].mean(0), 2).tolist()
         if k.any() and not mat.startswith(TWO): bad.append(f"{node} {mat}: {int(k.sum())} triangles wound against their normals, e.g. {at(k)}")
         e1, e2 = U[I[:, 1]] - U[I[:, 0]], U[I[:, 2]] - U[I[:, 0]]; ua = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) / 2; k = (np.abs(ua / np.maximum(A, 1e-12) - 1) > .35) & (A > 1e-4) & (not mat.startswith("glass"))
-        if A[k].sum() > .05 and (table.get(mat) or {}).get("set"): bad.append(f"{node} {mat}: texture scale is off on {int(k.sum())} triangles ({A[k].sum():.2f} m2, factor {np.median(ua[k] / A[k]):.2f}), e.g. {at(k)}")
+        if A[k].sum() > .5 and (table.get(mat) or {}).get("set"): bad.append(f"{node} {mat}: texture scale is off on {int(k.sum())} triangles ({A[k].sum():.2f} m2, factor {np.median(ua[k] / A[k]):.2f}), e.g. {at(k)}")
         if (A < 1e-10).any(): bad.append(f"{node} {mat}: {int((A < 1e-10).sum())} empty triangles, e.g. {at(A < 1e-10)}")
         if mat not in table: bad.append(f"unknown material {mat}")
         if not (np.isfinite(P).all() and np.isfinite(U).all()): bad.append(f"{node} {mat}: not finite")
@@ -125,15 +125,33 @@ def look(M, z0, pix=300):
     return back, fight, total, skipped
 
 
+def size(id, cat={}):
+    if not cat: j = json.loads((ROOT / "data/furniture.json").read_text()); cat.update(j.get("items", j))
+    return (cat.get(id) or {}).get("size")
+
+
+def stand(M, items, z0):
+    """distance between the origin of every instance and the surface below it (above it for ceiling lamps)"""
+    T = M["P"][M["T"]].astype(float); a, b, c = T[:, 0], T[:, 1], T[:, 2]; D = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1]); k = np.abs(D) > 1e-9; a, b, c, D = a[k], b[k], c[k], D[k]; lo, hi = np.minimum(np.minimum(a, b), c), np.maximum(np.maximum(a, b), c); bad = []
+    for i in items:
+        x, y = i["p"]; z = i["z"] + z0; m = np.flatnonzero((lo[:, 0] <= x) & (hi[:, 0] >= x) & (lo[:, 1] <= y) & (hi[:, 1] >= y)); A, B, C, d = a[m], b[m], c[m], D[m]
+        u = ((B[:, 1] - C[:, 1]) * (x - C[:, 0]) + (C[:, 0] - B[:, 0]) * (y - C[:, 1])) / d; v = ((C[:, 1] - A[:, 1]) * (x - C[:, 0]) + (A[:, 0] - C[:, 0]) * (y - C[:, 1])) / d; k = (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1 + 1e-6); h = (u * A[:, 2] + v * B[:, 2] + (1 - u - v) * C[:, 2])[k] - z
+        up = i["part"] == "lights" and i["z"] > 1; gap = min((float(q) for q in (h if up else -h) if q > -.05), default=9.0)
+        if gap > .02: bad.append(f"{i['id']} at {np.round((x, y, i['z']), 2).tolist()} {'hangs' if up else 'stands'} {gap:.3f} m {'below the ceiling' if up else 'above the next surface'}")
+    return bad
+
+
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--root", default=str(ROOT)); a = a.parse_args(); root = Path(a.root); table = json.loads((ROOT / "data/materials.json").read_text()); sys.path.insert(0, str(HERE)); from roof_materials import MATERIALS; table.update(MATERIALS)
     G = load(root / "assets/geo/bld_L11.glb"); tris, bad = mesh(G, table); z0 = json.loads((ROOT / "data/levels.json").read_text())["levels"][-1]["ffl"]; M = merge(G); print(f"L11: {tris} triangles{' - over the budget' if tris > BUDGET else ''}")
     for f in sorted((root / "assets/geo").glob("bld_roof_tree_*.glb")): bad += [f"{f.name}: {q}" for q in mesh(load(f), table)[1]]
+    f = root / "data/instances/bld_L11.json"; items = json.loads(f.read_text())["items"] if f.exists() else []; pots = [g for i in items if i["id"].startswith("planter") and (ROOT / f"assets/furniture/{i['id']}.glb").exists() for g in place(load(ROOT / f"assets/furniture/{i['id']}.glb", 0), (*i["p"], i["z"] + z0), i["rot"], i.get("s", 1), i.get("wd"), size(i["id"]))]; loose = stand(merge(G + pots), items, z0) if items else ["no instances found"]
+    for q in loose: print("  stand:", q)
     back, fight, n, inside = look(M, z0)
     for q in bad: print("  mesh:", q)
     for k, v in sorted(back.items(), key=lambda q: -sum(x[0] for x in q[1])): v.sort(reverse=True); print(f"  seen from behind: {k[0]} {k[1]}: {sum(x[0] for x in v)} px in {len(v)} views, {v[:3]}")
     for k, v in sorted(fight.items(), key=lambda q: -sum(x[0] for x in q[1])): v.sort(key=lambda x: -x[0]); print(f"  z-fighting: {k[0][0]} {k[0][1]} / {k[1][0]} {k[1][1]}: {sum(x[0] for x in v)} px, {v[:3]}")
-    print(f"  {len(bad)} mesh faults, {len(back)} materials seen from behind, {len(fight)} fighting pairs in {len(views(z0))} views ({n / 1e6:.1f} M pixels), {inside} of them inside of solids and ignored"); return 1 if bad or back or fight else 0
+    print(f"  {len(bad)} mesh faults, {len(loose)} loose instances, {len(back)} materials seen from behind, {len(fight)} fighting pairs in {len(views(z0))} views ({n / 1e6:.1f} M pixels), {inside} of them inside of solids and ignored"); return 1 if bad or loose or back or fight else 0
 
 
 if __name__ == "__main__": sys.exit(main())

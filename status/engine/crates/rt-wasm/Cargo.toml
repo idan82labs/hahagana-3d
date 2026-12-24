@@ -12,6 +12,8 @@ crate-type = ["cdylib", "rlib"]
 # The path tracer (`Tracer`, `Bench`). The real-time module is built without it and stays small: tools/build-wasm.sh writes both.
 default = ["photo"]
 photo = []
+# `RtReference` for src/rt/test
+check = []
 
 [dependencies]
 rt-core = { path = "../rt-core", default-features = false }

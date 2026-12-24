@@ -59,7 +59,7 @@ def window(K, R, s0, s1, sill, head, nodes, key, sash="fixed", transom=None, flo
     lo = max(sill, floor); W = K.part(nodes["walls"])
     for s, plus in ((s0, True), (s1, False)): cross(W, R, s, d1 - .002, inner, lo, head, "plaster_white", plus, ao(.92))
     flat(W, R, s0, s1, d1 - .002, inner, head, "plaster_white", False, ao(.9)); flat(F, R, s0, s1, d1 - .002, inner, lo + .001, "alu_silver", True)
-    if sill < floor - .02:                                               # frame passes the slab edge: closed dark zone below the floor
+    if sill < floor - .06:                                               # frame passes the slab edge: closed dark zone below the floor
         rect(F, R, s0, s1, sill, floor, gl + .045, "fac_joint", True); rect(F, R, s0, s1, sill, floor, d1 - .001, "fac_joint", False)
         flat(F, R, s0, s1, gl + .045, d1, floor - .003, "fac_joint", True); hbar(F, R, s0 + t, s1 - t, [(gl + .010, floor - .004), (d1 - .001, floor - .004), (d1 - .001, floor + .050), (gl + .010, floor + .050)], m, False, False)
     rows = [(sill + t, head - t)]
@@ -82,11 +82,18 @@ def window(K, R, s0, s1, sill, head, nodes, key, sash="fixed", transom=None, flo
 
 
 def openings(R):
-    w = []
+    """windows of a punched wall: position and width from the plan, sill and head as measured (levels.json, facade)"""
+    w = []; z = FAC.get({"NE": "ne_window_rel", "N": "n_window_rel", "N_screen": "n_window_rel"}.get(R.id))
     for q in R.f.get("windows") or []:
+        if z: q = dict(q, sill=z[0], head=z[1])
         if not (q["s1"] - q["s0"] > .2 and q["head"] > q["sill"]): problem(f"{R.id}: window {q}"); continue
         w.append(q)
     return w
+
+
+def storey_joint(ws):
+    """height of the storey joint of a punched wall relative to the floor: the lowest sill, so that no window is cut in two"""
+    return min([w["sill"] for w in ws] + [0])
 
 
 def hole(ws):

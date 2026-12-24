@@ -1,5 +1,5 @@
 // Office mode: standing at a view spot by the glass, looking around, stepping to the next window or to the other side of the building.
-import { clamp, D2R, PI, pip, Spr, spring, wrap } from './math.js';
+import { clamp, D2R, PI, pip, segHit, Spr, spring, wrap } from './math.js';
 
 const NORMAL = { SW: -90, NW: 180, NE: 90, SE: 21, N: 112 }, H = 1.6; // plan angle of the outward normal of each façade
 const off = (a, b) => Math.abs(wrap(a - b));
@@ -16,9 +16,19 @@ function refine(L, p, az) {
   for (const back of [0, -.35, -.7, -1.05, .45, .9]) for (let k = -6; k <= 6; k++) { const s = k * .3, x = p[0] - n * s - c * back, y = p[1] + c * s - n * back; if (L.room(x, y, .3) < .02 || L.blocked(p[0], p[1], x, y, ['wall', 'solid', 'glass'])) continue; const v = value(x, y) - Math.abs(s) * .05 - Math.abs(back) * .05 + Math.min(.3, L.room(x, y, .5)) * .1; if (v > bs + .02) { bs = v; best = [x, y]; } }
   return best;
 }
+/** curtain walls: step sideways along the glass until no post stands in the centre of the view (22° beside it is enough) */
+function between(L, p, az) {
+  const c = Math.cos(az), n = Math.sin(az); let near = 9, F = null; for (const f of L.plan.facade || []) { if (!f.a || !f.b || !(f.stations?.length > 1)) continue; const t = segHit(p[0], p[1], p[0] + c * 9, p[1] + n * 9, f.a[0], f.a[1], f.b[0], f.b[1]) * 9; if (t >= 0 && t < near) { near = t; F = f; } } if (!F) return p;
+  const l = Math.hypot(F.b[0] - F.a[0], F.b[1] - F.a[1]), ux = (F.b[0] - F.a[0]) / l, uy = (F.b[1] - F.a[1]) / l, s = (p[0] + c * near - F.a[0]) * ux + (p[1] + n * near - F.a[1]) * uy; let best = p, bs = -1;
+  for (let k = -17; k <= 17; k++) {
+    const m = k * .1, x = p[0] + ux * m, y = p[1] + uy * m, post = Math.atan2(F.stations.reduce((d, q) => Math.min(d, Math.abs(q - s - m)), 9), near), plus = Math.min(1, post / .385) * .25 - Math.abs(m) * .03;
+    if (plus + 1 <= bs || (k && (L.room(x, y, .3) < .02 || L.blocked(p[0], p[1], x, y, ['wall', 'solid', 'glass'])))) continue; const v = openness(L, x, y, az) + plus; if (v > bs) { bs = v; best = [x, y]; }
+  }
+  return best;
+}
 /** view spots of an office: offices.json first; without them one per façade that the office touches → [{id, side, x, y, z, az, el, fov, office, level}] */
 export function spots(world, id) {
-  const o = world.office(id), L = o && world.lv[o.level]; if (!L) return []; const memo = (L._spots ||= {})[id]; if (memo?.v === L.version) return memo.list; const keep = list => ((L._spots[id] = { v: L.version, list }), list), make = (x, y, h, az, side, vid) => { const p = refine(L, L.nearestFree(x, y, 2.5) || L.nearestFree(x, y, 2.5, true) || [x, y], az); return { id: vid, side, x: p[0], y: p[1], z: L.ffl + h, az: wrap(az), el: -.045, fov: 66, office: id, level: o.level }; };
+  const o = world.office(id), L = o && world.lv[o.level]; if (!L) return []; const memo = (L._spots ||= {})[id]; if (memo?.v === L.version) return memo.list; const keep = list => ((L._spots[id] = { v: L.version, list }), list), make = (x, y, h, az, side, vid) => { const p = between(L, refine(L, L.nearestFree(x, y, 2.5) || L.nearestFree(x, y, 2.5, true) || [x, y], az), az); return { id: vid, side, x: p[0], y: p[1], z: L.ffl + h, az: wrap(az), el: -.045, fov: 66, office: id, level: o.level }; };
   const list = (o.views || []).filter(v => v?.eye).map((v, i) => { let a = v.look_bearing_plan_deg * D2R; const n = NORMAL[v.side] * D2R, c = (152.3 - v.look_bearing_plan_deg) * D2R; if (v.side in NORMAL && off(a, n) > 1.75 && off(c, n) < .8) a = c; return make(v.eye[0], v.eye[1], clamp(v.eye[2] || H, 1.2, 1.9), a, v.side || sideOf(a), v.id || `${id}-${i}`); }); // (a compass bearing is accepted too)
   return keep(list.length ? list : autoSpots(L, o.poly).map((q, i) => make(q.x, q.y, H, q.az, q.side, `${id}-${i}`)));
 }

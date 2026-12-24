@@ -135,8 +135,11 @@ def fit(a, mean, contrast=1.0, lo=.0, hi=1.0):
 
 def whiten(c, top=.92):
     """split an albedo into neutral, bright modulation x mean colour (goes to `color`): the 5-bit block colours of ETC1S then neither band nor tint smooth surfaces.
-    Sets with very different hues (red paint over concrete) stay as they are. Returns (texture, colour factor)"""
-    m = c.reshape(-1, 3).mean(0); w = c / m; k = min(.85, top / float(np.percentile(w[::2, ::2], 99.8))); return (np.clip(w * k, 0, top), m / k) if k >= m.max() else (c, np.ones(3, f32))
+    Hue variation too faint for that code (it would come out as patches of 3 %) is dropped. Sets with very different hues (red paint over concrete) stay as they are. Returns (texture, colour factor)"""
+    m = c.reshape(-1, 3).mean(0); w = c / m; grey = lum(w)[..., None]; k = min(.85, top / float(np.percentile(w[::2, ::2], 99.8)))
+    if np.percentile(np.abs(w / np.maximum(grey, 1e-4) - 1)[::2, ::2].max(2), 90) < .022: w = np.repeat(grey, 3, 2)
+    if k >= m.max(): return np.clip(w * k, 0, top), m / k
+    return np.clip(w * (lum(m) if np.ptp(w[0, 0]) == 0 and np.ptp(m) < .03 else m), 0, 1), np.ones(3, f32)
 
 
 def finish(name, albedo, rough, h=None, px=None, normal=None, ao=None, height=None, r0=None, soft=None, rdo=None, q=None, relief=None, encode=None, own=True, noisy=None, white=True, spec_aa=1.0):
@@ -150,13 +153,13 @@ def finish(name, albedo, rough, h=None, px=None, normal=None, ao=None, height=No
     s = dict(mean=[round(float(x), 4) for x in albedo.reshape(-1, 3).mean(0)], tint=[round(float(x), 4) for x in tint], rough=round(r0, 4), relief=round(relief, 5), own=own, rdo=rdo, q=list(q)); _encode(name, L, s, not os.environ.get("DRAFT") if encode is None else encode)
 
 
-def _encode(name, L, s, do=True):
+def _encode(name, L, s, do=True, only=None):
     p = OUT / name / "stats.json"; p.write_text(json.dumps(s))
-    if do: s["bytes"] = encode_set(name, L, q=s["q"], rdo=s["rdo"], comp=1); p.write_text(json.dumps(s))
+    if do: s["bytes"] = encode_set(name, L, q=s["q"], rdo=s["rdo"], comp=1, only=only); p.write_text(json.dumps(s))
     print(name, s, flush=True)
 
 
-def encode_draft(name):
-    """approved PNG draft -> KTX2, without computing the set again"""
+def encode_draft(name, only=None):
+    """approved PNG draft -> KTX2 (all maps, or only some of them), without computing the set again"""
     d = OUT / name; s = json.loads((d / "stats.json").read_text()); a, n, m = (cv2.imread(str(d / f"{k}.png"))[..., ::-1].astype(f32) / 255 for k in ("albedo", "normal", "arh")); s.pop("bytes", None)
-    _encode(name, mips(srgb2lin(a), n * 2 - 1, m[..., 0], np.clip(m[..., 1] * 2 * s["rough"], 0, 1), m[..., 2], s["rough"], soft=s.pop("resoft", 0)), s)
+    _encode(name, mips(srgb2lin(a), n * 2 - 1, m[..., 0], np.clip(m[..., 1] * 2 * s["rough"], 0, 1), m[..., 2], s["rough"], soft=s.get("resoft", 0)), s, only=only)

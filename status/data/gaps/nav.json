@@ -1,7 +1,7 @@
 [
  {
   "item": "Reference camera sw_facade / street_day",
-  "what_is_missing": "The architect's scene is flat; the surveyed terrain at the matched camera position (73.2, -53.8) lies 2.9 m above the camera",
+  "what_is_missing": "The architect's scene is flat; the surveyed terrain at the matched camera position (73.2, -53.8) lies 2.9 m above the camera, and a surveyed shrub stands there",
   "what_we_assumed": "Comparison renders keep the exact camera. Visitors stand 12.5 m further along the same line of sight on firm ground, eye at least 1.6 m above it, with a wider lens so that the building keeps its size",
   "confidence": 0.8
  },

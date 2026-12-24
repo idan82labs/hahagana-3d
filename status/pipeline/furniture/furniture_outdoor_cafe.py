@@ -49,17 +49,17 @@ def cafe_chair(q):
     return g
 
 
-def plank_top(g, L, W, t, z, mat, n, q, r=.0030, gap=.0008, seg=None):
+def plank_top(g, L, W, t, z, mat, n, q, r=.0030, gap=.0008, seg=None, tone=(1, 1, 1)):
     """solid boards along x with a fine joint between them, slightly different tint and grain offset each"""
-    if q == 2: return g.add(rbox((L, W, t), mat, (0, 0, z), seg=0, grain="x", tint=.94))
+    if q == 2: return g.add(rbox((L, W, t), mat, (0, 0, z), seg=0, grain="x", tint=np.array(tone) * .90))
     wv = g.rng.uniform(.88, 1.12, n); wv = wv / wv.sum() * W; y = -W / 2
     for w in wv:
-        g.add(rbox((L, w - gap, t), mat, (0, y + w / 2, z), r=r, seg=S(q, seg or 2, 1, 0), grain="x", uvo=g.off(3), tint=g.vary(.20, .035))); y += w
+        g.add(rbox((L, w - gap, t), mat, (0, y + w / 2, z), r=r, seg=S(q, seg or 2, 1, 0), grain="x", uvo=g.off(3), tint=np.array(g.vary(.20, .035)) * tone)); y += w
     return g
 
 
 def cafe_table_wood(q):
-    g = Geo(141); L, W, H, t = 1.40, .75, .74, .038; plank_top(g, L, W, t, H - t, "wood_ipe", 6, q)
+    g = Geo(141); L, W, H, t = 1.40, .75, .74, .038; plank_top(g, L, W, t, H - t, "wood_oak", 6, q, tone=(.86, .63, .555))      # oiled oak, golden brown as on page 14
     if q < 2:
         for m in (1, -1): g.add(rbox((.050, W - .11, .0060), STEEL, (m * .56, 0, H - t - .0055), r=.001, seg=1))   # flat bars that keep the boards together
         for m in (1, -1): g.add(rbox((1.07, .030, .030), STEEL, (0, m * .235, H - t - .0305), r=.003, seg=1))

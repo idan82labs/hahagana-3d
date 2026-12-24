@@ -7,6 +7,7 @@ const short = l => (l.id === 'L00' ? t('L00s') : l.id === 'L11' ? t('L11s') : St
 export const floorShort = short;
 export function floorFacts(app, id) {
   const l = app.data.byLevel[id] || [], a = l.map(o => o.area).filter(Boolean).sort((x, y) => x - y); if (!l.length) return [t(`${id}d`)];
+  if (app.data.whole[id]) return [t('areaAbout', { a: num(app.data.whole[id]) }), t('divisible')];
   return [n('offices', l.length), a.length > 1 && a[0] !== a.at(-1) ? t('areaRange', { a: num(a[0]), b: num(a.at(-1)) }) : a.length ? t('areaEach', { a: num(a[0]) }) : ''].filter(Boolean);
 }
 const bar = () => h('span.fl-b', { 'aria-hidden': 'true' }, h('i.a'), h('i.b'), h('i.c'));

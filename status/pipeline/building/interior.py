@@ -4,7 +4,7 @@
 
 Reads data/plan (common + Lxx), data/layouts/Lxx.json (partitions of layout `plan`: lamps keep clear of them; key `common`: shelter furniture), data/offices.json,
 data/furniture.json, data/materials.json, data/levels.json. Writes
-  assets/geo/bld_L01.glb ... bld_L06.glb   nodes <Lxx>/floor slab walls ceiling lights core, z = 0 at the finished floor; L06 serves floors 6-10
+  assets/geo/bld_L01.glb ... bld_L06.glb   nodes <Lxx>/floor slab walls ceiling lights core and proxy (coarse, for reflections only), z = 0 at the finished floor; L06 serves floors 6-10
   data/instances/bld_L01.json ... L10.json  complete list per storey (own office indices and floor numerals): {"level", "asset": null, "items": [{id, p, z, rot, wd?, office, part, ref}]}
                                             = argument of instancer.add() once grouped by part + office; hide parts "lights" and "ceiling" (and "signs" with z > 2) in the cutaway
   data/lights/L01.json ... L10.json         [{office, c, size, rot, klm, color, kind}] emitting faces that look down (kind = catalogue id or line | joint | lift)
@@ -16,7 +16,7 @@ import argparse, json, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from interior_plan import *  # noqa: E402
-import interior_core, interior_fit, interior_parts  # noqa: E402
+import interior_core, interior_fit, interior_parts, interior_proxy  # noqa: E402
 
 GLB_LEVELS = ("L01", "L02", "L03", "L04", "L05", "L06"); SAME = {"L06": ("L06", "L07", "L08", "L09", "L10")}
 
@@ -26,7 +26,7 @@ def build(level):
     free_floor(L)
     B.claddings(); B.wall_faces(); B.skirting(); B.outer_skirting(); B.round_columns(); B.floors(); B.slabs(); B.ceilings()
     interior_core.stairs(B); interior_core.lifts(B); interior_core.shafts(B); interior_core.fittings(B)
-    F = interior_fit.Fit(B); F.build()
+    F = interior_fit.Fit(B); F.build(); interior_proxy.build(B, F, interior_fit.OUT)
     return L, B, F
 
 
@@ -59,6 +59,9 @@ def main():
             for p in dict.fromkeys(L.problems): print("  !", p)
             for p in dict.fromkeys(L.notes): print("  -", p)
         bad += len(L.problems)
+    used = "".join(f.read_text() for f in (root / "data/instances").glob("bld_L*.json"))
+    for f in (root / "assets/geo").glob("bld_int_*.glb"):                      # doors made here that no storey uses any more
+        if f.name not in used: f.unlink()
     return 0
 
 

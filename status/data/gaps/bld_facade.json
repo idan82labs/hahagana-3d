@@ -1,0 +1,98 @@
+[
+ {
+  "item": "Glazing line and shop doors of the ground floor",
+  "what_is_missing": "No ground-floor plan has been published; data/plan/L00.json did not exist when the podium was built",
+  "what_we_assumed": "Glazing under the edge of floor 1 on the module of the upper floors; mullions, shop doors, sign band and the revolving door where the architect's renders show them (photogrammetry.json). As soon as data/plan/L00.json exists, facade_ext.py takes line, stations and doors from it",
+  "confidence": 0.7
+ },
+ {
+  "item": "Corners of the curtain wall (W and S)",
+  "what_is_missing": "The plans draw no post in the W corner and an open notch in the S corner",
+  "what_we_assumed": "Slim white corner posts as in all renders; the glass meets behind them",
+  "confidence": 0.75
+ },
+ {
+  "item": "Round column at the W corner of the ground floor",
+  "what_is_missing": "Brochure page 14 shows it outside the glass, the plans of all upper floors and the architect's render show it inside",
+  "what_we_assumed": "Inside, 0.35 m behind the glass, on the axis of the plans",
+  "confidence": 0.75
+ },
+ {
+  "item": "Column cladding on the terrace of floor 1",
+  "what_is_missing": "The plan of floor 1 leaves out some of the columns under the front edge",
+  "what_we_assumed": "Columns completed on the axes of the floors above where the renders show one; dark metal cladding",
+  "confidence": 0.7
+ },
+ {
+  "item": "Metal frame of the balcony slot",
+  "what_is_missing": "The plans draw it on floors 2 to 5 only",
+  "what_we_assumed": "Same frame on all floors from 1 to the top, as in every render",
+  "confidence": 0.85
+ },
+ {
+  "item": "Front edge of the slot balconies",
+  "what_is_missing": "The plan draws the slab edge behind the slot frame",
+  "what_we_assumed": "Edge and balustrade flush with the front of the frame, as in every render",
+  "confidence": 0.8
+ },
+ {
+  "item": "Number of rear windows",
+  "what_is_missing": "The architect's render shows 17 windows in the N wall, the plans show 15 (NE: 12 in both)",
+  "what_we_assumed": "Plans win for number, width and position; sill and head heights are measured in the render",
+  "confidence": 0.8
+ },
+ {
+  "item": "Parapet over the rear balconies",
+  "what_is_missing": "A brochure picture shows a glass balustrade, the architect's render a solid parapet",
+  "what_we_assumed": "Solid white parapet, continuing the parapet of the NE wall",
+  "confidence": 0.6
+ },
+ {
+  "item": "Top edges at the N corner",
+  "what_is_missing": "No roof section; the N wall was measured at 48.15, the cap of the tower at 48.29",
+  "what_we_assumed": "Both kept as measured; the cap ends at the wall with a 14 cm step",
+  "confidence": 0.6
+ },
+ {
+  "item": "Depth and section of the curtain wall",
+  "what_is_missing": "The plan shows 50 mm fins 150 mm in front of the glass and 225 mm total depth; no detail section",
+  "what_we_assumed": "Unitised system: cap 114 mm deep, dark neck, glass 150 mm behind the outer line, slim room-side frame, open unit joint at every storey, shadow box from the ceiling line to the next floor. The SE side of floor 1 and the wing are drawn flush in the plan and built flush",
+  "confidence": 0.75
+ },
+ {
+  "item": "Cladding of the rear walls",
+  "what_is_missing": "Material not stated",
+  "what_we_assumed": "White metal or fibre-cement panels with 6 mm joints; joints follow the windows",
+  "confidence": 0.6
+ },
+ {
+  "item": "Light lines",
+  "what_is_missing": "Position known from the dusk pictures, not their size",
+  "what_we_assumed": "110 mm wide opal lines (90 mm on the end face of the N wall) in slim aluminium profiles, 12 mm proud: slot frame, terrace edge, lower edge of the main block, balcony edges, roof band, cap of the tower and its turn at the N corner. The W corner post stays unlit, as in the newer pictures",
+  "confidence": 0.75
+ },
+ {
+  "item": "STATUS sign",
+  "what_is_missing": "Exact size and stroke weight of the built letters",
+  "what_we_assumed": "Official outlines, every stroke 70 mm heavier on each side, which gives the black area of the brochure pictures; 8.16 m wide from mullion to mullion, 200 mm deep on a back-lit plate",
+  "confidence": 0.75
+ },
+ {
+  "item": "Typefaces of the shop signs",
+  "what_is_missing": "The original fonts are not known",
+  "what_we_assumed": "Closest open fonts: Manrope, Inter, Liberation Serif, Caladea; names, sizes and places as in the renders",
+  "confidence": 0.7
+ },
+ {
+  "item": "Revolving door",
+  "what_is_missing": "Not in a plan",
+  "what_we_assumed": "Centre, diameter and canopy height measured in the entrance picture",
+  "confidence": 0.75
+ },
+ {
+  "item": "Downlights in soffits",
+  "what_is_missing": "No lighting plan",
+  "what_we_assumed": "One per 2.72 m under the overhang, four per slot balcony, five per rear balcony",
+  "confidence": 0.5
+ }
+]

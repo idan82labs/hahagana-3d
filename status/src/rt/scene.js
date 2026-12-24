@@ -24,7 +24,7 @@ export async function createScene(renderer, module, { grid, rows }) {
   function grow(cells) { S.grow(Math.min(1024, size + Math.max(size >> 1, Math.ceil(cells / ROW) + 4))); restore(); }
   function restore() { allocate(); for (let r = 0; r < size; r += 16) upload(r * ROW, Math.min(16, size - r) * ROW); writeTable(); }
   const stats = { uploaded: 0, step: 0 };
-  restore();
+  allocate(); writeTable();
   return {
     S, stats, table, writeTable, restore,
     get rows() { return size; }, get bytes() { return size * WORDS * 8; }, get busy() { return queue.length > 0; },

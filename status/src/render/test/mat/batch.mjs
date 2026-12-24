@@ -1,7 +1,9 @@
 // Many pictures from few page loads. usage: node batch.mjs jobs.json   jobs: [{ page: 'index.html', q: 'scene=office', w, h, eval, shots: [{ out, cam, look, fov, time, wet, ev, frames, js }] }]
+// root (first job): serve another copy of the project; once: name of a directory that is made when the job starts, the job is skipped when it exists (several waiting batches, one of them does it)
 import { serve } from '../../../../tools/serve.mjs'; import { launch, watch } from '../../../../tools/browser.mjs'; import fs from 'node:fs'; import path from 'node:path';
-const jobs = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), { server, port } = await serve(0), b = await launch(); let code = 0;
+const jobs = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), { server, port } = await serve(0, jobs[0].root ? { root: jobs[0].root } : {}), b = await launch(); let code = 0;
 for (const j of jobs) {
+  if (j.once) try { fs.mkdirSync(j.once); } catch { console.log('done elsewhere', j.once); continue; }
   const p = await b.newPage({ viewport: { width: j.w || 960, height: j.h || 540 } }), t0 = Date.now(), T = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`; watch(p, s => { if (!/404|glass\.js/.test(s)) console.log(s.slice(0, 1800)); });
   try {
     await p.goto(`http://127.0.0.1:${port}/status/src/render/test/mat/${j.page || 'index.html'}?${j.q || ''}`, { waitUntil: 'load', timeout: 60000 }); await p.waitForFunction(() => window.__READY === true || window.__FATAL, null, { timeout: 1000 * (j.timeout || 240), polling: 200 });

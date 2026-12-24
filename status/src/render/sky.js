@@ -4,7 +4,7 @@
 //   vec3 skyRadiance(vec3 dir)               sky + clouds + far ground in kilonits, without the sun disc (uEnv, mip 0)
 //   vec3 envRadiance(vec3 dir, float rough)  the same, GGX prefiltered for a perceptual roughness (mips as envLod() in BRDF)
 //   vec3 skyIrradiance(vec3 n)               irradiance of sky + far ground in kilolux, without sun (uSkySH)
-//   vec3 applyAerial(vec3 color, vec3 wpos)  haze between uCamPos and wpos: 1 volume lookup + 1 exp; error < 4 % versus ray marching
+//   vec3 applyAerial(vec3 color, vec3 wpos)  haze between uCamPos and wpos: 1 volume lookup + 1 exp; versus ray marching: mean error < 1 %, 95 % of pixels < 2 %, up to 12 % within 1 deg of the sun
 //        import { SKY_HD } – for mirrors / façade glass (2 more samplers: uSkyLut sampler2DArray, uSkyPano sampler2D):
 //   vec3 skyRadianceHD(vec3 dir)             full resolution sky and clouds; where the far view covers the sky in uEnv it returns uEnv
 // JS     create(ctx) -> {
@@ -16,7 +16,7 @@
 //   setHorizon(fn(bearingDeg) -> deg)        optional skyline: the sun loses its direct light behind it
 //   readLatLong(w, h, {sun}) -> Float32Array RGBA, equirectangular like three.js (row 0 = nadir), for the path tracer
 // }
-// Written to G: uSunDir uSunE uSkySH uSkyLow uSkyZen uSunKeys uEnv uEnvMips uAerialTex uAerialRange uLampA uLampB uWet; added: uSkySun uSkyLut uSkyPano uSkyPar uNightZen uNightHor
+// Written to G: uSunDir uSunE uSkySH uSkyLow uSkyZen uSunKeys uEnv uEnvMips uAerialTex uAerialRange uLampA uLampB uWet; added: uSkySun uSkyLut uSkyPano uSkyPar uNightZen uNightHor uGroundGlow
 import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
 import { sun, moon, planets, star, lst, dirWorld, crossings } from './sky/solar.js';
@@ -175,6 +175,6 @@ export function create(ctx) {
     onEnv(fn) { const eye = V3(), h = a => { const p = G.uCamPos.value; eye.copy(p); p.copy(a.center); try { fn(a); } finally { p.copy(eye); } }; hooks.push(h); envDirty = true; return () => { const i = hooks.indexOf(h); if (i >= 0) hooks.splice(i, 1); envDirty = true; }; }, invalidateEnv() { envDirty = true; }, setHorizon(fn) { horizon = fn; dirty = true; },
     get _() { return { atmo, clouds, env, U }; }, dispose() { atmo.dispose(); clouds.dispose(); env.dispose(); dome.material.dispose(); dome.geometry.dispose(); stars.material.dispose(); sg.dispose(); },
   };
-  renderer.domElement.addEventListener('webglcontextrestored', () => { for (const x of [atmo, clouds, env]) try { x.dispose(); } catch {} build(); clouds.setWeather(weather, 1); clouds.drift(clock); job = null; dirty = true; ready = false; });
+  renderer.domElement.addEventListener('webglcontextrestored', () => { build(); /* the old objects died with the old context */ clouds.setWeather(weather, 1); clouds.drift(clock); job = null; dirty = true; ready = false; });
   ctx.sun = state; return api;
 }

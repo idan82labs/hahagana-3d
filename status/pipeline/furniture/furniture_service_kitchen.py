@@ -93,10 +93,10 @@ def kitchen_counter(a, w=2.4, d=.65, h=.92, sink=0, props=True, sink_x=None):
     a.extrude(T, rrect(w, d, 0), zc, zt, holes=[hole] if a.L < 2 else (), b=.0025, hole_b=.002)
     a.box(T, (0, y0 + .008, zt), (w, .016, .020), .0015, skip="z")
     # sink bowl
-    if a.L == 2: a.quad("steel_galv", [(xs - rx, cy - ry, zt + .002), (xs + rx, cy - ry, zt + .002), (xs + rx, cy + ry, zt + .002), (xs - rx, cy + ry, zt + .002)])
+    if a.L == 2: a.quad(STEEL, [(xs - rx, cy - ry, zt + .002), (xs + rx, cy - ry, zt + .002), (xs + rx, cy + ry, zt + .002), (xs - rx, cy + ry, zt + .002)])
     else:
         dep = .185; q = a.seg(5, 2); sec = lambda i, z, r: [(x, y, z) for x, y in rrect(2 * (rx - i), 2 * (ry - i), r, q, c=(xs, cy))]; zb = zc - .0006; G = [sec(-.006, zb, rr), sec(-.003, zb, rr), sec(-.001, zb - .002, rr), sec(.004, zb - dep + .030, rr), sec(.0075, zb - dep + .012, rr), sec(.017, zb - dep + .003, .03), sec(.035, zb - dep, .03)]
-        a.loft(STEEL, G, crease=50, cap0=False, cap1=True); a.lathe("chrome", [(.046, -.0002), (.044, .002), (.036, .0026), (.034, .0008), (.012, -.0002), (0, -.0002)], 28, (xs, cy, zb - dep + .0006), crease=50); a.lathe("steel_galv", [(.030, .0006), (.027, .0052), (.012, .0072), (0, .0074)], 24, (xs, cy, zb - dep + .0006), crease=50)
+        a.loft(STEEL, G, crease=50, cap0=False, cap1=True); a.lathe("chrome", [(.046, -.0002), (.044, .002), (.036, .0026), (.034, .0008), (.012, -.0002), (0, -.0002)], 28, (xs, cy, zb - dep + .0006), crease=50); a.lathe(STEEL, [(.030, .0006), (.027, .0052), (.012, .0072), (0, .0074)], 24, (xs, cy, zb - dep + .0006), crease=50)
     tap_arc(a, xs, cy - ry - .045, zt)
     # carcass, plinth, finger channel
     a.box(LAM, (0, (y0 + yf - .021) / 2, zp), (w - .001, yf - .021 - y0, zc - zp - .001), 0, skip="Z"); a.box(DRK, (0, (y0 + yf - .070) / 2, 0), (w - .03, yf - .070 - y0, zp), 0, skip="zZ")

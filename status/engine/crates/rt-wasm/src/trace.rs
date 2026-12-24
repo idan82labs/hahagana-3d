@@ -41,6 +41,7 @@ impl Hit {
 #[derive(Clone, Copy)]
 struct Local {
     o: Vec3,
+    d: Vec3,
     inv: Vec3,
     u: Vec3,
     v: Vec3,
@@ -52,7 +53,7 @@ impl Local {
         let n = d / l;
         let (u, v) = onb(n);
         let safe = |x: f32| if x.abs() < 1e-7 * l { (1e-7 * l).copysign(x) } else { x };
-        Local { o, inv: vec3(1.0 / safe(d.x), 1.0 / safe(d.y), 1.0 / safe(d.z)), u, v, w: n / l }
+        Local { o, d, inv: vec3(1.0 / safe(d.x), 1.0 / safe(d.y), 1.0 / safe(d.z)), u, v, w: n / l }
     }
 }
 
@@ -62,11 +63,32 @@ fn coarse(t: f32) -> u32 {
     ((t.max(0.015625).to_bits() - 0x3c80_0000) >> 18).min(511)
 }
 
+/// Integer hash, the same as pcg3 in render/glsl/common.glsl.js
+fn pcg3(v: [u32; 3]) -> [u32; 3] {
+    let mut v = v.map(|x| x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223));
+    let mix = |v: &mut [u32; 3]| {
+        v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2]));
+        v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0]));
+        v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1]));
+    };
+    mix(&mut v);
+    v = v.map(|x| x ^ x >> 16);
+    mix(&mut v);
+    v
+}
+/// Is there a hole between the leaves here? Place in the grid, units per metre; `rtHole` in the shader
+fn hole(g: Vec3, k: f32) -> bool {
+    let cell = |size: f32, add: u32| pcg3((g / (k * size)).to_array().map(|v| (v as u32).wrapping_add(add)))[0] >> 24;
+    cell(0.1, 77) < 50 + (cell(0.42, 0) >> 1)
+}
+
 pub struct World<'a> {
     pub cells: &'a [Cell],
     pub grid: Grid,
     /// where a ray starts: static hierarchy, top level (0 = absent)
     pub roots: [u32; 2],
+    /// foliage has holes, as in the picture (picking treats leaves as closed)
+    pub holes: bool,
 }
 
 /// Triangles of a pair: (t, number of the triangle, weights of the 2nd and 3rd corner)
@@ -163,9 +185,11 @@ impl World<'_> {
                     let m = decode_pair(c).1;
                     if !(any && m & meta::GLASS != 0) {
                         if let Some((t, k, v, w)) = pair_hit(c, &r, m & meta::TWO_SIDED != 0, hit.t) {
-                            hit = Hit { t, prim: cell * 2 + k, inst, v, w };
-                            if any {
-                                return hit;
+                            if !(self.holes && m & meta::FOLIAGE != 0 && hole(r.o + r.d * t, r.d.length())) {
+                                hit = Hit { t, prim: cell * 2 + k, inst, v, w };
+                                if any {
+                                    return hit;
+                                }
                             }
                         }
                     }

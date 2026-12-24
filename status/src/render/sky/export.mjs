@@ -26,7 +26,8 @@ async function browserSky() {
     window.OUT = { E: sky.state.E, part: (a, n) => { const b = new Uint8Array(o.buffer, a, Math.min(n, o.byteLength - a)); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); } };</script>`;
   const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]), f = path.join(root, u); if (u === '/') { r.writeHead(200, { 'Content-Type': 'text/html' }).end(page); return; } if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404).end(); return; } r.writeHead(200, { 'Content-Type': mime[f.split('.').pop()] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); });
   await new Promise(ok => srv.listen(0, '127.0.0.1', ok)); const b = await launch();
-  try { const p = await b.newPage(); watch(p); await p.goto(`http://127.0.0.1:${srv.address().port}/`); await p.waitForFunction(() => window.OUT, null, { timeout: 240000 }); const bytes = W * H * 12, raw = Buffer.alloc(bytes); for (let a = 0; a < bytes; a += 3e6) Buffer.from(await p.evaluate(a => window.OUT.part(a, 3e6), a), 'base64').copy(raw, a);
+  // wait for 'commit', not for 'load': the page's own script holds that event back until the sky is finished
+  try { const p = await b.newPage(); watch(p); await p.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'commit' }); await p.waitForFunction(() => window.OUT, null, { timeout: 240000 }); const bytes = W * H * 12, raw = Buffer.alloc(bytes); for (let a = 0; a < bytes; a += 3e6) Buffer.from(await p.evaluate(a => window.OUT.part(a, 3e6), a), 'base64').copy(raw, a);
     const f = new Float32Array(raw.buffer, raw.byteOffset, W * H * 3), px = new Float32Array(f.length); for (let j = 0; j < H; j++) px.set(f.subarray(j * W * 3, (j + 1) * W * 3), (H - 1 - j) * W * 3); return { px, E: await p.evaluate(() => window.OUT.E) };
   } finally { await b.close(); srv.close(); }
 }

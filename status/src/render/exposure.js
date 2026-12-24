@@ -25,8 +25,8 @@ export function createExposure(gfx) {
     grid, depth, W, H, mean: 0, get ev() { return ev; }, get frames() { return seen; },
     /** visible depth statistics in metres: nearest (2nd percentile), focus = centre, far = farthest non-sky */
     range: { near: 1, far: 100, centre: 10, valid: false },
-    /** middle grey as a function of the mean log2 luminance (knits): daylight is exposed neutrally, dusk and night stay darker than day */
-    key(L) { const t = L > 1 ? 0 : L > -4.5 ? (1 - L) * -.09 : -.495 - (-4.5 - L) * .34; return .19 * Math.pow(2, Math.max(-3, t)); },
+    /** middle grey as a function of the mean log2 luminance (knits): exposed neutrally from noon to blue hour, below that night stays darker than day */
+    key(L) { return .19 * Math.pow(2, Math.max(-3, Math.min(0, (L + 5.5) * .75))); },
     resize() {}, /** the light itself was changed by the user: adapt fast for a moment */ hurry() { rush = 1; },
     render(src, dt, first) {
       mat.uniforms.uSrc.value = src.texture; mat.uniformsNeedUpdate = true; gfx.draw(mat, grid); const sync = first || ctx.deterministic || ev === null;
@@ -80,7 +80,7 @@ export function createLocalExposure(gfx) {
   const free = () => { tones?.dispose(); ab?.dispose(); for (const t of acc) t.dispose(); tones = ab = null; acc = []; };
   const mips = tex => { const t = renderer.properties.get(tex).__webglTexture; if (!t) return; renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); };
   const self = {
-    /** how far shadows may be opened / highlights held back, in stops; [0, 0] = off */ range: [1, 1], result: null,
+    /** how far shadows may be opened / highlights held back, in stops; [0, 0] = off */ range: [.7, 1], result: null,
     resize(w, h) {
       free(); const a = Math.max(64, Math.round(w / 256) * 64), b = Math.max(64, Math.round(h / 128) * 32); // divisible by 2^N: every mip is an exact half
       tones = gfx.target(a, b, { count: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, name: 'localTones' }); ab = gfx.target(a, b, { format: THREE.RGFormat, name: 'localModel' });

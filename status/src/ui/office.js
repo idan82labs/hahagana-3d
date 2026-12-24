@@ -2,25 +2,26 @@
 import { h, roving } from './dom.js';
 import { icon } from './icons.js';
 import { iconBtn, eyebrow, heading, segmented } from './controls.js';
-import { t, num, nameOf, dirName, sector, has } from './i18n.js';
+import { t, num, nameOf, dirName, sector, has, officeName } from './i18n.js';
 import { fitThumb, viewGlyph } from './plan.js';
 import { summary } from './data.js';
 import { facesText, sampleTag } from './floor.js';
 
-const ZONES = ['open', 'private', 'meeting', 'clinic', 'reception', 'lounge', 'kitchen'];
+const ZONES = ['open', 'private', 'meeting', 'clinic', 'reception', 'lounge', 'kitchen', 'storage'];
 export const paletteName = p => (has(`palette.${p.id}`) ? t(`palette.${p.id}`) : nameOf(p, p.id));
 
 export function officeCard(app, S, id) {
   const { data, store, ui, act } = app, o = data.byId.get(id), l = data.level(o.level), peers = data.byLevel[o.level] || [], bal = h('span.bal');
   const paintBalcony = () => { const b = data.balconyOf(o); bal.textContent = b ? t('balcony', { a: num(b) }) : ''; }; if (data.planNow(o.level)) paintBalcony(); else data.plan(o.level).then(() => { if (!S.dead) paintBalcony(); });
 
-  // --- views
-  const outline = data.planNow(o.level)?.slab?.outer || data.outline(), views = h('div.views', null, ...o.views.map((v, i) => h('button.vr', { type: 'button', 'data-k': `view${i}`, 'aria-label': `${t('office.lookTo', { dir: dirName(v.bearing) })}. ${t(`see.${sector(v.bearing)}`)}`, onclick: () => act.enter(id, i) }, o.poly && viewGlyph(outline, o, v), h('span.vr-t', null, h('b', null, t(`seen.${sector(v.bearing)}`), h('span.deg', { dir: 'ltr' }, `${Math.round(v.bearing)}°`)), h('span', null, t(`see.${sector(v.bearing)}`))), h('span.go', null, icon('enter', 18)))));
+  // --- views: one row per direction, also where an office has several places at the same front
+  const dirs = new Set(), looks = o.views.filter(v => !dirs.has(dirName(v.bearing)) && dirs.add(dirName(v.bearing)));
+  const outline = data.planNow(o.level)?.slab?.outer || data.outline(), views = h('div.views', null, ...looks.map(v => h('button.vr', { type: 'button', 'data-k': `view${v.i}`, 'aria-label': `${t('office.lookTo', { dir: dirName(v.bearing) })}. ${t(`see.${sector(v.bearing)}`)}`, onclick: () => act.enter(id, v.i) }, o.poly && viewGlyph(outline, o, v), h('span.vr-t', null, h('b', null, t(`seen.${sector(v.bearing)}`), h('span.deg', { dir: 'ltr' }, `${Math.round(v.bearing)}°`)), h('span', null, t(`see.${sector(v.bearing)}`))), h('span.go', null, icon('enter', 18)))));
 
-  // --- fit-out: thumbnails are redrawn once the furniture data has arrived
+  // --- fit-out: only what exists for this office is offered; thumbnails are redrawn once the furniture data has arrived
   const grid = h('div.fits', { role: 'radiogroup', 'aria-label': t('office.fit') }), thumbs = new Map(), desc = h('p.fd', { 'aria-live': 'polite' });
   for (const k of data.layoutIds) { const pic = h('span.fit-p'), b = h('button.fit', { type: 'button', role: 'radio', 'data-k': `fit${k}`, onclick: () => act.setFit(id, { layout: k }) }, pic, h('span.fit-n', null, t(`layout.${k}`))); thumbs.set(k, [b, pic]); grid.append(b); }
-  const syncFit = roving(grid, '.fit', { onmove: b => b.click() }), draw = () => { const f = data.fitsOf(o); for (const [k, [b, pic]] of thumbs) { const got = f?.[k]; if (o.poly) pic.replaceChildren(fitThumb(o, got || null, data.sizes)); b.disabled = !!f && !got && k !== 'shell' && k !== app.fit(id).layout; } count(); };
+  const syncFit = roving(grid, '.fit', { onmove: b => b.click() }), draw = () => { const f = data.fitsOf(o); for (const [k, [b, pic]] of thumbs) { const got = f?.[k]; if (o.poly) pic.replaceChildren(fitThumb(o, got || null, data.sizes)); b.hidden = b.disabled = !!f && !got && k !== 'shell'; } };
   const pals = h('div.pals', { role: 'radiogroup', 'aria-label': t('office.palette') }), chips = new Map(); for (const p of data.palettes) { const b = h('button.pal', { type: 'button', role: 'radio', 'data-k': `pal${p.id}`, onclick: () => act.setFit(id, { palette: p.id }) }, h('span.sw', { 'aria-hidden': 'true' }, ...p.swatches.slice(0, 4).map(c => h('i', { style: { background: c } }))), h('span', null, paletteName(p))); chips.set(p.id, b); pals.append(b); } const syncPal = roving(pals, '.pal', { onmove: b => b.click() });
 
   const cmp = segmented({ label: t('compare'), options: [{ id: 'a', label: t('before') }, { id: 'b', label: t('after') }], value: 'b', onpick: v => act.compare(id, v), cls: 'cmp' }), sum = h('div.sum', { 'aria-live': 'polite' });
@@ -33,12 +34,12 @@ export function officeCard(app, S, id) {
   const paint = () => {
     const f = app.fit(id), c = ui.get('compare')[id]; for (const [k, [b]] of thumbs) b.setAttribute('aria-checked', String(k === f.layout)); for (const [k, b] of chips) b.setAttribute('aria-checked', String(k === f.palette)); desc.textContent = t(`layoutd.${f.layout}`); cmp.el.hidden = !c; if (c) cmp.set(c.side); rev.hidden = !app.modded(id); count(); if (!grid.contains(document.activeElement)) syncFit(); if (!pals.contains(document.activeElement)) syncPal();
   };
-  for (const k of ['layouts', 'palettes']) S.on(store, k, paint); S.on(ui, 'compare', paint); paint(); draw(); if (!data.fitsOf(o)) data.fitouts(o.level).then(() => { if (!S.dead) draw(); }).catch(() => {});
+  for (const k of ['layouts', 'palettes']) S.on(store, k, paint); S.on(ui, 'compare', paint); draw(); paint(); if (!data.fitsOf(o)) data.fitouts(o.level).then(() => { if (!S.dead) { draw(); paint(); } }).catch(() => {});
 
-  return h('article.panel.office', { 'aria-label': `${t('office', { no: o.no })}, ${nameOf(l)}` },
+  return h('article.panel.office', { 'aria-label': `${officeName(o)}, ${nameOf(l)}` },
     h('header.ph', null, h('div.ph-row', null, h('button.txt.back', { type: 'button', 'data-k': 'back', onclick: () => act.back() }, icon('arrow', 18), nameOf(l)), sampleTag(app), h('span.sp'), iconBtn('chevron', t('prevOffice'), () => act.stepOffice(-1), { cls: 'rev', 'data-k': 'po' }), iconBtn('chevron', t('nextOffice'), () => act.stepOffice(1), { 'data-k': 'no' }), iconBtn('close', t('close'), () => act.closeStart(), { 'data-k': 'close' })),
-      h('div.of-h', null, h('div', null, eyebrow(`${String(+l.id.slice(1)).padStart(2, '0')}.${o.no} · OFFICE`), h('h2', { tabindex: '-1' }, t('office', { no: o.no }))), o.area && h('p.big-a', { 'aria-label': `${t('officeArea')}: ${t('areaEach', { a: num(o.area) })}` }, h('b', null, num(o.area)), h('span', null, t('m2')))),
-      h('p.facts', null, h('span', null, facesText(o)), bal, o.status && h(`span.stt.s-${o.status}`, null, t(`status.${o.status}`)))),
+      h('div.of-h', null, h('div', null, eyebrow(`${String(+l.id.slice(1)).padStart(2, '0')}.${o.no} · ${o.part ? 'SPACE' : 'OFFICE'}`), h('h2', { tabindex: '-1' }, officeName(o))), o.area && h('p.big-a', { 'aria-label': `${t('officeArea')}: ${t('areaEach', { a: num(o.area) })}` }, h('b', null, num(o.area)), h('span', null, t('m2')))),
+      h('p.facts', null, o.part && h('span', null, t('partOf', { a: num(data.whole[o.level]) })), h('span', null, facesText(o)), bal, o.status && h(`span.stt.s-${o.status}`, null, t(`status.${o.status}`)))),
     h('section.sec', null, heading(t('office.views')), o.views.length ? views : h('p.empty', null, t('office.noViews'))),
     h('section.sec', null, heading(t('office.fit'), cmp.el), grid, desc, h('h4', null, t('office.palette')), pals), h('section.sec', null, heading(t('sum.title')), sum),
     h('div.acts', null, peers.length > 1 && all, rev), h('p.note', null, t('illustration')));

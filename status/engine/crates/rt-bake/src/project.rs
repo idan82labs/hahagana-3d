@@ -6,14 +6,17 @@
 //!   "textures": ["/path/with/png/sets"],    // <dir>/<set>/{albedo,normal,arh}.{png,webp}; without: average colours
 //!   "glbs": ["assets/geo/site.glb", { "path": "assets/geo/bld_L05.glb", "at": [0, 0, 22.1], "rot": 0, "scale": 1, "variant": 0, "office": 0,
 //!              "lod": "LOD0", "include": ["L05/*"], "exclude": ["*/ceiling"] }],
+//!   "building": true,                       // the whole house from data/levels.json, or { "levels": ["L00", "L05"], "fittings": false }
 //!   "instances": ["data/instances/site_trees.json", { "asset": "assets/furniture/chair_task.glb", "items": [[x, y, z, rot, scale, variant]] }],
+//!                                           // items may also be { "id": "chair_task", "p": [x, y], "z": 0, "rot": 0, "s": 1, "v": 0, "wd": [w, d], "office": 0 }
 //!   "sky": { "type": "clear" } | { "type": "uniform", "color": [1, 1, 1] } | { "type": "hdr", "path": "x.hdr", "rot": 0, "scale": 1, "sun": 1 } | { "type": "none" },
 //!                                           // hdr: lat-long picture without sun disc (src/render/sky/export.mjs); sun = share of the clear-sky sun to add
 //!   "time": 19.3, "lamps": "auto" | "off" | { "office": 1, "street": 0 },
 //!   "ground": "asphalt",                    // optional: big plane at z = 0
-//!   "camera": { "eye": [x, y, z], "look": [x, y, z], "fov": 50 } }
+//!   "camera": { "eye": [x, y, z], "look": [x, y, z], "fov": 50, "pp": [0.5, 0.5], "roll": 0, "size": [16, 9] } }   // as in data/shots.json
 //! ```
 use crate::images::{read_hdr, Folders};
+use rt_core::camera::Camera;
 use rt_core::glb::{self, RtTag};
 use rt_core::material::{Lamps, MaterialTable};
 use rt_core::math::*;
@@ -48,8 +51,23 @@ pub struct Shot {
     /// building frame
     pub eye: Vec3,
     pub look: Vec3,
+    /// vertical, degrees
     pub fov: f32,
     pub time: Option<f64>,
+    /// principal point as a fraction of the picture from its top left corner
+    pub pp: Vec2,
+    /// degrees, clockwise
+    pub roll: f32,
+    /// proportions of the picture
+    pub size: Vec2,
+}
+impl Shot {
+    pub fn new(eye: Vec3, look: Vec3, fov: f32) -> Shot {
+        Shot { eye, look, fov, time: None, pp: vec2(0.5, 0.5), roll: 0.0, size: vec2(16.0, 9.0) }
+    }
+    pub fn camera(&self, w: usize, h: usize) -> Camera {
+        Camera::look_at(b_to_world(self.eye), b_to_world(self.look), self.fov, w as u32, h as u32).with_principal_point(self.pp).rolled(self.roll)
+    }
 }
 
 pub struct Project {
@@ -64,6 +82,10 @@ pub struct Project {
     pub textures: Vec<PathBuf>,
     /// asset file -> meshes added to the builder
     assets: HashMap<(PathBuf, String), Vec<u32>>,
+    /// copies of assets with another width and depth: first mesh, growth of both half extents in 0.1 mm
+    stretched: HashMap<(u32, i32, i32), Vec<u32>>,
+    /// data/furniture.json
+    catalogue: Value,
     pub warnings: Vec<String>,
 }
 
@@ -107,7 +129,8 @@ pub fn parse_lamps(v: &Value) -> Option<Lamps> {
 impl Project {
     pub fn new(root: PathBuf, materials: &str) -> Result<Project, String> {
         let table = MaterialTable::from_json(&read(&root.join(materials))?)?;
-        Ok(Project { builder: SceneBuilder::new(table), root, sky: SkyDesc::Clear, time: 12.65, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), warnings: vec![] })
+        let catalogue = json(&root.join("data/furniture.json")).unwrap_or(Value::Null);
+        Ok(Project { builder: SceneBuilder::new(table), root, sky: SkyDesc::Clear, time: 12.65, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue, warnings: vec![] })
     }
     pub fn load(file: &Path) -> Result<Project, String> {
         let v = json(file)?;
@@ -123,13 +146,16 @@ impl Project {
             let xf = placement(v3(&g["at"]).unwrap_or(Vec3::ZERO), f("rot", 0.0), f("scale", 1.0));
             p.add_glb(path, &lod, &inc, &exc, &[(xf, f("variant", 0.0) as u8, f("office", 0.0) as u16)])?;
         }
+        if v["building"].is_object() || v["building"] == true {
+            p.add_building(&v["building"])?;
+        }
         for i in v["instances"].as_array().into_iter().flatten() {
             match i.as_str() {
                 Some(f) => {
                     let q = json(&p.root.join(f))?;
-                    p.add_instances(&q)?;
+                    p.add_instances(&q, 0.0)?;
                 }
-                None => p.add_instances(i)?,
+                None => p.add_instances(i, 0.0)?,
             }
         }
         if let Some(m) = v["ground"].as_str() {
@@ -178,20 +204,128 @@ impl Project {
         }
         Ok(())
     }
-    /// CONTRACT 3.6
-    pub fn add_instances(&mut self, v: &Value) -> Result<(), String> {
-        let path = v["asset"].as_str().ok_or("instances: entry without asset")?;
-        let items: Vec<_> = v["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|i| {
-                let n = nums(i);
-                let g = |k: usize, d: f32| n.get(k).copied().unwrap_or(d);
-                (placement(vec3(g(0, 0.0), g(1, 0.0), g(2, 0.0)), g(3, 0.0), g(4, 1.0)), g(5, 0.0) as u8, 0u16)
+    /// CONTRACT 3.6, items as arrays or objects (see the top of this file). `z0`: height of the floor their positions refer to
+    pub fn add_instances(&mut self, v: &Value, z0: f32) -> Result<(), String> {
+        let lod = v["lod"].as_str().unwrap_or("LOD0");
+        for i in v["items"].as_array().into_iter().flatten() {
+            let id = i["id"].as_str().or(v["asset"].as_str()).ok_or("instances: item without id or asset")?;
+            // x, y, z, rotation, scale, variant
+            let mut q = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+            if i.is_array() {
+                q.iter_mut().zip(nums(i)).for_each(|(a, b)| *a = b);
+            } else {
+                q.iter_mut().zip(nums(&i["p"])).for_each(|(a, b)| *a = b);
+                for (k, n) in [(2, "z"), (3, "rot"), (4, "s"), (5, "v")] {
+                    q[k] = i[n].as_f64().map_or(q[k], |x| x as f32);
+                }
+            }
+            let cat = self.catalogue[id].clone();
+            let path = if id.contains(['/', '.']) { id.to_string() } else { cat["glb"].as_str().map_or_else(|| format!("assets/furniture/{id}.glb"), Into::into) };
+            if !self.exists(&path) {
+                continue;
+            }
+            let mut ids = self.asset(&path, lod, &[], &[])?;
+            if let [w, d] = nums(&i["wd"])[..] {
+                let s = self.stretch(&ids, vec2(w, d) / q[4], &cat);
+                q[4] *= s.1;
+                ids = s.0;
+            }
+            let xf = placement(vec3(q[0], q[1], q[2] + z0), q[3], q[4]);
+            for mesh in ids {
+                self.builder.push(Instance { mesh, xf, variant: q[5] as u8, office: i["office"].as_u64().unwrap_or(0) as u16 });
+            }
+        }
+        Ok(())
+    }
+    /// Another width and depth for a piece of furniture, by the rules of src/render/instancer.js: models marked `stretch` keep their legs and edges, the
+    /// middle grows; others are scaled as a whole. Returns the meshes and the scale.
+    fn stretch(&mut self, ids: &[u32], size: Vec2, cat: &Value) -> (Vec<u32>, f32) {
+        let h = ids.iter().map(|&i| self.builder.mesh(i).bounds()).fold(Vec2::ZERO, |a, b| a.max(vec2(b.lo.x.abs().max(b.hi.x.abs()), b.lo.z.abs().max(b.hi.z.abs()))));
+        if ids.is_empty() || h.min_element() <= 0.0 {
+            return (ids.to_vec(), 1.0);
+        }
+        let Some(mode) = cat["stretch"].as_str() else {
+            let r = size / (h * 2.0);
+            return (ids.to_vec(), if (r.x - 1.0).abs() > 0.06 { (r.x * r.y).max(0.4).sqrt() } else { 1.0 });
+        };
+        let grow = (size * 0.5 - h) * vec2(1.0, (mode == "wd") as u8 as f32);
+        let grow = grow.map(|g| if g.abs() < 0.004 { 0.0 } else { g });
+        if grow == Vec2::ZERO {
+            return (ids.to_vec(), 1.0);
+        }
+        let key = (ids[0], (grow.x * 1e4).round() as i32, (grow.y * 1e4).round() as i32);
+        if let Some(m) = self.stretched.get(&key) {
+            return (m.clone(), 1.0);
+        }
+        let border = cat["border"].as_f64().map_or((0.3 * h.min_element()).min(0.14), |b| b as f32);
+        let axis = |x: f32, h: f32, d: f32| {
+            let (a, i) = (x.abs(), (h - border).max(0.3 * h));
+            x.signum() * if a > i { a + d } else { a * (i + d) / i }
+        };
+        let new: Vec<u32> = ids
+            .iter()
+            .map(|&i| {
+                let mut m = self.builder.mesh(i).clone();
+                for v in &mut m.verts {
+                    (v.pos[0], v.pos[2]) = (axis(v.pos[0], h.x, grow.x), axis(v.pos[2], h.y, grow.y));
+                }
+                self.builder.add_mesh(m)
             })
             .collect();
-        self.add_glb(path, v["lod"].as_str().unwrap_or("LOD0"), &[], &[], &items)
+        self.stretched.insert(key, new.clone());
+        (new, 1.0)
+    }
+    /// Is the file there? If not, say so once.
+    fn exists(&mut self, path: &str) -> bool {
+        let there = self.root.join(path).is_file();
+        let w = format!("{path}: no such file, skipped");
+        if !there && !self.warnings.contains(&w) {
+            self.warnings.push(w);
+        }
+        there
+    }
+    /// The house as the app assembles it (src/world/building.js): envelope, façade modules, floor shells and fittings. `v`: `true` or
+    /// `{ "levels": [ids], "fittings": bool }`. Files that do not exist yet are reported and skipped.
+    pub fn add_building(&mut self, v: &Value) -> Result<(), String> {
+        let levels = json(&self.root.join("data/levels.json"))?;
+        let list = levels["levels"].as_array().ok_or("data/levels.json: no levels")?;
+        let only = strings(&v["levels"]);
+        let fittings = v["fittings"].as_bool().unwrap_or(true);
+        self.add_storey("assets/geo/bld_exterior.glb", 0.0)?;
+        for (i, l) in list.iter().enumerate() {
+            let (id, plan, ffl) = (l["id"].as_str().unwrap_or(""), l["plan"].as_str().unwrap_or(""), l["ffl"].as_f64().unwrap_or(0.0) as f32);
+            if !only.is_empty() && !only.iter().any(|o| o == id) {
+                continue;
+            }
+            if i > 0 && i + 1 < list.len() {
+                self.add_storey(if i == 1 { "assets/geo/bld_facade_L01.glb" } else { "assets/geo/bld_facade_typ.glb" }, ffl)?;
+            }
+            self.add_storey(&format!("assets/geo/bld_{plan}.glb"), ffl)?;
+            let file = format!("data/instances/bld_{id}.json");
+            if fittings && self.exists(&file) {
+                let q = json(&self.root.join(file))?;
+                let low = q["items"].as_array().into_iter().flatten().map(|i| i["z"].as_f64().unwrap_or(0.0) as f32).fold(f32::MAX, f32::min);
+                self.add_instances(&q, if ffl > 3.0 && low > 0.7 * ffl { 0.0 } else { ffl })?;
+            }
+        }
+        if fittings && self.exists("data/instances/bld_exterior.json") {
+            let q = json(&self.root.join("data/instances/bld_exterior.json"))?;
+            self.add_instances(&q, 0.0)?;
+        }
+        Ok(())
+    }
+    /// Geometry of one floor; files whose parts end above the floor's height are absolute already
+    fn add_storey(&mut self, path: &str, ffl: f32) -> Result<(), String> {
+        if !self.exists(path) {
+            return Ok(());
+        }
+        let ids = self.asset(path, "LOD0", &[], &[])?;
+        let top = ids.iter().map(|&i| self.builder.mesh(i).bounds().hi.y).fold(f32::MIN, f32::max);
+        let xf = placement(vec3(0.0, 0.0, if ffl > 3.0 && top > ffl { 0.0 } else { ffl }), 0.0, 1.0);
+        for mesh in ids {
+            self.builder.add_instance(mesh, xf);
+        }
+        Ok(())
     }
     pub fn add_ground(&mut self, material: &str, z: f32, half: f32) {
         let id = self.builder.materials.resolve(material, None);
@@ -234,7 +368,16 @@ impl Project {
     }
 }
 pub fn parse_shot(v: &Value) -> Option<Shot> {
-    Some(Shot { eye: v3(&v["eye"])?, look: v3(&v["look"])?, fov: v["fov"].as_f64().unwrap_or(50.0) as f32, time: v["time"].as_f64() })
+    let mut s = Shot::new(v3(&v["eye"])?, v3(&v["look"])?, v["fov"].as_f64().unwrap_or(50.0) as f32);
+    s.time = v["time"].as_f64();
+    s.roll = v["roll"].as_f64().unwrap_or(0.0) as f32;
+    if let [x, y] = nums(&v["pp"])[..] {
+        s.pp = vec2(x, y);
+    }
+    if let [w, h] = nums(&v["size"])[..] {
+        s.size = vec2(w, h);
+    }
+    Some(s)
 }
 /// Named camera from data/shots.json
 pub fn shot(name: &str) -> Result<Shot, String> {
@@ -243,6 +386,29 @@ pub fn shot(name: &str) -> Result<Shot, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    /// as src/render/instancer.js and uber_vertex.glsl.js: the outer 12 cm keep their shape, the middle grows
+    #[test]
+    fn furniture_is_stretched_like_in_the_app() {
+        let mut p = Project { builder: SceneBuilder::default(), root: PathBuf::new(), sky: SkyDesc::None, time: 12.0, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue: Value::Null, warnings: vec![] };
+        let mut m = Mesh::default();
+        m.quad(0, [vec3(-0.8, 0.0, 0.4), vec3(0.75, 0.0, 0.34), vec3(0.8, 0.0, -0.4), vec3(-0.34, 0.0, -0.1)]);
+        let id = p.builder.add_mesh(m);
+        let x = |p: &Project, i: u32| p.builder.mesh(i).verts.iter().map(|v| (v.pos[0], v.pos[2])).collect::<Vec<_>>();
+        let near = |a: &[(f32, f32)], b: &[(f32, f32)]| assert!(a.iter().zip(b).all(|(a, b)| (a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5), "{a:?} {b:?}");
+        // 1.6 x 0.8 -> 2.0 x 1.0
+        let (ids, s) = p.stretch(&[id], vec2(2.0, 1.0), &serde_json::json!({ "stretch": "wd", "border": 0.12 }));
+        assert_eq!(s, 1.0);
+        near(&x(&p, ids[0]), &[(-1.0, 0.5), (0.95, 0.44), (1.0, -0.5), (-0.34 * 0.88 / 0.68, -0.1 * 0.38 / 0.28)]);
+        // width only; the same request returns the same mesh
+        let (w, _) = p.stretch(&[id], vec2(2.0, 1.0), &serde_json::json!({ "stretch": "w", "border": 0.12 }));
+        near(&x(&p, w[0]), &[(-1.0, 0.4), (0.95, 0.34), (1.0, -0.4), (-0.34 * 0.88 / 0.68, -0.1)]);
+        assert_eq!(p.stretch(&[id], vec2(2.0, 1.0), &serde_json::json!({ "stretch": "w", "border": 0.12 })).0, w);
+        // not made for stretching: scaled as a whole
+        let (same, s) = p.stretch(&[id], vec2(2.0, 1.0), &Value::Null);
+        assert_eq!(same, [id]);
+        assert!((s - 1.25).abs() < 1e-5);
+    }
     #[test]
     fn globs() {
         for (p, s, r) in [("L05/*", "L05/walls", true), ("*/ceiling", "L05/ceiling", true), ("*/ceiling", "L05/ceilings", false), ("L0*/w*", "L05/walls", true), ("L05", "L05/walls", false), ("*", "", true)] {

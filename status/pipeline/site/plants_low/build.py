@@ -4,7 +4,9 @@ usage: python3 build.py [step …]     steps (default = all, cached work is skip
   sprigs   modelled sprigs / flower heads, baked   atlas    pack + compose
   views    distance views of the finished plants   plants   GLBs with LOD0-2 -> assets/plants, assets/furniture
   encode   atlas_low_*.ktx2                        data     materials, plants.d, furniture.d, credits, gaps + merge
-Run the long steps through status/tools/heavy.  Cache: $SCRATCH/plants_low/cache (or $PLANTS_LOW_CACHE)."""
+Run the long steps through status/tools/heavy.  Cache: $SCRATCH/plants_low/cache (or $PLANTS_LOW_CACHE).
+After changing a plant: outdoor.py / indoor.py <id>, lod2.py, atlas.py compose, the plant again, calibrate.py <id> (colour of LOD1/2 -> gain.json), the plant again, encode, data.
+Pictures: view.mjs with a small json file (own viewer with atlas, bent normals and shadows)."""
 import json, subprocess, sys
 import numpy as np
 from common import *
@@ -20,9 +22,7 @@ def encode(): sh("atlas.py", "encode")
 
 
 def plants():
-    """GLBs; measured sizes and triangle counts go to CACHE/built.json"""
-    import outdoor, indoor
-    o = outdoor.build(); PL = dict(outdoor.PLANTS); OUT = outdoor.OUT; i = indoor.build(); (CACHE / "built.json").write_text(json.dumps({"outdoor": o, "indoor": i})); outdoor.PLANTS, outdoor.OUT = PL, OUT
+    sh("outdoor.py"); sh("indoor.py")
 
 
 def glb(path):
@@ -34,6 +34,13 @@ def glb(path):
     for l, m in enumerate(j["meshes"]):
         for p in m["primitives"]:
             P, F = acc(p["attributes"]["POSITION"]), acc(p["indices"]).reshape(-1, 3).astype(int); q = P[F]; yield l, j["materials"][p["material"]]["name"], acc(p["attributes"]["TEXCOORD_0"]), acc(p["attributes"]["COLOR_0"]), np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1) / 2, F
+
+
+def measure(path):
+    """bounding box of LOD0 in the building frame (z up) and triangles per LOD"""
+    import struct
+    b = path.read_bytes(); j = json.loads(b[20:20 + struct.unpack_from("<I", b, 12)[0]]); A = j["accessors"]; q = [A[p["attributes"]["POSITION"]] for p in j["meshes"][0]["primitives"]]; lo, hi = np.min([a["min"] for a in q], 0), np.max([a["max"] for a in q], 0); lo, hi = np.array([lo[0], -hi[2], lo[1]]), np.array([hi[0], -lo[2], hi[1]])
+    return dict(size=[round(float(v), 2) for v in hi - lo], bbox=[lo.round(3).tolist(), hi.round(3).tolist()], lods=[sum(A[p["indices"]]["count"] for p in m["primitives"]) // 3 for m in j["meshes"]])
 
 
 def averages(files):
@@ -57,13 +64,12 @@ GAPS = [
 
 def data():
     import atlas as at, bake, indoor, materials, outdoor, sprigs as sp
-    B = json.loads((CACHE / "built.json").read_text()); D = ROOT / "data"; dump = lambda f, o: (f.parent.mkdir(parents=True, exist_ok=True), f.write_text(json.dumps(o, ensure_ascii=False, indent=1) + "\n"))
-    avg, used = averages([ROOT / f"assets/plants/{i}.glb" for i in B["outdoor"]] + [ROOT / f"assets/furniture/{i}.glb" for i in B["indoor"]]); materials.write(avg)
-    def rec(id, d, b, folder):
-        r = dict(name_en=d["name_en"], name_he=d["name_he"], size=b["size"], bbox=[b["lo"], b["hi"]], lods=b["lods"], glb=f"assets/{folder}/{id}.glb", materials=sorted(used[id])); [r.update({k: d[k]}) for k in ("stretch", "origin", "spacing") if d.get(k)]; return r
-    dump(D / "plants.d/plants_low.json", {id: rec(id, outdoor.PLANTS[id], b, "plants") for id, b in B["outdoor"].items()})
+    D = ROOT / "data"; dump = lambda f, o: (f.parent.mkdir(parents=True, exist_ok=True), f.write_text(json.dumps(o, ensure_ascii=False, indent=1) + "\n")); src = {"plants": outdoor.PLANTS, "furniture": indoor.PLANTS}
+    avg, used = averages([ROOT / f"assets/{k}/{i}.glb" for k, P in src.items() for i in P]); materials.write(avg)
+    def rec(id, d, folder): r = dict(name_en=d["name_en"], name_he=d["name_he"], **measure(ROOT / f"assets/{folder}/{id}.glb"), glb=f"assets/{folder}/{id}.glb", materials=sorted(used[id])); r.update({k: d[k] for k in ("stretch", "origin", "spacing") if d.get(k)}); return r
+    dump(D / "plants.d/plants_low.json", {id: rec(id, d, "plants") for id, d in outdoor.PLANTS.items()})
     note = "leaves, stems and pebbles use atlas_low, the pot is modelled with a tiling material (planter_white / ceramic_white)"
-    dump(D / "furniture.d/plants_low.json", {id: {**rec(id, d := indoor.PLANTS[id], b, "furniture"), "group": "plant", "slots": [], "stretch": d.get("stretch"), "mount": "floor", "note": d.get("note", note)} for id, b in B["indoor"].items()})
+    dump(D / "furniture.d/plants_low.json", {id: {**rec(id, d, "furniture"), "group": "plant", "slots": [], "stretch": d.get("stretch"), "mount": "floor", "note": d.get("note", note)} for id, d in indoor.PLANTS.items()})
     # scans that really went into the atlas: replay the sprigs without rendering them
     for n, c in sp.CARDS.items(): c["f"](bake.Scene(n), c["i"])
     names = set(at.BIG) | set(bake._alpha); from leaves import SCAN; src = {}

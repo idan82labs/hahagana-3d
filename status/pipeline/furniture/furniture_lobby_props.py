@@ -57,8 +57,7 @@ def plates(L, k=8, r=.105, mat="ceramic_white"):
 
 
 def bowl_stack(L, k=3, r=.075, mat="ceramic_matte", col=None):
-    n = S(L, 24); o = []
-    n = S(L, 20)
+    n = S(L, 17); o = []
     for i in range(k if L < 2 else 1):
         z = i * .020; p = lathe(([(r * .45, z), (r * .82, z + .026), (r, z + .062), (r - .0035, z + .062)] + ([(r * .78, z + .028), (r * .3, z + .010), (0, z + .010)] if i == k - 1 else [(r * .86, z + .036)])) if L == 0 else [(r * .45, z), (r, z + .062), (0, z + .02)], n, mat, sa=60); o.append(p.tint(col) if col else p)
     return o
@@ -101,7 +100,7 @@ def _crust(p, a, b, key, f=22, lo=.0):
 
 
 def croissant(L, key="cr", l=.15):
-    g = rng(key); n, m = ((23, 9), (11, 6), (6, 4))[L]; t = np.linspace(-1, 1, n); a = t * 1.25; R = l * .42; P = np.stack([R * 1.25 * np.sin(a), R * .85 * (np.cos(a) - .55), np.zeros(n)], 1); r = .036 * (1 - np.abs(t) ** 2.3) ** .75 + .0045; seg = (t + 1) / 2 * 7; r = r * (1 + (.12 if L < 2 else 0) * (np.abs(np.mod(seg, 1) - .5) * 2) ** .6 * (np.abs(t) < .93) - (.07 if L < 2 else 0)); P[:, 2] = r * .80
+    g = rng(key); n, m = ((23, 9), (11, 6), (6, 4))[L]; t = np.linspace(-1, 1, n); a = t * 1.25; R = l * .42; P = np.stack([R * 1.25 * np.sin(a), R * .85 * (np.cos(a) - .55), np.zeros(n)], 1); r = l * (.215 * (1 - np.abs(t) ** 2.3) ** .75 + .028); seg = (t + 1) / 2 * 7; r = r * (1 + (.12 if L < 2 else 0) * (np.abs(np.mod(seg, 1) - .5) * 2) ** .6 * (np.abs(t) < .93) - (.07 if L < 2 else 0)); P[:, 2] = r * .80
     p = tube(P, r, MT, m, sa=70, up=(0, 0, 1)); p.P[:, 2] = np.maximum(p.P[:, 2] * .88, .0); return [_crust(p, "#8e4a17", "#d99a4e", key, 30)]
 
 
@@ -181,10 +180,15 @@ def tray(L, w, d, mat="steel_brushed", h=.012):
     r = fillet([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)], .012, (3, 1)[L], True); lv = [(.004, 0), (.0, h)]; return flat([prism(r, lv, mat, sa=40), prism(r, [(.0047, .0012), (0, h)], mat, sa=40).flip(), prism(inset(r, .0047), [(0, .0012)], None, top=mat)])
 
 
+def card(name, w, h, col, deg=14):
+    """printed card, 1.2 mm thick, leaning back, readable from +y; lower front edge at the origin"""
+    u0, v0, u1, v1 = reg(name, 3); q = quad((w / 2, 0, 0), (-w / 2, 0, 0), (-w / 2, 0, h), (w / 2, 0, h), PR, uv=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)]); return group([q, cbox((0, -.0007, 0), (w, .0012, h), MT, 0, faces="xXyZ").tint(col)], lambda p: p.rx(deg))
+
+
 def tag(L, name="card", w=.075, h=.046):
     """price card on a small foot"""
     if L == 2: return []
-    u0, v0, u1, v1 = reg(name, 3); a = math.radians(14); q = quad((w / 2, 0, .004), (-w / 2, 0, .004), (-w / 2, -h * math.sin(a), .004 + h * math.cos(a)), (w / 2, -h * math.sin(a), .004 + h * math.cos(a)), PR, uv=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)]); b = quad((-w / 2, 0, .004), (w / 2, 0, .004), (w / 2, -h * math.sin(a), .004 + h * math.cos(a)), (-w / 2, -h * math.sin(a), .004 + h * math.cos(a)), MT).tint("#e9e5da"); return [q, b] + ([cbox((0, -.004, 0), (w * .5, .016, .006), "metal_black", .001)] if L == 0 else [])
+    return group(card(name, w, h, "#e9e5da"), lambda p: p.move(0, 0, .004)) + ([cbox((0, -.004, 0), (w * .5, .016, .006), "metal_black", .001)] if L == 0 else [])
 
 
 # ------------------------------------------------------------------ machines
@@ -218,7 +222,7 @@ def espresso(L, w=.72, lean=False):
 def grinder(L):
     """on-demand grinder with a bean hopper, front +y"""
     o = [cbox((0, 0, .012), (.15, .20, .30), "metal_black", (.012, .006, 0)[L])] ; n = S(L, 20, 14, 6)
-    if L < 2: o += [cbox((0, .115, .012), (.13, .12, .020), "metal_black", .006), cbox((0, 0, 0), (.13, .17, .014), "rubber_black", 0), lathe([(0, 0), (.011, 0), (.020, .06)], n, "metal_black", sa=50).move(0, .118, .190), cbox((0, .105, .250), (.05, .05, .045), "metal_black", .004), cbox((-.0, .1005, .272), (.07, .002, .035), "screen_ui_grey" if L == 0 else "screen_off", 0, faces="xXYzZ").move(0, .0, .0) if 0 else cbox((0, .1005, .230), (.0, .0, .0), "metal_black", 0) if 0 else cbox((0, .1003, .285), (.085, .0015, .020), "screen_off", 0, faces="xXYzZ")]
+    if L < 2: o += [cbox((0, .115, .012), (.13, .12, .020), "metal_black", .006), cbox((0, 0, 0), (.13, .17, .014), "rubber_black", 0), lathe([(0, 0), (.011, 0), (.020, .06)], n, "metal_black", sa=50).move(0, .108, .190), cbox((0, .105, .250), (.05, .05, .045), "metal_black", .004), cbox((-.0, .1005, .272), (.07, .002, .035), "screen_ui_grey" if L == 0 else "screen_off", 0, faces="xXYzZ").move(0, .0, .0) if 0 else cbox((0, .1005, .230), (.0, .0, .0), "metal_black", 0) if 0 else cbox((0, .1003, .285), (.085, .0015, .020), "screen_off", 0, faces="xXYzZ")]
     o.append(lathe([(.045, .312), (.050, .325), (.082, .385), (.084, .470), (.080, .474), (0, .474)] if L < 2 else [(.05, .31), (.084, .39), (.084, .47), (0, .47)], n, G, sa=40).tint("#2e1a10")); o.append(lathe([(.086, .468), (.087, .470), (.087, .482), (.083, .485), (0, .485)] if L == 0 else [(.087, .468), (.087, .485), (0, .485)], n, "plastic_black", sa=40)); return o
 
 

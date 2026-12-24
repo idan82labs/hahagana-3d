@@ -34,8 +34,8 @@ void main() {
 }`;
 
 export const LOOKS = {
-  day:  { look: [1.24, 1.2, 0, 1.05], gain: [1.03, 1, .955], tint: [0, 0, .002] },
-  dusk: { look: [1.2, 1.3, 0, 1.06], gain: [1.0, .99, 1.03], tint: [-.004, 0, .012] },
+  day:  { look: [1.24, 1.2, 0, 1.05], gain: [.94, 1.01, 1.06], tint: [0, 0, .002] },    // noon light is already warm: balance it to a clean white
+  dusk: { look: [1.24, 1.36, 0, 1.05], gain: [.94, 1.01, 1.1], tint: [-.003, 0, .006] }, // cooler balance: blue sky against golden windows
 };
 export function createGrade(gfx) {
   const m = gfx.material('grade', FRAG, { uSrc: { value: null }, uBloom: { value: null }, uBloomOn: { value: 0 }, uLocal: { value: null }, uLocalRange: { value: new THREE.Vector2() }, uLook: { value: new THREE.Vector4() }, uFx: { value: new THREE.Vector4(.7, .1, 1.78, 0) }, uGain: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3() }, uPx: { value: new THREE.Vector2() }, uScatter: gfx.bloomScatter });

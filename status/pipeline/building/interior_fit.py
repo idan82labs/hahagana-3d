@@ -1,26 +1,26 @@
 """Doors, sanitary ware, lamps and signs of one storey as instances of the furniture catalogue, and the lamp list for the ray tracer."""
-import json, math, subprocess, sys
-import cv2
+import json, math, re, subprocess, sys, time
 import numpy as np
-import shapely
-from scipy.ndimage import minimum_filter1d
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
 from interior_plan import *
+from interior_light import Light
 from interior_parts import CEIL, GAP, POCKET, TOP, rect_cover
 
 CAT = json.loads((ROOT / "data/furniture.json").read_text())
 MAT = json.loads((ROOT / "data/materials.json").read_text())
 rot_of = lambda n: round(math.degrees(math.atan2(n[1], n[0])) - 90, 3) % 360          # front (+y of the asset) looks along n
 OUT, CUSTOM = ROOT, set()             # root of the generated files, names of the doors made here
-LAYOUT = lambda lv: ROOT / f"data/layouts/{lv}.json"
+FIRE = re.compile("stair|shelter|util|liftlobby")
 
 
-class Fit:
+class Fit(Light):
+    POCKET = POCKET
+
     def __init__(s, B):
         s.B, s.L, s.items, s.lamps = B, B.L, [], []
-        f = LAYOUT(s.L.src); s.layout = json.loads(f.read_text()) if f.exists() else {}
-        if not s.layout: s.L.problems.append(f"data/layouts/{s.L.src}.json is missing: ceiling lamps placed without regard to the drawn partitions, no shelter furniture")
+        s.layout = B.layout
+        if not s.layout: s.L.notes.append(f"no drawn layout (data/layouts/{s.L.src}.json): office lamps follow the facade grid alone")
         s.common = unary_union([r.poly for r in s.L.rooms if r.kind in COMMON])
 
     def add(s, id, p, n=None, rot=None, z=0.0, wd=None, office=0, part="fittings", ref=None, **k):
@@ -31,24 +31,30 @@ class Fit:
         it.update(k); s.items.append(it); return it
 
     # ------------------------------------------------------------------------------------------------ doors
-    def pick(s, base, w, h, t, hand):
-        """asset of family `base` for an opening w x h in a wall t; (id, exact?)"""
+    def pick(s, base, w, h, t, hand, sign=None):
+        """asset of family `base` for an opening w x h in a wall t; sign: "e" electricity, "f" fire hose on service doors; (cost, id, exact?, ...)"""
         best = None
         for k, v in CAT.items():
-            if "opening" not in v or not (k == base or k.startswith(base + "_")) or k.endswith("_r") != (hand == "r"): continue
+            if "opening" not in v or not (k == base or k.startswith(base + "_")) or k.endswith("_r") != (hand == "r") or not (ROOT / f"assets/furniture/{k}.glb").exists(): continue
+            mark = v.get("sign") or (k[-1] if base == "door_shaft" and k[-2:] in ("_e", "_f") else None)
+            if mark not in (None, sign): continue
             ow, oh = v["opening"]; lo, hi = v["wall_fit"]
             dw, dh, dt = ow - w, abs(oh - h), max(lo - t, t - hi, 0.0)
             ok = -.0155 < dw < .0355 and dh < .031 and dt < .004
-            cost = abs(dw) * (1 if dw >= -.0155 else 6) + dh * 1.5 + dt * 1.2 + (0 if ok else 1)
+            cost = abs(dw) * (1 if dw >= -.0155 else 6) + dh * 1.5 + dt * 1.2 + (0 if ok else 1) + .001 * (mark != sign)
             if best is None or cost < best[0]: best = (cost, k, ok, dw, oh - h, dt)
         return best
 
     def custom_door(s, base, o, hand):
         """exact-fit door from the generator of the furniture catalogue for sizes the catalogue lacks -> path of the asset"""
-        name = f"assets/geo/bld_{base}_w{o.w * 1000:.0f}_h{o.h * 1000:.0f}_t{o.t * 1000:.0f}{'_r' if hand == 'r' else ''}.glb"; f = OUT / name; gen = ROOT / "pipeline/furniture/furniture_service_build.py"; CUSTOM.add(f.name)
+        w, h, t = round(o.w, 2), round(o.h, 2), round(o.t, 2)                    # whole centimetres: few different files, the rest disappears under the frame
+        name = f"assets/geo/bld_int_{base}_w{w * 1000:.0f}_h{h * 1000:.0f}_t{t * 1000:.0f}{'_r' if hand == 'r' else ''}.glb"; f = OUT / name; gen = ROOT / "pipeline/furniture/furniture_service_build.py"; CUSTOM.add(f.name)
         if not f.exists() or f.stat().st_mtime < (gen.parent / "furniture_service_doors.py").stat().st_mtime:
-            r = subprocess.run([sys.executable, str(gen), "--custom", base, f"w={o.w:.3f}", f"h={o.h:.3f}", f"t={o.t:.3f}", f"hand={hand}", f"out={f}"], capture_output=True, text=True, cwd=gen.parent)
-            if r.returncode or not f.exists(): s.L.problems.append(f"door {o.id}: {o.w:.3f}x{o.h:.2f} t{o.t:.3f} has no matching asset and the generator failed: {r.stderr.strip()[-160:]}"); return None
+            for go in range(3):                                                 # the generator belongs to another team and may be saved right now: try again
+                r = subprocess.run([sys.executable, str(gen), "--custom", base, f"w={w:.3f}", f"h={h:.3f}", f"t={t:.3f}", f"hand={hand}", f"out={f}"], capture_output=True, text=True, cwd=gen.parent)
+                if not r.returncode and f.exists(): break
+                time.sleep(2)
+            else: s.L.problems.append(f"door {o.id}: {o.w:.3f}x{o.h:.2f} t{o.t:.3f} has no matching asset and the generator failed ({r.returncode}): {(r.stderr or r.stdout).strip()[-160:]}"); return None
         return name
 
     def doors(s):
@@ -59,18 +65,20 @@ class Fit:
             elif o.kind == "shelter": base = "door_shelter"
             elif o.kind == "wc": base = "door_office"
             elif o.kind in ("glass", "sliding"): base = "door_glass"
-            elif o.kind == "double": base = "door_double" if o.h > 2.2 else "door_shaft"
-            elif o.kind == "single": base = "door_entry" if "office" in kinds else "door_steel"       # fire doors to stairs, shelters and service rooms
+            elif o.kind == "double": base = "door_shaft" if o.h < 2.2 and (kinds & {"utility", "shaft", "wc_acc", "wc_m", "wc_f"} or o.w < 1.25) else "door_double"
+            elif o.kind == "single": base = "door_steel" if FIRE.search(o.id) or "office" not in kinds else "door_entry"      # fire doors to stairs, shelters, lift lobby B and service rooms
             else: L.problems.append(f"door {o.id}: unknown kind {o.kind}, left as an open passage"); continue
-            if o.kind == "elevator":
-                e = next((r for r in (rm, rp) if r and r.kind == "lift"), None); n = o.n if e is rm else -o.n
-            else:
-                to = d.get("open_to")
-                if to is None: n = o.n if (rp and rp.kind not in COMMON) else -o.n
-                else: n = o.n if (np.array(to) - o.c) @ o.n > 0 else -o.n
-                if base == "door_shaft": n = o.n if (rm and rm.kind == "utility" and not (rp and rp.kind == "utility" and rp.poly.area < rm.poly.area)) else -o.n      # opens out of the cupboard
+            to = d.get("open_to"); sign = None
+            if o.kind == "elevator": n = o.n if rm and rm.kind == "lift" else -o.n
+            elif to is None: n = o.n if (rp and rp.kind not in COMMON) else -o.n
+            else: n = o.n if (np.array(to) - o.c) @ o.n > 0 else -o.n
+            if base == "door_shaft":
+                cup = min((r for r in (rm, rp) if r and r.kind == "utility"), key=lambda r: r.poly.area, default=None)
+                if cup is not None:                                             # opens out of the cupboard
+                    n = o.n if cup is rm else -o.n; name = cup.d.get("name_he") or ""; hose = any(q["id"] == "fire_cabinet" and q.get("room") == cup.id for q in L.P.get("fixtures", []))
+                    sign = "f" if hose or "כיבוי" in name else "e" if "חשמל" in name else None
             x = np.array([n[1], -n[0]]); hand = "r" if base in ("door_office", "door_entry", "door_steel", "door_shelter", "door_glass") and d.get("hinge") and (np.array(d["hinge"]) - o.c) @ x > 0 else "l"
-            q = s.pick(base, o.w, o.h, o.t, hand)
+            q = s.pick(base, o.w, o.h, o.t, hand, sign)
             if not q: L.problems.append(f"door {o.id}: no asset of family {base}"); continue
             id = q[1] if q[2] else s.custom_door(base, o, hand) or q[1]
             office = next((r.office for r in (rm, rp) if r and r.kind == "office"), 0)
@@ -107,8 +115,8 @@ class Fit:
             if "variants" in v and f.get("v"): id = v["variants"][int(f["v"])] if int(f["v"]) < len(v["variants"]) else id; v = CAT[id]
             depth = (wd or v["size"])[1]; stretch = v.get("stretch"); bb = v["bbox"]; W = 2 * max(abs(bb[0][0]), abs(bb[1][0])); D = 2 * max(abs(bb[0][1]), abs(bb[1][1]))
             sw = [wd[0] + W - v["size"][0], D] if stretch and wd and abs(wd[0] - v["size"][0]) > .004 else None
-            if "wall" in (v.get("mount") or ""): s.wall_item(id, f["p"], n, depth, r, wd=sw, ref=ref, high=id in ("mirror_wall",))
-            else: s.add(id, f["p"], n, wd=sw, office=r.office if r else 0, part="sanitary", ref=ref)
+            if "wall" in (v.get("mount") or ""): s.wall_item(id, f["p"], n, depth, r, wd=sw, ref=ref, high=id in ("mirror_wall",) or bool(f.get("z")), z=f.get("z", 0))
+            else: s.add(id, f["p"], n, z=f.get("z", 0), wd=sw, office=r.office if r else 0, part="sanitary", ref=ref)
         s.cubicles(); s.symbols()
 
     def cubicles(s):
@@ -173,74 +181,10 @@ class Fit:
         s.lamps.append(dict(office=int(office), c=[round(float(p[0]), 3), round(float(p[1]), 3), round(z + bb[0][2], 3)], size=[round(size[0], 3), round(size[1], 3)], rot=round(rot % 360, 2), klm=round(L0["lm"] / 1000 * k, 3),
                             color=(MAT[em[0]]["emit"]["color"] if em else "#fff1dc"), kind=id))
 
-    def frame(s, r):
-        """raster (4 cm) of an office in the frame of its facade: distance to walls, to the partitions of layout `plan`, and the rooms these form"""
-        B, L = s.B, s.L; org, u, mod, f = B.grid_of(r); n = left(u); lay = ((s.layout.get(r.id) or {}).get("plan") or {}); P = unary_union([pt.wall_poly(w) for w in lay.get("walls", []) if pt.full_height(w)] or [Polygon()])
-        free = r.poly.difference(unary_union([L.mass, B.pocket])); q = Q = type("Q", (), {})(); Q.org, Q.u, Q.n, Q.mod, Q.P, Q.free = org, u, n, mod, P, free; g = Q.g = .04
-        tile = mod / 2 if mod < 1.5 else mod / 4 if mod > 1.9 else .6; Q.tile = tile if .45 < tile < .75 else .6
-        C = np.concatenate([np.array(k.exterior.coords) for k in polys(free)])[:, :2] - org; Q.x0, Q.x1, Q.y0, Q.y1 = (C @ u).min(), (C @ u).max(), (C @ n).min(), (C @ n).max()
-        W, H = int((Q.x1 - Q.x0) / g) + 5, int((Q.y1 - Q.y0) / g) + 5
-
-        def mask(G):
-            m = np.zeros((H, W), np.uint8)
-            for k in polys(G):
-                for j, c in enumerate([k.exterior, *k.interiors]):
-                    c = np.array(c.coords)[:, :2] - org; cv2.fillPoly(m, [np.round(np.c_[(c @ u - Q.x0) / g + 2, (c @ n - Q.y0) / g + 2] * 16).astype(np.int32)], 0 if j else 1, shift=4)
-            return m
-        Q.m = mask(free); Q.dt = cv2.distanceTransform(np.pad(Q.m, 1), cv2.DIST_L2, 5)[1:-1, 1:-1] * g; Q.dp = cv2.distanceTransform(1 - mask(P), cv2.DIST_L2, 5) * g if not P.is_empty else np.full((H, W), 99.0, np.float32)
-        Q.lab = cv2.connectedComponents((Q.m & (Q.dp > .07) & (Q.dt > .07)).astype(np.uint8), connectivity=4)[1]; k = int(.75 / g); F = MultiPolygon([q for q in B.fields if q.intersects(free)]); df = np.maximum(cv2.distanceTransform(np.pad(mask(F), 1), cv2.DIST_L2, 5)[1:-1, 1:-1] * g + .14, 0) if not F.is_empty else Q.dt; df = np.where(df < .15, 0, df) if not F.is_empty else df
-        Q.lamp = np.minimum(minimum_filter1d(np.minimum(Q.dt, df), 2 * k + 1, axis=0, mode="constant"), minimum_filter1d(Q.dp, 2 * k + 1, axis=0, mode="nearest") + .05)
-        Q.at = lambda x, y: (np.clip(np.round((np.asarray(y) - Q.y0) / g + 2).astype(int), 0, H - 1), np.clip(np.round((np.asarray(x) - Q.x0) / g + 2).astype(int), 0, W - 1))
-        Q.world = lambda x, y: org + u * x + n * y; Q.xy = lambda i, j: ((np.asarray(j) - 2) * g + Q.x0, (np.asarray(i) - 2) * g + Q.y0); return Q
-
-    def office_lamps(s, r):
-        """rows across the main facade on every second module, one fitting per 7-9 m2, clear of the partitions of layout `plan`"""
-        B, A = s.B, r.poly.area; Q = r.q = s.frame(r); mod, tile = Q.mod, Q.tile; pu = mod * 2 if mod < 1.5 else mod if mod > 1.9 else 2.7; pv = max(tile * 3, round(8.0 / pu / tile) * tile); depth = Q.y1 - max(0.0, Q.y0)
-        rows = max(1, round(depth / pv)); step = max(tile, round(depth / rows / tile) * tile) if rows < 5 else pv; clear = .195
-        sh = np.array(sorted([(a * tile / 2, b * tile / 2) for a in range(-3, 4) for b in range(-4, 5)], key=lambda q: abs(q[0]) * 1.6 + abs(q[1]))); best = None
-        for par in (.5, 0.0) if mod < 1.5 else (0.0,):                            # lamps between or on the mullion axes, whichever clears the partitions better
-            for yo in (.5, .35, .65):
-                got, miss = [], 0
-                for i in range(math.floor(Q.x0 / pu) - 1, math.ceil(Q.x1 / pu) + 2):
-                    for j in range(int(depth / step) + 2):
-                        x, y = (i + par) * pu, (j + yo) * step; k = Q.at(x, y)
-                        if not (Q.x0 < x < Q.x1 and Q.y0 < y < Q.y1) or not Q.m[k]: continue
-                        X, Y = x + sh[:, 0], y + sh[:, 1]; w = Q.at(X, Y); ok = (Q.lamp[w] > clear) & ((Q.lab[k] == 0) | (Q.lab[w] == Q.lab[k]))
-                        for g in got[-60:]: ok &= (np.abs(X - g[0]) > 1.0) | (np.abs(Y - g[1]) > 1.75)
-                        q = np.flatnonzero(ok)
-                        if len(q): got.append((X[q[0]], Y[q[0]], abs(sh[q[0]]).sum()))
-                        else: miss += 1
-                cost = sum(g[2] for g in got) + 1.2 * miss + 1.5 * abs(len(got) - A / 8.0) + (.4 if yo != .5 else 0)
-                if best is None or cost < best[0] - 1e-6: best = (cost, got)
-        pts = [(g[0], g[1]) for g in best[1]]; ang = math.degrees(math.atan2(Q.n[1], Q.n[0])); out = []
-
-        def put(id, x, y, a): p = Q.world(x, y); s.lamp(id, p, a, B.board_z(p), r.office); out.append(p)
-        for x, y in pts: put("lamp_linear", x, y, ang)
-        for c in range(1, Q.lab.max() + 1):                                      # rooms of the drawn layout without a lamp of their own, and far corners
-            I = np.argwhere(Q.lab == c)
-            if len(I) * Q.g ** 2 < 1.1: continue
-            I = I[(I % 4 == 0).all(1)] if len(I) > 400 else I; X, Y = Q.xy(I[:, 0], I[:, 1]); k = (I[:, 0], I[:, 1]); room = np.minimum(Q.dt, Q.dp)[k]; area = (Q.lab == c).sum() * Q.g ** 2
-            D = np.full(len(I), 9.0)
-            for q in pts:
-                if Q.lab[Q.at(*q)] == c: D = np.minimum(D, np.hypot(X - q[0], Y - q[1]))
-            have = sum(Q.lab[Q.at(*q)] == c for q in pts); want = max(1, round(area / 9.5))
-            while have < want:
-                if have and D.max() < 2.0: break
-                score = np.minimum(D, 3.2) + .35 * np.minimum(1.2, room); opt = [(Q.lamp[k] > clear) if area > 6 else np.zeros(len(I), bool), room > .42, room > .10]; m = next((i for i, o in enumerate(opt) if (o & (D > (2.0 if have else -1))).any()), None)
-                if m is None: break
-                q = int(np.argmax(np.where(opt[m], score, -9))); id = ("lamp_linear", "lamp_panel", "lamp_downlight_office")[m]; put(id, X[q], Y[q], ang); pts.append((X[q], Y[q])); D = np.minimum(D, np.hypot(X - X[q], Y - Y[q])); have += 1
-        return out
-
-    def lattice(s, c, d, org, u):
-        n = left(u); q = mitre(c, -.12)
-        if q.is_empty: return np.zeros((0, 2))
-        C = np.concatenate([np.array(k.exterior.coords) for k in polys(q)])[:, :2] - org; a, b = C @ u, C @ n; I, J = np.meshgrid(np.arange(math.floor(a.min() / d), math.ceil(a.max() / d) + 1), np.arange(math.floor(b.min() / d), math.ceil(b.max() / d) + 1))
-        P = org + np.outer(I.ravel() * d, u) + np.outer(J.ravel() * d, n); return P[shapely.contains_xy(q, P[:, 0], P[:, 1])]
-
     def lights(s):
         B, L = s.B, s.L
         for r in L.rooms:
-            if r.kind == "office": r.lamps = s.office_lamps(r); s.ceiling_kit(r)
+            if r.kind == "office": s.office_lamps(r); s.ceiling_kit(r)
             elif r.kind in WET:
                 k = max(1, round(r.poly.area / 2.4)); s.downlights(r.poly.difference(s.solid_all()), k, .45)
             elif r.kind == "utility" and r.poly.area > 3: s.lamp("lamp_linear_120", r.poly.representative_point().coords[0], 0 if np.ptp(np.array(r.poly.bounds)[[0, 2]]) > np.ptp(np.array(r.poly.bounds)[[1, 3]]) else 90, CEIL, 0, ref=r.id)
@@ -262,7 +206,7 @@ class Fit:
         for d in L.P.get("stairs", []):                                        # stairs: battens under the slab above the arrival and under the half landing
             r = L.by_id.get(d["id"]); F = d["flights"]; land = Polygon(d["landing"]) if d.get("landing") else None; hole = unary_union([Polygon(q) for q in L.P["slab"]["holes"]])
             a = (r.poly if r else Polygon(d["poly"])).difference(hole)
-            if a.area > .5: c = max(polys(mitre(a, -.2)) or [a], key=lambda q: q.area).centroid.coords[0]; s.lamp("lamp_linear_120", c, 0, L.top, 0, ref=d["id"])
+            if a.area > .5: q = max(polys(mitre(a, -.2)) or [a], key=lambda q: q.area); c = q.centroid.coords[0]; x0, y0, x1, y1 = q.bounds; s.lamp("lamp_linear_120", c, 0 if x1 - x0 > y1 - y0 else 90, L.top, 0, ref=d["id"])
             if land is not None: rh = L.h / sum(f["risers"] for f in F); z = F[0]["risers"] * rh - .20; c = land.centroid.coords[0]; x0, y0, x1, y1 = land.bounds; s.lamp("lamp_linear_120", c, 0 if x1 - x0 > y1 - y0 else 90, z, 0, ref=d["id"] + ":landing")
 
     def downlights(s, g, k, edge):
@@ -275,20 +219,6 @@ class Fit:
             for _ in range(12): a = np.argmin(((G[:, None] - C[None]) ** 2).sum(-1), 1); C = np.array([G[a == i].mean(0) if (a == i).any() else C[i] for i in range(m)])
             for c in C:
                 c = c if p.covers(Point(c).buffer(.08)) else G[np.argmin(((G - c) ** 2).sum(1))]; s.lamp("lamp_downlight", c, 0, CEIL, 0)
-
-    def ceiling_kit(s, r):
-        """air diffusers between the lamps, sprinklers, smoke detectors"""
-        if not r.lamps: return
-        Q = r.q; t = Q.tile; free = mitre(Q.free, -.35); G = s.lattice(free, t, Q.org + Q.u * t / 2 + Q.n * t / 2, Q.u)
-        if not len(G): return
-        far = lambda p: np.hypot(*(G - p).T); T = np.min([far(p) for p in r.lamps], 0); E = (G - Q.org); ok = Q.dp[Q.at(E @ Q.u, E @ Q.n)] > .38
-        for id, area, clear in (("diffuser_ac", 22, .75), ("smoke_detector", 45, .45), ("sprinkler", 12, .40)):
-            if r.poly.area < 6 and id == "diffuser_ac": continue
-            M = np.full(len(G), 9.0)
-            for _ in range(max(1, round(r.poly.area / area))):
-                c = np.where((T > clear) & ok, M + .15 * np.minimum(2.0, T), -1); k = int(np.argmax(c))
-                if c[k] < 0: break
-                p = G[k]; M = np.minimum(M, far(p)); T = np.minimum(T, far(p)); s.add(id, p, rot=math.degrees(math.atan2(Q.u[1], Q.u[0])), z=s.B.board_z(p), office=r.office, part="ceiling")
 
     # ------------------------------------------------------------------------------------------------ signs, call panels, safety
     def signs(s):

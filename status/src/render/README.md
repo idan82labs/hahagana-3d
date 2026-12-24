@@ -51,9 +51,9 @@ Geometry attributes after `prepare()`: `position, normal, uv (metres), aMat (mat
 
 ## Pipeline controls
 - **Resting view**: when camera, casters and store are unchanged the resolve becomes a true average (up to 128 jittered samples) and the cascades are redrawn with sub-texel offsets (`shadows.refine` = 8 rounds). `history.soften()` = something changed, adapt faster; `history.reset()` = forget everything. Turning by more than ~30° or jumping by more than 30 m in one frame counts as a cut. Every `store.set` softens the history; `time`, `lights`, `weather` also speed up the exposure.
-- **Shadows** are cached. `invalidateShadows(sphere?)` marks the cascades that touch the world sphere (all without argument); while the sun or casters keep moving one cascade per frame is refreshed (`shadows.budget`). Moved or hidden meshes are noticed by the pipeline itself; content that changes inside a buffer (instances) is not.
+- **Shadows** are cached. The cascades follow the picture that is really drawn, read from the projection matrix (lens shift through `camera.view`, zoom, any aspect; test: `node src/render/test/pipe/frustum.mjs`). `invalidateShadows(sphere?)` marks the cascades that touch the world sphere (all without argument); while the sun or casters keep moving one cascade per frame is refreshed (`shadows.budget`). Moved or hidden meshes are noticed by the pipeline itself; content that changes inside a buffer (instances) is not.
 - **Exposure**: `store.ev` = bias in stops, `exposure.settings { lowCut, highCut, brighten, darken, min, max }`, `exposure.key(L)` = target grey for the mean log2 luminance, `exposure.range { near, p90, far, centre, valid }` = visible distances in metres. `?exposure=<EV>` fixes it. In `?frames` mode it is read synchronously, so shots are reproducible.
-- **Local exposure**: `local.range = [shadows, highlights]`, how many stops dark regions may be opened and bright ones held back so that a room and the view through its window both keep their detail (`?local=1,1`, 0 = off).
+- **Local exposure**: `local.range = [shadows, highlights]`, how many stops dark regions may be opened and bright ones held back so that a room and the view through its window both keep their detail; default `[.7, 1]` (`?local=1,1`, 0 = off).
 - **Look**: `grade.looks.day | dusk { look: [contrast, saturation, lift, gain], gain: rgb white balance, tint: rgb shadow offset }`, blended by sun elevation or fixed with `grade.dusk = 0 … 1`; `grade.sharpen`, `grade.vignette`. `bloom.scatter` (vec4: base fraction, extra fraction of emitters, exposure range of the ramp), `bloom.falloff` (< 1 = tighter glow).
 - **Photo mode**: `pipeline.lens.aperture` = lens radius in metres (0 = pinhole, .006 = 35 mm at f/2.8), `lens.focus` = metres or `null` for autofocus on the centre; active while the view rests, every frame samples another point of the lens. `pipeline.source = { texture, width, height }` shows an external linear HDR picture in kilonits (path tracer) with the same exposure, glare and grade; `null` = the scene.
 - **Diagnostics**: `setView(name)` or `?view=normal|ao|depth|shadow|cascades|hdr|glass|history|bloom|rough|flags|raw|copy`; `stats { cpu, list, gpu, draws, tris, cascades, still, scale }` in ms (`gpu` per pass with `?gpu=1` where timer queries exist). Switches: `?shadows=0 ao=0 taa=0 bloom=0 revz=0`, `aperture=r,focus`.
@@ -77,12 +77,12 @@ Optional fields of a material beyond CONTRACT 3.5 (defaults are derived from id,
 
 **Palettes** (`data/palettes.json`): `{ "<palette>": { "<slot>": material, "by_id": { "<material id>": material }, … } }`, material = id or `{ "base": id, "color": "#…", … }`. Offices ≥ 1 start with the first palette, office 0 stays as authored. The swap happens in the vertex shader (`uPaletteTex`, one line per palette, indexed by table row).
 
-**Light**: outside = sky SH × baked sky visibility + a lamp map (street, shop fronts, LED lines) + mirror proxy of the building; inside = sun through the shadow map × glass transmittance + lightmap or volume when baked, else analytic: every window pane of the room as an area light, the ceiling luminaires as a blurred radiance map per floor, room bounce. Lamps found in `lights` / `ceiling` nodes and in instanced assets are added to those maps by themselves. Floors darken under desks, chairs and cars and do not mirror lamps through them: the instancer paints a top-view height map per level and one for the street (`mat_maps.js`).
+**Light**: outside = sky SH × baked sky visibility + a lamp map (street, shop fronts, LED lines) + mirror proxy of the building; inside = sun through the shadow map × glass transmittance + lightmap or volume when baked, else analytic: every window pane of the room as an area light, the ceiling luminaires as a blurred radiance map per floor, room bounce. Floor outlines and windows come from `loadPlan()` (`../nav/plan.js`); whatever lies more than 0.2 m behind the outline (the glass line) counts as inside, fins, reveals, balconies and terraces as outside. Lamps found in `lights` / `ceiling` nodes and in instanced assets are added to those maps by themselves. Floors darken under desks, chairs and cars and do not mirror lamps through them: the instancer paints a top-view height map per level and one for the street (`mat_maps.js`).
 
-**Texture units**: the main pass uses 14 fragment samplers, 15 with a lightmap; 16 is the limit of WebGL2. New lookup maps belong into a free channel or layer of `uMapArr` (RGBA8, 768 × 512, repeating, mips). **Memory** per texture set: 4.2 MB high, 2.1 MB medium (only the colour keeps 1024 px), 1.05 MB low.
+**Texture units** (fragment, WebGL2 guarantees 16): outside 12, outside with lightmap 13, inside / furniture / leaves 14, inside with lightmap 15; the instanced variants use up to 9 more in the vertex shader, which has its own 16. The 15 are `uMatTex uAlbedoArr uNormalArr uArhArr uMapArr uOffData uCeil uOutTex uLmTex` (Materials), `uEnv uAerialTex` (Sky), `uShadowTex uShadowAux uAOTex uBlueNoise` (Pipeline). When the ray tracer or the bake needs more than the one that is left, merge in this order: `uOffData` into `uMatTex` (both RGBA32F and read with `texelFetch` only: more rows), then `uBlueNoise` into a layer of `uMapArr` (RGBA8, `texelFetch`). Further lookup maps belong into a free channel or layer of `uMapArr` (RGBA8, 768 × 512, repeating, mips). **Memory** per texture set: 4.2 MB high, 2.1 MB medium (only the colour keeps 1024 px), 1.05 MB low.
 
 **`ctx.instancer`**
-- `add({ asset, items, office = 0, level = null, cast = true, visible = true, group }) → handle { ready, setVisible(b), remove() }`; `asset` = GLB path or catalogue id, or `null` when every item has its own `id`; items `[x, y, z, rot°, scale, variant]` or `{ id, p: [x, y], rot, z, wd: [w, d], s, v }` in the building frame, z above the floor of `level`.
+- `add({ asset, items, office = 0, level = null, cast = true, visible = true, group }) → handle { ready, setVisible(b, { light }), remove() }` (`light: true` = not drawn, but its lamps keep lighting the room); `asset` = GLB path or catalogue id, or `null` when every item has its own `id`; items `[x, y, z, rot°, scale, variant]` or `{ id, p: [x, y], rot, z, wd: [w, d], s, v }` in the building frame, z above the floor of `level`.
 - `setLevelVisible(level, b)`, `remove(handle)`, `invalidate()`, `stats`. For the ray tracer: `assets` (path → asset, `asset.low` = lowest LOD as merged CPU geometries), `handles`, `levelMask`, and `version`, which goes up whenever instances or shown levels change. All assets of one shading class share one buffer and one multi-draw call per pass; LOD0/1/2 are chosen by projected size and cross-faded by dithering; `wd` stretches the middle of an asset, a border (`border` in the catalogue, default ≤ 0.14 m) stays rigid.
 
 **Glass hand-off**: `glass.js` exports `create(ctx, { U, chunks: { SKY, SHADOWS }, matIndex, uberVertex }) → { material(v) }`, v = `{ level, office, pane, instanced, multiDraw, key, uniforms }`. Use `uberVertex` with the defines `INSTANCED` / `MULTI_DRAW` when set, spread `v.uniforms` into the uniforms *by reference* and set `extensions = { multiDraw: true }` for `multiDraw`. Write the mean transmittance of the façade glazing to `U.uGlassT.value` (rgb): the daylight of the rooms uses it.
@@ -91,17 +91,62 @@ Optional fields of a material beyond CONTRACT 3.5 (defaults are derived from id,
 
 Checks: `test/mat/check.html?test=furnace|sweep|transfer`, scenes: `test/mat/index.html?scene=swatches|lookdev|office|street|lineup|stress|glb` (`node src/render/test/mat/batch.mjs jobs.json`).
 
+## Glass (`glass.js`, `glsl/glass_optics|glass_shade|glass_caustics.glsl.js`)
+**Types** (`TYPES` in `glass_optics.glsl.js`; a material picks one by id through `TYPE_OF`, single fields can be replaced with `"glass": { … }` in `materials.json`): `facade`, `spandrel`, `retail`, `balustrade`, `partition`, `door`, `car`, `mirror`; any other material with the flag `glass` is clear glass in its own colour.
+
+| | reflectance out / in | transmittance | tilt (std, max) | dished by | roller waves |
+|---|---|---|---|---|---|
+| facade, spandrel | .28 / .14, bluish | .42, neutral-green | .12°, .29° | 1.4 mm | .04° every 31 cm |
+| retail | .147, two sheets | .81 | .06°, .14° | 0.9 mm | – |
+| balustrade | .08 | .87, green cut edge | .08° | – | .03° |
+| partition, door | .08 | .89 | .03–.04° | – | .02° |
+| car | .08 | .31 | – | – | – |
+
+`R(θ) = R0 + (1 − R0) S(θ)`, S = Fresnel curve of n 1.52 rescaled to 0…1; `T(θ) = (1 − Rf)(1 − S) a^(1/cos θt)`, so R + T ≤ 1 at every angle. Shape of a pane: `paneShape()` once per pane from `_PANE.z`, `paneSlopes()` per pixel (tilt + twist, plate bent by the pressure in the unit, roller waves; each part fades out when a pixel cannot resolve it). A tilt of .12° moves the mirror image of a house 50 m away by 21 cm. The Rust engine (`rt-core/src/glass.rs`) uses the same formulas.
+
+**Passes** (hooks of the pipeline): `afterOpaque` 1. G-buffer of the main pane of every pixel (RG32UI: bent normal, distance; coated and shop glass wins over balustrades and partitions, then the nearest), 2. one ray per pixel (`rtTrace` + `rtShade`; on a miss sky with clouds, the far view `farPano()` and the disc of the sun), 3. panes behind the main one, blended; → scene copy → 4. main pane → `afterGlass` 5. panes in front of it. The main pane writes `hdr.a = 1 + eye…pane…reflected surface` where the mirror image is brighter than the view through it.
+
+| tier | mirror image | ghost image | shifted view close by | per pixel of the main pane |
+|---|---|---|---|---|
+| ultra, high | 1 ray per pixel | yes | yes | 1 traversal + ~12 texture reads |
+| medium | 1 ray per 2 pixels (checkerboard, alternating), rest from 4 neighbours | – | yes | ½ traversal + ~13 |
+| low | environment cube + drawn skyline, right in height | – | – | ~9 |
+
+**`ctx.glass`**: `setType(id, { … })` changes a type at runtime, e.g. `setType('glass_partition', { mark: 'dots' | 'lines' | 'band' | 'none', frost: 0 … 1 })`; `setBlinds(office | 'all', { closed: 0 … 1 share of the windows, drop: 0 … 1, kind: 'roller' | 'curtain', tone: 0 … 1 })` – the office behind a façade pane comes from `offices.json`; `dirt = 0 … 3`; `setGlints([{ a, b, y0, y1, first }])`; `setView('mirror' | 'through' | 'normal' | 'reflectance' | 'slopes')` or `?glass=…`; `stats`. `?rt=0|.5|1` overrides the ray rate. `uWet` lets water run down the panes and leaves drops on them close by.
+
+**Light patches on the street**: `import { GLASS_CAUSTICS } from './glass_caustics.glsl.js'` after `COMMON`: `vec3 facadeGlints(vec3 wpos, vec3 n)` = illuminance (klx) from the mirrored sun, one patch per pane with the same tilt and curvature; no textures except one shadow tap, returns at once at night, on the shaded side and outside the beam. The façade lines are read from `data/plan/common.json`.
+
+**For reflection rays**: `GLASS_FAR` → `vec3 glassFar(p, n, rd, kind, seed)`.
+
+**Panes in GLB files**: uv 0…1 with u to the right and v up seen from outside, normals outwards, `_PANE` = width, height (m), random, kind. Without `_PANE` a pane is flat and clean. Test scenes: `test/glass/index.html?scene=section|real` (`node src/render/test/glass/batch.mjs jobs.json`).
+
 ## Ray tracing (Rust engine on the GPU: `../rt/trace.glsl.js`, `../rt/index.js`)
-**In a shader**: `import { RT, rtUniforms } from '../rt/trace.glsl.js'`, fragment shader = `${COMMON}${RT}` + your code, `uniforms: { ...G, ...rtUniforms, … }` (by reference). `RT` brings `SKY`, `SKY_HD` and `SHADOWS` along; all are include-guarded, so pasting them again does no harm. It works from the first frame: no scene yet = miss = environment.
+**In a shader**: `import { RT, rtUniforms } from '../rt/trace.glsl.js'`, fragment shader = `${COMMON}${RT}` + your code, `uniforms: { ...G, ...rtUniforms, … }` (by reference). `RT` brings `SKY`, `SKY_HD` and `GLASS_FAR` along; all are include-guarded, so pasting them again does no harm. It works from the first frame: no scene yet = miss = environment.
 
 | function | |
 |---|---|
 | `vec3 rtReflect(vec3 ro, vec3 rd, out float dist)` | what a mirror at `ro` sees in direction `rd`: trace + shade, on a miss sky, clouds and far view (`skyRadianceHD`). Kilonits. `dist` = metres to the reflected surface, `RT_FAR` (1e5) for the sky – use it to reproject the virtual image |
-| `bool rtTrace(vec3 ro, vec3 rd, float tmax, out RtHit h)` | nearest surface; `h.t`, `h.n` (unit normal, faces the ray), `h.tint`, `h.ao`, `h.uv`, `h.mat` (row of the material table), `h.office` |
+| `bool rtTrace(vec3 ro, vec3 rd, float tmax, out RtHit h)` | nearest surface; `h.t`, `h.n` (unit normal, faces the ray), `h.tint`, `h.ao`, `h.uv`, `h.mat` (row of the material table, -1 = ground), `h.office`, `h.seed` (0..1, stable per quad) |
 | `vec3 rtShade(RtHit h, vec3 ro, vec3 rd)` | radiance arriving at `ro` from the hit, haze between hit and `ro` included; the haze between camera and glass is yours (`applyAerial(color, vWorld)`) |
 | `bool rtOccluded(vec3 ro, vec3 rd, float tmax)` | anything opaque in between (glass does not count) |
 
-- World space, `rd` normalised. Start 1–2 cm in front of the surface on the side the ray leaves to: `ro = p + n * .02`. Solid proxies are seen from outside only, a start point slightly inside a hull is harmless.
-- Samplers: 2 of its own (`uRtTex` RGBA32UI, `uRtGround`) + `uMatTex uEnv uAerialTex uShadowTex uSkyLut uSkyPano` = 8 of the 16 units WebGL2 guarantees. `uShadowAux uBlueNoise` are only used when you call `sunShadow()` yourself.
-- One call = one traversal (~60 texel fetches). Call it once per pixel and only where the reflectance matters, e.g. `if (F > .015)`. No derivatives inside, so it may sit in any branch.
-- Hits are shaded with average colours, sun + cascades, sky, lamps and emission; glass and metal seen in the reflection show the environment, no further rays.
+- World space, `rd` normalised. Start 1–2 cm in front of the surface on the side the ray leaves to: `ro = p + n * .02`. Solid proxies are seen from outside only, a start point slightly inside a hull is harmless. Panes are one-sided: from a room the ray leaves through them and the result is tinted.
+- Samplers: `uRtTex` (RGBA32UI) `uRtGround` `uRtHeight` + lamp maps `uOutTex` `uCeil` + `uEnv` `uAerialTex` `uShadowTex` `uSkyLut` `uSkyPano` = 10 of the 16 units WebGL2 guarantees. `uShadowAux` `uBlueNoise` are only used when you call `sunShadow()` yourself.
+- One call = one traversal, about 45 texel fetches off a façade (99 % below 100), capped per tier. Call it once per pixel and only where the reflectance matters, e.g. `if (F > .015)`. No derivatives inside, so it may sit in any branch.
+- Hits are shaded with average colours, sun + cascades, sky, lamps and emission; glass seen in the reflection goes through `glassFar()`, metal shows the environment, no further rays.
+
+**What is in the scene** (nothing to call for files that go through `materials.prepare`; event `chunk`)
+
+| | source | |
+|---|---|---|
+| static world | nodes with `rt: 'proxy'` or `rt: 'self'` and level −1; instances outside (trees, street furniture, parked cars), coarser the smaller they look from the façade | one hierarchy, rebuilt in the worker when something is added |
+| floors | proxies with a level 0–11 | one instance per floor, follows its height (exploded view), visibility and cutaway every frame |
+| ground | meshes `ground/…` | not triangles: a lit picture from above + height field (360 m around the building), so markings, shadows and lamp pools are in the reflection. Leave the terrain out of the proxies |
+| room | floor shell, partitions and furniture of the floor the camera is on, or of the one that is open for a look from above | rebuilt in the worker when layout, palette or furniture change |
+
+**Adding things yourself**: `h = ctx.rt.addProxy(what, { at: [x, y, z, yaw°, scale], paint: 0–7, level, fixed, visible })`, `what` = Mesh/Object3D (followed: matrix and visibility are read every frame), asset path or catalogue id (its coarsest LOD), `{ boxes: [[x, y, z, w, h, d, 'material_id', yaw°], …] }`, or `{ parts: [{ position, index, uv, color, material }], key }`. `h.set(x, y, z, yaw°, scale)`, `h.show(bool)`, `h.paint(variant)`, `h.remove()`; also `setTransform(what, Matrix4)`, `removeProxy(what)`. World space of three.js; rotation about the vertical and one scale only. Up to about 100 moving things cost less than half a millisecond per frame; the same `what`/`key` shares one hierarchy. Meshes without a level join the static world (returns null) unless `moving: true`.
+
+**Asking on the processor** (same data, same answers): `ctx.rt.pick(ray, far)` → `{ distance, point, normal, kind, thing, office, inside, material }` or null; `occluded(ray, far)`; `sweep(ray, radius, far)` → `{ distance, normal }` for a ball (camera collision). Outside of the hierarchy (floors nobody has visited) there are only façades and slabs.
+
+- Tiers: `quality.rtGlass: 0` (low) builds nothing; `?rt=1` / `?rt=0` overrides. `ctx.rt.ready` resolves with the first complete scene, `ctx.rt.stats` has triangles, build times and texture size.
+- Checks: `node src/rt/test/run.mjs --test compile|agree|scene|heat|build` (usage in the files); the engine is rebuilt with `tools/heavy tools/build-wasm.sh`.

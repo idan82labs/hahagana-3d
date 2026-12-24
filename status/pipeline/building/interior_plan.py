@@ -177,6 +177,9 @@ class Level:
         s.ext = unary_union([pt.wall_poly(w) for w in P["walls"] if w["kind"] == "ext_solid"] or [Polygon()])
         s.clip = mitre(s.inner, LAP)
         s.mass = clean(unary_union(W + S).intersection(s.clip))
+        gap = [p for p in polys(mitre(mitre(s.mass, .0249), -.0249).difference(s.mass)) if p.area > 5e-4]     # no slits below 5 cm between two walls
+        for p in gap: b = p.bounds; s.notes.append(f"slit of {2e3 * p.area / p.length:.0f} mm between two walls closed at {[round(v, 2) for v in b[:2]]}")
+        if gap: s.mass = clean(unary_union([s.mass] + [mitre(p, .001) for p in gap]))
         s.solids = [(q, pt.solid_poly(q)) for q in P["solids"] if not q.get("clad")]
         s.piers = unary_union([g for q, g in s.solids if q["kind"] == "pier"] or [Polygon()])      # slot piers: all their faces belong to the facade
         s.round = [q for q, g in s.solids if q.get("r") and s.clip.covers(g)]                      # round columns: modelled as cylinders

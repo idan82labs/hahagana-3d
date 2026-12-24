@@ -1,0 +1,75 @@
+"""Trees of the far view -> work/trees.npz: p (x, y, z ground with curvature), h height, r crown radius, s species, tint.
+
+    python3 far_trees.py [--view]
+
+Sources: data/site/objects.json (the survey's trees farther than `tree_near` from the building); crown positions and sizes counted on the 2026 ortho out to 1.4 km (measured points only, no
+picture is kept); beyond that points sown by the satellite's infrared, the map's woods and by the slope.  Heights follow crown size and species.
+"""
+import json, math, sys
+from pathlib import Path
+import numpy as np
+from scipy import ndimage as ndi
+from scipy.spatial import cKDTree
+from shapely import contains_xy
+from shapely.strtree import STRtree
+from shapely.geometry import Point
+
+HERE = Path(__file__).resolve().parent; sys.path[:0] = [str(HERE)]
+from far_osm import CACHE
+from far_terrain import terrain, drop, en2b_np, b2en_np, CENTRE, viewshed
+from far_ground import geo
+from far_sat import sat
+
+SITE = HERE.parents[1] / "data/site"
+SPECIES = ["broad", "ficus", "olive", "pine", "cypress", "eucalyptus", "palm", "shrub"]
+MAP = dict(carob="broad", ficus="ficus", olive="olive", pine="pine", cypress="cypress", eucalyptus="eucalyptus", washingtonia="palm", date_palm="palm", jacaranda="broad", street_young="broad", shrub="shrub")
+
+
+def crowns():
+    """dark green round blobs of the ortho: (e, n, radius, greenness)"""
+    import cv2
+    I = cv2.imread(str(CACHE / "gis/o1500.jpg")).astype(np.float32) / 255; b, g, r = [ndi.gaussian_filter(I[..., i], .7) for i in range(3)]; v = (r + g + b) / 3; ex = (2 * g - r - b) / (3 * v + .05); veg = ex + .35 * (g - b) / (v + .05)
+    dark = np.clip((.47 - v) / .25, 0, 1) * np.clip((veg - .035) / .05, 0, 1); out = []
+    best = np.zeros(v.shape, np.float32); rad = np.zeros(v.shape, np.float32)
+    for rr in (1.6, 2.2, 3.0, 4.0, 5.2, 6.8):
+        s = rr / 1.45; q = -ndi.gaussian_laplace(dark, s) * s * s; m = q > best; best[m] = q[m]; rad[m] = rr
+    pk = (best == ndi.maximum_filter(best, 3)) & (best > .10) & (ndi.uniform_filter(dark, 3) > .28); y, x = np.nonzero(pk); o = np.argsort(-best[y, x]); x, y = x[o], y[o]; R = rad[y, x]; t = cKDTree(np.c_[x, y]); dead = np.zeros(len(x), bool)
+    for i in range(len(x)):
+        if dead[i]: continue
+        for j in t.query_ball_point((x[i], y[i]), R[i] * 1.02):
+            if j > i: dead[j] = True
+    k = ~dead; return np.c_[x[k] - 1420 + .5, 1500 - y[k] - .5, R[k], veg[y[k], x[k]], v[y[k], x[k]]], v
+
+
+def build(view=False):
+    T = terrain(); G = geo(); rng = np.random.default_rng(4); O = json.loads((SITE / "objects.json").read_text()); cfg = json.loads((SITE / "far.json").read_text()) if (SITE / "far.json").exists() else {}; near = cfg.get("tree_near", 160); P, H, R, S, V = [], [], [], [], []
+    def add(x, y, h, r, s, v=.5): P.append((x, y)); H.append(h); R.append(r); S.append(SPECIES.index(s)); V.append(v)
+    D = lambda x, y: math.hypot(x - CENTRE[0], y - CENTRE[1])
+    for t in O["trees"]:
+        if D(*t["p"]) >= near: add(*t["p"], t["h"], t["crown_d"] / 2, MAP.get(t["species"], "broad"), rng.random())
+    C, _ = crowns(); x, y = en2b_np(C[:, 0], C[:, 1]); d = np.hypot(x - CENTRE[0], y - CENTRE[1]); k = d > O.get("radius", 320) + 2; C, x, y, d = C[k], x[k], y[k], d[k]
+    bl = STRtree([p for t, p in G["building"]]); rd = STRtree([__import__("shapely").LineString(p) for t, p in G["road"]]); xy = np.c_[x, y]; pts = __import__("shapely").points(xy); inb = np.zeros(len(xy), bool); i, _ = bl.query(pts, predicate="within"); inb[i] = True; field = STRtree([q for k_, t, q in G["area"] if k_ == "farmland"]); i, _ = field.query(pts, predicate="within"); inb[i] = True
+    wet = STRtree([q for t, q in G["water"]]); i, _ = wet.query(pts, predicate="within"); inb[i] = True; C, x, y = C[~inb], x[~inb], y[~inb]; z = T.z(x, y)
+    for (e, n, r, g, v), xx, yy, zz in zip(C, x, y, z):
+        u = rng.random(); hill = zz > 25
+        if r <= 1.7: s, h = ("cypress", rng.uniform(6, 13)) if u < .16 else ("palm", rng.uniform(6, 11)) if u < .24 else ("shrub", rng.uniform(1.8, 3.2)) if u < .6 else ("olive", rng.uniform(3, 4.5))
+        elif r <= 3.1: s, h = ("cypress", rng.uniform(9, 16)) if u < .09 else ("olive", rng.uniform(4, 5.5)) if u < .32 else ("ficus", rng.uniform(5, 8)) if u < .62 else ("pine", rng.uniform(7, 11)) if u < (.8 if hill else .68) else ("broad", rng.uniform(5, 8))
+        else: s, h = ("pine", rng.uniform(9, 14)) if u < (.45 if hill else .15) else ("eucalyptus", rng.uniform(12, 19)) if u < (.52 if hill else .4) else ("ficus", rng.uniform(7, 11)) if u < .75 else ("broad", rng.uniform(7, 10))
+        add(xx, yy, h, max(r, 1.1) * (1.0 if s not in ("cypress",) else .62) * rng.uniform(.95, 1.15), s, np.clip((v - .1) / .35, 0, 1))
+    n1 = len(P)
+    # beyond the ortho: woods and gardens by infrared brightness, only where they can be seen
+    az, vr, vis = viewshed(T, 80, 8); half = 4200; m = 60000; q = rng.uniform(-half, half, (m, 2)) + CENTRE; e, nn = b2en_np(q[:, 0], q[:, 1]); d = np.hypot(*(q - CENTRE).T); a = (np.arctan2(q[:, 1] - CENTRE[1], q[:, 0] - CENTRE[0]) % (2 * np.pi) / (2 * np.pi) * len(az)).astype(int) % len(az); j = np.clip(np.searchsorted(vr, d), 0, len(vr) - 1)
+    k = ((e < -1415) | (e > 1575) | (nn < -1495) | (nn > 1495)) & (d < half) & vis[a, j]; q, d = q[k], d[k]; rgb, ni = sat().refl(q[:, 0], q[:, 1]); nd = (ni - rgb[:, 0]) / (ni + rgb[:, 0]); pts = __import__("shapely").points(q); fl = np.zeros(len(q), bool); i, _ = field.query(pts, predicate="within"); fl[i] = True; i, _ = wet.query(pts, predicate="within"); fl[i] = True; i, _ = bl.query(pts, predicate="within"); fl[i] = True
+    wd = STRtree([z_ for k_, t, z_ in G["area"] if k_ in ("forest", "wood", "scrub")]); inw = np.zeros(len(q), bool); i, _ = wd.query(pts, predicate="within"); inw[i] = True; dens = np.where(inw, .75, .35) * np.clip((nd - .3) / .3, 0, 1) * np.clip((.16 - rgb[:, 1]) / .07, 0, 1); k = (~fl) & (rng.random(len(q)) < dens)
+    for (xx, yy), w in zip(q[k], inw[k]): u = rng.random(); s = "pine" if u < .5 else "broad" if u < .85 else "cypress"; add(xx, yy, rng.uniform(6, 12), rng.uniform(2.6, 4.6) * (.5 if s == "cypress" else 1), s, rng.random())
+    P = np.array(P); H, R, S, V = [np.array(q) for q in (H, R, S, V)]; d = np.hypot(*(P - CENTRE).T); z = T.z(P[:, 0], P[:, 1]) - drop(d); o = np.argsort(d); np.savez_compressed(CACHE / "work/trees.npz", p=np.c_[P, z][o].astype("f4"), h=H[o].astype("f4"), r=R[o].astype("f4"), s=S[o].astype("u1"), v=V[o].astype("f4"))
+    print("trees", len(P), "survey + ortho", n1, "by distance", np.histogram(d, [0, 200, 320, 600, 1000, 1500, 5000])[0], dict(zip(SPECIES, np.bincount(S, minlength=8))))
+    if view:
+        import cv2
+        I = cv2.imread(str(CACHE / "gis/o1500.jpg")); e0, n0, w = [float(a) for a in (sys.argv[sys.argv.index("--view") + 1].split(","))]; K = 4; c = cv2.resize(I[int(1500 - n0 - w):int(1500 - n0 + w), int(e0 - w + 1420):int(e0 + w + 1420)], None, fx=K, fy=K, interpolation=cv2.INTER_CUBIC); e, nn = b2en_np(P[:, 0], P[:, 1])
+        for a, b, r, s in zip(e, nn, R, S):
+            if abs(a - e0) < w and abs(b - n0) < w: cv2.circle(c, (int((a - e0 + w) * K), int((n0 + w - b) * K)), int(r * K), [(0, 255, 255), (0, 200, 0), (200, 200, 120), (0, 120, 255), (255, 0, 255), (255, 255, 0), (0, 0, 255), (160, 160, 160)][s], 1, cv2.LINE_AA)
+        cv2.imwrite(str(CACHE / "work/trees_view.jpg"), c, [1, 90])
+
+
+if __name__ == "__main__": build("--view" in sys.argv)

@@ -15,10 +15,11 @@ H = lambda a, z=0.0: np.array([math.cos(a), math.sin(a), z])
 
 
 def pot(p, L, rt, rb, h, mat="planter_white", wall=.02, deep=.035, belly=.012, seed="pot"):
-    """turned fibre-stone pot: recessed foot, rounded lower edge, soft rim, hollow top with a pebble cover"""
-    seg = (40, 20)[L]; t = ([0, .035, .10, .20, .34, .53, .76, .965, 1], [0, .15, .4, .7, 1])[L]; R = lambda q: rb + (rt - rb) * q + belly * np.sin(q * math.pi); z0, z1 = .030, h - .012; body = [(R(q), z0 + (z1 - z0) * q) for q in t]
-    prof = [(rb - .030, .0), (rb - .030, .008), (rb - .012, .008), (rb - .004, .0125), (rb - .0005, .019)] + body + [(rt - .0015, h - .0055), (rt - .006, h - .0012), (rt - .010, h), (rt - wall + .007, h), (rt - wall + .003, h - .0015), (rt - wall, h - .006), (rt - wall - .003, h - deep - .02)]
-    if L: prof = [(rb - .012, .0), (rb - .002, .014)] + body + [(rt - .008, h), (rt - wall, h - .004), (rt - wall - .003, h - deep - .01)]
+    """turned fibre-stone pot: recessed foot, lower edge rounded tangentially into the flared body, soft rim, hollow top with a pebble cover"""
+    seg = (40, 20)[L]; t = ([0, .035, .10, .20, .34, .53, .76, .965, 1], [0, .15, .4, .7, 1])[L]; R = lambda q: rb + (rt - rb) * q + belly * np.sin(q * math.pi); z1 = h - .012; f, k = .015, ((rt - rb) + belly * math.pi) / (z1 - .02); k /= math.hypot(1, k); z0 = .008 + f * (1 - k); an = -math.degrees(math.asin(k))
+    arc = lambda a: (rb - f * math.cos(math.radians(an)) + f * math.cos(math.radians(a)), .008 + f + f * math.sin(math.radians(a))); body = [(R(q), z0 + (z1 - z0) * q) for q in t]
+    prof = [(rb - .030, .0), (rb - .030, .008), arc(-90), arc(-90 + (an + 90) * .4), arc(-90 + (an + 90) * .72)] + body + [(rt - .0015, h - .0055), (rt - .006, h - .0012), (rt - .010, h), (rt - wall + .007, h), (rt - wall + .003, h - .0015), (rt - wall, h - .006), (rt - wall - .003, h - deep - .02)]
+    if L: prof = [(rb - f, .0), arc((an - 90) / 2)] + body + [(rt - .008, h), (rt - wall, h - .004), (rt - wall - .003, h - deep - .01)]
     top = h - deep; ri = rt - wall - .0015; p.lathe(mat, prof, seg, (0, 0, 0), 40, ao=lambda r, z: (1 - .42 * math.exp(-z / .055)) * (.55 if abs(r - ri) < .0032 and top - .03 < z < h - .004 else 1)); p.cover("pebbles", (0, 0, top), rt - wall + .001, (20, 12)[L], (3, 2)[L], .005, rnd(seed, "cover"), .92); return top
 
 
@@ -99,7 +100,7 @@ def vines(p, L, starts, seed, n_node, leafsize, path, tnt=(.76, 1.0), grid=((4, 
             p.tube("petiole", [q, (q + e) / 2 + UP * .003, e] if fine and L == 0 else [q, e], [.0017, .0014], 3, bend=0, ao=.8); p.leaf(f"pothos{(i + j) % 3}", e, dr, up, s_ * (1, 1.15)[L], nx=grid[L][0], ny=grid[L][1], curl=r.uniform(.35, .95), fold=-r.uniform(.05, .22), cup=.16, twist=r.normal() * .2, tint=tint(r, *tnt, .05), ph=r.random())
 
 
-@iplant("plant_pothos", "Pothos", "פוטוס", (.45, .45, .4), pot=(.092, .074, .150))
+@iplant("plant_pothos", "Pothos", "פוטוס", (.45, .45, .4), pot=(.092, .074, .150), note="stands on shelves, cabinets and desks (origin = underside of the pot, ceramic_white); leaves, stems and pebbles use atlas_low")
 def _(L):
     p = Plant("fol_indoor", (0, 0, .14), (.21, .21, .22), .15, hmax=.4, wind=(0, .03)); top = pot(p, L, .092, .074, .150, mat="ceramic_white", wall=.008, deep=.018, belly=.006, seed="pp")
     def path(i, r):
@@ -141,17 +142,17 @@ def _(L):
 def far_with_pot(id, make, **k):
     def f(lod0):
         from lod2 import mound
-        q = make(); m = mound(id, PLANTS[id], lod0, discs=(), **k); m.wind = (0, 0); return [q, m]
+        q = make(); m = mound(id, PLANTS[id], lod0, body=False, **k); m.wind = (0, 0); return [q, m]
     return f
 
 
 def far_trough(lod0):
-    from lod2 import mound
+    from views import HEAD
     q = Plant("fol_indoor"); X, Y, H1 = .6, .175, .45
     for s, n in ((np.array([(-X, -Y), (X, -Y)]), (0, -1, 0)), (np.array([(X, -Y), (X, Y)]), (1, 0, 0)), (np.array([(X, Y), (-X, Y)]), (0, 1, 0)), (np.array([(-X, Y), (-X, -Y)]), (-1, 0, 0))): V = np.array([(*s[0], .0), (*s[1], .0), (*s[1], H1), (*s[0], H1)]); q.mesh("planter_white").add(V, np.tile(n, (4, 1)).astype(float), np.c_[V[:, :2] @ np.abs(np.array([n[1], n[0]])), V[:, 2]], np.c_[np.ones((4, 3)), [.6, .6, 1, 1]], (0, 0), [(0, 1, 2), (0, 2, 3)])
     m = Plant("fol_indoor", (0, 0, .6), (.7, .25, .5), .5, hmax=1.1, wind=(0, .02))
-    for i, (y, s) in enumerate(((-.05, 0), (.05, 0))): p = "plant_trough_s0"; m.card(p, (0, y, 0), UP, (0, -1 if i == 0 else 1, 0), 1.0, 3, cols=2, ao=.85)
-    m.card("plant_trough_s1", (0, 0, 0), UP, (1, 0, 0), 1.0, 2, ao=.85); m.card("plant_trough_s1", (.3, 0, 0), UP, (1, 0, 0), 1.0, 2, ao=.85); m.card("plant_trough_s1", (-.3, 0, 0), UP, (1, 0, 0), 1.0, 2, ao=.85); return [q, m]
+    for i, (y, s) in enumerate(((-.05, 0), (.05, 0))): p = "plant_trough_s0"; m.card(p, (0, y, 0), UP, (0, -1 if i == 0 else 1, 0), 1.0, 3, cols=2, ao=.85, tint=(HEAD,) * 3)
+    m.card("plant_trough_s1", (0, 0, 0), UP, (1, 0, 0), 1.0, 2, ao=.85, tint=(HEAD,) * 3); m.card("plant_trough_s1", (.3, 0, 0), UP, (1, 0, 0), 1.0, 2, ao=.85, tint=(HEAD,) * 3); m.card("plant_trough_s1", (-.3, 0, 0), UP, (1, 0, 0), 1.0, 2, ao=.85, tint=(HEAD,) * 3); return [q, m]
 
 
 for id, (rt, rb, h) in {k: d["pot"] for k, d in PLANTS.items() if "pot" in d}.items(): PLANTS[id]["far"] = far_with_pot(id, lambda rt=rt, rb=rb, h=h, mat="ceramic_white" if id == "plant_pothos" else "planter_white": pot_far(rt, rb, h, mat), n=3, k=2 if id != "plant_palm" else 3)

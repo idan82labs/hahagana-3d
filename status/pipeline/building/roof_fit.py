@@ -35,8 +35,8 @@ class Fit:
         g, d = s.g, s.d["built_in"]; T, led = g.part("trim"), g.part("led"); s.soil = {}; sh = s.planter_shapes()
         for q in d["planters"]:
             if q["id"] not in sh: continue
-            a = sh[q["id"]]; seat = q.get("seat"); g.planter(T, led, a, q["h"], q["mat"], q.get("led", True), .09 if q["kind"] == "round" else .06 if q["mat"] != "wood_ipe" else .045); s.soil[q["id"]] = (mitre(a, -.08), q["h"] - .05); s.fill(q["plants"], mitre(a, -.1), q["h"] - .05, q["id"])
-            if q.get("led", True): L = a.exterior.length; c = a.centroid.coords[0]; s.lamps.append({"office": 0, "c": [round(c[0], 3), round(c[1], 3), .023], "size": [.022, round(L, 2)], "rot": 0, "klm": round(math.pi * s.knits("led_warm") * .022 * L, 3), "color": s.colour("led_warm"), "kind": "plinth line", "ring": [[round(v, 3) for v in p] for p in ring(mitre(a, -.033).exterior.coords)] if q["kind"] != "round" else {"c": q["c"], "r": q["r"] - .033}})
+            a = sh[q["id"]]; seat = q.get("seat"); g.planter(T, led, a, q["h"], q["mat"], d["led_h"] if q.get("led", True) else 0, .09 if q["kind"] == "round" else .06 if q["mat"] != "wood_ipe" else .045); s.soil[q["id"]] = (mitre(a, -.08), q["h"] - .05); s.fill(q["plants"], mitre(a, -.1), q["h"] - .05, q["id"])
+            if q.get("led", True): L = a.exterior.length; h = s.d["built_in"]["led_h"]; s.lamp(a.centroid.coords[0], .012 + h / 2, (h, L), "led_warm", 0, "plinth line", ring={"c": q["c"], "r": q["r"] - .033} if q["kind"] == "round" else [[round(v, 3) for v in p] for p in ring(mitre(a, -.033).exterior.coords)])
             if seat:          # curved timber bench on steel brackets around the planter
                 r0, r1 = q["r"] + .02, q["r"] + .46; n = 14; w = (seat[1] - seat[0]) / n
                 for i in range(n): a0 = seat[0] + i * w; col = g.tone(.75, 1.0, .04); T.color = col; g.lathe(T, q["c"], [(r0, .41), (r1, .41), (r1 + .004, .414), (r1 + .004, .446), (r1, .45), (r0, .45), (r0, .41)], "wood_ipe", 3, arc=(a0 + .14, a0 + w - .14)); T.color = None
@@ -57,7 +57,8 @@ class Fit:
                 n = len(q["row"]); u = (math.cos(math.radians(r)), math.sin(math.radians(r)))
                 for i, (a, sc) in enumerate(q["row"]): t = (i + .5) / n * (w - .25) - (w - .25) / 2; s.plant(a, (p[0] + u[0] * t, p[1] + u[1] * t), zs - .02, sc * s.g.rnd.uniform(.93, 1.07))
             elif "plants" in q: s.mix(q["plants"], p, zs - .02)
-            lw = 2 * (w + size[1]) - .2; s.lamps.append({"office": 0, "c": [round(p[0], 3), round(p[1], 3), .03], "size": [.02, round(lw, 2)], "rot": r, "klm": round(math.pi * s.knits("led_warm") * .02 * lw, 3), "color": s.colour("led_warm"), "kind": "plinth line"})
+            ar, m, zc, sz = s.D.glow(id, s.mats)
+            if ar: s.lamp(p, zc, (sz[0] + w - size[0], sz[1]), m, r, "plinth line", None, ar * (w + size[1]) / (size[0] + size[1]))
 
     def long(s, p, c, size, mat, rot):
         """board with the grain along its length (x)"""
@@ -110,7 +111,7 @@ class Fit:
                 a = q["a0"] + (q["span"] / n * i if q["span"] >= 360 else q["span"] / max(1, n - 1) * i) + R.uniform(-7, 7); r = q["r"] + R.uniform(-.03, .07); t = math.radians(a); s.add(q["chair"], (c[0] + r * math.cos(t), c[1] + r * math.sin(t)), rot=a + 90 + R.uniform(-9, 9), part="furniture", ref=grp)
         for q in d["sets"]: s.add(q["id"], q["p"], rot=q["rot"], sc=q.get("s", 1), wd=q.get("wd"), part="furniture", ref=q.get("_doc") or q["src"])
         for q in d["parasols"]: s.add("parasol_white", q["p"], rot=R.uniform(0, 45), sc=q["s"], part="furniture")
-        for x, y, r in d["bollards"]: s.add("bollard_light", (x, y), rot=r, part="lights"); s.lamp((x, y), .45, (.06, .4), .25, s.colour("led_warm"), r, "bollard", dirn=[-math.sin(math.radians(r)), math.cos(math.radians(r)), 0])
+        for x, y, r in d["bollards"]: s.fixture("bollard_light", (x, y), 0, r, [round(-math.sin(math.radians(r)), 4), round(math.cos(math.radians(r)), 4), 0])
         w = s.d["bar_wings"]          # side counters of the bar
         for x in w["x"]:
             y0, y1 = w["y"]; h, t, b = w["h"], w["top"], w["w"]; m = (y0 + y1) / 2; g.box(T, (x, m, .1), (b - .08, y1 - y0, h - t - .1), "laminate_dark", 0, .002); g.box(T, (x, m, 0), (b - .16, y1 - y0 - .02, .1), "panel_dark"); g.box(T, (x, m, h - t), (b, y1 - y0 + .02, t), "terrazzo", 0, .004); sg = -1 if x < sum(w["x"]) / 2 else 1; n = round((y1 - y0) / .06)
@@ -132,7 +133,7 @@ class Fit:
                 P = g.catenary(a, b, q["sag"], d["spacing"]); s.cable_len += float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum()); g.tube(T, P, d["cable_r"], "rubber_black", 4, False); lit = P[1:-1] if a is not q["path"][0] else P[1:]
                 for c in lit:
                     if s.foot.buffer(-.02).contains(Point(c[:2])): problem(f"string light bulb at {np.round(c, 2).tolist()} is inside a wall"); continue
-                    g.bulb(T, led, c, d["bulb_r"]); s.n_bulbs += 1; s.lamps.append({"office": 0, "c": [round(float(c[0]), 3), round(float(c[1]), 3), round(float(c[2]) - .05 - d["bulb_r"], 3)], "size": [2 * d["bulb_r"]] * 2, "rot": 0, "klm": d["klm"], "color": s.colour("bulb_warm"), "kind": "bulb"})
+                    g.bulb(T, led, c, d["bulb_r"]); s.n_bulbs += 1; s.lamp(c, c[2] - .05 - d["bulb_r"], (2 * d["bulb_r"],) * 2, "bulb_festoon", 0, "bulb", None, 4 * math.pi * d["bulb_r"] ** 2)
 
     # ------------------------------------------------------------------ technical zone
     def build_tech(s):
@@ -159,7 +160,7 @@ class Fit:
         for x, y, h in d["vents"]: g.cyl(E, (x, y), .055, z0, h, "plastic_grey", 12); g.lathe(E, (x, y), [(.055, h - .05), (.1, h - .02), (.1, h + .02), (1e-3, h + .06)], "plastic_grey", 12); g.lathe(E, (x, y), [(.16, z0 + .002), (.07, z0 + .06), (.055, z0 + .12)], "roof_membrane", 12)
         s.pv(E, d["pv"], claim); w = .3
         for q in d["trays"]:
-            sh = LineString(q["path"]).buffer(q["w"] / 2, cap_style=2, join_style=2); z = q["z"]; g.flat(E, "steel_galv", sh, z); g.flat(E, "steel_galv", sh, z - .003, False); lip = sh.difference(mitre(sh, -.004)); g.prism(E, lip, z, z + .06, "steel_galv", "steel_galv")
+            sh = LineString(q["path"]).buffer(q["w"] / 2, cap_style=2, join_style=2); z = q["z"]; g.prism(E, sh, z - .003, z, "steel_galv", "steel_galv", "steel_galv"); lip = sh.difference(mitre(sh, -.004)); g.prism(E, lip, z, z + .06, "steel_galv", "steel_galv")
             for a, b in zip(q["path"][:-1], q["path"][1:]):
                 L = math.dist(a, b); u = unit(np.subtract(b, a)); n = right(u)
                 for k in range(3): o = (-.08, 0, .07)[k]; g.tube(E, [(*(np.add(a, n * o)), z + .022), (*(np.add(b, n * o)), z + .022)], (.018, .014, .02)[k], ("rubber_black", "steel_galv", "rubber_black")[k], 6, False)

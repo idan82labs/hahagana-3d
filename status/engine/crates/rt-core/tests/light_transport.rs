@@ -132,8 +132,8 @@ fn closed_furnace_reaches_the_geometric_series() {
     let l = Lights::new(&s);
     let env = dark();
     let w = World { scene: &s, lights: &l, env: &env };
-    for full in [1, 100] {
-        let o = Options { max_bounces: 200, full_nee: full, regularize: false, ..Default::default() };
+    let radiance = |max_bounces: u32, full_nee: u32| {
+        let o = Options { max_bounces, full_nee, regularize: false, ..Default::default() };
         let mut r = Radiance::default();
         let n = 1 << 14;
         for i in 0..n {
@@ -141,7 +141,42 @@ fn closed_furnace_reaches_the_geometric_series() {
             let d = uniform_sphere(q.next_2d());
             w.trace(Ray::new(vec3(0.0, 1.8, 0.0), d), 0.0, &mut q, &o, &mut r);
         }
-        close(r.sum.x / n as f32, 2.5, 0.01, "furnace radiance");
+        r.sum.x / n as f32
+    };
+    for full in [1, 100] {
+        close(radiance(200, full), 2.5, 0.01, "furnace radiance");
+    }
+    // few bounces give the first terms of the series: nothing is lost at the last surface
+    let mut series = 1.0;
+    for m in 0..4 {
+        series += 0.6f32.powi(m + 1);
+        close(radiance(m as u32, 1), series, 0.01, &format!("furnace with at most {m} bounces"));
+    }
+}
+
+#[test]
+fn direct_and_scattered_light_are_told_apart() {
+    // receiver above an endless plane of reflectance 0.5: light from above arrives directly, light from below was scattered exactly once
+    let s = scene(|t| {
+        let mut m = Mesh::default();
+        slab(&mut m, t.add(Material { spec: 0.0, ..Material::plain("ground", Vec3::splat(0.5), 1.0) }), [-3000.0, 3000.0], [-3000.0, 3000.0], 0.0, true);
+        m
+    });
+    let el = 40f32.to_radians();
+    let env = Env::new(&Uniform(Vec3::ONE), vec![Sun::new(vec3(0.3, el.tan() * 1.09f32.sqrt(), 1.0).normalize(), Vec3::splat(90.0))], O);
+    let (sun, sky) = (90.0 * el.sin(), PI);
+    for max_bounces in [0, 1, 8] {
+        // one shadow ray in total would mostly go to the sun: right sum, but a noisy share of the sky
+        let o = Options { max_bounces, full_nee: 9, ..Default::default() };
+        let e = irradiance(&s, &env, Vec3::Y, Vec3::Y, 4096, &o);
+        close(e.sun[0].x, sun, 0.002, "direct sun");
+        close(e.sky[0].x, sky, 0.002, "direct sky");
+        assert_eq!((e.sun[1], e.sky[1]), (Vec3::ZERO, Vec3::ZERO), "nothing above scatters light");
+        let e = irradiance(&s, &env, Vec3::Y, Vec3::NEG_Y, 16384, &o);
+        let k = if max_bounces == 0 { 0.0 } else { 0.5 };
+        close(e.sun[1].x, k * sun, 0.005, "sunlight from the ground");
+        close(e.sky[1].x, k * sky, 0.005, "sky light from the ground");
+        assert!(e.sun[0].x < 1e-3 && e.sky[0].x < 1e-3, "no direct light from below: {e:?}");
     }
 }
 
@@ -159,7 +194,7 @@ fn nothing_is_visible_in_a_white_world() {
     add("plastic", &|m| m.rough = 0.2);
     add("metal", &|m| (m.metal, m.rough) = (1.0, 0.3));
     add("chrome", &|m| (m.metal, m.rough) = (1.0, 0.0));
-    let lossless = Glass { r_front: Vec3::splat(0.3), r_back: Vec3::splat(0.3), t: Vec3::splat(0.7), backing: Vec3::ZERO, tilt: 0.001, bow: 0.001, wave: 0.001 };
+    let lossless = Glass { r_front: Vec3::splat(0.3), r_back: Vec3::splat(0.3), t: Vec3::splat(0.7), backing: Vec3::ZERO, ghost: 0.3, coated: false, tilt: 0.001, bow: 0.001, wave: 0.001 };
     add("glass_x", &|m| m.glass = Some(lossless));
     for (i, &id) in mats.iter().enumerate() {
         let mut s = Soup::default();
@@ -215,6 +250,15 @@ fn sun_direct_and_mirrored_by_a_facade() {
     });
     assert_eq!(s.mirrors.len(), 1);
     assert!((s.mirrors[0].normal - Vec3::Z).length() < 1e-5);
+    // placed as a mirrored instance it still looks outwards
+    let mut b = SceneBuilder::new(MaterialTable::default());
+    let gl = b.materials.add(Material::plain("glass_facade", Vec3::ONE, 0.0));
+    let mut m = Mesh::default();
+    m.quad(gl, [vec3(-20.0, 0.0, 0.0), vec3(20.0, 0.0, 0.0), vec3(20.0, 30.0, 0.0), vec3(-20.0, 30.0, 0.0)]);
+    let id = b.add_mesh(m);
+    b.add_instance(id, Affine3A::from_scale(vec3(-1.0, 1.0, 1.0)));
+    let q = b.build(BuildOptions { merge: false, ..Default::default() });
+    assert!((q.mirrors[0].normal - Vec3::Z).length() < 1e-5, "{:?}", q.mirrors);
     let (az, el) = (0.35f32, 40f32.to_radians());
     let dir = vec3(az.sin() * el.cos(), el.sin(), az.cos() * el.cos());
     let e0 = 90.0;

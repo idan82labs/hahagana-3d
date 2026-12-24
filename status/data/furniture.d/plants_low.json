@@ -1,0 +1,219 @@
+{
+ "plant_ficus": {
+  "name_en": "Fiddle-leaf fig",
+  "name_he": "פיקוס כינורי",
+  "size": [
+   0.8,
+   0.76,
+   1.86
+  ],
+  "bbox": [
+   [
+    -0.393,
+    -0.402,
+    0.0
+   ],
+   [
+    0.408,
+    0.357,
+    1.857
+   ]
+  ],
+  "lods": [
+   5708,
+   1740,
+   64
+  ],
+  "glb": "assets/furniture/plant_ficus.glb",
+  "materials": [
+   "fol_indoor",
+   "planter_white"
+  ],
+  "group": "plant",
+  "slots": [],
+  "stretch": null,
+  "mount": "floor",
+  "note": "leaves, stems and pebbles use atlas_low, the pot is modelled with a tiling material (planter_white / ceramic_white)"
+ },
+ "plant_monstera": {
+  "name_en": "Monstera",
+  "name_he": "מונסטרה",
+  "size": [
+   0.84,
+   0.83,
+   1.04
+  ],
+  "bbox": [
+   [
+    -0.432,
+    -0.415,
+    0.0
+   ],
+   [
+    0.411,
+    0.415,
+    1.042
+   ]
+  ],
+  "lods": [
+   4472,
+   1044,
+   64
+  ],
+  "glb": "assets/furniture/plant_monstera.glb",
+  "materials": [
+   "fol_indoor",
+   "planter_white"
+  ],
+  "group": "plant",
+  "slots": [],
+  "stretch": null,
+  "mount": "floor",
+  "note": "leaves, stems and pebbles use atlas_low, the pot is modelled with a tiling material (planter_white / ceramic_white)"
+ },
+ "plant_snake": {
+  "name_en": "Snake plant",
+  "name_he": "סנסיווריה",
+  "size": [
+   0.44,
+   0.4,
+   0.88
+  ],
+  "bbox": [
+   [
+    -0.222,
+    -0.22,
+    0.0
+   ],
+   [
+    0.213,
+    0.184,
+    0.878
+   ]
+  ],
+  "lods": [
+   4292,
+   684,
+   64
+  ],
+  "glb": "assets/furniture/plant_snake.glb",
+  "materials": [
+   "fol_indoor",
+   "planter_white"
+  ],
+  "group": "plant",
+  "slots": [],
+  "stretch": null,
+  "mount": "floor",
+  "note": "leaves, stems and pebbles use atlas_low, the pot is modelled with a tiling material (planter_white / ceramic_white)"
+ },
+ "plant_palm": {
+  "name_en": "Kentia palm",
+  "name_he": "דקל קנטיה",
+  "size": [
+   1.21,
+   1.31,
+   1.84
+  ],
+  "bbox": [
+   [
+    -0.628,
+    -0.697,
+    0.0
+   ],
+   [
+    0.585,
+    0.613,
+    1.836
+   ]
+  ],
+  "lods": [
+   5922,
+   1824,
+   76
+  ],
+  "glb": "assets/furniture/plant_palm.glb",
+  "materials": [
+   "fol_indoor",
+   "planter_white"
+  ],
+  "group": "plant",
+  "slots": [],
+  "stretch": null,
+  "mount": "floor",
+  "note": "leaves, stems and pebbles use atlas_low, the pot is modelled with a tiling material (planter_white / ceramic_white)"
+ },
+ "plant_pothos": {
+  "name_en": "Pothos",
+  "name_he": "פוטוס",
+  "size": [
+   0.46,
+   0.46,
+   0.31
+  ],
+  "bbox": [
+   [
+    -0.219,
+    -0.232,
+    0.0
+   ],
+   [
+    0.244,
+    0.226,
+    0.311
+   ]
+  ],
+  "lods": [
+   5988,
+   1614,
+   64
+  ],
+  "glb": "assets/furniture/plant_pothos.glb",
+  "materials": [
+   "ceramic_white",
+   "fol_indoor"
+  ],
+  "group": "plant",
+  "slots": [],
+  "stretch": null,
+  "mount": "floor",
+  "note": "stands on shelves, cabinets and desks (origin = underside of the pot, ceramic_white); leaves, stems and pebbles use atlas_low"
+ },
+ "plant_trough": {
+  "name_en": "Planter trough",
+  "name_he": "אדנית",
+  "size": [
+   1.35,
+   0.57,
+   1.05
+  ],
+  "bbox": [
+   [
+    -0.678,
+    -0.282,
+    0.0
+   ],
+   [
+    0.67,
+    0.285,
+    1.053
+   ]
+  ],
+  "lods": [
+   5598,
+   2048,
+   44
+  ],
+  "glb": "assets/furniture/plant_trough.glb",
+  "materials": [
+   "fol_indoor",
+   "planter_white",
+   "plastic_black"
+  ],
+  "stretch": "w",
+  "group": "plant",
+  "slots": [],
+  "mount": "floor",
+  "note": "leaves, stems and pebbles use atlas_low, the pot is modelled with a tiling material (planter_white / ceramic_white)"
+ }
+}

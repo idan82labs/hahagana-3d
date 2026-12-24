@@ -9,7 +9,7 @@ import { float as f, vec } from '../sky/gpu.js';
  * bow       deflection of a long pane in its middle (m, + = outwards)      wave   slope of the roller waves of tempered glass (rad), 0.31 m apart along the height
  * dirt, smudge 0..1 amounts                                  edge   colour of the cut edge seen through the glass (rgb), null = framed
  */
-const COATED = { r0: [.245, .285, .345], b0: [.15, .14, .13], t0: [.375, .43, .45], ghost: .08, thick: .014, tilt: .00175, bow: -.0012, wave: .0007, dirt: 1, smudge: 0 };
+const COATED = { r0: [.245, .285, .345], b0: [.15, .14, .13], t0: [.41, .435, .395], ghost: .08, thick: .014, tilt: .0021, bow: -.0014, wave: .0007, dirt: 1, smudge: 0 };
 export const TYPES = {
   facade: { kind: 0, strong: 1, ...COATED },
   spandrel: { kind: 1, strong: 1, ...COATED },

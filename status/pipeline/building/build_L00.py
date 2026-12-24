@@ -40,8 +40,8 @@ def main():
         if any(i is q for q in C.skip): continue
         if (i["id"], round(i["p"][0], 2), round(i["p"][1], 2)) in placed: continue
         lamp = i["id"].startswith(("lamp_", "chandelier", "lobby_leaf"))
-        if lamp: C.lamp(i["id"], i["p"], i.get("rot", 0), ref=k)
-        else: C.add(i["id"], i["p"], i.get("rot", 0), i.get("z", 0) or 0, i.get("wd"), ref=k, more={q: i.get(q) for q in ("v", "s")})
+        if lamp: l00_lobby.hang(C, i["id"], i["p"], i.get("rot", 0), i.get("z"), i.get("s"), k, {q: i.get(q) for q in ("v",) if i.get(q)} or None)
+        else: C.add(i["id"], i["p"], i.get("rot", 0), i.get("z", 0) or (l00_lobby.SCREEN_UP if i["id"] == "lobby_screen" else 0), i.get("wd"), ref=k, more={q: i.get(q) for q in ("v", "s")})
     l00_finish.glazed(C); l00_finish.snap(C)
     C.lit_furniture(); root = Path(a.out) if a.out else ROOT; f = root / "assets/geo/bld_L00.glb"; f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(".tmp"); C.k.save(tmp, quiet=True); tmp.replace(f)
     dump(root / "data/instances/bld_L00.json", {"schema": "status-instances/1", "level": "L00", "frame": "B, z above the finished floor of the level", "asset": None}, C.items); dump(root / "data/lights/L00.json", None, C.lamps)

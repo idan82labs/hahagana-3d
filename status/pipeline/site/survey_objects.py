@@ -89,6 +89,8 @@ def roof_z(part, x, y):
         far = max(float((np.array(p) - a) @ n) for p in part["poly"]); return r["z_low"] + (r["z_high"] - r["z_low"]) * np.clip(float((np.array([x, y]) - a) @ n) / far, 0, 1)
     if "ridge" in r:
         l = LineString(r["ridge"]); far = max(l.distance(Point(p)) for p in part["poly"]); return r["z_ridge"] - (r["z_ridge"] - r["z_eave"]) * min(1, l.distance(Point(x, y)) / far)
+    if r["kind"] == "vault":                                                                                       # circular arc over the axis
+        l = LineString(r["axis"]); w = max(l.distance(Point(p)) for p in part["poly"]); f = r["z_crown"] - r["z_eave"]; R = (w * w + f * f) / (2 * f); return r["z_crown"] - R + math.sqrt(max(0, R * R - min(w, l.distance(Point(x, y))) ** 2))
     return part["z1"]
 
 
@@ -193,13 +195,24 @@ def tier2():
 
 
 # ================================================================ lines
+def edge_z(p, reach):
+    """higher ground on either side of a path: for railings and walls on the edge of a terrace"""
+    out = []
+    for i, q in enumerate(p):
+        a, b = np.array(p[max(i - 1, 0)]), np.array(p[min(i + 1, len(p) - 1)]); u = (b - a) / max(np.hypot(*(b - a)), 1e-6); n = np.array([-u[1], u[0]])
+        out.append(max(gm.top_z(*(np.array(q) + n * k * reach)) for k in (-1, -.6, -.3, 0, .3, .6, 1)))
+    return [r2(float(np.median(out[max(i - 1, 0):i + 2]))) for i in range(len(out))]
+
+
 def walls(rows, bridge=()):
     out = []
     for i, kind, h, mat, path, note in rows:
         p = densify([B(c) for c in path])
         if i.startswith("f_bridge"): z = [r2(gm.street_z(*c) + .95) for c in p]                                              # stands on the concrete parapet
         elif i.startswith("w_bridge"): z = [r2(gm.street_z(*c)) for c in p]
+        elif i in S.EDGE: e = S.EDGE[i]; z = edge_z(p, e["reach"]); z = [r2(v + (e["top"] - h if "top" in e else e.get("lift", 0))) for v in z]
         else: z = [top(c) for c in p]
+        if i == "f_yard_nw": z = [min(v, .2) for v in z]                                                                         # stays on the yard level where it meets the sidewalk
         out.append(clean(dict(id=i, kind=kind, path=p, z=z, h=h, mat=mat, note=note)))
         L = LineString(p)
         if L.intersection(PLOT.buffer(-.15)).length > .3: WARN.append(f"{i}: {L.intersection(PLOT.buffer(-.15)).length:.1f} m inside our plot")
@@ -263,12 +276,13 @@ def plants(solids):
     out.sort(key=lambda t: dist(Point(t["p"]))); return out, moved, dropped
 
 
-def hedges():
-    out = []
+def hedges(paths):
+    out = []; bus = [LineString(t["path"]) for t in paths if t["type"] == "bus"]; car = [LineString(t["path"]) for t in paths if t["type"] == "car"]
     for h in K.HEDGES:
         p = densify([B(c) for c in h["path"]]); L = LineString(p)
         if L.intersection(PLOT).length > .3: WARN.append(f"hedge {h['path'][0]}: {L.intersection(PLOT).length:.1f} m inside our plot"); continue
-        out.append(clean(dict(path=p, z=[top(c) for c in p], w=h["w"], h=h["h"], species=h["species"], note=h["note"])))
+        w = r2(max(.5, min(h["w"], *[2 * (L.distance(q) - 1.42) for q in bus], *[2 * (L.distance(q) - 1.1) for q in car])))        # clear of the driving corridors
+        out.append(clean(dict(path=p, z=[top(c) for c in p], w=w, h=h["h"], species=h["species"], note=h["note"])))
     return out
 
 
@@ -307,13 +321,11 @@ def traffic():
     for i, typ, kmh, share, grp, parts, note in F.TRAFFIC:
         L = flow(parts); P = [[r3(x), r3(y)] for x, y in L.coords]; z = [road_z(p) if in_grid(*p) else None for p in P]; st = []
         for g, s, k in stops:
-            if not grp: continue
-            m = np.array(s.coords); u = (m[1] - m[0]) / np.hypot(*(m[1] - m[0])); x = L.intersection(LineString([m[0] - u * 1.5, m[1] + u * 1.5]))
-            if x.is_empty or g not in (grp, *(["BY", "BRT"] if grp in ("BY", "BRT") else [])): continue
-            st.append((r2(L.project(x if x.geom_type == "Point" else x.centroid)), g))
-        st = [dict(s=a, group=grp) for a, g in sorted(st)[:1]]
+            m = np.array(s.coords); u = (m[1] - m[0]) / np.hypot(*(m[1] - m[0])); x = L.intersection(LineString([m[0] - u * .4, m[1] + u * .4]))
+            for q in getattr(x, "geoms", [] if x.is_empty else [x]): st.append((r2(L.project(q)), g))
+        yl = [a for a, g in sorted(st) if g == "YIELD"]; st = [dict(s=a, group=g) for a, g in sorted(st) if g != "YIELD"]
         k = np.array(P); d1 = np.diff(k, axis=0); a = np.unwrap(np.arctan2(d1[:, 1], d1[:, 0])); l = np.hypot(*d1.T); c = np.abs(np.diff(a)) / np.maximum(.5 * (l[1:] + l[:-1]), .5)
-        out.append(clean(dict(id=i, type=typ, speed_kmh=kmh, speed_ms=round(kmh / 3.6, 1), share=share, group=grp, stop_at=st, min_radius=round(float(1 / max(c.max(), 1e-3)), 1), length=round(L.length, 1), path=P, z=z, note=note)))
+        out.append(clean(dict(id=i, type=typ, speed_kmh=kmh, speed_ms=round(kmh / 3.6, 1), share=share, group=grp, stop_at=st, yield_at=yl, min_radius=round(float(1 / max(c.max(), 1e-3)), 1), length=round(L.length, 1), path=P, z=z, note=note)))
     return out
 
 
@@ -323,7 +335,7 @@ def vehicles(paths):
         p = Point(en2b(e, n)); c = [r3(p.x), r3(p.y)]
         if PLOT.contains(p): WARN.append(f"vehicle {typ} {(e, n)} inside our plot, dropped"); continue
         o = dict(p=c, z=top(c), rot=rot(br), type=typ, variant=v, size=SIZES[typ])
-        k = min((j for j in range(len(L)) if not paths[j]["id"].startswith("sst")), key=lambda j: L[j].distance(p)); s = L[k].project(p); a, b = np.array(L[k].interpolate(max(0, s - 1)).coords[0]), np.array(L[k].interpolate(s + 1).coords[0]); u = (b - a) / max(1e-6, np.hypot(*(b - a)))
+        k = min(range(len(L)), key=lambda j: L[j].distance(p)); s = L[k].project(p); a, b = np.array(L[k].interpolate(max(0, s - 1)).coords[0]), np.array(L[k].interpolate(s + 1).coords[0]); u = (b - a) / max(1e-6, np.hypot(*(b - a)))
         d = vec(br); on = L[k].distance(p) < 1.7 and abs(d @ u) > .9
         if on: o["rot"] = rot_of(d if d @ u > 0 else -d); o["on_path"] = paths[k]["id"]; road.append(o)
         else: parked.append(o)
@@ -382,9 +394,11 @@ def build():
     trees, moved, dropped = plants(solids); paths = traffic(); parked, road = vehicles(paths)
     o = dict(_doc="Survey of everything that stands up around the building, frame B, metres, z above our plaza. Built by pipeline/site/survey_objects.py; do not edit. Angles: rot = degrees CCW about z, rot 0 = front faces +y; vehicles: front = driving direction. "
              "buildings: poly CCW; ground_dz = ground at the house, h = eaves or parapet above ground_dz, ridge_h likewise; tier 1 = parts, features (wall a->b, building on the left, s = metres from a, left to right seen from outside, z absolute), roof_details, free (objects beside it); tier 2 = arch (see archetypes) + facade.wall + seed for variations. "
-             "Materials that are not in data/materials.json are listed in mats as base material + tint. z arrays run parallel to path; null = outside levels.json. ref_images: relative to the scratchpad, for looking only.",
-             schema="status-site-objects/1", frame="B", radius=R_MAX, mats={k: dict(mat=a, tint=t) for k, (a, t) in F.MATS.items()}, archetypes=ARCHETYPES, buildings=bld, fences=walls(S.FENCES), walls=walls(S.WALLS), hedges=hedges(), trees=trees, street=street(),
-             vehicles_parked=parked, vehicles_on_road=road, traffic_paths=paths, signal_groups=F.SIGNAL_GROUPS, landmarks=landmarks(), skyline=[dict(bearing=a, elev=b) for a, b in F.RIDGE], landmark_camera=dict(p=B(F.CAM[:2]), z=F.CAM[2]))
+             "Materials that are not in data/materials.json are listed in mats as base material + tint. z arrays run parallel to path; null = outside levels.json. ref_images: relative to the scratchpad, for looking only. "
+             "spot_heights: measured ground in the neighbours' yards, model_z = ground.json at the time of the build. legend: what every asset, fence kind and species looks like here.",
+             schema="status-site-objects/1", frame="B", radius=R_MAX, mats={k: dict(mat=a, tint=t) for k, (a, t) in F.MATS.items()}, archetypes=ARCHETYPES, buildings=bld, fences=walls(S.FENCES), walls=walls(S.WALLS), hedges=hedges(paths), trees=trees, street=street(),
+             vehicles_parked=parked, vehicles_on_road=road, traffic_paths=paths, signal_groups=F.SIGNAL_GROUPS, landmarks=landmarks(), skyline=[dict(bearing=a, elev=b) for a, b in F.RIDGE], landmark_camera=dict(p=B(F.CAM[:2]), z=F.CAM[2]),
+             spot_heights=[dict(p=B((e, n)), z=z, model_z=top(B((e, n))), surface=t, quality=q) for e, n, z, t, q in S.SPOT_HEIGHTS], legend=F.LEGEND)
     return o, moved, dropped
 
 

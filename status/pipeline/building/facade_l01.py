@@ -39,7 +39,7 @@ def column(K, poly, z0, z1, node, mat="fac_soffit_dark"):
 
 def build(out=None):
     K = Kit(); R = runs(L01); RC = runs(COM); nodes = N1; sol = [q["poly"] for q in L01["solids"] if q["kind"] == "pier" and q.get("poly")]
-    panel_t = (SPAN + .001, HS - .006); panel_r = (ZS + .001, HS - .006); REC = [(0.0, ZS, "vision", "stack", "head")]; dk = dict(frame_mat=DARK)
+    panel_t = (SPAN + .001, HS - .009); panel_r = (ZS + .001, HS - .009); REC = [(0.0, ZS, "vision", "stack", "head")]; dk = dict(frame_mat=DARK)
     # ---- glazing
     SWT, NW, SWM, SE, NEM, W = (need(R, k, "L01.facade") for k in ("SW_tower", "NW", "SW_main", "SE", "NE_main", "NE_wing"))
     curtain(K, SWT, OUTER, ROWS, ("corner", "wall"), doors(SWT), blocked(SWT), panel_t, nodes, no_fin=[SWT.st[0]], room=inside(SWT, NW))
@@ -49,7 +49,7 @@ def build(out=None):
         if k in R: curtain(K, R[k], system(R[k].f), ROWS, ("wall", "wall"), doors(R[k], mat=DARK), blocked(R[k]), panel_t, nodes, **dk)
     s1, s2 = system(SWM.f), system(SE.f)
     # S corner of the recessed glazing: corner unit at the end of SW_main, SE starts without a mullion of its own
-    SWM.st = [q for q in SWM.st if q < SWM.L - .15] + [SWM.L - .045]; SE.st = [.045] + [q for q in SE.st if .30 < q < SE.L - .30] + [SE.L - .045]
+    e = end_station(SWM, SE, s1); SWM.st = [q for q in SWM.st if q <= e]; SWM.st += [e] if e - SWM.st[-1] > .30 else []; SE.st = [.045] + [q for q in SE.st if .30 < q < SE.L - .30] + [SE.L - .045]
     curtain(K, SWM, s1, REC, ("wall", "corner"), doors(SWM, mat=DARK), blocked(SWM), panel_r, nodes, no_fin=[SWM.st[-1]], room=inside(SWM, None, SE), **dk)
     curtain(K, SE, s2, REC, ("corner", "corner"), doors(SE), blocked(SE), panel_r, nodes, no_fin=[SE.st[0], SE.st[-1]], room=inside(SE, SWM, NEM))
     corner(K, SWM, SE, s1, s2, SWM.st[-1], SE.st[0], 0, ZS, nodes, stack=(True, False))
@@ -58,11 +58,15 @@ def build(out=None):
     corner(K, SE, NEM, s2, s3, SE.st[-1], NEM.st[0], 0, ZS, nodes, stack=(True, False))
     curtain(K, W, s4, ROWS, ("corner", "wall"), doors(W, mat=DARK), blocked(W), panel_t, nodes, no_fin=[W.st[0]], **dk)
     d = .225; post = [NEM.P(NEM.L - .075, d, 0), NEM.P(NEM.L - .075, -.06, 0), NEM.P(NEM.L + d, -.06, 0), NEM.P(NEM.L + d, d, 0)]; vbar(K.part(nodes["frames"]), WORLD, soften(orient([q[:2] for q in post]), .004), .002, HS - .006, "alu_white")
+    # ---- base below the glazing: closes the joint between paving and floor slab
+    enc = Polygon(L01["outline"]); near_deck = terrace(L01).buffer(.30, join_style=2)
+    for g in polys_of(enc.buffer(-.026, join_style=2).difference(enc.buffer(-.222, join_style=2)).intersection(near_deck)):
+        if g.area > .01: K.part(nodes["frames"]).prism(ring_of(g), -.12, -.0052, "fac_joint", "fac_joint", "fac_joint", [list(h.coords)[:-1] for h in g.interiors])
     # ---- N wall and screen: as on the floors above
-    NA, ws = n_run(L01); sill = min([w["sill"] for w in ws] + [0]); n_wall(K, NA, ws, sill, HS + sill, nodes, W.b, NW.a, "N", PF["n_windows"]["lower_pane_rel"][1])
+    NA, ws = n_run(L01); sill = storey_joint(ws); n_wall(K, NA, ws, sill, HS + sill, nodes, W.b, NW.a, "N", PF["n_windows"]["lower_pane_rel"][1])
     # ---- slot frame: runs down to the lower edge of the terrace; the E pier becomes part of the main-block frame only above the terrace
     zb = PF["main_block_frame"]["bottom_z"][0] - Z1; WF = item(L01, "solids", "L01-slotframe"); pj = PF["main_block_frame"]["projection"]
-    slot_frame(K, L01, EDGE[0], HS, nodes, "L01-slotframe", [], led=False, flanks=False)
+    slot_frame(K, L01, EDGE[0], HS, nodes, "L01-slotframe", [], led=False, flanks=False, foot=True)
     if WF:
         xs = [q[0] for q in WF["poly"]]; yf = min(q[1] for q in WF["poly"]); FR = Run(((min(xs), yf), (max(xs), yf))); xl = min(xs) + (max(xs) - min(xs)) / 2 - .03
     E = item(L01, "solids", "L01-pier-bal-E"); x0 = x1 = None
@@ -73,7 +77,7 @@ def build(out=None):
     area = terrace(L01); cols = terrace_columns(L01, area); tw = item(L01, "walls", "L01-terrace-wall"); blk = [ring_of(Polygon(c["poly"]).buffer(-.03, join_style=2)) for c in cols] + sol + ([WF["poly"]] if WF and WF["poly"] not in sol else [])
     NN = R["N"]; sL = NA.s_of(NN.a); scr = Polygon([NA.xy(-.1, -.1), NA.xy(sL + .3, -.1), NA.xy(sL + .3, .402), NA.xy(-.1, .402)]); yg = R["SW_slot"].a[1] + .002
     if WF: flank(K, Run(((max(xs), yf + .30), (max(xs), yg))), .0, HS, nodes["trim"])
-    so_ = [tuple(q) for q in L01["slab"]["outer"]]; i0 = min(range(len(so_)), key=lambda i: math.hypot(so_[i][0] - 15.151, so_[i][1] + .225) if False else abs(so_[i][0] - min(xs)) + abs(so_[i][1] - min(q[1] for q in so_)))
+    so_ = [tuple(q) for q in L01["slab"]["outer"]]; i0 = min(range(len(so_)), key=lambda i: abs(so_[i][0] - min(xs)) + abs(so_[i][1] - min(q[1] for q in so_)))
     ring = so_[i0:] + so_[:i0]; edge = ring[:next(i for i, q in enumerate(ring) if i > 1 and near(q, NN.b, .6))]    # from the slot frame round to the N wall
     P = Trail(edge); clad = .055; fr = .045; body = [q for q in polys_of(area.difference(unary_union([Polygon(b).buffer(.001) for b in blk] + [scr])))]
     if tw: twp = Polygon(LineString([tw["a"], tw["b"]]).buffer(tw["t"] / 2, cap_style=2)); body = [q for g in body for q in polys_of(g.difference(twp))]
@@ -88,11 +92,11 @@ def build(out=None):
     we = [v - Z1 for v in PF["terrace_edge_L01"]["SE_NE"]["white_profile_z"]]; ring_r = [(-clad, we[0] + .004), (-clad, we[1] - .004), (-clad + .004, we[1]), (-.010, we[1]), (-.010, zt - .004), (-.006, zt), (fr - .003, zt), (fr, zt - .003), (fr, -.017), (fr + .012, -.017), (fr + .012, we[0]), (-clad + .004, we[0])]
     up = lambda a, b: a[0] == b[0] == -.010
     sweep(tr, P, ring_sw, "fac_panel", True, True, cuts=2.72, seg=[0]); sweep(tr, P, ring_r, "fac_panel", True, True, cuts=2.72, seg=list(range(1, nseg)), mats=[(up, "concrete_light")])
-    zl = sum(v - Z1 for v in (6.43, 6.60)) / 2 if False else EDGE[0] + .095
+    zl = EDGE[0] + .095
     if WF:                                                               # LED: down the frame, round its foot, along the terrace edge
         led_v(K, FR, xl - min(xs), zl - .055, HS, 0.0, nodes["led"], w=.11, top=False, bot=True)
         hf = Run(((xl + .055, yf), (max(xs), yf))); led_h(K, hf, 0, hf.L, 0.0, zl, nodes["led"], w=.11, c0=False, c1=True)
-    ye = edge[0][1] - clad; led_path(K, [(xf, ye), (P.pts[1] + (P.pts[1] - P.pts[2]) / np.linalg.norm(P.pts[1] - P.pts[2]) * 0 + np.array([clad * 1.45, -clad]))], 0.0, zl, nodes["led"], c0=False)
+    ye = edge[0][1] - clad; led_path(K, [(xf, ye), P.end(0, True, -clad)], 0.0, zl, nodes["led"], c0=False)
     # underside of the terrace edge strip in front of the podium glass is part of the podium soffit (bld_exterior)
     # ---- balustrades and glass screens
     rl = {w["id"]: w for w in L01["walls"] if w["kind"] == "parapet"}; g2 = lambda i: rl.get(i) or problem(f"L01: rail {i} missing")
@@ -115,7 +119,8 @@ def build(out=None):
     if tw: column(K, orient(list(twp.exterior.coords)[:-1]), -.015, ZS, nodes["walls"])
     # ---- soffit of the overhang with downlights
     sw = RC["SW_main"]; slope = .25; above = Polygon(COM["outline"]).buffer(0).difference(Polygon([sw.xy(-2, -2), sw.xy(sw.L + 3, -2), sw.xy(sw.L + 3, slope), sw.xy(-2, slope)])); enc = Polygon(L01["outline"]).buffer(0); piers = [Polygon(q) for q in sol]
-    ov = [q for q in polys_of(above.difference(unary_union([enc.buffer(-.10, join_style=2), *piers, *[Polygon(c["poly"]) for c in cols], *([twp] if tw else []), scr])).buffer(-.03, join_style=2).buffer(.03, join_style=2)) if q.area > .5]
+    rest = unary_union([q.buffer(-.020, join_style=2) for q in (*piers, *[Polygon(c["poly"]) for c in cols], *([twp] if tw else []))] + [scr]); core = [q for q in polys_of(above.difference(unary_union([enc.buffer(.02), rest])).buffer(-.03, join_style=2).buffer(.03, join_style=2)) if q.area > .5]
+    ov = polys_of(unary_union([q.buffer(.25, join_style=2) for q in core]).intersection(above).difference(unary_union([enc.buffer(-.10, join_style=2), rest])).buffer(-.004, join_style=2).buffer(.004, join_style=2))      # runs 10 cm over the head of the glazing
     sf = K.part(nodes["slab"]); nej = [w["s0"] for w in openings(RC["NE"])]
     ug = unary_union(ov).buffer(-.25); lamps = []
     for q, off, step in ((SWM, -1.05, 2.72), (SE, -1.35, 2.72), (NEM, -1.45, 2.72)):
@@ -129,8 +134,8 @@ def build(out=None):
     # ---- lower edge of the block above
     zt = HS - .008; se = RC["SE"]; zb0 = zb; V = se.a; k = pj + .0; tip = meet(sw, -pj, se, -.03); rl_ = .36; ret = se.xy(rl_, -.03); x_l = x0 if x0 else sw.a[0] - .45
     ring = [(0, zb0 + .10), (0, zt - .004), (.004, zt), (pj + .13, zt), (pj + .13, zb0), (.115, zb0), (.0, zb0 + .10)]
-    band = Trail([(x_l, sw.a[1] - pj), tip, ret]); sweep(tr, band, ring[:-1], "fac_panel", True, True, cuts=2.72, seg=[0]); sweep(tr, band, [(0, zb0 + .10), (0, zt - .004), (.004, zt), (.030, zt), (.030, zb0 + .05), (.028, zb0 + .05)], "fac_panel", True, True, seg=[1])
-    vbar(tr, WORLD, wedge(sw, se, sw.L - .9, rl_ + .10, (-pj + .02, .20), (-.012, .20)), zt - .10, zt - .003, "fac_panel")
+    band = Trail([(x_l, sw.a[1] - pj), tip, ret]); sweep(tr, butt(band, 0), ring[:-1], "fac_panel", True, True, cuts=2.72, seg=[0]); sweep(tr, band, [(0, zb0 + .10), (0, zt - .004), (.004, zt), (.030, zt), (.030, zb0 + .05), (.028, zb0 + .05)], "fac_panel", True, True, seg=[1])
+    vbar(tr, WORLD, wedge(sw, se, sw.L - .9, rl_ + .10, (-pj + .02, .20), (-.008, .20)), zt - .10, zt - .003, "fac_panel")
     zled = sum(PF_led_band()) / 2 - Z1; led_path(K, band, 0.0, zled, nodes["led"])
     if E:                                                                # corner where the frame leg meets the bottom band
         xl2 = sum(PF["main_block_frame"]["left_x"]) / 2; led_v(K, Run(((x_l, sw.a[1] - pj), (x1, sw.a[1] - pj))), xl2 - x_l, zled, HS, 0.0, nodes["led"], w=.11, top=False, bot=False)
@@ -139,13 +144,13 @@ def build(out=None):
     sf.quad(sm, (x_l, yb, ZS), (float(q[1][0]), yb, ZS), (float(q[0][0]), ya, zb0), (x_l, ya, zb0), [(x_l, 0), (float(q[1][0]), 0), (float(q[0][0]), wl_), (x_l, wl_)], color=ao(.85))
     fs = lambda R_, pts, m: face_poly(tr, R_, pts, 0.0, m)
     LE = Run(((x_l, yg), (x_l, ya - .115))); sy = lambda y: LE.s_of((x_l, y)); fs(LE, [(0, ZS), (sy(yb), ZS), (sy(ya), zb0), (sy(ya - .115), zb0 + .10), (sy(ya - .115), HS - .004), (0, HS - .004)], "fac_panel")
-    ty = lambda y: (y - SQ.a[1]) / SQ.t[1]; fs(SQ, [(ty(ya), zb0), (ty(yb), ZS), (rl_ + .01, ZS), (rl_ + .01, zt), (ty(ya), zt)], "fac_soffit_dark")
+    ty = lambda y: (y - SQ.a[1]) / SQ.t[1]; sb_ = ty(yb); fs(SQ, [(ty(ya), zb0), (sb_, ZS), (sb_, zt - .06), (rl_, zt - .06), (rl_, zt), (ty(ya), zt)], "fac_soffit_dark")
     # SE: dark band with a light upper line; NE: cladding strip with bright drip edge
     lo, hi = (v - Z1 for v in PF["overhang_L02"]["SE_dark_band_z"]); lo = max(lo, ZS)
-    hbar(tr, se, rl_, se.L, [(-.012, ZS), (-.012, zt - .06), (.05, zt - .06), (.05, ZS)], "fac_soffit_dark", True, True); hbar(tr, se, rl_, se.L, [(-.022, zt - .06), (-.022, zt), (.05, zt), (.05, zt - .06)], "alu_white", True, True)
-    NE = RC["NE"]; zd = PF["overhang_L02"]["NE_cladding_bottom_z"] - Z1; t = NE.f.get("depth", .4); clad_wall(K, NE, zd + .12, HS, [], nodes, t, first=nej)
+    hbar(tr, se, sb_, se.L, [(-.012, ZS - .005), (-.012, zt - .06), (.05, zt - .06), (.05, ZS - .005)], "fac_soffit_dark", True, True); hbar(tr, se, rl_, se.L, [(-.022, zt - .06), (-.022, zt), (.05, zt), (.05, zt - .06)], "alu_white", True, True)
+    NE = RC["NE"]; zd = PF["overhang_L02"]["NE_cladding_bottom_z"] - Z1; t = NE.f.get("depth", .4); he = HS + storey_joint(openings(NE)); clad_wall(K, NE, zd + .12, he, [], nodes, t, first=nej)
     hbar(tr, NE, -.012, NE.L, [(-.015, zd + .004), (-.015, zd + .114), (-.011, zd + .118), (.020, zd + .118), (.020, zd), (-.011, zd)], "alu_white", True, True)
-    wl = K.part(nodes["walls"]); cross(wl, NE, 0, .012, t, zd + .12, HS, "clad_rear", False); cross(tr, NE, 0, .02, t, zd, zd + .12, "alu_white", False); out_e = NE.s_of(se.b); rect(wl, NE, 0, out_e, zd, HS, t, "clad_rear", False); flat(wl, NE, 0, out_e, .02, t, zd, "clad_rear", False)
+    wl = K.part(nodes["walls"]); cross(wl, NE, 0, .012, t, zd + .12, he, "clad_rear", False); cross(tr, NE, 0, .02, t, zd, zd + .12, "alu_white", False); out_e = NE.s_of(se.b); rect(wl, NE, 0, out_e, zd, he, t, "clad_rear", False); flat(wl, NE, 0, out_e, .02, t, zd, "clad_rear", False)
     # enclosed void between soffit and slab: closed towards the outside
     proxy1(K, R, RC, area, cols, ov, P, band, REC); return K
 
@@ -183,7 +188,7 @@ def proxy1(K, R, RC, area, cols, ov, P, band, REC):
         if k in R: proxy_curtain(K, PX1, R[k], system(R[k].f), [(0, SPAN, "glass_facade"), (SPAN, HS, "glass_spandrel")]); rect(p, R[k], 0, R[k].L, SPAN, HS, .225, "panel_white", False)
     for k in ("SW_main", "SE", "NE_main"): proxy_curtain(K, PX1, R[k], system(R[k].f), [(0, ZS, "glass_facade")])
     for q, a in ((R["N"], "plaster_white"), (R.get("N_screen") or RC["N_screen"], "clad_rear")):
-        ws = openings(q); z0 = min([w["sill"] for w in ws] + [0]); skin(p, q, 0, q.L, z0, z0 + HS, 0, "clad_rear", ws); skin(p, q, 0, q.L, z0, z0 + HS, .4, a, ws, False)
+        ws = openings(q); z0 = storey_joint(ws); skin(p, q, 0, q.L, z0, z0 + HS, 0, "clad_rear", ws); skin(p, q, 0, q.L, z0, z0 + HS, .4, a, ws, False)
         for w in ws:
             if a != "clad_rear": pane(p, q, w["s0"], w["s1"], w["sill"], w["head"], .2, "glass_facade", 0, ("px",))
             loop(p, q, w["s0"], w["s1"], w["sill"], w["head"], [(0, 0), (0, .2 if a != "clad_rear" else .4)], "alu_dark" if a != "clad_rear" else a)

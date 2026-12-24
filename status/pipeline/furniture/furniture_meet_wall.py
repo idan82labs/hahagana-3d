@@ -21,7 +21,7 @@ def stand(o, y0=0.):
 
 
 # ================================================================= display
-@asset("tv_wall", note="75 inch display with a conference bar below, on a slim wall mount; wall plane y = -0.03, screen centre z = 1.5, faces +y")
+@asset("tv_wall", mount="wall", wall_y=-.030, note="75 inch display with a conference bar below, on a slim wall mount; wall plane y = -0.03, screen centre z = 1.5, faces +y")
 def tv_wall(L):
     w, h, zc, y0, y1 = 1.650, .945, 1.500, -.030, .030; objs = []; r = .006
     if L == 2:
@@ -51,7 +51,7 @@ def ydisc(name, x, z, y, prof, material, seg):
 
 
 # ================================================================= whiteboard
-@asset("whiteboard", note="wall plane y = -0.025; bottom edge of the frame at z = 0.90; aluminium frame with rounded corners, pen tray with markers and eraser")
+@asset("whiteboard", mount="wall", wall_y=-.025, note="wall plane y = -0.025; bottom edge of the frame at z = 0.90; aluminium frame with rounded corners, pen tray with markers and eraser")
 def whiteboard(L):
     w, h, z0, y0, y1 = 1.80, 1.20, .90, -.025, .005; zc = z0 + h / 2; objs = []; f = .016; r = .022
     if L == 2:
@@ -75,7 +75,7 @@ def whiteboard(L):
 
 
 # ================================================================= acoustic panels
-@asset("acoustic_panel", note="PET felt panel, wall plane y = -0.025, stands on the floor line; vertical V-grooves in a 3-field rhythm; tiles side by side")
+@asset("acoustic_panel", mount="wall", wall_y=-.025, note="PET felt panel, wall plane y = -0.025, stands on the floor line; vertical V-grooves in a 3-field rhythm; tiles side by side")
 def acoustic_panel(L):
     """12 mm back board + 24 mm relief: ribs whose width changes across the panel, two horizontal breaks"""
     w, h, y0, y1 = 1.200, 2.400, -.025, .025; objs = [bar("back", (0, y0 + .006, 0), (w, .012, h), "acoustic_felt", .0015 if L == 0 else 0, grain="z")]
@@ -100,7 +100,7 @@ def vrib(name, c, w, z0, z1, y0, y1, ch, L, material="acoustic_felt"):
     return weight_normals(mesh(name, V, F, material, np.array(W), 50))      # area weighted: the soft ends must not tint the long faces
 
 
-@asset("acoustic_slats", group="meet", name_en="Slatted acoustic panel", name_he="פאנל אקוסטי מסרגלי עץ", stretch="w", note="extra asset: oak slats on felt like the lobby wall of the brochure; same size and origin as acoustic_panel")
+@asset("acoustic_slats", group="meet", name_en="Slatted acoustic panel", name_he="פאנל אקוסטי מסרגלי עץ", stretch="w", mount="wall", wall_y=-.025, note="extra asset: oak slats on felt like the lobby wall of the brochure; same size and origin as acoustic_panel")
 def acoustic_slats(L):
     w, h, y0 = 1.200, 2.400, -.025; objs = [bar("back", (0, y0 + .005, 0), (w, .010, h), "acoustic_felt", 0, grain="z")]; n = 30; p = w / n
     if L == 2:
