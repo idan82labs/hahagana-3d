@@ -1,4 +1,4 @@
-"""Single things of the civic plots: sheds, pergola, tanks, trailers, roof plant, fences with piers, boulders."""
+"""Single things of the civic plots: sheds, pergola, tanks, trailers, roof plant, fences with piers."""
 import math
 import numpy as np
 from build_near_civic_lib import *
@@ -122,23 +122,6 @@ def smooth(p, mat, P, I, uv=None, col=None):
     p.tris(mat, P, P[:, :2] + P[:, 2:3] * .7 if uv is None else uv, I, _norm(N), None if col is None else np.array([col(q) for q in P]))
 
 
-def boulder(p, x, y, z, size, rot, R, mat="civ_boulder"):
-    """rough limestone block: chamfered box with shaken corners"""
-    w, d, h = (s / 2 for s in size); c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot)); V = []
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            for sz in (-1, 1): V.append((sx * w * R.uniform(.78, 1), sy * d * R.uniform(.78, 1), sz * h * R.uniform(.8, 1)))
-    V += [(sg * (w * R.uniform(1, 1.1)) if a == 0 else R.uniform(-.1, .1) * w, sg * (d * R.uniform(1, 1.12)) if a == 1 else R.uniform(-.1, .1) * d, sg * (h * R.uniform(1, 1.1)) if a == 2 else R.uniform(-.1, .1) * h) for a in range(3) for sg in (-1, 1)]
-    from scipy.spatial import ConvexHull
-    H = ConvexHull(V); V = np.array(V); T = H.simplices.copy(); m = V.mean(0)
-    for i, t in enumerate(T):
-        a, b, e = V[t]
-        if np.cross(b - a, e - a) @ (a - m) < 0: T[i] = t[::-1]
-    P = np.array([(x + q[0] * c - q[1] * s, y + q[0] * s + q[1] * c, z + h + q[2]) for q in V]); tn = R.uniform(.62, 1); hue = R.uniform(-.03, .14) if R.random() < .4 else R.uniform(-.03, .05)
-    p.tris(mat, P[T].reshape(-1, 3), (P[T].reshape(-1, 3)[:, :2] + P[T].reshape(-1, 3)[:, 2:3] * .8), color=np.array([(tn, tn * (1 - hue * .5), tn * (1 - hue * 1.6), .45 + .55 * clamp((q[2] - z) / (1.2 * h))) for q in P[T].reshape(-1, 3)]))
-
-
-# ---------------------------------------------------------------- fences and walls along a surveyed path
 def resample(path, zs, step=None):
     q = [np.asarray(v, float) for v in path]; s = np.r_[0, np.cumsum([np.hypot(*(b - a)) for a, b in zip(q, q[1:])])]; return q, s, np.asarray(zs if zs is not None else [0] * len(q), float)
 

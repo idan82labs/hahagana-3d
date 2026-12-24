@@ -178,8 +178,8 @@ def occlude_bark(m, field, floor=.10, ground=.35):
     return m
 
 
-def write_glb(path, lods, kind="near", extras=None):
-    """lods = [{material: Mesh}]"""
+def write_glb(path, lods, kind="near", extras=None, roots=None):
+    """lods = [{material: Mesh}] under one node; with roots = [names] every entry is a model of its own"""
     L = lay(kind); W, H = L["size"]; names = CE.ids; B, V, A, G = bytearray(), [], [], []; mats = sorted({m for l in lods for m in l})
     def view(b, tgt, stride=None):
         while len(B) % 4: B.append(0)
@@ -197,7 +197,7 @@ def write_glb(path, lods, kind="near", extras=None):
             at["TEXCOORD_0"] = acc(view(np.clip(np.round(U * 65535), 0, 65535).astype(np.uint16).tobytes(), 34962, 4), 5123, "VEC2", n, True) if fol else acc(view(U.astype(np.float32).tobytes(), 34962, 8), 5126, "VEC2", n)
             at["COLOR_0"] = acc(view(C.tobytes(), 34962, 4), 5121, "VEC4", n, True); at["_WIND"] = acc(view(np.column_stack([w2, np.zeros((n, 2), np.uint8)]).tobytes(), 34962, 4), 5121, "VEC2", n, True); big = n > 65535; ix = acc(view(f.astype(np.uint32 if big else np.uint16).tobytes(), 34963), 5125 if big else 5123, "SCALAR", f.size)
             prims.append(dict(attributes=at, indices=ix, material=mats.index(mat))); nt += len(f)
-        meshes.append(dict(name=f"{path.stem}_LOD{i}", primitives=prims)); nodes.append(dict(name=f"LOD{i}", mesh=i)); tris.append(int(nt))
+        meshes.append(dict(name=roots[i] if roots else f"{path.stem}_LOD{i}", primitives=prims)); nodes.append(dict(name=roots[i] if roots else f"LOD{i}", mesh=i)); tris.append(int(nt))
     lo, hi = np.min([b[0] for b in box], 0), np.max([b[1] for b in box], 0)
-    J = dict(asset=dict(version="2.0", generator="status trees"), extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"], scene=0, scenes=[dict(nodes=[len(nodes)])], nodes=nodes + [dict(name=path.stem, children=list(range(len(nodes))), extras=extras or {})], meshes=meshes, materials=[dict(name=m, doubleSided=not m.startswith("bark"), pbrMetallicRoughness=dict(metallicFactor=0)) for m in mats], accessors=A, bufferViews=V, buffers=[dict(byteLength=len(B))])
+    J = dict(asset=dict(version="2.0", generator="status trees"), extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"], scene=0, scenes=[dict(nodes=list(range(len(nodes))) if roots else [len(nodes)])], nodes=nodes if roots else nodes + [dict(name=path.stem, children=list(range(len(nodes))), extras=extras or {})], meshes=meshes, materials=[dict(name=m, doubleSided=not m.startswith("bark"), pbrMetallicRoughness=dict(metallicFactor=0)) for m in mats], accessors=A, bufferViews=V, buffers=[dict(byteLength=len(B))])
     j = json.dumps(J, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); B.extend(b"\0" * (-len(B) % 4)); path.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(j) + len(B)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(B), 0x004E4942) + bytes(B)); return tris, [float(v) for v in (lo[0], -hi[2], lo[1], hi[0], -lo[2], hi[1])]

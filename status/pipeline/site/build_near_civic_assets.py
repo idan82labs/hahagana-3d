@@ -130,6 +130,40 @@ def scallop(p, lod, W=2.0, H=1.0):
     for i in range(k): a, b = -W / 2 + W * i / k, -W / 2 + W * (i + 1) / k; p.beam((a, 0, arc(a)), (b, 0, arc(b)), .03, .025, m) if lod < 2 else p.quad(m, (b, .012, arc(b)), (a, .012, arc(a)), (a, .012, arc(a) + .025), (b, .012, arc(b) + .025))
 
 
+# ---------------------------------------------------------------- rough limestone blocks of the dry-laid row
+ROCKS = {"a": (1.30, .74, .82), "b": (1.02, .70, .78), "c": (.80, .66, .76), "d": (1.14, .68, .72), "e": (.68, .62, .68)}
+
+
+def rock(p, lod, key):
+    """split block with worn edges: rounded box, cut by random planes, roughened by two noises; every level samples the same shape"""
+    size = np.array(ROCKS[key]) / 2; R = np.random.default_rng(411 + ord(key) * 7); n = (7, 4, 2)[lod]; T = R.uniform(-.09, .09, 4); G = [R.random((9, 9, 9)) for _ in range(3)]
+    def noise(q, f, g):
+        x = (np.asarray(q) * f + 37.3) % 8; i = x.astype(int); t = x - i; t = t * t * (3 - 2 * t); r = 0
+        for a in (0, 1):
+            for b in (0, 1):
+                for c in (0, 1): r = r + G[g][i[:, 0] + a, i[:, 1] + b, i[:, 2] + c] * np.where(a, t[:, 0], 1 - t[:, 0]) * np.where(b, t[:, 1], 1 - t[:, 1]) * np.where(c, t[:, 2], 1 - t[:, 2])
+        return r * 2 - 1
+    cuts = []
+    for _ in range(13):
+        d = R.normal(size=3) * (1, 1, .8); d[np.argmax(abs(d))] *= 1.7; d /= np.linalg.norm(d); cuts.append((d, (abs(d) * size).sum() * R.uniform(.66, .88)))
+    def radial(c):                                                            # distance of the surface along a ray from the middle: box and cutting planes, joined by a soft minimum (worn edges, nothing can fold over)
+        q = c * size; u = q / np.linalg.norm(q, axis=1)[:, None]; w = ((abs(u / size) ** 10).sum(1)) ** 1.8
+        for d, h in cuts: w = w + (np.clip(u @ d, 0, None) / h) ** 18
+        r = w ** (-1 / 18); q = u * r[:, None]; return q * np.stack([1 + T[0] * q[:, 2] / size[2] + T[1] * q[:, 1] / size[1], 1 + T[2] * q[:, 2] / size[2] + T[3] * q[:, 0] / size[0], np.ones_like(r)], 1), u
+    t = np.linspace(-1, 1, 15); X, Y = (k.ravel() for k in np.meshgrid(t, t)); E = np.ones_like(X); D = np.concatenate([np.stack(k, 1) for k in ((X, Y, E), (X, Y, -E), (E, X, Y), (-E, X, Y), (X, E, Y), (X, -E, Y))]); fit = size / abs(radial(D)[0]).max(0)
+    def shape(c): q, u = radial(c); q = q * fit; return q + u * (.026 * noise(q, 3.1, 0) + .011 * noise(q, 8.3, 1))[:, None]
+    g = np.linspace(-1, 1, n + 1); U, V = (a.ravel() for a in np.meshgrid(g, g, indexing="ij")); O = np.ones_like(U); F = [(i * (n + 1) + j, (i + 1) * (n + 1) + j, (i + 1) * (n + 1) + j + 1, i * (n + 1) + j + 1) for i in range(n) for j in range(n)]; F = np.array([t for a, b, c, d in F for t in ((a, b, c), (a, c, d))])
+    side = [(np.stack([U, V, O], 1), 0), (np.stack([O, U, V], 1), 1), (np.stack([-O, -U, V], 1), 1), (np.stack([-U, O, V], 1), 2), (np.stack([U, -O, V], 1), 2)]; P, I, UV = [], [], []
+    for c, k in side: q = shape(c); I.append(F + sum(map(len, P))); P.append(q); UV.append({0: q[:, [0, 1]], 1: q[:, [1, 2]], 2: q[:, [0, 2]]}[k] + (.31 * k + ord(key) * .17, .23 * k))
+    P, I, UV = np.concatenate(P), np.concatenate(I), np.concatenate(UV); fn = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); un = fn / np.linalg.norm(fn, axis=1)[:, None]; near = {}
+    for t, tri in enumerate(I):
+        for v in tri: near.setdefault(tuple(np.round(P[v], 4)), []).append(t)
+    N = np.array([[(lambda s: s / np.linalg.norm(s))(sum(fn[k] for k in near[tuple(np.round(P[v], 4))] if un[k] @ un[t] > .90)) for v in tri] for t, tri in enumerate(I)]).reshape(-1, 3)
+    j = I.reshape(-1); P, UV = P[j], UV[j]; och, gry, dent = np.clip(noise(P, 1.7, 2) * 1.5 - .25 + R.uniform(-.25, .2), 0, 1), np.clip(noise(P, 2.6, 1) + P[:, 2] / size[2] * .35 - .25, 0, 1), noise(P, 3.1, 0)
+    col = R.uniform(.9, 1) * (1 - och[:, None] * np.array([.05, .20, .36])) * (1 - gry[:, None] * np.array([.30, .29, .27])); ends = np.clip((abs(P[:, 0]) / size[0] - .72) / .28, 0, 1) * np.clip(1.15 - P[:, 2] / size[2], 0, 1)
+    ao = np.clip(.42 + .58 * np.clip((P[:, 2] / size[2] + 1) / 1.35, 0, 1), 0, 1) * (1 - .4 * ends) * (.93 + .07 * dent); P = P + (0, 0, size[2]); p.tris("civ_boulder", P, UV, np.arange(len(P)).reshape(-1, 3), N, np.column_stack([np.clip(col, 0, 1), np.clip(ao, 0, 1)]))
+
+
 LIST = {
     "civic_ac": (ac, "Split air conditioner, outdoor unit", "יחידת מזגן חיצונית", [.95, .36, .86], None, "fan side = front (+y), coil at the back"),
     "civic_vrf": (vrf, "VRF heat pump, roof unit", "יחידת VRF לגג", [1.25, .76, 1.71], None, "two fans on top"),
@@ -138,6 +172,7 @@ LIST = {
     "civic_picket": (picket, "Steel picket fence, 2 m field, 1.9 m high", "גדר סורגים אפורה", [2.06, .06, 1.9], "w", "posts at both ends; stretch w to the length of the field"),
     "civic_rail": (rail, "Dark picket railing, 2 m field, 1 m high", "מעקה סורגים כהה", [2.05, .05, 1.0], "w", "posts at both ends"),
     "civic_rail_arc": (scallop, "Dark guard rail with hanging arcs, 2 m field", "מעקה כהה עם קשתות", [2.06, .06, 1.04], "w", "posts at both ends"),
+    **{f"civic_rock_{k}": ((lambda p, l, k=k: rock(p, l, k)), f"Limestone block, {v[0]:.2f} m", "סלע גיר", list(v), None, "row of blocks along the slope; open underside, stands at least 0.1 m in the ground or on other blocks") for k, v in ROCKS.items()},
 }
 
 

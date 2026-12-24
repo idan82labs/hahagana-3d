@@ -9,18 +9,18 @@ in float aOffice;              // offices.json index, + 32768 = inside the enclo
 in vec2 uv1; out vec2 vUv1;
 #endif
 #ifdef WIND
-in vec4 aWind; uniform vec4 uWind;            // aWind: bend weight, phase · uWind: xy direction (world xz), z strength, w gust frequency
+in vec4 aWind; uniform vec4 uWind; out float vSway; // aWind: bend weight, phase · uWind: xy direction (world xz), z strength, w gust frequency · vSway: how far this vertex swings (m)
 #endif
 uniform vec4 uObj;             // x added to office indices > 0, y level 0..11 (-1 = exterior / absolute), z -, w -
 uniform float uLevelY[12];     // world y of every finished floor, incl. the explode offset
 uniform float uLevelLod[12];   // > 1: things on this floor are seen from outside through reflecting glass, coarser LODs will do (instancer.js)
 flat out int vMat;             // material row after palette substitution
-flat out ivec4 vIds;           // office index, state flags (1 highlight, 2 hidden, 4 selected), level (-1 none), variant
+flat out ivec4 vIds;           // office index, state flags (1 highlight, 2 hidden, 4 selected), level (-1 none), variant (+ 512: moves)
 flat out vec4 vInst;           // x lamp dimmer, y random 0..1, z layout variant, w LOD fade (1 = opaque)
 out vec3 vW; out vec3 vN; out vec2 vUv; out vec4 vCol; out vec3 vLoc; out float vInside;
 
 #ifdef INSTANCED
-uniform highp sampler2D uInstTex;    // 3 texels per instance: [x, y above floor, z, rot] [scale, dx, dz, seed] [office, level, variant, lod scale]
+uniform highp sampler2D uInstTex;    // 3 texels per instance: [x, y above floor, z, rot] [scale, dx, dz, seed] [office, level, variant + 256 inside + 512 moves + 1024 tilt (dx, dz = nose up, right side up in rad), lod scale]
 uniform highp usampler2D uListTex;   // visible instance ids, one run per draw
 uniform highp sampler2D uDrawTex;    // 2 texels per draw: [list offset, lod near, lod far, flags] [half x, half z, rigid border, -]
 uniform int uDrawBase;
@@ -36,7 +36,6 @@ float stretch1(float x, float h, float d, float b) { float a = abs(x), i = max(h
 
 #ifdef VOLUME
 uniform highp sampler3D uVol[4]; uniform vec4 uVolXf, uVolH; uniform float uVolLevel[12], uVolOn; out vec4 vVolR, vVolG, vVolB; // uVol: daylight SH-L1 of r, g, b + lamps (rgb, vertical ratio)
-uniform highp sampler2D uOffData;      // texel 12 of an office row: colour of its lamps (mat_light.js)
 void sampleVolume(vec3 loc, int level, vec3 dim) {
   float l = level >= 0 ? uVolLevel[level] : -1.; vVolR = vec4(-9., 0., 0., 0.); vVolG = vVolB = vec4(0.); if (uVolOn < .5 || l < 0.) return;
   vec3 c = vec3((vec2(loc.x, -loc.z) - uVolXf.xy) * uVolXf.zw + .5 / vec2(textureSize(uVol[0], 0).xy), (l * uVolH.z + clamp((loc.y - uVolH.x) * uVolH.y, 0., uVolH.z - 1.) + .5) / uVolH.w); vec4 a = textureLod(uVol[3], c, 0.) * vec4(dim, 1.);
@@ -45,16 +44,21 @@ void sampleVolume(vec3 loc, int level, vec3 dim) {
 #endif
 
 void main() {
+#ifdef WIND
+  vSway = 0.;
+#endif
   vec3 p = position, n = normal, wp; int mat = int(aMat + .5), office = 0, level = int(uObj.y + (uObj.y < 0. ? -.5 : .5)), variant = 0; float seed = 0., fade = 1.;
 #ifdef INSTANCED
   ivec2 dw = textureSize(uDrawTex, 0); vec4 d0 = texelFetch(uDrawTex, texel2(DRAW_ID * 2, dw.x), 0), d1 = texelFetch(uDrawTex, texel2(DRAW_ID * 2 + 1, dw.x), 0);
   int id = int(texelFetch(uListTex, texel2(int(d0.x + .5) + gl_InstanceID, textureSize(uListTex, 0).x), 0).r) * 3, iw = textureSize(uInstTex, 0).x;
   vec4 i0 = texelFetch(uInstTex, texel2(id, iw), 0), i1 = texelFetch(uInstTex, texel2(id + 1, iw), 0), i2 = texelFetch(uInstTex, texel2(id + 2, iw), 0);
-  if (i1.y != 0.) p.x = stretch1(p.x, d1.x, i1.y, d1.z); if (i1.z != 0.) p.z = stretch1(p.z, d1.y, i1.z, d1.z);
-  p *= i1.x; float cs = cos(i0.w), sn = sin(i0.w); mat3 rot = mat3(cs, 0., -sn, 0., 1., 0., sn, 0., cs);
-  office = int(i2.x + .5); level = int(i2.y + (i2.y < 0. ? -.5 : .5)); variant = int(i2.z + .5); seed = i1.w; vInside = variant >= 256 ? 1. : 0.; variant &= 255;
+  int bits = int(i2.z + .5); float cs = cos(i0.w), sn = sin(i0.w); mat3 rot = mat3(cs, 0., -sn, 0., 1., 0., sn, 0., cs);
+  if ((bits & 1024) != 0) { vec2 c = cos(i1.yz), s = sin(i1.yz); rot = rot * mat3(1., 0., 0., 0., c.x, s.x, 0., -s.x, c.x) * mat3(c.y, s.y, 0., -s.y, c.y, 0., 0., 0., 1.); } // on a slope: nose up and right side up take the place of the stretch
+  else { if (i1.y != 0.) p.x = stretch1(p.x, d1.x, i1.y, d1.z); if (i1.z != 0.) p.z = stretch1(p.z, d1.y, i1.z, d1.z); }
+  p *= i1.x;
+  office = int(i2.x + .5); level = int(i2.y + (i2.y < 0. ? -.5 : .5)); variant = bits & 767; seed = i1.w; vInside = (bits & 256) != 0 ? 1. : 0.; // 512 = moves
   #ifdef WIND
-  { float ph = seed * 6.283 + aWind.y * 6.283, t = uTime * uWind.w, b = aWind.x * aWind.x * uWind.z; vec2 o = uWind.xy * (sin(t + ph + dot(i0.xz, vec2(.21, .17))) * .5 + .35 + .25 * sin(t * 2.7 + ph * 1.7)) + vec2(sin(t * 3.9 + ph * 3.), cos(t * 4.7 + ph * 2.)) * .22; vec3 q = rot * p; q.xz += o * b; q.y -= dot(o, o) * b * .25; wp = q; }
+  { float ph = seed * 6.283 + aWind.y * 6.283, t = uTime * uWind.w, b = aWind.x * aWind.x * uWind.z * (vInside > .5 ? .04 : 1.); vec2 o = uWind.xy * (sin(t + ph + dot(i0.xz, vec2(.21, .17))) * .5 + .35 + .25 * sin(t * 2.7 + ph * 1.7)) + vec2(sin(t * 3.9 + ph * 3.), cos(t * 4.7 + ph * 2.)) * .22; vec3 q = rot * p; q.xz += o * b; q.y -= dot(o, o) * b * .25; wp = q; vSway = length(o) * b; }
   #else
   wp = rot * p;
   #endif
@@ -74,7 +78,17 @@ void main() {
   vUv1 = uv1;
 #endif
 #ifdef VOLUME
-  sampleVolume(vLoc, vInside > .5 ? level : -1, office > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) * texelFetch(uOffData, ivec2(12, min(office, uOfficeCount - 1)), 0).rgb : vec3(level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y));
+  bool probes = vInside > .5; // parts with a lightmap do not need them
+#ifdef LIGHTMAP
+  if (uv1.x < .9999) probes = false;
+#endif
+  sampleVolume(
+#ifdef INSTANCED
+    vLoc,
+#else
+    vLoc + normalize(n) * .1, // thin parts sit in the walls: ask the room in front of them
+#endif
+    probes ? level : -1, office > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) * texelFetch(uMatTex, ivec2(4, OFF_ROW + min(office, uOfficeCount - 1) * 4 + 1), 0).rgb : vec3(level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y));
 #endif
   gl_Position = clipPosition(wp);
   if ((flags & 2) != 0) gl_Position = vec4(2., 2., 2., 1.); // hidden office

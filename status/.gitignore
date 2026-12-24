@@ -6,3 +6,5 @@ engine/**/target/
 *.blend1
 .DS_Store
 dist/
+# written again by python3 status/pipeline/bake/unwrap.py
+pipeline/bake/atlas/

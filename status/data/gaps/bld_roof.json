@@ -2,7 +2,7 @@
  {
   "item": "Roof plan of the terrace level",
   "what_is_missing": "The brochure has no plan of the roof; only the aerial picture (page 5), the terrace picture (page 4), two original renders and the virtual tour show it.",
-  "what_we_assumed": "Head houses stand on the cores of the floor below, their outlines and the pergolas come from the solved cameras, inner walls and doors follow the core plan. If data/plan/L11.json appears, its doors and stairs win.",
+  "what_we_assumed": "Head houses stand on the cores of the floor below, their outlines and the pergolas come from the solved cameras, inner walls, doors, stairs and wells follow the core plan and data/plan/L11.json, which the plans team derives from the same measurements.",
   "confidence": 0.7
  },
  {

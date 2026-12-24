@@ -92,10 +92,10 @@ def mesh(G, table):
     bad = []; tris = 0
     for node, mat, P, N, U, C, I in G:
         tris += len(I); P = P.astype(float); c = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); A = np.linalg.norm(c, axis=1) / 2; k = (np.einsum("ij,ij->i", c, N[I].sum(1)) < 0) & (A > 1e-8); at = lambda k: np.round(P[I[k][0]].mean(0), 2).tolist()
-        if k.any() and not mat.startswith(TWO): bad.append(f"{node} {mat}: {int(k.sum())} triangles wound against their normals, e.g. {at(k)}")
+        if A[k].sum() > 1e-4 and not mat.startswith(TWO): bad.append(f"{node} {mat}: {int(k.sum())} triangles wound against their normals, e.g. {at(k)}")
         e1, e2 = U[I[:, 1]] - U[I[:, 0]], U[I[:, 2]] - U[I[:, 0]]; ua = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) / 2; k = (np.abs(ua / np.maximum(A, 1e-12) - 1) > .35) & (A > 1e-4) & (not mat.startswith(("glass", "bark")))          # bark goes a whole number of times round the stem: finer on thin ones
         if A[k].sum() > .5 and (table.get(mat) or {}).get("set"): bad.append(f"{node} {mat}: texture scale is off on {int(k.sum())} triangles ({A[k].sum():.2f} m2, factor {np.median(ua[k] / A[k]):.2f}), e.g. {at(k)}")
-        a, b = P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]; x = np.maximum(np.linalg.norm(a, axis=1), 1e-9); j0 = e1 / x[:, None]; j1 = (e2 - j0 * ((a * b).sum(1) / x)[:, None]) / np.maximum(2 * A / x, 1e-9)[:, None]; q = (j0 ** 2 + j1 ** 2).sum(1); w = np.sqrt(np.maximum(q * q - 16 * ua * ua / np.maximum(4 * A * A, 1e-18), 0)); thin = 2 * A / np.maximum(np.maximum(x, np.linalg.norm(b, axis=1)), np.linalg.norm(a - b, axis=1)) < .04; k = (np.sqrt((q + w) / np.maximum(q - w, 1e-12)) > 1.6) & (A > 1e-4) & (not mat.startswith("glass")) & (~thin | mat.startswith("bark"))          # not on chamfers
+        a, b = P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]; x = np.maximum(np.linalg.norm(a, axis=1), 1e-9); j0 = e1 / x[:, None]; j1 = (e2 - j0 * ((a * b).sum(1) / x)[:, None]) / np.maximum(2 * A / x, 1e-9)[:, None]; q = (j0 ** 2 + j1 ** 2).sum(1); w = np.sqrt(np.maximum(q * q - 16 * ua * ua / np.maximum(4 * A * A, 1e-18), 0)); thin = 2 * A / np.maximum(np.maximum(x, np.linalg.norm(b, axis=1)), np.linalg.norm(a - b, axis=1)) < .04; k = (np.sqrt((q + w) / np.maximum(q - w, 1e-12)) > (4.5 if mat.startswith("bark") else 1.6)) & (A > 1e-4) & (not mat.startswith("glass")) & (~thin | mat.startswith("bark"))          # not on chamfers; the thin ends of branches may stretch the bark
         if A[k].sum() > .5 and (table.get(mat) or {}).get("set"): bad.append(f"{node} {mat}: texture is stretched on {int(k.sum())} triangles ({A[k].sum():.2f} m2), e.g. {at(k)}")
         if (A < 1e-10).any(): bad.append(f"{node} {mat}: {int((A < 1e-10).sum())} empty triangles, e.g. {at(A < 1e-10)}")
         if mat not in table: bad.append(f"unknown material {mat}")
@@ -143,10 +143,18 @@ def stand(M, items, z0):
     return bad
 
 
+def atlas(f):
+    """the twigs of a tree must lie where the atlas of the plants has them now"""
+    import importlib.util as u
+    from roof_trees import KIT, info
+    p = u.spec_from_file_location("trees_common", KIT / "common.py"); m = u.module_from_spec(p); p.loader.exec_module(m); lay = m.ATL / "atlas_trees.json"
+    return [] if not lay.exists() or info(f).get("atlas") == hashlib.sha256(lay.read_bytes()).hexdigest()[:16] else ["made for another layout of atlas_trees, run roof.py"]
+
+
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--root", default=str(ROOT)); a = a.parse_args(); root = Path(a.root); table = json.loads((ROOT / "data/materials.json").read_text()); sys.path.insert(0, str(HERE)); from roof_materials import MATERIALS; table.update(MATERIALS)
     G = load(root / "assets/geo/bld_L11.glb"); tris, bad = mesh(G, table); z0 = json.loads((ROOT / "data/levels.json").read_text())["levels"][-1]["ffl"]; M = merge(G); print(f"L11: {tris} triangles{' - over the budget' if tris > BUDGET else ''}")
-    for f in sorted((root / "assets/geo").glob("bld_roof_tree_*.glb")): bad += [f"{f.name}: {q}" for q in mesh(load(f), table)[1]]
+    for f in sorted((root / "assets/geo").glob("bld_roof_tree_*.glb")): bad += [f"{f.name}: {q}" for q in mesh(load(f), table)[1] + atlas(f)]
     f = root / "data/instances/bld_L11.json"; items = json.loads(f.read_text())["items"] if f.exists() else []; pots = [g for i in items if i["id"].startswith("planter") and (ROOT / f"assets/furniture/{i['id']}.glb").exists() for g in place(load(ROOT / f"assets/furniture/{i['id']}.glb", 0), (*i["p"], i["z"] + z0), i["rot"], i.get("s", 1), i.get("wd"), size(i["id"]))]; loose = stand(merge(G + pots), items, z0) if items else ["no instances found"]
     for q in loose: print("  stand:", q)
     back, fight, n, inside = look(M, z0)

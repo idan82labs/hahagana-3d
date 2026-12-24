@@ -23,7 +23,7 @@ export async function create(ctx) {
   const CUT = i => (i ? (levels.ceiling || 2.95) + .17 : 3.23); // section height of the cutaway: the walls of the shells end here with a cap
   const floors = defs.map((d, i) => { const g = new THREE.Group(); g.name = d.id; g.position.y = d.ffl; group.add(g); return { id: d.id, i, def: d, plan: d.plan, group: g, offset: 0, cuts: [], skin: [], runs: [], fine: [], roof: [], sets: [], proxies: [], whole: true, hidden: false, count: 0, poly: null, ring: null, near: i === 0 || i === top, close: true, far: 0, slope: -Infinity, sky: 0, state: { visible: true, open: false } }; });
   const missing = new Set(), miss = p => { missing.add(p); }, watchers = new Set(), tell = (f, what) => { ctx.emit('world', { level: f.id, what }); }, officesSeen = new Map();
-  const glb = async p => { try { return (await assets.glb(p)).scene; } catch (e) { if (e.status === 404) miss(p); else ctx.report(p, e); return null; } };
+  const glb = async p => { try { const g = await assets.glb(p); g.scene.userData.lightmap = g.asset?.extras?.lightmap?.id; return g.scene; } catch (e) { if (e.status === 404) miss(p); else ctx.report(p, e); return null; } };
   /** outline and room side of the façade of a floor */
   const plans = new Map(), planOf = p => { if (!plans.has(p)) plans.set(p, assets.jsonOpt(`data/plan/${p}.json`).then(async j => (j?.outline ? j : (at[p] > 1 && at[p] < top && await assets.jsonOpt('data/plan/common.json')) || null))); return plans.get(p); };
   const section = async (p, i) => { const j = await planOf(p); return j?.outline?.length > 2 && j.inner?.length > 2 ? [capMesh([{ outer: j.outline, holes: [j.inner] }], CUT(i), 'concrete_light')] : []; };
@@ -53,9 +53,9 @@ export async function create(ctx) {
   }
   const copyOf = (r, o) => Object.assign(r.place(o), { fine: r.fine, front: r.front }), showsFine = (f, q, k = 1) => (q.kind === 'shell' ? f.near : f.far * k < REACH[q.kind]) || (f.state.open && f.far * k < REACH.open);
   /** gathers the nodes of one chunk into as few meshes as possible. Nodes that lie completely above 2 m (ceilings, lamps, sign band) and everything above the section height vanish when the floor is open. kind: what counts as fine detail (lib/parts.js) */
-  function* assemble(nodes, name, level, kind, { caps = [], swing = [], bays = null, lifts = [] } = {}) {
+  function* assemble(nodes, name, level, kind, { caps = [], swing = [], bays = null, lifts = [], lightmap } = {}) { // lightmap: { level id: id of the atlas } from the file, a baked map only fits the atlas it was made for
     const d = defs[level], shift = isAbsolute(nodes, d.ffl) ? -d.ffl : 0, out = [], solid = nodes.filter(n => !n.rt), high = n => level < top && n.box.min.y + shift > 2, flags = p => materials.table.defs[p.material?.name]?.flags, two = p => !!flags(p)?.includes('two_sided'), small = new Set();
-    for (const n of nodes) if (n.rt === 'proxy') { out.push(materials.prepare(bundle(`${name}/proxy`, n.prims, { shift, rt: 'proxy' }), { level: d.id })); yield; } else for (const p of n.prims) if (isFine(kind, n.part, p.material?.name)) small.add(p);
+    for (const n of nodes) if (n.rt === 'proxy') { out.push(materials.prepare(bundle(`${name}/proxy`, n.prims, { shift, rt: 'proxy' }), { level: d.id, lightmap })); yield; } else for (const p of n.prims) if (isFine(kind, n.part, p.material?.name)) small.add(p);
     const low = solid.filter(n => !high(n)).flatMap(n => n.prims), up = solid.filter(high).flatMap(n => n.prims), lit = solid.some(n => CEILING.has(n.part)) ? '+ceiling' : ''; // materials.prepare looks for lamps in nodes with that word
     const sort = p => (materials.isGlass(p.material?.name) ? 'glass' : flags(p)?.includes('foliage') ? 'leaf' : 'solid'), of = m => (m.name.endsWith('#glass') ? 'glass' : m.name.endsWith('#leaf') ? 'leaf' : 'solid'), count = (list, k) => list.reduce((s, p) => s + (sort(p) === k ? indexCount(p) : 0), 0);
     for (const fine of [false, true]) for (const side of [false, true]) { // two-sided materials apart: only they pay for it
@@ -64,7 +64,7 @@ export async function create(ctx) {
       for (const [k, pack] of packs.entries()) { // large files in several steps
         const a = pack.filter(p => A.includes(p)), b = pack.filter(p => B.includes(p)), c = k ? [] : C;
         if (materials.refine && level < top) { const g = [...c, ...a, ...b].filter(p => sort(p) === 'solid'); if (g.some(p => p.geometry.attributes.uv1)) for (const p of g) { materials.refine(p.geometry); yield; } } // files with a lightmap: materials.prepare would cut the long edges of the rest, and the counts below have to be those after that
-        const n = Object.fromEntries(['glass', 'leaf', 'solid'].map(q => [q, { caps: count(c, q), top: count(c, q) + count(a, q) }])), r = materials.prepare(bundle(`${name}${fine ? '~fine' : lit}${side ? '2' : ''}${k ? `~${k}` : ''}`, [...c, ...a, ...b], { shift }), { level: d.id });
+        const n = Object.fromEntries(['glass', 'leaf', 'solid'].map(q => [q, { caps: count(c, q), top: count(c, q) + count(a, q) }])), r = materials.prepare(bundle(`${name}${fine ? '~fine' : lit}${side ? '2' : ''}${k ? `~${k}` : ''}`, [...c, ...a, ...b], { shift }), { level: d.id, lightmap });
         if (fine) r.fine = kind; r.front = !fine && (kind === 'facade' || kind === 'roof'); if (level) for (const m of r.meshes) openUndersides(m.geometry);
         if (level < top) for (const m of [...r.meshes, ...r.glass]) {
           yield; const g = m.geometry, u = g.userData; u.cut = cutGeometry(g, CUT(level), n[of(m)]); if (swing.length) { yield; u.doors = findLeaves(g, swing); } else if (lifts.length && of(m) === 'solid') { yield; u.doors = findCarDoors(g, lifts, materials.matIndex('elevator_steel')); u.cars = !!u.doors; }
@@ -81,19 +81,19 @@ export async function create(ctx) {
 
   async function exterior() {
     const [s, caps, swing] = await Promise.all([glb(`${GEO}bld_exterior.glb`), section('L00', 0), portals('L00')]); if (!s) return;
-    for (const [chunk, nodes] of byChunk(s)) { const i = at[chunk] ?? 0; for (const r of await work(`exterior ${chunk}`, PRIO.envelope, () => assemble(nodes, `${chunk}/exterior`, i, 'facade', i ? {} : { caps, swing }))) put(floors[i], r, false, !i); }
+    for (const [chunk, nodes] of byChunk(s)) { const i = at[chunk] ?? 0; for (const r of await work(`exterior ${chunk}`, PRIO.envelope, () => assemble(nodes, `${chunk}/exterior`, i, 'facade', { ...(i ? {} : { caps, swing }), lightmap: s.userData.lightmap }))) put(floors[i], r, false, !i); }
     hinge(floors[0], swing);
   }
   async function facade() {
     const [typ, first, capsT, caps1, swingT, swing1, plan] = await Promise.all([glb(`${GEO}bld_facade_typ.glb`), glb(`${GEO}bld_facade_L01.glb`), section('L02', 2), section('L01', 1), portals('L02'), portals('L01'), planOf('L02')]); if (plan) { outline = plan.outline; bays = baysOf(outline); }
-    if (first) { for (const r of await work('facade L01', PRIO.envelope, () => assemble(nodesOf(first), 'L01/facade', 1, 'facade', { caps: caps1, swing: swing1 }))) put(floors[1], r, true, true); hinge(floors[1], swing1); }
-    if (!typ) return; const list = floors.filter(f => f.i >= (first ? 2 : 1) && f.i < top), set = await work('facade', PRIO.envelope, () => assemble(nodesOf(typ), 'typ/facade', list[0].i, 'facade', { caps: capsT, swing: swingT, bays }));
+    if (first) { for (const r of await work('facade L01', PRIO.envelope, () => assemble(nodesOf(first), 'L01/facade', 1, 'facade', { caps: caps1, swing: swing1, lightmap: first.userData.lightmap }))) put(floors[1], r, true, true); hinge(floors[1], swing1); }
+    if (!typ) return; const list = floors.filter(f => f.i >= (first ? 2 : 1) && f.i < top), set = await work('facade', PRIO.envelope, () => assemble(nodesOf(typ), 'typ/facade', list[0].i, 'facade', { caps: capsT, swing: swingT, bays, lightmap: typ.userData.lightmap }));
     for (const f of list.slice(1)) for (const r of set) put(f, copyOf(r, { level: f.id }), true); for (const r of set) put(list[0], r, true); for (const f of list) hinge(f, swingT);
   }
   // ---------- floor shells: one GLB per plan
   const shells = new Map();
   function shell(plan, level) { // Promise<{ set, level (index of its first user) } | null>
-    if (!shells.has(plan)) shells.set(plan, (async () => { const [s, p] = await Promise.all([glb(`${GEO}bld_${plan}.glb`), planOf(plan), outlines]); return s && { level, used: false, set: await work(`shell ${plan}`, PRIO.shell, () => assemble(nodesOf(s), `${plan}/inner`, level, !level ? 'shop' : level === top ? 'roof' : 'shell', { lifts: liftsOf(p) })) }; })());
+    if (!shells.has(plan)) shells.set(plan, (async () => { const [s, p] = await Promise.all([glb(`${GEO}bld_${plan}.glb`), planOf(plan), outlines]); return s && { level, used: false, set: await work(`shell ${plan}`, PRIO.shell, () => assemble(nodesOf(s), `${plan}/inner`, level, !level ? 'shop' : level === top ? 'roof' : 'shell', { lifts: liftsOf(p), lightmap: s.userData.lightmap })) }; })());
     return shells.get(plan);
   }
   async function shellOf(f) {

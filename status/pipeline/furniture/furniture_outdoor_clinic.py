@@ -47,9 +47,9 @@ def exam_bed(q):
     # paper: roll -> over the head edge -> down the back -> along the seat
     t0 = .0020; top = lambda y: .012 + h + .005 * (1 - (abs(y + L2 / 2) / (L2 / 2)) ** 2.2) + t0; path = [(yr - rr - .0002, zr + .004), (yr - rr + .004, zr + .062)] + [w2(-L2 - .012, .030), w2(-L2 - .008, .062), w2(-L2 + .010, top(-L2 + .010) + .001)] + [w2(y, top(y) + .0015) for y in np.linspace(-L2 + .045, -.035, S(q, 9, 3, 2))]
     zs = zb + .012 + h + .005 + t0; path += [(yh + .0065, zs + .0015)] + [(y, zs + .0005) for y in np.linspace(yh + .050, .690, S(q, 13, 3, 2))] + [(.765, zs + .001), (.800, zs + .006)]; g.add(strip(path, .500, "paper", q, amp=.0011, seed=8, nx=S(q, 9, 2, 1)))
-    if q == 0:   # elastic band that keeps the paper down, spare rolls on the shelf
-        band = np.array([(-W / 2 - .0035, zb + .004), (-W / 2 - .0035, zb + .062), (-W / 2 + .014, zs + .0024), (-.255, zs + .0042), (0, zs + .0048), (.255, zs + .0042), (W / 2 - .014, zs + .0024), (W / 2 + .0035, zb + .062), (W / 2 + .0035, zb + .004)]); g.add(tube(np.c_[band[:, 0], np.full(len(band), .600), band[:, 1]], None, PW, sec=rrect(.0016, .026, 0), up=(0, 1, 0), caps="flat", tint=.86).ghost())
-        for x, y, r in ((-.100, .480, 4), (-.095, .582, -3), (.118, .515, 80)): g.add(tube([(-.120, 0, .0470), (.120, 0, .0470)], .0468, "paper", seg=20, caps="flat", tint=(.95, .96, .98)).rz(r).move(x, y, .1768)); g.add([tube([(m * .1192, 0, .0470), (m * .1212, 0, .0470)], .0190, "paper", seg=12, caps="flat", tint=(.60, .45, .30)).rz(r).move(x, y, .1768) for m in (1, -1)])
+    if q < 2:   # elastic band that keeps the paper down, spare rolls on the shelf
+        band = np.array([(-W / 2 - .0035, zb + .004), (-W / 2 - .0035, zb + .062), (-W / 2 + .014, zs + .0024), (-.255, zs + .0042), (0, zs + .0048), (.255, zs + .0042), (W / 2 - .014, zs + .0024), (W / 2 + .0035, zb + .062), (W / 2 + .0035, zb + .004)])[slice(None) if q == 0 else [0, 1, 2, 4, 6, 7, 8]]; g.add(tube(np.c_[band[:, 0], np.full(len(band), .600), band[:, 1]], None, PW, sec=rrect(.0016, .026, 0), up=(0, 1, 0), caps="flat", tint=.86).ghost())
+        for x, y, r in ((-.100, .480, 4), (-.095, .582, -3), (.118, .515, 80)): g.add(tube([(-.120, 0, .0470), (.120, 0, .0470)], .0468, "paper", seg=S(q, 20, 9, 3), caps="flat", tint=(.95, .96, .98)).rz(r).move(x, y, .1768)); g.add([] if q else [tube([(m * .1192, 0, .0470), (m * .1212, 0, .0470)], .0190, "paper", seg=12, caps="flat", tint=(.60, .45, .30)).rz(r).move(x, y, .1768) for m in (1, -1)])
     return g
 
 
@@ -96,7 +96,8 @@ def med_trolley(q):
     for i, hh in enumerate(H[::-1]):
         w = Wb - .022; g.add(rbox((w, .018, hh - .0045), fr, (0, yf - .006, z), r=.0025, seg=S(q, 2, 1, 0), tint=.97)); ht = z + hh - .0045
         g.add(prism(np.array([(yf + .002, ht - .030), (yf + .017, ht - .026), (yf + .019, ht - .020), (yf + .016, ht - .019), (yf + .014, ht - .0225), (yf + .002, ht - .0255)]) if q == 0 else np.array([(yf + .002, ht - .030), (yf + .018, ht - .024), (yf + .002, ht - .022)]), -.150, .150, "alu_silver", r=0, seg=0, ang=30).xf(YZ))   # folded grip
-        if q == 0: g.add(rbox((.060, .0026, .020), PG, (.150, yf + .0040, ht - .0590), r=.0008, seg=1)); g.add(quad((.123, yf + .0058, ht - .0570), (.177, yf + .0058, ht - .0570), (.177, yf + .0058, ht - .0412), (.123, yf + .0058, ht - .0412), "paper", (0, 1, 0)))
+        if q == 0: g.add(rbox((.060, .0026, .020), PG, (.150, yf + .0040, ht - .0590), r=.0008, seg=1))
+        yl = yf + S(q, .0058, .0045, 0); g.add(quad((.123, yl, ht - .0570), (.177, yl, ht - .0570), (.177, yl, ht - .0412), (.123, yl, ht - .0412), "paper", (0, 1, 0)))
         z += hh
     if q == 0: g.add(turn([(.0085, 0), (.0085, .003), (.006, .0042), (0, .0042)], q, CH, 12, 6, 4).aim((0, 1, 0), (-.180, yf + .0028, z - .030)))   # lock
     # worktop with raised rim on three sides
@@ -164,9 +165,9 @@ def fill(g, q, rows, iw):
             if k == 1 and -.03 < x < .12 and q < 2:   # first-aid case
                 g.add(rbox((.230, .110, .170), PW, (x + .115, -.010, z), r=.010, seg=S(q, 2, 1, 0))); c = np.array([x + .115, .0456, z + .080]); g.add([quad(c + [-a, 0, -b], c + [a, 0, -b], c + [a, 0, b], c + [-a, 0, b], "book_cover", (0, 1, 0), tint=(.03, .36, .17)) for a, b in ((.040, .0135), (.0135, .040))]); g.add(tube(fillet([(x + .080, -.010, z + .168), (x + .080, -.010, z + .186), (x + .150, -.010, z + .186), (x + .150, -.010, z + .168)], .008, 2), .0045, PG, seg=6, caps=None)) if q == 0 else None; x += .245; continue
             if kind < 7:   # a stack or a row of boxes
-                w, h = r.uniform(.055, .105), min(ch, r.uniform(.080, .175)); d = r.uniform(.05, .10); n = 1 if q else min(int(r.integers(1, 4)), int(.262 / (d + .004))); t0, b0 = tone[int(r.integers(0, 5))], band[int(r.integers(0, 6))]
+                w, h = r.uniform(.055, .105), min(ch, r.uniform(.080, .175)); d = r.uniform(.05, .10); n = min(int(r.integers(1, 4)), int(.262 / (d + .004))); t0, b0 = tone[int(r.integers(0, 5))], band[int(r.integers(0, 6))]
                 if x + w > iw / 2 - .02: break
-                for j in range(n):
+                for j in range(n if q == 0 else 1):
                     y = .075 - j * (d + .004) - d / 2; g.add(box((w, d, h), "paper", (x + w / 2, y, z), tint=t0))
                     if j == 0: zz = z + h * r.uniform(.12, .5); g.add(quad((x + .0005, y + d / 2 + .0006, zz), (x + w - .0005, y + d / 2 + .0006, zz), (x + w - .0005, y + d / 2 + .0006, zz + h * .26), (x + .0005, y + d / 2 + .0006, zz + h * .26), "book_cover", (0, 1, 0), tint=b0))
                 x += w + r.uniform(.004, .016)
@@ -174,7 +175,7 @@ def fill(g, q, rows, iw):
                 rr, h = r.uniform(.021, .030), min(ch, r.uniform(.095, .150)); m = (PW, "bronze_dark", PW)[int(r.integers(0, 3))]
                 for j in range(int(r.integers(1, 4))):
                     if x + 2 * rr > iw / 2 - .02: break
-                    y = .045 + r.uniform(-.008, .010); sg = S(q, 12, 6, 4); g.add(lathe([(0, z), (rr, z), (rr, z + h * .70), (rr * .55, z + h * .82), (rr * .55, z + h * .86)] if q == 0 else [(0, z), (rr, z), (rr, z + h * .75), (rr * .6, z + h)], m, seg=sg).move(x + rr, y, 0)); g.add(lathe([(rr * .50, z + h * .84), (rr * .64, z + h * .84), (rr * .64, z + h), (0, z + h)], PW if m != PW else "sign_blue", seg=sg).move(x + rr, y, 0) if q == 0 else None); x += 2 * rr + .006
+                    y = .045 + r.uniform(-.008, .010); sg = S(q, 12, 6, 4); g.add(lathe([(0, z), (rr, z), (rr, z + h * .70), (rr * .55, z + h * .82), (rr * .55, z + h * .86)] if q == 0 else [(rr, z), (rr, z + h * .72), (rr * .55, z + h * .86)], m, seg=sg).move(x + rr, y, 0)); g.add(lathe([(rr * .50, z + h * .84), (rr * .64, z + h * .84), (rr * .64, z + h), (0, z + h)][0 if q == 0 else 1:], PW if m != PW else "sign_blue", seg=sg).move(x + rr, y, 0)); x += 2 * rr + .006
                 x += r.uniform(.004, .014)
 
 
@@ -259,10 +260,12 @@ def basin_clinic(q):
     ty = -.164; g.add(turn([(0, 0), (.0265, 0), (.0265, .0035), (.0235, .0055), (.0230, .080), (.0215, .086), (.0110, .089)] if q == 0 else [(.026, 0), (.023, .006), (.022, .088), (.011, .089)], q, CH, 24, 10, 5).move(0, ty, zt - .0005))
     g.add(tube(fillet([(0, ty, zt + .080), (0, ty, zt + .240), (0, ty + .165, zt + .250), (0, ty + .172, zt + .172)], (0, .070, .045, 0), S(q, 8, 3, 1)), .0105, CH, seg=S(q, 14, 7, 3), caps="flat", up=(1, 0, 0))); g.add(turn([(.0088, .004), (.0125, .003), (.0128, 0), (.0128, -.018)][::-1], q, CH, 14, 7, 4).move(0, ty + .1722, zt + .184))
     g.add(tube([(-.020, ty, zt + .045), (-.040, ty, zt + .046)], .0105, CH, seg=S(q, 14, 6, 3), caps="flat")); lev = np.array([(-.040, ty, zt + .046), (-.052, ty + .020, zt + .056), (-.058, ty + .090, zt + .078), (-.058, ty + .180, zt + .092)]); sec = rrect(.018, .008, .0035, S(q, 3, 1, 1)); g.add(tube(catmull(lev, S(q, 5, 2, 1)), np.interp(np.linspace(0, 1, 3 * S(q, 5, 2, 1) + 1), [0, .3, 1], [.9, .8, 1.15]), CH, sec=sec, up=(0, 0, 1), caps="round" if q == 0 else "flat"))
-    if q == 0:   # soap and disinfectant with pump heads
-        for x, r, h, m in ((.215, .0300, .130, PW), (.268 - .013, .0, 0, PW)):
-            if not r: continue
-            y = -.182; g.add(lathe([(0, 0), (r * .93, 0), (r, .003), (r, h * .84), (r * .84, h * .94), (r * .42, h), (r * .42, h + .010)], m, seg=22).move(x, y, zt)); g.add(lathe([(r * .40, h + .004), (r * .52, h + .004), (r * .52, h + .020), (r * .30, h + .022), (r * .17, h + .023), (r * .17, h + .044), (r * .44, h + .045), (r * .44, h + .055), (0, h + .057)], PG, seg=14).move(x, y, zt)); g.add(tube(fillet([(x, y, zt + h + .050), (x, y + .044, zt + h + .050), (x, y + .050, zt + h + .040)], .006, 2), .0042, PG, seg=7, caps="flat")); lab = np.array([[(x + (r + .0004) * math.sin(a), y + (r + .0004) * math.cos(a), zt + h * f) for a in np.radians(np.linspace(65, -65, 8))] for f in (.18, .66)]); p = sheet(lab, "paper", two=False, tint=(.55, .74, .82)); g.add(p if p.fn()[0][1] > 0 else p.flip())
+    if q < 2:   # soap dispenser with pump head
+        x, y, r, h = .215, -.182, .0300, .130
+        g.add(lathe([(0, 0), (r * .93, 0), (r, .003), (r, h * .84), (r * .84, h * .94), (r * .42, h), (r * .42, h + .010)] if q == 0 else [(r, 0), (r, h * .86), (r * .42, h), (r * .42, h + .006)], PW, seg=S(q, 22, 9, 3)).move(x, y, zt))
+        g.add(lathe([(r * .40, h + .004), (r * .52, h + .004), (r * .52, h + .020), (r * .30, h + .022), (r * .17, h + .023), (r * .17, h + .044), (r * .44, h + .045), (r * .44, h + .055), (0, h + .057)] if q == 0 else [(r * .52, h + .004), (r * .52, h + .021), (r * .18, h + .024), (r * .18, h + .044), (r * .44, h + .045), (r * .44, h + .056), (0, h + .057)], PG, seg=S(q, 14, 6, 3)).move(x, y, zt))
+        g.add(tube(fillet([(x, y, zt + h + .050), (x, y + .044, zt + h + .050), (x, y + .050, zt + h + .040)], .006, 2) if q == 0 else [(x, y, zt + h + .050), (x, y + .046, zt + h + .049), (x, y + .050, zt + h + .040)], .0042, PG, seg=S(q, 7, 4, 3), caps="flat"))
+        t = np.radians(np.linspace(65, -65, 8) if q == 0 else (50, 10, -30, -70)); lab = np.array([[(x + (r + .0004) * math.sin(a), y + (r + .0004) * math.cos(a), zt + h * f) for a in t] for f in (.18, .66)]); p = sheet(lab, "paper", two=False, tint=(.55, .74, .82)); g.add(p if p.fn()[0][1] > 0 else p.flip())
     return g
 
 

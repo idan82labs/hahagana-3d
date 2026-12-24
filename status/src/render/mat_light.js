@@ -1,6 +1,7 @@
 // CPU side of the material lighting: per-office room data, ceiling lamp maps, outdoor lamp map, baked transfer maps and the irradiance volume.
 //
-// uOffData (RGBA32F, 32 texels per row; row = office index, or uOfficeCount + level for common areas), plan coordinates in the B frame:
+// Office data (32 texels per row; row = office index, or uOfficeCount + level for common areas), plan coordinates in the B frame. On the GPU they stand behind the material rows of uMatTex, four lines per
+// office, to save a texture unit (od() in uber_light.glsl.js); on the CPU `uniforms.uOffData.value.image.data` is a view of that part, its `version` goes up with every change:
 //   0 [windows, ceiling height, level, openness]   1-4 window a.xy b.xy (outside = right of a->b)   5-8 [sill, head, glazed share, -]   9 room box min.xy max.xy
 //   10 daylight bounce rgb   11 lamp bounce rgb at 100 %, a = mean direct lamp illuminance (kilolux)   12 [outline vertices]   13.. outline, two vertices per texel (level rows only)
 //   12 in office rows: rgb colour of the lamps against their row in the material table, luminance 1; a colour temperature in kilokelvin
@@ -35,18 +36,26 @@ export function simplify(p, tol) {
 /** shared exponent RGB9E5 (filterable, 4 bytes, no float extension needed) */
 function rgb9e5(r, g, b) { const M = Math.max(r, g, b); if (!(M > 1e-6)) return 0; let e = Math.max(-16, Math.floor(Math.log2(M))) + 1 + 15, d = 2 ** (e - 24); if (Math.floor(M / d + .5) === 512) { d *= 2; e++; } return ((e << 27) | (Math.floor(b / d + .5) << 18) | (Math.floor(g / d + .5) << 9) | Math.floor(r / d + .5)) >>> 0; }
 
-export function createLight(ctx, U, rows, maps_) {
+export function createLight(ctx, U, rows, maps_, store) {
   const { renderer, assets } = ctx, gl = renderer.getContext(), nOff = rows, levels = ctx.levels.levels, plans = [], outlines = Array.from({ length: LV }, () => OUTLINE), tests = outlines.map(behindGlass);
-  const off = new Float32Array(OW * (nOff + LV) * 4), offTex = new THREE.DataTexture(off, OW, nOff + LV, THREE.RGBAFormat, THREE.FloatType); U.uOffData.value = offTex;
+  const off = store || new Float32Array(OW * (nOff + LV) * 4), offTex = new THREE.DataTexture(off, OW, nOff + LV, THREE.RGBAFormat, THREE.FloatType); U.uOffData.value = offTex;
   const rooms = Array.from({ length: nOff + LV }, () => null);
   // ---------- lamps: colour and level come from the rows of the material table, nothing here has numbers of its own
   const lampRow = id => { const e = ctx.matDefs?.[id]?.emit; return new THREE.Color(e?.color || '#000000').multiplyScalar(e?.knits || 0).toArray(); }, roomRgb = lampRow('lamp_office').map((v, i, a) => (a[i] || 1) / (Math.max(...a) || 1));
   /** painted copy of the facade in mirrors: share of the lamp's luminance that a lit window, a shop front (both measured in the frame, behind the glass), a painted light line and a sign show on average */
   U.uFacLamp = { value: [['lamp_office', .0035], ['lamp_retail', .0085], ['led_white', 1.35], ['sign_white', 1.35]].map(([id, k]) => new THREE.Vector3(...lampRow(id)).multiplyScalar(k)) };
-  /** every tenant bought other lamps: 3300 to 4600 K, half of them below 3800 K, neighbours differ. [kilokelvin, colour against #ffd1a8 at equal luminance] */
-  const KELVIN = [[3.3, 1.131, .957, .705], [3.7, 1.035, .989, .913], [4.1, .958, 1.013, 1.115], [4.6, .882, 1.033, 1.348]];
+  /** every tenant bought other lamps: 3000 to 4100 K in the evening, half of them below 3450 K, neighbours differ; by day all of them are set cooler, 3500 to 4000 K. [kilokelvin, colour against #ffd1a8 at equal luminance] */
+  const KELVIN = [[3, 1.221, .925, .54], [3.4, 1.106, .966, .757], [3.7, 1.035, .989, .913], [4.1, .958, 1.013, 1.115]]; let noon = -1;
   for (let r = 0; r < nOff; r++) off.set([1, 1, 1, 4], (r * OW + 12) * 4);
-  for (const o of ctx.offices || []) { if (!(o.index > 0 && o.index < nOff) || o.level === levels[0].id) continue; const u = (o.index * .6180339887 + .37) % 1, t = 3.3 + 1.3 * u ** 1.4, i = t < 3.7 ? 0 : t < 4.1 ? 1 : 2, a = KELVIN[i], b = KELVIN[i + 1], k = (t - a[0]) / (b[0] - a[0]); off.set([1, 2, 3].map(c => a[c] + (b[c] - a[c]) * k).concat(t), (o.index * OW + 12) * 4); }
+  /** day: 0 evening … 1 day */
+  function tints(day) {
+    if (Math.abs(day - noon) < .01) return; noon = day;
+    for (const o of ctx.offices || []) {
+      if (!(o.index > 0 && o.index < nOff) || o.level === levels[0].id) continue; const u = ((o.index * .6180339887 + .37) % 1) ** 1.3, t = 3 + .5 * day + (1.1 - .6 * day) * u, i = t < 3.4 ? 0 : t < 3.7 ? 1 : 2, a = KELVIN[i], b = KELVIN[i + 1], k = (t - a[0]) / (b[0] - a[0]), q = (o.index * OW + 12) * 4;
+      for (let c = 0; c < 3; c++) off[q + c] = a[c + 1] + (b[c + 1] - a[c + 1]) * k; off[q + 3] = t;
+    }
+  }
+  tints(0);
   U.uCeilXf.value.set(1 / (CW * CT), -1 / (CH * CT), -CX0 / (CW * CT), -CY0 / (CH * CT)); U.uCeilTexel.value = CT; // v = (y_B - CY0) / 50 m, y_B = -Z
 
   // ---------- rooms: which glazing does an office (or the common area of a level) see
@@ -83,7 +92,7 @@ export function createLight(ctx, U, rows, maps_) {
   const sh = (x, y, z, c) => { const S = G.uSkySH.value, k = axis[c]; return Math.max(0, S[0][k] + S[1][k] * y + S[2][k] * z + S[3][k] * x + S[4][k] * x * y + S[5][k] * y * z + S[6][k] * (3 * z * z - 1) + S[7][k] * x * z + S[8][k] * (x * x - y * y)); };
   /** average inter-reflection per room; recomputed only when the light outside or the lamps change */
   function bounce() {
-    const s = G.uSunE.value, d = G.uSunDir.value, z = G.uSkyZen.value, key = `${s.x.toFixed(4)},${s.z.toFixed(4)},${d.x.toFixed(4)},${d.y.toFixed(4)},${z.x.toExponential(3)}`; if (key !== sig) { sig = key; dirty = true; } if (!dirty) return; dirty = false;
+    const s = G.uSunE.value, d = G.uSunDir.value, z = G.uSkyZen.value, key = `${s.x.toFixed(4)},${s.z.toFixed(4)},${d.x.toFixed(4)},${d.y.toFixed(4)},${z.x.toExponential(3)}`; if (key !== sig) { sig = key; dirty = true; } if (!dirty) return; dirty = false; tints(Math.min(1, Math.max(0, Math.log10(Math.max(ctx.sun?.lux || 0, 1)) - 3))); // from sunset to a sun 7 degrees high
     const g = U.uGlassT.value, rho = .56, T3 = [g.x, g.y, g.z], S3 = [s.x, s.y, s.z];
     for (let r = 0; r < rooms.length; r++) {
       const m = rooms[r]; if (!m) continue; const k = rho / ((2 * m.area + m.wall) * (1 - rho)), o = r * OW * 4 + 40;
@@ -153,9 +162,9 @@ export function createLight(ctx, U, rows, maps_) {
     }
     const up = (src, dst) => { for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) { const x = (i + .5) / ON * (n - 1), y = (j + .5) / ON * (n - 1), a = Math.min(n - 2, x | 0), b = Math.min(n - 2, y | 0), u = x - a, v = y - b, k = b * n + a; dst[j * ON + i] = (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + n] * (1 - u) + src[k + n + 1] * u) * v; } }; up(cs, vis); up(cg, spill); up(cl, led); outDirty = true;
   }
-  /** lamps on masts: [{x, y, z (world), ground = 0, cd = kilocandela straight down}] */
+  /** lamps outside: [{x, y, z (world), ground = 0, cd = kilocandela straight down, side = kilocandela towards the horizon (lanterns, bollards)}] */
   function addStreetLamps(list, sign = 1) {
-    for (const p of list) { const h = Math.max(2.5, p.y - (p.ground ?? 0)), R = h * 5, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, r2 = q + h * h; street[j * ON + i] = Math.max(0, street[j * ON + i] + sign * (p.cd ?? 3.2) * h * h / (r2 * r2) * Math.max(0, 1 - q / (R * R)) * 1.15); } }
+    for (const p of list) { const h = Math.max(1, p.y - (p.ground ?? 0)), R = Math.max(h, 2) * 5, cd = p.cd ?? 3.2, side = p.side ?? 0, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, r2 = q + h * h; street[j * ON + i] = Math.max(0, street[j * ON + i] + sign * (cd * h + side * Math.sqrt(q)) * h / (r2 * r2) * Math.max(0, 1 - q / (R * R)) * 1.15); } }
     outDirty = true;
   }
   // ---------- reflection proxy of the building: outline prism + emission map (perimeter x height), painted from the plan and the facade heights

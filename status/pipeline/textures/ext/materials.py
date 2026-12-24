@@ -10,7 +10,7 @@ from texkit import OUT, hexlin, lin2srgb
 from encode import ROOT
 F = lambda *a: dict(flags=list(a)); ST = F("stochastic"); SW = F("stochastic", "wet"); WET = F("wet"); TS = F("two_sided")
 M = {
-    "paver_plaza": ("paver_plaza", 2.4, None, None, WET), "paver_grey": ("paver_grey", 1.6, None, None, WET), "paver_brick": ("paver_brick", 1.6, "#906e64", None, WET),
+    "paver_plaza": ("paver_plaza", 2.4, None, None, WET), "paver_grey": ("paver_grey", 1.6, None, None, WET), "paver_brick": ("paver_brick", 1.6, "#88726a", None, WET),
     "curb_stone": ("curb_concrete", 1.7, None, None, {}), "curb_red": ("curb_red", 1.7, None, None, {}), "curb_white": ("curb_white", 1.7, None, None, {}), "curb_black": ("curb_white", 1.7, "#2c2c2d", None, {}),
     "granite_steps": ("granite_flamed", .8, None, None, {}), "deck_porcelain": ("deck_porcelain", 2.4, "#beb2a6", None, {}),
     # metal and roofs

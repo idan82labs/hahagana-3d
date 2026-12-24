@@ -57,8 +57,8 @@ def draw_items(c, items, faint=False):
         b = place_boxes(P, [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, 1, 0, 0, 1])
         if g == "plant":
             q = c.px([b[:2]])[0]
-            cv2.circle(c.im, tuple(map(int, q)), int(max(b[2], b[3]) * c.k * 16), col[::-1], -1, cv2.LINE_AA, 4)
-            cv2.circle(c.im, tuple(map(int, q)), int(max(b[2], b[3]) * c.k * 16), (40, 90, 30), 1, cv2.LINE_AA, 4)
+            cv2.circle(c.im, tuple(map(int, q)), int((b[2] + b[3]) * .46 * c.k * 16), col[::-1], -1, cv2.LINE_AA, 4)
+            cv2.circle(c.im, tuple(map(int, q)), int((b[2] + b[3]) * .46 * c.k * 16), (40, 90, 30), 1, cv2.LINE_AA, 4)
             continue
         k = corners(b)[0]
         if e["id"].startswith("sofa_corner"):          # L shape

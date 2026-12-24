@@ -17,7 +17,7 @@ fn main() {
             Ok(())
         }
         _ => {
-            println!("{}", render::HELP);
+            println!("{}\n\n{}", render::HELP, bake::HELP);
             Ok(())
         }
     };

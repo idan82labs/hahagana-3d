@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 import street_kit as K
 
-CT = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}; NC = dict(SCALAR=1, VEC2=2, VEC3=3, VEC4=4); TS = 256
+CT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}; NC = dict(SCALAR=1, VEC2=2, VEC3=3, VEC4=4); TS = 256
 VIEWS = dict(q=(.62, .8, .38), Q=(-.62, .8, .38), b=(-.62, -.8, .38), B=(.62, -.8, .38), f=(0, 1, .1), k=(0, -1, .1), l=(-1, 0, .1), r=(1, 0, .1), t=(0, .001, 1), u=(.5, .7, -.5), e=(.35, 1, .02))
 
 

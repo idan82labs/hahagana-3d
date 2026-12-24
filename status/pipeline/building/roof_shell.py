@@ -87,7 +87,7 @@ class Shell:
                     if abs(r.ceil - z) < 1e-6: q = rest.intersection(r.poly.buffer(.0005)); out.append((q, "concrete_fair" if r.walls == "concrete_fair" else "ceiling_gypsum", C)); rest = rest.difference(r.poly.buffer(.0005))
                 return out + ([(rest, "stucco_white" if z > led - 1e-6 else b.mat)] if not rest.is_empty else [])
             g.stack(W, L, side, up, down)
-            for r in rims:        # light flashing on the rim, standing-seam ribs on the sheet
+            for r in rims:        # light flashing on the rim, ribs of the trapezoidal sheet
                 cap = mitre(r, .012).difference(mitre(r, -d["rim_w"] - .008)); g.prism(W, cap, top + .001, top + .014, "alu_white", "alu_white", "alu_white", .005); q = mitre(r, -d["rim_w"]); s.ribs(W, q, sheet, b.q["ribs"], d["rib_pitch"], d["rib"])
             for r in b.rooms:
                 if r.deck or r.walls == "concrete_fair" or not r.floor: continue
@@ -103,14 +103,15 @@ class Shell:
         g.part("trim")
 
     def ribs(s, p, shape, z, axis, pitch, size):
-        w, h = size; x0, y0, x1, y1 = shape.bounds; k = 0 if axis == "y" else 1; a, b = (x0, x1) if k == 0 else (y0, y1); n = max(1, round((b - a) / pitch)); q = (b - a) / n
+        """trapezoidal ribs of the sheet; size: width at the foot, width of the crest, height"""
+        w, crest, h = size; x0, y0, x1, y1 = shape.bounds; k = 0 if axis == "y" else 1; a, b = (x0, x1) if k == 0 else (y0, y1); n = max(1, round((b - a) / pitch)); q = (b - a) / n
         for i in range(n):
             t = a + (i + .5) * q; line = LineString([(t, y0 - 1), (t, y1 + 1)] if k == 0 else [(x0 - 1, t), (x1 + 1, t)]).intersection(shape)
             for l in [line] if line.geom_type == "LineString" else list(getattr(line, "geoms", [])):
                 if l.length < .2: continue
-                A, B = np.array(l.coords[0]), np.array(l.coords[-1]); u = unit(B - A); r = right(u); A, B = A + u * .02, B - u * .02; T = w * .28; P = lambda c, o, zz: (*(c + r * o), zz)
-                for o0, z0, o1, z1 in ((w / 2, z, T, z + h), (T, z + h, -T, z + h), (-T, z + h, -w / 2, z)): L = math.dist(A, B); s.g.q(p, "alu_white", P(A, o0, z0), P(B, o0, z0), P(B, o1, z1), P(A, o1, z1), [(0, 0), (0, L), (math.hypot(o1 - o0, z1 - z0), L), (math.hypot(o1 - o0, z1 - z0), 0)])
-                for c, sg in ((A, -1), (B, 1)): v = [P(c, w / 2, z), P(c, -w / 2, z), P(c, -T, z + h), P(c, T, z + h)]; s.g.q(p, "alu_white", *(v if sg > 0 else v[::-1]))
+                A, B = np.array(l.coords[0]), np.array(l.coords[-1]); u = unit(B - A); r = right(u); A, B = A + u * .02, B - u * .02; T = crest / 2; P = lambda c, o, zz: (*(c + r * o), zz)
+                for o0, z0, o1, z1 in ((w / 2, z, T, z + h), (T, z + h, -T, z + h), (-T, z + h, -w / 2, z)): L = math.dist(A, B); s.g.q(p, "roof_rib", P(A, o0, z0), P(B, o0, z0), P(B, o1, z1), P(A, o1, z1), [(0, 0), (0, L), (math.hypot(o1 - o0, z1 - z0), L), (math.hypot(o1 - o0, z1 - z0), 0)])
+                for c, sg in ((A, -1), (B, 1)): v = [P(c, w / 2, z), P(c, -w / 2, z), P(c, -T, z + h), P(c, T, z + h)]; s.g.q(p, "roof_rib", *(v if sg > 0 else v[::-1]))
 
     def place_door(s, b, q):
         g = s.g

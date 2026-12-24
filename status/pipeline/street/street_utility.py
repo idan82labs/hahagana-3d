@@ -45,7 +45,7 @@ asset("utility_cabinet_110", "Utility cabinet, white, 1.1 m wide", "ארון ש�
 # ------------------------------------------------------------------ water
 def fl(a, p, r, m=PT, tint=None, axis="z", t=.022, bolts=6):
     """pipe flange, one disc with bolt heads"""
-    a.cyl(p, r, t, m, seg=a.q(24, 10, 6), ch=.003 if a.L == 0 else 0, axis=axis, tint=tint)
+    a.cyl(p, r, t, m, seg=a.q(22, 10, 6), ch=.003 if a.L == 0 else 0, axis=axis, tint=tint)
     if a.L == 0:
         for k in range(bolts):
             w = tau * (k + .5) / bolts; u, v = (r - .020) * cos(w), (r - .020) * sin(w); q = dict(z=(p[0] + u, p[1] + v, p[2] - .010), x=(p[0] - .010, p[1] + u, p[2] + v), y=(p[0] + u, p[1] - .010, p[2] + v))[axis]; a.cyl(q, .0095, t + .020, GV, seg=6, axis=axis)
@@ -334,7 +334,7 @@ def forklift(a):
     a.slab(_c2(tail), [(.06, .24), (.012, .30), (0, .33), (0, .92), (.012, .97), (.05, 1.02)] if a.L == 0 else [(.04, .24), (0, .33), (0, .95), (.05, 1.02)], PT, tint=Y, angle=35)
     if a.L < 2: a.cyl((-.40, -.98, 1.20), .155, .80, PT, seg=a.q(22, 9), axis="x", ch=.05 if a.L == 0 else 0, tint="#8f979b"); [hx(a, (x, -.98, 1.01), (.05, .30, .06), D) for x in (-.22, .22)]       # gas bottle on its cradle
     if a.L == 0:
-        for x in (-.22, .22): a.lathe([(.157, x - .02), (.160, x - .018), (.160, x + .018), (.157, x + .02)], DK, seg=22, c=(0, -.98, 1.20), axis="x")
+        for x in (-.22, .22): a.lathe([(.157, x - .02), (.160, x - .018), (.160, x + .018), (.157, x + .02)], DK, seg=18, c=(0, -.98, 1.20), axis="x")
         a.lathe([(.05, .40), (.05, .46), (.035, .47), (.035, .50), (0, .50)], GV, seg=14, c=(0, -.98, 1.20), axis="x"); a.tube([(.47, -.98, 1.24), (.50, -.90, 1.10), (.40, -.80, 1.02)], .010, "street_cable", 6, bend=.04)
         for s in (-1, 1):
             with a.face((s * (W / 2 - .05), -.30, .39), "+x" if s > 0 else "-x"): a.slab(rrect(.46, .16, .02, 2), [(0, 0), (0, .002)], "street_cable", caps=(False, True)); a.slab(rrect(.42, .025, 0, 0, (0, -.055)), [(0, .002), (0, .030)], PT, tint=D)       # step

@@ -217,6 +217,11 @@ def posts(R, ends=("wall", "wall"), gap=.25, lo=0.0, hi=None):
     return sorted(out), fill
 
 
+def finish(front, flank, mat):
+    """materials of a cap profile: silver front edge with its chamfers, dark flanks (the renders show both); other colours stay as they are"""
+    return [(flank, "alu_fin_side"), (front, "alu_fin")] if mat == "alu_white" else None
+
+
 def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top_panel=None, nodes=None, lo=0.0, hi=None, key="", frame_mat="alu_white", in_mat="alu_white", no_fin=(), lids=True, seal_mat="fac_joint", cell_mat=None, room=(None, None), free=None):
     """unitised curtain wall.
     rows = [(z0, z1, what, joint_below, joint_above)], what: vision | spandrel | retail | screen
@@ -233,7 +238,8 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
         if kind == "half1": a, b = s - W, s
         if b - a > .012 and not any(abs(s - q) < .03 for q in no_fin):
             na, nb = (a, s + N) if kind == "half0" else (s - N, b) if kind == "half1" else (max(lo, s - N), min(hi, s + N)); neck = gl - cap1 > .001 and nb - na > .004
-            vbar(F, R, [(a, cap1), (a, cap0 + e), (a + e, cap0), (b - e, cap0), (b, cap0 + e), (b, cap1)], zj0, zj1, frame_mat, skip=[lambda q0, q1: neck and q0[1] == cap1 == q1[1]])
+            vbar(F, R, [(a, cap1), (a, cap0 + e), (a + e, cap0), (b - e, cap0), (b, cap0 + e), (b, cap1)], zj0, zj1, frame_mat, skip=[lambda q0, q1: neck and q0[1] == cap1 == q1[1]],
+                 mats=finish(lambda q0, q1: max(q0[1], q1[1]) < cap0 + e + 1e-6, lambda q0, q1: abs(q0[0] - q1[0]) < 1e-9, frame_mat))
             if neck:                      # neck between the outer cap and the room-side profile
                 for q, plus in ((na, False), (nb, True)): cross(F, R, q, cap1, f0, zj0, zj1, "fac_gasket", plus, ao(.55))
                 for q0, q1 in ((a, na), (nb, b)): 
@@ -286,7 +292,8 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
             else: h = None
             if h and b - a > .02:
                 e0, e1 = (.001 if jt == "stack" and pos == "" else .003), (.001 if jt == "stack" and pos != "" else .003)      # finer edge at the unit joint
-                hbar(F, R, a, b, [(t1, h[0]), (t1, h[1]), (t0 + e1, h[1]), (t0, h[1] - e1), (t0, h[0] + e0), (t0 + e0, h[0])], frame_mat, False, False)
+                hbar(F, R, a, b, [(t1, h[0]), (t1, h[1]), (t0 + e1, h[1]), (t0, h[1] - e1), (t0, h[0] + e0), (t0 + e0, h[0])], frame_mat, False, False,
+                     mats=finish(lambda q0, q1: max(q0[0], q1[0]) < t0 + max(e0, e1) + 1e-6, lambda q0, q1: abs(q0[1] - q1[1]) < 1e-9, frame_mat))
                 if gl - t1 > .001:
                     dq, wq = (f0 + .002, N) if jt == "cap" else (gl, W)  # between two panes the seal runs through to the room-side frame
                     for zq, up in ((h[0] + .006, False), (h[1] - .006, True)):
@@ -429,7 +436,9 @@ WORLD = Run(((0, 0), (1, 0)), "world")          # s = x, d = y: plan coordinates
 def corner(K, R, Q, sr, sq, sa, sb, z0, z1, nodes, blunt=None, stack=(True, True), mat="alu_white", in_mat="alu_white", inner=(None, None)):
     """corner unit of two curtain walls (convex). R ends, Q starts at the corner; sr, sq = systems; sa, sb = stations of the fins it replaces"""
     F = K.part(nodes["frames"]); w = sr.wf / 2; za, zb = z0 + (JOINT if stack[0] else 0), z1 - (JOINT if stack[1] else 0); n = sr.neck / 2
-    cut = (R.xy(sa + w + blunt, 0), Q.xy(sb - w - blunt, 0)) if blunt else None; vbar(F, WORLD, soften(wedge(R, Q, sa - w, sb + w, (0, sr.cap[1]), (0, sq.cap[1]), cut), .005), za, zb, mat)
+    cut = (R.xy(sa + w + blunt, 0), Q.xy(sb - w - blunt, 0)) if blunt else None; near = lambda v: min(abs(R.d_of(v)), abs(Q.d_of(v))) < .0056
+    vbar(F, WORLD, soften(wedge(R, Q, sa - w, sb + w, (0, sr.cap[1]), (0, sq.cap[1]), cut), .005), za, zb, mat,
+         mats=finish(lambda q0, q1: near(q0) and near(q1), lambda q0, q1: all(abs(R.s_of(v) - sa + w) < 1e-4 for v in (q0, q1)) or all(abs(Q.s_of(v) - sb - w) < 1e-4 for v in (q0, q1)), mat))
     vbar(F, WORLD, wedge(R, Q, sa - n, sb + n, (sr.cap[1] - .002, sr.glass + .012), (sq.cap[1] - .002, sq.glass + .012)), za, zb, "fac_gasket", False, False, ao(.6))
     f = (sr.frame, sq.frame); M = meet(R, f[0][1], Q, f[1][1]); xa = min(sa - sr.wi / 2, R.s_of(M) - POST); xb = max(sb + sq.wi / 2, Q.s_of(M) + POST); zi = (inner[0] if inner[0] is not None else z0, inner[1] if inner[1] is not None else z1)
     at = lambda q0, q1: any(abs(X.d_of(q0) - v[0]) < 1e-4 and abs(X.d_of(q1) - v[0]) < 1e-4 for X, v in ((R, f[0]), (Q, f[1])))
@@ -441,10 +450,10 @@ def corner(K, R, Q, sr, sq, sa, sb, z0, z1, nodes, blunt=None, stack=(True, True
 
 
 # ------------------------------------------------------------------ LED line
-def led_h(K, R, s0, s1, d, z, node, w=.10, proud=.012, c0=True, c1=True):
+def led_h(K, R, s0, s1, d, z, node, w=.10, proud=.012, c0=True, c1=True, mat="led_white"):
     """luminous line along the run: opal diffuser in a slim aluminium profile; d = depth of the face it sits on"""
     L, F = K.part(node), K.part(node.split("/")[0] + "/trim"); h = w / 2
-    hbar(L, R, s0, s1, [(d + .004, z - h), (d + .004, z + h), (d - proud + .003, z + h), (d - proud, z + h - .003), (d - proud, z - h + .003), (d - proud + .003, z - h)], "led_white", c0, c1, skip=[lambda a, b: a[0] == b[0] == d + .004])
+    hbar(L, R, s0, s1, [(d + .004, z - h), (d + .004, z + h), (d - proud + .003, z + h), (d - proud, z + h - .003), (d - proud, z - h + .003), (d - proud + .003, z - h)], mat, c0, c1, skip=[lambda a, b: a[0] == b[0] == d + .004])
     for z0, z1 in ((z - h - .006, z - h), (z + h, z + h + .006)):
         hbar(F, R, s0, s1, [(d + .002, z0), (d + .002, z1), (d - proud - .002, z1), (d - proud - .002, z0)], "alu_silver", c0, c1, skip=[lambda a, b: a[0] == b[0] == d + .002])
 

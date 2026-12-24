@@ -5,8 +5,23 @@ import { bbox, clamp, D2R, pip, sdPoly, segHit } from './math.js';
 const arr = v => (Array.isArray(v) ? v : []), isP = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]), polyOK = P => Array.isArray(P) && P.length > 2 && P.every(isP), num = (v, d) => (Number.isFinite(v) ? v : d);
 const box = (p, w, d, rot = 0) => { const a = rot * D2R, c = Math.cos(a), s = Math.sin(a); return [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, y]) => [p[0] + (x * c - y * s) / 2, p[1] + (x * s + y * c) / 2]); };
 const TRUNK = { eucalyptus: .35, ficus: .28, washingtonia: .25, date_palm: .3, pine: .25, olive: .2 }, BUSHY = { shrub: .4, cypress: .36 }; // radius (m) | share of the crown when the foliage reaches the ground
-const POST = { lamp_double: .14, lamp_single: .12, power_mast_lattice: .35, power_mast_transformer: .6, billboard_pole: .3, sign_gantry: .3, stadium_mast: .9 }, AIRY = /canopy|pergola|umbrella|shade|station|gantry|island|slab|pavilion/; // one can walk below or across
+const POST = { lamp_double: .14, lamp_single: .12, power_mast_lattice: .35, power_mast_transformer: .6, billboard_pole: .3, sign_gantry: .3, stadium_mast: .9, plaza_lantern: .12, foot: .15 }, AIRY = /canopy|pergola|umbrella|parasol|shade|station|gantry|island|slab|pavilion/; // one can walk below or across
 const top = p => Math.max(num(p.z1, -1e9), ...Object.entries(p.roof || {}).filter(([k, v]) => k[0] === 'z' && Number.isFinite(v)).map(e => e[1]));
+
+// Set up beyond the survey: models of the plaza that are not in the furniture catalogue (width, depth, height), trees at scale 1 (crown, height), bushes, and what lies flat on the ground
+const PIECE = { plaza_bench: [1.8, .44, .46], plaza_bin: [.44, .44, .94], plaza_block: [2.6, .52, .45], plaza_box: [.68, .46, .36], plaza_chair_wood: [.44, .55, .81], plaza_hoop: [.82, .1, .8], plaza_pot_tall: [.36, .36, .9], plaza_pot_tree: [.94, .94, 1.82], plaza_table_round: [1, 1, .75], plaza_parasol_ring: [2.9, 2.9, 2.7], plaza_parasol_dark: [2.64, 2.64, 2.6] };
+const TREE = { cypress: [2.4, 8.9], date_palm: [7.1, 9], ficus: [5.6, 6.3], olive: [4.6, 4.5], jacaranda: [7.4, 8.1] }, TREES = Object.keys(TREE), BUSH = /shrub|scrub|broadleaf|phormium|salvia|rosemary|lavender|topiary|hedge/, FLAT = /uplight|spot$|manhole|drain|stone_/;
+/** the survey O with the furniture, plants and goods of data/instances (items = [{id, p, z, rot, s}]) in its own terms, so that they count in the same way. sizes = furniture catalogue */
+export function dressed(O, items, sizes, ground) {
+  const street = [], trees = []; for (const it of items) {
+    if (!isP(it?.p)) continue; const id = String(it.id).replace(/^.*\/|\.glb$/g, ''), s = num(it.s, 1), t = TREES.find(k => id.startsWith(k)), bush = !t && BUSH.test(id); if (FLAT.test(id) || (!t && !bush && /plants\//.test(it.id))) continue; // lies flat, grass, ground cover
+    const up = num(it.z, 0) - ground(it.p[0], it.p[1]); if (up > (/^yard_/.test(id) ? 3 : .3)) continue; // on a table or in a pot, which is in the way itself; goods are stacked
+    if (t || bush) { const [w, h] = TREE[t] || [1.1, 1]; trees.push({ species: t || 'shrub', p: it.p, h: h * s, crown_d: w * s }); continue; }
+    if (/lantern|lamp_|_pole|_mast|ped_signal|ped_button/.test(id)) { street.push({ asset: id, p: it.p, h: 3.8 }); continue; }
+    const z = PIECE[id] || sizes?.[id]?.size || (/^plaza_/.test(id) ? [.5, .5, .8] : null); if (!z) continue; street.push({ asset: id, p: it.p, rot: it.rot, size: [z[0] * s, z[1] * s, Math.max(0, up) + z[2] * s] }); if (/parasol/.test(id)) street.push({ asset: 'foot', p: it.p, h: z[2] * s });
+  }
+  return { ...O, street: [...arr(O?.street), ...street], trees: [...arr(O?.trees), ...trees] };
+}
 
 /** C, reach: the height field covers this circle (further out the orbit stays higher anyway)
  *  → { obstacles: [{id, poly | c, r | a, b, t, top}] (top = height above the ground there), rise(x, y) → m a camera has to stay above the ground there,

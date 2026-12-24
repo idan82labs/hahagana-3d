@@ -102,9 +102,13 @@ def drape(x, tri, rest, body, btri, thick, pin, scale=1.0, mass=1.0, settle=50, 
     """cloth x on a body that moves: body (K, nb, 3) from the rest pose to the pose; returns the draped points"""
     n = len(x); x = f32(np.array(x)); full = lambda a: f32(np.array(np.broadcast_to(np.asarray(a, F32), (n,)))); body = f32(body); par = f32([settle, sub, stretch, bend, damp, mu, g, selfd, step, 0]); th = f32(np.array(np.broadcast_to(np.asarray(thick, F32), (body.shape[1],))))
     tri, rest, btri, sc, pi, ms = i32(tri), f32(rest), i32(btri), full(scale), full(pin), full(mass)
+    key = hashlib.sha1((HERE / "kit.c").read_bytes())
+    for a in (x, tri, rest, sc, body, btri, th, pi, ms, par): key.update(a.tobytes())
+    keep = TMP / "cache/drape" / (key.hexdigest()[:20] + ".npy") # the same cloth on the same movement: only computed once
+    if keep.exists(): return np.load(keep)
     bad = L.drape(fp(x), n, ip(tri), len(tri), fp(rest), fp(sc), fp(body), body.shape[1], body.shape[0], ip(btri), len(btri), fp(th), fp(pi), fp(ms), fp(par))
     if bad: print("drape: points reset", bad, file=sys.stderr)
-    return x
+    keep.parent.mkdir(parents=True, exist_ok=True); np.save(keep, x); return x
 
 
 def trilinear(F, p):
@@ -144,7 +148,7 @@ def surface(field, lo, h, relax=2):
 
 
 # ================================================================ GLB
-FLIP_V = set() # materials whose uv are counted from the bottom of the picture (atlas parts); glTF counts from the top
+FLIP_V = {"people_skin", "people_hair", "people_acc"} # atlas pictures are stored bottom-up here: v points up in the picture, while all scripts count from the top
 
 
 def write_glb(path, lods):

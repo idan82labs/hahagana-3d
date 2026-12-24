@@ -28,10 +28,12 @@ export function street(ctx) {
   ctx.materials.addStreetLamps?.([12, 30, 48].map(x => ({ x: x + .07, y: 6.88, z: 17.05, ground: -1.05, cd: 6 })));
   return [root(g.node(), b.node(R), l.node(R), gl.node(R), t.node(R), p.node(R), k.node(R))];
 }
+/** the lamps of the hall fill only a part of level 5: the average bounce light is worked out for this room and not for the whole floor. Call it when the lamp maps are ready */
+export function hallRoom(light, row, H = 3.25) { const m = light.rooms[row], A = 35.8 * 10.85; if (!m || m.area < A * 1.01) return; m.lamp *= m.area / A; m.area = A; m.wall = 2 * (35.8 + 10.85) * H; light.invalidate(); }
 export function hall(ctx) {
   const L = 'L05', H = 3.25, f = new Builder(L + '/floor'), w = new Builder(L + '/walls'), c = new Builder(L + '/ceiling'), l = new Builder(L + '/lights'), gl = new Builder(L + '/glass'), fr = new Builder(L + '/frames');
   f.flat('bld_floor_polished', 24.2, .15, 36, 11, 0, 1, { cell: 2 }); f.flat('lobby_marble', 36, .15, 48, 11, 0, 1, { cell: 2 }); f.flat('floor_office', 48, .15, 60, 11, 0, 1, { cell: 2 }); c.flat('ceiling_acoustic', 24.2, .15, 60, 11, H, -1);
-  w.wall('plaster_white', [60, 11], [24.2, 11], 0, H); w.wall('wood_walnut', [24.2, 11], [24.2, .15], 0, H); w.wall('plaster_white', [60, .15], [60, 11], 0, H); w.box('steel_brushed', 26.4, 10.94, 0, 28.6, 10.99, 2.3); w.box('sign_blue', 31, 10.94, 1, 33, 10.99, 2.2);
+  w.wall('plaster_white', [24.2, 11], [60, 11], 0, H); w.wall('wood_walnut', [24.2, .15], [24.2, 11], 0, H); w.wall('plaster_white', [60, 11], [60, .15], 0, H); w.box('steel_brushed', 26.4, 10.94, 0, 28.6, 10.99, 2.3); w.box('sign_blue', 31, 10.94, 1, 33, 10.99, 2.2);
   for (const x of [32, 40]) w.box('concrete_light', x - .3, 4.7, 0, x + .3, 5.3, H); w.box('metal_black', 29, 3, 0, 29.05, 3.05, 1.1); w.box('metal_black', 29.4, 3, 0, 29.43, 3.03, 1.1); w.box('metal_black', 29.7, 3, 0, 29.71, 3.01, 1.1); w.box('laminate_white', 28.8, 2.8, 1.1, 30, 3.4, 1.13);
   for (let y = 1.7; y < 10.5; y += 2.6) for (let x = 25.6; x < 59; x += 2.8) l.flat('lamp_common', x - .6, y - .08, x + .6, y + .08, H - .012, -1);
   for (let x = 24; x < 60; x += 1.355) { gl.wall('glass_facade', [x, 0], [x + 1.3, 0], .03, H, { pane: [1.3, H, .5, 0] }); fr.box('alu_dark', x - .025, -.06, -.1, x + .025, .12, H + .5); }

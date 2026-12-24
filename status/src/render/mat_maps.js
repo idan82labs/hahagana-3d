@@ -2,12 +2,15 @@
 //   layer 0     tileable macro noise (mat_textures.js)
 //   layer 1     emission of the facade, perimeter x height (mat_light.js)
 //   layers 2-4  furniture heights per level, four levels per layer (value * 2.55 m above the floor, 0 = nothing)
-//   layer 5 r   the same for everything that stands outside: vehicles, shrubs, benches (height above its own ground)
+//   layer 6     fine mineral structure for close-ups (gritNoise in mat_textures.js), .48 x .32 m
+//   layer 7     soft undulation of floors, sheet metal and lacquer (waveNoise in mat_textures.js)
+//   layer 5 r   the same for everything that stands outside: vehicles, shrubs, benches (height above its own ground); a = the blue-noise tile of the pipeline (64 x 64, repeated)
 // The height maps darken the floor under desks, chairs and cars and keep lamps from being mirrored "through" them. They are painted on the CPU from
 // small top-view stamps of the assets (instancer.js), one level per frame, a moment after the last change.
 import * as THREE from 'three';
+import { G } from './globals.js';
 
-export const MW = 768, MH = 512, MAX_H = 2.55; const SITE = 11, LAYERS = 6, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
+export const MW = 768, MH = 512, MAX_H = 2.55; const SITE = 11, LAYERS = 8, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
 
 export function createMaps(ctx, U) {
   const { renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ext = new THREE.ExternalTexture(null), heights = [], pending = new Map(); let tex = null, mips = false; ext.isDataArrayTexture = true;
@@ -26,15 +29,24 @@ export function createMaps(ctx, U) {
         const h = Math.min(255, Math.round((base + s * k) * 100)), o = (j * MW + i) * 4 + c; if (h > a[o]) { a[o] = h; any = true; } } });
     U.uFurnOn.value[level] = any ? 1 : 0; pending.set(L, a);
   }
-  function update() { if (!pending.size) return; bind(); for (const [l, px] of pending) gl.texSubImage3D(T, 0, 0, 0, l, MW, MH, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); pending.clear(); gl.generateMipmap(T); mips = true; }
+  let tile; // noise tile in layer 5 a, as soon as the pipeline has made it
+  function noise() { const n = G.uBlueNoise?.value?.image, d = n?.width === 64 ? n.data : null; if (d === tile) return; tile = d; const a = heights[5] ??= new Uint8Array(MW * MH * 4); for (let j = 0, o = 3; j < MH; j++) for (let i = 0; i < MW; i++, o += 4) a[o] = d ? d[(j & 63) * 64 + (i & 63)] : (i * 97 + j * 57 + (i * j >> 3) * 31) & 255; pending.set(5, a); }
+  function update() { noise(); if (!pending.size) return; bind(); for (const [l, px] of pending) gl.texSubImage3D(T, 0, 0, 0, l, MW, MH, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); pending.clear(); gl.generateMipmap(T); mips = true; ctx.pipeline?.history?.soften?.(); }
   return { set, furniture, update, SITE, get bytes() { return Math.round(MW * MH * 4 * LAYERS * 4 / 3); } };
 }
 
-/** top view of a mesh: N x N maximum heights over [-hx, hx] x [-hz, hz]; parts: [positions (xyz), index] */
-export function topStamp(parts, hx, hz, N = 32) {
+/** Parasols, floor lamps and small trees stand on a pole, wall units and pictures on nothing: the ground below them stays open. Returns the height above which their parts do not count for the stamp (Infinity: stands on its full plan) */
+export function canopyFrom(parts, top, hx, hz) {
+  if (top < 1.2) return Infinity; const H = top < 1.9 ? .9 : 1.4; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; // extent of the cut at this height
+  for (const [P, I] of parts) for (let t = 0; t < I.length; t++) { const a = I[t] * 3, b = I[t % 3 === 2 ? t - 2 : t + 1] * 3, ya = P[a + 1] - H, yb = P[b + 1] - H; if (ya * yb > 0 || ya === yb) continue; const s = ya / (ya - yb), x = P[a] + (P[b] - P[a]) * s, z = P[a + 2] + (P[b + 2] - P[a + 2]) * s; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  return x1 < x0 || (x1 - x0 < 1.2 * hx && z1 - z0 < 1.2 * hz) ? H : Infinity;
+}
+
+/** top view of a mesh: N x N maximum heights over [-hx, hx] x [-hz, hz]; parts: [positions (xyz), index]; triangles that lie completely above `cap` are left out */
+export function topStamp(parts, hx, hz, N = 32, cap = Infinity) {
   const s = new Float32Array(N * N), fx = N / (2 * hx), fz = N / (2 * hz), put = (i, j, h) => { if (i >= 0 && j >= 0 && i < N && j < N && h > s[j * N + i]) s[j * N + i] = h; };
   for (const [P, I] of parts) for (let t = 0; t < I.length; t += 3) {
-    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, ax = (P[a] + hx) * fx, ay = (hz - P[a + 2]) * fz, bx = (P[b] + hx) * fx, by = (hz - P[b + 2]) * fz, cx = (P[c] + hx) * fx, cy = (hz - P[c + 2]) * fz, ha = P[a + 1], hb = P[b + 1], hc = P[c + 1]; // row index grows with -Z = +y of the plan
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, ax = (P[a] + hx) * fx, ay = (hz - P[a + 2]) * fz, bx = (P[b] + hx) * fx, by = (hz - P[b + 2]) * fz, cx = (P[c] + hx) * fx, cy = (hz - P[c + 2]) * fz, ha = P[a + 1], hb = P[b + 1], hc = P[c + 1]; if (Math.min(ha, hb, hc) > cap) continue; // row index grows with -Z = +y of the plan
     put(ax | 0, ay | 0, ha); put(bx | 0, by | 0, hb); put(cx | 0, cy | 0, hc); const d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); if (Math.abs(d) < 1e-3) continue;
     for (let j = Math.max(0, Math.floor(Math.min(ay, by, cy))), j1 = Math.min(N - 1, Math.floor(Math.max(ay, by, cy))); j <= j1; j++) for (let i = Math.max(0, Math.floor(Math.min(ax, bx, cx))), i1 = Math.min(N - 1, Math.floor(Math.max(ax, bx, cx))); i <= i1; i++) { const x = i + .5, y = j + .5, u = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / d, v = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / d; if (u >= -.02 && v >= -.02 && u + v <= 1.02) put(i, j, ha + (hb - ha) * u + (hc - ha) * v); }
   }

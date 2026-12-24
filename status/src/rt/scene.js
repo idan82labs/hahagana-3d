@@ -10,7 +10,7 @@ export async function createScene(renderer, module, { grid, rows }) {
   let tex = null, size = 0; const table = new Uint32Array(2 * WORDS); U.uRtGrid.value.fromArray(S.grid()); S.reserve_table();
   function bind() { st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, tex); st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }
   function allocate() {
-    if (tex) gl.deleteTexture(tex); size = S.rows(); tex = gl.createTexture(); bind(); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, ROW * 2, size * 2);
+    size = S.rows(); tex = gl.createTexture(); bind(); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, ROW * 2, size * 2);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     ext.sourceTexture = tex; ext.needsUpdate = true; U.uRtTex.value = ext; U.uRtPar.value.y = size;
   }
@@ -21,8 +21,13 @@ export async function createScene(renderer, module, { grid, rows }) {
     stats.uploaded += h * WORDS * 8;
   }
   function writeTable() { bind(); for (const h of [0, 1]) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, h * size, ROW * 2, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, table.subarray(h * WORDS, (h + 1) * WORDS)); }
-  function grow(cells) { S.grow(Math.min(1024, size + Math.max(size >> 1, Math.ceil(cells / ROW) + 4))); restore(); }
-  function restore() { allocate(); for (let r = 0; r < size; r += 16) upload(r * ROW, Math.min(16, size - r) * ROW); writeTable(); }
+  /** more room: the graphics card copies what it has, nothing is sent twice */
+  function grow(cells) {
+    const old = tex, n = size, was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), f = gl.createFramebuffer(); S.grow(Math.min(1024, size + Math.max(size >> 1, Math.ceil(cells / ROW) + 4))); allocate();
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, old, 0); bind(); for (const h of [0, 1]) gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, h * size, 0, h * n, ROW * 2, n);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was); gl.deleteFramebuffer(f); gl.deleteTexture(old);
+  }
+  function restore() { gl.deleteTexture(tex); allocate(); for (let r = 0; r < size; r += 16) upload(r * ROW, Math.min(16, size - r) * ROW); writeTable(); }
   const stats = { uploaded: 0, step: 0 };
   allocate(); writeTable();
   return {

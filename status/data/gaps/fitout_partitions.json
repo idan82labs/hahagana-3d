@@ -1,0 +1,46 @@
+[
+ {
+  "item": "construction of the partitions",
+  "what_is_missing": "The brochure plans show partitions as lines: solid or glazed, thickness 50 or 100 mm, nothing about the product.",
+  "what_we_assumed": "Plaster walls painted white with the skirting of the shell; framed glazing with 12 mm glass, slim dark profiles of 40 mm at floor and ceiling, panes of about 1.1 m with silicone joints, in every third office slim bars. All walls and front profiles run up through the ceiling, like the walls of the shell.",
+  "confidence": 0.7
+ },
+ {
+  "item": "wall ends at the facade",
+  "what_is_missing": "About half of the drawn walls end between two mullions of the glass facade.",
+  "what_we_assumed": "The wall keeps its drawn place, stops 50 mm in front of the glazing and turns off along it to the nearest mullion: with a narrow pane, or with a closed profile where less than 150 mm are missing.",
+  "confidence": 0.75
+ },
+ {
+  "item": "door heads",
+  "what_is_missing": "Heights of doors and fields above them are not drawn.",
+  "what_we_assumed": "Openings follow the leaves of the furniture catalogue (2.35 m glazed, 2.12 m solid), a pane above glass doors, plaster above solid doors.",
+  "confidence": 0.7
+ },
+ {
+  "item": "accents and markings",
+  "what_is_missing": "The plans say nothing about wall finishes inside the offices.",
+  "what_we_assumed": "Chosen by room: one accent wall in meeting rooms (felt, veneer, slats or colour), wood behind reception desks where there is a wall, a coloured wall in about a quarter of the private offices, dots or a frosted band on part of the glazing. They use the slot materials of the palettes. No baffles below the ceiling: they would hit the lamps.",
+  "confidence": 0.5
+ },
+ {
+  "item": "low walls",
+  "what_is_missing": "Two low walls in office L03-08 have no height in the drawing.",
+  "what_we_assumed": "Height as in the layout data, timber cap of 30 mm.",
+  "confidence": 0.6
+ },
+ {
+  "item": "L02-01/plan",
+  "what_is_missing": "door L02-01-d1: only 10 mm beside the opening",
+  "what_we_assumed": "The opening keeps its drawn place and width, the frame of the door closes the joint.",
+  "confidence": 0.6,
+  "level": "L02"
+ },
+ {
+  "item": "L04-11/plan",
+  "what_is_missing": "door L04-11-d01: only 0 mm beside the opening",
+  "what_we_assumed": "The opening keeps its drawn place and width, the frame of the door closes the joint.",
+  "confidence": 0.6,
+  "level": "L04"
+ }
+]

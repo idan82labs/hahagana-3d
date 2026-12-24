@@ -37,24 +37,26 @@ def pavement(x, y):
 class Bed:
     """an area that is filled with plants; crowns may overlap, but no plant stands inside another, none covers a lamp, and no species makes a strip longer than `limit`"""
     def __init__(self, area, z, keep=(), limit=2.0):                           # keep = [(polygon, highest plant allowed there)]
-        self.area, self.z, self.keep, self.G, self.S, self.limit, self.sum = area, z, list(keep) + lamps(area), {}, {}, limit, {}; self.rim = area.boundary; prepare(area); prepare(self.rim); BEDS.append(self)
+        self.area, self.z, self.keep, self.lamps, self.G, self.S, self.limit, self.sum = area, z, list(keep), lamps(area), {}, {}, limit, {}; self.rim = area.boundary; prepare(area); prepare(self.rim); BEDS.append(self)
 
     def near(self, x, y): i, j = int(x // 1.6), int(y // 1.6); return [q for a in (-1, 0, 1) for b in (-1, 0, 1) for q in self.G.get((i + a, j + b), ())]
 
     def ok(self, x, y, r, k, h):
+        if any(h > hl and math.dist((x, y), (a, b)) < q + .75 * r for a, b, q, hl in self.lamps): return False
         q = Point(x, y)
         if any((x - a) ** 2 + (y - b) ** 2 < (k * (r + c)) ** 2 for a, b, c in self.near(x, y)) or not self.area.contains(q) or self.rim.distance(q) < min(.34 * r, .30): return False
         return not any(h > hm and g.distance(q) < r * .75 for g, hm in self.keep)
 
     def strip(self, i, x, y, r):
-        """length of the strip that a plant here would make with its own kind (crowns less than 0.3 m apart count as one strip); 0 for a single plant"""
-        Q, todo, rest = [(x, y, r)], [(x, y, r)], [q for q in self.S.get(i, ()) if abs(q[0] - x) < 6 and abs(q[1] - y) < 6]
-        while todo: a = todo.pop(); hit = [q for q in rest if math.dist(q[:2], a[:2]) < q[2] + a[2] + .3]; rest = [q for q in rest if q not in hit]; Q += hit; todo += hit
+        """length of the strip that a plant here would make with its own kind (crowns less than 0.3 m apart count as one strip, a little more here because the file is rounded); 0 for a single plant"""
+        Q, todo, rest = [(x, y, r)], [(x, y, r)], [q for q in self.S.get(i, ()) if abs(q[0] - x) < 3.4 and abs(q[1] - y) < 3.4]
+        while todo: a = todo.pop(); hit = [q for q in rest if math.dist(q[:2], a[:2]) < q[2] + a[2] + .32]; rest = [q for q in rest if q not in hit]; Q += hit; todo += hit
         return 0 if len(Q) == 1 else max(math.dist(a[:2], b[:2]) + a[2] + b[2] for a in Q for b in Q if a is not b)
 
     def plant(self, i, x, y, s, k=.6, force=False, part="front"):
         w, d, h = size(i); r = (w + d) / 4 * s
         if not (self.area.contains(Point(x, y)) if force else self.ok(x, y, r, k, h * s) and self.strip(i, x, y, r) <= self.limit): return False
+        if force and any(hm < 0 and g.distance(Point(x, y)) < .8 * r for g, hm in self.keep): note(f"{i} at ({x:.2f}, {y:.2f}) reaches into something solid")
         self.G.setdefault((int(x // 1.6), int(y // 1.6)), []).append((x, y, r)); self.S.setdefault(i, []).append((x, y, r)); g = (part, GROUP.get(i, "leaf")); self.sum[g] = self.sum.get(g, 0) + math.pi * r * r
         put("plants", i, x, y, float(self.z(np.array([x]), np.array([y]))[0]) - .02 * s, RNG.uniform(0, 360), s); return True
 
@@ -85,11 +87,11 @@ class Bed:
             d = distance_transform_edt(free) * step; top = np.argwhere((d >= least) & (d == maximum_filter(d, size=9))); done = 0
             for b, a in sorted(top.tolist(), key=lambda q: -d[q[0], q[1]]):
                 if not free[b, a]: continue
-                r = float(d[b, a]) + .10
+                r = float(d[b, a]) + .10; c = .16                              # c = what is really covered afterwards: a wide gap takes several plants
                 for _ in range(5):
-                    i, lo, hi = pick("cover"); s = min(hi, max(lo, r / ((size(i)[0] + size(i)[1]) / 4))) * RNG.uniform(.92, 1.08)
-                    if self.plant(i, X[b, a], Y[b, a], s, .46, part="cover"): done += 1; break
-                crown(X[b, a], Y[b, a], max(.16, .84 * r))
+                    i, lo, hi = pick("cover"); R = (size(i)[0] + size(i)[1]) / 4; s = min(hi, max(lo, r / R)) * RNG.uniform(.92, 1.08)
+                    if self.plant(i, X[b, a], Y[b, a], s, .46, part="cover"): done += 1; c = max(c, .84 * R * s); break
+                crown(X[b, a], Y[b, a], c)
             if not done: break
 
 
@@ -99,7 +101,7 @@ BEDS = []
 def lamps(area):
     """space round lamps and trunks: only low leaves next to them"""
     H = (("bollard", .08, .30), ("spot", .06, .30), ("uplight", .12, .10)); near = area.buffer(.4)
-    return [(Point(q["p"]).buffer(r), h) for q in ITEMS["lights"] for k, r, h in H if k in q["id"] and near.contains(Point(q["p"]))] + [(Point(q["p"]).buffer(.16), .40) for q in ITEMS["trees"] if near.contains(Point(q["p"]))]
+    return [(*q["p"], r, h) for q in ITEMS["lights"] for k, r, h in H if k in q["id"] and near.contains(Point(q["p"]))] + [(*q["p"], .16, .40) for q in ITEMS["trees"] if near.contains(Point(q["p"]))]     # x, y, radius, highest plant
 
 
 # plant: (colour group, scales in the front row, scales further in, weight within the group); None = not used there
@@ -109,7 +111,7 @@ KINDS = {
     "silver_shrub_a": ("leaf", (.60, .86), (.92, 1.28), 1.3), "fescue_blue_a": ("leaf", (1.15, 1.8), (1.6, 2.0), .9), "broadleaf_a": ("leaf", (.60, .92), (.95, 1.25), 1.0), "rosemary_a": ("leaf", (.60, .85), (1.0, 1.3), .6), "phormium_a": ("leaf", None, (.80, 1.15), .7), "scrub_a": ("leaf", (.40, .52), (.55, .75), .4),
     "shrub_gold_a": ("yellow", (.55, .72), (.70, .90), 1)}
 GROUP = {k: v[0] for k, v in KINDS.items()} | {"shrub_yellow_a": "yellow", "pennisetum_a": "yellow", "pennisetum_b": "yellow"}
-MIX = dict(purple=.45, white=.20, leaf=.31, yellow=.04)                         # shares of the crown area in front of the evergreen background
+MIX = dict(purple=.56, white=.22, leaf=.19, yellow=.03)                         # shares of the drifts; with the low plants between them the pictures show about 45 % purple, 20 % white, 30 % silver and green
 
 
 def mosaic(B, st, wide=1.0, front=.30, back=.74, gain=lambda s, t: 1.0):
@@ -119,7 +121,7 @@ def mosaic(B, st, wide=1.0, front=.30, back=.74, gain=lambda s, t: 1.0):
         for _ in range(int(goal * 45)):
             if sum(c[2] * c[3] for c in C) * math.pi > part * goal: break
             x, y = RNG.uniform(x0, x1), RNG.uniform(y0, y1); a = RNG.uniform(lo, hi); b = min(a * RNG.uniform(.60, .92), wide); r = math.sqrt(a * b)
-            if (len(P) and (np.hypot(P[:, 0] - x, P[:, 1] - y) < .90 * (P[:, 2] + r)).any()) or not B.area.contains(Point(x, y)): continue
+            if (len(P) and (np.hypot(P[:, 0] - x, P[:, 1] - y) < .80 * (P[:, 2] + r)).any()) or not B.area.contains(Point(x, y)): continue
             s, t, w = st(x, y)
             if t < back: P = np.vstack([P, (x, y, r)]); C.append((x, y, a, b, w + RNG.normal(.5, .45), s, t))
     done, last = [], []                                                         # (x, y, half length, species)
@@ -131,7 +133,7 @@ def mosaic(B, st, wide=1.0, front=.30, back=.74, gain=lambda s, t: 1.0):
             c = [(k, v) for k, v in KINDS.items() if v[0] == g and v[z] and not any(k == m and d < .30 for m, d in near)]
             if not c: continue
             u = np.array([v[3] * RNG.uniform(.5, 1.5) * (.55 if any(k == m and d < 1.6 for m, d in near) else 1) for k, v in c]); k, v = c[int(u.argmax())]
-            if B.patch(k, x, y, a, b, w, RNG.uniform(*v[z]) * gain(s, t)): done.append((x, y, a, k)); break
+            if B.patch(k, x, y, a, b, w, RNG.uniform(*v[z]) * gain(s, t) * (RNG.uniform(.85, 1.38) if g == "leaf" and z == 2 else 1)): done.append((x, y, a, k)); break          # leaves of very different height between the flowers
 
 
 def background(B, A, dep, s0, s1, lo, hi, t0=.86):
@@ -143,7 +145,7 @@ def background(B, A, dep, s0, s1, lo, hi, t0=.86):
 
 THEMES = {                                                                     # (plant, share, smallest, largest)
     "purple": [("salvia_a", .4, .85, 1.2), ("lavender_a", .4, .9, 1.25), ("lavender_b", .2, 1.1, 1.5)], "white": [("shrub_white_a", 1, .55, .95)], "green": [("shrub_round_a", .55, .8, 1.25), ("scrub_a", .45, .8, 1.2)], "leaf": [("broadleaf_a", 1, .9, 1.3)], "silver": [("silver_shrub_a", .7, .85, 1.3), ("fescue_blue_a", .3, 1.4, 1.95)], "flax": [("phormium_a", 1, .85, 1.2)],
-    "cover": [("groundcover_a", .30, .62, .95), ("fescue_blue_a", .22, .85, 1.25), ("broadleaf_a", .12, .42, .60), ("lavender_b", .13, .58, .85), ("silver_shrub_a", .10, .40, .58), ("rosemary_a", .07, .42, .56), ("shrub_white_a", .06, .30, .42)],
+    "cover": [("lavender_b", .34, .58, .95), ("shrub_white_a", .17, .30, .46), ("fescue_blue_a", .16, .85, 1.25), ("groundcover_a", .13, .55, .85), ("silver_shrub_a", .09, .40, .60), ("broadleaf_a", .07, .42, .60), ("rosemary_a", .04, .42, .56)],
 }
 
 
@@ -168,6 +170,11 @@ def bed_axis(sid):
     return e, depth
 
 
+def wall_keep(*ids):
+    """no foliage comes out on the far side of the walls that border a bed"""
+    return [(LineString([q[:2] for q in w["path"]]).buffer(w["w"] / 2, cap_style=2, join_style=2), -1) for w in map(wall, ids) if w]
+
+
 def sign_keep():
     """nothing grows through the slab sign, and only low plants stand in front of it"""
     a = anchor("slab_sign_junction")
@@ -188,9 +195,11 @@ DOMES = (("shrub_round_a", 7.9, .80, 1.72, 1.72), ("scrub_a", 9.6, .84, 1.74, 1.
 def bed_west():
     sid = "bed_front_w"
     if not surf(sid): return
-    e, dep = bed_axis(sid); B = Bed(poly(sid).buffer(-.10), lambda x, y: soil_z(sid, x, y), sign_keep()); A = lambda u, v: tuple(e.at(min(max(u, 0), e.L), v))
-    # beside the steps as in p13: low evergreens at the plaza, a large lavender, broad leaves and silver at the sidewalk
-    for i, s, t, sc in (("shrub_round_a", .95, .88, .92), ("scrub_a", 2.1, .93, .85), ("lavender_a", 1.05, .42, 1.42), ("salvia_a", 1.80, .60, 1.20), ("broadleaf_a", 1.25, .13, 1.08), ("broadleaf_a", .55, .22, .88), ("silver_shrub_a", 2.45, .17, .74)): B.plant(i, *A(s, t * dep(s)), sc, force=True)
+    e, dep = bed_axis(sid); B = Bed(poly(sid).buffer(-.10), lambda x, y: soil_z(sid, x, y), sign_keep() + wall_keep("cheek_b")); A = lambda u, v: tuple(e.at(min(max(u, 0), e.L), v))
+    # beside the steps as in p13: low evergreens at the plaza, lavender and sage left and right of the slab sign, broad leaves and silver at the sidewalk
+    for i, s, t, sc in (("shrub_round_a", .95, .88, .84), ("scrub_a", 2.1, .93, .85)): B.plant(i, *A(s, t * dep(s)), sc, force=True)
+    X, Y = (anchor("slab_sign_junction") or {"p": A(1.8, .54 * dep(1.8))})["p"]
+    for i, x, y, sc in (("lavender_a", -1.00, -1.22, 1.02), ("salvia_a", 1.92, -.42, 1.15), ("broadleaf_a", -.12, -1.50, .80), ("silver_shrub_a", .72, -1.58, .72), ("shrub_white_a", 1.58, -1.42, .52)): B.plant(i, X + x, Y + y, sc, force=True)
     for i, s, t, sc, _ in DOMES: B.plant(i, *A(s, t * dep(s)), sc, force=True, part="back")
     background(B, A, dep, 3.6, e.L - .4, lambda s: .62, lambda s: 1.12); mosaic(B, along(e, dep)); B.close()
 
@@ -199,10 +208,10 @@ def bed_east():
     """p9: low drifts, so that parasols, tables and guests stay in view; larger evergreens only at both ends and between the two terraces"""
     sid = "bed_front_e"
     if not surf(sid): return
-    e, dep = bed_axis(sid); B = Bed(poly(sid).buffer(-.10), lambda x, y: soil_z(sid, x, y)); A = lambda u, v: tuple(e.at(min(max(u, 0), e.L), v)); at_x = lambda x: float(e.project((x, -9.0))[0])
+    e, dep = bed_axis(sid); B = Bed(poly(sid).buffer(-.10), lambda x, y: soil_z(sid, x, y), wall_keep("wall_yard", "wall_se")); A = lambda u, v: tuple(e.at(min(max(u, 0), e.L), v)); at_x = lambda x: float(e.project((x, -9.0))[0])
     for i, x, t, sc in (("shrub_round_a", 41.0, .74, 1.10), ("scrub_a", 42.6, .78, .92), ("shrub_round_a", 56.4, .80, 1.0), ("scrub_a", 57.9, .74, .85), ("scrub_a", 74.0, .74, 1.05), ("shrub_round_a", 75.6, .62, 1.32), ("scrub_a", 77.0, .48, 1.05)):
         s = at_x(x); B.plant(i, *A(s, t * dep(s)), sc, force=True, part="back")
-    background(B, A, dep, 3.4, e.L - .5, lambda s: .40, lambda s: .62, .90); mosaic(B, along(e, dep), back=.80, gain=lambda s, t: .84 if t < .30 else lerp(.60, .74, t)); B.close()
+    background(B, A, dep, 3.4, e.L - .5, lambda s: .46, lambda s: .90, .90); mosaic(B, along(e, dep), back=.80, gain=lambda s, t: .84 if t < .30 else lerp(.60, .74, t)); B.close()
 
 
 # ------------------------------------------------------------------ planting on the NW wall, corner planter
@@ -218,16 +227,16 @@ def bed_wall():
     for q in (w, wall("cheek_a")): area = max(polys(area.difference(LineString(q["path"]).buffer(tw + .02))), key=lambda g: g.area) if q else area
     W = lambda s, d: tuple(L.at(L.L - s, d)); low = LineString([W(s, .7) for s in (0, 1, 2, 3, 4.2)]).buffer(.9, cap_style=2)                             # s = metres from the steps northwards
     B = Bed(area.buffer(-.03), lambda x, y: soil_z(sid, x, y), [(low, .60)])                                                                              # low near the steps, so that the tables stay in view (p13, p14)
-    for i, s, d, k in (("broadleaf_a", .62, .62, .56), ("shrub_white_a", 1.25, .95, .46), ("lavender_b", 1.30, .45, .86), ("shrub_gold_a", 1.98, .98, .52), ("lavender_b", 2.20, .48, .98), ("silver_shrub_a", 3.05, .50, .62), ("shrub_white_a", 3.62, .98, .50), ("lavender_a", 4.15, .52, .68),
+    for i, s, d, k in (("broadleaf_a", .62, .62, .56), ("shrub_white_a", 1.25, .95, .46), ("lavender_b", 1.30, .45, .86), ("shrub_gold_a", 1.98, .98, .52), ("lavender_b", 2.20, .48, .98), ("silver_shrub_a", 3.05, .50, .62), ("shrub_white_a", 3.62, .98, .50), ("salvia_a", 4.15, .52, .60),
                        ("lavender_a", 5.35, .98, 1.10), ("fescue_blue_a", 5.45, .42, 1.55), ("shrub_white_a", 6.35, .48, .52), ("salvia_a", 6.75, 1.0, 1.12), ("fescue_blue_a", 7.50, .50, 1.95), ("lavender_a", 8.35, .98, 1.28), ("shrub_white_a", 9.10, .48, .55), ("phormium_a", 10.75, .72, 1.18),
                        ("shrub_white_a", 11.75, .98, .62), ("silver_shrub_a", 11.85, .45, .80), ("salvia_a", 12.95, .85, 1.12)): B.plant(i, *W(s, d), k, force=True)                 # p13 from the steps northwards
     def st(x, y): s, d = L.project((x, y)); u = L.dir(s); return L.L - float(s), (float(d) - tw) / 1.05, math.atan2(u[1], u[0])
     mosaic(B, st, wide=.52, front=.42, back=1.2, gain=lambda s, t: .72 if s < 4.4 else 1.0); B.close()
-    s, k = .75, 0                                                              # green and silver over the edge, 1 to 2 m of one kind, then the other or bare concrete
+    s, k = .75, 0                                                              # green and silver over most of the edge as in p13, 1 to 2 m of one kind, then the other or a little bare concrete
     while s < L.L - .8:
         n = RNG.uniform(.95, 1.9); i = ("ivy_trail_a", "dichondra_trail_a")[k % 2]; q = min(RNG.uniform(.62, 1.0), n / 1.38); m = max(1, round(n / (1.2 * q)))
         for j in range(m): c = s + n * (j + .5) / m; (hang(i, L, L.L - c, zt, q * RNG.uniform(.84, 1.08)) if c < L.L - .5 else None)
-        s += n + (RNG.uniform(.35, 1.5) if RNG.uniform() < .62 else -.1); k += 1
+        s += n + (RNG.uniform(.3, .8) if RNG.uniform() < .42 else -.1); k += 1
 
 
 def corner_planter():
@@ -286,7 +295,9 @@ def table(i, x, y, rot, places, wob=9, chair="cafe_chair"):
     for a, b in ((0, 0), (-.35, 0), (0, .4), (0, -.4), (-.35, .4), (-.35, -.4), (-.7, 0), (.4, 0), (0, .8), (0, -.8)):
         if FREE.contains(Point(x + a, y + b).buffer(.95 if (a, b) != (0, 0) else .6)) and stand(i, x + a, y + b, rot):
             q = RNG.uniform()
-            if q < .78: put("furniture", STREET + ("set_a.glb" if q < .45 else "set_b.glb"), x + a, y + b, ZP + (.751 if "round" in i else .741), rot + RNG.choice([0, 90, 180, 270]) + RNG.uniform(-15, 15))
+            zt = ZP + (.751 if "round" in i else .741)
+            if q < .78: put("furniture", STREET + ("set_a.glb" if q < .45 else "set_b.glb"), x + a, y + b, zt, rot + RNG.choice([0, 90, 180, 270]) + RNG.uniform(-15, 15))
+            elif in_frame("cafe", x + a, y + b, 11): put("furniture", STREET + "set_a.glb", x + a, y + b, zt, rot + 8)                                 # the tables in front of the café camera are laid, as in p14
             return seats(x + a, y + b, rot, places, wob, chair)
     LOST.append((Path(i).stem, round(float(x), 1), round(float(y), 1)))
 

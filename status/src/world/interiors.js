@@ -27,16 +27,16 @@ export async function create(ctx) {
   function planFiles(plan) {
     if (!files.has(plan)) files.set(plan, (async () => {
       const lay = await assets.jsonOpt(`data/layouts/${plan}.json`), f = { lay, fit: null }; if (!lay) { missing.add(`data/layouts/${plan}.json`); return f; }
-      try { const g = await assets.glb(`assets/geo/fitout_${plan}.glb`); f.fit = await work(`fit-out ${plan}`, 2.5, () => partitions(g.scene, plan)); } catch (e) { if (e.status === 404) missing.add(`assets/geo/fitout_${plan}.glb`); else ctx.report(`fit-out ${plan}`, e); f.fit = await work(`partitions ${plan}`, 2.5, () => { const w = wallScene(lay, ctx.levels.ceiling); return w.count ? partitions(w.scene, plan) : null; }); } return f;
+      try { const g = await assets.glb(`assets/geo/fitout_${plan}.glb`); f.fit = await work(`fit-out ${plan}`, 2.5, () => partitions(g.scene, plan, g.asset?.extras?.lightmap?.id)); } catch (e) { if (e.status === 404) missing.add(`assets/geo/fitout_${plan}.glb`); else ctx.report(`fit-out ${plan}`, e); f.fit = await work(`partitions ${plan}`, 2.5, () => { const w = wallScene(lay, ctx.levels.ceiling); return w.count ? partitions(w.scene, plan) : null; }); } return f;
     })()); return files.get(plan);
   }
   /** GLB -> { prepared, kinds: Map(kind -> { index, ranges: Map('no|layout' -> [start, count]), largest }) } */
-  function* partitions(scene, plan) {
+  function* partitions(scene, plan, lightmap) {
     const nodes = nodesOf(scene).map(n => ({ ...n, key: parseNode(n.name) })), known = nodes.filter(n => n.key && n.rt !== 'proxy'); if (!known.length) { ctx.report(`fitout_${plan}.glb`, 'no node name of the form <office>/<layout>'); return null; } yield;
     known.sort((a, b) => a.key.no.localeCompare(b.key.no, 'en', { numeric: true }) || LAYOUTS.indexOf(a.key.layout) - LAYOUTS.indexOf(b.key.layout)); const defsM = materials.table.defs, kindOf = (p, part) => { const n = p.material?.name; return materials.isGlass(n) ? 'glass' : materials.isLeaf(defsM[n]) ? 'leaf' : isFine('fitout', part, n) ? 'fine' : 'solid'; };
     if (materials.refine) for (const n of known) { for (const p of n.prims) if (kindOf(p, n.part) !== 'glass') materials.refine(p.geometry); yield; } // the baked volume is read per vertex: long edges are cut before anything is counted
     const kinds = new Map(), untagged = []; const lists = [[], []]; for (const n of known) for (const p of n.prims) { const k = kindOf(p, n.part); lists[+(k === 'fine')].push(p); const q = kinds.get(k) || kinds.set(k, { ranges: new Map(), end: 0, verts: 0 }).get(k), id = `${n.key.no}|${n.key.layout}`, c = indexCount(p), r = q.ranges.get(id), nv = p.geometry.attributes.position.count; if (r) r[1] += c; else q.ranges.set(id, [q.end, c]); if (!p.geometry.attributes._office) untagged.push({ k, from: q.verts, n: nv, no: n.key.no }); q.end += c; q.verts += nv; }
-    const prepared = []; for (const [f, prims] of lists.entries()) if (prims.length) { const r = materials.prepare(bundle(`${plan}/fitout${f ? '~fine' : ''}`, prims), { level: plan }); yield; prepared.push(r); // frames and skirting apart: only drawn from nearby
+    const prepared = []; for (const [f, prims] of lists.entries()) if (prims.length) { const r = materials.prepare(bundle(`${plan}/fitout${f ? '~fine' : ''}`, prims), { level: plan, lightmap }); yield; prepared.push(r); // frames and skirting apart: only drawn from nearby
       for (const m of [...r.meshes, ...r.glass]) { const k = kindOfMesh(m), q = kinds.get(k); if (!q) continue; q.index = m.geometry.index.array; // vertices without office number get it from the node name
         for (const u of untagged) if (u.k === k) { const o = byLevel.get(plan)?.find(r => r.no === u.no)?.index || 0, ids = m.geometry.attributes.aOffice.data.array; for (let i = u.from; i < u.from + u.n; i++) ids[i * 2 + 1] = (ids[i * 2 + 1] & 32768) | o; } } }
     return { prepared, kinds, used: false };

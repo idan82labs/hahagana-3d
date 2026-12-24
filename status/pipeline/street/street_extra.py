@@ -42,7 +42,7 @@ def bollard_concrete(a):
 
 @asset("bike_rack", "Bicycle rack with five hoops, 3.2 m", "מתקן לאופניים, חמש קשתות, 3.2 מ'", budget=6000)
 def bike_rack(a):
-    for y in (-.33, .33): a.box((0, y, .0), (3.2, .06, .03), GV, r=.003 if a.L == 0 else 0) if a.L < 2 else a.brick((-1.6, y - .03, 0), (1.6, y + .03, .03), top=GV, front=GV, back=GV)
+    for y in (-.33, .33): a.box((0, y, .0), (3.2, .06, .03), GV, r=.003 if a.L == 0 else 0) if a.L < 2 else a.brick((-1.6, y - .03, 0), (1.6, y + .03, .03), top=GV, front=GV if y > 0 else None, back=GV if y < 0 else None)
     if a.L == 0: [bolt(a, (x, y, .03), .006, .016) for x in (-1.5, 1.5) for y in (-.33, .33)]
     for i in range(5):
         x = (i - 2) * .72; a.tube([(x, -.33, .02), (x, -.33, .80), (x, .33, .80), (x, .33, .02)], .024, "alu_satin", a.q(12, 6, 3), bend=.16 if a.L < 2 else 0, bseg=a.q(6, 3), up=(1, 0, 0), caps=(False, False))

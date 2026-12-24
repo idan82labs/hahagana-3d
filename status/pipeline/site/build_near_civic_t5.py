@@ -275,7 +275,7 @@ def roofs():
     for u, v in ((-1.5, .4), (3.5, .4), (12.4, .4), (21.0, .4)): x, y, z = L(u, v - .1, ZC); p.beam((x, y, z), L(u, v - .7, z + .35), .04, .04, "steel_galv"); box_on(p, "civ_graphite", *L(u, v - .75), z + .28, (.4, .16, .3), RR + 180, .01)
 
 
-def louvre_box(p, f, z0, z1): f = f if True else f; louvre(p, f, .1, f.L - .1, z0, z1, mat="civ_graphite", wall="civ_white")
+def louvre_box(p, f, z0, z1): louvre(p, f, .1, f.L - .1, z0, z1, mat="civ_graphite", wall="civ_white")
 
 
 def build(): se_tower(); nw_tower(); fronts(); screens(); rear(); roofs()

@@ -16,7 +16,7 @@ SILL = .045                                           # height of the rail above
 ALU = {"dark": "alu_dark", "white": "alu_white", "wood": "wood_oak"}
 PANE_W, PANE_MAX = 1.12, 1.40                         # wanted and largest width of a pane
 JOINT = .004                                          # silicone between two panes
-PLASTER, SILICONE, EDGE, GASKET = "plaster_white", "silicone_joint", "fitout_edge_joint", "fac_gasket"
+GLASS, PLASTER, SILICONE, EDGE, GASKET = "glass_partition", "plaster_white", "silicone_joint", "fitout_edge_joint", "fac_gasket"
 BARS = (1.05, 2.35)                                   # lower edges of the cross bars in a grid; the upper one continues the rail above the doors
 
 
@@ -45,7 +45,7 @@ class Edge:
 class Model:
     def __init__(s, fit, kit, index):
         s.F, s.S, s.k = fit, fit.S, kit; name = f"{fit.office}/{fit.key}"; s.M, s.G = kit.part(name), kit.part(name + "/glass"); s.M.office = s.G.office = index; s.index = index
-        s.edges = []; s._edges(); s.style = lambda pane: ("glass_partition", "joint")
+        s.edges = []; s._edges(); s.style = lambda pane: (GLASS, "joint")
 
     # ------------------------------------------------------------------------------------------------ basics
     def plane(s, mat, p, d, g, off=0.0, u0=0.0, color=None, part=None):
@@ -144,7 +144,7 @@ class Model:
             g = Polygon(caps[0], caps[1:]); g = g if g.is_valid else g.buffer(0); s.flat(PLASTER, g, TOP); s.flat(PLASTER, g.difference(unary_union([o.wall.rect(o.lo, o.hi, -.6 * o.wall.t, .6 * o.wall.t) for o in s.F.openings]) if s.F.openings else MultiPolygon()), Z0, False)
         for o in s.F.openings:                                                                           # sides and lintel of the door openings
             w, h = o.wall, o.wall.t / 2; P = lambda x, y, z: (*w.p(x, y), z)
-            M.quad(PLASTER, P(o.lo, h, Z0), P(o.lo, -h, Z0), P(o.lo, -h, o.h), P(o.lo, h, o.h)); M.quad(PLASTER, P(o.hi, -h, Z0), P(o.hi, h, Z0), P(o.hi, h, o.h), P(o.hi, -h, o.h)); M.quad(PLASTER, P(o.lo, h, o.h), P(o.lo, -h, o.h), P(o.hi, -h, o.h), P(o.hi, h, o.h))
+            M.quad(PLASTER, P(o.lo, -h, Z0), P(o.lo, h, Z0), P(o.lo, h, o.h), P(o.lo, -h, o.h)); M.quad(PLASTER, P(o.hi, h, Z0), P(o.hi, -h, Z0), P(o.hi, -h, o.h), P(o.hi, h, o.h)); M.quad(PLASTER, P(o.lo, -h, o.h), P(o.lo, h, o.h), P(o.hi, h, o.h), P(o.hi, -h, o.h))
 
     def skirting(s):
         S, t, c = s.S, SK_T, min(.004, SK_T / 3); prof = [(t, -.003), (t, SK_H - c), (t - c, SK_H), (0, SK_H)]; run = {}
@@ -192,12 +192,17 @@ class Model:
             n = max(1, round(W / (.86 if grid else PANE_W))); n += W / n > PANE_MAX; w = W / n; rows = [(z0, z1)]
             if grid and f["z0"] == 0:
                 rows = [(z0, BARS[0] + .004), (BARS[0] + .018, BARS[1] + .004), (BARS[1] + SILL - .004, z1)]
-                for z, h in ((BARS[0], .022), (BARS[1], SILL)): s.bar(ALU[f["frame"]], p, q, thick - .002, z, z + h, "LRTB")
+                for z, h in ((BARS[0], .022), (BARS[1], SILL)): s.bar(ALU[f["frame"]], p - d * .002, q + d * .002, thick - .002, z, z + h, "LRTB")
             for i in range(n):
                 a, b = i * w + (-.004 if i == 0 else JOINT / 2), (i + 1) * w + (.004 if i == n - 1 else -JOINT / 2); A, B = p + d * a, p + d * b
-                for lo, hi in rows: s.G.pane(A, B, lo, hi, mat, kind=4, rnd=rnd(float(A[0]), float(A[1]), lo))
+                for lo, hi in rows: s.pane(mat, A, B, lo, hi)
                 if i and joint == "joint": s.joint(p + d * i * w, d, JOINT + .001, .0125, z0, z1)
                 elif i: s.post(p + d * i * w, d, .022, thick, z0, z1, ALU[f["frame"]])
+
+    def pane(s, mat, a, b, z0, z1):
+        """uv 0..1 over the pane; marked panes count their height from 40 mm below the floor, so that the two rows of dots of the shader (1.02, 1.52) continue those on the door leaves (0.98, 1.48)"""
+        w = float(np.hypot(*(b - a))); u = .04 if mat != GLASS else -z0; h = z1 + u; v = (z0 + u) / h
+        s.G.quad(mat, (*a, z0), (*b, z0), (*b, z1), (*a, z1), [(0, v), (1, v), (1, 1), (0, 1)], pane=(w, h, rnd(float(a[0]), float(a[1]), z0), 4))
 
     def joint(s, c, d, a, b, z0, z1):
         """silicone between two panes; its flanks are the polished edges of the glass, seen through the panes"""

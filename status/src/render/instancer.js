@@ -6,13 +6,17 @@
 //   add({ asset, items, office = 0, level = null, cast = true, inside, visible = true }) -> handle { ready: Promise, setVisible(b, { light = false }), remove() }; light: true keeps the lamps of hidden items in the light maps
 //     asset  'assets/plants/olive_a.glb' or a catalogue id ('chair_task'); null = every item brings its own `id` (layout items)
 //     items  [x, y, z, rotDeg, scale = 1, variant = 0] (B frame, z above the floor of `level`, absolute without level) or { id, p:[x,y], rot, z, wd:[w,d], v, s }
+//            variant & 7 = car paint, variant & 8 = lights off (lamp channel `vehicle` dark for this instance: parked cars); { …, tilt: [nose up, right side up] } in degrees for things on a slope (not together with wd)
+//     dynamic: true -> handle.set(i, x, y, z, rotDeg, noseUpDeg = 0, rightUpDeg = 0, variant?) moves item i, cheap enough for every frame. Moving things cast no sun shadow and are missing in the mirror and shade maps of the ground
 //     office offices.json index: palette, lamp dimmer, highlight, hidden (materials.setOffice)
 import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
 import { mergeParts, floats } from './mat_geometry.js';
-import { topStamp } from './mat_maps.js';
+import { canopyFrom, topStamp } from './mat_maps.js';
 
-const LOD_F = [.13, .034, .0045], BAND = .08, LW = 1024, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .3, low: 1 / .2 };   // projected radius / half screen height below which the next LOD (or nothing) is used
+const LOD_F = [.13, .034, .012, .0045], BAND = .08, LW = 1024, ONCE = 40 /* m, solid things beyond it skip the prepass */, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .3, low: 1 / .2 }, OPEN = { ultra: 1, high: 1, medium: 1 / .7, low: 1 / .6 } /* exploded view: thousands of small things in the open */;   // projected radius / half screen height below which the next LOD (or nothing) is used
+/** farthest use of LOD0, LOD1, LOD2 in metres at a field of view of 45 degrees, however big the model is, times REACH_Q. Vehicles have a fourth model (56 triangles) in assets/vehicles/far.glb */
+const REACH = { plant: [38, 90, 1e9], vehicle: [22, 70, 150], thing: [1e9, 1e9, 1e9] }, REACH_Q = { ultra: 1.6, high: 1.25, medium: 1, low: .62 };
 const ATTR = { position: ['FLOAT', 3, 4, false, 12], normal: ['SHORT', 4, 2, true, 8], uv: ['FLOAT', 2, 4, false, 8], aMat: ['UNSIGNED_SHORT', 2, 2, false, 4], color: ['UNSIGNED_BYTE', 4, 1, true, 4], aWind: ['UNSIGNED_BYTE', 4, 1, true, 4] };
 
 export async function create(ctx) {
@@ -22,7 +26,7 @@ export async function create(ctx) {
     const base = md.multiDrawElementsWEBGL; md.__instanced = true;
     md.multiDrawElementsWEBGL = (mode, counts, co, type, starts, so, n) => { const inst = counts.__instances; if (!inst) return base.call(md, mode, counts, co, type, starts, so, n); md.multiDrawElementsInstancedWEBGL(mode, counts, 0, type, starts, 0, inst, 0, n); let t = 0; for (let i = 0; i < n; i++) t += counts[i] * (inst[i] - 1); renderer.info.render.triangles += t / 3; };
   }
-  const catalogue = await assets.jsonOpt('data/furniture.json', {}) || {};
+  const catalogue = Object.assign({}, ...(await Promise.all(['data/vehicles.json', 'data/furniture.json'].map(f => assets.jsonOpt(f, {})))).map(q => q || {}));
 
   // ================================================================ GPU tables
   const raw = (internal, fmt, type) => { // integer / float table uploaded row-wise with raw GL (three.js re-uploads whole textures)
@@ -37,15 +41,17 @@ export async function create(ctx) {
   const pages = new Map();
   function page(kind, two) {
     const key = kind + (two ? '|2' : ''); if (pages.has(key)) return pages.get(key);
-    const leaf = kind.startsWith('leaf:') ? kind.slice(5) : undefined, wind = kind === 'plant' || leaf !== undefined, glass = kind === 'glass', names = Object.keys(ATTR).filter(n => n !== 'aWind' || wind), p = { key, kind, names, nv: 0, ni: 0, capV: 0, capI: 0, buf: {}, view: null, cast: null };
-    const mat = (pass, L) => { const uniforms = { uInstTex: { value: instTex.ext }, uListTex: { value: L.list.ext }, uDrawTex: { value: L.draw.ext }, uDrawBase: { value: 0 } }, v = { pass, instanced: true, multiDraw: !!md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && !leaf && !!M.bake.manifest?.volume, twoSided: two, key: `inst:${key}:${L === VIEW ? 'v' : 's'}`, uniforms }; return glass ? M.glassMaterial(v) : M.uber(v); };
+    const leaf = kind.startsWith('leaf:') ? kind.slice(5) : undefined, wind = kind === 'plant' || leaf !== undefined, glass = kind === 'glass', names = Object.keys(ATTR).filter(n => n !== 'aWind' || wind), p = { key, kind, names, nv: 0, ni: 0, capV: 0, capI: 0, buf: {}, view: null, cast: null, far: null, viewSets: [], castSets: [] }, plain = !glass && !wind && !two /* mesh fabric gets its holes in the prepass */;
+    const mat = (pass, L, far) => { const uniforms = { uInstTex: { value: instTex.ext }, uListTex: { value: L.list.ext }, uDrawTex: { value: L.draw.ext }, uDrawBase: { value: 0 } }, v = { pass, instanced: true, multiDraw: !!md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && !leaf && !!M.bake.manifest?.volume, twoSided: two, far: !!far, key: `inst:${key}:${L === VIEW ? (far ? 'f' : 'v') : 's'}`, uniforms }; return glass ? M.glassMaterial(v) : M.uber(v); };
     const geometry = new THREE.BufferGeometry(); geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); p.geometry = geometry;
-    const mesh = (material, shadow, name) => { // the pipeline draws it like any other mesh
-      const o = { material, name, shadow, starts: new Int32Array(64), counts: new Int32Array(64), inst: new Int32Array(64), n: 0, base: 0, pool: [], mesh: null }; o.counts.__instances = o.inst;
-      const setup = m => { m.frustumCulled = false; m.name = name; m.matrixAutoUpdate = false; m.layers.set(glass ? LAYER.GLASS : LAYER.OPAQUE); m.userData = { instanced: true, depthMaterial: shadow || glass ? null : p.depth, shadowMaterial: shadow ? material : null, ...(shadow ? { shadowOnly: true } : {}) }; if (glass) m.renderOrder = 10; group.add(m); return m; };
+    const mesh = (material, shadow, name, far = false) => { // the pipeline draws it like any other mesh
+      const o = { material, name, shadow, sets: far ? [4] : shadow || !glass && !two ? [0] : [0, 4], starts: new Int32Array(64), counts: new Int32Array(64), inst: new Int32Array(64), n: 0, base: 0, pool: [], mesh: null }; o.counts.__instances = o.inst;
+      const setup = m => { m.frustumCulled = false; m.name = name; m.matrixAutoUpdate = false; m.layers.set(glass ? LAYER.GLASS : LAYER.OPAQUE); m.userData = { instanced: true, depthMaterial: shadow || glass || far ? null : p.depth, shadowMaterial: shadow ? material : null, ...(plain && !shadow ? { prepass: false } : {}), /* when nobody reads its normals it is drawn once */ ...(shadow ? { shadowOnly: true } : {}) }; if (glass) m.renderOrder = 10; group.add(m); return m; };
       if (md) { const m = o.mesh = setup(new THREE.Mesh(geometry, material)); m.isBatchedMesh = true; m._colorsTexture = null; m._matricesTexture = m._indirectTexture = null; m._multiDrawStarts = o.starts; m._multiDrawCounts = o.counts; m._multiDrawCount = 0; m.visible = shadow; m.onBeforeRender = (r, s, c, g, used) => { used.uniforms.uDrawBase.value = o.base; used.uniformsNeedUpdate = true; }; } // re-upload: the tables were rewritten since the last draw with this material
       o.setup = setup; return o; };
-    if (!glass) p.depth = mat('depth', VIEW); p.view = mesh(mat('main', VIEW), false, 'inst:' + key); if (!glass) p.cast = mesh(mat('shadow', CAST), true, 'inst:' + key + ':shadow'); pages.set(key, p); ctx.pipeline?.collect?.(); return p;
+    if (!glass) p.depth = mat('depth', VIEW); p.view = mesh(mat('main', VIEW), false, 'inst:' + key); if (!glass) p.cast = mesh(mat('shadow', CAST), true, 'inst:' + key + ':shadow');
+    if (!glass && !two) p.far = mesh(mat('main', VIEW, true), false, 'inst:' + key + ':far', true); // coarse models and distant things skip the prepass: nobody misses them in the ambient occlusion, their triangles are drawn once instead of twice
+    p.viewSets = p.far ? [p.view, p.far] : [p.view]; p.castSets = p.cast ? [p.cast] : []; pages.set(key, p); ctx.pipeline?.collect?.(); return p;
   }
   function reserve(p, dv, di) {
     const grow = (old, bytes, used, target) => { const b = gl.createBuffer(); gl.bindBuffer(gl.COPY_WRITE_BUFFER, b); gl.bufferData(gl.COPY_WRITE_BUFFER, bytes, gl.STATIC_DRAW); if (old && used) { gl.bindBuffer(gl.COPY_READ_BUFFER, old); gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, used); gl.bindBuffer(gl.COPY_READ_BUFFER, null); } gl.bindBuffer(gl.COPY_WRITE_BUFFER, null); return b; };
@@ -61,83 +67,90 @@ export async function create(ctx) {
   }
 
   // ================================================================ assets
-  const registry = new Map(), assetList = [];
+  const registry = new Map(), assetList = [], lodErr = await assets.jsonOpt('data/lod.json', {}) || {};
   function asset(id) {
     const path = /[/.]/.test(id) ? id : catalogue[id]?.glb || `assets/furniture/${id}.glb`; if (registry.has(path)) return registry.get(path);
-    const cat = catalogue[id] || Object.values(catalogue).find(c => c.glb === path) || {}, a = { index: assetList.length, path, cat, lods: [], hx: .5, hy: .5, hz: .5, cy: .5, r: 1, border: .12, stretch: cat.stretch || null, emit: null, low: null, plant: /plants\//.test(path) || cat.group === 'plant', state: 'loading', users: 0, tris: [] }; assetList.push(a); registry.set(path, a);
-    a.ready = assets.glb(path).then(f => { build(a, f.scene); a.state = 'ready'; structure = true; }).catch(e => { a.state = 'missing'; if (!/404/.test(e?.message || '')) ctx.report?.('instancer ' + path, e); else missing.add(path); }); return a;
+    const cat = catalogue[id] || Object.values(catalogue).find(c => c?.glb === path) || {}, a = { index: assetList.length, path, cat, lods: [], hx: .5, hy: .5, hz: .5, cy: .5, r: 1, border: .12, stretch: cat.stretch || null, emit: null, low: null, plant: /plants\/|_tree_/.test(path) || cat.group === 'plant', kind: 'thing', err: lodErr[path.replace(/^assets\/|\.glb$/g, '')] || null /* mm, data/lod.json */, state: 'loading', users: 0, tris: [] }; assetList.push(a); registry.set(path, a); if (a.plant) a.kind = 'plant'; else if (/vehicles\//.test(path)) a.kind = 'vehicle';
+    a.ready = Promise.all([assets.glb(path), cat.far ? farModels(cat.far.glb) : null]).then(([f, more]) => { build(a, f.scene, more?.get(cat.far.node)); a.state = 'ready'; structure = true; }).catch(e => { a.state = 'missing'; if (!/404/.test(e?.message || '')) ctx.report?.('instancer ' + path, e); else missing.add(path); }); return a;
   }
+  const farFiles = new Map(), farModels = path => { if (!farFiles.has(path)) farFiles.set(path, assets.glb(path).then(f => { f.scene.updateMatrixWorld(true); return new Map(f.scene.children.map(o => [o.userData?.name || o.name, o])); }, () => null)); return farFiles.get(path); }; // one file with the farthest model of every vehicle
   const missing = new Set(), _m = new THREE.Matrix4(), _c = new THREE.Color(), _p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  function build(a, scene) {
+  function build(a, scene, farthest) {
     scene.updateMatrixWorld(true); const lodRoots = [], find = o => { const m = /^LOD(\d)/.exec(o.userData?.name || o.name || ''); if (m) { lodRoots[+m[1]] ??= []; lodRoots[+m[1]].push(o); } else for (const c of o.children) find(c); }; find(scene); if (!lodRoots.length) lodRoots[0] = [scene];
     const box = new THREE.Box3(), views = [], viewLod = Math.min(1, lodRoots.length - 1); a.emit = null;
-    lodRoots.forEach((roots, l) => { if (!roots) return; const classes = new Map(); let tris = 0;
+    const level = (roots, l) => { if (!roots) return; const classes = new Map(); let tris = 0;
       for (const r of roots) { const inv = _m.copy(r.matrixWorld).invert().clone(); r.traverse(o => { if (!o.isMesh || o.userData?.rt === 'proxy') return; const mn = o.material?.name || 'default', mi = M.matIndex(mn, o.material), d = M.table.defs[mn], leaf = M.isLeaf(d), kind = M.isGlass(mn) ? 'glass' : leaf ? `leaf:${d.atlas || ''}` : a.plant || o.geometry.attributes._wind ? 'plant' : 'solid', two = !!d?.flags?.includes('two_sided') && !leaf, k = kind + (two ? '|2' : ''); M.useMaterial(mi, true);
         const root = roots.length > 1 || r !== o ? new THREE.Matrix4().multiplyMatrices(r.matrixWorld.clone().multiply(inv), o.matrixWorld) : o.matrixWorld.clone(); if (!classes.has(k)) classes.set(k, { kind, two, parts: [] }); classes.get(k).parts.push({ geometry: o.geometry, matrix: root, material: mi });
         if (l === 0 && d?.emit && ['office', 'common', 'retail', 'facade', 'street'].includes(d.emit.channel)) emitter(a, o.geometry, root, d.emit); }); }
-      const lod = { ranges: [] }, low = []; for (const c of classes.values()) { const g = mergeParts(c.parts, { color: true, wind: c.kind === 'plant' || c.kind.startsWith('leaf') }); box.union(g.boundingBox); tris += g.index.count / 3; if (l === viewLod && c.kind !== 'glass') views.push([g.attributes.position.array, g.index.array]); g.userData.kind = c.kind; if (g.index.count) low.push(g); lod.ranges.push(append(page(c.kind, c.two), g)); } if (low.length) a.low = low; if (lod.ranges.length) { lod.level = l; a.lods.push(lod); a.tris.push(tris); } });
-    a.hx = Math.max(Math.abs(box.min.x), Math.abs(box.max.x)); a.hz = Math.max(Math.abs(box.min.z), Math.abs(box.max.z)); a.cy = (box.min.y + box.max.y) / 2; a.hy = (box.max.y - box.min.y) / 2; a.r = Math.hypot(a.hx, a.hy, a.hz); a.border = a.cat.border ?? Math.min(.14, .3 * Math.min(a.hx, a.hz)); a.stamp = views.length && box.max.y > .16 && box.max.y < 3.2 ? topStamp(views, a.hx, a.hz) : null;
+      const lod = { ranges: [] }, low = []; for (const c of classes.values()) { const g = mergeParts(c.parts, { color: true, wind: c.kind === 'plant' || c.kind.startsWith('leaf') }); if (l < 3) box.union(g.boundingBox); tris += g.index.count / 3; if (l === viewLod && c.kind !== 'glass') views.push([g.attributes.position.array, g.index.array]); g.userData.kind = c.kind; if (g.index.count) low.push(g); lod.ranges.push(append(page(c.kind, c.two), g)); } if (low.length && l < 3) a.low = low; if (l === 1) a.mid = low; if (lod.ranges.length) { lod.level = l; a.lods.push(lod); a.tris.push(tris); } };
+    lodRoots.slice(0, 3).forEach(level); if (farthest && a.lods.length === 3) level([farthest], 3); if (!a.emit || a.emit.channel === 'street' || a.tris[1] > 1600) a.mid = null; // round lamps in mirror images (src/rt)
+    a.hx = Math.max(Math.abs(box.min.x), Math.abs(box.max.x)); a.hz = Math.max(Math.abs(box.min.z), Math.abs(box.max.z)); a.cy = (box.min.y + box.max.y) / 2; a.hy = (box.max.y - box.min.y) / 2; a.r = Math.hypot(a.hx, a.hy, a.hz); a.border = a.cat.border ?? Math.min(.14, .3 * Math.min(a.hx, a.hz)); a.stamp = views.length && box.max.y > .16 && box.max.y < 3.2 ? topStamp(views, a.hx, a.hz, 32, canopyFrom(views, box.max.y, a.hx, a.hz)) : null;
     scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.geometry.attributes = {}; o.geometry.index = null; } }); scene.clear(); // stamp: what the floor below sees of it (trees: only their real shadow)
   }
-  /** total lamp flux of an asset (pendants, floor lamps): feeds the ceiling / street lamp maps */
+  /** light of the lamp surfaces of an asset in knits m2, feeds the lamp maps of floors and streets. rgb = flux below the horizon / pi (a facet sends the share (1 - n.y) / 2 of its light there); down, side = intensity straight down and towards the horizon */
   function emitter(a, g, matrix, e) {
-    const P = floats(g.attributes.position, 3), I = g.index?.array, n = I ? I.length : P.length / 3; let A = 0, y = 0; for (let i = 0; i < n; i += 3) { for (let k = 0; k < 3; k++) _p[k].fromArray(P, (I ? I[i + k] : i + k) * 3).applyMatrix4(matrix); const s = _p[1].clone().sub(_p[0]).cross(_p[2].clone().sub(_p[0])).length() * .5; A += s; y += s * (_p[0].y + _p[1].y + _p[2].y) / 3; }
-    _c.set(e.color || '#fff'); a.emit ??= { rgb: [0, 0, 0], y: 0, w: 0, channel: e.channel }; const q = A * (e.knits || 0) * .45; a.emit.rgb[0] += _c.r * q; a.emit.rgb[1] += _c.g * q; a.emit.rgb[2] += _c.b * q; a.emit.y += y; a.emit.w += A; // 45 % of a lamp's surface light goes down
+    const P = floats(g.attributes.position, 3), I = g.index?.array, n = I ? I.length : P.length / 3; let A = 0, y = 0, flux = 0, down = 0, side = 0; for (let i = 0; i < n; i += 3) { for (let k = 0; k < 3; k++) _p[k].fromArray(P, (I ? I[i + k] : i + k) * 3).applyMatrix4(matrix); const v = _p[1].clone().sub(_p[0]).cross(_p[2].clone().sub(_p[0])).multiplyScalar(.5), s = v.length(); A += s; y += s * (_p[0].y + _p[1].y + _p[2].y) / 3; flux += (s - v.y) * .5; down += Math.max(0, -v.y); side += Math.hypot(v.x, v.z) / Math.PI; }
+    _c.set(e.color || '#fff'); a.emit ??= { rgb: [0, 0, 0], down: 0, side: 0, y: 0, w: 0, channel: e.channel }; const L = e.knits || 0, m = Math.max(_c.r, _c.g, _c.b) * L; a.emit.rgb[0] += _c.r * L * flux; a.emit.rgb[1] += _c.g * L * flux; a.emit.rgb[2] += _c.b * L * flux; a.emit.down += m * down; a.emit.side += m * side; a.emit.y += y; a.emit.w += A;
   }
 
   // ================================================================ instances
-  const handles = new Set(); let version = 0, structure = false, N = 0, cap = 0, X, Y, Z, R, S, LV, AS, FL, LODM, EG, RH, TOP, BOT, HD = [], DATA, forceView = true; const FLG = { CAST: 1, INSIDE: 2, PLANT: 4 };
+  const handles = new Set(); let version = 0, structure = false, N = 0, ND = 0 /* the first ones move */, moving = false, cap = 0, X, Y, Z, R, S, LV, AS, FL, LODM, LODV, EG, RH, TOP, BOT, DATA, forceView = true; const FLG = { CAST: 1, INSIDE: 2, PLANT: 4, MOVES: 8 }, DEG = Math.PI / 180;
   const levelMask = new Uint8Array(13).fill(1), seedOf = (x, y, i) => { let h = Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((y * 1000) | 0, 19349663) ^ Math.imul(i + 1, 83492791); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
-  function add({ asset: id = null, items = [], office = 0, level = null, cast = true, inside, visible = true, group: tag = null }) {
-    const h = { id, office, level: M.levelIndex(level), cast, inside, visible, tag, parts: new Map(), lamps: false, light: false, alive: true, count: items.length, setVisible(v, o) { const light = !v && !!o?.light; if (h.visible !== v || h.light !== light) { h.visible = v; h.light = light; structure = true; } }, remove() { remove(h); } };
-    items.forEach((it, i) => { const arr = Array.isArray(it), key = arr ? id : it.id || id; if (!key) return; const a = asset(key); if (!h.parts.has(a)) { h.parts.set(a, []); a.users++; } h.parts.get(a).push(arr ? [it[0], it[1], it[2] || 0, it[3] || 0, it[4] || 1, it[5] || 0, null, i] : [it.p[0], it.p[1], it.z || 0, it.rot || 0, it.s || 1, it.v || 0, it.wd || null, i]); });
+  function add({ asset: id = null, items = [], office = 0, level = null, cast = true, inside, visible = true, group: tag = null, dynamic = false }) {
+    const h = { id, office, level: M.levelIndex(level), cast: cast && !dynamic, inside, visible, tag, dynamic, rows: [], at: [], parts: new Map(), lamps: false, light: false, alive: true, count: items.length, setVisible(v, o) { const light = !v && !!o?.light; if (h.visible !== v || h.light !== light) { h.visible = v; h.light = light; structure = true; } }, remove() { remove(h); },
+      set(i, x, y, z, rot, nose = 0, right = 0, variant) { const it = h.rows[i], n = h.at[i]; if (!dynamic || !it) return; it[0] = x; it[1] = y; it[2] = z; it[3] = rot; if (variant !== undefined) it[5] = variant; it[10] = nose; it[11] = right; if (structure || n === undefined) return; // the next rebuild takes it from there
+        const o = n * 12; DATA[o] = X[n] = x; DATA[o + 1] = Y[n] = z; DATA[o + 2] = Z[n] = -y; DATA[o + 3] = rot * DEG; DATA[o + 5] = nose * DEG; DATA[o + 6] = right * DEG; DATA[o + 10] = (it[5] & 255) + (DATA[o + 10] & 256) + 1536; moving = true; } };
+    items.forEach((it, i) => { const arr = Array.isArray(it), key = arr ? id : it.id || id; if (!key) return; const a = asset(key); if (!h.parts.has(a)) { h.parts.set(a, []); a.users++; } const q = arr ? [it[0], it[1], it[2] || 0, it[3] || 0, it[4] || 1, it[5] || 0, null, i, undefined, undefined, 0, 0] : [it.p[0], it.p[1], it.z || 0, it.rot || 0, it.s || 1, it.v || 0, it.wd || null, i, undefined, undefined, it.tilt?.[0] || 0, it.tilt?.[1] || 0]; h.parts.get(a).push(q); if (dynamic) h.rows[i] = q; });
     handles.add(h); structure = true; h.ready = Promise.all([...h.parts.keys()].map(a => a.ready)).then(() => h); return h;
   }
   function remove(h) { if (!handles.delete(h)) return; lampsOf(h, -1); h.alive = false; for (const a of h.parts.keys()) a.users--; structure = true; }
   const setVisible = (h, v, o) => h.setVisible(v, o), setLevelVisible = (l, v) => { const i = M.levelIndex(l); if (i >= 0 && levelMask[i] !== +v) { levelMask[i] = +v; forceView = true; version++; ctx.pipeline?.invalidateShadows?.(); } };
   function lampsOf(h, sign) {
-    if ((sign > 0) === h.lamps) return; h.lamps = sign > 0; for (const [a, list] of h.parts) { if (!a.emit) continue; for (const [x, y, z, , s] of list) { const e = a.emit, hgt = e.y / Math.max(e.w, 1e-6) * s + z; if (h.level >= 0 && e.channel !== 'street') M.light.addLamp(h.level, x, y, hgt, e.rgb.map(v => v * s * s * sign)); else if (h.level < 0) M.light.addStreetLamps([{ x, y: hgt, z: -y, ground: z, cd: Math.max(...e.rgb) * s * s }], sign); } }
+    if ((sign > 0) === h.lamps) return; h.lamps = sign > 0; for (const [a, list] of h.parts) { if (!a.emit) continue; for (const [x, y, z, , s, v] of list) { if (v & 8) continue; /* lights off */ const e = a.emit, hgt = e.y / Math.max(e.w, 1e-6) * s + z; if (h.level >= 0 && e.channel !== 'street') M.light.addLamp(h.level, x, y, hgt, e.rgb.map(v => v * s * s * sign)); else if (h.level < 0) M.light.addStreetLamps([{ x, y: hgt, z: -y, ground: z, cd: e.down * s * s, side: e.side * s * s }], sign); } }
   }
   /** shortest way (m) from a thing to the glass line of its floor */
   const toGlass = (lv, x, y) => { const p = M.light.outlines[lv]; let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const ax = p[j][0] - x, ay = p[j][1] - y, ux = p[i][0] - p[j][0], uy = p[i][1] - p[j][1], t = Math.min(1, Math.max(0, -(ax * ux + ay * uy) / Math.max(ux * ux + uy * uy, 1e-9))); d = Math.min(d, Math.hypot(ax + ux * t, ay + uy * t)); } return Math.max(d - .2, 0); };
   function rebuild() { // structure changed: rewrite the instance table (a few ms for 10 000 instances, only when layouts change)
     structure = false; version++; let n = 0; for (const h of handles) for (const [a, l] of h.parts) if (a.state === 'ready') n += l.length;
-    if (n > cap) { cap = Math.ceil(n * 1.4) + 256; X = new Float32Array(cap); Y = new Float32Array(cap); Z = new Float32Array(cap); R = new Float32Array(cap); S = new Float32Array(cap); LV = new Int8Array(cap); AS = new Uint16Array(cap); FL = new Uint8Array(cap); LODM = new Uint8Array(cap); EG = new Float32Array(cap); RH = new Float32Array(cap); TOP = new Float32Array(cap); BOT = new Float32Array(cap); DATA = new Float32Array(Math.ceil(cap * 3 / LW) * LW * 4); }
-    n = 0; for (const h of handles) { let all = true; for (const [a, list] of h.parts) {
+    if (n > cap) { cap = Math.ceil(n * 1.4) + 256; X = new Float32Array(cap); Y = new Float32Array(cap); Z = new Float32Array(cap); R = new Float32Array(cap); S = new Float32Array(cap); LV = new Int8Array(cap); AS = new Uint16Array(cap); FL = new Uint8Array(cap); LODM = new Uint8Array(cap); LODV = new Uint8Array(cap); EG = new Float32Array(cap); RH = new Float32Array(cap); TOP = new Float32Array(cap); BOT = new Float32Array(cap); DATA = new Float32Array(Math.ceil(cap * 3 / LW) * LW * 4); }
+    n = 0; let still = false; for (const h of [...handles].sort((a, b) => b.dynamic - a.dynamic)) { let all = true; if (!h.dynamic && !still) { still = true; ND = n; } h.at.length = 0; for (const [a, list] of h.parts) {
       if (a.state !== 'ready') { all &&= a.state === 'missing'; continue; } if (!h.visible) continue;
       for (const it of list) {
-        const [x, y, z, rot, s, variant, wd, k] = it, lv = h.level, inside = h.inside ?? (it[8] ??= lv >= 0 && M.light.inside(lv, x, y)), o = n * 12, seed = seedOf(x, y, k); let sc = s, dx = 0, dz = 0;
-        if (wd) { const w = wd[0] / s, d = wd[1] / s, W = a.hx * 2, D = a.hz * 2; if (a.stretch) { dx = (w - W) / 2; if (a.stretch === 'wd') dz = (d - D) / 2; if (Math.abs(dx) < .004) dx = 0; if (Math.abs(dz) < .004) dz = 0; } else if (Math.abs(w / W - 1) > .06) sc *= Math.sqrt(Math.max(.4, (w / W) * (d / D))); }
-        DATA[o] = x; DATA[o + 1] = z; DATA[o + 2] = -y; DATA[o + 3] = rot * Math.PI / 180; DATA[o + 4] = sc; DATA[o + 5] = dx; DATA[o + 6] = dz; DATA[o + 7] = seed; DATA[o + 8] = h.office; DATA[o + 9] = lv; DATA[o + 10] = (variant & 255) + (inside ? 256 : 0); DATA[o + 11] = 1 / sc;
-        X[n] = x; Y[n] = z; Z[n] = -y; S[n] = sc; R[n] = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc; LV[n] = lv; AS[n] = a.index; FL[n] = (h.cast ? FLG.CAST : 0) | (inside ? FLG.INSIDE : 0) | (a.plant ? FLG.PLANT : 0);
+        const [x, y, z, rot, s, variant, wd, k, , , nose, right] = it, tilt = h.dynamic || nose !== 0 || right !== 0, lv = h.level, inside = h.inside ?? (it[8] ??= lv >= 0 && M.light.inside(lv, x, y)), o = n * 12, seed = h.dynamic ? seedOf(0, 0, k) : seedOf(x, y, k); let sc = s, dx = 0, dz = 0;
+        if (wd && !tilt) { const w = wd[0] / s, d = wd[1] / s, W = a.hx * 2, D = a.hz * 2; if (a.stretch) { dx = (w - W) / 2; if (a.stretch === 'wd') dz = (d - D) / 2; if (Math.abs(dx) < .004) dx = 0; if (Math.abs(dz) < .004) dz = 0; } else if (Math.abs(w / W - 1) > .06) sc *= Math.sqrt(Math.max(.4, (w / W) * (d / D))); }
+        DATA[o] = x; DATA[o + 1] = z; DATA[o + 2] = -y; DATA[o + 3] = rot * DEG; DATA[o + 4] = sc; DATA[o + 5] = tilt ? nose * DEG : dx; DATA[o + 6] = tilt ? right * DEG : dz; DATA[o + 7] = seed; DATA[o + 8] = h.office; DATA[o + 9] = lv; DATA[o + 10] = (variant & 255) + (inside ? 256 : 0) + (h.dynamic ? 512 : 0) + (tilt ? 1024 : 0); if (h.dynamic) h.at[k] = n; DATA[o + 11] = 1 / sc;
+        X[n] = x; Y[n] = z; Z[n] = -y; S[n] = sc; R[n] = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc; LV[n] = lv; AS[n] = a.index; FL[n] = (h.cast ? FLG.CAST : 0) | (inside ? FLG.INSIDE : 0) | (a.plant ? FLG.PLANT : 0) | (h.dynamic ? FLG.MOVES : 0);
         EG[n] = inside && lv > 0 && lv < 11 ? (it[9] ??= toGlass(lv, x, y)) : 0; RH[n] = Math.hypot(a.hx + Math.max(dx, 0), a.hz + Math.max(dz, 0)) * sc; TOP[n] = (a.cy + a.hy) * sc; BOT[n] = (a.cy - a.hy) * sc; n++; } }
       if (all && h.alive) lampsOf(h, h.visible || h.light ? 1 : -1); }
-    N = n; if (n) instTex.set(DATA, LW, Math.ceil(n * 3 / LW)); forceView = true; ctx.pipeline?.invalidateShadows?.(); stampAt = performance.now() + 300; for (let i = 0; i < n; i++) stale[LV[i] < 0 ? SITE : LV[i]] = 1; for (let l = 0; l < 12; l++) if (M.uniforms.uFurnOn.value[l]) stale[l] = 1;
+    N = n; if (!still) ND = n; moving = false; if (n) instTex.set(DATA, LW, Math.ceil(n * 3 / LW)); forceView = true; ctx.pipeline?.invalidateShadows?.(); restamp();
   }
 
   // ================================================================ top-view heights for the floors below (mat_maps.js), one level per frame once the layout has settled
-  const SITE = M.maps.SITE, stale = new Uint8Array(12); let stampAt = Infinity;
+  const SITE = M.maps.SITE, stale = new Uint8Array(12); let stampAt = Infinity, foliageOf = ctx.quality.foliage ?? 1;
+  function restamp() { stampAt = performance.now() + 300; for (let i = 0; i < N; i++) stale[LV[i] < 0 ? SITE : LV[i]] = 1; for (let l = 0; l < 12; l++) if (M.uniforms.uFurnOn.value[l]) stale[l] = 1; }
+  /** small plants that the lower tiers leave out (picture, shadow and height map alike) */
+  const thinned = i => (FL[i] & FLG.PLANT) !== 0 && R[i] < 1.2 && DATA[i * 12 + 7] > (ctx.quality.foliage ?? 1);
   function paintHeights() {
     const l = stale.indexOf(1); if (l < 0) { stampAt = Infinity; return; } stale[l] = 0; const lv = l === SITE ? -1 : l;
-    M.maps.furniture(l, put => { for (let i = 0; i < N; i++) { if (LV[i] !== lv) continue; const a = assetList[AS[i]], o = i * 12, sc = DATA[o + 4], base = lv < 0 ? 0 : DATA[o + 1]; if (a.stamp && base < 1.5) put(DATA[o], -DATA[o + 2], DATA[o + 3], (a.hx + DATA[o + 5]) * sc, (a.hz + DATA[o + 6]) * sc, a.stamp, 32, sc, base); } });
+    M.maps.furniture(l, put => { for (let i = 0; i < N; i++) { if (LV[i] !== lv || FL[i] & FLG.MOVES || thinned(i)) continue; const a = assetList[AS[i]], o = i * 12, sc = DATA[o + 4], base = lv < 0 ? 0 : DATA[o + 1], st = DATA[o + 10] & 1024 ? 0 : 1; if (a.stamp && base < 1.5) put(DATA[o], -DATA[o + 2], DATA[o + 3], (a.hx + DATA[o + 5] * st) * sc, (a.hz + DATA[o + 6] * st) * sc, a.stamp, 32, sc, base); } });
   }
 
   // ================================================================ culling + LOD -> draw lists
   let bucket = new Int32Array(0), offset = new Int32Array(0); const P = new Float32Array(24), stats = { instances: 0, visible: 0, draws: 0, calls: 0, cpu: 0, tris: 0, updates: 0, castCpu: 0 };
-  /** test(i) -> bit mask of LODs to draw; fills L from the masks. fades = per LOD distance thresholds written for the shader */
+  /** masks: LODs to draw per item, bits 0-3 with prepass, 4-7 without; near, far: distances of the cross-fade for the shader */
   function fill(L, shadow, near, far) {
-    const nb = assetList.length * 3; if (bucket.length < nb) { bucket = new Int32Array(nb); offset = new Int32Array(nb); } bucket.fill(0, 0, nb); let total = 0;
-    for (let i = 0; i < N; i++) { const m = LODM[i]; if (!m) continue; const b = AS[i] * 3; if (m & 1) bucket[b]++; if (m & 2) bucket[b + 1]++; if (m & 4) bucket[b + 2]++; }
+    const masks = shadow ? LODM : LODV;
+    const nb = assetList.length * 8; if (bucket.length < nb) { bucket = new Int32Array(nb); offset = new Int32Array(nb); } bucket.fill(0, 0, nb); let total = 0;
+    for (let i = 0; i < N; i++) for (let m = masks[i], b = AS[i] * 8; m; m >>= 1, b++) if (m & 1) bucket[b]++;
     for (let b = 0; b < nb; b++) { offset[b] = total; total += bucket[b]; } if (L.ids.length < total) L.ids = new Uint32Array(Math.ceil(total * 1.5 / LW) * LW);
-    for (let i = 0; i < N; i++) { const m = LODM[i]; if (!m) continue; const b = AS[i] * 3; if (m & 1) L.ids[offset[b]++] = i; if (m & 2) L.ids[offset[b + 1]++] = i; if (m & 4) L.ids[offset[b + 2]++] = i; }
-    let d = 0, tris = 0; for (const p of pages.values()) { const o = shadow ? p.cast : p.view; if (o) { o.n = 0; } }
-    for (const p of pages.values()) { const o = shadow ? p.cast : p.view; if (!o) continue; o.base = d;
-      for (const a of assetList) { if (a.state !== 'ready') continue; for (let l = 0; l < a.lods.length; l++) { const b = a.index * 3 + l, n = bucket[b]; if (!n) continue; for (const r of a.lods[l].ranges) { if (r.page !== p) continue;
+    for (let i = 0; i < N; i++) for (let m = masks[i], b = AS[i] * 8; m; m >>= 1, b++) if (m & 1) L.ids[offset[b]++] = i;
+    let d = 0, tris = 0, once = 0; for (const p of pages.values()) for (const o of shadow ? p.castSets : p.viewSets) { o.n = 0; o.base = d;
+      for (const a of assetList) { if (a.state !== 'ready') continue; for (const set of o.sets) for (let l = 0; l < a.lods.length; l++) { const b = a.index * 8 + set + l, n = bucket[b]; if (!n) continue; for (const r of a.lods[l].ranges) { if (r.page !== p) continue;
         if (o.n >= o.starts.length) { const g = (A, T) => { const q = new T(A.length * 2); q.set(A); return q; }; o.starts = g(o.starts, Int32Array); o.counts = g(o.counts, Int32Array); o.inst = g(o.inst, Int32Array); o.counts.__instances = o.inst; if (o.mesh) { o.mesh._multiDrawStarts = o.starts; o.mesh._multiDrawCounts = o.counts; } }
-        o.starts[o.n] = r.start; o.counts[o.n] = r.count; o.inst[o.n] = n; o.n++; tris += r.count / 3 * n; if ((d + 1) * 8 > L.table.length) { const q = new Float32Array(L.table.length * 2); q.set(L.table); L.table = q; }
+        o.starts[o.n] = r.start; o.counts[o.n] = r.count; o.inst[o.n] = n; o.n++; tris += r.count / 3 * n; if (o === p.far) once += r.count / 3 * n; if ((d + 1) * 8 > L.table.length) { const q = new Float32Array(L.table.length * 2); q.set(L.table); L.table = q; }
         const t = d * 8, T = L.table; T[t] = offset[b] - n; T[t + 1] = near ? near(a, l) : 0; T[t + 2] = far ? far(a, l) : 0; T[t + 3] = l; T[t + 4] = a.hx; T[t + 5] = a.hz; T[t + 6] = a.border; T[t + 7] = 0; d++; } } }
       if (o.mesh) { o.mesh._multiDrawCount = o.n; const v = o.n > 0; if (!shadow && o.mesh.visible !== v) o.mesh.visible = v; } else pool(p, o); }
-    if (total) L.list.set(L.ids, LW, Math.ceil(total / LW)); if (d) L.draw.set(L.table, LW, Math.ceil(d * 2 / LW)); L.draws = d; L.total = total; L.tris = tris; return d;
+    if (total) L.list.set(L.ids, LW, Math.ceil(total / LW)); if (d) L.draw.set(L.table, LW, Math.ceil(d * 2 / LW)); L.draws = d; L.total = total; L.tris = tris; L.once = once; return d;
   }
   /** fallback without WEBGL_multi_draw: one instanced draw per range */
   function pool(p, o) {
@@ -145,40 +158,57 @@ export async function create(ctx) {
     // casters stay visible: toggling would invalidate the cached shadows
     o.pool.forEach((m, i) => { if (o.shadow) { m.visible = true; m.geometry.instanceCount = 0; } else m.visible = i < o.n; if (i >= o.n) return; const g = m.geometry; for (const n of p.names) if (g.attributes[n] !== p.geometry.attributes[n]) g.setAttribute(n, p.geometry.attributes[n]); if (g.index !== p.geometry.index) g.setIndex(p.geometry.index); g.setDrawRange(o.starts[i] / 4, o.counts[i]); g.instanceCount = o.inst[i]; m.userData.draw = o.base + i; });
   }
-  const cam = { e: new Float32Array(16), p: new Float32Array(4), q: '', open: 0 }, _vp = new THREE.Matrix4();
-  let lodK = 1, tanH = 1; const dist = (l) => 1 / (LOD_F[l] * tanH * lodK), nearOf = (a, l) => (l > 0 ? a.r * dist(l - 1) : 0), farOf = (a, l) => a.r * dist(l === a.lods.length - 1 ? 2 : l);
-  function cullView() {
+  const cam = { e: new Float32Array(16), p: new Float32Array(4), q: '', open: 0, lift: 0 }, _vp = new THREE.Matrix4();
+  let lodK = 1, tanH = 1, LIM = new Float32Array(0) /* per asset: end of LOD0, 1, 2 and of everything (m at scale 1) */; const dist = l => 1 / (LOD_F[l] * tanH * lodK), nearOf = (a, l) => (l > 0 ? LIM[a.index * 4 + l - 1] : 0), farOf = (a, l) => LIM[a.index * 4 + (l === a.lods.length - 1 ? 3 : l)];
+  /** cells of .4 m that lie inside the outline of a floor with all four corners: its slab */
+  /** LOD l ends where the next one departs from the model by less than .8 pixel (1080 lines), within .5 .. 2.5 times the distance that its size alone gives (test/mat/lod_errors.mjs measures it) */
+  const endOf = (a, l) => { const d = a.r * dist(l), e = rules.lods && a.kind === 'thing' ? a.err?.[l] : undefined; return e === undefined ? d : Math.min(Math.max(e * .675 / (tanH * lodK), d * .5), d * 2.5); };
+  const rules = { slabs: true, lods: true }, slabs = [], SX = 192, SY = 128; M.light.ready?.then?.(() => { slabs.length = 0; forceView = true; });
+  function slab(l, x, z) {
+    let a = slabs[l]; if (!a) { a = slabs[l] = new Uint8Array(SX * SY); const O = M.light.outlines[l], c = new Uint8Array((SX + 1) * (SY + 1)), X = [];
+      for (let j = 0; j <= SY; j++) { const y = j * .4 - 4 + 1e-4; X.length = 0; for (let k = 0, m = O.length - 1; k < O.length; m = k++) { const [ax, ay] = O[m], [bx, by] = O[k]; if (ay > y !== by > y) X.push(ax + (bx - ax) * (y - ay) / (by - ay)); } X.sort((p, q) => p - q); for (let k = 0; k + 1 < X.length; k += 2) for (let i = Math.max(0, Math.ceil((X[k] + 3) * 2.5)); i <= Math.min(SX, Math.floor((X[k + 1] + 3) * 2.5)); i++) c[j * (SX + 1) + i] = 1; }
+      for (let j = 0, o = 0; j < SY; j++) for (let i = 0; i < SX; i++, o++) { const q = o + j; a[o] = c[q] & c[q + 1] & c[q + SX + 1] & c[q + SX + 2]; } }
+    const i = Math.floor((x + 3) * 2.5), j = Math.floor((4 - z) * 2.5); return i >= 0 && j >= 0 && i < SX && j < SY && a[j * SX + i] === 1;
+  }
+  function cullView(end = N) { // end < N: the camera stands still, only the moving things have to be looked at again
     const c = ctx.camera, q = ctx.quality, e = c.matrixWorld.elements, lvY = M.uniforms.uLevelY.value; tanH = Math.tan(c.fov * Math.PI / 360) / (c.zoom || 1); lodK = q.lod || 1;
     _vp.multiplyMatrices(c.projectionMatrix, _im.copy(c.matrixWorld).invert()); const v = _vp.elements; for (let k = 0; k < 4; k++) { const s = k & 1 ? -1 : 1, j = k >> 1, a = v[3] + s * v[j], b = v[7] + s * v[4 + j], cc = v[11] + s * v[8 + j], d = v[15] + s * v[12 + j], n = 1 / Math.hypot(a, b, cc); P[k * 4] = a * n; P[k * 4 + 1] = b * n; P[k * 4 + 2] = cc * n; P[k * 4 + 3] = d * n; }
-    const ex = e[12], ey = e[13], ez = e[14], fx = -e[8], fy = -e[9], fz = -e[10], d0 = dist(0), d1 = dist(1), d2 = dist(2), foliage = q.foliage ?? 1; let vis = 0;
+    const ex = e[12], ey = e[13], ez = e[14], fx = -e[8], fy = -e[9], fz = -e[10], end3 = dist(3) * (1 + BAND), foliage = q.foliage ?? 1, reach = .4142 / tanH * (REACH_Q[q.name] || 1); let vis = 0;
+    if (LIM.length < assetList.length * 4) LIM = new Float32Array(assetList.length * 8); for (const a of assetList) { const o = a.index * 4, R = REACH[a.kind]; LIM[o + 3] = a.r * dist(3); for (let l = 2; l >= 0; l--) LIM[o + l] = Math.min(endOf(a, l), rules.lods ? R[l] * reach : 1e9, LIM[o + l + 1] * .85); }
     // inside the building only the floor we stand on can be seen (plus everything outside)
     let here = -1; if (autoLevel) for (let l = 0; l < 11; l++) if (ey > lvY[l] && ey < lvY[l] + (l ? 3.4 : 6.4) && M.light.inside(l, ex, -ez)) here = l;
     // upper floors seen from outside: coarser models behind the reflecting glass, nothing that the edge of the floor slab or of the slab above hides
-    const far_ = M.uniforms.uLevelLod.value, dim = BEHIND_GLASS[ctx.quality.name] || 1 / .45; for (let l = 0; l < 12; l++) far_[l] = here < 0 && l > 0 && l < 11 && !(cam.open >> l & 1) ? dim : 1;
-    for (let i = 0; i < N; i++) {
-      LODM[i] = 0; const l = LV[i]; if (l >= 0 && !levelMask[l]) continue; if (here >= 0 && l !== here && (FL[i] & 2)) continue; if (foliage < 1 && (FL[i] & 4) && R[i] < 1.2 && DATA[i * 12 + 7] > foliage) continue;
-      const x = X[i] - ex, y0 = Y[i] + (l >= 0 ? lvY[l] : 0), y = y0 - ey, z = Z[i] - ez, r = R[i], glass = l > 0 && FL[i] & 2 && far_[l] > 1, d = Math.sqrt(x * x + y * y + z * z), rel = (glass ? d * dim : d) / r; if (rel > d2 * (1 + BAND)) continue; if (x * fx + y * fy + z * fz < -r * 1.5) continue;
-      const m = r * 1.25 + d * (.03 + spin); let ok = true; for (let k = 0; k < 16; k += 4) if (P[k] * X[i] + P[k + 1] * y0 + P[k + 2] * Z[i] + P[k + 3] < -m) { ok = false; break; } if (!ok) continue;
+    const far_ = M.uniforms.uLevelLod.value, dim = BEHIND_GLASS[ctx.quality.name] || 1 / .45; for (let l = 0; l < 12; l++) far_[l] = !rules.lods ? 1 : here < 0 && l > 0 && l < 11 && !(cam.open >> l & 1) ? dim : here < 0 && l < 11 && cam.open & (cam.open - 1) ? OPEN[ctx.quality.name] || 1 : 1;
+    for (let i = 0; i < end; i++) {
+      LODV[i] = 0; const l = LV[i]; if (l >= 0 && !levelMask[l]) continue; if (here >= 0 && l !== here && (FL[i] & 2)) continue; if (foliage < 1 && thinned(i)) continue;
+      const x = X[i] - ex, y0 = Y[i] + (l >= 0 ? lvY[l] : 0), y = y0 - ey, z = Z[i] - ez, r = R[i], k = l >= 0 && FL[i] & 2 ? far_[l] : 1, glass = k > 1 && l > 0 && !(cam.open >> l & 1), d = Math.sqrt(x * x + y * y + z * z), rel = d * k / r; if (rel > end3) continue; if (x * fx + y * fy + z * fz < -r * 1.5) continue;
+      const m = r * 1.25 + d * (.03 + spin); let ok = true; for (let q = 0; q < 16; q += 4) if (P[q] * X[i] + P[q + 1] * y0 + P[q + 2] * Z[i] + P[q + 3] < -m) { ok = false; break; } if (!ok) continue;
       if (glass) { const f = lvY[l], e = Math.max(EG[i] - RH[i], 0) / (Math.sqrt(x * x + z * z) + RH[i]), t = y0 + TOP[i], b = y0 + BOT[i]; if (ey < f ? t - (t - ey) * e < f + .05 : b + (ey - b) * e > f + 3) continue; } // where its sight line meets the facade at the earliest
-      const nl = assetList[AS[i]].lods.length, ds = (glass ? d * dim : d) / (S[i] * assetList[AS[i]].r); let mask = 0; // same normalised distance as the shader
-      if (nl === 1) mask = 1; else { if (ds < d0 * (1 + BAND)) mask |= 1; if (ds > d0 * (1 - BAND) && (nl === 2 || ds < d1 * (1 + BAND))) mask |= 2; if (nl > 2 && ds > d1 * (1 - BAND)) mask |= 4; } LODM[i] = mask; vis++;
+      else if (rules.slabs && l >= 0 && l < 11 && cam.open >> l & 1) { // open floor (exploded view, cutaway): hidden by its own slab from below, by the slab of the next floor from above. The sight line to the nearest and most exposed point decides
+        const f = lvY[l], g = l < 10 && levelMask[l + 1] ? lvY[l + 1] : 1e9, up = ey < f; if (up || ey > g) {
+          const dh = Math.sqrt(x * x + z * z) + 1e-6, q = Math.min(RH[i] / dh, 1), h = up ? f : g, sl = up ? l : l + 1, t = (1 - q) * (h - ey) / (y0 + (up ? TOP[i] : BOT[i]) - ey), u = (up ? 1 : 1 + q) * (h - ey) / (y0 + (up ? BOT[i] : TOP[i]) - ey); // nearest and farthest crossing
+          if (slab(sl, ex + (x - z * q) * t, ez + (z + x * q) * t) && slab(sl, ex + (x + z * q) * t, ez + (z - x * q) * t) && slab(sl, ex + (x - z * q) * u, ez + (z + x * q) * u) && slab(sl, ex + (x + z * q) * u, ez + (z - x * q) * u)) continue; } }
+      const nl = assetList[AS[i]].lods.length, a = AS[i] * 4, ds = d * k / S[i]; let mask = nl === 1 || ds < LIM[a] * (1 + BAND) ? 1 : 0; // same distance as in the shader
+      for (let j = 1; j < nl; j++) if (ds > LIM[a + j - 1] * (1 - BAND) && (j === nl - 1 || ds < LIM[a + j] * (1 + BAND))) mask |= 1 << j;
+      if (!(FL[i] & FLG.MOVES)) mask = d > ONCE && !(FL[i] & FLG.PLANT) ? mask << 4 : mask & 3 | (mask & 12) << 4; /* leaves keep the prepass up to LOD2: without it every layer of the crown would be shaded; moving things need its flag */ LODV[i] = mask; vis++;
     }
-    fill(VIEW, false, nearOf, farOf); stats.instances = N; stats.visible = vis; stats.draws = VIEW.draws; stats.tris = Math.round(VIEW.tris); stats.updates++;
+    fill(VIEW, false, nearOf, farOf); stats.instances = N; if (end === N) stats.visible = vis; stats.draws = VIEW.draws; stats.tris = Math.round(VIEW.tris); stats.once = Math.round(VIEW.once); stats.updates++;
   }
   const _im = new THREE.Matrix4(); let autoLevel = true, spin = 0; // spin: wider frustum while the camera turns (navigation may move it after this module's update)
   /** caster list of one cascade: 4 side planes + size in shadow texels */
   function cullCascade({ frustum, texel, index }) {
     const t0 = performance.now(), lvY = M.uniforms.uLevelY.value; for (let i = 0; i < N; i++) {
-      LODM[i] = 0; if (!(FL[i] & 1)) continue; const l = LV[i], r = R[i], inside = FL[i] & 2; if (l >= 0 && !levelMask[l]) continue; if (r < texel * (inside ? 7 : 2.5)) continue; const y = Y[i] + (l >= 0 ? lvY[l] : 0); let ok = true;
+      LODM[i] = 0; if (!(FL[i] & 1) || thinned(i)) continue; const l = LV[i], r = R[i], inside = FL[i] & 2; if (l >= 0 && !levelMask[l]) continue; if (r < texel * (inside ? 7 : 2.5)) continue; const y = Y[i] + (l >= 0 ? lvY[l] : 0); let ok = true;
       for (let k = 0; k < 4; k++) { const p = frustum[k]; if (p.x * X[i] + p.y * y + p.z * Z[i] + p.w < -r * 1.25) { ok = false; break; } } if (!ok) continue; const nl = assetList[AS[i]].lods.length, big = r / texel; LODM[i] = 1 << Math.min(nl - 1, big > 220 ? 0 : big > 60 ? 1 : 2);
     }
     fill(CAST, true, null, null); stats.castCpu = performance.now() - t0;
   }
   ctx.pipeline?.addPass?.('cascade', a => { if (N) cullCascade(a); });
   function update() {
-    if (structure) rebuild(); else if (performance.now() > stampAt) paintHeights(); if (!N) { for (const p of pages.values()) for (const o of [p.view, p.cast]) if (o?.mesh) { o.mesh._multiDrawCount = 0; } return; }
-    const c = ctx.camera; c.updateMatrixWorld(); const e = c.matrixWorld.elements, p = c.projectionMatrix.elements, o = cam.p; let open = 0; for (let l = 0; l < 12; l++) if (M.uniforms.uLevelOpen.value[l] > .01) open |= 1 << l; let moved = forceView || cam.q !== ctx.quality.name || cam.open !== open || Math.abs(p[0] - o[0]) + Math.abs(p[5] - o[1]) + Math.abs(p[8] - o[2]) + Math.abs(p[9] - o[3]) > 1e-4; /* zoom, aspect, lens shift */ { let s = 0; for (let k = 0; k < 11; k++) s += Math.abs(e[k] - cam.e[k]); if (!moved && s < 1e-6 && spin > .02) moved = true; /* at rest again: once more without the margin */ spin = Math.min(.35, s * .6); moved ||= s > .02 || Math.hypot(e[12] - cam.e[12], e[13] - cam.e[13], e[14] - cam.e[14]) > .12; }
-    if (!moved) return; const t0 = performance.now(); cam.e.set(e); o[0] = p[0]; o[1] = p[5]; o[2] = p[8]; o[3] = p[9]; cam.q = ctx.quality.name; cam.open = open; forceView = false; cullView(); stats.cpu = performance.now() - t0;
+    if (structure) rebuild(); else if (performance.now() > stampAt) paintHeights(); if (!N) { for (const p of pages.values()) for (const S of [p.viewSets, p.castSets]) for (const o of S) if (o.mesh) o.mesh._multiDrawCount = 0; return; }
+    const c = ctx.camera; c.updateMatrixWorld(); const e = c.matrixWorld.elements, p = c.projectionMatrix.elements, o = cam.p; let open = 0, lift = 0; for (let l = 0; l < 12; l++) { if (M.uniforms.uLevelOpen.value[l] > .01) open |= 1 << l; lift += M.uniforms.uLevelY.value[l] * (l + 1); } let moved = forceView || cam.q !== ctx.quality.name || cam.open !== open || Math.abs(cam.lift - lift) > .02 || Math.abs(p[0] - o[0]) + Math.abs(p[5] - o[1]) + Math.abs(p[8] - o[2]) + Math.abs(p[9] - o[3]) > 1e-4; /* zoom, aspect, lens shift */ { let s = 0; for (let k = 0; k < 11; k++) s += Math.abs(e[k] - cam.e[k]); if (!moved && s < 1e-6 && spin > .02) moved = true; /* at rest again: once more without the margin */ spin = Math.min(.35, s * .6); moved ||= s > .02 || Math.hypot(e[12] - cam.e[12], e[13] - cam.e[13], e[14] - cam.e[14]) > .12; }
+    if (cam.q !== ctx.quality.name && cam.q) { ctx.pipeline?.invalidateShadows?.(); if (foliageOf !== (ctx.quality.foliage ?? 1)) restamp(); } foliageOf = ctx.quality.foliage ?? 1; // another tier leaves out other plants
+    if (moving) instTex.set(DATA, LW, Math.ceil(ND * 3 / LW)); if (!moved && !moving) return; const t0 = performance.now(), all = moved; moving = false; cam.e.set(e); o[0] = p[0]; o[1] = p[5]; o[2] = p[8]; o[3] = p[9]; cam.q = ctx.quality.name; cam.open = open; cam.lift = lift; forceView = false; cullView(all ? N : ND); if (all) ctx.pipeline?.history?.soften?.(); /* another list or level under a still camera: the frames gathered at rest do not count any more */ stats.cpu = performance.now() - t0;
   }
-  return { group, add, remove, setVisible, setLevelVisible, update, handles, assets: registry, missing, levelMask, /** goes up whenever instances or level visibility change */ get version() { return version; }, get stats() { let v = 0, b = 0; for (const p of pages.values()) { v += p.nv; b += p.capI * 4; for (const n of p.names) b += p.capV * ATTR[n][4]; } return { ...stats, multiDraw: !!md, pages: pages.size, vertices: v, bufferBytes: b, missing: missing.size }; }, set autoLevel(v) { autoLevel = v; forceView = true; }, invalidate() { forceView = true; }, pages };
+  return { group, add, remove, setVisible, setLevelVisible, update, handles, assets: registry, missing, levelMask, /** goes up whenever instances or level visibility change */ get version() { return version; }, get stats() { let v = 0, b = 0; for (const p of pages.values()) { v += p.nv; b += p.capI * 4; for (const n of p.names) b += p.capV * ATTR[n][4]; } return { ...stats, multiDraw: !!md, pages: pages.size, vertices: v, bufferBytes: b, missing: missing.size }; }, set autoLevel(v) { autoLevel = v; forceView = true; }, invalidate() { forceView = true; }, pages, rules /* for tests */ };
 }

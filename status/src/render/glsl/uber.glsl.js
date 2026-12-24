@@ -4,41 +4,67 @@ import { COMMON, VERTEX } from './common.glsl.js';
 import { BRDF } from './brdf.glsl.js';
 import { UBER_VERTEX } from './uber_vertex.glsl.js';
 import { UBER_SURFACE } from './uber_surface.glsl.js';
-import { UBER_LIGHT } from './uber_light.glsl.js';
+import { MAP_NOISE, UBER_WEAR } from './uber_wear.glsl.js';
+import { UBER_LIGHT, UBER_OUTLINE } from './uber_light.glsl.js';
 import { GLASS_CAUSTICS } from './glass_caustics.glsl.js';
+import { RTFX_LAYERS } from './rtfx_layers.glsl.js';
 
 export const uberVertex = `${COMMON}${VERTEX}${UBER_VERTEX}`;
 
+/** f < 0: complementary mask of the neighbouring LOD; e: tolerance of the main pass, so that it never drops a pixel the prepass has let through */
 const LOD_CLIP = /* glsl */`
-void lodClip(float f) { if (f >= 1.) return; float n = blueNoise(gl_FragCoord.xy, 5); if (f >= 0. ? n >= f : n < 1. + f) discard; } // f < 0: complementary mask of the neighbouring LOD
+void lodClip(float f, float e) { if (f >= 1.) return; float n = blueNoise(gl_FragCoord.xy, 5); if (f >= 0. ? n >= f + e : n < 1. + f - e) discard; }
 `;
 
-export const uberMain = ({ SKY, SHADOWS }) => /* glsl */`${COMMON}${SKY}${SHADOWS}${BRDF}
+export const uberMain = ({ SKY, SHADOWS }) => /* glsl */`${COMMON}${MAP_NOISE}${SKY}${SHADOWS}${BRDF}
 layout(location=0) out vec4 outColor;
-${UBER_SURFACE}${GLASS_CAUSTICS}${UBER_LIGHT}
+${UBER_WEAR}${UBER_SURFACE}${GLASS_CAUSTICS}${RTFX_LAYERS}${UBER_LIGHT}
 uniform vec4 uMark;                // rgb colour of highlighted offices, a pulse 0..1
+#ifdef INSTANCED
+${LOD_CLIP}
+#endif
 void main() {
-  vec3 V = uCamPos - vW; float dist = length(V); V /= max(dist, 1e-4); Surf s = surface(V, dist);
+#ifdef INSTANCED
+  lodClip(vInst.w, .01);
+  #ifdef FOLIAGE
+  if (uObj.z > .5) { // no prepass: the holes between the leaves are cut here
+    float cut = texelFetch(uMatTex, ivec2(5, vMat), 0).a, a = texture(uAtlasAlb, vUv).a; if (cut > 0. && (a - cut) / max(fwidth(a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; }
+  #endif
+#endif
+  vec3 V = uCamPos - vW; float dist = length(V); V /= max(dist, 1e-4); Surf s = surface(V, dist, min(texture(uAOTex, gl_FragCoord.xy / uResolution).r, 1.));
 #ifdef DEBUG_VIEW
   vec3 dbg = DEBUG_VIEW == 1 ? s.alb : DEBUG_VIEW == 2 ? s.N * .5 + .5 : DEBUG_VIEW == 3 ? vec3(s.rough) : DEBUG_VIEW == 4 ? vec3(s.ao) : vec3(s.height); outColor = vec4(dbg / max(uExposure, 1e-9) , 1.); return;
 #endif
-  vec3 c = shade(s, V, dist);
+  vec3 c = shade(s, V, dist); if (uRtfxOn.w < -1.5) { if (uObj.z > .5 || (vIds.w & 512) != 0) discard; outColor = vec4(rtfxE, 1.); return; } // the gather of rtfx.js asks what light this surface gets from the maps
   if ((vIds.y & 5) != 0) { // selected / highlighted office: warm tint, stronger on the floor and near the walls' feet
     float k = (vIds.y & 4) != 0 ? .7 : .4, f = clamp(s.Ng.y, 0., 1.) * .6 + .4 * exp(-max(vLoc.y, 0.) * 3.) + .12; c = mix(c, c * (uMark.rgb * 1.6 + .2) + uMark.rgb * (.16 / max(uExposure, 1e-9)), k * f * (.55 + .45 * uMark.a)); }
-  outColor = vec4(min(applyAerial(c, vW), vec3(6e4)), 1.);
+  outColor = vec4(min(applyAerial(c, vW), vec3(6e4)), rtfxWay > 0. ? 1. + dist + rtfxWay : 1.); // a > 1: the pixel shows a mirror image this far away (taa.js)
 }`;
 
-/** view normal (octahedral), roughness, motion flag; alpha test + LOD dither happen here, the main pass runs with depthFunc EQUAL */
-export const uberDepth = /* glsl */`${COMMON}
-layout(location=0) out vec4 outColor;
-flat in int vMat; flat in vec4 vInst; in vec3 vN; in vec2 vUv;
+/** view normal (octahedral), roughness, motion flag; alpha test + LOD dither happen here, the main pass runs with depthFunc EQUAL (things without a prepass do both in the main pass) */
+export const uberDepth = /* glsl */`${COMMON}${MAP_NOISE}
+layout(location=0) out vec4 outColor; layout(location=1) out vec4 outGloss; // 1: the layer that mirrors (rtfx_layers.glsl.js), dropped when nobody asked for it
+#ifdef WIND
+in float vSway;
+#endif
+#if defined(FOLIAGE) || QUALITY < 1
+flat in int vMat; flat in vec4 vInst; flat in ivec4 vIds; in vec3 vN; in vec2 vUv;
 #ifdef FOLIAGE
 uniform sampler2D uAtlasAlb;
 #endif
+#else
+${BRDF}${UBER_WEAR}${UBER_SURFACE}${UBER_OUTLINE}${RTFX_LAYERS}
+vec4 mirrorLayer() {
+  if (uRtfxOn.x <= 0.) return vec4(0.); vec3 Ng = normalize(gl_FrontFacing ? vN : -vN); float in_ = vInside; if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) > .2 ? 1. : 0.; } // as in shade()
+  bool inside = in_ > .5, moves = (vIds.w & 512) != 0; if (inside && vIds.z != int(uRtfxOn.w)) return vec4(0.); vec4 m1 = mt(1), m4 = mt(4), plain = glPlain(Ng, inside, moves); if (mt(0).a > .62 && m1.y < .01 && ((int(m4.y + .5) & F_WET) == 0 || uWet <= 0.)) return plain;
+  vec3 V = uCamPos - vW; float dist = length(V); V /= max(dist, 1e-4); Surf s = surface(V, dist, 1.); float r = specularAA(s.N, s.rough), cr = s.coat > .01 ? specularAA(s.coatN, s.coatRough) : 1., fc = s.coat * (s.coatF0 + (1. - s.coatF0) * pow5(1. - clamp(dot(s.coatN, V), 0., 1.)));
+  vec4 g = glPack(s.N, s.coatN, r, cr, max3(specAlbedo(vec3(mix(.08 * m4.x, .75, s.metal)), envBRDF(clamp(dot(s.N, V), 1e-3, 1.), r))) * (1. - fc), fc, s.T, s.aniso * step(.5, s.metal), inside, moves); return g.w > 0. ? g : plain;
+}
+#endif
 ${LOD_CLIP}
-void main() {
+void main() { outGloss = vec4(0.);
 #ifdef INSTANCED
-  lodClip(vInst.w);
+  lodClip(vInst.w, 0.);
 #endif
 #ifdef FOLIAGE
   float cut = texelFetch(uMatTex, ivec2(5, vMat), 0).a, a = texture(uAtlasAlb, vUv).a; if (cut > 0. && (a - cut) / max(fwidth(a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; // sharpened + dithered edge: keeps coverage at a distance
@@ -51,9 +77,11 @@ void main() {
 #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; outColor = vec4(octEncode(normalize(mat3(viewMatrix) * n)), texelFetch(uMatTex, ivec2(0, vMat), 0).a,
 #ifdef WIND
-    1.);
-#else
-    0.);
+    vSway > .003 ? 1. :
+#endif
+    (vIds.w & 512) != 0 ? 1. : 0.); // moves: the temporal filter must not trust its history here
+#if !defined(FOLIAGE) && QUALITY >= 1
+  outGloss = mirrorLayer();
 #endif
 }`;
 

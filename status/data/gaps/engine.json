@@ -28,5 +28,41 @@
   "what_is_missing": "The real-time shaders use Schlick's approximation, which is 16-23 % darker than the exact formula between 45 and 60 degrees at index 1.5. The engine uses the exact formula, like Blender Cycles.",
   "what_we_assumed": "Reference renders show slightly stronger reflections on polished floors than the real-time view. For indices other than 1.5 the angular curve of 1.5 is used (error up to 5 % at 1.7, up to 19 % at 1.33).",
   "confidence": 0.95
+ },
+ {
+  "item": "baked light and furniture",
+  "what_is_missing": "Light maps and light volume are computed for the storey with its fixed parts (walls, doors, ceilings, lamps, partitions of the plan), without furniture, people and plants.",
+  "what_we_assumed": "Furniture takes its light from the volume and throws only the soft contact shadows of the screen space pass and the sun's shadow map. A densely furnished room is in reality 5 to 15 % darker below desk height.",
+  "confidence": 0.8
+ },
+ {
+  "item": "baked light, resolution",
+  "what_is_missing": "Light changes within less than about 10 cm (thin shadow lines along frames, shadow gaps) are not in the light maps.",
+  "what_we_assumed": "1024 x 1024 texels per storey: 10 cm per texel on floors and walls, 20 cm on ceilings. The atlas is laid out for 2048 (SIZE=2048 of pipeline/bake/bake_all.sh).",
+  "confidence": 0.9
+ },
+ {
+  "item": "light volume",
+  "what_is_missing": "Points of the light volume are 1 m apart: next to a partition a piece of furniture can take a part of its light from the room behind it.",
+  "what_we_assumed": "Points inside walls are filled from points of the same side only; what remains is a soft error close to partitions between rooms of very different brightness.",
+  "confidence": 0.8
+ },
+ {
+  "item": "storeys 7 to 10",
+  "what_is_missing": "They have the same plan as storey 6 and are shown with its light maps.",
+  "what_we_assumed": "The slightly larger piece of sky seen from higher up is neglected.",
+  "confidence": 0.9
+ },
+ {
+  "item": "baked light, state of doors and blinds",
+  "what_is_missing": "No data on blinds; doors are baked closed.",
+  "what_we_assumed": "Every storey is baked with clear windows, closed doors and all its lamps at full power; the app scales daylight and lamps, single offices cannot be darkened separately.",
+  "confidence": 0.8
+ },
+ {
+  "item": "trees in front of the lower storeys",
+  "what_is_missing": "Trees and plants of the plaza are not part of the baked light, the leaf textures are only stored compressed.",
+  "what_we_assumed": "Sky light in the lobby and on the first floor is up to about 10 % too high behind trees. Direct sun is not affected, its shadows are computed in the app.",
+  "confidence": 0.7
  }
 ]

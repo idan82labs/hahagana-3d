@@ -303,6 +303,20 @@ def waiting(rng, n=1, kind="bench"):
     return g.zone("lounge", -w / 2, 0, w / 2, d + .7)
 
 
+def waiting_island(rng, n=1):
+    """free-standing waiting area: benches back to back, a green divider at one end"""
+    g = Group("waiting")
+    w = n * 1.93
+    for i in range(n):
+        x = (i - (n - 1) / 2) * 1.93
+        g.it("waiting_bench", x, -.31, 180).it("waiting_bench", x, .31, 0)
+    g.it("plant_trough", w / 2 + .32, 0, 90)
+    for s in (-1, 1):
+        g.clear(0, s * (.60 + .45), w, .9).reach_any((-w / 4, s * 1.15), (w / 4, s * 1.15), (0, s * 1.15))
+    g.meta.update(seats=6 * n)
+    return g.zone("lounge", -w / 2, -1.2, w / 2 + .6, 1.2)
+
+
 # ------------------------------------------------------------------ reception
 def reception(rng, w=2.8, staff=1, back=True, wall="slats"):
     """counter in front of a feature wall: wall at y = 0, staff between, visitors at +y"""
@@ -457,6 +471,40 @@ def exam_free(rng, lamp=True, trolley=True, dental=False):
         g.clear(.80, 0, .95, 1.9).clear(-.78, .2, .90, 1.5)
     g.reach((.95, -.8)).reach_any((-.95, .3), (0, 1.35))
     g.meta["beds"] = 1
+    return g
+
+
+def scanner(rng):
+    """bed with an ultrasound unit (screen on a trolley) beside its head"""
+    g = Group("treat")
+    g.it("exam_bed", 0, 0).it("med_trolley", .86, -.62, 180).it("pc_monitor", .86, -.61, 180, z=.959, solid=False).it("exam_stool", .86, .12, rng.uniform(0, 360))
+    g.clear(.85, .1, 1.0, 2.0).clear(-.78, .2, .90, 1.5)
+    g.reach((.86, .85)).reach_any((-.95, .3), (0, 1.35))
+    g.meta["beds"] = 1
+    return g
+
+
+def blood(rng):
+    """chair for taking blood, trolley and stool beside it (wall at y = 0)"""
+    g = Group("blood")
+    g.it("armchair_lounge", 0, .42, rng.uniform(-4, 4)).it("med_trolley", .74, .30, 0).it("exam_stool", .72, .95, rng.uniform(0, 360))
+    g.clear(.1, .82 + .40, 1.9, .8).reach((0, 1.25))
+    return g
+
+
+def beds(rng, n, p=2.15):
+    """recovery: beds with their heads to the wall (y = 0), screens between them"""
+    g = Group("treat")
+    for i in range(n):
+        x = (i - (n - 1) / 2) * p
+        g.it("exam_bed", x, 1.0).it("chair_visitor", x + .65, .42, rng.uniform(-6, 6))
+        if i < n - 1:
+            g.it("acoustic_panel", x + p / 2 + .02, .98, 90, 1.8)
+    w = n * p
+    g.clear(0, 1.0, w - .3, 2.0).clear(0, 2.0 + .55, w, 1.1)
+    for i in range(n):
+        g.reach(((i - (n - 1) / 2) * p, 2.5))
+    g.meta["beds"] = n
     return g
 
 

@@ -8,6 +8,7 @@ WANT = {                                                                        
     "ficus": ("ficus_a", "ficus_b"), "olive": ("olive_a", "olive_b"), "carob": ("carob_a", "carob_b"), "eucalyptus": ("eucalyptus_a", "eucalyptus_b"), "jacaranda": ("jacaranda_a",), "street_young": ("street_young_a",), "pine": ("pine_aleppo_a",),
     "cypress": ("cypress_a", "cypress_b"), "broad_cone": ("broad_cypress_a", "broad_cypress_b"), "washingtonia": ("washingtonia_a", "washingtonia_b"), "date_palm": ("date_palm_a", "date_palm_b"),
     "Phoenix canariensis": ("canary_palm_a",), "Syagrus romanzoffiana": ("queen_palm_a",), "Schinus molle": ("olive_a",), "Acacia saligna / Pistacia thicket": ("carob_b", "olive_b")}
+SHOW = ("isl_E.1",)                                                                                          # bed before the entrance, planted by dress_scrub.py as in the architect's picture
 DESIGN = dict(ficus_a=(7.2, 6.2), ficus_b=(6.2, 5.6), olive_a=(4.7, 4.8), olive_b=(4.0, 4.1), carob_a=(5.4, 7.4), carob_b=(4.3, 5.2), eucalyptus_a=(16.6, 8.2), eucalyptus_b=(13.8, 9.0), jacaranda_a=(8.0, 7.6), pine_aleppo_a=(10.8, 8.0), street_young_a=(3.6, 1.8),
               cypress_a=(10.6, 1.5), cypress_b=(8.8, 1.8), broad_cypress_a=(14.2, 5.0), broad_cypress_b=(12.0, 4.6), washingtonia_a=(12.4, 3.0), washingtonia_b=(8.2, 3.2), date_palm_a=(8.9, 6.0), date_palm_b=(7.1, 5.6), canary_palm_a=(5.2, 7.0), queen_palm_a=(7.6, 5.0))      # height, crown; agreed with the tree builder, used until the file exists
 STAND = dict(ficus_b="ficus_a", olive_b="olive_a", carob_a="ficus_a", carob_b="ficus_a", eucalyptus_a="eucalyptus_b", jacaranda_a="ficus_a", street_young_a="ficus_a", washingtonia_b="washingtonia_a", date_palm_a="washingtonia_a", date_palm_b="washingtonia_a", canary_palm_a="washingtonia_a",
@@ -50,12 +51,14 @@ def build():
     def ok(x, y, r=.45): p = Point(x, y); return not kerbless(x, y) and not ROAD.hit(p, r) and not HOUSE.hit(p, r) and not FENCES.hit(p, .3) and not OURS.contains(p)
     def put(m, x, y, s, r):
         q = free_spot(x, y, lambda a, b: ok(a, b, .3 * s), 1.0)
-        if q: out.append(item(P(m), *q, feet(*q, .2) - .02 * s, r.random() * 360, s)); rep[m] += 1
+        if q and before_lens(*q): rep["(before a camera)"] += 1
+        elif q: out.append(item(P(m), *q, feet(*q, .2) - .02 * s, r.random() * 360, s)); rep[m] += 1
     for t in O["trees"]:
         x, y = t["p"]
         if dist(x, y) >= NEAR: continue
         r = rng(x, y, "tree"); sp, tax = t["species"], t.get("taxon"); p = Point(x, y)
         if OURS.contains(p) or any(math.dist(q, t["p"]) < 2.2 for q in taken): rep["(ours)"] += 1; continue
+        if sp == "shrub" and (surface_at(x, y) or {}).get("id") in SHOW: rep["(bed before the entrance)"] += 1; continue
         if sp == "shrub":
             if tax in ("Opuntia ficus-indica", "reeds", "Musa"):
                 if tax == "reeds": [put("reeds_a", x + dx, y + dy, t["h"] / 2.78 * r.uniform(.85, 1.1), r) for dx, dy in r.normal(0, t["crown_d"] * .22, (max(2, int(t["crown_d"] ** 2 / 2.5)), 2))]

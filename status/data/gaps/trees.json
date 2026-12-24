@@ -30,9 +30,9 @@
   "confidence": 0.7
  },
  {
-  "item": "Distance version (<id>_far.glb)",
-  "what_is_missing": "The instancer draws at most three levels of detail per asset",
-  "what_we_assumed": "Own file per tree with at most 16 triangles, for trees that always stand more than about 100 m from the camera; not used by any list yet",
+  "item": "Distance trees (assets/plants/trees_far.glb)",
+  "what_is_missing": "The instancer reads the fourth level (`far`) only from data/vehicles.json and data/furniture.json, not from data/plants.d",
+  "what_we_assumed": "Made like assets/vehicles/far.glb: one file, a node per tree, at most 16 triangles, `far` {glb, node} in data/plants.d/trees.json; until the instancer reads it LOD2 is drawn to the end",
   "confidence": 0.8
  }
 ]

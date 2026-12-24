@@ -83,6 +83,21 @@ pub fn inverse(d: &mut [f32], id: &[u16], n: usize) {
         d.chunks_exact_mut(n).zip(id.chunks_exact(n)).for_each(|(d, id)| step_line(d, id, 1 - i % 2, -k));
     }
 }
+/// Values `s` texels further to the right and down, inside the charts
+pub fn shift(d: &mut [f32], id: &[u16], n: usize, s: f32) {
+    for (d, id) in d.chunks_exact_mut(n).zip(id.chunks_exact(n)) {
+        for x in 0..n - 1 {
+            if id[x] == id[x + 1] {
+                d[x] += s * (d[x + 1] - d[x]);
+            }
+        }
+    }
+    for i in 0..n * (n - 1) {
+        if id[i] == id[i + n] {
+            d[i] += s * (d[i + n] - d[i]);
+        }
+    }
+}
 /// Every second texel in both directions, starting at (x, y)
 pub fn pick<T: Copy>(d: &[T], n: usize, x: usize, y: usize) -> Vec<T> {
     let m = n / 2;

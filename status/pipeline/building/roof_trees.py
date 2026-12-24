@@ -3,9 +3,9 @@
 
 They are grown with the tree kit of pipeline/site/trees: branches by space colonisation, twigs from its atlas (atlas_trees), LOD1 and LOD2 fitted to the covered area and the mean light of LOD0.
 Parameters: roof_design.json (own_trees).  roof.py calls update(); the growing runs in a process of its own because the modules of the kit have everyday names:
-  python3 roof_trees.py job.json [--sheet folder]      job = {"out": folder of the GLBs, "trees": {id: parameters}}
-A tree is grown again only when its parameters, this file, the kit or the layout of the atlas changed (stamp in the GLB)."""
-import hashlib, json, math, shutil, struct, subprocess, sys, tempfile
+  python3 roof_trees.py job.json [--sheet folder] [--force]      job = {"out": folder of the GLBs, "trees": {id: parameters}}
+A tree is grown again only when its parameters, wood(), grow(), fit() or the layout of the atlas changed (stamp in the GLB); --force after improvements of the kit."""
+import hashlib, inspect, json, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
 
@@ -63,7 +63,7 @@ def grow(id, q):
     tone = [r.normal() for _ in range(len(C))]; tn = S.tone_of(*q["tone"]); tints = lambda P, k, r_: np.clip(tn(P, k, r_, float(np.clip(((P - cc) / cr)[2] * .5 + .5, 0, 1)), tone[int(k)]), 0, 1); w = tw.get("lay", dict(branch=.6, out=.7, rand=.5, up=.15))
     thin = (sk.R <= tw["rmax"]) & (sk.P[:, 2] > low * .7) & (sk.par >= 0); run = np.linalg.norm(sk.P - sk.P[np.maximum(sk.par, 0)], axis=1)[thin].sum(); gap = .92 * run / max(50, ca[0] - 2 * sum(not k for k in sk.kids))          # twigs share the length of the thin branches
     cd = S.leafcards(sk, C, R, tw["cells"], r, ca[0], cc, tw["rmax"], gap, tw["scale"], w, tw.get("curl", (-.1, .5)), tints=tints, tip_n=2, z0=low * .7, squash=(1, 1, sq)); placed = len(cd); S.fill(cd, C, R, cc, tw["cells"], r, q.get("fill", 0), tw.get("fill_scale", (1, 1)), tints, H=H); fd = T.Field(cd, q.get("field", .20))
-    bn = S.blend_normals(C, R, cc, cr, .62, (1, 1, sq)); L = T.Mesh(); T.foliage(L, cd, bn, (2, 1), .72, fd, ao=(.13, 1.0, .9), shade=.18); B = T.Mesh(); ph = [(k, s, r.uniform(0, 6.283)) for k, s in ((3, .3), (5, .2))]; foot = S.rootfoot(r, 5, r0 * 1.9, r0 * 1.6, r0 * 1.3); fl = S.flutes(((2, .5), (3, .4)), .10, .8, .5, .04, q["seed"]); fr = (.34, max(.06, r0 * 1.6), ph)
+    bn = S.blend_normals(C, R, cc, cr, .62, (1, 1, sq)); L = T.Mesh(); T.foliage(L, cd, bn, (2, 1), .72, fd, ao=(.13, 1.0, .9), shade=.18); B = T.Mesh(); ph = [(k, s, r.uniform(0, 6.283)) for k, s in ((3, .3), (5, .2))]; foot = S.rootfoot(r, 5, r0 * .55, r0 * 1.8, r0 * 1.1); fl = S.flutes(((2, .5), (3, .4)), .10, .8, .5, .04, q["seed"]); fr = (.14, max(.05, r0 * 1.6), ph)
     S.branches(sk, B, 1.0, q["wood"][0], (q.get("sides", 14), 3), flare=fr, bumps=lambda th, l, P: fl(th, l, P) + foot(th, l, P), bumps_r=r0 * .7, wind=S.wind_of(sk), r=r); T.occlude_bark(B, fd)
     t = S.lower(dict(lods=[{q["leaf"]: L, q["bark"]: B}], size=(H, W), sk=sk, cards=cd, clumps=(C, R), field=fd, normals=bn, r=r, crown=(cc, cr), flare=fr), q["leaf"], q["bark"], 1.0, bend=.72, n1=(q["wood"][1], ca[1]), n2=(q["wood"][2], ca[2])); t["placed"] = (placed, ca[0]); t["gap"] = gap; return t
 
@@ -87,16 +87,24 @@ def fit(t, q):
     return msg
 
 
+def tidy(t, bark):
+    """drops bark triangles that fold over inside a fork"""
+    from treekit import Mesh
+    for l in t["lods"]:
+        a, f = l[bark].done(); g = np.cross(a[f[:, 1], :3] - a[f[:, 0], :3], a[f[:, 2], :3] - a[f[:, 0], :3]); bad = (g * a[f, 3:6].sum(1)).sum(1) <= 0
+        if bad.any(): m = Mesh(); m.a, m.f, m.n = [a], [f[~bad]], len(a); m.k = [np.full(int((~bad).sum()), -1)]; l[bark] = m
+
+
 def main(job, sheets=None):
     sys.path.insert(0, str(KIT)); import common, treekit
-    lay = common.ATL / "atlas_trees.json"; src = [Path(__file__), *[KIT / f"{m}.py" for m in ("species", "skeleton", "treekit", "common")], lay]; out = Path(job["out"]); store = common.SCRATCH / "building/roof_trees"; store.mkdir(parents=True, exist_ok=True); miss = [str(p) for p in src if not p.exists()]
-    if miss: print("PROBLEM the trees stay as they are, missing: " + ", ".join(miss)); return
-    base = hashlib.sha256(b"".join(p.read_bytes() for p in src))
+    lay = common.ATL / "atlas_trees.json"; out = Path(job["out"]); store = common.SCRATCH / "building/roof_trees"; store.mkdir(parents=True, exist_ok=True)
+    if not lay.exists(): print(f"PROBLEM the trees stay as they are: {lay} is missing (pipeline/site/trees/atlas.py)"); return
+    base = hashlib.sha256(b"".join([lay.read_bytes()] + [inspect.getsource(f).encode() for f in (wood, grow, fit)])); force = "--force" in sys.argv
     for id, q in job["trees"].items():
         h = base.copy(); h.update(json.dumps([id, q], sort_keys=True).encode()); st = h.hexdigest()[:16]; f = out / NAME.format(id); c = store / f"{id}_{st}.glb"
-        if f.exists() and info(f).get("stamp") == st and not sheets: continue
-        if not c.exists() or sheets:
-            t = grow(id, q); msg = fit(t, q)
+        if f.exists() and info(f).get("stamp") == st and not sheets and not force: continue
+        if not c.exists() or sheets or force:
+            t = grow(id, q); msg = fit(t, q); tidy(t, q["bark"])
             for m in msg: print(m.replace("PROBLEM ", f"PROBLEM tree {id}: ").replace("note ", f"note tree {id}: "))
             tmp = c.with_suffix(".tmp"); treekit.write_glb(tmp, t["lods"], extras={"stamp": st, "atlas": hashlib.sha256(lay.read_bytes()).hexdigest()[:16], "crown": t["box"]}); tmp.replace(c)
             if sheets:

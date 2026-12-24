@@ -190,7 +190,7 @@ def balcony(K, R, poly, solids, rail, nodes, z_top=-.015, z_bot=-.45, face="fac_
         if i: hbar(T, R, a - .003, a + .003, [(.010, zf + .01), (.010, kerb - .008), (fr, kerb - .008), (fr, zf + .01)], "fac_joint", False, False)
     if dark is not None:                                                 # deep bronze beam, set back below the white edge
         ds, bw = .080, .220; hbar(T, R, s0, s1, [(ds, z_bot + .004), (ds, zf + .002), (ds + bw, zf + .002), (ds + bw, z_bot + .004), (ds + bw - .004, z_bot), (ds + .004, z_bot)], "fac_beam", True, True); flat(T, R, s0, s1, fr, ds, zf + .001, face, False)
-    if led: led_h(K, R, s0, s1, 0.0, led, nodes["led"], c0=False, c1=False)
+    if led: led_h(K, R, s0, s1, 0.0, led, nodes["led"], c0=False, c1=False, mat="led_slab")
     inset = fr if dark is None else ds + bw; zs = z_bot + .02 if dark is None else -SLAB - .012; under = Polygon([R.xy(-1, -1), R.xy(R.L + 1, -1), R.xy(R.L + 1, inset), R.xy(-1, inset)])
     sof = [q for g in body for q in polys_of(g.difference(under))]; soffit(K, sof, zs, nodes, R=R, step=panel_step, lights=lights)
     if dark is None: hbar(T, R, s0, s1, [(fr, z_bot), (fr, z_bot + .034), (fr - .004, z_bot + .034), (fr - .004, z_bot)], face, False, False)

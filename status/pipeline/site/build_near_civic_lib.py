@@ -179,7 +179,7 @@ def coping(p, mat, ring, t, z, h=.05, over=.03, closed=True, col=(1, 1, 1, 1)):
     sweep(p, mat, ring, [(over - .012, z), (over, z), (over, z + h), (-t - over, z + h), (-t - over, z), (-t - over + .012, z)], closed, col=col)
 
 
-def roof(p, mat, ring, z, cell=1.6, key="r", stain=.12, edge=.7, ao0=.55, holes=(), uv_org=(0, 0), rot=None, tint=(1, 1, 1), slope=None):
+def roof(p, mat, ring, z, cell=1.6, key="r", stain=.12, edge=.7, ao0=.55, holes=(), uv_org=(0, 0), tint=(1, 1, 1), slope=None):
     """roof surface with worn patches and darker edges in the vertex colour (grid clipped by the outline)"""
     from shapely.geometry import Polygon, box
     from shapely import distance, points

@@ -39,9 +39,9 @@ export function writeOffices(T, M) {
     for (let i = 0; i < w; i++) { const a = q + 4 + i * 4, b = q + 20 + i * 4; T.set([fix(D[a], 512, 8) | fix(D[a + 1], 512, 8) << 16, fix(D[a + 2], 512, 8) | fix(D[a + 3], 512, 8) << 16, fix(D[b], 4096) | fix(D[b + 1], 4096) << 16, h(D[b + 2] * D[q + 3])], (ROW + at) * 8 + i * 4); } at += cells;
   }
 }
-let noMap = null; /** the lamp maps of the material system may be replaced at any time: hand the current ones on. place(level) -> uRtLevel.z; baked: lightmaps (holder in mat_bake.js) of floor `level`, called `id` in the manifest */
-export function shareLight(U, M, place, baked, level, id) {
+let noMap = null; /** the lamp maps of the material system may be replaced at any time: hand the current ones on. place(level) -> uRtLevel.z; baked: lightmaps (holder in mat_bake.js) of floor `level` */
+export function shareLight(U, M, place, baked, level) {
   const V = M.uniforms, t = V.uGlassT.value; for (const k of ['uOutTex', 'uOutXf', 'uOutCol', 'uCeil', 'uCeilXf', 'uCeilTexel']) if (V[k]?.value) U[k].value = V[k].value;
   U.uRtGlassT.value.set(t.x, t.y, t.z); U.uRtLevel.value.forEach((l, i) => l.set(V.uLevelY.value[i], V.uLevelOpen.value[i], place(i), V.uCeilOn.value[i]));
-  const on = baked?.lm.x > .5 && baked.tex.value; U.uRtLmPar.value.set(on ? 1 : 0, on ? baked.lm.y : 0, level, 0); noMap ??= U.uRtLm.value; U.uRtLm.value = on ? baked.tex.value : noMap; if (on) { baked.scale.value.forEach((s, i) => U.uRtLmScale.value[i].copy(s)); const m = M.bake.manifest.lightmaps, e = typeof m[id] === 'string' ? m[m[id]] : m[id]; U.uRtLmTint.value.forEach((v, i) => { const t = (i > 1 && e?.tint?.B || e?.tint?.A)?.[i & 1]; t ? v.fromArray(t) : v.setScalar(1); }); } // never the deleted map of a floor that was left
+  const on = baked?.lm.x > .5 && baked.tex.value; U.uRtLmPar.value.set(on ? 1 : 0, on ? baked.lm.y : 0, level, 0); noMap ??= U.uRtLm.value; U.uRtLm.value = on ? baked.tex.value : noMap; if (on) { baked.scale.value.forEach((s, i) => U.uRtLmScale.value[i].copy(s)); baked.tint?.value.forEach((t, i) => U.uRtLmTint.value[i].copy(t)); } // never the deleted map of a floor that was left
 }

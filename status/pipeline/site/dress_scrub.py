@@ -1,4 +1,4 @@
-"""Ground cover of the open land, medians, islands and verges, hedges of the survey, manholes and gratings -> data/instances/site_scrub.json.
+"""Ground cover of the open land, medians, islands and verges, hedges of the survey -> data/instances/site_scrub.json.  (Manhole covers and gratings belong to the ground.)
 Every plant comes from a cell of a fixed grid with its own random numbers, so a small change of the ground changes only the plants next to it.  Rich within 60 m of the building, thinning outwards, nothing beyond FAR.
 `t` = lowest quality that shows the item (0 low, 1 medium, 2 high)."""
 from collections import Counter
@@ -14,9 +14,12 @@ STONES = [("stone_a", .6, .6, 1.4), ("stone_b", .3, .6, 1.2), ("stone_c", .1, .5
 RECIPE = {
     "field": [(3.6, .8, .5, BUSH), (1.4, .55, .8, DRY), (3.8, .5, .4, STONES)], "verge": [(2.6, .6, .6, BUSH), (1.05, .3, .9, DRY), (4.5, .4, .3, STONES)], "grass": [(5.5, .8, .35, BUSH), (1.5, .5, .75, DRY), (5, .5, .3, STONES)], "graves": [(2.2, .6, .5, DRY)],
     "soil": [(7, .8, .25, BUSH), (2.0, .7, .6, LOWDRY), (2.6, .5, .5, STONES)], "median_dry": [(3.2, .5, .5, [("silver_shrub_a", 1, .4, .65)]), (.95, .35, .85, LOWDRY)], "median": [(1.35, .3, .85, LOWBUSH), (1.0, .3, .5, LOWDRY)],
-    "garden": [(1.25, .3, .85, GARDEN), (1.1, .3, .6, COVER)], "gravel": [(2.4, .7, .4, LOWDRY)]}
-WHICH = [("med_BY_E1", "median_dry"), ("med_NE.6", "median_dry"), ("med_NE.0", "median_dry"), ("med_", "median"), ("isl_", "median"), ("sw_nw_bed", "median"), ("tear_green", "field"), ("s_verge_soil", "soil"), ("s_verge", "verge"), ("fs_garden", "garden"), ("cul_garden", "garden"), ("cul_bed", "garden"), ("w_bed", "garden"),
+    "island": [(1.0, 0, .95, LOWBUSH), (.9, .2, .45, LOWDRY)],
+    "garden": [(1.25, .3, .85, GARDEN), (1.1, .3, .6, COVER)], "gravel": [(2.4, .7, .4, LOWDRY)],
+    "show": [(.8, 0, .95, [("lavender_a", .42, .6, .85), ("salvia_a", .2, .5, .7), ("pennisetum_b", .16, .4, .6), ("silver_shrub_a", .22, .4, .65)])]}                  # island before the entrance: lavender and grasses as in the architect's picture (brochure p13)
+WHICH = [("isl_E.1", "show"), ("med_BY_E1", "median_dry"), ("med_NE.6", "median_dry"), ("med_NE.0", "median_dry"), ("med_", "median"), ("isl_", "island"), ("sw_nw_bed", "median"), ("tear_green", "field"), ("s_verge_soil", "soil"), ("s_verge", "verge"), ("fs_garden", "garden"), ("cul_garden", "garden"), ("cul_bed", "garden"), ("w_bed", "garden"),
          ("cem_ground", "graves"), ("nat_grass", "grass"), ("s_e_field", "grass"), ("nat_spoil", "soil"), ("nat_soil", "soil"), ("nat_bare", "soil"), ("w_lot_dirt", "soil"), ("cem_soil", "soil"), ("s_s_field", "soil"), ("cul_verge", "soil"), ("nat_lane_gravel", "gravel"), ("nat_grey", "gravel"), ("nat_base", "field"), ("fs_base", "field")]
+NATURAL = {"mulch", "soil_dry", "grass_dry", "scrub", "grass_lawn", "gravel"}                                        # nothing grows on the paved parts of medians and islands
 KEEP = {"plot", "plaza", "path", "road", "sidewalk", "building"}                                                      # these groups stay clean (our own plot belongs to the plaza team)
 
 
@@ -53,6 +56,7 @@ def hedges(out, rep):
         if dist(c.x, c.y) > 260: continue
         def put(name, s, w, rot, sc, sink=.03, **kw):
             p, e = l.interpolate(s), l.interpolate(min(s + .3, l.length)); f = l.interpolate(max(s - .3, 0)); a = math.atan2(e.y - f.y, e.x - f.x); x, y = p.x - w * math.sin(a), p.y + w * math.cos(a)
+            if HOUSE.hit(Point(x, y), .1) or before_lens(x, y): return
             if in_zone(x, y, 1): h = top_z(x, y)
             else: h = float(np.interp(s, at, z))
             out.append(item(P(name), x, y, h - sink, math.degrees(a) + rot, sc, **kw)); rep["hedges"] += 1
@@ -83,7 +87,7 @@ def build():
                     if math.hypot(u - x, v - y) < (r + q) * (.8 if shrub else .55): return False
         return True
     for s, poly in SURF:
-        if s["group"] in KEEP: continue
+        if s["group"] in KEEP or s["kind"] not in NATURAL: continue
         kind = next((v for k, v in WHICH if s["id"].startswith(k)), None)
         if kind is None or poly.area < 2: continue
         x0, y0, x1, y1 = poly.bounds
@@ -97,8 +101,8 @@ def build():
                     if f_ <= .05 or a > share * f_ or noise(x, y, 7 if kind in ("field", "grass", "soil", "verge") else 3, n) < patchy * .62 * (1 if f_ > .9 else 1.15): continue
                     m = box_of((S_ if stone else P)(name))
                     if m is None: continue
-                    q = Point(x, y); rad = (m[1][0] - m[0][0]) * sc / 2; big = m[1][2] * sc > .62 and not stone; edge = min(rad * (.8 if big else .45), .55 if kind.startswith("median") else 9)
-                    if not poly.contains(q) or not in_zone(x, y, 1): continue
+                    q = Point(x, y); rad = (m[1][0] - m[0][0]) * sc / 2; big = m[1][2] * sc > .62 and not stone; edge = min(rad * (.8 if big else .45), .55 if kind.startswith(("median", "island")) else 9)
+                    if not poly.contains(q) or not in_zone(x, y, 1) or before_lens(x, y): continue
                     if clean.hit(q, edge) or HOUSE.hit(q, .3 + rad * .5) or walls.hit(q, .18 + rad * (.55 if big else .3)) or outlines.hit(q, .1 + rad * .3) or OURS.contains(q) or not free(x, y, rad, big or stone): continue
                     add(x, y, rad); t = 0 if big and f_ > .5 or e < .16 * f_ else 1 if e < .5 * f_ else 2
                     out.append(item((S_ if stone else P)(name), x, y, round(top_z(x, y) - (.02 if stone else .03 + .03 * sc), 2), round(b * 360), round(sc, 2), **({"t": t} if t else {}))); rep[kind + (" stones" if stone else "")] += 1
@@ -109,22 +113,7 @@ def build():
             r = np.random.default_rng(zlib.crc32(f"{k},{i}".encode())); p, e = l.interpolate((i + r.random()) * .8), l.interpolate(min((i + 1.2) * .8, l.length)); h = math.atan2(e.y - p.y, e.x - p.x); w = r.choice([-1, 1]) * r.uniform(.22, .5); x, y = p.x - w * math.sin(h), p.y + w * math.cos(h); q = Point(x, y); s = surface_at(x, y) if in_zone(x, y, 1) else None
             if s is None or s["group"] in KEEP - {"path"} or s["kind"] in ("asphalt", "asphalt_old", "concrete_light") or OURS.buffer(1).contains(q) or r.random() > .5 or outlines.hit(q, .15) or HOUSE.hit(q, .2) or not free(x, y, .25, False): continue
             sc = r.uniform(.38, .72); add(x, y, .3); out.append(item(P("grass_dry_b" if r.random() < .7 else "grass_dry_a"), x, y, top_z(x, y) - .04, r.uniform(0, 360), sc, t=1 if r.random() < .5 else 2)); rep["foot of fences"] += 1
-    # ---- manholes in the carriageways and pavements, gratings at the kerbs
-    for k in ("by_se_outer", "by_nw_outer", "by_nw_inner", "hst_in", "sst", "ne_left", "by_right_to_ne"):
-        l = PATHS[k]; n = int(l.length / 38)
-        for i in range(n):
-            r = np.random.default_rng(zlib.crc32(f"mh{k}{i}".encode())); s = (i + r.uniform(.2, .8)) * 38; p, e = l.interpolate(s), l.interpolate(s + .5); h = math.atan2(e.y - p.y, e.x - p.x); w = r.uniform(-.9, .9); x, y = p.x - w * math.sin(h), p.y + w * math.cos(h)
-            if dist(x, y) > 130 or not in_zone(x, y, 1) or not ROAD.hit(Point(x, y)): continue
-            out.append(item(S_("manhole_round"), x, y, top_z(x, y) + .004, math.degrees(h) + r.uniform(-20, 20), 1)); rep["manholes"] += 1
-    for k, side in (("by_se_outer", -1), ("by_nw_outer", 1), ("hst_in", -1), ("sst", -1)):
-        l = PATHS[k]; n = int(l.length / 24)
-        for i in range(n):
-            s = (i + .5) * 24; p, e = l.interpolate(s), l.interpolate(s + .5); h = math.atan2(e.y - p.y, e.x - p.x); u, v = -math.sin(h), math.cos(h); w = next((w for w in np.arange(1.2, 5.5, .05) if not ROAD.hit(Point(p.x + side * w * u, p.y + side * w * v))), None)
-            if w is None or dist(p.x, p.y) > 130: continue
-            w -= .3; x, y = p.x + side * w * u, p.y + side * w * v
-            if not in_zone(x, y, 1) or not ROAD.hit(Point(x, y)): continue
-            out.append(item(S_("drain_grating"), x, y, top_z(x, y) + .004, math.degrees(h), 1)); rep["gratings"] += 1
-    out.sort(key=lambda q: q.get("t", 0)); n = write_list("site_scrub", "Hedges, shrubs, dry grass and stones of the open land, manholes and gratings. t = lowest quality that shows it (0 low, 1 medium, 2 high).", out)
+    out.sort(key=lambda q: q.get("t", 0)); n = write_list("site_scrub", "Hedges, shrubs, dry grass and stones of the open land. t = lowest quality that shows it (0 low, 1 medium, 2 high).", out)
     return out, {"items": n, "by kind": dict(rep), "models": dict(Counter(q["id"].split("/")[-1][:-4] for q in out).most_common()), "shown on low / medium / high": [sum(q.get("t", 0) <= t for q in out) for t in range(3)], "kB": round((OUT / "data/instances/site_scrub.json").stat().st_size / 1024)}
 
 

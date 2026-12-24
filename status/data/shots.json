@@ -8,7 +8,7 @@
   "roof_terrace": { "eye": [35.0, 8.0, 46.56], "look": [60.0, 8.0, 46.56], "fov": 66.33, "pp": [0.1284, 0.5307], "size": [588, 941], "time": 18.9, "ref": "p4", "note": "approximate: the reference is a repainted picture with its own proportions. Direction, horizon and canopy front edge fit; its louvres are closer and its terrace is about half as deep as in the design, so balustrade and tree do not coincide" },
   "aerial_roof": { "eye": [-50.971, -117.0, 78.224], "look": [-19.923, -69.303, 59.222], "fov": 18.161, "pp": [0.49763, 0.83895], "roll": -0.033, "size": [1066, 730], "time": 19.45, "ref": "p5", "note": "eye raised 3.80 m against the solve (z 74.42) because the reference has one storey less: roof objects fall on the same pixels. Tele crop of the aerial_dusk render (same eye)" },
   "aerial_dusk": { "eye": [-50.971, -117.0, 74.424], "look": [-19.923, -69.303, 55.422], "fov": 43.849, "pp": [0.50357, 0.51023], "roll": -0.033, "size": [1066, 730], "time": 19.35, "ref": "p24", "note": "eye as solved (not raised): ground, plaza and shop level coincide with the reference, the roof sits 3.80 m higher" },
-  "lobby": { "eye": [2.5, 15, 1.6], "look": [18, 23, 2.6], "fov": 60, "time": 17.0, "ref": "p11" },
+  "lobby": { "eye": [2.52, 14.8, 1.6], "look": [18, 23, 2.6], "fov": 60, "time": 17.0, "ref": "p11" },
   "elevator_lobby": { "eye": [6, 26, 1.6], "look": [24, 31, 2.8], "fov": 62, "time": 8.5, "ref": "p12" },
   "office_sw": { "eye": [3.42, 4.22, 31.3], "look": [-0.58, -2.7, 30.55], "fov": 66, "time": 17.5, "ref": null, "note": "corner office L07-5" },
   "office_ne": { "eye": [28.63, 32.66, 31.3], "look": [24.63, 39.59, 30.55], "fov": 66, "time": 9.5, "ref": null, "note": "office L07-1, slanted rear side" },

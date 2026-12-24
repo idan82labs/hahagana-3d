@@ -3,14 +3,16 @@
     python3 status/pipeline/site/build_plaza.py            all parts
     PLAZA_OUT=/tmp/x GROUND_SITE_DIR=/tmp/y python3 …      drafts
 
-Shapes come from data/site/ground.json (surfaces, stairs, walls, curbs inside the plot) and data/photogrammetry.json; nothing is measured here.
+Shapes come from data/site/ground.json (surfaces, stairs, walls, curbs inside the plot), data/plan/L00.json (outline of the building, the paving runs 12 cm under it)
+and data/photogrammetry.json; nothing is measured here. Run it again when one of them changes.
 """
 import sys
 
 from build_plaza_lib import *                                                  # noqa: F401,F403
 from build_plaza_lib import _site_edge  # noqa: F401
 
-K = Kit(); BUILDING = Polygon(surf("plaza")["holes"][0]).buffer(.3, join_style=2)       # the survey keeps 0.3 m inside the façade line
+PLAN = ROOT / "data/plan/L00.json"; K = Kit()
+BUILDING = Polygon(json.loads(PLAN.read_text())["outline"]).buffer(0) if PLAN.exists() else BUILDING_HOLE.buffer(.3, join_style=2)       # the line the podium stands on; the hole of the survey is only roughly 0.3 m inside it and turned by a degree
 ZP = surf("plaza")["dz"]                                                       # top of the paving (thresholds of the building are at 0)
 
 
@@ -50,7 +52,7 @@ def outside(x, y): return _site_edge.z_out(x, y)
 
 # ------------------------------------------------------------------ paving
 def paving():
-    p = K.part("site/floor"); A = poly("plaza").union(BUILDING.buffer(-.2)).difference(BUILDING.buffer(-.12, join_style=2)); edge = unary_union([poly("plaza").exterior, BUILDING.exterior])
+    p = K.part("site/floor"); A = poly("plaza").union(BUILDING_HOLE.buffer(.1, join_style=2)).difference(BUILDING.buffer(-.12, join_style=2)); edge = unary_union([poly("plaza").exterior, BUILDING.exterior])
     for f in G["stairs"]: A = A.difference(top_slab(f))
     band = unary_union([LineString(curb(i)["path"]).buffer(.36, cap_style=2, join_style=2) for i in ("k_plaza_bed_w", "k_plaza_bed_e", "k_plaza_hedge") if curb(i)]).intersection(A)
     sw = LineString([(-.55, -.56), (BUILDING.bounds[2] + .1, -.56)]); nw = LineString([(-.55, -.56), (-.55, 27.3)]); drain = unary_union([sw, nw]).buffer(.065, cap_style=2, join_style=2).intersection(A); slot = unary_union([sw, nw]).buffer(.006, cap_style=2, join_style=2)

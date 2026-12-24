@@ -85,6 +85,17 @@ def rect(x, y, rot, w, l, grow=0.0):
     return Polygon([(x + u * c - v * s, y + u * s + v * c) for u, v in ((-a, -b), (a, -b), (a, b), (-a, b))])
 
 
+LENS = [(s["eye"], s["look"], 14 if k == "sw_facade" else 2.4) for k, s in opt("data/shots.json", {}).items() if k in ("sw_facade", "dusk_corner", "entrance", "cafe")]
+
+
+def before_lens(x, y):
+    """no plants right in front of the architect's cameras; the one of sw_facade lies below the slope behind the pavement, whose plants would hang in the sky there"""
+    for e, l, reach in LENS:
+        dx, dy = x - e[0], y - e[1]; h = math.atan2(l[1] - e[1], l[0] - e[0]); f, r = dx * math.cos(h) + dy * math.sin(h), dx * math.sin(h) - dy * math.cos(h)
+        if math.hypot(dx, dy) < reach and f > -.5 and abs(r) < 1.25 * f + .8: return True
+    return False
+
+
 def free_spot(x, y, ok, reach=3.0, step=.25):
     """nearest point at which ok(x, y) holds, None if there is none within reach"""
     if ok(x, y): return x, y

@@ -18,7 +18,7 @@ T = {"partition": .10, "partition_glass": .05}
 FACE = {"partition": "part", "partition_glass": "pglass"}
 DOORS = {"partition": ("single", 2.12), "partition_glass": ("glass", 2.35)}
 ZONE = {"private": "private", "ceo": "private", "focus": "private", "assist": "private", "meeting": "meeting", "board": "meeting", "huddle": "meeting", "consult": "clinic", "treat": "clinic", "dental": "clinic",
-        "imaging": "clinic", "control": "clinic", "lab": "clinic", "sterile": "storage", "store": "storage", "staff": "kitchen", "lounge": "lounge", "waiting": "lounge", "recovery": "clinic"}
+        "treat2": "clinic", "imaging": "clinic", "control": "clinic", "lab": "clinic", "sterile": "storage", "store": "storage", "staff": "kitchen", "lounge": "lounge", "waiting": "lounge", "recovery": "clinic"}
 
 
 def clean(g):
@@ -62,6 +62,8 @@ class Layout:
         q.o, q.rng, q.free, q.faces, q.rooms, q.walls, q.S, q.lost = s.o, s.rng, s.free, list(s.faces), list(s.rooms), list(s.walls), s.S and s.S.copy(), s.lost
         return q
 
+    _fa = None                                         # the faces as arrays
+
     # -- outline
     def classify(s, a, b):
         """a piece of an outline -> Edges by what stands behind it; kind 'gap' where there is nothing yet"""
@@ -70,8 +72,12 @@ class Layout:
         u = (b - a) / L
         n = left(u)
         cov = []
-        for f in reversed(s.faces):
-            if f.u @ u > .9998 and abs((f.a - a) @ n) < .02 and abs((f.b - a) @ n) < .02:
+        if s._fa is None or s._fa[0] != len(s.faces):
+            s._fa = len(s.faces), np.array([f.u for f in s.faces]), np.array([f.a for f in s.faces]), np.array([f.b for f in s.faces])
+        _, U, A, Z = s._fa
+        for k in np.nonzero((U @ u > .9998) & (np.abs((A - a) @ n) < .02) & (np.abs((Z - a) @ n) < .02))[0][::-1]:
+            f = s.faces[k]
+            if True:
                 p, q = max(0., (f.a - a) @ u), min(L, (f.b - a) @ u)
                 for x, y, _ in cov:                   # newest face wins
                     if p < y and q > x:
@@ -144,7 +150,7 @@ class Layout:
         """put the door of a room next to the left (a) or right (b) end of its front, or at a distance from the left end"""
         f = r.front
         t = off + w / 2 if pos == "a" else f.L - off - w / 2 if pos == "b" else float(pos)
-        if t - w / 2 < .05 or t + w / 2 > f.L - .05:
+        if t - w / 2 < .08 or t + w / 2 > f.L - .08:
             return False
         k, h = DOORS[r.kind]
         g = -1 if t < f.L / 2 else 1                  # hinge on the side of the nearer end
@@ -162,6 +168,10 @@ class Layout:
         w = d["w"]
         S.block([[*f.p(d["t"], .475), w / 2 + .06, .475, *f.u, 0, 2.1]], DOOR)
         S.acc.append(tuple(f.p(d["t"], .55)))
+        for q in s.o.doors:                             # a room with its own way out to the terrace
+            if r.net.distance(Point(q.c + q.n * .4)) < .05:
+                S.block(q.swing + [q.landing(1.0)], DOOR)
+                S.acc.append(tuple(q.c + q.n * .6))
         r.S = S
         return S
 
@@ -177,7 +187,7 @@ class Layout:
         s.lost = sum(q.area for i, q in enumerate(g) if i != k)
         P = orient(g[k], 1.)
         E = s.outline(P)
-        S = Space(P, E, s.o.solids + s.o.fixtures, [d.c + d.n * .55 for d in s.o.doors if d.role == "entry" and P.distance(Point(d.c + d.n * .5)) < .05], s.o.axis)
+        S = Space(P, E, s.o.solids + s.o.fixtures, s.o.entries(P), s.o.axis)
         for d in s.o.doors:
             if P.distance(Point(d.c + d.n * .5)) < .05:
                 S.block(d.swing + [d.landing({"entry": 1.5, "shelter": 1.25, "other": 1.2, "terrace": 1.2}[d.role])], DOOR)
@@ -265,7 +275,7 @@ def _art(r, rng, n=1, avoid=()):
     for _ in range(n):
         g = G.art(rng)
         used = [q[1][:2] for q in S.groups if q[0] in ("art", "tv", "board")]
-        S.place(g, S.along(("wall", "part"), .1, gap=0), lambda P, _g: np.where(away(P, used) < 1.5, 9, 0) + np.abs(r.loc(P)[1] - r.D * .5) * .3 + (r.loc(P)[1] < .2) * 2, reach=False)
+        S.place(g, S.along(("wall", "part"), .1, gap=0, ends=.12), lambda P, _g: np.where(away(P, used) < 1.5, 9, 0) + np.abs(r.loc(P)[1] - r.D * .5) * .3 + (r.loc(P)[1] < .2) * 2, reach=False)
 
 
 def _tv(r, rng, at=None, w=1.65):
@@ -421,7 +431,7 @@ def huddle(r, rng):
     n = left(V2(f[1][2], f[1][3]))                     # the way the sofa looks: the screen hangs over there
     S.place(G.single("tv_wall", tag="tv"), S.along(("wall", "part"), .1, gap=0), lambda P, _: np.where(((P[:, :2] - f[1][:2]) @ n > 1.) & (np.abs((np.stack([-P[:, 3], P[:, 2]], 1)) @ n + 1) < .3), 0, 9) + np.abs((P[:, :2] - f[1][:2]) @ left(n)), tries=1, reach=False)
     if W * r.D > 9:
-        S.place([G.lounge(rng, "sofa", rug=False), G.single("armchair", clear=.5), G.single("pouf")], S.along(("wall", "part"), .05), lambda P, q: away(P, [f[1][:2]]), r=.38)
+        S.place([G.lounge(rng, "sofa", rug=False), G.single("armchair_lounge", clear=.5), G.single("pouf")], S.along(("wall", "part"), .05), lambda P, q: away(P, [f[1][:2]]), r=.38)
     _corner_plant(r, rng)
     _art(r, rng)
     return True
@@ -559,7 +569,88 @@ def loungeroom(r, rng):
     return bool(ok)
 
 
-FURNISH = {"private": private, "ceo": lambda r, g: private(r, g, True), "meeting": meeting, "board": lambda r, g: meeting(r, g, 16), "huddle": huddle, "focus": focus, "consult": consult, "treat": treat, "dental": dental,
+def imaging(r, rng):
+    """ultrasound or small diagnostics: bed free on both sides, the unit (screen on a trolley) at its head, worktop, cabinets"""
+    S = r.S
+    c = r.net.centroid
+    for lamp in (False, None):
+        g = G.exam_free(rng, False, False) if lamp is None else G.scanner(rng)
+        if S.place([g, g.mirror()], S.grid(.05, (0, 180, 90, 270), r.front.rot), lambda P, q: np.hypot(P[:, 0] - c.x, P[:, 1] - c.y) + (np.abs(r.loc(P)[2]) < 90) * .1, tries=30, r=.38):
+            break
+    else:
+        return False
+    for w, d in ((1.4, .7), (1.2, .7)):
+        g = G.doctor(rng, w, d, 1, 0)
+        if S.place([g, g.mirror()], S.along(("wall", "part"), .05, gap=0), lambda P, q: np.abs(r.loc(P)[1] - r.D * .7) * .2, tries=25, r=.36):
+            break
+    S.place(G.basin(rng), S.along(("wall", "part"), .05), lambda P, q: r.loc(P)[1], tries=25, r=.36)
+    S.place([G.storage(rng, 2, "med", .9), G.storage(rng, 1, "med", .9)], S.along(("wall", "part"), .1), None, tries=25, r=.36)
+    _art(r, rng)
+    return True
+
+
+def lab(r, rng):
+    """taking blood and small tests: chairs with trolleys, worktop with cabinets, basin, refrigerator, desk"""
+    S = r.S
+    n = 0
+    for _ in range(3 if r.net.area > 15 else 2):
+        used = [p[:2] for t, p, _ in S.groups if t == "blood"]
+        n += bool(S.place(G.blood(rng), S.along(("wall", "part", "glass"), .1, gap=.04), lambda P, q: np.abs(away(P, used) - 1.9) * .5 if used else S.dist(P, ("glass", "punched")) * .1, tries=20, r=.36))
+    if not n:
+        return False
+    S.place(G.basin(rng), S.along(("wall", "part"), .05), lambda P, q: r.loc(P)[1], tries=25, r=.36)
+    for k in (3, 2, 1):
+        if S.place(G.storage(rng, k, "low", 1.2, top=False), S.along(("wall", "part"), .1), None, tries=25, r=.36):
+            break
+    S.place(G.single("fridge", clear=.8), S.along(("wall", "part"), .1, gap=.02), None, tries=15, r=.36)
+    for w in (1.4, 1.2):
+        g = G.doctor(rng, w, .7, 1, 0)
+        if S.place([g, g.mirror()], S.along(("wall", "part"), .05, gap=0), None, tries=20, r=.36):
+            break
+    S.place([G.storage(rng, 2, "med", .9), G.storage(rng, 1, "med", .9)], S.along(("wall", "part"), .1), None, tries=20, r=.36)
+    _art(r, rng)
+    return True
+
+
+def recovery(r, rng):
+    """beds side by side with screens between them, a chair for whoever comes along, a place for the nurse"""
+    S = r.S
+    for n in (4, 3, 2):
+        f = S.place([G.beds(rng, n), G.beds(rng, n, 1.95)], S.along(("wall", "part"), .1), lambda P, q: r.loc(P)[1] * -.1, tries=25, r=.38)
+        if f:
+            break
+    else:
+        return treat(r, rng)
+    g = G.doctor(rng, 1.4, .7, 1, 0)
+    S.place([g, g.mirror()], S.along(("wall", "part"), .05, gap=0), lambda P, q: r.loc(P)[1], tries=25, r=.36)
+    S.place(G.basin(rng), S.along(("wall", "part"), .05), lambda P, q: r.loc(P)[1], tries=25, r=.36)
+    S.place([G.storage(rng, 2, "med", .9), G.storage(rng, 1, "med", .9)], S.along(("wall", "part"), .1), None, tries=20, r=.36)
+    _corner_plant(r, rng, ("plant_snake", "plant_monstera"))
+    _art(r, rng)
+    return True
+
+
+def assist(r, rng):
+    """administration: two to four desks, cabinets"""
+    S = r.S
+    c = r.net.centroid
+    got = 0
+    for n, both, L in ((2, True, 1.6), (2, True, 1.4), (1, True, 1.6), (1, True, 1.4), (2, False, 1.6), (2, False, 1.4), (1, False, 1.6), (1, False, 1.4)):
+        g = G.bench(n, rng, L, both=both, divider=both)
+        if S.place(g, S.grid(.05, (0, 90, 180, 270), r.front.rot), (lambda P, q: np.hypot(P[:, 0] - c.x, P[:, 1] - c.y)) if both else (lambda P, q: S.dist(P, ("wall", "part"))), tries=20, r=.38):
+            got = g.meta["desks"]
+            break
+    if not got:
+        return False
+    for k, kind in ((3, "tall"), (2, "tall"), (2, "low"), (1, "tall")):
+        if S.place(G.storage(rng, k, kind, 1.0), S.along(("wall", "part"), .1), lambda P, q: S.dist(P, ("glass", "punched")) * -.1, tries=25, r=.38):
+            break
+    _corner_plant(r, rng)
+    _art(r, rng)
+    return True
+
+
+FURNISH = {"imaging": imaging, "control": focus, "lab": lab, "recovery": recovery, "assist": assist, "private": private, "ceo": lambda r, g: private(r, g, True), "meeting": meeting, "board": lambda r, g: meeting(r, g, 16), "huddle": huddle, "focus": focus, "consult": consult, "treat": treat, "treat2": treat, "dental": dental,
            "store": store, "sterile": sterile, "staff": staff, "lounge": loungeroom}
 
 

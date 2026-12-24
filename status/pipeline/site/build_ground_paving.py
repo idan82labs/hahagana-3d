@@ -6,7 +6,7 @@ import mapbox_earcut as earcut
 import numpy as np
 import shapely
 from shapely import contains_xy, prepare, unary_union
-from shapely.geometry import LineString, MultiPoint, Polygon, box
+from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 
 import build_ground_data as D
 import build_ground_paint as paint
@@ -20,18 +20,18 @@ def near_laid(W, q):
     return not W.lo and q["group"] == "island" and q["kind"] in ("stone_beige_slabs", "concrete_light") and float(W.plotd(*np.mean(q["poly"], 0))) < FAR
 
 
-def lay(W, SC, stones, base, vary, seed, lift=.005, mat="site_concrete", node="site/median", warm=.05):
-    """flat stones (polygons) on the surfaces below them"""
-    stones = [p for p in stones if p.geom_type == "Polygon" and p.area > .0012]
-    if W.window: stones = [p for p in stones if W.window.contains(p.representative_point())]
-    if not stones: return 0
+def lay(W, SC, stones, base, vary, seed, lift=.005, mat="site_concrete", node="site/median", warm=.05, creases=()):
+    """flat stones (polygons) on the surfaces below them; creases = pieces of the surface, a stone that lies on two of them is cut"""
+    K = [(i, g) for i, p in enumerate(stones) for g in ([p] if len(creases) < 2 or any(c.covers(p) for c in creases) else [h for c in creases for h in _polys(p.intersection(c))]) if g.geom_type == "Polygon" and g.area > .0012 and (not W.window or W.window.contains(g.representative_point()))]
+    if not K: return 0
+    ids, stones = np.array([i for i, _ in K]), [g for _, g in K]
     P, T, own, n = [], [], [], 0
     for i, p in enumerate(stones):
         r = np.array(p.exterior.coords[:-1]); r = r if p.exterior.is_ccw else r[::-1]; m = len(r); t = earcut.triangulate_float64(r, np.array([m], np.uint32)).reshape(-1, 3).astype(int)
         if not len(t): continue
         a, b, d = r[t[:, 0]], r[t[:, 1]], r[t[:, 2]]; s = (b[:, 0] - a[:, 0]) * (d[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (d[:, 0] - a[:, 0]); t[s < 0] = t[s < 0][:, ::-1]; P.append(r); T.append(t + n); own.append(np.full(m, i)); n += m
     P, T, own = np.concatenate(P), np.concatenate(T), np.concatenate(own); z = W.mesh_z(P[:, 0], P[:, 1])
-    q = np.arange(len(stones)); a, b, e = rnd(q, seed, 1)[own], rnd(q, seed, 2)[own], rnd(q, seed, 3)[own]; f = 1 + vary * (a - .5) * 2 + .10 * fbm(P[:, 0], P[:, 1], .3, 3, 2); col = np.asarray(base)[None] * f[:, None] * np.stack([1 + warm * (b - .5), np.ones(len(P)), 1 - 1.6 * warm * (b - .5)], 1)
+    q = ids; a, b, e = rnd(q, seed, 1)[own], rnd(q, seed, 2)[own], rnd(q, seed, 3)[own]; f = 1 + vary * (a - .5) * 2 + .10 * fbm(P[:, 0], P[:, 1], .3, 3, 2); col = np.asarray(base)[None] * f[:, None] * np.stack([1 + warm * (b - .5), np.ones(len(P)), 1 - 1.6 * warm * (b - .5)], 1)
     dirt = .34 * np.exp(-W.near_curb(P[:, 0], P[:, 1], 1.0) / .22) * (.4 + .6 * e); col = paint.over(col, (.235, .21, .175), np.clip(dirt, 0, .5)); tilt = (np.stack([rnd(q, seed, 5), rnd(q, seed, 6)], 1)[own] - .5) * .02
     SC(node, mat).add(np.c_[P, z + lift + .002 * (e - .5)], T, np.c_[tilt, np.ones(len(P))], P + np.stack([a, b], 1) * 7, np.c_[col / paint.MEAN[mat], np.ones(len(P))]); return len(T)
 
@@ -70,14 +70,15 @@ def along_curb(C, s0, s1, o0, o1, pitch, gap):
 
 
 def build(W, SC):
-    n, sets = 0, {}
+    n, sets = 0, {}; round_ = unary_union([Point(D.b([c[:2]])[0]).buffer(c[2] + (.110 if c[3] in ("ring", "shaft") else .052), quad_segs=6) for c in D.COVERS])      # stones end at the covers
     for i, (q, p) in enumerate(zip(W.S, W.polys)):                               # islands: the pieces of one paving (flat part, ramps) together
-        if W.own[i] and near_laid(W, q): sets.setdefault((q["id"].split(".r")[0], q["kind"]), []).append(p.buffer(.002, join_style="mitre"))
+        if W.own[i] and near_laid(W, q): sets.setdefault((q["id"].split(".r")[0], q["kind"]), []).append(p)
     for i, ((name, kind), g) in enumerate(sorted(sets.items())):
-        for h in _polys(unary_union(g).difference(W.strips.buffer(.004))):
+        pieces = [c.buffer(.0005, join_style="mitre") for c in g]
+        for h in _polys(unary_union([c.buffer(.002, join_style="mitre") for c in g]).difference(W.strips.buffer(.004)).difference(round_)):
             if h.area < .05: continue
-            if kind == "stone_beige_slabs": n += lay(W, SC, crazy(h, 100 + i), paint.BASE["stone_beige_slabs"], .08, 7 + i, warm=.05)
-            else: r = np.array(h.minimum_rotated_rectangle.exterior.coords); e = np.diff(r, axis=0)[:2]; e = e[np.argmax(np.hypot(*e.T))]; n += lay(W, SC, blocks(h, math.atan2(e[1], e[0]), .30, .20, .008), (.495, .462, .425), .08, 7 + i, warm=.04)
+            if kind == "stone_beige_slabs": n += lay(W, SC, crazy(h, 100 + i), paint.BASE["stone_beige_slabs"], .08, 7 + i, warm=.05, creases=pieces)
+            else: r = np.array(h.minimum_rotated_rectangle.exterior.coords); e = np.diff(r, axis=0)[:2]; e = e[np.argmax(np.hypot(*e.T))]; n += lay(W, SC, blocks(h, math.atan2(e[1], e[0]), .30, .20, .008), (.495, .462, .425), .08, 7 + i, warm=.04, creases=pieces)
     border = unary_union([p for p, q in zip(W.polys, W.S) if q["id"].startswith("sw_border")]); prepare(border); walk = unary_union([p for p, q, o in zip(W.polys, W.S, W.own) if o and q["group"] == "sidewalk"]).buffer(-.01); prepare(walk); ramps = {}
     for r in W.G["ramps"]: ramps.setdefault(r["curb"], []).append(r)
     T = []
@@ -131,7 +132,7 @@ def edges(W, SC):
         Q = np.concatenate(Q); k = np.tile(np.arange(len(c) - 1) // (1 if W.lo else 2) % 2, len(Q) // (len(c) - 1))
         for v, mat, col in ((0, "curb_white", (.50, .485, .45)), (1, "site_curb_dark", (.075, .073, .07))): SC("site/curbs", mat).quads(Q[k == v], np.concatenate(U)[k == v], np.r_[np.array(col) / paint.MEAN[mat], 1])
         for e, f in ((0, -1), (-1, 1)):
-            r = np.array([np.r_[B[e], zt[e] - .3], np.r_[A[e], zt[e] - .3], np.r_[A[e], zt[e] - .008], np.r_[B[e], zt[e] - .008]]); r = r if f < 0 else r[::-1]; SC("site/curbs", "curb_white").quads(r[None], np.stack([r[:, 0] + r[:, 1], r[:, 2]], 1)[None], np.r_[np.array((.45, .43, .40)) / paint.MEAN["curb_white"], .8])
+            r = np.array([np.r_[B[e], zt[e] - .3], np.r_[A[e], zt[e] - .3], np.r_[A[e], zt[e] - .008], np.r_[B[e], zt[e] - .008]]); r = r if f > 0 else r[::-1]; SC("site/curbs", "curb_white").quads(r[None], np.stack([r[:, 0] + r[:, 1], r[:, 2]], 1)[None], np.r_[np.array((.45, .43, .40)) / paint.MEAN["curb_white"], .8])
         n += len(Q) * 2
     return n
 

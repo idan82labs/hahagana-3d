@@ -6,7 +6,7 @@
 //!   "textures": ["/path/with/png/sets"],    // <dir>/<set>/{albedo,normal,arh}.{png,webp}; without: average colours
 //!   "glbs": ["assets/geo/site.glb", { "path": "assets/geo/bld_L05.glb", "at": [0, 0, 22.1], "rot": 0, "scale": 1, "variant": 0, "office": 0,
 //!              "lod": "LOD0", "include": ["L05/*"], "exclude": ["*/ceiling"] }],
-//!   "building": true,                       // the whole house from data/levels.json, or { "levels": ["L00", "L05"], "fittings": false }
+//!   "building": true,                       // the whole house from data/levels.json, or { "levels": ["L00", "L05"], "fittings": false, "interiors": true }
 //!   "instances": ["data/instances/site_trees.json", { "asset": "assets/furniture/chair_task.glb", "items": [[x, y, z, rot, scale, variant]] }],
 //!                                           // items may also be { "id": "chair_task", "p": [x, y], "z": 0, "rot": 0, "s": 1, "v": 0, "wd": [w, d], "office": 0 }
 //!   "sky": { "type": "clear" } | { "type": "uniform", "color": [1, 1, 1] } | { "type": "hdr", "path": "x.hdr", "rot": 0, "scale": 1, "sun": 1 } | { "type": "none" },
@@ -22,8 +22,9 @@ use rt_core::material::{Lamps, MaterialTable};
 use rt_core::math::*;
 use rt_core::scene::{Instance, Mesh, SceneBuilder};
 use rt_core::sky::{solar, Env, EnvOptions, Sun, Uniform};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::f32::consts::PI;
 use std::path::{Path, PathBuf};
 
 /// Folder `status/` of this checkout
@@ -212,8 +213,10 @@ impl Project {
         Ok(())
     }
     /// CONTRACT 3.6, items as arrays or objects (see the top of this file). `z0`: height of the floor their positions refer to
+    /// `v["bare"]`: without furniture, that is everything loose that stands lower than this height
     pub fn add_instances(&mut self, v: &Value, z0: f32) -> Result<(), String> {
         let lod = v["lod"].as_str().unwrap_or("LOD0");
+        let bare = v["bare"].as_f64().unwrap_or(f64::MIN) as f32;
         for i in v["items"].as_array().into_iter().flatten() {
             let id = i["id"].as_str().or(v["asset"].as_str()).ok_or("instances: item without id or asset")?;
             // x, y, z, rotation, scale, variant
@@ -227,6 +230,10 @@ impl Project {
                 }
             }
             let cat = self.catalogue[id].clone();
+            let fixed = ["door", "elevator", "wc_", "partition", "lamp", "chandelier"].iter().any(|w| id.contains(w)) || cat["bbox"][1][2].as_f64().unwrap_or(0.0) < 0.0;
+            if q[2] < bare && !fixed && !id.starts_with("assets/geo/") {
+                continue;
+            }
             let path = if id.contains(['/', '.']) { id.to_string() } else { cat["glb"].as_str().map_or_else(|| format!("assets/furniture/{id}.glb"), Into::into) };
             if !self.exists(&path) {
                 continue;
@@ -299,8 +306,57 @@ impl Project {
         }
         there
     }
+    /// Furniture and doors of all offices of a storey in the layout they are first shown with (CONTRACT 3.3, placed as in src/world/interiors.js); that of the ground
+    /// floor and the roof is in their instance lists. Returns what has been placed, as text: the same text = the same furniture
+    pub fn add_furniture(&mut self, plan: &str, ffl: f32, lod: &str) -> Result<String, String> {
+        let file = format!("data/layouts/{plan}.json");
+        let mut all = String::new();
+        if !self.exists(&file) {
+            return Ok(all);
+        }
+        let layouts = json(&self.root.join(file))?;
+        let office = |id: &str| id.strip_prefix(plan).and_then(|r| r.strip_prefix('-')).is_some_and(|r| r.parse::<u32>().is_ok());
+        for (_, room) in layouts.as_object().into_iter().flatten().filter(|r| office(r.0) && r.1["plan"].is_object()) {
+            let l = &room["plan"];
+            let mut items: Vec<Value> = [&l["items"], &l["extras"]].into_iter().filter_map(|v| v.as_array()).flatten().cloned().collect();
+            if !items.iter().any(|i| i["id"].as_str().is_some_and(|i| i.contains("door"))) {
+                items.extend(l["doors"].as_array().into_iter().flatten().filter_map(|d| self.door(d, &l["walls"])));
+            }
+            let list = json!({ "lod": lod, "items": items });
+            self.add_instances(&list, ffl)?;
+            all += &list.to_string();
+        }
+        Ok(all)
+    }
+    /// Door of a layout as a piece from the catalogue: the size that fits best, hinge and side as drawn (doorItems in src/world/lib/fitout.js)
+    fn door(&self, d: &Value, walls: &Value) -> Option<Value> {
+        let kind = d["kind"].as_str().unwrap_or("single");
+        let base = match kind {
+            "single" | "wc" => "door_office",
+            "glass" | "sliding" => "door_glass",
+            "double" => "door_double",
+            "shelter" => "door_shelter",
+            _ => return None,
+        };
+        let p = |v: &Value| if let [x, y] = nums(v)[..] { Some(vec2(x, y)) } else { None };
+        let c = p(&d["c"])?;
+        let wall = walls.as_array().into_iter().flatten().find(|w| w["id"] == d["wall"]);
+        let along = wall.and_then(|w| Some(p(&w["b"])? - p(&w["a"])?)).unwrap_or(Vec2::X);
+        let mut rot = along.y.atan2(along.x);
+        // the leaf opens towards +y of the model
+        if p(&d["open_to"]).is_some_and(|o| (o - c).dot(vec2(-rot.sin(), rot.cos())) < 0.0) {
+            rot += PI;
+        }
+        let (w, t) = (d["w"].as_f64().unwrap_or(0.9), wall.and_then(|w| w["t"].as_f64()).unwrap_or(0.1));
+        let miss = |s: &Value| (s[2].as_f64().unwrap_or(9.0) - t).abs() * 8.0 + (s[0].as_f64().unwrap_or(9.0) - w).abs();
+        let mut id = self.catalogue[base]["sizes"].as_array().into_iter().flatten().min_by(|a, b| miss(a).total_cmp(&miss(b))).and_then(|s| s[3].as_str()).unwrap_or(base).to_string();
+        if base != "door_double" && p(&d["hinge"]).is_some_and(|h| (h - c).dot(vec2(rot.cos(), rot.sin())) > 0.0) && self.catalogue[&format!("{id}_r")].is_object() {
+            id += "_r";
+        }
+        Some(json!({ "id": id, "p": d["c"], "rot": rot.to_degrees(), "wd": [w, t] }))
+    }
     /// The house as the app assembles it (src/world/building.js): envelope, façade modules, floor shells and fittings. `v`: `true` or
-    /// `{ "levels": [ids], "fittings": bool }`. Files that do not exist yet are reported and skipped.
+    /// `{ "levels": [ids], "fittings": bool, "interiors": bool }`, interiors = partitions and furniture. Files that do not exist yet are reported and skipped.
     pub fn add_building(&mut self, v: &Value) -> Result<(), String> {
         let levels = json(&self.root.join("data/levels.json"))?;
         let list = levels["levels"].as_array().ok_or("data/levels.json: no levels")?;
@@ -316,6 +372,12 @@ impl Project {
                 self.add_storey(if i == 1 { "assets/geo/bld_facade_L01.glb" } else { "assets/geo/bld_facade_typ.glb" }, ffl)?;
             }
             self.add_storey(&format!("assets/geo/bld_{plan}.glb"), ffl)?;
+            if v["interiors"].as_bool() == Some(true) {
+                if self.file(&format!("assets/geo/fitout_{plan}.glb")).is_file() {
+                    self.add_storey_parts(&format!("assets/geo/fitout_{plan}.glb"), ffl, &["*/plan".into(), "*/plan/*".into()], &[])?;
+                }
+                self.add_furniture(plan, ffl, "LOD0")?;
+            }
             let file = format!("data/instances/bld_{id}.json");
             if fittings && self.exists(&file) {
                 let q = json(&self.root.join(file))?;

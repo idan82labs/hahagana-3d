@@ -155,7 +155,7 @@ def proxy(K, R):
     for poly, rail, zb, m in ((q, rl, PF["slot_balconies"]["slab_band_rel"][0], "fac_panel"), (B and B["poly"], w and (w["a"], w["b"]), -.5, "fac_soffit_dark")):
         if not poly or not rail: continue
         p.prism(poly, zb, -.015, m, "deck_porcelain", "fac_soffit"); r = Run(rail); pane(p, r, 0, r.L, .05, 1.08, 0, "glass_balustrade", 3, ("px",)); rect(p, r, 0, r.L, 1.06, 1.10, -.02, "alu_dark"); rect(p, r, 0, r.L, 1.06, 1.10, .02, "alu_dark", False)
-    if q: y0 = min(v[1] for v in q); r = Run(((min(v[0] for v in q), y0), (max(v[0] for v in q), y0))); rect(p, r, 0, r.L, -.14, -.03, -.012, "led_white")
+    if q: y0 = min(v[1] for v in q); r = Run(((min(v[0] for v in q), y0), (max(v[0] for v in q), y0))); rect(p, r, 0, r.L, -.14, -.03, -.012, "led_slab")
     for i, xl in (("C-slotframe-W", None), ("C-pier-bal-E", PF["main_block_frame"]["left_x"])):
         q = item(COM, "solids", i)
         if q: yf = min(v[1] for v in q["poly"]) if xl is None else -PF["main_block_frame"]["projection"]; xc = sum(xl) / 2 if xl else sum((min(v[0] for v in q["poly"]), max(v[0] for v in q["poly"]))) / 2 - .03; rect(p, Run(((xc - .055, yf), (xc + .055, yf))), 0, .11, 0, HS, -.012, "led_white")

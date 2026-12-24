@@ -6,6 +6,8 @@
 // - Disocclusion: the history keeps the distance of the nearest surface within a pixel. When it is nearer than what the raster shows now, the previous
 //   position of THAT surface on this pixel's ray is looked up. Found there: it still covers the pixel and the raster merely missed it (mullion, railing),
 //   the history follows it and remembers it, for eight frames at most. Not found: it has moved off the pixel, its colour is dropped (no ghosts).
+// - Something new in front (a file has arrived, another level of detail, a floor closes): when the whole neighbourhood is nearer than anything this pixel has
+//   seen, the history belongs to what is behind it and is dropped, also while the camera rests.
 // - Compressed blending (c / (1 + k max(c))) keeps LED edges smooth; the linear energy of emitters is accumulated separately for the bloom.
 // - Responsive: prepass flags (foliage, vehicles) and hdr.a < 1 (moving reflections) shorten the history.
 // - Mirrors: hdr.a > 1 says that the pixel shows a mirror image, a - 1 metres away along the view ray (eye -> pane + pane -> object). The image of a flat
@@ -46,12 +48,13 @@ void main() {
   vec2 uvb = (vec2(bp) + .5) * uIn.zw; vec3 ray = worldFromDepth(uvb, zd) - uCamPos; vec4 pa = uPrevViewProj * vec4(ray, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pc = pa + pb; float va = texelFetch(uCur, bp, 0).a, age = 0.; vec4 pm = va > 1. ? pa * ((va - 1.) / length(ray)) + pb : pc; vec2 n0 = pm.xy / pm.w * .5 + .5, mv = n0 - (uvb - uJitter * uIn.zw), h = vUv + mv;
   if (uPar.y > .5 || pc.w <= 0. || pm.w <= 0. || any(lessThan(h, vec2(0.))) || any(greaterThan(h, vec2(1.)))) { o = vec4(dec(mix(cur, ms / ws, .3)), W); o2 = vec4(0., glare, dyn * .95, near); return; }
   vec4 hv, h2; vec3 his; vec2 keep = vec2(1.);
-  if (still > .5) { hv = texelFetch(uHist, ivec2(gl_FragCoord.xy), 0); h2 = texelFetch(uHist2, ivec2(gl_FragCoord.xy), 0); his = enc(hv.rgb); h2.b = fract(h2.b); }
+  if (still > .5) { hv = texelFetch(uHist, ivec2(gl_FragCoord.xy), 0); h2 = texelFetch(uHist2, ivec2(gl_FragCoord.xy), 0); his = enc(hv.rgb); h2.b = fract(h2.b); if (uPar.x < 1.5 && back > h2.a * 1.03) keep = vec2(0.); }
   else {
     vec4 pf = pa * (near / max(back, 1e-9)) + pb; float slip = pf.w > 0. ? length((pf.xy / pf.w - pc.xy / pc.w) * .5 * uOut.xy) : 9.; // how far the background slides behind the edge in this pixel
     vec2 p = floor(h * uOut.xy - .5) + .5; float zh = 1. / max(max(max(hz(p), hz(p + vec2(1., 0.))), max(hz(p + vec2(0., 1.)), hz(p + 1.))), 1e-6);
     float slope = near / max(back, 1e-9) - 1.; // depth range of the neighbourhood: a floor seen at a grazing angle is no edge
-    if (zh < pc.w * (1. - clamp(slope * 1.5, .015, .3))) {
+    if (zh > pc.w * (1. + slope) * 1.05) keep = vec2(0.);
+    else if (zh < pc.w * (1. - clamp(slope * 1.5, .015, .3))) {
       float t = (zh - pb.w) / pa.w, px = 9.;
       if (t > 0.) { // g: from the background's previous position to that of the nearer surface; hit: how much of this pixel it still touches
         vec2 g = ((pa.xy * t + pb.xy) / zh * .5 + .5) - n0, q = (h + g) * uOut.xy - .5, f = fract(q); q = floor(q) + .5; px = length(g * uOut.xy);

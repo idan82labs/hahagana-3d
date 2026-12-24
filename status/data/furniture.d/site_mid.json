@@ -5,7 +5,7 @@
 "mid_ac": {"size": [0.902, 0.434, 0.95], "lods": [112, 19, 12], "slots": [], "materials": ["mid_paint"], "note": "outdoor unit of a split air conditioner on brackets; wall face at y = 0, fan looks to +y; also stands on roofs"},
 "mid_hvac": {"size": [1.308, 1.016, 1.4], "lods": [220, 80, 20], "slots": [], "materials": ["mid_paint"], "note": "roof unit 1.3 x 1.0 x 1.4 m with two fans on top"},
 "mid_dish": {"size": [0.82, 0.656, 1.446], "lods": [142, 44, 18], "slots": [], "materials": ["mid_paint"], "note": "satellite dish 0.82 m on a pole, looks to +y, 47 degrees up"},
-"mid_railing": {"size": [2.025, 0.05, 1.15], "lods": [164, 94, 40], "slots": [], "materials": ["mid_paint"], "note": "steel railing with pickets, field of 2 m, 1.12 m high, post at -x, posts reach 0.3 m below the ground"},
-"mid_railing_green": {"size": [2.025, 0.05, 1.15], "lods": [164, 94, 40], "slots": [], "materials": ["mid_paint"], "note": "the same, dark green"},
-"mid_railing_brown": {"size": [2.025, 0.05, 1.15], "lods": [164, 94, 40], "slots": [], "materials": ["mid_paint"], "note": "the same, brown"}
+"mid_railing": {"size": [2.05, 0.05, 1.1], "lods": [196, 164, 62], "slots": [], "stretch": "w", "materials": ["mid_rail_dark"], "note": "dark steel railing of the road medians, field of 2 m, posts 1.1 m high at both ends, 0.3 m below the ground; stretch w to the length of the field"},
+"mid_railing_green": {"size": [2.14, 0.09, 0.95], "lods": [128, 80, 56], "slots": [], "stretch": "w", "materials": ["mid_rail_green"], "note": "dark green railing of the road bridge, field of 2 m, 0.95 m high, wide posts, closed sheet below, lattice above; stands on the parapet"},
+"mid_railing_brown": {"size": [2.05, 0.05, 1.1], "lods": [172, 140, 62], "slots": [], "stretch": "w", "materials": ["mid_rail_brown"], "note": "brown steel railing with pickets, field of 2 m, 1.1 m high"}
 }

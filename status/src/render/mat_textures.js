@@ -75,5 +75,30 @@ function baseNoise(N) {
   const px = new Uint8Array(N * N * 4); for (let c = 0; c < 4; c++) { const s = Float32Array.from(f[c]).sort(), rank = v => { let a = 0, b = s.length - 1; while (a < b) { const m = (a + b) >> 1; if (s[m] < v) a = m + 1; else b = m; } return a / (s.length - 1); }; for (let k = 0; k < N * N; k++) px[k * 4 + c] = Math.round(255 * (c === 3 ? f[3][k] : c === 2 ? rank(f[2][k]) : .5 + (rank(f[c][k]) - .5) * .9)); }
   return px;
 }
+/** fine mineral structure for close-ups of stone, concrete and plaster (layer 6 of the maps, .48 x .32 m): r tone of the grain (.5 = mean), g b slopes, a gloss of the grain (.5 = mean, 1 = open pit) */
+export function gritNoise(W, H, cell = 3) {
+  let seed = 271828; const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296), nx = Math.floor(W / cell), ny = Math.floor(H / cell), sx = nx / W, sy = ny / H, S = nx + 2, X = new Float32Array(S * (ny + 2)), Y = new Float32Array(X.length), R = new Float32Array(X.length), Q = new Int8Array(X.length * 4), F = new Int8Array(W * H * 4), b7 = v => Math.round(v * 127);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const q = rnd(), o = (j + 1) * S + i + 1; X[o] = i + rnd(); Y[o] = j + rnd(); R[o] = rnd() * .3; Q[o * 4] = b7(q < .12 ? -.7 - rnd() * .3 : q < .28 ? .4 + rnd() * .6 : (rnd() - .5) * .6); for (let c = 1; c < 4; c++) Q[o * 4 + c] = b7(rnd() - .5); } // position, size, tone (dark mica, bright quartz, the rest), tilt, gloss
+  const wrap = (o, p, dx, dy) => { X[o] = X[p] + dx; Y[o] = Y[p] + dy; R[o] = R[p]; for (let c = 0; c < 4; c++) Q[o * 4 + c] = Q[p * 4 + c]; }; for (let j = 1; j <= ny; j++) { wrap(j * S, j * S + nx, -nx, 0); wrap(j * S + nx + 1, j * S + 1, nx, 0); } for (let i = 0; i < S; i++) { wrap(i, ny * S + i, 0, -ny); wrap((ny + 1) * S + i, S + i, 0, ny); }
+  for (let j = 0, o = 0; j < H; j++) { const y = (j + .5) * sy, r0 = (y | 0) * S; for (let i = 0; i < W; i++, o += 4) { const x = (i + .5) * sx, c0 = r0 + (x | 0); let m = 1e9, at = 0;
+    for (let r = c0, e = c0 + 3 * S; r < e; r += S) for (let k = r; k < r + 3; k++) { const dx = X[k] - x, dy = Y[k] - y, d = dx * dx + dy * dy - R[k]; if (d < m) { m = d; at = k; } } at *= 4; F[o] = Q[at]; F[o + 1] = Q[at + 1]; F[o + 2] = Q[at + 2]; F[o + 3] = Q[at + 3]; } } // nearest grain
+  for (let k = 0; k < 70; k++) { const r = .9 + rnd() * rnd() * 2.6, px = rnd() * W, py = rnd() * H; for (let j = Math.floor(py - r); j <= py + r; j++) for (let i = Math.floor(px - r); i <= px + r; i++) { const dx = (i + .5 - px) / r, dy = (j + .5 - py) / r; if (dx * dx + dy * dy > 1) continue; const o = (((j + H) % H) * W + (i + W) % W) * 4; F[o] = -127; F[o + 1] = b7(-dx); F[o + 2] = b7(-dy); F[o + 3] = 127; } } // open pits
+  let mean = 0; for (let o = 0; o < F.length; o += 4) mean += F[o]; mean = 127.5 - mean / (W * H); const out = new Uint8ClampedArray(F.length); for (let o = 0; o < F.length; o++) out[o] = F[o] + (o & 3 ? 127.5 : mean); return new Uint8Array(out.buffer);
+}
+/**
+ * soft undulation (layer 7 of the maps, r g; b a are free): slopes of a smooth random surface, / 7 around .5, so that (texel - .5) * 7 has an rms of 1; wavelengths T / 3 .. T / 32 when read with
+ * uv = metres * vec2(2/3, 1) / T. Floors and sheet metal bend the mirror image of a lamp by tenths of a degree
+ */
+export function waveNoise(W, H) {
+  let seed = 141421; const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296), w = W >> 1, h = H >> 1, A = new Float32Array(w * h), B = new Float32Array(w * h), lo = 3, hi = 32, n = 32; // half size: the shortest wave is 8 texels long
+  for (let q = 0; q < n; q++) {
+    const f = lo * (hi / lo) ** ((q + rnd()) / n), a = rnd() * Math.PI, i = Math.round(Math.cos(a) * f * 1.5), j = Math.round(Math.sin(a) * f), l = Math.hypot(i / 1.5, j) || 1, ph = rnd() * 6.2832, amp = Math.min(1, (hi * .6 / l) ** 1.5), gx = i / 1.5 / l * amp, gy = j / l * amp, cx = new Float32Array(w), sx = new Float32Array(w);
+    for (let x = 0; x < w; x++) { const t = 6.283185 * i * (x + .5) / w; cx[x] = Math.cos(t); sx[x] = Math.sin(t); }
+    for (let y = 0, o = 0; y < h; y++) { const t = 6.283185 * j * (y + .5) / h + ph, cy = Math.cos(t), sy = Math.sin(t); for (let x = 0; x < w; x++, o++) { const v = cx[x] * cy - sx[x] * sy; A[o] += v * gx; B[o] += v * gy; } } }
+  let e = 0; for (let o = 0; o < w * h; o++) e += A[o] ** 2 + B[o] ** 2; const k = 255 / 7 / Math.sqrt(e / (w * h) / 2), out = new Uint8ClampedArray(W * H * 4).fill(127);
+  for (let y = 0, o = 0; y < H; y++) { const v = y / 2 - .25 + h, y0 = Math.floor(v), b = v - y0, r0 = (y0 % h) * w, r1 = ((y0 + 1) % h) * w; for (let x = 0; x < W; x++, o += 4) { const u = x / 2 - .25 + w, x0 = Math.floor(u), a = u - x0, c0 = x0 % w, c1 = (x0 + 1) % w, p = (1 - a) * (1 - b), q = a * (1 - b), r = (1 - a) * b, t = a * b;
+    out[o] = 127.5 + k * (A[r0 + c0] * p + A[r0 + c1] * q + A[r1 + c0] * r + A[r1 + c1] * t); out[o + 1] = 127.5 + k * (B[r0 + c0] * p + B[r0 + c1] * q + B[r1 + c0] * r + B[r1 + c1] * t); } }
+  return new Uint8Array(out.buffer);
+}
 /** the same noise as a plain 2D texture (uMacroTex), for shaders outside the family, e.g. glass */
 export function macroTexture(N = 256) { const t = new THREE.DataTexture(macroNoise(N, N, N), N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }

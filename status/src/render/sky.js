@@ -69,8 +69,8 @@ vec3 skyRadianceHD(vec3 d) { vec4 e = textureLod(uEnv, d, 0.); return d.y <= 0. 
 export const SKY_LIGHT = /* glsl */`
 #ifndef SKY_LIGHT_GLSL
 #define SKY_LIGHT_GLSL
-uniform vec3 uSkyRim, uSkyGrad, uSkyBand, uSkyBal;
-vec3 skyAsLight(vec3 d, vec3 L) { float y = max(d.y, 0.); return L / (uSkyRim * exp(-uSkyGrad * y) + uSkyBand * exp(-y * 20.)) * uSkyBal; }
+uniform vec3 uSkyRim, uSkyGrad, uSkyBand; uniform vec4 uSkyBal;
+vec3 skyAsLight(vec3 d, vec3 L) { float y = max(d.y, 0.); vec3 c = L / (uSkyRim * exp(-uSkyGrad * y) + uSkyBand * exp(-y * 20.)); return mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, uSkyBal.w) * uSkyBal.xyz; }
 #endif
 `;
 
@@ -84,17 +84,18 @@ export function sunKeyWeights(t, out = new Float32Array(7)) { out.fill(0); const
 
 /** Look of the evening and of the day, not physics; keys = elevation of the sun in degrees. The brochure pictures were compared with this model along the same view directions: their skies have
  *  the physical colours, but fall off towards the zenith like behind a graduated filter: rim * exp(-grad * height) + band * exp(-20 * height).
- *  light = balance of the ambient light, which is taken from the sky without the filter: white walls in the shade stay white, at dusk the lamps carry the picture */
+ *  light = balance of the ambient light, which is taken from the sky without the filter: white walls in the shade stay white, at dusk the lamps carry the picture.
+ *  calm = share of its colour that is taken out: under a red evening sky the white profiles of the facade stay a light grey, as in the pictures of the architect */
 export const SKY_LOOK = [
-  { el: -14, rim: [1, 1, 1], grad: [1.2, 1.1, .9], band: [0, 0, 0], light: [.9, .9, .9] },
-  { el: -7, rim: [.82, .8, .64], grad: [3, 2.7, 1.9], band: [.42, .15, 0], light: [.68, .6, .52] },
-  { el: -3.35, rim: [.78, .72, .57], grad: [3.2, 2.9, 1.9], band: [.58, .2, 0], light: [.64, .54, .44] },
-  { el: -1.43, rim: [1.12, .6, .43], grad: [3.4, 2.1, .95], band: [.3, .05, 0], light: [.22, .2, .19] },
-  { el: 3, rim: [1, .9, .82], grad: [2.7, 1.8, 1], band: [0, 0, 0], light: [1.1, 1, .82] },
-  { el: 12, rim: [.82, .82, .82], grad: [2.4, 1.3, .5], band: [0, 0, 0], light: [1.12, 1, .84] },
+  { el: -14, rim: [1.1, 1, .82], grad: [1.2, 1.1, .9], band: [0, 0, 0], light: [.95, .89, .8], calm: .1 },
+  { el: -7, rim: [.68, .69, .49], grad: [2.4, 2.45, 2.1], band: [1.4, .6, -.2], light: [.69, .62, .42], calm: .15 },
+  { el: -3.35, rim: [.6, .68, .56], grad: [2.4, 2.45, 2.15], band: [2, .85, -.25], light: [.64, .54, .44], calm: 0 },
+  { el: -1.43, rim: [1.12, .6, .43], grad: [3.4, 2.1, .95], band: [.3, .05, 0], light: [.187, .209, .208], calm: .65 },
+  { el: 3, rim: [1, .9, .82], grad: [2.7, 1.8, 1], band: [0, 0, 0], light: [1.1, 1, .82], calm: .2 },
+  { el: 12, rim: [.82, .82, .82], grad: [2.4, 1.3, .5], band: [0, 0, 0], light: [1.12, 1, .84], calm: 0 },
 ];
 export function skyLook(el, keys = SKY_LOOK) {
-  let i = 0; while (i < keys.length - 2 && el > keys[i + 1].el) i++; const a = keys[i], b = keys[i + 1], t = clamp((el - a.el) / (b.el - a.el)), m = k => a[k].map((v, j) => v + (b[k][j] - v) * t); return { rim: m('rim'), grad: m('grad'), band: m('band'), light: m('light') };
+  let i = 0; while (i < keys.length - 2 && el > keys[i + 1].el) i++; const a = keys[i], b = keys[i + 1], t = clamp((el - a.el) / (b.el - a.el)), m = k => a[k].map((v, j) => v + (b[k][j] - v) * t); return { rim: m('rim'), grad: m('grad'), band: m('band'), light: m('light'), calm: a.calm + (b.calm - a.calm) * t };
 }
 
 /** lamp channels 0..1 from the daylight (horizontal lux) and the hour; mode auto | on | off (off = the building, the street stays automatic) */
@@ -124,7 +125,7 @@ export function create(ctx) {
   const dbg = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|software/i.test(`${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''}`), tier = ctx.quality?.name || 'high';
   const size = +(q('skyres') || (soft ? 1024 : { low: 1024, medium: 1024, high: 2048, ultra: 2048 }[tier] || 2048)), envSize = +(q('envres') || (soft || tier === 'low' || tier === 'medium' ? 256 : 512)), instant = !!ctx.deterministic, plain = q('skylook') === '0'; // ?skylook=0: the physical sky, for measurements
 
-  let atmo, clouds, env, U; const DU = {}, own = { uDisc: { value: new THREE.Vector4(ATMO.sunR, 1, 1, 2e4) }, uMoon: { value: new THREE.Vector4(0, 1, 0, .0045) }, uMoonSun: { value: V3() }, uMoonL: { value: V3() }, uClipFar: G.uClipFar ??= { value: 1 }, uPixelAngle: G.uPixelAngle ??= { value: .001 }, uEq: { value: new THREE.Matrix3() } }, FU = { uSkyRim: G.uSkyRim ??= { value: new THREE.Vector3(1, 1, 1) }, uSkyGrad: G.uSkyGrad ??= { value: V3() }, uSkyBand: G.uSkyBand ??= { value: V3() } }, balance = (G.uSkyBal ??= { value: new THREE.Vector3(1, 1, 1) }).value, hooks = [];
+  let atmo, clouds, env, U; const DU = {}, own = { uDisc: { value: new THREE.Vector4(ATMO.sunR, 1, 1, 2e4) }, uMoon: { value: new THREE.Vector4(0, 1, 0, .0045) }, uMoonSun: { value: V3() }, uMoonL: { value: V3() }, uClipFar: G.uClipFar ??= { value: 1 }, uPixelAngle: G.uPixelAngle ??= { value: .001 }, uEq: { value: new THREE.Matrix3() } }, FU = { uSkyRim: G.uSkyRim ??= { value: new THREE.Vector3(1, 1, 1) }, uSkyGrad: G.uSkyGrad ??= { value: V3() }, uSkyBand: G.uSkyBand ??= { value: V3() } }, balance = (G.uSkyBal ??= { value: new THREE.Vector4(1, 1, 1, 1) }).value, hooks = [];
   function build() { // everything that lives on the GPU (again after a lost context)
     U = { uSkySun: G.uSkySun, uSkyLut: G.uSkyLut, uSkyPano: G.uSkyPano, uSkyPar: G.uSkyPar, uNightZen: G.uNightZen, uNightHor: G.uNightHor, uGroundGlow: G.uGroundGlow };
     guard(renderer, () => { atmo = createAtmosphere(renderer, { uNightHor: G.uNightHor, ...FU }); Object.assign(U, atmo.uniforms); clouds = createClouds(renderer, U, { size }); env = createEnv(renderer, U, { size: envSize, hooks }); });
@@ -150,7 +151,7 @@ export function create(ctx) {
   function relight(t) {
     const s = sun(t), m = moon(t), el = s.el, mu = Math.sin(el * D), dir = dirWorld(s.az, el), E = sunE(el), sk = toRGB(skyIrradianceGround(mu)), blocked = horizon ? smooth(-.3, .3, el - horizon(s.az)) : 1; sunRaw = E.map(v => v * blocked);
     const lux = (lum(sk) + lum(sunRaw) * Math.max(0, mu)) * 1000, dark = 1 - smooth(-3, 1, Math.log10(Math.max(lux, 1e-4))); Object.assign(state, { time: t, elevation: el, azimuth: s.az, lux, night: dark, moon: { elevation: m.el, azimuth: m.az, phase: m.phase } });
-    const look = plain ? { rim: [1, 1, 1], grad: [0, 0, 0], band: [0, 0, 0], light: [1, 1, 1] } : skyLook(el); FU.uSkyRim.value.fromArray(look.rim); FU.uSkyGrad.value.fromArray(look.grad); FU.uSkyBand.value.fromArray(look.band); balance.fromArray(look.light);
+    const look = plain ? { rim: [1, 1, 1], grad: [0, 0, 0], band: [0, 0, 0], light: [1, 1, 1], calm: 0 } : skyLook(el); FU.uSkyRim.value.fromArray(look.rim); FU.uSkyGrad.value.fromArray(look.grad); FU.uSkyBand.value.fromArray(look.band); balance.set(...look.light, 1 - look.calm);
     G.uSkySun.value.set(...dir); const ref = lum(sk) / Math.PI + 4e-6; state.scale = ref; G.uSkyPar.value.x = ref;
     // direct light: the sun, then the moon (a crescent of 24 % on this date: ~0.01 lux) once the sun has no light left
     moonUp = el < -5 && m.el > 2; const w = moonUp ? dirWorld(m.az, m.el) : dirWorld(s.az, Math.max(el, -.3)); G.uSunDir.value.set(...w);
@@ -167,7 +168,7 @@ export function create(ctx) {
   }
   function direct() { const k = cloudT; state.sunVisible = k; if (moonUp) G.uSunE.value.set(...state.moonE); else G.uSunE.value.set(sunRaw[0] * k, sunRaw[1] * k, sunRaw[2] * k); state.E = G.uSunE.value.toArray(); }
   function applyIntegrals(f) { // f = blend factor towards the latest integrals of the cube
-    const t = target, mixv = (v, o) => { v.x += (t[o] * balance.x - v.x) * f; v.y += (t[o + 1] * balance.y - v.y) * f; v.z += (t[o + 2] * balance.z - v.z) * f; }; for (let i = 0; i < 9; i++) mixv(G.uSkySH.value[i], i * 4); for (let i = 0; i < 4; i++) mixv(G.uSkyLow.value[i], (9 + i) * 4); mixv(G.uSkyZen.value, 52); cloudT += (.04 + .96 * clamp(t[60]) ** .38 - cloudT) * f; direct(); // most of what a thin cloud takes from the beam continues within a few degrees of the sun: still sunlight for a building
+    const t = target, mixv = (v, o) => { const g = .2126 * t[o] + .7152 * t[o + 1] + .0722 * t[o + 2], w = balance.w; v.x += ((g + (t[o] - g) * w) * balance.x - v.x) * f; v.y += ((g + (t[o + 1] - g) * w) * balance.y - v.y) * f; v.z += ((g + (t[o + 2] - g) * w) * balance.z - v.z) * f; }; for (let i = 0; i < 9; i++) mixv(G.uSkySH.value[i], i * 4); for (let i = 0; i < 4; i++) mixv(G.uSkyLow.value[i], (9 + i) * 4); mixv(G.uSkyZen.value, 52); cloudT += (.04 + .96 * clamp(t[60]) ** .38 - cloudT) * f; direct(); // most of what a thin cloud takes from the beam continues within a few degrees of the sun: still sunlight for a building
   }
 
   // ---------------------------------------------------------------- scheduling
@@ -197,7 +198,7 @@ export function create(ctx) {
   }
   const api = {
     group, dome, presets: PRESETS, state, crossings: (el, ...a) => crossings(el, ...a), sunAt: t => { const s = sun(t); return { elevation: s.el, azimuth: s.az, dir: dirWorld(s.az, s.el), E: sunE(s.el) }; }, update, readLatLong,
-    onEnv(fn) { const eye = V3(), h = a => { const p = G.uCamPos.value; eye.copy(p); p.copy(a.center); try { fn(a); } finally { p.copy(eye); } }; hooks.push(h); envDirty = true; return () => { const i = hooks.indexOf(h); if (i >= 0) hooks.splice(i, 1); envDirty = true; }; }, invalidateEnv() { envDirty = true; }, setHorizon(fn) { horizon = fn; dirty = true; },
+    onEnv(fn) { const eye = V3(), h = a => { const p = G.uCamPos.value, px = G.uPixelAngle.value; eye.copy(p); p.copy(a.center); G.uPixelAngle.value = 2 / a.target.width; try { fn(a); } finally { p.copy(eye); G.uPixelAngle.value = px; } }; hooks.push(h); envDirty = true; return () => { const i = hooks.indexOf(h); if (i >= 0) hooks.splice(i, 1); envDirty = true; }; }, invalidateEnv() { envDirty = true; }, setHorizon(fn) { horizon = fn; dirty = true; },
     get _() { return { atmo, clouds, env, U }; }, dispose() { atmo.dispose(); clouds.dispose(); env.dispose(); dome.material.dispose(); dome.geometry.dispose(); stars.material.dispose(); sg.dispose(); },
   };
   renderer.domElement.addEventListener('webglcontextrestored', () => { build(); /* the old objects died with the old context */ clouds.setWeather(weather, 1); clouds.drift(clock); job = null; dirty = true; ready = false; });

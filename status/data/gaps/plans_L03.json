@@ -38,7 +38,7 @@
  {
   "item": "Depth of cabinets and shelves",
   "what_is_missing": "Drawn 0.25-0.69 m deep, the models have one depth each (0.41-0.47 m) and stretch in width only",
-  "what_we_assumed": "The whole unit is scaled (\"s\" 0.69-1.26) where the difference is more than 4.5 cm: all fronts stand within 4.5 cm of the drawn line, but heights vary (low 0.53-0.91 m, tall 1.45-2.65 m)",
+  "what_we_assumed": "The whole unit is scaled (\"s\" 0.69-1.26) where the difference is more than 4.5 cm: all backs stand at the wall and all fronts within 5 cm of the drawn line, but heights vary (low 0.50-0.90 m, shelves 1.45-2.10 m, tall 1.72-2.65 m)",
   "confidence": 0.7
  },
  {
@@ -50,7 +50,7 @@
  {
   "item": "Depth of reception desks",
   "what_is_missing": "Drawn 0.58-0.73 m deep (office 10: 0.92), the model is 0.90 m",
-  "what_we_assumed": "Middle and length as drawn, so both edges stand 9-16 cm further out; in offices 1 and 12 the edge of the staff as drawn, because the chair would stand in the drawers (in office 12 it moves 16 cm as well). The drawn box is in \"drawn\"",
+  "what_we_assumed": "Middle and length as drawn, so both edges stand 9-16 cm further out; in offices 1 and 12 the edge of the staff as drawn and the front 19 cm further out, because the chair would stand in the drawers (in office 12 the chair moves 16 cm as well). The drawn box is in \"drawn\"",
   "confidence": 0.75
  },
  {
@@ -100,6 +100,30 @@
   "what_is_missing": "Drawn 1.38 m across with 6 chairs and 1.58 m with 8 chairs, the catalogue has 1.20 and 1.50 m",
   "what_we_assumed": "table_round_150 for all seven (\"dia\" = drawn diameter), chairs 4.5 cm further out than drawn",
   "confidence": 0.85
+ },
+ {
+  "item": "Chairs at the meeting tables of offices 1, 9, 10 and 12",
+  "what_is_missing": "The legs of the tables are not drawn; the models have a leg where the outer chairs stand",
+  "what_we_assumed": "Chairs stay as drawn, so 3-6 cm of a seat is inside a leg, hidden below the top; there is no free place within 5 cm",
+  "confidence": 0.8
+ },
+ {
+  "item": "Railing along the slanted N edge of the balcony of office 1",
+  "what_is_missing": "Drawn on pages 18-21, 0.28 m inside the inner line of the N wall, but not in common.json; no height",
+  "what_we_assumed": "Recorded as symbol C-balcony-asg.rail.1, not modelled as a wall, so that the floors stay alike",
+  "confidence": 0.85
+ },
+ {
+  "item": "Long desk of office 8 (x 65.95-66.76, y 0.24-3.32)",
+  "what_is_missing": "Drawn as one piece of 3.08 m with two chairs and two laptop symbols, without a line between",
+  "what_we_assumed": "Two desks of equal length",
+  "confidence": 0.8
+ },
+ {
+  "item": "Shelf in front of column C-col-21 in office 9 (x 40.75-41.15)",
+  "what_is_missing": "Only the front line is drawn from wall to wall; the piece could be 0.70 m deep beside the column",
+  "what_we_assumed": "One straight shelf with its back on the face of the column",
+  "confidence": 0.7
  },
  {
   "item": "Furniture drawn through columns (C-col-01, 13, 16, 19, 22)",

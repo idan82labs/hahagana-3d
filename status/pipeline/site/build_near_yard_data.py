@@ -21,6 +21,7 @@ PLACES = [
     # in front of the shop: row of bag pallets, boards, packs under the eaves
     (GR, 123.85, -29.95, 47), (FI, 122.95, -30.90, 47), (FB, 122.25, -31.65, 47), (WH, 122.93, -34.18, 135, 2), (BE, 122.93, -34.18, 135, 1, 2), (NV, 125.0, -32.75, 47, 1),
     (NV, 131.5, -34.1, 134, 2), (TE, 131.5, -34.1, 134, 1, 2), (PK, 138.2, -39.1, 137),
+    ("yard_buckets_red", 126.75, -28.1, 135), ("yard_buckets_black", 128.35, -29.45, 135), ("yard_buckets_small", 128.2, -31.7, 135),
     # open shed beside the shop
     (W, 135.0, -20.4, 49), (GY, 134.45, -21.98, 47), (GR, 133.45, -23.05, 47), ("yard_pallet", 133.4, -21.15, 47), ("yard_pallet_old", 133.4, -21.15, 51, 1, .144),
     # tower of printed packs in front of the office, hollow blocks at the inner fence
@@ -58,8 +59,7 @@ CANOPY = [
 ]
 
 # single things, built into the site GLB: name -> (e, n, bearing)
-SINGLES = dict(forklift_yellow=(118.85, -27.75, 318), forklift_orange=(128.6, -38.85, 56), skip=(92.6, -62.6, 125.5), ladder_frame=(95.6, -61.9, 131), buckets_red=(126.75, -28.1, 135), buckets_black=(128.35, -29.45, 135), buckets_small=(128.2, -31.7, 135),
-               mat_shop=(129.25, -30.7, 135), mat_office=(108.6, -60.3, 60), ropes=(122.55, -28.75, 20), white_bags=(124.6, -29.15, 47), blue_bags=(121.15, -32.4, 47), pink_boards=(125.0, -32.75, 47), dotted_box=(125.75, -33.35, 47), white_bundle=(136.3, -38.5, 133), rolls=(136.5, -40.1, 42), tarp_blue=(134.9, -36.7, 130),
+SINGLES = dict(forklift_yellow=(118.85, -27.75, 318), forklift_orange=(128.6, -38.85, 56), skip=(92.6, -62.6, 125.5), ladder_frame=(95.6, -61.9, 131),                mat_shop=(129.25, -30.7, 135), mat_office=(108.6, -60.3, 60), ropes=(122.55, -28.75, 20), white_bags=(124.6, -29.15, 47), blue_bags=(121.15, -32.4, 47), pink_boards=(125.0, -32.75, 47), dotted_box=(125.75, -33.35, 47), white_bundle=(136.3, -38.5, 133), rolls=(136.5, -40.1, 42), tarp_blue=(134.9, -36.7, 130),
                tarp_red=(96.50, -66.05, 140), film_heap=(90.15, -75.50, 60), wall_things=(90.65, -72.45, 62), dark_timber=(90.75, -79.55, 163), film_white=(117.9, -78.1, 60), tarp_office=(119.2, -80.6, 50), charger=(107.3, -63.7, 146), crate=(112.55, -80.85, 119), timber=(110.8, -87.6, 94), leaning=(95.3, -91.5, 128), blue_frames=(99.4, -89.4, 135), red_stack=(98.95, -92.95, 118), debris=(101.35, -77.85, 316), red_poles=(130.4, -42.0, 152), blue_boards=(109.75, -79.0, 120), trestle_bundle=(142.2, -45.9, 30), rubble_bags=(132.5, -21.9, 60), film_shed=(134.95, -19.35, 40), offcuts=(101.4, -78.3, 132))
 
 # single things along the fence towards our plot: name -> (station, distance, turn)

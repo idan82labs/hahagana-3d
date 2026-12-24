@@ -1,13 +1,19 @@
 // Noise filters of rtfx.js: average over time along the mirror image (not along the surface), then a blur in the shape of the reflection lobe that shrinks as the average grows.
 import { HEAD } from './rtfx_trace.glsl.js';
 
+/** a normal in one whole number below 1024, about 3 degrees: enough to tell surfaces apart */
+const COARSE = /* glsl */`
+float glCoarse(vec3 n) { vec2 e = floor((glOct(n) * .5 + .5) * 31. + .5); return e.x + 32. * e.y; }
+vec3 glCoarseDir(float v) { float y = floor(v / 32.); return glDir(vec2(v - 32. * y, y) / 15.5 - 1.); }
+`;
+
 /**
- * In: this frame's rays (uRad, one per cell) and last frame's average. Out 0: rgb average, a number of rays in it. Out 1: x 1 / way of the ray (0 = sky), y distance of the surface, zw its normal.
+ * In: this frame's rays (uRad, one per cell) and last frame's average. Out 0: rgb average, a number of rays in it. Out 1: x 1 / way of the ray (0 = sky), y distance of the surface, z its normal, w light of the luminaires that gets through (steady() in rtfx_trace.glsl.js).
  * Moving view: the mirror image is a picture that hangs `way` metres behind the surface, so its old place is found by projecting that point; the neighbourhood of this frame's rays limits what the old picture may add.
  * Resting view: a true average per pixel.
  */
-export const temporalPass = () => /* glsl */`${HEAD}
-uniform sampler2D uRad, uH0, uH1; uniform mat4 uPrevJ, uPrevJInv; uniform vec3 uPrevCam;
+export const temporalPass = () => /* glsl */`${HEAD}${COARSE}
+uniform sampler2D uRad, uTop, uH0, uH1; uniform mat4 uPrevJ, uPrevJInv; uniform vec3 uPrevCam;
 uniform vec4 uAcc;                   // x 1 = the view rests, y longest average then, z 1 = there is a history, w exposure for comparing colours
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 vec3 squash(vec3 c) { return c / (1. + uAcc.w * luma(c)); }
@@ -16,7 +22,7 @@ vec3 spread(vec3 c) { return c / max(1. - uAcc.w * luma(c), .02); }
 float oldAt(vec2 uv, vec3 P, vec3 N, float D, out vec4 h0, out vec4 h1) {
   h0 = h1 = vec4(0.); if (min(uv.x, uv.y) < 0. || max(uv.x, uv.y) > 1.) return 0.; vec4 e = uPrevJInv * vec4(uv * 2. - 1., uClipFar < .5 ? .5 : -.5, 1.); vec3 d = normalize(e.xyz / e.w - uPrevCam); vec2 q = uv * uResolution - .5, f = fract(q); ivec2 b = ivec2(floor(q)), hi = ivec2(uResolution) - 1; float s = 0.;
   for (int i = 0; i < 4; i++) { ivec2 k = ivec2(i & 1, i >> 1), t = clamp(b + k, ivec2(0), hi); vec4 y = texelFetch(uH1, t, 0); float w = (k.x == 1 ? f.x : 1. - f.x) * (k.y == 1 ? f.y : 1. - f.y); if (y.y <= 0. || w < .004) continue;
-    if (abs(dot(uPrevCam + d * y.y - P, N)) > .006 * D + .015 || dot(glDir(y.zw), N) < .9) continue; vec4 x = texelFetch(uH0, t, 0); if (x.a <= 0.) continue; h0 += x * w; h1 += y * w; s += w; }
+    if (abs(dot(uPrevCam + d * y.y - P, N)) > .006 * D + .015 || dot(glCoarseDir(y.z), N) < .9) continue; vec4 x = texelFetch(uH0, t, 0); if (x.a <= 0.) continue; h0 += x * w; h1 += y * w; s += w; }
   if (s > 0.) { h0 /= s; h1 /= s; } return s;
 }
 /** 1 = the pixel with the texel a belongs to the same kind of surface as the one with b */
@@ -25,49 +31,64 @@ void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); vec4 gt = texelFetch(uSceneGloss, p, 0); o0 = o1 = vec4(0.); if (gt.w < 1.) return;
   Gloss g = glRead(gt); float r = glRough(g), al = r * r; vec3 P = surfaceAt(p), d = P - uCamPos; float D = length(d); d /= D; bool rest = uAcc.x > .5;
   // what is known already
-  ivec2 c = p >> uGrid.xy, hi = textureSize(uRad, 0) - 1; bool mine = cellPixel(c) == p; vec4 mid = texelFetch(uRad, c, 0), h0 = vec4(0.), h1 = vec4(0.); float N = 0.;
+  ivec2 c = p >> uGrid.xy, hi = textureSize(uRad, 0) - 1; bool mine = cellPixel(c) == p; vec4 mid = abs(texelFetch(uRad, c, 0)), h0 = vec4(0.), h1 = vec4(0.); float N = 0.;
   if (uAcc.z > .5) {
-    if (rest) { h0 = texelFetch(uH0, p, 0); h1 = texelFetch(uH1, p, 0); N = h1.y > 0. && abs(h1.y - D) < .02 * D + .01 && dot(glDir(h1.zw), g.n) > .9 ? h0.a : 0.;
-      if (N <= 0.) for (int i = 0; i < 4; i++) { ivec2 q = clamp(p + ivec2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0), ivec2(0), ivec2(uResolution) - 1); vec4 y = texelFetch(uH1, q, 0); if (y.y > 0. && abs(y.y - D) < .02 * D + .01 && dot(glDir(y.zw), g.n) > .9) { h0 = texelFetch(uH0, q, 0); h1 = y; N = min(h0.a, 6.); break; } } } // silhouettes: the jitter shows now this surface, now another
+    if (rest) { h0 = texelFetch(uH0, p, 0); h1 = texelFetch(uH1, p, 0); N = h1.y > 0. && abs(h1.y - D) < .02 * D + .01 && dot(glCoarseDir(h1.z), g.n) > .9 ? h0.a : 0.;
+      if (N <= 0.) for (int i = 0; i < 4; i++) { ivec2 q = clamp(p + ivec2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0), ivec2(0), ivec2(uResolution) - 1); vec4 y = texelFetch(uH1, q, 0); if (y.y > 0. && abs(y.y - D) < .02 * D + .01 && dot(glCoarseDir(y.z), g.n) > .9) { h0 = texelFetch(uH0, q, 0); h1 = y; N = min(h0.a, 6.); break; } } } // silhouettes: the jitter shows now this surface, now another
     else { float way = mid.a > 0. ? mid.a : 6e4, far = (1. - al) * (sqrt(1. - al) + al) * way; vec4 q = uPrevJ * vec4(uCamPos + d * (D + far), 1.); float s = q.w > 0. ? oldAt(q.xy / q.w * .5 + .5, P, g.n, D, h0, h1) : 0.;
       if (s < .4) { q = uPrevJ * vec4(P, 1.); vec4 a, b; float s2 = q.w > 0. ? oldAt(q.xy / q.w * .5 + .5, P, g.n, D, a, b) : 0.; if (s2 > s) { s = s2; h0 = a; h1 = b; h0.a = min(h0.a, 3.); } }
       N = s > .15 ? h0.a * min(1., s * 1.5) : 0.; }
   }
   // rays around this pixel: they count as far as the lobe is wider than the distance to them, bright strays less until the average is long
-  float it = N > 0. ? h1.x : mid.a > 0. ? 1. / mid.a : .1, way = 1. / max(it, 1.6e-5), wide = clamp(.45 * al * way / (way + D) / uPixelAngle, .33, 2.2), k2 = .5 / (wide * wide), stray = uAcc.w * (rest ? 3. / (1. + N) : 1.5) * smoothstep(.04, .1, r);
-  vec4 cur = vec4(0.); vec3 m1 = vec3(0.), m2 = vec3(0.); float n = 0., ws = 0., wn = 0.;
+  float it = N > 0. ? h1.x : mid.a > 0. ? 1. / mid.a : .1, way = 1. / max(it, 1.6e-5), wide = clamp(.45 * al * way / (way + D) / uPixelAngle, .33, 2.2), k2 = .5 / (wide * wide), stray = uAcc.w * (rest ? .3 * max(1. - N * .125, 0.) : .6 * g.f) * smoothstep(.04, .1, r); // lamps are 100 times brighter than white and a floor mirrors a twentieth: whoever weakens them loses the highlight
+  vec4 cur = vec4(0.); vec3 m1 = vec3(0.), m2 = vec3(0.); float n = 0., ws = 0., wn = 0., v = 0., lo = 1e9, up = 0., y1 = 0., y2 = 0., wt = 0.; vec3 star = vec3(0.); bool moves = g.moves, lamps = uPlane.x > .5 && g.inside && max(g.base, g.share < 1. ? g.coat : 0.) > .1;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    ivec2 q = c + ivec2(x, y); if (q != clamp(q, ivec2(0), hi)) continue; vec4 s = texelFetch(uRad, q, 0); if (s.a <= 0.) continue; ivec2 t = cellPixel(q); vec2 e = vec2(t - p); if ((x != 0 || y != 0 || !mine) && same(texelFetch(uSceneGloss, t, 0), gt) < .5) continue;
-    vec3 k = squash(s.rgb); m1 += k; m2 += k * k; n += 1.; float w = exp(-dot(e, e) * k2), f = 1. / (1. + stray * luma(s.rgb)); cur += vec4(s.rgb, 1. / s.a) * (w * f); ws += w * f; wn += w; }
-  if (ws > 0.) cur /= ws; vec3 H = h0.rgb;
+    ivec2 q = c + ivec2(x, y); if (q != clamp(q, ivec2(0), hi)) continue; vec4 s = texelFetch(uRad, q, 0); if (s.a < 0.) { s.a = -s.a; moves = true; } if (s.a <= 0.) continue; ivec2 t = cellPixel(q); vec2 e = vec2(t - p); if ((x != 0 || y != 0 || !mine) && same(texelFetch(uSceneGloss, t, 0), gt) < .5) continue;
+    vec3 k = squash(s.rgb); m1 += k; m2 += k * k; n += 1.; float w = exp(-dot(e, e) * k2), l = luma(s.rgb), f = 1. / (1. + stray * l); if (l > y1) { y2 = y1; y1 = l; star = s.rgb; wt = w * f; } else y2 = max(y2, l); cur += vec4(s.rgb, 1. / s.a) * (w * f); ws += w * f; wn += w; if (lamps) { float e = texelFetch(uTop, q, 0).r; v += e * w; lo = min(lo, e); up = max(up, e); } }
+  if (n > 2.5 && r > .05) { float top = (y2 + .02 / uAcc.w) * mix(6., rest ? 1.6 + .08 * N : 1.6, smoothstep(.05, .12, r)); if (y1 > top) cur.rgb -= star * (wt * (1. - top / y1)); } // one ray of the nine has met something bright that no other knows: a dot. It may add what the average hides, so a long average still learns the truth
+  if (ws > 0.) { cur /= ws; v /= wn; } vec3 H = h0.rgb; float T = lamps ? h1.w : 0.; if (lamps && !rest && n > 1.5) T = clamp(T, lo, up);
   if (N > 0. && n > 1.5 && (!rest || r < .1)) { // what the rays around this pixel do not know must be old
     m1 /= n; vec3 sd = sqrt(max(m2 / n - m1 * m1, 0.)), s = squash(H), k = sd * (rest ? 3. : mix(1.2, 2.2, smoothstep(.05, .3, r))) + .01 + .03 * m1, q = clamp(s, m1 - k, m1 + k); float cut = length(s - q) / (length(k) + 1e-4); H = spread(q); N *= 1. - .75 * min(cut, 1.);
   }
-  float inc = min(wn, 1.), top = rest ? uAcc.y : mix(1.5, 24., smoothstep(.03, .28, r)); // rays that are far away for this lobe are a small part of a sample
-  if (ws > 0. && (N > 0. || wn > 0.)) { inc = N > 0. ? inc : max(inc, .02); N = min(N, top - 1.) + inc; float a = inc / N; H = rest || N <= inc ? mix(H, cur.rgb, a) : spread(mix(squash(H), squash(cur.rgb), a)); it = mix(N <= inc ? cur.a : h1.x, cur.a, a); }
-  o0 = vec4(H, N); o1 = vec4(it, D, glOct(g.n));
+  float inc = min(wn, 1.), top = rest ? uAcc.y : mix(1.5, 24., smoothstep(.03, .28, r)); if (moves) top = min(top, g.moves ? 3. : 6.); // rays that are far away for this lobe are a small part of a sample
+  if (ws > 0. && (N > 0. || wn > 0.)) { inc = N > 0. ? inc : max(inc, .02); N = min(N, top - 1.) + inc; float a = inc / N; H = rest || N <= inc ? mix(H, cur.rgb, a) : spread(mix(squash(H), squash(cur.rgb), a)); it = mix(N <= inc ? cur.a : h1.x, cur.a, a); T = mix(N <= inc ? v : T, v, a); }
+  o0 = vec4(H, N); o1 = vec4(it, D, glCoarse(g.n), T);
 }`;
 
 /** out: rgb what the pixel mirrors, a way to it in metres (0 = nothing traced) */
 export const spatialPass = () => /* glsl */`${HEAD}
+uniform highp sampler2DArray uCeil; uniform vec4 uCeilXf; uniform float uCeilTexel; // the lamp map of the ceilings, see mat_light.js
+float probit(float p) { float t = sqrt(-2. * log(max(min(p, 1. - p), 1e-4))); t -= (2.30753 + .27061 * t) / (1. + (.99229 + .04481 * t) * t); return p < .5 ? -t : t; }
+/** the luminaires of the ceiling as a lobe of this roughness mirrors them. The slopes of GGX are a sum of bell curves whose sharpness is distributed exponentially: every tap draws one of them, spread along the view by its place, blurred across it by the mip level.
+    At low angles only the slopes that lean towards the eye are visible: shifted mean, smaller width, weight = visible area. Against a path tracer within 10 % for 35 to 80 degrees */
+vec3 lampLobe(vec3 P, vec3 N, vec3 V, float rough, vec2 u) {
+  float nv = max(dot(N, V), .03), H = uPlane.y - P.y, tn = sqrt(max(1. - nv * nv, 0.)) / nv, W = 0.; vec3 a = normalize(V - N * nv + vec3(1e-5, 0., 0.)), b = cross(N, a), L = vec3(0.); if (H < .05) return L;
+  for (int i = 0; i < 8; i++) {
+    float s = rough * rough * inversesqrt(max(-2. * log((float((i * 5 + 2) & 7) + u.y) * .125), .02)), z = 1. / (tn * s + 1e-6), up = .5 + .5 * sqrt(1. - exp(-.6366 * z * z)), w = up + .3989 * exp(-.5 * z * z) / z, m = s * s * tn * up / w, q = m / s; W += w;
+    vec3 h = normalize(N + a * (m + s * sqrt(max(1. - q * q, .25)) * probit((float(i) + u.x) * .125))); float vh = dot(V, h); vec3 R = 2. * vh * h - V; if (R.y < .03 || vh < .02) continue;
+    float k = H / R.y; vec2 X = P.xz + R.xz * k, B = (b.xz - R.xz * (b.y / R.y)) * (2. * vh * k); L += textureLod(uCeil, vec3(X * uCeilXf.xy + uCeilXf.zw, uPlane.z), log2(max(2. * s * length(B) / uCeilTexel, 1.))).rgb * w; }
+  return L / W;
+}
 uniform sampler2D uS0, uS1; uniform vec4 uBlur; // x largest radius in pixels, y taps, z strength
 layout(location=0) out vec4 o;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); vec4 gt = texelFetch(uSceneGloss, p, 0); o = vec4(0.); if (gt.w < 1.) return; vec4 h0 = texelFetch(uS0, p, 0), h1 = texelFetch(uS1, p, 0);
   Gloss g = glRead(gt); float r = glRough(g), al = r * r, N = h0.a, way = 1. / max(h1.x, 1.6e-5); vec3 P = surfaceAt(p), V = uCamPos - P; float D = length(V); V /= D;
   // the lobe seen from here: full height in the plane of the reflection, narrower across it at low angles (that is why lights on a wet road are stripes)
-  float lobe = min(1.3 * al * way / (way + D) / uPixelAngle, uBlur.x) * uBlur.z / sqrt(1. + N * .35), nv = max(dot(g.n, V), .12); vec2 a, b;
+  float open = 1.3 * al * way / (way + D) / uPixelAngle, few = uBlur.z / sqrt(1. + N * .35), lobe = min(open, uBlur.x) * few, nv = max(dot(g.n, V), .12), across = min(open * nv, uBlur.x * .4) * few; vec2 a, b;
   if (g.brushed) { vec3 s, t; glBasis(g.n, s, t); vec2 q = (mat3(viewMatrix) * (s * cos(g.angle) + t * sin(g.angle))).xy; q = normalize(q + 1e-5); a = q * lobe * 1.7; b = vec2(-q.y, q.x) * lobe * .3; }
-  else { vec2 q = (mat3(viewMatrix) * g.n).xy; q = length(q) > .03 ? normalize(q) : vec2(0., 1.); a = q * lobe; b = vec2(-q.y, q.x) * lobe * nv; }
+  else { vec2 q = (mat3(viewMatrix) * g.n).xy; q = length(q) > .03 ? normalize(q) : vec2(0., 1.); a = q * lobe; b = vec2(-q.y, q.x) * min(across, lobe); }
   if (N < 1. && r > .04) { a *= max(1., 1.5 / max(length(a), 1e-3)); b *= max(1., 1.5 / max(length(b), 1e-3)); } // no ray of its own yet
-  float w0 = clamp(N, .02, 8.); vec3 sum = h0.rgb * w0; float ws = w0; ivec2 hi = ivec2(uResolution) - 1;
+  float w0 = clamp(N, .02, 8.), top = 0., k0 = 0., T = h1.w * w0; vec3 sum = h0.rgb * w0; float ws = w0; ivec2 hi = ivec2(uResolution) - 1;
   if (length(a) > .6) {
     int n = int(uBlur.y); float phi = TAU * blueNoise(vec2(p), 5), nk = 1. / (al * al * .5 + 2e-4);
     for (int i = 0; i < 16; i++) {
       if (i >= n) break; vec2 v = vogelDisc(i, n, phi); ivec2 q = p + ivec2(round(a * v.x + b * v.y)); if (q == p || q != clamp(q, ivec2(0), hi)) continue; vec4 x = texelFetch(uS0, q, 0); if (x.a <= 0.) continue; vec4 y = texelFetch(uS1, q, 0);
-      float w = min(x.a, 8.) * exp(-1.2 * dot(v, v)) * exp(-(1. - min(dot(glDir(y.zw), g.n), 1.)) * nk) * exp(-abs(dot(surfaceAt(q) - P, g.n)) / (.002 * D + .004)) * exp(-1.5 * abs(h1.x - y.x) / (h1.x + y.x + 1e-4) * (1. - r)); sum += x.rgb * w; ws += w; }
+      float w = min(x.a, 8.) * exp(-1.2 * dot(v, v)) * exp(-(1. - min(dot(glDir(texelFetch(uSceneGloss, q, 0).xy), g.n), 1.)) * nk) * exp(-abs(dot(surfaceAt(q) - P, g.n)) / (.002 * D + .004)); if (w > .05) { top = max(top, luma(x.rgb)); k0 += 1.; } w *= exp(-1.5 * abs(h1.x - y.x) / (h1.x + y.x + 1e-4) * (1. - r)); sum += x.rgb * w; T += y.w * w; ws += w; }
   }
-  o = ws > 0. && (N > 0. || ws > w0 + .01) ? vec4(sum / ws, way) : vec4(0.);
+  vec3 c = sum / max(ws, 1e-6); if (k0 > 3.5 && r > .06) c *= min(1., 1.3 * top / max(luma(c), 1e-9)); // a single dot that nothing around it knows is a stray ray
+  if (T > 0. && g.inside && !g.brushed) { float up = reflect(-V, g.n).y, kb = g.share * steady(g.base, up), kc = (1. - g.share) * steady(g.coat, up); T /= ws; vec2 u = blueNoise2(vec2(p) + 7.); if (kb > .01) c += lampLobe(P, g.n, V, g.base, u) * (kb * T); if (kc > .01) c += lampLobe(P, g.n, V, g.coat, u) * (kc * T); }
+  o = ws > 0. && (N > 0. || ws > w0 + .01) ? vec4(c, way) : vec4(0.);
 }`;
 
 /** ?rtfx=… or rtfx.setView(): 1 mirror image, 2 way of the ray, 3 length of the average, 4 tiles, 5 gather ratio, 6 contact shadow, 7 roughness, 8 normal of the layer, 9 gathered light, 10 light of the uber shader, 11 one frame of the gather */

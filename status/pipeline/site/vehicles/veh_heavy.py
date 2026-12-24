@@ -15,6 +15,7 @@ class Box(Car):
         sp, sh, L, q = s.sp, s.sh, k.L, k.q; T = dict(h=q(.06, .16, .5), tol=q(.0016, .006, .05), ang=q(11, 19, 70), lmax=q(.9, 1.6, 9)); s.T_ = T; g = s.gap = sp.get("gap", .008); lip = q((.003, .012), None, None); line = s.S; Sw, Sp = s.seam(); zmax = float(Sp[:, 2].max()) + .02
         o = np.argsort(Sw[:, 0]); g0, gt = lambda t: s.low(t) - .012, lambda t: np.interp(t, Sw[o, 0], Sw[o, 1]) + .012; gs = [g0, *[(lambda z: lambda t: np.clip(np.full(np.shape(t), z), g0(t) + .05, gt(t) - .05))(z) for z in sp.get("levels", ())], gt]; so = np.argsort(s.S[:, 1]); xs = lambda y: np.interp(y, s.S[so, 1], np.maximum(s.S[so, 0], .05)) + .012
         PW = Lattice(sh, "w", 0, sh.t5, gs, *q((.0018, 1.6, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7))); PT = Lattice(sh, "t", float(s.S[:, 1].min()) - .012, float(s.S[:, 1].max()) + .012, [lambda y: np.zeros(np.shape(y)), xs], *q((.0018, 1.6, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7)))
+        if L == 0 and "flare" in sp: PW.arcs([(sh.ts(ya), s.R) for ya in sp.get("axles", ())], s.arc, (.020, .048, .084, .130, .195))
         W0 = Polygon(np.concatenate([np.array(s.lower()), Sw[::-1]])).buffer(0); W = W0
         for ya in sp.get("axles", ()): W = W.difference(s.arch(ya, s.arc))
         mk = lambda D, side, r: {n: (s.poly(v["at"], v.get("r", r), q(4, 2, 1)), v) for n, v in sp.get(D, {}).items() if on(v, side)}; end = lambda m: (m[:, 0] < 1e-4) | (m[:, 0] > sh.t5 - 1e-4)
@@ -32,6 +33,8 @@ class Box(Car):
                 sh.skin(k, "t", Polygon(np.concatenate([line, [(0, line[-1, 1]), (0, line[0, 1])]])).buffer(0), sp.get("roof_m", s.m), PT, open_=lambda m: m[:, 0] < 1e-4, **T); s.panes(k, PW, side); s.lamps(k, PW, side); s.openings(k, PW, {n: g for n, (g, v) in opn.items()})
                 if L < 2:
                     for ya in sp.get("axles", ()): s.well(k, ya)
+                    if "lining" in sp:                              # ((y from, y to or "end"), (z from, z to), distance from the skin)
+                        (ya, yb), (za, zb), d = sp["lining"]; t0, te = float(sh.ts(ya)), sh.t5 if yb == "end" else float(sh.ts(yb)); s.liner(k, Polygon([(t0, za), (te, za), *[p for p in Sw[o][::-1] if t0 < p[0] < te + 1e-6]]).buffer(0).intersection(sbox(0, za, sh.t5, zb)), [s.full(g, sp["panes"][n].get("frit", .035)) for n, g in s.back.items() if not sp["panes"][n].get("blind")], None, d)
         s.floorpan(k)
         return s
 
@@ -76,7 +79,7 @@ def _bus(front):
         P["back"] = dict(at=[("r", 0, 1.45), ("r", .88, 1.45), ("r", .86, 2.28), ("r", 0, 2.30)], r=[0, .09, .09, 0]); P["rsign"] = dict(at=[("r", 0, 2.40), ("r", .40, 2.40), ("r", .40, 2.62), ("r", 0, 2.62)], r=[0, .03, .03, 0], blind=True, m="veh_gloss_black"); C += [dict(at=[("r", 0, .62), ("r", .92, .62), ("r", .92, 1.36), ("r", 0, 1.36)], r=.05), dict(at=[("s", -8.9, .28), ("s", -8.9, .98)]), dict(at=[("s", -11.0, .28), ("s", -11.0, .98)], side="l"), dict(at=[("s", -12.3, .28), ("s", -12.3, .98)], side="l")]
     for n, a, b in doors: p, t, c = _door(n, a, b); P.update(p); T.update(t); C += c
     P.update(_win(L, side="l")); P.update(_win(R, side="r")); ya, yb = (FY, RY0) if front else (-5.36, RY1); m = (ya + yb) / 2
-    return dict(BOX, wb=5.9, axles=(Y1, Y2) if front else (Y3,), R=.485, arch=.545, well=.86, xc=.70, cR=.45, cyf=ya - .72, cyr=yb + .72, ztop=3.6, zlow=.2, panes=P, trim=T, cuts=C, roof_m="bus_grey",
+    return dict(BOX, lining=((5.0, yb + .03) if front else (ya - .03, "end"), (.97, 2.52), .025), wb=5.9, axles=(Y1, Y2) if front else (Y3,), R=.485, arch=.545, well=.86, xc=.70, cR=.45, cyf=ya - .72, cyr=yb + .72, ztop=3.6, zlow=.2, panes=P, trim=T, cuts=C, roof_m="bus_grey",
         top=[(yb - 1, 2.93), (ya + 1, 2.93)], plan=[(yb - 1, 1.275), (ya + 1, 1.275)], sect=_sec, zb=flat(.27), rt=flat(.14), crown=flat(.03), nose=[(.15, FY - .07), (.35, FY - .02), (.60, FY), (1.0, FY - .005), (1.6, FY - .035), (2.2, FY - .085), (2.6, FY - .14), (3.0, FY - .22)] if front else [(.2, ya), (3, ya)], tail=[(.2, yb), (3, yb)] if front else [(.2, yb + .06), (.5, yb), (1.3, yb + .005), (2.2, yb + .05), (3.0, yb + .13)],
         bowf=[(0, 0), (.4, .022), (.8, .095), (1.05, .19), (1.275, .36)] if front else [(0, 0), (1.3, 0)], bowr=[(0, 0), (1.3, 0)] if front else [(0, 0), (.6, .02), (1.0, .06), (1.275, .12)], rf=.14 if front else .02, rr=.02 if front else .13, ridge=(ya - .62, yb + .30 if front else yb + .55) if front else (ya - .12, yb + .5), ridge_deg=42, xmax=1.27, lid_f=[(0, ya - .33), (.7, ya - .40), (1.0, ya - .50)] if front else [(0, ya - .03), (1.0, ya - .03)], lid_r=[(1.0, yb + .03), (0, yb + .03)] if front else [(1.0, yb + .32), (.7, yb + .27), (0, yb + .25)], lid_rad=.12,
         lamps=dict(head=dict(kind="head", r=.05, at=[("f", .70, .60), ("f", 1.02, .58), ("s", 5.12, .62), ("s", 5.08, .84), ("f", 1.0, .86), ("f", .74, .80)], bulbs=[(("f", .82, .70), .055), (("f", .985, .72), .055)], drl=[dict(at=[("f", .74, .625), ("f", 1.0, .605), ("s", 5.16, .64)], r=.008)])) if front else dict(tail=dict(kind="tail", r=.05, at=[("r", 1.02, .95), ("r", 1.16, .95), ("r", 1.16, 1.75), ("r", 1.02, 1.75)], light=[dict(at=[("r", 1.09, 1.42), ("r", 1.09, 1.70)], w=.07)], white=[[("r", 1.04, .97), ("r", 1.15, .97), ("r", 1.15, 1.09), ("r", 1.04, 1.09)]], amber=[[("r", 1.04, 1.13), ("r", 1.15, 1.13), ("r", 1.15, 1.32), ("r", 1.04, 1.32)]])),
@@ -97,6 +100,7 @@ def bus_wheels(k, y, node, R, dual=False, pre=""):
 
 def inner_tyre(k, R, w, rim, drop, seg):
     """second tyre of a twin wheel, hardly seen"""
+    if k.L: k.cyl((-w / 2, 0, 0), (w / 2, 0, 0), R - drop, "veh_tyre", seg, caps=False); return
     a = np.arange(seg) * tau / seg - pi / 2; c = lambda r: np.stack([r * np.cos(a), np.maximum(r * np.sin(a), -(R - drop))], 1); k.loft([np.c_[np.full(seg, x), c(r)] for x, r in ((-w / 2, rim), (-w / 2, R - .03), (-w * .4, R), (w * .4, R), (w / 2, R - .03), (w / 2, rim))], "veh_tyre", True, (False, False), 38)
 
 
@@ -104,9 +108,9 @@ def heavy_wheel(k, name, sg, y, R, node=None, dual=False, track=1.115, w=.285, r
     """22.5 inch lorry or bus wheel: convex on the steered axle, deep on the driven one"""
     at = (sg * track, y, R - drop); seg = k.q(34, 18, 7)
     with k.into(f"{node + ':' if node else ''}tyre_{name}", at), k.at(at):
-        for o in ((0, -.335) if dual and k.L < 2 else (0,)):
+        for o in ((0, -.335) if dual and k.L < 2 else (0,)):                 # the inner one of a twin wheel is a plain band further away
             with k.at((o * sg, 0, 0), sc=(sg if k.L < 2 else 1, 1, 1)):
-                if k.L < 2: (tyre(k, R, w, rim, drop, seg) if k.L == 0 and not o else inner_tyre(k, R, w, rim, drop, k.q(24, 14)) if o else tyre(k, R, w, rim, drop, seg, groove=False))
+                if k.L < 2: (tyre(k, R, w, rim, drop, seg) if k.L == 0 and not o else inner_tyre(k, R, w, rim, drop, k.q(24, 12)) if o else tyre(k, R, w, rim, drop, seg, groove=False))
                 else: c = circle(R, seg, a0=pi / seg); c[:, 1] = np.maximum(c[:, 1], -(R - drop)); a, b = (-w / 2 - (.335 if dual and sg > 0 else 0), w / 2 + (.335 if dual and sg < 0 else 0)); k.loft([np.c_[np.full(seg, x), c] for x in (a, b)], "veh_tyre", True, (True, True), 30)
     with k.into(f"{node + ':' if node else ''}wheel_{name}", at), k.at(at, rz=0 if sg > 0 else 180):
         d = -.13 if dual else .105; s2 = k.q(32, 14, 8); X = w / 2
@@ -120,7 +124,8 @@ def heavy_wheel(k, name, sg, y, R, node=None, dual=False, track=1.115, w=.285, r
 def _seat(k, x, y, w=.43, z=.36, m="veh_seat_bus"):
     """shell seat of a city bus: one bent profile, a little narrower at the top, on a foot"""
     pr = [(.42, .40), (.44, .425), (.41, .455), (.10, .435), (.045, .47), (-.045, 1.00), (-.075, 1.08), (-.115, 1.09), (-.125, 1.04), (-.035, .44), (.0, .395)] if k.L == 0 else [(.43, .40), (.43, .45), (.06, .44), (-.08, 1.09), (-.12, 1.07), (0, .40)]
-    k.loft([[(x + sg * w / 2 * (1 - .16 * max(0, v - .8) / .3), y + u, z + v) for u, v in pr] for sg in (-1, 1)], m, angle=45); k.box((x, y + .15, z + .20), (.05, .22, .42), "veh_chassis", 0, 0)
+    k.loft([[(x + sg * w / 2 * (1 - .16 * max(0, v - .8) / .3), y + u, z + v) for u, v in pr] for sg in (-1, 1)], m, angle=45)
+    if k.L == 0: k.box((x, y + .15, z + .20), (.05, .22, .42), "veh_chassis", 0, 0)
 
 
 def metronit(k):
@@ -133,6 +138,12 @@ def metronit(k):
             ye = RY0 if n == "front" else -5.36; o = rrect(2.46, 2.52, .16, q(4, 2, 0), (0, 1.62)); i = rrect(1.7, 2.15, .12, q(4, 2, 0), (0, 1.50)); w = Polygon(o, [i] if k.L < 2 else []); sgn = 1 if n == "front" else -1
             with k.at((0, ye + .001 * sgn, 0), rx=90): k.flat(w, 0, "veh_bellows", up=n == "front")
             bellows(k, ye, YJ, sgn)
+            if n == "front":                                        # behind the folds two pieces of a drum about the joint: they close the gap that opens on the outer side of a bend, up to 30 degrees
+                k.fixed = .5; a = np.radians(np.linspace(-31, 31, q(29, 7, 4))); r = 1.172 - (.034 * (np.arange(len(a)) % 2) if k.L == 0 else 0)
+                for sd in (1, -1):
+                    A = np.c_[sd * r * np.cos(a), YJ + r * np.sin(a)]; k.slab(np.r_[A, np.c_[sd * 1.10 * np.cos(a[::-1]), YJ + 1.10 * np.sin(a[::-1])]] if k.L < 2 else np.r_[A, [(0, YJ)]], .40, 2.80, "veh_bellows")
+                    if k.L < 2: [k.slab(np.r_[A, [(0, YJ)]], z, z + .015, "veh_bellows") for z in (.385, 2.80)]
+                k.fixed = None
             # roof units
             for a, b, h, wd in (((2.6, .1, .27, 1.9), (-1.0, -3.2, .22, 1.7)) if n == "front" else ((-6.2, -8.8, .27, 1.9), (-9.6, -12.5, .20, 1.7))): k.box((0, (a + b) / 2, 2.90 + h / 2), (wd, a - b, h), "bus_grey", .07, q(2, 1, 0), taper=(.93, .97))
             if k.L > 1: continue
@@ -152,8 +163,8 @@ def metronit(k):
                     for x in (-1, 1): k.box((x * .98, ya, .64), (.46, 1.15, .60), "veh_cabin", .04, q(1, 0))
                 for y in (np.arange(3.2, -3.6, -.80) if n == "front" else np.arange(-5.9, -12.6, -.80)):
                     zf = .36 + (.42 if min(abs(y - a) for a in c.sp["axles"]) < .72 else 0)
-                    for x in (-.99, -.55): _seat(k, x, y, z=zf)
-                    if not any(a + .25 > y > b - .35 for a, b in ((5.02, 3.90), (.70, -.72), (-6.30, -7.72), (-11.0, -12.42))): [_seat(k, x, y, z=zf) for x in (.55, .99)]
+                    [_seat(k, *p, z=zf) for p in (((-.99, y), (-.55, y)) if k.L == 0 else ((-.77, y, .87),))]
+                    if not any(a + .25 > y > b - .35 for a, b in ((5.02, 3.90), (.70, -.72), (-6.30, -7.72), (-11.0, -12.42))): [_seat(k, *p, z=zf) for p in (((.55, y), (.99, y)) if k.L == 0 else ((.77, y, .87),))]
                 for y in ((3.75, .82, -.84, -2.6) if n == "front" else (-6.2, -7.8, -9.6, -10.9)):
                     for x in (-.32, .32): k.cyl((x, y, .35), (x, y, 2.76), .017, "veh_pole_yellow", q(8, 4), caps=False)
                     k.cyl((1.0, y, .35), (1.0, y, 2.76), .017, "veh_pole_yellow", q(8, 4), caps=False)
@@ -186,7 +197,7 @@ def sign_led(k, _, c, w, h, yaw=0, tilt=0, short=False):
 def cab(W, yf, H, zb, R, big):
     """cab over the front axle: yf = front end; W width, H roof height, zb lower edge"""
     w = W / 2; y0 = yf - (2.05 if big else 1.75); z = lambda f: lerp(zb, H, f); ax = yf - (1.42 if big else 1.15); zw, zt = z(.50), z(.87)
-    return dict(BOX, wb=2 * ax, axles=(ax,), R=R, arch=R + .06, well=w - .42, xc=w * .45, cR=.40, cyf=yf - .86, cyr=y0 + .45, ztop=H + .6, zlow=zb - .1, ax=ax, y0=y0,
+    return dict(BOX, lining=((yf - .34, y0 + .10), (zb + .44, 9), .035), wb=2 * ax, axles=(ax,), R=R, arch=R + .06, well=w - .42, xc=w * .45, cR=.40, cyf=yf - .86, cyr=y0 + .45, ztop=H + .6, zlow=zb - .1, ax=ax, y0=y0,
         top=[(y0 - 1, H - .02), (y0 + .6, H), (yf - .8, H - .01), (yf - .3, H - .07), (yf + 1, H - .5)], plan=[(y0 - 1, w), (yf - .9, w), (yf - .2, w - .03), (yf + .5, w - .12)], sect=[(zb - .1, .02), (zb + .1, 0), (z(.45), 0), (z(.6), .012), (z(.8), .045), (z(1), .085)], zb=flat(zb), rt=flat(.13), rf=.17, rr=.05,
         nose=[(zb - .1, yf - .03), (zb + .15, yf), (z(.30), yf - .004), (z(.46), yf - .03), (z(.62), yf - .11), (z(.78), yf - .22), (z(.92), yf - .36), (z(1.05), yf - .52)], tail=[(0, y0), (4, y0)], bowf=[(0, 0), (.4, .015), (.7, .05), (.95, .115), (1.25, .24)], ridge=(yf - .85, y0 + .12), ridge_deg=42, xmax=w - .02, lid_f=[(0, yf - .62), (.6, yf - .66), (.82 * w, yf - .74)], lid_r=[(.8 * w, y0 + .06), (0, y0 + .06)], lid_rad=.1,
         panes=dict(wind=dict(at=[("f", 0, zw), ("f", w * .74, zw), ("s", yf - .40, zw + .06), ("s", yf - .50, zt - .04), ("f", w * .70, zt), ("f", 0, zt + .01)], r=[0, .08, .08, .08, .08, 0], frit=.04), side=dict(at=[("s", yf - .62, zw - .02), ("s", y0 + .34, zw + .03), ("s", y0 + .34, zt - .05), ("s", yf - .76, zt - .05), ("s", yf - .60, zw + .22)], r=.05, frit=.025)),
@@ -198,7 +209,7 @@ def cab(W, yf, H, zb, R, big):
 def pickup(k):
     """double cab (car shell) and load bed (box shell) on one frame"""
     from veh_cars import PICK_CAB; sp = PICK_CAB; c = Car(sp); c.build(k); q = k.q; a, b = -.885, -2.885; w = .925; zt = 1.165; Z = lambda f: f
-    B = Box(dict(BOX, wb=3.09, axles=(-1.545,), R=.385, arch=.435, well=.60, xc=.48, cR=.36, cyf=a - .55, cyr=b + .50, ztop=1.8, zlow=.3, top=[(b - 1, zt), (a + 1, zt)], plan=[(b - .3, .885), (b + .3, .915), (-1.545, w), (a + 1, .918)], sect=[(.36, .05), (.44, .022), (.55, .006), (.75, 0), (1.0, .004), (1.12, .016), (1.3, .05)], zb=[(b, .50), (-1.5, .44), (0, .42)], rt=flat(.035), crown=flat(0), flare=(.014, .06, .08), nose=[(.2, a), (3, a)], bowf=[(0, 0), (1, 0)], rf=.02,
+    B = Box(dict(BOX, wb=3.09, axles=(-1.545,), R=.385, arch=.435, well=.60, xc=.48, cR=.36, cyf=a - .15, cyr=b + .50, ztop=1.8, zlow=.3, top=[(b - 1, zt), (a + 1, zt)], plan=[(b - .3, .885), (b + .3, .915), (-1.545, w), (a + 1, .918)], sect=[(.36, .05), (.44, .022), (.55, .006), (.75, 0), (1.0, .004), (1.12, .016), (1.3, .05)], zb=[(b, .50), (-1.5, .44), (0, .42)], rt=flat(.035), crown=flat(0), flare=(.014, .06, .08), nose=[(.2, a), (3, a)], bowf=[(0, 0), (1, 0)], rf=.02,
         tail=[(.4, b + .05), (.55, b + .012), (.7, b), (1.0, b + .006), (1.2, b + .02)], bowr=[(0, 0), (.5, .012), (.7, .035), (.85, .08), (.95, .14)], rr=.08, ridge=(a - .06, b + .20), ridge_deg=40, xmax=.95, lid_f=[(0, a - .02), (.8, a - .02)], lid_r=[(.82, b + .09), (0, b + .06)], lid_rad=.05, panes={}, trim=dict(clad=dict(at=[("r", 0, .3), ("r", .70, .3), ("s", -2.30, .3), ("s", -2.30, .60), ("r", .7, .66), ("r", 0, .66)], r=0, m="car_trim", off=.008)),
         cuts=[dict(at=[("r", .735, .68), ("r", .735, zt)], r=0)], open={}, lamps=dict(tail=dict(kind="tail", r=.02, at=[("r", .775, .74), ("s", -2.74, .74), ("s", -2.73, 1.10), ("r", .775, 1.10)], light=[dict(at=[("r", .845, .98), ("r", .845, 1.07)], w=.09)], white=[[("r", .785, .755), ("s", -2.75, .755), ("s", -2.75, .85), ("r", .785, .85)]], amber=[]))))
     B.m = "car_paint"; hole = Polygon(rrect(1.50, 1.80, .05, q(3, 1, 0), (0, (a + b) / 2 - .005))); skin = B.sh.skin
@@ -208,10 +219,10 @@ def pickup(k):
     if k.L < 2:
         for x in (-1, 1):
             k.box((x * (w - .10), (a + b) / 2 - .02, zt + .004), (.11, a - b - .22, .022), "car_trim", .008, q(1, 0)); k.box((x * .55, -1.545, .80), (.40, .95, .20), "car_trim", .05, q(1, 0))
-        k.box((0, b - .045, .56), (1.62, .14, .13), "car_trim", .03, q(2, 0)); plate(k, (0, b - .010, .815), 180, -2)
+        k.box((0, b - .045, .56), (1.62, .14, .13), "car_trim", .03, q(2, 0)); 
+        with k.ghost(): plate(k, (0, b - .010, .815), 180, -2); k.box((0, b - .002, 1.02), (.16, .012, .05), "veh_gloss_black", .006, q(1, 0))
         for y in np.linspace(b + .3, a - .2, 5): k.box((0, y, .706), (1.38, .06, .012), "car_trim", 0, 0)
-        for x in (-.30, .30): k.tube([(x * 2.15, a - .05, zt + .0), (x * 1.95, a - .12, 1.72), (x * .2, a - .12, 1.74)], .028, "veh_gloss_black", q(8, 5), .12, q(4, 2), caps=(True, False))
-        k.box((0, b - .002, 1.02), (.16, .012, .05), "veh_gloss_black", .006, q(1, 0))
+        for x in (-.30, .30): k.tube([(x * 2.15, a - .05, zt + .0), (x * 1.95, a - .12, 1.72), (0, a - .12, 1.74)], .028, "veh_gloss_black", q(8, 5), .12, q(4, 2), caps=(True, False))
     k.box((0, -.9, .42), (1.1, 3.6, .14), "veh_chassis", 0, 0)
     for n, x, y in (("fr", 1, c.yf), ("fl", -1, c.yf), ("rr", 1, c.yr), ("rl", -1, c.yr)): wheel(k, n, x * sp["track"] / 2, y, .385, sp["tw"], sp["rim"], sp["wheel"])
 
@@ -229,6 +240,7 @@ def lorry(k, W, yf, H, zb, R, big, y1, axles, paint="car_paint"):
         with k.ao(.55): k.box((0, (yf - .35 + y0) / 2, zb + .42), (W - .2, yf - .5 - y0, .05), "veh_cabin", 0, 0); [seat(k, (x, y0 + .42, zb + .50)) for x in (-w * .55, w * .55)]; k.box((0, yf - .62, zb + .78), (W - .3, .42, .36), "veh_cabin", .07, q(1, 0)); steering(k, (-w * .55, yf - .92, zb + 1.02), .23, 50); k.box((0, y0 + .10, (zb + H) / 2 + .1), (W - .16, .04, H - zb - .5), "veh_headliner", 0, 0); k.box((0, (yf - .9 + y0) / 2, H - .12), (W - .4, yf - 1.1 - y0, .04), "veh_headliner", 0, 0)
         for sg in (-1, 1):
             for z_, o in ((zb - .08, .0), (zb - .34, .06)) if big else ((zb - .10, 0),): k.box((sg * (w - .17 - o), yf - .66, z_), (.28, .42, .05), "car_trim", .012, q(1, 0))
+            if big: k.box((sg * (w - .20), yf - .43, zb - .19), (.34, .035, .40), "car_trim", .012, q(1, 0)); k.box((sg * (w - .37), yf - .66, zb - .19), (.03, .44, .40), "car_trim", 0, 0)
             a = np.array((sg * (w - .05), yf - .52, lerp(zb, H, .84))); k.tube([a, a + (sg * .16, .12, .02), a + (sg * .20, .14, -.10)], .015, "car_trim", q(8, 4), .05, q(3, 1)); k.box(a + (sg * .22, .15, -.38), (.20, .11, .44), "car_trim", .04, q(2, 0)); k.box(a + (sg * .22, .092, -.38), (.17, .006, .40), "mirror_silver", 0, 0); k.box(a + (sg * .22, .15, -.74), (.20, .11, .20), "car_trim", .04, q(2, 0))
             S = lambda y, z: c.sh.pos("w", c.side([(y, z)]))[0] * (sg, 1, 1); p = S(y0 + .36, lerp(zb, H, .42)); handle(k, p, (sg, 0, 0), l=.17, m="car_trim")
             # mudguards, tank, side guard
@@ -240,6 +252,8 @@ def lorry(k, W, yf, H, zb, R, big, y1, axles, paint="car_paint"):
             else: k.box((sg * (w - .34), y0 - .55, zt - .34), (.54, .62, .48), "car_trim", .03, q(1, 0)); k.cyl((sg * (w - .30), y0 - 1.05, zt - .36), (sg * (w - .30), y0 - 1.75, zt - .36), .17, "veh_disc", q(16, 8), ch=.03)
             for z_ in (.50, .76): k.box((sg * (w - .04), (y0 - .15 + ye) / 2, z_), (.03, y0 - .15 - ye, .10), "alu_silver", .008, q(1, 0))
             k.box((sg * (w - .22), y1 + .02, zt - .30), (.42, .05, .14), "car_trim", .01, 0); k.box((sg * (w - .16), y1 - .012, zt - .30), (.15, .02, .11), "taillight", .008, q(1, 0)); k.box((sg * (w - .305), y1 - .012, zt - .30), (.10, .02, .11), "veh_amber", .008, q(1, 0)); k.box((sg * (w - .16), min(axles) - R - .12, .42), (.40, .02, .46), "veh_mudflap", 0, 0)
+        k.box((0, y1 + .075, zt - .30), (W - .50, .06, .09), "veh_chassis", .006, 0)
+        for x in (-.40, .40): k.box((x, y1 + .10, (.46 + zt - .20) / 2), (.07, .06, zt - .20 - .46), "veh_chassis", 0, 0)
         k.box((0, y1 + .06, .50), (W - .1, .08, .12), "car_trim", .012, q(1, 0)); plate(k, (0, y1 - .012, zt - .33), 180, 0); plate(k, (0, yf + .008, lerp(zb, H, .06)), 0, 0)
         for x in (-w * .42, w * .30): Q = c.sh.pos("w", c.front([(abs(x) + .34, lerp(zb, H, .505)), (abs(x) + .30, lerp(zb, H, .52)), (abs(x), lerp(zb, H, .485))])); Q[:, 0] *= np.sign(x); wiper(k, Q[0] + (0, .01, .02), Q[0] + (-.62 * np.sign(x) * np.sign(x) if x > 0 else .62, .03, .06), Q[2], (0, 1, .15))
     else: k.box((0, (y0 + y1) / 2, (zt + .30) / 2 + .05), (W - .5, y0 - y1, zt - .30), "veh_chassis", 0, 0); [k.box((x * (w - .15), y1 - .01, zt - .30), (.2, .02, .12), "taillight", 0, 0) for x in (-1, 1)]
@@ -252,7 +266,7 @@ def lorry(k, W, yf, H, zb, R, big, y1, axles, paint="car_paint"):
 def truck_box(k):
     W, H, yf, y1 = 2.20, 2.42, 3.05, -4.10; zt, y0, c = lorry(k, W, yf, H, .52, .39, False, y1, [-1.92]); q = k.q; w, a, b, z0, z1 = 1.14, y0 - .10, y1 - .02, zt + .10, 3.22
     for y in np.arange(a - .3, b, -.6): k.box((0, y, zt + .05), (2.1, .08, .10), "veh_chassis", 0, 0) if k.L < 2 else None
-    k.box((0, (a + b) / 2, (z0 + z1) / 2), (2 * w, a - b, z1 - z0), "veh_box_white", .012, q(1, 0, 0))
+    with k.ao(.97): k.box((0, (a + b) / 2, (z0 + z1) / 2), (2 * w, a - b, z1 - z0), "veh_box_white", .012, q(1, 0, 0))          # its corners lie under the edge profiles, shade taken there would darken the whole side
     if k.L < 2:
         e = .045; m = "alu_silver"
         for x in (-1, 1):
@@ -300,7 +314,8 @@ def truck_crane(k):
     n = q(9, 1, 1); wd = (2.42 / n)
     for i in range(n): k.box((-1.21 + (i + .5) * wd, (a + b) / 2, z + .018), (wd - q(.008, 0), a - b - .06, .036), "wood_pallet" if "wood_pallet" in MAT else "wood_oak", .004 if k.L == 0 else 0, 0, tint=(.62 + .1 * (i % 3), .58 + .08 * (i % 2), .52))
     for x in (-1, 1): k.box((x * 1.235, (a + b) / 2, z + .20), (.035, a - b, .40), "alu_silver", .008, q(1, 0)); [k.box((x * 1.262, y, z + .16), (.03, .07, .50), "veh_chassis", .006, 0) for y in np.linspace(a - .05, b + .05, 5)] if k.L < 2 else None
-    k.box((0, b + .0, z + .20), (2.5, .035, .40), "alu_silver", .008, q(1, 0)); k.box((0, a, z + .55), (2.5, .06, 1.10), "veh_chassis", .01, q(1, 0))
+    k.box((0, b + .0, z + .20), (2.5, .035, .40), "alu_silver", .008, q(1, 0)); k.box((0, a, z + .55), (2.5, .05, 1.10), "veh_tipper_grey", .01, q(1, 0))
+    if k.L < 2: [k.box((x, a - .035, z + .55), (.05, .03, 1.06), "veh_tipper_grey", 0, 0) for x in np.linspace(-1.05, 1.05, 6)]
     # loader crane, folded behind the cab
     yc = (y0 + a) / 2 - .02; k.box((0, yc, zt + .16), (2.3, .42, .34), o, .03, q(1, 0)); k.cyl((0, yc, zt + .3), (0, yc, zt + 1.75), .19, o, q(18, 10, 6), r2=.15); k.box((0, yc, zt + 1.80), (.34, .36, .36), o, .05, q(1, 0))
     k.loft([[(x, yc + d, zt + h) for d, h in ((-.12, 1.72 + e), (.12, 1.72 + e), (.12, 2.02 + e), (-.12, 2.02 + e))] for x, e in ((-1.12, -.42), (.15, .06))], o, angle=30); k.loft([[(x, yc + d + .02, zt + h) for d, h in ((-.10, e), (.10, e), (.10, .24 + e), (-.10, .24 + e))] for x, e in ((-1.14, 1.22), (1.05, .62))], o, angle=30)

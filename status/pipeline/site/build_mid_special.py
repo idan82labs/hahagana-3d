@@ -3,14 +3,12 @@ import math
 
 import numpy as np
 import shapely
-from shapely.geometry import LineString, Point, Polygon, box as sbox
+from shapely.geometry import LineString, Point, Polygon
 
-import ground_model as gm
 from frames import bearing2b
-from build_mid_lib import Geo, Roof, Wall, grid, half, lin, noise, polys, rgba, ring, tint, tris
-from build_mid_house import DARK, FRAME_W, GREY, WHITE, House, rot_of
+from build_mid_lib import grid, half, lin, noise, polys, rgba, ring, tint
 from build_mid_data import RECIPES
-from build_mid_blocks import apartments, duct, flat_body, units
+from build_mid_blocks import apartments, flat_body
 
 
 # ================================================================ records cut into several houses
@@ -28,7 +26,7 @@ def cut_record(b, bearing, shares, kinds):
 
 def pieces(b):
     """[(record, recipe)] for buildings that are really several houses under one outline; None for all others"""
-    T = dict(roof="gable", roof_mat="roof_tile_red"); F = dict(roof="flat", roof_mat="roof_membrane"); S = dict(roof="flat", roof_mat="corrugated_white"); w = dict(verge="parapet", over=.2, wall="#e6e5e1", tile="#8b6355", socle=(62, 0, 3.0, "#8a6b69"))
+    T = dict(roof="gable", roof_mat="roof_tile_red"); F = dict(roof="flat", roof_mat="roof_membrane"); S = dict(roof="flat", roof_mat="corrugated_white"); w = dict(verge="parapet", over=.2, wall="#e6e5e1", tile="#8b6355", socle=(62, 0, 3.0, "#9c7f7c"))
     i = b["id"]
     if i == "w00": return cut_record(b, None, [1.0, 1.15, .95, 2.0, .35], [dict(F, h=8.4, recipe=dict(w, roof="#dbd7c6")), dict(T, h=7.6, rise=2.6, recipe=dict(w)), dict(S, h=8.3, recipe=dict(w, roof="#ccc6ae")), dict(T, h=7.6, rise=2.8, recipe=dict(w)), dict(F, h=6.0, recipe=dict(w, roof="#c2bcad"))])
     if i == "w05": return cut_record(b, None, [1, 1.1], [dict(F, h=7.6, recipe=dict(w, roof="#dbd4c6")), dict(T, h=6.6, rise=3.0, recipe=dict(w))])
@@ -161,11 +159,6 @@ def slab_house(s):
                 m = max(1, round((b - a) / 1.7)); g = (b - a) / m; [s.window(W, a + g * j + .04, a + g * (j + 1) - .04, z0, z1, W.lv, "fixed") for j in range(m)]
         else: s.openings(W, [f0, f0 + hs], hs, 1.6, 1.0, 1.1, 3.4, "none", .8, .3)
     s.clutter(J, zt - .3, 4); s.finish(walls, .55)
-
-
-def shallow_hall(s):
-    """workshop with a shallow roof (default shed form is enough), kept here for its own openings"""
-    s.do_shed()
 
 
 MAKE = dict(z1=tent_hall, g11=apartments, z3=hall_white, z2=tent_hall, z4=stone_mall, z4b=stone_mall, stadium_w=stand, s02=slab_house)

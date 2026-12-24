@@ -1,15 +1,12 @@
-//! Plain interface for the browser: no bindings, three functions. See src/render/bake_worker.js for the other side.
+//! Plain interface for the browser, no bindings. The other side: src/render/bake_codec.js
 use crate::decode;
 
 static mut RESULT: Vec<u8> = vec![];
 
-/// Memory for the parts of a file
+/// Memory for the parts of a file. It is never given back: the page throws the whole module instance away after every map
 #[no_mangle]
 pub extern "C" fn room(bytes: usize) -> *mut u8 {
-    let mut v = Vec::<u8>::with_capacity(bytes.max(1));
-    let p = v.as_mut_ptr();
-    std::mem::forget(v);
-    p
+    Box::leak(vec![0u64; bytes / 8 + 1].into_boxed_slice()).as_mut_ptr().cast()
 }
 /// `parts`: pairs of address and length (u32). Returns the size of the maps (0 = not readable) with the address of the pixels in `out[0]` and the number of channels in `out[1]`
 ///

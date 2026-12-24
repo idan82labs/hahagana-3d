@@ -54,7 +54,9 @@ def repaint(id, swap, tag):
     b = file(id).read_bytes(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n])
     for m in j["materials"]: m["name"] = swap.get(m["name"], m["name"])
     t = json.dumps(j, separators=(",", ":")).encode(); t += b" " * (-len(t) % 4); q = struct.pack("<III", 0x46546C67, 2, 20 + len(t) + len(b) - 20 - n) + struct.pack("<II", len(t), 0x4E4F534A) + t + b[20 + n:]
-    name = f"assets/geo/bld_int_{Path(id).stem.replace('bld_int_', '')}_{tag}.glb"; f = OUT[-1] / name
+    stem = Path(id).stem.replace("bld_int_", ""); right = "_r" * stem.endswith("_r"); stem = stem[:-2] if right else stem; c = CAT.get(id, {})
+    if "opening" in c: t = c.get("wall") or sum(c["wall_fit"]) / 2; stem += "_w{:.0f}_h{:.0f}_t{:.0f}".format(*(v * 1000 for v in (*c["opening"], t)))      # the viewer reads the size and the side of the hinges from the name
+    name = f"assets/geo/bld_int_{stem}_{tag}{right}.glb"; f = OUT[-1] / name
     if not f.exists() or f.read_bytes() != q: f.write_bytes(q)
     return name
 

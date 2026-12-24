@@ -14,7 +14,7 @@ ARROW = {"left": 90, "right": -90, "ahead": 0}
 
 def lens(a, z, on, sym=None, r=.100, k=.0):
     """one signal lens in the local frame of the head face (x right, y up, z out): domed, with a symbol cut out of a black mask"""
-    s = a.q(20, 10, 6); m = f"signal_{on[0]}" + ("" if on[1] else "_off")
+    s = a.q(14, 10, 4) if a.lite else a.q(20, 10, 6); m = f"signal_{on[0]}" + ("" if on[1] else "_off")
     if a.L == 2: a.flat(circle(r * (.45 if sym and on[1] else .88), s, (0, k)), m, z); return            # as much light as the lens shows under its visor
     if sym is None or not on[1] or a.L == 1 and False:
         a.lathe([(r, 0), (r * .72, .010), (r * .38, .017), (0, .019)] if a.L == 0 else [(r, 0), (r * .55, .012), (0, .016)], m, seg=s, c=(0, k, z), angle=80); return
@@ -41,11 +41,12 @@ def man_green(r):
 def visor(a, z, k, r=.108, L=.205, m=BK):
     """tunnel visor, open at the bottom, front edge cut at a slant"""
     if a.L == 2:
+        if a.lite: return
         # three flat plates: roof and cheeks
         for x0, y0, x1, y1 in ((-r, k - .02, -r * .62, k + r * .86), (-r * .62, k + r * .86, r * .62, k + r * .86), (r * .62, k + r * .86, r, k - .02)):
             l0 = lambda y: L * (.55 + .45 * (y - k + .02) / (r + .02)); a.add([(x0, y0, z), (x1, y1, z), (x1, y1, z + l0(y1)), (x0, y0, z + l0(y0))], [(0, 1, 2, 3)], m)                     # seen from outside only, enough for a distance at which a visor is five pixels long
         return
-    n = a.q(16, 7); t = np.radians(np.linspace(-38, 218, n + 1)); l = L * (.36 + .64 * ((np.sin(t) + .62) / 1.62) ** .8); P = np.array([[(r * cos(q), k + r * sin(q), zz) for zz in (z, z + e)] for q, e in zip(t, l)])
+    n = a.q(12 if a.lite else 16, 7); t = np.radians(np.linspace(-38, 218, n + 1)); l = L * (.36 + .64 * ((np.sin(t) + .62) / 1.62) ** .8); P = np.array([[(r * cos(q), k + r * sin(q), zz) for zz in (z, z + e)] for q, e in zip(t, l)])
     a.grid(P, m, thick=.003, flip=False, angle=50)
 
 
@@ -62,8 +63,8 @@ def head(a, state, board=False, sym=None, n=3, W=.31, D=.13, back=.0):
         for i in range(n):
             z = (i - (n - 1) / 2) * P
             if a.L == 0:
-                a.slab(rrect(W, P - .007, .045, 3, (0, z)), [(.012, .002), (0, .014), (0, D - .030), (.004, D - .024), (.004, D - .021), (0, D - .018), (0, D - .008), (.010, D)], BK, angle=30)
-                a.lathe([(.119, D - .001), (.117, D + .009), (.1015, D + .010), (.100, D - .004)], BK, seg=20, c=(0, z, 0)); [a.box((-W / 2 - .003, z + q, D - .032), (.014, .034, .018), BK, r=.002) for q in (-.09, .09)]; a.cyl((W / 2 + .002, z, D - .034), .008, .024, BK, seg=8)
+                a.slab(rrect(W, P - .007, .045, 2 if a.lite else 3, (0, z)), [(.012, .002), (0, .014), (0, D - .030), (.004, D - .024), (.004, D - .021), (0, D - .018), (0, D - .008), (.010, D)], BK, angle=30)
+                a.lathe([(.119, D - .001), (.117, D + .009), (.1015, D + .010), (.100, D - .004)], BK, seg=20, c=(0, z, 0)); [a.box((-W / 2 - .003, z + q, D - .032), (.014, .034, .018), BK, r=.002) for q in (() if a.lite else (-.09, .09))]; a.cyl((W / 2 + .002, z, D - .034), .008, .024, BK, seg=8)
             else: a.slab(rrect(W, P - .005, .04, 1, (0, z)), [(0, 0), (0, D - .01), (.01, D)], BK)
     for i, c in enumerate(names):
         z = (i - (n - 1) / 2) * P; on = c == state; lens(a, D + (.001 if a.L else -.003) + (.002 if a.L == 2 else 0), (c, on), sym, k=z); visor(a, D, z)
@@ -72,7 +73,7 @@ def head(a, state, board=False, sym=None, n=3, W=.31, D=.13, back=.0):
 
 def bracket(a, zc, H, y0, r):
     """two tube brackets that carry a head in front of a pole (axis z at the origin, radius r)"""
-    if a.L == 2: a.box((0, y0 / 2, zc - .02), (.05, y0, .04), GV, r=0); return
+    if a.L == 2: a.brick((-.025, 0, zc - .02), (.025, y0, zc + .02), left=GV, right=GV, top=GV); return
     for s in (-1, 1):
         z = zc + s * (H / 2 + .035)
         a.tube([(0, r * .5, z), (0, y0 + .055, z), (0, y0 + .055, z - s * .05)], .017, GV if a.L else BK, a.q(10, 5), bend=.03, bseg=a.q(4, 1))
@@ -85,8 +86,8 @@ def pole(a, h, foot=True):
     if not tall: R0 = R1 = .057
     footing(a, .5, .03) if foot else None; z = flange(a, R0, GV, .36 if tall else .28, .03, .018, .10); zr = 2.6
     p = [(R0, z), (R0, zr), (R1, zr + .10), (R1, h - .004), (R1 - .004, h), (0, h + .002)] if tall else [(R0, z), (R0, h - .004), (R0 - .004, h), (0, h + .002)]
-    if a.L == 2: p = [(0, 0), (R0, 0), (R0, zr), (R1, zr + .1), (R1, h), (0, h)] if tall else [(0, 0), (R0, 0), (R0, h), (0, h)]
-    a.lathe(p, GV, seg=a.q(20, 9, 5), angle=50); hatch(a, R0, .50, .86, GV, 74, 180)
+    if a.L == 2: p = [(R0, 0), (R1, h), (0, h)] if a.lite else [(R0, 0), (R0, zr), (R1, zr + .1), (R1, h), (0, h)] if tall else [(R0, 0), (R0, h), (0, h)]
+    a.lathe(p, GV, seg=a.q(20, 9, 4 if a.lite else 5), angle=50); hatch(a, R0, .50, .86, GV, 74, 180)
     if a.L == 0:
         for q in ((zr - .012, R0),) if tall else (): a.lathe([(q[1] + .0002, q[0] - .01), (q[1] + .004, q[0] - .007), (q[1] + .004, q[0] + .005), (q[1] - .002, q[0] + .012)], GV, seg=20)      # weld seam
         a.lathe([(R1 + .004, h - .03), (R1 + .004, h + .004), (R1 - .008, h + .016), (0, h + .020)], BK, seg=20)
@@ -114,7 +115,7 @@ def crook(a, L):
 
 def arm_mount(a, dz):
     """hanger behind an arm head: the arm axis ends at (0, 0, 0), the head is centred dz above it"""
-    if a.L == 2: a.box((0, .035, min(dz, 0) - .1), (.05, .05, abs(dz) + .2), GV, r=0); return
+    if a.L == 2: a.brick((-.025, .01, min(dz, 0) - .1), (.025, .115, max(dz, 0) + .1), left=GV, right=GV, back=GV, top=GV, bottom=GV); return
     a.tube([(0, .075, dz - .42), (0, .075, dz + .42)], .022, GV, a.q(10, 5), up=(0, 1, 0)); a.box((0, .035, -.05), (.10, .07, .10), GV, r=.004 if a.L == 0 else 0)
     for s in (-1, 1): a.box((0, .098, dz + s * .36 - .02), (.10, .03, .04), GV if a.L else BK, r=.004 if a.L == 0 else 0)
 
@@ -145,9 +146,9 @@ for st, he in (("red", "אדום"), ("green", "ירוק"), ("off", "כבוי")):
         asset(f"signal_head_arm{k}_{st}", f"Signal head on an arm, {t}", f"פנס רמזור על זרוע, {he}{sh}", of="traffic_light", part="head_arm", state=on, sym=sy, lens=LENSES(Y_ARM + DOME, DZ_ARM))(lambda a, st=on, f=f: head_on_arm(a, st, f))
 
 
-@asset("traffic_light", "Traffic signal with mast arm, complete", "רמזור עם זרוע, מכלול שלם", h=5.2, arm=3.5, budget=6500)
+@asset("traffic_light", "Traffic signal with mast arm, complete", "רמזור עם זרוע, מכלול שלם", h=5.2, arm=3.5)
 def traffic_light(a):
-    h, L = 5.2, 3.5; pole(a, h); t = math.tan(rad(SLOPE)); z = h - .12
+    a.lite = True; h, L = 5.2, 3.5; pole(a, h); t = math.tan(rad(SLOPE)); z = h - .12
     with a.at((0, 0, z), rz=-90): arm(a, L)
     with a.at((L, .0, z + L * t)): head_on_arm(a, "green")
     head_on_pole(a, "green", zc=2.95, r=.057)
@@ -155,7 +156,7 @@ def traffic_light(a):
 
 def push_box(a, z, r):
     """yellow push button box on a post: arrow plate, button, lens"""
-    if a.L == 2: a.brick((-.045, r - .01, z - .09), (.045, r + .05, z + .09), front="street_sign_yellow", back="street_sign_yellow", left="street_sign_yellow", right="street_sign_yellow", top="street_sign_yellow", bottom="street_sign_yellow"); return
+    if a.L == 2: a.brick((-.045, r - .01, z - .09), (.045, r + .05, z + .09), front="street_sign_yellow", left="street_sign_yellow", right="street_sign_yellow", top="street_sign_yellow"); return
     with a.face((0, r - .004, z), "+y"):
         a.slab(rrect(.09, .18, .012, a.q(3, 1)), [(.003, 0), (0, .003), (0, .046), (.005, .052)] if a.L == 0 else [(0, 0), (0, .05)], "street_paint", tint="#f0b400")
         if a.L == 0:
@@ -171,7 +172,7 @@ def ped(a, h, state, disc=False):
         for s in (-1, 1):
             z = zc + s * (H / 2 + .022); a.tube([(0, r * .5, z), (0, y0 + .05, z), (0, y0 + .05, z - s * .035)], .014, BK, a.q(8, 4), bend=.025, bseg=a.q(3, 1))
             if a.L == 0: a.lathe([(r + .001, z - .02), (r + .005, z - .018), (r + .005, z + .018), (r + .001, z + .02)], BK, seg=18)
-    else: a.box((0, .06, zc - .02), (.04, .13, .04), BK, r=0)
+    else: a.brick((-.02, 0, zc - .02), (.02, .125, zc + .02), left=BK, right=BK, top=BK)
     with a.face((0, y0, zc), "+y"):
         W, D, P = .25, .11, .272
         if a.L == 0: a.slab(rrect(W - .04, H - .02, .01, 1), [(0, 0), (0, D - .02)], "street_cable")

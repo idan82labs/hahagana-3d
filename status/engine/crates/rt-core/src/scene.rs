@@ -313,7 +313,7 @@ impl SceneBuilder {
 fn tri_flags(m: &Mesh, t: &MaterialTable, i: u32) -> u32 {
     let x = &t.list[(m.mat[i as usize] & !CLOSED) as usize];
     let see_through = x.glass.is_some_and(|g| !g.is_opaque());
-    let cutout = x.alpha_test > 0.0 && x.tex.is_some_and(|k| t.sets[k as usize].albedo.is_some());
+    let cutout = x.alpha_test < 0.0 || x.alpha_test > 0.0 && x.tex.is_some_and(|k| t.sets[k as usize].albedo.is_some());
     if see_through || cutout { NON_OPAQUE } else { 0 }
 }
 
@@ -464,6 +464,11 @@ impl Scene {
     }
 
     fn alpha_pass(&self, inst: u32, prim: u32, m: &Material, u: f32, v: f32) -> bool {
+        if m.alpha_test < 0.0 {
+            // leaves without their picture: about half of the cells of a grid on the card are holes
+            let h = prim.wrapping_mul(0x9E37_79B1) ^ ((u * 6.0) as u32).wrapping_mul(0x466_f45d) ^ ((v * 6.0) as u32).wrapping_mul(0x127_409f);
+            return h.wrapping_mul(0x85EB_CA6B) >> 31 == 0;
+        }
         let Some(t) = m.tex.and_then(|k| self.materials.sets[k as usize].albedo.as_ref()) else { return true };
         let mesh = &self.meshes[self.insts[inst as usize].mesh as usize];
         let q = mesh.tris[prim as usize].map(|i| Vec2::from(mesh.verts[i as usize].uv));
@@ -754,7 +759,7 @@ impl Filter for CutOut<'_> {
     #[inline]
     fn accept(&mut self, inst: u32, prim: u32, _: f32, u: f32, v: f32) -> bool {
         let m = self.0.material(inst, prim);
-        m.alpha_test <= 0.0 || self.0.alpha_pass(inst, prim, m, u, v)
+        m.alpha_test == 0.0 || self.0.alpha_pass(inst, prim, m, u, v)
     }
 }
 /// blockers only: glass is ignored

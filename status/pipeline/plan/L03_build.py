@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """L03_build - writes data/plan/L03.json and data/layouts/L03.json from the measured numbers in L03_data.py and the shared shell in
-common.json.  Run again after a change of either:  python3 pipeline/plan/L03_build.py [--audit]
+common.json.  Run again after a change of either:  python3 pipeline/plan/L03_build.py [--furniture] [--audit]
+--furniture = only the layouts and the list of gaps, with the walls of the present plan file (quick)
 
 What it does with the measured numbers
   walls     closes the joints (mitre at bends, wall axis at T-joints, faces of columns and facade); rooms and zones follow from the walls
@@ -101,7 +102,7 @@ def fit(name, x, y, rot, w, d, obstacles, sides=(0, 1, 2, 3)):
                 continue
             e[k] += cut[k] if k < 2 else -cut[k]
             if cut[k] > .03:
-                LOG.append(f"{name}: {('-x', '-y', '+x', '+y')[k]} edge trimmed by {cut[k] * 100:.1f} cm at a wall")
+                LOG.append(f"{name}: {('-x', '-y', '+x', '+y')[k]} edge trimmed by {cut[k] * 100:.1f} cm at a wall or a deeper model")
     if around:
         LOG.append(f"{name}: fitted around {', '.join(around)}")
     return (*f((e[0] + e[2]) / 2, (e[1] + e[3]) / 2), rot, e[2] - e[0], e[3] - e[1], around)
@@ -160,6 +161,7 @@ def build_plan():
             r["area_check"] = False
             r["area_note"] = f"{r['area_gross']} m2 by the brochure's rule, {r['area_printed']} printed; the audit is told to skip it because its raster gives half of the balcony facade to the balcony (129.4)"
     P["fixtures"] += [dict(f) for f in D.FIXTURES]
+    P["symbols"] += [{**q, "poly": [list(c) for c in q["poly"]]} for q in D.SYMBOLS]
     P["dims"] = [{"printed_cm": q["printed_cm"], "a": q["a"], "b": q["b"], "measured": q["measured"],
                   **next((dict(explained=t) for (cm, x, y), t in D.EXPLAINED.items() if cm == q["printed_cm"] and math.dist((x, y), q["a"]) < .1), {})} for q in pt.dims(LEVEL) if q["printed_cm"]]
     for q in pt.check_dims(P, LEVEL):               # the same distance between the digitised lines, and which lines they are
@@ -251,15 +253,19 @@ def furniture(o, solid):
         dx, dy = (0, 0) if "--drawn" in sys.argv else D.NUDGE.get(o, {}).get((R(x), R(y)), (0, 0))
         return put(id, R(x) + dx, R(y) + dy, rot)
 
-    for name, id, x, y, rot, w, d in D.ITEMS.get(o, ()):
+    deeper = []                                                # kitchen counters and receptions are deeper than drawn: a bar or shelf beside one ends there
+    corners = lambda f, u, v0, v1: Polygon([f(-u, v0), f(u, v0), f(u, v1), f(-u, v1)])
+    for name, id, x, y, rot, w, d in sorted(D.ITEMS.get(o, ()), key=lambda i: not i[1].startswith(("kitchen", "reception"))):
         id = "desk_bench" if name in D.PLAIN.get(o, ()) else id
-        x, y, rot, w, d, around = fit(f"{oid(o)} {name}", x, y, rot, w, d, solid)
-        to_box, to_b = local((x, y), rot)                      # frame of the drawn box
+        page = (x, y, w, d)
         kind = id[:-2] if id[-2:] in ("_c", "_r") else id
+        stop = solid + [(None, g) for g in deeper if (kind in MODULE or name == "bar") and g.intersection(corners(local((x, y), rot)[1], w / 2, -d / 2, d / 2)).area > .002]
+        x, y, rot, w, d, around = fit(f"{oid(o)} {name}", x, y, rot, w, d, stop)
+        to_box, to_b = local((x, y), rot)                      # frame of the drawn box
         back, front = DEEP.get(kind, (d / 2, d / 2))
         z, m, mid = 1, 0, 0                                    # scale of the model; its middle in front of and along the drawn middle
         if kind in DEEP:
-            if kind in MODULE and abs(d - back - front) > NEAR:
+            if kind in MODULE and (abs(d - back - front) > NEAR or name in D.EXACT.get(o, ())):
                 z = round(min(max(d / (back + front), .69), 1.26), 3)
             back, front = back * z, front * z
             if any(q.distance(Point(to_b(0, -d / 2))) < .05 for _, q in solid):
@@ -268,17 +274,21 @@ def furniture(o, solid):
                 m = d / 2 - front
                 LOG.append(f"{oid(o)} {name}: no wall behind it")
             if not around:                                     # the front of a deeper model may reach a slanted wall
-                a, b, _, w, _, _ = fit(f"{oid(o)} {name} (model)", *to_b(0, m + (front - back) / 2), rot, w, back + front, solid, (0, 2))
+                a, b, _, w, _, _ = fit(f"{oid(o)} {name} (model)", *to_b(0, m + (front - back) / 2), rot, w, back + front, stop, (0, 2))
                 mid = to_box(a, b)[0]
             if kind in MODULE and abs(m + front - d / 2) > NEAR + .001:
                 LOG.append(f"{oid(o)} {name}: front {(m + front - d / 2) * 100:+.1f} cm from the drawn line")
         elif kind.startswith("reception"):
             back = front = CAT[id]["size"][1] / 2
             m = D.REC_SHIFT.get(o, 0)
+        if kind.startswith(("kitchen", "reception")):
+            deeper.append(corners(lambda u, v: to_b(mid + u, m + v), w / 2, -back, front))
         n = max(1, round(w / MODULE[kind] / z)) if kind in MODULE else 1
         for i in range(n):
             u = mid + w / n * (i + .5) - w / 2
             drawn = {"p": [R(v) for v in to_b(u, 0)], "wd": [R(w / n), R(d)]} if abs(m) > .01 or abs(back + front - d) > .01 else None
+            if n == 1 and max(math.dist(page[:2], (x, y)), abs(page[2] - w), abs(page[3] - d)) > .01:    # trimmed
+                drawn = {"p": [R(v) for v in page[:2]], "wd": [R(v) for v in page[2:]]}
             it = put(id, *to_b(u, m), rot + 180 * (id == "desk_return"), (w / n, back + front), **({"s": z} if z != 1 else {}), **({"run": name} if n > 1 else {}), **({"around": around[0]} if around else {}),
                      **({"note": D.NOTE[o, name]} if (o, name) in D.NOTE else {}), **({"v": {"_c": 1, "_r": 2}.get(id[-2:], 0), "sink": list(D.SINK[o])} if kind == "kitchen_counter" else {}), **({"drawn": drawn} if drawn else {}))
         if id in TOP and name not in D.NO_SCREEN.get(o, ()):
@@ -323,8 +333,11 @@ def furniture(o, solid):
 
 # ------------------------------------------------------------------------------------------------------------------------- output
 def main():
-    P = build_plan()
-    pt.save_plan(pt.DATA / f"plan/{LEVEL}.json", P)
+    if "--furniture" in sys.argv:
+        P = json.loads((pt.DATA / f"plan/{LEVEL}.json").read_text(encoding="utf-8"))
+    else:
+        P = build_plan()
+        pt.save_plan(pt.DATA / f"plan/{LEVEL}.json", P)
     L = build_layouts(P)
     pt.save_plan(pt.DATA / f"layouts/{LEVEL}.json", L)
     (pt.DATA / f"gaps/plans_{LEVEL}.json").write_text(json.dumps(D.GAPS, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

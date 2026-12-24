@@ -12,7 +12,7 @@ from shapely.geometry import LineString, Point, Polygon, box as sbox
 import ground_model as gm
 from build_mid_data import ROOF
 from frames import bearing2b
-from build_mid_lib import AVG, Geo, Roof, Wall, grid, half, lin, noise, polys, rgba, ring, tint, tris
+from build_mid_lib import Geo, Roof, Wall, grid, half, lin, noise, polys, rgba, ring, tint
 
 NEAR, MIDDLE = 190, 245                                                 # limits of the levels of detail, metres from our building
 HOME = np.array([35.0, 14.0])                                            # middle of our building: the side of a house that looks here gets the detail

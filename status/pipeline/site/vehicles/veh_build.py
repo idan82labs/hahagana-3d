@@ -52,16 +52,16 @@ def lights(k):
 
 
 def table(vid, info, k0):
-    en, he, mix = INFO[vid]; lo, hi = info[2]["lo"], info[2]["hi"]; ax = sorted({round(float(n.at[1]), 3) for name, n in k0.nodes.items() if "wheel_" in name}, reverse=True); wr = max(float(n.at[2]) for name, n in k0.nodes.items() if "wheel_" in name); kf = veh_far.far(Kit(2), vid); W = BODY.get(vid) or round(2 * max(np.abs(np.concatenate([q["P"] for m, L in k0.nodes["body"].b.items() if m in ("car_paint", "car_paint_white") for q in L])[:, 0])), 3)
+    en, he, mix = INFO[vid]; lo, hi = info[2]["lo"], info[2]["hi"]; ax = sorted({round(float(n.at[1]), 3) for name, n in k0.nodes.items() if "wheel_" in name}, reverse=True); wr = max(float(n.at[2]) for name, n in k0.nodes.items() if "wheel_" in name); kf = veh_far.far(Kit(2), vid); W = BODY.get(vid) or round(2 * max(x for _, x in veh_cars.SPECS[vid]["plan"]), 3)      # width of the body, without mirrors
     e = dict(name_en=en, name_he=he, size=[W, round(hi[1] - lo[1], 3), round(hi[2], 3)], bbox=[lo, hi], lods=[info[l]["tris"] for l in (0, 1, 2)] + [kf.ntris()], glb=f"assets/vehicles/{vid}.glb", far=dict(glb="assets/vehicles/far.glb", node=vid), paints=[i for i, v in enumerate(mix) if v], paint_mix=list(mix), axles=ax, wheelbase=round(ax[0] - (ax[1] if len(ax) == 2 or vid == "metronit" else (ax[1] + ax[2]) / 2), 3), wheel_r=round(wr, 3), lights=lights(k0))
     if vid == "metronit": e.update(joint=[0, veh_heavy.YJ, 0], parts=[dict(glb="assets/vehicles/metronit_front.glb", at=[0, 0, 0]), dict(glb="assets/vehicles/metronit_rear.glb", at=[0, veh_heavy.YJ, 0])])
     return e
-BODY = dict(metronit=2.55, truck_box=2.28, truck_tipper=2.5, truck_crane=2.5, scooter=.70, kick_scooter=.48, bicycle=.62)
+BODY = dict(pickup=1.86, metronit=2.55, truck_box=2.28, truck_tipper=2.5, truck_crane=2.5, scooter=.70, kick_scooter=.48, bicycle=.62)
 
 
-def save_table(new):
+def save_table(new, out=None):
     import fcntl; lock = open(Path(tempfile.gettempdir()) / "vehicles_table.lock", "w"); fcntl.flock(lock, fcntl.LOCK_EX)              # several builds may run side by side
-    f = ROOT / "data/vehicles.json"; old = json.loads(f.read_text()) if f.exists() else {}; old.update(new); f.write_text("{\n" + ",\n".join(f" {json.dumps(i)}: {json.dumps(old[i], ensure_ascii=False, separators=(', ', ': '))}" for i in INFO if i in old) + "\n}\n"); print(f, len(old), "vehicles")
+    f = Path(out) / "vehicles.json" if out else ROOT / "data/vehicles.json"; old = json.loads(f.read_text()) if f.exists() else {}; old.update(new); f.write_text("{\n" + ",\n".join(f" {json.dumps(i)}: {json.dumps(old[i], ensure_ascii=False, separators=(', ', ': '))}" for i in INFO if i in old) + "\n}\n"); print(f, len(old), "vehicles")
 
 
 def build_far(out=None):
@@ -76,6 +76,6 @@ if __name__ == "__main__":
     for i in a.ids or ([] if a.far else INFO):
         try:
             info, k0 = build(i, L, a.out)
-            if L == [0, 1, 2] and not a.out: save_table({i: table(i, info, k0)})
+            if L == [0, 1, 2]: save_table({i: table(i, info, k0)}, a.out)
         except Exception: print(i, "FAILED"); traceback.print_exc(limit=-4)
     if a.far or not a.ids: build_far(a.out)

@@ -56,7 +56,7 @@ class World:
         # walls and houses, for ambient occlusion
         w = [np.array(b["poly"] + b["poly"][:1])[:, :2] for b in s.O["buildings"] if b.get("tier") == 1 or b.get("dist", 999) < 150] + [np.array(f["path"])[:, :2] for k in ("walls",) for f in s.O[k]]
         w += [np.array(f["path"])[:, :2] for f in s.O["fences"] if f["kind"] in ("corrugated", "wall", "hoarding")]; s.near_wall = Near([v for v in w if len(v) > 1], .2)
-        s._pd = None; s.mouth = LineString(D.b(D.MOUTH)); s.traffic = paint.Traffic(s); s.pale = paint.Pale(); s.lanes = unary_union([LineString(P).buffer(1.55, cap_style="flat") for P, _ in s.traffic.paths]); prepare(s.lanes); s.wild = s.soft & ~s.laid; s.softline = unary_union([p.boundary for p, o, f in zip(s.polys, s.own, s.wild) if o and f]); s.zones = []; s.window = box(window[0], window[2], window[1], window[3]) if window else None
+        s._pd = None; s.mouth = LineString(D.b(D.MOUTH)); s.traffic = paint.Traffic(s); s.pale = paint.Pale(); s.lanes = unary_union([LineString(P).buffer(1.55, cap_style="flat") for P, _ in s.traffic.paths]); prepare(s.lanes); s.wild = s.soft & ~s.laid; s.softline = unary_union([p.boundary for p, o, f in zip(s.polys, s.own, s.wild) if o and f]); s.zones = []; s.borders = paint.Borders(s); s.window = box(window[0], window[2], window[1], window[3]) if window else None
 
     def plotd(s, x, y):
         """distance to our plot, from a 1 m grid"""
@@ -137,10 +137,12 @@ def heights(W, P, T, S):
     for i in np.unique(ns[near & (d < D.MOUTH_FADE)]):
         if not W.S[i]["kind"].startswith("asphalt"): continue
         m = np.flatnonzero((ns == i) & (d < D.MOUTH_FADE)); q = shapely.get_coordinates(shapely.line_interpolate_point(W.mouth, shapely.line_locate_point(W.mouth, shapely.points(x[m], y[m])))); e = np.array(W.P["edge"]); j = cKDTree(e[:, :2]).query(q)[1]; z[m] += np.maximum(e[j, 3] - W.M.surface_z(W.S[i], q[:, 0], q[:, 1]), 0) * (1 - smooth(0, D.MOUTH_FADE, d[m]))
+    laid = np.array([q["group"] in ("island", "sidewalk") and not f for q, f in zip(W.S, W.soft)])[ns]                                                                  # pavings
     raw = z.copy(); soft = W.soft[ns]; o = np.argsort(v, kind="stable"); cut = np.r_[0, np.flatnonzero(np.diff(v[o])) + 1, len(o)]; ring = LineString(W.P["poly"] + W.P["poly"][:1])
     for a, b in zip(cut, cut[1:]):
         if b - a < 2: continue
-        i = o[a:b]; h = i[~soft[i]]; f = i[soft[i]]
+        i = o[a:b]; h = i[~soft[i]]; f = i[soft[i]]; k = i[laid[i]]
+        if len(k) > 1 and np.ptp(z[k]) < .056: z[k] = z[k].mean()                                              # two pavings side by side are laid flush (the survey has steps of 2 to 5 cm there, below its accuracy)
         if len(f) and len(h):
             for q in f:
                 t = z[h][np.argmin(abs(raw[h] - raw[q]))]

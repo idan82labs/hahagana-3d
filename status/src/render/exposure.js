@@ -1,6 +1,7 @@
 // Auto exposure + depth probe. The GPU reduces the frame to a 64x36 grid of (log2 luminance, log2 nearest depth) packed into RGBA8; the CPU gets it
 // through a pixel-pack buffer two or three frames later without stalling (synchronously after a cut and in ?frames mode, so shots are reproducible).
-// Metering: centre-weighted histogram, the darkest and brightest tails are ignored, dark scenes keep some of their darkness (key curve).
+// Metering: centre-weighted histogram, the darkest and brightest tails are ignored, dark scenes keep some of their darkness (key curve). In the open the hour
+// limits the exposure after sunset (settings.hour); in a room the room is metered and the view through the window may lie a good stop over.
 // The depth half of the grid drives the shadow cascades and the autofocus of photo mode.
 import * as THREE from 'three';
 import { G } from './globals.js';
@@ -21,13 +22,17 @@ export function createExposure(gfx) {
   for (let i = 0; i < N; i++) { const x = ((i % W) + .5) / W - .5, y = (Math.floor(i / W) + .5) / H - .5; weight[i] = .25 + Math.exp(-5 * (x * x + y * y * 1.4)); }
   const ring = Array.from({ length: 3 }, () => ({ buf: null, sync: null })); let head = 0, ev = null, seen = 0, rush = 0;
   const self = {
-    /** metering + adaptation, all in stops */ settings: { lowCut: .22, highCut: .06, brighten: 1.5, darken: 4, min: -9.5, max: 7, white: 1.3 },
-    grid, depth, W, H, mean: 0, get ev() { return ev; }, get frames() { return seen; },
+    /** metering + adaptation, all in stops */ settings: { lowCut: .22, highCut: .06, brighten: 1.5, darken: 4, min: -9.5, max: 7, white: 1.3, edge: 1.15,
+      /** exposure of the hour in the open: [daylight in lux, stops, stops that a picture in the shade may be opened further]. From sunset on nothing is left to the picture, so dusk stays dusk and looks the same from every side of the building */
+      hour: [[.3, 5.2, 0], [3.4, 5, 0], [64, 4.35, 0], [206, 2.5, 0], [342, 1.95, 0], [1000, .85, 0], [3000, -.2, .2], [9000, -1.3, 1], [35000, -2.9, 3], [95000, -3.3, 3]],
+      /** in a room: weight of the view outside, stops that it may lie above the exposure of the hour, stops that local exposure may hold it back at most, where white walls are put */ outside: .1, over: 1.7, pull: 3, wall: .53 },
+    grid, depth, W, H, mean: 0, /** log2 luminance of the light surfaces of the picture, 80th percentile: in a room the white walls */ light: 0, get ev() { return ev; }, get frames() { return seen; },
+    /** exposure that the view through a window should have, seen from a room (stops) */ view: 0,
     /** visible depth statistics in metres: nearest (2nd percentile), focus = centre, far = farthest non-sky */
     range: { near: 1, far: 100, centre: 10, valid: false },
     /** exposed mean as a function of the mean log2 luminance (knits): white walls in the sun come out white, the blue hour a little darker, below that night stays night */
     key(L) { return .32 * Math.pow(2, Math.max(-3, Math.min(0, (L + 5.5) * .75))); },
-    /** log2 luminance of the brightest things that matter (95th percentile); they are held near `white` */ high: 0,
+    /** log2 luminance of the brightest things that matter: 95th percentile, held near `white`, and 98.5th, held near `edge` in the open (white profiles in the sun keep their shape) */ high: 0, peak: 0,
     resize() {}, /** the light itself was changed by the user: adapt fast for a moment */ hurry() { rush = 1; },
     render(src, dt, first) {
       mat.uniforms.uSrc.value = src.texture; mat.uniformsNeedUpdate = true; gfx.draw(mat, grid); const sync = first || ctx.deterministic || ev === null;
@@ -44,17 +49,23 @@ export function createExposure(gfx) {
   const drop = () => { for (const s of ring) if (s.sync) { gl.deleteSync(s.sync); s.sync = null; } };
   function zPercentile(n) { let a = 0; for (let b = 0; b < 168; b++) { a += zHist[b]; if (a > n) return Math.pow(2, b / 8) / 32; } return 1e4; }
   function digest() {
-    hist.fill(0); zHist.fill(0); let sum = 0, nz = 0, zf = 0; seen++;
+    hist.fill(0); zHist.fill(0); let sum = 0, nz = 0, zf = 0; seen++; const S = self.settings, room = indoors(), white = ctx.pipeline?.grade?.white, away = 1 + (S.outside - 1) * room, cam = ctx.camera, V = room > 0 && cam ? cam.matrixWorld.elements : null, Q = V && cam.projectionMatrix.elements;
     for (let i = 0; i < N; i++) {
-      const l = (px[i * 4] * 256 + px[i * 4 + 1]) / 65535 * BINS, b = Math.min(BINS - 1, l | 0), w = weight[i]; hist[b] += w; sum += w;
-      const e = (px[i * 4 + 2] * 256 + px[i * 4 + 3]) / 65535 * 21, z = Math.pow(2, e) / 32; depth[i] = z; if (z < 4e4) { nz++; zHist[Math.min(167, e * 8 | 0)]++; if (z > zf) zf = z; } // 1/8 stop bins
+      const l = (px[i * 4] * 256 + px[i * 4 + 1]) / 65535 * BINS, b = Math.min(BINS - 1, l | 0), e = (px[i * 4 + 2] * 256 + px[i * 4 + 3]) / 65535 * 21, z = Math.pow(2, e) / 32; let w = weight[i]; if (V) { const X = (((i % W) + .5) / W * 2 - 1 + Q[8]) / Q[0], Y = ((Math.floor(i / W) + .5) / H * 2 - 1 + Q[9]) / Q[5]; if (white.beyond(V[12] + z * (X * V[0] + Y * V[4] - V[8]), V[14] + z * (X * V[2] + Y * V[6] - V[10]))) w *= away; } hist[b] += w; sum += w; depth[i] = z; if (z < 4e4) { nz++; zHist[Math.min(167, e * 8 | 0)]++; if (z > zf) zf = z; } // 1/8 stop bins
     }
-    const S = self.settings, lo = sum * S.lowCut, hi = sum * (1 - S.highCut), top = sum * .95; let acc = 0, m = 0, mw = 0;
-    for (let b = 0; b < BINS; b++) { const a0 = acc, a1 = acc + hist[b], w = Math.max(0, Math.min(a1, hi) - Math.max(a0, lo)); acc = a1; if (a0 < top && a1 >= top) self.high = L0 + (b + .5) * (L1 - L0) / BINS; m += w * (L0 + (b + .5) * (L1 - L0) / BINS); mw += w; }
+    const lo = sum * S.lowCut, hi = sum * (1 - S.highCut), top = sum * .95, tip = sum * .985, lit = sum * .8; let acc = 0, m = 0, mw = 0;
+    for (let b = 0; b < BINS; b++) { const a0 = acc, a1 = acc + hist[b], w = Math.max(0, Math.min(a1, hi) - Math.max(a0, lo)); acc = a1; if (a0 < lit && a1 >= lit) self.light = L0 + (b + .5) * (L1 - L0) / BINS; if (a0 < top && a1 >= top) self.high = L0 + (b + .5) * (L1 - L0) / BINS; if (a0 < tip && a1 >= tip) self.peak = L0 + (b + .5) * (L1 - L0) / BINS; m += w * (L0 + (b + .5) * (L1 - L0) / BINS); mw += w; }
     self.mean = mw > 0 ? m / mw : 0; const R = self.range; R.valid = nz > 0; if (nz) { R.near = zPercentile(nz * .015); R.p90 = zPercentile(nz * .9); R.far = zf; const c = (H >> 1) * W + (W >> 1); R.centre = Math.min(depth[c], depth[c - 1], depth[c - W], depth[c - W - 1], 1e4); }
   }
+  const indoors = () => ctx.pipeline?.grade?.white?.inside ?? 0; // 0 in the open … 1 in a room (grade.balance runs before this)
+  /** highest exposure for this hour and place */
+  function ceiling() {
+    const S = self.settings, D = S.hour, lux = ctx.sun?.lux, n = indoors(); self.view = S.max; if (!(lux > 0)) return S.max; let i = 1; while (i < D.length - 1 && lux > D[i][0]) i++;
+    const a = D[i - 1], b = D[i], t = Math.min(1, Math.max(0, Math.log(lux / a[0]) / Math.log(b[0] / a[0]))), e = a[1] + (b[1] - a[1]) * t, open = e + a[2] + (b[2] - a[2]) * t; self.view = e + S.over; return open + (Math.min(S.max, e + S.over + S.pull) - open) * n;
+  }
   function adapt(dt, snap) {
-    const S = self.settings, bias = +ctx.store?.get('ev') || 0, e0 = Math.log2(self.key(self.mean)) - self.mean, target = fixed ? +fixed : Math.min(S.max, Math.max(S.min, e0 - .6 * Math.max(0, e0 + self.high - Math.log2(S.white)))) + bias;
+    const S = self.settings, n = indoors(), bias = +ctx.store?.get('ev') || 0, key = self.key(self.mean), grey = Math.log2(key) - self.mean, e0 = grey + (Math.log2(key / .32 * S.wall) - self.light - grey) * .7 * n; // in a room mostly by its white walls
+    const over = (h, w) => Math.max(0, e0 + h - Math.log2(w)), hold = Math.max(.6 * over(self.high, S.white * (1 + n)), .7 * over(self.peak, S.edge) * (1 - n)), target = fixed ? +fixed : Math.min(S.max, ceiling(), Math.max(S.min, e0 - hold)) + bias; self.view += bias;
     if (snap || ev === null) ev = target; else ev += (target - ev) * (1 - Math.exp(-dt * (target < ev ? S.darken : S.brighten) * (1 + 5 * rush))); // eyes close faster than they open
     rush = Math.max(0, rush - dt * .8);
     G.uExposure.value = Math.pow(2, ev); self.target = target;
@@ -63,37 +74,46 @@ export function createExposure(gfx) {
 }
 
 /**
- * Local exposure: what a photographer does with bracketing. The frame is toned at three exposures (shadows opened, as metered, highlights held back) and
- * fused in a Laplacian pyramid, each region taking most from the exposure that shows it best, so a view through the window and the room around it both
- * keep their detail without halos. The pyramid is a quarter of the picture; the grade gets a local linear model (gain in stops = a * tone + b) that follows
- * the edges of the full picture.
+ * Local exposure: what a photographer does with bracketing.
+ * In the open the frame is toned at three exposures (shadows opened, as metered, highlights held back) and fused in a Laplacian pyramid, each region taking
+ * most from the exposure that shows it best, without halos. The pyramid is a quarter of the picture; the grade gets a local linear model (gain in stops =
+ * a * tone + b) that follows the edges of the full picture.
+ * In a room the view through the windows gets the exposure of a picture taken outside (exposure.view), one gain for all of it, so it keeps its contrast; the
+ * mask comes from the depth and is fitted to the edges of the picture by the same kind of linear model. The room itself gets a soft shoulder in the grade.
  */
 export function createLocalExposure(gfx) {
-  const { gl, renderer } = gfx, N = 5, FS = 'in vec2 vUv; layout(location=0) out', V4 = () => ({ value: new THREE.Vector4() }), range = V4();
-  const base = gfx.material('local-tones', `${COMMON} uniform sampler2D uSrc; uniform vec4 uRange; uniform vec2 uPx; ${FS} vec4 o; layout(location=1) out vec4 o2;
+  const { gl, renderer } = gfx, N = 5, FS = 'in vec2 vUv; layout(location=0) out', V4 = () => ({ value: new THREE.Vector4() }), range = V4(), hull = { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 1e9)) };
+  const base = gfx.material('local-tones', `${COMMON} uniform sampler2D uSrc; uniform vec4 uRange; uniform vec3 uHull[8]; uniform vec2 uPx; ${FS} vec4 o; layout(location=1) out vec4 o2;
+    float beyond(vec2 uv) { float d = textureLod(uSceneDepth, uv, 0.).r; if (isSkyDepth(d)) return 1.; vec3 w = worldFromDepth(uv, d); for (int i = 0; i < 8; i++) if (dot(uHull[i].xy, w.xz) > uHull[i].z) return 1.; return 0.; }
     void main() { vec3 d = vec3(0.), ev = exp2(vec3(uRange.x, 0., -uRange.y)); for (int i = 0; i < 4; i++) { vec3 c = textureLod(uSrc, vUv + (vec2(i & 1, i >> 1) * 2. - 1.) * uPx, 0.).rgb, t = min(luma(c), 3e4) * uExposure * ev; d += t / (t + .18); }
-      d *= .25; vec3 q = d - .5, w = exp(-12.5 * q * q) + 1e-4; o = vec4(d, 1.); o2 = vec4(w / (w.x + w.y + w.z), 1.); }`, { uSrc: { value: null }, uRange: range, uPx: { value: new THREE.Vector2() } });
+      d *= .25; vec3 q = d - .5, w = exp(-12.5 * q * q) + 1e-4; float m = 0.; if (uRange.z > 0.) for (int i = 0; i < 16; i++) m += beyond(vUv + (vec2(i & 3, i >> 2) - 1.5) * uPx); o = vec4(d, m / 16.); o2 = vec4(w / (w.x + w.y + w.z), 1.); }`, { uSrc: { value: null }, uRange: range, uHull: hull, uPx: { value: new THREE.Vector2() } });
   const fuse = gfx.material('local-fuse', `${COMMON} uniform sampler2D uTone, uWeight, uAcc; uniform int uLevel; ${FS} float o; void main() { float l = float(uLevel); vec3 d = textureLod(uTone, vUv, l).rgb, w = textureLod(uWeight, vUv, l).rgb; o = uLevel == ${N} ? dot(d, w) : textureLod(uAcc, vUv, 0.).r + dot(d - textureLod(uTone, vUv, l + 1.).rgb, w); }`, { uTone: { value: null }, uWeight: { value: null }, uAcc: { value: null }, uLevel: { value: 0 } });
-  const model = gfx.material('local-model', `${COMMON} uniform sampler2D uTone, uAcc; ${FS} vec2 o;
-    void main() { ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uAcc, 0) - 1; vec4 s = vec4(0.); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 q = clamp(p + ivec2(x, y), ivec2(0), m); float t = clamp(texelFetch(uTone, q, 0).g, 1e-4, .9999), f = clamp(texelFetch(uAcc, q, 0).r, .004, .996), g = log2(f / (1. - f) * (1. - t) / t); s += vec4(t, g, t * t, t * g) * float((2 - abs(x)) * (2 - abs(y))); }
-      s /= 16.; float a = (s.w - s.x * s.y) / (s.z - s.x * s.x + 1e-3); o = vec2(a, s.y - a * s.x); }`, { uTone: { value: null }, uAcc: { value: null } });
+  const model = gfx.material('local-model', `${COMMON} uniform sampler2D uTone, uAcc; uniform vec4 uRange; ${FS} vec4 o;
+    vec2 line(vec4 s) { float a = (s.w - s.x * s.y) / (s.z - s.x * s.x + 1e-3); return vec2(a, s.y - a * s.x); } // s: means of x, y, x x, x y
+    void main() { ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uTone, 0) - 1; vec4 s = vec4(0.), r = s; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 q = clamp(p + ivec2(x, y), ivec2(0), m); vec4 c = texelFetch(uTone, q, 0); float k = float((2 - abs(x)) * (2 - abs(y))) / 16., t = clamp(c.g, 1e-4, .9999);
+        if (uRange.z < 1.) { float f = clamp(texelFetch(uAcc, q, 0).r, .004, .996), g = log2(f / (1. - f) * (1. - t) / t); s += vec4(t, g, t * t, t * g) * k; }
+        if (uRange.z > 0.) { float e = .18 * t / (1. - t), u = e / (e + 1.); r += vec4(u, c.a, u * u, u * c.a) * k; } }
+      o = vec4(line(s), line(r)); }`, { uTone: { value: null }, uAcc: { value: null }, uRange: range }); model.blendSrc = THREE.ConstantAlphaFactor; model.blendDst = THREE.OneMinusConstantAlphaFactor;
   let tones = null, acc = [], ab = null;
   const free = () => { tones?.dispose(); ab?.dispose(); for (const t of acc) t.dispose(); tones = ab = null; acc = []; };
   const mips = tex => { const t = renderer.properties.get(tex).__webglTexture; if (!t) return; renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); };
   const self = {
-    /** how far shadows may be opened / highlights held back, in stops; [0, 0] = off */ range: [.7, 1], result: null,
+    /** in the open: how far shadows may be opened / highlights held back, in stops; [0, 0] = off */ range: [.7, 1],
+    /** in a room: pivot (stops below white = 1) and slope of the shoulder, pivot and lift of the shadows */ room: [-1, .35, -2.3, .3],
+    /** for the grade: x share of the room, y gain of the view outside in stops */ state: new THREE.Vector4(), result: null,
     resize(w, h) {
       free(); const a = Math.max(64, Math.round(w / 256) * 64), b = Math.max(64, Math.round(h / 128) * 32); // divisible by 2^N: every mip is an exact half
-      tones = gfx.target(a, b, { count: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, name: 'localTones' }); ab = gfx.target(a, b, { format: THREE.RGFormat, name: 'localModel' });
+      tones = gfx.target(a, b, { count: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, name: 'localTones' }); ab = gfx.target(a, b, { name: 'localModel' });
       for (let i = 0; i <= N; i++) acc.push(gfx.target(a >> i, b >> i, { format: THREE.RedFormat, name: 'localAcc' + i }));
     },
     lost: free,
-    render(src) {
-      const [s, h] = self.range; self.result = null; if (!(s > 0 || h > 0) || !tones) return;
-      range.value.set(s, h, 0, 0); base.uniforms.uSrc.value = src.texture; base.uniforms.uPx.value.set(.25 / tones.width, .25 / tones.height); base.uniformsNeedUpdate = true; gfx.draw(base, tones); mips(tones.textures[0]); mips(tones.textures[1]);
-      const u = fuse.uniforms; u.uTone.value = model.uniforms.uTone.value = tones.textures[0]; u.uWeight.value = tones.textures[1];
-      for (let i = N; i >= 0; i--) { u.uLevel.value = i; u.uAcc.value = acc[Math.min(N, i + 1)].texture; if (i === N) u.uAcc.value = ab.texture; fuse.uniformsNeedUpdate = true; gfx.draw(fuse, acc[i]); }
-      model.uniforms.uAcc.value = acc[0].texture; model.uniformsNeedUpdate = true; gfx.draw(model, ab); self.result = ab.texture;
+    /** still: frames the view has rested; the model is averaged over them, because depth and picture are sampled at other points every frame */
+    render(src, exposure, still = 0) {
+      const [s, h] = self.range, white = gfx.ctx.pipeline?.grade?.white; let n = white?.inside ?? 0; n = n < .001 ? 0 : n > .999 ? 1 : n; self.result = null; if (!(s > 0 || h > 0) || !tones) return;
+      self.state.set(n, Math.min(0, Math.max(-exposure.settings.pull - 1, exposure.view - exposure.ev)), 0, 0); range.value.set(s, h, n, 0); if (n) hull.value.forEach((v, i) => v.copy(white.hull[i]));
+      base.uniforms.uSrc.value = src.texture; base.uniforms.uPx.value.set(.25 / tones.width, .25 / tones.height); base.uniformsNeedUpdate = true; gfx.draw(base, tones); const u = fuse.uniforms; u.uTone.value = model.uniforms.uTone.value = tones.textures[0]; u.uWeight.value = tones.textures[1];
+      if (n < 1) { mips(tones.textures[0]); mips(tones.textures[1]); for (let i = N; i >= 0; i--) { u.uLevel.value = i; u.uAcc.value = acc[Math.min(N, i + 1)].texture; if (i === N) u.uAcc.value = ab.texture; fuse.uniformsNeedUpdate = true; gfx.draw(fuse, acc[i]); } }
+      const k = Math.max(1 / (still + 1), .04); model.blending = k < 1 ? THREE.CustomBlending : THREE.NoBlending; model.blendAlpha = k; model.uniforms.uAcc.value = acc[0].texture; model.uniformsNeedUpdate = true; gfx.draw(model, ab); self.result = ab.texture;
     },
   };
   return self;

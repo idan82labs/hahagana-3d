@@ -221,13 +221,13 @@ def roof_bar(q):
     if q == 0: g.add(tube(fillet([(b - .020, fy + .004, .60), (b - .020, fy - .028, .60), (b - .020, fy - .028, .80), (b - .020, fy + .004, .80)], .007, 2), .0048, SS, seg=8, caps=None))
     for z in (.335, .585): g.add(rbox((b - a - .017, .300, .006), "steel_galv", ((a + b) / 2, -.205, z), seg=0)); g.add(rbox((cols[3] - cols[2] - .017, .350, .018), "steel_painted_dark", ((cols[2] + cols[3]) / 2, -.212, z), seg=0))
     rn = g.rng
-    if q == 0:   # bottles in the fridge, glasses on the open shelf
-        def bottle(x, y, z, r, h, m): return lathe([(0, z), (r, z), (r, z + h * .58), (r * .42, z + h * .76), (r * .38, z + h * .97), (0, z + h)], m, seg=7, ang=45).move(x, y, 0)
+    if q < 2:   # bottles in the fridge, glasses on the open shelf
+        def bottle(x, y, z, r, h, m): return lathe([(0, z), (r, z), (r, z + h * .58), (r * .42, z + h * .76), (r * .38, z + h * .97), (0, z + h)] if q == 0 else [(r, z), (r, z + h * .60), (r * .36, z + h * .90)], m, seg=S(q, 7, 4, 3), ang=45).move(x, y, 0)
         for z in (.100, .341, .591):
             for i in range(6): x = a + .085 + i * .088; g.add(bottle(x + rn.uniform(-.004, .004), -.300 + rn.uniform(-.01, .01), z, .031, .205, "plastic_white").dye(((.17, .075, .025), (.055, .15, .065), (.62, .17, .04))[int(rn.integers(0, 3))]))
-        for z, h, r in ((.353, .115, .034), (.603, .125, .030)):
+        for z, h, r in ((.353, .115, .034), (.603, .125, .030)) if q == 0 else ():
             for i in range(6): g.add(lathe([(r * .78, z), (r, z + h), (r * .90, z + h), (r * .70, z + .008), (0, z + .008)], "glass_partition", seg=8).move(cols[2] + .085 + i * .102, -.300, 0))
-        g.add(rbox((.46, .30, .20), "wood_oak", ((cols[2] + cols[3]) / 2, -.215, .100), r=.004, seg=1, grain="x"))
+        g.add(rbox((.46, .30, .20), "wood_oak", ((cols[2] + cols[3]) / 2, -.215, .100), r=.004, seg=S(q, 1, 0, 0), grain="x"))
     return g
 
 

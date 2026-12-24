@@ -3,9 +3,8 @@
 python3 build_mid.py [only=id,id…] [out=path.glb]      input: data/site/objects.json (tier 2), data/frames.json, ground_model.py
 Nodes: site/<id>/house, site/<id>/proxy (extras rt = proxy: closed boxes for the ray tracing scene).
 """
-import json, os, sys, time
+import json, sys, time
 
-import numpy as np
 from shapely.geometry import Polygon
 
 from build_mid_lib import ROOT, Geo, save
@@ -35,7 +34,7 @@ if not only or "fences" in only:
     if build_fences:
         for name, extras, g, items in build_fences(O): nodes.append((name, extras, g)); rows.append((g.count(), 0, name, "fence", 0, len(items))); [inst.setdefault(a, []).append(i) for a, i in items]
 out = arg.get("out", str(ROOT / "assets/geo/site_mid.glb")); st = save(out, nodes); V = sum(r[0] for r in rows); X = sum(r[1] for r in rows)
-f = arg.get("inst", str(ROOT / "data/instances/site_mid.json")); lines = [f'{{"id":"{a}","p":[{i[0]},{i[1]}],"z":{i[2]},"rot":{i[3]},"s":{i[4]},"v":{i[5]}' + (f',"wd":[{i[6]},{i[7]}]' if len(i) > 6 else "") + "}" for a in sorted(inst) for i in inst[a]]
+f = arg.get("inst", str(ROOT / "data/instances/site_mid.json")); lines = [f'{{"id":"{a}","p":[{i[0]},{i[1]}],"z":{i[2]},"rot":{i[3]},"s":{i[4]},"v":{i[5]}' + ("," + i[6] if len(i) > 6 else "") + "}" for a in sorted(inst) for i in inst[a]]
 open(f, "w").write('{"schema":"status-instances/1",\n"frame":"B, z absolute",\n"asset":null,\n"items":[\n' + ",\n".join(lines) + "\n]}\n")
 if "-v" in sys.argv: [print(*r) for r in sorted(rows, reverse=True)[:60]]
 by = {}

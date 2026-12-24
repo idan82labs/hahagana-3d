@@ -33,5 +33,6 @@ done
 [ -n "$page" ] && sleep 6 # the next one sees part of the memory this one takes
 flock -u 8; w=$((SECONDS - s)); s=$SECONDS # next one may look for a slot
 echo 500 >/proc/self/oom_score_adj 2>/dev/null # if memory runs out all the same, a job goes first and not the session
+[ -f "$D/../prio6.py" ] && (sleep 7; exec 6>&- 8>&- 9>&-; timeout 40 python3 "$D/../prio6.py" --once) >/dev/null 2>&1 & # sorts the priorities of everything that runs, once per started job
 HEAVY_HELD=1 timeout -k 10 "${HEAVY_MAX:-1200}" nice -n $p "$@" 6>&- 8>&- 9>&-; r=$?
 printf '%s %s waited %ss ran %ss exit %s: %s\n' "$(date +%T)" "$lane" "$w" "$((SECONDS - s))" "$r" "$line" >>"$D/log.txt"; exit $r

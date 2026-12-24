@@ -34,20 +34,23 @@ class Skeleton:
 
     def nearest(s, p): return int(np.argmin(np.linalg.norm(np.array(s.P) - p, axis=1)))
 
-    def grow(s, A, r, step=.18, di=1.6, dk=.36, inertia=.45, trop=(0, 0, .06), jitter=.12, iters=260, first=0, maxn=9000):
-        """space colonisation; nodes before index `first` do not sprout"""
-        A = np.asarray(A, float); P = [np.array(p) for p in s.P]; par = list(s.par); D = [unit(P[i] - P[q]) if q >= 0 else UP for i, q in enumerate(par)]; alive = np.ones(len(A), bool); trop = np.asarray(trop, float); kids = np.zeros(len(P), int)
+    def grow(s, A, r, step=.18, di=1.6, dk=.36, inertia=.45, trop=(0, 0, .06), jitter=.12, iters=260, first=0, maxn=9000, fork=0., reach=.6):
+        """space colonisation; nodes before index `first` do not sprout.  fork (m) = least distance between two side shoots that still have more than `reach` to go: no rows of parallel sticks"""
+        A = np.asarray(A, float); P = [np.array(p) for p in s.P]; par = list(s.par); D = [unit(P[i] - P[q]) if q >= 0 else UP for i, q in enumerate(par)]; alive = np.ones(len(A), bool); trop = np.asarray(trop, float); side, quiet = [], set(); kids = np.zeros(len(P), int)
         for i, q in enumerate(par):
             if q >= 0: kids[q] += 1
         kids = list(kids); stall = 0
         for _ in range(iters):
             if not alive.any() or len(P) > maxn: break
-            X = np.array(P); X[:first] = 1e6; d, i = cKDTree(X).query(A[alive]); al = np.nonzero(alive)[0]; ok = d < di
+            X = np.array(P); X[:first] = 1e6; X[list(quiet)] = 1e6; d, i = cKDTree(X).query(A[alive]); al = np.nonzero(alive)[0]; ok = d < di
             if not ok.any(): di *= 1.35; stall += 1; continue
             G = {}
             for a, n in zip(al[ok], i[ok]): G.setdefault(int(n), []).append(a)
             new = []
             for n, l in G.items():
+                if fork and kids[n] and np.linalg.norm(A[l] - P[n], axis=1).min() > reach:
+                    if side and np.linalg.norm(np.array(side) - P[n], axis=1).min() < fork: quiet.add(n); continue
+                    side.append(P[n])
                 v = unit(A[l] - P[n]).mean(0); q = np.linalg.norm(v)
                 if q < .08: v = v + r.normal(size=3) * .3
                 w = unit(unit(v) + D[n] * inertia + trop + r.normal(size=3) * jitter); new.append((n, P[n] + w * step, w))

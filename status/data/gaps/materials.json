@@ -22,5 +22,23 @@
   "what_is_missing": "No screen-space or ray-traced reflections for rough opaque surfaces in the raster renderer.",
   "what_we_assumed": "An outline prism of the typical floor with a painted emission map (lit offices at random, 72 % on; every second shop sign on). It is a stand-in and does not follow the state of single offices.",
   "confidence": 0.6
+ },
+ {
+  "item": "traces of use on surfaces",
+  "what_is_missing": "The brochure shows a new building; nothing says how worn or clean its surfaces are.",
+  "what_we_assumed": "A well-kept building after a year: faint wipe marks and hand smudges on gloss, a little dust in corners and at skirtings, scuffs in the lowest 17 cm of walls, outside splashed bases and weak run-off. One switch (uniform uWear.y) takes all of it away; `wear` in a material sets it per surface.",
+  "confidence": 0.5
+ },
+ {
+  "item": "flatness of polished floors and lacquered boards",
+  "what_is_missing": "No tolerance class for floors and wall panels.",
+  "what_we_assumed": "Undulation of 3 % (floors) and 1-2 % (panels, stone) of slope at wavelengths of 9 cm to 1 m, as on ground concrete and laid stone; it only bends reflections.",
+  "confidence": 0.5
+ },
+ {
+  "item": "radius of model edges",
+  "what_is_missing": "Models have sharp edges; drawings give no arrises.",
+  "what_we_assumed": "Rounding in the light of 1 mm in general, 1.8 mm on plaster, wood and stone, 3 mm on concrete, kerbs and pavers.",
+  "confidence": 0.6
  }
 ]

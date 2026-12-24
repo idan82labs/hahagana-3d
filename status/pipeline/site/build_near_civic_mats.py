@@ -22,7 +22,7 @@ M = {
     "civ_band": m("corrugated", .5, "#b7b6b6", .42, metal=.35),
     "civ_sign_blue": m("metal_coated", .6, "#8ea2c8", .45),
     "civ_membrane_light": m("roof_membrane", 4.0, "#dcdbd6", .8),
-    "civ_red_sheet": m("metal_coated", .6, "#d0483a", .5, metal=.05),
+    "civ_red_sheet": m("metal_coated", .6, "#d95f4d", .55, metal=.05),
     "civ_sheet_plain": m("metal_coated", .6, "#b9b4a8", .55, metal=.05),
     "civ_white": m("microtex", .26, "#eeeeea", .42),
     "civ_red": m("microtex", .26, "#b3261e", .4),
@@ -41,7 +41,7 @@ M = {
     "civ_net": m("canvas", .32, "#3d5a4c", .95, spec=.3, sheen=.3, flags=["two_sided"]),
     "civ_tarp_green": m("canvas", .32, "#1f5a44", .7, spec=.5, sheen=.1),
     "civ_graphite": m("metal_coated", 1.1, "#747376", .46, metal=.2, normal=.5, flags=["stochastic"], macro=.07, macroRough=.12),
-    "civ_graphite_joint": m(None, 1.0, "#17181a", .8),
+    "civ_graphite_joint": m(None, 1.0, "#525356", .8),
     "civ_perf": m("metal_coated", .6, "#bfc2c3", .45, metal=.35),
     "civ_mullion": m("metal_coated", .6, "#a9adb1", .38, metal=.45),
     "civ_glass_a": m(None, 1.0, "#141d28", .06, spec=1, coat=1, coatRough=.04),
@@ -59,9 +59,9 @@ M = {
     "civ_floor_green": m("concrete_light", 3.0, "#4e6d5c", .5),
     "civ_floor_red": m("concrete_light", 3.0, "#b8463a", .55),
     "civ_door_grey": m("metal_coated", .6, "#5b6672", .45),
-    "civ_basalt": m("granite_flamed", 1.2, "#54555a", .85, detail=True, grain=True),
+    "civ_basalt": m("granite_flamed", 1.2, "#74777d", .85, detail=True, grain=True),
     "civ_bin": m("microtex", .26, "#d8b23a", .5),
-    "civ_boulder": m("stone_beige", 1.6, "#dcd2c0", .85, flags=["stochastic"], macro=.25, macroRough=.2, detail=True, grain=True),
+    "civ_boulder": m("stone_beige", 1.6, "#dcd2c0", .92, normal=1.6, flags=["stochastic"], macro=.35, macroRough=.2, detail=True, grain=True),
 }
 
 

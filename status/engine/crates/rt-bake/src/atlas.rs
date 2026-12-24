@@ -35,6 +35,8 @@ pub struct AtlasFile {
     pub at: f32,
     pub nodes: Vec<String>,
     pub variant: Option<String>,
+    /// fingerprint of the layout, also written into the GLB (`layout_id`): both must be the same for the maps to fit
+    pub id: Option<String>,
 }
 pub struct Atlas {
     pub level: String,
@@ -49,6 +51,16 @@ pub struct Atlas {
     pub cover: Vec<u16>,
 }
 
+/// Id of the light map layout a GLB was given for this storey: asset.extras.lightmap.id.L04
+pub fn layout_id(glb: &Path, level: &str) -> Option<String> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(glb).ok()?;
+    let mut head = [0u8; 20];
+    f.read_exact(&mut head).ok()?;
+    let mut text = vec![0u8; u32::from_le_bytes(head[12..16].try_into().unwrap()) as usize];
+    f.read_exact(&mut text).ok()?;
+    serde_json::from_slice::<Value>(&text).ok()?["asset"]["extras"]["lightmap"]["id"][level].as_str().map(Into::into)
+}
 fn grey16(p: &Path, size: usize) -> Result<Vec<u16>, String> {
     let i = image::open(p).map_err(|e| format!("{}: {e}", p.display()))?.into_luma16();
     if (i.width() as usize, i.height() as usize) != (size, size) {
@@ -63,7 +75,7 @@ impl Atlas {
         let size = v["size"].as_u64().ok_or("atlas: no size")? as usize;
         let ffl = storey(level)?.1;
         let num = |x: &Value| x.as_f64().unwrap_or(0.0) as f32;
-        let files: Vec<AtlasFile> = v["files"].as_array().into_iter().flatten().map(|f| AtlasFile { path: f["glb"].as_str().unwrap_or("").into(), at: f["at"].as_f64().map_or(ffl, |v| v as f32), nodes: f["nodes"].as_array().into_iter().flatten().filter_map(|n| n.as_str()).map(Into::into).collect(), variant: f["variant"].as_str().map(Into::into) }).collect();
+        let files: Vec<AtlasFile> = v["files"].as_array().into_iter().flatten().map(|f| AtlasFile { path: f["glb"].as_str().unwrap_or("").into(), at: f["at"].as_f64().map_or(ffl, |v| v as f32), nodes: f["nodes"].as_array().into_iter().flatten().filter_map(|n| n.as_str()).map(Into::into).collect(), variant: f["variant"].as_str().map(Into::into), id: f["id"].as_str().map(Into::into) }).collect();
         let ups: Vec<Vec3> = v["charts"].as_array().into_iter().flatten().map(|c| Vec3::Y * c["file"].as_u64().and_then(|k| files.get(k as usize)).map_or(ffl, |f| f.at)).collect();
         let faces: Vec<Face> = v["faces"]
             .as_array()

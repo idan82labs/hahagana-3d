@@ -10,12 +10,14 @@ from dress_parked import CAT, V, size
 
 FAR = ("hw_se", "hw_nw", "rail"); DS = 3.0
 FLEET = "metronit sedan hatchback suv sedan_b taxi hatchback van sedan suv_b sedan_b hatchback sedan suv hatchback sedan_b truck_box sedan suv_b hatchback sedan pickup hatchback sedan_b suv van sedan hatchback suv_b sedan sedan_b hatchback".split()
-PAINT = [0, 1, 0, 0, 3, 0, 0, 0, 2, 0, 0, 5, 1, 0, 3, 3, 0, 0, 4, 2, 0, 0, 3, 1, 2, 0, 6, 0, 0, 0, 3, 4]
+PAINT = [0, 1, 0, 0, 3, 0, 0, 0, 2, 0, 0, 5, 1, 0, 3, 3, 0, 1, 4, 2, 0, 0, 3, 1, 2, 0, 6, 0, 0, 0, 3, 4]
 BASE = dict(sedan=2.70, sedan_b=2.65, hatchback=2.55, suv=2.75, suv_b=2.62, taxi=2.70, van=3.2, pickup=3.1, minibus=3.7, truck_box=4.2, truck_tipper=4.2, metronit=5.4)
-# where the architect's pictures show them (brochure p9: articulated bus on the left, dark saloon in the near lane, silver one behind it, two cars in front of the beds; p13: dark saloon at the crossing before the steps):
+# where the architect's pictures show them (brochure p9: articulated bus on the left, dark saloon in the near lane, silver one behind it, two cars in front of the beds; p13: dark saloon at the crossing before the steps;
+# p3: dark saloon in the junction, silver one in front of the corner):
 # (number in FLEET, way, near this point, m/s, seconds it waits).  STAYS: a couple stands on that crossing (people list), so the car waits for good and nobody else takes its way
 STAYS = 1000000
-POSE = [(0, "brt_se", (29.7, -35.5), 9.5, 0), (1, "by_se_outer", (71.0, -43.8), 12.5, 0), (8, "by_right_to_ne", (-.6, -12.0), 0, STAYS), (4, "by_se_outer", (45.0, -44.3), 11.5, 0), (12, "by_nw_outer", (76.0, -18.3), 12.0, 0), (2, "by_nw_outer", (35.0, -16.7), 11.0, 0), (9, "by_nw_inner", (50.0, -20.3), 11.5, 0)]
+POSE = [(0, "brt_se", (29.7, -35.5), 9.5, 0), (1, "by_se_outer", (71.0, -43.8), 12.5, 0), (8, "by_right_to_ne", (.27, -12.24), 0, STAYS), (4, "by_se_outer", (45.0, -44.3), 11.5, 0), (12, "by_nw_outer", (76.0, -18.3), 12.0, 0), (2, "by_nw_outer", (35.0, -16.7), 11.0, 0), (9, "by_nw_inner", (50.0, -20.3), 11.5, 0),
+        (17, "by_nw_inner", (-17.0, -23.7), 11.5, 0), (15, "by_nw_outer", (.5, -17.6), 11.0, 0)]
 JUNCTION = (-18.0, -33.0); SECOND = (-5.0, -132.0); PED = 14.0
 
 

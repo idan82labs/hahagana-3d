@@ -8,7 +8,7 @@ import { G } from './render/globals.js';
 
 const MODULES = [ // [key, path] – created in this order; `pipeline`, `materials`, `sky` must exist before the world
   ['pipeline', './render/pipeline.js'], ['materials', './render/materials.js'], ['sky', './render/sky.js'], ['instancer', './render/instancer.js'],
-  ['rt', './rt/index.js'], ['building', './world/building.js'], ['interiors', './world/interiors.js'], ['site', './world/site.js'], ['far', './world/far.js'],
+  ['rt', './rt/index.js'], ['rtfx', './render/rtfx.js'], ['building', './world/building.js'], ['interiors', './world/interiors.js'], ['site', './world/site.js'], ['far', './world/far.js'],
   ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['ui', './ui/index.js'],
 ];
 const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);

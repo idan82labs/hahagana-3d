@@ -40,5 +40,41 @@
   "what_is_missing": "No counts",
   "what_we_assumed": "Plausible densities: 9 vehicles per km and lane on the highway, 7 to 8 on the main roads, one train every few minutes",
   "confidence": 0.5
+ },
+ {
+  "item": "Yard, depot and sports ground lamps; lattice masts",
+  "what_is_missing": "No source gives lamp positions off the streets or the heights of the masts",
+  "what_we_assumed": "23 lamps at plausible places of yards, bus depot and training pitch (data/site/far_extra.json); mast and pylon heights by type",
+  "confidence": 0.4
+ },
+ {
+  "item": "Light of the towns over the horizon at night",
+  "what_is_missing": "No measurement of the skyglow",
+  "what_we_assumed": "A low warm band, strongest towards Haifa, the refineries and the Krayot; strength chosen by eye",
+  "confidence": 0.4
+ },
+ {
+  "item": "Building site on the slope south of the junction with road 752",
+  "what_is_missing": "The slope has been dug up since 2025, the drone panoramas show it green",
+  "what_we_assumed": "Shown as a green slope with trees, as in the panoramas (agreed with the lead)",
+  "confidence": 0.6
+ },
+ {
+  "item": "Solar panels on hall and school roofs",
+  "what_is_missing": "Not mapped",
+  "what_we_assumed": "Fields of panels on about half of the hall roofs and a third of the school and office roofs",
+  "confidence": 0.3
+ },
+ {
+  "item": "Parked cars beyond 320 m",
+  "what_is_missing": "No counts",
+  "what_we_assumed": "Along the kerbs of living streets and in mapped parking areas, two thirds full; drawn as bodies near the building only (600 m, 450 m on low quality)",
+  "confidence": 0.4
+ },
+ {
+  "item": "Heights of single stretches of ground at 130 to 330 m",
+  "what_is_missing": "The author of objects.json names errors of 0.7 to 3 m: cemetery, strip at the main road, railway workshop, end of Bar Yehuda",
+  "what_we_assumed": "Left as they are, because houses, vehicles and trees of the other parts stand on the same ground model; a check on the drone panorama gives 0.5 to 2 m too high along Bar Yehuda",
+  "confidence": 0.6
  }
 ]

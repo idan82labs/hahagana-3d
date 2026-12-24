@@ -4,8 +4,8 @@ import { HEAD, MARCH } from './rtfx_trace.glsl.js';
 import { SKY_LIGHT } from '../sky.js';
 
 const PIXEL = /* glsl */`
-/** what the prepass knows about any pixel: 0 = nothing to gather (sky, leaves, far view, floors without a hierarchy), 1 = outside, 2 = inside of the floor the camera is on */
-int placeOf(ivec2 p, out vec3 n) { vec4 g = texelFetch(uSceneGloss, p, 0); n = glDir(g.xy); return g.w > 0. ? (glRead(g).inside ? 2 : 1) : int(g.z + .5); }
+/** what the prepass knows about any pixel: 0 = nothing to gather (sky, leaves, far view, floors without a hierarchy, things that move), 1 = outside, 2 = inside of the floor the camera is on */
+int placeOf(ivec2 p, out vec3 n) { vec4 g = texelFetch(uSceneGloss, p, 0); n = glDir(g.xy); if (glMoves(g)) return 0; return g.w > 0. ? (glRead(g).inside ? 2 : 1) : int(g.z + .5); }
 `;
 
 /** out: rgb irradiance (kilolux) that one ray and one lamp stand for, a = 1 / (1 + way of the ray), 0 = nothing gathered. The ray tracing library with its lightmaps uses 12 samplers, here 4 more: depth, gloss, noise, last picture */
@@ -22,14 +22,14 @@ void main() {
   ivec2 p = cellPixel(ivec2(gl_FragCoord.xy)); o = vec4(0.); vec3 n, a, b, E, L; int place = placeOf(p, n); if (place != uPlace) discard;
   vec3 P = surfaceAt(p); float D = distance(P, uCamPos), t; vec2 u = fract(blueNoise2(vec2(p) + 17.) + .5); glBasis(n, a, b);
   float r = sqrt(u.x), f = TAU * u.y; vec3 d = normalize(a * (r * cos(f)) + b * (r * sin(f)) + n * sqrt(max(1. - u.x, 1e-4))), S = P + n * (.002 + .4 * uPixelAngle * D), q = rtStart(P, n);
-  t = uGather.x > .5 ? marchDepth(S, d, uGather.w, int(uGather.z), blueNoise(vec2(p), 6)) : -1.;
+  t = uGather.x > .5 ? marchDepth(S, d, uGather.w, int(uGather.z), blueNoise(vec2(p), 6)) : -1.; if (t > 0. && movesAt(P + d * t)) t = -1.; // cars that pass by must not leave a trace in the average; the ambient occlusion of the frame has them
   if (t > 0.) { vec4 c = uPrevViewProj * vec4(P + d * t, 1.); L = textureLod(uLast, clamp(c.xy / c.w * .5 + .5, vec2(.001), vec2(.999)), 0.).rgb; } // things too small for the hierarchy, and everything that touches the surface
   else { RtHit h; rtNoLamps = place == 2; bool hit = rtTrace(q, d, 400., h); bool lid = hit && place == 2 && (h.office & 32768) != 0 && h.n.y < -.5 && uRtLevel[int(uRtRoom.w)].y > .5 && q.y + d.y * h.t > uRtLevel[int(uRtRoom.w)].x + 2.2; L = hit && !lid ? rtShade(h, q, d) : skyLight(d); if (rtPane < h.t) L *= q.y < 6.9 ? uTintShop : uTintFacade; t = hit ? h.t : 1e3; }
   E = L * PI;
   if (place == 2) { // luminaires of the floor: one of the eight that matter here, chosen by its light, with a shadow ray to a random point of it; the rest without shadows
     float W = 0., x = blueNoise(vec2(p), 7); int pick = -1; vec3 c = vec3(0.);
     for (int k = 0; k < 8; k++) { int i = rtLampNear(P, k); if (i < 0) break; vec3 l; float s; vec3 e = rtLampLight(i, P, n, l, s); float y = luma(e); if (y <= 0.) continue; W += y; float g = y / W; if (x < g) { x /= g; pick = i; c = e / y; } else x = (x - g) / max(1. - g, 1e-5); }
-    if (pick >= 0) { vec3 at, I; float rad; rtLampAt(pick, at, I, rad); vec2 v = blueNoise2(vec2(p) + 31.) - .5; at.xz += v * rad * 1.77; vec3 l = at - P; float s = length(l); l /= s;
+    if (pick >= 0) { vec3 at, I; float rad; rtLampAt(pick, at, I, rad); vec2 v = blueNoise2(vec2(p) + 31.) - .5; at.xz += v * rad * 1.77; vec3 l = at - q; float s = length(l); l /= s; // from where the ray starts: measured from P it would end in the ceiling above the lamp
       if (dot(l, n) > 0. && !rtOccludedRoom(q, l, s) && marchDepth(S, l, min(uGather.w, s * .5), int(uGather.z), blueNoise(vec2(p), 6)) < 0.) E += c * W; }
     E += rtLampRest(P, n);
   }
@@ -41,7 +41,7 @@ export const gatherTime = () => /* glsl */`${HEAD}${PIXEL}
 uniform sampler2D uRad, uH0, uH1; uniform vec4 uAcc; // x 1 = go on, y longest average
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy); o0 = o1 = vec4(0.); vec3 N3; if (placeOf(p, N3) == 0) return; float D = distance(surfaceAt(p), uCamPos); vec2 n = glOct(N3); vec4 h0 = uAcc.x > .5 ? texelFetch(uH0, p, 0) : vec4(0.), h1 = uAcc.x > .5 ? texelFetch(uH1, p, 0) : vec4(0.);
+  ivec2 p = ivec2(gl_FragCoord.xy); o0 = o1 = vec4(0.); vec3 N3; if (placeOf(p, N3) == 0) { if (uAcc.x > .5 && glMoves(texelFetch(uSceneGloss, p, 0))) { o0 = texelFetch(uH0, p, 0); o1 = texelFetch(uH1, p, 0); } return; } float D = distance(surfaceAt(p), uCamPos); vec2 n = glOct(N3); vec4 h0 = uAcc.x > .5 ? texelFetch(uH0, p, 0) : vec4(0.), h1 = uAcc.x > .5 ? texelFetch(uH1, p, 0) : vec4(0.);
   ivec2 c = p >> uGrid.xy; vec4 s = cellPixel(c) == p ? texelFetch(uRad, c, 0) : vec4(0.); float N = h0.a;
   if (s.a > 0.) { N = min(N, uAcc.y - 1.) + 1.; h0.rgb = mix(h0.rgb, s.rgb, 1. / N); h1.x = mix(h1.x, s.a, 1. / N); }
   o0 = vec4(h0.rgb, N); o1 = vec4(h1.x, D, n);

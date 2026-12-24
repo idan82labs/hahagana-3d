@@ -1,7 +1,7 @@
 {"schema": "status-instances/1", "level": "L11", "frame": "B, z above the finished floor of the level", "inside": false, "asset": null, "items": [
 {"id":"door_double_w135_t10","p":[16.438,19.96],"z":0.0,"rot":0.0,"wd":[1.345,0.124],"v":0,"office":0,"part":"doors"},
 {"id":"door_double_w174_t20","p":[16.49,26.785],"z":0.0,"rot":180.0,"v":1,"office":0,"part":"doors"},
-{"id":"door_steel","p":[22.099,19.803],"z":0.0,"rot":0.0,"v":2,"office":0,"part":"doors"},
+{"id":"door_steel_w096_t25","p":[22.099,19.803],"z":0.0,"rot":0.0,"wd":[0.98,0.274],"v":2,"office":0,"part":"doors"},
 {"id":"elevator_door_t20","p":[15.101,24.705],"z":0.0,"rot":270.0,"v":3,"office":0,"part":"doors"},
 {"id":"elevator_door_t20","p":[15.101,21.908],"z":0.0,"rot":270.0,"v":4,"office":0,"part":"doors"},
 {"id":"elevator_door_t20","p":[17.901,24.705],"z":0.0,"rot":90.0,"v":5,"office":0,"part":"doors"},

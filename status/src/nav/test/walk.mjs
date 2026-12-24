@@ -1,6 +1,6 @@
 // Two-minute random walk on every storey (60 Hz, running, turning at random, sometimes heading for a far target) – asserts that the body never
 // overlaps or crosses anything, never leaves the slab and never sinks below the floor. usage: node walk.mjs [--fixture] [--plot] [--seconds 120]
-import { makeWorld, ok, done, rng, plot, obsOf, OUT } from './kit.mjs'; import { Walker, SPEED } from '../walk.js'; import { BODY } from '../world.js';
+import { makeWorld, json, ok, done, rng, plot, obsOf, OUT } from './kit.mjs'; import { Walker, SPEED } from '../walk.js'; import { BODY } from '../world.js';
 const arg = k => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; }, w = makeWorld(), SEC = +(arg('--seconds') || 120), dt = 1 / 60, panels = []; console.log(`data: ${w.kind}`);
 const ids = [...new Map(w.defs.map(d => [d.plan || d.id, d.id])).values()].sort(); for (const id of w.defs.map(d => d.id)) await w.level(id);
 for (const id of (arg('--levels')?.split(',') || ids)) {
@@ -17,6 +17,8 @@ for (const id of (arg('--levels')?.split(',') || ids)) {
   console.log(`${id}: ${dist.toFixed(0)} m, ${rooms.size} rooms, storeys ${[...levels].join(' ')}, ${stairs.toFixed(0)} s on stairs, least spare clearance ${worst.toFixed(3)} m, crossings ${cross}`);
   if (process.argv.includes('--plot')) { const runs = []; for (const q of tr) { const l = runs.at(-1); if (!l || l.id !== q[3]) runs.push({ id: q[3], p: [q] }); else l.p.push(q); } const o = tr.filter(q => q[3] === id), xs = o.map(q => q[0]), ys = o.map(q => q[1]); panels.push({ title: `${id} random walk`, obs: obsOf(L0), paths: runs.filter(r => r.id === id).map(r => ({ p: r.p.filter((_, i) => i % 5 === 0), w: .8 })), box: [Math.min(-1, ...xs) - 1, Math.min(-1, ...ys) - 1, Math.max(72, ...xs) + 1, Math.max(40, ...ys) + 1] }); }
 }
+// what the application shows on the plaza and in the yard (data/instances) is in the way; only grass, ground cover and lights in the paving can be walked over
+if (w.kind === 'real') { const L = w.lv.L00; let n = 0; for (const f of ['plaza_furniture', 'plaza_trees', 'plaza_plants', 'plaza_lights', 'site_yard', 'site_street']) { const list = (json(`data/instances/${f}.json`)?.items || []).filter(i => !/uplight|spot\.|manhole|drain|groundcover|_trail_|fescue|grass|_arm|_head|_crook/.test(i.id) && Math.abs((i.z || 0) - w.ground(...i.p)) < .3 && w.sd2(...i.p) > .5 && w.sd2(...i.p) < 40), bad = list.filter(i => L.free(...i.p)); n += list.length; ok(!bad.length, `${f}: a visitor walks through ${bad.length} of ${list.length} (${bad.slice(0, 3).map(i => `${i.id} ${i.p}`)})`); } console.log(`plaza and yard: ${n} things in the way`); }
 // extras of a fit-out (plants, rugs …): a plant is in the way, a rug is not, and nothing may stand in a door
 {
   const L = w.lv.L06, d = L && !L.fallback && L.plan.doors.find(q => q.c && L.free(...q.c)), C = { tree: { size: [.5, .5, 1.6] }, mat: { size: [2, 2, .01] } }, R = rng(5), b = L?.bounds; let p = null;

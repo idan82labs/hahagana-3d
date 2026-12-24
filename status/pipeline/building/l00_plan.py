@@ -34,6 +34,13 @@ def ring(c):
     return r[:-1] if len(r) > 1 and math.dist(r[0], r[-1]) < 1e-9 else r
 
 
+def cells(p, step=.2):
+    """a long strip in short pieces: the viewer scatters the light of a triangle over a map of 0.16 m, long thin ones would leave a wall striped"""
+    r = p.minimum_rotated_rectangle; c = np.array(r.exterior.coords)[:4]; e = [c[1] - c[0], c[3] - c[0]]; n = [max(1, round(float(np.hypot(*q)) / step)) for q in e]
+    if max(n) < 2: return [p]
+    return [g for i in range(n[0]) for j in range(n[1]) for g in polys(Polygon([tuple(c[0] + e[0] * (i + a) / n[0] + e[1] * (j + b) / n[1]) for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))]).intersection(p)) if g.area > 1e-7]
+
+
 def box_at(c, u, x0, x1, y0, y1):
     """rectangle in the frame (u, left(u)) around c"""
     n = left(u); return Polygon([tuple(c + u * x + n * y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])

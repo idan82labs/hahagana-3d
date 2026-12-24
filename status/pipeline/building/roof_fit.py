@@ -93,7 +93,7 @@ class Fit:
             if t["species"] not in own: problem(f"tree {t['id']}: species {t['species']} is unknown"); continue
             shape, z = s.soil[t["in"]]; p = t.get("p") or list(shape.centroid.coords[0]); q = {**own[t["species"]]}; s.trunks[t["id"]] = p; id = t["species"]
             if not Point(p).within(shape.buffer(.02)): problem(f"tree {t['id']} stands outside of its container {t['in']}")
-            if "crown" in t: q.update(d=t["crown_d"], h=t["top"] - z, low=t["low"] - z, off=(t["crown"][0] - p[0], t["crown"][1] - p[1]), keep={"y": t["keep_below"]["y"] - p[1], "z": t["keep_below"]["z"] - z}); sc, rot = 1.0, 0.0
+            if "crown" in t: r3 = lambda v: round(float(v), 3); q.update(d=r3(t["crown_d"]), h=r3(t["top"] - z), low=r3(t["low"] - z), off=[r3(t["crown"][0] - p[0]), r3(t["crown"][1] - p[1])], keep={"y": r3(t["keep_below"]["y"] - p[1]), "z": r3(t["keep_below"]["z"] - z)}); sc, rot = 1.0, 0.0
             else: sc = min((t["top"] - z) / q["h"], 1.2 * t["crown_d"] / q["d"]); rot = s.g.rnd.uniform(0, 360)
             if id in s.assets and "crown" in t: problem(f"tree {t['id']}: species {id} with its own crown can stand only once"); continue
             s.assets.setdefault(id, q)

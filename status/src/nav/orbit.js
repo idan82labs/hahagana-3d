@@ -5,7 +5,7 @@ import { clamp, D2R, dirOf, EL, sat, sdPoly, smooth, Spr, spring, wrap } from '.
 const FAR = 460, NEAR = 2.2, W = .8; // distance limits; softness (m) of the contact with the building volume
 const soft = (v, m) => m + .5 * (v - m + Math.hypot(v - m, W)), unsoft = (V, m) => { const u = Math.max(V - m, .12); return m + u - W * W / (4 * u); };
 
-/** env: {top() volume height, margin() clearance to the façades, terrain(x,y) far ground or null} */
+/** env: {top() volume height, margin() clearance to the façades, terrain(x,y) far ground or null, exact: a camera taken over may lie below the ground (overlay tests)} */
 export function createOrbit({ world, rig, env }) {
   const s = { x: Spr(35), y: Spr(13), z: Spr(20), az: Spr(1), el: Spr(-.2), ld: Spr(Math.log(110)), fov: Spr(50) }, keys = Object.keys(s), sol = { eye: [0, 0, 0], el: 0, d: 1 };
   let T = .3, mNow = 2.5, cNow = 1.1, rNow = 1, wish = -.2, grab = null, rate = Spr(0), slow = 0;
@@ -37,7 +37,7 @@ export function createOrbit({ world, rig, env }) {
     /** take over a view without a jump; focus = point of interest on (or near) the line of sight */
     adopt(v, focus = v.focus) {
       const n = dirOf(v); let d = focus ? (focus[0] - v.x) * n[0] + (focus[1] - v.y) * n[1] + (focus[2] - v.z) * n[2] : 0; if (!(d > NEAR)) { const h = env.cast?.({ o: [v.x, v.y, v.z], d: n }); d = h?.t > NEAR ? h.t + (h.kind === 'facade' ? 8 : 0) : Math.hypot(v.x - world.home[0], v.y - world.home[1]) || 60; } d = clamp(d, NEAR, FAR);
-      const sd = world.sdHull(v.x, v.y, v.z, env.top()); mNow = Math.min(env.margin(), Math.max(.2, sd - .3)); cNow = Math.min(1.1, Math.max(.3, v.z - base(v.x, v.y) - .02)); rNow = share(v.x, v.y, v.z);
+      const sd = world.sdHull(v.x, v.y, v.z, env.top()); mNow = Math.min(env.margin(), Math.max(.2, sd - .3)); cNow = Math.min(1.1, Math.max(env.exact ? -99 : .3, v.z - base(v.x, v.y) - .02)); rNow = share(v.x, v.y, v.z);
       const t = [v.x + n[0] * d, v.y + n[1] * d, v.z + n[2] * d], q = { x: t[0], y: t[1], z: t[2], az: v.az, el: v.el }, m = limit(q, v.el, d); q.ld = Math.log(Math.max(.5, m > 0 ? unsoft(d, m) : unsoft(d, 0))); q.fov = v.fov; for (const k of keys) { s[k].x = s[k].g = q[k]; s[k].v = 0; } T = .3; rate.x = rate.g = 0; slow = 0; wish = v.el;
     },
     get target() { return [s.x.x, s.y.x, s.z.x]; }, get distance() { return sol.d; }, get busy() { return !!grab || keys.some(k => s[k].x !== s[k].g); },

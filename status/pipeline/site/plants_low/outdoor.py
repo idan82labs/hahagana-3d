@@ -379,10 +379,10 @@ def hedge_far(_):
 
 
 def lawn_far(_):
-    p = Plant("fol_green", (0, 0, -3), (3, 3, 3), .85, hmax=.07, wind=(0, .12)); lawn(p, 22, (1.1, 1.2), 2.1, 1.0, (.54, .82, .05), "lawnf")
-    for i in range(12):      # closed base, seen from above: the dense lowest 2 cm of the grass pictures lying flat
-        r = rnd("lawnq", i); n = f"lawn{i % 3}"; x0, _, x1, _ = LAY[n]["win"]; u = np.array([.12, .88, .88, .12]); u = 1 - u if r.random() < .5 else u; x, y = i % 2 * .5 - .5, i // 2 / 6 - .5
-        p.mesh().add(np.array([(x, y, .02), (x + .5, y, .02), (x + .5, y + 1 / 6, .02), (x, y + 1 / 6, .02)]), np.tile(UP, (4, 1)), uvmap(n, x0 + (x1 - x0) * u, np.array([.002, .002, .022, .022])), np.r_[tint(r, .62, .72, .03), .78], (0, 0), [(0, 1, 2), (0, 2, 3)])
+    p = Plant("fol_green", (0, 0, -3), (3, 3, 3), .85, hmax=.07, wind=(0, .12)); lawn(p, 26, (1.1, 1.2), 2.1, 1.0, (.54, .82, .05), "lawnf")
+    for i in range(4):       # closed base: the softly mottled, matt fig bark in the mean colour of LOD0 seen from above; grass or box pictures lying flat are too coarse, too glossy or let the soil through, fissured bark looks woven
+        x, y = i % 2 * .5 - .5, i // 2 * .5 - .5; q = np.array([(0, 0), (1, 0), (1, 1), (0, 1)]); q = 1 - q if i in (1, 2) else q
+        p.mesh().add(np.array([(x, y, .022), (x + .5, y, .022), (x + .5, y + .5, .022), (x, y + .5, .022)]), np.tile(UP, (4, 1)), uvmap("bark_fig", .03 + .94 * q[:, 0], .02 + .25 * i + .176 * q[:, 1]), (.266, .483, .11, .9), (0, 0), [(0, 1, 2), (0, 2, 3)])
     return p
 
 

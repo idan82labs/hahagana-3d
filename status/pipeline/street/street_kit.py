@@ -241,7 +241,7 @@ def frames(P, up=(0, 0, 1), closed=False):
 # ------------------------------------------------------------------ the asset builder
 class Asset:
     def __init__(self, lod=0, seed=7):
-        self.L = lod; self.rng = random.Random(seed); self.T = [np.eye(4)]; self.parts = []; self._uvk = 0; self.ao_min = .22; self._ao = None
+        self.L = lod; self.rng = random.Random(seed); self.T = [np.eye(4)]; self.parts = []; self._uvk = 0; self.ao_min = .22; self._ao = None; self.lite = False      # lite = fewer details, for assemblies of several parts
 
     # ---- context
     def q(self, *v):
@@ -530,7 +530,7 @@ def write_glb(path, nodes):
              materials=[dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[*srgb(MATS.get(m, {}).get("color", "#ff00ff")), 1], metallicFactor=MATS.get(m, {}).get("metal", 0), roughnessFactor=MATS.get(m, {}).get("rough", .6))) for m in mats], accessors=accs, bufferViews=views, buffers=[dict(byteLength=len(buf) + (-len(buf) % 4))])
     js = json.dumps(g, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4); buf += b"\0" * (-len(buf) % 4); Path(path).parent.mkdir(parents=True, exist_ok=True); tmp = f"{path}.{os.getpid()}"
     with open(tmp, "wb") as f: f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(js) + len(buf)) + struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(buf), 0x004E4942) + bytes(buf))
-    os.replace(tmp, path); return sum(len(accs[p["indices"]:][:1]) and accs[p["indices"]]["count"] // 3 for p in meshes[0]["primitives"])
+    os.replace(tmp, path); return [sum(accs[p["indices"]]["count"] // 3 for p in m["primitives"]) for m in meshes]      # triangles per level
 
 
 # ------------------------------------------------------------------ dust at the foot
@@ -581,7 +581,7 @@ def build(name):
         if unknown: raise SystemExit(f"{name}: unknown materials {unknown}")
         A = a.bake(P, N, A, M, **({} if lod < 2 else dict(rays=32)) | R["ao"]); nodes.append((f"LOD{lod}", P, N, U, C, A, M)); n.append(len(P))
         if lod == 0: lo, hi = P.reshape(-1, 3).min(0), P.reshape(-1, 3).max(0); used = list(dict.fromkeys(M))
-    write_glb(OUT / f"{name}.glb", nodes); rec = dict(name_en=R["en"], name_he=R["he"], id=R["of"], size=[round(float(x), 3) for x in hi - lo], lods=n, glb=f"assets/street/{name}.glb", bbox=[[round(float(x), 3) for x in q] for q in (lo, hi)], materials=used, **R["meta"])
+    n = write_glb(OUT / f"{name}.glb", nodes); rec = dict(name_en=R["en"], name_he=R["he"], id=R["of"], size=[round(float(x), 3) for x in hi - lo], lods=n, glb=f"assets/street/{name}.glb", bbox=[[round(float(x), 3) for x in q] for q in (lo, hi)], materials=used, **R["meta"])
     if OUT == ROOT / "assets/street": record({name: rec})
     flag = "" if n[0] <= R["budget"] and n[2] <= 100 and n[1] < .55 * n[0] + 60 else "  <-- budget"; print(f"{name}: tris {n}{flag}, size {rec['size']}, {(OUT / f'{name}.glb').stat().st_size / 1024:.0f} kB, {time.time() - t0:.1f}s", flush=True); return rec
 

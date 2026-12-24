@@ -1,38 +1,32 @@
 [
  {
-  "item": "Reference camera sw_facade / street_day",
-  "what_is_missing": "The architect's scene is flat; the surveyed terrain at the matched camera position (73.2, -53.8) lies 2.9 m above the camera, and a surveyed shrub stands there",
-  "what_we_assumed": "Comparison renders keep the exact camera. Visitors stand 12.5 m further along the same line of sight on firm ground, eye at least 1.6 m above it, with a wider lens so that the building keeps its size",
-  "confidence": 0.8
+   "item": "Reference cameras sw_facade / street_day and lobby",
+   "what_is_missing": "The architect's scene is flat; the surveyed terrain at the matched camera position (73.2, -53.8) lies 2.4 m above the camera. The lobby camera (2.5, 15) stands only .15 m from a glass wall",
+   "what_we_assumed": "A camera less than .6 m above the ground stands 1.5 m above it in every mode, its place, direction and horizon line stay (?exact=1 = camera of the file). In the lobby visitors stand .2 m beside the camera of the still pictures, at (2.52, 14.80)",
+   "confidence": 0.8
  },
  {
-  "item": "Hand-set cameras office_sw, office_ne in shots.json",
-  "what_is_missing": "Their height (29.7 m) belongs to the earlier storey table; today it is the floor of storey 7",
-  "what_we_assumed": "Interior shots are always seen from 1.6 m above the floor of the storey they are in (now floor 7); floor 6 would be 27.5 m",
-  "confidence": 0.9
+   "item": "Main entrance",
+   "what_is_missing": "Type and opening width of the revolving door on the NW facade",
+   "what_we_assumed": "An automatic revolving door, 2.8 m in diameter, that visitors pass in a straight line",
+   "confidence": 0.7
  },
  {
-  "item": "Main entrance",
-  "what_is_missing": "Type and opening width of the revolving door on the NW facade",
-  "what_we_assumed": "An automatic revolving door, 2.8 m in diameter, that visitors pass in a straight line",
-  "confidence": 0.7
+   "item": "Lifts",
+   "what_is_missing": "Which lift serves which storey (roof terrace, basement). The plans show five lifts on every storey and two more on the ground floor (P1, P2), noted there as an assumption and as serving only the levels below",
+   "what_we_assumed": "E1 to E5 reach every storey above ground. The levels below ground are not modelled, so P1 and P2 offer visitors the storeys above as well; they get out at the nearest lift there",
+   "confidence": 0.6
  },
  {
-  "item": "Lifts",
-  "what_is_missing": "Which lift serves which storey (roof terrace, basement); the developer's text says seven lifts, the plans show five",
-  "what_we_assumed": "Every lift of the plans reaches every storey above ground that has lift doors",
-  "confidence": 0.6
+   "item": "Standing places in the offices",
+   "what_is_missing": "Nothing on the drawings says where a visitor would stand",
+   "what_we_assumed": "The view spots of offices.json, moved by up to 2 m inside the same room to the place with the widest view through the glass for the chosen fit-out; eye height 1.60 m",
+   "confidence": 0.9
  },
  {
-  "item": "Standing places in the offices",
-  "what_is_missing": "Nothing on the drawings says where a visitor would stand",
-  "what_we_assumed": "The view spots of offices.json, moved by up to 2 m inside the same room to the place with the widest view through the glass for the chosen fit-out; eye height 1.60 m",
-  "confidence": 0.9
- },
- {
-  "item": "Ways across the site",
-  "what_is_missing": "Parked cars and goods in the yard next door are the picture of one survey day; gates and opening hours are unknown",
-  "what_we_assumed": "Everything in data/site/objects.json and ground.json is a permanent obstacle for visitors on foot; moving cameras pass above neighbours, fences and cars",
-  "confidence": 0.8
+   "item": "Ways across the site",
+   "what_is_missing": "Parked cars and goods in the yard next door are the picture of one survey day; gates and opening hours are unknown",
+   "what_we_assumed": "Everything in data/site/objects.json and ground.json, and the furniture, plants and goods that data/instances puts on the plaza and in the yard, is a permanent obstacle for visitors on foot; moving cameras pass above neighbours, fences and cars",
+   "confidence": 0.8
  }
 ]

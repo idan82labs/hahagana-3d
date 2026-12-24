@@ -50,7 +50,7 @@
  {
   "item": "Boulder row between the bus stop and the first surveyed stone, low edging of dark stone from the bus stop to the junction",
   "what_is_missing": "Not in the survey",
-  "what_we_assumed": "Lines measured in a drone panorama, about 0.3 m accurate",
+  "what_we_assumed": "Lines measured in a drone panorama, about 0.3 m accurate; the row is made of five block shapes turned and scaled, so single stones do not match the photo",
   "confidence": 0.6
  },
  {

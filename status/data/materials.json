@@ -243,9 +243,9 @@
   "relief": 0.004,
   "parallax": 0,
   "avg": [
-   0.2704,
-   0.0815,
-   0.0849
+   0.2711,
+   0.0808,
+   0.0848
   ]
  },
  "bark_brown": {
@@ -343,7 +343,7 @@
  "bark_olive": {
   "set": "bark_brown",
   "tile": 0.8,
-  "color": "#d8d4cc",
+  "color": "#fcfdff",
   "rough": 0.93,
   "roughTex": 1,
   "metal": 0,
@@ -358,9 +358,9 @@
   "translucency": 0,
   "slot": null,
   "avg": [
-   0.149,
-   0.1132,
-   0.0785
+   0.2112,
+   0.1689,
+   0.13
   ]
  },
  "bark_palm": {
@@ -462,9 +462,9 @@
  "bld_beam_concrete": {
   "set": "concrete_light",
   "tile": 3,
-  "color": "#93897e",
-  "rough": 0.58,
-  "roughTex": 1,
+  "color": "#786a5e",
+  "rough": 0.66,
+  "roughTex": 0.5,
   "metal": 0,
   "normal": 0.5,
   "spec": 0.45,
@@ -477,13 +477,14 @@
   ],
   "slot": null,
   "avg": [
-   0.235,
-   0.2015,
-   0.168
+   0.1513,
+   0.1161,
+   0.0902
   ],
   "grain": true,
   "macro": 0.3,
-  "macroRough": 0.2
+  "macroRough": 0.2,
+  "wear": 0.35
  },
  "bld_brass_dark": {
   "set": "metal_brushed",
@@ -505,7 +506,8 @@
    0.2218,
    0.0727
   ],
-  "aniso": 0.5
+  "aniso": 0.5,
+  "wear": 0.35
  },
  "bld_bread": {
   "set": null,
@@ -551,7 +553,8 @@
    0.596
   ],
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_ceiling_dark": {
   "set": "paint_roller",
@@ -560,7 +563,7 @@
   "rough": 0.9,
   "roughTex": 1,
   "metal": 0,
-  "normal": 0.9,
+  "normal": 0.45,
   "spec": 0.4,
   "coat": 0,
   "coatRough": 0.1,
@@ -574,7 +577,8 @@
    0.0236
   ],
   "macro": 0.07,
-  "macroRough": 0.1
+  "macroRough": 0.1,
+  "wear": 0.35
  },
  "bld_ceiling_glow": {
   "set": null,
@@ -622,7 +626,8 @@
    0.6393,
    0.573,
    0.3776
-  ]
+  ],
+  "wear": 0.35
  },
  "bld_curtain_rust": {
   "set": "fabric_melange",
@@ -645,7 +650,8 @@
    0.2536,
    0.0684,
    0.0298
-  ]
+  ],
+  "wear": 0.35
  },
  "bld_door_hall": {
   "set": "microtex",
@@ -669,18 +675,68 @@
   ],
   "detail": false,
   "macro": 0,
-  "macroRough": 0
+  "macroRough": 0,
+  "wear": 0.35
+ },
+ "bld_duct_zinc": {
+  "set": "metal_galv",
+  "tile": 1,
+  "color": "#b7a99a",
+  "rough": 0.34,
+  "roughTex": 0.4,
+  "metal": 0.4,
+  "normal": 1,
+  "spec": 0.6,
+  "coat": 0,
+  "coatRough": 0.1,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "avg": [
+   0.371,
+   0.3108,
+   0.2532
+  ],
+  "macro": 0.08,
+  "macroRough": 0.04,
+  "wear": 0.35
+ },
+ "bld_floor_oak": {
+  "set": "wood_oak_floor",
+  "tile": 2,
+  "color": "#d4af86",
+  "rough": 0.33,
+  "roughTex": 0.35,
+  "metal": 0,
+  "normal": 0.5,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.1,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "avg": [
+   0.515,
+   0.3353,
+   0.1865
+  ],
+  "grain": true,
+  "macro": 0.05,
+  "macroRough": 0.04,
+  "wear": 0.35
  },
  "bld_floor_polished": {
   "set": "concrete_polished",
   "tile": 2,
   "color": "#c5beb3",
   "rough": 0.25,
-  "roughTex": 1,
+  "roughTex": 0.3,
   "metal": 0,
-  "normal": 0.6,
+  "normal": 0.35,
   "spec": 0.5,
-  "coat": 0.3,
+  "coat": 0,
   "coatRough": 0.1,
   "sheen": 0,
   "emit": null,
@@ -693,8 +749,34 @@
    0.3961,
    0.3467
   ],
-  "macro": 0.22,
-  "macroRough": 0.12
+  "macro": 0.16,
+  "macroRough": 0.04,
+  "wear": 0.35
+ },
+ "bld_floor_walnut": {
+  "set": "wood_walnut_floor",
+  "tile": 2,
+  "color": "#866d58",
+  "rough": 0.33,
+  "roughTex": 0.35,
+  "metal": 0,
+  "normal": 0.5,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.1,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "avg": [
+   0.1523,
+   0.0977,
+   0.0623
+  ],
+  "grain": true,
+  "macro": 0.05,
+  "macroRough": 0.04,
+  "wear": 0.35
  },
  "bld_glass_amber": {
   "set": null,
@@ -763,8 +845,8 @@
   "set": "bld_herringbone",
   "tile": 1.6971,
   "color": "#ffffff",
-  "rough": 0.468,
-  "roughTex": 1,
+  "rough": 0.62,
+  "roughTex": 0.4,
   "metal": 0,
   "normal": 1,
   "spec": 0.45,
@@ -780,7 +862,8 @@
    0.15
   ],
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_int_border": {
   "set": "porcelain_corridor",
@@ -852,6 +935,31 @@
   ],
   "macro": 0,
   "macroRough": 0
+ },
+ "bld_led_cove": {
+  "set": null,
+  "tile": 1,
+  "color": "#fff1dc",
+  "rough": 0.5,
+  "roughTex": 0,
+  "metal": 0,
+  "normal": 0,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.1,
+  "sheen": 0,
+  "emit": {
+   "color": "#ffcf8f",
+   "knits": 2.6,
+   "channel": "common"
+  },
+  "flags": [],
+  "slot": null,
+  "avg": [
+   1,
+   0.8796,
+   0.7157
+  ]
  },
  "bld_led_shop": {
   "set": null,
@@ -949,6 +1057,31 @@
    0.0409
   ]
  },
+ "bld_oak_groove": {
+  "set": "wood_oak",
+  "tile": 1.2,
+  "color": "#735030",
+  "rough": 0.8,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.1,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "avg": [
+   0.1409,
+   0.0659,
+   0.0243
+  ],
+  "grain": true,
+  "macro": 0,
+  "macroRough": 0,
+  "wear": 0.35
+ },
  "bld_paint_blush": {
   "set": "paint_roller",
   "tile": 1,
@@ -956,7 +1089,7 @@
   "rough": 0.85,
   "roughTex": 1,
   "metal": 0,
-  "normal": 0.9,
+  "normal": 0.45,
   "spec": 0.4,
   "coat": 0,
   "coatRough": 0.1,
@@ -970,7 +1103,8 @@
    0.3524
   ],
   "macro": 0.07,
-  "macroRough": 0.1
+  "macroRough": 0.1,
+  "wear": 0.35
  },
  "bld_paint_cream": {
   "set": "paint_roller",
@@ -979,7 +1113,7 @@
   "rough": 0.85,
   "roughTex": 1,
   "metal": 0,
-  "normal": 0.9,
+  "normal": 0.45,
   "spec": 0.4,
   "coat": 0,
   "coatRough": 0.1,
@@ -993,7 +1127,8 @@
    0.5434
   ],
   "macro": 0.07,
-  "macroRough": 0.1
+  "macroRough": 0.1,
+  "wear": 0.35
  },
  "bld_paint_gallery": {
   "set": "paint_roller",
@@ -1002,7 +1137,7 @@
   "rough": 0.88,
   "roughTex": 1,
   "metal": 0,
-  "normal": 0.9,
+  "normal": 0.45,
   "spec": 0.4,
   "coat": 0,
   "coatRough": 0.1,
@@ -1016,7 +1151,8 @@
    0.8142
   ],
   "macro": 0.07,
-  "macroRough": 0.1
+  "macroRough": 0.1,
+  "wear": 0.35
  },
  "bld_paint_ink": {
   "set": "paint_roller",
@@ -1025,7 +1161,7 @@
   "rough": 0.8,
   "roughTex": 1,
   "metal": 0,
-  "normal": 0.9,
+  "normal": 0.45,
   "spec": 0.4,
   "coat": 0,
   "coatRough": 0.1,
@@ -1039,14 +1175,15 @@
    0.0298
   ],
   "macro": 0.07,
-  "macroRough": 0.1
+  "macroRough": 0.1,
+  "wear": 0.35
  },
  "bld_plank_oak": {
   "set": "wood_oak",
   "tile": 1.2,
-  "color": "#daaf7b",
-  "rough": 0.5,
-  "roughTex": 1,
+  "color": "#cb9f69",
+  "rough": 0.62,
+  "roughTex": 0.4,
   "metal": 0,
   "normal": 1,
   "spec": 0.42,
@@ -1057,20 +1194,21 @@
   "flags": [],
   "slot": null,
   "avg": [
-   0.576,
-   0.3522,
-   0.1627
+   0.4907,
+   0.2849,
+   0.1161
   ],
   "grain": true,
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_plank_smoked": {
   "set": "wood_oak",
   "tile": 1.2,
   "color": "#523c2a",
-  "rough": 0.55,
-  "roughTex": 1,
+  "rough": 0.64,
+  "roughTex": 0.4,
   "metal": 0,
   "normal": 1,
   "spec": 0.42,
@@ -1087,7 +1225,8 @@
   ],
   "grain": true,
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_plaster_beige": {
   "set": "paint_roller",
@@ -1096,7 +1235,7 @@
   "rough": 0.88,
   "roughTex": 1,
   "metal": 0,
-  "normal": 0.9,
+  "normal": 0.45,
   "spec": 0.4,
   "coat": 0,
   "coatRough": 0.1,
@@ -1110,14 +1249,38 @@
    0.6245
   ],
   "macro": 0.07,
-  "macroRough": 0.1
+  "macroRough": 0.1,
+  "wear": 0.35
+ },
+ "bld_portal": {
+  "set": "metal_brushed",
+  "tile": 0.6,
+  "color": "#c5ab91",
+  "rough": 0.32,
+  "roughTex": 0.5,
+  "metal": 0.85,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.1,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "avg": [
+   0.5195,
+   0.3789,
+   0.2634
+  ],
+  "aniso": 0.5,
+  "wear": 0.35
  },
  "bld_slat_oak": {
   "set": "wood_oak",
   "tile": 1.2,
-  "color": "#d7a872",
-  "rough": 0.52,
-  "roughTex": 1,
+  "color": "#c19463",
+  "rough": 0.62,
+  "roughTex": 0.4,
   "metal": 0,
   "normal": 1,
   "spec": 0.42,
@@ -1128,20 +1291,21 @@
   "flags": [],
   "slot": null,
   "avg": [
-   0.5583,
-   0.3217,
-   0.1383
+   0.4381,
+   0.2433,
+   0.1025
   ],
   "grain": true,
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_slat_walnut": {
   "set": "wood_walnut",
   "tile": 1.2,
-  "color": "#90725c",
-  "rough": 0.55,
-  "roughTex": 1,
+  "color": "#967963",
+  "rough": 0.62,
+  "roughTex": 0.4,
   "metal": 0,
   "normal": 1,
   "spec": 0.42,
@@ -1152,20 +1316,21 @@
   "flags": [],
   "slot": null,
   "avg": [
-   0.215,
-   0.1297,
-   0.0825
+   0.2351,
+   0.1474,
+   0.0962
   ],
   "grain": true,
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_slat_warm": {
   "set": "wood_walnut",
   "tile": 1.2,
-  "color": "#a57a57",
-  "rough": 0.52,
-  "roughTex": 1,
+  "color": "#a17e61",
+  "rough": 0.62,
+  "roughTex": 0.4,
   "metal": 0,
   "normal": 1,
   "spec": 0.42,
@@ -1176,13 +1341,14 @@
   "flags": [],
   "slot": null,
   "avg": [
-   0.29,
-   0.15,
-   0.0735
+   0.2747,
+   0.1608,
+   0.0921
   ],
   "grain": true,
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_spot_lobby": {
   "set": null,
@@ -1238,13 +1404,13 @@
   "set": "stone_beige",
   "tile": 1.6,
   "color": "#3e3832",
-  "rough": 0.38,
-  "roughTex": 1,
+  "rough": 0.3,
+  "roughTex": 0.3,
   "metal": 0,
-  "normal": 1,
+  "normal": 0.6,
   "spec": 0.5,
-  "coat": 0.2,
-  "coatRough": 0.12,
+  "coat": 0,
+  "coatRough": 0.1,
   "sheen": 0,
   "emit": null,
   "flags": [
@@ -1258,37 +1424,39 @@
   ],
   "grain": true,
   "macro": 0.15,
-  "macroRough": 0.1
+  "macroRough": 0.1,
+  "wear": 0.35
  },
  "bld_stone_floor": {
   "set": "stone_beige_slabs",
   "tile": 2.4,
-  "color": "#cabeb1",
-  "rough": 0.32,
-  "roughTex": 1,
+  "color": "#dacdbe",
+  "rough": 0.3,
+  "roughTex": 0.3,
   "metal": 0,
-  "normal": 0.7,
+  "normal": 0.4,
   "spec": 0.5,
-  "coat": 0.15,
-  "coatRough": 0.12,
+  "coat": 0,
+  "coatRough": 0.1,
   "sheen": 0,
   "emit": null,
   "flags": [],
   "slot": null,
   "avg": [
-   0.4597,
-   0.4008,
-   0.3422
+   0.5457,
+   0.4751,
+   0.4008
   ],
   "macro": 0.08,
-  "macroRough": 0.08
+  "macroRough": 0.04,
+  "wear": 0.35
  },
  "bld_stone_wall": {
   "set": "stone_beige",
   "tile": 1.6,
-  "color": "#e1d5c5",
-  "rough": 0.55,
-  "roughTex": 1,
+  "color": "#ebdcce",
+  "rough": 0.63,
+  "roughTex": 0.4,
   "metal": 0,
   "normal": 1,
   "spec": 0.5,
@@ -1301,13 +1469,40 @@
   ],
   "slot": null,
   "avg": [
-   0.5898,
-   0.5212,
-   0.4373
+   0.6507,
+   0.5606,
+   0.4835
   ],
   "grain": true,
   "macro": 0.18,
-  "macroRough": 0.12
+  "macroRough": 0.12,
+  "wear": 0.35
+ },
+ "bld_terrazzo": {
+  "set": "terrazzo",
+  "tile": 1.2,
+  "color": "#ffffff",
+  "rough": 0.25,
+  "roughTex": 0.3,
+  "metal": 0,
+  "normal": 0.35,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.1,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "stochastic"
+  ],
+  "slot": null,
+  "avg": [
+   0.6084,
+   0.562,
+   0.4893
+  ],
+  "macro": 0.06,
+  "macroRough": 0.04,
+  "wear": 0.35
  },
  "bld_uplight": {
   "set": null,
@@ -1338,8 +1533,8 @@
   "set": "concrete_light",
   "tile": 3,
   "color": "#beb7ae",
-  "rough": 0.72,
-  "roughTex": 1,
+  "rough": 0.74,
+  "roughTex": 0.6,
   "metal": 0,
   "normal": 0.9,
   "spec": 0.42,
@@ -1358,7 +1553,8 @@
   ],
   "grain": true,
   "macro": 0.35,
-  "macroRough": 0.2
+  "macroRough": 0.2,
+  "wear": 0.35
  },
  "bld_wicker": {
   "set": "rope_beige",
@@ -1381,12 +1577,13 @@
    0.0913
   ],
   "macro": 0,
-  "macroRough": 0
+  "macroRough": 0,
+  "wear": 0.35
  },
  "bld_woodwool": {
-  "set": "ceiling_woodwool",
+  "set": "bld_woodwool",
   "tile": 1.2,
-  "color": "#f8e8d5",
+  "color": "#d6bea6",
   "rough": 0.95,
   "roughTex": 1,
   "metal": 0,
@@ -1399,12 +1596,14 @@
   "flags": [],
   "slot": null,
   "avg": [
-   0.6586,
-   0.5662,
-   0.4668
+   0.5265,
+   0.4032,
+   0.2986
   ],
+  "parallax": 0.01,
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_zellige_clay": {
   "set": "bld_zellige",
@@ -1427,7 +1626,8 @@
    0.1019
   ],
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_zellige_honey": {
   "set": "bld_zellige",
@@ -1450,7 +1650,8 @@
    0.0759
   ],
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_zellige_olive": {
   "set": "bld_zellige",
@@ -1473,7 +1674,8 @@
    0.0542
   ],
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_zellige_petrol": {
   "set": "bld_zellige",
@@ -1496,7 +1698,8 @@
    0.1166
   ],
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "bld_zellige_white": {
   "set": "bld_zellige",
@@ -1519,7 +1722,8 @@
    0.6328
   ],
   "macro": 0.05,
-  "macroRough": 0.05
+  "macroRough": 0.05,
+  "wear": 0.35
  },
  "book_cover": {
   "set": null,
@@ -2150,7 +2354,7 @@
  "civ_basalt": {
   "set": "granite_flamed",
   "tile": 1.2,
-  "color": "#54555a",
+  "color": "#74777d",
   "rough": 0.85,
   "roughTex": 1,
   "metal": 0,
@@ -2233,10 +2437,10 @@
   "set": "stone_beige",
   "tile": 1.6,
   "color": "#dcd2c0",
-  "rough": 0.85,
+  "rough": 0.92,
   "roughTex": 1,
   "metal": 0,
-  "normal": 1,
+  "normal": 1.6,
   "spec": 0.5,
   "coat": 0,
   "coatRough": 0.05,
@@ -2246,7 +2450,7 @@
    "stochastic"
   ],
   "slot": null,
-  "macro": 0.25,
+  "macro": 0.35,
   "macroRough": 0.2,
   "detail": true,
   "grain": true
@@ -2504,7 +2708,7 @@
  "civ_graphite_joint": {
   "set": null,
   "tile": 1,
-  "color": "#17181a",
+  "color": "#525356",
   "rough": 0.8,
   "roughTex": 1,
   "metal": 0,
@@ -2858,8 +3062,8 @@
  "civ_red_sheet": {
   "set": "metal_coated",
   "tile": 0.6,
-  "color": "#d0483a",
-  "rough": 0.5,
+  "color": "#d95f4d",
+  "rough": 0.55,
   "roughTex": 1,
   "metal": 0.05,
   "normal": 1,
@@ -3313,9 +3517,9 @@
   "relief": 0.00144,
   "macro": 0.12,
   "avg": [
-   0.3232,
-   0.0802,
-   0.0706
+   0.3259,
+   0.0798,
+   0.0716
   ]
  },
  "curb_stone": {
@@ -4531,26 +4735,6 @@
   },
   "opacity": 0.14
  },
- "glass_partition_lines": {
-  "set": null,
-  "tile": 1,
-  "color": "#fbfefc",
-  "rough": 0.03,
-  "metal": 0,
-  "normal": 1,
-  "spec": 0.5,
-  "coat": 0,
-  "sheen": 0,
-  "emit": null,
-  "flags": [
-   "glass"
-  ],
-  "slot": null,
-  "glass": {
-   "mark": "lines"
-  },
-  "opacity": 0.14
- },
  "glass_retail": {
   "set": null,
   "tile": 1,
@@ -4977,7 +5161,27 @@
   "sheen": 0,
   "emit": {
    "color": "#ffcb9c",
-   "knits": 10.5,
+   "knits": 9.5,
+   "channel": "common"
+  },
+  "flags": [],
+  "slot": null
+ },
+ "lamp_lift": {
+  "set": null,
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.5,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": {
+   "color": "#ffcb9c",
+   "knits": 0.19,
    "channel": "common"
   },
   "flags": [],
@@ -4997,7 +5201,7 @@
   "sheen": 0,
   "emit": {
    "color": "#ffd1a8",
-   "knits": 15.5,
+   "knits": 14,
    "channel": "office"
   },
   "flags": [],
@@ -5050,11 +5254,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#ffffff",
-  "rough": 0.5,
+  "rough": 0.62,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.32,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5064,7 +5268,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.4,
+  "translucency": 0.27,
   "slot": null,
   "avg": [
    0.084,
@@ -5077,11 +5281,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#ffffff",
-  "rough": 0.5,
+  "rough": 0.66,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.2,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5091,7 +5295,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.35,
+  "translucency": 0.2,
   "slot": null,
   "avg": [
    0.071,
@@ -5104,11 +5308,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#c7cace",
-  "rough": 0.5,
+  "rough": 0.6,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.28,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5118,7 +5322,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.4,
+  "translucency": 0.28,
   "slot": null,
   "avg": [
    0.1225,
@@ -5149,11 +5353,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#e2e5fa",
-  "rough": 0.5,
+  "rough": 0.64,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.28,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5163,7 +5367,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.5,
+  "translucency": 0.34,
   "slot": null,
   "avg": [
    0.1549,
@@ -5176,11 +5380,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#f6f1ff",
-  "rough": 0.5,
+  "rough": 0.62,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.34,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5190,7 +5394,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.5,
+  "translucency": 0.3,
   "slot": null,
   "avg": [
    0.0958,
@@ -5203,11 +5407,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#d4c5ff",
-  "rough": 0.5,
+  "rough": 0.6,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.25,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5217,7 +5421,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.75,
+  "translucency": 0.72,
   "slot": null,
   "avg": [
    0.1144,
@@ -5230,11 +5434,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#d8d8dd",
-  "rough": 0.5,
+  "rough": 0.62,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.3,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5244,7 +5448,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.35,
+  "translucency": 0.22,
   "slot": null,
   "avg": [
    0.1637,
@@ -5275,11 +5479,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#e7e7ea",
-  "rough": 0.5,
+  "rough": 0.75,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.18,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5289,7 +5493,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.3,
+  "translucency": 0.2,
   "slot": null,
   "avg": [
    0.288,
@@ -5302,11 +5506,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#d0d0e2",
-  "rough": 0.5,
+  "rough": 0.66,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.2,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5316,37 +5520,12 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.45,
+  "translucency": 0.2,
   "slot": null,
   "avg": [
-   0.1333,
-   0.1796,
-   0.0568
-  ]
- },
- "leaf_roof_tree": {
-  "set": null,
-  "tile": 1,
-  "color": "#ffffff",
-  "rough": 0.55,
-  "roughTex": 1,
-  "metal": 0,
-  "normal": 1,
-  "spec": 0.45,
-  "coat": 0,
-  "coatRough": 0.05,
-  "sheen": 0,
-  "emit": null,
-  "flags": [
-   "foliage",
-   "two_sided"
-  ],
-  "slot": null,
-  "translucency": 0.55,
-  "avg": [
-   1,
-   1,
-   1
+   0.1315,
+   0.1726,
+   0.0557
   ]
  },
  "leaf_shrub": {
@@ -5372,11 +5551,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#d7d0f1",
-  "rough": 0.5,
+  "rough": 0.62,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.28,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5386,7 +5565,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.65,
+  "translucency": 0.42,
   "slot": null,
   "avg": [
    0.1051,
@@ -5399,11 +5578,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#cbc4da",
-  "rough": 0.5,
+  "rough": 0.6,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.28,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5413,7 +5592,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.55,
+  "translucency": 0.36,
   "slot": null,
   "avg": [
    0.0995,
@@ -5426,11 +5605,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#b3b3d4",
-  "rough": 0.5,
+  "rough": 0.6,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.28,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -5440,7 +5619,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.55,
+  "translucency": 0.36,
   "slot": null,
   "avg": [
    0.1019,
@@ -6063,29 +6242,6 @@
    0.695
   ]
  },
- "mid_canvas": {
-  "set": "canvas",
-  "tile": 0.32,
-  "color": "#ffffff",
-  "rough": 0.94,
-  "roughTex": 1,
-  "metal": 0,
-  "normal": 1,
-  "spec": 0.5,
-  "coat": 0,
-  "coatRough": 0.05,
-  "sheen": 0,
-  "emit": null,
-  "flags": [
-   "two_sided"
-  ],
-  "slot": null,
-  "avg": [
-   0.839,
-   0.839,
-   0.839
-  ]
- },
  "mid_concrete": {
   "set": "concrete_light",
   "tile": 3,
@@ -6148,6 +6304,60 @@
    1,
    1
   ]
+ },
+ "mid_rail_brown": {
+  "set": null,
+  "tile": 1,
+  "color": "#3a2b23",
+  "rough": 0.5,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "two_sided"
+  ],
+  "slot": null
+ },
+ "mid_rail_dark": {
+  "set": null,
+  "tile": 1,
+  "color": "#2a2723",
+  "rough": 0.5,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "two_sided"
+  ],
+  "slot": null
+ },
+ "mid_rail_green": {
+  "set": null,
+  "tile": 1,
+  "color": "#1d302c",
+  "rough": 0.5,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "two_sided"
+  ],
+  "slot": null
  },
  "mid_render": {
   "set": "stucco",
@@ -6601,8 +6811,8 @@
  "panel_dark": {
   "set": "panel_dark",
   "tile": 3.6,
-  "color": "#525253",
-  "rough": 0.5004,
+  "color": "#5d5d5c",
+  "rough": 0.5015,
   "roughTex": 1,
   "metal": 0,
   "normal": 1,
@@ -6613,12 +6823,12 @@
   "emit": null,
   "flags": [],
   "slot": null,
-  "relief": 0.00036,
+  "relief": 0.00176,
   "macro": 0.04,
   "avg": [
-   0.0464,
-   0.0463,
-   0.0475
+   0.0581,
+   0.0581,
+   0.0568
   ]
  },
  "panel_white": {
@@ -6739,9 +6949,388 @@
   "relief": 0.00809,
   "macro": 0.1,
   "avg": [
-   0.3315,
-   0.3276,
-   0.3161
+   0.3314,
+   0.3275,
+   0.3159
+  ]
+ },
+ "people_acc": {
+  "set": null,
+  "atlas": "atlas_people",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.5,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.8,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided",
+   "skin"
+  ],
+  "alphaTest": 0,
+  "translucency": 0,
+  "slot": null
+ },
+ "people_apron": {
+  "set": "canvas",
+  "tile": 0.11,
+  "color": "#3b4038",
+  "rough": 0.92,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.55,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0.05,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false,
+  "variants": [
+   "#3b4038",
+   "#3b4038",
+   "#5a4636",
+   "#3b4038",
+   "#3b4038",
+   "#5a4636",
+   "#3b4038",
+   "#3b4038"
+  ]
+ },
+ "people_bottom_chino": {
+  "set": "fabric_hopsack",
+  "tile": 0.075,
+  "color": "#4a5468",
+  "rough": 0.92,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.45,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0.15,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false,
+  "variants": [
+   "#4a5468",
+   "#cfbd99",
+   "#6a6d72",
+   "#a08d70",
+   "#393d45",
+   "#e0d3b8",
+   "#5a6656",
+   "#857f77"
+  ]
+ },
+ "people_bottom_denim": {
+  "set": "fabric_hopsack",
+  "tile": 0.065,
+  "color": "#42587a",
+  "rough": 0.92,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.6,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0.1,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false,
+  "variants": [
+   "#42587a",
+   "#5c7699",
+   "#303d52",
+   "#86a0bb",
+   "#2b3037",
+   "#4b6485",
+   "#9fb2c6",
+   "#394b66"
+  ]
+ },
+ "people_dress": {
+  "set": "canvas",
+  "tile": 0.1,
+  "color": "#33455f",
+  "rough": 0.82,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.4,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0.15,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false,
+  "variants": [
+   "#33455f",
+   "#744a45",
+   "#e9e0d0",
+   "#4d6153",
+   "#c08c62",
+   "#2b2d33",
+   "#a9b7c4",
+   "#7a4a5c"
+  ]
+ },
+ "people_far": {
+  "set": null,
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.72,
+  "roughTex": 0,
+  "metal": 0,
+  "normal": 0,
+  "spec": 0.35,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false
+ },
+ "people_hair": {
+  "set": null,
+  "atlas": "atlas_people",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.52,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.8,
+  "spec": 0.45,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided",
+   "skin"
+  ],
+  "alphaTest": 0.45,
+  "translucency": 0,
+  "slot": null
+ },
+ "people_layer": {
+  "set": "fabric_hopsack",
+  "tile": 0.11,
+  "color": "#49515f",
+  "rough": 0.93,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.55,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0.3,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false,
+  "variants": [
+   "#49515f",
+   "#8b8983",
+   "#353c4c",
+   "#c0b196",
+   "#5c5046",
+   "#6f7a86",
+   "#3c3f42",
+   "#9a8d7a"
+  ]
+ },
+ "people_leather": {
+  "set": "leather",
+  "tile": 0.22,
+  "color": "#ffffff",
+  "rough": 0.5,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.7,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false
+ },
+ "people_skin": {
+  "set": null,
+  "atlas": "atlas_people",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.56,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.8,
+  "spec": 0.42,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided",
+   "skin"
+  ],
+  "alphaTest": 0,
+  "translucency": 0.15,
+  "slot": null
+ },
+ "people_top_blouse": {
+  "set": "canvas",
+  "tile": 0.095,
+  "color": "#eadfce",
+  "rough": 0.8,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.4,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0.15,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false,
+  "variants": [
+   "#eadfce",
+   "#d9b5a4",
+   "#f4f1ea",
+   "#7b4b45",
+   "#a9bfce",
+   "#2c323e",
+   "#8b9d8f",
+   "#b99a68"
+  ]
+ },
+ "people_top_knit": {
+  "set": "fabric_melange",
+  "tile": 0.13,
+  "color": "#66757e",
+  "rough": 0.93,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.6,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0.35,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false,
+  "variants": [
+   "#66757e",
+   "#ece8e0",
+   "#33425a",
+   "#a3a59f",
+   "#78866a",
+   "#9b6450",
+   "#2a2d32",
+   "#d2bf9f"
+  ]
+ },
+ "people_top_scrub": {
+  "set": "canvas",
+  "tile": 0.1,
+  "color": "#3f7096",
+  "rough": 0.88,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.45,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0.1,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false,
+  "variants": [
+   "#3f7096",
+   "#4d8f83",
+   "#3f7096",
+   "#4d8f83",
+   "#34507a",
+   "#7fb0bd",
+   "#6d6f96",
+   "#4d8f83"
+  ]
+ },
+ "people_top_shirt": {
+  "set": "canvas",
+  "tile": 0.085,
+  "color": "#c4d4e4",
+  "rough": 0.86,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 0.45,
+  "spec": 0.3,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0.1,
+  "emit": null,
+  "flags": [],
+  "slot": null,
+  "macro": 0,
+  "macroRough": 0,
+  "detail": false,
+  "grain": false,
+  "variants": [
+   "#c4d4e4",
+   "#f4f2ee",
+   "#e9d5d0",
+   "#46566e",
+   "#8fa3b8",
+   "#f4f2ee",
+   "#d5dbe0",
+   "#b9c4ae"
   ]
  },
  "pergola_dark": {
@@ -6772,11 +7361,11 @@
   "atlas": "atlas_trees",
   "tile": 1,
   "color": "#ffffff",
-  "rough": 0.5,
+  "rough": 0.6,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.18,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -6786,37 +7375,12 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.75,
+  "translucency": 0.65,
   "slot": null,
   "avg": [
    0.4677,
    0.2002,
    0.3399
-  ]
- },
- "petal_pink": {
-  "set": null,
-  "tile": 1,
-  "color": "#ffffff",
-  "rough": 0.7,
-  "roughTex": 1,
-  "metal": 0,
-  "normal": 1,
-  "spec": 0.35,
-  "coat": 0,
-  "coatRough": 0.05,
-  "sheen": 0,
-  "emit": null,
-  "flags": [
-   "foliage",
-   "two_sided"
-  ],
-  "slot": null,
-  "translucency": 0.6,
-  "avg": [
-   1,
-   1,
-   1
   ]
  },
  "pla_cloth_anthracite": {
@@ -7155,6 +7719,31 @@
    0.3269,
    0.3149,
    0.2911
+  ]
+ },
+ "roof_led": {
+  "set": null,
+  "tile": 1,
+  "color": "#fff0d8",
+  "rough": 0.5,
+  "roughTex": 1,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": {
+   "color": "#ffcf8f",
+   "knits": 5,
+   "channel": "facade"
+  },
+  "flags": [],
+  "slot": null,
+  "avg": [
+   1,
+   0.8714,
+   0.6867
   ]
  },
  "roof_membrane": {
@@ -7584,8 +8173,8 @@
   "relief": 0.06,
   "parallax": 0,
   "avg": [
-   0.2899,
-   0.2547,
+   0.2887,
+   0.2555,
    0.1653
   ]
  },
@@ -8192,8 +8781,8 @@
   "relief": 0.06,
   "parallax": 0,
   "avg": [
-   0.2899,
-   0.2547,
+   0.2887,
+   0.2555,
    0.1653
   ]
  },
@@ -8242,9 +8831,9 @@
   "relief": 0.045,
   "parallax": 0,
   "avg": [
-   0.4466,
-   0.365,
-   0.2599
+   0.4382,
+   0.3644,
+   0.2787
   ]
  },
  "skirting": {
@@ -8342,9 +8931,9 @@
   "relief": 0.045,
   "parallax": 0,
   "avg": [
-   0.4466,
-   0.365,
-   0.2599
+   0.4382,
+   0.3644,
+   0.2787
   ]
  },
  "solar_panel": {
@@ -8808,7 +9397,7 @@
   "sheen": 0,
   "emit": {
    "color": "#ffd7a2",
-   "knits": 58,
+   "knits": 27,
    "channel": "street"
   },
   "flags": [],
@@ -9491,11 +10080,11 @@
   "atlas": "atlas_trees_far",
   "tile": 1,
   "color": "#ffffff",
-  "rough": 0.6,
+  "rough": 0.75,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.9,
-  "spec": 0.5,
+  "spec": 0.22,
   "coat": 0,
   "coatRough": 0.05,
   "sheen": 0,
@@ -9505,7 +10094,7 @@
    "two_sided"
   ],
   "alphaTest": 0.5,
-  "translucency": 0.35,
+  "translucency": 0.4,
   "slot": null,
   "avg": [
    0.173,
@@ -10789,6 +11378,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.94,
+   0.94,
+   0.94
+  ],
   "_avg": 0.94
  },
  "yard_concrete": {
@@ -10807,6 +11401,11 @@
   "slot": null,
   "roughTex": 1,
   "relief": 0.00291,
+  "avg": [
+   0.805,
+   0.805,
+   0.805
+  ],
   "_avg": 0.805
  },
  "yard_corr": {
@@ -10824,6 +11423,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.866,
+   0.866,
+   0.866
+  ],
   "_avg": 0.866
  },
  "yard_fabric": {
@@ -10841,6 +11445,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.839,
+   0.839,
+   0.839
+  ],
   "_avg": 0.839
  },
  "yard_film": {
@@ -10858,6 +11467,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.94,
+   0.94,
+   0.94
+  ],
   "_avg": 0.94
  },
  "yard_galv": {
@@ -10875,6 +11489,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.783,
+   0.783,
+   0.783
+  ],
   "_avg": 0.783
  },
  "yard_plastic": {
@@ -10892,6 +11511,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.94,
+   0.94,
+   0.94
+  ],
   "_avg": 0.94
  },
  "yard_render": {
@@ -10910,6 +11534,11 @@
   "slot": null,
   "roughTex": 1,
   "relief": 0.00301,
+  "avg": [
+   0.851,
+   0.851,
+   0.851
+  ],
   "_avg": 0.851
  },
  "yard_roof": {
@@ -10928,6 +11557,11 @@
   "slot": null,
   "roughTex": 1,
   "relief": 0.00368,
+  "avg": [
+   0.79,
+   0.79,
+   0.79
+  ],
   "_avg": 0.79
  },
  "yard_rust": {
@@ -10945,6 +11579,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.805,
+   0.805,
+   0.805
+  ],
   "_avg": 0.805
  },
  "yard_sheet": {
@@ -10962,6 +11601,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.874,
+   0.874,
+   0.874
+  ],
   "_avg": 0.874
  },
  "yard_spray": {
@@ -10979,6 +11623,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.851,
+   0.851,
+   0.851
+  ],
   "_avg": 0.851
  },
  "yard_steel": {
@@ -10996,6 +11645,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.874,
+   0.874,
+   0.874
+  ],
   "_avg": 0.874
  },
  "yard_stone": {
@@ -11015,6 +11669,11 @@
   ],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.784,
+   0.784,
+   0.784
+  ],
   "_avg": 0.784
  },
  "yard_wood": {
@@ -11032,6 +11691,11 @@
   "flags": [],
   "slot": null,
   "roughTex": 1,
+  "avg": [
+   0.839,
+   0.839,
+   0.839
+  ],
   "_avg": 0.839
  }
 }

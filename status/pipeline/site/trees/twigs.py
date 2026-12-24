@@ -154,26 +154,27 @@ def needles(T, pts, t0, n, L, col, w=.0016, ang=(22, 62)):
     n2 = len(P); T.blades(P, D, unit(np.array([0, 0, 1.]) + r.normal(size=(n2, 3)) * .4), L * r.uniform(.75, 1.15, n2), w, col, bend=r.normal(size=(n2, 3)) * .06, seg=3, var=.16, taper=.45)
 
 
-def puff(T, p, d, R, n, c, w, per=62):
-    """round needle tuft: shoots in all directions of the front half, long needles that thin out towards the rim"""
+def puff(T, p, d, R, n, c, w, per=34):
+    """needle tuft: shoots in all directions of the front half, long thin needles with air between them"""
     r = T.r; X, Y, Z = ortho(unit(d), UP)
     for i in range(n):
-        a = math.acos(1 - (i + .5) / n * 1.15) * 1.0; f = i * 2.39996 + r.normal() * .3; q = curve(p, unit(Y * math.cos(a) + (X * math.cos(f) + Z * math.sin(f) * .8) * math.sin(a)), R * r.uniform(.45, .66) * (1 - .18 * a), (0, .3, .1), 5, .25, r); T.tube(q, .0022, .0014, "#a08a5c", 4, "#a8a25e"); needles(T, q, .05, per, R * r.uniform(.42, .56), c * r.uniform(.78, 1.16), w=w, ang=(34, 88))
+        a = math.acos(1 - (i + .5) / n * 1.05); f = i * 2.39996 + r.normal() * .35; q = curve(p, unit(Y * math.cos(a) + (X * math.cos(f) + Z * math.sin(f) * .8) * math.sin(a)), R * r.uniform(.42, .74) * (1 - .14 * a), (0, .3, .1), 5, .25, r); T.tube(q, .0022, .0014, "#a08a5c", 4, "#a8a25e"); needles(T, q, .16, per, R * r.uniform(.42, .58), c * r.uniform(.76, 1.18), w=w, ang=(26, 72))
 
 
-for _i in range(3):
-    @cell(f"pine{_i}", 820)
+# fixed windows: the places in the atlas must not move
+for _i, _w in enumerate(((-.21, -.0446, .238, .4035), (-.2655, -.0508, .2097, .3599), (-.1842, -.0048, .2058, .3622))):
+    @cell(f"pine{_i}", 820, win=_w)
     def _(T, i=_i):
-        r = T.r; c = hexlin("#8fa658"); m = curve((0, 0, 0), (0, 1, .05), (.20, .17, .14)[i], (.3 * (-1) ** i, 0, 0), 6, .2, r); T.tube(m, .0042, .0024, "#8a7355", 5, "#a08a5c"); puff(T, m[-1], (.1 * (-1) ** i, 1, .25), .20, 11, c, .0017)
-        for j in range((3, 2, 2)[i]): p, d = at(m, r.uniform(.25, .7)); s = (-1) ** j; q = curve(p, sd(d, r.uniform(42, 68), s, r.normal() * .3), r.uniform(.07, .12), (0, .3, 0), 4, .2, r); T.tube(q, .003, .002, "#8a7355", 4); puff(T, q[-1], q[-1] - q[-2], .165, 8, c * r.uniform(.85, 1.1), .0017)
+        r = T.r; c = hexlin("#8fa658"); m = curve((0, 0, 0), (0, 1, .05), (.20, .17, .16)[i], (.3 * (-1) ** i, 0, 0), 6, .2, r); T.tube(m, .0042, .0024, "#8a7355", 5, "#a08a5c"); puff(T, m[-1], (.1 * (-1) ** i, 1, .25), .20, 8, c, .0017)
+        for j in range((3, 2, 2)[i]): p, d = at(m, r.uniform(.2, .6)); s = (-1) ** j; q = curve(p, sd(d, r.uniform(46, 72), s, r.normal() * .3), r.uniform(.08, .13), (0, .3, 0), 4, .2, r); T.tube(q, .003, .002, "#8a7355", 4); puff(T, q[-1], q[-1] - q[-2], .165, 6, c * r.uniform(.85, 1.1), .0017)
         if i == 1: ball(T, m[2] + np.array([.012, 0, .03]), .021, "#8c6a48", .10)
 
 
-for _i in range(2):
-    @cell(f"pineb{_i}", 470)
+for _i, _w in enumerate(((-.2817, -.0053, .3354, .7368), (-.4079, -.0049, .3575, .8057))):
+    @cell(f"pineb{_i}", 470, win=_w)
     def _(T, i=_i):
-        r = T.r; c = hexlin("#8fa658"); S = ramify(T, (.62, .56)[i], (7, 6)[i], (.30, .30)[i], ang=(34, 62), t=(.15, .9), r0=.008, r1=.0026, col="#8a7355", col2="#a08a5c", lift=.7, sub=1, wob=.3)
-        for q in S: puff(T, q[-1], q[-1] - q[-2], .19, 8, c * r.uniform(.78, 1.14), .0022, 46)
+        r = T.r; c = hexlin("#8fa658"); S = ramify(T, (.58, .56)[i], (7, 7)[i], (.27, .30)[i], ang=(34, 62), t=(.18, .9), r0=.008, r1=.0026, col="#8a7355", col2="#a08a5c", lift=.6, sub=1, wob=.3)
+        for q in S: puff(T, q[-1], q[-1] - q[-2], .17, 6, c * r.uniform(.78, 1.14), .0024, 30)
 
 
 # ------------------------------------------------------------------ blossom (Judas tree): flowers sit directly on the bare wood

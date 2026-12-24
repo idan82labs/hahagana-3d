@@ -5,6 +5,7 @@
  bld_zellige      hand-cut glazed 100 x 100 tiles, neutral: the colour comes from the material   tile 1.2 m
  bld_herringbone  oak boards 150 x 600 laid in herringbone, zigzag columns upright               tile 1.697 m
  bld_woodwool     coarse wood-wool boards 600 x 1200 between the beams of the lobby, neutral     tile 1.2 m
+ bld_oak_boards   oak boards 64 mm with 11 mm grooves between them (lobby, meeting room)         tile 1.2 m across, 2.4 m along the grain
 Uses the authoring kit of the texture team (pipeline/textures/int/texkit.py); the boards are cut from the wood_oak set."""
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ sys.path.insert(0, str(HERE.parent / "textures" / "int"))
 import texkit as T
 from texkit import W, blur, ao, hexlin, mix, noise, rng, sample, slopes, smooth, srgb2lin
 from sets_stone import _tiles, _reprint
+from sets_wood import OAK as LOG, _cut, _shade
 OAK = T.WORK                                                             # PNG masters of the interior sets
 T.WORK = T.SCRATCH / "building" / "l00" / "work"
 OUT = T.ROOT / "assets" / "tex"
@@ -83,5 +85,15 @@ def bld_woodwool(tile=1.2):
     T.pack("bld_woodwool", alb, np.full((n, n), .9, np.float32), H, occ=occ, tile=tile, mono=True, out=OUT / "bld_woodwool", note="strands 8-13 mm, boards 600 x 1200, neutral")
 
 
+def bld_oak_boards(tile=1.2, n=16, gap=.011, depth=.010):
+    """narrow oak boards with shallow grooves, every board its own cut, 2.4 m long (stored at half resolution along the grain). In a texture the grooves fade evenly with the distance; modelled ones of one pixel break into dashes"""
+    px = tile / W; r = rng("ob"); e = np.round(np.arange(n + 1) * W / n).astype(int); A, B, C = [], [], []; pitch = tile / n; half = lambda a: (a[:, ::2] + a[:, 1::2]) / 2
+    for j in range(n): t, p, c, _ = _cut(2 * W, e[j + 1] - e[j], px, ("ob", j), LOG, ("rift", "quarter", "rift", "crown", "quarter")[j % 5], .8); A.append(half(t - t.mean()) + r.normal(0, .075)); B.append(half(p)); C.append(half(c) + r.normal(0, .4))
+    t, p, c = (np.concatenate(q) for q in (A, B, C)); a = _shade(t, c, "#c39c6e"); y = np.mod((np.arange(W) + .5) * px, pitch)[:, None] - pitch / 2 + np.zeros((1, W)); d = ((pitch - gap) / 2 - np.abs(y)).astype(np.float32); face = smooth(-px * .5, px * .5, d); q = .0020
+    lip = (np.sqrt(np.clip(1 - (1 - np.clip(d / q, 0, 1)) ** 2, 0, 1)) - 1) * q; near = np.exp(-np.maximum(d, 0) / .0030)
+    occ = mix(.34 - .10 * np.clip(-d / (gap / 2), 0, 1), 1 - .2 * p - .20 * near, face); alb = a * mix(.44, 1 - .16 * near, face)[..., None]; H = np.where(d > 0, lip, -q) - 5e-5 * p * face
+    T.pack("bld_oak_boards", alb, mix(.75, np.clip(.50 + .16 * p, .35, .8), face), H.astype(np.float32), tile=tile, occ=occ.astype(np.float32), height=face * (1 + lip / depth), relief=depth, turn=True, mono=True, out=OUT / "bld_oak_boards", note="16 boards, pitch 75 mm, half resolution along the grain")
+
+
 if __name__ == "__main__":
-    for q in sys.argv[1:] or ("bld_brick_tile", "bld_zellige", "bld_herringbone", "bld_woodwool"): globals()[q]()
+    for q in sys.argv[1:] or ("bld_brick_tile", "bld_zellige", "bld_herringbone", "bld_woodwool", "bld_oak_boards"): globals()[q]()

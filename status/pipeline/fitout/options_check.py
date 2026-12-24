@@ -213,7 +213,7 @@ def check(o, q, kind, deep=True, shell=None):
             hw = overlaps(z, np.array(walls, float), .03)[0]
             hi = overlaps(z, b, .03)[0]
             hi[k] = False
-            bad = [names[j] for j in np.nonzero(hw)[0]] + [I[j]["id"] for j in np.nonzero(hi)[0] if I[j]["id"] not in NOPAIR]
+            bad = [names[j] for j in np.nonzero(hw)[0]] + [I[j]["id"] for j in np.nonzero(hi)[0] if I[j]["id"] not in NOPAIR and I[j]["id"] not in L._MOUNT]
             if bad:
                 out.append(("chair", f"{tag(e)}: {', '.join(sorted(set(bad)))} behind it", 0))
     for z in q["zones"]:
@@ -266,9 +266,6 @@ def walking(o, q, I, b):
         return set(np.unique(v[v > 0]).tolist())
     main = o.main
     good = at(lab, main.c + main.n * .6, .4)
-    for d_ in o.doors:
-        if not at(lab, d_.c + d_.n * .62, .35) & good:
-            out.append(("reach", f"door {d_.id}", 0))
     # rooms: from their door inwards
     W_ = {w["id"]: w for w in q["walls"]}
     inside = set()
@@ -283,6 +280,10 @@ def walking(o, q, I, b):
             out.append(("reach", f"room behind door {dd['id']}", 0))
         inside |= k
     goodr = at(labr, main.c + main.n * .6, .4) | inside
+    for d_ in o.doors:                                 # a door to the terrace may belong to a room
+        p = d_.c + d_.n * .62
+        if not (at(lab, p, .35) & good or d_.role == "terrace" and at(labr, p, .35) & goodr):
+            out.append(("reach", f"door {d_.id}", 0))
     want = {"chair_task": (0, -.52), "cabinet_tall": (0, .75), "cabinet_low": (0, .70), "lockers": (0, .75), "credenza": (0, .62), "kitchen_counter": (0, .85), "kitchen_counter_s": (0, .85), "printer_mfp": (0, .85), "phone_booth": (0, 1.05), "med_cabinet": (0, .7), "shelf_wall": (0, .65),
             "basin_clinic": (0, .7), "fridge": (0, .85)}
     for e in I:

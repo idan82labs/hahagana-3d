@@ -1,7 +1,8 @@
 //! Architectural glass as a thin sheet: one polygon stands for the whole build-up (surfaces, coating, cavity), light passes undeflected.
 //! The real-time shaders use the same formulas and numbers (`src/render/glsl/glass_optics.glsl.js`): change both or neither.
 //!
-//! Reflectance  `R(θ) = R0 + (1 - R0) * S(θ)`, `S = (F(θ) - F(0)) / (1 - F(0))`, F = unpolarised Fresnel reflectance of n = 1.52
+//! Reflectance  `R(θ) = R0 + (1 - R0) * S(θ)`, `S = (1 + m) s / (1 + m s)`, `s = (F(θ) - F(0)) / (1 - F(0))`, F = unpolarised Fresnel reflectance of n = 1.52.
+//! m = 0.6 or 1.4: at steep angles the other faces of the unit add their share; within 0.03 of a calculation face by face up to 85 degrees
 //! Transmittance `T(θ) = (1 - Rf(θ)) * a^(1 / cos θt)`, `a = T0 / (1 - Rf0)`, Rf = R of the outside (absorption grows with the path length inside the glass)
 //!
 //! `R0` differs between the coated outside and the room side. At normal incidence exactly `R0` and `T0` come out; R + T <= 1 at every angle.
@@ -40,7 +41,7 @@ impl Glass {
             // solar-control insulating glass: outside reflectance 0.28 (bluish), transmittance 0.43 (neutral to greenish, lit rooms stay warm)
             "glass_facade" => facade,
             // same coated pane in front of a dark blue shadow box
-            "glass_spandrel" => Glass { r_front: vec3(0.15, 0.19, 0.265), backing: vec3(0.030, 0.052, 0.085), ..facade },
+            "glass_spandrel" => Glass { r_front: vec3(0.19, 0.235, 0.32), backing: vec3(0.030, 0.052, 0.085), ..facade },
             // low-iron insulating glass
             "glass_retail" => Glass { r_front: vec3(0.145, 0.147, 0.149), r_back: vec3(0.145, 0.147, 0.149), t: vec3(0.80, 0.815, 0.80), ghost: 0.46, tilt: 0.001, bow: -0.0009, wave: 0.0, ..clear },
             // laminated 10.10, slightly green
@@ -50,6 +51,11 @@ impl Glass {
             _ if id.starts_with("glass") => clear,
             _ => return None,
         })
+    }
+    /// m of the curve over the angle: clear insulating units, everything else
+    #[inline(always)]
+    fn steep(&self) -> f32 {
+        if self.ghost > 0.0 && !self.coated { 1.4 } else { 0.6 }
     }
     pub fn is_opaque(&self) -> bool {
         self.backing != Vec3::ZERO
@@ -68,6 +74,8 @@ impl Glass {
         const F0: f32 = ((IOR - 1.0) / (IOR + 1.0)) * ((IOR - 1.0) / (IOR + 1.0));
         let (f, cos_t) = fresnel(cos, IOR);
         let s = ((f - F0) / (1.0 - F0)).clamp(0.0, 1.0);
+        let m = self.steep();
+        let s = (1.0 + m) * s / (1.0 + m * s);
         let r0 = if front { self.r_front } else { self.r_back };
         let r = r0 + (Vec3::ONE - r0) * s;
         // transmittance does not depend on the side (reciprocity)
@@ -194,10 +202,10 @@ mod tests {
                 assert!((x - y).abs() < 2e-6, "{id} {rnd}: {a} {b} instead of {want:?}");
             }
         }
-        for (cos, facade, room, retail) in [(1.0, [0.2850, 0.4300], 0.1400, [0.1470, 0.8150]), (0.7, [0.2933, 0.3972], 0.1500, [0.1569, 0.8006]), (0.4, [0.3548, 0.3411], 0.2240, [0.2303, 0.7270]), (0.15, [0.5828, 0.2136], 0.4982, [0.5023, 0.4688])] {
-            let (f, s) = (Glass::from_id("glass_facade").unwrap(), Glass::from_id("glass_retail").unwrap());
-            let got = [f.rt(cos, true).0.y, f.rt(cos, true).1.y, f.rt(cos, false).0.y, s.rt(cos, true).0.y, s.rt(cos, true).1.y];
-            for (x, y) in got.iter().zip([facade[0], facade[1], room, retail[0], retail[1]]) {
+        for (cos, facade, room, retail, sheet) in [(1.0, [0.2850, 0.4300], 0.1400, [0.1470, 0.8150], [0.0800, 0.8950]), (0.7, [0.2982, 0.3945], 0.1559, [0.1705, 0.7878], [0.0970, 0.8752]), (0.4, [0.3905, 0.3222], 0.2669, [0.3229, 0.6395], [0.2158, 0.7576]), (0.15, [0.6662, 0.1709], 0.5985, [0.6856, 0.2961], [0.5705, 0.4142])] {
+            let [f, s, p] = ["glass_facade", "glass_retail", "glass_partition"].map(|id| Glass::from_id(id).unwrap());
+            let got = [f.rt(cos, true).0.y, f.rt(cos, true).1.y, f.rt(cos, false).0.y, s.rt(cos, true).0.y, s.rt(cos, true).1.y, p.rt(cos, true).0.y, p.rt(cos, true).1.y];
+            for (x, y) in got.iter().zip([facade[0], facade[1], room, retail[0], retail[1], sheet[0], sheet[1]]) {
                 assert!((x - y).abs() < 6e-4, "cos {cos}: {got:?}");
             }
         }

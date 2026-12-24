@@ -17,6 +17,7 @@ import options_lib as L
 import options_merge as M
 import options_plan as P
 import options_rooms as R
+from options_dress import desks
 
 LEVELS = ["L04", "L02", "L03", "L05", "L06", "L01"]
 KINDS = ["open", "exec", "clinic", "studio", "shell"]
@@ -24,6 +25,19 @@ KINDS = ["open", "exec", "clinic", "studio", "shell"]
 
 def rnd(p, n=3):
     return [round(float(x), n) + 0. for x in p]
+
+
+def item(e):
+    q = {"id": e["id"], "p": rnd(e["p"]), "rot": round(float(e.get("rot", 0) + 180) % 360 - 180, 1) + 0.}
+    for k in ("wd", "sink"):
+        if e.get(k) is not None:
+            q[k] = rnd(e[k])
+    for k in ("z", "s"):
+        if e.get(k):
+            q[k] = round(float(e[k]), 3)
+    if e.get("v") is not None:
+        q["v"] = e["v"]
+    return q
 
 
 def export(o, kind, W, D, items, zones, area=None):
@@ -34,18 +48,7 @@ def export(o, kind, W, D, items, zones, area=None):
     for i, d in enumerate(D):
         doors.append({"id": f"{pre}-d{i + 1:02d}", "kind": d["kind"], "wall": walls[d["wall"]]["id"], "c": rnd(d["c"], 4), "w": round(d["w"], 3), "h": d["h"], "hinge": rnd(d["hinge"], 4), "open_to": rnd(d["open_to"], 4),
                       **({k: rnd(d[k], 4) for k in ("hinge2", "open_to2")} if "hinge2" in d else {})})
-    out = []
-    for e in items:
-        q = {"id": e["id"], "p": rnd(e["p"]), "rot": round(float(e.get("rot", 0) + 180) % 360 - 180, 1) + 0.}
-        for k in ("wd", "sink"):
-            if e.get(k) is not None:
-                q[k] = rnd(e[k])
-        for k in ("z", "s"):
-            if e.get(k):
-                q[k] = round(float(e[k]), 3)
-        if e.get("v") is not None:
-            q["v"] = e["v"]
-        out.append(q)
+    out = [item(e) for e in desks(items, 0, kind)]
     z = [{"kind": k, "poly": [rnd(p) for p in q], "area": round(Polygon(q).area, 1)} for k, q in zones]
     return {"walls": walls, "doors": doors, "items": out, "zones": z, "stats": P.numbers(out, zones, area or o.area)}
 
@@ -69,7 +72,7 @@ def one(job):
             return job, shell(o), (0, [], 1, 0, time.process_time() - t)
         cand, fails = [], 0
         for k in range(tries):
-            rng = np.random.default_rng([seed, k, int(o.raw["index"]), KINDS.index(kind)])
+            rng = np.random.default_rng([seed, k, int(o.raw["index"]), (KINDS + ["plan"]).index(kind)])
             try:
                 lay = P.PLANS[kind](o, rng, k)
                 s = P.score(o, kind, lay)
@@ -87,7 +90,7 @@ def one(job):
                 break
             W, D, items, zones = P.finish(lay)
             q = export(o, kind, W, D, items, zones)
-            rep = C.check(o, q, kind, shell=sh)
+            rep = C.check(o, q, "own" if kind == "plan" else kind, shell=sh)
             hard = sum(r[0] in C.HARD for r in rep)
             s2 = s + 100 * hard + .25 * (len(rep) - hard)
             if best is None or s2 < best[0]:
@@ -122,25 +125,30 @@ def run(levels=("L04",), offices=None, kinds=KINDS, tries=8, jobs=3, seed=0, wri
         R.Layout.level = LV
         J = [(v, o.id, k, tries, seed) for k in kinds for o in sorted(O, key=lambda o: -o.area) if not offices or o.id.split("-")[1] in offices]
         ctx = get_context("fork")
-        with ctx.Pool(min(jobs, len(J))) as pool:
-            for job, q, (s, rep, fails, k, sec) in pool.imap_unordered(one, J):
-                _, no, kind, _, _ = job
-                hard = [r for r in rep if r[0] in C.HARD + ("fail",)]
-                st = (q or {}).get("stats", {})
-                say(f"{no} {kind:7s} score {s:6.1f} try {k} fails {fails} desks {st.get('desks')} rooms {st.get('rooms')} seats {st.get('seats')} treat {st.get('treat')} {st.get('density', '')} hard {len(hard)} soft {len(rep) - len(hard)} {sec:.1f}s", flush=True)
-                for r in rep:
-                    say("     ", *r, flush=True)
-                if q:
-                    out.setdefault((v, kind), {})[no] = q
-        if write:
+
+        def save():
             for (v2, kind), Q in out.items():
-                if v2 == v:
+                if v2 == v and Q:
                     f = M.SRC / f"{v}_{kind}.json"
                     old = json.loads(f.read_text()) if f.exists() else {}
                     old.update(Q)
                     ids = [o.id for o in O]
                     M.write(f, M.dumps({k: old[k] for k in ids if k in old}))
             M.merge(v)
+        with ctx.Pool(min(jobs, len(J))) as pool:
+            for n, (job, q, (s, rep, fails, k, sec)) in enumerate(pool.imap_unordered(one, J)):
+                _, no, kind, _, _ = job
+                hard = [r for r in rep if r[0] in C.HARD + ("fail",)]
+                st = (q or {}).get("stats", {})
+                say(f"{no} {kind:7s} score {s:6.1f} try {k} fails {fails} desks {st.get('desks')} rooms {st.get('rooms')} seats {st.get('seats')} treat {st.get('treat')} {st.get('density', '')} hard {len(hard)} soft {len(rep) - len(hard)} {sec:.1f}s", flush=True)
+                for r in rep:
+                    say("     ", *r, flush=True)
+                if q and not hard:                      # nothing with a collision gets into the files
+                    out.setdefault((v, kind), {})[no] = q
+                if write and n % 4 == 3:
+                    save()
+        if write:
+            save()
     return out
 
 

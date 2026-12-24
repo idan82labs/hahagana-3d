@@ -210,7 +210,7 @@ ITEMS = {
            ("rec", "reception_desk_s", 18.872, 28.419, 180, 1.708, 0.690), ("cabB", "cabinet_low", 19.610, 26.472, 0, 3.213, 0.442),
            ("cabE", "shelf_wall", 23.568, 30.850, 90, 3.500, 0.358), ("deskA", "desk_exec", 22.957, 27.615, 0, 1.580, 0.782),
            ("dw", "desk_bench", 18.079, 32.660, 110.27, 1.600, 0.793), ("c1", "desk_bench", 20.302, 33.588, 290.27, 1.387, 0.800),
-           ("c2", "desk_bench", 21.053, 33.864, 110.27, 1.391, 0.800), ("c3", "desk_bench", 21.049, 32.703, 20.27, 1.602, 0.789),
+           ("c2", "desk_bench", 21.053, 33.864, 110.27, 1.391, 0.800), ("c3", "desk_bench", 21.050, 32.701, 20.27, 1.602, 0.785),
            ("kit", "kitchen_counter_c", 24.221, 34.340, 110.27, 2.702, 0.539)],
     "12": [("kit", "kitchen_counter_c", 7.312, 7.018, 270, 2.396, 0.591), ("mt", "table_meeting_s", 9.266, 7.121, 0, 1.628, 1.085),
            ("rec", "reception_desk_s", 13.113, 7.419, 90, 1.595, 0.712), ("cabA", "cabinet_tall", 15.016, 7.018, 90, 2.396, 0.447),
@@ -253,10 +253,10 @@ ITEMS = {
            ("d1", "desk_bench", 49.635, 22.441, 180, 1.599, 0.803), ("d2", "desk_bench", 49.634, 21.634, 0, 1.598, 0.803),
            ("d3", "desk_bench", 50.833, 22.038, 90, 1.611, 0.798)],
     "5": [("cabW", "credenza", 54.712, 26.940, 180, 1.622, 0.412), ("cabE", "credenza", 58.345, 26.944, 180, 1.611, 0.421),
-           ("retW", "desk_return", 54.109, 26.242, 270, 0.982, 0.416), ("retE", "desk_return", 57.743, 26.332, 270, 0.804, 0.409),
+           ("retW", "desk_return", 54.109, 26.242, 270, 0.982, 0.416), ("retE", "desk_return", 57.743, 26.244, 270, 0.981, 0.409),
            ("deskW", "desk_exec", 54.712, 25.353, 180, 1.623, 0.796), ("deskE", "desk_exec", 58.345, 25.354, 180, 1.611, 0.796),
-           ("d1", "desk_bench", 57.829, 22.209, 180, 1.592, 0.787), ("d2", "desk_bench", 59.431, 22.209, 180, 1.610, 0.787),
-           ("d3", "desk_bench", 61.030, 22.209, 180, 1.600, 0.787), ("d4", "desk_bench", 54.703, 21.374, 180, 1.605, 0.804),
+           ("d1", "desk_bench", 57.829, 22.209, 180, 1.592, 0.787), ("d2", "desk_bench", 59.429, 22.209, 180, 1.607, 0.787),
+           ("d3", "desk_bench", 61.032, 22.209, 180, 1.597, 0.787), ("d4", "desk_bench", 54.703, 21.374, 180, 1.605, 0.804),
            ("d5", "desk_bench", 54.703, 20.566, 0, 1.605, 0.802)],
     "6": [("shW", "shelf_wall", 57.383, 20.197, 270, 2.995, 0.420), ("d1", "desk_bench", 58.384, 20.251, 180, 1.582, 0.794),
            ("d2", "desk_bench", 58.384, 19.454, 0, 1.582, 0.791), ("d3", "desk_bench", 59.561, 19.854, 90, 1.587, 0.772),
@@ -277,7 +277,7 @@ ITEMS = {
            ("cabE", "cabinet_tall", 61.457, 6.361, 90, 2.569, 0.571), ("n1", "desk_bench", 63.157, 7.623, 0, 2.672, 0.814),
            ("n2", "desk_bench", 65.298, 7.623, 0, 1.610, 0.814), ("n3", "desk_bench", 66.898, 7.623, 0, 1.591, 0.814),
            ("s1", "desk_bench", 64.111, 4.797, 180, 1.609, 0.771), ("s2", "desk_bench", 65.712, 4.796, 180, 1.591, 0.772),
-           ("s3", "desk_bench", 67.642, 5.232, 202.12, 2.243, 0.781), ("kit", "kitchen_counter_c", 57.837, 1.720, 270, 2.980, 0.565),
+           ("s3", "desk_bench", 67.668, 5.243, 202.12, 2.186, 0.781), ("kit", "kitchen_counter_c", 57.837, 1.720, 270, 2.980, 0.565),
            ("cab1", "credenza", 61.103, 0.422, 0, 3.037, 0.417), ("cab2", "credenza", 64.280, 0.422, 0, 3.164, 0.417),
            ("deskA", "desk_exec", 61.102, 1.425, 270, 1.589, 0.776), ("deskB", "desk_exec", 64.085, 1.425, 270, 1.589, 0.779),
            ("e1", "desk_bench", 66.342, 2.558, 90, 1.517, 0.811), ("e2", "desk_bench", 66.346, 1.013, 90, 1.574, 0.802),
@@ -287,8 +287,8 @@ ITEMS = {
            ("cabA", "cabinet_tall", 56.829, 5.351, 90, 1.842, 0.579), ("cabB", "cabinet_tall", 56.829, 3.822, 90, 1.085, 0.579),
            ("w1", "desk_bench", 49.353, 3.389, 90, 1.602, 0.675), ("w2", "desk_bench", 49.353, 1.793, 90, 1.590, 0.674),
            ("w3", "desk_bench", 50.358, 0.607, 180, 2.685, 0.783), ("deskA", "desk_exec", 52.602, 2.006, 0, 1.598, 0.788),
-           ("deskB", "desk_exec", 56.335, 2.006, 0, 1.592, 0.788), ("cabC1", "credenza", 52.599, 0.422, 0, 1.592, 0.413), ("cabC2", "credenza", 53.910, 0.422, 0, 1.030, 0.413),
-           ("cabD1", "credenza", 55.027, 0.422, 0, 1.017, 0.413), ("cabD2", "credenza", 56.327, 0.422, 0, 1.583, 0.413), ("retA", "desk_return", 52.001, 1.120, 270, 0.983, 0.396),
+           ("deskB", "desk_exec", 56.335, 2.006, 0, 1.592, 0.788), ("cabC1", "credenza", 52.599, 0.422, 0, 1.592, 0.413),
+           ("cabD2", "credenza", 56.327, 0.422, 0, 1.583, 0.413), ("retA", "desk_return", 52.001, 1.120, 270, 0.983, 0.396),
            ("retB", "desk_return", 56.925, 1.120, 90, 0.983, 0.400), ("bar", "desk_bench", 49.317, 5.276, 90, 1.990, 0.576)],
     "9": [("shW", "shelf_wall", 37.790, 9.258, 270, 12.285, 0.340), ("b1", "desk_bench", 39.899, 12.292, 180, 1.498, 0.804),
            ("b2", "desk_bench", 39.899, 11.502, 0, 1.498, 0.776), ("b3", "desk_bench", 39.937, 9.155, 180, 1.573, 0.799),
@@ -304,8 +304,8 @@ ITEMS = {
     "10": [("rec", "reception_desk", 26.930, 13.803, 90, 3.253, 0.917), ("cabA", "cabinet_low", 29.363, 13.898, 90, 3.062, 0.494),
            ("sh1", "cabinet_tall", 29.960, 13.643, 270, 3.525, 0.509), ("sh2", "cabinet_tall", 31.695, 13.643, 90, 3.525, 0.515),
            ("sh3", "cabinet_tall", 32.379, 13.643, 270, 3.525, 0.688), ("p1", "desk_bench", 37.060, 14.603, 270, 1.605, 0.810),
-           ("p2", "desk_bench", 37.061, 12.996, 270, 1.602, 0.809), ("cW", "credenza", 24.093, 6.985, 270, 4.570, 0.385),
-           ("cN", "cabinet_low", 25.573, 9.498, 180, 3.378, 0.451), ("cS", "credenza", 25.573, 4.506, 0, 3.379, 0.384),
+           ("p2", "desk_bench", 37.061, 12.996, 270, 1.602, 0.809), ("cW", "credenza", 24.093, 7.019, 270, 5.409, 0.385),
+           ("cN", "cabinet_low", 25.774, 9.498, 180, 2.977, 0.451), ("cS", "credenza", 25.774, 4.506, 0, 2.977, 0.384),
            ("deskA", "desk_exec", 25.676, 8.469, 270, 1.608, 0.784), ("deskB", "desk_exec", 25.650, 5.482, 270, 1.568, 0.793),
            ("mt", "table_meeting", 30.668, 8.983, 0, 2.762, 1.085), ("shM1", "shelf_wall", 30.746, 7.542, 0, 4.203, 0.413),
            ("shM2", "shelf_wall", 34.973, 7.534, 0, 4.112, 0.427), ("shE1", "shelf_wall", 37.246, 9.000, 90, 3.330, 0.431),
@@ -327,6 +327,8 @@ PLAIN = {"1": ("deskA", "deskC"), "2": ("deskW", "deskE"), "3": ("deskA",), "4":
 # reception desks: the model is 0.90 deep, drawn are 0.58-0.73.  It stands on the drawn middle; where the drawn chair would then be in the
 # drawer units, it stands this much further towards the visitors
 REC_SHIFT = {"1": .094, "12": .094}
+# cabinets with a desk or another cabinet right at their front: scaled to the drawn depth even if the model is less than 4.5 cm off
+EXACT = {"10": ("cN",)}
 # remarks that go with single pieces
 NOTE = {("1", "cabN"): "cupboard in the niche under the slanted wall, only its front line is drawn",
         ("7", "clo3"): "cupboard in a niche 0.90 deep, only its front line is drawn",
@@ -456,6 +458,9 @@ ROOMS = [
     ("L03-lobby-A", "lobby", "מבואה משוייכת A", 13, (51.3, 19.0), (), {"no": "A", "offices": ["L03-03", "L03-04", "L03-05"]}),
 ]
 FIXTURES = [{"id": "fire_cabinet", "p": [24.000, 14.930], "rot": 270, "wd": [.90, .30], "room": "L03-10", "uid": "L03-10.fire_cabinet.1"}]
+# drawn things without a model and without a place in the shared file
+SYMBOLS = [{"uid": "C-balcony-asg.rail.1", "name": "rail", "room": "C-balcony-asg", "poly": [N(32.107, -.304), N(34.250, -.304), N(34.250, -.252), N(32.107, -.252)],
+            "note": "railing along the slanted N edge of the balcony, drawn on pages 18-21, joined to C-rail-wing; common.json has only the outer wall C-N-screen there"}]
 # dimensions whose end was picked at an odd point in the CAD: (printed cm, x, y of end a) -> what it was picked on
 EXPLAINED = {
     (1385, 57.200, 1.710): "end b is not on the outer line (x 70.51 at this height) but on the S corner of the facade: centre of the last SW post, x 71.045",
@@ -510,6 +515,8 @@ NOTES = {
                 "L03-lobby-A is the printed 'lobby A, 13 m2' that belongs to the offices 3, 4 and 5; its double door L03-d-A stands in the corridor wall",
                 "The shared shelter of core B: its south door (B-d-shelter-S) has the hinge on the west side, common.json has it on the east side",
                 "Dashed double lines over two passages of the main core (x 8.09-8.40, y 15.30-17.52 and x 15.15-17.33, y 10.50-10.75) are lintels of the core walls above the passage, not walls: not modelled, no height is printed",
+                "The seven entrance doors in the long corridor and the south lobby (offices 1, 2, 2.1, 9, 10, 11, 12) are drawn open by about 168 degrees; like on the other floors open_to is the leaf at 90 degrees",
+                "The slanted N edge of the balcony of office 1 has a railing (symbols, C-balcony-asg.rail.1), also drawn on pages 18, 20 and 21; it is not in common.json",
                 "dims: drawn_cm = distance between the digitised lines named in refs, measured = exact length of the printed dimension line in metres"],
 }
 GAPS = [
@@ -549,6 +556,12 @@ GAPS = [
      "what_we_assumed": "table_round_150 for all seven (\"dia\" = drawn diameter), chairs 4.5 cm further out than drawn", "confidence": .85},
     {"item": "Chairs at the meeting tables of offices 1, 9, 10 and 12", "what_is_missing": "The legs of the tables are not drawn; the models have a leg where the outer chairs stand",
      "what_we_assumed": "Chairs stay as drawn, so 3-6 cm of a seat is inside a leg, hidden below the top; there is no free place within 5 cm", "confidence": .8},
+    {"item": "Railing along the slanted N edge of the balcony of office 1", "what_is_missing": "Drawn on pages 18-21, 0.28 m inside the inner line of the N wall, but not in common.json; no height",
+     "what_we_assumed": "Recorded as symbol C-balcony-asg.rail.1, not modelled as a wall, so that the floors stay alike", "confidence": .85},
+    {"item": "Long desk of office 8 (x 65.95-66.76, y 0.24-3.32)", "what_is_missing": "Drawn as one piece of 3.08 m with two chairs and two laptop symbols, without a line between",
+     "what_we_assumed": "Two desks of equal length", "confidence": .8},
+    {"item": "Shelf in front of column C-col-21 in office 9 (x 40.75-41.15)", "what_is_missing": "Only the front line is drawn from wall to wall; the piece could be 0.70 m deep beside the column",
+     "what_we_assumed": "One straight shelf with its back on the face of the column", "confidence": .7},
     {"item": "Furniture drawn through columns (C-col-01, 13, 16, 19, 22)", "what_is_missing": "The furniture layer ignores the columns",
      "what_we_assumed": "Drawn size and place are kept and the piece carries \"around\": id of the column, which stands up to 24 cm inside it", "confidence": .8},
     {"item": "Desks drawn into a wall or facade (office 5 x 61.03, office 6 x 62.06, office 9 x 39.94)", "what_is_missing": "One corner of the drawn desk lies 6-8 cm behind the wall face",

@@ -2,8 +2,7 @@
 // QUALITY 0 low … 3 ultra switches the expensive parts at compile time. Table layout: see README.md "Material table".
 export const UBER_SURFACE = /* glsl */`
 flat in int vMat; flat in ivec4 vIds; flat in vec4 vInst; in vec3 vW; in vec3 vN; in vec2 vUv; in vec4 vCol; in vec3 vLoc; in float vInside;
-uniform highp sampler2DArray uMapArr; // auxiliary maps (mat_maps.js); layer 0 = tileable noise: r broad fbm, g finer fbm, b puddle field, a cell noise
-uniform float uMipBias;
+uniform float uMipBias; uniform vec4 uObj; // z 1: drawn without the prepass (far instances)
 #ifdef FOLIAGE
 uniform sampler2D uAtlasAlb, uAtlasNrm, uAtlasArh;
 #endif
@@ -19,7 +18,7 @@ vec4 mt(int k) { return texelFetch(uMatTex, ivec2(k, vMat), 0); }
 
 struct Surf {
   vec3 alb; vec3 N; vec3 Ng; vec3 T; vec3 F0; vec3 coatN; vec3 emit;
-  float rough, metal, ao, micro, cavity, coat, coatRough, coatF0, sheen, aniso, trans, height, sigma; int channel;
+  float rough, metal, ao, micro, cavity, coat, coatRough, coatF0, sheen, aniso, trans, height, sigma, ssao; int channel;
 };
 struct Tex { vec3 alb; vec2 dh; vec3 arh; };
 
@@ -50,24 +49,25 @@ vec2 parallax(float l, vec2 uv, vec2 dx, vec2 dy, vec3 vt, float depth, out floa
   if (z <= 0.) { hit = 0.; return vec2(0.); } float a = h - z, b = hp - z + 1. / n, t = clamp(a / min(a - b, -1e-4), 0., 1.); hit = z - t / n; return o - st * t;
 }
 
-Surf surface(vec3 V, float dist) {
-  vec4 m0 = mt(0), m1 = mt(1), m2 = mt(2), m3 = mt(3), m4 = mt(4), m6 = mt(6); int fl = int(m4.y + .5); Surf s; // m6: macro albedo, macro roughness, parallax depth (m), anisotropy
+Surf surface(vec3 V, float dist, float ssao) {
+  vec4 m0 = mt(0), m1 = mt(1), m2 = mt(2), m3 = mt(3), m4 = mt(4), m6 = mt(6), m7 = mt(7); int fl = int(m4.y + .5); Surf s; s.ssao = ssao; // m6: macro albedo, macro roughness, parallax depth (m), anisotropy · m7: puddle share, code of the units, wear, edge radius (m)
   vec3 Ng = normalize(vN); if (!gl_FrontFacing) Ng = -Ng; vec3 px = dFdx(vW), py = dFdy(vW); vec2 dux = dFdx(vUv), duy = dFdy(vUv);
   s.Ng = Ng; s.N = Ng; s.metal = m1.x; s.coat = m1.y; s.coatRough = max(m1.z, .03); s.coatN = Ng; s.coatF0 = .04; s.sheen = m1.w; s.aniso = m6.w; s.trans = m4.w; s.height = .5; s.cavity = 1.; s.micro = 1.;
   s.emit = m2.rgb; s.channel = int(floor(m2.w + .5));
-  vec3 tint = m0.rgb * vCol.rgb, alb = vec3(1.), T, B; float rough = m0.a, ao = vCol.a; vec2 dh = vec2(0.); uvFrame(Ng, px, py, dux, duy, T, B);
+  bool laid = false; vec3 tint = m0.rgb * vCol.rgb, alb = vec3(1.), T, B; float rough = m0.a, ao = vCol.a; vec2 dh = vec2(0.); uvFrame(Ng, px, py, dux, duy, T, B);
   // world-space macro field, planar on the dominant axis (metres): large soft stains and sheen changes that no 1 m tile can have
-  vec3 an = abs(Ng); vec2 mp = an.y > .6 ? vLoc.xz : vec2(an.x > an.z ? vLoc.z : vLoc.x, vLoc.y); vec4 mac = texture(uMapArr, vec3(mp * .0431, 0.)); vec2 mac2 = texture(uMapArr, vec3(mp.yx * .173 + .37, 0.)).rg; float broad = (mac.r * .65 + mac2.g * .35) * 2. - 1.;
+  vec3 an = abs(Ng); vec2 mp = an.y > .6 ? vLoc.xz : vec2(an.x > an.z ? vLoc.z : vLoc.x, vLoc.y); if ((vIds.w & 512) != 0) mp = vUv; /* moving things take their stains along */ vec4 mac = texture(uMapArr, vec3(mp * .0431, 0.)); vec2 mac2 = texture(uMapArr, vec3(mp.yx * .173 + .37, 0.)).rg; float broad = (mac.r * .65 + mac2.g * .35) * 2. - 1.;
 #ifdef FOLIAGE
   { vec4 a = texture(uAtlasAlb, vUv, uMipBias); alb = textureSize(uAtlasAlb, 0).x < 8 ? mt(5).rgb : a.rgb; /* atlas not loaded: mean colour */ dh = slopeOf(texture(uAtlasNrm, vUv, uMipBias).xyz) * m3.z; vec3 q = texture(uAtlasArh, vUv, uMipBias).rgb; ao *= q.r; rough *= mix(1., 2. * q.g, m3.w); s.trans *= q.b; s.height = 1.; }
-  float jit = vInst.y - .5; alb *= vec3(1. + jit * .28, 1. + jit * .16, 1. + jit * .1) * (1. + (fract(vInst.y * 7.13) - .5) * .22);
+  if (m4.z > -1.5) { float jit = vInst.y - .5; alb *= vec3(1. + jit * .28, 1. + jit * .16, 1. + jit * .1) * (1. + (fract(vInst.y * 7.13) - .5) * .22); } // no two plants have the same green; skin and hair keep theirs
 #else
   if (m3.x > -.5) {
-    vec2 uvm = vUv * m3.y; float l = m3.x, k_ = m3.y * exp2(uMipBias); vec2 dx = dux * k_, dy = duy * k_; Tex t;
+    vec2 uv0 = vUv * m3.y, uvm = uv0; float l = m3.x, k_ = m3.y * exp2(uMipBias), turn = 1.; vec2 dx = dux * k_, dy = duy * k_; Tex t;
+    int code = int(m7.y + .5), units = uWear.w > .5 ? code & 32767 : 0; vec4 uh = vec4(.5); vec2 uf = vec2(0.); if (units > 0) { laid = true; uvm = unitUv(uv0, units, uh, uf, turn); dx *= turn; dy *= turn; }
     #if QUALITY >= 1
     float shift = m6.z / max(dist * uPixelAngle, 1e-6); // relief depth in pixels
     if (shift > 1.5) { // relief that a normal map cannot fake: slats, wide joints
-      float hit, f = smoothstep(1.5, 4., shift); vec2 o = parallax(l, uvm, dx, dy, vec3(dot(V, T), dot(V, B), dot(V, Ng)), m6.z * m3.y * f, hit); uvm += o; t = texGrad(l, uvm, dx, dy); s.cavity = 1. - hit * .75 * f; }
+      float hit, f = smoothstep(1.5, 4., shift); vec2 o = parallax(l, uvm, dx, dy, vec3(dot(V, T) * turn, dot(V, B) * turn, dot(V, Ng)), m6.z * m3.y * f, hit); uvm += o; t = texGrad(l, uvm, dx, dy); s.cavity = 1. - hit * .75 * f; }
     else
     #endif
     if ((fl & F_TRI) != 0) { // triplanar in metres
@@ -81,27 +81,50 @@ Surf surface(vec3 V, float dist) {
       #if QUALITY >= 1
       if ((fl & F_GRAIN) != 0 && s.metal < .5) { // lacquered wood is evenly glossy: keep the pores of the roughness map, flatten its clouds (> 10 cm), which lamps would show as stains
         float lod = max(log2(float(textureSize(uArhArr, 0).x)) - 5., 0.); t.arh.g += (textureLod(uArhArr, vec3(.5, .5, l), 12.).g - textureLod(uArhArr, vec3(uvm, l), lod).g) * .7; }
+      if (s.aniso > .05) { // brushed metal: the lobe holds the scratches; a ground sheet has no streaks wider than a few millimetres, they would tear every lamp into strips
+        float size = float(textureSize(uNormalArr, 0).x), lod = log2(max(size * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 128.)); t.dh = (t.dh - slopeOf(textureLod(uNormalArr, vec3(uvm, l), lod).xyz)) * .6; t.arh.g += (textureLod(uArhArr, vec3(.5, .5, l), 12.).g - textureLod(uArhArr, vec3(uvm, l), lod).g) * .8; }
       #endif
-      if (m6.x > 0.) { // second frequency: only the luminance of a much larger copy, breaks the repeat without blurring detail
-        float lo = luma(textureGrad(uAlbedoArr, vec3(uvm.yx * .1713 + .29, l), dx.yx * .1713, dy.yx * .1713).rgb), mean = luma(textureLod(uAlbedoArr, vec3(.5, .5, l), 12.).rgb); t.alb *= mix(1., clamp(lo / max(mean, .01), .6, 1.5), m6.x * 1.6); }
+      if (m6.x > 0. && units == 0) { // second frequency: only the soft part of a 5.8 times larger copy breaks the repeat; its grains would read as gravel in asphalt, as clouds in stone
+        float size = float(textureSize(uAlbedoArr, 0).x), lo = luma(textureLod(uAlbedoArr, vec3(uv0.yx * .1713 + .29, l), log2(max(size * .1713 * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 64.))).rgb), mean = luma(textureLod(uAlbedoArr, vec3(.5, .5, l), 12.).rgb); t.alb *= mix(1., clamp(lo / max(mean, .01), .6, 1.5), m6.x * 1.6); }
     }
     #if QUALITY >= 2
-    if ((fl & F_DETAIL) != 0 && dist < 3.5) { // the set again at 6.3x: micro relief for close-ups
+    if ((fl & F_DETAIL) != 0 && units == 0 && dist < 3.5) { // the set again at 6.3x: micro relief for close-ups
       const mat2 R = mat2(.9553, .2955, -.2955, .9553); float k = 1. - smoothstep(1., 3.5, dist); vec2 q = R * uvm * 6.31, qx = R * dx * 6.31, qy = R * dy * 6.31, e = slopeOf(textureGrad(uNormalArr, vec3(q, l), qx, qy).xyz) * R; float hh = textureGrad(uArhArr, vec3(q, l), qx, qy).b - .5;
       t.dh += e * .45 * k; t.alb *= 1. + hh * .22 * k; t.arh.g += hh * .1 * k; }
     #endif
-    alb = t.alb; dh = t.dh * m3.z; s.micro = mix(1., t.arh.r, .9); ao *= s.micro; s.height = t.arh.b; rough *= mix(1., 2. * t.arh.g, m3.w);
+    #if QUALITY >= 1
+    if (code > 32767 && dist < 6. && uWear.y > 0.) { // structure below the size of a texel: mineral grain, or pores drawn out along the fibre of wood (.5 x 9 mm); its mips are neutral, so it needs no fade
+      bool wood = (fl & F_GRAIN) != 0; mat2 R = wood ? mat2(1.) : mat2(.9063, .4226, -.4226, .9063); vec2 S = wood ? vec2(7.8, .67) : vec2(2.0833, 3.125); float k = float(code >> 15) / 255., b = exp2(uMipBias); vec4 g = textureGrad(uMapArr, vec3(R * vUv * S, 6.), R * dux * S * b, R * duy * S * b) * 2. - 1.;
+      if (wood) { g.r = g.r < 0. ? g.r * 1.2 : g.r * .4; g.b *= .06; } t.alb *= 1. + g.r * k; t.dh = t.dh + (g.gb * R) * (k * .45 * turn / max(m3.z, .1)); t.arh.g += g.a * k * .3; t.arh.r *= 1. - max(g.a - .6, 0.) * k; }
+    #endif
+    alb = t.alb; dh = t.dh * (m3.z * turn);
+    if (units > 0) { // every tile has its own tone and gloss, sits a little askew and is slightly bowed: fades out when a pixel sees several of them
+      int mode = units >> 12; float k = 1. - smoothstep(.2, .7, max(max(abs(dx.x), abs(dy.x)) * float(units & 63), max(abs(dx.y), abs(dy.y)) * float((units >> 6) & 63)) / exp2(uMipBias)); if (mode == 2) k *= .6; alb *= 1. + (uh.w - .5) * .07 * k; rough *= 1. + (uh.z - .5) * .12 * k;
+      if (mode == 3) { vec2 q = floor(uv0 * 2.); alb *= 1. + .05 * k * turn * dot(mod(q.x + q.y, 2.) < .5 ? T : B, V); } // pile leans: quarter-turned carpet tiles look lighter or darker with the direction of view
+      else if (mode != 2) { vec2 tilt = ((uh.xw - .5) * .006 + uf * .004) * k; dh += tilt; s.coatN = normalize(Ng + T * tilt.x + B * tilt.y); } }
+    s.micro = mix(1., t.arh.r, .9); ao *= s.micro; s.height = t.arh.b; rough *= mix(1., 2. * t.arh.g, m3.w);
     s.cavity *= mix(1., clamp(.62 + t.arh.b * .76, 0., 1.), m6.x); // dirt and contact darkening settle in the low parts of the relief
   } else rough *= 1. + broad * .1;
   #ifdef INSTANCED
   if (int(m4.z) == 7) { // car paint: the instance variant picks the colour, flakes glitter close by
     int k = vIds.w & 7; tint = k == 0 ? vec3(.80, .81, .80) : k == 1 ? vec3(.0055, .006, .007) : k == 2 ? vec3(.055, .062, .07) : k == 3 ? vec3(.42, .44, .46) : k == 4 ? vec3(.013, .042, .12) : k == 5 ? vec3(.26, .012, .014) : k == 6 ? vec3(.46, .40, .31) : vec3(.012, .05, .032);
     s.metal = k == 0 || k == 1 || k == 5 ? 0. : .55; if (dist < 12.) { float f = hash12(floor(vUv * 900.)); dh += (vec2(f, fract(f * 57.3)) - .5) * .22 * s.metal * (1. - smoothstep(3., 12., dist)); } }
-  else alb *= 1. + (vInst.y - .5) * .07;
+  else { if (m4.z > 7.5) tint = texelFetch(uMatTex, ivec2(vIds.w & 7, int(m4.z) - 8), 0).rgb * vCol.rgb; /* clothes: one of eight colours */ alb *= 1. + (vInst.y - .5) * .07; }
   #endif
 #endif
   alb *= tint; alb *= 1. + broad * .16 * m6.x; rough *= 1. + (mac2.r - .5) * .5 * m6.y;
   if ((fl & F_TRI) == 0) s.N = normalize(Ng + T * dh.x + B * dh.y); s.T = T; float nv = dot(s.N, V); if (nv < .02) s.N = normalize(s.N + V * (.02 - nv));
+#if QUALITY >= 1 && !defined(FOLIAGE)
+  { float pixel = dist * uPixelAngle, wk = m7.z * uWear.y, edge = 0., crease = 0., er = m7.w * uWear.z;
+    #ifndef PREPASS // the prepass writes the normals that this reads
+    if (max(er * 4., .02) > pixel && m7.z + m7.w > 0. && uObj.z < .5) { vec3 b = edgeBend(px, py, Ng, er, pixel, edge, crease); s.N = normalize(s.N + b); s.coatN = normalize(s.coatN + b); }
+    #endif
+    #ifndef INSTANCED
+    { float g0 = min(rough, s.coat > .02 ? s.coatRough : 1.), foot = pixel / max(abs(dot(V, Ng)), .15); if (wk > 0. && g0 < .5 && foot < .3) { // nothing poured, ground or rolled is a plane: the mirror images of lamps waver by tenths of a degree
+      vec2 g = (textureLod(uMapArr, vec3(mp * vec2(.2, .3), 7.), max(log2(foot * .2 * 768.), 0.)).rg - .5) * (laid ? .012 : an.y > .6 ? .03 : .02) * wk; vec3 w = an.y > .6 ? vec3(g.x, 0., g.y) : an.x > an.z ? vec3(0., g.y, g.x) : vec3(g, 0.); s.N = normalize(s.N - w); s.coatN = normalize(s.coatN - w); } }
+    #endif
+    if (wk > 0.) wear(alb, rough, s.coatRough, s.coat, s.metal, Ng, vLoc, max(vInside > .5 ? vLoc.y : vW.y, 0.), vInside, vUv, dux * exp2(uMipBias), duy * exp2(uMipBias), mac, mac2, 1. - ssao, edge, crease, wk); }
+#endif
   s.sigma = s.metal > .5 ? 0. : smoothstep(.55, .95, rough) * .8;
   // ---- rain: damp film everywhere (glossier where the relief is low), puddles in the low spots of flat ground
   if ((fl & F_WET) != 0 && uWet > 0.) {

@@ -121,6 +121,7 @@ VARY = dict(scrub=.24, grass_dry=.20, grass_lawn=.22, soil_dry=.17, soil=.2, mul
 OF = dict(yard_main=(.172, .158, .143), fs_yard=(.160, .142, .120), amb_yard=(.178, .154, .130), s_path=(.205, .180, .152), road_s=(.140, .127, .109), road_ne_apron=(.21, .187, .168), amb_drive=(.185, .158, .135), sw_ne_grey=(.175, .162, .140), cul_walk=(.335, .228, .195), w_forecourt=(.330, .303, .283), nat_lane_gravel=(.300, .255, .215),
           nat_soil_mid=(.265, .180, .120), nat_soil_ne=(.225, .160, .108), nat_spoil=(.340, .270, .205), track_ne=(.285, .222, .165), track_nw=(.235, .180, .132), track_n=(.225, .172, .125), w_lot_dirt=(.255, .190, .134), s_s_field=(.21, .162, .108), med_BY_E1=(.19, .152, .108), cem_ground=(.225, .167, .110), yard_dusty=(.305, .265, .225))
 BED = dict(med_NE=(.285, .208, .150), isl_N=(.262, .192, .140), isl_E=(.255, .190, .140), isl_W=(.258, .216, .182), isl_S=(.205, .168, .135))                  # soil in the islands
+BARE, WEEDS, PATCHY = np.array([.295, .208, .142]), np.array([.122, .120, .060]), dict(scrub=(.80, .55), grass_dry=(.55, .30), soil_dry=(0, .50))      # patches in natural ground: colours, share by kind
 GREY, SAND, SWEPT = np.array([.272, .262, .245]), np.array([.305, .262, .205]), np.array([.310, .302, .288])      # dust in the lanes nobody drives on, sand in the gutter, pale zones of the junction
 
 
@@ -147,16 +148,39 @@ class Pale:
         return np.clip(out, 0, 1)
 
 
+def base_of(q):
+    """albedo of a surface: measured per area, else per kind"""
+    k, name = q["kind"], q["id"].split("~")[0]; return (BED.get(name.split(".")[0]) if q["group"] == "island" and k in ("mulch", "soil_dry") else None) or OF.get(name) or BASE[k]
+
+
+class Borders:
+    """where two kinds of natural ground meet their colours run into each other over 1 to 5 m, wider and narrower by turns; gravel ends more sharply"""
+    def __init__(s, W):
+        s.t, wild = {}, W.own & W.wild; firm = np.array([q["kind"] == "gravel" for q in W.S]); base = np.array([base_of(q) if w else (0, 0, 0) for q, w in zip(W.S, wild)], float)
+        for i in np.flatnonzero(wild):
+            P, C, F = [], [], []
+            for r in [W.S[i]["poly"], *W.S[i]["holes"]]:
+                r = np.array(r, float)[:, :2]; c = resample(np.vstack([r, r[:1]]), .7); n = normals2(c)[0]
+                for d in (-.06, .06): q = c + n * d; j = W.M.index(q[:, 0], q[:, 1]); m = (j >= 0) & (j != i) & wild[j]; P.append(c[m]); C.append(base[j[m]]); F.append(firm[j[m]] | firm[i])
+            if sum(map(len, P)): s.t[W.S[i]["id"]] = cKDTree(np.concatenate(P)), np.concatenate(C), np.concatenate(F)
+
+    def __call__(s, q, x, y):
+        """-> albedo of the ground beyond the nearest border, its share 0..(1/2)"""
+        if q["id"] not in s.t: return np.zeros((len(x), 3)), np.zeros(len(x))
+        t, C, F = s.t[q["id"]]; d, j = t.query(np.c_[x, y], k=min(6, len(C))); d, j = d.reshape(len(x), -1), j.reshape(len(x), -1); w = 1 / (d + .3) ** 2; reach = 1.2 + 4.2 * np.clip(.5 + .8 * fbm(x, y, .09, 2, 65), 0, 1); reach = reach * np.where(F[j[:, 0]], .4, 1)
+        return (C[j] * w[..., None]).sum(1) / w.sum(1)[:, None], .5 * (1 - smooth(0, 1, d[:, 0] / reach))
+
+
 def surface(W, q, zone, x, y, z):
     """-> material id, albedo Nx3, occlusion N"""
     from build_ground_paving import near_laid
     k, g, name = q["kind"], q["group"], q["id"].split("~")[0]; mat = KIND[k]; n1, n2, n3 = fbm(x, y, .043, 3, 1), fbm(x, y, .29, 3, 2), fbm(x, y, 1.25, 2, 3); u = np.clip(.5 + .62 * fbm(x, y, .16, 3, 7), 0, 1)
-    dw = W.near_wall(x, y, 4.0); ao = 1 - .42 * np.exp(-dw / .4); de = W.near_edge(x, y, 6.0); bed = g == "island" and k in ("mulch", "soil_dry"); base = BED.get(name.split(".")[0]) if bed else None; base = base or OF.get(name) or BASE[k]; mat = "site_soil" if k == "mulch" and base[0] > .19 else mat
+    dw = W.near_wall(x, y, 4.0); ao = 1 - .42 * np.exp(-dw / .4); de = W.near_edge(x, y, 6.0); base = base_of(q); mat = "site_soil" if k == "mulch" and base[0] > .19 else mat
     if zone and zone["type"] == "sand":
         d = shapely.distance(shapely.points(x, y), W.hard.boundary); return "site_soil", tone((.30, .245, .180), 1 + .16 * n2 + .12 * n3, 1 - .30 * smooth(.02, .3, d)), ao
     if g == "road" or (g == "yard" and k.startswith("asphalt")):
         on, film, dm, st, strip = W.traffic(x, y); dc = W.near_curb(x, y, 2.0); ao = ao - .34 * np.exp(-dc / .085); quiet = g == "yard" or name in ("road_s", "amb_drive", "road_ne_apron", "ss_bays"); on = np.maximum(on, .75) if quiet else on; film = film * (.42 if quiet else .5 if k == "asphalt_red" else 1)
-        base = tones(W, x, y, zone) if name == "road_main" else np.broadcast_to(np.asarray(base), (len(x), 3)); film = film * np.clip(1.32 - 2.1 * base[:, 1], .5, 1); pale = W.pale(x, y) if name == "road_main" else np.zeros(len(x)); film = film * (1 - .85 * pale)
+        base = tones(W, x, y, zone) if name == "road_main" else np.broadcast_to(np.asarray(base) * (.89 if g == "yard" else 1), (len(x), 3)); film = film * np.clip(1.32 - 2.1 * base[:, 1], .5, 1); pale = W.pale(x, y) if name == "road_main" else np.zeros(len(x)); film = film * (1 - .85 * pale)
         c = base * ((1 + .05 * n1 + .06 * n2 + .05 * n3) * strip * (1 - .58 * film) * stains(W, x, y))[:, None]
         idle = (1 - on) * (.52 + .48 * smooth(.2, .85, u + .15 * n2)); wide = .55 + .95 * smooth(.3, .8, .5 + .6 * fbm(x, y, .055, 2, 15)); c = over(c, GREY, np.clip(idle * (.30 if k == "asphalt_red" else .56) + .78 * np.exp(-(de / wide) ** 1.5) * (.45 + .65 * u), 0, .9)); c = over(c, SAND, np.clip(.72 * np.exp(-de / .17) * (.25 + .95 * u), 0, .8)); c = over(c, SWEPT, .92 * pale)
         if name == "yard_main": c = over(c, SAND, .62 * smooth(.45, .95, .5 + .55 * fbm(x, y, .06, 3, 14) + .010 * np.clip(-y + 14, 0, 30)))
@@ -168,7 +192,10 @@ def surface(W, q, zone, x, y, z):
         if near_laid(W, q): mat, c = "site_concrete", tone((.40, .365, .325), 1 + .12 * n2)                                         # what shows between the stones laid on top
         elif W.lo and g == "island" and k in ("stone_beige_slabs", "concrete_light"): c = c * .84                                    # joints that are not modelled
         return mat, c * (1 - np.clip(dirt, 0, .5))[:, None], np.clip(ao, .3, 1)
-    a = VARY[k]; c = tone(base, 1 + a * n1 + a * .8 * n2 + a * .6 * n3); c = over(c, SAND, .30 * np.exp(-e / .28) * u)
+    a = VARY[k]; other, share = W.borders(q, x, y); c = (np.asarray(base)[None] * (1 - share[:, None]) + other * share[:, None]) * (1 + a * n1 + a * .8 * n2 + a * .6 * n3)[:, None]
+    if g == "natural" and k in PATCHY:                                                                                                # bare spots and greener hollows of 5 to 15 m, none on the borders, so that both sides agree there
+        for col, f, seed, s in (BARE, .055, 83, PATCHY[k][0]), (WEEDS, .075, 84, PATCHY[k][1]): c = over(c, col, s * (1 - 2 * share) * smooth(.02, .55, fbm(x, y, f, 4, seed)))
+    c = over(c, SAND, .30 * np.exp(-e / .28) * u)
     return mat, c, np.clip(ao - (.22 * np.exp(-e / .10) if g == "island" else 0), .3, 1)
 
 

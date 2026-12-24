@@ -222,8 +222,8 @@
  "civ_red_sheet": {
   "set": "metal_coated",
   "tile": 0.6,
-  "color": "#d0483a",
-  "rough": 0.5,
+  "color": "#d95f4d",
+  "rough": 0.55,
   "roughTex": 1.0,
   "metal": 0.05,
   "normal": 1,
@@ -538,7 +538,7 @@
  "civ_graphite_joint": {
   "set": null,
   "tile": 1.0,
-  "color": "#17181a",
+  "color": "#525356",
   "rough": 0.8,
   "roughTex": 1.0,
   "metal": 0,
@@ -842,7 +842,7 @@
  "civ_basalt": {
   "set": "granite_flamed",
   "tile": 1.2,
-  "color": "#54555a",
+  "color": "#74777d",
   "rough": 0.85,
   "roughTex": 1.0,
   "metal": 0,
@@ -877,10 +877,10 @@
   "set": "stone_beige",
   "tile": 1.6,
   "color": "#dcd2c0",
-  "rough": 0.85,
+  "rough": 0.92,
   "roughTex": 1.0,
   "metal": 0,
-  "normal": 1,
+  "normal": 1.6,
   "spec": 0.5,
   "coat": 0,
   "coatRough": 0.05,
@@ -890,7 +890,7 @@
    "stochastic"
   ],
   "slot": null,
-  "macro": 0.25,
+  "macro": 0.35,
   "macroRough": 0.2,
   "detail": true,
   "grain": true

@@ -318,7 +318,7 @@
   {"id":"wc_pan", "p":[23.25, 18.987], "rot":0, "room":"A-swc", "uid":"A-swc.wc_pan.1"}
  ],
  "symbols": [
-  {"uid":"A-wcm.vanity_counter.1", "name":"vanity_counter", "room":"A-wcm", "poly":[[8.4, 13.82], [11.5, 13.82], [11.5, 14.308], [8.4, 14.308]]},
+  {"uid":"A-wcm.vanity_counter.1", "name":"vanity_counter", "room":"A-wcm", "poly":[[8.4, 13.82], [11.552, 13.82], [11.552, 14.308], [8.4, 14.308]]},
   {"uid":"A-wcf.vanity_counter.1", "name":"vanity_counter", "room":"A-wcf", "poly":[[18.25, 13.67], [23.55, 13.67], [23.55, 14.068], [18.25, 14.068]]},
   {"uid":"A-wca.grab_bar.1", "name":"grab_bar", "room":"A-wca", "poly":[[12.33, 11.53], [13.01, 11.53], [13.01, 11.57], [12.33, 11.57]]},
   {"uid":"A-wca.grab_bar.2", "name":"grab_bar", "room":"A-wca", "poly":[[12.6, 10.77], [13.22, 10.77], [13.22, 10.84], [12.6, 10.84]]},

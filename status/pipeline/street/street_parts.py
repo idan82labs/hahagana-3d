@@ -20,8 +20,9 @@ def plate(a, ring, t, m, z=0.0, ch=0.0, **k):
 def bolt(a, p, r=.012, h=.03, m="street_galv", washer=True):
     """anchor bolt end with nut and washer, standing on p"""
     with a.at(p):
-        if washer: a.cyl((0, 0, 0), r * 2.1, .003, m, seg=10, caps=(False, True))
-        z = .003 if washer else 0; a.cyl((0, 0, z), r * 1.75, r * 1.5, m, seg=6, ch=r * .18, caps=(False, True)); a.cyl((0, 0, z + r * 1.5), r, max(h - r * 1.5, .004), m, seg=8, ch=r * .25, caps=(False, True))
+        big = r > .008; z = .003 if washer else 0                          # small ones without chamfers
+        if washer: a.cyl((0, 0, 0), r * 2.1, .003, m, seg=10 if big else 8, caps=(False, True))
+        a.cyl((0, 0, z), r * 1.75, r * 1.5, m, seg=6, ch=r * .18 * big, caps=(False, True)); a.cyl((0, 0, z + r * 1.5), r, max(h - r * 1.5, .004), m, seg=8 if big else 6, ch=r * .25 * big, caps=(False, True))
 
 
 def footing(a, w=.5, z=.05, d=None, m=CONC, r=.03):
@@ -178,5 +179,5 @@ def clamp(a, r, z, y0, m="street_galv", w=.09):
 def post(a, h, r=.03, m="street_galv", z0=0.0, cap=True, seg=(16, 8, 4), foot=True):
     """round steel post set in the pavement, with plastic cap"""
     if foot and a.L == 0: a.lathe([(r + .05, z0), (r + .045, z0 + .012), (r + .004, z0 + .02), (r, z0 + .02)], CONC, seg=16)
-    a.cyl((0, 0, z0 - (.05 if a.L < 2 else 0)), r, h - z0 + (.05 if a.L < 2 else 0), m, seg=a.q(*seg), caps=(a.L == 2, True))
+    a.cyl((0, 0, z0 - (.05 if a.L < 2 else 0)), r, h - z0 + (.05 if a.L < 2 else 0), m, seg=a.q(*seg), caps=(False, True))
     if cap and a.L == 0: a.lathe([(r + .003, h - .02), (r + .003, h + .002), (r - .004, h + .009), (0, h + .011)], "street_black", seg=16)

@@ -1,0 +1,170 @@
+[
+ {
+  "item": "Tier-2 buildings: heights",
+  "what_is_missing": "Most of the 204 houses are seen from one direction only, so few eaves heights could be measured directly",
+  "what_we_assumed": "Storeys counted in the panoramas or taken from the archetype, about 3.1 m per storey, compared with the shadow lengths on the ortho photo; roof pitch from the neighbours. Error up to 1.5 m",
+  "confidence": 0.6
+ },
+ {
+  "item": "Tier-2 buildings: facades",
+  "what_is_missing": "No street-level view of the back streets",
+  "what_we_assumed": "Window rhythm, balconies and shutters follow the `archetypes` table, colours from the roof and wall tones visible from the drone",
+  "confidence": 0.5
+ },
+ {
+  "item": "Police station, SW and SE sides",
+  "what_is_missing": "Not visible in any panorama",
+  "what_we_assumed": "Same stone and window rhythm as the visible sides; entrance assumed towards the car park",
+  "confidence": 0.45
+ },
+ {
+  "item": "Building-materials yard, store door and back wall",
+  "what_is_missing": "Hidden behind stored goods and trees",
+  "what_we_assumed": "Door position +-0.5 m, blind sheet-metal wall towards the cemetery",
+  "confidence": 0.6
+ },
+ {
+  "item": "Stone house in the cemetery",
+  "what_is_missing": "Function unknown and facade half hidden by olive trees",
+  "what_we_assumed": "Neutral name, three plain openings on the avenue side",
+  "confidence": 0.45
+ },
+ {
+  "item": "White container, concrete shed in the scrub (ruin_ne) and grave building near the road (cemetery_box): walls",
+  "what_is_missing": "Only their roofs are visible, no picture shows the sides",
+  "what_we_assumed": "Outline and height from the 2026 ortho photo and the shadows (+-0.3 m); doors, windows and wall finish assumed as written in the descriptions",
+  "confidence": 0.5
+ },
+ {
+  "item": "House w18 between the cypresses in the south-west",
+  "what_is_missing": "Hidden by conifers; the ortho photo shows a flat roof covered with rubble",
+  "what_we_assumed": "One storey, 3.2 m, flat concrete roof with scrap",
+  "confidence": 0.5
+ },
+ {
+  "item": "Newer things on the neighbours' plots",
+  "what_is_missing": "The panoramas are older than the 2026 ortho photo. Sheds, pergola and pallets that are only on the ortho photo have no side view",
+  "what_we_assumed": "Type and height from shape, shadow length and similar objects next door; the 2026 state decides what is modelled",
+  "confidence": 0.6
+ },
+ {
+  "item": "Trees: positions",
+  "what_is_missing": "Crowns lean on the ortho photo by up to 0.15 m per metre of height",
+  "what_we_assumed": "Within about 125 m checked one by one (src = eye, +-1 m; tall trees of the grove +-2 m). Further out crown centres of the ortho photo (src = auto, +-2 m), false hits and scrub sorted out on contact sheets",
+  "confidence": 0.75
+ },
+ {
+  "item": "Trees: heights and species beyond 125 m",
+  "what_is_missing": "Heights were read in two panoramas: up to 230 m for the crowns that can be seen there, beyond that only for the prominent trees. Crowns that no panorama shows, mostly in the gardens behind the houses, could not be measured",
+  "what_we_assumed": "Hidden trees: height from crown width, shadow and neighbours, error 2 to 3 m; species by colour, texture and place; ficus stands for any dark evergreen garden tree",
+  "confidence": 0.6
+ },
+ {
+  "item": "Trees removed or grown since the panoramas",
+  "what_is_missing": "Local E,N: two tall trees (22 m and 19 m) at (152.7, 267.9) and (160.3, 268.4), a 27 m conifer at (61.6, 135.4), dead palms and one cypress north of the plot are gone on the 2026 photo; the trees at (85, 271) and (95, 262) are only regrowth now; the tree at (168, -169) and four trees along Bar-Yehuda are new",
+  "what_we_assumed": "Modelled as on the 2026 photo; the four new trees are taken as eucalyptus of 8 to 10 m, the one at (168, -169) as 7 m high",
+  "confidence": 0.65
+ },
+ {
+  "item": "Three slim cypresses beside the function hall west of HaShalom road",
+  "what_is_missing": "Seen in the panorama (12 to 16 m high, around local E,N -95, 86), no sure match on the 2026 photo",
+  "what_we_assumed": "Left out",
+  "confidence": 0.4
+ },
+ {
+  "item": "Vehicles",
+  "what_is_missing": "Front and rear cannot always be told apart from above, colours only as seven groups; tightly parked pairs may touch",
+  "what_we_assumed": "Direction of travel or of the neighbour car; positions +-0.3 m within 200 m, +-0.5 m beyond",
+  "confidence": 0.7
+ },
+ {
+  "item": "Traffic signals of the outer junctions",
+  "what_is_missing": "Heads and arms not readable at 200 m and more",
+  "what_we_assumed": "Positions +-1 m from shadows, facing, arms and head count as at the main junction",
+  "confidence": 0.55
+ },
+ {
+  "item": "Signal programme and traffic volume",
+  "what_is_missing": "Not observable in still pictures",
+  "what_we_assumed": "Cycle of 96 s at both junctions; shares and speeds in `traffic_paths` and `signal_groups` are plausible city values",
+  "confidence": 0.35
+ },
+ {
+  "item": "Lamps and poles further than 130 m",
+  "what_is_missing": "Found from their shadows only; residential side streets are recorded in part",
+  "what_we_assumed": "Height like the near ones, arm towards the carriageway. For the side streets we suggest wooden poles of 8 to 10 m every 35 to 40 m on one side, with cables",
+  "confidence": 0.5
+ },
+ {
+  "item": "Texts on signs and boards",
+  "what_is_missing": "Partly not legible in the panoramas; two billboards at the yard corner and further along Bar-Yehuda show their back",
+  "what_we_assumed": "Legible words are quoted in the notes, the rest should be drawn as blurred lines, without invented brands",
+  "confidence": 0.4
+ },
+ {
+  "item": "Small items on the forecourt of the office neighbour",
+  "what_is_missing": "New forecourt is not in the panoramas",
+  "what_we_assumed": "Signs, barrier, planter and fire connection from published photos and the ortho photo, +-0.4 m; water valves at (-17.5, 36) not confirmed",
+  "confidence": 0.6
+ },
+ {
+  "item": "Heights of stored goods in the yard",
+  "what_is_missing": "Stock changes daily",
+  "what_we_assumed": "Heights +-0.4 m from the panoramas, positions from the 2026 photo",
+  "confidence": 0.6
+ },
+ {
+  "item": "Ground level around the neighbours",
+  "what_is_missing": "ground.json follows `spot_heights` to 0.15 m in the yards, except the yard store at local E,N (141, -47): 0.34 m too low, and the fire yard at (6, -46): 0.3 m too high. In the south of the cemetery ground.json is about 0.7 m too high around (138, -132) and 1.4 m at (174, -143). Less certain: strip by the shops' car park near (107, -178) about 2 m too low, railway workshop near (-120, 250) about 2.5 m too low, south-east end of Bar-Yehuda near (216, -311) up to 3 m too high",
+  "what_we_assumed": "Buildings and fences of tier 1 stand on the measured levels, everything else on ground.json",
+  "confidence": 0.6
+ },
+ {
+  "item": "Small new lot south-west of the office neighbour",
+  "what_is_missing": "The lot is 3.2 m above the plaza on the 2026 photo",
+  "what_we_assumed": "Railing and cars placed for the flat lot; check the slope in ground.json",
+  "confidence": 0.6
+ },
+ {
+  "item": "Graves",
+  "what_is_missing": "169 graves, too small for single measurement",
+  "what_we_assumed": "Four types with typical sizes (103 white slabs, 61 stone rings, 4 plots, 1 dark), positions +-0.3 m, height by type",
+  "confidence": 0.6
+ },
+ {
+  "item": "Works gallery along the railway",
+  "what_is_missing": "Only its near side is visible",
+  "what_we_assumed": "205 m long, 5 m high, far side assumed like the near one",
+  "confidence": 0.55
+ },
+ {
+  "item": "White box of about 1.5 x 1.6 m in the scrub near local E,N (198, 121)",
+  "what_is_missing": "Seen in the panorama, not confirmed on the 2026 photo",
+  "what_we_assumed": "Left out",
+  "confidence": 0.5
+ },
+ {
+  "item": "Landmarks beyond 2 km",
+  "what_is_missing": "Distances from OSM or map knowledge, not measured",
+  "what_we_assumed": "Bearings measured in the panoramas +-0.3 degrees; refinery stacks +-15 %, towers on the ridge +-20 % in distance and size",
+  "confidence": 0.55
+ },
+ {
+  "item": "Buildings beyond 320 m",
+  "what_is_missing": "Not surveyed",
+  "what_we_assumed": "Left to the far view from OSM; skip footprints that intersect `buildings`",
+  "confidence": 0.8
+ },
+ {
+  "item": "Fences and walls further than 200 m along Bar-Yehuda, platform railings of the Metronit stations",
+  "what_is_missing": "Not digitised",
+  "what_we_assumed": "Generic picket railing at the back edge of the platforms",
+  "confidence": 0.5
+ },
+ {
+  "item": "Objects on our plot edge",
+  "what_is_missing": "Two power masts, utility cabinets, a pallet stack, a steel post and a billboard of the yard stand on our side of the border today",
+  "what_we_assumed": "Left out or moved to the border because the finished building replaces them",
+  "confidence": 0.6
+ }
+]

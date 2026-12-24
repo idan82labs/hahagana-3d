@@ -1,4 +1,4 @@
-// Lab of rtfx.js: ?scene=street|hall · time, wet, film=1 (scene.js), q (tier), rtfx (rays per pixel, 0 = off). window.__shot({...}) takes further pictures from the same page (live.mjs), window.__reload(n) new filter and trace shaders.
+// Lab of rtfx.js: ?scene=street|hall · time, wet, film=1 (scene.js), plain=1 (no wear, as the path tracer), q (tier), rtfx (rays per pixel, 0 = off). window.__shot({...}) takes further pictures from the same page (live.mjs), window.__reload(n) new filter and trace shaders.
 import * as THREE from 'three';
 import { createStore, DEFAULTS } from '../../../core/store.js';
 import { createAssets } from '../../../core/assets.js';
@@ -19,7 +19,7 @@ try {
   const aim = (eye, look, fov) => { camera.position.copy(frames.b2three(...eye)); camera.lookAt(frames.b2three(...look)); if (fov) camera.fov = fov; camera.updateProjectionMatrix(); }; aim(...S.VIEWS[Q.get('view') || (Q.get('scene') === 'hall' ? 'hall' : 'street')]); ctx.pipeline.resize(innerWidth, innerHeight);
   let n = 0; const frame = (dt = 1 / 60) => { G.uTime.value += dt; G.uDt.value = dt; G.uFrame.value = n++; renderer.info.reset(); for (const [k] of names) if (k !== 'pipeline') try { ctx[k]?.update?.(dt, ctx); } catch (e) { report(k + '.update', e); } if (ctx.wet !== undefined) G.uWet.value = ctx.wet; camera.updateMatrixWorld(); G.uCamPos.value.copy(camera.position); ctx.pipeline.render(dt, ctx); };
   const gl = renderer.getContext(), finish = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)), idle = async () => { for (let c = 0; c < 3;) { await new Promise(r => setTimeout(r, 40)); c = assets.pending === 0 ? c + 1 : 0; } };
-  await idle(); frame(); await idle(); frame(); finish();
+  await idle(); frame(); await idle(); frame(); if (/hall/.test(Q.get('scene'))) S.hallRoom(ctx.materials.light, G.uOfficeCount.value + 5); if (Q.get('plain')) ctx.materials.uniforms.uWear.value.y = 0; frame(); finish();
   /** { view | cam, look, fov, time, wet, ev, lights, q, on: rtfx on/off, show: view of rtfx, debug: view of the pipeline, frames, keep: do not start afresh, move: [dx, dy, dz] per frame, js } */
   window.__shot = async o => {
     if (o.q && o.q !== ctx.tier) { ctx.tier = o.q; store.set({ quality: o.q }); } if (o.view) aim(...S.VIEWS[o.view]); if (o.cam) aim(o.cam, o.look, o.fov); const ch = {}; for (const k of ['time', 'ev', 'lights']) if (o[k] !== undefined) ch[k] = o[k]; if (Object.keys(ch).length) store.set(ch);
@@ -27,8 +27,6 @@ try {
     if (!o.keep) { ctx.pipeline.invalidateShadows(); ctx.pipeline.history.reset(); ctx.rtfx?.reset(); } await idle(); const t = performance.now(), N = o.frames || 6; for (let i = 0; i < N; i++) { if (o.move) { camera.position.x += o.move[0]; camera.position.y += o.move[2]; camera.position.z -= o.move[1]; } frame(); if (i % 4 === 3) { finish(); await new Promise(r => setTimeout(r)); } } await idle(); finish();
     const e = gl.getError(); if (e) problems.push('gl error ' + e); return { ms: Math.round((performance.now() - t) / N), exposure: +G.uExposure.value.toPrecision(3), rt: ctx.rt?.stats?.triangles, room: ctx.rt?.stats?.room, rtfx: ctx.rtfx?.stats, still: ctx.pipeline.stats.still, problems: problems.splice(0) };
   };
-  /** the resolved picture in kilonits: width, height, rgba … as 32 bit floats, base64 */
-  window.__dump = () => { const t = ctx.pipeline.targets.output, f = new Float32Array(2 + t.width * t.height * 4); f[0] = t.width; f[1] = t.height; renderer.setRenderTarget(t); gl.readPixels(0, 0, t.width, t.height, gl.RGBA, gl.FLOAT, f.subarray(2)); renderer.setRenderTarget(null); const u = new Uint8Array(f.buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
   window.__reload = async v => { const dir = new URL('../../glsl/', import.meta.url).href, made = {}; const load = async f => { if (made[f]) return made[f]; let t = await (await fetch(dir + f + '?v=' + v)).text(); for (const m of [...t.matchAll(/from '\.\/([\w.]+)'/g)]) t = t.replace(m[0], `from '${/^rtfx_/.test(m[1]) ? await load(m[1]) : dir + m[1]}'`); return made[f] = URL.createObjectURL(new Blob([t], { type: 'text/javascript' })); };
     const all = {}; for (const f of ['rtfx_trace.glsl.js', 'rtfx_filter.glsl.js', 'rtfx_gather.glsl.js']) try { Object.assign(all, await import(await load(f))); } catch (e) { if (f !== 'rtfx_gather.glsl.js') throw e; } ctx.rtfx.swap(all); return 'reloaded ' + v; };
   /** samplers per program whose name matches */

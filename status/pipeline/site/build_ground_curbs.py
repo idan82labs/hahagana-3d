@@ -4,7 +4,7 @@ import math
 import numpy as np
 import shapely
 from shapely import contains_xy, unary_union
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon
 
 import build_ground_paint as paint
 from build_ground_lib import cum, noise, normals2, rnd
@@ -18,8 +18,10 @@ MAT = dict(curb_black="site_curb_dark", curb_white="curb_white", curb_red="curb_
 
 def chains(G, plot):
     """pieces of one curb line (id before the slash) that meet end to end -> [{id, P, closed, ranges [(piece, i0, i1)], w, strip}]; the raised side is on the left"""
-    by = {}
-    for c in G["curbs"]: by.setdefault(c["id"].split("/")[0], []).append(c)
+    by = {}; own = plot.buffer(-.05)                                                                       # the edgings of the beds inside our plot are made with the plaza
+    for c in G["curbs"]:
+        if own.contains(LineString([v[:2] for v in c["path"]]).interpolate(.5, normalized=True)): continue
+        by.setdefault(c["id"].split("/")[0], []).append(c)
     out = []; near = lambda a, b: math.dist(a, b) < .012
     for base, todo in by.items():
         todo = list(todo)
@@ -103,7 +105,8 @@ def build(W, SC):
             T = np.concatenate([rgb / M[k][:, None], np.broadcast_to(np.array(f["occ"], float)[None, :, None], (*rgb.shape[:2], 1))], 2); uu = q[st] + off[k]; UV = np.stack([np.broadcast_to(uu[:, None], R.shape[:2]), np.broadcast_to(np.array(v)[None], R.shape[:2])], -1); quad = lambda X: np.stack([X[:-1, :-1], X[1:, :-1], X[1:, 1:], X[:-1, 1:]], 2); same = np.r_[k[1:] == k[:-1]] & (np.diff(st) == 1); Q, U, Tq = quad(R)[same], quad(UV)[same], quad(T)[same]; mq = mats[k[:-1][same]]
             for m in np.unique(mq): z = mq == m; SC("site/curbs", m).quads(Q[z].reshape(-1, 4, 3), U[z].reshape(-1, 4, 2), Tq[z].reshape(-1, 4, 4))
             fa, la = np.flatnonzero(np.r_[True, k[1:] != k[:-1]]), np.flatnonzero(np.r_[k[1:] != k[:-1], True]); np_ = R.shape[1]; i = np.arange(1, np_ - 1)
-            for e, sgn, on in ((fa, -1, S["first"][k[fa]]), (la, 1, S["last"][k[la]])):                                                 # end faces of the line
+            top = R[:, 1 if L == 2 else 2, 2]; dz = np.r_[0, np.where(st[fa[1:]] == st[la[:-1]] + 1, top[fa[1:]] - top[la[:-1]], 0)]          # a high stone beside a dropped one shows its end
+            for e, sgn, on in ((fa, -1, S["first"][k[fa]] | (dz > .012)), (la, 1, S["last"][k[la]] | (np.r_[dz[1:], 0] < -.012))):               # end faces
                 e = e[on]; tri = np.c_[0 * i, i, i + 1] if sgn < 0 else np.c_[0 * i, i + 1, i]
                 for m in np.unique(mats[k[e]]) if len(e) else []:
                     z = e[mats[k[e]] == m]; X = R[z]; c = np.concatenate([np.broadcast_to((col[k[z]] * .55 / M[k[z]])[:, None], (len(z), np_, 3)), np.full((len(z), np_, 1), .5)], 2); SC("site/curbs", m).add(X.reshape(-1, 3), (tri[None] + np.arange(len(z))[:, None, None] * np_).reshape(-1, 3), np.repeat(np.c_[seg[idx[st[z]]] * sgn, np.zeros(len(z))], np_, 0), np.stack([X[..., 0] + X[..., 1], X[..., 2]], -1).reshape(-1, 2), c.reshape(-1, 4))

@@ -163,8 +163,8 @@ def _dds(path, levels):
         for l in levels: l = l if l.shape[2] == 4 else np.dstack([l, np.ones(l.shape[:2])]); f.write((np.clip(l, 0, 1) * 255 + .5).astype(np.uint8).tobytes())
 
 
-# level -> (first mip level, encoder options).  Albedo with comp_level 0: a third of the time of level 2; 2.35 instead of 2.11 % of the edge pixels of the leaf masks differ from the source, colour error 6.8 instead of 6.6 of 255
-MAPS = {"albedo": (0, "-etc1s", "-force_alpha", "-q", 255, "-comp_level", 0), "normal": (1, "-uastc", "-linear", "-no_alpha", "-uastc_level", 2, "-uastc_rdo_l", 1.6, "-uastc_rdo_d", 4096, "-ktx2_zstandard_level", 20), "arh": (1, "-etc1s", "-linear", "-no_alpha", "-q", 220, "-comp_level", 2)}
+# map -> (first mip level, encoder options).  Albedo: comp_level 0 needs 21 instead of 93 s of CPU time and is nearly as good (2.35 instead of 2.11 % of the edge pixels of the leaf masks differ from the source)
+MAPS = {"albedo": (0, "-etc1s", "-force_alpha", "-q", 255, "-comp_level", 2), "normal": (1, "-uastc", "-linear", "-no_alpha", "-uastc_level", 2, "-uastc_rdo_l", 1.6, "-uastc_rdo_d", 4096, "-ktx2_zstandard_level", 20), "arh": (1, "-etc1s", "-linear", "-no_alpha", "-q", 220, "-comp_level", 2)}
 
 
 def encode(maps=tuple(MAPS)):
@@ -174,7 +174,7 @@ def encode(maps=tuple(MAPS)):
     if not B.exists(): sys.exit("run pipeline/textures/build_basisu.sh first")
     out = ROOT / "assets/plants"; out.mkdir(parents=True, exist_ok=True)
     for m in maps:
-        d, *opt = MAPS[m]; M = chain(m, d); t = ATL / f"{m}.dds"; _dds(t, [l[::-1] for l in M]); f = out / f"atlas_low_{m}.ktx2"; n = ATL / f.name; p = subprocess.run([str(B), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *map(str, opt), "-file", str(t), "-output_file", str(n)], capture_output=True, text=True); t.unlink()
+        d, *opt = MAPS[m]; M = chain(m, d); t = ATL / f"{m}.dds"; _dds(t, [l[::-1] for l in M]); f = out / f"atlas_low_{m}.ktx2"; n = ATL / f.name; p = subprocess.run([str(B), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *map(str, opt), "-file", str(t), "-output_file", str(n)], capture_output=True, text=True); t.unlink(missing_ok=True)
         if p.returncode or not n.exists(): sys.exit(p.stdout[-3000:] + p.stderr[-3000:])
         shutil.move(n, f.with_suffix(".tmp")); f.with_suffix(".tmp").replace(f)      # never a half-written file in assets
         print(f.name, M[0].shape[0], f"{f.stat().st_size / 1048576:.2f} MB", flush=True)

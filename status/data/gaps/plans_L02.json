@@ -90,6 +90,12 @@
   "confidence": 0.5
  },
  {
+  "item": "Shelters A and B, tables with ten chairs (key common in data/layouts/L02.json)",
+  "what_is_missing": "The page does not show the legs of the tables",
+  "what_we_assumed": "Places of the shared shell kept; the seats of the eight outer chairs overlap the steel frame of table_meeting by 4.6 cm. Floors 3 and 5 have the same tables",
+  "confidence": 0.7
+ },
+ {
   "item": "Fire hose cabinets in offices 5 and 11",
   "what_is_missing": "Crossed boxes at the wall, drawn over the kitchen counter",
   "what_we_assumed": "Cabinet of the shared shell, hung above the counter top (0.95-1.85 m above the floor)",

@@ -1,7 +1,7 @@
 // Cinematic tours: definitions + track building. Pure – test/tours.mjs validates every track against the plan (walls, roof, ground, speed).
 // A step = one camera track (constant perceived speed, eased ends) + captions + changes of the app state (time of day, cutaway, fit-out).
 // Indoor tracks are routed through the real doors of data/plan, so they follow the plan when it changes.
-import { blur, centroid, clamp, D2R, lerp, nearAngle, PI, pip, polyArea, resample, sat, sdPoly, smooth, spline, Track, viewOf, wrap } from './math.js';
+import { blur, centroid, clamp, D2R, lerp, nearAngle, PI, pip, polyArea, resample, sat, sdPoly, segHit, smooth, spline, Track, viewOf, wrap } from './math.js';
 import { EYE, FALLBACK } from './world.js';
 import { approach } from './site.js';
 import { openness, spots } from './office.js';
@@ -13,8 +13,9 @@ function keyed(keys, per = 40) { return spline(keys.map(k => [...k.eye, ...k.loo
 function arc(c, r, a, z, look, fov, n = 120) { return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, w = lerp(a[0], a[1], t) * D2R, q = lerp(r[0], r[1], smooth(0, 1, t)), L = look[0].map((v, d) => lerp(v, look[1][d], t)), v = viewOf([c[0] + Math.cos(w) * q, c[1] + Math.sin(w) * q, lerp(z[0], z[1], smooth(0, 1, t))], L, lerp(fov[0], fov[1], t)); return [v.x, v.y, v.z, v.az, v.el, v.fov]; }); }
 /** walk through `pts` on storey L at eye height; poi = [{s: 0..1, w: width, at: [x,y,z]}] pulls the gaze; ends = final azimuth (rad) */
 function walk(L, pts, { ahead = 3.5, fov = 60, poi = [], eye = EYE, az0 = null, az1 = null, el = 0 } = {}) {
-  let P = []; for (let i = 1; i < pts.length; i++) { const r = L.route(...pts[i - 1], ...pts[i], { fly: true, step: .25 }); if (!r) return null; P.push(...(i > 1 ? r.slice(1) : r)); }
-  P = L.relax(P, .25, 120, true); const n = P.length, S = [0]; for (let i = 1; i < n; i++) S.push(S[i - 1] + len(P[i - 1], P[i])); const T = S[n - 1]; let prev = null;
+  let P = null; for (const fly of [false, true]) { // round tables and chairs like a visitor; above them only when there is no other way
+    const Q = fly ? pts : pts.map(p => L.nearestFree(...p, 2.5) || p); let R = []; for (let i = 1; i < Q.length && R; i++) { const r = L.route(...Q[i - 1], ...Q[i], { fly, step: .25 }); R = r && [...R, ...(i > 1 ? r.slice(1) : r)]; } if (R) { P = L.relax(R, .25, 120, fly); break; }
+  } if (!P) return null; const n = P.length, S = [0]; for (let i = 1; i < n; i++) S.push(S[i - 1] + len(P[i - 1], P[i])); const T = S[n - 1]; let prev = null;
   const at = s => { let i = 1; while (i < n - 1 && S[i] < s) i++; const t = sat((s - S[i - 1]) / (S[i] - S[i - 1] || 1)); return [lerp(P[i - 1][0], P[i][0], t), lerp(P[i - 1][1], P[i][1], t)]; };
   let zf = 0; const rows = P.map((p, i) => { const s = Math.min(S[i], T - .8), a = at(s), q = at(Math.min(T, s + ahead)), g = Math.atan2(q[1] - a[1], q[0] - a[0]); prev = prev === null ? g : nearAngle(g, prev); zf = L.floorZ(p[0], p[1], zf); return [p[0], p[1], L.ffl + zf + eye, prev, el, fov]; });
   blur(rows, 2, 6); blur(rows, 3, 7);
@@ -34,7 +35,7 @@ export function anchors(world) {
   return { found: !!main, door: { c, n, u, w: main?.w || E.w }, lobby: lob[0] || null, elevators: near, free: (x, y, L = G) => L.nearestFree(x, y, 8, true) || [x, y] };
 }
 /** in front of the entrance, a few steps to the side: the revolving door is seen at an angle */
-const forecourt = a => a.free(a.door.c[0] + a.door.n[0] * 2.9 + a.door.u[0] * 3.2, a.door.c[1] + a.door.n[1] * 2.9 + a.door.u[1] * 3.2);
+const forecourt = a => a.free(a.door.c[0] + a.door.n[0] * 2.9 + a.door.u[0] * 2.4, a.door.c[1] + a.door.n[1] * 2.9 + a.door.u[1] * 2.4);
 /** view spot of an office on the wanted side */
 function spot(world, id, side) { const o = world.office(id), L = o && world.lv[o.level], l = L ? spots(world, id) : [], q = l.find(v => v.side === side) || l[0]; return q ? { x: q.x, y: q.y, z: L.ffl + EYE, az: q.az, office: o, L } : null; }
 /** pan by `amp` towards the side with the wider view */
@@ -82,7 +83,7 @@ export const TOURS = [
       rows: w => { const s = roomView(w, SW(w)), z = w.byId.L06.ffl, A = [35 + Math.cos(262 * D2R) * 58, 13 + Math.sin(262 * D2R) * 58, z + 44]; return keyed([{ eye: A, look: [36, 11, z], fov: 46 }, { eye: [lerp(A[0], s.x, .6), lerp(A[1], s.y, .62), z + 24], look: [lerp(36, s.lx, .6), lerp(11, s.ly, .6), z], fov: 52 }, { eye: [s.x - Math.cos(s.az) * .4, s.y - Math.sin(s.az) * .4, z + 7.5], look: [s.lx, s.ly, z + .6], fov: 60 }, { eye: [s.x, s.y, z + 3.6], look: [s.lx, s.ly, z + 1], fov: 64 }, { eye: [s.x, s.y, z + EYE], look: [s.lx, s.ly, z + EYE - .15], fov: 66 }]).map(r => { const t = 1 - smooth(3, 5, r[2] - z); r[0] = lerp(r[0], s.x, t); r[1] = lerp(r[1], s.y, t); return r; }); } }, // straight down between the walls
     { id: 'view_sw', needs: SW, title_he: 'הנוף לדרום־מערב', title_en: 'South-west view', he: 'זכוכית מהרצפה לתקרה, מול נשר ורכס הכרמל.', en: 'Floor-to-ceiling glass facing Nesher and the Carmel ridge.', dur: 12, time: [16.6, 17.4], set: { cutaway: null },
       rows: w => { const s = roomView(w, SW(w)), v = spot(w, SW(w), 'SW'); const r = walk(v.L, [[s.x, s.y], [v.x, v.y]], { fov: 66, ahead: 3, az0: s.az, az1: v.az }); const e = r?.[r.length - 1] || [v.x, v.y, v.z, v.az, 0, 66]; return [...(r || []), ...pan(e, [e[0], e[1], e[2], panTo(v, .4), -.03, 62], 40).slice(1)]; } },
-    { id: 'view_ne', needs: SW, title_he: 'הנוף לצפון־מזרח', title_en: 'North-east view', he: 'ובצד השני של הקומה: פארק האגמים וגבעות הגליל התחתון.', en: 'And on the other side of the floor: the Lakes Park and the Lower Galilee hills.', dur: 19, pace: 3.2, time: [17.4, 17.6], set: w => ({ office: NE(w) }),
+    { id: 'view_ne', needs: SW, title_he: 'הנוף לצפון־מזרח', title_en: 'North-east view', he: 'ובצד השני של הקומה: עמק זבולון וגבעות הגליל התחתון.', en: 'And on the other side of the floor: the Zevulun Valley and the Lower Galilee hills.', dur: 19, pace: 3.2, time: [17.4, 17.6], set: w => ({ office: NE(w) }),
       rows: w => { const v = spot(w, SW(w), 'SW'), u = spot(w, NE(w), 'NE'), r = walk(v.L, [[v.x, v.y], [u.x, u.y]], { fov: 64, ahead: 6, az0: panTo(v, .4), az1: u.az }); const e = r?.[r.length - 1] || [u.x, u.y, u.z, u.az, 0, 64]; return [...(r || []), ...pan(e, [e[0], e[1], e[2], panTo(u, .4), -.03, 60], 40).slice(1)]; } },
     { id: 'fitout', needs: SW, title_he: 'התכנון שלכם', title_en: 'Your fit-out', he: 'אותו משרד, כמה אפשרויות: חלל פתוח, חדרים סגורים או סטודיו.', en: 'One office, several layouts: open plan, private rooms or studio.', dur: 18, time: [17.6, 17.9], cut: true, set: w => ({ office: SW(w), cutaway: null }), office: SW, layouts: [[0, 'plan', 'oak'], [.28, 'open', 'graphite'], [.52, 'exec', 'sand'], [.76, 'studio', 'olive']],
       rows: w => { const s = roomView(w, SW(w)), a = [s.x, s.y, s.z, s.az - .22, -.05, 68]; return pan(a, [s.x, s.y, s.z, s.az + .22, -.05, 66], 60); } },
@@ -106,7 +107,7 @@ export function roomView(world, id) {
 /** in the lift hall: at the end of the row of doors, looking along it */
 function liftHall(L, lifts, from) {
   const e = lifts[0], hall = lifts.filter(q => q === e || (len(q.c, e.c) < 9 && !L.blocked(...q.stand, ...e.stand, ['wall', 'solid', 'glass']))), m = [0, 1].map(k => hall.reduce((s, q) => s + q.stand[k], 0) / hall.length), one = hall.every(q => q.n[0] * e.n[0] + q.n[1] * e.n[1] > .5), u = [-e.n[1], e.n[0]], half = Math.max(...hall.map(q => Math.abs((q.c[0] - m[0]) * u[0] + (q.c[1] - m[1]) * u[1])));
-  let best = null, bs = -Infinity; for (const k of [-1, 1]) for (const d of [3.2, 2.6, 2, 1.4]) for (const o of one ? [1.4, .9, .4] : [0]) { const x = m[0] + u[0] * k * (half + d) + e.n[0] * o, y = m[1] + u[1] * k * (half + d) + e.n[1] * o; if (L.room(x, y, .5, true) < .12 || L.blocked(x, y, ...m, ['wall', 'solid', 'glass'], true)) continue; const s = d - len([x, y], from) * .06; if (s > bs) { bs = s; best = { p: [x, y], look: [m[0] - u[0] * k * (half + .6) - (one ? e.n[0] * .7 : 0), m[1] - u[1] * k * (half + .6) - (one ? e.n[1] * .7 : 0), 1.5] }; } }
+  let best = null, bs = -Infinity; for (const k of [-1, 1]) for (const d of [3.2, 2.6, 2, 1.4]) for (const o of one ? [1.4, .9, .4] : [0]) { const x = m[0] + u[0] * k * (half + d) + e.n[0] * o, y = m[1] + u[1] * k * (half + d) + e.n[1] * o; if (L.room(x, y, .5, true) < .12 || L.blocked(x, y, ...m, ['wall', 'solid', 'glass'], true)) continue; const s = d - len([x, y], from) * .06 - (L.doors.some(q => q.pass && segHit(x, y, ...m, q.c[0] - q.u[0] * q.w / 2, q.c[1] - q.u[1] * q.w / 2, q.c[0] + q.u[0] * q.w / 2, q.c[1] + q.u[1] * q.w / 2) >= 0) ? 4 : 0); if (s > bs) /* not in front of a closed door of the hall */ { bs = s; best = { p: [x, y], look: [m[0] - u[0] * k * (half + .6) - (one ? e.n[0] * .7 : 0), m[1] - u[1] * k * (half + .6) - (one ? e.n[1] * .7 : 0), 1.5] }; } }
   return best || { p: L.nearestFree(e.c[0] + e.n[0] * 1.9, e.c[1] + e.n[1] * 1.9, 3, true) || e.stand, look: [e.c[0], e.c[1], 1.6] };
 }
 /** where the arrival tour stops in the lobby and what it looks at */

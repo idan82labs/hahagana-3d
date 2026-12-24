@@ -165,7 +165,10 @@ class Fit(Light):
         L = s.L; known = {"vanity_counter", "balustrade_corner", "shower_tray", "shower_seat", "grab_bar", "folding_changing_table", "emergency_toilet", "ceiling_batten", "tactile_strip", "air_grille", "vent_sleeve", "riser_box", "inner_panel"}; s.batten_rooms = set()
         for i, y in enumerate(L.P.get("symbols", [])):
             nm, g = y["name"], Polygon(y["poly"]); r = L.by_id.get(y.get("room")); ref = y.get("uid") or f"{y.get('room')}:{nm}:{i}"; c = np.array(g.centroid.coords[0])
-            if nm not in known: L.problems.append(f"symbol {nm} in {y.get('room')} is not modelled"); continue
+            if nm not in known:
+                if g.intersection(L.inner).area > 1e-4: L.problems.append(f"symbol {nm} in {y.get('room')} is not modelled")
+                else: L.notes.append(f"symbol {nm} in {y.get('room')} lies outside of the shell and belongs to the facade")
+                continue
             if nm in ("vanity_counter", "balustrade_corner", "tactile_strip", "air_grille", "vent_sleeve", "riser_box", "inner_panel"): continue        # part of the basin modules, of the facade, of interior_core.fittings
             R = np.array(ring(g.minimum_rotated_rectangle.exterior.coords)); e = [(math.dist(R[k], R[(k + 1) % 4]), unit(R[(k + 1) % 4] - R[k])) for k in (0, 1)]; (l, u), (w, v) = sorted(e, key=lambda q: -q[0])
             if nm == "ceiling_batten":

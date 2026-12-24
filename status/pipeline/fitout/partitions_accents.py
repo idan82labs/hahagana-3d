@@ -2,15 +2,15 @@
 
   meeting    one accent wall, if possible the one opposite the glazed front: felt panels, veneer, slats or colour; a glass writing board on another wall; timber portal around the glass door
   reception  the wall behind the desk (partition or shell wall): slats or veneer
-  private    now and then one coloured wall; layout `exec`: veneer
-  glazing    privacy band on meeting and treatment rooms, dots or lines on offices, layout `studio` with a grid of slim bars
+  private    now and then one coloured wall; layout `exec`: veneer where no furniture stands against the wall
+  glazing    privacy band on treatment rooms and some meeting rooms, dots on others, layout `studio` with a grid of slim bars
 Surfaces use the slot materials of the palettes (wood_oak, acoustic_felt, paint_accent), so they follow the finishes the visitor picks. Nothing hangs from the ceiling: the plan of the lamps
 belongs to the shell, a baffle would hit them.
 """
 import json, math
 import numpy as np
 from partitions_plan import CEIL, DEEP, ROOT, box, cross, left, polys, rect, unary_union, unit, LineString, Point, Polygon
-from partitions_parts import rnd
+from partitions_parts import GLASS, rnd
 
 PORTAL = {"plan": ("meeting",), "studio": ("meeting",), "exec": ("meeting", "private")}
 FOOT, HEAD = .088, CEIL - .012                         # panels stand clear of skirting and ceiling
@@ -28,12 +28,12 @@ def portals(F):
 
 def style(F, ix):
     """pane field -> (glass, joint): joint | mullion | grid"""
-    joint = {"studio": "grid", "exec": "joint", "clinic": "joint", "open": "joint"}.get(F.key, "mullion" if ix % 3 == 2 else "joint"); own = ("dots", "lines", None, "dots")[ix % 4]
+    joint = {"studio": "grid", "exec": "joint", "clinic": "joint", "open": "joint"}.get(F.key, "mullion" if ix % 3 == 2 else "joint"); dots = ix % 2 == 0
     def f(pane):
-        if pane.get("facade"): return "glass_partition", "joint"
+        if pane.get("facade"): return GLASS, "joint"
         kinds = {z.get("kind") for z in F.zones_at((pane["p"] + pane["q"]) / 2)}; mark = None
-        if pane["z0"] == 0 and joint != "grid": mark = "band" if "clinic" in kinds or ("meeting" in kinds and ix % 2 == 0) else (own or "dots") if "meeting" in kinds else own if kinds & {"private", "storage"} else None
-        return "glass_partition" + (f"_{mark}" if mark else ""), joint
+        if pane["z0"] == 0 and joint != "grid": mark = "band" if "clinic" in kinds or ("meeting" in kinds and ix % 4 < 2) else "dots" if "meeting" in kinds or (dots and kinds & {"private", "storage"}) else None
+        return GLASS + (f"_{mark}" if mark else ""), joint
     return f
 
 
@@ -47,8 +47,8 @@ class Side:
     W = property(lambda s: s.x1 - s.x0)
 
     def free(s, lo, hi, z0=0.0, z1=9.0, deep=.03):
-        """nothing in the way between lo and hi: no door, no furniture closer than `deep`"""
-        return all(b <= lo or a >= hi for a, b in s.cut) and all(b <= lo or a >= hi or t <= z0 or u >= z1 or y >= deep for a, b, u, t, y in s.hit)
+        """nothing in the way between lo and hi: no door, no furniture closer than `deep` (fittings of the shell are left out by `clear`)"""
+        return all(b <= lo or a >= hi for a, b in s.cut) and all(b <= lo or a >= hi or t <= z0 or u >= z1 or y >= deep or fix for a, b, u, t, y, fix in s.hit)
 
 
 CAT = {}
@@ -71,10 +71,17 @@ def bodies(items):
     return out
 
 
+def fittings(level, cache={}):
+    """switches, thermostats, signs and cabinets that the shell hangs on its walls"""
+    if level not in cache:
+        f = ROOT / f"data/instances/bld_{level}.json"; I = json.loads(f.read_text())["items"] if f.exists() else []; cache[level] = [q for q in bodies(I if isinstance(I, list) else []) if q[2] > .25 and q[3] < 2.75]
+    return cache[level]
+
+
 class Dress:
     def __init__(s, M):
         s.M, s.F, s.S = M, M.F, M.S; s.items = bodies(s.F.lay.get("items") or []); s.done = []
-        s.fit = [] if not hasattr(s.S, "fittings") else s.S.fittings
+        s.fit = fittings(s.S.level)
         s.rooms = [z for z in s.F.lay.get("zones") or [] if z.get("poly")]
 
     def sides(s, z):
@@ -88,13 +95,13 @@ class Dress:
             for q in getattr(g, "geoms", [g]):
                 if q.geom_type != "LineString" or q.length < .6: continue
                 w = Side(); w.p, w.d, w.n, w.L, w.edge = p, d, n, L, e; x = [w.loc(c)[0] for c in q.coords]; w.x0, w.x1 = max(0.0, min(x)), min(L, max(x)); w.b0, w.b1 = (e.c0, e.c1) if e is not None else (0, 0); w.cut = [(a - .10, b + .10) for a, b in cut]; w.hit = []
-                for id, g2, z0, z1 in near + (s.fit if e is None else []):
+                for k, (id, g2, z0, z1) in enumerate(near + (s.fit if e is None else [])):
                     c = [w.loc(v) for v in g2.exterior.coords]; y = min(v[1] for v in c); a, b = min(v[0] for v in c), max(v[0] for v in c)
-                    if y < .4 and max(v[1] for v in c) > -.02 and b > w.x0 and a < w.x1: w.hit.append((a - .01, b + .01, z0, z1, y))
+                    if y < .4 and max(v[1] for v in c) > -.02 and b > w.x0 and a < w.x1: w.hit.append((a - .01, b + .01, z0, z1, y, e is None and k >= len(near)))
                 out.append(w)
         return out
 
-    def clear(s, w, x0, x1):
+    def clear(s, w, x0, x1, whole=False):
         """x0 .. x1 for panels: clear of the corner bead and, at the facade, of blind and end profile"""
         x0, x1 = max(x0, w.b0 and w.b0 + .007), min(x1, w.L - (w.b1 and w.b1 + .007))
         for x, k in ((x0, 1), (x1, -1)):
@@ -105,7 +112,12 @@ class Dress:
                     m = abs(float(w.d @ f.n)); x += k * (AWAY - y) / max(m, .3)
             if k > 0: x0 = x
             else: x1 = x
-        return x0, x1
+        if whole: return x0, x1
+        x, best = x0, (x0, x0)                                                                                      # longest stretch between the fittings of a shell wall
+        for a, b in sorted((h[0] - .05, h[1] + .05) for h in w.hit if h[5] and h[4] < .034) + [(x1, x1)]:
+            if min(a, x1) - x > best[1] - best[0]: best = (x, min(a, x1))
+            x = max(x, b)
+        return best
 
     # ------------------------------------------------------------------ bodies
     def board(s, mat, w, x0, x1, y0, y1, z0, z1, ch=.002, shift=(0.0, 0.0)):
@@ -143,7 +155,8 @@ class Dress:
 
     # ------------------------------------------------------------------ rooms
     def put(s, kind, w, room):
-        x0, x1 = (w.x0, w.x1) if kind == "colour" else s.clear(w, w.x0 + .004, w.x1 - .004); getattr(s, kind)(w, x0, x1); s.done.append((room, kind, w, x0, x1))
+        x0, x1 = (w.x0, w.x1) if kind == "colour" else s.clear(w, w.x0 + .004, w.x1 - .004)
+        if x1 - x0 > .9: getattr(s, kind)(w, x0, x1); s.done.append((room, kind, w, x0, x1))
 
     def choose(s, W, Z, need=1.5):
         """best face for an accent: long, without door and tall furniture, opposite the glazing"""
@@ -177,11 +190,11 @@ class Dress:
             t = -float((c - w.p) @ w.n) / f; x = float((c + y * t - w.p) @ w.d)
             if .4 < t < 3.4 and w.x0 - .1 < x < w.x1 + .1 and (best is None or t < best[0]): best = (t, w, x)
         if best is None or any(LineString([c, c + y * best[0]]).crosses(q.rect()) for q in s.F.walls if q.kind == "glass"): return
-        t, w, x = best; x0, x1 = s.clear(w, w.x0 + .004, w.x1 - .004); lo = max([x0] + [b for a, b in w.cut if a + b < 2 * x]); hi = min([x1] + [a for a, b in w.cut if a + b >= 2 * x])
-        for a, b, z0, z1, y0 in w.hit:                                                                              # tall furniture or fittings at the wall end the panelling
+        t, w, x = best; x0, x1 = s.clear(w, w.x0 + .004, w.x1 - .004, True); lo = max([x0] + [b for a, b in w.cut if a + b < 2 * x]); hi = min([x1] + [a for a, b in w.cut if a + b >= 2 * x])
+        for a, b, z0, z1, y0, _ in w.hit:                                                                              # tall furniture or fittings at the wall end the panelling
             if y0 > .034 or z1 < FOOT: continue
-            if (a + b) / 2 < x: lo = max(lo, b + .02)
-            else: hi = min(hi, a - .02)
+            if (a + b) / 2 < x: lo = max(lo, b + .03)
+            else: hi = min(hi, a - .03)
         if hi - lo > 5.2: m = min(max(x, lo + 2.6), hi - 2.6); lo, hi = m - 2.6, m + 2.6
         if hi - lo < 1.2 or not lo - .4 < x < hi + .4: return
         kind = "slats" if rnd(s.F.office, "desk") < .62 else "veneer"; getattr(s, kind)(w, lo, hi); s.done.append(("reception", kind, w, lo, hi))
@@ -190,7 +203,9 @@ class Dress:
         ex = s.F.key == "exec"
         if not ex and rnd(s.F.office, "private", k) > .24: return
         Z = Polygon(z["poly"]).buffer(0); w = s.choose([w for w in s.sides(z) if w.edge is not None or ex], Z)
-        if w: s.put("veneer" if ex and w.free(w.x0, w.x1) else "colour", w, "private") if w.edge is not None or w.free(w.x0, w.x1) else None
+        if not w: return
+        if w.free(w.x0, w.x1): s.put("veneer" if ex else "colour", w, "private")
+        elif w.edge is not None and (not ex or rnd(s.F.office, "private", k) < .3): s.put("colour", w, "private")               # furniture stands against the wall: paint or nothing
 
     def run(s):
         if s.F.key == "shell": return s

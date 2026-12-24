@@ -37,18 +37,34 @@ in vec3 vW, vN; in vec2 vUv; in float vInside; flat in vec4 vPane, vGa, vGb, vGc
 uniform sampler2D uMacroTex;                            // tileable noise: r broad, g fine
 uniform vec4 uGlassPar;                                 // x rays per pixel (0, .5, 1), y amount of dirt, z texture layer of the smudges or -1, w debug view
 struct Pane { vec3 rd; float dist, lz; vec3 ng, u, v; float side, c, fp; vec2 p; vec4 sl; vec3 n, drop; bool room; };   // side 1: seen from outside; p metres from the lower left corner; room: the eye stands in a room
-vec2 waterFilm(vec2 p, float fp) { // rain running down: vertical folds of the water film, in rivulets
-  float l = log2(max(fp * 400., 1.)); vec2 q = vec2(p.x * 1.6 + vPane.z * 7., p.y * .11 + uTime * .035); float a = textureLod(uMacroTex, q, l).g, b = textureLod(uMacroTex, q + vec2(.006, 0.), l).g; return vec2(b - a, 0.) * .5 * smoothstep(.4, .75, textureLod(uMacroTex, vec2(p.x * .7 + vPane.z * 11., p.y * .06 + uTime * .01), max(l - 1., 0.)).r);
+vec2 waterFilm(vec2 p, float fp) { // rain: the film hangs in soft vertical folds, the mirror image sways instead of breaking up. Slopes of four waves, 23 to 4 cm, whose crests wander; each fades out long before it gets as fine as the pixels
+  const vec4 k = vec4(27., 49., 88., 146.), m = vec4(3.1, 5.3, 7.9, 11.3); vec4 h = fract(vPane.z * vec4(7.3, 19.1, 37.7, 71.9)) * 6.2832, a = p.y * m + h.yzwx + uTime * vec4(.35, .6, .9, 1.3);
+  vec4 w = .003 * (1. - smoothstep(.04, .15, k * fp * .16)) * cos(k * p.x + h + 1.9 * sin(a) + .9 * sin(p.y * m.wxyz * .37 + h.wxyz)) * (.65 + .35 * sin(p.y * m.zwxy * .61 + p.x * k * .23 + h.zwxy)); return vec2(dot(w, vec4(1.)), dot(w, 1.9 * cos(a) * m / k));
 }
-vec3 drops(vec2 p, float fp) { // rain drops close by: xy slope of the dome, z cover
-  vec2 g = p / .021, c = floor(g), r = hash22(c + vPane.z * 97.), d = (g - c - .25 - r * .5) * .021; float R = .002 + .0048 * fract(r.x * 37.3); return vec3(d * (-1.1 / R), step(fract(r.y * 71.7), uWet * .5) * smoothstep(R, R - max(fp, .0005), length(d * vec2(1., .82))) * (1. - smoothstep(.0008, .0024, fp)));
+vec3 drops(vec2 p, float fp) { // close by: sitting drops and rivulets that wander down in sections, wider at their head. xy slope of the dome, z cover
+  vec2 g = p / .021, c = floor(g), r = hash22(c + vPane.z * 97.), d = (g - c - .25 - r * .5) * .021; float R = .002 + .0048 * fract(r.x * 37.3), e = max(fp, .0005);
+  vec3 o = vec3(d * (-1.1 / R), step(fract(r.y * 71.7), uWet * .5) * smoothstep(R, R - e, length(d * vec2(1., .82))) * (1. - smoothstep(.0008, .0024, fp)));
+  float k = floor(p.x / .11), h = hash11(k + vPane.z * 131.), s = fract(p.y * .37 + uTime * (.03 + .09 * fract(h * 13.1)) + h * 9.), w = (.0022 + .002 * fract(h * 7.3)) * (1. + .9 * exp(-s * 40.)) * smoothstep(0., .012, s) * (1. - .6 * s), x = p.x - (k + .3 + .4 * h) * .11 - .012 * sin(p.y * (4. + 6. * h) + h * 40.) - .003 * sin(p.y * 31. + h * 17.);
+  float v = step(fract(h * 71.7), uWet * .7) * smoothstep(w, w - e, abs(x)) * (1. - smoothstep(.75, .95, s)) * (1. - smoothstep(.002, .005, fp)); if (v > 0.) o = vec3(mix(o.xy, vec2(x * -.8 / max(w, 1e-4), 0.), v), max(o.z, v)); return o;
 }
 Pane pane() {
   Pane s; s.rd = vW - uCamPos; s.dist = length(s.rd); s.rd /= s.dist; s.lz = 1. / gl_FragCoord.w; s.ng = normalize(vN); s.side = dot(s.ng, s.rd) > 0. ? -1. : 1.; s.room = vInside > .5 || s.side < 0. && (vGd.x < 2.5 || vGd.x > 4.5 && vGd.x < 5.5); s.u = paneU(s.ng); s.v = cross(s.ng, s.u);
   s.p = vPane.x > 0. ? vUv * vPane.xy : vUv; float cg = max(-dot(s.rd, s.ng) * s.side, 1e-3); s.fp = s.dist * uPixelAngle / max(cg, .08); s.sl = paneSlopes(s.p, vPane.xy, vPa, vPb.xyz, s.fp);
-  s.drop = vec3(0.); if (uWet > .01 && vInside < .5) { s.sl.xy += waterFilm(s.p, s.fp) * uWet; if (s.fp < .0024 && vPane.x > 0.) { s.drop = drops(s.p, s.fp); s.sl.xy = mix(s.sl.xy, s.drop.xy, s.drop.z); } }
+  s.drop = vec3(0.); if (uWet > .01 && vInside < .5) { if (s.fp < .005 && vPane.x > 0.) s.drop = drops(s.p, s.fp); if (s.side > 0.) s.sl.xy = mix(s.sl.xy + waterFilm(s.p, s.fp) * uWet, s.drop.xy, s.drop.z); }   // the water is outside: from a room the mirror image stays smooth
   s.n = normalize(s.ng - s.u * s.sl.x - s.v * s.sl.y) * s.side; float k = dot(s.n, s.rd); if (k > -.002) s.n = normalize(s.n - s.rd * (k + .002)); s.c = clamp(-dot(s.n, s.rd), 1e-3, 1.); return s;
 }
+/** cover from a to b with soft edges of the size of a pixel */
+float span(float x, float a, float b, float w) { return clamp((x - a) / w + .5, 0., 1.) * clamp((b - x) / w + .5, 0., 1.); }
+/** frosted share of the pane at p. Markings on partitions: 1 two rows of dots, 2 three thin lines, 3 frosted field between knee and eye height; vPb.w = frost of the whole type */
+float marking(vec2 p, float fp) {
+  float m = vPb.w, w = max(fp, .001); if (vGd.w < .5 || abs(vGd.x - 4.) > .5 || vPane.x <= 0.) return m;
+  if (vGd.w > 2.5) return max(m, smoothstep(.35, .62, p.y) * (1. - smoothstep(1.72, 2., p.y)));
+  if (vGd.w > 1.5) return max(m, max(span(p.y, 1., 1.012, w), max(span(p.y, 1.04, 1.052, w), span(p.y, 1.5, 1.512, w))));
+  float x = (fract(p.x / .08) - .5) * .08, d = min(length(vec2(x, p.y - 1.02)), length(vec2(x, p.y - 1.52)));
+  return max(m, mix(1. - smoothstep(.015 - w, .015 + w, d), .29 * min(.03 / w, 1.) * (span(p.y, 1.005, 1.035, w) + span(p.y, 1.505, 1.535, w)), smoothstep(.015, .04, w)));   // far away only the mean of a row is left
+}
+/** light through a frosted spot: the farther away the things behind it (gap, m), the wider they are blurred */
+vec3 frosted(vec2 scr, float lz, float gap) { return textureLod(uSceneTex, scr, clamp(log2(gap * .16 / max(lz * uPixelAngle, 1e-5)), 1., uSceneMips)).rgb * .55 + textureLod(uSceneTex, scr, uSceneMips).rgb * .38; }
 `;
 const PACK = /* glsl */`
 uint packNormal(vec3 n) { uvec2 e = uvec2(octEncode(n) * 65535. + .5); return e.x | (e.y << 16u); }
@@ -61,6 +77,7 @@ layout(location=0) out highp uvec4 o;
 void main() {
   float lz = 1. / gl_FragCoord.w; if (linearDepth(texelFetch(uSceneDepth, ivec2(gl_FragCoord.xy), 0).r) < lz * .9998 - .001) discard;   // hidden by the opaque scene
   Pane s = pane(); o = uvec4(packNormal(s.n), floatBitsToUint(s.room ? -lz : lz), 0u, 0u);
+  float z = gl_FragCoord.z; bool far0 = uClipFar < .5; gl_FragDepth = far0 == (z < .5) && marking(s.p, s.fp) > .02 ? (far0 ? z + .5 : z - .5) : z;   // a frosted spot owns its pixel like coated glass does, also in front of a window: it has to blur that view
 }`;
 
 /** one ray per glass pixel: rgb radiance arriving at the pane, a = distance of what it shows (m, sky 6e4); 0 = no glass, -1 = not traced in this frame */
@@ -98,9 +115,6 @@ vec4 traced(ivec2 q) { return texelFetch(uGlassL, clamp(q, ivec2(0), ivec2(uReso
 vec4 mirrorImage(ivec2 q) { // half rate: the pixels without a ray take the mean of their traced neighbours
   vec4 t = traced(q); if (t.a >= 0.) return t; vec4 a = traced(q + ivec2(1, 0)), b = traced(q - ivec2(1, 0)), c = traced(q + ivec2(0, 1)), d = traced(q - ivec2(0, 1)), w = step(vec4(.001), vec4(a.a, b.a, c.a, d.a)); return (a * w.x + b * w.y + c * w.z + d * w.w) / max(dot(w, vec4(1.)), 1e-3);
 }
-/** cover from a to b with soft edges of the size of a pixel */
-float span(float x, float a, float b, float w) { return clamp((x - a) / w + .5, 0., 1.) * clamp((b - x) / w + .5, 0., 1.); }
-
 /** roller screen or curtain behind the glass. d = view ray in the pane frame (z = into the room), E = daylight behind the glass (klx). rgb radiance, a cover. From the room (inside 1) they are drawn up: nobody wants the view blocked */
 vec4 blind(vec2 p, vec2 s, vec3 d, float gap, float fp, vec3 E, float inside) {
   float D = mix(.115, .02, inside), w = max(fp, .0015), tone = vBl.z, cover, k = 1.; vec2 q = p + d.xy / d.z * D; if (gap * d.z < D) return vec4(0.);     // window frames in front of it stay visible
@@ -114,17 +128,14 @@ vec4 blind(vec2 p, vec2 s, vec3 d, float gap, float fp, vec3 E, float inside) {
 }
 /** dust and rain marks: diffuse cover 0..1. A thin film, streaks that run down from the upper frame, dust above the lower gasket and along the frame */
 float dirt(vec2 p, vec2 s, float fp) {
-  float l = log2(max(fp * 700., 1.)), z = vPane.z, a = textureLod(uMacroTex, vec2(p.x * 2.7 + z * 5., p.y * .037 + z * 13.7), l).g, b = textureLod(uMacroTex, vec2(p.x * .31 + z * 3., p.y * .21 + z * 7.), max(l - 3., 0.)).r, film = .4 + 1.2 * b; vec2 e = min(p, s - p), w = vec2(.055, .009) + .5 * fp;
-  return .006 * film + .036 * smoothstep(.45, 1., a) * smoothstep(.25, .85, b) * (.3 + .7 * p.y / s.y) + (.0041 / w.x * exp(-p.y / w.x) * (.5 + a) + .00027 / w.y * exp(-min(e.x, e.y) / w.y)) * film;
-}
-float manifest(vec2 p, float kind, float fp) { // markings on partitions: 1 two rows of dots, 2 three thin lines, 3 frosted field between knee and eye height
-  float w = max(fp, .001); if (kind < 1.5) { vec2 q = vec2(fract(p.x / .08) - .5, 0.) * .08; float a = p.y - 1.02, b = p.y - 1.52; return 1. - smoothstep(.015 - w, .015 + w, min(length(vec2(q.x, a)), length(vec2(q.x, b)))); }
-  if (kind < 2.5) return max(span(p.y, 1., 1.012, w), max(span(p.y, 1.04, 1.052, w), span(p.y, 1.5, 1.512, w))); return smoothstep(.35, .62, p.y) * (1. - smoothstep(1.72, 2., p.y));
+  float l = log2(max(fp * 700., 1.)), z = vPane.z, a = textureLod(uMacroTex, vec2(p.x * 1.9 + z * 5. + .02 * sin(p.y * 1.7 + z * 30.), p.y * .05 + z * 13.7), l).g, b = textureLod(uMacroTex, vec2(p.x * .31 + z * 3., p.y * .21 + z * 7.), max(l - 3., 0.)).r, film = .4 + 1.2 * b; vec2 e = min(p, s - p), w = vec2(.055, .009) + .5 * fp;
+  return .004 * film + .018 * smoothstep(.5, 1., a) * smoothstep(.3, .9, b) * (.3 + .7 * p.y / s.y) + (.0028 / w.x * exp(-p.y / w.x) * (.5 + a) + .0002 / w.y * exp(-min(e.x, e.y) / w.y)) * film;
 }
 
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy); Pane s = pane(); if (abs(abs(uintBitsToFloat(texelFetch(uGlassG, px, 0).g)) - s.lz) > s.lz * 3e-4 + .002) discard;        // not the main pane here: drawn by the layer passes
-  vec2 S = vPane.xy, scr = gl_FragCoord.xy / uResolution; int kind = int(vGd.x + .5); bool out_ = s.side > 0. && vInside < .5; vec3 R, T; glassRT(s.c, s.side > 0. ? vGa.rgb : vGb.rgb, vGa.rgb, vGc.rgb, R, T);
+  vec2 S = vPane.xy, scr = gl_FragCoord.xy / uResolution; int kind = int(vGd.x + .5); bool out_ = s.side > 0. && vInside < .5; vec3 R, T; glassRT(s.c, kind, s.side > 0. ? vGa.rgb : vGb.rgb, vGa.rgb, vGc.rgb, R, T);
+  vec3 Tb = s.side < 0. && kind < 3 ? T / max(luma(T), 1e-4) : T;                                                                      // from a room the copy of the scene is dimmed already (glassLayer), only the hue is missing
 
   // ---- what the pane mirrors
   float hit; vec3 L; vec3 r = reflect(s.rd, s.n);
@@ -155,8 +166,7 @@ void main() {
   if (vBl.x > 0. && kind == 0) { vec4 b = blind(s.p, S, d, gap, s.fp, E * vGc.rgb, step(s.side, 0.)); near = mix(near, b.rgb, b.a); far *= 1. - b.a; cover = b.a; }
 
   // ---- markings, cut edges
-  float mark = kind == 4 && vGd.w > .5 && S.x > 0. ? manifest(s.p, vGd.w, s.fp) : 0.; mark = max(mark, vPb.w);
-  if (mark > 0.) { vec3 soft = textureLod(uSceneTex, scr, clamp(log2(gap * .16 / max(s.lz * uPixelAngle, 1e-5)), 1., uSceneMips)).rgb, amb = textureLod(uSceneTex, scr, uSceneMips).rgb; far = mix(far, soft * .55 + amb * .38, mark); R *= 1. - mark * .6; }
+  float mark = marking(s.p, s.fp); if (mark > 0.) { far = mix(far, frosted(scr, s.lz, gap), mark); R *= 1. - mark * .6; }
   if (vGe.w > .5 && S.x > 0. && s.dist < 60.) { // the ray leaves through the cut edge of the glass instead of its back: deep green line
     vec2 q = s.p + d.xy * (vGb.w * inversesqrt(1. - st * st * .43283) / 1.52), a = min(q, S - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y)); vec3 amb = vInside > .5 ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb * 1.4 : E * .5 * INV_PI; near = mix(near, vGe.rgb * amb, e); far *= 1. - e; }
 
@@ -167,29 +177,30 @@ void main() {
   if (vGd.z > 0. && uGlassPar.z >= 0. && s.dist < 14.) { vec2 q = S.x > 0. ? s.p : vUv; float k = saturate(textureLod(uArhArr, vec3(q * .83 + vPane.z * 3., uGlassPar.z), log2(max(s.fp * 850., 1.))).g * 3.4 - 1.08) * vGd.z * (S.y > 0. ? .25 + .75 * (1. - smoothstep(1.3, 1.9, s.p.y)) * smoothstep(.5, .9, s.p.y) : 1.);
     if (k > .01) { vec3 halo = textureLod(uSceneTex, scr, min(4., uSceneMips)).rgb; thr += k * .055 * (halo + L); mir *= 1. - .10 * k; far *= 1. - .10 * k; } }
 #endif
-  vec3 c = mir + thr; if (s.dist > 20.) c = applyAerial(c, vW); vec3 thro = T * far;
+  vec3 c = mir + thr; if (s.dist > 20.) c = applyAerial(c, vW); vec3 thro = Tb * far;
   // ---- two pictures slide over each other here, the history can follow only one. Following one drags the other along by v pixels: look up what would arrive here and take the smaller error (a smooth sky may slide over the lamps of a room, not the other way round)
-  float cT = .05 * luma(thro), cM = .05 * luma(mir), dM = min(s.dist + hit, 6e4), dT = bg.a * toWorld; if (cover > .5) { cT = .3 * luma(thr); dT = s.dist + .1; }
+  float cT = .05 * luma(thro), cM = .05 * luma(mir), dM = min(s.dist + hit, 6e4), dT = bg.a * toWorld; bool own = max(cover, mark) > .5; if (own) { cT = .3 * luma(cover > .5 ? thr : thro); dT = s.dist + .1; }
 #if QUALITY > 0
   vec4 pa = uPrevViewProj * vec4(s.rd, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pm = pa * dM + pb, pt = pa * dT + pb; vec2 v = (pm.xy / pm.w - pt.xy / pt.w) * .5 * uResolution;
   if (dot(v, v) > .04) {
-    if (cover <= .5) cT += luma(T * abs(textureLod(uSceneTex, scr + v / uResolution, 1.).rgb - bg.rgb));
+    if (!own) cT += luma(Tb * abs(textureLod(uSceneTex, scr + v / uResolution, 1.).rgb - bg.rgb));
     if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + uFrame) & 1; vec4 g = traced(q); if (g.a > 0.) cM += luma(R * abs(g.rgb - L)); } }
 #endif
-  float a = cM > cT ? 1. + dM : cover > .5 ? 1. + dT : 1.;
+  float a = cM > cT ? 1. + dM : own ? 1. + dT : 1.;
   o = vec4(min(c + thro, vec3(6e4)), a);
   if (uGlassPar.w > .5) { int k = int(uGlassPar.w + .5); o.rgb = k == 1 ? mir : k == 2 ? thro + thr : k == 3 ? (s.n * .5 + .5) / max(uExposure, 1e-6) * .5 : k == 4 ? R / max(uExposure, 1e-6) * .5 : vec3(abs(s.sl.xy) * 200., 0.) / max(uExposure, 1e-6) * .5; }
 }`;
 
-/** panes in front of (uGlassLayer 1) and behind (-1) the main one: no ray; blended with src + dst * a */
+/** panes in front of (uGlassLayer 1) and behind (-1) the main one: no ray; blended with src + dst * a. Seen from a room the window itself dims what is behind it here already: frosted partitions, smudges and bottles blur the copy of the scene and need the right share of daylight in it */
 export const glassLayer = ({ SKY }) => `${IN}${SKY}${ENV}
 uniform highp usampler2D uGlassG; uniform float uGlassLayer; layout(location=0) out vec4 o;
 void main() {
-  float z = abs(uintBitsToFloat(texelFetch(uGlassG, ivec2(gl_FragCoord.xy), 0).g)), lz = 1. / gl_FragCoord.w; if (z == 0. || (uGlassLayer < 0. ? lz < z * 1.0003 + .002 : lz > z * .9997 - .002)) discard;
-  Pane s = pane(); vec3 R, T; glassRT(s.c, s.side > 0. ? vGa.rgb : vGb.rgb, vGa.rgb, vGc.rgb, R, T); float hit; vec2 scr = gl_FragCoord.xy / uResolution;
+  float z = abs(uintBitsToFloat(texelFetch(uGlassG, ivec2(gl_FragCoord.xy), 0).g)), lz = 1. / gl_FragCoord.w; bool own = abs(z - lz) <= lz * 3e-4 + .002; if (z == 0. || (uGlassLayer < 0. ? lz < z && !own : lz > z || own)) discard;
+  Pane s = pane(); vec3 R, T; glassRT(s.c, int(vGd.x + .5), s.side > 0. ? vGa.rgb : vGb.rgb, vGa.rgb, vGc.rgb, R, T); float hit; vec2 scr = gl_FragCoord.xy / uResolution; if (own) { if (s.side > 0. || vGd.x > 2.5) discard; o = vec4(0., 0., 0., luma(T)); return; }
   vec3 L = s.room ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb : mirrorEnv(vW, reflect(s.rd, s.n), 0., hit), c = R * L; float t = luma(T);
   if (vGe.w > .5 && vPane.x > 0. && s.dist < 60.) { vec2 d = vec2(dot(s.rd, s.u), dot(s.rd, s.v)), q = s.p + d * (vGb.w * inversesqrt(1. - dot(d, d) * .43283) / 1.52), a = min(q, vPane.xy - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y));
     c = mix(c, c + vGe.rgb * (vInside > .5 ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb * 1.4 : skyIrradiance(s.ng) * .5 * INV_PI) * T, e); t *= 1. - e; }
+  if (uGlassLayer < 0.) { float k = marking(s.p, s.fp); if (k > .02) { c = c * (1. - .6 * k) + T * frosted(scr, lz, 2.) * k; t *= 1. - k; } }
   if (s.dist > 20.) c = applyAerial(c, vW) - t * applyAerial(vec3(0.), vW);
   o = vec4(max(c, vec3(0.)), t);
 }`;

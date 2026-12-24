@@ -95,7 +95,8 @@ def mirror(k, c, size=(.215, .115, .145), m="car_paint", yaw=12, foot=None, ambe
         k.loft(L, m, angle=50, caps=(False, True)); o = rrect(w * .97, h * .97, rc * .98, k.q(4, 2, 1)); y = -d * .45; p = Polygon(o)
         if k.L > 1: k.tris("veh_gloss_black", np.c_[o[:, 0], np.full(len(o), y), o[:, 1]], [tuple(range(len(o)))[::1]]); return
         with k.at((0, y, 0), rx=90): k.flat(p.difference(p.buffer(-.008)), .0, "car_trim"); k.flat(p.buffer(-.008), -.004, "mirror_silver"); k.solid(p.difference(p.buffer(-.007)), -.012, .0, "car_trim")
-        if amber and k.L == 0: k.box((w * .12, d * .37, -.012), (w * .62, .05, .010), "veh_amber", .004, 1, rz=-14)
+        if amber and k.L == 0:                                      # repeater: a narrow strip that follows the housing towards the outside
+            f = np.array([.45, .75, .93, 1.0]); a = np.array([.93, .74, .42, .12]); o = np.array([(-w * .22, d * .55), *zip((w * a / 2 - (1 - a) * w * .18)[::-1], (d * (f - .45))[::-1])]); k.sweep(np.c_[o, np.full(len(o), -.014)], [(-.0045, -.004), (.0045, -.004), (.0035, .0022), (-.0035, .0022)], "veh_amber", up=(0, 0, 1))
 
 
 def handle(k, P, N, up=(0, 0, 1), l=.205, m="car_paint", keyless=True):

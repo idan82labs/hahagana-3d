@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """L03_check - measures data/plan/L03.json and data/layouts/L03.json against brochure page 19 and tests the furniture.
 
-    python3 L03_check.py                              page + rules + models
-    python3 L03_check.py page | rules                 one of them
+    python3 L03_check.py                              page + ink + rules + models
+    python3 L03_check.py page | ink | rules | edges   one of them (edges = only the furniture part of page)
     python3 L03_check.py models [office ...]          walls, pairs and door swings with cuts through the real models, every 25 mm
     python3 L03_check.py settle [office ...]          nearest free place of the chairs -> NUDGE in L03_data.py; run L03_build.py --drawn first
 
 page   distance between the numbers and the ink of the 300-dpi raster (1 px = 2.1 cm)
          walls      middle between the two outlines of every wall, median over windows of 0.25 m
          doors      middle of the opening between its two jambs
-         furniture  the edges of every drawn rectangle, except those that stand at a wall (walls have their own line above)
+         furniture  the edges of every drawn rectangle, except those that stand at a wall (walls have their own line above); edges without
+                    a drawn line are listed
          chairs     best place of the symbol (correlation); of chairs under a counter only the visible part
+ink    outlines of furniture and walls over which no line is drawn (chairs hide some table edges), drawn things that nothing in the files explains,
+       laptop symbols against desks with a screen
 rules  what must be true of the JSON: nothing in a wall, chairs look at a desk or table, one screen per desk with a laptop symbol, round tables full,
        zones cover the offices, shared shelter furniture complete"""
 import json, math, sys
@@ -124,7 +127,7 @@ def doors():
 
 
 def edges():
-    rows, sizes = [], []
+    rows, sizes, lost = [], [], []
     solid = unary_union([pt.wall_poly(w) for w in P["walls"] + WALLS] + [pt.solid_poly(s) for s in P["solids"]] + [Polygon(P["outline"]).difference(Polygon(P["inner"]))])
     for o, L in D.ITEMS.items():
         for name, id, x, y, rot, w, d in L:
@@ -147,11 +150,15 @@ def edges():
                     q = -float((z * n[j]).sum() / z.sum())          # + = drawn further out
                     if abs(q) < .03 or solid.boundary.distance(Point((np.array(f(*a)) + f(*b)) / 2 - v * q)) > .012:      # not the outline of a wall
                         e[k] = q
+                if k not in e:
+                    lost.append(f"{o} {name} {id} edge {k} at ({(f(*a)[0] + f(*b)[0]) / 2:.2f}, {(f(*a)[1] + f(*b)[1]) / 2:.2f})")
             tag = f"{o} {name}"
             rows += [(f"{tag} edge {k}", e[k]) for k in e]
             for p, q, axis in (("l", "r", "width"), ("b", "t", "depth")):
                 if p in e and q in e:
                     sizes.append((f"{tag} {axis}", e[q] + e[p]))
+    for t in lost:
+        print("       no line within 6 cm:", t)
     return rows, sizes
 
 
@@ -217,6 +224,104 @@ def page():
     out["chairs"] = report("chairs: centre", c, .05)
     print(f"{'chairs: direction':34s} {len(t):4d} measured   mean {np.mean(t):.1f}   max {max(t):.0f} degrees")
     return out
+
+
+# -------------------------------------------------------------------------------------------------------------- both directions
+def ink():
+    """nothing invented, nothing forgotten: outlines without a drawn line, and drawn lines that nothing in the files explains.
+    What it still lists was looked at one by one on the enlarged page and is right: sides of desks that the page leaves open (offices 9 and 14, one
+    long desk of office 8), ends of pieces at a wall or column (kit, kit2, clo3, cabN, cabS1, cabE), the wedge beside s3, the back of shB beside its
+    column, the end of C-N-screen; and as ink the lines that cross in the corners of two runs, the slanted end of cabE and a door handle"""
+    import cv2
+    import shapely
+    turn = lambda x, y, rot, w, d: Polygon([(x + u * math.cos(math.radians(rot)) - v * math.sin(math.radians(rot)), y + u * math.sin(math.radians(rot)) + v * math.cos(math.radians(rot)))
+                                            for u, v in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))])
+    around = lambda x, y, r, n, a0: [(x + r * math.cos(math.radians(a0 + 360 / n * i)), y + r * math.sin(math.radians(a0 + 360 / n * i)), a0 + 360 / n * i + 90) for i in range(n)]
+    seats = {o: [(x, y, r, .72) for _, x, y, r in D.CHAIRS.get(o, ())] + [(x, y, r, .86) for x, y, r in D.LOUNGE.get(o, ())] for o in D.OFFICES}
+    for o, (x, y, dia, n, r, a0) in D.ROUND.items():
+        seats[o] += [(*c, .7) for c in around(x, y, r, n, a0)]
+    for o, ((_, x, y, w, d), xs, (ys, yn), (xw, xe)) in D.LONG.items():
+        seats[o] += [(c, q, 0, .7) for c in xs for q in (ys, yn)] + [(c, y, 0, .7) for c in (xw, xe)]
+    walls = {w["id"]: pt.wall_poly(w) for w in ALL.values()}
+    solids = [pt.solid_poly(s) for s in P["solids"]] + [Polygon(P["outline"]).difference(Polygon(P["inner"]))]
+    out = []
+
+    def gaps(what, p, q, skip, least, level):
+        """longest part of the line p-q without ink; skip(points) = where none is expected"""
+        o, u, v, T = frame(p, q)
+        s = np.arange(.03, T - .03, .01)
+        if len(s) < 8:
+            return
+        A = o + u * s[:, None]
+        G, wide = dark(o, u, v, s, np.arange(-.03, .0301, .005)), dark(o, u, v, s, np.arange(-.15, .1501, .01))
+        bare = ~((G.max(1) - np.percentile(wide, 25, 1) > level) | skip(A))
+        run = np.diff(np.flatnonzero(np.concatenate(([True], ~bare, [True]))))
+        if run.max() > least * 100:
+            i = int(np.flatnonzero(np.concatenate(([True], ~bare, [True])))[int(run.argmax())])
+            a, b = A[i], A[i + int(run.max()) - 2]
+            out.append(f"no line over {run.max() * .01:.2f} of {T:.2f} m: {what} ({a[0]:.2f}, {a[1]:.2f}) - ({b[0]:.2f}, {b[1]:.2f})")
+
+    solid = unary_union(list(walls.values()) + solids)
+    for o, L in D.ITEMS.items():
+        hide = unary_union([Point(c[:2]).buffer(.42) for c in seats[o]])
+        for name, id, x, y, rot, w, d in L:
+            c = list(turn(x, y, rot, w, d).exterior.coords)
+            for a, b in zip(c, c[1:]):
+                gaps(f"{o} {name}", a, b, lambda A: shapely.dwithin(solid, shapely.points(A), .035) | shapely.intersects_xy(hide, *A.T), .15, 7)
+    for w in ALL.values():
+        if (w.get("h") or 9) < 1.6:
+            continue
+        o, u, v, T = frame(w["a"], w["b"])
+        near = unary_union([q for i, q in walls.items() if i != w["id"] and q.distance(walls[w["id"]]) < .06] + [q for q in solids if q.distance(walls[w["id"]]) < .06])
+        open_ = [(np.array(d["c"]), d["w"] / 2 + .06) for d in P["doors"] + DOORS if d["wall"] == w["id"]]
+        for side in (w["t"] / 2, -w["t"] / 2):
+            gaps(w["id"], o + v * side, o + v * side + u * T, lambda A: shapely.dwithin(near, shapely.points(A), .05) | np.any([np.abs((A - c) @ u) < r for c, r in open_] or [np.zeros(len(A), bool)], axis=0), .09, 14)
+    # the other way round: everything known is painted over, the rest is listed
+    ppm, x0, y1 = 60, -.5, 38.7
+    I = cv2.cvtColor(pt.crop(PAGE, x0, -.5, 71.5, y1, ppm), cv2.COLOR_BGR2GRAY)
+    left = ((cv2.medianBlur(I, 51).astype(int) - I) > 26).astype(np.uint8)
+    rooms = np.zeros_like(left)
+
+    def paint(img, g, value):
+        for q in getattr(g, "geoms", [g]):
+            if q.geom_type == "Polygon" and not q.is_empty:
+                cv2.fillPoly(img, [np.int32(np.round((np.array(c.coords) - (x0, y1)) * (ppm, -ppm) * 16)) for c in (q.exterior, *q.interiors)], value, shift=4)
+    line = lambda g, r=.045: g.buffer(r).difference(g.buffer(-r))
+    known = [q.buffer(.05) for q in walls.values()] + [q.buffer(.05) for q in solids]
+    for d in P["doors"] + DOORS:
+        for h, shut, wide in pt.door_swing(d) if d.get("hinge") else ():
+            a, b = (math.atan2(q[1] - h[1], q[0] - h[0]) for q in (shut, wide))
+            turned = (b - a + math.pi) % (2 * math.pi) - math.pi
+            known.append(Polygon([h] + [(h[0] + math.dist(h, wide) * math.cos(a + turned * k / 24), h[1] + math.dist(h, wide) * math.sin(a + turned * k / 24)) for k in range(25)]).buffer(.07))
+    for o, L in D.ITEMS.items():
+        known += [line(turn(*i[2:])) for i in L]
+        known += [Point(D.SINK[o]).buffer(.62)] if o in D.SINK else []
+    known += [turn(x, y, r, s, s) for q in seats.values() for x, y, r, s in q]
+    known += [line(Point(x, y).buffer(dia / 2)) for q in D.SMALL.values() for x, y, dia in q] + [line(Point(q[:2]).buffer(q[2] / 2)) for q in D.ROUND.values()]
+    known += [line(turn(q[0][1], q[0][2], 0, *q[0][3:])) for q in D.LONG.values()]
+    known += [turn(*f["p"], f["rot"], *(f.get("wd") or (.95, .6))).buffer(.06) for f in P["fixtures"]]
+    for r in P["rooms"]:
+        if r["id"].startswith("L03-") and r["kind"] == "office":
+            paint(rooms, Polygon(r["poly"], r.get("holes") or ()).buffer(-.04), 1)
+    for g in known:
+        paint(left, g, 0)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(left & rooms, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)), connectivity=8)
+    desks = {f"{o} {i[0]}": turn(*i[2:]) for o, L in D.ITEMS.items() for i in L if i[1] in ("desk_bench", "desk_exec")}
+    laptops = Counter()
+    for x, y, w, h, area in st[1:]:
+        if area < 14 and max(w, h) < 9:
+            continue
+        c = Point(x0 + (x + w / 2) / ppm, y1 - (y + h / 2) / ppm)
+        desk = next((k for k, q in desks.items() if q.contains(c)), None)
+        if desk and area > 150 and .25 < max(w, h) / ppm < .75:
+            laptops[desk] += 1
+        else:
+            out.append(f"not explained: {w / ppm:.2f} x {h / ppm:.2f} m of ink at ({c.x:.2f}, {c.y:.2f})")
+    screens = {k for k in desks if k.split()[1] not in D.NO_SCREEN.get(k.split()[0], ())}
+    print(f"ink: {sum(len(L) for L in D.ITEMS.values())} pieces, {len(ALL)} walls; {sum(laptops.values())} laptop symbols on {len(laptops)} desks, {len(screens)} desks with a screen"
+          f"{'' if set(laptops) == screens else ' - NOT THE SAME: ' + ', '.join(sorted(set(laptops) ^ screens))}")
+    for t in out:
+        print("      ", t)
 
 
 # ------------------------------------------------------------------------------------------------------------------------ rules
@@ -481,6 +586,11 @@ if __name__ == "__main__":
     what, only = (sys.argv[1:] or ["all"])[0], sys.argv[2:]
     if what in ("all", "page"):
         page()
+    if what in ("all", "ink"):
+        ink()
+    if what == "edges":
+        for n, q in zip(("furniture: free edges", "furniture: width, depth"), edges()):
+            report(n, q, .05)
     if what in ("all", "rules"):
         rules()
     if what in ("all", "models"):

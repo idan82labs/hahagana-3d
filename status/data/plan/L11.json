@@ -136,7 +136,7 @@
  ],
  "doors": [
   {"id":"A-d-lobby-S", "kind":"double", "wall":"A-lobby-S", "c":[16.438, 19.96], "w":1.345, "h":2.3, "hinge":[15.765, 20.01], "open_to":[15.765, 20.44], "hinge2":[17.11, 20.01], "open_to2":[17.11, 20.925], "note":"unequal leaves 0.43 + 0.92"},
-  {"id":"A-d-stairs", "kind":"single", "wall":"A-stairs-S", "c":[22.099, 19.803], "w":1.103, "h":2.12, "hinge":[21.591, 19.928], "open_to":[21.591, 20.944]},
+  {"id":"A-d-stairs", "kind":"single", "wall":"A-stairs-S", "c":[22.099, 19.803], "w":0.98, "h":2.12, "hinge":[21.62, 19.928], "open_to":[21.62, 20.868]},
   {"id":"B-d-stairs2", "kind":"single", "wall":"B-stairs-E", "c":[50.404, 13.385], "w":0.97, "h":2.12, "hinge":[50.529, 12.9], "open_to":[51.499, 12.9]},
   {"id":"B-d-liftlobby", "kind":"single", "wall":"B-N", "c":[41.67, 15.434], "w":1.2, "h":2.12, "hinge":[41.07, 15.309], "open_to":[41.07, 14.109]},
   {"id":"A-d-lobby-N", "kind":"double", "wall":"A-lobby-N", "c":[16.49, 26.785], "w":1.74, "h":2.3, "hinge":[15.62, 26.685], "open_to":[15.62, 25.815], "hinge2":[17.36, 26.685], "open_to2":[17.36, 25.815], "pass":false},
@@ -144,7 +144,7 @@
   {"id":"B-d-stairs", "kind":"single", "wall":"B-N", "c":[51.085, 15.434], "w":0.93, "h":2.12, "hinge":[51.55, 15.309], "open_to":[51.55, 14.379], "pass":false},
   {"id":"A-d-wcf", "kind":"wc", "wall":"A-wcf-W", "c":[17.38, 13.132], "w":0.9, "h":2.12, "hinge":[17.508, 13.537], "open_to":[18.336, 13.532], "leaf":"door", "modelled":false, "pass":false},
   {"id":"B-d-shelterlobby", "kind":"single", "wall":"B-N", "c":[44.26, 15.434], "w":1, "h":2.12, "hinge":[43.76, 15.309], "open_to":[43.76, 14.37], "modelled":false, "pass":false},
-  {"id":"B-d-shelter-N", "kind":"shelter", "wall":"L11-B-store-N", "c":[44.303, 12.634], "w":0.91, "h":2.05, "hinge":[43.814, 12.759], "open_to":[43.814, 13.739], "modelled":false, "pass":false},
+  {"id":"B-d-shelter-N", "kind":"shelter", "wall":"L11-B-store-N", "c":[44.296, 12.634], "w":0.8, "h":2.05, "hinge":[43.868, 12.759], "open_to":[43.868, 13.629], "modelled":false, "pass":false},
   {"id":"d-E1", "kind":"elevator", "wall":"A-lift-W", "c":[15.101, 24.705], "w":1.5, "h":2.3, "hinge":null, "open_to":null, "lift":"E1"},
   {"id":"d-E2", "kind":"elevator", "wall":"A-lift-W", "c":[15.101, 21.908], "w":1.5, "h":2.3, "hinge":null, "open_to":null, "lift":"E2"},
   {"id":"d-E3", "kind":"elevator", "wall":"A-lift-E", "c":[17.901, 24.705], "w":1.5, "h":2.3, "hinge":null, "open_to":null, "lift":"E3"},

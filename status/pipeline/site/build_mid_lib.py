@@ -18,8 +18,8 @@ sys.path[:0] = [str(ROOT / "pipeline/lib"), str(Path(__file__).resolve().parent)
 import ground_model as gm
 
 # mean albedo of the mid_* materials before the tint (materials.d/site_mid.json); None = no texture, the tint is the colour
-AVG = dict(mid_render=.851, mid_wall=1.0, mid_tile=.475, mid_sheet=.8616, mid_membrane=.787, mid_stone=.7833, mid_slabs=.778, mid_paint=1.0, mid_wood=.56, mid_bitumen=.695, mid_concrete=.8024, mid_canvas=.839, mid_mesh=1.0)
-NO_UV = {"mid_paint", "mid_wall", "window_dark", "window_lit"}
+AVG = dict(mid_render=.851, mid_wall=1.0, mid_tile=.475, mid_sheet=.8616, mid_membrane=.787, mid_stone=.7833, mid_slabs=.778, mid_paint=1.0, mid_wood=.56, mid_bitumen=.695, mid_concrete=.8024)
+NO_UV = {"mid_paint", "mid_wall", "mid_rail_dark", "mid_rail_green", "mid_rail_brown", "window_dark", "window_lit"}
 LIT_BY_DAY = np.array([.075, .115, .25, 1])                               # window_lit glows on its own at dusk; its cream base colour is toned down to dark glass for the day
 
 

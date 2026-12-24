@@ -5,9 +5,9 @@ import numpy as np
 
 import ground_model as gm
 from frames import en2b
-from build_mid_lib import AVG, Geo, lin, noise, rgba, tint
+from build_mid_lib import Geo, lin, noise, rgba, tint
 
-FENCES = "f_bridge_ne f_bridge_sw f_median_se_sw f_median_nw f_hst_ne f_s_yard f_s_garden f_dirt_road f_lot_e f_road_ne f_nw_a f_nw_b f_nw_c f_nw_d f_nw_e f_pipe_rack f_houses_street_w f_houses_s1 f_houses_s1b f_houses_s1c f_houses_s1d f_old_a f_old_b f_old_c f_old_d f_old_e f_old_f f_old_g f_old_h f_old_i f_old_j".split()
+FENCES = "f_bridge_ne f_bridge_sw f_median_se_sw f_median_nw f_hst_ne f_s_yard f_s_garden f_dirt_road f_lot_e f_road_ne f_nw_a f_nw_b f_nw_c f_nw_d f_nw_e f_corner_rail f_houses_street_w f_houses_s1 f_houses_s1b f_houses_s1c f_houses_s1d f_old_a f_old_b f_old_c f_old_d f_old_e f_old_f f_old_g f_old_h f_old_i f_old_j".split()
 WALLS = "w_bridge_ne w_bridge_sw w_gallery w_roundabout".split()
 FALLEN = dict(f_old_d=(142, 182), f_old_e=(167.5, 168.8))                          # sheets on the ground, local E, N
 STEEL = dict(steel_painted_green="mid_railing_green", metal_brown="mid_railing_brown")
@@ -44,9 +44,12 @@ def ends(g, mat, P, h, off, w, c):
     for t, sg, k in ((0, 1, 0), (P.L, -1, -1)): q, z = P.at(t); n = P.nor(t); a, b = q + n * (off - w), q + n * off; a, b = (a, b) if sg > 0 else (b, a); g.quad(mat, (*a, z - .3), (*b, z - .3), (*b, z + h[k]), (*a, z + h[k]), c)
 
 
-def rail(P, asset, items, h0=0.0):
-    n = max(1, round(P.L / 2.0)); l = P.L / n
-    for i in range(n): t = l * (i + .5); a, b = P.at(l * i), P.at(l * (i + 1)); d = b[0] - a[0]; items.append((asset, [round(float((a[0][0] + b[0][0]) / 2), 3), round(float((a[0][1] + b[0][1]) / 2), 3), round((a[1] + b[1]) / 2 + h0, 3), round(math.degrees(math.atan2(d[1], d[0])), 2), 1, 0]))
+def rail(P, asset, items):
+    """railing fields of about 2 m: tilted with the slope and scaled to the length, on level ground stretched"""
+    n = max(1, round(P.L / 2.0)); l = P.L / n; post = .14 if asset.endswith("green") else .05
+    for i in range(n):
+        (p, z0), (q, z1) = P.at(l * i), P.at(l * (i + 1)); d = q - p; t = math.degrees(math.atan2(z1 - z0, math.hypot(*d))); m = (p + q) / 2
+        items.append((asset, [round(float(m[0]), 3), round(float(m[1]), 3), round(float(z0 + z1) / 2, 3), round(math.degrees(math.atan2(d[1], d[0])), 2), *((round(l / 2, 3), 0, f'"tilt":[0,{t:.2f}]') if abs(t) > .3 else (1, 0, f'"wd":[{l + post:.3f},{post}]'))]))
 
 
 def stone(g, P, rng, h, w, col, ruin=False, mat="mid_stone", step=1.6, cope=None, foot=.35):

@@ -92,10 +92,9 @@ def fire_front():
 def fire_gate():
     """sliding gate 2.4 m high: leaf from the broad pier of the front wall to a tall guide portal, behind it the braced tail (heights and line measured in two drone panoramas)"""
     p = part("rails"); a = np.array(ITEM["w_fire_gate"]["path"][0]); f = Face(a + (-.07, -3.05), a + (-.2, 7.4)); T, N = 2.85, f.L; top = lambda s: lerp(Z(4.1), Z(3.8), clamp((s - T) / (N - T), 0, 1)); m = "civ_picket"
-    for w0, w1 in ((-.05, .05),):
-        for s0, s1 in ((T, (T + N) / 2), ((T + N) / 2, N)):
-            for d0, d1 in ((0, .09), (1.2, 1.26), (2.24, 2.4)): p.beam(f.P(s0, top(s0) - (d0 + d1) / 2), f.P(s1, top(s1) - (d0 + d1) / 2), .09, d1 - d0, m)
-        for s_ in (T + .04, (T + N) / 2, N - .04): p.beam(f.P(s_, top(s_) - 2.4), f.P(s_, top(s_)), .08, .08, m)
+    for s0, s1 in ((T, (T + N) / 2), ((T + N) / 2, N)):
+        for d0, d1 in ((0, .09), (1.2, 1.26), (2.24, 2.4)): p.beam(f.P(s0, top(s0) - (d0 + d1) / 2), f.P(s1, top(s1) - (d0 + d1) / 2), .09, d1 - d0, m)
+    for s_ in (T + .04, (T + N) / 2, N - .04): p.beam(f.P(s_, top(s_) - 2.4), f.P(s_, top(s_)), .08, .08, m)
     n = round((N - T) / .115); B_ = Batch(p, m)
     for i in range(1, n):
         x = lerp(T, N, i / n); z1 = top(x) - .05; z0 = z1 - 2.25
@@ -206,16 +205,17 @@ def edging():
 
 
 def boulders():
-    """two rough courses of limestone blocks on the slope behind the sidewalk"""
-    p = K.part("site/civic_yards/boulders", rt="none"); it = ITEM["w_boulders"]; R = rng("boulder"); a = np.array(it["path"][0]); path = [tuple(a + v) for v in ROW[::-1]] + [tuple(v) for v in it["path"]]; q, s, zs = resample(path, None); L_ = s[-1]
-    for row, (off, dz) in enumerate(((0.0, 0), (-.45, .52))):
+    """two rough courses of limestone blocks on the slope behind the sidewalk, five shapes turned and scaled"""
+    from build_near_civic_assets import ROCKS
+    it = ITEM["w_boulders"]; R = rng("boulder"); a = np.array(it["path"][0]); path = [tuple(a + v) for v in ROW[::-1]] + [tuple(v) for v in it["path"]]; q, s, zs = resample(path, None); L_ = s[-1]; last = None
+    for row, off in enumerate((0.0, .45)):
         t = R.uniform(0, .5)
         while t < L_ - .3:
-            w = R.uniform(.65, 1.35); (x, y), _ = at(q, s, zs, min(L_, t + w / 2)); (x2, y2), _ = at(q, s, zs, min(L_, t + w / 2 + .3)); d = _norm(np.array([x2 - x, y2 - y]) + 1e-9); m = np.array([d[1], -d[0]]); m = m if gz((x + m[0], y + m[1])) < gz((x - m[0], y - m[1])) else -m                      # m points downhill
-            c = np.array([x, y]) - m * (-off + R.uniform(-.08, .08)); h = R.uniform(.5, .72) + (.16 if row == 0 else 0); z = min(gm.top_z(*(c + m * .3)), gm.top_z(*c)) - (.32 if row == 0 else .16) + dz * .92; r = math.degrees(math.atan2(d[1], d[0])) + R.uniform(-9, 9)
-            if row == 0 or R.random() < .95: boulder(p, *c, z, (w * 1.0, R.uniform(.5, .75), h), r, R)
-            t += w * .99
-
+            k = R.choice([k for k in ROCKS if k != last]); last = k; sc = R.uniform(.9, 1.1); w, _, h = (v * sc for v in ROCKS[k])
+            (x, y), _ = at(q, s, zs, min(L_, t + w / 2)); (x2, y2), _ = at(q, s, zs, min(L_, t + w / 2 + .3)); d = _norm(np.array([x2 - x, y2 - y]) + 1e-9); m = np.array([d[1], -d[0]]); m = m if gz((x + m[0], y + m[1])) < gz((x - m[0], y - m[1])) else -m                      # m points downhill
+            c = np.array([x, y]) - m * (off + R.uniform(-.07, .07)); g = min(gm.top_z(*(c + m * .3)), gm.top_z(*c)); z = g - .32 if row == 0 else g + R.uniform(.24, .32); r = math.degrees(math.atan2(d[1], d[0])) + R.uniform(-6, 6) + (180 if R.random() < .5 else 0)
+            if row == 0 or R.random() < .95: inst(f"civic_rock_{k}", *c, z, r, s=sc)
+            t += w * .95
 
 def build():
     rail_run("f_t5_kerb", "civic_rail_arc"); rail_run("f_t5_lot", "civic_rail", path=[tuple(ITEM["f_t5_lot"]["path"][-1]), tuple(np.add(ITEM["f_t5_lot_end"]["path"][-1], (.25, .05)))]); rail_run("f_t5_lot_end", "civic_rail"); rail_run("f_fire_side", "civic_rail"); pipe_run("f_t5_ramp", (.98, .55), "steel_painted_dark"); pipe_run("f_hashalom_rail", (.98, .55), "steel_galv")

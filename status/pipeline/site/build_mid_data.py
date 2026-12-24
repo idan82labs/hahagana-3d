@@ -23,7 +23,7 @@ ROOF = dict(
     v47="#9c9088", p06="#d9d6d7", w15c="#b1a9a7", w13b="#7d7677", sw4="#c0b2a4", v48="#936b5b", z8a="#d4d0d3", g03="#ada7a4", w16="#9e8c7b", sw3="#96695b",
     sw1b="#bcaa9b", v49="#d0c5c6", v49b="#8b6356", sw1="#836252",
 )
-RED, FADED, OLD, DARKTILE = "#906152", "#936a5e", "#9b8477", "#77625b"      # tiles: renewed, faded, old grey-brown, dark
+RED, FADED, OLD = "#906152", "#936a5e", "#9b8477"                          # tiles: renewed, faded, old grey-brown
 # outlines on large roofs, relative to the middle of the house: where the paint of the event halls is red or pale, the ramp opening of the parking deck
 RED_Z1 = [[(-17.5, 12.4), (9.0, 21.3), (11.5, 12.4), (9.0, 11.7), (6.7, 18.1), (5.4, 16.3), (-10.7, 10.5), (-11.9, 9.2), (-10.3, 2.0), (-12.8, 0.2)]]
 PALE_Z2 = [[(-4.7, 11.1), (1.2, 13.2), (4.0, 5.4), (15.1, 9.3), (16.9, 0.0), (7.2, -3.6), (9.0, -9.3), (4.0, -12.1)], [(-12.0, 2.3), (-7.9, 6.8), (-6.9, 2.3)], [(-5.6, -15.1), (-0.8, -13.3), (1.2, -18.9), (-7.4, -23.2), (-7.8, -20.0)], [(14.7, -9.1), (19.4, -7.0), (21.4, -11.8)], [(16.9, 0.0), (19.0, -1.1), (23.3, -10.7), (18.0, -13.6), (21.4, -11.8), (19.4, -7.0)], [(-7.8, -23.2), (3.7, -19.3), (5.1, -20.7), (-8.5, -25.8)], [(7.2, 23.2), (10.1, 24.4), (11.5, 21.4), (9.0, 20.7)]]
@@ -47,7 +47,7 @@ RECIPES = dict(
     r22=dict(wall="#cfc4ae", wear=.9),
     s02b=dict(open=True),
     r08b=dict(roof="#d6c794"),
-    r20=dict(tile=DARKTILE, wall="#e8e7e3", wear=.2), v42=dict(tile="#865c50"),
+    r20=dict(tile="#665049", wall="#e8e7e3", wear=.2), v42=dict(tile="#865c50"),
     g01=dict(skirt=(62, 2.4)), g02=dict(skirt=(62, 2.4)), g03=dict(skirt=(62, 2.4)),
     g11=dict(wall="#dddad2", panels=["#cfcabd", "#dcdcd8"], pattern="wbw", wear=.6), g05=dict(wall="#dbd7cd", pattern="wbw", wear=.6), g06a=dict(wall="#c9bba3", panels=["#bdae95", "#d2c8b6"], pattern="wwb", wear=.4), g06b=dict(wall="#c9bba3", panels=["#bdae95", "#d2c8b6"], pattern="wwb", wear=.4), g09=dict(wall="#d2c7b0", wear=.6),
     s02=dict(wall="#e0d8c6", roof="#a39c8f", wear=.35),

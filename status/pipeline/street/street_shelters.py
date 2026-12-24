@@ -64,7 +64,7 @@ def poster(a, w, h, seed=0):
 
 def shelter(a, W, D, h, ad=False, flags=True):
     yb, yf, xe = -D / 2 + .14, D / 2 - .55, W / 2 - .07; t = .08; zr = h - .12; xs = np.linspace(-xe, xe, 4)
-    leg = lambda x, y: a.box((x, y, 0), (t, t, zr), DK, r=.004) if a.L == 0 else a.brick((x - t / 2, y - t / 2, 0), (x + t / 2, y + t / 2, zr), left=DK, right=DK, front=DK, back=DK, top=None)
+    leg = lambda x, y: a.box((x, y, 0), (t, t, zr), DK, r=.004) if a.L == 0 else a.brick((x - t / 2, y - t / 2, 0), (x + t / 2, y + t / 2, zr), left=DK, right=DK, front=DK, back=DK) if a.L == 1 else a.cyl((x, y, 0), t * .62, zr, DK, seg=3, caps=(False, False))
     [leg(x, yb) for x in xs]; [leg(x, yf) for x in (-xe, xe)]
     if a.L == 0:                                                              # foot plates
         for x, y in [(x, yb) for x in xs] + [(-xe, yf), (xe, yf)]: a.box((x, y, 0), (.18, .18, .012), DK, r=.002); [bolt(a, (x + p * .065, y + q * .065, .012), .006, .018) for p in (-1, 1) for q in (-1, 1)]
@@ -222,7 +222,8 @@ def sail(a, C, m, tint, n=None, sag=.12):
     n = n or a.q(8, 4, 2); C = [np.asarray(c, float) for c in C]; g = np.linspace(0, 1, n + 1); cen = sum(C) / 4; P = np.zeros((n + 1, n + 1, 3)); h = lambda q: 1 - (2 * q - 1) ** 2
     for i, u in enumerate(g):
         for j, v in enumerate(g): p = C[0] * (1 - u) * (1 - v) + C[1] * u * (1 - v) + C[2] * u * v + C[3] * (1 - u) * v; k = h(u) * abs(2 * v - 1) ** 2 + h(v) * abs(2 * u - 1) ** 2; q = p + (cen - p) * sag * k; q[2] = p[2] - .10 * h(u) * h(v); P[i, j] = q
-    a.grid(P, m, thick=.02, tint=tint)
+    if n == 1: a.grid(P, m, tint=tint); a.add(P.reshape(-1, 3) - (0, 0, .02), [(0, 1, 3, 2)], m, angle=180, tint=tint)      # far away: upper and lower side only
+    else: a.grid(P, m, thick=.02, tint=tint)
 
 
 def sails(a, W, D, h, cols, nx=1, ny=1):

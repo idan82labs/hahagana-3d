@@ -326,7 +326,8 @@ class Space:
     def __init__(s, P, edges, solids=(), entry=(), axis=0.):
         s.P, s.edges, s.axis = P, edges, axis
         s.ring = ring_of(P)
-        s.obs = np.array([seg_box(e.a, e.b, .16, -.08) for e in edges] + list(solids), float).reshape(-1, 8)
+        # furniture keeps 5 cm from the glass and the facade frames
+        s.obs = np.array([seg_box(e.a, e.b, *((.21, -.055) if e.glazed else (.16, -.08))) for e in edges] + list(solids), float).reshape(-1, 8)
         s.typ = np.full(len(s.obs), WALL, np.int32)
         s.items, s.zones, s.groups, s.acc = [], [], [], []
         s.entry = [tuple(e) for e in entry]
@@ -400,13 +401,13 @@ class Space:
         return b, acc
 
     def reachable(s, g, P, r=.45, others=True):
-        """would everything still be within reach if the group stood at P?"""
+        """would everything still be within reach if the group stood at P?  others: the points to look at besides those of the group (True = all)"""
         b, acc = s.world(g, P)
         free = s.free.copy()
         for c, t, q in zip(corners(b), g.type, b):
             if t == BODY and q[6] < 1.9:
                 cv2.fillConvexPoly(free, s.px(c), 0, shift=4)
-        return s.reached(s.walk(free, r), acc + (s.acc if others else []))
+        return s.reached(s.walk(free, r), acc + (s.acc if others is True else others or []))
 
     # -- placing
     def add(s, g, P, zone=True):
@@ -432,6 +433,7 @@ class Space:
 
     def best(s, g, poses, cost=None, tries=30, r=.45, reach=True):
         """cheapest pose without collision from which everything stays within reach, or None.  g: a group or a list of alternatives (first that fits)"""
+        base, late = None, []
         for q in g if isinstance(g, (list, tuple)) else [g]:
             q = q() if callable(q) else q
             P = poses(q) if callable(poses) else poses
@@ -442,11 +444,21 @@ class Space:
             if not len(P):
                 continue
             c = np.asarray(cost(P, q) if cost else np.arange(len(P)), float)
-            for i in np.argsort(c, kind="stable")[:tries]:
+            c = c.copy()
+            for _ in range(tries):
+                i = int(c.argmin())
                 if c[i] > 1e6:
                     break
-                if not reach or s.reachable(q, P[i], r):
+                if reach and base is None:              # what is only reached through a narrower place must stay so, but does not stop everything else
+                    w = s.walk(r=r)
+                    ok = [s.reached(w, [a]) for a in s.acc]
+                    base = [a for a, k in zip(s.acc, ok) if k]
+                    if not all(ok):
+                        w = s.walk(r=.44)
+                        late = [a for a, k in zip(s.acc, ok) if not k and s.reached(w, [a])]
+                if not reach or s.reachable(q, P[i], r, base) and (not late or s.reachable(q, P[i], .44, late)):
                     return q, P[i], float(c[i])
+                c[(np.abs(P[:, :2] - P[i, :2]).sum(1) < .28) & (P[:, 2:] @ P[i, 2:] > .99)] = 1e9      # the neighbours would fail as well
         return None
 
     def place(s, g, poses, cost=None, **k):
@@ -625,8 +637,20 @@ class Office:
                     break
         return out
 
+    def entries(s, P=None):
+        """where walks begin: the main door, and those entrances that have no way to it through the empty office"""
+        if s._linked is None:
+            S = Space(s.P, s.edges, s.solids + s.fixtures, [s.main.c + s.main.n * .55] if s.main else [], s.axis)
+            w = S.walk(r=.45)
+            s._linked = {d.id for d in s.doors if d.role == "entry" and S.reached(w, [tuple(d.c + d.n * .6)])}
+        P = s.P if P is None else P
+        E = [d for d in s.doors if d.role == "entry" and P.distance(Point(d.c + d.n * .5)) < .05]
+        return [d.c + d.n * .55 for d in E if d is s.main or d.id not in s._linked] or [d.c + d.n * .55 for d in E]
+
+    _linked = None
+
     def space(s):
-        S = Space(s.P, s.edges, s.solids + s.fixtures, [d.c + d.n * .55 for d in s.doors if d.role == "entry"], s.axis)
+        S = Space(s.P, s.edges, s.solids + s.fixtures, s.entries(), s.axis)
         for d in s.doors:
             S.block(d.swing + [d.landing({"entry": 1.5, "shelter": 1.25, "other": 1.2, "terrace": 1.2}[d.role])], DOOR)
             S.acc.append(tuple(d.c + d.n * .6))

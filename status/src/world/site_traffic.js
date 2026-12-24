@@ -1,0 +1,146 @@
+// Moving traffic and working signals. Behaviour: site_traffic_sim.js. Data: data/site/traffic.json (pipeline/site/dress_traffic.py) and data/vehicles.json. Cars are items of the instancer that are moved once per frame
+// (handle.set); what they add to the picture is drawn here: the burning lenses of all signal heads, brake lights and indicators, the light of the headlamps on the road, and the sun shadows of the cars.
+import * as THREE from 'three';
+import { G, LAYER } from '../render/globals.js';
+import { COMMON, VERTEX } from '../render/glsl/common.glsl.js';
+import { createSim, lights, walk } from './site_traffic_sim.js';
+
+const CARS = { low: 11, medium: 19, high: 27, ultra: 32 }, D = Math.PI / 180, path = id => `assets/vehicles/${id}.glb`;
+const DISC = 0, LEFT = 1, AHEAD = 2, RIGHT = 3, STAND = 4, WALK = 5, BAR = 6, SYM = { left: LEFT, ahead: AHEAD, right: RIGHT };
+
+// ================================================================ glowing lenses: one quad each, all in one draw call
+const GLOW_V = /* glsl */`${COMMON}${VERTEX}
+in vec4 iPos, iDir, iCol; out vec2 vQ; out vec3 vL; flat out vec4 vK;           // iPos: centre, half size · iDir: facing (x, z), kind, width / height · iCol: rgb radiance (kilonits), a 0 = off
+void main() {
+  vec3 f = vec3(iDir.x, 0., iDir.y), u = vec3(f.z, 0., -f.x); vQ = position.xy; vK = vec4(iDir.z, iPos.w, iDir.w, 0.); vec3 w = iPos.xyz + u * (position.x * iPos.w * iDir.w) + vec3(0., position.y * iPos.w, 0.), V = normalize(uCamPos - iPos.xyz);
+  float d = dot(V, f); vL = iCol.rgb * (iDir.z > 5.5 ? .35 + .65 * d : mix(.22, 1., pow(max(d, 0.), 1.6))); w += f * (.004 + .0006 * distance(uCamPos, w));
+  gl_Position = iCol.a < .5 || d < .02 ? vec4(2., 2., 2., 1.) : clipPosition(w);
+}`;
+const GLOW_F = /* glsl */`${COMMON}
+in vec2 vQ; in vec3 vL; flat in vec4 vK; layout(location=0) out vec4 o;
+float seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, e = b - a; return length(q - e * clamp(dot(q, e) / dot(e, e), 0., 1.)); }
+float arrow(vec2 p) { return min(seg(p, vec2(.62, 0.), vec2(-.5, 0.)), min(seg(p, vec2(-.6, 0.), vec2(-.12, .46)), seg(p, vec2(-.6, 0.), vec2(-.12, -.46)))) - .105; } // points left
+void main() {
+  vec2 p = vQ; float k = vK.x, d;
+  if (k < .5) d = length(p) - .97;
+  else if (k < 3.5) d = arrow(k < 1.5 ? p : k < 2.5 ? vec2(-p.y, p.x) : vec2(-p.x, p.y));
+  else if (k < 5.5) { // a person: standing with arms down, or stepping to the left
+    d = length(p - vec2(0., .62)) - .15; if (k < 4.5) d = min(d, min(min(seg(p, vec2(0., .3), vec2(0., -.05)) - .16, min(seg(p, vec2(-.21, .33), vec2(-.24, -.1)), seg(p, vec2(.21, .33), vec2(.24, -.1))) - .06), min(seg(p, vec2(-.08, -.1), vec2(-.09, -.76)), seg(p, vec2(.08, -.1), vec2(.09, -.76))) - .075));
+    else d = min(d, min(min(seg(p, vec2(0., .3), vec2(.02, -.05)) - .13, min(seg(p, vec2(-.1, .32), vec2(-.36, .02)), seg(p, vec2(.1, .32), vec2(.34, .06))) - .055), min(min(seg(p, vec2(.02, -.08), vec2(-.2, -.38)), seg(p, vec2(-.2, -.38), vec2(-.3, -.76))), min(seg(p, vec2(.03, -.08), vec2(.2, -.4)), seg(p, vec2(.2, -.4), vec2(.36, -.72)))) - .07)); }
+  else { vec2 q = abs(p) * vec2(vK.z, 1.) - vec2(vK.z - .45, .55); d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .42; }
+  float w = max(fwidth(d), 1e-3), a = clamp(.5 - d / w, 0., 1.); if (a <= .003) discard;
+  float mm = fwidth(p.x) * vK.y * 1000., dots = k < 5.5 ? mix(.55 + .9 * smoothstep(.62, .2, length(fract(p * vK.y / .011) - .5) * 1.4), 1., smoothstep(1.2, 4., mm)) : 1.; // single diodes, seen from close by
+  o = vec4(vL * dots * (k < .5 ? 1.12 - .3 * dot(p, p) : 1.) * a, a);
+}`;
+function glowMesh(cap) {
+  const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const at = {}; for (const k of ['iPos', 'iDir', 'iCol']) { at[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); }
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'signal-glow', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: GLOW_V, fragmentShader: GLOW_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ConstantAlphaFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, blendAlpha: .25 }));
+  m.frustumCulled = false; m.renderOrder = 6; m.layers.set(LAYER.OPAQUE); m.name = 'signals'; m.userData = { depthMaterial: null, shadowMaterial: null, dynamic: true }; m.matrixAutoUpdate = false;
+  return { mesh: m, at, put(i, x, y, z, r, fx, fz, kind, wide) { at.iPos.array.set([x, y, z, r], i * 4); at.iDir.array.set([fx, fz, kind, wide], i * 4); }, light(i, c, on) { const a = at.iCol.array; i *= 4; a[i] = c[0]; a[i + 1] = c[1]; a[i + 2] = c[2]; a[i + 3] = on ? 1 : 0; }, flush(n, all) { g.instanceCount = n; at.iCol.needsUpdate = true; if (all) at.iPos.needsUpdate = at.iDir.needsUpdate = true; } };
+}
+
+// ================================================================ light of the headlamps on the road: a strip in front of each car, following the height of its lane
+const ROWS = 12, REACH = 46; // metres
+const BEAM_V = /* glsl */`${COMMON}${VERTEX}
+in vec4 iPos, iDir, iZa, iZb, iZc; out vec2 vB; flat out float vI; // iPos: front of the car (x, y, z), strength · iDir: driving direction (x, z), - · iZ: height of the lane at 12 distances
+void main() {
+  int r = int(position.y + .5); float t = position.y / ${(ROWS - 1).toFixed(1)}, d = .4 + ${REACH.toFixed(1)} * t * t, h = r < 4 ? iZa[r] : r < 8 ? iZb[r - 4] : iZc[r - 8], w = 1.7 + d * .3; vec2 f = iDir.xy; vB = vec2(position.x * w, d); vI = iPos.w;
+  vec3 p = vec3(iPos.x + f.x * d - f.y * position.x * w, h + .025, iPos.z + f.y * d + f.x * position.x * w); p += (uCamPos - p) * .003; gl_Position = iPos.w <= 0. ? vec4(2., 2., 2., 1.) : clipPosition(p);
+}`;
+const BEAM_F = /* glsl */`${COMMON}
+in vec2 vB; flat in float vI; layout(location=0) out vec4 o;
+void main() { // dipped beam: two cones, flat upper edge about 40 m ahead, wider and weaker to the sides. Lux on the road
+  float x = vB.x, d = vB.y, E = 0.; for (int i = -1; i < 2; i += 2) { float u = (x - float(i) * .6) / (d + 1.2); E += exp(-u * u * 13.) * (1. + .5 * exp(-sq(u - .05) * 90.)); }
+  E *= 30. * smoothstep(1.2, 6., d) * (1. - smoothstep(16., ${(REACH - 3).toFixed(1)}, d)) / (1. + d * d * .004); float edge = 1. - smoothstep(.72, 1., abs(x) / (1.7 + d * .3));
+  o = vec4(vec3(1., .95, .86) * (E * edge * vI * .001 * .1 * INV_PI), 0.); // kilolux * albedo of asphalt / pi
+}`;
+function beamMesh(cap) {
+  const g = new THREE.InstancedBufferGeometry(), P = [], I = []; for (let r = 0; r < ROWS; r++) for (const s of [-1, 1]) P.push(s, r, 0); for (let r = 0; r + 1 < ROWS; r++) { const a = r * 2; I.push(a, a + 1, a + 3, a, a + 3, a + 2); } g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
+  const at = {}; for (const k of ['iPos', 'iDir', 'iZa', 'iZb', 'iZc']) { at[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); }
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'headlight-beams', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: BEAM_V, fragmentShader: BEAM_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
+  m.frustumCulled = false; m.renderOrder = 4; m.layers.set(LAYER.OPAQUE); m.name = 'headlight-beams'; m.userData = { depthMaterial: null, shadowMaterial: null, dynamic: true }; m.matrixAutoUpdate = false; m.visible = false; return { mesh: m, at, g };
+}
+
+// ================================================================ sun shadow of the cars: multiplied into the green channel of the occlusion picture, which sunShadow() reads (render/README.md, stage afterPrepass)
+const CAST_V = /* glsl */`${COMMON}${VERTEX}
+in vec4 iPos, iBox, iTop; flat out vec4 vP, vB, vT; // iPos: middle on the road (x, y, z), heading · iBox: half width, half length, underside, waist · iTop: cabin half width, half length, its middle along the car, roof
+void main() { vP = iPos; vB = iBox; vT = iTop; vec3 s = uSunDir; float far = iTop.w / max(s.y, .07); vec2 off = -s.xz * min(far, 13.); float R = length(iBox.xy) + .15; vec2 lo = min(vec2(-R), off - R), hi = max(vec2(R), off + R);
+  vec3 p = iPos.xyz + vec3(mix(lo.x, hi.x, position.x), mix(-.9, iTop.w + .4, position.y), mix(lo.y, hi.y, position.z)); gl_Position = clipPosition(p); }`;
+const CAST_F = /* glsl */`${COMMON}
+flat in vec4 vP, vB, vT; layout(location=0) out vec4 o;
+/** length of the way through a box in the frame of the car (x right, y up, z back), negative = missed */
+float through(vec3 p, vec3 d, vec3 lo, vec3 hi) { vec3 a = (lo - p) / d, b = (hi - p) / d, n = min(a, b), f = max(a, b); float t0 = max(max3(n), 0.), t1 = min(f.x, min(f.y, f.z)); return t1 - t0; }
+void main() {
+  vec2 uv = gl_FragCoord.xy / vec2(textureSize(uSceneDepth, 0)); float z = texelFetch(uSceneDepth, ivec2(gl_FragCoord.xy), 0).r; if (isSkyDepth(z)) discard; vec3 w = worldFromDepth(uv, z) - vP.xyz; float c = cos(vP.w), s = sin(vP.w); mat3 R = mat3(c, 0., s, 0., 1., 0., -s, 0., c); // world -> car
+  vec3 p = R * w, d = normalize(R * uSunDir + vec3(1e-5)); vec3 q = abs(vec3(p.x, p.y - (vB.z + vT.w) * .5, p.z)) - vec3(vB.x, (vT.w - vB.z) * .5, vB.y); if (max3(q) < .06) discard; // the car itself
+  float a = max(through(p, d, vec3(-vB.x, vB.z, -vB.y), vec3(vB.x, vB.w, vB.y)), through(p, d, vec3(-vT.x, vB.w - .02, -vT.z - vT.y), vec3(vT.x, vT.w, -vT.z + vT.y)) * .85), soft = .05 + .012 * length(p);
+  o = vec4(1., 1. - smoothstep(0., soft * 2.5, a) * smoothstep(.02, .09, uSunDir.y), 1., 1.);
+}`;
+function castMesh(cap) {
+  const g = new THREE.InstancedBufferGeometry(), b = new THREE.BoxGeometry(1, 1, 1).translate(.5, .5, .5), at = {}; g.setAttribute('position', b.attributes.position); g.setIndex(b.index); for (const k of ['iPos', 'iBox', 'iTop']) { at[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); }
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'car-shadows', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: CAST_V, fragmentShader: CAST_F, transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor })); m.frustumCulled = false; return { mesh: m, at, g };
+}
+
+// ================================================================ module
+export async function createTraffic(ctx) {
+  const { assets, scene, instancer, pipeline, renderer } = ctx, [data, cat] = await Promise.all([assets.jsonOpt('data/site/traffic.json'), assets.jsonOpt('data/vehicles.json', {})]); if (!data?.paths?.length) return null;
+  const sim = createSim(data, { count: CARS[ctx.quality.name] ?? 24 }), V = sim.vehicles, N = V.length, opening = V.map(w => ({ ...w })), defs = ctx.matDefs?.materials || ctx.matDefs || {};
+  const light = (k, hex, knits) => { const e = defs[k]?.emit || {}, c = new THREE.Color(e.color || hex), q = e.knits || knits; return [c.r * q, c.g * q, c.b * q]; }, RED = light('signal_red', '#ff2413', 9), AMBER = light('signal_amber', '#ff9d14', 9), GREEN = light('signal_green', '#17e08a', 8), BRAKE = [7, .28, .1], TURN = [6.5, 2.1, .12], HEAD = light('headlight', '#fff3dc', 30);
+
+  // ---- the vehicles: one item each, the bus in two halves which bend at the joint
+  const items = []; for (const w of V) {
+    const c = w.cat = cat[w.id] || {}, b = c.bbox || [[-w.wid / 2, -w.len / 2, 0], [w.wid / 2, w.len / 2, 1.5]], two = w.bus && c.parts?.length === 2, ax = c.axles || [w.wb / 2, -w.wb / 2]; w.at = items.length; w.joint = two ? -c.joint[1] : 0; w.rear = two ? -ax[ax.length - 1] : 0; w.high = b[1][2]; w.body = [w.joint ? -w.joint : b[0][1], b[1][1]]; w.tail = two ? [b[0][1] + w.joint, 0] : null;
+    for (const id of two ? c.parts.map(q => q.glb) : [path(w.id)]) items.push({ id, p: [0, 0], z: -900, rot: 0, v: w.paint });
+  }
+  const P = {}, T = {}, A = [0, 0, 0, 0, 0], F = {}, R = {}, frameOf = (o, a) => { const h = (a.rot + 90) * D; o.x = a.x; o.y = a.y; o.z = a.z; o.c = Math.cos(h); o.s = Math.sin(h); o.u = Math.tan(a.up * D); o.rot = a.rot; return o; };
+  const pose = w => sim.pose(w.path, w.s + w.v * sim.rest - w.mid, w.wb, P); // the simulation runs in steps of 1/30 s, the picture shows what lies between
+  /** second half of the bus: hangs at the joint, its own axle follows the same lane */
+  function trailer(w, f) { const x = f.x - f.c * w.joint, y = f.y - f.s * w.joint, z = f.z - f.u * w.joint; sim.paths[w.path].at(w.s + w.v * sim.rest - w.mid - w.rear, A); const dx = x - A[0], dy = y - A[1], l = Math.hypot(dx, dy) || 1; T.x = x; T.y = y; T.z = z; T.rot = Math.atan2(dy, dx) / D - 90; T.up = Math.atan2(z - A[2], l) / D; T.side = A[3]; return T; }
+  for (const w of V) if (w.on) { const put = (i, a) => Object.assign(items[i], { p: [a.x, a.y], z: a.z, rot: a.rot, tilt: [a.up, a.side] }), a = pose(w); put(w.at, a); if (w.joint) put(w.at + 1, trailer(w, frameOf(F, a))); }
+  const cars = instancer.add({ asset: null, items, dynamic: true, cast: false }), moves = typeof cars.set === 'function', proxies = []; // without moving items the street stands still, like a photograph
+
+  // ---- lenses: three (vehicles) or two (people) places per signal head, then eight per vehicle: two brake lights, four indicators, two headlamps
+  const S = data.signals, first = []; let nSig = 0; for (const s of S) { first.push(nSig); nSig += s.ped ? 2 : 3; } const glow = glowMesh(nSig + N * 8);
+  S.forEach((s, i) => { const f = [-Math.sin(s.rot * D), -Math.cos(s.rot * D)]; for (let j = 0; j < (s.ped ? 2 : 3); j++) glow.put(first[i] + j, s.p[0], s.p[2] - j * s.dz, -s.p[1], s.r, f[0], f[1], s.ped ? (j ? WALK : STAND) : SYM[s.sym] ?? DISC, 1); });
+  function signals(t, k) { const c = [RED, AMBER, GREEN].map(q => q.map(v => v * k)); S.forEach((s, i) => { const j = first[i]; if (s.ped) { const w = walk(sim.cycles, s.ped, t); glow.light(j, c[0], w.red); glow.light(j + 1, c[2], w.green); } else { const l = lights(sim.cycles[s.g], t); glow.light(j, c[0], l.red); glow.light(j + 1, c[1], l.amber); glow.light(j + 2, c[2], l.green); } }); }
+  const beams = beamMesh(N), cast = castMesh(N + 2); scene.add(glow.mesh, beams.mesh);
+
+  // ---- the cars' sun shadows, drawn between depth and light
+  const lone = new THREE.Scene(); lone.add(cast.mesh); lone.matrixWorldAutoUpdate = false;
+  let dead = false; pipeline?.addPass?.('afterPrepass', ({ targets, camera }) => {
+    if (dead || !targets.ao || !cast.g.instanceCount || G.uSunDir.value.y < .03 || G.uSunE.value.y < .5) return; const old = renderer.getRenderTarget(), auto = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(targets.ao); renderer.render(lone, camera); renderer.autoClear = auto; renderer.setRenderTarget(old);
+  });
+
+  function place() {
+    const lamps = G.uLampB.value.w, cam = ctx.camera.position, blink = (sim.time * 1.45) % 1 < .5, B = beams.at, C = cast.at; let k = nSig, nb = 0, nc = 0, size = .05, wide = 1.7; beams.mesh.visible = lamps > .02;
+    const spot = (j, o, x, y, z, back, col, on, kind = BAR) => { if (on) glow.put(j, o.x + o.c * y + o.s * x, o.z + o.u * y + z, -(o.y + o.s * y - o.c * x), kind === BAR ? size : size * 1.25, back ? -o.c : o.c, back ? o.s : -o.s, kind, kind === BAR ? wide : 1.35); glow.light(j, col, on); }, head = HEAD.map(v => v * lamps);
+    const move = (i, a, show, w) => { if (moves) cars.set(i, a.x, a.y, show ? a.z : -900, a.rot, a.up, a.side, w.paint); const q = proxies[i]; if (q) { q.show(show); if (show) q.set(a.x, a.z, -a.y, a.rot, 1); } };
+    /** outline for the shadow: lower body and cabin; vans, lorries and buses are one box */
+    const shade = (o, [y0, y1], w) => { const m = (y0 + y1) / 2, l = (y1 - y0) / 2, H = w.high, tall = H > 1.9, i = nc++ * 4; C.iPos.array.set([o.x + o.c * m, o.z + o.u * m, -(o.y + o.s * m), o.rot * D], i); C.iBox.array.set([w.wid / 2, l, .24, H * (tall ? .7 : .62)], i); C.iTop.array.set(tall ? [w.wid * .485, l * .97, 0, H] : [w.wid * .4, l * .5, -l * .12, H], i); };
+    for (const w of V) {
+      const j = k; k += 8; if (!w.on) { move(w.at, { x: 0, y: 0, z: 0, rot: 0, up: 0, side: 0 }, false, w); if (w.joint) move(w.at + 1, { x: 0, y: 0, z: 0, rot: 0, up: 0, side: 0 }, false, w); for (let i = 0; i < 8; i++) glow.light(j + i, BRAKE, false); continue; }
+      const a = pose(w), f = frameOf(F, a), dx = cam.x - f.x, dy = -cam.z - f.y, show = !(Math.abs(dx * f.c + dy * f.s - w.mid) < w.len / 2 + 1.1 && Math.abs(dx * f.s - dy * f.c) < w.wid / 2 + .9 && cam.y - f.z < w.high + 1.6); move(w.at, a, show, w); // nobody drives through the camera
+      let r = f; if (w.joint) { const b = trailer(w, f); move(w.at + 1, b, show, w); r = frameOf(R, b); } size = w.bus ? .075 : .05; wide = w.bus ? 2.2 : 1.7;
+      const L = w.cat.lights || {}, t = L.tail?.length > 1 ? L.tail : null, h = L.head?.length > 1 ? L.head : null, o = w.joint, left = blink && w.blink > 0 && show, right = blink && w.blink < 0 && show; // [left, right]
+      spot(j, r, t?.[0][0] + .05, t?.[0][1] + o - .012, t?.[0][2], true, BRAKE, !!t && w.brake && show); spot(j + 1, r, t?.[1][0] - .05, t?.[1][1] + o - .012, t?.[1][2], true, BRAKE, !!t && w.brake && show); spot(j + 2, r, t?.[0][0] - .08, t?.[0][1] + o - .006, t?.[0][2] - .02, true, TURN, !!t && left); spot(j + 3, r, t?.[1][0] + .08, t?.[1][1] + o - .006, t?.[1][2] - .02, true, TURN, !!t && right);
+      spot(j + 4, f, h?.[0][0] - .13, h?.[0][1] + .02, h?.[0][2] - .02, false, TURN, !!h && left); spot(j + 5, f, h?.[1][0] + .13, h?.[1][1] + .02, h?.[1][2] - .02, false, TURN, !!h && right);
+      const lit = !!h && show && lamps > .02; spot(j + 6, f, h?.[0][0], h?.[0][1] + .03, h?.[0][2], false, head, lit, DISC); spot(j + 7, f, h?.[1][0], h?.[1][1] + .03, h?.[1][2], false, head, lit, DISC);
+      if (!show) continue; shade(f, w.body, w); if (w.tail) shade(r, w.tail, w);
+      if (lamps > .02) { const p = sim.paths[w.path], s = w.s + w.v * sim.rest + w.len / 2, y = w.body[1], z = i => { const u = i / (ROWS - 1); return p.at(Math.min(s + .4 + REACH * u * u, p.L), A)[2]; }; B.iPos.array.set([f.x + f.c * y, 0, -(f.y + f.s * y), lamps], nb * 4); B.iDir.array.set([f.c, -f.s, 0, 0], nb * 4); for (let i = 0; i < 4; i++) { B.iZa.array[nb * 4 + i] = z(i); B.iZb.array[nb * 4 + i] = z(i + 4); B.iZc.array[nb * 4 + i] = z(i + 8); } nb++; }
+    }
+    glow.flush(k, true); beams.g.instanceCount = nb; for (const q of Object.values(B)) q.needsUpdate = true; cast.g.instanceCount = nc; for (const q of Object.values(C)) q.needsUpdate = true;
+  }
+
+  const seenAt = new THREE.Vector3(1e6, 0, 0); let beat = -1, level = -1, ran = false, met = false, lampAt = -1; const self = {
+    sim, cars, glow, beams, cast, proxies, /** true: everything stands still. Pictures with a fixed number of frames show the opening moment, ?traffic=run lets it run there too */ hold: !!ctx.deterministic && ctx.params?.get?.('traffic') !== 'run',
+    /** back to the opening moment */ reset() { V.forEach((w, i) => Object.assign(w, opening[i])); sim.time = data.start?.t || 0; ran = false; },
+    /** after a failure: no lights without cars */ stop() { dead = true; glow.mesh.visible = beams.mesh.visible = false; try { cars.setVisible(false); } catch { /* the cars stay where they are */ } }, get count() { return V.filter(w => w.on).length; }, /** the lenses appear together with the signal heads */ set lit(v) { glow.mesh.visible = !!v; },
+    update(dt) {
+      if (!met && ctx.rt?.addProxy) { met = true; items.forEach((it, i) => { try { proxies[i] = ctx.rt.addProxy(it.id, { at: [it.p[0], it.z, -it.p[1], it.rot, 1], paint: it.v & 7, moving: true, visible: it.z > -800 }); } catch { proxies[i] = null; } }); }
+      const still = self.hold || !moves || ctx.photo?.busy || ctx.photo?.shown; if (!still) sim.step(dt);
+      const k = .5 + .5 * Math.min(1, Math.max(G.uSkyZen.value.y / 1.2, G.uSunE.value.y / 6)), b = Math.floor(sim.time * 20); if (b !== beat || Math.abs(k - level) > .01) { beat = b; level = k; signals(sim.time, k); if (still) glow.flush(nSig + N * 8, false); } // signal lamps are dimmed at night
+      const cam = ctx.camera.position, lamp = G.uLampB.value.w; if (!still || !ran || Math.abs(lamp - lampAt) > .02 || cam.distanceToSquared(seenAt) > .25) { ran = true; lampAt = lamp; seenAt.copy(cam); place(); }
+    },
+  };
+  signals(sim.time, 1); place(); return self;
+}

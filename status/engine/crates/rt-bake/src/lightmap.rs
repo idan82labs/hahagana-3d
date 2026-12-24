@@ -339,7 +339,7 @@ pub fn stitch(px: &mut [Vec<f32>], covered: &[bool], id: &[u32], seams: &[Seam],
             let v: Vec<f32> = list
                 .iter()
                 .map(|&i| {
-                    let (s, w) = near(i).filter(|j| ring[j] < k as u32).fold((0.0, 0.0), |a, j| (a.0 + shift.get(&j).copied().unwrap_or(0.0), a.1 + 1.0));
+                    let (s, w) = near(i).filter(|j| ring.get(j).is_some_and(|r| (*r as usize) < k)).fold((0.0, 0.0), |a, j| (a.0 + shift.get(&j).copied().unwrap_or(0.0), a.1 + 1.0));
                     s / f32::max(w, 1.0) * (1.0 - k as f32 / 6.0) / (1.0 - (k as f32 - 1.0) / 6.0)
                 })
                 .collect();
@@ -362,13 +362,13 @@ pub fn shrink(px: &[Vec<f32>], weight: &[f32], n: usize, k: u32) -> (Vec<Vec<f32
     (px.iter().map(|p| (0..m * m).map(|i| if w[i] > 0.0 { sum(&|j| p[j] * weight[j], i) / w[i] } else { 0.0 }).collect()).collect(), w.iter().map(|w| *w > 0.0).collect())
 }
 
-/// 8 bit with a square root curve: value = (texel / 255)² · scale. A fixed ordered pattern hides the steps in smooth gradients.
-pub fn encode(px: &[f32], scale: f32, n: usize, out: &mut [u8], ch: usize, dither: f32) {
+/// 0 … 1 to 8 bit. A fixed ordered pattern hides the steps in smooth gradients.
+pub fn encode(px: &[f32], n: usize, out: &mut [u8], ch: usize, dither: f32) {
     for (i, v) in px.iter().enumerate() {
         let (x, y) = (i % n, i / n);
         // interleaved gradient noise: neighbouring texels differ as much as possible, so bilinear filtering averages it out
         let g = (52.982_918 * ((0.067_110_56 * x as f32 + 0.005_837_15 * y as f32 + 0.1 * ch as f32).fract())).fract() - 0.5;
-        out[i * 4 + ch] = ((v.max(0.0) / scale).sqrt() * 255.0 + 0.5 + g * dither).clamp(0.0, 255.0) as u8;
+        out[i * 4 + ch] = (v * 255.0 + 0.5 + g * dither).clamp(0.0, 255.0) as u8;
     }
 }
 
@@ -425,10 +425,10 @@ mod tests {
     #[test]
     fn eight_bits_return_the_value() {
         let n = 64;
-        for v in [0.01f32, 0.5, 2.0] {
+        for v in [0.0707f32, 0.5, 1.0] {
             let mut o = vec![0u8; n * n * 4];
-            encode(&vec![v; n * n], 2.0, n, &mut o, 1, 1.0);
-            let mean = (0..n * n).map(|i| sq(o[i * 4 + 1] as f32 / 255.0) * 2.0).sum::<f32>() / (n * n) as f32;
+            encode(&vec![v; n * n], n, &mut o, 1, 1.0);
+            let mean = (0..n * n).map(|i| o[i * 4 + 1] as f32 / 255.0).sum::<f32>() / (n * n) as f32;
             assert!((mean / v - 1.0).abs() < 0.01, "{v} -> {mean}");
         }
     }

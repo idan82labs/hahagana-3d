@@ -15,7 +15,7 @@ use rt_core::tonemap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-pub const HELP: &str = "rt-bake render --scene scene.json | --building [--levels L05,L06] | --glb model.glb [--glb …]   [--ground material]
+pub const HELP: &str = "rt-bake render --scene scene.json | --building [--levels L05,L06] [--interiors: with partitions and furniture] | --glb model.glb [--glb …]   [--ground material]
   camera (building frame B):  --cam x,y,z --look x,y,z --fov 50 (vertical)  |  --shot name (data/shots.json)  --aperture 0 --focus metres
   light:    --time 19.3  --lamps auto|on|off|office=.5,street=0  --sky clear|none|uniform|file.hdr  --sun 1 (share of the clear-sky sun added to an HDR sky)
   quality:  --spp 128  --budget seconds  --bounces 8  --split 3 (panes followed on both sides)  --clamp 0 (kilonits, default: automatic)  --exact (unbiased: no clamp, no regularisation)
@@ -38,7 +38,7 @@ pub fn load(a: &Args) -> Result<Project, String> {
     }
     if a.flag("building") {
         let levels: Vec<&str> = a.text("levels").map_or(vec![], |l| l.split(',').collect());
-        p.add_building(&serde_json::json!({ "levels": levels }))?;
+        p.add_building(&serde_json::json!({ "levels": levels, "interiors": a.flag("interiors") }))?;
     }
     if let Some(m) = a.text("ground") {
         p.add_ground(m, 0.0, 400.0);

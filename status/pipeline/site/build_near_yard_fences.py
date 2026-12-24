@@ -27,8 +27,10 @@ def border(out=.13):
 
 
 def inner():
-    """inner fence: today's line at the red gate (data module), the survey behind it"""
-    w = line("f_yard_inner")[1]; q = [F.en2b(*v) for v in D.INNER]; return Path2(np.array(q + [tuple(v) for v in w.p if np.hypot(*(v - np.array(q[0]))) > 15.5]))
+    """dividing fence: today's line from the road corner (data module) to the rear fence"""
+    from shapely.geometry import LineString
+    from shapely.ops import substring
+    q = LineString([F.en2b(*v) for v in D.INNER]); e = q.intersection(LineString(line("f_yard_se")[1].p)); return Path2(np.array(substring(q, 0, q.project(e) - .06).coords if not e.is_empty else q.coords))
 
 
 def ahead(w, d):
@@ -78,7 +80,7 @@ def yard_nw(k):
 def yard_se(k):
     """tall blue-grey sheets, dark frame on the yard side (right of the path)"""
     f, w = line("f_yard_se"); h = f["h"]; p = k.part("site/fences/yard_se"); S = np.linspace(0, w.L, int(round(w.L)) + 1); panels(p, w, S, h, "#b9ccd4", "#aebfc6", seed=211, tilt=.015, uneven=.03, colours=["#b9ccd4", "#c3d2d8", "#aec4ce", "#c9d3d5"], lift=-.1)
-    P = np.arange(.2, w.L, 2.5); posts(p, w, P, h - .05, .07, .07, "yard_steel", "#3b3a39"); [rail(p, w, z, .035, .05, .06, "yard_steel", "#3f3f3e") for z in (.5, 1.55, h - .3)]
+    P = np.arange(.2, w.L, 2.5); posts(p, w, P, h - .05, .07, .07, "yard_steel", "#3b3a39"); [rail(p, w, z, .035, .05, .06, "yard_steel", "#3f3f3e", 5.0) for z in (.5, 1.55, h - .3)]
     for s in P[2::5]: a, b = off(w, s, .07), off(w, s, .9); p.beam((*a, float(gz(*a)) + 2.0), (*b, float(gz(*b)) - .2), .05, .05, K(p, "yard_steel", "#3b3a39"))
     x = k.part("site/fences/yard_se_rt", rt="proxy"); b = lambda s: gz(*w.at(s).T); slab_path(x, w, lambda s: b(s) - .3, lambda s: b(s) + h, .05, "yard_sheet", col("yard_sheet", "#b9ccd4"))
 
@@ -103,7 +105,7 @@ def yard_inner(k):
     p.beam((*wf.xy(wf.L / 2), (z0 + z1) / 2 - .1), (*wf.xy(wf.L / 2), (z0 + z1) / 2 + h), .06, .06, K(p, "yard_steel", bl))
     N = w.L; panels(p, w, np.linspace(C1 + .04, N, int(N - C1) + 1), h - .1, "#d8dbd8", "#c5c9c6", seed=222, tilt=.02, uneven=.05, colours=["#dcdfdc", "#ced4d5", "#e2e3df", "#bfc6c8"], rust=.8, dirt=.6)
     S = np.arange(C2, N, 2.5); posts(p, w, S[::2], h + .05, -.06, .07, "yard_steel", bl, tip=.32, side=-1); posts(p, w, S[1::2], h + .02, -.06, .07, "yard_steel", bl); [rail(p, w, z, -.04, .04, .05, "yard_steel", bl, S=np.r_[C1, S, N]) for z in (.35, 1.0, 1.65, h - .12)]
-    q = np.concatenate([np.arange(B2 + .15, C1 - .1, .22), np.arange(C1 + .1, C2, .22), np.arange(N - 9.5, N, .22)]); X = off(w, q, -.03); g = gz(X[:, 0], X[:, 1]); bars(p, "yard_steel", np.c_[X, g + .15], np.c_[X, g + h - .1], .005, col("yard_steel", bl), n=3)                       # welded mesh, only where it can be seen
+    q = np.concatenate([np.arange(B2 + .15, C1 - .1, .28), np.arange(C1 + .1, C2, .28), np.arange(N - 9.5, N, .28)]); X = off(w, q, -.03); g = gz(X[:, 0], X[:, 1]); bars(p, "yard_steel", np.c_[X, g + .15], np.c_[X, g + h - .1], .005, col("yard_steel", bl), n=3)                       # welded mesh, only where it can be seen
     for z in (.45, .75, 1.25, 1.5, 1.95): rail(p, w, z, -.03, .008, .008, "yard_steel", bl, S=[B2 + .1, (B2 + C1) / 2, C1, C2]); rail(p, w, z, -.03, .008, .008, "yard_steel", bl, S=np.linspace(N - 9.5, N, 5))
     for s, t in D.TALL_POSTS:                                                                                                                        # thin tall posts with an arm to the lot
         x, y = off(w, s, .12), off(w, s, .68); g = float(gz(*x)); p.beam((*x, g - .4), (*x, g + t), .05, .05, K(p, "yard_steel", "#5d6062")); p.beam((*x, g + t - .02), (*y, g + t + .22), .04, .04, K(p, "yard_steel", "#5d6062"))
@@ -145,7 +147,7 @@ def hashalom(k):
     """white sheets laid with horizontal ribs round the turning loop, upright ones along the road; right of the path = street side"""
     f, w = line("f_hashalom_loop"); h = f["h"]; p = k.part("site/fences/hashalom"); s0 = 132.0; n = int((s0) / 1.0); A = np.linspace(0, s0, n + 1); near = np.linspace(s0, w.L, int((w.L - s0) / 2.7) + 1); n2 = len(near) - 1
     panels(p, w, A, h, "#e6e8e6", "#cfd2d0", seed=231, colours=["#e6e8e6", "#dfe3e3", "#eceeec", "#e6e8e6", "#c9d9e2", "#e1e2dd"], tilt=.03, uneven=.04); panels(p, w, near, h, "#eceeec", "#d3d6d4", seed=232, horizontal=True, tilt=.10, uneven=.09, colours=["#eceeec", "#e3e7e8", "#f0f1ef", "#dfe6ea", "#e9ebe9"], bent=.75, missing=(int(n2 * .62),), rust=.3)
-    posts(p, w, np.arange(.5, s0, 2.5), h - .05, -.06, .06, "yard_rust", "#6d5a4c"); posts(p, w, near, h + .12, -.07, .07, "yard_rust", "#4e3a30"); [rail(p, w, z, -.035, .04, .05, "yard_wood", "#8f7d66", 5.0, S=np.linspace(0, s0, 27)) for z in (.45, h - .35)]
+    posts(p, w, np.arange(.5, s0, 5.0), h - .05, -.06, .07, "yard_rust", "#6d5a4c"); posts(p, w, near, h + .12, -.07, .07, "yard_rust", "#4e3a30"); [rail(p, w, z, -.035, .04, .05, "yard_wood", "#8f7d66", 5.0, S=np.linspace(0, s0, 27)) for z in (h - .45,)]
     m = MATS["yard_corr"]["_avg"]
     for i, (s, z, r_, c) in enumerate(((150, .9, .5, "#2f6f9a"), (171, 1.0, .45, "#3a3d42"), (196.5, 1.1, .55, "#7a2f55"), (224, .8, .5, "#3d6f4b"))):                                    # sprayed scribbles, illegible
         a = np.linspace(0, 1, 15); q = s + (a - .5) * r_ * 3.4; zz = z + .22 * np.sin(a * 21 + i) + .10 * np.sin(a * 47); X = np.c_[off(w, q, .085), gz(*w.at(q).T) + zz]; d = np.gradient(X, axis=0); v = _norm(np.cross(d, np.r_[off(w, q[:1], 1.0)[0] - off(w, q[:1], 0.0)[0], 0])); grid(p, "yard_sheet", np.stack([X - v * .035, X + v * .035], 1), np.zeros((15, 2, 2)), col("yard_sheet", c), N=np.r_[off(w, q[:1], 1.0)[0] - off(w, q[:1], 0.0)[0], 0], flip=True)
@@ -163,10 +165,10 @@ def cemetery_nw(k):
 def stone_wall_yard(k):
     """rubble wall between the lower gravel lot and the sidewalk (right of the path), light coping with the railing"""
     f, w = line("w_yard_stone"); fr, rw = line("f_sidewalk_ne"); w, rw = ahead(w, .5), ahead(rw, .5); T = .36; S = np.linspace(0, w.L, 60); r = tz(*off(w, S, .42).T); r = np.minimum(np.maximum(r, np.interp(S, w.s, rw.z) - .6), np.interp(S, w.s, rw.z) + .3); r = np.convolve(np.pad(r, 3, mode="edge"), np.ones(7) / 7, "valid"); top = lambda s: np.interp(s, S, r) + .10; lot = lambda s: np.minimum(gz(*off(w, s, -.55).T), top(s) - .35)
-    p = k.part("site/walls/yard_stone"); left = Path2(off(w, w.s.clip(0, w.L - 1e-6), -T / 2)); q = lambda s: s / left.L * w.L; rubble(p, left, lambda s: top(q(s)) - .10, lambda s: lot(q(s)) - .06, (.42, .30), 251, -1, .045, ("#b9ab90", "#aa9a7f", "#c4b89f", "#a8987c", "#b7a587", "#c9bda6", "#a18f70"), mortar="#b8ad98", base=.35)
+    p = k.part("site/walls/yard_stone"); left = Path2(off(w, w.s.clip(0, w.L - 1e-6), -T / 2)); q = lambda s: s / left.L * w.L; rubble(p, left, lambda s: top(q(s)) - .10, lambda s: lot(q(s)) - .06, (.48, .33), 251, -1, .045, ("#b8ab95", "#b0a48c", "#beb39d", "#aea18a", "#b7a98f", "#c1b6a1", "#ab9e87"), mortar="#b6ab97", dirt=.2, base=.35, var=(.90, 1.07))
     s = np.linspace(0, w.L, 46); cw = T / 2 + .06; P = lambda t, z: np.c_[off(w, s, t), top(s) + z]; prof = [(cw - .10, -.45), (cw - .10, -.10), (cw, -.10), (cw, -.012), (cw - .012, 0), (-cw + .012, 0), (-cw, -.012), (-cw, -.10), (-T / 2, -.10)]; u = 0
     for i, ((a, za), (b, zb)) in enumerate(zip(prof[:-1], prof[1:])):
-        G = np.stack([P(a, za), P(b, zb)], 1); d = math.hypot(b - a, zb - za); c = mix(np.broadcast_to(lin("#d8d3c7"), (len(s), 2, 3)), lin("#8a8274"), .45 * ss(.4, .8, vn(s[:, None] * 1.1, u, 252)) * (.6 if i == 4 else 1)); grid(p, "yard_concrete", G, np.stack([np.broadcast_to(s[:, None], (len(s), 2)), np.broadcast_to([u, u + d], (len(s), 2))], -1), np.concatenate([np.clip(c / .805, 0, 1), np.full((len(s), 2, 1), .7 if i in (0, 1, 7) else 1.0)], -1), flip=False); u += d
+        G = np.stack([P(a, za), P(b, zb)], 1); d = math.hypot(b - a, zb - za); c = mix(np.broadcast_to(lin("#d8d3c7"), (len(s), 2, 3)), lin("#8a8274"), .45 * ss(.4, .8, vn(s[:, None] * 1.1, u, 252)) * (.6 if i == 4 else 1)); grid(p, "yard_concrete", G, np.stack([np.broadcast_to(s[:, None], (len(s), 2)), np.broadcast_to([u, u + d], (len(s), 2))], -1), np.concatenate([np.clip(c / .805, 0, 1), np.full((len(s), 2, 1), .7 if i in (0, 1, 7) else 1.0)], -1), flip=True); u += d
     q = k.part("site/walls/sidewalk_railing"); pickets(q, rw, top, fr["h"], c="#41352f")
     x = k.part("site/walls/yard_stone_rt", rt="proxy"); slab_path(x, w, lambda s: lot(s) - .35, top, T, "yard_stone", col("yard_stone", "#cbb994")); rails(x, rw, top, fr["h"], "#41352f")
 
@@ -179,7 +181,7 @@ def rails(x, w, foot, h, c):
 def cemetery_walls(k):
     """rubble wall along the road to the stadium, white barrier at the old track, rows of field stones"""
     f, w = line("w_cemetery_se"); T = .45; S = np.linspace(0, w.L, 90); cem, road = gz(*off(w, S, .7).T), tz(*off(w, S, -.8).T); t = np.clip(np.maximum(road + .62, cem + 1.0), cem + .9, cem + 2.3); t = np.convolve(np.pad(t, 3, mode="edge"), np.ones(7) / 7, "valid"); top = lambda s: np.interp(s, S, t); p = k.part("site/walls/cemetery_se"); tint = ("#cbbda3", "#b9a988", "#d6cbb6", "#a8977a", "#c4b9a4")
-    a = Path2(off(w, w.s.clip(0, w.L - 1e-6), T / 2)); rubble(p, a, lambda s: top(s / a.L * w.L) - .06, lambda s: gz(*a.at(s).T) - .05, (.80, .46), 261, 1, .06, tint, dirt=.45, base=.35); b = Path2(off(w, w.s.clip(0, w.L - 1e-6), -T / 2)); rubble(p, b, lambda s: top(s / b.L * w.L) - .06, lambda s: np.minimum(tz(*b.at(s).T), top(s / b.L * w.L) - .3) - .05, (1.0, .52), 262, -1, .05, tint, dirt=.45, base=.35)
+    a = Path2(off(w, w.s.clip(0, w.L - 1e-6), T / 2)); rubble(p, a, lambda s: top(s / a.L * w.L) - .06, lambda s: gz(*a.at(s).T) - .05, (.95, .54), 261, 1, .06, tint, dirt=.45, base=.35); b = Path2(off(w, w.s.clip(0, w.L - 1e-6), -T / 2)); rubble(p, b, lambda s: top(s / b.L * w.L) - .06, lambda s: np.minimum(tz(*b.at(s).T), top(s / b.L * w.L) - .3) - .05, (1.25, .62), 262, -1, .05, tint, dirt=.45, base=.35)
     s = np.linspace(0, w.L, 60); jag = lambda s: top(s) - .06 + .05 * (vn(s * 1.6, 0, 263) - .3); G = np.stack([np.c_[off(w, s, v), jag(s)] for v in (T / 2 + .03, -T / 2 - .03)], 1); c = mix(np.broadcast_to(lin("#c9bea8"), (60, 2, 3)), lin("#7f7663"), .7 * vn(s[:, None] * 1.3, [[0, 5.0]], 264)); grid(p, "yard_stone", G, np.stack([np.repeat(s[:, None], 2, 1), np.tile([0, T], (60, 1))], -1), np.concatenate([np.clip(c / .784, 0, 1), np.ones((60, 2, 1))], -1), N=(0, 0, 1.0)); x = k.part("site/walls/cemetery_rt", rt="proxy"); slab_path(x, w, lambda s: gz(*off(w, s, .5).T) - .3, top, T, "yard_stone", col("yard_stone", "#c4b699"), 9)
     f, w = line("w_gate_track"); wf = WF(w.p[0], w.p[-1]); g = float(gz(*w.p.T).min()); p = k.part("site/walls/gate_track"); t = .2
     for q in (wf, WF(wf.xy(wf.L, -t), wf.xy(0, -t))): skin(p, "yard_concrete", q, 0, q.L, g - .35, g + f["h"], ds=.6, dz=.3, c=weather("yard_concrete", "#e9e7e1", 265, foot=.5, top=.3))

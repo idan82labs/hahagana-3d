@@ -14,6 +14,8 @@ This file is the single source of truth between teams. If reality forces a chang
 - **References are not assets**: brochure pages, GovMap ortho-photos and 360° panoramas live in the scratchpad and are for looking/measuring only. Never copy them (or crops/derived textures) into the repo. Ship only: our own work, CC0 (Poly Haven, ambientCG), OSM (ODbL), Copernicus DEM / Sentinel-2. Log every third-party item in `status/data/credits/<team>.json` (`[{name,author,license,url,used_for}]`).
 - **Privacy**: no user names/e-mails in requests, files or headers. Generic User-Agent only.
 - **Machine**: 4 cores, 15 GB RAM, no GPU, shared by ~10 agents. Wrap anything that is CPU-heavy for >10 s (bpy renders, bakes, cargo release builds, texture encodes, Chromium screenshots) in `status/tools/heavy <cmd…>` (served in order of arrival in two lanes of 2 jobs each: *look* = `node …`, pictures and browser tests; *batch* = everything else, lower priority). Keep any single check/measurement script ≤ ~60 s; split long work into independent parts. Kill only processes you started. Temp files go to `$SCRATCH/<your-team>/`, not the repo.
+- **After every change in `src/`** run `/tmp/claude-0/s/725425805060/scratchpad/lead/lint/run.sh /home/user/hahagana-3d/status` (2 s: undefined names, double declarations). Ten people edit at once; one missing import stops the page for all.
+- **Pictures of the whole app come from the picture desk**: one page load serves the requests of all teams, see `/tmp/claude-0/s/725425805060/scratchpad/desk/README.txt`. Own app pages only for functional tests and shader benches.
 - `SCRATCH=/tmp/claude-0/s/725425805060/scratchpad`
 - No model names, no AI attributions in files.
 
@@ -117,7 +119,7 @@ Glass ids (special shader): `glass_facade glass_spandrel glass_retail glass_balu
 Vanilla ES modules, import map to `../vendor/three` (r187), **no bundler**. WebGL2. Fully custom materials (ShaderMaterial, GLSL3) – no MeshStandardMaterial in the product.
 - `createX(ctx)` returns `{ group?, update?(dt, ctx), resize?, dispose? }`. `ctx = { renderer, scene, camera, store, assets, frames, levels, offices, materials, quality, events, pipeline, sun, rt }`.
 - `store` (`src/core/store.js`): observable state – `time` (hours, local), `level`, `office`, `layouts{officeId}`, `palettes{officeId}`, `mode` (orbit|walk|office|tour|photo), `cutaway`, `explode`, `lights`, `weather`, `quality`, `lang`.
-- URL params make every frame reproducible: `?shot=<name in data/shots.json>&time=18.9&q=high&ui=0&frames=8`. When stable the page sets `window.__READY=true`.
+- URL params make every frame reproducible: `?shot=<name in data/shots.json>&time=18.9&q=high&ui=0&frames=8`. When stable the page sets `window.__READY=true`. Navigation lifts a preset's eye to at least 1.5 m above the surveyed ground (needed for `sw_facade`, `street_day`); `exact=1` keeps the camera of the file.
 - Frame: cached cascaded shadows → depth/normal prepass → GTAO → opaque HDR (RGBA16F) + sky → copy → glass (ray-traced reflections + refraction of the copy) → TAA → bloom + auto exposure → AgX grade, sharpen, dither.
 - Shared uniforms live in `src/render/globals.js`; every shader (including reflection-hit shading) uses the same sun, sky, fog and lamp values.
 - Building interior uses per-office state (`palette, lamp dimmer, flags, layout`) in a data texture indexed by `_OFFICE`.

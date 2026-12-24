@@ -1,4 +1,5 @@
 """Shops of the ground floor: one character per tenant, picked by the name on the sign (see STYLE)."""
+from shapely.ops import nearest_points
 from l00_goods import *
 from l00_lobby import behind, cover_rects, spread, touches
 
@@ -51,11 +52,12 @@ class Shop:
                 if max(X) - min(X) > .1: l = Loc(s.C.ceil, f.P(max(X), .003), f.rot + 180); rect(l, mat, 0, max(X) - min(X), Z, Z + h, 0)
 
     def spots(s, px, pd, keep=.45, rim="metal_black", r=.07, off=(0, 0), avoid=None):
-        A_ = s.area.buffer(-keep); n = 0; x = math.ceil((s.x0 + .3) / px) * px + off[0]
+        A_ = s.area.buffer(-keep); off_ = s.area.buffer(-.8); n = 0; x = math.ceil((s.x0 + .3) / px) * px + off[0]
         while x < s.x1:
             d = 1.1 + off[1]
             while d < s.dep:
-                p = s.at(x, d); d += pd
+                p = s.at(x, d); d += pd; q = off_.distance(Point(p)) if not off_.is_empty else 0
+                if 0 < q < .4: c = nearest_points(off_, Point(p))[0]; p = np.array([c.x, c.y])                            # not right at a wall: the pool of light on it would burn out
                 if A_.covers(Point(p)) and (avoid is None or not avoid.covers(Point(p))): s.C.spot(p, Z, r, "bld_spot_shop", rim); n += 1
             x += px
         return n
@@ -165,7 +167,7 @@ def boards(s, W, x, ids, z=0.0, gap=.35, y=-.001, k=1.0, foot_=None):
 # ---------------------------------------------------------------------------- characters
 def coffee(s):
     """corner cafe: cream brick tiles, chalk boards, oak shelves, herringbone wall, light plank ceiling, black domes"""
-    C, r = s.C, s.rnd; C.lay(s.r, "wood_oak_floor", s.ang - 90); plank_ceiling(s, "bld_plank_oak"); s.edge("bld_plank_oak"); herr = max((f for f in s.side if abs(f.n @ s.v) > .7), key=lambda f: f.L, default=None); f0 = s.fe[0] if s.fe else None
+    C, r = s.C, s.rnd; C.lay(s.r, "bld_floor_oak", s.ang - 90); plank_ceiling(s, "bld_plank_oak"); s.edge("bld_plank_oak"); herr = max((f for f in s.side if abs(f.n @ s.v) > .7), key=lambda f: f.L, default=None); f0 = s.fe[0] if s.fe else None
     for f in s.walls:
         W = s.W(f)
         if f is herr: W.sheet("bld_herringbone")
@@ -240,7 +242,7 @@ def cafe_side(s, W, r):
 
 def sandwich(s):
     """sandwich bar: olive tiles, timber canopy over the counter, dark open ceiling"""
-    C, r = s.C, s.rnd; C.lay(s.r, "terrazzo", s.ang); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0)
+    C, r = s.C, s.rnd; C.lay(s.r, "bld_terrazzo", s.ang); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0)
     for f in s.walls:
         W = s.W(f)
         if f in s.back: split_wall(W, "bld_zellige_olive", "bld_paint_cream", 2.75, "brass_brushed" if "brass_brushed" in MAT else "bronze_dark")
@@ -289,7 +291,7 @@ def side_panelled(s, W, wood, paint, h, r, pics=True):
 
 def gallery(s):
     """art gallery: white room, polished concrete, free-standing walls, tracks; the exhibition room at the rear has an oak floor, a dark ceiling and one ink wall"""
-    C, r = s.C, s.rnd; show = s.r.style == "show"; top = "bld_ceiling_dark" if show else "bld_paint_gallery"; C.lay(s.r, "wood_oak_floor" if show else "concrete_polished", s.ang if show else 0, (0, 0)); down(C.ceil, top, s.area, Z); C.cover(s.area, Z); s.edge(top); ink = max((f for f in s.walls if show and not f.h), key=lambda f: f.L, default=None); art = ("gallery_painting", "gallery_painting_b", "gallery_painting_c"); have = any(i["id"].startswith("gallery_painting") for i in s.items); k = 0
+    C, r = s.C, s.rnd; show = s.r.style == "show"; top = "bld_ceiling_dark" if show else "bld_paint_gallery"; C.lay(s.r, "bld_floor_oak" if show else "bld_floor_polished", s.ang if show else 0, (0, 0)); down(C.ceil, top, s.area, Z); C.cover(s.area, Z); s.edge(top); ink = max((f for f in s.walls if show and not f.h), key=lambda f: f.L, default=None); art = ("gallery_painting", "gallery_painting_b", "gallery_painting_c"); have = any(i["id"].startswith("gallery_painting") for i in s.items); k = 0
     for f in s.walls + s.cols:
         W = s.W(f); W.sheet("bld_paint_ink" if f is ink else "bld_paint_gallery")
         for a, b in intervals(0, f.L, [(q[0], q[1]) for q in W.holes(LAP) if q[2] <= 0]): rect(W.lo, "bld_joint_dark", a, b, .0, .022, -.0012)                 # shadow joint above the floor
@@ -313,7 +315,7 @@ def gallery(s):
 
 def bar(s):
     """restaurant bar: smoked oak, ink walls, back-lit bottles, curtains, walnut floor"""
-    C, r = s.C, s.rnd; low = [i for i in s.items if i["id"] == "cabinet_low"]; s.C.skip += [i for i in s.items if i["id"] in BACKBAR] + low; C.lay(s.r, "wood_walnut_floor", s.ang - 90); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0)
+    C, r = s.C, s.rnd; low = [i for i in s.items if i["id"] == "cabinet_low"]; s.C.skip += [i for i in s.items if i["id"] in BACKBAR] + low; C.lay(s.r, "bld_floor_walnut", s.ang - 90); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0)
     for f in s.walls:
         W = s.W(f)
         if f is f0:
@@ -378,7 +380,7 @@ def bottle_wall(s, W, a, b, r):
 
 def bakery(s):
     """biscuit bakery: clay tiles, blush plaster with arched niches, bread racks"""
-    C, r = s.C, s.rnd; C.lay(s.r, "terrazzo", s.ang + 45, color=(1.0, .95, .90, 1)); down(C.ceil, "bld_paint_cream", s.area, Z); C.cover(s.area, Z); s.edge("bld_paint_cream"); f0, x0, d0 = s.fe or (None, 0, 0)
+    C, r = s.C, s.rnd; C.lay(s.r, "bld_terrazzo", s.ang + 45, color=(1.0, .95, .90, 1)); down(C.ceil, "bld_paint_cream", s.area, Z); C.cover(s.area, Z); s.edge("bld_paint_cream"); f0, x0, d0 = s.fe or (None, 0, 0)
     deep = {id(f): q for f in s.walls if f is not f0 and f.L > 4.2 for q in [s.stretch(f, .40)] if q}; e0, e1 = (.55 if f0 is not None and any(min(math.dist(c, f.P(q)) for q in deep[id(f)]) < .1 for f in s.walls if id(f) in deep) else .2 for c in ((f0.a, f0.b) if f0 is not None else (0, 0)))
     for f in s.walls:
         W = s.W(f)
@@ -447,7 +449,7 @@ def arches(s, W, r, A0=0.0, B0=None):
 
 def mate(s):
     """rear cafe: cream walls with pictures and shelves, brown panelled wall, wood-wool islands under a dark ceiling"""
-    C, r = s.C, s.rnd; C.lay(s.r, "wood_oak_floor", s.ang); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0); big = max((f for f in s.side), key=lambda f: f.L, default=None)
+    C, r = s.C, s.rnd; C.lay(s.r, "bld_floor_oak", s.ang); dark_ceiling(s); s.edge("bld_ceiling_dark"); f0, x0, d0 = s.fe or (None, 0, 0); big = max((f for f in s.side), key=lambda f: f.L, default=None)
     for f in s.walls:
         W = s.W(f)
         if f is f0:
@@ -473,7 +475,7 @@ def mate(s):
 
 def store(s):
     """unit without a known name: neutral fit-out"""
-    C, r = s.C, s.rnd; C.g.problems.append(f"{s.r.id}: no style for '{s.r.label}', neutral shop"); C.lay(s.r, "concrete_polished", 0, (0, 0)); down(C.ceil, "bld_paint_cream", s.area, Z); C.cover(s.area, Z); s.edge("bld_paint_cream")
+    C, r = s.C, s.rnd; C.g.problems.append(f"{s.r.id}: no style for '{s.r.label}', neutral shop"); C.lay(s.r, "bld_floor_polished", 0, (0, 0)); down(C.ceil, "bld_paint_cream", s.area, Z); C.cover(s.area, Z); s.edge("bld_paint_cream")
     for f in s.walls + s.cols: W = s.W(f); W.sheet("bld_paint_cream"); W.skirt("bronze_dark", .07, .008); f.L > 3 and not f.column and pictures_dark(s, W, r)
     s.spots(2.4, 2.4); s.tracks((1.2,), 1.9)
 

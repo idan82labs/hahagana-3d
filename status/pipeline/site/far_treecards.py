@@ -75,12 +75,13 @@ def card(name, var, el):
 
 
 # ---------------------------------------------------------------- pictures of the detailed trees of the trees team (pipeline/site/trees), as soon as a species exists there
-TEAM = {  # species: [(tree, bearing, crown only, tint of the leaves)] x 4
-    "broad": [("ficus_a", 30, 0, (1.30, 1.10, .95)), ("ficus_a", 150, 0, (1.18, 1.05, 1.0)), ("ficus_a", 230, 0, (1.42, 1.14, .85)), ("ficus_a", 310, 0, (1.10, 1.0, .95))],
-    "ficus": [("ficus_a", a, 0, (.92, .95, .95)) for a in (0, 90, 190, 270)], "olive": [("olive_a", a, 0, (1, 1, 1)) for a in (10, 100, 200, 290)], "pine": [("pine_aleppo_a", a, 0, (1, 1, 1)) for a in (20, 110, 200, 300)],
-    "cypress": [("cypress_a", a, 0, (1, 1, 1)) for a in (0, 90, 180, 270)], "eucalyptus": [("eucalyptus_b", a, 0, (1, 1, 1)) for a in (0, 80, 170, 260)], "palm": [("washingtonia_a", a, 0, (.74, .64, .80)) for a in (0, 90, 180, 270)],
-    "shrub": [("olive_a", 60, 1, (.95, .92, .80)), ("ficus_a", 60, 1, (1.25, 1.12, .95)), ("olive_a", 240, 1, (1.05, .98, .72)), ("ficus_a", 200, 1, (1.05, .98, .9))]}
-
+TEAM = {  # species: [(tree, bearing, crown only, tint of the leaves)] x 4: upper left, upper right, lower left, lower right. Cypress and palm: left the slim form, right the wide one (far_build.py picks by the shape of the tree)
+    "broad": [("carob_a", 30, 0, (1, 1, 1)), ("ficus_b", 150, 0, (1.24, 1.08, .95)), ("jacaranda_a", 230, 0, (1, 1, 1)), ("carob_b", 310, 0, (1.06, 1.02, .95))],
+    "ficus": [("ficus_a", 0, 0, (.92, .95, .95)), ("ficus_b", 90, 0, (.92, .95, .95)), ("ficus_b", 200, 0, (.96, .97, .92)), ("ficus_a", 270, 0, (.92, .95, .95))],
+    "olive": [("olive_a", 10, 0, (1, 1, 1)), ("olive_b", 100, 0, (1, 1, 1)), ("olive_b", 200, 0, (1, 1, 1)), ("olive_a", 290, 0, (1, 1, 1))], "pine": [("pine_aleppo_a", a, 0, (1, 1, 1)) for a in (20, 110, 200, 300)],
+    "cypress": [("cypress_a", 0, 0, (1, 1, 1)), ("broad_cypress_a", 0, 0, (1, 1, 1)), ("cypress_b", 90, 0, (1, 1, 1)), ("broad_cypress_b", 90, 0, (1, 1, 1))], "eucalyptus": [("eucalyptus_b", 0, 0, (1, 1, 1)), ("eucalyptus_a", 80, 0, (1, 1, 1)), ("eucalyptus_a", 200, 0, (1, 1, 1)), ("eucalyptus_b", 260, 0, (1, 1, 1))],
+    "palm": [("washingtonia_a", 0, 0, (.74, .64, .80)), ("date_palm_a", 90, 0, (.9, .9, .95)), ("washingtonia_b", 180, 0, (.74, .64, .80)), ("date_palm_b", 270, 0, (.9, .9, .95))],
+    "shrub": [("olive_a", 60, 1, (.95, .92, .80)), ("carob_a", 60, 1, (1.1, 1.05, .95)), ("olive_b", 240, 1, (1.05, .98, .72)), ("ficus_a", 200, 1, (1.05, .98, .9))]}
 
 def team(tree, bearing, crown, tint, el=math.radians(8)):
     sys.path.insert(0, str(HERE / "trees")); import far as T
@@ -99,7 +100,7 @@ def team(tree, bearing, crown, tint, el=math.radians(8)):
 
 
 # mean colour of a sunlit crown with its own small shadows in it (linear), read off the drone panoramas; the leaves of the detailed trees are lighter because there the shadows are computed
-CROWN = dict(broad=(.062, .094, .031), ficus=(.048, .081, .025), olive=(.104, .121, .078), pine=(.054, .076, .032), cypress=(.034, .052, .022), eucalyptus=(.088, .104, .056), palm=(.098, .112, .052), shrub=(.074, .088, .038))
+CROWN = dict(broad=(.062, .094, .031), ficus=(.048, .081, .025), olive=(.104, .121, .078), pine=(.054, .076, .032), cypress=(.042, .063, .028), eucalyptus=(.088, .104, .056), palm=(.098, .112, .052), shrub=(.074, .088, .038))
 
 
 def balance(A):

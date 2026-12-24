@@ -1,0 +1,38 @@
+[
+ {
+  "item": "City bus: exact type and livery",
+  "what_is_missing": "The brochure renders and the panoramas show the articulated bus only from a distance; no drawing of the type that serves the line is available.",
+  "what_we_assumed": "Generic articulated bus, 18.75 x 2.55 m, three axles, four doors on the right (one single, three double), neutral red and grey livery, amber display with neutral dashes instead of a destination, no operator's marks.",
+  "confidence": 0.5
+ },
+ {
+  "item": "Makes and models of the cars, vans and lorries",
+  "what_is_missing": "No list of the vehicles; real designs must not be reproduced.",
+  "what_we_assumed": "Own designs with the dimensions that are usual in each class (wheelbase, track, overhangs, height); no badges or brand marks.",
+  "confidence": 0.8
+ },
+ {
+  "item": "Number plates",
+  "what_is_missing": "Real plates must not be shown.",
+  "what_we_assumed": "Yellow plate of 520 x 112 mm with the neutral figures 00-000-00 on cars, lorries and the bus; the scooter has a plain yellow plate without figures.",
+  "confidence": 0.9
+ },
+ {
+  "item": "Colours of the vehicles",
+  "what_is_missing": "No statistics for this site.",
+  "what_we_assumed": "paint_mix in data/vehicles.json per type; with the parked types of the site it gives white 44 %, silver and grey 31 %, black 11 %, blue 7 %, red 4 %. Parked cars take the colour seen in the survey where there is one.",
+  "confidence": 0.6
+ },
+ {
+  "item": "Lorries on the road to the cement works and the materials yard",
+  "what_is_missing": "The types that really use the road are not documented.",
+  "what_we_assumed": "Three-axle tipper with a grey steel body, light box lorry and flatbed lorry with a loading crane.",
+  "confidence": 0.5
+ },
+ {
+  "item": "Bend of the bus joint",
+  "what_is_missing": "The smallest curve radius the bus has to follow in the model was not given.",
+  "what_we_assumed": "The generator closes the joint with bellows that overlap by 31 degrees to each side (pictures checked at 12 and 27 degrees, more was not looked at). Files exported before this change have a gap on the outer side of a bend.",
+  "confidence": 0.7
+ }
+]

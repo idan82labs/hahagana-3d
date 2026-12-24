@@ -5,6 +5,7 @@
 Reads data/plan (common + Lxx), data/layouts/Lxx.json (partitions of layout `plan`: lamps keep clear of them; key `common`: shelter furniture), data/offices.json,
 data/furniture.json, data/materials.json, data/levels.json. Writes
   assets/geo/bld_L01.glb ... bld_L06.glb   nodes <Lxx>/floor slab walls ceiling lights core and proxy (coarse, for reflections only), z = 0 at the finished floor; L06 serves floors 6-10
+                                           (a model that comes out the same as before keeps its file and with it the light map coordinates added by pipeline/bake/unwrap.py)
   data/instances/bld_L01.json ... L10.json  complete list per storey (own office indices and floor numerals): {"level", "asset": null, "items": [{id, p, z, rot, wd?, office, part, ref}]}
                                             = argument of instancer.add() once grouped by part + office; hide parts "lights" and "ceiling" (and "signs" with z > 2) in the cutaway
   data/lights/L01.json ... L10.json         [{office, c, size, rot, klm, color, kind}] emitting faces that look down (kind = catalogue id or line | joint | lift)
@@ -52,6 +53,22 @@ def dump(path, head, key, items):
     tmp.write_text("[\n" + rows + "\n]\n" if head is None else json.dumps(head, ensure_ascii=False)[:-1] + f', "{key}": [\n{rows}\n]}}\n'); tmp.replace(path)
 
 
+def model(path):
+    """JSON and binary part of a GLB without the light map coordinates that pipeline/bake/unwrap.py appends (asset.extras.lightmap: where they begin)"""
+    b = path.read_bytes(); n = int.from_bytes(b[12:16], "little"); j = json.loads(b[20:20 + n]); d = b[28 + n:]; x = j["asset"].get("extras", {}).pop("lightmap", None)
+    if x:
+        if not j["asset"]["extras"]: del j["asset"]["extras"]
+        for m in j["meshes"]:
+            for p in m["primitives"]: p["attributes"].pop("TEXCOORD_1", None)
+        del j["accessors"][x["accessors"]:], j["bufferViews"][x["views"]:]; d = d[:x["bytes"]]; j["buffers"][0]["byteLength"] = x["bytes"]
+    return j, d
+
+
+def same_model(a, b):
+    try: return model(a) == model(b)
+    except (OSError, ValueError, KeyError): return False                        # none there yet, or damaged
+
+
 def stale(root, lv):
     """is a source of this storey newer than what was written from it, or has a lamp changed its colour?"""
     D = ROOT / "data"; src = [D / p for p in (f"plan/{lv}.json", "plan/common.json", f"layouts/{lv}.json", "offices.json", "levels.json", "furniture.json")] + [p for p in Path(__file__).resolve().parent.glob("interior*.py") if p.stem != "interior_check"]
@@ -65,19 +82,22 @@ def main():
     root = Path(a.out) if a.out else ROOT; interior_fit.OUT = root
     for lv in a.level.split(","):
         if a.stale and not stale(root, lv): print(f"{lv}: up to date"); continue
-        t = time.time(); L, B, F = build(lv); (root / "assets/geo").mkdir(parents=True, exist_ok=True); f = root / f"assets/geo/bld_{lv}.glb"; tmp = f.with_suffix(".tmp"); B.k.save(tmp, quiet=True); os.utime(tmp, (t, t)); tmp.replace(f)      # dated when reading began: --stale then sees sources saved meanwhile
+        t = time.time(); L, B, F = build(lv); (root / "assets/geo").mkdir(parents=True, exist_ok=True); f = root / f"assets/geo/bld_{lv}.glb"; tmp = f.with_suffix(".tmp"); B.k.save(tmp, quiet=True)
+        kept = same_model(f, tmp)                                               # nothing changed: the file stays as it is, with the light map coordinates in it
+        if kept: tmp.unlink()
+        os.utime(f if kept else tmp, (t, t)); kept or tmp.replace(f)            # dated when reading began: --stale then sees sources saved meanwhile
         for q in SAME.get(lv, (lv,)):
             G = F if q == lv else storey_of(F, L, q)
             dump(root / f"data/instances/bld_{q}.json", {"schema": "status-instances/1", "level": q, "frame": "B, z above the finished floor of the level", "asset": None}, "items", G.items); dump(root / f"data/lights/{q}.json", None, None, G.lamps)
         n = {p.name.split("/")[1]: p.tri_count() for p in B.k.parts.values()}
-        print(f"{lv}: {sum(n.values())} tris {n}, {f.stat().st_size / 1e6:.2f} MB, {len(F.items)} instances, {len(F.lamps)} lamps {sum(l['klm'] for l in F.lamps):.0f} klm, offices {'from offices.json' if L.final_ix else 'PROVISIONAL'}, {time.time() - t:.1f} s")
+        print(f"{lv}: {sum(n.values())} tris {n}, {f.stat().st_size / 1e6:.2f} MB, {len(F.items)} instances, {len(F.lamps)} lamps {sum(l['klm'] for l in F.lamps):.0f} klm, offices {'from offices.json' if L.final_ix else 'PROVISIONAL'}, {time.time() - t:.1f} s, {'same model as before' if kept else f'NEW model: its light map coordinates have to be made again, pipeline/bake/unwrap.py {lv}'}")
         if not a.quiet:
             for p in dict.fromkeys(L.problems): print("  !", p)
             for p in dict.fromkeys(L.notes): print("  -", p)
         bad += len(L.problems)
     used = "".join(f.read_text() for f in (root / "data/instances").glob("bld_L*.json"))
-    for f in (root / "assets/geo").glob("bld_int_*.glb"):                      # doors made here that no storey uses any more
-        if f.name not in used: f.unlink()
+    for f in (root / "assets/geo").glob("bld_int_*.glb"):                      # doors that no storey uses any more; young ones stay: the ground floor makes its doors first and lists them last
+        if f.name not in used and time.time() - f.stat().st_mtime > 7200: f.unlink()
     return 0
 
 

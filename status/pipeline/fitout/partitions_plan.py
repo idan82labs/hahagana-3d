@@ -217,7 +217,7 @@ class Fit:
         for d in s.doors:
             if d.id not in want or d.wall.kind != "glass": continue
             w = d.wall; side = JAMB + TIMBER; zone = [w.rect(d.lo - side - MIN_PANE - .04, d.lo - .05, -DEEP / 2 - .1, DEEP / 2 + .1), w.rect(d.hi + .05, d.hi + side + MIN_PANE + .04, -DEEP / 2 - .1, DEEP / 2 + .1)]
-            if d.lo - side - MIN_PANE < .04 or d.hi + side + MIN_PANE > w.L - .04 or any(z.intersects(other) or any(z.intersects(q.rect()) for q in s.walls if q is not w) or any(z.intersects(w.rect(e.lo, e.hi)) for e in w.doors if e is not d) for z in zone): continue
+            if d.lo - side - MIN_PANE < .04 or d.hi + side + MIN_PANE > w.L - .04 or any(z.intersects(other) or not s.S.region.contains(z) or any(z.intersects(q.rect()) for q in s.walls if q is not w) or any(z.intersects(w.rect(e.lo, e.hi)) for e in w.doors if e is not d) for z in zone): continue
             d.portal, d.side = True, side
 
     def _glazing(s):
@@ -255,7 +255,7 @@ class Fit:
                 kinds = []
                 for x, o, k in ((lo, a, -1), (hi, b, 1)):
                     q = Point(w.p(x + k * (abs(x - o) / 2 + .006))); kinds.append("post" if J.distance(q) < .002 else ("facade" if S.outer.distance(q) < .01 else "wall") if not S.region.contains(q) else "wall" if block.distance(q) < .002 else "free")
-                s._run(w, p, lo, hi, a, b, kinds, block); taken += [d for d in w.doors if d.lo > lo - .02 and d.hi < hi + .02]
+                s._run(w, p, lo, hi, a, b, kinds, block); taken += [d for d in w.doors if d.lo > lo - .03 and d.hi < hi + .03]
             for d in w.doors:
                 if d not in taken: s.bad(f"door {d.id}: its opening in {w.id} is cut by another wall")
 
@@ -264,11 +264,15 @@ class Fit:
         reach = mitre(block, -.003); cut = lambda q: [p for p in polys(q.difference(reach).intersection(s.S.region)) if p.area > 1e-5]
         up = lambda x0, x1, deep=None: s.uprights.extend((p, "dark") for p in cut(w.rect(x0, x1, -(deep or w.t) / 2, (deep or w.t) / 2)))
         wide = {"wall": CHANNEL, "free": UPRIGHT, "facade": 0.0, "post": 0.0}; x0, x1 = lo + wide[kinds[0]], hi - wide[kinds[1]]      # at the facade the end profile is the upright
+        D = sorted((d for d in w.doors if d.lo > lo - .03 and d.hi < hi + .03), key=lambda d: d.x)
         for k, near, o, side in ((kinds[0], x0, a, -1), (kinds[1], x1, b, 1)):
+            if D: near = min(near, D[0].lo) if side < 0 else max(near, D[-1].hi)                                  # a door right at the wall: nothing may stand in its opening, its own frame closes the rest
             if k == "post":                                                                                     # wedge between a square pane end and a slanted upright
                 if abs(near - o) > .001: s.uprights.append((piece.intersection(w.rect(*sorted((o + side * .001, near - side * .001)))).buffer(0), "dark"))
-            else: e = o + side * (.004 if k == "wall" else 0); up(*sorted((e, near - (side * .001 if k == "facade" else 0))))
-        D = sorted((d for d in w.doors if d.lo > lo - .02 and d.hi < hi + .02), key=lambda d: d.x); cur, last, field = x0, None, []
+                continue
+            e = o + side * (.004 if k == "wall" else 0); n = near - (side * .001 if k == "facade" else 0)
+            if (n - e) * side < -.003: up(*sorted((e, n)))
+        cur, last, field = x0, None, []
         for d in D: field.append((cur, d.lo - d.side, last, d)); cur, last = d.hi + d.side, d
         field.append((cur, x1, last, None))
         for d in D:                                                                                             # beside a door: an upright as deep as the wall of the door model, in a portal also a timber jamb

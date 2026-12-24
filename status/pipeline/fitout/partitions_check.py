@@ -3,9 +3,10 @@
 
     python3 status/pipeline/fitout/partitions_check.py [L04 ...] [--geo DIR] [--layout plan] [-v]
 
-  present   both faces of every plaster wall and the line of every glazed wall are where the layout draws them (cut at 1.2 m, 5 mm), low walls at .5 m
+  present   both faces of every plaster wall and the line of every glazed wall are where the layout draws them (cut at 1.2 m, 5 mm), low walls at .5 m; slits of up to 50 mm beside a
+            column may be filled
   doors     the opening is free over its whole height, its sides stand within 5 mm of the width of the leaf, the head closes at the height of the leaf, uprights are as deep as the frame needs
-  closed    every cut consists of closed outlines; along the axis of every wall there is material at each height (no light gap at floor, ceiling or junctions)
+  closed    every cut consists of closed outlines with the solid behind every face; along the axis of every wall there is material at each height (no light gap at floor, ceiling or junctions)
   shell     nothing deeper than 8 mm in columns and shell walls, nothing beyond the room side of the facade; walls touch the facade only at mullions, piers or solid parts
   rooms     the clear area of every zone stays clear (uprights and portals may stand out by 65 mm, wall accents by 35 mm)
   budget    at most 25 000 triangles per floor and layout, uv and _OFFICE present, _PANE plausible
@@ -14,6 +15,7 @@ Exit code 1 if anything fails.
 import argparse, json, math, sys
 from pathlib import Path
 import numpy as np
+import shapely
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scipy.sparse import coo_matrix  # noqa: E402
 from scipy.sparse.csgraph import connected_components  # noqa: E402
@@ -75,9 +77,13 @@ class Check:
         W = [Wall(w) for w in lay.get("walls") or []]; by = {w.id: w for w in W}; D = [Door(d, by[d["wall"]], S) for d in lay.get("doors") or [] if d.get("wall") in by]
         if W and not T: s.fail("present", f"{tag}: no geometry"); return
         solid = np.concatenate([v for m, v in T.items() if not m.startswith("glass_")] or [np.zeros((0, 3, 3))]); glass = np.concatenate([v for m, v in T.items() if m.startswith("glass_")] or [np.zeros((0, 3, 3))]); plaster = np.concatenate([v for m, v in T.items() if m in ("plaster_white", "paint_accent", "wood_oak")] or [np.zeros((0, 3, 3))])
-        inner = Polygon(S.L.P.get("inner") or S.L.P["outline"]); deep = mitre(S.mass, -.008); free = S.region; massp = prep(mitre(S.mass, .012)); B = {}
+        firm = np.concatenate([v for m, v in T.items() if not m.startswith("glass_") and m != "skirting"] or [np.zeros((0, 3, 3))])
+        inner = Polygon(S.L.P.get("inner") or S.L.P["outline"]); deep = mitre(S.mass, -.008); free = S.region; massp = prep(mitre(S.mass, .012)); mass2 = mitre(S.mass, .0005); beside = prep(mitre(S.mass, .05)); B = {}
         for z in HEIGHTS:
             C = cut(solid, z); b, loose = body(C); g = cut(glass, z); gl = [LineString(q) for q in g if math.dist(*q) > 1e-4]; full = unary_union([b] + [q.buffer(.006, cap_style=2) for q in gl]); B[z] = full
+            if len(C):                                                                                        # every face has its solid behind it (skirting is open at the back)
+                Q = cut(firm, z) if z < .08 else C; e = Q[:, 1] - Q[:, 0]; L = np.hypot(*e.T); q = (Q[:, 0] + Q[:, 1]) / 2 + np.c_[-e[:, 1], e[:, 0]] / np.maximum(L, 1e-9)[:, None] * 2.5e-4; w = (L > .003) & ~shapely.contains_xy(b, q[:, 0], q[:, 1]) & ~shapely.contains_xy(mass2, q[:, 0], q[:, 1])
+                if w.any(): s.fail("closed", f"{tag}: {w.sum()} faces look into the solid at height {z}, first at {np.round(q[w][0], 3).tolist()}")
             stuck = prep(mitre(b, -.0004).union(mitre(S.mass, .0005))); loose = [q for q in loose if not stuck.contains(Point(q))]                                              # ends that are pushed into another solid are closed by it
             if loose: s.fail("closed", f"{tag}: {len(loose)} open ends in the cut at {z}, first at {np.round(loose[0], 3).tolist()}")
             i = b.intersection(deep).area + 1e-3 * sum(q.intersection(deep).length for q in gl)
@@ -104,23 +110,26 @@ class Check:
             m = LineString([w.p(d.x - .2), w.p(d.x + .2)]); up, dn = (cut(solid, d.h + q) for q in (.006, -.006))
             if not body(up)[0].buffer(.001).covers(m): s.fail("doors", f"{tag}: {d.id} head does not close at {d.h}")
             if body(dn)[0].intersects(m): s.fail("doors", f"{tag}: {d.id} head hangs below {d.h}")
+            if len(solid):
+                N = np.cross(solid[:, 1] - solid[:, 0], solid[:, 2] - solid[:, 0]); c = solid.mean(1); q = (np.abs(c[:, 2] - d.h) < .0005) & (np.abs(N[:, 2]) > .9 * np.linalg.norm(N, axis=1)) & (N[:, 2] > 0); q = [k for k in c[q] if r.contains(Point(k))]
+                if q: s.fail("doors", f"{tag}: lintel of {d.id} looks up")
         holes = unary_union(hole) if hole else Polygon()
         # ---- walls
         for w in W:
             others = unary_union([v.rect(-.02, v.L + .02, -v.t / 2 - .014, v.t / 2 + .014) for v in W if v is not w] or [Polygon()]); op = prep(others.union(holes.buffer(.012))); X = np.arange(.03, w.L - .029, .05); X = X if len(X) else np.array([w.L / 2]); z = .5 if w.kind == "low" else 1.2; n = miss = 0; worst = 0.0
             if w.kind == "glass":
-                b = B[z].buffer(TOL - .0055)
+                shapely.prepare(B[z])
                 for x in X:
                     q = Point(w.p(x))
                     if op.contains(q) or massp.contains(q) or not free.contains(q): continue
-                    n += 1; miss += not b.intersects(q)
+                    n += 1; miss += B[z].distance(q) > .001
             else:
                 C = cut(plaster, z); a, u = C[:, 0], C[:, 1] - C[:, 0]; uu = np.maximum((u * u).sum(1), 1e-12)
                 for x in X:
                     for y in (-w.t / 2, w.t / 2):
                         q = w.p(x, y); pt = Point(q)
                         if op.contains(pt) or massp.contains(pt) or not free.contains(pt): continue
-                        t = np.clip(((q - a) * u).sum(1) / uu, 0, 1); e = float(np.hypot(*(a + u * t[:, None] - q).T).min()) if len(a) else 9; n += 1; worst = max(worst, e if e < .05 else 0); miss += e > TOL
+                        t = np.clip(((q - a) * u).sum(1) / uu, 0, 1); e = float(np.hypot(*(a + u * t[:, None] - q).T).min()) if len(a) else 9; n += 1; filled = e > TOL and beside.contains(pt) and B[z].contains(pt); worst = max(worst, e if e < .05 and not filled else 0); miss += e > TOL and not filled      # a slit between wall and column is filled on purpose
             s.sum["walls"] += 1; s.sum["points"] += n; s.sum["off"] = max(s.sum["off"], worst)
             if miss: s.fail("present", f"{tag}: wall {w.id} {miss} of {n} points not where drawn (largest offset {worst * 1000:.0f} mm)")
             if w.kind == "low": continue
@@ -151,6 +160,7 @@ class Check:
 def main():
     a = argparse.ArgumentParser(); a.add_argument("levels", nargs="*"); a.add_argument("--geo"); a.add_argument("--layout"); a.add_argument("-v", action="store_true"); a = a.parse_args(); geo = Path(a.geo) if a.geo else ROOT / "assets/geo"; worst = 0
     for lv in a.levels or [f"L0{i}" for i in range(1, 7) if (geo / f"fitout_L0{i}.glb").exists()]:
+        if P.head(geo / f"fitout_{lv}.glb")["asset"].get("extras", {}).get("fitout", {}).get("source") != P.source(lv): print(f"{lv}: the model is older than the layouts or the scripts, run partitions.py first")
         c = Check(lv, geo); n = 0; have = {tuple(q["name"].split("/")[:2]) for q in c.G.j["nodes"]}
         for o, k, lay in P.layouts(lv):
             if a.layout and k != a.layout: continue

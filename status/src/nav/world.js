@@ -1,10 +1,10 @@
-// Walkable world: collision, routes, doors, stairs and floor heights, built from data/plan, data/layouts, data/furniture and data/site.
+// Walkable world: collision, routes, doors, stairs and floor heights, built from data/plan, data/layouts, data/furniture, data/site and, on the plaza and in the yard, data/instances.
 // Pure geometry (no three.js, no DOM) so the same code is used by the app, the node tests and the tour validator. Every source is optional.
 import { bbox, centroid, D2R, hull, innerPoint, lerp, pip, polyArea, sat, sdPoly, segDist, segHit, segT } from './math.js';
 import { Lattice } from './grid.js';
 import { loadPlan } from './plan.js';
 import { survey } from './site.js';
-import { around } from './around.js';
+import { around, dressed } from './around.js';
 import { doorZones, inTheWay } from '../world/lib/fitout.js'; // the rule by which the furniture module leaves out extras (pure functions)
 
 /** body radius per obstacle kind (m): people squeeze past chairs, not through walls; glass keeps the near plane clear */
@@ -13,7 +13,7 @@ export const EYE = 1.65, TALL = 1.4;
 const arr = v => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
 const isP = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 const polyOK = P => Array.isArray(P) && P.length > 2 && P.every(isP);
-const T = { x: 0, y: 0 };
+const T = { x: 0, y: 0 }, DRESS = ['plaza_furniture', 'plaza_lights', 'plaza_trees', 'plaza_plants', 'site_yard', 'site_scrub', 'site_street']; // lists of data/instances that stand on the ground outside
 
 /** Fallback outlines (CONTRACT section 1) – used per level when the digitised plan is missing. */
 export const FALLBACK = {
@@ -254,7 +254,7 @@ export class World {
     return this.pending[id] = (async () => {
       const src = def.plan || id, [plan, lay, cat] = await Promise.all([loadPlan(this.load, id, src), this.load(`data/layouts/${src}.json`), this.catalog || this.load('data/furniture.json').then(c => c || this.load('data/furniture_catalog.json'))]); this.catalog = cat; if (id === 'L00') await this.site();
       const w = new LevelWorld(def, plan, { ground: id === 'L00' ? (x, y) => this.ground(x, y) : null }); w.offices = this.officesOn(id).filter(o => polyOK(o.poly)); w.layouts = lay || {}; w.src = src;
-      for (const o of w.offices) this.fit(w, o.id); const c = w.layouts._common || w.layouts.common; if (c) w.setFitout('_common', c.plan || c, cat); for (const it of arr(plan?.fixtures)) w.addItem(it, cat, '_fix'); for (const q of arr(plan?.symbols)) if (polyOK(q.poly) && /vanity|counter|desk|bench|kitchen|sink/.test(q.name || q.id)) w.obs.add('furn', q.poly, q.name, '_fix', .9); if (id === 'L00') this._siteObstacles(w);
+      for (const o of w.offices) this.fit(w, o.id); const c = w.layouts._common || w.layouts.common; if (c) w.setFitout('_common', c.plan || c, cat); for (const it of arr(plan?.fixtures)) w.addItem(it, cat, '_fix'); for (const q of arr(plan?.symbols)) if (polyOK(q.poly) && /vanity|counter|desk|bench|kitchen|sink|toilet/.test(q.name || q.id)) w.obs.add('furn', q.poly, q.name, '_fix', .9); if (id === 'L00') this._siteObstacles(w);
       if (plan) { const e = polyOK(plan.slab?.outer) ? plan.slab.outer : w.outline; if (id !== 'L11') this.outlines.push(e, w.outline, ...(id === 'L00' ? [] : wings(plan, e))); } this.lv[id] = w; delete this.pending[id]; this._link(); return w;
     })();
   }
@@ -266,20 +266,17 @@ export class World {
   // --- outdoors ------------------------------------------------------------------------------------------------------------------------------
   async site() {
     return this.siteReady ||= (async () => {
-      const [gr, lv, ob, wk, all] = await Promise.all(['ground', 'levels', 'obstacles', 'walk', 'objects'].map(n => this.load(`data/site/${n}.json`))); this.siteData = { ground: gr, levels: lv, obstacles: ob, walk: wk }; this.near = around(all);
-      const grid = groundFrom(wk) || groundFrom(lv), S = this.survey = gr ? survey(gr, { kerb: this.kerb, model: refModel(lv) }) : null; this._ground = S ? (x, y) => S.height(x, y) ?? grid?.(x, y) : grid; return this.siteData;
+      const [gr, lv, ob, wk, all, cat, ...more] = await Promise.all([...['ground', 'levels', 'obstacles', 'walk', 'objects'].map(n => `data/site/${n}.json`), 'data/furniture.json', ...DRESS.map(n => `data/instances/${n}.json`)].map(p => this.load(p))); this.siteData = { ground: gr, levels: lv, obstacles: ob, walk: wk };
+      const grid = groundFrom(wk) || groundFrom(lv), S = this.survey = gr ? survey(gr, { kerb: this.kerb, model: refModel(lv) }) : null; this._ground = S ? (x, y) => S.height(x, y) ?? grid?.(x, y) : grid; this.near = around(dressed(all, more.flatMap(j => arr(j?.items)), cat, (x, y) => this.ground(x, y))); return this.siteData;
     })();
   }
   /** outdoor ground height; without site data: plaza 0.00, dropping to the pavement over the run of the corner steps */
   ground(x, y) { const g = this._ground?.(x, y); if (g !== null && g !== undefined && Number.isFinite(g)) return g; return this.kerb * sat(sdPoly(this.survey?.plaza || FALLBACK.plaza, x, y) / FALLBACK.steps.run); }
   /** how far above the ground a moving camera has to stay to clear the neighbours' roofs, fences and parked cars (0 = nothing there) */
   rise(x, y) { return this.near ? this.near.rise(x, y) : 0; }
-  /** a matched camera can be buried in a real slope, because the architect's scene is flat: follow its line of sight to the first place with ground under the feet
-   *  and open the lens so that the building keeps its size. Everything else is returned as it is. */
-  footing(s) {
-    const [x, y, z] = s.eye; if (this.inside(x, y, z) || z - this.ground(x, y) > .4) return s; const l = Math.hypot(s.look[0] - x, s.look[1] - y) || 1, dx = (s.look[0] - x) / l, dy = (s.look[1] - y) / l, H = this.hull; let D = 1e9; for (let i = 0, j = H.length - 1; i < H.length; j = i++) { const t = segHit(x, y, x + dx * 400, y + dy * 400, ...H[j], ...H[i]); if (t >= 0) D = Math.min(D, t * 400); } if (D > 400) D = Math.hypot(x - this.home[0], y - this.home[1]);
-    const at = (t, up) => ({ ...s, eye: [x + dx * t, y + dy * t, up], look: [s.look[0] + dx * t, s.look[1] + dy * t, s.look[2] + up - z], fov: 2 * Math.atan(Math.tan(s.fov * D2R / 2) * D / (D - t)) / D2R }); for (let t = .5; t < Math.min(30, D * .4); t += .5) { const g = this.ground(x + dx * t, y + dy * t); if (z - g > .3) return at(t, Math.max(z, g + 1.6)); } return at(0, this.ground(x, y) + 1.6);
-  }
+  /** the architect's scene is flat, so a matched camera can lie inside a real slope: an eye less than .6 m above the ground or floor is lifted to 1.5 m above it. Its place and
+   *  direction stay, and with the principal point also the line of the horizon in the picture */
+  footing(s) { const [x, y, z] = s.eye, d = this.inside(x, y, z), up = (d ? d.ffl : this.ground(x, y)) + 1.5 - z; return up > .9 ? { ...s, eye: [x, y, z + up], look: [s.look[0], s.look[1], s.look[2] + up] } : s; }
   /** height of a point between storeys: z(6) = floor 6, z(6.5) = half a storey above it */
   z(k) { const i = Math.max(0, Math.min(this.defs.length - 1, Math.floor(k))), d = this.defs[i]; return d.ffl + (k - i) * d.h; }
   _siteObstacles(w) {

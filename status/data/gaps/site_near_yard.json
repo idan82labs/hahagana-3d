@@ -1,0 +1,68 @@
+[
+ {
+  "item": "Fence between the yard and our plot",
+  "what_is_missing": "Today's corrugated fence stands about 0.8-1.2 m inside our plot (panoramas of the building site); the brochure shows the plot edge only",
+  "what_we_assumed": "The fence stays as it looks today, but on the plot edge of the plan (data/site/plot.json), sheets 0.13 m outside; the retaining wall under it belongs to the plaza",
+  "confidence": 0.7
+ },
+ {
+  "item": "Billboard and gate leaves at the road corner",
+  "what_is_missing": "Their feet stand on our plot today",
+  "what_we_assumed": "Board moved 1.3 m and gate leaves 0.85 m into the yard; size and height (3.1-5.1 m above the plaza) measured in four panoramas, which corrects the survey by about 1 m",
+  "confidence": 0.7
+ },
+ {
+  "item": "Goods, racks and forklifts of the yard",
+  "what_is_missing": "They change every day; the panoramas of the floors were taken at different hours",
+  "what_we_assumed": "State of the panoramas from floors 4 to 10; one forklift under the canopy and one at the shop, profile racks, board stacks, block stacks, big bags, skip and pallets at measured places (0.1-0.3 m), numbers of packs per stack counted where visible",
+  "confidence": 0.75
+ },
+ {
+  "item": "Words, logos and prints on billboards, shop sign, packs and buckets",
+  "what_is_missing": "Left out on purpose",
+  "what_we_assumed": "Plain panels and coloured fields; no names, no telephone numbers",
+  "confidence": 1.0
+ },
+ {
+  "item": "Rear and end walls of shop, hall, store and office",
+  "what_is_missing": "The sides to the south-east and between hall, store and office are hidden in all pictures",
+  "what_we_assumed": "Same render or sheets as the visible sides, no windows, dirt towards the foot; gable of the shop above the annex and the end walls of the store closed plainly",
+  "confidence": 0.45
+ },
+ {
+  "item": "Inside of shop, hall, store and lean-to",
+  "what_is_missing": "Only dark openings are visible",
+  "what_we_assumed": "Dark rooms 1.6-3 m deep behind the doors and gates; two windows (shop front, rounded part of the office) are lit in the evening",
+  "confidence": 0.5
+ },
+ {
+  "item": "Foot of the store wall at the entrance of the yard",
+  "what_is_missing": "The panoramas give a wall foot 0.34 m above the asphalt",
+  "what_we_assumed": "Taken as a low concrete base; walls run 0.35 m below the ground everywhere",
+  "confidence": 0.6
+ },
+ {
+  "item": "Hall roof",
+  "what_is_missing": "No section; the surface is sprayed foam and paint",
+  "what_we_assumed": "Vault profile read at the north-east end (4.2 m at the eaves, 7.1 m at the crown) and kept over the length, 0.3 m higher edge at the south-west end; lumps of 5-10 cm and bent vent pipes at the seen places",
+  "confidence": 0.75
+ },
+ {
+  "item": "Cemetery house, small cemetery building, concrete shed (ruin_ne) and white container",
+  "what_is_missing": "Seen from above and from far away only, partly under trees; no picture shows their doors and windows",
+  "what_we_assumed": "Outlines, roofs and the open court of the shed after the final survey. Assumed: rubble-stone walls of the cemetery house with two dark doors, one entrance of the small building, one door hole into the court and two small window holes in the shed (south-west and north-west), one door and one barred window on the long side of the container that faces the track",
+  "confidence": 0.5
+ },
+ {
+  "item": "Fences and walls around the cemetery and along HaShalom road",
+  "what_is_missing": "Heights measured at some points only, foot often covered by shrubs",
+  "what_we_assumed": "Constant height per stretch from the survey, posts every 2.5-3 m, sheets with single dents and rust; the rubble wall follows the road",
+  "confidence": 0.6
+ },
+ {
+  "item": "Railing on the median of HaShalom road (north-east stretch)",
+  "what_is_missing": "Seen from far away",
+  "what_we_assumed": "Same railing type as the municipal one next to the plaza (asset civic_rail), 66 fields",
+  "confidence": 0.6
+ }
+]

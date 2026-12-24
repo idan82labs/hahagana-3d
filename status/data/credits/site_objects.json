@@ -1,0 +1,9 @@
+[
+ {
+  "name": "OpenStreetMap",
+  "author": "OpenStreetMap contributors",
+  "license": "ODbL-1.0",
+  "url": "https://www.openstreetmap.org/copyright",
+  "used_for": "data/site/objects.json: check of building outlines, street names, roads and landmark footprints far away"
+ }
+]

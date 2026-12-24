@@ -17,7 +17,7 @@ const SCENE_KEYS = ['time', 'level', 'office', 'layouts', 'palettes', 'cutaway',
 
 export async function create(ctx) {
   const { renderer, camera, store, pipeline: P, params } = ctx, canvas = renderer.domElement, idle = { spp: 0, target: 0, f: 0 }, tick = () => new Promise(r => setTimeout(r));
-  const cores = navigator.hardwareConcurrency || 4, ram = navigator.deviceMemory || 8, small = ram <= 4 || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent); let stage = null, run = null, kept = null, locked = null, composed = 0; // run: picture in the making; kept: { view, split, ev } of the picture on the stage
+  const cores = navigator.hardwareConcurrency || 4, ram = navigator.deviceMemory || 8, small = ram <= 4 || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent); let stage = null, run = null, kept = null, locked = null, composed = 0, turning = false; // run: picture in the making; kept: { view, split, ev } of the picture on the stage
 
   // ---------------------------------------------------------------- exposure stays where the real-time picture had it (the slider still works)
   function lock(on) { const S = P.exposure?.settings; if (!S) return; if (on && !locked) { const ev = Math.log2(G.uExposure.value) - (+store.get('ev') || 0); locked = { min: S.min, max: S.max, ev }; S.min = S.max = ev; } else if (!on && locked) { S.min = locked.min; S.max = locked.max; locked = null; } }
@@ -25,9 +25,12 @@ export async function create(ctx) {
   /** has the camera moved? limits: 4 mm, 1/50 degree */
   const moved = (a, b) => Math.hypot(a.world[12] - b.world[12], a.world[13] - b.world[13], a.world[14] - b.world[14]) > .004 || [0, 1, 2, 4, 5, 6, 8, 9, 10].some(i => Math.abs(a.world[i] - b.world[i]) > 3.5e-4) || [0, 5, 8, 9].some(i => Math.abs(a.proj[i] - b.proj[i]) > 1e-3);
 
+  /** nothing turns the view by itself while a picture is being made or looked at */
+  function rest(on) { const N = ctx.nav; if (!N) return; if (on) { if (N.tour?.playing) N.pauseTour?.(true); if (N.autoRotate) { turning = true; N.autoRotate = false; } } else if (turning) { turning = false; N.autoRotate = true; } }
+
   // ---------------------------------------------------------------- leaving
   function away() { // back to real time; the picture itself stays in memory until the next one, so that it can still be saved
-    stage?.leave(); if (P.source) { P.source = null; P.history.reset(); } lock(false); self.shown = false;
+    stage?.leave(); if (P.source) { P.source = null; P.history.reset(); } lock(false); rest(false); self.shown = false;
   }
   function release(r) { r.pool?.then(p => p.workers.forEach(w => w.dispose()), () => {}); r.pool = null; r.sums = null; }
   function dismiss() { const r = run; if (r) { r.over = true; r.film?.cancel(); r.wake?.(); } away(); }
@@ -39,8 +42,8 @@ export async function create(ctx) {
     // generators work in slices, so that the page stays alive
     const drain = async g => { let t = performance.now(); for (;;) { const q = g.next(); if (q.done) return q.value; if (performance.now() - t > SLICE) { await tick(); gone(); t = performance.now(); } } };
     const n = Math.min(+params?.get('workers') || Math.max(1, Math.min(WORKERS, cores - 1)), 16); r.pool = createPool(n, { only: params?.get('photo') || undefined }); r.pool.catch(() => {});
-    if (ctx.nav?.tour?.playing) ctx.nav.pauseTour?.(true); r.phase = 'rest'; r.calm = r.frames = 0; r.since = performance.now(); r.last = null; await new Promise(f => { r.wake = f; }); gone(); if (r.stuck) throw new Error('the camera does not rest'); mark('rest'); // see update()
-    stage ??= createStage(ctx); lock(true); const still = stage.capture(); P.source = still; self.shown = true;
+    rest(true); r.phase = 'rest'; r.calm = r.frames = 0; r.since = performance.now(); r.last = null; await new Promise(f => { r.wake = f; }); gone(); if (r.stuck) throw new Error('the camera does not rest'); mark('rest'); // see update()
+    stage ??= createStage(ctx); lock(true); const still = stage.capture(); kept = null; P.source = still; self.shown = true; // the photo before this one is given up now
     const k = Math.min(r.o.scale || 1, Math.sqrt((r.o.scale > 1 ? 4 : 1) * MAX_PIXELS / (canvas.width * canvas.height))), w = Math.round(canvas.width * k), h = Math.round(canvas.height * k), view = r.view = { ...viewNow(), w, h, height: h }, lens = P.lens || {}, aperture = r.o.aperture ?? lens.aperture ?? 0, split = !(aperture > 0);
     await tick(); gone(); const { head, parts } = await drain(pack(collect(ctx), view, { triangles: small ? 6e5 : 1.2e6 })); self.stats = head.stats; mark('scene');
     const pics = await drain(readTextures(ctx, head.sets, small ? 40e6 : 90e6, small)); let at = 0; const list = pics.map(({ px, ...q }) => { const t = { ...q, at }; at += px.length; return t; }), textures = { list, blob: new Blob(pics.map(q => q.px)) }; mark('textures'); await tick(); gone();
@@ -64,7 +67,7 @@ export async function create(ctx) {
     },
     stop() { if (run?.film?.first) run.film.stop(); else if (run) { run.stopped = true; dismiss(); self.progress = idle; } else if (self.shown) { away(); self.progress = idle; } },
     async save() {
-      if (run?.film?.stopping) await run.promise.catch(() => {}); if (!stage?.source || !stage.ready) throw new Error('there is no picture yet');
+      if (run?.film?.stopping) await run.promise.catch(() => {}); if (!kept || !stage?.source || !stage.ready) throw new Error('there is no picture yet');
       const src = stage.compose(kept.view, kept.split), was = P.source, size = [canvas.width, canvas.height], differs = src.width !== size[0] || src.height !== size[1], free = !locked, S = P.exposure.settings, range = [S.min, S.max], scale = ctx.renderScale; let blob; if (free && kept.ev !== undefined) S.min = S.max = kept.ev;
       try { if (differs) { ctx.renderScale = .4; renderer.setSize(src.width, src.height, false); P.resize(src.width, src.height); } P.source = src; if (free) P.history.reset(); P.render(0, ctx); blob = new Promise((ok, no) => canvas.toBlob(b => (b ? ok(b) : no(new Error('the browser made no PNG'))), 'image/png')); }
       finally { P.source = was; if (free) [S.min, S.max] = range; ctx.renderScale = scale; if (differs) { renderer.setSize(...size, false); P.resize(...size); } if (!was) P.history.reset(); P.render(0, ctx); } return blob; // all in one task: the screen never shows the detour
@@ -78,7 +81,7 @@ export async function create(ctx) {
       }
       if (!self.shown || !kept && !r?.view) return; const view = r?.view || kept.view; if (moved(viewNow(), view)) { dismiss(); return; }
       if (r?.phase === 'far') { if (stage.background(small ? 12 : 24, SLICE * 2)) { r.phase = ''; r.wake(); } return; }
-      if (stage.ready && P.source !== undefined) { const now = performance.now(); if (now - composed > 90) { composed = now; const s = stage.compose(kept.view, kept.split); if (P.source !== s) P.source = s; if (locked) kept.ev = locked.ev; } }
+      if (kept && stage.ready && P.source !== undefined) { const now = performance.now(); if (now - composed > 90) { composed = now; const s = stage.compose(kept.view, kept.split); if (P.source !== s) P.source = s; if (locked) kept.ev = locked.ev; } }
     },
     resize() { if (run || self.shown) dismiss(); },
     dispose() { dismiss(); stage?.dispose(); stage = kept = null; },

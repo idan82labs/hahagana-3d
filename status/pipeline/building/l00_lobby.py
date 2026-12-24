@@ -3,7 +3,7 @@ from l00_ctx import *
 from shapely import contains_xy
 
 Z_BEAM, Z_INFILL, Z_NORTH, Z_LIFT, Z_CORR = TOP - 1.08, TOP - .57, TOP - .45, 3.36, 3.00
-BEAM, BAY, DUCT = .42, 2.65, .75                             # width of a beam, wanted spacing, scale of the spiral duct (0.34 m wide as in the picture)
+BEAM, BAY, DUCT = .42, 2.65, .17                             # width of a beam, wanted spacing, radius of the spiral ducts (as in the picture)
 SLAT = dict(pitch=.075, w=.054, d=.030, ch=.003)             # battens, pitch measured in the brochure picture of the reception
 SCREEN_UP, DOORWAY = .32, 2.35                               # screen above the desk (1.68 to 3.07 m); lintel where a corridor opens into the reception hall
 STONE = .03
@@ -65,7 +65,7 @@ def behind(C, p, rot, room=None, reach=4.0):
 
 
 # ---------------------------------------------------------------------------- details
-def portal(C, W, o, t, mat="steel_brushed", w=.05, proud=.016):
+def portal(C, W, o, t, mat="bld_portal", w=.05, proud=.016):
     """lining of a lift door in a clad wall: jambs and head stand a little in front of the stone"""
     x = W.f.x_of(o.c); a, b = x - o.w / 2, x + o.w / 2; frame(W.lo, a, b, -.0, o.h, -t - proud, .0, mat, w, .003)
 
@@ -83,23 +83,24 @@ def light_line(C, W, x, z0, z1, t, w=.014):
     for l, a, b in W.split(z0, z1): part = Loc(C.led if a < CUT - .01 else C.lights, W.f.P(0), W.f.rot, 0); rect(part, "lobby_led", x - w / 2, x + w / 2, a, b, -t - .0015); C.lamps.append(dict(office=0, c=[*(round(q, 3) for q in W.f.P(x, -t - .002)), round((a + b) / 2, 3)], size=[round(b - a, 3), w], rot=round(W.f.rot, 2), klm=round(math.pi * MAT["lobby_led"]["emit"]["knits"] * w * (b - a), 3), color=MAT["lobby_led"]["emit"]["color"], kind="vertical", n=[round(float(q), 4) for q in (*W.f.n, 0)]))
 
 
-def cove(C, poly, z, w=.10, up=.09, mat="lobby_led", led=.03, close="ceiling_gypsum", which=None):
+def cove(C, poly, z, w=.10, up=.09, mat="bld_led_cove", led=.03, close="ceiling_gypsum", which=None):
     """light joint between ceiling and wall: the board stops w before the wall, a strip above it washes the wall; returns the area left for the board"""
     keep = poly.buffer(-w, join_style=2) if which is None else poly.difference(which.buffer(w, join_style=2)); gap = poly.difference(keep); C_ = C.ceil; down(C_, close, gap, z + up)
     band_ = (poly.buffer(-w * .35, join_style=2) if which is None else poly.difference(which.buffer(w * .35, join_style=2))); band_ = band_.difference(band_.buffer(-led, join_style=2) if which is None else poly.difference(which.buffer(w * .35 + led, join_style=2)))
     C.glow(mat, band_, z + up - .004, "cove"); return keep
 
 
-def glass_wall(C, a, b, h, doors=(), t=.05, z0=0.0, mod=1.25, mat="metal_black", kind=4, cap=.05):
-    """black steel frame with full-height panes; doors = [(s0, s1, head)] stay open for the door asset"""
+def glass_wall(C, a, b, h, doors=(), t=.05, z0=0.0, mod=1.25, mat="metal_black", kind=4, cap=.05, wide=()):
+    """black steel frame with full-height panes; doors = [(s0, s1, head)] stay open for the door asset, wide = [(s0, s1)] posts where a wall ends at the glass"""
     a, b = np.array(a, float), np.array(b, float); L = float(math.dist(a, b)); l = Loc(C.frames, a, math.degrees(math.atan2(*(b - a)[::-1])), z0); s = .035
-    block(l, mat, 0, L, -t / 2, t / 2, h - cap, h, .003, "x"); iv = intervals(0, L, [(d[0], d[1]) for d in doors])
+    block(l, mat, 0, L, -t / 2, t / 2, h - cap, h, .003, "x"); iv = intervals(0, L, [(d[0], d[1]) for d in doors] + list(wide))
     for x0, x1 in iv: block(l, mat, x0, x1, -t / 2, t / 2, 0, .04, .003, "x")
     posts = sorted({0.0, L - s, *[d[0] - s for d in doors], *[d[1] for d in doors]}); cells = []
     for x0, x1 in iv:
         n = max(1, round((x1 - x0) / mod)); cells += [(x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n, .04, h - cap) for i in range(n)]; posts += [x0 + (x1 - x0) * i / n - s / 2 for i in range(1, n)]
     for d in doors: cells.append((d[0], d[1], d[2] + .04, h - cap)); block(l, mat, d[0], d[1], -t / 2, t / 2, d[2], d[2] + .04, .003, "x")
     for x in posts: block(l, mat, x, x + s, -t / 2, t / 2, .0, h - .02, .003, "z")
+    for x0, x1 in wide: block(l, mat, x0, x1, -t / 2, t / 2, .0, h - .02, .003, "z")
     for x0, x1, q0, q1 in cells:
         if q1 - q0 > .05: C.glass.pane(l.w(x0, 0), l.w(x1, 0), z0 + q0, z0 + q1, mat="glass_partition" if "glass_partition" in MAT else "glass_clear", kind=kind)
 
@@ -125,14 +126,14 @@ def hall(C, r, items):
         elif main is not None and f.n @ main.n > .95 and abs((mid - main.a) @ main.n) < .6 and doors and all(q[4].kind != "elevator" for q in doors):                                      # doorway next to the desk wall: bare concrete, light oak on what is left of the wall
             iv = [q for q in intervals(0, f.L, [(q[0] - .42, q[1] + .42) for q in doors]) if q[1] - q[0] > 2.0]; W.skirt("bronze_dark", .06, .008, skip=iv); [oak_boards(W, *q) for q in iv]
         elif main is not None and f.n @ main.n > .95 and f.L > 2.0 and abs((mid - main.a) @ main.n) < .6 and not doors: oak_boards(W, 0, f.L)               # the lift wall goes on in light oak
-        elif f.L > 1.0 and doors and all(q[4].kind not in ("elevator", "shelter") for q in doors) and sum(q[1] - q[0] for q in doors) > .1 * f.L: W.slat(0, f.L, mat="bld_slat_oak", seed=int(f.L * 100), pitch=.07, w=.052, d=.022)
+        elif f.L > 1.0 and doors and all(q[4].kind not in ("elevator", "shelter") for q in doors) and sum(q[1] - q[0] for q in doors) > .1 * f.L: oak_boards(W, 0, f.L)
         elif any(q[4].kind == "elevator" for q in doors): W.stone(0, f.L); [portal(C, W, q[4], STONE) for q in doors if q[4].kind == "elevator"]; lift_fittings(C, W, STONE)
         else: W.skirt("bronze_dark", .06, .008)
     if E is None: C.say(f"{r.id}: no glazed front found, reception ceiling without beams"); C.board(g.free([r]), Z_BEAM); return
     beams(C, r, E, items)
 
 
-def oak_boards(W, x0, x1): W.panel(x0, x1, "bld_plank_oak", 0, None, .284, t=.018, joint=.005, seed=int(W.L * 100) % 89, tone=.10)
+def oak_boards(W, x0, x1): W.slat(x0, x1, mat="bld_slat_oak", back="bld_oak_groove", edge="bld_slat_oak", seed=int(W.L * 100) % 89, pitch=.075, w=.064, d=.010, ch=.002, tone=.08)      # boards with shallow grooves, pitch measured in the brochure picture
 
 
 def hall_slats(C, W, fe, items, f):
@@ -147,7 +148,7 @@ def hall_slats(C, W, fe, items, f):
 
 def beams(C, r, E, items):
     """concrete beams from the glass front to the core, wood-wool boards between them, a spiral duct in every bay, pendants"""
-    g = C.g; A0 = g.free([r, *r.over]); u, v = E.n, E.t; ang = math.degrees(math.atan2(u[1], u[0])); pt_ = lambda s, d: E.a + v * s + u * d
+    g = C.g; A0 = g.free([r, *r.over]).buffer(.05, join_style=2).buffer(-.05, join_style=2).difference(g.mass); u, v = E.n, E.t; ang = math.degrees(math.atan2(u[1], u[0])); pt_ = lambda s, d: E.a + v * s + u * d
     q = np.array([c for p in polys(A0) for c in p.exterior.coords]); S = (q - E.a) @ v; s0, s1 = S.min(), S.max(); D = ((q - E.a) @ u).max()
     st = sorted(E.x_of(c["g"].centroid.coords[0]) for c in g.columns if "r" not in c and E.dist(c["g"].centroid.coords[0]) < 2.6 and s0 - 9 < E.x_of(c["g"].centroid.coords[0]) < s1 + 9); ax = []
     if len(st) > 1:
@@ -170,7 +171,9 @@ def beams(C, r, E, items):
         c = a + BEAM / 2 + .30; ln = LineString([tuple(pt_(c, .9)), tuple(pt_(c, far))]).intersection(A0.buffer(-.02))
         if b - a > BEAM + .9:
             for q in getattr(ln, "geoms", [ln]):
-                if q.geom_type == "LineString" and q.length > 1.6: C.ducts.append((q, v)); n = max(1, round(q.length / 3.0 / DUCT)); m = q.length / n; [C.add("duct_spiral", q.interpolate((i + .5) * m).coords[0], ang, Z_INFILL - .08, wd=[m, A.CAT["duct_spiral"]["size"][1] * DUCT], part="ceiling", ref="duct", more=dict(s=DUCT)) for i in range(n)]
+                if q.geom_type != "LineString" or q.length < 1.6: continue
+                C.ducts.append((q, v)); p0, p1 = (np.array(e) for e in (q.coords[0], q.coords[-1])); end = [any(x.exterior.distance(Point(e)) < .06 for x in polys(A0)) for e in (p0, p1)]
+                spiral_duct(Loc(C.ceil, p0, math.degrees(math.atan2(*(p1 - p0)[::-1])), Z_INFILL - .08 - DUCT), q.length, DUCT, .08 + DUCT, end, "bld_duct_zinc")
     for k, fr in enumerate((.30, .74)):                                                                                       # conduits under the beams with cameras and detectors
         if not B: break
         ln = LineString([tuple(pt_(ax[0] - BEAM, D * fr)), tuple(pt_(ax[-1] + BEAM, D * fr))]).intersection(A0.buffer(-.05))
@@ -301,7 +304,8 @@ def slat_field(C, W, a, b, mat):
 
 
 def piers(C, r, N):
-    """stone in front of the plaster of the slotted wall; the slots stay open"""
+    """stone in front of the plaster of the slotted wall and on the reveals of its slots, up to the window frames"""
+    fa = next((q for q in C.g.P["facade"] if q["kind"] == "punched" and (q.get("profile") or {}).get("glass")), None); deep = fa["depth"] - fa["profile"]["glass"][1] - .0015 if fa else 0
     for f in N:
         ln = LineString([tuple(f.a), tuple(f.b)]).intersection(r.poly.buffer(.08))
         for q in getattr(ln, "geoms", [ln]):
@@ -311,6 +315,11 @@ def piers(C, r, N):
             W.lo, W.hi = on(C.walls, f, 0, y), on(C.ceil, f, 0, y); W.f = h; h.openings = []; h.ends = [0, 0]; cuts = [(a, b) for a, b, *_ in H_]
             for a, b in intervals(x0, x1, cuts):                                                                              # piers: one slab wide
                 for l, za, zb in W.split(0, max([o[3] for o in H_] or [Z_NORTH])): cladding(l, a, b, za, zb, (1.56,) if za < 1 else (4.7,), "bld_stone_wall", int(a * 13) + 1, t=STONE - .004, widths=(1.3, 1.6), sides=True)
+            for a, b, c, d, _ in f.openings if deep > .03 else ():
+                if a < x0 - .01 or b > x1 + .01 or d < 1: continue
+                for l, za, zb in ((on(C.walls, f), max(c, 0), min(d, CUT)), (on(C.ceil, f), max(c, CUT), d)):
+                    if zb - za > .05: [block(l, "bld_stone_wall", *sorted((x, x + k * .006)), -STONE + .0025, deep, za, zb, .0015, "z", uvo=(x * .37, x), skip="b" + e) for x, k, e in ((a, 1, "l"), (b, -1, "r"))]
+                block(on(C.ceil if d > CUT else C.walls, f), "bld_stone_wall", a + .006, b - .006, -STONE + .0025, deep, d - .006, d, .0015, "x", skip="bulr")
             top = max([o[3] for o in H_] or [0])
             if top and top < Z_NORTH: cladding(W.hi, x0, x1, top, Z_NORTH + .1, (), "bld_stone_wall", 4, t=STONE - .004, widths=(1.0, 2.0, 1.5), sides=True)
             for a, b in intervals(x0, x1, cuts):                                                                              # lamp in the floor in front of every pier

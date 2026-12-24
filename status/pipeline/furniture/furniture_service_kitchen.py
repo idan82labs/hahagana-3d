@@ -225,7 +225,7 @@ def water_bar(a, w=.30, d=.36, h=.45):
     y0, y1 = -d / 2, d / 2; M, K = "plastic_white", "plastic_black"
     P = [(y0, .010), (y1 - .004, .010), (y1, .016), (y1, .036), (y1 - .012, .044), (y0 + .165, .044), (y0 + .150, .060), (y0 + .150, h - .150), (y0 + .172, h - .120), (y1 - .030, h - .112), (y1 - .006, h - .090), (y1 - .038, h - .004), (y1 - .058, h), (y0 + .012, h), (y0, h - .012)]
     r = [.0065, .0065, .0065, .0065, .008, .0065, .016, .022, .030, .016, .018, .014, .02, .010, .010]
-    a.extrude_x(M, round2(P, r, 4 if a.L == 0 else 1 if a.L == 1 else 0), -w / 2, w / 2, b=.0055 if a.L < 2 else 0, n=2 if a.L == 0 else None, crease=40)
+    a.extrude_x(M, round2(P, r, 4 if a.L == 0 else 1 if a.L == 1 else 0), -w / 2, w / 2, b=(.0055, .0030, 0)[a.L], n=2 if a.L == 0 else None, crease=40)
     p, q = V3(0, y1 - .0085, h - .080), V3(0, y1 - .0352, h - .012); tl = math.degrees(math.atan2(p[1] - q[1], q[2] - p[2]))
     if a.L == 2:
         a.box(K, (0, y0 + .154, .07), (w * .62, .004, .20), 0, skip="y"); a.box(STEEL, (0, y1 - .096, .044), (.180, .130, .003), 0, skip="z")

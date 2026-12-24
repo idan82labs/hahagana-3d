@@ -19,8 +19,8 @@
  },
  {
   "item": "Planting plan",
-  "what_is_missing": "No landscape plan; the client's pictures differ: clipped hedge, pink flowers and one green dome in the corner planter (web version of the junction view), red and orange mounds with large green domes (p3, p9), lavender, broad leaves and ivy over the wall (p13), dense green shrubs (p24)",
-  "what_we_assumed": "The two pictures the first cameras are compared with (junction view, p3) decide: hedge on the wall, red band behind it, domes and red-orange mounds in the front bed; lavender beside the steps, silver plants and a few trailing groups from p13. Species from the plant catalogue; the dense red and orange mounds are our own variant of its lantana",
+  "what_is_missing": "No landscape plan; the client's pictures differ: lavender and sage, white umbels, silver and broad leaves, ivy over the wall (p13), pink flowers and a clipped hedge (web version of the junction view, p14), red and orange mounds (p3, p9), dense green shrubs (p24)",
+  "what_we_assumed": "p13 decides for all beds, no orange, red or pink: about half purple (lavender, sage), a fifth white, a third silver and green leaves, very little soft yellow, dark evergreens as background; irregular drifts, no species in a strip longer than 2 m. Kept low along the terraces as in p9, round green shrubs on the rear lawn as in p10. Species from the plant catalogue",
   "confidence": 0.7
  },
  {

@@ -56,7 +56,7 @@
  {
   "item": "colour of paver_brick, asphalt_red, curb_red, roof_tile_red",
   "what_is_missing": "Measured reflectance of the real surfaces",
-  "what_we_assumed": "Hue ratios taken from the straight-down photo and the entrance render, divided by a neutral surface in the same picture (sidewalk R/G 1.5, R/B 1.7; kerb red R/G 3.7; bus lane R/G 4.8), then reduced for the contrast curve of a camera",
+  "what_we_assumed": "Hue ratios (linear) read from the straight-down photo and the entrance render, divided by a neutral surface in the same picture: sidewalk R/G 1.5 R/B 1.7, kerb red R/G 3.6 R/B 4.8, bus lane R/G 4.8 R/B 4.2. Shipped mean albedo: paver_brick 1.47 / 1.70, asphalt_red 3.3 / 3.2, curb_red 4.0 / 4.6. In the renderer (15:00) the lane comes out at 3.7 / 3.7 and the kerb at 4.6 / 5.6, i.e. the kerb is about a quarter redder than in the entrance render",
   "confidence": 0.55
  }
 ]

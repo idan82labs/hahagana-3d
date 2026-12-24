@@ -2,14 +2,14 @@
  {
   "item": "Speed on real graphics cards",
   "what_is_missing": "Only software renderers were available; no timing on a GPU",
-  "what_we_assumed": "Cost is counted instead: about 42-55 texel fetches per mirrored ray off the facade on average, 99 % below about 110, hard cap per quality tier (medium 72, high 112, ultra 176 cells of two texels). The caps and the triangle budgets at the top of src/rt/index.js are the knobs once a real card can be measured",
+  "what_we_assumed": "Cost is counted instead: about 44-64 texel fetches per mirrored ray off the facade on average, 99 % of the rays visit fewer than 53 nodes, hard cap per quality tier (medium 72, high 112, ultra 176 cells of two texels). The caps and the triangle budgets at the top of src/rt/index.js are the knobs once a real card can be measured",
   "confidence": 0.5
  },
  {
   "item": "Neighbourhood in the reflections",
-  "what_is_missing": "The site files (ground, neighbours, trees, vehicles) did not exist when the tracer was tuned",
-  "what_we_assumed": "Tuned on a stand-in built from data/site/objects.json and levels.json: boxes with window quads, 2000 trees of the roof garden, simple cars. Budgets: 90 000 / 150 000 / 220 000 static triangles for medium / high / ultra",
-  "confidence": 0.7
+  "what_is_missing": "Reflections use coarse copies: the lowest level of detail of trees, cars and furniture, simplified neighbours",
+  "what_we_assumed": "Budgets of 90 000 / 150 000 / 220 000 static triangles for medium / high / ultra, shared out by how large a thing looks from the building; what is smaller than about a quarter of a degree is left out",
+  "confidence": 0.8
  },
  {
   "item": "Rooms seen from outside in a reflection",
@@ -22,5 +22,11 @@
   "what_is_missing": "The lit ground picture covers 360 x 360 m around the building",
   "what_we_assumed": "Farther ground comes from the environment map (far view and haze)",
   "confidence": 0.8
+ },
+ {
+  "item": "Doors in reflections",
+  "what_is_missing": "Swing and lift doors that move are not followed by the scene of the reflections",
+  "what_we_assumed": "They stay as they were when the room was built; only visible in a pane while somebody opens a door",
+  "confidence": 0.7
  }
 ]

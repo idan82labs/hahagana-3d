@@ -1,13 +1,11 @@
 """Larger buildings of the neighbourhood: terraced houses, apartment blocks, shops and halls, schools, the football stand. Each function builds one House (build_mid_house.py)."""
-import math, zlib
 
 import numpy as np
 import shapely
-from shapely.geometry import LineString, Point, Polygon, box as sbox
+from shapely.geometry import LineString, Point
 
-import ground_model as gm
-from build_mid_lib import Geo, Roof, Wall, grid, half, lin, noise, polys, rgba, ring, tint, tris
-from build_mid_house import DARK, FRAME_W, GREY, HOME, WHITE, House, rot_of, sheet
+from build_mid_lib import lin, rgba
+from build_mid_house import FRAME_W, GREY, WHITE
 
 
 def flat_body(s, **k):

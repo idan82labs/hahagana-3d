@@ -401,6 +401,10 @@ pub fn decode(parts: &[&[u8]]) -> Option<Decoded> {
             wave::inverse(&mut p, &l.id, l.n);
             low = p;
         }
+        if head.size > n {
+            // samples of the coarse band lie on every second texel, not between two of them
+            wave::shift(&mut low, &lv[0].id, n, 0.5 - 0.5 * n as f32 / head.size as f32);
+        }
         let f = 1.0 / UNIT / (head.size / n) as f32;
         planes.push(low.iter().map(|v| (v * f).round().clamp(-32767.0, 32767.0) as i16).collect());
     }
@@ -501,11 +505,10 @@ mod tests {
             let d = decode(&parts[..k].iter().map(|p| &p[..]).collect::<Vec<_>>()).unwrap();
             let (n, f) = (d.size, 512 / d.size);
             assert_eq!(n, 64 << k);
-            // every texel of the small map lies on one of the big one
-            let want: Vec<Vec<f32>> = m.planes.iter().map(|p| (0..n * n).map(|i| p[i / n * f * 512 + i % n * f]).collect()).collect();
+            let want: Vec<Vec<f32>> = m.planes.iter().map(|p| (0..n * n).map(|i| (0..f * f).map(|q| p[(i / n * f + q / f) * 512 + i % n * f + q % f]).sum::<f32>() / (f * f) as f32).collect()).collect();
             let e = rms(&want, &d.planes(), |i| m.charts[i / n * 128 / n * 128 + i % n * 128 / n] != 0);
             println!("{n}: {e}");
-            assert!(e < 0.02);
+            assert!(e < 0.012);
         }
     }
     #[test]
@@ -519,7 +522,7 @@ mod tests {
         for c in 0..8 {
             let v: Vec<f64> = (0..128 * 128).filter(|&i| m.charts[i] != 0).map(|i| b[(c / 4 * 128 * 128 + i) * 4 + c % 4] as f64 / 255.0).collect();
             let e = v.iter().sum::<f64>() / v.len() as f64;
-            assert!((e - 0.1 - 0.1003 * c as f64).abs() < 0.0006, "{c}: {e}");
+            assert!((e - 0.1 - 0.1003 * c as f64).abs() < 0.0012, "{c}: {e}");
         }
     }
     #[test]

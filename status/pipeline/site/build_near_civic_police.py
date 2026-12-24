@@ -144,7 +144,7 @@ def yard():
     q = [tuple(X(*v)) for v in ((18.0, 2.35), (19.75, 2.35), (19.8, 4.1), (18.05, 4.1))]; flat_canopy(p, q, max(gm.top_z(*v) for v in q), 2.15, "civ_membrane_light", post="civ_white")   # light awning beside the fence (2026 aerial photo)
     for q in B["free"]:
         k = q["kind"]
-        if k == "shed" and q["mat"] == "alu_silver": q = {**q, "poly": [tuple(np.array(v) + off) for v in q["poly"]]}   # stands beside the fence, not in it
+        if k == "shed" and q["mat"] == "alu_silver": c = np.mean(q["poly"], 0); q = {**q, "poly": [tuple(c + (np.array(v) - c) * .87 + off) for v in q["poly"]]}   # the survey gives the edge of its roof and puts it into the fence
         if k == "shed": r = np.array(q["ridge"][1]) - np.array(q["ridge"][0]); d = (-r[1], r[0]) if q["mat"] == "alu_silver" else r; gable_shed(p, q["poly"], q["z"], q["h"] - .45, .45, d, "roof_sheet" if "corrugated" in q["mat"] else "alu_silver", "corrugated_grey", door=2); pbox(ID, q["poly"], q["z"] - .3, q["z"] + q["h"] - .2, "corrugated_grey", "corrugated_grey")
         elif k == "canopy": flat_canopy(p, q["poly"], q["z"], q["h"], "corrugated_grey", edge="roof_sheet")
         elif k == "pergola": pergola(p, q["poly"], q["z"], q["h"])

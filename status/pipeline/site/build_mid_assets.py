@@ -99,19 +99,33 @@ def dish(lod):
     return g
 
 
-def railing(lod, col="#4c4f52"):
-    """steel railing, one field of 2 m along x: post at the left end, double top rail, pickets"""
-    g = Geo(); c = rgba(lin(col)); L = 2.0
-    g.box((-1, 0, -.3), (.05, .05, 1.45), "mid_paint", c, 0, "xXyYZ" if lod < 2 else "xXyY")
-    for z, h in ((1.08, .04), (.96, .03), (.1, .03)):
-        if lod == 2 and z == .96: continue
-        g.box((0, 0, z), (L, .04, h), "mid_paint", c, 0, "yYZ" if lod == 0 else "yY")
-    n = 18; w = .014
-    if lod == 0:
-        for i in range(1, n): x = -1 + L * i / n; g.box((x, 0, .12), (w, w, .84), "mid_paint", c, 0, "xXyY")
-    else:
-        m = n if lod == 1 else 6
-        for i in range(m): x = -1 + L * (i + .5) / m; k = w * n / m / 2; g.quad("mid_paint", (x - k, 0, .12), (x + k, 0, .12), (x + k, 0, 1.08), (x - k, 0, 1.08), c); g.quad("mid_paint", (x + k, 0, .12), (x - k, 0, .12), (x - k, 0, 1.08), (x + k, 0, 1.08), c)
+def railing(mat, waves=False):
+    """steel railing of the medians, one field of 2 m along x: posts at both ends (shared with the neighbours), double hand rail, pickets every 12 cm; waves = flat bars going up and down between the two rails.
+    Single faces are seen from both sides (material flag two_sided)"""
+    def make(lod):
+        g = Geo(); c = rgba([1, 1, 1]); n, w = 17, .018
+        for x in (-1, 1): g.box((x, 0, -.3), (.05, .05, 1.4), mat, c, 0, "xXyYZ" if lod < 2 else "xXyY")
+        for z, h, d in ((1.02, .035, .045), (.86, .03, .035), (.08, .03, .035)): g.box((0, 0, z), (2, d, h), mat, c, 0, "yYZz" if lod < 2 else "yYZ" if z > 1 else "yY")
+        for i in range(1, n):
+            x = -1 + 2 * i / n
+            if lod == 0: g.box((x, 0, .1), (w, w, .77), mat, c, 0, "xXyY")
+            elif lod == 1: g.bar((x, 0, .1), (x, 0, .87), w, w, mat, c, 3)
+            else: k = w * .6; g.quad(mat, (x + k, 0, .1), (x - k, 0, .1), (x - k, 0, .87), (x + k, 0, .87), c)
+        for i in range(12 if waves and lod < 2 else 0): x0, x1 = -1 + i / 6, -1 + (i + 1) / 6; a, b = (.89, 1.01) if i % 2 else (1.01, .89); g.quad(mat, (x1, 0, b), (x0, 0, a), (x0, 0, a + .012), (x1, 0, b + .012), c)
+        return g
+    return make
+
+
+def bridge_railing(lod):
+    """railing on the parapets of the road bridge, one field of 2 m: wide posts, closed sheet below, lattice above"""
+    g = Geo(); m, c = "mid_rail_green", rgba([1, 1, 1]); z0, z1, X = .48, .9, .94
+    for x in (-1, 1): g.box((x, 0, -.25), (.14, .09, 1.2), m, c, 0, "xXyYZ")
+    g.box((0, 0, .1), (2, .04, .38), m, c, 0, "yYZz" if lod < 2 else "yYZ"); g.box((0, 0, z1), (2, .05, .04), m, c, 0, "yYZz" if lod < 2 else "yYZ")
+    p, w = ((.1, .012), (.2, .024), (.4, .048))[lod]; k = w * .71; H = z1 - z0; n = math.ceil((2 * X + H) / p)
+    for i in range(n):
+        x0 = -X - H + (i + .5) * p; a, b = max(x0, -X), min(x0 + H, X)
+        if b - a > .03:
+            for s in (1, -1): g.quad(m, (s * (b + k), 0, z0 + b - x0), (s * (a + k), 0, z0 + a - x0), (s * (a - k), 0, z0 + a - x0), (s * (b - k), 0, z0 + b - x0), c)
     return g
 
 
@@ -122,14 +136,14 @@ ASSETS = dict(
     mid_ac=(ac, "outdoor unit of a split air conditioner on brackets; wall face at y = 0, fan looks to +y; also stands on roofs"),
     mid_hvac=(hvac, "roof unit 1.3 x 1.0 x 1.4 m with two fans on top"),
     mid_dish=(dish, "satellite dish 0.82 m on a pole, looks to +y, 47 degrees up"),
-    mid_railing=(railing, "steel railing with pickets, field of 2 m, 1.12 m high, post at -x, posts reach 0.3 m below the ground"),
-    mid_railing_green=(lambda l: railing(l, "#2f4f40"), "the same, dark green"),
-    mid_railing_brown=(lambda l: railing(l, "#5b4334"), "the same, brown"),
+    mid_railing=(railing("mid_rail_dark", True), "dark steel railing of the road medians, field of 2 m, posts 1.1 m high at both ends, 0.3 m below the ground; stretch w to the length of the field"),
+    mid_railing_green=(bridge_railing, "dark green railing of the road bridge, field of 2 m, 0.95 m high, wide posts, closed sheet below, lattice above; stands on the parapet"),
+    mid_railing_brown=(railing("mid_rail_brown"), "brown steel railing with pickets, field of 2 m, 1.1 m high"),
 )
 
 if __name__ == "__main__":
     out, rows = {}, []
     for k, (f, note) in ASSETS.items():
         L = [f(i) for i in range(3)]; [g.flush() for g in L]; P = np.concatenate([np.concatenate(q["p"]) for q in L[0].b.values()]); lo, hi = P.min(0), P.max(0); st = save(ROOT / f"assets/furniture/{k}.glb", [(f"LOD{i}", {}, g) for i, g in enumerate(L)])
-        out[k] = dict(size=[round(float(v), 3) for v in (hi - lo)[:2]] + [round(float(hi[2]), 3)], lods=[g.count() for g in L], slots=[], materials=sorted(L[0].b), note=note); print(k, out[k]["size"], out[k]["lods"], st["mb"], "MB")
+        out[k] = dict(size=[round(float(v), 3) for v in (hi - lo)[:2]] + [round(float(hi[2]), 3)], lods=[g.count() for g in L], slots=[], **(dict(stretch="w") if "railing" in k else {}), materials=sorted(L[0].b), note=note); print(k, out[k]["size"], out[k]["lods"], st["mb"], "MB")
     (ROOT / "data/furniture.d/site_mid.json").write_text("{\n" + ",\n".join(json.dumps(k) + ": " + json.dumps(v) for k, v in out.items()) + "\n}\n")

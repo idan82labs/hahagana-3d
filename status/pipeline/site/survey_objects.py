@@ -168,12 +168,15 @@ def long_axis(q, bearing=None):
     v = np.array([-u[1], u[0]]); X = np.array(q); s, t = X @ u, X @ v; return u * (s.max() + s.min()) / 2 + v * (t.max() + t.min()) / 2, u, (s.max() - s.min()) / 2, (t.max() - t.min()) / 2
 
 
+NAMES = dict(house1="House", house2="House", duplex="Semi-detached house", apartments="Apartment building", shed="Shed", pergola="Pergola", commercial="Commercial building", public="Public building", stadium="Stadium stand")
+
+
 def tier2():
     out = []; boilers = [(B((e, n)), k) for e, n, k in K.BOILERS]; used = set()
     for i, st, eave, ridge, arch, form, wall, rm, g, outline, note in K.HOUSES:
         q = poly(outline); P = Polygon(q); d = FOOT.distance(P); c = P.representative_point()
         zs = [gm.ground_z(*p) for p in q]; ground = g if g is not None else r2(np.mean(zs)); det = []
-        o = dict(id=i, name="", tier=1 if d <= R_T1 else 2, dist=round(d, 1), poly=q, ground_dz=ground, base_z=r2(min(zs + [ground]) - .4), storeys=st, h=eave, z_top=r2(ground + (ridge or eave)), roof=form, roof_mat=rm, arch=arch, seed=zlib.crc32(i.encode()) % 1000)
+        o = dict(id=i, name=f"{NAMES[arch]} {i}", tier=1 if d <= R_T1 else 2, dist=round(d, 1), poly=q, ground_dz=ground, base_z=r2(min(zs + [ground]) - .4), storeys=st, h=eave, z_top=r2(ground + (ridge or eave)), roof=form, roof_mat=rm, arch=arch, seed=zlib.crc32(i.encode()) % 1000)
         part = dict(poly=q, z1=ground + eave, roof={})
         if form in ("gable", "hip") and ridge:
             cc, u, a, b = long_axis(q, 131.0 if arch == "duplex" else None); m = a - (b if form == "hip" else 0); m = max(m, .3)

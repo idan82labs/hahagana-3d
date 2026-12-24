@@ -11,5 +11,7 @@
 "mid_wood": {"set": "wood_fence", "tile": 2.0, "color": "#ffffff", "rough": 0.823, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [0.56, 0.56, 0.56]},
 "mid_wall": {"set": null, "tile": 1.0, "color": "#ffffff", "rough": 0.9, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [1.0, 1.0, 1.0]},
 "mid_paint": {"set": null, "tile": 1.0, "color": "#ffffff", "rough": 0.55, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null, "avg": [1.0, 1.0, 1.0]},
-"mid_canvas": {"set": "canvas", "tile": 0.32, "color": "#ffffff", "rough": 0.94, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": ["two_sided"], "slot": null, "avg": [0.839, 0.839, 0.839]}
+"mid_rail_dark": {"set": null, "tile": 1.0, "color": "#2a2723", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": ["two_sided"], "slot": null},
+"mid_rail_green": {"set": null, "tile": 1.0, "color": "#1d302c", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": ["two_sided"], "slot": null},
+"mid_rail_brown": {"set": null, "tile": 1.0, "color": "#3a2b23", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": ["two_sided"], "slot": null}
 }

@@ -7,7 +7,8 @@ building frame B. The only dependencies are helpers (glam, bytemuck, serde_json,
 | Crate | Content |
 |---|---|
 | `rt-core` | the engine; no files, no threads without the feature `parallel`, runs in WebAssembly |
-| `rt-bake` | command line: `render`, `info`, `bench`; reads scene files, GLBs, textures, HDR skies |
+| `rt-bake` | command line: `render`, `info`, `bench`; reads scene files, GLBs, textures, HDR skies. `bake`, `finish`, `pack`, `check`, `view`: baked light of the storeys |
+| `lm-codec` | compact files for light maps, about 1/25 of the raw size; the decoder is also `assets/bake/lm_codec.wasm` |
 | `rt-wasm` | browser bindings, see there and `src/rt/` |
 
 `rt-core` modules: `bvh` (binned SAH build, 8-wide AVX2 / 4-wide WASM nodes, watertight triangle packs, instances), `scene`, `glb`, `material`, `texture`,
@@ -57,8 +58,28 @@ rt-bake bench [--scene scene.json] [--mt]
 packed ones of a release (meshopt). After a change of the sky model in `src/render/sky/` run
 `node status/pipeline/bake/sync_sky.mjs` (`--check` only tells whether it is needed).
 
+## Baked light
+`pipeline/bake/bake_all.sh [L04 L05 …]` makes everything in `assets/bake`. It skips what has not changed and continues interrupted runs; its head lists the settings.
+
+1. `pipeline/bake/unwrap.py`: second texture coordinates in the GLBs and an atlas that says which surface every texel lies on.
+2. `rt-bake bake`: the light on every texel, separately for each source, so that the app can mix any time of day: four directions of low sky, high sky, seven positions
+   of the sun (bounced light only, the app draws direct sun itself), lamps of offices, common areas and shops, colour of the daylight. The lamps are baked as if they
+   were white with one kilonit: their rows in `data/materials.json` can change without a new bake, `finish` and `pack` multiply them in.
+   A coarse map with all bounces comes first; then every texel looks around once and takes the light of what it sees from the coarse map, or from a grid of cells for
+   things without a place in the atlas. Light straight from a lamp uses the exact formula for its shape, rays only tell how much of it is hidden, so it has no spots.
+   The irradiance volume (1 m grid, three heights) lights furniture and small parts.
+3. `rt-bake finish`: noise filter (two halves of the samples filter each other), seams, filling of hidden texels, compact file.
+4. `rt-bake pack`: volume and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
+   layout id differs from that in the GLB are left out, and the app checks the id again.
+
+Variant A is the storey with the partitions of its plan, B the bare shell. Seen from a storey, only the storeys next to it are modelled; everything else is the façade, the
+site and a plain ground.
+
+Quality control: `rt-bake view --sheet` shows every room lit by the finished files alone, `view --truth 64` compares one picture with traced light, `check` compares random
+texels of every room with light that is traced without any shortcut.
+
 ## Tests
-`cargo test -p rt-core -p rt-bake` runs everything natively; `cargo test -p rt-core --no-default-features --target wasm32-wasip1` runs the engine's tests in
+`cargo test -p rt-core -p rt-bake -p lm-codec` runs everything natively; `cargo test -p rt-core --no-default-features --target wasm32-wasip1` runs the engine's tests in
 WebAssembly.
 
 | Compared | With | Result |

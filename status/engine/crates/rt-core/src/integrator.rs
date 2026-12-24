@@ -200,15 +200,21 @@ impl World<'_> {
     /// One sample of the irradiance (kilolux) on a surface element at `p` with unit normal `n`: the contributions' mean is E, light directly from the
     /// sun, sky or a lamp has `bounces` = 0. `err` = distance by which rays start above the surface.
     pub fn irradiance(&self, p: Vec3, n: Vec3, err: f32, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
-        // a white surface in front of a camera, whose radiance is E / π and whose own scattering does not count
-        let v = &mut Receiver(v);
-        let b = Bsdf::lambert(Vec3::ONE, n, n, n);
-        let path = Path { ray: Ray::new(p, n), beta: Vec3::ONE, pdf: 0.0, from: p, from_n: n, dist: 0.0, bounces: 0, specular: true, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0 };
         if o.direct_lamps || o.direct_sun || self.env.sampled {
-            self.next_event(&b, p, p, err, &path, o.direct_sun, s, o, v);
+            let path = Path { ray: Ray::new(p, n), beta: Vec3::ONE, pdf: 0.0, from: p, from_n: n, dist: 0.0, bounces: 0, specular: true, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0 };
+            self.next_event(&Bsdf::lambert(Vec3::ONE, n, n, n), p, p, err, &path, o.direct_sun, s, o, &mut Receiver(&mut *v));
         }
-        let Some((d, w, pdf)) = b.sample(s.next_2d(), 0.5) else { return };
-        self.walk(Path { ray: Ray::new(offset_origin(p, n, err), d), beta: w, pdf, bounces: 1, specular: false, ..path }, s, o, v);
+        let u = s.next_2d();
+        self.irradiance_towards(p, n, err, u, 1.0, s, o, v);
+    }
+    /// The part of `irradiance` that arrives from one direction, chosen by the caller: `u` on the unit square is mapped to the hemisphere evenly in projected solid
+    /// angle, `weight` = how much less often than evenly this `u` is chosen
+    #[allow(clippy::too_many_arguments)]
+    pub fn irradiance_towards(&self, p: Vec3, n: Vec3, err: f32, u: Vec2, weight: f32, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
+        // a white surface in front of a camera, whose radiance is E / π and whose own scattering does not count
+        let Some((d, w, pdf)) = Bsdf::lambert(Vec3::ONE, n, n, n).sample(u, 0.5) else { return };
+        let path = Path { ray: Ray::new(offset_origin(p, n, err), d), beta: w * weight, pdf: pdf / weight, from: p, from_n: n, dist: 0.0, bounces: 1, specular: false, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0 };
+        self.walk(path, s, o, &mut Receiver(v));
     }
 
     fn walk(&self, start: Path, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {

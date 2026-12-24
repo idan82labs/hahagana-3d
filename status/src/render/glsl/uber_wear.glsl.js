@@ -1,0 +1,64 @@
+// Close-up realism of the uber shader: units of tiled sets shuffled so that no picture repeats, rounded edges, dust and grime in creases, smudges and everyday wear.
+// Everything fades out with the distance at which a pixel can no longer show it. Strengths come from texel 7 of the material table (README.md "Material table").
+
+/** the noise tile of the pipeline, read from the free channel of the maps array: saves a texture unit. Paste after COMMON, before everything that calls blueNoise() */
+export const MAP_NOISE = /* glsl */`
+uniform highp sampler2DArray uMapArr; // auxiliary maps (mat_maps.js); layer 0 = tileable noise: r broad fbm, g finer fbm, b puddle field, a cell noise; 6 grain, 7 undulation
+float mapNoise(vec2 f, int ch) { ivec2 p = (ivec2(f) + ivec2(ch * 23, ch * 41)) & 63; return fract(texelFetch(uMapArr, ivec3(p, 5), 0).a + float(uFrame & 1023) * .61803398875 + float(ch) * .3819); }
+vec2 mapNoise2(vec2 f) { ivec2 p = ivec2(f); return fract(vec2(texelFetch(uMapArr, ivec3(p & 63, 5), 0).a, texelFetch(uMapArr, ivec3((p + ivec2(23, 41)) & 63, 5), 0).a) + float(uFrame & 1023) * vec2(.75487766625, .56984029099)); }
+#define blueNoise mapNoise
+#define blueNoise2 mapNoise2
+`;
+
+export const UBER_WEAR = /* glsl */`
+uniform vec4 uWear;
+/** Sets that show equal units (tiles, slabs, boards): every unit of the world picks another unit of the picture, half of them turned round. uv in tiles; h = random numbers of the unit, f = position in the unit (-.5 .. .5).
+    code = units along u + 64 * units along v + 4096 * mode; mode 0 grid, 1 half bond (odd rows shifted), 2 boards of any length along v, 3 quarter-turned carpet tiles, 4 half bond along v (counts: along, across), 5 half bond (even rows shifted) */
+vec2 unitUv(vec2 uv, int code, out vec4 h, out vec2 f, out float turn) {
+  int mode = code >> 12; vec2 N = vec2(code & 63, (code >> 6) & 63); if (mode == 4) uv = uv.yx;
+  vec2 q = uv * N; float j = floor(q.y), odd = mode == 5 ? 1. : 0., bond = mode == 1 || mode >= 4 ? .5 : 0.; q.x += bond * mod(j + odd, 2.); vec2 id = vec2(floor(q.x), mode == 2 ? 0. : j);
+  h = vec4(hash33(vec3(id, 3.7)), hash12(id + 17.3)); turn = h.x < .5 ? -1. : 1.; f = fract(q) - .5;
+  vec2 s = floor(h.yz * N); float par = mod(id.x + id.y, 2.); if (N.x > 1.) s.x = floor(h.y * N.x * .5) * 2. + par; else s.y = floor(h.z * N.y * .5) * 2. + par; // counts are even: direct neighbours never show the same unit
+  if (mode == 2) { f.y = 0.; return vec2((s.x + .5 + f.x * turn) / N.x, uv.y * turn + h.z * 7.); }
+  if (mode == 3) s.y = mod(id.x + id.y + s.x, 2.); // the pile of a quarter-turned tile keeps its direction
+  vec2 r = (s + .5 + f * turn - vec2(bond * mod(s.y + odd, 2.), 0.)) / N; return mode == 4 ? r.yx : r;
+}
+
+#if QUALITY >= 2
+#define EDGE_TAPS 4
+#define CREASE_TAPS 4
+#else
+#define EDGE_TAPS 3
+#define CREASE_TAPS 2
+#endif
+/** Looks at the prepass normals around this pixel, on discs that lie in the surface: r metres for convex edges, which are rounded (the returned vector is added to the normal, world space), 2 cm for creases, where dirt collects. px, py: world step per pixel */
+vec3 edgeBend(vec3 px, vec3 py, vec3 Ng, float r, float pixel, out float edge, out float crease) {
+  edge = crease = 0.; vec3 n0 = octDecode(texelFetch(uSceneNormal, ivec2(gl_FragCoord.xy), 0).rg), sum = vec3(0.); mat3 toWorld = transpose(mat3(viewMatrix)), M = basisFromNormal(Ng);
+  float A = dot(px, px), B = dot(px, py), C = dot(py, py), D = max(A * C - B * B, 1e-18), a0 = blueNoise(gl_FragCoord.xy, 6) * TAU, u0 = blueNoise(gl_FragCoord.xy, 7), k = min(r / pixel, 1.);
+  for (int i = 0; i < EDGE_TAPS + CREASE_TAPS; i++) {
+    bool wide = i >= EDGE_TAPS; float R = wide ? .02 : r, a = a0 + float(i) * 3.883222, q = R * sqrt(wide ? (float(i - EDGE_TAPS) + u0) / float(CREASE_TAPS) : (float(i) + .7) / float(EDGE_TAPS)); vec3 w = (M[0] * cos(a) + M[1] * sin(a)) * q;
+    vec2 g = vec2(dot(px, w), dot(py, w)), o = vec2(C * g.x - B * g.y, A * g.y - B * g.x) / D; float m = length(o); if (m < 1.05) o *= 1.05 / max(m, 1e-3); // from metres on the surface to pixels, at least the next one
+    vec3 n = octDecode(texelFetch(uSceneNormal, clamp(ivec2(gl_FragCoord.xy + o), ivec2(0), ivec2(uResolution) - 1), 0).rg), d = n - n0; if (dot(d, d) < .02 || n.z < -.1) continue; // same face, or the empty background
+    w = px * o.x + py * o.y; float l = length(w); if (l > R * 1.5 + pixel * 2.) continue; float c = dot(toWorld * d, w); if (wide) { if (c < -.05 * l) crease += 1.; } else if (c > .05 * l) { sum += toWorld * d; edge += 1.; } }
+  edge = min(edge * 2. / float(EDGE_TAPS), 1.) * k; crease = min(crease * 2. / float(CREASE_TAPS), 1.) * min(.02 / pixel, 1.); return sum * (k / float(EDGE_TAPS));
+}
+
+// uWear (declared above): x layer of the smudge set in uArhArr (-1: not loaded), y strength of all wear, z edge radius, w 1 = shuffle tiles
+/** a building in use: uneven polish, wipe marks and hands on gloss, dust in corners and creases, scuffs above the floor, rubbed edges; outside also splashed bases and run-off. uv in metres, loc along the wall, h above the floor (outside above the plaza), in_ 1 = room side, occ = 1 - ambient occlusion */
+void wear(inout vec3 alb, inout float rough, inout float coatRough, float coat, float metal, vec3 Ng, vec3 loc, float h, float in_, vec2 uv, vec2 dx, vec2 dy, vec4 mac, vec2 mac2, float occ, float edge, float crease, float k) {
+  float up = smoothstep(.5, .85, Ng.y), side = 1. - smoothstep(.25, .6, abs(Ng.y)); bool floor_ = up > .5 && (in_ < .5 || h < .02);
+  if (uWear.x > -.5 && min(rough, coat > .02 ? coatRough : 1.) < .66) { // the smudge set is a roughness factor (g * 2, 1 = clean): wide mop arcs on floors, the size of hands on everything else
+    float z = floor_ ? .37 : 1.; const mat2 R = mat2(.8829, .4695, -.4695, .8829); float g = min(textureGrad(uArhArr, vec3(R * uv * z, uWear.x), R * dx * z, R * dy * z).g * 2., 1.2), /* drops look like splashed paint: only their trace */ a = k * (floor_ ? mix(.15, .75, in_) : mix(.35, .8, smoothstep(.6, .9, h) * (1. - smoothstep(1.4, 1.9, h))));
+    rough *= mix(1., g, a); coatRough = min(coatRough * mix(1., g * g, a), 1.); alb += (g - 1.) * .012 * a * (1. - metal) * (1. - smoothstep(.02, .12, max3(alb))); } // grease and dust show as a light film on dark gloss
+  rough *= 1. + ((mac.r - .5) * .26 + (mac2.r - .5) * .2) * k * (.35 + .65 * up);
+  float n = mac2.g, dirt = smoothstep(mix(.12, .3, in_), mix(.6, .85, in_), occ) * (.25 + .9 * n) * mix(.5, 1., up); vec3 dust = mix(vec3(.15, .128, .105), vec3(.25, .23, .205), in_);
+  crease *= smoothstep(.1, .35, occ); /* a silhouette in front of something far away is no crease */ dirt = max(dirt * mix(.55, .22, in_), crease * mix(.8, .5, in_) * (.35 + .9 * n) * mix(1., .35, side * smoothstep(.05, .4, h) * in_)) * step(-.5, Ng.y);
+  #ifndef INSTANCED
+  if (side > 0.) { float s = max(dot(loc.xz, normalize(vec2(-Ng.z, Ng.x) + 1e-5)), -1e5), st = texture(uMapArr, vec3(s * .55, h * 9., 0.)).g; // s runs along the wall
+    dirt = max(dirt, side * mix(.30, .11, in_) * (1. - smoothstep(.01, mix(.4, .17, in_), h)) * smoothstep(.35, .8, st));                          // scuffs of shoes, brooms, splashing rain
+    if (in_ < .5) { float run = texture(uMapArr, vec3(s * .9, h * .05 + .3, 0.)).g; alb *= 1. - .1 * k * side * smoothstep(.45, .95, run) * (1. - metal); } }  // water runs down in stripes
+  #endif
+  dirt = min(dirt * k, .7); alb = mix(alb, alb * .35 + dust * .55, dirt); rough = mix(rough, .92, dirt * .8);
+  float rub = edge * k * (.35 + .8 * smoothstep(.3, .75, n)); alb = mix(alb, min(alb * 1.22 + .012, vec3(.9)), rub * .55 * (1. - metal)); rough *= 1. - .18 * rub;
+}
+`;

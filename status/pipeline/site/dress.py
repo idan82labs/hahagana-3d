@@ -5,7 +5,8 @@ Reads the survey (data/site/objects.json, ground.json, levels.json), the assets 
 data/site/traffic.json.  Run it again whenever one of them changes: missing models are replaced by the nearest relative or keep their agreed id.  Prints what it placed, moved and left out."""
 import importlib, json, sys, time
 
-ALL = ["trees", "street", "traffic", "parked", "scrub"]; want = [a for a in sys.argv[1:] if a in ALL] or ALL
+ALL = ["trees", "street", "traffic", "parked", "scrub", "check"]; want = [a for a in sys.argv[1:] if a in ALL] or ALL
+if "street" in want and "traffic" not in want: print("note: traffic.json holds the places of all signal lenses; run `traffic` too when a signal has moved")
 for n in want:
     try: m = importlib.import_module("dress_" + n)
     except ModuleNotFoundError as e:

@@ -238,27 +238,31 @@ impl Lamps {
             if sum > 0.0 && got != Vec3::ZERO {
                 bright += sum / tried as f32;
                 let mean = got / sum;
-                out.seen.push((i as u32, mean, if low > 0.75 { 0.3 } else { 1.0 }));
+                out.seen.push((i as u32, mean, if low > 0.75 { 0.15 } else { 1.0 }));
             } else if sum > 0.0 {
                 out.rest.push(i as u32);
             }
         }
         out
     }
-    /// Irradiance (kilolux) at `x`. The mean share of every lamp in sight is known; `rays` rays find out where this point differs from it.
+    /// Irradiance (kilolux) at `x`. The mean share of every lamp in sight is known; up to `rays` rays find out where this point differs from it.
     /// The result has the right mean, single values can be a little negative
     pub fn light(&self, st: &Stage, near: &Near, x: Vec3, n: Vec3, rays: u32, s: &mut Sampler, w: &mut Scratch) -> Lit {
         let mut out = [Vec3::ZERO; 3];
-        let mut total = 0.0;
+        let (mut total, mut all) = (0.0, 0.0);
         w.list.clear();
         for &(i, share, doubt) in &near.seen {
             let c = &self.lamps[i as usize];
             let e = self.full(c, x, n);
             out[c.group] += e * share;
-            total += luminance(e) * doubt;
+            let l = luminance(e);
+            total += l * doubt;
+            all += l;
             w.list.push((e, total));
         }
         if total > 0.0 {
+            // where all lamps are in full view there is little to find out
+            let rays = ((rays as f32 * total / all).ceil() as u32).clamp(1, rays);
             let (step, u) = (total / rays as f32, s.next_1d());
             let (mut j, mut before) = (0, 0.0);
             for k in 0..rays {

@@ -237,7 +237,7 @@ def pickets(p, path, foot, h=1.1, post=2.0, gap=.11, c="#26292d", seed=0):
     a = np.concatenate([np.linspace(s0, s1, int(round((s1 - s0) / gap)) + 1)[1:-1] for s0, s1 in zip(S[:-1], S[1:])]); bars(p, m, q(a, .10), q(a, h - .12), .010, C, n=3)
 
 
-def rubble(p, path, top, bot, size=(.40, .25), seed=0, out=1, depth=.05, tints=("#d8c7a6", "#c9b38c", "#e0d6c0", "#b98f63", "#cdbfa6", "#a88a68"), s_range=None, mortar="#c8bda8", dirt=.35, base=.0):
+def rubble(p, path, top, bot, size=(.40, .25), seed=0, out=1, depth=.05, tints=("#d8c7a6", "#c9b38c", "#e0d6c0", "#b98f63", "#cdbfa6", "#a88a68"), s_range=None, mortar="#c8bda8", dirt=.35, base=.0, var=(.78, 1.12)):
     """squared rubble on one face of a wall along a path (out = +1: right of the walking direction).  Pillow stones, 8 vertices each, before a mortar skin that reaches `base` deeper"""
     r = np.random.default_rng(int(seed * 97 + 5)); a, b = s_range or (0, path.L); m = "yard_stone"; S = np.linspace(a, b, max(2, int((b - a) / 1.2) + 1)); d = path.dir(S); n = np.stack([d[:, 1], -d[:, 0]], 1) * out; t0, b0 = top(S), bot(S); X = path.at(S)
     fr = np.linspace(0, 1, 5); P = np.stack([np.c_[X, b0 - base * (f == 0) + (t0 - b0) * f] for f in fr], 1); c = np.concatenate([np.tile(lin(mortar) * .95 / MATS[m]["_avg"], (len(S), 5, 1)), np.full((len(S), 5, 1), .85)], -1); c[:, 0, 3] = .4; grid(p, m, P, np.stack([np.broadcast_to(S[:, None], P.shape[:2]), P[..., 2]], -1), c, N=np.concatenate([n, np.zeros((len(n), 1))], 1)[:, None], flip=out < 0)
@@ -250,7 +250,7 @@ def rubble(p, path, top, bot, size=(.40, .25), seed=0, out=1, depth=.05, tints=(
             if s1 - s0 < .07: continue
             sm = np.array([(s0 + s1) / 2]); zt, zb = float(top(sm)[0]), float(bot(sm)[0]); hh = zt - zb; lo_ = [zb + zz[j] + wob(q, j) + .012 for q in (s0, s1)]; hi_ = [min(zt - .004, zb + zz[j + 1] + wob(q, j + 1) - .012) for q in (s0, s1)]; z0, z1 = min(lo_), max(hi_)
             if min(hi_[0] - lo_[0], hi_[1] - lo_[1]) < .06: continue
-            dd = path.dir(sm)[0]; nn = np.r_[np.array([dd[1], -dd[0]]) * out, 0]; k = .022 + .25 * .05; dep = depth * r.uniform(.6, 1.3); e = np.r_[dd, 0]; up = np.array([0, 0, 1.0]); x = path.at(np.array([s0, s1])); jt = r.uniform(-.10, .10, (4, 2)) * [size[0] * .55, size[1] * .55]; ring = [(x[0], lo_[0]), (x[1], lo_[1]), (x[1], hi_[1]), (x[0], hi_[0])]; sg = ((1, 1), (-1, 1), (-1, -1), (1, -1)); tint_ = tl[int(r.integers(len(tl)))] * r.uniform(.78, 1.12)
+            dd = path.dir(sm)[0]; nn = np.r_[np.array([dd[1], -dd[0]]) * out, 0]; k = .022 + .25 * .05; dep = depth * r.uniform(.6, 1.3); e = np.r_[dd, 0]; up = np.array([0, 0, 1.0]); x = path.at(np.array([s0, s1])); jt = r.uniform(-.10, .10, (4, 2)) * [size[0] * .55, size[1] * .55]; ring = [(x[0], lo_[0]), (x[1], lo_[1]), (x[1], hi_[1]), (x[0], hi_[0])]; sg = ((1, 1), (-1, 1), (-1, -1), (1, -1)); tint_ = tl[int(r.integers(len(tl)))] * r.uniform(*var)
             for (xy, z), (i1, i2), jj in zip(ring, sg, jt): Q.append(np.r_[xy, z] + e * jj[0] + up * jj[1]); NN.append(-e * i1 - up * i2 + nn * .9); CC.append(np.r_[tint_ * .86, .74]); UV.append((s0, z))
             for (xy, z), (i1, i2), jj in zip(ring, sg, jt): Q.append(np.r_[xy, z] + e * (jj[0] + i1 * k) + up * (jj[1] + i2 * k) + nn * dep); NN.append(-e * i1 * .25 - up * i2 * .25 + nn); g = (1 - dirt * (.5 if z > zb + .4 else 1) * r.uniform(.2, .9)); CC.append(np.r_[tint_ * g, 1]); UV.append((s0 + (.3 if i1 < 0 else 0), z))
     if Q:
@@ -336,7 +336,7 @@ def heap(p, mat, c, rx, ry, h, rot=0, base="#dfe3e5", seed=0, n=14, m=6, rough=.
     """crumpled heap (film, tarp, rubble, sacks): noisy dome on the ground at c = (x, y, z)"""
     a = np.linspace(0, 2 * math.pi, n + 1); r = np.linspace(1, 0, m + 1); A, R = np.meshgrid(a, r, indexing="ij"); q = vn(np.cos(A) * 1.6 * (.4 + R) + 9, np.sin(A) * 1.6 * (.4 + R) + 9, seed) - .5; q2 = vn(np.cos(A) * 4.2 * (.3 + R) + 3, np.sin(A) * 4.2 * (.3 + R), seed + 3) - .5
     k = 1 + rough * (q * 1.6 + q2) * (R > 0); z = h * np.clip(1 - R ** (2.4 * sharp), 0, 1) * (1 + rough * 1.6 * (q + .8 * q2)) + foot; x, y = A * 0 + np.cos(A) * R * rx * k, np.sin(A) * R * ry * k; ca, sa = math.cos(math.radians(rot)), math.sin(math.radians(rot)); P = np.stack([c[0] + x * ca - y * sa, c[1] + x * sa + y * ca, c[2] + z], -1); P[-1] = P[0]
-    C = lin(base) * (1 + var * (q2 + q))[..., None]; C = mix(C, lin(shade), np.clip(.7 * ss(.05, -.35, q2), 0, 1)); C = np.concatenate([np.clip(C / MATS[mat]["_avg"], 0, 1), np.clip(.35 + .65 * (1 - R) ** .5 + .1, 0, 1)[..., None]], -1); grid(p, mat, P, P[..., :2] + P[..., 2:], C)
+    C = lin(base) * (1 + var * (q2 + q))[..., None]; C = mix(C, lin(shade), np.clip(.7 * ss(.05, -.35, q2), 0, 1)); C = np.concatenate([np.clip(C / MATS[mat]["_avg"], 0, 1), np.clip(.35 + .65 * (1 - R) ** .5 + .1, 0, 1)[..., None]], -1); grid(p, mat, P, P[..., :2] + P[..., 2:], C, flip=True)
 
 
 def clip3(p, mat, path, r, c, seg=5):

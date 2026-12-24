@@ -2,7 +2,7 @@
 import { rowFlags } from '../flags.js';
 export const GRID = [38, 60, -14, 327.68];
 /** rows of data/materials.json in file order, as the material system numbers them (unless `index` says otherwise) */
-export function materialRows(defs, index) { const ids = Object.keys(defs).filter(k => !k.startsWith('_')), rows = new Map(ids.map((k, i) => [k, index ? index(k) : i])), flags = new Uint8Array(512); for (const k of ids) if (rows.get(k) < 512) flags[rows.get(k)] = rowFlags(k, defs[k]); return { rows, flags, of: id => rows.get(id) ?? 0 }; }
+export function materialRows(defs, index) { const ids = Object.keys(defs).filter(k => !k.startsWith('_')), rows = new Map(ids.map((k, i) => [k, index ? index(k) : i])), flags = new Uint8Array(1024); for (const k of ids) if (rows.get(k) < 512) flags[rows.get(k)] = rowFlags(k, defs[k]); return { rows, flags, of: id => rows.get(id) ?? 0 }; }
 const F = new Float32Array(), U = new Uint32Array(), H = new Uint16Array(), B = new Uint8Array();
 export function buildBlob({ RtBuilder }, mats, parts, { grid = F, split = .3, passes = 1, matrices } = {}) {
   const b = new RtBuilder(mats.flags), src = []; for (const p of parts) src.push([b.add(p.position, p.index, H, p.uv || F, p.color || B, H, p.matrix || F, mats.of(p.material)), p]); const t = performance.now(), blob = b.build(grid.length ? new Float32Array(grid) : F, split, passes), ms = performance.now() - t; b.free();

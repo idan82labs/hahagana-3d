@@ -40,7 +40,7 @@ vec3 facadeGlints(vec3 p, vec3 n) {
       I = (sp ? ${f(BAND)} : 1.) * (paneBeam(vec2(d.x - .68, d.y - A.x), vec2(1.334, A.y), hash11(id + k), H.x, sg, b, fin) + paneBeam(vec2(d.x - .68 - s * 1.36, d.y - A.x), vec2(1.334, A.y), hash11(id + s * 7. + k), H.x, sg, b, fin));
       float jd = id + (B.x > 3.8 ? 57. : B.x < 0. ? -57. : 0.) + .5 - k; I += (sp ? 1. : ${f(BAND)}) * (paneBeam(vec2(d.x - .68, d.y - B.x), vec2(1.334, B.y), hash11(jd), H.x, sg, b, fin) + paneBeam(vec2(d.x - .68 - s * 1.36, d.y - B.x), vec2(1.334, B.y), hash11(jd + s * 7.), H.x, sg, b, fin));
       I = mix(I, plain, far); }
-    vec3 R, tr; glassRT(cs, ${vec(T.r0)}, ${vec(T.r0)}, ${vec(T.t0)}, R, tr); E += uSunE * R * (nl * I * smoothstep(0., .4, min(min(x, L - x), min(y - r.x, r.y - y))) * sunTap(vec3(l.x + e.x * x, y, l.y + e.y * x) + m * .5));
+    vec3 R, tr; glassRT(cs, 0, ${vec(T.r0)}, ${vec(T.r0)}, ${vec(T.t0)}, R, tr); E += uSunE * R * (nl * I * smoothstep(0., .4, min(min(x, L - x), min(y - r.x, r.y - y))) * sunTap(vec3(l.x + e.x * x, y, l.y + e.y * x) + m * .5));
   }
   return E;
 }

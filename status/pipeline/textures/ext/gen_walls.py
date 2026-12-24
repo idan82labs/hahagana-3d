@@ -47,11 +47,11 @@ def clad_rear():
 
 def panel_dark():
     """dark slate-like stone of the shop sign band (entrance render): mottled body, thin cleft layers with crisp edges, soft water marks running down, a few hairlines, light flecks. 3.6 m, so a panel never shows the same part twice"""
-    k = Kit("panel_dark", 3.6, 2048); cl = k.fbm(1.8, 26, 1.4); wob = k.fbm(2, 40, 1.5, ax=.7, ay=1) * .014; W = lambda x: k.warp(x, wob, 0 * wob); part = lambda: smooth(-.4, .9, k.fbm(2.5, 16, 1.0)); busy = smooth(-.5, 1.3, k.fbm(2, 10, 1.0, ay=.6)); mo = k.fbm(9, 200, 1.1, ax=1.2, ay=.8)
+    k = Kit("panel_dark", 3.6, 1024); cl = k.fbm(1.8, 26, 1.4); wob = k.fbm(2, 40, 1.5, ax=.7, ay=1) * .014; W = lambda x: k.warp(x, wob, 0 * wob); part = lambda: smooth(-.4, .9, k.fbm(2.5, 16, 1.0)); busy = smooth(-.5, 1.3, k.fbm(2, 10, 1.0, ay=.6)); mo = k.fbm(9, 200, 1.1, ax=1.2, ay=.8)
     s1 = W(k.streak(.03, .20, .9, .7, 1.0)) * (.15 + busy); s2 = W(k.streak(.006, .04, .45, .5, 1.0)) * (.1 + .9 * busy); light = smooth(.8, 2.6, W(k.streak(.014, .09, .8, .7, 1.1)) + .35 * mo) * part(); dark = smooth(.8, 2.6, W(k.streak(.02, .11, .9, .7, 1.1)) + .3 * mo) * part()
     q = k.fbm(3, 120, 1.45, ax=1.1, ay=.75); seen = smooth(-.3, 1.0, k.fbm(2, 14, 1.0)); lay = sum(smooth(-.02, .02, q - a) for a in (-1.3, -.45, .4, 1.25)); rim = sum(np.exp(-((q - a - .02) / .022) ** 2) for a in (-1.3, -.45, .4, 1.25)) * seen
     m = k.fbm(60, 900, .5); vein = np.maximum(*(np.exp(-(k.fbm(3, 160, 1.5, ax=.6, ay=1.3) / .006) ** 2) * smooth(.7, 1.7, k.fbm(3, 30, 1.0)) for _ in (0, 1))); scr = smooth(2.5, 3.1, k.fbm(14, 700, .6, ax=.10, ay=1.6)) + smooth(2.6, 3.2, k.fbm(14, 700, .6, ax=1.5, ay=.14))
-    fl = k.pits(.040, .0010, .0034, .45, soft=.5); pt = k.pits(.05, .0008, .0022, .4)
+    fl = k.pits(.045, .0024, .0060, .40, soft=.5); pt = k.pits(.06, .0024, .0050, .35)
     l = .10 * cl + .095 * mo + .075 * s1 + .04 * s2 + .05 * m + .075 * (lay - 2) * (.3 + .7 * seen) - .30 * dark; L = .057 * np.exp(l) + .010 * rim + .030 * light + .026 * vein + .022 * scr + .040 * fl; c = np.repeat((L * (1 - .3 * pt))[..., None], 3, 2) * np.array([1.0, .985, .975], f32)
     h = .00035 * k.blur(lay * seen, .002) + .00005 * m + .00006 * mo - .0003 * pt - .00006 * (vein + scr); r = .50 + .02 * cl + .025 * mo + .02 * s1 + .02 * m + .10 * pt + .05 * (vein + scr) + .07 * light - .03 * dark; finish("panel_dark", c, r, h, normal=k.normal(h), ao=1 - .4 * pt)
 

@@ -226,18 +226,18 @@ vec3 rtLightmap(vec2 uv, int v, vec3 dim) {
   return tint * (uSkyLow[0] * a.x + uSkyLow[1] * a.y + uSkyLow[2] * a.z + uSkyLow[3] * a.w + uSkyZen * b.x + uSunE * (dot(b.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(c, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6])))) + d.rgb * dim;
 }
 #endif
+vec3 rtDimOf(uvec4 A, uvec4 B, int office, int level) { return vec3(uvec3(B.w, B.w >> 10u, B.w >> 20u) & 1023u) * ((office > 0 ? (level == 0 ? uLampB.y : uLampA.x * unpackHalf2x16(A.y).y) : level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y) / 511.5); } // A, B: row of the office or floor in the table
 /** light in a room at p, metres above its floor. lm: place in the lightmap, .x = 1: none. baked: from the lightmap or the light volume (mat_bake.js). Otherwise as roomLight() in uber_light.glsl.js: windows as area lights, luminaires of the ceiling
  *  map and the mean of everything bounced (tables in the first row of uRtTex). dim = lamps of the office: dimmer times colour */
 vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out vec3 dim, out bool baked) {
-  vec4 l = uRtLevel[level]; uvec4 A, B, X, Y; rtRead(uint(office > 0 ? office : uOfficeCount + level), int(uRtPar.y), A, B); float lamp = unpackHalf2x16(A.y).y;
-  dim = vec3(uvec3(B.w, B.w >> 10u, B.w >> 20u) & 1023u) * ((office > 0 ? (level == 0 ? uLampB.y : uLampA.x * lamp) : level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y) / 511.5); baked = false;
+  vec4 l = uRtLevel[level]; uvec4 A, B, X, Y; rtRead(uint(office > 0 ? office : uOfficeCount + level), int(uRtPar.y), A, B); dim = rtDimOf(A, B, office, level); baked = false;
 #ifdef RT_LIGHTMAP
   if (lm.x < .9999 && uRtLmPar.x > .5 && level == int(uRtLmPar.z)) { baked = true; return rtLightmap(lm, B.z > 0u ? 4 : 0, dim); }
 #endif
 #ifndef RT_NO_VOLUME
   if (l.z >= 0.) { // sampled a little in front of the surface, where the probes of the same room are
     vec3 q = p + n * uRtVolH.w, c = vec3(q.xz * uRtVolXf.xy + uRtVolXf.zw, l.z + clamp((q.y - uRtVolH.x) * uRtVolH.y, 0., uRtVolH.z)); vec4 m = vec4(1., n), a = textureLod(uRtVol, c + vec3(0., 0., .75), 0.); baked = true;
-    return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) + a.rgb * (dim * (1. + a.a * n.y)), 0.);
+    return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) + a.rgb * (dim * max(1. + a.a * n.y, .15)), 0.); // .15: the ceiling above a lamp is not black
   }
 #endif
   if (office > 0 && A.w >> 16u == 0u) rtRead(uint(uOfficeCount + level), int(uRtPar.y), A, B); // office without a plan: the glazing of the whole floor
@@ -255,6 +255,9 @@ vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out vec3 dim, out 
   }
   return E;
 }
+
+/** lamps of an office (0: of the common areas) of a level: dimmer times colour, the dim of rtInside() alone */
+vec3 rtDim(int office, int level) { uvec4 A, B; rtRead(uint(office > 0 ? office : uOfficeCount + level), int(uRtPar.y), A, B); return rtDimOf(A, B, office, level); }
 
 // ---- lamps of the floor the camera is on (lampTable in worker.js): squares of 2 m with their 8 strongest lamps and the sum of the others, then lamp by lamp
 int rtLampCount() { return int(uRtRoom.z); }

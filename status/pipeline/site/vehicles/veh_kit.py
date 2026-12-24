@@ -315,9 +315,9 @@ class Lattice:
     """mesh lines of a chart that flow with the body: lines a = const (a = t on the walls, y on top) and lines that run between guide curves b(a). Spacing follows the change of the
     normals, so that reflections stay smooth with few triangles; `uv` turns chart coordinates into line numbers"""
     def __init__(s, sh, ch, a0, a1, guides, tol=.0012, ang=1.0, big=(.35, .20), small=(.02, .008), q=.88, n=(300, 170)):
-        s.ch, s.g = ch, guides; m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3); good = np.abs(np.sum(N * N, -1) - 1) < .1
+        s.ch, s.g, s.own = ch, guides, None; m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3)
         def lines(X, ax, big, small):
-            h = X[1] - X[0]; Q, M = np.moveaxis(P, ax, 0), np.moveaxis(N, ax, 0); d = lambda F: F[2:] - 2 * F[1:-1] + F[:-2]; eN = np.linalg.norm(d(M), axis=-1) / h ** 2 / (8 * rad(ang)); eP = np.abs(np.sum(d(Q) * M[1:-1], -1)) / h ** 2 / (8 * tol); L = np.linalg.norm(np.diff(Q, axis=0), axis=-1); ok = L.max() if False else np.median(L, 1) / h; e = np.maximum(np.quantile(np.minimum(eN, 1 / (h * .5) ** 2 * 50), q, axis=1), np.quantile(eP, q, axis=1)); r = np.sqrt(np.r_[e[0], e, e[-1]]); r = np.convolve(np.pad(r, 3, mode="edge"), np.array([1, 2, 3, 4, 3, 2, 1]) / 16, "valid"); sp = np.r_[ok, ok[-1]]; r = np.clip(r, np.maximum(sp / big, 1e-6), sp / small); c = np.r_[0, np.cumsum((r[1:] + r[:-1]) / 2 * h)]; k = max(1, int(np.ceil(c[-1]))); return np.interp(np.linspace(0, c[-1], k + 1), c, X)
+            h = X[1] - X[0]; Q, M = np.moveaxis(P, ax, 0), np.moveaxis(N, ax, 0); d = lambda F: F[2:] - 2 * F[1:-1] + F[:-2]; eN = np.linalg.norm(d(M), axis=-1) / h ** 2 / (8 * rad(ang)); eP = np.abs(np.sum(d(Q) * M[1:-1], -1)) / h ** 2 / (8 * tol); L = np.linalg.norm(np.diff(Q, axis=0), axis=-1); ok = np.median(L, 1) / h; e = np.maximum(np.quantile(np.minimum(eN, 1 / (h * .5) ** 2 * 50), q, axis=1), np.quantile(eP, q, axis=1)); r = np.sqrt(np.r_[e[0], e, e[-1]]); r = np.convolve(np.pad(r, 3, mode="edge"), np.array([1, 2, 3, 4, 3, 2, 1]) / 16, "valid"); sp = np.r_[ok, ok[-1]]; r = np.clip(r, np.maximum(sp / big, 1e-6), sp / small); c = np.r_[0, np.cumsum((r[1:] + r[:-1]) / 2 * h)]; k = max(1, int(np.ceil(c[-1]))); return np.interp(np.linspace(0, c[-1], k + 1), c, X)
         s.A = lines(A, 0, big[0], small[0]); s.V = np.unique(np.r_[lines(V, 1, big[1], small[1]), np.arange(m + 1)]); keep = [0]
         for i in range(1, len(s.V)):                                # guides are always lines; drop lines that stand too close to one
             if s.V[i] - s.V[keep[-1]] > .38 * (np.median(np.diff(s.V))) or s.V[i] == round(s.V[i]):
@@ -330,7 +330,17 @@ class Lattice:
     def uv(s, c):
         """chart -> continuous line numbers"""
         a, b = (c[:, 0], c[:, 1]) if s.ch == "w" else (c[:, 1], c[:, 0]); G = np.stack([g(a) for g in s.g]); j = np.arange(len(a)); i = np.clip(np.sum(G <= b[None], 0) - 1, 0, len(s.g) - 2); v = i + (b - G[i, j]) / np.maximum(G[i + 1, j] - G[i, j], 1e-6); ex = lambda x, X: np.interp(x, X, np.arange(len(X))) + np.minimum((x - X[0]) / (X[1] - X[0]), 0) + np.maximum((x - X[-1]) / (X[-1] - X[-2]), 0); return np.stack([ex(a, s.A), ex(v, s.V)], 1)
-    def nodes(s): return s.pt(np.repeat(s.A, len(s.V)), np.tile(s.V, len(s.A))), np.stack([np.repeat(np.arange(len(s.A)), len(s.V)), np.tile(np.arange(len(s.V)), len(s.A))], 1).astype(float)
+    def arcs(s, at, r, d=(.020, .048, .084, .130), step=.15):
+        """round the points `at` (wheels) the net consists of arcs with the radii r + d: the bulge of the wheel arches runs in circles"""
+        X = []
+        for a, b in at:
+            for i, q in enumerate(d): w = np.arange(-.40 + (i % 2) * step / 2, pi + .40, step); X.append(np.stack([a + (r + q) * np.cos(w), b + (r + q) * np.sin(w)], 1))
+        s.own = np.array(at, float), r + d[-1] + .022, np.concatenate(X)
+    def nodes(s):
+        G, I = s._nodes()
+        if s.own is None: return G, I
+        c, r, X = s.own; ok = np.linalg.norm(G[:, None] - c[None], axis=2).min(1) > r; return np.concatenate([G[ok], X]), np.concatenate([I[ok], s.uv(X)])
+    def _nodes(s): return s.pt(np.repeat(s.A, len(s.V)), np.tile(s.V, len(s.A))), np.stack([np.repeat(np.arange(len(s.A)), len(s.V)), np.tile(np.arange(len(s.V)), len(s.A))], 1).astype(float)
 
 
 class Shell:
@@ -470,13 +480,14 @@ class Shell:
 # ------------------------------------------------------------------ export
 def bake(k, foot, rays=40, maxd=1.0, skip=("glass",)):
     """ambient occlusion of all nodes together"""
-    M = [(n, m, q) for n in k.nodes for m, q in k.merged(n).items()]; opa = [q for n in k.nodes for m, L in k.nodes[n].b.items() if not m.startswith(skip) for q in L if not q["small"]]
+    M = [(n, m, q) for n in k.nodes for m, q in k.merged(n).items()]; opa = [q for n in k.nodes for m, L in k.nodes[n].b.items() if not m.startswith(skip) and not (k.L and m == "veh_gap") for q in L if not q["small"]]          # joints are bands on the paint from LOD1 on
     if not opa: return M
     o = np.cumsum([0] + [len(q["P"]) for q in opa[:-1]]); V = np.concatenate([q["P"] for q in opa]); I = np.concatenate([q["I"] + a for q, a in zip(opa, o)])
     for n, m, q in M:
         need = np.isnan(q["ao"])
         if m.startswith(skip): q["ao"][need] = 1; continue
         if need.any(): q["ao"][need] = np.clip(occlusion(q["P"][need], q["N"][need], V, I, rays, maxd, foot), .03, 1)
+        if k.L > 1: q["ao"][:] = .45 + .55 * q["ao"]                # few corners stand for large faces there: softer
     return M
 
 

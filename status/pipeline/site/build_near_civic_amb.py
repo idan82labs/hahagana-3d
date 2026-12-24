@@ -39,7 +39,7 @@ def garage():
     for s0, s1, v0, v1 in ((8.45, 9.0, 0, .55), (8.45, 9.0, 5.0, 5.5), (13.0, 13.45, 5.0, 5.45), (13.95, 14.4, 2.6, 3.05)):
         r = [L(s0, v0), L(s1, v0), L(s1, v1), L(s0, v1)]; r = ccw(r)
         for i in range(4): a = Face(r[i], r[(i + 1) % 4]); stones(p, a, 0, a.L, g0 - .3, zb0 if v0 == 0 else Z(7.45), zg=g0, key=f"amp{s0}{i}", ch=.3, ln=.5)
-    fbox(p, "civ_plaster_wall", f, -.05, UW + .05, zb0, zb1, -.45, .04, "FKTB", [(.82, .82, .82, .8), (.82, .82, .82, .8), (.95, .95, .95, 1), (.95, .95, .95, 1)]); fbox(p, "civ_coping", f, -.05, UW + .05, zb1, zb1 + .1, -.5, .12, "FKTB", (.74, .72, .68, 1))
+    fbox(p, "civ_plaster_wall", f, -.05, UW + .05, zb0, zb1, -.45, .04, "FKTB", [(.82, .82, .82, .8), (.82, .82, .82, .8), (.95, .95, .95, 1), (.95, .95, .95, 1)]); fbox(p, "civ_coping", f, -.05, UW + .05, zb1, max(zb1 + .1, roofz(0, .3) + .08), -.3, .1, "FKTB", (.6, .58, .55, 1))
     for s in (4.2, 6.85, 10.65, 13.5): fbox(p, "civ_letters_white", f, s - .32, s + .32, zb0 - .08, zb0 + .16, .04, .07, "FLRTB")
     for s in (.7, 8.75): fbox(p, "metal_black", f, s - .09, s + .09, Z(6.4) if s < 1 else zb0 + .05, Z(6.62) if s < 1 else zb0 + .22, 0, .16, "FLRTB")
     # inside: red floor with drain channels, back and side walls, underside of the roof
@@ -68,7 +68,7 @@ def main_block():
     a, b, c, e = ops[6]; door(p, ID, ne, a, b, c, e, "alu_dark", leaves=2, glazed=True, frame="alu_dark", R=R, depth=.18); fbox(p, "concrete_light", ne, a - .3, b + .3, c - .3, c, 0, 1.2, "FLRT")
     # frieze that projects over the windows, coping
     ze = MT - .08; F2 = lambda f, k, s0=0, s1=None: (fbox(p, "civ_plaster_wall", f, s0, s1 or f.L, zfr, ze, -.02, .14, "FLR", [(.86, .85, .83, .85), (.86, .85, .83, .85), (.98, .98, .97, 1), (.98, .98, .97, 1)]), fbox(p, "civ_plaster_wall", f, s0, s1 or f.L, zfr - .001, zfr, 0, .14, "B", (.5, .5, .5, .45)))
-    F2(ne, 0); g2 = fg(se); w = next(q for q in feats(ID, "window_rows") if np.allclose(q["a"], M[2], atol=.02)); W = [(w["s"][0] + i * w["pitch"], w["s"][0] + i * w["pitch"] + 1.2, *w["z"]) for i in range(5) if w["s"][0] + i * w["pitch"] + 1.2 < se.L]; stones(p, se, 0, se.L, g2 - .3, zfr, W, zg=g2, key="ams", ch=.6, ln=1.2); F2(se, 1)
+    F2(ne, 0); g2 = fg(se); w = next(q for q in feats(ID, "window_rows") if np.allclose(q["a"], M[2], atol=.02)); W = [(w["s"][0] + i * w["pitch"], w["s"][0] + i * w["pitch"] + 1.2, *w["z"]) for i in range(5) if w["s"][0] + i * w["pitch"] + 1.2 < w["s"][1] + .1]; stones(p, se, 0, se.L, g2 - .3, zfr, W, zg=g2, key="ams", ch=.6, ln=1.2); F2(se, 1)
     for o in W: window(p, ID, se, *o, R, depth=.14, cols=2)
     g3 = fg(sw); W = [(12.4, 13.6, Z(4.8), Z(6.0)), (15.4, 16.6, Z(4.8), Z(6.0)), (18.2, 19.4, Z(4.8), Z(6.0))]; W = [o for o in W if o[1] < sw.L]; stones(p, sw, 0, sw.L, g3 - .3, zfr, W, zg=g3, key="amw", ch=.6, ln=1.4); F2(sw, 2)
     for o in W: window(p, ID, sw, *o, R, depth=.14, cols=2)
@@ -87,12 +87,12 @@ def main_block():
     D = [[ne.P(s - .75 * math.cos(math.pi * i / 12) * math.cos(a), Z(5.35) + .42 * math.sin(a), .05 + .75 * math.sin(math.pi * i / 12) * math.cos(a)) for i in range(13)] for a in np.linspace(0, 1.4, 6)]
     for i in range(5):
         for j in range(12): q = [D[i][j], D[i][j + 1], D[i + 1][j + 1], D[i + 1][j]]; p.quad("civ_membrane_light", *q, color=(.9, .93, .95, .9)); p.quad("civ_membrane_light", *[tuple(np.array(w_) - np.array([0, 0, .012])) for w_ in q[::-1]], color=(.6, .6, .6, .5))
-    for s0, f in ((.3, ne), (9.3, ne), (.4, se), (se.L - .4, se)): gg = fg(f); tube(p, [f.P(s0, zfr + .02, .1), f.P(s0, gg + .2, .1), f.P(s0, gg + .1, .25)], .045, "civ_coping", 6)
+    for s0, f in ((.3, ne), (14.6, ne), (.4, se), (se.L - .4, se)): gg = fg(f); tube(p, [f.P(s0, zfr + .02, .1), f.P(s0, gg + .2, .1), f.P(s0, gg + .1, .25)], .045, "civ_coping", 6)
     pbox(ID, M, Q["main"]["z0"] - .5, MT, "civ_stone", "civ_membrane_grey")
 
 
 def roofs():
-    p = K.part(f"site/{ID}/roof"); M = [tuple(v) for v in Q["main"]["poly"]]; T = lambda u, v, z: L(u, v, z); ribbed(p, "civ_red_sheet", T, -.08, UW + .08, -.12, 8.3, lambda u, v: roofz(u, v) + .02, pitch=.3, h=.05, dirt_=.16, key=2, vs=4)
+    p = K.part(f"site/{ID}/roof"); M = [tuple(v) for v in Q["main"]["poly"]]; T = lambda u, v, z: L(u, v, z); ribbed(p, "civ_red_sheet", T, -.08, UW + .08, .27, 8.3, lambda u, v: roofz(u, v) + .02, pitch=.3, h=.05, dirt_=.16, key=2, vs=4)
     for u0, u1 in ((-.1, .06), (UW - .06, UW + .1)): P = [T(u0, 0, roofz(0, 0) + .09), T(u1, 0, roofz(0, 0) + .09), T(u1, 8.3, roofz(0, 8.3) + .09), T(u0, 8.3, roofz(0, 8.3) + .09)]; p.quad("civ_white", *(P if np.cross(np.subtract(P[1], P[0]), np.subtract(P[2], P[0]))[2] > 0 else P[::-1]))
     c = [M[0], M[1], M[2], M[3]]; a = L.inv(M[0]), L.inv(M[1]), L.inv(M[2]), L.inv(M[3]); ring = ccw([L(.1, 8.75), L(UW - .1, 8.75), M[2], M[3]])
     # curb between the two roofs with a gutter

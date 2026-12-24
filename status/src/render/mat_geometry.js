@@ -59,6 +59,27 @@ export function mergeParts(parts, opts = {}) {
   return out;
 }
 
+/**
+ * Light from the irradiance volume is sampled per vertex: bisect the edges longer than `max` metres of all triangles without a lightmap (uv1 missing or 1,1).
+ * Every such edge is cut at its middle whatever triangle it belongs to, so neighbours stay closed. Works in place on any indexed geometry, loaded or merged; new triangles stand at the end of its own index.
+ * Returns the number of new vertices, 0 = untouched: a second call changes nothing.
+ */
+export function splitLong(g, max = 2.2) {
+  const P = floats(g.attributes.position, 3), uv1 = g.attributes.uv1, m2 = max * max, todo = [], keep = [], I = g.index?.array ?? Uint32Array.from({ length: P.length / 3 }, (_, i) => i), baked = v => uv1 && uv1.getX(v) < .9999;
+  const len = (a, b) => (P[a * 3] - P[b * 3]) ** 2 + (P[a * 3 + 1] - P[b * 3 + 1]) ** 2 + (P[a * 3 + 2] - P[b * 3 + 2]) ** 2;
+  for (let i = 0; i < I.length; i += 3) { const a = I[i], b = I[i + 1], c = I[i + 2]; ((len(a, b) <= m2 && len(b, c) <= m2 && len(c, a) <= m2) || baked(a) || baked(b) || baked(c) ? keep : todo).push(a, b, c); } if (!todo.length) return 0;
+  const n0 = P.length / 3, from = [], X = [], mid = new Map(), at = v => (v < n0 ? [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]] : X[v - n0]), d = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2, half = (a, b) => Math.fround((a + b) / 2);
+  while (todo.length) { const c = todo.pop(), b = todo.pop(), a = todo.pop(), A = at(a), B = at(b), C = at(c), ab = d(A, B), bc = d(B, C), ca = d(C, A), l = Math.max(ab, bc, ca); if (l <= m2) { keep.push(a, b, c); continue; }
+    const [p, q, r] = l === ab ? [a, b, c] : l === bc ? [b, c, a] : [c, a, b], key = Math.min(p, q) * 67108864 + Math.max(p, q); let m = mid.get(key); if (m === undefined) { const U = at(p), V = at(q); m = n0 + from.length; from.push([p, q]); X.push([half(U[0], V[0]), half(U[1], V[1]), half(U[2], V[2])]); mid.set(key, m); } todo.push(p, m, r, m, q, r); }
+  const n = n0 + from.length, grow = (old, s, copy) => { const a = new old.constructor(n * s); a.set(old.subarray(0, n0 * s)); from.forEach(([p, q], k) => { const o = (n0 + k) * s; for (let c = 0; c < s; c++) a[o + c] = copy ? a[p * s + c] : (a[p * s + c] + a[q * s + c]) / 2; }); return a; }, done = new Map();
+  for (const [k, a] of Object.entries(g.attributes)) {
+    if (k === 'position') { const Q = grow(P, 3); X.forEach((v, i) => Q.set(v, (n0 + i) * 3)); g.setAttribute(k, new THREE.BufferAttribute(Q, 3)); continue; }
+    if (a.isInterleavedBufferAttribute && /^a(Mat|Office)$/.test(k)) { if (!done.has(a.data)) { a.data.array = grow(a.data.array, a.data.stride, true); a.data.count = n; done.set(a.data, 1); } continue; } // the id pair of a merged geometry stays interleaved
+    const s = a.itemSize, src = a.isInterleavedBufferAttribute ? (() => { const f = new a.data.array.constructor(n0 * s), b = a.data; for (let i = 0; i < n0; i++) for (let c = 0; c < s; c++) f[i * s + c] = b.array[i * b.stride + a.offset + c]; return f; })() : a.array; g.setAttribute(k, new THREE.BufferAttribute(grow(src, s, /office|mat/i.test(k)), s, a.normalized));
+  }
+  g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(keep) : new Uint16Array(keep), 1)); return from.length;
+}
+
 /** drop CPU copies after upload; position + index stay for picking / ray tracing */
 export function freeAfterUpload(g, keep = ['position']) {
   const drop = function () { this.array = null; };

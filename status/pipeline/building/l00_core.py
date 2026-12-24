@@ -34,11 +34,13 @@ def core(C, plan=None, layout=None, out=None):
         if r.kind == "mamad": down(C.ceil, "plaster_white", r.poly.buffer(.002), CUT - .004)
         elif r.kind in ip.WET or (r.kind == "utility" and r.poly.area > 3): B.board(q.buffer(-.012, join_style=2), "ceiling_gypsum"); down(C.ceil, "ceiling_gypsum", r.poly.buffer(.002), CUT - .004, color=(.6, .6, .6, 1))
         elif r.kind == "utility": down(C.ceil, "concrete_light", r.poly.buffer(.002), CUT - .004)
-    interior_core.lifts(B); interior_core.shafts(B); stairs(C, B, L)
+    had = "lamp_common" in C.lights.b; interior_core.lifts(B)
+    if "lamp_lift" in MAT and "lamp_common" in C.lights.b and not had: C.lights.b["lamp_lift"] = C.lights.b.pop("lamp_common")          # luminous ceilings of the cars: the light team's value for large panels
+    interior_core.shafts(B); stairs(C, B, L)
     F = interior_fit.Fit(B); F.layout = g.layout; F.doors(); F.sanitary(); st = L.P.get("stairs", []); L.P = dict(L.P, stairs=[]); F.lights(); L.P["stairs"] = st; F.furniture()
     lift_doors(C, F, L); hall_doors(C, F)
     for i in F.items: C.items.append(i)
-    for l in F.lamps + B.lamps: C.lamps.append({**l, "c": [round(float(q), 3) for q in l["c"]], "size": [round(float(q), 3) for q in l["size"]], "rot": round(float(l["rot"]) % 360, 2), "klm": round(float(l["klm"]), 3)})
+    for l in F.lamps + B.lamps: C.lamps.append({"color": interior_fit.colour(l["kind"]), **l, "c": [round(float(q), 3) for q in l["c"]], "size": [round(float(q), 3) for q in l["size"]], "rot": round(float(l["rot"]) % 360, 2), "klm": round(float(l["klm"]), 3)})
     for n in L.notes: g.notes.append("core: " + n) if n not in g.notes else None
     signs(C); safety(C); return L
 
@@ -52,7 +54,7 @@ def lift_doors(C, F, L):
         side = o.left if o.left and o.left.kind != "lift" else o.right; t = CLAD.get(side.style if side else None, 0); n = o.n * (1 if side is o.left else -1)
         if not t: continue
         q = F.pick("elevator_door", o.w, o.h, o.t + t, "l")
-        if q: i["id"] = q[1]; hi = A.CAT[q[1]]["wall_fit"]; T = (hi[0] + hi[1]) / 2; c = o.c + n * (o.t / 2 + t - T / 2); i["p"] = [round(float(v), 4) for v in c]
+        if q: i["id"] = A.repaint(q[1], {"steel_brushed": "bld_portal"}, "hall"); hi = A.CAT[q[1]]["wall_fit"]; T = (hi[0] + hi[1]) / 2; c = o.c + n * (o.t / 2 + t - T / 2); i["p"] = [round(float(v), 4) for v in c]
 
 
 def hall_doors(C, F):

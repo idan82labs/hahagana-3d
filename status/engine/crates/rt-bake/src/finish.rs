@@ -156,37 +156,59 @@ pub fn finish(args: &Args) -> Result<(), String> {
     lightmap::fill(&mut small_day, &small_known, &id_low, low);
     lightmap::stitch(&mut px, &known, &id, &seams(k), size);
     lightmap::stitch(&mut small, &small_known, &id_low, &seams(k + kl), low);
-    let mut texel = [vec![vec![0u8; size * size * 4]; 4], vec![vec![0u8; low * low * 4]; 4]];
-    let mut scale = [[1f32; 4]; 4];
-    let float = |c: usize, v: &[f32]| if args.flag("float") { write(&work.join(format!("{level}{variant}.{size}.c{c:02}.f32")), bytemuck::cast_slice(v)) } else { Ok(()) };
-    for (c, (p, q)) in px.iter().zip(&small).enumerate() {
-        let s = top(p, &known);
-        scale[c / 4][c % 4] = s;
-        float(c, &p.iter().map(|v| (v.max(0.0) / s).sqrt()).collect::<Vec<_>>())?;
-        lightmap::encode(p, s, size, &mut texel[0][c / 4], c % 4, 1.0);
-        lightmap::encode(q, s, low, &mut texel[1][c / 4], c % 4, 1.0);
+    // what the textures hold, 0 … 1. The colour of the daylight lies between two extremes (sky seen through the glass, light from the floor): the fourth channel of
+    // the lamp map mixes them
+    let scale: [f32; 16] = std::array::from_fn(|c| if c < 15 { top(&px[c], &known) } else { 1.0 });
+    let stored = |px: &[Vec<f32>], day: &[Vec<f32>], n: usize| -> Vec<Vec<f32>> { (0..16).map(|c| (0..n * n).map(|i| if c < 15 { (px[c][i].max(0.0) / scale[c]).sqrt() } else { mix.at(vec3(day[0][i], day[1][i], day[2][i])) }).collect()).collect() };
+    let planes = stored(&px, &day, size);
+    if args.flag("float") {
+        (0..16).try_for_each(|c| write(&work.join(format!("{level}{variant}.{size}.c{c:02}.f32")), bytemuck::cast_slice(&planes[c])))?;
     }
-    // the colour of the daylight lies between two extremes (sky seen through the glass, light from the floor): the fourth channel of the lamp map mixes them
-    for (r, (map, n)) in [(&day, size), (&small_day, low)].into_iter().enumerate() {
-        let t: Vec<f32> = (0..n * n).map(|i| mix.at(vec3(map[0][i], map[1][i], map[2][i]))).collect();
-        if r == 0 {
-            float(15, &t)?;
-        }
-        lightmap::encode(&t.iter().map(|t| t * t).collect::<Vec<_>>(), 1.0, n, &mut texel[r][3], 3, 1.0);
-    }
-    let mut files = [vec![], vec![]];
-    for (r, (res, n)) in [("high", size), ("low", low)].into_iter().enumerate() {
-        for (m, px) in texel[r].iter().enumerate() {
-            let name = format!("{level}{variant}_{res}_t{m}");
-            if args.flag("png") {
-                image::save_buffer(out.join(format!("{name}.png")), px, n as u32, n as u32, image::ColorType::Rgba8).map_err(|e| e.to_string())?;
+    let rows: Vec<&[f32]> = scale.chunks(4).collect();
+    let furnished = std::fs::read_to_string(bands.path.with_extension("key")).is_ok_and(|k| k.contains(bake::FURNISHED));
+    let mut note = json!({ "level": level, "variant": variant, "scale": rows, "tint": mix.ends, "single": a.files.iter().all(|f| f.variant.is_none()), "furnished": furnished, "geo": a.files.iter().filter(|f| f.variant.as_deref().is_none_or(|v| v == variant)).filter_map(|f| Some((f.path.clone(), json!(f.id.as_ref()?)))).collect::<serde_json::Map<_, _>>() });
+    if args.flag("raw") || args.flag("png") {
+        for (res, n, planes) in [("high", size, &planes), ("low", low, &stored(&small, &small_day, low))] {
+            let mut files = vec![];
+            for m in 0..4 {
+                let mut b = vec![0u8; n * n * 4];
+                (0..4).for_each(|c| lightmap::encode(&planes[m * 4 + c], n, &mut b, c, 1.0));
+                let name = format!("{level}{variant}_{res}_t{m}");
+                if args.flag("png") {
+                    image::save_buffer(out.join(format!("{name}.png")), &b, n as u32, n as u32, image::ColorType::Rgba8).map_err(|e| e.to_string())?;
+                }
+                write(&out.join(format!("{name}.bin")), &b)?;
+                files.push(format!("{name}.bin"));
             }
-            write(&out.join(format!("{name}.bin")), px)?;
-            files[r].push(format!("{name}.bin"));
+            note[res] = json!({ "size": n, "files": files });
         }
     }
-    let note = json!({ "level": level, "variant": variant, "scale": scale, "tint": mix.ends, "high": { "size": size, "files": files[0] }, "low": { "size": low, "files": files[1] } });
+    let t = Instant::now();
+    let parts = compact(&a, k, planes, &scale, &mix.ends, args.or("step", STEP)?);
+    let files: Vec<String> = (0..parts.len()).map(|i| format!("{level}{variant}_{i}.lm")).collect();
+    files.iter().zip(&parts).try_for_each(|(f, b)| write(&out.join(f), b))?;
+    println!("{level}{variant}: {:?} kB, encoded in {:.1} s", parts.iter().map(|p| p.len() / 1024).collect::<Vec<_>>(), t.elapsed().as_secs_f32());
+    note["lm"] = json!({ "size": size, "low": low, "files": files });
     write(&work.join(format!("{level}{variant}.json")), serde_json::to_string_pretty(&note).unwrap().as_bytes())
+}
+
+/// Step of the compact files: errors stay below what one can see
+const STEP: f32 = 0.02;
+/// Charts of the blocks of the small map, and the planes with sensible values in all texels of these blocks
+fn blocks(a: &Atlas, k: u32, mut planes: Vec<Vec<f32>>) -> lm_codec::Map {
+    let (size, base) = (a.size >> k, (a.size >> 2).min(512));
+    let charts = lightmap::chart_ids(a, (a.size / base).trailing_zeros());
+    let f = size / base;
+    let id: Vec<u32> = (0..size * size).map(|i| charts[i / size / f * base + i % size / f]).collect();
+    let known: Vec<bool> = lightmap::chart_ids(a, k).iter().map(|i| *i != 0).collect();
+    lightmap::fill(&mut planes, &known, &id, size);
+    lm_codec::Map { size, charts: charts.iter().map(|v| *v as u16).collect(), base, planes }
+}
+fn compact(a: &Atlas, k: u32, planes: Vec<Vec<f32>>, scale: &[f32; 16], tint: &[[f32; 3]; 2], step: f32) -> Vec<Vec<u8>> {
+    let map = blocks(a, k, planes);
+    let known: Vec<bool> = lightmap::chart_ids(a, k).iter().map(|i| *i != 0).collect();
+    let w = weights(&map.planes, scale, tint, &known);
+    lm_codec::encode(&map, &lm_codec::Settings { step, weight: &w })
 }
 
 /// How much an error of each stored channel (0 … 1, light = value² · scale) changes the picture: root mean square, over the day and all texels, of the relative
@@ -232,11 +254,9 @@ pub fn squeeze(args: &Args) -> Result<(), String> {
     let tint: [[f32; 3]; 2] = std::array::from_fn(|i| std::array::from_fn(|c| f(&note["tint"][i][c])));
     let id = lightmap::chart_ids(&a, k);
     let known: Vec<bool> = id.iter().map(|i| *i != 0).collect();
-    let w = weights(&px, &scale, &tint, &known);
+    let map = blocks(&a, k, px);
+    let w = weights(&map.planes, &scale, &tint, &known);
     println!("weights {w:.2?}");
-    let (base, kb) = (512, (a.size / 512).trailing_zeros());
-    let charts: Vec<u16> = lightmap::chart_ids(&a, kb).iter().map(|v| *v as u16).collect();
-    let map = lm_codec::Map { size, charts, base, planes: px };
     let moments = [8.0, 10.5, 12.65, 17.0].map(Moment::new);
     let light = |p: &[f32]| -> [f32; 5] { let e: [f32; 16] = std::array::from_fn(|c| p[c] * p[c] * scale[c]); std::array::from_fn(|m| if m < 4 { luminance(moments[m].day(&e)) } else { luminance(vec3(e[12], e[13], e[14])) }) };
     let steps: Vec<f32> = args.text("step").unwrap_or("0.02,0.04,0.08").split(',').filter_map(|s| s.parse().ok()).collect();
@@ -261,11 +281,6 @@ pub fn squeeze(args: &Args) -> Result<(), String> {
             let n = v.len().max(1);
             println!("  {name:6} root mean square {:.2} %, 99 % below {:.2} %, 99.9 % below {:.2} %", 100.0 * (v.iter().map(|e| e * e).sum::<f32>() / n as f32).sqrt(), 100.0 * v[n * 99 / 100], 100.0 * v[n * 999 / 1000]);
         }
-        if args.text("out").is_some() {
-            for (i, p) in parts.iter().enumerate() {
-                write(&work.join(format!("{}{variant}.{size}.{i}.lm", a.level)), p)?;
-            }
-        }
     }
     Ok(())
 }
@@ -276,6 +291,8 @@ pub fn pack(args: &Args) -> Result<(), String> {
     let out = PathBuf::from(args.text("out").ok_or("--out folder for the files")?);
     let levels = json(&status_dir().join("data/levels.json"))?;
     let list: Vec<(String, String)> = levels["levels"].as_array().ok_or("data/levels.json: no levels")?.iter().map(|l| (l["id"].as_str().unwrap_or("").into(), l["plan"].as_str().unwrap_or("").into())).collect();
+    let mut project = Project::new(status_dir(), "data/materials.json")?;
+    project.use_drafts(args.text("geo").map(Path::new))?;
     let mut maps = serde_json::Map::new();
     let mut probes: Vec<(String, Vec<f32>)> = vec![];
     for (id, plan) in &list {
@@ -285,27 +302,53 @@ pub fn pack(args: &Args) -> Result<(), String> {
             }
             continue;
         }
-        let note = |v: &str| json(&work.join(format!("{id}{v}.json"))).ok();
-        let (a, b) = (note("A"), note("B"));
-        let Some(first) = a.as_ref().or(b.as_ref()) else { continue };
-        let mut e = json!({ "scale": { "A": first["scale"] }, "tint": { "A": first["tint"] }, "low": { "size": first["low"]["size"], "A": first["low"]["files"] }, "high": { "size": first["high"]["size"], "A": first["high"]["files"] } });
-        if let (Some(_), Some(b)) = (&a, &b) {
-            e["scale"]["B"] = b["scale"].clone();
-            e["tint"]["B"] = b["tint"].clone();
-            e["low"]["B"] = b["low"]["files"].clone();
-            e["high"]["B"] = b["high"]["files"].clone();
+        // the maps of each variant under its letter; a storey without partitions of its own has only one, called A
+        let mut e = json!({ "geo": {}, "scale": {}, "tint": {} });
+        let mut air = None;
+        for v in ["A", "B"] {
+            let Ok(n) = json(&work.join(format!("{id}{v}.json"))) else { continue };
+            // maps for another layout than that of the present models are of no use. A model without id has been written again since and may get the same one
+            if let Some((f, _)) = n["geo"].as_object().into_iter().flatten().find(|(f, i)| atlas::layout_id(&project.file(f), id).is_some_and(|now| Some(now.as_str()) != i.as_str())) {
+                println!("{id}{v}: left out, {f} has changed");
+                continue;
+            }
+            if n["furnished"] == true {
+                e["furnished"] = json!(true);
+            }
+            if air.is_none() {
+                air = std::fs::read(work.join(format!("{id}{v}.probes"))).ok();
+            }
+            let single = n["single"] == true;
+            let v = if single { "A" } else { v };
+            if single {
+                e["single"] = json!(true);
+            }
+            e["scale"][v] = n["scale"].clone();
+            e["tint"][v] = n["tint"].clone();
+            n["geo"].as_object().into_iter().flatten().for_each(|(f, id)| e["geo"][f] = id.clone());
+            for r in ["lm", "low", "high"] {
+                if n[r].is_object() {
+                    if e[r].is_null() {
+                        e[r] = json!({ "size": n[r]["size"] });
+                    }
+                    e[r][v] = n[r]["files"].clone();
+                }
+            }
+            if n["lm"].is_object() {
+                e["lm"]["low"] = n["lm"]["low"].clone();
+            }
+        }
+        if e["scale"] == json!({}) {
+            continue;
         }
         maps.insert(id.clone(), e);
-        for v in ["A", "B"] {
-            if let Ok(b) = std::fs::read(work.join(format!("{id}{v}.probes"))) {
-                probes.push((id.clone(), b.chunks_exact(4).map(|q| f32::from_le_bytes(q.try_into().unwrap())).collect()));
-                break;
-            }
+        if let Some(b) = air {
+            probes.push((id.clone(), b.chunks_exact(4).map(|q| f32::from_le_bytes(q.try_into().unwrap())).collect()));
         }
     }
     let mut man = json!({ "schema": "status-bake/1", "lightmaps": maps });
     // lamps with their present colours; the mean colour of the daylight per storey
-    let lamp = bake::main_lamps(&mut Project::new(status_dir(), "data/materials.json")?.builder.materials);
+    let lamp = bake::main_lamps(&mut project.builder.materials);
     let mut tint = vec![];
     for (_, p) in &mut probes {
         let mut day = Vec3::ZERO;
@@ -337,6 +380,6 @@ pub fn pack(args: &Args) -> Result<(), String> {
     }
     write(&out.join("manifest.json"), serde_json::to_string(&man).unwrap().as_bytes())?;
     let v: &Value = &man["lightmaps"];
-    println!("{}: {} storeys", out.join("manifest.json").display(), v.as_object().map_or(0, |m| m.len()));
+    println!("{}: {}", out.join("manifest.json").display(), v.as_object().into_iter().flatten().map(|(k, e)| if e.is_string() { k.clone() } else { format!("{k} ({})", e["scale"].as_object().map_or(String::new(), |s| s.keys().cloned().collect::<Vec<_>>().join("+"))) }).collect::<Vec<_>>().join(" "));
     Ok(())
 }

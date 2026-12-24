@@ -5,7 +5,7 @@
 
 far.bin.gz, unpacked: u32 length of the header, header {name: [type, offset, count, itemsize]} + "meta", padded to 16 bytes, arrays little endian.
 """
-import gzip, json, math, os, struct, subprocess, sys, tempfile
+import gzip, json, math, os, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 import cv2, numpy as np
 
@@ -15,12 +15,18 @@ import frames as FR
 OUT = HERE.parents[1] / "assets/far"; SITE = HERE.parents[1] / "data/site"; BASISU = Path(os.environ.get("BASISU", CACHE.parent / "texcache/bin/basisu"))
 
 
+def put(src, dst):
+    """a page that is being loaded sees the old file or the new one, never half of it"""
+    n = Path(dst).with_name("." + Path(dst).name + ".new"); shutil.copyfile(src, n); n.replace(dst)
+
+
 def basisu(img, dst, *opt, mips=True):
     """img: uint8 RGB(A), row 0 = top of the picture = v 1 (stored bottom-up, uploaded without a flip)"""
     with tempfile.TemporaryDirectory(dir=CACHE / "work") as t:
         f = Path(t) / "a.png"; cv2.imwrite(str(f), cv2.cvtColor(img[::-1], cv2.COLOR_RGBA2BGRA if img.shape[2] == 4 else cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 1])
-        p = subprocess.run([str(BASISU), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *(["-mipmap"] if mips else []), *map(str, opt), "-file", str(f), "-output_file", str(dst)], capture_output=True, text=True)
-        if p.returncode or not Path(dst).exists(): sys.exit(p.stdout[-2000:] + p.stderr[-2000:])
+        p = subprocess.run([str(BASISU), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *(["-mipmap"] if mips else []), *map(str, opt), "-file", str(f), "-output_file", str(Path(t) / "o.ktx2")], capture_output=True, text=True)
+        if p.returncode or not (Path(t) / "o.ktx2").exists(): sys.exit(p.stdout[-2000:] + p.stderr[-2000:])
+        put(Path(t) / "o.ktx2", dst)
     print(Path(dst).name, img.shape, round(Path(dst).stat().st_size / 1e6, 2), "MB", flush=True)
 
 
@@ -33,10 +39,17 @@ def tex(names, draft):
         k = int(k)
         if draft: z = np.load(CACHE / "work/trees.npz"); C, M = g.paint(k, np.c_[z["p"][:, :2], z["r"]], 1024); M = {a: np.uint8(b * 255) for a, b in M.items()}
         else: C, M = g.join(k) if (CACHE / f"work/gnd{k}_0.npz").exists() else g.paint(k)
+        if k > 1: M["water"] = np.maximum(M["water"], g.sea(k, C.shape[0]))
         a = np.where(M["water"] > 127, 255, np.minimum(M["wood"] // 2, 110)).astype(np.uint8) if k < 2 else np.maximum(M["water"], 0).astype(np.uint8); basisu(np.dstack([g.srgb8(C * SCALE[k], True), a]), OUT / f"gnd{k}.ktx2", "-etc1s", "-q", 160 if k == 0 else 140, "-comp_level", 1 if draft else 2)
 
 
+CARS = 920.                                                   # parked cars farther than this are only painted on the ground (metres from the building)
 SCALE = [2.0, 2.0, 2.0, 2.0]                                  # stored reflectance = real * scale (dark ground uses the range of 8 bit better)
+
+
+def tree_pick(z):
+    """random number of a tree, which also picks its picture: the upper half shows the wide form of cypresses and palms"""
+    q = np.random.default_rng(2).integers(0, 256, len(z["s"])); r = z["r"] / z["h"]; w = np.where(z["s"] == 4, r > .104, r > .24); return np.where((z["s"] == 4) | (z["s"] == 6), q % 128 + 128 * w, q)
 
 
 def lights(T, masts=False):
@@ -44,12 +57,16 @@ def lights(T, masts=False):
     from far_ground import geo, width
     from far_terrain import drop, CENTRE
     from shapely.geometry import LineString
-    P = []; rng = np.random.default_rng(8)
+    from far_ground import URBAN
+    from shapely import STRtree, points
+    P = []; rng = np.random.default_rng(8); town = STRtree([g for k, t, g in geo()["area"] if k in URBAN])
     for t, p in geo()["road"]:
         h = t["highway"]; d = np.hypot(*(p - CENTRE).T).min()
         if h in ("track", "service", "busway") and d > 700 or h == "track" or t.get("lit") == "no" or d > 12000: continue
         big = h in ("motorway", "trunk", "primary", "secondary", "motorway_link", "trunk_link", "primary_link"); step = (42 if big else 33) * (1 if d < 3000 else 1.7 if d < 6000 else 2.6 if big else 4); L = LineString(p); w = width(t)[0] / 2 + .8
-        for s in np.arange(step * rng.random(), L.length, step):
+        S_ = np.arange(step * rng.random(), L.length, step)
+        if not big and t.get("lit") != "yes" and len(S_): i, _ = town.query(points([L.interpolate(s).coords[0] for s in S_]), predicate="within"); S_ = S_[np.unique(i)]   # no lamps in the woods and fields
+        for s in S_:
             a, b = np.array(L.interpolate(s).coords[0]), np.array(L.interpolate(min(L.length, s + 1)).coords[0]); v = b - a; n = np.hypot(*v); v = np.array([-v[1], v[0]]) / n if n > .1 else np.array([0, 1.]); q = a + v * w * (1 if int(s / step) % 2 or big else -1); P.append((*q, *((13.5, 2.2) if t.get("ref") == "75" else (11., 1.6) if big else (7.5, .8))))
     from far_ground import extra, to_b
     for e, n, h, c in extra().get("lamps", []): P.append((*to_b([[e, n]])[0], h, c))   # yards, bus depot, training pitch
@@ -91,13 +108,14 @@ def pack():
     order = np.argsort(np.floor(((np.arctan2(V[t].mean(1)[:, 1] - 14, V[t].mean(1)[:, 0] - 35) + 2 * np.pi) % (2 * np.pi)) / (np.pi / 3)) * 1e6 + np.hypot(V[t].mean(1)[:, 0], V[t].mean(1)[:, 1]) / 1e2, kind="stable"); t = t[order]       # six sectors, near to far
     sec = np.floor(((np.arctan2(V[t].mean(1)[:, 1] - 14, V[t].mean(1)[:, 0] - 35) + 2 * np.pi) % (2 * np.pi)) / (np.pi / 3)).astype(int); A["ter_p"] = V.astype("<f4"); A["ter_n"] = np.int8(np.round(np.c_[N, np.zeros(len(N))] * 127)); A["ter_i"] = t.astype("<u4"); A["ter_s"] = np.searchsorted(sec, np.arange(7)).astype("<u4")
     A["horizon"] = m["H"].astype("<f4"); c = np.load(CACHE / "work/city.npz"); A["city_p"] = c["p"].astype("<f4"); A["city_s"] = c["start"].astype("<u4"); A["city_r"] = c["rec"].astype("<f4"); A["city_c"] = c["col"]
-    z = np.load(CACHE / "work/trees.npz"); A["tree"] = np.c_[z["p"], z["h"]].astype("<f4"); A["tree_a"] = np.c_[np.clip(z["r"] / 12 * 255, 0, 255), z["s"], z["v"] * 255, np.random.default_rng(2).integers(0, 256, len(z["s"]))].astype("u1"); A["fac"] = np.load(CACHE / "work/facades.npy"); A["lamp"] = lights(T); A["lampmap"] = lamp_map(A["lamp"]); A["shade_p"], A["shade_s"], A["shade_r"] = shades(T); A["hgt"] = heights(T).astype("<i2")
+    z = np.load(CACHE / "work/trees.npz"); A["tree"] = np.c_[z["p"], z["h"]].astype("<f4"); A["tree_a"] = np.c_[np.clip(z["r"] / 12 * 255, 0, 255), z["s"], z["v"] * 255, tree_pick(z)].astype("u1"); A["fac"] = np.load(CACHE / "work/facades.npy"); A["lamp"] = lights(T); A["lampmap"] = lamp_map(A["lamp"]); A["shade_p"], A["shade_s"], A["shade_r"] = shades(T); A["hgt"] = heights(T).astype("<i2")
     if (CACHE / "work/sunvis.npy").exists(): A["sunvis"] = np.load(CACHE / "work/sunvis.npy")
     if (CACHE / "work/marks.npz").exists():
-        for k, v in np.load(CACHE / "work/marks.npz").items(): A["mk_" + k] = v
+        mk = np.load(CACHE / "work/marks.npz"); near = np.hypot(mk["car"][:, 0] - 35, mk["car"][:, 1] - 14) < CARS
+        for k, v in mk.items(): A["mk_" + k] = v[near] if k in ("car", "car_a") else v
     H, o = {}, 0
     for k, v in A.items(): H[k] = [v.dtype.str.lstrip("<|"), o, int(v.size), int(v.size // len(v)) if len(v) else 1]; o += (v.nbytes + 15) & ~15
-    H["meta"] = dict(origin=FR._F["origin_local_EN"], centre=[35.0, 14.0], ground=[[40.0, 17.5], [512, 2048, 12288, 49152]], scale=SCALE, facades=list(A["fac"].shape)); h = json.dumps(H).encode(); h += b" " * ((-(len(h) + 4)) % 16); raw = struct.pack("<I", len(h)) + h + b"".join(v.tobytes() + b"\0" * (-v.nbytes % 16) for v in A.values()); OUT.mkdir(exist_ok=True); f = OUT / "far.bin.gz"; f.write_bytes(gzip.compress(raw, 9, mtime=0))
+    H["meta"] = dict(origin=FR._F["origin_local_EN"], centre=[35.0, 14.0], ground=[[40.0, 17.5], [512, 2048, 12288, 49152]], scale=SCALE, facades=list(A["fac"].shape)); h = json.dumps(H).encode(); h += b" " * ((-(len(h) + 4)) % 16); raw = struct.pack("<I", len(h)) + h + b"".join(v.tobytes() + b"\0" * (-v.nbytes % 16) for v in A.values()); OUT.mkdir(exist_ok=True); f = OUT / "far.bin.gz"; g = CACHE / "work/far.bin.gz"; g.write_bytes(gzip.compress(raw, 9, mtime=0)); put(g, f)
     print("far.bin.gz", round(len(raw) / 1e6, 2), "MB ->", round(f.stat().st_size / 1e6, 2), "MB", {k: v.shape for k, v in A.items()})
 
 

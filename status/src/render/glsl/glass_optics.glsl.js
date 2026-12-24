@@ -12,7 +12,7 @@ import { float as f, vec } from '../sky/gpu.js';
 const COATED = { r0: [.245, .285, .345], b0: [.15, .14, .13], t0: [.415, .43, .405], ghost: .08, thick: .014, tilt: .0021, bow: -.0014, wave: .0007, dirt: 1, smudge: 0 };
 export const TYPES = {
   facade: { kind: 0, strong: 1, ...COATED },
-  spandrel: { kind: 1, strong: 1, ...COATED, r0: [.15, .19, .265] },   // a weaker coating: the band at every floor is darker and bluer than the windows in all pictures of the project
+  spandrel: { kind: 1, strong: 1, ...COATED, r0: [.19, .235, .32] },   // measured in the pictures of the project: .8-.95 of the light of an unlit window beside it at dusk, and bluer
   retail: { kind: 2, strong: 1, r0: [.145, .147, .149], b0: [.145, .147, .149], t0: [.80, .815, .80], ghost: .46, thick: .02, tilt: .001, bow: -.0009, wave: 0, dirt: .5, smudge: .6 },
   balustrade: { kind: 3, strong: 0, r0: [.08, .08, .08], b0: [.08, .08, .08], t0: [.83, .88, .855], ghost: 0, thick: .0215, tilt: .0014, bow: 0, wave: .0005, dirt: .7, smudge: .25, edge: [.10, .34, .25] },
   partition: { kind: 4, strong: 0, r0: [.08, .08, .08], b0: [.08, .08, .08], t0: [.88, .895, .885], ghost: 0, thick: .012, tilt: .0005, bow: 0, wave: .0003, dirt: 0, smudge: .25, edge: [.16, .38, .30] },
@@ -31,9 +31,10 @@ export const GLASS_OPTICS = /* glsl */`
 float glassCurve(float c) {
   float g = sqrt(1.3104 + c * c), a = (g - c) / (g + c), b = (c * (g + c) - 1.) / (c * (g - c) + 1.); return max((.5 * a * a * (1. + b * b) - .04258) / .95742, 0.);
 }
-/** whole unit for cos = c: r reflectance on the side with r0, t transmittance (absorption grows with the path 1/cos in the glass); rf = r0 of the outside. r + t <= 1 */
-void glassRT(float c, vec3 r0, vec3 rf, vec3 t0, out vec3 r, out vec3 t) {
-  float s = glassCurve(c); r = r0 + (1. - r0) * s; t = (1. - rf) * (1. - s) * pow(t0 / (1. - rf), vec3(inversesqrt(1. - (1. - c * c) * .43283)));
+/** whole unit for cos = c: r reflectance on the side with r0, t transmittance (absorption grows with the path 1/cos in the glass); rf = r0 of the outside. r + t <= 1.
+ * m: at steep angles the other faces add their share; .6 for single sheets and coated units, 1.4 for clear units (kind 2) stays within .03 of a calculation face by face up to 85 degrees */
+void glassRT(float c, int kind, vec3 r0, vec3 rf, vec3 t0, out vec3 r, out vec3 t) {
+  float s = glassCurve(c), m = kind == 2 ? 1.4 : .6; s *= (1. + m) / (1. + m * s); r = r0 + (1. - r0) * s; t = (1. - rf) * (1. - s) * pow(t0 / (1. - rf), vec3(inversesqrt(1. - (1. - c * c) * .43283)));
 }
 #endif
 `;
@@ -82,7 +83,7 @@ ${GLASS_OPTICS}
 #ifndef GLASS_FAR_GLSL
 #define GLASS_FAR_GLSL
 vec3 glassFar(vec3 p, vec3 n, vec3 rd, int kind, float seed) {
-  bool clear = kind >= 2; vec3 r0 = clear ? ${vec(TYPES.retail.r0)} : kind == 1 ? ${vec(TYPES.spandrel.r0)} : ${vec(COATED.r0)}, t0 = clear ? ${vec(TYPES.retail.t0)} : ${vec(COATED.t0)}, r, t; glassRT(clamp(-dot(rd, n), .02, 1.), r0, r0, t0, r, t);
+  bool clear = kind >= 2; vec3 r0 = clear ? ${vec(TYPES.retail.r0)} : kind == 1 ? ${vec(TYPES.spandrel.r0)} : ${vec(COATED.r0)}, t0 = clear ? ${vec(TYPES.retail.t0)} : ${vec(COATED.t0)}, r, t; glassRT(clamp(-dot(rd, n), .02, 1.), kind, r0, r0, t0, r, t);
   vec3 m = reflect(rd, n), sky = envRadiance(vec3(m.x, abs(m.y) + .01, m.z), .08); if (m.y < 0.) sky = mix(sky, skyIrradiance(vec3(0., 1., 0.)) * .065, smoothstep(0., .08, -m.y));
   vec3 day = skyIrradiance(n) * t0; if (kind == 1) return r * sky + t * day * ${f(.047 / Math.PI)};
   float f = p.y * .26316 + .184, up = fract(f), h = fract(seed * 91.7 + floor(f) * .379), q = fract(h * 7.31), drop = q > .97 ? 1. : q > .77 ? (q - .74) * 1.5 : 0.;   // storeys of 3.8 m from L02 = 10.7 m; blinds as in glass_shade

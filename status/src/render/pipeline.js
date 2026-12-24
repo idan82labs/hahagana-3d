@@ -212,7 +212,7 @@ export async function create(ctx) {
   }
   /** exposure, glare, display transform of an HDR image (kilonits) */
   function post(src) {
-    mark('exposure'); exposure.render(src, G.uDt.value, first); mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn); mark('grade'); if (viewId && src === T.output) debugView(); else { local.render(src); grade.render(src, null, local, first); }
+    mark('exposure'); grade.balance(first); exposure.render(src, G.uDt.value, first); mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn); mark('grade'); if (viewId && src === T.output) debugView(); else { local.render(src, exposure, first ? 0 : still); grade.render(src, null, local); }
   }
 
   function frame() {

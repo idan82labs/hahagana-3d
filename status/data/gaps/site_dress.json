@@ -1,0 +1,32 @@
+[
+ {
+  "item": "Moving traffic, driving speeds and signal plan",
+  "what_is_missing": "No counts and no signal programme of the junction Bar-Yehuda / HaShalom are available",
+  "what_we_assumed": "96 s cycle in three phases from the survey of the arrows and stop lines; 27 vehicles on 15 lanes, 50 km/h on Bar-Yehuda, 1.5 to 2.1 m/s2 sideways in bends; pedestrians walk when every stream they cross has red",
+  "confidence": 0.5
+ },
+ {
+  "item": "Prickly pear and banana plants north of the loop road",
+  "what_is_missing": "No own model of Opuntia (20 places) and Musa (3 places)",
+  "what_we_assumed": "Grey-green scrub of the same height and width stands there",
+  "confidence": 0.4
+ },
+ {
+  "item": "City buses on the parking area at (287..303, 62..85)",
+  "what_is_missing": "No model of a standard city bus (3 seen on the aerial picture, about 260 m away)",
+  "what_we_assumed": "Left out",
+  "confidence": 0.9
+ },
+ {
+  "item": "Posts in front of the architect's cameras",
+  "what_is_missing": "The surveyed lamp posts at (-31.1, -34.5) and (-0.7, -9.5) and the signals for people at (-12.0, -12.1) and (-5.9, -13.4) stand right before cameras whose pictures show no post",
+  "what_we_assumed": "Lamp posts moved along their median or pavement by 5.0 and 3.0 m, the signals stepped aside by 0.5 and 1.6 m; arms and signs with them",
+  "confidence": 0.8
+ },
+ {
+  "item": "Ground cover: grass tufts, low scrub, stones, hedges",
+  "what_is_missing": "Single plants under 1.5 m were not surveyed, only hedges (48) and trees",
+  "what_we_assumed": "Filled by kind of ground from the aerial picture: dry grass and thorny scrub on open land, low shrubs and dry tufts on the medians, garden plants in tended beds; dense within 60 m of the building, none beyond 165 m; the island before the entrance carries lavender and grasses as in brochure p13",
+  "confidence": 0.6
+ }
+]

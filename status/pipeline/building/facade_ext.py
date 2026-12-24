@@ -131,15 +131,17 @@ def status_sign(K, R, node):
     g = unary_union([q.simplify(.002) for q in L])
     relief(p, R, g, -off - th, -off - .020, "sign_black", "sign_black", "sign_black")
     halo = g.buffer(.055, join_style=1, quad_segs=3).simplify(.004); relief(p, R, halo, -off - .020, -off + .004, "fac_halo", "fac_halo", "fac_halo")
-    n = 0                                                                # carrier rails between the fins, letters bolted to them
+    n = 0                                                                # clamps on the fins that pass behind a stroke, so that nothing shows beside the letters
     for q in polys_of(g):
-        a0, b0, a1, b1 = q.bounds; fl, fr_ = max([v for v in F if v <= a0 + .01] + [F[0]]), min([v for v in F if v >= a1 - .01] + [F[-1]])
-        for k in (.13, .87):
-            z = b0 + (b1 - b0) * k; hbar(p, R, fl - .03, fr_ + .03, [(-.050, z - .025), (-.004, z - .025), (-.004, z + .025), (-.050, z + .025)], "alu_dark")
-            for v in F:
-                if fl - .01 <= v <= fr_ + .01: hbar(p, R, v - .040, v + .040, [(-.010, z - .055), (.030, z - .055), (.030, z + .055), (-.010, z + .055)], "alu_dark")
-            for seg in lines_of(q.buffer(-.03).intersection(LineString([(a0, z), (a1, z)]))):
-                for u in ([seg.centroid.x] if seg.length < .7 else [seg.bounds[0] + .12, seg.bounds[2] - .12]): p.tube([R.P(u, -.045, z), R.P(u, -off + .006, z)], .016, "alu_silver", seg=8, caps=False); n += 1
+        a0, b0, a1, b1 = q.bounds; core = q.buffer(-.080); m0 = n
+        for v in F:
+            if not a0 < v < a1: continue
+            for seg in lines_of(core.intersection(LineString([(v, b0), (v, b1)]))):
+                lo, hi = seg.bounds[1], seg.bounds[3]
+                for z in ([(lo + hi) / 2] if hi - lo < .7 else [lo + .10, hi - .10]):
+                    hbar(p, R, v - .040, v + .040, [(-.012, z - .055), (.030, z - .055), (.030, z + .055), (-.012, z + .055)], "alu_dark")
+                    p.tube([R.P(v, -.010, z), R.P(v, -off + .006, z)], .022, "alu_silver", seg=10, caps=False); n += 1
+        if n - m0 < 2: problem(f"letter at x {a0:.2f}…{a1:.2f} has only {n - m0} stand-offs")
     px = K.part(node.split("/")[0] + "/proxy", rt="proxy")
     for q in polys_of(g.simplify(.03)):
         v, t = triangulate(list(q.exterior.coords)[:-1], [list(h.coords)[:-1] for h in q.interiors])

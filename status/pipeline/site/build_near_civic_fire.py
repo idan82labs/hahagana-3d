@@ -67,7 +67,7 @@ def office():
         else: plain(p, wm, f, 0, f.L, g - .3, OT - .05, ops, zg=g, k=i, base=.72)
         for q, o in zip(W, ops):
             R = rng(ID, i, o[0])
-            if q["kind"] == "window_strip": window(p, ID, f, *o, R, cols=round((o[1] - o[0]) / 1.1), rows=3, frame="steel_painted_dark", wall=wm, sill="civ_coping", depth=.1, lit=.35, blind=.6); fbox(p, "civ_plaster_white", f, o[0], o[1], o[2] - .35, o[2] - .03, 0, .06, "FLRT", (.95, .95, .95, .9)); [fbox(p, "civ_letters_red", f, o[0], o[1], z - .03, z + .03, -.09, -.03, "FTB", (.8, .8, .8, 1)) for z in np.linspace(o[2] + .03, o[3] - .03, 4)]
+            if q["kind"] == "window_strip": window(p, ID, f, *o, R, cols=round((o[1] - o[0]) / 1.1), rows=3, frame="steel_painted_dark", wall=wm, sill="civ_coping", depth=.1, lit=.35, blind=.6); fbox(p, "civ_plaster_white", f, o[0], o[1], o[2] - .35, o[2] - .03, 0, .06, "FLRT", (.95, .95, .95, .9)); [fbox(p, "civ_letters_red", f, o[0], o[1], z - .03, z + .03, -.09, -.03, "FTB", (.45, .42, .42, 1)) for z in np.linspace(o[2] + .03, o[3] - .03, 4)]
             elif q["kind"] == "door": door(p, ID, f, *o[:2], g + .02, o[3], "civ_blue_door", wall=wm, frame="civ_white"); fbox(p, "concrete_light", f, o[0] - .15, o[1] + .15, g - .25, g + .02, 0, .5, "FLRT")
             else: window(p, ID, f, *o, R, wall=wm, sill="civ_coping", frame="alu_silver", cols=2 if o[1] - o[0] > .8 else 1, depth=.1, lit=.3)
     # cat ladder on the yard side, lettering and badge towards the junction

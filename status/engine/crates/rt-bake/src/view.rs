@@ -1,5 +1,5 @@
 //! `rt-bake view`: a storey lit by the finished files, computed the way the app does it (diffuse light only): shows seams, blotches and steps within seconds.
-//! With `--truth N` the light of the same picture is also path traced with N samples per pixel, and the two are compared.
+//! `--sheet` shows every room of the storey by day and at night. With `--truth N` the light of the same picture is also path traced with N samples per pixel, and the two are compared.
 use crate::args::Args;
 use crate::atlas;
 use crate::bake::{self, lobes, Stage, LAMPS, SUN_KEYS};
@@ -7,6 +7,7 @@ use crate::images::*;
 use crate::project::*;
 use rt_core::bsdf::Bsdf;
 use rt_core::bvh::Ray;
+use rt_core::camera::Camera;
 use rt_core::integrator::{Options, Source, Visitor, World};
 use rt_core::material::Lamps;
 use rt_core::math::*;
@@ -38,12 +39,15 @@ impl Baked {
         if let Some(s) = e.as_str() {
             e = &m["lightmaps"][s];
         }
-        let v = if e[res][variant].is_array() { variant } else { "A" };
-        let size = e[res]["size"].as_u64().ok_or(format!("manifest.json: no maps of {level}"))? as usize;
-        let px = e[res][v].as_array().into_iter().flatten().map(|f| { let p = dir.join(f.as_str().unwrap_or("")); std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display())) }).collect::<Result<Vec<_>, _>>()?;
-        if px.len() != 4 || px.iter().any(|p| p.len() != size * size * 4) {
-            return Err(format!("{level}{v}: not four maps of {size} x {size}"));
+        let v = if e["scale"][variant].is_array() { variant } else { "A" };
+        let files = &e["lm"][v];
+        let mut parts = files.as_array().ok_or(format!("manifest.json: no maps of {level}"))?.iter().map(|f| { let p = dir.join(f.as_str().unwrap_or("")); std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display())) }).collect::<Result<Vec<_>, _>>()?;
+        if res == "low" {
+            parts.truncate(1);
         }
+        let d = lm_codec::decode(&parts.iter().map(|p| &p[..]).collect::<Vec<_>>()).filter(|d| d.channels == 16).ok_or(format!("{files}: not readable"))?;
+        let size = d.size;
+        let px = d.rgba().chunks_exact(size * size * 4).map(|c| c.to_vec()).collect();
         Ok(Baked { size, px, scale: std::array::from_fn(|i| numbers(&e["scale"][v][i], 1.0)), tint: tint(&e["tint"][v]) })
     }
     /// 15 channels and the place between the two colours of the daylight
@@ -149,34 +153,32 @@ impl Visitor for Sum {
     }
 }
 
-pub fn view(args: &Args) -> Result<(), String> {
-    bake::threads(args)?;
-    let (a, variant, _) = bake::load(args)?;
-    let dir = PathBuf::from(args.text("bake").ok_or("--bake folder with manifest.json")?);
-    let maps = Baked::load(&dir, &a.level, &variant, args.text("res").unwrap_or("high"))?;
-    let vol = Volume::load(&dir, &a.level).ok();
-    let mut st = Stage::new(&a, &variant, args.text("geo").map(Path::new))?;
-    let hours: f64 = args.or("time", 10.5)?;
-    let m = Moment::new(hours);
-    let elevation = { let s = solar::sun(hours, &solar::SITE); s.elevation.to_degrees() as f32 };
-    let lamps = match args.text("lamps") {
-        Some("on") => [1.0; 3],
-        Some("off") => [0.0; 3],
-        _ => { let l = Lamps::auto(elevation); LAMPS.map(|n| l.0[Lamps::index(n.0).unwrap()]) }
-    };
-    LAMPS.iter().zip(lamps).for_each(|(n, v)| st.scene.lamps.0[Lamps::index(n.0).unwrap()] = v);
-    let mut s = Shot::new(args.vec3("cam")?.ok_or("--cam x,y,z")?, args.vec3("look")?.ok_or("--look x,y,z")?, args.or("fov", 60.0)?);
-    s.time = Some(hours);
-    let w: usize = args.or("w", 960)?;
-    let h: usize = args.or("h", w * 9 / 16)?;
-    let out = PathBuf::from(args.text("o").unwrap_or("view.png"));
-    let light_only = args.flag("light");
-    let aa: u32 = args.or("aa", 4)?;
-    let truth: u32 = args.or("truth", 0)?;
-    let world = World { scene: &st.scene, lights: &st.lights, env: &m.env };
-    // first surface behind any glass: what is seen of it, its position, normals, colour, light it gives off itself
-    struct Seen { through: Vec3, p: Vec3, sp: Vec3, n: Vec3, err: f32, albedo: Vec3, own: Vec3, uv: Option<Vec2>, office: bool }
-    let find = |mut r: Ray, spread: f32| -> Result<Seen, Vec3> {
+/// First surface behind any glass: what is seen of it, its position, normal, colour, the light it gives off itself, its place in the map
+struct Seen {
+    through: Vec3,
+    p: Vec3,
+    sp: Vec3,
+    n: Vec3,
+    err: f32,
+    albedo: Vec3,
+    own: Vec3,
+    uv: Option<Vec2>,
+    office: bool,
+}
+/// A storey at one moment, lit by the finished files
+struct Lit<'a> {
+    st: &'a Stage,
+    maps: &'a Baked,
+    vol: Option<&'a Volume>,
+    m: Moment,
+    /// office, common, retail
+    lamps: [f32; 3],
+    /// everything has the same colour
+    white: bool,
+}
+impl Lit<'_> {
+    fn find(&self, mut r: Ray, spread: f32) -> Result<Seen, Vec3> {
+        let st = self.st;
         let (mut tr, mut dist) = (Vec3::ONE, 0.0);
         for _ in 0..8 {
             let hit = st.scene.closest(&r);
@@ -196,37 +198,124 @@ pub fn view(args: &Args) -> Result<(), String> {
             let flip = |v: Vec3| if c > 0.0 { v } else { -v };
             let (q, _) = st.scene.params(&f, flip(f.ns), spread * dist);
             let b = Bsdf::new(&q, flip(f.ns), flip(f.ng), -r.dir);
-            return Ok(Seen { through: tr, p: f.p, sp: f.shadow_p, n: flip(f.ns), err: f.err, albedo: if light_only { Vec3::splat(0.6) } else { b.diffuse_albedo() }, own: st.scene.emission(f.mat, f.office, c > 0.0), uv: st.scene.lightmap_uv(hit.inst, hit.prim, f.bary).filter(|_| c > 0.0), office: f.office > 0 });
+            return Ok(Seen { through: tr, p: f.p, sp: f.shadow_p, n: flip(f.ns), err: f.err, albedo: if self.white { Vec3::splat(0.6) } else { b.diffuse_albedo() }, own: st.scene.emission(f.mat, f.office, c > 0.0), uv: st.scene.lightmap_uv(hit.inst, hit.prim, f.bary).filter(|_| c > 0.0), office: f.office > 0 });
         }
-        Err(tr * m.env.radiance(r.dir))
-    };
-    let cam = s.camera(w, h);
-    let shade = |f: &Seen, sm: &mut Sampler| -> Vec3 {
-        let (c, t) = match (f.uv, &vol) {
-            (Some(uv), _) => { let c = maps.read(uv); (c, maps.tint[0].lerp(maps.tint[1], c[15])) }
-            (None, Some(v)) => { let c = v.read(f.p, f.n); (std::array::from_fn(|i| if i < 15 { c[i] } else { 0.0 }), v.tint) }
+        Err(tr * self.m.env.radiance(r.dir))
+    }
+    fn shade(&self, f: &Seen, sm: &mut Sampler) -> Vec3 {
+        let (c, t) = match (f.uv, self.vol) {
+            (Some(uv), _) => { let c = self.maps.read(uv); (c, self.maps.tint[0].lerp(self.maps.tint[1], c[15])) }
+            (None, Some(v)) => { let c = v.read(f.p + f.n * 0.1, f.n); (std::array::from_fn(|i| if i < 15 { c[i] } else { 0.0 }), v.tint) }
             _ => ([0.0; 16], Vec3::ONE),
         };
-        let mut e = m.day(&c) * t + vec3(c[12], c[13], c[14]) * if f.office { lamps[0] } else { lamps[1] };
-        for sun in &m.env.suns {
+        let mut e = self.m.day(&c) * t + vec3(c[12], c[13], c[14]) * if f.office { self.lamps[0] } else { self.lamps[1] };
+        for sun in &self.m.env.suns {
             let d = sun.sample(sm.next_2d());
             let c = d.dot(f.n);
             if c > 0.0 {
-                e += sun.illuminance * st.scene.transmittance(&Ray::new(offset_origin(f.sp, f.n, f.err + 1e-4), d)) * c;
+                e += sun.illuminance * self.st.scene.transmittance(&Ray::new(offset_origin(f.sp, f.n, f.err + 1e-4), d)) * c;
             }
         }
         f.through * (f.own + f.albedo * e * std::f32::consts::FRAC_1_PI)
+    }
+    fn picture(&self, cam: &Camera, aa: u32) -> Vec<Vec3> {
+        let (w, h) = (cam.width as usize, cam.height as usize);
+        par::map(w * h, |i| {
+            (0..aa).map(|k| {
+                let mut sm = Sampler::pixel((i % w) as u32, (i / w) as u32, k, aa.next_power_of_two().trailing_zeros(), 3);
+                self.find(cam.ray((i % w) as u32, (i / w) as u32, sm.next_2d(), Vec2::ZERO), cam.spread()).map_or_else(|sky| sky, |f| self.shade(&f, &mut sm))
+            }).sum::<Vec3>() / aa as f32
+        })
+    }
+}
+
+/// A camera in every room: from one corner towards the one that is farthest away
+fn cameras(level: &str) -> Result<Vec<(String, Shot)>, String> {
+    let ffl = atlas::storey(level)?.1;
+    let v = json(&status_dir().join(format!("data/plan/{level}.json")))?;
+    let mut out = vec![];
+    for r in v["rooms"].as_array().into_iter().flatten() {
+        let q: Vec<Vec2> = r["poly"].as_array().into_iter().flatten().map(|p| Vec2::from(numbers::<2>(p, 0.0))).collect();
+        let area = 0.5 * (0..q.len()).map(|i| q[i].perp_dot(q[(i + 1) % q.len()])).sum::<f32>().abs();
+        if q.len() < 3 || area < 7.0 || matches!(r["kind"].as_str(), Some("shaft" | "utility")) {
+            continue;
+        }
+        let inside = |p: Vec2| (0..q.len()).filter(|&i| { let (a, b) = (q[i], q[(i + 1) % q.len()]); (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) }).count() % 2 == 1;
+        // corners moved inwards
+        let corner = |i: usize| -> Option<Vec2> { let n = q.len(); let (a, b) = ((q[i] - q[(i + n - 1) % n]).normalize_or_zero(), (q[(i + 1) % n] - q[i]).normalize_or_zero()); [1.0, -1.0].iter().map(|s| q[i] + (a.perp() + b.perp()) * 0.45 * *s).find(|p| inside(*p)) };
+        let mut best = (0.0, Vec2::ZERO, Vec2::ZERO);
+        for i in 0..q.len() {
+            for j in 0..q.len() {
+                if let (Some(a), Some(b)) = (corner(i), corner(j)) {
+                    // far away, but not only down a narrow strip
+                    let l = (b - a).length();
+                    if l > best.0 && (0..=24).all(|k| inside(a.lerp(b, k as f32 / 24.0))) {
+                        best = (l, a, b);
+                    }
+                }
+            }
+        }
+        if best.0 > 1.5 {
+            out.push((r["id"].as_str().unwrap_or("?").to_string(), Shot::new(best.1.extend(ffl + 1.65), best.2.extend(ffl + 1.1), 78.0)));
+        }
+    }
+    Ok(out)
+}
+
+pub fn view(args: &Args) -> Result<(), String> {
+    bake::threads(args)?;
+    let (a, variant, _) = bake::load(args)?;
+    let dir = PathBuf::from(args.text("bake").ok_or("--bake folder with manifest.json")?);
+    let maps = Baked::load(&dir, &a.level, &variant, args.text("res").unwrap_or("high"))?;
+    let vol = Volume::load(&dir, &a.level).ok();
+    let mut st = Stage::new(&a, &variant, args.text("geo").map(Path::new), !args.flag("empty"))?;
+    let dimmers = |hours: f64| match args.text("lamps") {
+        Some("on") => [1.0; 3],
+        Some("off") => [0.0; 3],
+        _ => { let l = Lamps::auto(solar::sun(hours, &solar::SITE).elevation.to_degrees() as f32); LAMPS.map(|n| l.0[Lamps::index(n.0).unwrap()]) }
     };
-    let px: Vec<Vec3> = par::map(w * h, |i| {
-        (0..aa).map(|k| {
-            let mut sm = Sampler::pixel((i % w) as u32, (i / w) as u32, k, aa.next_power_of_two().trailing_zeros(), 3);
-            find(cam.ray((i % w) as u32, (i / w) as u32, sm.next_2d(), Vec2::ZERO), cam.spread()).map_or_else(|sky| sky, |f| shade(&f, &mut sm))
-        }).sum::<Vec3>() / aa as f32
-    });
+    let set = |st: &mut Stage, lamps: [f32; 3]| LAMPS.iter().zip(lamps).for_each(|(n, v)| st.scene.lamps.0[Lamps::index(n.0).unwrap()] = v);
+    let out = PathBuf::from(args.text("o").unwrap_or("view.png"));
+    let white = args.flag("light");
+    let aa: u32 = args.or("aa", 4)?;
+    if args.flag("sheet") {
+        // every room, once by day and once with lamps only
+        let list = cameras(&a.level)?;
+        let (w, h) = (args.or("w", 640)?, args.or("w", 640)? * 9 / 16);
+        let across = args.or("across", 3usize)?;
+        let mut sheet = vec![0u8; across * w * list.len().div_ceil(across) * h * 3];
+        for (hours, name) in [(args.or("time", 10.5)?, "day"), (21.0, "night")] {
+            let lamps = if name == "day" { [0.34, 0.75, 0.55] } else { [1.0; 3] };
+            set(&mut st, lamps);
+            let l = Lit { st: &st, maps: &maps, vol: vol.as_ref(), m: Moment::new(hours), lamps, white };
+            for (i, (room, s)) in list.iter().enumerate() {
+                let px = l.picture(&s.camera(w, h), aa);
+                let q = tonemap::to_srgb8(&px, tonemap::auto_exposure(&px, 0.18, 0.0), true);
+                (0..h).for_each(|y| { let o = ((i / across * h + y) * across * w + i % across * w) * 3; sheet[o..o + w * 3].copy_from_slice(&q[y * w * 3..(y + 1) * w * 3]); });
+                if name == "day" {
+                    println!("{},{}: {room}, --cam {:.2},{:.2},{:.2} --look {:.2},{:.2},{:.2} --fov {}", i / across, i % across, s.eye.x, s.eye.y, s.eye.z, s.look.x, s.look.y, s.look.z, s.fov);
+                }
+            }
+            write_png(&out.with_file_name(format!("{}_{name}.png", out.file_stem().and_then(|s| s.to_str()).unwrap_or("sheet"))), across * w, list.len().div_ceil(across) * h, &sheet)?;
+        }
+        return Ok(());
+    }
+    let hours: f64 = args.or("time", 10.5)?;
+    let lamps = dimmers(hours);
+    set(&mut st, lamps);
+    let mut s = Shot::new(args.vec3("cam")?.ok_or("--cam x,y,z")?, args.vec3("look")?.ok_or("--look x,y,z")?, args.or("fov", 60.0)?);
+    s.time = Some(hours);
+    let w: usize = args.or("w", 960)?;
+    let h: usize = args.or("h", w * 9 / 16)?;
+    let truth: u32 = args.or("truth", 0)?;
+    let l = Lit { st: &st, maps: &maps, vol: vol.as_ref(), m: Moment::new(hours), lamps, white };
+    let world = World { scene: &st.scene, lights: &st.lights, env: &l.m.env };
+    let cam = s.camera(w, h);
+    let px = l.picture(&cam, aa);
     // what is at a point of the picture
     for q in args.all("pick") {
         let v: Vec<f32> = q.split(',').filter_map(|v| v.parse().ok()).collect();
-        if let ([x, y], Ok(f)) = (&v[..], find(cam.ray(v[0] as u32, v[1] as u32, vec2(0.5, 0.5), Vec2::ZERO), 0.0)) {
+        if let ([x, y], Ok(f)) = (&v[..], l.find(cam.ray(v[0] as u32, v[1] as u32, vec2(0.5, 0.5), Vec2::ZERO), 0.0)) {
             println!("{x},{y}: B {:?}, normal {:?}, light {:?}", world_to_b(f.p), world_to_b(f.n), f.uv.map(|uv| maps.read(uv)));
             if let Some(uv) = f.uv {
                 let c = a.face_at((uv.x * a.size as f32) as usize, (uv.y * a.size as f32) as usize).map(|f| &a.charts[f.chart as usize]);
@@ -250,7 +339,7 @@ pub fn view(args: &Args) -> Result<(), String> {
     let rows: Vec<(Vec3, Vec3)> = par::map(tw * th, |i| {
         let (x, y) = ((i % tw) as u32, (i / tw) as u32);
         let mut sm = Sampler::pixel(x, y, 0, 0, 3);
-        match find(cam.ray(x, y, vec2(0.5, 0.5), Vec2::ZERO), cam.spread()) {
+        match l.find(cam.ray(x, y, vec2(0.5, 0.5), Vec2::ZERO), cam.spread()) {
             Err(sky) => (sky, sky),
             Ok(f) => {
                 let mut v = Sum(Vec3::ZERO);
@@ -258,7 +347,7 @@ pub fn view(args: &Args) -> Result<(), String> {
                     let mut s = Sampler::pixel(x, y, k, truth.next_power_of_two().trailing_zeros(), 21);
                     world.irradiance(f.p, f.n, f.err + 1e-4, &mut s, &o, &mut v);
                 }
-                let map = (0..16).map(|_| shade(&f, &mut sm)).sum::<Vec3>() / 16.0;
+                let map = (0..16).map(|_| l.shade(&f, &mut sm)).sum::<Vec3>() / 16.0;
                 (map, f.through * (f.own + f.albedo * v.0 * (std::f32::consts::FRAC_1_PI / truth as f32)))
             }
         }

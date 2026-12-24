@@ -142,7 +142,9 @@ class Roof(Shell, Fit, Proxy):
 
     # ------------------------------------------------------------------ output
     def save(s, out):
-        out = Path(out); w = lambda p: (p.parent.mkdir(parents=True, exist_ok=True), p)[1]; f = w(out / "assets/geo/bld_L11.glb"); tmp = f.with_suffix(".tmp"); s.g.K.save(str(tmp), quiet=True); tmp.replace(f); s.report["trees"] = {}
+        out = Path(out); w = lambda p: (p.parent.mkdir(parents=True, exist_ok=True), p)[1]; f = w(out / "assets/geo/bld_L11.glb"); tmp = f.with_suffix(".tmp"); s.g.K.save(str(tmp), quiet=True); s.kept = same_model(f, tmp); s.report["trees"] = {}
+        if s.kept: tmp.unlink(); f.touch()                                      # nothing changed: the file stays, with the light map coordinates in it
+        else: tmp.replace(f)
         grown, msg = roof_trees.update(out / "assets/geo", s.assets)
         for m in msg: k, _, t = m.partition(" "); problem(t) if k == "PROBLEM" else note(t) if k == "note" else s.log.append(m)
         for id in s.assets:
@@ -155,6 +157,22 @@ class Roof(Shell, Fit, Proxy):
         if out == ROOT:
             G_ = [{"item": "Roof garden, generator", "what_is_missing": n, "what_we_assumed": None, "confidence": None} for n in [*PROBLEMS, *(q for q in NOTES if "does not exist" in q or "bld_exterior" in q)]] + s.d.get("gaps", []); w(ROOT / "data/gaps/bld_roof.json").write_text(json.dumps(G_, indent=1, ensure_ascii=False) + "\n")
         return f
+
+
+def model(path):
+    """JSON and binary part of a GLB without the light map coordinates that pipeline/bake/unwrap.py appends (asset.extras.lightmap: where they begin)"""
+    b = path.read_bytes(); n = int.from_bytes(b[12:16], "little"); j = json.loads(b[20:20 + n]); d = b[28 + n:]; x = (j["asset"].get("extras") or {}).pop("lightmap", None)
+    if x:
+        if not j["asset"]["extras"]: del j["asset"]["extras"]
+        for m in j["meshes"]:
+            for p in m["primitives"]: p["attributes"].pop("TEXCOORD_1", None)
+        del j["accessors"][x["accessors"]:], j["bufferViews"][x["views"]:]; d = d[:x["bytes"]]; j["buffers"][0]["byteLength"] = x["bytes"]
+    return j, d
+
+
+def same_model(a, b):
+    try: return model(a) == model(b)
+    except (OSError, ValueError, KeyError): return False                        # none there yet, or damaged
 
 
 def write_materials():

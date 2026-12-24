@@ -1,4 +1,4 @@
-"""Packs cards into an atlas and encodes it (KTX2 with own mip levels that keep the opaque share of thin leaves).
+"""Packs cards into an atlas and encodes it (KTX2 with own mip levels that keep the gaps between the leaves).
 atlas_trees = twigs + foliage clumps (near), atlas_trees_far = distance pictures.
 usage: python3 atlas.py layout|compose|encode [near|far] …      uv: v points up in the picture; pictures are stored bottom-up."""
 import json, os, shutil, struct, subprocess, sys
@@ -58,30 +58,63 @@ def compose(kind="near"):
     np.savez(ATL / f"{S['name']}.npz", albedo=A, normal=N, arh=M)
 
 
-def cover_gain(q, mask, cap=8.0):
-    """factor for the alpha of a smaller picture so that every part keeps the opaque share it has in `mask` (test at .5)"""
-    h, w = q.shape; ny, nx = max(1, min(6, h // 5)), max(1, min(6, w // 5)); C = cv2.resize(mask.astype(np.float32), (nx, ny), interpolation=cv2.INTER_AREA).reshape(ny, nx); T = np.ones((ny, nx), np.float32); y, x = np.linspace(0, h, ny + 1).round().astype(int), np.linspace(0, w, nx + 1).round().astype(int)
-    for j in range(ny):
-        for i in range(nx):
-            if C[j, i] > .003: T[j, i] = np.quantile(q[y[j]:y[j + 1], x[i]:x[i + 1]], 1 - min(1, C[j, i]))
-    return np.clip(.5 / np.maximum(cv2.resize(T, (w, h), interpolation=cv2.INTER_LINEAR).reshape(h, w), .02), .8, cap)
+def blue(n=64, sigma=1.9):
+    """n x n thresholds in (0, 1) without clumps (void and cluster), tileable"""
+    g = np.minimum(np.arange(n), n - np.arange(n)); G = np.exp(-(g[:, None] ** 2 + g[None] ** 2) / (2 * sigma ** 2)); k = n * n // 10; m, E, o = np.zeros((n, n), bool), np.zeros((n, n)), np.zeros((n, n), int); R = lambda i: np.roll(G, divmod(int(i), n), (0, 1))
+    for i in rng_of("blue", n).choice(n * n, k, replace=False): m.flat[i] = True; E += R(i)
+    while True:
+        a = np.argmax(np.where(m, E, -1)); m.flat[a] = False; E -= R(a); b = np.argmin(np.where(m, 1e9, E)); m.flat[b] = True; E += R(b)
+        if a == b: break
+    M, F = m.copy(), E.copy()
+    for q in range(k - 1, -1, -1): a = np.argmax(np.where(M, F, -1)); M.flat[a] = False; F -= R(a); o.flat[a] = q
+    for q in range(k, n * n): b = np.argmin(np.where(m, 1e9, E)); m.flat[b] = True; E += R(b); o.flat[b] = q
+    return (o + .5) / (n * n)
+
+
+def shown(l):
+    """share of a level that the viewer lets stand at one texel per pixel: cut at .5, sharpened by the slope of the alpha, dithered (mean of four shifts)"""
+    s = 0
+    for x, y in ((.25, .25), (.75, .25), (.25, .75), (.6, .6)):
+        a = l * (1 - x) + np.roll(l, -1, 1) * x; a = a * (1 - y) + np.roll(a, -1, 0) * y; s = s + np.clip((a - .5) / np.maximum(np.abs(np.roll(a, -1, 1) - a) + np.abs(np.roll(a, -1, 0) - a), 1e-4) + .5, 0, 1)
+    return s / 4
+
+
+def leaves(cov, k, cells, T):
+    """alpha of a small level.  A plain mean would close every gap of a twig (the viewer cuts at .5) and turn it into one big leaf, so the cover is kept as a fine grain: texels are open or closed in the right proportion, `cells` get the gain that shows their true cover"""
+    h, w = cov.shape; e = int(np.log2(k)); t = np.roll(np.tile(T, (h // len(T) + 1, w // len(T) + 1))[:h, :w], (17 * e, 29 * e), (0, 1)); q = np.clip((cov + .6 * (cov - cv2.blur(cov, (3, 3))) - .5) * {1: 1.6, 2: 1.25}.get(e, 1.) + .5, 0, 1); G = np.ones_like(cov); c = [m for m in cells if cov[m].size and cov[m].mean() > .002]
+    for _ in range(4):
+        s = shown((q * G > t).astype(np.float32))
+        for m in c: G[m] = np.clip(G[m] * (cov[m].mean() / max(float(s[m].mean()), 1e-4)) ** .9, .5, 3.)
+    return (q * G > t).astype(np.float32)
 
 
 def chain(kind, m, first=0):
-    """mip levels: colour weighted by alpha, alpha rescaled per card, roughness raised by lost normal detail"""
+    """mip levels: colour weighted by alpha, alpha as grain with the true cover, roughness raised by lost normal detail"""
     S = SETS[kind]; z = np.load(ATL / f"{S['name']}.npz"); L = lay(kind)["cells"]; a = z["albedo"][..., 3].astype(np.float32) / 255; nor = lambda: z["normal"].astype(np.float32) / 127.5 - 1; half = lambda x: (x[::2, ::2] + x[1::2, ::2] + x[::2, 1::2] + x[1::2, 1::2]) / 4
-    X = [srgb2lin(z["albedo"][..., :3].astype(np.float32) / 255).astype(np.float32)] if m == "albedo" else [nor()] if m == "normal" else [z["arh"].astype(np.float32) / 255, nor()]; k, o = 1, []; msk = {n: a[y:y + h, x:x + w] > .5 for n, (x, y, w, h) in ((n, l["rect"]) for n, l in L.items())} if m == "albedo" else {}
+    X = [srgb2lin(z["albedo"][..., :3].astype(np.float32) / 255).astype(np.float32)] if m == "albedo" else [nor()] if m == "normal" else [z["arh"].astype(np.float32) / 255, nor()]; k, o = 1, []; near = kind == "near"; cov = (a > .5).astype(np.float32) if near else a.copy(); T = blue() if m == "albedo" else None
     while True:
         if k >= 1 << first:
             if m == "albedo":
-                b = a.copy()
-                for n, l in L.items() if k > 1 else ():
-                    if .002 < msk[n].mean() < .985: x, y, w, h = l["rect"]; s = np.s_[y // k:max(y // k + 1, -(-(y + h) // k)), x // k:max(x // k + 1, -(-(x + w) // k))]; b[s] = np.clip(a[s] * cover_gain(a[s], msk[n]), 0, 1)
+                b = a
+                if k > 1 or not near:
+                    c = [np.s_[y // k:max(y // k + 1, -(-(y + h) // k)), x // k:max(x // k + 1, -(-(x + w) // k))] for x, y, w, h in (l["rect"] for l in L.values())]; b = leaves(cov, k, c, T); s = shown(b); print(f"level {k}: cover {cov.mean():.3f}, shown {s.mean():.3f}, single cards {np.round(np.percentile([s[q].mean() / max(cov[q].mean(), 1e-3) for q in c], [5, 50, 95]), 2)}", flush=True)
                 o.append(np.dstack([lin2srgb(np.clip(X[0], 0, 1)), np.clip(b, 0, 1)]))
             elif m == "normal": o.append(X[0] / np.maximum(np.linalg.norm(X[0], axis=2, keepdims=True), 1e-6) * .5 + .5)
             else: Q = X[0]; o.append(np.clip(np.dstack([Q[..., 0], np.sqrt(np.clip(Q[..., 1] ** 2 + .35 * (1 - np.minimum(1, np.linalg.norm(X[1], axis=2))), 0, 1)), Q[..., 2]]), 0, 1))
-        if min(a.shape) <= 4: return o
-        w = np.maximum(a, .02)[..., None]; W = half(w); X = [half(x * w) / W for x in X]; a = half(a); k *= 2
+        if min(a.shape) <= 4:
+            if m == "albedo": proof(kind, o, L)
+            return o
+        w = np.maximum(a, .02)[..., None]; W = half(w); X = [half(x * w) / W for x in X]; a, cov = half(a), half(cov); k *= 2
+
+
+def proof(kind, o, L):
+    """picture for the eye: a few cards on three levels, exact cover above, what the viewer shows below"""
+    R = []; near = kind == "near"; pick = [n for n in (("carob0", "ficus1", "olive0", "pine0", "eucb0", "cypress0") if near else sorted(L)[::max(1, len(L) // 6)][:6]) if n in L]; a0 = o[0][..., 3]; a0 = (a0 > .5).astype(np.float32) if near else np.load(ATL / f"{SETS[kind]['name']}.npz")["albedo"][..., 3].astype(np.float32) / 255
+    for n in pick:
+        x, y, w, h = L[n]["rect"]; r = []
+        for e in (2, 3, 4) if near else (0, 1, 2): k = 1 << e; s = np.s_[y // k:(y + h) // k + 1, x // k:(x + w) // k + 1]; t = cv2.resize(a0, a0.shape[::-1] if k == 1 else (a0.shape[1] // k, a0.shape[0] // k), interpolation=cv2.INTER_AREA)[s]; r.append(np.concatenate([cv2.resize(q.astype(np.float32), (200, 260), interpolation=cv2.INTER_NEAREST) for q in (t, shown(o[e][..., 3])[s])]))
+        R.append(np.concatenate(r, 1))
+    cv2.imwrite(str(ATL / f"proof_{kind}.png"), 255 - 235 * np.concatenate([np.concatenate(R[i:i + 3], 1) for i in range(0, len(R) - len(R) % 3, 3)]))
 
 
 def _dds(path, levels):

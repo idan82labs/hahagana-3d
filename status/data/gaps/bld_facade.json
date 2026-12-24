@@ -74,13 +74,13 @@
  {
   "item": "Light lines",
   "what_is_missing": "Position known from the dusk pictures, not their size",
-  "what_we_assumed": "110 mm wide opal lines (90 mm on the end face of the N wall) in slim aluminium profiles, 12 mm proud: slot frame, terrace edge, lower edge of the main block, balcony edges, roof band, cap of the tower and its turn at the N corner. The W corner post stays unlit, as in the newer pictures",
+  "what_we_assumed": "110 mm wide opal lines (90 mm on the end face of the N wall) in slim aluminium profiles, 12 mm proud: slot frame, terrace edge, lower edge of the main block, balcony edges, roof band, cap of the tower and its turn at the N corner. The W corner post stays unlit, as in the newer pictures. Brightness set so that the lines look as wide as in the dusk pictures",
   "confidence": 0.75
  },
  {
   "item": "STATUS sign",
   "what_is_missing": "No drawing of the sign. In every picture of the building the letters are arranged differently from the printed logo: a much taller first T, smaller S and A, heavier strokes",
-  "what_we_assumed": "Letter shapes of the official logo, but size, place and stroke weight of every letter as measured in the architect's render; 7.90 x 8.09 m, 200 mm deep, back-lit. One word in pipeline/building/facade_sign.json (layout: logo) brings back the printed arrangement",
+  "what_we_assumed": "Letter shapes of the official logo, but size, place and stroke weight of every letter as measured in the architect's render; 7.90 x 8.09 m, 200 mm deep, back-lit with a 55 mm luminous rim, short brackets hidden behind the letters. One word in pipeline/building/facade_sign.json (layout: logo) brings back the printed arrangement",
   "confidence": 0.75
  },
  {

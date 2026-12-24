@@ -50,12 +50,12 @@ function versions(key) {
   let v = coarse.get(key); if (v) return v; const parts = things.get(key) || [], full = count(parts); v = [{ parts, n: full }]; for (const d of DETAIL) if (d < full * .75) { const q = reduce(parts, d, leaf), n = count(q); if (n < v[v.length - 1].n) v.push({ parts: q, n }); }
   coarse.set(key, v); return v;
 }
-/** copies of things, `budget` triangles in total: every copy gets the version that its weight deserves. data: 12 numbers per copy = thing, x, y, z, yaw (rad), scale x y z, weight, seed, paint, office word | -1 */
+/** copies of things, `budget` triangles in total: every copy gets the version that its weight deserves, or none if even the coarsest is far too much for it. data: 12 numbers per copy = thing, x, y, z, yaw (rad), scale x y z, weight, seed, paint, office word | -1 */
 function spread({ keys, data, budget, lamps }) {
-  const n = data.length / 12, V = keys.map(versions), pick = (i, k) => { const v = V[data[i * 12]], w = data[i * 12 + 8] * k * 1.4; let j = 0; while (j < v.length - 1 && v[j].n > w) j++; return j; }, total = k => { let t = 0; for (let i = 0; i < n; i++) t += V[data[i * 12]][pick(i, k)].n; return t; };
+  const n = data.length / 12, V = keys.map(versions), pick = (i, k) => { const v = V[data[i * 12]], w = data[i * 12 + 8] * k * 1.4; let j = 0; while (j < v.length - 1 && v[j].n > w) j++; return v[j].n > w * 4 ? -1 : j; }, total = k => { let t = 0; for (let i = 0; i < n; i++) { const j = pick(i, k); if (j >= 0) t += V[data[i * 12]][j].n; } return t; };
   let lo = 0, hi = 1e9; if (total(hi) <= budget) lo = hi; else for (let r = 0; r < 28; r++) { const k = lo ? Math.sqrt(lo * hi) : hi / 100; if (total(k) > budget) hi = k; else lo = k; if (lo && hi < lo * 1.04) break; if (!lo && hi < 1e-6) break; }
   const groups = new Map(); for (let i = 0; i < n; i++) {
-    const [t, x, y, z, a, sx, sy, sz, , seed, paint, word] = data.subarray(i * 12, i * 12 + 12), j = pick(i, lo), key = `${t} ${j} ${paint} ${word}`; let g = groups.get(key); if (!g) groups.set(key, g = { parts: V[t][j].parts, paint, word: word < 0 ? undefined : word, lamp: lamps?.[t], m: [], seeds: [] });
+    const [t, x, y, z, a, sx, sy, sz, , seed, paint, word] = data.subarray(i * 12, i * 12 + 12), j = pick(i, lo), key = `${t} ${j} ${paint} ${word}`; if (j < 0) continue; let g = groups.get(key); if (!g) groups.set(key, g = { parts: V[t][j].parts, paint, word: word < 0 ? undefined : word, lamp: lamps?.[t], m: [], seeds: [] });
     const c = Math.cos(a), s = Math.sin(a); g.m.push(c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1); g.seeds.push(seed);
   }
   return [...groups.values()].map(({ m, ...g }) => ({ ...g, matrices: new Float32Array(m) }));

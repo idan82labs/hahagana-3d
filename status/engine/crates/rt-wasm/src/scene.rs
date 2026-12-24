@@ -91,8 +91,14 @@ impl Scene {
     pub fn new(grid: Grid, rows: usize) -> Scene {
         let n = rows * CELLS_PER_ROW;
         assert!(n <= 1 << CELL_BITS);
+        /// Twice the room is reserved, but not touched: `grow` then has nothing to move
+        fn roomy<T: Clone>(v: T, n: usize) -> Vec<T> {
+            let mut a = Vec::with_capacity((2 * n).min(1 << CELL_BITS));
+            a.resize(n, v);
+            a
+        }
         Scene {
-            cells: vec![[0; 8]; n], attr: vec![[0; 8]; n], src: vec![[NONE; 2]; n], grid, free: vec![(1, n as u32 - 1)], // cell 0 is never used: 0 = nothing
+            cells: roomy([0; 8], n), attr: roomy([0; 8], n), src: roomy([NONE; 2], n), grid, free: vec![(1, n as u32 - 1)], // cell 0 is never used: 0 = nothing
             blas: vec![], items: vec![], fixed: NONE, top: [(0, 0); TURNS], turn: 0, roots: [0; 2], fresh: (0, 0), stack: 0, ground: Ground::default(),
         }
     }

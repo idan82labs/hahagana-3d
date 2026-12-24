@@ -1,12 +1,80 @@
 [
- {"item": "ceiling heights of the ground floor", "what_is_missing": "No section drawing; only the storey height and the pictures of the lobby and the lift hall are known.", "what_we_assumed": "Shops just below the sign band, reception hall with the lower edge of the beams 1.08 m and the boards 0.57 m below the slab, lift hall 0.45 m below the slab, lift lobby 3.36 m, corridors 3.00 m.", "confidence": 0.6},
- {"item": "structure of the reception ceiling", "what_is_missing": "The brochure shows concrete-coloured beams with wood-wool boards between them; positions and sizes are not dimensioned.", "what_we_assumed": "Beams 0.42 m wide, on the column axes and at equal steps of about 2.65 m between them, one spiral duct 0.34 m wide in every bay (scaled from the picture). The strands of the wood-wool boards are 8-13 mm wide as in the picture, real boards are finer.", "confidence": 0.55},
- {"item": "interiors of the shops", "what_is_missing": "Only the corner cafe is visible in a picture; for the other units only the names on the signs are known.", "what_we_assumed": "One character per name: sandwich bar, gallery, restaurant bar, bakery, rear cafe, exhibition room. Counters, shelves, pictures and lighting are our own design; counters and seats stand where the plan shows them.", "confidence": 0.5},
- {"item": "stairs of the 6.90 m storey", "what_is_missing": "The plans show the stairs of the upper storeys (two flights for 3.80 m).", "what_we_assumed": "The two flights are run through twice with a landing at half height, so that the risers stay below 0.19 m.", "confidence": 0.6},
- {"item": "finishes of the shelters, toilets and back rooms on the ground floor", "what_is_missing": "Not shown.", "what_we_assumed": "Same finishes and equipment as on the office floors.", "confidence": 0.7},
- {"item": "lamps", "what_is_missing": "No lighting plan.", "what_we_assumed": "Shops about 350-610 lm per m2 warm white, reception hall about 250, lift lobby about 680, corridors 200-270 lm per m2; positions follow the furniture and the module of the facade.", "confidence": 0.5},
- {"item": "glazed meeting room in the reception hall", "what_is_missing": "The picture of the reception hall gives a glass front at y = 12.0 and a height of about 3.2 m; the floor plan of this storey is derived, not printed.", "what_we_assumed": "Position and height of the plan (front at y = 15.18, 2.92 m), because the corner cafe occupies the space behind it. The aisle beside the glass box belongs to the hall, with the light oak wall of the picture up to the beams.", "confidence": 0.5},
- {"item": "golden leaf cloud beside the STATUS block", "what_is_missing": "Height above the floor differs between the picture (1.9-2.5 m, measured) and the plan entry (3.2-4.9 m).", "what_we_assumed": "Lowest leaf 2.2 m above the floor as in the picture.", "confidence": 0.6},
- {"item": "column in the lift hall", "what_is_missing": "The brochure picture of the lift hall shows no column where the floor plans have one (x 26.5-28.2, y 32.3-32.7).", "what_we_assumed": "The column of the plans is built and clad in the same stone; it hides a part of the hall from the camera of the brochure.", "confidence": 0.7},
- {"item": "chalk boards of the corner cafe", "what_is_missing": "In the picture they hang on a closed wall; the plan has a window to the meeting room there.", "what_we_assumed": "Boards and plant shelves hang above that window, on the pier and behind the counter.", "confidence": 0.5}
+ {
+  "item": "ceiling heights of the ground floor",
+  "what_is_missing": "No section drawing; only the storey height and the pictures of the lobby and the lift hall are known.",
+  "what_we_assumed": "Shops just below the sign band, reception hall with the lower edge of the beams 1.08 m and the boards 0.57 m below the slab, lift hall 0.45 m below the slab, lift lobby 3.36 m, corridors 3.00 m.",
+  "confidence": 0.6
+ },
+ {
+  "item": "structure of the reception ceiling",
+  "what_is_missing": "The brochure shows concrete-coloured beams with wood-wool boards between them; positions and sizes are not dimensioned.",
+  "what_we_assumed": "Beams 0.42 m wide, on the column axes and at equal steps of about 2.65 m between them, one spiral duct 0.34 m wide in every bay (scaled from the picture; tube with a rolled seam, couplings and black hangers, two rods per hanger). The strands of the wood-wool boards are 8-13 mm wide as in the picture, real boards are finer.",
+  "confidence": 0.55
+ },
+ {
+  "item": "interiors of the shops",
+  "what_is_missing": "Only the corner cafe is visible in a picture; for the other units only the names on the signs are known.",
+  "what_we_assumed": "One character per name: sandwich bar, gallery, restaurant bar, bakery, rear cafe, exhibition room. Counters, shelves, pictures and lighting are our own design; counters and seats stand where the plan shows them.",
+  "confidence": 0.5
+ },
+ {
+  "item": "stairs of the 6.90 m storey",
+  "what_is_missing": "The plans show the stairs of the upper storeys (two flights for 3.80 m).",
+  "what_we_assumed": "The two flights are run through twice with a landing at half height, so that the risers stay below 0.19 m.",
+  "confidence": 0.6
+ },
+ {
+  "item": "finishes of the shelters, toilets and back rooms on the ground floor",
+  "what_is_missing": "Not shown.",
+  "what_we_assumed": "Same finishes and equipment as on the office floors.",
+  "confidence": 0.7
+ },
+ {
+  "item": "lamps",
+  "what_is_missing": "No lighting plan.",
+  "what_we_assumed": "Shops about 350-610 lm per m2 warm white, reception hall about 250, lift lobby about 680, corridors 200-270 lm per m2; positions follow the furniture and the module of the facade.",
+  "confidence": 0.5
+ },
+ {
+  "item": "glazed meeting room in the reception hall",
+  "what_is_missing": "The picture of the reception hall gives a glass front at y = 12.0 and a height of about 3.2 m; the floor plan of this storey is derived, not printed.",
+  "what_we_assumed": "Position and height of the plan (front at y = 15.18, 2.92 m), because the corner cafe occupies the space behind it. The aisle beside the glass box belongs to the hall, with the light oak wall of the picture up to the beams.",
+  "confidence": 0.5
+ },
+ {
+  "item": "golden leaf cloud beside the STATUS block",
+  "what_is_missing": "Height above the floor differs between the picture (1.9-2.5 m, measured) and the plan entry (3.2-4.9 m).",
+  "what_we_assumed": "Lowest leaf 2.2 m above the floor as in the picture.",
+  "confidence": 0.6
+ },
+ {
+  "item": "column in the lift hall",
+  "what_is_missing": "The brochure picture of the lift hall shows no column where the floor plans have one (x 26.5-28.2, y 32.3-32.7).",
+  "what_we_assumed": "The column of the plans is built and clad in the same stone; it hides a part of the hall from the camera of the brochure.",
+  "confidence": 0.7
+ },
+ {
+  "item": "chalk boards of the corner cafe",
+  "what_is_missing": "In the picture they hang on a closed wall; the plan has a window to the meeting room there.",
+  "what_we_assumed": "Boards and plant shelves hang above that window, on the pier and behind the counter.",
+  "confidence": 0.5
+ },
+ {
+  "item": "reveals of the slot windows in the lift hall",
+  "what_is_missing": "The picture shows stone right up to the dark window frames; the facade data ends the inside wall in white plaster.",
+  "what_we_assumed": "The reveals and lintels between the inner stone and the frames are lined with 6 mm of the same stone.",
+  "confidence": 0.7
+ },
+ {
+  "item": "lift door surrounds",
+  "what_is_missing": "The picture shows champagne-coloured metal, no detail of the section.",
+  "what_we_assumed": "Jambs and head 50 mm wide, 16 mm in front of the stone, brushed metal in the measured colour.",
+  "confidence": 0.6
+ },
+ {
+  "item": "doors that open into the clad halls",
+  "what_is_missing": "No picture shows the shelter door towards the lift hall.",
+  "what_we_assumed": "The leaf has the grey-beige of the stone instead of the white of the office floors.",
+  "confidence": 0.4
+ }
 ]

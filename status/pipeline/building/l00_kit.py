@@ -238,6 +238,38 @@ def baffles(part, poly, z0, z1, rot=0.0, pitch=.2, w=.045, mat="wood_walnut", se
 
 
 # ------------------------------------------------------------------ turned goods, soft goods
+def spin(l, mat, prof, seg=28, sharp=30.0, color=None):
+    """solid of revolution around the local x axis; prof = [(x, r), ...] from left to right, outside above; edges above `sharp` degrees stay crisp"""
+    pr = np.array(prof, float); d = np.diff(pr, axis=0); L = np.hypot(*d.T); nn = np.c_[-d[:, 1], d[:, 0]] / np.maximum(L, 1e-9)[:, None]; A = np.linspace(0, 2 * math.pi, seg + 1); ca, sa = np.cos(A), np.sin(A); P, N, T, I = [], [], [], []; v, w, cs, big = 0.0, seg + 1, math.cos(math.radians(sharp)), pr[:, 1].max()
+    for i in range(len(d)):
+        if L[i] < 1e-7: continue
+        na = nrm(nn[i] + nn[i - 1]) if i and nn[i] @ nn[i - 1] > cs else nn[i]; nb = nrm(nn[i] + nn[i + 1]) if i < len(d) - 1 and nn[i] @ nn[i + 1] > cs else nn[i]; b = len(P)
+        for (x, r), m, vv in ((pr[i], na, v), (pr[i + 1], nb, v + L[i])):
+            for j in range(w): P.append((x, r * ca[j], r * sa[j])); N.append((m[0], m[1] * ca[j], m[1] * sa[j])); T.append((A[j] * big, vv))
+        for j in range(seg):
+            if pr[i + 1, 1] > 1e-6: I.append((b + j, b + w + j + 1, b + w + j))
+            if pr[i, 1] > 1e-6: I.append((b + j, b + j + 1, b + w + j + 1))
+        v += L[i]
+    l.tris(mat, P, T, I, N, color)
+
+
+def spiral_duct(l, L, R, top, wall=(False, False), mat="steel_galv", pitch=.118, seam=(.026, .005), seg=24, hang=2.3):
+    """round duct along the local x axis from 0 to L: tube, rolled lock seam as a helix (left out on the upper side), couplings, clamps on two rods up to z = top; wall = ends that go into a wall behind a collar, the others are capped"""
+    x0, x1 = -.02 * wall[0], L + .02 * wall[1]; e = .005; w, h = seam
+    spin(l, mat, ([(x0, R)] if wall[0] else [(0, 0), (0, R - e), (e, R)]) + ([(x1, R)] if wall[1] else [(L - e, R), (L, R - e), (L, 0)]), seg, color=(.86, .86, .86, 1))
+    n = int((L - .06) / pitch * seg); a = np.arange(n + 1) * 2 * math.pi / seg; x = .03 + pitch * a / (2 * math.pi); ca, sa = np.cos(a), np.sin(a); P, N = np.zeros((n + 1, 3, 3)), np.zeros((n + 1, 3, 3))
+    for k, (dx, r, nx, nr) in enumerate(((-w / 2, R - .0005, -.6, .8), (0, R + h, 0, 1), (w / 2, R - .0005, .6, .8))): P[:, k] = np.c_[x + dx, r * ca, r * sa]; N[:, k] = np.c_[np.full(n + 1, nx), nr * ca, nr * sa]
+    low = np.where(np.sin((a[:-1] + a[1:]) / 2) < .8)[0]; q = low[:, None] * 3; I = np.concatenate([np.concatenate([q + [k, k + 4, k + 1], q + [k, k + 3, k + 4]]) for k in (0, 1)]); gap = np.where(np.diff(low) > 1)[0]; ends = np.concatenate([low[np.r_[0, gap + 1], None] * 3 + [0, 1, 2], low[np.r_[gap, -1], None] * 3 + 3 + [0, 2, 1]]); T = np.stack([np.repeat((a * R)[:, None], 3, 1), np.tile((0, w / 2, w), (n + 1, 1))], -1)
+    l.tris(mat, P.reshape(-1, 3), T.reshape(-1, 2), I, N.reshape(-1, 3), np.tile([(.6, .6, .6, .75), (1, 1, 1, 1), (.6, .6, .6, .75)], (n + 1, 1))); l.tris(mat, P.reshape(-1, 3), T.reshape(-1, 2), ends, color=(.6, .6, .6, .7))
+    m = max(1, round(L / 3.0))
+    for i in range(1, m): c = L * i / m; spin(l, mat, [(c - .04, R + .0003), (c - .038, R + .0055), (c + .038, R + .0055), (c + .04, R + .0003)])
+    for on_, p in ((wall[0], [(-.02, R + .045), (.022, R + .045), (.022, R)]), (wall[1], [(L - .022, R), (L - .022, R + .045), (L + .02, R + .045)])): on_ and spin(l, mat, p)
+    m = max(2, round(L / hang)); r = R + .016
+    for i in range(m):
+        c = L * (i + .5) / m + .11; spin(l, "metal_black", [(c - .013, R + .0005), (c - .013, R + .0062), (c + .013, R + .0062), (c + .013, R + .0005)])
+        for k in (-1, 1): block(l, "metal_black", c - .013, c + .013, *sorted((k * (R + .004), k * (R + .026))), -.004, .004, .001); l.tube([(c, k * r, -.012), (c, k * r, top)], .004, "metal_black", 6)
+
+
 def lathe(l, mat, c, prof, seg=16, color=None, sharp=30.0, u=1.0):
     """solid of revolution around the vertical axis through c = (x, y, z); prof = [(r, z), ...] from bottom to top, outside; edges above `sharp` degrees stay crisp"""
     pr = np.array(prof, float); d = np.diff(pr, axis=0); L = np.hypot(*d.T); nn = np.c_[d[:, 1], -d[:, 0]] / np.maximum(L, 1e-9)[:, None]; A = np.linspace(0, 2 * math.pi, seg + 1); ca, sa = np.cos(A), np.sin(A); P, N, T, I = [], [], [], []; v = 0.0; cs = math.cos(math.radians(sharp))

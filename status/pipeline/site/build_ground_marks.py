@@ -134,11 +134,18 @@ class MeshHeight:
         return c
 
 
+class Plane:
+    """slope of the ground below a cover: height of the middle, gradient"""
+    def __init__(s, z, g=(0, 0)): s.z, s.g = float(z), np.asarray(g, float)
+    def __add__(s, d): return Plane(s.z + d, s.g)
+    def __call__(s, q, d): return s.z + d + np.asarray(q) @ s.g
+
+
 def disc(SC, p, zc, r0, r1, z0, z1, mat, col, n=20, ao=(1, 1), node="site/details"):
-    """ring between two radii (r0 = 0: full disc)"""
+    """ring between two radii (r0 = 0: full disc) on the plane zc"""
     a = np.arange(n) * 2 * math.pi / n; c = np.c_[np.cos(a), np.sin(a)]; B = SC(node, mat); col = np.asarray(col, float) / paint.MEAN[mat]; i = np.arange(n); j = (i + 1) % n
-    if r0 <= 0: V = np.vstack([[*p, zc + z1], np.c_[p + c * r1, np.full(n, zc + z1)]]); B.add(V, np.c_[0 * i, 1 + i, 1 + j], [0, 0, 1], V[:, :2], np.r_[col, ao[0]]); return
-    A, C = np.c_[p + c * r0, np.full(n, zc + z0)], np.c_[p + c * r1, np.full(n, zc + z1)]; B.quads(np.stack([A[i], C[i], C[j], A[j]], 1), np.stack([A[i][:, :2], C[i][:, :2], C[j][:, :2], A[j][:, :2]], 1), np.broadcast_to(np.stack([np.r_[col, ao[0]], np.r_[col, ao[1]], np.r_[col, ao[1]], np.r_[col, ao[0]]])[None], (n, 4, 4)))
+    if r0 <= 0: V = np.vstack([[*p, zc.z + z1], np.c_[p + c * r1, zc(c * r1, z1)]]); B.add(V, np.c_[0 * i, 1 + i, 1 + j], [0, 0, 1], V[:, :2], np.r_[col, ao[0]]); return
+    A, C = np.c_[p + c * r0, zc(c * r0, z0)], np.c_[p + c * r1, zc(c * r1, z1)]; B.quads(np.stack([A[i], C[i], C[j], A[j]], 1), np.stack([A[i][:, :2], C[i][:, :2], C[j][:, :2], A[j][:, :2]], 1), np.broadcast_to(np.stack([np.r_[col, ao[0]], np.r_[col, ao[1]], np.r_[col, ao[1]], np.r_[col, ao[0]]])[None], (n, 4, 4)))
 
 
 def lid(SC, p, zc, r, col, mat, n=20):
@@ -150,8 +157,8 @@ def lid(SC, p, zc, r, col, mat, n=20):
 
 def frame(SC, p, zc, half, r, angle, col, node="site/details", mat="site_concrete"):
     """square concrete collar around a round opening"""
-    a = math.radians(angle); R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]]); sq = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * half; h = np.arange(20)[::-1] * 2 * math.pi / 20; V, T = poly_mesh(sq, [np.c_[np.cos(h), np.sin(h)] * (r + .012)]); V, sq = V @ R.T + p, sq @ R.T + p; c = np.r_[np.array(col) / paint.MEAN[mat], 1]; B = SC(node, mat); B.add(np.c_[V, np.full(len(V), zc + .010)], T, [0, 0, 1], V, c)
-    q = np.roll(sq, -1, 0); z1, z0 = zc + .010, zc - .03; B.quads(np.stack([np.c_[sq, np.full(4, z0)], np.c_[q, np.full(4, z0)], np.c_[q, np.full(4, z1)], np.c_[sq, np.full(4, z1)]], 1), np.stack([sq, q, q, sq], 1), np.r_[c[:3] * .8, .7])
+    a = math.radians(angle); R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]]); sq = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * half; h = np.arange(20)[::-1] * 2 * math.pi / 20; V, T = poly_mesh(sq, [np.c_[np.cos(h), np.sin(h)] * (r + .012)]); V, sq = V @ R.T + p, sq @ R.T + p; c = np.r_[np.array(col) / paint.MEAN[mat], 1]; B = SC(node, mat); B.add(np.c_[V, zc(V - p, .010)], T, [0, 0, 1], V, c)
+    q = np.roll(sq, -1, 0); f = lambda v, d: np.c_[v, zc(v - p, d)]; B.quads(np.stack([f(sq, -.03), f(q, -.03), f(q, .010), f(sq, .010)], 1), np.stack([sq, q, q, sq], 1), np.r_[c[:3] * .8, .7])
 
 
 def covers(W, SC):
@@ -159,7 +166,7 @@ def covers(W, SC):
     for e, n, r, kind, half, ang in D.COVERS:
         p = np.array(D.b([(e, n)])[0])
         if W.window and not W.window.contains(Point(*p)): continue
-        a = np.arange(8) * math.pi / 4; o = np.r_[0, np.cos(a) * r], np.r_[0, np.sin(a) * r]; z = W.mesh_z(p[0] + o[0], p[1] + o[1]); soil = W.soft[W.M.index(*p)[0]]; zc = float(z.max() if kind == "shaft" else z.max() - .004 if soil else np.median(z)) + .002
+        a = np.arange(8) * math.pi / 4; o = np.r_[0, np.cos(a) * r], np.r_[0, np.sin(a) * r]; z = W.mesh_z(p[0] + o[0], p[1] + o[1]); soil = W.soft[W.M.index(*p)[0]]; G = np.c_[o[0], o[1], np.ones(9)]; g = np.linalg.lstsq(G, z, rcond=None)[0]; g = g[:2] if kind != "shaft" else np.zeros(2); d = z - G[:, :2] @ g; zc = Plane((d.max() if kind == "shaft" else d.max() - .004 if soil else np.median(d)) + .002, g)      # covers lie in the slope, shaft heads stand level
         far = float(W.plotd(*p))
         if W.lo or far > 55: disc(SC, p, zc, 0, r, 0, .010, "site_concrete" if kind == "shaft" else "site_iron", conc * .9 if kind == "shaft" else tint[kind], 8 if W.lo else 12); continue
         m = 20 if far < 26 else 12

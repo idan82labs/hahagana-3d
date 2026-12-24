@@ -59,7 +59,7 @@ class Ctx:
         e = MAT[mat]["emit"]
         for p in polys(poly):
             if p.area < 1e-5: continue
-            down(part or s.lights, mat, p, z); r = p.minimum_rotated_rectangle; c = list(r.exterior.coords); a, b = math.dist(c[0], c[1]), math.dist(c[1], c[2]); u = np.subtract(c[1], c[0]) if a >= b else np.subtract(c[2], c[1])
+            [down(part or s.lights, mat, q, z) for q in cells(p)]; r = p.minimum_rotated_rectangle; c = list(r.exterior.coords); a, b = math.dist(c[0], c[1]), math.dist(c[1], c[2]); u = np.subtract(c[1], c[0]) if a >= b else np.subtract(c[2], c[1])
             s.lamps.append(dict(office=0, c=[round(r.centroid.x, 3), round(r.centroid.y, 3), round(z, 3)], size=[round(max(a, b), 3), round(min(a, b), 3)], rot=round(math.degrees(math.atan2(u[1], u[0])) % 180, 2), klm=round(math.pi * e["knits"] * p.area, 3), color=e["color"], kind=kind))
 
     def spot(s, p, z, r=.055, mat="bld_spot_shop", rim="metal_black", seg=12, can=0):
@@ -112,10 +112,19 @@ class Ctx:
         s.cover(g, zl); return g
 
 
+def glass_end(g, f, most=.45):
+    """(partition, s0, s1) if this face is the end of a wall that stands against a glazed partition, s along the partition"""
+    if f.L > most or getattr(f, "column", None): return None
+    for w in g.glass:
+        a, b = np.array(w["a"], float), np.array(w["b"], float); L = math.dist(a, b); u = (b - a) / L; n = np.array([-u[1], u[0]]); m = np.array(f.P(f.L / 2)); x, y = float((m - a) @ u), float((m - a) @ n)
+        if abs(float(f.n @ u)) < .1 and f.L / 2 < x < L - f.L / 2 and abs(y) < w["t"] / 2 + .05 and float(f.n @ n) * y < 0: return w, x - f.L / 2, x + f.L / 2
+    return None
+
+
 class Wall:
     """a wall face while it is being dressed. All zones are given in (x, z) of the face; y0 = distance of a finish in front of the raw wall"""
     def __init__(s, C, f, top):
-        s.C, s.f, s.L, s.top = C, f, f.L, min(top, getattr(f, "h", None) or top); s.lo, s.hi = on(C.walls, f), on(C.ceil, f); s.u0 = float(f.a @ f.t); s.doors = [q[4] for q in f.openings]
+        s.C, s.f, s.L, s.top = C, f, f.L, min(top, getattr(f, "h", None) or top); s.lo, s.hi = on(C.walls, f), on(C.ceil, f); s.u0 = float(f.a @ f.t); s.doors = [q[4] for q in f.openings]; s.at_glass = glass_end(C.g, f) is not None
 
     def split(s, z0=-FIN, z1=None):
         z1 = s.top if z1 is None else z1
@@ -138,24 +147,29 @@ class Wall:
                 for za, zb in [i for i in intervals(a, b, have) if i[1] - i[0] > 1e-4]: l.tris(mat, [(x, 0, za), (x + d * CB, CB, za), (x + d * CB, CB, zb), (x, 0, zb)][k], [(x + uvo[0], za), (x + q + uvo[0], za), (x + q + uvo[0], zb), (x + uvo[0], zb)][k], [[0, 1, 2], [0, 2, 3]], np.tile((.7071 * d, -.7071, 0), (4, 1)), color)
                 have.append((a, b))
 
-    def slat(s, x0, x1, z0=0.0, z1=None, seed=1, lap=LAP, extra=(), ends=True, **k):
+    def slat(s, x0, x1, z0=0.0, z1=None, seed=1, lap=LAP, extra=(), ends=True, edge="bronze_dark", **k):
+        if s.at_glass: return
         d = k.get("d", .03) + .004
         for l, a, b in s.split(z0, z1): slats(l, x0, x1, a, b, holes=[h for h in list(s.holes(lap)) + list(extra) if h[2] < b and h[3] > a], seed=seed, v0=a * 0, **k)
         if ends:
             for l, a, b in s.split(z0, z1):
                 for x, open_ in ((x0, x0 > .02 or s.f.ends[0] > 0), (x1, x1 < s.L - .02 or s.f.ends[1] > 0)):
-                    if open_: q = (x - .012, x) if x == x0 else (x, x + .012); block(l, k.get("edge", "bronze_dark"), *q, -d - .003, 0, a, b, .0015, "z")
+                    if open_: q = (x - .012, x) if x == x0 else (x, x + .012); block(l, edge, *q, -d - .003, 0, a, b, .0015, "z")
 
     def stone(s, x0, x1, z0=0.0, z1=None, courses=((1.95,), (2.52,), (1.42, 2.52), (2.2,)), up=((4.35,), (5.0,), (3.9, 5.35), (4.7,)), seed=1, lap=LAP, extra=(), mat="bld_stone_wall", t=.03, zone=2.9, corner=True, keep=(), **k):
         """large slabs; bed joints change from zone to zone, one course line runs through at CUT"""
+        if s.at_glass: return
         r = random.Random(seed); H = list(s.holes(lap)) + list(extra); keep = sorted({q for h in H for q in h[:2] if x0 + .1 < q < x1 - .1} | {q for q in keep if x0 + .05 < q < x1 - .05}); e1 = x1 + (t if corner and s.f.ends[1] > 0 and x1 > s.L - .01 else 0); xs = [x0]
         while e1 - xs[-1] > zone * 1.45:
             n = xs[-1] + zone * r.uniform(.7, 1.15); c = min(keep, key=lambda q: abs(q - n), default=None); xs.append(c if c is not None and abs(c - n) < 1.0 and c > xs[-1] + .5 else n)
         xs.append(e1)
         for i, (a, b) in enumerate(zip(xs[:-1], xs[1:])):
             for l, za, zb in s.split(z0, z1): cs = courses if za < CUT - 1e-6 else up; cladding(l, a, b, za, zb, cs[(i + seed) % len(cs)], mat, seed * 31 + i * 7 + (za > 1) * 3, [h for h in H if h[0] < b and h[1] > a and h[2] < zb and h[3] > za], t=t, keep=keep, sides=True, **k)
+        if e1 > x1:                                                                                                          # outer corner: the slit between the bevels of the two end slabs is closed
+            for l, za, zb in s.split(z0, z1): l.quad("bld_joint_dark", (e1, 0, za), (e1 - .012, 0, za), (e1 - .012, 0, zb), (e1, 0, zb), [(0, za), (.012, za), (.012, zb), (0, zb)])
 
     def panel(s, x0, x1, mat, z0=0.0, z1=None, w=1.2, rows=(), lap=LAP, extra=(), seed=1, nx=None, **k):
+        if s.at_glass: return
         for l, a, b in s.split(z0, z1): panels(l, x0, x1, a, b, mat, nx, w, [q for q in rows if a + .1 < q < b - .1], holes=[h for h in list(s.holes(lap)) + list(extra) if h[2] < b and h[3] > a and h[0] < x1 and h[1] > x0], seed=seed + (a > 1), **k)
         for x, e in ((x0, x0 < .001 and s.f.ends[0] > 0), (x1 - CB - .001, x1 > s.L - .001 and s.f.ends[1] > 0)):               # outer corner: closed towards the bevel of the other face
             if e: [block(l, mat, x + .0005, x + CB + .0005, -.006, 0, a, b, 0) for l, a, b in s.split(z0, z1)]

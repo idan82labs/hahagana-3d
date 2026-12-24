@@ -3,12 +3,13 @@
 import * as THREE from 'three';
 import { G, LAYER, LAMP_CHANNEL } from './globals.js';
 import { uberVertex, uberMain, uberDepth, uberShadow, glassFallback } from './glsl/uber.glsl.js';
-import { mergeParts, freeAfterUpload, floats } from './mat_geometry.js';
-import { createTextureArrays, macroNoise, macroTexture } from './mat_textures.js';
+import { mergeParts, splitLong, freeAfterUpload, floats } from './mat_geometry.js';
+import { createTextureArrays, macroNoise, macroTexture, gritNoise, waveNoise } from './mat_textures.js';
 import { createMaps, MW, MH } from './mat_maps.js';
 import { createLight, inPoly } from './mat_light.js';
 import { createBake } from './mat_bake.js';
 
+/** slot column of the table: index in SLOTS, -1 none, -2 skin and hair (atlas material that is no leaf: flag `skin`), 8 + r: row r holds the eight colours of `variants` */
 const FLAG = { stochastic: 1, triplanar: 2, two_sided: 4, foliage: 8, wet: 16, glass: 32, detail: 64, grain: 128 }, TEXELS = 8;
 export const SLOTS = ['floor', 'accent', 'wood', 'fabric_a', 'fabric_b', 'metal', 'laminate', 'paint'], AS_AUTHORED = 255;
 /** built-in palettes; data/palettes.json overrides or extends them. Value = material id, or {base, ...changed fields} */
@@ -25,24 +26,33 @@ const STUB_SHADOWS = /* glsl */`float sunShadow(vec3 w, vec3 n) { return 1.; }`;
 const _c = new THREE.Color(), lin = hex => { _c.set(hex || '#cccccc'); return [_c.r, _c.g, _c.b]; }; // three converts sRGB hex to the linear working space
 const px1 = (r, g, b, a = 255) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, a]), 1, 1); t.needsUpdate = true; return t; };
 
+/** sets that show equal tiles, slabs or boards: units along u, along v, mode (unitUv() in uber_wear.glsl.js); a material can overrule it with `units` (null = off) */
+const UNITS = { porcelain_corridor: [2, 2], stone_beige_slabs: [1, 2], tile_wc_wall: [12, 4], tile_wc_floor: [2, 2], bld_zellige: [12, 12], ceiling_acoustic: [2, 2], paver_plaza: [2, 4, 1], deck_porcelain: [2, 4, 1], bld_brick_tile: [4, 12, 5], paver_brick: [8, 16, 4], wood_oak_floor: [10, 1, 2], wood_walnut_floor: [12, 1, 2], wood_slats_panel: [28, 1, 2], carpet_loop: [2, 2, 3] };
+/** contrast of the mineral grain that the 1-3 mm texels of a set cannot hold (0..1), first match of id + set; a material can overrule it with `grit` */
+const GRIT = [[/granite/, .5], [/curb|kerb/, .42], [/paver|brick|deck_porcelain/, .34], [/asphalt|gravel|soil/, .3], [/concrete_polished|terrazzo/, .1], [/concrete|grc|ceiling_slab/, .24], [/porcelain|stone|slab|travertine|marble/, .15], [/plaster|gypsum|paint_roller|stucco/, .07], [/wood|oak|walnut|slat|veneer|teak|ash\b/, .2]];
+
 export async function create(ctx) {
   const { renderer, assets, store } = ctx, params = ctx.params;
   const [SHADOWS, SKY, palFile] = await Promise.all([optional('./shadows.js', 'SHADOWS'), optional('./sky.js', 'SKY'), assets.jsonOpt('data/palettes.json')]), chunks = { SKY: SKY || STUB_SKY, SHADOWS: SHADOWS || STUB_SHADOWS };
 
   // ================================================================ material table
-  const ids = [], defs = {}, index = {}, missing = new Set(), layerOf = new Map(); const cap = Math.max(512, Math.ceil((Object.keys(ctx.matDefs || {}).length + 160) / 256) * 256), /* rows: what the data holds plus room for define() at runtime */ data = new Float32Array(cap * TEXELS * 4);
-  const tex = new THREE.DataTexture(data, TEXELS, cap, THREE.RGBAFormat, THREE.FloatType); G.uMatTex.value = tex;
+  const ids = [], defs = {}, index = {}, missing = new Set(), layerOf = new Map(); const cap = Math.max(512, Math.ceil((Object.keys(ctx.matDefs || {}).length + 160) / 256) * 256) /* rows: what the data holds plus room for define() at runtime */, nOff = Math.max(256, (ctx.offices?.length || 0) + 8), rows = cap + 4 * (nOff + 12), data = new Float32Array(rows * TEXELS * 4);
+  const tex = new THREE.DataTexture(data, TEXELS, rows, THREE.RGBAFormat, THREE.FloatType); G.uMatTex.value = tex; // lines `cap` and up: room data of offices and levels (mat_light.js)
+  const NOEDGE = /carpet|fabric|felt|boucle|velvet|rug|leather|mesh|rope|canvas|curtain|leaf|bark|grass|lawn|soil|mulch|gravel|scrub|asphalt|glass|water|screen|ceiling|sign|label|hoarding/, EDGE = [[/concrete|curb|kerb|granite|paver|brick/, .003], [/plaster|paint_|gypsum|wood|oak|walnut|ash|laminate|door|slat|plank|stone|marble|travertine|terrazzo/, .0018]];
   const GRAIN = /wood|oak|walnut|ipe|slat|veneer|brushed|steel|corrugated|deck/, ANISO = /brushed|elevator_steel|handrail|steel_clad/, WET = /asphalt|paver|road_paint|curb|granite_steps|deck_porcelain|roof_(membrane|bitumen|sheet)|soil|gravel/, SMOOTH = /laminate|plastic|glass|chrome|mirror|paint_|panel|alu_|metal_|ceramic|screen|sign|led|lamp|car_|leather/;
   function write(i) {
-    const id = ids[i], d = defs[id], o = i * TEXELS * 4, l = d.set ? layerOf.get(d.set) ?? -1 : -1, c = d.set && l < 0 ? d.avg || lin(d.color).map(v => v * .4) : lin(d.color), e = d.emit, ec = e ? lin(e.color) : [0, 0, 0], key = `${id} ${d.set || ''}`; let f = 0; for (const k of d.flags || []) f |= FLAG[k] || 0;
+    const id = ids[i], d = defs[id]; if (d.colours) { data.fill(0, i * TEXELS * 4, (i + 1) * TEXELS * 4); d.colours.slice(0, 8).forEach((c, k) => data.set([...lin(c), 1], (i * TEXELS + k) * 4)); return; }
+    const o = i * TEXELS * 4, l = d.set ? layerOf.get(d.set) ?? -1 : -1, c = d.set && l < 0 ? d.avg || lin(d.color).map(v => v * .4) : lin(d.color), e = d.emit, ec = e ? lin(e.color) : [0, 0, 0], key = `${id} ${d.set || ''}`, u = d.units === undefined ? UNITS[d.set] : d.units; let f = 0; for (const k of d.flags || []) f |= FLAG[k] || 0;
     const grain = d.grain ?? GRAIN.test(key), met = d.metal ?? 0, macro = d.macro ?? (e ? 0 : f & FLAG.stochastic ? .55 : SMOOTH.test(id) ? .05 : (d.rough ?? .7) > .7 ? .35 : grain ? .22 : .16); if (grain) f |= FLAG.grain; if (WET.test(key)) f |= FLAG.wet; if (d.detail ?? (d.set && !SMOOTH.test(id) && met < .5)) f |= FLAG.detail;
     data.set([...c, d.rough ?? .7, met, d.coat ?? 0, d.coatRough ?? .05, d.sheen ?? 0, ...ec.map(v => v * (e?.knits ?? 0)), e ? LAMP_CHANNEL[e.channel] ?? 1 : -1,
-      l, 1 / (d.tile || 1), d.normal ?? 1, d.roughTex ?? 1, d.spec ?? .5, f, SLOTS.indexOf(d.slot), d.translucency ?? (f & FLAG.foliage ? .5 : 0),
-      ...(d.avg || c), d.alphaTest ?? 0, macro, d.macroRough ?? macro, d.parallax ?? ((d.relief ?? 0) >= .004 ? d.relief : 0), d.aniso ?? (met > .5 && ANISO.test(key) ? .7 : 0), d.puddle ?? (/asphalt|road_paint|soil|gravel/.test(key) ? 1 : .3), 0, 0, 0], o);
+      l, 1 / (d.tile || 1), d.normal ?? 1, d.roughTex ?? 1, d.spec ?? .5, f, d.variants ? 8 + coloursOf(id, d) : d.flags?.includes('skin') ? -2 : SLOTS.indexOf(d.slot), d.translucency ?? (f & FLAG.foliage ? .5 : 0),
+      ...(d.avg || c), d.alphaTest ?? 0, macro, d.macroRough ?? macro, d.parallax ?? ((d.relief ?? 0) >= .004 ? d.relief : 0), d.aniso ?? (met > .5 && ANISO.test(key) ? .7 : 0), d.puddle ?? (/asphalt|road_paint|soil|gravel/.test(key) ? 1 : .3), (u ? u[0] + 64 * u[1] + 4096 * (u[2] || 0) : 0) + 32768 * Math.round(255 * (e || !d.set || met > .5 ? 0 : d.grit ?? GRIT.find(q => q[0].test(key))?.[1] ?? 0)), d.wear ?? (e || f & (FLAG.foliage | FLAG.glass) || /ceiling|gypsum/.test(id) ? 0 : 1), d.edge ?? (e || f & (FLAG.foliage | FLAG.glass) || NOEDGE.test(id) ? 0 : EDGE.find(q => q[0].test(id))?.[1] ?? .001)], o);
   }
+  /** row with the colours that the instances of a material choose from (`variants`: up to 8 colours, picked by variant & 7) */
+  function coloursOf(id, d) { const key = id + '#variants', c = Array.from({ length: 8 }, (_, k) => d.variants[k % d.variants.length]); if (key in index) { defs[key].colours = c; write(index[key]); return index[key]; } return define(key, { color: c[0], rough: .8, colours: c }); }
   /** add or change a material at runtime; returns its row */
   function define(id, def) {
-    let i = index[id]; if (i === undefined) { i = index[id] = ids.length; ids.push(id); if (i >= cap) throw new Error('material table full'); } defs[id] = def; write(i); remap?.(i); tex.needsUpdate = true; if (def.set) textures?.request(def.set); return i;
+    let i = index[id]; if (i === undefined) { if (ids.length >= cap) { if (!missing.has('table full')) console.warn('materials: table full at', id); missing.add('table full'); return 0; } i = index[id] = ids.length; ids.push(id); } defs[id] = def; write(i); remap?.(i); tex.needsUpdate = true; if (def.set) textures?.request(def.set); return i;
   }
   const matIndex = (name, src) => {
     if (name in index) return index[name]; if (BUILTIN[name]) return define(name, BUILTIN[name]);
@@ -65,19 +75,19 @@ export async function create(ctx) {
 
   // ================================================================ shared uniforms of the family
   const U = {
-    uMacroTex: { value: macroTexture() }, uMipBias: { value: 0 }, uGlassT: { value: new THREE.Vector4(.42, .47, .48, 1) }, uLevelY: { value: new Float32Array(12) }, uWind: { value: new THREE.Vector4(.8, -.6, .05, 1.1) }, uMark: { value: new THREE.Vector4(.95, .68, .32, 1) },
+    uMacroTex: { value: macroTexture() }, uMipBias: { value: 0 }, uGlassT: { value: new THREE.Vector4(.42, .47, .48, 1) }, uWear: { value: new THREE.Vector4(-1, 1, 1, 1) }, uLevelY: { value: new Float32Array(12) }, uWind: { value: new THREE.Vector4(.8, -.6, .05, 1.1) }, uMark: { value: new THREE.Vector4(.95, .68, .32, 1) },
     uOutTex: { value: null }, uOutXf: { value: new THREE.Vector4() }, uOutCol: { value: [new THREE.Vector3(1, .82, .6), new THREE.Vector3(1, .74, .45), new THREE.Vector3(.95, .97, 1)] },
     uFac: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFacPar: { value: new THREE.Vector4(0, 1, 52, 48) },
     uOffData: { value: null }, uCeil: { value: null }, uCeilXf: { value: new THREE.Vector4() }, uCeilTexel: { value: 1 }, uCeilOn: { value: new Float32Array(12) }, uLevelOpen: { value: new Float32Array(12) }, uLevelLod: { value: new Float32Array(12).fill(1) },
     uVol: { value: [] }, uVolXf: { value: new THREE.Vector4() }, uVolH: { value: new THREE.Vector4(0, 0, 1, 1) }, uVolLevel: { value: new Float32Array(12).fill(-1) }, uVolOn: { value: 0 },
   };
-  const maps = createMaps(ctx, U); maps.set(0, macroNoise(MW, MH));
+  const maps = createMaps(ctx, U); maps.set(0, macroNoise(MW, MH)); maps.set(6, gritNoise(MW, MH)); maps.set(7, waveNoise(MW, MH));
   ctx.levels.levels.forEach((l, i) => { U.uLevelY.value[i] = l.ffl; });
   // ---------- office state texture: palette, lamp, flags, layout variant
-  const nOff = Math.max(256, (ctx.offices?.length || 0) + 8), off = new Uint8Array(nOff * 4); for (let i = 0; i < nOff; i++) { off[i * 4] = i ? 0 : AS_AUTHORED; off[i * 4 + 1] = 255; }
+  const off = new Uint8Array(nOff * 4); for (let i = 0; i < nOff; i++) { off[i * 4] = i ? 0 : AS_AUTHORED; off[i * 4 + 1] = 255; }
   const offTex = new THREE.DataTexture(off, nOff, 1, THREE.RGBAFormat); offTex.needsUpdate = true; G.uOfficeTex.value = offTex; G.uOfficeCount.value = nOff;
   if (!G.uAOTex.value) G.uAOTex.value = px1(255, 255, 255);
-  const light = createLight(ctx, U, nOff, maps), [bake] = await Promise.all([createBake(ctx, U), light.ready]);
+  const light = createLight(ctx, U, nOff, maps, data.subarray(cap * TEXELS * 4)), [bake] = await Promise.all([createBake(ctx, U), light.ready]);
 
   // ================================================================ materials
   const cache = new Map(), white = px1(255, 255, 255), flatN = px1(128, 128, 255), neutral = px1(255, 128, 255), atlases = new Map(), QN = { low: 0, medium: 1, high: 2, ultra: 3 }, dbg = { albedo: 1, normal: 2, rough: 3, ao: 4, height: 5 }[params?.get('mat')];
@@ -93,9 +103,9 @@ export async function create(ctx) {
    */
   function uber(v = {}) {
     const pass = v.pass || 'main', main = pass === 'main', level = v.level ?? -1, office = v.office || 0, lm = v.lightmap ? bake.holder(v.lightmap) : null, key = [pass, v.instanced ? 1 : 0, v.multiDraw ? 1 : 0, v.wind ? 1 : 0, v.atlas ?? '-', v.interior ? 1 : 0, v.lightmap || '', v.volume ? 1 : 0, v.twoSided ? 1 : 0, level, office, v.key || ''].join('|'); if (cache.has(key)) return cache.get(key);
-    const D = {}; if (v.instanced) D.INSTANCED = 1; if (v.multiDraw) D.MULTI_DRAW = 1; if (v.wind) D.WIND = 1; if (v.atlas !== undefined) D.FOLIAGE = 1; else if (v.twoSided && pass === 'depth') D.CUTOUT = 1; if (main) { D.QUALITY = QN[ctx.quality.name] ?? 2; if (v.interior) D.INTERIOR = 1; if (lm) D.LIGHTMAP = 1; if (v.volume) D.VOLUME = 1; if (dbg) D.DEBUG_VIEW = dbg; }
+    const D = {}; if (v.instanced) D.INSTANCED = 1; if (v.multiDraw) D.MULTI_DRAW = 1; if (v.wind) D.WIND = 1; if (v.atlas !== undefined) D.FOLIAGE = 1; else if (v.twoSided && pass === 'depth') D.CUTOUT = 1; if (pass !== 'shadow') { D.QUALITY = QN[ctx.quality.name] ?? 2; D.OFF_ROW = cap; } if (pass === 'depth') D.PREPASS = 1; if (main) { if (v.interior) D.INTERIOR = 1; if (lm) D.LIGHTMAP = 1; if (v.volume) D.VOLUME = 1; if (dbg) D.DEBUG_VIEW = dbg; }
     const m = new THREE.ShaderMaterial({ name: `uber:${pass}${v.instanced ? ':inst' : ''}${v.atlas !== undefined ? ':leaf' : ''}${v.interior ? ':in' : ''}${v.lightmap ? ':lm' : ''}`, glslVersion: THREE.GLSL3, defines: D, vertexShader: uberVertex, fragmentShader: main ? mainText : pass === 'depth' ? uberDepth : uberShadow, side: v.twoSided || v.atlas !== undefined || pass === 'shadow' ? THREE.DoubleSide : THREE.FrontSide, toneMapped: false,
-      uniforms: { ...G, ...U, uObj: { value: new THREE.Vector4(office, level, 0, 0) }, ...(lm ? { uLm: { value: lm.lm }, uLmTex: lm.tex, uLmScale: lm.scale } : {}), ...(v.atlas !== undefined ? atlas(v.atlas) : {}), ...v.uniforms } });
+      uniforms: { ...G, ...U, uObj: { value: new THREE.Vector4(office, level, v.far ? 1 : 0, 0) }, /* z 1: drawn without the prepass */ ...(lm ? { uLm: { value: lm.lm }, uLmTex: lm.tex, uLmScale: lm.scale, uLmTint: lm.tint } : {}), ...(v.atlas !== undefined ? atlas(v.atlas) : {}), ...v.uniforms } });
     if (v.multiDraw) m.extensions = { clipCullDistance: false, multiDraw: true }; if (pass === 'shadow') m.colorWrite = false; m.userData.variant = v; cache.set(key, m); return m;
   }
   store?.on?.('quality', () => { const q = QN[ctx.quality.name] ?? 2; for (const m of cache.values()) if ('QUALITY' in m.defines && m.defines.QUALITY !== q) { m.defines.QUALITY = q; m.needsUpdate = true; } });
@@ -140,7 +150,7 @@ export async function create(ctx) {
         if (d?.emit && level >= 0 && ['office', 'common', 'retail'].includes(d.emit.channel) && /light|ceiling/.test(name)) { const c = lin(d.emit.color).map(v => v * d.emit.knits), P = floats(p.geometry.attributes.position, 3).slice(); for (let q = 0; q < P.length; q += 3) { _v.fromArray(P, q).applyMatrix4(matrix).toArray(P, q); } lamps.push({ pos: P, index: p.geometry.index ? p.geometry.index.array.slice() : null, rgb: c }); }
       }
       const spec = { name, level, userData: { ...node.userData }, lamps, meshes: [] };
-      for (const [k, g] of groups) { const geo = mergeParts(g.parts, { color: true, wind: k.startsWith('leaf') }); if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two }); }
+      for (const [k, g] of groups) { const geo = mergeParts(g.parts, { color: true, wind: k.startsWith('leaf') }); if (k === 'solid' && level >= 0 && level < 11 && bake.manifest?.volume && (geo.attributes.uv1 || /partition|door/.test(name))) splitLong(geo, 2.203); /* refine() cuts at 2.2 */ if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two }); }
       nodes.push(spec); for (const p of prims) { p.geometry.dispose(); p.geometry.attributes = {}; p.geometry.index = null; }
     }
     object3D.clear(); const res = object3D.userData.__prepared = build(nodes, object3D, opts); ctx.pipeline?.collect?.(); return res;
@@ -150,7 +160,7 @@ export async function create(ctx) {
     for (const n of nodes) {
       const level = opts.level !== undefined ? levelIndex(opts.level) : n.level, holder = new THREE.Group(); holder.name = n.name; holder.userData = { ...n.userData }; const interior = level >= 0 && level < 11, lmId = level >= 0 ? ctx.levels.levels[level]?.id : n.name.split('/')[0];
       for (const s of n.meshes) {
-        const m = new THREE.Mesh(s.geometry, null), leaf = s.kind.startsWith('leaf:') ? s.kind.slice(5) : undefined, v = { interior, level, office, twoSided: s.two, atlas: leaf, wind: leaf !== undefined, lightmap: s.geometry.attributes.uv1 && leaf === undefined && bake.holder(lmId) ? lmId : '' };
+        const m = new THREE.Mesh(s.geometry, null), leaf = s.kind.startsWith('leaf:') ? s.kind.slice(5) : undefined, v = { interior, level, office, twoSided: s.two, atlas: leaf, wind: leaf !== undefined, lightmap: s.geometry.attributes.uv1 && leaf === undefined && bake.holder(lmId) ? lmId : '', volume: interior && leaf === undefined && !!bake.manifest?.volume };
         m.name = n.name + (s.kind === 'glass' ? '#glass' : leaf !== undefined ? '#leaf' : ''); m.userData = { ...n.userData, name: n.name, part: n.name.split('/')[1] || '', chunk: n.name.split('/')[0], level, office }; m.matrixAutoUpdate = false;
         if (s.kind === 'proxy') { m.material = proxyMat; m.layers.set(LAYER.PROXY); m.visible = false; res.proxies.push(m); }
         else if (s.kind === 'glass') { m.material = glassMaterial({ level, office, pane: !!s.geometry.attributes.aPane }); m.layers.set(LAYER.GLASS); m.renderOrder = 10; m.userData.shadowMaterial = null; m.userData.depthMaterial = null; res.glass.push(m); }
@@ -169,7 +179,7 @@ export async function create(ctx) {
   async function warmup() {
     const P = ctx.pipeline, md = !!renderer.extensions.get('WEBGL_multi_draw') && params?.get('md') !== '0', lm = bake.holder('L05') ? 'L05' : '', out = bake.holder('ground') ? 'ground' : '', vol = !!bake.manifest?.volume; if (!P?.targets?.hdr) return Promise.resolve();
     const s = new THREE.Scene(), geo = new THREE.BufferGeometry(); for (const k of ['position', 'normal']) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(9), 3)); /* three.js: a geometry without normals gets another program */ const mesh = (mat, multi) => { const m = new THREE.Mesh(geo, mat); if (multi) { m.isBatchedMesh = true; m._colorsTexture = null; } s.add(m); }, add = v => mesh(uber(v), v.multiDraw);
-    for (const v of [{ interior: true, level: 5, lightmap: lm }, { interior: false, level: -1, lightmap: out }]) for (const twoSided of [false, true]) { const w = { office: 0, twoSided, atlas: undefined, wind: false, ...v }; add(w); if (w.lightmap && !twoSided) add({ ...w, lightmap: '' }); add({ ...w, interior: false, lightmap: '', pass: 'depth' }); if (!twoSided) add({ pass: 'shadow', atlas: undefined, wind: false, level: w.level, office: 0 }); }
+    for (const v of [{ interior: true, level: 5, lightmap: lm, volume: vol }, { interior: false, level: -1, lightmap: out }]) for (const twoSided of [false, true]) { const w = { office: 0, twoSided, atlas: undefined, wind: false, ...v }; add(w); if (w.lightmap && !twoSided) add({ ...w, lightmap: '' }); add({ ...w, interior: false, lightmap: '', pass: 'depth' }); if (!twoSided) add({ pass: 'shadow', atlas: undefined, wind: false, level: w.level, office: 0 }); }
     for (const [wind, leaf, two] of [[false, undefined, false], [false, undefined, true], [true, undefined, false], [true, '', false]]) for (const pass of ['main', 'depth', 'shadow']) add({ pass, instanced: true, multiDraw: md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && leaf === undefined && vol, twoSided: two, key: 'warm' });
     for (const v of [{ level: 5, office: 0, pane: true }, { instanced: true, multiDraw: md, key: 'warm' }]) { const g = glassMaterial(v); for (const m of g.userData.glass ? Object.values(g.userData.glass) : [g]) mesh(m, v.multiDraw); }
     const rev = !!P.gfx?.reversed, D = renderer.state.buffers.depth, target = renderer.getRenderTarget(); renderer.setRenderTarget(P.targets.hdr); if (rev) D.setReversed(true); // same state as while drawing, otherwise three.js would build other programs
@@ -185,14 +195,18 @@ export async function create(ctx) {
   }
   function setLampChannels(v) { for (const [k, x] of Object.entries(v)) { const c = LAMP_CHANNEL[k]; if (c !== undefined) (c < 4 ? G.uLampA : G.uLampB).value.setComponent(c % 4, x); } }
   if (ctx.offices?.length) usePalette(0);
+  let offSeen = -1; textures.request('smudge');
   function update() {
-    light.update(); maps.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l < 11; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + ctx.levels.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here >= 0) bake.setHigh(here); }
+    U.uWear.value.x = textures.isReady('smudge') ? textures.layer.get('smudge') : -1;
+    light.update(); if (U.uOffData.value.version !== offSeen) { offSeen = U.uOffData.value.version; tex.needsUpdate = true; } maps.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l < 11; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + ctx.levels.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here >= 0) bake.setHigh(here); }
     U.uMipBias.value = Math.log2(Math.max(.4, ctx.renderScale || 1)) - (ctx.quality.taa === false ? 0 : .5); U.uMark.value.w = .5 + .5 * Math.sin(G.uTime.value * 2.2);
   }
   const warm = params?.get('warm'), ready = warm === '1' || (!ctx.deterministic && warm !== '0') ? warmup().catch(e => ctx.report?.('materials.warmup', e)) : Promise.resolve();
   return {
     /** resolves when the usual shader variants are compiled: wait for it behind the loading screen */ ready, prepare, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; },
     /** daylight from above for a floor whose ceiling is taken off: 0 closed .. 1 open */ setLevelOpen(i, k) { const l = levelIndex(i); if (l >= 0) U.uLevelOpen.value[l] = k; }, update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, maps, textures, missing, uniforms: U, palettes: palNames,
+    /** cut long edges of a loaded primitive before you count its triangles: prepare() then leaves it as it is and keeps the order of the primitives. Nothing happens without a baked volume */
+    refine: g => { if (bake.manifest?.volume) splitLong(g); return g; },
     table: { index, ids, defs, texture: tex }, addStreetLamps: light.addStreetLamps, get stats() { return { materials: ids.length, missing: [...missing], textureBytes: textures.stats.bytes + maps.bytes, sets: textures.stats.sets, missingSets: textures.stats.missing, variants: cache.size }; },
   };
 }
