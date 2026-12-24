@@ -1,0 +1,16 @@
+{
+"_doc": "Extra ids of the service furniture group (small signs, status LEDs, hoses). Flat colours, no texture sets needed.",
+"led_status_green": {"set": null, "tile": 1.0, "color": "#5fe3a0", "rough": 0.4, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": {"color": "#46ff9a", "knits": 0.6, "channel": "screen"}, "flags": [], "slot": null},
+"led_status_red": {"set": null, "tile": 1.0, "color": "#ff5a4a", "rough": 0.4, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": {"color": "#ff3a28", "knits": 0.5, "channel": "screen"}, "flags": [], "slot": null},
+"led_status_blue": {"set": null, "tile": 1.0, "color": "#8cc8ff", "rough": 0.4, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": {"color": "#5fb0ff", "knits": 0.7, "channel": "screen"}, "flags": [], "slot": null},
+"led_status_white": {"set": null, "tile": 1.0, "color": "#ffffff", "rough": 0.4, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": {"color": "#fff3e0", "knits": 0.8, "channel": "screen"}, "flags": [], "slot": null},
+"sign_exit_lit": {"set": null, "tile": 1.0, "color": "#0c9a58", "rough": 0.35, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": {"color": "#16c274", "knits": 0.28, "channel": "common"}, "flags": [], "slot": null},
+"sign_exit_white": {"set": null, "tile": 1.0, "color": "#f4fff9", "rough": 0.35, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": {"color": "#e9fff4", "knits": 0.7, "channel": "common"}, "flags": [], "slot": null},
+"sign_exit_green": {"set": null, "tile": 1.0, "color": "#0b7f49", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
+"sign_blue": {"set": null, "tile": 1.0, "color": "#1d5ba6", "rough": 0.45, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
+"hose_red": {"set": null, "tile": 1.0, "color": "#a5261e", "rough": 0.55, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
+"hose_grey": {"set": null, "tile": 1.0, "color": "#9aa0a3", "rough": 0.6, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
+"steel_dark_mirror": {"set": null, "tile": 1.0, "color": "#4a4d50", "rough": 0.12, "roughTex": 1.0, "metal": 1, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null},
+"led_office_warm": {"set": null, "tile": 1.0, "color": "#fff0d6", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": {"color": "#ffcf8f", "knits": 4.2, "channel": "office"}, "flags": [], "slot": null},
+"coffee_bean": {"set": null, "tile": 1.0, "color": "#3a2214", "rough": 0.5, "roughTex": 1.0, "metal": 0, "normal": 1.0, "spec": 0.5, "coat": 0, "coatRough": 0.05, "sheen": 0, "emit": null, "flags": [], "slot": null}
+}

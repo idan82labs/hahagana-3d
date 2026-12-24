@@ -1,0 +1,753 @@
+{
+ "_doc": "Positions measured from the original renders and the panorama composite. Building frame B, metres. render_z = height in the 9-storey render, z = height in our 10-storey building (+3.80 for everything on the roof and the STATUS sign); items without render_z are the same in both. sigma = 1 standard deviation including the disagreement between pictures. Plans win over these numbers wherever both exist.",
+ "date": "2026-12-24",
+ "sources": {
+  "junction": "original render, junction corner (web/img04 = slide-3)",
+  "sw": "original render, SW facade (web/img02 = slide-1)",
+  "rear": "original render, rear (web/slide-2)",
+  "entrance": "original render, cafe corner (web/slide-4)",
+  "aerial": "original render, aerial (web/slide-8)",
+  "roof": "original render, roof tele crop of the aerial (web/slide-7)",
+  "tour": "panorama scene e, building composited into the drone photo (tour/panos/e)",
+  "broch_p3": "brochure p3 (retouched junction view)",
+  "broch_p4": "brochure p4 (roof terrace)",
+  "broch_p5": "brochure p5 (roof)",
+  "broch_p9": "brochure p9 (SW)",
+  "broch_p10": "brochure p10 (rear)",
+  "broch_p13": "brochure p13 (entrance)",
+  "broch_p14": "brochure p14 (street cafe)",
+  "broch_p24": "brochure p24 (aerial)",
+  "plan": "brochure plans p17-22"
+ },
+ "cameras": {
+  "_doc": "Unshifted solves in the pixel frame of the original picture. yaw = direction of view in plan, degrees from +y towards +x; pitch up positive; pp from the top left corner, y down. Street cameras are exactly level (free pitch and roll come out at 0.0-0.2 deg). data/shots.json holds the same cameras in shot form; for the roof tele shot the eye is raised by 3.80 there.",
+  "junction": {
+   "shots": ["dusk_corner"],
+   "picture": "web/img04.jpg",
+   "size": [1181, 732],
+   "eye": [-32.06, -45.65, 1.03],
+   "yaw": 41.62,
+   "pitch": 0,
+   "roll": 0,
+   "f_px": 691.4,
+   "vfov": 55.79,
+   "pp_px": [586.5, 602.5],
+   "rms_px": 0.3,
+   "sigma": {"xy": 0.06, "z": 0.04, "yaw": 0.05, "f": 0.7, "cx": 1.0, "cy": 0.4},
+   "n_lines": 88,
+   "on": "mullions of SW and NW facade + floor transoms"
+  },
+  "sw": {
+   "shots": ["sw_facade", "street_day"],
+   "picture": "web/img02.jpg",
+   "size": [1359, 952],
+   "eye": [73.23, -53.84, 0.73],
+   "yaw": -30.37,
+   "pitch": 0,
+   "roll": 0,
+   "f_px": 778.4,
+   "vfov": 62.89,
+   "pp_px": [679.5, 817.5],
+   "rms_px": 0.08,
+   "sigma": {"x": 0.05, "y": 0.08, "z": 0.01, "yaw": 0.05, "f": 1.2, "cy": 0.1},
+   "n_lines": 61,
+   "on": "SW mullions + floor transoms (principal point x fixed at the picture centre)"
+  },
+  "rear": {
+   "shots": ["rear"],
+   "picture": "web/slide-2.jpg",
+   "size": [1066, 730],
+   "eye": [65.03, 89.67, -0.14],
+   "yaw": 204.48,
+   "pitch": 0,
+   "roll": 0,
+   "f_px": 746.2,
+   "vfov": 52.13,
+   "pp_px": [532.7, 667.6],
+   "rms_px": 0.13,
+   "sigma": {"x": 0.03, "y": 0.13, "z": 0.04, "yaw": 0.05, "f": 1.6, "cx": 0.6, "cy": 0.5},
+   "n_points": 292,
+   "on": "21 SE mullions, 7 SE transoms in 20 bays (0.07 px), 12 NE window jambs; NW corner tip predicted to 0.7 px"
+  },
+  "entrance": {
+   "shots": ["entrance"],
+   "picture": "web/slide-4.jpg",
+   "size": [1066, 730],
+   "eye": [-12.6, -15.05, 0.76],
+   "yaw": 48.25,
+   "pitch": 0,
+   "roll": 0,
+   "f_px": 721.5,
+   "vfov": 53.67,
+   "pp_px": [536.8, 431.1],
+   "rms_px": 0.29,
+   "sigma": {"x": 0.055, "y": 0.06, "z": 0.03, "yaw": 0.08, "f": 1.5, "cx": 1.4, "cy": 0.8},
+   "on": "SW and NW mullions, transoms of ground floor to L05"
+  },
+  "cafe": {
+   "shots": ["cafe"],
+   "picture": "pdf/imgs_-012.jpg",
+   "size": [838, 928],
+   "eye": [-9.43, -6.18, 1.01],
+   "yaw": 51.91,
+   "pitch": 0,
+   "roll": 0,
+   "f_px": 1202.9,
+   "vfov": 42.19,
+   "pp_px": [632.9, 578.6],
+   "rms_px": 3.7,
+   "sigma": {"xyz": 1.0, "yaw": 5, "f": 60},
+   "on": "NW mullions and transoms; the picture is repainted and not a true perspective, foreground does not follow the solve"
+  },
+  "aerial": {
+   "shots": ["aerial_dusk"],
+   "picture": "web/slide-8.jpg",
+   "size": [1066, 730],
+   "eye": [-50.97, -117.0, 74.42],
+   "yaw": 33.06,
+   "pitch": -18.46,
+   "roll": -0.03,
+   "f_px": 906.85,
+   "vfov": 43.85,
+   "pp_px": [536.8, 372.5],
+   "rms_px": 0.11,
+   "sigma": {"x": 0.055, "y": 0.12, "z": 0.05, "yaw": 0.04, "pitch": 0.025, "f": 0.75, "cx": 0.8, "cy": 0.4},
+   "n_points": 360,
+   "on": "SW and NW mullions and transoms, solved together with the roof picture; free storey height 3.7993 +- 0.001"
+  },
+  "roof": {
+   "shots": ["aerial_roof"],
+   "picture": "web/slide-7.jpg",
+   "size": [1066, 730],
+   "eye": [-50.97, -117.0, 74.42],
+   "yaw": 33.06,
+   "pitch": -18.46,
+   "roll": -0.03,
+   "f_px": 2283.8,
+   "vfov": 18.16,
+   "pp_px": [530.5, 612.4],
+   "rms_px": 0.14,
+   "sigma": {"x": 0.055, "y": 0.12, "z": 0.05, "yaw": 0.04, "pitch": 0.025, "f": 1.9, "cx": 2, "cy": 1},
+   "n_points": 328,
+   "on": "same render as slide-8, 2.518 x enlarged crop"
+  },
+  "tour": {
+   "shots": ["aerial_day"],
+   "picture": "tour/panos/e_f_l4.jpg",
+   "size": [4608, 4608],
+   "eye": [-15.05, -75.18, 52.25],
+   "yaw": 25.58,
+   "rms_px": 0.39,
+   "sigma": {"xy": 0.3, "z": 1.5},
+   "model": "not a perspective picture: a render pasted and stretched into the panorama. azimuth stretch 1.042, vertical mapping quadratic; see views.py TQ. After the mapping both facades fit to 0.4 px of 4608",
+   "mapping": {"yaw": 25.582, "kt": 1.042, "c": [0.043, 1.0172, -0.1541, -0.0105, -0.0725], "face_px": 4608},
+   "note": "the drone itself was at about (-8.1,-60.5), 42.6 m above the road; building and plaza were rendered from 16 m further back, so photographed roads and rendered plaza never fit one camera"
+  }
+ },
+ "facade": {
+  "_doc": "metres, B frame. y<0 = in front of the SW glass line. render heights are the same as ours up to the L10 floor; only roof items carry render_z / z.",
+  "floor_lines": {"value": "one bright transom per storey exactly at FFL; storey 3.7993 (free fit)", "sigma": 0.001, "src": ["aerial", "roof", "sw", "junction", "rear"]},
+  "mullion_module": {
+   "value": 1.36,
+   "sigma": 0.001,
+   "src": ["junction", "sw", "aerial", "rear"],
+   "note": "SW tower x = 0.1+1.36k, NW y = 1.06+1.36k as in the plan. In four of five renders the main block grid is shifted +0.53 (first full panel at the slot frame, last panel at S narrow); the junction render and the plan have 23.4+1.36k: plan wins"
+  },
+  "ground_floor_glass_line": {
+   "value": "the ground-floor glazing follows the full building outline on all sides; only L01 is set back",
+   "SW": "y=0, x 0.1+1.36k continuous from W to S corner (also below the slot), k=0..52",
+   "NE": {"y": 27.63, "mullions_x": "58.44-1.36k"},
+   "SE": {"line": [[71.12, 0.27], [60.02, 27.6]], "offset_to_plan_line": -0.04, "mullions": "1.53+1.36k m from S corner (k=0..20)"},
+   "E_corner": [60.0, 27.6],
+   "sigma": 0.12,
+   "src": ["rear", "sw", "junction", "tour"]
+  },
+  "SE_glass_line_upper": {
+   "value": [[71.08, 0.27], [60.17, 27.15]],
+   "sigma": 0.05,
+   "src": ["plan", "rear"],
+   "note": "angle 112.09 deg from +x, confirmed by the render (112.0+-0.3). The 0.42 m thick NE wall runs 0.42 m past this glass to (60.59,27.15-27.56)"
+  },
+  "base_sill": {"value": [-0.04, 0.14], "sigma": 0.03, "src": ["junction", "entrance"], "note": "white kerb profile below the ground-floor glass"},
+  "shop_transoms": {
+   "SW_NW": {"door_head": [3.9, 4.03], "below_sign": [4.71, 4.81], "sigma": 0.03},
+   "NE_SE": {
+    "door_head": [3.63, 3.75],
+    "below_sign": [4.43, 4.55],
+    "sigma": 0.04,
+    "note": "0.28 lower than on the street side in the rear render; use the street-side heights all round so that they meet at the S corner"
+   },
+   "src": ["junction", "sw", "entrance", "rear"]
+  },
+  "sign_fascia": {
+   "SW": {"x": [1.46, 70.9], "z": [4.81, 5.88]},
+   "NW": {"y": [1.06, 13.3], "z": [4.79, 5.9]},
+   "sigma": 0.04,
+   "src": ["junction", "sw", "entrance", "tour"],
+   "note": "dark band between mullions 1 and the S corner, mullions visible again above it up to the L01 floor transom (6.85-7.05); on NW only from the corner to mullion k=9"
+  },
+  "terrace_edge_L01": {
+   "SW": {"z": [6.42, 6.92], "front_y": -0.28, "x": [15.1, 71.4]},
+   "SE_NE": {"white_profile_z": [6.4, 6.6], "upstand_z": [6.6, 6.86], "line": [[71.405, -0.225], [60.087, 27.655], [32.58, 27.655]]},
+   "sigma": 0.04,
+   "src": ["junction", "sw", "tour", "rear", "plan"]
+  },
+  "balustrade_L01": {
+   "top_rail_z": [7.9, 7.97],
+   "glass_z": [6.88, 7.9],
+   "line": "plan L01: SW y=-0.145, SE (71.172,-0.145)-(59.887,27.63), NE y=27.63",
+   "panel_joints_NE_x": [57.6, 55.25, 52.95, 50.68, 48.37, 46.07],
+   "panel_pitch": 2.3,
+   "sigma": 0.04,
+   "src": ["rear", "sw", "tour"],
+   "note": "frameless-looking glass, thin dark top rail, slim dark joints; no posts visible"
+  },
+  "terrace_columns_L01": {
+   "SW": {
+    "x": [32.15, 40.55, 48.95, 57.35, 65.75],
+    "y": [0.84, 2.14],
+    "size": [0.4, 1.3],
+    "evidence": "five dark columns seen through the recess in the tour picture at depth 0.9-1.15 m, on the axes of the plan's terrace screens; the plan page itself draws only the last one (65.75)"
+   },
+   "NE": {"x": [40.7, 48.9, 57.35], "y": [25.94, 27.24], "evidence": "agree with the plan within 0.1 m"},
+   "z": [6.9, 9.8],
+   "sigma": 0.15,
+   "src": ["tour", "rear", "plan"],
+   "colour": "dark grey"
+  },
+  "overhang_L02": {
+   "NE_cladding_bottom_z": 9.77,
+   "SE_dark_band_z": [9.88, 10.68],
+   "SE_light_line_z": 10.7,
+   "SW_white_band_z": [10.1, 10.7],
+   "SW_band_projection": 0.32,
+   "soffit_z": 9.8,
+   "sigma": 0.04,
+   "src": ["rear", "sw", "junction"],
+   "note": "soffit dark; L01 glazing runs up to it. NE lower edge has a bright drip profile 0.12 high"
+  },
+  "main_block_frame": {
+   "note": "the main-block curtain wall sits in a projecting white picture frame: slot frame on the left, roof band on top, L02 band below",
+   "projection": 0.31,
+   "left_x": [23.51, 23.95],
+   "bottom_z": [10.1, 10.7],
+   "top": {"render_z": [40.6, 41.215], "z": [44.4, 45.015], "sigma": 0.04, "src": ["junction", "sw", "aerial", "roof", "tour"]},
+   "sigma": 0.03,
+   "src": ["junction", "sw", "aerial", "tour"]
+  },
+  "slot_frame": {
+   "left_x": [15.11, 15.545],
+   "right_x": [23.505, 23.95],
+   "front_y": -0.3,
+   "clear_width": 7.96,
+   "z_from": 6.42,
+   "left_top": "runs up into the tower cap",
+   "right_top": "runs into the roof band",
+   "sigma": 0.03,
+   "src": ["junction", "sw", "aerial", "tour"],
+   "plan": "piers 15.151-15.551 and 23.55-23.95, metal frame front at y=-0.351"
+  },
+  "slot_balconies": {
+   "slab_band_rel": [-0.45, 0.0],
+   "slab_front_y": -0.28,
+   "rail_rel": 1.06,
+   "glass_joints_x": [17.5, 19.5, 21.5],
+   "glazing_y": 2.2,
+   "sigma": 0.05,
+   "src": ["junction", "sw", "tour"],
+   "note": "rel = to the storey FFL; glass panels about 2.0 m"
+  },
+  "tower_cap": {
+   "render_z": [43.96, 44.49],
+   "z": [47.76, 48.29],
+   "sigma": 0.04,
+   "src": ["junction", "sw", "aerial", "roof", "tour"],
+   "projection": 0.28,
+   "depth_behind_glass": 1.35,
+   "x": [0, 15.55],
+   "note": "white cap on SW and NW, top surface about 1.6 m deep in total; the glass runs up to its lower edge"
+  },
+  "tower_glass_top": {"render_z": 43.96, "z": 47.76, "sigma": 0.04, "src": ["junction", "sw", "aerial"]},
+  "roof_band": {
+   "render_z": [40.6, 41.215],
+   "z": [44.4, 45.015],
+   "sigma": 0.04,
+   "src": ["junction", "sw", "aerial", "roof", "tour"],
+   "projection": 0.31,
+   "x": [23.95, 71.3],
+   "SE": {"render_z": [40.59, 41.25], "z": [44.39, 45.05], "sigma": 0.04, "src": ["rear"]},
+   "note": "upper light line on SE at 41.15 (44.95), dark joint below it at 40.98 (44.78)"
+  },
+  "ne_parapet_top": {"render_z": 42.39, "z": 46.19, "sigma": 0.05, "src": ["rear"]},
+  "n_wall_top": {
+   "NW_end": {"render_z": 44.33, "z": 48.13, "sigma": 0.05, "src": ["rear"]},
+   "apex": {"render_z": 44.65, "z": 48.45, "sigma": 0.15, "src": ["rear"]},
+   "note": "reads 0.3 higher at the apex because the wall of the render does not lie exactly on the plan line; take it level"
+  },
+  "ne_windows": {
+   "sill_rel": -0.04,
+   "head_rel": 2.93,
+   "width": 1.16,
+   "pitch": 2.097,
+   "jambs_x": "56.87-2.097k ... 55.70-2.097k, k=0..11",
+   "operable": "every third window (k=2,5,8,11) has a transom at FFL+1.08 with a lower sash",
+   "transom_rel": 1.08,
+   "sigma": 0.03,
+   "src": ["rear"],
+   "note": "plan widths win; heights valid"
+  },
+  "n_windows": {
+   "sill_rel": -0.03,
+   "head_rel": 2.91,
+   "ground": [0.0, 5.98],
+   "lower_pane_rel": [0.0, 0.95],
+   "sigma": 0.05,
+   "src": ["rear"],
+   "render_layout": "17 windows 1.02 wide, pitch 1.985, first 2.71 from the NW tip, wall 1.95 m longer than in the plan",
+   "note": "older design: the plans have 15 windows, plan wins"
+  },
+  "cladding_joints": {
+   "NE": {
+    "vertical_x": "56.9-2.097k (one joint at the E-side jamb of every window), visible in the band under the L02 windows and in the parapet",
+    "horizontal": "at window head and window sill lines of every storey"
+   },
+   "N": "no joints visible (plain white)",
+   "sigma": 0.05,
+   "src": ["rear"],
+   "confidence": 0.7
+  },
+  "led_lines": {
+   "path": [
+    "tower cap front edge on NW and SW",
+    "down the left slot frame x=15.3 to the terrace edge",
+    "along the terrace edge (z 6.43-6.60) to the S corner x=71.4 and down the S corner of the ground floor",
+    "right slot frame x=23.7 from z 10.4 up",
+    "roof band to the S corner",
+    "L02 bottom band z 10.40-10.56",
+    "front edge of every slot balcony slab",
+    "W corner post, 0.1-0.2 wide, full height (original entrance render)"
+   ],
+   "width_brochure": 0.12,
+   "width_original": 0.3,
+   "sigma": 0.05,
+   "src": ["broch_p3", "broch_p9", "entrance", "junction", "aerial"],
+   "note": "in the original dusk pictures the whole 0.3 m front face glows, in the newer brochure a thinner line"
+  },
+  "w_corner_column": {
+   "value": {"c": [1.22, 1.34], "r": 0.35},
+   "sigma": 0.05,
+   "src": ["plan", "broch_p14"],
+   "note": "round metal-clad column behind the corner glass, visible in the cafe picture"
+  }
+ },
+ "signs": {
+  "_doc": "bounding boxes of the visible letters; seen from outside, text on NW and NE runs against the axis (left = larger y / larger x).",
+  "status_big_SW": {
+   "x": [4.31, 12.21],
+   "render_z": [32.97, 41.06],
+   "z": [36.77, 44.86],
+   "width": 7.9,
+   "height": 8.09,
+   "centre_x": 8.26,
+   "thickness": 0.2,
+   "y": [-0.2, 0.0],
+   "sigma": 0.05,
+   "src": ["junction", "sw", "aerial", "roof", "tour"],
+   "spans": "mullions k=3 (4.18) to k=9 (12.34), centred on mullion 6 (8.26); height from just above the transom two storeys below the roof to just under the roof transom",
+   "colour": "white, self-lit at dusk",
+   "note": "W/H 0.977 in the original render, the vector logo of the brochure is about 1.11 wide: fit the logo to the width 7.90 or to the height, not both"
+  },
+  "coffee_SW": {
+   "x": [3.37, 5.96],
+   "baseline_z": 5.04,
+   "x_height": 0.42,
+   "ascender": 0.58,
+   "proud": 0.1,
+   "sigma": 0.05,
+   "src": ["junction", "sw", "entrance", "tour"],
+   "text": "coffee"
+  },
+  "coffee_NW": {"y": [7.28, 9.87], "baseline_z": 5.04, "x_height": 0.42, "ascender": 0.58, "proud": 0.1, "sigma": 0.1, "src": ["junction", "entrance", "tour"], "text": "coffee"},
+  "sandwich": {"x": [19.83, 23.03], "baseline_z": 5.04, "x_height": 0.42, "ascender": 0.58, "sigma": 0.05, "src": ["sw", "junction", "tour"], "text": "sandwich"},
+  "art_gallery": {"x": [34.67, 38.11], "baseline_z": 5.04, "x_height": 0.42, "ascender": 0.58, "sigma": 0.05, "src": ["sw", "junction", "tour"], "text": "art gallery"},
+  "barley_bree": {"x": [50.8, 54.7], "baseline_z": 5.04, "x_height": 0.42, "ascender": 0.58, "sigma": 0.05, "src": ["sw", "junction", "tour"], "text": "barley-bree"},
+  "biscuit": {"x": [65.6, 67.8], "baseline_z": 5.04, "x_height": 0.42, "ascender": 0.58, "sigma": 0.06, "src": ["sw", "tour"], "text": "biscuit"},
+  "coffee_mate_NE": {
+   "panel_x": [42.1, 47.45],
+   "panel_z": [4.56, 5.66],
+   "text_x": [42.45, 46.5],
+   "text": "coffee mate",
+   "y": 27.7,
+   "sigma": 0.05,
+   "src": ["rear"],
+   "model_z": [4.84, 5.94],
+   "note": "dark panel of its own across four bays, no continuous fascia at the rear; shift with the transom (+0.28) if the street-side heights are used"
+  },
+  "totem": {
+   "x": [13.74, 14.97],
+   "y": [-0.87, -0.13],
+   "height": 4.84,
+   "letters_x": [14.07, 14.7],
+   "letters_z": [0.14, 4.33],
+   "sigma": 0.12,
+   "src": ["tour", "aerial", "sw"],
+   "text": "STATUS stacked vertically",
+   "note": "free-standing dark slab in front of the panel between mullions 10 and 11; front face -0.83 (tour) / -1.18 (aerial)"
+  },
+  "slab_sign_junction": {
+   "top_corners": [[1.82, -6.67], [3.78, -6.73], [3.79, -7.66], [1.8, -7.69]],
+   "size": [1.97, 0.97],
+   "top_z": 2.25,
+   "sigma": 0.3,
+   "src": ["tour", "aerial", "entrance"],
+   "text": "STATUS logo on the street face (-y)",
+   "note": "dark block at the W end of the planting strip"
+  }
+ },
+ "doors": {
+  "SW_double_doors": {
+   "x": [[9.62, 12.34], [25.94, 28.66], [43.62, 46.34], [59.94, 62.66]],
+   "head_z": 3.9,
+   "sigma": 0.05,
+   "src": ["sw", "junction", "tour"],
+   "note": "two panels of one module each, between mullions"
+  },
+  "NW_double_doors": {"y": [[3.78, 6.5], [11.94, 14.66]], "head_z": 3.9, "sigma": 0.08, "src": ["junction", "entrance", "tour"]},
+  "NW_revolving_door": {
+   "centre": [0.05, 20.85],
+   "diameter": 2.8,
+   "canopy_z": [2.7, 2.97],
+   "panel_above": {"y": [19.45, 22.25], "z": [2.97, 3.9], "colour": "blue-grey metal"},
+   "posts_y": [19.35, 22.3],
+   "sigma": {"centre": 0.1, "diameter": 0.1, "z": 0.08},
+   "src": ["tour", "junction"],
+   "note": "circle fitted to the aerial view, confirmed by the junction view to 0.05 m. Mullions 20.10 and 21.46 stop at z 3.90 above the panel"
+  },
+  "NE_doors": {
+   "x": [[46.17, 47.53], [42.08, 44.8]],
+   "head_z": 3.65,
+   "sigma": 0.05,
+   "src": ["rear"],
+   "note": "one single and one double glass door under the coffee mate sign (plus 0.28 with street-side transoms)"
+  }
+ },
+ "roof": {
+  "_doc": "x,y are the same in the render and in our building; heights: above_deck, render_z (deck 41.10), z (deck 44.90). Triangulated from the aerial tele crop (eye 33 m above the deck) and the panorama composite (eye 11 m above the deck), 0.25-0.45 m in x/y and 0.06-0.10 m in height for hard corners; soft objects as stated. There is no roof plan in the brochure, so this is the only source for the level.",
+  "deck": {
+   "above_deck": 0,
+   "render_z": 41.1,
+   "z": 44.9,
+   "sigma": 0.03,
+   "src": ["roof", "tour", "aerial"],
+   "surface": "large grey-taupe paving in the original; travertine-like slabs about 0.6 x 1.2 in brochure p4, timber-look boards on the west half in p5"
+  },
+  "outline_free_edges": {
+   "front_balustrade": [[24.24, 2.79], [24.24, 0.1], [71.1, 0.1]],
+   "slot_setback": [[15.55, 2.79], [24.24, 2.79]],
+   "SE": "along the SE glass line, about 0.1 inside",
+   "sigma": 0.12,
+   "src": ["roof", "tour"],
+   "note": "over the slot (x 15.55-24.24) the balustrade is set back to y=2.79, which leaves the slot frame open to the sky"
+  },
+  "balustrade": {
+   "above_deck": [0.115, 1.1],
+   "render_z": [41.215, 42.2],
+   "z": [45.015, 46.0],
+   "sigma": 0.03,
+   "src": ["roof", "tour"],
+   "type": "frameless glass, thin dark rail 0.05, dark joints 0.03 wide",
+   "joints_x": "70.10-2.577k (k=0..18)",
+   "upstand": "white kerb, inner edge at y=-0.2..0, top 0.115 above the deck",
+   "brochure": "p5 draws thin dark posts about every 1.3 m instead of joints; p4 clear glass with a slim metal rail"
+  },
+  "canopies": {
+   "_doc": "dark anthracite pergola frames, all tops on one level with the tower cap and the screen wall. A and B are independent, 3.95 m apart.",
+   "frame": {
+    "above_deck": [3.55, 3.75],
+    "render_z": [44.65, 44.85],
+    "z": [48.45, 48.65],
+    "sigma": 0.05,
+    "src": ["roof", "tour"],
+    "beam": {"width": 0.12, "height": 0.2},
+    "colour": "dark anthracite in the original, warm bronze edge light in brochure p5"
+   },
+   "A": {"outline": [[6.25, 27.55], [6.25, 15.15], [10.0, 15.15], [10.0, 7.0], [26.2, 7.0], [26.2, 27.55]], "sigma": 0.25},
+   "B": {
+    "outline": [[30.15, 18.0], [30.15, 7.0], [60.5, 7.0], [60.5, 18.0]],
+    "sigma": 0.2,
+    "note": "rear edge = screen wall up to x 46.8; the far end (x 60.5) reads 60.5-60.7"
+   },
+   "louvres": {
+    "pitch": 0.711,
+    "pitch_sigma": 0.005,
+    "section": [0.08, 0.12],
+    "top_below_rim": 0.13,
+    "rule": "always perpendicular to the wall they run along; the squares at the outer corners stay open",
+    "fields": [
+     {"canopy": "B", "where": "front", "runs": "y", "x": "32.42+0.711k, k=0..35", "y": [7.1, 9.8]},
+     {"canopy": "B", "where": "back, between block and screen wall", "runs": "y", "x": "32.36+0.711k, k=0..19", "y": [16.0, 17.9]},
+     {"canopy": "B", "where": "NW end", "runs": "x", "y": "9.2 .. 15.5, pitch 0.711", "x": [30.2, 32.65]},
+     {"canopy": "B", "where": "SE end", "runs": "x", "y": "9.2 .. 15.5, pitch 0.711", "x": [58.5, 60.4], "assumed": true},
+     {"canopy": "A", "where": "front", "runs": "y", "x": "12.26+0.711k, k=0..16", "y": [7.1, 11.0]},
+     {
+      "canopy": "A",
+      "where": "over the passage",
+      "runs": "y",
+      "x": "8.59, 9.28, 9.98, then 11.72+0.711k to 23.84",
+      "y": [15.4, 17.7],
+      "note": "those at x 15.2-17.4 reach y=20.2"
+     },
+     {"canopy": "A", "where": "E strip", "runs": "x", "y": "10.5 .. 25.5, pitch 0.711", "x": [24.05, 26.1]},
+     {"canopy": "A", "where": "W strip upper and lower part", "runs": "x", "y": "20.6 .. 26 and 8.6 .. 14.6, pitch 0.711", "x": "6.3-8.3 and 10.1-12.5"}
+    ]
+   },
+   "posts": "none visible: the frames are carried by the blocks; brochure p5 adds one slim dark post at the front left corner of B (32.4,9.6)"
+  },
+  "blocks": {
+   "A_upper": {
+    "what": "lift and stair head, light plaster",
+    "walls": [[8.1, 17.71], [24.05, 17.71], [24.05, 26.26], [8.1, 26.26]],
+    "roof_rim": [[8.3, 26.3], [24.05, 26.3], [24.05, 18.2], [18.05, 18.2], [18.05, 20.9], [14.0, 20.9], [14.0, 19.05], [9.6, 19.05], [9.6, 20.5], [8.3, 20.5]],
+    "recess_W": "x 8.1-9.2, y 18.7-20.05",
+    "above_deck": [0, 3.77],
+    "render_z": [41.1, 44.87],
+    "z": [44.9, 48.67],
+    "sigma": 0.05,
+    "src": ["roof", "tour"],
+    "xy_sigma": 0.3,
+    "note": "walls agree with core A of the plan (8.10-23.9, 17.71-26.26) within the error: take the plan lines"
+   },
+   "A_lower": {
+    "what": "second half of core A, light plaster",
+    "walls": [[11.6, 11.05], [24.05, 11.05], [24.05, 15.35], [11.6, 15.35]],
+    "roof_rim": [[12.55, 11.1], [24.05, 11.1], [24.05, 15.35], [12.55, 15.35]],
+    "roof_joint_x": 17.65,
+    "above_deck": [0, 3.77],
+    "render_z": [41.1, 44.87],
+    "z": [44.9, 48.67],
+    "sigma": 0.05,
+    "src": ["roof", "tour"],
+    "xy_sigma": 0.3
+   },
+   "passage": {
+    "y": [15.35, 17.71],
+    "x": [8.1, 24.05],
+    "note": "covered lane between the two halves, lift doors open here; open to NW and to the main terrace (matches the lift lobby of the plan)"
+   },
+   "B": {
+    "what": "bar pavilion",
+    "walls": [[32.65, 9.8], [58.5, 9.8], [58.5, 16.0], [32.65, 16.0]],
+    "above_deck": [0, 3.77],
+    "render_z": [41.1, 44.87],
+    "z": [44.9, 48.67],
+    "sigma": 0.05,
+    "src": ["roof", "tour"],
+    "xy_sigma": 0.2,
+    "cladding": "vertical timber battens, warm oak/cedar; batten pitch not resolvable in the original (<0.15), about 0.12 in the brochure",
+    "roof": "flat, light grey, bright rim 0.35 wide"
+   },
+   "roofs": "the light fields are plain flat roofs with bright rims. No photovoltaic panels or skylights are visible in any original picture; brochure p5 repaints them as ribbed white sheet or louvre roofs",
+   "screen_wall": {
+    "line": [[24.05, 18.1], [46.8, 18.1], [46.8, 16.0]],
+    "thickness": 0.2,
+    "above_deck": [0, 3.79],
+    "render_z": [41.1, 44.89],
+    "z": [44.9, 48.69],
+    "sigma": 0.04,
+    "src": ["roof", "tour"],
+    "xy_sigma": 0.2,
+    "colour": "white",
+    "note": "closes the technical zone between core A, pavilion and the N/NE parapets; nothing of the technical zone is visible from any view"
+   }
+  },
+  "doors": {
+   "B_entrance": {
+    "wall": "B front y=9.80",
+    "x": [49.6, 50.7],
+    "above_deck": [0, 2.15],
+    "render_z": [41.1, 43.25],
+    "z": [44.9, 47.05],
+    "sigma": 0.1,
+    "src": ["roof"],
+    "brochure": "p5 shows a glazed double door in a dark frame here, about 1.9 wide and 2.4 high (x 49.2-51.1)"
+   },
+   "A_front": {
+    "wall": "A_lower front y=11.05",
+    "x": [15.75, 17.12],
+    "above_deck": [0, 2.16],
+    "render_z": [41.1, 43.26],
+    "z": [44.9, 47.06],
+    "sigma": 0.1,
+    "src": ["roof"],
+    "note": "beige double door"
+   },
+   "A_pier": {
+    "wall": "A_upper front y=17.71",
+    "x": [9.1, 10.0],
+    "above_deck": [0, 1.9],
+    "render_z": [41.1, 43.0],
+    "z": [44.9, 46.8],
+    "sigma": 0.15,
+    "src": ["roof"],
+    "note": "beige door leaf, reads low"
+   },
+   "A_passage": {
+    "wall": "back of the passage y=17.7",
+    "x": [11.0, 12.75],
+    "above_deck": [0, 2.1],
+    "render_z": [41.1, 43.2],
+    "z": [44.9, 47.0],
+    "sigma": 0.15,
+    "src": ["roof"],
+    "note": "wide grey opening or panel"
+   }
+  },
+  "wall_lights": {
+   "above_deck": [2.15, 2.52],
+   "render_z": [43.25, 43.62],
+   "z": [47.05, 47.42],
+   "sigma": 0.06,
+   "src": ["roof", "tour"],
+   "what": "black up/down cylinders, diameter about 0.12",
+   "B_front_x": [35.4, 49.0, 51.3, 56.5],
+   "B_NW_wall_y": [10.6, 13.8],
+   "xy_sigma": 0.2
+  },
+  "tower_screen": {
+   "cap": {"render_z": [43.96, 44.49], "z": [47.76, 48.29], "sigma": 0.04, "src": ["junction", "sw", "aerial", "roof", "tour"]},
+   "inner_face": "plain white wall, inner edge of the cap at x=1.35 / y=1.35, wall face about 0.1-0.2 further out",
+   "end_at_slot_x": 15.55,
+   "NW_side": "full height to the N wall",
+   "N_wall": "plain white inside; highest element behind core A",
+   "sigma": 0.1,
+   "src": ["roof", "aerial", "tour"]
+  },
+  "tower_terrace": {
+   "area": "x 1.4-8.1, y 1.4-26, behind the 3.75 m high tower screen; only y>15 is visible",
+   "parasols_open": [{"xy": [5.0, 20.0], "sigma": 0.4, "src": ["roof", "tour"], "apex_h": 2.5}, {"xy": [5.15, 8.3], "sigma": 0.6, "src": ["roof"], "apex_h": 2.5}],
+   "hedge": {"line": [[5.6, 24.0], [5.8, 20.2]], "h": 1.0, "sigma": 0.5},
+   "brochure": "p5 replaces both parasols by white raised planters (about 2.2 x 1.2, 0.8-1.0 high) with shrubs near (5.8,22) and with a small tree near (9.5,15)"
+  },
+  "trees": [
+   {
+    "xy": [44.7, 7.9],
+    "sigma": 0.5,
+    "src": ["roof", "tour", "broch_p4", "broch_p5"],
+    "what": "pink blossom tree, multi-stem",
+    "crown_d": 5.0,
+    "crown_h": [1.7, 4.75],
+    "note": "grows through the front edge of canopy B, crown top 0.9 above the canopy; crown centre leans to (43.5,6.2)"
+   },
+   {"xy": [9.4, 16.8], "sigma": 0.5, "src": ["roof", "tour"], "what": "round standard tree", "crown_d": 2.2, "top_h": 3.1, "pot": "round dark, d 0.8, h 0.45"},
+   {"xy": [11.0, 10.7], "sigma": 0.6, "src": ["roof", "tour"], "what": "round standard tree", "crown_d": 2.5, "top_h": 3.3},
+   {"xy": [16.0, 6.2], "sigma": 0.7, "src": ["roof", "tour"], "what": "round standard tree", "crown_d": 2.2, "top_h": 3.8},
+   {"xy": [24.9, 11.2], "sigma": 0.8, "src": ["roof", "tour"], "what": "round standard tree in pot", "crown_d": 2.0, "top_h": 2.9},
+   {"xy": [31.4, 16.6], "sigma": 0.35, "src": ["roof", "tour"], "what": "round standard tree in tall pot", "crown_d": 2.2, "top_h": 3.0},
+   {"xy": [32.3, 8.2], "sigma": 0.3, "src": ["roof", "tour"], "what": "broad bushy tree at the pavilion corner", "crown_d": 2.4, "top_h": 3.0},
+   {"xy": [37.1, 9.1], "sigma": 0.6, "src": ["roof", "tour"], "what": "slim light green tree at the pavilion wall", "crown_d": 1.3, "top_h": 2.5},
+   {"xy": [57.9, 8.6], "sigma": 0.35, "src": ["roof", "tour"], "what": "broad dark tree in dark square pot", "crown_d": 2.8, "top_h": 2.9},
+   {"xy": [68.6, 4.5], "sigma": 1.2, "src": ["roof", "tour"], "what": "large dark tree at the SE balustrade", "crown_d": 3.0, "top_h": 3.0},
+   {"xy": [21.0, 3.7], "sigma": 0.6, "src": ["roof", "tour"], "what": "pear-shaped light green tree in the long planter", "crown_d": 1.2, "top_h": 3.3},
+   {"xy": [22.4, 3.7], "sigma": 0.6, "src": ["roof", "tour"], "what": "same", "crown_d": 1.2, "top_h": 3.5},
+   {"xy": [24.0, 3.8], "sigma": 0.6, "src": ["roof", "tour"], "what": "same", "crown_d": 1.2, "top_h": 3.4}
+  ],
+  "planters": {
+   "long_box": {
+    "rect": [[20.1, 3.1], [24.0, 4.1]],
+    "h": 0.75,
+    "sigma": 0.3,
+    "src": ["tour", "roof"],
+    "note": "directly behind the set-back balustrade, carries the three pear-shaped trees"
+   },
+   "front_cubes": {
+    "x": [24.6, 31.1, 34.2, 41.2, 52.7, 60.5, 65.9, 69.8],
+    "y": 0.75,
+    "size": [0.6, 0.6, 0.72],
+    "sigma_x": 0.25,
+    "sigma_y": 0.3,
+    "src": ["tour", "roof"],
+    "content": "anthracite cube with a light green ball shrub (d 1.0, top 1.35) and a small standard tree (crown 0.7, top 2.2); the first one (24.6) only with white-variegated shrubs; a smaller light concrete box (0.45) stands beside those at 41.2, 52.7 and 69.8"
+   },
+   "second_row_pots": [
+    {"xy": [35.0, 4.5], "sigma": 0.3, "src": ["roof"], "what": "dark round pot with ball shrub", "h": 0.75},
+    {"xy": [42.7, 4.2], "sigma": 0.3, "src": ["roof"], "what": "same", "h": 0.75},
+    {"xy": [45.2, 4.1], "sigma": 0.3, "src": ["roof"], "what": "same", "h": 0.75}
+   ],
+   "flower_boxes": [
+    {"line": [[25.3, 3.5], [30.6, 3.8]], "h": 0.6, "what": "red flowers, row behind the first two table groups", "sigma": 0.4},
+    {"rect": [[62.6, 10.6], [64.4, 11.8]], "h": 0.6, "what": "light box with red flowers", "sigma": 0.5},
+    {"rect": [[64.7, 7.3], [67.0, 8.3]], "h": 0.6, "what": "raised bed, pink and white flowers", "sigma": 0.6},
+    {"line": [[60.5, 2.6], [65.0, 2.9]], "h": 0.5, "what": "pink flowers", "sigma": 0.6}
+   ]
+  },
+  "parasols_open": [
+   {"xy": [32.5, 1.5], "sigma": 0.3, "src": ["roof", "tour"], "apex_h": 2.5},
+   {"xy": [42.6, 1.3], "sigma": 0.35, "src": ["roof", "tour"], "apex_h": 2.5},
+   {"xy": [68.3, 1.2], "sigma": 0.45, "src": ["roof", "tour"], "apex_h": 2.48}
+  ],
+  "parasols_closed": [
+   {"xy": [53.4, 0.6], "sigma": 0.5, "src": ["roof", "tour"], "tip_h": 2.6},
+   {"xy": [55.2, 1.7], "sigma": 0.5, "src": ["roof", "tour"], "tip_h": 2.6},
+   {"xy": [66.2, 6.4], "sigma": 0.5, "src": ["roof", "tour"], "tip_h": 2.6},
+   {"xy": [68.7, 6.1], "sigma": 0.5, "src": ["roof", "tour"], "tip_h": 2.6}
+  ],
+  "parasol_type": {
+   "canopy": "white, square to slightly octagonal, span 2.7, rim 0.45 below the apex",
+   "pole": "light timber or beige, d 0.05",
+   "base": "dark flat plate 0.6",
+   "brochure": "p5 shows six open ones: the three above, one larger (span 3.2) over the pavilion dining group near (39.7,6.4), and the two at (66.2,6.4) and (68.7,6.1) opened"
+  },
+  "furniture": {
+   "front_tables": {
+    "centres": [[26.5, 0.95], [29.4, 0.8], [36.2, 0.8], [39.0, 0.8], [54.4, 0.9], [58.3, 0.9], [62.2, 0.9], [64.4, 0.9]],
+    "table": "light top 0.9-1.1, height 0.75",
+    "chairs": "2-4 light rattan armchairs each (visible: 4,4,3,3,3,3,3,3)",
+    "sigma": 0.35,
+    "src": ["tour", "roof"]
+   },
+   "wall_dining": {"centres": [[49.4, 8.7], [52.3, 8.6], [55.6, 8.6]], "table": "square timber top 0.8", "chairs": "4 dark green upholstered chairs each", "sigma": 0.4, "src": ["roof"]},
+   "middle_dining": {"centres": [[38.6, 5.0], [43.1, 5.3]], "table": "round timber top 1.0", "chairs": "4 dark green chairs each", "sigma": 0.5, "src": ["roof"]},
+   "green_sofa": {"xy": [46.9, 5.3], "sigma": 0.5, "src": ["roof", "tour"], "what": "dark green two-seat sofa beside the second parasol"},
+   "banquette": {"rect": [[33.9, 5.5], [34.7, 9.6]], "h": 0.85, "colour": "dark green", "seats_face": "+x", "sigma": 0.4, "src": ["roof"]},
+   "bar": {
+    "outline": [[38.4, 9.8], [38.4, 7.1], [43.2, 7.1], [43.2, 9.8]],
+    "open_to": "pavilion wall",
+    "counter_w": 0.6,
+    "above_deck": [0, 1.15],
+    "render_z": [41.1, 42.25],
+    "z": [44.9, 46.05],
+    "sigma": 0.1,
+    "src": ["roof", "tour"],
+    "xy_sigma": 0.35,
+    "colour": "white top, light front",
+    "stools": 4
+   },
+   "lounge_NW": {
+    "zone": [[27.0, 10.0], [31.8, 14.5]],
+    "items": "dark green sofa 1.9 m at (30.7,11.4), light sofa at (31.6,11.8), 2-3 low tables or daybeds",
+    "sigma": 0.6,
+    "src": ["roof", "tour"]
+   },
+   "tower_end_group": {"xy": [20.6, 6.0], "items": "timber table with 4-6 chairs in front of core A", "sigma": 1.0, "src": ["tour"]},
+   "people": "about 60 visible over the whole deck"
+  },
+  "festoon_lights": {
+   "in_original": "none visible",
+   "src": ["broch_p5"],
+   "sigma": 0.7,
+   "bulb_spacing": 0.45,
+   "poles": [
+    {"xy": [23.65, 2.75], "h": 3.3, "what": "slim dark pole at the inner corner of the set-back balustrade"},
+    {"xy": [55.6, 0.35], "h": 3.3, "what": "slim dark pole at the front balustrade"}
+   ],
+   "strings": [
+    {"z_above_deck": [2.3, 3.0], "path": [[9.0, 17.6], [11.0, 10.8], [16.0, 6.4], [24.9, 11.2]], "note": "along the front of core A from tree to tree"},
+    {"z_above_deck": [2.2, 3.1], "path": [[32.5, 9.7], [37.0, 9.0], [41.5, 9.7], [44.7, 7.9], [49.0, 9.7]], "note": "along the pavilion front in two swags"},
+    {"z_above_deck": [2.2, 3.2], "path": [[51.3, 9.7], [57.9, 8.6], [55.6, 0.35]], "note": "to the pole at the balustrade"},
+    {"z_above_deck": [2.3, 3.3], "path": [[57.9, 8.6], [62.0, 9.0], [66.2, 6.4], [69.5, 3.0]], "note": "two parallel strings over the SE lounge"}
+   ]
+  },
+  "warm_light_brochure": "p5: bronze-lit lower edges of both canopies, warm wall washers on all timber faces, planters lit from below (p4 shows a light line under the planter boxes)",
+  "plan_sketch": "photogrammetry/roof_rectified.png in the working scratch folder; every outline above is drawn there on the rectified pictures"
+ }
+}

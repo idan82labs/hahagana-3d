@@ -1,0 +1,176 @@
+// Sky, sun, moon and everything that is lit by them. Physically based, one model for GPU, JS and the Rust engine (sky/model.js).
+//
+// GLSL   import { SKY } from './sky.js'  – include AFTER COMMON (it only needs `G`):
+//   vec3 skyRadiance(vec3 dir)               sky + clouds + far ground in kilonits, without the sun disc (uEnv, mip 0)
+//   vec3 envRadiance(vec3 dir, float rough)  the same, GGX prefiltered for a perceptual roughness (mips as envLod() in BRDF)
+//   vec3 skyIrradiance(vec3 n)               irradiance of sky + far ground in kilolux, without sun (uSkySH)
+//   vec3 applyAerial(vec3 color, vec3 wpos)  haze between uCamPos and wpos: 1 volume lookup + 1 exp; error < 4 % versus ray marching
+//        import { SKY_HD } – for mirrors / façade glass (2 more samplers: uSkyLut sampler2DArray, uSkyPano sampler2D):
+//   vec3 skyRadianceHD(vec3 dir)             full resolution sky and clouds; where the far view covers the sky in uEnv it returns uEnv
+// JS     create(ctx) -> {
+//   group, dome, update(dt), presets,        [{id, hours, he, en}]
+//   sunAt(hours) -> {elevation, azimuth, dir:[x,y,z] world, E:[r,g,b] kilolux}, crossings(el) -> [morning, evening, noon] in hours
+//   state                                    {time, elevation, azimuth, lux, night, ...} of the current frame (also ctx.sun)
+//   onEnv(fn) -> off                         fn({renderer, camera, face, target, center}) draws extra geometry (far view) into the reflection cube
+//   invalidateEnv()                          rebuild the cube (e.g. after the far view finished loading)
+//   setHorizon(fn(bearingDeg) -> deg)        optional skyline: the sun loses its direct light behind it
+//   readLatLong(w, h, {sun}) -> Float32Array RGBA, equirectangular like three.js (row 0 = nadir), for the path tracer
+// }
+// Written to G: uSunDir uSunE uSkySH uSkyLow uSkyZen uSunKeys uEnv uEnvMips uAerialTex uAerialRange uLampA uLampB uWet; added: uSkySun uSkyLut uSkyPano uSkyPar uNightZen uNightHor
+import * as THREE from 'three';
+import { G, LAYER } from './globals.js';
+import { sun, moon, planets, star, lst, dirWorld, crossings } from './sky/solar.js';
+import { ATMO, toRGB, sunIlluminance, skyIrradianceGround, opticalDepth, toTop } from './sky/model.js';
+import { ATMO_GLSL, AERIAL } from './sky/atmosphere.glsl.js';
+import { createAtmosphere } from './sky/atmosphere.js';
+import { createClouds } from './sky/clouds.js';
+import { createEnv, FULLSKY_GLSL } from './sky/env.js';
+import { STARS, starColor } from './sky/stars.js';
+import { pass, draw, guard, target2D, float as f, vec } from './sky/gpu.js';
+
+const V3 = () => new THREE.Vector3(), D = Math.PI / 180, lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+G.uSkySun ??= { value: new THREE.Vector3(0, 1, 0) };   // true direction of the sun, also below the horizon
+G.uSkyLut ??= { value: null }; G.uSkyPano ??= { value: null }; G.uSkyPar ??= { value: new THREE.Vector4(1, 0, 0, 0) }; G.uNightZen ??= { value: V3() }; G.uNightHor ??= { value: V3() }; G.uGroundGlow ??= { value: V3() };
+
+// effective rgb extinction (1/km at sea level) of air and haze for daylight, from the spectral model
+const eff = c => ATMO.toRGB.map(r => r.reduce((s, v, i) => s + v * c[i], 0) / r.reduce((s, v) => s + v, 0));
+export const SKY = /* glsl */`
+#ifndef SKY_GLSL
+#define SKY_GLSL
+#ifndef U_SKYSUN
+#define U_SKYSUN
+uniform vec3 uSkySun;
+#endif
+vec3 skyRadiance(vec3 d) { return textureLod(uEnv, d, 0.).rgb; }
+vec3 envRadiance(vec3 d, float rough) { return textureLod(uEnv, d, uEnvMips * rough * (1.7 - .7 * rough)).rgb; }
+// uSkySH = polynomial irradiance with folded constants: E(n) = c0 + c1 y + c2 z + c3 x + c4 xy + c5 yz + c6 (3zz-1) + c7 xz + c8 (xx-yy)
+vec3 skyIrradiance(vec3 n) {
+  return max(uSkySH[0] + uSkySH[1] * n.y + uSkySH[2] * n.z + uSkySH[3] * n.x + uSkySH[4] * (n.x * n.y) + uSkySH[5] * (n.y * n.z) + uSkySH[6] * (3. * n.z * n.z - 1.) + uSkySH[7] * (n.x * n.z) + uSkySH[8] * (n.x * n.x - n.y * n.y), vec3(0.));
+}
+vec3 aerialTransmittance(float d, float dy) { // d, dy in km: path length and climb
+  vec2 k = dy * vec2(.1205, ${f(1 / ATMO.mie.H)}), m = mix(1. - .5 * k, (1. - exp(-k)) / k, step(vec2(1e-3), abs(k))) * exp(-max(uCamPos.y, 0.) * vec2(.0001205, ${f(.001 / ATMO.mie.H)})); return exp(-d * (${vec(eff(ATMO.rayleigh))} * m.x + ${vec(eff(ATMO.mieExt))} * m.y));
+}
+vec3 applyAerial(vec3 color, vec3 wpos) {
+  vec3 v = wpos - uCamPos; float d = length(v); if (d < 20.) return color; v /= d;
+  float u = sqrt(max(0., .5 - .5 * dot(v.xz, uSkySun.xz) / max(length(v.xz) * length(uSkySun.xz), 1e-5))), w = sqrt(min(1., d / uAerialRange)); const vec3 N = vec3(${AERIAL.nx}., ${AERIAL.ny}., ${AERIAL.nz}.);
+  return color * aerialTransmittance(d * .001, v.y * d * .001) + textureLod(uAerialTex, (vec3(u, .5 + .5 * sign(v.y) * sqrt(abs(v.y)), w) * (N - 1.) + .5) / N, 0.).rgb;
+}
+#endif
+`;
+export const SKY_HD = /* glsl */`
+#ifndef SKY_HD_GLSL
+#define SKY_HD_GLSL
+${FULLSKY_GLSL}
+vec3 skyRadianceHD(vec3 d) { vec4 e = textureLod(uEnv, d, 0.); return d.y <= 0. ? e.rgb : mix(fullSky(d), e.rgb, e.a); }
+#endif
+`;
+
+export const PRESETS = [
+  { id: 'morning', hours: 7.75, he: 'בוקר', en: 'Morning' }, { id: 'noon', hours: 12.65, he: 'צהריים', en: 'Noon' }, { id: 'golden', hours: 18.45, he: 'שעת זהב', en: 'Golden hour' },
+  { id: 'sunset', hours: 19.12, he: 'שקיעה', en: 'Sunset' }, { id: 'blue', hours: 19.5, he: 'שעה כחולה', en: 'Blue hour' }, { id: 'night', hours: 21, he: 'לילה', en: 'Night' },
+];
+export const SUN_KEYS = [6 + 40 / 60, 8, 10, 12 + 40 / 60, 15, 17, 18 + 40 / 60];
+/** interpolation weights of the baked sun keys; the first / last key is held until uSunE has faded at the horizon */
+export function sunKeyWeights(t, out = new Float32Array(7)) { out.fill(0); const K = SUN_KEYS; if (t <= K[0]) out[0] = 1; else if (t >= K[6]) out[6] = 1; else { let i = 0; while (t > K[i + 1]) i++; const x = (t - K[i]) / (K[i + 1] - K[i]); out[i] = 1 - x; out[i + 1] = x; } return out; }
+
+/** lamp channels 0..1 from the daylight (horizontal lux) and the hour; mode auto | on | off (off = the building, the street stays automatic) */
+export function lampChannels(lux, t, mode = 'auto') {
+  const L = Math.log2(Math.max(lux, 1e-3)), dusk = (from, to) => smooth(Math.log2(from), Math.log2(to), L), work = smooth(6.3, 7.5, t) * (1 - .35 * smooth(20.2, 22, t));
+  const a = { office: work * (.34 + .66 * dusk(9000, 1100)), common: .75 + .25 * dusk(6000, 1000), facade: dusk(2200, 450), sign: dusk(5200, 900), street: dusk(900, 170), retail: smooth(6.2, 7, t) * (.55 + .45 * dusk(9000, 1300)) * (1 - .25 * smooth(21.3, 22, t)), screen: work, vehicle: dusk(3200, 700) };
+  if (mode === 'on') for (const k in a) a[k] = 1; if (mode === 'off') for (const k of ['office', 'common', 'facade', 'sign', 'retail', 'screen']) a[k] = 0; return a;
+}
+
+const DOME_FS = /* glsl */`${ATMO_GLSL}${FULLSKY_GLSL} layout(location=0) out vec4 o; in vec3 vDir;
+uniform vec4 uDisc, uMoon; uniform vec3 uMoonSun, uMoonL; uniform float uPixelAngle; // uDisc: x radius, y vertical squash by refraction, z 1 = visible, w cap (kilonits)
+float mh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); } float mn(vec2 p) { vec2 i = floor(p), q = p - i; q *= q * (3. - 2. * q); return mix(mix(mh(i), mh(i + vec2(1., 0.)), q.x), mix(mh(i + vec2(0., 1.)), mh(i + 1.), q.x), q.y); }
+void main() {
+  vec3 d = normalize(vDir), c = clearSky(d), bg = vec3(0.); float cs = dot(d, uSkySun), px = max(uPixelAngle, 1e-5);
+  if (uDisc.z > .5 && cs > .9998 && d.y > -.0008) { // sun: limb darkening per band, reddened and dimmed by its own path through the air
+    vec3 e = d - uSkySun * cs, up = normalize(vec3(0., 1., 0.) - uSkySun * uSkySun.y), rt = cross(up, uSkySun); float r = length(vec2(dot(e, rt), dot(e, up) / uDisc.y)) / uDisc.x, m = sqrt(max(0., 1. - r * r)), a = 1. - smoothstep(1. - px / uDisc.x, 1. + px / uDisc.x, r);
+    if (a > 0.) { const vec4 k = vec4(.50, .56, .62, .74); vec4 L = transmittance(RG + H0, max(d.y, .0002)) * (1. - k * (1. - m)) / (1. - k / 3.); vec3 s = max(TO_RGB * L, vec3(0.)) / (3.14159265 * uDisc.x * uDisc.x); bg += s * min(1., uDisc.w / max(dot(s, vec3(.2126, .7152, .0722)), 1e-6)) * a * smoothstep(-.0008, .0004, d.y); }
+  }
+  float cm = dot(d, uMoon.xyz); if (cm > .9999) { vec3 e = (d - uMoon.xyz * cm) / uMoon.w; float r = length(e), a = 1. - smoothstep(1. - px / uMoon.w, 1. + px / uMoon.w, r);
+    if (a > 0.) { vec3 n = e - uMoon.xyz * sqrt(max(0., 1. - r * r)); vec2 q = vec2(dot(e, normalize(cross(vec3(0., 1., 0.), uMoon.xyz))), e.y) * 1.6; float maria = mix(.62, 1., smoothstep(.35, .62, mn(q * 1.7 + 3.) * .65 + mn(q * 4.1) * .35)); bg += uMoonL * maria * a * (pow(max(0., dot(n, uMoonSun)), .7) + .0012); } }
+  if (d.y > 0.) { vec4 k = cloudAt(d); c = (c + bg) * k.a + k.rgb * uSkyPar.x; } else c += bg + uGroundGlow * smoothstep(0., .08, -d.y);
+  o = vec4(c, 1.);
+}`;
+
+export function create(ctx) {
+  const { renderer, store } = ctx, gl = renderer.getContext(), q = k => ctx.params?.get?.(k); gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_color_buffer_half_float'); gl.getExtension('OES_texture_float_linear');
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|software/i.test(`${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''}`), tier = ctx.quality?.name || 'high';
+  const size = +(q('skyres') || (soft ? 1024 : { low: 1024, medium: 1024, high: 2048, ultra: 2048 }[tier] || 2048)), envSize = +(q('envres') || (soft || tier === 'low' || tier === 'medium' ? 256 : 512)), instant = !!ctx.deterministic;
+
+  let atmo, clouds, env; const U = { uSkySun: G.uSkySun, uSkyLut: G.uSkyLut, uSkyPano: G.uSkyPano, uSkyPar: G.uSkyPar, uNightZen: G.uNightZen, uNightHor: G.uNightHor, uGroundGlow: G.uGroundGlow };
+  guard(renderer, () => { atmo = createAtmosphere(renderer, { uNightHor: G.uNightHor }); Object.assign(U, atmo.uniforms); clouds = createClouds(renderer, U, { size }); env = createEnv(renderer, U, { size: envSize }); });
+  G.uSkyLut.value = atmo.viewTexture; G.uSkyPano.value = clouds.texture; G.uAerialTex.value = atmo.aerialTexture; G.uAerialRange.value = AERIAL.range; G.uEnv.value = env.texture; G.uEnvMips.value = env.lodMax;
+
+  // ---------------------------------------------------------------- dome, stars
+  const DU = { ...U, uDisc: { value: new THREE.Vector4(ATMO.sunR, 1, 1, 2e4) }, uMoon: { value: new THREE.Vector4(0, 1, 0, .0045) }, uMoonSun: { value: V3() }, uMoonL: { value: V3() }, uClipFar: G.uClipFar ??= { value: 1 }, uPixelAngle: G.uPixelAngle ??= { value: .001 } };
+  const dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ name: 'sky', glslVersion: THREE.GLSL3, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, uniforms: DU, fragmentShader: DOME_FS,
+    vertexShader: 'uniform float uClipFar; out vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = vec4(p.xy, uClipFar * p.w, p.w); }' }));
+  dome.name = 'sky'; dome.frustumCulled = false; dome.renderOrder = 1e6; dome.layers.set(LAYER.OPAQUE); dome.userData = { sky: true, depthMaterial: null, shadowMaterial: null };
+  const nS = STARS.length + 2, sp = new Float32Array(nS * 3), sc = new Float32Array(nS * 3); STARS.forEach(([ra, de, v, bv], i) => { const a = ra * 15 * D, e = de * D, E = 10 ** (-.4 * (v + 14.18)) * 1e-3; sp.set([Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)], i * 3); sc.set(starColor(bv).map(x => x * E), i * 3); });
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('aE', new THREE.BufferAttribute(sc, 3)); const uEq = { value: new THREE.Matrix3() };
+  const stars = new THREE.Points(sg, new THREE.ShaderMaterial({ name: 'sky:stars', glslVersion: THREE.GLSL3, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, uniforms: { ...DU, uEq },
+    vertexShader: `${FULLSKY_GLSL} uniform mat3 uEq; uniform float uClipFar, uPixelAngle; in vec3 aE; out vec3 vE; void main() { vec3 d = gl_VertexID < ${STARS.length} ? uEq * position : position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * d, 1.); gl_Position = vec4(p.xy, uClipFar * p.w, p.w); gl_PointSize = 3.6; float y = max(d.y, .01);
+      vE = d.y < .005 ? vec3(0.) : aE * exp(-vec3(.17, .25, .42) / y) * cloudAt(d).a / (uPixelAngle * uPixelAngle * 2.6); }`, fragmentShader: 'layout(location=0) out vec4 o; in vec3 vE; void main() { vec2 p = (gl_PointCoord - .5) * 3.6; o = vec4(vE * exp(-dot(p, p) * 1.2), 1.); }' }));
+  stars.name = 'sky:stars'; stars.frustumCulled = false; stars.renderOrder = 1e6 + 1; stars.layers.set(LAYER.OPAQUE); stars.userData = { sky: true, depthMaterial: null, shadowMaterial: null };
+  const group = new THREE.Group(); group.name = 'sky'; group.add(dome, stars);
+
+  // ---------------------------------------------------------------- light of the current moment (CPU, exact, no latency)
+  const state = { time: NaN, elevation: 0, azimuth: 0, lux: 0, night: 0, sunVisible: 1, scale: 1 }, target = new Float32Array(64); let horizon = null, cloudT = 1, lastDir = V3(), moonUp = false, sunRaw = [0, 0, 0], ready = false;
+  const sunE = el => { if (el < -.35) return [0, 0, 0]; return sunIlluminance(el); };
+  function relight(t) {
+    const s = sun(t), m = moon(t), el = s.el, mu = Math.sin(el * D), dir = dirWorld(s.az, el), E = sunE(el), sk = toRGB(skyIrradianceGround(mu)), blocked = horizon ? smooth(-.3, .3, el - horizon(s.az)) : 1; sunRaw = E.map(v => v * blocked);
+    const lux = (lum(sk) + lum(sunRaw) * Math.max(0, mu)) * 1000, dark = 1 - smooth(-3, 1, Math.log10(Math.max(lux, 1e-4))); Object.assign(state, { time: t, elevation: el, azimuth: s.az, lux, night: dark, moon: { elevation: m.el, azimuth: m.az, phase: m.phase } });
+    G.uSkySun.value.set(...dir); const ref = lum(sk) / Math.PI + 4e-6; state.scale = ref; G.uSkyPar.value.x = ref;
+    // direct light: the sun, then the moon (a crescent of 24 % on this date: ~0.01 lux) once the sun has no light left
+    moonUp = el < -5 && m.el > 2; const w = moonUp ? dirWorld(m.az, m.el) : dirWorld(s.az, Math.max(el, -.3)); G.uSunDir.value.set(...w);
+    DU.uDisc.value.set(ATMO.sunR, 1 - .17 * Math.exp(-Math.max(el, 0) / 1.6), el > -.4 ? 1 : 0, 2e4); const T = opticalDepth(ATMO.Rg + ATMO.hView, Math.sin(Math.max(m.el, .5) * D), toTop(ATMO.Rg + ATMO.hView, Math.sin(Math.max(m.el, .5) * D)), 24).map(x => Math.exp(-x)), mt = toRGB(T).map(v => v / 131);
+    DU.uMoon.value.set(...dirWorld(m.az, m.el), .2725 / m.r); DU.uMoonSun.value.set(...dirWorld(s.az, s.geo)); DU.uMoonL.value.set(2.9 * mt[0], 2.75 * mt[1], 2.5 * mt[2]).multiplyScalar(m.el > -.3 ? 1 : 0);
+    state.moonE = moonUp ? mt.map(v => v * 2.7e-4 * 10 ** (-.4 * (.026 * (180 - m.elong) + 4e-9 * (180 - m.elong) ** 4))) : [0, 0, 0];
+    // lamps, then the light they leave in the haze and on the streets around
+    const L = state.lamps = lampChannels(lux, t, store.get('lights')); G.uLampA.value.set(L.office, L.common, L.facade, L.sign); G.uLampB.value.set(L.street, L.retail, L.screen, L.vehicle);
+    G.uNightZen.value.set(3.4e-5, 5.0e-5, 1.2e-4).multiplyScalar(.1 + .9 * L.street); G.uNightHor.value.set(1.7e-4, 1.4e-4, 1.5e-4).multiplyScalar(.1 + .9 * L.street); // skyglow of the bay area: 0.05 cd/m2 overhead, 0.15 at the horizon
+    G.uGroundGlow.value.set(5.2e-4, 3.7e-4, 2.1e-4).multiplyScalar(L.street);
+    sunKeyWeights(t, G.uSunKeys.value); const th = lst(t), e1 = star(0, 0, th), e2 = star(6, 0, th), e3 = star(0, 90, th), c = [e1, e2, e3].map(h => dirWorld(h.az, h.el)); uEq.value.set(c[0][0], c[1][0], c[2][0], c[0][1], c[1][1], c[2][1], c[0][2], c[1][2], c[2][2]);
+    planets(t).forEach((p, i) => { const k = (STARS.length + i) * 3, E1 = 10 ** (-.4 * (p.mag + 14.18)) * 1e-3; sg.attributes.position.array.set(dirWorld(p.az, p.el), k); sg.attributes.aE.array.set([E1, E1, E1 * .92], k); }); sg.attributes.position.needsUpdate = sg.attributes.aE.needsUpdate = true; stars.visible = el < 2;
+    clouds.light(el); direct(); if (lastDir.angleTo(G.uSunDir.value) > 3e-4) { lastDir.copy(G.uSunDir.value); ctx.pipeline?.invalidateShadows?.(); } ctx.emit?.('sun', state);
+  }
+  function direct() { const k = cloudT; state.sunVisible = k; if (moonUp) G.uSunE.value.set(...state.moonE); else G.uSunE.value.set(sunRaw[0] * k, sunRaw[1] * k, sunRaw[2] * k); state.E = G.uSunE.value.toArray(); }
+  function applyIntegrals(f) { // f = blend factor towards the latest integrals of the cube
+    const t = target, mixv = (v, o) => { v.x += (t[o] - v.x) * f; v.y += (t[o + 1] - v.y) * f; v.z += (t[o + 2] - v.z) * f; }; for (let i = 0; i < 9; i++) mixv(G.uSkySH.value[i], i * 4); for (let i = 0; i < 4; i++) mixv(G.uSkyLow.value[i], (9 + i) * 4); mixv(G.uSkyZen.value, 52); cloudT += (.04 + .96 * clamp(t[60]) ** .38 - cloudT) * f; direct(); // most of what a thin cloud takes from the beam continues within a few degrees of the sun: still sunlight for a building
+  }
+
+  // ---------------------------------------------------------------- scheduling
+  let dirty = true, envDirty = true, job = null, aer = 0, weather = store.get('weather') || 'clear', changing = false, wetGoal = weather === 'wet' ? 1 : 0, envAge = 0, clock = 0; clouds.setWeather(weather, 1); clouds.drift(0); G.uWet.value = wetGoal;
+  store.on('weather', w => { weather = w || 'clear'; wetGoal = weather === 'wet' ? 1 : 0; changing = true; }); store.on('lights', () => { dirty = true; });
+  function* envJob() { env.faces(); yield; env.prefilter(0, 2); yield; env.prefilter(2, env.levels); yield; const p = env.integrals(false); let done = false; p.then(b => { target.set(b); done = true; }).catch(() => { done = true; }); while (!done) yield; env.swap(); G.uEnv.value = env.texture; }
+  function full() { // everything at once: first frame and reproducible screenshots
+    atmo.update(state.elevation, 1 / state.scale); clouds.all(); env.faces(); env.prefilter(); target.set(env.integrals(true)); env.swap(); G.uEnv.value = env.texture; applyIntegrals(1); applyIntegrals(1); aer = AERIAL.nz; envDirty = false; job = null; ready = true;
+  }
+  function update(dt = 0) {
+    const t = store.get('time'); let relit = false; clock += dt;
+    if (changing) { changing = clouds.setWeather(weather, instant ? 1 : 1 - Math.exp(-dt * 2.2)); G.uWet.value = instant ? wetGoal : G.uWet.value + (wetGoal - G.uWet.value) * (1 - Math.exp(-dt * 1.2)); dirty = true; }
+    if (t !== state.time || dirty) { relight(t); dirty = false; relit = true; }
+    if (!ready || instant) { if (relit || envDirty) guard(renderer, full); return; }
+    clouds.drift(clock); guard(renderer, () => {
+      if (relit) { atmo.update(state.elevation, 1 / state.scale, { from: 0, to: 0 }); clouds.coarse(); envDirty = true; aer = 0; envAge = 0; } else if (clouds.sharp) clouds.step(1); else { clouds.step(4); if (clouds.sharp) envDirty = true; }
+      if (aer < AERIAL.nz) { atmo.update(state.elevation, 1 / state.scale, { layers: [], from: aer, to: Math.min(AERIAL.nz, aer + 16) }); aer += 16; }
+      envAge += dt; if (!job && (envDirty || envAge > 4)) { job = envJob(); envDirty = false; envAge = 0; } if (job?.next().done) job = null;
+    });
+    applyIntegrals(1 - Math.exp(-dt * 14));
+  }
+
+  // ---------------------------------------------------------------- equirectangular export (path tracer)
+  function readLatLong(w = 1024, h = 512, { sun: withSun = false } = {}) {
+    const rt = target2D(w, h, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), m = pass('latlong', `${FULLSKY_GLSL} layout(location=0) out vec4 o; in vec2 vUv; uniform vec3 uE; void main() { float a = (vUv.x - .5) * 6.283185307, e = (vUv.y - .5) * 3.141592654; vec3 d = vec3(cos(e) * cos(a), sin(e), cos(e) * sin(a)), c = fullSky(d); if (dot(d, uSkySun) > cos(.00465)) c += uE; o = vec4(c, 1.); }`, { ...U, uE: { value: V3() } }), px = new Float32Array(w * h * 4);
+    if (withSun) m.uniforms.uE.value.copy(G.uSunE.value).divideScalar(Math.PI * ATMO.sunR ** 2); guard(renderer, () => { draw(renderer, m, rt); renderer.readRenderTargetPixels(rt, 0, 0, w, h, px); }); rt.dispose(); m.dispose(); return px;
+  }
+  const api = {
+    group, dome, presets: PRESETS, state, crossings: (el, ...a) => crossings(el, ...a), sunAt: t => { const s = sun(t); return { elevation: s.el, azimuth: s.az, dir: dirWorld(s.az, s.el), E: sunE(s.el) }; }, update, readLatLong,
+    onEnv(fn) { const eye = V3(), h = a => { const p = G.uCamPos.value; eye.copy(p); p.copy(a.center); try { fn(a); } finally { p.copy(eye); } }; env.hooks.push(h); envDirty = true; return () => { const i = env.hooks.indexOf(h); if (i >= 0) env.hooks.splice(i, 1); envDirty = true; }; }, invalidateEnv() { envDirty = true; }, setHorizon(fn) { horizon = fn; dirty = true; },
+    _: { atmo, clouds, env, U }, dispose() { atmo.dispose(); clouds.dispose(); env.dispose(); dome.material.dispose(); dome.geometry.dispose(); stars.material.dispose(); sg.dispose(); },
+  };
+  ctx.sun = state; return api;
+}

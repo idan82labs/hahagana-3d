@@ -4,8 +4,12 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>STATUS Business House · Nesher</title>
+<title>STATUS Business House · נשר</title>
 <meta name="description" content="Interactive real-time 3D model of STATUS Business House, Nesher: the building, its offices, fit-out options and surroundings.">
+<meta name="theme-color" content="#0f1520">
+<link rel="icon" href="assets/ui/logo-mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/ui/fonts/assistant-hebrew-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/ui/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": {
@@ -17,7 +21,13 @@
 <body>
 <canvas id="view" tabindex="0" aria-label="3D view"></canvas>
 <div id="ui"></div>
-<div id="boot" role="status" aria-live="polite"><div class="boot-card"><div class="boot-logo">STATUS</div><div class="boot-bar"><i></i></div><div class="boot-text"></div></div></div>
+<div id="boot" role="status" aria-live="polite"><div class="boot-card"><i></i>
+<div class="boot-logo" role="img" aria-label="STATUS Business House"></div>
+<div class="boot-line" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="STATUS"><b></b></div>
+<div class="boot-row"><span class="boot-step"></span><span class="boot-count" aria-hidden="true"></span></div>
+<p class="boot-text"></p>
+<noscript><p>המודל דורש JavaScript · This model needs JavaScript</p></noscript></div></div>
+<script type="module" src="src/ui/boot.js"></script>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

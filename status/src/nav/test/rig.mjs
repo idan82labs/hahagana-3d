@@ -1,0 +1,13 @@
+// The camera that three.js ends up with, compared with the solver's own pinhole for every matched picture of data/shots.json (all windows that
+// have the picture's proportions must agree to a hundredth of a pixel), and rig.ray / rig.project against the camera matrices.
+import { bench } from './headless.mjs'; import { ok, done, shots, D2R } from './kit.mjs';
+const PTS = [[0, 0, 0], [0, 0, 44.9], [70.1, 0, 10], [0, 27, 48], [35, 0, 20], [15.5, -.2, 3], [60, 27, 30]]; let n = 0, worst = 0;
+for (const [name, s] of Object.entries(shots)) {
+  if (!s.pp) continue; const [W, H] = s.size || [1280, 720], b = await bench({ params: `data=fixture&manual=1&frames=2&shot=${name}`, w: W, h: H }), c = T.ctx.camera, V = T.THREE.Vector3; T.frame(1 / 60);
+  const rel = [0, 1, 2].map(i => s.look[i] - s.eye[i]), y = Math.atan2(rel[0], rel[1]), p = Math.asin(rel[2] / Math.hypot(...rel)), r = (s.roll || 0) * D2R, f = H / 2 / Math.tan(s.fov * D2R / 2), F = [Math.cos(p) * Math.sin(y), Math.cos(p) * Math.cos(y), Math.sin(p)], R0 = [Math.cos(y), -Math.sin(y), 0], U0 = [R0[1] * F[2] - R0[2] * F[1], R0[2] * F[0] - R0[0] * F[2], R0[0] * F[1] - R0[1] * F[0]], R = R0.map((v, i) => Math.cos(r) * v - Math.sin(r) * U0[i]), U = R0.map((v, i) => Math.sin(r) * v + Math.cos(r) * U0[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; let e = 0, e2 = 0;
+  for (const q of PTS) { const d = q.map((v, i) => v - s.eye[i]), w = dot(d, F); if (w < 1) continue; const u = s.pp[0] * W + f * dot(d, R) / w, v = s.pp[1] * H - f * dot(d, U) / w, k = new V(q[0], q[2], -q[1]).project(c), g = T.nav.project(q), h = T.nav.debug.rig.ray(g.x, g.y), l = Math.hypot(...d); e = Math.max(e, Math.hypot((k.x + 1) / 2 * W - u, (1 - k.y) / 2 * H - v)); e2 = Math.max(e2, Math.hypot(g.x - u, g.y - v), Math.hypot(...h.d.map((v, i) => v - d[i] / l)) * f); }
+  ok(e < .01, `${name}: ${e.toExponential(1)} px off the solved camera`); ok(e2 < .01, `${name}: ray/project ${e2.toExponential(1)} px`); worst = Math.max(worst, e, e2); n++; await b.close();
+  // a wide window shows the same picture with more on both sides
+  { const W2 = Math.round(H * 1.9), b2 = await bench({ params: `data=fixture&manual=1&frames=2&shot=${name}`, w: W2, h: H }); T.frame(1 / 60); let e = 0; for (const q of PTS) { const d = q.map((v, i) => v - s.eye[i]), w = dot(d, F); if (w < 1) continue; const g = T.nav.project(q); e = Math.max(e, Math.hypot(g.x - (W2 - W) / 2 - s.pp[0] * W - f * dot(d, R) / w, g.y - s.pp[1] * H + f * dot(d, U) / w)); } ok(e < .01, `${name}: frame centred in a wide window (${e.toExponential(1)} px)`); await b2.close(); }
+}
+console.log(`${n} matched pictures, largest deviation ${worst.toExponential(1)} px`); done('rig'); process.exit();

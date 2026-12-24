@@ -1,0 +1,9 @@
+# Only read when cargo runs inside status/engine. Build products stay out of the repository.
+[build]
+target-dir = "/tmp/claude-0/s/725425805060/scratchpad/cargo-target"
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=x86-64-v3"]          # AVX2 + FMA + BMI: the BVH8 path of rt-core/src/simd.rs
+
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128,+bulk-memory,+nontrapping-fptoint,+sign-ext,+mutable-globals"]

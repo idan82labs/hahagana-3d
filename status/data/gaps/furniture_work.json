@@ -1,0 +1,44 @@
+[
+ {
+  "item": "work and decor furniture, product types",
+  "what_is_missing": "No furniture schedule, brand or finish list exists in the references; the plans show desks and chairs as symbols and the brochure shows only the general mood.",
+  "what_we_assumed": "Own generic designs in the brochure's mood: white laminate with oak lipping, white or black steel, mesh-back task chairs, muted textiles. Sizes come from data/furniture_catalog.json.",
+  "confidence": 0.6
+ },
+ {
+  "item": "sizes that differ from the catalogue",
+  "what_is_missing": "The catalogue gives round figures; some do not match a buildable object.",
+  "what_we_assumed": "Measured sizes are in data/furniture.d/furniture_work.json. chair_task 0.64 x 0.57 (five-star base, footprint is not square); desk_divider is 28 mm thick but its feet are 0.10 m deep; shelf_wall is 0.35 m deep, plant leaves hang 0.06 m over the front; cabinet, lockers and pedestal depth includes handles or fronts (+0.02 m); laptop 0.29 m deep because the lid leans back; desk_clutter_a / _b are 0.17 and 0.21 m high.",
+  "confidence": 0.8
+ },
+ {
+  "item": "desk cable entry and screen position",
+  "what_is_missing": "Nothing defines where screens stand on a desk.",
+  "what_we_assumed": "Every desk has a cable entry at (0, 0.297) in its own frame. Fields 'place' in the fragment give the offset from the desk centre at which the leads of pc_monitor, pc_monitor_b and pc_dual end in that entry (or the arm is clamped to the rear edge). desk_clutter_a / _b use the desk centre as origin and were tested for collisions with all three screens and the laptop.",
+  "confidence": 0.9
+ },
+ {
+  "item": "screen contents",
+  "what_is_missing": "No tenant software or content is known.",
+  "what_we_assumed": "Neutral invented interfaces without readable text: report, dashboard, floor plan drawing, mail, printer menu; the laptop shows the project's own STATUS mark (data/brand/logo.json). Screen white is about 300 cd/m2 (0.30 knits, channel 'screen').",
+  "confidence": 0.7
+ },
+ {
+  "item": "lamp brightness",
+  "what_is_missing": "No lighting design for loose lamps.",
+  "what_we_assumed": "Linen shade of floor_lamp glows with 550 cd/m2 (channel 'office'); the LED discs use the shared material lamp_office. The meshes emit, but no light sources are attached to them.",
+  "confidence": 0.5
+ },
+ {
+  "item": "wall art, books, plants on shelves",
+  "what_is_missing": "The brochure shows generic framed prints and shelf styling that must not be copied.",
+  "what_we_assumed": "Own abstract compositions (hills of the Carmel ridge, arches, leaves) modelled as cut-paper relief; muted book and file colours; no titles, names or logos.",
+  "confidence": 0.7
+ },
+ {
+  "item": "locker numbering and layout",
+  "what_is_missing": "Number of lockers per office is unknown.",
+  "what_we_assumed": "One cabinet = 4 x 2 doors, numbered 01-08 from the viewer's left, top row first. Every instance shows the same numbers.",
+  "confidence": 0.5
+ }
+]

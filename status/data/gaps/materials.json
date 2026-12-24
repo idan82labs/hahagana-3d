@@ -1,0 +1,26 @@
+[
+ {
+  "item": "facade glazing transmittance (daylight inside the rooms)",
+  "what_is_missing": "No glazing specification (light transmittance, tint) in the brochure or plans.",
+  "what_we_assumed": "Mean transmittance rgb 0.42 / 0.47 / 0.48 of a solar control double glazing (uniform uGlassT in src/render/materials.js); glass.js can overwrite it with its own value.",
+  "confidence": 0.5
+ },
+ {
+  "item": "lamp levels of rooms without modelled luminaires",
+  "what_is_missing": "No lighting design. Offices whose ceiling lights are not in the GLBs have no known illuminance.",
+  "what_we_assumed": "420 lux mean at 100 % dimmer, warm white; as soon as luminaires exist in the lights / ceiling nodes or as instanced assets their real emitting area and luminance are used instead.",
+  "confidence": 0.6
+ },
+ {
+  "item": "downward share of pendants and floor lamps",
+  "what_is_missing": "No photometric files for the lamp models.",
+  "what_we_assumed": "45 % of the light emitted by the glowing surface of an instanced lamp reaches the room below it.",
+  "confidence": 0.5
+ },
+ {
+  "item": "reflections of the building in wet ground and car paint",
+  "what_is_missing": "No screen-space or ray-traced reflections for rough opaque surfaces in the raster renderer.",
+  "what_we_assumed": "An outline prism of the typical floor with a painted emission map (lit offices at random, 72 % on; every second shop sign on). It is a stand-in and does not follow the state of single offices.",
+  "confidence": 0.6
+ }
+]

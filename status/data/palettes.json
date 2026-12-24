@@ -1,0 +1,78 @@
+{
+ "oak": {
+  "name_he": "אלון",
+  "name_en": "Oak",
+  "floor": "floor_office",
+  "accent": "paint_petrol",
+  "wood": "wood_oak",
+  "fabric_a": "fabric_slate",
+  "fabric_b": "fabric_camel",
+  "metal": "metal_white",
+  "laminate": "laminate_white",
+  "by_id": {
+   "acoustic_felt": "felt_petrol"
+  },
+  "swatches": [
+   "#c49c6e",
+   "#31475c",
+   "#b98b5e"
+  ]
+ },
+ "graphite": {
+  "name_he": "גרפיט",
+  "name_en": "Graphite",
+  "floor": "carpet_graphite",
+  "accent": "paint_graphite",
+  "wood": "wood_smoked",
+  "fabric_a": "fabric_charcoal",
+  "fabric_b": "leather_cognac",
+  "metal": "metal_black",
+  "laminate": "laminate_dark",
+  "by_id": {
+   "acoustic_felt": "felt_graphite"
+  },
+  "swatches": [
+   "#33363a",
+   "#4b3c31",
+   "#7e4a2a"
+  ]
+ },
+ "sand": {
+  "name_he": "חול",
+  "name_en": "Sand",
+  "floor": "carpet_sand",
+  "accent": "paint_clay",
+  "wood": "wood_ash",
+  "fabric_a": "fabric_linen",
+  "fabric_b": "fabric_terracotta",
+  "metal": "metal_sand",
+  "laminate": "laminate_cashmere",
+  "by_id": {
+   "acoustic_felt": "felt_clay"
+  },
+  "swatches": [
+   "#d8c8b0",
+   "#c4b7a2",
+   "#b0836a"
+  ]
+ },
+ "olive": {
+  "name_he": "זית",
+  "name_en": "Olive",
+  "floor": "wood_oak_floor",
+  "accent": "paint_olive",
+  "wood": "wood_walnut",
+  "fabric_a": "fabric_moss",
+  "fabric_b": "fabric_oat",
+  "metal": "bronze_dark",
+  "laminate": "laminate_white",
+  "by_id": {
+   "acoustic_felt": "felt_olive"
+  },
+  "swatches": [
+   "#7c5940",
+   "#61654d",
+   "#d2c7b4"
+  ]
+ }
+}

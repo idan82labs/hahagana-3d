@@ -1,0 +1,159 @@
+// SVG drawings generated from the plan data: floor plan, fit-out thumbnails, key plans of the views, small glyphs.
+// Input is the building frame B in metres (x along Bar-Yehuda, y away from it); drawings always keep the brochure orientation:
+// Bar-Yehuda at the bottom, never mirrored, whatever the interface language.
+import { s } from './dom.js';
+import { t, num, rtl } from './i18n.js';
+
+const f2 = v => +v.toFixed(2), XY = p => `${f2(p[0])} ${f2(-p[1])}`;
+export const ring = P => (P?.length ? `M${P.map(XY).join('L')}Z` : '');
+export const bounds = (...polys) => { const b = [1e9, 1e9, -1e9, -1e9]; for (const P of polys) for (const [x, y] of P || []) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); } return b; };
+export const pip = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
+export const area = P => Math.abs(P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+const edgeDist = (P, x, y, ky = 1) => { let d = 1e9; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const ax = P[j][0], ay = P[j][1] * ky, bx = P[i][0] - ax, by = P[i][1] * ky - ay, l = bx * bx + by * by, u = l ? Math.min(1, Math.max(0, ((x - ax) * bx + (y * ky - ay) * by) / l)) : 0; d = Math.min(d, Math.hypot(ax + bx * u - x, ay + by * u - y * ky)); } return d; };
+/** centre of the roomiest spot of a polygon (labels are wider than tall, so vertical distances count more) */
+export function heart(P, ky = 1.35) {
+  const [x0, y0, x1, y1] = bounds(P); let best = [(x0 + x1) / 2, (y0 + y1) / 2], bd = -1, cx = best[0], cy = best[1], sx = (x1 - x0) / 2, sy = (y1 - y0) / 2;
+  for (let k = 0; k < 3; k++) { for (let i = -7; i <= 7; i++) for (let j = -7; j <= 7; j++) { const x = cx + sx * i / 7, y = cy + sy * j / 7; if (!pip(P, x, y)) continue; const d = edgeDist(P, x, y, ky); if (d > bd) { bd = d; best = [x, y]; } } [cx, cy] = best; sx /= 5; sy /= 5; }
+  return best;
+}
+/** interior points of a polygon, roomiest first – candidates for its label */
+function spots(P) { const [x0, y0, x1, y1] = bounds(P), l = [], n = 13; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = x0 + (x1 - x0) * (i + .5) / n, y = y0 + (y1 - y0) * (j + .5) / n; if (pip(P, x, y)) l.push([x, y, edgeDist(P, x, y, 1.35)]); } return [heart(P), ...l.sort((a, b) => b[2] - a[2])]; }
+const fits = (P, x, y, w, h) => [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].every(([a, b]) => pip(P, x + a * w / 2, y + b * h / 2));
+
+// --- furniture symbols ----------------------------------------------------------------------------------------------------------------
+const SKIP = /^(pc_|laptop|desk_clutter|desk_lamp|desk_divider|pedestal|waste|coffee_machine|water_bar|books|shelf_decor|lamp_|diffuser|duct|vase|door_|kitchen_wall|mirror|basin_counter|hand_dryer|mamad_|fire_cab)/;
+const KIND = [['chair', /^(chair_|armchair|cafe_chair|roof_rope|lobby_armchair)/], ['sofa', /(sofa|waiting_bench)/], ['desk', /^desk_/], ['front', /(reception_desk|lobby_desk|cafe_counter)/], ['plant', /(plant_|olive|planter|_palm)/], ['med', /^(exam_bed|dental|med_trolley|basin_clinic|scale)/], ['line', /^(tv_wall|whiteboard|acoustic|wall_art|gallery_painting|lobby_screen)/], ['rug', /^rug_/], ['round', /(round|pouf|stool|floor_lamp|exam_lamp|side_|parasol|coat_stand)/], ['table', /table|dining/], ['store', /./]];
+const SIZE = { desk_bench: [1.6, .8], desk_exec: [1.6, .8], desk_sitstand: [1.6, .8], chair_task: [.64, .64], chair_meeting: [.6, .6], chair_visitor: [.56, .56] };
+/** items of a fit-out -> one path string per drawing class */
+export function furniture(items, sizes = {}) {
+  const o = { rug: '', desk: '', table: '', store: '', seat: '', soft: '', med: '', plant: '', thin: '' };
+  for (const it of items || []) {
+    const id = it.id || '', p = it.p; if (!p || SKIP.test(id)) continue; const [w, d] = it.wd || sizes[id]?.size || SIZE[id] || [.6, .6], k = KIND.find(([, re]) => re.test(id))[0];
+    const a = (it.rot || 0) * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), at = (u, v) => `${f2(p[0] + u * c - v * n)} ${f2(-(p[1] + u * n + v * c))}`, box = (x0, y0, x1, y1) => `M${at(x0, y0)}L${at(x1, y0)}L${at(x1, y1)}L${at(x0, y1)}Z`, disc = r => `M${f2(p[0] - r)} ${f2(-p[1])}a${f2(r)} ${f2(r)} 0 1 0 ${f2(2 * r)} 0a${f2(r)} ${f2(r)} 0 1 0 ${f2(-2 * r)} 0Z`, hw = w / 2, hd = d / 2;
+    if (k === 'chair') { const big = w > .66, e = big ? 'soft' : 'seat'; o[e] += box(-hw * .92, -hd * .92, hw * .92, hd * .92); if (big) o.thin += `M${at(-hw * .9, -hd * .55)}L${at(hw * .9, -hd * .55)}`; }
+    else if (k === 'sofa') { o.soft += box(-hw, -hd, hw, hd); o.thin += `M${at(-hw, -hd * .45)}L${at(hw, -hd * .45)}`; } else if (k === 'desk') { o.desk += box(-hw, -hd, hw, hd); if (w > 1.2) o.thin += `M${at(-.26, hd * .45)}L${at(.26, hd * .45)}`; }
+    else if (k === 'round') o[/table/.test(id) ? 'table' : 'seat'] += disc(hw); else if (k === 'plant') o.plant += /trough|planter/.test(id) ? box(-hw, -hd, hw, hd) : disc(hw * .8); else if (k === 'table') o.table += box(-hw, -hd, hw, hd); else if (k === 'front') o.table += box(-hw, -hd, hw, hd);
+    else if (k === 'med') { o.med += box(-hw, -hd, hw, hd); if (d > 1.5) o.thin += `M${at(-hw, hd * .6)}L${at(hw, hd * .6)}`; } else if (k === 'line') o.thin += `M${at(-hw, 0)}L${at(hw, 0)}`; else if (k === 'rug') o.rug += /round/.test(id) ? disc(hw) : box(-hw, -hd, hw, hd); else o.store += box(-hw, -hd, hw, hd);
+  }
+  return o;
+}
+/** boxes [x0, y0, x1, y1] of furniture and partitions, so that office tags can keep clear of them */
+const blocks = (l, sizes = {}) => (l ? [...(l.items || []).filter(it => it.p && !SKIP.test(it.id) && !/^rug_/.test(it.id)).map(it => { const [w, d] = it.wd || sizes[it.id]?.size || SIZE[it.id] || [.6, .6], a = (it.rot || 0) * Math.PI / 180, c = Math.abs(Math.cos(a)), n = Math.abs(Math.sin(a)), hw = (w * c + d * n) / 2, hh = (w * n + d * c) / 2; return [it.p[0] - hw, it.p[1] - hh, it.p[0] + hw, it.p[1] + hh]; }), ...(l.walls || []).filter(w => w.a && w.b).map(({ a, b }) => [Math.min(a[0], b[0]) - .06, Math.min(a[1], b[1]) - .06, Math.max(a[0], b[0]) + .06, Math.max(a[1], b[1]) + .06])] : []);
+const clash = (B, x, y, w, h) => { let sum = 0; for (const b of B) { const u = Math.min(b[2], x + w / 2) - Math.max(b[0], x - w / 2), v = Math.min(b[3], y + h / 2) - Math.max(b[1], y - h / 2); if (u > 0 && v > 0) sum += u * v + .1; } return sum; };
+const furnLayer = o => ['rug', 'desk', 'table', 'store', 'soft', 'seat', 'med', 'plant', 'thin'].filter(k => o[k]).map(k => s(`path.f-${k}`, { d: o[k] }));
+
+/** walls as thick lines, cut where doors are: [{kind, t, d}] */
+function wallPaths(walls, doors) {
+  const by = new Map(), cut = new Map(); for (const d of doors || []) if (d.wall && d.c) (cut.get(d.wall) || cut.set(d.wall, []).get(d.wall)).push(d);
+  for (const w of walls || []) {
+    const [ax, ay] = w.a, dx = w.b[0] - ax, dy = w.b[1] - ay, L = Math.hypot(dx, dy); if (L < .02) continue; const at = q => XY([ax + dx * q / L, ay + dy * q / L]);
+    let seg = [[0, L]]; for (const d of cut.get(w.id) || []) { const c = ((d.c[0] - ax) * dx + (d.c[1] - ay) * dy) / L, a = c - (d.w || .9) / 2, b = c + (d.w || .9) / 2; seg = seg.flatMap(([p, q]) => (b <= p || a >= q ? [[p, q]] : [[p, a], [b, q]].filter(r => r[1] - r[0] > .04))); }
+    const k = `${/glass/.test(w.kind) ? 'glass' : /core|mamad|ext|shaft/.test(w.kind) ? 'core' : /wc|partition/.test(w.kind) ? 'part' : /parapet/.test(w.kind) ? 'rail' : 'demise'}|${w.t || .1}`; by.set(k, (by.get(k) || '') + seg.map(([p, q]) => `M${at(p)}L${at(q)}`).join(''));
+  }
+  return [...by].map(([k, d]) => { const [kind, th] = k.split('|'); return s(`path.w-${kind}`, { d, style: { '--t': th } }); });
+}
+function doorArcs(doors) {
+  let d = ''; for (const q of doors || []) { if (!q.hinge || !q.open_to) continue; const end = [2 * q.c[0] - q.hinge[0], 2 * q.c[1] - q.hinge[1]], r = f2(Math.hypot(q.open_to[0] - q.hinge[0], q.open_to[1] - q.hinge[1])), k = (q.open_to[0] - q.hinge[0]) * (end[1] - q.hinge[1]) - (q.open_to[1] - q.hinge[1]) * (end[0] - q.hinge[0]) > 0 ? 0 : 1; d += `M${XY(q.hinge)}L${XY(q.open_to)}A${r} ${r} 0 0 ${k} ${XY(end)}`; }
+  return d && s('path.p-door', { d });
+}
+const solidPath = list => (list || []).map(o => (o.poly ? ring(o.poly) : o.c ? `M${f2(o.c[0] - o.r)} ${f2(-o.c[1])}a${o.r} ${o.r} 0 1 0 ${2 * o.r} 0a${o.r} ${o.r} 0 1 0 ${-2 * o.r} 0Z` : '')).join('');
+function stairPath(list) {
+  let d = ''; for (const q of list || []) { if (!q.poly) continue; const [x0, y0, x1, y1] = bounds(q.poly), v = Math.abs(q.direction_up?.[1] ?? 1) >= Math.abs(q.direction_up?.[0] ?? 0); d += ring(q.poly); if (v) for (let y = y0 + .3; y < y1; y += .3) d += `M${XY([x0, y])}L${XY([x1, y])}`; else for (let x = x0 + .3; x < x1; x += .3) d += `M${XY([x, y0])}L${XY([x, y1])}`; }
+  return d;
+}
+const liftPath = list => (list || []).map(e => { const P = e.shaft || e.car; if (!P?.length) return ''; const [x0, y0, x1, y1] = bounds(P); return `${ring(P)}M${XY([x0, y0])}L${XY([x1, y1])}M${XY([x0, y1])}L${XY([x1, y0])}`; }).join('');
+
+// north in plan: bearing 0° = 152.3° counter-clockwise from +x (CONTRACT.md section 1)
+export const NORTH = [-.8854, .4648];
+export function northArrow(x, y, r) {
+  const [nx, ny] = NORTH, tip = [x + nx * r, y + ny * r], w = r * .2, b = [x - nx * r * .62, y - ny * r * .62], l = [b[0] - ny * w, b[1] + nx * w], q = [b[0] + ny * w, b[1] - nx * w], m = [x - nx * r * .4, y - ny * r * .4], T = [x + nx * r * 1.62, y + ny * r * 1.62];
+  return s('g.north', { role: 'img', 'aria-label': t('north') }, s('path.n-half', { d: `M${XY(tip)}L${XY(l)}L${XY(m)}Z` }), s('path.n-line', { d: `M${XY(tip)}L${XY(l)}L${XY(m)}L${XY(q)}Z` }), s('text.n-text', { x: f2(T[0]), y: f2(-T[1]) }, t('N')));
+}
+
+/**
+ * Interactive floor plan. opts: { offices, pick(id), hover(id|null), state(id) -> {tint, mod, status}, items(id) -> fit-out | null, sizes, label(office) }
+ * returns { el, refresh(), select(id), hot(id), destroy() }
+ */
+export function floorPlan(plan, opts) {
+  const { offices = [] } = opts, rooms = plan?.rooms || [], polys = offices.map(o => o.poly).filter(Boolean), slab = plan?.slab?.outer?.length ? plan.slab.outer : null, outline = plan?.outline?.length ? plan.outline : null;
+  const [x0, , x1, y1] = bounds(slab, outline, ...polys), pad = 1.2, foot = 6.1, W = x1 - x0 + 2 * pad, H = y1 + pad + foot, vb = [x0 - pad, -(y1 + pad), W, H].map(f2);
+  const svg = s('svg.plan', { viewBox: vb.join(' '), role: 'group', 'aria-label': opts.title || '' }), nodes = new Map(), marks = new Map(), top = s('g.p-top'), furn = s('g.p-furn'), text = s('g.p-text');
+  if (slab) svg.append(s('path.p-slab', { d: ring(slab) + (plan.slab.holes || []).map(ring).join(''), 'fill-rule': 'evenodd' })); if (outline) svg.append(s('path.p-floor', { d: ring(outline) }));
+  for (const r of rooms) if (r.kind !== 'office' && r.poly) svg.append(s(`path.p-room.k-${r.kind}`, { d: ring(r.poly) }));
+  const shop = s('g.p-offices'); svg.append(shop);
+  for (const o of offices) {
+    if (!o.poly) continue; const e = s('path.of', { d: ring(o.poly), 'data-id': o.id, role: 'button', tabindex: '-1', 'aria-label': opts.label?.(o) || o.no }); nodes.set(o.id, e); shop.append(e);
+    e.addEventListener('pointerenter', ev => { if (ev.pointerType !== 'touch') opts.hover?.(o.id); }); e.addEventListener('pointerleave', () => opts.hover?.(null)); e.addEventListener('focus', () => opts.hover?.(o.id)); e.addEventListener('blur', () => opts.hover?.(null));
+  }
+  svg.addEventListener('click', ev => { // small offices on a phone: take the nearest one within a finger's width
+    let id = ev.target.closest?.('.of')?.dataset.id; if (!id) { const m = svg.getScreenCTM(); if (!m) return; const x = (ev.clientX - m.e) / m.a, y = -(ev.clientY - m.f) / m.d; let bd = 18 / m.a; for (const o of offices) if (o.poly) { const d = edgeDist(o.poly, x, y); if (d < bd) { bd = d; id = o.id; } } } if (id) opts.pick?.(id);
+  });
+  svg.addEventListener('keydown', ev => { const id = ev.target.closest?.('.of')?.dataset.id; if (id && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); opts.pick?.(id); } });
+  svg.append(furn);
+  if (plan) {
+    const fac = (plan.facade || []).filter(f => f.a && f.b && f.kind !== 'punched').map(f => `M${XY(f.a)}L${XY(f.b)}`).join(''), win = (plan.facade || []).filter(f => f.a && f.b && f.kind === 'punched').map(f => { const L = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) || 1, at = q => XY([f.a[0] + (f.b[0] - f.a[0]) * q / L, f.a[1] + (f.b[1] - f.a[1]) * q / L]); return (f.windows || []).map(w => `M${at(w.s0)}L${at(w.s1)}`).join(''); }).join('');
+    svg.append(...wallPaths(plan.walls, plan.doors)); const sol = solidPath(plan.solids), st = stairPath(plan.stairs), li = liftPath(plan.elevators), arcs = doorArcs(plan.doors);
+    if (st) svg.append(s('path.p-thin', { d: st })); if (li) svg.append(s('path.p-thin', { d: li })); if (sol) svg.append(s('path.p-solid', { d: sol })); if (fac) svg.append(s('path.p-glass', { d: fac })); if (win) svg.append(s('path.p-glass', { d: win })); if (arcs) svg.append(arcs);
+  }
+  svg.append(top, text);
+  // the street: Bar-Yehuda with the Metronit lane, as on the brochure plans
+  const yr = 3.6, cx = (x0 + x1) / 2; svg.append(s('g.road', null, s('path.r-line', { d: `M${f2(x0)} ${yr - 1}H${f2(x1)}M${f2(x0)} ${yr + 1}H${f2(x1)}` }), s('path.r-bus', { d: `M${f2(x0 + .6)} ${yr}H${f2(x1 - .6)}` }), s('text.r-text', { x: f2(cx), y: yr, direction: rtl() ? 'rtl' : 'ltr' }, t('road'))), northArrow(x1 - 5.2, y1 - 4.2, 2.6));
+
+  let mpp = .17; const names = offices.map(o => ({ o, at: o.poly ? spots(o.poly) : [] }));
+  const zones = rooms.filter(r => /lobby|retail|terrace|balcony|mamad/.test(r.kind) && r.poly).map(r => ({ r, at: spots(r.poly) }));
+  function labels() {
+    text.replaceChildren(); const L = px => px * mpp, big = mpp < .1; svg.classList.toggle('big', big);
+    for (const { o, at } of names) {
+      if (!at.length) continue; const a = num(o.area), st = opts.state?.(o.id) || {}; if (big) { const g = tag(o, a, at, st); text.append(g); marks.set(o.id, g); continue; }
+      const sz = [12.5, 11], find = (w, h) => at.find(p => fits(o.poly, p[0], p[1], L(w), L(h))), two = o.area ? find(Math.max(a.length * sz[1] * .6, String(o.no).length * sz[0] * .6) + 5, sz[0] + sz[1] + 4) : null, p = two || at[0], g = s('g.lb', { 'data-id': o.id, class: `t${st.tint ?? offices.indexOf(o) % 3}`, transform: `translate(${f2(p[0])} ${f2(-p[1])})` });
+      g.append(s('text.lb-no', { y: f2(L(two ? -sz[1] * .54 : 0)), style: { '--px': sz[0] } }, o.no)); if (two) g.append(s('text.lb-area', { y: f2(L(sz[0] * .6)), style: { '--px': sz[1] }, direction: 'ltr' }, a));
+      if (st.mod) g.append(s('circle.lb-mod', { cx: f2(L(sz[0] * .62 * String(o.no).length * .62 + 6)), cy: f2(L(two ? -sz[1] * .52 - 3.5 : -3.5)), r: f2(L(2.4)) })); text.append(g); marks.set(o.id, g);
+    }
+    for (const { r, at } of zones) { const k = t(`room.${r.kind}`), name = k.startsWith('room.') ? r.name_he || '' : k, w = L(name.length * 6.2 + 8); const p = at.find(p => fits(r.poly, p[0], p[1], w, L(15))), q = !p && big && at.find(p => fits(r.poly, p[0], p[1], L(15), w)); if (p) text.append(s('text.lb-room', { x: f2(p[0]), y: f2(-p[1]), direction: rtl() ? 'rtl' : 'ltr' }, name)); else if (q) text.append(s('text.lb-room', { transform: `translate(${f2(q[0])} ${f2(-q[1])}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, name)); }
+    if (big) text.append(s('text.lb-room.side', { transform: `translate(${f2(x0 - L(11))} ${f2(-13.5)}) rotate(-90)`, direction: rtl() ? 'rtl' : 'ltr' }, t('lobbyEntrance')));
+  }
+  /** enlarged plan: a room tag – number box and area on a plate – where it hides the least furniture */
+  function tag(o, a, at, st) {
+    const L = px => px * mpp, no = String(o.no), wn = 11 + no.length * 8.4, unit = `${a} ${t('m2')}`, B = blocks(opts.items?.(o.id), opts.sizes), hh = 21, best = w => { let b = null, bc = 1e9; at.forEach(([x, y], i) => { if (!fits(o.poly, x, y, L(w + 8), L(hh + 8))) return; const c = clash(B, x, y, L(w + 4), L(hh + 4)) + i * .002; if (c < bc) { bc = c; b = [x, y]; } }); return b; };
+    let txt = unit, wa = o.area ? 13 + unit.length * 6.5 : 0, p = best(wn + wa); if (!p && wa) { txt = a; wa = 12 + a.length * 7; p = best(wn + wa); } if (!p) { wa = 0; p = best(wn) || at[0]; } const W2 = (wn + wa) / 2, r = rtl(), n0 = r ? W2 - wn : -W2, a0 = r ? -W2 : -W2 + wn, box = (x, w, cls) => s(`rect.${cls}`, { x: f2(L(x)), y: f2(L(-hh / 2)), width: f2(L(w)), height: f2(L(hh)) });
+    return s('g.lb', { 'data-id': o.id, transform: `translate(${f2(p[0])} ${f2(-p[1])})` }, wa && box(a0, wa, 'tg-a'), box(n0, wn, 'tg-n'), s('text.lb-no', { x: f2(L(n0 + wn / 2)), y: f2(L(.8)), style: { '--px': 13.5 } }, no), wa && s('text.lb-area', { x: f2(L(a0 + wa / 2)), y: f2(L(.8)), style: { '--px': 12.5 }, direction: r ? 'rtl' : 'ltr' }, txt), st.mod && s('circle.lb-mod', { cx: f2(L(r ? -W2 : W2)), cy: f2(L(-hh / 2)), r: f2(L(4)) }));
+  }
+  function furnish() { furn.replaceChildren(); if (mpp >= .1) return; for (const o of offices) { const l = opts.items?.(o.id); if (l) furn.append(...wallPaths(l.walls, l.doors), ...furnLayer(furniture(l.items, opts.sizes))); } }
+  function tint() { offices.forEach((o, i) => { const e = nodes.get(o.id); if (!e) return; const st = opts.state?.(o.id) || {}; e.setAttribute('class', `of t${st.tint ?? i % 3}${st.mod ? ' mod' : ''}${st.status ? ` s-${st.status}` : ''}${e.classList.contains('hot') ? ' hot' : ''}${e.classList.contains('sel') ? ' sel' : ''}`); }); }
+  const fit = () => { const w = svg.clientWidth || svg.getBoundingClientRect().width; if (!w) return; const m = W / w; svg.style.setProperty('--mpp', m); if (Math.abs(m - mpp) / mpp > .02) { mpp = m; labels(); furnish(); paint(); } };
+  let sel = null, hot = null; const paint = () => { for (const [id, e] of nodes) { e.classList.toggle('sel', id === sel); e.classList.toggle('hot', id === hot); e.setAttribute('aria-pressed', id === sel); } for (const [id, g] of marks) { g.classList.toggle('on', id === sel); } top.replaceChildren(...[sel, hot].filter((id, i, l) => id && nodes.has(id) && l.indexOf(id) === i).map(id => s(`path.${id === sel ? 'o-sel' : 'o-hot'}`, { d: nodes.get(id).getAttribute('d') }))); };
+  const ro = new ResizeObserver(fit); ro.observe(svg); mpp = .172; svg.style.setProperty('--mpp', mpp); tint(); labels(); furnish();
+  return { el: svg, nodes, ratio: W / H, refresh() { tint(); labels(); furnish(); paint(); }, select(id) { sel = id; paint(); }, hot(id) { if (hot === id) return; hot = id; paint(); }, destroy() { ro.disconnect(); } };
+}
+
+/** small drawing of one office with a fit-out */
+export function fitThumb(office, layout, sizes, { w = 124, h = 98, pad = 6 } = {}) {
+  const [x0, y0, x1, y1] = bounds(office.poly), m = Math.max((x1 - x0) / (w - 2 * pad), (y1 - y0) / (h - 2 * pad)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  return s('svg.thumb', { viewBox: [cx - w * m / 2, -cy - h * m / 2, w * m, h * m].map(f2).join(' '), 'aria-hidden': 'true', style: { '--mpp': f2(m * 100) / 100 }, preserveAspectRatio: 'xMidYMid meet' }, s('path.th-floor', { d: ring(office.poly) }), ...(layout ? [...furnLayer(furniture(layout.items, sizes)), ...wallPaths(layout.walls, layout.doors)] : []), s('path.th-line', { d: ring(office.poly) }));
+}
+
+/** outline of a floor, optionally with its offices – strip preview */
+export function miniPlan(plan, offices, hot) {
+  const P = plan?.slab?.outer?.length ? plan.slab.outer : null, [x0, y0, x1, y1] = bounds(P, ...offices.map(o => o.poly)); if (x1 < x0) return null;
+  return s('svg.mini', { viewBox: [x0 - .5, -y1 - .5, x1 - x0 + 1, y1 - y0 + 1].map(f2).join(' '), 'aria-hidden': 'true' }, P && s('path.m-slab', { d: ring(P) }), ...offices.map((o, i) => s(`path.m-of.t${i % 3}`, { d: ring(o.poly), class: o.id === hot ? 'on' : null })));
+}
+
+/** where the camera stands and what it takes in, for the views menu */
+export function keyPlan(shot, outline, inside) {
+  const w = 96, h = 64, [bx0, by0, bx1, by1] = bounds(outline), cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2 - (inside ? 0 : 16), m = inside ? .92 : 2.35, X = (x, y) => [w / 2 + (x - cx) / m, h / 2 - (y - cy) / m];
+  let e = X(shot.eye[0], shot.eye[1]); const l = X(shot.look[0], shot.look[1]), flat = Math.hypot(l[0] - e[0], l[1] - e[1]) < 2, a = Math.atan2(l[1] - e[1], l[0] - e[0]), half = Math.min(1.1, Math.atan(Math.tan((shot.fov || 50) * Math.PI / 360) * 1.6)), R = inside ? 30 : 46; e = [Math.min(w - 5, Math.max(5, e[0])), Math.min(h - 5, Math.max(5, e[1]))];
+  const at = q => `${f2(e[0] + Math.cos(q) * R)} ${f2(e[1] + Math.sin(q) * R)}`, path = P => `M${P.map(p => X(...p).map(f2).join(' ')).join('L')}Z`, road = [X(0, -12)[1], X(0, -33)[1]];
+  return s('svg.key', { viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' }, !inside && s('path.k-road', { d: `M0 ${f2(road[0])}H${w}M0 ${f2(road[1])}H${w}` }), inside && s('path.k-bld', { d: path(outline) }), flat ? s('circle.k-cone', { cx: f2(e[0]), cy: f2(e[1]), r: 15 }) : s('path.k-cone', { d: `M${f2(e[0])} ${f2(e[1])}L${at(a - half)}A${R} ${R} 0 0 1 ${at(a + half)}Z` }), !inside && s('path.k-bld', { d: path(outline) }), shot.eye[2] > 40 && s('circle.k-air', { cx: f2(e[0]), cy: f2(e[1]), r: 5.4 }), s('circle.k-eye', { cx: f2(e[0]), cy: f2(e[1]), r: 2.4 }));
+}
+
+/** the office on its floor with the direction of one view */
+export function viewGlyph(outline, office, view) {
+  const [x0, y0, x1, y1] = bounds(outline), pad = 9, a = (152.3 - view.bearing) * Math.PI / 180, o = [view.eye?.[0], view.eye?.[1]].every(Number.isFinite) ? view.eye : heart(office.poly), R = 30, at = q => XY([o[0] + Math.cos(q) * R, o[1] + Math.sin(q) * R]);
+  return s('svg.vg', { viewBox: [x0 - pad, -y1 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad].map(f2).join(' '), 'aria-hidden': 'true' }, s('path.g-slab', { d: ring(outline) }), s('path.g-of', { d: ring(office.poly) }), s('path.g-cone', { d: `M${XY(o)}L${at(a + .55)}A${R} ${R} 0 0 1 ${at(a - .55)}Z` }));
+}
+
+/** ring with the glazed sides of an office marked, in plan orientation (Bar-Yehuda at the bottom) */
+export function facesGlyph(bearings) {
+  const r = 7.5, arc = b => { const a = (152.3 - b) * Math.PI / 180, p = q => `${f2(10 + Math.cos(q) * r)} ${f2(10 - Math.sin(q) * r)}`; return `M${p(a + .62)}A${r} ${r} 0 0 1 ${p(a - .62)}`; };
+  return s('svg.fg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true' }, s('circle.fg-ring', { cx: 10, cy: 10, r }), ...bearings.map(b => s('path.fg-on', { d: arc(b) })));
+}

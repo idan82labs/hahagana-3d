@@ -1,0 +1,20 @@
+[
+ {
+  "item": "Availability of the offices",
+  "what_is_missing": "No list of free, reserved or sold offices",
+  "what_we_assumed": "No status is shown; the plan and the office card show one as soon as offices.json has a field status (available, reserved, sold)",
+  "confidence": 1
+ },
+ {
+  "item": "What one sees from each side",
+  "what_is_missing": "No published description of the view of each office",
+  "what_we_assumed": "Derived from the compass bearing of each facade and the 360 degree photographs taken at the height of the floors",
+  "confidence": 0.85
+ },
+ {
+  "item": "Driving times to nearby places",
+  "what_is_missing": "Time of day and starting point of the published figures",
+  "what_we_assumed": "Repeated as published by the developer, not measured again",
+  "confidence": 0.7
+ }
+]

@@ -1,0 +1,154 @@
+// CPU side of the material lighting: per-office room data, ceiling lamp maps, outdoor lamp map, baked transfer maps and the irradiance volume.
+//
+// uOffData (RGBA32F, 32 texels per row; row = office index, or uOfficeCount + level for common areas), plan coordinates in the B frame:
+//   0 [windows, ceiling height, level, openness]   1-4 window a.xy b.xy (outside = right of a->b)   5-8 [sill, head, glazed share, -]   9 room box min.xy max.xy
+//   10 daylight bounce rgb   11 lamp bounce rgb at 100 %, a = mean direct lamp illuminance (kilolux)   12 [outline vertices]   13.. outline, two vertices per texel (level rows only)
+import * as THREE from 'three';
+import { G } from './globals.js';
+
+const LV = 12, OW = 32, CW = 512, CH = 320, CX0 = -4, CY0 = -4, CT = 80 / CW; // ceiling map: 80 x 50 m, 0.156 m per texel
+/** typical floor outline (CONTRACT.md), used until data/plan exists */
+const OUTLINE = [[0, 0], [71, 0], [60.5, 27.3], [32.5, 27.3], [32.55, 39.1], [0, 27.07]];
+const half = THREE.DataUtils.toHalfFloat, area = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
+export const inPoly = (p, x, y) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+const segs = p => p.map((a, i) => [a, p[(i + 1) % p.length]]), len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]), ccw = p => (area(p) > 0 ? p : [...p].reverse());
+
+/** shared exponent RGB9E5 (filterable, 4 bytes, no float extension needed) */
+function rgb9e5(r, g, b) { const M = Math.max(r, g, b); if (!(M > 1e-6)) return 0; let e = Math.max(-16, Math.floor(Math.log2(M))) + 1 + 15, d = 2 ** (e - 24); if (Math.floor(M / d + .5) === 512) { d *= 2; e++; } return ((e << 27) | (Math.floor(b / d + .5) << 18) | (Math.floor(g / d + .5) << 9) | Math.floor(r / d + .5)) >>> 0; }
+
+export function createLight(ctx, U, rows) {
+  const { renderer, assets } = ctx, gl = renderer.getContext(), nOff = rows, levels = ctx.levels.levels, plans = [], outlines = Array.from({ length: LV }, () => OUTLINE);
+  const off = new Float32Array(OW * (nOff + LV) * 4), offTex = new THREE.DataTexture(off, OW, nOff + LV, THREE.RGBAFormat, THREE.FloatType); U.uOffData.value = offTex;
+  const rooms = Array.from({ length: nOff + LV }, () => null);
+  U.uCeilXf.value.set(1 / (CW * CT), -1 / (CH * CT), -CX0 / (CW * CT), -CY0 / (CH * CT)); U.uCeilTexel.value = CT; // v = (y_B - CY0) / 50 m, y_B = -Z
+
+  // ---------- rooms: which glazing does an office (or the common area of a level) see
+  function windowsOf(poly, facade, H) {
+    const out = [];
+    for (const [a, b] of segs(ccw(poly))) {
+      const L = len(a, b); if (L < .6) continue; const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+      for (const f of facade) {
+        const FL = len(f.a, f.b), fd = [(f.b[0] - f.a[0]) / FL, (f.b[1] - f.a[1]) / FL]; if (Math.abs(d[0] * fd[1] - d[1] * fd[0]) > .09) continue;
+        const mx = (a[0] + b[0]) / 2 - f.a[0], my = (a[1] + b[1]) / 2 - f.a[1]; if (Math.abs(mx * fd[1] - my * fd[0]) > .75) continue;
+        const t = q => (q[0] - f.a[0]) * fd[0] + (q[1] - f.a[1]) * fd[1], s0 = Math.max(0, Math.min(t(a), t(b))), s1 = Math.min(FL, Math.max(t(a), t(b))); if (s1 - s0 < .4) continue;
+        let sill = .05, head = Math.min(H, H > 4 ? 6.4 : 2.95), share = .92;
+        if (f.kind === 'punched' && f.windows?.length) { const w = f.windows.filter(w => w.s1 > s0 && w.s0 < s1); if (!w.length) continue; sill = Math.min(...w.map(w => w.sill)); head = Math.max(...w.map(w => w.head)); share = w.reduce((s, w) => s + (Math.min(w.s1, s1) - Math.max(w.s0, s0)) * (w.head - w.sill), 0) / ((s1 - s0) * (head - sill)); }
+        const p = s => [f.a[0] + fd[0] * s, f.a[1] + fd[1] * s], same = d[0] * fd[0] + d[1] * fd[1] > 0; out.push({ a: p(same ? s0 : s1), b: p(same ? s1 : s0), sill, head: Math.max(head, sill + .3), share: Math.min(1, share), L: s1 - s0 }); break;
+      }
+    }
+    for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) { // merge collinear neighbours, keep the four largest
+      const A = out[i], B = out[j], ab = len(A.b, B.a) < .8; if (!ab && len(B.b, A.a) >= .8) continue; const dot = ((A.b[0] - A.a[0]) * (B.b[0] - B.a[0]) + (A.b[1] - A.a[1]) * (B.b[1] - B.a[1])) / (len(A.a, A.b) * len(B.a, B.b)); if (dot < .996) continue;
+      out[i] = { ...A, a: ab ? A.a : B.a, b: ab ? B.b : A.b, L: A.L + B.L, share: (A.share * A.L + B.share * B.L) / (A.L + B.L) }; out.splice(j, 1); j = i; }
+    return out.sort((p, q) => q.L * (q.head - q.sill) - p.L * (p.head - p.sill)).slice(0, 4);
+  }
+  function setRoom(row, poly, level, facade, H, open = 1) {
+    const w = windowsOf(poly, facade, H), o = row * OW * 4, xs = poly.map(p => p[0]), ys = poly.map(p => p[1]); off.fill(0, o, o + 40); off.set([w.length, H, level, open], o);
+    w.forEach((q, i) => { off.set([...q.a, ...q.b], o + 4 + i * 4); off.set([q.sill, q.head, q.share, 0], o + 20 + i * 4); }); off.set([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], o + 36);
+    rooms[row] = { poly, level, H, area: Math.abs(area(poly)), wall: segs(poly).reduce((s, [a, b]) => s + len(a, b), 0) * H, windows: w.map(q => { const L = len(q.a, q.b); return { n: [(q.b[1] - q.a[1]) / L, -(q.b[0] - q.a[0]) / L], A: L * (q.head - q.sill) * q.share * open }; }), lamp: rooms[row]?.lamp ?? .42, rgb: rooms[row]?.rgb ?? [1, .9, .76] };
+  }
+  const curtain = p => segs(ccw(p)).map(([a, b]) => ({ a, b, kind: 'curtain' })), height = l => (l.h > 5 ? l.h - .75 : ctx.levels.ceiling || 2.95); // tall ground floor: ceiling below slab + ducts
+  function buildRooms() {
+    levels.forEach((l, i) => { const p = plans[i], o = outlines[i] = p?.outline?.length > 2 ? p.outline : OUTLINE; setRoom(nOff + i, o, i, p?.facade?.length ? p.facade : curtain(o), height(l), p ? .3 : .55); const k = (nOff + i) * OW * 4 + 48, n = Math.min(36, o.length); off[k] = n; for (let j = 0; j < n; j++) off.set(o[j], k + 4 + j * 2); }); // common areas: the glazing of the whole floor, mostly hidden behind the offices
+    for (const o of ctx.offices || []) { const i = levels.findIndex(l => l.id === o.level); if (o.index > 0 && o.index < nOff && i >= 0 && o.poly?.length > 2) setRoom(o.index, o.poly, i, plans[i]?.facade?.length ? plans[i].facade : curtain(outlines[i]), height(levels[i])); }
+    offTex.needsUpdate = true; dirty = true;
+  }
+  let dirty = true, sig = ''; const axis = ['x', 'y', 'z'];
+  const sh = (x, y, z, c) => { const S = G.uSkySH.value, k = axis[c]; return Math.max(0, S[0][k] + S[1][k] * y + S[2][k] * z + S[3][k] * x + S[4][k] * x * y + S[5][k] * y * z + S[6][k] * (3 * z * z - 1) + S[7][k] * x * z + S[8][k] * (x * x - y * y)); };
+  /** average inter-reflection per room; recomputed only when the light outside or the lamps change */
+  function bounce() {
+    const s = G.uSunE.value, d = G.uSunDir.value, z = G.uSkyZen.value, key = `${s.x.toFixed(4)},${s.z.toFixed(4)},${d.x.toFixed(4)},${d.y.toFixed(4)},${z.x.toExponential(3)}`; if (key !== sig) { sig = key; dirty = true; } if (!dirty) return; dirty = false;
+    const g = U.uGlassT.value, rho = .56, T3 = [g.x, g.y, g.z], S3 = [s.x, s.y, s.z];
+    for (let r = 0; r < rooms.length; r++) {
+      const m = rooms[r]; if (!m) continue; const k = rho / ((2 * m.area + m.wall) * (1 - rho)), o = r * OW * 4 + 40;
+      for (let c = 0; c < 3; c++) { let f = 0; for (const w of m.windows) f += w.A * T3[c] * (sh(w.n[0], 0, -w.n[1], c) + S3[c] * Math.max(0, w.n[0] * d.x - w.n[1] * d.z) * .7); off[o + c] = Math.min(60, f * k); off[o + 4 + c] = m.lamp * m.rgb[c] * m.area * k * 1.15; }
+      off[o + 7] = m.lamp;
+    }
+    offTex.needsUpdate = true;
+  }
+
+  // ---------- ceiling lamp maps: emitted radiance seen from below, one layer per level
+  const maps = Array.from({ length: LV }, () => null), ceilExt = new THREE.ExternalTexture(null), ceilDirty = new Set(); let ceilGL = null; ceilExt.isDataArrayTexture = true; U.uCeil.value = ceilExt;
+  /** pos: triangle soup in level-local three.js coordinates, rgb: emitted radiance in knits; only faces that look down count */
+  function addCeiling(level, pos, index, rgb, matrix = null) {
+    if (!(level >= 0 && level < LV)) return; const m = maps[level] ??= { acc: new Float32Array(CW * CH * 3), hSum: 0, wSum: 0 }, v = new THREE.Vector3(), t = [0, 0, 0].map(() => new THREE.Vector3()), n = index ? index.length : pos.length / 3, ab = new THREE.Vector3(), ac = new THREE.Vector3();
+    for (let i = 0; i < n; i += 3) {
+      for (let k = 0; k < 3; k++) { const q = (index ? index[i + k] : i + k) * 3; t[k].set(pos[q], pos[q + 1], pos[q + 2]); if (matrix) t[k].applyMatrix4(matrix); }
+      ab.subVectors(t[1], t[0]); ac.subVectors(t[2], t[0]); v.crossVectors(ab, ac); const A = v.length() * .5; if (A < 1e-7) continue; const down = -v.y / (2 * A); if (down < .15) continue;
+      const g = Math.min(28, Math.max(1, Math.ceil(Math.sqrt(A / (CT * CT * .06))))), w = A * down / (CT * CT) / (g * g); // stratified points on the triangle
+      for (let a = 0; a < g; a++) for (let b = 0; b < g; b++) { const r1 = Math.sqrt((a + .5) / g), r2 = (b + .5) / g, x = t[0].x + ab.x * r1 * (1 - r2) + ac.x * r1 * r2, z = t[0].z + ab.z * r1 * (1 - r2) + ac.z * r1 * r2, i0 = Math.floor((x - CX0) / CT), j0 = Math.floor((-z - CY0) / CT); if (i0 < 0 || j0 < 0 || i0 >= CW || j0 >= CH) continue; const o = (j0 * CW + i0) * 3; for (let c = 0; c < 3; c++) m.acc[o + c] += rgb[c] * w; }
+      m.hSum += t[0].y * A; m.wSum += A;
+    }
+    ceilDirty.add(level);
+  }
+  /** single luminaire (pendant, floor lamp …) at plan position x, y: rgb = downward flux / pi (knits m²), negative removes it again */
+  function addLamp(level, x, y, h, rgb) {
+    if (!(level >= 0 && level < LV)) return; const m = maps[level] ??= { acc: new Float32Array(CW * CH * 3), hSum: 0, wSum: 0 }, u = (x - CX0) / CT - .5, v = (y - CY0) / CT - .5, i0 = Math.floor(u), j0 = Math.floor(v), w = 1 / (CT * CT), a = Math.abs(rgb[0]) + Math.abs(rgb[1]) + Math.abs(rgb[2]), sg = Math.sign(rgb[0] + rgb[1] + rgb[2]);
+    for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) { const X = i0 + i, Y = j0 + j; if (X < 0 || Y < 0 || X >= CW || Y >= CH) continue; const k = Math.max(0, 1 - Math.abs(X - u) / 2) * Math.max(0, 1 - Math.abs(Y - v) / 2) / 4; for (let c = 0; c < 3; c++) { const o = (Y * CW + X) * 3 + c; m.acc[o] = Math.max(0, m.acc[o] + rgb[c] * w * k); } }
+    m.hSum = Math.max(0, m.hSum + h * a * sg); m.wSum = Math.max(1e-6, m.wSum + a * sg); ceilDirty.add(level);
+  }
+  function uploadCeilings() {
+    if (!ceilDirty.size) return; const T = gl.TEXTURE_2D_ARRAY, S = renderer.state, lv = Math.floor(Math.log2(CW)) + 1; S.activeTexture(gl.TEXTURE0);
+    if (!ceilGL) { ceilGL = gl.createTexture(); S.bindTexture(T, ceilGL); gl.texStorage3D(T, lv, gl.RGB9_E5, CW, CH, LV); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); ceilExt.sourceTexture = ceilGL; } else S.bindTexture(T, ceilGL);
+    renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    for (const l of ceilDirty) {
+      const acc = maps[l].acc; let a = acc, w = CW, h = CH;
+      for (let i = 0; i < lv; i++) {
+        const px = new Uint32Array(w * h); for (let k = 0; k < w * h; k++) px[k] = rgb9e5(a[k * 3], a[k * 3 + 1], a[k * 3 + 2]); gl.texSubImage3D(T, i, 0, 0, l, w, h, 1, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, px);
+        const w2 = Math.max(1, w >> 1), h2 = Math.max(1, h >> 1), b = new Float32Array(w2 * h2 * 3); for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) { const x0 = Math.min(w - 1, 2 * x), x1 = Math.min(w - 1, 2 * x + 1), y0 = Math.min(h - 1, 2 * y), y1 = Math.min(h - 1, 2 * y + 1); for (let c = 0; c < 3; c++) b[(y * w2 + x) * 3 + c] = (a[(y0 * w + x0) * 3 + c] + a[(y0 * w + x1) * 3 + c] + a[(y1 * w + x0) * 3 + c] + a[(y1 * w + x1) * 3 + c]) / 4; } a = b; w = w2; h = h2;
+      }
+      U.uCeilOn.value[l] = 1; const H = maps[l].hSum / maps[l].wSum;
+      for (let r = 0; r < rooms.length; r++) {
+        const m = rooms[r]; if (!m || m.level !== l) continue; const s = [0, 0, 0], xs = m.poly.map(p => p[0]), ys = m.poly.map(p => p[1]), y1 = Math.max(...ys), x1 = Math.max(...xs);
+        for (let y = Math.min(...ys); y < y1; y += CT) for (let x = Math.min(...xs); x < x1; x += CT) { const i = Math.floor((x - CX0) / CT), j = Math.floor((y - CY0) / CT); if (i < 0 || j < 0 || i >= CW || j >= CH) continue; const o = (j * CW + i) * 3; if (acc[o] > 0 && inPoly(m.poly, x, y)) for (let c = 0; c < 3; c++) s[c] += acc[o + c] * CT * CT; }
+        const L = Math.max(...s); if (L > 0) { m.lamp = Math.PI * L / m.area; m.rgb = s.map(v => v / L); } if (H > 1) off[r * OW * 4 + 1] = m.H = H; }
+    }
+    ceilDirty.clear(); offTex.needsUpdate = true; dirty = true;
+  }
+
+  // ---------- outdoor lamp map (r street lamps, g shop-front spill, b facade LED, a sky visibility beside the building)
+  const ON = 512, OS = 320, OX = -125, OZ = -175, out = new Uint16Array(ON * ON * 4), outTex = new THREE.DataTexture(out, ON, ON, THREE.RGBAFormat, THREE.HalfFloatType); outTex.minFilter = outTex.magFilter = THREE.LinearFilter; U.uOutTex.value = outTex; U.uOutXf.value.set(1 / OS, 1 / OS, -OX / OS, -OZ / OS);
+  const street = new Float32Array(ON * ON), spill = new Float32Array(ON * ON), led = new Float32Array(ON * ON), vis = new Float32Array(ON * ON).fill(1); let outDirty = false; const Q = Array.from({ length: 4 }, () => [0, 0, 0]);
+  /** form factor of a vertical rectangle on a horizontal element at height 0 */
+  function quadFF(px, py, a, b, h0, h1) {
+    const put = (i, x, y, z) => { const l = Math.hypot(x, y, z) || 1e-6; Q[i][0] = x / l; Q[i][1] = y / l; Q[i][2] = z / l; }; put(0, a[0] - px, a[1] - py, h0); put(1, b[0] - px, b[1] - py, h0); put(2, b[0] - px, b[1] - py, h1); put(3, a[0] - px, a[1] - py, h1);
+    let s = 0; for (let i = 0; i < 4; i++) { const u = Q[i], v = Q[(i + 1) % 4], t = Math.acos(Math.min(1, Math.max(-1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2]))), c = Math.sin(t); if (c > 1e-5) s += (u[0] * v[1] - u[1] * v[0]) * t / c; } return Math.abs(s) / (2 * Math.PI);
+  }
+  function buildOutdoor() {
+    const O = ccw(outlines[5]), E = segs(O), G0 = segs(ccw(outlines[0])), n = 129, st = OS / (n - 1), cs = new Float32Array(n * n), cg = new Float32Array(n * n), cl = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = OX + i * st, y = -(OZ + j * st), k = j * n + i; let f = 0, g = 0, l = 0; if (inPoly(O, x, y)) { cs[k] = .5; continue; }
+      const side = (a, b) => ((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0])) / len(a, b);
+      for (const [a, b] of E) if (side(a, b) > .05) { f += quadFF(x, y, a, b, 0, 48.5); if (a[1] < 1 && b[1] < 1) { const L2 = len(a, b) ** 2, t = Math.min(1, Math.max(0, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / L2)), q = Math.hypot(x - a[0] - t * (b[0] - a[0]), y - a[1] - t * (b[1] - a[1])), r = Math.hypot(q, 8); l += .56 * 8 * q / (r * r * r); } }
+      for (const [a, b] of G0) if (side(a, b) > .05 && Math.min(a[1], b[1]) < 1) g += quadFF(x, y, a, b, .1, 6) * Math.PI * .13;
+      cs[k] = Math.max(.12, 1 - f); cg[k] = g; cl[k] = l;
+    }
+    const up = (src, dst) => { for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) { const x = (i + .5) / ON * (n - 1), y = (j + .5) / ON * (n - 1), a = Math.min(n - 2, x | 0), b = Math.min(n - 2, y | 0), u = x - a, v = y - b, k = b * n + a; dst[j * ON + i] = (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + n] * (1 - u) + src[k + n + 1] * u) * v; } }; up(cs, vis); up(cg, spill); up(cl, led); outDirty = true;
+  }
+  /** lamps on masts: [{x, y, z (world), ground = 0, cd = kilocandela straight down}] */
+  function addStreetLamps(list, sign = 1) {
+    for (const p of list) { const h = Math.max(2.5, p.y - (p.ground ?? 0)), R = h * 5, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, r2 = q + h * h; street[j * ON + i] = Math.max(0, street[j * ON + i] + sign * (p.cd ?? 3.2) * h * h / (r2 * r2) * Math.max(0, 1 - q / (R * R)) * 1.15); } }
+    outDirty = true;
+  }
+  // ---------- reflection proxy of the building: outline prism + emission map (perimeter x height), painted from the plan and the facade heights
+  function buildFacade() {
+    const O = ccw(outlines[5]), E = segs(O).slice(0, 12), P = E.reduce((s, [a, b]) => s + len(a, b), 0), W = 1024, H = 128, HM = 52, px = new Uint8Array(W * H * 4), F = ctx.levels.facade || {}, pl = plans[5], sign = F.sign_band || [4.71, 5.81]; let u0 = 0, k = 7919; const rnd = () => ((k = (Math.imul(k, 1103515245) + 12345) >>> 0) / 4294967296);
+    E.forEach(([a, b], i) => U.uFac.value[i].set(...a, ...b)); U.uFacPar.value.set(E.length, P, HM, 47.5);
+    const lit = Array.from({ length: 12 }, () => Array.from({ length: 64 }, () => (rnd() < .72 ? .45 + .55 * rnd() : .12))), signs = Array.from({ length: 64 }, () => rnd() < .45);
+    for (const [a, b] of E) {
+      const L = len(a, b), solid = !(Math.min(a[1], b[1]) < 1 || Math.max(a[0], b[0]) < 1 || (a[1] < 1 || b[1] < 1) || (Math.abs(b[0] - a[0]) < 14 && Math.abs(b[1] - a[1]) > 20 && Math.max(a[0], b[0]) > 55)), x0 = Math.round(u0 / P * W), x1 = Math.round((u0 + L) / P * W);
+      for (let x = x0; x < x1; x++) { const s = (x + .5) / W * P - u0, bay = Math.floor((s + u0) / 6.8);
+        for (let y = 0; y < H; y++) { const h = (y + .5) / H * HM, o = (y * W + x) * 4, st = levels.findIndex((l, i) => i > 0 && h >= l.ffl && h < l.ffl + l.h), inBay = ((s + u0) % 6.8); let r = 0, g = 0, bl = 0, al = 0;
+          if (h < sign[0] - .3) g = inBay > .5 && inBay < 6.3 ? .62 + .3 * lit[0][bay % 64] : .1; else if (h < sign[1] && signs[bay % 64] && inBay > 2 && inBay < 5) bl = .5;
+          if (Math.abs(h - sign[1] - .2) < .21) bl = .42; if (st > 0 && st < 11) { const rel = h - levels[st].ffl, win = solid ? (s % 2.097) < 1.04 : true; if (rel < 2.95 && win) r = lit[st][bay % 64]; al = solid && !win ? 1 : 0; } else if (h > 44.9) al = 1;
+          px[o] = r * 255; px[o + 1] = g * 255; px[o + 2] = bl * 255; px[o + 3] = al * 255; } }
+      u0 += L;
+    }
+    if (U.uFacTex.value) U.uFacTex.value.dispose(); const t = new THREE.DataTexture(px, W, H, THREE.RGBAFormat); t.wrapS = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; U.uFacTex.value = t;
+  }
+  function uploadOutdoor() { if (!outDirty) return; outDirty = false; for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true; }
+
+  buildRooms(); buildOutdoor(); buildFacade();
+  /** resolves when the plan outlines are known; prepare() uses them to tell inside from outside */
+  const ready = Promise.all(levels.map((l, i) => assets.jsonOpt(`data/plan/${l.plan}.json`).then(p => { plans[i] = p; }))).then(() => { if (!plans.some(Boolean)) return; buildRooms(); buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); }).catch(e => ctx.report?.('materials.light', e));
+  return { ready, update() { uploadCeilings(); uploadOutdoor(); bounce(); }, addCeiling, addLamp, addStreetLamps, rooms, plans, outlines, inside: (level, x, y) => level >= 0 && level < 11 && inPoly(outlines[level], x, y), invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
+}

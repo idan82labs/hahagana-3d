@@ -1,0 +1,241 @@
+// Frame graph: cached sun cascades -> depth/normal prepass -> GTAO -> opaque HDR + sky -> blurred scene copy -> glass -> TAA (up-sampling)
+// -> auto exposure, bloom -> grade -> canvas. Interfaces: render/README.md.
+// All draws of a frame are issued from ONE `renderer.render(driver)` call: three.js uploads buffers for a flat list of proxies, then
+// `driver.onAfterRender` walks our own culled, state-sorted lists with `renderBufferDirect`. That avoids a scene traversal, a sort and a
+// frustum test per pass and leaves us in control of materials, order and render targets.
+import * as THREE from 'three';
+import { G, LAYER } from './globals.js';
+import { COMMON, VERTEX } from './glsl/common.glsl.js';
+import { createShadows, SHADOWS } from './shadows.js';
+import { createGTAO } from './gtao.js';
+import { createTAA } from './taa.js';
+import { createExposure } from './exposure.js';
+import { createBloom } from './bloom.js';
+import { createGrade } from './grade.js';
+
+const FS_VERT = /* glsl */`out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
+const NOOP = THREE.Object3D.prototype.onBeforeRender, EMPTY = Object.freeze([]);
+const STAGES = ['beforeShadows', 'cascade', 'afterOpaque', 'afterGlass', 'afterTAA', 'overlay'];
+const _s = new THREE.Sphere(), _v = new THREE.Vector3(), _m = new THREE.Matrix4();
+
+/** 64x64 blue noise (void and cluster), ~25 ms once */
+function blueNoiseTexture(N = 64) {
+  const n2 = N * N, R = 6, E = new Float32Array(n2), on = new Uint8Array(n2), rank = new Uint16Array(n2), K = []; let seed = 1234567;
+  for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) K.push([x, y, Math.exp(-(x * x + y * y) / (2 * 1.9 * 1.9))]);
+  const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296);
+  const put = (i, s) => { const x = i % N, y = (i / N) | 0; on[i] = s > 0 ? 1 : 0; for (const [dx, dy, w] of K) E[((y + dy + N) % N) * N + (x + dx + N) % N] += s * w; };
+  const tight = () => { let b = -1, m = -1; for (let i = 0; i < n2; i++) if (on[i] && E[i] > m) { m = E[i]; b = i; } return b; }, empty = () => { let b = -1, m = 1e9; for (let i = 0; i < n2; i++) if (!on[i] && E[i] < m) { m = E[i]; b = i; } return b; };
+  const n1 = n2 / 10 | 0; for (let k = 0; k < n1;) { const i = (rnd() * n2) | 0; if (!on[i]) { put(i, 1); k++; } }
+  for (let k = 0; k < 2000; k++) { const c = tight(); put(c, -1); const v = empty(); put(v, 1); if (v === c) break; }
+  const on0 = on.slice(), E0 = E.slice(); for (let r = n1 - 1; r >= 0; r--) { const c = tight(); put(c, -1); rank[c] = r; }
+  on.set(on0); E.set(E0); for (let r = n1; r < n2; r++) { const v = empty(); put(v, 1); rank[v] = r; }
+  const px = new Uint8Array(n2); for (let i = 0; i < n2; i++) px[i] = Math.floor((rank[i] + .5) / n2 * 256);
+  const t = new THREE.DataTexture(px, N, N, THREE.RedFormat, THREE.UnsignedByteType); t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t;
+}
+
+export async function create(ctx) {
+  const { renderer, scene, camera, canvas, params } = ctx, gl = renderer.getContext();
+  const reversed = !!gl.getExtension('EXT_clip_control') && params?.get('revz') !== '0';
+  const halfFloat = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float'); gl.getExtension('OES_texture_float_linear');
+  const HDR = halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+  if (!halfFloat) ctx.report?.('pipeline', 'no float render targets: HDR range is clipped');
+  G.uBlueNoise.value = blueNoiseTexture();
+  const white = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat); white.needsUpdate = true; G.uAOTex.value = white;
+
+  // ---------------------------------------------------------------- full-screen passes + driver scene
+  const driver = new THREE.Scene(); driver.matrixWorldAutoUpdate = false; driver.matrixAutoUpdate = false;
+  const HIDDEN = new THREE.MeshBasicMaterial({ visible: false }), ALL = new THREE.Layers(); ALL.enableAll();
+  const triGeo = new THREE.BufferGeometry(); triGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); triGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2));
+  const tri = new THREE.Mesh(triGeo, HIDDEN); tri.frustumCulled = false; tri.layers.enableAll();
+  const cam = new THREE.PerspectiveCamera(); cam.matrixAutoUpdate = cam.matrixWorldAutoUpdate = false; cam.layers.enableAll(); cam._reversedDepth = reversed; // jittered render camera
+  const gfx = {
+    renderer, gl, reversed, HDR, ctx, cam,
+    /** full-screen ShaderMaterial with all shared uniforms */
+    material(name, fragmentShader, uniforms = {}, extra = {}) { return new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, vertexShader: FS_VERT, fragmentShader, uniforms: { ...G, ...uniforms }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...extra }); },
+    target(w, h, o = {}) { const rt = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: HDR, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, ...o }); rt.texture.name = o.name || ''; return rt; },
+    draw(material, target) { renderer.setRenderTarget(target); renderer.renderBufferDirect(cam, driver, triGeo, material, tri, null); },
+  };
+
+  // ---------------------------------------------------------------- generic materials for meshes nobody prepared
+  const INST = /* glsl */`vec4 wp = vec4(position, 1.); vec3 wn = normal;
+    #ifdef USE_INSTANCING
+      wp = instanceMatrix * wp; wn = mat3(instanceMatrix) * wn;
+    #endif
+    wp = modelMatrix * wp; wn = mat3(modelMatrix) * wn;`;
+  const depthGeneric = new THREE.ShaderMaterial({ name: 'prepass-generic', glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: G, vertexShader: `${VERTEX} out vec3 vN; void main() { ${INST} vN = mat3(viewMatrix) * wn; gl_Position = clipPosition(wp.xyz); }`,
+    fragmentShader: `${COMMON} in vec3 vN; layout(location=0) out vec4 o; void main() { vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; o = vec4(octEncode(n), .6, 0.); }`, toneMapped: false });
+  const shadowGeneric = new THREE.ShaderMaterial({ name: 'shadow-generic', glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexShader: `${VERTEX} void main() { ${INST} gl_Position = clipPosition(wp.xyz); }`, fragmentShader: `void main() {}`, toneMapped: false });
+
+  // ---------------------------------------------------------------- draw lists
+  const lists = { opaque: [], blend: [], glass: [], overlay: [], cast: [] }, proxies = [tri]; let dirtyLists = true, items = [];
+  const planes = Array.from({ length: 6 }, () => new THREE.Vector4());
+  const order = (a, b) => a.ro - b.ro || a.pid - b.pid || a.mid - b.mid || a.gid - b.gid;
+  const effective = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+  function boundsOf(it) { // world bounding sphere, or r = -1 when the pipeline must not cull it
+    const m = it.mesh, b = m.userData.bounds; if (b) { it.x = b.center.x; it.y = b.center.y; it.z = b.center.z; it.r = b.radius; return; }
+    if (!m.frustumCulled || m.isInstancedMesh || m.geometry.isInstancedBufferGeometry || m.isSkinnedMesh) { it.r = -1; return; }
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); _s.copy(m.geometry.boundingSphere).applyMatrix4(m.matrixWorld); it.x = _s.center.x; it.y = _s.center.y; it.z = _s.center.z; it.r = Number.isFinite(_s.radius) ? _s.radius : -1;
+  }
+  function rebuild() {
+    dirtyLists = false; for (const k in lists) lists[k].length = 0; proxies.length = 1; const old = new Map(items.map(i => [i.mesh, i])); items = [];
+    const box = new THREE.Box3(); let casters = false;
+    scene.traverse(m => {
+      if (!(m.isMesh || m.isLine || m.isPoints || m.isSprite) || !m.geometry || !m.material) return;
+      const u = m.userData, mask = m.layers.mask, isProxy = mask === (1 << LAYER.PROXY); if (isProxy) return;
+      let it = old.get(m); if (!it) { it = { mesh: m, proxy: null, vis: false, seen: false, d: 0, x: 0, y: 0, z: 0, r: -1, e12: NaN, e13: 0, e14: 0, e0: 0, e5: 0, e10: 0 }; if (m.isInstancedMesh) m.addEventListener('pipeline', () => {}); }
+      if (!it.proxy) it.proxy = Object.create(m, { material: { value: HIDDEN }, children: { value: EMPTY }, visible: { value: true }, frustumCulled: { value: false }, layers: { value: ALL } });
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material; it.ro = m.renderOrder; it.pid = mat.name ? hash(mat.name) : 0; it.mid = mat.id; it.gid = m.geometry.id; it.hook = m.onBeforeRender !== NOOP;
+      const solid = !mat.transparent && !m.isSprite; it.depth = u.depthMaterial === undefined ? (solid && m.isMesh ? depthGeneric : null) : u.depthMaterial; it.shadow = u.shadowMaterial === undefined ? (solid && m.isMesh ? shadowGeneric : null) : u.shadowMaterial;
+      it.boundsDirty = true; items.push(it); proxies.push(it.proxy);
+      if (it.shadow && !(mask & ((1 << LAYER.GLASS) | (1 << LAYER.OVERLAY)) && u.shadowMaterial === undefined)) { lists.cast.push(it); casters = true; }
+      if (u.shadowOnly) return;
+      if (mask & (1 << LAYER.GLASS)) lists.glass.push(it); else if (mask & (1 << LAYER.OVERLAY)) lists.overlay.push(it); else if (!solid) lists.blend.push(it);
+      else { lists.opaque.push(it); if (it.depth) for (const q of Array.isArray(m.material) ? m.material : [m.material]) if (!q.userData.keepDepthState) { q.depthFunc = THREE.EqualDepth; q.depthWrite = false; } }
+    });
+    for (const k in lists) lists[k].sort(order);
+    scene.updateMatrixWorld(); for (const it of items) { boundsOf(it); if (it.shadow && it.r > 0 && it.r < 400) { box.expandByPoint(_v.set(it.x - it.r, it.y - it.r, it.z - it.r)); box.expandByPoint(_v.set(it.x + it.r, it.y + it.r, it.z + it.r)); } }
+    if (casters && !box.isEmpty()) { box.getBoundingSphere(shadows.bounds); shadows.bounds.radius = Math.min(600, Math.max(60, shadows.bounds.radius + 5)); }
+    shadows.invalidate();
+  }
+  const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
+  /** per-frame: visibility, moved objects, camera frustum culling, distances */
+  function cull() {
+    const E = cam.matrixWorld.elements, ex = E[12], ey = E[13], ez = E[14]; let moved = false;
+    for (const it of items) {
+      const m = it.mesh, vis = effective(m), e = m.matrixWorld.elements;
+      if (vis !== it.vis) { it.vis = vis; if (it.shadow) { moved = true; shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); } }
+      if (e[12] !== it.e12 || e[13] !== it.e13 || e[14] !== it.e14 || e[0] !== it.e0 || e[5] !== it.e5 || e[10] !== it.e10) {
+        const first = it.e12 !== it.e12; if (!first && it.shadow && vis) shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null);
+        it.e12 = e[12]; it.e13 = e[13]; it.e14 = e[14]; it.e0 = e[0]; it.e5 = e[5]; it.e10 = e[10]; boundsOf(it); if (!first) { moved = true; if (it.shadow && vis) shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); }
+      }
+      let seen = vis; if (seen && it.r >= 0) for (let i = 0; i < 6; i++) { const p = planes[i]; if (p.x * it.x + p.y * it.y + p.z * it.z + p.w < -it.r) { seen = false; break; } }
+      it.seen = seen; if (seen) { const dx = it.x - ex, dy = it.y - ey, dz = it.z - ez; it.d = it.r >= 0 ? Math.sqrt(dx * dx + dy * dy + dz * dz) : 0; m.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, m.matrixWorld); m.normalMatrix.getNormalMatrix(m.modelViewMatrix); }
+    }
+    return moved;
+  }
+  function one(it, camera_, material) {
+    const m = it.mesh; if (it.hook) m.onBeforeRender(renderer, scene, camera_, m.geometry, material, null);
+    if (Array.isArray(material)) { for (const g of m.geometry.groups) { const q = material[g.materialIndex]; if (q && q.visible) renderer.renderBufferDirect(camera_, driver, m.geometry, q, m, g); } } else if (material.visible) renderer.renderBufferDirect(camera_, driver, m.geometry, material, m, null);
+  }
+  const back = (a, b) => a.ro - b.ro || b.d - a.d, front = (a, b) => a.d - b.d;
+  function drawCasters(c, pl, texel) {
+    for (const it of lists.cast) {
+      if (!it.vis) continue; if (it.r >= 0) { if (it.r < texel * .6) continue; let ok = true; for (let i = 0; i < 4; i++) { const p = pl[i]; if (p.x * it.x + p.y * it.y + p.z * it.z + p.w < -it.r) { ok = false; break; } } if (!ok) continue; }
+      const m = it.mesh; m.modelViewMatrix.multiplyMatrices(c.matrixWorldInverse, m.matrixWorld); one(it, c, it.shadow);
+    }
+  }
+
+  // ---------------------------------------------------------------- targets
+  const T = { hdr: null, normal: null, depth: null, sceneCopy: null, ao: null, history: null, output: null }; let outW = 0, outH = 0, inW = 0, inH = 0, scale = 0;
+  const shadows = createShadows(gfx), gtao = createGTAO(gfx), taa = createTAA(gfx), exposure = createExposure(gfx), bloom = createBloom(gfx), grade = createGrade(gfx);
+  const copyMat = gfx.material('copy-down', `${COMMON} uniform sampler2D uSrc; uniform vec2 uPx; in vec2 vUv; layout(location=0) out vec4 o; vec3 t(float x, float y) { return min(textureLod(uSrc, vUv + vec2(x, y) * uPx, 0.).rgb, vec3(500.)); }
+    void main() { vec3 c = t(0., 0.) * 4. + t(-1., -1.) + t(1., -1.) + t(-1., 1.) + t(1., 1.) + 2. * (t(-1., 0.) + t(1., 0.) + t(0., -1.) + t(0., 1.)); o = vec4(c / 16., 1.); }`, { uSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
+  let down = [];
+  function freeTargets() { for (const k of ['hdr', 'normal', 'sceneCopy']) T[k]?.dispose(); T.depth?.dispose(); for (const d of down) d?.dispose(); down = []; T.hdr = T.normal = T.sceneCopy = T.depth = null; }
+  function allocate() {
+    freeTargets(); inW = Math.max(8, Math.round(outW * scale / 2) * 2); inH = Math.max(8, Math.round(outH * scale / 2) * 2);
+    const depth = T.depth = new THREE.DepthTexture(inW, inH, THREE.FloatType); depth.minFilter = depth.magFilter = THREE.NearestFilter;
+    T.normal = gfx.target(inW, inH, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, depthTexture: depth, name: 'normal' });
+    T.hdr = gfx.target(inW, inH, { depthBuffer: true, depthTexture: depth, name: 'hdr' });
+    const mips = Math.max(1, Math.min(7, Math.floor(Math.log2(Math.min(inW, inH))) - 2)); T.sceneCopy = gfx.target(inW, inH, { minFilter: THREE.LinearMipmapLinearFilter, name: 'sceneCopy' }); T.sceneCopy.texture.mipmaps = Array.from({ length: mips }, (_, i) => ({ width: Math.max(1, inW >> i), height: Math.max(1, inH >> i) }));
+    down = T.sceneCopy.texture.mipmaps.map((m, i) => (i ? gfx.target(m.width, m.height, { name: 'copy' + i }) : null)); renderer.initRenderTarget(T.sceneCopy);
+    G.uSceneTex.value = T.sceneCopy.texture; G.uSceneMips.value = mips - 1; G.uSceneDepth.value = depth; G.uSceneNormal.value = T.normal.texture; G.uResolution.value.set(inW, inH);
+    gtao.resize(inW, inH, T); taa.resize(inW, inH, outW, outH, T); exposure.resize(outW, outH, T); bloom.resize(outW, outH, T); grade.resize(outW, outH, T);
+  }
+  const quantScale = s => Math.min(1, Math.max(.4, Math.round(s * 20) / 20));
+
+  // ---------------------------------------------------------------- debug views (?view=…), drawn instead of the graded image
+  const VIEWS = ['', 'normal', 'ao', 'depth', 'shadow', 'cascades', 'hdr', 'glass', 'history', 'bloom', 'rough', 'flags', 'raw']; let viewId = Math.max(0, VIEWS.indexOf(params?.get('view') || '')), debugMat = null;
+  function debugView() {
+    debugMat ??= gfx.material('debug-view', `${COMMON} ${SHADOWS} uniform sampler2D uHdr, uOut, uBloom; uniform int uView; in vec2 vUv; layout(location=0) out vec4 o;
+      vec3 hue(float h) { return saturate(abs(fract(h + vec3(0., 2. / 3., 1. / 3.)) * 6. - 3.) - 1.); }
+      void main() { ivec2 p = ivec2(vUv * uResolution); float d = texelFetch(uSceneDepth, p, 0).r, z = linearDepth(d); vec4 nr = texelFetch(uSceneNormal, p, 0); vec3 vn = octDecode(nr.rg), n = normalize(transpose(mat3(viewMatrix)) * vn); vec3 w = worldFromDepth((vec2(p) + .5) / uResolution, d); bool sky = isSkyDepth(d); vec3 c = vec3(0.);
+        if (uView == 1) c = sky ? vec3(0.) : n * .5 + .5; else if (uView == 2) c = vec3(textureLod(uAOTex, vUv, 0.).r); else if (uView == 3) c = sky ? vec3(0.) : hue(log2(z) * .25) * (.55 + .45 * fract(log2(z) * 2.));
+        else if (uView == 4) c = sky ? vec3(.2, .3, .5) : vec3(sunShadow(w, n)); else if (uView == 5) { int k = 9; for (int i = uShadowCount - 1; i >= 0; i--) { vec3 q = (uShadowMat[i] * vec4(w, 1.)).xyz; if (uShadowBox[i].z > .5 && max(abs(q.x - .5), abs(q.y - .5)) < .488) k = i; } vec3 q = (uShadowMat[min(k, 3)] * vec4(w, 1.)).xyz; vec2 t = q.xy * float(textureSize(uShadowAux, 0).x) * .5; c = sky ? vec3(0.) : k == 9 ? vec3(.3) : hue(float(k) / 4.) * (.35 + .5 * sunShadow(w, n) + .15 * mod(floor(t.x) + floor(t.y), 2.)); }
+        else if (uView == 6) { c = textureLod(uHdr, vUv, 0.).rgb * uExposure; c = linearToSrgb(c / (1. + c)); } else if (uView == 7) c = vec3(textureLod(uHdr, vUv, 0.).a); else if (uView == 8) c = hue(.66 - .66 * saturate(log2(max(1., textureLod(uOut, vUv, 0.).a)) / 6.)); else if (uView == 9) { c = textureLod(uBloom, vUv, 0.).rgb * uExposure; c = linearToSrgb(c / (1. + c)); } else if (uView == 10) c = vec3(nr.b); else if (uView == 11) c = vec3(nr.a); else if (uView == 12) c = linearToSrgb(saturate(textureLod(uOut, vUv, 0.).rgb * uExposure));
+        o = vec4(c, 1.); }`, { uHdr: { value: null }, uOut: { value: null }, uBloom: { value: null }, uView: { value: 0 } });
+    const u = debugMat.uniforms; u.uHdr.value = T.hdr.texture; u.uOut.value = T.output.texture; u.uBloom.value = (T.bloom || T.output).texture; u.uView.value = viewId; debugMat.uniformsNeedUpdate = true; gfx.draw(debugMat, null);
+  }
+
+  // ---------------------------------------------------------------- frame
+  const hooks = Object.fromEntries(STAGES.map(s => [s, []])), arg = { renderer, ctx, targets: T, camera: cam, dt: 0, gfx }, redraw = [], view = { eye: new THREE.Vector3(), dir: new THREE.Vector3(), near: 1, ratio: 4, tanDiag: 1 };
+  const run = (stage, extra) => { for (const f of hooks[stage]) try { f(extra || arg); } catch (e) { if (!f.__failed) { f.__failed = true; ctx.report?.('pipeline.' + stage, e); } } };
+  const curVP = new THREE.Matrix4(), prevVP = new THREE.Matrix4(), lastVP = new THREE.Matrix4(), hero = new THREE.Box3(new THREE.Vector3(-1, -4, -40), new THREE.Vector3(72, 52, 1)), ray = new THREE.Ray(); let still = 0, first = true, frameNo = 0, failed = false;
+  const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+  const stats = { cpu: 0, gpu: {}, draws: 0, tris: 0, cascades: 0, still: 0, scale: 1 };
+
+  function setCamera() {
+    camera.updateMatrixWorld(); cam.matrixWorld.copy(camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.position.setFromMatrixPosition(cam.matrixWorld); cam.fov = camera.fov; cam.aspect = camera.aspect; cam.near = reversed ? .05 : adaptiveNear(); cam.far = 30000;
+    const v = camera.view, top0 = cam.near * Math.tan(THREE.MathUtils.DEG2RAD * .5 * camera.fov) / camera.zoom, h0 = 2 * top0, w0 = camera.aspect * h0; let left = -.5 * w0, top = top0, w = w0, h = h0; if (v && v.enabled) { left += v.offsetX * w / v.fullWidth; top -= v.offsetY * h / v.fullHeight; w *= v.width / v.fullWidth; h *= v.height / v.fullHeight; }
+    const P = cam.projectionMatrix; P.makePerspective(left, left + w, top, top - h, cam.near, cam.far, THREE.WebGLCoordinateSystem, reversed);
+    curVP.multiplyMatrices(P, cam.matrixWorldInverse); view.tanDiag = Math.hypot(w, h) * .5 / cam.near; G.uPixelAngle.value = h / cam.near / inH;
+    planesFrom(curVP); const e = P.elements, p22 = e[10], p32 = e[14], sx = reversed ? 1 : 2, sy = reversed ? 0 : -1; G.uZ.value.set(sx, sy, sx / p32, (sy + p22) / p32); G.uClipFar.value = reversed ? 0 : 1;
+    const same = curVP.equals(lastVP); still = same ? still + 1 : 0; lastVP.copy(curVP); const n = taa.enabled ? taa.jitterIndex(still, frameNo) : 0, jx = taa.enabled ? halton(n + 1, 2) - .5 : 0, jy = taa.enabled ? halton(n + 1, 3) - .5 : 0;
+    G.uJitter.value.set(jx, jy); e[8] -= 2 * jx / inW; e[9] -= 2 * jy / inH; cam.projectionMatrixInverse.copy(P).invert();
+    G.uViewProj.value.multiplyMatrices(P, cam.matrixWorldInverse); G.uInvViewProj.value.copy(G.uViewProj.value).invert(); if (first) prevVP.copy(curVP); G.uPrevViewProj.value.copy(prevVP); G.uCamPos.value.copy(cam.position);
+  }
+  function planesFrom(m) { // frustum planes (inward) without near/far precision trouble: only the 4 sides + the camera plane + far distance
+    const e = m.elements, set = (i, a, b, c, d) => { const l = 1 / Math.hypot(a, b, c); planes[i].set(a * l, b * l, c * l, d * l); };
+    set(0, e[3] + e[0], e[7] + e[4], e[11] + e[8], e[15] + e[12]); set(1, e[3] - e[0], e[7] - e[4], e[11] - e[8], e[15] - e[12]); set(2, e[3] + e[1], e[7] + e[5], e[11] + e[9], e[15] + e[13]); set(3, e[3] - e[1], e[7] - e[5], e[11] - e[9], e[15] - e[13]);
+    set(4, e[3], e[7], e[11], e[15]); planes[5].set(0, 0, 0, 1);
+  }
+  function adaptiveNear() { _v.setFromMatrixPosition(camera.matrixWorld); const d = hero.distanceToPoint(_v); return d > 0 ? Math.min(2, Math.max(.08, .03 * Math.min(d + 1, Math.abs(_v.y) + 1))) : .06; }
+  /** depth range of the visible hero zone -> cascade slices */
+  function planView() {
+    const e = cam.matrixWorld.elements; view.eye.copy(cam.position); view.dir.set(-e[8], -e[9], -e[10]).normalize(); const inside = hero.containsPoint(view.eye); let near = inside ? 1.2 : 200; const ty = Math.tan(THREE.MathUtils.DEG2RAD * camera.fov * .5), tx = ty * camera.aspect;
+    if (!inside) for (let k = 0; k < 9; k++) { const x = (k % 3 - 1) * tx * .95, y = (Math.floor(k / 3) - 1) * ty * .95; ray.origin.copy(view.eye); ray.direction.set(e[0] * x + e[4] * y - e[8], e[1] * x + e[5] * y - e[9], e[2] * x + e[6] * y - e[10]); if (ray.direction.y < -1e-3 && view.eye.y > 0) near = Math.min(near, view.eye.y / -ray.direction.y); if (ray.intersectBox(hero, _v)) near = Math.min(near, _v.sub(view.eye).dot(view.dir)); }
+    near = Math.max(1, near * .85); view.near = view.near && Math.abs(Math.log2(near / view.near)) < .4 ? view.near : near; const n = Math.max(1, shadows.count - 1), far = inside ? 50 : Math.min(260, Math.max(view.near * 3, 70)); view.ratio = Math.min(6.5, Math.max(1.5, Math.pow(far / view.near, 1 / n)));
+  }
+
+  function frame() {
+    const q = ctx.quality; renderer.sortObjects = sortWas; arg.dt = G.uDt.value;
+    // 1. shadows
+    const sunLit = G.uSunE.value.x + G.uSunE.value.y + G.uSunE.value.z > 1e-6; shadows.enabled = params?.get('shadows') !== '0'; stats.cascades = 0;
+    if (sunLit && shadows.enabled) { planView(); shadows.plan(view, G.uSunDir.value, redraw); if (redraw.length) { run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) run('cascade', { ...arg, index: i, camera: shadows.cams[i], frustum: shadows.state[i].planes, texel: G.uShadowTexel.value.getComponent(i) }); shadows.render(i, drawCasters); stats.cascades++; } } }
+    // 2. depth + normal prepass
+    renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); const L = lists.opaque; for (const it of L) if (it.seen && it.depth) one(it, cam, it.depth);
+    // 3. ambient occlusion
+    gtao.render(q, still, first);
+    // 4. opaque radiance + sky, then alpha-blended decals
+    renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, false, false); for (const it of L) if (it.seen) one(it, cam, it.mesh.material); if (lists.blend.length) { lists.blend.sort(back); for (const it of lists.blend) if (it.seen) one(it, cam, it.mesh.material); }
+    run('afterOpaque');
+    // 5. blurred copy + glass
+    let glass = false; for (const it of lists.glass) if (it.seen) { glass = true; break; }
+    if (glass) { copyScene(); renderer.setRenderTarget(T.hdr); lists.glass.sort(back); for (const it of lists.glass) if (it.seen) one(it, cam, it.mesh.material); }
+    run('afterGlass');
+    // 6. resolve, exposure, bloom, grade
+    taa.render(still, first); run('afterTAA'); exposure.render(T.output, G.uDt.value, first); bloom.render(T.output, q.bloom !== false && params?.get('bloom') !== '0');
+    if (viewId) debugView(); else grade.render(T.output, null, q);
+    // 7. overlay (display-referred, unjittered)
+    if (lists.overlay.length || hooks.overlay.length) { renderer.setRenderTarget(null); renderer.clear(false, true, false); cam.projectionMatrix.elements[8] += 2 * G.uJitter.value.x / inW; cam.projectionMatrix.elements[9] += 2 * G.uJitter.value.y / inH; lists.overlay.sort(back); for (const it of lists.overlay) if (it.seen) one(it, cam, it.mesh.material); run('overlay'); }
+  }
+  /** opaque HDR -> sceneCopy: level 0 is a plain copy, every further level a tent-filtered half (drawn into `down[i]`, then copied into the mip chain) */
+  function copyScene() {
+    const u = copyMat.uniforms, tex = T.sceneCopy.texture, n = tex.mipmaps.length; renderer.setRenderTarget(T.hdr); copyLevel(tex, 0, inW, inH); let src = T.hdr;
+    for (let i = 1; i < n; i++) { const d = down[i]; u.uSrc.value = src.texture; u.uPx.value.set(1 / src.width, 1 / src.height); copyMat.uniformsNeedUpdate = true; gfx.draw(copyMat, d); copyLevel(tex, i, d.width, d.height); src = d; }
+  }
+  /** copy the bound framebuffer into one mip level */
+  function copyLevel(tex, level, w, h) { const t = renderer.properties.get(tex).__webglTexture; if (!t) return; renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, t); gl.copyTexSubImage2D(gl.TEXTURE_2D, level, 0, 0, 0, 0, w, h); }
+  let sortWas = true; driver.onAfterRender = frame;
+
+  function render(dt) {
+    if (failed || !outW || gl.isContextLost()) return; const t0 = performance.now(), q = ctx.quality, s = quantScale(ctx.renderScale || 1);
+    if (Math.abs(s - scale) > 1e-6) { scale = s; allocate(); first = true; }
+    const n = q.cascades || 3, size = q.shadow || 2048; shadows.configure(size, n); G.uShadowPar.value.set(.00465, 1, q.name === 'low' ? 5 : q.name === 'medium' ? 7 : q.name === 'ultra' ? 14 : 10, q.name === 'low' ? 0 : 1);
+    scene.updateMatrixWorld(); if (dirtyLists) rebuild(); setCamera(); const moved = cull(); if (moved) still = Math.min(still, 1); lists.opaque.sort === undefined || 0;
+    driver.children = proxies; sortWas = renderer.sortObjects; renderer.sortObjects = false; const shadowAuto = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false;
+    if (reversed) renderer.state.buffers.depth.setReversed(true); // only while we draw: other modules may use plain THREE.Camera passes
+    try { renderer.render(driver, cam); } finally { if (reversed) renderer.state.buffers.depth.setReversed(false); }
+    renderer.sortObjects = sortWas; renderer.shadowMap.enabled = shadowAuto; renderer.setRenderTarget(null);
+    prevVP.copy(curVP); first = false; frameNo++; stats.cpu += (performance.now() - t0 - stats.cpu) * .1; stats.draws = renderer.info.render.calls; stats.tris = renderer.info.render.triangles; stats.still = still; stats.scale = scale;
+  }
+  function resize(w, h) { w = Math.max(8, Math.round(w)); h = Math.max(8, Math.round(h)); if (w === outW && h === outH && scale) return; outW = w; outH = h; scale = quantScale(ctx.renderScale || 1); allocate(); first = true; }
+  canvas.addEventListener('webglcontextrestored', () => { gl.getExtension('EXT_clip_control'); gl.getExtension('EXT_color_buffer_float'); shadows.restore(); if (outW) allocate(); first = true; dirtyLists = true; });
+  resize(renderer.domElement.width, renderer.domElement.height);
+  return {
+    targets: T, resize, render, stats, gfx, shadows, gtao, taa, bloom, exposure, grade, views: VIEWS, setView(name) { viewId = Math.max(0, VIEWS.indexOf(name || '')); }, history: { reset() { first = true; still = 0; }, soften() { still = 0; } },
+    collect() { dirtyLists = true; }, invalidateShadows(sphere) { shadows.invalidate(sphere); still = 0; },
+    addPass(stage, fn) { if (!hooks[stage]) throw new Error('unknown pipeline stage ' + stage); hooks[stage].push(fn); return () => { const i = hooks[stage].indexOf(fn); if (i >= 0) hooks[stage].splice(i, 1); }; },
+    dispose() { freeTargets(); shadows.dispose(); },
+  };
+}

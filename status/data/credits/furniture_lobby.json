@@ -1,0 +1,30 @@
+[
+ {
+  "name": "Amatic SC",
+  "author": "The Amatic SC Project Authors",
+  "license": "OFL-1.1",
+  "url": "https://github.com/googlefonts/AmaticSC",
+  "used_for": "headings and prices drawn into the chalk menu pictures (texture set lobby_chalk)"
+ },
+ {
+  "name": "Gveret Levin",
+  "author": "The Gveret Levin Project Authors",
+  "license": "OFL-1.1",
+  "url": "https://github.com/AlefAlefAlef/gveret-levin",
+  "used_for": "hand-written Hebrew lines drawn into the chalk menu pictures (texture set lobby_chalk)"
+ },
+ {
+  "name": "Assistant",
+  "author": "The Assistant Project Authors",
+  "license": "OFL-1.1",
+  "url": "https://github.com/hafontia/Assistant",
+  "used_for": "Hebrew text on name plates, labels and price cards (texture set lobby_print) and raised lettering of the lobby directory"
+ },
+ {
+  "name": "Manrope",
+  "author": "The Manrope Project Authors",
+  "license": "OFL-1.1",
+  "url": "https://github.com/googlefonts/manrope",
+  "used_for": "Latin text and numbers on name plates, labels, book and magazine covers (texture set lobby_print) and raised lettering of the lobby directory"
+ }
+]

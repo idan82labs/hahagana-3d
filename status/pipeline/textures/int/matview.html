@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#222}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../../../../vendor/three/build/three.module.js","three/addons/":"../../../../vendor/three/examples/jsm/"}}</script>
+<script type="module">
+// Dev-only material board: 2 m plane + sphere in a day-lit office, shaded with the CONTRACT 3.5 parameter meaning (roughness = rough * mix(1, 2*tex.g, roughTex)).
+import * as THREE from 'three'; import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+const Q = new URLSearchParams(location.search), W = innerWidth, H = innerHeight, PNG = Q.has('png');
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); document.body.append(r.domElement); r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = +(Q.get('ev') || 1.15); r.shadowMap.enabled = true; r.autoClear = false;
+const v3 = (x, y, z) => new THREE.Vector3(x, z, -y);                                    // frame B -> three
+function room() {                                                                        // radiance in relative units, office with a window wall towards +y
+  const s = new THREE.Scene(), q = (w, h, x, y, z, rx, ry, c, i) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide })); m.position.copy(v3(x, y, z)); m.rotation.set(rx, ry, 0); s.add(m); return m; }, P = Math.PI / 2;
+  q(14, 10, 0, 0, 0, P, 0, '#8b8379', .32); q(14, 10, 0, 0, 3, P, 0, '#f2f0ea', .5); q(14, 3, 0, -5, 1.5, 0, 0, '#e8e2d8', .42); q(14, 3, 0, 5, 1.5, 0, 0, '#b9b4aa', .25); q(10, 3, -7, 0, 1.5, 0, P, '#e8e2d8', .45); q(10, 3, 7, 0, 1.5, 0, P, '#a98a68', .35);
+  for (let i = 0; i < 6; i++) { q(1.7, 1.25, -5.4 + i * 2.15, 4.95, 2.15, 0, 0, '#dbe9ff', 9); q(1.7, 1.1, -5.4 + i * 2.15, 4.95, .95, 0, 0, '#cfd2c0', 3.2); }
+  for (let i = 0; i < 4; i++) for (const y of [-2.4, 1.2]) q(1.2, .3, -4.5 + i * 3, y, 2.97, P, 0, '#fff0dc', 7); return s;
+}
+const pm = new THREE.PMREMGenerator(r), env = pm.fromScene(room(), 0, .1, 50, { position: new THREE.Vector3(0, 1.2, 0) }).texture;
+const M = await fetch('../../../data/materials.json').then(x => x.json()), kt = new KTX2Loader().setTranscoderPath('../../../../vendor/three/examples/jsm/libs/basis/').detectSupport(r), tl = new THREE.TextureLoader(), cache = new Map(), log = [];
+const tex = (s, k) => { const id = s + k; if (!cache.has(id)) cache.set(id, (PNG ? tl.loadAsync(`/__work/${s}_${k}.png`) : kt.loadAsync(`../../../assets/tex/${s}/${k}.ktx2`)).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.colorSpace = k === 'albedo' ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; return t; }, e => { log.push(`${id}: ${e}`); return null; })); return cache.get(id); };
+async function material(id, over = {}) {
+  const d = { ...M[id], ...over }, m = new THREE.MeshPhysicalMaterial({ color: d.color, roughness: d.rough, metalness: d.metal, clearcoat: d.coat, clearcoatRoughness: d.coatRough, sheen: d.sheen ? 1 : 0, sheenRoughness: .45, sheenColor: new THREE.Color(d.color).lerp(new THREE.Color('#fff'), .35).multiplyScalar(d.sheen || 0), side: THREE.DoubleSide, ior: 1.5, specularIntensity: (d.spec ?? .5) * 2 });
+  if (d.aniso) { m.anisotropy = d.aniso; m.anisotropyRotation = d.anisoDir === 'v' ? Math.PI / 2 : 0; }
+  if (d.emit) { m.emissive.set(d.emit.color); m.emissiveIntensity = Math.min(3, d.emit.knits); }
+  if (d.set) { const [a, n, o] = await Promise.all(['albedo', 'normal', 'arh'].map(k => tex(d.set, k))); for (const t of [a, n, o]) if (t) { t.repeat.setScalar(1 / d.tile); t.updateMatrix(); }
+    if (a) m.map = a; if (n) { m.normalMap = n; m.normalScale.setScalar(d.normal ?? 1); } if (o) { m.roughnessMap = o; m.aoMap = o; } if (d.alphaTest) m.alphaTest = d.alphaTest;
+    m.onBeforeCompile = s => { s.uniforms.uRT = { value: d.roughTex ?? 1 }; s.fragmentShader = 'uniform float uRT;\n' + s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * mix(1., 2. * texture2D(roughnessMap, vRoughnessMapUv).g, uRT), .03, 1.);'); }; }
+  return m;
+}
+const quad = (o, u, v, s, t, k = 1) => { const g = new THREE.PlaneGeometry(1, 1, 1, 1), p = g.attributes.position, w = g.attributes.uv; for (let i = 0; i < 4; i++) { const a = i & 1, b = i < 2 ? 1 : 0, q = o.clone().addScaledVector(u, a * s).addScaledVector(v, b * t); p.setXYZ(i, q.x, q.y, q.z); w.setXY(i, a * s * k, b * t * k); } g.computeVertexNormals(); return g; };
+function ball(rad) { const g = new THREE.SphereGeometry(rad, 96, 64), w = g.attributes.uv; for (let i = 0; i < w.count; i++) w.setXY(i, w.getX(i) * Math.round(2 * Math.PI * rad / .1) * .1, w.getY(i) * Math.PI * rad); return g; }
+const S = new THREE.Scene(); S.environment = env; S.background = new THREE.Color('#8f8c86'); const sun = new THREE.DirectionalLight('#fff0db', 2.2); S.add(sun, sun.target); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: .1, far: 20 }); sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .01; sun.shadow.radius = 4;
+const X = v3(1, 0, 0), Y = v3(0, 1, 0), Z = v3(0, 0, 1), G = new THREE.Group(); S.add(G);
+const FLOORS = /floor|carpet|concrete_polished|terrazzo|porcelain|vinyl|rug|deck/;
+window.renderMat = async (id, over, views) => {
+  const m = await material(id, over); G.clear(); const add = (g, x, y, z) => { const o = new THREE.Mesh(g, m); if (x !== undefined) o.position.copy(v3(x, y, z)); o.castShadow = o.receiveShadow = true; G.add(o); return o; };
+  const fl = add(quad(v3(-8, -8, 0), X, Y, 16, 16)), wall = add(quad(v3(-2, 1.6, 0), X, Z, 4, 3)); const sp = add(ball(.35), 0, .2, .35), bx = add(new THREE.BoxGeometry(.5, .5, .5), .95, .3, .25);
+  { const p = bx.geometry.attributes.position, n = bx.geometry.attributes.normal, w = bx.geometry.attributes.uv; for (let i = 0; i < w.count; i++) Math.abs(n.getX(i)) > .5 ? w.setXY(i, -p.getZ(i), p.getY(i)) : Math.abs(n.getY(i)) > .5 ? w.setXY(i, p.getX(i), -p.getZ(i)) : w.setXY(i, p.getX(i), p.getY(i)); }
+  const V = { // name: [eye, look, fov, sun dir, show(floor, wall, sphere, box)]
+    persp: [[-1.5, -2.3, 1.6], [.25, .35, .35], 42, [-.5, .75, .75], [1, 1, 1, 1]], graze: [[-.4, -2.6, .42], [.2, .4, .22], 40, [.35, .9, .35], [1, 0, 1, 1]], far: [[-5.5, -6.5, 2.6], [1, 1.5, 0], 50, [-.3, .9, .5], [1, 0, 0, 0]],
+    front: [[0, -1.75, 1.05], [0, 1.6, 1.05], 34, [-.75, -.55, .5], [0, 1, 0, 0]], close: [[.02, 1.05, 1.0], [.12, 1.6, 1.04], 40, [-.92, -.28, .42], [0, 1, 0, 0]], ball: [[-.35, -1.05, .75], [0, .2, .35], 38, [-.7, -.35, .6], [1, 0, 1, 0]],
+    top: [[0, -.3, 1.55], [.0, .02, 0], 40, [-.6, .6, .5], [1, 0, 0, 0]] };
+  const names = views || (FLOORS.test(id) ? ['persp', 'graze', 'far', 'front', 'close', 'top'] : ['persp', 'graze', 'far', 'front', 'close', 'ball']), nx = names.length > 4 ? 3 : names.length > 1 ? 2 : 1, ny = Math.ceil(names.length / nx), w = W / nx, h = H / ny; r.setScissorTest(true);
+  names.forEach((n, i) => { const [e, l, f, s, sh] = V[n], c = new THREE.PerspectiveCamera(f, w / h, .02, 60), px = (i % nx) * w, py = H - (Math.floor(i / nx) + 1) * h; [fl.visible, wall.visible, sp.visible, bx.visible] = sh.map(Boolean); c.position.copy(v3(...e)); c.lookAt(v3(...l));
+    const d = v3(...s).normalize(); sun.target.position.copy(v3(...l)); sun.position.copy(sun.target.position).addScaledVector(d, 8); r.setViewport(px, py, w - 2, h - 2); r.setScissor(px, py, w - 2, h - 2); r.clear(); r.render(S, c); }); return log.splice(0);
+};
+window.__READY = true;
+</script>

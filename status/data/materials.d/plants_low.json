@@ -1,0 +1,246 @@
+{
+ "_doc": "Low planting and indoor plants. Atlas pictures are stored bottom-up like the tiling sets: v points up in the picture, normal +Y = +v. Vertex normals are bent outwards: do not flip them for back faces.",
+ "fol_green": {
+  "set": null,
+  "atlas": "atlas_low",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.62,
+  "roughTex": 1.0,
+  "metal": 0,
+  "normal": 0.9,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided"
+  ],
+  "alphaTest": 0.5,
+  "translucency": 0.55,
+  "slot": null,
+  "avg": [
+   0.06,
+   0.085,
+   0.03
+  ]
+ },
+ "fol_grass": {
+  "set": null,
+  "atlas": "atlas_low",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.62,
+  "roughTex": 1.0,
+  "metal": 0,
+  "normal": 0.9,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided"
+  ],
+  "alphaTest": 0.5,
+  "translucency": 0.65,
+  "slot": null,
+  "avg": [
+   0.105,
+   0.125,
+   0.05
+  ]
+ },
+ "fol_purple": {
+  "set": null,
+  "atlas": "atlas_low",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.75,
+  "roughTex": 1.0,
+  "metal": 0,
+  "normal": 0.9,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided"
+  ],
+  "alphaTest": 0.5,
+  "translucency": 0.6,
+  "slot": null,
+  "avg": [
+   0.105,
+   0.085,
+   0.15
+  ]
+ },
+ "fol_yellow": {
+  "set": null,
+  "atlas": "atlas_low",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.68,
+  "roughTex": 1.0,
+  "metal": 0,
+  "normal": 0.9,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided"
+  ],
+  "alphaTest": 0.5,
+  "translucency": 0.6,
+  "slot": null,
+  "avg": [
+   0.23,
+   0.2,
+   0.04
+  ]
+ },
+ "fol_orange": {
+  "set": null,
+  "atlas": "atlas_low",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.66,
+  "roughTex": 1.0,
+  "metal": 0,
+  "normal": 0.9,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided"
+  ],
+  "alphaTest": 0.5,
+  "translucency": 0.6,
+  "slot": null,
+  "avg": [
+   0.2,
+   0.13,
+   0.03
+  ]
+ },
+ "fol_pink": {
+  "set": null,
+  "atlas": "atlas_low",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.68,
+  "roughTex": 1.0,
+  "metal": 0,
+  "normal": 0.9,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided"
+  ],
+  "alphaTest": 0.5,
+  "translucency": 0.65,
+  "slot": null,
+  "avg": [
+   0.25,
+   0.08,
+   0.12
+  ]
+ },
+ "fol_straw": {
+  "set": null,
+  "atlas": "atlas_low",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.8,
+  "roughTex": 1.0,
+  "metal": 0,
+  "normal": 0.9,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided"
+  ],
+  "alphaTest": 0.5,
+  "translucency": 0.55,
+  "slot": null,
+  "avg": [
+   0.26,
+   0.19,
+   0.09
+  ]
+ },
+ "fol_silver": {
+  "set": null,
+  "atlas": "atlas_low",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.85,
+  "roughTex": 1.0,
+  "metal": 0,
+  "normal": 0.9,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided"
+  ],
+  "alphaTest": 0.5,
+  "translucency": 0.35,
+  "slot": null,
+  "avg": [
+   0.26,
+   0.28,
+   0.23
+  ]
+ },
+ "fol_indoor": {
+  "set": null,
+  "atlas": "atlas_low",
+  "tile": 1,
+  "color": "#ffffff",
+  "rough": 0.5,
+  "roughTex": 1.0,
+  "metal": 0,
+  "normal": 1.0,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [
+   "foliage",
+   "two_sided"
+  ],
+  "alphaTest": 0.5,
+  "translucency": 0.45,
+  "slot": null,
+  "avg": [
+   0.07,
+   0.1,
+   0.035
+  ]
+ }
+}

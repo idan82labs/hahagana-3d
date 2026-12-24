@@ -1,0 +1,27 @@
+// Contact sheets from the test bench, to be looked at: tour steps, named shots, office views, floor view, phone. usage: tools/heavy node src/nav/test/look.mjs [tours] [shots] [places] [spots] [phone] [--data real]
+import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; import { bench, TMP } from './bench.mjs';
+const argv = process.argv.slice(2), di = argv.indexOf('--data'), data = di >= 0 ? argv[di + 1] : 'fixture', G = argv.filter((a, i) => !a.startsWith('--') && (di < 0 || i !== di + 1)), has = g => !G.length || G.includes(g), P = `data=${data}&manual=1`, T0 = Date.now();
+const sheet = (name, files, cols) => { const out = path.join(TMP, name); execFileSync('python3', ['-c', `import sys
+from PIL import Image, ImageDraw
+out,cols,*f=sys.argv[1:]; cols=int(cols); ims=[Image.open(x).convert('RGB') for x in f]; w,h=ims[0].size; r=(len(ims)+cols-1)//cols; S=Image.new('RGB',(w*cols,(h+16)*r),'white'); d=ImageDraw.Draw(S)
+import os
+for i,im in enumerate(ims):
+    x,y=i%cols*w,i//cols*(h+16); S.paste(im,(x,y+16)); d.text((x+4,y+2),os.path.basename(f[i])[2:-4],fill='black')
+S.save(out)`, out, String(cols), ...files]); files.forEach(f => fs.rmSync(f)); console.log(out, `${((Date.now() - T0) / 1000).toFixed(0)} s`); };
+if (has('tours')) {
+  const b = await bench({ params: P + '&frames=2', w: 480, h: 270 }), F = []; for (const id of ['arrival', 'building', 'offices', 'day']) { const S = await b.ev(async id => { const { buildTour } = await import('/status/src/nav/tours.js'); return buildTour(T.world, id).steps.map(s => [s.id, s.dur]); }, id); let t = 0; for (const [s, d] of S) { for (const u of id === 'day' ? [.5] : [.12, .5, .9]) { await b.ev(async ([id, t]) => { T.store.set({ cutaway: null, explode: 0 }); const p = await T.nav.debug.player.pose(id, t); T.nav.debug.show(p); T.frame(0); }, [id, t + d * u]); F.push(await b.shot(`t_${String(F.length).padStart(2, '0')}_${id}-${s}-${Math.round(u * 100)}.png`)); } t += d; } }
+  sheet('look_tours.png', F, 6); if (b.errors.length) console.log(b.errors); await b.close();
+}
+if (has('shots')) { const b = await bench({ params: P + '&frames=2', w: 640, h: 400 }), F = [], names = await b.ev(() => Object.keys(T.ctx.shots).filter(k => T.ctx.shots[k].eye)); for (const n of names) { await b.ev(async n => { T.nav.goShot(n); T.frame(0); }, n); F.push(await b.shot(`s_${n}.png`)); } sheet('look_shots.png', F, 4); if (b.errors.length) console.log(b.errors); await b.close(); }
+if (has('places')) {
+  const b = await bench({ params: P + '&shot=aerial_dusk', w: 640, h: 400 }), F = [], go = async (n, f, s = 14) => { await b.ev(f); await b.ev(s => T.run(s), s); F.push(await b.shot(`p_${n}.png`)); };
+  await go('floor 6 open', () => { T.store.set({ level: 'L06', cutaway: 'L06' }); T.nav.frameLevel('L06'); }); await go('office L06-4', () => { T.nav.enterOffice('L06-4'); }); await go('other side', () => { T.nav.otherSide(); }); await go('back out', () => { T.nav.exitOffice(); }); await go('lobby', () => { T.nav.enterWalk(); }); await b.page.mouse.move(330, 300); await go('ring on the floor', () => {}, .4);
+  await go('at the lift', () => { const e = T.world.lv.L00.elevators[0]; T.nav.walkTo(...e.stand); }, 40); await go('L06 lift lobby', () => { T.manual = false; T.nav.takeElevator('L06').then(() => { T.manual = true; }); }, .1); await b.page.waitForTimeout(3500); await go('L06 after the ride', () => {}, .2); await go('roof', () => { T.nav.enterWalk('L11'); }, 20); await b.page.waitForTimeout(1500); await go('roof 2', () => {}, .2); await go('rear', () => { T.nav.goShot('rear'); }); await go('exploded', () => { T.store.set({ level: null, office: null, explode: 1 }); }, 6);
+  sheet('look_places.png', F, 4); if (b.errors.length) console.log(b.errors); await b.close();
+}
+if (has('spots')) { // every view spot of floor 6
+  const b = await bench({ params: P + '&frames=2', w: 480, h: 300 }), F = [], L = await b.ev(async () => { const { spots } = await import('/status/src/nav/office.js'); await T.world.level('L06'); T.spots = T.world.officesOn('L06').flatMap(o => spots(T.world, o.id).map(q => ({ ...q, focus: null }))); return T.spots.map(q => q.id + ' ' + q.side); });
+  for (let i = 0; i < L.length; i++) { await b.ev(i => { T.nav.debug.show(T.spots[i]); T.frame(0); }, i); F.push(await b.shot(`o_${L[i]}.png`)); } sheet('look_spots.png', F, 4); if (b.errors.length) console.log(b.errors); await b.close();
+}
+if (has('phone')) { const b = await bench({ params: P + '&shot=dusk_corner', w: 390, h: 844, touch: true }), F = [], go = async (n, f, s = 14) => { await b.ev(f); await b.ev(s => T.run(s), s); F.push(await b.shot(`h_${n}.png`)); }; await go('dusk corner', () => {}, .1); await go('sw facade', () => { T.nav.goShot('sw_facade'); }); await go('floor 6 with a sheet below', () => { T.nav.setInsets({ bottom: 380 }); T.store.set({ level: 'L06', cutaway: 'L06' }); T.nav.frameLevel('L06'); }); await go('office', () => { T.nav.setInsets({}); T.nav.enterOffice('L06-4'); }); await go('walk', () => { T.nav.enterWalk('L00'); }); await b.page.waitForTimeout(1200); const c = await b.cx.newCDPSession(b.page); await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 90, y: 640 }] }); await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 110, y: 600 }] }); await go('joystick', () => {}, .5); sheet('look_phone.png', F, 6); if (b.errors.length) console.log(b.errors); await b.close(); }
+process.exit();

@@ -1,0 +1,13 @@
+[package]
+name = "rt-bake"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Command line front end of rt-core: reference renders, scene statistics, benchmarks (and the lightmap baker)"
+
+[dependencies]
+rt-core = { path = "../rt-core" }
+glam.workspace = true
+serde_json.workspace = true
+image.workspace = true
+rayon.workspace = true

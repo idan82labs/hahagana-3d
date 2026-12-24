@@ -1,0 +1,38 @@
+[
+ {
+  "item": "meeting and lounge furniture, product types",
+  "what_is_missing": "No furniture schedule, brand or finish list was found in the reference pages given for this group; the plan sheets show furniture as symbols only.",
+  "what_we_assumed": "Own designs in the brochure's mood (light oak, white metal, muted textiles). Sizes follow the plan symbols: chair pitch 0.58 m, 8-seat table 2.12 x 1.08 m, 10-seat table 2.78 x 1.08 m, round table 1.22 m, waiting armchair 0.66 m square.",
+  "confidence": 0.6
+ },
+ {
+  "item": "chair_meeting width",
+  "what_is_missing": "The seed asks for 0.60 m, but the plans place meeting chairs every 0.576-0.598 m.",
+  "what_we_assumed": "Built 0.562 m wide so that neighbouring chairs never intersect at the drawn pitch.",
+  "confidence": 0.85
+ },
+ {
+  "item": "table_meeting lengths",
+  "what_is_missing": "Meeting tables are needed in lengths from 1.8 to 4.8 m; one mesh cannot be stretched that far without distorting legs and power units.",
+  "what_we_assumed": "Three meshes of one family: _s (2.0 m) for 1.7-2.3 m, base (2.8 m) for 2.3-3.3 m, _l (4.0 m) for 3.3-4.8 m (field `variants` in data/furniture.d/furniture_meet.json); within its range a mesh is scaled by at most 20 % in length.",
+  "confidence": 0.9
+ },
+ {
+  "item": "sofa_corner handedness",
+  "what_is_missing": "The catalogue does not say on which side the return sits.",
+  "what_we_assumed": "sofa_corner has the return along -x, sofa_corner_r is the mirrored version.",
+  "confidence": 0.5
+ },
+ {
+  "item": "wall mounted pieces (tv_wall, whiteboard, acoustic_panel, acoustic_slats)",
+  "what_is_missing": "The seed does not say whether the origin lies on the wall plane or in the middle of the footprint.",
+  "what_we_assumed": "Footprint centred as for all furniture, so the wall plane is y = -depth/2 (tv_wall -0.030, whiteboard -0.025, panels -0.025); front faces +y.",
+  "confidence": 0.7
+ },
+ {
+  "item": "phone_booth",
+  "what_is_missing": "The catalogue gives only an outer size; no booth symbol was identified in the plan sheets that were measured for this group.",
+  "what_we_assumed": "Free-standing single booth 1.00 x 1.00 x 2.25 m with glass door on +y (hinges -x, handle +x), shelf at 1.00 m and a stool.",
+  "confidence": 0.6
+ }
+]

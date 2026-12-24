@@ -1,0 +1,56 @@
+[
+ {
+  "item": "paver_plaza",
+  "what_is_missing": "Slab size, stone type and laying direction of the plaza",
+  "what_we_assumed": "1.2 x 0.6 m light grey stone slabs, half bond along x, 4 mm joints (brochure p13/p14 (visual only))",
+  "confidence": 0.6
+ },
+ {
+  "item": "deck_porcelain",
+  "what_is_missing": "Tile format and product of the roof terrace",
+  "what_we_assumed": "1.2 x 0.6 m sand-beige porcelain, half bond, 3 mm joints, linear vein print (brochure p4 (visual only))",
+  "confidence": 0.6
+ },
+ {
+  "item": "panel_dark",
+  "what_is_missing": "Material of the dark retail sign band",
+  "what_we_assumed": "honed charcoal basalt / sintered stone (brochure p13)",
+  "confidence": 0.6
+ },
+ {
+  "item": "clad_rear",
+  "what_is_missing": "Product of the light rear facade panels",
+  "what_we_assumed": "through-coloured mineral board, warm off-white, sanded (brochure p10)",
+  "confidence": 0.6
+ },
+ {
+  "item": "paver_brick, paver_grey",
+  "what_is_missing": "Exact paver units of the municipal sidewalks",
+  "what_we_assumed": "20 x 10 cm concrete pavers: red in 90 degree herringbone, grey in stretcher bond (brochure p13 and ortho-photo colours)",
+  "confidence": 0.6
+ },
+ {
+  "item": "asphalt_red",
+  "what_is_missing": "Surface system of the Metronit lanes",
+  "what_we_assumed": "red pigmented binder on dense asphalt, polished in the wheel tracks (360 tour nadir view)",
+  "confidence": 0.8
+ },
+ {
+  "item": "solar_panel",
+  "what_is_missing": "PV module type on the roofs around",
+  "what_we_assumed": "108 half-cut cell mono module 1148 x 1722 mm with white grid and silver frame (common module size)",
+  "confidence": 0.35
+ },
+ {
+  "item": "roof_tile_red",
+  "what_is_missing": "Tile type of the old houses in the surroundings",
+  "what_we_assumed": "Marseille interlocking tile, 21 x 33.6 cm exposed (most common clay tile in Israel)",
+  "confidence": 0.6
+ },
+ {
+  "item": "asphalt_old, grass_lawn",
+  "what_is_missing": "Physical size of the ambientCG source scans is not published",
+  "what_we_assumed": "2.0 m per tile (aggregate 10-14 mm and blade length 30-60 mm in the scan)",
+  "confidence": 0.6
+ }
+]

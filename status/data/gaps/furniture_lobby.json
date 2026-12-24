@@ -1,0 +1,56 @@
+[
+ {
+  "item": "lobby furniture, sizes and makes",
+  "what_is_missing": "The brochure pages 11 and 12 are pictures; there is no furniture schedule, brand, finish list or dimension.",
+  "what_we_assumed": "Own models drawn after the pictures. Sizes come from people, floor joints and usual product sizes in the pictures and from the catalogue seed (about +/-10 %).",
+  "confidence": 0.7
+ },
+ {
+  "item": "lobby_table_l / lobby_table_s heights",
+  "what_is_missing": "The seed heights (0.36 and 0.30 m) do not let the small table slide under the large one as on page 11.",
+  "what_we_assumed": "Large table 0.40 m high (underside of the top 0.285 m), small table 0.28 m. Place the small one 0.78 m from the centre of the large one.",
+  "confidence": 0.75
+ },
+ {
+  "item": "turnstile",
+  "what_is_missing": "No access gates are visible in the brochure or on the ground floor plan; type and position are unknown.",
+  "what_we_assumed": "One complete lane with two slim posts and glass wings, 1.16 m clear (wheelchair width), walking direction +y/-y.",
+  "confidence": 0.4
+ },
+ {
+  "item": "revolving_door",
+  "what_is_missing": "Page 13 shows a dark framed glass entrance box in the facade; whether it holds a revolving door and its diameter cannot be read.",
+  "what_we_assumed": "Three-wing revolving door, 2.8 m outside diameter, 2.24 m clear height, bronze frames, stop buttons on the posts.",
+  "confidence": 0.5
+ },
+ {
+  "item": "lobby_directory content",
+  "what_is_missing": "Tenants are not known. The shops, cafe and roof units have no official numbers.",
+  "what_we_assumed": "Lists floors and unit numbers as printed on the brochure plans (floor 3 with 2.1 and 8.1, floor 4 with the latest 11 units), no tenant names.",
+  "confidence": 0.8
+ },
+ {
+  "item": "mounting heights of lobby_screen, lobby_directory, menu boards, paintings",
+  "what_is_missing": "No wall elevations.",
+  "what_we_assumed": "Screen 1.35-2.75 m, directory 0.62-2.42 m, small menu board from 1.05 m, wide board from 1.55 m, picture centres at 1.55 m above the floor. The heights are part of the models (origin on the floor line).",
+  "confidence": 0.6
+ },
+ {
+  "item": "cafe and shop goods",
+  "what_is_missing": "Operator, menu and prices are not known.",
+  "what_we_assumed": "Generic Hebrew menu with invented dishes and prices, generic coffee, pastry and home goods without brands. Decoration only, not an offer.",
+  "confidence": 0.9
+ },
+ {
+  "item": "paintings, magazine and book covers",
+  "what_is_missing": "No art programme for the lobby or gallery.",
+  "what_we_assumed": "Own abstract pictures and covers drawn for this project; any resemblance to existing titles is not intended.",
+  "confidence": 0.9
+ },
+ {
+  "item": "plants larger than their containers",
+  "what_is_missing": "Final species and sizes.",
+  "what_we_assumed": "Olive tree 2.8 m, areca palms 2.55 m and monstera after page 11, clipped tree after page 12. Leaves reach up to 0.32 m beyond lobby_planter_palm on the front side; at the back they stay within the planter so that it can stand against a wall.",
+  "confidence": 0.7
+ }
+]

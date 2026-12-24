@@ -1,0 +1,27 @@
+// Full sheets: help with the controls, and "About this model" – what comes from the plans, what was measured, what was assumed.
+import { h } from './dom.js';
+import { t, num, clock, getLang } from './i18n.js';
+import { SUNRISE, SUNSET } from './sun.js';
+
+const kbd = k => h('kbd', { dir: 'ltr' }, k), row = (keys, text) => h('div.kr', null, h('dt', null, ...[keys].flat().map(k => (/^[\w?+\-–[\]↑↓←→ ]{1,5}$/.test(k) && !/[א-ת]/.test(k) ? kbd(k) : h('span', null, k)))), h('dd', null, text));
+const col = (title, ...rows) => h('section.col', null, h('h3', null, title), h('dl', null, ...rows));
+export function helpSheet(app) {
+  const touch = app.touch(), moves = [['a.orbit', 'c.drag', 'c.one'], ['a.zoom', 'c.wheel', 'c.pinch'], ['a.pan', 'c.right', 'c.two'], ['a.pick', 'c.click', 'c.tap'], ['a.enter', 'c.dbl', 'c.dtap'], ['a.stroll', 'c.floor', 'c.thumb']]; // a finger needs neither the mouse column nor the keys
+  return { title: t('help.title'), eb: 'HOW TO', body: [
+    h('ol.steps', null, ...['help.s1', 'help.s2', 'help.s3'].map((k, i) => h('li', null, h('b', { dir: 'ltr' }, `0${i + 1}`), h('p', null, t(k))))),
+    h('div.helpc', { class: touch ? 'one' : null },
+      h('section.col', null, h('h3', null, t('help.move')), h('table.mt', null, h('thead', null, h('tr', null, h('td'), !touch && h('th', { scope: 'col' }, t('help.mouse')), h('th', { scope: 'col' }, t('help.touch')))), h('tbody', null, ...moves.map(([a, m, f]) => h('tr', null, h('th', { scope: 'row' }, t(a)), !touch && h('td', null, t(m)), h('td', null, t(f))))))),
+      !touch && col(t('help.keys'), row(['1', '–', '0'], t('a.floors')), row(['G', 'R'], t('a.ground')), row(['V'], t('a.views')), row(['X'], t('a.section')), row(['P'], t('a.photo')), row(['[', ']'], t('a.time')), row(['W', 'A', 'S', 'D'], t('a.walk')), row(['O'], t('a.other')), row(['Space'], t('a.tour')), row(['H'], t('a.hide')), row(['L'], t('a.lang')), row(['Esc'], t('a.esc')), row(['?'], t('a.help')))),
+  ] };
+}
+
+const list = v => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v).flat() : []).filter(x => x && typeof x === 'object');
+const safe = u => { try { const q = new URL(u); return /^https?:$/.test(q.protocol) ? q.href : null; } catch { return null; } };
+export function aboutSheet(app, S) {
+  const { ctx, data } = app, L = ctx.levels, lv = id => L.levels.find(l => l.id === id);
+  const v = { floors: L.levels.filter(l => /^L(0[1-9]|10)$/.test(l.id)).length, storey: num(L.storey ?? lv('L05')?.h, 2), ground: num(lv('L00')?.h, 2), roof: num(lv('L11')?.ffl, 1), rise: clock(SUNRISE), set: clock(SUNSET) }, ul = (...keys) => h('ul', null, ...keys.map(k => h('li', null, t(`about.${k}`, v)))), gaps = h('div.gaps'), cred = h('div.creds', null, h('p', null, t('about.fonts')));
+  data.gaps().then(g => { const l = list(g); if (S.dead) return; if (!l.length) return;
+    gaps.replaceChildren(h('details', null, h('summary', null, t('about.list'), h('span.cnt', null, num(l.length))), h('p.hint', null, t('about.listNote')), h('div.glist', { dir: 'auto' }, ...l.map(x => h('dl.gap', null, h('dt', { dir: 'auto' }, x[`item_${getLang()}`] || x.item || '', Number.isFinite(+x.confidence) && h('span.conf', { dir: getLang() === 'he' ? 'rtl' : 'ltr' }, t('about.conf', { n: Math.round(+x.confidence * (x.confidence > 1 ? 1 : 100)) }))), x.what_is_missing && h('dd', { dir: 'auto' }, h('b', null, `${t('about.missing')}: `), String(x.what_is_missing)), x.what_we_assumed && h('dd', { dir: 'auto' }, h('b', null, `${t('about.used')}: `), String(x.what_we_assumed))))))); });
+  data.credits().then(c => { const l = list(c); if (S.dead || !l.length) return; const seen = new Set(), u = l.filter(x => { const k = `${x.name}|${x.author}`; if (seen.has(k)) return false; seen.add(k); return true; }); cred.append(h('details', null, h('summary', null, t('about.credits'), h('span.cnt', null, num(u.length))), h('ul.clist', { dir: 'ltr' }, ...u.map(x => h('li', null, safe(x.url) ? h('a', { href: safe(x.url), target: '_blank', rel: 'noopener noreferrer' }, x.name || x.url) : x.name || '', ` ${[x.author, x.license].filter(Boolean).join(' · ')}`))))); });
+  return { title: t('about.title'), eb: 'ABOUT THIS MODEL', body: [h('p.lead', null, t('about.lead')), h('div.cols', null, h('section.col', null, h('h3', null, t('about.plans')), ul('p1', 'p2', 'p3')), h('section.col', null, h('h3', null, t('about.survey')), ul('s0', 's1', 's2')), h('section.col', null, h('h3', null, t('about.assumed')), ul('a1', 'a2', 'a3', 'a4', 'a5'))), gaps, cred, h('p.note', null, t('about.legal'))] };
+}

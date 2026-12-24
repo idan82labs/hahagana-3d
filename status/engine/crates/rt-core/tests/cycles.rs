@@ -1,0 +1,121 @@
+//! The same two scenes in Blender Cycles and in this engine: mean radiance of 48 image regions each.
+//! Reference data (scenes included): `status/pipeline/bake/cycles_reference.py` -> `tests/data/cycles_reference.json`
+use rt_core::bvh::Ray;
+use rt_core::integrator::{Options, Radiance, World};
+use rt_core::light::Lights;
+use rt_core::material::*;
+use rt_core::math::*;
+use rt_core::sampler::Sampler;
+use rt_core::scene::*;
+use rt_core::sky::*;
+use rt_core::testscene::Soup;
+use serde_json::Value;
+
+fn v3(v: &Value) -> Vec3 {
+    Vec3::from_array(std::array::from_fn(|i| v[i].as_f64().unwrap() as f32))
+}
+fn f(v: &Value) -> f32 {
+    v.as_f64().unwrap() as f32
+}
+
+fn build(scene: &Value, mats: &Value) -> Scene {
+    let mut b = SceneBuilder::new(MaterialTable::default());
+    let mut mesh = Mesh::default();
+    for g in scene["geo"].as_array().unwrap() {
+        let name = g["mat"].as_str().unwrap();
+        let d = &mats[name];
+        let mat = b.materials.get(name).unwrap_or_else(|| {
+            let color = if d["color"].is_null() { Vec3::ZERO } else { v3(&d["color"]) };
+            // no roughness = Lambert
+            let mut m = Material::plain(name, color, d["rough"].as_f64().map_or(0.5, |r| r as f32));
+            m.metal = d["metal"].as_f64().unwrap_or(0.0) as f32;
+            m.spec = d["spec"].as_f64().unwrap_or(0.0) as f32;
+            if !d["emit"].is_null() {
+                m.emit = v3(&d["emit"]);
+            }
+            b.materials.add(m)
+        });
+        if let Some(q) = g["quad"].as_array() {
+            mesh.quad(mat, std::array::from_fn(|i| b_to_world(v3(&q[i]))));
+        } else if let Some(q) = g["box"].as_array() {
+            let (c, s, (sn, cs)) = (v3(&q[0]), v3(&q[1]), f(&q[2]).to_radians().sin_cos());
+            let p = |i: usize| {
+                let (x, y) = ([-0.5, 0.5, 0.5, -0.5][i & 3] * s.x, [-0.5, -0.5, 0.5, 0.5][i & 3] * s.y);
+                b_to_world(vec3(c.x + x * cs - y * sn, c.y + x * sn + y * cs, c.z + if i > 3 { s.z } else { 0.0 }))
+            };
+            for i in [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]] {
+                mesh.quad(mat, i.map(p));
+            }
+        } else {
+            let q = &g["sphere"];
+            let (c, r) = (b_to_world(v3(&q[0])), f(&q[1]));
+            let mut s = Soup::default();
+            s.sphere(c, r, 64);
+            let k = mesh.verts.len() as u32;
+            mesh.verts.extend(s.p.iter().map(|&p| Vertex::new(p, (p - c) / r, Vec2::ZERO)));
+            mesh.tris.extend(s.i.iter().map(|t| t.map(|i| i + k)));
+            mesh.mat.resize(mesh.tris.len(), mat);
+        }
+    }
+    let id = b.add_mesh(mesh);
+    b.add_instance(id, Affine3A::IDENTITY);
+    b.build(BuildOptions::default())
+}
+
+/// (relative difference of the image mean, rms over regions, largest region difference), over all channels
+fn compare(name: &str, spp: u32) -> (f32, f32, f32) {
+    let data: Value = serde_json::from_str(include_str!("data/cycles_reference.json")).unwrap();
+    let sc = &data["scenes"][name];
+    let scene = build(sc, &data["materials"]);
+    let sun = &sc["sun"];
+    let suns = if sun.is_null() { vec![] } else { vec![Sun::with_radius(b_to_world(v3(&sun["dir"])).normalize(), v3(&sun["e"]), f(&sun["angle"]) * 0.5)] };
+    let env = Env::new(&Uniform(v3(&sc["env"])), suns, EnvOptions { height: 64, below_horizon: 1.0, compensate: true });
+    let lights = Lights::new(&scene);
+    let world = World { scene: &scene, lights: &lights, env: &env };
+    let o = Options { max_bounces: 64, rr_start: 8, regularize: false, ..Default::default() };
+    let (eye, look, t) = (b_to_world(v3(&sc["cam"][0])), b_to_world(v3(&sc["cam"][1])), (f(&sc["cam"][2]).to_radians() * 0.5).tan());
+    let fw = (look - eye).normalize();
+    let r = fw.cross(Vec3::Y).normalize();
+    let up = r.cross(fw);
+    let [w, h, g]: [usize; 3] = std::array::from_fn(|i| data["size"][i].as_u64().unwrap() as usize);
+    let regions = rt_core::par::map((w / g) * (h / g), |i| {
+        let (x, y) = ((i % (w / g) * g) as f32, (i / (w / g) * g) as f32);
+        let mut sum = Vec3::ZERO;
+        for k in 0..spp {
+            // the camera of Cycles has a box filter one pixel wide: region mean = uniform points in the region
+            let mut q = Sampler::sequence(i as u32, k, 21);
+            let p = vec2(x, y) + q.next_2d() * g as f32;
+            let d = fw + r * ((2.0 * p.x / w as f32 - 1.0) * t * w as f32 / h as f32) + up * ((1.0 - 2.0 * p.y / h as f32) * t);
+            let mut v = Radiance::default();
+            world.trace(Ray::new(eye, d.normalize()), 1e-3, &mut q, &o, &mut v);
+            sum += v.sum;
+        }
+        sum / spp as f32
+    });
+    let want: Vec<Vec3> = sc["regions"].as_array().unwrap().iter().map(v3).collect();
+    assert_eq!(want.len(), regions.len());
+    let mean = want.iter().sum::<Vec3>() / want.len() as f32;
+    let ours = regions.iter().sum::<Vec3>() / want.len() as f32;
+    // dark regions are judged against a twentieth of the image mean
+    let e: Vec<Vec3> = regions.iter().zip(&want).map(|(a, b)| (*a - *b) / b.max(mean * 0.05)).collect();
+    println!("{name}: mean {ours} instead of {mean}");
+    for (row, x) in e.chunks(w / g).enumerate() {
+        println!("  {row}: {}", x.iter().map(|d| format!("{:5.1}/{:4.1}/{:4.1}", d.x * 100.0, d.y * 100.0, d.z * 100.0)).collect::<Vec<_>>().join(" | "));
+    }
+    let rms = (e.iter().map(|d| d.length_squared()).sum::<f32>() / (3 * e.len()) as f32).sqrt();
+    let worst = e.iter().map(|d| d.abs().max_element()).fold(0.0, f32::max);
+    println!("  mean {:.2} %, rms {:.2} %, worst {:.2} %", ((ours - mean) / mean).abs().max_element() * 100.0, rms * 100.0, worst * 100.0);
+    (((ours - mean) / mean).abs().max_element(), rms, worst)
+}
+
+#[test]
+fn cornell_box_equals_cycles() {
+    let (mean, rms, worst) = compare("cornell", 16384);
+    assert!(mean < 0.01 && rms < 0.012 && worst < 0.03, "mean {mean}, rms {rms}, worst {worst}");
+}
+
+#[test]
+fn sun_and_sky_scene_equals_cycles() {
+    let (mean, rms, worst) = compare("outside", 16384);
+    assert!(mean < 0.01 && rms < 0.012 && worst < 0.03, "mean {mean}, rms {rms}, worst {worst}");
+}

@@ -1,0 +1,16 @@
+[
+ {
+  "name": "Assistant (variable font)",
+  "author": "The Assistant Project Authors",
+  "license": "OFL-1.1",
+  "url": "https://github.com/hafontia/Assistant",
+  "used_for": "interface text, Hebrew"
+ },
+ {
+  "name": "Manrope (variable font)",
+  "author": "The Manrope Project Authors",
+  "license": "OFL-1.1",
+  "url": "https://github.com/googlefonts/manrope",
+  "used_for": "interface text, Latin and numbers"
+ }
+]

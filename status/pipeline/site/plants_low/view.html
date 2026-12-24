@@ -1,0 +1,74 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#888;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script type="module">
+// Dev-only viewer for atlas foliage (the shared tools/preview.html has no atlas support). Shading follows src/render/glsl/uber_light.glsl.js (outdoor branch) in a simplified form.
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+const W = innerWidth, H = innerHeight, r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.append(r.domElement); r.toneMapping = THREE.NoToneMapping; r.autoClear = true;
+const b3 = ([x, y, z]) => new THREE.Vector3(x, z, -y), S = new THREE.Scene(), kt = new KTX2Loader().setTranscoderPath('/vendor/three/examples/jsm/libs/basis/').detectSupport(r), gl = new GLTFLoader();
+const MATS = await fetch('/status/data/materials.json').then(x => x.json()).catch(() => ({})), EXTRA = await fetch('/__ext/mats.json').then(x => x.ok ? x.json() : {}).catch(() => ({})); Object.assign(MATS, EXTRA);
+const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1), flat = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1), arh0 = new THREE.DataTexture(new Uint8Array([255, 128, 0, 255]), 1, 1); for (const t of [white, flat, arh0]) t.needsUpdate = true;
+const V = `
+in vec4 aCol; in vec2 aWnd; out vec3 vW, vN; out vec2 vUv; out vec4 vC; uniform mat4 sunVP; out vec3 vS; out vec2 vWd;
+void main() { vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = mat3(modelMatrix) * normal; vUv = uv; vC = aCol; vWd = aWnd; vec4 s = sunVP * w; vS = s.xyz * .5 + .5; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const F = `
+in vec3 vW, vN; in vec2 vUv; in vec4 vC; in vec3 vS; in vec2 vWd; layout(location=0) out highp vec4 pc_fragColor;
+uniform sampler2D tA, tN, tR; uniform sampler2D tS; uniform vec3 base, sunD, sunE, skyU, skyH, gnd; uniform float rough, roughTex, nrm, trans, coat, tile, fol, flipB, dbg, shOn, texel; uniform float alphaTest_;
+#define gl_FragColor pc_fragColor
+#define PI 3.14159265
+uniform vec4 look; uniform vec3 gain; uniform float ev;
+// display transform of src/render/grade.js (AgX + look), so colours are judged the way the product shows them
+const mat3 TO2020 = mat3(.6274, .0691, .0164, .3293, .9195, .0880, .0433, .0113, .8956), TO709 = mat3(1.6605, -.1246, -.0182, -.5876, 1.1329, -.1006, -.0728, -.0083, 1.1187), AGX_IN = mat3(.856627153315983, .137318972929847, .11189821299995, .0951212405381588, .761241990602591, .0767994186031903, .0482516061458583, .101439036467562, .811302368396859), AGX_OUT = mat3(1.1271005818144368, -.1413297634984383, -.14132976349843826, -.11060664309660323, 1.157823702216272, -.11060664309660294, -.016493938717834573, -.016493938717834257, 1.2519364065950405);
+vec3 agxS(vec3 x) { vec3 x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232; }
+vec3 display(vec3 c) { c = AGX_IN * (TO2020 * max(c, vec3(0.))); c = clamp((log2(max(c, vec3(1e-10))) + 12.47393) / 16.5, 0., 1.); c = max(agxS(c), vec3(0.)); float l = dot(c, vec3(.2627, .678, .0593)); c = max(l + (c - l) * look.y, vec3(0.)); c = c * look.w; vec3 p = pow(c / .46, vec3(look.x)) * .46; c = mix(p, p / (1. + max(p - .82, 0.) * .55), step(.82, p)); c = AGX_OUT * clamp(c, 0., 1.); c = clamp(TO709 * pow(max(c, vec3(0.)), vec3(2.2)), 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
+float shadow(vec3 s) { if (shOn < .5 || any(lessThan(s.xy, vec2(.004))) || any(greaterThan(s.xy, vec2(.996)))) return 1.; float a = 0.; float ang = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.283; for (int i = 0; i < 12; i++) { float f = sqrt((float(i) + .5) / 12.) * 2.2 * texel, t = ang + float(i) * 2.39996; a += s.z - .0009 < texture(tS, s.xy + vec2(cos(t), sin(t)) * f).r ? 1. : 0.; } return a / 12.; }
+vec3 irr(vec3 n) { float u = n.y; vec3 hz = skyH * (1. - abs(u)); return u > 0. ? mix(hz * .8 + gnd * .25 * (1. - u), skyU, u * .75 + .15) : mix(hz * .6 + gnd * .5, gnd, -u); }
+void main() {
+  vec4 tx = texture(tA, vUv * tile); if (fol > .5 && tx.a < alphaTest_) discard; vec3 q = texture(tR, vUv * tile).rgb; vec3 alb = tx.rgb * base * vC.rgb; vec3 Vw = normalize(cameraPosition - vW);
+  vec3 Ng = normalize(vN); if (fol < .5 || flipB > .5) { if (!gl_FrontFacing) Ng = -Ng; } else { vec3 Nf = normalize(cross(dFdx(vW), dFdy(vW))); if (dot(Nf, Vw) < 0.) Nf = -Nf; Ng -= 2. * min(dot(Ng, Nf), 0.) * Nf; } // foliage: mirror across the leaf plane, works for bent and for plain normals
+  vec3 px = dFdx(vW), py = dFdy(vW); vec2 ux = dFdx(vUv), uy = dFdy(vUv); vec3 r1 = cross(py, Ng), r2 = cross(Ng, px); float sg = dot(px, r1) < 0. ? -1. : 1.; vec3 T = (r1 * ux.x + r2 * uy.x) * sg, B = (r1 * ux.y + r2 * uy.y) * sg; T *= inversesqrt(max(dot(T, T), 1e-20)); B *= inversesqrt(max(dot(B, B), 1e-20));
+  vec3 n3 = texture(tN, vUv * tile).xyz * 2. - 1.; vec2 dh = n3.xy / max(n3.z, .12) * nrm; vec3 N = normalize(Ng + T * dh.x + B * dh.y); if (dot(N, Vw) < .02) N = normalize(N + Vw * (.02 - dot(N, Vw)));
+  float ao = vC.a * (fol > .5 ? q.r : mix(1., q.r, .9)), ro = clamp(rough * mix(1., 2. * q.g, roughTex), .05, 1.), sh = shadow(vS), NoL = dot(N, sunD), tr = fol > .5 ? trans * q.b : 0.;
+  vec3 E = irr(N) * ao, mb = ao * (1. + alb * (1. - ao) * 1.2); vec3 L = alb / PI * irr(N) * mb;
+  vec3 HH = normalize(Vw + sunD); float a2 = pow(ro, 4.), nh = max(dot(N, HH), 0.), D = a2 / (PI * pow(nh * nh * (a2 - 1.) + 1., 2.)), Fr = .04 + .96 * pow(1. - max(dot(Vw, HH), 0.), 5.), nl = max(NoL, 0.), nv = max(dot(N, Vw), 1e-3), k = ro * ro * .5, G = .25 / ((nl * (1. - k) + k) * (nv * (1. - k) + k));
+  L += (alb / PI + D * G * Fr) * nl * sunE * sh * (fol > .5 ? 1. : clamp(nl + 2. * q.r * q.r - 1., 0., 1.));
+  vec3 Rr = reflect(-Vw, N); float fe = .04 + (max(1. - ro, .04) - .04) * pow(1. - nv, 5.); L += irr(Rr) / PI * mix(1.4, .8, ro) * fe * ao; if (coat > 0.) L += irr(Rr) / PI * coat * (.04 + .96 * pow(1. - nv, 5.)) * ao;
+  if (fol > .5) { float back = clamp(-NoL * .75 + .25, 0., 1.), fwd = pow(clamp(dot(Vw, -sunD), 0., 1.), 6.); vec3 tc = pow(max(alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55); L += tc * tr / PI * (sunE * sh * (back + fwd * .9) + irr(-N) * ao * .7); }
+  if (dbg > 5.5) L = vec3(gl_FrontFacing ? .8 : .1, .3, .2); else if (dbg > 4.5) L = vec3(vWd, 0.); else if (dbg > 3.5) L = N * .5 + .5; else if (dbg > 2.5) L = vec3(vC.a * q.r); else if (dbg > 1.5) L = alb; else if (dbg > .5) L = vec3(1.) * (irr(N) * ao + nl * sunE * sh) / PI * .5;
+  gl_FragColor = vec4(display(L * ev * gain), 1.);
+}`;
+const SF = `layout(location=0) out highp vec4 pc_fragColor; in vec2 vUv; uniform sampler2D tA; uniform float fol, alphaTest_; void main() { if (fol > .5 && texture(tA, vUv).a < alphaTest_) discard; pc_fragColor = vec4(1.); }`;
+const U = { sunVP: { value: new THREE.Matrix4() }, tS: { value: null }, sunD: { value: new THREE.Vector3(0, 1, 0) }, sunE: { value: new THREE.Vector3() }, skyU: { value: new THREE.Vector3() }, skyH: { value: new THREE.Vector3() }, gnd: { value: new THREE.Vector3() }, flipB: { value: 0 }, dbg: { value: 0 }, shOn: { value: 1 }, texel: { value: 1 / 4096 }, look: { value: new THREE.Vector4(1.24, 1.2, 0, 1.05) }, gain: { value: new THREE.Vector3(1.03, 1, .955) }, ev: { value: 1 } };
+const png = async (u, srgb) => { const b = await fetch(u).then(x => x.blob()), i = await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'flipY' }), t = new THREE.Texture(i); t.flipY = false; t.premultiplyAlpha = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; };
+const k2 = async (u, srgb) => { const t = await kt.loadAsync(u); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.needsUpdate = true; return t; };
+const at = {}; const atlas = (n, src) => at[n] ??= Promise.all(['albedo', 'normal', 'arh'].map((k, i) => src !== 'ktx2' ? png(`/__ext/atlas/${src === 'half' ? 'half_' : ''}${k}.png`, !i) : k2(`/status/assets/plants/${n}_${k}.ktx2`, !i)));
+const ts = {}; const tset = s => ts[s] ??= Promise.all(['albedo', 'normal', 'arh'].map((k, i) => k2(`/status/assets/tex/${s}/${k}.ktx2`, !i).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }).catch(() => null)));
+const miss = new Set(), mc = {};
+async function material(name, src) {
+  if (mc[name]) return mc[name]; let d = MATS[name]; if (!d) { miss.add(name); d = { color: '#c050c0', rough: .7 }; } const fol = !!d.atlas, c = new THREE.Color(d.color || '#ffffff'); let t = [null, null, null]; if (fol) t = await atlas(d.atlas, src); else if (d.set) t = await tset(d.set);
+  const u = { ...U, tA: { value: t[0] || white }, tN: { value: t[1] || flat }, tR: { value: t[2] || arh0 }, base: { value: new THREE.Vector3(c.r, c.g, c.b) }, rough: { value: d.rough ?? .7 }, roughTex: { value: t[2] ? d.roughTex ?? 1 : 0 }, nrm: { value: d.normal ?? 1 }, trans: { value: d.translucency ?? 0 }, coat: { value: d.coat ?? 0 }, tile: { value: fol ? 1 : 1 / (d.tile || 1) }, fol: { value: +fol }, alphaTest_: { value: d.alphaTest ?? .5 } };
+  const side = fol || d.flags?.includes('two_sided') ? THREE.DoubleSide : THREE.FrontSide, m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: V, fragmentShader: F, uniforms: u, side }); m.toneMapped = true;
+  m.userData.sh = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: V, fragmentShader: SF, uniforms: u, side: THREE.DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 }); return mc[name] = m;
+}
+const cache = {}, prep = g => { const n = g.attributes.position.count, c = g.attributes.color; g.setAttribute('aCol', c && c.itemSize === 4 ? c : (() => { const a = new Float32Array(n * 4).fill(1); if (c) for (let i = 0; i < n; i++) { a[i * 4] = c.getX(i); a[i * 4 + 1] = c.getY(i); a[i * 4 + 2] = c.getZ(i); } return new THREE.BufferAttribute(a, 4); })()); g.setAttribute('aWnd', g.attributes._wind || new THREE.BufferAttribute(new Float32Array(n * 2), 2)); return g; };
+let holder = new THREE.Group(); S.add(holder); let tris = 0;
+window.__scene = async cfg => {
+  S.remove(holder); holder = new THREE.Group(); S.add(holder); tris = 0;
+  for (const it of cfg.items) {
+    const g = cache[it.glb] ??= (await gl.loadAsync(it.glb)).scene; const o = new THREE.Group(); let ln = null; g.traverse(q => { if (/^LOD\d/.test(q.userData?.name || q.name)) ln = 1; });
+    for (const q of g.children) { const n = q.userData?.name || q.name; if (/^LOD\d/.test(n) && !n.startsWith('LOD' + (it.lod ?? 0))) continue; const c = q.clone(true); const ms = []; c.traverse(m => m.isMesh && ms.push(m)); for (const m of ms) { m.geometry = prep(m.geometry); m.material = await material(m.material.name, cfg.atlas || 'png'); tris += m.geometry.index.count / 3; if (cfg.wire) m.add(new THREE.LineSegments(new THREE.WireframeGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x2244ff, transparent: true, opacity: .5 }))); } o.add(c); }
+    o.position.copy(b3(it.pos || [0, 0, 0])); o.rotation.y = (it.rot || 0) * Math.PI / 180; o.scale.setScalar(it.scale || 1); holder.add(o);
+  }
+  if (cfg.ground !== 0) { const z = cfg.groundZ ?? 0, R = cfg.groundR ?? 30, g = prep(new THREE.PlaneGeometry(R * 2, R * 2).rotateX(-Math.PI / 2)); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * R * 2, uv.getY(i) * R * 2); const m = new THREE.Mesh(g, await material(cfg.ground || 'mulch', cfg.atlas || 'png')); m.position.y = z - .001; holder.add(m); }
+  for (const q of cfg.boxes || []) { const [x0, y0, z0, x1, y1, z1, mt] = q, g = prep(new THREE.BoxGeometry(x1 - x0, z1 - z0, y1 - y0)), m = new THREE.Mesh(g, await material(mt || 'planter_concrete', cfg.atlas || 'png')); m.position.set((x0 + x1) / 2, (z0 + z1) / 2, -(y0 + y1) / 2); holder.add(m); }
+};
+const rt = new THREE.WebGLRenderTarget(4096, 4096, { depthTexture: new THREE.DepthTexture(4096, 4096, THREE.UnsignedIntType) });
+window.__shot = c => {
+  const dusk = c.time === 'dusk', indoor = c.time === 'indoor'; const sd = b3(c.sun || (dusk ? [-.55, -.8, .05] : indoor ? [-.5, -.7, .55] : [-.45, -.55, .75])).normalize(); U.sunD.value.copy(sd);
+  if (dusk) { U.sunE.value.set(.35, .22, .14); U.skyU.value.set(.34, .42, .72).multiplyScalar(1.1); U.skyH.value.set(.8, .55, .45).multiplyScalar(.8); U.gnd.value.set(.16, .14, .13); } else if (indoor) { U.sunE.value.set(.9, .82, .7).multiplyScalar(1.2); U.skyU.value.set(1.3, 1.25, 1.15); U.skyH.value.set(1.1, 1.08, 1.05); U.gnd.value.set(.55, .5, .45); } else { U.sunE.value.set(6.4, 6.0, 5.3); U.skyU.value.set(1.0, 1.35, 1.95); U.skyH.value.set(1.35, 1.45, 1.6); U.gnd.value.set(1.0, .9, .72); }
+  U.flipB.value = +(c.flip || 0); U.dbg.value = c.dbg || 0; U.shOn.value = c.shadow === 0 ? 0 : 1; const look = b3(c.look), eye = b3(c.cam), R = c.shR || 4;
+  const sc = new THREE.OrthographicCamera(-R, R, R, -R, .1, 60); sc.position.copy(look).addScaledVector(sd, 30); sc.lookAt(look); sc.updateMatrixWorld(); sc.matrixWorldInverse.copy(sc.matrixWorld).invert(); U.sunVP.value.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse);
+  const ms = []; S.traverse(o => { if (o.isMesh) { ms.push([o, o.material]); o.material = o.material.userData.sh || o.material; } if (o.isLineSegments) o.visible = false; }); U.tS.value = null; r.setPixelRatio(1); r.setRenderTarget(rt); r.setClearColor(0, 1); r.clear(); r.render(S, sc); r.setRenderTarget(null); for (const [o, m] of ms) o.material = m; S.traverse(o => { if (o.isLineSegments) o.visible = true; }); U.tS.value = rt.depthTexture;
+  r.setPixelRatio(c.ss || 2); r.setSize(W, H); const bg = new THREE.Color(c.bg || (dusk ? '#6f7f9c' : indoor ? '#cfcac2' : '#a9c3dd')); r.setClearColor(bg, 1); const cam = c.ortho ? new THREE.OrthographicCamera(-c.ortho / 2 * W / H, c.ortho / 2 * W / H, c.ortho / 2, -c.ortho / 2, .01, 500) : new THREE.PerspectiveCamera(c.fov || 35, W / H, .02, 500); cam.position.copy(eye); if (Math.hypot(eye.x - look.x, eye.z - look.z) < 1e-3) cam.up.set(0, 0, -1); cam.lookAt(look); U.ev.value = c.ev || (dusk ? 1.9 : indoor ? .85 : .66); U.look.value.set(...(dusk ? [1.2, 1.3, 0, 1.06] : [1.24, 1.2, 0, 1.05])); U.gain.value.set(...(dusk ? [1, .99, 1.03] : [1.03, 1, .955])); r.render(S, cam); r.render(S, cam); return { tris, miss: [...miss], calls: r.info.render.calls };
+};
+window.__READY = true;
+</script>

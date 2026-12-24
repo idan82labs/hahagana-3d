@@ -1,0 +1,44 @@
+[
+ {
+  "item": "door heights and types",
+  "what_is_missing": "No door schedule or section exists; the plans show opening widths, hinges and swings only",
+  "what_we_assumed": "Widths, wall thickness and hand from the digitised plan (L01), heights 2.05 / 2.12 / 2.30 from the plan data, leaf type by room (timber entrance doors, steel fire doors at stairs and service rooms, glazed lobby doors, vented cupboard doors at shafts)",
+  "confidence": 0.65
+ },
+ {
+  "item": "elevator_door",
+  "what_is_missing": "Lift make, clear width and finish; the plan draws 1.50 m openings, the brochure render shows two warm steel panels",
+  "what_we_assumed": "Two-panel centre-opening door filling the 1.50 x 2.30 opening, narrower 1.10 version kept as a variant",
+  "confidence": 0.55
+ },
+ {
+  "item": "sanitary ware, cubicles, dryers",
+  "what_is_missing": "No WC interior is shown in the brochure, only plan symbols",
+  "what_we_assumed": "Wall-hung ceramics, compact-laminate cubicles at 0.90 / 0.92 pitch with 0.77 doors and 0.15 floor gap, terrazzo vanity 0.44 deep, steel fittings; the plan symbol taken as hand dryer (0.40 x 0.15) could also be a towel and waste unit",
+  "confidence": 0.55
+ },
+ {
+  "item": "accessible WC and shower",
+  "what_is_missing": "Product types of shower, folding seat, bars and changing table",
+  "what_we_assumed": "Level shower floor with linear drain, bar mixer with riser rail, slatted folding seat, folded changing station in the drawn positions",
+  "confidence": 0.5
+ },
+ {
+  "item": "shelter equipment (door, window, filtration unit, emergency toilets)",
+  "what_is_missing": "No manufacturer data; it is not known whether the protected rooms use individual or collective filtration",
+  "what_we_assumed": "Collective unit with drum filter, wall blower with hand crank and pre-filter; steel blast door with two-point lever, leaf overlapping the 0.91 opening by 38 mm as drawn; inner glazed sash plus sliding steel shutter; portable toilets in curtain booths",
+  "confidence": 0.5
+ },
+ {
+  "item": "light fittings, diffusers, ducts",
+  "what_is_missing": "No reflected ceiling plan (only two battens per shelter are drawn)",
+  "what_we_assumed": "Linear profiles, 600 x 600 panels, downlights, black dome pendants and track spots, exposed spiral ducts 0.45 as in the brochure interior renders; lumen values are typical for the product type",
+  "confidence": 0.6
+ },
+ {
+  "item": "signs",
+  "what_is_missing": "No signage design in the documents",
+  "what_we_assumed": "Generic safety signs, office and floor numbers with own pictograms and an own drawn alphabet (Hebrew and English)",
+  "confidence": 0.5
+ }
+]

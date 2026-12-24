@@ -1,0 +1,180 @@
+// Lighting of the uber shader: sun, sky, baked transfer maps / irradiance volume, analytic interiors, outdoor lamp map, emission.
+// Radiance in kilonits, irradiance in kilolux. CONTRACT.md section 6.
+export const UBER_LIGHT = /* glsl */`
+uniform vec4 uGlassT;              // rgb transmittance of the facade glazing (sun and sky entering the rooms), a = share of the facade that is glass
+// ---- outdoor lamp map (computed once in mat_light.js): r street lamps, g shop-front spill, b facade LED, a sky visibility next to the building mass
+uniform sampler2D uOutTex; uniform vec4 uOutXf; uniform vec3 uOutCol[3];
+#ifdef INTERIOR
+uniform highp sampler2D uOffData;  // per office / per level: windows, room box, bounce light, floor outline (layout in mat_light.js)
+uniform sampler2DArray uCeil;      // emitted radiance of the ceiling luminaires seen from below, one layer per level, box-filtered mips
+uniform vec4 uCeilXf;              // uv = xz * xy + zw, texel size in uCeilTexel
+uniform float uCeilTexel;
+uniform float uCeilOn[12];
+#endif
+#ifdef LIGHTMAP
+in vec2 vUv1; uniform highp sampler2DArray uLmTex; uniform vec4 uLm; uniform vec4 uLmScale[8]; // uLm: x 1 = baked, y first layer of this level in uLmTex
+#endif
+#ifdef VOLUME
+in vec4 vVolR, vVolG, vVolB;       // SH-L1 irradiance (constant, world x y z) from the baked volume; vVolR.x < -1: no volume here
+#endif
+
+/** coverage of a blurred ray footprint of radius r on [0, L] */
+float softBox(float x, float L, float r) { return clamp((min(x, L - x)) / r * .5 + .5, 0., 1.); }
+vec3 lobeRadiance(vec3 d) { vec4 w = vec4(max(d.x, 0.), max(-d.z, 0.), max(-d.x, 0.), max(d.z, 0.)); w *= w; w /= max(w.x + w.y + w.z + w.w, 1e-4); return uSkyLow[0] * w.x + uSkyLow[1] * w.y + uSkyLow[2] * w.z + uSkyLow[3] * w.w; }
+
+#ifdef INTERIOR
+vec4 od(int k, int row) { return texelFetch(uOffData, ivec2(k, row), 0); }
+vec3 edgeF(vec3 a, vec3 b) { float x = dot(a, b), y = abs(x), v = (.8543985 + (.4965155 + .0145206 * y) * y) / (3.417594 + (4.1616724 + y) * y); return cross(a, b) * (x > 0. ? v : .5 * inversesqrt(max(1. - x * x, 1e-7)) - v); }
+
+/** signed distance (m) of a plan point to the enclosed outline of the level, > 0 inside; only needed by triangles that cross the glass line */
+float outlineDistance(vec2 p, int row) {
+  int n = int(od(12, row).x + .5); float d = 1e9; bool in_ = false; vec4 q = od(13 + (n - 1) / 2, row); vec2 a = ((n - 1) & 1) == 0 ? q.xy : q.zw;
+  for (int i = 0; i < 36; i++) { if (i >= n) break; q = od(13 + i / 2, row); vec2 b = (i & 1) == 0 ? q.xy : q.zw, e = a - b, w = p - b; d = min(d, dot(w - e * clamp(dot(w, e) / dot(e, e), 0., 1.), w - e * clamp(dot(w, e) / dot(e, e), 0., 1.))); bvec3 c = bvec3(p.y >= b.y, p.y < a.y, e.x * w.y > e.y * w.x); if (all(c) || all(not(c))) in_ = !in_; a = b; }
+  return in_ ? sqrt(d) : -sqrt(d);
+}
+
+struct Room { vec3 E; vec3 L; };   // irradiance on the surface, radiance arriving from the reflection direction
+/** analytic room: window panes as area lights, ceiling luminaires from the lamp map, average inter-reflection. bakedE < 0: also compute diffuse */
+Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
+  int level = max(vIds.z, 0), row = vIds.x > 0 ? vIds.x : uOfficeCount + level; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + level; h = od(0, row); } Room o; float dim = vIds.x > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) : (level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y);
+  vec3 ground = max(skyIrradiance(vec3(0., -1., 0.)), vec3(0.)) * INV_PI, E = vec3(0.), W = vec3(0.); float cov = 0., H = max(h.y - p.y, .12); int nw = int(h.x + .5); float open_ = h.w; vec3 Lenv = nw > 0 ? envRadiance(R, rough) : vec3(0.);
+  for (int i = 0; i < nw; i++) {
+    vec4 w = od(1 + i, row), q = od(5 + i, row); vec3 A = vec3(w.x, q.x, -w.y), B = vec3(w.z, q.x, -w.w), d = B - A; float len = length(d); d /= len; vec3 wn = vec3(-d.z, 0., d.x); float dp = dot(A - p, wn); if (dp < .02) continue; // outward normal = right of a->b
+    vec3 T = uGlassT.rgb * q.z * open_;
+    if (needE) { vec3 u = vec3(0., q.y - q.x, 0.), a0 = normalize(A - p), b0 = normalize(B - p), b1 = normalize(B + u - p), a1 = normalize(A + u - p); vec3 F = edgeF(a0, b0) + edgeF(b0, b1) + edgeF(b1, a1) + edgeF(a1, a0); if (dot(F, wn) < 0.) F = -F; float l = length(F), ff = max(l * l + dot(F, n), 0.) / (l + 1.);
+      E += T * mix(ground, lobeRadiance(wn), clamp(n.y * .8 + .5, 0., 1.)) * ff * PI; }
+    float rn = dot(R, wn); if (rn > .01) { float t = dp / rn; vec3 hit = p + R * t - A; float r = .04 + t * rough * rough * 1.1, c = softBox(dot(hit, d), len, r) * softBox(hit.y, q.y - q.x, r); W += T * c * Lenv; cov += c * open_; }
+  }
+  vec4 l0 = od(10, row), l1 = od(11, row); vec3 bounce = l0.rgb + l1.rgb * dim; bool ceil_ = uCeilOn[level] > .5;
+  if (needE) {
+    if (ceil_) { vec2 q = p.xz + n.xz * H * .8; float lod = log2(max(H * 1.15 / uCeilTexel, 1.)); vec2 uv = q * uCeilXf.xy + uCeilXf.zw, tx = exp2(lod) / vec2(textureSize(uCeil, 0).xy) * .5; // four bilinear taps: smooth pools of light
+      vec3 c = (textureLod(uCeil, vec3(uv + tx * vec2(1., .4), level), lod).rgb + textureLod(uCeil, vec3(uv + tx * vec2(-.4, 1.), level), lod).rgb + textureLod(uCeil, vec3(uv + tx * vec2(-1., -.4), level), lod).rgb + textureLod(uCeil, vec3(uv + tx * vec2(.4, -1.), level), lod).rgb) * .25;
+      E += PI * c * (.5 + .5 * n.y) * dim; }
+    else E += l1.a * vec3(1., .93, .82) * dim * (.55 + .45 * n.y);
+    E += bounce * (1. - .25 * n.y); o.E = E;
+  } else o.E = knownE;
+  vec3 wall = mix(o.E, bounce, .5) * .5 * INV_PI; o.L = wall * (1. - min(cov, 1.)) + W; // what a mirror would see: walls, windows …
+  if (ceil_ && R.y > .02) { float t = H / R.y; vec4 bb = od(9, row); vec2 q = p.xz + R.xz * t; float in_ = step(bb.x - .1, q.x) * step(q.x, bb.z + .1) * step(bb.y - .1, -q.y) * step(-q.y, bb.w + .1); float r = t * rough * rough * 1.5; o.L += textureLod(uCeil, vec3(q * uCeilXf.xy + uCeilXf.zw, level), log2(max(r / uCeilTexel, 1.))).rgb * dim * in_; } // … and luminaires
+  return o;
+}
+#endif
+
+#ifdef LIGHTMAP
+/** baked transfer maps -> irradiance. T0 low sky lobes, T1 zenith + sun keys 0-2, T2 sun keys 3-6, T3 lamps + AO (unused here: the maps already contain it) */
+vec3 bakedLight(vec3 n, vec3 ng, float dim) {
+  int v = vInst.z > .5 ? 4 : 0; float l = uLm.y + float(v); vec4 t0 = texture(uLmTex, vec3(vUv1, l)), t1 = texture(uLmTex, vec3(vUv1, l + 1.)), t2 = texture(uLmTex, vec3(vUv1, l + 2.)), t3 = texture(uLmTex, vec3(vUv1, l + 3.));
+  t0 *= t0 * uLmScale[v]; t1 *= t1 * uLmScale[v + 1]; t2 *= t2 * uLmScale[v + 2]; t3.rgb *= t3.rgb * uLmScale[v + 3].rgb;
+  // re-aim the four sky lobes at the bumped normal: ratio of cosines towards each lobe centre (17 deg elevation)
+  const float c = .956, s = .292; vec4 a = vec4(n.x, -n.z, -n.x, n.z) * c + n.y * s, b = vec4(ng.x, -ng.z, -ng.x, ng.z) * c + ng.y * s; vec4 k = clamp((max(a, 0.) + .15) / (max(b, 0.) + .15), .4, 1.8); float up = clamp((n.y * .5 + .6) / (ng.y * .5 + .6), .6, 1.5);
+  vec3 E = uSkyLow[0] * (t0.x * k.x) + uSkyLow[1] * (t0.y * k.y) + uSkyLow[2] * (t0.z * k.z) + uSkyLow[3] * (t0.w * k.w) + uSkyZen * (t1.x * up);
+  E += uSunE * (dot(t1.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(t2, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6]))); return E + t3.rgb * dim * mix(1., up, .6);
+}
+#endif
+
+vec4 outdoorMap(vec3 p) { return textureLod(uOutTex, p.xz * uOutXf.xy + uOutXf.zw, 0.); }
+/** sky + lamps for everything outside */
+vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
+#ifdef PURE_ENV
+  skyVis = 1.; return skyIrradiance(n) * ao;
+#endif
+  vec4 m = outdoorMap(p); float hgt = max(p.y - 1., 0.); skyVis = mix(m.a, 1., clamp(hgt * .02, 0., 1.));
+  vec3 E = skyIrradiance(n) * mix(1., skyVis, .5 + .5 * n.y) * ao; float o = .45 + .55 * n.y;
+  E += (uOutCol[0] * (m.r * uLampB.x * exp(-hgt * .12)) + uOutCol[1] * (m.g * uLampB.y * exp(-hgt * .3)) + uOutCol[2] * (m.b * uLampA.z * exp(-hgt * .15))) * max(o, .25) * ao; return E;
+}
+
+// ---- what glossy things outside mirror: the building itself (outline prism with a painted emission map) and the lit ground; everything else is uEnv
+uniform vec4 uFac[12];             // outline edges of the upper floors a.xy b.xy (B frame, counter-clockwise)
+uniform vec4 uFacPar;              // x number of edges, y perimeter (m), z height of the map (m), w top of the solid prism
+uniform sampler2D uFacTex;         // u = perimeter, v = height: r lit offices, g shop fronts, b LED lines + signs, a share of solid wall
+vec3 groundRadiance(vec3 p, vec3 R) {
+  float gy = p.y > 1.2 ? 0. : p.y - .05, t = clamp((p.y - gy + .02) / max(-R.y, .02), 0., 120.); vec4 m = outdoorMap(p + R * t);
+  vec3 E = skyIrradiance(vec3(0., 1., 0.)) * m.a + uSunE * max(uSunDir.y, 0.) * mix(.35, .85, m.a) + uOutCol[0] * (m.r * uLampB.x) + uOutCol[1] * (m.g * uLampB.y) + uOutCol[2] * (m.b * uLampA.z); return E * vec3(.21, .2, .185) * INV_PI * mix(1., .45, uWet);
+}
+vec3 outdoorReflection(vec3 p, vec3 R, float rough, float skyVis) {
+#ifdef PURE_ENV
+  return envRadiance(R, rough);  // checks only: no building, no ground
+#endif
+  vec3 L = envRadiance(R, rough); float spread = rough * rough; if (R.y < .25) L = mix(L, groundRadiance(p, normalize(vec3(R.x, min(R.y, -.03), R.z))), smoothstep(-.02 - spread * .5, .02 + spread * .5, -R.y));
+  int n = int(uFacPar.x); vec2 o = vec2(p.x, -p.z), d = vec2(R.x, -R.z); float u0 = 0., best = 1e9; vec3 F = vec3(0.); float cov = 0.;
+  for (int i = 0; i < 12; i++) {
+    if (i >= n) break; vec4 e = uFac[i]; vec2 ab = e.zw - e.xy; float len = length(ab); ab /= len; vec2 nn = vec2(ab.y, -ab.x); float dp = dot(o - e.xy, nn), rn = -dot(d, nn);
+    if (dp > .02 && rn > 1e-3) { float t = dp / rn; float r = .05 + t * (.012 + spread * .9), s = dot(o + d * t - e.xy, ab), y = p.y + R.y * t, c = softBox(s, len, r) * clamp((uFacPar.w - y) / r * .5 + .5, 0., 1.);
+      if (c > .003 && t < best) { best = t; float lod = log2(max(r / (uFacPar.y / float(textureSize(uFacTex, 0).x)), 1.)); vec4 f = textureLod(uFacTex, vec2((u0 + clamp(s, 0., len)) / uFacPar.y, max(y, .1) / uFacPar.z), lod); vec3 wn = vec3(nn.x, 0., -nn.y);
+        vec3 glow = f.r * f.r * .5 * vec3(1., .86, .66) * uLampA.x + f.g * f.g * vec3(1.1, .8, .48) * uLampB.y + f.b * f.b * 4. * (y > 5.75 ? uLampA.z : uLampA.w) * vec3(1., .93, .84);
+        vec3 body = mix(envRadiance(reflect(R, wn), .12) * .16, (skyIrradiance(wn) + uSunE * max(dot(wn, uSunDir), 0.) * .8) * .6 * INV_PI, f.a); F = glow + body; cov = c; } }
+    u0 += len;
+  }
+  return mix(L, F, cov);
+}
+
+/** f(L, V) of the whole layer stack for one light direction (without the cosine). diff = diffuse albedo after the specular split, base = what coat and sheen leave over */
+vec3 brdfDirect(Surf s, vec3 V, vec3 L, float NoV, float NoL, vec3 diff, vec3 ms, vec3 shCol, float base) {
+  vec3 H = normalize(V + L); float NoH = clamp(dot(s.N, H), 0., 1.), VoH = clamp(dot(V, H), 0., 1.), a = min(s.rough * s.rough + .0023, 1.), D, Vis; // + apparent size of the sun
+  if (s.aniso != 0.) { vec3 T = normalize(s.T - s.N * dot(s.T, s.N)), B = cross(s.N, T); float at = max(a * (1. + s.aniso), .002), abt = max(a * (1. - s.aniso), .002); D = dGGXaniso(NoH, dot(T, H), dot(B, H), at, abt); Vis = vSmithAniso(dot(T, V), dot(B, V), dot(T, L), dot(B, L), NoV, NoL, at, abt); }
+  else { D = dGGX(NoH, a); Vis = vSmith(NoV, NoL, a); }
+  vec3 f = (diff * (s.sigma > 0. ? diffuseRough(NoV, NoL, dot(L, V), s.sigma) : INV_PI) + D * Vis * fresnelSchlick(s.F0, VoH) * ms) * base;
+  if (s.sheen > 0.) f += s.sheen * shCol * dCharlie(NoH, max(s.rough, .3)) * vNeubelt(NoV, NoL);
+  if (s.coat > 0.) { float ac = s.coatRough * s.coatRough + .0023, nl = clamp(dot(s.coatN, L), 0., 1.), nv = clamp(dot(s.coatN, V), 1e-3, 1.); f += s.coat * dGGX(clamp(dot(s.coatN, H), 0., 1.), ac) * vSmith(nv, nl, ac) * (s.coatF0 + (1. - s.coatF0) * brdfPow5(1. - VoH)) * nl / max(NoL, .05); }
+  return f;
+}
+
+vec3 shade(Surf s, vec3 V, float dist) {
+  float NoV = clamp(dot(s.N, V), 1e-3, 1.);
+#ifndef PURE_ENV
+  s.rough = specularAA(s.N, s.rough);
+#endif
+  vec3 R0 = reflect(-V, s.N), Lo = vec3(0.);
+  // anisotropy bends the reflection (brushed metal)
+  vec3 Nr = s.N; if (s.aniso != 0.) { vec3 T = normalize(s.T - s.N * dot(s.T, s.N)), B = cross(s.N, T), t = cross(B, V); Nr = normalize(mix(s.N, normalize(cross(t, B)), abs(s.aniso) * .8)); }
+  vec3 R = dominantDir(s.N, reflect(-V, Nr), s.rough), Rc = reflect(-V, s.coatN); vec2 ab = envBRDF(NoV, s.rough); vec3 ms = msCompensation(s.F0, ab), Fr = specAlbedo(s.F0, ab), diff = s.alb * (1. - s.metal) * (1. - max3(Fr));
+  float sh = s.sheen > 0. ? s.sheen * sheenAlbedo(NoV, max(s.rough, .3)) : 0.; vec3 shCol = mix(vec3(1.), s.alb / max(max3(s.alb), .02), .55); float base = 1. - sh;
+  float Fc = s.coat > 0. ? s.coat * (s.coatF0 + (1. - s.coatF0) * brdfPow5(1. - clamp(dot(s.coatN, V), 0., 1.))) : 0.; base *= 1. - Fc;
+  float ssao = min(texture(uAOTex, gl_FragCoord.xy / uResolution).r, 1.), ao = s.ao * ssao; vec3 mao = multiBounceAO(ao, s.alb), bmao = multiBounceAO(s.micro * mix(1., ssao, .6), s.alb); // bmao: baked light already contains the large-scale occlusion
+  float so = specOcclusion(NoV, ao, s.rough) * horizonOcclusion(R, s.Ng), soc = specOcclusion(NoV, ssao, .1);
+
+  // ---- ambient
+  vec3 E, Lr, Lc;
+#ifdef INTERIOR
+  float inside = vInside; if (inside > .004 && inside < .996) { vec3 q = vLoc + s.Ng * .1; inside = smoothstep(-.03, .03, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0))); }
+  if (inside > .02) {
+    vec3 Eb = vec3(0.); bool baked = false;
+  #ifdef LIGHTMAP
+    if (uLm.x > .5 && vUv1.x < .9999) { float dim = vIds.x > 0 ? (vIds.z == 0 ? uLampB.y : uLampA.x * vInst.x) : max(uLampA.y, vIds.z == 0 ? uLampB.y : 0.); Eb = bakedLight(s.N, s.Ng, dim); baked = true; }
+  #endif
+  #ifdef VOLUME
+    if (vVolR.x > -1.) { baked = true; vec4 b = vec4(1., s.N); Eb = max(vec3(dot(b, vVolR), dot(b, vVolG), dot(b, vVolB)), vec3(0.)); }
+  #endif
+    Room r = roomLight(vLoc, s.N, R, s.rough, !baked, Eb); E = r.E * (baked ? bmao : mao); Lr = r.L; Lc = Lr;
+    if (s.coat > 0.) { Room c = roomLight(vLoc, s.coatN, Rc, s.coatRough, false, r.E); Lc = c.L; }
+    if (inside < .98) { float sv; vec3 Eo = outdoorLight(vW, s.N, 1., sv) * mao; E = mix(Eo, E, inside); Lr = mix(envRadiance(R, s.rough) * sv, Lr, inside); Lc = mix(envRadiance(Rc, s.coatRough) * sv, Lc, inside); }
+  } else
+#endif
+  { float sv;
+  #if defined(LIGHTMAP) && !defined(INTERIOR)
+    if (uLm.x > .5 && vUv1.x < .9999) { E = bakedLight(s.N, s.Ng, max(uLampB.x, uLampA.z)) * bmao; sv = 1.; } else
+  #endif
+    { E = outdoorLight(vW, s.N, 1., sv) * mao; }
+    Lr = s.rough < .7 || s.metal > .3 ? outdoorReflection(vW, R, s.rough, sv) : envRadiance(R, s.rough) * mix(.35, 1., sv); Lc = s.coat > .01 ? outdoorReflection(vW, Rc, s.coatRough, sv) : vec3(0.); }
+  Lo += (diff * E * INV_PI + Fr * Lr * so) * base + sh * (1. - Fc) * shCol * E * INV_PI + Fc * Lc * soc;
+
+  // ---- sun (or moon)
+  float NoL = dot(s.N, uSunDir), ngl = dot(s.Ng, uSunDir);
+#ifdef FOLIAGE
+  float shd = ngl != 0. ? sunShadow(vW + uSunDir * .06, uSunDir) : 0.;
+  { float back = clamp(-NoL * .75 + .25, 0., 1.), fwd = pow(clamp(dot(V, -uSunDir), 0., 1.), 6.); vec3 tc = pow(max(s.alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55); Lo += tc * s.trans * INV_PI * (uSunE * shd * (back + fwd * .9) + skyIrradiance(-s.N) * ao * .7); }
+#else
+  float shd = ngl > 0. && NoL > 0. ? sunShadow(vW, s.Ng) : 0.;
+#endif
+  if (NoL > 0. && shd > 0.) {
+    vec3 Es = uSunE * NoL * shd;
+  #ifdef INTERIOR
+    Es *= mix(vec3(1.), uGlassT.rgb, vInside);
+  #endif
+    Lo += brdfDirect(s, V, uSunDir, NoV, NoL, diff, ms, shCol, base) * Es * clamp(NoL + 2. * s.micro * s.micro - 1., 0., 1.); // micro shadowing by the relief
+  }
+  Lo *= mix(1., s.cavity, .8);
+  // ---- emission
+  if (s.channel >= 0) { float k = s.channel < 4 ? uLampA[s.channel] : uLampB[s.channel - 4]; if (s.channel == 0) k *= vInst.x; Lo += s.emit * k; }
+  return Lo;
+}
+`;
