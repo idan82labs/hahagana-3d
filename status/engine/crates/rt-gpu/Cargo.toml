@@ -1,0 +1,15 @@
+[package]
+name = "rt-gpu"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Processor side of the WebGPU path tracer: 8-wide compressed hierarchies, triangle records, tables for materials, lamps and sky"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rt-core = { path = "../rt-core", default-features = false }
+glam.workspace = true
+bytemuck.workspace = true
+wasm-bindgen.workspace = true

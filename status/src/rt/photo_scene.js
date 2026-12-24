@@ -75,15 +75,15 @@ const LOD = [.05, .012, .0015], BEHIND_GLASS = 1 / .45, BACKING = [.03, .052, .0
 
 // ================================================================ scene of the photo
 /**
- * view: { world, proj (matrices of the camera, 16 numbers each), height (pixels) }; options: { triangles: limit of different triangles, coarser: fixed factor for the detail of the furniture instead (tests) }
+ * view: { world, proj (matrices of the camera, 16 numbers each), height (pixels) }; options: { triangles: limit of different triangles, coarser: fixed factor for the detail of the furniture instead (tests), around: as fine in all directions, for a camera that will turn }
  * head: { materials (text), rows (text), glass, meshes, chunks: [[from, to]], sets, stats }; a mesh = { c: chunk, v, t, m, p, x: [offset, elements] in it } with the arrays of Tracer.add_mesh / add_instances
  */
-export function* pack(S, view, { triangles = 1.2e6, coarser = 0 } = {}) {
+export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false } = {}) {
   const V = viewOf(view), { eye } = V, pixel = 2 * V.tan / view.height, stats = { meshes: 0, instances: 0, unique: 0, total: 0, blinds: 0, lamps: 0, coarse: 1 };
   const isIn = (l, x, y) => l >= 0 && l < 11 && !!S.outlines[l] && inPoly(S.outlines[l], x, y);
   let here = -1; for (let l = 0; l < 11; l++) if (eye[1] > S.levelY[l] && eye[1] < S.levelY[l] + (l ? 3.4 : 6.4) && isIn(l, eye[0], -eye[2])) here = l;
   /** < 0: outside of the picture (distance in metres beyond its edge) */
-  const inside = (x, y, z, r) => { let d = r; for (const p of V.planes) d = Math.min(d, p[0] * (x - eye[0]) + p[1] * (y - eye[1]) + p[2] * (z - eye[2]) + r); return d; };
+  const inside = around ? () => 1 : (x, y, z, r) => { let d = r; for (const p of V.planes) d = Math.min(d, p[0] * (x - eye[0]) + p[1] * (y - eye[1]) + p[2] * (z - eye[2]) + r); return d; };
 
   // ---------------------------------------------------------------- materials: rows of the page, rows of this scene
   const rows = [], byKey = new Map(), plainRow = new Map(), define = (key, def, glass = null) => { let i = byKey.get(key); if (i === undefined) { byKey.set(key, i = rows.length); rows.push({ def, glass, near: 1e9 }); } return i; };

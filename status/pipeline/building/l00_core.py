@@ -37,12 +37,20 @@ def core(C, plan=None, layout=None, out=None):
     had = "lamp_common" in C.lights.b; interior_core.lifts(B)
     if "lamp_lift" in MAT and "lamp_common" in C.lights.b and not had: C.lights.b["lamp_lift"] = C.lights.b.pop("lamp_common")          # luminous ceilings of the cars: the light team's value for large panels
     interior_core.shafts(B); stairs(C, B, L)
-    F = interior_fit.Fit(B); F.layout = g.layout; F.doors(); F.sanitary(); st = L.P.get("stairs", []); L.P = dict(L.P, stairs=[]); F.lights(); L.P["stairs"] = st; F.furniture()
+    F = interior_fit.Fit(B); F.layout = g.layout; F.doors(); top, L.top = L.top, CUT; F.sanitary(); shelter_lamps(F, L); st = L.P.get("stairs", []); L.P = dict(L.P, stairs=[]); F.lights(); L.P["stairs"] = st; L.top = top; F.furniture()          # CUT: the lamps of the shelters hang below their lowered ceiling
     lift_doors(C, F, L); hall_doors(C, F)
     for i in F.items: C.items.append(i)
     for l in F.lamps + B.lamps: C.lamps.append({"color": interior_fit.colour(l["kind"]), **l, "c": [round(float(q), 3) for q in l["c"]], "size": [round(float(q), 3) for q in l["size"]], "rot": round(float(l["rot"]) % 360, 2), "klm": round(float(l["klm"]), 3)})
     for n in L.notes: g.notes.append("core: " + n) if n not in g.notes else None
     signs(C); safety(C); return L
+
+
+def shelter_lamps(F, L, n=2):
+    """two battens in every shelter: where the plan draws them, otherwise spread along the room, across its long side as on the office floors"""
+    for r in L.rooms:
+        if r.kind != "mamad" or r.id in F.batten_rooms: continue
+        x0, y0, x1, y1 = max(interior_fit.rect_cover(r.poly), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); w, h = x1 - x0, y1 - y0; F.batten_rooms.add(r.id)
+        for t in ((i + .5) / n for i in range(n)): F.lamp("lamp_linear_120", (x0 + w * t, (y0 + y1) / 2) if w > h else ((x0 + x1) / 2, y0 + h * t), 90 if w > h else 0, L.top - .006, 0, ref=r.id)
 
 
 def lift_doors(C, F, L):

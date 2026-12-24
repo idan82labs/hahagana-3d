@@ -41,6 +41,8 @@ export function createTracer({ device, mem, kernels: { layouts, pipes }, scene, 
       if (!marks) { const c = enc.beginComputePass(pass); c.setBindGroup(0, scene.group); c.setBindGroup(1, group); for (let i = 0; i < n; i++, M.age++) { if (M.cells && !(M.age & 3)) { c.setPipeline(pipes.settle); c.dispatchWorkgroups(M.cells / 64); } for (const [k, g] of steps) { c.setPipeline(pipes[k]); c.dispatchWorkgroups(g); } } c.end(); return; }
       for (let i = 0; i < n; i++) for (const [j, [k, g]] of steps.entries()) { const c = enc.beginComputePass({ timestampWrites: { querySet: marks, beginningOfPassWriteIndex: 2 * (i * steps.length + j), endOfPassWriteIndex: 2 * (i * steps.length + j) + 1 } }); c.setBindGroup(0, scene.group); c.setBindGroup(1, group); c.setPipeline(pipes[k]); c.dispatchWorkgroups(g); c.end(); }
     },
+    /** single passes by name, for measurements */
+    only(enc, names, o) { const g = Object.fromEntries(T.steps()), c = enc.beginComputePass(o); c.setBindGroup(0, scene.group); c.setBindGroup(1, group); for (const k of names) { c.setPipeline(pipes[k]); c.dispatchWorkgroups(g[k]); } c.end(); },
     async read(what, offset = 0, size = undefined) { const src = all[what], n = size ?? src.size - offset, b = device.createBuffer({ size: n, usage: U.MAP_READ | U.COPY_DST }), e = device.createCommandEncoder(); e.copyBufferToBuffer(src, offset, b, 0, n); device.queue.submit([e.finish()]); await b.mapAsync(GPUMapMode.READ); const a = b.getMappedRange().slice(0); b.destroy(); return a; },
     /** n rounds with a time stamp around every pass -> { pass: milliseconds per round } */
     async profile(n = 8) {

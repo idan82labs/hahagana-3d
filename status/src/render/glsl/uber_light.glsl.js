@@ -30,11 +30,29 @@ bool mapped() { return (int(uLm.x + .5) & (vInst.z > .5 ? 2 : 1)) != 0 && vUv1.x
 #endif
 #ifdef VOLUME
 in vec4 vVolR, vVolG, vVolB;       // SH-L1 irradiance (constant, world x y z) from the baked volume; vVolR.x < -1: no volume here
-/** light of the probes from the side n, three colours at once, each with its own direction: never negative, so the side that turns away from the window keeps the light of walls and ceiling. Against a brute-force room: error 6 % of
- *  the mean light (c0 + c1 n, cut at zero: 16 %), dark side / bright side .14 (true .13; cut: .03), hue error .012 */
+/** fieldE() for three colours at once, each with its own direction: never negative, so the side that turns away from the window keeps the light of walls and ceiling.
+ *  Against 40 points of a storey traced with many rays, six sides each: mean error 14 % by day, 10 % under the lamps (c0 + c1 n, cut at zero: 33 and 19 %); .55 where Hazel has .5: the dark side comes out 1.1 times too bright instead of 1.25 */
 vec3 fieldE3(vec4 r, vec4 g, vec4 b, vec3 n) {
-  vec3 c0 = max(vec3(r.x, g.x, b.x), 1e-5), k = max(vec3(length(r.yzw), length(g.yzw), length(b.yzw)), 1e-6), q = min(k / (2. * c0), .95), p = 1. + 2. * q, a = (1. - q) / (1. + q);
+  vec3 c0 = max(vec3(r.x, g.x, b.x), 1e-5), k = max(vec3(length(r.yzw), length(g.yzw), length(b.yzw)), 1e-6), q = min(.55 * k / c0, .95), p = 1. + 2. * q, a = (1. - q) / (1. + q);
   return c0 * (a + (1. - a) * (p + 1.) * pow(max(.5 + .5 * vec3(dot(r.yzw, n), dot(g.yzw, n), dot(b.yzw, n)) / k, 1e-4), p));
+}
+#endif
+
+/** irradiance on a surface facing n from a field of light with the mean c.x and the direction c.yzw (SH-L1): one beam gives almost its cosine, even light stays even (after Hazel, Geomerics) */
+float fieldE(vec4 c, vec3 n) { float k = length(c.yzw), q = min(k / max(2. * c.x, 1e-6), .95), p = 1. + 2. * q, a = (1. - q) / (1. + q); return c.x * (a + (1. - a) * (p + 1.) * pow(max(.5 + .5 * dot(c.yzw, n) / max(k, 1e-6), 1e-4), p)); }
+#if defined(LIGHTMAP) && defined(INTERIOR)
+uniform vec4 uDirXf, uDirTl, uVolH; uniform float uVolLevel[12]; uniform vec2 uVolZ[12]; // origin.xy and 1 / step of the probes · nx, ny, tiles per row, 1 = there are probes
+/** where the light in front of a surface comes from: c1 / c0 of the baked probes for daylight (kind 0) or lamps (1). Layer 11 of uMapArr, one tile per kind, storey and height */
+vec3 probeDir(vec3 p, float l, float kind) {
+  vec2 c = clamp((vec2(p.x, -p.z) - uDirXf.xy) * uDirXf.z, vec2(0.), uDirTl.xy - 1.) + .5; float h = clamp((p.y - uVolZ[vIds.z].x) * uVolZ[vIds.z].y, 0., uVolH.z - 1.), h0 = floor(h), t = kind * uVolH.w + l * uVolH.z + h0; const vec2 S = vec2(768., 512.);
+  vec3 a = textureLod(uMapArr, vec3((vec2(mod(t, uDirTl.z), floor(t / uDirTl.z)) * uDirTl.xy + c) / S, 11.), 0.).rgb; if (h - h0 > .02) { t += 1.; a = mix(a, textureLod(uMapArr, vec3((vec2(mod(t, uDirTl.z), floor(t / uDirTl.z)) * uDirTl.xy + c) / S, 11.), 0.).rgb, h - h0); } return a * 3.2 - 1.6;
+}
+/** light on the bumped normal against light on the plain one. The probe also sees what the surface itself throws back into the room: that half comes from behind and is taken out (refl = its albedo) */
+float relief(vec3 r, vec3 n, vec3 ng, float refl) { float w = clamp(.5 * refl * (1. + dot(r, ng)), 0., .6); vec4 c = vec4(1. - w, r + w * ng); return clamp(fieldE(c, n) / max(fieldE(c, ng), .02), .2, 2.5); }
+/** x daylight, y lamps; -1: no probes here */
+vec2 reliefOf(Surf s) {
+  float l = uDirTl.w > .5 && vIds.z >= 0 ? uVolLevel[vIds.z] : -1.; if (l < -.5) return vec2(-1.);
+  vec3 p = vLoc + s.Ng * .4; float a = min(luma(s.alb), .85); return vec2(relief(probeDir(p, l, 0.), s.N, s.Ng, a), relief(probeDir(p, l, 1.), s.N, s.Ng, a));
 }
 #endif
 
@@ -63,9 +81,9 @@ Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
   }
   vec4 l0 = od(10, row), l1 = od(11, row); vec3 bounce = l0.rgb + l1.rgb * dim; bool ceil_ = uCeilOn[level] > .5;
   if (needE) {
-    if (ceil_) { vec2 q = p.xz + n.xz * H * .8; float lod = log2(max(H * 1.15 / uCeilTexel, 1.)); vec2 uv = q * uCeilXf.xy + uCeilXf.zw, tx = exp2(lod) / vec2(textureSize(uCeil, 0).xy) * .5; // four bilinear taps: smooth pools of light
-      vec3 c = (textureLod(uCeil, vec3(uv + tx * vec2(1., .4), level), lod).rgb + textureLod(uCeil, vec3(uv + tx * vec2(-.4, 1.), level), lod).rgb + textureLod(uCeil, vec3(uv + tx * vec2(-1., -.4), level), lod).rgb + textureLod(uCeil, vec3(uv + tx * vec2(.4, -1.), level), lod).rgb) * .25;
-      E += PI * c * (.5 + .5 * n.y) * dim; }
+    if (ceil_) { vec2 q = p.xz + n.xz * H * .8; float lod = log2(max(H * 1.15 / uCeilTexel, 1.)); vec2 uv = q * uCeilXf.xy + uCeilXf.zw, tx = exp2(lod) / vec2(textureSize(uCeil, 0).xy) * .5; vec4 c = vec4(0.); // four bilinear taps: smooth pools of light, each with its own direction, so that bumps catch the light of the nearer lamps
+      for (int i = 0; i < 4; i++) { vec2 o = i == 0 ? vec2(1., .4) : i == 1 ? vec2(-.4, 1.) : i == 2 ? vec2(-1., -.4) : vec2(.4, -1.), m = n.xz * H * .8 + o * tx / uCeilXf.xy; float k = max(dot(n, normalize(vec3(m.x, H, m.y))), 0.) + .1; c += vec4(textureLod(uCeil, vec3(uv + tx * o, level), lod).rgb, 1.) * k; }
+      E += PI * c.rgb / c.a * (.5 + .5 * n.y) * dim; }
     else E += l1.rgb * (l1.a / max(max3(l1.rgb), 1e-6)) * dim * (.55 + .45 * n.y);
     E += bounce * (1. - .25 * n.y); o.E = E;
   } else o.E = knownE;
@@ -77,15 +95,16 @@ Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
 
 #ifdef LIGHTMAP
 /** baked transfer maps -> irradiance. T0 low sky lobes, T1 zenith + sun keys 0-2, T2 sun keys 3-6, T3 lamps + mix of the two daylight colours of the storey (mat_bake.js) */
-vec3 bakedLight(vec3 n, vec3 ng, vec3 dim) {
+vec3 bakedLight(vec3 n, vec3 ng, vec3 dim, vec2 rel) { // rel: reliefOf()
   int v = vInst.z > .5 ? 4 : 0; float l = uLm.y + (v > 0 ? uLm.z : 0.); vec4 t0 = texture(uLmTex, vec3(vUv1, l)), t1 = texture(uLmTex, vec3(vUv1, l + 1.)), t2 = texture(uLmTex, vec3(vUv1, l + 2.)), t3 = texture(uLmTex, vec3(vUv1, l + 3.));
   t0 *= t0 * uLmScale[v]; t1 *= t1 * uLmScale[v + 1]; t2 *= t2 * uLmScale[v + 2]; t3.rgb *= t3.rgb * uLmScale[v + 3].rgb;
-  // re-aim the four sky lobes at the bumped normal: ratio of cosines towards each lobe centre (17 deg elevation)
+  if (rel.x > -.5) { vec3 D = uSkyLow[0] * t0.x + uSkyLow[1] * t0.y + uSkyLow[2] * t0.z + uSkyLow[3] * t0.w + uSkyZen * t1.x + uSunE * (dot(t1.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(t2, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6]))); return D * mix(uLmTint[v >> 1], uLmTint[(v >> 1) + 1], t3.a) * rel.x + t3.rgb * dim * rel.y; }
+  // no probes: re-aim the four sky lobes at the bumped normal: ratio of cosines towards each lobe centre (17 deg elevation)
   const float c = .956, s = .292; vec4 a = vec4(n.x, -n.z, -n.x, n.z) * c + n.y * s, b = vec4(ng.x, -ng.z, -ng.x, ng.z) * c + ng.y * s; vec4 k = clamp((max(a, 0.) + .15) / (max(b, 0.) + .15), .4, 1.8); float up = clamp((n.y * .5 + .6) / (ng.y * .5 + .6), .6, 1.5);
   vec3 E = uSkyLow[0] * (t0.x * k.x) + uSkyLow[1] * (t0.y * k.y) + uSkyLow[2] * (t0.z * k.z) + uSkyLow[3] * (t0.w * k.w) + uSkyZen * (t1.x * up);
   E += uSunE * (dot(t1.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(t2, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6]))); return E * mix(uLmTint[v >> 1], uLmTint[(v >> 1) + 1], t3.a) + t3.rgb * dim * mix(1., up, .6);
 }
-vec3 bakedLight(vec3 n, vec3 ng, float dim) { return bakedLight(n, ng, vec3(dim)); }
+vec3 bakedLight(vec3 n, vec3 ng, float dim) { return bakedLight(n, ng, vec3(dim), vec2(-1.)); }
 #endif
 
 // ---- things that stand on the floor: top-view heights of the furniture per level (lv 0-10) and of cars, shrubs, benches outside (lv -1), layers 2-5 of uMapArr
@@ -196,6 +215,18 @@ vec4 fanTap(int i, Surf s, vec3 V, vec3 T, out float k) {
   vec3 H = normalize(s.N + T * (at * u * q)), R = reflect(-V, H); float nl = max(dot(s.N, R), 0.); k = max(dot(V, H), 0.) * nl / (nl + sqrt(at * at + (1. - at * at) * nl * nl) + 1e-4); return vec4(R, sqrt(sqrt(ab * ab + c * c)));
 }
 
+#if defined(LIGHTMAP) && defined(INTERIOR) && QUALITY >= 1
+/** Light maps hold the shade of the furniture as sharp as their texels, about a hand's breadth. The occlusion from the depth buffer is sharper: divided by its own mean over such a texel it
+ *  brings back the contact at legs, plinths, pots and skirtings, and the light of the texel as a whole stays as baked */
+float contactDetail(vec3 ng, float ssao, float foot) {
+  const float SIZE = .11; if (foot * 1.5 > SIZE) return 1.; vec3 T = abs(ng.y) > .9 ? vec3(1., 0., 0.) : normalize(vec3(ng.z, 0., -ng.x)), B = cross(ng, T), nv = mat3(viewMatrix) * ng;
+  vec4 c = uViewProj * vec4(vW, 1.), ct = uViewProj * vec4(T * SIZE, 0.), cb = uViewProj * vec4(B * SIZE, 0.); float a = blueNoise(gl_FragCoord.xy, 7) * 1.5708, sum = ssao, n = 1.; vec2 d = vec2(cos(a), sin(a));
+  for (int i = 0; i < 4; i++) { vec4 q = c + ct * d.x + cb * d.y; d = vec2(-d.y, d.x); vec2 uv = q.xy / q.w * .5 + .5; if (q.w <= 0. || uv != clamp(uv, 0., 1.)) continue;
+    if (dot(octDecode(texelFetch(uSceneNormal, ivec2(uv * uResolution), 0).rg), nv) < .8) continue; sum += textureLod(uAOTex, uv, 0.).r; n += 1.; } // only points on surfaces that face the same way
+  return mix(clamp(ssao * n / max(sum, .02), .35, 1.12), 1., smoothstep(SIZE * .3, SIZE * .66, foot));
+}
+#endif
+
 float rtfxWay = 0.; // for main(): way of a dominant mirror image
 vec3 shade(Surf s, vec3 V, float dist) {
   float NoV = clamp(dot(s.N, V), 1e-3, 1.);
@@ -210,17 +241,27 @@ vec3 shade(Surf s, vec3 V, float dist) {
   vec3 R = dominantDir(s.N, R0, s.rough), Rc = reflect(-V, s.coatN); vec2 ab = envBRDF(NoV, s.rough); vec3 ms = msCompensation(s.F0, ab), Fr = specAlbedo(s.F0, ab), diff = s.alb * (1. - s.metal) * (1. - max3(Fr));
   float sh = s.sheen > 0. ? s.sheen * sheenAlbedo(NoV, max(s.rough, .3)) : 0.; vec3 shCol = mix(vec3(1.), s.alb / max(max3(s.alb), .02), .55); float base = 1. - sh;
   float Fc = s.coat > 0. ? s.coat * (s.coatF0 + (1. - s.coatF0) * brdfPow5(1. - clamp(dot(s.coatN, V), 0., 1.))) : 0.; base *= 1. - Fc;
-  float ssao = s.ssao, ao = s.ao * ssao; vec3 mao = multiBounceAO(ao, s.alb), bmao = multiBounceAO(s.micro * mix(1., ssao, .6), s.alb); // bmao: baked light already contains the large-scale occlusion
+  float ssao = s.ssao, ao = s.ao * ssao; vec3 mao = multiBounceAO(ao, s.alb), bmao = mao; // bmao: for baked light; the probes stand a metre apart and know nothing of the thing they light
+  #ifdef LIGHTMAP
+  if (mapped()) { float o = mix(1., ssao, .6); // the maps already contain the large-scale occlusion
+  #if defined(INTERIOR) && QUALITY >= 1
+    if (uLm.w > .5 && vInst.z < .5) o = mix(1., ssao, .35) * contactDetail(s.Ng, ssao, dist * uPixelAngle); // and here that of the furniture too
+  #endif
+    bmao = multiBounceAO(s.micro * o, s.alb); }
+  #endif
   float so = specOcclusion(NoV, ao, s.rough) * horizonOcclusion(R, s.Ng), soc = specOcclusion(NoV, ssao, .1);
 
   // ---- ambient
   vec3 E, Lr, Lc;
+#ifdef FOLIAGE
+  vec3 behind = max(skyIrradiance(-s.N), vec3(0.)) * .7; // light on the far side of the leaf
+#endif
 #ifdef INTERIOR
   float inside = vInside; if (inside > .004 && inside < .996) { vec3 q = vLoc + s.Ng * .1; inside = smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) - ${GLASS_LINE}); }
   if (inside > .02) {
     vec3 Eb = vec3(0.); bool baked = false;
   #ifdef LIGHTMAP
-    if (mapped()) { float dim = vIds.x > 0 ? (vIds.z == 0 ? uLampB.y : uLampA.x * vInst.x) : max(uLampA.y, vIds.z == 0 ? uLampB.y : 0.); Eb = bakedLight(s.N, s.Ng, dim * lampTint()); baked = true; }
+    if (mapped()) { float dim = vIds.x > 0 ? (vIds.z == 0 ? uLampB.y : uLampA.x * vInst.x) : max(uLampA.y, vIds.z == 0 ? uLampB.y : 0.); Eb = bakedLight(s.N, s.Ng, dim * lampTint(), reliefOf(s)); baked = true; }
   #endif
   #ifdef VOLUME
     if (!baked && vVolR.x > -1.) { baked = true; Eb = fieldE3(vVolR, vVolG, vVolB, s.N); }
@@ -237,6 +278,13 @@ vec3 shade(Surf s, vec3 V, float dist) {
     if (uLm.w > .5 && vInst.z < .5 && mapped()) hid = 0.; // baked with the furniture of the plan
   #endif
     E = r.E * (baked ? bmao : mao) * (1. - hid); Lr /= max(ws, 1e-4); Lc = Lr;
+  #ifdef FOLIAGE
+    { vec3 b = r.E; // in a room: the light of the room, not of the sky
+    #ifdef VOLUME
+      if (vVolR.x > -1.) b = fieldE3(vVolR, vVolG, vVolB, -s.N);
+    #endif
+      behind = mix(behind, b, inside); }
+  #endif
     if (s.coat > 0.) { Room c = roomLight(vLoc, s.coatN, Rc, s.coatRough, false, r.E); Lc = c.L; }
   #ifndef FOLIAGE
     if (stands && s.Ng.y > .7 && vLoc.y < .3) { vec3 dark = E * .2 * INV_PI; bool c = s.coat > .02; if (c || s.rough < .62) { float b = standingBlock(vLoc.xz, vLoc.y, c ? Rc : R, c ? s.coatRough : s.rough, lv); Lr = mix(Lr, dark, b); Lc = mix(Lc, dark, b); } }
@@ -274,7 +322,11 @@ vec3 shade(Surf s, vec3 V, float dist) {
   float NoL = dot(s.N, uSunDir), ngl = dot(s.Ng, uSunDir);
 #ifdef FOLIAGE
   float shd = ngl != 0. ? sunShadow(vW + uSunDir * .06, uSunDir) : 0.;
-  { float back = clamp(-NoL * .75 + .25, 0., 1.), fwd = pow(clamp(dot(V, -uSunDir), 0., 1.), 6.); vec3 tc = mt(4).z < -1.5 ? s.alb * vec3(1., .45, .3) /* skin */ : pow(max(s.alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55); Lo += tc * s.trans * INV_PI * (uSunE * shd * (back + fwd * .9) + skyIrradiance(-s.N) * ao * .7); }
+  { float back = clamp(-NoL * .75 + .25, 0., 1.), fwd = pow(clamp(dot(V, -uSunDir), 0., 1.), 6.); vec3 tc = mt(4).z < -1.5 ? s.alb * vec3(1., .45, .3) /* skin */ : pow(max(s.alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55); vec3 sunB = uSunE;
+  #ifdef INTERIOR
+    sunB *= mix(vec3(1.), uGlassT.rgb, inside * (1. - uLevelOpen[max(vIds.z, 0)] * smoothstep(.1, .4, uSunDir.y)));
+  #endif
+    Lo += tc * s.trans * INV_PI * (sunB * shd * (back + fwd * .9) + behind * ao); }
 #else
   float shd = ngl > 0. && NoL > 0. ? sunShadow(vW, s.Ng) * sunLit : 0.;
   if (s.trans > 0.) { // cloth with the light behind it: parasols, flags, curtains glow

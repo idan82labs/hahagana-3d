@@ -50,7 +50,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
   for (const t of [tabTex, blTex, planTex]) { t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; }
 
   // ---------------------------------------------------------------- materials
-  const own = { uGlassTab: { value: tabTex }, uBlindTex: { value: blTex }, uPlanTex: { value: planTex }, uGlassPar: { value: new THREE.Vector4(0, 1, -1, Math.max(0, VIEWS.indexOf(params?.get('glass') || ''))) }, uGlassG: { value: null }, uGlassL: { value: null } }, P = own.uGlassPar.value;
+  const own = { uGlassTab: { value: tabTex }, uBlindTex: { value: blTex }, uPlanTex: { value: planTex }, uGlassPar: { value: new THREE.Vector4(0, 1, -1, Math.max(0, VIEWS.indexOf(params?.get('glass') || ''))) }, uGlassG: { value: null }, uGlassL: { value: null }, uGlassSign: { value: matIndex('fac_halo') } }, P = own.uGlassPar.value;
   const vertex = glassVertex(uberVertex), text = { main: glassMain(chunks), layer: glassLayer(chunks) }, cache = new Map(), quality = () => QN[ctx.quality.name] ?? 2;
   function material(v = {}) {
     const key = [v.instanced ? 1 : 0, v.multiDraw ? 1 : 0, v.level ?? -1, v.office || 0, v.key || ''].join('|'); if (cache.has(key)) return cache.get(key); attach();

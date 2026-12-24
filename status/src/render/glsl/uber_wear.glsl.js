@@ -34,7 +34,7 @@ vec2 unitUv(vec2 uv, int code, out vec4 h, out vec2 f, out float turn) {
 /** Looks at the prepass normals around this pixel, on discs that lie in the surface: r metres for convex edges, which are rounded (the returned vector is added to the normal, world space), 2 cm for creases, where dirt collects. px, py: world step per pixel */
 vec3 edgeBend(vec3 px, vec3 py, vec3 Ng, float r, float pixel, out float edge, out float crease) {
   edge = crease = 0.; vec3 n0 = octDecode(texelFetch(uSceneNormal, ivec2(gl_FragCoord.xy), 0).rg), sum = vec3(0.); mat3 toWorld = transpose(mat3(viewMatrix)), M = basisFromNormal(Ng);
-  float A = dot(px, px), B = dot(px, py), C = dot(py, py), D = max(A * C - B * B, 1e-18), a0 = blueNoise(gl_FragCoord.xy, 6) * TAU, u0 = blueNoise(gl_FragCoord.xy, 7), k = min(r / pixel, 1.);
+  float A = dot(px, px), B = dot(px, py), C = dot(py, py), D = max(A * C - B * B, 1e-18), a0 = float(uFrame & 1023) * 2.39996323, u0 = fract(float(uFrame & 1023) * .61803399 + .3), k = min(r / pixel, 1.); /* the same for all pixels of a frame: an edge stays a clean line, the average over the frames makes it soft */
   for (int i = 0; i < EDGE_TAPS + CREASE_TAPS; i++) {
     bool wide = i >= EDGE_TAPS; float R = wide ? .02 : r, a = a0 + float(i) * 3.883222, q = R * sqrt(wide ? (float(i - EDGE_TAPS) + u0) / float(CREASE_TAPS) : (float(i) + .7) / float(EDGE_TAPS)); vec3 w = (M[0] * cos(a) + M[1] * sin(a)) * q;
     vec2 g = vec2(dot(px, w), dot(py, w)), o = vec2(C * g.x - B * g.y, A * g.y - B * g.x) / D; float m = length(o); if (m < 1.05) o *= 1.05 / max(m, 1e-3); // from metres on the surface to pixels, at least the next one
@@ -52,13 +52,13 @@ void wear(inout vec3 alb, inout float rough, inout float coatRough, float coat, 
     rough *= mix(1., g, a); coatRough = min(coatRough * mix(1., g * g, a), 1.); alb += (g - 1.) * .012 * a * (1. - metal) * (1. - smoothstep(.02, .12, max3(alb))); } // grease and dust show as a light film on dark gloss
   rough *= 1. + ((mac.r - .5) * .26 + (mac2.r - .5) * .2) * k * (.35 + .65 * up);
   float n = mac2.g, dirt = smoothstep(mix(.12, .3, in_), mix(.6, .85, in_), occ) * (.25 + .9 * n) * mix(.5, 1., up); vec3 dust = mix(vec3(.15, .128, .105), vec3(.25, .23, .205), in_);
-  crease *= smoothstep(.1, .35, occ); /* a silhouette in front of something far away is no crease */ dirt = max(dirt * mix(.55, .22, in_), crease * mix(.8, .5, in_) * (.35 + .9 * n) * mix(1., .35, side * smoothstep(.05, .4, h) * in_)) * step(-.5, Ng.y);
+  crease *= smoothstep(.1, .35, occ); /* a silhouette in front of something far away is no crease */ dirt = max(dirt * mix(.55, .14, in_), crease * mix(.8, .3, in_) * (.35 + .9 * n) * mix(1., .35, side * smoothstep(.05, .4, h) * in_)) * step(-.5, Ng.y) * (1. - .9 * in_ * up * smoothstep(.02, .08, h)); /* table tops and shelves are wiped, a film around everything that stands on them would eat its contact shadow */
   #ifndef INSTANCED
   if (side > 0.) { float s = max(dot(loc.xz, normalize(vec2(-Ng.z, Ng.x) + 1e-5)), -1e5), st = texture(uMapArr, vec3(s * .55, h * 9., 0.)).g; // s runs along the wall
     dirt = max(dirt, side * mix(.30, .11, in_) * (1. - smoothstep(.01, mix(.4, .17, in_), h)) * smoothstep(.35, .8, st));                          // scuffs of shoes, brooms, splashing rain
     if (in_ < .5) { float run = texture(uMapArr, vec3(s * .9, h * .05 + .3, 0.)).g; alb *= 1. - .1 * k * side * smoothstep(.45, .95, run) * (1. - metal); } }  // water runs down in stripes
   #endif
-  dirt = min(dirt * k, .7); alb = mix(alb, alb * .35 + dust * .55, dirt); rough = mix(rough, .92, dirt * .8);
+  dirt = min(dirt * k, .7); alb = mix(alb, mix(alb * .35 + dust * .55, alb * .6 + dust * .16, in_), dirt); /* rooms are cleaned: light surfaces get a little darker in the corners, dark ones hardly lighter */ rough = mix(rough, .92, dirt * .8);
   float rub = edge * k * (.35 + .8 * smoothstep(.3, .75, n)); alb = mix(alb, min(alb * 1.22 + .012, vec3(.9)), rub * .55 * (1. - metal)); rough *= 1. - .18 * rub;
 }
 `;

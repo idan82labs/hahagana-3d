@@ -2,7 +2,7 @@
     python3 -I fetch.py ; python3 -I bark.py          bark scans -> assets/tex/bark_*
     python3 build.py cells [prefix …]                 twig cards, modelled leaf by leaf and photographed -> cache/cell
     python3 atlas.py layout ; compose ; encode        -> assets/plants/atlas_trees_*.ktx2
-    python3 build.py trees [id …]                     grows the trees -> assets/plants/<id>.glb (LOD0..2) and a review sheet each (SHEET=0: without)
+    python3 build.py trees [id …]                     grows the trees -> assets/plants/<id>.glb (LOD0..2) and a review sheet each (SHEET=0: without, 2: short)
     python3 build.py far [id …] ; atlas.py layout far ; compose far ; encode far ; build.py farglb      distance pictures -> trees_far.glb, a node per tree
     python3 build.py data                             materials.d, plants.d, furniture.d (where the instancer looks for the distance trees), gaps
     node ../../../tools/merge-materials.mjs ; node ../../../tools/merge-catalog.mjs
@@ -53,7 +53,7 @@ def trees(ids):
                 for a in m.a: a[:, :3] *= k                                     # design height = height of the opaque tree
         b = [v * k for v in e]; tris, box = write_glb(OUT / f"{n}.glb", T["lods"]); np.savez_compressed(GLB / f"{n}.npz", **{f"{m}|{k}": v for m, q in T["lods"][0].items() for k, v in zip("af", (q.done()[0].astype(np.float32), q.done()[1].astype(np.int32)))}, ids=np.array(CE.ids))
         (INFO / f"{n}.json").write_text(json.dumps(dict(lods=tris, bbox=b, materials=sorted({m for l in T["lods"] for m in l}), bytes=(OUT / f"{n}.glb").stat().st_size)))
-        if os.environ.get("SHEET") != "0": cv2.imwrite(str(CACHE / "sheet" / f"{n}.jpg"), sheet(T, n), [cv2.IMWRITE_JPEG_QUALITY, 88])
+        if os.environ.get("SHEET") != "0": cv2.imwrite(str(CACHE / "sheet" / f"{n}.jpg"), sheet(T, n, short=os.environ.get("SHEET") == "2"), [cv2.IMWRITE_JPEG_QUALITY, 88])
         print(f"{n}: {tris} triangles, fit {T.get('match')}, {b[3] - b[0]:.1f} x {b[4] - b[1]:.1f} x {b[5]:.1f} m, {(OUT / f'{n}.glb').stat().st_size / 1e6:.2f} MB, {time.time() - t:.0f} s", flush=True)
 
 

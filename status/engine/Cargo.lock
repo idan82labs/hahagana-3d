@@ -304,6 +304,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rt-gpu"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "rt-core",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "rt-wasm"
 version = "0.1.0"
 dependencies = [

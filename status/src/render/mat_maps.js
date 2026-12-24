@@ -3,6 +3,7 @@
 //   layer 1     emission of the facade, perimeter x height (mat_light.js)
 //   layers 2-4  furniture heights per level (0-11), four levels per layer (value * 2.55 m above the floor, 0 = nothing)
 //   layers 8-10 the same levels: share of the light from above that the furniture hides from the floor (shadeStamp)
+//   layer 11    where the light of the baked probes comes from: tiles of nx x ny texels, c1 / c0 of daylight and of the lamps (mat_bake.js)
 //   layer 6     fine mineral structure for close-ups (gritNoise in mat_textures.js), .48 x .32 m
 //   layer 7     soft undulation of floors, sheet metal and lacquer (waveNoise in mat_textures.js)
 //   layer 5 r, g  heights and hidden light for everything that stands outside: vehicles, shrubs, benches, trees (above their own ground); a = the blue-noise tile of the pipeline (64 x 64, repeated)
@@ -11,10 +12,10 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 
-export const MW = 768, MH = 512, MAX_H = 2.55; const SITE = 12, LAYERS = 11, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
+export const MW = 768, MH = 512, MAX_H = 2.55; const SITE = 12, LAYERS = 12, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
 
 export function createMaps(ctx, U) {
-  const { renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ext = new THREE.ExternalTexture(null), heights = [], pending = new Map(); let tex = null, mips = false; ext.isDataArrayTexture = true;
+  const { renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ext = new THREE.ExternalTexture(null), heights = [], pending = new Map(), rects = []; let tex = null, mips = false; ext.isDataArrayTexture = true;
   U.uMapArr = { value: ext }; U.uFurnXf = { value: new THREE.Vector4(1 / IN.w, -1 / IN.h, -IN.x / IN.w, -IN.y / IN.h) }; U.uSiteXf = { value: new THREE.Vector4(1 / OUT.w, -1 / OUT.h, -OUT.x / OUT.w, -OUT.y / OUT.h) }; U.uFurnOn = { value: new Float32Array(13) }; // levels 0-11, 12 = outside; u from X, v from y_B = -Z
   const layerOf = l => (l === SITE ? 5 : 2 + (l >> 2)), chan = l => (l === SITE ? 0 : l & 3), bind = () => {
     const S = renderer.state; S.activeTexture(gl.TEXTURE0); if (!tex) { tex = gl.createTexture(); S.bindTexture(T, tex); gl.texStorage3D(T, Math.floor(Math.log2(MW)) + 1, gl.RGBA8, MW, MH, LAYERS); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.REPEAT); ext.sourceTexture = tex; } else S.bindTexture(T, tex);
@@ -46,8 +47,10 @@ export function createMaps(ctx, U) {
   }
   let tile; // noise tile in layer 5 a, as soon as the pipeline has made it
   function noise() { const n = G.uBlueNoise?.value?.image, d = n?.width === 64 ? n.data : null; if (d === tile) return; tile = d; const a = heights[5] ??= new Uint8Array(MW * MH * 4); for (let j = 0, o = 3; j < MH; j++) for (let i = 0; i < MW; i++, o += 4) a[o] = d ? d[(j & 63) * 64 + (i & 63)] : (i * 97 + j * 57 + (i * j >> 3) * 31) & 255; pending.set(5, a); }
-  function update() { noise(); if (!pending.size) return; bind(); for (const [l, px] of pending) gl.texSubImage3D(T, 0, 0, 0, l, MW, MH, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); pending.clear(); gl.generateMipmap(T); mips = true; ctx.pipeline?.history?.soften?.(); }
-  return { set, furniture, shade, update, SITE, /** pixels of a layer painted here, for tests */ peek: l => heights[l], get bytes() { return Math.round(MW * MH * 4 * LAYERS * 4 / 3); } };
+  /** a rectangle of a layer that is only read at level 0: no mips are made */
+  const put = (layer, x, y, w, h, px) => { rects.push([layer, x, y, w, h, px]); };
+  function update() { noise(); if (rects.length) { bind(); for (const [l, x, y, w, h, px] of rects) gl.texSubImage3D(T, 0, x, y, l, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); rects.length = 0; } if (!pending.size) return; bind(); for (const [l, px] of pending) gl.texSubImage3D(T, 0, 0, 0, l, MW, MH, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); pending.clear(); gl.generateMipmap(T); mips = true; ctx.pipeline?.history?.soften?.(); }
+  return { set, put, furniture, shade, update, SITE, /** pixels of a layer painted here, for tests */ peek: l => heights[l], get bytes() { return Math.round(MW * MH * 4 * LAYERS * 4 / 3); } };
 }
 
 /** Parasols, floor lamps and small trees stand on a pole, wall units and pictures on nothing: the ground below them stays open. Returns the height above which their parts do not count for the stamp (Infinity: stands on its full plan) */

@@ -137,7 +137,7 @@ class Light:
                 if have and D.max() < 2.0: break
                 score = np.minimum(D, 3.2) + .35 * np.minimum(1.2, room); far = D > (2.0 if have else -1); big = area > 6
                 opt = [("lamp_linear", 0, (Q.lamp[k] > .5) & big), ("lamp_linear", 1, (Q.across[k] > .5) & big), ("lamp_linear", 0, (Q.lamp[k] > CLEAR) & big), ("lamp_linear", 1, (Q.across[k] > CLEAR) & big), ("lamp_panel", 0, room > .42), ("lamp_downlight_office", 0, room > .10)]; o = next((o for o in opt if (o[2] & far).any()), None)
-                if o is None: break
+                if o is None or o[1] and have > 5 and want - have < .15 * want: break     # a long row stays regular: nothing is put across it for the sake of the count
                 q = int(np.argmax(np.where(o[2] & far, score, -9))); x, y = s.centred(Q, X[q], Y[q], bool(o[1])) if o[0] == "lamp_linear" else (X[q], Y[q]); s.put(r, Q, o[0], x, y, bool(o[1])); D = np.minimum(D, np.hypot(X - x, Y - y)); have += 1
 
     def niche_lamps(s, r, Q):

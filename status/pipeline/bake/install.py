@@ -25,6 +25,13 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("level"); a.add_argument("copy", type=Path); a.add_argument("--note", action="store_true"); a.add_argument("--now", action="store_true"); a.add_argument("--rt-bake"); a.add_argument("--work", type=Path); a.add_argument("--out", type=Path, default=Path("assets/bake")); a = a.parse_args()
     l, note, out = a.level, a.copy / "before.json", ROOT / a.out; atlas = json.loads((a.copy / f"pipeline/bake/atlas/{l}.atlas.json").read_text()); models = [f["glb"] for f in atlas["files"]]
     if a.note: note.write_text(json.dumps({m: ids(ROOT / m) for m in models})); return
+    # What the app shows now is known from the notes in "prev"; pack sees these and the new ones of this storey, whatever else is finished or under way in the work folder.
+    prev, ready, stage = a.work / "prev", a.work / "ready" / l, a.work / "stage"; first = not prev.exists(); prev.mkdir(exist_ok=True)
+    notes = lambda of, which: [p for p in sorted(of.glob(f"{which}[AB].*")) if p.suffix in (".json", ".air")]
+    of, maps = (ready, ready) if a.now and ready.exists() else (a.work, a.work / "files")
+    shutil.rmtree(stage, ignore_errors=True); stage.mkdir()
+    for p in notes(a.work if first else prev, "L??") + notes(of, l): shutil.copy2(p, stage / p.name)
+    for p in maps.glob(f"{l}[AB]_*.lm"): shutil.copy2(p, stage / p.name)
     before, change = json.loads(note.read_text()), []
     for m in models:
         new, here = ids(a.copy / m), ids(ROOT / m)
@@ -36,24 +43,31 @@ def main():
     drafts = a.copy / "install"; shutil.rmtree(drafts, ignore_errors=True); drafts.mkdir()
     for m in change:
         if m.endswith(".glb"): shutil.copyfile(a.copy / m, drafts / Path(m).name)
-    env = {k: v for k, v in os.environ.items() if k != "STATUS_DIR"}; files = a.work / "files"; subprocess.run([a.rt_bake, "pack", "--work", a.work, "--out", files, "--geo", drafts], check=True, env=env)
-    man = json.loads((files / "manifest.json").read_text()); dark = [k for k, e in man["lightmaps"].items() if isinstance(e, dict) for s in e["scale"].values() if max(s[0] + s[1]) < 1e-3]
+    env = {k: v for k, v in os.environ.items() if k != "STATUS_DIR"}; subprocess.run([a.rt_bake, "pack", "--work", stage, "--out", stage, "--geo", drafts], check=True, env=env)
+    man = json.loads((stage / "manifest.json").read_text()); dark = [k for k, e in man["lightmaps"].items() if isinstance(e, dict) for s in e["scale"].values() if max(s[0] + s[1]) < 1e-3]
     if dark: sys.exit(f"{l}: the maps of {', '.join(dark)} are black, nothing installed")
-    if not os.environ.get("ANYWAY"):                                            # the variant that was finished last
-        v = max("AB", key=lambda v: (a.work / f"{l}{v}.json").stat().st_mtime if (a.work / f"{l}{v}.json").exists() else 0)
-        test = subprocess.run([a.rt_bake, "test", "--level", l, "--variant", v, "--files", files, "--against", ROOT / a.out, "--against-atlas", ROOT / "pipeline/bake/atlas"], env=dict(os.environ, STATUS_DIR=str(a.copy)))
+    if l not in man["lightmaps"]: sys.exit(f"{l}: the maps do not belong to the models, nothing installed")
+    if not os.environ.get("ANYWAY"):
+        v = max("AB", key=lambda v: (stage / f"{l}{v}.json").stat().st_mtime if (stage / f"{l}{v}.json").exists() else 0) # the variant that was finished last
+        test = subprocess.run([a.rt_bake, "test", "--level", l, "--variant", v, "--files", stage, "--against", out, "--against-atlas", ROOT / "pipeline/bake/atlas"], env=dict(os.environ, STATUS_DIR=str(a.copy)))
         if test.returncode: sys.exit(f"{l}: nothing installed")
-    lost = [k for k in (json.loads((out / "manifest.json").read_text())["lightmaps"] if (out / "manifest.json").exists() else {}) if k not in man["lightmaps"]]
-    if lost: sys.exit(f"{l}: nothing installed, {', '.join(lost)} would lose their light: maps in {files} for models that are not installed yet. Install these storeys first")
-    if (a.work / "hold").exists() and not a.now: print(f"{l}: finished, waits for a look at its rooms (rt-bake view --sheet --bake {files}); then install.py ... --now", flush=True); return
-    named = {f for e in man["lightmaps"].values() if isinstance(e, dict) for v in "AB" for f in e["lm"].get(v, [])}
-    todo = [(a.copy / f, ROOT / f) for f in change] + [(files / f, out / f) for f in sorted(named) + ["volume.bin", "volume_tint.bin", "manifest.json"] if not (out / f).exists() or (files / f).read_bytes() != (out / f).read_bytes()]
+        lost = [k for k in (json.loads((out / "manifest.json").read_text())["lightmaps"] if (out / "manifest.json").exists() else {}) if k not in man["lightmaps"]]
+        if lost: sys.exit(f"{l}: nothing installed, {', '.join(lost)} would lose their light, because {prev} knows nothing about them (ANYWAY=1: install all the same)")
+    if (a.work / "hold").exists() and not a.now:
+        shutil.rmtree(ready, ignore_errors=True); ready.mkdir(parents=True)
+        for p in notes(stage, l) + [stage / f for f in ("volume.bin", "volume_tint.bin", "manifest.json")] + list(stage.glob("*.lm")): shutil.copy2(p, ready / p.name)
+        print(f"{l}: finished, waits in {ready} for a look at its rooms (rt-bake view --sheet --bake {ready}); then install.py ... --now", flush=True); return
+    named = {f for e in man["lightmaps"].values() if isinstance(e, dict) for v in "AB" for f in e["lm"].get(v, [])}; own = {f for f in named if f.startswith(l)}
+    if gone := [f for f in named - own if not (out / f).exists()]: sys.exit(f"{l}: nothing installed, maps of other storeys are missing in {out}: {', '.join(sorted(gone))}")
+    todo = [(a.copy / f, ROOT / f) for f in change] + [(stage / f, out / f) for f in sorted(own) + ["volume.bin", "volume_tint.bin", "manifest.json"] if not (out / f).exists() or (stage / f).read_bytes() != (out / f).read_bytes()]
     if change: todo = [(p, ROOT / "pipeline/bake/atlas" / p.name) for p in sorted((a.copy / "pipeline/bake/atlas").glob(f"{l}.*"))] + todo
     new = [(b.with_name(b.name + ".new"), b) for _, b in todo]
     for (src, _), (tmp, _) in zip(todo, new): tmp.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(src, tmp)
     for tmp, b in new: os.replace(tmp, b)
     for f in out.glob("*.lm"):                                                  # of sizes or variants that are no longer used
         if f.name not in named: f.unlink()
+    for p in notes(stage, "L??" if first else l): shutil.copy2(p, prev / p.name)
+    shutil.rmtree(ready, ignore_errors=True)
     print(f"{l}: installed {', '.join(Path(f).name for f in change) or 'no models'}, {sum(b.suffix == '.lm' for _, b in new)} map files, {len(man['lightmaps'])} storeys in the manifest", flush=True)
 
 

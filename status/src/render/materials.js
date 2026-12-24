@@ -10,7 +10,9 @@ import { createLight, inPoly } from './mat_light.js';
 import { createBake } from './mat_bake.js';
 
 /** slot column of the table: index in SLOTS, -1 none, -2 skin and hair (atlas material that is no leaf: flag `skin`), 8 + r: row r holds the eight colours of `variants` */
-const FLAG = { stochastic: 1, triplanar: 2, two_sided: 4, foliage: 8, wet: 16, glass: 32, detail: 64, grain: 128 }, TEXELS = 8;
+const FLAG = { stochastic: 1, triplanar: 2, two_sided: 4, foliage: 8, wet: 16, glass: 32, detail: 64, grain: 128, flat: 256 }, TEXELS = 8;
+/** sets without a real relief: their file holds one signal three times (`flat=True` in pipeline/textures/int, ETC1S has one colour per block), the shader makes occlusion and height from the gloss */
+const FLAT = new Set('ceiling_slab concrete_polished door_wood leather marble_white microtex porcelain_corridor stone_beige stone_beige_slabs terrazzo tile_wc_floor tile_wc_wall travertine vinyl_light wood_ash wood_oak wood_oak_floor wood_slats wood_walnut wood_walnut_floor'.split(' '));
 export const SLOTS = ['floor', 'accent', 'wood', 'fabric_a', 'fabric_b', 'metal', 'laminate', 'paint'], AS_AUTHORED = 255;
 /** built-in palettes; data/palettes.json overrides or extends them. Value = material id, or {base, ...changed fields} */
 const PALETTES = {
@@ -28,8 +30,8 @@ const px1 = (r, g, b, a = 255) => { const t = new THREE.DataTexture(new Uint8Arr
 
 /** sets that show equal tiles, slabs or boards: units along u, along v, mode (unitUv() in uber_wear.glsl.js); a material can overrule it with `units` (null = off) */
 const UNITS = { porcelain_corridor: [2, 2], stone_beige_slabs: [1, 2], tile_wc_wall: [12, 4], tile_wc_floor: [2, 2], bld_zellige: [12, 12], ceiling_acoustic: [2, 2], paver_plaza: [2, 4, 1], deck_porcelain: [2, 4, 1], bld_brick_tile: [4, 12, 5], paver_brick: [8, 16, 4], wood_oak_floor: [10, 1, 2], wood_walnut_floor: [12, 1, 2], wood_slats_panel: [28, 1, 2], carpet_loop: [2, 2, 3] };
-/** contrast of the mineral grain that the 1-3 mm texels of a set cannot hold (0..1), first match of id + set; a material can overrule it with `grit` */
-const GRIT = [[/granite/, .5], [/curb|kerb/, .42], [/paver|brick|deck_porcelain/, .34], [/asphalt|gravel|soil/, .3], [/concrete_polished|terrazzo/, .1], [/concrete|grc|ceiling_slab/, .24], [/porcelain|stone|slab|travertine|marble/, .15], [/plaster|gypsum|paint_roller|stucco/, .07], [/wood|oak|walnut|slat|veneer|teak|ash\b/, .2]];
+/** contrast of the mineral grain (stone), the pores (wood) or the fibres (cloth) that the 1-3 mm texels of a set cannot hold (0..1), first match of id + set; a material can overrule it with `grit` */
+const GRIT = [[/travertine/, .04], [/carpet|rug_/, .3], [/fabric|canvas|felt/, .22], [/boucle/, .2], [/velvet/, .1], [/granite/, .5], [/curb|kerb/, .42], [/paver|brick|deck_porcelain/, .34], [/asphalt|gravel|soil/, .3], [/concrete_polished|terrazzo/, .1], [/marble/, .03], [/concrete|grc|ceiling_slab/, .24], [/porcelain|stone|slab|travertine|marble/, .15], [/plaster|gypsum|paint_roller|stucco/, .07], [/wood|oak|walnut|slat|veneer|teak|ash\b/, .45]];
 
 export async function create(ctx) {
   const { renderer, assets, store } = ctx, params = ctx.params;
@@ -43,7 +45,7 @@ export async function create(ctx) {
   function write(i) {
     const id = ids[i], d = defs[id]; if (d.colours) { data.fill(0, i * TEXELS * 4, (i + 1) * TEXELS * 4); d.colours.slice(0, 8).forEach((c, k) => data.set([...lin(c), 1], (i * TEXELS + k) * 4)); return; }
     const o = i * TEXELS * 4, l = d.set ? layerOf.get(d.set) ?? -1 : -1, c = d.set && l < 0 ? d.avg || lin(d.color).map(v => v * .4) : lin(d.color), e = d.emit, ec = e ? lin(e.color) : [0, 0, 0], key = `${id} ${d.set || ''}`, u = d.units === undefined ? UNITS[d.set] : d.units; let f = 0; for (const k of d.flags || []) f |= FLAG[k] || 0;
-    const grain = d.grain ?? GRAIN.test(key), met = d.metal ?? 0, macro = d.macro ?? (e ? 0 : f & FLAG.stochastic ? .55 : SMOOTH.test(id) ? .05 : (d.rough ?? .7) > .7 ? .35 : grain ? .22 : .16); if (grain) f |= FLAG.grain; if (WET.test(key)) f |= FLAG.wet; if (d.detail ?? (d.set && !SMOOTH.test(id) && met < .5)) f |= FLAG.detail;
+    const grain = d.grain ?? GRAIN.test(key), met = d.metal ?? 0, macro = d.macro ?? (e ? 0 : f & FLAG.stochastic ? .55 : SMOOTH.test(id) ? .05 : (d.rough ?? .7) > .7 ? .35 : grain ? .22 : .16); if (grain) f |= FLAG.grain; if (FLAT.has(d.set)) f |= FLAG.flat; if (WET.test(key)) f |= FLAG.wet; if (d.detail ?? (d.set && !SMOOTH.test(id) && met < .5)) f |= FLAG.detail;
     data.set([...c, d.rough ?? .7, met, d.coat ?? 0, d.coatRough ?? .05, d.sheen ?? 0, ...ec.map(v => v * (e?.knits ?? 0)), e ? LAMP_CHANNEL[e.channel] ?? 1 : -1,
       l, 1 / (d.tile || 1), d.normal ?? 1, d.roughTex ?? 1, d.spec ?? .5, f, d.variants ? 8 + coloursOf(id, d) : d.flags?.includes('skin') ? -2 : SLOTS.indexOf(d.slot), d.translucency ?? (f & FLAG.foliage ? .5 : f & FLAG.two_sided && /^(canvas|fabric)/.test(d.set || '') ? .3 : 0) /* cloth: about a fifth of the light comes through white canvas */,
       ...(d.avg || c), d.alphaTest ?? 0, macro, d.macroRough ?? macro, e?.beam && !d.set ? Math.log(.5) / Math.log(Math.cos(Math.min(e.beam, 175) * Math.PI / 360)) /* lamps have no relief: exponent of the beam, `emit.beam` = full angle at half intensity in degrees, 0 = opal */ : d.parallax ?? ((d.relief ?? 0) >= .004 ? d.relief : 0), d.aniso ?? (met > .5 && ANISO.test(key) ? .7 : 0), d.puddle ?? (/asphalt|road_paint|soil|gravel/.test(key) ? 1 : .3), (u ? u[0] + 64 * u[1] + 4096 * (u[2] || 0) : 0) + 32768 * Math.round(255 * (e || !d.set || met > .5 ? 0 : d.grit ?? GRIT.find(q => q[0].test(key))?.[1] ?? 0)), d.wear ?? (e || f & (FLAG.foliage | FLAG.glass) || /ceiling|gypsum/.test(id) ? 0 : 1), d.edge ?? (e || f & (FLAG.foliage | FLAG.glass) || NOEDGE.test(id) ? 0 : EDGE.find(q => q[0].test(id))?.[1] ?? .001)], o);
@@ -79,7 +81,7 @@ export async function create(ctx) {
     uOutTex: { value: null }, uOutXf: { value: new THREE.Vector4() }, uOutCol: { value: [new THREE.Vector3(1, .82, .6), new THREE.Vector3(1, .74, .45), new THREE.Vector3(.95, .97, 1)] },
     uFac: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFacPar: { value: new THREE.Vector4(0, 1, 52, 48) },
     uOffData: { value: null }, uCeil: { value: null }, uCeilXf: { value: new THREE.Vector4() }, uCeilTexel: { value: 1 }, uCeilOn: { value: new Float32Array(12) }, uLevelOpen: { value: new Float32Array(12) }, uLevelLod: { value: new Float32Array(12).fill(1) },
-    uVol: { value: [] }, uVolXf: { value: new THREE.Vector4() }, uVolH: { value: new THREE.Vector4(0, 0, 1, 1) }, uVolLevel: { value: new Float32Array(12).fill(-1) }, uVolOn: { value: 0 },
+    uVol: { value: [] }, uVolDir: { value: null }, uVolXf: { value: new THREE.Vector4() }, uVolH: { value: new THREE.Vector4(0, 0, 1, 1) }, uVolLevel: { value: new Float32Array(12).fill(-1) }, uVolZ: { value: Array.from({ length: 12 }, () => new THREE.Vector2(0, 1)) }, uVolOn: { value: 0 }, uDirXf: { value: new THREE.Vector4(0, 0, 1, 0) }, uDirTl: { value: new THREE.Vector4(1, 1, 1, 0) },
   };
   const maps = createMaps(ctx, U); maps.set(0, macroNoise(MW, MH)); maps.set(6, gritNoise(MW, MH)); maps.set(7, waveNoise(MW, MH));
   ctx.levels.levels.forEach((l, i) => { U.uLevelY.value[i] = l.ffl; });
@@ -87,7 +89,7 @@ export async function create(ctx) {
   const off = new Uint8Array(nOff * 4); for (let i = 0; i < nOff; i++) { off[i * 4] = i ? 0 : AS_AUTHORED; off[i * 4 + 1] = 255; }
   const offTex = new THREE.DataTexture(off, nOff, 1, THREE.RGBAFormat); offTex.needsUpdate = true; G.uOfficeTex.value = offTex; G.uOfficeCount.value = nOff;
   if (!G.uAOTex.value) G.uAOTex.value = px1(255, 255, 255);
-  const light = createLight(ctx, U, nOff, maps, data.subarray(cap * TEXELS * 4)), [bake] = await Promise.all([createBake(ctx, U), light.ready]);
+  const light = createLight(ctx, U, nOff, maps, data.subarray(cap * TEXELS * 4)), [bake] = await Promise.all([createBake(ctx, U, maps), light.ready]);
 
   // ================================================================ materials
   const cache = new Map(), white = px1(255, 255, 255), flatN = px1(128, 128, 255), neutral = px1(255, 128, 255), atlases = new Map(), QN = { low: 0, medium: 1, high: 2, ultra: 3 }, dbg = { albedo: 1, normal: 2, rough: 3, ao: 4, height: 5 }[params?.get('mat')];
@@ -161,7 +163,7 @@ export async function create(ctx) {
     for (const n of nodes) {
       const level = opts.level !== undefined ? levelIndex(opts.level) : n.level, holder = new THREE.Group(); holder.name = n.name; holder.userData = { ...n.userData }; const interior = level >= 0 && level < 11, lmId = level >= 0 ? ctx.levels.levels[level]?.id : n.name.split('/')[0];
       for (const s of n.meshes) {
-        const m = new THREE.Mesh(s.geometry, null), leaf = s.kind.startsWith('leaf:') ? s.kind.slice(5) : undefined, v = { interior, level, office, twoSided: s.two, atlas: leaf, wind: leaf !== undefined, lightmap: s.geometry.attributes.uv1 && leaf === undefined && bake.holder(lmId) && bake.fits(lmId, opts.lightmap, n.name) ? lmId : '', volume: interior && leaf === undefined && !!bake.manifest?.volume };
+        const m = new THREE.Mesh(s.geometry, null), leaf = s.kind.startsWith('leaf:') ? s.kind.slice(5) : undefined, v = { interior, level, office, twoSided: s.two, atlas: leaf, wind: leaf !== undefined, lightmap: s.geometry.attributes.uv1 && leaf === undefined && bake.holder(lmId) && bake.fits(lmId, opts.lightmap, n.name) ? lmId : '', volume: interior && !!bake.manifest?.volume };
         m.name = n.name + (s.kind === 'glass' ? '#glass' : leaf !== undefined ? '#leaf' : ''); m.userData = { ...n.userData, name: n.name, part: n.name.split('/')[1] || '', chunk: n.name.split('/')[0], level, office }; m.matrixAutoUpdate = false;
         if (s.kind === 'proxy') { m.material = proxyMat; m.layers.set(LAYER.PROXY); m.visible = false; res.proxies.push(m); }
         else if (s.kind === 'glass') { m.material = glassMaterial({ level, office, pane: !!s.geometry.attributes.aPane }); m.layers.set(LAYER.GLASS); m.renderOrder = 10; m.userData.shadowMaterial = null; m.userData.depthMaterial = null; res.glass.push(m); }
@@ -181,7 +183,7 @@ export async function create(ctx) {
     const P = ctx.pipeline, md = !!renderer.extensions.get('WEBGL_multi_draw') && params?.get('md') !== '0', lm = bake.holder('L05') ? 'L05' : '', out = bake.holder('ground') ? 'ground' : '', vol = !!bake.manifest?.volume; if (!P?.targets?.hdr) return Promise.resolve();
     const s = new THREE.Scene(), geo = new THREE.BufferGeometry(); for (const k of ['position', 'normal']) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(9), 3)); /* three.js: a geometry without normals gets another program */ const mesh = (mat, multi) => { const m = new THREE.Mesh(geo, mat); if (multi) { m.isBatchedMesh = true; m._colorsTexture = null; } s.add(m); }, add = v => mesh(uber(v), v.multiDraw);
     for (const v of [{ interior: true, level: 5, lightmap: lm, volume: vol }, { interior: false, level: -1, lightmap: out }]) for (const twoSided of [false, true]) { const w = { office: 0, twoSided, atlas: undefined, wind: false, ...v }; add(w); if (w.lightmap && !twoSided) add({ ...w, lightmap: '' }); add({ ...w, interior: false, lightmap: '', pass: 'depth' }); if (!twoSided) add({ pass: 'shadow', atlas: undefined, wind: false, level: w.level, office: 0 }); }
-    for (const [wind, leaf, two] of [[false, undefined, false], [false, undefined, true], [true, undefined, false], [true, '', false]]) for (const pass of ['main', 'depth', 'shadow']) add({ pass, instanced: true, multiDraw: md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && leaf === undefined && vol, twoSided: two, key: 'warm' });
+    for (const [wind, leaf, two] of [[false, undefined, false], [false, undefined, true], [true, undefined, false], [true, '', false]]) for (const pass of ['main', 'depth', 'shadow']) add({ pass, instanced: true, multiDraw: md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && vol, twoSided: two, key: 'warm' });
     for (const v of [{ level: 5, office: 0, pane: true }, { instanced: true, multiDraw: md, key: 'warm' }]) { const g = glassMaterial(v); for (const m of g.userData.glass ? Object.values(g.userData.glass) : [g]) mesh(m, v.multiDraw); }
     const rev = !!P.gfx?.reversed, D = renderer.state.buffers.depth, target = renderer.getRenderTarget(); renderer.setRenderTarget(P.targets.hdr); if (rev) D.setReversed(true); // same state as while drawing, otherwise three.js would build other programs
     try { return renderer.compileAsync(s, P.gfx?.cam || ctx.camera).then(() => {}); } finally { if (rev) D.setReversed(false); renderer.setRenderTarget(target); }
@@ -199,13 +201,15 @@ export async function create(ctx) {
   let offSeen = -1; textures.request('smudge');
   function update() {
     U.uWear.value.x = textures.isReady('smudge') ? textures.layer.get('smudge') : -1;
-    light.update(); if (U.uOffData.value.version !== offSeen) { offSeen = U.uOffData.value.version; tex.needsUpdate = true; } maps.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l < 11; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + ctx.levels.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here >= 0) bake.setHigh(here); }
-    U.uMipBias.value = Math.log2(Math.max(.4, ctx.renderScale || 1)) - (ctx.quality.taa === false ? 0 : .5); U.uMark.value.w = .5 + .5 * Math.sin(G.uTime.value * 2.2);
+    light.update(); if (U.uOffData.value.version !== offSeen) { offSeen = U.uOffData.value.version; tex.needsUpdate = true; } maps.update(); bake.update(); if (bake.manifest) { const p = ctx.camera.position; let here = -1; for (let l = 0; l < 11; l++) { const y = U.uLevelY.value[l]; if (p.y > y - .2 && p.y < y + ctx.levels.levels[l].h && light.inside(l, p.x, -p.z)) here = l; } if (here < 0) { let n = 0; for (let l = 0; l < 11; l++) if (U.uLevelOpen.value[l] > .5) { here = l; n++; } if (n > 1) here = -1; } /* seen from above with the ceiling taken off */ if (here >= 0) bake.setHigh(here); }
+    const rest = Math.min(1, Math.max(0, ((ctx.pipeline?.stats?.still || 0) - 6) / 20)); U.uMipBias.value = Math.log2(Math.max(.4, ctx.renderScale || 1)) - (ctx.quality.taa === false ? 0 : .5 + .5 * rest); // the resolve averages many shifted pictures while the view rests: they may be sharper than one picture alone could be
+    U.uMark.value.w = .5 + .5 * Math.sin(G.uTime.value * 2.2);
   }
   const warm = params?.get('warm'), ready = warm === '1' || (!ctx.deterministic && warm !== '0') ? warmup().catch(e => ctx.report?.('materials.warmup', e)) : Promise.resolve();
   return {
     /** resolves when the usual shader variants are compiled: wait for it behind the loading screen */ ready, prepare, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; },
-    /** daylight from above for a floor whose ceiling is taken off: 0 closed .. 1 open */ setLevelOpen(i, k) { const l = levelIndex(i); if (l >= 0) U.uLevelOpen.value[l] = k; }, update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, maps, textures, missing, uniforms: U, palettes: palNames,
+    /** daylight from above for a floor whose ceiling is taken off: 0 closed .. 1 open */ setLevelOpen(i, k) { const l = levelIndex(i); if (l >= 0) U.uLevelOpen.value[l] = k; },
+    /** layout of the offices that the baked light of a level belongs to, 'plan' or 'open': setOffice(i, { layout: 0 }) means this one, 1 the other */ bakedLayout: level => bake.layout(typeof level === 'number' ? ctx.levels.levels[level]?.id : level), update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, maps, textures, missing, uniforms: U, palettes: palNames,
     /** cut long edges of a loaded primitive before you count its triangles: prepare() then leaves it as it is and keeps the order of the primitives. Nothing happens without a baked volume */
     refine: g => { if (bake.manifest?.volume) splitLong(g); return g; },
     table: { index, ids, defs, texture: tex }, addStreetLamps: light.addStreetLamps, get stats() { return { materials: ids.length, missing: [...missing], textureBytes: textures.stats.bytes + maps.bytes, sets: textures.stats.sets, missingSets: textures.stats.missing, variants: cache.size }; },

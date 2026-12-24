@@ -5,8 +5,7 @@ import { COMMON } from '../render/glsl/common.glsl.js';
 import { SKY } from '../render/sky.js';
 import { pass, draw, guard, target2D } from '../render/sky/gpu.js';
 
-/** hash of the renderer state that three.js may not notice: raw textures are only touched through its own state object */
-export function createStage(ctx) {
+export function createStage(ctx, render = (dt, c) => ctx.pipeline.render(dt, c)) { // render: draws a real-time frame
   const { renderer, pipeline: P, scene } = ctx, gl = renderer.getContext(), S = renderer.state; let W = 0, H = 0, film = null, back = null, out = null, job = null, ready = false;
   const plain = () => { for (const [k, v] of [[gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ALIGNMENT, 4], [gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE]]) S.pixelStorei(k, v); };
   function texture(w, h) { const t = gl.createTexture(), x = new THREE.ExternalTexture(t); S.activeTexture(gl.TEXTURE0); S.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); return { t, x, w, h, drop() { gl.deleteTexture(t); x.dispose(); } }; }
@@ -28,7 +27,7 @@ void main() {
   const add = pass('pt:add', 'precision highp float; precision highp sampler2D; uniform sampler2D uTex; uniform float uK; in vec2 vUv; layout(location=0) out vec4 o; void main() { o = vec4(min(textureLod(uTex, vUv, 0.).rgb, vec3(6e4)), uK); }', { uTex: { value: null }, uK: { value: 1 } }, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation });
   const near = () => { const far = new Set(), s = new Set(); scene.traverse(o => { const u = o.userData, to = u.far || u.sky ? far : o.isMesh || o.isPoints || o.isLine ? s : null; for (const m of to ? [o.material, u.depthMaterial].flat() : []) if (m) { to.add(m); for (const g of Object.values(m.userData?.glass || {})) to.add(g); } }); for (const m of far) s.delete(m); return s; };
   const self = {
-    get source() { return out; }, get ready() { return ready; }, get bytes() { return W * H * (16 + (out ? 8 : 0) + (back ? 8 : 0)); },
+    get source() { return out; }, get ready() { return ready; }, /** is there a far view for this picture? */ get far() { return !!back && !job; }, get bytes() { return W * H * (16 + (out ? 8 : 0) + (back ? 8 : 0)); },
     /** compares what arrives with what was sent: does a picture come through unchanged? */
     check({ bitmap, px }) {
       const n = Math.round(Math.sqrt(px.length / 4)), t = texture(n, n), f = gl.createFramebuffer(), got = new Uint8Array(px.length); let same = false;
@@ -43,9 +42,9 @@ void main() {
     },
     /** the far view alone, `total` sub-pixel offsets averaged, about `budget` ms per call; true when it is finished. The rest of the scene only becomes invisible to the camera, its shadows stay */
     background(total, budget) {
-      const t = performance.now(); job ??= { n: 0, hidden: null }; if (!back) back = target2D(renderer.domElement.width, renderer.domElement.height);
+      const t = performance.now(), X = P.exposure?.settings, pull = X?.pull; job ??= { n: 0 }; if (!back) back = target2D(renderer.domElement.width, renderer.domElement.height);
       if (P.far) { for (; job.n < total && performance.now() - t < budget; job.n++) { const i = job.n + 1, tex = P.far(halton(i, 2) - .5, halton(i, 3) - .5); add.uniforms.uTex.value = tex; add.uniforms.uK.value = 1 / i; add.uniformsNeedUpdate = true; guard(renderer, () => draw(renderer, add, back)); } }
-      else { const hidden = [...near()].filter(m => m.visible !== false), keep = { dt: G.uDt.value, source: P.source, lens: P.lens?.aperture, scale: ctx.renderScale, hold: P.hold }; for (const m of hidden) m.visible = false; P.source = null; P.hold = false; G.uDt.value = 0; if (keep.lens) P.lens.aperture = 0; try { ctx.renderScale = 1; if (!job.n) P.history.reset(); do { G.uFrame.value++; P.render(0, ctx); job.n++; } while (job.n < total && performance.now() - t < budget); if (job.n >= total) { const o = P.targets.output; add.uniforms.uTex.value = o.textures?.[0] || o.texture; add.uniforms.uK.value = 1; add.uniformsNeedUpdate = true; guard(renderer, () => draw(renderer, add, back)); P.history.reset(); } } finally { for (const m of hidden) m.visible = true; G.uDt.value = keep.dt; if (keep.lens) P.lens.aperture = keep.lens; ctx.renderScale = keep.scale; P.source = keep.source; P.hold = keep.hold; } }
+      else { const hidden = [...near()].filter(m => m.visible !== false), keep = { dt: G.uDt.value, source: P.source, lens: P.lens?.aperture, scale: ctx.renderScale, hold: P.hold }; for (const m of hidden) m.visible = false; P.source = null; P.hold = false; G.uDt.value = 0; if (X) X.pull = -1; /* the view through windows as bright as it is: a source is held back later, all at once */ if (keep.lens) P.lens.aperture = 0; try { ctx.renderScale = 1; if (!job.n) P.history.reset(); do { G.uFrame.value++; render(0, ctx); job.n++; } while (job.n < total && performance.now() - t < budget); if (job.n >= total) { const o = P.targets.output; add.uniforms.uTex.value = o.textures?.[0] || o.texture; add.uniforms.uK.value = 1; add.uniformsNeedUpdate = true; guard(renderer, () => draw(renderer, add, back)); P.history.reset(); } } finally { for (const m of hidden) m.visible = true; G.uDt.value = keep.dt; if (X) X.pull = pull; if (keep.lens) P.lens.aperture = keep.lens; ctx.renderScale = keep.scale; P.source = keep.source; P.hold = keep.hold; } }
       if (job.n < total) return false; job = null; return true;
     },
     /** another view: the far view has to be drawn again */ forget() { job = null; },

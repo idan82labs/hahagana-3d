@@ -35,11 +35,11 @@ float stretch1(float x, float h, float d, float b) { float a = abs(x), i = max(h
 #endif
 
 #ifdef VOLUME
-uniform highp sampler3D uVol[4]; uniform vec4 uVolXf, uVolH; uniform float uVolLevel[12], uVolOn; out vec4 vVolR, vVolG, vVolB; // uVol: daylight SH-L1 of r, g, b + lamps (rgb, vertical ratio)
+uniform highp sampler3D uVol[4], uVolDir; uniform vec4 uVolXf, uVolH; uniform float uVolLevel[12], uVolOn; uniform vec2 uVolZ[12]; /* per storey: height of the lowest probes, 1 / their step */ out vec4 vVolR, vVolG, vVolB; // uVol: daylight SH-L1 of r, g, b, lamps rgb; uVolDir: where the light of the lamps comes from (c1 / c0)
 void sampleVolume(vec3 loc, int level, vec3 dim) {
   float l = level >= 0 ? uVolLevel[level] : -1.; vVolR = vec4(-9., 0., 0., 0.); vVolG = vVolB = vec4(0.); if (uVolOn < .5 || l < 0.) return;
-  vec3 c = vec3((vec2(loc.x, -loc.z) - uVolXf.xy) * uVolXf.zw + .5 / vec2(textureSize(uVol[0], 0).xy), (l * uVolH.z + clamp((loc.y - uVolH.x) * uVolH.y, 0., uVolH.z - 1.) + .5) / uVolH.w); vec4 a = textureLod(uVol[3], c, 0.) * vec4(dim, 1.);
-  vVolR = textureLod(uVol[0], c, 0.) + a.r * vec4(1., 0., a.a, 0.); vVolG = textureLod(uVol[1], c, 0.) + a.g * vec4(1., 0., a.a, 0.); vVolB = textureLod(uVol[2], c, 0.) + a.b * vec4(1., 0., a.a, 0.);
+  vec3 c = vec3((vec2(loc.x, -loc.z) - uVolXf.xy) * uVolXf.zw + .5 / vec2(textureSize(uVol[0], 0).xy), (l * uVolH.z + clamp((loc.y - uVolZ[level].x) * uVolZ[level].y, 0., uVolH.z - 1.) + .5) / uVolH.w); vec3 a = textureLod(uVol[3], c, 0.).rgb * dim; vec4 d = vec4(1., textureLod(uVolDir, c, 0.).rgb * 3.2 - 1.6);
+  vVolR = textureLod(uVol[0], c, 0.) + a.r * d; vVolG = textureLod(uVol[1], c, 0.) + a.g * d; vVolB = textureLod(uVol[2], c, 0.) + a.b * d;
 }
 #endif
 
@@ -67,7 +67,7 @@ void main() {
   if (d0.y > 0.) fade = min(fade, smoothstep(d0.y * .92, d0.y * 1.08, dist)); if (d0.z > 0.) fade = min(fade, 1. - smoothstep(d0.z * .92, d0.z * 1.08, dist)) ; if (d0.y > 0. && dist < d0.y * 1.08) fade = -fade;
 #else
   office = int(aOffice + .5); vInside = office >= 32768 ? 1. : 0.; office &= 32767; if (office > 0) office = max(office + int(floor(uObj.x + .5)), 0);
-  wp = (modelMatrix * vec4(p, 1.)).xyz; n = mat3(modelMatrix) * n; vLoc = level >= 0 ? p : wp;
+  wp = (modelMatrix * vec4(p, 1.)).xyz; n = mat3(modelMatrix) * n; vLoc = wp; if (level >= 0) vLoc.y -= uLevelY[level]; // also right for parts that move on their own: doors, lift leaves
 #endif
   vec4 st = texelFetch(uOfficeTex, ivec2(min(office, uOfficeCount - 1), 0), 0) * 255.; int flags = int(st.b + .5);
   int pal = int(st.r + .5); // palette of the office: one line of replacement rows per palette, -1 = keep

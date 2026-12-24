@@ -1,5 +1,7 @@
 // Texture arrays of the material system: albedo (sRGB), normal, arh. One layer per texture set, filled while the app runs.
 // KTX2 -> BC7 / ASTC / ETC2 / BC1 (whatever the GPU has) -> compressedTexSubImage3D into an immutable GL array, without keeping CPU copies.
+// Colour and arh are ETC1S files: BC1 or ETC2 (4 bits per texel) hold them as well as BC7 would (measured: error 2.3 instead of 1.9 of 255 for oak, 4.6 and 4.6 for carpet), so all three maps can have
+// 1024 px on medium too: 2.8 MB per set. Only a GPU without either of them pays 4.2 MB and gets arh in 512 px on medium.
 // Missing sets keep layer -1 in the material table (flat colour); a set whose format differs is transcoded again to the format of the array.
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
@@ -14,24 +16,25 @@ export function createTextureArrays(ctx, sets, onReady) {
   let lost = false; const wanted = new Set();
   for (const k of KINDS) { const t = new THREE.ExternalTexture(null); t.isDataArrayTexture = true; t.name = 'arr:' + k; arrays[k] = { tex: t, gl: null, format: 0, size: 0, levels: 0, block: 4 }; G[UNI[k]].value = t; }
 
+  const cfg = assets.ktx2.workerConfig || {}, bc1 = !!cfg.dxtSupported && !cfg.etc2Supported && !cfg.etc1Supported && renderer.extensions.has('WEBGL_compressed_texture_s3tc_srgb') && ctx.params?.get('bc1') !== '0'; // where the loader itself would take BC7
   const blockBytes = f => ([THREE.RGB_ETC2_Format, THREE.RGB_ETC1_Format, THREE.RGBA_S3TC_DXT1_Format, THREE.RGB_S3TC_DXT1_Format].includes(f) ? 8 : 16);
   const internal = (f, srgb) => (f === THREE.RGBAFormat ? (srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8) : utils.convert(f, srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace));
   function allocate(a, k, format, size) {
     a.format = format; a.size = size; a.levels = Math.floor(Math.log2(size)) + 1; a.gl = gl.createTexture(); const T = gl.TEXTURE_2D_ARRAY, S = renderer.state;
     S.activeTexture(gl.TEXTURE0); S.bindTexture(T, a.gl); gl.texStorage3D(T, a.levels, internal(format, k === 'albedo'), size, size, Math.max(1, order.length));
     gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    const q = ctx.quality.name; if (aniso) gl.texParameterf(T, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(renderer.capabilities.getMaxAnisotropy(), q === 'low' ? 2 : q === 'medium' ? 4 : k === 'arh' ? 4 : 8));
+    const q = ctx.quality.name; if (aniso) gl.texParameterf(T, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(renderer.capabilities.getMaxAnisotropy(), q === 'low' ? 2 : k === 'arh' ? 4 : 8));
     a.tex.sourceTexture = a.gl; let b = 0; for (let l = 0; l < a.levels; l++) { const s = Math.max(1, size >> l); b += format === THREE.RGBAFormat ? s * s * 4 : Math.ceil(s / 4) ** 2 * blockBytes(format); } stats.bytes += b * order.length;
   }
-  /** loader restricted to one target format (only created when a file does not match its array) */
+  /** loader restricted to one target format: BC1 where the common loader would take BC7, or the format of the array when a file does not match it */
   function forcedLoader(format) {
     if (!forced) forced = new Map(); if (forced.has(format)) return forced.get(format);
-    const l = (assets.packedLoader || (x => x))(new KTX2Loader()).setTranscoderPath(assets.ktx2.transcoderPath); l.workerConfig = { astcSupported: format === THREE.RGBA_ASTC_4x4_Format, astcHDRSupported: false, etc1Supported: false, etc2Supported: format === THREE.RGB_ETC2_Format || format === THREE.RGBA_ETC2_EAC_Format, dxtSupported: format === THREE.RGBA_S3TC_DXT1_Format || format === THREE.RGBA_S3TC_DXT5_Format, bptcSupported: format === THREE.RGBA_BPTC_Format, pvrtcSupported: false };
+    const l = (assets.packedLoader || (x => x))(new KTX2Loader()).setTranscoderPath(assets.ktx2.transcoderPath); l.setWorkerLimit?.(2); l.workerConfig = { astcSupported: format === THREE.RGBA_ASTC_4x4_Format, astcHDRSupported: false, etc1Supported: false, etc2Supported: format === THREE.RGB_ETC2_Format || format === THREE.RGBA_ETC2_EAC_Format, dxtSupported: format === THREE.RGBA_S3TC_DXT1_Format || format === THREE.RGBA_S3TC_DXT5_Format, bptcSupported: format === THREE.RGBA_BPTC_Format, pvrtcSupported: false };
     forced.set(format, l); return l;
   }
   async function loadOne(set, k) {
-    const url = assets.url(`assets/tex/${set}/${k}.ktx2`), a = arrays[k]; let t = await assets.ktx2.loadAsync(url); if (lost) return false;
-    const max = Math.min(ctx.quality.texSize || 1024, t.format === THREE.RGBAFormat || (k !== 'albedo' && ctx.quality.name === 'medium') ? 512 : 4096); // medium tier: only the colour keeps 1024 px, which halves the memory
+    const url = assets.url(`assets/tex/${set}/${k}.ktx2`), a = arrays[k]; let t = await (bc1 && k !== 'normal' ? forcedLoader(THREE.RGBA_S3TC_DXT1_Format) : assets.ktx2).loadAsync(url); if (lost) return false;
+    const max = Math.min(ctx.quality.texSize || 1024, t.format === THREE.RGBAFormat || (k === 'arh' && blockBytes(t.format) > 8 && ctx.quality.name === 'medium') ? 512 : 4096);
     if (!a.gl) { const m = t.mipmaps.find(m => m.width <= max) || t.mipmaps[t.mipmaps.length - 1]; allocate(a, k, t.format, m.width); }
     if (t.format !== a.format) { t.dispose(); t = await forcedLoader(a.format).loadAsync(url); if (t.format !== a.format) { console.warn(`textures: ${set}/${k} cannot be stored in the shared array (format ${t.format} instead of ${a.format})`); return false; } }
     const first = t.mipmaps.findIndex(m => m.width === a.size); if (first < 0 || t.mipmaps[0].width !== t.mipmaps[0].height) { console.warn(`textures: ${set}/${k} is ${t.mipmaps[0].width}x${t.mipmaps[0].height}, expected square >= ${a.size}`); return false; }

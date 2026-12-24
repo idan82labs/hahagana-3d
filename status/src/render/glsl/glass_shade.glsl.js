@@ -83,14 +83,15 @@ void main() {
 
 /** one ray per glass pixel: rgb radiance arriving at the pane, a = distance of what it shows (m, sky 6e4); 0 = no glass, -1 = no ray in this frame, r and g then tell whether both neighbours above and below, left and right show the same pane */
 export const glassTrace = (RT, FAR_PANO = 'vec4 farPano(vec3 d) { return vec4(0.); }') => `${COMMON}${RT}${FAR_PANO}${PACK}
-uniform highp usampler2D uGlassG; uniform vec4 uGlassPar; uniform float uPull; in vec2 vUv; layout(location=0) out vec4 o;
+uniform highp usampler2D uGlassG; uniform vec4 uGlassPar; uniform float uPull; uniform int uGlassSign; in vec2 vUv; layout(location=0) out vec4 o;
 bool same(ivec2 q, uint g) { uint h = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(uResolution))) ? 0u : texelFetch(uGlassG, q, 0).g; return h != 0u && ((h ^ g) & 0x8000003Fu) == 0u; }
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy); uvec2 g = texelFetch(uGlassG, px, 0).rg; o = vec4(0.); if (g.y == 0u) return;
-  if (uGlassPar.x < .75 && ((px.x + px.y + uFrame) & 1) == 1) { // half rate: this pixel is filled from its neighbours (mirrorImage). Without a pair on the same pane, in corners and slivers, it gets its own ray
+  if (uGlassPar.x < .75 && ((px.x + px.y + (uFrame >> 1)) & 1) == 1) { // half rate: this pixel is filled from its neighbours (mirrorImage). Without a pair on the same pane, in corners and slivers, it gets its own ray. The pattern changes every second frame: in step with the jitter, which jumps from side to side in every frame, half of the pixels would only ever see their left side
     vec2 k = vec2(same(px + ivec2(0, 1), g.y) && same(px - ivec2(0, 1), g.y), same(px + ivec2(1, 0), g.y) && same(px - ivec2(1, 0), g.y)); if (k.x + k.y > 0.) { o = vec4(k, 0., -1.); return; } }
   float lz = uintBitsToFloat(g.y), d; bool room = lz < 0.; lz = abs(lz); vec3 n = unpackNormal(g.x), p = worldFromDepth(gl_FragCoord.xy / uResolution, (1. / lz - uZ.w) / uZ.z), rd = normalize(p - uCamPos), r = reflect(rd, n), q = p + n * .02, c; RtHit h;
-  if (rtTrace(q, r, 900., h)) { d = h.t; c = rtShade(h, q, r); }
+  bool hit = rtTrace(q, r, 900., h); if (hit && h.mat == uGlassSign && h.t * dot(r, n) < .6) { rtNear = h.t + .02; hit = rtTrace(q, r, 900., h); }   // the lit back of the big sign 25 cm in front of the panes: its mirror image would stand beside every letter. The light it throws on the glass is drawn by sign_glow.js
+  if (hit) { d = h.t; c = rtShade(h, q, r); }
   else if (room && rtPane > 900.) { d = 4.; c = textureLod(uSceneTex, gl_FragCoord.xy / uResolution, uSceneMips).rgb; }                                // interior not in the ray tracing scene: mean of the last picture
   else { d = 6e4; vec4 e = farPano(r); c = skyRadianceHD(r) * (1. - e.a) + e.rgb; float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465;   // nothing in the way: the disc of the sun (or moon) itself
     if (x < a + f) { vec3 s = uSunE / (PI * a * a); c += s * min(1., 2e4 / max(luma(s), 1e-6)) * ((1. - smoothstep(a - f, a + f, x)) * (1. - e.a)); } }
@@ -190,7 +191,7 @@ void main() {
 #if QUALITY > 0
   if (dot(v, v) > .04) {
     if (!own) cT += luma(Tb * abs(textureLod(uSceneTex, scr + v / uResolution, 1.).rgb - bg.rgb));
-    if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + uFrame) & 1; vec4 g = traced(q); if (g.a > 0.) cM += pull * luma(R * abs(g.rgb - L)); } }
+    if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + (uFrame >> 1)) & 1; vec4 g = traced(q); if (g.a > 0.) cM += pull * luma(R * abs(g.rgb - L)); } }
 #endif
   float a = cM > cT ? 1. + dM : own ? 1. + dT : 1.;
   if (!own && S.x > 0.) { // where the chosen picture was one frame ago a bar may have stood. The raster misses a bar thinner than a pixel in some frames, and then its colour would be dragged across the pane: beside bars the history follows the pane itself

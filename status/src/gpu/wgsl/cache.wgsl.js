@@ -4,8 +4,8 @@
 export const CELL = 8, SHARE = 256; // words per patch; full scale of S.learn
 /** needs ctl */
 export const cache = /* wgsl */ `
-// a patch: key, sums of r, g, b since the last settling in units of S.unit, number of visits since then, value (three half floats in units of 1024 S.unit, then the visits it stands for)
-const CELL = ${CELL}u; const CELL_NEAR = 4.0; const CELL_SCALE = 1024.0;
+// a patch: key, sums of r, g, b since the last settling in units of S.unit, number of visits since then, value (three half floats in units of 1024 S.unit, then the visits it stands for), all visits so far
+const CELL = ${CELL}u; const CELL_NEAR = 4.0; const CELL_SCALE = 1024.0; const CELL_TOP = 1e6; // brightest sample
 fn cell_edge(p: vec3f) -> f32 { return S.cell_size * exp2(floor(log2(max(distance(p, S.cell_mid) / CELL_NEAR, 1.0)))); }
 /// where the search begins, key (never 0)
 fn cell_key(p: vec3f, n: vec3f, edge: f32) -> vec2u {
@@ -35,7 +35,7 @@ fn recall(p: vec3f, n: vec3f, edge: f32) -> vec4f {
 }
 fn learn(at: u32, c: vec3f) {
   if (at == NONE) { return; }
-  let r = hash2(at, rnd_seed ^ rnd_dim); let q = vec3u(clamp(c / S.unit, vec3f(0.0), vec3f(1e6)) + vec3f(vec3u(r, r >> 10u, r >> 20u) & vec3u(1023u)) / 1024.0); // rounded up or down by chance
+  let r = hash2(at, rnd_seed ^ rnd_dim); let q = vec3u(clamp(c / S.unit, vec3f(0.0), vec3f(CELL_TOP)) + vec3f(vec3u(r, r >> 10u, r >> 20u) & vec3u(1023u)) / 1024.0); // rounded up or down by chance
   if (q.x > 0u) { atomicAdd(&ctl.lock[at + 1u], q.x); } if (q.y > 0u) { atomicAdd(&ctl.lock[at + 2u], q.y); } if (q.z > 0u) { atomicAdd(&ctl.lock[at + 3u], q.z); }
 }
 `;
@@ -46,7 +46,8 @@ export const settle = /* wgsl */ `
   let at = S.at_cells + id.x * CELL; if (atomicLoad(&ctl.lock[at]) == 0u) { return; }
   let s = vec3f(vec3u(atomicExchange(&ctl.lock[at + 1u], 0u), atomicExchange(&ctl.lock[at + 2u], 0u), atomicExchange(&ctl.lock[at + 3u], 0u))) / CELL_SCALE; let n = f32(atomicExchange(&ctl.lock[at + 4u], 0u));
   if (n == 0.0 && all(s == vec3f(0.0))) { return; }
-  let old = half4(vec2u(atomicLoad(&ctl.lock[at + 5u]), atomicLoad(&ctl.lock[at + 6u]))); let w = min(old.w, S.keep); // the first visits did not know much about the light of the others: they are forgotten
+  let all_ = f32(atomicAdd(&ctl.lock[at + 7u], u32(n)));
+  let old = half4(vec2u(atomicLoad(&ctl.lock[at + 5u]), atomicLoad(&ctl.lock[at + 6u]))); let w = min(old.w, min(S.keep, 0.5 * all_)); // the first visits did not know much about the light of the others: only the later half counts
   let v = rounded4(vec4f((old.xyz * w + s) / max(w + n, 1.0), 0.0), hash2(at, atomicLoad(&ctl.pass_))); atomicStore(&ctl.lock[at + 5u], v.x); atomicStore(&ctl.lock[at + 6u], (v.y & 0xffffu) | (pack2x16float(vec2f(0.0, min(w + n, 2048.0))) & 0xffff0000u));
 }
 `;

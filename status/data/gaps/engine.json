@@ -43,7 +43,7 @@
  },
  {
   "item": "light volume",
-  "what_is_missing": "Points of the light volume are 1 m apart, 0.4, 1.5 and 2.6 m above the floor: next to a partition a piece of furniture can take a part of its light from the room behind it, next to a patch of sunlight it can be up to twice too bright, and what hangs higher up in the lobby takes the light of 2.6 m.",
+  "what_is_missing": "Points of the light volume are 1 m apart, 0.4, 1.5 and 2.6 m above the floor (ground floor 0.4, 2.9 and 5.4 m): next to a partition a piece of furniture can take a part of its light from the room behind it, next to a patch of sunlight it can be up to twice too bright. The volume is computed without furniture, so chairs and drawers below a desk are 1.3 to 1.7 times too bright by day.",
   "what_we_assumed": "Points inside walls are filled from points of the same side only; what remains is a soft error close to partitions between rooms of very different brightness.",
   "confidence": 0.8
  },
@@ -70,5 +70,11 @@
   "what_is_missing": "No photometric files (IES) of the real luminaires.",
   "what_we_assumed": "Spots and downlights shine as a round lobe with the beam angle of the lamp table and their lumen value, strips, panels, globes and shades shine evenly. The bright rim within one texel of a lamp (5 to 20 cm) is drawn flatter than it is.",
   "confidence": 0.7
+ },
+ {
+  "item": "rooms without a lamp",
+  "what_is_missing": "The shelter of core A on the ground floor has no lamp in the model. Its light is what comes through the door gap, a fraction of a lux, below the resolution of the light maps: coloured noise if the exposure is raised that far.",
+  "what_we_assumed": "Two lamps are planned for the next model of the ground floor; the room is then baked like the others.",
+  "confidence": 0.9
  }
 ]

@@ -49,16 +49,20 @@ def _reprint(img, ids, n, seed, flip=True):
 
 
 def travertine(tile=1.2):
-    """vein cut classico, honed and unfilled: warped beds, fine laminae, voids strung along the bedding (u = bedding direction)"""
+    """vein cut classico, honed and unfilled: warped beds, fine laminae (u = bedding direction); voids strung along the porous beds with hard edges, warm walls and dark floors, worm channels between them, pin holes"""
     px = tile / W; c = lambda mm: tile / (mm * 1e-3); w = noise("tvw", 1, 5, 2.0, (1.6, 1)) * .008 / px + noise("tvw2", 5, c(45), 1.5, (2.5, 1)) * .0024 / px + noise("tvw3", c(40), c(9), 1.1, (2, 1)) * .0007 / px
     beds = noise("tv1", 2, 16, .7, (13, 1)); lam = noise("tv2", 14, c(7), .45, (24, 1)); fine = noise("tv3", c(9), c(2.4), .2, (12, 1)); dark = smooth(1.0, 2.3, noise("tv4", 6, c(6), .5, (18, 1)))
     beds, lam, fine, dark = (warp(q, 0, w) for q in (beds, lam, fine, dark)); cloud = noise("tv5", 2, 14, 1.4); grain = noise("tv6", c(6), c(1.8), .2)
     por = .75 * lam + .6 * beds + .45 * noise("tv7", 2, 9, 1.0) + .5 * dark; v = warp(noise("tvp", c(30), c(5), .8, (3.4, 1)), 0, w) + .30 * noise("tvr", c(9), c(3), .3); v2 = warp(noise("tvq", c(9), c(3), .2, (1.7, 1)), 0, w)
-    pit = np.maximum(smooth(2.35, 2.75, v + .66 * por), .8 * smooth(2.85, 3.2, v2 + .5 * por)); rim = np.clip(blur(pit, .0016 / px) - pit, 0, 1)
-    t = .34 * beds + .42 * lam + .20 * fine + .16 * cloud; tone = .088 * np.tanh(t) * 1.25 - .13 * dark - .06 * rim + .016 * grain
+    wide = smooth(.2, 1.5, por)                                                                                             # beds that let the gas through
+    big = smooth(2.42, 2.56, v + .66 * por); mid = smooth(2.72, 2.95, v2 + .62 * por); worm = np.abs(warp(noise("tvn", c(19), c(6), .7, (1.6, 1)), 0, w))
+    worm = (1 - smooth(.24, .36, worm)) * smooth(1.62, 1.82, warp(noise("tvg", c(30), c(8), .4, (1.8, 1)), 0, w) * .8 + .75 * por); pin, q = _specks("tvh", tile, 17000, .26, .75); pin = pin * (q < .04 + .92 * wide ** 2)
+    pit = np.maximum(np.maximum(big, mid), .9 * worm); deep = smooth(.62, .98, blur(pit, .0011 / px)); hole = np.maximum(pit, .8 * pin); rim = np.clip(blur(pit, .0016 / px) - pit, 0, 1)
+    t = .34 * beds + .42 * lam + .20 * fine + .16 * cloud; tone = .088 * np.tanh(t) * 1.25 - .13 * dark - .05 * rim + .016 * grain
     red = np.clip(-t * .5 + dark * 1.4, -1, 2.2)[..., None] * np.array([.004, -.012, -.060], np.float32)
-    alb = hexlin("#e2d6c2") * np.exp(tone[..., None] * np.array([.85, 1, 1.25], np.float32) + red); alb = alb * (1 - pit[..., None] * np.array([.42, .50, .60], np.float32))
-    H = -.0013 * pit * (.8 + .2 * v2) + 6e-6 * fine; occ = ao(blur(H, .7), px, .006, 10, 10, .9); alb = alb * (1 - .75 * (1 - occ))[..., None]; rough = mix(.42 + .035 * np.tanh(-t) + .02 * grain, .82, pit)
+    alb = hexlin("#e2d6c2") * np.exp(tone[..., None] * np.array([.85, 1, 1.25], np.float32) + red); f = np.array
+    alb = alb * mix(1, f([.50, .39, .28], np.float32), pit[..., None]) * mix(1, f([.42, .38, .34], np.float32), deep[..., None]) * mix(1, f([.40, .32, .25], np.float32), (pin * (1 - pit))[..., None])
+    H = -.0018 * pit * (.75 + .25 * deep) - .0007 * pin * (1 - pit) + 6e-6 * fine; rough = mix(.42 + .035 * np.tanh(-t) + .02 * grain, .84, hole)
     pack("travertine", alb, rough, H, tile=tile, flat=True, alb_uastc=True, note="veins along u")
 
 

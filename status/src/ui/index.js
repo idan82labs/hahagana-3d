@@ -184,6 +184,7 @@ export async function create(ctx) {
   const idle = window.requestIdleCallback || (f => setTimeout(f, 900)); if (!ctx.deterministic) ctx.events?.addEventListener('ready', () => idle(() => { data.plan('L02'); data.plan('L06'); }), { once: true });
 
   const watch = rayWatch(app); let acc = 0, slow = 0, fresh = true; return {
+    /** the performance test: { running, result } */ bench: app.bench,
     act, state: ui, toast: app.toast, link: () => buildLink(app), insets, fit: { encode: () => encodeFit(store.get('layouts'), store.get('palettes'), data), decode: s => decodeFit(s, data) },
     update(dt) { app.bench.update(); app.clock.update(dt); acc += dt; if (acc < .045) return; slow += acc; line?.update(acc); acc = 0; const b = app.cam.bearing(); dial?.update(b); mode?.look(b); mode?.tour?.(); if (slow > .4) { slow = 0; watch(); root.classList.toggle('busy', (ctx.assets?.pending || 0) > 0); const i = ctx.nav?.viewIndex; if (i >= 0 && store.get('mode') === 'office' && !ctx.nav.moving && i !== ui.get('viewIndex')) ui.set({ viewIndex: i }); } },
     resize(w = innerWidth, h2 = innerHeight) { const f = formOf(w, h2); if (f !== ui.get('form')) ui.set({ form: f, ...(f === 'desk' ? { tab: null } : { end: null, big: false, tab: store.get('level') && ui.get('start') && !act.inside() ? 'floors' : null }) }); layout(); if (fresh) { fresh = false; settle(app); } }, dispose() { S.end(); root.replaceChildren(); },

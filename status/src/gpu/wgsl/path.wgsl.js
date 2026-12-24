@@ -72,8 +72,10 @@ fn pop_branch() {
 
 /// eight running means in half floats. Rounded up or down by chance, so that small changes are not lost after many samples
 fn means(old: vec4u, a: vec4f, b: vec4f, k: f32, r: u32) -> vec4u { let x = half4(old.xy); let y = half4(old.zw); return vec4u(rounded4(x + (a - x) * k, r), rounded4(y + (b - y) * k, r * 0x9E3779B9u)); }
-fn sound(c: vec3f) -> vec3f { return select(vec3f(0.0), c, abs(c) < vec3f(1e30)); }
+fn sound(c: vec3f) -> vec3f { // no number: nothing
+  return select(vec3f(0.0), c, abs(c) < vec3f(1e30)); }
 fn limit(c: vec3f, on: bool) -> vec3f { let m = max3(c); if (on && S.limit > 0.0 && m > S.limit) { return c * (S.limit / m); } return c; }
+fn tame() -> bool { return !p_specular && !p_learn; }
 /// light found by the path; share = part of it that left the first surface by its diffuse lobe
 fn add_light(c: vec3f, share: vec3f, sharp: bool) { if (p_learn) { learn(p_cell, c); return; } let d = c * share; acc_d += d; if (sharp) { acc_m += c - d; } else { acc_s += c - d; } }
 
@@ -100,7 +102,7 @@ fn gather() {
   let Q = queue_size(); var at = slot;
   for (var i = 0u; i < 16u && at != NONE; i++) {
     let info = queue[at + Q].w; let e = queue[at + 2u * Q];
-    if (((info >> 27u) & 3u) == K_DONE) { add_light(limit(sound(bitcast<vec3f>(e.xyz)), (info >> 31u) != 0u), unpack9(info), (info & 0x40000000u) != 0u); }
+    if (((info >> 27u) & 3u) == K_DONE) { add_light(limit(sound(bitcast<vec3f>(e.xyz)), (info >> 31u) != 0u && !p_learn), unpack9(info), (info & 0x40000000u) != 0u); }
     at = e.w;
   }
   p_queued = false;
@@ -120,10 +122,10 @@ fn escape() {
   if (direct && (S.flags & KEEP_SKY) != 0u) { let at = slot + 9u * S.slots; let b = path[at]; path[at] = vec4u(to_half4(half4(b.xy) + vec4f(p_beta, 0.0)), b.zw); return; }
   var c = sky_at(d);
   if (!p_delta) { c *= mis(p_pdf, env_pdf(d)); }
-  add_light(limit(sound(p_beta * c), !p_specular), p_share, p_sharp);
+  add_light(limit(sound(p_beta * c), tame()), p_share, p_sharp);
   if (sun_hit(d) && !(p_mirrored && (S.flags & CAUSTICS) != 0u && !p_specular)) {
     var w = 1.0; if (!p_delta) { w = mis(p_pdf, sun_pdf()); }
-    add_light(limit(sound(p_beta * S.sun_radiance * w), !p_specular), p_share, p_sharp);
+    add_light(limit(sound(p_beta * S.sun_radiance * w), tame()), p_share, p_sharp);
   }
 }
 fn emitter(s: Surf, m: Row, front: bool) -> bool {
@@ -131,7 +133,7 @@ fn emitter(s: Surf, m: Row, front: bool) -> bool {
   if (max3(l) <= 0.0) { return false; }
   var w = beam_gain(m.beam, abs(dot(s.ng, p_dir)));
   if (!p_delta && s.lamp != 0u) { let start = s.p - p_dir * p_dist; w *= mis(p_pdf, lamp_pdf(lamp_of(s.lamp - 1u), start, p_dir, p_dist) * lamp_pmf(start, p_from_n, s.lamp - 1u) * select(1.0, f32(S.tries), p_bounces == 1u)); }
-  add_light(limit(sound(p_beta * l * w), !p_specular), p_share, p_sharp); return true;
+  add_light(limit(sound(p_beta * l * w), tame()), p_share, p_sharp); return true;
 }
 
 // ---------------------------------------------------------------- what the ray has found: a surface to scatter at
@@ -261,11 +263,14 @@ fn known() -> bool {
   if (max3(b.trans) > 0.0) { let o = recall(q, -j_ng, edge); if (o.w < S.least) { return false; } c += b.trans * o.xyz; }
   add_light(limit(sound(p_beta * c), true), p_share, p_sharp); return true;
 }
+/// everything this visit had to say has been added
+fn visited() { if (p_cell != NONE) { atomicAdd(&ctl.lock[p_cell + 4u], 1u); atomicAdd(&ctl.learned, 1u); p_cell = NONE; } }
 /// A path that learns: this surface shines on the one before, then its own patch is the next to receive light
 fn visit() {
   let edge = cell_edge(j_s.p); let b = bsdf_new(j_look, facing(), j_ng, -p_dir);
-  if (p_cell != NONE) { var c = (b.diff + b.spec_albedo) * recall(j_s.p, j_ng, edge).xyz; if (max3(b.trans) > 0.0) { c += b.trans * recall(j_s.p, -j_ng, edge).xyz; } learn(p_cell, limit(sound(p_beta * c), true)); }
-  p_cell = cell_claim(j_s.p, j_ng, edge); if (p_cell != NONE) { atomicAdd(&ctl.lock[p_cell + 4u], 1u); atomicAdd(&ctl.learned, 1u); } else { atomicAdd(&ctl.lost, 1u); }
+  if (p_cell != NONE) { var c = (b.diff + b.spec_albedo) * recall(j_s.p, j_ng, edge).xyz; if (max3(b.trans) > 0.0) { c += b.trans * recall(j_s.p, -j_ng, edge).xyz; } learn(p_cell, sound(p_beta * c)); visited(); }
+  if (p_bounces > S.chain) { return; } // the last surface receives no light samples: it must not count as a visit in the dark
+  p_cell = cell_claim(j_s.p, j_ng, edge); if (p_cell == NONE) { atomicAdd(&ctl.lost, 1u); }
   j_look = Look(vec3f(1.0), 0.5, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0); p_beta = vec3f(1.0); p_share = vec3f(1.0);
 }
 /// shading normals must not look away from the viewer
@@ -300,7 +305,7 @@ fn begin_path() -> bool {
   p_state = IDLE; return false;
 }
 fn finish() {
-  if (p_learn) { _ = begin_path(); return; }
+  if (p_learn) { visited(); _ = begin_path(); return; }
   let now = atomicLoad(&ctl.pass_);
   if (atomicExchange(&ctl.lock[p_pixel & (S.locks - 1u)], now) == now) { p_state = FULL; return; } // another path of this pixel is being added in this very pass
   let P = S.width * S.height; let i = p_pixel; let f = bitcast<vec4f>(film[i]); let n = f.w + 1.0; film[i] = bitcast<vec4u>(vec4f(f.xyz + acc_d + acc_s + acc_m, n));

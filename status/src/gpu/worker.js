@@ -1,19 +1,18 @@
 // The path tracer's own thread: graphics card, scene, samples, pictures. The page only sends scenes and cameras and shows the tiles that come back.
-//   open({ budget, power }) -> { info, timestamps, room } | null        scene(...) uploads what builder.js has built        light(...) other hour or dimmers
-//   start({ view, options }) begins a picture and forgets the last one, stop() ends it          tiles arrive as { op: 'tile', key, spp, i, of, x, y, w, h, bitmap | bytes, row }
+//   open({ budget, cells, power }) -> { info, timestamps, room } | null        scene(...) uploads what builder.js has built        light(...) other hour or dimmers
+//   start({ key, view, options }) begins a picture and forgets the last one, stop() ends it          tiles arrive as { op: 'tile', key, spp, i, of, x, y, w, h, bitmap | bytes, row }
 // Works in slices of a few milliseconds, one at a time, so that the page always gets the graphics card in between.
-import { openDevice, ledger } from './device.js'; import { createScene } from './scene.js'; import { compile, createTracer } from './tracer.js'; import { compileFilm, createFilm } from './film.js'; import { createOutput } from './output.js'; import { serve } from './threads.js';
-const SLICE = 8, TILE = 512, MB = 1048576, post = (m, t) => self.postMessage(m, t), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-let D = null, mem = null, kernels = null, filmPipes = null, out = null, scene = null, budget = 600 * MB, T = null, F = null, run = null, work = Promise.resolve(), pool = 65536, ms = 0; // pool: paths in flight, ms: per round of the pool
+import { openDevice, ledger } from './device.js'; import { createScene } from './scene.js'; import { compile, createTracer, createMemory } from './tracer.js'; import { compileFilm, createFilm } from './film.js'; import { createOutput } from './output.js'; import { bench } from './bench.js'; import { serve } from './threads.js';
+const SLICE = 8, TILE = 512, MB = 1048576, SLOTS = [16384, 262144], post = (m, t) => self.postMessage(m, t), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+let D = null, mem = null, kernels = null, filmPipes = null, out = null, scene = null, budget = 600 * MB, M = null, T = null, F = null, run = null, work = Promise.resolve(), pool = 65536; // M: memory of light, T: tracer, F: film, pool: paths in flight
 const drop = () => { F?.dispose(); T?.dispose(); F = T = null; };
-/** what a picture of n pixels needs besides the scene: sums, paths, light samples */
-const need = (n, slots) => n * 68 + slots * (256 + 96) + 40 * MB;
+/** what a picture of n pixels needs besides the scene: sums, paths, light samples, denoiser */
+const need = (n, slots) => n * 64 + slots * (256 + 96) + 34 * MB, distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-/** makes room and compiles nothing: everything is there already */
 async function prepare(w, h) {
-  const n = w * h, free = budget - scene.bytes; let slots = clamp(pool, 16384, 262144); while (slots > 16384 && need(n, slots) > free) slots >>= 1; slots = Math.min(slots, Math.max(4096, 2 ** Math.ceil(Math.log2(n))));
-  if (T && T.width === w && T.height === h && T.slots === slots && T.scene === scene) return; drop(); D.device.pushErrorScope('out-of-memory');
-  T = createTracer({ device: D.device, mem, kernels, scene, width: w, height: h, slots, timestamps: D.timestamps }); T.scene = scene; F = createFilm({ device: D.device, mem, pipes: filmPipes, tracer: T, uniform: scene.uniform, size: TILE });
+  const n = w * h, free = budget - scene.bytes - M.buffer.size; let slots = clamp(pool, ...SLOTS); while (slots > SLOTS[0] && need(n, slots) > free) slots >>= 1; slots = Math.min(slots, Math.max(4096, 2 ** Math.ceil(Math.log2(n))));
+  if (T && T.width === w && T.height === h && T.slots === slots) return; drop(); D.device.pushErrorScope('out-of-memory');
+  T = createTracer({ device: D.device, mem, kernels, scene, width: w, height: h, slots, timestamps: D.timestamps, memory: M }); F = createFilm({ device: D.device, mem, pipes: filmPipes, tracer: T, uniform: scene.uniform, size: TILE });
   const e = await D.device.popErrorScope(); if (e) { drop(); throw new Error('out of memory: ' + e.message); }
 }
 /** all tiles of the picture as it stands */
@@ -22,31 +21,39 @@ async function picture(r, spp, last) {
 }
 /** one view, until it is finished or something else begins */
 async function trace(r) {
-  const { view: v, options: o } = r, n = v.w * v.h, exposure = o.exposure || 1, goals = (o.goals || [8, 16, 32, 64, 128, 256, 512]).filter(g => g < o.spp).concat(o.spp); await prepare(v.w, v.h); if (run !== r) return;
-  T.view(v.world, v.proj, v).options({ bounces: 8, roulette: 1, splits: 3, full_nee: 1, flags: 1 | 2 | (o.split ? 4 : 0), log2_spp: Math.ceil(Math.log2(o.spp)), seed: 1, spp: goals[0], limit: 10 / exposure, tries: 1, gain: 2 ** Math.round(Math.log2(exposure)) }).reset();
-  let rounds = 1, seen = 0, done = 0, k = 0; const t0 = performance.now(), S = { rounds: 0, gpu: 0, first: 0 };
+  const { view: v, options: o } = r, n = v.w * v.h, eye = v.world.slice(12, 15), exposure = o.exposure || 1, goals = (o.goals || [8, 16, 32, 64, 128, 256, 512]).filter(g => g < o.spp).concat(o.spp); await prepare(v.w, v.h); if (run !== r) return;
+  T.view(v.world, v.proj, v).options({ bounces: 8, roulette: 1, splits: 3, full_nee: 1, flags: 1 | 2 | (o.split ? 4 : 0), log2_spp: Math.ceil(Math.log2(o.spp)), seed: 1, spp: goals[0], limit: 10 / exposure, tries: 1, gain: 2 ** Math.round(Math.log2(exposure)), learn: 0 });
+  if (M.cells && (M.stale || distance(M.mid, eye) > 10 || Math.abs(Math.log2(M.exposure / exposure)) > 5)) { T.forget({ mid: eye, unit: 10 / exposure / 8192 }); Object.assign(M, { stale: false, mid: eye, exposure, visits: 0 }); } T.reset();
+  let rounds = 1, seen = 0, done = 0, knew = 0, k = 0; const t0 = performance.now(), S = { rounds: 0, gpu: 0, first: 0, learned: 0 }, enough = M.cells * 4;
   while (run === r) {
-    const q = await T.slice(rounds); if (run !== r) return; S.rounds += rounds; S.gpu += q.ms; ms = q.ms / rounds; const want = clamp(Math.floor(SLICE / Math.max(ms, .02)), 1, 64); rounds = Math.min(want, rounds * 2);
-    done += (q.done - seen) >>> 0; seen = q.done; if (done < n * goals[k]) continue;
-    const spp = goals[k++], last = k === goals.length; await picture(r, spp, last); S.first ||= performance.now() - t0; if (run !== r) return; post({ op: 'state', key: r.key, spp, ms: performance.now() - t0, round: ms, slots: T.slots, bytes: mem.bytes, ...S }); if (last) break;
-    T.options({ spp: goals[k], limit: (10 + 2 * spp) / exposure }); scene.flush();
+    const alone = M.cells > 0 && M.visits < enough && S.learned < 400; T.options({ learn: !M.cells ? 0 : alone ? 256 : 40, keep: clamp(16 + 2 * M.age, 16, 1024), least: clamp(M.age / 16, 4, 32) }); scene.flush(); // the memory of light learns alone first, but not for long
+    const q = await T.slice(rounds), ms = q.ms / rounds; if (run !== r) return; S.rounds += rounds; S.gpu += q.ms; if (alone) S.learned += q.ms; if (o.brake && S.rounds >= 4 && S.gpu / S.rounds > o.brake) { run = null; post({ op: 'slow', ms: S.gpu / S.rounds }); return; }
+    rounds = Math.min(clamp(Math.floor(SLICE / Math.max(ms, .02)), 1, 64), rounds * 2); M.visits += (q.learned - knew) >>> 0; knew = q.learned; done += (q.done - seen) >>> 0; seen = q.done; if (done < n * goals[k]) continue;
+    const spp = goals[k++], last = k === goals.length; await picture(r, spp, last); S.first ||= performance.now() - t0; if (run !== r) return; post({ op: 'state', key: r.key, spp, ms: performance.now() - t0, round: ms, slots: T.slots, bytes: mem.bytes, visits: M.visits, lost: q.lost, ...S }); if (last) break;
+    T.options({ spp: goals[k], limit: (10 + 2 * spp) / exposure });
   }
-  if (run === r) { run = null; pool = ms < 1.5 ? pool * 2 : ms > 6 ? pool / 2 : pool; pool = clamp(pool, 16384, 262144); } // the next view gets a pool that suits this card
+  if (run === r) { const ms = S.gpu / S.rounds; run = null; pool = clamp(ms < 2 ? pool * 2 : ms > 6 ? pool / 2 : pool, ...SLOTS); } // the next view gets a pool that suits this card
 }
-/** ends what is being traced; the slice under way is waited for */
-let turn = 0; const quiet = async () => { const mine = ++turn; run = null; await work.catch(() => {}); return mine === turn; }; // false: something newer has been asked for meanwhile
+/** speed of this card on the scene that is there: rays, passes, and how long pictures of this size take */
+async function measure({ view: v, exposure = 1 }) {
+  await prepare(v.w, v.h); T.view(v.world, v.proj, v).options({ bounces: 8, roulette: 1, splits: 3, full_nee: 1, flags: 7, log2_spp: 10, seed: 1, limit: 10 / exposure, tries: 1, gain: 1 }); const L = D.device.limits, speed = await bench({ device: D.device, T, timestamps: D.timestamps }); M.stale = true;
+  return { adapter: D.info, limits: { buffer: L.maxBufferSize, binding: L.maxStorageBufferBindingSize, storageBuffers: L.maxStorageBuffersPerShaderStage }, features: D.features, scene: scene.stats, bytes: mem.bytes, picture: [v.w, v.h], ...speed };
+}
+/** ends what is being traced; the slice under way is waited for. false: something newer has been asked for meanwhile */
+let turn = 0; const quiet = async () => { const mine = ++turn; run = null; await work.catch(() => {}); return mine === turn; };
+const memory = cells => { M?.dispose(); M = Object.assign(createMemory({ device: D.device, mem, cells, locks: 1 << 20 }), { stale: true, mid: [0, 0, 0], exposure: 1, visits: 0 }); };
 
 serve({
-  async open({ budget: b, power }) {
-    budget = b || budget; D = await openDevice({ power }); if (!D) return null; mem = ledger(D.device); D.lost.then(i => post({ op: 'lost', reason: i.message || i.reason })); let told = 0; D.device.addEventListener('uncapturederror', e => { if (told++ < 3) post({ op: 'trouble', reason: e.error.message.slice(0, 600) }); });
-    const t = performance.now(); [kernels, filmPipes] = await Promise.all([compile(D.device), compileFilm(D.device)]); out = createOutput(D.device, mem, TILE * 2); return { info: D.info, timestamps: D.timestamps, room: D.room, features: D.features, compiled: performance.now() - t };
+  async open({ budget: b, cells = 1 << 20, power, min }) {
+    budget = b || budget; D = await openDevice({ power, min }); if (!D) return null; mem = ledger(D.device); D.lost.then(i => post({ op: 'lost', reason: i.message || i.reason })); let told = 0; D.device.addEventListener('uncapturederror', e => { if (told++ < 3) post({ op: 'trouble', reason: e.error.message.slice(0, 600) }); });
+    const t = performance.now(); [kernels, filmPipes] = await Promise.all([compile(D.device), compileFilm(D.device)]); memory(cells); out = createOutput(D.device, mem, TILE * 2); return { info: D.info, timestamps: D.timestamps, room: D.room, features: D.features, compiled: performance.now() - t };
   },
   probe: () => out.probe(), output({ mode }) { out.mode = mode; },
   async scene({ layout, stats, buffers, ...pack }) {
-    await quiet(); drop(); scene?.dispose(); scene = null; const before = mem.bytes; D.device.pushErrorScope('out-of-memory');
-    const s = await createScene({ device: D.device, mem, layout: kernels.layouts[0], breathe: () => D.device.queue.onSubmittedWorkDone() }, { layout, stats, buffer: i => new Uint8Array(buffers[i]), drop(i) { buffers[i] = null; } }, pack), e = await D.device.popErrorScope(); if (e) { s.dispose(); throw new Error('out of memory: ' + e.message); } s.bytes = mem.bytes - before; scene = s; return { bytes: s.bytes, stats: s.stats };
+    await quiet(); drop(); scene?.dispose(); scene = null; M.stale = true; const before = mem.bytes; D.device.pushErrorScope('out-of-memory');
+    const s = await createScene({ device: D.device, mem, layout: kernels.layouts[0], breathe: () => D.device.queue.onSubmittedWorkDone() }, { layout, stats, buffer: i => new Uint8Array(buffers[i]), drop(i) { buffers[i] = null; } }, pack), e = await D.device.popErrorScope(); if (e) { s.dispose(); throw new Error('out of memory: ' + e.message); } s.bytes = mem.bytes - before; scene = s; return { bytes: s.bytes, fixed: M.buffer.size + need(0, 65536), stats: s.stats };
   },
-  async light(o) { await quiet(); await scene.light(o); },
+  async light(o) { await quiet(); await scene.light(o); M.stale = true; },
   async start({ key, view, options }) { if (!await quiet()) return; if (!scene) throw new Error('no scene'); const r = run = { key, view, options }; work = trace(r).catch(e => { if (run === r) run = null; post({ op: 'lost', reason: String(e?.stack || e) }); }); },
-  async stop() { await quiet(); }, async free() { await quiet(); drop(); scene?.dispose(); scene = null; }, state: () => ({ bytes: mem.bytes, pool, ms }),
+  async benchmark(o) { await quiet(); if (!scene) throw new Error('no scene'); return measure(o); }, async stop() { await quiet(); }, async free() { await quiet(); drop(); scene?.dispose(); scene = null; }, state: () => ({ bytes: mem.bytes, pool, visits: M.visits }),
 });
