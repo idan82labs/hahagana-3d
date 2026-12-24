@@ -70,25 +70,34 @@ def rdp(P, tol):
     return np.nonzero(keep)[0]
 
 
-def tube(m, P, R, sides, tile=(1, 1), flare=None, bumps=None, tint=(1, 1, 1), wind=None, ph=0.0, v0=0.0, ao=1.0, collar=0.0, close=False, rough_ring=0.0, r=None):
-    """bark along a polyline.  flare = (amount, height, [(lobes, strength, phase)…]) for the foot, bumps(theta, length, point) -> relative radius change; whole texture repeats round the stem, v keeps the texture square"""
+def tube(m, P, R, sides, tile=(1, 1), flare=None, bumps=None, tint=(1, 1, 1), wind=None, ph=0.0, v0=0.0, ao=1.0, collar=0.0, close=False, rough_ring=0.0, r=None, foot=0.0):
+    """bark along a polyline.  flare = (amount, height, [(lobes, strength, phase)…]) for the foot, bumps(theta, length, point) -> relative radius change; whole texture repeats round the stem, v keeps the texture square; up to the height `foot` twice as many sides (round outline on the ground)"""
     P, R = np.asarray(P, float), np.asarray(R, float).copy(); n = len(P); T = np.empty_like(P); T[1:-1] = unit(P[2:] - P[1:-1]) + unit(P[1:-1] - P[:-2]); T[0] = P[1] - P[0]; T[-1] = P[-1] - P[-2]; T = unit(T); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
     if collar: R = R * (1 + collar * np.exp(-L / np.maximum(R[0] * 2.2, 1e-4)))
     X = np.empty_like(P); x = ortho(T[0], (.2, .9, .1) if abs(T[0][2]) > .6 else UP)[0]
     for i in range(n): x = unit(x - T[i] * (x @ T[i])); X[i] = x
-    Y = np.cross(T, X); th = np.arange(sides + 1) / sides * 2 * np.pi; c, s = np.cos(th), np.sin(th); rad = np.repeat(R[:, None], sides + 1, 1)
-    if flare:
-        a, h, lob = flare; z = np.maximum(P[:, 2], 0); e = np.exp(-z / h)[:, None]; e2 = np.exp(-z / (h * 2.6))[:, None]; w = sum(k[1] * np.cos(k[0] * th + k[2] + .25 * z[:, None]) for k in lob); rad = rad * (1 + a * e * (1 + w) + .16 * e2 * w)
-    if bumps: rad = rad * (1 + bumps(th[None], L[:, None], P))
-    rad[:, -1] = rad[:, 0]; Q = P[:, None] + rad[..., None] * (c[None, :, None] * X[:, None] + s[None, :, None] * Y[:, None])
-    du = (np.roll(Q[:, :-1], -1, 1) - np.roll(Q[:, :-1], 1, 1)); du = np.concatenate([du, du[:, :1]], 1); dv = np.gradient(Q, axis=0) if n > 2 else np.repeat((Q[1] - Q[0])[None], 2, 0); N = unit(np.cross(du, dv)); sg = np.sign((N * (Q - P[:, None])).sum(-1)); N = N * np.where(sg == 0, 1, sg)[..., None]
-    k = max(1, round(2 * math.pi * float(np.average(R, weights=np.gradient(L) + 1e-6)) / tile[0])); U = np.broadcast_to(th / (2 * np.pi) * k * tile[0], (n, sides + 1)); f = k * tile[0] / np.maximum(2 * np.pi * R, 1e-4); f = np.minimum(f, f.min() * 3); V = v0 + np.r_[0, np.cumsum(np.diff(L) * (f[1:] + f[:-1]) / 2)]; V = np.repeat(V[:, None], sides + 1, 1)
-    i, j = np.meshgrid(np.arange(n - 1), np.arange(sides), indexing="ij"); a = (i * (sides + 1) + j).ravel(); w = sides + 1; F = np.concatenate([np.stack([a, a + 1, a + w + 1], 1), np.stack([a, a + w + 1, a + w], 1)])
-    g = np.cross(Q.reshape(-1, 3)[F[0, 1]] - Q.reshape(-1, 3)[F[0, 0]], Q.reshape(-1, 3)[F[0, 2]] - Q.reshape(-1, 3)[F[0, 0]])
-    if g @ N.reshape(-1, 3)[F[0, 0]] < 0: F = F[:, ::-1]
-    W = np.zeros((n, 2)) if wind is None else np.column_stack([np.clip(wind, 0, 1), np.full(n, ph % 1)]); C = np.concatenate([np.broadcast_to(np.asarray(tint, float).reshape(-1, 1, 3) if np.ndim(tint) == 2 else np.asarray(tint, float), (n, sides + 1, 3)), np.broadcast_to(np.asarray(ao, float).reshape(-1, 1, 1) if np.ndim(ao) else ao, (n, sides + 1, 1))], 2)
-    m.add(Q.reshape(-1, 3), N.reshape(-1, 3), np.stack([U, V], -1).reshape(-1, 2), C.reshape(-1, 4), np.repeat(W, sides + 1, 0), F)
-    if close: e = m.n; m.add(np.vstack([P[-1:], Q[-1]]), np.repeat(T[-1:], sides + 2, 0), np.vstack([[0, 0], np.column_stack([c, s]) * R[-1]]), np.r_[np.asarray(tint, float).ravel()[-3:], 1.], W[-1], [(0, q + 1, q + 2) for q in range(sides)])
+    Y = np.cross(T, X); W = np.zeros((n, 2)) if wind is None else np.column_stack([np.clip(wind, 0, 1), np.full(n, ph % 1)]); k = max(1, round(2 * math.pi * float(np.average(R, weights=np.gradient(L) + 1e-6)) / tile[0])); f = k * tile[0] / np.maximum(2 * np.pi * R, 1e-4); f = np.minimum(f, f.min() * 3); v = v0 + np.r_[0, np.cumsum(np.diff(L) * (f[1:] + f[:-1]) / 2)]
+    def shell(q):
+        """positions, normals, uv, colour of all rings with q sides"""
+        th = np.arange(q + 1) / q * 2 * np.pi; c, s = np.cos(th), np.sin(th); rad = np.repeat(R[:, None], q + 1, 1)
+        if flare:
+            a, h, lob = flare; z = np.maximum(P[:, 2], 0); e = np.exp(-z / h)[:, None]; e2 = np.exp(-z / (h * 2.6))[:, None]; w = sum(k[1] * np.cos(k[0] * th + k[2] + .25 * z[:, None]) for k in lob); rad = rad * (1 + a * e * (1 + w) + .16 * e2 * w)
+        if bumps: rad = rad * (1 + bumps(th[None], L[:, None], P))
+        rad[:, -1] = rad[:, 0]; Q = P[:, None] + rad[..., None] * (c[None, :, None] * X[:, None] + s[None, :, None] * Y[:, None])
+        du = (np.roll(Q[:, :-1], -1, 1) - np.roll(Q[:, :-1], 1, 1)); du = np.concatenate([du, du[:, :1]], 1); dv = np.gradient(Q, axis=0) if n > 2 else np.repeat((Q[1] - Q[0])[None], 2, 0); N = unit(np.cross(du, dv)); sg = np.sign((N * (Q - P[:, None])).sum(-1)); N = N * np.where(sg == 0, 1, sg)[..., None]
+        C = np.concatenate([np.broadcast_to(np.asarray(tint, float).reshape(-1, 1, 3) if np.ndim(tint) == 2 else np.asarray(tint, float), (n, q + 1, 3)), np.broadcast_to(np.asarray(ao, float).reshape(-1, 1, 1) if np.ndim(ao) else ao, (n, q + 1, 1))], 2); return [Q, N, np.dstack([np.broadcast_to(th / (2 * np.pi) * k * tile[0], (n, q + 1)), np.repeat(v[:, None], q + 1, 1)]), C]
+    def put(S, a, b):
+        """rings a..b"""
+        Q, N, uv, C = (x[a:b + 1] for x in S); w = Q.shape[1]; i, j = np.meshgrid(np.arange(b - a), np.arange(w - 1), indexing="ij"); i = (i * w + j).ravel(); F = np.concatenate([np.stack([i, i + 1, i + w + 1], 1), np.stack([i, i + w + 1, i + w], 1)]); q = Q.reshape(-1, 3); g = np.cross(q[F[0, 1]] - q[F[0, 0]], q[F[0, 2]] - q[F[0, 0]])
+        if g @ N.reshape(-1, 3)[F[0, 0]] < 0: F = F[:, ::-1]
+        m.add(q, N.reshape(-1, 3), uv.reshape(-1, 2), C.reshape(-1, 4), np.repeat(W[a:b + 1], w, 0), F)
+    S = shell(sides); j = min(int(np.searchsorted(P[:, 2], foot)), n - 1) if foot else 0
+    if j:
+        D = shell(sides * 2)
+        for a, b in zip(D, S): a[j, ::2] = b[j]; a[j, 1::2] = (b[j, 1:] + b[j, :-1]) / 2         # the last fine ring lies on the first coarse one: no gap
+        D[1][j] = unit(D[1][j]); put(D, 0, j)
+    put(S, j, n - 1); Q = S[0]
+    if close: th = np.arange(sides + 1) / sides * 2 * np.pi; m.add(np.vstack([P[-1:], Q[-1]]), np.repeat(T[-1:], sides + 2, 0), np.vstack([[0, 0], np.column_stack([np.cos(th), np.sin(th)]) * R[-1]]), np.r_[np.asarray(tint, float).ravel()[-3:], 1.], W[-1], [(0, q + 1, q + 2) for q in range(sides)])
     return m
 
 
@@ -176,6 +185,15 @@ def occlude_bark(m, field, floor=.10, ground=.35):
     """multiplies the bark occlusion with the light that comes through the crown"""
     for a in m.a: z = np.maximum(a[:, 2], 0); a[:, 11] = np.clip(a[:, 11] * (floor + (1 - floor) * field.light(a[:, :3] + a[:, 3:6] * .12)) * (1 - ground * np.exp(-z / .35)), 0, 1)
     return m
+
+
+def read_glb(path, lod=0):
+    """a level of a finished GLB -> {material: (vertex rows with atlas uv, faces)}, the format of look.direct"""
+    b = Path(path).read_bytes(); k = int.from_bytes(b[12:16], "little"); J = json.loads(b[20:20 + k]); B = b[28 + k:]; T = {5126: np.float32, 5123: np.uint16, 5125: np.uint32, 5121: np.uint8, 5122: np.int16, 5120: np.int8}; W = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}; top = {np.uint8: 255, np.uint16: 65535, np.int16: 32767, np.int8: 127}; o = {}
+    def acc(i): a = J["accessors"][i]; v = J["bufferViews"][a["bufferView"]]; d = np.dtype(T[a["componentType"]]); w = W[a["type"]]; r = np.lib.stride_tricks.as_strided(np.frombuffer(B, np.uint8, offset=v.get("byteOffset", 0) + a.get("byteOffset", 0)), (a["count"], d.itemsize * w), (v.get("byteStride", 0) or d.itemsize * w, 1)).copy().view(d).reshape(a["count"], w).astype(float); return r / top[d.type] if a.get("normalized") else r
+    for q in J["meshes"][next(n for n in J["nodes"] if n.get("name") == f"LOD{lod}")["mesh"]]["primitives"]:
+        g = q["attributes"]; X, N, U, C = (acc(g[n]) for n in ("POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0")); a = np.zeros((len(X), 15)); a[:, 0], a[:, 1], a[:, 2] = X[:, 0], -X[:, 2], X[:, 1]; a[:, 3], a[:, 4], a[:, 5] = N[:, 0], -N[:, 2], N[:, 1]; a[:, 6:8] = U[:, :2]; a[:, 8:12] = C; m = J["materials"][q["material"]]["name"]; a[:, 14] = 0 if m.startswith(("leaf", "petal", "tree_far")) else -1; o[m] = (a, acc(q["indices"]).astype(int).reshape(-1, 3))
+    return o
 
 
 def write_glb(path, lods, kind="near", extras=None, roots=None):

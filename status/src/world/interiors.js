@@ -12,8 +12,8 @@
 import * as THREE from 'three';
 import { layoutsOf, resolve, parseNode, parseId, groupItems, doorItems, doorZones, inTheWay, summary, gather, LAYOUTS } from './lib/fitout.js';
 import { lampOf } from './lib/lamps.js';
-import { nodesOf, bundle, shareGeometry, indexCount, isFine, drawOnce } from './lib/parts.js';
-import { toSegments, officeShift, deepLimit } from './lib/levels.js';
+import { nodesOf, bundle, shareGeometry, indexCount, isFine, drawOnce, cutLong } from './lib/parts.js';
+import { toSegments, officeShift, deepLimit, longest } from './lib/levels.js';
 import { wallScene } from './lib/walls.js';
 
 export async function create(ctx) {
@@ -27,16 +27,19 @@ export async function create(ctx) {
   function planFiles(plan) {
     if (!files.has(plan)) files.set(plan, (async () => {
       const lay = await assets.jsonOpt(`data/layouts/${plan}.json`), f = { lay, fit: null }; if (!lay) { missing.add(`data/layouts/${plan}.json`); return f; }
-      try { const g = await assets.glb(`assets/geo/fitout_${plan}.glb`); f.fit = await work(`fit-out ${plan}`, 2.5, () => partitions(g.scene, plan, g.asset?.extras?.lightmap?.id)); } catch (e) { if (e.status === 404) missing.add(`assets/geo/fitout_${plan}.glb`); else ctx.report(`fit-out ${plan}`, e); f.fit = await work(`partitions ${plan}`, 2.5, () => { const w = wallScene(lay, ctx.levels.ceiling); return w.count ? partitions(w.scene, plan) : null; }); } return f;
+      try { const g = await assets.glb(`assets/geo/fitout_${plan}.glb`); f.fit = await work(`fit-out ${plan}`, 2.5, () => partitions(g.scene, plan, g.asset?.extras?.lightmap?.id, lay)); } catch (e) { if (e.status === 404) missing.add(`assets/geo/fitout_${plan}.glb`); else ctx.report(`fit-out ${plan}`, e); f.fit = await work(`partitions ${plan}`, 2.5, () => { const w = wallScene(lay, ctx.levels.ceiling); return w.count ? partitions(w.scene, plan) : null; }); } return f;
     })()); return files.get(plan);
   }
   /** GLB -> { prepared, kinds: Map(kind -> { index, ranges: Map('no|layout' -> [start, count]), largest }) } */
-  function* partitions(scene, plan, lightmap) {
-    const nodes = nodesOf(scene).map(n => ({ ...n, key: parseNode(n.name) })), known = nodes.filter(n => n.key && n.rt !== 'proxy'); if (!known.length) { ctx.report(`fitout_${plan}.glb`, 'no node name of the form <office>/<layout>'); return null; } yield;
+  function* partitions(scene, plan, lightmap, lay) {
+    const read = q => nodesOf(q).map(n => ({ ...n, key: parseNode(n.name) })).filter(n => n.key && n.rt !== 'proxy'), known = read(scene); if (!known.length) { ctx.report(`fitout_${plan}.glb`, 'no node name of the form <office>/<layout>'); return null; } 
+    if (lay) { // layouts that are newer than the file: their walls are drawn from the lists until it is built again
+      const have = new Set(known.map(n => `${n.key.no}|${n.key.layout}`)), w = wallScene(lay, ctx.levels.ceiling, (o, l) => { const id = parseId(o); return !id || have.has(`${id.no}|${l}`); }); if (w.count) { known.push(...read(w.scene)); ctx.report(`fitout_${plan}.glb`, `${w.names.length} layouts are not in the file, simple walls instead: ${w.names.slice(0, 6).join(' ')}${w.names.length > 6 ? ' …' : ''}`); }
+    } yield;
     known.sort((a, b) => a.key.no.localeCompare(b.key.no, 'en', { numeric: true }) || LAYOUTS.indexOf(a.key.layout) - LAYOUTS.indexOf(b.key.layout)); const defsM = materials.table.defs, kindOf = (p, part) => { const n = p.material?.name; return materials.isGlass(n) ? 'glass' : materials.isLeaf(defsM[n]) ? 'leaf' : isFine('fitout', part, n) ? 'fine' : 'solid'; };
-    if (materials.refine) for (const n of known) { for (const p of n.prims) if (kindOf(p, n.part) !== 'glass') materials.refine(p.geometry); yield; } // the baked volume is read per vertex: long edges are cut before anything is counted
+    if (materials.bake?.manifest?.volume) for (const n of known) { for (const p of n.prims) if (kindOf(p, n.part) !== 'glass') cutLong(p.geometry, longest(ctx.quality?.name), () => true); yield; } // before anything is counted
     const kinds = new Map(), untagged = []; const lists = [[], []]; for (const n of known) for (const p of n.prims) { const k = kindOf(p, n.part); lists[+(k === 'fine')].push(p); const q = kinds.get(k) || kinds.set(k, { ranges: new Map(), end: 0, verts: 0 }).get(k), id = `${n.key.no}|${n.key.layout}`, c = indexCount(p), r = q.ranges.get(id), nv = p.geometry.attributes.position.count; if (r) r[1] += c; else q.ranges.set(id, [q.end, c]); if (!p.geometry.attributes._office) untagged.push({ k, from: q.verts, n: nv, no: n.key.no }); q.end += c; q.verts += nv; }
-    const prepared = []; for (const [f, prims] of lists.entries()) if (prims.length) { const r = materials.prepare(bundle(`${plan}/fitout${f ? '~fine' : ''}`, prims), { level: plan, lightmap }); yield; prepared.push(r); // frames and skirting apart: only drawn from nearby
+    const prepared = []; for (const [f, prims] of lists.entries()) if (prims.length) { const r = materials.prepare(bundle(`${plan}/fitout${f ? '~fine' : ''}`, prims), { level: plan, lightmap, refined: true }); yield; prepared.push(r); // frames and skirting apart: only drawn from nearby
       for (const m of [...r.meshes, ...r.glass]) { const k = kindOfMesh(m), q = kinds.get(k); if (!q) continue; q.index = m.geometry.index.array; // vertices without office number get it from the node name
         for (const u of untagged) if (u.k === k) { const o = byLevel.get(plan)?.find(r => r.no === u.no)?.index || 0, ids = m.geometry.attributes.aOffice.data.array; for (let i = u.from; i < u.from + u.n; i++) ids[i * 2 + 1] = (ids[i * 2 + 1] & 32768) | o; } } }
     return { prepared, kinds, used: false };
@@ -50,7 +53,7 @@ export async function create(ctx) {
     for (const r of list) r.bare = !r.file; lampSig = ''; // no layout: the lamps of the empty floor stay on
     if (f.fit) await work(`partitions ${id}`, 2.6, () => {
       const own = !f.fit.used && id === plan, office = officeShift(offices, plan, id); f.fit.used = true; F.fit = f.fit;
-      for (const r of f.fit.prepared) { const p = own ? r : r.place({ level: id, office }); for (const m of [...p.meshes, ...p.glass]) { const kind = kindOfMesh(m), q = f.fit.kinds.get(kind); if (!q) continue; if (kind === 'fine') { m.userData.shadowMaterial = null; drawOnce(m); } const g = shareGeometry(m.geometry); g.setIndex(new THREE.BufferAttribute(new q.index.constructor(roomSize(q, list)), 1).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0); m.geometry = g; F.meshes.push({ mesh: m, kind }); } B?.levelGroup(id)?.add(p.object); }
+      for (const r of f.fit.prepared) { const p = own ? r : r.place({ level: id, office }); for (const m of [...p.meshes, ...p.glass]) { const kind = kindOfMesh(m), q = f.fit.kinds.get(kind); if (!q) continue; if (kind === 'fine') m.userData.shadowMaterial = null; drawOnce(m); const g = shareGeometry(m.geometry); g.setIndex(new THREE.BufferAttribute(new q.index.constructor(roomSize(q, list)), 1).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0); m.geometry = g; F.meshes.push({ mesh: m, kind }); } B?.levelGroup(id)?.add(p.object); }
       pipeline?.collect?.(); F.dirty = true; });
     await Promise.all(list.map(r => work(`office ${r.id}`, 3 + r.i * .01, () => apply(r, true))));
   }
@@ -67,7 +70,7 @@ export async function create(ctx) {
     if (!l.extras?.length) return []; if (!free.has(l)) { const zones = [...(floors.get(r.level)?.zones || []), ...doorZones(l.doors)]; free.set(l, l.extras.filter(it => { const bad = inTheWay(it, zones, catalogue[it?.id]); if (bad) blocked.add(`${r.plan}-${r.no}/${layout} ${it.id} ${it.p.map(v => v.toFixed(2))}`); return !bad; })); } return free.get(l);
   };
   const makeSets = (r, layout, visible) => { // doors one by one: they can be opened (lib/doors.js)
-    const l = r.file?.[layout]; if (!l) return []; const edge = floors.get(r.level)?.edge, all = [...(l.items || []), ...extrasOf(r, l, layout), ...doorItems(l, catalogue)], isDoor = it => /(^|\/|_)door_/.test(it?.id || ''), add = (items, s) => ({ high: s.high, deep: s.deep, handle: instancer.add({ asset: null, items, office: r.index, level: r.level, cast: s.cast, visible: visible && shows(r, s) }) });
+    const l = r.file?.[layout]; if (!l) return []; const edge = floors.get(r.level)?.edge, all = [...(l.items || []), ...extrasOf(r, l, layout), ...doorItems(l, catalogue)], isDoor = it => /(^|\/|_)door_/.test(it?.id || ''), add = (items, s) => ({ high: s.high, deep: s.deep, handle: instancer.add({ asset: null, items, office: r.index, level: r.level, walls: l.walls /* the shade below furniture ends at partitions */, cast: s.cast, visible: visible && shows(r, s) }) });
     const doors = all.filter(isDoor).map(it => { B?.doors?.note(it.id); return { ...add([it], { high: false, deep: false, cast: true }), item: it }; }); return [...groupItems(all.filter(it => !isDoor(it)), catalogue, edge ? (x, y) => toSegments(edge, x, y) > DEEP : undefined).map(s => add(s.items, s)), ...doors];
   };
   const settle = (r, sets) => { for (const s of sets) if (s.item) s.door = B?.doors?.register(r.level, s.item, s.handle, r.index); }, drop = sets => { for (const s of sets) { if (s.door) B.doors.forget(s.door); s.handle.remove(); } }, show = (r, s) => s.handle.setVisible(shows(r, s) && !s.door?.shown, { light: true });
@@ -77,7 +80,7 @@ export async function create(ctx) {
   async function apply(r, first = false) {
     applyPalette(r); if (!r.file) return; const layout = choice(r); if (layout === r.want) return; r.want = layout; const turn = ++r.turn, sets = makeSets(r, layout, first);
     if (!first) { await Promise.race([Promise.all(sets.map(s => s.handle.ready)), new Promise(f => setTimeout(f, 1500))]); if (turn !== r.turn) { drop(sets); return; } drop(r.sets); for (const s of sets) show(r, s); }
-    settle(r, sets); r.sets = sets; r.layout = layout; materials.setOffice(r.index, { layout: layout === 'plan' ? 0 : 1 }); const F = floors.get(r.level); if (F) F.dirty = true; if (!first) ctx.emit('layout-changed', { office: r.id, level: r.level, layout });
+    settle(r, sets); r.sets = sets; r.layout = layout; materials.setOffice(r.index, { layout: layout === (materials.bakedLayout?.(r.level) || 'plan') ? 0 : 1 }); /* light map A holds the partitions and the furniture of one layout */ const F = floors.get(r.level); if (F) F.dirty = true; if (!first) ctx.emit('layout-changed', { office: r.id, level: r.level, layout });
   }
   const changed = (a, b) => [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])].filter(k => a?.[k] !== b?.[k]).map(roomOf).filter(Boolean);
   store.on('layouts', (v, old) => { for (const r of changed(v, old)) work(`layout ${r.id}`, -1, () => { apply(r).catch(e => ctx.report('interiors', e)); }); });

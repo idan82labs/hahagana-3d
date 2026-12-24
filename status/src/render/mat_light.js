@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { MW, MH } from './mat_maps.js';
+import { GLASS_LINE } from './glsl/uber_light.glsl.js';
 import { loadPlan } from '../nav/plan.js';
 
 const LV = 12, OW = 32, CW = 512, CH = 320, CX0 = -4, CY0 = -4, CT = 80 / CW; // ceiling map: 80 x 50 m, 0.156 m per texel
@@ -17,8 +18,7 @@ const half = THREE.DataUtils.toHalfFloat, area = p => { let s = 0; for (let i = 
 export const inPoly = (p, x, y) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const segs = p => p.map((a, i) => [a, p[(i + 1) % p.length]]), len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]), ccw = p => (area(p) > 0 ? p : [...p].reverse());
 
-/** the glass of the facade stands about this far (m) behind the outer line of the plan: fins, reveals and slot frames in front of it belong to the outside */
-export const GLASS_LINE = .2;
+export { GLASS_LINE };
 /** test (x, y) -> behind the glass line of an outline */
 function behindGlass(p) {
   const n = p.length * 5, E = new Float64Array(n); p.forEach((a, i) => { const b = p[(i + 1) % p.length], dx = b[0] - a[0], dy = b[1] - a[1]; E.set([a[0], a[1], dx, dy, 1 / (dx * dx + dy * dy || 1e-9)], i * 5); });

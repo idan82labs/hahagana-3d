@@ -7,7 +7,7 @@ import { ring } from './plan.js';
 
 const f1 = v => +v.toFixed(1), STEP = 1 / 12;
 export function timeDock(app, S) {
-  const { store } = app, now = h('span.tm-c', { dir: 'ltr' }), ph = h('span.tm-p'), svg = s('svg.sunp', { 'aria-hidden': 'true' }), box = h('div.sunbox', { role: 'slider', tabindex: '0', 'data-k': 'time', 'aria-label': t('time.slider'), 'aria-valuemin': T0, 'aria-valuemax': T1 }, svg), dot = s('g.sun', null, s('circle.halo', { r: 11 }), s('circle.core', { r: 5.5 }));
+  const { store, ui } = app, now = h('span.tm-c', { dir: 'ltr' }), ph = h('span.tm-p'), svg = s('svg.sunp', { 'aria-hidden': 'true' }), box = h('div.sunbox', { role: 'slider', tabindex: '0', 'data-k': 'time', 'aria-label': t('time.slider'), 'aria-valuemin': T0, 'aria-valuemax': T1 }, svg), dot = s('g.sun', null, s('circle.halo', { r: 11 }), s('circle.core', { r: 5.5 }));
   let W = 0, H = 0, hor = 0; const u = x => (x - T0) / (T1 - T0), X = x => { const q = 10 + u(x) * (W - 20); return rtl() ? W - q : q; }, inv = px => { const q = rtl() ? W - px : px; return clamp(T0 + (q - 10) / (W - 20) * (T1 - T0), T0, T1); }, Y = x => { const { el } = sunAt(x); return el >= 0 ? hor - (hor - 8) * Math.sin(el * Math.PI / 180) / Math.sin(SUN.top * Math.PI / 180) : hor + Math.min(1, -el / 32) * (H - hor - 17); };
   function draw() {
     W = box.clientWidth; H = box.clientHeight; if (!W) return; hor = H - 27; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); const id = 'daylight', L = [], day = [], pre = [], post = []; for (let i = 0; i <= 80; i++) { const x = T0 + (T1 - T0) * i / 80; (x < SUN.rise ? pre : x > SUN.set ? post : day).push(`${f1(X(x))} ${f1(Y(x))}`); if (i % 4 === 0) L.push([X(x) / W, lightAt(x)]); }
@@ -26,7 +26,8 @@ export function timeDock(app, S) {
   const ro = new ResizeObserver(draw); ro.observe(box); S.add(() => ro.disconnect()); S.on(store, 'time', paint); paint(store.get('time'));
 
   const lights = segmented({ label: t('lights'), look: 'icons', options: [['auto', 'auto'], ['on', 'bulb'], ['off', 'off']].map(([id, icon]) => ({ id, icon, label: t(`lights.${id}`) })), value: store.get('lights'), onpick: v => store.set({ lights: v }) }), weather = segmented({ label: t('weather'), look: 'icons', options: [['clear', 'sun'], ['clouds', 'cloud'], ['wet', 'wet']].map(([id, icon]) => ({ id, icon, label: t(`weather.${id}`) })), value: store.get('weather'), onpick: v => store.set({ weather: v }) });
-  S.on(store, 'lights', lights.set); S.on(store, 'weather', weather.set);
+  const wet = () => weather.show('wet', !!ui.get('traced') || store.get('weather') === 'wet'); // wet ground without traced mirror images looks wrong: no such choice then
+  S.on(store, 'lights', lights.set); S.on(store, 'weather', v => { weather.set(v); wet(); }); S.on(ui, 'traced', wet); wet();
   return h('div.time', null, h('div.tm', null, now, ph), h('div.tm-m', null, box, h('div.pres', { role: 'group', 'aria-label': t('time') }, ...pre)), h('div.tm-s', null, h('div.tm-g', null, h('span.lab', null, t('lights')), lights.el), h('div.tm-g', null, h('span.lab', null, t('weather')), weather.el)));
 }
 

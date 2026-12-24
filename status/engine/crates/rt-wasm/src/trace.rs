@@ -89,6 +89,8 @@ pub struct World<'a> {
     pub roots: [u32; 2],
     /// foliage has holes, as in the picture (picking treats leaves as closed)
     pub holes: bool,
+    /// surfaces count from behind, too
+    pub both: bool,
 }
 
 /// Triangles of a pair: (t, number of the triangle, weights of the 2nd and 3rd corner)
@@ -184,7 +186,7 @@ impl World<'_> {
                     s.pairs += 1;
                     let m = decode_pair(c).1;
                     if !(any && m & (meta::GLASS | meta::LAMP) != 0) {
-                        if let Some((t, k, v, w)) = pair_hit(c, &r, m & meta::TWO_SIDED != 0, hit.t) {
+                        if let Some((t, k, v, w)) = pair_hit(c, &r, self.both || m & meta::TWO_SIDED != 0, hit.t) {
                             if !(self.holes && m & meta::FOLIAGE != 0 && hole(r.o + r.d * t, r.d.length())) {
                                 hit = Hit { t, prim: cell * 2 + k, inst, v, w };
                                 if any {
@@ -234,6 +236,10 @@ impl World<'_> {
             let (x, z) = (p.x - f(2), p.z - f(3));
             vec3((a * x - b * z) / k, (p.y - f(5)) / f(4), (b * x + a * z) / k)
         })
+    }
+    /// Is it the glowing part of a lamp?
+    pub fn lamp(&self, h: &Hit) -> bool {
+        decode_pair(&self.cells[(h.prim >> 1) as usize]).1 & meta::LAMP != 0
     }
     /// Corners of the hit triangle in metres and the normal of its front, in world space
     pub fn triangle(&self, h: &Hit) -> ([Vec3; 3], Vec3) {

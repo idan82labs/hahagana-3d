@@ -1,5 +1,6 @@
 {
  "L05-01": {
+  "for": "044ad7df226a",
   "extras": [
    {"id":"books_stack", "p":[30.528, 19.408], "rot":90, "z":0.75},
    {"id":"vase_branch", "p":[30.528, 23.269], "rot":90, "z":0.75},
@@ -37,6 +38,7 @@
   "stats": {"desks":7, "seats":10, "treat":0, "rooms":4, "zones":{"reception":20, "meeting":13.4, "private":30.2, "kitchen":10, "lounge":13.6}, "density":18.7}
  },
  "L05-02": {
+  "for": "a935151ce750",
   "extras": [
    {"id":"books_stack", "p":[33.33, 21.803], "rot":-56.3, "z":0.744},
    {"id":"laptop", "p":[33.413, 21.309], "rot":9.5, "z":0.744},
@@ -53,6 +55,7 @@
   "stats": {"desks":2, "seats":8, "treat":0, "rooms":3, "zones":{"reception":14.4, "meeting":21.5, "private":18.2}}
  },
  "L05-03": {
+  "for": "077b3742b2d5",
   "extras": [
    {"id":"books_stack", "p":[40.081, 21.714], "rot":153.5, "z":0.744},
    {"id":"laptop", "p":[39.993, 22.21], "rot":-169.7, "z":0.744},
@@ -73,6 +76,7 @@
   "stats": {"desks":4, "seats":8, "treat":0, "rooms":3, "zones":{"reception":9.7, "meeting":19, "private":20.4}, "density":16.2}
  },
  "L05-04": {
+  "for": "133a96f0653f",
   "extras": [
    {"id":"rug_rect", "p":[50.213, 22.782], "rot":90, "wd":[2, 1.4]},
    {"id":"plant_monstera", "p":[50.495, 20.77], "rot":0},
@@ -87,6 +91,7 @@
   "stats": {"desks":7, "seats":0, "treat":0, "rooms":2, "zones":{"private":16, "storage":5.5, "reception":12.6, "lounge":9.9}, "density":9.3}
  },
  "L05-05": {
+  "for": "f62f177c8619",
   "extras": [
    {"id":"plant_ficus", "p":[59.059, 23.315], "rot":0},
    {"id":"gallery_painting_b", "p":[51.062, 23.128], "rot":-90},
@@ -115,6 +120,7 @@
   "stats": {"desks":14, "seats":0, "treat":0, "rooms":3, "zones":{"reception":20.6, "private":30.8}, "density":7.2}
  },
  "L05-06": {
+  "for": "9ac3f67b3e40",
   "extras": [
    {"id":"desk_clutter_a", "p":[59.82, 16.477], "rot":-180, "z":0.75},
    {"id":"desk_clutter_b", "p":[61.591, 15.695], "rot":90, "z":0.74},
@@ -132,6 +138,7 @@
   "stats": {"desks":7, "seats":0, "treat":0, "rooms":2, "zones":{"lounge":12.5, "private":16.2}, "density":8.4}
  },
  "L05-07": {
+  "for": "5abc2c8a1b06",
   "extras": [
    {"id":"books_stack", "p":[56.927, 12.782], "rot":-180, "z":0.75},
    {"id":"plant_pothos", "p":[60.713, 12.782], "rot":-180, "z":0.75},
@@ -151,6 +158,7 @@
   "stats": {"desks":1, "seats":6, "treat":0, "rooms":1, "zones":{"reception":22.2, "kitchen":9.6, "lounge":7.9, "private":12.3}}
  },
  "L05-08": {
+  "for": "513cc8e118bf",
   "extras": [
    {"id":"shelf_decor", "p":[55.064, 7.813], "rot":-180, "z":0.614},
    {"id":"plant_monstera", "p":[61.343, 4.546], "rot":0},
@@ -178,6 +186,7 @@
   "stats": {"desks":15, "seats":0, "treat":0, "rooms":2, "zones":{"reception":21.6, "kitchen":6.7, "private":18.4}, "density":7.1}
  },
  "L05-09": {
+  "for": "3656f6899aa7",
   "extras": [
    {"id":"coffee_machine", "p":[51.46, 5.98], "rot":-180, "z":0.9},
    {"id":"water_bar", "p":[49.96, 5.98], "rot":-180, "z":0.9},
@@ -200,6 +209,7 @@
   "stats": {"desks":5, "seats":0, "treat":0, "rooms":2, "zones":{"reception":15.9, "kitchen":5.4, "private":15.7}, "density":10.4}
  },
  "L05-10": {
+  "for": "ef158c00eb73",
   "extras": [
    {"id":"desk_clutter_a", "p":[39.684, 12.255], "rot":-180, "z":0.74},
    {"id":"desk_clutter_b", "p":[39.684, 11.546], "rot":0, "z":0.74},
@@ -231,6 +241,7 @@
   "stats": {"desks":12, "seats":10, "treat":0, "rooms":4, "zones":{"meeting":10.5, "storage":6, "reception":24.5, "private":31.5}, "density":11.1}
  },
  "L05-11": {
+  "for": "0d2ade330678",
   "extras": [
    {"id":"vase_branch", "p":[24.47, 12.97], "rot":-46.2, "z":0.45},
    {"id":"rug_rect", "p":[24.758, 12.906], "rot":90, "wd":[2.4, 1.7]},
@@ -273,6 +284,7 @@
   "stats": {"desks":11, "seats":18, "treat":0, "rooms":7, "zones":{"reception":30.3, "storage":16.2, "meeting":29.2, "private":66.3}, "density":19.4}
  },
  "L05-12": {
+  "for": "ca662b190f32",
   "extras": [
    {"id":"vase_branch", "p":[17.87, 6.106], "rot":132.6, "z":0.45},
    {"id":"coffee_machine", "p":[23.444, 5.909], "rot":90, "z":0.9},
@@ -289,6 +301,7 @@
   "stats": {"desks":3, "seats":0, "treat":0, "rooms":1, "zones":{"reception":15.8, "lounge":4.1, "kitchen":8.1, "private":8.6}, "density":17.7}
  },
  "L05-13": {
+  "for": "4e111a2099b9",
   "extras": [
    {"id":"vase_branch", "p":[9.262, 7.113], "rot":-159.6, "z":0.746},
    {"id":"laptop", "p":[8.728, 7.125], "rot":-90, "z":0.746},
@@ -317,6 +330,7 @@
   "stats": {"desks":6, "seats":6, "treat":0, "rooms":4, "zones":{"kitchen":2.3, "meeting":6.4, "reception":9.3, "lounge":7.5, "private":28.1}, "density":11.5}
  },
  "L05-14": {
+  "for": "923a33a807dd",
   "extras": [
    {"id":"plant_pothos", "p":[5.148, 3.791], "rot":0, "z":0.856},
    {"id":"books_stack", "p":[6.296, 3.791], "rot":0, "z":0.856},
@@ -338,6 +352,7 @@
   "stats": {"desks":8, "seats":6, "treat":0, "rooms":3, "zones":{"private":16.7, "reception":12.8, "meeting":13}, "density":8.8}
  },
  "L05-15": {
+  "for": "40165a48ecb6",
   "extras": [
    {"id":"desk_clutter_b", "p":[4.454, 11.902], "rot":-90, "z":0.74},
    {"id":"desk_clutter_a", "p":[4.454, 10.95], "rot":-90, "z":0.74},
@@ -357,6 +372,7 @@
   "stats": {"desks":8, "seats":0, "treat":0, "rooms":2, "zones":{"private":17, "reception":15.8}, "density":6.8}
  },
  "L05-16": {
+  "for": "4580ab8b45fb",
   "extras": [
    {"id":"desk_clutter_b", "p":[5.76, 25.473], "rot":-180, "z":0.74},
    {"id":"desk_clutter_a", "p":[7.355, 25.473], "rot":-180, "z":0.74},
@@ -385,6 +401,7 @@
   "stats": {"desks":12, "seats":0, "treat":0, "rooms":2, "zones":{"private":20.9, "reception":26.7, "kitchen":7.1}, "density":8.7}
  },
  "L05-17": {
+  "for": "0ecf34bc18d7",
   "extras": [
    {"id":"desk_clutter_b", "p":[13.011, 30.558], "rot":-69.7, "z":0.74},
    {"id":"desk_clutter_a", "p":[13.649, 30.848], "rot":110.3, "z":0.74},
@@ -403,6 +420,7 @@
   "stats": {"desks":5, "seats":0, "treat":0, "rooms":1, "zones":{"private":10.8, "kitchen":3.4}, "density":9.4}
  },
  "L05-18": {
+  "for": "11e921438abf",
   "extras": [
    {"id":"desk_clutter_a", "p":[19.07, 30.633], "rot":-180, "z":0.74},
    {"id":"desk_clutter_a", "p":[17.991, 32.786], "rot":110.3, "z":0.74},

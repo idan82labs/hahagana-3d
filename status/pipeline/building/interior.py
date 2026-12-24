@@ -1,8 +1,10 @@
 """Interior shell of the storeys: everything that stays when an office is bare.
 
-    python3 status/pipeline/building/interior.py [--level L03[,L04]] [--stale] [--quiet] [--out DIR]        --stale: only storeys whose sources are newer than their model
+    python3 status/pipeline/building/interior.py [--level L03[,L04]] [--stale] [--quiet] [--out DIR] [--force]        --stale: only storeys whose sources are newer than their model
+A model with light map coordinates is not replaced by a different one, or the storey would lose its baked light. The new one goes in together with its light:
+    interior.py --level L02 --out DIR          NEXT=DIR pipeline/bake/bake_all.sh L02          (--force replaces it all the same)
 
-Reads data/plan (common + Lxx), data/layouts/Lxx.json (partitions of layout `plan`: lamps keep clear of them; key `common`: shelter furniture), data/offices.json,
+Reads data/plan (common + Lxx), data/layouts/Lxx.json (partitions of the default layout of each office: lamps keep clear of them; key `common`: shelter furniture), data/offices.json,
 data/furniture.json, data/materials.json, data/levels.json. Writes
   assets/geo/bld_L01.glb ... bld_L06.glb   nodes <Lxx>/floor slab walls ceiling lights core and proxy (coarse, for reflections only), z = 0 at the finished floor; L06 serves floors 6-10
                                            (a model that comes out the same as before keeps its file and with it the light map coordinates added by pipeline/bake/unwrap.py)
@@ -69,6 +71,19 @@ def same_model(a, b):
     except (OSError, ValueError, KeyError): return False                        # none there yet, or damaged
 
 
+def lit(path):
+    """does the model in place carry light map coordinates? Then the app has baked light for it or a bake is under way (pipeline/bake/install.py brings model and light
+    in together and refuses if somebody has replaced the model since)"""
+    try: b = path.read_bytes(); return "lightmap" in json.loads(b[20:20 + int.from_bytes(b[12:16], "little")])["asset"].get("extras", {})
+    except (OSError, ValueError, KeyError): return False
+
+
+def recolour(path):
+    """lamps stay where they are and take the present colour of their material"""
+    old = json.loads(path.read_text()); new = [{**l, "color": interior_fit.colour(l["kind"])} for l in old]
+    if new != old: dump(path, None, None, new)
+
+
 def stale(root, lv):
     """is a source of this storey newer than what was written from it, or has a lamp changed its colour?"""
     D = ROOT / "data"; src = [D / p for p in (f"plan/{lv}.json", "plan/common.json", f"layouts/{lv}.json", "offices.json", "levels.json", "furniture.json")] + [p for p in Path(__file__).resolve().parent.glob("interior*.py") if p.stem != "interior_check"]
@@ -78,12 +93,15 @@ def stale(root, lv):
 
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("--level", default=",".join(GLB_LEVELS)); a.add_argument("--stale", action="store_true"); a.add_argument("--quiet", action="store_true"); a.add_argument("--out"); a = a.parse_args(); bad = 0
+    a = argparse.ArgumentParser(); a.add_argument("--level", default=",".join(GLB_LEVELS)); a.add_argument("--stale", action="store_true"); a.add_argument("--quiet", action="store_true"); a.add_argument("--force", action="store_true"); a.add_argument("--out"); a = a.parse_args(); bad = 0
     root = Path(a.out) if a.out else ROOT; interior_fit.OUT = root
     for lv in a.level.split(","):
         if a.stale and not stale(root, lv): print(f"{lv}: up to date"); continue
         t = time.time(); L, B, F = build(lv); (root / "assets/geo").mkdir(parents=True, exist_ok=True); f = root / f"assets/geo/bld_{lv}.glb"; tmp = f.with_suffix(".tmp"); B.k.save(tmp, quiet=True)
         kept = same_model(f, tmp)                                               # nothing changed: the file stays as it is, with the light map coordinates in it
+        if not kept and not a.force and lit(f):
+            for q in SAME.get(lv, (lv,)): recolour(root / f"data/lights/{q}.json")
+            tmp.unlink(); print(f"{lv}: NOT WRITTEN. The sources give a different model, but the one in place has light map coordinates. For the next bake: interior.py --level {lv} --out DIR, then NEXT=DIR pipeline/bake/bake_all.sh {lv}"); continue
         if kept: tmp.unlink()
         os.utime(f if kept else tmp, (t, t)); kept or tmp.replace(f)            # dated when reading began: --stale then sees sources saved meanwhile
         for q in SAME.get(lv, (lv,)):

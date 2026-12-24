@@ -20,7 +20,8 @@ export function officeCard(app, S, id) {
 
   // --- fit-out: only what exists for this office is offered; thumbnails are redrawn once the furniture data has arrived
   const grid = h('div.fits', { role: 'radiogroup', 'aria-label': t('office.fit') }), thumbs = new Map(), desc = h('p.fd', { 'aria-live': 'polite' });
-  for (const k of data.layoutIds) { const pic = h('span.fit-p'), b = h('button.fit', { type: 'button', role: 'radio', 'data-k': `fit${k}`, onclick: () => act.setFit(id, { layout: k }) }, pic, h('span.fit-n', null, t(`layout.${k}`))); thumbs.set(k, [b, pic]); grid.append(b); }
+  const word = k => (k === 'plan' && !o.drawn ? 'care' : k), order = data.layoutIds.includes(o.layout_default) ? [o.layout_default, ...data.layoutIds.filter(k => k !== o.layout_default)] : data.layoutIds; // the usual one comes first
+  for (const k of order) { const pic = h('span.fit-p'), b = h('button.fit', { type: 'button', role: 'radio', 'data-k': `fit${k}`, onclick: () => act.setFit(id, { layout: k }) }, pic, h('span.fit-n', null, t(`layout.${word(k)}`))); thumbs.set(k, [b, pic]); grid.append(b); }
   const syncFit = roving(grid, '.fit', { onmove: b => b.click() }), draw = () => { const f = data.fitsOf(o); for (const [k, [b, pic]] of thumbs) { const got = f?.[k]; if (o.poly) pic.replaceChildren(fitThumb(o, got || null, data.sizes)); b.hidden = b.disabled = !!f && !got && k !== 'shell'; } };
   const pals = h('div.pals', { role: 'radiogroup', 'aria-label': t('office.palette') }), chips = new Map(); for (const p of data.palettes) { const b = h('button.pal', { type: 'button', role: 'radio', 'data-k': `pal${p.id}`, onclick: () => act.setFit(id, { palette: p.id }) }, h('span.sw', { 'aria-hidden': 'true' }, ...p.swatches.slice(0, 4).map(c => h('i', { style: { background: c } }))), h('span', null, paletteName(p))); chips.set(p.id, b); pals.append(b); } const syncPal = roving(pals, '.pal', { onmove: b => b.click() });
 
@@ -32,7 +33,7 @@ export function officeCard(app, S, id) {
   }
   const all = h('button.btn.line', { type: 'button', 'data-k': 'all', onclick: () => act.fitFloor(id) }, t('office.applyFloor')), rev = h('button.txt', { type: 'button', 'data-k': 'rev', onclick: () => act.revert(id) }, icon('undo', 16), t('office.revert'));
   const paint = () => {
-    const f = app.fit(id), c = ui.get('compare')[id]; for (const [k, [b]] of thumbs) b.setAttribute('aria-checked', String(k === f.layout)); for (const [k, b] of chips) b.setAttribute('aria-checked', String(k === f.palette)); desc.textContent = t(`layoutd.${f.layout}`); cmp.el.hidden = !c; if (c) cmp.set(c.side); rev.hidden = !app.modded(id); count(); if (!grid.contains(document.activeElement)) syncFit(); if (!pals.contains(document.activeElement)) syncPal();
+    const f = app.fit(id), c = ui.get('compare')[id]; for (const [k, [b]] of thumbs) b.setAttribute('aria-checked', String(k === f.layout)); for (const [k, b] of chips) b.setAttribute('aria-checked', String(k === f.palette)); desc.textContent = t(`layoutd.${word(f.layout)}`); cmp.el.hidden = !c; if (c) cmp.set(c.side); rev.hidden = !app.modded(id); count(); if (!grid.contains(document.activeElement)) syncFit(); if (!pals.contains(document.activeElement)) syncPal();
   };
   for (const k of ['layouts', 'palettes']) S.on(store, k, paint); S.on(ui, 'compare', paint); draw(); paint(); if (!data.fitsOf(o)) data.fitouts(o.level).then(() => { if (!S.dead) { draw(); paint(); } }).catch(() => {});
 

@@ -44,7 +44,7 @@ def wc_pan(a, plate=True, sh=0.0, dz=0.0):
         if a.L == 2: a.box(W0, (0, y0 + .006, z - .082), (.246, .012, .164), 0, skip="y"); return
         a.extrude_y(W0, rrect(.246, .164, .010, a.seg(4, 2), c=(0, z)), y0, y0 + .010, b=.0025, bot=True)
         for x0, x1 in ((-.103, .018), (.021, .103)): a.extrude_y(W0, rrect(x1 - x0, .112, .005, a.seg(3, 1), c=((x0 + x1) / 2, z)), y0 + .0085, y0 + .0135, b=.0016)
-        if a.L == 0: a.box("metal_black", (0, y0 + .0102, z - .058), (.210, .0008, .116), 0, skip="y")
+        a.box("metal_black", (0, y0 + .0102, z - .058), (.210, .0008, .116), 0, skip="y") if a.L == 0 else patch(a, "metal_black", 0, y0 + .010, z, .210, .116, off=.0018)      # joint around the two keys
 
 
 def urinal(a):

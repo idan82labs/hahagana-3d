@@ -2,7 +2,7 @@
 // weather, ev, lang from the address; this file adds `fit` (layouts and palettes, e.g. fit=L05-3.open.sand_L07.exec.oak), `view` (which window of the
 // office), `dfov` (angle of view independent of the window's proportions) and `lens` (camera body of a matched brochure view: elevation, azimuth,
 // roll in rad). The code carries the same, except the language, for pages without an address of their own (embedded in a frame): STATUS-…
-// The picture quality is left out of both: it belongs to the device, not to the view.
+// Picture quality and density of rays are left out of both: they belong to the device, not to the view.
 const r = (v, d = 2) => +(+v).toFixed(d), DEG = Math.PI / 180, LIGHTS = ['auto', 'on', 'off'], WEATHER = ['clear', 'clouds', 'wet'], MODES = ['orbit', 'office', 'walk'];
 
 /** layouts/palettes -> compact string; a floor where every office has the same choice is written once */

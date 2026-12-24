@@ -19,7 +19,7 @@ def wall_switch(a, gangs=3, z=1.10):
         w = .072 / 3 if gangs == 3 else .072 / gangs; a.extrude_y("plastic_grey", rrect(.0745, .0475, .002, 2), .0088, .0092, b=0)
         for i in range(gangs):
             x = (i - (gangs - 1) / 2) * w
-            with a.at(x, .0092, 0, rx=3.2 if i != 1 else -3.2): a.box(PLT, (0, .0012, -.0225), (w - .0012, .0052, .045), .0012); a.box("led_status_green", (0, .0039, .0165), (.0055, .0005, .0010), 0) if a.L == 0 and i == 1 else None
+            with a.at(x, .0092, 0, rx=3.2 if i != 1 else -3.2): a.box(PLT, (0, .0012, -.0225), (w - .0012, .0052, .045), .0012); i == 1 and (a.box("led_status_green", (0, .0039, .0165), (.0055, .0005, .0010), 0) if a.L == 0 else flat(a, "led_status_green", rrect(.0055, .0010, c=(0, .0165)), .0046, lod=1))
 
 
 def wall_socket(a, n=2, z=.30):

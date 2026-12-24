@@ -11,12 +11,17 @@ const GRAD = {
 };
 /** back to the state of a fresh page */
 export const RESET = () => {
-  const c = window.__STATUS, u = c.ui.state; u.set({ start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false }); c.nav?.stopTour?.();
-  c.store.set({ mode: 'orbit' }); c.store.set({ time: 19.35, level: null, office: null, layouts: {}, palettes: {}, cutaway: null, explode: 0, lights: 'auto', weather: 'clear', ev: 0 }); delete c.photo; delete document.getElementById('ui').dataset.idle; document.querySelector('.toasts').replaceChildren(); c.emit('hover', {}); document.activeElement?.blur?.();
+  const c = window.__STATUS, u = c.ui.state; u.set({ start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, traced: false }); c.nav?.stopTour?.();
+  c.store.set({ mode: 'orbit' }); c.store.set({ time: 19.35, level: null, office: null, layouts: {}, palettes: {}, cutaway: null, explode: 0, lights: 'auto', weather: 'clear', ev: 0, rays: 'auto' }); delete c.photo; c.rtfx = {}; delete document.getElementById('ui').dataset.idle; document.querySelector('.toasts').replaceChildren(); c.emit('hover', {}); document.activeElement?.blur?.();
+};
+/** a stand-in for the ray tracing module, and a usual graphics card */
+export const TRACE = (stats = {}) => {
+  const g = WebGL2RenderingContext.prototype, f = g.getParameter; if (!g.__card) { g.__card = true; g.getParameter = function (k) { return k === 37446 ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)' : f.call(this, k); }; }
+  window.__STATUS.rtfx = { enabled: true, settings: { average: [48, 1024, 8] }, stats: { rate: 1, gatherRate: 1, step: 7, perPixel: 1, collected: 128, mraysPerSecond: 124.4, raysPerFrame: 2073600, ...stats } };
 };
 /** draws bands of sky and street, so that a saved picture shows something */
 const BANDS = `export const create = ctx => ({ render() { const g = ctx.renderer.getContext(), W = g.drawingBufferWidth, H = g.drawingBufferHeight; g.bindFramebuffer(g.FRAMEBUFFER, null); g.enable(g.SCISSOR_TEST); [[.13,.25,.44],[.25,.33,.56],[.46,.46,.62],[.74,.54,.5],[.85,.6,.45],[.42,.3,.26],[.17,.16,.18],[.11,.11,.13]].forEach((c, i) => { g.scissor(0, H - Math.round(H * (i + 1) / 8), W, Math.ceil(H / 8) + 1); g.clearColor(...c, 1); g.clear(g.COLOR_BUFFER_BIT); }); g.disable(g.SCISSOR_TEST); ctx.renderer.resetState(); } });`;
-const STUB = /\/src\/(render\/(pipeline|materials|sky|instancer)|rt\/(index|photo)|world\/\w+)\.js/;
+const STUB = /\/src\/(render\/(pipeline|materials|sky|instancer|rtfx)|rt\/(index|photo)|world\/\w+)\.js/;
 
 export async function session({ real = false, sample = false } = {}) {
   const { server, port } = await serve(0), browser = await launch(), errors = []; const base = `http://127.0.0.1:${port}/status/`;

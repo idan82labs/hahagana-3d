@@ -11,20 +11,21 @@ import math
 
 import cv2
 import numpy as np
-from shapely.geometry import LineString, Point, Polygon, box as sbox
+from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 import options_groups as G
 import options_rooms as R
-from options_lib import (BODY, CLEAR, DOOR, FLAT, RES, WALL, B, Edge, Group, Space, V2, away, corners, left, parts, place_boxes, pose, pt, rad, unit)
-from options_rooms import Layout, T, clean, furnish
-from shapely.geometry.polygon import orient
+from options_merge import numbers
+from options_lib import DOOR, RES, Group, V2, away, corners, left, parts, rad
+from options_rooms import Layout, T, furnish
 
 INF = 1e9
 #          net width: least, wanted, most
 WIDTH = {"private": (2.52, 2.85, 3.75), "ceo": (3.40, 4.05, 5.40), "meeting": (3.15, 4.0, 4.7), "board": (3.9, 5.4, 6.8), "huddle": (2.5, 2.7, 3.3), "focus": (2.5, 2.7, 3.4),
          "consult": (2.58, 2.9, 3.75), "treat": (2.85, 3.4, 4.6), "dental": (2.85, 3.3, 4.4), "lounge": (3.3, 4.0, 6.0), "staff": (2.6, 3.4, 5.0), "sterile": (2.4, 2.8, 4.2), "store": (1.8, 2.6, 3.6), "imaging": (3.6, 4.4, 5.6),
-         "control": (1.9, 2.5, 3.0), "lab": (2.9, 3.8, 5.6), "treat2": (3.0, 3.6, 4.6), "recovery": (4.4, 5.6, 7.2), "assist": (3.4, 4.2, 5.6), "bay": (3.2, 4.2, 5.8)}      # bay = open piece of the facade between rooms
+         "control": (1.9, 2.5, 3.0), "lab": (2.9, 3.8, 5.6), "treat2": (3.0, 3.6, 4.6), "dental2": (2.85, 3.3, 4.4), "dental3": (2.85, 3.3, 4.4), "recovery": (4.4, 5.6, 7.2), "assist": (3.4, 4.2, 5.6), "bay": (3.2, 4.2, 5.8)}      # bay = open piece of the facade between rooms
 
 
 # ------------------------------------------------------------------ rooms along a facade
@@ -161,7 +162,7 @@ def strip(lay, side, D, seq, kind, start=None, end=None):
 
 
 # ------------------------------------------------------------------ rooms in the depth of the floor
-def inner(lay, type, sizes, kind, cost, r=.50, top=7, aisle=1.15):
+def inner(lay, type, sizes, kind, cost, r=.50, top=7, aisle=1.15, lean=.6):
     """room against a wall away from the facades; sizes = [(width along the wall, depth)], cost(P: middle points, w, d) -> array.  Adds the best one"""
     S = lay.S or lay.open_space()
     E = S.edges
@@ -196,25 +197,25 @@ def inner(lay, type, sizes, kind, cost, r=.50, top=7, aisle=1.15):
         if not S.fits(g, P[None])[0]:
             continue
         m = V2(*e.p(x + w / 2, d / 2))
-        v = float(cost(m[None], w, d)[0]) - .5 * (f0 + f1)
+        v = float(cost(m[None], w, d)[0]) - .5 * (f0 + f1) + lean * (e.kind != "wall")
         ok.append((v, c, g, P))
     ok.sort(key=lambda o: o[0])
     best = None
     for v, c, g, P in ok[:top]:
-        if not S.reachable(g, P, r):
+        if v > 1e6 or not S.reachable(g, P, r):
             continue
         e, x, w, d, f0, f1, x0, x1, a0, a1 = c
         L2 = lay.copy()
         ex0 = d * math.tan(rad(min(a0, 140) - 90)) + .02 if f0 and a0 > 91 else (.02 if f0 else 0)
         ex1 = d * math.tan(rad(min(a1, 140) - 90)) + .02 if f1 and a1 > 91 else (.02 if f1 else 0)
         net = Polygon([e.p(x - ex0, -.02), e.p(x + w + ex1, -.02), e.p(x + w + ex1, d), e.p(x - ex0, d)]).intersection(lay.free)
-        if not parts(net):
+        if not parts(net) or any(q.glazed and net.distance(LineString([q.a, q.b])) < .30 for q in E):      # never at the glass: partitions would miss the mullions
             continue
         rm = L2.room(net, type, e.n, kind)
         if rm is None or rm.net.area < .93 * w * d or rm.W < min(w, 2.4) * .93 or not parts(L2.free):
             continue
         S2 = doors_first(L2, [rm], r, bool(len(L2.rooms) % 2))
-        if S2 is None or L2.lost > 1.2:
+        if S2 is None or L2.lost > 1.2 or in_door(L2, len(lay.walls)) > .028:
             continue
         wk = S2.walk(r=r)
         v += dead(S2, wk) * .8 + L2.lost + 1.5 * slits(L2, len(lay.walls))
@@ -224,6 +225,15 @@ def inner(lay, type, sizes, kind, cost, r=.50, top=7, aisle=1.15):
         lay.__dict__.update(best[1].__dict__)
         return best[2]
     return None
+
+
+def in_door(lay, first=0):
+    """m2 of the walls from `first` on that stand in front of a door of the building (a wall beside a door may touch its zone)"""
+    o = lay.o
+    if not hasattr(o, "_front"):
+        o._front = unary_union([Polygon([d.c - left(d.n) * d.w / 2, d.c + left(d.n) * d.w / 2, d.c + left(d.n) * d.w / 2 + d.n * .7, d.c - left(d.n) * d.w / 2 + d.n * .7]) for d in o.doors])
+    g = unary_union([LineString([w["a"], w["b"]]).buffer(w["t"] / 2, cap_style=2) for w in lay.walls[first:] if math.dist(w["a"], w["b"]) > .03])
+    return max((q.area for q in parts(g.intersection(o._front))), default=0)
 
 
 def slits(lay, first=0):
@@ -667,6 +677,32 @@ def sequences(L, n, extra, rng):
     return out
 
 
+def centre_sequences(L, n, extra, rng, tries=70):
+    """rooms for the long facades of a medical centre: blocks of consultation rooms, larger rooms at their ends, waiting bays with daylight between them"""
+    small, others = extra[0], extra[1:]
+    out = []
+    for i in range(tries):
+        bays = 0 if L < 13 else int(rng.integers(0, 2)) if L < 17 else 1 if L < 30 else 2 if L < 45 or rng.random() < .6 else 3
+        sp = list(rng.permutation(others)[:int(rng.integers(0, 1 + min(len(others), 1 + int(L / 14))))])
+        w = sum(WIDTH[q][1] + .1 for q in sp) + bays * (WIDTH["bay"][1] + .1)
+        k = min(n, int((L + .1 - w) / (WIDTH[small][1] + .1) + rng.random() * .9))
+        if k < 1 or k < bays + 1 - len(sp):
+            continue
+        cut = [0] + sorted(rng.choice(np.arange(1, k), bays, replace=False)) + [k] if k > bays else None
+        if cut is None or bays and min(np.diff(cut)) < min(2, k // (bays + 1)):
+            continue
+        blocks = [[small] * int(b - a) for a, b in zip(cut[:-1], cut[1:])]
+        for q in sp:
+            b = blocks[int(rng.integers(len(blocks)))]
+            b.insert(0 if rng.random() < .5 else len(b), str(q))
+        s = blocks[0]
+        for b in blocks[1:]:
+            s = s + ["bay"] + b
+        if s not in out:
+            out.append(s)
+    return out
+
+
 def facade_rooms(lay, rng, n, extra, kind, D, need=None, keep=0., tries=8, r=.5, light=None):
     """the best strip along one of the facades: sequence, depth and partition positions are chosen together.  extra = [small room, larger types ...];
     D = usual depth of the rooms where the floor is deep, shallow parts get shallower rooms; need = {type: how much it is worth}; keep = metres of facade
@@ -688,9 +724,10 @@ def facade_rooms(lay, rng, n, extra, kind, D, need=None, keep=0., tries=8, r=.5,
         ps, pd = np.arange(.25, e.L, .5), None
         pd = np.array([_free_depth(g, e, s) for s in ps])
         slim = pd < lo + t + .95                         # no way in front of a room here
-        for seq in sequences(e.L, n, extra, rng):
+        for seq in sequences(e.L, n, extra, rng) if light is None or e.L < 7 else centre_sequences(e.L, n, extra, rng):
             small = seq.count(extra[0])
-            c0 = 1.1 * abs(small - n) - sum(need.get(ty, 0) for ty in set(seq)) + rng.random()
+            c0 = 1.1 * abs(small - n) if light is None else 1.1 * max(0, small - n) - .16 * small
+            c0 += rng.random() - sum(need.get(ty, 0) for ty in set(seq))
             span = sum(WIDTH[ty][1] + .1 for ty in seq)
             for mode in ("full", "start", "end"):
                 if mode == "full" and (sum(WIDTH[ty][0] + .1 for ty in seq) > e.L + .15 or sum(WIDTH[ty][2] + .1 for ty in seq) < e.L - .1):
@@ -701,7 +738,7 @@ def facade_rooms(lay, rng, n, extra, kind, D, need=None, keep=0., tries=8, r=.5,
                 if light is not None and "bay" in seq:
                     x = np.cumsum([0.] + [WIDTH[ty][1] + .1 for ty in seq]) * (e.L / span if mode == "full" else 1.) + (e.L - span if mode == "end" else 0.)
                     q = (light - e.a) @ e.u
-                    c += min(1.5, .12 * min(abs((x[j] + x[j + 1]) / 2 - q) for j, ty in enumerate(seq) if ty == "bay")) - .8
+                    c += min(1.5, .12 * min(abs((x[j] + x[j + 1]) / 2 - q) for j, ty in enumerate(seq) if ty == "bay")) - 1.
                 if slim.any():
                     x = np.cumsum([0.] + [WIDTH[ty][1] + .1 for ty in seq]) * (e.L / span if mode == "full" else 1.) + (e.L - span if mode == "end" else 0.)
                     for j, ty in enumerate(seq):
@@ -726,7 +763,7 @@ def facade_rooms(lay, rng, n, extra, kind, D, need=None, keep=0., tries=8, r=.5,
                 continue
             N = cells(lay, E, i, d0, q[1])               # cheap look before the rooms are built: nothing cut off, a way to all doors
             if N and all(ty == "bay" or p.area > .78 * d0 * (b - a - .1) and not any(p.distance(Point(d.c + d.n * .4)) < .05 for d in shared(lay.o)) for ty, p, a, b in zip(seq, N, q[1][:-1], q[1][1:])) \
-                    and passable(lay, g, [p for p, ty in zip(N, seq) if ty != "bay"], [LineString([e.p(max(a, 0) + .2, d0 + t + .55), e.p(min(b, e.L) - .2, d0 + t + .55)]) for ty, a, b in zip(seq, q[1][:-1], q[1][1:]) if ty != "bay"], t):
+                    and passable(lay, g, [p for p, ty in zip(N, seq) if ty != "bay"], [LineString([e.p(max(a, 0) + .2, d0 + t + r + .05), e.p(min(b, e.L) - .2, d0 + t + r + .05)]) for ty, a, b in zip(seq, q[1][:-1], q[1][1:]) if ty != "bay"], t, r - .03):
                 ok = d0, q
                 break
         if not ok:
@@ -741,7 +778,7 @@ def facade_rooms(lay, rng, n, extra, kind, D, need=None, keep=0., tries=8, r=.5,
         S2 = doors_first(L2, rs, r, flip)
         if S2 is None:
             continue
-        if L2.lost > 1.2:                               # a corner cut off from the rest of the office
+        if L2.lost > 1.2 or in_door(L2, len(lay.walls)) > .028:      # a corner cut off from the rest of the office, a wall in front of a door
             continue
         w = S2.walk(r=r)
         c += dead(S2, w) * .5 + L2.lost + 1.5 * slits(L2, len(lay.walls))
@@ -780,7 +817,7 @@ def doors_first(lay, rooms, r=.5, flip=False):
     w = S.walk(r=r)
     for i, q in enumerate(rooms):
         for p in (("a", "b") if (i % 2 == 0) == flip else ("b", "a")) + (q.front.L / 2,):
-            if lay.door(q, p) and S.reached(w, [tuple(q.front.p(q.door["t"], -T[q.kind] - .62))], .25):
+            if lay.door(q, p) and S.reached(w, [tuple(q.front.p(q.door["t"], -T[q.kind] - .62))], .25) and not any(c.distance(Point(q.front.p(q.door["t"], -.65))) < .50 for c in lay.o.columns):
                 q.pos = p
                 break
         else:
@@ -801,7 +838,7 @@ def _depth(lay, e):
     return float(np.median([_free_depth(g, e, s) for s in np.linspace(.15, .85, 7) * e.L]))
 
 
-SIMPLER = {"ceo": "private", "board": "meeting", "meeting": "huddle", "dental": "treat", "treat2": "treat", "treat": "consult", "imaging": "treat", "control": "store", "lab": "sterile", "recovery": "treat", "assist": "private", "huddle": "focus", "staff": "store", "sterile": "store", "lounge": "huddle", "private": "focus",
+SIMPLER = {"ceo": "private", "board": "meeting", "meeting": "huddle", "dental": "treat", "dental2": "treat", "dental3": "treat", "treat2": "treat", "treat": "consult", "imaging": "treat", "control": "store", "lab": "sterile", "recovery": "treat", "assist": "private", "huddle": "focus", "staff": "store", "sterile": "store", "lounge": "huddle", "private": "focus",
            "consult": "store"}
 
 
@@ -825,7 +862,15 @@ def furnish_all(lay, rng, rooms):
     return True
 
 
-def put_reception(S, o, rng, w=None, staff=1, far=3.2):
+def hidden(S, P, p, n=24):
+    """share of the straight line from the front of each pose to point p that does not run over the open floor"""
+    q = P[:, :2] + np.stack([-P[:, 3], P[:, 2]], 1) * 2.4
+    X = q[:, None] + (np.asarray(p, float) - q)[:, None] * np.linspace(0, 1, n)[None, :, None]
+    ij = np.clip(((X - S.o) / RES).astype(int), 0, np.array(S.free.shape)[::-1] - 1)
+    return 1 - (S.free[ij[..., 1], ij[..., 0]] > 0).mean(1)
+
+
+def put_reception(S, o, rng, w=None, staff=1, far=3.2, r=None):
     """counter that faces the entrance, with a feature wall behind it"""
     p = o.main.c + o.main.n * .4
     W = [w] if w else []
@@ -835,12 +880,13 @@ def put_reception(S, o, rng, w=None, staff=1, far=3.2):
     def cost(P, g):
         q = P[:, :2] + np.stack([-P[:, 3], P[:, 2]], 1) * 2.2
         d = np.hypot(*(q - p).T)
-        return looks_at(P, p) * 3.0 + np.abs(d - far) * .35 + (S.dist(P, ("glass", "punched")) < .6) * 6 + rng.random(len(P)) * .3
-    for x in W:
-        g = G.reception(rng, x, staff if x > 2.5 else 1, wall=walls)
-        if S.place(g, S.along(("wall", "part"), .1), cost, tries=10):
-            return x
-    return 0
+        return looks_at(P, p) * 3.0 + np.abs(d - far) * .35 + np.where(hidden(S, P, p) > .12, 5, 0) + (S.dist(P, ("glass", "punched")) < .6) * 6 + rng.random(len(P)) * .3
+    for near in (9., 99.):                              # a smaller counter near the entrance is better than a large one far away
+        for x in W:
+            g = G.reception(rng, x, staff if x > 2.5 else 1, wall=walls)
+            if S.place(g, S.along(("wall", "part"), .1), lambda P, g: cost(P, g) + (np.hypot(*(P[:, :2] - p).T) > near) * 1e7, tries=10, r=r):
+                return x
+    return put_reception(S, o, rng, w, staff, far) if r else 0
 
 
 def put_waiting(S, o, rng, n, soft=False, at=None):
@@ -874,7 +920,7 @@ def exec_plan(o, rng, v):
     keep = 0 if deep < 8 or v % 3 == 0 else 3.6 if A < 160 else 4.6        # open facade for the assistants
     board = "board" if A > 85 else "meeting"
     shallow = deep < 9.8                                                     # no depth for a boardroom behind the private offices
-    n = int(max(1, min(round(want * .6), (Lg - keep + .3 - (5.6 if A > 85 else 4.) * (shallow and Lg > 9)) / 2.8)))
+    n = int(max(1, min(round(want * (.6 if A < 300 else .45)), (Lg - keep + .3 - (5.6 if A > 85 else 4.) * (shallow and Lg > 9)) / 2.8)))
     inboard = 45 < A and (v % 2 == 0 or shallow) and Lg - keep > n * 2.8 + 3.5
     D = (3.4, 4.4) if A < 120 else (3.7, 4.9)
     rooms, left_n = [], n
@@ -882,8 +928,9 @@ def exec_plan(o, rng, v):
         if left_n < 1 and k:
             break
         have = [r.type for r in rooms]
-        extra = ["private"] + [board] * (inboard and board not in have) + ["ceo"] * (A > 75 and "ceo" not in have)
-        rs = facade_rooms(lay, rng, max(1, left_n), extra, "partition_glass", D, need={board: 2.6 if shallow else 1.4, "ceo": .5}, keep=keep if not k else 0)
+        extra = ["private"] + [board] * (inboard and board not in have) + ["ceo"] * (A > 75 and "ceo" not in have) + [q for q in ("meeting", "huddle") if A > 300 and q not in have]
+        rs = facade_rooms(lay, rng, max(1, left_n), extra, "partition_glass", D, need={board: 2.6 if shallow else 1.4, "ceo": .5, "meeting": .6, "huddle": .3}, keep=keep if not k else 0,
+                          light=o.main.c + o.main.n * 3 if A > 300 else None)
         if rs is None and not rooms and "ceo" not in extra:                   # a short facade, wider than an ordinary office
             rs = facade_rooms(lay, rng, 1, ["private", "ceo"], "partition_glass", D)
         if rs is None:
@@ -947,24 +994,27 @@ def exec_plan(o, rng, v):
     return lay
 
 
-def clinic_plan(o, rng, v):
+def clinic_plan(o, rng, v, centre=False):
+    """consultation rooms at the facades, treatment, sterile store, reception and waiting; floors over 300 m2: day clinic with several dental and treatment
+    rooms, or (centre) a medical centre with imaging, laboratory and recovery rooms"""
     A = o.area
     lay = Layout(o)
     lay.rng = rng
+    large = A > 300
+    lay.aisle, wide = (.56, .6) if large else (.45, .5)
     lay.open_space()
     Lg, deep = facade(lay)
     kind = "partition"
-    want = max(1, round(A / 27)) if A < 60 else max(2, round(A / 25))        # rooms for patients
+    want = 1 if A < 62 and v % 4 == 1 else max(1, round(A / 27)) if A < 60 else max(2, round(A / 25))        # rooms for patients
     keep = 0 if deep < 8 or v % 3 == 0 else 3.2
     n = int(max(1, min(want, (Lg - keep + .3) / 2.95)))
     D = (3.6, 4.5)
     ntreat = 0 if want < 2 else 1 if want < 5 else 2 if want < 9 else 3
     special = ["dental", "treat"] if v % 2 else ["treat", "dental"]
-    large = A > 300
-    if large:                                           # medical centre: rooms with daylight that belong to the facades
-        special = [special[0], "staff", special[1], "assist", "recovery", "treat2", "meeting"]
-        want = round(A / 29)
-        n = int(max(1, min(want, (Lg - keep + .3) / 2.95)))
+    if large:
+        special = ([special[0], "staff", special[1], "assist", "recovery", "treat2", "meeting"] if A > 600 else ["imaging", special[0], "staff", special[1], "recovery", "assist"]) if centre else ["dental", "treat", "dental2", "staff", "dental3", "assist", "treat2"]
+        want = round(A / 32)
+        n = int(max(1, min(want, (Lg - 4 * round(Lg / 26)) / 3.0)))
         ntreat = 5 + int(A / 450)
     deepwant = want - n                                                      # rooms that find no place at the facade
     rooms, left_n = [], n
@@ -973,7 +1023,7 @@ def clinic_plan(o, rng, v):
             break
         have = [r.type for r in rooms]
         ex = [t for t in special if t not in have][:max(0, ntreat - max(0, deepwant) * (not large) - sum(t in special for t in have))]
-        rs = facade_rooms(lay, rng, max(1, left_n - (1 if ex else 0)), ["consult"] + ex[:2 if large else 9], kind, D, need={t: .9 for t in special}, keep=keep if not k else 0, light=o.main.c + o.main.n * 3 if large else None)
+        rs = facade_rooms(lay, rng, max(1, left_n - (1 if ex else 0)), ["consult"] + ex[:2 if large else 9], kind, D, need={t: .9 for t in special}, keep=keep if not k else 0, r=wide, light=o.main.c + o.main.n * 3 if large else None)
         if rs is None and "treat" not in ex:            # a short facade that is too wide for a consultation room
             rs = facade_rooms(lay, rng, 1, ["consult", "treat"], kind, D)
         if rs is None:
@@ -986,6 +1036,11 @@ def clinic_plan(o, rng, v):
             return None
         rooms.append(r)
     lay.open_space()
+    if large or v % 4 < 3:                              # the counter gets its place at the entrance before the inner rooms are set
+        S = lay.S
+        if put_reception(S, o, rng, 3.4 if A > 150 else 2.4 if A > 75 else 1.8, 2 if A > 150 else 1, 4.2 if large else 3.2, .8 if large else None):
+            lay.reserve = [q[:6] + [0, 2.1] for q in S.world(S.groups[-1][2], S.groups[-1][1])[0].tolist()]
+            lay.open_space()
     gl = lambda P: lay.S.dist(P, ("glass", "punched"))
     door = lambda P: np.hypot(*(P[:, :2] - o.main.c).T)
     wet = lambda P: np.min([np.hypot(*(P[:, :2] - V2(*p)).T) for p, _ in o.water], 0) if o.water else np.zeros(len(P))
@@ -999,15 +1054,18 @@ def clinic_plan(o, rng, v):
     room = lambda ty: (ty, sz[ty], lambda P, w, d: .05 * np.minimum(gl(P), 8) - .10 * np.minimum(door(P), 9) + noise(P))
     if left_n > 0:
         prog.append(room(tr[0]))
-    if large:
+    labs = ("lab", [(4.4, 3.8), (3.8, 4.4), (4.0, 3.4), (3.4, 4.0)], lambda P, w, d: -.15 * np.minimum(gl(P), 6) + .05 * door(P) + noise(P))
+    if large and not centre:
+        prog = [labs] + prog
+    if large and centre:
         im = [(4.4, 4.4), (4.2, 4.8), (4.8, 4.0), (4.0, 4.2), (4.2, 3.8)]
         inn = lambda P, w, d: -.25 * np.minimum(gl(P), 6) + noise(P)
-        prog = [("imaging", im, inn), ("control", [(2.6, 3.0), (3.0, 2.6), (2.4, 2.6)], lambda P, w, d: _near(rooms, "imaging", P) * .6 + noise(P, .1)), ("lab", [(4.4, 3.8), (3.8, 4.4), (4.0, 3.4), (3.4, 4.0)], lambda P, w, d: -.15 * np.minimum(gl(P), 6) + .05 * door(P) + noise(P))] + prog
+        prog = [("imaging", im, inn)] * ("imaging" not in have) + [("control", [(2.6, 3.0), (3.0, 2.6), (2.6, 2.6)], lambda P, w, d: noise(P) + (_near(rooms, "imaging", P) > d / 2 + .5) * 1e7), labs] + prog
         if A > 600:
             prog.append(("imaging", im, inn))
             more = {"recovery": [(5.6, 4.2), (4.4, 4.2), (4.2, 5.6)], "assist": [(4.2, 4.0), (4.0, 4.2), (3.6, 3.6)], "meeting": [(4.2, 3.4), (3.4, 4.2), (3.6, 3.3)]}
             prog += [(ty, s, lambda P, w, d: .12 * np.minimum(gl(P), 8) + noise(P)) for ty, s in more.items() if ty not in have]
-    if A > 48:
+    if A > 48 and not (A < 80 and v % 3 == 2):
         prog.append(("sterile", [(2.6, 2.6), (2.6, 3.2), (3.2, 2.6), (2.6, 2.0), (2.0, 2.6)] if A < 110 else [(3.0, 3.4), (3.4, 3.0), (2.6, 3.2), (3.2, 2.6), (2.6, 2.4)], lambda P, w, d: -.25 * np.minimum(gl(P), 6) + .15 * np.minimum(wet(P), 9) + noise(P)))
     if A > 125 and not any(r.type == "staff" for r in rooms):
         prog.append(("staff", [(3.4, 3.4), (3.6, 3.0), (3.0, 3.6), (2.8, 3.2), (3.2, 2.8)], lambda P, w, d: -.2 * np.minimum(gl(P), 6) + .25 * np.minimum(wet(P), 9) + noise(P)))
@@ -1015,16 +1073,17 @@ def clinic_plan(o, rng, v):
     if A > 210:
         prog.append(("store", [(2.6, 3.0), (3.0, 2.6), (2.4, 2.4)], lambda P, w, d: -.2 * np.minimum(gl(P), 6) + noise(P)))
     for ty, s, c in prog:
-        r = inner(lay, ty, s, kind, c)
+        r = inner(lay, ty, s, kind, c, wide, lean=2.5 if large else .6)      # the hall in front of the facade rooms stays open
         if r:
             rooms.append(r)
+    lay.reserve = []
     if not furnish_all(lay, rng, rooms):
         return None
     S = lay.open_space()
     if S is None:
         return None
-    lay.rec = put_reception(S, o, rng, 3.4 if A > 150 else 2.4 if A > 75 else 1.8, 2 if A > 150 else 1)
-    pat = sum(r.type in ("consult", "treat", "treat2", "dental", "imaging", "lab") for r in rooms)
+    lay.rec = put_reception(S, o, rng, 3.4 if A > 150 else 2.4 if A > 75 else 1.8, 2 if A > 150 else 1, far=4.2 if large else 3.2, r=.8 if large else None)
+    pat = sum(r.type.startswith(("consult", "treat", "dental", "imaging", "lab")) for r in rooms)
     seats = max(3, round(pat * 1.6))
     lay.wait = 0
     if seats > 7:                                       # benches back to back in the middle of the waiting area
@@ -1032,7 +1091,7 @@ def clinic_plan(o, rng, v):
         at = p[:2] + left(p[2:]) * 5. if p is not None else o.main.c + o.main.n * 4
         for n in (2, 1):
             g = G.waiting_island(rng, n)
-            if S.place(g, S.grid(.15, (0, 90)), lambda P, _: np.hypot(*(P[:, :2] - at).T) + rng.random(len(P)) * .3, tries=12, r=.5):
+            if S.place(g, S.grid(.15, (0, 90)), lambda P, _: np.hypot(*(P[:, :2] - at).T) + rng.random(len(P)) * .3, tries=12, r=.62 if large else .5):
                 lay.wait += 6 * n
                 break
     lay.wait += put_waiting(S, o, rng, seats - lay.wait) if seats > lay.wait else 0
@@ -1044,7 +1103,8 @@ def clinic_plan(o, rng, v):
     storage_walls(S, o, rng, 1 + int(A / 70), ("low", "tall", "shelf"), 3)
     S.place([G.printer(rng), G.printer(rng, 0)], S.along(("wall", "part"), .1), lambda P, q: -.1 * S.dist(P, ("glass", "punched")) + rng.random(len(P)) * .4, tries=10)
     L = lambda x: (lambda: G.lounge(rng, x))
-    fill(S, o, rng, lambda r, c: ([(L("face"), "grid"), (L("sofa3"), "wall")] if r > 2.1 else []) + [(lambda: G.waiting(rng, 2), "wall"), (L("sofa2"), "wall"), (L("pair"), "wall"), (lambda: G.waiting(rng, 1), "wall"), (lambda: G.plant(rng, "plant_ficus"), "grid")],
+    isle = [(lambda: G.waiting_island(rng, 2), "grid"), (lambda: G.waiting_island(rng, 1), "grid")] if large else []
+    fill(S, o, rng, lambda r, c: (isle * (rng.random() < .45) + [(L("face"), "grid"), (L("sofa3"), "wall")] if r > 2.1 else isle[1:] if r > 1.7 else []) + [(lambda: G.waiting(rng, 2), "wall"), (L("sofa2"), "wall"), (L("pair"), "wall"), (lambda: G.waiting(rng, 1), "wall"), (lambda: G.plant(rng, "plant_ficus"), "grid")],
          {"waiting": 2 + int(A / 45), "lounge": 1 + int(A / 100), "plant": 2}, least=1.4, most=1 + int(A / 60))
     S.place(G.single("coat_stand"), S.along(("wall", "part"), .1), lambda P, q: near_door(o, P, 1.8), tries=10)
     dress(S, o, rng, 2 + int(A / 60), 3 + int(A / 50), ("plant_ficus", "plant_monstera", "plant_snake", "plant_palm"))
@@ -1054,7 +1114,7 @@ def clinic_plan(o, rng, v):
 def _near(rooms, type, P):
     """distance to the next room of a type"""
     c = [r.net for r in rooms if r.type == type]
-    return np.array([min(q.distance(Point(p[:2])) for q in c) for p in P]) if c else np.zeros(len(P))
+    return np.array([min(q.distance(Point(p[:2])) for q in c) for p in P]) if c else np.full(len(P), 99.)
 
 
 def _waterpoint(rng):
@@ -1162,19 +1222,6 @@ def void(S, r=1.55):
     return float((cv2.distanceTransform(S.free, cv2.DIST_L2, 5) * RES > r).sum()) * RES * RES
 
 
-def numbers(items, zones, area):
-    """the figures the interface shows, counted like src/ui/data.js"""
-    n = lambda *k: sum(i["id"].startswith(k) for i in items)
-    desks, seats, treat = n("desk_bench", "desk_exec", "desk_sitstand"), n("chair_meeting", "bar_stool"), n("exam_bed", "dental_chair")
-    z = {}
-    for k, q in zones:
-        if k != "open":
-            z[k] = z.get(k, 0) + Polygon(q).area
-    z = {k: round(a, 1) for k, a in z.items()}
-    rooms = sum(k in ("private", "meeting", "clinic") for k, _ in zones)
-    return {"desks": desks, "seats": seats, "treat": treat, "rooms": rooms, "zones": z, **({"density": round(area / desks, 1)} if desks > 2 else {})}
-
-
 def score(o, kind, lay):
     """smaller is better"""
     if lay is None:
@@ -1191,25 +1238,15 @@ def score(o, kind, lay):
         s += abs(q["desks"] - w) / w * 8 + max(0, w * .7 - q["desks"]) + (5 if A > 76 and not any(r.type in ("board", "meeting") for r in lay.rooms) else 0) + (2 if not lay.rec else 0) + (1 if not q["zones"].get("kitchen") else 0) - .4 * sum(r.type in ("private", "ceo") for r in lay.rooms)
     elif kind in ("clinic", "plan"):
         w = max(1, A / 30)
-        s += abs(q["treat"] - w) / w * 6 + (3 if not lay.rec else 0) + (2 if lay.wait < 3 else 0) + (1 if A > 60 and not any(r.type in ("sterile", "store") for r in lay.rooms) else 0) - .3 * len(lay.rooms)
+        s += abs(q["treat"] - w) / w * 6 + (5 if not lay.rec else 0) + (2 if lay.wait < 3 else 0) + (1 if A > 60 and not any(r.type in ("sterile", "store") for r in lay.rooms) else 0) - .3 * min(len(lay.rooms), A / 26)
+        if A > 300:
+            ty = {r.type for r in lay.rooms}
+            s += 2. * sum(k not in ty for k in (("imaging", "control", "lab", "staff", "recovery", "dental", "sterile") if kind == "plan" else ("dental", "dental2", "lab", "staff", "sterile"))) + max(0, q["treat"] * 1.1 - lay.wait) * .15
     elif kind == "studio":
         w = A / 17
         s += abs(q["desks"] - w) / w * 4 + (2 if q["zones"].get("lounge", 0) < 4 else 0) + (2 if not any(t == "table" for t, _, _ in lay.S.groups) else 0) + (1 if not q["zones"].get("kitchen") else 0)
     return s
 
 
-PLANS = {"open": open_plan, "exec": exec_plan, "clinic": clinic_plan, "studio": studio_plan, "shell": shell_plan, "plan": clinic_plan}      # plan: only for floor 1, which has no drawn furniture
+PLANS = {"open": open_plan, "exec": exec_plan, "clinic": clinic_plan, "studio": studio_plan, "shell": shell_plan, "plan": lambda o, rng, v: clinic_plan(o, rng, v, True)}      # plan: only for floor 1, which has no drawn furniture
 
-
-def design(o, kind, tries=6, seed=0):
-    """best of several attempts -> (Layout, score)"""
-    best = (INF, None, -1)
-    for v in range(tries if kind != "shell" else 1):
-        rng = np.random.default_rng([seed, v, int(o.raw["index"]), list(PLANS).index(kind)])
-        lay = PLANS[kind](o, rng, v)
-        if kind == "shell":
-            return 0, lay, 0
-        s = score(o, kind, lay)
-        if s < best[0]:
-            best = (s, lay, v)
-    return best

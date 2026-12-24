@@ -45,7 +45,7 @@ export function createTextureArrays(ctx, sets, onReady) {
   }
   async function load(set) { // all three maps, or none: a half-textured surface looks worse than a flat one (arh alone may be absent)
     const r = await Promise.all(KINDS.map(k => loadOne(set, k).catch(e => { if (!/404|not found/i.test(String(e?.message || e?.response?.status || e))) console.warn(`textures: ${set}/${k}`, e?.message || e); return false; })));
-    if (r[0] && r[1] && r[2]) { state.set(set, 'ready'); stats.sets++; onReady(set, layer.get(set)); } else { state.set(set, 'missing'); stats.missing.push(set); }
+    if (r[0] && r[1] && r[2]) { state.set(set, 'ready'); stats.sets++; onReady(set, layer.get(set)); ctx.pipeline?.history?.soften?.(); } else { state.set(set, 'missing'); stats.missing.push(set); }
   }
   function pump() { while (active < 4 && queue.length) { const s = queue.shift(); active++; assets.track('texset:' + s, () => load(s)).catch(e => console.warn('textures', s, e)).finally(() => { active--; pump(); }); } }
   /** ask for a set (idempotent); front = visible now */

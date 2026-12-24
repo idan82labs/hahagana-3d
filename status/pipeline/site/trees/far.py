@@ -14,13 +14,13 @@ MESH = CACHE / "farmesh"; MESH.mkdir(exist_ok=True)
 
 
 def scene(n):
-    """LOD0 of a tree: vertex rows (atlas uv resolved), faces, leaf flag, base colour per triangle, factors for roughness and translucency (tree_far has one material for all species)"""
-    z = np.load(GLB / f"{n}.npz"); L = lay()["cells"]; W, H = lay()["size"]; ids = [str(i) for i in z["ids"]]; A, F, fl, col, rt, k = [], [], [], [], [], 0; R0, T0, _ = LEAFMAT["tree_far"]
+    """LOD0 of a tree: vertex rows (atlas uv resolved), faces, leaf flag, base colour per triangle, factors for the light through the leaves (tree_far has one material for all species)"""
+    z = np.load(GLB / f"{n}.npz"); L = lay()["cells"]; W, H = lay()["size"]; ids = [str(i) for i in z["ids"]]; A, F, fl, col, rt, k = [], [], [], [], [], 0; T0 = LEAFMAT["tree_far"][1]
     for m in sorted({q.split("|")[0] for q in z.files if "|" in q}):
         a, f = z[f"{m}|a"].astype(float).copy(), z[f"{m}|f"]; id_ = np.round(a[:, 14]).astype(int); leaf = id_[0] >= 0
         if leaf: R = np.array([L[c]["rect"] if c in L else (0, 0, 1, 1) for c in ids], float)[id_]; a[:, 6] = (R[:, 0] + a[:, 6] * R[:, 2]) / W; a[:, 7] = 1 - (R[:, 1] + (1 - a[:, 7]) * R[:, 3]) / H
         if leaf: a[:, 8:11] *= LEAF.get(m, (1, 1, 1))
-        A.append(a); F.append(f + k); fl.append(np.full(len(f), leaf)); col.append(np.tile(BARKS.get(m, (.3, .3, .3)), (len(f), 1))); rt.append(np.tile((LEAFMAT[m][0] / R0, LEAFMAT[m][1] / T0) if leaf else (.5 / R0, 0), (len(f), 1))); k += len(a)
+        A.append(a); F.append(f + k); fl.append(np.full(len(f), leaf)); col.append(np.tile(BARKS.get(m, (.3, .3, .3)), (len(f), 1))); rt.append(np.full(len(f), LEAFMAT[m][1] / T0 if leaf else 0.)); k += len(a)
     return np.concatenate(A), np.concatenate(F), np.concatenate(fl), np.concatenate(col), np.concatenate(rt)
 
 
@@ -33,7 +33,7 @@ def near():
 def portrait(S, X, Y, Z, win, ppm, ss=4):
     """orthographic picture along -Z: colour, cover, normal in card axes, occlusion, roughness, translucency"""
     A, F, fl, col, rt = S; at = near(); x0, y0, x1, y1 = win; W, H = int(round((x1 - x0) * ppm)), int(round((y1 - y0) * ppm)); k = ppm * ss; P = np.column_stack([(A[:, :3] @ X - x0) * k, (y1 - A[:, :3] @ Y) * k, A[:, :3] @ Z * k]); I, B, _ = zraster(W * ss, H * ss, P, F, A[:, 6:8], at["a"], fl); hit = I >= 0; t = I[hit]; f = F[t]; b = B[hit]; b = np.column_stack([1 - b.sum(1), b]); a = A[f[:, 0]] * b[:, :1] + A[f[:, 1]] * b[:, 1:2] + A[f[:, 2]] * b[:, 2:]
-    h, w = at["a"].shape; u, v = np.clip((a[:, 6] * w).astype(int), 0, w - 1), np.clip(((1 - a[:, 7]) * h).astype(int), 0, h - 1); leaf = fl[t][:, None]; rgb = np.where(leaf, srgb2lin(at["rgb"][v, u] / 255.), col[t]) * a[:, 8:11]; m = at["arh"][v, u] / 255.; ao = a[:, 11] * np.where(leaf[:, 0], m[:, 0], 1); ro = np.clip(np.where(leaf[:, 0], m[:, 1], .9) * rt[t, 0], 0, 1); tr = np.clip(np.where(leaf[:, 0], m[:, 2], 0) * rt[t, 1], 0, 1)
+    h, w = at["a"].shape; u, v = np.clip((a[:, 6] * w).astype(int), 0, w - 1), np.clip(((1 - a[:, 7]) * h).astype(int), 0, h - 1); leaf = fl[t][:, None]; rgb = np.where(leaf, srgb2lin(at["rgb"][v, u] / 255.), col[t]) * a[:, 8:11]; m = at["arh"][v, u] / 255.; ao = a[:, 11] * np.where(leaf[:, 0], m[:, 0], 1); ro = np.full(len(a), .5); tr = np.clip(np.where(leaf[:, 0], m[:, 2], 0) * rt[t], 0, 1)
     N = unit(a[:, 3:6]); n = np.stack([N @ X, N @ Y, N @ Z], 1); n[:, 2] = np.where(n[:, 2] < 0, -n[:, 2] * .3, n[:, 2]); n[:, 2] = np.maximum(n[:, 2], .15); n = unit(n)
     def down(q): g = np.zeros((H * ss, W * ss, q.shape[1]), np.float32); g[hit] = q; return cv2.resize(g, (W, H), interpolation=cv2.INTER_AREA).reshape(H, W, -1)
     cov = down(np.ones((len(a), 1)))[..., 0]; c = np.maximum(cov, 1e-6)[..., None]; q = np.clip(cov * 8, 0, 1); o = {k_: bleed((down(v_) / c), q) for k_, v_ in dict(rgb=rgb, n=n, m=np.column_stack([ao, ro, tr])).items()}

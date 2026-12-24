@@ -59,6 +59,8 @@ pub struct Material {
     pub sheen: f32,
     /// emitted radiance at 100 %, kilonits
     pub emit: Vec3,
+    /// how much a lamp gathers its light around its normal: the intensity follows cos^beam of the angle, 1 = shines evenly to all sides. The flux stays the same
+    pub beam: f32,
     pub channel: u8,
     pub flags: u32,
     pub alpha_test: f32,
@@ -77,7 +79,7 @@ pub struct Material {
 }
 impl Material {
     pub fn plain(name: &str, color: Vec3, rough: f32) -> Material {
-        Material { name: name.into(), color, avg: color, rough, rough_tex: 1.0, metal: 0.0, spec: 0.5, normal: 1.0, coat: 0.0, coat_rough: 0.05, sheen: 0.0, emit: Vec3::ZERO, channel: 1, flags: 0, alpha_test: 0.0, translucency: 0.0, glass: Glass::from_id(name), set: None, tile: 1.0, macro_color: 0.16, macro_rough: 0.16, puddle: 0.3, tex: None }
+        Material { name: name.into(), color, avg: color, rough, rough_tex: 1.0, metal: 0.0, spec: 0.5, normal: 1.0, coat: 0.0, coat_rough: 0.05, sheen: 0.0, emit: Vec3::ZERO, beam: 1.0, channel: 1, flags: 0, alpha_test: 0.0, translucency: 0.0, glass: Glass::from_id(name), set: None, tile: 1.0, macro_color: 0.16, macro_rough: 0.16, puddle: 0.3, tex: None }
     }
     pub fn emitter(name: &str, radiance: Vec3) -> Material {
         Material { emit: radiance, ..Material::plain(name, Vec3::ZERO, 1.0) }
@@ -154,10 +156,20 @@ impl Material {
             // same product as materials.js: linear colour x kilonits
             let c = e.get("color").and_then(hex).unwrap_or(Vec3::ONE);
             m.emit = c * e.get("knits").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            // full angle at which half of the intensity is left, degrees
+            if let Some(a) = e.get("beam").and_then(|v| v.as_f64()).filter(|a| (1.0..120.0).contains(a)) {
+                m.beam = (0.5f64.ln() / (a / 2.0).to_radians().cos().ln()) as f32;
+            }
             m.channel = e.get("channel").and_then(|v| v.as_str()).and_then(Lamps::index).unwrap_or(1) as u8;
         }
         m
     }
+}
+
+/// Radiance of a lamp with `beam` at the cosine `c` of the angle to its normal, compared with one that shines evenly and has the same flux
+#[inline]
+pub fn beam_gain(beam: f32, c: f32) -> f32 {
+    if beam == 1.0 { 1.0 } else { 0.5 * (beam + 1.0) * c.max(0.0).powf(beam - 1.0) }
 }
 
 /// Body colours of `car_paint` by instance variant: (colour, metalness); same values as uber_surface.glsl.js

@@ -6,7 +6,8 @@ import { icon } from './icons.js';
 export function segmented({ label, options, value, onpick, look = 'text', cls = '' }) {
   const el = h('div.seg', { class: `${look} ${cls}`, role: 'radiogroup', 'aria-label': label }), btn = new Map();
   for (const o of options) { const b = h('button.seg-b', { type: 'button', role: 'radio', 'aria-checked': 'false', 'aria-label': look === 'icons' ? o.label : null, 'data-tip': look === 'icons' ? `${label}: ${o.label}` : null, onclick: () => onpick(o.id) }, o.icon && look !== 'text' && icon(o.icon, 18), look !== 'icons' && h('span', null, o.label)); btn.set(o.id, b); el.append(b); }
-  const sync = roving(el, '.seg-b', { onmove: b => b.click() }), set = v => { for (const [id, b] of btn) b.setAttribute('aria-checked', String(id === v)); if (!el.contains(document.activeElement)) sync(); }; set(value); return { el, set };
+  const sync = roving(el, '.seg-b', { onmove: b => b.click() }), set = v => { for (const [id, b] of btn) b.setAttribute('aria-checked', String(id === v)); if (!el.contains(document.activeElement)) sync(); }; set(value);
+  return { el, set, /** takes one option away for a while */ show(id, on) { const b = btn.get(id); if (b.hidden === !on) return; b.hidden = !on; sync(); } };
 }
 
 /** thin native range slider with its value in words; native ranges mirror themselves in right-to-left pages */

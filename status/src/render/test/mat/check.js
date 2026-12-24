@@ -1,5 +1,6 @@
 // Numeric checks of the real shader text (no copies): white furnace, sphere sweep against brute-force integration, transfer-map decoding.
-// ?test=compile&texsets=x: translate and link every variant on every tier, no picture (seconds, little memory: run it before anything else after a change of the shader text)
+// ?test=compile&texsets=x: translate and link every variant, no picture (little memory: run it before anything else after a change of the shader text)
+//   &tiers=2,1 only these tiers, in this order (0 low .. 3 ultra; depth and shadow come first) · &budget=600 stop after so many seconds, the result lists what is left · &only=text variants whose name contains it
 // ?test=furnace|sweep|transfer|volume  -> window.__RESULT (read by run.mjs --eval) and a picture on the canvas
 import * as THREE from 'three';
 import { createStore, DEFAULTS } from '../../../core/store.js';
@@ -37,7 +38,7 @@ try {
 
   if (test === 'transfer') { // synthetic manifest: four 64² maps with known gradients, stored as raw RGBA8
     const N = 64, scale = [3.2, 2.5, .8, 1.6], T = (m, x, y, c) => scale[m] * Math.max(0, .5 + .5 * Math.sin((x * (m + 1.3) + y * (c + .7)) * 3 + c * 1.7 + m)) ** 2 * (m === 3 && c === 3 ? 0 : 1), enc = m => { const b = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (let c = 0; c < 4; c++) b[(y * N + x) * 4 + c] = Math.round(255 * Math.sqrt(T(m, (x + .5) / N, (y + .5) / N, c) / scale[m])); return b.buffer; };
-    window.__T = T; assets.track('assets/bake/manifest.json', async () => ({ schema: 'status-bake/1', lightmaps: { L05: { scale: { A: scale }, low: { size: N, A: [0, 1, 2, 3].map(m => `t${m}.bin`) } } } })); for (let m = 0; m < 4; m++) assets.track(`assets/bake/t${m}.bin`, async () => enc(m));
+    window.__T = T; assets.track('assets/bake/manifest.json', async () => ({ schema: 'status-bake/1', lightmaps: { L05: { scale: { A: scale }, single: true, lm: { size: N, low: N, A: ['test'] } } } })); ctx.bakeCodec = { loadMap: async () => ({ width: N, height: N, layers: [0, 1, 2, 3].map(m => new Uint8Array(enc(m))) }) };
   }
   const VOL = { nx: 8, ny: 8, step: 1, o: [-3, -4], h: [-1, 3], A: Array.from({ length: 15 }, (_, k) => .4 + .13 * k), d: Array.from({ length: 15 }, (_, k) => (k > 11 ? [0, 0, -.7] : [.5 * Math.sin(k), .5 * Math.cos(k * 1.7), .6 * Math.sin(k * 2.3 + 1)])) }; VOL.c0 = (k, x, y, z) => VOL.A[k] * (1 + .06 * x + .04 * y + .05 * z);
   if (test === 'volume') { // synthetic probes: a linear field, so that interpolation over grid and triangle is exact
@@ -74,13 +75,13 @@ try {
     window.__RESULT = { samples: n, meanIrradiance: ref / n, meanAbsError: sum / n, worstAbsError: worst, relMean: sum / ref };
   }
   if (test === 'compile') {
-    const errors = [], md = renderer.extensions.has('WEBGL_multi_draw'), only = Q.get('only'), geo = tri.clone(); renderer.debug.checkShaderErrors = true; let label = '', count = 0; const t0 = performance.now();
+    const errors = [], md = renderer.extensions.has('WEBGL_multi_draw'), only = Q.get('only'), geo = tri.clone(), tiers = (Q.get('tiers') || '2,1,0,3').split(',').map(Number), budget = 1000 * (Q.get('budget') || 1e6), left = [], times = {}; renderer.debug.checkShaderErrors = true; let label = '', count = 0; const t0 = performance.now();
     renderer.debug.onShaderError = (gl, program, vs, fs) => { const out = [label]; for (const [n, s] of [['vertex', vs], ['fragment', fs]]) { const log = gl.getShaderInfoLog(s) || ''; if (gl.getShaderParameter(s, gl.COMPILE_STATUS)) continue; const src = gl.getShaderSource(s).split('\n'); for (const l of log.split('\n').slice(0, 6)) { const m = /ERROR: \d+:(\d+): (.*)/.exec(l); out.push(m ? `${n} ${m[1]}: ${m[2]} | ${(src[m[1] - 1] || '').trim().slice(0, 300)}` : l); } } if (out.length === 1) out.push(gl.getProgramInfoLog(program)); errors.push(out.join('\n   ')); };
-    const inst = { instanced: true, multiDraw: md }, V = [{}, { lightmap: 'L05' }, { interior: true }, { interior: true, lightmap: 'L05' }, { ...inst, interior: true }, { ...inst, interior: true, volume: true }, { ...inst, interior: true, twoSided: true }, { ...inst, wind: true, atlas: '' }, { ...inst, wind: true }], L = [];
-    for (const v of V) for (const q of [0, 1, 2, 3]) L.push([{ ...v, pass: 'main' }, q]); for (const v of [{}, inst, { ...inst, twoSided: true }, { ...inst, wind: true, atlas: '' }]) for (const p of ['depth', 'shadow']) L.push([{ ...v, pass: p }, -1]);
+    const inst = { instanced: true, multiDraw: md }, lm = Object.keys(M.bake.manifest?.lightmaps || {})[0] || '', V = [{}, { interior: true }, ...(lm ? [{ lightmap: lm }, { interior: true, lightmap: lm }, { interior: true, lightmap: lm, volume: true }] : []), { ...inst, interior: true }, { ...inst, interior: true, volume: true }, { ...inst, interior: true, twoSided: true }, { ...inst, wind: true, atlas: '' }, { ...inst, wind: true }], L = [];
+    for (const v of [{}, inst, { ...inst, twoSided: true }, { ...inst, wind: true, atlas: '' }]) for (const p of ['depth', 'shadow']) L.push([{ ...v, pass: p }, -1]); for (const q of tiers) for (const v of V) L.push([{ ...v, pass: 'main' }, q]);
     for (const [v, q] of L) { const a = M.uber({ ...v, key: 'check' }), m = new THREE.ShaderMaterial({ name: a.name, glslVersion: THREE.GLSL3, defines: { ...a.defines, ...(q >= 0 ? { QUALITY: q } : {}) }, vertexShader: a.vertexShader, fragmentShader: a.fragmentShader, uniforms: a.uniforms, side: a.side }); m.extensions = { clipCullDistance: false, multiDraw: !!v.multiDraw };
-      label = `${a.name} ${Object.entries(m.defines).map(([k, x]) => k + (x === 1 ? '' : '=' + x)).join(' ')}`; if (only && !label.includes(only)) continue; quad.material = m; quad.geometry = geo; renderer.setRenderTarget(rt); renderer.compile(qs, cam); renderer.properties.get(m).currentProgram.getUniforms(); renderer.setRenderTarget(null); count++; m.dispose(); if (errors.length > 5) break; }
-    window.__RESULT = { variants: count, ms: Math.round(performance.now() - t0), errors }; for (const x of errors) console.error('SHADER ' + x);
+      label = `${a.name} ${Object.entries(m.defines).map(([k, x]) => k + (x === 1 ? '' : '=' + x)).join(' ')}`; if (only && !label.includes(only)) continue; if (performance.now() - t0 > budget) { left.push(label); continue; } const t1 = performance.now(); quad.material = m; quad.geometry = geo; renderer.setRenderTarget(rt); renderer.compile(qs, cam); renderer.properties.get(m).currentProgram.getUniforms(); renderer.setRenderTarget(null); count++; times[label] = Math.round(performance.now() - t1); m.dispose(); if (errors.length > 5) break; await new Promise(f => setTimeout(f)); }
+    window.__RESULT = { variants: count, ms: Math.round(performance.now() - t0), errors, left, slowest: Object.entries(times).sort((a, b) => b[1] - a[1]).slice(0, 3) }; for (const x of errors) console.error('SHADER ' + x);
   }
   const e = renderer.getContext().getError(); if (e) problems.push('gl error ' + e); window.__STATS = { problems }; window.__READY = true;
 } catch (e) { window.__FATAL = e.stack || String(e); console.error(e); }

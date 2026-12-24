@@ -30,11 +30,11 @@ export class Builder {
   }
 }
 /** synthetic baked light: every surface and probe sees the same share of sky, sun bounce and lamps (test of the LIGHTMAP / VOLUME variants, not a look) */
-export function fakeBake(assets, level = 'L05') {
+export function fakeBake(assets, level = 'L05', ctx = {}) {
   Builder.lightmap = true; const N = 16, k = [[.22, .22, .22, .22], [.12, .01, .01, .01], [.01, .01, .01, .01], [.42, .39, .33, 1]], scale = [1, 1, 1, 1], nx = 48, ny = 30, vol = new Uint8Array(nx * ny * 2 * 15 * 4), ch = [.2, .2, .2, .2, .1, ...Array(7).fill(.01), .4, .37, .31];
   for (let i = 0; i < vol.length / 4; i++) { const c = i % 15; vol[i * 4] = 255 * Math.sqrt(ch[c]); vol[i * 4 + 1] = vol[i * 4 + 2] = 127; vol[i * 4 + 3] = c > 11 ? 180 : 140; }
-  k.forEach((v, m) => assets.track(`assets/bake/fake${m}.bin`, async () => { const b = new Uint8Array(N * N * 4); for (let i = 0; i < b.length; i++) b[i] = 255 * Math.sqrt(v[i % 4]); return b.buffer; })); assets.track('assets/bake/fakev.bin', async () => vol.buffer);
-  assets.track('assets/bake/manifest.json', async () => ({ schema: 'status-bake/1', lightmaps: { [level]: { scale: { A: scale }, low: { size: N, A: [0, 1, 2, 3].map(m => `fake${m}.bin`) }, high: { size: N, A: [0, 1, 2, 3].map(m => `fake${m}.bin`) } } }, volume: { file: 'fakev.bin', levels: [level], origin: [0, -2], step: 1.5, size: [nx, ny], heights: [.6, 1.8], scale: Array(15).fill(1) } }));
+  ctx.bakeCodec = { loadMap: async (l, v, size) => ({ width: size, height: size, layers: k.map(q => { const b = new Uint8Array(size * size * 4); for (let i = 0; i < b.length; i++) b[i] = 255 * Math.sqrt(q[i % 4]); return b; }) }) }; assets.track('assets/bake/fakev.bin', async () => vol.buffer);
+  assets.track('assets/bake/manifest.json', async () => ({ schema: 'status-bake/1', lightmaps: { [level]: { scale: { A: scale }, single: true, lm: { size: N, low: N, A: ['fake'] } } }, volume: { file: 'fakev.bin', levels: [level], origin: [0, -2], step: 1.5, size: [nx, ny], heights: [.6, 1.8], scale: Array(15).fill(1) } }));
 }
 export const root = (...nodes) => { const g = new THREE.Group(); g.add(...nodes); return g; };
 

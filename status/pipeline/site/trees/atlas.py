@@ -1,7 +1,7 @@
 """Packs cards into an atlas and encodes it (KTX2 with own mip levels that keep the gaps between the leaves).
 atlas_trees = twigs + foliage clumps (near), atlas_trees_far = distance pictures.
-usage: python3 atlas.py layout|compose|encode [near|far] …      uv: v points up in the picture; pictures are stored bottom-up."""
-import json, os, shutil, struct, subprocess, sys
+usage: python3 atlas.py layout|compose|proof|encode [near|far] …      uv: v points up in the picture; pictures are stored bottom-up."""
+import json, math, os, shutil, struct, subprocess, sys
 import cv2
 import numpy as np
 from common import *
@@ -79,42 +79,79 @@ def shown(l):
     return s / 4
 
 
-def leaves(cov, k, cells, T):
-    """alpha of a small level.  A plain mean would close every gap of a twig (the viewer cuts at .5) and turn it into one big leaf, so the cover is kept as a fine grain: texels are open or closed in the right proportion, `cells` get the gain that shows their true cover"""
-    h, w = cov.shape; e = int(np.log2(k)); t = np.roll(np.tile(T, (h // len(T) + 1, w // len(T) + 1))[:h, :w], (17 * e, 29 * e), (0, 1)); q = np.clip((cov + .6 * (cov - cv2.blur(cov, (3, 3))) - .5) * {1: 1.6, 2: 1.25}.get(e, 1.) + .5, 0, 1); G = np.ones_like(cov); c = [m for m in cells if cov[m].size and cov[m].mean() > .002]
+def grain(J, T, e):
+    """thresholds of one level (uniform in 0..1).  The noise is smeared along the leaf edges (J = structure tensor of the full picture), so that what stays open or closed reads as thin leaves and not as a cloud of dots"""
+    h, w = J.shape[:2]; j = cv2.GaussianBlur(J, (0, 0), .8); d = j[..., 0] - j[..., 1]; c = np.sqrt(d * d + 4 * j[..., 2] ** 2) / (j[..., 0] + j[..., 1] + 1e-7); f = .5 * np.arctan2(2 * j[..., 2], d); ux, uy = -np.sin(f), np.cos(f)
+    t = np.roll(np.tile(T, (h // len(T) + 1, w // len(T) + 1))[:h, :w], (17 * e, 29 * e), (0, 1)).astype(np.float32) - .5; y, x = np.mgrid[:h, :w].astype(np.float32); S, V = t.copy(), np.ones_like(t)
+    for q in (1, 2, 3):
+        g = (c * np.exp(-(q / 2.4) ** 2)).astype(np.float32); V += 2 * g * g
+        for o in (q, -q): S += g * cv2.remap(t, x + (ux * o).astype(np.float32), y + (uy * o).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    z = (S / np.sqrt(V)).ravel(); r = np.empty(z.size, np.float32); r[np.argsort(z)] = (np.arange(z.size) + .5) / z.size; return r.reshape(h, w)
+
+
+def leaves(cov, J, k, cells, T):
+    """alpha of a small level.  A plain mean would close every gap of a twig (the viewer cuts at .5) and turn it into one big leaf, so the cover is kept as a grain: texels are open or closed in the right proportion, `cells` get the gain that shows their true cover"""
+    e = int(np.log2(k)); t = grain(J, T, e); q = np.clip((cov + .6 * (cov - cv2.blur(cov, (3, 3))) - .5) * {1: 1.6, 2: 1.25}.get(e, 1.) + .5, 0, 1); G = np.ones_like(cov); c = [m for m in cells if cov[m].size and cov[m].mean() > .002]
     for _ in range(4):
         s = shown((q * G > t).astype(np.float32))
         for m in c: G[m] = np.clip(G[m] * (cov[m].mean() / max(float(s[m].mean()), 1e-4)) ** .9, .5, 3.)
     return (q * G > t).astype(np.float32)
 
 
-def chain(kind, m, first=0):
-    """mip levels: colour weighted by alpha, alpha as grain with the true cover, roughness raised by lost normal detail"""
-    S = SETS[kind]; z = np.load(ATL / f"{S['name']}.npz"); L = lay(kind)["cells"]; a = z["albedo"][..., 3].astype(np.float32) / 255; nor = lambda: z["normal"].astype(np.float32) / 127.5 - 1; half = lambda x: (x[::2, ::2] + x[1::2, ::2] + x[::2, 1::2] + x[1::2, 1::2]) / 4
-    X = [srgb2lin(z["albedo"][..., :3].astype(np.float32) / 255).astype(np.float32)] if m == "albedo" else [nor()] if m == "normal" else [z["arh"].astype(np.float32) / 255, nor()]; k, o = 1, []; near = kind == "near"; cov = (a > .5).astype(np.float32) if near else a.copy(); T = blue() if m == "albedo" else None
+def tensor(a): x, y = cv2.Sobel(a, cv2.CV_32F, 1, 0) / 8, cv2.Sobel(a, cv2.CV_32F, 0, 1) / 8; return np.dstack([x * x, y * y, x * y])
+
+
+def rects(L, k): return [np.s_[y // k:max(y // k + 1, -(-(y + h) // k)), x // k:max(x // k + 1, -(-(x + w) // k))] for x, y, w, h in (l["rect"] for l in L.values())]
+
+
+half = lambda x: (x[::2, ::2] + x[1::2, ::2] + x[::2, 1::2] + x[1::2, 1::2]) / 4
+
+
+def relief(z, a):
+    """light and shade between the leaves of a twig (mean 1): what the normal map and the occlusion show close by and lose in the small levels"""
+    n = z["normal"].astype(np.float32) / 127.5 - 1; s = (z["arh"][..., 0].astype(np.float32) / 255) ** 2 * (.25 + .75 * np.clip(n @ np.array([-.42, .55, .72], np.float32), 0, 1)); return s / max(float((s * a).sum() / max(a.sum(), 1)), 1e-3)
+
+
+def contrast(Y, w, amount):
+    """factor per texel: the pattern Y (light x colour of the leaves) against its surroundings, brought to a spread of `amount`.  Averaging would leave one flat tone per card, and a card would read as one big leaf"""
+    b = lambda q: cv2.GaussianBlur(q, (0, 0), 2.2, borderType=cv2.BORDER_REPLICATE); c = Y * b(w) / np.maximum(b(Y * w), 1e-6) - 1; sd = math.sqrt(float((c * c * w).sum() / max(w.sum(), 1e-6))) + 1e-6; f = np.clip(1 + c * np.clip(amount / sd, .6, 4), .42, 2.0); return f * b(w) / np.maximum(b(f * w), 1e-6)
+
+
+def rougher(r, n, e, base=.62):
+    """roughness picture (.5 = value of the material, `base`) of level e whose normals n were averaged: the spread they lost goes into the lobe, and what the flat twig picture cannot know (leaves of a real twig look everywhere) comes on top"""
+    q = np.clip(np.linalg.norm(n, axis=2), .2, 1); a = (2 * base * r) ** 4 + 2 * (1 - q) / q + (0, .06, .25, .6)[min(e, 3)]; return r if not e else np.clip(np.clip(a, 0, 1) ** .25 / (2 * base), r, 1)
+
+
+def chain(z, L, m, first=0, near=True, spread=(0, .10, .19, .26, .28, .28, .25)):
+    """mip levels of an atlas z = {albedo, normal, arh} with the cells L: colour weighted by alpha and with the light between the leaves, alpha as grain with the true cover, roughness raised by lost normal detail"""
+    a = z["albedo"][..., 3].astype(np.float32) / 255; nor = lambda: z["normal"].astype(np.float32) / 127.5 - 1
+    X = [srgb2lin(z["albedo"][..., :3].astype(np.float32) / 255).astype(np.float32)] if m == "albedo" else [nor()] if m == "normal" else [z["arh"].astype(np.float32) / 255, nor()]; k, o = 1, []; cov = (a > .5).astype(np.float32) if near else a.copy()
+    if m == "albedo": T, J = blue(), tensor(cov); X.append((relief(z, cov) * (X[0] @ np.array([.2126, .7152, .0722], np.float32)))[..., None])
     while True:
         if k >= 1 << first:
             if m == "albedo":
-                b = a
-                if k > 1 or not near:
-                    c = [np.s_[y // k:max(y // k + 1, -(-(y + h) // k)), x // k:max(x // k + 1, -(-(x + w) // k))] for x, y, w, h in (l["rect"] for l in L.values())]; b = leaves(cov, k, c, T); s = shown(b); print(f"level {k}: cover {cov.mean():.3f}, shown {s.mean():.3f}, single cards {np.round(np.percentile([s[q].mean() / max(cov[q].mean(), 1e-3) for q in c], [5, 50, 95]), 2)}", flush=True)
-                o.append(np.dstack([lin2srgb(np.clip(X[0], 0, 1)), np.clip(b, 0, 1)]))
+                b, e, c = a, int(np.log2(k)), X[0]
+                if k > 1 or not near: q = rects(L, k); b = leaves(cov, J, k, q, T); s = shown(b); print(f"level {k}: cover {cov.mean():.3f}, shown {s.mean():.3f}, single cards {np.round(np.percentile([s[t].mean() / max(cov[t].mean(), 1e-3) for t in q], [5, 50, 95]), 2)}", flush=True)
+                if e: c = c * contrast(X[1][..., 0], np.maximum(cov, .004), spread[min(e, len(spread) - 1)])[..., None]
+                o.append(np.dstack([lin2srgb(np.clip(c, 0, 1)), np.clip(b, 0, 1)]))
             elif m == "normal": o.append(X[0] / np.maximum(np.linalg.norm(X[0], axis=2, keepdims=True), 1e-6) * .5 + .5)
-            else: Q = X[0]; o.append(np.clip(np.dstack([Q[..., 0], np.sqrt(np.clip(Q[..., 1] ** 2 + .35 * (1 - np.minimum(1, np.linalg.norm(X[1], axis=2))), 0, 1)), Q[..., 2]]), 0, 1))
-        if min(a.shape) <= 4:
-            if m == "albedo": proof(kind, o, L)
-            return o
+            else: Q = X[0]; o.append(np.clip(np.dstack([Q[..., 0], rougher(Q[..., 1], X[1], int(np.log2(k)), .62 if near else LEAFMAT["tree_far"][0]), Q[..., 2]]), 0, 1))
+        if min(a.shape) <= 4: return o
         w = np.maximum(a, .02)[..., None]; W = half(w); X = [half(x * w) / W for x in X]; a, cov = half(a), half(cov); k *= 2
+        if m == "albedo": J = half(J)
 
 
-def proof(kind, o, L):
-    """picture for the eye: a few cards on three levels, exact cover above, what the viewer shows below"""
-    R = []; near = kind == "near"; pick = [n for n in (("carob0", "ficus1", "olive0", "pine0", "eucb0", "cypress0") if near else sorted(L)[::max(1, len(L) // 6)][:6]) if n in L]; a0 = o[0][..., 3]; a0 = (a0 > .5).astype(np.float32) if near else np.load(ATL / f"{SETS[kind]['name']}.npz")["albedo"][..., 3].astype(np.float32) / 255
-    for n in pick:
-        x, y, w, h = L[n]["rect"]; r = []
-        for e in (2, 3, 4) if near else (0, 1, 2): k = 1 << e; s = np.s_[y // k:(y + h) // k + 1, x // k:(x + w) // k + 1]; t = cv2.resize(a0, a0.shape[::-1] if k == 1 else (a0.shape[1] // k, a0.shape[0] // k), interpolation=cv2.INTER_AREA)[s]; r.append(np.concatenate([cv2.resize(q.astype(np.float32), (200, 260), interpolation=cv2.INTER_NEAREST) for q in (t, shown(o[e][..., 3])[s])]))
-        R.append(np.concatenate(r, 1))
-    cv2.imwrite(str(ATL / f"proof_{kind}.png"), 255 - 235 * np.concatenate([np.concatenate(R[i:i + 3], 1) for i in range(0, len(R) - len(R) % 3, 3)]))
+def proof(kind="near", *names):
+    """picture for the eye: cards on three levels, exact cover above, what the viewer shows below -> cache/atlas/proof_<kind>.png"""
+    near = kind == "near"; L = lay(kind)["cells"]; A = np.load(ATL / f"{SETS[kind]['name']}.npz")["albedo"][..., 3].astype(np.float32) / 255; A = (A > .5).astype(np.float32) if near else A; T = blue(); R = []
+    for n in names or (("carob0", "ficus1", "olive0", "pine0", "eucb0", "cypress0", "date0", "syag0", "wash0", "jac1") if near else sorted(L)[::max(1, len(L) // 8)][:8]):
+        x, y, w, h = L[n]["rect"]; H, W = (h + 95) // 64 * 64, (w + 95) // 64 * 64; c = np.zeros((H, W), np.float32); oy, ox = (H - h) // 2, (W - w) // 2; c[oy:oy + h, ox:ox + w] = A[y:y + h, x:x + w]; J = tensor(c); r = []; f = 300 / max(H, W)
+        for e in range(5 if near else 3):
+            k = 1 << e
+            if e >= (2 if near else 0): q = c.shape; r.append(np.concatenate([np.pad(cv2.resize(v, (int(W * f), int(H * f)), interpolation=cv2.INTER_NEAREST), ((0, 300 - int(H * f)), (0, 300 - int(W * f)))) for v in (c, shown(leaves(c, J, k, [np.s_[oy // k:-(-(oy + h) // k), ox // k:-(-(ox + w) // k)]], T)).astype(np.float32))]))
+            c, J = half(c), half(J)
+        r = (255 - 235 * np.concatenate(r, 1)).astype(np.uint8).copy(); cv2.putText(r, n, (6, 292), 0, .5, 0, 1); R.append(r)
+    R += [np.full_like(R[0], 255)] * (len(R) % 2); f = ATL / f"proof_{kind}.png"; cv2.imwrite(str(f), np.concatenate([np.concatenate(R[i:i + 2], 1) for i in range(0, len(R), 2)])); print(f)
 
 
 def _dds(path, levels):
@@ -132,11 +169,11 @@ def encode(kind="near", *maps):
     if not B.exists(): sys.exit("run pipeline/textures/build_basisu.sh first")
     for m, first in zip(OPT, S["sub"]):
         if maps and m not in maps: continue
-        M = chain(kind, m, first); t = ATL / f"{S['name']}_{m}.{os.getpid()}.dds"; _dds(t, [l[::-1] for l in M]); f = ATL / f"{S['name']}_{m}.ktx2"; f.unlink(missing_ok=True); p = subprocess.run([str(B), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *map(str, OPT[m]), "-file", str(t), "-output_file", str(f)], capture_output=True, text=True); t.unlink()
+        M = chain(np.load(ATL / f"{S['name']}.npz"), lay(kind)["cells"], m, first, kind == "near"); t = ATL / f"{S['name']}_{m}.{os.getpid()}.dds"; _dds(t, [l[::-1] for l in M]); f = ATL / f"{S['name']}_{m}.ktx2"; f.unlink(missing_ok=True); p = subprocess.run([str(B), "-ktx2", "-max_threads", os.environ.get("JOBS", "2"), *map(str, OPT[m]), "-file", str(t), "-output_file", str(f)], capture_output=True, text=True); t.unlink()
         if p.returncode or not f.exists(): sys.exit(p.stdout[-3000:] + p.stderr[-3000:])
         g = out / f.name; shutil.copy(f, g.with_suffix(".part")); g.with_suffix(".part").replace(g); f = g                 # never a half written file in the product
         print(f.name, M[0].shape, f"{f.stat().st_size / 1048576:.2f} MB", flush=True)
 
 
 if __name__ == "__main__":
-    c, *a = sys.argv[1:]; {"layout": layout, "compose": compose, "encode": encode}[c](*a)
+    c, *a = sys.argv[1:]; {"layout": layout, "compose": compose, "proof": proof, "encode": encode}[c](*a)

@@ -82,14 +82,14 @@ impl Default for EnvOptions {
 
 /// Tabulated environment. Column 0 of the table looks along -x and goes around over +z … (`dir = (-cos φ, ·, -sin φ)`, φ = 2π u), row 0 = zenith.
 pub struct Env {
-    w: usize,
-    h: usize,
-    px: Vec<Vec3A>,
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<Vec3A>,
     /// importance grid: marginal and conditional CDFs, density relative to uniform per cell
-    iw: usize,
-    ih: usize,
-    marginal: Vec<f32>,
-    conditional: Vec<f32>,
+    pub iw: usize,
+    pub ih: usize,
+    pub marginal: Vec<f32>,
+    pub conditional: Vec<f32>,
     /// usually one; the light baker traces several sun positions in one pass
     pub suns: Vec<Sun>,
     /// mean luminance over the sphere / over the upper half

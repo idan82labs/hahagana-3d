@@ -45,8 +45,8 @@ export async function create(ctx) {
     const o = i * TEXELS * 4, l = d.set ? layerOf.get(d.set) ?? -1 : -1, c = d.set && l < 0 ? d.avg || lin(d.color).map(v => v * .4) : lin(d.color), e = d.emit, ec = e ? lin(e.color) : [0, 0, 0], key = `${id} ${d.set || ''}`, u = d.units === undefined ? UNITS[d.set] : d.units; let f = 0; for (const k of d.flags || []) f |= FLAG[k] || 0;
     const grain = d.grain ?? GRAIN.test(key), met = d.metal ?? 0, macro = d.macro ?? (e ? 0 : f & FLAG.stochastic ? .55 : SMOOTH.test(id) ? .05 : (d.rough ?? .7) > .7 ? .35 : grain ? .22 : .16); if (grain) f |= FLAG.grain; if (WET.test(key)) f |= FLAG.wet; if (d.detail ?? (d.set && !SMOOTH.test(id) && met < .5)) f |= FLAG.detail;
     data.set([...c, d.rough ?? .7, met, d.coat ?? 0, d.coatRough ?? .05, d.sheen ?? 0, ...ec.map(v => v * (e?.knits ?? 0)), e ? LAMP_CHANNEL[e.channel] ?? 1 : -1,
-      l, 1 / (d.tile || 1), d.normal ?? 1, d.roughTex ?? 1, d.spec ?? .5, f, d.variants ? 8 + coloursOf(id, d) : d.flags?.includes('skin') ? -2 : SLOTS.indexOf(d.slot), d.translucency ?? (f & FLAG.foliage ? .5 : 0),
-      ...(d.avg || c), d.alphaTest ?? 0, macro, d.macroRough ?? macro, d.parallax ?? ((d.relief ?? 0) >= .004 ? d.relief : 0), d.aniso ?? (met > .5 && ANISO.test(key) ? .7 : 0), d.puddle ?? (/asphalt|road_paint|soil|gravel/.test(key) ? 1 : .3), (u ? u[0] + 64 * u[1] + 4096 * (u[2] || 0) : 0) + 32768 * Math.round(255 * (e || !d.set || met > .5 ? 0 : d.grit ?? GRIT.find(q => q[0].test(key))?.[1] ?? 0)), d.wear ?? (e || f & (FLAG.foliage | FLAG.glass) || /ceiling|gypsum/.test(id) ? 0 : 1), d.edge ?? (e || f & (FLAG.foliage | FLAG.glass) || NOEDGE.test(id) ? 0 : EDGE.find(q => q[0].test(id))?.[1] ?? .001)], o);
+      l, 1 / (d.tile || 1), d.normal ?? 1, d.roughTex ?? 1, d.spec ?? .5, f, d.variants ? 8 + coloursOf(id, d) : d.flags?.includes('skin') ? -2 : SLOTS.indexOf(d.slot), d.translucency ?? (f & FLAG.foliage ? .5 : f & FLAG.two_sided && /^(canvas|fabric)/.test(d.set || '') ? .3 : 0) /* cloth: about a fifth of the light comes through white canvas */,
+      ...(d.avg || c), d.alphaTest ?? 0, macro, d.macroRough ?? macro, e?.beam && !d.set ? Math.log(.5) / Math.log(Math.cos(Math.min(e.beam, 175) * Math.PI / 360)) /* lamps have no relief: exponent of the beam, `emit.beam` = full angle at half intensity in degrees, 0 = opal */ : d.parallax ?? ((d.relief ?? 0) >= .004 ? d.relief : 0), d.aniso ?? (met > .5 && ANISO.test(key) ? .7 : 0), d.puddle ?? (/asphalt|road_paint|soil|gravel/.test(key) ? 1 : .3), (u ? u[0] + 64 * u[1] + 4096 * (u[2] || 0) : 0) + 32768 * Math.round(255 * (e || !d.set || met > .5 ? 0 : d.grit ?? GRIT.find(q => q[0].test(key))?.[1] ?? 0)), d.wear ?? (e || f & (FLAG.foliage | FLAG.glass) || /ceiling|gypsum/.test(id) ? 0 : 1), d.edge ?? (e || f & (FLAG.foliage | FLAG.glass) || NOEDGE.test(id) ? 0 : EDGE.find(q => q[0].test(id))?.[1] ?? .001)], o);
   }
   /** row with the colours that the instances of a material choose from (`variants`: up to 8 colours, picked by variant & 7) */
   function coloursOf(id, d) { const key = id + '#variants', c = Array.from({ length: 8 }, (_, k) => d.variants[k % d.variants.length]); if (key in index) { defs[key].colours = c; write(index[key]); return index[key]; } return define(key, { color: c[0], rough: .8, colours: c }); }
@@ -94,7 +94,7 @@ export async function create(ctx) {
   const mainText = uberMain(chunks), glassText = glassFallback(chunks);
   function atlas(name) { // foliage atlases: assets/plants/<atlas>_{albedo,normal,arh}.ktx2
     if (atlases.has(name)) return atlases.get(name); const a = { uAtlasAlb: { value: white }, uAtlasNrm: { value: flatN }, uAtlasArh: { value: neutral } }; atlases.set(name, a);
-    if (atlasSets.has(name)) for (const [u, k, srgb] of [['uAtlasAlb', 'albedo', true], ['uAtlasNrm', 'normal', false], ['uAtlasArh', 'arh', false]]) assets.tex(`assets/plants/${name}_${k}.ktx2`, { srgb, repeat: false, aniso: 4 }).then(t => { a[u].value = t; }).catch(e => console.warn(`foliage atlas ${name}_${k}:`, e.message));
+    if (atlasSets.has(name)) for (const [u, k, srgb] of [['uAtlasAlb', 'albedo', true], ['uAtlasNrm', 'normal', false], ['uAtlasArh', 'arh', false]]) assets.tex(`assets/plants/${name}_${k}.ktx2`, { srgb, repeat: false, aniso: 4 }).then(t => { a[u].value = t; ctx.pipeline?.history?.soften?.(); }).catch(e => console.warn(`foliage atlas ${name}_${k}:`, e.message));
     return a;
   }
   /**
@@ -135,7 +135,8 @@ export async function create(ctx) {
   }
   /**
    * object3D: scene of a loaded GLB (contract section 4). Every node becomes at most one opaque, one foliage and one glass mesh, node transforms are baked into the vertices.
-   * opts: { cast = true, level = from the chunk name ('L05/walls'), office = offset added to _OFFICE > 0, keep = false (keep CPU arrays) }
+   * opts: { cast = true, level = from the chunk name ('L05/walls'), office = offset added to _OFFICE > 0, keep = false (keep CPU arrays), lightmap = asset.extras?.lightmap?.id of the GLB: baked light is only used when its maps were made for this atlas,
+   *   refined = true: long edges of the rooms were cut already (the light of the probes is read per vertex) }
    * Returns { object, meshes, glass, proxies, byName: Map(node name -> Group), place({level, office}) -> same structure sharing the geometry }.
    */
   function prepare(object3D, opts = {}) {
@@ -150,7 +151,7 @@ export async function create(ctx) {
         if (d?.emit && level >= 0 && ['office', 'common', 'retail'].includes(d.emit.channel) && /light|ceiling/.test(name)) { const c = lin(d.emit.color).map(v => v * d.emit.knits), P = floats(p.geometry.attributes.position, 3).slice(); for (let q = 0; q < P.length; q += 3) { _v.fromArray(P, q).applyMatrix4(matrix).toArray(P, q); } lamps.push({ pos: P, index: p.geometry.index ? p.geometry.index.array.slice() : null, rgb: c }); }
       }
       const spec = { name, level, userData: { ...node.userData }, lamps, meshes: [] };
-      for (const [k, g] of groups) { const geo = mergeParts(g.parts, { color: true, wind: k.startsWith('leaf') }); if (k === 'solid' && level >= 0 && level < 11 && bake.manifest?.volume && (geo.attributes.uv1 || /partition|door/.test(name))) splitLong(geo, 2.203); /* refine() cuts at 2.2 */ if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two }); }
+      for (const [k, g] of groups) { const geo = mergeParts(g.parts, { color: true, wind: k.startsWith('leaf') }); if (!opts.refined && k === 'solid' && level >= 0 && level < 11 && bake.manifest?.volume && (geo.attributes.uv1 || /partition|door/.test(name))) splitLong(geo, 2.203); /* refine() cuts at 2.2 */ if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two }); }
       nodes.push(spec); for (const p of prims) { p.geometry.dispose(); p.geometry.attributes = {}; p.geometry.index = null; }
     }
     object3D.clear(); const res = object3D.userData.__prepared = build(nodes, object3D, opts); ctx.pipeline?.collect?.(); return res;
@@ -160,7 +161,7 @@ export async function create(ctx) {
     for (const n of nodes) {
       const level = opts.level !== undefined ? levelIndex(opts.level) : n.level, holder = new THREE.Group(); holder.name = n.name; holder.userData = { ...n.userData }; const interior = level >= 0 && level < 11, lmId = level >= 0 ? ctx.levels.levels[level]?.id : n.name.split('/')[0];
       for (const s of n.meshes) {
-        const m = new THREE.Mesh(s.geometry, null), leaf = s.kind.startsWith('leaf:') ? s.kind.slice(5) : undefined, v = { interior, level, office, twoSided: s.two, atlas: leaf, wind: leaf !== undefined, lightmap: s.geometry.attributes.uv1 && leaf === undefined && bake.holder(lmId) ? lmId : '', volume: interior && leaf === undefined && !!bake.manifest?.volume };
+        const m = new THREE.Mesh(s.geometry, null), leaf = s.kind.startsWith('leaf:') ? s.kind.slice(5) : undefined, v = { interior, level, office, twoSided: s.two, atlas: leaf, wind: leaf !== undefined, lightmap: s.geometry.attributes.uv1 && leaf === undefined && bake.holder(lmId) && bake.fits(lmId, opts.lightmap, n.name) ? lmId : '', volume: interior && leaf === undefined && !!bake.manifest?.volume };
         m.name = n.name + (s.kind === 'glass' ? '#glass' : leaf !== undefined ? '#leaf' : ''); m.userData = { ...n.userData, name: n.name, part: n.name.split('/')[1] || '', chunk: n.name.split('/')[0], level, office }; m.matrixAutoUpdate = false;
         if (s.kind === 'proxy') { m.material = proxyMat; m.layers.set(LAYER.PROXY); m.visible = false; res.proxies.push(m); }
         else if (s.kind === 'glass') { m.material = glassMaterial({ level, office, pane: !!s.geometry.attributes.aPane }); m.layers.set(LAYER.GLASS); m.renderOrder = 10; m.userData.shadowMaterial = null; m.userData.depthMaterial = null; res.glass.push(m); }

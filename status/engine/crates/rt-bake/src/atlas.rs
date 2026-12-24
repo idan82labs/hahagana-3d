@@ -115,6 +115,11 @@ impl Atlas {
         let n = 1usize << k;
         (0..n).map(|j| self.cover[((y << k) + j) * self.size + (x << k)..][..n].iter().map(|c| c.count_ones()).sum::<u32>()).sum()
     }
+    /// Edge of a block of 2^k texels, metres
+    pub fn edge(&self, x: usize, y: usize, k: u32) -> f32 {
+        let n = 1usize << k;
+        (0..n * n).find_map(|j| self.face_at((x << k) + j % n, (y << k) + j / n)).map_or(0.0, |f| f.u.length() * n as f32)
+    }
     /// Point on the visible surface of a block, evenly distributed over its covered sub-cells: position and normal
     pub fn point(&self, x: usize, y: usize, k: u32, cells: u32, u: Vec2) -> (Vec3, Vec3) {
         let n = 1usize << k;

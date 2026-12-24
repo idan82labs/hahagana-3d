@@ -107,6 +107,11 @@ def offices():
     return ix, {}, False
 
 
+def default_layout(L, layouts, key):
+    """layout that office `key` shows by default, out of the contents of data/layouts/Lxx.json"""
+    return (layouts.get(key) or {}).get((L.off.get(key) or {}).get("layout_default") or "plan") or {}
+
+
 class Room:
     def __init__(s, r, poly, office):
         s.id, s.kind, s.poly, s.office, s.d = r["id"], r["kind"], poly, office, r

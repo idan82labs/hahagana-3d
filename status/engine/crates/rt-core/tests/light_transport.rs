@@ -194,7 +194,7 @@ fn nothing_is_visible_in_a_white_world() {
     add("plastic", &|m| m.rough = 0.2);
     add("metal", &|m| (m.metal, m.rough) = (1.0, 0.3));
     add("chrome", &|m| (m.metal, m.rough) = (1.0, 0.0));
-    let lossless = Glass { r_front: Vec3::splat(0.3), r_back: Vec3::splat(0.3), t: Vec3::splat(0.7), backing: Vec3::ZERO, ghost: 0.3, coated: false, tilt: 0.001, bow: 0.001, wave: 0.001 };
+    let lossless = Glass { r_front: Vec3::splat(0.3), r_back: Vec3::splat(0.3), t: Vec3::splat(0.7), backing: Vec3::ZERO, ghost: 0.3, coated: false, tilt: 0.001, bow: 0.001, wave: 0.001, mark: 0 };
     add("glass_x", &|m| m.glass = Some(lossless));
     for (i, &id) in mats.iter().enumerate() {
         let mut s = Soup::default();
@@ -301,6 +301,55 @@ fn light_strategies_agree() {
         }
         last = Some(sum);
     }
+}
+
+#[test]
+fn frosted_glass_passes_and_scatters_what_it_should() {
+    // a wide pane above the point, frosted all over: every corner lies at the height of the band
+    let build = |pane: bool, lamp: bool| scene(|t| {
+        let mut m = Mesh::default();
+        if lamp {
+            slab(&mut m, t.add(Material::emitter("lamp", Vec3::splat(5.0))), [-0.5, 0.5], [-0.5, 0.5], 3.0, false);
+        }
+        if pane {
+            let first = m.verts.len();
+            slab(&mut m, t.add(Material::plain("glass_partition_band", Vec3::ONE, 0.0)), [-400.0, 400.0], [-400.0, 400.0], 1.5, true);
+            m.verts[first..].iter_mut().for_each(|v| (v.uv, v.ext) = ([0.5, 1.0], 1 << OFFICE_BITS));
+            m.panes.push(Pane { w: 1.0, h: 1.2, rnd: 0.0, kind: 4 });
+        }
+        m
+    });
+    let g = Glass { tilt: 0.0, wave: 0.0, ..Glass::from_id("glass_partition_band").unwrap() };
+    assert_eq!(g.marking(vec2(0.5, 1.0), &Pane { w: 1.0, h: 1.2, rnd: 0.0, kind: 4 }), 1.0);
+    // the same light from everywhere: 40 % of the mirror image and 93 % of what gets through are left
+    let env = Env::new(&Uniform(Vec3::ONE), vec![], O);
+    let e = irradiance(&build(true, false), &env, Vec3::ZERO, Vec3::Y, 1 << 16, &Options::default());
+    let n = 4000;
+    let want: f32 = (0..n).map(|i| { let c = ((i as f32 + 0.5) / n as f32).sqrt(); let (r, t) = g.rt(c, false); (0.4 * r.y + 0.93 * t.y) * PI / n as f32 }).sum();
+    close((e.sky[0] + e.sky[1]).y, want, 0.01, "uniform light through frosted glass");
+    // a lamp: 55 % come more or less straight, found by light samples and by chance together
+    let (free, frosted) = (irradiance(&build(false, true), &dark(), Vec3::ZERO, Vec3::Y, 1 << 16, &Options::default()), irradiance(&build(true, true), &dark(), Vec3::ZERO, Vec3::Y, 1 << 16, &Options::default()));
+    close(frosted.lamp[0].y, free.lamp[0].y * g.rt(0.99, false).1.y * 0.55, 0.015, "lamp behind frosted glass");
+    assert!(frosted.lamp[1].y > 0.05 * free.lamp[0].y, "scattered: {}", frosted.lamp[1].y);
+}
+
+#[test]
+fn a_scene_without_trees_keeps_everything_else() {
+    let make = |accel| {
+        let mut b = SceneBuilder::new(MaterialTable::default());
+        let l = b.materials.add(Material::emitter("lamp", Vec3::ONE));
+        let mut m = Mesh::default();
+        slab(&mut m, l, [-1.0, 4.0], [-1.0, 1.0], 0.5, false);
+        let id = b.add_mesh(m);
+        b.add_instance(id, Affine3A::from_translation(vec3(2.0, 0.0, 0.0)));
+        b.add_instance(id, Affine3A::from_rotation_y(1.0));
+        b.build(BuildOptions { accel, merge: false, ..Default::default() })
+    };
+    let (a, b) = (make(true), make(false));
+    let down = Ray::new(vec3(0.0, 2.0, 0.0), Vec3::NEG_Y);
+    assert!(a.closest(&down).is_hit() && !b.closest(&down).is_hit() && b.transmittance(&down) == Vec3::ONE);
+    assert!((a.bounds.lo - b.bounds.lo).length() + (a.bounds.hi - b.bounds.hi).length() < 1e-4, "{:?} {:?}", a.bounds, b.bounds);
+    assert_eq!(Lights::new(&a).list.len(), Lights::new(&b).list.len());
 }
 
 #[test]

@@ -8,6 +8,7 @@ fn main() {
         Some("bench") => bench::bench(&a),
         Some("bake") => bake::bake(&a),
         Some("check") => bake::check(&a),
+        Some("around") => bake::around(&a),
         Some("finish") => finish::finish(&a),
         Some("pack") => finish::pack(&a),
         Some("squeeze") => finish::squeeze(&a),

@@ -36,9 +36,28 @@ export function byCell(nodes, size) {
   }
   return [...cells.values(), ...alone];
 }
-/** drawn once instead of twice where nobody needs the depth prepass (low tier). Meshes with holes (two-sided materials) need it: their alpha test is there */
-export const drawOnce = m => { if (!m.material?.userData?.variant?.twoSided && m.userData.depthMaterial !== null) m.userData.prepass = false; };
+/** drawn once instead of twice where nobody needs the depth prepass (low tier). Meshes with holes (two-sided materials, leaves) need it: their alpha test is there */
+export const drawOnce = m => { const v = m.material?.userData?.variant; if (!v?.twoSided && v?.atlas === undefined && m.userData.depthMaterial !== null) m.userData.prepass = false; };
 export const indexCount = p => (p.geometry.index ? p.geometry.index.count : p.geometry.attributes.position.count);
+
+/**
+ * The light volume of the interiors is read per vertex: edges longer than `max` metres are cut in the middle, again and again, where inside(x, y) says that the middle lies in a room. The edge decides and not the triangle,
+ * so neighbours stay closed. Triangles with a baked light map (uv1) stay whole. In place, for a geometry of a loaded GLB in metres, before its triangles are counted: materials.prepare must then get `refined: true`
+ */
+export function cutLong(g, max, inside) {
+  const A = g.attributes.position, uv1 = g.attributes.uv1, n0 = A.count, m2 = max * max, X = [], from = [], mid = new Map(), keep = [], todo = [], I = g.index ? g.index.array : Uint32Array.from({ length: n0 }, (_, i) => i), baked = v => uv1 && uv1.getX(v) < .9999;
+  const at = (v, c) => (v < n0 ? A.getComponent(v, c) : X[(v - n0) * 3 + c]), long = (a, b) => { let l = 0; for (let c = 0; c < 3; c++) l += (at(a, c) - at(b, c)) ** 2; return l > m2 && inside((at(a, 0) + at(b, 0)) / 2, -(at(a, 2) + at(b, 2)) / 2) ? l : 0; };
+  for (let i = 0; i < I.length; i += 3) (baked(I[i]) || baked(I[i + 1]) || baked(I[i + 2]) || !(long(I[i], I[i + 1]) || long(I[i + 1], I[i + 2]) || long(I[i + 2], I[i])) ? keep : todo).push(I[i], I[i + 1], I[i + 2]); if (!todo.length) return 0;
+  while (todo.length) {
+    const c = todo.pop(), b = todo.pop(), a = todo.pop(), ab = long(a, b), bc = long(b, c), ca = long(c, a), l = Math.max(ab, bc, ca); if (!l) { keep.push(a, b, c); continue; }
+    const [p, q, r] = l === ab ? [a, b, c] : l === bc ? [b, c, a] : [c, a, b], key = Math.min(p, q) * 67108864 + Math.max(p, q); let m = mid.get(key); if (m === undefined) { m = n0 + from.length / 2; const x = [0, 1, 2].map(k => Math.fround((at(p, k) + at(q, k)) / 2)); from.push(p, q); X.push(...x); mid.set(key, m); } todo.push(p, m, r, m, q, r);
+  }
+  const n = n0 + from.length / 2; for (const [k, a] of Object.entries(g.attributes)) {
+    const s = a.itemSize, src = a.isInterleavedBufferAttribute ? a.data : null, step = src ? src.stride : s, first = src ? a.offset : 0, D = src ? src.array : a.array, B = new D.constructor(n * s), id = /office|mat/i.test(k), whole = !(B instanceof Float32Array); for (let i = 0; i < n0; i++) for (let c = 0; c < s; c++) B[i * s + c] = D[i * step + first + c];
+    for (let i = n0, o = 0; i < n; i++, o += 2) for (let c = 0; c < s; c++) { const v = id ? B[from[o] * s + c] : (B[from[o] * s + c] + B[from[o + 1] * s + c]) / 2; B[i * s + c] = whole ? Math.round(v) : v; } g.setAttribute(k, new THREE.BufferAttribute(B, s, a.normalized));
+  }
+  g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(keep) : new Uint16Array(keep), 1)); return from.length / 2;
+}
 
 /**
  * Sorts the triangles of a merged geometry (render/mat_geometry.js, before its first upload): [caps][below h][above h], triangles across the plane are cut in two.
@@ -96,15 +115,16 @@ const FINE = { // kind of the file -> part of the node -> materials
 };
 export const isFine = (kind, part, material) => !!FINE[kind] && (THIN.test(material) || !!(FINE[kind][part] || FINE[kind]['*'])?.test(material));
 
-const RISE = { from: 1.5, step: .055, n: 48 };
+const RISE = { from: 1.5, step: .055, n: 28 };
 /**
  * Roof terrace behind a parapet: sorts the triangles by the slope of the steepest line of sight that still reaches them over the edge (`top` = height of the parapet,
- * away(x, y) = distance to the outline). From the street a sixth of them is left. Returns the number of indices up to each step for riseCount().
+ * away(x, y) = distance to the outline). From the street a sixth of them is left. What is lower than the parapet shows as soon as the camera is higher, however flat it looks: over the far side of the roof. What reaches the outline or lies outside of it is always there.
+ * Returns the number of indices up to each step for riseCount().
  */
 export function sortByRise(g, away, top) {
   const P = g.attributes.position.array, I = g.index.array, n = I.length / 3, nv = P.length / 3, e = new Float32Array(nv), key = new Uint8Array(n), ends = new Uint32Array(RISE.n), J = new I.constructor(I.length);
-  for (let i = 0; i < nv; i++) e[i] = Math.max(.05, away(P[i * 3], -P[i * 3 + 2]));
-  for (let t = 0; t < n; t++) { const a = I[t * 3], b = I[t * 3 + 1], c = I[t * 3 + 2], k = (Math.max(P[a * 3 + 1], P[b * 3 + 1], P[c * 3 + 1]) - top), d = k > 0 ? Math.min(e[a], e[b], e[c]) : Math.max(e[a], e[b], e[c]); ends[key[t] = Math.min(RISE.n - 1, Math.max(0, Math.floor((RISE.from - k / d) / RISE.step)))] += 3; }
+  for (let i = 0; i < nv; i++) e[i] = away(P[i * 3], -P[i * 3 + 2]);
+  for (let t = 0; t < n; t++) { const a = I[t * 3], b = I[t * 3 + 1], c = I[t * 3 + 2], k = Math.max(P[a * 3 + 1], P[b * 3 + 1], P[c * 3 + 1]) - top, d = Math.min(e[a], e[b], e[c]); ends[key[t] = d < .01 ? 0 : Math.max(0, Math.floor((RISE.from - (k > 0 ? k / Math.max(.05, d) : 0)) / RISE.step))] += 3; }
   const at = new Uint32Array(RISE.n); for (let i = 1; i < RISE.n; i++) { at[i] = at[i - 1] + ends[i - 1]; } for (let i = 1; i < RISE.n; i++) ends[i] += ends[i - 1];
   for (let t = 0; t < n; t++) { const o = at[key[t]]; J[o] = I[t * 3]; J[o + 1] = I[t * 3 + 1]; J[o + 2] = I[t * 3 + 2]; at[key[t]] += 3; } g.index.array = J; g.index.needsUpdate = true; return ends;
 }

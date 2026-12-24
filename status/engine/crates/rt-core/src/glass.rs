@@ -30,13 +30,18 @@ pub struct Glass {
     pub bow: f32,
     /// roller waves of tempered glass: slope, rad
     pub wave: f32,
+    /// frosted marking on partitions: 0 none, 1 two rows of dots, 2 three thin lines, 3 a wide band; see `marking`
+    pub mark: u8,
 }
+/// What a frosted spot does: part of the mirror image that is left, share of the transmitted light that goes on within a narrow cone, share that is scattered in all
+/// directions, radius of the cone at a distance of 1 (4.5 degrees)
+pub const FROST: (f32, f32, f32, f32) = (0.4, 0.55, 0.38, 0.0787);
 
 impl Glass {
     /// Material ids of CONTRACT 3.5. `None`: not a glass id.
     pub fn from_id(id: &str) -> Option<Glass> {
-        let clear = Glass { r_front: Vec3::splat(0.08), r_back: Vec3::splat(0.08), t: vec3(0.88, 0.895, 0.885), backing: Vec3::ZERO, ghost: 0.0, coated: false, tilt: 0.0005, bow: 0.0, wave: 0.0003 };
-        let facade = Glass { r_front: vec3(0.245, 0.285, 0.345), r_back: vec3(0.15, 0.14, 0.13), t: vec3(0.415, 0.43, 0.405), backing: Vec3::ZERO, ghost: 0.08, coated: true, tilt: 0.0021, bow: -0.0014, wave: 0.0007 };
+        let clear = Glass { r_front: Vec3::splat(0.08), r_back: Vec3::splat(0.08), t: vec3(0.88, 0.895, 0.885), backing: Vec3::ZERO, ghost: 0.0, coated: false, tilt: 0.0005, bow: 0.0, wave: 0.0003, mark: 0 };
+        let facade = Glass { r_front: vec3(0.245, 0.285, 0.345), r_back: vec3(0.15, 0.14, 0.13), t: vec3(0.415, 0.43, 0.405), backing: Vec3::ZERO, ghost: 0.08, coated: true, tilt: 0.0021, bow: -0.0014, wave: 0.0007, mark: 0 };
         Some(match id {
             // solar-control insulating glass: outside reflectance 0.28 (bluish), transmittance 0.43 (neutral to greenish, lit rooms stay warm)
             "glass_facade" => facade,
@@ -48,7 +53,7 @@ impl Glass {
             "glass_balustrade" => Glass { t: vec3(0.83, 0.88, 0.855), tilt: 0.0014, wave: 0.0005, ..clear },
             "glass_door" => Glass { tilt: 0.0007, wave: 0.0005, ..clear },
             "glass_car" => Glass { t: vec3(0.27, 0.31, 0.32), tilt: 0.0, wave: 0.0, ..clear },
-            _ if id.starts_with("glass") => clear,
+            _ if id.starts_with("glass") => Glass { mark: ["_dots", "_lines", "_band"].iter().position(|m| id.ends_with(m)).map_or(0, |i| i as u8 + 1), ..clear },
             _ => return None,
         })
     }
@@ -84,6 +89,21 @@ impl Glass {
         let p = |x: f32| if x > 0.0 { let y = k * x.ln(); x * (1.0 + y * (1.0 + y * (0.5 + y * (1.0 / 6.0)))) } else { 0.0 }; // x^(1+k), exact to 1e-3 here
         let t = (Vec3::ONE - self.r_front) * (1.0 - s) * vec3(p(a.x), p(a.y), p(a.z));
         (r, t.min(Vec3::ONE - r))
+    }
+    /// Share of the light at `uv` (v runs up) that meets a frosted spot instead of clear glass, 0..1
+    #[inline]
+    pub fn marking(&self, uv: Vec2, pane: &Pane) -> f32 {
+        if self.mark == 0 || pane.kind != 4 || pane.w <= 0.0 {
+            return 0.0;
+        }
+        let (x, y) = (uv.x * pane.w, uv.y * pane.h);
+        let smooth = |a: f32, b: f32| { let t = ((y - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+        let inside = |b: bool| if b { 1.0 } else { 0.0 };
+        match self.mark {
+            1 => inside(vec2(((x / 0.08).rem_euclid(1.0) - 0.5) * 0.08, (y - 1.02).abs().min((y - 1.52).abs())).length_squared() < 0.015 * 0.015),
+            2 => inside([(1.0, 1.012), (1.04, 1.052), (1.5, 1.512)].iter().any(|r| y > r.0 && y < r.1)),
+            _ => smooth(0.35, 0.62) * (1.0 - smooth(1.72, 2.0)),
+        }
     }
     /// Panes are never flat. Normals of the outer and the inner sheet at `uv` (v runs up), both on the outside of the pane; `ng` = geometric normal (outwards).
     pub fn normals(&self, ng: Vec3, uv: Vec2, pane: &Pane) -> [Vec3; 2] {

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/rt-core", "crates/rt-bake", "crates/rt-wasm", "crates/lm-codec"]
+members = ["crates/rt-core", "crates/rt-bake", "crates/rt-wasm", "crates/lm-codec", "crates/status-core"]
 
 [workspace.package]
 version = "0.1.0"

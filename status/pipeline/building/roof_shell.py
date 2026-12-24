@@ -1,10 +1,10 @@
 """Roof garden, part 1: head houses, bar pavilion, slab, deck, upstands, balustrades, pergolas, screens."""
 import math
 import numpy as np
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
-from roof_data import Box, bbox, note, polys, problem, rect, ring
+from roof_data import Box, note, polys, problem, rect, ring
 from roof_parts import Face, mitre, right, unit
 
 cross2 = lambda u, v: float(u[0] * v[1] - u[1] * v[0])
@@ -84,7 +84,7 @@ class Shell:
             def down(shape, z, b=b):
                 out, rest = [], shape
                 for r in b.rooms:
-                    if abs(r.ceil - z) < 1e-6: q = rest.intersection(r.poly.buffer(.0005)); out.append((q, "concrete_fair" if r.walls == "concrete_fair" else "ceiling_gypsum", C)); rest = rest.difference(r.poly.buffer(.0005))
+                    if abs(r.ceil - z) < 1e-6: big = r.poly.buffer(.0075, join_style=2); q = rest.intersection(big); out.append((q, "concrete_fair" if r.walls == "concrete_fair" else "ceiling_gypsum", C)); rest = rest.difference(big)          # with the bevels of projecting corners
                 return out + ([(rest, "stucco_white" if z > led - 1e-6 else b.mat)] if not rest.is_empty else [])
             g.stack(W, L, side, up, down)
             for r in rims:        # light flashing on the rim, ribs of the trapezoidal sheet
@@ -144,7 +144,7 @@ class Shell:
                 for q in [l] if l.geom_type == "LineString" else list(getattr(l, "geoms", [])):
                     if q.is_empty or q.length < .1: continue
                     A, B = np.array(q.coords[0]) + n * .05, np.array(q.coords[-1]) + n * .05; L = math.dist(A, B); g.tube(p, [(*A, 1.08), (*B, 1.08)], .021, "handrail_steel", 10); g.beam(p, (*A, .1), (*B, .1), .012, .035, "steel_painted_dark"); k = max(1, round(L / .11))
-                    for i in range(k + 1): c = A + (B - A) * i / k; g.cyl(p, c, .02 if i in (0, k) else .006, 0 if i in (0, k) else .1, 1.075, "steel_painted_dark", 8 if i in (0, k) else 5)          # dark bars below a steel handrail, like the flights of interior_core.py
+                    for i in range(k + 1): c = A + (B - A) * i / k; g.cyl(p, c, .02 if i in (0, k) else .006, 0 if i in (0, k) else .1, 1.075, "steel_painted_dark", 8 if i in (0, k) else 5, top="steel_painted_dark" if i in (0, k) else None)          # dark bars below a steel handrail, like the flights of interior_core.py
 
     # ------------------------------------------------------------------ slab and deck
     def build_slab(s):
@@ -191,7 +191,7 @@ class Shell:
             for r in [ring(orient(q, 1.0).exterior.coords)] + [ring(i.coords) for i in orient(q, 1.0).interiors]:
                 for a, b in zip(r, r[1:] + r[:1]):
                     a, b = np.array(a), np.array(b)
-                    if math.dist(a, b) > .01 and s.tech.contains(Point(*((a + b) / 2 + right(unit(b - a)) * .02))): g.q(T, "alu_silver", (*a, -FIN), (*b, -FIN), (*b, .001), (*a, .001))
+                    if math.dist(a, b) > .01 and s.tech.contains(Point(*((a + b) / 2 + right(unit(b - a)) * .02))): g.q(T, "alu_silver", (*a, -FIN), (*b, -FIN), (*b, 0), (*a, 0))
         for a, b, _ in faces:            # white upstand with flashing
             u = unit(b - a); n = right(u); line = LineString([a - n * (up["t"] / 2 + .002), b - n * (up["t"] / 2 + .002)]).difference(unary_union([s.foot, s.screen]).buffer(.02))
             for q in [line] if line.geom_type == "LineString" else list(line.geoms):
@@ -242,7 +242,7 @@ class Shell:
             for a, b in zip(r, r[1:] + r[:1]):
                 a, b = np.array(a), np.array(b); u = unit(b - a); n = -right(u); L = math.dist(a, b)
                 if L < .4: continue
-                A, B = a + u * .03 + n * .022, b - u * .03 + n * .022; g.box(fr, (*((A + B) / 2 + n * .004), z + .004), (L - .06, w + .02, .03), "pergola_dark", math.degrees(math.atan2(u[1], u[0]))); q = [A - n * w / 2 + n * .004, B - n * w / 2 + n * .004, B + n * w / 2 + n * .004, A + n * w / 2 + n * .004]
+                A, B = a + u * .03 + n * .022, b - u * .03 + n * .022; g.box(fr, (*((A + B) / 2 + n * .004), z + .002), (L - .06, w + .02, .032), "pergola_dark", math.degrees(math.atan2(u[1], u[0]))); q = [A - n * w / 2 + n * .004, B - n * w / 2 + n * .004, B + n * w / 2 + n * .004, A + n * w / 2 + n * .004]
                 v = [(*x, z) for x in q]; v = v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0]))[2] < 0 else v[::-1]; g.q(led, "roof_led", *v); s.lamp((A + B) / 2 + n * .004, z, (L - .06, w), "roof_led", math.degrees(math.atan2(u[1], u[0])), "canopy")
         zc = top - rb["below_top"] - rb["h"] / 2; zb = top - bl["z_below_top"]; s.n_ribs = s.n_blades = 0
         for f in lp["fields"]:
@@ -291,7 +291,7 @@ class Shell:
             cuts += [(q["s"] - q["w"] / 2 - .035, q["s"] + q["w"] / 2 + .035, -1, 9) for q in slots if (q["block"], q["face"]) == (i["block"], i["face"])]; a, e = max(i["from"], f.lo), min(i["to"], f.hi)
             if i["type"] == "battens": s.n_battens = getattr(s, "n_battens", 0) + g.battens(W, f, a, e, d["battens"], cuts)
             elif i["type"] == "boards":
-                g.boards(W, f, a, e, d["boards"], cuts, i.get("posts", []))
+                g.boards(W, f, max(a, f.lo + .007), min(e, f.hi - .007), d["boards"], cuts, i.get("posts", []))          # not beyond the bevel of the wall edge
                 for q in i.get("posts", []): c = f.p(q, .02, 0); g.box(T, (*c[:2], .02), (.05, .04, d["boards"]["z"][1] - .02), "bronze_dark", f.rot, .003)
             elif i["type"] == "panel":
                 t, zt = .012, 3.47; mine = [(max(c0, a), min(c1, e), h) for c0, c1, _, h in cuts if c1 > a + .01 and c0 < e - .01]; spans = [(a, e, 0.0)]          # plaster coat, 12 mm, closed at its edges
@@ -349,6 +349,7 @@ class Shell:
             for i, t in enumerate(ts):          # tapered steel fin with foot plate
                 c = a + u * t; P = lambda o, x, z: (*(c + n * o + u * x), z); e = .006
                 for x, sg in ((e, 1), (-e, -1)): v = [P(.003, x, b0), P(d0, x, b0), P(d1, x, H), P(.003, x, H)]; w = [(.003, b0), (d0, b0), (d1, H), (.003, H)]; ok = np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0])) @ np.array([*u, 0]) * sg > 0; s.g.q(T, "alu_white", *(v if ok else v[::-1]), w if ok else w[::-1])
+                for v, o in (([P(.003, -e, b0), P(.003, e, b0), P(.003, e, H), P(.003, -e, H)], (*-n, 0)), ([P(.003, -e, H), P(.003, e, H), P(d1, e, H), P(d1, -e, H)], (0, 0, 1))): s.g.q(T, "alu_white", *(v if np.cross(np.subtract(v[1], v[0]), np.subtract(v[2], v[0])) @ np.array(o) > 0 else v[::-1]))
                 g.beam(T, P(d0, 0, b0), P(d1, 0, H), .05, .012, "alu_white", up=(*n, 0), bevel=.002); g.box(T, (*(c + n * (d0 / 2 + .01)), b0 - .012), (.16, d0 + .02, .012), "steel_galv", ang, .002)
                 for x in (-.055, .055): g.cyl(T, c + n * (d0 - .02) + u * x, .009, b0, b0 + .016, "steel_galv", 6, top="steel_galv")
             off = lambda z: d0 + (d1 - d0) * (z - b0) / (H - b0)

@@ -1,5 +1,6 @@
 {
  "L06-1": {
+  "for": "df1d56869cc6",
   "extras": [
    {"id":"desk_clutter_a", "p":[26.007, 25.042], "rot":-90, "z":0.74},
    {"id":"desk_clutter_b", "p":[26.007, 27.909], "rot":-90, "z":0.74},
@@ -49,6 +50,7 @@
   "stats": {"desks":33, "seats":8, "treat":0, "rooms":3, "zones":{"meeting":12.2, "reception":24.8, "lounge":39.7, "private":18}, "density":7.1}
  },
  "L06-2": {
+  "for": "ce709afcf013",
   "extras": [
    {"id":"vase_branch", "p":[31.889, 21.762], "rot":77, "z":0.38},
    {"id":"rug_round", "p":[31.674, 21.644], "rot":0},
@@ -109,6 +111,7 @@
   "stats": {"desks":15, "seats":18, "treat":0, "rooms":8, "zones":{"private":64.9, "lounge":8.2, "reception":33.8, "meeting":15.3, "kitchen":14.4}, "density":13.4}
  },
  "L06-3": {
+  "for": "7772880360b7",
   "extras": [
    {"id":"vase_branch", "p":[54.523, 24.043], "rot":69.9, "z":0.744},
    {"id":"laptop", "p":[54.027, 23.952], "rot":-80, "z":0.744},
@@ -186,6 +189,7 @@
   "stats": {"desks":33, "seats":22, "treat":0, "rooms":11, "zones":{"kitchen":21.6, "private":99.2, "reception":36.2, "meeting":15, "lounge":4.6}, "density":11.5}
  },
  "L06-4": {
+  "for": "30a7d7dc65a5",
   "extras": [
    {"id":"books_stack", "p":[39.586, 13.241], "rot":23.9, "z":0.744},
    {"id":"laptop", "p":[39.923, 12.974], "rot":48, "z":0.744},
@@ -273,6 +277,7 @@
   "stats": {"desks":36, "seats":24, "treat":0, "rooms":15, "zones":{"private":133.8, "lounge":6.3, "reception":31.5, "storage":6.7, "kitchen":14, "meeting":24.7}, "density":11.7}
  },
  "L06-5": {
+  "for": "6c4508624ed3",
   "extras": [
    {"id":"books_stack", "p":[0.969, 13.562], "rot":0, "z":0.75},
    {"id":"books_stack", "p":[2.448, 13.562], "rot":0, "z":0.75},

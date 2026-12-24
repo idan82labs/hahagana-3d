@@ -2,6 +2,7 @@
 import { COMMON } from './common.glsl.js';
 import { GLASS_OPTICS, GLASS_PANE, SUN_TAP, TYPES } from './glass_optics.glsl.js';
 import { vec } from '../sky/gpu.js';
+import { BEYOND } from '../exposure.js';
 
 /** uber vertex stage + what a pane needs. uGlassTab: 6 texels per material row, see row() in glass.js */
 export const glassVertex = uber => `#define main uber_main
@@ -82,7 +83,7 @@ void main() {
 
 /** one ray per glass pixel: rgb radiance arriving at the pane, a = distance of what it shows (m, sky 6e4); 0 = no glass, -1 = not traced in this frame */
 export const glassTrace = (RT, FAR_PANO = 'vec4 farPano(vec3 d) { return vec4(0.); }') => `${COMMON}${RT}${FAR_PANO}${PACK}
-uniform highp usampler2D uGlassG; uniform vec4 uGlassPar; in vec2 vUv; layout(location=0) out vec4 o;
+uniform highp usampler2D uGlassG; uniform vec4 uGlassPar; uniform float uPull; in vec2 vUv; layout(location=0) out vec4 o;
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy); uvec2 g = texelFetch(uGlassG, px, 0).rg; o = vec4(0.); if (g.y == 0u) return;
   if (uGlassPar.x < .75 && ((px.x + px.y + uFrame) & 1) == 1) { o.a = -1.; return; }
@@ -91,7 +92,7 @@ void main() {
   else if (room && rtPane > 900.) { d = 4.; c = textureLod(uSceneTex, gl_FragCoord.xy / uResolution, uSceneMips).rgb; }                                // interior not in the ray tracing scene: mean of the last picture
   else { d = 6e4; vec4 e = farPano(r); c = skyRadianceHD(r) * (1. - e.a) + e.rgb; float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465;   // nothing in the way: the disc of the sun (or moon) itself
     if (x < a + f) { vec3 s = uSunE / (PI * a * a); c += s * min(1., 2e4 / max(luma(s), 1e-6)) * ((1. - smoothstep(a - f, a + f, x)) * (1. - e.a)); } }
-  if (rtPane < d) c *= p.y < 6.9 ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)};                                                     // out of the room again through another window
+  if (rtPane < d) c *= uPull * (p.y < 6.9 ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)});                                           // out of the room again through another window, whose view is held back like the direct one
   o = vec4(min(c, vec3(3e4)), max(d, .01));
 }`;
 
@@ -109,7 +110,7 @@ vec3 mirrorEnv(vec3 p, vec3 r, float rough, out float dist) {
 `;
 
 /** the pane that owns the pixel. Output = final radiance; a > 1: follow the mirror image, a - 1 metres away (see README, hdr.a) */
-export const glassMain = ({ SKY }) => `${IN}${SKY}${SUN_TAP}${ENV}
+export const glassMain = ({ SKY }) => `${IN}${SKY}${SUN_TAP}${ENV}${BEYOND}
 uniform highp usampler2D uGlassG; uniform highp sampler2D uGlassL; layout(location=0) out vec4 o;
 vec4 traced(ivec2 q) { return texelFetch(uGlassL, clamp(q, ivec2(0), ivec2(uResolution) - 1), 0); }
 vec4 mirrorImage(ivec2 q) { // half rate: the pixels without a ray take the mean of their traced neighbours
@@ -154,7 +155,8 @@ void main() {
     vec3 b = uCamPos + s.rd * (bg.a * toWorld) + (s.u * d.x + s.v * d.y) * (vGb.w * (inversesqrt(1. - st * st * .43283) / 1.52 - 1. / d.z)); vec4 q = uViewProj * vec4(b, 1.); q = texelFetch(uSceneTex, clamp(ivec2((q.xy / q.w * .5 + .5) * uResolution), ivec2(0), ivec2(uResolution) - 1), 0); if (q.a > s.lz) bg = q; }
 #endif
   if (s.drop.z > 0.) bg = mix(bg, textureLod(uSceneTex, scr - s.drop.xy * vec2(uResolution.y / uResolution.x, 1.) * s.side * .22, 3.), s.drop.z);  // a drop shows the whole view upside down
-  float gap = max(bg.a - s.lz, 0.) * toWorld; vec3 fog = s.dist > 20. ? applyAerial(vec3(0.), vW) : vec3(0.), far = max(bg.rgb - fog, vec3(0.)), near = vec3(0.);
+  float gap = max(bg.a - s.lz, 0.) * toWorld; float pull = here(vW) ? 1. : uPull;   // seen from a room, the copy of the scene holds the view outside darkened already (exposure.js): what panes out there add must follow
+  vec3 fog = s.dist > 20. ? applyAerial(vec3(0.), vW) * pull : vec3(0.), far = max(bg.rgb - fog, vec3(0.)), near = vec3(0.);
 
   // ---- daylight on the pane, for everything that scatters: dust, blinds, shadow boxes
   vec3 E = skyIrradiance(s.ng) * .92; float ns = dot(s.ng, uSunDir); if (ns > 0. && vInside < .5) E += uSunE * ns * sunTap(vW + s.ng * .03 + uSunDir * .05);
@@ -170,21 +172,22 @@ void main() {
   if (vGe.w > .5 && S.x > 0. && s.dist < 60.) { // the ray leaves through the cut edge of the glass instead of its back: deep green line
     vec2 q = s.p + d.xy * (vGb.w * inversesqrt(1. - st * st * .43283) / 1.52), a = min(q, S - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y)); vec3 amb = vInside > .5 ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb * 1.4 : E * .5 * INV_PI; near = mix(near, vGe.rgb * amb, e); far *= 1. - e; }
 
-  vec3 mir = R * L, thr = T * near;
+  float hung = kind == 0 && s.side < 0. ? cover : 0.;                                                                                          // from the room a blind hangs in front of the glass: it hides the dust and the mirror image (whose light would have to cross the fabric twice), and its own light comes straight to the eye
+  vec3 mir = R * L * max(1. - 1.06 * hung, 0.), thr = near * mix(T, vec3(1.), hung > 0. ? 1. : 0.);
   // ---- dust, rain marks, fingerprints
-  float du = vGd.y * uGlassPar.y; if (du > 0. && S.x > 0. && s.dist < 90.) { float k = saturate(dirt(s.p, S, s.fp) * du * (1. - .8 * uWet)); mir *= 1. - k; thr = thr * (1. - k) + k * vec3(.52, .49, .44) * E * INV_PI * (s.side > 0. ? vec3(1.) : vGc.rgb); far *= 1. - k; }
+  float du = vGd.y * uGlassPar.y; if (du > 0. && S.x > 0. && s.dist < 90.) { float k = saturate(dirt(s.p, S, s.fp) * du * (1. - .8 * uWet)) * (1. - hung); mir *= 1. - k; thr = thr * (1. - k) + k * vec3(.52, .49, .44) * E * INV_PI * (s.side > 0. ? vec3(1.) : vGc.rgb); far *= 1. - k; }
 #if QUALITY > 0
   if (vGd.z > 0. && uGlassPar.z >= 0. && s.dist < 14.) { vec2 q = S.x > 0. ? s.p : vUv; float k = saturate(textureLod(uArhArr, vec3(q * .83 + vPane.z * 3., uGlassPar.z), log2(max(s.fp * 850., 1.))).g * 3.4 - 1.08) * vGd.z * (S.y > 0. ? .25 + .75 * (1. - smoothstep(1.3, 1.9, s.p.y)) * smoothstep(.5, .9, s.p.y) : 1.);
     if (k > .01) { vec3 halo = textureLod(uSceneTex, scr, min(4., uSceneMips)).rgb; thr += k * .055 * (halo + L); mir *= 1. - .10 * k; far *= 1. - .10 * k; } }
 #endif
-  vec3 c = mir + thr; if (s.dist > 20.) c = applyAerial(c, vW); vec3 thro = Tb * far;
+  vec3 c = mir + thr; if (s.dist > 20.) c = applyAerial(c, vW); c *= pull; mir *= pull; thr *= pull; vec3 thro = Tb * far;
   // ---- two pictures slide over each other here, the history can follow only one. Following one drags the other along by v pixels: look up what would arrive here and take the smaller error (a smooth sky may slide over the lamps of a room, not the other way round)
-  float cT = .05 * luma(thro), cM = .05 * luma(mir), dM = min(s.dist + hit, 6e4), dT = bg.a * toWorld; bool own = max(cover, mark) > .5; if (own) { cT = .3 * luma(cover > .5 ? thr : thro); dT = s.dist + .1; }
+  float cT = .05 * luma(thro), cM = .05 * luma(mir), dM = min(s.dist + hit, 6e4), dT = bg.a * toWorld; bool own = max(cover, mark) > .5; if (own) { cT = .3 * luma(cover > .5 ? thr : thro); dT = s.dist + (s.side < 0. ? -.05 : .1); }
 #if QUALITY > 0
   vec4 pa = uPrevViewProj * vec4(s.rd, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pm = pa * dM + pb, pt = pa * dT + pb; vec2 v = (pm.xy / pm.w - pt.xy / pt.w) * .5 * uResolution;
   if (dot(v, v) > .04) {
     if (!own) cT += luma(Tb * abs(textureLod(uSceneTex, scr + v / uResolution, 1.).rgb - bg.rgb));
-    if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + uFrame) & 1; vec4 g = traced(q); if (g.a > 0.) cM += luma(R * abs(g.rgb - L)); } }
+    if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + uFrame) & 1; vec4 g = traced(q); if (g.a > 0.) cM += pull * luma(R * abs(g.rgb - L)); } }
 #endif
   float a = cM > cT ? 1. + dM : own ? 1. + dT : 1.;
   o = vec4(min(c + thro, vec3(6e4)), a);
@@ -192,7 +195,7 @@ void main() {
 }`;
 
 /** panes in front of (uGlassLayer 1) and behind (-1) the main one: no ray; blended with src + dst * a. Seen from a room the window itself dims what is behind it here already: frosted partitions, smudges and bottles blur the copy of the scene and need the right share of daylight in it */
-export const glassLayer = ({ SKY }) => `${IN}${SKY}${ENV}
+export const glassLayer = ({ SKY }) => `${IN}${SKY}${ENV}${BEYOND}
 uniform highp usampler2D uGlassG; uniform float uGlassLayer; layout(location=0) out vec4 o;
 void main() {
   float z = abs(uintBitsToFloat(texelFetch(uGlassG, ivec2(gl_FragCoord.xy), 0).g)), lz = 1. / gl_FragCoord.w; bool own = abs(z - lz) <= lz * 3e-4 + .002; if (z == 0. || (uGlassLayer < 0. ? lz < z && !own : lz > z || own)) discard;
@@ -200,7 +203,8 @@ void main() {
   vec3 L = s.room ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb : mirrorEnv(vW, reflect(s.rd, s.n), 0., hit), c = R * L; float t = luma(T);
   if (vGe.w > .5 && vPane.x > 0. && s.dist < 60.) { vec2 d = vec2(dot(s.rd, s.u), dot(s.rd, s.v)), q = s.p + d * (vGb.w * inversesqrt(1. - dot(d, d) * .43283) / 1.52), a = min(q, vPane.xy - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y));
     c = mix(c, c + vGe.rgb * (vInside > .5 ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb * 1.4 : skyIrradiance(s.ng) * .5 * INV_PI) * T, e); t *= 1. - e; }
+  float pull = here(vW) ? 1. : uPull; c *= pull;
   if (uGlassLayer < 0.) { float k = marking(s.p, s.fp); if (k > .02) { c = c * (1. - .6 * k) + T * frosted(scr, lz, 2.) * k; t *= 1. - k; } }
-  if (s.dist > 20.) c = applyAerial(c, vW) - t * applyAerial(vec3(0.), vW);
+  if (s.dist > 20.) c = applyAerial(c, vW) - (1. - pull * (1. - t)) * applyAerial(vec3(0.), vW);
   o = vec4(max(c, vec3(0.)), t);
 }`;

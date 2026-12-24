@@ -3,6 +3,8 @@
 
     python3 status/pipeline/building/build_L00.py [--plan FILE --layout FILE] [--out DIR] [--only lobby,shops,core]
 
+A new model has no light map coordinates: run status/pipeline/bake/unwrap.py L00 (or bake_all.sh L00) afterwards; the baked light stays valid as long as the geometry is the same.
+
 Reads data/plan/L00.json, data/layouts/L00.json, data/levels.json, data/materials.json, data/furniture.json. Rooms get their character from kind, name and
 position; walls, floors, slab and ceilings end on the `inner` polygon of the plan (facade team: everything outside of it)."""
 import argparse, json, sys, time

@@ -17,10 +17,12 @@ const make = ns => (sel, props, ...kids) => {
   return fill(el, props, kids);
 };
 export const h = make(null), s = make(NS);
+/** what this device remembers; storage can be blocked (embedded page, private window) */
+export const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* blocked */ } } };
 
 /** list where one element is in the tab order and the arrow keys move between them; `rtl()` flips left/right */
 export function roving(root, selector, { rtl = () => document.documentElement.dir === 'rtl', loop = true, onmove } = {}) {
-  const all = () => [...root.querySelectorAll(selector)].filter(e => !e.disabled && e.getAttribute('aria-disabled') !== 'true');
+  const all = () => [...root.querySelectorAll(selector)].filter(e => !e.disabled && !e.hidden && e.getAttribute('aria-disabled') !== 'true');
   const sync = cur => { const l = all(); if (!l.length) return; const on = cur || l.find(e => e.matches('[aria-current="true"],[aria-pressed="true"],[aria-checked="true"],[aria-selected="true"]')) || l[0]; for (const e of l) e.setAttribute('tabindex', e === on ? '0' : '-1'); };
   root.addEventListener('focusin', e => { const c = e.target.closest?.(selector); if (c && root.contains(c)) sync(c); });
   root.addEventListener('keydown', e => {

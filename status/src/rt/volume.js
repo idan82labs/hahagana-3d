@@ -12,8 +12,9 @@ export function createVolume(M) {
       if (!on()) return; const parts = V.uVol.value, { width: w, height: h, depth: d } = parts[0].image, n = w * h * d * 4;
       if (!tex || tex.image.data.length !== 4 * n) {
         tex?.dispose(); tex = new THREE.Data3DTexture(new Uint16Array(4 * n), w, h, 4 * d); tex.type = THREE.HalfFloatType; tex.minFilter = tex.magFilter = THREE.LinearFilter; seen = []; U.uRtVol.value = tex; const X = V.uVolXf.value, H = V.uVolH.value;
-        U.uRtVolXf.value.set(X.z, -X.w, .5 / w - X.x * X.z, .5 / h - X.y * X.w); U.uRtVolH.value.set(H.x, H.y / (4 * H.w), (H.z - 1) / (4 * H.w), Math.min(.5, .4 / (X.z * w))); // last: how far in front of a surface the light is read, 0.4 steps of the grid
+        U.uRtVolXf.value.set(X.z, -X.w, .5 / w - X.x * X.z, .5 / h - X.y * X.w); U.uRtVolH.value.set(0, 0, (H.z - 1) / (4 * H.w), Math.min(.5, .4 / (X.z * w))); // z: highest layer, w: how far in front of a surface the light is read, 0.4 steps of the grid
       }
+      const H = V.uVolH.value; U.uRtVolZ.value.forEach((z, l) => { const q = V.uVolZ?.value[l]; z.set(q?.x ?? H.x, (q?.y ?? H.y) / (4 * H.w)); }); // lowest probe and 1 / step of every storey
       parts.forEach((t, i) => { if (t.version === seen[i]) return; seen[i] = t.version; tex.image.data.set(t.image.data, i * n); tex.needsUpdate = true; });
     },
   };

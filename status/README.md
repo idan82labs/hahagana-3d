@@ -13,6 +13,20 @@ http://localhost:8080/status/      # WebGL2, no build step
 
 `node tools/release.mjs --out dist --check` makes the packed version for hosting (see the head of the file).
 
+## Rendering: state against the specification
+
+Checked against the code on 24 December. "Partly" names the approximation.
+
+| | Works | Partly | Missing |
+|---|---|---|---|
+| Architecture | ray hierarchy built in Rust and walked in own shaders; several bounces of light, computed per floor by the Rust path tracer (sun, sky and lamps apart); samples collected over time and denoised; linear HDR, AgX | drawn picture plus live rays (mirror images, gathered light); progressive path tracing only as photo mode, in Rust on the processor, started by hand | WebGPU, WGSL, compute shaders, drawing driven by the graphics card. The renderer is WebGL2 with GLSL; a WebGPU path tracer is being built |
+| Geometry | everything generated from the plan data in metres; bevels, joints, gaskets, screws, hinges as geometry | rounded furniture has a fixed tessellation; relief only by steep parallax (slats, wide joints) and normal maps; three or four fixed levels of detail with a soft change | adaptive tessellation, true micro displacement, clusters with continuous detail |
+| Materials | GGX with compensation for multiple scattering, Fresnel, clear coat, cloth sheen, brushed metal; coated solar glass with its own transmission and absorption; textures without visible repeat; dust, wear, smudges, uneven roughness | texture sets have 1024 pixels: soft when seen from less than about 40 cm; two layers at most | |
+| Light | sky computed for date and hour as HDR light source; lamps with real lumens, colour and beam; contact shadows; haze and volumetric clouds | shape of long and flat lamps simplified in the live rays; refraction only in flat panes | light shafts in rooms |
+| Camera | exposure in real units, real focal lengths, temporal anti-aliasing, glare, vignette, local contrast | depth of field only in photo mode | |
+| Performance | resolution and number of rays follow the graphics card; every pixel of the screen is drawn when the view rests; timers per pass | files arrive in order of importance, but textures not in steps and nothing is unloaded; memory budgets written down, not enforced; light quality for phones, never tried on one | measured frame rates: so far no real graphics card has been available |
+| Checking | pictures from the running application, compared with the brochure by eye and by numbers and with path traced references | close-ups: list and rounds have just begun | comparison of the whole material library with photographs |
+
 ## What is in here
 
 | Folder | Content |

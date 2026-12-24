@@ -32,12 +32,12 @@ function wall(w, doors, height, sheet) {
   };
   for (const [a, b] of between(L, holes)) field(a, b, 0, H); for (const o of holes) if (o.h < H - .12) field(o.s0, o.s1, o.h, H);
 }
-/** { scene, count }: all offices and layouts of a plan */
-export function wallScene(file, height = 2.95) {
-  const scene = new THREE.Group(); let count = 0;
+/** { scene, count, names }: all offices and layouts of a plan, without those that skip(office, layout) names */
+export function wallScene(file, height = 2.95, skip = () => false) {
+  const scene = new THREE.Group(), names = []; let count = 0;
   for (const [office, all] of Object.entries(file || {})) for (const [layout, l] of Object.entries(all || {})) {
-    if (!Array.isArray(l?.walls) || !l.walls.length) continue; const S = new Map(), sheet = m => S.get(m) || S.set(m, new Sheet()).get(m); for (const w of l.walls) if (w.a && w.b) { wall(w, l.doors, height, sheet); count++; }
+    if (!Array.isArray(l?.walls) || !l.walls.length || skip(office, layout)) continue; names.push(`${office}/${layout}`); const S = new Map(), sheet = m => S.get(m) || S.set(m, new Sheet()).get(m); for (const w of l.walls) if (w.a && w.b) { wall(w, l.doors, height, sheet); count++; }
     for (const [m, s] of S) scene.add(s.mesh(`${office}/${layout}/${m}`, m));
   }
-  return { scene, count };
+  return { scene, count, names };
 }

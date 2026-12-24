@@ -1,11 +1,11 @@
 """Geometry of the roof garden. Heights are metres above the deck; class G adds the level. Shapes come in as data (roof.py), nothing is placed here."""
 import math, random
 import numpy as np
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.geometry import MultiPolygon, Polygon, box
 from shapely.geometry.polygon import orient
-from shapely.ops import triangulate as _dl, unary_union
+from shapely.ops import unary_union
 from shapely.prepared import prep
-from meshkit import Kit, ccw, triangulate
+from meshkit import Kit, triangulate
 from roof_data import polys, ring
 
 UP = (0, 0, 1)
@@ -81,17 +81,6 @@ class G:
 
     def cyl(s, p, c, r, z0, z1, mat, seg=20, top=None, bottom=None, r1=None): p.cyl(c, r, z0 + s.z0, z1 + s.z0, mat, seg, top, bottom, r1)
 
-    def limb(s, p, path, radii, mat, seg=8, cap=True, tile=1.0):
-        """round bar with changing radius, smooth; the texture goes a whole number of times round it (no seam) and keeps its proportions along it"""
-        R = np.asarray(radii, float); k = max(1, round(2 * math.pi * float(R.mean()) / tile)) * tile; f = k / np.maximum(2 * math.pi * R, 1e-4); f = np.minimum(f, 3 * f.min())
-        P = np.asarray(path, float) + (0, 0, s.z0); T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1)[:, None]; ref = np.array([0, 0, 1.0]) if abs(T[0][2]) < .9 else np.array([1.0, 0, 0]); u = unit(np.cross(T[0], ref)); V, N, UV, L = [], [], [], 0.0
-        for i, (q, t, r) in enumerate(zip(P, T, radii)):
-            u = unit(u - t * (u @ t)); v = np.cross(t, u); L += np.linalg.norm(q - P[i - 1]) * (f[i] + f[i - 1]) / 2 if i else 0
-            for j in range(seg + 1): a = 2 * math.pi * j / seg; o = u * math.cos(a) + v * math.sin(a); V.append(q + o * r); N.append(o); UV.append((k * j / seg, L))
-        w = seg + 1; I = [t for i in range(len(P) - 1) for j in range(seg) for t in ([i * w + j, i * w + j + 1, (i + 1) * w + j], [i * w + j + 1, (i + 1) * w + j + 1, (i + 1) * w + j])]
-        p.tris(mat, V, UV, I, N)
-        if cap: k = (len(P) - 1) * w; p.tris(mat, V[k:k + seg], [(0, 0)] * seg, [[0, j, j + 1] for j in range(1, seg - 1)], np.tile(T[-1], (seg, 1)))
-
     def lathe(s, p, c, prof, mat, seg=28, mats=None, smooth=True, arc=None):
         """profile [(r, z)] walked upwards on the outside and down on the inside, turned around c; mats = material per profile piece"""
         a0, a1 = arc or (0, 360); full = abs(a1 - a0 - 360) < 1e-6; A = np.radians(np.linspace(a0, a1, seg + 1)); pr = np.asarray(prof, float); ln = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pr, axis=0), axis=1))]
@@ -109,11 +98,12 @@ class G:
     # ------------------------------------------------------------------ walls: stack of plan shapes
     def stack(s, p, layers, side, up, down, chamfer=.006):
         """layers [(z0, z1, shape)] bottom to top. side(mid, n, z0, z1) -> (material, colour) or None; up / down(shape, z) -> [(shape, material)]"""
-        L = [(a, b, MultiPolygon([orient(q, 1.0) for q in polys(g)])) for a, b, g in layers]
+        L = [(a, b, MultiPolygon([orient(q, 1.0) for q in polys(g)])) for a, b, g in layers]; cut = lambda c: chamfer_ring(ring(c), chamfer) if chamfer else ring(c)
+        E = [unary_union([Polygon(cut(q.exterior.coords), [cut(i.coords) for i in q.interiors]) for q in polys(g)]) for _, _, g in L]          # the end faces close the bevelled edges as well
         for a, b, g in L:
             for q in polys(g):
                 for r in [ring(q.exterior.coords)] + [ring(i.coords) for i in q.interiors]:
-                    r = chamfer_ring(r, chamfer) if chamfer else r
+                    r = cut(r)
                     for i in range(len(r)):
                         P, Q = np.array(r[i]), np.array(r[(i + 1) % len(r)]); l = np.linalg.norm(Q - P)
                         if l < 1e-5: continue
@@ -121,14 +111,14 @@ class G:
                         if m is None: continue
                         u0 = float(P @ d); s.q(p, m[0], (*P, a), (*Q, a), (*Q, b), (*P, b), [(u0, a), (u0 + l, a), (u0 + l, b), (u0, b)], m[1])
         for k in range(len(L)):
-            g, z = L[k][2], L[k][1]; above = L[k + 1][2] if k + 1 < len(L) else Polygon()
+            g, z = E[k], L[k][1]; above = E[k + 1] if k + 1 < len(L) else Polygon()
             for shape, mat, *o in up(g.difference(above), z): s.flat(o[0] if o else p, mat, shape.buffer(0), z)
             if k + 1 < len(L):
                 for shape, mat, *o in down(above.difference(g), z): s.flat(o[0] if o else p, mat, shape.buffer(0), z, False)
 
     # ------------------------------------------------------------------ cladding on a wall face
     def battens(s, p, F, s0, s1, spec, cuts):
-        w, d, c = spec["w"], spec["d"], spec["chamfer"]; z0, z1 = spec["z"]; n = max(1, round((s1 - s0) / spec["pitch"])); pt = (s1 - s0) / n; k = 0
+        w, d, c = spec["w"], spec["d"], spec["chamfer"]; z0, z1 = spec["z"]; n = max(1, round((s1 - s0) / spec["pitch"])); pt = (s1 - s0) / n
         for i in range(n):
             m = s0 + (i + .5) * pt; spans = [(z0, z1)]
             for a, b, lo, hi in cuts:
@@ -141,7 +131,8 @@ class G:
                     l = math.hypot(t1 - t0, o1 - o0); ao = .55 if (o0 == 0 or o1 == 0) else 1.0
                     s.q(p, spec["mat"], P(t0, o0, a), P(t1, o1, a), P(t1, o1, b), P(t0, o0, b), [(u, v0 + a), (u + l, v0 + a), (u + l, v0 + b), (u, v0 + b)], (*col[:3], ao)); u += l
                 for z, up in ((b, True), (a, False)):
-                    r = [P(L, 0, z), P(R, 0, z), P(R, d, z), P(L, d, z)]; r = r[::-1] if up else r; s.q(p, spec["mat"], *r, [(u0, 0), (u0 + w, 0), (u0 + w, d), (u0, d)], (*[x * .8 for x in col[:3]], 1)); k += 1
+                    for x0, x1, o0, x2, x3, o1 in ((0, w, 0, w, 0, d - c), (0, w, d - c, w - c, c, d)):
+                        t = [(x0, o0), (x1, o0), (x2, o1), (x3, o1)]; r = [P(L + si * x, o, z) for x, o in t]; s.q(p, spec["mat"], *(r[::-1] if up else r), [(u0 + x, o) for x, o in (t[::-1] if up else t)], (*[x * .8 for x in col[:3]], 1))
         return n
 
     def boards(s, p, F, s0, s1, spec, cuts, posts):
@@ -162,7 +153,7 @@ class G:
                         s.q(p, spec["mat"], F.p(L, d, b - e), F.p(R, d, b - e), F.p(R, 0, b), F.p(L, 0, b), [(u0 + H, v0), (u0 + H, v0 + w), (u0 + H + d, v0 + w), (u0 + H + d, v0)], col)
                         s.q(p, spec["mat"], F.p(L, 0, a), F.p(R, 0, a), F.p(R, d, a + e), F.p(L, d, a + e), [(u0, v0), (u0, v0 + w), (u0 + d, v0 + w), (u0 + d, v0)], (*[q * .6 for q in col[:3]], 1))
                         for t, sg in ((L, 0), (R, 1)):
-                            r = [F.p(t, 0, a), F.p(t, d, a), F.p(t, d, b), F.p(t, 0, b)]; s.q(p, spec["mat"], *(r if sg == 0 else r[::-1]), [(0, 0), (d, 0), (d, H), (0, H)], col)
+                            r = [F.p(t, 0, a), F.p(t, d, a + e), F.p(t, d, b - e), F.p(t, 0, b)]; w = [(0, 0), (d, e), (d, H - e), (0, H)]; s.q(p, spec["mat"], *(r if sg == 0 else r[::-1]), w if sg == 0 else w[::-1], col)
 
     # ------------------------------------------------------------------ slabs of the deck
     def deck(s, p, region, zone, tex, mat, z=0.0):
@@ -211,7 +202,7 @@ class G:
 
     def bulb(s, trim, led, q, r):
         """socket and globe hanging from the cable point q"""
-        x, y, z = q; s.cyl(trim, (x, y), .014, z - .05, z - .002, "metal_black", 6, top="metal_black"); prof = [(1e-4, z - .05 - 2 * r), (r * .62, z - .05 - 1.785 * r), (r * .97, z - .05 - 1.24 * r), (r * .94, z - .05 - .66 * r), (r * .56, z - .05 - .17 * r), (.013, z - .049)]; seg = 12; V, N, I = [], [], []; c = np.array([x, y, z - .05 - r])
+        x, y, z = q; s.cyl(trim, (x, y), .014, z - .05, z - .002, "metal_black", 6, top="metal_black"); prof = [(0, z - .05 - 2 * r), (r * .62, z - .05 - 1.785 * r), (r * .97, z - .05 - 1.24 * r), (r * .94, z - .05 - .66 * r), (r * .56, z - .05 - .17 * r), (.013, z - .049)]; seg = 12; V, N, I = [], [], []; c = np.array([x, y, z - .05 - r])
         for a in range(seg): 
             for rr, zz in prof: v = np.array([x + rr * math.cos(2 * math.pi * a / seg), y + rr * math.sin(2 * math.pi * a / seg), zz]); V.append(v + (0, 0, s.z0)); N.append(unit(v - c))
         m = len(prof)

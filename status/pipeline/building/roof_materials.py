@@ -20,9 +20,9 @@ MATERIALS = {
     "roof_rib": mat("#c4cacd", "metal_coated", .6, .42, .15),                                # crests of the sheet: soft stripes, about half of the pitch (p5); white ones would flicker from afar
     "pot_dark": mat("#4a4b4c", "concrete_fair", 1.2, .75),                                   # p5: graphite pots
     "slot_glow": mat("#fff0d8", None, 1.0, .5, emit=glow("#ffc98a", 0.9)),                   # p5: luminous vertical slots in the timber
-    "bulb_festoon": mat("#ffe6b8", None, 1.0, .4, emit=glow("#ffbe6b", 1.8)),               # opal globe of 90 mm: 0.14 klm, a 1.5 W filament lamp
-    "roof_led": mat("#fff0d8", None, 1.0, .5, emit=glow("#ffcf8f", 5.0)),                    # concealed profiles that light the timber, the ground below the pergola and the tower screen (1.1 klm/m on the timber); lines meant to be seen keep led_warm
-    "spot_warm": mat("#fff0d8", None, 1.0, .5, emit=glow("#ffcf8f", 30)),                    # lens of the up/down wall lamps, 0.57 klm each
+    "bulb_festoon": mat("#ffe6b8", None, 1.0, .4, emit=glow("#ffbe6b", 1.8)),               # opal globe of 90 mm: 0.085 klm, a 1 W filament lamp
+    "roof_led": mat("#fff0d8", None, 1.0, .5, emit=glow("#ffcf8f", 5.0)),                    # concealed profiles that light the timber, the ground below the pergola and the tower screen (0.75 klm/m on the timber); lines meant to be seen keep led_warm
+    "spot_warm": mat("#fff0d8", None, 1.0, .5, emit=glow("#ffcf8f", 30)),                    # lens of the up/down wall lamps, 0.39 klm each
 }
 
 

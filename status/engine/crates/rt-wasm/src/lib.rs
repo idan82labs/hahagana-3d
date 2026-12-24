@@ -5,6 +5,7 @@ pub mod build;
 pub mod cells;
 #[cfg(feature = "check")]
 pub mod check;
+pub mod lights;
 pub mod optimize;
 #[cfg(feature = "photo")]
 pub mod photo;

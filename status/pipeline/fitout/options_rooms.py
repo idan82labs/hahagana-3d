@@ -12,13 +12,13 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 import options_groups as G
-from options_lib import (BODY, CLEAR, DOOR, WALL, Edge, Space, V2, away, left, parts, place_boxes, pose, pt, seg_box, unit)
+from options_lib import DOOR, Edge, Space, V2, away, left, parts, pose, pt, unit
 
 T = {"partition": .10, "partition_glass": .05}
 FACE = {"partition": "part", "partition_glass": "pglass"}
 DOORS = {"partition": ("single", 2.12), "partition_glass": ("glass", 2.35)}
 ZONE = {"private": "private", "ceo": "private", "focus": "private", "assist": "private", "meeting": "meeting", "board": "meeting", "huddle": "meeting", "consult": "clinic", "treat": "clinic", "dental": "clinic",
-        "treat2": "clinic", "imaging": "clinic", "control": "clinic", "lab": "clinic", "sterile": "storage", "store": "storage", "staff": "kitchen", "lounge": "lounge", "waiting": "lounge", "recovery": "clinic"}
+        "treat2": "clinic", "dental2": "clinic", "dental3": "clinic", "imaging": "clinic", "control": "clinic", "lab": "clinic", "sterile": "storage", "store": "storage", "staff": "kitchen", "lounge": "lounge", "waiting": "lounge", "recovery": "clinic"}
 
 
 def clean(g):
@@ -60,9 +60,13 @@ class Layout:
     def copy(s):
         q = Layout.__new__(Layout)
         q.o, q.rng, q.free, q.faces, q.rooms, q.walls, q.S, q.lost = s.o, s.rng, s.free, list(s.faces), list(s.rooms), list(s.walls), s.S and s.S.copy(), s.lost
+        q.aisle, q.reserve = s.aisle, s.reserve
         return q
 
     _fa = None                                         # the faces as arrays
+
+    aisle = .45                                        # see Space
+    reserve = ()                                       # boxes on the open floor that have to stay free of rooms
 
     # -- outline
     def classify(s, a, b):
@@ -152,6 +156,9 @@ class Layout:
         t = off + w / 2 if pos == "a" else f.L - off - w / 2 if pos == "b" else float(pos)
         if t - w / 2 < .08 or t + w / 2 > f.L - .08:
             return False
+        q = LineString([f.p(t - w / 2 - .06, -T[r.kind] / 2), f.p(t + w / 2 + .06, -T[r.kind] / 2)])
+        if any(c.distance(q) < .01 for c in s.o.columns):       # a column stands in this piece of the front
+            return False
         k, h = DOORS[r.kind]
         g = -1 if t < f.L / 2 else 1                  # hinge on the side of the nearer end
         hinge = f.p(t + g * w / 2)
@@ -188,10 +195,13 @@ class Layout:
         P = orient(g[k], 1.)
         E = s.outline(P)
         S = Space(P, E, s.o.solids + s.o.fixtures, s.o.entries(P), s.o.axis)
+        S.aisle = s.aisle
         for d in s.o.doors:
             if P.distance(Point(d.c + d.n * .5)) < .05:
                 S.block(d.swing + [d.landing({"entry": 1.5, "shelter": 1.25, "other": 1.2, "terrace": 1.2}[d.role])], DOOR)
                 S.acc.append(tuple(d.c + d.n * .6))
+        if len(s.reserve):
+            S.block(s.reserve, DOOR)
         for r in s.rooms:
             if r.door:
                 f, d = r.front, r.door
@@ -650,7 +660,7 @@ def assist(r, rng):
     return True
 
 
-FURNISH = {"imaging": imaging, "control": focus, "lab": lab, "recovery": recovery, "assist": assist, "private": private, "ceo": lambda r, g: private(r, g, True), "meeting": meeting, "board": lambda r, g: meeting(r, g, 16), "huddle": huddle, "focus": focus, "consult": consult, "treat": treat, "treat2": treat, "dental": dental,
+FURNISH = {"imaging": imaging, "control": focus, "lab": lab, "recovery": recovery, "assist": assist, "private": private, "ceo": lambda r, g: private(r, g, True), "meeting": meeting, "board": lambda r, g: meeting(r, g, 16), "huddle": huddle, "focus": focus, "consult": consult, "treat": treat, "treat2": treat, "dental": dental, "dental2": dental, "dental3": dental,
            "store": store, "sterile": sterile, "staff": staff, "lounge": loungeroom}
 
 
@@ -661,7 +671,7 @@ def furnish(lay, r, rng, pos=("a", "b"), w=.9, free=None, **k):
             continue
         d = r.door
         out = Point(r.front.p(d["t"], -.65))
-        if lay.free.distance(out) > .01 or any(c.distance(out) < .55 for c in lay.o.columns) or (free and not free(out.coords[0])):
+        if lay.free.distance(out) > .01 or any(c.distance(out) < .50 for c in lay.o.columns) or (free and not free(out.coords[0])):
             continue
         lay.room_space(r)
         if FURNISH[r.type](r, rng, **k):

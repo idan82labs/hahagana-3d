@@ -438,9 +438,11 @@ def plant(rng, kind=None):
 def art(rng, kind=None):
     kind = kind or rng.choice(["wall_art_a", "wall_art_b", "wall_art_c", "gallery_painting", "gallery_painting_b"], p=[.3, .2, .25, .1, .15])
     g = Group("art")
-    x0, x1 = CAT[kind]["bbox"][0][0], CAT[kind]["bbox"][1][0]
     g.it(kind, 0, .025 if kind.startswith("wall_art") else .006, 0)
-    g.boxes[0][1], g.boxes[0][3] = .13, .12       # keeps tall furniture from standing in front of the picture
+    b = g.boxes[0]
+    g.boxes.append([b[0], .13, b[2], .12, *b[4:]])      # keeps tall furniture from standing in front of the picture
+    g.type.append(CLEAR)
+    g.mask.append(g.mask[0])
     return g
 
 

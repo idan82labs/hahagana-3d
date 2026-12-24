@@ -2,6 +2,7 @@
 //! stands in between. Where nothing does, the result has no noise at all.
 use crate::bake::{Stage, LIFT};
 use rt_core::bvh::Ray;
+use rt_core::material::beam_gain;
 use rt_core::math::*;
 use rt_core::sampler::Sampler;
 
@@ -24,8 +25,10 @@ struct Lamp {
     /// sum of luminance x area
     power: f32,
     group: usize,
-    /// flat and shining to one side: sum of luminance x area x normal, otherwise zero
+    /// flat and shining to one side, or with a beam: sum of luminance x area x normal, otherwise zero
     flow: Vec3,
+    /// see rt_core::Material::beam; the axis is that of `flow`
+    beam: f32,
     /// mean colour, luminance 1
     colour: Vec3,
     /// squared distance from which it counts as a point
@@ -84,6 +87,38 @@ fn form(p: [Vec3; 3], n: Vec3) -> f32 {
     }
     0.5 * sum.abs()
 }
+/// Point of a triangle closest to `x` (Ericson, Real-Time Collision Detection, 5.1.5)
+fn closest(p: &[Vec3; 3], x: Vec3) -> Vec3 {
+    let (ab, ac, ax) = (p[1] - p[0], p[2] - p[0], x - p[0]);
+    let (d1, d2) = (ab.dot(ax), ac.dot(ax));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return p[0];
+    }
+    let bx = x - p[1];
+    let (d3, d4) = (ab.dot(bx), ac.dot(bx));
+    if d3 >= 0.0 && d4 <= d3 {
+        return p[1];
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return p[0] + ab * (d1 / (d1 - d3).max(1e-20));
+    }
+    let cx = x - p[2];
+    let (d5, d6) = (ab.dot(cx), ac.dot(cx));
+    if d6 >= 0.0 && d5 <= d6 {
+        return p[2];
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return p[0] + ac * (d2 / (d2 - d6).max(1e-20));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        return p[1] + (p[2] - p[1]) * ((d4 - d3) / (d4 - d3 + d5 - d6).max(1e-20));
+    }
+    let k = 1.0 / (va + vb + vc);
+    p[0] + ab * (vb * k) + ac * (vc * k)
+}
 impl Tri {
     /// irradiance per radiance at `x` with normal `n`
     #[inline]
@@ -121,21 +156,23 @@ impl Lamps {
             let (lo, hi) = (t.p[0].min(t.p[1]).min(t.p[2]), t.p[0].max(t.p[1]).max(t.p[2]));
             let power = luminance(t.l) * t.area * if t.both { 2.0 } else { 1.0 };
             // the triangles of a lamp follow each other in the list
-            let fits = |c: &Lamp| c.group == g && (lo - c.hi).max(c.lo - hi).max_element() < 0.06 && (hi.max(c.hi) - lo.min(c.lo)).max_element() < 2.5;
+            let fits = |c: &Lamp| c.group == g && c.beam == l.beam && (lo - c.hi).max(c.lo - hi).max_element() < 0.06 && (hi.max(c.hi) - lo.min(c.lo)).max_element() < 2.5;
             match found.iter_mut().rev().take(6).find(|c| fits(&c.0)) {
                 Some((c, tris)) => {
                     (c.lo, c.hi, c.power) = (c.lo.min(lo), c.hi.max(hi), c.power + power);
                     tris.push(t);
                 }
-                None => found.push((Lamp { tris: 0..0, lo, hi, power, group: g, flow: Vec3::ZERO, colour: Vec3::ONE, far2: 0.0 }, vec![t])),
+                None => found.push((Lamp { tris: 0..0, lo, hi, power, group: g, beam: l.beam, flow: Vec3::ZERO, colour: Vec3::ONE, far2: 0.0 }, vec![t])),
             }
         }
         let mut out = Lamps::default();
         for (mut c, tris) in found {
             c.tris = out.tris.len()..out.tris.len() + tris.len();
             c.far2 = 25.0 * (c.hi - c.lo).length_squared();
-            if tris.iter().all(|t| !t.both && t.n.dot(tris[0].n) > 0.999) {
+            if c.beam != 1.0 || tris.iter().all(|t| !t.both && t.n.dot(tris[0].n) > 0.999) {
                 c.flow = tris.iter().map(|t| t.n * (luminance(t.l) * t.area)).sum();
+                // the light of a lens that is not quite flat is not lost
+                c.flow *= if c.beam == 1.0 { 1.0 } else { c.power / c.flow.length().max(1e-12) };
             }
             let sum = tris.iter().map(|t| t.l * t.area).sum::<Vec3>();
             c.colour = sum / luminance(sum).max(1e-12);
@@ -150,19 +187,6 @@ impl Lamps {
     pub fn is_empty(&self) -> bool {
         self.lamps.is_empty()
     }
-    /// point on a lamp, triangles chosen by brightness and size
-    fn aim(&self, c: &Lamp, u: f32, v: Vec2) -> (&Tri, Vec3) {
-        let mut x = u * c.power;
-        let mut t = &self.tris[c.tris.start];
-        for q in &self.tris[c.tris.clone()] {
-            t = q;
-            x -= luminance(q.l) * q.area * if q.both { 2.0 } else { 1.0 };
-            if x < 0.0 {
-                break;
-            }
-        }
-        (t, t.point(v))
-    }
     /// Unhindered light of a lamp at (x, n)
     #[inline]
     fn full(&self, c: &Lamp, x: Vec3, n: Vec3) -> Vec3 {
@@ -173,11 +197,16 @@ impl Lamps {
                 let (a, b) = (d.dot(n), -d.dot(c.flow));
                 // close to the horizon the exact formula cuts the lamp
                 if a * a > 0.02 * d2 || a < 0.0 {
-                    return if a > 0.0 && b > 0.0 { c.colour * (a * b / (d2 * d2)) } else { Vec3::ZERO };
+                    return if a > 0.0 && b > 0.0 { c.colour * (a * b / (d2 * d2) * beam_gain(c.beam, b / (c.power * d2.sqrt()))) } else { Vec3::ZERO };
                 }
             }
         }
-        self.tris[c.tris.clone()].iter().map(|t| t.l * t.form(x, n)).sum()
+        self.tris[c.tris.clone()].iter().map(|t| t.l * t.form(x, n)).sum::<Vec3>() * self.gain(c, (c.lo + c.hi) * 0.5, x)
+    }
+    /// effect of the beam between the point `y` of a lamp and `x`
+    #[inline]
+    fn gain(&self, c: &Lamp, y: Vec3, x: Vec3) -> f32 {
+        if c.beam == 1.0 { 1.0 } else { beam_gain(c.beam, (x - y).normalize_or_zero().dot(c.flow) / c.power) }
     }
     /// running sum over the triangles of a lamp
     fn parts(&self, c: &Lamp, x: Vec3, n: Vec3, each: &mut Vec<f32>) {
@@ -245,15 +274,29 @@ impl Lamps {
         }
         out
     }
+    /// `full`, but closer to the lamp than `soft` it stays as bright as at that distance: the bright rim around a lamp is narrower than what the map can show
+    #[inline]
+    fn full_soft(&self, c: &Lamp, x: Vec3, n: Vec3, soft: f32) -> Vec3 {
+        if (c.lo - x).max(x - c.hi).max(Vec3::ZERO).length_squared() >= soft * soft {
+            return self.full(c, x, n);
+        }
+        let y = self.tris[c.tris.clone()].iter().map(|t| closest(&t.p, x)).min_by(|a, b| a.distance_squared(x).total_cmp(&b.distance_squared(x))).unwrap_or(x);
+        let d = x.distance(y);
+        if d >= soft {
+            return self.full(c, x, n);
+        }
+        self.full(c, if d > 1e-4 { y + (x - y) * (soft / d) } else { x - n * soft }, n)
+    }
     /// Irradiance (kilolux) at `x`. The mean share of every lamp in sight is known; up to `rays` rays find out where this point differs from it.
-    /// The result has the right mean, single values can be a little negative
-    pub fn light(&self, st: &Stage, near: &Near, x: Vec3, n: Vec3, rays: u32, s: &mut Sampler, w: &mut Scratch) -> Lit {
+    /// The result has the right mean, single values can be a little negative. `soft`: see `full_soft`, metres
+    #[allow(clippy::too_many_arguments)]
+    pub fn light(&self, st: &Stage, near: &Near, x: Vec3, n: Vec3, soft: f32, rays: u32, s: &mut Sampler, w: &mut Scratch) -> Lit {
         let mut out = [Vec3::ZERO; 3];
         let (mut total, mut all) = (0.0, 0.0);
         w.list.clear();
         for &(i, share, doubt) in &near.seen {
             let c = &self.lamps[i as usize];
-            let e = self.full(c, x, n);
+            let e = self.full_soft(c, x, n, soft);
             out[c.group] += e * share;
             let l = luminance(e);
             total += l * doubt;
@@ -294,16 +337,12 @@ impl Lamps {
                     break;
                 }
             }
-            let u = s.next_1d();
-            let (t, y) = self.aim(pick, u, s.next_2d());
-            let d = y - x;
-            let (cx, cy, d2) = (d.dot(n), -d.dot(t.n), d.length_squared());
-            if cx > 0.0 && (cy > 0.0 || t.both) {
-                let tr = self.through(st, x, n, y);
-                if tr != Vec3::ZERO {
-                    // density of the point: chance of the lamp x luminance / power
-                    out[pick.group] += t.l / luminance(t.l) * tr * (cx * cy.abs() / (d2 * d2).max(1e-6) * pick.power * total / weight(pick) * if t.both { 0.5 } else { 1.0 });
-                }
+            let e = self.full_soft(pick, x, n, soft);
+            if e != Vec3::ZERO {
+                let u = s.next_1d();
+                let tr = self.look(st, pick, &mut w.each, x, n, u, s);
+                // a lamp that touches the surface would be far brighter than its weight
+                out[pick.group] += e * tr * (total / weight(pick)).min(4.0 * total / luminance(e));
             }
         }
         out
@@ -313,6 +352,8 @@ impl Lamps {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rt_core::light::Light;
+    use std::f32::consts::PI;
     #[test]
     fn irradiance_of_a_square_overhead() {
         // square lamp of 2 m at 1 m height above the point, seen from its centre: E / L = 4 · 2 A/√(1+A²) atan(B/√(1+A²)) / 2 with A = B = 1
@@ -325,6 +366,40 @@ mod tests {
         let half = form([vec3(1.0, -1.0, -1.0), vec3(1.0, -1.0, 1.0), vec3(1.0, 1.0, 1.0)], Vec3::Y) + form([vec3(1.0, -1.0, -1.0), vec3(1.0, 1.0, 1.0), vec3(1.0, 1.0, -1.0)], Vec3::Y);
         let upper = form([vec3(1.0, 0.0, -1.0), vec3(1.0, 0.0, 1.0), vec3(1.0, 1.0, 1.0)], Vec3::Y) + form([vec3(1.0, 0.0, -1.0), vec3(1.0, 1.0, 1.0), vec3(1.0, 1.0, -1.0)], Vec3::Y);
         assert!((half - upper).abs() < 1e-5 && upper > 0.1, "{half} {upper}");
+    }
+    #[test]
+    fn closest_point_of_a_triangle() {
+        let p = [vec3(0.0, 0.0, 0.0), vec3(1.0, 0.2, 0.0), vec3(0.3, 0.9, 0.4)];
+        let mut s = Sampler::sequence(3, 0, 1);
+        for _ in 0..200 {
+            let x = vec3(s.next_1d(), s.next_1d(), s.next_1d()) * 4.0 - 1.5;
+            let best = (0..=60).flat_map(|i| (0..=60 - i).map(move |j| (i as f32 / 60.0, j as f32 / 60.0))).map(|(a, b)| (p[0] + (p[1] - p[0]) * a + (p[2] - p[0]) * b).distance(x)).fold(f32::MAX, f32::min);
+            let d = closest(&p, x).distance(x);
+            assert!(d <= best + 1e-5 && d > best - 0.02, "{d} {best}");
+        }
+    }
+    #[test]
+    fn beams_keep_their_flux() {
+        // round lens of 6 cm, 3 m above a floor: whatever the beam, the same light arrives below; on the axis it is (n + 1) / 2 times that of an even lamp
+        let lens = |beam: f32| {
+            let at = |i: usize| vec3((i as f32 * PI / 8.0).cos() * 0.03, 3.0, (i as f32 * PI / 8.0).sin() * 0.03);
+            let list: Vec<_> = (0..16).map(|i| {
+                let (p, a, b) = (vec3(0.0, 3.0, 0.0), at(i), at(i + 1));
+                let n = (a - p).cross(b - p);
+                Light { p, e1: a - p, e2: b - p, n: n.normalize(), area: n.length() * 0.5, radiance: Vec3::ONE, beam, two_sided: false, channel: 0, office: 0 }
+            }).collect();
+            assert!(list[0].n.y < -0.99);
+            Lamps::new(&list, &[Some(0), None, None, None, None, None, None, None], &[Vec3::ONE; 3])
+        };
+        for beam in [1.0, 3.5, 14.0] {
+            let l = lens(beam);
+            assert_eq!(l.len(), 1);
+            let e = |r: f32| l.full(&l.lamps[0], vec3(r, 0.0, 0.0), Vec3::Y).x;
+            let sum: f32 = (0..4000).map(|i| { let r = (i as f32 + 0.5) * 0.01; e(r) * 2.0 * PI * r * 0.01 }).sum();
+            let flux = PI * l.lamps[0].power;
+            assert!((sum / flux - 1.0).abs() < 0.03, "beam {beam}: {sum} {flux}");
+            assert!((e(0.0) / (flux * (beam + 1.0) / (2.0 * PI) / 9.0) - 1.0).abs() < 0.01, "beam {beam}: {}", e(0.0));
+        }
     }
     #[test]
     fn small_triangles_match_the_exact_formula() {

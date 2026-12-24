@@ -4,9 +4,9 @@
     python3 options.py [L04 ...] [--office 01,07] [--layout open,exec] [--tries 8] [--jobs 3] [--seed 0]
 
 Reads data/plan/Lxx.json (walls, facades, offices, doors, water) and the drawn layout "plan" (only for its water connections); no coordinates in here.
-Every office x layout is composed several times (options_plan.py, seeded), judged (score), checked for collisions with the real models (options_check.py)
-and the best one without a hard collision is written to data/layouts.d/Lxx_<layout>.json; options_merge.py puts it into data/layouts/Lxx.json."""
-import json, os, sys, time, traceback
+Every office x layout is composed several times (options_plan.py, seeded), judged (score), checked for collisions with the real models (options_check.py),
+narrow ways are widened (options_ways.py) and the best one without a hard collision is written to data/layouts.d/Lxx_<layout>.json; options_merge.py puts it into data/layouts/Lxx.json."""
+import json, sys, time, traceback
 from multiprocessing import get_context
 
 import numpy as np
@@ -17,6 +17,7 @@ import options_lib as L
 import options_merge as M
 import options_plan as P
 import options_rooms as R
+import options_ways as Y
 from options_dress import desks
 
 LEVELS = ["L04", "L02", "L03", "L05", "L06", "L01"]
@@ -50,16 +51,32 @@ def export(o, kind, W, D, items, zones, area=None):
                       **({k: rnd(d[k], 4) for k in ("hinge2", "open_to2")} if "hinge2" in d else {})})
     out = [item(e) for e in desks(items, 0, kind)]
     z = [{"kind": k, "poly": [rnd(p) for p in q], "area": round(Polygon(q).area, 1)} for k, q in zones]
-    return {"walls": walls, "doors": doors, "items": out, "zones": z, "stats": P.numbers(out, zones, area or o.area)}
+    return {"walls": walls, "doors": doors, "items": out, "zones": z, "stats": M.numbers(out, zones, area or o.area)}
 
 
 def shell(o):
     """bare floor: nothing but the outline"""
     z = [("open", list(o.P.exterior.coords)[:-1])]
     q = export(o, "shell", [], [], [], z)
-    if any(k in ("sink", "own") for k in getattr(o, "water_kind", ())):
-        q["capped"] = True
+    if o.water:                                         # drawn water connections of the kitchenette, closed with a cap
+        q["capped"] = [rnd(p) for p, _ in o.water]
     return q
+
+
+LOOSE = ("plant", "vase", "books", "desk_lamp", "desk_clutter", "shelf_decor", "waste", "wall_art", "gallery", "acoustic", "floor_lamp", "side_table", "pouf", "rug", "coat_stand", "med_trolley", "exam_lamp", "exam_stool",
+         "cabinet", "credenza", "shelf_wall", "lockers", "pedestal", "whiteboard", "water_bar", "dish_rack", "laptop")
+
+
+def mend(o, q, kind, rep, sh):
+    """takes away the loose things that touch something -> (layout, report)"""
+    for _ in range(3):
+        bad = {x.split(" in ")[0].split(" at door ")[0].replace(" stands outside the office", "") for r in rep if r[0] in C.HARD for x in r[1].split(" / ")}
+        keep = [i for i in q["items"] if not (C.tag(i) in bad and i["id"].startswith(LOOSE))]
+        if len(keep) == len(q["items"]):
+            break
+        q = {**q, "items": keep}
+        rep = C.check(o, q, kind, shell=sh)
+    return q, rep
 
 
 def one(job):
@@ -90,13 +107,19 @@ def one(job):
                 break
             W, D, items, zones = P.finish(lay)
             q = export(o, kind, W, D, items, zones)
-            rep = C.check(o, q, "own" if kind == "plan" else kind, shell=sh)
+            ck = "own" if kind == "plan" else kind
+            rep = C.check(o, q, ck, shell=sh)
+            if any(r[0] in C.HARD for r in rep):
+                q, rep = mend(o, q, ck, rep, sh)
             hard = sum(r[0] in C.HARD for r in rep)
-            s2 = s + 100 * hard + .25 * (len(rep) - hard)
+            s2 = s + 100 * hard + .25 * (len(rep) - hard) + 4 * any(r[0] == "reach" and r[1].startswith("door") for r in rep)      # ways to doors >= 0.90 m
             if best is None or s2 < best[0]:
                 best = (s2, q, rep, k)
             if not rep:
                 break
+        if best and kind != "shell":
+            q, rep = Y.widen(o, best[1], "own" if kind == "plan" else kind, best[2], sh)
+            best = (best[0], q, rep, best[3])
         C.save()
         if not best:
             return job, None, (P.INF, [("fail", "no layout found", 0)], fails, -1, time.process_time() - t)

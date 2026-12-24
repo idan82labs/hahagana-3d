@@ -2,7 +2,7 @@
 // Two stores drive everything: ctx.store (what the model shows, shared with all modules) and app.ui (what the interface shows).
 // Form factors: 'desk' = building strip, side panel, corner bar, sun dock; 'port' / 'land' = phones with tabs and sheets.
 import { createStore } from '../core/store.js';
-import { h, scope, slot, clamp, reduced, trap } from './dom.js';
+import { h, scope, slot, clamp, reduced, trap, mem } from './dom.js';
 import { icon } from './icons.js';
 import { iconBtn, eyebrow } from './controls.js';
 import { t, num, has, setLang, getLang, rtl, nameOf, officeName, dirName, sector } from './i18n.js';
@@ -18,11 +18,11 @@ import { viewsPanel } from './views.js';
 import { useSky } from './sun.js';
 import { sectionPanel, qualityPanel, photoPanel, sharePanel, placePanel, morePanel } from './tools.js';
 import { helpSheet, aboutSheet, pictureSheet } from './sheets.js';
+import { RAYS, rayWatch, raysLine } from './rays.js';
 
 const TOOLS = { views: viewsPanel, section: sectionPanel, photo: photoPanel, share: sharePanel, place: placePanel, quality: qualityPanel, more: morePanel }, SHEETS = { help: helpSheet, about: aboutSheet, picture: pictureSheet };
 const IDLE = 6000, IDLE_INSIDE = 3500;
 const formOf = (w, h) => (w < 900 && h >= w ? 'port' : h < 560 || w < 960 ? 'land' : 'desk'); // small windows get the compact layout as well
-const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 /** moves the hour towards a preset instead of jumping */
 function createClock(app) {
@@ -32,9 +32,10 @@ function createClock(app) {
 
 export async function create(ctx) {
   const root = document.getElementById('ui'), { store } = ctx; setLang(store.get('lang'));
-  useSky(ctx.sky); const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false });
+  useSky(ctx.sky); const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, /** rays at work */ traced: false });
+  if (!ctx.deterministic && store.get('rays') === 'auto' && RAYS.includes(mem.get('status.rays'))) store.set({ rays: mem.get('status.rays') }); // per device, like the quality
   ui.merge = ui.merge.bind(ui); const app = { ctx, store, data, ui, fitFov, dir: dirName, touch: () => matchMedia('(pointer: coarse)').matches };
-  app.clock = createClock(app); app.cam = createCamera(app); app.act = createActions(app); const { act } = app, S = scope(); let part = null, dial = null, mode = null, seen = {};
+  app.clock = createClock(app); app.cam = createCamera(app); app.act = createActions(app); const { act } = app, S = scope(); let part = null, dial = null, mode = null, line = null, seen = {};
   const guard = (name, f) => { try { return f(); } catch (e) { ctx.report?.(`ui.${name}`, e); return h('p.empty', null, name); } };
   restore(app); { const o = data.byId.get(store.get('office')); if (o && store.get('level') !== o.level) store.set({ level: o.level }); } if (store.get('level') && !act.inside()) ui.set({ start: true, ...(ui.get('form') !== 'desk' ? { tab: 'floors' } : {}) });
 
@@ -88,8 +89,8 @@ export async function create(ctx) {
     const bar = h('nav.bar.field', { 'aria-label': t('menu') }, h('div.bar-t', null, item('views', () => act.end('views')), walk, item('section', () => act.end('section')), item('photo', () => act.end('photo')), item('place', () => act.end('place'))), h('div.bar-i', null, h('span.in-only', null, ico('photo', 'camera')), ico('share', 'share'), ico('quality', 'gauge'), iconBtn('help', t('help'), () => act.sheet('help'), { 'data-k': 'help' }), iconBtn('info', t('about'), () => act.sheet('about'), { 'data-k': 'about' })));
     const end = h('section.end.field'), fillEnd = slot(end, s, (c, name) => [h('header.eh', null, h('h2', { tabindex: '-1' }, t(name)), iconBtn('close', t('close'), () => ui.set({ end: null }), { 'data-k': 'endclose' })), h('div.eb-b', null, ...tool(c, name))]);
     const syncEnd = () => { const k = ui.get('end'), had = end.contains(document.activeElement); end.classList.toggle('on', !!k); end.inert = !k; if (k) { end.setAttribute('aria-label', t(k)); fillEnd(k); end.lastElementChild.scrollTop = 0; } else if (had) bar.querySelector(`[data-k="bar${seen.end}"]`)?.focus(); seen.end = k; layout(); }; s.on(ui, 'end', syncEnd);
-    const dock = h('section.dock.field', { 'aria-label': t('time') }, guard('time', () => timeDock(app, s))); dial = guard('compass', () => compass(app, s)); const mb = modeBar(s);
-    part = { spine, start, bar, end, dock }; for (const e of [start, end, dock]) sizes.observe(e); return { els: [spine, start, mb, bar, end, caption(s), liftBox(s), dock, dial.el], after: () => { syncStart(); syncEnd(); } };
+    const dock = h('section.dock.field', { 'aria-label': t('time') }, guard('time', () => timeDock(app, s))); dial = guard('compass', () => compass(app, s)); line = ctx.deterministic ? null : raysLine(app); const mb = modeBar(s); // the line is left out of reproducible pictures
+    part = { spine, start, bar, end, dock }; for (const e of [start, end, dock]) sizes.observe(e); return { els: [spine, start, mb, bar, end, caption(s), liftBox(s), dock, dial.el, line?.el || []], after: () => { syncStart(); syncEnd(); } };
   }
 
   function phone(s, form) {
@@ -117,7 +118,7 @@ export async function create(ctx) {
 
   // --- build / rebuild (language and form factor change the structure)
   let B = null; function build() {
-    const f = ui.get('form'), k = document.activeElement?.closest?.('#ui [data-k]')?.dataset.k, y = root.querySelector('.start,.sh-b')?.scrollTop || 0; B?.end(); B = S.child(); sizes.disconnect(); dial = null; mode = null; part = null; root.dataset.form = f; ctx.canvas?.setAttribute?.('aria-label', getLang() === 'he' ? 'מודל תלת־ממדי של בניין STATUS' : '3D model of the STATUS building');
+    const f = ui.get('form'), k = document.activeElement?.closest?.('#ui [data-k]')?.dataset.k, y = root.querySelector('.start,.sh-b')?.scrollTop || 0; B?.end(); B = S.child(); sizes.disconnect(); dial = null; mode = null; line = null; part = null; root.dataset.form = f; ctx.canvas?.setAttribute?.('aria-label', getLang() === 'he' ? 'מודל תלת־ממדי של בניין STATUS' : '3D model of the STATUS building');
     const v = f === 'desk' ? desk(B) : phone(B, f); stage.replaceChildren(...v.els); v.after(); peek.replaceChildren(iconBtn('eye', t('show'), () => act.hide(false), { 'data-k': 'peek' })); sheetSync(); hint(); if (k) root.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); const sc = root.querySelector('.start,.sh-b'); if (sc) sc.scrollTop = y; layout();
   }
 
@@ -169,12 +170,13 @@ export async function create(ctx) {
   S.on(store, 'lang', l => { mem.set('status.lang', l); setLang(l); build(); app.say(t('newLang')); });
   S.on(store, 'office', id => { const o = data.byId.get(id); if (!o) return; if (store.get('level') !== o.level) store.set({ level: o.level }); if (!act.inside() && !ui.get('start')) ui.set({ start: true, ...(ui.get('form') !== 'desk' ? { tab: 'floors' } : {}) }); });
   S.on(store, 'mode', (m, old) => { if (m === 'tour') app.clock.stop(); if ((m === 'office' || m === 'walk') && old !== m && ui.get('end')) ui.set({ end: null }); if (m !== 'walk') ui.set({ lift: null }); if (m !== 'orbit') { label = false; hov.classList.remove('on'); } root.dataset.mode = m; layout(); }); root.dataset.mode = store.get('mode');
+  S.on(ui, 'traced', on => { if (!on && store.get('weather') === 'wet') store.set({ weather: 'clouds' }); }); // rays switched off after rain: see time.js
   S.on(store, 'quality', () => { root.dataset.tier = ctx.quality?.name || 'high'; }); root.dataset.tier = ctx.quality?.name || 'high'; S.on(ui, 'form', build); build(); wake();
   const idle = window.requestIdleCallback || (f => setTimeout(f, 900)); if (!ctx.deterministic) ctx.events?.addEventListener('ready', () => idle(() => { data.plan('L02'); data.plan('L06'); }), { once: true });
 
-  let acc = 0, slow = 0, fresh = true; return {
+  const watch = rayWatch(app); let acc = 0, slow = 0, fresh = true; return {
     act, state: ui, toast: app.toast, link: () => buildLink(app), insets, fit: { encode: () => encodeFit(store.get('layouts'), store.get('palettes'), data), decode: s => decodeFit(s, data) },
-    update(dt) { app.clock.update(dt); acc += dt; if (acc < .045) return; slow += acc; acc = 0; const b = app.cam.bearing(); dial?.update(b); mode?.look(b); mode?.tour?.(); if (slow > .4) { slow = 0; root.classList.toggle('busy', (ctx.assets?.pending || 0) > 0); const i = ctx.nav?.viewIndex; if (i >= 0 && store.get('mode') === 'office' && !ctx.nav.moving && i !== ui.get('viewIndex')) ui.set({ viewIndex: i }); } },
+    update(dt) { app.clock.update(dt); acc += dt; if (acc < .045) return; slow += acc; line?.update(acc); acc = 0; const b = app.cam.bearing(); dial?.update(b); mode?.look(b); mode?.tour?.(); if (slow > .4) { slow = 0; watch(); root.classList.toggle('busy', (ctx.assets?.pending || 0) > 0); const i = ctx.nav?.viewIndex; if (i >= 0 && store.get('mode') === 'office' && !ctx.nav.moving && i !== ui.get('viewIndex')) ui.set({ viewIndex: i }); } },
     resize(w = innerWidth, h2 = innerHeight) { const f = formOf(w, h2); if (f !== ui.get('form')) ui.set({ form: f, ...(f === 'desk' ? { tab: null } : { end: null, big: false, tab: store.get('level') && ui.get('start') && !act.inside() ? 'floors' : null }) }); layout(); if (fresh) { fresh = false; settle(app); } }, dispose() { S.end(); root.replaceChildren(); },
   };
 }

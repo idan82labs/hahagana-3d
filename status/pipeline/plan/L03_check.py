@@ -7,7 +7,7 @@
     python3 L03_check.py settle [office ...]          nearest free place of the chairs -> NUDGE in L03_data.py; run L03_build.py --drawn first
 
 page   distance between the numbers and the ink of the 300-dpi raster (1 px = 2.1 cm)
-         walls      middle between the two outlines of every wall, median over windows of 0.25 m
+         walls      middle between the two outlines of every wall, median over windows of 0.25 m, and separately at both ends
          doors      middle of the opening between its two jambs
          furniture  the edges of every drawn rectangle, except those that stand at a wall (walls have their own line above); edges without
                     a drawn line are listed
@@ -36,6 +36,7 @@ PLANS = {k: v["plan"] for k, v in Y.items() if "plan" in v}
 WALLS = [w for w in P["walls"] if w["id"].startswith("L03-")] + [w for q in PLANS.values() for w in q["walls"] if not w.get("h")]
 ALL = {w["id"]: w for w in P["walls"] + WALLS}
 DOORS = [d for d in P["doors"] if d["id"].startswith("L03-")] + [d for q in PLANS.values() for d in q["doors"]]
+ROUND_OUT = .045                              # as in L03_build.py
 FAIL = []
 
 
@@ -63,7 +64,7 @@ def report(name, rows, target):
 
 # ------------------------------------------------------------------------------------------------------------------------- page
 def wall_middle(w, blocked):
-    """median distance of the drawn middle line from the axis"""
+    """[(place along the wall, distance of the drawn middle line from the axis)] for windows of 0.25 m"""
     a, u, v, T = frame(w["a"], w["b"])
     x, out = np.arange(-.2, .2001, .002), []
     for s0 in np.arange(.03, T - .1, .25):
@@ -84,12 +85,22 @@ def wall_middle(w, blocked):
                 i += 1
             e.append(r[i])
         if len(e) == 2:
-            out.append((e[1] - e[0]) / 2)
-    return float(np.median(out)) if out else None
+            out.append((float(s.mean()), (e[1] - e[0]) / 2))
+    return out
+
+
+def turned(windows):
+    """a median hides a turned line: slope through the windows (Theil-Sen, so that a door leaf or a column beside the line does not count) and the
+    larger distance at the two ends"""
+    s, o = np.array(windows).T
+    i, j = np.triu_indices(len(s), 1)
+    k = float(np.median((o[j] - o[i]) / (s[j] - s[i])))
+    c = float(np.median(o - k * s))
+    return math.degrees(math.atan(k)), max(c + k * s[0], c + k * s[-1], key=abs)
 
 
 def walls():
-    rows = []
+    rows, ends = [], []
     for w in WALLS:
         a, u, v, T = frame(w["a"], w["b"])
         cut = [((np.array(d["c"]) - a) @ u - d["w"] / 2 - .06, (np.array(d["c"]) - a) @ u + d["w"] / 2 + .06) for d in DOORS if d["wall"] == w["id"]]
@@ -99,9 +110,12 @@ def walls():
                 s = [(np.array(c) - a) @ u for c in g.coords]
                 cut.append((min(s) - .03, max(s) + .03))
         m = wall_middle(w, cut)
-        if m is not None:
-            rows.append((w["id"], m))
-    return rows
+        if m:
+            rows.append((w["id"], float(np.median([o for _, o in m]))))
+        if len(m) > 2:
+            t, o = turned(m)
+            ends.append((f"{w['id']} turned {t:+.2f} degrees", o))
+    return rows, ends
 
 
 def doors():
@@ -126,14 +140,26 @@ def doors():
     return rows
 
 
+def peak(q, n):
+    """offset of the drawn line in a profile across it, + = drawn further out; None without a line"""
+    m = np.convolve(q, np.ones(5) / 5, "same") * (np.abs(n) <= .061)
+    m = m * (1 - .3 * np.abs(n) / .061)                        # of two equal lines the nearer one
+    if m.max() <= 9:
+        return None
+    i = int(np.argmax(m))
+    j = np.abs(n - n[i]) < .0126
+    z = np.clip(m[j] - .3 * m[i], 0, None)
+    return -float((z * n[j]).sum() / z.sum())
+
+
 def edges():
-    rows, sizes, lost = [], [], []
+    rows, sizes, lost, turns = [], [], [], []
     solid = unary_union([pt.wall_poly(w) for w in P["walls"] + WALLS] + [pt.solid_poly(s) for s in P["solids"]] + [Polygon(P["outline"]).difference(Polygon(P["inner"]))])
     for o, L in D.ITEMS.items():
         for name, id, x, y, rot, w, d in L:
             c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot))
             f = lambda u, v: (x + u * c - v * s, y + u * s + v * c)
-            e = {}
+            e, long_ = {}, None
             for k, (a, b) in dict(l=((-w / 2, d / 2), (-w / 2, -d / 2)), r=((w / 2, -d / 2), (w / 2, d / 2)), b=((-w / 2, -d / 2), (w / 2, -d / 2)), t=((w / 2, d / 2), (-w / 2, d / 2))).items():
                 p, u, v, T = frame(f(*a), f(*b))           # v = inwards
                 if solid.distance(Point((np.array(f(*a)) + f(*b)) / 2)) < .03:
@@ -141,29 +167,38 @@ def edges():
                 n = np.arange(-.10, .1001, .0025)
                 G = dark(p, u, v, np.arange(.06, T - .06, .01), n)
                 q = np.clip(G - np.maximum(np.roll(G, 14, 1), np.roll(G, -14, 1)), 0, 90)
-                m = np.convolve(q.mean(0), np.ones(5) / 5, "same") * (np.abs(n) <= .061)
-                m = m * (1 - .3 * np.abs(n) / .061)         # of two equal lines the nearer one
-                if m.max() > 9:
-                    i = int(np.argmax(m))
-                    j = np.abs(n - n[i]) < .0126
-                    z = np.clip(m[j] - .3 * m[i], 0, None)
-                    q = -float((z * n[j]).sum() / z.sum())          # + = drawn further out
-                    if abs(q) < .03 or solid.boundary.distance(Point((np.array(f(*a)) + f(*b)) / 2 - v * q)) > .012:      # not the outline of a wall
-                        e[k] = q
+                m = peak(q.mean(0), n)
+                if m is not None and (abs(m) < .03 or solid.boundary.distance(Point((np.array(f(*a)) + f(*b)) / 2 - v * m)) > .012):      # not the outline of a wall
+                    e[k] = m
+                    parts = [(i * .01, peak(q[i:i + 20].mean(0), n)) for i in range(0, len(q) - 19, 20)]
+                    parts = [w_ for w_ in parts if w_[1] is not None]
+                    if len(parts) > 3 and (long_ is None or T > long_[0]):
+                        long_ = T, turned(parts)[0]
                 if k not in e:
                     lost.append(f"{o} {name} {id} edge {k} at ({(f(*a)[0] + f(*b)[0]) / 2:.2f}, {(f(*a)[1] + f(*b)[1]) / 2:.2f})")
             tag = f"{o} {name}"
+            if long_:
+                turns.append((f"{tag} {id} {long_[0]:.2f} m", long_[1]))
             rows += [(f"{tag} edge {k}", e[k]) for k in e]
             for p, q, axis in (("l", "r", "width"), ("b", "t", "depth")):
                 if p in e and q in e:
                     sizes.append((f"{tag} {axis}", e[q] + e[p]))
     for t in lost:
         print("       no line within 6 cm:", t)
-    return rows, sizes
+    return rows, sizes, turns
+
+
+def angles(name, rows):
+    e = np.array([abs(r[1]) for r in rows])
+    print(f"{name:34s} {len(e):4d} measured   mean {e.mean():.1f}   95 % {np.percentile(e, 95):.1f}   max {e.max():.1f} degrees   within 3 degrees: {int((e <= 3).sum())}")
+    for r in sorted(rows, key=lambda r: -abs(r[1])):
+        if abs(r[1]) > 3:
+            print("      ", r[0], f"{r[1]:+.1f} degrees")
 
 
 def chairs():
-    """shift of every chair and lounge chair to the best place of its symbol"""
+    """shift of every chair and lounge chair to the best place of its symbol.  Measured from the digitised place: the steps that keep the models
+    clear of each other (D.NUDGE, larger circles at the round tables) are taken back first, page() says how large they are"""
     pt.templates(False)
     name = {"chair_task": "chair_task", "chair_visitor": "chair_meeting", "chair_meeting": "chair_meeting", "armchair_lounge": "armchair"}
     import cv2
@@ -182,7 +217,8 @@ def chairs():
             x, y = drawn.get(o, {}).get((x, y), (x, y))
             r = math.dist((x, y), round_[:2]) if round_ else 9
             if it["id"] == "chair_meeting" and r < 1:      # chairs of round tables stand a little further out than drawn
-                x, y = round_[0] + (x - round_[0]) * round_[4] / r, round_[1] + (y - round_[1]) * round_[4] / r
+                q_ = round_[4] / (round_[4] + ROUND_OUT)
+                x, y = round_[0] + (x - round_[0]) * q_, round_[1] + (y - round_[1]) * q_
             h, w = T.shape
             LX, LY = np.meshgrid((np.arange(w) + .5) / pt._TP - w / 2 / pt._TP, h / 2 / pt._TP - (np.arange(h) + .5) / pt._TP)
             hide = [g for g in over if g.distance(Point(x, y)) < .3]
@@ -211,18 +247,23 @@ def chairs():
                 far = climb(max((score(i * .04, j * .04, 0), i * .04, j * .04, 0) for i in range(-2, 3) for j in range(-2, 3)))
                 best = far if far[0] > best[0] + .1 else best
             rows.append((f"{off} {it['id']} {it['p']} (score {best[0]:.2f})", math.hypot(*best[1:3])))
-            turn.append(abs(best[3]))
+            turn.append((rows[-1][0], best[3]))
     return rows, turn
 
 
 def page():
-    out = {"walls": report("walls: axis", walls(), .03), "doors": report("doors: middle of the opening", doors(), .04)}
-    m, s = edges()
+    m, s = walls()
+    out = {"walls": report("walls: axis", m, .03), "wall_ends": report("walls: axis at the ends", s, .03), "doors": report("doors: middle of the opening", doors(), .04)}
+    m, s, t = edges()
     out["furniture"] = report("furniture: free edges", m, .05)
     out["furniture_size"] = report("furniture: width, depth", s, .05)
+    angles("furniture: direction", t)
     c, t = chairs()
     out["chairs"] = report("chairs: centre", c, .05)
-    print(f"{'chairs: direction':34s} {len(t):4d} measured   mean {np.mean(t):.1f}   max {max(t):.0f} degrees")
+    angles("chairs: direction", t)
+    step = [math.hypot(*v) * 100 for q in D.NUDGE.values() for v in q.values()]
+    print(f"       in the JSON {len(step)} of them stand beside the drawn place (mean {np.mean(step):.1f}, largest {', '.join(f'{v:.1f}' for v in sorted(step)[:-4:-1])} cm) and the "
+          f"{sum(q[3] for q in D.ROUND.values())} at round tables {ROUND_OUT * 100:.1f} cm further out")
     return out
 
 
@@ -589,8 +630,10 @@ if __name__ == "__main__":
     if what in ("all", "ink"):
         ink()
     if what == "edges":
-        for n, q in zip(("furniture: free edges", "furniture: width, depth"), edges()):
-            report(n, q, .05)
+        m, q, t = edges()
+        report("furniture: free edges", m, .05)
+        report("furniture: width, depth", q, .05)
+        angles("furniture: direction", t)
     if what in ("all", "rules"):
         rules()
     if what in ("all", "models"):

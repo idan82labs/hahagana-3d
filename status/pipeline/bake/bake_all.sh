@@ -1,47 +1,53 @@
 #!/bin/bash
-# Baked light of the building: pipeline/bake/bake_all.sh [L04 L05 L02 L03 L06 L01 L00 L11]      (L07-L10 are shown with the maps of L06)
-# For every storey: light map coordinates (unwrap.py), light of the bare shell (variant B) and, if there is a fit-out, with its partitions (variant A), then the files for the app.
-# What has not changed is skipped; an interrupted run continues where it stopped. Every step is a job of tools/heavy, none of them longer than 15 minutes.
-#   SIZE=1024 SPP=64 CACHE_SPP=64 PROBES=128   pixels, samples per texel, of the coarse map, per point of the volume
-#   WORK=folder for raw samples, 110 MB per storey and variant (default ~/.cache/status-bake)     OUT=assets/bake     GEO=, ATLAS= folders with drafts
-#   VARIANTS="B A"     RT_BAKE=program (default: built here)     FINISH="--raw" more options for rt-bake finish     LOOSE=1 ignores changes outside the storey
-#   FINISH_LANE=build lets the last step of one storey run beside the light of the next, if two of these scripts share the storeys
-#   With GEO nothing is unwrapped, the drafts must have their light map coordinates already
+# Baked light of the building: pipeline/bake/bake_all.sh [L00 L04 L05 L02 L03 L06 L11 L01]      (L07-L10 are shown with the maps of L06)
+# For every storey: a frozen copy of models and data with light map coordinates (unwrap.py), the light with partitions and furniture of the layout the offices open with
+# (variant A) and of the bare shell (variant B, only where there is a fit-out), then models, maps and manifest go to the app in one step.
+# What has not changed is skipped; an interrupted run continues where it stopped, with the same copy. Every step is a job of tools/heavy, none of them longer than 15 minutes.
+#   SIZE=2048 SIZE_B=1024   pixels of the maps of variant A and B        SPP=32 SPP_B=64 CACHE_SPP=64 PROBES=128   samples per texel, of the coarse map, per point of the volume
+#   WORK=folder for copies and raw samples, 0.9 GB per storey (default ~/.cache/status-bake)     OUT=assets/bake     VARIANTS="A B"
+#   NEXT=folder with newer models and data, paths as in status/: they are used and then installed together with their maps
+#   FRESH=1 new copy although the last run was interrupted     RT_BAKE=program (default: built here)     FINISH="--step .03" more options for rt-bake finish
+#   HEAVY_LANE=build FINISH_LANE=build   other lanes of tools/heavy, for two of these scripts side by side (different storeys, same WORK)
 set -e
 cd "$(dirname "$0")/../.."
-SIZE=${SIZE:-1024} SPP=${SPP:-64} CACHE_SPP=${CACHE_SPP:-64} PROBES=${PROBES:-128} WORK=${WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/status-bake} OUT=${OUT:-assets/bake} ATLAS=${ATLAS:-pipeline/bake/atlas}
-[ $# -gt 0 ] || set -- L04 L05 L02 L03 L06 L01 L00 L11
+SIZE=${SIZE:-2048} SIZE_B=${SIZE_B:-1024} SPP=${SPP:-32} SPP_B=${SPP_B:-64} CACHE_SPP=${CACHE_SPP:-64} PROBES=${PROBES:-128} WORK=${WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/status-bake} OUT=${OUT:-assets/bake}
+export NEXT LANE=${HEAVY_LANE:-bake}
+[ $# -gt 0 ] || set -- L00 L04 L05 L02 L03 L06 L11 L01
 if [ -z "$RT_BAKE" ]; then
-  (cd engine && ../tools/heavy cargo build --release -p rt-bake)
+  (cd engine && HEAVY_LANE= ../tools/heavy cargo build --release -p rt-bake)
   RT_BAKE=$(cd engine && cargo metadata --format-version 1 --no-deps | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/release/rt-bake
 fi
-mkdir -p "$WORK/files" "$OUT"
-# copies of the models and of their atlas: other programs may write new ones during the bake
-take() { python3 pipeline/bake/unwrap.py "$1" && rm -rf "$2" && mkdir -p "$2" && cp -p pipeline/bake/atlas/"$1".* "$2" && python3 -c 'import json, sys; [print(f["glb"]) for f in json.load(open(sys.argv[1]))["files"]]' "$2/$1.atlas.json" | xargs cp -pt "$2"; }
-export -f take; given=$GEO
+mkdir -p "$WORK/files" "$WORK/now" "$OUT"
+# frozen copy: the models are being worked on while the light is computed. $1 storey, $2 folder
+take() {
+  local n=$2.new d f; rm -rf "$n"; mkdir -p "$n/assets" "$n/pipeline/bake/atlas" || return 1
+  cp -rp data "$n/" && cp -rp assets/geo assets/furniture assets/plants "$n/assets/" && cp -p pipeline/bake/atlas/"$1".* "$n/pipeline/bake/atlas/" 2>/dev/null
+  for d in assets/*; do [ -e "$n/$d" ] || ln -s "$PWD/$d" "$n/$d"; done
+  [ -z "$NEXT" ] || (cd "$NEXT" && find . -type f) | while read -r f; do if [ "$NEXT/$f" -nt "$f" ]; then mkdir -p "$n/${f%/*}"; cp -p "$NEXT/$f" "$n/$f"; echo "$1: ${f#./} of $(date -r "$NEXT/$f" +%T) from $NEXT"; fi; done
+  python3 pipeline/bake/unwrap.py "$1" --src "$n" --out "$n" && python3 pipeline/bake/install.py "$1" "$n" --note && rm -rf "$2" && mv "$n" "$2" && touch "$2/open"
+}
+export -f take
 for level in "$@"; do
-  if [ -z "$given" ]; then GEO=$WORK/now/$level ATLAS=$GEO; HEAVY_LANE=bake tools/heavy bash -c 'take "$@"' - "$level" "$GEO"; fi
-  for v in ${VARIANTS:-B A}; do
-    [ $v = B ] || [ -f "${GEO:-assets/geo}/fitout_$level.glb" ] || continue
-    say="$level$v:"; o=(--level "$level" --variant $v --size "$SIZE" --atlas "$ATLAS" --work "$WORK"); start=$SECONDS
+  now=$WORK/now/$level
+  [ -f "$now/open" ] && [ -z "$FRESH" ] || HEAVY_LANE=$LANE tools/heavy bash -c 'take "$@"' - "$level" "$now"
+  if [ -f "$now/assets/geo/fitout_$level.glb" ]; then list=${VARIANTS:-A B}; else list=B; fi # without a fit-out there is only the shell, with its own furniture
+  for v in $list; do
+    size=$SIZE spp=$SPP; [ "$list" != B ] && [ $v = B ] && size=$SIZE_B spp=$SPP_B
+    say="$level$v:"; o=(--level "$level" --variant $v --size "$size" --work "$WORK"); start=$SECONDS
     while :; do
-      r=0; tools/heavy "$RT_BAKE" bake "${o[@]}" --spp "$SPP" --cache-spp "$CACHE_SPP" --probes "$PROBES" ${GEO:+--geo "$GEO"} ${LOOSE:+--loose} || r=$?
+      r=0; STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" bake "${o[@]}" --spp "$spp" --cache-spp "$CACHE_SPP" --probes "$PROBES" || r=$?
       [ $r = 3 ] || break # 3: time is up, continue
     done
     [ $r = 0 ] || { echo "$say failed"; exit $r; }
-    note=$WORK/$level$v.json; raw=$WORK/$level$v.$SIZE
-    if [ "$raw.maps" -nt "$note" ] || [ "$raw.bands" -nt "$raw.maps" ] || [ data/materials.json -nt "$note" ] || [ "$ATLAS/$level.atlas.json" -nt "$note" ] || [ ! -f "$note" ]; then
-      HEAVY_LANE=${FINISH_LANE:-bake} tools/heavy "$RT_BAKE" finish "${o[@]}" --out "$WORK/files" $FINISH
-      echo "$say done after $((SECONDS - start)) s"
+    note=$WORK/$level$v.json; raw=$WORK/$level$v.$size
+    if [ "$raw.maps" -nt "$note" ] || [ "$raw.bands" -nt "$raw.maps" ] || [ data/materials.json -nt "$note" ] || [ ! -f "$note" ] || ! grep -q "\"size\": $size" "$note"; then
+      STATUS_DIR=$now HEAVY_LANE=${FINISH_LANE:-$LANE} tools/heavy "$RT_BAKE" finish "${o[@]}" --out "$WORK/files" --materials "$PWD/data/materials.json" $FINISH
+      exec 9>"$WORK/lock"; flock 9 # several storeys may be under way at once
+      python3 pipeline/bake/install.py "$level" "$now" --rt-bake "$RT_BAKE" --work "$WORK" --out "$OUT"
+      exec 9>&-; echo "$say done after $((SECONDS - start)) s, $(date +%T)"
     fi
   done
-  # what is finished goes to the app: manifest last, every file in one step
-  exec 9>"$WORK/lock"; flock 9 # several storeys may be under way at once
-  "$RT_BAKE" pack --work "$WORK" --out "$WORK/files" ${given:+--geo "$given"}
-  for f in "$WORK"/files/*.lm "$WORK"/files/*.bin "$WORK/files/manifest.json"; do
-    [ -f "$f" ] && ! cmp -s "$f" "$OUT/${f##*/}" && cp "$f" "$OUT/.new" && mv "$OUT/.new" "$OUT/${f##*/}"
-  done
-  exec 9>&-
+  rm -f "$now/open"
 done
 [ -f "$OUT/lm_codec.wasm" ] || pipeline/bake/build_decoder.sh
 du -ch "$OUT"/* | tail -1

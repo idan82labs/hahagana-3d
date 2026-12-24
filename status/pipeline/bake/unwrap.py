@@ -6,6 +6,7 @@
 Without a name: all levels. One line per level, levels whose models, plan and materials did not change are skipped, exit code 1 if a level could not be done (it stays as it was, the
 others are finished all the same). RUN IT AFTER EVERY REBUILD OF A MODEL: a new model has neither coordinates nor id. The same geometry always gives the same layout and the same id.
 --src: folder with newer models (looked up before status/), --out: write there instead of status/. A fresh clone has no atlas files: the first run makes them again.
+Partitions (fitout_Lxx.glb): only those of the layout an office opens with (layout_default in data/offices.json) get coordinates, the other layouts take the irradiance volume.
 
 One atlas per LEVEL ID, because the app binds one set of maps per level (L07-L10 use L06). The surfaces of a level come from several models, see FILES. The models are written in
 place: positions, indices, names and all other data stay byte for byte, the coordinates are appended at the end (asset.extras.lightmap says how much), the file keeps its date.
@@ -38,9 +39,10 @@ compression never mixes charts.
 """
 import os
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-import argparse, ctypes, fcntl, hashlib, json, math, signal, struct, sys, time, warnings, zlib
+import argparse, fcntl, hashlib, json, math, signal, struct, sys, threading, time, warnings, zlib
 from collections import defaultdict
 from multiprocessing import get_context
+from multiprocessing.connection import wait
 from pathlib import Path
 
 import cv2
@@ -64,13 +66,14 @@ DEEP, SHAFT = .12, .30                        # narrower gaps in front of a surf
 MIN_W, MIN_A = .065, .02
 THIN = {"L00": .048}                          # narrowest strip on a level, else MIN_W: here the profiles of the shop fronts
 WHOLE = {"L00": .35, "L11": .35}              # strips up to this width have texels over their whole length, also where they go behind something (the typical levels do without: 3 of 65000 points matter there)
+APART = ("L01",)                              # edges look for their chart among the shell or among the partitions, so that partitions never change the id of the shell. For all levels as soon as VERSION is raised: today it would give L02-L06 new ids and make their maps invalid
 SNAP = .025                                   # largest change of scale that brings the far border to a texel centre
 GEO = "assets/geo/"
 TYP, TYP_N = "bld_facade_typ", 60             # shared by five levels: fixed place, fixed density (texels per 2.95 m)
 TYPICAL = ("L02", "L03", "L04", "L05", "L06")
 SHELL = .74                                   # share of the map for the shell on levels with partitions: the shell keeps its layout and its id when partitions change
-FILES = {"L00": [("bld_L00", "*"), ("bld_exterior", "L00")], "L01": [("bld_L01", "*"), ("bld_facade_L01", "*"), ("fitout_L01", "plan")],
-         **{l: [(f"bld_{l}", "*"), (f"fitout_{l}", "plan"), (TYP, "typ")] for l in TYPICAL}, "L11": [("bld_L11", "*"), ("bld_exterior", "L11")]}
+FILES = {"L00": [("bld_L00", "*"), ("bld_exterior", "L00")], "L01": [("bld_L01", "*"), ("bld_facade_L01", "*"), ("fitout_L01", "fitout")],
+         **{l: [(f"bld_{l}", "*"), (f"fitout_{l}", "fitout"), (TYP, "typ")] for l in TYPICAL}, "L11": [("bld_L11", "*"), ("bld_exterior", "L11")]}
 NO_PART = ("glass", "lights", "led", "signs", "proxy")
 HALF = ("mamad", "shaft", "utility")          # rooms with half the density; also ceilings, everything above 2.2 m, stairs above eye level, reveals of doors, metal and strips up to 0.12 m
 FINE = {"L00": ("lobby", "retail")}           # rooms with the finest texels
@@ -225,9 +228,9 @@ class Plan:
 
     def __init__(s, level):
         sys.path[:0] = [str(ROOT / "pipeline/plan"), str(ROOT / "pipeline/lib")]; import plantools as pt
-        P = pt.load_level(level); s.level = level; s.rooms = [{"id": e["id"], "kind": "shaft", "poly": e["shaft"]} for e in P.get("elevators", []) if e.get("shaft")] + [r for r in P.get("rooms", []) if len(r.get("poly") or []) > 2]; g = [Polygon(r["poly"]).buffer(0) for r in s.rooms]; s.tree = STRtree(g) if g else None
+        P = pt.load_level(level); s.level = level; s.layouts = {q["id"]: q.get("layout_default") or "plan" for q in load_json(ROOT / "data/offices.json") if q["level"] == level}; s.rooms = [{"id": e["id"], "kind": "shaft", "poly": e["shaft"]} for e in P.get("elevators", []) if e.get("shaft")] + [r for r in P.get("rooms", []) if len(r.get("poly") or []) > 2]; g = [Polygon(r["poly"]).buffer(0) for r in s.rooms]; s.tree = STRtree(g) if g else None
         if not P.get("outline"): P = pt.load_level("L06")
-        s.tall, s.duct = (shapely.union_all([mitre(q, .05) for q, r in zip(g, s.rooms) if r["kind"] == k]) for k in ("stairs", "shaft")); s.inner = Polygon(P["inner"]); s.zone = shapely.union_all([Polygon(P["outline"]).buffer(0)] + [mitre(q, .05) for q, r in zip(g, s.rooms) if r["kind"] in OUTDOOR]); s.key = json.dumps([P["outline"], P["inner"], [[r["id"], r["kind"], r["poly"]] for r in s.rooms]])
+        s.tall, s.duct = (shapely.union_all([mitre(q, .05) for q, r in zip(g, s.rooms) if r["kind"] == k]) for k in ("stairs", "shaft")); s.inner = Polygon(P["inner"]); s.zone = shapely.union_all([Polygon(P["outline"]).buffer(0)] + [mitre(q, .05) for q, r in zip(g, s.rooms) if r["kind"] in OUTDOOR]); s.key = json.dumps([P["outline"], P["inner"], [[r["id"], r["kind"], r["poly"]] for r in s.rooms]] + [q for q in [sorted(s.layouts.items())] if set(s.layouts.values()) - {"plan"}])
 
     def at(s, XY):
         out = np.full(len(XY), -1)
@@ -235,6 +238,8 @@ class Plan:
         return out
 
     def kind(s, k): return s.rooms[k]["kind"] if k >= 0 else None
+
+    def opens(s, node): w = node.split("/"); return s.layouts.get(w[0], "plan") in w      # partitions: only the layout an office opens with has a lightmap
 
 
 def xy(P): return P[:, [0, 2]] * (1, -1)
@@ -411,17 +416,17 @@ def round_charts(S, air, plan):
     return [c for c in out.values() if c.vis is None or c.vis.area > .05]
 
 
-def edges(S, charts, strict):
+def edges(S, charts, strict, apart):
     """narrow faces beside a chart (bevels, board edges, top of the skirting) and what lies close behind it take its texels"""
     used = np.zeros(S.N, bool)
     for c in charts: used[c.pieces] = True
     rest = np.where(S.flat & S.ok & ~used & (((S.dir < 0) | (S.see > 0)) & (S.area / np.maximum((S.hi - S.lo).max(1), 1e-6) < EDGE + .01) | S.back))[0]; by = defaultdict(list)
     for k, c in enumerate(charts):
-        if not c.round: by[int(S.dir[c.main])].append(k)
+        if not c.round: by[int(S.dir[c.main]), apart and bool(S.fit[c.main])].append(k)
     if not len(rest): return
     whole = shapely.convex_hull if strict else lambda g: g                        # also between its corners
     T = [S.tris(i) for i in rest]; VV = np.concatenate([V[I.ravel()] for V, I in T]); m = np.array([I.size for _, I in T]); st = np.r_[0, np.cumsum(m)][:-1]; own = np.repeat(np.arange(len(rest)), m); best = np.full(len(rest), 1.7); who = np.full(len(rest), -1)
-    for k, ks in by.items():
+    for (k, _), ks in by.items():
         n, u, v = S.dirs[k]; h = VV @ n; h0, h1 = np.minimum.reduceat(h, st), np.maximum.reduceat(h, st); P = np.c_[VV @ u, VV @ v]; q, t = STRtree([charts[x].region for x in ks]).query(shapely.points(np.c_[S.mid[rest] @ u, S.mid[rest] @ v]), predicate="dwithin", distance=.012); lo, hi, fit = (np.array(z) for z in zip(*[(charts[x].layers[-1][0], charts[x].layers[0][0], S.fit[charts[x].main]) for x in ks]))
         m = (h0[q] > lo[t] - EDGE) & (h1[q] < hi[t] + EDGE) & (fit[t] == S.fit[rest[q]]); q, t = q[m], t[m]
         if not len(q): continue
@@ -594,17 +599,17 @@ def seams(charts):
 
 
 # ---------------------------------------------------------------------------------------------------------------- levels
-def load(S, G, name, part, src, dy):
+def load(S, G, name, part, src, dy, plan=None):
     if not src.get(name): return
     g = G[name] = Glb(src[name])
     for nd in g.j["nodes"]:
         w = nd["name"].split("/")
-        if "mesh" not in nd or (nd.get("extras") or {}).get("rt") == "proxy" or part == "plan" and "plan" not in w or part not in ("*", "plan", "typ") and w[0] != part: continue
+        if "mesh" not in nd or (nd.get("extras") or {}).get("rt") == "proxy" or part == "fitout" and not plan.opens(nd["name"]) or part not in ("*", "fitout", "typ") and w[0] != part: continue
         for k, q in enumerate(g.j["meshes"][nd["mesh"]]["primitives"]): S.add(name, g, nd["name"], nd["mesh"], k, q, dy)
 
 
 def charts_of(S, plan, more=()):
-    S.finish(); S.planes(); air = Air(S, plan, more); look(S, air, plan); c = planar_charts(S, plan) + round_charts(S, air, plan); edges(S, c, plan.level in WHOLE); return c
+    S.finish(); S.planes(); air = Air(S, plan, more); look(S, air, plan); c = planar_charts(S, plan) + round_charts(S, air, plan); edges(S, c, plan.level in WHOLE, plan.level in APART); return c
 
 
 def share(S, charts):
@@ -622,13 +627,13 @@ def inputs(plan, mats, models):
 def compute(job):
     """everything about one level except writing"""
     level, src = job; t0 = time.time(); lv = {l["id"]: l for l in load_json(ROOT / "data/levels.json")["levels"]}[level]; mats = load_json(ROOT / "data/materials.json"); plan = Plan(level); dy = lv["ffl"] if level == "L11" else 0; G = {}; S, T = Pieces(mats), Pieces(mats); typ, sheet, classes, done = [], None, {}, []
-    for name, part in FILES[level]: load(T if part == "typ" else S, G, name, part, src, dy)
+    for name, part in FILES[level]: load(T if part == "typ" else S, G, name, part, src, dy, plan)
     if T.prim:
         ref = Plan("L06"); typ = charts_of(T, ref, [(ref.inner, (0, 1, 0), 0), (ref.inner, (0, -1, 0), -3.12)]); sheet = pack(typ, TYP_N); classes = {"facade": CEIL / TYP_N, "facade_half": 2 * CEIL / TYP_N}; done.append(share(T, typ))
         for c in typ: c.name = "facade"
     charts = charts_of(S, plan); done.append(share(S, charts)); t1 = time.time(); scale = SCALE.get(level, (1, 1, 2))
     for c in charts: c.scale, c.name = scale, "fitout" if S.fit[c.main] else ""
-    fit = [c for c in charts if c.name]; shell = [c for c in charts if not c.name]; n, sheet = best_pack(shell, FINEST.get(level, 74), sheet, round(SIZE / CELL * (SHELL if any(p == "plan" for _, p in FILES[level]) else 1))); classes = {**{CLASSES[k]: CEIL / n * scale[k] for k in sorted({c.cls for c in shell})}, **classes}
+    fit = [c for c in charts if c.name]; shell = [c for c in charts if not c.name]; n, sheet = best_pack(shell, FINEST.get(level, 74), sheet, round(SIZE / CELL * (SHELL if any(p == "fitout" for _, p in FILES[level]) else 1))); classes = {**{CLASSES[k]: CEIL / n * scale[k] for k in sorted({c.cls for c in shell})}, **classes}
     if fit: n = best_pack(fit, n, sheet)[0]; classes.update(fitout=CEIL / n, fitout_half=2 * CEIL / n)
     t2 = time.time()
     charts = sorted(typ + charts, key=lambda c: c.cell); F, C, faces = rasterise(charts); UV = coordinates(charts); names = [f for f, _ in FILES[level] if f in G]; X = []
@@ -636,7 +641,7 @@ def compute(job):
         y, x = c.cell; h, w = c.mask.shape; kind = "round" if c.round else "floor" if c.n[1] > .7 else "ceiling" if c.n[1] < -.7 else "slope" if abs(c.n[1]) > .1 else "wall"
         X.append({"id": i, "kind": kind, "class": c.name + "_half" * (c.cls == 2) if c.name else CLASSES[c.cls], "file": names.index(c.S.file[c.main]), "nodes": sorted({str(c.S.node[q]) for q in c.pieces}), "room": (ref if c.S is T else plan).rooms[c.room]["id"] if c.room >= 0 else None, "box": [x * CELL, y * CELL, (x + w) * CELL, (y + h) * CELL], "area": round(c.region.area, 3), "faces": list(c.faces)})
     for f in faces: f[2] += dy
-    rank = {f: {m: i for i, m in enumerate(sorted({q["mesh"] for q in g.j["nodes"] if "mesh" in q and "plan" in q["name"].split("/")}))} for f, g in G.items() if f.startswith("fitout")}
+    rank = {f: {m: i for i, m in enumerate(sorted({q["mesh"] for q in g.j["nodes"] if "mesh" in q and plan.opens(q["name"])}))} for f, g in G.items() if f.startswith("fitout")}
 
     def ident(f):
         """changes with the coordinates of this level in the file and with the position of its charts, not with colours; other layouts in a file with partitions do not matter"""
@@ -652,9 +657,30 @@ def dump(J):
     rows = lambda k: "[\n" + ",\n".join(json.dumps(q, separators=(",", ":")) for q in J[k]) + "\n]"; big = ("charts", "faces", "seams"); return (json.dumps({k: v for k, v in J.items() if k not in big})[:-1] + "".join(f', "{k}": {rows(k)}' for k in big) + "}\n").encode()
 
 
-def follow():
-    """a worker ends when its parent ends, whatever the reason"""
-    signal.signal(signal.SIGTERM, signal.SIG_DFL); getattr(ctypes.CDLL(None), "prctl", lambda *a: 0)(1, signal.SIGTERM)
+def child(job, pipe):
+    """one level in a process of its own, which ends when its parent ends, whatever the reason"""
+    up = os.getppid(); signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+    def watch():
+        while os.getppid() == up: time.sleep(1)
+        os._exit(1)
+    threading.Thread(target=watch, daemon=True).start(); pipe.send(attempt(job)); pipe.close()
+
+
+def results(jobs, n):
+    """(job, result) as they come, n processes at a time; a process that dies gives an error, not a standstill"""
+    if min(n, len(jobs)) < 2: yield from ((j, attempt(j)) for j in jobs); return
+    c, todo, run = get_context("fork"), list(jobs), {}
+    try:
+        while todo or run:
+            while todo and len(run) < n: a, b = c.Pipe(False); p = c.Process(target=child, args=(todo[0], b), daemon=True); p.start(); b.close(); run[a] = todo.pop(0), p
+            for a in wait(list(run)):
+                j, p = run.pop(a)
+                try: r = a.recv()
+                except EOFError: r = dict(level=j[0], error="its process was killed", again=True)
+                a.close(); p.join(); yield j, r
+    finally:
+        for _, p in run.values(): p.terminate()
 
 
 def stamp(src): return {n: (p.stat().st_mtime_ns, p.stat().st_size) for n, p in src.items()}
@@ -669,12 +695,12 @@ def attempt(job):
     except (Exception, SystemExit) as e: time.sleep(1); return dict(level=level, error=f"{type(e).__name__}: {e}" if not isinstance(e, SystemExit) else str(e), again=any(not p.exists() for p in src.values()) or stamp(src) != was)      # a model that is just being written
 
 
-def locked(path, wait=None):
+def locked(path, note=None):
     """an open file that nobody else can lock before this program ends or closes it"""
     f = os.open(path, os.O_RDONLY | (0 if Path(path).is_dir() else os.O_CREAT), 0o644)
     try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        if wait: print(wait, file=sys.stderr, flush=True)
+        if note: print(note, file=sys.stderr, flush=True)
         fcntl.flock(f, fcntl.LOCK_EX)
     return f
 
@@ -717,15 +743,13 @@ def main():
     for turn in range(4):                                                        # models that are written while this runs: once more
         jobs, late = [], []
         for l in levels:
-            src = {f: p for f, _ in FILES[l] for p in [next((p for p in (r / GEO / f"{f}.glb" for r in roots) if p.exists()), None)] if p}; gone = [f for f, _ in FILES[l] if f not in src and not f.startswith("fitout")]
+            src = {f: p for f, _ in FILES[l] for p in [next((p for r in roots for p in (r / GEO / f"{f}.glb", r / f"{f}.glb") if p.exists()), None)] if p}; gone = [f for f, _ in FILES[l] if f not in src and not f.startswith("fitout")]
             try: fresh = not a.force and not gone and current(l, src, A, D, mats)
             except Exception: fresh = False                                      # half a file: compute() says what is wrong with it
             if gone: print(f"{l}: FAILED, no {', '.join(f'{GEO}{f}.glb' for f in gone)}", flush=True); bad += 1
             elif fresh: print(f"{l}: up to date", flush=True)
             else: jobs.append((l, src))
-        if len(jobs) > 1 and a.jobs > 1: pool = get_context("fork").Pool(min(a.jobs, len(jobs)), follow, maxtasksperchild=1); res = pool.imap(attempt, jobs)
-        else: pool, res = None, map(attempt, jobs)
-        for (l, src), r in zip(jobs, res):
+        for (l, src), r in results(jobs, a.jobs):
             name = None
             if "error" not in r:
                 both = locked(D)                                                 # some models belong to several levels: only one writes
@@ -735,7 +759,6 @@ def main():
             if (name or r.get("again")) and turn < 3: late.append(l)
             elif name or "error" in r: print(f"{l}: FAILED, {r['error'] if 'error' in r else f'{name} is changing all the time'}", flush=True); bad += 1
             else: print(r["note"] + ("" if len(src) == len(FILES[l]) else ", no partitions yet"), flush=True)
-        if pool: pool.close(); pool.join()
         if not late: break
         levels = late; time.sleep(10)
     sys.exit(bad > 0)

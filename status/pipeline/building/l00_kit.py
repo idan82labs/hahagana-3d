@@ -77,11 +77,11 @@ def block(l, mat, x0, x1, y0, y1, z0, z1, ch=0.003, grain="z", uvo=(0, 0), skip=
     l.tris(mat, P, T, I, N, color)
 
 
-def plate(l, mat, poly, y, t=.02, ch=.002, uvo=(0, 0), color=None, sides=True, turn=False):
-    """flat plate in front of the plane y (back at y, face at y - t) from a polygon in (x, z), chamfered front edge"""
+def plate(l, mat, poly, y, t=.02, ch=.002, uvo=(0, 0), color=None, sides=True, turn=False, uvs=(1, 1)):
+    """flat plate in front of the plane y (back at y, face at y - t) from a polygon in (x, z), chamfered front edge; uvs = stretch of the texture"""
     p = orient(poly, 1.0); o = np.array(p.exterior.coords)[:-1]; f = y - t; q = p.buffer(-ch, join_style=2, mitre_limit=8) if ch > 0 else p
     if q.is_empty or q.geom_type != "Polygon": return
-    r = np.array(orient(q, 1.0).exterior.coords)[:-1]; U = (lambda a: [(z + uvo[1], x + uvo[0]) for x, z in a]) if turn else (lambda a: [(x + uvo[0], z + uvo[1]) for x, z in a])
+    r = np.array(orient(q, 1.0).exterior.coords)[:-1]; U = (lambda a: [(z + uvo[1], x + uvo[0]) for x, z in a]) if turn else (lambda a: [(x * uvs[0] + uvo[0], z * uvs[1] + uvo[1]) for x, z in a])
     v, t3 = triangulate([tuple(c) for c in r], [list(h.coords)[:-1] for h in q.interiors]); l.tris(mat, np.c_[v[:, 0], np.full(len(v), f), v[:, 1]], U(v), t3, np.tile((0, -1, 0), (len(v), 1)), color)
     same = len(r) == len(o)
     if same: k = int(np.argmin(((r - o[0]) ** 2).sum(1))); r = np.roll(r, -k, 0)

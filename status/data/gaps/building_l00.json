@@ -32,7 +32,7 @@
  {
   "item": "lamps",
   "what_is_missing": "No lighting plan.",
-  "what_we_assumed": "Shops about 350-610 lm per m2 warm white, reception hall about 250, lift lobby about 680, corridors 200-270 lm per m2; positions follow the furniture and the module of the facade.",
+  "what_we_assumed": "Shops about 320-730 lm per m2 warm white, the gallery up to 970 because of its track spots, reception hall about 260, lift lobby about 650, corridors 200-280 lm per m2; positions follow the furniture and the module of the facade.",
   "confidence": 0.5
  },
  {

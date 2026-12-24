@@ -1,0 +1,56 @@
+[
+ {
+  "item": "Programme of the option layouts open, exec, clinic, studio (L01-L06, all offices)",
+  "what_is_missing": "The drawings show one furnished layout per office (L02-L06); nothing says how a tenant would use the space otherwise",
+  "what_we_assumed": "Usual figures of workplace planning: 8-10 m2 per desk open, 13-18 m2 executive (private offices, meeting room and reception included), one consultation or treatment room per 25-32 m2 in clinics (under 62 m2 rather one room and a counter than two rooms without), about 17 m2 per desk in studios; very small offices (under 50 m2) get no meeting room and no staffed counter",
+  "confidence": 0.7
+ },
+ {
+  "item": "Floor 1, layout plan (medical centre) in both offices",
+  "what_is_missing": "The drawing of floor 1 has no partitions and no furniture; it is only named as the floor of the clinics",
+  "what_we_assumed": "One medical centre in each of the two areas: reception opposite the main entrance, waiting hall and waiting bays with daylight, consultation, treatment and dental rooms along the facades, imaging and laboratory at the core, recovery room, sterile store, staff room, doctors' room",
+  "confidence": 0.5
+ },
+ {
+  "item": "Floor 1, layout plan in the picker",
+  "what_is_missing": "On the other floors plan means exactly as drawn; floor 1 has no drawn rooms",
+  "what_we_assumed": "Default of floor 1 is open (as in the brochure, without rooms); plan comes second, is named medical centre there and marked as our proposal",
+  "confidence": 0.9
+ },
+ {
+  "item": "Water in clinics",
+  "what_is_missing": "Drawn water connections exist only at the kitchenettes (floor 1: only near the west core); consultation and treatment rooms need hand basins",
+  "what_we_assumed": "Basins stand where the rooms need them and are connected in the raised floor or ceiling with small lifting units; sinks of kitchenettes stand only within reach of a drawn connection, all other coffee points are dry",
+  "confidence": 0.5
+ },
+ {
+  "item": "Imaging, laboratory and dental equipment",
+  "what_is_missing": "The catalogue has an examination bed, dental chair, stool, lamp, trolley, cabinet, curtain and basin, but no X-ray, ultrasound or laboratory machine",
+  "what_we_assumed": "Imaging is shown as an ultrasound place (bed, trolley with screen, control desk); no shielded walls are modelled",
+  "confidence": 0.6
+ },
+ {
+  "item": "Escape routes and accessibility rules inside the offices",
+  "what_is_missing": "No fire or accessibility drawings of the tenant areas",
+  "what_we_assumed": "All building doors of an office stay connected on its open floor; the way from the entrance to every door is at least 0.90 m wide (measured, options_ways.py), main ways 1.10 m, 1.20 m in front of rooms in areas over 300 m2; partition doors 0.90 m; nothing in door swings. Not a proof of compliance",
+  "confidence": 0.6
+ },
+ {
+  "item": "Partitions beside columns",
+  "what_is_missing": "How partitions close against columns and mullions that are not on the partition grid",
+  "what_we_assumed": "Partitions meet the glass only at mullions; in about 40 of 360 option layouts a partition runs within 100 mm of a column, the gap is closed by the partition builder with a profile",
+  "confidence": 0.7
+ },
+ {
+  "item": "Dressing of desks (all layouts)",
+  "what_is_missing": "Only two sets of desk things exist, and no chair with a jacket or bag",
+  "what_we_assumed": "Four kinds of screens, laptops, the two sets, lamps, books and plants in seeded combinations; neighbours never have the same screen; every eighth desk is free. Pictures and screens show invented content",
+  "confidence": 0.8
+ },
+ {
+  "item": "Drawn layout plan of L02-L06",
+  "what_is_missing": "Accessories are not drawn (screens in meeting rooms, plants, pictures, machines on kitchen counters)",
+  "what_we_assumed": "Added separately under the key extras, the drawn items are unchanged; when a drawing is rebuilt, the extras of the changed offices are made again",
+  "confidence": 0.8
+ }
+]

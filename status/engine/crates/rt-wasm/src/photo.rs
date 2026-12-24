@@ -186,14 +186,15 @@ impl Tracer {
     pub fn set_rows(&mut self, names: &str) {
         self.rows = names.lines().map(|n| self.builder.materials.resolve(n, None)).collect();
     }
-    /// Turns a row into glass. `v`: reflectance outside, reflectance room side, transmittance, colour of an opaque panel behind it (three numbers each), ghost, coated (0 | 1), tilt, bow, wave
+    /// Turns a row into glass. `v`: reflectance outside, reflectance room side, transmittance, colour of an opaque panel behind it (three numbers each), ghost, coated (0 | 1), tilt, bow, wave,
+    /// frosted marking (0 none, 1 dots, 2 lines, 3 band; may be missing)
     pub fn set_glass(&mut self, row: usize, v: &[f32]) -> Res<()> {
         let k = *self.rows.get(row).ok_or_else(|| err("no such row"))? as usize;
         if v.len() < 17 {
             return Err(err("17 numbers expected"));
         }
         let c = |i: usize| vec3(v[i], v[i + 1], v[i + 2]);
-        self.builder.materials.list[k].glass = Some(Glass { r_front: c(0), r_back: c(3), t: c(6), backing: c(9), ghost: v[12], coated: v[13] > 0.5, tilt: v[14], bow: v[15], wave: v[16] });
+        self.builder.materials.list[k].glass = Some(Glass { r_front: c(0), r_back: c(3), t: c(6), backing: c(9), ghost: v[12], coated: v[13] > 0.5, tilt: v[14], bow: v[15], wave: v[16], mark: v.get(17).map_or(0, |m| *m as u8) });
         Ok(())
     }
     /// `verts`: 8 words per vertex as in `rt_core::scene::Vertex` (position, octahedral normal, uv, tint, office | (1 + pane) << 12); `tris`: 3 indices each, `mats`: row per

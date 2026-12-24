@@ -60,6 +60,8 @@ packed ones of a release (meshopt). After a change of the sky model in `src/rend
 
 ## Baked light
 `pipeline/bake/bake_all.sh [L04 L05 …]` makes everything in `assets/bake`. It skips what has not changed and continues interrupted runs; its head lists the settings.
+Models change while light is being computed, so every storey is baked from a frozen copy of the project (`STATUS_DIR` tells `rt-bake` where that is, `NEXT` adds newer
+models that must not be shown without their light), and `pipeline/bake/install.py` puts models, maps and manifest into the app in one step.
 
 1. `pipeline/bake/unwrap.py`: second texture coordinates in the GLBs and an atlas that says which surface every texel lies on.
 2. `rt-bake bake`: the light on every texel, separately for each source, so that the app can mix any time of day: four directions of low sky, high sky, seven positions
@@ -67,16 +69,20 @@ packed ones of a release (meshopt). After a change of the sky model in `src/rend
    were white with one kilonit: their rows in `data/materials.json` can change without a new bake, `finish` and `pack` multiply them in.
    A coarse map with all bounces comes first; then every texel looks around once and takes the light of what it sees from the coarse map, or from a grid of cells for
    things without a place in the atlas. Light straight from a lamp uses the exact formula for its shape, rays only tell how much of it is hidden, so it has no spots.
+   Every surface with an `emit` row of the channels office, common and retail is a lamp, in the building, the fit-out and the furniture; on the roof the channel facade
+   too. `emit.beam` (full angle at half intensity, degrees) makes it a spot, without it a surface shines evenly.
    The irradiance volume (1 m grid, three heights) lights furniture and small parts.
-3. `rt-bake finish`: noise filter (two halves of the samples filter each other), seams, filling of hidden texels, compact file.
-4. `rt-bake pack`: volume and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
+3. `rt-bake finish`: noise filter (two halves of the samples filter each other, at two or three resolutions so that wide soft blotches go as well), single bright texels
+   that only one half knows, seams, filling of hidden texels, compact file. The file is progressive: 512 px first, every further part doubles the size.
+4. `rt-bake pack`: volume (with the colour of the daylight for every point) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
    layout id differs from that in the GLB are left out, and the app checks the id again.
 
-Variant A is the storey with the partitions of its plan, B the bare shell. Seen from a storey, only the storeys next to it are modelled; everything else is the façade, the
-site and a plain ground.
+Variant A (2048 px) is the storey with partitions, doors and furniture of the layout its offices open with (`layout` in the manifest if that is not the plan), B (1024 px) the bare shell; ground floor, first floor and roof have only one, with their fixed furniture.
+Furniture shades floors and walls in the maps, its own light comes from the volume, which is computed without it (`furnished` in the manifest tells the app not to draw the
+shade a second time). Seen from a storey, only the storeys next to it are modelled; everything else is the façade, the site and a plain ground.
 
 Quality control: `rt-bake view --sheet` shows every room lit by the finished files alone, `view --truth 64` compares one picture with traced light, `check` compares random
-texels of every room with light that is traced without any shortcut.
+texels of every room with light that is traced without any shortcut. `around` traces the light on six sides of single points in the air, to test what the app makes of the volume.
 
 ## Tests
 `cargo test -p rt-core -p rt-bake -p lm-codec` runs everything natively; `cargo test -p rt-core --no-default-features --target wasm32-wasip1` runs the engine's tests in

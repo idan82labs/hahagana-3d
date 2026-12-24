@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """L03_build - writes data/plan/L03.json and data/layouts/L03.json from the measured numbers in L03_data.py and the shared shell in
 common.json.  Run again after a change of either:  python3 pipeline/plan/L03_build.py [--furniture] [--audit]
---furniture = only the layouts and the list of gaps, with the walls of the present plan file (quick)
+--furniture = only the layouts, the notes and the list of gaps, with the walls of the present plan file (quick)
 
 What it does with the measured numbers
   walls     closes the joints (mitre at bends, wall axis at T-joints, faces of columns and facade); rooms and zones follow from the walls
@@ -304,7 +304,8 @@ def furniture(o, solid):
         r += ROUND_OUT
         for i in range(n):
             a = a0 + 360 / n * i
-            seat("chair_meeting", x + r * math.cos(math.radians(a)), y + r * math.sin(math.radians(a)), a + 90)
+            dx, dy, turn = D.ROUND_HAND.get(o, {}).get(i, (0, 0, 0))
+            seat("chair_meeting", x + r * math.cos(math.radians(a)) + dx, y + r * math.sin(math.radians(a)) + dy, a + 90 + turn)
     if o in D.LONG:
         (id, x, y, w, d), xs, (ys, yn), (xw, xe) = D.LONG[o]
         for q in xs:
@@ -335,9 +336,10 @@ def furniture(o, solid):
 def main():
     if "--furniture" in sys.argv:
         P = json.loads((pt.DATA / f"plan/{LEVEL}.json").read_text(encoding="utf-8"))
+        P["notes"] = {**P["notes"], **D.NOTES}
     else:
         P = build_plan()
-        pt.save_plan(pt.DATA / f"plan/{LEVEL}.json", P)
+    pt.save_plan(pt.DATA / f"plan/{LEVEL}.json", P)
     L = build_layouts(P)
     pt.save_plan(pt.DATA / f"layouts/{LEVEL}.json", L)
     (pt.DATA / f"gaps/plans_{LEVEL}.json").write_text(json.dumps(D.GAPS, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

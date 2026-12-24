@@ -1,6 +1,7 @@
 //! JavaScript interface of the real-time part, used by src/rt/worker.js (`RtBuilder`) and src/rt/index.js (`RtScene`). World space is three.js: metres, Y up.
 use crate::build::{build, Mesh, Part, Settings};
 use crate::cells::*;
+use crate::lights::{find, Floor, Glow, Light};
 use crate::scene::{Ground, Scene};
 use crate::trace::{Stats, World, NONE};
 use rt_core::math::*;
@@ -44,6 +45,78 @@ impl RtBuilder {
         out.extend(b.sheet.attr.iter().flatten());
         out.extend(b.sheet.src.iter().flatten());
         out
+    }
+}
+
+/// Luminaires of a floor as lights (lights.rs)
+#[wasm_bindgen]
+pub struct RtLights {
+    glow: Vec<Option<Glow>>,
+    things: Vec<Vec<Light>>,
+    floor: Floor,
+}
+#[wasm_bindgen]
+impl RtLights {
+    /// Per glowing material: row, knits r g b, group of lamps, exponent of the beam (1 = even)
+    #[wasm_bindgen(constructor)]
+    pub fn new(rows: &[f32]) -> RtLights {
+        let mut l = RtLights { glow: vec![], things: vec![], floor: Floor::default() };
+        l.materials(rows);
+        l
+    }
+    /// the table again, after materials were added
+    pub fn materials(&mut self, rows: &[f32]) {
+        for r in rows.chunks_exact(6) {
+            let i = r[0] as usize;
+            self.glow.resize(self.glow.len().max(i + 1), None);
+            self.glow[i] = Some(Glow { rgb: vec3(r[1], r[2], r[3]), channel: r[4] as u8, beam: r[5] });
+        }
+    }
+    pub fn forget(&mut self, id: usize) {
+        if let Some(t) = self.things.get_mut(id) {
+            t.clear();
+        }
+    }
+    /// Adds the lights of a mesh to thing `id`. `mat`, `office`: per vertex or empty (`material` for all). Result: per vertex 1 = its glow is in the list; empty = no light
+    pub fn thing(&mut self, id: usize, p: &[f32], tri: &[u32], mat: &[u16], office: &[u16], material: u16) -> Vec<u8> {
+        self.things.resize(self.things.len().max(id + 1), vec![]);
+        let (l, mark) = find(p, tri, mat, office, material, &|r| self.glow.get(r as usize).copied().flatten());
+        if l.is_empty() {
+            return vec![];
+        }
+        self.things[id].extend(l);
+        mark
+    }
+    /// `copies`: 9 numbers each = thing, x, y above the floor, z, yaw (rad), scale x y z, office (below 0: as in the mesh, and -1 - k = k more). `here`: office per square of 2 m,
+    /// `nx` in a row, 255 = outside. `room`: result of RtBuilder.build for the floor, or empty
+    pub fn place(&mut self, copies: &[f32], here: &[u8], nx: usize, room: &[u32]) {
+        let mut all = vec![];
+        for c in copies.chunks_exact(9) {
+            let Some(list) = self.things.get(c[0] as usize) else { continue };
+            let m = Affine3A::from_translation(vec3(c[1], c[2], c[3])) * Affine3A::from_rotation_y(c[4]) * Affine3A::from_scale(vec3(c[5], c[6], c[7]));
+            all.extend(list.iter().map(|l| Light { office: if c[8] >= 0.0 { c[8] as u16 } else if l.office > 0 { l.office + (-1.0 - c[8]) as u16 } else { 0 }, ..l.moved(&m) }));
+        }
+        let f = |i: usize| f32::from_bits(room[i]);
+        let world = (room.len() > HEADER).then(|| World { cells: bytemuck::cast_slice(&room[HEADER..HEADER + 8 * room[0] as usize]), grid: Grid { org: vec3(f(4), f(5), f(6)), s: f(7) }, roots: [room[1], 0], holes: false, both: true });
+        self.floor = Floor::place(all, nx.max(1), here, world.as_ref());
+    }
+    /// Cells for the texture with the header of a hierarchy; `dim`: r g b and dimmer per office for lamps of the group `office`. Word 14 = number of lights
+    pub fn table(&self, dim: &[f32], office: u8) -> Vec<u32> {
+        let (a, b) = self.floor.table(dim, office);
+        let mut out = vec![0u32; HEADER];
+        (out[0], out[7], out[14]) = (a.len() as u32, 1f32.to_bits(), self.floor.lights.len() as u32);
+        out.extend(a.iter().chain(&b).flatten());
+        out.resize(HEADER + 18 * a.len(), 0);
+        out
+    }
+    /// 19 numbers per light of the floor, for checks: place, axis, direction, half axes, radiance, beam, side, shape, group, office
+    pub fn list(&self) -> Vec<f32> {
+        self.floor.lights.iter().flat_map(|l| [l.at.x, l.at.y, l.at.z, l.n.x, l.n.y, l.n.z, l.u.x, l.u.y, l.u.z, l.h.x, l.h.y, l.rgb.x, l.rgb.y, l.rgb.z, l.beam, l.side, l.shape as f32, l.channel as f32, l.office as f32]).collect()
+    }
+    /// Illuminance of light `i` at a point without anything in between, for checks
+    #[allow(clippy::too_many_arguments)]
+    pub fn guess(&self, i: usize, x: f32, y: f32, z: f32, nx: f32, ny: f32, nz: f32) -> Vec<f32> {
+        self.floor.lights.get(i).map_or(vec![], |l| l.guess(vec3(x, y, z), vec3(nx, ny, nz)).to_array().to_vec())
     }
 }
 

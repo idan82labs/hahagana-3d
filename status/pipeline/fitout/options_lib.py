@@ -13,8 +13,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box as sbox
-from shapely.ops import unary_union
+from shapely.geometry import Point, Polygon
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "plan"))
@@ -400,14 +399,23 @@ class Space:
         acc = [move(p, lambda q: (P[0] + q[0] * P[2] - q[1] * P[3], P[1] + q[0] * P[3] + q[1] * P[2])) for p in g.acc]
         return b, acc
 
-    def reachable(s, g, P, r=.45, others=True):
-        """would everything still be within reach if the group stood at P?  others: the points to look at besides those of the group (True = all)"""
+    aisle = .45                                        # half the width of the ways that stay free when something is placed (large offices: more)
+
+    def reachable(s, g, P, r=.45, base=None, late=()):
+        """would everything still be within reach if the group stood at P?  base: the points to look at besides those of the group (None = all),
+        late: points that are reached through a narrower place"""
         b, acc = s.world(g, P)
         free = s.free.copy()
         for c, t, q in zip(corners(b), g.type, b):
             if t == BODY and q[6] < 1.9:
                 cv2.fillConvexPoly(free, s.px(c), 0, shift=4)
-        return s.reached(s.walk(free, r), acc + (s.acc if others is True else others or []))
+        w = s.walk(free, r)
+        if not s.reached(w, s.acc if base is None else base):
+            return False
+        own = s.reached(w, acc)
+        if own and not late or not own and r < .46:
+            return own
+        return s.reached(s.walk(free, .44 if r < .5 else .46), acc + list(late))
 
     # -- placing
     def add(s, g, P, zone=True):
@@ -431,9 +439,9 @@ class Space:
         s.groups.append((g.tag, P, g))
         return s
 
-    def best(s, g, poses, cost=None, tries=30, r=.45, reach=True):
+    def best(s, g, poses, cost=None, tries=30, r=None, reach=True):
         """cheapest pose without collision from which everything stays within reach, or None.  g: a group or a list of alternatives (first that fits)"""
-        base, late = None, []
+        base, late, r = None, [], r or s.aisle
         for q in g if isinstance(g, (list, tuple)) else [g]:
             q = q() if callable(q) else q
             P = poses(q) if callable(poses) else poses
@@ -454,9 +462,9 @@ class Space:
                     ok = [s.reached(w, [a]) for a in s.acc]
                     base = [a for a, k in zip(s.acc, ok) if k]
                     if not all(ok):
-                        w = s.walk(r=.44)
+                        w = s.walk(r=.44 if r < .5 else .46)
                         late = [a for a, k in zip(s.acc, ok) if not k and s.reached(w, [a])]
-                if not reach or s.reachable(q, P[i], r, base) and (not late or s.reachable(q, P[i], .44, late)):
+                if not reach or s.reachable(q, P[i], r, base, late):
                     return q, P[i], float(c[i])
                 c[(np.abs(P[:, :2] - P[i, :2]).sum(1) < .28) & (P[:, 2:] @ P[i, 2:] > .99)] = 1e9      # the neighbours would fail as well
         return None

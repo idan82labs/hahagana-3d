@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Partition walls, glazing and door openings of all office layouts: data/layouts/Lxx.json -> assets/geo/fitout_Lxx.glb
 
-    python3 status/pipeline/fitout/partitions.py [L04 L02 ...] [--force] [--quiet] [--out DIR] [--no-unwrap]
+    python3 status/pipeline/fitout/partitions.py [L04 L02 ...] [--plan] [--force] [--quiet] [--out DIR] [--no-unwrap]
 
-Without arguments: every level that has layouts; a level is skipped when nothing it was made from has changed (checksum of the inputs, kept in the file: asset.extras.fitout).
-At the end the lightmap coordinates are written into the new files (pipeline/bake/unwrap.py).
-RUN IT AGAIN AFTER EVERY CHANGE OF THE LAYOUTS: as soon as fitout_Lxx.glb exists, the app shows no partitions for layouts that are missing in it.
+Without arguments: every level that has layouts. Only layouts whose inputs have changed are built again, the others are copied (checksums in the file: asset.extras.fitout.keys).
+RUN IT AGAIN AFTER EVERY CHANGE OF THE LAYOUTS: for layouts that are missing in the file the app shows only simple walls.
+
+BAKED LAYOUTS STAY AS THEY ARE, byte for byte: the layout of each office that carries lightmap coordinates in the installed file (the one that is shown first) keeps the geometry its light was
+computed for. The other layouts are never baked and always renewed. Baked layouts that data or scripts would change by now are listed in the output and in the file (asset.extras.fitout.kept).
+--plan renews them too and writes new lightmap coordinates (pipeline/bake/unwrap.py). The baked light of such a level is void from then on, so do that only together with the next bake.
+With --out the result goes to DIR and nothing in assets/geo changes; baked layouts are still taken from assets/geo.
 
 Nodes  <office>/<layout>         all solid parts: plaster, skirting, profiles, accents        e.g. L04-05/plan
        <office>/<layout>/glass   panes, one quad each with uv 0..1 and _PANE = width, height, random, 4
@@ -13,11 +17,12 @@ Frame B like the shell, z = 0 on the finished floor; L06 serves the floors 6 to 
 Which walls: every wall and door of the layout, at its drawn place. How they are built: partitions_plan.py (outlines), partitions_parts.py (bodies), partitions_accents.py (wood, felt,
 colour, markings). Checks: partitions_check.py. Pictures: partitions_view.py. Doors are not part of the file: the runtime puts the leaves with their frames into the openings.
 """
-import argparse, hashlib, json, os, struct, subprocess, sys, time
+import argparse, hashlib, json, os, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from partitions_plan import ROOT, Fit, Site  # noqa: E402
 from partitions_accents import dress, fittings, portals  # noqa: E402
+from partitions_keep import Glb, compose, head, mark, proof, triangles  # noqa: E402
 from partitions_parts import Model  # noqa: E402
 from meshkit import Kit  # noqa: E402
 
@@ -34,40 +39,55 @@ def layouts(level):
     return sorted(out, key=lambda q: LAYOUTS.index(q[1]) if q[1] in LAYOUTS else 9)
 
 
-def source(level):
-    """checksum of everything the model depends on"""
-    h = hashlib.sha1(); here = Path(__file__).resolve().parent
-    for f in [here / f"partitions{q}.py" for q in ("_plan", "_parts", "_accents")] + [ROOT / f"data/plan/{level}.json", ROOT / "data/plan/common.json", ROOT / "data/offices.json", ROOT / "data/levels.json", ROOT / "pipeline/building/interior_plan.py"]:
-        h.update(f.read_bytes() if f.exists() else b"-")
-    for o, k, v in layouts(level): h.update(json.dumps([o, k, {q: v.get(q) for q in ("walls", "doors", "zones", "items", "extras")}], sort_keys=True).encode())
-    h.update(repr(sorted((i, [round(c, 3) for c in g.bounds]) for i, g, *_ in fittings(level))).encode())
-    F = json.loads((ROOT / "data/furniture.json").read_text()); F = F.get("items", F); h.update(json.dumps({k: v.get("sizes") for k, v in F.items() if v.get("sizes")}, sort_keys=True).encode()); return h.hexdigest()[:16]
+def offices():
+    O = json.loads((ROOT / "data/offices.json").read_text()); return O if isinstance(O, list) else O.get("offices", list(O.values()))
 
 
-def head(path):
-    b = Path(path).read_bytes(); return json.loads(b[20:20 + struct.unpack_from("<I", b, 12)[0]])
+def first(level):
+    """{office: layout that is shown first}"""
+    return {q["id"]: q.get("layout_default") or "plan" for q in offices() if q["id"].startswith(level)}
 
 
-def stamp(path, note):
-    """adds a note to the head of the model"""
-    b = Path(path).read_bytes(); n = struct.unpack_from("<I", b, 12)[0]; j = json.loads(b[20:20 + n]); j["asset"].setdefault("extras", {}).update(note); t = json.dumps(j, separators=(",", ":")).encode(); t += b" " * (-len(t) % 4); rest = b[20 + n:]
-    Path(path).write_bytes(struct.pack("<III", 0x46546C67, 2, 20 + len(t) + len(rest)) + struct.pack("<II", len(t), 0x4E4F534A) + t + rest)
+def keys(level, lay=None):
+    """{office/layout: checksum of everything its partitions depend on}"""
+    h = hashlib.sha1(); here = Path(__file__).resolve().parent; J = lambda q: json.dumps(q, sort_keys=True).encode()
+    for f in [here / f"partitions{q}.py" for q in ("_plan", "_parts", "_accents")] + [ROOT / "data/levels.json", ROOT / "pipeline/building/interior_plan.py"]: h.update(f.read_bytes() if f.exists() else b"-")
+    for f in (ROOT / f"data/plan/{level}.json", ROOT / "data/plan/common.json"): h.update(J({k: v for k, v in json.loads(f.read_text()).items() if not k.startswith("notes") and k != "dims"}) if f.exists() else b"-")
+    h.update(repr(sorted((i, [round(c, 3) for c in g.bounds]) for i, g, *_ in fittings(level))).encode()); F = json.loads((ROOT / "data/furniture.json").read_text()); F = F.get("items", F); h.update(J({k: v.get("sizes") for k, v in F.items() if v.get("sizes")}))
+    c = h.hexdigest(); ix = {q["id"]: q["index"] for q in offices()}; box = lambda v: {i["id"]: (F.get(i["id"]) or {}).get("bbox") for q in ("items", "extras") for i in v.get(q) or [] if i.get("id")}
+    return {f"{o}/{k}": hashlib.sha1(J([c, ix.get(o), box(v), [v.get(q) or [] for q in ("walls", "doors", "zones", "items", "extras")]])).hexdigest()[:12] for o, k, v in (layouts(level) if lay is None else lay)}
 
 
-def build(level, out, quiet=False):
-    t = time.time(); key = source(level); S = Site(level); kit, problems, notes, tris = Kit(), [], [], {}
-    for o, k, lay in layouts(level):
+def build(level, out, quiet=False, plan=False, force=False):
+    """brings one model up to date; [messages] of the whole level, None if nothing had to be done"""
+    t = time.time(); f, here = out / f"fitout_{level}.glb", ROOT / f"assets/geo/fitout_{level}.glb"; data = layouts(level); K, D = keys(level, data), first(level); baked = Glb(here) if here.exists() else None; old = Glb(f) if f.exists() else baked
+    note = (old.extras.get("fitout") or {}) if old else {}; H = note.get("keys") or {}; kept = set(note.get("kept") or []) if H else set(); lit = [n for n in baked.lit(D) if n in K] if baked else []
+    todo = [n for n in K if force or H.get(n) != K[n] or (plan and n in kept)]
+    if not todo and f.exists() and list(H) == list(K) and (plan or not lit or not proof(old, baked, D)[0]): print(f"{level}: up to date{behind(sorted(kept))}"); return None
+    out.mkdir(parents=True, exist_ok=True); tmp = out / f"fitout_{level}.glb.{os.getpid()}.tmp"; kit, problems, notes = Kit(), [p for p in note.get("problems") or [] if p.split(": ")[0] in K and p.split(": ")[0] not in todo], []; S = Site(level) if todo else None
+    for o, k, lay in data:
+        if f"{o}/{k}" not in todo: continue
         ix = S.L.ix.get(o)
-        if ix is None: problems.append(f"{o}: not in data/offices.json, no office number"); ix = 0
-        F = Fit(S, o, k, lay, portals); M = Model(F, kit, ix); dress(M); M.build(); tris[k] = tris.get(k, 0) + sum(kit.parts[n].tri_count() for n in (f"{o}/{k}", f"{o}/{k}/glass")); problems += F.problems; notes += F.notes
-    for k, n in tris.items():
-        if n > LIMIT: problems.append(f"{level}/{k}: {n} triangles, more than {LIMIT}")
-    out.mkdir(parents=True, exist_ok=True); f = out / f"fitout_{level}.glb"; tmp = out / f"fitout_{level}.glb.{os.getpid()}.tmp"; kit.save(tmp, quiet=True); stamp(tmp, {"fitout": {"source": key, "layouts": sorted(tris), "triangles": tris}}); tmp.replace(f)
-    print(f"{level}: triangles {tris}, {f.stat().st_size / 1e6:.2f} MB, {len(problems)} problems, {time.time() - t:.1f} s")
+        if ix is None: problems.append(f"{o}/{k}: office is not in data/offices.json, no office number"); ix = 0
+        F = Fit(S, o, k, lay, portals); M = Model(F, kit, ix); dress(M); M.build(); problems += F.problems; notes += F.notes
+    if todo: kit.save(tmp, quiet=True)
+    new = Glb(tmp).layouts if todo else {}; L = {n: (new if n in todo else old.layouts).get(n, []) for n in K}                                                             # as data and scripts have it now
+    other = [n for n in lit if (n not in todo and n in kept) or mark(L[n], False) != mark(baked.layouts[n], False)]; carry = bool(lit) and not (plan and other)
+    if carry: L.update({n: baked.layouts[n] for n in lit})
+    kept = other if carry else []; tris = {}
+    for n, q in L.items(): k = n.split("/")[1]; tris[k] = tris.get(k, 0) + triangles(q)
+    problems += [f"{level}/{k}: {n} triangles, more than {LIMIT}" for k, n in tris.items() if n > LIMIT]; compose(tmp, L.values(), {"fitout": {"layouts": sorted(tris), "triangles": tris, "kept": kept, "problems": problems, "keys": K}}, baked.light if carry else None)
+    if carry and (bad := proof(tmp, here, D)[0]): tmp.unlink(); raise SystemExit(f"{level}: nothing written, layouts with baked light would change: {bad}")
+    tmp.replace(f); print(f"{level}: {len(todo)} of {len(K)} layouts built, triangles {tris}, {f.stat().st_size / 1e6:.2f} MB, {len(problems)} problems, {time.time() - t:.1f} s{behind(kept)}")
     if not quiet:
         for p in problems: print("  !", p)
         for p in notes: print("  -", p)
-    return problems, notes
+    return problems
+
+
+def behind(kept):
+    """remark on layouts that are older than data and scripts"""
+    return f"; kept as baked, renew with --plan for the next bake: {' '.join(kept)}" if kept else ""
 
 
 STANDING = [                                         # what no drawing tells: (item, missing, assumed, confidence)
@@ -91,17 +111,16 @@ def unwrap(levels):
 
 
 def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("levels", nargs="*"); a.add_argument("--force", action="store_true"); a.add_argument("--quiet", action="store_true"); a.add_argument("--out"); a.add_argument("--no-unwrap", action="store_true"); a = a.parse_args()
-    out = Path(a.out) if a.out else ROOT / "assets/geo"; levels = a.levels or [f"L0{i}" for i in range(1, 7) if (ROOT / f"data/layouts/L0{i}.json").exists()]; found, flat = {}, []
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("levels", nargs="*"); a.add_argument("--plan", action="store_true"); a.add_argument("--force", action="store_true"); a.add_argument("--quiet", action="store_true"); a.add_argument("--out"); a.add_argument("--no-unwrap", action="store_true"); a = a.parse_args()
+    out = Path(a.out) if a.out else ROOT / "assets/geo"; levels = a.levels or [f"L0{i}" for i in range(1, 7) if (ROOT / f"data/layouts/L0{i}.json").exists()]; found, dark = {}, []
     for lv in levels:
-        f = out / f"fitout_{lv}.glb"
         if not layouts(lv): print(f"{lv}: no layouts"); continue
-        note = head(f)["asset"].get("extras", {}) if f.exists() else {}
-        if not a.force and note.get("fitout", {}).get("source") == source(lv): print(f"{lv}: up to date"); flat += [lv] if "lightmap" not in note else []; continue
-        found[lv] = build(lv, out, a.quiet)[0]; flat.append(lv)
+        p = build(lv, out, a.quiet, a.plan, a.force)
+        if p is not None: found[lv] = p
+        if not (head(out / f"fitout_{lv}.glb")["asset"]["extras"].get("lightmap") or {}).get("id"): dark.append(lv)      # no lightmap coordinates yet
     if a.out: return
     if found: gaps(found)
-    if not a.no_unwrap: unwrap(flat)
+    if not a.no_unwrap: unwrap(dark)
 
 
 if __name__ == "__main__": main()

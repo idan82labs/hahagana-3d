@@ -29,7 +29,7 @@ const corner = (s, v, d) => Math.atan(s * v / (d * Math.sqrt(d * d + s * s + v *
 function wall(x, z, k) { const S = G.uSkySH.value; return Math.max(0, S[0][k] + S[2][k] * z + S[3][k] * x + S[6][k] * (3 * z * z - 1) + S[7][k] * x * z + S[8][k] * x * x); }
 
 export function createWhite(ctx) {
-  const now = new Float32Array(9), goal = new Float32Array(9), plain = new Float32Array(9), sunny = [0, 0, 0], lamp = [0, 0, 0], mix = [0, 0, 0], axis = ['x', 'y', 'z']; let started = false;
+  const now = new Float32Array(9), goal = new Float32Array(9), plain = new Float32Array(9), sunny = [0, 0, 0], lamp = [0, 0, 0], mix = [0, 0, 0], axis = ['x', 'y', 'z']; let started = false, place = 0;
   /** what counts as white in the open, for a sun at the elevation `el`: by day the light on a wall that faces the sun, else the setting of the camera */
   function open(el, gain) {
     const D = self.day, t = smooth(D.from, D.full, el), s = G.uSunE.value, S = G.uSkySH.value, C = self.camera; let W, share = D.share * t;
@@ -63,14 +63,14 @@ export function createWhite(ctx) {
   const self = {
     /** outside by day: how far the balance follows sun + sky, and the elevations of the sun between which that sets in */ day: { share: .75, from: 6, full: 22 },
     /** outside after sunset: colour temperature by day and in the blue hour, and the elevations of the sun between which it slides (sunset to 25 minutes later) */ camera: { day: 6500, dusk: 4900, from: 0, full: -6 },
-    /** how far the eye adapts to the light of a room: between red and green nearly all the way, between blue and yellow less, so white walls stay a little warm in the evening but never turn salmon */ share: .88, blue: .72, /** seconds for about two thirds of the way */ time: .35,
-    /** 0 outside … 1 inside a room (moves smoothly) */ inside: 0, level: -1, row: -1, /** daylight and lamp light at the camera, kilolux */ light: { day: sunny, lamp }, /** column-major, linear Rec.709 */ matrix: now, hull,
+    /** how far the balance follows the light of a room: [offices and shops, lobby and halls]. Where people work, between red and green nearly all the way, between blue and yellow less, so white walls stay a little warm in the evening but never turn salmon; lobby and halls keep more of the gold of their lamps and of the low sun, as in the pictures of the brochure */ share: [.88, .7], blue: [.72, .5], /** seconds for about two thirds of the way */ time: .35,
+    /** 0 outside … 1 inside a room (moves smoothly) */ inside: 0, /** 0 office … 1 lobby or hall (moves smoothly) */ common: 0, level: -1, row: -1, /** daylight and lamp light at the camera, kilolux */ light: { day: sunny, lamp }, /** column-major, linear Rec.709 */ matrix: now, hull,
     /** does the point (world) belong to the view outside, seen from the floor the camera stands on */ beyond(x, z) { for (const v of hull) if (v.x * x + v.y * z > v.z) return true; return false; },
     /** el: elevation of the sun; gain: r g b trim of the look in the open; p: where the camera stands; snap: no gliding */
     update(el, gain, p, dt, snap) {
       const M = ctx.materials, U = M?.uniforms; self.row = U?.uOffData?.value && G.uOfficeTex.value && M.light?.inside ? rowAt(U, M.light, p) : -1; open(el, gain);
-      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O); measure(U, M.light, self.row, p); for (let c = 0; c < 3; c++) mix[c] = sunny[c] + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5); adaptation(mix, self.share * k, goal, self.blue * k); } else goal.set(plain); // in the dark nothing adapts
-      const k = snap || !started ? 1 : 1 - Math.exp(-dt / self.time); started = true; for (let i = 0; i < 9; i++) now[i] += (goal[i] - now[i]) * k; self.inside += ((self.row >= 0 ? 1 : 0) - self.inside) * k; return now;
+      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O); measure(U, M.light, self.row, p); for (let c = 0; c < 3; c++) mix[c] = sunny[c] + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5), c = self.row >= G.uOfficeCount.value ? 1 : 0, part = a => (a[0] + (a[1] - a[0]) * c) * k; place = c; adaptation(mix, part(self.share), goal, part(self.blue)); } else goal.set(plain); // in the dark nothing adapts
+      const k = snap || !started ? 1 : 1 - Math.exp(-dt / self.time); started = true; for (let i = 0; i < 9; i++) now[i] += (goal[i] - now[i]) * k; self.common += (place - self.common) * (self.inside < .01 ? 1 : k); self.inside += ((self.row >= 0 ? 1 : 0) - self.inside) * k; return now;
     },
   };
   return self;

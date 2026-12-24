@@ -46,10 +46,10 @@ class Roof(Shell, Fit, Proxy):
         s.items.append(it); return it
 
     def lamp(s, c, z, size, mat, rot=0.0, kind="lamp", dirn=None, area=None, **more):
-        """luminaire that is modelled as a glowing surface: flux = pi * luminance of the material * glowing area"""
+        """luminaire that is modelled as a glowing surface: flux = pi * luminance of the material * glowing area (knits belong to white, the colour takes its share as in 00_light.json)"""
         a = size[0] * size[1] if area is None else area
         if not s.knits(mat): problem(f"lamp {kind}: material {mat} does not glow")
-        s.lamps.append({"office": 0, "c": [round(float(c[0]), 3), round(float(c[1]), 3), round(float(z), 3)], "size": [round(float(v), 3) for v in size], "rot": round(float(rot) % 360, 2), "klm": round(math.pi * s.knits(mat) * a, 3), "color": s.colour(mat), "kind": kind, **({"dir": dirn} if dirn else {}), **more})
+        s.lamps.append({"office": 0, "c": [round(float(c[0]), 3), round(float(c[1]), 3), round(float(z), 3)], "size": [round(float(v), 3) for v in size], "rot": round(float(rot) % 360, 2), "klm": round(math.pi * s.knits(mat) * a * luminance(s.colour(mat)), 3), "color": s.colour(mat), "kind": kind, **({"dir": dirn} if dirn else {}), **more})
 
     def fixture(s, id, p, z, rot=0.0, dirn=None):
         """catalogue luminaire: glowing area and height are read from its GLB"""
@@ -159,6 +159,11 @@ class Roof(Shell, Fit, Proxy):
         return f
 
 
+def luminance(color):
+    """of an sRGB colour #rrggbb, white = 1"""
+    r, g, b = (((int(color[i:i + 2], 16) / 255 + .055) / 1.055) ** 2.4 for i in (1, 3, 5)); return .2126 * r + .7152 * g + .0722 * b
+
+
 def model(path):
     """JSON and binary part of a GLB without the light map coordinates that pipeline/bake/unwrap.py appends (asset.extras.lightmap: where they begin)"""
     b = path.read_bytes(); n = int.from_bytes(b[12:16], "little"); j = json.loads(b[20:20 + n]); d = b[28 + n:]; x = (j["asset"].get("extras") or {}).pop("lightmap", None)
@@ -189,6 +194,6 @@ if __name__ == "__main__":
     if a.if_changed and f.exists() and f.stat().st_mtime > max(p.stat().st_mtime for p in src): print("bld_L11 is up to date"); sys.exit(0)
     if out == ROOT: write_materials()
     R.build(); f = R.save(out); n = {k: p.tri_count() for k, p in R.g.K.parts.items()}; c = Counter(i["part"] for i in R.items)
-    print(f"L11: {sum(n.values())} tris {n}, {f.stat().st_size / 1e6:.2f} MB, {len(R.items)} instances {dict(c)}, {len(R.lamps)} lamps {sum(l['klm'] for l in R.lamps):.0f} klm, {R.slabs} deck slabs, {R.n_battens} battens, {R.n_ribs} ribs, {R.n_blades} blades, {R.n_bulbs} bulbs on {R.cable_len:.0f} m, {R.n_pv} PV modules, {time.time() - t:.1f} s"); print("  " + "; ".join(R.log)); print("  " + json.dumps(R.report))
+    print(f"L11: {sum(n.values())} tris {n}, {f.stat().st_size / 1e6:.2f} MB, {len(R.items)} instances {dict(c)}, {len(R.lamps)} lamps {sum(l['klm'] for l in R.lamps):.0f} klm, {R.slabs} deck slabs, {R.n_battens} battens, {R.n_ribs} ribs, {R.n_blades} blades, {R.n_bulbs} bulbs on {R.cable_len:.0f} m, {R.n_pv} PV modules, {time.time() - t:.1f} s"); print("  same model as before" if R.kept else "  NEW model: its light map coordinates have to be made again, pipeline/bake/unwrap.py L11"); print("  " + "; ".join(R.log)); print("  " + json.dumps(R.report))
     for q in NOTES: print("  note:", q)
     for q in PROBLEMS: print("  PROBLEM:", q)

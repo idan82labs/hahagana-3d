@@ -216,10 +216,12 @@ pub struct BuildOptions {
     pub blas: BlasCfg,
     /// emissive triangles with longer edges are bisected, so that the light tree can tell the near end of an LED strip from the far one (metres, 0 = off)
     pub emitter_edge: f32,
+    /// false: no trees for rays. For a tracer that builds its own; asking such a scene for a hit finds nothing
+    pub accel: bool,
 }
 impl Default for BuildOptions {
     fn default() -> Self {
-        BuildOptions { merge: true, blas: BlasCfg::default(), emitter_edge: 1.5 }
+        BuildOptions { merge: true, blas: BlasCfg::default(), emitter_edge: 1.5, accel: true }
     }
 }
 
@@ -303,7 +305,7 @@ impl SceneBuilder {
         }
         drop(meshes);
         parts.sort_by_key(|p| (p.inst, p.first_tri));
-        let blas: Vec<Blas> = list.iter().map(|m| Blas::build(m.tris.len(), |i| m.tri(i), |i| tri_flags(m, &materials, i), opt.blas)).collect();
+        let blas: Vec<Blas> = list.iter().filter(|_| opt.accel).map(|m| Blas::build(m.tris.len(), |i| m.tri(i), |i| tri_flags(m, &materials, i), opt.blas)).collect();
         let mut scene = Scene { materials, meshes: list, insts: out, parts, blas, refs: vec![], tlas: Tlas::default(), lamps: Lamps::default(), office_dim: vec![], bounds: Aabb::EMPTY, mirrors: vec![], look: None };
         scene.rebuild_tlas();
         scene.find_facades();
@@ -383,6 +385,12 @@ pub struct Surface {
 impl Scene {
     pub fn rebuild_tlas(&mut self) {
         self.refs = self.insts.iter().map(|i| InstRef { inv: i.xf.inverse(), blas: i.mesh, identity: i.xf == Affine3A::IDENTITY }).collect();
+        if self.blas.is_empty() {
+            // `BuildOptions::accel` = false
+            let boxes: Vec<Aabb> = self.meshes.iter().map(|m| { let mut b = Aabb::EMPTY; m.verts.iter().for_each(|v| b.grow(v.pos.into())); b }).collect();
+            self.bounds = self.insts.iter().map(|i| (&boxes[i.mesh as usize], &i.xf)).filter(|(b, _)| !b.is_empty()).fold(Aabb::EMPTY, |a, (b, xf)| a.union(b.transformed(xf)));
+            return;
+        }
         let xf: Vec<Affine3A> = self.insts.iter().map(|i| i.xf).collect();
         self.tlas = Tlas::build(&self.refs, &xf, &self.blas);
         self.bounds = self.tlas.bounds();
@@ -794,6 +802,12 @@ impl Filter for Through<'_> {
             return false; // leaving a glass box: already accounted for on entry
         }
         self.tr *= g.rt(c.abs(), c > 0.0).1;
+        if g.mark != 0 {
+            let q = mesh.tris[prim as usize].map(|k| &mesh.verts[k as usize]);
+            let uv = Vec2::from(q[0].uv) * (1.0 - u - v) + Vec2::from(q[1].uv) * u + Vec2::from(q[2].uv) * v;
+            let pane = (q[0].ext >> OFFICE_BITS).checked_sub(1).and_then(|k| mesh.panes.get(k as usize));
+            self.tr *= pane.map_or(1.0, |p| 1.0 - (1.0 - crate::glass::FROST.1) * g.marking(uv, p));
+        }
         max3(self.tr) < 1e-5
     }
 }

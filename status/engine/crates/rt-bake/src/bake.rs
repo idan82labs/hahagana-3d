@@ -66,7 +66,7 @@ pub struct Stage {
     /// lamp channel -> group, and what the light of the group is divided by
     pub group: [Option<usize>; 8],
     pub white: [Vec3; 3],
-    /// with the furniture of the plan
+    /// with the furniture of the layout the offices open with
     pub furnished: bool,
     /// fingerprints of the storey and of everything around it: geometry, colours, lamps relative to the main lamps
     pub print: [u64; 2],
@@ -85,7 +85,7 @@ fn fingerprints(s: &Scene, white: &[Vec3; 3], group: &[Option<usize>; 8]) -> [u6
     let mat: Vec<u64> = s.materials.list.iter().map(|m| {
         let emit = m.emit * group[m.channel as usize & 7].map_or(Vec3::ZERO, |g| white[g]);
         let v: Vec<i32> = [m.avg, emit, m.glass.as_ref().map_or(Vec3::ZERO, |g| g.t)].iter().flat_map(|v| v.to_array()).chain([m.rough, m.metal, m.translucency, m.alpha_test]).map(|v| (v * 1000.0).round() as i32).collect();
-        hash(m.flags as u64, bytemuck::cast_slice(&v))
+        hash(m.flags as u64 | ((m.beam * 100.0) as u64 - 100) << 32, bytemuck::cast_slice(&v))
     }).collect();
     let mesh: Vec<u64> = par::map(s.meshes.len(), |i| {
         let m = &s.meshes[i];
@@ -101,7 +101,7 @@ fn fingerprints(s: &Scene, white: &[Vec3; 3], group: &[Option<usize>; 8]) -> [u6
     out
 }
 impl Stage {
-    /// `geo`: folder with drafts, see `Project`. `furniture`: also that of the plan, where the storey is not bare: it shades floors and walls, but takes its own light
+    /// `geo`: folder with drafts, see `Project`. `furniture`: also that of the offices, where the storey is not bare: it shades floors and walls, but takes its own light
     /// from the volume
     pub fn new(atlas: &Atlas, variant: &str, geo: Option<&Path>, furniture: bool) -> Result<Stage, String> {
         let levels = json(&status_dir().join("data/levels.json"))?;
@@ -603,17 +603,19 @@ fn lamps_near(a: &Atlas, st: &Stage) -> Vec<Near> {
     })
 }
 
-/// Light straight from the lamps on one block of texels, in two halves
+/// Light straight from the lamps on one block of texels, in two halves. `soft`: see shine::Lamps::light, in texels. The smallest texels get one point per half: four of
+/// them stand for one of the next size
 #[allow(clippy::too_many_arguments)]
-fn lamp_light(a: &Atlas, st: &Stage, x: usize, y: usize, k: u32, cells: u32, seed: u32, near: &Near, scratch: &mut shine::Scratch) -> [[f32; AO - LAMP]; 2] {
-    const POINTS: u32 = 2;
+fn lamp_light(a: &Atlas, st: &Stage, x: usize, y: usize, k: u32, cells: u32, seed: u32, soft: f32, near: &Near, scratch: &mut shine::Scratch) -> [[f32; AO - LAMP]; 2] {
+    let points = if k == 0 { 1 } else { 2u32 };
+    let soft = soft * a.edge(x, y, k);
     std::array::from_fn(|half| {
         let mut out = [0f32; AO - LAMP];
-        for i in 0..POINTS {
-            let mut s = Sampler::pixel(x as u32, y as u32, i, POINTS.trailing_zeros(), seed + 7 + half as u32);
+        for i in 0..points {
+            let mut s = Sampler::pixel(x as u32, y as u32, i, points.trailing_zeros(), seed + 7 + half as u32);
             let (p, n) = a.point(x, y, k, cells, s.next_2d());
-            let e = st.lamps.light(st, near, p, n, 6, &mut s, scratch);
-            out.iter_mut().zip(e.iter().flat_map(|e| e.to_array())).for_each(|(o, e)| *o += e / POINTS as f32);
+            let e = st.lamps.light(st, near, p, n, soft, 6, &mut s, scratch);
+            out.iter_mut().zip(e.iter().flat_map(|e| e.to_array())).for_each(|(o, e)| *o += e / points as f32);
         }
         out
     })
@@ -652,7 +654,7 @@ fn gather(a: &Atlas, st: &Stage, x: usize, y: usize, k: u32, spp: u32, seed: u32
         *out = g.sum.map(|v| v / (spp / 2) as f32);
     }
     if let Some(near) = near {
-        let e = lamp_light(a, st, x, y, k, cells, seed, near, &mut g.scratch);
+        let e = lamp_light(a, st, x, y, k, cells, seed, 1.25, near, &mut g.scratch);
         out.iter_mut().zip(e).for_each(|(o, e)| o[LAMP..AO].iter_mut().zip(e).for_each(|(o, e)| *o += e));
     }
     Some(out)
@@ -674,7 +676,7 @@ pub fn coarse(a: &Atlas, st: &Stage, sun: &Map, near: &[Near], outside: &mut Out
     let lap = |name: &str, t: Instant, c: f64| eprintln!("    {name}: {:.1} s, {:.1} s of CPU time", t.elapsed().as_secs_f32(), process_cpu() - c);
     let (t, c) = (Instant::now(), process_cpu());
     // the light straight from the lamps is the same in all passes
-    let lamps: Vec<Vec<[[f32; AO - LAMP]; 2]>> = par::map(tiles, |i| { let mut s = shine::Scratch::default(); texels(i).filter_map(|(x, y)| Some(a.cells(x, y, k)).filter(|c| *c > 0).map(|c| lamp_light(a, st, x, y, k, c, 100, &near[i], &mut s))).collect() });
+    let lamps: Vec<Vec<[[f32; AO - LAMP]; 2]>> = par::map(tiles, |i| { let mut s = shine::Scratch::default(); texels(i).filter_map(|(x, y)| Some(a.cells(x, y, k)).filter(|c| *c > 0).map(|c| lamp_light(a, st, x, y, k, c, 100, 0.0, &near[i], &mut s))).collect() });
     lap("light straight from the lamps", t, c);
     let (t, c) = (Instant::now(), process_cpu());
     outside.light(st, sun, None, 8);
@@ -710,6 +712,7 @@ pub fn coarse(a: &Atlas, st: &Stage, sun: &Map, near: &[Near], outside: &mut Out
             }
         }
         let with_data: Vec<u32> = id.iter().zip(&known).map(|(i, k)| if *k { *i } else { 0 }).collect();
+        lightmap::calm(&mut h, &with_data, &(0..LAMP).map(|c| c..c + 1).chain([LAMP..LAMP + 3, LAMP + 3..LAMP + 6, LAMP + 6..AO, DAY..CHANNELS]).collect::<Vec<_>>());
         let f = lightmap::Filter { radius: 4, patch: 1, ..Default::default() };
         let mut px: Vec<Vec<f32>> = vec![];
         for g in [0..SUN, SUN..LAMP, LAMP..LAMP + 3, LAMP + 3..LAMP + 6, LAMP + 6..AO, AO..DAY, DAY..CHANNELS] {
@@ -795,15 +798,18 @@ pub fn load(args: &Args) -> Result<(Atlas, String, u32), String> {
     Ok((a, variant.into(), k))
 }
 
-pub const HELP: &str = "Baked light, one storey at a time (pipeline/bake/bake_all.sh does all of it). Common options: --level L04  --variant A|B (with partitions and furniture of the plan | bare, default)
+pub const HELP: &str = "Baked light, one storey at a time (pipeline/bake/bake_all.sh does all of it). Common options: --level L04  --variant A|B (with partitions and furniture | bare, default)
+  STATUS_DIR=folder in the environment: a copy of status/ to work with
   --size 1024 (default: size of the atlas)  --atlas DIR (default pipeline/bake/atlas)  --geo DIR (drafts, as above)  --threads 4  --empty (no furniture)
 rt-bake bake    --work DIR  light maps and irradiance volume, raw samples. Exit code 3 = time is up, the same command continues; does nothing if nothing has changed
                 --spp 64  --cache-spp 128 (coarse map with all bounces)  --probes 256  --budget 840 (seconds)  --loose (ignore changes outside the storey)  --fresh
 rt-bake finish  --work DIR --out DIR  noise filter, seams, compact files .lm   --step .02 (larger = smaller files)  --raw, --png (8 bit maps too)  --float (planes for squeeze)  --tidy (delete raw samples)
+                --materials FILE  table with the lamps, if not data/materials.json
 rt-bake pack    --work DIR --out DIR  joins all finished storeys: volume.bin and manifest.json. Runs again in a second after a lamp row of data/materials.json has changed (finish too)
 rt-bake check   --bake DIR  finished maps against light traced from scratch, by channel, room and time of day   --texels 24 (per room)  --spp 1024  --rooms a,b  --list (worst texels)
 rt-bake view    --bake DIR --cam x,y,z --look x,y,z --fov 60 --time 10.5  picture lit by the finished files only   --lamps on|off  --light (no colours)  --res low  --truth 64 (compare with traced light)
                 --pick x,y (what is there)  --w 960  --o view.png   |   --sheet (every room by day and at night)
+rt-bake around  --work DIR --points in.json --out out.json  light on six sides at single points of a finished bake   --time 10.5,17  --spp 4096
 rt-bake squeeze --work DIR --step .02,.04,.08  size and error of the compact files, after finish --float";
 
 /// Exit code 3 = time is up, run again to continue
@@ -829,7 +835,8 @@ pub fn bake(args: &Args) -> Result<(), String> {
     let (cache_spp, probe_spp): (u32, u32) = (args.or("cache-spp", 128)?, args.or("probes", 256)?);
     let own = hash(hash(hash(st.print[0], bytemuck::cast_slice(&a.face)), bytemuck::cast_slice(&a.cover)), format!("{:?}", a.faces).as_bytes());
     let base = format!("version {VERSION}, coarse {cache_spp}, storey {own:016x}{}", if st.furnished { FURNISHED } else { "" });
-    let (key, rest) = (format!("{base}, {size} px, {spp} samples, {probe_spp} per probe"), format!(", around {:016x}", st.print[1]));
+    let high = if heights(level) == HEIGHTS { String::new() } else { format!(" at {:?} m", heights(level)) };
+    let (key, rest) = (format!("{base}, {size} px, {spp} samples, {probe_spp} per probe{high}"), format!(", around {:016x}", st.print[1]));
     let note = dir.join(format!("{level}{variant}.{size}.key"));
     let old = std::fs::read_to_string(&note).unwrap_or_default();
     let same = !args.flag("fresh") && if args.flag("loose") { old.starts_with(&key) } else { old == key.clone() + &rest };
@@ -948,10 +955,93 @@ fn stored(path: &Path, key: &str, size: usize, outside: &mut Outside) -> Option<
     Some((Map { size, ch: CHANNELS, px, ok: b[..n].iter().map(|&v| v != 0).collect() }, guides))
 }
 
-/// Heights of the probes above the finished floor
+/// Heights of the probes above the finished floor, evenly spaced
 pub const HEIGHTS: [f32; 3] = [0.4, 1.5, 2.6];
+/// The ground floor is 6 m high: ducts, beams and pendants hang above what would do for an office
+pub fn heights(level: &str) -> [f32; 3] {
+    if level == "L00" { [0.4, 2.9, 5.4] } else { HEIGHTS }
+}
 /// B coordinates of the first probe, spacing, number along x and y: covers the whole building
 pub const GRID: ([f32; 2], f32, [usize; 2]) = ([-0.5, -0.5], 1.0, [78, 41]);
+
+/// Irradiance on the six sides of a small cube at `p`: +x -x +y -y +z -z of the world
+fn six(st: &Stage, sun: &Map, cache: &Map, outside: &Outside, p: Vec3, i: usize, spp: u32) -> [[f32; CHANNELS]; 6] {
+    let (w, o) = (st.world(), options(6));
+    let side = |k: usize| { let mut d = Vec3::ZERO; d[k / 2] = if k % 2 == 0 { 1.0 } else { -1.0 }; d };
+    let near = st.lamps.near(st, &(0..48).map(|i| (p, side(i % 6))).collect::<Vec<_>>(), i as u32);
+    let looks = (spp / 64).max(4);
+    std::array::from_fn(|k| {
+        let d = side(k);
+        let mut g = Gather::new(st, sun, Some(cache), outside);
+        for q in 0..spp {
+            let mut s = Sampler::sequence((i * 6 + k) as u32, q, 77);
+            g.start(p, 1.0);
+            w.irradiance(p, d, 0.0, &mut s, &o, &mut g);
+            g.end();
+        }
+        let mut e = g.sum.map(|v| v / spp as f32);
+        for q in 0..looks {
+            let mut s = Sampler::sequence((i * 6 + k) as u32, q, 78);
+            let l = st.lamps.light(st, &near, p, d, 0.4, 16, &mut s, &mut g.scratch);
+            e[LAMP..AO].iter_mut().zip(l.iter().flat_map(|e| e.to_array())).for_each(|(o, e)| *o += e / looks as f32);
+        }
+        e
+    })
+}
+
+/// `rt-bake around`: light at single points in the air, on six sides, with the scene and the coarse map of a finished bake. To check what the app makes of the volume
+pub fn around(args: &Args) -> Result<(), String> {
+    threads(args)?;
+    let (mut a, variant, _) = load(args)?;
+    let dir = PathBuf::from(args.text("work").ok_or("--work folder of rt-bake bake")?);
+    let (points, out) = (args.text("points").ok_or("--points file with [[x, y, height above the floor], ...]")?, args.text("out").ok_or("--out file.json")?);
+    let points: Vec<[f32; 3]> = std::fs::read(points).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())).map_err(|e| format!("{points}: {e}"))?;
+    let geo = args.text("geo").map(Path::new);
+    let st = Stage::new(&a, &variant, geo, !args.flag("empty"))?;
+    hide_buried(&mut a, &st.scene);
+    let sun = direct_sun(&a, &st, 8);
+    let mut outside = Outside::new(&a, &st)?;
+    outside.collect(&a, &st);
+    let file = dir.join(format!("{}{variant}.cache", a.level));
+    let key = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?.iter().take(120).map(|b| *b as char).collect::<String>();
+    let cache = match stored(&file, key.trim_end(), a.size >> 2, &mut outside) {
+        Some((m, _)) => m,
+        None => {
+            eprintln!("  the coarse map belongs to other models, making a new one");
+            let m = coarse(&a, &st, &sun, &lamps_near(&a, &st), &mut outside, args.or("cache-spp", 48)?).0;
+            outside.light(&st, &sun, Some(&m), 24);
+            m
+        }
+    };
+    let empty = if st.furnished { Some(Stage::new(&a, &variant, geo, false)?) } else { None };
+    let (st, ffl, spp) = (empty.as_ref().unwrap_or(&st), atlas::storey(&a.level)?.1, args.or("spp", 4096)?);
+    let lamp = main_lamps(&mut Project::new(status_dir(), "data/materials.json")?.builder.materials);
+    let hours: Vec<f64> = args.text("time").unwrap_or("10.5").split(',').map(|t| t.trim().parse().map_err(|_| format!("--time {t}: not a number"))).collect::<Result<_, _>>()?;
+    let sides = par::map(points.len(), |i| {
+        let [x, y, h] = points[i];
+        let e = six(st, &sun, &cache, &outside, vec3(x, ffl + h, -y), i, spp);
+        // +x -x +y -y +z -z of the building
+        [0, 1, 5, 4, 2, 3].map(|k| e[k])
+    });
+    let table = |hours: f64| {
+        let m = Moment::new(hours);
+        let list: Vec<_> = sides.iter().zip(&points).map(|(e, p)| {
+            let lamps = e.map(|e| std::array::from_fn::<f32, 3, _>(|c| (0..3).map(|g| e[LAMP + 3 * g + c] * lamp[g][c]).sum()));
+            let day = e.map(|e| { let t = vec3(e[DAY], e[DAY + 1], e[DAY + 2]); (m.day(&e) * t / luminance(t).max(1e-9)).to_array() });
+            let tint = e.map(|e| { let t = vec3(e[DAY], e[DAY + 1], e[DAY + 2]); (t / luminance(t).max(1e-9)).to_array() });
+            serde_json::json!({ "p": p, "day": day, "lamps": lamps, "tint": tint, "ch": e.map(|e| e[..LAMP].to_vec()) })
+        }).collect();
+        // what the channels were multiplied with, kilonits and kilolux, linear rgb
+        let sources = serde_json::json!({ "low": m.low.map(|v| v.to_array()), "zenith": m.zenith.to_array(), "sun_keys": m.sun.map(|v| v.to_array()), "lamps": lamp.map(|v| v.to_array()) });
+        serde_json::json!({ "time": hours, "sources": sources, "points": list })
+    };
+    let about = "irradiance in kilolux on the directions +x -x +y -y +z -z of the building; p = x, y, height above the floor; day = daylight at the time given, lamps = all lamps at 100 %, linear rgb; ch = channels low sky +x +y -x -y, zenith, sun keys 0 to 6 per unit of their source";
+    let mut o = serde_json::json!({ "about": about, "level": a.level });
+    for h in hours { o[format!("t{h}")] = table(h); }
+    std::fs::write(out, serde_json::to_vec(&o).unwrap()).map_err(|e| format!("{out}: {e}"))?;
+    println!("{} points", points.len());
+    Ok(())
+}
 
 /// Channels of a probe: those of the maps without the occlusion
 pub const PROBE: usize = CHANNELS - 1;
@@ -960,10 +1050,11 @@ pub const PROBE: usize = CHANNELS - 1;
 pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, spp: u32) -> Result<Vec<f32>, String> {
     let ffl = atlas::storey(&a.level)?.1;
     let (org, step, [nx, ny]) = GRID;
-    let n = nx * ny * HEIGHTS.len();
+    let heights = heights(&a.level);
+    let n = nx * ny * heights.len();
     let at = |i: usize| -> Vec3 {
         let (x, y, h) = (i % nx, i / nx % ny, i / (nx * ny));
-        vec3(org[0] + x as f32 * step, ffl + HEIGHTS[h], -(org[1] + y as f32 * step))
+        vec3(org[0] + x as f32 * step, ffl + heights[h], -(org[1] + y as f32 * step))
     };
     let s = &st.scene;
     // inside = above a floor and below a ceiling of this storey, not in something solid, and not in a box too small for the grid (lift cars, cupboards): their
@@ -982,32 +1073,12 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
         // a second try a little to the side: the first may meet a lamp or a pipe
         [Vec3::ZERO, vec3(0.17, 0.0, 0.11)].iter().any(|o| { let q = |d: Vec3| { let h = s.closest(&Ray::new(p + *o, d)); h.is_hit() && h.t < 6.5 && s.lightmap_uv(h.inst, h.prim, s.surface(&h).bary).is_some() }; own(Vec3::NEG_Y) && q(Vec3::Y) }) && around.iter().filter(|d| solid(d.normalize())).count() < 2 && !box_like(p)
     };
-    let (w, o) = (st.world(), options(6));
     let probes: Vec<Option<Vec<f32>>> = par::map(n, |i| {
         let p = at(i);
         if !inside(p) {
             return None;
         }
-        // irradiance on the six sides of a small cube
-        let side = |k: usize| { let mut d = Vec3::ZERO; d[k / 2] = if k % 2 == 0 { 1.0 } else { -1.0 }; d };
-        let near = st.lamps.near(st, &(0..48).map(|i| (p, side(i % 6))).collect::<Vec<_>>(), i as u32);
-        let e: [[f32; CHANNELS]; 6] = std::array::from_fn(|k| {
-            let d = side(k);
-            let mut g = Gather::new(st, sun, Some(cache), outside);
-            for q in 0..spp {
-                let mut s = Sampler::sequence((i * 6 + k) as u32, q, 77);
-                g.start(p, 1.0);
-                w.irradiance(p, d, 0.0, &mut s, &o, &mut g);
-                g.end();
-            }
-            let mut e = g.sum.map(|v| v / spp as f32);
-            for q in 0..4 {
-                let mut s = Sampler::sequence((i * 6 + k) as u32, q, 78);
-                let l = st.lamps.light(st, &near, p, d, 16, &mut s, &mut g.scratch);
-                e[LAMP..AO].iter_mut().zip(l.iter().flat_map(|e| e.to_array())).for_each(|(o, e)| *o += 0.25 * e);
-            }
-            e
-        });
+        let e = six(st, sun, cache, outside, p, i, spp);
         // constant and linear part of the irradiance as a function of the direction; world axes (x, y up, z) -> B (x, -z, y)
         Some((0..CHANNELS).filter(|&c| c != AO).flat_map(|c| { let (sum, ax) = ((0..6).map(|k| e[k][c]).sum::<f32>() / 6.0, |k: usize| 0.5 * (e[2 * k][c] - e[2 * k + 1][c])); [sum, ax(0), -ax(2), ax(1)] }).collect())
     });
@@ -1031,7 +1102,7 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
                     for dy in -1..=1isize {
                         for dx in -1..=1isize {
                             let (qx, qy, qh) = (x + dx, y + dy, h + dh);
-                            if qx < 0 || qy < 0 || qh < 0 || qx >= nx as isize || qy >= ny as isize || qh >= HEIGHTS.len() as isize {
+                            if qx < 0 || qy < 0 || qh < 0 || qx >= nx as isize || qy >= ny as isize || qh >= heights.len() as isize {
                                 continue;
                             }
                             let j = (qh as usize * ny + qy as usize) * nx + qx as usize;

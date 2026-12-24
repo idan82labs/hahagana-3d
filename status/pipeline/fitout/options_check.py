@@ -7,7 +7,8 @@ hard (the run ends with 1)
   pair      two models overlap by more than 6 mm at the same height.  Boxes decide first; where boxes touch, the real models are compared, cut into
             slices of 25 mm (pipeline/plan/L05_check.py), so a chair may stand under a table but not in its legs
   wall      a model reaches into a wall, a partition, a column, a fixture of the shell or out of the office
-  swing     something stands in the way of a door leaf (partition doors, doors of the building, facade doors) or directly in front of a door
+  swing     something stands in the way of a door leaf (partition doors, doors of the building, facade doors) or directly in front of a door, a partition
+            stands in front of a door of the building
   facade    a partition meets the glass between two mullions or in a window; a partition or door is broken (door outside its wall, partition in the air)
 soft (listed)
   reach     a door, a desk, a cabinet ... that cannot be reached by a passage of 0.90 m (inside rooms 0.76 m)
@@ -20,25 +21,39 @@ from collections import Counter
 
 import cv2
 import numpy as np
-import shapely
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 import options_lib as L
-from options_lib import BODY, CAT, DATA, RES, Space, V2, WORK, corners, extent, left, parts, place_boxes, pose, pt, seg_box, unit
+from options_lib import DATA, RES, V2, WORK, corners, extent, left, place_boxes, pose, pt, seg_box, unit
 import L05_check as X  # noqa: E402  (slices of the real models)
 
 TOL = .006
 _F = WORK / "pairs.pkl"
-_mem = pickle.loads(_F.read_bytes()) if _F.exists() else {}
-_new = 0
+_VER = 4
+_new, _date = 0, {}
+
+
+def date(id):
+    """a model that was exported again is compared again"""
+    if id not in _date:
+        _date[id] = (DATA.parent / f"assets/furniture/{id}.glb").stat().st_mtime_ns
+    return _date[id]
+
+
+def load():
+    M = pickle.loads(_F.read_bytes()) if _F.exists() else {}
+    return {k: v for k, v in M.items() if k[0] == _VER}
+
+
+_mem = load()
 NOPAIR = {"rug_rect", "rug_round"}
 
 
 def save():
     global _new
     if _new:
-        old = pickle.loads(_F.read_bytes()) if _F.exists() else {}
+        old = load()
         t = _F.with_suffix(f".{os.getpid()}")
         t.write_bytes(pickle.dumps({**old, **_mem}))
         os.replace(t, _F)
@@ -75,7 +90,7 @@ def real(a, b):
     c, s = math.cos(math.radians(-ra)), math.sin(math.radians(-ra))
     dx, dy = b["p"][0] - a["p"][0], b["p"][1] - a["p"][1]
     rel = (round(dx * c - dy * s, 3) + 0., round(dx * s + dy * c, 3) + 0., round((b.get("rot", 0) - ra) % 360, 1) % 360, round(b.get("z", 0) - a.get("z", 0), 3))
-    key = (3, a["id"], *map(lambda v: round(v, 3), a.get("wd") or ()), a.get("s", 1), "|", b["id"], *map(lambda v: round(v, 3), b.get("wd") or ()), b.get("s", 1), rel)
+    key = (_VER, date(a["id"]), date(b["id"]), a["id"], *map(lambda v: round(v, 3), a.get("wd") or ()), a.get("s", 1), "|", b["id"], *map(lambda v: round(v, 3), b.get("wd") or ()), b.get("s", 1), rel)
     if key not in _mem:
         up = lambda e: .035 if e.get("z", 0) > .3 else 0    # what stands on a table begins above the slice with the table top
         A = X.placed({**a, "p": [0, 0], "rot": 0, "z": up(a)})
@@ -130,6 +145,11 @@ def wall_checks(o, q, shell):
                 c = Point(p).buffer(.03)
                 if not c.intersects(shell) and not any(c.intersects(g) for j, g in enumerate(P) if j != i):
                     out.append(("facade", f"wall {w['id']} ends in the air at ({p[0]:.2f}, {p[1]:.2f})", 1))
+        for d in o.doors:                              # beside a door is allowed, in front of it not
+            h = left(d.n) * d.w / 2
+            a = P[i].intersection(Polygon([d.c - h, d.c + h, d.c + h + d.n * .7, d.c - h + d.n * .7])).area
+            if a > .03:
+                out.append(("swing", f"wall {w['id']} stands in front of door {d.id}", round(a, 3)))
     return out
 
 
@@ -237,26 +257,30 @@ def check(o, q, kind, deep=True, shell=None):
 HARD = ("pair", "wall", "swing", "facade")
 
 
-def walking(o, q, I, b):
-    """can everything be reached from the entrance?  Raster 5 cm; doors of partitions are passed where they are"""
-    out = []
+def raster(o, q, I, b, res=RES):
+    """free floor -> (distance of every cell to the next obstacle in m, origin of the raster); doors of partitions are closed"""
     x0, y0, x1, y1 = o.P.bounds
     org = V2(x0 - .2, y0 - .2)
-    H, W = int((y1 - y0 + .4) / RES) + 1, int((x1 - x0 + .4) / RES) + 1
-    px = lambda c: np.round(((np.asarray(c, float) - org) / RES - .5) * 16).astype(np.int32)
+    H, W = int((y1 - y0 + .4) / res) + 1, int((x1 - x0 + .4) / res) + 1
+    px = lambda c: np.round(((np.asarray(c, float) - org) / res - .5) * 16).astype(np.int32)
     free = np.zeros((H, W), np.uint8)
     cv2.fillPoly(free, [px(r.coords) for r in (o.P.exterior, *o.P.interiors)], 1, shift=4)
     for c in corners(np.array(o.solids + o.fixtures, float).reshape(-1, 8)) if o.solids or o.fixtures else []:
         cv2.fillConvexPoly(free, px(c), 0, shift=4)
     for w in q["walls"]:
         cv2.fillPoly(free, [px(pt.wall_poly(w).exterior.coords)], 0, shift=4)
-    part = free.copy()
     for k, c in enumerate(corners(b)):
         if b[k][6] < 1.9 and b[k][7] > .03 and b[k][6] + 1e-6 < 1.9 and I[k].get("z", 0) < .3 and I[k]["id"] not in NOPAIR:
             cv2.fillConvexPoly(free, px(c), 0, shift=4)
-    d = cv2.distanceTransform(free, cv2.DIST_L2, 5)
-    n, lab = cv2.connectedComponents((d >= (.45 - .035) / RES).astype(np.uint8))
-    nr, labr = cv2.connectedComponents((d >= (.38 - .035) / RES).astype(np.uint8))
+    return cv2.distanceTransform(free, cv2.DIST_L2, 5) * res, org
+
+
+def walking(o, q, I, b):
+    """can everything be reached from the entrance?  Raster 5 cm; doors of partitions are passed where they are"""
+    out = []
+    d, org = raster(o, q, I, b)
+    n, lab = cv2.connectedComponents((d >= .45 - .025).astype(np.uint8))      # the raster takes up to 5 cm off a passage
+    nr, labr = cv2.connectedComponents((d >= .38 - .035).astype(np.uint8))
     cell = lambda p: (int((p[1] - org[1]) / RES), int((p[0] - org[0]) / RES))
 
     def at(lb, p, r=.32):

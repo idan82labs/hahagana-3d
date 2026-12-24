@@ -6,10 +6,9 @@ import json, math, sys
 
 import cv2
 import numpy as np
-from shapely.geometry import Polygon
 
 import options_lib as L
-from options_lib import CAT, V2, corners, extent, left, parts, place_boxes, pose, pt, rad
+from options_lib import CAT, V2, corners, extent, left, place_boxes, pose, pt
 
 COL = {"work": (222, 184, 135), "meet": (150, 190, 230), "service": (170, 215, 200), "clinic": (240, 170, 190), "plant": (110, 175, 95), "decor": (200, 170, 220), "lobby": (225, 205, 150), "outdoor": (205, 190, 160)}
 OWN = {"chair_task": (110, 130, 160), "chair_meeting": (110, 130, 160), "chair_visitor": (140, 150, 175), "cafe_chair": (140, 130, 120), "bar_stool": (140, 130, 120), "pc_monitor": (60, 60, 70), "pc_monitor_b": (60, 60, 70), "pc_dual": (60, 60, 70), "laptop": (90, 90, 100),

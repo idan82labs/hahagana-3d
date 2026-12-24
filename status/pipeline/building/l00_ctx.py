@@ -63,9 +63,9 @@ class Ctx:
             s.lamps.append(dict(office=0, c=[round(r.centroid.x, 3), round(r.centroid.y, 3), round(z, 3)], size=[round(max(a, b), 3), round(min(a, b), 3)], rot=round(math.degrees(math.atan2(u[1], u[0])) % 180, 2), klm=round(math.pi * e["knits"] * p.area, 3), color=e["color"], kind=kind))
 
     def spot(s, p, z, r=.055, mat="bld_spot_shop", rim="metal_black", seg=12, can=0):
-        """recessed downlight: rim ring 4 mm proud, lens a little inside; can = visible height of the housing above z"""
+        """recessed downlight: rim ring 4 mm proud; can = visible height of the housing above z. The ceilings have no holes, so the lens of a spot without a housing sits inside the rim just below the ceiling"""
         l = Loc(s.lights, p, 0, z); lathe(l, rim, (0, 0, 0), [(r, .02), (r, -.002), (r + .004, -.004), (r + .014, -.004), (r + .016, 0)] + ([(r + .016, can)] if can else []), seg)
-        a = np.linspace(0, 2 * math.pi, seg + 1)[:-1]; e = MAT[mat]["emit"]; ring_ = [(p[0] + r * math.cos(t), p[1] + r * math.sin(t)) for t in a]; s.lights.flat(mat, ring_, (), z + .018, False)
+        a = np.linspace(0, 2 * math.pi, seg + 1)[:-1]; e = MAT[mat]["emit"]; ring_ = [(p[0] + r * math.cos(t), p[1] + r * math.sin(t)) for t in a]; s.lights.flat(mat, ring_, (), z + (.018 if can else -.0015), False)
         s.lamps.append(dict(office=0, c=[round(float(p[0]), 3), round(float(p[1]), 3), round(z, 3)], size=[2 * r, 2 * r], rot=0, klm=round(math.pi * e["knits"] * math.pi * r * r, 3), color=e["color"], kind="spot"))
 
     # ------------------------------------------------------------ floors
@@ -151,10 +151,13 @@ class Wall:
         if s.at_glass: return
         d = k.get("d", .03) + .004
         for l, a, b in s.split(z0, z1): slats(l, x0, x1, a, b, holes=[h for h in list(s.holes(lap)) + list(extra) if h[2] < b and h[3] > a], seed=seed, v0=a * 0, **k)
-        if ends:
-            for l, a, b in s.split(z0, z1):
-                for x, open_ in ((x0, x0 > .02 or s.f.ends[0] > 0), (x1, x1 < s.L - .02 or s.f.ends[1] > 0)):
-                    if open_: q = (x - .012, x) if x == x0 else (x, x + .012); block(l, edge, *q, -d - .003, 0, a, b, .0015, "z")
+        if ends: s.ends(x0, x1, d, edge, z0, z1)
+
+    def ends(s, x0, x1, d, mat, z0=0.0, z1=None):
+        """strips that close the open ends of a finish d deep"""
+        for l, a, b in s.split(z0, z1):
+            for x, open_ in ((x0, x0 > .02 or s.f.ends[0] > 0), (x1, x1 < s.L - .02 or s.f.ends[1] > 0)):
+                if open_: q = (x - .012, x) if x == x0 else (x, x + .012); block(l, mat, *q, -d - .003, 0, a, b, .0015, "z")
 
     def stone(s, x0, x1, z0=0.0, z1=None, courses=((1.95,), (2.52,), (1.42, 2.52), (2.2,)), up=((4.35,), (5.0,), (3.9, 5.35), (4.7,)), seed=1, lap=LAP, extra=(), mat="bld_stone_wall", t=.03, zone=2.9, corner=True, keep=(), **k):
         """large slabs; bed joints change from zone to zone, one course line runs through at CUT"""

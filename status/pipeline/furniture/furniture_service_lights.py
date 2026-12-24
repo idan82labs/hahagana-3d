@@ -26,7 +26,7 @@ def lamp_linear(a, L=1.5, lamp="lamp_office", drop=0.0, body="metal_white"):
             a.box("metal_white", (-L * .36 + .10, 0, -.028), (.14, .055, .028), .004); a.tube("plastic_white", spline([(-L * .36 + .10, 0, -.028), (-L * .36 + .085, .004, -drop * .5), (-L * .36 + .06, 0, z0 - .001)], 4), .0026, 6)
 
 
-def lamp_panel(a, W=.6, D=.6, lamp="lamp_office", body="alu_white"):
+def lamp_panel(a, W=.6, D=.6, lamp="lamp_panel", body="alu_white"):
     """600 x 600 LED panel: slim frame 11 mm below the ceiling, opal diffuser set back"""
     f, h = .013, .011
     if a.L == 2:
@@ -42,7 +42,7 @@ def lamp_panel(a, W=.6, D=.6, lamp="lamp_office", body="alu_white"):
                 with a.at(sx * (W / 2 - f / 2), sy * (D / 2 - f / 2), -h - .0002, rz=math.degrees(math.atan2(sy, sx))): a.box("plastic_grey", (0, 0, 0), (f * 1.18, .0005, .0004), 0, skip="Z")
 
 
-def lamp_downlight(a, r=.055, lamp="lamp_common", body="alu_white"):
+def lamp_downlight(a, r=.055, lamp="lamp_down", body="alu_white"):
     """shallow round downlight: rounded ring, satin cone, recessed lens"""
     if a.L == 2:
         a.lathe(body, [(r * .8, -.012), (r, -.010), (r, 0)], 16, exact=True, crease=50); a.lathe("steel_brushed", [(r * .71, -.003), (r * .8, -.012)], 16, exact=True); a.lathe(lamp, [(0, -.003), (r * .71, -.003)], 16, exact=True); return   # seen from about 5 m on
@@ -56,7 +56,7 @@ def pendant_cable(a, z, cable="rubber_black", canopy="metal_black", r=.05):
     if a.L == 0: a.cyl(canopy, (0, 0, -.034), .007, .010, 14, b=.0015)
 
 
-def lamp_pendant_dome(a, lamp="lamp_retail", body="metal_black", inner="ceramic_white"):
+def lamp_pendant_dome(a, lamp="lamp_bulb_retail", body="metal_black", inner="lamp_shade_retail"):
     """enamelled factory pendant, dia 0.42, 1.0 m overall"""
     R, zb = .21, -1.0; zt = zb + .235
     prof = [(R, zb), (R + .004, zb + .004), (R + .0035, zb + .009), (R - .004, zb + .012), (R - .008, zb + .032), (R - .022, zb + .066), (R - .048, zb + .102), (R - .088, zb + .134), (.098, zb + .153), (.074, zb + .163), (.062, zb + .172), (.058, zb + .184), (.058, zb + .214), (.054, zb + .220), (.034, zb + .224), (.031, zb + .230)]
@@ -75,7 +75,7 @@ def lamp_pendant_dome(a, lamp="lamp_retail", body="metal_black", inner="ceramic_
     pendant_cable(a, zt + .06 if a.L < 2 else zt) if a.L < 2 else (a.cyl("rubber_black", (0, 0, zt), .004, -zt, 4, caps="none", exact=True), a.cyl(body, (0, 0, -.026), .05, .026, 8, exact=True))
 
 
-def lamp_track(a, L=1.5, lamp="lamp_common", body="metal_black", aims=((-.56, 22, 38), (-.19, -8, 30), (.19, 12, 36), (.56, -20, 32))):
+def lamp_track(a, L=1.5, lamp="lamp_spot", body="metal_black", aims=((-.56, 22, 38), (-.19, -8, 30), (.19, 12, 36), (.56, -20, 32))):
     """three-phase track with four spots aimed towards +y (azimuth off +y, tilt from vertical)"""
     w, h = .034, .032
     if a.L == 2: a.box(body, (0, 0, -h), (L, w, h), 0, skip="Z")
@@ -150,7 +150,7 @@ def smoke_detector(a):
     a.lathe("plastic_white", [(0, -.050), (.018, -.050), (.026, -.047), (.029, -.041), (.029, -.036)], 36, crease=50); a.lathe("plastic_black", [(.029, -.036), (.036, -.036), (.038, -.030)], 36); a.lathe("plastic_white", [(.038, -.030), (.046, -.026), (.050, -.018), (.051, -.010), (.051, 0)], 36, crease=50)
     if a.L == 0:
         for i in range(12): t = rad(30 * i); a.box("plastic_white", (.0325 * cos(t), .0325 * sin(t), -.0405), (.0085, .0022, .0085), 0, rz=30 * i)
-        a.cyl("led_status_red", (.044, 0, -.0285), .0018, .003, 10)
+    a.cyl("led_status_red", (.044, 0, -.0285), .0018, .003, 10)
 
 
 def sprinkler(a, body="chrome"):
@@ -173,7 +173,7 @@ def cctv_dome(a):
     if a.L == 0: a.lathe("steel_brushed", [(.0445, -.0545), (.047, -.0545)], 40)
 
 
-# nominal light output of the real product: total lumens, beam angle, colour temperature (surface luminance x area of small lenses is far lower)
+# nominal light output of the real product: total lumens, beam angle, colour temperature. What the model really emits stands in data/materials.d/00_light.json, one row per kind of fitting
 LIGHT = {lamp_linear: dict(lm=3600, beam=110, cct=4000), lamp_panel: dict(lm=3600, beam=100, cct=4000), lamp_downlight: dict(lm=1000, beam=70, cct=3000), lamp_pendant_dome: dict(lm=1100, beam=110, cct=2700),
          lamp_track: dict(lm=6000, beam=36, cct=3000, spots=[[-.56, 22, 38], [-.19, -8, 30], [.19, 12, 36], [.56, -20, 32]])}   # spots: x, azimuth off +y, tilt from vertical
 
@@ -187,16 +187,16 @@ ASSETS = [
     _l("lamp_linear_common", lamp_linear, TOP + "; same as lamp_linear with lamp_common (corridors, lobbies)", stretch="w", kw=dict(lamp="lamp_common")),
     _l("lamp_linear_120", lamp_linear, TOP + "; 1.2 m batten with lamp_common (shelters, stairs, service rooms)", stretch="w", kw=dict(L=1.2, lamp="lamp_common")),
     _l("lamp_linear_sus", lamp_linear, TOP + "; suspended 0.45 m on wires, black body, lamp_office", stretch="w", kw=dict(drop=.45, body="metal_black")),
-    _l("lamp_panel", lamp_panel, TOP + "; 600x600, 11 mm visible frame, lamp_office"),
-    _l("lamp_panel_common", lamp_panel, TOP + "; lamp_common version", kw=dict(lamp="lamp_common")),
-    _l("lamp_panel_120", lamp_panel, TOP + "; 1200x300, long axis x, lamp_office", kw=dict(W=1.2, D=.3)),
-    _l("lamp_downlight", lamp_downlight, TOP + "; dia 110, lamp_common"),
-    _l("lamp_downlight_office", lamp_downlight, TOP + "; dia 110, lamp_office", kw=dict(lamp="lamp_office")),
-    _l("lamp_downlight_retail", lamp_downlight, TOP + "; dia 140, black ring, lamp_retail", kw=dict(lamp="lamp_retail", r=.07, body="metal_black")),
-    _l("lamp_pendant_dome", lamp_pendant_dome, TOP + "; hangs to -1.0, lamp_retail"),
-    _l("lamp_pendant_dome_office", lamp_pendant_dome, TOP + "; hangs to -1.0, lamp_office (kitchenettes, lounges)", kw=dict(lamp="lamp_office")),
-    _l("lamp_track", lamp_track, TOP + "; four spots aim to +y, lamp_common", stretch="w"),
-    _l("lamp_track_retail", lamp_track, TOP + "; four spots aim to +y, lamp_retail", stretch="w", kw=dict(lamp="lamp_retail")),
+    _l("lamp_panel", lamp_panel, TOP + "; 600x600, 11 mm visible frame, lamp_panel"),
+    _l("lamp_panel_common", lamp_panel, TOP + "; lamp_panel_common, for corridors and lobbies", kw=dict(lamp="lamp_panel_common")),
+    _l("lamp_panel_120", lamp_panel, TOP + "; 1200x300, long axis x, lamp_panel", kw=dict(W=1.2, D=.3)),
+    _l("lamp_downlight", lamp_downlight, TOP + "; dia 110, lamp_down"),
+    _l("lamp_downlight_office", lamp_downlight, TOP + "; dia 110, lamp_down_office", kw=dict(lamp="lamp_down_office")),
+    _l("lamp_downlight_retail", lamp_downlight, TOP + "; dia 140, black ring, lamp_down_retail", kw=dict(lamp="lamp_down_retail", r=.07, body="metal_black")),
+    _l("lamp_pendant_dome", lamp_pendant_dome, TOP + "; hangs to -1.0, lamp_bulb_retail, white inside lamp_shade_retail"),
+    _l("lamp_pendant_dome_office", lamp_pendant_dome, TOP + "; hangs to -1.0, lamp_bulb_office (kitchenettes, lounges)", kw=dict(lamp="lamp_bulb_office", inner="lamp_shade_office")),
+    _l("lamp_track", lamp_track, TOP + "; four spots aim to +y, lamp_spot", stretch="w"),
+    _l("lamp_track_retail", lamp_track, TOP + "; four spots aim to +y, lamp_spot_retail", stretch="w", kw=dict(lamp="lamp_spot_retail")),
     _l("diffuser_ac", diffuser_ac, TOP + "; four-way louvre"),
     _l("diffuser_slot", diffuser_slot, TOP + "; two-slot linear diffuser, long axis x", stretch="w"),
     _l("duct_spiral", duct_spiral, "z=0 is the top of the duct (axis z=-0.225), axis along x; hanger rods reach up to z=+0.25 into the slab", stretch="w"),

@@ -133,7 +133,13 @@ def hall(C, r, items):
     beams(C, r, E, items)
 
 
-def oak_boards(W, x0, x1): W.slat(x0, x1, mat="bld_slat_oak", back="bld_oak_groove", edge="bld_slat_oak", seed=int(W.L * 100) % 89, pitch=.075, w=.064, d=.010, ch=.002, tone=.08)      # boards with shallow grooves, pitch measured in the brochure picture
+def oak_boards(W, x0, x1, t=.014, pitch=.075):
+    """oak boards with shallow grooves, pitch as in the brochure picture; the grooves are drawn in the texture (modelled lines of one pixel break into dashes). A field starts and ends in a groove"""
+    if W.at_glass: return
+    k = max(1, round((x1 - x0) / pitch)) * pitch / (x1 - x0); j = int(W.L * 1000)
+    for l, a, b in W.split(0.0):
+        for q in polys2(W.region(x0, x1, a, b, LAP)): plate(l, "bld_oak_boards", q, 0, t, 0, (j % 16 * pitch - x0 * k, j % 7 * .33), uvs=(k, .5))
+    W.ends(x0, x1, t, "bld_slat_oak")
 
 
 def hall_slats(C, W, fe, items, f):

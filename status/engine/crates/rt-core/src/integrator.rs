@@ -9,6 +9,7 @@
 use crate::bsdf::{Bsdf, Params};
 use crate::bvh::Ray;
 use crate::light::Lights;
+use crate::material::beam_gain;
 use crate::math::*;
 use crate::sampler::Sampler;
 use crate::scene::{Scene, Surface};
@@ -311,13 +312,13 @@ impl World<'_> {
         if l == Vec3::ZERO {
             return;
         }
-        let mut w = 1.0;
+        let m = &self.scene.materials.list[sf.mat as usize];
+        let mut w = beam_gain(m.beam, sf.ng.dot(p.ray.dir).abs());
         if p.pdf != f32::INFINITY {
             if let Some(id) = self.lights.of_hit(sf.inst, sf.prim) {
-                w = mis(p.pdf, self.lights.pdf(p.from, p.from_n, id, p.ray.dir, p.dist));
+                w *= mis(p.pdf, self.lights.pdf(p.from, p.from_n, id, p.ray.dir, p.dist));
             }
         }
-        let m = &self.scene.materials.list[sf.mat as usize];
         v.light(Source::Lamp { channel: m.channel, office: sf.office }, p.bounces + p.mirrored as u32, self.limit(p.beta * l * w, p, o));
     }
     #[inline(always)]
@@ -359,7 +360,13 @@ impl World<'_> {
         if -n.dot(d) < 1e-3 {
             n = ng;
         }
-        let (r, t) = g.rt(-n.dot(d), front);
+        let (mut r, mut t) = g.rt(-n.dot(d), front);
+        // frosted markings: a spot blurs what is behind it and glows itself
+        let spot = g.mark != 0 && sf.pane.as_ref().is_some_and(|q| { let m = g.marking(sf.uv, q); m > 0.0 && s.next_1d() < m });
+        let (mirrored, ahead, around, cone) = crate::glass::FROST;
+        if spot {
+            (r, t) = (r * mirrored, t * (ahead + around));
+        }
         let mut dir_r = reflect(-d, mirror);
         if dir_r.dot(ng) < 1e-4 {
             dir_r = reflect(-d, ng);
@@ -374,6 +381,24 @@ impl World<'_> {
             ..*p
         };
         let opaque = g.is_opaque();
+        // light that gets through; false: the path ends here
+        let through = |p: &mut Path, s: &mut Sampler, v: &mut _| -> bool {
+            let mut w = d;
+            if spot {
+                if s.next_1d() * (ahead + around) < around {
+                    return self.shade(p, sf, ng, front, &Params { base: Vec3::ONE, spec: 0.0, rough: 1.0, trans: 0.5, ..Default::default() }, n, None, s, o, v);
+                }
+                // The way straight on counts for light samples as well (`Scene::transmittance`), so the density of the ray stays what it was
+                let (u, f) = (s.next_2d(), Frame::new(d));
+                let (sin, cos) = (u.y * std::f32::consts::TAU).sin_cos();
+                w = (d + (f.t * cos + f.b * sin) * (cone * u.x.sqrt())).normalize();
+                if w.dot(ng) > -1e-3 {
+                    w = d;
+                }
+            }
+            p.ray = Ray::new(offset_origin(sf.p, -ng, sf.err), w);
+            true
+        };
         if p.specular && p.splits > 0 && max3(p.beta * r) > 0.004 {
             // follow both
             p.splits -= 1;
@@ -383,8 +408,7 @@ impl World<'_> {
                 self.shade(p, sf, ng, front, &Params { base: g.backing, spec: 0.0, rough: 0.6, ..Default::default() }, n, Some(g), s, o, v).then_some(Some(q)).or_else(|| { *p = q; Some(None) })
             } else {
                 p.beta *= t;
-                p.ray = Ray::new(offset_origin(sf.p, -ng, sf.err), d);
-                Some(Some(q))
+                through(p, s, v).then_some(Some(q)).or_else(|| { *p = q; Some(None) })
             }
         } else {
             let (wr, wt) = (luminance(p.beta * r), luminance(p.beta * t) * if opaque { luminance(g.backing).max(0.05) } else { 1.0 });
@@ -400,8 +424,7 @@ impl World<'_> {
                 if opaque {
                     self.shade(p, sf, ng, front, &Params { base: g.backing, spec: 0.0, rough: 0.6, ..Default::default() }, n, Some(g), s, o, v).then_some(None)
                 } else {
-                    p.ray = Ray::new(offset_origin(sf.p, -ng, sf.err), d);
-                    Some(None)
+                    through(p, s, v).then_some(None)
                 }
             }
         }

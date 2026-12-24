@@ -1,5 +1,6 @@
 {
  "L02-01": {
+  "for": "6b49f33030b1",
   "extras": [
    {"id":"desk_clutter_b", "p":[35.954, 23.398], "rot":-90, "z":0.74},
    {"id":"desk_clutter_b", "p":[35.954, 24.984], "rot":-90, "z":0.74},
@@ -17,6 +18,7 @@
   "stats": {"desks":5, "seats":6, "treat":0, "rooms":3, "zones":{"reception":8.9, "meeting":7.2, "private":16.5}, "density":10.6}
  },
  "L02-02": {
+  "for": "7835c35fd97a",
   "extras": [
    {"id":"desk_clutter_b", "p":[41.99, 26.778], "rot":0, "z":0.74},
    {"id":"desk_clutter_a", "p":[43.595, 26.778], "rot":0, "z":0.74},
@@ -38,6 +40,7 @@
   "stats": {"desks":7, "seats":0, "treat":0, "rooms":4, "zones":{"reception":12.4, "private":36.8}, "density":10.7}
  },
  "L02-03": {
+  "for": "1838fe155576",
   "extras": [
    {"id":"plant_ficus", "p":[44.902, 25.917], "rot":0},
    {"id":"wall_art_c", "p":[50.899, 24.868], "rot":90},
@@ -51,6 +54,7 @@
   "stats": {"desks":5, "seats":0, "treat":0, "rooms":2, "zones":{"reception":5.6, "lounge":3.1, "private":17.4, "storage":5.4}, "density":12}
  },
  "L02-04": {
+  "for": "c8c11f872d53",
   "extras": [
    {"id":"vase_branch", "p":[54.097, 22.231], "rot":-86.8, "z":0.74},
    {"id":"plant_ficus", "p":[59.056, 23.42], "rot":0},
@@ -80,6 +84,7 @@
   "stats": {"desks":11, "seats":0, "treat":0, "rooms":3, "zones":{"reception":7, "lounge":6.2, "private":30.3}, "density":9.2}
  },
  "L02-05": {
+  "for": "fbc3e5f2bcec",
   "extras": [
    {"id":"books_stack", "p":[56.437, 13.358], "rot":-132.7, "z":0.74},
    {"id":"books_stack", "p":[60.648, 13.358], "rot":17.4, "z":0.74},
@@ -104,6 +109,7 @@
   "stats": {"desks":5, "seats":6, "treat":0, "rooms":2, "zones":{"kitchen":4.7, "meeting":6.1, "private":9.2}, "density":11.8}
  },
  "L02-06": {
+  "for": "ef710aaac5de",
   "extras": [
    {"id":"books_stack", "p":[54.323, 10.84], "rot":53.3, "z":0.45},
    {"id":"coffee_machine", "p":[54.369, 12.713], "rot":-180, "z":0.9},
@@ -130,6 +136,7 @@
   "stats": {"desks":5, "seats":6, "treat":0, "rooms":2, "zones":{"kitchen":3.6, "lounge":3.8, "reception":4.6, "private":8.3, "meeting":9.3}, "density":13.2}
  },
  "L02-07": {
+  "for": "535f7a56051c",
   "extras": [
    {"id":"books_stack", "p":[54.371, 7.824], "rot":-71.9, "z":0.74},
    {"id":"vase_branch", "p":[55.615, 4.988], "rot":-1.1, "z":0.74},
@@ -161,6 +168,7 @@
   "stats": {"desks":13, "seats":0, "treat":0, "rooms":2, "zones":{"lounge":8.1, "reception":9.1, "kitchen":6, "private":18}, "density":8.5}
  },
  "L02-08": {
+  "for": "07bb9497bead",
   "extras": [
    {"id":"coffee_machine", "p":[48.154, 5.92], "rot":-90, "z":0.9},
    {"id":"kitchen_wall_units", "p":[48.034, 5.21], "rot":-90, "wd":[1.919, 0.35]},
@@ -182,6 +190,7 @@
   "stats": {"desks":4, "seats":0, "treat":0, "rooms":3, "zones":{"kitchen":3, "private":28.7}, "density":13}
  },
  "L02-09": {
+  "for": "d25b76da8e03",
   "extras": [
    {"id":"rug_rect", "p":[49.772, 7.057], "rot":0, "wd":[2, 1.4]},
    {"id":"plant_palm", "p":[48.382, 8.659], "rot":0},
@@ -199,6 +208,7 @@
   "stats": {"desks":5, "seats":6, "treat":0, "rooms":3, "zones":{"reception":4.6, "lounge":3, "private":21.1, "storage":6, "meeting":7.7}, "density":15.4}
  },
  "L02-10": {
+  "for": "384dd5c51d4b",
   "extras": [
    {"id":"shelf_decor", "p":[28.514, 14.764], "rot":-90, "z":0.75},
    {"id":"shelf_decor", "p":[28.514, 13.585], "rot":-90, "z":0.75},
@@ -246,6 +256,7 @@
   "stats": {"desks":17, "seats":16, "treat":0, "rooms":8, "zones":{"lounge":6.3, "reception":11.9, "meeting":20.8, "kitchen":6.4, "private":52.9, "storage":7.8}, "density":11.5}
  },
  "L02-11": {
+  "for": "5406eedbd784",
   "extras": [
    {"id":"desk_clutter_a", "p":[26.985, 6.026], "rot":-180, "z":0.74},
    {"id":"desk_clutter_a", "p":[26.985, 8.418], "rot":0, "z":0.74},
@@ -274,6 +285,7 @@
   "stats": {"desks":12, "seats":6, "treat":0, "rooms":2, "zones":{"reception":7.7, "lounge":4.1, "private":16.1, "storage":4.6, "kitchen":14.6}, "density":10.1}
  },
  "L02-12": {
+  "for": "f79d1cbcf55d",
   "extras": [
    {"id":"desk_clutter_b", "p":[9.801, 1.22], "rot":90, "z":0.74},
    {"id":"plant_snake", "p":[14.287, 0.572], "rot":0},
@@ -292,6 +304,7 @@
   "stats": {"desks":6, "seats":6, "treat":0, "rooms":3, "zones":{"reception":6.6, "lounge":4.7, "private":19.8, "meeting":10.8}, "density":12.8}
  },
  "L02-13": {
+  "for": "0ef1e9c44a03",
   "extras": [
    {"id":"books_stack", "p":[4.839, 6.981], "rot":-13.2, "z":0.74},
    {"id":"laptop", "p":[4.993, 7.248], "rot":150, "z":0.74},
@@ -309,6 +322,7 @@
   "stats": {"desks":5, "seats":6, "treat":0, "rooms":3, "zones":{"meeting":6.7, "reception":5.9, "private":21.1}, "density":12.6}
  },
  "L02-14": {
+  "for": "ffaf4252541c",
   "extras": [
    {"id":"desk_clutter_a", "p":[3.958, 17.26], "rot":0, "z":0.74},
    {"id":"desk_clutter_b", "p":[5.247, 17.26], "rot":0, "z":0.74},
@@ -332,6 +346,7 @@
   "stats": {"desks":4, "seats":6, "treat":0, "rooms":3, "zones":{"reception":10.9, "meeting":4.9, "kitchen":4.5, "private":19.9}, "density":16.2}
  },
  "L02-15": {
+  "for": "c81001a6ffca",
   "extras": [
    {"id":"books_stack", "p":[4.355, 18.26], "rot":16.3, "z":0.45},
    {"id":"rug_rect", "p":[4.386, 18.62], "rot":0, "wd":[2.4, 1.7]},
@@ -355,6 +370,7 @@
   "stats": {"desks":9, "seats":8, "treat":0, "rooms":3, "zones":{"lounge":3.9, "reception":5.9, "private":17.3, "meeting":11.4}, "density":10.1}
  },
  "L02-16": {
+  "for": "b9e5c227ce84",
   "extras": [
    {"id":"desk_clutter_b", "p":[13.09, 30.684], "rot":110.3, "z":0.74},
    {"id":"desk_clutter_a", "p":[15.019, 31.368], "rot":-69.7, "z":0.74},
@@ -365,14 +381,15 @@
    {"id":"kitchen_wall_units", "p":[16.022, 28.731], "rot":0, "wd":[2.044, 0.35]},
    {"id":"kitchen_splash", "p":[16.022, 28.564], "rot":0, "wd":[2.044, 0.012]},
    {"id":"plant_monstera", "p":[16.626, 30.671], "rot":0},
-   {"id":"wall_art_b", "p":[16.928, 31.613], "rot":110.4},
-   {"id":"books_stack", "p":[9.317, 30.058], "rot":65.7, "z":0.74},
-   {"id":"plant_ficus", "p":[10.629, 29.761], "rot":0},
-   {"id":"coat_stand", "p":[8.454, 27.603], "rot":-90}
+   {"id":"wall_art_b", "p":[16.767, 32.033], "rot":110.4},
+   {"id":"vase_branch", "p":[9.327, 30.061], "rot":-47.8, "z":0.74},
+   {"id":"shelf_decor", "p":[8.98, 26.491], "rot":0, "z":0.75},
+   {"id":"plant_monstera", "p":[10.743, 27.886], "rot":0}
   ],
   "stats": {"desks":5, "seats":6, "treat":0, "rooms":2, "zones":{"meeting":6.8, "kitchen":3.5, "private":12.6}, "density":9.4}
  },
  "L02-17": {
+  "for": "0db6e0f4a7e9",
   "extras": [
    {"id":"desk_clutter_a", "p":[18.861, 33.106], "rot":110.3, "z":0.74},
    {"id":"desk_clutter_b", "p":[21.591, 34.081], "rot":110.3, "z":0.74},
@@ -393,6 +410,7 @@
   "stats": {"desks":7, "seats":6, "treat":0, "rooms":2, "zones":{"reception":12, "meeting":5, "kitchen":2.1, "private":6.8}, "density":7.9}
  },
  "L02-18": {
+  "for": "b9f01eb8a7dd",
   "extras": [
    {"id":"desk_clutter_a", "p":[25.722, 25.522], "rot":-90, "z":0.74},
    {"id":"desk_clutter_b", "p":[25.721, 27.871], "rot":-90, "z":0.74},

@@ -2,10 +2,8 @@
 import math
 import random
 import numpy as np
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
-from shapely.geometry.polygon import orient
-from shapely.ops import unary_union
-from roof_data import note, polys, problem, rect, ring
+from shapely.geometry import LineString, Point, Polygon, box
+from roof_data import problem, rect, ring
 from roof_parts import mitre, right, unit
 
 rot_of = lambda n: math.degrees(math.atan2(-n[0], n[1])) % 360
@@ -126,10 +124,10 @@ class Fit:
         for q in d["poles"]:
             p, h = q["p"], q["h"]; k = Point(p).within(s.kerb.buffer(.0)); z = s.d["balustrade"]["kerb"] if k else 0.0
             if not k and p[1] < min(v[1] for v in s.D.common["inner"]) + .1: p = [p[0], .36]          # pole foot on the deck, not on the glass line
-            g.cyl(T, p, .032, z + .012, h - .02, "pergola_dark", 12); g.cyl(T, p, .034, h - .02, h, "pergola_dark", 12, top="pergola_dark", r1=.02); g.cyl(T, p, .1, z, z + .012, "pergola_dark", 16, top="pergola_dark"); g.tube(T, [(p[0] - .05, p[1], h - .07), (p[0] + .05, p[1], h - .07)], .006, "steel_brushed", 6); s.obst.append(("pole", Point(p).buffer(.1)))
+            g.lathe(T, p, [(.032, z + .012), (.032, h - .022), (.034, h - .02), (.034, h - .014), (.02, h), (0, h)], "pergola_dark", 12); g.cyl(T, p, .1, z, z + .012, "pergola_dark", 16, top="pergola_dark"); g.tube(T, [(p[0] - .05, p[1], h - .07), (p[0] + .05, p[1], h - .07)], .006, "steel_brushed", 6); s.obst.append(("pole", Point(p).buffer(.1)))
         for q in d["strings"]:
             for a, b in zip(q["path"][:-1], q["path"][1:]):
-                P = g.catenary(a, b, q["sag"], d["spacing"]); s.cable_len += float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum()); g.tube(T, P, d["cable_r"], "rubber_black", 4, False); lit = P[1:-1] if a is not q["path"][0] else P[1:]
+                P = g.catenary(a, b, q["sag"], d["spacing"]); s.cable_len += float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum()); g.tube(T, P, d["cable_r"], "rubber_black", 4); lit = P[1:-1] if a is not q["path"][0] else P[1:]
                 for c in lit:
                     if s.foot.buffer(-.02).contains(Point(c[:2])): problem(f"string light bulb at {np.round(c, 2).tolist()} is inside a wall"); continue
                     g.bulb(T, led, c, d["bulb_r"]); s.n_bulbs += 1; s.lamp(c, c[2] - .05 - d["bulb_r"], (2 * d["bulb_r"],) * 2, "bulb_festoon", 0, "bulb", None, 4 * math.pi * d["bulb_r"] ** 2)
@@ -155,8 +153,8 @@ class Fit:
             c, r, h = q["p"], q["r"], q["h"]; claim("tank", Point(c).buffer(r)); g.cyl(E, c, r + .08, z0, .10, "concrete_light", 24, top="concrete_light"); prof = [(r - .03, .1), (r, .14)]
             for i in range(5): z = .14 + (h - .3) * (i + .5) / 5; prof += [(r, z - .05), (r + .02, z - .025), (r + .02, z + .025), (r, z + .05)]
             prof += [(r, h - .16), (r * .86, h - .05), (r * .45, h + .03), (.22, h + .05)]; g.lathe(E, c, prof, "plastic_white", 28); g.cyl(E, c, .24, h + .045, h + .1, "plastic_grey", 16, top="plastic_grey"); a = unit(np.subtract((21, 26), c)); P = np.array(c) + a * (r - .02); g.tube(E, [(*P, .3), (*(P + a * .3), .3), (*(P + a * .3), z0 + .1)], .03, "steel_galv", 8)
-        for x, y, r in d["fans"]: claim("roof fan", Point(x, y).buffer(r + .04)); g.box(E, (x, y, z0), (2 * r + .1, 2 * r + .1, .34), "steel_galv", 0, .006); g.lathe(E, (x, y), [(r * .8, .295), (r * .8, .4), (r * 1.15, .42), (r * 1.2, .5), (r * .9, .62), (r * .4, .68), (1e-3, .69)], "alu_silver", 20)
-        for x, y, h in d["vents"]: g.cyl(E, (x, y), .055, z0, h, "plastic_grey", 12); g.lathe(E, (x, y), [(.055, h - .05), (.1, h - .02), (.1, h + .02), (1e-3, h + .06)], "plastic_grey", 12); g.lathe(E, (x, y), [(.16, z0 + .002), (.07, z0 + .06), (.055, z0 + .12)], "roof_membrane", 12)
+        for x, y, r in d["fans"]: claim("roof fan", Point(x, y).buffer(r + .04)); g.box(E, (x, y, z0), (2 * r + .1, 2 * r + .1, .34), "steel_galv", 0, .006); g.lathe(E, (x, y), [(r * .8, .295), (r * .8, .4), (r * 1.15, .42), (r * 1.2, .5), (r * .9, .62), (r * .4, .68), (0, .69)], "alu_silver", 20)
+        for x, y, h in d["vents"]: g.cyl(E, (x, y), .055, z0, h, "plastic_grey", 12); g.lathe(E, (x, y), [(.055, h - .05), (.1, h - .02), (.1, h + .02), (0, h + .06)], "plastic_grey", 12); g.lathe(E, (x, y), [(.16, z0 + .002), (.07, z0 + .06), (.055, z0 + .12)], "roof_membrane", 12)
         s.pv(E, d["pv"], claim); w = .3
         for q in d["trays"]:
             sh = LineString(q["path"]).buffer(q["w"] / 2, cap_style=2, join_style=2); z = q["z"]; g.prism(E, sh, z - .003, z, "steel_galv", "steel_galv", "steel_galv"); lip = sh.difference(mitre(sh, -.004)); g.prism(E, lip, z, z + .06, "steel_galv", "steel_galv")

@@ -1,7 +1,6 @@
 """Coarse stand-in of the roof garden for ray-traced reflections (glass balustrade, tower screen): node L11/proxy, extras {"rt": "proxy"}.
 Deck, head houses with their cladding and roofs, pergolas, screens, planters, light profiles and festoon bulbs. Instances (furniture, trees, plants) are added by the
 ray tracer itself; parapets and the tower screen are in the proxy of bld_exterior.glb. The technical zone has only its screens, no glass looks into it."""
-import math
 import numpy as np
 from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.polygon import orient

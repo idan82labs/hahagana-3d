@@ -103,23 +103,43 @@ def mesh(G, table):
     return tris, bad
 
 
+def rooms(P=[]):
+    """a place in every room of the pavilions, the shafts are closed"""
+    if not P: from roof import Roof; R = Roof(); R.shapes(); P += [tuple(r.poly.representative_point().coords[0]) for b in R.blocks.values() for r in b.rooms if r.walls != "concrete_fair"]
+    return P
+
+
 def views(z0):
     """(eye, target, field of view): on the deck, under the pergolas, rooms, technical zone, air"""
     v = []
     for x, y in ((5, 8), (3, 22), (14, 6), (28, 5), (29, 13), (38, 6.2), (50, 4), (57, 5), (63, 6), (66, 12), (62, 17), (20, 5.2), (9, 16.6), (17, 16.5)):
         for a in range(0, 360, 90): v.append(((x, y, z0 + 1.6), (x + 5 * math.cos(math.radians(a + 7 * x)), y + 5 * math.sin(math.radians(a + 7 * x)), z0 + 1.6 + (1.6 if a % 180 else -1.6)), 88))
-    for x, y in ((28, 20), (40, 22), (55, 20), (36, 25), (13, 21.5), (21.2, 23.5), (50.5, 11.3), (42.2, 13.8), (47, 13.8), (20.8, 12.6)): v += [((x, y, z0 + 1.7), (x + 5 * math.cos(a), y + 5 * math.sin(a), z0 + b), 85) for a, b in ((0, .4), (1.57, 2.6), (3.14, .6), (4.71, 2.6))]
+    for x, y in [(28, 20), (40, 19.1), (55, 20), (36, 25)] + rooms(): v += [((x, y, z0 + 1.7), (x + 5 * math.cos(a), y + 5 * math.sin(a), z0 + b), 85) for a, b in ((0, .4), (1.57, 2.6), (3.14, .6), (4.71, 2.6))]
     for x, y, h in ((-20, -30, 32), (30, -40, 22), (80, -30, 26), (95, 20, 24), (60, 55, 26), (20, 60, 30), (-25, 25, 22), (38, 8, 70)): v.append(((x, y, z0 + h), (36, 11, z0), 34))
     return v
 
 
+def opening(M, eye, d, px, at, two, S={}):
+    """width in metres of the opening through which the pixel in direction d sees a back face: exact rays, because the depths of the pictures are rounded and a front and a back face that
+    meet at an outline can change places. px = width of a pixel at distance 1, at = distance of the back face"""
+    if S.get("M") is not M: T = M["P"][M["T"]].astype(float); c = (T.min(1) + T.max(1)) / 2; S.update(M=M, T=T, c=c, r=np.linalg.norm(T - c[:, None], axis=2).max(1))
+    l = np.linalg.norm(d); u = d / l; w = S["c"] - eye; t = w @ u; m = np.flatnonzero((t > -S["r"]) & (np.linalg.norm(w - t[:, None] * u, axis=1) < S["r"] + 1.5 * px * np.maximum(t, 0) + 1e-6)); A, B, C = S["T"][m].transpose(1, 0, 2); e, g = B - A, C - A; o = eye - A
+    x = np.cross(u, (0, 0, 1.0)); x /= np.linalg.norm(x); y = np.cross(x, u); hit = []
+    for i in range(25):
+        q = u + ((i % 5 - 2) * x + (i // 5 - 2) * y) * px / l * .23; h = np.cross(q, g); D = np.einsum("ij,ij->i", e, h); D = np.where(np.abs(D) < 1e-18, 1e-18, D); a = np.einsum("ij,ij->i", o, h) / D; n = np.cross(o, e); b = n @ q / D; z = np.einsum("ij,ij->i", g, n) / D
+        k = np.flatnonzero((a >= -1e-9) & (b >= -1e-9) & (a + b <= 1 + 1e-9) & (z * l > .03))
+        if len(k): k = k[z[k] <= z[k].min() + 1e-7]; hit.append(bool((D[k] < 0).all() and not two[M["tag"][m[k]]].any()))          # D < 0: seen from behind
+    return float(np.mean(hit)) * px * at if hit else 0.0
+
+
 def look(M, z0, pix=300):
     """back faces and z-fighting seen from the views"""
-    back, fight, total = {}, {}, 0; fn = np.cross(M["P"][M["T"][:, 1]] - M["P"][M["T"][:, 0]], M["P"][M["T"][:, 2]] - M["P"][M["T"][:, 0]]).astype(float); fn /= np.maximum(1e-12, np.linalg.norm(fn, axis=1))[:, None]; two = np.array([m.startswith(TWO) for _, m in M["src"]]); skipped = 0
+    back, fight, total = {}, {}, 0; fn = np.cross(M["P"][M["T"][:, 1]] - M["P"][M["T"][:, 0]], M["P"][M["T"][:, 2]] - M["P"][M["T"][:, 0]]).astype(float); fn /= np.maximum(1e-12, np.linalg.norm(fn, axis=1))[:, None]; two = np.array([m.startswith(TWO) for _, m in M["src"]]); skipped = []
     for eye, at, fov in views(z0):
         R = look_at(eye, at); f = pix / 2 / math.tan(math.radians(fov) / 2); I, Z, J, Y = raster(M, eye, R, pix, pix, f); k = np.flatnonzero(I); t = np.abs(I[k]) - 1; total += len(k); y, x = np.divmod(k, pix); d = np.stack([(x + .5 - pix / 2) / f, (pix / 2 - y - .5) / f, np.ones(len(k))], 1) @ R; X = np.array(eye) + d * Z[k][:, None]
         b = (I[k] < 0) & ~two[M["tag"][t]]
-        if len(k) and b.mean() > .4: skipped += 1; continue          # the eye is inside a solid
+        if len(k) and b.mean() > .4: skipped.append(tuple(np.round(eye, 1).tolist())); continue          # the eye is inside a solid
+        for i in np.flatnonzero(b): b[i] = opening(M, np.array(eye, float), d[i], 1 / f, Z[k][i], two) > .0003
         for g in np.unique(M["tag"][t[b]]): m = b & (M["tag"][t] == g); back.setdefault(M["src"][g], []).append((int(m.sum()), np.round(X[m].mean(0), 2).tolist()))
         s = np.abs(J[k]) - 1; ok = (J[k] != 0) & (I[k] > 0) & (J[k] > 0); par = np.zeros(len(k), bool); par[ok] = np.einsum("ij,ij->i", fn[t[ok]], fn[s[ok]]) > .9995; cos = np.abs(np.einsum("ij,ij->i", d, fn[t])); gap = np.where(ok, (Y[k] - Z[k]) * cos, 9.0); same = np.zeros(len(k), bool); same[ok] = (np.abs(M["C"][M["T"][t[ok], 0]] - M["C"][M["T"][s[ok], 0]]).max(1) < .004) & (M["tag"][t[ok]] == M["tag"][s[ok]])
         m = par & (gap < .0015) & ~same & (np.linalg.norm(d, axis=1) * Z[k] < 60)
@@ -161,7 +181,7 @@ def main():
     for q in bad: print("  mesh:", q)
     for k, v in sorted(back.items(), key=lambda q: -sum(x[0] for x in q[1])): v.sort(reverse=True); print(f"  seen from behind: {k[0]} {k[1]}: {sum(x[0] for x in v)} px in {len(v)} views, {v[:3]}")
     for k, v in sorted(fight.items(), key=lambda q: -sum(x[0] for x in q[1])): v.sort(key=lambda x: -x[0]); print(f"  z-fighting: {k[0][0]} {k[0][1]} / {k[1][0]} {k[1][1]}: {sum(x[0] for x in v)} px, {v[:3]}")
-    print(f"  {len(bad)} mesh faults, {len(loose)} loose instances, {len(back)} materials seen from behind, {len(fight)} fighting pairs in {len(views(z0))} views ({n / 1e6:.1f} M pixels), {inside} of them inside of solids and ignored"); return 1 if bad or loose or back or fight else 0
+    print(f"  {len(bad)} mesh faults, {len(loose)} loose instances, {len(back)} materials seen from behind, {len(fight)} fighting pairs in {len(views(z0))} views ({n / 1e6:.1f} M pixels), {len(inside)} of them inside of solids and ignored{': ' + str(sorted(set(inside))) if inside else ''}"); return 1 if bad or loose or back or fight else 0
 
 
 if __name__ == "__main__": sys.exit(main())

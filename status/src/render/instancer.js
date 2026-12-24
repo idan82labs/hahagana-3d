@@ -12,7 +12,8 @@
 import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
 import { mergeParts, floats } from './mat_geometry.js';
-import { canopyFrom, topStamp } from './mat_maps.js';
+import { canopyFrom, columns, shadeStamp, topStamp } from './mat_maps.js';
+import { GLASS_LINE } from './mat_light.js';
 
 const LOD_F = [.13, .034, .012, .0045], BAND = .08, LW = 1024, ONCE = 40 /* m, solid things beyond it skip the prepass */, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .3, low: 1 / .2 }, OPEN = { ultra: 1, high: 1, medium: 1 / .7, low: 1 / .6 } /* exploded view: thousands of small things in the open */;   // projected radius / half screen height below which the next LOD (or nothing) is used
 /** farthest use of LOD0, LOD1, LOD2 in metres at a field of view of 45 degrees, however big the model is, times REACH_Q. Vehicles have a fourth model (56 triangles) in assets/vehicles/far.glb */
@@ -74,7 +75,7 @@ export async function create(ctx) {
     a.ready = Promise.all([assets.glb(path), cat.far ? farModels(cat.far.glb) : null]).then(([f, more]) => { build(a, f.scene, more?.get(cat.far.node)); a.state = 'ready'; structure = true; }).catch(e => { a.state = 'missing'; if (!/404/.test(e?.message || '')) ctx.report?.('instancer ' + path, e); else missing.add(path); }); return a;
   }
   const farFiles = new Map(), farModels = path => { if (!farFiles.has(path)) farFiles.set(path, assets.glb(path).then(f => { f.scene.updateMatrixWorld(true); return new Map(f.scene.children.map(o => [o.userData?.name || o.name, o])); }, () => null)); return farFiles.get(path); }; // one file with the farthest model of every vehicle
-  const missing = new Set(), _m = new THREE.Matrix4(), _c = new THREE.Color(), _p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const todo = [] /* models whose shade on the floor is still to be worked out */, path_ = a => a.path.split('/').pop(), missing = new Set(), _m = new THREE.Matrix4(), _c = new THREE.Color(), _p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   function build(a, scene, farthest) {
     scene.updateMatrixWorld(true); const lodRoots = [], find = o => { const m = /^LOD(\d)/.exec(o.userData?.name || o.name || ''); if (m) { lodRoots[+m[1]] ??= []; lodRoots[+m[1]].push(o); } else for (const c of o.children) find(c); }; find(scene); if (!lodRoots.length) lodRoots[0] = [scene];
     const box = new THREE.Box3(), views = [], viewLod = Math.min(1, lodRoots.length - 1); a.emit = null;
@@ -85,6 +86,7 @@ export async function create(ctx) {
       const lod = { ranges: [] }, low = []; for (const c of classes.values()) { const g = mergeParts(c.parts, { color: true, wind: c.kind === 'plant' || c.kind.startsWith('leaf') }); if (l < 3) box.union(g.boundingBox); tris += g.index.count / 3; if (l === viewLod && c.kind !== 'glass') views.push([g.attributes.position.array, g.index.array]); g.userData.kind = c.kind; if (g.index.count) low.push(g); lod.ranges.push(append(page(c.kind, c.two), g)); } if (low.length && l < 3) a.low = low; if (l === 1) a.mid = low; if (lod.ranges.length) { lod.level = l; a.lods.push(lod); a.tris.push(tris); } };
     lodRoots.slice(0, 3).forEach(level); if (farthest && a.lods.length === 3) level([farthest], 3); if (!a.emit || a.emit.channel === 'street' || a.tris[1] > 1600) a.mid = null; // round lamps in mirror images (src/rt)
     a.hx = Math.max(Math.abs(box.min.x), Math.abs(box.max.x)); a.hz = Math.max(Math.abs(box.min.z), Math.abs(box.max.z)); a.cy = (box.min.y + box.max.y) / 2; a.hy = (box.max.y - box.min.y) / 2; a.r = Math.hypot(a.hx, a.hy, a.hz); a.border = a.cat.border ?? Math.min(.14, .3 * Math.min(a.hx, a.hz)); a.stamp = views.length && box.max.y > .16 && box.max.y < 3.2 ? topStamp(views, a.hx, a.hz, 32, canopyFrom(views, box.max.y, a.hx, a.hz)) : null;
+    if (views.length && box.min.y < .6 && box.max.y > .06 && box.max.y < 16 && !/door/.test(path_(a))) { a.grid = columns(views, a.hx, a.hz); todo.push(a); } a.top = box.max.y;
     scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.geometry.attributes = {}; o.geometry.index = null; } }); scene.clear(); // stamp: what the floor below sees of it (trees: only their real shadow)
   }
   /** light of the lamp surfaces of an asset in knits m2, feeds the lamp maps of floors and streets. rgb = flux below the horizon / pi (a facet sends the share (1 - n.y) / 2 of its light there); down, side = intensity straight down and towards the horizon */
@@ -96,8 +98,8 @@ export async function create(ctx) {
   // ================================================================ instances
   const handles = new Set(); let version = 0, structure = false, N = 0, ND = 0 /* the first ones move */, moving = false, cap = 0, X, Y, Z, R, S, LV, AS, FL, LODM, LODV, EG, RH, TOP, BOT, DATA, forceView = true; const FLG = { CAST: 1, INSIDE: 2, PLANT: 4, MOVES: 8 }, DEG = Math.PI / 180;
   const levelMask = new Uint8Array(13).fill(1), seedOf = (x, y, i) => { let h = Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((y * 1000) | 0, 19349663) ^ Math.imul(i + 1, 83492791); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
-  function add({ asset: id = null, items = [], office = 0, level = null, cast = true, inside, visible = true, group: tag = null, dynamic = false }) {
-    const h = { id, office, level: M.levelIndex(level), cast: cast && !dynamic, inside, visible, tag, dynamic, rows: [], at: [], parts: new Map(), lamps: false, light: false, alive: true, count: items.length, setVisible(v, o) { const light = !v && !!o?.light; if (h.visible !== v || h.light !== light) { h.visible = v; h.light = light; structure = true; } }, remove() { remove(h); },
+  function add({ asset: id = null, items = [], office = 0, level = null, cast = true, inside, visible = true, group: tag = null, dynamic = false, walls = null }) {
+    const h = { id, office, level: M.levelIndex(level), cast: cast && !dynamic, inside, visible, tag, dynamic, walls, rows: [], at: [], parts: new Map(), lamps: false, light: false, alive: true, count: items.length, setVisible(v, o) { const light = !v && !!o?.light; if (h.visible !== v || h.light !== light) { h.visible = v; h.light = light; structure = true; } }, remove() { remove(h); },
       set(i, x, y, z, rot, nose = 0, right = 0, variant) { const it = h.rows[i], n = h.at[i]; if (!dynamic || !it) return; it[0] = x; it[1] = y; it[2] = z; it[3] = rot; if (variant !== undefined) it[5] = variant; it[10] = nose; it[11] = right; if (structure || n === undefined) return; // the next rebuild takes it from there
         const o = n * 12; DATA[o] = X[n] = x; DATA[o + 1] = Y[n] = z; DATA[o + 2] = Z[n] = -y; DATA[o + 3] = rot * DEG; DATA[o + 5] = nose * DEG; DATA[o + 6] = right * DEG; DATA[o + 10] = (it[5] & 255) + (DATA[o + 10] & 256) + 1536; moving = true; } };
     items.forEach((it, i) => { const arr = Array.isArray(it), key = arr ? id : it.id || id; if (!key) return; const a = asset(key); if (!h.parts.has(a)) { h.parts.set(a, []); a.users++; } const q = arr ? [it[0], it[1], it[2] || 0, it[3] || 0, it[4] || 1, it[5] || 0, null, i, undefined, undefined, 0, 0] : [it.p[0], it.p[1], it.z || 0, it.rot || 0, it.s || 1, it.v || 0, it.wd || null, i, undefined, undefined, it.tilt?.[0] || 0, it.tilt?.[1] || 0]; h.parts.get(a).push(q); if (dynamic) h.rows[i] = q; });
@@ -109,7 +111,7 @@ export async function create(ctx) {
     if ((sign > 0) === h.lamps) return; h.lamps = sign > 0; for (const [a, list] of h.parts) { if (!a.emit) continue; for (const [x, y, z, , s, v] of list) { if (v & 8) continue; /* lights off */ const e = a.emit, hgt = e.y / Math.max(e.w, 1e-6) * s + z; if (h.level >= 0 && e.channel !== 'street') M.light.addLamp(h.level, x, y, hgt, e.rgb.map(v => v * s * s * sign)); else if (h.level < 0) M.light.addStreetLamps([{ x, y: hgt, z: -y, ground: z, cd: e.down * s * s, side: e.side * s * s }], sign); } }
   }
   /** shortest way (m) from a thing to the glass line of its floor */
-  const toGlass = (lv, x, y) => { const p = M.light.outlines[lv]; let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const ax = p[j][0] - x, ay = p[j][1] - y, ux = p[i][0] - p[j][0], uy = p[i][1] - p[j][1], t = Math.min(1, Math.max(0, -(ax * ux + ay * uy) / Math.max(ux * ux + uy * uy, 1e-9))); d = Math.min(d, Math.hypot(ax + ux * t, ay + uy * t)); } return Math.max(d - .2, 0); };
+  const toGlass = (lv, x, y) => { const p = M.light.outlines[lv]; let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const ax = p[j][0] - x, ay = p[j][1] - y, ux = p[i][0] - p[j][0], uy = p[i][1] - p[j][1], t = Math.min(1, Math.max(0, -(ax * ux + ay * uy) / Math.max(ux * ux + uy * uy, 1e-9))); d = Math.min(d, Math.hypot(ax + ux * t, ay + uy * t)); } return Math.max(d - GLASS_LINE, 0); };
   function rebuild() { // structure changed: rewrite the instance table (a few ms for 10 000 instances, only when layouts change)
     structure = false; version++; let n = 0; for (const h of handles) for (const [a, l] of h.parts) if (a.state === 'ready') n += l.length;
     if (n > cap) { cap = Math.ceil(n * 1.4) + 256; X = new Float32Array(cap); Y = new Float32Array(cap); Z = new Float32Array(cap); R = new Float32Array(cap); S = new Float32Array(cap); LV = new Int8Array(cap); AS = new Uint16Array(cap); FL = new Uint8Array(cap); LODM = new Uint8Array(cap); LODV = new Uint8Array(cap); EG = new Float32Array(cap); RH = new Float32Array(cap); TOP = new Float32Array(cap); BOT = new Float32Array(cap); DATA = new Float32Array(Math.ceil(cap * 3 / LW) * LW * 4); }
@@ -125,14 +127,23 @@ export async function create(ctx) {
     N = n; if (!still) ND = n; moving = false; if (n) instTex.set(DATA, LW, Math.ceil(n * 3 / LW)); forceView = true; ctx.pipeline?.invalidateShadows?.(); restamp();
   }
 
-  // ================================================================ top-view heights for the floors below (mat_maps.js), one level per frame once the layout has settled
-  const SITE = M.maps.SITE, stale = new Uint8Array(12); let stampAt = Infinity, foliageOf = ctx.quality.foliage ?? 1;
-  function restamp() { stampAt = performance.now() + 300; for (let i = 0; i < N; i++) stale[LV[i] < 0 ? SITE : LV[i]] = 1; for (let l = 0; l < 12; l++) if (M.uniforms.uFurnOn.value[l]) stale[l] = 1; }
+  // ================================================================ top-view heights and shade for the floors below (mat_maps.js), one level per frame once the layout has settled
+  const SITE = M.maps.SITE, stale = new Uint8Array(SITE + 1); let stampAt = Infinity, foliageOf = ctx.quality.foliage ?? 1;
+  let job = null; // the level that is being painted
+  function restamp() { job = null; stampAt = performance.now() + 300; for (let i = 0; i < N; i++) stale[LV[i] < 0 ? SITE : LV[i]] = 1; for (let l = 0; l <= SITE; l++) if (M.uniforms.uFurnOn.value[l]) stale[l] = 1; }
   /** small plants that the lower tiers leave out (picture, shadow and height map alike) */
   const thinned = i => (FL[i] & FLG.PLANT) !== 0 && R[i] < 1.2 && DATA[i * 12 + 7] > (ctx.quality.foliage ?? 1);
-  function paintHeights() {
-    const l = stale.indexOf(1); if (l < 0) { stampAt = Infinity; return; } stale[l] = 0; const lv = l === SITE ? -1 : l;
+  /** walls of a storey: those of the plan and of the layouts on show (add({ walls })) */
+  const wallsOf = lv => { const out = [], put = w => { if (w?.a && w.b) out.push([w.a[0], w.a[1], w.b[0], w.b[1]]); }; if (lv < 0) return out; (M.light.plans?.[lv]?.walls || []).forEach(put); for (const l of new Set([...handles].filter(h => h.level === lv && h.visible && h.walls).map(h => h.walls))) l.forEach(put); return out; };
+  const nearWalls = (W, x, y, r) => { const q = []; for (const [ax, ay, bx, by] of W) { const ux = bx - ax, uy = by - ay, t = Math.min(1, Math.max(0, ((x - ax) * ux + (y - ay) * uy) / Math.max(ux * ux + uy * uy, 1e-9))); if (Math.hypot(ax + ux * t - x, ay + uy * t - y) < r) q.push(ax, ay, bx, by); } return q; };
+  function paintHeights() { // at most about 2.5 ms per frame; pictures with a fixed number of frames get everything at once
+    const t0 = performance.now(), late = () => !ctx.deterministic && performance.now() - t0 > 2.5; while (todo.length) { const a = todo.pop(), tree = a.plant && a.top > 2.5; a.shade = shadeStamp(a.grid, a.hx, a.hz, Math.min(tree ? 4 : 1.8, Math.max(.3, 1.5 * a.top)), a.plant ? (tree || a.top < .6 ? .6 : .85) : 1); a.grid = null; if (late()) return; }
+    for (;;) { if (!job) { const l = stale.indexOf(1); if (l < 0) { stampAt = Infinity; return; } stale[l] = 0; job = paintLevel(l); } if (job.next().done) job = null; if (late()) return; }
+  }
+  function* paintLevel(l) {
+    const lv = l === SITE ? -1 : l, W = wallsOf(lv);
     M.maps.furniture(l, put => { for (let i = 0; i < N; i++) { if (LV[i] !== lv || FL[i] & FLG.MOVES || thinned(i)) continue; const a = assetList[AS[i]], o = i * 12, sc = DATA[o + 4], base = lv < 0 ? 0 : DATA[o + 1], st = DATA[o + 10] & 1024 ? 0 : 1; if (a.stamp && base < 1.5) put(DATA[o], -DATA[o + 2], DATA[o + 3], (a.hx + DATA[o + 5] * st) * sc, (a.hz + DATA[o + 6] * st) * sc, a.stamp, 32, sc, base); } });
+    yield; const map = M.maps.shade(l); let count = 0; for (let i = 0; i < N; i++) { if (LV[i] !== lv || FL[i] & FLG.MOVES || thinned(i)) continue; const a = assetList[AS[i]], o = i * 12, S = a.shade; if (!S || (lv >= 0 && DATA[o + 1] > .3)) continue; const sc = DATA[o + 4], st = DATA[o + 10] & 1024 ? 0 : 1, hw = (a.hx + DATA[o + 5] * st) * sc, hd = (a.hz + DATA[o + 6] * st) * sc, x = DATA[o], y = -DATA[o + 2]; map.put(x, y, DATA[o + 3], sc, hw, hd, S, W.length ? nearWalls(W, x, y, Math.hypot(hw, hd) + S.M * sc) : W); if (!(++count & 7)) yield; } map.end();
   }
 
   // ================================================================ culling + LOD -> draw lists

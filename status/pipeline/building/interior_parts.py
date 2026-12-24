@@ -352,8 +352,8 @@ class Build:
         s.flat(s.ceil, mat, g, CEIL, up=False); s.edges(s.ceil, mat, g, CEIL, SOFT)
 
     def drawn(s, r):
-        """full-height partitions that layout `plan` draws in an office"""
-        return [w for w in ((s.layout.get(r.id) or {}).get("plan") or {}).get("walls", []) if pt.full_height(w)]
+        """full-height partitions of the layout an office shows by default (`layout_default` in offices.json: `plan` = as drawn, another style where nothing is drawn)"""
+        return [w for w in default_layout(s.L, s.layout, r.id).get("walls", []) if pt.full_height(w)]
 
     def grids_of(s, r):
         """facade sides of an office, the longest first, one per direction (mod 90 degrees): [(weight, origin on a mullion axis, unit along the facade, module, run)]"""

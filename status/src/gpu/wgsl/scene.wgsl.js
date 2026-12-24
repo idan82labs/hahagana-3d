@@ -1,0 +1,66 @@
+// Bindings and readers of the scene. Layout of the buffers: engine/crates/rt-gpu/src/{geometry,tables}.rs; numbers of the page: src/gpu/scene.js
+export const scene = ({ arrays = 6 } = {}) => /* wgsl */ `
+struct Params {
+  cam_pos: vec3f, width: u32,
+  cam_x: vec3f, height: u32, // right, up (times half the picture at distance 1), forward
+  cam_y: vec3f, cone: f32, // growth of a pixel's footprint per metre
+  cam_z: vec3f, aperture: f32,
+  shift: vec2f, focus: f32, sky_scale: f32,
+  sun_dir: vec3f, sun_omc: f32, // 1 - cos of the radius
+  sun_radiance: vec3f, sun_on: u32,
+  lamps: array<vec4f, 2>,
+  bounces: u32, roulette: u32, splits: u32, full_nee: u32,
+  limit: f32, flags: u32, log2_spp: u32, seed: u32,
+  slots: u32, extra: u32, tiles: u32, spp: u32, // paths in flight, room for further shadow rays, 8 x 8 pixel tiles per row, samples per pixel to stop at
+  at_lobes: u32, at_rows: u32, at_glass: u32, at_insts: u32,
+  at_entries: u32, at_panes: u32, at_mirrors: u32, at_dim: u32,
+  at_lnodes: u32, at_lights: u32, at_lslots: u32, at_env: u32,
+  root: u32, mirrors: u32, lights: u32, offices: u32,
+  tex_size: array<vec4f, 2>, // edge of the pictures in each array
+  wet: f32, sky_on: u32, order: u32, pad0: u32,
+}
+const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; // Params.flags
+
+@group(0) @binding(0) var<uniform> S: Params;
+@group(0) @binding(1) var<storage, read> nodes: array<vec4u>;
+@group(0) @binding(2) var<storage, read> tris: array<vec4u>;
+@group(0) @binding(3) var<storage, read> prims: array<vec4u>;
+@group(0) @binding(4) var<storage, read> table: array<vec4u>;
+@group(0) @binding(5) var sky_map: texture_2d<f32>;
+@group(0) @binding(6) var sky_smp: sampler;
+@group(0) @binding(7) var tex_smp: sampler;
+@group(0) @binding(8) var noise_map: texture_2d<f32>;
+${Array.from({ length: arrays }, (_, i) => `@group(0) @binding(${9 + i}) var data${i}: texture_2d_array<f32>;\n@group(0) @binding(${9 + arrays + i}) var color${i}: texture_2d_array<f32>;`).join('\n')}
+
+fn tf(i: u32) -> vec4f { return bitcast<vec4f>(table[i]); }
+fn table_float(at: u32, i: u32) -> f32 { return bitcast<f32>(table[at + (i >> 2u)][i & 3u]); }
+
+/// Texture handle 0 = none, else 1 + layer + 4096 x array. uv: one repeat = 1, first row at v = 0; width of the look-up in the same units
+fn pick_lod(h: u32, width: f32) -> f32 { let c = (h - 1u) >> 12u; return log2(max(width * S.tex_size[c >> 2u][c & 3u], 1.0)); }
+fn data_tex(h: u32, uv: vec2f, width: f32) -> vec4f {
+  let l = (h - 1u) & 4095u; let lod = pick_lod(h, width);
+  switch (h - 1u) >> 12u { ${Array.from({ length: arrays }, (_, i) => `${i < arrays - 1 ? `case ${i}u` : 'default'}: { return textureSampleLevel(data${i}, tex_smp, uv, l, lod); }`).join(' ')} }
+}
+fn color_tex(h: u32, uv: vec2f, width: f32) -> vec4f {
+  let l = (h - 1u) & 4095u; let lod = pick_lod(h, width);
+  switch (h - 1u) >> 12u { ${Array.from({ length: arrays }, (_, i) => `${i < arrays - 1 ? `case ${i}u` : 'default'}: { return textureSampleLevel(color${i}, tex_smp, uv, l, lod); }`).join(' ')} }
+}
+
+// ---------------------------------------------------------------- materials
+struct Row { color: vec3f, rough: f32, avg: vec3f, rough_tex: f32, emit: vec3f, beam: f32, metal: f32, spec: f32, normal: f32, coat: f32, coat_rough: f32, sheen: f32, trans: f32, alpha_test: f32, tile: f32, macro_color: f32, macro_rough: f32, puddle: f32, flags: u32, channel: u32, glass: u32, albedo: u32, normals: u32, arh: u32, mean_lum: f32, mean_rough: f32 }
+const TWO_SIDED = 1u; const FOLIAGE = 2u; const TRIPLANAR = 4u; const STOCHASTIC = 8u; const WET = 16u; const CAR_PAINT = 32u; const GRAIN = 64u;
+fn row(mat: u32) -> Row {
+  let i = S.at_rows + 8u * mat; let a = tf(i); let b = tf(i + 1u); let c = tf(i + 2u); let d = tf(i + 3u); let e = tf(i + 4u); let f = tf(i + 5u); let g = table[i + 6u]; let h = table[i + 7u];
+  return Row(a.xyz, a.w, b.xyz, b.w, c.xyz, c.w, d.x, d.y, d.z, d.w, e.x, e.y, e.z, e.w, f.x, f.y, f.z, f.w, g.x & 0xffffu, g.x >> 16u, g.y, g.z, g.w, h.x, bitcast<f32>(h.y), bitcast<f32>(h.z));
+}
+/// dimmed radiance of a lamp, kilonits
+fn emission(m: Row, office: u32, front: bool) -> vec3f {
+  if (!(front || (m.flags & TWO_SIDED) != 0u) || all(m.emit <= vec3f(0.0))) { return vec3f(0.0); }
+  var k = S.lamps[(m.channel & 7u) >> 2u][m.channel & 3u];
+  if (m.channel == 0u && office < S.offices) { k *= table_float(S.at_dim, office); }
+  return m.emit * k;
+}
+/// radiance of a lamp that gathers its light around its normal, compared with an even one of the same flux
+fn beam_gain(beam: f32, c: f32) -> f32 { if (beam == 1.0) { return 1.0; } return 0.5 * (beam + 1.0) * pow(max(c, 1e-6), beam - 1.0); }
+fn find_pane(prim: u32) -> u32 { let a = prims[prim * 4u + 2u].zw; let b = prims[prim * 4u + 3u].x; return (a.x >> 24u) | ((a.y >> 24u) << 8u) | ((b >> 24u) << 16u); }
+`;

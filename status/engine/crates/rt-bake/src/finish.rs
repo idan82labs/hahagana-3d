@@ -99,8 +99,10 @@ impl Maps {
         let mut put = |p: &[f32]| f.write_all(bytemuck::cast_slice(&p.iter().map(|v| bake::to_half(*v)).collect::<Vec<u16>>())).map_err(|e| e.to_string());
         for (from, to) in GROUPS {
             let half = |h: usize| (from..to).map(|c| bands.plane(h * CHANNELS + c)).collect::<Result<Vec<_>, _>>();
-            let h = Halves { size, a: half(0)?, b: half(1)? };
-            let mut px = if h.a.iter().all(|p| p.iter().all(|v| *v == 0.0)) { h.a } else { lightmap::denoise(&h, &with_data, &normal, &Filter::default()) };
+            let mut h = Halves { size, a: half(0)?, b: half(1)? };
+            let colour = from >= LAMP;
+            lightmap::calm(&mut h, &with_data, &if colour { vec![0..to - from] } else { (0..to - from).map(|c| c..c + 1).collect() });
+            let mut px = if h.a.iter().all(|p| p.iter().all(|v| *v == 0.0)) { h.a } else { lightmap::clean(h, &with_data, &normal, &[4, 5, 7][k.min(2) as usize..], &Filter::default()) };
             lightmap::fill(&mut px, &known, &id, size);
             px.iter().try_for_each(|p| put(p))?;
             eprintln!("  channels {from} to {} filtered: {:.1} s", to - 1, t.elapsed().as_secs_f32());
@@ -140,7 +142,8 @@ pub fn finish(args: &Args) -> Result<(), String> {
     let known: Vec<bool> = cover.iter().map(|c| *c > 0.0).collect();
     // daylight, then the lamps with the colours they have now
     let mut px: Vec<Vec<f32>> = (0..LAMP).map(|c| maps.plane(c)).collect::<Result<_, _>>()?;
-    let lamp = bake::main_lamps(&mut Project::new(status_dir(), "data/materials.json")?.builder.materials);
+    let mut project = Project::new(status_dir(), args.text("materials").unwrap_or("data/materials.json"))?;
+    let lamp = bake::main_lamps(&mut project.builder.materials);
     for c in 0..3 {
         let mut sum = vec![0f32; size * size];
         for (g, l) in lamp.iter().enumerate() {
@@ -167,6 +170,9 @@ pub fn finish(args: &Args) -> Result<(), String> {
     let rows: Vec<&[f32]> = scale.chunks(4).collect();
     let furnished = std::fs::read_to_string(bands.path.with_extension("key")).is_ok_and(|k| k.contains(bake::FURNISHED));
     let mut note = json!({ "level": level, "variant": variant, "scale": rows, "tint": mix.ends, "single": a.files.iter().all(|f| f.variant.is_none()), "furnished": furnished, "geo": a.files.iter().filter(|f| f.variant.as_deref().is_none_or(|v| v == variant)).filter_map(|f| Some((f.path.clone(), json!(f.id.as_ref()?)))).collect::<serde_json::Map<_, _>>() });
+    if variant == "A" && project.layout_of_level(level) != "plan" {
+        note["layout"] = json!(project.layout_of_level(level));
+    }
     if args.flag("raw") || args.flag("png") {
         for (res, n, planes) in [("high", size, &planes), ("low", low, &stored(&small, &small_day, low))] {
             let mut files = vec![];
@@ -184,14 +190,29 @@ pub fn finish(args: &Args) -> Result<(), String> {
         }
     }
     let t = Instant::now();
+    // both variants of a storey lie in one texture: a smaller map gets the size of the larger one, the additional part of the file is close to empty
+    let (mut planes, mut k) = (planes, k);
+    while (a.size >> k) < args.or("as", size)?.min(a.size) {
+        let (from, to) = (lightmap::chart_ids(&a, k), lightmap::chart_ids(&a, k - 1));
+        planes.iter_mut().for_each(|p| *p = lightmap::double(p, &from, &to, a.size >> (k - 1)));
+        k -= 1;
+    }
     let parts = compact(&a, k, planes, &scale, &mix.ends, args.or("step", STEP)?);
     let files: Vec<String> = (0..parts.len()).map(|i| format!("{level}{variant}_{i}.lm")).collect();
     files.iter().zip(&parts).try_for_each(|(f, b)| write(&out.join(f), b))?;
     println!("{level}{variant}: {:?} kB, encoded in {:.1} s", parts.iter().map(|p| p.len() / 1024).collect::<Vec<_>>(), t.elapsed().as_secs_f32());
-    note["lm"] = json!({ "size": size, "low": low, "files": files });
+    note["lm"] = json!({ "size": a.size >> k, "low": low, "files": files });
+    note["baked"] = json!(size);
+    note["heights"] = json!(bake::heights(level));
+    // the light in the air belongs to these maps: a later bake that is still running must not take it away from `pack`
+    if let Ok(b) = std::fs::read(work.join(format!("{level}{variant}.probes"))) {
+        write(&work.join(format!("{level}{variant}.air")), &b)?;
+    }
     write(&work.join(format!("{level}{variant}.json")), serde_json::to_string_pretty(&note).unwrap().as_bytes())
 }
 
+/// Colour of the daylight per probe: byte = part of luminance 1 times this
+const TINT: f32 = 80.0;
 /// Step of the compact files: errors stay below what one can see
 const STEP: f32 = 0.02;
 /// Charts of the blocks of the small map, and the planes with sensible values in all texels of these blocks
@@ -295,6 +316,7 @@ pub fn pack(args: &Args) -> Result<(), String> {
     project.use_drafts(args.text("geo").map(Path::new))?;
     let mut maps = serde_json::Map::new();
     let mut probes: Vec<(String, Vec<f32>)> = vec![];
+    let mut heights = serde_json::Map::new();
     for (id, plan) in &list {
         if id != plan {
             if maps.contains_key(plan) {
@@ -315,8 +337,14 @@ pub fn pack(args: &Args) -> Result<(), String> {
             if n["furnished"] == true {
                 e["furnished"] = json!(true);
             }
+            if n["layout"].is_string() {
+                e["layout"] = n["layout"].clone();
+            }
             if air.is_none() {
-                air = std::fs::read(work.join(format!("{id}{v}.probes"))).ok();
+                air = std::fs::read(work.join(format!("{id}{v}.air"))).or_else(|_| std::fs::read(work.join(format!("{id}{v}.probes")))).ok();
+                if air.is_some() && n["heights"].is_array() && n["heights"] != json!(HEIGHTS) {
+                    heights.insert(id.clone(), n["heights"].clone());
+                }
             }
             let single = n["single"] == true;
             let v = if single { "A" } else { v };
@@ -349,17 +377,23 @@ pub fn pack(args: &Args) -> Result<(), String> {
     let mut man = json!({ "schema": "status-bake/1", "lightmaps": maps });
     // lamps with their present colours; the mean colour of the daylight per storey
     let lamp = bake::main_lamps(&mut project.builder.materials);
-    let mut tint = vec![];
+    let (mut tint, mut tints) = (vec![], vec![]);
     for (_, p) in &mut probes {
         let mut day = Vec3::ZERO;
         let mut q = Vec::with_capacity(p.len() / PROBE * 15);
         for e in p.chunks_exact(PROBE * 4) {
             q.extend_from_slice(&e[..LAMP * 4]);
             q.extend((0..12).map(|i| (0..3).map(|g| e[(LAMP + 3 * g) * 4 + i] * lamp[g][i / 4]).sum::<f32>()));
-            day += vec3(e[AO * 4], e[AO * 4 + 4], e[AO * 4 + 8]);
+            let here = vec3(e[AO * 4], e[AO * 4 + 4], e[AO * 4 + 8]);
+            day += here;
+            tints.push(here);
         }
         *p = q;
-        tint.push((day / luminance(day).max(1e-9)).to_array());
+        let mean = day / luminance(day).max(1e-9);
+        tint.push(mean.to_array());
+        // points without daylight must not darken their neighbours
+        let from = tints.len() - p.len() / 60;
+        tints[from..].iter_mut().for_each(|t| *t = if luminance(*t) > 1e-7 { *t / luminance(*t) } else { mean });
     }
     if !probes.is_empty() {
         let scale: Vec<f32> = (0..15).map(|c| probes.iter().flat_map(|(_, p)| p.iter().skip(c * 4).step_by(60)).fold(1e-6f32, |a, b| a.max(*b))).collect();
@@ -376,7 +410,8 @@ pub fn pack(args: &Args) -> Result<(), String> {
             }
         }
         write(&out.join("volume.bin"), &bytes)?;
-        man["volume"] = json!({ "file": "volume.bin", "levels": probes.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), "origin": GRID.0, "step": GRID.1, "size": GRID.2, "heights": HEIGHTS, "scale": scale, "tint": tint });
+        write(&out.join("volume_tint.bin"), &tints.iter().flat_map(|t| [t.x, t.y, t.z, 0.0].map(|v| (v * TINT).round().clamp(0.0, 255.0) as u8)).collect::<Vec<_>>())?;
+        man["volume"] = json!({ "heightsOf": heights, "file": "volume.bin", "tints": "volume_tint.bin", "levels": probes.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), "origin": GRID.0, "step": GRID.1, "size": GRID.2, "heights": HEIGHTS, "scale": scale, "tint": tint });
     }
     write(&out.join("manifest.json"), serde_json::to_string(&man).unwrap().as_bytes())?;
     let v: &Value = &man["lightmaps"];

@@ -38,6 +38,7 @@ def door_office(a, w=.95, h=2.12, t=.10, closer_=False, reader=False, tall_pull=
     if reader:  # access reader on the wall next to the lock side
         with a.at(w / 2 + .14, t / 2, 1.08):
             a.box("plastic_black", (0, .009, 0), (.052, .018, .115), .006, n=3)
+            if a.L == 1: a.push(0, .018, .0934); flat(a, "led_status_green", rrect(.018, .0028), .002, lod=1); a.pop()
             if a.L == 0: a.box("led_status_green", (0, .0182, .092), (.018, .0012, .0028), 0); a.lathe("metal_black", [(.013, 0), (.013, .0008), (.0115, .0008), (.0115, 0)], 24, (0, .018, .045), "y", exact=True)
 
 
@@ -61,7 +62,7 @@ def door_glass(a, w=.95, h=2.35, t=.08):
             a.box("rubber_black", (0, yc, z0 - .004), (x1 - x0 - .034, .010, .006), 0)
     gx0, gx1, gz0, gz1 = x0 + st - .004, x1 - st + .004, z0 + br - .004, z1 - st + .004
     a.pane("glass_door", gx0, gx1, gz0, gz1, yc, kind=5)
-    if a.L == 0:   # manifestation dots, both faces
+    if a.L < 2:   # manifestation dots, both faces
         n = 14
         for z in (.98, 1.48):
             for i in range(n):
@@ -95,6 +96,8 @@ def door_double(a, w=1.7, h=2.3, t=.10):
                 side = [(xl, y1, .62, 1)] if sd > 0 else []
                 for x, y, z, q in side: side_cyl(a, x, y, z)
                 a.box("rubber_black", (c, yc, z0 - .004), (W - .02, .012, .006), 0)
+        else:
+            for q, y in ((1, y1), (-1, y1 - lt)): patch(a, STEEL, c, y, z0 + .112, W - .02, .2, q)
         closer(a, x0 if sd < 0 else x1, y1, yF, z1, 1, -sd, wht=(w, h, t))
     if a.L == 0: a.box("rubber_black", (0, yc, z0), (.0045, .012, z1 - z0), 0)   # brush seal in the meeting gap
 
@@ -108,7 +111,11 @@ def door_steel(a, w=1.0, h=2.12, t=.20, mat="door_steel"):
     lever(a, xl, yo, 1.03, 1, -1, plate=(.040, .24, -.040))
     # panic device
     L = x1 - x0 - .13
-    if a.L == 2: a.box("alu_silver", (0, yi - .035, .985), (L, .06, .06), 0)
+    if a.L == 2:
+        xm = (x0 + x1) / 2; a.box("alu_silver", (xm, yi - .030, .970), (L + .090, .06, .06), 0); patch(a, "metal_black", xm - .05, yi - .060, 1.0, L - .20, .038, -1)
+        for q in (-1, 1): patch(a, "metal_black", xm + q * (L / 2 + .022), yi - .060, 1.0, .046, .060, -1)
+        patch(a, STEEL, xm, yi, z0 + .124, x1 - x0 - .12, .22, -1)                                     # kick plate; hinge plates on the pull side
+        for z in (.22, 1.08, h - .27): patch(a, STEEL, x0 + .020, yo, z, .074, .15)
     else:
         with a.at((x0 + x1) / 2, yi, 1.0, rz=180):
             c = a.seg(5, 2); a.extrude_x("alu_silver", round2([(0, -.031), (.034, -.031), (.040, -.024), (.040, .024), (.034, .031), (0, .031)], .003, 1 if a.L else 2), -L / 2, L / 2)
@@ -117,6 +124,7 @@ def door_steel(a, w=1.0, h=2.12, t=.20, mat="door_steel"):
             if a.L == 0:
                 for q in (-1, 1): a.screw((q * (L / 2 + .022), .066, .018)); a.screw((q * (L / 2 + .022), .066, -.018))
                 a.box("sign_exit_green", (-.02, .0628, -.009), (.17, .0016, .018), 0)
+            else: patch(a, "sign_exit_green", -.02, .062, 0, .17, .018)
     if a.L < 2:
         for z in (.22, 1.08, h - .27):
             hinge(a, x0 - .012, yo + .007, z, .16, .0105, STEEL, 3); a.box(STEEL, (x0 + .026, yo + .0015, z - .075), (.062, .003, .15), .001)
@@ -124,13 +132,18 @@ def door_steel(a, w=1.0, h=2.12, t=.20, mat="door_steel"):
                 for dz in (-.05, 0, .05): a.screw((x0 + .034 + .008 * (abs(dz) > .01), yo + .003, z + dz), .005)
         a.box(STEEL, ((x0 + x1) / 2, yi - .0007, z0 + .014), (x1 - x0 - .12, .0014, .22), .0006 if a.L == 0 else 0)
     closer(a, x0, yo, yF, z1 - .004, 1, 1, zrail=z1 + .026, wht=(w, h, t))
-    if a.L == 0:  # approval plate and "keep shut" disc
-        a.box("alu_silver", (x0 + .10, yo + .0006, h - .52), (.052, .0012, .076), 0); fire_disc(a, 0.0, yo, 1.55)
+    fire_disc(a, 0.0, yo, 1.55)       # "keep shut", approval plate
+    if a.L == 1: patch(a, "alu_silver", x0 + .10, yo, h - .482, .052, .076)
+    if a.L == 0:
+        a.box("alu_silver", (x0 + .10, yo + .0006, h - .52), (.052, .0012, .076), 0)
         a.box("rubber_black", ((x0 + x1) / 2, y1 - lt / 2, z0 - .005), (x1 - x0 - .02, .014, .007), 0)
 
 
 def fire_disc(a, x, y, z, r=.04):
     """blue mandatory disc: white closed-door symbol"""
+    if a.L:
+        with a.at(x, y, z): flat(a, "sign_blue", circle(r, 16 if a.L == 1 else 6), .002, lod=2); flat(a, "label_white", rrect(.026, .042), .0036, lod=1); flat(a, "sign_blue", rrect(.020, .036), .0052, lod=1)
+        return
     a.cyl("sign_blue", (x, y, z), r, .0014, 40, axis="y", exact=True)
     with a.at(x, y + .0014, z):
         a.box("label_white", (0, .0006, -.021), (.026, .0012, .042), 0, skip="y"); a.box("sign_blue", (0, .0014, -.0185), (.020, .0008, .036), 0, skip="y"); a.cyl("label_white", (.0055, .0018, -.001), .0021, .0006, 10, axis="y", exact=True)
@@ -149,7 +162,7 @@ def door_shelter(a, w=.91, h=2.05, t=.25):
     ix, iz = w / 2 - sx - .006, h - sx - .006; a.box(M, (0, yF - .024 / 2 + .002, z0 + .010), (2 * ix, .030, iz - z0 - .010), .002)
     if a.L == 0:
         a.sweep("rubber_black", [(0, 0), (.014, 0), (.014, .0045), (0, .0045)], [(-hw + .012, yF - .0004, z0 + .01), (-hw + .012, yF - .0004, hh - .012), (hw - .012, yF - .0004, hh - .012), (hw - .012, yF - .0004, z0 + .01)], closed=True, crease=30)
-        # pressed bead on the outer face
+    if a.L < 2:     # pressed bead on the outer face
         a.sweep(M, [(0, -.001), (.012, -.001), (.0095, .0026), (.0025, .0026)], rect_path(-hw + .055, hw - .055, z0 + .060, hh - .055, yf), closed=True, crease=30)
     # threshold
     a.box(STEEL, (0, 0, 0), (w, 2 * yF - .004, .012), .003, skip="z", grain="x")
@@ -165,16 +178,17 @@ def door_shelter(a, w=.91, h=2.05, t=.25):
     for sd, y in ((1, yf), (-1, yi)):
         tq = -1 * sd
         with side_frame(a, xl, y, zl, sd):
-            if a.L == 2: a.box("metal_black", (tq * .11, .040, -.013), (.25, .026, .026), 0); continue
+            if a.L == 2: a.box("metal_black", (tq * .180, .043, -.014), (.120, .028, .028), 0); a.box(STEEL, (tq * .065, .036, -.009), (.115, .018, .018), 0); flat(a, STEEL, circle(.044, 6), .010, lod=2); continue
             a.cyl(STEEL, (0, 0, 0), .044, .010, 32, b=.002, axis="y"); a.cyl(STEEL, (0, .010, 0), .021, .024, 24, b=.003, axis="y")
             a.tube(STEEL, fillet([(0, .030, 0), (tq * .035, .040, 0), (tq * .235, .046, 0)], .02, 3 if a.L == 0 else 1), .0095, 14, caps="round"); a.lathe("metal_black", [(0, 0), (.011, 0), (.0135, .004), (.0145, .03), (.0145, .095), (.0125, .112), (.008, .118), (0, .118)], 20, (tq * .122, .0427, 0), "x" if tq > 0 else "-x", crease=45)
-            if a.L == 0:  # open / closed scale
+            if a.L < 2:  # open / closed scale
                 for a0, a1, m in ((8, 82, "sign_exit_green"), (98, 172, "door_red")):
-                    q = [(cos(rad(t_)), sin(rad(t_))) for t_ in np.linspace(a0, a1, 10)]; flat(a, m, [(c * .068, s * .068) for c, s in q] + [(c * .054, s * .054) for c, s in q[::-1]], .0012)
+                    q = [(cos(rad(t_)), sin(rad(t_))) for t_ in np.linspace(a0, a1, 10 if a.L == 0 else 4)]; flat(a, m, [(c * .068, s * .068) for c, s in q] + [(c * .054, s * .054) for c, s in q[::-1]], .0012 if a.L == 0 else .002, lod=1)
                 for i in range(4): th = rad(45 + 90 * i); a.screw((.034 * cos(th), .010, .034 * sin(th)), .0042)
             # everyday lever below
         lever(a, xl, y, .80, sd, -1, cyl=True, L=.115)
-    if a.L < 2:
+    if a.L == 2: patch(a, "sign_exit_green", -.03, yf, 1.52, .30, .15); patch(a, "label_white", -.03, yf + .002, 1.549, .17, .017)
+    else:
         with a.at(-.03, yf, 1.52):   # sign plate
             a.extrude_y("sign_exit_green", rrect(.30, .15, .008, a.seg(4, 2)), 0, .0018, top=False); flat(a, "label_white", rrect(.284, .134, .005, 3), .0024, [rrect(.278, .128, .004, 3)[::-1]])
             text(a, "label_white", "מרחב מוגן", .034, 0, .012, .0024, lod=1); text(a, "label_white", "PROTECTED SPACE", .0155, 0, -.032, .0024)
@@ -199,7 +213,7 @@ def elevator_door(a, w=1.50, h=2.30, t=.25, digit="0", arrow=0, indicator=True):
     if a.L == 0: a.box("steel_dark_mirror", (0, yd + .004, h - li - .010), (W - .004, .008, .010), 0)   # head track shadow
     if indicator:
         with a.at(0, t / 2, h + .20):
-            if a.L == 2: a.box("screen_off", (0, .010, -.045), (.21, .020, .09), 0); return
+            if a.L == 2: a.box("screen_off", (0, .010, -.045), (.21, .020, .09), 0); seg7(a, "led_status_blue", digit, .046, .030, -.023, .022, lod=2); return
             a.extrude_y("panel_white", rrect(.215, .098, .008, a.seg(4, 2)), 0, .016, b=.002, b_bot=.002); a.extrude_y("screen_off", rrect(.196, .079, .005, a.seg(3, 1)), .0162, .0182, b=0)
             seg7(a, "led_status_blue", digit, .046, .030, -.023, .0194, lod=1)
             if arrow and a.L == 0: s = arrow; flat(a, "led_status_blue", [(-.052, -.016 * s), (-.018, -.016 * s), (-.035, .018 * s)] if s > 0 else [(-.052, .016), (-.035, -.018), (-.018, .016)], .0194)
@@ -211,6 +225,7 @@ def elevator_call(a):
         if a.L == 2:
             a.box("steel_brushed", (0, .003, -.156), (.122, .006, .312), 0, skip="y"); a.box("screen_off", (0, .011, -.151), (.112, .010, .302), 0, skip="y"); y = .0185
             seg7(a, "led_status_blue", "0", .030, .012, .100, y, lod=2); flat(a, "led_status_blue", [(-.034, .104), (-.012, .104), (-.023, .124)], y, lod=2)
+            for i in (*range(9), 10): flat(a, "led_status_white", rrect(.0052, .0085, c=((i % 3 - 1) * .029, .060 - (i // 3) * .030)), y, lod=2)
             for r, m, k in ((.0168, "led_status_blue", 0), (.0138, "steel_brushed", .0020)): flat(a, m, np.array(circle(r, 8)) + (0, -.088), y + k, lod=2)
             return
         a.extrude_y("steel_brushed", rrect(.122, .312, .012, a.seg(5, 2)), 0, .006, b=.0015); a.extrude_y("screen_off", rrect(.112, .302, .009, a.seg(5, 2)), .006, .016, b=.002)
@@ -236,6 +251,7 @@ def door_pair(a, w=.80, h=2.05, t=.10):
             a.box("rubber_black", ((l + r) / 2, yc, z0 - .004), (r - l - .02, .012, .006), 0)
         for z in (.23, 1.06, h - .26): hinge(a, (x0 - .0018) if sd < 0 else (x1 + .0018), yF + .0035, z)
     if a.L < 2: a.box("alu_silver", (0, y1 + .0014, z0 + .004), (.022, .0036, z1 - z0 - .008), .0008)
+    else: patch(a, "alu_silver", 0, y1, (z0 + z1) / 2, .022, z1 - z0 - .008)
     for q, y in ((1, y1), (-1, y1 - lt)): lever(a, .056, y, 1.03, q, 1, L=.115)
 
 
@@ -248,8 +264,8 @@ def door_shaft(a, w=.90, h=2.10, t=.15, vents=True, sign=None):
         if vents and a.L == 0: holes = [rrect(W * .62, .010, .0049, 4, c=(c, z)) for z in np.arange(.16, .30, .024)] + [rrect(W * .62, .010, .0049, 4, c=(c, z)) for z in np.arange(z1 - .28, z1 - .14, .024)]
         a.extrude_y(M, [(x0, z0), (x1, z0), (x1, z1), (x0, z1)], y1 - lt, y1, holes=holes, b=.0012, b_bot=.0012, hole_b=0)
         if holes: [a.box("metal_black", (c, y1 - .0048, z), (W * .7, .004, .20), 0) for z in (.13, z1 - .31)]     # dark lining 3 mm behind the face: slots read as punched sheet
-        if vents and a.L == 1:
-            for z in [*np.arange(.16, .30, .024), *np.arange(z1 - .28, z1 - .14, .024)]: flat(a, "metal_black", rrect(W * .62, .010, 0, 0, c=(-c, z)), y1 + .0006, lod=1)
+        if vents and a.L:
+            for z in [*np.arange(.16, .30, .024), *np.arange(z1 - .28, z1 - .14, .024)]: flat(a, "metal_black", rrect(W * .62, .010, 0, 0, c=(-c, z)), y1 + .002, lod=2)
         if a.L < 2:
             for z in (.24, h / 2, h - .27): hinge(a, x0 - .001 if sd < 0 else x1 + .001, y1 + .0015, z, .062, .0042, "alu_silver", 2, False)
     with a.at(e1 - .034 if one else .032, y1, 1.05):
@@ -259,6 +275,8 @@ def door_shaft(a, w=.90, h=2.10, t=.15, vents=True, sign=None):
             a.box(STEEL, (0, .0135, -.085), (.012, .005, .050), .0015); a.box(STEEL, (0, .0065, -.083), (.010, .013, .006), .001); a.box(STEEL, (0, .0065, -.045), (.010, .013, .006), .001)
     if sign == "f":
         with a.at(-w / 4, y1, 1.62): hose_sign(a, .15, .0014)
+    if sign == "e" and a.L == 2:
+        with a.at(-.02 if one else -w / 4, y1, 1.62): [flat(a, m, [(-.075 * r, -.045 * r), (.075 * r, -.045 * r), (0, .085 * r)], y, lod=2) for r, m, y in ((1, "metal_black", .002), (.84, "label_yellow", .004))]
     if sign == "e" and a.L < 2:
         with a.at(-.02 if one else -w / 4, y1, 1.62):
             a.extrude_y("label_yellow", round2([(-.075, -.045), (.075, -.045), (0, .085)], .010, a.seg(4, 1)), 0, .0012, top=False)
@@ -279,7 +297,7 @@ def exit_sign(a, both=True):
             for r in running_man(): flat(a, m, fl([(-.150 + x * .125, -.070 + y * .125) for x, y in (r if a.L < 2 else few(r, .022))]), 0, lod=2)
             flat(a, m, fl([(-.055, -.075), (-.049, -.075), (-.049, .056), (.002, .056), (.002, -.075), (.008, -.075), (.008, .062), (-.055, .062)]), 0, lod=2)
             flat(a, m, fl([(.030, -.012), (.085, -.012), (.085, -.040), (.135, .004), (.085, .048), (.085, .020), (.030, .020)]), 0, lod=2)
-            text(a, m, "יציאה", .026, k * .083, -.080, 0, lod=1)
+            text(a, m, "יציאה", .026, k * .083, -.080, 0, lod=2)
 
 
 # ------------------------------------------------------------------ registry

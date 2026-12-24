@@ -1,6 +1,7 @@
 //! Many-light sampling: a bounding volume hierarchy over all emissive triangles with bounds on power, position and orientation
 //! (Conty Estévez & Kulla 2018; bounds as in PBRT-v4), collapsed to N-wide nodes whose children are weighed with one SIMD evaluation.
 //! Nearby triangles are sampled by solid angle (Peters 2021), distant ones by area.
+use crate::material::beam_gain;
 use crate::math::*;
 use crate::scene::Scene;
 use crate::simd::Lanes;
@@ -10,8 +11,9 @@ use std::f32::consts::{PI, TAU};
 type V = crate::simd::F32x8;
 #[cfg(not(target_feature = "avx2"))]
 type V = crate::simd::F32x4;
-const N: usize = V::N;
-const BITS: u32 = N.trailing_zeros();
+/// children of a node of the light tree
+pub const N: usize = V::N;
+pub const BITS: u32 = N.trailing_zeros();
 
 /// Emissive triangle in world space
 #[derive(Clone, Copy, Debug)]
@@ -22,8 +24,10 @@ pub struct Light {
     /// unit normal; light leaves on this side (both sides if `two_sided`)
     pub n: Vec3,
     pub area: f32,
-    /// dimmed radiance, kilonits
+    /// dimmed radiance, kilonits; in direction `d` it is `radiance_to(d)`
     pub radiance: Vec3,
+    /// see `Material::beam`
+    pub beam: f32,
     pub two_sided: bool,
     pub channel: u8,
     pub office: u16,
@@ -31,6 +35,11 @@ pub struct Light {
 impl Light {
     pub fn flux(&self) -> f32 {
         luminance(self.radiance) * self.area * PI * if self.two_sided { 2.0 } else { 1.0 }
+    }
+    /// radiance that arrives along `dir` (unit, towards the lamp)
+    #[inline(always)]
+    pub fn radiance_to(&self, dir: Vec3) -> Vec3 {
+        if self.beam == 1.0 { self.radiance } else { self.radiance * beam_gain(self.beam, self.n.dot(dir).abs()) }
     }
     /// far away: area sampling is as good and cheaper
     #[inline(always)]
@@ -188,18 +197,20 @@ fn cone_union(a: (Vec3, f32), b: (Vec3, f32)) -> (Vec3, f32) {
 // ------------------------------------------------------------------------------------------------- tree
 #[derive(Clone, Copy)]
 #[repr(C, align(32))]
-struct Node {
-    c: [[f32; N]; 3],
+pub struct Node {
+    pub c: [[f32; N]; 3],
     /// squared radius of the bounding sphere
-    r2: [f32; N],
-    axis: [[f32; N]; 3],
-    cos_o: [f32; N],
-    sin_o: [f32; N],
-    phi: [f32; N],
-    child: [u32; N],
+    pub r2: [f32; N],
+    /// cone of the directions they shine to
+    pub axis: [[f32; N]; 3],
+    pub cos_o: [f32; N],
+    pub sin_o: [f32; N],
+    pub phi: [f32; N],
+    /// node, or `LEAF` | index in `Lights::list`; `NONE` = empty
+    pub child: [u32; N],
 }
-const LEAF: u32 = 1 << 31;
-const NONE: u32 = u32::MAX;
+pub const LEAF: u32 = 1 << 31;
+pub const NONE: u32 = u32::MAX;
 
 #[inline(always)]
 fn cos_sub(sa: V, ca: V, sb: V, cb: V) -> V {
@@ -258,12 +269,12 @@ pub struct Root {
 #[derive(Default)]
 pub struct Lights {
     pub list: Vec<Light>,
-    nodes: Vec<Node>,
+    pub nodes: Vec<Node>,
     /// child index per level, `BITS` bits each
-    trail: Vec<u64>,
+    pub trail: Vec<u64>,
     /// instance -> first entry in `slot`, prim -> light + 1
-    first: Vec<u32>,
-    slot: Vec<u32>,
+    pub first: Vec<u32>,
+    pub slot: Vec<u32>,
     pub flux: f32,
 }
 
@@ -291,7 +302,7 @@ impl Lights {
                     let c = e1.cross(e2);
                     let radiance = s.emission(mat, office, true);
                     if c.length_squared() > 1e-20 && luminance(radiance) > 0.0 {
-                        l.list.push(Light { p: q[0], e1, e2, n: c.normalize(), area: 0.5 * c.length(), radiance, two_sided: m.flags & crate::material::flag::TWO_SIDED != 0, channel: m.channel, office });
+                        l.list.push(Light { p: q[0], e1, e2, n: c.normalize(), area: 0.5 * c.length(), radiance, beam: m.beam, two_sided: m.flags & crate::material::flag::TWO_SIDED != 0, channel: m.channel, office });
                         id = l.list.len() as u32;
                     }
                 }
@@ -469,7 +480,7 @@ impl Lights {
         };
         let l = &self.list[id as usize];
         let (dir, dist, pdf) = l.sample(p, u)?;
-        Some(LightSample { light: id, dir, dist, radiance: l.radiance, pdf: pdf * pmf })
+        Some(LightSample { light: id, dir, dist, radiance: l.radiance_to(dir), pdf: pdf * pmf })
     }
     /// Probability of choosing light `id` at (p, n)
     pub fn pmf(&self, p: Vec3, n: Vec3, id: u32) -> f32 {
@@ -517,7 +528,7 @@ mod tests {
     fn light(p: [Vec3; 3], l: f32, two_sided: bool) -> Light {
         let (e1, e2) = (p[1] - p[0], p[2] - p[0]);
         let c = e1.cross(e2);
-        Light { p: p[0], e1, e2, n: c.normalize(), area: 0.5 * c.length(), radiance: Vec3::splat(l), two_sided, channel: 0, office: 0 }
+        Light { p: p[0], e1, e2, n: c.normalize(), area: 0.5 * c.length(), radiance: Vec3::splat(l), beam: 1.0, two_sided, channel: 0, office: 0 }
     }
     #[test]
     fn solid_angle_sampling_is_uniform_and_inside() {

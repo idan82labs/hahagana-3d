@@ -38,6 +38,8 @@ export function depthIn(poly) {
 }
 /** metres behind the glass that cannot be seen from the street (furniture deeper inside is only drawn on floors nearby) */
 export const deepLimit = tier => ({ low: 6, medium: 7.5 })[tier] || 9;
+/** longest edge in metres where the light is read per vertex from the volume of the interiors (cutLong in parts.js) */
+export const longest = tier => ({ low: 4.4, medium: 3.3 })[tier] || 2.2;
 /** metres from the façade up to which things are drawn. facade: seals, thin rails, frames of partitions (1-5 cm wide) · shop: goods and lamp bodies on the ground floor · open: the same on floors open for a look from above · deep: furniture far behind the glass */
 export const reachOf = tier => ({ low: { facade: 10, shop: 25, open: 25, deep: 3 }, medium: { facade: 18, shop: 45, open: 45, deep: 6 }, ultra: { facade: 50, shop: 120, open: 100, deep: 14 } })[tier] || { facade: 30, shop: 75, open: 70, deep: 10 };
 /** slope of the flattest line of sight from a camera (x, y, z above the floor) over an edge of height `top` around `poly`: what lies behind the edge is seen if (its height - top) / (its distance from the edge) is larger */

@@ -3,8 +3,8 @@
 
     python3 options_extras.py [L04 ...] [--office 01,07] [--seed 0]
 
-Writes data/layouts.d/Lxx_extras.json { office: { extras: [items], stats } }; options_merge.py adds them to the layout "plan" as the separate keys
-"extras" and "stats".  The drawn partitions, doors, items and zones are only read.  Every extra has to keep clear of door swings (the same zones as in
+Writes data/layouts.d/Lxx_extras.json { office: { for, extras: [items] } }; options_merge.py adds them to the layout "plan" as the separate key
+"extras".  The drawn partitions, doors, items and zones are only read.  Every extra has to keep clear of door swings (the same zones as in
 src/world/lib/fitout.js), of the drawn furniture (real models, options_check.py) and of the ways: everything that can be reached with a passage of 0.80 m in
 the drawn layout can still be reached afterwards."""
 import json, math, sys, time
@@ -19,7 +19,7 @@ import options_lib as L
 import options_merge as M
 import options_plan as P
 import options_rooms as R
-from options_lib import BODY, CAT, CLEAR, DOOR, Edge, Group, Space, V2, away, extent, left, parts, place_boxes, pose, pt, unit
+from options_lib import BODY, CAT, CLEAR, DOOR, Edge, Group, Space, V2, away, left, parts, pose, pt, unit
 
 DESKS = ("desk_bench", "desk_exec", "desk_return", "desk_sitstand")
 SEATS = ("chair_task", "chair_meeting", "chair_visitor", "armchair_lounge", "cafe_chair", "bar_stool", "sofa_2", "sofa_3")
@@ -61,7 +61,6 @@ def rooms(o, q):
     for g in parts(lay.free):
         if g.area < 1.5:
             continue
-        g = L.Polygon(g) if False else g
         E = lay.outline(R.orient(g, 1.))
         S = Space(R.orient(g, 1.), E, o.solids + o.fixtures, [], o.axis)
         inn = [k for k in range(len(I)) if g.buffer(.12).contains(Point(I[k]["p"]))]
@@ -260,16 +259,15 @@ def run(level, offices=None, seed=0, write=True):
         t = time.process_time()
         ex, gone = clean(o, q, dress(o, q, seed))
         ex = [{**e, "p": [round(float(v), 3) for v in e["p"]], "rot": round(float(e["rot"] + 180) % 360 - 180, 1)} for e in ex]
-        z = [(k["kind"], k["poly"]) for k in q.get("zones", [])]
-        out[o.id] = {"extras": ex, "stats": P.numbers(q["items"], z, o.area)}
-        print(f"{o.id}: {len(ex)} extras ({gone} dropped), {out[o.id]['stats']} {time.process_time() - t:.1f}s", flush=True)
+        out[o.id] = {"for": M.fingerprint(q), "extras": ex}
+        print(f"{o.id}: {len(ex)} extras ({gone} dropped) {time.process_time() - t:.1f}s", flush=True)
     C.save()
     if write:
         f = M.SRC / f"{level}_extras.json"
         old = json.loads(f.read_text()) if f.exists() and offices else {}
         old.update(out)
         M.write(f, M.dumps({o.id: old[o.id] for o in O if o.id in old}))
-        M.merge(level)
+        M.merge(level, dress=False)
     return out
 
 

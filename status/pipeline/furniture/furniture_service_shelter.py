@@ -29,6 +29,8 @@ def mamad_window(a, w=1.1, h=1.1, t=.30, z0=1.0):
             with a.at(x1 - .030, d1, z):
                 a.extrude_y(STEEL, rrect(.034, .090, .008, a.seg(4, 2)), 0, .008, b=.0015); a.cyl(STEEL, (0, .008, 0), .0115, .022, 20, b=.0015, axis="y"); a.extrude_y(BLK, round2([(-.011, .012), (.011, .012), (.0085, -.118), (-.0085, -.118)], .006, 3 if a.L == 0 else 1), .022, .036, b=.004)
                 if a.L == 0: a.screw((0, .008, .035)); a.box(STEEL, (.030, -.004, -.014), (.022, .010, .028), .002)
+    else:
+        for z in (zz0 + .22, zz1 - .22): patch(a, STEEL, x1 - .030, d1, z, .034, .090); a.box(BLK, (x1 - .030, d1 + .029, z - .118), (.020, .014, .130), 0)
     if a.L == 0:   # instruction label on the sash, drain slot
         with a.at(x0 + .20, d1, zz0 + .031): a.box("alu_silver", (0, .0004, -.014), (.105, .0008, .028), 0, skip="y"); [flat(a, "panel_dark", [(-.046, v), (.046 - .02 * (i % 2), v), (.046 - .02 * (i % 2), v + .0024), (-.046, v + .0024)], .0012) for i, v in enumerate((.006, .000, -.006))]
 
@@ -102,9 +104,11 @@ def mamad_filter(a):
     # flexible hose from the pre-filter down to the volute inlet
     h2 = spline([(xp - .02, yw + .060, zp - .088), (xp - .03, yw + .064, zp - .125), (xp - .085, yw + .070, zp - .160), (xb + .150, yw + .070, zc + .006), (xb + .110, yw + .070, zc)], 6); corrugated(a, "hose_grey", h2, .030, .011, .004, 14)
     # signs
+    if a.L < 2:
+        with a.at(D[0], D[1], .40), a.at(rz=-20): k = 1 + a.L; _wrap(a, "label_yellow", R + .0010 * k, .150, .088, 0); _wrap(a, "panel_dark", R + .0018 * k, .130, .006, .024); _wrap(a, "door_red", R + .0018 * k, .130, .008, -.032)
     if a.L == 0:
-        with a.at(D[0], D[1], .40): 
-            with a.at(rz=-20): _wrap(a, "label_yellow", R + .0010, .150, .088, 0); _wrap(a, "panel_dark", R + .0018, .130, .006, .024); _wrap(a, "panel_dark", R + .0018, .130, .003, .008); _wrap(a, "panel_dark", R + .0018, .100, .003, -.004, -.015); _wrap(a, "panel_dark", R + .0018, .118, .003, -.016, -.006); _wrap(a, "door_red", R + .0018, .130, .008, -.032)
+        with a.at(D[0], D[1], .40):
+            with a.at(rz=-20): _wrap(a, "panel_dark", R + .0018, .130, .003, .008); _wrap(a, "panel_dark", R + .0018, .100, .003, -.004, -.015); _wrap(a, "panel_dark", R + .0018, .118, .003, -.016, -.006)
     with a.at(.150, yw, .925): a.extrude_y("sign_exit_green", rrect(.150, .075, .004, 2), 0, .002, top=False); text(a, "label_white", "מערכת סינון", .0165, 0, .008, .0026); text(a, "label_white", "AIR FILTRATION", .0095, 0, -.017, .0026)
 
 

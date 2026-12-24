@@ -91,13 +91,13 @@ void main() {
   o = ws > 0. && (N > 0. || ws > w0 + .01) ? vec4(c, way) : vec4(0.);
 }`;
 
-/** ?rtfx=… or rtfx.setView(): 1 mirror image, 2 way of the ray, 3 length of the average, 4 tiles, 5 gather ratio, 6 contact shadow, 7 roughness, 8 normal of the layer, 9 gathered light, 10 light of the uber shader, 11 one frame of the gather */
+/** ?rtfx=… or rtfx.setView(): 1 mirror image, 2 way of the ray, 3 length of the average, 4 tiles, 5 gathered light (white = a white surface at white), 6 contact shadow, 7 roughness, 8 normal of the layer, 9 gathered light before the blur, 10 where it comes from, 11 one frame of it */
 export const viewPass = () => /* glsl */`${HEAD}
 uniform sampler2D uS0, uTiles; uniform int uWhat; in vec2 vUv; layout(location=0) out vec4 o;
 vec3 hue(float h) { return saturate(abs(fract(h + vec3(0., 2. / 3., 1. / 3.)) * 6. - 3.) - 1.); }
 void main() {
-  ivec2 p = ivec2(vUv * uResolution); vec4 a = texelFetch(uRtfx, ivec3(p, 0), 0), b = texelFetch(uRtfx, ivec3(p, 1), 0), gt = texelFetch(uSceneGloss, p, 0); Gloss g = glRead(gt); vec3 c = vec3(0.);
+  ivec2 p = ivec2(vUv * uResolution); vec4 a = texelFetch(uRtfx, ivec3(p, 0), 0), b = texelFetch(uRtfx, ivec3(p, 1), 0), x = texelFetch(uRtfx, ivec3(p, 2), 0), gt = texelFetch(uSceneGloss, p, 0); Gloss g = glRead(gt); vec3 c = vec3(0.);
   if (uWhat == 1) { c = a.rgb * uExposure; c = linearToSrgb(c / (1. + c)); } else if (uWhat == 2) c = a.a > 0. ? hue(log2(a.a) * .125) : vec3(0.); else if (uWhat == 3) { float n = texelFetch(uS0, p, 0).a; c = n > 0. ? hue(.66 - .66 * saturate(log2(max(n, 1.)) / 7.)) : vec3(0.); }
-  else if (uWhat == 4) c = texelFetch(uTiles, p >> 4, 0).rrr * .5 + (gt.w > 0. ? vec3(.3, .1, 0.) : vec3(0.)); else if (uWhat == 5) c = linearToSrgb(b.rgb * .5); else if (uWhat == 6) c = b.aaa; else if (uWhat == 7) c = gt.w > 0. ? vec3(glRough(g), g.share, g.brushed ? 1. : 0.) : vec3(0.); else if (uWhat == 8) c = g.n * .5 + .5; else if (uWhat > 8) { vec4 e = uWhat == 11 ? texelFetch(uS0, p * textureSize(uS0, 0) / ivec2(uResolution), 0) : texelFetch(uS0, p, 0); c = e.rgb / (uWhat == 10 ? max(e.a, 1.) : 1.) * uExposure * .32; c = e.a > 0. ? linearToSrgb(c / (1. + c)) : vec3(.3, 0., .3); }
+  else if (uWhat == 4) c = texelFetch(uTiles, p >> 4, 0).rrr * .5 + (gt.w > 0. ? vec3(.3, .1, 0.) : vec3(0.)); else if (uWhat == 5) { c = b.rgb * uExposure * .32; c = b.a > 0. ? linearToSrgb(c / (1. + c)) : vec3(.3, 0., .3); } else if (uWhat == 6) c = x.xxx; else if (uWhat == 10) c = vec3(x.yz * .25 + .5, .5); else if (uWhat == 7) c = gt.w > 0. ? vec3(glRough(g), g.share, g.brushed ? 1. : 0.) : vec3(0.); else if (uWhat == 8) c = g.n * .5 + .5; else if (uWhat > 8) { vec4 e = uWhat == 11 ? texelFetch(uS0, p * textureSize(uS0, 0) / ivec2(uResolution), 0) : texelFetch(uS0, p, 0); c = e.rgb * uExposure * .32; c = e.a > 0. ? linearToSrgb(c / (1. + c)) : vec3(.3, 0., .3); }
   o = vec4(c, 1.);
 }`;

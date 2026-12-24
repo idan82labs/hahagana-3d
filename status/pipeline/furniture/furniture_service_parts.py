@@ -21,7 +21,9 @@ def lever(a, x, y, z, side=1, to=-1, mat=STEEL, cyl=True, L=.128, plate=None):
     t = to * side
     with side_frame(a, x, y, z, side):
         if a.L == 2:
-            a.box(mat, (t * L / 2, .045, -.009), (L, .018, .018), 0); return
+            a.box(mat, (t * L / 2, .045, -.009), (L, .018, .018), 0)
+            if plate: flat(a, mat, rrect(plate[0], plate[1], c=(0, plate[2])), .006, lod=2)
+            return
         if plate:
             w, h, dz = plate
             with a.at(0, 0, dz, rx=90): a.extrude(mat, rrect(w, h, w * .22, a.seg(6, 2)), -.008, 0, b=.0015)
@@ -120,6 +122,11 @@ def flat(a, mat, ring, y=0.0, holes=(), u=0.0, v=0.0, s=1.0, lod=0):
     a.add(mat, np.c_[-P[:, 0], np.full(len(P), y), P[:, 1]], np.tile((0, 1.0, 0), (len(P), 1)), P, T)
 
 
+def patch(a, mat, x, y, z, w, h, side=1, off=.002):
+    """flat rectangle w x h centred at (x, y, z), 2 mm in front of a vertical face looking to +y (side = 1) or -y: stands in for plates, signs and displays in the coarse levels"""
+    with side_frame(a, x, y, z, side): flat(a, mat, rrect(w, h), off, lod=2)
+
+
 def few(ring, tol):
     """outline with fewer points, for the far level of detail"""
     from shapely.geometry import Polygon
@@ -127,7 +134,7 @@ def few(ring, tol):
 
 
 class _Coarse(dict):
-    """glyph outlines for LOD2: small signs switch to it 6 m away, so their graphics have to stay"""
+    """glyph outlines for LOD2: small signs switch to it 2-6 m away, so their graphics have to stay"""
     def __missing__(s, c): s[c] = {"p": [(few(o, .035), [few(h, .035) for h in hs]) for o, hs in _G[c]["p"]]}; return s[c]
 
 
@@ -176,7 +183,9 @@ def flame(n=5):
 
 def hose_sign(a, s=.20, t=.003):
     """fire hose sign, white on red: square plate with its back on y = 0, centred on the local origin; the pictogram stays at LOD1"""
-    if a.L == 2: a.box("door_red", (0, t / 2, -s / 2), (s, t, s), 0, skip="y"); return
+    if a.L == 2:
+        a.box("door_red", (0, t / 2, -s / 2), (s, t, s), 0, skip="y"); k = s / .20       # hose reel and flame as white patches of the same area
+        flat(a, "label_white", circle(.034 * k, 6, c=(.038 * k, .012 * k)), t + .002, lod=2); flat(a, "label_white", [(-.062 * k, -.040 * k), (-.018 * k, -.040 * k), (-.040 * k, .062 * k)], t + .002, lod=2); return
     a.extrude_y("door_red", rrect(s, s, .04 * s, a.seg(4, 1)), 0, t, b=.0006 if t > .002 else 0)
     k, q, n, m = s / .20, *((3, 32, 24) if a.L == 0 else (1, 14, 8)); w = lambda ring, holes=(), u=0, v=0, z=k: flat(a, "label_white", ring, t + (.0008 if a.L == 0 else .0020), holes, u, v, z, lod=1); ring = lambda r, n: np.array(circle(r, n)) + (.038, .010)
     w(rrect(.186, .186, .005, q), [rrect(.178, .178, .004, q)[::-1]]); w(*flame(5 if a.L == 0 else 2), u=-.0835 * k, v=-.040 * k, z=.076 * k)

@@ -23,8 +23,8 @@ def blend_normals(C, R, cc, cr, wc=.65, squash=(1, 1, .85), HC=None):
     return f
 
 
-def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=None, bumps_r=.06, wind=None, tint=None, r=None, v_jit=True, sag=0.0, trunk_tag=0, collar=.28, rings=True):
-    """tubes for a whole skeleton with about `budget` triangles: tolerance found by bisection"""
+def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=None, bumps_r=.06, wind=None, tint=None, r=None, v_jit=True, sag=0.0, trunk_tag=0, collar=.28, rings=True, foot=0.0):
+    """tubes for a whole skeleton with about `budget` triangles: tolerance found by bisection; foot = height up to which the trunk has twice as many sides"""
     ch = [c for c in sk.chains() if len(c) > 1]; rad = sk.R; H = sk.P[:, 2].max(); wd = wind or (lambda i: np.zeros(len(i)))
     def sides_of(q): return int(np.clip(round(3 + (sides[0] - 3) * (q / rad.max()) ** .55), sides[1], sides[0]))
     def plan(tol):
@@ -36,7 +36,7 @@ def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=N
                 for i in range(1, len(c)): q[i] = max(q[i], q[i - 1] - .22 * np.linalg.norm(sk.P[c[i]] - sk.P[c[i - 1]]))      # the trunk flows into its main limb: no ledge where the others leave
             big = np.nonzero(q > rmin)[0]
             if len(big) < 2: continue
-            c = c[:big[-1] + 1]; q = q[:big[-1] + 1]; k = rdp(np.column_stack([sk.P[c], q * 1.5]), np.maximum(tol * (q * .5 + .012), 1e-4)); k = np.union1d(k, np.nonzero(sk.tag[c] == 7)[0]) if rings else k; s = sides_of(q.max()); n += (len(k) - 1) * s * 2; o.append((c[k], q[k], s, c, k))
+            c = c[:big[-1] + 1]; q = q[:big[-1] + 1]; k = rdp(np.column_stack([sk.P[c], q * 1.5]), np.maximum(tol * (q * .5 + .012), 1e-4)); k = np.union1d(k, np.nonzero(sk.tag[c] == 7)[0]) if rings else k; s = sides_of(q.max()); n += (len(k) - 1 + (int((sk.P[c[k], 2] < foot).sum()) if c[0] == 0 else 0)) * s * 2; o.append((c[k], q[k], s, c, k))
         return o, n
     a, b = .02, 60.
     for _ in range(22):
@@ -49,7 +49,7 @@ def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=N
             for e in range(i, j + 1):
                 if e: on[full[e]] = lerp(sk.P[full[i]], sk.P[full[j]], (e - i) / (j - i))
     for c, q, s, _, _ in o:
-        P = sk.P[c].copy(); trunk = sk.par[c[0]] < 0; P[0] = P[0] if trunk else on.get(c[0], P[0]); tube(m, P, q, s, (tile, tile), flare if trunk else None, bumps if q.max() > bumps_r else None, (1, 1, 1) if tint is None else tint(c), wd(c), sk.phase[c[-1]] if hasattr(sk, "phase") else 0, 0 if trunk else r.uniform(0, 3), 1.0, 0 if trunk else collar)
+        P = sk.P[c].copy(); trunk = sk.par[c[0]] < 0; P[0] = P[0] if trunk else on.get(c[0], P[0]); tube(m, P, q, s, (tile, tile), flare if trunk else None, bumps if q.max() > bumps_r else None, (1, 1, 1) if tint is None else tint(c), wd(c), sk.phase[c[-1]] if hasattr(sk, "phase") else 0, 0 if trunk else r.uniform(0, 3), 1.0, 0 if trunk else collar, foot=foot if trunk else 0)
     return m
 
 
@@ -79,9 +79,9 @@ def fill(cd, C, R, cc, names, r, n, scale, tints, wind=(.1, .6), H=1.0):
 
 
 def rootfoot(r, n, reach, h, base):
-    """root ridges as part of the trunk surface: relative radius change for tube(bumps=…); reach (m) at ground level, h = height over which they fade, base = trunk radius there"""
-    a0 = r.uniform(0, 6.283); q = [(a0 + 6.283 * i / n + r.normal() * .22, reach * r.uniform(.45, 1.25) / base, r.uniform(.20, .34), h * r.uniform(.75, 1.35)) for i in range(n)]
-    def f(th, L, P): z = np.maximum(P[:, 2:], -.05); return sum(a * np.exp(-np.maximum(z, 0) / hh) * (1 - .55 * np.minimum(z, 0) / .05) * np.exp(-(np.angle(np.exp(1j * (th - t))) / (w * (1 + 1.5 * np.maximum(z, 0)))) ** 2) for t, a, w, hh in q) - .05 * np.exp(-np.maximum(z, 0) / h)
+    """root ridges as part of the trunk surface: relative radius change for tube(bumps=…); reach (m) at ground level, h = height over which they fade (they end softly, wide enough for the sides of the tube), base = trunk radius there"""
+    a0 = r.uniform(0, 6.283); q = [(a0 + 6.283 * i / n + r.normal() * .22, .86 * reach * r.uniform(.5, 1.2) / base, r.uniform(.32, .50), 2.3 * h * r.uniform(.75, 1.3)) for i in range(n)]
+    def f(th, L, P): z = np.maximum(P[:, 2:], -.05); return sum(a * np.clip(1 - np.maximum(z, 0) / hh, 0, 1) ** 2.2 * (1 - .35 * np.minimum(z, 0) / .05) * np.exp(-(np.angle(np.exp(1j * (th - t))) / (w * (1 + 1.2 * np.maximum(z, 0)))) ** 2) for t, a, w, hh in q) - .05 * np.exp(-np.maximum(z, 0) / h)
     return f
 
 
@@ -148,7 +148,7 @@ def broadleaf(key, H, W, trunk, r_base, n_limb, env, nclump, rad, names, mat, ba
     A, I = cloud(C, R, r, per, squash=(1, 1, squash)); A = A[A[:, 2] > z0 + .1]; nl = len(sk.P); sk.grow(A, r, step, di, dk, first=max(1, nt - 3), trop=trop, fork=fork); sk.tag[nt:] = [0] * (len(sk.P) - nt); sk.finish(exp_tip, r_base, keep=nt, smooth=smooth); taper(sk, nt, .22); cc = (lo + hi) / 2; cc[2] = cc[2] - .12 * (hi - lo)[2] if center_z is None else center_z; cr = (hi - lo) / 2; set_phase(sk, C, R)
     tg = {k: r.normal() for k in range(len(C))}; tn = tint or (lambda P, k, r, h, g: np.array([.86 + .10 * h + .06 * g, .86 + .08 * h + .04 * g, .80]) * r.uniform(.82, 1.08))
     tints = lambda P, k, r: np.clip(tn(P, k, r, float(np.clip(((P - cc) / cr)[2] * .5 + .5, 0, 1)), tg[int(k)]), 0, 1); cd = leafcards(sk, C, R, names, r, cards, cc, rmax, spacing, scale, w or dict(branch=.5, out=.8, rand=.5, up=.1), curl, tints=tints, tip_n=tip_n, z0=z0, squash=(1, 1, squash)); fill(cd, C, R, cc, fill_names or names, r, nfill, fscale, tints, H=H); fd = Field(cd, field)
-    bn = blend_normals(C, R, cc, cr * (1, 1, 1.0), wc, (1, 1, squash), HC); L = Mesh(); foliage(L, cd, bn, (cells, 1), bend, fd, ao=ao, shade=shade); B = Mesh(); ph = [(k, s, r.uniform(0, 6.283)) for k, s in lobes]; rf = rootfoot(r, nroot, min(.34, r_base * 1.15), min(.30, .06 + r_base * .75), r_base * (1 + flare[0])) if nroot else None; bf = (lambda th, L, P: bumps(th, L, P) + rf(th, L, P)) if bumps and rf else rf or bumps; branches(sk, B, tile, wood, (max(sides, 24) if nroot else sides, 3), flare=(*flare, ph), bumps=bf, bumps_r=min(bumps_r, r_base * .8) if nroot else bumps_r, wind=wind_of(sk), r=r); occlude_bark(B, fd)
+    bn = blend_normals(C, R, cc, cr * (1, 1, 1.0), wc, (1, 1, squash), HC); L = Mesh(); foliage(L, cd, bn, (cells, 1), bend, fd, ao=ao, shade=shade); B = Mesh(); ph = [(k, s, r.uniform(0, 6.283)) for k, s in lobes]; rf = rootfoot(r, nroot, min(.34, r_base * 1.15), min(.30, .06 + r_base * .75), r_base * (1 + flare[0])) if nroot else None; bf = (lambda th, L, P: bumps(th, L, P) + rf(th, L, P)) if bumps and rf else rf or bumps; branches(sk, B, tile, wood, (max(sides, 24) if nroot else sides, 3), flare=(*flare, ph), bumps=bf, bumps_r=min(bumps_r, r_base * .8) if nroot else bumps_r, wind=wind_of(sk), r=r, foot=.5); occlude_bark(B, fd)
     return lower(dict(lods=[{mat: L, bark: B}], size=(H, W), sk=sk, cards=cd, clumps=(C, R), field=fd, normals=bn, r=r, crown=(cc, cr), flare=(*flare, ph)), mat, bark, tile, bend=bend, ao=ao, shade=shade, **(lod or {}))
 
 
@@ -180,9 +180,9 @@ def _(): return broadleaf("olive_b", 4.0, 4.1, .70, .195, 3, ellipsoid((0, 0, 2.
 
 CAROB = ["carob0", "carob1", "carob2"]
 @tree("carob_a")
-def _(): return broadleaf("carob_a", 5.4, 7.4, 1.15, .25, 6, ellipsoid((0, 0, 2.85), 3.7, 3.5, 2.5, 1.45, 2.4), 70, (.68, 1.08), CAROB, "leaf_carob", "bark_brown", 1.0, 3950, scale=(1.05, 1.5), nfill=380, fscale=(1.45, 1.9), nroot=6, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .18, 1.6, .7, .10, 7), bumps_r=.09, curl=(-.1, .9), w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.015, spacing=.06, tint=tone_of((.70, .74, .66), (.16, .12, .08), (.06, .05, .03)), wood=3900, gap=.95, spread=(38, 70), limb=2.0, wob=.6, trunk_wob=.22, center_z=2.2)
+def _(): return broadleaf("carob_a", 5.4, 7.4, 1.15, .25, 6, ellipsoid((0, 0, 2.85), 3.7, 3.5, 2.5, 1.45, 2.4), 70, (.68, 1.08), CAROB, "leaf_carob", "bark_brown", 1.0, 3950, scale=(1.05, 1.5), nfill=380, fscale=(1.45, 1.9), nroot=6, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .13, 1.9, .5, .05, 7), bumps_r=.09, ring=.09, curl=(-.1, .9), w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.015, spacing=.06, tint=tone_of((.70, .74, .66), (.16, .12, .08), (.06, .05, .03)), wood=3900, gap=.95, spread=(38, 70), limb=2.0, wob=.6, trunk_wob=.22, center_z=2.2)
 @tree("carob_b")
-def _(): return broadleaf("carob_b", 4.3, 5.2, .80, .18, 5, ellipsoid((0, 0, 2.15), 2.6, 2.45, 2.1, 1.3, 2.3), 52, (.52, .88), CAROB, "leaf_carob", "bark_brown", 1.0, 3500, scale=(.92, 1.3), nfill=280, fscale=(1.3, 1.7), nroot=5, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .18, 1.6, .7, .10, 8), bumps_r=.09, w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.014, spacing=.09, tint=tone_of((.72, .74, .62), (.16, .12, .06), (.07, .05, .03)), wood=3900, gap=.95, spread=(34, 70), limb=1.5, wob=.6, trunk_wob=.16, center_z=1.6)
+def _(): return broadleaf("carob_b", 4.3, 5.2, .80, .18, 5, ellipsoid((0, 0, 2.15), 2.6, 2.45, 2.1, 1.3, 2.3), 52, (.52, .88), CAROB, "leaf_carob", "bark_brown", 1.0, 3500, scale=(.92, 1.3), nfill=280, fscale=(1.3, 1.7), nroot=5, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .13, 1.7, .5, .05, 8), bumps_r=.09, ring=.08, w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.014, spacing=.09, tint=tone_of((.72, .74, .62), (.16, .12, .06), (.07, .05, .03)), wood=3900, gap=.95, spread=(34, 70), limb=1.5, wob=.6, trunk_wob=.16, center_z=1.6)
 
 
 EUC = ["euc0", "euc1", "euc0", "euc2", "euc1", "eucb1"]; EUCB = dict(big={"euc0": "eucb0", "euc1": "eucb1", "euc2": "eucb1"})
@@ -199,7 +199,7 @@ def _(): return broadleaf("jacaranda_a", 8.0, 7.6, 2.2, .15, 4, ellipsoid((0, 0,
 
 PINE = ["pine0", "pine1", "pine2"]
 @tree("pine_aleppo_a")
-def _(): return broadleaf("pine_aleppo_a", 10.8, 8.0, 4.6, .21, 4, ellipsoid((.5, .2, 7.8), 3.9, 3.7, 2.9, 2.2, 2.2, .16, 4), 0, None, PINE, "leaf_pine", "bark_pine", 1.0, 3820, z0=5.2, head=(15, (.85, 1.45), 6, (.38, .66)), per=34, step=.20, di=2.2, dk=.30, scale=(1.0, 1.4), nfill=130, fill_names=["pineb0", "pineb1"], lod=dict(big={"pine0": "pineb0", "pine1": "pineb1", "pine2": "pineb0"}), fscale=(.95, 1.25), fork=.9, nroot=4, flare=(.26, .30), lobes=((3, .14), (5, .08)), smooth=40, rmax=.016, spacing=.026, tint=tone_of((.72, .74, .66), (.20, .18, .12), (.08, .06, .04), (.76, 1.06)), wood=5600, gap=1.12, squash=.72, spread=(34, 70), limb=2.6, wob=.5, trunk_wob=.10, lean=.8, exp_tip=.0058, w=dict(branch=.45, out=.75, rand=.5, up=.45), curl=(-.3, .3), wc=.75, bend=.55, inner=.2, center_z=6.8, ao=(.10, 1.0, 1.05), shade=.25)
+def _(): return broadleaf("pine_aleppo_a", 10.8, 7.8, 3.3, .19, 5, ellipsoid((.35, .2, 7.35), 3.9, 3.6, 3.4, 3.3, 2.1, .24, 4), 0, None, PINE, "leaf_pine", "bark_pine", 1.0, 6500, z0=3.7, head=(24, (.62, 1.10), 5, (.28, .50)), per=30, step=.20, di=2.0, dk=.30, scale=(.74, 1.08), cells=1, nfill=170, fill_names=["pineb0", "pineb1"], lod=dict(big={"pine0": "pineb0", "pine1": "pineb1", "pine2": "pineb0"}), fscale=(.70, .95), fork=.8, nroot=4, flare=(.26, .30), lobes=((3, .14), (5, .08)), smooth=30, rmax=.016, spacing=.020, tint=tone_of((.72, .74, .66), (.20, .18, .12), (.08, .06, .04), (.76, 1.06)), wood=6200, gap=1.16, squash=.72, spread=(30, 66), limb=1.7, wob=.32, trunk_wob=.13, lean=.6, exp_tip=.0056, w=dict(branch=.45, out=.65, rand=.6, up=.5), curl=(-.3, .3), wc=.75, bend=.60, inner=.25, center_z=6.6, ao=(.12, 1.0, 1.0), shade=.22)
 
 
 @tree("blossom_pink_a")
@@ -245,7 +245,7 @@ def column(key, H, prof, names, mat, bark, ncards, r_base, bare=.25, tuft=(.20, 
     for i in range(44): v = i / 44; z = H * (.86 + .125 * v); a = i * ga; o = np.array([math.cos(a), math.sin(a), 0]); k = len(C) - 1; c = names[i % len(names)]; p = ax(z) + UP * z + o * .02; d = unit(UP + o * .16 * (1 - v)); cd.add(c, p, d, o, fit(c, p, d, scale[0]), 0, .3, 0, np.clip(tn(ax(z) + UP * z, k, r, 1., 0.), 0, 1), .3, .5, k)
     fd = Field(cd, field); bn0 = blend_normals(C, R, cc, cr, .5, (1, 1, tall))
     def bn(P, k): a = P - np.stack([np.sin(P[:, 2] / H * 2.6 + 1) * lean * P[:, 2] / H, np.cos(P[:, 2] / H * 2.1) * lean * P[:, 2] / H, P[:, 2]], 1); return unit(bn0(P, k) * .55 + unit(a + UP * .18 * np.linalg.norm(a, axis=1, keepdims=True)) * .6)
-    L = Mesh(); foliage(L, cd, bn, (2, 1), bend, fd, ao=(.12, 1.0, .85), shade=.2); B = Mesh(); branches(sk, B, 1.0, 1500, (12, 3), flare=(.35, .16, [(3, .3, 1.), (5, .2, 2.)]), wind=wind_of(sk, .5), r=r, rmin=.004); occlude_bark(B, fd); return lower(dict(lods=[{mat: L, bark: B}], size=(H, 2 * max(w_)), sk=sk, cards=cd, clumps=(C, R), field=fd, normals=bn, r=r, crown=(cc, cr)), mat, bark, 1.0, (160, 2290), (24, 320), bend, (.12, 1.0, .85), .2, sx=(1.5, 1.7), axis=lambda z: np.stack([np.sin(z / H * 2.6 + 1) * lean * z / H, np.cos(z / H * 2.1) * lean * z / H, z], 1))
+    L = Mesh(); foliage(L, cd, bn, (2, 1), bend, fd, ao=(.12, 1.0, .85), shade=.2); B = Mesh(); branches(sk, B, 1.0, 1500, (12, 3), flare=(.35, .16, [(3, .3, 1.), (5, .2, 2.)]), wind=wind_of(sk, .5), r=r, rmin=.004, foot=.4); occlude_bark(B, fd); return lower(dict(lods=[{mat: L, bark: B}], size=(H, 2 * max(w_)), sk=sk, cards=cd, clumps=(C, R), field=fd, normals=bn, r=r, crown=(cc, cr)), mat, bark, 1.0, (160, 2290), (24, 320), bend, (.12, 1.0, .85), .2, sx=(1.5, 1.7), axis=lambda z: np.stack([np.sin(z / H * 2.6 + 1) * lean * z / H, np.cos(z / H * 2.1) * lean * z / H, z], 1))
 
 
 CYP = ["cypress0", "cypress1", "cypress2"]
@@ -266,7 +266,7 @@ def conifer(key, H, prof, clear, nclump, rad, names, mat, bark, ncards, r_base, 
     C, R = np.array(C), np.array(R); sk = Skeleton(); zz = np.unique(np.r_[-.22, 0, .04, .09, .16, .25, .37, .52, np.arange(.75, .93 * H, step)]); L0 = lambda z: np.array([math.sin(z / H * 3 + fl[3]) - math.sin(fl[3]), math.cos(z / H * 2.4) - 1, 0]) * lean * z / H; sk.path(np.array([L0(max(z, 0)) + UP * z for z in zz]), tag=7); nt = len(sk.P)
     if twin: j = int(np.searchsorted(zz, H * .34)); p0 = sk.P[j]; sk.path(spline([p0, p0 + np.array([twin * .5, twin * .2, H * .09]), p0 + np.array([twin * .9, twin * .45, H * .26]), p0 + np.array([twin * .95, twin * .5, H * .50])], step), j)
     first = int(np.searchsorted(zz, clear * .75)); A, _ = cloud(C, R, r, per, squash=(1, 1, tall)); A = A[A[:, 2] > clear * .7]; sk.grow(A, r, step, 2.6, .42, trop=(0, 0, .10), first=first, inertia=.5); sk.tag[nt:] = [0] * (len(sk.P) - nt); sk.finish(.0062, r_base, keep=nt, smooth=5); sk.R[:nt] = np.minimum(sk.R[:nt], np.interp(zz, [0, H * .93], [r_base, .02])); set_phase(sk, C, R); cc = np.array([0, 0, clear + (H - clear) * .36]); cr = np.array([max(w_), max(w_), (H - clear) * .66]); tg = r.normal(size=len(C)); tints = lambda P, k, r: np.clip(tint(P, k, r, float(np.clip((P[2] - clear) / (H - clear), 0, 1)), tg[int(k)]), 0, 1)
-    cd = leafcards(sk, C, R, names, r, ncards, cc, .020, .10, scale, w or dict(branch=.45, out=.55, rand=.35, up=.65), curl, tints=tints, squash=(1, 1, tall), z0=clear * .55, tip_n=2); fill(cd, C, R, cc, names, r, nfill, (1.3, 1.8), tints, H=H); fd = Field(cd, field); bn = blend_normals(C, R, cc, cr, .72, (1, 1, tall)); L = Mesh(); foliage(L, cd, bn, (2, 1), bend, fd, ao=(.12, 1.0, .9), shade=.2); B = Mesh(); rf = rootfoot(r, 5, r_base * .9, .22, r_base * 1.3); fl_ = flutes(((3, .5), (5, .3)), .12, 3., .3, .04, key); branches(sk, B, 1.0, wood, (24, 3), flare=(.30, .28, [(3, .35, 1.), (5, .25, 2.), (7, .1, 0.)]), wind=wind_of(sk, .5), r=r, bumps=lambda th, L, P: fl_(th, L, P) + rf(th, L, P), bumps_r=.10); occlude_bark(B, fd)
+    cd = leafcards(sk, C, R, names, r, ncards, cc, .020, .10, scale, w or dict(branch=.45, out=.55, rand=.35, up=.65), curl, tints=tints, squash=(1, 1, tall), z0=clear * .55, tip_n=2); fill(cd, C, R, cc, names, r, nfill, (1.3, 1.8), tints, H=H); fd = Field(cd, field); bn = blend_normals(C, R, cc, cr, .72, (1, 1, tall)); L = Mesh(); foliage(L, cd, bn, (2, 1), bend, fd, ao=(.12, 1.0, .9), shade=.2); B = Mesh(); rf = rootfoot(r, 5, r_base * .9, .22, r_base * 1.3); fl_ = flutes(((3, .5), (5, .3)), .12, 3., .3, .04, key); branches(sk, B, 1.0, wood, (24, 3), flare=(.30, .28, [(3, .35, 1.), (5, .25, 2.), (7, .1, 0.)]), wind=wind_of(sk, .5), r=r, bumps=lambda th, L, P: fl_(th, L, P) + rf(th, L, P), bumps_r=.10, foot=.5); occlude_bark(B, fd)
     return lower(dict(lods=[{mat: L, bark: B}], size=(H, 2 * max(w_)), sk=sk, cards=cd, clumps=(C, R), field=fd, normals=bn, r=r, crown=(cc, cr)), mat, bark, 1.0, (1100, 1790), (90, 290), bend, (.12, 1.0, .9), .2, sx=(1.25, 1.35), axis=lambda z: np.stack([0 * z, 0 * z, z], 1))
 
 
@@ -286,8 +286,8 @@ def arc(p, az, el, L, drop, n, side=0.0, pw=1.6):
 def frond_up(pts): T = np.gradient(pts, axis=0); h = np.array([T[0][0], T[0][1], 0]); h = unit(h) if np.linalg.norm(h) > 1e-4 else np.array([1., 0, 0]); u = np.cross(np.cross(h, UP), T); return unit(np.where((u @ UP)[:, None] < -.2, u, u))
 
 
-def trunk(m, H, r_of, r, lean=.15, sides=16, step=.28, flare=None, bumps=None, z1=None, wind=.35, tile=1.0, top=None, tint=(1, 1, 1)):
-    z = np.unique(np.r_[-.2, 0, .07, .16, .3, .5, np.arange(.75, H, step), H]); a, b = r.uniform(0, 6.283), r.uniform(0, 6.283); ax = lambda q: np.stack([np.sin(q / H * 2.2 + a) - math.sin(a), np.cos(q / H * 1.9 + b) - math.cos(b), 0 * q], -1) * lean * (np.maximum(q, 0) / H)[..., None]; P = ax(z) + z[:, None] * UP; tube(m, P, r_of(np.maximum(z, 0)), sides, (tile, tile), flare, bumps, tint=tint, wind=wind * (np.maximum(z, 0) / H) ** 2, ph=.1, close=True); return lambda q: ax(np.asarray(q, float)) + np.asarray(q, float)[..., None] * UP
+def trunk(m, H, r_of, r, lean=.15, sides=16, step=.28, flare=None, bumps=None, z1=None, wind=.35, tile=1.0, top=None, tint=(1, 1, 1), foot=0.0):
+    z = np.unique(np.r_[-.2, 0, .07, .16, .3, .5, np.arange(.75, H, step), H]); a, b = r.uniform(0, 6.283), r.uniform(0, 6.283); ax = lambda q: np.stack([np.sin(q / H * 2.2 + a) - math.sin(a), np.cos(q / H * 1.9 + b) - math.cos(b), 0 * q], -1) * lean * (np.maximum(q, 0) / H)[..., None]; P = ax(z) + z[:, None] * UP; tube(m, P, r_of(np.maximum(z, 0)), sides, (tile, tile), flare, bumps, tint=tint, wind=wind * (np.maximum(z, 0) / H) ** 2, ph=.1, close=True, foot=foot); return lambda q: ax(np.asarray(q, float)) + np.asarray(q, float)[..., None] * UP
 
 
 def boots(m, axis, r_of, z0, z1, r, dz=.021, w=.16, h=.17, out=.035, tint=lambda u, r: np.array([1, .92, .8]), k=.30, up=.6, closed=True):
@@ -302,7 +302,7 @@ def sphere_out(c, k=.55): c = np.asarray(c, float); return lambda P: unit(unit(P
 
 
 def washingtonia(key, H, r0, r1, nfan, ndead, skirt, petiole=(.80, 1.20), size=(.98, 1.20), lean=.35, base=.62):
-    r = rng_of(key); B, L, D, S = Mesh(), Mesh(), Mesh(), Mesh(); zt = H - 1.75; rad = lambda z: np.interp(z, [0, .12 * zt, .5 * zt, zt], [r0 * 1.18, r0, (r0 + r1) / 2, r1]); ax = trunk(B, zt, rad, r, lean, 18, .22, (base, .30, [(3, .10, 1.), (7, .06, 2.)]), wind=.30); T = ax(zt); cc = T + UP * .55; out = sphere_out(cc - UP * .5, .35)
+    r = rng_of(key); B, L, D, S = Mesh(), Mesh(), Mesh(), Mesh(); zt = H - 1.75; rad = lambda z: np.interp(z, [0, .12 * zt, .5 * zt, zt], [r0 * 1.18, r0, (r0 + r1) / 2, r1]); ax = trunk(B, zt, rad, r, lean, 20, .22, (base, .30, [(3, .10, 1.), (7, .06, 2.), (12, .035, .5)]), wind=.30, foot=.5); T = ax(zt); cc = T + UP * .55; out = sphere_out(cc - UP * .5, .35)
     fans = []
     for i in range(nfan):
         u = (i + .5) / nfan; az = i * 2.39996 + r.normal() * .12; el = math.radians(np.interp(u, [0, .25, .6, 1], [84, 58, 14, -48]) + r.normal() * 7); l = r.uniform(*petiole) * (.72 + .28 * min(1, u * 3)); p0 = T + UP * (.42 - .50 * u) + np.array([math.cos(az), math.sin(az), 0]) * r1 * .55; q = arc(p0, az, el, l, math.radians(np.interp(u, [0, 1], [14, 46])), 5, r.normal() * .15); d = unit(q[-1] - q[-2]); up = frond_up(q)[-1]; X = np.cross(d, up); hang = math.radians(np.interp(u, [0, .10, .35, .75, 1], [4, 22, 46, 54, 34]) + r.normal() * 9); tl = r.normal() * .30; d = unit(turn(d[None], X[None], np.array([-hang]))[0]); up = unit(np.cross(X, d)); up = turn(up[None], d[None], np.array([tl]))[0]; s = r.uniform(*size) * (.80 + .20 * min(1, u * 3)); fans.append((q, d, up, s, u, i))
@@ -329,9 +329,9 @@ def washingtonia(key, H, r0, r1, nfan, ndead, skirt, petiole=(.80, 1.20), size=(
 def cone(m, T, r1, h): tube(m, [T - UP * .05, T + UP * h * .5, T + UP * h], [r1, r1 * .7, r1 * .18], 8, (1, 1), close=True)
 
 
-def feather_palm(key, H, zt, r_of, nf, L, cells, mat, el, drop, strips, sides=16, lean=.25, boot=None, dead=0, wide=1.0, bend=.35, tint=None, rach=(.026, .006), rach_mat="palm_petiole", pw=1.6, base=.30, lift=.30, size=4.0, seg=9, flare_h=.25, step=.22, side=.12, roll=.6, barkid="bark_palm", out_k=.6, bumps=None):
+def feather_palm(key, H, zt, r_of, nf, L, cells, mat, el, drop, strips, sides=20, lean=.25, boot=None, dead=0, wide=1.0, bend=.35, tint=None, rach=(.026, .006), rach_mat="palm_petiole", pw=1.6, base=.30, lift=.30, size=4.0, seg=9, flare_h=.25, step=.22, side=.12, roll=.6, barkid="bark_palm", out_k=.6, bumps=None):
     """date palms, queen palm.  el / drop: tables over the age u (0 = youngest, upright); strips = [(V angle, width)…] planes of leaflets per frond"""
-    r = rng_of(key); B, S, M, D = Mesh(), Mesh(), Mesh(), Mesh(); ax = trunk(B, zt, r_of, r, lean, sides, step, (base, flare_h, [(4, .10, 1.), (7, .06, 2.)]), bumps, wind=.25, tint=(.52, .46, .40) if boot else (1, 1, 1)); T = ax(zt); fr = []; cd = Cards(); R1 = float(r_of(np.array(zt))); cc = T + UP * .3; out = sphere_out(cc - UP * 1.2, out_k)
+    r = rng_of(key); B, S, M, D = Mesh(), Mesh(), Mesh(), Mesh(); ax = trunk(B, zt, r_of, r, lean, sides, step, (base, flare_h, [(4, .10, 1.), (7, .06, 2.), (12, .035, .5)]), bumps, wind=.25, tint=(.50, .46, .42) if boot else (1, 1, 1), foot=.5); r_foot = lambda z: r_of(z) * (1 + base * np.exp(-z / flare_h)); T = ax(zt); fr = []; cd = Cards(); R1 = float(r_of(np.array(zt))); cc = T + UP * .3; out = sphere_out(cc - UP * 1.2, out_k)
     for i in range(nf):
         u = (i + .5) / nf; az = i * 2.39996 + r.normal() * .10; e = math.radians(np.interp(u, *el) + r.normal() * 4); dr = math.radians(np.interp(u, *drop) * r.uniform(.85, 1.15)); l = L * r.uniform(.90, 1.06) * np.interp(u, [0, .12, .3, 1], [.62, .85, 1, .94]); p0 = T + UP * (lift * (1 - u) - .12 * u) + np.array([math.cos(az), math.sin(az), 0]) * R1 * (.25 + .6 * u); q = arc(p0, az, e, l, dr, seg, r.normal() * side, pw); fr.append((q, u, i, cells[int(r.integers(len(cells)))], r.normal() * roll))
         for j in range(1, seg, 2): cd.add("ficus0", q[j], unit(q[j + 1] - q[j]), UP, 1.6)
@@ -342,15 +342,15 @@ def feather_palm(key, H, zt, r_of, nf, L, cells, mat, el, drop, strips, sides=16
         n = seg - 1; tube(S, q[:n + 1] - up[:n + 1] * .004, np.interp(np.linspace(0, 1, n + 1), [0, .08, .3, 1], [rach[0] * 1.7, rach[0], rach[0] * .62, rach[1]]), 4, (.5, .5), wind=(np.linspace(.06, .85, seg + 1) ** 1.2)[:n + 1], ph=ph, ao=ao(q[:n + 1]))
     for i in range(dead):
         az = i * 2.39996 * 1.7 + 1; q = arc(T + np.array([math.cos(az), math.sin(az), 0]) * R1 * .9 - UP * .15, az, math.radians(-28), L * .72, math.radians(58), 6, 0, .7); frond(D, "date_dead", q, frond_up(q), .5, 1.0, out, .3, np.array([1, .95, .9]) * r.uniform(.75, 1), ao, np.linspace(.05, .5, 7), (i * .37) % 1)
-    for zz, kw in boot or (): boots(B, ax, r_of, *zz, r, **kw)
+    for zz, kw in boot or (): boots(B, ax, r_foot, *zz, r, **kw)
     cone(B, T, R1 * .95, lift + .15); occlude_bark(B, fd, .2); lods = [{mat: M, barkid: B, rach_mat: S, **({"leaf_palm_dead": D} if dead else {})}]
     def level(lv, wf=1.0):
-        B, S, M, D = Mesh(), Mesh(), Mesh(), Mesh(); trunk(B, zt, (lambda z: np.asarray(r_of(z)) * 1.07) if boot else r_of, rng_of(key), lean, (sides, 9, 5)[lv], (step, .8, 3.)[lv], (base, flare_h, []), wind=.25, tint=((.60, .54, .47), (.80, .72, .62))[lv - 1] if boot else (1, 1, 1)); k = 1 if lv == 1 else max(1, round(nf / 34)); idx = [0, 2, 4, 6, 7, 9] if lv == 1 else [0, 3, 6, 9]
+        B, S, M, D = Mesh(), Mesh(), Mesh(), Mesh(); trunk(B, zt, (lambda z: np.asarray(r_of(z)) * 1.07) if boot else r_of, rng_of(key), lean, (sides, 9, 5)[lv], (step, .8, 3.)[lv], (base, flare_h, []), wind=.25, tint=((.58, .54, .49), (.77, .72, .65))[lv - 1] if boot else (1, 1, 1)); k = 1 if lv == 1 else max(1, round(nf / 34)); idx = [0, 2, 4, 6, 7, 9] if lv == 1 else [0, 3, 6, 9]
         for q, u, i, c, ro in fr[::k]:
             up = frond_up(q); t = np.clip(tint(u, r), 0, 1) if tint else np.ones(3); ph = (i * .618) % 1; W = CE[c]["win"]; sc = np.linalg.norm(np.diff(q, axis=0), axis=1).sum() / W[3]; w = np.linspace(.06, .85, seg + 1) ** 1.2; p = q[idx]
             for f, wd in (strips if lv == 1 and len(strips) > 2 else strips[:1]): frond(M, c, p, up[idx], f * .8, wide * wd * sc * (1, 1.05, 1.15 + .15 * (k > 1))[lv] * wf, out, bend, t * .95, ao, w[idx], ph, roll=ro)
             if lv == 1: tube(S, p[[0, 1, 3]], [rach[0] * 1.5, rach[0] * .8, rach[1]], 3, (.5, .5), wind=w[idx][[0, 1, 3]], ph=ph, ao=ao(p[[0, 1, 3]]))
-        for zz, kw in (boot or ()) if lv == 1 else (): boots(B, ax, r_of, *zz, r, **{**kw, "dz": kw["dz"] * 2.6, "w": kw["w"] * 1.5, "h": kw["h"] * 1.5, "closed": False})
+        for zz, kw in (boot or ()) if lv == 1 else (): boots(B, ax, r_foot, *zz, r, **{**kw, "dz": kw["dz"] * 2.6, "w": kw["w"] * 1.5, "h": kw["h"] * 1.5, "closed": False})
         for i in range(dead if lv == 1 else 0): az = i * 2.39996 * 1.7 + 1; q = arc(T + np.array([math.cos(az), math.sin(az), 0]) * R1 * .9 - UP * .15, az, math.radians(-28), L * .72, math.radians(58), 3, 0, .7); frond(D, "date_dead", q, frond_up(q), .5, 1.0, out, .3, np.array([1, .95, .9]) * .85, ao, np.linspace(.05, .5, 4), (i * .37) % 1)
         occlude_bark(B, fd, .2); return {mat: M, barkid: B, **({rach_mat: S} if lv == 1 else {}), **({"leaf_palm_dead": D} if lv == 1 and dead else {})}
     from look import weigh
@@ -368,20 +368,20 @@ def _(): return washingtonia("washingtonia_b", 8.2, .27, .21, 50, 250, 3.3, peti
 
 @tree("date_palm_a")
 def _():
-    rad = lambda z: np.interp(z, [0, .5, 4.6, 5.6], [.215, .195, .185, .215]); gr = lambda u, r: np.array([.92, .84, .72]) * (1 - .10 * u); br = lambda u, r: np.array([1, .80, .58])
-    return feather_palm("date_palm_a", 8.9, 5.6, rad, 58, 3.75, ["date0", "date1"], "leaf_date", ([0, .15, .5, .85, 1], [86, 72, 44, 10, -10]), ([0, .3, 1], [22, 62, 74]), ((.55, 1.0), (.12, 1.0)), lean=.35, boot=[((.12, 4.7), dict(dz=.0140, w=.19, h=.155, out=.030, tint=gr)), ((4.7, 5.75), dict(dz=.0135, w=.15, h=.24, out=.085, tint=br, up=.8))], tint=lambda u, r: np.array([.84, .88, .84]) + np.array([.10, .08, .02]) * (1 - u) * r.uniform(.4, 1), size=7.0, bend=.30)
+    rad = lambda z: np.interp(z, [0, .5, 4.6, 5.6], [.215, .195, .185, .215]); gr = lambda u, r: np.array([.86, .82, .75]) * (1 - .10 * u); br = lambda u, r: np.array([.92, .80, .64])
+    return feather_palm("date_palm_a", 8.9, 5.6, rad, 58, 3.75, ["date0", "date1"], "leaf_date", ([0, .15, .5, .85, 1], [86, 72, 44, 10, -10]), ([0, .3, 1], [22, 62, 74]), ((.55, 1.0), (.12, 1.0)), lean=.35, boot=[((.02, 4.7), dict(dz=.0140, w=.19, h=.155, out=.030, tint=gr)), ((4.7, 5.75), dict(dz=.0135, w=.15, h=.24, out=.085, tint=br, up=.8))], tint=lambda u, r: np.array([.84, .88, .84]) + np.array([.10, .08, .02]) * (1 - u) * r.uniform(.4, 1), size=7.0, bend=.30)
 
 
 @tree("date_palm_b")
 def _():
-    rad = lambda z: np.interp(z, [0, .5, 2.9, 3.9], [.235, .215, .205, .235]); gr = lambda u, r: np.array([.90, .82, .70]) * (1 - .10 * u); br = lambda u, r: np.array([1, .80, .58])
-    return feather_palm("date_palm_b", 7.1, 3.9, rad, 50, 3.6, ["date1", "date0"], "leaf_date", ([0, .15, .5, .85, 1], [86, 70, 40, 4, -22]), ([0, .3, 1], [26, 66, 76]), ((.55, 1.0), (.12, 1.0)), lean=.22, boot=[((.12, 3.0), dict(dz=.0135, w=.20, h=.165, out=.038, tint=gr)), ((3.0, 4.05), dict(dz=.0130, w=.16, h=.26, out=.10, tint=br, up=.8))], tint=lambda u, r: np.array([.82, .88, .86]) + np.array([.10, .08, .02]) * (1 - u) * r.uniform(.4, 1), size=6.8, bend=.30, dead=6)
+    rad = lambda z: np.interp(z, [0, .5, 2.9, 3.9], [.235, .215, .205, .235]); gr = lambda u, r: np.array([.84, .80, .73]) * (1 - .10 * u); br = lambda u, r: np.array([.92, .80, .64])
+    return feather_palm("date_palm_b", 7.1, 3.9, rad, 50, 3.6, ["date1", "date0"], "leaf_date", ([0, .15, .5, .85, 1], [86, 70, 40, 4, -22]), ([0, .3, 1], [26, 66, 76]), ((.55, 1.0), (.12, 1.0)), lean=.22, boot=[((.02, 3.0), dict(dz=.0135, w=.20, h=.165, out=.038, tint=gr)), ((3.0, 4.05), dict(dz=.0130, w=.16, h=.26, out=.10, tint=br, up=.8))], tint=lambda u, r: np.array([.82, .88, .86]) + np.array([.10, .08, .02]) * (1 - u) * r.uniform(.4, 1), size=6.8, bend=.30, dead=6)
 
 
 @tree("canary_palm_a")
 def _():
-    rad = lambda z: np.interp(z, [0, .3, 1.0, 1.7], [.36, .33, .33, .40]); br = lambda u, r: np.array([.96, .78, .58])
-    return feather_palm("canary_palm_a", 5.2, 1.7, rad, 84, 3.55, ["date0", "date1"], "leaf_date", ([0, .12, .45, .8, 1], [88, 74, 46, 12, -16]), ([0, .3, 1], [24, 70, 92]), ((.60, 1.0), (.14, 1.0)), lean=.05, boot=[((.06, 1.85), dict(dz=.0095, w=.17, h=.17, out=.055, tint=br))], tint=lambda u, r: np.array([.62, .72, .50]) + np.array([.12, .10, .03]) * (1 - u) * r.uniform(.4, 1), size=6.8, bend=.35, rach=(.030, .007))
+    rad = lambda z: np.interp(z, [0, .3, 1.0, 1.7], [.36, .33, .33, .40]); br = lambda u, r: np.array([.88, .77, .62])
+    return feather_palm("canary_palm_a", 5.2, 1.7, rad, 84, 3.55, ["date0", "date1"], "leaf_date", ([0, .12, .45, .8, 1], [88, 74, 46, 12, -16]), ([0, .3, 1], [24, 70, 92]), ((.60, 1.0), (.14, 1.0)), lean=.05, boot=[((.02, 1.85), dict(dz=.0095, w=.17, h=.17, out=.055, tint=br))], tint=lambda u, r: np.array([.62, .72, .50]) + np.array([.12, .10, .03]) * (1 - u) * r.uniform(.4, 1), size=6.8, bend=.35, rach=(.030, .007))
 
 
 @tree("queen_palm_a")

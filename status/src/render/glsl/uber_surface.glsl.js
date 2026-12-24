@@ -79,10 +79,11 @@ Surf surface(vec3 V, float dist, float ssao) {
     else {
       t = texGrad(l, uvm, dx, dy);
       #if QUALITY >= 1
-      if ((fl & F_GRAIN) != 0 && s.metal < .5) { // lacquered wood is evenly glossy: keep the pores of the roughness map, flatten its clouds (> 10 cm), which lamps would show as stains
+      if (((fl & F_GRAIN) != 0 || (m0.a < .45 && (fl & F_WET) == 0)) && s.metal < .5) { // lacquered wood, polished stone and concrete are evenly glossy: keep the pores of the roughness map, flatten its clouds (> 10 cm), which lamps would show as stains
         float lod = max(log2(float(textureSize(uArhArr, 0).x)) - 5., 0.); t.arh.g += (textureLod(uArhArr, vec3(.5, .5, l), 12.).g - textureLod(uArhArr, vec3(uvm, l), lod).g) * .7; }
-      if (s.aniso > .05) { // brushed metal: the lobe holds the scratches; a ground sheet has no streaks wider than a few millimetres, they would tear every lamp into strips
-        float size = float(textureSize(uNormalArr, 0).x), lod = log2(max(size * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 128.)); t.dh = (t.dh - slopeOf(textureLod(uNormalArr, vec3(uvm, l), lod).xyz)) * .6; t.arh.g += (textureLod(uArhArr, vec3(.5, .5, l), 12.).g - textureLod(uArhArr, vec3(uvm, l), lod).g) * .8; }
+      if (s.aniso > .05) { // brushed metal: the lobe holds the scratches; a ground sheet has no streaks wider than a few millimetres, they would tear every lamp into strips. Its scratches are ten times finer than the texels, so what a pixel sees of them averages out sooner than in the picture
+        float keep = mix(1., .25, smoothstep(.0004, .003, dist * uPixelAngle));
+        float size = float(textureSize(uNormalArr, 0).x), lod = log2(max(size * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 128.)); t.dh = (t.dh - slopeOf(textureLod(uNormalArr, vec3(uvm, l), lod).xyz)) * .6 * keep; float mean = textureLod(uArhArr, vec3(.5, .5, l), 12.).g; t.arh.g = mean + (t.arh.g + (mean - textureLod(uArhArr, vec3(uvm, l), lod).g) * .8 - mean) * keep; }
       #endif
       if (m6.x > 0. && units == 0) { // second frequency: only the soft part of a 5.8 times larger copy breaks the repeat; its grains would read as gravel in asphalt, as clouds in stone
         float size = float(textureSize(uAlbedoArr, 0).x), lo = luma(textureLod(uAlbedoArr, vec3(uv0.yx * .1713 + .29, l), log2(max(size * .1713 * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 64.))).rgb), mean = luma(textureLod(uAlbedoArr, vec3(.5, .5, l), 12.).rgb); t.alb *= mix(1., clamp(lo / max(mean, .01), .6, 1.5), m6.x * 1.6); }

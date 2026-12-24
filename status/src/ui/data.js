@@ -5,6 +5,8 @@ import { heart, bounds, pip } from './plan.js';
 const mod = b => ((b % 360) + 360) % 360, apart = (a, b) => Math.abs(mod(a - b + 180) - 180);
 export const SIDE = { SW: 242.3, NW: 332.3, NE: 62.3, SE: 131.3, N: 42 }; // compass bearing of the outward normal of each façade
 const LAYOUTS = ['plan', 'open', 'exec', 'clinic', 'studio', 'shell'];
+/** floors whose plan shows no rooms inside the offices (floor 1, brochure page 17): what the files call "plan" is a proposal there, not a drawing */
+const UNDRAWN = new Set(['L01']);
 const BARE = { walls: [], doors: [], items: [], zones: [] };
 /** the brochure prints 2.1 and 8.1 on floor 3; an id cannot carry the dot (2a, 8a) */
 const printed = no => no.replace(/^(\d+)a$/, '$1.1');
@@ -38,7 +40,7 @@ export async function createData(ctx) {
   const offices = raw.map(o => {
     const facades = (Array.isArray(o.facades) ? o.facades : [o.facades]).filter(Boolean), views = (o.views || []).map((v, i) => ({ ...v, i, bearing: bearingOf(v) }));
     const sides = [...new Set([...facades, ...views.map(v => v.side)])].filter(k => k in SIDE), no = String(o.no ?? o.id.split('-').slice(1).join('-'));
-    return { ...o, no: printed(no), facades, sides, views, area: +o.area > 0 && !whole[o.level] ? +o.area : null, part: !!whole[o.level], poly: Array.isArray(o.poly) && o.poly.length > 2 ? o.poly : null };
+    return { ...o, no: printed(no), facades, sides, views, area: +o.area > 0 && !whole[o.level] ? +o.area : null, part: !!whole[o.level], drawn: !UNDRAWN.has(o.level), poly: Array.isArray(o.poly) && o.poly.length > 2 ? o.poly : null };
   });
   const byId = new Map(offices.map(o => [o.id, o])), collate = new Intl.Collator('en', { numeric: true }), byLevel = Object.create(null); // no prototype: ids also come out of links
   for (const l of levels) byLevel[l.id] = offices.filter(o => o.level === l.id).sort((a, b) => collate.compare(a.no, b.no));

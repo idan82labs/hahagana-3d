@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Independent check of assets/geo/fitout_Lxx.glb against data/layouts/Lxx.json, the shell and the door models. Reads only the finished file, by horizontal cuts at ten heights.
 
-    python3 status/pipeline/fitout/partitions_check.py [L04 ...] [--geo DIR] [--layout plan] [-v]
+    python3 status/pipeline/fitout/partitions_check.py [L04 ...] [--geo DIR] [--layout plan,L05-08/open] [--hung] [-v]
 
   present   both faces of every plaster wall and the line of every glazed wall are where the layout draws them (cut at 1.2 m, 5 mm), low walls at .5 m; slits of up to 50 mm beside a
-            column may be filled
+            column or between two walls may be filled
   doors     the opening is free over its whole height, its sides stand within 5 mm of the width of the leaf, the head closes at the height of the leaf, uprights are as deep as the frame needs
   closed    every cut consists of closed outlines with the solid behind every face; along the axis of every wall there is material at each height (no light gap at floor, ceiling or junctions)
   shell     nothing deeper than 8 mm in columns and shell walls, nothing beyond the room side of the facade; walls touch the facade only at mullions, piers or solid parts
   rooms     the clear area of every zone stays clear (uprights and portals may stand out by 65 mm, wall accents by 35 mm)
+  hung      no panel covers a board, a screen or a picture that hangs on the wall: looked at from the room at 25 points of every one, with the real models of the furniture
   budget    at most 25 000 triangles per floor and layout, uv and _OFFICE present, _PANE plausible
 Exit code 1 if anything fails.
 """
@@ -24,7 +25,7 @@ from shapely.geometry import LineString, MultiLineString, Point, Polygon  # noqa
 from shapely.ops import polygonize, unary_union  # noqa: E402
 from shapely.prepared import prep  # noqa: E402
 from partitions_plan import CEIL, ROOT, Door, Site, Wall, mitre, polys, right  # noqa: E402
-from partitions_view import Glb  # noqa: E402
+from partitions_view import Glb, catalogue  # noqa: E402
 import partitions as P  # noqa: E402
 
 TOL, HEIGHTS = .005, (.012, .06, .5, 1.2, 2.2, 2.362, 2.6, 2.93, 3.0, 3.1)
@@ -38,6 +39,23 @@ def cut(T, z):
     odd = np.where(s.sum(1) == 1, np.argmax(s, 1), np.argmin(s, 1)); r = np.arange(len(T)); out = []
     for k in (1, 2): o = (odd + k) % 3; q = d[r, odd] / (d[r, odd] - d[r, o]); out.append((T[r, odd] + (T[r, o] - T[r, odd]) * q[:, None])[:, :2])
     a, b = out; N = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); flip = (b - a)[:, 1] * N[:, 0] - (b - a)[:, 0] * N[:, 1] < 0; a2, b2 = np.where(flip[:, None], b, a), np.where(flip[:, None], a, b); return np.stack([a2, b2], 1)
+
+
+def shown(id, cat, cache={}):
+    """visible front of a thing that hangs on a wall, from its model: [(x, y, z)] at 5 x 5 points in its own frame, y towards the room"""
+    if id not in cache:
+        (x0, y0, z0), (x1, y1, z1) = cat[id]["bbox"]; f = ROOT / cat[id]["glb"]; T = np.concatenate([q for n, _, q, _ in Glb(f).prims() if n.endswith("0")] or [np.zeros((0, 3, 3))]) if f.exists() else np.zeros((0, 3, 3)); cache[id] = []
+        for fx in (.12, .3, .5, .7, .88):
+            for fz in (.15, .35, .55, .75, .9):
+                y = beam(T, np.array([x0 + (x1 - x0) * fx, y1 + .05, z0 + (z1 - z0) * fz]), np.array([0, -1.0, 0]))
+                if len(y): cache[id].append((x0 + (x1 - x0) * fx, y1 + .05 - y.min(), z0 + (z1 - z0) * fz))
+    return cache[id]
+
+
+def beam(T, p, d):
+    """distances at which the ray from p along d meets triangles"""
+    A, B, C = T[:, 0], T[:, 1], T[:, 2]; N = np.cross(B - A, C - A); q = N @ d; ok = np.abs(q) > 1e-10; t = np.where(ok, np.einsum("ij,ij->i", A - p, N) / np.where(ok, q, 1), -1); k = np.flatnonzero(ok & (t > 0)); X = p + d * t[k, None]; A, B, C, N = A[k], B[k], C[k], N[k]
+    return t[k][(np.einsum("ij,ij->i", np.cross(B - A, X - A), N) >= 0) & (np.einsum("ij,ij->i", np.cross(C - B, X - B), N) >= 0) & (np.einsum("ij,ij->i", np.cross(A - C, X - C), N) >= 0)]
 
 
 def body(S):
@@ -57,7 +75,7 @@ def body(S):
 
 
 class Check:
-    def __init__(s, level, geo): s.level, s.S, s.G, s.bad, s.n = level, Site(level), Glb(geo / f"fitout_{level}.glb"), [], {}; s.sum = dict(walls=0, doors=0, points=0, off=0.0)
+    def __init__(s, level, geo): s.level, s.S, s.G, s.bad, s.n = level, Site(level), Glb(geo / f"fitout_{level}.glb"), [], {}; s.sum = dict(walls=0, doors=0, points=0, off=0.0, hung=0); s.cat = catalogue()
 
     def fail(s, what, m): s.bad.append(f"{what}: {m}")
 
@@ -115,6 +133,7 @@ class Check:
                 if q: s.fail("doors", f"{tag}: lintel of {d.id} looks up")
         holes = unary_union(hole) if hole else Polygon()
         # ---- walls
+        def nook(w): return mitre(mitre(unary_union([v.rect(0, v.L, -v.t / 2, v.t / 2) for v in W if v is not w] or [Polygon()]), .025), -.0249)      # the other walls with the slits of up to 50 mm between them
         for w in W:
             others = unary_union([v.rect(-.02, v.L + .02, -v.t / 2 - .014, v.t / 2 + .014) for v in W if v is not w] or [Polygon()]); op = prep(others.union(holes.buffer(.012))); X = np.arange(.03, w.L - .029, .05); X = X if len(X) else np.array([w.L / 2]); z = .5 if w.kind == "low" else 1.2; n = miss = 0; worst = 0.0
             if w.kind == "glass":
@@ -129,7 +148,7 @@ class Check:
                     for y in (-w.t / 2, w.t / 2):
                         q = w.p(x, y); pt = Point(q)
                         if op.contains(pt) or massp.contains(pt) or not free.contains(pt): continue
-                        t = np.clip(((q - a) * u).sum(1) / uu, 0, 1); e = float(np.hypot(*(a + u * t[:, None] - q).T).min()) if len(a) else 9; n += 1; filled = e > TOL and beside.contains(pt) and B[z].contains(pt); worst = max(worst, e if e < .05 and not filled else 0); miss += e > TOL and not filled      # a slit between wall and column is filled on purpose
+                        t = np.clip(((q - a) * u).sum(1) / uu, 0, 1); e = float(np.hypot(*(a + u * t[:, None] - q).T).min()) if len(a) else 9; n += 1; filled = e > TOL and B[z].contains(pt) and (beside.contains(pt) or nook(w).contains(pt)); worst = max(worst, e if e < .05 and not filled else 0); miss += e > TOL and not filled      # a slit beside a column or between two walls is filled on purpose
             s.sum["walls"] += 1; s.sum["points"] += n; s.sum["off"] = max(s.sum["off"], worst)
             if miss: s.fail("present", f"{tag}: wall {w.id} {miss} of {n} points not where drawn (largest offset {worst * 1000:.0f} mm)")
             if w.kind == "low": continue
@@ -157,22 +176,37 @@ class Check:
             if q.area > 4e-4 and not any(q.intersects(w.rect().buffer(.05)) for w in W if w.kind == "low"): s.fail("rooms", f"{tag}: {q.area * 1e4:.0f} cm2 of partitions stand in zone {z.get('kind')} at {np.round(q.centroid.coords[0], 2).tolist()}")
 
 
+    def hung(s, o, k, lay):
+        T = np.concatenate(list(s.node(o, k)[0].values()) or [np.zeros((0, 3, 3))]); lo, hi = T.min(1), T.max(1); C = s.cat
+        for i in [*(lay.get("items") or []), *(lay.get("extras") or [])]:
+            c = C.get(i.get("id")) or {}
+            if not c.get("bbox") or not i.get("p") or not len(T) or c["bbox"][0][2] < .3 or c["bbox"][1][1] - c["bbox"][0][1] > .2: continue          # hangs above the floor and is flat
+            r = math.radians(i.get("rot") or 0); u, v = np.array((math.cos(r), math.sin(r), 0)), np.array((-math.sin(r), math.cos(r), 0)); p = np.array([*i["p"][:2], float(i.get("z") or 0)]); m = float(i.get("s") or 1); w = i["wd"][0] / (c["bbox"][1][0] - c["bbox"][0][0]) if i.get("wd") else m; Q = [p + u * x * w + v * y * m + np.array((0, 0, z * m)) for x, y, z in shown(i["id"], C)]; s.sum["hung"] += 1
+            near = T[((lo < p + np.array((2.2, 2.2, 3))) & (hi > p - np.array((2.2, 2.2, .2)))).all(1)]; n = sum(bool(((t := beam(near, q, v)) < .10).any()) for q in Q)
+            if n > 1: s.fail("hung", f"{o}/{k}: {i['id']} at {np.round(p[:2], 2).tolist()} is covered at {n} of {len(Q)} points")
+
+
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("levels", nargs="*"); a.add_argument("--geo"); a.add_argument("--layout"); a.add_argument("-v", action="store_true"); a = a.parse_args(); geo = Path(a.geo) if a.geo else ROOT / "assets/geo"; worst = 0
+    a = argparse.ArgumentParser(); a.add_argument("levels", nargs="*"); a.add_argument("--geo"); a.add_argument("--layout"); a.add_argument("--hung", action="store_true", help="only the test of the things on the walls"); a.add_argument("-v", action="store_true"); a = a.parse_args(); geo = Path(a.geo) if a.geo else ROOT / "assets/geo"; worst = 0; want = set(a.layout.split(",")) if a.layout else None
     for lv in a.levels or [f"L0{i}" for i in range(1, 7) if (geo / f"fitout_L0{i}.glb").exists()]:
-        if P.head(geo / f"fitout_{lv}.glb")["asset"].get("extras", {}).get("fitout", {}).get("source") != P.source(lv): print(f"{lv}: the model is older than the layouts or the scripts, run partitions.py first")
+        note = P.head(geo / f"fitout_{lv}.glb")["asset"].get("extras", {}).get("fitout", {}); K, H, kept = P.keys(lv), note.get("keys") or {}, note.get("kept") or []; late = [q for q in K if H.get(q) != K[q]]
+        if late: print(f"{lv}: {len(late)} layouts are older than data or scripts, run partitions.py first: {' '.join(late[:8])}")
         c = Check(lv, geo); n = 0; have = {tuple(q["name"].split("/")[:2]) for q in c.G.j["nodes"]}
         for o, k, lay in P.layouts(lv):
-            if a.layout and k != a.layout: continue
+            if want and not want & {k, f"{o}/{k}"}: continue
             if lay.get("walls") and (o, k) not in have: c.fail("present", f"{o}/{k}: missing in the file"); continue
-            c.run(o, k, lay); n += 1
+            if not a.hung: c.run(o, k, lay)
+            c.hung(o, k, lay); n += 1
+        if want and not n: c.fail("present", f"{lv}: no layout of the name {a.layout}")
         for k, t in c.n.items():
             if t > P.LIMIT: c.fail("budget", f"{lv}/{k}: {t} triangles")
-        kinds = {}
-        for b in c.bad: kinds.setdefault(b.split(":")[0], []).append(b)
-        print(f"{lv}: {n} layouts, {c.sum['walls']} walls at {c.sum['points']} points (faces at most {c.sum['off'] * 1000:.1f} mm off), {c.sum['doors']} doors, triangles {c.n}: " + (", ".join(f"{k} {len(v)}" for k, v in kinds.items()) if kinds else "all right"))
+        kinds = {}; known = [b for b in c.bad if any(q + ":" in b for q in kept)]                                     # baked layouts that are older than the data on purpose
+        for b in c.bad:
+            if b not in known: kinds.setdefault(b.split(":")[0], []).append(b)
+        print(f"{lv}: {n} layouts, {c.sum['walls']} walls at {c.sum['points']} points (faces at most {c.sum['off'] * 1000:.1f} mm off), {c.sum['doors']} doors, {c.sum['hung']} things on walls, triangles {c.n}: " + (", ".join(f"{k} {len(v)}" for k, v in kinds.items()) if kinds else "all right"))
         for k, v in kinds.items():
             for b in v[:None if a.v else 12]: print("  " + b)
+        for b in known: print("  kept as baked until the next bake, " + b)
         worst |= any(k != "drawn" for k in kinds)
     return int(worst)
 

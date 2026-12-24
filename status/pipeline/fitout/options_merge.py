@@ -7,14 +7,16 @@ HOW THE FILES SURVIVE A REBUILD.  data/layouts/Lxx.json belongs to the plans tea
 (partitions and furniture as drawn).  The office options are therefore never edited there.  Their sources are
 
     data/layouts.d/Lxx_<layout>.json    { "<office id>": { walls, doors, items, zones, stats } }      layout = open exec clinic studio shell
-    data/layouts.d/Lxx_extras.json      { "<office id>": { extras: [items], stats } }                 dressing of the drawn layout "plan"
+    data/layouts.d/Lxx_extras.json      { "<office id>": { for, extras: [items] } }                   dressing of the drawn layout "plan"; `for` is the
+                                        fingerprint of the drawing it was made for: when the plans team changes an office, merge() dresses that office
+                                        again (options_extras.py, about a second), so that no plant ends up in a moved cupboard
     data/layouts.d/L01_plan.json        floor 1 only (the brochure draws no furniture there): the medical centre
 
 all written by options.py.  merge() copies them into data/layouts/Lxx.json and touches nothing but the keys named above: "plan" keeps every wall, door,
 item and zone of the plans team, it only gets the two additional keys "extras" (never mixed into "items": the check against the brochure reads those) and
-"stats".  plantools.save_plan() calls merge() after each plan build, options.py after each run; running it again changes nothing.  The file is replaced in
+"stats" (counted anew from the drawing at every merge).  plantools.save_plan() calls merge() after each plan build, options.py after each run; running it again changes nothing.  The file is replaced in
 one step (temporary file + rename) because the app and other builders read it at any time, and a plan that was written meanwhile is read again."""
-import json, math, os, sys
+import hashlib, json, math, os, sys
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parents[2] / "data"
@@ -75,6 +77,24 @@ def sources(level):
     return out
 
 
+def fingerprint(plan):
+    """of the drawn partitions, doors and furniture of one office"""
+    return hashlib.sha1(json.dumps(_r3([plan.get(k, []) for k in ("walls", "doors", "items")]), sort_keys=True).encode()).hexdigest()[:12]
+
+
+def numbers(items, zones, area):
+    """the figures the interface shows, counted like src/ui/data.js; zones = [(kind, polygon)]"""
+    n = lambda *k: sum(i["id"].startswith(k) for i in items)
+    desks, seats, treat = n("desk_bench", "desk_exec", "desk_sitstand"), n("chair_meeting", "bar_stool"), n("exam_bed", "dental_chair")
+    z = {}
+    for k, q in zones:
+        if k != "open":
+            z[k] = z.get(k, 0) + abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(q, [*q[1:], q[0]]))) / 2
+    z = {k: round(float(a), 1) for k, a in z.items()}
+    rooms = sum(k in ("private", "meeting", "clinic") for k, _ in zones)
+    return {"desks": desks, "seats": seats, "treat": treat, "rooms": rooms, "zones": z, **({"density": round(float(area) / desks, 1)} if desks > 2 else {})}
+
+
 def combine(D, S):
     """D = content of data/layouts/Lxx.json, S = sources(): new content"""
     D = {o: dict(v) if isinstance(v, dict) else v for o, v in D.items()}
@@ -86,17 +106,26 @@ def combine(D, S):
             for o, v in S[k].items():
                 D.setdefault(o, {})[k] = v
     if "extras" in S:
+        A = {o["id"]: o["area"] for o in json.loads((DATA / "offices.json").read_text(encoding="utf-8"))}
         for o, v in D.items():
             p = v.get("plan") if isinstance(v, dict) else None
             if isinstance(p, dict) and o != "common" and "plan" not in S:
                 p = v["plan"] = {a: b for a, b in p.items() if a not in ("extras", "stats")}
-                p.update({a: b for a, b in S["extras"].get(o, {}).items() if a in ("extras", "stats")})
+                e = S["extras"].get(o, {})
+                if e.get("for") == fingerprint(p):
+                    p["extras"] = e["extras"]
+                p["stats"] = numbers(p.get("items", []), [(z["kind"], z["poly"]) for z in p.get("zones", [])], A.get(o, 0))
     rank = {k: i for i, k in enumerate(ORDER)}
     return {o: dict(sorted(v.items(), key=lambda e: rank.get(e[0], 99))) if isinstance(v, dict) and o != "common" else v
             for o, v in sorted(D.items(), key=lambda e: e[0] == "common")}
 
 
-def merge(level):
+def stale(D, S):
+    """offices whose drawing has changed since their extras were made"""
+    return [o for o, e in S.get("extras", {}).items() if isinstance(D.get(o), dict) and "plan" in D[o] and e.get("for") != fingerprint(D[o]["plan"])]
+
+
+def merge(level, dress=True):
     """merge the sources of one floor into data/layouts/<level>.json -> True if the file changed"""
     S, f = sources(level), DATA / f"layouts/{level}.json"
     if not S:
@@ -104,9 +133,17 @@ def merge(level):
     stamp = lambda: (lambda s: (s.st_mtime_ns, s.st_size))(f.stat()) if f.exists() else None
     for _ in range(6):
         was = stamp()
-        text = dumps(combine(json.loads(f.read_text(encoding="utf-8")) if was else {}, S))
+        D = json.loads(f.read_text(encoding="utf-8")) if was else {}
+        text = dumps(combine(D, S))
         if stamp() == was:                                     # otherwise a plan builder wrote in between: read it again
-            return write(f, text)
+            done, old = write(f, text), stale(D, S) if dress else []
+            if old:
+                try:
+                    import options_extras
+                    options_extras.run(level, [o.split("-", 1)[1] for o in old])          # calls merge(level, dress=False)
+                except Exception as e:
+                    print(f"WARNING: {level}: extras of {', '.join(old)} left out, run options_extras.py {level}: {e!r}", file=sys.stderr)
+            return done or bool(old)
     raise RuntimeError(f"{f.name} changes all the time")
 
 

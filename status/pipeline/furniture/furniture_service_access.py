@@ -72,7 +72,7 @@ def shower_seat(a, w=.415, d=.355, z=.48):
 def changing_table(a, w=.90, d=.11, h=.56, z0=.80):
     """fold-down baby changing station, closed; wall at y = -d/2"""
     y0 = -d / 2; zc = z0 + h / 2
-    if a.L == 2: a.box(W0, (0, 0, z0), (w, d, h), 0, skip="y"); return
+    if a.L == 2: a.box(W0, (0, 0, z0), (w, d, h), 0, skip="y"); patch(a, "sign_blue", 0, d / 2, zc - .025, .150, .150); patch(a, "plastic_grey", 0, d / 2, z0 + h - .060, .150, .034); return
     k = a.seg(8, 3); a.extrude_y(W0, rrect(w, h, .040, k, c=(0, zc)), y0, y0 + .030, b=.006)
     a.extrude_y("plastic_grey", rrect(w - .030, h - .030, .032, k, c=(0, zc)), y0 + .0295, y0 + .0345, b=0); a.extrude_y(W0, rrect(w - .016, h - .016, .036, k, c=(0, zc)), y0 + .034, y0 + d, b=.014, b_bot=.003)
     with a.at(0, y0 + d, 0):   # recessed look of the handle, pictogram, straps slot

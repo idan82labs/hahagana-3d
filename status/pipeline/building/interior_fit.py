@@ -26,7 +26,7 @@ class Fit(Light):
     def __init__(s, B):
         s.B, s.L, s.items, s.lamps = B, B.L, [], []
         s.layout = B.layout
-        if not s.layout: s.L.notes.append(f"no drawn layout (data/layouts/{s.L.src}.json): office lamps follow the facade grid alone")
+        if not any(B.drawn(r) for r in s.L.rooms if r.kind == "office"): s.L.notes.append(f"no partitions in data/layouts/{s.L.src}.json: office lamps follow the facade grid alone")
         s.common = unary_union([r.poly for r in s.L.rooms if r.kind in COMMON])
 
     def add(s, id, p, n=None, rot=None, z=0.0, wd=None, office=0, part="fittings", ref=None, **k):

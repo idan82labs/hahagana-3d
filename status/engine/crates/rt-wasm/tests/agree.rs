@@ -73,7 +73,7 @@ fn same_hits_as_brute_force() {
             let cfg = Settings { split: [0.0, 0.5][round % 2], ..Default::default() };
             let b = build(&m, &flags, grid, &cfg);
             let g = b.grid.unwrap();
-            let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false };
+            let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false, both: false };
             for _ in 0..4000 {
                 let o = (r.v3() * 1.4 - 0.2) * vec3(40.0, 12.0, 40.0);
                 let d = uniform_sphere(r.v2());
@@ -136,7 +136,7 @@ fn same_hits_as_rt_core_on_files() {
         }
         let b = build(&m, &flags, None, &Settings { passes: 1, ..Default::default() });
         let g = b.grid.unwrap();
-        let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false };
+        let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false, both: false };
         let e = Blas::build(m.tri.len(), |i| m.tri[i as usize].map(|v| m.p[v as usize]), |_| 0, BlasCfg::default());
         let (size, cell) = (b.bounds.extent(), 1.0 / (g.s * Grid::SUB));
         let (mut from, mut odd) = (None, [0; 3]);

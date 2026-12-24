@@ -16,7 +16,7 @@ deg = lambda v: math.degrees(math.atan2(v[1], v[0]))
 
 class Light:
     def frame(s, r, zone, org, u, mod):
-        """raster (4 cm) of one ceiling zone in the frame of its facade: distance to walls, to the partitions of layout `plan`, and the rooms these form"""
+        """raster (4 cm) of one ceiling zone in the frame of its facade: distance to walls, to the partitions of the default layout, and the rooms these form"""
         B, L = s.B, s.L; n = left(u); P = unary_union([pt.wall_poly(w) for w in B.drawn(r)] or [Polygon()]); free = r.poly.difference(unary_union([L.mass, B.pocket])).intersection(zone); Q = type("Q", (), {})(); g = Q.g = .04
         Q.org, Q.u, Q.n, Q.mod, Q.tile, Q.P, Q.free, Q.pts = org, u, n, mod, tile_of(mod), P, free, []
         C = np.concatenate([np.array(k.exterior.coords) for k in polys(free)])[:, :2] - org; Q.x0, Q.x1, Q.y0, Q.y1 = (C @ u).min(), (C @ u).max(), (C @ n).min(), (C @ n).max()

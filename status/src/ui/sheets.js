@@ -25,8 +25,8 @@ export function pictureSheet(app, S) {
 }
 
 const list = v => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v).flat() : []).filter(x => x && typeof x === 'object');
-// The log names files and scripts here and there. In brackets they are cut out; a note that still speaks of files, teams or the contract is work in progress and not for the reader.
-const FILE = String.raw`[\w/*~.-]+\.(?:json|py|m?js|md|glb)\b`, BRACKET = new RegExp(String.raw`\s*\([^()]*${FILE}[^()]*\)`, 'g'), INTERNAL = new RegExp(String.raw`${FILE}|\bteams?\b(?! (?:room|area|desk|table|space|zone))|\bcontract\b`, 'i'), NOTE = ['item', 'what_is_missing', 'what_we_assumed'];
+// The log names files, scripts and who decided something here and there. In brackets they are cut out; a note that still speaks of files, teams or the contract is work in progress and not for the reader.
+const FILE = String.raw`[\w/*~.-]+\.(?:json|py|m?js|md|glb)\b`, BRACKET = new RegExp(String.raw`\s*\([^()]*(?:${FILE}|\bthe lead\b)[^()]*\)`, 'gi'), INTERNAL = new RegExp(String.raw`${FILE}|\bteams?\b(?! (?:room|area|desk|table|space|zone))|\bcontract\b|\bthe lead\b`, 'i'), NOTE = ['item', 'what_is_missing', 'what_we_assumed'];
 const readable = l => l.map(x => ({ ...x, ...Object.fromEntries(NOTE.map(k => [k, String(x[k] ?? '').replace(BRACKET, '')])) })).filter(x => !NOTE.some(k => INTERNAL.test(x[k])));
 const safe = u => { try { const q = new URL(u); return /^https?:$/.test(q.protocol) ? q.href : null; } catch { return null; } };
 export function aboutSheet(app, S) {

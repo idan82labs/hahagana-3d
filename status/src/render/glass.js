@@ -62,20 +62,19 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
   ctx.store?.on?.('quality', () => { for (const m of cache.values()) for (const k of Object.values(m.userData.glass)) if (k.defines.QUALITY !== quality()) { k.defines.QUALITY = quality(); k.needsUpdate = true; } });
 
   // ---------------------------------------------------------------- passes
-  let gbuffer = null, image = null, trace = null, swapTrace = null, attached = false, seen = 0; const stats = { meshes: 0, rate: 0, bytes: 0 }, pick = k => m => m.material.userData.glass?.[k] || null;
-  function allocate(gfx, w, h) {
-    gbuffer?.dispose(); image?.dispose(); const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
-    gbuffer = new THREE.WebGLRenderTarget(w, h, { ...near, format: THREE.RGIntegerFormat, type: THREE.UnsignedIntType, internalFormat: 'RG32UI', depthBuffer: true, stencilBuffer: false, generateMipmaps: false }); image = gfx.target(w, h, { ...near, name: 'glass-image' });
-    own.uGlassG.value = gbuffer.texture; own.uGlassL.value = image.texture; stats.bytes = w * h * 20;
-  }
+  let sizes = null, now = null, trace = null, swapTrace = null, attached = false, seen = 0; const stats = { meshes: 0, rate: 0, bytes: 0 }, pick = k => m => m.material.userData.glass?.[k] || null;
+  const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }, allocate = gfx => gfx.sizes((w, h) => ({
+    gbuffer: new THREE.WebGLRenderTarget(w, h, { ...near, format: THREE.RGIntegerFormat, type: THREE.UnsignedIntType, internalFormat: 'RG32UI', depthBuffer: true, stencilBuffer: false, generateMipmaps: false }),
+    image: gfx.target(w, h, { ...near, name: 'glass-image' }) }), s => { s.gbuffer.dispose(); s.image.dispose(); });
+  ctx.canvas?.addEventListener('webglcontextlost', () => { sizes?.clear(); now = null; });
   function before({ targets: T, gfx, drawGlass }) {
-    const w = T.hdr.width, h = T.hdr.height; if (!gbuffer || gbuffer.width !== w || gbuffer.height !== h) allocate(gfx, w, h);
+    now = (sizes ??= allocate(gfx)).get(T.hdr.width, T.hdr.height); const { gbuffer, image } = now; own.uGlassG.value = gbuffer.texture; own.uGlassL.value = image.texture; stats.bytes = now.w * now.h * 20;
     const forced = params?.get('rt'), want = +(forced ?? ctx.quality.rtGlass ?? 1), tex = ctx.materials?.textures; P.x = rt ? want : 0; P.z = tex?.isReady?.('smudge') ? tex.layer.get('smudge') : -1; if (tex && P.z < 0) tex.request('smudge');
     renderer.setRenderTarget(gbuffer); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); seen = 0; drawGlass(m => { const g = m.material.userData.glass; if (g) seen++; return g?.gbuffer || null; }); stats.meshes = seen; stats.rate = P.x;
     if (seen && P.x > 0) { trace ??= gfx.material('glass:trace', (swapTrace || glassTrace)(rt.RT, far || undefined), { ...rt.rtUniforms, ...own }); trace.uniformsNeedUpdate = true; gfx.draw(trace, image); }
     if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('behind')); }
   }
-  function after({ targets: T, drawGlass }) { if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('front')); } }
+  function after({ targets: T, drawGlass }) { if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('front')); } sizes?.trim(); }
   function attach() { if (attached || !ctx.pipeline?.addPass) return; attached = true; ctx.pipeline.addPass('afterOpaque', before); ctx.pipeline.addPass('afterGlass', after); }
   attach();
 
@@ -87,7 +86,9 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
     set dirt(v) { P.y = v; }, get dirt() { return P.y; },
     /** debug: '', mirror, through, normal, reflectance, slopes */
     setView(name) { P.w = Math.max(0, VIEWS.indexOf(name || '')); },
-    get targets() { return { gbuffer, image }; },
+    get targets() { return { gbuffer: now?.gbuffer || null, image: now?.image || null }; },
+    /** buffers for another internal size, made before a movement needs them */
+    ahead(w, h) { sizes?.ahead(w, h, s => [s.gbuffer, s.image]); },
     /** development: other shader texts and types without a page load (test/glass) */
     swap(s, newTypes, typeOf) {
       for (const id in types) if (typeOf[id]) row(id, { ...newTypes[typeOf[id]] }); trace = null; swapTrace = s.glassTrace;

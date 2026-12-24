@@ -31,8 +31,8 @@
  },
  {
   "item": "Distance trees (assets/plants/trees_far.glb)",
-  "what_is_missing": "The instancer reads the fourth level (`far`) only from data/vehicles.json and data/furniture.json, not from data/plants.d",
-  "what_we_assumed": "Made like assets/vehicles/far.glb: one file, a node per tree, at most 16 triangles, `far` {glb, node} in data/plants.d/trees.json; until the instancer reads it LOD2 is drawn to the end",
+  "what_is_missing": "The instancer has a fixed reach for the third level of vehicles only (REACH.vehicle, 150 m); for plants it is endless, so the fourth level comes on by size alone, from about 1.5 km",
+  "what_we_assumed": "Made like assets/vehicles/far.glb: one file, a node per tree, at most 16 triangles, `far` {glb, node} in data/plants.d/trees.json and data/furniture.d/trees.json; meant for REACH.plant = [38, 90, 140]",
   "confidence": 0.8
  }
 ]

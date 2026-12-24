@@ -26,13 +26,13 @@ def cafe_lamp():
     R, zr = .185, -1.60
     def b(L):
         n = (40, 20, 9)[L]; K = "lobby_prop_gloss"; z = lambda h: zr + h
-        if L == 2: return [tube([(0, 0, z(.17)), (0, 0, 0)], .005, "metal_black", 3, caps=False), lathe([(R, z(0)), (.16, z(.06)), (.045, z(.115)), (.035, z(.20)), (0, z(.21))], n, K, sa=70).tint("#17181a"), lathe([(0, z(.075)), (R, z(0))], n, K).tint("#f4efe4").m(K), lathe([(0, z(.012)), (.030, z(.035)), (.012, z(.08))], 5, "lamp_retail")]
+        if L == 2: return [tube([(0, 0, z(.17)), (0, 0, 0)], .005, "metal_black", 3, caps=False), lathe([(R, z(0)), (.16, z(.06)), (.045, z(.115)), (.035, z(.20)), (0, z(.21))], n, K, sa=70).tint("#17181a"), lathe([(0, z(.075)), (R, z(0))], n, "lamp_shade_retail"), lathe([(0, z(.012)), (.030, z(.035)), (.012, z(.08))], 5, "lamp_bulb_retail")]
         o = [lathe(fillet([(0, -.026), (.050, -.026), (.050, 0)], [0, .004, 0], (3, 1)[L]), (28, 14)[L], "metal_black", sa=40), tube([(0, 0, z(.215)), (0, 0, -.024)], .0032, "metal_black", (6, 4)[L], caps=False)]
         dome = [(R + .003, z(0)), (R + .004, z(.004)), (R + .001, z(.008)), (R - .006, z(.022)), (.150, z(.062)), (.100, z(.094)), (.050, z(.110)), (.040, z(.118)), (.037, z(.128))]; dome = spline(dome[3:], 9) if L == 0 else np.array(dome[3::2] + dome[-1:]); lip = [(R - .0015, z(.0015)), (R + .003, z(0)), (R + .0042, z(.004)), (R + .001, z(.009))] if L == 0 else [(R + .003, z(0))]
-        o.append(lathe(np.concatenate([lip, dome]), n, K, sa=60).tint("#17181a")); inn = lathe(np.array([(R - .0015, z(.0015))] + [(x - .0022, h - .0015) for x, h in dome[:-1]] + [(.0, z(.108))]), n, K, sa=70).tint("#f4efe4"); o.append(inn.flip())
+        o.append(lathe(np.concatenate([lip, dome]), n, K, sa=60).tint("#17181a")); inn = lathe(np.array([(R - .0015, z(.0015))] + [(x - .0022, h - .0015) for x, h in dome[:-1]] + [(.0, z(.108))]), n, "lamp_shade_retail", sa=70); o.append(inn.flip())
         o.append(lathe(fillet([(.037, z(.126)), (.041, z(.130)), (.041, z(.150)), (.034, z(.155)), (.034, z(.190)), (.018, z(.206)), (.0075, z(.208)), (.0065, z(.222)), (.0032, z(.224))], [0, .002, .002, .001, .008, .004, .001, .001, 0], (2, 1)[L]), (24, 12)[L], "metal_black", sa=40))
         if L == 0: o += [cbox((0, 0, 0), (.0022, .012, .034), "metal_black", 0).move(.041, 0, z(.140)).rz(q) for q in (0, 120, 240)]
-        o.append(lathe([(.0155, z(.110)), (.0155, z(.082)), (0, z(.080))] if L == 0 else [(.0155, z(.11)), (0, z(.082))], (14, 8)[L], "gold_brushed", sa=40).flip()); g = lathe(spline([(.0, z(.004)), (.018, z(.008)), (.030, z(.030)), (.024, z(.054)), (.0125, z(.074)), (.0125, z(.084))], (11, 6)[L]), (18, 10)[L], "lamp_retail", sa=80); o.append(g); return o
+        o.append(lathe([(.0155, z(.110)), (.0155, z(.082)), (0, z(.080))] if L == 0 else [(.0155, z(.11)), (0, z(.082))], (14, 8)[L], "gold_brushed", sa=40).flip()); g = lathe(spline([(.0, z(.004)), (.018, z(.008)), (.030, z(.030)), (.024, z(.054)), (.0125, z(.074)), (.0125, z(.084))], (11, 6)[L]), (18, 10)[L], "lamp_bulb_retail", sa=80); o.append(g); return o
     make("lamp_cafe", b, mount="ceiling", ao_dist=.15, note="extra: black enamel cafe pendant of brochure p14; top z=0 (ceiling or track), rim at z=-1.60, light channel retail", extra=dict(name_en="Cafe pendant", name_he="מנורת תלייה לבית קפה"))
 
 

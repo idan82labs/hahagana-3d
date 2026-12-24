@@ -101,8 +101,8 @@ export function skyLook(el, keys = SKY_LOOK) {
 /** lamp channels 0..1 from the daylight (horizontal lux) and the hour; mode auto | on | off (off = the building, the street stays automatic) */
 export function lampChannels(lux, t, mode = 'auto') {
   const L = Math.log2(Math.max(lux, 1e-3)), dusk = (from, to) => smooth(Math.log2(from), Math.log2(to), L), work = smooth(6.3, 7.5, t) * (1 - .35 * smooth(20.2, 22, t));
-  const a = { office: work * (.34 + .66 * dusk(9000, 1100)), common: .75 + .25 * dusk(6000, 1000), facade: dusk(2200, 450), sign: dusk(5200, 900), street: dusk(900, 170), retail: smooth(6.2, 7, t) * (.55 + .45 * dusk(9000, 1300)) * (1 - .25 * smooth(21.3, 22, t)), screen: work, vehicle: dusk(3200, 700) };
-  if (mode === 'on') for (const k in a) a[k] = 1; if (mode === 'off') for (const k of ['office', 'common', 'facade', 'sign', 'retail', 'screen']) a[k] = 0; return a;
+  const a = { office: work * (.34 + .66 * dusk(9000, 1100)), common: .75 + .25 * dusk(6000, 1000), facade: dusk(2200, 450), sign: dusk(5200, 900), street: dusk(900, 170), retail: smooth(6.2, 7, t) * (.55 + .45 * dusk(9000, 1300)) * (1 - .25 * smooth(21.3, 22, t)), screen: (1 - .75 * dusk(9000, 1100)) * (mode === 'on' ? 1 : work), vehicle: dusk(3200, 700) }; // monitors follow the light of the room: about as bright as a white wall, by day (273 cd/m2 for a white page) and in the evening
+  if (mode === 'on') for (const k in a) if (k !== 'screen') a[k] = 1; if (mode === 'off') for (const k of ['office', 'common', 'facade', 'sign', 'retail', 'screen']) a[k] = 0; return a;
 }
 
 const DOME_FS = /* glsl */`${ATMO_GLSL}${FULLSKY_GLSL} layout(location=0) out vec4 o; in vec3 vDir;
@@ -172,7 +172,7 @@ export function create(ctx) {
   }
 
   // ---------------------------------------------------------------- scheduling
-  let dirty = true, envDirty = true, job = null, aer = 0, weather = store.get('weather') || 'clear', changing = false, wetGoal = weather === 'wet' ? 1 : 0, envAge = 0, clock = 0; clouds.setWeather(weather, 1); clouds.drift(0); G.uWet.value = wetGoal;
+  let dirty = true, envDirty = true, job = null, aer = 0, weather = store.get('weather') || 'clear', changing = false, wetGoal = weather === 'wet' ? 1 : 0, envAge = 0, clock = 0, jump = false; /* another hour was chosen, not the next step of a slider: its light arrives in one piece, without gliding */ clouds.setWeather(weather, 1); clouds.drift(0); G.uWet.value = wetGoal;
   store.on('weather', w => { weather = w || 'clear'; wetGoal = weather === 'wet' ? 1 : 0; changing = true; }); store.on('lights', () => { dirty = true; });
   function* envJob() { env.faces(); yield; env.prefilter(0, 2); yield; env.prefilter(2, env.levels); yield; const p = env.integrals(false); let done = false; p.then(b => { target.set(b); done = true; }).catch(() => { done = true; }); while (!done) yield; env.swap(); G.uEnv.value = env.texture; }
   function full() { // everything at once: first frame and reproducible screenshots
@@ -181,14 +181,14 @@ export function create(ctx) {
   function update(dt = 0) {
     const t = store.get('time'); let relit = false; clock += dt;
     if (changing) { changing = clouds.setWeather(weather, instant ? 1 : 1 - Math.exp(-dt * 2.2)); G.uWet.value = instant ? wetGoal : G.uWet.value + (wetGoal - G.uWet.value) * (1 - Math.exp(-dt * 1.2)); dirty = true; }
-    if (t !== state.time || dirty) { relight(t); dirty = false; relit = true; }
+    if (t !== state.time || dirty) { if (!(Math.abs(t - state.time) < .2)) { jump = true; job = null; } relight(t); dirty = false; relit = true; }
     if (!ready || instant) { if (relit || envDirty) guard(renderer, full); return; }
-    clouds.drift(clock); guard(renderer, () => {
+    let whole = false; clouds.drift(clock); guard(renderer, () => {
       if (relit) { atmo.update(state.elevation, 1 / state.scale, { from: 0, to: 0 }); clouds.coarse(); envDirty = true; aer = 0; envAge = 0; } else if (clouds.sharp) clouds.step(1); else { clouds.step(4); if (clouds.sharp) envDirty = true; }
       if (aer < AERIAL.nz) { atmo.update(state.elevation, 1 / state.scale, { layers: [], from: aer, to: Math.min(AERIAL.nz, aer + 16) }); aer += 16; }
-      envAge += dt; if (!job && (envDirty || envAge > 4)) { job = envJob(); envDirty = false; envAge = 0; } if (job?.next().done) job = null;
+      envAge += dt; if (!job && (envDirty || envAge > 4)) { job = envJob(); envDirty = false; envAge = 0; } if (job?.next().done) { job = null; if (jump) { jump = false; whole = true; } }
     });
-    applyIntegrals(1 - Math.exp(-dt * 14));
+    applyIntegrals(whole ? 1 : 1 - Math.exp(-dt * 14));
   }
 
   // ---------------------------------------------------------------- equirectangular export (path tracer)
@@ -198,7 +198,7 @@ export function create(ctx) {
   }
   const api = {
     group, dome, presets: PRESETS, state, crossings: (el, ...a) => crossings(el, ...a), sunAt: t => { const s = sun(t); return { elevation: s.el, azimuth: s.az, dir: dirWorld(s.az, s.el), E: sunE(s.el) }; }, update, readLatLong,
-    onEnv(fn) { const eye = V3(), h = a => { const p = G.uCamPos.value, px = G.uPixelAngle.value; eye.copy(p); p.copy(a.center); G.uPixelAngle.value = 2 / a.target.width; try { fn(a); } finally { p.copy(eye); G.uPixelAngle.value = px; } }; hooks.push(h); envDirty = true; return () => { const i = hooks.indexOf(h); if (i >= 0) hooks.splice(i, 1); envDirty = true; }; }, invalidateEnv() { envDirty = true; }, setHorizon(fn) { horizon = fn; dirty = true; },
+    onEnv(fn) { const eye = V3(), h = a => { const p = G.uCamPos.value, px = G.uPixelAngle.value; eye.copy(p); p.copy(a.center); G.uPixelAngle.value = 2 / a.target.width; try { fn(a); } finally { p.copy(eye); G.uPixelAngle.value = px; } }; hooks.push(h); envDirty = true; return () => { const i = hooks.indexOf(h); if (i >= 0) hooks.splice(i, 1); envDirty = true; }; }, invalidateEnv() { envDirty = true; }, /** the light of the current hour completely and at once (clouds, reflections, ambient light); else it takes some frames. For still pictures right after a change of hour or weather */ settle() { if (store.get('time') !== state.time || dirty) { relight(store.get('time')); dirty = false; } jump = false; guard(renderer, full); }, setHorizon(fn) { horizon = fn; dirty = true; },
     get _() { return { atmo, clouds, env, U }; }, dispose() { atmo.dispose(); clouds.dispose(); env.dispose(); dome.material.dispose(); dome.geometry.dispose(); stars.material.dispose(); sg.dispose(); },
   };
   renderer.domElement.addEventListener('webglcontextrestored', () => { build(); /* the old objects died with the old context */ clouds.setWeather(weather, 1); clouds.drift(clock); job = null; dirty = true; ready = false; });

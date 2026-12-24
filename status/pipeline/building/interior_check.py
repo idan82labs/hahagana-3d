@@ -109,7 +109,7 @@ def mesh_check(G):
 def fit_check(level, geo):
     """fittings of data/instances against the plan and the drawn layout"""
     L = Level(level); src = LV[level]["plan"]; f = ROOT / f"data/layouts/{src}.json"; lay = json.loads(f.read_text()) if f.exists() else {}; I = json.loads((Path(geo) / f"data/instances/bld_{level}.json").read_text())["items"]; CAT = json.loads((ROOT / "data/furniture.json").read_text()); bad = []
-    P = [(w["id"], pt.wall_poly(w)) for v in lay.values() if isinstance(v, dict) for w in (v.get("plan") or {}).get("walls", []) if pt.full_height(w)]; walls = unary_union([L.mass] + [p for _, p in P]); lit, C = {}, []
+    P = [(w["id"], pt.wall_poly(w)) for k in lay for w in default_layout(L, lay, k).get("walls", []) if pt.full_height(w)]; walls = unary_union([L.mass] + [p for _, p in P]); lit, C = {}, []
 
     def foot(i):
         b = CAT[i["id"]]["bbox"]; a = math.radians(i["rot"]); u, n, p = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]), np.array(i["p"])

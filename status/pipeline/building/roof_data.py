@@ -8,8 +8,7 @@ roof_design.json holds what no shared file knows. A string that starts with "=" 
 import json, math, re, struct, sys
 from pathlib import Path
 import numpy as np
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
-from shapely.geometry.polygon import orient
+from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parents[2]

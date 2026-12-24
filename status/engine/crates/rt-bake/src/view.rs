@@ -81,7 +81,7 @@ impl Volume {
         let i = list.iter().position(|l| *l == level).ok_or(format!("manifest.json: no volume of {level}"))?;
         let b = std::fs::read(dir.join(v["file"].as_str().unwrap_or(""))).map_err(|e| e.to_string())?;
         let size = numbers::<2>(&v["size"], 0.0).map(|v| v as usize);
-        let heights: Vec<f32> = v["heights"].as_array().into_iter().flatten().map(|h| h.as_f64().unwrap_or(0.0) as f32).collect();
+        let heights: Vec<f32> = v["heightsOf"][level].as_array().or(v["heights"].as_array()).into_iter().flatten().map(|h| h.as_f64().unwrap_or(0.0) as f32).collect();
         let n = size[0] * size[1] * heights.len() * 60;
         Ok(Volume { px: b.get(i * n..(i + 1) * n).ok_or("volume.bin is too short")?.to_vec(), org: numbers(&v["origin"], 0.0), step: numbers::<1>(&v["step"], 1.0)[0], size, heights, scale: numbers(&v["scale"], 1.0), tint: Vec3::from(numbers::<3>(&v["tint"][i], 1.0)), ffl: atlas::storey(level)?.1 })
     }

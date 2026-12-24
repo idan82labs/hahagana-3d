@@ -31,7 +31,7 @@ export const rtUniforms = {
   uRtRoom: { value: new THREE.Vector4(0, 0, 0, -1) },     // inside of the floor the camera is on: x where to start, y first cell of the lamp table, z number of lamps, w level
   uRtLevel: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -1, 0)) }, // per level: x height of the floor (m), y 1 = ceiling taken off, z place in uRtVol | -1, w 1 = ceiling map present
   uRtGlassT: { value: new THREE.Vector3(.42, .47, .48) }, // what the glazing lets through
-  uRtVol: { value: (() => { const t = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1); t.type = THREE.HalfFloatType; t.needsUpdate = true; return t; })() }, uRtVolXf: { value: new THREE.Vector4(1, 1, 0, 0) }, uRtVolH: { value: new THREE.Vector4(0, 0, 0, 0) }, // baked light (volume.js)
+  uRtVol: { value: (() => { const t = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1); t.type = THREE.HalfFloatType; t.needsUpdate = true; return t; })() }, uRtVolXf: { value: new THREE.Vector4(1, 1, 0, 0) }, uRtVolH: { value: new THREE.Vector4(0, 0, 0, 0) }, uRtVolZ: { value: Array.from({ length: 12 }, () => new THREE.Vector2()) }, // baked light (volume.js)
   uRtLm: { value: layer() }, uRtLmPar: { value: new THREE.Vector4(0, 0, -1, 0) }, uRtLmScale: { value: Array.from({ length: 8 }, () => new THREE.Vector4(1, 1, 1, 1)) }, uRtLmTint: { value: Array.from({ length: 4 }, () => new THREE.Vector3(1, 1, 1)) }, // lightmaps of one floor: x 1 = there, y first layer, z level
   // lamp maps of the material system (mat_light.js); index.js keeps the values up to date
   uOutTex: { value: one(new Uint8Array([0, 0, 0, 255]), THREE.RGBAFormat, THREE.UnsignedByteType) }, uOutXf: { value: new THREE.Vector4(0, 0, .5, .5) }, uOutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
@@ -52,7 +52,7 @@ uniform vec4 uRtPar, uRtGrid, uRtGroundXf, uRtGroundPar, uRtRoom, uRtLevel[12]; 
 #define RT_CAP uRtPar.x
 #endif
 #ifndef RT_NO_VOLUME
-uniform highp sampler3D uRtVol; uniform vec4 uRtVolXf, uRtVolH;
+uniform highp sampler3D uRtVol; uniform vec4 uRtVolXf, uRtVolH; uniform vec2 uRtVolZ[12];
 #endif
 #ifdef RT_LIGHTMAP
 uniform highp sampler2DArray uRtLm; uniform vec4 uRtLmPar, uRtLmScale[8]; uniform vec3 uRtLmTint[4];
@@ -236,7 +236,7 @@ vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out vec3 dim, out 
 #endif
 #ifndef RT_NO_VOLUME
   if (l.z >= 0.) { // sampled a little in front of the surface, where the probes of the same room are
-    vec3 q = p + n * uRtVolH.w, c = vec3(q.xz * uRtVolXf.xy + uRtVolXf.zw, l.z + clamp((q.y - uRtVolH.x) * uRtVolH.y, 0., uRtVolH.z)); vec4 m = vec4(1., n), a = textureLod(uRtVol, c + vec3(0., 0., .75), 0.); baked = true;
+    vec3 q = p + n * uRtVolH.w, c = vec3(q.xz * uRtVolXf.xy + uRtVolXf.zw, l.z + clamp((q.y - uRtVolZ[level].x) * uRtVolZ[level].y, 0., uRtVolH.z)); vec4 m = vec4(1., n), a = textureLod(uRtVol, c + vec3(0., 0., .75), 0.); baked = true;
     return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) + a.rgb * (dim * max(1. + a.a * n.y, .15)), 0.); // .15: the ceiling above a lamp is not black
   }
 #endif

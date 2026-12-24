@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createStore, DEFAULTS } from './core/store.js';
 import { createAssets } from './core/assets.js';
 import { TIERS, guessTier } from './core/quality.js';
+import { createResolution, canvasSize } from './core/resolution.js';
 import * as frames from './core/frames.js';
 import { G } from './render/globals.js';
 
@@ -22,13 +23,13 @@ async function main() {
   renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   const assets = createAssets(renderer);
   const [levels, shots, matDefs, offices, frameDef] = await Promise.all([assets.json('data/levels.json'), assets.json('data/shots.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json')]);
-  const tier = Q.get('q') || saved('status.quality') || 'auto', autoTier = guessTier(renderer.getContext());
+  const tier = Q.get('q') || saved('status.quality') || 'auto', autoTier = guessTier(renderer.getContext()); let qNow = null; // one object per tier: modules ask for it many times per frame
   const store = createStore({ ...DEFAULTS, lang: Q.get('lang') || saved('status.lang') || DEFAULTS.lang, quality: tier });
   const events = new EventTarget(), scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true;
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000); // real aspect from the start: navigation converts the fov of a shared link while it is created
   const ctx = {
     THREE, renderer, canvas, scene, camera, store, assets, events, frames, frameDef, levels, shots, matDefs, offices, G, params: Q, ui: Q.get('ui') !== '0', deterministic: Q.has('frames'),
-    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { const t = store.get('quality'); return { name: t === 'auto' ? autoTier : t, ...TIERS[t === 'auto' ? autoTier : t] }; }, renderScale: 1,
+    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { const t = store.get('quality'), n = t === 'auto' ? autoTier : t; return qNow?.name === n ? qNow : (qNow = { name: n, ...TIERS[n] }); }, renderScale: 1,
     emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report,
   };
   window.__STATUS = ctx;
@@ -46,9 +47,10 @@ async function main() {
     try { const m = await import(path); const inst = await m.create(ctx); ctx.modules[key] = ctx[key] = inst || {}; if (inst?.group && !inst.group.parent) scene.add(inst.group); }
     catch (e) { report(key, e); }
   }
-  // --- size
-  const resize = () => { const w = innerWidth, h = innerHeight, dpr = ctx.deterministic ? devicePixelRatio : Math.min(devicePixelRatio, ctx.quality.dpr); renderer.setPixelRatio(1); renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); camera.aspect = w / h; camera.updateProjectionMatrix(); ctx.pipeline?.resize?.(Math.round(w * dpr), Math.round(h * dpr)); for (const m of Object.values(ctx.modules)) if (m !== ctx.pipeline) m.resize?.(w, h); };
-  addEventListener('resize', resize); store.on('quality', resize); resize();
+  // --- size: the canvas has the real pixels of the screen
+  let ratio = 1; const resize = () => { const w = innerWidth, h = innerHeight, d = devicePixelRatio || 1; let W, H; [W, H, ratio] = ctx.deterministic ? [Math.round(w * d), Math.round(h * d), d] : canvasSize(w, h, d, ctx.quality); renderer.setPixelRatio(1); renderer.setSize(W, H, false); camera.aspect = w / h; camera.updateProjectionMatrix(); ctx.pipeline?.resize?.(W, H); for (const m of Object.values(ctx.modules)) if (m !== ctx.pipeline) m.resize?.(w, h); };
+  const otherScreen = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { resize(); otherScreen(); }, { once: true }); // browser zoom, window moved to another screen
+  addEventListener('resize', resize); store.on('quality', resize); resize(); otherScreen();
   // --- loop
   const order = () => Object.entries(ctx.modules).filter(([k]) => k !== 'pipeline'); let last = 0, n = 0, ema = 16;
   const frame = (dt) => {
@@ -64,10 +66,18 @@ async function main() {
   }
   await Promise.race([ctx.materials?.ready, new Promise(r => setTimeout(r, 15000))]); // shaders are compiled behind the loading screen, not in the first visible frames
   boot.classList.add('done'); setTimeout(() => boot.remove(), 900);
-  renderer.setAnimationLoop(t => { // governor: trade internal resolution for frame time
-    const dt = Math.min(.1, Math.max(.001, (t - (last || t)) / 1000)); last = t; ema += (dt * 1000 - ema) * .05;
-    if (n % 45 === 44 && !document.hidden) { const q = ctx.quality; if (ema > 21) ctx.renderScale = Math.max(q.minScale, ctx.renderScale * .92); else if (ema < 14.5) ctx.renderScale = Math.min(1, ctx.renderScale * 1.04); }
-    window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems }; frame(dt); if (n === 2) { window.__READY = true; ctx.emit('ready'); }
+  // how many of the pixels are drawn per frame: core/resolution.js. The density of the rays gives way first (down to step 3 of its ladder), then the resolution
+  const size = createResolution(), pose = new Float64Array(8); let js = 0;
+  function speed() { // of the picture, in pixels per frame
+    const M = camera.matrixWorld.elements, P = camera.projectionMatrix.elements, far = Math.max(1, ctx.pipeline?.exposure?.range?.valid ? ctx.pipeline.exposure.range.centre : 10), now = [M[8], M[9], M[10], M[12], M[13], M[14], P[5], P[0]], d = now.map((x, i) => x - pose[i]); pose.set(now);
+    return (Math.hypot(d[0], d[1], d[2]) + Math.hypot(d[3], d[4], d[5]) / far + Math.abs(d[6] / P[5]) + Math.abs(d[7] / P[0])) * P[5] * .5 * canvas.height;
+  }
+  ctx.resolution = { state: size.state, get ratio() { return ratio; }, /** the picture is sharp enough for more rays */ get enough() { return size.state.calm > 7 || size.state.scale > .99 || size.state.scale * ratio > 1.2; } };
+  renderer.setAnimationLoop(t => {
+    const ms = t - (last || t), T = ctx.pipeline?.targets?.hdr; last = t; ema += (Math.min(100, ms) - ema) * .05;
+    if (!document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source) ctx.renderScale = size.step({ dt: ms, js, moving: speed() > .2, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0, loading: assets.pending > 0 && t < 9e4 });
+    window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), drawn: T ? [T.width, T.height] : null, canvas: [canvas.width, canvas.height], ratio, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems };
+    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; if (n === 2) { window.__READY = true; ctx.emit('ready'); }
   });
 }
 main().catch(e => { window.__FATAL = e?.stack || String(e); report('boot', e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });

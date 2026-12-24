@@ -27,9 +27,9 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::path::{Path, PathBuf};
 
-/// Folder `status/` of this checkout
+/// Folder `status/` of this checkout, or a frozen copy of it (STATUS_DIR)
 pub fn status_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap().to_path_buf()
+    std::env::var_os("STATUS_DIR").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap().to_path_buf(), PathBuf::from)
 }
 /// `*` matches any run of characters
 pub fn glob(pattern: &str, s: &str) -> bool {
@@ -87,6 +87,8 @@ pub struct Project {
     stretched: HashMap<(u32, i32, i32), Vec<u32>>,
     /// data/furniture.json
     catalogue: Value,
+    /// office -> layout it opens with (data/offices.json)
+    layouts: HashMap<String, String>,
     pub warnings: Vec<String>,
     /// keep the lightmap coordinates of the files loaded next; the light baker wants only those of one storey
     pub lightmaps: bool,
@@ -135,7 +137,16 @@ impl Project {
     pub fn new(root: PathBuf, materials: &str) -> Result<Project, String> {
         let table = MaterialTable::from_json(&read(&root.join(materials))?)?;
         let catalogue = json(&root.join("data/furniture.json")).unwrap_or(Value::Null);
-        Ok(Project { builder: SceneBuilder::new(table), root, sky: SkyDesc::Clear, time: 12.65, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue, warnings: vec![], lightmaps: false, geo: None })
+        let layouts = json(&root.join("data/offices.json")).ok().and_then(|o| Some(o.as_array()?.iter().filter_map(|o| Some((o["id"].as_str()?.into(), o["layout_default"].as_str()?.into()))).collect())).unwrap_or_default();
+        Ok(Project { builder: SceneBuilder::new(table), root, sky: SkyDesc::Clear, time: 12.65, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue, layouts, warnings: vec![], lightmaps: false, geo: None })
+    }
+    /// The layout an office opens with
+    pub fn layout(&self, office: &str) -> &str {
+        self.layouts.get(office).map_or("plan", |l| l)
+    }
+    /// The layout light map A of a storey belongs to
+    pub fn layout_of_level(&self, level: &str) -> &str {
+        self.layouts.iter().filter(|(id, _)| id.starts_with(&format!("{level}-"))).map(|(_, l)| l.as_str()).min().unwrap_or("plan")
     }
     pub fn load(file: &Path) -> Result<Project, String> {
         let v = json(file)?;
@@ -316,8 +327,11 @@ impl Project {
         }
         let layouts = json(&self.root.join(file))?;
         let office = |id: &str| id.strip_prefix(plan).and_then(|r| r.strip_prefix('-')).is_some_and(|r| r.parse::<u32>().is_ok());
-        for (_, room) in layouts.as_object().into_iter().flatten().filter(|r| office(r.0) && r.1["plan"].is_object()) {
-            let l = &room["plan"];
+        for (id, room) in layouts.as_object().into_iter().flatten().filter(|r| office(r.0)) {
+            let l = &room[self.layout(id)];
+            if !l.is_object() {
+                continue;
+            }
             let mut items: Vec<Value> = [&l["items"], &l["extras"]].into_iter().filter_map(|v| v.as_array()).flatten().cloned().collect();
             if !items.iter().any(|i| i["id"].as_str().is_some_and(|i| i.contains("door"))) {
                 items.extend(l["doors"].as_array().into_iter().flatten().filter_map(|d| self.door(d, &l["walls"])));
@@ -374,7 +388,9 @@ impl Project {
             self.add_storey(&format!("assets/geo/bld_{plan}.glb"), ffl)?;
             if v["interiors"].as_bool() == Some(true) {
                 if self.file(&format!("assets/geo/fitout_{plan}.glb")).is_file() {
-                    self.add_storey_parts(&format!("assets/geo/fitout_{plan}.glb"), ffl, &["*/plan".into(), "*/plan/*".into()], &[])?;
+                    let other: Vec<(&String, &String)> = self.layouts.iter().filter(|(id, l)| id.starts_with(&format!("{plan}-")) && *l != "plan").collect();
+                    let (yes, no): (Vec<String>, Vec<String>) = (other.iter().flat_map(|(id, l)| [format!("{id}/{l}"), format!("{id}/{l}/*")]).chain(["*/plan".into(), "*/plan/*".into()]).collect(), other.iter().flat_map(|(id, _)| [format!("{id}/plan"), format!("{id}/plan/*")]).collect());
+                    self.add_storey_parts(&format!("assets/geo/fitout_{plan}.glb"), ffl, &yes, &no)?;
                 }
                 self.add_furniture(plan, ffl, "LOD0")?;
             }
@@ -470,7 +486,7 @@ mod tests {
     /// as src/render/instancer.js and uber_vertex.glsl.js: the outer 12 cm keep their shape, the middle grows
     #[test]
     fn furniture_is_stretched_like_in_the_app() {
-        let mut p = Project { builder: SceneBuilder::default(), root: PathBuf::new(), sky: SkyDesc::None, time: 12.0, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), catalogue: Value::Null, warnings: vec![], lightmaps: false, geo: None };
+        let mut p = Project { builder: SceneBuilder::default(), root: PathBuf::new(), sky: SkyDesc::None, time: 12.0, lamps: None, camera: None, textures: vec![], assets: HashMap::new(), stretched: HashMap::new(), layouts: HashMap::new(), catalogue: Value::Null, warnings: vec![], lightmaps: false, geo: None };
         let mut m = Mesh::default();
         m.quad(0, [vec3(-0.8, 0.0, 0.4), vec3(0.75, 0.0, 0.34), vec3(0.8, 0.0, -0.4), vec3(-0.34, 0.0, -0.1)]);
         let id = p.builder.add_mesh(m);

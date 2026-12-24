@@ -105,7 +105,8 @@ def kitchen_counter(a, w=2.4, d=.65, h=.92, sink=0, props=True, sink_x=None):
     dr = 0 if xs > 0 else n - 1      # drawer unit away from the sink
     for i in range(n):
         l = -w / 2 + m * i; r = l + m
-        if a.L == 2: _front(a, l, r, zp + .004, z1, yf, LAM); continue
+        if a.L == 2:
+            _front(a, l, r, zp + .004, z1, yf, LAM); [patch(a, BLK, (l + r) / 2, yf, z1 - q - .011, m - .004, .022) for q in ((.145, .442) if i == dr else ())]; continue
         if i == dr:
             z = z1
             for k, q in enumerate((.145, .275, None)):
@@ -171,7 +172,7 @@ def bar_stool(a, h=.78):
 def fridge(a, w=.60, d=.65, h=1.80):
     """bottom-freezer refrigerator in brushed steel, back at y = -d/2"""
     y0, y1 = -d / 2, d / 2; dt = .058; B, F = "plastic_grey", STEEL; zf = .635; yb = y1 - dt - .010; e = .0
-    if a.L == 2: a.box(B, (0, (y0 + yb) / 2, .02), (w, yb - y0, h - .02), 0); [a.box(F, (0, y1 - dt / 2, z), (w, dt, q), 0) for z, q in ((.06, zf - .066), (zf, h - zf))]; [a.box(BLK, (-w / 2 + .045, y1 + .035, z), (.018, .018, q), 0) for z, q in ((.30, .29), (.72, .55))]; return
+    if a.L == 2: a.box(B, (0, (y0 + yb) / 2, .02), (w, yb - y0, h - .02), 0); [a.box(F, (0, y1 - dt / 2, z), (w, dt, q), 0) for z, q in ((.06, zf - .066), (zf, h - zf))]; [a.box(BLK, (-w / 2 + .045, y1 + .035, z), (.018, .018, q), 0) for z, q in ((.30, .29), (.72, .55))]; patch(a, "screen_off", 0, y1, 1.439, .110, .038); return
     a.box(B, (0, (y0 + yb) / 2, .028), (w, yb - y0, h - .030), .006); a.box(BLK, (0, yb + .004, .064), (w - .020, .013, h - .076), 0)      # cabinet, magnetic gasket
     for z, q in ((.060, zf - .066), (zf, h - zf)): a.box(F, (0, y1 - dt / 2, z), (w, dt, q), .007, n=3)
     a.box("plastic_black", (0, yb - .012, .010), (w - .03, .030, .046), .002)
@@ -183,7 +184,9 @@ def fridge(a, w=.60, d=.65, h=1.80):
     for z0, z1 in ((.300, .590), (.720, 1.270)):    # bar handles
         x = -w / 2 + .045; a.cyl(BLK, (x, y1 + .040, z0), .0095, z1 - z0, 20, b=.002)
         for z in (z0 + .035, z1 - .035): a.cyl(BLK, (x, y1 - .001, z), .0070, .037, 14, axis="y", caps="none"); a.cyl(BLK, (x, y1 - .0005, z), .0105, .003, 16, b=.0008, axis="y") if a.L == 0 else None
-    if a.L == 0: a.box("alu_silver", (w / 2 - .075, y1 + .0008, h - .085), (.070, .0016, .0095), .0004); a.box("screen_off", (.0, y1 + .0008, 1.42), (.110, .0016, .038), 0); [seg7(a_, "led_status_white", c, .014, u, 1.432, y1 + .0022) for a_, c, u in ((a, "4", -.018), (a, "1", .022), (a, "8", .034))]; flat(a, "led_status_white", [(.008, 1.4385), (.013, 1.4385), (.013, 1.4398), (.008, 1.4398)], y1 + .0022)
+    if a.L == 1: patch(a, "alu_silver", w / 2 - .075, y1, h - .080, .070, .0095); patch(a, "screen_off", 0, y1, 1.439, .110, .038)
+    for c, u in (("4", -.018), ("1", .022), ("8", .034)): seg7(a, "led_status_white", c, .014, u, 1.432, y1 + (.0022 if a.L == 0 else .0036), lod=1)
+    if a.L == 0: a.box("alu_silver", (w / 2 - .075, y1 + .0008, h - .085), (.070, .0016, .0095), .0004); a.box("screen_off", (.0, y1 + .0008, 1.42), (.110, .0016, .038), 0); flat(a, "led_status_white", [(.008, 1.4385), (.013, 1.4385), (.013, 1.4398), (.008, 1.4398)], y1 + .0022)
 
 
 def coffee_machine(a, w=.32, d=.42, h=.40, with_cup=True):
@@ -229,7 +232,7 @@ def water_bar(a, w=.30, d=.36, h=.45):
     p, q = V3(0, y1 - .0085, h - .080), V3(0, y1 - .0352, h - .012); tl = math.degrees(math.atan2(p[1] - q[1], q[2] - p[2]))
     if a.L == 2:
         a.box(K, (0, y0 + .154, .07), (w * .62, .004, .20), 0, skip="y"); a.box(STEEL, (0, y1 - .096, .044), (.180, .130, .003), 0, skip="z")
-        with a.at(0, p[1] + .0020, p[2], rx=tl): a.quad("screen_off", [(.118, 0, .003), (-.118, 0, .003), (-.118, 0, .065), (.118, 0, .065)])
+        with a.at(0, p[1] + .0020, p[2], rx=tl): a.quad("screen_off", [(.118, 0, .003), (-.118, 0, .003), (-.118, 0, .065), (.118, 0, .065)]); [flat(a, m_, circle(.0088, 4, c=(u, .034)), .002, lod=2) for u, m_ in ((-.068, "led_status_red"), (0, "led_status_white"), (.068, "led_status_blue"))]
         return
     with a.at(0, p[1] + .0004, p[2], rx=tl):      # glass touch panel with three round keys
         a.extrude_y("screen_off", rrect(.236, .062, .010, a.seg(5, 2), c=(0, .034)), -.0006, .0014, b=.0006)
@@ -253,7 +256,11 @@ def microwave(a, w=.48, d=.36, h=.28):
     xd = -w / 2 + .115
     if a.L == 2:
         c = (xd + w / 2) / 2; a.box(S, (c, y1 - .0145, .014), (w / 2 - xd - .002, .029, h - .016), 0, skip="y"); a.box(K, ((-w / 2 + xd) / 2, y1 - .0145, .014), (.113, .029, h - .016), 0, skip="y"); a.box(S, (xd + .022, y1 + .026, .040), (.012, .012, h - .068), 0)
-        z = .014 + (h - .016) / 2; a.quad(K, [(c + .158, y1 + .002, z - .088), (c - .134, y1 + .002, z - .088), (c - .134, y1 + .002, z + .088), (c + .158, y1 + .002, z + .088)]); return
+        z = .014 + (h - .016) / 2; a.quad(K, [(c + .158, y1 + .002, z - .088), (c - .134, y1 + .002, z - .088), (c - .134, y1 + .002, z + .088), (c + .158, y1 + .002, z + .088)]); x = (-w / 2 + xd) / 2
+        with a.at(x, y1, .066): flat(a, S, circle(.0225, 6), .004, lod=2)
+        with a.at(x, y1 + .002, h - .055): [seg7(a, "led_status_white", c, .016, u, -.008, 0, lod=2) for c, u in (("1", -.024), ("2", -.011), ("3", .011), ("0", .024))]
+        for i in range(3): patch(a, "plastic_grey", x, y1, .118 + .022 * i, .062, .012)
+        return
     a.box(S, ((xd + w / 2) / 2, y1 - .0145, .014), (w / 2 - xd - .002, .029, h - .016), .003); a.box(K, ((-w / 2 + xd) / 2, y1 - .0145, .014), (.113, .029, h - .016), .003)     # door hinge at +x, controls at -x
     a.extrude_y(K, rrect(.292, .176, .010, a.seg(4, 1), c=((xd + w / 2) / 2 + .012, .014 + (h - .016) / 2)), y1 - .0008, y1 + .0014, b=.0006); a.cyl(S, (xd + .022, y1 + .026, .040), .0068, h - .068, 16, b=.0015)
     for z in (.062, h - .050): a.cyl(S, (xd + .022, y1 - .001, z), .0050, .026, 12, axis="y", caps="none")

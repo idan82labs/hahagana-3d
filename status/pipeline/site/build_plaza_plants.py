@@ -390,10 +390,20 @@ def tree(sp, x, y, z, h, n=0):
     put("trees", c[n % len(c)], x, y, z, RNG.uniform(0, 360), h / size(c[n % len(c)])[2])
 
 
+def palm(x, y, h, side):
+    """p10: a date palm on the lawn in front of the glass balustrade. The picture shows well in which direction it stands, but hardly how far away: from the measured place it moves
+    towards the camera of that picture, smaller in proportion, until the crown is clear of the building; side = side of the model that faces the façade (another one for each palm)"""
+    k, RIM = "date_palm_a", .40; RNG.uniform(); O = json.loads((ROOT / "data/plan/L00.json").read_text())["outline"]; p = np.array([x, y], float); E = np.array(SHOTS["rear"]["eye"][:2], float)
+    a, b = min(zip(O, O[1:] + O[:1]), key=lambda e: LineString(e).distance(Point(x, y))); a, b = np.array(a, float), np.array(b, float); n = np.array([a[1] - b[1], b[0] - a[0]]) / np.linalg.norm(b - a); n = n if (p - a) @ n > 0 else -n
+    lo, hi = PL[k]["bbox"]; reach, turn = {"-x": (-lo[0], 0), "-y": (-lo[1], -90), "+y": (hi[1], 90), "+x": (hi[0], 180)}[side]; D = np.linalg.norm(E - p); m = 0.
+    while (p + (E - p) / D * m - a) @ n < RIM + reach * h * (1 - m / D) / size(k)[2]: m += .05
+    q = p + (E - p) / D * m; put("trees", k, *q, float(lawn_z(q[:1], q[1:])[0]) if poly("plot_lawn").contains(Point(q)) else ZP, math.degrees(math.atan2(n[1], n[0])) + turn, h * (1 - m / D) / size(k)[2])
+
+
 def trees():
-    lz = lambda x, y: float(lawn_z(np.array([x]), np.array([y]))[0]); t = PZ["trees"]; g = poly("plaza")
+    lz = lambda x, y: float(lawn_z(np.array([x]), np.array([y]))[0]); t = PZ["trees"]
     for q in t["cypresses"]: x, y = q["xy"]; tree("cypress", x, max(y - .9, kerb_y(x) + 1.1), ZP, q["h"], int(x))
-    for (x, y), h in zip(t["palms"]["xy"], t["palms"]["h"]): tree("date_palm", x, y, ZP if g.contains(Point(x, y)) else lz(x, y), h, int(y))
+    for (x, y), h, side in zip(t["palms"]["xy"], t["palms"]["h"], ("-x", "-y", "+y")): palm(x, y, h, side)
     if surf("plot_lawn"):                                                      # row beside the SE façade (p9, p24); small crowns, the strip is only 3 to 5 m wide
         b = Line(wall("balustrade_plaza")["path"]); s, k = float(b.s[1]) + 2.6, 0
         while s < b.s[2] - 5: x, y = b.at(s, -1.7); tree(("olive", "ficus", "olive")[k % 3], x, y, lz(x, y), (3.9, 4.5, 4.3)[k % 3], k); s += (7.4, 6.4, 8.0)[k % 3]; k += 1
@@ -438,8 +448,11 @@ def lights():
     for x, y in U:
         for sid in ("bed_front_w", "bed_front_e"):
             if surf(sid) and poly(sid).buffer(-.2).contains(Point(x, y)): put("lights", STREET + "uplight.glb", x, y, soil(sid, x, y) + .012)
-    for i in ITEMS["trees"]:
-        for k in range(2 if "palm" in i["id"] else 1): q = 2.4 + k * 2.6; put("lights", STREET + "uplight.glb", i["p"][0] + .62 * math.cos(q), i["p"][1] + .62 * math.sin(q), i["z"] + .012)
+    b = Line(wall("balustrade_plaza")["path"]) if wall("balustrade_plaza") else None
+    for i in ITEMS["trees"]:                                                   # the palms stand on the slope behind the balustrade: their lamps lie in the level paving below the crown
+        if "palm" in i["id"] and b: s = float(b.project(i["p"])[0]); Q = [(*b.at(s + k, .45), ZP) for k in (-.9, .9)]
+        else: Q = [(i["p"][0] + .62 * math.cos(2.4), i["p"][1] + .62 * math.sin(2.4), i["z"])]
+        for x, y, z in Q: put("lights", STREET + "uplight.glb", x, y, z + .012)
 
 
 # ------------------------------------------------------------------ check plan

@@ -9,6 +9,8 @@
 // - Something new in front (a file has arrived, another level of detail, a floor closes): when the whole neighbourhood is nearer than anything this pixel has
 //   seen, the history belongs to what is behind it and is dropped, also while the camera rests.
 // - Compressed blending (c / (1 + k max(c))) keeps LED edges smooth; the linear energy of emitters is accumulated separately for the bloom.
+// - The light changes (another hour, lamps switched, the sky's share arriving some frames later): at edges the old light lies inside the clip box and would
+//   stay for seconds as bright or dark outlines, so for these frames the history counts very little (uMemory; pipeline.js watches sun, sky and lamps).
 // - Responsive: prepass flags (foliage, vehicles) and hdr.a < 1 (moving reflections) shorten the history.
 // - Mirrors: hdr.a > 1 says that the pixel shows a mirror image, a - 1 metres away along the view ray (eye -> pane + pane -> object). The image of a flat
 //   mirror is a static point at that distance, so its motion is exact; what covers what is still decided by the opaque depth.
@@ -18,6 +20,7 @@ import { SCATTER } from './bloom.js';
 
 const FRAG = /* glsl */`${COMMON} ${SCATTER}
 uniform sampler2D uCur, uHist, uHist2; uniform vec4 uIn, uOut, uPar, uTune, uHis; // uPar: x 0 moving | 1 still | 2 plain average (lens sampling), y reset, z max samples, w output/input ratio; uTune: x k, y spatial gamma, z temporal gamma, w kernel; uHis: x cubic sharpness, y z parallax (px) that ends the anti-flicker widening, w px that ends the history
+uniform float uMemory; // frames that the history may count for while the light changes, else 1e3
 in vec2 vUv; layout(location=0) out vec4 o; layout(location=1) out vec4 o2; // o: rgb radiance, a accumulated weight; o2: r temporal variance of encoded luma, g linear glare energy, b dynamic flag (fraction) + frames since the raster last saw surface a (integer), a 1/distance of the nearest surface within a pixel
 vec3 toY(vec3 c) { return vec3(dot(c, vec3(.25, .5, .25)), dot(c, vec3(.5, 0., -.5)), dot(c, vec3(-.25, .5, -.25))); }
 vec3 toC(vec3 y) { float t = y.x - y.z; return vec3(t + y.y, y.x + y.z, t - y.y); }
@@ -67,6 +70,7 @@ void main() {
     keep.x *= 1. - smoothstep(uHis.z, uHis.z * 3., slip); // the memory of flicker holds only while both move together: a light passing behind an edge must not stick to it
     h2 = textureLod(uHist2, h, 0.); h2.b = fract(texelFetch(uHist2, clamp(ivec2(h * uOut.xy), ivec2(0), ivec2(uOut.xy) - 1), 0).b); hv = textureLod(uHist, h, 0.); his = history(h);
   }
+  if (uMemory < 100.) { keep.x = 0.; hv.a = min(hv.a, uMemory); }
   float n = hv.a * keep.y, live = max(max(dyn, h2.b * .9), 1. - resp), st = sqrt(max(h2.r, 0.)) * keep.x; // temporal deviation of this surface point
   float gs = mix(uTune.y, 2.5, still) * mix(1., .8, live), gt = mix(uTune.z, 3., still) * (1. - live); vec3 r = sd * gs + vec3(1., .6, .6) * st * gt + 4e-4;
   vec3 lo = max(m1 - r, mn - vec3(1., .6, .6) * st * gt - .02 * still), hi = min(m1 + r, mx + vec3(1., .6, .6) * st * gt + .02 * still); vec3 cc = .5 * (hi + lo), e = .5 * (hi - lo) + 1e-5, dv = his - cc, u = abs(dv / e); float k = max(max3(u), 1.); vec3 cl = uPar.x > 1.5 ? his : cc + dv / k;
@@ -77,7 +81,7 @@ void main() {
 }`;
 
 export function createTAA(gfx) {
-  const V4 = () => ({ value: new THREE.Vector4() }), m = gfx.material('taa', FRAG, { uCur: { value: null }, uHist: { value: null }, uHist2: { value: null }, uIn: V4(), uOut: V4(), uPar: V4(), uTune: { value: new THREE.Vector4(.25, 1.1, 1.2, 2.5) }, uHis: { value: new THREE.Vector4(-.65, .05, .4, 1.) }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
+  const V4 = () => ({ value: new THREE.Vector4() }), m = gfx.material('taa', FRAG, { uCur: { value: null }, uHist: { value: null }, uHist2: { value: null }, uIn: V4(), uOut: V4(), uPar: V4(), uMemory: { value: 1e3 }, uTune: { value: new THREE.Vector4(.25, 1.1, 1.2, 2.5) }, uHis: { value: new THREE.Vector4(-.65, .05, .4, 1.) }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
   const plain = gfx.material('taa-off', `${COMMON} ${SCATTER} uniform sampler2D uCur; in vec2 vUv; layout(location=0) out vec4 o; layout(location=1) out vec4 o2; void main() { vec3 c = max(textureLod(uCur, vUv, 0.).rgb, vec3(0.)); o = vec4(c, 1.); o2 = vec4(0., glareOf(c), 0., 0.); }`, { uCur: { value: null }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
   let T, a = null, b = null, phases = 8; const on = gfx.ctx.params?.get('taa') !== '0';
   const make = (w, h, i) => gfx.target(w, h, { count: 2, name: 'history' + i });
@@ -90,9 +94,9 @@ export function createTAA(gfx) {
       m.uniforms.uIn.value.set(iw, ih, 1 / iw, 1 / ih); m.uniforms.uOut.value.set(ow, oh, 1 / ow, 1 / oh); phases = Math.min(32, Math.ceil(8 * (ow / iw) * (oh / ih))); T.history = b; T.output = a;
     },
     lost() { a?.dispose(); b?.dispose(); a = b = null; },
-    render(still, first, lens = 0, on = self.enabled) {
+    render(still, first, lens = 0, on = self.enabled, memory = 1e3) {
       const t = a; a = b; b = t; const mt = on ? m : plain, u = mt.uniforms; u.uCur.value = T.hdr.texture;
-      if (on) { u.uHist.value = b.textures[0]; u.uHist2.value = b.textures[1]; u.uPar.value.set(lens ? 2 : still > 0 ? 1 : 0, first ? 1 : 0, lens ? Math.max(.5, lens - 1) : self.maxMoving, u.uOut.value.x / u.uIn.value.x); }
+      if (on) { u.uHist.value = b.textures[0]; u.uHist2.value = b.textures[1]; u.uMemory.value = memory; u.uPar.value.set(lens ? 2 : still > 0 ? 1 : 0, first ? 1 : 0, lens ? Math.max(.5, lens - 1) : self.maxMoving, u.uOut.value.x / u.uIn.value.x); }
       mt.uniformsNeedUpdate = true; gfx.draw(mt, a); T.output = a; T.history = b;
     },
   };

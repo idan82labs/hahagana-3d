@@ -7,7 +7,7 @@ planning the offices again.
     python3 options_dress.py [L04 ...] [--seed 0]  dresses the desks of all layouts in data/layouts.d again, checks them and merges
 
 Positions are given on the desk: x to the right, y away from the user, origin in the middle of the top."""
-import json, math, sys
+import json, sys
 
 import numpy as np
 
@@ -46,7 +46,7 @@ def place(d, w, rear, kind, screen, clutter, green, rng):
         it("pc_monitor" if screen == "a" else "pc_monitor_b", side * (.17 if w > 1.5 else .15), rear - .34, -side * rng.uniform(2, 6))
         it("laptop", -side * (half - .27), rear - .37, side * rng.uniform(14, 24))
     if green and kind != "dual" and kind != "dock" and not clutter:
-        it("plant_pothos", side * (half - .235), rear - .235, rng.uniform(0, 360))
+        it("plant_pothos", side * (half - .26), rear - .26, rng.uniform(0, 360))
     elif not clutter and kind in ("report", "board", "laptop", "free"):
         u = rng.random()
         if u < .30:

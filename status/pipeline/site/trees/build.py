@@ -4,7 +4,8 @@
     python3 atlas.py layout ; compose ; encode        -> assets/plants/atlas_trees_*.ktx2
     python3 build.py trees [id …]                     grows the trees -> assets/plants/<id>.glb (LOD0..2) and a review sheet each (SHEET=0: without)
     python3 build.py far [id …] ; atlas.py layout far ; compose far ; encode far ; build.py farglb      distance pictures -> trees_far.glb, a node per tree
-    python3 build.py data                             materials, plants.d, gaps
+    python3 build.py data                             materials.d, plants.d, furniture.d (where the instancer looks for the distance trees), gaps
+    node ../../../tools/merge-materials.mjs ; node ../../../tools/merge-catalog.mjs
 """
 import json, math, os, sys, time
 import numpy as np
@@ -27,7 +28,7 @@ GAPS = [
     ("Blossom tree of the roof terrace (brochure p4, p5)", "The brochure does not name the species", "Judas tree (Cercis siliquastrum) in full flower with a few young leaves, 3.7 m", .6),
     ("Season", "One look per species only", "Summer foliage for all trees, jacaranda without flowers; only the roof tree is in blossom", .8),
     ("Bark", "No CC0 scans of exactly these species", "Closest scans, tinted: willow for olive, pine, carob, cypress and the blossom tree; cherry for ficus, jacaranda and the young street tree; sycamore for eucalyptus; one palm trunk for all palms", .7),
-    ("Distance trees (assets/plants/trees_far.glb)", "The instancer reads the fourth level (`far`) only from data/vehicles.json and data/furniture.json, not from data/plants.d", "Made like assets/vehicles/far.glb: one file, a node per tree, at most 16 triangles, `far` {glb, node} in data/plants.d/trees.json; until the instancer reads it LOD2 is drawn to the end", .8)]
+    ("Distance trees (assets/plants/trees_far.glb)", "The instancer has a fixed reach for the third level of vehicles only (REACH.vehicle, 150 m); for plants it is endless, so the fourth level comes on by size alone, from about 1.5 km", "Made like assets/vehicles/far.glb: one file, a node per tree, at most 16 triangles, `far` {glb, node} in data/plants.d/trees.json and data/furniture.d/trees.json; meant for REACH.plant = [38, 90, 140]", .8)]
 
 
 def extent(L, step=.03):
@@ -96,7 +97,9 @@ def data():
         if not f.exists(): continue
         i = json.loads(f.read_text()); b = i["bbox"]; D[n] = dict(name_en=en, name_he=he, species=sp, **{k: v for k, v in zip(("form", "taxon"), more) if v}, size=[round(b[3] - b[0], 2), round(b[4] - b[1], 2), round(b[5], 2)], bbox=[[round(v, 3) for v in b[:3]], [round(v, 3) for v in b[3:]]], lods=i["lods"], glb=f"assets/plants/{n}.glb", materials=i["materials"])
         if n in far: D[n]["lods"] = i["lods"] + [far[n]]; D[n]["far"] = dict(glb="assets/plants/trees_far.glb", node=n)                       # like data/vehicles.json
-    p = ROOT / "data/plants.d/trees.json"; p.write_text("{\n" + ",\n".join(f' "{k}": {json.dumps(v, ensure_ascii=False)}' for k, v in D.items()) + "\n}\n"); (ROOT / "data/gaps/trees.json").write_text(json.dumps([dict(item=a, what_is_missing=b, what_we_assumed=c, confidence=d) for a, b, c, d in GAPS], ensure_ascii=False, indent=1) + "\n"); print(p, len(D), "trees")
+    C = {n: {**{k: v for k, v in q.items() if k in ("name_en", "name_he", "size", "bbox", "lods", "glb", "materials", "far")}, "group": "tree", "slots": [], "stretch": None} for n, q in D.items()}
+    for f, q in (("plants.d", D), ("furniture.d", C)): (ROOT / f"data/{f}/trees.json").write_text("{\n" + ",\n".join(f' "{k}": {json.dumps(v, ensure_ascii=False)}' for k, v in q.items()) + "\n}\n")
+    print(len(D), "trees"); (ROOT / "data/gaps/trees.json").write_text(json.dumps([dict(item=a, what_is_missing=b, what_we_assumed=c, confidence=d) for a, b, c, d in GAPS], ensure_ascii=False, indent=1) + "\n")
 
 
 if __name__ == "__main__":

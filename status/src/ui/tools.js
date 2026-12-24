@@ -1,9 +1,10 @@
 // Transient tool panels: section and floor separation, quality with live measurements, photo, share link, location, and the phone's "more" menu.
-import { h, framed } from './dom.js';
+import { h, mem, framed } from './dom.js';
 import { icon } from './icons.js';
 import { heading, range, segmented } from './controls.js';
 import { t, num, nameOf, officeName, clock, ltr, dirName } from './i18n.js';
 import { buildCode, buildLink, read, show } from './share.js';
+import { RAYS, rayStats, gathered, cardOf } from './rays.js';
 
 export function sectionPanel(app, S) {
   const { store, data } = app, L = data.levels.filter(l => l.id !== 'L11'), whole = L.length, idx = v => { const i = L.findIndex(l => l.id === v); return i < 0 ? whole : i; };
@@ -14,12 +15,28 @@ export function sectionPanel(app, S) {
   return [h('div.stack', null, cut.el, exp.el), h('p.hint', null, t('section.hint')), reset];
 }
 
+/** the live numbers in the order of the panel: name, where it comes from (a = main loop, r = ray tracing), how it is written. One that is missing is not shown */
+const big = v => (v >= 1e6 ? `${num(v / 1e6, 1)}M` : num(v)), LIVE = [
+  ['perPixel', (a, r) => r.perPixel, v => num(v, v < 10 ? 2 : 0)], ['collected', (a, r) => r.collected, v => num(v)], ['mrays', (a, r) => r.mraysPerSecond, v => num(v, v < 100 ? 1 : 0)], ['perFrame', (a, r) => r.raysPerFrame, big],
+  ['fps', a => 1000 / a.ms, v => num(v)], ['tris', a => a.tris, big],
+];
 export function qualityPanel(app, S) {
-  const { store, ctx } = app, val = {}, cell = k => h('div', null, h('dt', null, t(`q.${k}`)), (val[k] = h('dd', { dir: 'ltr' }, '–'))), now = h('small'), wait = h('p.hint', null, t('q.wait')), dl = h('dl.cells.two', { hidden: true }, ...['fps', 'ms', 'scale', 'tris'].map(cell)), rows = new Map(), list = h('div.radios', { role: 'radiogroup', 'aria-label': t('quality') });
-  for (const k of ['auto', 'low', 'medium', 'high', 'ultra']) { const b = h('label.rad', null, h('input', { type: 'radio', name: 'quality', value: k, 'data-k': `q${k}`, onchange: () => { store.set({ quality: k }); try { localStorage.setItem('status.quality', k); } catch { /* private mode */ } } }), h('span', null, t(`q.${k}`)), k === 'auto' && now); rows.set(k, b.firstChild); list.append(b); }
-  const mark = v => { for (const [k, r] of rows) r.checked = k === v; now.textContent = t('q.autoNow', { q: t(`q.${ctx.quality?.name || 'high'}`) }); }; S.on(store, 'quality', mark, true);
-  const measure = () => { const q = window.__STATS; if (!q?.ms) return; wait.hidden = true; dl.hidden = false; val.fps.textContent = num(1000 / q.ms); val.ms.textContent = num(q.ms, 1); val.scale.textContent = `${num((q.scale ?? 1) * 100)}%`; val.tris.textContent = q.tris > 1e6 ? `${num(q.tris / 1e6, 1)}M` : num(q.tris); mark(store.get('quality')); };
-  measure(); const id = setInterval(measure, 500); S.add(() => clearInterval(id)); return [list, h('p.hint', null, t('q.hint')), heading(t('q.measured')), wait, dl];
+  const { store, ui, ctx } = app, now = h('small'), rows = new Map(), list = h('div.radios', { role: 'radiogroup', 'aria-label': t('quality') });
+  for (const k of ['auto', 'low', 'medium', 'high', 'ultra']) { const b = h('label.rad', null, h('input', { type: 'radio', name: 'quality', value: k, 'data-k': `q${k}`, onchange: () => { store.set({ quality: k }); mem.set('status.quality', k); } }), h('span', null, t(`q.${k}`)), k === 'auto' && now); rows.set(k, b.firstChild); list.append(b); }
+  const rays = segmented({ label: t('rays'), cls: 'wide rays', options: RAYS.map(id => ({ id, label: t(`rays.${id}`) })), value: store.get('rays'), onpick: v => { store.set({ rays: v }); mem.set('status.rays', v); } }), about = h('p.hint.one');
+  const mark = () => {
+    const q = store.get('quality'), r = store.get('rays'), tier = ctx.quality?.name || 'high'; for (const [k, b] of rows) b.checked = k === q; now.textContent = t('q.autoNow', { q: t(`q.${tier}`) });
+    about.textContent = t(!ctx.rtfx?.stats ? 'rays.none' : r !== 'off' && tier === 'low' && !ui.get('traced') ? 'rays.low' : `rays.${r}Hint`);
+  };
+  S.on(store, 'quality', mark); S.on(store, 'rays', v => { rays.set(v); mark(); measure(); }); S.on(ui, 'traced', () => measure()); mark();
+
+  const cells = LIVE.map(([k, get, write]) => { const dd = h('dd', { dir: 'ltr' }); return { k, get, write, dd, el: h('div', null, h('dt', null, t(`q.${k}`)), dd) }; }), dl = h('dl.cells.two', { hidden: true }), wait = h('p.hint', null, t('q.wait')), card = cardOf(ctx.renderer), scale = h('dd', { dir: 'ltr' }), inner = h('div', { hidden: true }, h('dt', null, t('q.scale')), scale); let shown = '';
+  function measure() {
+    const a = window.__STATS || {}, r = ui.get('traced') ? { ...rayStats(ctx), collected: gathered(ctx) } : {}, l = cells.filter(c => { const v = c.get(a, r); if (!Number.isFinite(v)) return false; c.dd.textContent = c.write(v); return true; }), key = l.map(c => c.k).join(); if (key !== shown) { shown = key; dl.replaceChildren(...l.map(c => c.el)); dl.hidden = !l.length; wait.hidden = !!l.length; }
+    inner.hidden = !a.ms; if (a.ms) scale.textContent = `${num((a.scale ?? 1) * 100)}%`; mark();
+  }
+  measure(); const id = setInterval(measure, 500); S.add(() => clearInterval(id));
+  return [list, heading(t('rays')), rays.el, about, heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner), h('p.hint', null, t('q.hint'))];
 }
 
 const fileName = app => `STATUS${app.store.get('office') ? `-${app.store.get('office')}` : app.store.get('level') ? `-${app.store.get('level')}` : ''}-${clock(app.store.get('time')).replace(':', '')}.png`;

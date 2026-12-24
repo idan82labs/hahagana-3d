@@ -43,8 +43,74 @@ pub fn denoise(m: &Halves, id: &[u32], normal: &[Vec3], f: &Filter) -> Vec<Vec<f
     let rest: Vec<Vec<f32>> = (0..ch).map(|c| spread(&one[c], &two[c], id, n, 3).iter().zip(&var[c]).map(|(r, v)| 0.5 * r.min(*v) + 0.02 * v).collect()).collect();
     pass(&mean(&m.a, &m.b), &mean(&one, &two), &rest, id, normal, n, f)
 }
-/// Variance of a and b, from their difference, averaged over (2 r + 1)² texels of the chart
-fn spread(a: &[f32], b: &[f32], id: &[u32], n: usize, r: usize) -> Vec<f32> {
+/// `denoise` over several resolutions: what changes slowly comes from the map at half the resolution, where every texel has four times the samples, only the detail from
+/// the finer one. `radius`: one per resolution, the finest first. Every halving must keep the charts apart.
+pub fn clean(m: Halves, id: &[u32], normal: &[Vec3], radius: &[usize], f: &Filter) -> Vec<Vec<f32>> {
+    let n = m.size;
+    let mut fine = denoise(&m, id, normal, &Filter { radius: radius[0], ..*f });
+    if radius.len() < 2 {
+        return fine;
+    }
+    let half = n / 2;
+    let four = |i: usize| { let (x, y) = (i % half * 2, i / half * 2); [y * n + x, y * n + x + 1, (y + 1) * n + x, (y + 1) * n + x + 1] };
+    let first = |i: usize| four(i).into_iter().find(|&j| id[j] != 0);
+    let small = |p: &Vec<f32>| -> Vec<f32> { par::map(half * half, |i| { let (s, k) = four(i).into_iter().filter(|&j| id[j] != 0).fold((0.0, 0.0), |s, j| (s.0 + p[j], s.1 + 1.0)); if k > 0.0 { s / k } else { 0.0 } }) };
+    let id2: Vec<u32> = (0..half * half).map(|i| first(i).map_or(0, |j| id[j])).collect();
+    let normal2: Vec<Vec3> = (0..half * half).map(|i| first(i).map_or(Vec3::ZERO, |j| normal[j])).collect();
+    let halves = Halves { size: half, a: m.a.iter().map(small).collect(), b: m.b.iter().map(small).collect() };
+    drop(m);
+    let slow = clean(halves, &id2, &normal2, &radius[1..], f);
+    for (p, slow) in fine.iter_mut().zip(slow) {
+        let miss: Vec<f32> = small(p).iter().zip(&slow).map(|(a, b)| b - a).collect();
+        p.iter_mut().zip(double(&miss, &id2, id, n)).for_each(|(p, m)| *p = (*p + m).max(0.0));
+    }
+    fine
+}
+/// A map of half the size on `n` x `n` texels: between the four nearest values of the same chart, 0 if there are none
+pub fn double(v: &[f32], small: &[u32], id: &[u32], n: usize) -> Vec<f32> {
+    let half = (n / 2) as isize;
+    par::map(n * n, |i| {
+        if id[i] == 0 {
+            return 0.0;
+        }
+        let (x, y) = ((i % n) as isize, (i / n) as isize);
+        let (x0, y0) = ((x - 1).div_euclid(2), (y - 1).div_euclid(2));
+        let (mut s, mut w) = (0.0, 0.0);
+        for (qx, qy) in [(x0, y0), (x0 + 1, y0), (x0, y0 + 1), (x0 + 1, y0 + 1)] {
+            if qx >= 0 && qy >= 0 && qx < half && qy < half {
+                let j = (qy * half + qx) as usize;
+                if small[j] == id[i] {
+                    let near = |a: isize, b: isize| if a == b.div_euclid(2) { 0.75 } else { 0.25 };
+                    let k = near(qx, x) * near(qy, y);
+                    s += v[j] * k;
+                    w += k;
+                }
+            }
+        }
+        if w > 0.0 { s / w } else { 0.0 }
+    })
+}
+/// Cuts down single texels that are far brighter than everything around them, but only in one of the halves: a ray that found something small and bright by chance.
+/// `groups`: channels that belong together (one colour) and are cut by the same factor
+pub fn calm(m: &mut Halves, id: &[u32], groups: &[std::ops::Range<usize>]) {
+    const LIMIT: f32 = 4.0;
+    let n = m.size;
+    for g in groups {
+        let sum = |h: &[Vec<f32>]| -> Vec<f32> { par::map(n * n, |i| g.clone().map(|c| h[c][i]).sum()) };
+        let (a, b) = (sum(&m.a), sum(&m.b));
+        // mean of both halves over 5 x 5 texels without the one in the middle
+        let own: Vec<(f32, f32)> = (0..n * n).map(|i| if id[i] == 0 { (0.0, 0.0) } else { (0.5 * (a[i] + b[i]), 1.0) }).collect();
+        let around = window(&own, id, n, 2);
+        let keep = |own: f32, other: f32, i: usize| { let (s, k) = (around[i].0 - 0.5 * (a[i] + b[i]), around[i].1 - 1.0); let top = (LIMIT * s / k.max(1.0)).max(2.0 * other); if k >= 3.0 && own > top { top / own } else { 1.0 } };
+        let f: Vec<(f32, f32)> = par::map(n * n, |i| if id[i] == 0 { (1.0, 1.0) } else { (keep(a[i], b[i], i), keep(b[i], a[i], i)) });
+        for c in g.clone() {
+            m.a[c].iter_mut().zip(&f).for_each(|(v, f)| *v *= f.0);
+            m.b[c].iter_mut().zip(&f).for_each(|(v, f)| *v *= f.1);
+        }
+    }
+}
+/// Sums over (2 r + 1)² texels of the same chart
+fn window(v: &[(f32, f32)], id: &[u32], n: usize, r: usize) -> Vec<(f32, f32)> {
     // separable box; charts are told apart in both passes
     let line = |src: &[(f32, f32)], step: usize, i: usize, x: usize| -> (f32, f32) {
         let mut s = (0.0, 0.0);
@@ -57,12 +123,13 @@ fn spread(a: &[f32], b: &[f32], id: &[u32], n: usize, r: usize) -> Vec<f32> {
         }
         s
     };
+    let one: Vec<(f32, f32)> = par::map(n * n, |i| if id[i] == 0 { (0.0, 0.0) } else { line(v, 1, i, i % n) });
+    par::map(n * n, |i| if id[i] == 0 { (0.0, 0.0) } else { line(&one, n, i, i / n) })
+}
+/// Variance of a and b, from their difference, averaged over (2 r + 1)² texels of the chart
+fn spread(a: &[f32], b: &[f32], id: &[u32], n: usize, r: usize) -> Vec<f32> {
     let one: Vec<(f32, f32)> = par::map(n * n, |i| if id[i] == 0 { (0.0, 0.0) } else { (0.5 * sq(a[i] - b[i]), 1.0) });
-    let one: Vec<(f32, f32)> = par::map(n * n, |i| if id[i] == 0 { (0.0, 0.0) } else { line(&one, 1, i, i % n) });
-    par::map(n * n, |i| {
-        let s = if id[i] == 0 { (0.0, 0.0) } else { line(&one, n, i, i / n) };
-        if s.1 > 0.0 { s.0 / s.1 } else { 0.0 }
-    })
+    window(&one, id, n, r).into_iter().map(|s| if s.1 > 0.0 { s.0 / s.1 } else { 0.0 }).collect()
 }
 /// Weighted means of `data`, weights from patches of `guide` with variance `var`
 fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], var: &[Vec<f32>], id: &[u32], normal: &[Vec3], n: usize, f: &Filter) -> Vec<Vec<f32>> {
@@ -393,6 +460,34 @@ mod tests {
             assert!((o[0][48 * n + x] / truth(48 * n + x) - 1.0).abs() < 0.12 && (o[0][53 * n + x] / 0.2 - 1.0).abs() < 0.12, "edge at {x}: {} {}", o[0][48 * n + x], o[0][53 * n + x]);
             assert!((o[0][20 * n + 50] / 6.0 - 1.0).abs() < 0.1);
         }
+    }
+    /// a wall with a soft gradient and a narrow shadow: several resolutions leave less noise and keep the shadow
+    #[test]
+    fn several_resolutions_are_calmer() {
+        let n = 256;
+        let id: Vec<u32> = (0..n * n).map(|i| match i % n { 0..=115 => 1, 116..=119 => 0, _ => 2 }).collect();
+        let truth = |i: usize| -> f32 { let (x, y) = (i % n, i / n); if x > 60 && x < 65 { 0.25 } else { 1.0 + 0.4 * ((y as f32) * 0.02).sin() } };
+        let mut r = Rng::new(9);
+        let mut noisy = || vec![(0..n * n).map(|i| if id[i] == 0 { 777.0 } else { truth(i) * (0.4 - 1.2 * r.f().max(1e-6).ln() * 0.5) }).collect::<Vec<f32>>(); 1];
+        let mut m = Halves { size: n, a: noisy(), b: noisy() };
+        let up = vec![Vec3::Y; n * n];
+        let old = denoise(&m, &id, &up, &Filter::default());
+        calm(&mut m, &id, &[0..1]);
+        let new = clean(m, &id, &up, &[4, 5, 7], &Filter::default());
+        // the light over a field of 8 x 8 texels, away from the shadow: what one sees as clouds
+        let clouds = |p: &[f32]| { let e: Vec<f32> = (0..32 * 32).filter(|q| !(6..=9).contains(&(q % 32)) && q % 32 != 14).map(|q| { let (mut a, mut b) = (0.0, 0.0); (0..64).for_each(|j| { let i = (q / 32 * 8 + j / 8) * n + q % 32 * 8 + j % 8; (a, b) = (a + p[i], b + truth(i)); }); sq(a / b - 1.0) }).collect(); (e.iter().sum::<f32>() / e.len() as f32).sqrt() };
+        assert!(clouds(&new[0]) < 0.8 * clouds(&old[0]), "{} -> {}", clouds(&old[0]), clouds(&new[0]));
+        let mean = |p: &[f32], x: usize| (0..n).map(|y| p[y * n + x]).sum::<f32>() / n as f32;
+        assert!(mean(&new[0], 62) < 0.45 && mean(&new[0], 57) > 0.85, "{} {}", mean(&new[0], 62), mean(&new[0], 57));
+    }
+    #[test]
+    fn single_bright_texels_go() {
+        let n = 32;
+        let id = vec![1u32; n * n];
+        let mut m = Halves { size: n, a: vec![vec![1.0; n * n]], b: vec![vec![1.0; n * n]] };
+        (m.a[0][500], m.a[0][300], m.b[0][300]) = (40.0, 9.0, 9.0); // one half only; a real small light in both
+        calm(&mut m, &id, &[0..1]);
+        assert!(m.a[0][500] < 4.1 && m.a[0][300] == 9.0 && m.a[0][10] == 1.0);
     }
     #[test]
     fn filling_stays_inside_the_chart() {
