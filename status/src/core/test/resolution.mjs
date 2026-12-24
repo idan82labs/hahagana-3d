@@ -34,5 +34,7 @@ for (const [what, c] of Object.entries({
 { // the processor is the brake: fewer pixels would not help
   const g = createResolution(); let s; for (let i = 0; i < 2000; i++) s = g.step({ dt: 40, js: 34, moving: true, tier: TIERS.high, name: 'high', ratio: 1, pixels: 2 }); ok(s > .98, 'slow processor: the picture stays sharp'); }
 { const g = createResolution(); let s; for (let i = 0; i < 6000; i++) s = g.step({ dt: 33.4, js: 5, moving: true, tier: TIERS.high, name: 'high', ratio: 1, pixels: 2 }); ok(s > .98, 'a screen with 30 pictures a second is no reason for fewer pixels'); }
+{ // a card that needs 24 ms from the first picture on never shows the 60 Hz of its screen: it gets them with fewer pixels
+  const b = run({ hz: 60, fixed: 4, perMp: 10, name: 'medium', w: 1512, h: 860, ratio: 1.25, seconds: 120, move: always }), l = b.part(60, 120, true); console.log(`slow card, 60 Hz: ${(1000 / b.av(l, 1)).toFixed(0)} pictures a second with ${css(b, b.av(l, 2))} pixels per CSS pixel`); ok(1000 / b.av(l, 1) > 52, 'not mistaken for a screen with 30 pictures a second'); }
 { const g = createResolution(); let s; for (let i = 0; i < CALM + 2; i++) s = g.step({ dt: 16.7, moving: i < 1, tier: TIERS.medium, name: 'medium', ratio: 2, pixels: 5 }); ok(s === 1, `full resolution ${CALM} pictures after the view has come to rest`); }
 console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);

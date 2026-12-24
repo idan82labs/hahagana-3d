@@ -85,7 +85,7 @@ export function createBenchmark(app) {
   const until = (r, each) => Promise.race([r.halt, new Promise(ok => { let from = null; r.each = (ts, gap) => { if (from === null) from = ts; else if (each(ts - from, gap)) { r.each = null; ok(); } }; })]);
 
   /** the screen alone: for half a second the last picture is shown again and again and the scene is not drawn. While it is, a slow machine looks like a slow screen */
-  async function screen(r) {
+  async function refresh(r) {
     const p = ctx.pipeline || {}, was = p.source, own = !was && p.targets?.output, gaps = []; if (own) p.source = own;
     try { await until(r, (ms, gap) => { gaps.push(gap); return (ms > 500 && gaps.length > 24) || ms > 1500 * brief + 200; }); } finally { if (own && p.source === own) p.source = was; } return refreshOf(gaps.slice(3));
   }
@@ -130,7 +130,7 @@ export function createBenchmark(app) {
       const keep = { pose: cam.pose(), mode: s.mode, spin: cam.spin, model: pick(s, MODEL), shown: pick(ui.get(), SHOWN) }, away = () => document.hidden && r.stop('away'), lost = () => r.stop('fail'); r.halt.catch(() => {}); r.stop = why => { if (!r.over) { r.over = why; r.each = null; no(STOP); } };
       document.addEventListener('visibilitychange', away); ctx.canvas?.addEventListener('webglcontextlost', lost); window.__BENCH = null; ui.set({ bench: { kind, part: '', state: 'screen', quality: '', done: 0, of: 1, sec: 0 } }); app.clock.stop(); if (s.mode === 'tour') cam.stopTour(); cam.spin = false; r.raf = requestAnimationFrame(tick); let out = null;
       try {
-        const hz = await screen(r), list = await Promise.race([r.halt, ways(ctx)]), goal = goalOf(hz, dense), sets = (kind === 'all' ? STEPS : [quality]).map(q => ({ quality: q, rows: [], rest: null }));
+        const hz = await refresh(r), list = await Promise.race([r.halt, ways(ctx)]), goal = goalOf(hz, dense), sets = (kind === 'all' ? STEPS : [quality]).map(q => ({ quality: q, rows: [], rest: null }));
         store.set({ time: ctx.shots?.dusk_corner?.time ?? 19.45, weather: 'clear', lights: 'auto', ev: 0, level: null, office: null, cutaway: null, explode: 0 });
         for (const [i, way] of list.entries()) {
           show({ part: way.id, state: 'go', done: 0, of: sets.length, sec: 0 }); await go(r, way);
@@ -139,7 +139,7 @@ export function createBenchmark(app) {
             if (i === list.length - 1) set.rest = row('rest', ...await calm(r), goal, hz);
           }
         }
-        const auto = keep.model.quality === 'auto', facts = { kind, speed, card: cardOf(ctx.renderer), browser: browserOf(), screen: globalThis.screen ? [screen.width, screen.height] : null, ratio: globalThis.devicePixelRatio || 1, load: { ...load }, quality, auto, rays: ctx.rtfx?.stats ? s.rays : 'none', hz, goal, canvas: kind === 'one' ? sets[0].rows[0].canvas : null };
+        const auto = keep.model.quality === 'auto', facts = { kind, speed, card: cardOf(ctx.renderer), browser: browserOf(), screen: globalThis.screen?.width > 0 ? [globalThis.screen.width, globalThis.screen.height] : null, ratio: globalThis.devicePixelRatio || 1, load: { ...load, start: globalThis.__START ? { ...globalThis.__START } : null }, quality, auto, rays: ctx.rtfx?.stats ? s.rays : 'none', hz, goal, canvas: kind === 'one' ? sets[0].rows[0].canvas : null };
         out = kind === 'all' ? { ...facts, sets, ...choose(sets, quality, goal) } : { ...facts, parts: [...sets[0].rows, sets[0].rest], ...verdict({ rows: sets[0].rows, quality, goal, dense }) }; self.result = out; window.__BENCH = { ...plain(out), sentence: sentence(out) };
         r.over = 'done';
       } catch (e) { if (e !== STOP) { r.over = 'fail'; ctx.report?.('ui.benchmark', e); } }
@@ -156,22 +156,27 @@ export function createBenchmark(app) {
 const plain = o => JSON.parse(JSON.stringify(o, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)));
 
 // --- 3. what is shown ---------------------------------------------------------------------------------------------------------------------------
-const size = s => (s ? ltr(`${s[0]} × ${s[1]}`) : '–'), q = name => t(`q.${name}`);
+const size = s => (s ? ltr(`${s[0]} × ${s[1]}`) : '–'), q = name => t(`q.${name}`), rate = v => num(v, v < 10 ? 1 : 0); // frames a second
 /** the result in one plain sentence */
 export function sentence(R) {
-  const n = num(R.fps), part = t(`bench.${R.worst}`), next = R.suggest && (R.suggest.rays ? t('bench.tryRays') : t('bench.try', { q: q(R.suggest.quality) }));
+  const n = rate(R.fps), part = t(`bench.${R.worst}`), next = R.suggest && (R.suggest.rays ? t('bench.tryRays') : t('bench.try', { q: q(R.suggest.quality) }));
   if (R.kind === 'all') return R.ok ? t('bench.best', { q: q(R.best), n: num(R.goal) }) : `${t('bench.none', { q: q(R.best), n: num(R.goal) })} ${t('bench.slow', { part, n })}`;
   if (R.ok) return `${t(R.even ? 'bench.same' : 'bench.least', { n })}${next ? `. ${t('bench.room', { q: q(R.suggest.quality) })}` : ''}`; return `${t('bench.slow', { part, n })}${next || ''}`;
 }
 /** [label, value] of everything that is known about a part, beside the frames a second. At rest frames are meant to take longer, so none is late */
 function details(p, R) {
-  return [[t('bench.low'), num(p.low)], p.id !== 'rest' && [t('bench.late'), `${num(p.late * 100, 1)}%`], p.id !== 'rest' && R.hz > R.goal * 1.1 && [t('bench.long'), `${num(p.long * 100, 1)}%`], p.gpu > 0 && [t('bench.gpu'), t(p.rayGpu > 0 ? 'bench.msRays' : 'bench.ms', { a: num(p.gpu, 1), b: num(p.rayGpu, 1) })], p.drawn && [t('bench.drawn'), t('bench.of', { a: size(p.drawn), b: size(p.canvas) })],
+  return [[t('bench.low'), rate(p.low)], p.id !== 'rest' && [t('bench.late'), `${num(p.late * 100, 1)}%`], p.id !== 'rest' && R.hz > R.goal * 1.1 && [t('bench.long'), `${num(p.long * 100, 1)}%`], p.gpu > 0 && [t('bench.gpu'), t(p.rayGpu > 0 ? 'bench.msRays' : 'bench.ms', { a: num(p.gpu, 1), b: num(p.rayGpu, 1) })], p.drawn && [t('bench.drawn'), t('bench.of', { a: size(p.drawn), b: size(p.canvas) })],
     p.perPixel > 0 && [t('bench.perPixel'), num(p.perPixel, 2)], p.rays > 0 && [t('bench.mrays'), num(p.rays / 1e6, p.rays < 1e7 ? 1 : 0)]].filter(Boolean);
 }
-const facts = R => [R.card && [t('q.card'), R.card === 'soft' ? t('q.soft') : ltr(R.card)], R.browser && [t('bench.browser'), ltr(R.browser)], R.kind === 'one' && [t('quality'), R.auto ? `${q(R.quality)} (${q('auto')})` : q(R.quality)], R.kind === 'one' && R.rays !== 'none' && [t('rays'), t(`rays.${R.rays}`)], [t('bench.screen'), [R.screen && size(R.screen), R.ratio && t('bench.ratio', { n: num(R.ratio, 2) }), R.hz && ltr(`${R.hz} Hz`)].filter(Boolean).join(', ') || t('bench.unknown')], R.canvas && [t('bench.canvas'), size(R.canvas)], R.load?.first > 0 && [t('bench.loadTime'), t(R.load.all ? 'bench.loaded' : 'bench.loadedFirst', { a: num(R.load.first, 1), b: num(R.load.all, 1) })]].filter(Boolean).map(([k, v]) => [k[0].toUpperCase() + k.slice(1), v]);
+/** how long the start took, in seconds after the page was opened. main.js keeps the steps in window.__START; one that is missing was not finished when the test ended */
+const begin = l => {
+  const first = l?.start?.picture || l?.first, sec = a => t('bench.sec', { a: num(a, 1) }); if (!(first > 0)) return ''; const steps = l.start ? ['modules', 'files', 'shaders'].map(k => `${t(`bench.step.${k}`)} ${l.start[k] > 0 ? sec(l.start[k]) : t('bench.step.open')}`).join(', ') : '';
+  return `${sec(first)}${steps && ` (${steps})`}${l.all > 0 ? `, ${t('bench.step.all', { a: num(l.all, 1) })}` : ''}`;
+};
+const facts = R => [R.card && [t('q.card'), R.card === 'soft' ? t('q.soft') : ltr(R.card)], R.browser && [t('bench.browser'), ltr(R.browser)], R.kind === 'one' && [t('quality'), R.auto ? `${q(R.quality)} (${q('auto')})` : q(R.quality)], R.kind === 'one' && R.rays !== 'none' && [t('rays'), t(`rays.${R.rays}`)], [t('bench.screen'), [R.screen && size(R.screen), R.ratio && t('bench.ratio', { n: num(R.ratio, 2) }), R.hz && ltr(`${R.hz} Hz`)].filter(Boolean).join(', ') || t('bench.unknown')], R.canvas && [t('bench.canvas'), size(R.canvas)], begin(R.load) && [t('bench.start.time'), begin(R.load)]].filter(Boolean).map(([k, v]) => [k[0].toUpperCase() + k.slice(1), v]);
 /** the result as text for a chat */
 export function report(R) {
-  const line = p => `${t(`bench.${p.id}`)}: ${t('bench.fps', { n: num(p.fps) })} | ${[...details(p, R), ...split(p)].map(([k, v]) => `${k}: ${v}`).join(' | ')}`, split = p => { const l = Object.entries(p.passes || {}).filter(q => q[1] >= .05); return l.length ? [[t('bench.passes'), ltr(l.map(([k, v]) => `${k === 'afterPrepass' ? 'rays' : k} ${num(v, 1)}`).join(', '))]] : []; }; // the passes keep the names of the renderer; the rays run after the prepass
+  const line = p => `${t(`bench.${p.id}`)}: ${t('bench.fps', { n: rate(p.fps) })} | ${[...details(p, R), ...split(p)].map(([k, v]) => `${k}: ${v}`).join(' | ')}`, split = p => { const l = Object.entries(p.passes || {}).filter(q => q[1] >= .05); return l.length ? [[t('bench.passes'), ltr(l.map(([k, v]) => `${k === 'afterPrepass' ? 'rays' : k} ${num(v, 1)}`).join(', '))]] : []; }; // the passes keep the names of the renderer; the rays run after the prepass
   return [`STATUS Business House – ${t('bench')}`, ...facts(R).map(([k, v]) => `${k}: ${v}`), ...(R.kind === 'all' ? R.sets.flatMap(s => ['', `${t('quality')}: ${q(s.quality)}`, ...[...s.rows, s.rest].filter(Boolean).map(line)]) : ['', ...R.parts.map(line)]), '', sentence(R)].join('\n');
 }
 /** what else one should know about the result, the most important first */
@@ -199,8 +204,8 @@ export function benchSheet(app) {
   const { store, act } = app, R = app.bench.result, all = R.kind === 'all', told = h('p.hint.one', { role: 'status' }), text = report(R), box = h('textarea.bt', { readonly: true, dir: 'auto', rows: Math.min(12, text.split('\n').length + 1), 'aria-label': t('bench.text'), 'data-k': 'benchtext', hidden: true }), s = R.suggest; box.value = text;
   const copy = async () => { try { await navigator.clipboard.writeText(text); told.textContent = t('bench.copied'); } catch { box.hidden = false; box.focus(); box.select(); told.textContent = document.execCommand?.('copy') ? t('bench.copied') : t(app.touch() ? 'bench.hold' : 'bench.manual'); } };
   const set = s && h('button.btn', { type: 'button', 'data-k': 'benchset', onclick: () => { const [k, v] = Object.entries(s)[0]; store.set({ [k]: v }); mem.set(`status.${k}`, v); set.disabled = true; told.textContent = t(k === 'rays' ? 'bench.isRays' : 'bench.isSet', { q: q(v) }); } }, icon('check', 18), t(s.rays ? 'bench.setRays' : 'bench.set', { q: q(s.quality) }));
-  const block = p => h('section.bp', { class: !R.ok && p.id === R.worst ? 'slow' : p.id === 'rest' ? 'calm' : null }, h('h3', null, t(`bench.${p.id}`)), h('p.bp-n', null, h('b', { dir: 'ltr' }, num(p.fps)), h('span', null, t('q.fps'))), h('dl.kv', null, ...details(p, R).map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))));
-  const table = () => h('table.bq', null, h('caption.sr', null, t('bench.table')), h('thead', null, h('tr', null, h('th', { scope: 'col' }, t('quality')), ...R.sets[0].rows.map(p => h('th', { scope: 'col' }, t(`bench.${p.id}`))))), h('tbody', null, ...R.sets.map(l => h('tr', { class: l.quality === R.best ? 'best' : null }, h('th', { scope: 'row' }, q(l.quality), R.ok && l.quality === R.best && icon('check', 16)), ...l.rows.map(p => h('td', null, h('b', { dir: 'ltr' }, num(p.fps)), h('small', null, t('bench.lowShort', { n: num(p.low) }))))))));
+  const block = p => h('section.bp', { class: !R.ok && p.id === R.worst ? 'slow' : p.id === 'rest' ? 'calm' : null }, h('h3', null, t(`bench.${p.id}`)), h('p.bp-n', null, h('b', { dir: 'ltr' }, rate(p.fps)), h('span', null, t('q.fps'))), h('dl.kv', null, ...details(p, R).map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))));
+  const table = () => h('table.bq', null, h('caption.sr', null, t('bench.table')), h('thead', null, h('tr', null, h('th', { scope: 'col' }, t('quality')), ...R.sets[0].rows.map(p => h('th', { scope: 'col' }, t(`bench.${p.id}`))))), h('tbody', null, ...R.sets.map(l => h('tr', { class: l.quality === R.best ? 'best' : null }, h('th', { scope: 'row' }, q(l.quality), R.ok && l.quality === R.best && icon('check', 16)), ...l.rows.map(p => h('td', null, h('b', { dir: 'ltr' }, rate(p.fps)), h('small', null, t('bench.lowShort', { n: rate(p.low) }))))))));
   return { eb: 'PERFORMANCE', title: t('bench'), body: [h('p.verdict', null, sentence(R)), h('div.acts', null, set, h('button.btn', { class: set ? 'line' : null, type: 'button', 'data-k': 'benchcopy', onclick: copy }, icon('copy', 18), t('bench.copy')), h('button.btn.line', { type: 'button', 'data-k': 'benchagain', onclick: () => act.bench(R.kind) }, t('bench.again')), !all && h('button.txt', { type: 'button', 'data-k': 'benchmore', onclick: () => act.bench('all') }, t('bench.all'))), told, box,
     h('dl.bf', null, ...facts(R).map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))), all ? table() : h('div.bps', null, ...R.parts.filter(Boolean).map(block)), h('ul.bn', null, ...hints(R).map(x => h('li', null, x)), h('li', null, t('bench.local')))] };
 }

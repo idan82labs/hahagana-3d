@@ -24,18 +24,32 @@ def _specks(seed, tile, per_m2, r0, r1, arc=0.0, bed=.6):
     S = Strands(base=0).draw(P, np.maximum(rad, .3).astype(np.float32)); return np.clip(S.H / .55, 0, 1).astype(np.float32), r.random(n).astype(np.float32)[np.maximum(S.ID, 0)]
 
 
+def _hairlines(seed, tile, n, long=(.35, 1.2), branch=.9, turn=.16, wide=1.0):
+    """hairline cracks: paths that wander, branch and end as nothing; coverage 0..1 of a pixel, seamless. long: length in m, branch: branches per metre, wide: width in delivered texels"""
+    r = rng("hair", seed); px = tile / W; o = np.zeros(W * W, np.float32); step = .35; todo = [(*(r.random(2) * W), r.uniform(0, 6.283), r.uniform(*long) / px, 1., 0) for _ in range(n)]
+    while todo:
+        x, y, a, L, s, depth = todo.pop(); k = max(8, int(L / step)); seg = max(3, int(L * px / .012)); bend = np.interp(np.arange(k), np.linspace(0, k, seg), np.cumsum(r.normal(0, turn, seg)) + r.normal(0, .22, seg)); t = np.linspace(0, 1, k)
+        X, Y = x + np.cumsum(np.cos(a + bend)) * step, y + np.cumsum(np.sin(a + bend)) * step; w = s * smooth(0, .12, t if depth == 0 else t + .12) * (1 - smooth(.55, 1, t)) * np.clip(np.interp(np.arange(k), np.linspace(0, k, seg), r.uniform(.45, 1.1, seg)), 0, 1)
+        for ix, iy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            fx, fy = X - .5, Y - .5; i, j = np.floor(fx).astype(int), np.floor(fy).astype(int); u, v = fx - i, fy - j; np.add.at(o, np.mod(j + iy, W) * W + np.mod(i + ix, W), (w * step * (u if ix else 1 - u) * (v if iy else 1 - v)).astype(np.float32))
+        if depth < 2:
+            for _ in range(r.poisson(branch * L * px)): q = int(r.uniform(.12, .8) * k); todo.append((X[q], Y[q], a + bend[q] + r.choice((-1, 1)) * r.uniform(.5, 1.15), L * r.uniform(.15, .45), s * .75, depth + 1))
+    c = np.clip(o.reshape(W, W), 0, 1); return np.clip(blur(c, .35 * wide * W / 1024) * 1.6 * wide, 0, 1)
+
+
 def concrete_polished(tile=2.0):
-    """power-trowelled, densified and polished lobby slab: soft cement clouds, burnish arcs, sand salt-and-pepper, ghosted aggregate, a few pinholes"""
+    """power-trowelled, densified and polished lobby slab: mottled cement with burnished edges, arcs of the trowel, sand salt-and-pepper, ghosted aggregate, pits and a few hairline cracks"""
     px = tile / W; c = lambda mm: tile / (mm * 1e-3)                                                                        # wavelength in mm -> cycles per tile
     cl = noise("pc1", 2, 9, 1.35); w1, w2 = noise("pcw", 2, 9, 1.8), noise("pcw2", 2, 9, 1.8); md = warp(noise("pc2", 8, c(28), 1.15), w1 * .02 / px, w2 * .02 / px)
-    tr = _trowel("pc", tile, 80, .35, .8, 90); fine = noise("pc3", c(26), c(9), .4); sand = noise("pc4", c(16), None, .45); agg = smooth(1.05, 1.9, noise("pc6", c(22), c(10), .2))
-    bleed = smooth(.5, 2.0, noise("pc5", 3, c(60), 1.35))
-    l = .045 * cl + .032 * md + .016 * tr + .024 * fine - .05 * bleed - .05 * agg
-    r = rng("pcp"); m = 260; p = r.random((m, 2)) * W; k = 1024 / W; S = Strands(base=0).draw([np.array([[x, y, 0], [x + r.normal(0, .5), y + r.normal(0, .5), 0]]) for x, y in p], np.minimum(r.lognormal(-.25, .42, m), 1.7) / k); pit = np.clip(S.H * k / 1.3, 0, 1)
-    base = hexlin("#a5a19a"); t = np.clip(sand, -2.5, 2.5); g1, q1 = _specks("pcg1", tile, 9000, .7, 1.7); g2, q2 = _specks("pcg2", tile, 700, 1.6, 4.2); wear = smooth(-1.6, 1.4, cl + .6 * md)
-    alb = base * np.exp(l + (.045 * t + .16 * g1 * (q1 - .55) + .11 * g2 * (q2 - .6)) * wear)[..., None]; alb = alb * (1 + (.006 * noise("pcc", 3, 14, 1.2) + .008 * bleed)[..., None] * np.array([1, .15, -1.1], np.float32)) * (1 - .4 * pit[..., None])
-    rough = np.clip(.262 + .022 * cl + .018 * md - .026 * tr + .045 * bleed + .012 * fine - .03 * agg, .17, .42); rough = mix(rough, .7, pit * .8)
-    Hh = fine * 1.2e-5 + sand * .5e-5 + tr * 1.6e-5 + md * 3e-5 - pit * 4e-4; pack("concrete_polished", alb, rough, Hh, tile=tile, mono=True, flat=True)
+    tr = _trowel("pc", tile, 95, .35, .8, 90); fine = noise("pc3", c(26), c(7), .4); sand = noise("pc4", c(10), None, .35); agg = smooth(1.05, 1.9, noise("pc6", c(22), c(10), .2))
+    bleed = smooth(.5, 2.0, noise("pc5", 3, c(60), 1.35)); f = warp(noise("pc7", 4, c(16), 1.05), w2 * .03 / px, w1 * .03 / px); patch = smooth(-.10, .10, f - .35) - .5; rim = np.exp(-(np.abs(f - .35) / .055) ** 1.3)        # cement paste that dried in puddles: flat spots with a darker rim
+    l = .078 * cl + .062 * md + .046 * tr + .040 * fine - .065 * bleed - .06 * agg + .036 * patch - .046 * rim * smooth(-.6, .8, cl)
+    r = rng("pcp"); m = int(48 * tile * tile); p = r.random((m, 2)) * W; k = 1024 / W; S = Strands(base=0).draw([np.array([[x, y, 0], [x + r.normal(0, .6), y + r.normal(0, .6), 0]]) for x, y in p], np.minimum(r.lognormal(-.45, .5, m), 1.9) / k); pit = np.clip(S.H * k / .75, 0, 1)
+    crack = _hairlines("pc", tile, 4)
+    base = hexlin("#a5a19a"); t = np.clip(sand, -2.5, 2.5); g1, q1 = _specks("pcg1", tile, 9000, .7, 1.7); g2, q2 = _specks("pcg2", tile, 900, 1.6, 4.2); wear = smooth(-1.6, 1.4, cl + .6 * md)
+    alb = base * np.exp(l + (.075 * t + .30 * g1 * (q1 - .55) + .20 * g2 * (q2 - .6)) * wear)[..., None]; alb = alb * (1 + (.006 * noise("pcc", 3, 14, 1.2) + .008 * bleed)[..., None] * np.array([1, .15, -1.1], np.float32)) * (1 - .78 * pit[..., None]) * (1 - .62 * crack[..., None])
+    rough = np.clip(.262 + .022 * cl + .018 * md - .026 * tr + .045 * bleed + .012 * fine - .03 * agg + .02 * rim, .17, .42); rough = mix(rough, .7, np.maximum(pit * .9, crack * .8))
+    Hh = fine * 1.2e-5 + sand * .5e-5 + tr * 1.6e-5 + md * 3e-5 - pit * 4e-4 - crack * 1.5e-4; pack("concrete_polished", alb, rough, Hh, tile=tile, mono=True, flat=True)
 
 
 def _tiles(tile, nu, nv, seed, joint, shift=0.0):

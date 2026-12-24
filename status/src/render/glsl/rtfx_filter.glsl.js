@@ -8,7 +8,7 @@ vec3 glCoarseDir(float v) { float y = floor(v / 32.); return glDir(vec2(v - 32. 
 `;
 
 /** a plain mirror has no noise, so there is nothing to average: the picture of this very frame is as sharp as it gets, and the resolve of the pipeline smooths its edges like those of everything else */
-const PURE = /* glsl */`bool isPure(Gloss g, float r) { return r < .05 && !g.brushed && (g.share > .95 || g.share < .05); }`;
+const PURE = /* glsl */`bool isPure(Gloss g, float r) { return r < SMOOTH && !g.brushed && (g.share > .95 || g.share < .05); }`;
 
 /**
  * In: this frame's rays (uRad, one per cell) and last frame's average. Out 0: rgb average, a number of rays in it. Out 1: x 1 / way of the ray (0 = sky), y distance of the surface, z its normal, w light of the luminaires that gets through (steady() in rtfx_trace.glsl.js).
@@ -29,10 +29,10 @@ float oldAt(vec2 uv, vec3 P, vec3 N, float D, out vec4 h0, out vec4 h1) {
   if (s > 0.) { h0 /= s; h1 /= s; } return s;
 }
 /** 1 = the pixel with the texel a belongs to the same kind of surface as the one with b */
-float same(vec4 a, vec4 b) { vec2 d = abs(a.xy - b.xy); return d.x + d.y < .2 && abs(a.w - b.w) < 200. ? 1. : 0.; }
+float same(vec4 a, vec4 b) { vec2 d = abs(glUnfine(a.xy) - glUnfine(b.xy)); return d.x + d.y < .2 && abs(a.w - b.w) < 200. ? 1. : 0.; }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); vec4 gt = texelFetch(uSceneGloss, p, 0); o0 = o1 = vec4(0.); if (gt.w < 1.) return;
-  Gloss g = glRead(gt); float r = glRough(g), al = r * r; vec3 P = surfaceAt(p), d = P - uCamPos; float D = length(d); d /= D; bool rest = uAcc.x > .5, pure = isPure(g, r);
+  Gloss g = glRead(gt); float r = glRough(g), al = g.brushed ? r * r : lobeOf(r); vec3 P = surfaceAt(p), d = P - uCamPos; float D = length(d); d /= D; bool rest = uAcc.x > .5, pure = isPure(g, r);
   // what is known already
   ivec2 c = p >> uGrid.xy, hi = textureSize(uRad, 0) - 1; bool mine = cellPixel(c) == p; vec4 mid = abs(texelFetch(uRad, c, 0)), h0 = vec4(0.), h1 = vec4(0.); float N = 0.;
   if (uAcc.z > .5) {
@@ -77,7 +77,7 @@ uniform sampler2D uS0, uS1; uniform vec4 uBlur; // x largest radius in pixels, y
 layout(location=0) out vec4 o;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); vec4 gt = texelFetch(uSceneGloss, p, 0); o = vec4(0.); if (gt.w < 1.) return; vec4 h0 = texelFetch(uS0, p, 0), h1 = texelFetch(uS1, p, 0);
-  Gloss g = glRead(gt); float r = glRough(g), al = r * r, N = h0.a, way = 1. / max(h1.x, 1.6e-5); vec3 P = surfaceAt(p), V = uCamPos - P; float D = length(V); V /= D;
+  Gloss g = glRead(gt); float r = glRough(g), al = g.brushed ? r * r : lobeOf(r), N = h0.a, way = 1. / max(h1.x, 1.6e-5); vec3 P = surfaceAt(p), V = uCamPos - P; float D = length(V); V /= D;
   // the lobe seen from here: full height in the plane of the reflection, narrower across it at low angles (that is why lights on a wet road are stripes)
   float open = 1.3 * al * way / (way + D) / uPixelAngle, few = uBlur.z / sqrt(1. + N * .35), lobe = min(open, uBlur.x) * few, nv = max(dot(g.n, V), .12), across = min(open * nv, uBlur.x * .4) * few; vec2 a, b;
   if (N >= 1. && isPure(g, r)) lobe = across = 0.; else if (uBlur.w > .5) { float k = 9. / sqrt(max(N, 1.)) * mix(smoothstep(.05, .13, r), 1., exp(-.3 * N)); lobe = min(lobe, max(k, .2 * open)); across = min(across, max(k, .2 * open * nv)); } // a fifth of what the material itself blurs cannot be seen, but it takes the grain out of brushed steel
@@ -89,7 +89,7 @@ void main() {
     int n = int(uBlur.y); float phi = TAU * blueNoise(vec2(p), 5), nk = 1. / (al * al * .5 + 2e-4);
     for (int i = 0; i < 16; i++) {
       if (i >= n) break; vec2 v = vogelDisc(i, n, phi); ivec2 q = p + ivec2(round(a * v.x + b * v.y)); if (q == p || q != clamp(q, ivec2(0), hi)) continue; vec4 x = texelFetch(uS0, q, 0); if (x.a <= 0.) continue; vec4 y = texelFetch(uS1, q, 0);
-      float w = min(x.a, 8.) * exp(-1.2 * dot(v, v)) * exp(-(1. - min(dot(glDir(texelFetch(uSceneGloss, q, 0).xy), g.n), 1.)) * nk) * exp(-abs(dot(surfaceAt(q) - P, g.n)) / (.002 * D + .004)); if (w > .05) { top = max(top, luma(x.rgb)); k0 += 1.; } w *= exp(-1.5 * abs(h1.x - y.x) / (h1.x + y.x + 1e-4) * (1. - r)); sum += x.rgb * w; T += y.w * w; ws += w; }
+      float w = min(x.a, 8.) * exp(-1.2 * dot(v, v)) * exp(-(1. - min(dot(glNormal(texelFetch(uSceneGloss, q, 0)), g.n), 1.)) * nk) * exp(-abs(dot(surfaceAt(q) - P, g.n)) / (.002 * D + .004)); if (w > .05) { top = max(top, luma(x.rgb)); k0 += 1.; } w *= exp(-1.5 * abs(h1.x - y.x) / (h1.x + y.x + 1e-4) * (1. - r)); sum += x.rgb * w; T += y.w * w; ws += w; }
   }
   vec3 c = sum / max(ws, 1e-6); if (k0 > 3.5 && r > .06) c *= min(1., 1.3 * top / max(luma(c), 1e-9)); // a single dot that nothing around it knows is a stray ray
   if (T > 0. && g.inside && !g.brushed) { float up = reflect(-V, g.n).y, kb = g.share * steady(g.base, up), kc = (1. - g.share) * steady(g.coat, up); T /= ws; vec2 u = blueNoise2(vec2(p) + 7.); if (kb > .01) c += lampLobe(P, g.n, V, g.base, u) * (kb * T); if (kc > .01) c += lampLobe(P, g.n, V, g.coat, u) * (kc * T); }

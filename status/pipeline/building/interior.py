@@ -79,9 +79,9 @@ def lit(path):
 
 
 def recolour(path):
-    """lamps stay where they are and take the present colour of their material"""
+    """lamps stay where they are and take the present colour of their material; the file keeps its date, or bake_all.sh would prefer it to a newer version in NEXT"""
     old = json.loads(path.read_text()); new = [{**l, "color": interior_fit.colour(l["kind"])} for l in old]
-    if new != old: dump(path, None, None, new)
+    if new != old: t = path.stat().st_mtime; dump(path, None, None, new); os.utime(path, (t, t))
 
 
 def stale(root, lv):

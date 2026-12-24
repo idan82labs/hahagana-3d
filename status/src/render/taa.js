@@ -1,8 +1,10 @@
 // Temporal anti-aliasing and up-sampling to display resolution.
 // - Halton(2,3) sub-pixel jitter; every input sample is splatted with a Gaussian of 0.45 output pixels, weights are accumulated exactly, so a
 //   still camera converges to a true super-sampled image (up to 128 samples, no clipping of valid history).
-// - Moving camera: closest-depth motion, 5-tap Catmull-Rom history without ringing, variance clipping in YCoCg. The clip box is widened by the
-//   *temporal* deviation of each pixel: a mullion thinner than a pixel is hit only in some frames, its history must not be thrown away in the others.
+// - Moving camera: closest-depth motion, cubic history without ringing, variance clipping in YCoCg. The clip box is widened by the *temporal* deviation of
+//   each pixel: a mullion thinner than a pixel is hit only in some frames, its history must not be thrown away in the others. Where the background slides
+//   behind the edge, the box is widened only towards the side of the edge (a bright bar may flicker up, not down): the bar stays, a lamp that passes behind it
+//   leaves no trail. That side is measured where bar and background are both in sight and kept as the sign of the deviation.
 // - Disocclusion: the history keeps the distance of the nearest surface within a pixel. When it is nearer than what the raster shows now, the previous
 //   position of THAT surface on this pixel's ray is looked up. Found there: it still covers the pixel and the raster merely missed it (mullion, railing),
 //   the history follows it and remembers it, for eight frames at most. Not found: it has moved off the pixel, its colour is dropped (no ghosts).
@@ -29,29 +31,29 @@ vec3 safe(vec3 c) { return (c.x + c.y + c.z < 1e6) ? clamp(c, 0., 3e4) : vec3(0.
 vec3 enc(vec3 c) { return toY(c / (1. + uTune.x * max3(c) * uExposure)); }
 vec3 dec(vec3 y) { vec3 c = max(toC(y), vec3(0.)); return c / max(1. - uTune.x * max3(c) * uExposure, 2e-3); }
 float hz(vec2 p) { return texelFetch(uHist2, clamp(ivec2(floor(p)), ivec2(0), ivec2(uOut.xy) - 1), 0).a; }
-vec3 H(vec2 uv) { return enc(textureLod(uHist, uv, 0.).rgb); }
-vec3 history(vec2 uv) { // cubic (x = -.5: Catmull-Rom) in 5 bilinear taps; the negative lobes may sharpen soft detail but must not dig dark halos beside bright edges
-  vec2 p = uv * uOut.xy, c = floor(p - .5) + .5, f = p - c, g = 1. - f; float A = uHis.x; vec2 w0 = A * f * g * g, w3 = A * g * f * f, w2 = ((A + 2.) * g - (A + 3.)) * g * g + 1., w12 = 1. - w0 - w3, t0 = (c - 1.) * uOut.zw, t3 = (c + 2.) * uOut.zw, t12 = (c + w2 / w12) * uOut.zw;
-  float a = w12.x * w0.y, b = w0.x * w12.y, d = w12.x * w12.y, e = w3.x * w12.y, h = w12.x * w3.y;
-  vec3 s = (H(vec2(t12.x, t0.y)) * a + H(vec2(t0.x, t12.y)) * b + H(t12) * d + H(vec2(t3.x, t12.y)) * e + H(vec2(t12.x, t3.y)) * h) / (a + b + d + e + h);
-  ivec2 q = ivec2(c), m = ivec2(uOut.xy) - 1; vec3 h0 = enc(texelFetch(uHist, clamp(q, ivec2(0), m), 0).rgb), h1 = enc(texelFetch(uHist, clamp(q + ivec2(1, 0), ivec2(0), m), 0).rgb), h2 = enc(texelFetch(uHist, clamp(q + ivec2(0, 1), ivec2(0), m), 0).rgb), h3 = enc(texelFetch(uHist, clamp(q + ivec2(1, 1), ivec2(0), m), 0).rgb);
+vec3 H(ivec2 p) { return enc(texelFetch(uHist, clamp(p, ivec2(0), ivec2(uOut.xy) - 1), 0).rgb); }
+vec3 history(vec2 uv) { // cubic (x = -.5: Catmull-Rom) over 4x4 texels without the corners. Every texel goes into the compressed space first: filtered as radiance, a bright edge would creep outwards a little in every frame and thin bars would swell
+  vec2 p = uv * uOut.xy - .5, f = fract(p), g = 1. - f; ivec2 q = ivec2(floor(p)); float A = uHis.x; vec2 w0 = A * f * g * g, w1 = ((A + 2.) * f - (A + 3.)) * f * f + 1., w2 = ((A + 2.) * g - (A + 3.)) * g * g + 1., w3 = A * g * f * f;
+  vec3 h0 = H(q), h1 = H(q + ivec2(1, 0)), h2 = H(q + ivec2(0, 1)), h3 = H(q + ivec2(1, 1)), s = (h0 * w1.x + h1 * w2.x) * w1.y + (h2 * w1.x + h3 * w2.x) * w2.y;
+  s += (H(q + ivec2(0, -1)) * w1.x + H(q + ivec2(1, -1)) * w2.x) * w0.y + (H(q + ivec2(0, 2)) * w1.x + H(q + ivec2(1, 2)) * w2.x) * w3.y + (H(q + ivec2(-1, 0)) * w1.y + H(q + ivec2(-1, 1)) * w2.y) * w0.x + (H(q + ivec2(2, 0)) * w1.y + H(q + ivec2(2, 1)) * w2.y) * w3.x;
+  s /= 1. - (w0.x + w3.x) * (w0.y + w3.y); // the negative lobes may sharpen soft detail but must not dig dark halos beside bright edges
   vec3 lo = min(min(h0, h1), min(h2, h3)), hi = max(max(h0, h1), max(h2, h3)), r = (hi - lo) * .3; return clamp(s, lo - vec3(min(r.x, lo.x * .03 * saturate(1.6 - hi.x / max(lo.x, 1e-5))), 0., 0.), hi + vec3(r.x * saturate(1.6 - hi.x / max(lo.x, 1e-5)), 0., 0.));
 }
 void main() {
   vec2 s = vUv * uIn.xy + uJitter; ivec2 c0 = ivec2(floor(s)), lim = ivec2(uIn.xy) - 1, bp = c0; // position of this output pixel in the jittered input
-  vec3 sum = vec3(0.), m1 = vec3(0.), m2 = vec3(0.), ms = vec3(0.), mn = vec3(1e9), mx = vec3(-1e9); float W = 0., cover = 0., near = 0., back = 1e9, dyn = 0., wm = 0., ws = 1e-5, resp = 1., glare = 0.;
+  vec3 sum = vec3(0.), m1 = vec3(0.), m2 = vec3(0.), ms = vec3(0.), mn = vec3(1e9), mx = vec3(-1e9); float W = 0., cover = 0., near = 0., back = 1e9, dyn = 0., wm = 0., ws = 1e-5, resp = 1., glare = 0., sq = 0., sl = 0., sql = 0.;
   float iz = texelFetch(uSceneDepth, clamp(c0, ivec2(0), lim), 0).r * uZ.z + uZ.w; // 1 / distance of the centre sample; near: of the closest neighbour, back: of the farthest
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     ivec2 p = clamp(c0 + ivec2(x, y), ivec2(0), lim); vec4 v = texelFetch(uCur, p, 0); vec3 l = safe(v.rgb), c = enc(l); vec2 d = (vec2(p) + .5 - s) * uPar.w; float k = exp(-uTune.w * dot(d, d)); if (uStep != 1. && v.a <= 1.) cover += k * texelFetch(uMask, p, 0).r; sum += c * k; W += k; glare += k * glareOf(l);
     float g = (x == 0 || y == 0) ? (x == 0 && y == 0 ? 1.5 : 1.) : .6; m1 += c * g; m2 += c * c * g; wm += g; mn = min(mn, c); mx = max(mx, c); resp = min(resp, v.a);
-    float q = texelFetch(uSceneDepth, p, 0).r * uZ.z + uZ.w; if (q > near) { near = q; bp = p; } back = min(back, q); g *= step(abs(q - iz), .1 * iz); ms += c * g; ws += g; dyn = max(dyn, texelFetch(uSceneNormal, p, 0).a);
+    float q = texelFetch(uSceneDepth, p, 0).r * uZ.z + uZ.w; if (q > near) { near = q; bp = p; } back = min(back, q); sq += g * q; sl += g * c.x; sql += g * q * c.x; g *= step(abs(q - iz), .1 * iz); ms += c * g; ws += g; dyn = max(dyn, texelFetch(uSceneNormal, p, 0).a);
   }
   dyn = max(dyn, saturate(4. - 4. * texture(uAOTex, (vec2(clamp(c0, ivec2(0), lim)) + .5) * uIn.zw).g)); // shadow of a moving car: it must not stay on the road
   vec3 cur = sum / max(W, 1e-5); glare /= max(W, 1e-5); m1 /= wm; vec3 sd = sqrt(max(m2 / wm - m1 * m1, 0.)); float still = min(uPar.x, 1.), zd = texelFetch(uSceneDepth, bp, 0).r;
   // motion of the closest surface around this pixel, or of the mirror image it shows
   vec2 uvb = (vec2(bp) + .5) * uIn.zw; vec3 ray = worldFromDepth(uvb, zd) - uCamPos; vec4 pa = uPrevViewProj * vec4(ray, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pc = pa + pb; float va = texelFetch(uCur, bp, 0).a, age = 0.; vec4 pm = va > 1. ? pa * ((va - 1.) / length(ray)) + pb : pc; vec2 n0 = pm.xy / pm.w * .5 + .5, mv = n0 - (uvb - uJitter * uIn.zw), h = vUv + mv;
   if (uPar.y > .5 || pc.w <= 0. || pm.w <= 0. || any(lessThan(h, vec2(0.))) || any(greaterThan(h, vec2(1.)))) { o = vec4(dec(mix(cur, ms / ws, .3)), W); o2 = vec4(0., glare, dyn * .95, near); return; }
-  vec4 hv, h2; vec3 his; vec2 keep = vec2(1.);
+  vec4 hv, h2; vec3 his; vec2 keep = vec2(1.); float slides = 0.;
   if (still > .5) { hv = texelFetch(uHist, ivec2(gl_FragCoord.xy), 0); h2 = texelFetch(uHist2, ivec2(gl_FragCoord.xy), 0); his = enc(hv.rgb); h2.b = fract(h2.b); if (uPar.x < 1.5 && back > h2.a * 1.03) keep = vec2(0.); }
   else {
     vec4 pf = pa * (near / max(back, 1e-9)) + pb; float slip = pf.w > 0. ? length((pf.xy / pf.w - pc.xy / pc.w) * .5 * uOut.xy) : 9.; // how far the background slides behind the edge in this pixel
@@ -68,18 +70,18 @@ void main() {
       }
       keep = 1. - smoothstep(uHis.yy, uHis.zw, vec2(px));
     }
-    keep.x *= 1. - smoothstep(uHis.z, uHis.z * 3., slip); // the memory of flicker holds only while both move together: a light passing behind an edge must not stick to it
+    slides = smoothstep(uHis.z, uHis.z * 3., slip); // the background slides behind the edge: only what the edge itself brings may flicker, a light passing behind it must not stick to it
     h2 = textureLod(uHist2, h, 0.); h2.b = fract(texelFetch(uHist2, clamp(ivec2(h * uOut.xy), ivec2(0), ivec2(uOut.xy) - 1), 0).b); hv = textureLod(uHist, h, 0.); his = history(h);
   }
   if (uStep != 1.) { his = enc(dec(his) * mix(1., uStep, cover / max(W, 1e-5))); hv.a = min(hv.a, 16.); } // the eye adapts: the history follows, the rest (blinds, mirror images on the panes) is averaged anew
   if (uMemory < 100.) { keep.x = 0.; hv.a = min(hv.a, uMemory); }
-  float n = hv.a * keep.y, live = max(max(dyn, h2.b * .9), 1. - resp), st = sqrt(max(h2.r, 0.)) * keep.x; // temporal deviation of this surface point
-  float gs = mix(uTune.y, 2.5, still) * mix(1., .8, live), gt = mix(uTune.z, 3., still) * (1. - live); vec3 r = sd * gs + vec3(1., .6, .6) * st * gt + 4e-4;
-  vec3 lo = max(m1 - r, mn - vec3(1., .6, .6) * st * gt - .02 * still), hi = min(m1 + r, mx + vec3(1., .6, .6) * st * gt + .02 * still); vec3 cc = .5 * (hi + lo), e = .5 * (hi - lo) + 1e-5, dv = his - cc, u = abs(dv / e); float k = max(max3(u), 1.); vec3 cl = uPar.x > 1.5 ? his : cc + dv / k;
+  float n = hv.a * keep.y, live = max(max(dyn, h2.b * .9), 1. - resp), st = sqrt(abs(h2.r)) * keep.x; // temporal deviation of this surface point; its sign says whether the nearer surface is the brighter (+) or the darker one (-)
+  float gs = mix(uTune.y, 2.5, still) * mix(1., .8, live), gt = mix(uTune.z, 3., still) * (1. - live); vec3 r = sd * gs + 4e-4, up = vec3(h2.r < 0. ? 1. - slides : 1., .6, .6) * st * gt, dn = vec3(h2.r > 0. ? 1. - slides : 1., .6, .6) * st * gt;
+  vec3 lo = max(m1 - r - dn, mn - dn - .02 * still), hi = min(m1 + r + up, mx + up + .02 * still); vec3 cc = .5 * (hi + lo), e = .5 * (hi - lo) + 1e-5, dv = his - cc, u = abs(dv / e); float k = max(max3(u), 1.); vec3 cl = uPar.x > 1.5 ? his : cc + dv / k;
   float lost = saturate(length(his - cl) * 6. / (.25 + cl.x)); n *= 1. - .8 * lost;                            // clipped history counts less
-  float speed = length(mv * uOut.xy), nmax = mix(mix(uPar.z, uPar.z * .5, saturate(speed / 8.)), 128., still); nmax = uPar.x > 1.5 ? uPar.z : mix(nmax, 5., live); n = min(n, nmax);
+  float speed = length(mv * uOut.xy), nmax = mix(mix(uPar.z, uPar.z * .6, saturate(speed)), 128., still); nmax = uPar.x > 1.5 ? uPar.z : mix(nmax, 5., live); n = min(n, nmax);
   cur = mix(ms / ws, cur, saturate(.6 + n)); float a = W / (n + W); o = vec4(dec(mix(cl, cur, a)), n + W);          // fresh pixels start from a slightly soft estimate of their own surface
-  float am = max(1. / (n + 1.), .06), dl = (cur.x - his.x) * keep.x; o2 = vec4(mix(h2.r * keep.x, dl * dl, am), mix(h2.g, glare, max(a, 1. / (n + 1.))), max(dyn * .95, h2.b * .8 - .05) + age, near);
+  float am = max(1. / (n + 1.), .06), dl = (cur.x - his.x) * keep.x, cov = sql - sq * sl / wm, sg = near > back * 1.004 && abs(cov) > 1e-3 * wm * iz * cur.x ? cov : h2.r; o2 = vec4(mix(abs(h2.r) * keep.x, dl * dl, am) * (sg < 0. ? -1. : 1.), mix(h2.g, glare, max(a, 1. / (n + 1.))), max(dyn * .95, h2.b * .8 - .05) + age, near);
 }`;
 
 export function createTAA(gfx) {
@@ -88,7 +90,7 @@ export function createTAA(gfx) {
   let T, a = null, b = null, phases = 8; const on = gfx.ctx.params?.get('taa') !== '0';
   const make = (w, h, i) => gfx.target(w, h, { count: 2, name: 'history' + i });
   const self = {
-    enabled: on, tune: m.uniforms.uTune.value, history: m.uniforms.uHis.value, maxMoving: 14,
+    enabled: on, tune: m.uniforms.uTune.value, history: m.uniforms.uHis.value, /** samples that count while the camera moves (at a pixel per frame and more: .6 of it). Every frame reads the history between its texels, which softens it a little, so an old sample is worth less than the blur it brings */ maxMoving: 10,
     /** index into the Halton sequence: a long one while the camera rests, a short cycle while it moves */
     jitterIndex: (still, frame) => (still > 0 ? still % 64 : frame % phases),
     resize(iw, ih, ow, oh, targets) {

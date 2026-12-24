@@ -253,14 +253,15 @@ def spin(l, mat, prof, seg=28, sharp=30.0, color=None):
     l.tris(mat, P, T, I, N, color)
 
 
-def spiral_duct(l, L, R, top, wall=(False, False), mat="steel_galv", pitch=.118, seam=(.026, .005), seg=24, hang=2.3):
-    """round duct along the local x axis from 0 to L: tube, rolled lock seam as a helix (left out on the upper side), couplings, clamps on two rods up to z = top; wall = ends that go into a wall behind a collar, the others are capped"""
+def spiral_duct(l, L, R, top, wall=(False, False), mat="steel_galv", pitch=.137, seam=(.007, .002), seg=24, hang=2.3):
+    """round duct along the local x axis from 0 to L: tube, flat lock seam as a helix (width, height; steep edge of the fold on one side, roof that runs out on the sheet on the other; left out on the upper side), couplings, clamps on two rods up to z = top;
+    wall = ends that go into a wall behind a collar, the others are capped"""
     x0, x1 = -.02 * wall[0], L + .02 * wall[1]; e = .005; w, h = seam
     spin(l, mat, ([(x0, R)] if wall[0] else [(0, 0), (0, R - e), (e, R)]) + ([(x1, R)] if wall[1] else [(L - e, R), (L, R - e), (L, 0)]), seg, color=(.86, .86, .86, 1))
-    n = int((L - .06) / pitch * seg); a = np.arange(n + 1) * 2 * math.pi / seg; x = .03 + pitch * a / (2 * math.pi); ca, sa = np.cos(a), np.sin(a); P, N = np.zeros((n + 1, 3, 3)), np.zeros((n + 1, 3, 3))
-    for k, (dx, r, nx, nr) in enumerate(((-w / 2, R - .0005, -.6, .8), (0, R + h, 0, 1), (w / 2, R - .0005, .6, .8))): P[:, k] = np.c_[x + dx, r * ca, r * sa]; N[:, k] = np.c_[np.full(n + 1, nx), nr * ca, nr * sa]
-    low = np.where(np.sin((a[:-1] + a[1:]) / 2) < .8)[0]; q = low[:, None] * 3; I = np.concatenate([np.concatenate([q + [k, k + 4, k + 1], q + [k, k + 3, k + 4]]) for k in (0, 1)]); gap = np.where(np.diff(low) > 1)[0]; ends = np.concatenate([low[np.r_[0, gap + 1], None] * 3 + [0, 1, 2], low[np.r_[gap, -1], None] * 3 + 3 + [0, 2, 1]]); T = np.stack([np.repeat((a * R)[:, None], 3, 1), np.tile((0, w / 2, w), (n + 1, 1))], -1)
-    l.tris(mat, P.reshape(-1, 3), T.reshape(-1, 2), I, N.reshape(-1, 3), np.tile([(.6, .6, .6, .75), (1, 1, 1, 1), (.6, .6, .6, .75)], (n + 1, 1))); l.tris(mat, P.reshape(-1, 3), T.reshape(-1, 2), ends, color=(.6, .6, .6, .7))
+    n = int((L - .06) / pitch * seg); a = np.arange(n + 1) * 2 * math.pi / seg; x = .03 + pitch * a / (2 * math.pi); ca, sa = np.cos(a), np.sin(a); P, N = np.zeros((n + 1, 4, 3)), np.zeros((n + 1, 4, 3))
+    for k, (dx, r, nx, nr) in enumerate(((-w / 2, R - .0005, -.96, .28), (-w / 2 + .0004, R + h, -.96, .28), (-w / 2 + .0004, R + h, -.10, .995), (w / 2, R + .0002, .45, .893))): P[:, k] = np.c_[x + dx, r * ca, r * sa]; N[:, k] = np.c_[np.full(n + 1, nx), nr * ca, nr * sa]
+    low = np.where(np.sin((a[:-1] + a[1:]) / 2) < .8)[0]; q = low[:, None] * 4; I = np.concatenate([np.concatenate([q + [k, k + 5, k + 1], q + [k, k + 4, k + 5]]) for k in (0, 2)]); gap = np.where(np.diff(low) > 1)[0]; ends = np.concatenate([low[np.r_[0, gap + 1], None] * 4 + [0, 1, 3], low[np.r_[gap, -1], None] * 4 + 4 + [0, 3, 1]]); T = np.stack([np.repeat((a * R)[:, None], 4, 1), np.tile((0, h, h, h + w), (n + 1, 1))], -1)
+    l.tris(mat, P.reshape(-1, 3), T.reshape(-1, 2), I, N.reshape(-1, 3), np.tile([(.5, .5, .5, .55), (.8, .8, .8, .85), (1, 1, 1, 1), (.72, .72, .72, .7)], (n + 1, 1))); l.tris(mat, P.reshape(-1, 3), T.reshape(-1, 2), ends, color=(.6, .6, .6, .7))
     m = max(1, round(L / 3.0))
     for i in range(1, m): c = L * i / m; spin(l, mat, [(c - .04, R + .0003), (c - .038, R + .0055), (c + .038, R + .0055), (c + .04, R + .0003)])
     for on_, p in ((wall[0], [(-.02, R + .045), (.022, R + .045), (.022, R)]), (wall[1], [(L - .022, R), (L - .022, R + .045), (L + .02, R + .045)])): on_ and spin(l, mat, p)

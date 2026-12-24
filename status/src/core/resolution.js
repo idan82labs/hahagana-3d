@@ -3,6 +3,7 @@
 // - The view rests: every pixel is drawn, and the resolve (render/taa.js) collects samples until the picture is finished. The frame rate may drop to REST here, nothing moves.
 // - The view moves: as many pixels as fit into the frame time, never fewer than TIERS.css per CSS pixel; the resolve brings them back to the size of the screen.
 // - Only frames in which the graphics card is the brake count. Loading, compiling and hidden tabs say nothing about the resolution.
+// - A card that is too slow looks like a slow screen. So 60 pictures a second are taken as possible until steps down have not helped (vain).
 // - Upwards on trial: a screen with 60 pictures a second never reports less than 16.7 ms, so "there is room" can only be found out by trying. A step that was too much stays closed for a while.
 
 /** longest frame while the view rests (ms) */ export const REST = 60;
@@ -26,7 +27,7 @@ export function createResolution() {
     step({ dt, js = 0, moving, tier, name, ratio = 1, pixels = 1, goal = 1000 / 60, spare = false, gpu = 0, loading = false }) {
       const key = name + ratio.toFixed(2) + goal.toFixed(0) + Math.round(pixels * 4);
       if (s.key !== key) { s.low = grid(clamp(tier.css / ratio, .35, 1)); Object.assign(s, { key, move: Math.max(s.low, grid(Math.min(1, Math.sqrt(tier.start / pixels)))), rest: 1, roof: 9, open: 0, penalty: 480, before: 0, vain: 0, quiet: 0 }); forget(60); }
-      if (dt > 0 && dt < 250) { all.push(dt); if (all.length > 120) all.shift(); if (all.length === 120 && !(s.tick = (s.tick || 0) + 1 & 63)) s.refresh = clamp([...all].sort((x, y) => x - y)[6], 4, 34); }
+      if (dt > 0 && dt < 250) { all.push(dt); if (all.length > 120) all.shift(); if (all.length === 120 && !(s.tick = (s.tick || 0) + 1 & 63)) s.refresh = clamp([...all].sort((x, y) => x - y)[6], 4, 1000 / 60); }
       const was = s.calm < CALM; s.calm = moving ? 0 : s.calm + 1; const resting = s.calm >= CALM; if (was === resting) forget(resting ? 20 : 14); // the two states have their own cost
       if (s.open > 0 && --s.open === 0) s.roof = 9; if (s.quiet > 0) s.quiet--;
       if (s.wait > 0) s.wait--; else if (dt < 250 && !loading && js < Math.max(12, dt * .7)) { ms.push(dt); if (ms.length > N) ms.shift(); }
@@ -37,7 +38,7 @@ export function createResolution() {
       }
       if (ms.length === N) {
         const m = s.mean, roomy = gpu > 0 && gpu < aim * .8;
-        if (s.before > 0) { const helped = m < s.before * .96 || m < aim * 1.12; s.before = 0; s.vain = helped ? 0 : s.vain + 1; if (helped) s.from = 0; if (s.vain >= 3) { s.move = Math.max(s.move, s.from); s.vain = 0; s.from = 0; s.quiet = 3600; s.roof = 9; forget(30); return s.scale = s.move; } } // fewer pixels do not help: the brake is elsewhere
+        if (s.before > 0) { const helped = m < s.before * .96 || m < aim * 1.12; s.before = 0; s.vain = helped ? 0 : s.vain + 1; if (helped) s.from = 0; if (s.vain >= 3 || s.vain && s.move <= s.low) { s.move = Math.max(s.move, s.from); s.vain = 0; s.from = 0; s.quiet = 3600; s.roof = 9; forget(30); return s.scale = s.move; } } // fewer pixels do not help, or not enough: the brake is elsewhere, the screen is slow or the floor is reached
         if (m > aim * 1.18 && !roomy && !spare && !s.quiet && s.move > s.low) {
           const to = Math.max(s.low, Math.min(grid(s.move * clamp(Math.sqrt(aim / m), .78, .95)), s.move - .05)); s.from ||= s.move; s.before = m; s.roof = s.move; s.open = s.penalty; s.penalty = Math.min(s.penalty * 2, 7200); s.move = grid(to); forget(16);
         } else if (m < aim * 1.08 && s.move < 1) {

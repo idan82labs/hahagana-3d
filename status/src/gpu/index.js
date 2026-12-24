@@ -12,15 +12,15 @@ import { thread } from './threads.js';
 import { createStage } from './stage.js';
 
 const MB = 1048576, REST = 250, FADE = 400, SLICE = 10, WASM = new URL('../../assets/rt/rt_gpu_bg.wasm', import.meta.url), SHAPE = ['level', 'office', 'layouts', 'palettes', 'cutaway', 'explode', 'weather', 'quality'];
-/** memory on the graphics card, different triangles, bytes of pictures, width of the sky, patches of the memory of light, brake: slowest first passes in ms */
-const TIER = { medium: { bytes: 350 * MB, triangles: 7e5, textures: 4e7, sky: 2048, cells: 1 << 19, brake: 12 }, high: { bytes: 700 * MB, triangles: 1.2e6, textures: 8e7, sky: 4096, cells: 1 << 20, brake: 0 } };
+/** paths per pixel, memory on the graphics card, different triangles, bytes of pictures, width of the sky, patches of the memory of light, brake: slowest first passes in ms */
+const TIER = { medium: { spp: 256, bytes: 350 * MB, triangles: 7e5, textures: 4e7, sky: 2048, cells: 1 << 19, brake: 12 }, high: { spp: 1024, bytes: 700 * MB, triangles: 1.2e6, textures: 8e7, sky: 4096, cells: 1 << 20, brake: 0 } };
 
 export async function create(ctx) {
   const { renderer, camera, store, pipeline: P, params } = ctx, canvas = renderer.domElement, forced = params?.get('gpu') === '1', self = { state: 'none', reason: '', info: null, progress: { spp: 0, target: 0 }, stats: {}, enabled: true };
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent), no = params?.get('gpu') === '0' ? 'switched off' : !navigator.gpu ? 'this browser has no WebGPU' : !P || !G.uExposure ? 'no pipeline' : ctx.deterministic ? 'pictures with a fixed number of frames' : mobile && !forced ? 'not on phones and tablets' : ''; if (no) { self.reason = no; return self; }
-  const tier = () => TIER[ctx.quality.name] || (ctx.quality.name === 'ultra' ? TIER.high : forced ? TIER.medium : null), target = +params?.get('gpuspp') || 1024, draw = P.render, stage = createStage(ctx, (dt, c) => draw.call(P, dt, c)), wait = ms => new Promise(r => setTimeout(r, ms));
+  const tier = () => TIER[ctx.quality.name] || (ctx.quality.name === 'ultra' ? TIER.high : forced ? TIER.medium : null), goal = () => +params?.get('gpuspp') || tier().spp, draw = P.render, stage = createStage(ctx, (dt, c) => draw.call(P, dt, c)), wait = ms => new Promise(r => setTimeout(r, ms));
   let A = null, B = null, budget = 0, world = null, loading = null, job = null, hold = false, locked = null, veil = null, last = null, rested = 0, frames = 0, keys = 0, booting = false, busy = false; // A: worker.js, B: builder.js, world: the scene over there, job: the picture in the making or on the screen, veil: the last real-time picture, laid over the view
-  P.render = (dt, c) => { if (!hold) draw.call(P, dt, c); }; // while the first samples are traced nothing else needs the graphics card
+  P.render = (dt, c) => { if (!hold || dt === 0) draw.call(P, dt, c); }; // from the first samples on the view is only drawn when there is something new, so that the graphics card is free for the paths. dt = 0: somebody wants a picture now
 
   // ---------------------------------------------------------------- what is there, and has it changed?
   const viewNow = () => { camera.updateMatrixWorld(); return { world: Array.from(camera.matrixWorld.elements), proj: Array.from(camera.projectionMatrix.elements) }; }, eyeOf = v => v.world.slice(12, 15);
@@ -35,7 +35,7 @@ export async function create(ctx) {
   // ---------------------------------------------------------------- scene
   async function boot() {
     booting = true; self.state = 'loading'; const t = tier(), t0 = performance.now(); budget = t.bytes; const a = await thread('gpu', heard), i = await a.call('open', { budget, cells: t.cells, min: forced ? 0 : undefined }); if (!i) { a.dispose(); throw new Error('no suitable graphics card for WebGPU'); }
-    self.info = i.info; if (i.info.soft && !forced) { a.dispose(); throw new Error('WebGPU runs in software here'); } const p = await a.call('probe'); if (p && !stage.check(p)) await a.call('output', { mode: 'bytes' });
+    self.info = i.info; if (i.info.soft && !forced) { a.dispose(); throw new Error('WebGPU runs in software here'); }
     const b = await thread('build'); await b.call('init', { module: await WebAssembly.compile(await (await fetch(WASM)).arrayBuffer()) }); A = a; B = b; self.stats.open = Math.round(performance.now() - t0); self.state = 'ready';
   }
   function sky(t) { const s = skyPicture(renderer, t.sky); return { w: s.w, h: s.h, scale: s.scale, blob: new Blob([s.px]), sunDir: G.uSunDir.value.toArray(), sunE: G.uSunE.value.toArray() }; }
@@ -65,11 +65,11 @@ export async function create(ctx) {
   const small = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }).getContext('2d', { willReadFrequently: true }), tiles = c => { small.imageSmoothingQuality = 'high'; small.drawImage(c, 0, 0, 16, 16); return small.getImageData(0, 0, 16, 16).data; };
   function begin(v) {
     const lens = P.lens || {}, aperture = lens.aperture || 0, split = !(aperture > 0), k = Math.min(1, Math.sqrt(world.pixels / (canvas.width * canvas.height))), w = Math.round(canvas.width * k), h = Math.round(canvas.height * k);
-    job = { key: ++keys, view: { ...v, w, h, aperture, focus: lens.focus ?? P.focus ?? 10 }, split, spp: 0, fresh: false, mix: 1, heal: 0, far: !split, t: performance.now() }; veil = cover(); hold = true; lock(true); stage.size(w, h); stage.forget(); self.state = 'tracing'; self.progress = { spp: 0, target };
-    A.post('start', { key: job.key, view: job.view, options: { spp: target, exposure: G.uExposure.value, split, brake: forced ? 0 : tier().brake } });
+    job = { key: ++keys, view: { ...v, w, h, aperture, focus: lens.focus ?? P.focus ?? 10 }, split, spp: 0, fresh: false, mix: 1, heal: 0, far: !split, t: performance.now() }; veil = cover(); hold = true; lock(true); stage.size(w, h); stage.forget(); self.state = 'tracing'; self.progress = { spp: 0, target: goal() };
+    A.post('start', { key: job.key, view: job.view, options: { spp: goal(), exposure: G.uExposure.value, split, brake: forced ? 0 : tier().brake, most: forced ? 1e9 : 0 } });
   }
   function show() {
-    const old = veil && tiles(veil); P.source = stage.source; hold = false; self.state = 'shown'; if (!veil) return;
+    const old = veil && tiles(veil); P.source = stage.source; self.state = 'shown'; if (!veil) return;
     draw.call(P, 0, ctx); const now = tiles(canvas), L = (a, i) => a[i] + a[i + 1] + a[i + 2]; let a = 0, b = 0, off = 0, worst = 0; for (let i = 0; i < 1024; i += 4) { a += L(old, i); b += L(now, i); const d = Math.max(...[0, 1, 2].map(c => Math.abs(old[i + c] - now[i + c]))) / 255; off += d / 256; worst = Math.max(worst, d); } self.stats.change = { mean: +(100 * (b / Math.max(a, 1) - 1)).toFixed(1), tiles: +(100 * off).toFixed(1), worst: +(100 * worst).toFixed(1) };
     if (b < .15 * a) throw new Error('the traced picture is empty'); // never a black view
     const c = veil; c.style.transition = `opacity ${FADE}ms ease`; requestAnimationFrame(() => requestAnimationFrame(() => { c.style.opacity = '0'; })); setTimeout(() => { c.remove(); if (veil === c) veil = null; }, FADE + 80);
@@ -79,7 +79,7 @@ export async function create(ctx) {
   }
   function heard(m) {
     if (m.op === 'lost') fail(new Error('graphics card lost: ' + (m.reason || ''))); else if (m.op === 'slow') fail(new Error(`too slow here: ${m.ms.toFixed(0)} ms per pass`)); else if (m.op === 'trouble') console.warn('path tracer:', m.reason);
-    else if (!job || m.key !== job.key) m.bitmap?.close(); else if (m.op === 'state') Object.assign(self.stats, { gpu: m }); else if (m.op === 'tile') { stage.tile(m); if (m.i === m.of - 1) { job.fresh = true; job.spp = m.spp; } }
+    else if (!job || m.key !== job.key) return; else if (m.op === 'state') Object.assign(self.stats, { gpu: m }); else if (m.op === 'tile') { stage.tile(m); if (m.i === m.of - 1) { job.fresh = true; job.spp = m.spp; if (m.last) self.progress.target = m.spp; } }
   }
 
   Object.assign(self, {
@@ -93,8 +93,8 @@ export async function create(ctx) {
           if (!A) { if (!booting) later(boot()); } else if (!fits(v)) later(load(v)); else if (world.light !== light()) later(relight()); else begin(v); return;
         }
         if (!job.far) { job.reset = !P.far; if (stage.background(16, SLICE * 2)) { job.far = true; job.heal = job.reset ? 8 : 0; } } else if (job.heal > 0 && P.source !== stage.source) { job.heal--; draw.call(P, 0, ctx); } // the far view behind the traced part; then the real-time picture gathers its history again, under the veil
-        if (job.far && job.fresh && stage.ready !== undefined) { job.fresh = false; job.mix = P.source === stage.source ? .3 : 1; stage.compose(job.view, job.split, job.mix); self.progress = { spp: job.spp, target }; if (job.mix === 1) show(); }
-        else if (job.mix < 1 && P.source === stage.source) { job.mix = Math.min(1, job.mix * 1.25); stage.compose(job.view, job.split, job.mix); }
+        if (job.far && job.fresh) { job.fresh = false; job.mix = P.source === stage.source ? .3 : 1; stage.compose(job.view, job.split, job.mix); self.progress.spp = job.spp; if (job.mix === 1) show(); else draw.call(P, 0, ctx); }
+        else if (job.mix < 1 && P.source === stage.source) { job.mix = Math.min(1, job.mix * 1.25); stage.compose(job.view, job.split, job.mix); draw.call(P, 0, ctx); }
       } catch (e) { fail(e); }
     },
     /** measures this view: the three kinds of rays in millions per second, milliseconds per pass, then how long pictures of 8, 32 … paths per pixel take */
@@ -106,5 +106,6 @@ export async function create(ctx) {
     resize() { leave(); rested = performance.now(); frames = 0; },
     dispose() { leave(); P.render = draw; A?.dispose(); B?.dispose(); A = B = null; stage.dispose(); },
   });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); rested = performance.now(); });
   store.on('*', () => { leave(); rested = performance.now(); frames = 0; }); return self;
 }

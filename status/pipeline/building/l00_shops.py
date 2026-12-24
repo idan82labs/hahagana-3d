@@ -67,12 +67,16 @@ class Shop:
             if s.area.buffer(-m).covers(Point(p)) and all(q.distance(Point(p)) > .55 for _, q in s.scr): s.C.lamp(id, p, rot, z, ref=s.r.id, more=dict(s=k) if k != 1 else None)
 
     def tracks(s, ds, step=1.9, id="lamp_track_retail", rot=0.0, m=.35, low=None):
-        """rows of track spots, ds behind the glass, aimed into the shop; low = (area, z): below this area (timber baffles) they hang at z"""
+        """rows of track spots, ds behind the glass, aimed into the shop; low = (area, z[, snap]): below this area (timber baffles) they hang at z, snap puts
+        them under a baffle that runs the same way. A track that would run into a column moves along its row"""
+        a = math.radians(s.ang - 90 + rot); e = np.array([math.cos(a), math.sin(a)]); h = A.CAT[id]["size"][0] / 2; room = s.area.buffer(-.09, join_style=2)
         for d in ds:
             x = math.ceil((s.x0 + .9) / step) * step
             while x < s.x1 - .8:
-                p = s.at(x, d); x += step
-                if s.area.buffer(-m).covers(Point(p)): s.C.lamp(id, p, s.ang - 90 + rot, low[1] if low and low[0].covers(Point(p)) else Z, ref=s.r.id)
+                for q in (0, -.1, .1, -.2, .2, -.3, .3, -.4, .4):
+                    p = np.array(s.at(x + q, d)); under = low is not None and low[0].covers(Point(p)); p = low[2](p) if under and len(low) > 2 else p; body = LineString([p - e * h, p + e * h]).buffer(.06, cap_style=3)
+                    if s.area.buffer(-m).covers(Point(p)) and room.covers(body) and (not under or len(low) < 3 or low[0].covers(body)): s.C.lamp(id, p, s.ang - 90 + rot, low[1] if under else Z, ref=s.r.id); break
+                x += step
 
     def copings(s, over=.0, h=.0):
         """closes the top of the free-standing walls"""
@@ -202,9 +206,14 @@ def cafe_lamps(s, id, px, ds, off=0.0, k=1.0):
     s.hang(id, P, s.ang, m=.6, k=k)
 
 
-def over_counter(s, id, n, dist=None, z=Z):
+def on_baffles(g, rot, pitch):
+    """moves a point sideways to the middle of the nearest baffle (same arguments as baffles())"""
+    ls, _, n, *_ = lines(g, rot, pitch); return lambda p: np.array(p, float) + n * (min(ls, key=lambda q: abs(q - np.array(p, float) @ n)) - np.array(p, float) @ n)
+
+
+def over_counter(s, id, n, dist=None, z=Z, snap=lambda p: p):
     f, x, d = s.fe; w = 3.6; d = dist or max(1.2, d)
-    for i in range(n): p = f.P(x + (i - (n - 1) / 2) * w / max(1, n - 1), -d - .1); s.area.buffer(-.3).covers(Point(p)) and s.C.lamp(id, p, f.rot, z, ref=s.r.id)
+    for i in range(n): p = snap(f.P(x + (i - (n - 1) / 2) * w / max(1, n - 1), -d - .1)); s.area.buffer(-.3).covers(Point(p)) and s.C.lamp(id, p, f.rot, z, ref=s.r.id)
 
 
 def oak_shelves(s, W, x0, x1, zs, r, d=.24, what=("cups", "jar", "bowl", "box", "cups", "books"), dens=.78, mat="wood_oak", led=True):
@@ -261,7 +270,7 @@ def sandwich(s):
     P = [s.at(x, d) for x in np.arange(s.x0 + 1.1, s.x1, 2.2) for d in (2.0, 4.6, 7.2, 9.8, 12.4)]
     for p in P:
         if s.area.buffer(-.5).covers(Point(p)): q = isl and sbox(*isl).covers(Point(p)); C.spot(p, Z - (.165 if q else .004), .075, "bld_spot_shop", can=.12 if q else .004)
-    cafe_lamps(s, "lamp_pendant_dome", 1.36, (1.7,), .5); s.tracks((.75, 3.4), low=(sbox(*isl).buffer(.08), Z - .165) if isl else None); s.service()      # seen from the street this shop glows like the gallery next to it (cover of the brochure)
+    cafe_lamps(s, "lamp_pendant_dome", 1.36, (1.7,), .5); s.tracks((.75, 3.4), low=(sbox(*isl), Z - .161, on_baffles(sbox(*isl), s.ang - 90, .22)) if isl else None); s.service()      # seen from the street this shop glows like the gallery next to it (cover of the brochure)
 
 
 def canopy(s, W, a, b, d, z=3.02, t=.16):
@@ -333,9 +342,9 @@ def bar(s):
             X = [f.x_of(c) for c in p.exterior.coords]; lo, hi = min(X), max(X)
             for a, b in ((lo + .12, lo + 1.15), (hi - 1.15, hi - .12)): m = f.P((a + b) / 2, -.2); all(math.dist(m, q) > 1.6 for q in s.doors) and not any(q.intersects(LineString([f.P(a, -.22), f.P(b, -.22)]).buffer(.12)) for q in s.taken) and [curtain(on(q, f), a, b, z0, z1, -.22, "bld_curtain_rust", seed=int(a * 9)) for q, z0, z1 in ((C.walls, .02, CUT), (C.ceil, CUT, Z))]
     if s.auto: s.nobar = True; s.furnish((("rope", 1.7), ("lounge", 5.0), ("wood", 8.2)), stools=5)
-    if f0: over_counter(s, "lamp_pendant_dome", 5, z=Z - .2)
+    if f0: over_counter(s, "lamp_pendant_dome", 5, z=Z - .2, snap=on_baffles(g, s.ang, .30))
     s.trim = "bld_plank_smoked"; s.copings(.028, .03)
-    P = [s.at(x, d) for x in np.arange(s.x0 + 1.4, s.x1, 2.4) for d in (1.6, 4.4, 7.2, 10.0)]; s.hang("lamp_cafe", P, 0, Z - .20, .7); s.tracks((.75,), low=(g.buffer(.08), Z - .205))      # spots behind the glass: the tables at the window are what the street sees
+    P = [s.at(x, d) for x in np.arange(s.x0 + 1.4, s.x1, 2.4) for d in (1.6, 4.4, 7.2, 10.0)]; s.hang("lamp_cafe", P, 0, Z - .20, .7); s.tracks((.75,), low=(g.buffer(.08), Z - .201))      # spots behind the glass: the tables at the window are what the street sees
     for x in np.arange(s.x0 + 1.36, s.x1, 2.72):
         for d in (2.9, 5.7, 8.5, 11.3):
             p = s.at(x, d)

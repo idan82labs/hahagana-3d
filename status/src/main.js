@@ -38,6 +38,9 @@ async function main() {
   const setCam = (eye, look, fov) => { camera.position.copy(frames.b2three(...eye)); camera.lookAt(frames.b2three(...look)); if (fov) camera.fov = fov; camera.userData.target = frames.b2three(...look); camera.updateProjectionMatrix(); };
   ctx.setCam = setCam; setCam(Q.has('cam') ? num(Q.get('cam')) : shot.eye, Q.has('look') ? num(Q.get('look')) : shot.look, +(Q.get('fov') || shot.fov));
   const init = { time: +(Q.get('time') || shot.time) }; for (const k of ['level', 'office', 'mode', 'cutaway', 'weather', 'lights']) if (Q.has(k)) init[k] = Q.get(k); for (const k of ['explode', 'ev']) if (Q.has(k)) init[k] = +Q.get(k); store.set(init);
+  // what belongs to the storey the visitor goes to is loaded first
+  const plan = Object.fromEntries(levels.levels.map(l => [l.id, l.plan || l.id])), storey = id => assets.focus(!id ? '' : id === 'L00' ? 'L00|lobby|doors|furniture-(plant|decor|other)' : id === 'L11' ? 'L11|atlas_|plants|furniture-outdoor' : `${plan[id]}|floors|doors|atlas_lobby|furniture-(work|meet|service|clinic|other|plant|decor)`);
+  store.on('level', storey); storey(store.get('level'));
   assets.onProgress((d, t) => { boot.querySelector('i').style.width = `${Math.round(100 * d / t)}%`; });
   // --- modules
   const only = Q.get('only')?.split(','), late = [];
@@ -64,8 +67,11 @@ async function main() {
     await Promise.all(late); await idle(); frame(1 / 60); await idle(); for (let i = 0; i < N; i++) { frame(1 / 60); await new Promise(r => setTimeout(r)); }
     boot.remove(); window.__STATS = { frames: N, problems, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, tier: ctx.quality.name }; window.__READY = true; return;
   }
-  await Promise.race([Promise.all([ctx.materials?.ready, Promise.race([Promise.all(late), new Promise(r => setTimeout(r, 4000))])]), new Promise(r => setTimeout(r, 15000))]); // shaders are compiled behind the loading screen, not in the first visible frames
-  boot.classList.add('done'); setTimeout(() => boot.remove(), 900);
+  // behind the loading screen: shaders are compiled, and what the first picture shows has arrived (building, ground, basic light). Nobody waits longer than 45 s for it
+  const began = window.__START = {}, mark = k => { began[k] = +(performance.now() / 1000).toFixed(1); }; mark('modules'); // seconds after the page was opened: the performance test shows them
+  const nap = ms => new Promise(r => setTimeout(r, ms)), calm = async () => { for (let k = 0; k < 4; k = assets.urgent ? 0 : k + 1) await nap(50); };
+  await Promise.race([Promise.all([ctx.materials?.ready?.then(() => mark('shaders')), calm().then(() => mark('files')), Promise.race([Promise.all(late), nap(4000)])]), nap(45000)]);
+  mark('shown'); boot.classList.add('done'); setTimeout(() => boot.remove(), 900);
   // how many of the pixels are drawn per frame: core/resolution.js. The density of the rays gives way first (down to step 3 of its ladder), then the resolution
   const size = createResolution(), pose = new Float64Array(8); let js = 0;
   function speed() { // of the picture, in pixels per frame
@@ -77,7 +83,7 @@ async function main() {
     const ms = t - (last || t), T = ctx.pipeline?.targets?.hdr; last = t; ema += (Math.min(100, ms) - ema) * .05;
     if (!document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source) ctx.renderScale = size.step({ dt: ms, js, moving: speed() > .2, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0, loading: assets.pending > 0 && t < 9e4 });
     window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), drawn: T ? [T.width, T.height] : null, canvas: [canvas.width, canvas.height], ratio, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems };
-    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; if (n === 2) { window.__READY = true; ctx.emit('ready'); }
+    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; if (n === 2) { mark('picture'); window.__READY = true; ctx.emit('ready'); }
   });
 }
 main().catch(e => { window.__FATAL = e?.stack || String(e); report('boot', e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });

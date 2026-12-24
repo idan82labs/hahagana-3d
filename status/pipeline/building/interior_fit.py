@@ -11,7 +11,7 @@ CAT = json.loads((ROOT / "data/furniture.json").read_text())
 MAT = json.loads((ROOT / "data/materials.json").read_text())
 rot_of = lambda n: round(math.degrees(math.atan2(n[1], n[0])) - 90, 3) % 360          # front (+y of the asset) looks along n
 OUT, CUSTOM = ROOT, set()             # root of the generated files, names of the doors made here
-STRIPS = {"line": "lamp_common", "lift": "lamp_common", "joint": "lobby_led"}         # lamps modelled in the shell: material of the glowing face
+STRIPS = {"line": "lamp_common", "lift": "lamp_lift", "joint": "lobby_led"}         # lamps modelled in the shell: material of the glowing face
 FIRE = re.compile("stair|shelter|util|liftlobby")
 
 

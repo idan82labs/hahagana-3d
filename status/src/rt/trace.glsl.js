@@ -73,6 +73,7 @@ float rtNear = 0.;     // hits closer than that (m) do not count: for rays that 
 float rtSpread = 0.;   // how much wider than a pixel the ray is (m per metre of its length): textures and the ground are read blurred, for rough surfaces that send several rays
 bool rtNoLamps = false; // rtShade() leaves out what everything in the list of lights sends out itself: for shaders that add it with rtLightGuess or rtLampLight. What is too faint for the list stays
 vec3 rtSunPart = vec3(0.); // part of what rtShade() gave last: sunlight that falls on the hit directly and leaves it matt, without the highlight (0 for leaves and ground; before the haze on the way)
+vec3 rtGlossF = vec3(0.), rtGlossL = vec3(0.); float rtGlossR = 1.; // the same for what a smooth hit mirrors (roughness below .3, or varnished): share of the mirror image, the light that rtShade() has assumed in it, roughness. Whoever follows the ray further adds rtGlossF * (found - rtGlossL)
 
 /** mat = row of the material table, -1 = ground; office = aOffice word (bit 15 = inside the building); inst = cell of the instance record or -1; seed = 0..1, stable per quad, or -1: uv is the place in the lightmap of the floor */
 struct RtHit { float t; vec3 n; vec3 tint; float ao; vec2 uv; int mat; int office; int prim; int inst; float seed; };
@@ -320,7 +321,7 @@ vec3 rtLampRest(vec3 q, vec3 n) {
 }
 
 vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
-  rtSunPart = vec3(0.);
+  rtSunPart = rtGlossF = vec3(0.);
   vec3 p = ro + rd * h.t, V = -rd, n = h.n, L; float nv = clamp(dot(n, V), .02, 1.), nl = dot(n, uSunDir), lv = dot(V, uSunDir);
   if (h.mat < 0) { // lit once from above (ground.js), as if it were paper; the pixel covers an ellipse that is stretched along the ray
     float w = uPixelAngle * (length(ro - uCamPos) + h.t) + rtSpread * h.t; vec2 d = rd.xz / max(length(rd.xz), 1e-4); L = textureGrad(uRtGround, p.xz * uRtGroundXf.xy + uRtGroundXf.zw, vec2(-d.y, d.x) * w * uRtGroundXf.xy, d * (w / max(-rd.y, .02)) * uRtGroundXf.xy).rgb;
@@ -345,12 +346,12 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
       vec4 m = rtLamps(p); float ao = h.ao * micro, coat = float(fl >> 24u) / 255.; vec3 R0 = reflect(rd, n), R = dominantDir(n, R0, rough), F0 = mix(vec3(float(fl >> 16u & 255u) * (.08 / 255.)), alb, metal), F = specAlbedo(F0, envBRDF(nv, rough)), E, Lr, diff = alb * (1. - metal) * (1. - max3(F));
       if (in_) { // baked light contains the occlusion by large things already
         E = rtInside(q, n, office, level, h.seed < 0. ? h.uv : vec2(1.), dim, baked); Lr = E * (.5 * INV_PI); if (open > 0.) { float o = open * mix(.4, 1., smoothstep(0., 3.1, q.y)); E += (max(skyIrradiance(n), 0.) + uSunE * (max(uSunDir.y, 0.) * .07)) * o; Lr = mix(Lr, envRadiance(R, rough), o * smoothstep(-.1, .4, R.y)); } } else { E = rtOutside(p, n, m); Lr = rough < .7 || metal > .3 ? rtMirror(R, rough, m) : envRadiance(R, rough) * mix(.35, 1., rtSkyVis(p, m)); }
-      E *= multiBounceAO(baked ? micro : ao, alb); L = diff * E * INV_PI + F * Lr * specOcclusion(nv, ao, rough) * horizonOcclusion(R, n);
+      E *= multiBounceAO(baked ? micro : ao, alb); vec3 Lg = Lr * (specOcclusion(nv, ao, rough) * horizonOcclusion(R, n)); L = diff * E * INV_PI + F * Lg; if (rough < .3) { rtGlossF = F; rtGlossL = Lg; rtGlossR = rough; }
       if (max3(uSunE) > 0.) {
         float s = leaf ? rtSun(p + uSunDir * .06, uSunDir, vec2(0., .6)) : rtSun(p, n, vec2(1.6, .6)); vec3 sun = uSunE * s; if (in_) sun *= mix(uRtGlassT, vec3(1.), open * smoothstep(.1, .4, uSunDir.y));
         if (leaf) L += pow(max(alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55) * (trans * INV_PI) * (sun * (clamp(-nl * .75 + .25, 0., 1.) + .9 * pow(max(-lv, 0.), 6.)) + (in_ ? vec3(0.) : skyIrradiance(-n) * (ao * .7)));
         if (nl > 0. && s > 0.) { vec3 H = normalize(V + uSunDir); float r = max(rough * rough, .09); sun *= nl * clamp(nl + 2. * micro * micro - 1., 0., 1.); vec3 matt = sun * diff * diffuseRough(nv, nl, lv, metal > .5 ? 0. : smoothstep(.55, .95, rough) * .8); L += matt + sun * (dGGX(max(dot(n, H), 0.), r) * vSmith(nv, nl, r)) * fresnelSchlick(F0, max(dot(V, H), 0.)); if (!leaf) rtSunPart = matt; } }
-      if (coat > .01) { float f = coat * (.04 + .96 * pow5(1. - nv)); L = L * (1. - f) + f * (in_ ? Lr : rtMirror(R0, .06, m)); rtSunPart *= 1. - f; }
+      if (coat > .01) { float f = coat * (.04 + .96 * pow5(1. - nv)); vec3 Lc = in_ ? Lr : rtMirror(R0, .06, m), G = rtGlossF * (1. - f); L = L * (1. - f) + f * Lc; rtSunPart *= 1. - f; rtGlossL = (G * rtGlossL + f * Lc) / max(G + f, vec3(1e-5)); rtGlossF = G + f; rtGlossR = .06; }
     }
     if (e.y >= 0. && !(rtNoLamps && abs(h.ao * 255. - 254.) < .5)) { // as in uber_light.glsl.js
       int c = int(e.y + .5); vec3 g = vec3(unpackHalf2x16(B.x), e.x), k = rtLampNow(c); float beam = unpackHalf2x16(B.z).y;

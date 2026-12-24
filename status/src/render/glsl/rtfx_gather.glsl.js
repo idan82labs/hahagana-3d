@@ -27,7 +27,7 @@ vec3 skyFree(vec3 n) { // skyIrradiance(n) of sky.js less its lower half
 const GEO_OF = /* glsl */`
 vec4 geoOf(ivec2 p) {
   vec4 g = texelFetch(uSceneGloss, p, 0); if (g.w <= 0. && g.z < .5) return vec4(0.); float place = g.w > 0. ? (glRead(g).inside ? 2. : 1.) : mod(floor(g.z + .5), 4.);
-  vec2 n = g.w > 0. ? glOct(normalize(octDecode(texelFetch(uSceneNormal, p, 0).rg) * mat3(viewMatrix))) : g.xy; return vec4(n, place + (glMoves(g) ? 4. : 0.), distance(surfaceAt(p), uCamPos)); // mirroring surfaces keep the normal of their finish in the other target
+  vec2 n = g.w > 0. ? glOct(normalize(octDecode(texelFetch(uSceneNormal, p, 0).rg) * mat3(viewMatrix))) : glUnfine(g.xy); return vec4(n, place + (glMoves(g) ? 4. : 0.), distance(surfaceAt(p), uCamPos)); // mirroring surfaces keep the normal of their finish in the other target
 }
 `;
 /** the average at a pixel g: its own texel, or the four around it as far as they lie on the same surface. Returns their weight, 0 = nothing alike */
@@ -47,39 +47,47 @@ export const geoPass = () => /* glsl */`${HEAD}${GEO}${GEO_OF}
 layout(location=0) out vec4 o;
 void main() { o = geoOf(pixelOf(ivec2(gl_FragCoord.xy))); }`;
 
-/** Rays that know where to go. By day nearly all light of a room comes through its windows and from the spots that the sun paints on floor and walls: small things that a ray meets rarely, and then they are a hundred times as bright as the
- *  rest. So a ray goes either anywhere (as the cosine asks), or through a window, or to a disc around a point in the sun (rtfx_guide.js finds both), and is weighted by how likely all three ways together were to choose its direction.
- *  Windows and discs are plain shapes here: whatever stands before them or lies beside the spot, the mean stays exact */
+/** Where the light of a room comes from by day: its windows, and what the sun paints on floor and walls (rtfx_guide.js finds both). Windows are large, so a share of the rays aims at them. The patches in the sun are small and a hundred
+ *  times as bright as the rest: noise, if rays have to find them by chance. They are known as points instead, up to 64 ends of sun beams, and every pixel connects to one of them like to a lamp. Close by the points are too few, there the
+ *  rays do it: what a ray finds in the sun counts for the share that the connection leaves (balance heuristic), so nothing is missing and nothing counts twice */
 const GUIDE = /* glsl */`
 #define SHARE_WIN .7
-#define SHARE_SPOT .3
-uniform vec4 uWinA[8], uWinB[8], uSpot[24], uSpotN[24], uGuide; // windows: ends in the plan (world x z x z), outside on the right; lower and upper edge, weight. Discs: middle, radius; normal, m² across the sun that they stand for. x windows, y discs
+#define NEAR_SPOT .4
+uniform vec4 uWinA[8], uWinB[8], uSpot[64], uSpotN[64], uGuide; // windows: ends in the plan (world x z x z), outside on the right; lower and upper edge, weight, m² of the sun's beam. Spots: place, colour (three bytes); normal. x windows, y spots, z how many of them stand for one m² across the sun, w how many a pixel looks at
 uniform float uWhite;                // radiance that the exposure turns into white (kilonits)
-float gWin = 0., gSpot = 0., gSum, gAll, gGain[8], gDisc[24]; // share of the rays for windows and for discs, sums of their weights, weight of every one
+float gWin = 0., gSum, gGain[8];     // share of the rays for windows, sum of their weights, weight of every one
 /** what a window is worth here: seen as an area light in one piece */
 float worth(int i, vec3 P, vec3 n) {
   vec4 A = uWinA[i], B = uWinB[i]; vec2 e = A.zw - A.xy; vec3 q = vec3(.5 * (A.x + A.z), .5 * (B.x + B.y), .5 * (A.y + A.w)) - P; float l = length(e), d2 = dot(q, q), out_ = (q.x * -e.y + q.z * e.x) / l, h = .5 * (B.y - B.x), side = .5 * abs(dot(n.xz, e)) + abs(n.y) * h;
   return out_ < .02 ? 0. : (max(dot(q, n), 0.) + .5 * max(side - abs(dot(q, n)), 0.)) * out_ * l * 2. * h / ((d2 + .15 * l * h) * (d2 + .15 * l * h));
 }
-void guideAt(vec3 P, vec3 n) {
-  gSum = gAll = 0.; for (int i = 0; i < 8; i++) { float w = float(i) < uGuide.x ? worth(i, P, n) : 0.; gGain[i] = w; gSum += w; }
-  for (int i = 0; i < 24; i++) { if (float(i) >= uGuide.y) break; vec3 q = uSpot[i].xyz - P; float r = uSpot[i].w, d2 = dot(q, q) + r * r, w = max(dot(q, n), 0.) * max(-dot(q, uSpotN[i].xyz), 0.) * uSpotN[i].w / (d2 * d2); gDisc[i] = w; gAll += w; }
-  float sky = gSum * max(luma(uSkyZen), luma(uSkyLow[0])), sun = luma(uSunE) * .1 * gAll, all = 1.12 * (sky + sun) + .3 * uWhite + 1e-7; gWin = SHARE_WIN * sky / all; gSpot = SHARE_SPOT * sun / all; // the rest: what the walls send back
+void guideAt(vec3 P, vec3 n) { gSum = 0.; for (int i = 0; i < 8; i++) { float w = float(i) < uGuide.x ? worth(i, P, n) : 0.; gGain[i] = w; gSum += w; } float sky = gSum * max(luma(uSkyZen), luma(uSkyLow[0])); gWin = SHARE_WIN * sky / (1.12 * sky + .3 * uWhite + 1e-7); } // the rest: what the walls send back
+/** where a line through P crosses the plane of window i (way along it, 0 = not from inside to outside or beside the pane); k its cosine there, l the width of the window */
+float cross_(int i, vec3 P, vec3 d, out float k, out float l) {
+  vec4 A = uWinA[i], B = uWinB[i]; vec2 e = A.zw - A.xy; l = length(e); k = (d.x * -e.y + d.z * e.x) / l; if (k < 1e-4) return 0.; float t = ((A.x - P.x) * -e.y + (A.y - P.z) * e.x) / (l * k); vec3 q = P + d * t; float x = dot(q.xz - A.xy, e) / (l * l);
+  return t > 0. && x >= 0. && x <= 1. && q.y >= B.x && q.y <= B.y ? t : 0.;
 }
-/** how likely per steradian windows and discs are to send a ray in direction d */
-float chance(vec3 P, vec3 d) {
-  float c = 0., s = 0.;
-  if (gWin > 0.) for (int i = 0; i < 8; i++) { if (gGain[i] <= 0.) continue; vec4 A = uWinA[i], B = uWinB[i]; vec2 e = A.zw - A.xy; float l = length(e), k = (d.x * -e.y + d.z * e.x) / l; if (k < 1e-4) continue;
-    float t = ((A.x - P.x) * -e.y + (A.y - P.z) * e.x) / (l * k); vec3 q = P + d * t; float x = dot(q.xz - A.xy, e) / (l * l); if (t > 0. && x >= 0. && x <= 1. && q.y >= B.x && q.y <= B.y) c += gGain[i] * t * t / (k * l * (B.y - B.x)); }
-  if (gSpot > 0.) for (int i = 0; i < 24; i++) { if (float(i) >= uGuide.y) break; if (gDisc[i] <= 0.) continue; vec3 q = uSpot[i].xyz - P, m = uSpotN[i].xyz; float k = dot(d, m), t = dot(q, m) / k, r2 = uSpot[i].w * uSpot[i].w; if (k > -1e-4) continue; q -= d * t; if (dot(q, q) < r2) s += gDisc[i] * t * t / (-k * PI * r2); }
-  return (gWin > 0. ? gWin * c / gSum : 0.) + (gSpot > 0. ? gSpot * s / gAll : 0.);
-}
+/** how likely per steradian the windows are to send a ray in direction d */
+float chance(vec3 P, vec3 d) { float c = 0., k, l; if (gWin > 0.) for (int i = 0; i < 8; i++) { if (gGain[i] <= 0.) continue; float t = cross_(i, P, d, k, l); if (t > 0.) c += gGain[i] * t * t / (k * l * (uWinB[i].y - uWinB[i].x)); } return gWin > 0. ? gWin * c / gSum : 0.; }
+/** does the sun reach X through one of the windows whose beams were followed */
+bool beamed(vec3 X) { float k, l; for (int i = 0; i < 8; i++) if (float(i) < uGuide.x && uWinB[i].w > 0. && cross_(i, X, uSunDir, k, l) > 0.) return true; return false; }
+/** share of a point in the sun that the connection stands for. up, down: cosines at the pixel and at the point, towards each other; c: cosine to the sun there */
+float known(float up, float down, float c, float d2) { float a = up * INV_PI * (1. - gWin), b = uGuide.z * c * d2 / max(down, 1e-3); return d2 < NEAR_SPOT * NEAR_SPOT ? 0. : b / (a + b + 1e-9); }
 /** a direction; x chooses the way, u the place on it */
 vec3 guided(vec3 P, vec3 n, vec3 a, vec3 b, vec2 u, float x) {
-  float r = sqrt(u.x), f = TAU * u.y; if (x < gSpot) { float y = x * gAll / gSpot; for (int i = 0; i < 24; i++) { if (float(i) >= uGuide.y) break; if (gDisc[i] <= 0.) continue; y -= gDisc[i]; if (y < 0.) { vec3 s, t; glBasis(uSpotN[i].xyz, s, t); r *= uSpot[i].w; return normalize(uSpot[i].xyz + s * (r * cos(f)) + t * (r * sin(f)) - P); } } }
-  else if (x < gSpot + gWin) { float y = (x - gSpot) * gSum / gWin; for (int i = 0; i < 8; i++) { if (gGain[i] <= 0.) continue; y -= gGain[i]; if (y < 0.) { vec4 A = uWinA[i], B = uWinB[i]; vec2 e = mix(A.xy, A.zw, u.x); return normalize(vec3(e.x, mix(B.x, B.y, u.y), e.y) - P); } } }
-  return normalize(a * (r * cos(f)) + b * (r * sin(f)) + n * sqrt(max(1. - u.x, 1e-4)));
+  if (x < gWin) { float y = x * gSum / gWin; for (int i = 0; i < 8; i++) { if (gGain[i] <= 0.) continue; y -= gGain[i]; if (y < 0.) { vec4 A = uWinA[i], B = uWinB[i]; vec2 e = mix(A.xy, A.zw, u.x); return normalize(vec3(e.x, mix(B.x, B.y, u.y), e.y) - P); } } }
+  float r = sqrt(u.x), f = TAU * u.y; return normalize(a * (r * cos(f)) + b * (r * sin(f)) + n * sqrt(max(1. - u.x, 1e-4)));
 }
+`;
+
+/** one of many sources, drawn in proportion to its light: offer(light, share, number) for each of them, then gPick is the one, and gC * gW stands for the light of all. share: below 1 for sources that are mostly hidden, so they are drawn less often and count more then */
+const DRAW = /* glsl */`
+#define SPOT 65536
+float gW = 0., gX; int gPick = -1; vec3 gC = vec3(0.);
+void offer(vec3 e, float share, int id) { float y = luma(e) * share; if (!(y > 0.)) return; gW += y; float g = y / gW; if (gX < g) { gX /= g; gPick = id; gC = e / y; } else gX = (gX - g) / max(1. - g, 1e-5); }
+/** luminaires: the 16 of this square of the floor, and one of all others. aim(): where the shadow ray goes */
+void lamps(vec3 P, vec3 n, float r) { RtLight l; for (int k = 0; k < 16; k++) { int i = rtLightNear(P, k); if (i < 0) break; rtLight(i, l); offer(rtLightGuess(l, P, n), 1., i); } float pdf; int i = rtLightFar(r, pdf); if (i >= 0) { rtLight(i, l); offer(rtLightGuess(l, P, n) / pdf, .3, i); } }
+vec3 aim(int i, vec2 u) { RtLight l; rtLight(i, l); return rtLightPoint(l, u); }
 `;
 
 /** Drawn once per ray and place, added up. Out 0: rgb irradiance (kilolux) that one ray and one lamp stand for, a = 1 / (1 + way of the ray), never 0: a ray that brings nothing counts too.
@@ -87,7 +95,7 @@ vec3 guided(vec3 P, vec3 n, vec3 a, vec3 b, vec2 u, float x) {
  *  The ray tracing library with its lightmaps uses 12 samplers, here 4 more: depth, geo, noise, last picture */
 export const gatherPass = RT => /* glsl */`
 #define RT_LIGHTMAP
-${HEAD}${RT}${SKY_LIGHT}${GEO}${MARCH}${LAST}${GUIDE}
+${HEAD}${RT}${SKY_LIGHT}${GEO}${MARCH}${LAST}${GUIDE}${DRAW}
 uniform vec4 uGather;                // x 1 = there is a last picture, y brightest radiance one ray may bring home (kilonits), z steps of the march, w its length (m)
 uniform ivec4 uTurn;                 // x place that is drawn, 1 outside: only light of sky and sun, the lamps there come from the lamp map (drawn with uLampA, uLampB = 0); 2 inside: everything. y number of the ray in this frame, z rays per frame
 uniform vec3 uTintShop, uTintFacade;
@@ -104,16 +112,18 @@ void main() {
     if (t > 0.) { L = lastAt(P + d * t); if (!in_) L *= min(1., 1.2 * INV_PI * (luma(uSunE) + luma(skyIrradiance(vec3(0., 1., 0.)))) / max(luma(L), 1e-9)); } // things too small for the hierarchy, and everything that touches the surface. Outside without its lamps, they are in their map
     else {
       RtHit h; rtNoLamps = true; rtNear = freeWay(q, d); bool hit = rtTrace(q, d, 400., h), lid = hit && in_ && (h.office & 32768) != 0 && h.n.y < -.5 && uRtLevel[int(uRtRoom.w)].y > .5 && q.y + d.y * h.t > uRtLevel[int(uRtRoom.w)].x + 2.2;
-      if (hit && !lid) { vec3 X = q + d * h.t; L = rtShade(h, q, d); float k = in_ && uGather.x > .5 && abs(h.ao * 255. - 254.) > .5 ? seen(X, h) : 0.; if (k > 0.) { vec3 e = lastAt(X); if (luma(e) < 4. * luma(L) + .02) L = mix(L, e, k); } } // the last picture knows the light at the hit with all that has bounced there
+      if (hit && !lid) { vec3 X = q + d * h.t; L = rtShade(h, q, d); vec3 rest = vec3(1.); if (in_ && uGuide.y > .5 && (h.office & 32768) != 0 && luma(rtSunPart) > 0. && beamed(X)) rest -= min(rtSunPart / max(L, vec3(1e-9)), 1.) * known(up, abs(dot(h.n, d)), dot(h.n, uSunDir), h.t * h.t);
+        float k = in_ && uGather.x > .5 && abs(h.ao * 255. - 254.) > .5 ? seen(X, h) : 0.; if (k > 0.) { vec3 e = lastAt(X); if (luma(e) < 4. * luma(L) + .02) L = mix(L, e, k); } L *= rest; } // the last picture knows the light at the hit with all that has bounced there
       else { L = skyLight(d); most = 1e9; if (d.y > 0.) sky = L; } if (rtPane < h.t) L *= q.y < 6.9 ? uTintShop : uTintFacade; t = hit ? h.t : 1e3; seen_ = luma(L); }
-    float w = up * INV_PI; w /= w * (1. - gWin - gSpot) + chance(P, d);
+    float w = up * INV_PI; w /= w * (1. - gWin) + chance(P, d);
     if (!(L.x + L.y + L.z >= 0.)) L = vec3(0.); E = L * min(1., most / max(luma(L), 1e-9)) * (PI * w); if (!in_ && d.y > 0.) { seen_ *= sky.g > 0. ? PI * w : 0.; sky = (sky.g > 0. ? sky : skyLight(d)) * (PI * w); } way = vec2(dot(d, a), dot(d, b)) * (min(1. / up, 3.) * luma(E)); sure = max(w / (1. + t), 1e-4); }
-  if (in_) { // luminaires of the floor: one of the eight that matter here, chosen by its light, with a shadow ray to a random point of it; the rest without shadows
-    float W = 0., x = fract(blueNoise(vec2(p), 7) + turn); int pick = -1; vec3 c = vec3(0.);
-    for (int k = 0; k < 8; k++) { int i = rtLampNear(P, k); if (i < 0) break; vec3 l; float s; vec3 e = rtLampLight(i, P, n, l, s); float y = luma(e); if (y <= 0.) continue; W += y; float g = y / W; if (x < g) { x /= g; pick = i; c = e / y; } else x = (x - g) / max(1. - g, 1e-5); }
-    if (pick >= 0) { vec3 at, I; float rad; rtLampAt(pick, at, I, rad); vec2 v = fract(blueNoise2(vec2(p) + 31.) + turn) - .5; at.xz += v * rad * 1.77; vec3 l = at - q; float s = length(l); l /= s; rtNear = freeWay(q, l); // from where the ray starts: measured from P it would end in the ceiling above the lamp
-      if (dot(l, n) > 0. && !rtOccludedRoom(q, l, s) && marchDepth(S, l, min(uGather.w, s * .5), int(uGather.z), fract(blueNoise(vec2(p), 6) + turn)) < 0.) { E += c * W; way += vec2(dot(l, a), dot(l, b)) * (W / max(dot(l, n), .33)); } }
-    vec3 e = rtLampRest(P, n); if (e.x + e.y + e.z >= 0.) E += e;
+  if (in_) { // the known sources: the luminaires that matter here, and spots in the sun. One of them, drawn by the light it would give, gets a shadow ray and stands for all
+    gX = fract(blueNoise(vec2(p), 7) + turn); lamps(P, n, fract(blueNoise(vec2(p), 10) + turn));
+    int m = int(uGuide.y), many = min(m, int(uGuide.w)), first = int(fract(blueNoise(vec2(p), 9) + turn) * float(m)); vec3 beam = uSunE * uRtGlassT * (INV_PI / max(uGuide.z, 1e-9));
+    for (int i = 0; i < 24; i++) { if (i >= many) break; int j = (first + i) % m; vec4 X = uSpot[j], N = uSpotN[j]; vec3 v = X.xyz - P; float d2 = dot(v, v), r = inversesqrt(d2), u = dot(v, n) * r, w = -dot(v, N.xyz) * r;
+      if (u > 0. && w > 0.) offer(beam * vec3(mod(X.w, 256.), mod(floor(X.w / 256.), 256.), floor(X.w / 65536.)) * (u * w * r * r * known(u, w, N.w, d2) / 255.), 1., SPOT + j); }
+    if (gPick >= 0) { vec3 l = (gPick >= SPOT ? uSpot[gPick - SPOT].xyz + uSpotN[gPick - SPOT].xyz * .012 : aim(gPick, fract(blueNoise2(vec2(p) + 31.) + turn))) - q; float s = length(l); l /= s; rtNear = freeWay(q, l); // from where the ray starts: measured from P it would end in the ceiling above the lamp
+      if (dot(l, n) > 0. && !rtOccludedRoom(q, l, s) && marchDepth(S, l, min(uGather.w, s * .5), int(uGather.z), fract(blueNoise(vec2(p), 6) + turn)) < 0.) { E += gC * gW; way += vec2(dot(l, a), dot(l, b)) * (luma(gC) * gW / max(dot(l, n), .33)); } }
   }
   if (!(E.x + E.y + E.z >= 0.)) { E = vec3(0.); way = vec2(0.); } o0 = vec4(E, sure); o1 = in_ ? vec4(way, 0., 0.) : vec4(sky, sky.g > 0. ? min(seen_, luma(sky)) : 0.);
 }`;

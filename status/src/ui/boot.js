@@ -12,8 +12,10 @@ if (boot) {
   function paint() {
     if (!boot.isConnected || boot.classList.contains('done')) { clearInterval(timer); return; } if (window.__FATAL) { fail(t('boot.fail')); return; }
     const ctx = window.__STATUS, a = ctx?.assets, mods = ctx?.modules || {}, only = Q.get('only')?.split(','), list = STEPS.filter(([k]) => !only || only.includes(k) || ['pipeline', 'materials', 'sky', 'instancer'].includes(k)), whole = list.reduce((s, q) => s + q[2], 0) || sum;
-    let f = .02, now = 'data'; if (ctx) { const lastDone = list.reduce((m, [k], i) => (mods[k] ? i : m), -1), next = list[Math.min(list.length - 1, lastDone + 1)], done = list.slice(0, lastDone + 1).reduce((s, q) => s + q[2], 0); now = next[1]; f = .04 + .96 * (done + next[2] * (a?.pending ? .9 * a.progress : .1)) / whole; }
+    const [got, need] = a?.bytes?.(true) || [0, 0]; // of a release: bytes of what the first picture shows
+    let f = .02, now = 'data'; if (ctx) { const lastDone = list.reduce((m, [k], i) => (mods[k] ? i : m), -1), next = list[Math.min(list.length - 1, lastDone + 1)], done = list.slice(0, lastDone + 1).reduce((s, q) => s + q[2], 0); now = next[1]; const part = (done + next[2] * (a?.pending ? .9 * a.progress : .1)) / whole; f = .04 + .96 * (need ? .3 * part + .7 * Math.min(1, got / need) : part); if (need && lastDone === list.length - 1) now = 'building'; }
     top = Math.max(top, Math.min(1, f)); bar.style.transform = `scaleX(${top.toFixed(4)})`; box.setAttribute('aria-valuenow', Math.round(top * 100)); const label = t(`boot.${now}`); if (step.textContent !== label) step.textContent = label;
+    if (need) { count.textContent = t('boot.of', { mb: num(Math.min(got, need) / 1048576, 0), total: num(need / 1048576, 0) }); return; }
     const m = mb(); let files = ''; if (a?.onProgress && !paint.sub) { paint.sub = a.onProgress((d, total) => { paint.files = [d, total]; }); } if (paint.files) files = t('boot.files', { done: num(paint.files[0]), total: num(paint.files[1]) }); count.textContent = [files, m > .1 ? t('boot.mb', { mb: num(m, m < 10 ? 1 : 0) }) : ''].filter(Boolean).join(' · ');
   }
   if (!gl) fail(t('boot.webgl')); else { gl.getExtension('WEBGL_lose_context')?.loseContext(); timer = setInterval(paint, 120); paint(); }

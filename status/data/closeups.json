@@ -994,6 +994,24 @@
    "real": "Oiled oak top of 30 to 40 mm, edge rounded by 3 mm, staves 40 to 100 mm wide with different grain, end grain at the short side, satin shine, faint rings and scratches."
   },
   {
+   "id": "cafe_feet",
+   "group": "cafe",
+   "level": "L00",
+   "cam": [
+    4.0,
+    3.3,
+    0.42
+   ],
+   "look": [
+    3.65,
+    2.7,
+    0.0
+   ],
+   "fov": 45,
+   "time": 19.35,
+   "real": "Steel legs end in black pads of 20 mm; right at the pad a dark line of 1 to 3 mm, round it a soft shade of 20 to 60 mm; boards with joints of 0.3 mm and a fine bevel, lamps mirrored as soft streaks."
+  },
+  {
    "id": "cafe_counter",
    "group": "cafe",
    "level": "L00",

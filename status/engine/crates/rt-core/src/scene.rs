@@ -232,6 +232,9 @@ pub struct SceneBuilder {
     insts: Vec<Instance>,
 }
 impl SceneBuilder {
+    pub fn meshes_mut(&mut self) -> &mut [Mesh] {
+        &mut self.meshes
+    }
     pub fn new(materials: MaterialTable) -> Self {
         SceneBuilder { materials, ..Default::default() }
     }

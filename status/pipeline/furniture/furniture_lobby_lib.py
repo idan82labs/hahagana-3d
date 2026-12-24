@@ -519,6 +519,86 @@ def snap(path, pieces, off=0.0):
     ps = flat(pieces); k = np.cumsum([0] + [len(p.P) for p in ps]); P = np.concatenate([p.P for p in ps]); T = np.concatenate([p.T + o for p, o in zip(ps, k)]); b = BVHTree.FromPolygons([Vector(v) for v in P], [tuple(int(i) for i in t) for t in T]); r = [b.find_nearest(Vector(q)) for q in np.asarray(path, float)]; return np.array([np.array(h[0]) + np.array(h[1]) * off for h in r])
 
 
+# ------------------------------------------------------------------ joints between upholstered parts
+def signed(pieces, reach=.09):
+    """fn(points) -> (signed distance to the pieces, + outside, limited to `reach`; normal of the nearest face)"""
+    _bpy(); from mathutils.bvhtree import BVHTree; from mathutils import Vector
+    ps = flat(pieces); k = np.cumsum([0] + [len(p.P) for p in ps]); P = np.concatenate([p.P for p in ps]); T = np.concatenate([p.T + o for p, o in zip(ps, k)]); b = BVHTree.FromPolygons([Vector(v) for v in P], [tuple(int(i) for i in t) for t in T])
+    def f(Q):
+        Q = np.asarray(Q, float).reshape(-1, 3); d = np.full(len(Q), reach); n = np.zeros((len(Q), 3))
+        for i, q in enumerate(Q):
+            v = Vector(q); c, m, _, r = b.find_nearest(v, reach)
+            if c is not None: d[i] = r if (v - c).dot(m) >= 0 else -r; n[i] = m
+        return d, n
+    return f
+
+
+def soup(p, N=None, C=None):
+    """piece with separate corners: normals and colours may differ between the triangles of one point"""
+    q = Piece(p.P[p.T].reshape(-1, 3), np.arange(len(p.T) * 3).reshape(-1, 3), p.UV, p.mat, p.sa, p.w); q.N = (corner_normals(p) if N is None else N).reshape(-1, 3); q.C = (np.ones((len(p.T), 3, 3)) if p.C is None else p.C[p.T]).reshape(-1, 3) if C is None else C.reshape(-1, 3); q.joint = True; return q
+
+
+def cut(p, fn, levels, tone, drop):
+    """cut a piece along the lines fn = level (texture, normals and colours go on unchanged across the cuts), remove what lies below `drop`; tone = (levels, factors) darkens the walls of a joint"""
+    q = soup(p); A = np.c_[q.P, q.N, q.UV.reshape(-1, 2), q.C].reshape(-1, 3, 11); F = fn(A[:, :, :3])[0].reshape(-1, 3)
+    for lv in levels:
+        s = F > lv; m = s.any(1) & ~s.all(1)
+        if not m.any(): continue
+        a, g, one = A[m], F[m], s[m]; one = np.where((one.sum(1) == 1)[:, None], one, ~one); r = np.argmax(one, 1); i = (np.arange(3)[None] + r[:, None]) % 3; a = np.take_along_axis(a, i[..., None], 1); g = np.take_along_axis(g, i, 1); X, G = [], []      # corner 0 stands alone on its side
+        for k in (1, 2):
+            lo, hi, u, v = np.zeros(len(a)), np.ones(len(a)), g[:, 0] - lv, g[:, k] - lv; t = u / (u - v)
+            for _ in range(3): w = fn(a[:, 0, :3] + (a[:, k, :3] - a[:, 0, :3]) * t[:, None])[0] - lv; same = np.sign(w) == np.sign(u); lo, u, hi, v = np.where(same, t, lo), np.where(same, w, u), np.where(same, hi, t), np.where(same, v, w); t = lo + (hi - lo) * np.clip(u / np.where(np.abs(u - v) < 1e-12, 1, u - v), .02, .98)
+            t = np.clip(t, .004, .996); X.append(a[:, 0] + (a[:, k] - a[:, 0]) * t[:, None]); G.append(np.full(len(a), float(lv)))
+        x, y = X; tri = lambda *c: np.stack(c, 1); A = np.concatenate([A[~m], tri(a[:, 0], x, y), tri(x, a[:, 1], a[:, 2]), tri(x, a[:, 2], y)]); F = np.concatenate([F[~m], tri(g[:, 0], *G), tri(G[0], g[:, 1], g[:, 2]), tri(G[0], g[:, 2], G[1])])
+    k = F.min(1) > drop; k |= F.max(1) > drop + .004; A, F = A[k], F[k]; o = Piece(A[:, :, :3].reshape(-1, 3), np.arange(len(A) * 3).reshape(-1, 3), A[:, :, 6:8], p.mat, p.sa, p.w); o.N = norm(A[:, :, 3:6].reshape(-1, 3)); o.C = A[:, :, 8:].reshape(-1, 3) * np.interp(F, *tone).reshape(-1, 1); o.joint = True; return o
+
+
+def nest(G, UV, shell, mat, gap=.005, r=.020, z0=.0135, step=.034, chord=.0007, size=(.022, .075), rows=(60, 30, 0), seams=(), finish=None, key=1):
+    """soft cushion that lies in a shell without touching it. G[i, j] = dense surface of the cushion (outside: dG/di x dG/dj), UV[i, j] = plane coordinates for the triangulation, shell = pieces around it.
+    Along the shell the cushion ends `gap` before it with a lip of radius r and runs under it at the bottom of the joint (nothing shines through). seams = [(plane coordinate u, half width, depth)] sewn lines u = constant.
+    -> piece with exact normals; colours are darker in the joint"""
+    from scipy.ndimage import map_coordinates, gaussian_filter; from scipy.spatial import cKDTree; from skimage.measure import find_contours, points_in_poly; _bpy(); from mathutils.geometry import delaunay_2d_cdt
+    M, K = G.shape[:2]; n = norm(np.cross(np.gradient(G, axis=0), np.gradient(G, axis=1))); fn = signed(shell); A, nA = fn(G); A = A.reshape(M, K); nA = nA.reshape(M, K, 3); at = lambda F, q: np.stack([map_coordinates(F[..., c], q.T, order=1, mode="nearest") for c in range(F.shape[2])], 1) if F.ndim == 3 else map_coordinates(F, q.T, order=1, mode="nearest")
+    H = np.minimum(A - gap - r, (G[..., 2] - z0) * 3); C = [c for c in find_contours(np.pad(H, 1, constant_values=-1.0), 0.0) if len(c) > 40 and np.allclose(c[0], c[-1])]; c = max(C, key=lambda c: abs(np.sum(c[:-1, 0] * c[1:, 1] - c[1:, 0] * c[:-1, 1])))[:-1] - 1; c = np.clip(c, 0, (M - 1, K - 1))
+    lip = np.abs(at(A, c) - gap - r) < .0025; lip &= at(G[..., 2], c) > z0 + .0008; e = np.nonzero(lip & ~np.roll(lip, 1))[0]; run = [next(l for l in range(1, len(c) + 1) if not lip[(s + l) % len(c)]) if not lip.all() else len(c) for s in e]; s, l = int(e[np.argmax(run)]), int(max(run)); c = np.roll(c, -s, 0); lipc, flo = c[:l], c[l - 1:]
+    def sample(c, h, turn=14):                                    # even steps, closer together in bends
+        P = at(G, c); d = np.linalg.norm(np.diff(P, axis=0), axis=1); S = np.r_[0, np.cumsum(d)]; m = max(8, int(S[-1] / .006)); Q = np.stack([np.interp(np.linspace(0, S[-1], m), S, P[:, k]) for k in range(3)], 1); Q = gaussian_filter(Q, (2, 0), mode="nearest"); t = norm(np.gradient(Q, axis=0)); a = np.degrees(np.arccos(np.clip((t[1:] * t[:-1]).sum(1), -1, 1))); w = np.r_[0, np.cumsum(np.hypot(S[-1] / (m - 1) / h, gaussian_filter(a, 2) / turn))]; q = max(3, int(round(w[-1])))
+        return np.stack([np.interp(np.interp(np.interp(np.linspace(0, w[-1], q + 1), w, np.linspace(0, S[-1], m)), S, np.arange(len(c))), np.arange(len(c)), c[:, k]) for k in (0, 1)], 1)
+    B = sample(lipc, step); F = np.concatenate([sample(np.concatenate([flo, lipc[:1]]), step * 1.5)])[1:-1]; gr = np.stack(np.gradient(A), -1)
+    # lip: columns that run from the end of the rounding towards the shell
+    q = B.copy(); X, N, D, un = [at(G, q)], [norm(at(n, q))], [np.ones(len(q))], [q.copy()]
+    for ph in rows:
+        co, si = math.cos(math.radians(ph)), math.sin(math.radians(ph)); goal = gap + r * (1 - co)
+        for _ in range(6): g_ = at(gr, q); q = np.clip(q - g_ * np.clip((at(A, q) - goal) / np.maximum((g_ * g_).sum(1), 1e-9), -6, 6)[:, None], 0, (M - 1, K - 1))
+        nS = norm(at(n, q)); x = at(G, q) - nS * (r * (1 - si)); d, m = fn(x); x = x + m * np.clip(goal - d, -.02, .02)[:, None]; w = norm(m - nS * (m * nS).sum(1, keepdims=True)); X.append(x); N.append(norm(-w * co + nS * si)); D.append(np.full(len(q), np.interp(ph, (0, 30, 60, 90), (.42, .82, 1, 1)))); un.append(q.copy())
+    x = X[-1] - nS * .007; d, m = fn(x); X.append(x - m * np.clip(d + .003, 0, .02)[:, None]); N.append(N[-1]); D.append(np.full(len(q), .15)); nb = len(B); R = len(X); T = []
+    for a in range(R - 1): i = np.arange(nb - 1); u0, u1, v0, v1 = a * nb + i, a * nb + i + 1, (a + 1) * nb + i, (a + 1) * nb + i + 1; T += [np.stack([u0, u1, v1], 1), np.stack([u0, v1, v0], 1)]
+    # field: free points, denser where the surface bends
+    ring = np.concatenate([B, F]); pl = lambda q: at(UV, q); bend = np.zeros((M, K)); w = max(1, int(round(.012 / max(1e-6, np.median(np.linalg.norm(np.diff(G[:, K // 2], axis=0), axis=1))))))
+    for ax in (0, 1): a, b = np.roll(n, -w, ax), np.roll(n, w, ax); pa, pb = np.roll(G, -w, ax), np.roll(G, w, ax); bend = np.maximum(bend, np.linalg.norm(a - b, axis=2) / np.maximum(np.linalg.norm(pa - pb, axis=2), .004))
+    h = np.clip(np.sqrt(8 * chord / np.maximum(gaussian_filter(np.minimum(bend, 60), w), 1e-3)), *size); g = rng(f"nest{key}"); ins = points_in_poly(np.stack(np.meshgrid(np.arange(M), np.arange(K), indexing="ij"), -1).reshape(-1, 2), ring).reshape(M, K); ar = np.linalg.norm(np.cross(np.gradient(G, axis=0), np.gradient(G, axis=1)), axis=2)
+    lines = []
+    for u, hw, dep in seams:                                      # three lines per seam: shoulder, stitch line, shoulder
+        i = np.interp(u, UV[:, K // 2, 0], np.arange(M)); jj = np.nonzero(ins[int(round(i))])[0]; J = np.linspace(jj[0] - .5, jj[-1] + .5, 400); S = np.r_[0, np.cumsum(np.linalg.norm(np.diff(at(G, np.c_[np.full(400, i), J]), axis=0), axis=1))]; J = np.interp(np.linspace(0, S[-1], max(6, int(S[-1] / (step * 1.1)))), S, J); di = np.interp(u + hw, UV[:, K // 2, 0], np.arange(M)) - i; lines.append([np.c_[np.full(len(J), i + o * di), J] for o in (-1, 0, 1)])
+    sl = np.concatenate([l for L_ in lines for l in L_]) if lines else np.zeros((0, 2)); w = (ins * ar / h ** 2).ravel(); cand = g.choice(M * K, min(26000, int((w > 0).sum())), False, w / w.sum()); cq = np.stack(np.unravel_index(cand, (M, K)), 1) + g.uniform(-.5, .5, (len(cand), 2)); cp, ch = at(G, cq), h.ravel()[cand]; fixed = at(G, np.concatenate([ring, sl])); keep = cKDTree(fixed).query(cp)[0] > np.minimum(ch, step) * .72; cq, cp, ch = cq[keep], cp[keep], ch[keep]; acc = np.empty((len(cp), 3)); ah = np.empty(len(cp)); ids = []
+    for i in range(len(cp)):
+        k = len(ids)
+        if k and (((acc[:k] - cp[i]) ** 2).sum(1) < (.86 * np.minimum(ah[:k], ch[i])) ** 2).any(): continue
+        acc[k], ah[k] = cp[i], ch[i]; ids.append(i)
+    free = cq[ids]; pts = np.concatenate([ring, sl, free]); edges = [(i, (i + 1) % len(ring)) for i in range(len(ring))]; o = len(ring)
+    for L_ in lines:
+        for l in L_: edges += [(o + i, o + i + 1) for i in range(len(l) - 1)]; o += len(l)
+    V, _, tf, vo, _, _ = delaunay_2d_cdt([tuple(map(float, v)) for v in pl(pts)], edges, [], 1, 1e-7); assert len(V) == len(pts), f"nest: crossing lines ({len(V)} of {len(pts)} points)"; src = np.array([v[0] for v in vo]); tf = src[np.array(tf)]
+    P = at(G, pts); Np = norm(at(n, pts)); Dp = np.ones(len(pts)); side = np.zeros(len(tf), int); mid = {}; o = len(ring)
+    for k, ((u, hw, dep), L_) in enumerate(zip(seams, lines)):
+        m = len(L_[0]); c_ = np.arange(o + m, o + 2 * m); P[c_] -= Np[c_] * dep; Dp[c_] = .42; side += (pl(pts[tf].mean(1))[:, 0] > u); mid.update({int(i): k for i in c_}); o += 3 * m
+    fl = np.einsum("ij,ij->i", np.cross(P[tf[:, 1]] - P[tf[:, 0]], P[tf[:, 2]] - P[tf[:, 0]]), Np[tf].sum(1)) < 0; tf[fl] = tf[fl][:, ::-1]; idx = np.where(np.arange(len(pts)) < nb, np.arange(len(pts)), np.arange(len(pts)) - nb + R * nb); T = np.concatenate(T + [idx[tf]]); P = np.concatenate(X + [P[nb:]]); N = np.concatenate(N + [Np[nb:]]); D = np.concatenate(D + [Dp[nb:]])
+    f2 = np.einsum("ij,ij->i", np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), N[T].sum(1)) < 0; T[f2] = T[f2][:, ::-1]; CN = N[T].copy(); CD = D[T].copy(); nt = len(T) - len(tf)
+    for i, k in mid.items():                                      # both cloths roll into the seam
+        j = i - nb + R * nb; t, cc = np.nonzero(T == j); du = norm(at(np.stack(np.gradient(G, axis=0), 0) if False else np.gradient(G, axis=0), pts[i:i + 1]))[0]; right = pl(pts[tf[t - nt]].mean(1))[:, 0] > seams[k][0]; CN[t, cc] = norm(.55 * N[j] + np.where(right, -1, 1)[:, None] * du * .83)
+    p = Piece(P, T, np.zeros((len(T), 3, 2)), mat, 75, "angle"); p.CN, p.CD, p.fn = CN, CD, signed([grid(G, mat, U=np.arange(M), V=np.arange(K))]); return p
+
+
 # ------------------------------------------------------------------ ambient occlusion
 _dirs = None
 def _hemi(n=72):
@@ -580,7 +660,7 @@ def compile_lod(pieces, planes, ao=True, ao_dist=.55, coarse=False):
         if extra is not None: a = u[:, -1]
         elif p.ao is not None: a = np.full(len(V), float(p.ao))
         elif MATS.get(p.mat, {}).get("emit") or not ao or tri is None: a = np.ones(len(V))
-        else: a = unbury(bake_ao(V, Nn, cm, tri, planes, ao_dist, spread=(.4, .75) if coarse else ()), inv.reshape(-1, 3))
+        else: a = bake_ao(V, Nn, cm, tri, planes, ao_dist, spread=(.4, .75) if coarse and not getattr(p, "joint", False) else ()); a = a if getattr(p, "joint", False) else unbury(a, inv.reshape(-1, 3))
         d = res.setdefault((p.mat, tuple(np.round(p.pane, 4)) if p.pane is not None else None), []); d.append((V, Nn, p.UV.reshape(-1, 2)[first], np.c_[np.clip(c[first], 0, 1), a], inv.reshape(-1, 3)))
     return res
 

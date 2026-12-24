@@ -123,7 +123,7 @@ class Shell:
         if not q.asset: return
         id = s.D.pick(q.asset, q.w, q.h, q.t, q.hand)
         if not id: return
-        ow, oh = s.D.opening(id); it = s.add(id, q.c, rot=rot_of(q.n), wd=[q.w, s.D.cat[id]["size"][1]] if abs(ow - q.w) > .004 else None, part="doors", ref=q.id)
+        ow, oh = s.D.opening(id); it = s.add(id, q.c, rot=rot_of(q.n), wd=[q.w + s.D.cat[id]["size"][0] - ow, s.D.cat[id]["size"][1]] if abs(ow - q.w) > .004 else None, part="doors", ref=q.id)
         if abs(oh - q.h) > .035: problem(f"door {q.id}: asset {id} is {oh} high, opening {q.h}")
 
     def stair_heads(s):

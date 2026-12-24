@@ -61,6 +61,9 @@ export function createWhite(ctx) {
       const o = (ctx.offices || []).find(o => o.level === levels[l].id && o.index > 0 && o.poly?.length > 2 && inPoly(o.poly, x, y)); const a = U.uOffData.value.image.data, c = G.uOfficeCount.value + l; return o && a[o.index * OW * 4 + 1] >= 1 ? o.index : c; // a row without a height is not filled yet
     } return -1;
   }
+  /** the ground floor is one space for the light of its rooms; what is a shop or a cafe there says the plan */
+  let shopsOf = null, shops = [];
+  function inShop(plan, x, y) { if (plan !== shopsOf) { shopsOf = plan; shops = (plan?.rooms || []).filter(r => r.kind === 'retail' && r.poly?.length > 2).map(r => r.poly); } return shops.some(q => inPoly(q, x, y)); }
   /** fills `sunny` and `lamp`: illuminance (kilolux, mean over all directions) at the camera */
   function measure(U, light, row, p) {
     const a = U.uOffData.value.image.data, o = row * OW * 4, l = self.level, h = p.y - U.uLevelY.value[l], office = row < G.uOfficeCount.value, T = U.uGlassT.value, open = U.uLevelOpen.value[l], A = G.uLampA.value, B = G.uLampB.value;
@@ -74,13 +77,13 @@ export function createWhite(ctx) {
   const self = {
     /** outside by day: how far the balance follows sun + sky, and the elevations of the sun between which that sets in */ day: { share: .75, from: 6, full: 22 },
     /** outside after sunset: colour temperature by day and in the blue hour, and the elevations of the sun between which it slides (sunset to 25 minutes later) */ camera: { day: 6500, dusk: 4900, from: 0, full: -6 },
-    /** how far the balance follows the light of a room: [offices and shops, lobby and halls]. Where people work, between red and green nearly all the way, between blue and yellow less, so white walls stay a little warm in the evening but never turn salmon; lobby and halls keep more of the gold of their lamps and of the low sun, as in the pictures of the brochure */ share: [.88, .7], blue: [.72, .5], /** seconds for about two thirds of the way */ time: .35,
+    /** how far the balance follows the light of a room: [offices, lobby and halls, shops and cafe]. Where people work, between red and green nearly all the way, between blue and yellow less, so white walls stay a little warm in the evening but never turn salmon; lobby and halls keep more of the gold of their lamps and of the low sun, as in the pictures of the brochure; shops have warm lamps and much wood, which makes their light yet warmer: there the eye goes further, or cream bricks turn orange */ share: [.88, .7, .9], blue: [.72, .5, .8], /** seconds for about two thirds of the way */ time: .35,
     /** 0 outside … 1 inside a room (moves smoothly) */ inside: 0, /** 0 office … 1 lobby or hall (moves smoothly) */ common: 0, level: -1, row: -1, /** daylight and lamp light at the camera, kilolux */ light: { day: sunny, lamp }, /** column-major, linear Rec.709 */ matrix: now, hull, notch,
     /** does the point (world) belong to the view outside, seen from the floor the camera stands on */ beyond(x, z) { for (const v of hull) if (v.x * x + v.y * z > v.z) return true; return pocket(0, x, z) || pocket(3, x, z); },
     /** el: elevation of the sun; gain: r g b trim of the look in the open; p: where the camera stands; snap: no gliding */
     update(el, gain, p, dt, snap) {
       const M = ctx.materials, U = M?.uniforms; self.row = U?.uOffData?.value && G.uOfficeTex.value && M.light?.inside ? rowAt(U, M.light, p) : -1; open(el, gain);
-      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O, self.level > 0 ? .3 : .05); for (const v of notch) if (v.x || v.y) v.w = v.x * p.x + v.y * p.z - v.z; measure(U, M.light, self.row, p); for (let c = 0; c < 3; c++) mix[c] = sunny[c] + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5), c = self.row >= G.uOfficeCount.value ? 1 : 0, part = a => (a[0] + (a[1] - a[0]) * c) * k; place = c; adaptation(mix, part(self.share), goal, part(self.blue)); } else goal.set(plain); // in the dark nothing adapts
+      if (self.row >= 0) { const O = M.light.outlines?.[self.level]; if (O && O !== hullOf) buildHull(O, self.level > 0 ? .3 : .05); for (const v of notch) if (v.x || v.y) v.w = v.x * p.x + v.y * p.z - v.z; measure(U, M.light, self.row, p); for (let c = 0; c < 3; c++) mix[c] = sunny[c] + lamp[c]; const E = LUMA[0] * mix[0] + LUMA[1] * mix[1] + LUMA[2] * mix[2], k = E / (E + 2e-5), c = self.row < G.uOfficeCount.value ? 0 : self.level === 0 && inShop(M.light.plans?.[0], p.x, -p.z) ? 2 : 1, part = a => a[c] * k; place = c === 1 ? 1 : 0; adaptation(mix, part(self.share), goal, part(self.blue)); } else goal.set(plain); // in the dark nothing adapts
       const k = snap || !started ? 1 : 1 - Math.exp(-dt / self.time); started = true; for (let i = 0; i < 9; i++) now[i] += (goal[i] - now[i]) * k; self.common += (place - self.common) * (self.inside < .01 ? 1 : k); self.inside += ((self.row >= 0 ? 1 : 0) - self.inside) * k; return now;
     },
   };

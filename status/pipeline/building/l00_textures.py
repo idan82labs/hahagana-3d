@@ -68,21 +68,20 @@ def bld_herringbone(tile=2 * .6 * 2 ** .5, w=.15, L=.6):
 
 
 def bld_woodwool(tile=1.2):
-    """cement-bound wood wool, coarse grade: flat curled strands 8-13 mm wide laid over each other with dark gaps between them, so the pattern still reads from the floor of a six metre hall"""
-    n = W; px = tile / n; r = rng("ww"); m = 4300; H = np.full((n, n), -.004, np.float32); ids = np.full((n, n), m, np.int32); q = np.linspace(0, 1, 15)
-    for i in range(m):                                                                                                                         # painter's order: a later strand lies on top; its round back is drawn as ever thinner, higher lines
-        L, w, k0, k1 = r.uniform(.08, .21), r.uniform(.0038, .0062), r.normal(0, 12), r.normal(0, 16); a = r.uniform(0, 2 * np.pi) + (k0 * q + k1 * (q * q / 2 - q ** 3 / 3)) * L; z = .010 * i / m
-        p = np.column_stack([np.concatenate([[0], np.cumsum(f(a[:-1] + np.diff(a) / 2))]) for f in (np.cos, np.sin)]) * L / 14 / px + r.random(2) * n; R = w / px; t = np.arange(max(1, round(2 * R)), 0, -1); lo, hi = p.min(0) - R - 1, p.max(0) + R + 1
-        for dx in (0, n, -n):
-            for dy in (0, n, -n):
-                if lo[0] + dx > n or hi[0] + dx < 0 or lo[1] + dy > n or hi[1] + dy < 0: continue
-                c = [np.rint((p + (dx, dy)) * 16).astype(np.int32)[:, None]]; cv2.polylines(ids, c, False, i, int(t[0]), cv2.LINE_8, 4)
-                for k in t: cv2.polylines(H, c, False, float(z + .0034 * np.sqrt(max(0., 1 - (k / 2 / R) ** 2))), int(k), cv2.LINE_8, 4)
-    H = blur(H, .8)
-    u, v = (np.arange(n) + .5) * px, (n - np.arange(n) - .5) * px; e = np.minimum(np.abs(np.mod(u + .3, .6) - .3)[None], np.minimum(v, tile - v)[:, None]); edge = smooth(.0015, .0085, e)                               # joint between two boards: a shallow V
-    tone = np.append(r.normal(0, .13, m), -.5)[ids]; board = np.where(np.floor(u / .6) % 2 < 1, .030, -.030)[None]; occ = ao(H, px, .016, 12, 12, 1.0); level = np.clip((H + .001) / .0115, 0, 1)
-    g = .80 * np.exp(tone + board + .03 * noise("ww1", 8, 300, .8)) * (.30 + .70 * level ** .9) * (.42 + .58 * occ) * (.45 + .55 * edge); alb = np.repeat(g[..., None], 3, -1).astype(np.float32); H = np.where(edge < 1, mix(np.minimum(H, -.002), H, edge), H).astype(np.float32)
-    T.pack("bld_woodwool", alb, np.full((n, n), .9, np.float32), H, occ=occ, tile=tile, mono=True, out=OUT / "bld_woodwool", note="strands 8-13 mm, boards 600 x 1200, neutral")
+    """cement-bound wood wool, coarse grade as in the brochure: shredded spruce, flat curled ribbons 3-9 mm wide and 60-190 mm long, laid over each other in all directions, with dark holes between them"""
+    n = W; px = tile / n; r = rng("ww2"); H = np.full((n, n), -.0063, np.float32); tone = np.full((n, n), -.7, np.float32); q = np.linspace(0, 1, 13)
+    for g, k in enumerate((2700, 2500, 2000, 1300, 580)):                                                                                      # from the bottom to the top; every layer has fewer strands than the one below it
+        L = np.exp(r.uniform(np.log(.056), np.log(.19), k)); w = np.exp(r.normal(np.log(.0026), .32, k)).clip(.0014, .0047); st = (L / 12)[:, None]
+        a = r.uniform(0, 2 * np.pi, k)[:, None] + (r.normal(0, 8, k)[:, None] * q + r.normal(0, 13, k)[:, None] * (q * q / 2 - q ** 3 / 3)) * L[:, None]; a = (a[:, 1:] + a[:, :-1]) / 2; o = np.zeros((k, 1)); p = r.random((k, 2)) * tile
+        X, Y = p[:, :1] + np.concatenate([o, np.cumsum(np.cos(a) * st, 1)], 1), p[:, 1:] + np.concatenate([o, np.cumsum(np.sin(a) * st, 1)], 1)
+        z = .0015 * g + r.uniform(-.0006, .0013, k)[:, None] + r.uniform(.0003, .0015, k)[:, None] * np.sin(q * np.pi * r.uniform(.7, 2.2, k)[:, None] + r.uniform(0, 6.28, k)[:, None])
+        R = w[:, None] * (.62 + .38 * np.abs(np.cos(q * r.uniform(1, 5, k)[:, None] + r.uniform(0, 3.14, k)[:, None]))) * np.minimum(1, 6 * np.minimum(q, 1 - q) + .55)                                                      # a ribbon that turns shows its narrow side
+        S = T.Strands(base=-1e3).draw(np.stack([X, Y, z], -1) / px, (R / px).astype(np.float32), flat=.42, pw=.36); ID = np.maximum(S.ID, 0); up = S.H * px > H; tone = np.where(up, (r.normal(0, .13, k) - .02 * (4 - g))[ID] + .05 * np.sin(S.V * 7 + ID * 1.7) + .04 * np.sin(S.V * 13 + ID), tone); H = np.where(up, S.H * px, H)
+    H = blur(H, .7) + 8e-5 * noise("wwf", tile / .0044, tile / .0016, .3)
+    u, v = (np.arange(n) + .5) * px, (n - np.arange(n) - .5) * px; e = np.minimum(np.abs(np.mod(u + .3, .6) - .3)[None], np.minimum(v, tile - v)[:, None]); edge = smooth(.0012, .0075, e); H = np.where(edge < 1, mix(np.minimum(H, -.004), H, edge), H).astype(np.float32)                              # joint between two boards: a shallow V
+    occ = ao(H, px, .014, 14, 14, 1.0); level = np.clip((H + .0035) / .0105, 0, 1); board = np.where(np.floor(u / .6) % 2 < 1, .025, -.025)[None]
+    g = .80 * np.exp(tone + board + .05 * noise("wwc", tile / .024, tile / .004, .9) + .03 * noise("ww1", 3, 40, 1.0)) * (.34 + .66 * level ** .8) * (.40 + .60 * occ) * (.45 + .55 * edge)
+    T.pack("bld_woodwool", np.repeat(g[..., None], 3, -1).astype(np.float32), np.full((n, n), .92, np.float32), H, occ=occ, tile=tile, mono=True, out=OUT / "bld_woodwool", note="strands 3-9 mm, boards 600 x 1200, neutral")
 
 
 def bld_oak_boards(tile=1.2, n=16, gap=.011, depth=.010):

@@ -158,7 +158,7 @@ export async function create(ctx) {
     const hdr = gfx.target(w, h, { depthBuffer: true, depthTexture: depth, name: 'hdr' }), n = Math.max(1, Math.min(7, Math.floor(Math.log2(Math.min(w, h))) - 2)), sceneCopy = gfx.target(w, h, { minFilter: THREE.LinearMipmapLinearFilter, name: 'sceneCopy' }), mips = sceneCopy.texture.mipmaps = Array.from({ length: n }, (_, i) => ({ width: Math.max(1, w >> i), height: Math.max(1, h >> i) }));
     return { depth, normal, gloss, hdr, sceneCopy, down: mips.map((m, i) => (i ? gfx.target(m.width, m.height, { name: 'copy' + i }) : null)), view: gfx.target(w, h, { type: THREE.UnsignedByteType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, name: 'viewMask' }), ready: false };
   }, s => { for (const t of [s.hdr, s.normal, s.sceneCopy, s.view, s.depth, ...s.down]) t?.dispose(); });
-  // GPU time per pass (EXT_disjoint_timer_query_webgl2), only while stats.profile is on (URL ?gpu=1)
+  // GPU time per pass (EXT_disjoint_timer_query_webgl2), only while stats.profile is on (URL ?timers=1)
   const tq = gl.getExtension('EXT_disjoint_timer_query_webgl2'), pool = [], pending = []; let open = null;
   function mark(name) {
     if (open) { gl.endQuery(tq.TIME_ELAPSED_EXT); open = null; } if (!name || !tq || !stats.profile) return;
@@ -198,7 +198,7 @@ export async function create(ctx) {
   const curVP = new THREE.Matrix4(), prevVP = new THREE.Matrix4(), lastVP = new THREE.Matrix4(), hero = new THREE.Box3(new THREE.Vector3(-1, -4, -40), new THREE.Vector3(72, 52, 1)), lastPose = new Float64Array(6); const lens = { /** aperture radius in metres, 0 = pinhole; .006 = 35 mm lens at f/2.8 */ aperture: 0, /** focus distance in metres, null = whatever is in the centre of the picture */ focus: null }; let moved = false, lensN = 0, focus = 10, still = 0, first = true, again = false, redone = false, grown = false, frameNo = 0, failed = false; // first: no usable history at all, grown: more pixels per frame from now on
   let aa = true; const shadowsOn = params?.get('shadows') !== '0', refine = !ctx.deterministic || +params.get('frames') >= 32, /* short ?frames runs skip the sub-texel shadow refinement: it redraws a cascade per frame */ bloomOn = params?.get('bloom') !== '0';
   const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
-  const stats = { cpu: 0, /** ms three.js spends on the proxy list, part of cpu */ list: 0, gpu: {}, profile: !!params?.has('gpu'), draws: 0, tris: 0, cascades: 0, still: 0, scale: 1 };
+  const stats = { cpu: 0, /** ms three.js spends on the proxy list, part of cpu */ list: 0, gpu: {}, profile: !!params?.has('timers'), draws: 0, tris: 0, cascades: 0, still: 0, scale: 1 };
 
   /** Nothing may be averaged across a change of light: at edges the resolve cannot tell the old light from the new one and would keep it for seconds, as bright or dark outlines.
    *  `lit` = sun, sky and lamps when the average began. As soon as one of them has moved by more than 8 %, the average starts anew; `memory` = frames that the history still counts for */
@@ -208,21 +208,25 @@ export async function create(ctx) {
     for (let g = 0; g < 7; g++) { let top = 1e-6, d = 0; for (let i = LIT[g]; i < LIT[g + 1]; i++) { top = Math.max(top, Math.abs(litNow[i]), Math.abs(lit[i])); d = Math.max(d, Math.abs(litNow[i] - lit[i])); } m = Math.max(m, d / top); }
     memory = m > .3 ? 0 : m > .08 ? 2 : 1e3; if (m > .08) lit.set(litNow); if (v !== tables) { tables = v; memory = Math.min(memory, 2); } // lamps of an office, palettes
   }
-  function setCamera() {
+  /** the camera as it is now -> cam, curVP, planes and the uniforms of the depth, without an offset */
+  function place() {
     camera.updateMatrixWorld(); cam.matrixWorld.copy(camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.position.setFromMatrixPosition(cam.matrixWorld); cam.fov = camera.fov; cam.aspect = camera.aspect; cam.near = reversed ? .05 : adaptiveNear(); cam.far = 30000;
     const v = camera.view, top0 = cam.near * Math.tan(THREE.MathUtils.DEG2RAD * .5 * camera.fov) / camera.zoom, h0 = 2 * top0, w0 = camera.aspect * h0; let left = -.5 * w0, top = top0, w = w0, h = h0; if (v && v.enabled) { left += v.offsetX * w / v.fullWidth; top -= v.offsetY * h / v.fullHeight; w *= v.width / v.fullWidth; h *= v.height / v.fullHeight; }
     const P = cam.projectionMatrix; P.makePerspective(left, left + w, top, top - h, cam.near, cam.far, THREE.WebGLCoordinateSystem, reversed);
     curVP.multiplyMatrices(P, cam.matrixWorldInverse); readFrustum(view, P, cam.matrixWorld); G.uPixelAngle.value = h / cam.near / inH;
-    planesFrom(curVP); const e = P.elements, p22 = e[10], p32 = e[14], sx = reversed ? 1 : 2, sy = reversed ? 0 : -1; G.uZ.value.set(sx, sy, sx / p32, (sy + p22) / p32); G.uClipFar.value = reversed ? 0 : 1;
-    const e1 = cam.matrixWorld.elements, turn = e1[8] * lastPose[0] + e1[9] * lastPose[1] + e1[10] * lastPose[2], jump = Math.hypot(e1[12] - lastPose[3], e1[13] - lastPose[4], e1[14] - lastPose[5]); if (turn < .85 || jump > 30) first = true; // camera cut
+    planesFrom(curVP); const e = P.elements, p22 = e[10], p32 = e[14], sx = reversed ? 1 : 2, sy = reversed ? 0 : -1; G.uZ.value.set(sx, sy, sx / p32, (sy + p22) / p32); G.uClipFar.value = reversed ? 0 : 1; return P;
+  }
+  /** offset within a pixel, for this frame only */
+  function shift(P, jx, jy) { const e = P.elements; G.uJitter.value.set(jx, jy); e[8] -= 2 * jx / inW; e[9] -= 2 * jy / inH; cam.projectionMatrixInverse.copy(P).invert(); G.uViewProj.value.multiplyMatrices(P, cam.matrixWorldInverse); G.uInvViewProj.value.copy(G.uViewProj.value).invert(); G.uCamPos.value.copy(cam.position); }
+  function setCamera() {
+    const P = place(), e1 = cam.matrixWorld.elements, turn = e1[8] * lastPose[0] + e1[9] * lastPose[1] + e1[10] * lastPose[2], jump = Math.hypot(e1[12] - lastPose[3], e1[13] - lastPose[4], e1[14] - lastPose[5]); if (turn < .85 || jump > 30) first = true; // camera cut
     lastPose[0] = e1[8]; lastPose[1] = e1[9]; lastPose[2] = e1[10]; lastPose[3] = e1[12]; lastPose[4] = e1[13]; lastPose[5] = e1[14]; const same = curVP.equals(lastVP); still = same && !moved && memory > 100 ? still + 1 : 0; lastVP.copy(curVP);
     // thin-lens camera for photo mode: while the view rests, every frame looks through another point of the aperture and the resolve averages them (exact occlusion, no post blur)
     lensN = lens.aperture > 0 && aa && still > 4 ? still - 4 : 0; if (lensN) {
       if (lensN === 1) focus = Math.max(.15, lens.focus ?? (exposure.range.valid ? exposure.range.centre : 10)); const i = lensN & 1023, u = (i * .7548776662 + .5) % 1, a = ((i * .569840291 + .5) % 1) * 2 * Math.PI, dx = lens.aperture * Math.sqrt(u) * Math.cos(a), dy = lens.aperture * Math.sqrt(u) * Math.sin(a), M = cam.matrixWorld.elements;
       M[12] += M[0] * dx + M[4] * dy; M[13] += M[1] * dx + M[5] * dy; M[14] += M[2] * dx + M[6] * dy; cam.position.set(M[12], M[13], M[14]); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); P.elements[8] -= dx * P.elements[0] / focus; P.elements[9] -= dy * P.elements[5] / focus; curVP.multiplyMatrices(P, cam.matrixWorldInverse);
     } const n = aa ? taa.jitterIndex(still, frameNo) : 0, jx = aa ? halton(n + 1, 2) - .5 : 0, jy = aa ? halton(n + 1, 3) - .5 : 0;
-    G.uJitter.value.set(jx, jy); e[8] -= 2 * jx / inW; e[9] -= 2 * jy / inH; cam.projectionMatrixInverse.copy(P).invert();
-    G.uViewProj.value.multiplyMatrices(P, cam.matrixWorldInverse); G.uInvViewProj.value.copy(G.uViewProj.value).invert(); if (first) prevVP.copy(curVP); G.uPrevViewProj.value.copy(prevVP); G.uCamPos.value.copy(cam.position);
+    shift(P, jx, jy); if (first) prevVP.copy(curVP); G.uPrevViewProj.value.copy(prevVP);
   }
   function planesFrom(m) { // frustum planes (inward) without near/far precision trouble: only the 4 sides + the camera plane + far distance
     const e = m.elements, set = (i, a, b, c, d) => { const l = 1 / Math.hypot(a, b, c); planes[i].set(a * l, b * l, c * l, d * l); };
@@ -242,7 +246,15 @@ export async function create(ctx) {
     mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn); mark('grade'); if (viewId && src === T.output) debugView(); else { local.render(src, exposure, first ? 0 : still, src === T.output); grade.render(src, null, local); }
   }
 
+  let distant = false, late = false, stale = false; const NO_RAYS = new THREE.Vector4(0, 0, 0, -1);
+  function drawDistant() {
+    const ao = G.uAOTex.value, rays = G.uRtfxOn.value, held = G.uPull.value, far = it => it.seen && (it.mesh.userData.far || it.mesh.userData.sky); G.uAOTex.value = white; G.uRtfxOn.value = NO_RAYS; G.uPull.value = 1;
+    renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); for (const it of lists.opaque) if (it.depth && far(it)) one(it, cam, it.depth);
+    renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, false, false); for (const it of lists.opaque) if (far(it)) one(it, cam, it.mesh.material); for (const it of lists.blend) if (far(it)) one(it, cam, it.mesh.material);
+    G.uAOTex.value = ao; G.uRtfxOn.value = rays; G.uPull.value = held;
+  }
   function frame() {
+    if (distant) { drawDistant(); return; }
     if (self.source) { post(self.source); mark(null); return; } // e.g. the path traced photo
     stats.list += (performance.now() - tList - stats.list) * .1; const q = ctx.quality; renderer.sortObjects = sortWas; arg.dt = G.uDt.value;
     // 1. shadows
@@ -277,16 +289,27 @@ export async function create(ctx) {
   function copyLevel(tex, level, w, h) { const t = renderer.properties.get(tex).__webglTexture; if (!t) return; renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, t); gl.copyTexSubImage2D(gl.TEXTURE_2D, level, 0, 0, 0, 0, w, h); }
   let sortWas = true, tList = 0; driver.onAfterRender = frame;
 
-  function render(dt) {
-    if (failed || !outW || gl.isContextLost()) return; const t0 = performance.now(), q = ctx.quality, s = quantScale(ctx.renderScale || 1); aa = taa.enabled && q.taa !== false;
-    if (Math.abs(s - scale) > 1e-6) { grown = s > scale && scale > 0; scale = s; allocate(); } // every history survives: the resolve has the size of the output, the occlusion is read by uv; after a step up the sharper frames soon outweigh the old ones
-    const n = q.cascades || 3, size = q.shadow || 2048; shadows.configure(size, n); G.uShadowPar.value.set(.00465, 1, q.name === 'low' ? 5 : q.name === 'medium' ? 7 : q.name === 'ultra' ? 14 : 10, q.name === 'low' ? 0 : 2.5 - (refine ? Math.min(1.25, still * .1) : 0)); // w: once the view rests the sub-texel refinement replaces the wide filter
-    signGlow.before(); scene.updateMatrixWorld(); if (dirtyLists) rebuild(); watchLight(); setCamera(); moved = cull();
-    if (pending.length) readTimers(); driver.children = proxies; sortWas = renderer.sortObjects; renderer.sortObjects = false; const shadowAuto = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false;
+  /** everything a frame draws comes out of one call into three.js, see above */
+  function submit() {
+    driver.children = proxies; sortWas = renderer.sortObjects; renderer.sortObjects = false; const shadowAuto = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false;
     if (reversed) renderer.state.buffers.depth.setReversed(true); // only while we draw: other modules may use plain THREE.Camera passes
     tList = performance.now(); try { renderer.render(driver, cam); } finally { if (reversed) renderer.state.buffers.depth.setReversed(false); }
     renderer.sortObjects = sortWas; renderer.shadowMap.enabled = shadowAuto; renderer.setRenderTarget(null);
-    prevVP.copy(curVP); first = redone = again; again = false; frameNo++; stats.cpu += (performance.now() - t0 - stats.cpu) * .1; stats.draws = renderer.info.render.calls; stats.tris = renderer.info.render.triangles; stats.still = still; stats.scale = scale; if (still === 40 || still === 44) ahead(still - 40);
+  }
+  function render(dt) {
+    if (failed || !outW || self.hold || gl.isContextLost()) return; const t0 = performance.now(), q = ctx.quality, s = quantScale(ctx.renderScale || 1); aa = taa.enabled && q.taa !== false;
+    if (Math.abs(s - scale) > 1e-6) { grown = s > scale && scale > 0; scale = s; allocate(); } // every history survives: the resolve has the size of the output, the occlusion is read by uv; after a step up the sharper frames soon outweigh the old ones
+    const n = q.cascades || 3, size = q.shadow || 2048; shadows.configure(size, n); G.uShadowPar.value.set(.00465, 1, q.name === 'low' ? 5 : q.name === 'medium' ? 7 : q.name === 'ultra' ? 14 : 10, q.name === 'low' ? 0 : 2.5 - (refine ? Math.min(1.25, still * .1) : 0)); // w: once the view rests the sub-texel refinement replaces the wide filter
+    signGlow.before(); scene.updateMatrixWorld(); if (dirtyLists) rebuild(); watchLight(); if (stale && !self.source) { first = true; stale = false; } setCamera(); moved = cull() || late; late = false;
+    if (pending.length) readTimers(); submit();
+    if (self.source) { stale ||= first || !still; first = false; } else { prevVP.copy(curVP); first = redone = again; again = false; } // a finished picture was shown: the history stays as it is, unless camera, light or objects have moved meanwhile
+    frameNo++; stats.cpu += (performance.now() - t0 - stats.cpu) * .1; stats.draws = renderer.info.render.calls; stats.tris = renderer.info.render.triangles; stats.still = still; stats.scale = scale; if (still === 40 || still === 44) ahead(still - 40);
+  }
+  /** Only the sky and what stands far away (userData.far), as bright as it is, from the camera as it is now with an offset in pixels: the view behind a picture that is made elsewhere (src/gpu). Drawn into targets.hdr, which the next
+   *  frame overwrites; the history, the exposure and the count of frames at rest do not notice. Returns the texture, in linear kilonits */
+  function far(jx = 0, jy = 0) {
+    if (failed || !T.hdr || gl.isContextLost()) return null; if (dirtyLists) rebuild(); scene.updateMatrixWorld(); shift(place(), jx, jy); late = cull() || late;
+    distant = true; try { submit(); } finally { distant = false; } return T.hdr.texture;
   }
   function resize(w, h) { w = Math.max(8, Math.round(w)); h = Math.max(8, Math.round(h)); if (w === outW && h === outH && scale) return; outW = w; outH = h; scale = quantScale(ctx.renderScale || 1); outputs(); first = true; }
   canvas.addEventListener('webglcontextlost', () => { freeTargets(); for (const m of [gtao, taa, bloom, exposure, local, signGlow]) m.lost(); }); // drop everything now, while deleting is still legal
@@ -296,8 +319,8 @@ export async function create(ctx) {
   { const ap = params?.get('aperture')?.split(',').map(Number); if (ap) { lens.aperture = ap[0]; lens.focus = ap[1] || null; } } // ?aperture=.01[,focus m]
   ctx.store?.on('*', k => { still = 0; if (k === 'time' || k === 'lights' || k === 'weather') exposure.hurry(); }); // lamps, palettes, layouts, weather: let the resolve adapt quickly
   const self = {
-    /** HDR image to show instead of the scene: { texture, width, height } in linear kilonits (photo mode). The scene is not drawn while it is set. */ source: null,
-    targets: T, resize, render, stats, gfx, shadows, gtao, taa, bloom, exposure, local, grade, views: VIEWS, /** shows a debug view, for good or for a number of frames */ setView(name, frames = Infinity) { viewId = Math.max(0, VIEWS.indexOf(name || '')); viewLeft = frames; }, history: { reset() { first = true; still = 0; }, soften() { still = 0; } },
+    /** HDR image to show instead of the scene: { texture, width, height } in linear kilonits (photo mode). The scene is not drawn while it is set. */ source: null, /** true: render() does nothing, the canvas keeps its picture */ hold: false, far,
+    targets: T, resize, render, stats, gfx, shadows, gtao, taa, bloom, exposure, local, grade, signGlow, views: VIEWS, /** shows a debug view, for good or for a number of frames */ setView(name, frames = Infinity) { viewId = Math.max(0, VIEWS.indexOf(name || '')); viewLeft = frames; }, history: { reset() { first = true; still = 0; }, soften() { still = 0; } },
     /** true: the prepass also fills targets.gloss (rtfx.js) */ get gloss() { return gloss; }, set gloss(v) { v = !!v && halfFloat; if (v !== gloss) { gloss = v; scale = -1; } },
     lens, get focus() { return lensN ? focus : null; }, collect() { dirtyLists = true; }, invalidateShadows(sphere) { shadows.invalidate(sphere); still = 0; },
     addPass(stage, fn) { if (!hooks[stage]) throw new Error('unknown pipeline stage ' + stage); hooks[stage].push(fn); return () => { const i = hooks[stage].indexOf(fn); if (i >= 0) hooks[stage].splice(i, 1); }; },

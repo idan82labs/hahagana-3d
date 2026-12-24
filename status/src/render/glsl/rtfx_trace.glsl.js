@@ -4,6 +4,9 @@ import { COMMON } from './common.glsl.js';
 import { RTFX_LAYERS } from './rtfx_layers.glsl.js';
 
 export const HEAD = /* glsl */`${COMMON}${RTFX_LAYERS}
+#define SMOOTH .055                 // below: a plain mirror. The uber shader never goes below .045 (MIN_ROUGH, for its analytic highlights), so whatever is polished arrives here as .04 or .05
+/** width of the lobe (alpha of GGX) for the rays and their filters: grows from nothing, so that a surface whose polish varies a little does not break up into sharp and soft patches */
+float lobeOf(float rough) { return rough * rough * smoothstep(.05, .09, rough); }
 uniform ivec4 uGrid;                 // cells of rays: x y shift from pixel to cell, z phase of this frame, w 0 = a ray per pixel, 1 = one in two (checkerboard), 2 = one in four, 3 = eight, 4 = sixteen
 ivec2 quarter(int k) { return ivec2(((k + 1) >> 1) & 1, k & 1); }
 /** the pixel a cell traces in this frame */
@@ -34,8 +37,8 @@ vec3 visibleNormal(vec3 v, vec2 a, vec2 u) {
 /** a direction into which the layer g mirrors, seen from V; rough = roughness of the chosen layer */
 vec3 mirrorRay(Gloss g, vec3 V, vec2 u, float pick, out float rough) {
   vec3 N = g.n; float nv = dot(N, V); if (nv < .02) N = normalize(N + V * (.03 - nv)); rough = pick < g.share ? g.base : g.coat;
-  if (rough < .05 && !g.brushed) return reflect(-V, N);
-  vec3 a, b; glBasis(N, a, b); vec2 al = vec2(rough * rough); if (g.brushed) { vec3 t = a * cos(g.angle) + b * sin(g.angle); b = cross(N, t); a = t; al *= vec2(1.7, .3); }
+  if (rough < SMOOTH && !g.brushed) return reflect(-V, N);
+  vec3 a, b; glBasis(N, a, b); vec2 al = vec2(g.brushed ? rough * rough : lobeOf(rough)); if (g.brushed) { vec3 t = a * cos(g.angle) + b * sin(g.angle); b = cross(N, t); a = t; al *= vec2(1.7, .3); }
   vec3 h = visibleNormal(vec3(dot(V, a), dot(V, b), dot(V, N)), al, u), R = reflect(-V, a * h.x + b * h.y + N * h.z); float l = dot(R, N); return l < .001 ? normalize(R + N * (.002 - 2. * min(l, 0.))) : R;
 }
 `;
@@ -61,14 +64,14 @@ float marchDepth(vec3 p, vec3 d, float len, int n, float jit) {
 }
 `;
 
-/** out: xy direction (octahedral, world), z way to the first surface in the depth buffer or -1, w 1 = traced, 2 = traced, and what the march has met moves, 0 = no ray; plus half the share of the luminaires that steady() takes over */
+/** out: xy direction (glFine of the octahedral one, world), z way to the first surface in the depth buffer or -1, w 1 = traced, 2 = traced, and what the march has met moves, 0 = no ray; plus half the share of the luminaires that steady() takes over */
 export const rayPass = () => /* glsl */`${HEAD}${SAMPLING}${MOVES}${MARCH}
 uniform vec4 uMarch;                 // x steps, y length as share of the distance, z shortest, w longest (m); x 0 = no last picture, nothing to look up
 layout(location=0) out vec4 o;
 void main() {
   ivec2 p = cellPixel(ivec2(gl_FragCoord.xy)); o = vec4(0.); vec4 t = texelFetch(uSceneGloss, p, 0); if (t.w < 1.) return;
   Gloss g = glRead(t); vec3 P = surfaceAt(p), V = uCamPos - P; float D = length(V), r; V /= D; vec3 R = mirrorRay(g, V, blueNoise2(vec2(p)), blueNoise(vec2(p), 3), r);
-  float z = uMarch.x > .5 ? marchDepth(P + g.n * (.001 + .3 * uPixelAngle * D), R, clamp(D * uMarch.y, uMarch.z, uMarch.w), int(uMarch.x), blueNoise(vec2(p), 4)) : -1.; o = vec4(glOct(R), z, (z > 0. && movesAt(P + R * z) ? 2. : 1.) + (g.inside && !g.brushed ? .499 * steady(r, reflect(-V, g.n).y) : 0.));
+  float z = uMarch.x > .5 ? marchDepth(P + g.n * (.001 + .3 * uPixelAngle * D), R, clamp(D * uMarch.y, uMarch.z, uMarch.w), int(uMarch.x), blueNoise(vec2(p), 4)) : -1.; o = vec4(glFine(glOct(R)), z, (z > 0. && movesAt(P + R * z) ? 2. : 1.) + (g.inside && !g.brushed ? .499 * steady(r, reflect(-V, g.n).y) : 0.));
 }`;
 
 /** the last picture and the depth buffer as help for rays; after the ray tracing library */
@@ -93,20 +96,26 @@ float seen(vec3 X, RtHit h) {
 export const tracePass = (RT, FAR) => /* glsl */`
 #define RT_TEXTURES
 ${HEAD}${RT}${FAR || 'vec4 farPano(vec3 d) { return vec4(0.); }'}${LAST}
-uniform sampler2D uRays; uniform vec4 uTrace; // x brightest radiance a ray may bring home (kilonits), y 1 = there is a last picture, z use it for hits of the hierarchy too, w -
+uniform sampler2D uRays; uniform vec4 uTrace; // x brightest radiance a ray may bring home (kilonits), y 1 = there is a last picture, z use it for hits of the hierarchy too, w 1 = a second ray where a smooth thing is hit that the camera does not see
 uniform vec3 uTintShop, uTintFacade; // what the panes let through
 layout(location=0) out vec4 o; layout(location=1) out vec4 oTop;
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy), p = cellPixel(c); o = oTop = vec4(0.); vec4 ray = texelFetch(uRays, c, 0); if (ray.w < .5) return;
-  vec3 d = glDir(ray.xy), P = surfaceAt(p), L; float t = ray.z, share = fract(ray.w) / .499, lamps = 0.;
+  vec3 d = glNormal(ray), P = surfaceAt(p), L = vec3(0.); float t = ray.z, share = fract(ray.w) / .499, lamps = 0.;
   if (t > 0.) L = lastAt(P + d * t);
   else {
-    vec3 V = normalize(uCamPos - P), q = rtStart(P, normalize(V + d)); RtHit h; rtNear = freeWay(q, d); bool hit = rtTrace(q, d, 900., h); vec3 tint = rtPane < h.t ? (q.y < 6.9 ? uTintShop : uTintFacade) : vec3(1.);
-    if (hit) {
-      t = max(h.t, .02); vec3 X = q + d * h.t; float k = uTrace.y * uTrace.z < .5 ? 0. : seen(X, h); bool top = share > .002 && h.mat >= 0 && (h.office & 32768) != 0 && h.n.y < -.5 && abs(X.y - uPlane.y) < .7;
-      if (top) { lamps = luma(rtDim(h.office & 32767, int(uPlane.z)) * tint); rtNoLamps = hash12(gl_FragCoord.xy + float(uFrame & 63) * 17.) < share; }
-      L = k < 1. || top ? rtShade(h, q, d) * tint : vec3(0.); if (k > 0.) { vec3 e = lastAt(X); if (!top || (abs(h.ao * 255. - 254.) > .5 && luma(e) < 2.5 * luma(L))) L = mix(L, e, k); } } // the last picture shows the lamps, too
-    else { t = 6e4; vec4 e = farPano(d); L = (skyRadianceHD(d) * (1. - e.a) + e.rgb) * tint; } // the disc of the sun is the business of the highlight in the uber shader
+    vec3 V = normalize(uCamPos - P), q = rtStart(P, normalize(V + d)), W = vec3(1.), guess = vec3(0.); t = 6e4;
+    for (int i = 0; i < 2; i++) { // the second time around: what a smooth thing in the mirror image mirrors itself
+      RtHit h; rtNear = i == 0 ? freeWay(q, d) : 0.; bool hit = rtTrace(q, d, 900., h); vec3 tint = rtPane < h.t ? (q.y < 6.9 ? uTintShop : uTintFacade) : vec3(1.), l; float more = 0.;
+      if (hit) {
+        vec3 X = q + d * h.t; float k = uTrace.y * uTrace.z < .5 ? 0. : seen(X, h); bool top = i == 0 && share > .002 && h.mat >= 0 && (h.office & 32768) != 0 && h.n.y < -.5 && abs(X.y - uPlane.y) < .7; if (i == 0) t = max(h.t, .02);
+        if (top) { lamps = luma(rtDim(h.office & 32767, int(uPlane.z)) * tint); rtNoLamps = hash12(gl_FragCoord.xy + float(uFrame & 63) * 17.) < share; }
+        l = k < 1. || top ? rtShade(h, q, d) * tint : vec3(0.); rtNoLamps = false; more = k < 1. && rtPane > h.t ? 1. - k : 0.; if (k > 0.) { vec3 e = lastAt(X); if (!top || (abs(h.ao * 255. - 254.) > .5 && luma(e) < 2.5 * luma(l))) l = mix(l, e, k); } // the last picture shows the lamps, too, and everything that things mirror
+        q = X + h.n * .003; }
+      else { vec4 e = farPano(d); l = (skyRadianceHD(d) * (1. - e.a) + e.rgb) * tint; } // the disc of the sun is the business of the highlight in the uber shader
+      L += W * (l - guess); if (i > 0 || uTrace.w < .5 || rtGlossR > .13 || max3(rtGlossF) * more < .02) break;
+      W = rtGlossF * more; guess = rtGlossL; d = reflect(d, h.n); // without the width of the lobe: its noise would show in a screen, where nothing is averaged
+    }
   }
   if (!(L.x + L.y + L.z >= 0.)) L = vec3(0.); L = min(L, vec3(6e4)); o = vec4(L * min(1., uTrace.x / max(luma(L), 1e-9)), ray.w > 1.9995 ? -t : t); oTop = vec4(lamps);
 }`;

@@ -44,7 +44,18 @@ Checked against the code on 24 December. "Partly" names the approximation.
 
 ## How exact is it
 
-- Floors 1 to 5 and the typical floor 6-10 are digitised from the brochure plans. On the floors with printed dimensions (2 to 5) the model meets them within 3 cm, typically 0.5 cm.
+- Floors 1 to 5 and the typical floor 6-10 are digitised from the brochure plans, then built from these numbers. The walls of the finished models stand within 3 mm of them (cut at 1.2 m on every floor).
+- Every printed dimension was compared with the model. 19 of the 250 are measured to another edge than the one modelled; they agree once that is taken into account.
+
+| Floor | Printed dimensions | Largest difference | Second person checked it |
+|---|---|---|---|
+| 1 | none (taken directly from the vector drawing) | | yes |
+| 2 | 63 | 2.9 cm | yes |
+| 3 | 61 | 2.5 cm | under way |
+| 4 (latest division, 11 offices) | 55 | 0.8 cm | yes |
+| 5 | 71 | 0.9 cm | yes |
+| 6-10 | none (measured in the drawing) | 3.1 cm; office areas within 1.1 % of the printed ones | yes |
+
 - Heights were never published. They are measured in the architect's pictures after solving the cameras: 3.80 m per office floor (about 90 % sure), 6.90 m for the ground floor (about 85 % sure).
 - The position on the map comes from the concrete cores on the 2026 aerial photo, good to about 0.12 m.
 - Roads, kerbs, markings, fences, trees and neighbours were surveyed on the 2026 aerial photo and on aerial panoramas from 2023.

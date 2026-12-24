@@ -28,7 +28,7 @@ for (let i = 0; ; i++) { // files that other programs replace meanwhile: what va
 const I = { packs: [], files: {}, loose }, MAX = 12e6, TYPE = { glb: 'model/gltf-binary', ktx2: 'image/ktx2', json: 'application/json' }, label = g => (g.startsWith('tex-') ? 'textures' : g.startsWith('atlas') ? 'plant atlases' : g);
 const ABOUT = JSON.stringify({ about: 'Data of the 3D model on this page. One file per line: name, type, size in bytes, content. JSON stands as it is; models (glTF), textures (KTX2) and computed light are base64, where "deflate" is true compressed with deflate (zlib) before.' });
 /** order on a slow line: 0 what the page needs to start, 1 building, ground and basic light, 2 rooms and street, 3 everything around, 4 distant view and fine textures */
-const prio = g => (/^(data|layouts)$/.test(g) ? 0 : /^(envelope|floors|bld_L|site_ground|site_plaza|light-volume|tex_lo)/.test(g) ? 1 : /^(doors|light-|fitout_|street|atlas_low|furniture-outdoor)/.test(g) ? 2 : /^(far|tex-)/.test(g) ? 4 : 3);
+const prio = g => (/^(data|layouts)$/.test(g) ? 0 : /^(envelope|floors|bld_L|site_ground_lo|site_plaza|light-volume|tex_lo)/.test(g) ? 1 : /^(doors|light-|fitout_|site_ground|street|atlas_low|furniture-outdoor)/.test(g) ? 2 : /^(far|tex-)/.test(g) ? 4 : 3);
 /** how a file is written: [kind as in src/core/unpack.js, content]; textures are compressed already */
 const store = (p, b) => { if (p.endsWith('.json')) return [0, b]; const z = p.endsWith('.ktx2') && b.readUInt32LE(44) ? null : zlib.deflateSync(b, { level: 9 }), k = z && z.length < b.length * .97 ? 2 : 1; return [k, Buffer.from((k === 2 ? z : b).toString('base64'))]; };
 for (const [g, list] of packs) for (let i = 0, part = 0; i < list.length; part++) {

@@ -14,27 +14,43 @@ export function base64(t, own = false) {
 export const inflate = b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
 
 // At most SLOTS packs are on the line at once, the most important first; BULK (distant view, fine textures) never takes more than half of them, so that something urgent does not wait behind them.
-const SLOTS = 6, BULK = 4, line = []; let busy = 0, bulk = 0;
+const SLOTS = 6, BULK = 4, line = []; let busy = 0, bulk = 0, near = null;
 function next() {
   for (let k; busy < SLOTS && (k = line.reduce((m, j, i) => (j.prio >= BULK && bulk >= SLOTS / 2 ? m : m < 0 || j.prio < line[m].prio ? i : m), -1)) >= 0;) {
     const [j] = line.splice(k, 1), big = j.prio >= BULK; busy++; bulk += big; j.run().finally(() => { busy--; bulk -= big; next(); });
   }
 }
-const queued = (prio, run) => new Promise((ok, no) => { line.push({ prio, run: () => run().then(ok, no) }); next(); });
-async function load(url, tries = 3) {
+/** f(bytes, prio): hears of every piece that arrives (negative: a broken download starts again) */ let told = null; export const onBytes = f => { told = f; };
+const queued = (url, prio, run) => new Promise((ok, no) => { line.push({ url, prio: near?.test(url) ? Math.min(prio, 1) : prio, run: () => run().then(ok, no) }); next(); });
+/** the visitor goes somewhere: packs whose name fits the pattern come before everything that is still waiting */
+export function focus(pattern) { near = pattern ? new RegExp(pattern) : null; for (const j of line) if (near?.test(j.url)) j.prio = Math.min(j.prio, 1); }
+async function load(url, prio, tries = 3) {
   for (let i = 1; ; i++) {
-    try { const r = await fetch(url); if (!r.ok) throw Object.assign(new Error(`${r.status} ${url.replace(/.*\//, '')}`), { status: r.status }); return new Uint8Array(await r.arrayBuffer()); }
-    catch (e) { if (i >= tries || e.status === 404) throw e; await new Promise(f => setTimeout(f, 400 * i)); }
+    let n = 0; const heard = k => { n += k; told?.(k, prio); };
+    try {
+      const r = await fetch(url), parts = []; if (!r.ok) throw Object.assign(new Error(`${r.status} ${url.replace(/.*\//, '')}`), { status: r.status });
+      if (!r.body?.getReader) { const b = new Uint8Array(await r.arrayBuffer()); heard(b.length); return b; }
+      for (const R = r.body.getReader(); ;) { const { done, value } = await R.read(); if (done) break; parts.push(value); heard(value.length); }
+      const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+    } catch (e) { heard(-n); if (i >= tries || e.status === 404) throw e; await new Promise(f => setTimeout(f, 400 * i)); }
   }
 }
-const packs = new Map();
+// A pack stays in memory until every file in it was read, so that nothing is downloaded twice; of the others the ones used last, up to KEEP bytes (more on computers with much memory).
+const packs = new Map(), KEEP = globalThis.navigator?.deviceMemory >= 8 ? 1.2e8 : 4e7;
+function tidy() { let n = 0; for (const [url, k] of [...packs].reverse()) if (k.size && (n += k.size) > KEEP) packs.delete(url); }
+function pack(url, count, prio) {
+  let k = packs.get(url); if (k) return k; const drop = () => { if (packs.get(url) === k) packs.delete(url); };
+  k = { left: count, size: 0, drop, data: queued(url, prio, () => load(url, prio)) }; packs.set(url, k); k.data.then(b => { k.size = b.length; tidy(); }, drop); return k;
+}
+/** packs that will be needed for certain are asked for before anybody reads them. list: [{ url, count, prio }] */
+export function ahead(list) { for (const { url, count, prio } of list) pack(url, count, prio); }
 /** one file out of a pack. q: { url of the pack, count: files in it, prio: 0 first … 4 last, at, len: where the record's value stands, kind } → ArrayBuffer */
 export async function read({ url, count, prio = 3, at, len, kind }) {
-  let k = packs.get(url); const drop = () => { if (packs.get(url) === k) packs.delete(url); };
-  if (!k) { packs.set(url, k = { left: count, data: queued(prio, () => load(url)) }); k.data.then(() => setTimeout(drop, 30000), drop); }
-  const b = await k.data; if (--k.left <= 0) drop(); const t = b.subarray(at, at + len); // every file read once, or 30 s later: let the pack go
+  const k = pack(url, count, prio); packs.delete(url); packs.set(url, k); const b = await k.data; if (--k.left <= 0) k.drop(); const t = b.subarray(at, at + len); // used last = last in the map
   if (kind === PLAIN) return t.slice().buffer; const raw = base64(t); return kind === DEFLATED ? inflate(raw) : raw.buffer;
 }
 
-if (typeof document === 'undefined' && typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
-  self.onmessage = async ({ data: q }) => { if (!q.url) return self.postMessage({ id: q.id }); try { const b = await read(q); self.postMessage({ id: q.id, b }, [b]); } catch (e) { self.postMessage({ id: q.id, error: String(e?.message || e), status: e?.status }); } };
+if (typeof document === 'undefined' && typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
+  const got = [0, 0, 0, 0, 0]; let due = 0; onBytes((n, prio) => { got[prio] += n; due ||= setTimeout(() => { due = 0; self.postMessage({ got }); }, 100); }); // the page hears of it ten times a second
+  self.onmessage = async ({ data: q }) => { if ('focus' in q) return focus(q.focus); if (q.ahead) return ahead(q.ahead); if (!q.url) return self.postMessage({ id: q.id }); try { const b = await read(q); self.postMessage({ id: q.id, b }, [b]); } catch (e) { self.postMessage({ id: q.id, error: String(e?.message || e), status: e?.status }); } };
+}

@@ -15,11 +15,11 @@ use crate::view::{Baked, Moment};
 use rt_core::bvh::Ray;
 use rt_core::integrator::{Contact, Known, Options, Source, Visitor, World};
 use rt_core::light::Lights;
-use rt_core::material::{flag, Lamps, MaterialTable};
+use rt_core::material::{flag, Lamps, Material, MaterialTable};
 use rt_core::math::*;
 use rt_core::par;
 use rt_core::sampler::Sampler;
-use rt_core::scene::{BuildOptions, Scene};
+use rt_core::scene::{BuildOptions, Scene, SceneBuilder};
 use rt_core::sky::{solar, Env, EnvOptions, Sun};
 use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
@@ -163,11 +163,11 @@ impl Stage {
         LAMPS.iter().enumerate().for_each(|(i, l)| group[Lamps::index(l.0).unwrap()] = Some(i));
         // the pictures of leaves are only at hand in compressed form
         p.builder.materials.list.iter_mut().filter(|m| m.alpha_test > 0.0 && m.tex.is_none()).for_each(|m| m.alpha_test = -m.alpha_test);
+        balcony_lamps(&mut p.builder);
         let mut scene = std::mem::take(&mut p.builder).build(BuildOptions::default());
-        // interior lighting only: façade, signs, streets and cars have their own light in the app. The roof is outdoors, its lamps belong to the façade
-        if me + 1 == list.len() {
-            group[Lamps::index("facade").unwrap()] = group[Lamps::index("common").unwrap()];
-        }
+        // signs, streets and cars have their own light in the app. The lamps of roof, balconies and façade burn together with those of the common areas (by day the app
+        // switches them off, but then their light would be lost in the daylight anyway)
+        group[Lamps::index("facade").unwrap()] = group[Lamps::index("common").unwrap()];
         scene.lamps = Lamps(group.map(|g| g.is_some() as u8 as f32));
         scene.mirrors.clear(); // sunlight mirrored by façades is sharp and moves: left to the app
         let lights = Lights::new(&scene);
@@ -192,6 +192,18 @@ pub fn main_lamps(t: &mut MaterialTable) -> [Vec3; 3] {
         let i = t.resolve(name, None);
         t.list[i as usize].emit
     })
+}
+
+/// The downlights in the soffits of balconies and terraces are drawn as discs that only look bright (15 lm). Their light is that of a real one: the row spot_warm
+/// (740 lm for a disc of 10 cm) with a beam of 75 degrees
+fn balcony_lamps(b: &mut SceneBuilder) {
+    let (disc, real) = (b.materials.resolve("led_warm", None), b.materials.resolve("spot_warm", None));
+    let lamp = Material { name: "downlight of a balcony".into(), beam: rt_core::material::beam_of(75.0), ..b.materials.list[real as usize].clone() };
+    let id = b.materials.list.len() as u16;
+    b.materials.list.push(lamp);
+    for m in b.meshes_mut().iter_mut().filter(|m| m.name.ends_with("/lights")) {
+        m.mat.iter_mut().filter(|k| **k & !rt_core::scene::CLOSED == disc).for_each(|k| *k = id | *k & rt_core::scene::CLOSED);
+    }
 }
 
 /// Values per texel at a resolution of `atlas.size >> k`

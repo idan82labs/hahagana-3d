@@ -12,22 +12,17 @@
 //   2 half floats, means: albedo of the diffuse lobe, of the reflection, samples that hit something, roughness   3 share of the sky behind everything, normal, distance, weight
 export const PATH = 16, FILM = 4;
 export const state = /* wgsl */ `
-struct Control { pass_: atomic<u32>, next: atomic<u32>, base: atomic<u32>, extra: atomic<u32>, done: atomic<u32>, learned: atomic<u32>, lost: atomic<u32>, spare: atomic<u32>, lock: array<atomic<u32>> } // lock: one for every pixel (S.locks at most, a power of two), then the memory of light (cache.wgsl.js)
+struct Control { pass_: atomic<u32>, next: atomic<u32>, base: atomic<u32>, extra: atomic<u32>, done: atomic<u32>, learned: atomic<u32>, lost: atomic<u32>, samples: atomic<u32>, walls: atomic<u32>, spare: array<u32, 7>, lock: array<atomic<u32>> } // samples, walls: light samples of this pass, those by way of a façade; lock: one for every pixel (S.locks at most, a power of two), then the memory of light (cache.wgsl.js)
 @group(1) @binding(0) var<storage, read_write> path: array<vec4u>;
 @group(1) @binding(1) var<storage, read_write> ctl: Control;
 @group(1) @binding(2) var<storage, read_write> queue: array<vec4u>;
 @group(1) @binding(3) var<storage, read_write> film: array<vec4u>;
 const IDLE = 0u; const RAY = 1u; const WAIT = 2u; const FULL = 3u; // state of a slot: nothing, a ray under way, only light samples under way, film busy
 const K_NONE = 0u; const K_SHADOW = 1u; const K_MIRROR = 2u; const K_DONE = 3u; // kinds of light samples
-fn queue_size() -> u32 { return S.slots + 2u * S.extra; }
+fn queue_size() -> u32 { return S.slots + 2u * S.extra; } // behind the samples: list of all samples of this pass, list of those by way of a façade (S.slots + S.extra each)
+fn listed(i: u32, wall: bool) -> u32 { return queue[3u * queue_size() + select(0u, S.slots + S.extra, wall) + i].x; }
 fn rounded4(v: vec4f, r: u32) -> vec2u {
   let q = (bitcast<vec4u>(clamp(v, vec4f(-65000.0), vec4f(65000.0))) + ((vec4u(r) >> vec4u(0u, 6u, 12u, 18u)) & vec4u(8191u))) & vec4u(0xffffe000u); return to_half4(bitcast<vec4f>(q));
-}
-/// place of the i-th light sample of this pass (i >= slots: further ones), NONE = no such sample
-fn queue_at(i: u32) -> u32 {
-  if (i < S.slots) { return i; }
-  if (i - S.slots >= min(atomicLoad(&ctl.extra), S.extra)) { return NONE; }
-  return i + (atomicLoad(&ctl.pass_) & 1u) * S.extra;
 }
 `;
 
@@ -35,7 +30,7 @@ export const kernels = /* wgsl */ `
 var<private> p_org: vec3f; var<private> p_dir: vec3f; var<private> p_beta: vec3f; var<private> p_pdf: f32; var<private> p_width: f32; var<private> p_spread: f32; var<private> p_dist: f32; var<private> p_total: f32;
 var<private> p_state: u32; var<private> p_bounces: u32; var<private> p_events: u32; var<private> p_splits: u32; var<private> p_pending: u32; var<private> p_pixel: u32; var<private> p_sample: u32;
 var<private> p_specular: bool; var<private> p_primary: bool; var<private> p_mirrored: bool; var<private> p_delta: bool; var<private> p_sharp: bool; var<private> p_queued: bool;
-var<private> p_learn: bool; var<private> p_cell: u32; // a path that feeds the memory of light: its patch at the last surface
+var<private> p_learn: bool; var<private> p_cell: u32; // a path that feeds the memory of light: its patch at the last surface; p_splits: patches before it
 var<private> p_from_n: vec3f; var<private> p_share: vec3f; var<private> acc_d: vec3f; var<private> acc_s: vec3f; var<private> acc_m: vec3f;
 var<private> slot: u32;
 
@@ -76,18 +71,26 @@ fn sound(c: vec3f) -> vec3f { // no number: nothing
   return select(vec3f(0.0), c, abs(c) < vec3f(1e30)); }
 fn limit(c: vec3f, on: bool) -> vec3f { let m = max3(c); if (on && S.limit > 0.0 && m > S.limit) { return c * (S.limit / m); } return c; }
 fn tame() -> bool { return !p_specular && !p_learn; }
+const TRUST = 8.0; // visits from which on a patch is taken for known by paths that learn
+fn count(at: u32) { atomicAdd(&ctl.lock[at + 4u], 1u); atomicAdd(&ctl.learned, 1u); }
+/// for the patch at the last surface and up to three before it (path 10-12: patch, share of the light here that arrives there)
+fn teach(c: vec3f) { learn(p_cell, c); for (var i = 0u; i < p_splits; i++) { let w = path[slot + (10u + i) * S.slots]; learn(w.x, c * unpack9e5(w.y)); } }
 /// light found by the path; share = part of it that left the first surface by its diffuse lobe
-fn add_light(c: vec3f, share: vec3f, sharp: bool) { if (p_learn) { learn(p_cell, c); return; } let d = c * share; acc_d += d; if (sharp) { acc_m += c - d; } else { acc_s += c - d; } }
+fn add_light(c: vec3f, share: vec3f, sharp: bool) { if (p_learn) { teach(c); return; } let d = c * share; acc_d += d; if (sharp) { acc_m += c - d; } else { acc_s += c - d; } }
 
 // ---------------------------------------------------------------- light samples
 var<private> q_n: u32; var<private> q_next: u32; var<private> q0: vec4u; var<private> q1: vec4u; var<private> q2: vec3f;
+fn enlist(at: u32, info: u32) {
+  let k = (info >> 27u) & 3u; let L = 3u * queue_size(); queue[L + atomicAdd(&ctl.samples, 1u)] = vec4u(at, 0u, 0u, 0u);
+  if (k == K_MIRROR) { queue[L + S.slots + S.extra + atomicAdd(&ctl.walls, 1u)] = vec4u(at, 0u, 0u, 0u); }
+}
 fn enqueue(org: vec3f, len: f32, dir: vec3f, c: vec3f, share: vec3f, kind: u32) {
   let e0 = vec4u(bitcast<vec3u>(org), bitcast<u32>(len)); let e1 = vec4u(bitcast<vec3u>(dir), pack9(share) | (kind << 27u) | flag(p_sharp, 30u) | flag(!p_specular, 31u)); q_n++;
   if (q_n == 1u) { q0 = e0; q1 = e1; q2 = c; return; }
   let j = atomicAdd(&ctl.extra, 1u);
   if (j < S.extra) {
     let at = S.slots + (atomicLoad(&ctl.pass_) & 1u) * S.extra + j; let Q = queue_size();
-    queue[at] = e0; queue[at + Q] = e1; queue[at + 2u * Q] = vec4u(bitcast<vec3u>(c), q_next); q_next = at; return;
+    queue[at] = e0; queue[at + Q] = e1; queue[at + 2u * Q] = vec4u(bitcast<vec3u>(c), q_next); q_next = at; enlist(at, e1.w); return;
   }
   // no room: one of the two stands for both
   let a = max(lum(q2), 0.0); let b = max(lum(c), 0.0);
@@ -95,7 +98,7 @@ fn enqueue(org: vec3f, len: f32, dir: vec3f, c: vec3f, share: vec3f, kind: u32) 
 }
 fn queue_close() {
   p_queued = q_n > 0u;
-  if (p_queued) { let Q = queue_size(); queue[slot] = q0; queue[slot + Q] = q1; queue[slot + 2u * Q] = vec4u(bitcast<vec3u>(q2), q_next); }
+  if (p_queued) { let Q = queue_size(); queue[slot] = q0; queue[slot + Q] = q1; queue[slot + 2u * Q] = vec4u(bitcast<vec3u>(q2), q_next); enlist(slot, q1.w); }
 }
 fn gather() {
   if (!p_queued) { return; }
@@ -255,21 +258,29 @@ fn scatter() -> u32 {
 }
 /// Is the light of this surface known? Then the path of a picture ends here. Sharp reflections and close corners need more than patches: they go on
 fn known() -> bool {
-  if (S.cell_mask == 0u || p_learn || p_primary || p_specular) { return false; }
-  let p = j_s.p; let edge = cell_edge(p); if (p_width < 0.5 * edge) { return false; }
+  let show = (S.flags & SHOW) != 0u; if (S.cell_mask == 0u || p_learn || ((p_primary || p_specular || p_bounces < S.after) && !show)) { return false; }
+  let p = j_s.p; let edge = cell_edge(p); if (p_width < 0.5 * edge && !show) { return false; }
   let u = next_2d(); let f = frame(j_ng); let q = p + (f.t * (u.x - 0.5) + f.b * (u.y - 0.5)) * edge; // chance blurs the borders of the patches
   var e = recall(q, j_ng, edge); if (e.w < S.least) { e = recall(p, j_ng, edge); if (e.w < S.least) { return false; } }
   let b = bsdf_new(j_look, facing(), j_ng, -p_dir); var c = (b.diff + b.spec_albedo) * e.xyz;
   if (max3(b.trans) > 0.0) { let o = recall(q, -j_ng, edge); if (o.w < S.least) { return false; } c += b.trans * o.xyz; }
   add_light(limit(sound(p_beta * c), true), p_share, p_sharp); return true;
 }
-/// everything this visit had to say has been added
-fn visited() { if (p_cell != NONE) { atomicAdd(&ctl.lock[p_cell + 4u], 1u); atomicAdd(&ctl.learned, 1u); p_cell = NONE; } }
-/// A path that learns: this surface shines on the one before, then its own patch is the next to receive light
+/// everything these visits had to say has been added
+fn visited() { if (p_cell != NONE) { count(p_cell); p_cell = NONE; } for (var i = 0u; i < p_splits; i++) { count(path[slot + (10u + i) * S.slots].x); } p_splits = 0u; }
+/// A path that learns: this surface shines on the one before, then its own patch is the next to receive light. As long as a surface is not known well the path itself brings its light to all patches before it
 fn visit() {
-  let edge = cell_edge(j_s.p); let b = bsdf_new(j_look, facing(), j_ng, -p_dir);
-  if (p_cell != NONE) { var c = (b.diff + b.spec_albedo) * recall(j_s.p, j_ng, edge).xyz; if (max3(b.trans) > 0.0) { c += b.trans * recall(j_s.p, -j_ng, edge).xyz; } learn(p_cell, sound(p_beta * c)); visited(); }
-  if (p_bounces > S.chain) { return; } // the last surface receives no light samples: it must not count as a visit in the dark
+  let edge = cell_edge(j_s.p); let b = bsdf_new(j_look, facing(), j_ng, -p_dir); let last = p_bounces > S.chain;
+  if (p_cell != NONE || p_splits > 0u) {
+    let e = recall(j_s.p, j_ng, edge); let t = p_beta * (b.diff + b.spec_albedo); if (max3(b.trans) > 0.0) { teach(sound(p_beta * b.trans * recall(j_s.p, -j_ng, edge).xyz)); }
+    if (last || e.w >= TRUST) { teach(sound(t * e.xyz)); visited(); }
+    else {
+      let A = slot + 10u * S.slots; if (p_splits == 3u) { count(path[A].x); path[A] = path[A + S.slots]; path[A + S.slots] = path[A + 2u * S.slots]; p_splits = 2u; }
+      for (var i = 0u; i < p_splits; i++) { let w = path[A + i * S.slots]; path[A + i * S.slots] = vec4u(w.x, pack9e5(unpack9e5(w.y) * t), 0u, 0u); }
+      if (p_cell != NONE) { path[A + p_splits * S.slots] = vec4u(p_cell, pack9e5(t), 0u, 0u); p_splits++; p_cell = NONE; }
+    }
+  }
+  if (last) { return; } // the last surface receives no light samples: it must not count as a visit in the dark
   p_cell = cell_claim(j_s.p, j_ng, edge); if (p_cell == NONE) { atomicAdd(&ctl.lost, 1u); }
   j_look = Look(vec3f(1.0), 0.5, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0); p_beta = vec3f(1.0); p_share = vec3f(1.0);
 }
@@ -331,10 +342,17 @@ fn finish() {
 /// bookkeeping before every pass
 export const begin = /* wgsl */ `
 @compute @workgroup_size(1) fn begin() {
-  atomicAdd(&ctl.pass_, 1u); atomicStore(&ctl.extra, 0u);
+  atomicAdd(&ctl.pass_, 1u); atomicStore(&ctl.extra, 0u); atomicStore(&ctl.samples, 0u); atomicStore(&ctl.walls, 0u);
   let all_ = S.tiles * ((S.height + 7u) / 8u) * 64u; let n = atomicLoad(&ctl.next); let b = atomicLoad(&ctl.base) + n / all_;
   if (b >= S.spp) { atomicStore(&ctl.base, S.spp); atomicStore(&ctl.next, 0u); } else { atomicStore(&ctl.base, b); atomicStore(&ctl.next, n % all_); }
 }
+`;
+
+// how many groups of 64 the two lists need: arguments of the indirect dispatches
+export const plan = /* wgsl */ `
+@group(0) @binding(0) var<storage, read> counters: array<u32>;
+@group(0) @binding(1) var<storage, read_write> groups: array<u32>; // mirrors, shadows: x, y, z, unused
+@compute @workgroup_size(1) fn plan() { groups[0] = (counters[8] + 63u) / 64u; groups[1] = 1u; groups[2] = 1u; groups[4] = (counters[7] + 63u) / 64u; groups[5] = 1u; groups[6] = 1u; }
 `;
 
 export const extend = /* wgsl */ `
@@ -348,7 +366,7 @@ export const extend = /* wgsl */ `
 
 export const shadows = /* wgsl */ `
 @compute @workgroup_size(64) fn shadows(@builtin(global_invocation_id) id: vec3u) {
-  let at = queue_at(id.x); if (at == NONE || id.x >= S.slots + S.extra) { return; }
+  if (id.x >= atomicLoad(&ctl.samples)) { return; } let at = listed(id.x, false);
   let Q = queue_size(); let e1 = queue[at + Q];
   if (((e1.w >> 27u) & 3u) != K_SHADOW) { return; }
   let e0 = queue[at]; let tr = transmittance(bitcast<vec3f>(e0.xyz), bitcast<vec3f>(e1.xyz), bitcast<f32>(e0.w));
@@ -360,7 +378,7 @@ export const shadows = /* wgsl */ `
 /// Sunlight by way of a façade: is the first thing in this direction a pane of it? Then the sample goes on from there towards the sun.
 export const mirrors = /* wgsl */ `
 @compute @workgroup_size(64) fn mirrors(@builtin(global_invocation_id) id: vec3u) {
-  let at = queue_at(id.x); if (at == NONE || id.x >= S.slots + S.extra) { return; }
+  if (id.x >= atomicLoad(&ctl.walls)) { return; } let at = listed(id.x, true);
   let Q = queue_size(); let e1 = queue[at + Q];
   if (((e1.w >> 27u) & 3u) != K_MIRROR) { return; }
   let e0 = queue[at]; let o = bitcast<vec3f>(e0.xyz); let d = bitcast<vec3f>(e1.xyz); let f = table[S.at_mirrors + u32(bitcast<f32>(e0.w))]; let n = bitcast<vec3f>(f.xyz);

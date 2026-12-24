@@ -158,12 +158,17 @@ impl Material {
             m.emit = c * e.get("knits").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             // full angle at which half of the intensity is left, degrees
             if let Some(a) = e.get("beam").and_then(|v| v.as_f64()).filter(|a| (1.0..120.0).contains(a)) {
-                m.beam = (0.5f64.ln() / (a / 2.0).to_radians().cos().ln()) as f32;
+                m.beam = beam_of(a);
             }
             m.channel = e.get("channel").and_then(|v| v.as_str()).and_then(Lamps::index).unwrap_or(1) as u8;
         }
         m
     }
+}
+
+/// `Material::beam` for the full angle (degrees) at which half of the intensity is left
+pub fn beam_of(degrees: f64) -> f32 {
+    (0.5f64.ln() / (degrees / 2.0).to_radians().cos().ln()) as f32
 }
 
 /// Radiance of a lamp with `beam` at the cosine `c` of the angle to its normal, compared with one that shines evenly and has the same flux

@@ -124,20 +124,20 @@ def diffuser_slot(a, L=1.2, body="alu_white"):
 
 def duct_spiral(a, L=3.0, R=.225, mat="steel_galv", hang=True):
     """spiral lock-seam duct along x, top at z = 0, axis z = -R; coupling collar at each end, two strap hangers"""
-    pitch, rb, hb = .137, .0075, .0032; n = a.seg(44, 10); r = R - .004
+    pitch, rb, hb = .137, .007, .002; n = a.seg(36, 10); r = R - .004; e = .0005; k = 36 if a.L == 0 else 48      # flat lock seam: 7 mm wide, 2 mm high, steep on both sides
     if a.L == 0:   # helicoidal skin: per turn  flat | seam up | seam top | seam down
-        f = [(0, 0), (pitch - rb, 0), (pitch - rb * .5, hb), (pitch, 0)]; m = int(math.ceil(L / pitch)) + 1; V, N, U, I = [], [], [], []; xs = np.array([k * pitch + q[0] for k in range(-1, m) for q in f[:-1]]); hs = np.array([q[1] for _ in range(-1, m) for q in f[:-1]]); th = 2 * PI * np.arange(n + 1) / n
+        f = [(0, 0), (pitch - rb, 0), (pitch - rb + e, hb), (pitch - e, hb), (pitch, 0)]; m = int(math.ceil(L / pitch)) + 1; V, N, U, I = [], [], [], []; xs = np.array([k * pitch + q[0] for k in range(-1, m) for q in f[:-1]]); hs = np.array([q[1] for _ in range(-1, m) for q in f[:-1]]); th = 2 * PI * np.arange(n + 1) / n
         G = np.zeros((len(xs), n + 1, 3))
         for j, t in enumerate(th): x = np.clip(xs + pitch * t / (2 * PI), 0, L) - L / 2; G[:, j] = np.stack([x, (r + hs) * cos(t), (r + hs) * sin(t) - R], 1)
         a.grid(mat, G, crease=32, flip=True)
     else: a.lathe(mat, [(r, 0), (r, L)], 48, (-L / 2, 0, -R), "x")
     for s in (-1, 1):   # collars with bead and closing rim
-        if a.L < 2: a.lathe(mat, [(r, 0), (R - .0005, .0006), (R, .004), (R, .018), (R + .0022, .021), (R + .0022, .026), (R, .029), (R, .064), (R - .0005, .0675), (r, .068)] if a.L == 0 else [(r, 0), (R, .001), (R, .066), (r, .067)], 48, (s * (L / 2 - .034) - .034, 0, -R), "x", crease=40)
-        with a.at(s * (L / 2 - (.0 if a.L == 2 else .010)), 0, -R): a.cyl("metal_black", (0, 0, 0), r, .001, 48, axis="x" if s > 0 else "-x")
+        if a.L < 2: a.lathe(mat, [(r, 0), (R - .0005, .0006), (R, .004), (R, .018), (R + .0022, .021), (R + .0022, .026), (R, .029), (R, .064), (R - .0005, .0675), (r, .068)] if a.L == 0 else [(r, 0), (R, .001), (R, .066), (r, .067)], k, (s * (L / 2 - .034) - .034, 0, -R), "x", crease=40)
+        with a.at(s * (L / 2 - (.0 if a.L == 2 else .010)), 0, -R): a.cyl("metal_black", (0, 0, 0), r, .001, k, axis="x" if s > 0 else "-x")
     if hang:
         for s in (-1, 1):
             x = s * L * .27
-            if a.L < 2: a.lathe("steel_galv", [(R - .0035, 0), (R + .0005, 0), (R + .0005, .030), (R - .0035, .030)], 48, (x - .015, 0, -R), "x", crease=30)
+            if a.L < 2: a.lathe("steel_galv", [(R - .0035, 0), (R + .0005, 0), (R + .0005, .030), (R - .0035, .030)], k, (x - .015, 0, -R), "x", crease=30)
             for q in (-1, 1):
                 if a.L < 2: a.box("steel_galv", (x, q * (R + .013), -R - .002), (.030, .026, .0035), .0008); a.cyl("steel_galv", (x, q * (R + .015), -R + .0015), .0062, .006, 6, exact=True)
                 a.cyl("steel_galv", (x, q * (R + .015), -R), .004, R + .25, 8 if a.L < 2 else 4, caps="none", exact=True)
