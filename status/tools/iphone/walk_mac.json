@@ -1,0 +1,9 @@
+[
+["start", "1", 16000],
+["numbers at the start", "({ start: window.__START, tier: __STATUS.quality.name, rays: __STATUS.store.get('rays'), rtfx: __STATUS.rtfx && { ...__STATUS.rtfx.stats }, card: (g => { const e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER); })(__STATUS.renderer.getContext()) })", 1500],
+["by day", "__STATUS.nav.goShot('street_day'), 1", 22000],
+["lobby", "__STATUS.nav.goShot('lobby'), 1", 45000],
+["office", "__STATUS.store.set({level:'L04',cutaway:null}), __STATUS.nav.enterOffice('L04-07'), 1", 45000],
+["office without rays", "__STATUS.store.set({rays:'off'}), 1", 12000],
+["numbers at the end", "({ rtfx: __STATUS.rtfx && { ...__STATUS.rtfx.stats }, stats: window.__STATS })", 1500]
+]

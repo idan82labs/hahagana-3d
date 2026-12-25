@@ -85,11 +85,12 @@ async function main() {
     return (Math.hypot(d[0], d[1], d[2]) + Math.hypot(d[3], d[4], d[5]) / far + Math.abs(d[6] / P[5]) + Math.abs(d[7] / P[0])) * P[5] * .5 * canvas.height;
   }
   ctx.resolution = { state: size.state, get ratio() { return ratio; }, /** the picture is sharp enough for more rays */ get enough() { return size.state.calm > 7 || size.state.scale > .99 || size.state.scale * ratio > 1.2; } };
+  let shown = false; const from = performance.now(); // phones: the screen goes when everything in the view has its shaders (render/gate.js), after 20 s at the latest
   renderer.setAnimationLoop(t => {
     const ms = t - (last || t), T = ctx.pipeline?.targets?.hdr; last = t; ema += (Math.min(100, ms) - ema) * .05;
-    if (!document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source && ctx.gpu?.state !== 'tracing') ctx.renderScale = size.step({ dt: ms, js, moving: speed() > .2, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0, loading: assets.pending > 0 && t < 9e4 });
+    if (!document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source && ctx.gpu?.state !== 'tracing') ctx.renderScale = size.step({ dt: ms, js, moving: speed() > .2, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0, loading: (assets.pending > 0 && t < 9e4) || ctx.pipeline?.waiting > 0 });
     window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), drawn: T ? [T.width, T.height] : null, canvas: [canvas.width, canvas.height], ratio, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems };
-    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; if (n === 2) { mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
+    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; if (!shown && n > 1 && (!(ctx.pipeline?.waiting > 0) || performance.now() - from > 2e4)) { shown = true; mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
   });
 }
 main().catch(e => { window.__FATAL = e?.stack || String(e); report('boot', e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });

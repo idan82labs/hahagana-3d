@@ -1,4 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 6: does exact arithmetic in Apple's compiler repair the white surfaces (trace.js, exact()), and every step of the surface shader
-exact arithmetic | | --walk trace_exact.json --limit 700 | macos-26
-trace | | --walk trace.json --limit 900 | macos-26
+# round 7: shaders made a few at a time (src/render/gate.js) and exact arithmetic (EXACT): does the full level hold, how long is the longest wait; and the computer version in Safari on the Mac, the same compiler
+walk as it is | | --limit 1000 | macos-26
+computer version in Safari | lean=0 | --mac --walk walk_mac.json --limit 900 | macos-26

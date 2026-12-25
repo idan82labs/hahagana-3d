@@ -7,3 +7,7 @@ description = "Compact files for light maps: wavelets inside each chart, channel
 
 [lib]
 crate-type = ["cdylib", "rlib"]
+
+[features]
+# maps in strips, for the browser of a phone (assets/bake/lm_strips.wasm)
+strips = []

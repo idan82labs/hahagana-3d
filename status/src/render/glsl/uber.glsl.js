@@ -36,6 +36,9 @@ void main() {
   vec3 dbg = DEBUG_VIEW == 1 ? s.alb : DEBUG_VIEW == 2 ? s.N * .5 + .5 : DEBUG_VIEW == 3 ? vec3(s.rough) : DEBUG_VIEW == 4 ? vec3(s.ao) : vec3(s.height); outColor = vec4(dbg / max(uExposure, 1e-9) , 1.); return;
 #endif
   vec3 c = shade(s, V, dist);
+#ifdef EXACT
+  if (isnan(c.r + c.g + c.b)) c = vec3(0.); // Apple: a program with this word in it is computed exactly (quality.js, exactMath)
+#endif
   if ((vIds.y & 5) != 0) { // selected / highlighted office: warm tint, stronger on the floor and near the walls' feet
     float k = (vIds.y & 4) != 0 ? .7 : .4, f = clamp(s.Ng.y, 0., 1.) * .6 + .4 * exp(-max(vLoc.y, 0.) * 3.) + .12; c = mix(c, c * (uMark.rgb * 1.6 + .2) + uMark.rgb * (.16 / max(uExposure, 1e-9)), k * f * (.55 + .45 * uMark.a)); }
   outColor = vec4(min(applyAerial(c, vW), vec3(6e4)), rtfxWay > 0. ? 1. + dist + rtfxWay : 1. - rtfxGoes); // a > 1: the pixel shows a mirror image this far away; below 1: one of something that drives (taa.js)

@@ -8,7 +8,7 @@ import { createTextureArrays } from './mat_textures.js';
 import { createMaps, MW, MH } from './mat_maps.js';
 import { createLight, inPoly } from './mat_light.js';
 import { createBake } from './mat_bake.js';
-import { lean, tight } from '../core/quality.js';
+import { lean, tight, exactMath } from '../core/quality.js';
 
 /** slot column of the table: index in SLOTS, -1 none, -2 skin and hair (atlas material that is no leaf: flag `skin`), 8 + r: row r holds the eight colours of `variants` */
 const FLAG = { stochastic: 1, triplanar: 2, two_sided: 4, foliage: 8, wet: 16, glass: 32, detail: 64, grain: 128, flat: 256, pores: 512, seams: 1024 }, TEXELS = 8;
@@ -116,7 +116,7 @@ export async function create(ctx) {
 
   // ================================================================ materials
   const cache = new Map(), white = px1(255, 255, 255), flatN = px1(128, 128, 255), neutral = px1(255, 128, 255), atlases = new Map(), QN = { low: 0, medium: 1, high: 2, ultra: 3 }, dbg = { albedo: 1, normal: 2, rough: 3, ao: 4, height: 5 }[params?.get('mat')];
-  const mainText = uberMain(chunks), glassText = glassFallback(chunks);
+  const mainText = uberMain(chunks), glassText = glassFallback(chunks), exact = exactMath(renderer.getContext());
   function atlas(name) { // foliage atlases: assets/plants/<atlas>_{albedo,normal,arh}.ktx2
     if (atlases.has(name)) return atlases.get(name); const a = { uAtlasAlb: { value: white }, uAtlasNrm: { value: flatN }, uAtlasArh: { value: neutral } }; atlases.set(name, a);
     if (atlasSets.has(name)) for (const [u, k, srgb] of [['uAtlasAlb', 'albedo', true], ['uAtlasNrm', 'normal', false], ['uAtlasArh', 'arh', false]]) assets.tex(`assets/plants/${name}_${k}.ktx2`, { srgb, repeat: false, aniso: 4, ...(tight ? { max: srgb ? 1024 : 512 } : {}) }).then(t => { a[u].value = t; ctx.pipeline?.history?.soften?.(); }).catch(e => console.warn(`foliage atlas ${name}_${k}:`, e.message));
@@ -128,7 +128,7 @@ export async function create(ctx) {
    */
   function uber(v = {}) {
     const pass = v.pass || 'main', main = pass === 'main', level = v.level ?? -1, office = v.office || 0, lm = v.lightmap ? bake.holder(v.lightmap) : null, key = [pass, v.instanced ? 1 : 0, v.multiDraw ? 1 : 0, v.wind ? 1 : 0, v.atlas ?? '-', v.interior ? 1 : 0, v.lightmap || '', v.volume ? 1 : 0, v.twoSided ? 1 : 0, level, office, v.key || ''].join('|'); if (cache.has(key)) return cache.get(key);
-    const D = {}; if (v.instanced) D.INSTANCED = 1; if (v.multiDraw) D.MULTI_DRAW = 1; if (v.wind) D.WIND = 1; if (v.atlas !== undefined) D.FOLIAGE = 1; else if (v.twoSided && pass === 'depth') D.CUTOUT = 1; if (pass !== 'shadow') { D.QUALITY = QN[ctx.quality.name] ?? 2; D.OFF_ROW = cap; } if (pass === 'depth') D.PREPASS = 1; if (main) { if (v.interior) D.INTERIOR = 1; if (lm) D.LIGHTMAP = 1; if (v.volume) D.VOLUME = 1; if (dbg) D.DEBUG_VIEW = dbg; }
+    const D = {}; if (v.instanced) D.INSTANCED = 1; if (v.multiDraw) D.MULTI_DRAW = 1; if (v.wind) D.WIND = 1; if (v.atlas !== undefined) D.FOLIAGE = 1; else if (v.twoSided && pass === 'depth') D.CUTOUT = 1; if (pass !== 'shadow') { D.QUALITY = QN[ctx.quality.name] ?? 2; D.OFF_ROW = cap; } if (pass === 'depth') D.PREPASS = 1; if (main) { if (v.interior) D.INTERIOR = 1; if (lm) D.LIGHTMAP = 1; if (v.volume) D.VOLUME = 1; if (exact) D.EXACT = 1; if (dbg) D.DEBUG_VIEW = dbg; }
     const m = new THREE.ShaderMaterial({ name: `uber:${pass}${v.instanced ? ':inst' : ''}${v.atlas !== undefined ? ':leaf' : ''}${v.interior ? ':in' : ''}${v.lightmap ? ':lm' : ''}`, glslVersion: THREE.GLSL3, defines: D, vertexShader: uberVertex, fragmentShader: main ? mainText : pass === 'depth' ? uberDepth : uberShadow, side: v.twoSided || v.atlas !== undefined || pass === 'shadow' ? THREE.DoubleSide : THREE.FrontSide, toneMapped: false,
       uniforms: { ...G, ...U, uObj: { value: new THREE.Vector4(office, level, v.far ? 1 : 0, 0) }, /* z 1: drawn without the prepass */ ...(lm ? { uLm: { value: lm.lm }, uLmTex: lm.tex, uLmScale: lm.scale, uLmTint: lm.tint } : {}), ...(v.atlas !== undefined ? atlas(v.atlas) : {}), ...v.uniforms } });
     if (v.multiDraw) m.extensions = { clipCullDistance: false, multiDraw: true }; if (pass === 'shadow') m.colorWrite = false; m.userData.variant = v; cache.set(key, m); return m;
@@ -210,6 +210,7 @@ export async function create(ctx) {
     if (vol && bake.holder('L11')) add({ interior: false, level: 11, office: 0, lightmap: 'L11', volume: true, twoSided: false, atlas: undefined, wind: false });
     for (const [wind, leaf, two] of [[false, undefined, false], [false, undefined, true], [true, undefined, false], [true, '', false]]) for (const pass of ['main', 'depth', 'shadow']) add({ pass, instanced: true, multiDraw: md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && vol, twoSided: two, key: 'warm' });
     for (const v of [{ level: 5, office: 0, pane: true }, { instanced: true, multiDraw: md, key: 'warm' }]) { const g = glassMaterial(v); for (const m of g.userData.glass ? Object.values(g.userData.glass) : [g]) mesh(m, v.multiDraw); }
+    if (P.gate) return P.gate.prepare(s.children); // phones: a few at a time
     const rev = !!P.gfx?.reversed, D = renderer.state.buffers.depth, target = renderer.getRenderTarget(); renderer.setRenderTarget(P.targets.hdr); if (rev) D.setReversed(true); // same state as while drawing, otherwise three.js would build other programs
     try { return renderer.compileAsync(s, P.gfx?.cam || ctx.camera).then(() => {}); } finally { if (rev) D.setReversed(false); renderer.setRenderTarget(target); }
   }

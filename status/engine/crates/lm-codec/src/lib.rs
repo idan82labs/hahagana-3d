@@ -14,6 +14,8 @@
 pub mod range;
 pub mod volume;
 pub mod wave;
+#[cfg(any(feature = "strips", test))]
+pub mod strips;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -365,8 +367,14 @@ pub struct Decoded {
     planes: Vec<Vec<i16>>,
 }
 const UNIT: f32 = 1.0 / 32.0;
+/// start of the random numbers of the dither
+const SEED: u32 = 0x9e37_79b9;
 
 pub fn decode(parts: &[&[u8]]) -> Option<Decoded> {
+    decode_some(parts, |plane, _| plane)
+}
+/// Keeps only what `cut` leaves of every plane; it gets the plane and its width
+fn decode_some(parts: &[&[u8]], cut: impl Fn(&[f32], usize) -> &[f32]) -> Option<Decoded> {
     let (head, first) = Head::read(parts.first()?)?;
     let doublings = (parts.len() - 1).min((head.size / head.base).trailing_zeros() as usize);
     let n = head.base << doublings;
@@ -407,7 +415,7 @@ pub fn decode(parts: &[&[u8]]) -> Option<Decoded> {
             wave::shift(&mut low, &lv[0].id, n, 0.5 - 0.5 * n as f32 / head.size as f32);
         }
         let f = 1.0 / UNIT / (head.size / n) as f32;
-        planes.push(low.iter().map(|v| (v * f).round().clamp(-32767.0, 32767.0) as i16).collect());
+        planes.push(cut(&low, n).iter().map(|v| (v * f).round().clamp(-32767.0, 32767.0) as i16).collect());
     }
     let id = std::mem::take(&mut lv[0].id);
     Some(Decoded { size: n, channels: head.channels, head, id, means, planes })
@@ -439,7 +447,7 @@ impl Decoded {
     pub fn rgba(&self) -> Vec<u8> {
         let n = self.size * self.size;
         let mut out = vec![0u8; n * self.channels];
-        let mut r = 0x9e37_79b9u32;
+        let mut r = SEED;
         self.values(|c, i, v| {
             r ^= r << 13;
             r ^= r >> 17;
@@ -524,6 +532,34 @@ mod tests {
             let v: Vec<f64> = (0..128 * 128).filter(|&i| m.charts[i] != 0).map(|i| b[(c / 4 * 128 * 128 + i) * 4 + c % 4] as f64 / 255.0).collect();
             let e = v.iter().sum::<f64>() / v.len() as f64;
             assert!((e - 0.1 - 0.1003 * c as f64).abs() < 0.0012, "{c}: {e}");
+        }
+    }
+    #[test]
+    fn strips_are_the_same_bytes() {
+        let m = sample(512);
+        let parts = encode(&m, &Settings { step: 0.01, weight: &[1.0; 8] });
+        for (k, passes, rows) in [(1, 1, 128), (2, 2, 32), (3, 1, 100), (3, 2, 128), (3, 4, 7)] {
+            let list: Vec<&[u8]> = parts[..k].iter().map(|p| &p[..]).collect();
+            let want = decode(&list).unwrap().rgba();
+            let n = 64 << k;
+            let (mut got, mut strip, mut r) = (vec![0u8; want.len()], vec![], strips::Strips::seed());
+            for pass in 0..passes {
+                let (from, to) = (n / passes * pass, n / passes * (pass + 1));
+                let mut s = strips::Strips::open(&list, from, to, r).unwrap();
+                assert_eq!((s.size(), s.channels()), (n, 8));
+                let mut y = from;
+                while y < to {
+                    s.next(rows, &mut strip);
+                    let h = strip.len() / (n * 8);
+                    for i in 0..2 {
+                        let at = (i * n + y) * n * 4;
+                        got[at..at + h * n * 4].copy_from_slice(&strip[i * h * n * 4..(i + 1) * h * n * 4]);
+                    }
+                    y += h;
+                }
+                r = s.random();
+            }
+            assert!(got == want, "{n} px, {passes} passes, {rows} rows");
         }
     }
     #[test]

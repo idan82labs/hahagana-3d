@@ -26,4 +26,9 @@ v = await visit(); lose(v); ok([reloads, stops, asks], [1, 1, 0], 'graphics cont
 lose(v); v.bye(); v = await visit(); lose(v); v.bye(); v = await visit(); ok([v.level, reloads], [3, 3], 'again and again: the last level'); lose(v); ok([reloads, asks], [3, 1], 'where it asks instead of starting again'); v.bye(); store.clear();
 v = await visit(); doc.hidden = true; lose(v); ok(reloads, 3, 'lost in the background: waits until somebody looks'); doc.hidden = false; for (const f of on['doc:visibilitychange']) f(); while (later.length) later.shift()(); v.bye(); ok(reloads, 4, 'then starts again'); v = await visit(); ok(v.level, 0, 'at the same level'); v.bye(); store.clear();
 blocked = true; v = await visit(); ok(v.level, 0, 'without storage: starts'); clock += 9e3; v = await visit(); ok([v.level, v.ended.at], [1, 'start'], 'and remembers in the history of the tab'); v.bye();
+// one call that had to wait for more than 15 seconds (Safari): says nothing about memory
+blocked = false; state = null; store.clear(); let ms = 0; const beats = []; put('performance', { now: () => ms }); put('setInterval', f => { beats.push(f); return 1; }); const second = () => { ms += 1000; clock += 1000; beats.at(-1)(); };
+v = await visit(); second(); ms += 15100; clock += 15100; lose(v); v.bye(); v = await visit(); ok([v.level, v.ended], [0, null], 'lost while one call waited for 15 s: the same level once more, without a complaint');
+second(); ms += 15100; clock += 15100; beats.at(-1)(); second(); lose(v); v.bye(); v = await visit(); ok([v.level, v.ended.at], [1, 'start / WebGL'], 'the second time with less'); v.bye(); store.clear();
+v = await visit(); second(); ms += 15100; clock += 15100; for (let i = 0; i < 9; i++) second(); lose(v); v.bye(); v = await visit(); ok(v.level, 1, 'a long wait some time before the loss does not count'); v.bye(); store.clear();
 Date.now = real; console.log(`${done} ok`); process.exit(0);

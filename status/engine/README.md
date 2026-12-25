@@ -8,7 +8,7 @@ building frame B. The only dependencies are helpers (glam, bytemuck, serde_json,
 |---|---|
 | `rt-core` | the engine; no files, no threads without the feature `parallel`, runs in WebAssembly |
 | `rt-bake` | command line: `render`, `info`, `bench`; reads scene files, GLBs, textures, HDR skies. `bake`, `finish`, `pack`, `check`, `view`: baked light of the storeys |
-| `lm-codec` | compact files for light maps, about 1/25 of the raw size; the decoder is also `assets/bake/lm_codec.wasm` |
+| `lm-codec` | compact files for light maps, about 1/25 of the raw size; the decoder is also `assets/bake/lm_codec.wasm`, for phones `lm_strips.wasm` (feature `strips`: the pixels in strips, half the memory) |
 | `rt-wasm` | browser bindings, see there and `src/rt/` |
 | `status-core` | `assets/core/status_core.wasm` for the page (`src/core/native.js`, tests in `src/core/test`): culling, noise tables, maps of furniture and ceiling lamps. Tried and left out: merging of geometry (same bytes, no gain: all models 3542 -> 3412 ms, furniture 427 -> 857 ms) and the coarse models of the building (compared on the façade of a storey only: same bytes, 754 -> 82 ms; but the JavaScript works in slices of 7 ms after everything else, nobody waits for it, and phones make none) |
 
