@@ -9,7 +9,7 @@ import { t, num, has, setLang, getLang, rtl, nameOf, officeName, dirName, sector
 import { createData } from './data.js';
 import { createCamera } from './camera.js';
 import { createActions } from './actions.js';
-import { buildLink, decodeFit, encodeFit, restore, settle } from './share.js';
+import { buildCode, buildLink, decodeFit, encodeFit, read, restore, settle, show } from './share.js';
 import { strip, chips, floorList, floorShort, floorFacts } from './strip.js';
 import { floorPanel } from './floor.js';
 import { officeCard } from './office.js';
@@ -46,7 +46,7 @@ export async function create(ctx) {
   root.replaceChildren(stage, hov, toasts, tip, peek, modal, live); if (ctx.deterministic) root.classList.add('still');
   app.say = x => { live.textContent = ''; requestAnimationFrame(() => { live.textContent = x; }); };
   app.toast = (text, action, ms = 4200) => { const el = h('div.toast.field', null, h('span', null, text), action && h('button.txt', { type: 'button', onclick: () => { action.run(); drop(); } }, action.label)), drop = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }; toasts.replaceChildren(el); setTimeout(drop, action ? Math.max(7000, ms) : ms); };
-  ctx.events.addEventListener('lost', () => app.toast(t('lost'), { label: t('lost.again'), run: () => ctx.again?.() }, 1e9)); // phones: the graphics context went away at the last level too
+  ctx.events.addEventListener('lost', () => app.toast(t('lost'), { label: t('lost.again'), run: () => ctx.again?.() }, 1e9)); // the graphics context went away again and again (core/guard.js)
   if (ctx.broke) ctx.events.addEventListener('ready', () => app.toast(t(!ctx.ended ? 'light' : ctx.broke > 2 ? 'broke2' : 'broke', ctx.ended || {}), { label: t('light.full'), run: () => ctx.full?.() }, ctx.ended ? 11000 : 6000), { once: true }); // phones: the system broke off this visit or an earlier one (core/guard.js)
 
   // --- side panel contents, shared by all forms
@@ -188,8 +188,8 @@ export async function create(ctx) {
 
   const watch = rayWatch(app); let acc = 0, slow = 0, fresh = true; return {
     /** the performance test: { running, result } */ bench: app.bench,
-    act, state: ui, toast: app.toast, link: () => buildLink(app), insets, fit: { encode: () => encodeFit(store.get('layouts'), store.get('palettes'), data), decode: s => decodeFit(s, data) },
+    act, state: ui, toast: app.toast, link: () => buildLink(app), /** the view as a short code */ code: () => buildCode(app), insets, fit: { encode: () => encodeFit(store.get('layouts'), store.get('palettes'), data), decode: s => decodeFit(s, data) },
     update(dt) { app.bench.update(); app.clock.update(dt); acc += dt; if (acc < .045) return; slow += acc; line?.update(acc); acc = 0; const b = app.cam.bearing(); dial?.update(b); mode?.look(b); mode?.tour?.(); if (slow > .4) { slow = 0; watch(); root.classList.toggle('busy', (ctx.assets?.pending || 0) > 0); const i = ctx.nav?.viewIndex; if (i >= 0 && store.get('mode') === 'office' && !ctx.nav.moving && i !== ui.get('viewIndex')) ui.set({ viewIndex: i }); } },
-    resize(w = innerWidth, h2 = innerHeight) { const f = formOf(w, h2); if (f !== ui.get('form')) ui.set({ form: f, ...(f === 'desk' ? { tab: null } : { end: null, big: false, tab: store.get('level') && ui.get('start') && !act.inside() ? 'floors' : null }) }); layout(); if (fresh) { fresh = false; settle(app); } }, dispose() { S.end(); root.replaceChildren(); },
+    resize(w = innerWidth, h2 = innerHeight) { const f = formOf(w, h2); if (f !== ui.get('form')) ui.set({ form: f, ...(f === 'desk' ? { tab: null } : { end: null, big: false, tab: store.get('level') && ui.get('start') && !act.inside() ? 'floors' : null }) }); layout(); if (fresh) { fresh = false; const v = ctx.back && read(app, ctx.back); if (v) show(app, v); else settle(app); } }, dispose() { S.end(); root.replaceChildren(); },
   };
 }

@@ -14,7 +14,7 @@ import { createExposure, createLocalExposure } from './exposure.js';
 import { createBloom } from './bloom.js';
 import { createGrade } from './grade.js';
 import { createGate } from './gate.js';
-import { lean } from '../core/quality.js';
+import { lean, apple } from '../core/quality.js';
 
 const FS_VERT = /* glsl */`out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const NOOP = THREE.Object3D.prototype.onBeforeRender, EMPTY = Object.freeze([]);
@@ -59,6 +59,7 @@ export async function create(ctx) {
     draw(material, target) { renderer.setRenderTarget(target); renderer.renderBufferDirect(cam, driver, triGeo, material, tri, null); },
     /** makes the programs of full-screen materials in the background (long shaders take seconds in the compilers that browsers use on Windows), in the same state as while drawing, otherwise three.js would build other ones; resolves when they are ready */
     compile(materials, target) {
+      if (gate) return gate.prepare(materials.map(m => new THREE.Mesh(triGeo, m)));
       const s = new THREE.Scene(), D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); for (const m of materials) s.add(new THREE.Mesh(triGeo, m));
       renderer.setRenderTarget(target); if (reversed) D.setReversed(true); try { return renderer.compileAsync(s, cam); } finally { D.setReversed(rev); renderer.setRenderTarget(was); }
     },
@@ -158,8 +159,8 @@ export async function create(ctx) {
   const copyMat = gfx.material('copy-down', `${COMMON} uniform sampler2D uSrc; uniform vec2 uPx; uniform int uLevel; in vec2 vUv; layout(location=0) out vec4 o; vec4 t(float x, float y) { vec4 c = textureLod(uSrc, vUv + vec2(x, y) * uPx, 0.); return vec4(min(c.rgb, vec3(500.)), 1. / c.a); }
     void main() { if (uLevel == 0) { ivec2 p = ivec2(gl_FragCoord.xy); float d = texelFetch(uSceneDepth, p, 0).r; vec3 v = texelFetch(uSrc, p, 0).rgb; o = vec4(v.r + v.g + v.b < 1e6 ? clamp(v, 0., 3e4) : vec3(0.) /* one value that is not finite would whiten a whole block of the coarse levels */, isSkyDepth(d) ? 6e4 : clamp(linearDepth(d), 1e-3, 6e4)); return; }
       vec4 c = t(0., 0.) * 4. + t(-1., -1.) + t(1., -1.) + t(-1., 1.) + t(1., 1.) + 2. * (t(-1., 0.) + t(1., 0.) + t(0., -1.) + t(0., 1.)); o = vec4(c.rgb / 16., 16. / c.a); }`, { uSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uLevel: { value: 0 } });
-  /** phones: things whose shaders are not ready yet stay out of the picture (gate.js), null on computers. ?gate=1 | 0 for tests */
-  const gate = (params?.has('gate') ? params.get('gate') !== '0' : lean) ? createGate({ renderer, gl, cam, scene: driver, at(screen, run) { const D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); renderer.setRenderTarget(screen ? null : T.hdr); if (reversed) D.setReversed(true); try { run(); } finally { D.setReversed(rev); renderer.setRenderTarget(was); } } }) : null;
+  /** phones and Macs: things whose shaders are not ready yet stay out of the picture (gate.js), null on other computers. ?gate=1 | 0 for tests */
+  const gate = (params?.has('gate') ? params.get('gate') !== '0' : lean || apple(gl)) ? createGate({ renderer, gl, cam, scene: driver, links: lean ? 3 : 6, at(screen, run) { const D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); renderer.setRenderTarget(screen ? null : T.hdr); if (reversed) D.setReversed(true); try { run(); } finally { D.setReversed(rev); renderer.setRenderTarget(was); } } }) : null;
   const onTop = it => !!it.top, shade = it => shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); ctx.events?.addEventListener('ready', () => { if (gate) gate.stats.loading = false; });
   let down = [];
   const sizes = gfx.sizes((w, h, two) => {
@@ -334,7 +335,7 @@ export async function create(ctx) {
     /** picture to show in place of the resolved one, read right after the hook afterTAA: { texture, textures: [texture, targets.output.textures[1]] (the second carries the glare of thin lamps), width, height } in linear kilonits, in the size of targets.output, which stays untouched as the history */ over: null, /** true: render() does nothing, the canvas keeps its picture */ hold: false, far,
     targets: T, resize, render, stats, gfx, shadows, gtao, taa, bloom, exposure, local, grade, signGlow, views: VIEWS, /** shows a debug view, for good or for a number of frames */ setView(name, frames = Infinity) { viewId = Math.max(0, VIEWS.indexOf(name || '')); viewLeft = frames; }, history: { reset() { first = true; still = 0; }, /** what is seen has changed a little; keep: frames that the old picture still counts for, where it would stay behind as a ghost (lamps of another room in the panes) */ soften(keep = 1e3) { still = 0; cap = Math.min(cap, keep); } },
     /** true: the prepass also fills targets.gloss (rtfx.js) */ get gloss() { return gloss; }, set gloss(v) { v = !!v && halfFloat; if (v !== gloss) { gloss = v; scale = -1; } },
-    /** phones: makes shaders ahead of time (prepare) and keeps count, see gate.js; null on computers */ gate, /** things in the view that wait for their shaders */ get waiting() { return gate ? gate.stats.waiting : 0; },
+    /** phones and Macs: makes shaders ahead of time (prepare) and keeps count, see gate.js; null on other computers */ gate, /** things in the view that wait for their shaders */ get waiting() { return gate ? gate.stats.waiting : 0; },
     lens, get focus() { return lensN ? focus : null; }, collect() { dirtyLists = true; }, invalidateShadows(sphere) { shadows.invalidate(sphere); still = 0; },
     addPass(stage, fn) { if (!hooks[stage]) throw new Error('unknown pipeline stage ' + stage); hooks[stage].push(fn); return () => { const i = hooks[stage].indexOf(fn); if (i >= 0) hooks[stage].splice(i, 1); }; },
     dispose() { freeTargets(); shadows.dispose(); },

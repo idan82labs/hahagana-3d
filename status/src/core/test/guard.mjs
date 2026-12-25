@@ -30,5 +30,6 @@ blocked = true; v = await visit(); ok(v.level, 0, 'without storage: starts'); cl
 blocked = false; state = null; store.clear(); let ms = 0; const beats = []; put('performance', { now: () => ms }); put('setInterval', f => { beats.push(f); return 1; }); const second = () => { ms += 1000; clock += 1000; beats.at(-1)(); };
 v = await visit(); second(); ms += 15100; clock += 15100; lose(v); v.bye(); v = await visit(); ok([v.level, v.ended], [0, null], 'lost while one call waited for 15 s: the same level once more, without a complaint');
 second(); ms += 15100; clock += 15100; beats.at(-1)(); second(); lose(v); v.bye(); v = await visit(); ok([v.level, v.ended.at], [1, 'start / WebGL'], 'the second time with less'); v.bye(); store.clear();
+v = await visit(); second(); ms += 15100; clock += 15100; lose(v); v.g.step('L04'); for (const f of on['doc:visibilitychange']) f(); v.bye(); v = await visit(); ok([v.level, v.ended], [0, null], 'what the page still does between the loss and the new start leaves the note as it is'); v.bye(); store.clear();
 v = await visit(); second(); ms += 15100; clock += 15100; for (let i = 0; i < 9; i++) second(); lose(v); v.bye(); v = await visit(); ok(v.level, 1, 'a long wait some time before the loss does not count'); v.bye(); store.clear();
 Date.now = real; console.log(`${done} ok`); process.exit(0);

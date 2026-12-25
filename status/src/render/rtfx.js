@@ -51,6 +51,7 @@ export async function create(ctx) {
   function compiled(set) {
     if (ctx.deterministic) return true; if (warm[set] === null) {
       warm[set] = false; const s = new THREE.Scene(), P = pipeline.targets, D = renderer.state.buffers.depth, before = renderer.getRenderTarget(), mine = M; for (const k of SETS[set]) s.add(new THREE.Mesh(TILED.includes(k) ? quads : full, M[k]));
+      if (pipeline.gate) { pipeline.gate.prepare(s.children).then(() => { if (M === mine) warm[set] = true; }, e => ctx.report?.('rtfx.compile', e)); return false; } // Macs: a few at a time
       renderer.setRenderTarget(P.hdr); if (gfx.reversed) D.setReversed(true); try { renderer.compileAsync(s, gfx.cam).then(() => { if (M === mine) warm[set] = true; }, e => ctx.report?.('rtfx.compile', e)); } finally { if (gfx.reversed) D.setReversed(false); renderer.setRenderTarget(before); } // same state as while drawing, otherwise three.js would build other programs
     } return warm[set]; }
 

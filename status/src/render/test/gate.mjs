@@ -1,11 +1,11 @@
 // node src/render/test/gate.mjs: the order in which phones make their shaders (render/gate.js), with a renderer that is only pretended
 import { createGate } from '../gate.js';
 let bad = 0; const ok = (c, s) => { console.log(`${c ? 'ok ' : 'BAD'} ${s}`); if (!c) bad++; };
-const world = () => {
+const world = (o = {}) => {
   const props = new Map(), programs = new Map(); let id = 0, most = 0, errors = 0; const flying = () => [...programs.values()].filter(p => p.asked && !p.done).length;
   const renderer = { properties: { get: m => { if (!props.has(m)) props.set(m, {}); return props.get(m); } },
     compile(scene) { scene.traverse(o => { const m = o.material, key = m.code + (o.isInstancedMesh ? 'i' : ''); if (!programs.has(key)) { const p = { id: id++, key, asked: true, done: false, isReady() { return p.done; } }; programs.set(key, p); most = Math.max(most, flying()); } renderer.properties.get(m).currentProgram = programs.get(key); }); } };
-  return { programs, get most() { return most; }, get errors() { return errors; }, finish: k => { for (const p of programs.values()) if (!k || p.key === k) p.done = true; }, gate: createGate({ renderer, gl: { getError() { errors++; } }, cam: {}, scene: {}, at: (screen, run) => run() }) };
+  return { programs, get most() { return most; }, get errors() { return errors; }, finish: k => { for (const p of programs.values()) if (!k || p.key === k) p.done = true; }, gate: createGate({ renderer, gl: { getError() { errors++; } }, cam: {}, scene: {}, at: (screen, run) => run(), ...o }), /** a new context: three.js forgets its programs */ fresh() { props.clear(); programs.clear(); } };
 };
 const geo = (...names) => ({ attributes: Object.fromEntries(names.map(n => [n, { itemSize: 3, normalized: false, array: new Float32Array(3) }])), morphAttributes: {} }), mat = code => ({ code, version: 0, visible: true });
 const item = (material, geometry, d = 10, r = 1, depth = null) => ({ mesh: { material, geometry }, depth, shadow: null, d, r, seen: true }), none = () => false;
@@ -17,5 +17,9 @@ const frame = (W, items, shadow = () => {}) => { let n = 0; for (const it of ite
 { const W = world(), it = item(mat('x'), geo('position')); it.shadow = mat('s'); let calls = 0; ok(!W.gate.casts(it), 'no shadow before its program is there'); W.gate.step(none, () => calls++); W.gate.after(); W.finish(); W.gate.step(none, () => calls++); ok(calls === 1 && W.gate.casts(it), 'then its shadow is drawn again, once'); }
 { const W = world(), it = item({ ...mat('h'), visible: false }, geo('position')); ok(frame(W, [it]) === 1 && !W.programs.size, 'a material that shows nothing needs no program'); }
 { const W = world(), list = Array.from({ length: 7 }, (_, i) => ({ material: mat('p' + i), geometry: geo('position') })); let there = false; const p = W.gate.prepare(list).then(() => (there = true)), t = setInterval(() => W.finish(), 10); await p; clearInterval(t); ok(there && W.programs.size === 7 && W.most <= 3, `made ahead of time: seven programs, ${W.most} at once`); const it = item(list[0].material, geo('position')); ok(frame(W, [it]) === 1, 'what was made ahead is drawn at once'); }
-{ const W = world(), it = item(mat('z'), geo('position')); frame(W, [it]); W.finish(); frame(W, [it]); W.gate.lost(); ok(W.gate.stats.waiting === 0, 'a lost context leaves nothing behind'); }
+{ const W = world(), it = item(mat('z'), geo('position')); frame(W, [it]); W.finish(); frame(W, [it]); W.gate.lost(); ok(W.gate.stats.waiting === 0, 'a lost context leaves nothing behind');
+  W.fresh(); ok(frame(W, [it]) === 0 && W.programs.size === 1, 'in the new context everything waits for its program again'); W.finish(); ok(frame(W, [it]) === 1, 'and is drawn when it is there'); }
+{ const W = world(), it = item(mat('s'), geo('position')); it.shadow = mat('t'); W.gate.casts(it); W.gate.step(none, none); W.finish(); W.gate.step(none, none); const had = W.gate.casts(it); W.gate.lost(); W.fresh(); ok(had && !W.gate.casts(it), 'the same for its shadow'); }
+{ const W = world({ links: 6 }), list = Array.from({ length: 20 }, (_, i) => ({ material: mat('q' + i), geometry: geo('position') })), t = setInterval(() => W.finish(), 10); await W.gate.prepare(list); ok(W.programs.size === 20 && W.most === 6, `Macs: ${W.most} at once`); clearInterval(t); }
+{ const W = world(), list = Array.from({ length: 7 }, (_, i) => ({ material: mat('r' + i), geometry: geo('position') })); let over = false; const p = W.gate.prepare(list).then(() => (over = true)); await new Promise(r => setTimeout(r, 40)); W.gate.lost(); await p; ok(over, 'making ahead of time ends when the context is lost'); }
 console.log(bad ? `${bad} BAD` : 'all right'); process.exit(bad ? 1 : 0);

@@ -27,7 +27,9 @@ export function lighter(n) { if (!lean || !(n > 0)) return; snug = true; if (n <
 export const coarse = path => snug || (lean && /^assets\/(plants|street)\/|\/(yard|mid|civic)_/.test(path));
 /** Apple's shader compiler (iPhone, iPad and Mac, in Safari as in Chrome): with its fast arithmetic light-coloured surfaces came out white (seen in Apple's simulator, December 2026). Safari and Chrome turn it off for every program that asks
  *  "is this a number" (ANGLE, ProgramExecutableMtl.mm: hasIsnanOrIsinf), so the surface shader does (EXACT in render/glsl/uber.glsl.js). ?exact=1 | 0 for tests */
-export function exactMath(gl) { if (Q?.has('exact')) return Q.get('exact') !== '0'; const e = gl.getExtension('WEBGL_debug_renderer_info'); return /Apple|Metal/i.test(`${gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`) || /iPhone|iPad|iPod|Macintosh/.test(nav.userAgent || ''); }
+export function exactMath(gl) { return Q?.has('exact') ? Q.get('exact') !== '0' : apple(gl); }
+/** iPhone, iPad or Mac, in every browser */
+export function apple(gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); return /Apple|Metal/i.test(`${gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`) || /iPhone|iPad|iPod|Macintosh/.test(nav.userAgent || ''); }
 export function guessTier(gl) {
   const e = gl.getExtension('WEBGL_debug_renderer_info'), n = (e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '') + '';
   if (lean) return tight ? 'low' : 'medium';
