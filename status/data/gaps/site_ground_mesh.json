@@ -64,5 +64,11 @@
   "what_is_missing": "The aerial pictures do not show where the higher ground of the yards ends below the walls; the outline first drawn there lay up to 1.7 m away from the walls",
   "what_we_assumed": "The yard wall and the low wall below the police fence hold the ground: the step of up to 1.8 m lies inside the wall, on both sides the ground runs level up to it (RETAINING in pipeline/site/build_ground_data.py)",
   "confidence": 0.75
+ },
+ {
+  "item": "Brightness of the asphalt and the red of the bus lanes",
+  "what_is_missing": "The aerial photo gives colours only relative to its own exposure, and haze washes out the red lanes in it; the brochure shows them only at dusk (cover)",
+  "what_we_assumed": "Road surfaces lie at .85 of the scale on which road paint reflects .60: driven lanes .07, between them .10, north-east arm .16. The red follows the cover of the brochure, not the photos: .14/.010/.013 is purer than red asphalt really is, so that the lanes stay crimson in the sun and dark in the evening. Their frayed borders of 10 to 20 cm are spread by rule",
+  "confidence": 0.6
  }
 ]

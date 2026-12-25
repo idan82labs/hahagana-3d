@@ -8,12 +8,13 @@ from scipy.spatial import cKDTree
 from shapely.geometry import LineString, Point
 
 import build_ground_data as D
+import build_ground_drape as drape
 import build_ground_paint as paint
 import build_ground_paving as paving
 import build_ground_wear as wear
 from build_ground_lib import cum, fbm, noise, normals2, poly_mesh, resample, rnd, smooth, unit
 
-LIFT = dict(dashed=.0052, solid=.0052, double=.0052, stop=.0058, crosswalk=.0058, hatch=.0050, blocks=.0060, arrow=.0058, diamond=.0058)
+LIFT = dict(dashed=.0064, solid=.0064, double=.0064, stop=.0066, crosswalk=.0066, hatch=.0064, blocks=.0068, arrow=.0066, diamond=.0066); UNDER = .0008       # heights above the road; yellow lies under white
 COL = dict(white=np.array([.60, .593, .565]), yellow=np.array([.60, .385, .030])); MAT = dict(white="paint_white", yellow="paint_yellow")
 
 
@@ -45,12 +46,15 @@ def stain_points(W):
 def worn(W, x, y, base, amount=1.0):
     """albedo of road paint: asphalt shows through where tyres roll, rubber and dust on top"""
     _, film, _, _, _ = W.traffic(x, y); t = np.clip(amount * (.05 + .19 * film + .22 * np.clip(fbm(x, y, 1.1, 3, 51), -.4, 1) + .15 * np.clip(fbm(x, y, .12, 2, 52), -1, 1)), .02, .80); d = np.exp(-W.near_curb(x, y, 1.0) / .25) * .28
-    c = base * (1 - t[:, None]) + np.array([.125, .12, .112])[None] * t[:, None]; return c * (1 - d[:, None]) + paint.SAND * d[:, None]
+    c = base * (1 - t[:, None]) + np.array([.088, .085, .080])[None] * t[:, None]; return c * (1 - d[:, None]) + paint.SAND * d[:, None]
 
 
 def ribbon(W, SC, c, w, color, lift, wear=1.0, node="site/markings", mat=None, col=None, ragged=.006, ends=True, off=0.0):
     """painted line along a polyline; borders slightly uneven"""
-    c = np.asarray(c, float); n = normals2(c)[0]; k = np.arange(len(c)); s = cum(c); q = [int(c[0, 0] * 31), int(c[0, 1] * 37)]
+    c = np.asarray(c, float); q = [int(c[0, 0] * 31), int(c[0, 1] * 37)]
+    for _ in range(2 if W.lo else 0):                                                                                   # long pieces follow a dip or a crest
+        m = (c[1:] + c[:-1]) / 2; z = W.mesh_z(c[:, 0], c[:, 1]); i = np.flatnonzero((abs(W.mesh_z(m[:, 0], m[:, 1]) - (z[1:] + z[:-1]) / 2) > .010) & (np.hypot(*(c[1:] - c[:-1]).T) > 1)); c = np.insert(c, i + 1, m[i], 0)
+    n = normals2(c)[0]; k = np.arange(len(c)); s = cum(c)
     a = w / 2 + off + ragged * noise(c[:, 0], c[:, 1], 3.1, q[0] % 91); b = -w / 2 + off + ragged * noise(c[:, 0], c[:, 1], 3.3, q[1] % 83); L, R = c + n * a[:, None], c + n * b[:, None]
     P = np.stack([L, R], 1).reshape(-1, 2); i = np.arange(len(c) - 1) * 2; T = np.concatenate([np.c_[i, i + 1, i + 3], np.c_[i, i + 3, i + 2]]); decal(W, SC, P, T, color, lift, wear, node, mat, col)
 
@@ -60,16 +64,22 @@ def decal(W, SC, P, T, color, lift, wear=1.0, node="site/markings", mat=None, co
     P = np.asarray(P, float); T = np.asarray(T, np.int64)
     if W.window and not W.window.contains(Point(*P.mean(0))): return
     a, b, c = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]; A = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]); T = np.where((A < 0)[:, None], T[:, ::-1], T)[abs(A) > 1e-7]
-    k = (node, mat or MAT[color]); D = W.decals.setdefault(k, dict(P=[], T=[], c=[], z=[], w=[], n=0)); D["P"].append(P); D["T"].append(T + D["n"]); D["n"] += len(P); c = np.asarray(COL[color] * tone if col is None else col, float); mixed = relative and c.shape[-1] == 4; D["c"].append(np.broadcast_to(c[..., :3], (len(P), 3))); D["z"].append(np.full(len(P), lift)); D["w"].append(np.full(len(P), wear if col is None else 0.0) if not relative else -2 - c[:, 3] if mixed else np.full(len(P), -1.0))
+    k = (node, mat or MAT[color]); D = W.decals.setdefault(k, dict(P=[], T=[], c=[], z=[], w=[], r=[], n=0)); D["P"].append(P); D["r"].append(np.full(len(P), contains_xy(W.driven, *P[T].mean(1).T).any())); D["T"].append(T + D["n"]); D["n"] += len(P); c = np.asarray(COL[color] * tone if col is None else col, float); mixed = relative and c.shape[-1] == 4; D["c"].append(np.broadcast_to(c[..., :3], (len(P), 3))); D["z"].append(np.full(len(P), lift - UNDER * (color == "yellow"))); D["w"].append(np.full(len(P), wear if col is None else 0.0) if not relative else -2 - c[:, 3] if mixed else np.full(len(P), -1.0))
 
 
 def flush(W, SC):
-    for (node, mat), D in W.decals.items():
-        P, T, c, lift, w = (np.concatenate(D[k]) for k in ("P", "T", "c", "z", "w")); z = W.G["zone"]; x, y = P[:, 0].clip(z[0], z[1]), P[:, 1].clip(z[2], z[3]); lift = lift * (2 if W.lo else 1); e = .05; f = W.M.f["street"]; n = unit(np.stack([f(x - e, y) - f(x + e, y), f(x, y - e) - f(x, y + e), np.full(len(x), 2 * e)], 1)); m = w > 0; c = c.copy()
+    G = {}; z = W.G["zone"]; f = W.M.f["street"]; e = .05
+    for k, D in W.decals.items():
+        P, T, c, lift, w, r = (np.concatenate(D[q]) for q in ("P", "T", "c", "z", "w", "r")); P = np.c_[P[:, 0].clip(z[0], z[1]), P[:, 1].clip(z[2], z[3])]; lift = lift * (2 if W.lo else 1); h = W.mesh_z(*P.T); h[r] = W.road_z(*P[r].T)
+        if not k[1].startswith("paint"): top = np.maximum(W.H.road(*P.T), h); h = np.minimum(top, h + .012) if W.lo else top
+        G[k] = dict(P=P, T=T, c=c.astype(float), lift=lift, w=w, z=h + lift)
+    drape.lay(W, G)
+    for (node, mat), D in G.items():
+        P, T, c, w = D["P"], D["T"], D["c"].copy(), D["w"]; u, j = np.unique(T, return_inverse=True); P, T, c, w, z = P[u], j.reshape(-1, 3), c[u], w[u], D["z"][u]; x, y = P.T; n = unit(np.stack([f(x - e, y) - f(x + e, y), f(x, y - e) - f(x, y + e), np.full(len(x), 2 * e)], 1)); m = w > 0
         if m.any(): c[m] = worn(W, x[m], y[m], c[m], w[m])
         if (w < 0).any():
-            m = w < 0; g = W.mesh_z.color(x[m], y[m]); k = np.maximum(-2 - w[m], 0)[:, None]; f = c[m]; c[m] = np.where((w[m] <= -2)[:, None], g * (1 - k) + f * k, g * f)
-        SC(node, mat).add(np.c_[x, y, np.maximum(W.H.road(x, y), W.mesh_z(x, y)) + lift], T, n, P, np.c_[c / paint.MEAN[mat], np.ones(len(x))])
+            m = w < 0; g = W.mesh_z.color(x[m], y[m]); k = np.maximum(-2 - w[m], 0)[:, None]; q = c[m]; c[m] = np.where((w[m] <= -2)[:, None], g * (1 - k) + q * k, g * q)
+        SC(node, mat).add(np.c_[x, y, z], T, n, P, np.c_[c / paint.MEAN[mat], np.ones(len(x))])
 
 
 def step(W, p): return 6.0 if W.lo else .55 if float(W.plotd(p[0], p[1])) < 40 else 1.1 if float(W.plotd(p[0], p[1])) < 80 else 2.5
@@ -82,7 +92,7 @@ def markings(W, SC):
         if "quads" in m:
             for i, q in enumerate(m["quads"]):
                 q = np.array(q, float)
-                if len(q) == 4 and k != "hatch": bar(W, SC, q, color, LIFT.get(k, .005), old=k == "crosswalk", seed=i)
+                if len(q) == 4 and k != "hatch": bar(W, SC, q, color, LIFT.get(k, .0064), old=k == "crosswalk", seed=i)
                 else: V, T = poly_mesh(q, step=None if W.lo else min(step(W, q[0]), 1.5)); decal(W, SC, V, T, color, LIFT[k])
         elif "path" in m:
             P = np.array(m["path"], float)[:, :2]; w = m["w"]; h = step(W, P[len(P) // 2])
@@ -92,7 +102,7 @@ def markings(W, SC):
                     b = min(a + on, s[-1]); t = np.unique(np.r_[np.linspace(a, b, max(2, int((b - a) / h) + 1)), s[(s > a + .05) & (s < b - .05)]]); ribbon(W, SC, np.c_[np.interp(t, s, P[:, 0]), np.interp(t, s, P[:, 1])], w, color, LIFT[k]); a += on + gap
             elif k == "double":
                 for o in (-m["sep"] / 2, m["sep"] / 2): ribbon(W, SC, resample(P, h, True), w, color, LIFT[k], off=o)
-            else: ribbon(W, SC, resample(P, h, True), w, color, LIFT.get(k, .005))
+            else: ribbon(W, SC, resample(P, h, True), w, color, LIFT.get(k, .0064))
         else:
             g = np.array(G[k], float) * m.get("size", 1.0); a = math.radians(m["rot"]); g = np.c_[g[:, 0] * math.cos(a) - g[:, 1] * math.sin(a), g[:, 0] * math.sin(a) + g[:, 1] * math.cos(a)] + np.array(m["p"][:2]); V, T = poly_mesh(g, step=None if W.lo else .45 if step(W, m["p"]) < 1 else 1.2); decal(W, SC, V, T, color, LIFT["arrow" if k.startswith("arrow") else k])
 
@@ -102,6 +112,8 @@ def bar(W, SC, q, color, lift, old=False, seed=0):
     e = np.hypot(*(np.roll(q, -1, 0) - q).T)
     if e[0] + e[2] < e[1] + e[3]: q = np.roll(q, -1, 0)
     L = max(np.hypot(*(q[1] - q[0])), np.hypot(*(q[2] - q[3]))); w = np.hypot(*(q[3] - q[0])); near = float(W.plotd(*q[0])) < 62 and not W.lo; n = max(1, int(round(L / (.3 if near and L > 1 else step(W, q[0]))))); half = old and near
+    if W.lo and n < 3:                                                                                                 # a long bar follows a dip or a crest
+        a, b = (q[0] + q[3]) / 2, (q[1] + q[2]) / 2; z = W.mesh_z(*np.array([a, (a + b) / 2, b]).T); n = 3 if abs(z[1] - (z[0] + z[2]) / 2) > .012 else n
     t = np.linspace(0, 1, n + 1); u = np.array([0, .5, 1.0]) if w > .3 and near else np.array([0, 1.0]); jt = lambda a, k, f=2.7: a * noise(t * L * f + seed * 3.1, np.full(n + 1, k + seed * .7), 1, 33)
     A, B = q[0] + (q[1] - q[0]) * t[:, None], q[3] + (q[2] - q[3]) * t[:, None]; d = unit(B - A); a = .012 if near else .006; A, B = A + d * jt(a, 1.3)[:, None], B + d * jt(a, 5.9)[:, None]; P = A[:, None] * (1 - u[None, :, None]) + B[:, None] * u[None, :, None]; l = unit(q[1] - q[0]); P[0] -= l * (.012 * rnd(np.arange(len(u)), seed, 71))[:, None]; P[-1] += l * (.012 * rnd(np.arange(len(u)), seed, 72))[:, None]
     i = np.arange((n + 1) * len(u)).reshape(n + 1, len(u)); T = np.concatenate([np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:]], -1).reshape(-1, 3), np.stack([i[:-1, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 3)])
@@ -114,8 +126,10 @@ def bar(W, SC, q, color, lift, old=False, seed=0):
 
 # ------------------------------------------------------------------------------------------------ covers, cracks
 class MeshHeight:
-    """height (relief included) and colour of the finished mesh"""
-    def __init__(s, xyz, T, C=None): s.X, s.T, s.C, s.t, s.v = xyz, T, C, cKDTree(xyz[T].mean(1)[:, :2]), cKDTree(xyz[:, :2])
+    """height (relief included) and colour of the finished mesh, or of the triangles in only"""
+    def __init__(s, xyz, T, C=None, only=None):
+        if only is not None: u, j = np.unique(T[only], return_inverse=True); xyz, T, C = xyz[u], j.reshape(-1, 3), C[only]
+        s.X, s.T, s.C, s.t, s.v = xyz, T, C, cKDTree(xyz[T].mean(1)[:, :2]), cKDTree(xyz[:, :2])
 
     def find(s, x, y):
         """triangle (-1: none) and barycentric coordinates"""

@@ -9,7 +9,8 @@ from twigkit import LEAVES, Twig, at, bleed, curve, leafkind, photograph, save
 leafkind("ficus", .62, .60, "#43662b", "#5b8037", "#88a262", "#97ad69", rough=.34, trans=.75, nv=9, vs=.22, mid=.055, tip=.45, spots=.35)
 leafkind("ficus_new", .62, .60, "#86a63f", "#a0b954", "#a9bd74", "#c3d08c", rough=.32, trans=1.0, nv=9, vs=.2, mid=.055, tip=.45)
 leafkind("olive", .50, .60, "#7b8a5f", "#949f78", "#c6ccb6", "#b4bb98", rough=.48, trans=.45, nv=1, vs=0, mid=.12, spots=.25)
-leafkind("carob", .46, .40, "#4a6a32", "#62823f", "#94a470", "#93a862", rough=.33, trans=.6, nv=6, vs=.2, mid=.05, notch=.03, spots=.3)
+leafkind("carob", .46, .40, "#384e32", "#486141", "#7a8a6c", "#748c56", rough=.33, trans=.6, nv=6, vs=.16, mid=.05, notch=.03, spots=.12)
+leafkind("carob_new", .46, .40, "#506d3e", "#627f48", "#83966a", "#8aa062", rough=.30, trans=.75, nv=6, vs=.16, mid=.05, notch=.03)
 leafkind("euc", .40, .95, "#7c9155", "#9aa869", "#8a9d66", "#bdb27a", rough=.45, trans=.75, nv=11, vs=.16, mid=.10, slope=.5, spots=.5, spotcol="#9a5f3a")
 leafkind("street", .58, .78, "#6a9437", "#86ad47", "#a6bf78", "#bcd088", rough=.46, trans=1.0, nv=8, vs=.3, mid=.055, tip=.3, spots=.2)
 CELLS = {}
@@ -64,20 +65,22 @@ for _i, (_L, _n, _s) in enumerate(((.46, 9, .21), (.40, 7, .23), (.32, 7, .18)))
     def _(T, L=_L, n=_n, s=_s, i=_i):
         for c in ramify(T, L, n, s, ang=(30, 48), bend=(.4 * (-1) ** i, 0, .1), wob=.3, r0=.003, r1=.0009, col="#8d8a76", col2="#a3a88a"): leafy(T, c, "olive", .0155, .055, .0118, ang=42, arr="opp", tuft=3, tilt=.65, curl=(-.1, .4), fold=(.05, .3), flip=.24, stalk=.05, shrink=.3, flat=.8)
 
-def carob_leaf(T, p, d, l, g):
-    r = T.r; q = curve(p, d, l, (0, .25, 0), 7, .12, r); T.tube(q, .0014, .0008, "#86703f", 4, "#8f9350"); k = int(r.integers(3, 6))
+def carob_leaf(T, p, d, l, g, kind="carob", vee=0.0):
+    """pinnate leaf without an end leaflet; vee = how far its two rows of leaflets are folded up (+) or hang (-)"""
+    r = T.r; q = curve(p, d, l, (0, .25, 0), 7, .12, r); T.tube(q, .0014, .0008, "#6d5b3a", 4, "#788046"); k = int(r.integers(3, 6))
     for e in range(k):
         u = .28 + .72 * (e + .5) / k; a, b = at(q, u)
-        for w in (-1, 1): T.leaf("carob", a, sd(b, r.uniform(55, 74), w, r.normal() * .2), unit(UP + r.normal(size=3) * .34), r.uniform(.036, .050) * (1 - .15 * abs(u - .6)), r.uniform(.025, .032), curl=r.uniform(0, .5), fold=r.uniform(.05, .45), wave=.02, tint=g * r.uniform(.92, 1.08), stalk=.002, ny=6)
+        for w in (-1, 1): T.leaf(kind, a, sd(b, r.uniform(55, 74), w, vee + r.normal() * .3), unit(UP + r.normal(size=3) * .5), r.uniform(.036, .050) * (1 - .15 * abs(u - .6)), r.uniform(.024, .030), curl=r.uniform(0, .7), fold=r.uniform(.10, .55), wave=.02, tint=g * r.uniform(.83, 1.17), stalk=.002, ny=6)
 
 
-for _i in range(3):
-    @cell(f"carob{_i}", 860)
+# fixed windows: balcony and roof plants use the same atlas, no picture may move in it
+for _i, _w in enumerate(((-.26504, -.004452, .211223, .4508), (-.286041, -.004514, .16089, .41045), (-.251255, -.004484, .219852, .442664))):
+    @cell(f"carob{_i}", 860, win=_w, back=.0, ao_albedo=.10, rim=.80, bump=1.3)
     def _(T, i=_i):
-        r = T.r; S = ramify(T, (.34, .30, .27)[i], (3, 3, 2)[i], (.19, .20, .20)[i], ang=(34, 60), t=(.2, .8), bend=(.35 * (-1) ** i, 0, 0), r0=.0045, r1=.0016, col="#7c6a4e", col2="#8d7d58", lift=.6, taper=.35)
+        r = T.r; young = rng_of("carob young", i); S = ramify(T, (.34, .30, .27)[i], (3, 3, 2)[i], (.19, .20, .20)[i], ang=(34, 60), t=(.2, .8), bend=(.35 * (-1) ** i, 0, 0), r0=.0045, r1=.0016, col="#64543f", col2="#75683f", lift=.6, taper=.35)
         for c in S:
             n = max(3, int(np.linalg.norm(np.diff(c, axis=0), axis=1).sum() / .050))
-            for j in range(n + 1): t = min(1, .22 + .78 * (j + .5) / n); p, d = at(c, t); carob_leaf(T, p, sd(d, r.uniform(38, 72) * (1 if j < n else .3), 1 if j % 2 else -1, r.normal() * .6 + .1), r.uniform(.11, .17) * (1 - .15 * t), tone(r, .76, 1.12))
+            for j in range(n + 1): t = min(1, .22 + .78 * (j + .5) / n); p, d = at(c, t); new = t > .8 and young.random() < .2; carob_leaf(T, p, sd(d, r.uniform(38, 72) * (1 if j < n else .3), 1 if j % 2 else -1, r.normal() * .6 + .1), r.uniform(.11, .17) * (1 - .15 * t) * (.8 if new else 1), tone(r, .76, 1.12), "carob_new" if new else "carob", young.uniform(-.35, .65))
 
 
 for _i in range(3):
@@ -243,7 +246,7 @@ def _(T):
 def main(names):
     for n, c in CELLS.items():
         if names and not any(n.startswith(q) for q in names): continue
-        T = Twig(n); c["f"](T); save(n, photograph(T, c["ppm"], c.get("win")))
+        T = Twig(n); c["f"](T); save(n, photograph(T, **{k: v for k, v in c.items() if k != "f"}))
 
 
 def sheet(out, names, h=560, maps=("rgb", "n", "ao")):

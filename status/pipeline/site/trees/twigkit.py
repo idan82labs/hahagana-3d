@@ -106,16 +106,18 @@ def bleed(rgb, w):
     return o.reshape(rgb.shape[0], rgb.shape[1], ch)
 
 
-def photograph(T, ppm, win=None, ss=4, pad=.004, ao_dirs=96, ao_res=448, ao_albedo=.22, back=.35, soft=.35):
-    """T = Twig -> dict of float pictures; win = (x0, y0, x1, y1) metres (default: bounds)"""
+def photograph(T, ppm, win=None, ss=4, pad=.004, ao_dirs=96, ao_res=448, ao_albedo=.22, back=.35, soft=.35, rim=0.0, bump=1.0):
+    """T = Twig -> dict of float pictures; win = (x0, y0, x1, y1) metres (default: bounds); back = floor of the occlusion; rim = how dark a leaf gets close under the edge of the one above it (light from the front only, so it shows in the sun too); bump = gain of the slopes in the normal picture"""
     A, F = T.arrays() if isinstance(T, Twig) else T; P = A[:, :3]
     if win is None: win = (P[:, 0].min() - pad, P[:, 1].min() - pad, P[:, 0].max() + pad, P[:, 1].max() + pad)
     x0, y0, x1, y1 = win; W, H = max(8, int(round((x1 - x0) * ppm))), max(8, int(round((y1 - y0) * ppm))); k = ppm * ss; S = np.column_stack([(P[:, 0] - x0) * k, (y1 - P[:, 1]) * k, P[:, 2] * k]); I, B, Z = zraster(W * ss, H * ss, S, F); hit = I >= 0; f = F[I[hit]]; b = B[hit]; w = np.column_stack([1 - b.sum(1), b]).astype(np.float32)
     A32 = A.astype(np.float32); a = A32[f[:, 0]] * w[:, :1] + A32[f[:, 1]] * w[:, 1:2] + A32[f[:, 2]] * w[:, 2:]; a[:, 11] = A32[f[:, 0], 11]; a[:, 12] = A32[f[:, 0], 12]; N = unit(a[:, 3:6]); front = N[:, 2] >= 0; N = np.where(front[:, None], N, -N); col, ro, tr = shade(a.astype(float), front, N)
     # occlusion at full pixel resolution (one position per pixel is enough)
-    q = np.zeros((H * ss, W * ss), bool); q[ss // 2::ss, ss // 2::ss] = True; pick = q[hit]; o = occlusion(a[pick, :3], N[pick], P, F, ao_dirs, ao_res, .0012, .0008); yy, xx = np.nonzero(hit & q); ao = np.ones((H, W), np.float32); wa = np.zeros((H, W), np.float32); ao[yy // ss, xx // ss] = back + (1 - back) * o; wa[yy // ss, xx // ss] = 1; ao = bleed(ao[..., None], wa)[..., 0]
+    q = np.zeros((H * ss, W * ss), bool); q[ss // 2::ss, ss // 2::ss] = True; pick = q[hit]; o = occlusion(a[pick, :3], N[pick], P, F, ao_dirs, ao_res, .0012, .0008); yy, xx = np.nonzero(hit & q); wa = np.zeros((H, W), np.float32); wa[yy // ss, xx // ss] = 1
+    def spread(v): g = np.ones((H, W), np.float32); g[yy // ss, xx // ss] = v; return bleed(g[..., None], wa)[..., 0]
+    ao = spread(back + (1 - back) * o); near = 1 - rim * (1 - spread(occlusion(a[pick, :3], np.broadcast_to(UP, N[pick].shape), P, F, ao_dirs // 2, ao_res, .0012, .0008, .55))) if rim else 1.0
     def down(v): g = np.zeros((H * ss, W * ss, v.shape[1]), np.float32); g[hit] = v; return cv2.resize(g, (W, H), interpolation=cv2.INTER_AREA).reshape(H, W, -1)
-    cov = down(np.ones((len(a), 1)))[..., 0]; c = np.maximum(cov, 1e-6)[..., None]; rgb = down(col) / c; n = down(N) / c; rt = down(np.column_stack([ro, tr])) / c; m = np.clip(cov * 8, 0, 1); ao = np.clip(ao, 0, 1); rgb = bleed(rgb, m) * (1 - ao_albedo * (1 - ao))[..., None]; n = unit(bleed(n, m)); rt = bleed(rt, m)
+    cov = down(np.ones((len(a), 1)))[..., 0]; c = np.maximum(cov, 1e-6)[..., None]; rgb = down(col) / c; n = down(N) / c; rt = down(np.column_stack([ro, tr])) / c; m = np.clip(cov * 8, 0, 1); ao = np.clip(ao, 0, 1); rgb = bleed(rgb, m) * ((1 - ao_albedo * (1 - ao)) * near)[..., None]; n = unit(bleed(n, m) * (bump, bump, 1)); rt = bleed(rt, m)
     if soft: cov = np.clip(cov * (1 - soft) + cv2.GaussianBlur(cov, (0, 0), .8) * soft, 0, 1)
     return dict(rgb=rgb.astype(np.float32), a=cov.astype(np.float32), n=n.astype(np.float32), ao=ao.astype(np.float32), r=rt[..., 0], t=rt[..., 1], win=np.array(win, float))
 

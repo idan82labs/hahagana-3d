@@ -27,7 +27,8 @@ def skin(b, P, face, mask, tint=(1, 1, 1)):
     for c, n in ((0, "head_"), (1, "hand_"), (2, "limb_"), (3, "limb_")):
         t = np.flatnonzero(k == c); q = uv[w[t]].reshape(-1, 2)
         if c == 1: q = q.copy(); q[:, 0] = np.where(q[:, 0] > .5665, 1.133 - q[:, 0], q[:, 0])
-        if c == 3: q = np.tile([[.30, .60]], (len(q), 1)) + (q - q.mean(0)) * .1
+        if c == 3: # the picture ends at the ankle: each foot gets the skin found there
+            left = np.repeat(b.p[f[t], 0].mean(1) > 0, 3); ring = np.isin(f[k == 2], f[t]); a, x = uv[w[k == 2][ring]], b.p[f[k == 2][ring], 0]; q = np.where(left[:, None], a[x > 0].mean(0), a[x < 0].mean(0)) + (q - q.mean(0)) * .05
         U[t] = atlas.cell(n + face)(q).reshape(-1, 3, 2)
         if c == 0: U[t] = inside(U[t], f[t], w[t])
     m = mask & (k >= 0); q = np.round(U.reshape(-1, 2), 6); _, i, inv = np.unique(np.concatenate([w.reshape(-1, 1), np.repeat(k, 3)[:, None]], 1), axis=0, return_index=True, return_inverse=True); r = Mesh(p, f, q[i], inv.reshape(-1, 3), SKIN); r.keep = np.ones(len(p), F32); L = rims(b)
@@ -35,7 +36,7 @@ def skin(b, P, face, mask, tint=(1, 1, 1)):
     r = r.faces(m); r.c[:, :3] = tint; return r
 
 
-def inside(U, f, w, by=3.0):
+def inside(U, f, w, by=5.0):
     """the picture is cut open down the back of the head; along the cut its colours fade: there the texture points move `by` pixels inwards"""
     e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1); g = np.concatenate([w[:, [0, 1]], w[:, [1, 2]], w[:, [2, 0]]]); g = np.sort(g, 1); k = np.unique(np.concatenate([e, g], 1), axis=0); n = np.unique(k[:, :2], axis=0, return_counts=True, return_inverse=True); cut = np.unique(k[n[2][n[1].ravel()] > 1][:, 2:]); m = np.zeros(w.max() + 1, bool); m[cut] = True; uv = np.zeros((w.max() + 1, 2)); uv[w.ravel()] = U.reshape(-1, 2); s, c = np.zeros_like(uv), np.zeros(len(uv))
     for i in range(3):
@@ -92,7 +93,7 @@ def comb(q, f, uv, W, rows=29):
 
 
 def bob(q, f, uv, W, name, tint, c):
-    """the shell of a bob woven anew from its strands: parting closed (the picture starts below its transparent edge there), both halves with their own part of the picture (one seam down the middle of the back), a lip along the face. m.table: numbers of points and texture points"""
+    """the shell of a bob woven anew from its strands: parting closed (the picture starts below its transparent edge there), both halves with their own part of the picture (one seam down the middle of the back). m.table: numbers of points and texture points"""
     X_, y = comb(q, f, uv, W); y[0] = y[0] * .4 + y[1] * .6; n, k = X_.shape[:2]; h = n // 2; mid = (X_[:h, 0] + X_[:h:-1, 0]) / 2; X_[:h, 0] = mid; X_[:h:-1, 0] = mid; I = np.arange(n * k).reshape(n, k); I[:h:-1, 0] = I[:h, 0]; x0, x1 = uv[:, 0].min(), uv[:, 0].max(); side = lambda s: np.stack(np.broadcast_arrays(np.linspace(x0, x1, h + 1)[:, None], y), 2); U = np.concatenate([side(0), side(1)]).reshape(-1, 2); J = np.arange((2 * h + 2) * k).reshape(2 * h + 2, k); m = Mesh(X_.reshape(-1, 3), np.zeros((0, 3), int), atlas.cell(name)(U), None, HAIRM); m.table = (I, J); f, w = weave(m, range(h + 1), range(k)); nn = normals(m.p, f)
     if (nn * (m.p - c))[np.unique(f)].sum() < 0: m.table = (I[::-1], J[::-1]); f, w = weave(m, range(h + 1), range(k))
     m.f, m.w = np.asarray(f, I32), np.asarray(w, I32); m.n = unit(normals(m.p, m.f) * .55 + unit(m.p - c) * .6).astype(F32); m.c = np.ones((len(m.p), 4), F32); m.c[:, :3] = tint; return m
@@ -122,11 +123,11 @@ def hair(b, P, style, color, target=900, lift=0.0):
     p, F, uv, W, w = bound(b, PACK / "hair" / style); c0 = b.head["eye.L"] * [0, 1, 1] + [0, -.085, .015]; q = P.skin(p, w); R, o = P.bone("head"); c = (c0 - b.head["head"]) @ R.T + o; f = F; uv = vd(uv); pic = "hair_" + atlas.SAME.get(style, style); tint = np.asarray(color) / .46
     if "bob" in style: return bob((p - b.head["head"]) @ R.T + o, f, uv, W, pic, tint, c) # turns with the head as a whole: tied to the neck, the tips stayed behind and bent every strand sideways
     if style == "long01": l = pieces(np.concatenate([f[:, :2], f[:, 1:]]), len(q))[f[:, 0]]; k = l == np.bincount(l).argmax(); f, W = f[k], W[k] # only the closed shell: the 17 thin strips over it break into slits and shards when they lose triangles
-    n = normals(q, f); fn = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]]); out = unit(q - c); flip = (fn * out[f].mean(1)).sum(1) < 0; f = np.where(flip[:, None], f[:, ::-1], f); W2 = np.where(flip[:, None], W[:, ::-1], W); m = Mesh(q, f, atlas.cell(pic)(uv), W2, HAIRM)
-    # inner layers that nobody sees
+    n = normals(q, f); fn = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]]); out = unit(q - c); l = pieces(np.concatenate([f[:, :2], f[:, 1:]]), len(q))[f[:, 0]]; flip = np.bincount(l, (fn * out[f].mean(1)).sum(1))[l] < 0; f = np.where(flip[:, None], f[:, ::-1], f); W2 = np.where(flip[:, None], W[:, ::-1], W); m = Mesh(q, f, atlas.cell(pic)(uv), W2, HAIRM)
+    # pieces are turned as a whole: face by face, neighbours faced opposite ways where long hair falls inwards. Then: inner layers that nobody sees
     B = Bvh(q, f); ce = q[f].mean(1); nn = unit(np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])); seen = np.zeros(len(f)); rng = np.random.default_rng(3); D = unit(rng.standard_normal((40, 3)))
     for d in D: s = np.sign(nn @ d); o_ = ce + nn * (s * 8e-4)[:, None]; t, _, _ = B.rays(o_, np.tile(d, (len(f), 1)), .5); seen += (t < 0)
-    m = m.faces(seen > 2); m.n = unit(normals(m.p, m.f) * .55 + unit(m.p - c) * .6).astype(F32); m.c[:, :3] = tint; m = m.decimate(target, kn=5e-4, border=6.0) if m.tris > target else m; return m
+    m = m.faces(seen > 2); n, r = normals(m.p, m.f), unit(m.p - c); m.n = unit(n * .55 + r * .6 * (smoothstep(0, .6, (n * r).sum(1))[:, None] if style == "long01" else 1)).astype(F32); m.c[:, :3] = tint; m = m.decimate(target, kn=5e-4, border=6.0) if m.tris > target else m; return m
 
 
 def shoes(b, P, kind, tint=(1, 1, 1), target=560):

@@ -8,7 +8,7 @@
 //   12 in office rows: rgb colour of the lamps against their row in the material table, luminance 1; a colour temperature in kilokelvin
 import * as THREE from 'three';
 import { G } from './globals.js';
-import { MW, MH } from './mat_maps.js';
+import { MW, MH } from './mat_maps.js'; // size of a layer of uMapArr
 import { GLASS_LINE } from './glsl/uber_light.glsl.js';
 import { loadPlan } from '../nav/plan.js';
 import { helper } from '../core/native.js';
@@ -43,6 +43,28 @@ export function simplify(p, tol) {
   const run = (i, j) => { let w = tol, k = -1; for (let q = i + 1; q < j; q++) { const d = off(p[q % n], p[i % n], p[j % n]); if (d > w) { w = d; k = q; } } return k < 0 ? [p[i % n]] : [...run(i, k), ...run(k, j)]; }; return far ? [...run(0, far), ...run(far, n)] : p;
 }
 
+/** Walls seen from above: how far it is to the next opaque one, for the lamps in a mirror (clearWay() in uber_light.glsl.js). One plan per tile: the ground floor with 15 cm, the parts between the offices of L01 to L06
+ *  (L07 to L10 have the plan of L06) with 25 cm per cell. A byte is 1/32 m less than 8 m: 255 = in a wall, 0 = 8 m and more. xf: uv = xz of the storey * xy + zw. Glass and what is lower than 2.2 m is no wall, doors are shut */
+export function wallMap(plans) {
+  const px = new Uint8Array(MW * MH), xf = [];
+  for (let i = 0; i < 7; i++) {
+    const p = plans[i], c = i ? .25 : .15, w = i ? 200 : 512, h = i ? 116 : 296, X = i ? 5 : -2, Y = i ? 1 : -2, tx = !i ? 0 : i < 5 ? 512 : (i - 5) * 200, ty = !i ? 0 : i < 5 ? (i - 1) * 116 : 320; if (!p?.walls?.length || !(p.outline?.length > 2)) { xf.push([0, 0, 0, 0]); continue; }
+    const d = new Float32Array(w * h), far = 8 / c + 1;
+    /** cells between the edges of a polygon */
+    const fill = (poly, v) => { const y1 = Math.min(h - 1, Math.floor((Math.max(...poly.map(q => q[1])) - Y) / c)); for (let j = Math.max(1, Math.floor((Math.min(...poly.map(q => q[1])) - Y) / c)); j < y1 + 1 && j < h - 1; j++) { const y = Y + (j + .5) * c, cut = []; for (const [a, b] of segs(poly)) if ((a[1] > y) !== (b[1] > y)) cut.push(((b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] - X) / c - .5); cut.sort((a, b) => a - b); for (let k = 0; k + 1 < cut.length; k += 2) d.fill(v, j * w + Math.max(1, Math.ceil(cut[k])), j * w + Math.min(w - 1, Math.ceil(cut[k + 1]))); } };
+    const line = (a, b, t) => { const r = Math.max(t / 2, c * .51), dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9, i0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - r - X) / c)), i1 = Math.min(w - 1, Math.floor((Math.max(a[0], b[0]) + r - X) / c)), j0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - r - Y) / c)), j1 = Math.min(h - 1, Math.floor((Math.max(a[1], b[1]) + r - Y) / c));
+      for (let j = j0; j <= j1; j++) for (let x = i0; x <= i1; x++) { const qx = X + (x + .5) * c - a[0], qy = Y + (j + .5) * c - a[1], s = Math.min(1, Math.max(0, (qx * dx + qy * dy) / L2)), ex = qx - s * dx, ey = qy - s * dy; if (ex * ex + ey * ey <= r * r) d[j * w + x] = 0; } };
+    fill(p.outline, far); // outside: solid, like the rim of the tile
+    for (const q of p.walls) if (q.kind !== 'partition_glass' && q.kind !== 'parapet' && !(q.h < 2.2)) line(q.a, q.b, q.t || .1);
+    for (const q of p.solids || []) if (q.poly) { fill(q.poly, 0); for (const [a, b] of segs(q.poly)) line(a, b, 0); } else if (q.r) line(q.c, q.c, 2 * q.r);
+    const A = .9239, B = 1.3066; // steps to the side and across the corner: at most 8 % too short, never too long
+    for (let y = 1; y < h - 1; y++) for (let k = y * w + 1, e = k + w - 2; k < e; k++) { let m = d[k]; if (m === 0) continue; const a = d[k - 1] + A, b = d[k - w] + A, q = d[k - w - 1] + B, r = d[k - w + 1] + B; if (a < m) m = a; if (b < m) m = b; if (q < m) m = q; if (r < m) m = r; d[k] = m; }
+    for (let y = h - 2; y > 0; y--) for (let k = y * w + w - 2, e = k - w + 2; k > e; k--) { let m = d[k]; if (m === 0) continue; const a = d[k + 1] + A, b = d[k + w] + A, q = d[k + w + 1] + B, r = d[k + w - 1] + B; if (a < m) m = a; if (b < m) m = b; if (q < m) m = q; if (r < m) m = r; d[k] = m; }
+    for (let y = 0, k = 0, g = c * 32; y < h; y++) for (let o = (ty + y) * MW + tx, e = o + w; o < e; o++, k++) { const m = (d[k] - .5) * g; px[o] = m <= 0 ? 255 : m >= 255 ? 0 : 255.5 - m; }
+    xf.push([1 / (c * MW), -1 / (c * MH), (tx - X / c) / MW, (ty - Y / c) / MH]);
+  }
+  return { px, xf };
+}
 /** which office lies behind the facade, in runs along the outline of a storey: [metres from its first corner, office]. Partitions, piers and corners go half and half to their neighbours */
 export function behindFacade(o, list) {
   const turn = Math.sign(area(o)), raw = [], out = []; let S = 0, last = null, end = 0;
@@ -71,7 +93,7 @@ function rgb9e5(r, g, b) { const M = Math.max(r, g, b); if (!(M > 1e-6)) return 
 
 export function createLight(ctx, U, rows, maps_, store) {
   const { renderer, assets } = ctx, gl = renderer.getContext(), nOff = rows, levels = ctx.levels.levels, plans = [], outlines = Array.from({ length: LV }, () => OUTLINE), usual = behindGlass(OUTLINE), tests = outlines.map(() => usual);
-  const off = store || new Float32Array(OW * (nOff + LV) * 4), offTex = new THREE.DataTexture(off, OW, nOff + LV, THREE.RGBAFormat, THREE.FloatType); U.uOffData.value = offTex;
+  const off = store || new Float32Array(OW * (nOff + LV) * 4), offTex = new THREE.DataTexture(off, OW, nOff + LV, THREE.RGBAFormat, THREE.FloatType); U.uOffData.value = offTex; U.uWallXf = { value: Array.from({ length: 7 }, () => new THREE.Vector4()) };
   const rooms = Array.from({ length: nOff + LV }, () => null);
   // ---------- lamps: colour and level come from the rows of the material table, nothing here has numbers of its own
   const lampRow = id => { const e = ctx.matDefs?.[id]?.emit; return new THREE.Color(e?.color || '#000000').multiplyScalar(e?.knits || 0).toArray(); }, roomRgb = lampRow('lamp_office').map((v, i, a) => (a[i] || 1) / (Math.max(...a) || 1));
@@ -221,9 +243,19 @@ export function createLight(ctx, U, rows, maps_, store) {
     for (let pass = 0; pass < 3; pass++) { const add = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; if (open[k]) continue; let s = 0, x = 0, z = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const q = k + b * n + a; if (i + a >= 0 && i + a < n && j + b >= 0 && j + b < n && open[q]) { s++; x += hx[q]; z += hz[q]; } } if (s) add.push([k, x / s, z / s]); } for (const [k, x, z] of add) { hx[k] = x; hz[k] = z; open[k] = 1; } }
     for (let k = 0; k < n * n; k++) { px[k * 4] = 127.5 + hx[k] * 170; px[k * 4 + 1] = 127.5 + hz[k] * 170; } return px;
   }
+  /** light (kilolux) that a lamp of the list below throws on level ground, dx, dz from its foot, h below it, R = reach; q = dx² + dz² */
+  const throwOf = (p, dx, dz, h, R, q) => { const fx = p.fx ?? 0, fz = p.fz ?? 0, side = Math.max(0, (p.side ?? 0) - Math.hypot(fx, fz) / Math.PI) /* evenly round the lamp */, r2 = q + h * h + .1; /* a texel is .62 m wide: the pool of a low lamp is as wide as that */ return ((p.cd ?? 3.2) * h + side * Math.sqrt(q) + Math.max(0, fx * dx + fz * dz)) * h / (r2 * r2) * Math.max(0, 1 - q / (R * R)) * 1.15; };
+  /** all lamps outside; who throws shadows of its own (world/site_traffic.js) asks for those that count at a place */
+  const posts = { list: [], /** goes up when lamps come or go */ turn: 0,
+    /** writes the n strongest lamps on the ground at (x, y, z) into out from o on: x, y, z, kilolux at this place times the fourth power of the distance; the rest is 0 */
+    strongest(x, y, z, out, o, n = 2) {
+      out.fill(0, o, o + n * 4); const best = new Float64Array(n);
+      for (const p of posts.list) { const dx = x - p.x, dz = z - p.z, q = dx * dx + dz * dz, h = Math.max(.4, p.y - y), R = Math.max(h, 2) * 5; if (q > R * R || p.y < y + .3) continue; const e = throwOf(p, dx, dz, h, R, q); let i = n; while (i > 0 && e > best[i - 1]) i--; if (i === n) continue; for (let j = n - 1; j > i; j--) { best[j] = best[j - 1]; out.copyWithin(o + j * 4, o + j * 4 - 4, o + j * 4); } best[i] = e; const r2 = q + h * h; out[o + i * 4] = p.x; out[o + i * 4 + 1] = p.y; out[o + i * 4 + 2] = p.z; out[o + i * 4 + 3] = e * r2 * r2; }
+    } };
   /** lamps outside: [{x, y, z (world), ground = 0, cd = kilocandela straight down, side = kilocandela towards the horizon, mean of all directions (lanterns, bollards), fx, fz = kilocandela of the lenses that look one way}] */
   function addStreetLamps(list, sign = 1) {
-    for (const p of list) { const h = Math.max(.4, p.y - (p.ground ?? 0)), R = Math.max(h, 2) * 5, cd = p.cd ?? 3.2, fx = p.fx ?? 0, fz = p.fz ?? 0, side = Math.max(0, (p.side ?? 0) - Math.hypot(fx, fz) / Math.PI) /* evenly round the lamp */, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, r2 = q + h * h + .1; /* a texel is .62 m wide: the pool of a low lamp is as wide as that */ const e = sign * (cd * h + side * Math.sqrt(q) + Math.max(0, fx * dx + fz * dz)) * h / (r2 * r2) * Math.max(0, 1 - q / (R * R)) * 1.15, o = j * ON + i; street[o] = Math.max(0, street[o] + e); if (from) { const c = e / Math.max(h, Math.sqrt(q) / SIDE); from[0][o] -= dx * c; from[1][o] -= dz * c; } } }
+    posts.turn++; for (const p of list) { if (sign > 0) posts.list.push(p); else { const i = posts.list.findIndex(q => q.x === p.x && q.y === p.y && q.z === p.z); if (i >= 0) posts.list.splice(i, 1); }
+      const h = Math.max(.4, p.y - (p.ground ?? 0)), R = Math.max(h, 2) * 5, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, e = sign * throwOf(p, dx, dz, h, R, q), o = j * ON + i; street[o] = Math.max(0, street[o] + e); if (from) { const c = e / Math.max(h, Math.sqrt(q) / SIDE); from[0][o] -= dx * c; from[1][o] -= dz * c; } } }
     outDirty = true;
   }
   // ---------- reflection proxy of the building: outline prism + emission map (perimeter x height), painted from the plan and the facade heights
@@ -252,6 +284,6 @@ export function createLight(ctx, U, rows, maps_, store) {
     if (from) { const px = new Uint8Array(ON * ON * 4), [a, b, c, d] = from, put = (o, x, z, m) => { const q = 127.5 / Math.max(SIDE * Math.max(m, 1e-5), Math.hypot(x, z)); px[o] = 128 + x * q; px[o + 1] = 128 + z * q; }; for (let k = 0; k < ON * ON; k++) { put(k * 4, a[k], b[k], street[k]); put(k * 4 + 2, c[k], d[k], spill[k]); } maps_.put(12, 0, 0, ON, ON, px); if (hidden) { maps_.put(12, ON, 0, 129, 129, hidden); hidden = null; } } }
 
   /** resolves when the plans are known; prepare() uses the outlines to tell inside from outside. A floor without a plan keeps the typical outline */
-  const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { buildRooms(); buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });
-  return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); }, addCeiling, addLamp, addStreetLamps, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => level >= 0 && level < 11 && tests[level](x, y), /** dimmer of an office, for places that only know where they are */ dim(i, k) { if (i >= 0 && i < nOff) { off[(i * OW + 10) * 4 + 3] = k; offTex.needsUpdate = true; } }, invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
+  const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { buildRooms(); { const w = wallMap(plans); w.xf.forEach((v, i) => U.uWallXf.value[i].set(...v)); maps_.walls?.(w.px); } buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });
+  return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); }, addCeiling, addLamp, addStreetLamps, posts, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => level >= 0 && level < 11 && tests[level](x, y), /** dimmer of an office, for places that only know where they are */ dim(i, k) { if (i >= 0 && i < nOff) { off[(i * OW + 10) * 4 + 3] = k; offTex.needsUpdate = true; } }, invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
 }

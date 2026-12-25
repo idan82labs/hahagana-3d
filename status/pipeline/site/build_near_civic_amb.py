@@ -35,11 +35,11 @@ def garage():
     fin(p, -.5, -.1, .42, .08, 8.35, 9.2, ZF0, ZF1, [(1.4, 3.35, 0, Z(6.25))], "fne"); dr = Face(L(-.5, 3.35), L(-.5, 1.4)); gd = gm.top_z(*dr.xy(dr.L / 2, .4)); door(p, ID, dr, 0, dr.L, gd, Z(6.25), "civ_door_grey", leaves=2, depth=.12, frame="civ_door_grey")
     fin(p, UW + .1, UW + .6, 1.0, -.1, 7.9, 8.65, ZF0, ZF1 - .1, [(2.2, 4.3, 0, Z(6.3)), (4.9, 7.0, 0, Z(6.3))], "fsw")
     # front: stone panel, pier, beam with small white bay plates
-    stones(p, f, .0, 2.4, g0 - .3, zb0, [(.55, 1.15, Z(4.4), Z(4.85))], zg=g0, key="amf", ch=.3, ln=.6); louvre(p, f, .55, 1.15, Z(4.4), Z(4.85)); e = Face(f.P(2.4, 0)[:2], f.P(2.4, 0, -.45)[:2]); stones(p, e, 0, .45, g0 - .3, zb0, zg=g0, key="amg", ch=.3); bk = Face(f.P(2.4, 0, -.45)[:2], f.P(0, 0, -.45)[:2]); plain(p, "civ_plaster_wall", bk, 0, 2.4, g0 - .3, Z(7.4), zg=g0, tint=(.7, .7, .7))
+    stones(p, f, .0, 2.4, g0 - .3, zb0, [(.55, 1.15, Z(4.4), Z(4.85))], zg=g0, key="amf", ch=.3, ln=.6); louvre(p, f, .55, 1.15, Z(4.4), Z(4.85)); e = Face(f.P(2.4, 0)[:2], f.P(2.4, 0, -.45)[:2]); stones(p, e, 0, .45, g0 - .3, zb0, zg=g0, key="amg", ch=.3); stones(p, Face(f.P(0, 0, -.45)[:2], f.P(0, 0)[:2]), 0, .45, g0 - .3, zb0, zg=g0, key="amh", ch=.3); bk = Face(f.P(2.4, 0, -.45)[:2], f.P(0, 0, -.45)[:2]); plain(p, "civ_plaster_wall", bk, 0, 2.4, g0 - .3, Z(7.4), zg=g0, tint=(.7, .7, .7))
     for s0, s1, v0, v1 in ((8.45, 9.0, 0, .55), (8.45, 9.0, 5.0, 5.5), (13.0, 13.45, 5.0, 5.45), (13.95, 14.4, 2.6, 3.05)):
         r = [L(s0, v0), L(s1, v0), L(s1, v1), L(s0, v1)]; r = ccw(r)
         for i in range(4): a = Face(r[i], r[(i + 1) % 4]); stones(p, a, 0, a.L, g0 - .3, zb0 if v0 == 0 else Z(7.45), zg=g0, key=f"amp{s0}{i}", ch=.3, ln=.5)
-    fbox(p, "civ_plaster_wall", f, -.05, UW + .05, zb0, zb1, -.45, .04, "FKTB", [(.82, .82, .82, .8), (.82, .82, .82, .8), (.95, .95, .95, 1), (.95, .95, .95, 1)]); fbox(p, "civ_coping", f, -.05, UW + .05, zb1, max(zb1 + .1, roofz(0, .3) + .08), -.3, .1, "FKTB", (.6, .58, .55, 1))
+    fbox(p, "civ_plaster_wall", f, -.05, UW + .05, zb0, zb1, -.45, .04, "FKLRTB", [(.82, .82, .82, .8), (.82, .82, .82, .8), (.95, .95, .95, 1), (.95, .95, .95, 1)]); fbox(p, "civ_coping", f, -.05, UW + .05, zb1, max(zb1 + .1, roofz(0, .3) + .08), -.3, .1, "FKLRTB", (.6, .58, .55, 1))
     for s in (4.2, 6.85, 10.65, 13.5): fbox(p, "civ_letters_white", f, s - .32, s + .32, zb0 - .08, zb0 + .16, .04, .07, "FLRTB")
     for s in (.7, 8.75): fbox(p, "metal_black", f, s - .09, s + .09, Z(6.4) if s < 1 else zb0 + .05, Z(6.62) if s < 1 else zb0 + .22, 0, .16, "FLRTB")
     # inside: red floor with drain channels, back and side walls, underside of the roof
@@ -67,7 +67,8 @@ def main_block():
     for a, b, c, e in ops[:6]: window(p, ID, ne, a, b, c, e, R, depth=.14, cols=2, grille="v" if e - c > 1.3 else None, lit=.35)
     a, b, c, e = ops[6]; door(p, ID, ne, a, b, c, e, "alu_dark", leaves=2, glazed=True, frame="alu_dark", R=R, depth=.18); fbox(p, "concrete_light", ne, a - .3, b + .3, c - .3, c, 0, 1.2, "FLRT")
     # frieze that projects over the windows, coping
-    ze = MT - .08; F2 = lambda f, k, s0=0, s1=None: (fbox(p, "civ_plaster_wall", f, s0, s1 or f.L, zfr, ze, -.02, .14, "FLR", [(.86, .85, .83, .85), (.86, .85, .83, .85), (.98, .98, .97, 1), (.98, .98, .97, 1)]), fbox(p, "civ_plaster_wall", f, s0, s1 or f.L, zfr - .001, zfr, 0, .14, "B", (.5, .5, .5, .45)))
+    ze = MT - .08; F2 = lambda f, k, s0=0, s1=None: (fbox(p, "civ_plaster_wall", f, s0, s1 or f.L, zfr, ze, -.02, .14, "FKLR" if k == 2 else "FLR", [(.86, .85, .83, .85), (.86, .85, .83, .85), (.98, .98, .97, 1), (.98, .98, .97, 1)]), fbox(p, "civ_plaster_wall", f, s0, s1 or f.L, zfr - .001, zfr, 0, .14, "B", (.5, .5, .5, .45)))
+    nw = Face(M[0], M[1]); plain(p, "civ_plaster_wall", nw, 0, nw.L, g - .3, ze, zg=g, tint=(.8, .8, .8))                         # towards the garage: shows beside the stone fin
     F2(ne, 0); g2 = fg(se); w = next(q for q in feats(ID, "window_rows") if np.allclose(q["a"], M[2], atol=.02)); W = [(w["s"][0] + i * w["pitch"], w["s"][0] + i * w["pitch"] + 1.2, *w["z"]) for i in range(5) if w["s"][0] + i * w["pitch"] + 1.2 < w["s"][1] + .1]; stones(p, se, 0, se.L, g2 - .3, zfr, W, zg=g2, key="ams", ch=.6, ln=1.2); F2(se, 1)
     for o in W: window(p, ID, se, *o, R, depth=.14, cols=2)
     g3 = fg(sw); W = [(12.4, 13.6, Z(4.8), Z(6.0)), (15.4, 16.6, Z(4.8), Z(6.0)), (18.2, 19.4, Z(4.8), Z(6.0))]; W = [o for o in W if o[1] < sw.L]; stones(p, sw, 0, sw.L, g3 - .3, zfr, W, zg=g3, key="amw", ch=.6, ln=1.4); F2(sw, 2)

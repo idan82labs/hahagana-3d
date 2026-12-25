@@ -9,6 +9,13 @@ from twigkit import bleed
 
 SETS = {"near": dict(name="atlas_trees", size=(4096, 2048), pad=5, dirs=(CELL,), sub=(0, 1, 1), ao=.5, scale=.86), "far": dict(name="atlas_trees_far", size=(2048, 2048), pad=4, dirs=(FAR,), sub=(0, 1, 1), ao=1, scale=1)}
 
+# shade between the leaves of a card, by the start of its name: (gain of the occlusion, how much of it also goes into the colour: the renderer dims only sky light with the occlusion, but in the sun leaves shade each other too, spread of the pattern in the small levels or None).
+# Pictures with a floor of .35 under the occlusion (twigkit.photograph) get the true visibility back with 1 / .65: .4 to .6 where leaves lie over each other
+SHADE = {"carob": (1, 0, (0, .30, .38, .40, .36, .32, .28)), **{k: (1.54, .10, None) for k in ("ficus", "olive", "street", "euc", "jac")}}
+
+
+def shade_of(kind, n): return next((v for k, v in SHADE.items() if kind == "near" and n.startswith(k)), (SETS[kind]["ao"], 0, None))
+
 
 def files(kind): return {f.stem: f for d in SETS[kind]["dirs"] for f in sorted(d.glob("*.npz"))}
 
@@ -53,8 +60,8 @@ def small(z, w, h):
 def compose(kind="near"):
     S = SETS[kind]; L = lay(kind); P = S["pad"]; W, H = S["size"]; F = files(kind); A = np.zeros((H, W, 4), np.uint8); N = np.zeros((H, W, 3), np.uint8); M = np.zeros((H, W, 3), np.uint8); A[..., :3] = (70, 84, 46); N[:] = (128, 128, 255); M[:] = (255, 128, 0)
     for n, l in L["cells"].items():
-        z = small(np.load(F[n]), *l["rect"][2:]); x, y, w, h = l["rect"]; s = np.s_[y - P:y + h + P, x - P:x + w + P]; e = lambda q: np.pad(q, ((P, P), (P, P)) + ((0, 0),) * (q.ndim - 2), mode="edge")
-        A[s] = np.dstack([e(z["rgb"]), np.pad(z["a"], P)]); N[s] = e(z["n"]); M[s] = e(np.dstack([255 - (255 - z["ao"].astype(float)) * S["ao"], z["r"], z["t"]]).astype(np.uint8))
+        z = small(np.load(F[n]), *l["rect"][2:]); g, k, _ = shade_of(kind, n); o = np.clip(1 - (1 - z["ao"] / 255.) * g, 0, 1); z["rgb"] = z["rgb"] if not k else (lin2srgb(srgb2lin(z["rgb"] / 255.) * (1 - k * (1 - o))[..., None]) * 255 + .5).astype(np.uint8); x, y, w, h = l["rect"]; s = np.s_[y - P:y + h + P, x - P:x + w + P]; e = lambda q: np.pad(q, ((P, P), (P, P)) + ((0, 0),) * (q.ndim - 2), mode="edge")
+        A[s] = np.dstack([e(z["rgb"]), np.pad(z["a"], P)]); N[s] = e(z["n"]); M[s] = e(np.dstack([o * 255, z["r"], z["t"]]).astype(np.uint8))
     np.savez(ATL / f"{S['name']}.npz", albedo=A, normal=N, arh=M)
 
 
@@ -112,9 +119,11 @@ def relief(z, a):
     n = z["normal"].astype(np.float32) / 127.5 - 1; s = (z["arh"][..., 0].astype(np.float32) / 255) ** 2 * (.25 + .75 * np.clip(n @ np.array([-.42, .55, .72], np.float32), 0, 1)); return s / max(float((s * a).sum() / max(a.sum(), 1)), 1e-3)
 
 
-def contrast(Y, w, amount):
-    """factor per texel: the pattern Y (light x colour of the leaves) against its surroundings, brought to a spread of `amount`.  Averaging would leave one flat tone per card, and a card would read as one big leaf"""
-    b = lambda q: cv2.GaussianBlur(q, (0, 0), 2.2, borderType=cv2.BORDER_REPLICATE); c = Y * b(w) / np.maximum(b(Y * w), 1e-6) - 1; sd = math.sqrt(float((c * c * w).sum() / max(w.sum(), 1e-6))) + 1e-6; f = np.clip(1 + c * np.clip(amount / sd, .6, 4), .42, 2.0); return f * b(w) / np.maximum(b(f * w), 1e-6)
+def contrast(Y, w, amount, own=()):
+    """factor per texel: the pattern Y (light x colour of the leaves) against its surroundings, brought to a spread of `amount`.  Averaging would leave one flat tone per card, and a card would read as one big leaf.  own = (part of the picture, amount) for cards with a spread of their own"""
+    b = lambda q: cv2.GaussianBlur(q, (0, 0), 2.2, borderType=cv2.BORDER_REPLICATE); c = Y * b(w) / np.maximum(b(Y * w), 1e-6) - 1; gain = lambda c, w, a: np.clip(a / (math.sqrt(float((c * c * w).sum() / max(w.sum(), 1e-6))) + 1e-6), .6, 4); g = np.full_like(c, gain(c, w, amount))
+    for s, a in own: g[s] = gain(c[s], w[s], a)
+    f = np.clip(1 + c * g, .42, 2.0); return f * b(w) / np.maximum(b(f * w), 1e-6)
 
 
 def rougher(r, n, e, base=.62):
@@ -132,7 +141,7 @@ def chain(z, L, m, first=0, near=True, spread=(0, .10, .19, .26, .28, .28, .25))
             if m == "albedo":
                 b, e, c = a, int(np.log2(k)), X[0]
                 if k > 1 or not near: q = rects(L, k); b = leaves(cov, J, k, q, T); s = shown(b); print(f"level {k}: cover {cov.mean():.3f}, shown {s.mean():.3f}, single cards {np.round(np.percentile([s[t].mean() / max(cov[t].mean(), 1e-3) for t in q], [5, 50, 95]), 2)}", flush=True)
-                if e: c = c * contrast(X[1][..., 0], np.maximum(cov, .004), spread[min(e, len(spread) - 1)])[..., None]
+                if e: at = lambda v: v[min(e, len(v) - 1)]; own = [(s, at(v)) for n, s in zip(L, rects(L, k)) if near and (v := shade_of("near", n)[2]) and min(cov[s].shape) > 1]; c = c * contrast(X[1][..., 0], np.maximum(cov, .004), at(spread), own)[..., None]
                 o.append(np.dstack([lin2srgb(np.clip(c, 0, 1)), np.clip(b, 0, 1)]))
             elif m == "normal": o.append(X[0] / np.maximum(np.linalg.norm(X[0], axis=2, keepdims=True), 1e-6) * .5 + .5)
             else: Q = X[0]; o.append(np.clip(np.dstack([Q[..., 0], rougher(Q[..., 1], X[1], int(np.log2(k)), .62 if near else LEAFMAT["tree_far"][0]), Q[..., 2]]), 0, 1))

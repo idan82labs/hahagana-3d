@@ -217,9 +217,11 @@ def tilted(p, mat, f, s0, s1, z0, z1, d, R, amp=.006, col=(1, 1, 1, 1)):
     p.quad(mat, q(s0, z0, -1, -1), q(s1, z0, 1, -1), q(s1, z1, 1, 1), q(s0, z1, -1, 1), [(0, 0), (s1 - s0, 0), (s1 - s0, z1 - z0), (0, z1 - z0)], color=col)
 
 
-def reveal(p, mat, f, s0, s1, z0, z1, d0, d1, c0=.86, c1=.62, sill=True):
+def reveal(p, mat, f, s0, s1, z0, z1, d0, d1, c0=.86, c1=.62, sill=True, sides="LR"):
+    """faces of an opening; a side that is left out belongs to a window that goes round the corner"""
     A, B = (c0, c0, c0 * .97, .85), (c1, c1, c1 * .97, .5); P = f.P; C = [A, B, B, A]; D = [B, A, A, B]
-    p.quad(mat, P(s0, z0, d0), P(s0, z0, d1), P(s0, z1, d1), P(s0, z1, d0), color=C); p.quad(mat, P(s1, z0, d1), P(s1, z0, d0), P(s1, z1, d0), P(s1, z1, d1), color=D)
+    if "L" in sides: p.quad(mat, P(s0, z0, d0), P(s0, z0, d1), P(s0, z1, d1), P(s0, z1, d0), color=C)
+    if "R" in sides: p.quad(mat, P(s1, z0, d1), P(s1, z0, d0), P(s1, z1, d0), P(s1, z1, d1), color=D)
     p.quad(mat, P(s0, z1, d0), P(s0, z1, d1), P(s1, z1, d1), P(s1, z1, d0), color=C)
     if sill: p.quad(mat, P(s0, z0, d1), P(s0, z0, d0), P(s1, z0, d0), P(s1, z0, d1), color=D)
 

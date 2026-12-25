@@ -7,7 +7,7 @@
 //   layer 12    where the light of the lamps outside comes from (mat_light.js): horizontal parts per unit of the light on level ground, street lamps rg, shop fronts ba, 512 x 512 texels; beside it, x 512-640, y 0-128, rg: the share of the sky that the building hides from surfaces facing x and z. Only the finest level; computers only
 //   layer 6     fine mineral structure for close-ups (gritNoise in mat_textures.js), .48 x .32 m
 //   layer 7     soft undulation of floors, sheet metal and lacquer (waveNoise in mat_textures.js)
-//   layer 5 r, g  heights and hidden light for everything that stands outside: vehicles, shrubs, benches, trees (above their own ground); a = the blue-noise tile of the pipeline (64 x 64, repeated)
+//   layer 5 r, g  heights and hidden light for everything that stands outside: vehicles, shrubs, benches, trees (above their own ground); b = distance to the next wall inside, seven plans (wallMap() in mat_light.js); a = the blue-noise tile of the pipeline (64 x 64, repeated)
 // The height maps darken the floor under desks, chairs and cars and keep lamps from being mirrored "through" them. They are painted on the CPU from
 // small top-view stamps of the assets (instancer.js), one level per frame, a moment after the last change. Rust does it on another thread (`far` below, engine/crates/status-core/src/maps.rs); the
 // JavaScript here gives the same bytes and is for browsers without WebAssembly (test: src/core/test/maps.mjs).
@@ -44,8 +44,10 @@ export function createMaps(ctx, U) {
   let rust = null, round = 0; const tall = new Uint8Array(13), fail = e => ctx.report?.('maps', e), far = {
     model: m => rust.call('model', m).catch(fail),
     paint(level, things, walls) { rust.call('paint', { level, things, walls }, [things.buffer, walls.buffer]).then(({ out }) => { tall[level] = +out; }, fail); },
-    done() { const go = () => rust.call('layers').then(({ out }) => { for (const [l, px] of out) { if (!lean) heights[l] = px; pending.set(l, px); } U.uFurnOn.value.set(tall); }).catch(fail); return ctx.assets.track ? ctx.assets.track(`maps#${round++}`, go) : go(); }, // counts as loading
+    done() { const go = () => rust.call('layers').then(({ out }) => { for (const [l, px] of out) { if (l === 5) solid(px); if (!lean) heights[l] = px; pending.set(l, px); } U.uFurnOn.value.set(tall); }).catch(fail); return ctx.assets.track ? ctx.assets.track(`maps#${round++}`, go) : go(); }, // counts as loading
   };
+  /** walls of the storeys (one byte per texel) in the free channel of layer 5; they come once, the layer is sent again then */
+  let wall = null; const solid = px => { if (wall) for (let k = 0, o = 2; k < wall.length; k++, o += 4) px[o] = wall[k]; }, walls = px => { wall = px; tile = undefined; };
   /** tables that never change */
   const ready = helper(ctx).then(async h => {
     const N = 256; let t = null; if (h) try { t = (await h.call('noise', { w: MW, h: MH, n: N })).out; rust = h; } catch (e) { fail(e); } const [a, b, c, d] = t || [macroNoise(MW, MH), gritNoise(MW, MH), waveNoise(MW, MH), macroNoise(N, N)]; set(0, a); set(6, b); set(7, c); (U.uMacroTex ??= {}).value = macroTexture(N, d);
@@ -62,7 +64,7 @@ export function createMaps(ctx, U) {
     U.uFurnOn.value[level] = any ? 1 : 0; pending.set(L, a);
   }
   let tile; // noise tile in layer 5 a, as soon as the pipeline has made it
-  function noise() { const n = G.uBlueNoise?.value?.image, d = n?.width === 64 ? n.data : null; if (d === tile) return; tile = d; if (rust) { rust.call('tile', { px: d ? Uint8Array.from(d) : Uint8Array.from({ length: 4096 }, (_, k) => ((k & 63) * 97 + (k >> 6) * 57 + ((k & 63) * (k >> 6) >> 3) * 31) & 255) }); far.done(); return; } const a = heights[5] ??= new Uint8Array(MW * MH * 4); for (let j = 0, o = 3; j < MH; j++) for (let i = 0; i < MW; i++, o += 4) a[o] = d ? d[(j & 63) * 64 + (i & 63)] : (i * 97 + j * 57 + (i * j >> 3) * 31) & 255; pending.set(5, a); }
+  function noise() { const n = G.uBlueNoise?.value?.image, d = n?.width === 64 ? n.data : null; if (d === tile) return; tile = d; if (rust) { rust.call('tile', { px: d ? Uint8Array.from(d) : Uint8Array.from({ length: 4096 }, (_, k) => ((k & 63) * 97 + (k >> 6) * 57 + ((k & 63) * (k >> 6) >> 3) * 31) & 255) }); far.done(); return; } const a = heights[5] ??= new Uint8Array(MW * MH * 4); for (let j = 0, o = 3; j < MH; j++) for (let i = 0; i < MW; i++, o += 4) a[o] = d ? d[(j & 63) * 64 + (i & 63)] : (i * 97 + j * 57 + (i * j >> 3) * 31) & 255; solid(a); pending.set(5, a); }
   /** half the size, for phones; the noise tile in the free channel of layer 5 keeps its texels */
   const halved = (l, px) => { const out = new Uint8Array(GW * GH * 4), row = MW * 4; for (let j = 0, o = 0; j < GH; j++) for (let i = 0; i < GW; i++, o += 4) { const a = (2 * j * MW + 2 * i) * 4; for (let c = 0; c < 4; c++) out[o + c] = (px[a + c] + px[a + c + 4] + px[a + c + row] + px[a + c + row + 4] + 2) >> 2; if (l === 5) out[o + 3] = px[(j * MW + i) * 4 + 3]; } return out; };
   /** a rectangle of a layer that is only read at level 0: no mips are made */
@@ -70,7 +72,7 @@ export function createMaps(ctx, U) {
   function update() { noise(); if (rects.length) { bind(); for (const [l, x, y, w, h, px] of rects) gl.texSubImage3D(T, 0, x, y, l, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); rects.length = 0; } if (!pending.size) return; const t0 = tex ? performance.now() : Infinity; /* the first time everything */ bind();
     for (const [l, px] of pending) { gl.texSubImage3D(T, 0, 0, 0, l, GW, GH, 1, gl.RGBA, gl.UNSIGNED_BYTE, lean ? halved(l, px) : px); pending.delete(l); if (!ctx.deterministic && performance.now() - t0 > 2) break; } if (pending.size) return; /* the rest in the next frames */
     gl.generateMipmap(T); ctx.pipeline?.history?.soften?.(); }
-  return { set, put, furniture, shade, update, SITE, ready, get far() { return rust && far; }, /** pixels of a layer painted here, for tests */ peek: l => heights[l], get bytes() { return Math.round(GW * GH * 4 * LAYERS * 4 / 3); } };
+  return { set, put, walls, furniture, shade, update, SITE, ready, get far() { return rust && far; }, /** pixels of a layer painted here, for tests */ peek: l => heights[l], get bytes() { return Math.round(GW * GH * 4 * LAYERS * 4 / 3); } };
 }
 
 /** Parasols, floor lamps and small trees stand on a pole, wall units and pictures on nothing: the ground below them stays open. Returns the height above which their parts do not count for the stamp (Infinity: stands on its full plan) */

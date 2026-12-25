@@ -27,6 +27,7 @@ uniform sampler2D uAtlasAlb, uAtlasNrm, uAtlasArh;
 #endif
 vec4 mt(int k) { return texelFetch(uMatTex, ivec2(k, vMat), 0); }
 
+float gThin = 0.; // 1 on tubes and edges narrower than six pixels
 struct Surf {
   vec3 alb; vec3 N; vec3 Ng; vec3 T; vec3 F0; vec3 coatN; vec3 emit;
   vec2 own; // roughness of the material without its map, base and coat (1 = none)
@@ -143,6 +144,8 @@ Surf surface(vec3 V, float dist, float ssao) {
     #if QUALITY >= 1 && !defined(PREPASS) // the rays see the surface without it: neighbours share what they gather only if their normals agree
     if (code > 32767 && dist < 6. && uWear.y > 0.) { // structure below the size of a texel: mineral grain, pores drawn out along the fibre of wood (.5 x 9 mm), or tufts of fibres in cloth (.7 mm); its mips are neutral, so it needs no fade
       bool wood = (fl & F_PORES) != 0; mat2 R = wood ? mat2(1.) : mat2(.9063, .4226, -.4226, .9063); vec2 S = wood ? vec2(7.8, .67) : vec2(2.0833, 3.125) * (s.sheen > 0. ? 2.6 : 1.); float k = float(code >> 15) / 255., b = exp2(uMipBias); vec4 g = textureGrad(uMapArr, vec3(R * vUv * S, 6.), R * dux * S * b, R * duy * S * b) * 2. - 1.;
+      float fine = wood || s.sheen > 0. ? 0. : (1. - smoothstep(1., 2., dist)) * (1. - smoothstep(.36, .44, k)); // enlarged, the grains of 2 mm show as polygons: a second layer of .8 mm breaks them up into sand (the crystals of granite keep their facets)
+      if (fine > 0.) { const mat2 F = mat2(-.2666, 2.355, -2.355, -.2666); g = mix(g, g * .55 + .75 * (textureGrad(uMapArr, vec3(F * (R * vUv * S) + .37, 6.), F * (R * dux * S) * b, F * (R * duy * S) * b) * 2. - 1.), fine); }
       if (wood) { g.r = g.r < 0. ? g.r * 1.2 : g.r * .4; g.b *= .06; } float deep = smoothstep(.25, .7, m0.a); /* what is polished has its grain in the colour only, pores under lacquer are almost closed */
       t.alb *= 1. + g.r * k; t.dh = t.dh + (g.gb * R) * (k * (wood ? .16 : .45) * deep * turn / max(m3.z, .1)); t.arh.g += g.a * k * .3 * deep; t.arh.r *= 1. - max(g.a - .6, 0.) * k * deep; }
     #endif
@@ -191,7 +194,7 @@ Surf surface(vec3 V, float dist, float ssao) {
     s.coatN = normalize(mix(s.N, Ng + vec3(mac.a - .5, 0., mac2.r - .5) * .003, mix(.45, 1., pud))); s.N = normalize(mix(s.N, Ng, pud * .8)); rough = mix(rough, rough * .75, damp); ao = mix(ao, 1., pud * .7); s.cavity = mix(s.cavity, 1., pud); }
   s.own = (fl & F_WET) != 0 && uWet > .01 ? vec2(rough, s.coatRough) : vec2(m0.a, m1.z); if (s.coat <= .01) s.own.y = 1.;
 #if QUALITY >= 1 && !defined(FOLIAGE)
-  { vec3 a = dFdx(vN), b = dFdy(vN); float k = dot(a, a) + dot(b, b); if (k > .04) s.own = max(s.own, vec2(.4 + .16 * smoothstep(.04, .13, k))); } // tubes and rounded edges narrower than six to ten pixels: every ray meets another part of the room and no neighbour helps to average, so rods became dotted lines. They take the smooth light of the wide lobe
+  { vec3 a = dFdx(vN), b = dFdy(vN); float k = dot(a, a) + dot(b, b); if (k > .04) { gThin = smoothstep(.04, .13, k); s.own = max(s.own, vec2(.4 + .16 * gThin)); } } // tubes and rounded edges narrower than six to ten pixels: every ray meets another part of the room and no neighbour helps to average, so rods became dotted lines. They take the smooth light of the wide lobe
 #endif
   s.alb = alb; s.ao = clamp(ao, 0., 1.); s.rough = clamp(rough, LEAST, 1.); s.F0 = mix(vec3(.08 * m4.x), alb, s.metal);
   return s;

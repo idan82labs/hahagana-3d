@@ -158,8 +158,8 @@ def apron_parts(t, g, L, P, tint=1.0):
     q = PchipInterpolator(u, path)(np.linspace(0, u[-1], 33)); q[1:-1] = push(Bvh(S.g.x, S.g.f), q, .004)[1:-1]; m = ribbon(q, Bvh(S.g.x, S.g.f), .020, .0030, (0, 0), (1, 1, 1), g.mat); m.uv = np.stack([m.p[:, 0], m.p[:, 2]], 1).astype(F32); m.w = m.f.copy(); out.append(("small", m)); out.append(("small", S.ring((0, nk[1] - .01, g.wb + .004), (0, .05, 1), (0, -1, 0), (-.012, -.012, .012, .012), (.001, .005, .005, .001), g.mat, n=26, span=(-112, 112)))); return out
 
 
-def helmet(b, P, tint=(.035, .037, .042), n=28, rows=12):
-    """town helmet of a scooter rider: shell with a short peak, and a strap"""
+def helmet(b, P, tint=(.035, .037, .042), n=28, rows=12, strap=(13, 5)):
+    """town helmet of a scooter rider: shell with a short peak, and a strap; .coarse: the same for the middle distance"""
     eye = b.head["eye.L"] * [0, 1, 1]; top = b.p[:b.nb, 2].max(); c = np.array([0, eye[1] - .082, eye[2] + .030]); r = np.array([.094, .118, top - c[2] + .024]); U, V = np.linspace(0, 2 * np.pi, n + 1)[:-1], np.linspace(0, 1, rows + 1)[1:]; pts = [c + [0, 0, r[2]]]; face = smoothstep(.20, .50, np.cos(U - np.pi / 2))
     for v in V: a = np.radians(100) * v * (1 - .14 * face * smoothstep(.80, 1.0, v)); pts += list(c + np.stack([np.sin(a) * np.cos(U) * r[0], np.sin(a) * np.sin(U) * r[1], np.cos(a) * r[2] * np.ones(n)], 1))
     e = 1 + (rows - 1) * n; pts += [c + (np.array(q) - c) * [.90, .92, 1] + [0, 0, .002] for q in pts[e:e + n]]; f = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)]
@@ -167,7 +167,9 @@ def helmet(b, P, tint=(.035, .037, .042), n=28, rows=12):
         for i in range(n): a, d = 1 + k * n + i, 1 + k * n + (i + 1) % n; f += [(a, a + n, d + n), (a, d + n, d)]
     m = Mesh(on_head(b, P, np.array(pts)), np.array(f), np.tile(atlas.spot("white"), (len(pts), 1)), mat=ACC); m.c[:, :3] = tint
     if m.n[0] @ (P.bone("head")[0] @ np.array([0, 0, 1.0])) < 0: m.f = m.f[:, ::-1].copy(); m.w = m.w[:, ::-1].copy(); m.renormal()
-    chin = b.tail["jaw"]; ms = [m]; u = np.linspace(-1, 1, 13)[:, None]; path = np.concatenate([u * [.080, 0, 0]], 1) + np.array([0, chin[1] - .045, chin[2] - .008]) + (np.abs(u) ** 2.2) * np.array([0, -.004, eye[2] - chin[2] + .010]); path = push(t_bv(b), path, .003); ms.append(tube(on_head(b, P, path), .008, atlas.spot("white"), (.02, .02, .022), n=5, flat=.2)); return merge(ms)
+    chin = b.tail["jaw"]; ms = [m]; u = np.linspace(-1, 1, strap[0])[:, None]; path = np.concatenate([u * [.080, 0, 0]], 1) + np.array([0, chin[1] - .045, chin[2] - .008]) + (np.abs(u) ** 2.2) * np.array([0, -.004, eye[2] - chin[2] + .010]); path = push(t_bv(b), path, .003); ms.append(tube(on_head(b, P, path), .008, atlas.spot("white"), (.02, .02, .022), n=strap[1], flat=.2)); m = merge(ms)
+    if rows > 5: m.coarse = helmet(b, P, tint, 14, 5, (7, 3))
+    return m
 
 
 def t_bv(b): return Bvh(b.p[:b.nb], b.f)

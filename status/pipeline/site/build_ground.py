@@ -115,6 +115,10 @@ def plan(W):
         for o, far in offs:
             for l in lines_of(g.buffer(-o, join_style="mitre", mitre_limit=2).boundary):
                 c = np.array(l.coords); c = resample(c, .5); r = W.spacing(c[:, 0], c[:, 1]); near = r < far; st = np.maximum(np.round(np.clip(r * 1.25, .6, 4 if W.lo else 2.6) / .5).astype(int), 1); c, r = c[near & (np.arange(len(c)) % st == 0)], r[near & (np.arange(len(c)) % st == 0)]; add(c, r * .8 if W.lo else np.minimum(r, .8), .28 if o < .2 else .4, .1)
+    if not W.lo:                                                                                                                        # frayed borders of the red lanes
+        for g, q, o in zip(W.polys, W.S, W.own):
+            if not o or q["kind"] != "asphalt_red": continue
+            for l in lines_of(g.buffer(-.14, join_style="mitre").boundary): c = resample(np.array(l.coords), .5); r = W.spacing(c[:, 0], c[:, 1]); add(c[r < 1.1], .42, .5, .22, thin=False)
     # lattice along the lanes, narrow across and long along them: carries the streaks of rubber and oil
     for P, w in W.traffic.paths:
         c = resample(P, .5); n = curbs.normals2(c)[0]; r = W.spacing(c[:, 0], c[:, 1])
@@ -198,12 +202,13 @@ def emit(W, SC, P, T, S, Z):
             tt = N[t[Z[t] == zi]]; u, j = np.unique(tt, return_inverse=True); X, Y = x[u], y[u]; mat, rgb, ao = paint.surface(W, q, W.zones[zi] if zi >= 0 else None, X, Y, z[u]); uv = np.c_[X * math.cos(a) + Y * math.sin(a), -X * math.sin(a) + Y * math.cos(a)]
             f = (rgb / paint.MEAN[mat]).max(1); W.clip[mat][0] += int((f > 1.03).sum()); W.clip[mat][1] += len(f)
             SC(node, mat).add(xyz[u], j.reshape(-1, 3), n[u], uv, np.c_[rgb / paint.MEAN[mat], ao]); W.mesh[2][t[Z[t] == zi]] = rgb[j].reshape(-1, 3, 3)
+    W.on_road = np.array([q["group"] == "road" or (q["group"] == "yard" and q["kind"].startswith("asphalt")) for q in W.S])[S]; W.painted = np.array([q["group"] in ("road", "yard") for q in W.S])[S]      # where road paint may lie
     # steps between hard surfaces without a curb, and retaining walls: vertical quads between the two tops
     e = np.concatenate([np.c_[T[:, [k, (k + 1) % 3]], N[:, [k, (k + 1) % 3]], S] for k in range(3)]); lo = e[:, :2].min(1), e[:, :2].max(1); key = lo[0] * len(P) + lo[1]; o = np.argsort(key, kind="stable"); e, key = e[o], key[o]; p = np.flatnonzero(key[1:] == key[:-1]); a, b = e[p], e[p + 1]; p = a[:, 4] != b[:, 4]; a, b = a[p], b[p]
     za, zb = z[a[:, 2:4]], z[b[:, [3, 2]]]; up = za.sum(1) >= zb.sum(1); H = np.where(up[:, None], a[:, 2:4], b[:, 2:4]); L = np.where(up[:, None], b[:, [3, 2]], a[:, [3, 2]]); hs = np.where(up, a[:, 4], b[:, 4]); d = z[H] - z[L]; m = d.max(1) > .004; H, L, hs, d = H[m], L[m], hs[m], d[m]; r = d.min(1) < -.001
     H, L, hs, d = np.vstack([H, L[r][:, ::-1]]), np.vstack([L, H[r][:, ::-1]]), np.r_[hs, hs[r]], np.maximum(np.vstack([d, -d[r][:, ::-1]]), 0)                                 # where the tops cross each other both sides get their face
     A, B = xyz[H[:, 0]], xyz[H[:, 1]]; D_, C_ = A - np.c_[np.zeros((len(A), 2)), d[:, 0]], B - np.c_[np.zeros((len(A), 2)), d[:, 1]]; Q = np.stack([B, A, D_, C_], 1); w = np.hypot(*(B - A)[:, :2].T); s0 = (A[:, 0] + A[:, 1]) % 7; uv = np.stack([np.c_[s0 + w, z[H[:, 1]]], np.c_[s0, z[H[:, 0]]], np.c_[s0, z[L[:, 0]]], np.c_[s0 + w, z[L[:, 1]]]], 1); g = np.array([W.S[i]["kind"] for i in hs]); big = d.max(1) > .3
-    for m, mat, c in ((big, "concrete_fair", (.36, .34, .30)), (~big & (g != "asphalt_old"), "site_concrete", (.36, .34, .305)), (~big & (g == "asphalt_old"), "site_asphalt_old", (.13, .12, .105))):
+    for m, mat, c in ((big, "concrete_fair", (.36, .34, .30)), (~big & (g != "asphalt_old"), "site_concrete", (.36, .34, .305)), (~big & (g == "asphalt_old"), "site_asphalt_old", (.092, .085, .074))):
         if m.any(): k = np.stack([np.ones(m.sum()), np.ones(m.sum()), np.full(m.sum(), .6), np.full(m.sum(), .6)], 1); (SC("site/walls", mat, rt="self") if m is big else SC("site/sidewalks", mat)).quads(Q[m], uv[m], np.concatenate([np.broadcast_to(np.asarray(c) / paint.MEAN[mat], (m.sum(), 4, 3)) * (1 - .25 * (1 - k[..., None])), k[..., None]], 2))
     # small faces on the plot line where the paving outside is higher; where the plot is higher the plaza builds them
     e = np.array(W.P["edge"]); e = np.vstack([e, e[:1]]); A, B = e[:-1], e[1:]; m = ((A[:, 2] - A[:, 3] > .001) | (B[:, 2] - B[:, 3] > .001)) & (A[:, 2] - A[:, 3] > -.004) & (B[:, 2] - B[:, 3] > -.004); m &= contains_xy(W.window, A[:, 0], A[:, 1]) if W.window else True; A, B = A[m], B[m]; w = np.hypot(*(B - A)[:, :2].T); s0 = A[:, 0] % 7
@@ -217,7 +222,7 @@ def emit(W, SC, P, T, S, Z):
 def build(window=None, lo=False):
     t0 = time.time(); W = World(window, lo); SC = Scene(); print(f"{'coarse version' if lo else 'full version'}: survey {time.time() - t0:.1f}s", flush=True); W.ruts = ruts_field(W); W.points = marks.stain_points(W); W.zones = paint.zones(W)
     prep = W.strips.buffer(.004); prepare(prep); W.strip_vertices = lambda P: contains_xy(prep, P[:, 0], P[:, 1])
-    P, T, S, Z = plan(W); print(f"  plan {len(P)} points, {len(T)} triangles {time.time() - t0:.1f}s", flush=True); emit(W, SC, P, T, S, Z); W.H, W.mesh_z = marks.Surface(W), marks.MeshHeight(*W.mesh); print(f"  surfaces {SC.tris()} {time.time() - t0:.1f}s", flush=True)
+    P, T, S, Z = plan(W); print(f"  plan {len(P)} points, {len(T)} triangles {time.time() - t0:.1f}s", flush=True); emit(W, SC, P, T, S, Z); W.H, W.mesh_z = marks.Surface(W), marks.MeshHeight(*W.mesh); W.road_z = marks.MeshHeight(*W.mesh, W.on_road) if W.on_road.any() else W.mesh_z; print(f"  surfaces {SC.tris()} {time.time() - t0:.1f}s", flush=True)
     if clip := {k: f"{100 * a / b:.0f} %" for k, (a, b) in W.clip.items() if a > .01 * b}: print("  too bright for their material:", clip)
     curbs.build(W, SC); print(f"  + curbs {SC.tris()} {time.time() - t0:.1f}s, {W.risen:.0f} m of them lower than the ground behind", flush=True); marks.build(W, SC); print(f"  + markings, details {SC.tris()} {time.time() - t0:.1f}s", flush=True)
     return W, SC

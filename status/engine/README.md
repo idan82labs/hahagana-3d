@@ -102,6 +102,24 @@ Quality control: `rt-bake view --sheet` shows every room lit by the finished fil
 texels of every room with light that is traced without any shortcut. `bake --band 45` computes 32 rows of a map into a file of their own, to look at the effect of a change on the
 raw samples, `filter --region x,y,size --channels 5,12` runs the noise filter on a part of a map with other settings. `around` traces the light on six sides of single points in the air, to test what the app makes of the volume.
 
+State of the maps in the app. Samples per texel and surface; "light" = finished map divided by light traced without shortcuts, 24 random texels per room with 1024 samples each: median over all
+rooms with at least 20 lux, in brackets where 80 % of them lie (`check`, 25 December). Daylight without direct sun, lamps at full power.
+
+| Storey | Texels x samples | Paths | Computed (UTC) | Installed | MB | 10:30 | 17:00 | 21:00, lamps |
+|---|---|---|---|---|---|---|---|---|
+| L00 ground floor | 2.45 M x 32 | 78 M | 25 Dec 02:00 | 25 Dec 04:45 | 2.31 | 1.00 (0.95-1.07) | 0.93 (0.86-1.06) | 0.98 (0.91-1.08) |
+| L01, layout `open` | 1.93 M x 32 | 62 M | 24 Dec 23:48 | 25 Dec 04:31 | 1.88 | 1.03 (1.00-1.08) | 1.00 (0.84-1.08) | 0.98 (0.93-1.02) |
+| L02 | 2.25 M x 64 | 144 M | 25 Dec 03:28 | 25 Dec 03:59 | 2.88 | 1.02 (0.90-1.08) | 0.95 (0.89-1.03) | 0.97 (0.90-1.03) |
+| L03 | 2.29 M x 32 | 73 M | 24 Dec 23:32 | 25 Dec 04:12 | 2.75 | 1.03 (0.95-1.10) | 0.97 (0.91-1.07) | 0.97 (0.90-1.02) |
+| L04 | 2.26 M x 32 | 72 M | 25 Dec 00:38 | 25 Dec 04:05 | 2.82 | 1.02 (0.94-1.14) | 0.94 (0.88-1.06) | 0.98 (0.91-1.03) |
+| L05 | 2.30 M x 32 | 74 M | 25 Dec 01:21 | 25 Dec 04:20 | 2.85 | 1.04 (0.93-1.16) | 0.96 (0.89-1.10) | 0.97 (0.91-1.04) |
+| L06, also shown on L07 to L10 | 2.35 M x 64 | 150 M | 25 Dec 02:56 | 25 Dec 04:03 | 2.90 | 1.02 (1.00-1.25) | 0.96 (0.77-1.09) | 0.98 (0.93-1.03) |
+| L11 roof | 2.16 M x 64 | 139 M | 25 Dec 04:07 | 25 Dec 04:29 | 2.69 | 1.02 (1.00-1.05) | 0.99 (0.91-1.04) | 0.98 (0.96-1.02) |
+
+What the numbers leave out: closed lift cars, shafts and cupboards, and the outside. On floors 2 to 10 the brightest texels are cut off (`top` in `finish.rs`: at most six times the value that 90 % of the
+texels stay below), because the maps have 8 bits and every texel of a dark corner would become coarser with a higher limit (rounding error in the darkest quarter of the rooms 3 % now, 5 % without a limit). In the rooms
+this costs less than 1 % of the light; outer walls in the shade are 10 to 20 % too dark by day, balcony floors under the open sky 15 to 50 %.
+
 ## Tests
 `cargo test -p rt-core -p rt-bake -p lm-codec` runs everything natively; `cargo test -p rt-core --no-default-features --target wasm32-wasip1` runs the engine's tests in
 WebAssembly.

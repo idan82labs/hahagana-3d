@@ -34,5 +34,11 @@
   "what_is_missing": "No picture and no survey shows parked bicycles or scooters; page 13 only shows a man riding a kick scooter on the pavement",
   "what_we_assumed": "Two bicycles at the stands by the revolving door, a kick scooter at the planter wall between lantern and stairs, a scooter between two vehicles parked beside our plot; not on phones",
   "confidence": 0.4
+ },
+ {
+  "item": "Date palm at the left edge of the view sw_facade",
+  "what_is_missing": "The survey shows no palm on the strip beside the parking wall south-east of the crossing",
+  "what_we_assumed": "Fronds hang into the left edge of the picture on p. 9 of the brochure; one date palm (7 m high) stands at (63.84, -52.41), 9.5 m from the camera, off road and wall. Plants whose leaves would come closer than 1.5 m to the eye of a fixed view, or cover more than 5 % of its picture within the first 8 m, are left out (three shrubs, one scrub)",
+  "confidence": 0.4
  }
 ]

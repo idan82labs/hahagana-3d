@@ -114,6 +114,7 @@ Glass ids (special shader): `glass_facade glass_spandrel glass_retail glass_balu
 - Glass panes: one quad (or thin box) per pane, `TEXCOORD_0` = pane uv 0..1, attribute `_PANE` vec4 = (width m, height m, random 0..1, kind 0 vision/1 spandrel/2 retail/3 balustrade/4 partition/5 door).
 - Bevel/chamfer visible edges (3–10 mm) – razor edges read as CG. Consistent outward normals, no z-fighting (≥2 mm offsets), no T-junction cracks, watertight solids where practical.
 - Optional node extras `{"rt":"proxy"}` = only for ray-traced reflections; `{"rt":"self"}` = use as is; otherwise not in the reflection scene.
+- **Two materials never share a plane** (they flicker, the depth buffer cannot tell which is in front). After a build run `python3 pipeline/lib/planes.py FILE.glb --by .0025` (surroundings) or `--by .0005` (furniture, rooms, light map coordinates stay valid): it finds such faces in the finished file and moves the smaller patch outwards. `--dry -v` only lists them.
 
 ## 5. Runtime
 Vanilla ES modules, import map to `../vendor/three` (r187), **no bundler**. WebGL2. Fully custom materials (ShaderMaterial, GLSL3) – no MeshStandardMaterial in the product.

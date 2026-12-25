@@ -100,7 +100,7 @@ def se_tower():
     panels(p, FSE, 0, FSE.L, g - .3, zt, [*win, *lv, cwS, (ps, FSE.L, g - 1, po)], zg=g, key="se"); panels(p, FNE, 0, FNE.L, g - .3, zt, [cwN, (0, pn, g - 1, po)], zg=g, key="ne")
     for o in win: window(p, ID, FSE, *o, R, depth=.12, wall="civ_graphite", sill="alu_silver", frame="alu_silver", cols=2, lit=.6, blind=0)
     for o in lv: louvre(p, FSE, *o, mat="alu_silver", wall="civ_graphite")
-    corner_windows(p, FSE, *cwS[:2], 2, 0); corner_windows(p, FNE, *cwN[:2], 4, -1); reveal(p, "civ_graphite", FSE, cwS[0], cwS[1] + .2, cwS[2], cwS[3], 0, -.09, .8, .6); reveal(p, "civ_graphite", FNE, -.2, cwN[1], cwN[2], cwN[3], 0, -.09, .8, .6)
+    corner_windows(p, FSE, *cwS[:2], 2, 0); corner_windows(p, FNE, *cwN[:2], 4, -1); reveal(p, "civ_graphite", FSE, cwS[0], cwS[1], cwS[2], cwS[3], 0, -.09, .8, .6, sides="L"); reveal(p, "civ_graphite", FNE, 0, cwN[1], cwN[2], cwN[3], 0, -.09, .8, .6, sides="R")
     c = np.array(O[0]); fbox(p, "civ_mullion", FNE, -.02, .05, cwN[2], cwN[3], -.08, .0, "FLR", (.9, .9, .9, .9))
     # portico: soffit, back walls, square column, entrance with a round badge
     dv = 3.6; T = Loc(O[0], O[1]); zs = po; P_ = lambda u, v, z: T(u, v, z); us = FSE.L - ps                                       # opening depth along the SE side

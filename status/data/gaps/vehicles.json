@@ -14,7 +14,7 @@
  {
   "item": "Number plates",
   "what_is_missing": "Real plates must not be shown.",
-  "what_we_assumed": "Yellow plate of 520 x 112 mm with the neutral figures 00-000-00 on cars, lorries and the bus; the scooter has a plain yellow plate without figures.",
+  "what_we_assumed": "Yellow plate of 520 x 112 mm with the neutral figures 00-000-00 on cars, lorries and the bus; the scooter has a plate of 176 x 126 mm with the same figures in two lines.",
   "confidence": 0.9
  },
  {
@@ -32,7 +32,7 @@
  {
   "item": "Bend of the bus joint",
   "what_is_missing": "The smallest curve radius the bus has to follow in the model was not given.",
-  "what_we_assumed": "The generator closes the joint with bellows that overlap by 31 degrees to each side (pictures checked at 12 and 27 degrees, more was not looked at). Files exported before this change have a gap on the outer side of a bend.",
+  "what_we_assumed": "The joint is closed with bellows that overlap by 31 degrees to each side (pictures checked at 12 and 27 degrees, more was not looked at).",
   "confidence": 0.7
  }
 ]

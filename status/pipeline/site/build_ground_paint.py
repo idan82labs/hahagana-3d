@@ -114,18 +114,22 @@ def tone(c, *f):
 def over(c, film, t): return c * (1 - t[:, None]) + np.asarray(film)[None] * t[:, None]
 
 
-# measured albedos: medians of the 2026 orthophoto per area, scaled to asphalt = .115 and road paint = .60, shadows and plants left out
-BASE = dict(asphalt=(.136, .133, .129), asphalt_old=(.158, .147, .130), asphalt_red=(.385, .070, .080), paver_brick=(.315, .226, .198), paver_grey=(.330, .303, .272), concrete_light=(.375, .350, .312), stone_beige_slabs=(.560, .528, .490), gravel=(.33, .285, .235),
+# measured albedos: medians of the 2026 orthophoto per area, scaled to road paint = .60, shadows and plants left out.  Roads and asphalt yards lie at .85 of that scale: driven lanes .07, between them .10,
+# northeast arm .16, the level of sunlit asphalt in the day pictures of the brochure
+BASE = dict(asphalt=(.094, .092, .089), asphalt_old=(.112, .105, .095), asphalt_red=(.150, .0085, .0115), paver_brick=(.315, .226, .198), paver_grey=(.330, .303, .272), concrete_light=(.375, .350, .312), stone_beige_slabs=(.560, .528, .490), gravel=(.33, .285, .235),
             scrub=(.178, .137, .088), grass_dry=(.215, .160, .102), grass_lawn=(.070, .092, .032), soil_dry=(.275, .200, .138), soil=(.20, .145, .10), mulch=(.215, .168, .128))
 VARY = dict(scrub=.24, grass_dry=.20, grass_lawn=.22, soil_dry=.17, soil=.2, mulch=.24, gravel=.13)
-OF = dict(yard_main=(.172, .158, .143), fs_yard=(.160, .142, .120), amb_yard=(.178, .154, .130), s_path=(.205, .180, .152), road_s=(.140, .127, .109), road_ne_apron=(.21, .187, .168), amb_drive=(.185, .158, .135), sw_ne_grey=(.175, .162, .140), cul_walk=(.335, .228, .195), w_forecourt=(.330, .303, .283), nat_lane_gravel=(.300, .255, .215),
+OF = dict(yard_main=(.141, .130, .117), fs_yard=(.131, .116, .098), amb_yard=(.146, .126, .107), s_path=(.205, .180, .152), road_s=(.115, .104, .089), road_ne_apron=(.172, .153, .138), amb_drive=(.152, .130, .111), sw_ne_grey=(.144, .133, .115), cul_walk=(.335, .228, .195), w_forecourt=(.330, .303, .283), nat_lane_gravel=(.300, .255, .215),
           nat_soil_mid=(.265, .180, .120), nat_soil_ne=(.225, .160, .108), nat_spoil=(.340, .270, .205), track_ne=(.285, .222, .165), track_nw=(.235, .180, .132), track_n=(.225, .172, .125), w_lot_dirt=(.255, .190, .134), s_s_field=(.21, .162, .108), med_BY_E1=(.19, .152, .108), cem_ground=(.225, .167, .110), yard_dusty=(.305, .265, .225))
 BED = dict(med_NE=(.285, .208, .150), isl_N=(.262, .192, .140), isl_E=(.255, .190, .140), isl_W=(.258, .216, .182), isl_S=(.205, .168, .135))                  # soil in the islands
 BARE, WEEDS, PATCHY = np.array([.295, .208, .142]), np.array([.122, .120, .060]), dict(scrub=(.80, .55), grass_dry=(.55, .30), soil_dry=(0, .50))      # patches in natural ground: colours, share by kind
-GREY, SAND, SWEPT = np.array([.272, .262, .245]), np.array([.305, .262, .205]), np.array([.310, .302, .288])      # dust in the lanes nobody drives on, sand in the gutter, pale zones of the junction
+GREY, SAND, SWEPT = np.array([.144, .127, .114]), np.array([.305, .262, .205]), np.array([.128, .114, .104])      # dust in the lanes nobody drives on, sand in the gutter, pale zones of the junction
 
 
-TONE = dict(mid=np.array([.188, .180, .168]), old=np.array([.232, .214, .194]))         # asphalt of the northeast arms and of the lane at our corner
+RED_DUST = np.array([.115, .080, .072])                                                 # dust on the red lanes: greyer dust turns the red pink
+DUSTY_ROAD = .73                                                                        # sand on asphalt is a thin film: darker than sand on paving
+FILM = np.array([.42, .36, .33])                                                        # how much rubber and oil darken the middle of a lane: they take more of the red, driven lanes look cooler than the dust beside them
+TONE = dict(mid=np.array([.152, .138, .128]), soft=np.array([.113, .106, .100]), old=np.array([.217, .190, .174]))     # asphalt of the northeast arms and of the lane at our corner
 
 
 def tones(W, x, y, zone):
@@ -171,6 +175,12 @@ class Borders:
         return (C[j] * w[..., None]).sum(1) / w.sum(1)[:, None], .5 * (1 - smooth(0, 1, d[:, 0] / reach))
 
 
+def red_wear(W, q, x, y):
+    """share of bare asphalt on the red lanes: frayed along both borders, a few thin places in between.  The coarse mesh has no points inside the lanes and gets the mean"""
+    if W.lo: return np.full(len(x), .10)
+    d = shapely.distance(shapely.points(x, y), shapely.Polygon(q["poly"], q["holes"]).boundary); t = np.clip(.5 + .95 * fbm(x, y, .9, 3, 78), 0, 1); return np.clip(np.exp(-(d / (.05 + .17 * t)) ** 1.4) * (.15 + .85 * t) + .30 * smooth(.70, .98, .5 + .6 * fbm(x, y, .35, 3, 79)), 0, .85)
+
+
 def surface(W, q, zone, x, y, z):
     """-> material id, albedo Nx3, occlusion N"""
     from build_ground_paving import near_laid
@@ -181,10 +191,13 @@ def surface(W, q, zone, x, y, z):
     if g == "road" or (g == "yard" and k.startswith("asphalt")):
         on, film, dm, st, strip = W.traffic(x, y); dc = W.near_curb(x, y, 2.0); ao = ao - .34 * np.exp(-dc / .085); quiet = g == "yard" or name in ("road_s", "amb_drive", "road_ne_apron", "ss_bays"); on = np.maximum(on, .75) if quiet else on; film = film * (.42 if quiet else .5 if k == "asphalt_red" else 1)
         base = tones(W, x, y, zone) if name == "road_main" else np.broadcast_to(np.asarray(base) * (.89 if g == "yard" else 1), (len(x), 3)); film = film * np.clip(1.32 - 2.1 * base[:, 1], .5, 1); pale = W.pale(x, y) if name == "road_main" else np.zeros(len(x)); film = film * (1 - .85 * pale)
-        c = base * ((1 + .05 * n1 + .06 * n2 + .05 * n3) * strip * (1 - .58 * film) * stains(W, x, y))[:, None]
-        idle = (1 - on) * (.52 + .48 * smooth(.2, .85, u + .15 * n2)); wide = .55 + .95 * smooth(.3, .8, .5 + .6 * fbm(x, y, .055, 2, 15)); c = over(c, GREY, np.clip(idle * (.30 if k == "asphalt_red" else .56) + .78 * np.exp(-(de / wide) ** 1.5) * (.45 + .65 * u), 0, .9)); c = over(c, SAND, np.clip(.72 * np.exp(-de / .17) * (.25 + .95 * u), 0, .8)); c = over(c, SWEPT, .92 * pale)
-        if name == "yard_main": c = over(c, SAND, .62 * smooth(.45, .95, .5 + .55 * fbm(x, y, .06, 3, 14) + .010 * np.clip(-y + 14, 0, 30)))
-        if zone and zone["type"] == "new": c = c * .74 + .012
+        c = base * ((1 + .05 * n1 + .06 * n2 + .05 * n3) * strip * stains(W, x, y))[:, None] * (1 - film[:, None] * FILM)
+        idle = (1 - on) * (.52 + .48 * smooth(.2, .85, u + .15 * n2)); wide = .55 + .95 * smooth(.3, .8, .5 + .6 * fbm(x, y, .055, 2, 15)); edge = .78 * np.exp(-(de / wide) ** 1.5) * (.45 + .65 * u)
+        if k == "asphalt_red": c = over(over(c, BASE["asphalt"], red_wear(W, q, x, y)), RED_DUST, np.clip(.5 * edge, 0, .5))
+        else: c = over(c, GREY, np.clip(idle * .56 + edge, 0, .9))
+        c = over(c, SAND * DUSTY_ROAD, np.clip(.72 * np.exp(-de / .17) * (.25 + .95 * u), 0, .8)); c = over(c, SWEPT, .92 * pale)
+        if name == "yard_main": c = over(c, SAND * DUSTY_ROAD, .62 * smooth(.45, .95, .5 + .55 * fbm(x, y, .06, 3, 14) + .010 * np.clip(-y + 14, 0, 30)))
+        if zone and zone["type"] == "new": c = c * .74 + .008
         return mat, c, np.clip(ao, .3, 1)
     e = shapely.distance(shapely.points(x, y), W.softline)
     if k in SOLID:

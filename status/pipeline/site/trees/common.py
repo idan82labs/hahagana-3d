@@ -12,10 +12,10 @@ for d in (SRC, CELL, ATL, FAR, GLB): d.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT / "pipeline/textures"))
 UP = np.array([0., 0., 1.])
 # colour of the leaf materials (linear): brings the bright cards down to what real leaves reflect (luminance .08 - .16); used by materials, previews and distance pictures
-LEAF = {"leaf_ficus": (.74, .74, .90), "leaf_carob": (.96, .93, 1.0), "leaf_cypress": (.88, .78, .94), "leaf_olive": (.62, .62, .66), "leaf_eucalyptus": (.64, .67, .86), "leaf_pine": (.50, .52, .68), "leaf_jacaranda": (.58, .50, .92), "leaf_street": (.60, .57, .82), "leaf_date": (.55, .57, .60), "leaf_syagrus": (.56, .52, .68), "leaf_washingtonia": (.38, .38, .58), "leaf_palm_dead": (.66, .70, .92)}
+LEAF = {"leaf_ficus": (.74, .74, .90), "leaf_carob": (1.0, 1.0, 1.0), "leaf_cypress": (.88, .78, .94), "leaf_olive": (.62, .62, .66), "leaf_eucalyptus": (.64, .67, .86), "leaf_pine": (.50, .52, .68), "leaf_jacaranda": (.58, .50, .92), "leaf_street": (.60, .57, .82), "leaf_date": (.55, .57, .60), "leaf_syagrus": (.56, .52, .68), "leaf_washingtonia": (.38, .38, .58), "leaf_palm_dead": (.66, .70, .92)}
 # roughness, light through the leaf, reflectance (F0 = .08 x, below .25 the grazing gloss fades too).  Normals follow the crown and the renderer turns those of back faces: a fifth of the cards is lit from the wrong side, and with too little light
 # through the leaves they stand out as dark patches; cards that look away from the viewer count as grazing, and with more gloss they turn white
-LEAFMAT = {"leaf_ficus": (.62, .46, .14), "leaf_olive": (.66, .66, .13), "leaf_carob": (.62, .50, .12), "leaf_eucalyptus": (.66, .56, .13), "leaf_cypress": (.70, .36, .10), "leaf_pine": (.70, .50, .10), "leaf_jacaranda": (.62, .85, .12), "leaf_street": (.62, .45, .14), "petal_blossom": (.65, .65, .10),
+LEAFMAT = {"leaf_ficus": (.62, .46, .14), "leaf_olive": (.66, .66, .13), "leaf_carob": (.66, .50, .09), "leaf_eucalyptus": (.66, .56, .13), "leaf_cypress": (.70, .36, .10), "leaf_pine": (.70, .50, .10), "leaf_jacaranda": (.62, .85, .12), "leaf_street": (.62, .45, .14), "petal_blossom": (.65, .65, .10),
            "leaf_date": (.62, .34, .14), "leaf_syagrus": (.60, .38, .14), "leaf_washingtonia": (.60, .36, .14), "leaf_palm_dead": (.80, .20, .08), "tree_far": (.95, .33, .06)}
 
 

@@ -62,55 +62,80 @@ function beamMesh(cap) {
   m.frustumCulled = false; m.renderOrder = 4; m.layers.set(LAYER.OPAQUE); m.name = 'headlight-beams'; m.userData = { depthMaterial: null, shadowMaterial: null, dynamic: true }; m.matrixAutoUpdate = false; m.visible = false; return { mesh: m, at, g };
 }
 
-// ================================================================ shade of the cars, and of the people in the street. Red = share of the open sky that is left on the road under and beside the car (the occlusion found in the picture
-// cannot know the underside, a car in the shade would float), green = its sun shadow, which sunShadow() reads. Written into the occlusion picture between depth and light (render/README.md, stage afterPrepass);
+// ================================================================ shade of the cars, and of the people in the street. Red = share of the light without the sun that is left on the road under and beside the car (the occlusion found in the picture
+// cannot know the underside, a car in the shade would float), without what it hides of the two street lamps that are strongest there; green = its sun shadow, which sunShadow() reads. Written into the occlusion picture between depth and light (render/README.md, stage afterPrepass);
 // on the low tier, which has no such picture, a patch on the road is multiplied with it
+const ROW = ['iPos', 'iBox', 'iTop', 'iLie', 'iNear', 'iNext'];
 const SHADE_V = /* glsl */`${COMMON}${VERTEX}
-in vec4 iPos, iBox, iTop, iLie; flat out vec4 vP, vB, vT, vL; // iPos: middle on the road (x, y, z), heading · iBox: half width, half length, waist, roof · iTop: cabin half width, half length, its middle along the car, 1 = a person · iLie: rise of the road towards the front and towards the right side, 1 = the car drives
-void bounds(out vec2 lo, out vec2 hi) { vP = iPos; vB = iBox; vT = iTop; vL = iLie; vec3 s = uSunDir; float far = iTop.w < .5 && s.y > .02 && uSunE.y > .5 ? iBox.w / max(s.y, .07) : 0.; vec2 off = -s.xz * min(far, 13.); float R = length(iBox.xy) + .45; lo = min(vec2(-R), off - R); hi = max(vec2(R), off + R); }
+in vec4 iPos, iBox, iTop, iLie, iNear, iNext; flat out vec4 vP, vB, vT, vL, vNear, vNext; // iPos: middle on the road (x, y, z), heading · iBox: half width, half length, waist, roof · iTop: cabin half width, half length, its middle along the car, 1 = a person (iBox.w tall), 2 = a parked car, whose sun shadow the cascades know, 3 = a table (iBox.z high) · iLie: rise of the road towards the front and towards the right side, 1 = the car drives · iNear, iNext: street lamps (x, y, z, light at 1 m; mat_light.js, posts)
+/** the way the shadow of a lamp goes, at most 5 m */
+void reach(vec4 l, float R, inout vec2 lo, inout vec2 hi) { if (l.w <= 0. || uLampB.x < .01) return; vec2 d = iPos.xz - l.xz; float H = l.y - iPos.y, t = iTop.w > 2.5 ? iBox.z : iBox.w; d *= min(t / max(H - t, .05), 5. / max(length(d), .1)); lo = min(lo, d - R); hi = max(hi, d + R); }
+void bounds(out vec2 lo, out vec2 hi) { vP = iPos; vB = iBox; vT = iTop; vL = iLie; vec3 s = uSunDir; float far = iTop.w == 0. && s.y > .02 && uSunE.y > .5 ? iBox.w / max(s.y, .07) : 0.; vec2 off = -s.xz * min(far, 13.); float R = length(iBox.xy) + .45; lo = min(vec2(-R), off - R); hi = max(vec2(R), off + R); vNear = iNear; vNext = iNext; reach(iNear, R, lo, hi); reach(iNext, R, lo, hi); }
 `;
 const CAST_V = /* glsl */`${SHADE_V}
-void main() { vec2 lo, hi; bounds(lo, hi); vec3 p = iPos.xyz + vec3(mix(lo.x, hi.x, position.x), mix(-.9, iBox.w + .4, position.y), mix(lo.y, hi.y, position.z)); gl_Position = clipPosition(p); }`;
+void main() { vec2 lo, hi; bounds(lo, hi); vec3 p = iPos.xyz + vec3(mix(lo.x, hi.x, position.x), mix(-.9, iTop.w == 1. || iTop.w == 3. ? .6 : iBox.w + .4, position.y), mix(lo.y, hi.y, position.z)); gl_Position = clipPosition(p); }`;
 const PATCH_V = /* glsl */`${SHADE_V} out vec3 vW;
 void main() { // lies on the plane of the road; only its depth is drawn closer to the eye, the road is not quite flat
   vec2 lo, hi; bounds(lo, hi); vec2 a = mix(lo, hi, position.xz); float c = cos(iPos.w), s = sin(iPos.w); vW = iPos.xyz + vec3(a.x, (c * a.x - s * a.y) * iLie.y - (s * a.x + c * a.y) * iLie.x, a.y);
   vec3 v = uCamPos - vW; float l = length(v); gl_Position = clipPosition(vW); vec4 q = clipPosition(vW + v * min(.5, (.05 + .06 / max(abs(v.y) / l, .08)) / l)); gl_Position.z = q.z / q.w * gl_Position.w;
 }`;
-const SHADE = /* glsl */`flat in vec4 vP, vB, vT, vL; layout(location=0) out vec4 o; const float UNDER = .24, FLOOR = .19; // underside as the sun and as the sky see it
+const SHADE = /* glsl */`flat in vec4 vP, vB, vT, vL, vNear, vNext; uniform sampler2D uOutTex; uniform vec4 uOutXf; uniform vec3 uOutCol[3]; layout(location=0) out vec4 o; const float UNDER = .24, FLOOR = .19; // underside as the sun and as the sky see it
 #define SUNNY (uSunE.y > .5 && uSunDir.y > .02)
 mat3 frame() { float c = cos(vP.w), s = sin(vP.w); return mat3(c, 0., s, 0., 1., 0., -s, 0., c); } // world -> car (x right, y up, z back)
 /** length of the way through a box, negative = missed */
 float through(vec3 p, vec3 d, vec3 lo, vec3 hi) { vec3 a = (lo - p) / d, b = (hi - p) / d, n = min(a, b), f = max(a, b); float t0 = max(max3(n), 0.), t1 = min(f.x, min(f.y, f.z)); return t1 - t0; }
 /** share of the open sky that a plate one unit above the point hides, from straight above it to its corner q; odd in both */
 float corner(vec2 q) { vec2 r = 1. / sqrt(1. + q * q); return (q.x * r.x * atan(q.y * r.x) + q.y * r.y * atan(q.x * r.y)) * .1591549; }
-/** x: open sky left at p, y: sun left. p, d = way to the sun: in the frame of the car (made level first), up = how far the surface looks up */
-vec2 shade(vec3 p, vec3 d, float up, out bool body) {
-  p.y += p.z * vL.x - p.x * vL.y; d.y += d.z * vL.x - d.x * vL.y; float h = FLOOR - p.y; vec2 r = vec2(1.); body = false;
-  if (vT.w > .5) { h = length(p.xz); r.x = 1. - saturate(up) * (.72 * exp(-sq(h / .28)) + .15 * exp(-sq(h / .75))) * (1. - smoothstep(.03, .14, abs(p.y))) * (1. - smoothstep(.7, 1., h)); return r; } // legs and body over the pavement; what the sun does, the cascades know
+/** share of a lamp at the way d from the origin that an upright round post hides: from a to b, r thick */
+float post(vec3 d, vec3 a, float b, float r) {
+  float c = b - a.y, A = dot(d, d), B = d.y * c, D = -dot(d, a), E = -a.y * c, C = c * c, t = clamp((B * E - C * D) / max(A * C - B * B, 1e-6), 0., 1.), s = clamp((B * t + E) / C, 0., 1.); t = clamp((B * s - D) / A, 0., 1.);
+  float g = length(d * t - a - vec3(0., c * s, 0.)), w = .015 + .11 * t / max(1. - t, .05); return (1. - smoothstep(r - w, r + w, g)) * min(1., 1.2 * r / w);
+}
+/** the same for a level plate y high above the origin, m = where the origin lies above it */
+float plate(vec3 d, vec2 m, float y, vec2 size) { float t = y / d.y; if (t < .004 || t > .98) return 0.; vec2 q = abs(m + d.xz * t) - size; float w = .012 + .11 * t / (1. - t); return (1. - smoothstep(-w, w, q.x)) * (1. - smoothstep(-w, w, q.y)); }
+/** light left at the point p (in the frame of the thing), W = the same point in the world, when it hides a part of the lamp l; m = lamps on the ground there (mat_light.js) */
+float lampLeft(vec4 l, vec3 p, vec3 W, mat3 R, vec4 m, float all) {
+  if (l.w <= 0.) return 1.; vec3 d = l.xyz - W; float T = dot(d, d), e = min(l.w / (T * T), m.r), hid; vec2 from = W.xz - vP.xz; d = R * d; d.y += d.z * vL.x - d.x * vL.y;
+  if (vT.w == 1.) { float y = p.y; hid = max(post(d, vec3(-p.x, .06 - y, -p.z), .5 * vB.w - y, .12), post(d, vec3(-p.x, .5 * vB.w - y, -p.z), vB.w - .17 - y, .19)); }
+  else if (vT.w == 3.) hid = plate(d, p.xz, vB.z - p.y, vB.xy);
+  else { vec3 u = normalize(d + vec3(1e-4)); float a = max(through(p, u, vec3(-vB.x, UNDER, -vB.y), vB.xzy), through(p, u, vec3(-vT.x, vB.z - .02, -vT.z - vT.y), vec3(vT.x, vB.w, -vT.z + vT.y)) * .85); hid = smoothstep(0., .12 + .03 * length(p), a); }
+  return 1. - hid * (1. - smoothstep(3.5, 5., length(from) - length(vB.xy))) * e * luma(uOutCol[0]) * uLampB.x / all;
+}
+/** x: light without the sun left at p, y: sun left. p, d = way to the sun: in the frame of the car (made level first), up = how far the surface looks up */
+vec2 shade(vec3 p, vec3 W, mat3 R, vec3 d, float up, out bool body) {
+  p.y += p.z * vL.x - p.x * vL.y; d.y += d.z * vL.x - d.x * vL.y; float h = FLOOR - p.y, lamps = 1.; vec2 r = vec2(1.); body = false;
+  if (uLampB.x > .01 && vNear.w > 0. && up > .3 && uSunE.y < .5) { // what the lamps throw on the ground: sky, shop fronts and light lines come from everywhere
+    vec4 m = textureLod(uOutTex, W.xz * uOutXf.xy + uOutXf.zw, 0.); float all = luma(uSkySH[0] + uSkySH[1] - uSkySH[6] - uSkySH[8]) * m.a + luma(uOutCol[0]) * m.r * uLampB.x + luma(uOutCol[1]) * m.g * uLampB.y + luma(uOutCol[2]) * m.b * uLampA.z + 1e-6;
+    lamps = mix(1., lampLeft(vNear, p, W, R, m, all) + lampLeft(vNext, p, W, R, m, all) - 1., smoothstep(.3, .7, up)); }
+  if (vT.w == 3.) { r.x = lamps * (1. - .35 * saturate(up) * plate(vec3(0., 9., 0.), p.xz, max(vB.z - p.y, .05), vB.xy)); return r; } // a table hides about a third of the sky from the floor below it
+  if (vT.w == 1.) { h = length(p.xz); r.x = lamps * (1. - saturate(up) * (.72 * exp(-sq(h / .28)) + .15 * exp(-sq(h / .75))) * (1. - smoothstep(.03, .14, abs(p.y))) * (1. - smoothstep(.7, 1., h))); return r; } // legs and body over the pavement; what the sun does, the cascades know
   vec3 q = abs(vec3(p.x, p.y - (UNDER + vB.w) * .5, p.z)) - vec3(vB.x, (vB.w - UNDER) * .5, vB.y); body = max3(q) < .06; float e = max(q.x, q.z);
   if (h > .02 && e < .6) { vec2 u = vec2(vB.x - p.x, vB.x + p.x) / h, v = vec2(vB.y - p.z, vB.y + p.z) / h; r.x = 1. - .96 * saturate(up) * (corner(vec2(u.x, v.x)) + corner(vec2(u.y, v.x)) + corner(vec2(u.x, v.y)) + corner(vec2(u.y, v.y))) * (1. - smoothstep(.3, .6, e)); }
-  if (SUNNY) { float a = max(through(p, d, vec3(-vB.x, UNDER, -vB.y), vB.xzy), through(p, d, vec3(-vT.x, vB.z - .02, -vT.z - vT.y), vec3(vT.x, vB.w, -vT.z + vT.y)) * .85), soft = .05 + .012 * length(p); r.y = 1. - smoothstep(0., soft * 2.5, a) * smoothstep(.02, .09, uSunDir.y); }
+  if (!body) r.x *= lamps;
+  if (SUNNY && vT.w == 0.) { float a = max(through(p, d, vec3(-vB.x, UNDER, -vB.y), vB.xzy), through(p, d, vec3(-vT.x, vB.z - .02, -vT.z - vT.y), vec3(vT.x, vB.w, -vT.z + vT.y)) * .85), soft = .05 + .012 * length(p); r.y = 1. - smoothstep(0., soft * 2.5, a) * smoothstep(.02, .09, uSunDir.y); }
   return r;
 }`;
 const CAST_F = /* glsl */`${COMMON}${SHADE}
 void main() {
   ivec2 i = ivec2(gl_FragCoord.xy); vec2 uv = gl_FragCoord.xy / vec2(textureSize(uSceneDepth, 0)); float z = texelFetch(uSceneDepth, i, 0).r; if (isSkyDepth(z)) discard; bool body; mat3 R = frame();
-  vec2 r = shade(R * (worldFromDepth(uv, z) - vP.xyz), normalize(R * uSunDir + vec3(1e-5)), dot(mat3(viewMatrix)[1], octDecode(texelFetch(uSceneNormal, i, 0).rg)), body); if (body || min(r.x, r.y) > .996) discard;
+  vec3 W = worldFromDepth(uv, z); vec2 r = shade(R * (W - vP.xyz), W, R, normalize(R * uSunDir + vec3(1e-5)), dot(mat3(viewMatrix)[1], octDecode(texelFetch(uSceneNormal, i, 0).rg)), body); if (body || min(r.x, r.y) > .996) discard;
   o = vec4(r.x, (2. * floor(r.y * 127.5) + (1. - vL.z)) / 255., 1., 1.); // an even number in green: this shade moves, it must not stay behind on the road (render/taa.js)
 }`;
 const PATCH_F = /* glsl */`${COMMON}${SHADOWS}${SHADE} in vec3 vW;
 void main() {
   vec4 g = texelFetch(uSceneNormal, ivec2(gl_FragCoord.xy), 0); if (g.a > .002) discard; bool body; mat3 R = frame(); // not on what can move: the car itself, people, leaves
-  vec2 r = shade(R * (vW - vP.xyz), normalize(R * uSunDir + vec3(1e-5)), 1., body); if (min(r.x, r.y) > .996) discard;
+  vec2 r = shade(R * (vW - vP.xyz), vW, R, normalize(R * uSunDir + vec3(1e-5)), 1., body); if (min(r.x, r.y) > .996) discard;
   float sky = max(luma(uSkySH[0] + uSkySH[1] - uSkySH[6] - uSkySH[8]), 1e-6), sun = SUNNY ? luma(uSunE) * uSunDir.y * cascadeShadow(vW, vec3(0., 1., 0.)) : 0., k = (sky * r.x + sun * r.y) / (sky + sun); o = vec4(vec3(k), 1. - .7 * vL.z * saturate(4. - 4. * k)); // a: how much of hdr.a stays
 }`;
-const CROWD = 40; // people at most
-function shadeMeshes(cap) {
-  const at = {}, make = (g, name, vertexShader, fragmentShader, extra) => { for (const k of ['iPos', 'iBox', 'iTop', 'iLie']) { at[k] ??= new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); } const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader, fragmentShader, transparent: true, depthWrite: false, blending: THREE.CustomBlending, ...extra })); m.name = name; m.frustumCulled = false; return m; };
+const CROWD = 40, STILL = 130; // people, parked cars and tables at most
+/** tables and benches outside: half width, half depth, height of the plate */
+const PLATES = { plaza_table_round: [.44, .44, .74], cafe_table_wood: [.7, .375, .73], cafe_table_sq: [.35, .35, .73], plaza_bench: [.9, .22, .44], plaza_block: [1.3, .26, .43] };
+function shadeMeshes(cap, U) {
+  const at = {}, make = (g, name, vertexShader, fragmentShader, extra) => { for (const k of ROW) { at[k] ??= new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); } const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: { ...G, uOutTex: U.uOutTex, uOutXf: U.uOutXf, uOutCol: U.uOutCol }, vertexShader, fragmentShader, transparent: true, depthWrite: false, blending: THREE.CustomBlending, ...extra })); m.name = name; m.frustumCulled = false; return m; };
   const b = new THREE.BoxGeometry(1, 1, 1).translate(.5, .5, .5), g = new THREE.InstancedBufferGeometry(), q = new THREE.InstancedBufferGeometry(); g.setAttribute('position', b.attributes.position); g.setIndex(b.index); q.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], 3)); q.setIndex([0, 2, 1, 0, 3, 2]);
   const mesh = make(g, 'car-shadows', CAST_V, CAST_F, { depthTest: false, side: THREE.BackSide, blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }); // the darker one counts: nothing is counted twice
   const patch = make(q, 'car-patch', PATCH_V, PATCH_F, { side: THREE.DoubleSide, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.SrcAlphaFactor }); patch.renderOrder = 3; patch.layers.set(LAYER.OPAQUE); patch.userData = { depthMaterial: null, shadowMaterial: null, dynamic: true }; patch.matrixAutoUpdate = false; patch.visible = false;
-  return { mesh, patch, at, set count(n) { g.instanceCount = q.instanceCount = n; }, get count() { return g.instanceCount; } };
+  return { mesh, patch, at, /** false = without the shadows of the street lamps */ lamps: true, set count(n) { g.instanceCount = q.instanceCount = n; }, get count() { return g.instanceCount; } };
 }
 
 // ================================================================ module
@@ -135,7 +160,18 @@ export async function createTraffic(ctx) {
   const S = data.signals, first = []; let nSig = 0; for (const s of S) { first.push(nSig); nSig += s.ped ? 2 : 3; } const glow = glowMesh(nSig + N * 8);
   S.forEach((s, i) => { const f = [-Math.sin(s.rot * D), -Math.cos(s.rot * D)]; for (let j = 0; j < (s.ped ? 2 : 3); j++) glow.put(first[i] + j, s.p[0], s.p[2] - j * s.dz, -s.p[1], s.r, f[0], f[1], s.ped ? (j ? WALK : STAND) : SYM[s.sym] ?? DISC, 1); });
   function signals(t, k) { const c = [RED, AMBER, GREEN].map(q => q.map(v => v * k)); S.forEach((s, i) => { const j = first[i]; if (s.ped) { const w = walk(sim.cycles, s.ped, t); glow.light(j, c[0], w.red); glow.light(j + 1, c[2], w.green); } else { const l = lights(sim.cycles[s.g], t); glow.light(j, c[0], l.red); glow.light(j + 1, c[1], l.amber); glow.light(j + 2, c[2], l.green); } }); }
-  const beams = beamMesh(N), cast = shadeMeshes(N + 2 + CROWD); scene.add(glow.mesh, beams.mesh, cast.patch); pipeline?.collect?.(); // the pipeline draws only what is in its lists: without this lenses, beams and patches wait for the next thing that somebody else adds
+  const beams = beamMesh(N), cast = shadeMeshes(N + 2 + CROWD + STILL, ctx.materials.uniforms), posts = ctx.materials.light?.posts; scene.add(glow.mesh, beams.mesh, cast.patch); pipeline?.collect?.(); // the pipeline draws only what is in its lists: without this lenses, beams and patches wait for the next thing that somebody else adds
+
+  // ---- what stands still and hides the road or the pavement from sky and lamps: parked cars and tables near the building; written once, the lamps again when some are added
+  const calm = Object.fromEntries(ROW.map(k => [k, new Float32Array(STILL * 4)])); let quiet = 0, told = -1; const lampsOn = () => cast.lamps && !ctx.quality.lean /* phones: one more read of the lamp map per pixel would be too much */ && G.uLampB.value.x > .01;
+  /** the two street lamps that give most light at the place of row i */ const lampsAt = (o, i) => { if (!posts) return; posts.strongest(o.iPos[i], o.iPos[i + 1], o.iPos[i + 2], two, 0); o.iNear.set(two.subarray(0, 4), i); o.iNext.set(two.subarray(4, 8), i); }, two = new Float32Array(8);
+  async function parked() {
+    const rows = [], [cars, seats] = await Promise.all(['site_parked', 'plaza_furniture'].map(n => assets.jsonOpt(`data/instances/${n}.json`))), M = [36, -14] /* middle of the building in three.js, x and z */;
+    for (const q of cars?.items || []) { const c = cat[(q.id || cars.asset || '').replace(/^.*\/|\.glb$/g, '')], b = c?.bbox, far = Math.hypot(q.p[0] - M[0], -q.p[1] - M[1]); if (!b || b[1][0] - b[0][0] < .8 /* bicycles and scooters are open, a box would be too dark */ || far > 130) continue; const o = frameOf({}, { x: q.p[0], y: q.p[1], z: q.z || 0, rot: q.rot || 0, up: q.tilt?.[0] || 0, side: q.tilt?.[1] || 0 }), m = (b[0][1] + b[1][1]) / 2, l = (b[1][1] - b[0][1]) / 2, w = b[1][0] - b[0][0], H = b[1][2], tall = H > 1.9; rows.push([far, [o.x + o.c * m, o.z + o.u * m, -(o.y + o.s * m), o.rot * D], [w / 2, l, H * (tall ? .7 : .62), H], tall ? [w * .485, l * .97, 0, 2] : [w * .4, l * .5, -l * .12, 2], [o.u, o.r, 0, 0]]); }
+    for (const q of seats?.items || []) { const p = PLATES[(q.id || seats.asset || '').replace(/^.*\/|\.glb$/g, '')]; if (p) rows.push([Math.hypot(q.p[0] - M[0], -q.p[1] - M[1]) * .5 /* people sit there */, [q.p[0], q.z || 0, -q.p[1], (q.rot || 0) * D], [p[0], p[1], p[2], p[2]], [0, 0, 0, 3], [0, 0, 0, 0]]); }
+    rows.sort((a, b) => a[0] - b[0]); quiet = Math.min(rows.length, STILL); for (let i = 0; i < quiet; i++) ['iPos', 'iBox', 'iTop', 'iLie'].forEach((k, j) => calm[k].set(rows[i][j + 1], i * 4)); told = -1; ran = false;
+  }
+  parked().catch(e => ctx.report?.('parked cars, shade', e));
 
   // ---- the shade of the cars, drawn between depth and light
   const lone = new THREE.Scene(); lone.add(cast.mesh); lone.matrixWorldAutoUpdate = false;
@@ -150,7 +186,7 @@ export async function createTraffic(ctx) {
     const strip = (j, o, e, dy, back, col, on) => { if (on) { const y = e[1] + dy + (back ? -.005 : .005), a = e[5] || 0, p = back ? -Math.cos(a) : Math.cos(a), n = Math.sin(a); glow.put(j, o.x + o.c * y + o.s * e[0], o.z + o.u * y + e[2], -(o.y + o.s * y - o.c * e[0]), e[3], p * o.c + n * o.s, n * o.c - p * o.s, BAR, e[4]); } glow.light(j, col, on); }, pair = q => q?.length > 1 && q[0].length > 4 ? q : null;
     const move = (i, a, show, w) => { if (moves) cars.set(i, a.x, a.y, show ? a.z : -900, a.rot, a.up, a.side, w.paint); const q = proxies[i]; if (q) { q.show(show); if (show) q.set(a.x, a.z, -a.y, a.rot, 1); } };
     /** outline for the shadow: lower body and cabin; vans, lorries and buses are one box */
-    const shade = (o, [y0, y1], w) => { const m = (y0 + y1) / 2, l = (y1 - y0) / 2, H = w.high, tall = H > 1.9, i = nc++ * 4; C.iPos.array.set([o.x + o.c * m, o.z + o.u * m, -(o.y + o.s * m), o.rot * D], i); C.iBox.array.set([w.wid / 2, l, H * (tall ? .7 : .62), H], i); C.iTop.array.set(tall ? [w.wid * .485, l * .97, 0, 0] : [w.wid * .4, l * .5, -l * .12, 0], i); C.iLie.array.set([o.u, o.r, w.v > .02 && !halted ? 1 : 0, 0], i); };
+    const rows = { iPos: C.iPos.array, iBox: C.iBox.array, iTop: C.iTop.array, iLie: C.iLie.array, iNear: C.iNear.array, iNext: C.iNext.array }, lit = lampsOn(), shade = (o, [y0, y1], w) => { const m = (y0 + y1) / 2, l = (y1 - y0) / 2, H = w.high, tall = H > 1.9, i = nc++ * 4; C.iPos.array.set([o.x + o.c * m, o.z + o.u * m, -(o.y + o.s * m), o.rot * D], i); C.iBox.array.set([w.wid / 2, l, H * (tall ? .7 : .62), H], i); C.iTop.array.set(tall ? [w.wid * .485, l * .97, 0, 0] : [w.wid * .4, l * .5, -l * .12, 0], i); C.iLie.array.set([o.u, o.r, w.v > .02 && !halted ? 1 : 0, 0], i); if (lit) lampsAt(rows, i); else { rows.iNear[i + 3] = rows.iNext[i + 3] = 0; } };
     for (const w of V) {
       const j = k; k += 8; if (!w.on) { move(w.at, { x: 0, y: 0, z: 0, rot: 0, up: 0, side: 0 }, false, w); if (w.joint) move(w.at + 1, { x: 0, y: 0, z: 0, rot: 0, up: 0, side: 0 }, false, w); for (let i = 0; i < 8; i++) glow.light(j + i, BRAKE, false); continue; }
       const a = pose(w), f = frameOf(F, a), dx = cam.x - f.x, dy = -cam.z - f.y, show = !(Math.abs(dx * f.c + dy * f.s - w.mid) < w.len / 2 + 1.1 && Math.abs(dx * f.s - dy * f.c) < w.wid / 2 + .9 && cam.y - f.z < w.high + 1.6); move(w.at, a, show, w); // nobody drives through the camera
@@ -164,11 +200,13 @@ export async function createTraffic(ctx) {
       if (!show) continue; shade(f, w.body, w); if (w.tail) shade(r, w.tail, w);
       if (lamps > .02) { const p = sim.paths[w.path], s = w.s + w.v * sim.rest + w.len / 2, y = w.body[1], z = i => { const u = i / (ROWS - 1); return p.at(Math.min(s + .4 + REACH * u * u, p.L), A)[2]; }; B.iPos.array.set([f.x + f.c * y, 0, -(f.y + f.s * y), lamps], nb * 4); B.iDir.array.set([f.c, -f.s, 0, 0], nb * 4); for (let i = 0; i < 4; i++) { B.iZa.array[nb * 4 + i] = z(i); B.iZb.array[nb * 4 + i] = z(i + 4); B.iZc.array[nb * 4 + i] = z(i + 8); } nb++; }
     }
-    glow.flush(k, true); beams.g.instanceCount = nb; for (const q of Object.values(B)) q.needsUpdate = true; for (const s of ctx.people?.sets || []) if (s.zone === 'site' && s.handle?.visible) for (const a of s.items) if (nc < N + 2 + CROWD) { const i = nc++ * 4; C.iPos.array.set([a.p[0], a.z, -a.p[1], a.rot * D], i); C.iBox.array.set([.4, .4, 0, 0], i); C.iTop.array.set([0, 0, 0, 1], i); C.iLie.array.fill(0, i, i + 4); }
+    glow.flush(k, true); beams.g.instanceCount = nb; for (const q of Object.values(B)) q.needsUpdate = true; for (const s of ctx.people?.sets || []) if (s.zone === 'site' && s.handle?.visible) for (const a of s.items) if (nc < N + 2 + CROWD) { const i = nc++ * 4; C.iPos.array.set([a.p[0], a.z, -a.p[1], a.rot * D], i); C.iBox.array.set([.4, .4, 0, 1.72], i); C.iTop.array.set([0, 0, 0, 1], i); C.iLie.array.fill(0, i, i + 4); if (lit) lampsAt(rows, i); else rows.iNear[i + 3] = rows.iNext[i + 3] = 0; }
+    if (lit && posts && told !== posts.turn) { told = posts.turn; for (let i = 0; i < quiet; i++) lampsAt(calm, i * 4); }
+    for (const k of ROW) C[k].array.set(quiet < STILL ? calm[k].subarray(0, quiet * 4) : calm[k], nc * 4); if (!lit) for (let i = nc; i < nc + quiet; i++) rows.iNear[i * 4 + 3] = rows.iNext[i * 4 + 3] = 0; nc += quiet;
     cast.count = nc; for (const q of Object.values(C)) q.needsUpdate = true;
   }
 
-  const seenAt = new THREE.Vector3(1e6, 0, 0); let beat = -1, level = -1, ran = false, met = false, lampAt = -1; const self = {
+  const seenAt = new THREE.Vector3(1e6, 0, 0); let beat = -1, level = -1, wasOn = false, ran = false, met = false, lampAt = -1; const self = {
     sim, cars, glow, beams, cast, proxies, /** true: everything stands still. Pictures with a fixed number of frames show the opening moment, ?traffic=run lets it run there too */ hold: !!ctx.deterministic && ctx.params?.get?.('traffic') !== 'run', /** seconds of traffic per second. For tests: metres per picture / (13 * dt) */ pace: 1,
     /** back to the opening moment */ reset() { V.forEach((w, i) => Object.assign(w, opening[i])); sim.time = data.start?.t || 0; ran = false; },
     /** after a failure: no lights without cars */ stop() { dead = true; glow.mesh.visible = beams.mesh.visible = cast.patch.visible = false; try { cars.setVisible(false); } catch { /* the cars stay where they are */ } }, get count() { return V.filter(w => w.on).length; }, /** the lenses appear together with the signal heads */ set lit(v) { glow.mesh.visible = !!v; },
@@ -176,7 +214,7 @@ export async function createTraffic(ctx) {
       if (!met && ctx.rt?.addProxy) { met = true; items.forEach((it, i) => { try { proxies[i] = ctx.rt.addProxy(it.id, { at: [it.p[0], it.z, -it.p[1], it.rot, 1], paint: it.v & 7, moving: true, visible: it.z > -800 }); } catch { proxies[i] = null; } }); }
       const still = self.hold || !moves || ctx.photo?.busy || ctx.photo?.shown; if (still !== halted) { halted = still; ran = false; } if (!still) sim.step(dt * self.pace);
       const k = .5 + .5 * Math.min(1, Math.max(G.uSkyZen.value.y / 1.2, G.uSunE.value.y / 6)), b = Math.floor(sim.time * 20); if (b !== beat || Math.abs(k - level) > .01) { beat = b; level = k; signals(sim.time, k); if (still) glow.flush(nSig + N * 8, false); } // signal lamps are dimmed at night
-      const cam = ctx.camera.position, lamp = G.uLampB.value.w; if (!still || !ran || Math.abs(lamp - lampAt) > .02 || cam.distanceToSquared(seenAt) > .25) { ran = true; lampAt = lamp; seenAt.copy(cam); place(); }
+      const cam = ctx.camera.position, lamp = G.uLampB.value.w, on = lampsOn(); if (!still || !ran || Math.abs(lamp - lampAt) > .02 || cam.distanceToSquared(seenAt) > .25 || on !== wasOn || on && posts && posts.turn !== told) { ran = true; lampAt = lamp; wasOn = on; seenAt.copy(cam); place(); }
     },
   };
   signals(sim.time, 1); place(); return self;

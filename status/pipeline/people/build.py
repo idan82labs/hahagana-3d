@@ -208,11 +208,18 @@ def roots(m, h):
     B = Bvh(h.p, h.f); n = normals(m.p, m.f); u = unit(np.cross(n, [.1, .2, 1.0])); v = np.cross(n, u); w = np.ones(len(m.p))
     for a in [None, *np.arange(8) * np.pi / 4]: d = n if a is None else unit(n * .7 + u * np.cos(a) + v * np.sin(a)); t, _, _ = B.rays(m.p - n * .001, d, .06); w *= t >= 0
     e = np.concatenate([m.f[:, [0, 1]], m.f[:, [1, 2]], m.f[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]]); x = w.copy(); np.minimum.at(x, e[:, 0], w[e[:, 1]]); s, c = np.bincount(e[:, 0], x[e[:, 1]], len(x)), np.maximum(np.bincount(e[:, 0], minlength=len(x)), 1); x = np.where(w > 0, (x + s / c) / 2, 0)[:, None]
-    k = np.clip(mean_colors(h).mean(0) / np.median(mean_colors(m), 0), 0, 1); m.c[:, :3] *= (1 - x + x * k).astype(F32)
+    q = mean_colors(m); a = np.stack([np.bincount(m.f.ravel(), np.repeat(q[:, i], 3), len(x)) for i in range(3)], 1) / np.maximum(np.bincount(m.f.ravel(), minlength=len(x)), 1)[:, None]; k = 1.4 * mean_colors(h).mean(0) / np.maximum(a, .004); k /= np.maximum(1, k.max(1, keepdims=True)); m.c[:, :3] *= (1 - x + x * k).astype(F32); m.c[:, 3] = 1 - x[:, 0] # 4th column until the light is worked out: how much of the hair above it a point may share
 
 
-def beneath(pr, gap, tuck, reach=.022):
-    """fewer triangles cut corners: what is worn below goes back to at least `gap` below what is worn over it"""
+def clad(q, cloth, reach=.055):
+    """points that lie under one of the garments"""
+    h = np.zeros(len(q), bool)
+    for B in cloth: t, u, _ = B.closest(q, reach); h |= inner(__import__("types").SimpleNamespace(x=B.p, f=B.f), t, u, .007) & (B.signed(q, reach) < 0)
+    return h
+
+
+def beneath(pr, gap, tuck, reach=.022, skin=None):
+    """fewer triangles cut corners: what is worn below goes back to at least `gap` below what is worn over it. skin: for the coarse level, points of head and limbs that lie under cloth: they go deeper, also where a large triangle comes through between its corners"""
     H = dict((q, r) for q, r in pr if q in ("head", "hair"))
     if len(H) == 2 and H["head"].part is not None: scalp(H["head"], H["hair"], gap)
     A = {q: r for q, r in pr if q in RANK}; lim = {q: Bvh(r.p, r.f[(r.part[r.f] == 0).all(1)] if r.part is not None else r.f) for q, r in A.items() if RANK[q]}; full = {q: Bvh(r.p, r.f) for q, r in A.items() if RANK[q]}
@@ -221,13 +228,14 @@ def beneath(pr, gap, tuck, reach=.022):
             if RANK[Q] <= RANK[q] or q in ("bottom", "skirt") and Q == "top" and tuck or q == "shoes" and Q != "bottom": continue
             B = (lim if RANK[q] == 1 else full)[Q]
             if not len(B.f): continue
-            t, u, d = B.closest(r.p, reach); g = __import__("types").SimpleNamespace(x=B.p, f=B.f); m = inner(g, t, u, .007) & (B.signed(r.p, reach) > -gap)
-            if m.any(): n = B.at(t[m], u[m], normals(B.p, B.f)); r.p[m] -= (n * (B.signed(r.p[m], reach) + gap)[:, None]).astype(F32)
-            if q not in ("bottom", "skirt", "top"): continue
-            for _ in range(3): # a large triangle comes through between its corners
-                W = np.array([[.5, .5, 0], [0, .5, .5], [.5, 0, .5], [.34, .33, .33]]); c = np.einsum("sk,fkc->fsc", W, r.p[r.f]).reshape(-1, 3); t, u, d = B.closest(c, reach); e = B.signed(c, reach) + gap * .5; m = inner(g, t, u, .007) & (e > 0)
+            near = skin is not None and q in skin; far_, dip = (.055, .02) if near else (reach, gap)
+            t, u, d = B.closest(r.p, far_); g = __import__("types").SimpleNamespace(x=B.p, f=B.f); m = inner(g, t, u, .007) & (skin[q] if near else True); own = m if near else np.ones(len(r.p), bool); m = m & (B.signed(r.p, far_) > -dip)
+            if m.any(): n = B.at(t[m], u[m], normals(B.p, B.f)); r.p[m] -= (n * (B.signed(r.p[m], far_) + dip)[:, None]).astype(F32)
+            if q not in ("bottom", "skirt", "top") and not near: continue
+            for _ in range(8 if near else 3): # a large triangle comes through between its corners
+                W = np.array([[.5, .5, 0], [0, .5, .5], [.5, 0, .5], [.34, .33, .33]]); c = np.einsum("sk,fkc->fsc", W, r.p[r.f]).reshape(-1, 3); t, u, d = B.closest(c, far_); e = B.signed(c, far_) + gap * .5; m = inner(g, t, u, .007) & (e > 0)
                 if not m.any(): break
-                v = -(B.at(t[m], u[m], normals(B.p, B.f)) * e[m][:, None]); i = np.flatnonzero(m); c = r.f[i // 4][W[i % 4] > 0]; o = np.repeat(np.arange(len(i)), (W[i % 4] > 0).sum(1)); s = np.argsort(np.linalg.norm(v[o], axis=1)); a = np.zeros((len(r.p), 3)); a[c[s]] = v[o][s]; r.p += a.astype(F32)
+                v = -(B.at(t[m], u[m], normals(B.p, B.f)) * e[m][:, None]); i = np.flatnonzero(m); c = r.f[i // 4][W[i % 4] > 0]; o = np.repeat(np.arange(len(i)), (W[i % 4] > 0).sum(1)); s = np.argsort(np.linalg.norm(v[o], axis=1)); a = np.zeros((len(r.p), 3)); a[c[s]] = v[o][s]; r.p += (a * own[:, None]).astype(F32)
 
 
 def capped(pr, M, rim=.6):
@@ -250,14 +258,16 @@ def levels(M, fig):
         pr = [(q, (m if q not in SHARE else X.thin(m, int(SHARE[q] * k), kn=KN.get(q, 6e-4), border=12.0)).copy()) for q, m in M]; capped(pr, M); beneath(pr, .003, tuck); he = [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]; tot = sum(r.tris for _, r in pr) + sum(h.tris for h in he)
         if tot <= BUDGET[0]: break
         k *= .995 - (tot - BUDGET[0]) / sum(r.tris for q, r in pr if q in SHARE)
-    for q, r in pr: a = occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0); r.c[:, 3] = np.clip(.12 + .92 * a, 0, 1) if q not in ("hair", "eyes") else np.clip((.45 if q == "hair" else .62) + .55 * a, 0, 1)
+    for q, r in pr: a = occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0); r.c[:, 3] = np.maximum(np.clip(.12 + .92 * a, 0, 1), (1 - r.c[:, 3]) * .8) if q not in ("hair", "eyes") else np.clip((.45 if q == "hair" else .62) + .55 * a, 0, 1)
     A[0] = [r for _, r in pr] + [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]
-    note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 220, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 80, "hands": 90, "hair": 210, "shoes": 110, "cap": 48}; f = 1.0
+    note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 220, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 80, "hands": 90, "hair": 210, "shoes": 110, "cap": 48}; f = 1.0; own = {q: m.coarse for q, m in M if hasattr(m, "coarse")}
+    for r in own.values(): r.c[:, 3] = np.clip(.12 + .92 * occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0), 0, 1)
     for i in range(9):
-        P1 = [(q, free(r).decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * f)), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
+        P1 = [(q, own[q] if q in own else free(r).decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * f)), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
         if s1 <= BUDGET[1]: break
         f *= .985 * BUDGET[1] / s1
-    capped(P1, M, 3.0); beneath(P1, .005, tuck); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
+    capped(P1, M, 3.0); cloth = [Bvh(r.p, r.f) for q, r in pr if RANK.get(q, 0) > 1]; P1 = [(q, r.faces(~clad(r.p, cloth)[r.f].all(1)) if q in ("head", "limbs") else r) for q, r in P1] # skin under the clothes: the coarse cloth would cut into it
+    beneath(P1, .005, tuck, skin={q: clad(r.p, cloth) for q, r in P1 if q in ("head", "limbs")}); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
 
 
 _T = None

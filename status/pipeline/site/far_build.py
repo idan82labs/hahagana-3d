@@ -12,7 +12,7 @@ import cv2, numpy as np
 HERE = Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "textures")]
 from far_osm import CACHE
 import frames as FR
-OUT = HERE.parents[1] / "assets/far"; SITE = HERE.parents[1] / "data/site"; BASISU = Path(os.environ.get("BASISU", CACHE.parent / "texcache/bin/basisu"))
+OUT = Path(os.environ.get("FAR_OUT") or HERE.parents[1] / "assets/far"); SITE = HERE.parents[1] / "data/site"; BASISU = Path(os.environ.get("BASISU", CACHE.parent / "texcache/bin/basisu"))
 
 
 def put(src, dst):
@@ -30,12 +30,23 @@ def basisu(img, dst, *opt, mips=True):
     print(Path(dst).name, img.shape, round(Path(dst).stat().st_size / 1e6, 2), "MB", flush=True)
 
 
+def chain(levels, dst, *opt):
+    """ready-made mip levels, uint8 RGBA, row 0 = top of the picture; the encoder comes from pipeline/textures/int/build_native.sh"""
+    with tempfile.TemporaryDirectory(dir=CACHE / "work") as t:
+        f = Path(t) / "a.raw"; f.write_bytes(b"TXR1" + struct.pack("<I", len(levels)) + b"".join(struct.pack("<II", a.shape[1], a.shape[0]) + np.ascontiguousarray(a[::-1]).tobytes() for a in levels))
+        p = subprocess.run([str(BASISU.with_name("ktxenc")), "enc", str(f), str(Path(t) / "o.ktx2"), "--uastc", "--plain", "--alpha", *map(str, opt), "--threads", os.environ.get("JOBS", "2")], capture_output=True, text=True)
+        if p.returncode or not (Path(t) / "o.ktx2").exists(): sys.exit(p.stdout[-2000:] + p.stderr[-2000:])
+        put(Path(t) / "o.ktx2", dst)
+    print(Path(dst).name, len(levels), "levels", round(Path(dst).stat().st_size / 1e6, 2), "MB", flush=True)
+
+
 def tex(names, draft):
     import far_ground as g
     for k in names:
         if k == "cards":
-            A, N = np.load(CACHE / "work/cards_rgb.npy"), np.load(CACHE / "work/cards_nrm.npy"); basisu(np.dstack([g.srgb8(A[..., :3] * 2.5, False), np.uint8(np.clip(A[..., 3], 0, 1) * 255 + .5)]), OUT / "cards_rgb.ktx2", "-uastc", "-uastc_level", 2, "-uastc_rdo_l", 1.0, "-ktx2_zstandard_level", 18, "-mip_scale", 1.0)
-            basisu(np.uint8(np.clip(np.dstack([N[..., :3] * .5 + .5, N[..., 3]]), 0, 1) * 255 + .5), OUT / "cards_nrm.ktx2", "-uastc", "-linear", "-uastc_level", 2, "-uastc_rdo_l", 1.5, "-ktx2_zstandard_level", 18); continue
+            import far_treecards as c
+            L = c.levels(np.load(CACHE / "work/cards_rgb.npy"), np.load(CACHE / "work/cards_nrm.npy")); q = lambda v: np.uint8(np.clip(v, 0, 1) * 255 + .5)
+            chain([np.dstack([g.srgb8(a[..., :3] * 2.5, False), q(c.stored(a[..., 3]))]) for a, _ in L], OUT / "cards_rgb.ktx2", "--srgb", "--rdo", 1.0); chain([q(np.dstack([n[..., :3] * .5 + .5, n[..., 3]])) for _, n in L], OUT / "cards_nrm.ktx2", "--rdo", 1.5); continue
         k = int(k)
         if draft: z = np.load(CACHE / "work/trees.npz"); C, M = g.paint(k, np.c_[z["p"][:, :2], z["r"]], 1024); M = {a: np.uint8(b * 255) for a, b in M.items()}
         else: C, M = g.join(k) if (CACHE / f"work/gnd{k}_0.npz").exists() else g.paint(k)

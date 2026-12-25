@@ -402,7 +402,7 @@ class Car:
                 P, N = sh.eval("w", np.c_[np.linspace(float(sh.ts(y1 + .06)), sh.t5, 9), np.full(9, 2 * s.R + .05)]); R = (P - N * .03)[:, :2]; R[-1, 0] = 0; R = np.r_[R, (R[:-1] * (-1, 1))[::-1]]; k.tris("veh_cabin", np.c_[R, np.full(len(R), 2 * s.R + .05)], [tuple(range(len(R)))[::-1]])
             y, z = sp["dash"]; wd = max(w, min(w + .22, float(sh.pos("w", np.c_[np.full(3, sh.ts(y + .05)), [zf + .04, (zf + z) / 2, z]])[:, 0].min()) - .048)); X = np.linspace(-wd, wd, k.q(9, 5)); gy = np.linspace(y - .1, y + .9, 60); D = []
             for x in X:                                             # its front edge follows the glass
-                h = sh.pos("t", np.c_[np.full(60, abs(x)), gy])[:, 2]; ye = gy[max(0, int(np.argmax(h < z + .045)) - 1)] - .02 if (h < z + .045).any() else gy[-1]; ye = max(min(ye, y + .52), y + .12); D.append([(x, ye, z - .02), (x, lerp(y, ye, .55), z + .032), (x, y + .08, z + .03), (x, y - .02, z - .01), (x, y - .03, z - .09), (x, y + .03, z - .20), (x, y + .10, zf)])
+                h = sh.pos("t", np.c_[np.full(60, abs(x)), gy])[:, 2]; ye = gy[max(0, int(np.argmax(h < z + .045)) - 1)] - .02 if (h < z + .045).any() else gy[-1]; ye = max(min(ye, y + .52), y + .12); D.append([(np.sign(x) * min(abs(x), float(sh.pos("w", [(sh.ts(a), b)])[0, 0]) - .03), a, b) for a, b in ((ye, z - .02), (lerp(y, ye, .55), z + .032), (y + .08, z + .03), (y - .02, z - .01), (y - .03, z - .09), (y + .03, z - .20), (y + .10, zf))])
             k.loft(D, "veh_cabin", angle=35)
             if L == 0: k.box((-.36, y + .02, z + .045), (.34, .16, .07), "veh_cabin", .03, 1); k.box((0, y - .025, z + .06), (.27, .018, .15), "screen_off", .006, 1, rx=-8); k.box((0, y - .035, z - .08), (.26, .02, .10), "veh_gloss_black", .006, 1)
             k.box((0, (c["front"][0] + y) / 2 + .1, zf + .13), (.24, y - c["front"][0] + .30, .27), "veh_cabin", .03, 1 if L == 0 else 0); steering(k, (-c["x"], y - .16, z - .015), .185, sp.get("wheel_tilt", 24)); k.tube([(-c["x"], y - .14, z - .02), (-c["x"], y + .1, z - .10)], .035, "veh_cabin", 6)
@@ -448,7 +448,7 @@ class Car:
             for a, h in ((0, .0), (.2, .25), (.45, .6), (.7, .92), (.9, 1.0), (1.0, .7)): wd = .022 * (1 - .15 * a); pts.append([(-wd, y + .09 - .18 * a, z - .006), (-wd * .5, y + .09 - .18 * a, z + .055 * h * .75), (0, y + .09 - .18 * a, z + .055 * h), (wd * .5, y + .09 - .18 * a, z + .055 * h * .75), (wd, y + .09 - .18 * a, z - .006)])
             k.loft(pts, "car_paint", angle=60)
         if sp.get("roof_rail"):
-            a, b = sp["rail"]; y = np.linspace(a, b, k.q(7, 5)); x = np.interp(-y, -s.S[:, 1], s.S[:, 0]) - .045; P = sh.pos("t", np.c_[x, y]); h = np.full(len(y), .038); h[[0, -1]] = -.004; y2 = P[:, 1].copy(); P = P + np.c_[np.zeros(len(y)), np.zeros(len(y)), h]
+            a, b = sp["rail"]; y = np.linspace(a, b, k.q(10, 8)); x = np.interp(-y, -s.S[:, 1], s.S[:, 0]) - .045; P = sh.pos("t", np.c_[x, y]); h = np.full(len(y), .038); h[[0, -1]] = -.004; y2 = P[:, 1].copy(); P = P + np.c_[np.zeros(len(y)), np.zeros(len(y)), h]
             with k.both(): k.sweep(fillet(P, .03, k.q(2, 1)), rrect(.030, .022, .008, k.q(1, 0)), sp.get("rail_m", "alu_silver"), up=(0, 0, 1))
         if sp.get("spoiler"): s.spoiler(k, **sp["spoiler"])
-        if "flap" in sp and L == 0: y, z, a = sp["flap"]; c = s.side([(y, z)])[0]; r = rrect(a, a * .92, a * .22, 3, tuple(c)); sh.strip(k, "w", np.r_[r, r[:1]], .0045, "veh_gap", .0008, tol=.002)
+        if "flap" in sp and L == 0: y, z, a = sp["flap"]; c = s.side([(y, z)])[0]; r = rrect(a, a * .92, a * .22, 3, tuple(c)); sh.strip(k, "w", np.r_[r, r[:1]], .0045, "veh_gap", .0017, h=.02, tol=.0007)
