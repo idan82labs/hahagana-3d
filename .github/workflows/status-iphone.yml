@@ -8,8 +8,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: status-iphone
-  cancel-in-progress: true
+  group: status-iphone-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   plan:
     runs-on: ubuntu-latest

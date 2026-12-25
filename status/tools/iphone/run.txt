@@ -1,6 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 5: which step of the surface shader makes light materials white on Apple's graphics (trace.js), and memory with the smaller models and tables
+# round 6: does exact arithmetic in Apple's compiler repair the white surfaces (trace.js, exact()), and every step of the surface shader
+exact arithmetic | | --walk trace_exact.json --limit 700 | macos-26
 trace | | --walk trace.json --limit 900 | macos-26
-trace with few marks | | --walk trace_few.json --limit 840 | macos-26
-walk as it is | | --limit 840 | macos-26
-rest | | --walk rest.json --limit 840 | macos-26
