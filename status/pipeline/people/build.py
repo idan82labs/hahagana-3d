@@ -6,7 +6,7 @@
 import pickle, sys, time
 import numpy as np
 from kit import *
-from body import Body, Pose, bound, rot
+from body import Body, Pose, bound, hidden, rot
 from wear import Tailor, Garment, loops, border, smooth, clip
 import atlas, extras as E, figures as F, parts as X
 from parts import Lay, SKIN, HAIRM, ACC
@@ -105,13 +105,13 @@ def assemble(fig, b, t, P, G, B, sole):
         for q in ("top", "bottom", "skirt"):
             if q in G: outside(G["apron"], G[q], .005, reach=.05)
     if "scarf" in w: d = w["scarf"]; G["scarf"] = E.scarf(t, P, [G[q] for q in ("top", "layer") if q in G], d.get("style", "hijab"), d.get("mat", "people_dress"))
-    g = list(G.values()); cov = covered(p, n, g) | under(p, g, .03, .030, .0035); hn = b.W[:b.nb, [i for i, q in enumerate(b.names) if q.startswith(("metacarpal", "finger"))]].sum(1) > .4; cov &= ~hn; ft = sum(b.W[:b.nb, i] for i, q in enumerate(b.names) if q.startswith(("foot", "toe"))) > .5; hide = cov | (ft if w["shoes"][0] != "flats" else np.zeros(b.nb, bool))
+    g = list(G.values()); cov = covered(p, n, g) | under(p, g, .03, .030, .0035); hn = b.W[:b.nb, [i for i, q in enumerate(b.names) if q.startswith(("metacarpal", "finger"))]].sum(1) > .4; cov &= ~hn; ft = sum(b.W[:b.nb, i] for i, q in enumerate(b.names) if q.startswith(("foot", "toe"))) > .5; hide = cov | (ft if w["shoes"][0] != "flats" else hidden(b, PACK / "clothes" / atlas.SHOES["flats"][0]))
     for k, h in fig["P"]["hands"].items():
         if h.get("hold") == "pocket": i = b.W[:b.nb, [j for j, q in enumerate(b.names) if q.endswith("." + k) and q.startswith(("wrist", "metacarpal", "finger", "lowerarm02"))]].sum(1) > .5; hide |= i & (Bvh(G["bottom"].x, G["bottom"].f).signed(p, .08) < -.001)
     body = X.skin(b, P, c.get("face_id", fig["char"]), ~hide[b.f].all(1), c["tint"]); note("skin", body.tris)
     # head and hands get their own share of triangles
     cc = X.charts(b)[~hide[b.f].all(1) & (X.charts(b) >= 0)]; M += [("head", body.faces(cc == 0)), ("limbs", body.faces((cc == 2) | (cc == 3))), ("hands", body.faces(cc == 1))]; M.append(("eyes", merge([X.eyes(b, P, c["eye"]), X.mouth(b, P)]))); hs, hc = c["hair"]
-    if hs and "scarf" not in w and not fig.get("helmet"): M.append(("hair", X.hair(b, P, hs, hc, target=1000)))
+    if hs and "scarf" not in w and not fig.get("helmet"): M.append(("hair", X.hair(b, P, hs, hc, target=1000))); hd = next(m for q, m in M if q == "head"); R, o_ = P.bone("head"); r0 = (hd.p - o_) @ R + b.head["head"]; ey = b.head["eye.L"]; hd.part = ((r0[:, 2] > ey[2] + .040) | (r0[:, 1] < ey[1] - .115)).astype(int); scalp(hd, M[-1][1], .004)
     if c.get("kippa") is not None and not fig.get("helmet"): M.append(("small", E.kippa(b, P, [m for q, m in M if q in ("head", "hair")], c["kippa"])))
     if fig.get("helmet"): M.append(("helmet", E.helmet(b, P, fig["helmet"])))
     if c.get("glasses"): M.append(("small", E.glasses(b, P, c["glasses"])))
@@ -178,8 +178,15 @@ RANK = {"shoes": 0, "head": 0, "limbs": 0, "bottom": 1, "skirt": 1, "top": 2, "l
 CLOTH = ("top", "bottom", "skirt", "layer", "scarf", "apron")
 
 
+def scalp(m, h, gap, reach=.012):
+    """the skin below the hair (part 1 of the head) goes back, so that it does not come through at the parting"""
+    B = Bvh(h.p, h.f); t, u, _ = B.closest(m.p, reach); k = (t >= 0) & (m.part == 1); s = B.signed(m.p, reach); k &= (s > -gap) & inner(__import__("types").SimpleNamespace(x=B.p, f=B.f), t, u, .014); m.p[k] -= (B.at(t[k], u[k], normals(B.p, B.f)) * (s[k] + gap)[:, None]).astype(F32)
+
+
 def beneath(pr, gap, tuck, reach=.022):
     """fewer triangles cut corners: what is worn below goes back to at least `gap` below what is worn over it"""
+    H = dict((q, r) for q, r in pr if q in ("head", "hair"))
+    if len(H) == 2 and H["head"].part is not None: scalp(H["head"], H["hair"], gap)
     A = {q: r for q, r in pr if q in RANK}; lim = {q: Bvh(r.p, r.f[(r.part[r.f] == 0).all(1)] if r.part is not None else r.f) for q, r in A.items() if RANK[q]}; full = {q: Bvh(r.p, r.f) for q, r in A.items() if RANK[q]}
     for q, r in A.items():
         for Q in A:

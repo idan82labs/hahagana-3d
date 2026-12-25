@@ -74,7 +74,7 @@ def dress(p, var, seed, grain=(0, 0, 1)):
 
 
 # brightness of the wall of a joint over the depth below the surface of the cushion (m)
-TONE = ((-.030, -.003, .008, .017), (.08, .17, .72, 1))
+TONE = ((-.030, -.003, .008, .017), (.07, .15, .48, 1))
 
 
 def armchair():

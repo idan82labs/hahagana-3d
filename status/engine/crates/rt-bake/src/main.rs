@@ -11,6 +11,7 @@ fn main() {
         Some("test") => test::test(&a),
         Some("around") => bake::around(&a),
         Some("finish") => finish::finish(&a),
+        Some("filter") => finish::trial(&a),
         Some("pack") => finish::pack(&a),
         Some("squeeze") => finish::squeeze(&a),
         Some("view") => view::view(&a),

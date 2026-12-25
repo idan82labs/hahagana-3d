@@ -12,7 +12,7 @@ import concurrent.futures as cf, hashlib, json, os, struct, subprocess, sys
 from pathlib import Path
 import numpy as np, zstandard
 
-ROOT = Path(__file__).resolve().parents[2]; TEX = ROOT / "assets/tex"; SCRATCH = os.environ.get("SCRATCH", "/tmp/claude-0/s/725425805060/scratchpad")
+ROOT = Path(__file__).resolve().parents[2]; TEX = Path(os.environ.get("TEXDIR") or ROOT / "assets/tex"); SCRATCH = os.environ.get("SCRATCH", "/tmp/claude-0/s/725425805060/scratchpad")
 CACHE = Path(os.environ.get("TEXCACHE", SCRATCH + "/texcache")); ENC = CACHE / "bin/ktxenc"; WORK = CACHE / "small"; OUT = Path(os.environ.get("TEXLO") or ROOT / "assets/tex_lo"); SIZE = 128; KINDS = ("albedo", "normal", "arh")
 
 

@@ -1,5 +1,6 @@
 // Pictures that go from the real-time renderer to the photo and back.
-//   skyPicture(renderer, w)            sky, clouds and skyline all around as RGB9E5, in the layout of Far in engine/crates/rt-wasm/src/photo.rs
+//   skyPicture(renderer, w)            sky, clouds and skyline all around as RGB9E5, in the layout of Far in engine/crates/rt-wasm/src/photo.rs; skyBands: generator, the same in thin bands so that the page can draw in between
+//   warm(renderer, passes)             compiles the shaders of this file and `passes` ahead of time without holding up the page
 //   readTextures(ctx, sets, budget)    generator -> [{ set, map, size, px }]: the texture sets as RGBA8, read back from the GPU in the size the picture needs
 //   createStage(ctx)                   what stands on the screen while a photo is made: { capture, size, background, leave, low, block, compose, source, ready, dispose }
 import * as THREE from 'three';
@@ -11,16 +12,22 @@ import { pass, draw, guard, target2D } from '../render/sky/gpu.js';
 
 const SCALE = 1 / 32, near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
 
-export function skyPicture(renderer, w) {
-  const h = w / 4, gl = renderer.getContext(), rt = new THREE.WebGLRenderTarget(w / 4, h, { ...near, format: THREE.RGBAIntegerFormat, type: THREE.UnsignedIntType, internalFormat: 'RGBA32UI', depthBuffer: false, generateMipmaps: false }), px = new Uint32Array(w * h);
-  const m = pass('photo', /* glsl */`${COMMON}${SKY}${SKY_HD}${FAR_PANO} uniform vec3 uSize; layout(location=0) out highp uvec4 o;
+let sky = null; // this pass stays: every other hour needs it again
+const skyPass = () => sky ||= pass('photo', /* glsl */`${COMMON}${SKY}${SKY_HD}${FAR_PANO} uniform vec4 uSize; /* size of the whole picture, scale, first row of this band */ layout(location=0) out highp uvec4 o;
 uint e5(vec3 c) { c = clamp(c, 0., 65408.); float m = max(max3(c), 1.6e-5), e = max(floor(log2(m)) + 16., 0.), d = exp2(e - 24.); if (floor(m / d + .5) >= 512.) { d *= 2.; e += 1.; } uvec3 q = uvec3(floor(c / d + .5)); return q.r | q.g << 9u | q.b << 18u | uint(e) << 27u; }
 vec3 around(vec3 d) { vec4 e = farPano(d); return skyRadianceHD(d) * (1. - e.a) + e.rgb; }
 void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy); float t = 2. * (float(p.y) + .5) / uSize.y - 1., a = abs(t), el = (a < .5 ? a * 24. : 12. + (a - .5) * 156.) * sign(t) * PI / 180.;
+  ivec2 p = ivec2(gl_FragCoord.xy); float t = 2. * (float(p.y) + uSize.w + .5) / uSize.y - 1., a = abs(t), el = (a < .5 ? a * 24. : 12. + (a - .5) * 156.) * sign(t) * PI / 180.;
   uint q[4]; for (int i = 0; i < 4; i++) { float az = (float(p.x * 4 + i) + .5) / uSize.x * TAU; vec3 d = vec3(cos(el) * cos(az), sin(el), cos(el) * sin(az)); q[i] = e5(around(d) * uSize.z); } o = uvec4(q[0], q[1], q[2], q[3]);
-}`, { ...G, uSize: { value: new THREE.Vector3(w, h, 1 / SCALE) } });
-  try { guard(renderer, () => { draw(renderer, m, rt); gl.readPixels(0, 0, w / 4, h, gl.RGBA_INTEGER, gl.UNSIGNED_INT, px); }); } finally { rt.dispose(); m.dispose(); } return { w, h, px, scale: SCALE };
+}`, { ...G, uSize: { value: new THREE.Vector4() } });
+export function* skyBands(renderer, w, n = 16) {
+  const h = w / 4, rows = h / n, gl = renderer.getContext(), m = skyPass(), rt = new THREE.WebGLRenderTarget(w / 4, rows, { ...near, format: THREE.RGBAIntegerFormat, type: THREE.UnsignedIntType, internalFormat: 'RGBA32UI', depthBuffer: false, generateMipmaps: false }), px = new Uint32Array(w * h);
+  try { for (let y = 0; y < h; y += rows) { m.uniforms.uSize.value.set(w, h, 1 / SCALE, y); m.uniformsNeedUpdate = true; guard(renderer, () => { draw(renderer, m, rt); gl.readPixels(0, 0, w / 4, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, px, y * w); }); yield 'sky'; } } finally { rt.dispose(); } return { w, h, px, scale: SCALE };
+}
+export function skyPicture(renderer, w) { const g = skyBands(renderer, w, 1); for (;;) { const q = g.next(); if (q.done) return q.value; } }
+export async function warm(renderer, passes = []) {
+  const s = new THREE.Scene(), g = new THREE.BufferGeometry(), rt = target2D(1, 1), was = renderer.getRenderTarget(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); for (const m of [skyPass(), ...passes]) s.add(new THREE.Mesh(g, m));
+  try { renderer.setRenderTarget(rt); await renderer.compileAsync(s, new THREE.Camera()); } finally { renderer.setRenderTarget(was); rt.dispose(); g.dispose(); }
 }
 
 const KINDS = ['albedo', 'normal', 'arh'];
@@ -39,9 +46,8 @@ export function* readTextures(ctx, sets, budget, small = false) {
       for (const [k, map] of KINDS.entries()) {
         const m = q.atlas ? B : A, tex = q.atlas ? [q.u.uAtlasAlb, q.u.uAtlasNrm, q.u.uAtlasArh][k].value : T.arrays[map].tex, full = q.atlas ? tex.image?.width || 1 : T.arrays[map].size; if (full < 2 || (q.only && q.only !== map)) continue; const size = Math.min(full, k ? Math.max(q.size / 2, 64) : q.size), px = new Uint8Array(size * size * 4);
         let rt = targets.get(size); if (!rt) targets.set(size, rt = target2D(size, size, { ...near, type: THREE.UnsignedByteType })); m.uniforms.uTex.value = tex; m.uniforms.uPar.value.set(q.layer, Math.log2(full / size), k ? (k === 1 ? -1 : 0) : 1); // normal maps may hold x and y alone
-        guard(renderer, () => { draw(renderer, m, rt); renderer.readRenderTargetPixels(rt, 0, 0, size, size, px); }); out.push({ set: q.set, map, size, px, cut: q.cut });
+        guard(renderer, () => { draw(renderer, m, rt); renderer.readRenderTargetPixels(rt, 0, 0, size, size, px); }); out.push({ set: q.set, map, size, px, cut: q.cut }); yield 'textures';
       }
-      yield 'textures';
     }
   } finally { A.dispose(); B.dispose(); for (const t of targets.values()) t.dispose(); } return out;
 }

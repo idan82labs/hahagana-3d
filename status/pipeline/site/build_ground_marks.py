@@ -168,8 +168,8 @@ def covers(W, SC):
         if W.window and not W.window.contains(Point(*p)): continue
         a = np.arange(8) * math.pi / 4; o = np.r_[0, np.cos(a) * r], np.r_[0, np.sin(a) * r]; z = W.mesh_z(p[0] + o[0], p[1] + o[1]); soil = W.soft[W.M.index(*p)[0]]; G = np.c_[o[0], o[1], np.ones(9)]; g = np.linalg.lstsq(G, z, rcond=None)[0]; g = g[:2] if kind != "shaft" else np.zeros(2); d = z - G[:, :2] @ g; zc = Plane((d.max() if kind == "shaft" else d.max() - .004 if soil else np.median(d)) + .002, g)      # covers lie in the slope, shaft heads stand level
         far = float(W.plotd(*p))
-        if W.lo or far > 55: disc(SC, p, zc, 0, r, 0, .010, "site_concrete" if kind == "shaft" else "site_iron", conc * .9 if kind == "shaft" else tint[kind], 8 if W.lo else 12); continue
-        m = 20 if far < 26 else 12
+        if far > 55 or not W.close(*p): disc(SC, p, zc, 0, r, 0, .010, "site_concrete" if kind == "shaft" else "site_iron", conc * .9 if kind == "shaft" else tint[kind], 8 if W.lo else 12); continue
+        m = 20 if far < 26 and not W.lo else 12
         if kind == "shaft":                                                                                    # concrete shaft head that stands a little out of the soil
             disc(SC, p, zc, r + .10, r + .11, .035, -.08, "site_concrete", conc * .72, m, ao=(1, .45)); disc(SC, p, zc, r + .012, r + .10, .040, .035, "site_concrete", conc, m); lid(SC, p, zc + .030, r, conc * .93, "site_concrete", m); continue
         if half: frame(SC, p, zc, half, r, ang + 27.7, (.375, .285, .245))                                      # headings of the picture: east = 0
@@ -185,7 +185,7 @@ def drains(W, SC):
         if W.window and not W.window.contains(Point(*p)): continue
         best = min(((np.hypot(*(resample(C["A"], .1) - p).T).min(), i) for i, C in enumerate(W.chains))); C = W.chains[best[1]]; q = resample(C["A"], .1); k = int(np.argmin(np.hypot(*(q - p).T))); t = unit(q[min(k + 2, len(q) - 1)] - q[max(k - 2, 0)]); nn = np.array([-t[1], t[0]]); o = q[k] - nn * .02; w = .36; f = lambda a, b: o + t * a - nn * b; zc = float(W.H.road(*o)) + .003; iron = np.array([.10, .088, .078]) / paint.MEAN["site_iron"]; B = SC("site/details", "site_iron")
         def rect(a0, a1, b0, b1, z, c, ao=1.0): v = np.array([f(a0, b1), f(a1, b1), f(a1, b0), f(a0, b0)]); B.quads(np.c_[v, np.full(4, zc + z)][None], v[None], np.r_[c, ao])
-        if W.lo: rect(-L / 2, L / 2, 0, w, .009, iron * .5, .8); continue
+        if not W.close(*p): rect(-L / 2, L / 2, 0, w, .009, iron * .5, .8); continue
         rect(-L / 2, L / 2, 0, w, .0005, iron * .16, .4)
         for a0, a1, b0, b1 in ((-L / 2, L / 2, 0, .035), (-L / 2, L / 2, w - .035, w), (-L / 2, -L / 2 + .035, .035, w - .035), (L / 2 - .035, L / 2, .035, w - .035)): rect(a0, a1, b0, b1, .009, iron)
         m = int((L - .07) / .052)
@@ -220,7 +220,7 @@ def bridge(W, SC):
 
 def build(W, SC):
     W.decals = {}; markings(W, SC)
-    if not W.lo: wear.build(sys.modules[__name__], W, SC)
+    (wear.seals if W.lo else wear.build)(sys.modules[__name__], W, SC)
     flush(W, SC); covers(W, SC); drains(W, SC); paving.build(W, SC)
     if not W.lo: stones(W, SC)
     if not W.window: bridge(W, SC)

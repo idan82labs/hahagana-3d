@@ -20,7 +20,7 @@ flat out vec4 vInst;           // x lamp dimmer, y random 0..1, z layout variant
 out vec3 vW; out vec3 vN; out vec2 vUv; out vec4 vCol; out vec3 vLoc; out float vInside;
 
 #ifdef INSTANCED
-uniform highp sampler2D uInstTex;    // 3 texels per instance: [x, y above floor, z, rot] [scale, dx, dz, seed] [office, level, variant + 256 inside + 512 moves + 1024 tilt (dx, dz = nose up, right side up in rad), lod scale]
+uniform highp sampler2D uInstTex;    // 3 texels per instance: [x, y above floor, z, rot] [scale, dx, dz, seed] [office, level, variant + 256 inside + 512 moves + 1024 tilt + 2048 x distance in 5 cm where it dissolves (dx, dz = nose up, right side up in rad), lod scale]
 uniform highp usampler2D uListTex;   // visible instance ids, one run per draw
 uniform highp sampler2D uDrawTex;    // 2 texels per draw: [list offset, lod near, lod far, flags] [half x, half z, rigid border, -]
 uniform int uDrawBase;
@@ -63,8 +63,9 @@ void main() {
   wp = rot * p;
   #endif
   n = rot * n; wp += vec3(i0.x, i0.y, i0.z); vLoc = wp; if (level >= 0) wp.y += uLevelY[level];
-  float dist = distance(vec3(i0.x, i0.y + (level >= 0 ? uLevelY[level] : 0.), i0.z), uCamPos) * i2.w * (vInside > .5 && level >= 0 ? uLevelLod[level] : 1.); // LOD cross-fade: two neighbouring LODs are drawn with complementary dither masks (instancer.js uses the same distance)
+  float away = distance(vec3(i0.x, i0.y + (level >= 0 ? uLevelY[level] : 0.), i0.z), uCamPos), dist = away * i2.w * (vInside > .5 && level >= 0 ? uLevelLod[level] : 1.); // LOD cross-fade: two neighbouring LODs are drawn with complementary dither masks (instancer.js uses the same distance)
   if (d0.y > 0.) fade = min(fade, smoothstep(d0.y * .92, d0.y * 1.08, dist)); if (d0.z > 0.) fade = min(fade, 1. - smoothstep(d0.z * .92, d0.z * 1.08, dist)) ; if (d0.y > 0. && dist < d0.y * 1.08) fade = -fade;
+  if (bits > 2047) { float r = float(bits >> 11) * .05, k = smoothstep(r * .92, r * 1.08, away); fade = clamp(fade, -k, k); if (k <= 0.) wp = uCamPos; } // people step out of the picture before the camera stands in them
 #else
   office = int(aOffice + .5); vInside = office >= 32768 ? 1. : 0.; office &= 32767; if (office > 0) office = max(office + int(floor(uObj.x + .5)), 0);
   wp = (modelMatrix * vec4(p, 1.)).xyz; n = mat3(modelMatrix) * n; vLoc = wp; if (level >= 0) vLoc.y -= uLevelY[level]; // also right for parts that move on their own: doors, lift leaves

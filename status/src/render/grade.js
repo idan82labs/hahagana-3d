@@ -43,7 +43,7 @@ void main() {
 
 export const LOOKS = {
   day:  { look: [1.3, 1.25, .55, 1.05], gain: [.94, 1.01, 1.06], tint: [0, 0, .002, 0] },   // low sun stays golden; at high sun the gain is gone and the balance follows the light, see white.js
-  dusk: { look: [1.27, 1.34, .55, 1.05], gain: [1, 1, 1], tint: [-.003, 0, .006, 0] },
+  dusk: { look: [1.27, 1.34, .55, 1.05], gain: [1, 1, 1], tint: [-.003, 0, .006, .4] },
   room: { look: [1.25, 1.18, .4, 1.05], tint: [0, 0, 0, .4] },                             // offices and shops, day and night: the balance comes from the light of the room, see white.js; lamps reach white and keep a breath of their colour
   hall: { look: [1.25, 1.3, .35, 1.05], tint: [0, 0, 0, .4] },                              // lobby and halls: the richer colours of the brochure
 };

@@ -26,6 +26,7 @@ import { createAtmosphere } from './sky/atmosphere.js';
 import { createClouds } from './sky/clouds.js';
 import { createEnv, FULLSKY_GLSL } from './sky/env.js';
 import { STARS, starColor } from './sky/stars.js';
+import { glow } from '../world/lib/lamps.js';
 import { pass, draw, guard, target2D, float as f, vec } from './sky/gpu.js';
 
 const V3 = () => new THREE.Vector3(), D = Math.PI / 180, lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -88,9 +89,9 @@ export function sunKeyWeights(t, out = new Float32Array(7)) { out.fill(0); const
  *  calm = share of its colour that is taken out: under a red evening sky the white profiles of the facade stay a light grey, as in the pictures of the architect */
 export const SKY_LOOK = [
   { el: -14, rim: [1.1, 1, .82], grad: [1.2, 1.1, .9], band: [0, 0, 0], light: [.95, .89, .8], calm: .1 },
-  { el: -7, rim: [.68, .69, .49], grad: [2.4, 2.45, 2.1], band: [1.4, .6, -.2], light: [.69, .62, .42], calm: .15 },
-  { el: -3.35, rim: [.6, .68, .56], grad: [2.4, 2.45, 2.15], band: [2, .85, -.25], light: [.64, .54, .44], calm: 0 },
-  { el: -1.43, rim: [1.12, .6, .43], grad: [3.4, 2.1, .95], band: [.3, .05, 0], light: [.187, .209, .208], calm: .65 },
+  { el: -7, rim: [.68, .69, .49], grad: [2.4, 2.45, 2.1], band: [1.4, .6, -.2], light: [.8, .82, .55], calm: .15 },
+  { el: -3.35, rim: [.6, .68, .56], grad: [2.4, 2.45, 2.15], band: [2, .85, -.25], light: [.93, .93, .62], calm: 0 },
+  { el: -1.43, rim: [1.12, .6, .43], grad: [3.4, 2.1, .95], band: [.3, .05, 0], light: [.52, .58, .576], calm: .65 },
   { el: 3, rim: [1, .9, .82], grad: [2.7, 1.8, 1], band: [0, 0, 0], light: [1.1, 1, .82], calm: .2 },
   { el: 12, rim: [.82, .82, .82], grad: [2.4, 1.3, .5], band: [0, 0, 0], light: [1.12, 1, .84], calm: 0 },
 ];
@@ -101,7 +102,7 @@ export function skyLook(el, keys = SKY_LOOK) {
 /** lamp channels 0..1 from the daylight (horizontal lux) and the hour; mode auto | on | off (off = the building, the street stays automatic) */
 export function lampChannels(lux, t, mode = 'auto') {
   const L = Math.log2(Math.max(lux, 1e-3)), dusk = (from, to) => smooth(Math.log2(from), Math.log2(to), L), work = smooth(6.3, 7.5, t) * (1 - .35 * smooth(20.2, 22, t));
-  const a = { office: work * (.34 + .66 * dusk(9000, 1100)), common: .75 + .25 * dusk(6000, 1000), facade: dusk(2200, 450), sign: dusk(5200, 900), street: dusk(900, 170), retail: smooth(6.2, 7, t) * (.55 + .45 * dusk(9000, 1300)) * (1 - .25 * smooth(21.3, 22, t)), screen: (1 - .75 * dusk(9000, 1100)) * (mode === 'on' ? 1 : work), vehicle: dusk(3200, 700) }; // monitors follow the light of the room: about as bright as a white wall, by day (273 cd/m2 for a white page) and in the evening
+  const a = { office: work * (.34 + .66 * dusk(9000, 1100)) * glow(t), common: .75 + .25 * dusk(6000, 1000), facade: dusk(2200, 450), sign: dusk(5200, 900), street: dusk(900, 170), retail: smooth(6.2, 7, t) * (.55 + .45 * dusk(9000, 1300)) * (1 - .25 * smooth(21.3, 22, t)), screen: (1 - .75 * dusk(9000, 1100)) * (mode === 'on' ? 1 : work), vehicle: dusk(3200, 700) }; // monitors follow the light of the room: about as bright as a white wall, by day (273 cd/m2 for a white page) and in the evening
   if (mode === 'on') for (const k in a) if (k !== 'screen') a[k] = 1; if (mode === 'off') for (const k of ['office', 'common', 'facade', 'sign', 'retail', 'screen']) a[k] = 0; return a;
 }
 

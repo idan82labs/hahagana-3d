@@ -79,20 +79,21 @@ def spills(M, W, SC):
 
 
 def seals(M, W, SC):
-    """bitumen: joints between the strips of the road, detector loops"""
-    reg = W.road.buffer(-.12); shapely.prepare(reg)
+    """bitumen: joints between the strips of the road, detector loops; in the coarse version only close to the building"""
+    near = lambda c: bool(W.close(*c.mean(0))) if W.lo else float(W.plotd(*c.mean(0))) < 75; reg = W.road.buffer(-.12); shapely.prepare(reg)
     for i, (P, w) in enumerate(W.traffic.paths[:len(W.G["lanes"])]):
         if rnd(i, 0, 61) > .62: continue
         c = resample(P, .8); n = normals2(c)[0]; o = (w / 2 - .22) * (1 if rnd(i, 1, 61) > .5 else -1); c = c + n * (o + .05 * noise(c[:, 0], c[:, 1], .35, 8))[:, None]; s = cum(c); a = rnd(i, 2, 61) * 6
         while a < s[-1] - 3:
             L = 4 + 16 * rnd(i, int(a * 10), 62); m = (s >= a) & (s <= a + L)
-            if m.sum() > 3 and float(W.plotd(*c[m].mean(0))) < 75: M.ribbon(W, SC, c[m], .024 + .020 * rnd(i, int(a * 10), 65), "white", .0036, node="site/roads", mat="site_asphalt", col=np.array(SEAL) * 1.5, ragged=.010)
+            if m.sum() > 3 and near(c[m]): M.ribbon(W, SC, c[m], .024 + .020 * rnd(i, int(a * 10), 65), "white", .0036, node="site/roads", mat="site_asphalt", col=np.array(SEAL) * 1.5, ragged=.010)
             a += L + 2 + 9 * rnd(i, int(a * 10), 63)
     for i, (L, w) in enumerate(D.LOOPS):
-        c = resample(np.array(D.b(L)), .32, True); c = c + np.stack([noise(c[:, 0], c[:, 1], .9, 5 + i), noise(c[:, 0], c[:, 1], .9, 55 + i)], 1) * .02; m = contains_xy(reg, c[:, 0], c[:, 1]); cut = np.flatnonzero(np.diff(m.astype(int))) + 1
+        c = resample(np.array(D.b(L)), 1.2 if W.lo else .32, True); c = c + np.stack([noise(c[:, 0], c[:, 1], .9, 5 + i), noise(c[:, 0], c[:, 1], .9, 55 + i)], 1) * .02; m = contains_xy(reg, c[:, 0], c[:, 1]); cut = np.flatnonzero(np.diff(m.astype(int))) + 1
         for q in np.split(np.arange(len(c)), cut):
-            if len(q) < 3 or not m[q[0]]: continue
+            if len(q) < 3 or not m[q[0]] or (W.lo and not near(c[q])): continue
             M.ribbon(W, SC, c[q], w, "white", .0036 + .0003 * (i % 3), node="site/roads", mat="site_asphalt", col=np.array(SEAL) * (1.0 + .5 * rnd(i, 3, 64)), ragged=w * .55)
+            if W.lo: continue
             g = c[q]; soft_line(M, W, SC, g[::2] if len(g) > 6 else g, .16, .80, .0024, seed=i)                      # smear around the joint
 
 

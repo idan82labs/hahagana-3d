@@ -53,15 +53,15 @@ export function createLight(ctx, U, rows, maps_, store) {
   const lampRow = id => { const e = ctx.matDefs?.[id]?.emit; return new THREE.Color(e?.color || '#000000').multiplyScalar(e?.knits || 0).toArray(); }, roomRgb = lampRow('lamp_office').map((v, i, a) => (a[i] || 1) / (Math.max(...a) || 1));
   /** painted copy of the facade in mirrors: share of the lamp's luminance that a lit window, a shop front (both measured in the frame, behind the glass), a painted light line and a sign show on average */
   U.uFacLamp = { value: [['lamp_office', .0035], ['lamp_retail', .0085], ['led_white', 1.35], ['sign_white', 1.35]].map(([id, k]) => new THREE.Vector3(...lampRow(id)).multiplyScalar(k)) };
-  /** every tenant bought other lamps: 3000 to 4100 K in the evening, half of them below 3450 K, neighbours differ; by day all of them are set cooler, 3500 to 4000 K. [kilokelvin, colour against #ffd1a8 at equal luminance] */
+  /** every tenant bought other lamps: 3000 to 4100 K in the evening, half of them below 3450 K, neighbours differ; by day all of them are set cooler, 3500 to 4000 K. In the evening they have the touch of green of real LEDs (6 %), without it lit rooms look pink from the street. [kilokelvin, colour against #ffd1a8 at equal luminance] */
   const KELVIN = [[3, 1.221, .925, .54], [3.4, 1.106, .966, .757], [3.7, 1.035, .989, .913], [4.1, .958, 1.013, 1.115]]; let noon = -1;
   for (let r = 0; r < nOff; r++) off.set([1, 1, 1, 4], (r * OW + 12) * 4);
   /** day: 0 evening … 1 day */
   function tints(day) {
     if (Math.abs(day - noon) < .01) return; noon = day;
     for (const o of ctx.offices || []) {
-      if (!(o.index > 0 && o.index < nOff) || o.level === levels[0].id) continue; const u = ((o.index * .6180339887 + .37) % 1) ** 1.3, t = 3 + .5 * day + (1.1 - .6 * day) * u, i = t < 3.4 ? 0 : t < 3.7 ? 1 : 2, a = KELVIN[i], b = KELVIN[i + 1], k = (t - a[0]) / (b[0] - a[0]), q = (o.index * OW + 12) * 4;
-      for (let c = 0; c < 3; c++) off[q + c] = a[c + 1] + (b[c + 1] - a[c + 1]) * k; off[q + 3] = t;
+      if (!(o.index > 0 && o.index < nOff) || o.level === levels[0].id) continue; const u = ((o.index * .6180339887 + .37) % 1) ** 1.3, t = 3 + .5 * day + (1.1 - .6 * day) * u, i = t < 3.4 ? 0 : t < 3.7 ? 1 : 2, a = KELVIN[i], b = KELVIN[i + 1], k = (t - a[0]) / (b[0] - a[0]), q = (o.index * OW + 12) * 4, leaf = .06 * (1 - day), even = 1 / (1 + .655 * leaf);
+      for (let c = 0; c < 3; c++) off[q + c] = (a[c + 1] + (b[c + 1] - a[c + 1]) * k) * (c === 1 ? 1 + leaf : 1) * even; off[q + 3] = t;
     }
   }
   tints(0);

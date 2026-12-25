@@ -47,25 +47,30 @@ def chains(G, plot):
     return out
 
 
+def foot(W, c, x, y, h):
+    """height from which a curb of height h is measured.  At the drives of the yards the line comes down or up to the pavement together with the drive and ends 1 cm above it"""
+    return W.M.ref(c["ref"], x, y) + c["dz"] + W.M.mouth(c["id"], c["dz"] + h - .010, x, y)
+
+
 def backs(W):
     """top of the curb along its back line: points Nx3"""
     out = []
     for C in W.chains:
         s = cum(C["A"]); q = np.unique(np.r_[np.arange(0, s[-1], .4), s]); p, n = (np.stack([np.interp(q, s, v) for v in M.T], 1) for M in (C["A"], C["N"])); z = np.zeros(len(q))
-        for c, a, b in C["ranges"]: m = (q >= s[a] - 1e-6) & (q <= s[b] + 1e-6); u = np.clip((q[m] - s[a]) / max(s[b] - s[a], 1e-6), 0, 1); z[m] = W.M.ref(c["ref"], p[m, 0], p[m, 1]) + c["dz"] + c["h"] + (c.get("h1", c["h"]) - c["h"]) * u
+        for c, a, b in C["ranges"]: m = (q >= s[a] - 1e-6) & (q <= s[b] + 1e-6); u = np.clip((q[m] - s[a]) / max(s[b] - s[a], 1e-6), 0, 1); h = c["h"] + (c.get("h1", c["h"]) - c["h"]) * u; z[m] = foot(W, c, p[m, 0], p[m, 1], h) + h
         out.append(np.c_[p + n * (C["w"] - COVER), z])
     return np.concatenate(out)
 
 
 def stones(C, ci, W):
-    """divide a line into stones -> arrays per stone; in the coarse version four unpainted stones are one piece"""
+    """divide a line into stones -> arrays per stone; in the coarse version four unpainted stones are one piece, except close to the building"""
     s = cum(C["A"]); L = s[-1]; J = C["ranges"][0][0]["joint"]; J = L / max(1, round(L / J)) if C["closed"] else J; edges = sorted({round(float(s[i]), 4) for _, a, b in C["ranges"] for i in (a, b)})
     plain = lambda q: next((r[0]["kind"] == "curb_stone" for r in C["ranges"] if s[r[1]] <= q <= s[r[2]]), False)
-    jo = [q for i, q in enumerate(np.arange(0, L + J / 2, J)) if q < L - .1 and all(abs(q - e) > .16 for e in edges) and not (W.lo and i % 4 and plain(q))]; br = np.array(sorted(edges + jo)); a, b = br[:-1], br[1:]; m = (a + b) / 2; ok = b - a > .03
+    jo = np.arange(0, L + J / 2, J); fine = W.close(np.interp(jo, s, C["A"][:, 0]), np.interp(jo, s, C["A"][:, 1])); jo = [q for i, q in enumerate(jo) if q < L - .1 and all(abs(q - e) > .16 for e in edges) and not (W.lo and i % 4 and plain(q) and not fine[i])]; br = np.array(sorted(edges + jo)); a, b = br[:-1], br[1:]; m = (a + b) / 2; ok = b - a > .03
     piece = np.array([next((k for k, r in enumerate(C["ranges"]) if s[r[1]] - 1e-4 <= v <= s[r[2]] + 1e-4), len(C["ranges"]) - 1) for v in m]); x, y = np.interp(m, s, C["A"][:, 0]), np.interp(m, s, C["A"][:, 1]); far = W.plotd(x, y)
     if W.window: ok &= contains_xy(W.window, x, y)
     first, last = np.r_[True, np.zeros(len(a) - 1, bool)], np.r_[np.zeros(len(a) - 1, bool), True]; k = (m // J).astype(int)
-    return s, dict(a=a[ok], b=b[ok], k=k[ok], piece=piece[ok], x=x[ok], y=y[ok], lod=np.where(far < NEAR, 0, np.where(far < 78, 1, 2))[ok] if not W.lo else np.full(int(ok.sum()), 2), first=first[ok] & (not C["closed"]), last=last[ok] & (not C["closed"]))
+    return s, dict(a=a[ok], b=b[ok], k=k[ok], piece=piece[ok], x=x[ok], y=y[ok], lod=(np.where(W.close(x, y), 0, 2) if W.lo else np.where(far < NEAR, 0, np.where(far < 78, 1, 2)))[ok], first=first[ok] & (not C["closed"]), last=last[ok] & (not C["closed"]))
 
 
 def colours(C, S, ci):
@@ -77,6 +82,7 @@ def colours(C, S, ci):
 
 
 NEAR = 32.0      # stones closer to our plot than this have all their edges and joints
+FLUSH = .013     # smaller steps between a stone and the paving behind it are evened out further away
 PROFILE = [  # per level of detail: brightness, occlusion, dust of the points of the section (foot, face, top, back)
     dict(low=[.50, .93, 1.05, 1.0, .9, .6], occ=[.55, .95, 1, 1, .9, .6], dust=[.5, .12, .16, .10, .2, .5]), dict(low=[.55, .95, 1.03, 1.0], occ=[.55, .95, 1, 1], dust=[.5, .12, .16, .1]), dict(low=[.6, 1, 1], occ=[.6, 1, 1], dust=[.5, .14, .12])]
 
@@ -93,8 +99,8 @@ def build(W, SC):
         q, own, vtx = np.concatenate(q), np.concatenate(own), np.concatenate(vtx); idx = np.clip(np.searchsorted(s, q, "right") - 1, 0, len(seg) - 1); end = np.r_[own[1:] != own[:-1], True]; idx = np.where(end & (q - s[idx] < 1e-6) & (idx > 0), idx - 1, idx); p = A[idx] + seg[idx] * (q - s[idx])[:, None]; nn = np.where((vtx >= 0)[:, None], N[np.maximum(vtx, 0)], sn[idx])
         pc = [r[0] for r in C["ranges"]]; pi = S["piece"][own]; get = lambda f: np.array([f(r) for r in pc])[pi]; r0, r1 = np.array([s[r[1]] for r in C["ranges"]])[pi], np.array([s[r[2]] for r in C["ranges"]])[pi]; u = np.clip((q - r0) / np.maximum(r1 - r0, 1e-6), 0, 1); h0, h1 = get(lambda c: c["h"]), get(lambda c: c.get("h1", c["h"])); h = h0 + (h1 - h0) * u
         zr = np.zeros(len(q))
-        for ref in {c["ref"] for c in pc}: m = get(lambda c: c["ref"]) == ref; zr[m] = W.M.ref(ref, p[m, 0], p[m, 1])
-        zr += get(lambda c: c["dz"]); lod = S["lod"][own]; J = (np.stack([rnd(S["k"], ci, 5), rnd(S["k"], ci, 6)], 1) - .5) * .005 * (S["lod"] == 0)[:, None]; h = h + J[own, 0] * (h > .05); off = rnd(S["k"], ci, 11) * 9; grime = 1 - .22 * np.clip(noise(q * 2.3, own * .37 + ci, 1, 12), 0, 1); M = np.array([paint.MEAN[m] for m in mats])
+        for j in np.unique(pi): m = pi == j; zr[m] = foot(W, pc[j], p[m, 0], p[m, 1], h[m])
+        lod = S["lod"][own]; J = (np.stack([rnd(S["k"], ci, 5), rnd(S["k"], ci, 6)], 1) - .5) * .005 * (S["lod"] == 0)[:, None]; h = h + J[own, 0] * (h > .05); off = rnd(S["k"], ci, 11) * 9; grime = 1 - .22 * np.clip(noise(q * 2.3, own * .37 + ci, 1, 12), 0, 1); M = np.array([paint.MEAN[m] for m in mats])
         for L in range(3):
             st = np.flatnonzero(lod == L)
             if not len(st): continue
@@ -103,17 +109,21 @@ def build(W, SC):
             elif L == 1: sec = [(0 * one, -.05 * one), (.006 * one, H - ch), (.006 + ch, H), (w * one, H)]; v = [0, .2, .22, .22 + w]
             else: sec = [(0 * one, -.05 * one), (.004 * one, H), (w * one, H)]; v = [0, .2, .2 + w]
             R = np.stack([np.c_[p[st] + nn[st] * o[:, None], zr[st] + z] for o, z in sec], 1); k = own[st]; f = PROFILE[L]; rgb = np.clip(col[k][:, None] * np.array(f["low"])[None, :, None] * grime[st][:, None, None], 0, 1); d = np.array(f["dust"])[None, :, None] * .55; rgb = rgb * (1 - d) + paint.DUST * d
+            around = lambda c, e: W.mesh_z(c[:, 0] + e * nn[st, 0], c[:, 1] + e * nn[st, 1]); front, back = R[:, 0], R[:, -1]; front[:, 2] = np.minimum(front[:, 2], around(front, -.03) - .03); zb = around(back, .03)     # the stone starts below the ground in front of it
+            if L: m = abs(back[:, 2] - zb) <= FLUSH; back[m, 2] = zb[m] + .001                                                                # no slit between the stone and the paving behind it
             T = np.concatenate([rgb / M[k][:, None], np.broadcast_to(np.array(f["occ"], float)[None, :, None], (*rgb.shape[:2], 1))], 2); uu = q[st] + off[k]; UV = np.stack([np.broadcast_to(uu[:, None], R.shape[:2]), np.broadcast_to(np.array(v)[None], R.shape[:2])], -1); quad = lambda X: np.stack([X[:-1, :-1], X[1:, :-1], X[1:, 1:], X[:-1, 1:]], 2); same = np.r_[k[1:] == k[:-1]] & (np.diff(st) == 1); Q, U, Tq = quad(R)[same], quad(UV)[same], quad(T)[same]; mq = mats[k[:-1][same]]
             for m in np.unique(mq): z = mq == m; SC("site/curbs", m).quads(Q[z].reshape(-1, 4, 3), U[z].reshape(-1, 4, 2), Tq[z].reshape(-1, 4, 4))
-            back = R[:, -1]; zb = W.mesh_z(back[:, 0] + nn[st, 0] * .03, back[:, 1] + nn[st, 1] * .03); bare = back[:, 2] - zb > .012; o = np.flatnonzero(same & (bare[:-1] | bare[1:]))         # the ground behind lies lower (parking bays, yards, steep soil)
+            bare = back[:, 2] - zb > FLUSH; o = np.flatnonzero(same & (bare[:-1] | bare[1:]))         # the ground behind lies lower (parking bays, yards, steep soil)
             low = np.c_[back[:, :2], np.minimum(zb, back[:, 2]) - .03]; ub = UV[:, -1]; ul = ub + np.c_[0 * zb, back[:, 2] - low[:, 2]]; tb = T[:, -1]; tl = tb * [.85, .85, .85, .65]
             for m in np.unique(mats[k[o]]) if len(o) else []: z = o[mats[k[o]] == m]; SC("site/curbs", m).quads(*(np.stack([a[z], a[z + 1], b[z + 1], b[z]], 1) for a, b in ((back, low), (ub, ul), (tb, tl))))
-            fa, la = np.flatnonzero(np.r_[True, k[1:] != k[:-1]]), np.flatnonzero(np.r_[k[1:] != k[:-1], True]); np_ = R.shape[1]; i = np.arange(1, np_ - 1)
+            fa, la = np.flatnonzero(np.r_[True, k[1:] != k[:-1]]), np.flatnonzero(np.r_[k[1:] != k[:-1], True]); np_ = R.shape[1] + 1; i = np.arange(1, np_ - 1)
             top = R[:, 1 if L == 2 else 2, 2]; dz = np.r_[0, np.where(st[fa[1:]] == st[la[:-1]] + 1, top[fa[1:]] - top[la[:-1]], 0)]          # a high stone beside a dropped one shows its end
             for e, sgn, on in ((fa, -1, S["first"][k[fa]] | (dz > .012)), (la, 1, S["last"][k[la]] | (np.r_[dz[1:], 0] < -.012))):               # end faces
                 e = e[on]; tri = np.c_[0 * i, i, i + 1] if sgn < 0 else np.c_[0 * i, i + 1, i]
                 for m in np.unique(mats[k[e]]) if len(e) else []:
-                    z = e[mats[k[e]] == m]; X = R[z]; c = np.concatenate([np.broadcast_to((col[k[z]] * .55 / M[k[z]])[:, None], (len(z), np_, 3)), np.full((len(z), np_, 1), .5)], 2); SC("site/curbs", m).add(X.reshape(-1, 3), (tri[None] + np.arange(len(z))[:, None, None] * np_).reshape(-1, 3), np.repeat(np.c_[seg[idx[st[z]]] * sgn, np.zeros(len(z))], np_, 0), np.stack([X[..., 0] + X[..., 1], X[..., 2]], -1).reshape(-1, 2), c.reshape(-1, 4))
+                    z = e[mats[k[e]] == m]; X = np.concatenate([R[z], R[z, -1:]], 1); o = seg[idx[st[z]]] * sgn * .04                               # section + the corner below the back edge
+                    for j, low_ in ((0, X[:, 0, 2]), (-1, low[z, 2])): X[:, j, 2] = np.minimum(low_, W.mesh_z(X[:, j, 0] + o[:, 0], X[:, j, 1] + o[:, 1]) - .03)
+                    c = np.concatenate([np.broadcast_to((col[k[z]] * .55 / M[k[z]])[:, None], (len(z), np_, 3)), np.full((len(z), np_, 1), .5)], 2); SC("site/curbs", m).add(X.reshape(-1, 3), (tri[None] + np.arange(len(z))[:, None, None] * np_).reshape(-1, 3), np.repeat(np.c_[seg[idx[st[z]]] * sgn, np.zeros(len(z))], np_, 0), np.stack([X[..., 0] + X[..., 1], X[..., 2]], -1).reshape(-1, 2), c.reshape(-1, 4))
             if L == 0:                                                                                                                      # sandy mortar closes the joint between the sections of two stones
                 z = la[:-1][(st[la[:-1] + 1] == st[la[:-1]] + 1) & (~S["last"][k[la[:-1]]]) & (np.linalg.norm(R[la[:-1], 0] - R[la[:-1] + 1, 0], axis=1) < .05)]; a0, b0 = R[z], R[z + 1]; c = np.r_[MORTAR / paint.MEAN["curb_stone"], .5]; uv = np.array([[0, 0], [.01, 0], [.01, .1], [0, .1]]); B = SC("site/curbs", "curb_stone")
                 soil = shapely.distance(shapely.points(a0[:, 4, :2]), W.softline) < .06                                                  # where soil lies behind the curb its back can be seen

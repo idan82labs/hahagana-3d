@@ -12,9 +12,12 @@ class Box(Car):
     m = "bus_grey"
 
     def build(s, k, wheels=True):
-        sp, sh, L, q = s.sp, s.sh, k.L, k.q; T = dict(h=q(.06, .16, .5), tol=q(.0016, .006, .05), ang=q(11, 19, 70), lmax=q(.9, 1.6, 9)); s.T_ = T; g = s.gap = sp.get("gap", .008); lip = q((.003, .012), None, None); line = s.S; Sw, Sp = s.seam(); zmax = float(Sp[:, 2].max()) + .02
+        sp, sh, L, q = s.sp, s.sh, k.L, k.q; T = dict(h=q(.06, .16, .5), tol=q(.0004, .005, .05), ang=q(11, 19, 70), lmax=q(.9, 1.6, 9), bend=q(5, None)); s.T_ = T; g = s.gap = sp.get("gap", .008); lip = q((.003, .012), None, None); line = s.S; Sw, Sp = s.seam(); zmax = float(Sp[:, 2].max()) + .02
         o = np.argsort(Sw[:, 0]); g0, gt = lambda t: s.low(t) - .012, lambda t: np.interp(t, Sw[o, 0], Sw[o, 1]) + .012; gs = [g0, *[(lambda z: lambda t: np.clip(np.full(np.shape(t), z), g0(t) + .05, gt(t) - .05))(z) for z in sp.get("levels", ())], gt]; so = np.argsort(s.S[:, 1]); xs = lambda y: np.interp(y, s.S[so, 1], np.maximum(s.S[so, 0], .05)) + .012
         PW = Lattice(sh, "w", 0, sh.t5, gs, *q((.0018, 1.6, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7))); PT = Lattice(sh, "t", float(s.S[:, 1].min()) - .012, float(s.S[:, 1].max()) + .012, [lambda y: np.zeros(np.shape(y)), xs], *q((.0018, 1.6, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7)))
+        if L < 2:                                                   # smooth outlines, finer where the surface bends
+            for n in (PW, PT): n.bend, n.edge, n.fine, n.dull = q(5, 16), q(.0004, .003), sp.get("fine", (3.0, .014, 5, .004)) if L == 0 else None, .45
+        s.GW, s.GT = copy.copy(PW), copy.copy(PT); s.GW.fine = s.GT.fine = (4.5, .04, 2, .006) if L == 0 else None
         if L == 0 and "flare" in sp: PW.arcs([(sh.ts(ya), s.R) for ya in sp.get("axles", ())], s.arc, (.020, .048, .084, .130, .195))
         W0 = Polygon(np.concatenate([np.array(s.lower()), Sw[::-1]])).buffer(0); W = W0
         for ya in sp.get("axles", ()): W = W.difference(s.arch(ya, s.arc))
@@ -25,7 +28,7 @@ class Box(Car):
                 if L > 1: panes = {n: p for n, p in panes.items() if n in ("wind", "side", "back")}; trim = {n: p for n, p in trim.items() if n[:4] != "door"}
                 s.back = {n: g for n, (g, v) in panes.items()}; s.lamp = {n: g for n, (g, v) in lamp.items()}; holes = unary_union([g for D in (panes, lamp, opn) for g, v in D.values()] or [Polygon()]); done = holes; order = []
                 for n, (gg, v) in reversed(list(trim.items())): p = gg.intersection(W).difference(done.buffer(1e-4) if not done.is_empty else done); order.append((p, v)); done = done.union(gg)            # later entries lie over earlier ones
-                body = W.difference(done.buffer(1e-4)); cuts = [fillet(s.chart(c["at"]) if isinstance(c["at"][0][0], str) else s.side(c["at"]), c.get("r", .05), 4) for c in sp.get("cuts", []) if on(c, side)]; cl = unary_union([LineString(c).buffer(g / 2, cap_style="flat", quad_segs=2) for c in cuts]) if cuts and L == 0 else Polygon()
+                body = W.difference(done.buffer(1e-4)); cuts = [(flow if L == 0 else fillet)(s.chart(c["at"]) if isinstance(c["at"][0][0], str) else s.side(c["at"]), c.get("r", .05)) for c in sp.get("cuts", []) if on(c, side)]; cl = unary_union([LineString(c).buffer(g / 2, cap_style="flat", quad_segs=2) for c in cuts]) if cuts and L == 0 else Polygon()
                 sh.skin(k, "w", body.difference(cl), s.m, PW, lip=lip if L == 0 else None, open_=lambda m: end(m) | (shapely.distance(shapely.points(m), W0.exterior) < 1e-4), **T)
                 for p, v in order: sh.skin(k, "w", p.difference(cl), v.get("m", "car_trim"), PW, off=v.get("off", 0), lip=(.003, .010) if L == 0 and v.get("lip") else None, open_=end, **T)
                 for c in cuts:
@@ -48,7 +51,7 @@ class Box(Car):
         for n, g in s.back.items():
             v = s.sp["panes"][n]
             if L > 1 or v.get("blind"): sh.skin(k, "w", g, v.get("m", "veh_glass_far"), PW if L < 2 else None, off=-.003, lip=(.002, .006) if L == 0 else None, open_=end, **T); continue
-            d = full(g, v.get("frit", .035)); sh.skin(k, "w", g.difference(d), "veh_gloss_black", PW if L == 0 else None, off=-.002, lip=(.002, .006) if L == 0 else None, open_=end, **T); sh.skin(k, "w", d, "glass_car", None if L else PW, off=-.003, **T)
+            d = full(g, v.get("frit", .035)); sh.skin(k, "w", g.difference(d), "veh_gloss_black", s.GW if L == 0 else None, off=-.002, lip=(.002, .006) if L == 0 else None, open_=end, **T); sh.skin(k, "w", d, "glass_car", None if L else s.GW, off=-.003, **T)
     def lamps(s, k, PW, side="r"):
         o = s.sp["lamps"]; s.sp = {**s.sp, "lamps": {n: v for n, v in o.items() if on(v, side)}}
         try: Car.lamps(s, k, PW)

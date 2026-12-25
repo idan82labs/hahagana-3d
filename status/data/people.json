@@ -1,0 +1,9 @@
+{
+ "couple_w": {"glb": "assets/people/couple_w.glb", "size": [0.631, 0.74, 1.643], "pose": "walk", "tags": ["woman", "couple", "bag"]},
+ "couple_m": {"glb": "assets/people/couple_m.glb", "size": [0.64, 0.833, 1.733], "pose": "walk", "tags": ["man", "couple", "suit"]},
+ "man_stand": {"glb": "assets/people/man_stand.glb", "size": [0.523, 0.555, 1.757], "pose": "stand", "tags": ["man", "casual", "listen"]},
+ "scooter": {"glb": "assets/people/scooter.glb", "size": [0.708, 0.634, 1.952], "pose": "ride", "tags": ["man", "scooter", "backpack"]},
+ "man_cafe_cup": {"glb": "assets/people/man_cafe_cup.glb", "size": [0.703, 0.709, 1.342], "pose": "sit", "seat_h": 0.455, "tags": ["man", "casual", "cup", "table"]},
+ "woman_cafe_talk": {"glb": "assets/people/woman_cafe_talk.glb", "size": [0.641, 0.641, 1.319], "pose": "sit", "seat_h": 0.455, "tags": ["woman", "casual", "talk", "table"]},
+ "man_laptop": {"glb": "assets/people/man_laptop.glb", "size": [0.576, 0.717, 1.31], "pose": "sit", "seat_h": 0.455, "tags": ["man", "casual", "laptop", "table"]}
+}

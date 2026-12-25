@@ -1,7 +1,8 @@
 """Hero ground around the building -> assets/geo/site_ground.glb
 
     python3 status/pipeline/site/build_ground_plot.py && status/tools/heavy python3 status/pipeline/site/build_ground.py      (run again when ground.json / levels.json / objects.json change)
-    build_ground.py --lo                                    only the coarse version, assets/geo/site_ground_lo.glb: same outlines, kerbs, steps and markings; no bevels, joints, single stones and streaks
+    build_ground.py --lo                                    only the coarse version, assets/geo/site_ground_lo.glb: same outlines, kerbs, steps and markings; no single stones and streaks; bevels, joints and
+                                                            manhole rings only within 25 m of the building
     build_ground.py --box x0,x1,y0,y1 --out file.glb        a piece of the full version, for tests
 
 Reads only data/site/{ground,levels,objects,plot}.json; places measured by the ground team are kept in local EN (build_ground_data.py) and follow data/frames.json.
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOFT = {"scrub", "grass_dry", "grass_lawn", "soil_dry", "soil", "mulch", "gravel"}
 RELIEF = dict(scrub=.045, grass_dry=.04, grass_lawn=.018, soil_dry=.035, soil=.03, mulch=.03, gravel=.016)      # amplitude of the noise, metres
 LO = 1.2, 6.5                                                               # coarse version: distance of the points near our plot and far away
+CLOSE = 25.0                                                                # up to this distance from the building it has joints, covers and grates like the full version
 TILE, WHOLE = 30.0, ("site/walls", "site/bridge")                           # nodes are cut into tiles, so that the app can leave out what is not in the picture
 NODE = dict(road="site/roads", sidewalk="site/sidewalks", island="site/median", yard="site/yards")
 
@@ -42,7 +44,7 @@ class World:
     def __init__(s, window=None, lo=False):
         s.lo = lo; s.M = gm.model(); s.G = json.loads((gm.SITE / "ground.json").read_text()); s.O = json.loads((gm.SITE / "objects.json").read_text()); s.P = json.loads((gm.SITE / "plot.json").read_text())
         if s.P["origin_local_EN"] != s.G["registration"]["origin_local_EN"]: sys.exit("plot.json is older than ground.json: run build_ground_plot.py first")
-        s.S = [dict(q) for q in s.M.surfaces]; s.plot = Polygon(s.P["poly"]); s.plot = s.plot if s.plot.is_valid else s.plot.buffer(0); s.zone = box(s.G["zone"][0], s.G["zone"][2], s.G["zone"][1], s.G["zone"][3])
+        s.S = [dict(q) for q in s.M.surfaces]; s.plot = Polygon(s.P["poly"]); s.plot = s.plot if s.plot.is_valid else s.plot.buffer(0); s.zone = box(s.G["zone"][0], s.G["zone"][2], s.G["zone"][1], s.G["zone"][3]); s.tower = Polygon(s.G["plots"]["tower"]); s.held = unary_union([LineString(np.array(f["path"])[:, :2]) for f in s.O["walls"] if f["id"] in D.RETAINING])
         s.own = np.array([q["group"] not in ("plot", "plaza", "building") for q in s.S]); s.soft = np.array([q["kind"] in SOFT for q in s.S])
         s.polys = s.M.poly; s.laid = np.zeros(len(s.S), bool)                         # laid: hard paving that follows the heights of its neighbours like natural ground
         for p, kind, name, _ in D.REPAVED:
@@ -62,6 +64,8 @@ class World:
         """distance to our plot, from a 1 m grid"""
         if s._pd is None: x0, x1, y0, y1 = s.G["zone"]; X, Y = np.meshgrid(np.arange(x0, x1 + 1.01), np.arange(y0, y1 + 1.01)); s._pd = gm.Field(dict(x0=x0, y0=y0, step=1.0, z=shapely.distance(shapely.points(X.ravel(), Y.ravel()), s.plot).reshape(X.shape)))
         return s._pd(x, y)
+    def at_wall(s, x, y): return shapely.distance(shapely.points(x, y), s.held) < .03
+    def close(s, x, y): return np.asarray(shapely.distance(shapely.points(x, y), s.tower)) < CLOSE if s.lo else np.ones(np.shape(x), bool)
     def spacing(s, x, y): d = s.plotd(x, y); return np.clip(LO[0] + .032 * np.maximum(d - 8, 0), LO[0], LO[1]) if s.lo else np.clip(.55 + .0125 * np.maximum(d - 10, 0) + .011 * np.maximum(d - 55, 0), .55, 3.4)
     def street(s, x, y): return s.M.f["street"](x, y)
 
@@ -138,10 +142,11 @@ def heights(W, P, T, S):
         if not W.S[i]["kind"].startswith("asphalt"): continue
         m = np.flatnonzero((ns == i) & (d < D.MOUTH_FADE)); q = shapely.get_coordinates(shapely.line_interpolate_point(W.mouth, shapely.line_locate_point(W.mouth, shapely.points(x[m], y[m])))); e = np.array(W.P["edge"]); j = cKDTree(e[:, :2]).query(q)[1]; z[m] += np.maximum(e[j, 3] - W.M.surface_z(W.S[i], q[:, 0], q[:, 1]), 0) * (1 - smooth(0, D.MOUTH_FADE, d[m]))
     laid = np.array([q["group"] in ("island", "sidewalk") and not f for q, f in zip(W.S, W.soft)])[ns]                                                                  # pavings
-    raw = z.copy(); soft = W.soft[ns]; o = np.argsort(v, kind="stable"); cut = np.r_[0, np.flatnonzero(np.diff(v[o])) + 1, len(o)]; ring = LineString(W.P["poly"] + W.P["poly"][:1])
+    held = W.at_wall(x, y); raw = z.copy(); soft = W.soft[ns]; o = np.argsort(v, kind="stable"); cut = np.r_[0, np.flatnonzero(np.diff(v[o])) + 1, len(o)]; ring = LineString(W.P["poly"] + W.P["poly"][:1])
     for a, b in zip(cut, cut[1:]):
         if b - a < 2: continue
         i = o[a:b]; h = i[~soft[i]]; f = i[soft[i]]; k = i[laid[i]]
+        if held[i[0]] and np.ptp(raw[i]) > .35: continue                                                       # a retaining wall stands here: no bank
         if len(k) > 1 and np.ptp(z[k]) < .056: z[k] = z[k].mean()                                              # two pavings side by side are laid flush (the survey has steps of 2 to 5 cm there, below its accuracy)
         if len(f) and len(h):
             for q in f:
@@ -189,7 +194,7 @@ def emit(W, SC, P, T, S, Z):
             SC(node, mat).add(xyz[u], j.reshape(-1, 3), n[u], uv, np.c_[rgb / paint.MEAN[mat], ao]); W.mesh[2][t[Z[t] == zi]] = rgb[j].reshape(-1, 3, 3)
     # steps between hard surfaces without a curb, and retaining walls: vertical quads between the two tops
     e = np.concatenate([np.c_[T[:, [k, (k + 1) % 3]], N[:, [k, (k + 1) % 3]], S] for k in range(3)]); lo = e[:, :2].min(1), e[:, :2].max(1); key = lo[0] * len(P) + lo[1]; o = np.argsort(key, kind="stable"); e, key = e[o], key[o]; p = np.flatnonzero(key[1:] == key[:-1]); a, b = e[p], e[p + 1]; p = a[:, 4] != b[:, 4]; a, b = a[p], b[p]
-    za, zb = z[a[:, 2:4]], z[b[:, [3, 2]]]; up = za.sum(1) >= zb.sum(1); H = np.where(up[:, None], a[:, 2:4], b[:, 2:4]); L = np.where(up[:, None], b[:, [3, 2]], a[:, [3, 2]]); hs = np.where(up, a[:, 4], b[:, 4]); d = z[H] - z[L]; m = d.max(1) > .004; H, L, hs, d = H[m], L[m], hs[m], d[m]; r = d.min(1) < -.001
+    za, zb = z[a[:, 2:4]], z[b[:, [3, 2]]]; up = za.sum(1) >= zb.sum(1); H = np.where(up[:, None], a[:, 2:4], b[:, 2:4]); L = np.where(up[:, None], b[:, [3, 2]], a[:, [3, 2]]); hs = np.where(up, a[:, 4], b[:, 4]); d = z[H] - z[L]; m = (d.max(1) > .004) & ~W.at_wall(x[H], y[H]).all(1); H, L, hs, d = H[m], L[m], hs[m], d[m]; r = d.min(1) < -.001
     H, L, hs, d = np.vstack([H, L[r][:, ::-1]]), np.vstack([L, H[r][:, ::-1]]), np.r_[hs, hs[r]], np.maximum(np.vstack([d, -d[r][:, ::-1]]), 0)                                 # where the tops cross each other both sides get their face
     A, B = xyz[H[:, 0]], xyz[H[:, 1]]; D_, C_ = A - np.c_[np.zeros((len(A), 2)), d[:, 0]], B - np.c_[np.zeros((len(A), 2)), d[:, 1]]; Q = np.stack([B, A, D_, C_], 1); w = np.hypot(*(B - A)[:, :2].T); s0 = (A[:, 0] + A[:, 1]) % 7; uv = np.stack([np.c_[s0 + w, z[H[:, 1]]], np.c_[s0, z[H[:, 0]]], np.c_[s0, z[L[:, 0]]], np.c_[s0 + w, z[L[:, 1]]]], 1); g = np.array([W.S[i]["kind"] for i in hs]); big = d.max(1) > .3
     for m, mat, c in ((big, "concrete_fair", (.36, .34, .30)), (~big & (g != "asphalt_old"), "site_concrete", (.36, .34, .305)), (~big & (g == "asphalt_old"), "site_asphalt_old", (.13, .12, .105))):

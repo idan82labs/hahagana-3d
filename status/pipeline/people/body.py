@@ -234,3 +234,13 @@ def bound(b, folder):
         rows = np.array(rows, float); f.parent.mkdir(parents=True, exist_ok=True); np.savez(f, i=rows[:, :3].astype(np.int32), w=rows[:, 3:6], o=rows[:, 6:9], F=np.array(F, np.int32), W=np.array(W, np.int32), T=np.array(T, F32), s=np.array([sc.get(a, [0, 0, 0]) for a in "xyz"]))
     d = np.load(f); m = np.stack([-b.p[:, 0], b.p[:, 2], b.p[:, 1]], 1) * 10; sc = [abs(m[int(a), k] - m[int(c_), k]) / d_ if d_ else 1 for k, (a, c_, d_) in enumerate(d["s"])]; q = np.einsum("nk,nkj->nj", d["w"], m[d["i"]]) + d["o"] * sc; p = np.stack([-q[:, 0], q[:, 2], q[:, 1]], 1) * .1
     w = np.clip(d["w"], 0, 1); w /= np.maximum(w.sum(1, keepdims=True), 1e-9); return p, d["F"], d["T"], d["W"], np.einsum("nk,nkb->nb", w, b.W[d["i"]])
+
+
+def hidden(b, folder):
+    """points of the body that the part covers (delete list of the .mhclo), on both feet"""
+    from pathlib import Path
+    q = next(Path(folder).glob("*.mhclo")).read_text(errors="replace").split("delete_verts", 1)[1:]; h = np.zeros(len(b.p), bool); t = " ".join(l for l in (q[0] if q else "").splitlines() if l[:1].isdigit()).split(); i = 0
+    while i < len(t):
+        if i + 2 < len(t) and t[i + 1] == "-": h[int(t[i]):int(t[i + 2]) + 1] = True; i += 3
+        else: h[int(t[i])] = True; i += 1
+    return h[:b.nb]

@@ -1,4 +1,5 @@
 //! Triangles, hierarchies and instances of a scene in the layout of the shaders (`src/gpu/wgsl/scene.wgsl.js`).
+use crate::edges::neighbours;
 use crate::wide::{node_group, Cfg, Node8, Wide8};
 use rt_core::bvh::build::presplit;
 use rt_core::bvh::{BuildCfg, Bvh2, PrimRef};
@@ -19,7 +20,7 @@ const PLAN: Cfg = Cfg { leaf_max: 3, prim_cost: 0.35 };
 
 /// Triangle of a leaf: three corners; in the free words primitive | flags, material | closed, number of the lamp inside its mesh (0 = none)
 pub type Tri = [u32; 12];
-/// What a hit needs besides the corners: normals, material, office, uv, colours, pane, light map uv
+/// What a hit needs besides the corners: normals, material, office, uv, colours, pane, normals beyond the three sides (`edges`)
 pub type Prim = [u32; 16];
 
 #[derive(Default)]
@@ -43,12 +44,6 @@ fn rows(m: &Affine3A) -> [f32; 12] {
     let (x, y, z, t) = (m.matrix3.x_axis, m.matrix3.y_axis, m.matrix3.z_axis, m.translation);
     [x.x, y.x, z.x, t.x, x.y, y.y, z.y, t.y, x.z, y.z, z.z, t.z]
 }
-fn unorm(uv: [f32; 2]) -> u32 {
-    let q = |x: f32| (x.clamp(0.0, 1.0) * 65535.0).round() as u32;
-    q(uv[0]) | q(uv[1]) << 16
-}
-/// Mark of corners without a place in the light map
-const NO_CHART: u32 = u32::MAX;
 
 /// `cut(material)`: opacity decides about hits, `see_through(material)`: glass without a panel behind it, `lamp(material)`, `hidden(material)`: no ray ever meets it (lamps
 /// of a cut-away ceiling go on shining)
@@ -81,6 +76,7 @@ impl Geometry {
         let pane0 = self.panes.len() as u32;
         self.panes.extend(m.panes.iter().map(|p| [p.w, p.h, p.rnd, p.kind as f32]));
         let mat = |i: u32| (m.mat[i as usize] & !CLOSED) as usize;
+        let next = neighbours(m, &|x| (k.hidden)(x) || (k.cut)(x) || (k.see_through)(x));
         for (i, t) in m.tris.iter().enumerate() {
             let q = t.map(|v| &m.verts[v as usize]);
             let ext = q[0].ext;
@@ -88,12 +84,8 @@ impl Geometry {
             let pane = match ext >> OFFICE_BITS { 0 => 0, p => p + pane0 };
             assert!(pane < 1 << 24, "too many panes");
             let col = |c: usize| { let c4 = q[c].color; c4[0] as u32 | (c4[1] as u32) << 8 | (c4[2] as u32) << 16 | (pane >> (8 * c) & 255) << 24 };
-            let mut lm = t.map(|v| m.uv1.get(v as usize).map_or(NO_CHART, |&uv| if uv[0] >= 0.9999 { NO_CHART } else { unorm(uv) }));
-            if lm.contains(&NO_CHART) {
-                lm = [NO_CHART; 3];
-            }
             let uv = |c: usize, a: usize| q[c].uv[a].to_bits();
-            self.prims.push([q[0].normal, q[1].normal, q[2].normal, m.mat[i] as u32 | (ext & ((1 << OFFICE_BITS) - 1)) << 16, uv(0, 0), uv(0, 1), uv(1, 0), uv(1, 1), uv(2, 0), uv(2, 1), col(0), col(1), col(2), lm[0], lm[1], lm[2]]);
+            self.prims.push([q[0].normal, q[1].normal, q[2].normal, m.mat[i] as u32 | (ext & ((1 << OFFICE_BITS) - 1)) << 16, uv(0, 0), uv(0, 1), uv(1, 0), uv(1, 1), uv(2, 0), uv(2, 1), col(0), col(1), col(2), next[i][0], next[i][1], next[i][2]]);
         }
         let filtered = |i: u32| (k.cut)(mat(i)) || (k.see_through)(mat(i));
         let mut refs = Vec::with_capacity(m.tris.len() + (m.tris.len() as f32 * SPLIT) as usize);

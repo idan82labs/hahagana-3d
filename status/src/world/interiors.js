@@ -12,7 +12,7 @@
 // Phones (ctx.quality.lean): only the storey that is visited is furnished (building.js, `guest`); when it is left, partitions, furniture and lists go with their buffers.
 import * as THREE from 'three';
 import { layoutsOf, resolve, parseNode, parseId, groupItems, doorItems, doorZones, inTheWay, summary, gather, LAYOUTS } from './lib/fitout.js';
-import { lampOf, onBalcony } from './lib/lamps.js';
+import { lampOf, onBalcony, glow } from './lib/lamps.js';
 import { nodesOf, bundle, shareGeometry, indexCount, isFine, drawOnce, cutLong } from './lib/parts.js';
 import { toSegments, officeShift, deepLimit, longest } from './lib/levels.js';
 import { wallScene } from './lib/walls.js';
@@ -98,10 +98,15 @@ export async function create(ctx) {
 
   // ================================================================ lamps, highlight
   const loose = new Map(); // offices known only from their lamps (no data/offices.json yet)
-  let hover = null, lampSig = ''; const looking = () => { const l = store.get('cutaway') || store.get('level'); return l; };
+  let hover = null, lampSig = '', lampMode = ''; const looking = () => { const l = store.get('cutaway') || store.get('level'); return l; };
   function lampTargets() {
-    const time = store.get('time'), lights = store.get('lights'), level = looking(), office = store.get('office'), inside = ctx.nav?.place, sig = [Math.round(time * 20), lights, level, office, inside?.office, B?.officesSeen?.size, rooms.size].join(); if (sig === lampSig) return; lampSig = sig;
-    for (const r of rooms.values()) r.target = lampOf({ level: r.i, no: +r.no || r.index, time, lights, late: r.late, held: r.bare || r.level === level || r.id === office || r.id === inside?.office });
+    const time = store.get('time'), lights = store.get('lights'), level = looking(), office = store.get('office'), inside = ctx.nav?.place, sig = [Math.round(time * 20), Math.round(glow(time) * 300), lights, level, office, inside?.office, B?.officesSeen?.size, rooms.size].join(); if (sig === lampSig) return; lampSig = sig;
+    const same = lights === lampMode; lampMode = lights;
+    for (const r of rooms.values()) {
+      const held = r.bare || r.level === level || r.id === office || r.id === inside?.office, target = lampOf({ level: r.i, no: +r.no || r.index, time, lights, late: r.late, held });
+      if (same && held && r.held && r.lamp && r.target && target !== r.target) materials.setOffice(r.index, { lamp: r.lamp *= target / r.target }); // the channel glows up with the time (lib/lamps.js): a room somebody looks at follows at once, eased it would flash
+      r.held = held; r.target = target;
+    }
     if (!rooms.size) for (const [k, l] of B?.officesSeen || []) { const r = loose.get(k) || loose.set(k, { index: k, i: at[l], lamp: null }).get(k); r.target = lampOf({ level: at[l], no: k, time, lights, held: l === level }); }
   }
   function stepLamps(dt) { for (const m of [rooms, loose]) for (const r of m.values()) if (r.target !== undefined && r.lamp !== r.target) { r.lamp = r.lamp === null || ctx.deterministic || Math.abs(r.target - r.lamp) < .02 ? r.target : r.lamp + (r.target - r.lamp) * (1 - Math.exp(-dt * 7)); materials.setOffice(r.index, { lamp: r.lamp }); } }

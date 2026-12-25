@@ -4087,18 +4087,16 @@
   "spec": 0.5
  },
  "fac_soffit": {
-  "set": "stucco",
-  "tile": 2,
-  "color": "#d4cabd",
-  "rough": 0.78,
-  "roughTex": 0.6,
+  "set": "wood_walnut",
+  "tile": 1.2,
+  "color": "#c09c7e",
+  "rough": 0.55,
+  "roughTex": 0.5,
   "metal": 0,
-  "normal": 0.6,
-  "spec": 0.4,
-  "macro": 0.06,
-  "flags": [
-   "stochastic"
-  ]
+  "normal": 0.35,
+  "spec": 0.42,
+  "macro": 0.05,
+  "flags": []
  },
  "fac_soffit_dark": {
   "set": "microtex",
@@ -5969,7 +5967,7 @@
   "coatRough": 0.05,
   "sheen": 0,
   "emit": {
-   "color": "#ffe2bd",
+   "color": "#ffdeb4",
    "knits": 0.38,
    "channel": "facade"
   },
@@ -6083,7 +6081,7 @@
   "metal": 0,
   "spec": 0.5,
   "emit": {
-   "color": "#ffe2bd",
+   "color": "#ffdeb4",
    "knits": 0.75,
    "channel": "facade"
   }

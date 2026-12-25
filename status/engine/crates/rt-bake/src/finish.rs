@@ -71,6 +71,38 @@ fn tints(px: &[Vec<f32>], cover: &[f32]) -> Tints {
     Tints { ends: [norm(at(0.01)), norm(at(0.99))] }
 }
 
+/// One group of channels without its noise
+fn calm(mut h: Halves, from: usize, id: &[u32], normal: &[Vec3], k: u32, spots: bool, f: &Filter) -> Vec<Vec<f32>> {
+    let (size, n) = (h.size, h.a.len());
+    let colour = from >= LAMP;
+    let rest = lightmap::sparse(&mut h, id, &if colour { vec![0..n] } else { (0..n).map(|c| c..c + 1).collect::<Vec<_>>() }, 2u32.saturating_sub(k));
+    if spots && (LAMP..AO).contains(&from) {
+        eprintln!("  {} texels with light that leaked out of lamps", lightmap::spots(&mut h, id, 0..n));
+    }
+    let mut px = if h.a.iter().all(|p| p.iter().all(|v| *v == 0.0)) { h.a } else { lightmap::clean(h, id, normal, &[4, 5, 7][k.min(2) as usize..], f) };
+    rest.back(&mut px, id, size);
+    px
+}
+/// The noise filter on a square part of a map, for trials: --region x,y,size (multiples of 16) --channels 5,12 [--most 40] [--k .6] --o file, float32 [channel, row, column]
+pub fn trial(args: &Args) -> Result<(), String> {
+    bake::threads(args)?;
+    let (a, variant, k) = bake::load(args)?;
+    let size = a.size >> k;
+    let list = |name: &str| -> Result<Vec<usize>, String> { args.text(name).ok_or(format!("--{name}"))?.split(',').map(|v| v.parse().map_err(|_| format!("--{name}: {v}"))).collect() };
+    let (at, ch) = (list("region")?, list("channels")?);
+    let (x, y, n) = (at[0], at[1], at[2]);
+    let bands = Bands { path: PathBuf::from(args.text("work").ok_or("--work")?).join(format!("{}{variant}.{size}.bands", a.level)), size };
+    let cut = |c: usize| -> Result<Vec<f32>, String> { let p = bands.plane(c)?; Ok((0..n * n).map(|i| p[(y + i / n) * size + x + i % n]).collect()) };
+    let (cover, id) = (cut(COVER)?, lightmap::chart_ids(&a, k));
+    let id: Vec<u32> = (0..n * n).map(|i| if cover[i] > 0.0 { id[(y + i / n) * size + x + i % n] } else { 0 }).collect();
+    let normal: Vec<Vec3> = (0..n * n).map(|i| (0..1usize << (2 * k)).find_map(|q| a.face_at(((x + i % n) << k) + (q & ((1 << k) - 1)), ((y + i / n) << k) + (q >> k))).map_or(Vec3::ZERO, |f| f.n)).collect();
+    let half = |h: usize| (ch[0]..ch[1]).map(|c| cut(h * CHANNELS + c)).collect::<Result<Vec<_>, _>>();
+    let d = Filter::default();
+    let num = |name: &str, d: f32| args.text(name).and_then(|v| v.parse().ok()).unwrap_or(d);
+    let px = calm(Halves { size: n, a: half(0)?, b: half(1)? }, ch[0], &id, &normal, k, false, &Filter { most: num("most", d.most), k: num("k", d.k), ..d });
+    write(Path::new(args.text("o").ok_or("--o")?), bytemuck::cast_slice(&px.concat()))
+}
+
 /// Filtered and filled maps: one plane of half floats per channel (without the occlusion) and the coverage
 struct Maps {
     path: PathBuf,
@@ -99,14 +131,8 @@ impl Maps {
         let mut put = |p: &[f32]| f.write_all(bytemuck::cast_slice(&p.iter().map(|v| bake::to_half(*v)).collect::<Vec<u16>>())).map_err(|e| e.to_string());
         for (from, to) in GROUPS {
             let half = |h: usize| (from..to).map(|c| bands.plane(h * CHANNELS + c)).collect::<Result<Vec<_>, _>>();
-            let mut h = Halves { size, a: half(0)?, b: half(1)? };
-            let colour = from >= LAMP;
-            let rest = lightmap::sparse(&mut h, &with_data, &if colour { vec![0..to - from] } else { (0..to - from).map(|c| c..c + 1).collect::<Vec<_>>() }, 2u32.saturating_sub(k));
-            if spots && (LAMP..AO).contains(&from) {
-                eprintln!("  {} texels with light that leaked out of lamps", lightmap::spots(&mut h, &with_data, 0..to - from));
-            }
-            let mut px = if h.a.iter().all(|p| p.iter().all(|v| *v == 0.0)) { h.a } else { lightmap::clean(h, &with_data, &normal, &[4, 5, 7][k.min(2) as usize..], &Filter::default()) };
-            rest.back(&mut px, &with_data, size);
+            let h = Halves { size, a: half(0)?, b: half(1)? };
+            let mut px = calm(h, from, &with_data, &normal, k, spots, &Filter::default());
             lightmap::fill(&mut px, &known, &id, size);
             px.iter().try_for_each(|p| put(p))?;
             eprintln!("  channels {from} to {} filtered: {:.1} s", to - 1, t.elapsed().as_secs_f32());

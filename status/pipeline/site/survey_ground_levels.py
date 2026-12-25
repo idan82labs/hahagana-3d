@@ -167,7 +167,8 @@ def mouths(G, M):
                 e = linemerge(e) if len(e) > 1 else e[0]; ref = a["ref"]
                 for q in getattr(e, "geoms", [e]):
                     c = np.array([q.interpolate(t).coords[0] for t in np.linspace(0, q.length, max(2, round(q.length / .3) + 1))]); d = M.surface_z(S[j], c[:, 0], c[:, 1]) - M.ref(a["ref"], c[:, 0], c[:, 1]); P += [(x, y, v) for (x, y), v in zip(c, d) if abs(v - a["dz"]) < .35]
-        if P: out.append(dict(ids=list(ids), ref=ref, p=np.round(sorted(set(P)), 3).tolist()))
+        side = unary_union([M.poly[i] for i, a in enumerate(S) if base(a["id"]) in ids]).buffer(.2); beside = sorted({c["id"].split("/")[0].split("~")[0] for c in G["curbs"] if c["ref"] == ref and LineString(c["path"]).within(side.buffer(.3))})
+        if P: out.append(dict(ids=[*ids, *beside], ref=ref, p=np.round(sorted(set(P)), 3).tolist()))                # with the kerb lines along them
     return out
 
 

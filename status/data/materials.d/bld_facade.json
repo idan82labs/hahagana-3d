@@ -4,7 +4,7 @@
  "fac_gasket": {"set": null, "color": "#1b1c1e", "rough": 0.7, "metal": 0, "spec": 0.4},
  "fac_panel": {"set": "microtex", "tile": 0.5, "color": "#eceded", "rough": 0.4, "roughTex": 0.6, "metal": 0, "normal": 0.5, "spec": 0.5},
  "fac_slate": {"set": "granite_flamed", "tile": 1.8, "color": "#6a6764", "rough": 0.62, "roughTex": 0.9, "metal": 0, "normal": 0.8, "spec": 0.5},
- "fac_soffit": {"set": "stucco", "tile": 2, "color": "#d4cabd", "rough": 0.78, "roughTex": 0.6, "metal": 0, "normal": 0.6, "spec": 0.4, "macro": 0.06, "flags": ["stochastic"]},
+ "fac_soffit": {"set": "wood_walnut", "tile": 1.2, "color": "#c09c7e", "rough": 0.55, "roughTex": 0.5, "metal": 0, "normal": 0.35, "spec": 0.42, "macro": 0.05, "flags": []},
  "fac_soffit_dark": {"set": "microtex", "tile": 0.5, "color": "#45474a", "rough": 0.62, "roughTex": 0.6, "metal": 0, "normal": 0.6, "spec": 0.4},
  "fac_screen_back": {"set": null, "color": "#35506e", "rough": 0.5, "metal": 0, "spec": 0.5},
  "fac_beam": {"set": "microtex", "tile": 0.5, "color": "#4a413b", "rough": 0.5, "roughTex": 0.6, "metal": 0.25, "normal": 0.5, "spec": 0.5},

@@ -151,6 +151,7 @@ class Car:
         if L == 1:                                                  # the finest model on phones
             for n in (PW, PT): n.bend, n.edge, n.fine, n.dull = 16, .0026, sp.get("fine1", (11, .06, 2, .015)), sp.get("dull", 1.25 * s.R)
         if L == 0:
+            PM.bend, PM.edge = 7, .0005
             PW.fine = PT.fine = sp.get("fine", (2.6, .010, 6, .0028)); PW.dull = sp.get("dull", 1.25 * s.R)
             for d in sp.get("pads", []): a0, a1 = d["a"]; z0, z1 = d["z"]; e, ez = d["e"] if np.ndim(d.get("e", .01)) else (d.get("e", .01),) * 2; x = dict(f=(a0 - e, a1 + e), r=(sh.t5 - a1 - e, sh.t5 - a0 + e), s=(float(sh.ts(a1)) - e, float(sh.ts(a0)) + e))[d["on"]]; PW.calm += ((x[0], z0 - ez, x[1], z1 + ez),)
         s.GW, s.GT = copy.copy(PW), copy.copy(PT)

@@ -15,6 +15,9 @@ def b(P): return [tuple(round(v, 4) for v in frames.en2b(*p[:2])) for p in P]
 # centre lines of the dirt tracks: (points in frame B, gauge); they come from the survey, which moves them into today's frame B
 TRACKS = [(place.out([list(p) for p in t[4]]), t[3]) for t in survey.TRACKS]
 
+# walls of data/site/objects.json that hold the ground on one side: the two sides keep their heights, the wall itself (civic team) covers the step
+RETAINING = ["w_fire_ne"]
+
 # ------------------------------------------------------------------------------------------------ asphalt
 # (type, polygon) cut into the mesh.  old = light worn asphalt beyond the step in the road towards the northeast, new = repair round the gully grates (assumed)
 PATCHES = [("old", [(59.9, 44.5), (61.2, 39.05), (66.0, 40.95), (68.3, 35.0), (80, 30), (92, 27), (92, 47), (70, 49)]),

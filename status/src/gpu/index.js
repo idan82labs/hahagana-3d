@@ -8,7 +8,7 @@ import { G } from '../render/globals.js';
 import { helper } from '../core/native.js';
 import { macroNoise, gritNoise, waveNoise } from '../render/mat_textures.js';
 import { collect, pack, dimmers, tints } from '../rt/photo_scene.js';
-import { skyPicture, readTextures } from '../rt/photo_images.js';
+import { skyBands, readTextures, warm } from '../rt/photo_images.js';
 import { thread } from './threads.js';
 import { createStage } from './stage.js';
 
@@ -20,7 +20,7 @@ export async function create(ctx) {
   const { renderer, camera, store, pipeline: P, params } = ctx, canvas = renderer.domElement, forced = params?.get('gpu') === '1', self = { state: 'none', reason: '', info: null, progress: { spp: 0, target: 0 }, stats: {}, enabled: true };
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent), no = params?.get('gpu') === '0' ? 'switched off' : !navigator.gpu ? 'this browser has no WebGPU' : !P || !G.uExposure ? 'no pipeline' : ctx.deterministic ? 'pictures with a fixed number of frames' : mobile && !forced ? 'not on phones and tablets' : ''; if (no) { self.reason = no; return self; } self.state = 'waiting';
   const tier = () => TIER[ctx.quality.name] || (ctx.quality.name === 'ultra' ? TIER.high : forced ? TIER.medium : null), goal = () => +params?.get('gpuspp') || tier().spp, draw = P.render, stage = createStage(ctx, (dt, c) => draw.call(P, dt, c)), wait = ms => new Promise(r => setTimeout(r, ms));
-  let A = null, B = null, budget = 0, world = null, loading = null, job = null, hold = false, locked = null, veil = null, last = null, rested = 0, frames = 0, keys = 0, booting = false, busy = false; // A: worker.js, B: builder.js, world: the scene over there, job: the picture in the making or on the screen, veil: the last real-time picture, laid over the view
+  let A = null, B = null, budget = 0, world = null, loading = null, job = null, hold = false, locked = null, veil = null, last = null, rested = 0, frames = 0, keys = 0, booting = false, busy = false, looked = 0, seen = ''; // A: worker.js, B: builder.js, world: the scene over there, job: the picture in the making or on the screen, veil: the last real-time picture, laid over the view
   P.render = (dt, c) => { if (!hold || dt === 0) draw.call(P, dt, c); }; // from the first samples on the view is only drawn when there is something new, so that the graphics card is free for the paths. dt = 0: somebody wants a picture now
 
   // ---------------------------------------------------------------- what is there, and has it changed?
@@ -38,24 +38,25 @@ export async function create(ctx) {
   async function boot() {
     booting = true; self.state = 'loading'; const t = tier(), t0 = performance.now(); budget = t.bytes; const a = await thread('gpu', heard), i = await a.call('open', { budget, cells: t.cells, min: forced ? 0 : undefined }); if (!i) { a.dispose(); throw new Error('no suitable graphics card for WebGPU'); }
     self.info = i.info; if (i.info.soft && !forced) { a.dispose(); throw new Error('WebGPU runs in software here'); }
-    const b = await thread('build'); await b.call('init', { module: await WebAssembly.compile(await (await fetch(WASM)).arrayBuffer()) }); A = a; B = b; self.stats.open = Math.round(performance.now() - t0); self.state = 'ready';
+    const b = await thread('build'); await b.call('init', { module: await WebAssembly.compile(await (await fetch(WASM)).arrayBuffer()) }); await warm(renderer, stage.passes).catch(() => {}); A = a; B = b; self.stats.open = Math.round(performance.now() - t0); self.state = 'ready';
   }
   /** the noise pictures of the material system: large stains, grain, waves (render/mat_maps.js) */
   let maps = null; async function noise() { if (!maps) { const w = 768, h = 512, k = await helper(ctx).catch(() => null), o = k && await k.call('noise', { w, h, n: 256 }).then(r => r.out, () => null); maps = { w, h, maps: o ? o.slice(0, 3) : [macroNoise(w, h), gritNoise(w, h), waveNoise(w, h)] }; } return maps; }
-  function sky(t) { const s = skyPicture(renderer, t.sky); return { w: s.w, h: s.h, scale: s.scale, blob: new Blob([s.px]), sunDir: G.uSunDir.value.toArray(), sunE: G.uSunE.value.toArray() }; }
+  function* sky(t) { const s = yield* skyBands(renderer, t.sky); return { w: s.w, h: s.h, scale: s.scale, blob: new Blob([s.px]), sunDir: G.uSunDir.value.toArray(), sunE: G.uSunE.value.toArray() }; }
+  /** runs a generator in small slices; check: does anybody still want this? */
+  async function sliced(g, check) { let s = performance.now(); for (;;) { const q = g.next(); if (q.done) return q.value; if (performance.now() - s > (calm() ? SLICE : 3)) { await (calm() ? wait(0) : new Promise(requestAnimationFrame)); check?.(); s = performance.now(); } } }
   async function load(v) {
-    const w = loading = { shape: shape(), eye: eyeOf(v), light: '' }, t = tier(), t0 = performance.now(), times = {}, mark = k => { times[k] = Math.round(performance.now() - t0); }, same = () => { if (loading !== w || w.shape !== shape()) throw w; };
-    const drain = async g => { let s = performance.now(); for (;;) { const q = g.next(); if (q.done) return q.value; if (performance.now() - s > (calm() ? SLICE : 3)) { await (calm() ? wait(0) : new Promise(requestAnimationFrame)); same(); s = performance.now(); } } };
+    const w = loading = { shape: shape(), eye: eyeOf(v), light: '' }, t = tier(), t0 = performance.now(), times = {}, mark = k => { times[k] = Math.round(performance.now() - t0); }, same = () => { if (loading !== w || w.shape !== shape()) throw w; }, drain = g => sliced(g, same);
     try {
       const { head, parts } = await drain(pack(collect(ctx), { ...v, height: canvas.height }, { triangles: +params?.get('gputri') || t.triangles, around: true, app: params?.get('gpulook') !== '0' })); mark('pack'); const pics = await drain(readTextures(ctx, head.sets, +params?.get('gputex') || t.textures)); mark('pictures'); w.light = light(); let at = 0;
-      const q = { head, blob: new Blob(parts), textures: { list: pics.map(({ px, ...e }) => { const o = { ...e, at }; at += px.length; return o; }), blob: new Blob(pics.map(e => e.px)) }, sky: sky(t), noise: await noise() }; await wait(0); same();
+      const q = { head, blob: new Blob(parts), textures: { list: pics.map(({ px, ...e }) => { const o = { ...e, at }; at += px.length; return o; }), blob: new Blob(pics.map(e => e.px)) }, sky: await drain(sky(t)), noise: await noise() }; await wait(0); same();
       const { layout, stats, buffers } = await B.call('build', q); mark('build'); same(); const r = await A.call('scene', { head, textures: q.textures, sky: q.sky, noise: q.noise, layout, stats, buffers }, buffers); mark('upload'); same();
       const span = G.uCamPos.value.length(); w.reach = head.stats.here >= 0 ? 2.5 : Math.max(3, .12 * span); w.pixels = Math.max(2e5, (budget - r.bytes - r.fixed) / 92); world = w; Object.assign(self.stats, { scene: { ...stats, ...head.stats }, memory: r.bytes, times });
     } catch (e) { if (e !== w) throw e; } finally { if (loading === w) loading = null; }
   }
   async function relight() {
-    const w = loading = world, t = tier(), key = light(), q = { sky: sky(t), ...lampsOf() };
-    try { const { at, data } = await B.call('light', q); await A.call('light', { at, data, sky: q.sky, lamps: q.lamps }, [data]); w.light = key; } finally { loading = null; }
+    const w = loading = world, t = tier(), key = light();
+    try { const q = { ...lampsOf(), sky: await sliced(sky(t)) }, { at, data } = await B.call('light', q); await A.call('light', { at, data, sky: q.sky, lamps: q.lamps }, [data]); w.light = key; } finally { loading = null; }
   }
   /** anything wrong: the real-time picture stays, and the reason can be read */
   function fail(e) { leave(); A?.dispose(); B?.dispose(); A = B = world = loading = null; stage.release(); self.state = 'failed'; self.reason = String(e?.message || e).split('\n')[0].slice(0, 200); console.info('path tracer:', self.reason); }
@@ -91,6 +92,7 @@ export async function create(ctx) {
     update() {
       const v = viewNow(), now = performance.now(), idle = !self.enabled || self.state === 'failed' || store.get('rays') === 'off' || !tier() || ctx.photo?.busy || ctx.photo?.shown; frames++;
       if (idle || !last || moved(last, v)) { if (!last || moved(last, v)) { last = v; rested = now; frames = 0; } leave(); return; }
+      if (job && now - looked > 500) { looked = now; const k = shape() + light(); if (k !== world.shape + world.light && k === seen) { leave(); rested = now; frames = 0; return; } seen = k; } // lamps that have come up, models that have arrived: once they are settled the picture begins anew
       try {
         if (!job) {
           if (!calm() || loading || busy || ctx.assets.pending > 0 || document.hidden) return; const later = p => p.catch(fail);

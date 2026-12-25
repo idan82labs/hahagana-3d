@@ -9,11 +9,14 @@ const frac = x => x - Math.floor(x), noise = (a, b) => frac(Math.sin(a * 127.1 +
 export function litShare(t) { t = ((t % 24) + 24) % 24; for (let i = 1; i < DAY.length; i++) { const [a, u] = DAY[i - 1], [b, v] = DAY[i]; if (t <= b) return u + (v - u) * (t - a) / (b - a); } return DAY[0][1]; }
 /** 0..1 per office, evenly spread along a floor and from floor to floor (R2 sequence) */
 export const rank = (level, no) => frac(.36 + level * .7548776662 + no * .5698402910);
+/** At blue hour the lamps of rooms that nobody has opened burn up to two and a half times as bright: from the street one sees the ceilings, which get only what the floor throws back, and pictures of buildings at this hour are
+ *  blended from several exposures. The channel `office` rises by this factor (lampChannels in sky.js); a room somebody looks at takes it back, so inside nothing changes */
+export const glow = t => { t = ((t % 24) + 24) % 24; const s = (a, b) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x); }; return 1 + 1.5 * s(18.8, 19.4) * (1 - s(19.6, 20.6)); };
 /** does this office open onto a balcony of the street side? These rooms are the middle of the first picture, lit in the brochure: their lamps burn longer */
 export const onBalcony = poly => !!poly?.some((a, i) => { const b = poly[(i + 1) % poly.length]; return Math.abs(a[1] - b[1]) < .02 && a[1] > 1.9 && a[1] < 2.6 && Math.min(Math.max(a[0], b[0]), 23.6) - Math.max(Math.min(a[0], b[0]), 15.5) > 1; });
 /** lamp dimmer 0..1. held: somebody is looking at this office; late: see onBalcony; lights: 'auto' | 'on' | 'off' */
 export function lampOf({ level = 0, no = 0, time = 19.35, lights = 'auto', held = false, late = false }) {
-  if (lights === 'off') return 0; const n = noise(level + 3, no + 7); if (held || lights === 'on') return held ? 1 : .84 + .16 * n;
+  if (lights === 'off') return 0; const n = noise(level + 3, no + 7); if (lights === 'on') return held ? 1 : .84 + .16 * n; if (held) return 1 / glow(time);
   const r = rank(level, no) * (late ? .45 : 1), s = litShare(time); if (r >= s) return 0; if (late) return Math.max(STEPS[2], STEPS[Math.floor(n * STEPS.length)]);
   return s < .9 && noise(no, level * 2 + 1) < DESKS ? DESK : STEPS[Math.floor(n * STEPS.length)];
 }
