@@ -1,6 +1,5 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 9: materials are black in the simulator from the second level of their textures on: is that the simulator (mips.html), and how does the phone version look with the same compiler in Safari of the Mac, with and without EXACT
-textures in the simulator | | --page mips.html --seconds 45 | macos-26
-textures in Safari of the Mac | | --mac --page mips.html --seconds 45 | macos-26
-phone version in Safari of the Mac | | --mac --limit 900 | macos-26
-phone version in Safari of the Mac, ordinary arithmetic | lean=1&exact=0 | --mac --limit 900 | macos-26
+# round 10: what the parts of a frame cost on Apple's graphics, with the canvas of an iPhone 17 Pro
+cost of a frame | lean=1 | --mac --spy perf.js --walk walk_none.json --seconds 1200
+cost of a frame, ordinary arithmetic | lean=1&exact=0 | --mac --spy perf.js --walk walk_none.json --seconds 1200
+cost of a frame, light level | lean=1&q=low | --mac --spy perf.js --walk walk_none.json --seconds 1200
