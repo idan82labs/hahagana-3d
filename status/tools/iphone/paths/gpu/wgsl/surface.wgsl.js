@@ -40,11 +40,7 @@ fn surface_at(k: u32, inst: u32, org: vec3f, dir: vec3f) -> Surf {
 struct Texel { color: vec3f, slope: vec2f, arh: vec3f }
 fn texel(m: Row, uv: vec2f, width: f32) -> Texel {
   var t = Texel(vec3f(1.0), vec2f(0.0), vec3f(1.0, 0.5, 0.5)); let st = vec2f(uv.x, -uv.y);
-  for (var i = 0u; i < 3u; i++) {
-    let h = select(select(m.arh, m.normals, i == 1u), m.albedo, i == 0u); if (h == 0u) { continue; }
-    let v = tex(h, st, width).rgb;
-    if (i == 0u) { t.color = v; } else if (i == 1u) { let n = v * 2.0 - 1.0; t.slope = n.xy / max(n.z, 0.12); } else { t.arh = v; }
-  }
+  if (m.albedo != 0u) { t.color = tex_a(m.albedo, st, width).rgb; } if (m.normals != 0u) { let n = tex_n(m.normals, st, width).xyz * 2.0 - 1.0; t.slope = n.xy / max(n.z, 0.12); } if (m.arh != 0u) { t.arh = tex_r(m.arh, st, width).xyz; }
   return t;
 }
 /// Texel at st. turn >= 0: tiling without repeats, three shifted and (up to turn / 2) turned copies, blended by height (after Mikkelsen 2022)
@@ -62,7 +58,7 @@ fn texels(m: Row, st: vec2f, width: f32, turn: f32) -> Texel {
   return Texel(o.color / sum, o.slope / sum, o.arh / sum);
 }
 fn map_at(layer: u32, uv: vec2f, width: f32) -> vec4f { return textureSampleLevel(noise_map, tex_smp, uv, layer, log2(max(width * f32(textureDimensions(noise_map).x), 1.0))); }
-fn noise_at(uv: vec2f, width: f32) -> vec4f { return map_at(0u, uv, width); }
+fn noise_at(uv: vec2f, width: f32) -> vec4f { return map_at(STAINS, uv, width); }
 /// every plant has its own green; seed = random number of the instance
 fn plant_tint(seed: u32) -> vec3f { let r = f32(seed) / 255.0; return (1.0 + (r - 0.5) * vec3f(0.28, 0.16, 0.1)) * (1.0 + (fract(r * 7.13) - 0.5) * 0.22); }
 const PAINT = array<vec4f, 8>(vec4f(0.80, 0.81, 0.80, 0.0), vec4f(0.0055, 0.006, 0.007, 0.0), vec4f(0.055, 0.062, 0.07, 0.55), vec4f(0.42, 0.44, 0.46, 0.55), vec4f(0.013, 0.042, 0.12, 0.55), vec4f(0.26, 0.012, 0.014, 0.0), vec4f(0.46, 0.40, 0.31, 0.55), vec4f(0.012, 0.05, 0.032, 0.55));
@@ -84,9 +80,9 @@ fn look_at(s: Surf, m: Row, n: vec3f, width: f32) -> Shaded {
     let k = select(1.0 / m.tile, 1.0, atlas); let st = uv * k; let foot = width * density * k; let hex = !atlas && (m.flags & STOCHASTIC) != 0u && !tri;
     var t = texels(m, select(st, vec2f(st.x, -st.y), atlas), foot, select(-1.0, select(1.0, 0.0, grain), hex));
     if (!atlas && !hex) {
-      if (m.arh != 0u && grain && m.metal < 0.5) { t.arh.y += (m.mean_rough - tex(m.arh, vec2f(st.x, -st.y), 1.0 / 32.0).y) * 0.7; } // lacquer is evenly glossy: pores stay, clouds go
+      if (m.arh != 0u && grain && m.metal < 0.5) { t.arh.y += (m.mean_rough - tex_r(m.arh, vec2f(st.x, -st.y), 1.0 / 32.0).y) * 0.7; } // lacquer is evenly glossy: pores stay, clouds go
       if (m.albedo != 0u && m.macro_color > 0.0) { // brightness of a much larger copy breaks the repeat
-        let r = lum(tex(m.albedo, vec2f(st.y * 0.1713 + 0.29, -(st.x * 0.1713 + 0.29)), foot * 0.1713).rgb) / max(m.mean_lum, 0.01);
+        let r = lum(tex_a(m.albedo, vec2f(st.y * 0.1713 + 0.29, -(st.x * 0.1713 + 0.29)), foot * 0.1713).rgb) / max(m.mean_lum, 0.01);
         t.color *= mix(1.0, clamp(r, 0.6, 1.5), m.macro_color * 1.6);
       }
     }

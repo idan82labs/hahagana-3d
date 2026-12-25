@@ -1,5 +1,7 @@
 // Bindings and readers of the scene. Layout of the buffers: engine/crates/rt-gpu/src/{geometry,tables}.rs; numbers of the page: src/gpu/scene.js
-export const scene = ({ arrays = 6 } = {}) => /* wgsl */ `
+// shared: so many pictures of the renderer are read instead of our own arrays (phones, src/gpu/borrow.js)
+const span = (n, f, end = '\n') => Array.from({ length: n }, (_, i) => f(i)).join(end);
+export const scene = ({ arrays = 6, shared = 0, pictures = false } = {}) => /* wgsl */ `
 struct Params {
   cam_pos: vec3f, width: u32,
   cam_x: vec3f, height: u32, // right, up (times half the picture at distance 1), forward
@@ -13,12 +15,12 @@ struct Params {
   limit: f32, flags: u32, log2_spp: u32, seed: u32,
   slots: u32, extra: u32, tiles: u32, rows: u32, // paths in flight, room for further shadow rays, 8 x 8 pixel tiles per row, rows of the film (a ring)
   sweeps: vec4u, // paths per pixel and number of the first one in even sweeps over the picture, the same for odd ones
-  turn: u32, until: u32, at_list: u32, spare_: u32, // rows from one sweep to the next, pixels that may begin so far, where the lists of light samples are
+  turn: u32, until: u32, at_list: u32, at_masks: u32, // rows from one sweep to the next, pixels that may begin so far, where the lists of light samples are, where in \`nodes\` the solid texels of cut-out pictures are (trace.wgsl.js)
   at_lobes: u32, at_rows: u32, at_glass: u32, at_insts: u32,
   at_entries: u32, at_panes: u32, at_mirrors: u32, at_dim: u32,
   at_lnodes: u32, at_lights: u32, at_lslots: u32, at_env: u32,
   root: u32, mirrors: u32, lights: u32, offices: u32,
-  tex_size: array<vec4f, 2>, // edge of the pictures in each array
+  tex_size: array<vec4f, ${shared ? Math.ceil(shared / 4) : 2}>, // edge of the pictures in each array
   wet: f32, sky_on: u32, tries: u32, gain: f32, // rain, is there a sky, lamps tried at the first surface, power of two that brings the light near 1
   cell_mid: vec3f, cell_size: f32, // memory of light (cache.wgsl.js): centre, edge of the smallest patches
   at_cells: u32, cell_mask: u32, spare2_: u32, learn: u32, // where it begins, number of patches - 1 (0 = none), how many of 256 new paths learn
@@ -40,9 +42,6 @@ const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; const SHOW = 64
 @group(0) @binding(4) var<storage, read> table: array<vec4u>;
 @group(0) @binding(5) var sky_map: texture_2d<f32>;
 @group(0) @binding(6) var sky_smp: sampler;
-@group(0) @binding(7) var tex_smp: sampler;
-@group(0) @binding(8) var noise_map: texture_2d_array<f32>; // layers: large stains, grain finer than a texel, waves of polished surfaces
-${Array.from({ length: arrays }, (_, i) => `@group(0) @binding(${9 + i}) var data${i}: texture_2d_array<f32>;\n@group(0) @binding(${9 + arrays + i}) var color${i}: texture_2d_array<f32>;`).join('\n')}
 
 // ---------------------------------------------------------------- triangles (rt-gpu/src/geometry.rs)
 const FILTER = 0x200000u; const CUT = 0x400000u; const BOX = 0x800000u; const LAMP_TRI = 0x10000000u; const FLAT = 0x80000000u;
@@ -65,12 +64,32 @@ fn tint_of(t: u32, w: vec3f) -> vec3f {
 fn tf(i: u32) -> vec4f { return bitcast<vec4f>(table[i]); }
 fn table_float(at: u32, i: u32) -> f32 { return bitcast<f32>(table[at + (i >> 2u)][i & 3u]); }
 
+${pictures ? /* wgsl */ `
+@group(2) @binding(0) var tex_smp: sampler;
+@group(2) @binding(1) var noise_map: texture_2d_array<f32>;
+const STAINS = 0u; const GRIT = ${shared ? 6 : 1}u; const WAVES = ${shared ? 7 : 2}u; // its layers: large stains, grain finer than a texel, waves of polished surfaces
+${shared ? span(shared, i => `@group(2) @binding(${2 + i}) var pic${i}: texture_2d_array<f32>;`) : span(arrays, i => `@group(2) @binding(${2 + i}) var data${i}: texture_2d_array<f32>;\n@group(2) @binding(${2 + arrays + i}) var color${i}: texture_2d_array<f32>;`)}
+${shared ? /* wgsl */ `
+/// Picture handle: 0 = none, else 1 + layer | number of the picture << 12 | finest level that is there and wanted << 17 | the normal map holds x and y alone << 21. uv: one repeat = 1, first row at v = 0; width of the look-up in the same units
+/// Tiling sets are three arrays (colour, normal, occlusion / roughness / height), stored with the bottom row first. Pictures of leaves and people have their own ones, first row on top
+fn level_of(k: u32, width: f32, a: u32) -> f32 { return max(log2(max(width * S.tex_size[a >> 2u][a & 3u], 1.0)), f32((k >> 17u) & 15u)); }
+fn with_z(c: vec4f, k: u32) -> vec4f { if ((k & 0x200000u) == 0u) { return c; } let e = c.xy * 2.0 - 1.0; return vec4f(c.xy, 0.5 + 0.5 * sqrt(max(1.0 - dot(e, e), 0.0)), 1.0); }
+fn tex_a(h: u32, uv: vec2f, width: f32) -> vec4f { let k = h - 1u; return textureSampleLevel(pic0, tex_smp, vec2f(uv.x, -uv.y), k & 4095u, level_of(k, width, 0u)); }
+fn tex_n(h: u32, uv: vec2f, width: f32) -> vec4f { let k = h - 1u; return with_z(textureSampleLevel(pic1, tex_smp, vec2f(uv.x, -uv.y), k & 4095u, level_of(k, width, 1u)), k); }
+fn tex_r(h: u32, uv: vec2f, width: f32) -> vec4f { let k = h - 1u; return textureSampleLevel(pic2, tex_smp, vec2f(uv.x, -uv.y), k & 4095u, level_of(k, width, 2u)); }
+fn leaf(h: u32, uv: vec2f, width: f32) -> vec4f {
+  let k = h - 1u; let l = k & 4095u; let a = (k >> 12u) & 31u; let lod = level_of(k, width, a); var c: vec4f;
+  switch a { ${span(shared - 3, i => `${i < shared - 4 ? `case ${i + 3}u` : 'default'}: { c = textureSampleLevel(pic${i + 3}, tex_smp, uv, l, lod); }`, ' ')} } return with_z(c, k);
+}` : /* wgsl */ `
 /// Picture handle: 0 = none, else 1 + layer + 4096 x array (+ ${arrays} arrays: read as sRGB colour). uv: one repeat = 1, first row at v = 0; width of the look-up in the same units
-fn tex(h: u32, uv: vec2f, width: f32) -> vec4f {
+fn leaf(h: u32, uv: vec2f, width: f32) -> vec4f {
   let l = (h - 1u) & 4095u; let a = (h - 1u) >> 12u; let c = a % ${arrays}u; let lod = log2(max(width * S.tex_size[c >> 2u][c & 3u], 1.0));
-  switch a { ${Array.from({ length: arrays * 2 }, (_, i) => `${i < arrays * 2 - 1 ? `case ${i}u` : 'default'}: { return textureSampleLevel(${i < arrays ? 'data' : 'color'}${i % arrays}, tex_smp, uv, l, lod); }`).join(' ')} }
+  switch a { ${span(arrays * 2, i => `${i < arrays * 2 - 1 ? `case ${i}u` : 'default'}: { return textureSampleLevel(${i < arrays ? 'data' : 'color'}${i % arrays}, tex_smp, uv, l, lod); }`, ' ')} }
 }
-
+fn tex_a(h: u32, uv: vec2f, width: f32) -> vec4f { return leaf(h, uv, width); } // colour, normal, occlusion / roughness / height of a tiling set
+fn tex_n(h: u32, uv: vec2f, width: f32) -> vec4f { return leaf(h, uv, width); }
+fn tex_r(h: u32, uv: vec2f, width: f32) -> vec4f { return leaf(h, uv, width); }`}
+` : ''}
 // ---------------------------------------------------------------- materials
 struct Row { color: vec3f, rough: f32, avg: vec3f, rough_tex: f32, emit: vec3f, beam: f32, metal: f32, spec: f32, normal: f32, coat: f32, coat_rough: f32, sheen: f32, trans: f32, alpha_test: f32, tile: f32, macro_color: f32, macro_rough: f32, puddle: f32, flags: u32, channel: u32, glass: u32, albedo: u32, normals: u32, arh: u32, mean_lum: f32, mean_rough: f32 }
 const TWO_SIDED = 1u; const FOLIAGE = 2u; const TRIPLANAR = 4u; const STOCHASTIC = 8u; const WET = 16u; const CAR_PAINT = 32u; const GRAIN = 64u;

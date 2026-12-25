@@ -1,10 +1,11 @@
 // Picture of the film, strip by strip: every step is short and needs little memory. A strip is drawn into the picture of all sweeps with the weight of its paths (wgsl/denoise.wgsl.js, compose).
 import { common } from './wgsl/common.wgsl.js'; import { scene } from './wgsl/scene.wgsl.js'; import { resolve, smooth, calm, balance, compose, reach, BLOCK, SUMS } from './wgsl/denoise.wgsl.js'; import { ARRAYS } from './pictures.js'; import { layoutOf, block } from './params.js';
-const params = (() => { const s = scene({ arrays: ARRAYS }); return s.slice(s.indexOf('struct Params'), s.indexOf('const REGULARIZE')); })(), TILE = layoutOf(resolve.replace(' }', '\n}'), 'Tile');
-export const filmSources = () => ({ resolve: [common, params, resolve], smooth_: [common, params, smooth], calm: [common, params, calm], balance: [common, params, balance], compose: [common, params, compose] });
+const TILE = layoutOf(resolve.replace(' }', '\n}'), 'Tile');
+const paramsOf = shared => { const s = scene({ arrays: ARRAYS, shared }); return s.slice(s.indexOf('struct Params'), s.indexOf('const REGULARIZE')); };
+export const filmSources = ({ shared = 0 } = {}, params = paramsOf(shared)) => ({ resolve: [common, params, resolve], smooth_: [common, params, smooth], calm: [common, params, calm], balance: [common, params, balance], compose: [common, params, compose] });
 /** format of the picture: at least half floats */
-export async function compileFilm(device, format = 'rgba16float') {
-  const p = {}, blend = { operation: 'add', srcFactor: 'constant', dstFactor: 'one-minus-constant' }; await Promise.all(Object.entries(filmSources()).map(async ([name, parts]) => { const module = device.createShaderModule({ label: name, code: parts.join('\n') }); p[name] = name === 'compose' ? await device.createRenderPipelineAsync({ label: name, layout: 'auto', vertex: { module, entryPoint: 'corner' }, fragment: { module, entryPoint: name, targets: [{ format, blend: { color: blend, alpha: blend } }] }, primitive: { topology: 'triangle-list' } }) : await device.createComputePipelineAsync({ label: name, layout: 'auto', compute: { module, entryPoint: name } }); })); return p;
+export async function compileFilm(device, { format = 'rgba16float', shared = 0 } = {}) {
+  const p = {}, blend = { operation: 'add', srcFactor: 'constant', dstFactor: 'one-minus-constant' }; await Promise.all(Object.entries(filmSources({ shared })).map(async ([name, parts]) => { const module = device.createShaderModule({ label: name, code: parts.join('\n') }); p[name] = name === 'compose' ? await device.createRenderPipelineAsync({ label: name, layout: 'auto', vertex: { module, entryPoint: 'corner' }, fragment: { module, entryPoint: name, targets: [{ format, blend: { color: blend, alpha: blend } }] }, primitive: { topology: 'triangle-list' } }) : await device.createComputePipelineAsync({ label: name, layout: 'auto', compute: { module, entryPoint: name } }); })); return p;
 }
 /** uniform: buffer of the scene's parameters. strip: rows that are finished together, steps: of the wavelet */
 export function createFilm({ device, mem, pipes, tracer, uniform, strip = 64, steps = 4 }) {

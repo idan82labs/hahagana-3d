@@ -72,14 +72,16 @@ fn four(kinds: u32, lo: vec3u, hi: vec3u, step: vec3f, org: vec3f, oct: u32, far
   let r = select(vec4u(0u), (m >> vec4u(5u)) << at, t0 <= t1 * 1.000001);
   return r.x | r.y | r.z | r.w;
 }
-/// cut-out pictures (leaves, grids)
+/// cut-out pictures (leaves, grids): which texels are solid stands behind the nodes, one bit each, 16 x 8 of them together (masks.js)
 fn opaque_at(r: u32, mat: u32, at: vec2f) -> bool {
   let i = S.at_rows + 8u * mat; let test = bitcast<f32>(table[i + 4u].w);
   if (test < 0.0) { // no picture: about half of the cells of a grid on the card are holes
     let h = (r * 0x9E3779B1u) ^ (u32(max(at.x, 0.0) * 6.0) * 0x466f45du) ^ (u32(max(at.y, 0.0) * 6.0) * 0x127409fu);
     return ((h * 0x85EBCA6Bu) >> 31u) == 0u;
   }
-  let q = uvs_of(r); return tex(table[i + 6u].z, q.o + q.a * at.x + q.b * at.y, 0.0).a >= test;
+  let k = table[i + 7u].w; if (k == 0u) { return true; }
+  let q = uvs_of(r); let n = 16u << (k >> 28u); let t = min(vec2u(fract(q.o + q.a * at.x + q.b * at.y) * f32(n)), vec2u(n - 1u)); let b = ((t.y & 7u) << 4u) | (t.x & 15u);
+  return ((nodes[S.at_masks + (k & 0xfffffffu) + (t.y >> 3u) * (n >> 4u) + (t.x >> 4u)][b >> 5u] >> (b & 31u)) & 1u) != 0u;
 }
 ${shadow ? `/// what a pane lets through; n = normal of its triangle in object space
 fn pane_between(e: vec2u, n: vec3f, entry: u32, dir: vec3f, at: vec2f) -> vec3f {

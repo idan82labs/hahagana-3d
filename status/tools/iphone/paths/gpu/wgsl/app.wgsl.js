@@ -39,7 +39,7 @@ fn unit_uv(at: vec2f, code: u32) -> Unit {
   if (mode == 3u) { s.y = mod2(id.x + id.y + s.x); }
   let r = (s + 0.5 + f * turn - vec2f(bond * mod2(s.y + odd), 0.0)) / N; return Unit(select(r, r.yx, mode == 4u), turn, h, f);
 }
-fn relief_at(m: Row, uv: vec2f, width: f32) -> f32 { return 1.0 - tex(m.arh, vec2f(uv.x, -uv.y), width).z; }
+fn relief_at(m: Row, uv: vec2f, width: f32) -> f32 { return 1.0 - tex_r(m.arh, vec2f(uv.x, -uv.y), width).z; }
 /// shift in uv that a deep relief asks for, and how deep the point lies (z, 0 top .. 1 bottom)
 fn parallax(m: Row, uv: vec2f, width: f32, v: vec3f, depth: f32) -> vec3f {
   let n = floor(mix(20.0, 9.0, clamp(v.z, 0.0, 1.0))); let st = -v.xy / max(v.z, 0.15) * depth / n; var z = 0.0; var h = relief_at(m, uv, width); var hp = h; var o = vec2f(0.0);
@@ -52,17 +52,17 @@ fn multi_bounce(ao: f32, c: vec3f) -> vec3f { let a = 2.0404 * c - 0.3324; let b
 fn app_wear(m: ptr<function, Look>, s: Surf, ng: vec3f, loc: vec3f, h: f32, in_: f32, piece: bool, mac: vec4f, mac2: vec4f, width: f32, k: f32, polish: f32) {
   let up = smoothstep(0.5, 0.85, ng.y); let side = 1.0 - smoothstep(0.25, 0.6, abs(ng.y)); let ground = up > 0.5 && (in_ < 0.5 || h < 0.02); let dull = 1.0 - (*m).metal; var c = (*m).base; var rough = (*m).rough;
   if (S.smudge != 0u && polish > 0.0) {
-    let z = select(1.0, 0.37, ground); let uv = mat2x2f(0.8829, 0.4695, -0.4695, 0.8829) * s.uv * z; let g = min(tex(S.smudge, vec2f(uv.x, -uv.y), width * s.density * z * select(1.0, 3.0, ground)).y * 2.0, 1.2);
+    let z = select(1.0, 0.37, ground); let uv = mat2x2f(0.8829, 0.4695, -0.4695, 0.8829) * s.uv * z; let g = min(tex_r(S.smudge, vec2f(uv.x, -uv.y), width * s.density * z * select(1.0, 3.0, ground)).y * 2.0, 1.2);
     let a = k * polish * (1.0 - mix(1.0, 0.7, in_) * smoothstep(2.0, 2.6, h)) * select(mix(0.35, 0.8, smoothstep(0.6, 0.9, h) * (1.0 - smoothstep(1.4, 1.9, h))), mix(0.15, 0.3, in_), ground) * (1.0 - 0.75 * (*m).metal);
     rough *= mix(1.0, g, a); (*m).coat_rough = min((*m).coat_rough * mix(1.0, g * g, a), 1.0); c += (g - 1.0) * 0.012 * a * dull * (1.0 - smoothstep(0.02, 0.12, max3(c)));
   }
   rough *= 1.0 + ((mac.x - 0.5) * 0.26 + (mac2.x - 0.5) * 0.2) * k * (0.35 + 0.65 * up);
   if (!piece && side > 0.0) { // along the wall
     let e = vec2f(-ng.z, ng.x) + 1e-5; let l = dot(loc.xz, e / length(e)); var dirt = 0.0;
-    if (in_ > 0.5) { dirt = side * 0.11 * (1.0 - smoothstep(0.01, 0.17, h)) * smoothstep(0.35, 0.8, map_at(0u, vec2f(l * 0.55, h * 9.0), width * 6.0).y); }
+    if (in_ > 0.5) { dirt = side * 0.11 * (1.0 - smoothstep(0.01, 0.17, h)) * smoothstep(0.35, 0.8, map_at(STAINS, vec2f(l * 0.55, h * 9.0), width * 6.0).y); }
     else { // splashing rain, stripes of running water
-      if (h < 0.52) { let low = map_at(0u, vec2f(l * 1.3, h * 1.3 + 0.4), width * 1.3).y; let mid = map_at(0u, vec2f(l * 4.7 + 0.3, h * 4.7), width * 4.7).y; let fall = 1.0 - smoothstep(0.0, 1.0, h / (0.22 + 0.3 * low)); dirt = side * 0.3 * fall * fall * (0.45 + 0.75 * mid * mid); }
-      c *= 1.0 - 0.1 * k * side * smoothstep(0.45, 0.95, map_at(0u, vec2f(l * 0.9, h * 0.05 + 0.3), width * 0.9).y) * dull * (1.0 - 0.75 * polish);
+      if (h < 0.52) { let low = map_at(STAINS, vec2f(l * 1.3, h * 1.3 + 0.4), width * 1.3).y; let mid = map_at(STAINS, vec2f(l * 4.7 + 0.3, h * 4.7), width * 4.7).y; let fall = 1.0 - smoothstep(0.0, 1.0, h / (0.22 + 0.3 * low)); dirt = side * 0.3 * fall * fall * (0.45 + 0.75 * mid * mid); }
+      c *= 1.0 - 0.1 * k * side * smoothstep(0.45, 0.95, map_at(STAINS, vec2f(l * 0.9, h * 0.05 + 0.3), width * 0.9).y) * dull * (1.0 - 0.75 * polish);
     }
     dirt = min(dirt * k, 0.7);
     c = mix(c, mix(c * 0.35 + vec3f(0.0825, 0.0704, 0.05775), c * 0.6 + vec3f(0.04, 0.0368, 0.0328), in_), dirt); rough = mix(rough, 0.92, dirt * 0.8);
@@ -80,11 +80,11 @@ fn app_look(s: Surf, m: Row, ng: vec3f, v: vec3f, width: f32) -> Shaded {
   // directions of increasing u and v
   let t0 = cross(s.dpdv, ng); let b0 = cross(ng, s.dpdu); let turned = select(1.0, -1.0, dot(s.dpdu, t0) < 0.0); let fr = frame(ng); let T = unit(t0 * turned, fr.t); let B = unit(b0 * turned, fr.b);
   // large soft stains
-  let mp = select(select(vec2f(select(loc.x, loc.z, a.x > a.z), loc.y), loc.xz, a.y > 0.6), s.uv, (kind & MOVES) != 0u); let mac = map_at(0u, mp * 0.0431, width * 0.0431); let mac2 = map_at(0u, mp.yx * 0.173 + 0.37, width * 0.173); let broad = (mac.x * 0.65 + mac2.y * 0.35) * 2.0 - 1.0;
+  let mp = select(select(vec2f(select(loc.x, loc.z, a.x > a.z), loc.y), loc.xz, a.y > 0.6), s.uv, (kind & MOVES) != 0u); let mac = map_at(STAINS, mp * 0.0431, width * 0.0431); let mac2 = map_at(STAINS, mp.yx * 0.173 + 0.37, width * 0.173); let broad = (mac.x * 0.65 + mac2.y * 0.35) * 2.0 - 1.0;
   if (atlas) {
-    let w = width * s.density; if (m.albedo != 0u) { q.base = tex(m.albedo, s.uv, w).rgb; } else { q.base = mt(s.mat, 5u).rgb; }
-    if (m.normals != 0u) { let n = tex(m.normals, s.uv, w).xyz * 2.0 - 1.0; dh = n.xy / max(n.z, 0.12) * m3.z; }
-    if (m.arh != 0u) { let e = tex(m.arh, s.uv, w).xyz; ao = e.x; q.rough *= mix(1.0, 2.0 * e.y, m3.w); trans *= e.z; } height = 1.0;
+    let w = width * s.density; if (m.albedo != 0u) { q.base = leaf(m.albedo, s.uv, w).rgb; } else { q.base = mt(s.mat, 5u).rgb; }
+    if (m.normals != 0u) { let n = leaf(m.normals, s.uv, w).xyz * 2.0 - 1.0; dh = n.xy / max(n.z, 0.12) * m3.z; }
+    if (m.arh != 0u) { let e = leaf(m.arh, s.uv, w).xyz; ao = e.x; q.rough *= mix(1.0, 2.0 * e.y, m3.w); trans *= e.z; } height = 1.0;
     if (m4.z > -1.5) { let j = seed - 0.5; q.base *= vec3f(1.0 + j * 0.28, 1.0 + j * 0.16, 1.0 + j * 0.1) * (1.0 + (fract(seed * 7.13) - 0.5) * 0.22); }
   } else if (any_) {
     let k = m3.y; let uv0 = s.uv * k; let foot = width * s.density * k; let code = u32(m7.y + 0.5); let units = code & 32767u; var uv = uv0; var u = Unit(uv0, 1.0, vec4f(0.5), vec2f(0.0)); if (units > 0u) { laid = true; u = unit_uv(uv0, units); uv = u.uv; }
@@ -102,25 +102,25 @@ fn app_look(s: Surf, m: Row, ng: vec3f, v: vec3f, width: f32) -> Shaded {
     else {
       t = texel(m, uv, foot); let st = vec2f(uv.x, -uv.y);
       if ((fl & A_TWO) != 0u && mt(s.mat, 5u).w > 0.0) { t.color *= mix(1.43, 1.0, smoothstep(2.5, 4.5, 0.05 / max(foot, 1e-6))); } // mesh cloth: its holes are cut out, so from afar too only the colour of the yarn counts
-      if ((grain || (m0.w < 0.45 && !wet)) && q.metal < 0.5 && m.arh != 0u) { t.arh.y += (m.mean_rough - tex(m.arh, st, 1.0 / 32.0).y) * 0.7; } // evenly glossy: the pores stay, the clouds go
+      if ((grain || (m0.w < 0.45 && !wet)) && q.metal < 0.5 && m.arh != 0u) { t.arh.y += (m.mean_rough - tex_r(m.arh, st, 1.0 / 32.0).y) * 0.7; } // evenly glossy: the pores stay, the clouds go
       if (q.aniso > 0.05) { // brushed metal: the lobe holds the scratches
         let keep = min(sqrt(0.00004 / max(width, 1e-6)), 0.7) * (1.0 - smoothstep(0.0002, 0.0006, width)); let w = max(foot, 1.0 / 128.0);
-        if (m.normals != 0u) { let n = tex(m.normals, st, w).xyz * 2.0 - 1.0; t.slope = (t.slope - n.xy / max(n.z, 0.12)) * 0.6 * keep; }
-        if (m.arh != 0u) { t.arh.y = m.mean_rough + (t.arh.y + (m.mean_rough - tex(m.arh, st, w).y) * 0.8 - m.mean_rough) * keep; } t.arh.x = mix(1.0, t.arh.x, keep);
-        let belt = map_at(0u, s.uv * vec2f(3.1, 0.07) + 0.21, width * s.density * 0.47).x * 0.6 + map_at(0u, s.uv * vec2f(17.0, 0.13) + vec2f(0.21, 0.6), width * s.density * 1.49).y * 0.4; t.color *= 1.0 + (belt - 0.5) * 0.22; // the belt that ground it left bands along the scratches
+        if (m.normals != 0u) { let n = tex_n(m.normals, st, w).xyz * 2.0 - 1.0; t.slope = (t.slope - n.xy / max(n.z, 0.12)) * 0.6 * keep; }
+        if (m.arh != 0u) { t.arh.y = m.mean_rough + (t.arh.y + (m.mean_rough - tex_r(m.arh, st, w).y) * 0.8 - m.mean_rough) * keep; } t.arh.x = mix(1.0, t.arh.x, keep);
+        let belt = map_at(STAINS, s.uv * vec2f(3.1, 0.07) + 0.21, width * s.density * 0.47).x * 0.6 + map_at(STAINS, s.uv * vec2f(17.0, 0.13) + vec2f(0.21, 0.6), width * s.density * 1.49).y * 0.4; t.color *= 1.0 + (belt - 0.5) * 0.22; // the belt that ground it left bands along the scratches
       }
-      if (m6.x > 0.0 && units == 0u && m.albedo != 0u) { let e = select(uv0.yx, uv0, grain || even) * 0.1713 + 0.29; t.color *= mix(1.0, clamp(lum(tex(m.albedo, vec2f(e.x, -e.y), max(foot * 0.1713, 1.0 / 64.0)).rgb) / max(m.mean_lum, 0.01), 0.6, 1.5), m6.x * 1.6); }
+      if (m6.x > 0.0 && units == 0u && m.albedo != 0u) { let e = select(uv0.yx, uv0, grain || even) * 0.1713 + 0.29; t.color *= mix(1.0, clamp(lum(tex_a(m.albedo, vec2f(e.x, -e.y), max(foot * 0.1713, 1.0 / 64.0)).rgb) / max(m.mean_lum, 0.01), 0.6, 1.5), m6.x * 1.6); }
     }
     if ((fl & A_DETAIL) != 0u && units == 0u && dist < 3.5) { // the set again at 6.3 times the scale: micro relief for close-ups
       let R = select(vec2f(0.9553, 0.2955), vec2f(1.0, 0.0), grain || even); let S2 = vec2f(6.31, select(6.31, 1.71, pores)); let f = 1.0 - smoothstep(1.05, 3.5, dist); let p = vec2f(R.x * uv.x - R.y * uv.y, R.y * uv.x + R.x * uv.y) * S2; let st = vec2f(p.x, -p.y); let w = foot * sqrt(S2.x * S2.y);
-      if (m.normals != 0u) { let n = tex(m.normals, st, w).xyz * 2.0 - 1.0; let e = n.xy / max(n.z, 0.12); t.slope += vec2f(R.x * e.x + R.y * e.y, R.x * e.y - R.y * e.x) * 0.45 * f; }
-      if (even) { if (m.albedo != 0u) { let g = mix(1.0, clamp(lum(tex(m.albedo, st, w).rgb) / max(m.mean_lum, 0.01), 0.35, 1.4), 0.6 * f); t.color *= g; t.arh.y += max(1.0 - g, 0.0) * 0.35; } }
-      else if (m.arh != 0u) { let g = tex(m.arh, st, w).z - 0.5; t.color *= 1.0 + g * 0.22 * f; t.arh.y += g * 0.1 * f; }
+      if (m.normals != 0u) { let n = tex_n(m.normals, st, w).xyz * 2.0 - 1.0; let e = n.xy / max(n.z, 0.12); t.slope += vec2f(R.x * e.x + R.y * e.y, R.x * e.y - R.y * e.x) * 0.45 * f; }
+      if (even) { if (m.albedo != 0u) { let g = mix(1.0, clamp(lum(tex_a(m.albedo, st, w).rgb) / max(m.mean_lum, 0.01), 0.35, 1.4), 0.6 * f); t.color *= g; t.arh.y += max(1.0 - g, 0.0) * 0.35; } }
+      else if (m.arh != 0u) { let g = tex_r(m.arh, st, w).z - 0.5; t.color *= 1.0 + g * 0.22 * f; t.arh.y += g * 0.1 * f; }
     }
     if (even) { let filled = units > 0u && !grain; let d = t.arh.y - 0.5; t.arh.x = 1.0 - clamp((d - 0.04) * 1.7, 0.0, select(0.75, 0.1, filled)); t.arh.z = clamp(0.5 - d * select(1.0, 0.2, filled), 0.0, 1.0); }
     if (code > 32767u && dist < 6.0 && S.wear > 0.0) { // finer than a texel: mineral grain, pores along the fibre of wood, tufts of cloth
       let R = select(vec2f(0.9063, 0.4226), vec2f(1.0, 0.0), pores); let S2 = select(vec2f(2.0833, 3.125) * select(1.0, 2.6, q.sheen > 0.0), vec2f(7.8, 0.67), pores); let f = f32(code >> 15u) / 255.0;
-      var g = map_at(1u, vec2f(R.x * s.uv.x - R.y * s.uv.y, R.y * s.uv.x + R.x * s.uv.y) * S2, width * s.density * sqrt(S2.x * S2.y / 1.5)) * 2.0 - 1.0; if (pores) { g.x *= select(0.4, 1.2, g.x < 0.0); g.z *= 0.06; } let deep = smoothstep(0.25, 0.7, m0.w);
+      var g = map_at(GRIT, vec2f(R.x * s.uv.x - R.y * s.uv.y, R.y * s.uv.x + R.x * s.uv.y) * S2, width * s.density * sqrt(S2.x * S2.y / 1.5)) * 2.0 - 1.0; if (pores) { g.x *= select(0.4, 1.2, g.x < 0.0); g.z *= 0.06; } let deep = smoothstep(0.25, 0.7, m0.w);
       t.color *= 1.0 + g.x * f; t.slope += vec2f(R.x * g.y + R.y * g.z, R.x * g.z - R.y * g.y) * (f * select(0.45, 0.16, pores) * deep * u.turn / max(m3.z, 0.1)); t.arh.y += g.w * f * 0.3 * deep; t.arh.x *= 1.0 - max(g.w - 0.6, 0.0) * f * deep;
     }
     q.base = t.color; dh = t.slope * (m3.z * u.turn);
@@ -141,12 +141,12 @@ fn app_look(s: Surf, m: Row, ng: vec3f, v: vec3f, width: f32) -> Shaded {
   if (!atlas) {
     let wk = m7.z * S.wear; let foot = width / max(nov, 0.15); let gloss = min(m0.w, select(1.0, m1.z, q.coat > 0.02)); let soft = 1.0 - smoothstep(0.44, 0.58, select(gloss, min(q.rough, select(1.0, m1.z, q.coat > 0.02)), wet && S.wet > 0.01));
     if (!piece && wk * soft > 0.0 && foot < 0.3) { // nothing poured, ground or rolled is a plane: mirror images waver by tenths of a degree
-      let g = (map_at(2u, mp * vec2f(0.2, 0.3), foot * 0.2).xy - 0.5) * (select(select(0.02, 0.03, a.y > 0.6), 0.012, laid) * (wk * soft)); let w = select(select(vec3f(g, 0.0), vec3f(0.0, g.y, g.x), a.x > a.z), vec3f(g.x, 0.0, g.y), a.y > 0.6); N = normalize(N - w); nc = normalize(nc - w);
+      let g = (map_at(WAVES, mp * vec2f(0.2, 0.3), foot * 0.2).xy - 0.5) * (select(select(0.02, 0.03, a.y > 0.6), 0.012, laid) * (wk * soft)); let w = select(select(vec3f(g, 0.0), vec3f(0.0, g.y, g.x), a.x > a.z), vec3f(g.x, 0.0, g.y), a.y > 0.6); N = normalize(N - w); nc = normalize(nc - w);
     }
     if (wk > 0.0 && width < 0.1) { app_wear(&q, s, ng, loc, max(select(s.p.y, loc.y, in_ > 0.5), 0.0), in_, piece, mac, mac2, width, wk, 1.0 - smoothstep(0.52, 0.68, gloss)); }
   }
   if (wet && S.wet > 0.0) { // rain: a film everywhere, puddles in the low spots of flat ground
-    let hold = m7.x; let level = smoothstep(0.75, 0.97, ng.y); let low = 0.5 - height; let field = map_at(0u, mp * vec2f(0.047, 0.061) + 0.11, width * 0.054).z * 0.62 + map_at(0u, mp * 0.21, width * 0.21).z * 0.2 + mac2.y * 0.18; let lvl = mix(1.15, 0.68, S.wet) + (1.0 - hold) * 0.2;
+    let hold = m7.x; let level = smoothstep(0.75, 0.97, ng.y); let low = 0.5 - height; let field = map_at(STAINS, mp * vec2f(0.047, 0.061) + 0.11, width * 0.054).z * 0.62 + map_at(STAINS, mp * 0.21, width * 0.21).z * 0.2 + mac2.y * 0.18; let lvl = mix(1.15, 0.68, S.wet) + (1.0 - hold) * 0.2;
     let pud = smoothstep(lvl - 0.08, lvl + 0.07, field + low * 0.4) * level; let damp = S.wet * mix(0.55, 1.0, level) * mix(0.8, 1.0, mac.y) * mix(0.6, 1.0, hold); let por = clamp((q.rough - 0.35) * 1.7, 0.0, 1.0);
     q.base *= mix(vec3f(1.0), mix(vec3f(0.8), vec3f(0.3, 0.31, 0.32), por), damp); q.coat = max(q.coat, mix(damp * 0.7, 1.0, pud)); q.ior = 1.35; q.coat_rough = mix(mix(0.3, 0.42, clamp(height + mac2.x * 0.3, 0.0, 1.0)), 0.035, smoothstep(0.0, 0.85, pud));
     nc = normalize(mix(N, ng + vec3f(mac.w - 0.5, 0.0, mac2.x - 0.5) * 0.003, mix(0.45, 1.0, pud))); N = normalize(mix(N, ng, pud * 0.8)); q.rough = mix(q.rough, q.rough * 0.75, damp); ao = mix(ao, 1.0, pud * 0.7); cavity = mix(cavity, 1.0, pud);
@@ -156,5 +156,24 @@ fn app_look(s: Surf, m: Row, ng: vec3f, v: vec3f, width: f32) -> Shaded {
   if (trans > 0.0) { let c = max(q.base, vec3f(0.001)); q.glow = trans * select(c * sqrt(c), select(pow(c, vec3f(0.72)) * vec3f(1.05, 1.1, 0.55), c * vec3f(1.0, 0.45, 0.3), m4.z < -1.5), atlas); let over = max3(q.base + q.glow) / 0.95; if (over > 1.0) { q.base /= over; q.glow /= over; } }
   // light that the relief keeps to itself
   let c = mix(1.0, cavity, 0.8); q.micro = clamp(micro, 0.0, 1.0); q.dim = multi_bounce(clamp(ao, 0.0, 1.0), min(q.base, vec3f(mix(0.6, 0.3, smoothstep(0.3, 0.5, q.sheen))))) * c; q.dim_c = c; q.dim_s = c * clamp(pow(nov + micro, exp2(-16.0 * q.rough - 1.0)) - 1.0 + micro, 0.0, 1.0); return Shaded(q, N);
+}
+
+/// A surface the eye does not see in detail: means of its pictures, no relief (Material::avg of rt-core, which the baked light is computed with as well). n: normal on the viewer's side
+fn mean_look(s: Surf, m: Row, n: vec3f) -> Look {
+  var q = look_of(m.avg * s.tint, clamp(m.rough * mix(1.0, 2.0 * m.mean_rough, m.rough_tex), MIN_ROUGH, 1.0), m.metal, m.spec, m.coat, max(m.coat_rough, 0.03), m.sheen, m.trans); var car = (m.flags & CAR_PAINT) != 0u;
+  if (S.at_app != 0u) {
+    let m2 = mt(s.mat, 2u); let m4 = mt(s.mat, 4u); let atlas = m.tile <= 0.0; let k = u32(max(m4.z, 0.0)); if (m2.y > 0.5) {
+      if ((u32(m2.x + 0.5) & PIECE) != 0u && !atlas) { car = k == 7u; if (k > 7u) { q.base *= mt(k - 8u, s.variant & 7u).rgb / max(m.color, vec3f(1e-3)); } }
+      if (m4.w > 0.0) { // leaves and cloth (app_look)
+        let c = max(q.base, vec3f(0.001)); q.trans = 0.0; q.glow = m4.w * select(c * sqrt(c), select(pow(c, vec3f(0.72)) * vec3f(1.05, 1.1, 0.55), c * vec3f(1.0, 0.45, 0.3), m4.z < -1.5), atlas); let over = max3(q.base + q.glow) / 0.95; if (over > 1.0) { q.base /= over; q.glow /= over; }
+      }
+    }
+  }
+  if (car) { var paint = PAINT; let c = paint[s.variant & 7u]; q.base = c.rgb * s.tint; q.metal = c.w; }
+  if ((m.flags & WET) != 0u && S.wet > 0.0) {
+    let level = smoothstep(0.75, 0.97, n.y); let edge = mix(1.15, 0.68, S.wet) + (1.0 - m.puddle) * 0.2; let pud = smoothstep(edge - 0.08, edge + 0.07, 0.5) * level; let damp = S.wet * mix(0.55, 1.0, level) * 0.9 * mix(0.6, 1.0, m.puddle);
+    q.base *= mix(vec3f(1.0), mix(vec3f(0.8), vec3f(0.3, 0.31, 0.32), clamp((q.rough - 0.35) * 1.7, 0.0, 1.0)), damp); q.coat = max(q.coat, mix(damp * 0.7, 1.0, pud)); q.ior = 1.35; q.coat_rough = mix(0.38, 0.035, smoothstep(0.0, 0.85, pud)); q.rough = mix(q.rough, q.rough * 0.75, damp);
+  }
+  q.base = min(q.base, vec3f(1.0)); return q;
 }
 `;

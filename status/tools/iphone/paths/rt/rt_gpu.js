@@ -185,11 +185,12 @@ export class Builder {
      * @param {number} arh
      * @param {number} luminance
      * @param {number} rough
+     * @param {number} mask
      */
-    set_pictures(set, albedo, normal, arh, luminance, rough) {
+    set_pictures(set, albedo, normal, arh, luminance, rough, mask) {
         const ptr0 = passStringToWasm0(set, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
-        wasm.builder_set_pictures(this.__wbg_ptr, ptr0, len0, albedo, normal, arh, luminance, rough);
+        wasm.builder_set_pictures(this.__wbg_ptr, ptr0, len0, albedo, normal, arh, luminance, rough, mask);
     }
     constructor() {
         const ret = wasm.builder_new();

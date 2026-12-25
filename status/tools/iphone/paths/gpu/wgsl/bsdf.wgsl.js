@@ -37,27 +37,28 @@ fn lobe(cosine: f32, y01: f32) -> vec4f {
 /// (scale, bias): albedo = f0 * scale + f90 * bias
 fn ggx_albedo(cosine: f32, rough: f32, metal: f32) -> vec2f { let t = lobe(cosine, (rough - MIN_ROUGH * 0.5) / (1.0 - MIN_ROUGH * 0.5)); let b = mix(t.y, t.z, metal); return vec2f(t.x - b, b); }
 
+/// what each layer gives back of even light from all sides. Top down: coat, sheen, specular, diffuse; each hands down what it does not reflect. nov, cn: cosines of the view to the surface and to its coat
+struct Shares { f0: vec3f, f90: f32, comp: vec3f, ec: f32, es: vec3f, esh: f32, diff: vec3f, below: f32, trans: vec3f, spec: vec3f }
+fn shares(m: Look, nov: f32, cn: f32) -> Shares {
+  var r: Shares; let rough = clamp(m.rough, MIN_ROUGH, 1.0); let metal = clamp(m.metal, 0.0, 1.0); r.f0 = vec3f(0.08 * m.spec) * (1.0 - metal) + m.base * metal; r.f90 = min(50.0 * max3(r.f0), 1.0);
+  let ab = ggx_albedo(nov, rough, metal); r.comp = 1.0 + r.f0 * (1.0 / max(ab.x + ab.y, 0.05) - 1.0); r.es = min((r.f0 * ab.x + r.f90 * ab.y) * r.comp, vec3f(1.0));
+  if (m.coat > 0.0) { let c = ggx_albedo(cn, clamp(m.coat_rough, MIN_ROUGH, 1.0), 0.0); let f = sq((m.ior - 1.0) / (m.ior + 1.0)); r.ec = m.coat * (f * c.x + c.y * ((1.0 - f) * (1.0 / 0.96))); }
+  if (m.sheen > 0.0) { r.esh = min(m.sheen * lobe(nov, (max(rough, 0.3) - 0.3) / 0.7).w, 1.0); }
+  r.below = (1.0 - r.ec) * (1.0 - r.esh); let d = m.base * ((1.0 - m.metal) * (1.0 - max3(r.es)) * r.below); r.diff = d * (1.0 - m.trans) * m.dim; r.trans = d * m.trans + m.glow * r.below; r.spec = r.es * (r.below * m.dim_s) + r.ec * m.dim_c; return r;
+}
+fn shares_at(m: Look, ns: vec3f, wo: vec3f) -> Shares { let nov = max(dot(ns, wo), 1e-4); return shares(m, nov, select(nov, max(dot(m.nc, wo), 1e-4), any(m.nc != vec3f(0.0)))); }
+
 fn bsdf_new(m: Look, ns: vec3f, ng: vec3f, wo: vec3f) -> Bsdf {
   var b: Bsdf; b.fr = frame(ns); b.ng = ng; b.cover = 0u; if (m.aniso != 0.0) { let t = unit(m.tan - ns * dot(m.tan, ns), b.fr.t); b.fr = Frame(t, cross(ns, t), ns); }
   let l = to_local(b.fr, wo); let nov = max(l.z, 1e-4); b.wo = normalize(vec3f(l.xy, nov));
   let rough = clamp(m.rough, MIN_ROUGH, 1.0); b.alpha = rough * rough; b.ax = max(b.alpha * vec2f(1.0 + m.aniso, 1.0 - m.aniso), vec2f(0.002)); b.metal = clamp(m.metal, 0.0, 1.0);
-  b.f0 = vec3f(0.08 * m.spec) * (1.0 - m.metal) + m.base * m.metal; b.f90 = min(50.0 * max3(b.f0), 1.0);
-  let ab = ggx_albedo(nov, rough, b.metal); let comp = 1.0 + b.f0 * (1.0 / max(ab.x + ab.y, 0.05) - 1.0);
-  let es = min((b.f0 * ab.x + b.f90 * ab.y) * comp, vec3f(1.0));
-  // layers, top down: coat, sheen, specular, diffuse. Each hands down what it does not reflect
-  let coat_rough = clamp(m.coat_rough, MIN_ROUGH, 1.0); b.coat = m.coat * m.dim_c; b.coat_alpha = coat_rough * coat_rough; b.ior = m.ior; b.fc = b.fr; b.wc = b.wo; var ec = 0.0;
-  if (m.coat > 0.0) {
-    var cn = nov; if (any(m.nc != vec3f(0.0))) { b.fc = frame(m.nc); let w = to_local(b.fc, wo); cn = max(w.z, 1e-4); b.wc = normalize(vec3f(w.xy, cn)); }
-    let c = ggx_albedo(cn, coat_rough, 0.0); let f = sq((m.ior - 1.0) / (m.ior + 1.0)); ec = m.coat * (f * c.x + c.y * ((1.0 - f) * (1.0 / 0.96)));
-  }
-  b.sheen_a = max(rough, 0.3); var esh = 0.0;
-  if (m.sheen > 0.0) { esh = min(m.sheen * lobe(nov, (b.sheen_a - 0.3) / 0.7).w, 1.0); }
-  let below = (1.0 - ec) * (1.0 - esh); let d = m.base * ((1.0 - m.metal) * (1.0 - max3(es)) * below);
-  b.diff = d * (1.0 - m.trans) * m.dim; b.trans = d * m.trans + m.glow * below;
-  let fuzz = sqrt(max(m.base, vec3f(0.0))); b.sheen = fuzz * m.dim * (m.sheen * (1.0 - ec)); // what one fibre throws back: light in a cloth meets many of them, which squares it (uber_light.glsl.js)
-  var p = vec4f(ec * m.dim_c, lum(es) * below * m.dim_s, lum(b.diff) + esh * (1.0 - ec) * lum(fuzz), lum(b.trans)); let sum = p.x + p.y + p.z + p.w;
+  let coat_rough = clamp(m.coat_rough, MIN_ROUGH, 1.0); b.coat = m.coat * m.dim_c; b.coat_alpha = coat_rough * coat_rough; b.ior = m.ior; b.fc = b.fr; b.wc = b.wo; var cn = nov;
+  if (m.coat > 0.0 && any(m.nc != vec3f(0.0))) { b.fc = frame(m.nc); let w = to_local(b.fc, wo); cn = max(w.z, 1e-4); b.wc = normalize(vec3f(w.xy, cn)); }
+  let s = shares(m, nov, cn); b.f0 = s.f0; b.f90 = s.f90; b.diff = s.diff; b.trans = s.trans; b.sheen_a = max(rough, 0.3);
+  let fuzz = sqrt(max(m.base, vec3f(0.0))); b.sheen = fuzz * m.dim * (m.sheen * (1.0 - s.ec)); // what one fibre throws back: light in a cloth meets many of them, which squares it (uber_light.glsl.js)
+  var p = vec4f(s.ec * m.dim_c, lum(s.es) * s.below * m.dim_s, lum(b.diff) + s.esh * (1.0 - s.ec) * lum(fuzz), lum(b.trans)); let sum = p.x + p.y + p.z + p.w;
   if (sum > 0.0) { p /= sum; p = select(p, max(p, vec4f(0.05)), p > vec4f(0.0)); p /= p.x + p.y + p.z + p.w; } // small but peaked lobes need samples as well
-  b.p = p; b.sigma = select(smoothstep(0.55, 0.95, rough) * 0.8, 0.0, m.metal > 0.5); b.spec_scale = comp * (below * m.dim_s); b.spec_albedo = es * (below * m.dim_s) + ec * m.dim_c; b.micro = m.micro; b.sun = vec4f(m.dim_c / max(m.dim, vec3f(0.01)), m.dim_c / max(m.dim_s, 0.01));
+  b.p = p; b.sigma = select(smoothstep(0.55, 0.95, rough) * 0.8, 0.0, m.metal > 0.5); b.spec_scale = s.comp * (s.below * m.dim_s); b.spec_albedo = s.spec; b.micro = m.micro; b.sun = vec4f(m.dim_c / max(m.dim, vec3f(0.01)), m.dim_c / max(m.dim_s, 0.01));
   return b;
 }
 /// Oren–Nayar after Fujii with the energy lost between the facets put back

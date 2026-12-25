@@ -1,5 +1,8 @@
-// The path tracer proper (engine/crates/rt-core/src/integrator.rs), cut into passes over a pool of paths: `shade` (surface, light samples, next direction),
-// `mirrors` (sunlight by way of a façade), `shadows` (what arrives of the light samples), `extend` (next surface). A slot whose path is over starts the next one at once.
+// The path tracer proper (engine/crates/rt-core/src/integrator.rs), cut into passes over a pool of paths. One round:
+//   `extend` finds the next surface of every ray and puts the slot into the list of those who have to deal with it:
+//   `events` nothing, a pane, a lamp, a path that is over (the next one begins at once)   `seen` surfaces the eye sees, directly or in mirrors: textures and relief   `unseen` all others: mean colours; here most paths
+//   end, because the memory of light knows the rest   `onward` light samples and next direction for those that are left   then `mirrors` (sunlight by way of a façade) and `shadows` (what arrives of the light samples)
+// So every kernel is small, holds few numbers at a time and has only slots that need it.
 //
 // A slot owns a pixel: it follows all paths of this sweep over the picture one after the other, keeps their means and writes the film once. The film is a ring of S.rows rows: the picture is
 // finished from top to bottom, strip by strip (film.js), and the next sweep follows on the heels of the last. So the memory does not depend on the height of the picture, and no pixel is ever shared.
@@ -9,30 +12,36 @@
 //   how much of the path is light for a surface, in 31sts)   3 pixel, sample | dimension << 16, normal at the last scattering, path length up to the first surface, then share of its diffuse lobe
 //   4 pixel this slot owns (number in the endless picture of all sweeps), finished paths, mean of mirrored and directly seen light   5 light of this path (9 9 9 5): over the diffuse lobe of the first surface, over
 //   its rough reflection, mirrored; patch of a path that learns   6 means times S.gain (half floats): light over the diffuse lobe, squared luminance; the same over the rough reflection   7, 8 sums: guides (first_hit)
-//   from 9 on branches that wait, two each; paths that learn: patches that wait, two numbers each
+//   from 9 on branches that wait, two each; paths that learn: patches that wait, two numbers each   from RECORD on the surface on its way from `seen` or `unseen` to `onward` (put_record)
 // Light sample (2 vec4): origin, length   direction, share (27 bits) | kind << 27 | mirror-like << 30 | limited << 31, light (9 9 9 5), next sample of the same path
 // Film (4 vec4 per pixel):
 //   0 sum of all light, number of samples
 //   1 half floats, means times S.gain: light over the diffuse lobe, squared luminance; the same over the rough reflection
 //   2 half floats, means: albedo of the diffuse lobe, of the reflection, samples that hit something, roughness   3 share of the sky behind everything, normal, distance, weight
-export const BRANCHES = 2, PATH = 9 + 2 * BRANCHES, FILM = 4, SAMPLE = 2, BANDS = 64; // BANDS: counters of finished pixels, one for eight rows
-export const COUNTERS = ['pass', 'next', 'until', 'extra', 'samples', 'walls', 'done', 'learned', 'lost', 'rays', 'shadows']; // names of the first words of Control
+export const BRANCHES = 2, RECORD = 9 + 2 * BRANCHES, PATH = RECORD + 5, FILM = 4, SAMPLE = 2, BANDS = 64, LISTS = 3; // BANDS: counters of finished pixels, one for eight rows; LISTS: of slots, behind those of the light samples
+export const COUNTERS = ['pass', 'next', 'until', 'extra', 'samples', 'walls', 'done', 'learned', 'lost', 'rays', 'shadows', 'events', 'seen', 'unseen', 'front', 'back']; // names of the first words of Control
 export const state = /* wgsl */ `
-struct Control { pass_: atomic<u32>, next: atomic<u32>, until: atomic<u32>, extra: atomic<u32>, samples: atomic<u32>, walls: atomic<u32>, done: atomic<u32>, learned: atomic<u32>, lost: atomic<u32>, rays: atomic<u32>, shadows: atomic<u32>, spare: array<u32, 5>, bands: array<atomic<u32>, ${BANDS}>, word: array<atomic<u32>> } // samples, walls: light samples of this pass, those by way of a façade; word: lists of these, then the memory of light (cache.wgsl.js)
+struct Control { pass_: atomic<u32>, next: atomic<u32>, until: atomic<u32>, extra: atomic<u32>, samples: atomic<u32>, walls: atomic<u32>, done: atomic<u32>, learned: atomic<u32>, lost: atomic<u32>, rays: atomic<u32>, shadows: atomic<u32>,
+  events: atomic<u32>, seen: atomic<u32>, unseen: atomic<u32>, front: atomic<u32>, back: atomic<u32>, bands: array<atomic<u32>, ${BANDS}>, word: array<atomic<u32>> } // samples, walls: light samples of this pass, those by way of a façade; events ... back: lengths of the lists of slots; word: all lists, then the memory of light (cache.wgsl.js)
 @group(1) @binding(0) var<storage, read_write> path: array<vec4u>;
 @group(1) @binding(1) var<storage, read_write> ctl: Control;
 @group(1) @binding(2) var<storage, read_write> queue: array<vec4u>;
 @group(1) @binding(3) var<storage, read_write> film: array<vec4u>;
-const IDLE = 0u; const RAY = 1u; const WAIT = 2u; // state of a slot: nothing, a ray under way, only light samples under way
+const IDLE = 0u; const RAY = 1u; const WAIT = 2u; const SPOT = 3u; // state of a slot: nothing, a ray under way, only light samples under way, a ray whose pane or lamp has been dealt with: now the surface there
 const K_NONE = 0u; const K_SHADOW = 1u; const K_MIRROR = 2u; const K_DONE = 3u; // kinds of light samples
 fn queue_size() -> u32 { return S.slots + 2u * S.extra; }
 fn listed(i: u32, wall: bool) -> u32 { return atomicLoad(&ctl.word[S.at_list + select(0u, S.slots + S.extra, wall) + i]); }
+/// lists of slots: 0 events, 1 surfaces: seen ones from the front, unseen ones from the back, 2 the same for \`onward\`
+fn place_of(list: u32, i: u32) -> u32 { return S.at_list + 2u * (S.slots + S.extra) + list * S.slots + i; }
+fn put_event(i: u32) { atomicStore(&ctl.word[place_of(0u, atomicAdd(&ctl.events, 1u))], i); }
+fn put_surface(i: u32, eye: bool) { if (eye) { atomicStore(&ctl.word[place_of(1u, atomicAdd(&ctl.seen, 1u))], i); } else { atomicStore(&ctl.word[place_of(1u, S.slots - 1u - atomicAdd(&ctl.unseen, 1u))], i); } }
 fn rounded4(v: vec4f, r: u32) -> vec2u {
   let q = (bitcast<vec4u>(clamp(v, vec4f(-65000.0), vec4f(65000.0))) + ((vec4u(r) >> vec4u(0u, 6u, 12u, 18u)) & vec4u(8191u))) & vec4u(0xffffe000u); return to_half4(bitcast<vec4f>(q));
 }
 `;
 
-export const kernels = /* wgsl */ `
+/** fine: surfaces the eye does not see get their textures as well (to compare, and for computers) */
+export const kernels = ({ fine = false } = {}) => /* wgsl */ `
 var<private> p_org: vec3f; var<private> p_dir: vec3f; var<private> p_beta: vec3f; var<private> p_pdf: f32; var<private> p_width: f32; var<private> p_spread: f32; var<private> p_dist: f32; var<private> p_total: f32;
 var<private> p_state: u32; var<private> p_bounces: u32; var<private> p_events: u32; var<private> p_splits: u32; var<private> p_pending: u32; var<private> p_pixel: u32; var<private> p_sample: u32;
 const MIRROR = 0.0081; // smoother than this (roughness .09) the denoiser leaves a reflection as it is
@@ -60,7 +69,7 @@ fn flags_of() -> u32 { return flag(p_specular, 2u) | flag(p_primary, 3u) | flag(
 fn store_path() {
   let N = S.slots; let both = all(p_from_n == vec3f(0.0));
   let flags = flags_of() | p_state | flag(p_mirrored, 4u) | flag(p_delta, 5u) | flag(p_queued, 7u) | ((p_splits & 3u) << 8u) | ((p_splits & 4u) << 23u) | (p_pending << 10u) | flag(p_hit, 18u) | flag(p_learn, 24u) | flag(both, 31u);
-  path[slot] = vec4u(bitcast<vec3u>(p_org), pack2x16float(vec2f(p_width, p_spread))); path[slot + N] = vec4u(oct_encode(p_dir), bitcast<u32>(p_dist), 0u, NONE); path[slot + 2u * N] = vec4u(pack9e5(p_beta), bitcast<u32>(p_pdf), 0u, flags);
+  path[slot] = vec4u(bitcast<vec3u>(p_org), pack2x16float(vec2f(p_width, p_spread))); path[slot + N] = vec4u(oct_encode(p_dir), bitcast<u32>(p_dist), bitcast<u32>(h_t), h_tri); path[slot + 2u * N] = vec4u(pack9e5(p_beta), bitcast<u32>(p_pdf), h_inst, flags);
   path[slot + 3u * N] = vec4u(p_pixel, p_sample | (rnd_dim << 16u), oct_encode(select(p_from_n, vec3f(0.0, 0.0, 1.0), both)), end_word());
   path[slot + 4u * N] = vec4u(p_own, p_n, to_half4(p_mean)); path[slot + 5u * N] = vec4u(pack9e5(acc_d), pack9e5(acc_s), pack9e5(acc_m), p_cell);
 }
@@ -175,7 +184,7 @@ fn emitter(s: Surf, m: Row, front: bool) -> bool {
 // ---------------------------------------------------------------- what the ray has found: a surface to scatter at
 const END = 0u; const GO = 1u; const SCATTER = 2u; // the branch is over; it goes on with p_org, p_dir; it goes on at the surface described here
 var<private> j_s: Surf; var<private> j_ng: vec3f; var<private> j_ns: vec3f; var<private> j_look: Look; var<private> j_cover: u32; var<private> j_shines: bool; var<private> j_front: bool;
-fn plain(base: vec3f, rough: f32, spec: f32, trans: f32, n: vec3f, cover: u32) -> u32 { j_look = look_of(base, rough, 0.0, spec, 0.0, 0.05, 0.0, trans); j_ns = n; j_cover = cover; j_shines = false; return SCATTER; }
+fn plain(base: vec3f, rough: f32, spec: f32, trans: f32, n: vec3f, cover: u32) { j_look = look_of(base, rough, 0.0, spec, 0.0, 0.05, 0.0, trans); j_ns = n; j_cover = cover; j_shines = false; }
 
 /// Thin glass: mirror and / or pass
 fn pane(m: Row) -> u32 {
@@ -202,47 +211,70 @@ fn pane(m: Row) -> u32 {
     if (next_1d() < q) { p_beta *= o.r / q; p_org = org; p_dir = r; p_delta = true; p_dist = 0.0; p_mirrored = true; return GO; }
     p_beta *= o.t / (1.0 - q);
   }
-  if (solid) { hold_back(s.p); return plain(g.backing, 0.6, 0.0, 0.0, n, m.glass); }
+  if (solid) { hold_back(s.p); return SCATTER; }
   var w = d;
   if (spot) { // frosted: scatters evenly to both sides, or goes on within a narrow cone
-    if (next_1d() * (FROST_AHEAD + FROST_AROUND) < FROST_AROUND) { return plain(vec3f(1.0), 1.0, 0.0, 0.5, n, 0u); }
+    if (next_1d() * (FROST_AHEAD + FROST_AROUND) < FROST_AROUND) { return SCATTER; }
     let u = next_2d(); let f = frame(d); let sc = sincos_tau(u.y); w = normalize(d + (f.t * sc.y + f.b * sc.x) * (FROST_CONE * sqrt(u.x))); if (dot(w, ng) > -1e-3) { w = d; }
   }
   p_org = s.p - ng * s.err; p_dir = w; return GO;
 }
 
 fn appearance(s: Surf, m: Row, n: vec3f, width: f32) -> Shaded { if (S.at_app != 0u) { if (mt(s.mat, 2u).y > 0.5) { return app_look(s, m, n, -p_dir, width); } } return look_at(s, m, n, width); }
-
-/// Next surface of the path
-fn arrive() -> u32 {
+/// the surface at the end of the ray: j_s, its side j_front, geometric normal j_ng on that side; returns its material
+fn touch() -> Row {
+  p_dist += h_t; p_total += h_t; p_width += p_spread * h_t; h_t = 0.0;
+  let s = surface_at(h_tri, h_inst, p_org, p_dir); j_front = dot(s.ng, p_dir) < 0.0; j_ng = select(-s.ng, s.ng, j_front); j_s = s; j_cover = 0u; j_shines = false; return row(s.mat);
+}
+fn outward() -> vec3f { return select(-j_s.ns, j_s.ns, j_front); }
+/// \`events\`: nothing, glass or a lamp. SCATTER: what stands there is a surface as well, for \`seen\` or \`unseen\`
+fn meet() -> u32 {
   if (h_tri == NONE) { escape(); return END; }
-  let t = h_t; p_dist += t; p_total += t; p_width += p_spread * t;
-  let s = surface_at(h_tri, h_inst, p_org, p_dir); let front = dot(s.ng, p_dir) < 0.0; let ng = select(-s.ng, s.ng, front); let m = row(s.mat); j_s = s; j_ng = ng; j_front = front;
+  let m = touch(); let s = j_s;
   if (m.glass != 0u) {
-    let solid = max3(bitcast<vec3f>(table[S.at_glass + 5u * (m.glass - 1u) + 3u].xyz)) > 0.0;
-    if (solid && !front) { hold_back(s.p); return plain(vec3f(0.5), 0.7, 0.5, 0.0, ng, 0u); } // back of a spandrel panel: painted sheet metal
-    if (s.closed && !front) { p_org = s.p - ng * s.err; p_events++; return select(END, GO, p_events < 60u); } // far side of a modelled pane: its near side already did everything
+    if (!j_front && max3(bitcast<vec3f>(table[S.at_glass + 5u * (m.glass - 1u) + 3u].xyz)) > 0.0) { hold_back(s.p); return SCATTER; }
+    if (s.closed && !j_front) { p_org = s.p - j_ng * s.err; p_events++; return select(END, GO, p_events < 60u); } // far side of a modelled pane: its near side already did everything
     return pane(m);
   }
-  hold_back(s.p); let shines = max3(m.emit) > 0.0; j_shines = false; j_cover = 0u;
-  if (shines) { j_shines = emitter(s, m, front); }
-  let x = appearance(s, m, select(-s.ns, s.ns, front), p_width); j_look = x.look; j_ns = x.ns; let only = (S.flags >> 8u) & 7u;
-  if (only != 0u) { var c = x.look.base; if (only == 2u) { c = facing() * 0.5 + 0.5; } else if (only == 3u) { c = vec3f(x.look.rough); } else if (only == 4u) { c = vec3f(f32(s.mat)); } add_light(c, vec3f(0.0), true); return END; }
-  if (shines && max3(x.look.base) < 0.02) { if (p_primary) { first_hit(vec3f(0.0), vec3f(0.0), x.ns, LAMP); } return END; } // a black lamp reflects nothing worth following
-  if ((S.flags & REGULARIZE) != 0u && !p_specular) { j_look.rough = max(j_look.rough, 0.25); j_look.coat_rough = max(j_look.coat_rough, 0.25); }
+  hold_back(s.p); _ = emitter(s, m, j_front);
+  if (max3(m.avg * s.tint) < 0.02) { if (p_primary) { first_hit(vec3f(0.0), vec3f(0.0), outward(), LAMP); } return END; } // a black lamp reflects nothing worth following
   return SCATTER;
+}
+/// what remains of glass that has passed \`events\`: paint on the back of a spandrel panel, its sheet metal seen from behind, a frosted spot
+fn paint(m: Row) {
+  let g = glass_of(m.glass);
+  if (max3(g.backing) <= 0.0) { plain(vec3f(1.0), 1.0, 0.0, 0.5, outward(), 0u); } else if (j_front) { plain(g.backing, 0.6, 0.0, 0.0, outward(), m.glass); } else { plain(vec3f(0.5), 0.7, 0.5, 0.0, j_ng, 0u); }
+}
+
+// ---------------------------------------------------------------- the surface on its way from one kernel to the next
+/// colours from 0 to 1, finer steps in the dark
+fn pack11(c: vec3f) -> u32 { let q = vec3u(sqrt(clamp(c, vec3f(0.0), vec3f(1.0))) * vec3f(2047.0, 2047.0, 1023.0) + 0.5); return q.x | (q.y << 11u) | (q.z << 22u); }
+fn unpack11(e: u32) -> vec3f { let c = vec3f(f32(e & 2047u), f32((e >> 11u) & 2047u), f32(e >> 22u)) / vec3f(2047.0, 2047.0, 1023.0); return c * c; }
+const REC = ${RECORD}u;
+/// 0 point, its error   1 geometric normal, shading normal, base colour, cover | 28 shines | 29 front | 30 the last two rows are there   2 roughness of the surface and of its coat, metal, specular, coat, sheen, start of
+/// shadow rays - point, share that goes through   3 direction of brushing, normal of the coat, light let through, what the relief leaves of diffuse light   4 anisotropy, refraction of the coat, what is left of mirror image and coat, micro
+fn put_record() {
+  let N = S.slots; let at = slot + REC * N; let q = j_look; let ns = facing(); let lift = j_s.shadow_p - j_s.p; let coat_n = any(q.nc != vec3f(0.0)); let all_ = coat_n || any(q.glow != vec3f(0.0));
+  path[at] = vec4u(bitcast<vec3u>(j_s.p), bitcast<u32>(j_s.err)); path[at + N] = vec4u(oct_encode(j_ng), oct_encode(ns), pack11(q.base), j_cover | flag(j_shines, 28u) | flag(j_front, 29u) | flag(all_, 30u));
+  path[at + 2u * N] = vec4u(pack2x16float(vec2f(q.rough, q.coat_rough)), pack4x8unorm(vec4f(q.metal, q.spec, q.coat, q.sheen)), pack2x16float(lift.xy), pack2x16float(vec2f(lift.z, q.trans)));
+  if (all_) { path[at + 3u * N] = vec4u(oct_encode(select(frame(ns).t, q.tan, any(q.tan != vec3f(0.0)))), oct_encode(select(ns, q.nc, coat_n)), pack9e5(q.glow), pack10(q.dim)); path[at + 4u * N] = vec4u(pack2x16float(vec2f(q.aniso, q.ior)), pack4x8unorm(vec4f(q.dim_s, q.dim_c, q.micro, 0.0)), 0u, 0u); }
+}
+fn get_record() {
+  let N = S.slots; let at = slot + REC * N; let a = path[at]; let b = path[at + N]; let c = path[at + 2u * N]; let l = unpack2x16float(c.w); let r = unpack2x16float(c.x); let k = unpack4x8unorm(c.y);
+  j_s.p = bitcast<vec3f>(a.xyz); j_s.err = bitcast<f32>(a.w); j_s.shadow_p = j_s.p + vec3f(unpack2x16float(c.z), l.x); j_ng = oct_decode(b.x); j_ns = oct_decode(b.y); j_cover = b.w & 0xfffffffu; j_shines = (b.w & 0x10000000u) != 0u; j_front = (b.w & 0x20000000u) != 0u;
+  j_look = look_of(unpack11(b.z), r.x, k.x, k.y, k.z, r.y, k.w, l.y);
+  if ((b.w & 0x40000000u) != 0u) { let d = path[at + 3u * N]; let e = path[at + 4u * N]; let v = unpack2x16float(e.x); let w = unpack4x8unorm(e.y); j_look.tan = oct_decode(d.x); j_look.nc = oct_decode(d.y); j_look.glow = unpack9e5(d.z); j_look.dim = unpack10(d.w); j_look.aniso = v.x; j_look.ior = v.y; j_look.dim_s = w.x; j_look.dim_c = w.y; j_look.micro = w.z; }
 }
 
 /// Light samples and next direction at an opaque surface. The steps sun, sky, lamps, façades that mirror the sun, next direction share one evaluation of the surface.
 /// The first surfaces (full_nee) send a ray for every kind of light, later ones a single ray in total, mostly for the strongest.
 fn scatter() -> u32 {
-  let s = j_s; let ng = j_ng; let wo = -p_dir; let ns = facing();
+  let s = j_s; let ng = j_ng; let wo = -p_dir; let ns = j_ns;
   var b = bsdf_new(j_look, ns, ng, wo); b.cover = j_cover; let first = p_primary;
   if (first) {
     first_hit(min(b.diff + b.trans, vec3f(1.0)), min(b.spec_albedo, vec3f(1.0)), ns, max(select(j_look.rough, min(j_look.rough, j_look.coat_rough), b.p.x > 0.05), 0.045) + select(0.0, LAMP, j_shines));
     p_sharp = (b.p.x > 0.0 && b.coat_alpha < MIRROR) || (b.p.y > 0.0 && b.alpha < MIRROR);
   }
-  if (p_bounces > S.bounces && !p_learn) { return END; } // this ray only looked for light sources
   let leaf = b.p.w > 0.0; let n = select(b.fr.n, vec3f(0.0), leaf); let each = p_bounces < S.full_nee; let sun = S.sun_on != 0u;
   let walls = select(0u, S.mirrors, sun && (S.flags & CAUSTICS) != 0u); let tries = select(0u, select(1u, S.tries, first), S.lights > 0u); let last = 2u + tries + select(min(walls, 1u), walls, each);
   // random numbers in the order of rt-core
@@ -304,7 +336,7 @@ fn known() -> bool {
   let p = j_s.p; let edge = cell_edge(p); if (p_width < 0.5 * edge && !show && !image) { return false; }
   let u = next_2d(); let f = frame(j_ng); let q = p + (f.t * (u.x - 0.5) + f.b * (u.y - 0.5)) * edge; // chance blurs the borders of the patches
   var e = recall(q, j_ng, edge); if (e.w < S.least) { e = recall(p, j_ng, edge); if (e.w < S.least) { return false; } }
-  let b = bsdf_new(j_look, facing(), j_ng, -p_dir); if (image && lum(b.spec_albedo) > lum(b.diff)) { return false; } var c = (b.diff + b.spec_albedo) * e.xyz;
+  let b = shares_at(j_look, facing(), -p_dir); if (image && lum(b.spec) > lum(b.diff)) { return false; } var c = (b.diff + b.spec) * e.xyz;
   if (max3(b.trans) > 0.0) { let o = recall(q, -j_ng, edge); if (o.w < S.least) { return false; } c += b.trans * o.xyz; }
   add_light(limit(sound(p_beta * c), true), p_share, p_sharp); return true;
 }
@@ -315,7 +347,7 @@ fn visited() { if (p_cell != NONE) { count(p_cell); p_cell = NONE; } for (var i 
 fn visit() -> bool {
   let edge = cell_edge(j_s.p);
   if (p_cell != NONE || p_splits > 0u) {
-    let b = bsdf_new(j_look, facing(), j_ng, -p_dir); let e = recall(j_s.p, j_ng, edge); var t = p_beta * (b.diff + b.spec_albedo); if (max3(b.trans) > 0.0) { teach(sound(p_beta * b.trans * recall(j_s.p, -j_ng, edge).xyz)); }
+    let b = shares_at(j_look, facing(), -p_dir); let e = recall(j_s.p, j_ng, edge); var t = p_beta * (b.diff + b.spec); if (max3(b.trans) > 0.0) { teach(sound(p_beta * b.trans * recall(j_s.p, -j_ng, edge).xyz)); }
     if (e.w >= TRUST) { teach(sound(t * e.xyz)); visited(); if (p_bounces >= S.chain) { return false; } }
     else {
       if (p_bounces >= 28u) { return false; }
@@ -376,37 +408,67 @@ fn finish() {
   _ = begin_path();
 }
 
-@compute @workgroup_size(64) fn shade(@builtin(global_invocation_id) id: vec3u) {
-  slot = id.x; if (slot >= S.slots) { return; }
-  load_path(); q_n = 0u; q_next = NONE;
+/// on to \`onward\`, or this branch of the path is over
+fn hand_on(eye: bool) { put_record(); if (eye) { atomicStore(&ctl.word[place_of(2u, atomicAdd(&ctl.front, 1u))], slot); } else { atomicStore(&ctl.word[place_of(2u, S.slots - 1u - atomicAdd(&ctl.back, 1u))], slot); } }
+fn spent() -> bool { return p_bounces > S.bounces && !p_learn; } // this ray only looked for light sources
+
+@compute @workgroup_size(64) fn events(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= atomicLoad(&ctl.events)) { return; } slot = atomicLoad(&ctl.word[place_of(0u, id.x)]); load_path();
   if (p_state == IDLE) { if (p_own == 0u) { p_own = NONE; } if (!begin_path()) { return; } store_path(); return; } // a slot that has never begun is empty
-  gather();
-  var live = false;
-  if (p_state == RAY) { var what = arrive(); if (what == SCATTER) { if (known() || (p_learn && !visit())) { what = END; } else { what = scatter(); } } live = what == GO; queue_close(); }
-  if (!live) { if (p_pending > 0u) { pop_branch(); } else if (p_queued) { p_state = WAIT; } else { finish(); } }
+  gather(); var what = END; if (p_state == RAY) { what = meet(); }
+  if (what == SCATTER) { p_state = SPOT; put_surface(slot, p_specular); } else if (what == END) { if (p_pending > 0u) { pop_branch(); } else { finish(); } }
+  store_path();
+}
+@compute @workgroup_size(64) fn seen(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= atomicLoad(&ctl.seen)) { return; } slot = atomicLoad(&ctl.word[place_of(1u, id.x)]); load_path(); gather(); let fresh = p_state != SPOT; p_state = RAY;
+  let m = touch(); if (fresh) { hold_back(j_s.p); } var over = false; let only = (S.flags >> 8u) & 7u;
+  if (m.glass != 0u) { paint(m); } else { let x = appearance(j_s, m, outward(), p_width); j_look = x.look; j_ns = x.ns; if (max3(m.emit) > 0.0) { j_shines = max3(emission(m, j_s.office, j_front)) > 0.0; } }
+  if (only != 0u) { var c = j_look.base; if (only == 2u) { c = facing() * 0.5 + 0.5; } else if (only == 3u) { c = vec3f(j_look.rough); } else if (only == 4u) { c = vec3f(f32(j_s.mat)); } add_light(c, vec3f(0.0), true); over = true; }
+  else { over = known() || spent(); }
+  if (!over) { hand_on(true); } else if (p_pending > 0u) { pop_branch(); } else { p_state = WAIT; }
+  store_path();
+}
+@compute @workgroup_size(64) fn unseen(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= atomicLoad(&ctl.unseen)) { return; } slot = atomicLoad(&ctl.word[place_of(1u, S.slots - 1u - id.x)]); load_path(); gather(); p_state = RAY;
+  let m = touch(); if (m.glass != 0u) { paint(m); } else { ${fine ? 'let x = appearance(j_s, m, outward(), p_width); j_look = x.look; j_ns = x.ns;' : 'j_ns = outward(); j_look = mean_look(j_s, m, j_ns);'} }
+  if ((S.flags & REGULARIZE) != 0u) { j_look.rough = max(j_look.rough, 0.25); j_look.coat_rough = max(j_look.coat_rough, 0.25); }
+  if (known() || (p_learn && !visit()) || spent()) { if (p_pending > 0u) { pop_branch(); } else { finish(); } } else { hand_on(false); }
+  store_path();
+}
+@compute @workgroup_size(64) fn onward(@builtin(global_invocation_id) id: vec3u) {
+  let f = atomicLoad(&ctl.front); if (id.x >= f + atomicLoad(&ctl.back)) { return; } slot = atomicLoad(&ctl.word[place_of(2u, select(S.slots - 1u + f - id.x, id.x, id.x < f))]);
+  load_path(); get_record(); q_n = 0u; q_next = NONE; let go = scatter(); queue_close();
+  if (go != GO) { if (p_pending > 0u) { pop_branch(); } else { p_state = WAIT; } }
   store_path();
 }
 `;
 
-/// Bookkeeping before every pass. Numbers of pixels that were asked for but not yet to be had are given out again: `until` is the limit that held in the pass before
+/// Bookkeeping before every round. Numbers of pixels that were asked for but not yet to be had are given out again: `until` is the limit that held in the round before
 export const begin = /* wgsl */ `
 @compute @workgroup_size(1) fn begin() {
-  atomicAdd(&ctl.pass_, 1u); atomicStore(&ctl.extra, 0u); atomicStore(&ctl.samples, 0u); atomicStore(&ctl.walls, 0u);
+  atomicAdd(&ctl.pass_, 1u); atomicStore(&ctl.extra, 0u); atomicStore(&ctl.samples, 0u); atomicStore(&ctl.walls, 0u); atomicStore(&ctl.events, 0u); atomicStore(&ctl.seen, 0u); atomicStore(&ctl.unseen, 0u); atomicStore(&ctl.front, 0u); atomicStore(&ctl.back, 0u);
   atomicStore(&ctl.next, min(atomicLoad(&ctl.next), atomicLoad(&ctl.until))); atomicStore(&ctl.until, S.until);
 }
 `;
 
-// how many groups of 64 the two lists need: arguments of the indirect dispatches
+// how many groups of 64 the lists need: arguments of the indirect dispatches. Runs whenever a list has been made
+export const INDIRECT = { mirrors: 0, shadows: 16, events: 32, seen: 48, unseen: 64, onward: 80 };
 export const plan = /* wgsl */ `
 @group(0) @binding(0) var<storage, read_write> counters: array<u32>;
-@group(0) @binding(1) var<storage, read_write> groups: array<u32>; // mirrors, shadows: x, y, z, unused
-@compute @workgroup_size(1) fn plan() { groups[0] = (counters[5] + 63u) / 64u; groups[1] = 1u; groups[2] = 1u; groups[4] = (counters[4] + 63u) / 64u; groups[5] = 1u; groups[6] = 1u; counters[10] += counters[4]; }
+@group(0) @binding(1) var<storage, read_write> groups: array<u32>; // for each kernel x, y, z, unused
+fn need(at: u32, n: u32) { groups[at] = (n + 63u) / 64u; groups[at + 1u] = 1u; groups[at + 2u] = 1u; }
+@compute @workgroup_size(1) fn plan() { need(0u, counters[5]); need(4u, counters[4]); need(8u, counters[11]); need(12u, counters[12]); need(16u, counters[13]); need(20u, counters[14] + counters[15]); counters[10] += counters[4]; }
 `;
 
+/// Next surface, and whose work it is
 export const extend = /* wgsl */ `
 @compute @workgroup_size(64) fn extend(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x; let N = S.slots; if (i >= N) { return; } let c = path[i + 2u * N]; if ((c.w & 3u) != RAY) { return; }
-  let b = path[i + N]; let h = closest(bitcast<vec3f>(path[i].xyz), oct_decode(b.x), FAR); path[i + N] = vec4u(b.xy, bitcast<u32>(h.t), h.tri); path[i + 2u * N] = vec4u(c.xy, h.inst, c.w);
+  let i = id.x; let N = S.slots; if (i >= N) { return; } let c = path[i + 2u * N]; var plain = false;
+  if ((c.w & 3u) == RAY) {
+    let b = path[i + N]; let h = closest(bitcast<vec3f>(path[i].xyz), oct_decode(b.x), FAR); path[i + N] = vec4u(b.xy, bitcast<u32>(h.t), h.tri); path[i + 2u * N] = vec4u(c.xy, h.inst, c.w);
+    if (h.tri != NONE) { let r = S.at_rows + 8u * mat_of(tris[h.tri >> 5u]); plain = table[r + 6u].y == 0u && all(table[r + 2u].xyz == vec3u(0u)); }
+  }
+  if (plain) { put_surface(i, (c.w & 4u) != 0u); } else { put_event(i); }
 }
 `;
 
