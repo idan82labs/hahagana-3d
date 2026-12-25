@@ -404,7 +404,7 @@ def palm(x, y, h, side):
 
 def trees():
     lz = lambda x, y: float(lawn_z(np.array([x]), np.array([y]))[0]); t = PZ["trees"]
-    for q in t["cypresses"]: x, y = q["xy"]; tree("cypress", x, max(y - .9, kerb_y(x) + 1.1), ZP, q["h"], int(x))
+    for q in t["cypresses"]: x, y = q["xy"]; tree("cypress", x, max(y - (0 if 69 < x < 71 else .9), kerb_y(x) + 1.1), ZP, q["h"], int(x))  # the middle one stays at its surveyed place, clear of the coral parasol
     for (x, y), h, side in zip(t["palms"]["xy"], t["palms"]["h"], ("-x", "-y", "+y")): palm(x, y, h, side)
     if surf("plot_lawn"):                                                      # row beside the SE façade (p9, p24); small crowns, the strip is only 3 to 5 m wide
         b = Line(wall("balustrade_plaza")["path"]); s, k = float(b.s[1]) + 2.6, 0

@@ -1,0 +1,9 @@
+[
+["rear view", "__STATUS.nav.goShot('rear'), 1", 9000],
+["floor 4 opened", "__STATUS.store.set({level:'L04',cutaway:'L04'}), 1", 22000],
+["office L04-07", "__STATUS.nav.enterOffice('L04-07'), 1", 16000],
+["other layout", "__STATUS.store.set({layouts:{'L04-07':'open'}}), 1", 10000],
+["lobby", "__STATUS.store.set({cutaway:null}), __STATUS.nav.goShot('lobby'), 1", 22000],
+["floor 6 opened", "__STATUS.store.set({level:'L06',cutaway:'L06'}), 1", 22000],
+["outside again", "__STATUS.store.set({cutaway:null,level:null}), __STATUS.nav.goShot('dusk_corner'), 1", 12000]
+]

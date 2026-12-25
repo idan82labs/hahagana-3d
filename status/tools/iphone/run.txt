@@ -1,0 +1,2 @@
+# one job per line: name | parameters of the page | options of measure.mjs
+full level | | --seconds 150
