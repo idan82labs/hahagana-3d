@@ -1,5 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 14: the whole phone version drawn through WebGPU on Apple graphics, against the same page in WebGL (same browser), and the rooms in Safari
-webgpu layer, cost of a frame | wg=1&lean=1&q=medium&views=dusk,lobby,floor4,office,day | --chrome --spy perf.js --walk walk_none.json --limit 900 | macos-15
-webgl in the same Chrome, cost of a frame | lean=1&q=medium&views=dusk,lobby,floor4,office,day | --chrome --spy perf.js --walk walk_none.json --limit 900 | macos-26
-short renderer in Safari, rooms first | q=medium&views=lobby,floor4,office | --mac --spy perf.js --walk walk_none.json --limit 900 | macos-15
+# round 15: rays per second of our compute shader on Apple graphics, twelve variants of the walk, each checked hit by hit (src/wg/rays/bench.js)
+rays per second in WebGPU 15 | q=medium&rt=1 | --chrome --walk walk_kernels.json --limit 900 | macos-15
+rays per second in WebGPU 26 | q=medium&rt=1 | --chrome --walk walk_kernels.json --limit 900 | macos-26
