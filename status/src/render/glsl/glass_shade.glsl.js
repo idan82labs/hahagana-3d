@@ -52,7 +52,7 @@ void main() {
 const IN = /* glsl */`${COMMON}${GLASS_OPTICS}${GLASS_PANE}
 in vec3 vW, vN; in vec2 vUv; in float vInside; flat in vec4 vPane, vGa, vGb, vGc, vGd, vGe, vPa, vPb, vBl;
 uniform sampler2D uMacroTex;                            // tileable noise: r broad, g fine
-uniform vec4 uGlassPar;                                 // x rays per pixel (0, .5, 1), y amount of dirt, z texture layer of the smudges or -1, w debug view
+uniform vec4 uGlassPar;                                 // x rays per pixel (0, .5, 1; 2 = one, and the view has rested for half a second), y amount of dirt, z texture layer of the smudges or -1, w debug view
 struct Pane { vec3 rd; float dist, lz; vec3 ng, u, v; float side, c, fp; vec2 p; vec4 sl; vec3 n, drop; bool room; };   // side 1: seen from outside; p metres from the lower left corner; room: the eye stands in a room
 vec2 waterFilm(vec2 p, float fp) { // rain: the film hangs in soft vertical folds, the mirror image sways instead of breaking up. Slopes of four waves, 23 to 4 cm, whose crests wander; each fades out long before it gets as fine as the pixels
   const vec4 k = vec4(27., 49., 88., 146.), m = vec4(3.1, 5.3, 7.9, 11.3); vec4 h = fract(vPane.z * vec4(7.3, 19.1, 37.7, 71.9)) * 6.2832, a = p.y * m + h.yzwx + uTime * vec4(.35, .6, .9, 1.3);
@@ -101,17 +101,22 @@ void main() {
 }`;
 
 /** one ray per glass pixel: rgb radiance arriving at the pane, a = distance of what it shows (m, sky 6e4); 0 = no glass, -1 = no ray in this frame, r and g then tell whether both neighbours above and below, left and right show the same pane */
-export const glassTrace = (RT, FAR_PANO = 'vec4 farPano(vec3 d) { return vec4(0.); }') => `${COMMON}${RT}${FAR_PANO}${PACK}
+export const glassTrace = (RT, FAR_PANO = 'vec4 farPano(vec3 d) { return vec4(0.); }') => `${COMMON}
+#define RT_LIGHTMAP
+${RT}${FAR_PANO}${PACK}
 uniform highp usampler2D uGlassG; uniform vec4 uGlassPar; uniform float uPull; uniform int uGlassSign; uniform vec2 uGlassJit; in vec2 vUv; layout(location=0) out vec4 o;
 bool same(ivec2 q, uint g) { uint h = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(uResolution))) ? 0u : texelFetch(uGlassG, q, 0).g; return h != 0u && ((h ^ g) & 0x8000003Fu) == 0u; }
 /** what the last picture (copy of the scene: rgb, a = distance along the view axis) holds of the place X that a ray has hit, with all its light and detail; a = how far to trust it: the point seen through that texel has to lie in the plane of the hit. Not for panes, where the copy shows what is behind them, nor for crowns, whose stand-ins are coarser than the drawn leaves */
-vec4 seen(vec3 X, RtHit h) {
+vec4 seen(vec3 X, RtHit h, bool calm) {
   mat4 M = transpose(uPrevViewProj); vec4 q = uPrevViewProj * vec4(X, 1.); if (q.w < .06) return vec4(0.);
   vec2 a = q.xy / q.w, e = 1. - abs(a), s = vec2(textureSize(uSceneTex, 0)); float k = smoothstep(0., .08, min(e.x, e.y)); if (k <= 0.) return vec4(0.);
   vec2 t = clamp(floor((a * .5 + .5) * s + uGlassJit), vec2(0.), s - 1.), b = (t + .5 - uGlassJit) / s * 2. - 1.; vec4 x = texelFetch(uSceneTex, ivec2(t), 0);
   vec3 R = M[0].xyz / dot(M[0].xyz, M[0].xyz), U = M[1].xyz / dot(M[1].xyz, M[1].xyz), v = M[3].xyz + R * a.x + U * a.y, D = (M[3].xyz + R * b.x + U * b.y) * x.a - v * q.w;   // ray to X, 1 m along the view axis; from X to the point seen through the texel
   if (dot(h.n, v) > 0. || abs(x.a - q.w) > .1 * q.w) return vec4(0.);
-  k *= 1. - smoothstep(.5, 1., abs(dot(h.n, D)) / ((h.mat < 0 ? .1 : .03) + .001 * q.w)); if (k <= 0.) return vec4(0.);
+  k *= 1. - smoothstep(.5, 1., abs(dot(h.n, D)) / ((h.mat < 0 ? .1 : .03) + .002 * q.w)); if (k <= 0.) return vec4(0.);   // x.a is a half float: its steps are up to a thousandth of the way, 12.5 cm beyond 128 m, and have to stay below half the limit, else far façades are hatched
+  if (calm) { // in a room, until the average is long enough: a slit thinner than a texel is dark in some frames only, and a mirror that enlarges such a texel shows a dark box. It is at least three quarters as bright as what lies on both sides of it
+    ivec2 p = ivec2(t); vec3 A = texelFetch(uSceneTex, p - ivec2(1, 0), 0).rgb, B = texelFetch(uSceneTex, p + ivec2(1, 0), 0).rgb, C = texelFetch(uSceneTex, p - ivec2(0, 1), 0).rgb, E = texelFetch(uSceneTex, p + ivec2(0, 1), 0).rgb; float l = min(luma(A), luma(B)), m = min(luma(C), luma(E)), w = .75 * max(l, m);
+    if (luma(x.rgb) < w) { vec3 y = l > m ? A + B : C + E; x.rgb = y * (w / luma(y)); } }
   return h.mat >= 0 && (texelFetch(uRtTex, ivec2((h.mat & 1023) * 2, h.mat >> 10), 0).w & 40u) != 0u ? vec4(0.) : vec4(x.rgb, k);
 }
 void main() {
@@ -120,7 +125,7 @@ void main() {
     vec2 k = vec2(same(px + ivec2(0, 1), g.y) && same(px - ivec2(0, 1), g.y), same(px + ivec2(1, 0), g.y) && same(px - ivec2(1, 0), g.y)); if (k.x + k.y > 0.) { o = vec4(k, 0., -1.); return; } }
   float lz = uintBitsToFloat(g.y), d; bool room = lz < 0.; lz = abs(lz); vec3 n = unpackNormal(g.x), p = worldFromDepth(gl_FragCoord.xy / uResolution, (1. / lz - uZ.w) / uZ.z), rd = normalize(p - uCamPos), r = reflect(rd, n), q = p + n * (.004 + 5e-5 * lz), c; RtHit h;
   vec4 e = vec4(0.); bool hit = rtTrace(q, r, 900., h); if (hit && h.mat == uGlassSign && h.t * dot(r, n) < .6) { rtNear = h.t + .02; hit = rtTrace(q, r, 900., h); }   // the lit back of the big sign 25 cm in front of the panes: its mirror image would stand beside every letter. The light it throws on the glass is drawn by sign_glow.js
-  if (hit) { d = h.t; e = seen(q + r * d, h); c = e.a < 1. ? rtShade(h, q, r) : vec3(0.); }
+  if (hit) { d = h.t; e = seen(q + r * d, h, room && uGlassPar.x < 1.5); c = e.a < 1. ? rtShade(h, q, r) : vec3(0.); }
   else if (room && rtPane > 900.) return;                                                                                                              // this interior is not in the hierarchy (yet): 0 = roomMirror()
   else { d = 6e4; vec4 far4 = farPano(r); c = paneSky(r, vec4(skyRadianceHD(r), textureLod(uEnv, r, 0.).a)) * (1. - far4.a) + far4.rgb; float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465;   // nothing in the way: the disc of the sun (or moon) itself
     if (x < a + f) { vec3 s = uSunE / (PI * a * a); c += s * min(1., 2e4 / max(luma(s), 1e-6)) * ((1. - smoothstep(a - f, a + f, x)) * (1. - far4.a)); } }

@@ -109,4 +109,22 @@ def hairlines(M, W, SC):
         if len(Q) > 4: w = rng.uniform(.004, .010); M.ribbon(W, SC, Q, w, "white", .0030, node="site/roads", mat="site_asphalt", col=(.040, .038, .036), ragged=w * .4)
 
 
-def build(M, W, SC): streaks(M, W, SC); spills(M, W, SC); drops(M, W, SC); seals(M, W, SC); hairlines(M, W, SC)
+def chips(M, W, SC):
+    """the few frayed places along the rims of the red lanes, which are sharp otherwise: bites of 2 to 9 cm in the colour of the asphalt beside them, in groups"""
+    if W.lo: return
+    for k, (g, q, o) in enumerate(zip(W.polys, W.S, W.own)):
+        if not o or q["kind"] != "asphalt_red": continue
+        for r, l in enumerate(shapely.get_parts(shapely.boundary(g))):
+            c = resample(np.array(l.coords), .1); s = cum(c); n = normals2(c)[0]; n = n * (1 if contains_xy(g, *(c[len(c) // 2] + n[len(c) // 2] * .05)) else -1); at = lambda v: (np.stack([np.interp(v, s, c[:, j]) for j in (0, 1)], 1), unit(np.stack([np.interp(v, s, n[:, j]) for j in (0, 1)], 1))); a = 2 + 5 * rnd(k, r, 71)
+            while a < s[-1] - 3:
+                i = int(a * 10); m = 2 + int(4 * rnd(i, k, 72)); big = .45 + .55 * rnd(i, k, 73)                                         # one group
+                for j in range(m):
+                    L = (.07 + .36 * rnd(i, j, 74) ** 1.6) * (.6 + .6 * big); D = (.020 + .070 * rnd(i, j, 75) ** 1.4) * big; u = np.linspace(a, a + L, max(4, int(L / .045) + 1)); p, v = at(u)
+                    if a + L > s[-1] - 1 or float(W.plotd(*p[0])) > 55: break
+                    t = (u - a) / L; d = D * np.sin(math.pi * np.clip(t, .04, .96)) ** .5 * (.45 + .75 * rnd(np.arange(len(u)), i + j, 76)); d[[0, -1]] = .002; e = len(u); x = np.arange(e - 1); col = W.mesh_z.color(*(p - v * .09).T)
+                    if np.hypot(*(p[-1] - p[0])) > .9 * L and (W.near_curb(p[:, 0], p[:, 1], 2.0) > .4).all() and contains_xy(W.driven, *(p - v * .09).T).all() and not contains_xy(g, *(p - v * .09).T).any(): M.decal(W, SC, np.r_[p - v * .012, p + v * d[:, None]], np.r_[np.c_[x, x + 1, x + 1 + e], np.c_[x, x + 1 + e, x + e]], "white", .0026, node="site/roads", mat="site_asphalt", col=np.r_[col, col])
+                    a += L + .05 + .5 * rnd(i, j, 77) ** 2
+                a += 3 + 16 * rnd(i, k, 78)
+
+
+def build(M, W, SC): streaks(M, W, SC); spills(M, W, SC); drops(M, W, SC); chips(M, W, SC); seals(M, W, SC); hairlines(M, W, SC)

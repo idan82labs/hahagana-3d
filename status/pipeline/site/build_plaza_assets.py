@@ -197,17 +197,54 @@ def chair_wood(K):
 
 # ------------------------------------------------------------------ what stands on the tables (origin = table top)
 def cup(p, x, y, s, full=.8, a=0.0):
-    """espresso cup on a saucer, handle towards a"""
-    c = (x, y); lathe(p, "ceramic_white", [(.030, 0), (.040, .002), (.066, .011), (.067, .0125), (.042, .006), (0, .005)], s, c=c); lathe(p, "ceramic_white", [(.020, .006), (.026, .010), (.036, .034), (.039, .058), (.0365, .058), (.034, .036)], s, c=c)
-    z = .010 + .046 * full; r = float(np.interp(z, [.036, .058], [.034, .0365])); V = [(x + r * math.cos(2 * math.pi * i / s), y + r * math.sin(2 * math.pi * i / s), max(z, .037)) for i in range(s)]; p.tris("coffee", V, [(0, 0)] * s, [[0, i, i + 1] for i in range(1, s - 1)], np.tile((0, 0, 1.0), (s, 1)))
-    if s > 10: d = np.array([math.cos(a), math.sin(a)]); p.tube([(x + d[0] * r_, y + d[1] * r_, z_) for r_, z_ in ((.035, .046), (.052, .044), (.054, .030), (.032, .022))], .0035, "ceramic_white", seg=5, caps=False)
+    """espresso cup on a saucer, handle towards a; the finest level (32 sides) has rounded lips and a round handle"""
+    c = (x, y); fine = s > 20
+    lathe(p, "ceramic_white", [(.030, 0), (.034, .002), (.0625, .0104), (.0665, .0124), (.0670, .0136), (.0655, .0143), (.047, .0082), (.031, .0050), (.029, .0042), (0, .0042)] if fine else [(.030, 0), (.040, .002), (.066, .011), (.067, .0135), (.042, .007), (0, .0045)], s, c=c, smooth_deg=75 if fine else 40)
+    I = [(.0367, .0590), (.0353, .0470), (.0325, .0300)] if fine else [(.0365, .0595), (.034, .036)]; lathe(p, "ceramic_white", ([(.0195, .0044), (.0212, .0066), (.0290, .0155), (.0355, .0340), (.0382, .0520), (.0390, .0584), (.0380, .0599)] if fine else [(.020, .006), (.026, .010), (.036, .034), (.039, .0595)]) + I, s, c=c, smooth_deg=75 if fine else 40)
+    z = max(.010 + .046 * full, .037); r = float(np.interp(z, [q[1] for q in I[::-1]], [q[0] for q in I[::-1]])); V = [(x + r * math.cos(2 * math.pi * i / s), y + r * math.sin(2 * math.pi * i / s), z) for i in range(s)]; p.tris("coffee", V, [(0, 0)] * s, [[0, i, i + 1] for i in range(1, s - 1)], np.tile((0, 0, 1.0), (s, 1)))
+    if fine: p.tube([(x + math.cos(a) * u, y + math.sin(a) * u, w) for u, w in [(.041 + .0165 * math.cos(math.radians(q)), .0350 + .0135 * math.sin(math.radians(q))) for q in (106, 78, 50, 22, -6, -34, -62, -90)] + [(.0305, .0196)]], .003, "ceramic_white", seg=8, caps=False)
+
+
+# letters of the menu card as strokes in a cell of height 1: (width, [lines])
+STROKES = {"A": (.66, [[(0, 0), (.33, 1), (.66, 0)], [(.13, .34), (.53, .34)]]), "C": (.58, [[(.58, 1), (0, 1), (0, 0), (.58, 0)]]), "D": (.60, [[(0, 0), (0, 1), (.38, 1), (.60, .74), (.60, .26), (.38, 0), (0, 0)]]), "E": (.52, [[(.52, 1), (0, 1), (0, 0), (.52, 0)], [(0, .52), (.44, .52)]]),
+           "F": (.50, [[(.50, 1), (0, 1), (0, 0)], [(0, .52), (.42, .52)]]), "K": (.58, [[(0, 0), (0, 1)], [(.56, 1), (0, .42)], [(.17, .58), (.58, 0)]]), "L": (.48, [[(0, 1), (0, 0), (.48, 0)]]), "M": (.76, [[(0, 0), (0, 1), (.38, .36), (.76, 1), (.76, 0)]]), "N": (.62, [[(0, 0), (0, 1), (.62, 0), (.62, 1)]]),
+           "O": (.62, [[(0, 0), (0, 1), (.62, 1), (.62, 0), (0, 0)]]), "S": (.54, [[(.54, 1), (0, 1), (0, .53), (.54, .53), (.54, 0), (0, 0)]]), "T": (.60, [[(0, 1), (.60, 1)], [(.30, 1), (.30, 0)]]), "U": (.60, [[(0, 1), (0, 0), (.60, 0), (.60, 1)]]),
+           "0": (.50, [[(0, 0), (0, 1), (.50, 1), (.50, 0), (0, 0)]]), "1": (.20, [[(0, .80), (.20, 1), (.20, 0)]]), "2": (.50, [[(0, 1), (.50, 1), (.50, .53), (0, .53), (0, 0), (.50, 0)]]), "3": (.50, [[(0, 1), (.50, 1), (.50, 0), (0, 0)], [(.10, .53), (.50, .53)]]), "4": (.52, [[(0, 1), (0, .42), (.52, .42)], [(.40, 1), (.40, 0)]]), "8": (.50, [[(0, 0), (0, 1), (.50, 1), (.50, 0), (0, 0)], [(0, .53), (.50, .53)]]),
+           "ת": (.74, [[(0, 1), (.74, 1), (.74, 0)], [(.18, 1), (.18, .12), (0, 0)]]), "פ": (.62, [[(.10, .56), (.32, .56)], [(.10, .56), (.10, 1), (.62, 1), (.62, 0), (0, 0)]]), "ר": (.58, [[(0, 1), (.58, 1), (.58, 0)]]), "י": (.18, [[(0, 1), (.18, 1), (.18, .56)]]), "ט": (.68, [[(0, 1), (0, 0), (.68, 0), (.68, 1), (.38, 1), (.38, .70)]])}
+
+
+def words(txt, u, v, h, w, at="l", gap=.30):
+    """strokes of a line of capitals: h = height, w = stroke, at = l, r or c -> [((u, v), (u, v), stroke)…]; Hebrew words are given in the order in which they stand from left to right"""
+    L = [STROKES[k] if k in STROKES else (.35, []) for k in txt]; W_ = (sum(k[0] for k in L) + gap * (len(L) - 1)) * h; u -= dict(l=0, r=W_, c=W_ / 2)[at]; o = []
+    for b, S_ in L: o += [((u + p[0] * h, v + p[1] * h), (u + q[0] * h, v + q[1] * h), w) for s in S_ for p, q in zip(s[:-1], s[1:])]; u += (b + gap) * h
+    return o
+
+
+def menu(lod):
+    """print of the menu card, 104 x 148 mm, origin = middle of the lower edge: heading, four dishes with prices, a drawn cup"""
+    D = [("COFFEE", "12"), ("TEA", "10"), ("CAKE", "24"), ("SALAD", "38")]; V = [.0850, .0715, .0580, .0445]
+    if lod: return [((-.020, .1235), (.020, .1235), .0045), ((-.030, .1035), (.030, .1035), .0008)] + [q for (a, _), v in zip(D, V) for q in (((-.037, v + .003), (-.037 + .0052 * len(a), v + .003), .0022), ((.031, v + .003), (.037, v + .003), .0022))]
+    o = words("טירפת", 0, .1165, .0135, .0019, "c", .24) + words("MENU", 0, .1075, .0048, .0008, "c", .55) + [((-.030, .1015), (.030, .1015), .0008)]
+    for (a, b), v in zip(D, V): o += words(a, -.037, v, .0062, .0010) + words(b, .037, v, .0062, .0010, "r") + [((-.037 + .0062 * (sum(STROKES[k][0] + .30 for k in a)) + .001, v), (.0285, v), .0006)]
+    k = [(-.0085, .0300), (-.0075, .0225), (-.0040, .0190), (.0040, .0190), (.0075, .0225), (.0085, .0300), (-.0085, .0300)]; h = [(.0082, .0280), (.0120, .0270), (.0115, .0235), (.0072, .0225)]; o += [(p, q, .0008) for p, q in [*zip(k[:-1], k[1:]), *zip(h[:-1], h[1:])]] + [((-.0125, .0162), (.0125, .0162), .0008)]
+    for x in (-.0032, .0032): s = [(x, .0325), (x + .0012, .0345), (x - .0008, .0370), (x + .0004, .0392)]; o += [(p, q, .0006) for p, q in zip(s[:-1], s[1:])]
+    e, f, g = .0475, .0050, .1405; return o + [((-e, f), (e, f), .0007), ((e, f), (e, g), .0007), ((e, g), (-e, g), .0007), ((-e, g), (-e, f), .0007)]
+
+
+def tent(p, x, y, rot, lod, w=.052, h=.145, d=.030):
+    """folded card on its two lower edges, printed on both sides"""
+    t = np.array([math.cos(rot), math.sin(rot), 0]); n = np.array([math.sin(rot), -math.cos(rot), 0]); o = np.array([x, y, 0])
+    for s in (1, -1):
+        a, b, T = o + n * d * s, t * s, np.array([0, 0, h]); up = (o + T - a) / np.linalg.norm(o + T - a); m = np.cross(b, up); P = lambda u, v, e=.0: tuple(a + b * u + up * v + m * e); H = float(np.linalg.norm(o + T - a)); p.quad("paper", P(-w, 0), P(w, 0), P(w, H), P(-w, H))
+        if lod == 0: p.quad("paper", P(w, 0, -.0004), P(-w, 0, -.0004), P(-w, H, -.0004), P(w, H, -.0004))
+        for A, B, k in menu(lod): A, B = np.array(A), np.array(B); q = (B - A) / np.hypot(*(B - A)); r = np.array([-q[1], q[0]]) * k / 2; A, B = A - q * k * .45, B + q * k * .45; p.quad("veh_plate_ink", *[P(*c, .0005) for c in (A - r, B - r, B + r, A + r)])
 
 
 def set_table(K, cups, card, jar):
-    for lod, s in enumerate((18, 8)):
+    for lod, s in enumerate((32, 8)):
         p = K.part(f"LOD{lod}")
         for x, y, full, a in cups: cup(p, x, y, s, full, a)
-        for x, y, r in card: n = (-math.sin(r), math.cos(r)); t = (math.cos(r), math.sin(r)); w, h, d = .052, .145, .030; A = [(x + t[0] * i * w + n[0] * j * d, y + t[1] * i * w + n[1] * j * d) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; T = [(x - t[0] * w, y - t[1] * w), (x + t[0] * w, y + t[1] * w)]; p.quad("paper", (*A[0], 0), (*A[1], 0), (*T[1], h), (*T[0], h)); p.quad("paper", (*A[2], 0), (*A[3], 0), (*T[0], h), (*T[1], h)); p.quad("screen_ui_ink", *[tuple(np.array(v) + (-n[0] * .0012, -n[1] * .0012, .0004)) for v in ((*lerp(np.array(A[0]), np.array(T[0]), .30), h * .30), (*lerp(np.array(A[1]), np.array(T[1]), .30), h * .30), (*lerp(np.array(A[1]), np.array(T[1]), .78), h * .78), (*lerp(np.array(A[0]), np.array(T[0]), .78), h * .78))])
+        for x, y, r in card: tent(p, x, y, r, lod)
         for x, y in jar: lathe(p, "ceramic_matte", [(.030, 0), (.036, .006), (.040, .050), (.033, .062), (.036, .066), (.036, .070), (0, .072)], s, c=(x, y))
     p = K.part("LOD2")
     for x, y, _, _ in cups: p.box((x, y, 0), (.075, .075, .05), "ceramic_white", faces="xXyYZ")

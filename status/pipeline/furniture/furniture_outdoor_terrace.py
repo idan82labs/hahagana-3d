@@ -5,33 +5,51 @@ DARK, TEAK, LED = "pergola_dark", "wood_ipe", "led_warm"
 
 
 # ------------------------------------------------------------------------------------------------ parasols
-def canopy(R, zc, zt, n, fabric, q, r0=.24, flex=.030, sag=.020, scoop=.055, a0=0.0, tint=1.0, hem=.030):
-    """fabric cone over n ribs: ribs bow a little under tension, panels dish between them and the edge is cut as a shallow arc.
-    Returns parts and the rib line z(r)."""
-    z = lambda r: zc - (zc - zt) * (r / R) - flex * 4 * (r / R) * (r / R - 1); m, k = S(q, 8, 3, 1), S(q, 6, 2, 1); out = []; da = 2 * PI / n; rh = np.linspace(r0, R, m + 1); t = np.linspace(-1, 1, k + 1)
-    for i in range(n):
-        a = a0 + i * da; A, B = np.array([math.cos(a), math.sin(a)]), np.array([math.cos(a + da), math.sin(a + da)]); G, UV = [], []
-        for r in rh:
-            f = (1 + t) / 2; e = (r - r0) / (R - r0); P = (A[None] * (1 - f)[:, None] + B[None] * f[:, None]) * r; w = 1 - t * t; P = P * (1 - scoop * w * e ** 2)[:, None]; dz = -sag * w * math.sin(PI * min(1, .15 + .85 * e)) * .9 if q < 2 else 0 * w; G.append(np.c_[P, z(r) + .0032 + dz + (scoop * r * e ** 2 * w * (zc - zt) / R)]); UV.append(np.c_[t * r * math.sin(da / 2), np.full(k + 1, r)])
-        G, UV = np.array(G), np.array(UV); p = sheet(G, fabric, uv=UV + np.array([i * .37, 0]), tint=tint); p = p if p.fn()[0][2] > 0 else p.flip(); out.append(p)
-        if q < 2 and hem:   # hem folded down, a few millimetres of cloth thickness at the edge
-            e = G[-1]; o = nrm(e * [1, 1, 0]); H = np.array([e, e + o * .003 + [0, 0, -.006], e + o * .001 + [0, 0, -hem]]); H = H if q == 0 else H[[0, 2]]; u = UV[-1][:, 0]; h = sheet(H, fabric, uv=np.array([np.c_[u, np.full(k + 1, v)] for v in ((0, .006, hem) if q == 0 else (0, hem))]), tint=.93, ang=50); out.append(h if np.sum(h.fn()[0] * o[0]) > 0 else h.flip())
-    if q == 0:   # seam tape over the ribs
-        for i in range(n):
-            a = a0 + i * da; d = np.array([math.cos(a), math.sin(a), 0]); s = np.array([-d[1], d[0], 0]); L = [d * r + [0, 0, z(r) + .0032] for r in rh]; b = da / 2
-            H = np.array([[p + s * x * .0085 + [0, 0, .0022 - .0030 * abs(x)] for x in (-1, 0, 1)] for p in L]); h = sheet(H, fabric, tint=.90, uv=np.array([[(x * .0085, r) for x in (-1, 0, 1)] for r in rh])); out.append(h if h.fn()[0][2] > 0 else h.flip())
+SEAM = .62      # tint of sewn seams: double cloth, pulled in by the thread
+
+
+def canopy(R, zc, zt, n, fabric, q, r0=.24, flex=.018, sag=.045, scoop=.030, a0=0.0, drop=.150, cap=0.0, piping=None):
+    """cloth over n ribs. The ribs bow a little under tension, every panel sags between them (4.5 cm where it is widest), the edge is cut as a shallow arc and carries
+    a hanging edge with a hem; sewn seams of 10 mm along the ribs and the edge; cap = radius of the upper cloth, whose shadow lies on this one. The normals come from
+    the shape itself, so all levels are lit alike. Returns parts and the rib line z(r)."""
+    da = 2 * PI / n; sw = math.sin(da / 2); z = lambda r: zc - (zc - zt) * (r / R) - flex * 4 * (r / R) * (r / R - 1); out = []; tone = lambda i: 1 - .030 * ((i * 3) % n) / (n - 1)
+
+    def at(i, r, t):      # panel i, r = distance along the ribs, t = -1 .. 1 across
+        r, t = np.broadcast_arrays(np.asarray(r, float), np.asarray(t, float)); A, B = a0 + i * da, a0 + (i + 1) * da; f = (1 + t) / 2; k = r / R; w = 1 - t * t; e = np.clip((r - r0) / (R - r0), 0, 1); c = r * (1 - scoop * w * e ** 2)
+        return np.stack([((1 - f) * math.cos(A) + f * math.cos(B)) * c, ((1 - f) * math.sin(A) + f * math.sin(B)) * c, z(r) + .0080 - sag * w * np.where(k < .78, (k / .78) ** 1.3, 1 - .35 * ((k - .78) / .22) ** 2) + scoop * r * e ** 2 * w * (zc - zt) / R], -1)
+
+    def nor(i, r, t, h=1e-3): return nrm(np.cross(at(i, r + h, t) - at(i, r - h, t), at(i, r, t + h) - at(i, r, t - h)))
+
+    def cloth(G, N, C, uv, mat=fabric, tint=1.0, ang=60):      # grid with given normals and shades
+        p = sheet(G, mat, uv=uv, tint=tint, ang=ang)
+        if N is not None: p.N = np.asarray(N, float).reshape(-1, 3)[p.F]
+        if C is not None: p.C = np.repeat(np.asarray(C, float).reshape(-1, 1), 3, 1)
+        return p
+
+    rows = [np.array([R, .945 * R, .86 * R, .74 * R, .60 * R, .46 * R, *((1.28 * cap, 1.10 * cap, .96 * cap) if cap else (.30 * R, .17 * R)), r0]), np.array([R, .62 * R, 1.22 * cap if cap else .3 * R, r0]), np.array([R, r0])][q]; te = lambda r: 1 - .005 / math.cos(da / 2) / (r * sw)
+    tt = [np.sin(np.linspace(-1, 1, 13) * PI / 2), np.array([-1, -.55, 0, .55, 1.0]), np.array([-1, 1.0])][q]; rr = rows[:, None]; T = tt[None] * (te(rr) if q < 2 else 1.0); near = (1 - np.abs(T)) * rr * sw
+    C = (1 - S(q, .12, .04, 0) * np.exp(-near / .03)) * (1 - (.5 * np.clip((1.22 * cap - rr) / (.26 * cap), 0, 1) if cap and q < 2 else 0))
+    for i in range(n): out.append(cloth(at(i, rr, T), nor(i, rr, T), C * tone(i), np.stack([T * rr * sw + i * .37, rr + 0 * T], -1)))
+    for i in range(n if q < 2 else 0):      # seams over the ribs
+        L, M = at(i - 1, rows, te(rows)), at(i, rows, -te(rows)); m = nrm(nor(i - 1, rows, 1.0 + 0 * rows) + nor(i, rows, -1.0 + 0 * rows)); K = at(i, rows, -1.0 + 0 * rows) + m * .0022; k = (C[:, :1] / C[0, 0])
+        out.append(cloth(np.stack([L, K, M], 1), None, np.repeat(k, 3, 1), np.stack([np.stack([rows * 0 + x, rows], -1) for x in (-.005, 0, .005)], 1), tint=SEAM) if q == 0 else cloth(np.stack([L, M], 1), np.stack([m, m], 1), np.repeat(k, 2, 1), np.stack([np.stack([rows * 0 + x, rows], -1) for x in (-.005, .005)], 1), tint=SEAM))
+    x = [np.r_[-1, tt * te(R), 1], np.r_[-1, tt[1:-1] * te(R), 1], tt][q]; f = (1 + x) / 2; w = 1 - x * x      # hanging edge, layers of (heights below the edge, tint, shade of the uppermost row, how far the lower rows stand out)
+    for i in range(n if drop else 0):
+        A, B = np.array([math.cos(a0 + i * da), math.sin(a0 + i * da), 0]), np.array([math.cos(a0 + (i + 1) * da), math.sin(a0 + (i + 1) * da), 0]); o = nrm(A[None] * (1 - f)[:, None] + B[None] * f[:, None]); E = at(i, R, x); u = x * R * sw + i * 1.1
+        lay = lambda v, d: E + o * (.008 * v / drop + d + (.007 * v / drop * w * np.sin(x * PI * 1.5 + i) if q == 0 else 0 * w))[:, None] - np.array([0, 0, 1.0]) * v
+        for v, tint, top, d in S(q, (((0, .010), SEAM, 1, .0012), ((.010, .068, drop - .023), 1, 1, 0), ((drop - .023, drop - .0195), SEAM, 1, 0), ((drop - .0195, drop), .94, 1, .0026)), (((0, drop - .022), 1, .80, 0), ((drop - .022, drop), .80, 1, .001)), (((0, drop), .95, 1, 0),)):
+            r_ = v[::-1]; h = cloth(np.array([lay(y, 0 if y == v[0] else d) for y in r_]), None, np.array([np.full(len(x), top if y == 0 else 1.0) for y in r_]) * tone(i), np.array([np.c_[u, np.full(len(x), y)] for y in r_]), tint=tint); out.append(h)
+            if q == 0 and piping and d == .0026: out.append(tube(h.P[:len(x)], .0036, piping, seg=4, caps=None))
     return out, z
 
 
-def vent_cap(R, z, n, fabric, q, a0=0.0, lift=.020, top=.085, tint=1.0):
-    """small upper canopy over the wind vent; its edge is cut in arches between the ribs (page 5)"""
-    da = 2 * PI / n; m, k = S(q, 4, 1, 1), S(q, 8, 2, 1); out = []; t = np.linspace(-1, 1, k + 1)
+def vent_cap(R, z, n, fabric, q, a0=0.0, lift=.032, top=.085, arch=.030):
+    """small upper cloth over the wind vent; its edge is cut in arches between the ribs (page 5) and bound with a tape"""
+    da = 2 * PI / n; out = []; rr = R * np.array(S(q, (1, .90, .64, .34, .045), (1, .5, .045), (1, .045))); t = [np.sin(np.linspace(-1, 1, 9) * PI / 2), np.array([-1, -.5, .5, 1.0]), np.array([-1, 1.0])][q]; f = (1 + t) / 2; w = 1 - np.abs(t) ** 2.4
     for i in range(n):
-        a = a0 + i * da; A, B = np.array([math.cos(a), math.sin(a)]), np.array([math.cos(a + da), math.sin(a + da)]); G = []
-        for r in np.linspace(.016, R, m + 1):
-            f = (1 + t) / 2; e = r / R; P = (A[None] * (1 - f)[:, None] + B[None] * f[:, None]) * r; w = 1 - np.abs(t) ** 2.4; P = P * (1 - .085 * w * e ** 3)[:, None]; G.append(np.c_[P, z(r) + lift + top * (1 - e) ** 1.25 + (.030 * w * e ** 3 if q < 2 else 0 * w)])
-        G = np.array(G); p = sheet(G, fabric, tint=tint, uv=np.stack([np.c_[t * r * .4, np.full(k + 1, r)] for r in np.linspace(.016, R, m + 1)])); out.append(p if p.fn()[0][2] > 0 else p.flip())
-        if q == 0: E = G[-1]; o = nrm(E * [1, 1, 0]); h = sheet(np.array([E, E + o * .0015 + [0, 0, -.012]]), fabric, tint=.92, uv=np.array([np.c_[t * .13, np.zeros(k + 1)], np.c_[t * .13, np.full(k + 1, .012)]])); out.append(h if np.sum(h.fn()[0] * o[0]) > 0 else h.flip())
+        a = a0 + i * da; A, B = np.array([math.cos(a), math.sin(a)]), np.array([math.cos(a + da), math.sin(a + da)]); G = np.array([np.c_[(A[None] * (1 - f)[:, None] + B[None] * f[:, None]) * r * (1 - .085 * w * (r / R) ** 3)[:, None], z(r) + lift + top * (1 - r / R) ** 1.25 + (arch * w * (r / R) ** 3 if q < 2 else 0 * w)] for r in rr])
+        p = sheet(G, fabric, uv=np.stack([np.c_[t * r * .4 + i * .23, np.full(len(t), r)] for r in rr])); p.C = np.repeat(np.repeat(np.where(np.abs(t) > .99, S(q, .72, .90, 1.0), 1.0)[None], len(rr), 0).reshape(-1, 1), 3, 1); out.append(p)
+        if q < 2: E = G[0]; o = nrm(E * [1, 1, 0]); hh = S(q, .014, .018, 0); out.append(sheet(np.array([E + o * .0015 - [0, 0, hh], E]), fabric, tint=SEAM, uv=np.array([np.c_[t * .13, np.zeros(len(t))], np.c_[t * .13, np.full(len(t), hh)]])))
     return out
 
 
@@ -52,10 +70,10 @@ def ribs(R, z, n, q, mat, w, h, run, zr, a0=0.0, frac=.54, wood=True, tip=None):
 
 def parasol_white(q):
     """wooden market parasol, eight panels, wind vent with arched openings"""
-    g = Geo(28); n, R, a0 = 8, 1.482, PI / 8; C, z = canopy(R, 2.560, 2.120, n, "umbrella_white", q, r0=.235, a0=a0, scoop=.020, sag=.016); g.add(C, vent_cap(.365, z, n, "umbrella_white", q, a0))
-    sl = lambda p, d, a: rbox((.055, .034, .003), "umbrella_white", seg=0, mid=True, tint=.9).ry(16).rz(a).move(*(p + d * -.022 + [0, 0, -.0125]))
-    g.add(ribs(R, z, n, q, TEAK, .017, .025, .052, 1.700, a0, .50, True, sl)); g.add(tube([(0, 0, .055), (0, 0, 1.13), (0, 0, 2.640)] if q == 0 else [(0, 0, .05), (0, 0, 2.645)], .0245, TEAK, seg=S(q, 16, 8, 4), grain=True, caps=S(q, "bevel", "flat", None)))
-    g.add(lathe([(0, 2.632), (.030, 2.634), (.034, 2.640), (.030, 2.648), (.017, 2.653), (.022, 2.664), (.0275, 2.678), (.024, 2.692), (.012, 2.701), (0, 2.703)] if q < 1 else [(0, 2.63), (.030, 2.64), (.02, 2.69), (0, 2.70)], TEAK, seg=S(q, 16, 8, 4), wood=True))
+    g = Geo(28); n, R, a0 = 8, 1.482, PI / 8; zc = 2.790; u = zc - 2.546; C, z = canopy(R, zc, 2.140, n, "umbrella_white", q, r0=.235, a0=a0, scoop=.020, cap=.365); g.add(C, vent_cap(.365, z, n, "umbrella_white", q, a0))
+    sl = lambda p, d, a: rbox((.055, .034, .003), "umbrella_white", seg=0, mid=True, tint=.9).ry(26).rz(a).move(*(p + d * -.037 + [0, 0, .0035]))
+    g.add(ribs(R, z, n, q, TEAK, .017, .025, .052, 1.700, a0, .50, True, sl)); g.add(tube([(0, 0, .055), (0, 0, 1.13), (0, 0, 2.640 + u)] if q == 0 else [(0, 0, .05), (0, 0, 2.645 + u)], .0245, TEAK, seg=S(q, 16, 8, 4), grain=True, caps=S(q, "bevel", "flat", None)))
+    g.add(lathe([(0, 2.632), (.030, 2.634), (.034, 2.640), (.030, 2.648), (.017, 2.653), (.022, 2.664), (.0275, 2.678), (.024, 2.692), (.012, 2.701), (0, 2.703)] if q < 1 else [(0, 2.63), (.030, 2.64), (.02, 2.69), (0, 2.70)], TEAK, seg=S(q, 16, 8, 4), wood=True).move(0, 0, u))
     if q < 2:
         hub = lambda z0: lathe([(.0246, z0), (.056, z0), (.061, z0 + .005), (.061, z0 + .040), (.056, z0 + .045), (.0246, z0 + .045)] if q == 0 else [(.0246, z0), (.060, z0), (.060, z0 + .045), (.0246, z0 + .045)], TEAK, seg=S(q, 20, 8, 5), wood=True)
         g.add(hub(1.675), hub(z(.05) - .062)); g.add(lathe([(.0247, 1.045), (.0268, 1.047), (.0268, 1.215), (.0247, 1.217)], "steel_brushed", seg=S(q, 16, 8, 4)))
@@ -78,22 +96,16 @@ def base(g, q, rp):
 
 
 def parasol_coral(q):
-    """aluminium cafe parasol with crank, eight coral panels, short valance with pale piping; cross base with four pavers"""
-    g = Geo(24); n, R, a0 = 8, 1.272, PI / 8; FAB, POLE = "umbrella_coral", "alu_white"; C, z = canopy(R, 2.480, 2.150, n, FAB, q, r0=S(q, .017, .013, .006), scoop=.030, a0=a0, hem=0, flex=.022, sag=.012); g.add(C); da = 2 * PI / n
-    k = S(q, 6, 2, 1); t = np.linspace(-1, 1, k + 1); vh = .135   # valance: hangs almost straight, breathes between the ribs
-    for i in range(n):
-        a = a0 + i * da; A, B = np.array([math.cos(a), math.sin(a)]), np.array([math.cos(a + da), math.sin(a + da)]); f = (1 + t) / 2; w = 1 - t * t; P = (A[None] * (1 - f)[:, None] + B[None] * f[:, None]) * R * (1 - .030 * w)[:, None]; zz = z(R) + .0032 + .030 * R * w * .26; o = nrm(np.r_[(A + B) / 2, 0]); G = []
-        for v in S(q, (0, .30, .65, 1), (0, 1), (0, 1)): b = v * w * (.011 * np.sin(t * PI * 1.5 + i) + .008) if q == 0 else 0 * t; G.append(np.c_[P, zz * (1 - v) + (z(R) - vh + .012 * w * 0) * v] + o * b[:, None])
-        G = np.array(G); u = t * R * math.sin(da / 2) + i * 1.1; h = sheet(G, FAB, uv=np.stack([np.c_[u, np.full(k + 1, vh * v)] for v in S(q, (0, .30, .65, 1), (0, 1), (0, 1))]), tint=.96); g.add(h if np.sum(h.fn()[0] * o) > 0 else h.flip())
-        if q == 0: g.add(tube(G[-1], .0036, "umbrella_white", seg=5, caps=None)); g.add(tube(np.r_[[G[0][0]], G[0][1:]] + [0, 0, .001], .0022, "umbrella_white", seg=4, caps=None))
+    """aluminium cafe parasol with crank, eight coral panels, small cap, hanging edge with pale piping; cross base with four pavers"""
+    g = Geo(24); n, R, a0 = 8, 1.272, PI / 8; FAB, POLE = "umbrella_coral", "alu_white"; zc = 2.600; u = zc - 2.480; C, z = canopy(R, zc, 2.140, n, FAB, q, r0=.120, a0=a0, cap=.205, piping="umbrella_white"); g.add(C, vent_cap(.205, z, n, FAB, q, a0, lift=.020, top=.040, arch=.014))
     tip = lambda p, d, a: lathe([(0, -.030), (.0095, -.030), (.0095, .006), (.0060, .012), (0, .013)], "plastic_white", seg=8).aim(d, p + d * .006)
     g.add(ribs(R, z, n, q, POLE, .012, .020, .044, 1.780, a0, .52, False, tip)); rp = .0210
     if q < 2:
-        g.add(tube([(0, 0, .055), (0, 0, 1.30)], .0225, POLE, seg=S(q, 18, 8, 4), caps=S(q, "bevel", "flat", None))); g.add(tube([(0, 0, 1.29), (0, 0, 2.515)], .0190, POLE, seg=S(q, 18, 8, 4), caps=S(q, "bevel", "flat", None)))
+        g.add(tube([(0, 0, .055), (0, 0, 1.30)], .0225, POLE, seg=S(q, 18, 8, 4), caps=S(q, "bevel", "flat", None))); g.add(tube([(0, 0, 1.29), (0, 0, 2.515 + u)], .0190, POLE, seg=S(q, 18, 8, 4), caps=S(q, "bevel", "flat", None)))
         g.add(lathe([(.0190, 1.292), (.0262, 1.292), (.0270, 1.296), (.0270, 1.340), (.0235, 1.352), (.0190, 1.354)] if q == 0 else [(.019, 1.29), (.027, 1.29), (.027, 1.35), (.019, 1.35)], "plastic_white", seg=S(q, 18, 8, 4)))
         hub = lambda z0, h: lathe([(.0192, z0), (.040, z0), (.049, z0 + .006), (.049, z0 + h - .006), (.043, z0 + h), (.0192, z0 + h)] if q == 0 else [(.0192, z0), (.047, z0), (.047, z0 + h), (.0192, z0 + h)], "plastic_white", seg=S(q, 20, 8, 5)); g.add(hub(1.752, .050), hub(z(.05) - .058, .050))
-    else: g.add(tube([(0, 0, .05), (0, 0, 2.5)], rp, POLE, seg=4, caps=None))
-    g.add(lathe([(0, z(0) + .000), (.034, z(0) + .000), (.036, z(0) + .008), (.030, z(0) + .018), (.014, z(0) + .026), (.0125, z(0) + .040), (.0165, z(0) + .052), (.0120, z(0) + .064), (0, z(0) + .068)] if q == 0 else [(.035, z(0)), (.03, z(0) + .02), (0, z(0) + .068)], "plastic_white", seg=S(q, 16, 8, 4)))
+    else: g.add(tube([(0, 0, .05), (0, 0, 2.5 + u)], rp, POLE, seg=4, caps=None))
+    g.add(lathe([(0, z(0) + .000), (.034, z(0) + .000), (.036, z(0) + .008), (.030, z(0) + .018), (.014, z(0) + .026), (.0125, z(0) + .040), (.0165, z(0) + .052), (.0120, z(0) + .064), (0, z(0) + .068)] if q == 0 else [(.035, z(0)), (.03, z(0) + .02), (0, z(0) + .068)], "plastic_white", seg=S(q, 16, 8, 4)).move(0, 0, .050))
     if q == 0:   # crank box, handle, tilt joint
         g.add(rbox((.050, .052, .098), "plastic_white", (0, .012, 1.045), r=.009, seg=4)); g.add(tube(fillet([(0, .034, 1.095), (0, .066, 1.095), (0, .074, 1.010), (0, .108, 1.000)], .012, 4), .0050, "steel_brushed", seg=8)); g.add(lathe([(0, 0), (.0075, 0), (.0095, .004), (.0095, .042), (.0070, .048), (0, .049)], "plastic_white", seg=12).aim((0, 1, -.28), (0, .098, 1.003)))
         g.add(lathe([(0, -.020), (.0145, -.020), (.0160, -.017), (.0160, .017), (.0145, .020), (0, .020)], "plastic_white", seg=14).aim((1, 0, 0), (0, 0, 2.005)))
@@ -232,8 +244,8 @@ def roof_bar(q):
 
 
 META = {
-    "parasol_white": {"note": "p5: eight panels, wooden pole and ribs, vent cap, steel base; lowest edge 2.09"},
-    "parasol_coral": {"note": "p9: coral cloth with valance, white aluminium pole with crank, cross base with four pavers; lowest edge 2.02"},
+    "parasol_white": {"note": "p5: eight panels, wooden pole and ribs, vent cap, steel base; lowest edge 1.98"},
+    "parasol_coral": {"note": "p9: coral cloth with cap and hanging edge, white aluminium pole with crank, cross base with four pavers; lowest edge 1.98"},
     "planter_square": {"stretch": None, "note": "p4: warm LED line in the shadow gap; mulch surface at z = 0.75 inside 0.83 x 0.83, put plants there"},
     "planter_long": {"stretch": "w", "note": "p4: warm LED line in the shadow gap; mulch surface at z = 0.65 inside 1.93 x 0.53, put plants there"},
     "roof_bar": {"stretch": "w", "note": "guests at +y (stools), staff at -y; work top 0.90 with sink, ice well, glass fridge; LED strip under the counter"},

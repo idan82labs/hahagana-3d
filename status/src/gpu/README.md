@@ -45,12 +45,14 @@ Change when the view comes to rest, in the real page with everything a visitor h
 
 | View | Mean | Tiles | Worst tile | Metering | Light against the Rust path tracer |
 |---|---|---|---|---|---|
-| Lobby, 17:00 | +0.2 % | 5.3 % | 20 % | -0.09 stops | -7 % |
-| Office L07-1, 9:30 | -0.1 % | 3.8 % | 14 % | +0.24 stops | -2 % |
-| Office L07-1, 19:12 | **-10.3 %** | 14.7 % | 46 % | +0.35 stops (limit) | 0 to -6 % by surface; the lamps are whiter in the Rust engine, it does not know their colour per office |
-| Entrance from the street, 15:30 (`?gpu=1`) | +1.9 % | 3.5 % | 20 % | none | +3 % |
+| Lobby, 17:00 | +0.6 % | 4.7 % | 16 % | none | -6.6 %, not explained |
+| Office L07-1, 9:30 | -0.5 % | 3.4 % | 15 % | +0.10 stops | -1.8 % |
+| Office L07-1, 19:12 | -0.2 % | 4.7 % | 14 % | +0.03 stops | not comparable: the Rust engine does not know the lamp colour of each office (red -1.7 %, all together -14 %) |
+| Entrance from the street, 15:30 (`?gpu=1`), older state | +1.9 % | 3.5 % | 20 % | none | +2.9 % |
 
-In the office at 19:12 the drawn picture is the one that is off: with the live rays its walls get 2.2 times the light that both path tracers find, and whiter light. Without them the change was +1.1 %. As long as that is so, `paths` stays off.
+The three views inside were measured with the live rays in their last state; they stay below the limits set for `paths: 'auto'` (mean 4 %, tiles 8 %). Not measured with the last state: the entrance (its row is some hours older), night, rain and all other rooms. The last column is from the older state too; why the lobby gets 6.6 % less light than in the Rust path tracer is not explained. The switch is off by default.
+
+Whoever measures again has to wait after a change of the hour: the averages of the live rays need about 60 pictures after `pipeline.history.reset()`, otherwise the drawn picture still holds the light of the hour before.
 
 Not shown yet:
 

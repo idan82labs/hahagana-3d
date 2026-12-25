@@ -13,8 +13,8 @@
  },
  {
   "item": "WebGPU path tracer: brightness against the drawn picture",
-  "what_is_missing": "In an office with its lamps on (19:12) the drawn picture with live rays is far brighter than both path tracers find it (walls 2.2 times the light), so the picture would change by 10 % when the view comes to rest. Lobby at 17:00, office at 9:30 and the entrance from the street at 15:30 change by 0.2, 0.1 and 1.9 % on average, 3.5 to 5.3 % per tile (few paths per pixel, pictures of 160 x 100)",
-  "what_we_assumed": "The path tracer stays switched off by default until the evening agrees. The camera meters the traced picture so that the whole is as bright as the drawn one (at most 0.35 stops)",
+  "what_is_missing": "The lobby at 17:00 gets 6.6 % less light than in the Rust path tracer; this is not explained. Measured with the last state were three views inside only (lobby 17:00, office 9:30 and 19:12; 160 x 100 pixels, 4 paths per pixel): when the view comes to rest the picture changes by 0.6, 0.5 and 0.2 % on average and by 4.7, 3.4 and 4.7 % per tile. Not measured with the last state: the entrance from the street (1.9 and 3.5 % some hours before), night, rain and all other rooms",
+  "what_we_assumed": "The path tracer stays switched off by default. The camera meters the traced picture so that the whole is as bright as the drawn one (at most 0.35 stops)",
   "confidence": 0.7
  },
  {

@@ -134,6 +134,22 @@ def window(p, w, s0, s1, z0, z1, wall=("yard_render", "#d9d2c3"), frame="#e9e9e6
     if sill: w.box(p, K(p, "yard_concrete", sill_c or wall[1], .95), s0 - .05, s1 + .05, -.02, sill, z0 - .05, z0, "olrtb")
 
 
+def boards(p, w, s0, s1, z0, z1, t, side=1, base="#d9dad4", seed=0, joint=1.25, ds=.0625, rows=12, foot=.75, top=.70, rust=.7, strip="#868b8a", screws=True, zg=None):
+    """flat painted sheets of `joint` m side by side (the last one is cut), seen from the side `side` (1 = outward): every sheet with its own shade and lean, rain marks from the upper edge, dirt at the foot, rust beside
+    some joints; a cover strip on every joint, a row of screws above, in the middle and below"""
+    m = "yard_sheet"; av = MATS[m]["_avg"]; J = [s0 + i * joint for i in range(int(math.ceil((s1 - s0) / joint - .12)))] + [s1]; H = z1 - z0; zg = z0 if zg is None else zg; b0, dirt, wash, brown = lin(base), lin("#6f6656"), lin("#77746a"), lin("#7a4526"); fr = np.unique(np.r_[0, .02, .055, .11, .19, np.linspace(.3, .8, max(2, rows - 9)), .88, .945, .98, 1])
+    for i, (a, b) in enumerate(zip(J[:-1], J[1:])):
+        e = np.array([0, .022, .032, .055]); S = np.unique(np.round(np.r_[a + e, b - e, np.linspace(a + .055, b - .055, max(2, int(round((b - a - .11) / ds)) + 1))], 4)); s, f = np.meshgrid(S, fr, indexing="ij"); z = z0 + f * H; h0, h1 = z - zg, z1 - z; r = lambda k: rnd(i, seed, k); near = np.minimum(s - a, b - s)
+        c = b0 * (1 + .20 * (r(1) - .5) + .20 * (fbm(s * .9 + 9 * r(2), z * 1.2, seed)[..., None] - .5)) * (1 + np.array([.02, 0, -.03]) * (r(3) - .4))                      # shade and tint of the sheet
+        run = ss(.30, .92, vn(s * 11, z * .35, seed + 5)) * (.30 + .90 * vn(s * 2.1, 0, seed + 6)); c = mix(c, wash, np.clip(1.25 * top * run * np.exp(-h1 / (.25 + 1.9 * vn(s * 5, 0, seed + 7))) + .30 * top * np.exp(-h1 / .05), 0, .8))
+        c = mix(c, dirt, np.clip(foot * np.exp(-h0 / (.10 + .34 * vn(s * 2.7, 0, seed + 8))) * (.55 + .7 * vn(s * 17, z * 2, seed + 9)), 0, .85)); g = [ss(.45, .9, rnd(i + q, seed, 11)) for q in (0, 1)]; c = mix(c, brown, np.clip(rust * np.where(s - a < b - s, g[0], g[1]) * np.exp(-np.maximum(near - .022, 0) / .022) * vn(s * 0, z * 2.6, seed + 12 + i) * 1.4, 0, .8))
+        c = c * (1 - .55 * np.exp(-((near - .024) / .008) ** 2))[..., None]; ao = 1 - .30 * np.exp(-h0 / .12) - .25 * np.exp(-h1 / .05); N = _norm(np.r_[w.n * side + w.d * .020 * (r(4) - .5), .020 * (r(5) - .5)]); grid(p, m, w.P(s, t, z), np.stack([s, z], -1), np.concatenate([np.clip(c / av, 0, 1), np.clip(ao, .2, 1)[..., None]], -1), flip=side < 0, N=N)
+        if screws:
+            for v in (.07, H / 2, H - .07):
+                for q in np.linspace(a + .09, b - .09, 4): x = t + .003 * side; o = .011; k = [w.P(q - o, x, z0 + v - o), w.P(q + o, x, z0 + v - o), w.P(q + o, x, z0 + v + o), w.P(q - o, x, z0 + v + o)]; p.quad(K(p, m, ("#6d6f6e", "#7b5a44")[rnd(q, v, seed) < .35 * rust]), *(k if side > 0 else k[::-1]))
+    for i, q in enumerate(J[1:-1]): a, b = sorted((t, t + .010 * side)); w.box(p, K(p, m, strip, .9 + .2 * rnd(i, seed, 21)), q - .022, q + .022, a, b, z0, z1, "olrtb" if side > 0 else "ilrtb")
+
+
 # ---------------------------------------------------------------- ribbed sheets
 def _span(poly, U, V, u):
     """interval of the convex polygon along V at the stations u"""

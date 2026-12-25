@@ -94,13 +94,30 @@ def on_lobes(L, n, s, z0=-.35):
     return o
 
 
-def shrub(id, L, mat, size, leaves, n, scale, *, inner=.35, nl=5, lift=.55, curl=.35, fold=.25, heads=None, nh=(0, 0), rh=.03, hh=.45, headlift=.012, stemlen=.09, wind=.35, bend=.6, tints=(.68, 1.0), k=(2, 1), occ=(.55, .18), stems=0, z0=-.35, spread=.25, clen=.2, htint=(.86, 1), r0=(.30, .42), bark="bark_wood"):
-    """leaves = cell names; scale = card scale; heads = dome cells on the surface; clen = length of the leaf card (m)"""
+def rockrose(p, T, nn, R, L, r, ph):
+    """open flower of a rockrose, turned up to 40 degrees towards the outside: five broad petals of .55 to .7 linear, yellow at their base, and a cushion of stamens.  It has no cell of its own: the petals show an even
+    piece of cell whi_head0, the stamens a piece of a petal of eur_flower1 -> axis"""
+    th = math.radians(float(np.clip(.25 * math.degrees(math.acos(np.clip(nn[2], -1, 1))) + r.uniform(0, 28), 0, 40))); a = math.atan2(nn[1], nn[0]) + r.normal() * .7; ax = np.array([math.cos(a) * math.sin(th), math.sin(a) * math.sin(th), math.cos(th)]); M = frame(perp(ax, r), ax); a0, g = r.uniform(0, 6.283), r.uniform(.75, .93); V, G, U, C, F = [], [], [], [], []
+    px = lambda n, x, y: ((LAY[n]["rect"][0] + x) / S, 1 - (LAY[n]["rect"][1] + y) / S)
+    for i in range(5):
+        a = a0 + 2 * math.pi * (i + r.uniform(-.07, .07)) / 5; e, f = np.array([math.cos(a), math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0]); q, k, cup, n = r.uniform(.92, 1.06), g * r.uniform(.93, 1.05), r.uniform(.03, .20), len(V)
+        W = [(.05, 0, 0), (.60, .43, cup + .05), (.60, -.43, cup - .05), (1.0, .25, cup + .02), (1.0, -.25, cup - .04)] if L == 0 else [(0, 0, 0), (.70, .45, cup + .05), (.70, -.45, cup - .05), (1.05, 0, cup)]      # along, across, height; one edge of every petal lies above its neighbour
+        X = [(e * u + f * v + UP * z) * R * q for u, v, z in W]; N = unit(np.cross(X[2] - X[0], X[1] - X[0])); V += X; G += [N] * len(X); U += [px("whi_head0", 63 + v * 13.5, 58.2 - u * 11.8) for u, v, _ in W]; C += [np.array(c) * k for c in (((.80, .62, .14), (.85, .52, .04))[L], (1, 1, 1), (.84, .84, .84), (1.04, 1.04, 1.05), (1.04, 1.04, 1.05))][:len(X)]
+        F += [(n, n + 2, n + 1), (n + 2, n + 4, n + 3), (n + 2, n + 3, n + 1)] if L == 0 else [(n, n + 2, n + 1), (n + 2, n + 3, n + 1)]
+    if L == 0:      # stamens: a third of the flower wide and deep yellow, because the tone curve washes out a light yellow in the sun
+        n = len(V); A = [(a0 + math.pi * j / 3, (.34, .26)[j % 2]) for j in range(6)]; V += [UP * .20 * R] + [np.array([math.cos(a) * w, math.sin(a) * w, .10]) * R for a, w in A]; G += [UP] + [unit([math.cos(a), math.sin(a), 1.2]) for a, _ in A]; U += [px("eur_flower1", 76.5, 30.5)] + [px("eur_flower1", 76.5 + 4 * math.cos(a), 30.5 + 4 * math.sin(a)) for a, _ in A]; C += [np.array((.62, .64, .8))] + [np.array((.48, .44, .5))] * 6; F += [(n, n + 1 + j, n + 1 + (j + 1) % 6) for j in range(6)]
+    p._finish(p.mesh(), np.array(V) @ M.T + T, np.array(G) @ M.T, np.array(U), F, np.clip(np.array(C), 0, 1), ph, 1, .25, None); return ax
+
+
+def shrub(id, L, mat, size, leaves, n, scale, *, inner=.35, nl=5, lift=.55, curl=.35, fold=.25, heads=None, nh=(0, 0), rh=.03, hh=.45, headlift=.012, stemlen=.09, wind=.35, bend=.6, tints=(.68, 1.0), k=(2, 1), occ=(.55, .18), stems=0, z0=-.35, spread=.25, clen=.2, htint=(.86, 1), r0=(.30, .42), bark="bark_wood", bloom=None):
+    """leaves = cell names; scale = card scale; heads = dome cells on the surface, or bloom = function that builds a flower; clen = length of the leaf card (m)"""
     w, d, h = size; p = Plant(mat, (0, 0, .30 * h), (w / 2, d / 2, .72 * h), bend, hmax=h, wind=(.02, wind)); big = (1, 1.18)[L]; B = lobes(id, w, d, h, nl, r0)
     for i, (P, nn, _) in enumerate(on_lobes(B, n[L], 1, z0)):
         r = rnd(id, 1, i); deep = i % 100 < inner * 100; g = unit(nn + UP * lift + r.normal(size=3) * spread); q = scale * r.uniform(.82, 1.2) * big; T = P * (1 if not deep else r.uniform(.55, .85)) + nn * r.uniform(-.02, .035); T[2] = max(T[2], .05); p.card(leaves[i % len(leaves)], T - g * q * clen * .92, g, roll(g, nn + UP * .15, r.normal() * .55), q, k[L], r.uniform(-.1, curl), fold=fold if L == 0 else 0, tint=tint(r, *tints), ph=r.random(), out=unit(p.outward(T) * .5 + nn * .8))
     for i, (P, nn, _) in enumerate(on_lobes(B, nh[L], 5, -.12)):
-        r = rnd(id, 2, i); ax = unit(nn + UP * .55 + r.normal(size=3) * .20); q = rh * r.uniform(.8, 1.15) * (1, 1.25)[L]; T = P + nn * (headlift + r.uniform(-.012, .012)); p.dome(heads[i % len(heads)], T, ax, q, hh, (6, 5)[L], 1, tint=tint(r, *htint, .03), ph=(e := r.random()), a0=r.uniform(0, 6), bend=.35, ao=1)
+        r = rnd(id, 2, i); ax = unit(nn + UP * .55 + r.normal(size=3) * .20); q = rh * r.uniform(.8, 1.15) * (1, 1.25)[L]; T = P + nn * (headlift + r.uniform(-.012, .012))
+        if bloom: ax = bloom(p, T, nn, q, L, r, e := r.random())
+        else: p.dome(heads[i % len(heads)], T, ax, q, hh, (6, 5)[L], 1, tint=tint(r, *htint, .03), ph=(e := r.random()), a0=r.uniform(0, 6), bend=.35, ao=1)
         if L == 0: j = unit(ax * .8 + nn * .5); p.tube("stem_green", [T - ax * hh * q * .3, T - j * stemlen], [.0014, .0017], 3, tint=(.8, .9, .7), ph=e, bend=.3)
     for i in range((stems, 0)[L]): r = rnd(id, 3, i); a = i * 2.4; p.tube(bark, curve((math.cos(a) * .03, math.sin(a) * .03, 0), (math.cos(a) * .7, math.sin(a) * .7, 1), .72 * h, (0, 0, .4), 5, .2, r), [.013, .004], 5, tint=(.85, .8, .75))
     ground(p); occlude([p], .05, occ[0], occ[1]); return p
@@ -119,7 +136,7 @@ def _(L): return shrub("pink", L, "fol_pink", (.9, .85, .65), ["pen_leaf0", "pen
 
 
 @plant("shrub_white_a", "White-flowering shrub", "שיח פורח לבן", (1.3, 1.2, 1.15))
-def _(L): return shrub("white", L, "fol_green", (1.3, 1.2, 1.15), ["pen_leaf1", "rnd0", "pen_leaf0"], (390, 340), .92, clen=.22, heads=["whi_head0", "whi_head1"], nh=(150, 110), rh=.036, hh=.5, headlift=.018, stems=7, nl=6)
+def _(L): return shrub("white", L, "fol_green", (1.3, 1.2, 1.15), ["pen_leaf1", "rnd0", "pen_leaf0"], (390, 340), .92, clen=.22, heads=["whi_head0"], nh=(140, 104), rh=.034, hh=.5, headlift=.027, stems=7, nl=6, bloom=rockrose)
 
 
 @plant("shrub_round_a", "Round evergreen shrub", "שיח ירוק-עד עגול", (1.4, 1.35, 1.3))

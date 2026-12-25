@@ -18,5 +18,6 @@ v = await visit(); v.g.full(); ok([store.size, reloads], [0, 1], 'the visitor as
 v = await visit(); ok(v.level, 0, 'and it is the full one'); clock += 3600e3; // killed by hand an hour later
 v = await visit(); ok(v.level, 0, 'a mark that is an hour old counts for nothing'); clock += 5e3; v = await visit(); ok(v.level, 1, 'one of five seconds does'); v.bye();
 clock += 4 * 864e5; v = await visit(); ok(v.level, 0, 'after four days it tries everything again'); v.bye();
+store.set('status.light', JSON.stringify({ n: 2, t: clock })); store.set('status.visit', JSON.stringify({ n: 1, t: clock - 5e3, at: 'far', s: 41 })); v = await visit(); ok([v.level, v.ended], [0, null], 'marks of an older version count for nothing'); v.bye(); store.clear();
 blocked = true; v = await visit(); ok(v.level, 0, 'without storage: starts'); clock += 9e3; v = await visit(); ok([v.level, v.ended.at], [1, 'start'], 'and remembers in the history of the tab'); v.bye();
 Date.now = real; console.log(`${done} ok`); process.exit(0);

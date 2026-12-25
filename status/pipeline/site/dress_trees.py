@@ -15,6 +15,8 @@ DESIGN = dict(ficus_a=(7.2, 6.2), ficus_b=(6.2, 5.6), olive_a=(4.7, 4.8), olive_
 STAND = dict(ficus_b="ficus_a", olive_b="olive_a", carob_a="ficus_a", carob_b="ficus_a", eucalyptus_a="eucalyptus_b", jacaranda_a="ficus_a", street_young_a="ficus_a", washingtonia_b="washingtonia_a", date_palm_a="washingtonia_a", date_palm_b="washingtonia_a", canary_palm_a="washingtonia_a",
              queen_palm_a="washingtonia_a", broad_cypress_a="pine_aleppo_a", broad_cypress_b="pine_aleppo_a")                                                                                # stand-ins as long as a model is missing; a slim cypress has none: the agreed id stays in the list
 PALM = ("washingtonia", "date_palm")
+LOW, GAP = dict(broadleaf_a=1.2), .8                                                                         # perennial with leaves of 22 cm: largest scale (drawn larger it looks like a giant lettuce) and the metres between two of them
+POSTS = Area([(e["asset"], Point(e["p"][:2])) for e in O["street"] if any(k in e["asset"] for k in ("lamp", "light", "signal", "sign_", "pole", "mast", "flag"))])
 
 
 def dims(n):
@@ -43,11 +45,11 @@ def bush(t, r, put):
     n = 1 if c < 1.9 else int(min(7, max(2, round((c / 1.45) ** 2 * .8)))); main = kind[r.integers(len(kind))]
     for i in range(n):
         a = 2 * math.pi * (i + r.random() * .5) / max(1, n - (n > 3)); q = 0 if n == 1 or (n > 3 and i == n - 1) else (c / 2 - .55) * (.75 + .25 * r.random()); m = main if r.random() < .75 else kind[r.integers(len(kind))]; b = box_of(P(m)); w = (b[1][0] - b[0][0]); top = h * (1 if q == 0 else r.uniform(.68, .95))
-        sc = float(np.clip(top / b[1][2] if n > 1 else (top / b[1][2]) ** .5 * (c / w) ** .5, .45, 2.1)); put(m, x + q * math.cos(a), y + q * math.sin(a), sc, r)
+        sc = float(np.clip(top / b[1][2] if n > 1 else (top / b[1][2]) ** .5 * (c / w) ** .5, .45, LOW.get(m, 2.1))); put(m, x + q * math.cos(a), y + q * math.sin(a), sc, r)
 
 
 def build():
-    out, rep, stand, moved, lost = [], Counter(), Counter(), 0, []
+    out, rep, stand, moved, lost, low = [], Counter(), Counter(), 0, [], []
     hedge = Area([(i, LineString(h["path"])) for i, h in enumerate(O["hedges"])]); taken = [q["p"] for q in opt("data/instances/plaza_trees.json", {"items": []})["items"]]
     def ok(x, y, r=.45): p = Point(x, y); return not kerbless(x, y) and not ROAD.hit(p, r) and not HOUSE.hit(p, r) and not FENCES.hit(p, .3) and not OURS.contains(p)
     def plant(m, x, y, z, rot, s):
@@ -55,7 +57,8 @@ def build():
         if k: rep[f"(in the way of the view {k})"] += 1
         else: out.append(item(P(m), x, y, z, rot, s)); rep[m] += 1
     def put(m, x, y, s, r):
-        q = free_spot(x, y, lambda a, b: ok(a, b, .3 * s), 1.0)
+        if m in LOW: q = free_spot(x, y, lambda a, b: ok(a, b, .55 * s) and not POSTS.hit(Point(a, b), .5 + .4 * s) and all(math.dist((a, b), c) >= GAP for c in low), 2.0); low.extend([q] if q else [])      # whole plant behind the kerb, never round a post
+        else: q = free_spot(x, y, lambda a, b: ok(a, b, .3 * s), 1.0)
         if q and before_lens(*q): rep["(before a camera)"] += 1
         elif q: plant(m, *q, feet(*q, .2) - .02 * s, r.random() * 360, s)
     for t in O["trees"]:
@@ -67,7 +70,7 @@ def build():
         if sp == "shrub":
             if tax in ("Opuntia ficus-indica", "reeds", "Musa"):
                 if tax == "reeds": [put("reeds_a", x + dx, y + dy, t["h"] / 2.78 * r.uniform(.85, 1.1), r) for dx, dy in r.normal(0, t["crown_d"] * .22, (max(2, int(t["crown_d"] ** 2 / 2.5)), 2))]
-                else: rep["(" + tax + ")"] += 1; [put("broadleaf_a" if tax == "Musa" else "scrub_a", x + dx, y + dy, min(2.2, t["h"] / .8), r) for dx, dy in r.normal(0, t["crown_d"] * .2, (3, 2))]
+                else: rep["(" + tax + ")"] += 1; m = "broadleaf_a" if tax == "Musa" else "scrub_a"; [put(m, x + dx, y + dy, min(LOW.get(m, 2.2), t["h"] / .8), r) for dx, dy in r.normal(0, t["crown_d"] * .2, (3, 2))]
                 continue
             if hedge.hit(p, 1.3): rep["(in a hedge)"] += 1; continue
             bush(t, r, put); continue

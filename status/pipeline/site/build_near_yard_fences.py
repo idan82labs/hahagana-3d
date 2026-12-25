@@ -121,9 +121,15 @@ def yard_gate(k):
         for s in (.03, L - .03): wf.box(p, K(p, "yard_steel", "#5a2a24" if i and s > 1 else "#1f1f20"), s - .035, s + .035, -.035, .035, g - (.4 if (s > 1) == bool(i) else 0), g + h)
         for z in (0, h * .5, h - .06): wf.box(p, m, 0, L, -.03, .03, g + z, g + z + .06)
         s = np.arange(.16, L - .05, .15 if i else .22); o = np.zeros(len(s)); bars(p, "yard_steel", wf.P(s, o - .02, g + .03), wf.P(s, o - .02, g + h - .03), .007, C, n=3); z = np.arange(.2, h - .1, .18 if i else .36); bars(p, "yard_steel", wf.P(0 * z, 0 * z - .02, g + z), wf.P(0 * z + L, 0 * z - .02, g + z), .007, C, n=3)
-        if i: wf.box(p, K(p, "yard_sheet", "#b9b6ab"), .07, L - .07, .035, .045, g + .55, g + h - .04, "oi"); wf.box(p, K(p, "yard_sheet", "#cf5a2c"), L * .28, L * .28 + .95, -.07, -.06, g + 1.02, g + 1.62, "oi"); wf.box(p, K(p, "yard_sheet", "#f1f0ec"), L * .28 + .1, L * .28 + .85, -.075, -.055, g + 1.22, g + 1.42, "oi")   # sign without its words
-        else: p.beam(wf.P(.05, .03, g + .1), wf.P(L * .5, .03, g + h * .5), .04, .04, m); wf.box(p, m, L * .30, L * .62, -.02, .02, g + .25, g + .29); wf.box(p, m, L * .30, L * .62, -.02, .02, g + .95, g + .99); [wf.box(p, m, q, q + .04, -.02, .02, g + .25, g + .97) for q in (L * .30, L * .62)]; wf.box(p, K(p, "yard_sheet", "#c3c6c2"), L * .66, L - .07, .035, .045, g + h * .52, g + h - .04, "oi")
+        if i: _gate_sheets(p, wf, .07, L - .07, g + .55, g + h - .04, g, "#b7b3a6", 311); wf.box(p, K(p, "yard_sheet", "#cf5a2c"), L * .28, L * .28 + .95, -.07, -.06, g + 1.02, g + 1.62, "oi"); wf.box(p, K(p, "yard_sheet", "#f1f0ec"), L * .28 + .1, L * .28 + .85, -.075, -.055, g + 1.22, g + 1.42, "oi")   # sign without its words
+        else: p.beam(wf.P(.05, .03, g + .1), wf.P(L * .5, .03, g + h * .5), .04, .04, m); wf.box(p, m, L * .30, L * .62, -.02, .02, g + .25, g + .29); wf.box(p, m, L * .30, L * .62, -.02, .02, g + .95, g + .99); [wf.box(p, m, q, q + .04, -.02, .02, g + .25, g + .97) for q in (L * .30, L * .62)]; _gate_sheets(p, wf, L * .66, L - .07, g + h * .52, g + h - .04, g, "#bcbfba", 312)
         wf.box(x, K(x, "yard_sheet", "#c9ccca"), 0, L, -.03, .03, g + (.05 if i else h * .5), g + h, "oilrt")
+
+
+def _gate_sheets(p, wf, s0, s1, z0, z1, g, c, seed):
+    """sheets of a gate leaf, both faces, cut to equal widths near 1.25 m, held by tubes at the joints and along the lower edge"""
+    n = max(1, int(round((s1 - s0) / 1.25))); j = (s1 - s0) / n; boards(p, wf, s0, s1, z0, z1, .045, 1, c, seed, j, .05, 13, .85, .75, .9, "#6b5146"); boards(p, wf, s0, s1, z0, z1, .035, -1, c, seed + 5, j, .16, 11, .85, .75, .9, "#6b5146", False)
+    wf.box(p, K(p, "yard_rust", "#5a3428"), s0, s1, .0, .062, z0 - .03, z0 + .02, "oitb"); [wf.box(p, K(p, "yard_rust", "#5a3428", .9 + .2 * rnd(q, seed)), q - .03, q + .03, -.012, .030, g + .06, z1, "oilr") for q in s0 + j * np.arange(1, n)]
 
 
 def _gate_lamp(p, a, g, h): p.box((*a, g - .4), (.08, .08, h + .75), K(p, "yard_steel", "#2b2b2c")); p.box((*a, g + h + .35), (.34, .16, .36), K(p, "yard_sheet", "#eceeec"), 20)

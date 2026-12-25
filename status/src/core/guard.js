@@ -1,15 +1,16 @@
 // Phones and tablets: the system closes a page that needs too much memory, without a word to the page. Every visit therefore leaves a mark, and a normal goodbye takes it away again. A mark that is
 // still there at the next start means that the visit before broke off: the page then begins with half the pixels and half the textures (tight, lighter() in quality.js) instead of breaking off again,
 // and if that breaks off as well, with still smaller ones and without the distance (main.js). What held is kept for some days, so that the next visit does not break off first; the notice offers the full version again.
+// Marks of an older version count for nothing (MADE): what that one could not hold says nothing about this one, and the visitor would get the small textures for days.
 // The mark also says what the page was doing (step()), and the notice after such a visit shows it: "far, 41 s" is worth more than "it closed".
 // A graphics context that was lost cannot be repaired there, because no copies of the models are kept (assets.js): the page starts again by itself.
 import { lean, lighter } from './quality.js';
 
-const KEY = 'status.visit', LIGHT = 'status.light', OLD = 15 * 60e3, DAYS = 3 * 864e5; let n = 0, beat = 0, doing = 'start'; // n: how much is left out: 0 nothing, 1 lighter, 2 lightest
-const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { /* storage is blocked */ } try { return history.state?.[KEY] || null; } catch { return null; } };
+const KEY = 'status.visit', LIGHT = 'status.light', OLD = 15 * 60e3, DAYS = 3 * 864e5, MADE = 26 /* to be raised with every change of what a phone loads */; let n = 0, beat = 0, doing = 'start'; // n: how much is left out: 0 nothing, 1 lighter, 2 lightest
+const mine = v => (v && v.v === MADE ? v : null), read = () => { try { return mine(JSON.parse(localStorage.getItem(KEY))); } catch { /* storage is blocked */ } try { return mine(history.state?.[KEY]); } catch { return null; } };
 const write = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); return; } catch { /* storage is blocked */ } try { const { [KEY]: _, ...rest } = history.state || {}; history.replaceState(v ? { ...rest, [KEY]: v } : rest, ''); } catch { /* nor this */ } };
-const mark = () => write({ n, t: Date.now(), at: doing, s: Math.round(performance.now() / 1000) });
-const kept = () => { try { const v = JSON.parse(localStorage.getItem(LIGHT)); return v && Date.now() - v.t < DAYS ? v.n | 0 : 0; } catch { return 0; } }, keep = v => { try { v ? localStorage.setItem(LIGHT, JSON.stringify({ n: v, t: Date.now() })) : localStorage.removeItem(LIGHT); } catch { /* storage is blocked */ } };
+const mark = () => write({ v: MADE, n, t: Date.now(), at: doing, s: Math.round(performance.now() / 1000) });
+const kept = () => { try { const v = mine(JSON.parse(localStorage.getItem(LIGHT))); return v && Date.now() - v.t < DAYS ? v.n | 0 : 0; } catch { return 0; } }, keep = v => { try { v ? localStorage.setItem(LIGHT, JSON.stringify({ v: MADE, n: v, t: Date.now() })) : localStorage.removeItem(LIGHT); } catch { /* storage is blocked */ } };
 /** where the visit before broke off: { at: what the page was doing, s: seconds after its start }, else null */ export let ended = null;
 /** what the page is doing now: a module that is being made, a storey that is visited */ export function step(what) { doing = what; if (beat && !document.hidden) mark(); }
 

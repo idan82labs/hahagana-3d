@@ -68,7 +68,7 @@
  {
   "item": "Brightness of the asphalt and the red of the bus lanes",
   "what_is_missing": "The aerial photo gives colours only relative to its own exposure, and haze washes out the red lanes in it; the brochure shows them only at dusk (cover)",
-  "what_we_assumed": "Road surfaces lie at .85 of the scale on which road paint reflects .60: driven lanes .07, between them .10, north-east arm .16. The red follows the cover of the brochure, not the photos: .14/.010/.013 is purer than red asphalt really is, so that the lanes stay crimson in the sun and dark in the evening. Their frayed borders of 10 to 20 cm are spread by rule",
+  "what_we_assumed": "Road surfaces lie at .85 of the scale on which road paint reflects .60: driven lanes .07, between them .10, north-east arm .16. The red follows the cover of the brochure, not the photos: .14/.010/.013 is purer than red asphalt really is, so that the lanes stay crimson in the sun and dark in the evening. Their rims are sharp as in the photos; the few frayed places (bites of 2 to 9 cm) are spread by rule",
   "confidence": 0.6
  }
 ]

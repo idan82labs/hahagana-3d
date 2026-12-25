@@ -12,7 +12,7 @@ from shapely.ops import linemerge
 import build_ground_data as D
 from scipy.spatial import cKDTree
 
-from build_ground_lib import cum, fbm, noise, normals2, resample, rnd, smooth
+from build_ground_lib import cum, fbm, noise, normals2, resample, rnd, smooth, unit
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 MEAN = {}
@@ -126,6 +126,7 @@ BARE, WEEDS, PATCHY = np.array([.295, .208, .142]), np.array([.122, .120, .060])
 GREY, SAND, SWEPT = np.array([.144, .127, .114]), np.array([.305, .262, .205]), np.array([.128, .114, .104])      # dust in the lanes nobody drives on, sand in the gutter, pale zones of the junction
 
 
+RED_WORN = .125                                                                             # share of asphalt that shows through the red everywhere
 RED_DUST = np.array([.115, .080, .072])                                                 # dust on the red lanes: greyer dust turns the red pink
 DUSTY_ROAD = .73                                                                        # sand on asphalt is a thin film: darker than sand on paving
 FILM = np.array([.42, .36, .33])                                                        # how much rubber and oil darken the middle of a lane: they take more of the red, driven lanes look cooler than the dust beside them
@@ -176,9 +177,11 @@ class Borders:
 
 
 def red_wear(W, q, x, y):
-    """share of bare asphalt on the red lanes: frayed along both borders, a few thin places in between.  The coarse mesh has no points inside the lanes and gets the mean"""
+    """share of bare asphalt on the red lanes: even up to their sharp rims (the few frayed places are pieces of their own, build_ground_wear.chips), a little more in some thin places.  The coarse mesh has
+    no points inside the lanes and gets the mean"""
     if W.lo: return np.full(len(x), .10)
-    d = shapely.distance(shapely.points(x, y), shapely.Polygon(q["poly"], q["holes"]).boundary); t = np.clip(.5 + .95 * fbm(x, y, .9, 3, 78), 0, 1); return np.clip(np.exp(-(d / (.05 + .17 * t)) ** 1.4) * (.15 + .85 * t) + .30 * smooth(.70, .98, .5 + .6 * fbm(x, y, .35, 3, 79)), 0, .85)
+    r = np.array(shapely.Polygon(q["poly"]).minimum_rotated_rectangle.exterior.coords); e = np.diff(r, axis=0)[:2]; t = unit(e[np.argmax(np.hypot(*e.T))]); u, v = x * t[0] + y * t[1], y * t[0] - x * t[1]           # along and across the lane: tyres wear it in stripes
+    return RED_WORN * np.clip(1 + 1.1 * fbm(u * .11, v * 1.15, 1, 2, 78), .15, 2.2) + .26 * smooth(.70, .98, .5 + .6 * fbm(x, y, .35, 3, 79))
 
 
 def surface(W, q, zone, x, y, z):

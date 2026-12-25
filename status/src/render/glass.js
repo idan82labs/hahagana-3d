@@ -80,7 +80,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
   function before({ targets: T, gfx, drawGlass, still }) {
     own.uGlassJit.value.copy(offset); offset.copy(G.uJitter.value);
     now = (sizes ??= allocate(gfx)).get(T.hdr.width, T.hdr.height); const { gbuffer, image } = now; own.uGlassG.value = gbuffer.texture; own.uGlassL.value = image.texture; stats.bytes = now.w * now.h * 20;
-    const forced = params?.get('rt'), want = +(forced ?? ctx.quality.rtGlass ?? 1), tex = ctx.materials?.textures; P.x = !rt ? 0 : want > 0 && want < 1 && still > 0 ? 1 : want; /* the view rests: every pixel gets its ray */ P.z = tex?.isReady?.('smudge') ? tex.layer.get('smudge') : -1; if (tex && P.z < 0) tex.request('smudge'); if (P.x > 0 && !rays(gfx)) P.x = 0;
+    const forced = params?.get('rt'), want = +(forced ?? ctx.quality.rtGlass ?? 1), tex = ctx.materials?.textures; P.x = !rt ? 0 : want > 0 && still > 0 ? (still > 30 ? 2 : 1) : want; /* the view rests: every pixel gets its ray; 2: for half a second already */ P.z = tex?.isReady?.('smudge') ? tex.layer.get('smudge') : -1; if (tex && P.z < 0) tex.request('smudge'); if (P.x > 0 && !rays(gfx)) P.x = 0;
     renderer.setRenderTarget(gbuffer); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); seen = 0; drawGlass(m => { const g = m.material.userData.glass; if (g) seen++; return g?.gbuffer || null; }); stats.meshes = seen; stats.rate = P.x;
     if (seen && P.x > 0) { trace.uniformsNeedUpdate = true; gfx.draw(trace, image); }
     if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('behind')); }

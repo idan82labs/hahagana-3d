@@ -16,7 +16,8 @@ vec3 agxSigmoid(vec3 x) { vec3 x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 -
 vec3 displayTransform(vec3 c, vec4 look, vec4 tint) {
   vec3 s = TO2020 * max(c, vec3(0.)); c = AGX_IN * s; c = saturate((log2(max(c, vec3(1e-10))) + 12.47393) / 16.5); c = max(agxSigmoid(c), vec3(0.));
   float l = dot(c, vec3(.2627, .678, .0593)); c = max(l + (c - l) * look.y, vec3(0.));                  // saturation around luma, before contrast so hues hold
-  c = c * look.w; vec3 p = pow(c / .46, vec3(look.x)) * .46; c = mix(p, p / (1. + max(p - .82, 0.) * look.z), step(.82, p)); // contrast about middle grey with a soft shoulder
+  c = c * look.w; float q = saturate((look.x - 1.3) * 5.), a = mix(look.x, .85, q); vec3 u = log(max(c, vec3(1e-6)) / .46), p = .46 * exp(mix(look.x * u, a * u + (look.x - a) * .5 * (exp(2. * u) - 1.), step(u, vec3(0.)))); // contrast about middle grey: below it the hard look of the high sun bends off, or everything in the shade is one black
+  c = mix(p, p / (1. + max(p - .82, 0.) * look.z), step(.82, p));                                      // with a soft shoulder
   c += tint.rgb * (1. - smoothstep(0., .55, l)); c = AGX_OUT * saturate(c); c = pow(max(c, vec3(0.)), vec3(2.2));
   if (tint.w > 0.) { const vec3 Y = vec3(.2627, .678, .0593); float y = min(dot(c, Y), 1.); c = mix(c, min(s * (y / max(dot(s, Y), 1e-9)), vec3(1.)), tint.w * smoothstep(.35, .9, y)); }
   c = TO709 * c; float g = dot(c, vec3(.2126, .7152, .0722)), k = (g - min3(c)) / max(g, 1e-5), x = max(k - .6, 0.) / .4; // colours too pure for the screen, or nearly so, go back along the line to their own grey: with the negative red just cut off, deep blue panes became poster paint

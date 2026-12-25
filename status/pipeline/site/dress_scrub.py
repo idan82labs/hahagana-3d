@@ -48,6 +48,11 @@ def taken():
     return c, o
 
 
+def small_leaved(name, sc):
+    """a broad-leaved perennial over scale 1.2 has leaves of 26 cm and more and looks like a giant lettuce: a round shrub of nearly the same size takes its place"""
+    return ("shrub_round_a", round(sc * .68, 3)) if name == "broadleaf_a" and sc > 1.2 else (name, sc)
+
+
 def hedges(out, rep):
     """clipped hedges from modules, shrub rows from single plants that touch each other"""
     b = box_of(P("hedge_module_a"))
@@ -55,7 +60,7 @@ def hedges(out, rep):
         l = LineString([p[:2] for p in q["path"]]); z = np.array(q["z"], float); at = np.array([l.project(Point(p[:2])) for p in q["path"]]); c = l.interpolate(.5, normalized=True)
         if dist(c.x, c.y) > 260: continue
         def put(name, s, w, rot, sc, sink=.03, **kw):
-            p, e = l.interpolate(s), l.interpolate(min(s + .3, l.length)); f = l.interpolate(max(s - .3, 0)); a = math.atan2(e.y - f.y, e.x - f.x); x, y = p.x - w * math.sin(a), p.y + w * math.cos(a)
+            name, sc = small_leaved(name, sc); p, e = l.interpolate(s), l.interpolate(min(s + .3, l.length)); f = l.interpolate(max(s - .3, 0)); a = math.atan2(e.y - f.y, e.x - f.x); x, y = p.x - w * math.sin(a), p.y + w * math.cos(a)
             if HOUSE.hit(Point(x, y), .1) or before_lens(x, y): return
             if in_zone(x, y, 1): h = top_z(x, y)
             else: h = float(np.interp(s, at, z))
@@ -106,7 +111,7 @@ def build():
                     if not poly.contains(q) or not in_zone(x, y, 1) or before_lens(x, y): continue
                     if clean.hit(q, edge) or HOUSE.hit(q, .3 + rad * .5) or walls.hit(q, .18 + rad * (.55 if big else .3)) or outlines.hit(q, .1 + rad * .3) or OURS.contains(q) or not free(x, y, rad, big or stone): continue
                     if in_view((S_ if stone else P)(name), x, y, top_z(x, y), b * 360, sc): rep["(in the way of a view)"] += 1; continue
-                    add(x, y, rad); t = 0 if big and f_ > .5 or e < .16 * f_ else 1 if e < .5 * f_ else 2
+                    name, sc = small_leaved(name, sc); add(x, y, rad); t = 0 if big and f_ > .5 or e < .16 * f_ else 1 if e < .5 * f_ else 2
                     out.append(item((S_ if stone else P)(name), x, y, round(top_z(x, y) - (.02 if stone else .03 + .03 * sc), 2), round(b * 360), round(sc, 2), **({"t": t} if t else {}))); rep[kind + (" stones" if stone else "")] += 1
     # ---- tufts along the foot of fences, walls and kerbs of the open land: nobody mows there
     for k, l in FENCE:

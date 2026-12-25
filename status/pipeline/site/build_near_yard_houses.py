@@ -197,11 +197,13 @@ def hall(k):
 
 
 # ---------------------------------------------------------------- office block with the billboards
-def billboard(p, w, z0, z1, zf, posts, front="plain", strut=1.6, foot_t=0.0, rust=(), fields=(4, 2), back="#c9ced0", thick=.10, post=.13):
-    """advertising board without print: white front with a plain frame, framed sheets at the back, black posts with raking struts behind"""
-    L = w.L; bl = K(p, "yard_steel", "#1f2022"); w.quad(p, K(p, "yard_sheet", "#eef0ee"), 0, L, z0, z1, thick / 2)
+def billboard(p, w, z0, z1, zf, posts, front="plain", strut=1.6, foot_t=0.0, rust=(), fields=(4, 2), back="#c9ced0", thick=.10, post=.13, near=False):
+    """advertising board without print: front of weathered sheets 1.25 m wide in a steel frame between two posts, framed sheets at the back, black posts with raking struts behind; near = seen from a few metres"""
+    L = w.L; boards(p, w, 0, L, z0, z1, thick / 2, 1, "#d3d4ce", 301 + int(L * 10), ds=.0625 if near else .125, rows=14 if near else 11, screws=near); t = thick / 2 + .012; bl = K(p, "yard_steel", "#1f2022")
+    for q in ((0, L, z1 - .05, z1), (0, L, z0, z0 + .05), (0, .05, z0 + .05, z1 - .05), (L - .05, L, z0 + .05, z1 - .05)): w.box(p, K(p, "yard_steel", "#3a3b3c"), q[0], q[1], thick / 2, t + .004, q[2], q[3], "olrtb")      # angle profile round the sheets
+    for s0 in (-.12, L + .03): x = w.xy(s0 + .045, 0); w.box(p, K(p, "yard_steel", "#262729"), s0, s0 + .09, -.045, .055, float(zf(*x)) - .10, z1 + .12, "oilrt")                                                  # the two posts that hold it
     if front == "words":                                                                                                               # layout of the real board, without its words: frame on the right half, pale field on the left, line below
-        H = z1 - z0; m = K(p, "yard_sheet", "#2a2b2d"); a, b, lo, hi = L * .50, L * .93, z0 + H * .38, z1 - H * .10; t = thick / 2 + .006
+        H = z1 - z0; m = K(p, "yard_sheet", "#2a2b2d"); a, b, lo, hi = L * .50, L * .93, z0 + H * .38, z1 - H * .10
         for q in ((a, b, hi - .08, hi), (a, b, lo, lo + .08), (a, a + .08, lo, hi), (b - .08, b, lo, hi)): w.quad(p, m, *q, t)
         w.quad(p, K(p, "yard_sheet", "#d9c39a"), L * .08, L * .46, lo, hi, t); w.quad(p, K(p, "yard_sheet", "#4a4b4e"), L * .08, L * .93, z0 + H * .16, z0 + H * .25, t)
     nx, nz = fields; dx, dz = L / nx, (z1 - z0) / nz
@@ -259,7 +261,7 @@ def office(k):
     # billboards: two on the roof, one at the road corner
     bb = [f for f in HOUSE[H]["free"] if f["kind"] == "billboard"]; s = k.part("site/yard_office/billboards"); zr_ = lambda x, y: zr + .04; b = bb[0]; w_ = WF(b["a"], b["b"]); billboard(s, w_, *b["z"], zr_, (.4, 2.6, 5.0, 7.3), "words", 1.9, fields=(6, 2)); b = bb[1]; w_ = WF(b["a"], b["b"]); inside = lambda x, y: zr + .04; billboard(s, w_, *b["z"], inside, np.arange(.35, w_.L, 1.9)[:4], "plain", 1.7, rust=((7, 0), (7, 1)), fields=(8, 2))
     c = dict(D.CORNER_BOARD); v = np.array(F.bearing2b(152.0)) * D.INTO_YARD["board"]; c["a"], c["b"] = (np.array(F.en2b(*c[i])) + v for i in "ab"); bb[2] = c; w_ = WF(c["a"], c["b"]); g2 = lambda x, y: float(gz(x, y)); P = (.12, w_.L / 2, w_.L - .12)      # at the road corner: struts end 0.2 m before our fence
-    from shapely.geometry import LineString, Point; line_ = LineString(border().p); billboard(s, w_, *c["z"], g2, P, "plain", lambda x: float(np.clip(line_.distance(Point(x)) - .22, .30, 2.0)), fields=(6, 3), back="#aebcc4", post=.09)
+    from shapely.geometry import LineString, Point; line_ = LineString(border().p); billboard(s, w_, *c["z"], g2, P, "plain", lambda x: float(np.clip(line_.distance(Point(x)) - .22, .30, 2.0)), fields=(6, 3), back="#aebcc4", post=.09, near=True)
     for sg_ in P: x = w_.xy(sg_, -.17); s.box((*x, g2(*x) - .45), (.40, .40, .50), K(s, "yard_concrete", "#a8a398"), w_.rot)
     # ray tracing
     x = k.part("site/yard_office/rt", rt="proxy"); C = lambda h: col("yard_render", h); q = np.array(R["poly"], float); solid(x, q, foot(w, 0, 1), zt - .02, "yard_render", "yard_roof", C(B0), C("#d8cdbb")); solid(x, St["poly"], foot(w, 0, 1), zs - .04, "yard_render", "yard_roof", C("#cfc8b9"), C("#dbd0be")); solid(x, Up["poly"], z0 - .3, z1, "yard_render", "yard_roof", C("#b5afa1"), C("#d9ccb6")); solid(x, Le["poly"], foot(w, 0, 1), lambda X, Y: zl(X, Y) - .02, "yard_render", "yard_sheet", C("#cbc4b5"), C("#e2e0d8")); x.color = None; w.quad(x, "window_lit", *wx[0], .03); wn.quad(x, "window_dark", *o, .03); [wsw.quad(x, "window_dark", *h_, .03) for h_ in hs]

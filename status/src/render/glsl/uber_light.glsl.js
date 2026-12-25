@@ -142,7 +142,7 @@ Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
     else E += l1.rgb * (l1.a / max(max3(l1.rgb), 1e-6)) * dim * (.55 + .45 * n.y);
     E += bounce * (1. - .25 * n.y); o.E = E;
   } else o.E = knownE;
-  vec3 near_ = gFrom.x < 0. ? o.E : gFrom, wall = mix(near_, bounce, .5); if (common_ && gFrom.x >= 0.) wall = near_ * (luma(wall) / max(luma(near_), 1e-6)); /* the mean of the common areas holds the daylight of the lift lobby: only its brightness counts, the colour is that of the probes */ wall *= .5 * INV_PI; o.L = wall * (1. - min(cov, 1.)) + W; // what a mirror would see: walls, windows …
+  vec3 near_ = gFrom.x < 0. ? o.E : gFrom, wall = mix(near_, bounce, .5); if (gFrom.x >= 0.) wall = near_ * (luma(wall) / max(luma(near_), 1e-6)); /* the mean of the common areas holds the daylight of the lift lobby, and an office door has the mean of its office on the side of the corridor too: only its brightness counts, the colour is that of the probes */ wall *= .5 * INV_PI; o.L = wall * (1. - min(cov, 1.)) + W; // what a mirror would see: walls, windows …
   float rod = mix(1., smoothstep(1.2, 2.4, h.y - p.y), gThin); // the lamps lie in one plane here: rods of pendants would find their own lamp and all the others close above themselves. Traced they are as dark as the ceiling
   if (ceil_ && gWide > 0.) o.L += lampSheen(p, n, rough, H, od(9, row), float(level), common_) * dim * (gWide * rod);
   float under = smoothstep(.1, .5, h.y - p.y) * rod; // ducts, rods and beams between or above the lamps do not mirror them

@@ -266,7 +266,7 @@ float rtDay = 1.; // share of the daylight of the probes that a thing in a furni
 /** baked light volume of a floor (uRtLevel[level].z >= 0) at q, metres above the floor, for a surface that looks along n */
 vec3 rtVolume(vec3 q, vec3 n, int level, vec3 dim) {
   vec3 c = vec3(q.xz * uRtVolXf.xy + uRtVolXf.zw, uRtLevel[level].z + clamp((q.y - uRtVolZ[level].x) * uRtVolZ[level].y, 0., uRtVolH.z)); vec4 m = vec4(1., n), a = textureLod(uRtVol, c + vec3(0., 0., .75), 0.);
-  return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) * rtDay + a.rgb * (dim * max(1. + a.a * n.y, .15)), 0.); // .15: the ceiling above a lamp is not black
+  return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) * rtDay + a.rgb * (dim * max(1. + a.a / max(luma(a.rgb), 1e-7) * n.y, .15)), 0.); // a.a: volume.js; .15: the ceiling above a lamp is not black
 }
 #endif
 /** what one sees through a facade pane at p, n towards the eye: floor, ceiling or back wall of a room 6 m deep in the light that this floor has now. a 0: its light is not known. Floors without a volume borrow the one of L06 */

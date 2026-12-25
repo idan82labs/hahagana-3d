@@ -3,6 +3,11 @@
 import * as THREE from 'three';
 import { rtUniforms as U } from './trace.glsl.js';
 
+const { fromHalfFloat: num, toHalfFloat: half } = THREE.DataUtils;
+/** The lamps: red, green, blue and how much more of their light goes up than sideways, as a share of the brightness. Blended between two probes, share times brightness swings: rings round every lamp on the ceiling. So here
+ *  the share becomes an amount (brightness times share), which blends straight */
+function amounts(from, to, o) { for (let i = 0; i < from.length; i += 4) { const r = from[i], g = from[i + 1], b = from[i + 2]; to[o + i] = r; to[o + i + 1] = g; to[o + i + 2] = b; to[o + i + 3] = half((.2126 * num(r) + .7152 * num(g) + .0722 * num(b)) * num(from[i + 3])); } }
+
 export function createVolume(M) {
   let tex = null, seen = []; const V = M.uniforms, on = () => V.uVolOn.value > .5 && V.uVol.value.length === 4;
   return {
@@ -15,7 +20,7 @@ export function createVolume(M) {
         U.uRtVolXf.value.set(X.z, -X.w, .5 / w - X.x * X.z, .5 / h - X.y * X.w); U.uRtVolH.value.set(0, 0, (H.z - 1) / (4 * H.w), Math.min(.5, .4 / (X.z * w))); // z: highest layer, w: how far in front of a surface the light is read, 0.4 steps of the grid
       }
       const H = V.uVolH.value; U.uRtVolZ.value.forEach((z, l) => { const q = V.uVolZ?.value[l]; z.set(q?.x ?? H.x, (q?.y ?? H.y) / (4 * H.w)); }); // lowest probe and 1 / step of every storey
-      parts.forEach((t, i) => { if (t.version === seen[i]) return; seen[i] = t.version; tex.image.data.set(t.image.data, i * n); tex.needsUpdate = true; });
+      parts.forEach((t, i) => { if (t.version === seen[i]) return; seen[i] = t.version; if (i < 3) tex.image.data.set(t.image.data, i * n); else amounts(t.image.data, tex.image.data, i * n); tex.needsUpdate = true; });
     },
   };
 }
