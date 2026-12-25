@@ -33,8 +33,16 @@ export const coarse = path => snug || (lean && /^assets\/(plants|street)\/|\/(ya
 export function exactMath(gl) { return Q?.has('exact') ? Q.get('exact') !== '0' : apple(gl); }
 /** iPhone, iPad or Mac, in every browser */
 export function apple(gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); return /Apple|Metal/i.test(`${gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`) || /iPhone|iPad|iPod|Macintosh/.test(nav.userAgent || ''); }
+/** what the browser tells about the graphics card */
+export function cardName(gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); return `${(e && gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) || ''}`; }
+/** Cost (core/ladder.js) that a first visit begins with at most, going by the name of the card: a strong one | one that people buy for games, or a Mac | the graphics inside a processor, or nobody knows | drawn without a card. What
+ *  the machine can really do turns out within seconds (climb.js); rather too little at the start than a picture that stutters while the files arrive */
+export function power(gl) {
+  const n = cardName(gl); if (lean) return 99; if (/swiftshader|llvmpipe|software/i.test(n)) return 2.2;
+  if (/RTX (20[78]0|30[6-9]0|40|50|A\d000)|RX (6[7-9]|7[6-9]|9\d)\d{2}|Apple M\d+ (Pro|Max|Ultra)/i.test(n)) return 16; return /RTX|GTX|Quadro|RX \d{3}|Apple|Arc\S* [AB]\d{3}/i.test(n) ? 8.2 : 5.2;
+}
 export function guessTier(gl) {
-  const e = gl.getExtension('WEBGL_debug_renderer_info'), n = (e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '') + '';
+  const n = cardName(gl);
   if (lean) return tight ? 'low' : 'medium';
   if (/swiftshader|llvmpipe|software/i.test(n)) return 'low';
   if (/Apple GPU/i.test(n)) return 'high'; // Safari on a Mac does not tell which one

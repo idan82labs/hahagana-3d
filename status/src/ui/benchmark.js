@@ -6,12 +6,12 @@ import { icon } from './icons.js';
 import { heading } from './controls.js';
 import { t, num, ltr } from './i18n.js';
 import { cardOf } from './rays.js';
-import { lean, tight } from '../core/quality.js';
+import { lean, snug, tight } from '../core/quality.js'; import { FAST, HOLD } from '../core/ladder.js';
 
 // --- 1. arithmetic ------------------------------------------------------------------------------------------------------------------------------
 /** seconds of a part: warm-up (already moving, not counted), movement; rest at the end */
 export const LAST = { one: [1, 5, 2], all: [1, 3, 2] };
-export const STEPS = tight ? ['low'] : lean ? ['low', 'medium'] : ['low', 'medium', 'high', 'ultra'];
+export const STEPS = ['low', 'medium', 'high', 'ultra'].slice(0, tight ? 1 : snug ? 2 : 4);
 const RATES = [24, 25, 30, 48, 50, 60, 72, 75, 85, 90, 100, 120, 144, 165, 175, 180, 200, 240, 280, 300, 360, 480, 500], add = l => l.reduce((a, b) => a + b, 0);
 
 /** refresh rate of the screen (Hz) out of the times between frames in which next to nothing was drawn; null = cannot be told */
@@ -21,34 +21,33 @@ export function refreshOf(gaps) {
 }
 
 /** what one part comes to. frames: [{ gap: ms since the frame before, gpu, rayGpu: ms of the graphics card (0 = unknown), rays: of this frame, perPixel, drawn: [w, h], canvas: [w, h],
- *  open: files were arriving }], goal: frames a second to aim at, hz: refresh rate of the screen.  fps = frames / time, low = the slowest hundredth of the frames as frames a second,
+ *  open: files were arriving, rung: [number from below, how many there are, its quality] of the automatic quality }], goal: frames a second to aim at, hz: refresh rate of the screen.  fps = frames / time, low = the slowest hundredth of the frames as frames a second,
  *  late = share that took longer than one and a half times what a frame may take, long = the same for one and a half refreshes; up to 60 Hz the two are the same */
 export function tally(frames, goal = 60, hz = null) {
   const n = frames.length; if (!n) return null; const gaps = frames.map(f => f.gap), ms = add(gaps), down = [...gaps].sort((a, b) => b - a), few = Math.max(1, Math.round(n / 100)), share = f => frames.filter(f).length / n;
   const mean = k => { const l = frames.map(f => f[k]).filter(v => v > 0); return l.length ? add(l) / l.length : 0; }, usual = k => { const c = new Map(); let best = null, m = 0; for (const f of frames) { const v = f[k]; if (!v) continue; const q = (c.get(`${v}`) || 0) + 1; c.set(`${v}`, q); if (q > m) { m = q; best = [...v]; } } return best; };
   return { frames: n, seconds: ms / 1000, fps: 1000 * n / ms, low: 1000 * few / add(down.slice(0, few)), worst: down[0], late: share(f => f.gap > 1500 / goal), long: share(f => f.gap > 1500 / (hz || 60)), gpu: mean('gpu'), rayGpu: mean('rayGpu'),
-    perPixel: add(frames.map(f => f.perPixel || 0)) / n, rays: 1000 * add(frames.map(f => f.rays || 0)) / ms, drawn: usual('drawn'), canvas: usual('canvas'), open: share(f => f.open) };
+    perPixel: add(frames.map(f => f.perPixel || 0)) / n, rays: 1000 * add(frames.map(f => f.rays || 0)) / ms, drawn: usual('drawn'), canvas: usual('canvas'), rung: usual('rung'), open: share(f => f.open) };
 }
 
-/** frames a second that the model aims at: 60, with dense rays 30, and never more than the screen can show */
 /** plain name and version of the browser */
 export function browserOf(n = globalThis.navigator) {
   const b = n?.userAgentData?.brands?.find(q => !/not.a.brand|chromium/i.test(q.brand)); if (b) return `${b.brand} ${b.version}`;
   for (const [r, name] of [[/Edg(?:e|A|iOS)?\/(\d+)/, 'Microsoft Edge'], [/OPR\/(\d+)/, 'Opera'], [/SamsungBrowser\/(\d+)/, 'Samsung Internet'], [/(?:Firefox|FxiOS)\/(\d+)/, 'Firefox'], [/(?:Chrome|CriOS)\/(\d+)/, 'Chrome'], [/Version\/([\d.]+).*Safari/, 'Safari']]) { const m = r.exec(n?.userAgent || ''); if (m) return `${name} ${m[1]}`; } return '';
 }
-export const goalOf = (hz, dense) => Math.min(hz || 60, dense ? 30 : 60);
-/** what follows from the parts in motion. rows: [{ id, ...tally() }]. suggest: { quality } or { rays } or null; why: room | slow | dense | lightest; brake: 'other' = the graphics card is not what the frames wait for */
-export function verdict({ rows, quality, goal, dense = false }) {
+/** frames a second that the automatic quality holds, never more than the screen can show */ export const goalOf = hz => Math.min(hz || 60, HOLD);
+/** what follows from the parts in motion. rows: [{ id, ...tally() }], quality: the one in use, auto: nobody has picked it. suggest: { quality: 'auto' } or { rays: 'auto' } or null, because the automatic quality finds by itself what fits; why: room | slow | dense |
+ *  lightest | auto; brake: 'other' = the graphics card is not what the frames wait for */
+export function verdict({ rows, quality, goal, auto = false, dense = false }) {
   const slow = rows.reduce((a, b) => (b.fps < a.fps ? b : a)), i = STEPS.indexOf(quality), card = rows.every(r => r.gpu > 0) ? Math.max(...rows.map(r => r.gpu)) : 0, v = { ok: slow.fps >= goal * .95, worst: slow.id, fps: slow.fps, even: rows.every(r => Math.round(r.fps) === Math.round(slow.fps)), suggest: null, why: '', brake: '' };
-  if (v.ok) { if (card && card < 500 / goal && i >= 0 && i < STEPS.length - 1) { v.suggest = { quality: STEPS[i + 1] }; v.why = 'room'; } return v; }
-  const far = slow.gpu > 0 ? slow.gpu > 2000 / goal : slow.fps < goal * .45; // half of the pictures is what a frame gets that misses its refresh by a little: the time of the card tells more
+  if (v.ok) { if (!auto && i >= 0 && i < STEPS.length - 1 && (card ? card < 500 / goal : slow.fps >= FAST)) { v.suggest = { quality: 'auto' }; v.why = 'room'; } return v; }
   if (slow.gpu > 0 && slow.gpu < 700 / goal) v.brake = 'other'; // measured against the time a frame may take: one that just misses a refresh waits for the next
-  if (dense) { v.suggest = { rays: 'auto' }; v.why = 'dense'; } else if (i > 0) { v.suggest = { quality: STEPS[Math.max(0, i - (far ? 2 : 1))] }; v.why = 'slow'; } else v.why = 'lightest'; return v;
+  if (dense && !auto) { v.suggest = { rays: 'auto' }; v.why = 'dense'; } else if (auto ? slow.rung?.[0] > 1 : i > 0) { v.why = auto ? 'auto' : 'slow'; if (!auto) v.suggest = { quality: 'auto' }; } else v.why = 'lightest'; return v;
 }
-/** all qualities were measured: the best one that reaches the goal everywhere, else the fastest. sets: [{ quality, rows }] from low to ultra */
+/** all qualities were measured: the best one that reaches the goal everywhere, else the fastest. sets: [{ quality, rows }] from low to ultra, now: the one that is picked */
 export function choose(sets, now, goal) {
   const l = sets.map(s => ({ ...verdict({ rows: s.rows, quality: s.quality, goal }), quality: s.quality })), good = l.filter(v => v.ok).at(-1), pick = good || l.reduce((a, b) => (b.fps > a.fps ? b : a));
-  return { ok: !!good, best: pick.quality, worst: pick.worst, fps: pick.fps, even: pick.even, suggest: pick.quality === now ? null : { quality: pick.quality }, why: good ? 'best' : 'none', brake: good ? '' : pick.brake };
+  return { ok: !!good, best: pick.quality, worst: pick.worst, fps: pick.fps, even: pick.even, suggest: pick.quality === now || now === 'auto' ? null : { quality: 'auto' }, why: good ? 'best' : 'none', brake: good ? '' : pick.brake };
 }
 
 // --- 2. the run ---------------------------------------------------------------------------------------------------------------------------------
@@ -81,7 +80,7 @@ export function createBenchmark(app) {
   }
   /** ms of the graphics card for a picture. The clock of the ray module goes first: density and resolution are steered by it, and it stands still while the passes are timed. Those are only used where no rays run */
   const card = () => { const q = rays(), p = passes(); return p?.profile ? { gpu: add(Object.values(p.gpu)), rayGpu: 0 } : q.step >= 0 ? { gpu: q.frame || 0, rayGpu: q.gpu || 0 } : { gpu: 0, rayGpu: 0 }; };
-  const note = gap => { const q = rays(), s = window.__STATS || {}; return { gap, ...card(), rays: q.raysPerFrame || 0, perPixel: q.perPixel || 0, drawn: s.drawn, canvas: s.canvas, open: ctx.assets?.pending > 0 }; };
+  const note = gap => { const q = rays(), s = window.__STATS || {}; return { gap, ...card(), rays: q.raysPerFrame || 0, perPixel: q.perPixel || 0, drawn: s.drawn, canvas: s.canvas, rung: ctx.ladder?.on ? [ctx.ladder.n, ctx.ladder.of, ctx.ladder.rung.group] : null, open: ctx.assets?.pending > 0 }; };
   /** lets frames go by until each(ms since the first, gap) is content */
   const until = (r, each) => Promise.race([r.halt, new Promise(ok => { let from = null; r.each = (ts, gap) => { if (from === null) from = ts; else if (each(ts - from, gap)) { r.each = null; ok(); } }; })]);
 
@@ -91,7 +90,7 @@ export function createBenchmark(app) {
     try { await until(r, (ms, gap) => { gaps.push(gap); return (ms > 500 && gaps.length > 24) || ms > 1500 * brief + 200; }); } finally { if (own && p.source === own) p.source = was; } return refreshOf(gaps.slice(3));
   }
   /** until the files of the place have arrived and nothing is being put together (ctx.assets counts both); the ray tracer asks for a new room a moment later */
-  async function ready(r) { let from = 0, n = 0; await until(r, ms => { if (ctx.assets?.pending > 0) { from = n = 0; if (ui.get('bench').state !== 'load') show({ state: 'load' }); } else { n++; from ||= ms; } return (n > (speed < 1 ? 2 : 8) && ms - from > 600 * brief) || ms > 60000; }); }
+  async function ready(r) { let from = 0, n = 0; await until(r, ms => { if (ctx.assets?.pending > 0 || ctx.ladder?.waiting /* for the shaders of another quality */) { from = n = 0; if (ui.get('bench').state !== 'load') show({ state: 'load' }); } else { n++; from ||= ms; } return (n > (speed < 1 ? 2 : 8) && ms - from > 600 * brief) || ms > 60000; }); }
 
   /** a view for this frame, through the lens of navigation */
   function aim(v) {
@@ -129,9 +128,9 @@ export function createBenchmark(app) {
       if (asked || ctx.deterministic || (run && !run.over)) return null; if (ui.get('photo') === 'running') { app.toast(t('bench.photo')); return null; } ui.set({ sheet: null }); asked = true; await home; asked = false; // the camera may still be on its way back
       let no = null; const r = run = { kind, at: null, raf: 0, each: null, way: null, next: null, leave: null, u: 0, clock: false, profile: !!passes()?.profile, over: '', halt: new Promise((_, f) => { no = f; }) }, s = store.get(), quality = ctx.quality?.name || 'high', dense = s.rays === 'dense' && !!ctx.rtfx?.stats;
       const keep = { pose: cam.pose(), mode: s.mode, spin: cam.spin, model: pick(s, MODEL), shown: pick(ui.get(), SHOWN) }, away = () => document.hidden && r.stop('away'), lost = () => r.stop('fail'); r.halt.catch(() => {}); r.stop = why => { if (!r.over) { r.over = why; r.each = null; no(STOP); } };
-      document.addEventListener('visibilitychange', away); ctx.canvas?.addEventListener('webglcontextlost', lost); window.__BENCH = null; ui.set({ bench: { kind, part: '', state: 'screen', quality: '', done: 0, of: 1, sec: 0 } }); app.clock.stop(); if (s.mode === 'tour') cam.stopTour(); cam.spin = false; r.raf = requestAnimationFrame(tick); let out = null;
+      document.addEventListener('visibilitychange', away); ctx.canvas?.addEventListener('webglcontextlost', lost); window.__BENCH = null; ui.set({ bench: { kind, part: '', state: 'screen', quality: '', done: 0, of: 1, sec: 0 } }); app.clock.stop(); if (s.mode === 'tour') cam.stopTour(); cam.spin = false; if (kind === 'all') ctx.ladder?.hold(true, true); /* the best rung of every quality; otherwise the automatic quality works on, as on a visit */ r.raf = requestAnimationFrame(tick); let out = null;
       try {
-        const hz = await refresh(r), list = await Promise.race([r.halt, ways(ctx)]), goal = goalOf(hz, dense), sets = (kind === 'all' ? STEPS : [quality]).map(q => ({ quality: q, rows: [], rest: null }));
+        const hz = await refresh(r), list = await Promise.race([r.halt, ways(ctx)]), goal = goalOf(hz), sets = (kind === 'all' ? STEPS : [quality]).map(q => ({ quality: q, rows: [], rest: null }));
         store.set({ time: ctx.shots?.dusk_corner?.time ?? 19.45, weather: 'clear', lights: 'auto', ev: 0, level: null, office: null, cutaway: null, explode: 0 });
         for (const [i, way] of list.entries()) {
           show({ part: way.id, state: 'go', done: 0, of: sets.length, sec: 0 }); await go(r, way);
@@ -141,11 +140,11 @@ export function createBenchmark(app) {
           }
         }
         const auto = keep.model.quality === 'auto', facts = { kind, speed, card: cardOf(ctx.renderer), browser: browserOf(), screen: globalThis.screen?.width > 0 ? [globalThis.screen.width, globalThis.screen.height] : null, ratio: globalThis.devicePixelRatio || 1, load: { ...load, start: globalThis.__START ? { ...globalThis.__START } : null }, quality, auto, rays: ctx.rtfx?.stats ? s.rays : 'none', hz, goal, canvas: kind === 'one' ? sets[0].rows[0].canvas : null };
-        out = kind === 'all' ? { ...facts, sets, ...choose(sets, quality, goal) } : { ...facts, parts: [...sets[0].rows, sets[0].rest], ...verdict({ rows: sets[0].rows, quality, goal, dense }) }; self.result = out; window.__BENCH = { ...plain(out), sentence: sentence(out) };
+        out = kind === 'all' ? { ...facts, sets, ...choose(sets, keep.model.quality, goal) } : { ...facts, parts: [...sets[0].rows, sets[0].rest], ...verdict({ rows: sets[0].rows, quality, goal, auto, dense }) }; self.result = out; window.__BENCH = { ...plain(out), sentence: sentence(out) };
         r.over = 'done';
       } catch (e) { if (e !== STOP) { r.over = 'fail'; ctx.report?.('ui.benchmark', e); } }
       cancelAnimationFrame(r.raf); r.each = null; if (passes()) passes().profile = r.profile; document.removeEventListener('visibilitychange', away); ctx.canvas?.removeEventListener('webglcontextlost', lost);
-      home = back(r, keep).then(() => { if (run === r) run = null; }); document.querySelector('#ui [data-k=bench]')?.focus({ preventScroll: true }); if (out) app.act.sheet('bench'); else app.toast(t(r.over === 'away' ? 'bench.away' : r.over === 'fail' ? 'bench.fail' : 'bench.ended')); return out;
+      ctx.ladder?.hold(false); home = back(r, keep).then(() => { if (run === r) run = null; }); document.querySelector('#ui [data-k=bench]')?.focus({ preventScroll: true }); if (out) app.act.sheet('bench'); else app.toast(t(r.over === 'away' ? 'bench.away' : r.over === 'fail' ? 'bench.fail' : 'bench.ended')); return out;
     },
     stop(why = 'user') { run?.stop(why); },
     /** every frame, after navigation has placed its own camera */
@@ -157,7 +156,7 @@ export function createBenchmark(app) {
 const plain = o => JSON.parse(JSON.stringify(o, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)));
 
 // --- 3. what is shown ---------------------------------------------------------------------------------------------------------------------------
-const size = s => (s ? ltr(`${s[0]} × ${s[1]}`) : '–'), q = name => t(lean && name === 'medium' ? 'q.whole' : `q.${name}`), rate = v => num(v, v < 10 ? 1 : 0); // frames a second
+const size = s => (s ? ltr(`${s[0]} × ${s[1]}`) : '–'), q = name => t(`q.${name}`), rate = v => num(v, v < 10 ? 1 : 0); // frames a second
 /** the result in one plain sentence */
 export function sentence(R) {
   const n = rate(R.fps), part = t(`bench.${R.worst}`), next = R.suggest && (R.suggest.rays ? t('bench.tryRays') : t('bench.try', { q: q(R.suggest.quality) }));
@@ -166,7 +165,7 @@ export function sentence(R) {
 }
 /** [label, value] of everything that is known about a part, beside the frames a second. At rest frames are meant to take longer, so none is late */
 function details(p, R) {
-  return [[t('bench.low'), rate(p.low)], p.id !== 'rest' && [t('bench.late'), `${num(p.late * 100, 1)}%`], p.id !== 'rest' && R.hz > R.goal * 1.1 && [t('bench.long'), `${num(p.long * 100, 1)}%`], p.gpu > 0 && [t('bench.gpu'), t(p.rayGpu > 0 ? 'bench.msRays' : 'bench.ms', { a: num(p.gpu, 1), b: num(p.rayGpu, 1) })], p.drawn && [t('bench.drawn'), t('bench.of', { a: size(p.drawn), b: size(p.canvas) })],
+  return [p.rung && [t('quality'), t('q.step', { q: q(p.rung[2]), n: p.rung[0], of: p.rung[1] })], [t('bench.low'), rate(p.low)], p.id !== 'rest' && [t('bench.late'), `${num(p.late * 100, 1)}%`], p.id !== 'rest' && R.hz > R.goal * 1.1 && [t('bench.long'), `${num(p.long * 100, 1)}%`], p.gpu > 0 && [t('bench.gpu'), t(p.rayGpu > 0 ? 'bench.msRays' : 'bench.ms', { a: num(p.gpu, 1), b: num(p.rayGpu, 1) })], p.drawn && [t('bench.drawn'), t('bench.of', { a: size(p.drawn), b: size(p.canvas) })],
     p.perPixel > 0 && [t('bench.perPixel'), num(p.perPixel, 2)], p.rays > 0 && [t('bench.mrays'), num(p.rays / 1e6, p.rays < 1e7 ? 1 : 0)]].filter(Boolean);
 }
 /** how long the start took, in seconds after the page was opened. main.js keeps the steps in window.__START; one that is missing was not finished when the test ended */
@@ -174,7 +173,7 @@ const begin = l => {
   const first = l?.start?.picture || l?.first, sec = a => t('bench.sec', { a: num(a, 1) }); if (!(first > 0)) return ''; const steps = l.start ? ['modules', 'files', 'shaders'].map(k => `${t(`bench.step.${k}`)} ${l.start[k] > 0 ? sec(l.start[k]) : t('bench.step.open')}`).join(', ') : '';
   return `${sec(first)}${steps && ` (${steps})`}${l.all > 0 ? `, ${t('bench.step.all', { a: num(l.all, 1) })}` : ''}`;
 };
-const facts = R => [R.card && [t('q.card'), R.card === 'soft' ? t('q.soft') : ltr(R.card)], R.browser && [t('bench.browser'), ltr(R.browser)], R.kind === 'one' && [t('quality'), R.auto ? `${q(R.quality)} (${q('auto')})` : q(R.quality)], R.kind === 'one' && R.rays !== 'none' && [t('rays'), t(`rays.${R.rays}`)], [t('bench.screen'), [R.screen && size(R.screen), R.ratio && t('bench.ratio', { n: num(R.ratio, 2) }), R.hz && ltr(`${R.hz} Hz`)].filter(Boolean).join(', ') || t('bench.unknown')], R.canvas && [t('bench.canvas'), size(R.canvas)], begin(R.load) && [t('bench.start.time'), begin(R.load)]].filter(Boolean).map(([k, v]) => [k[0].toUpperCase() + k.slice(1), v]);
+const facts = R => [R.card && [t('q.card'), R.card === 'soft' ? t('q.soft') : ltr(R.card)], R.browser && [t('bench.browser'), ltr(R.browser)], R.kind === 'one' && [t('quality'), R.auto ? q('auto') : q(R.quality)], R.kind === 'one' && R.rays !== 'none' && [t('rays'), t(`rays.${R.rays}`)], [t('bench.screen'), [R.screen && size(R.screen), R.ratio && t('bench.ratio', { n: num(R.ratio, 2) }), R.hz && ltr(`${R.hz} Hz`)].filter(Boolean).join(', ') || t('bench.unknown')], R.canvas && [t('bench.canvas'), size(R.canvas)], begin(R.load) && [t('bench.start.time'), begin(R.load)]].filter(Boolean).map(([k, v]) => [k[0].toUpperCase() + k.slice(1), v]);
 /** the result as text for a chat */
 export function report(R) {
   const line = p => `${t(`bench.${p.id}`)}: ${t('bench.fps', { n: rate(p.fps) })} | ${[...details(p, R), ...split(p)].map(([k, v]) => `${k}: ${v}`).join(' | ')}`, split = p => { const l = Object.entries(p.passes || {}).filter(q => q[1] >= .05); return l.length ? [[t('bench.passes'), ltr(l.map(([k, v]) => `${k === 'afterPrepass' ? 'rays' : k} ${num(v, 1)}`).join(', '))]] : []; }; // the passes keep the names of the renderer; the rays run after the prepass
@@ -182,8 +181,8 @@ export function report(R) {
 }
 /** what else one should know about the result, the most important first */
 function hints(R) {
-  const rows = R.kind === 'all' ? R.sets.flatMap(s => s.rows) : R.parts.filter(p => p.id !== 'rest'), slow = rows.find(p => p.id === R.worst && p.fps === R.fps), calm = R.kind === 'one' && R.parts.find(p => p.id === 'rest');
-  return [R.card === 'soft' && t('bench.soft'), R.brake && slow && t('bench.brake', { a: num(slow.gpu, 1), b: num(1000 / slow.fps, 1) }), R.why === 'lightest' && t('bench.lightest'), rows.some(p => p.open > .1) && t('bench.files'), calm && R.rays !== 'none' && calm.rays > 0 && calm.fps < R.goal * .9 && t('bench.calm'),
+  const rows = R.kind === 'all' ? R.sets.flatMap(s => s.rows) : R.parts.filter(p => p.id !== 'rest'), slow = rows.find(p => p.id === R.worst && p.fps === R.fps);
+  return [R.card === 'soft' && t('bench.soft'), R.brake && slow && t('bench.brake', { a: num(slow.gpu, 1), b: num(1000 / slow.fps, 1) }), R.why === 'lightest' && t('bench.lightest'), R.why === 'auto' && !R.brake && t('bench.auto'), rows.some(p => p.open > .1) && t('bench.files'),
     R.card !== 'soft' && !rows.some(p => p.gpu > 0) && t('bench.nocard'), rows.some(p => p.late > 0) && t('bench.lateNote', { ms: num(1500 / R.goal, 1) })].filter(Boolean).slice(0, 4);
 }
 

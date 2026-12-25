@@ -17,7 +17,7 @@ function pick(p, list, scale = 1, within = null) {
   for (const q of list) for (const t of q.t) for (let c = 0; c < 3; c++) { const v = I[t * 3 + c]; let j = at.get(v); if (j === undefined) { at.set(v, j = src.length); src.push(v); const at3 = k => [0, 1, 2].map(a => { const m = (q.lo[a] + q.hi[a]) / 2; return m + (p.position[v * 3 + a] - m) * k; }); let k = scale, x = at3(k); if (within) while (k > 1 && !within(x)) x = at3(k = Math.max(1, k - .1)); pos.push(...x); } idx[k++] = j; }
   return gather(p, src, new Float32Array(pos), idx);
 }
-function gather(p, src, position, index) { const take = (A, s) => { if (!A) return undefined; const B = new A.constructor(src.length * s); src.forEach((v, i) => { for (let c = 0; c < s; c++) B[i * s + c] = A[v * s + c]; }); return B; }; return { ...p, position, normal: take(p.normal, 4), index, ids: take(p.ids, 2), uv: take(p.uv, 2), color: take(p.color, 4) }; }
+export function gather(p, src, position, index) { const take = (A, s) => { if (!A) return undefined; const B = new A.constructor(src.length * s); src.forEach((v, i) => { for (let c = 0; c < s; c++) B[i * s + c] = A[v * s + c]; }); return B; }; return { ...p, position, normal: take(p.normal, 4), index, ids: take(p.ids, 2), uv: take(p.uv, 2), color: take(p.color, 4) }; }
 
 /** is a point inside of the crown? How far it reaches from its axis in 16 directions at 12 heights: a crown is a cloud with cuts, not a box, and its outline is all that a mirror shows of a tree far away */
 function crown(p) {

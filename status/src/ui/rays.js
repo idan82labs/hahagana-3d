@@ -14,13 +14,14 @@ export const rayStats = ctx => { const r = ctx.rtfx; return r?.stats && r.enable
 export const gathered = ctx => { const n = rayStats(ctx)?.collected, top = ctx.rtfx?.settings?.average?.[1]; return Number.isFinite(n) ? Math.min(n, top > 0 ? top : n) : undefined; };
 
 /** keeps ui.traced up to date: are rays at work? To be called about twice a second. Seen once is enough; another quality has to show it again, and gets a
- *  moment for it (shaders are built anew). `rate` is the surest sign: the others may be 0 in a picture without mirrors, or left over from before */
+ *  moment for it (shaders are built anew). `rate` is the surest sign: the others may be 0 in a picture without mirrors, or left over from before. The automatic
+ *  quality may leave the rays out for a while: only after 20 seconds without them wet weather goes (index.js) */
 export function rayWatch({ ctx, ui }) {
   let seen = false, gap = 0, tier = null;
   return () => {
-    const q = rayStats(ctx), now = ctx.quality?.name, n = q && (q.rate ?? q.perPixel ?? q.collected); if (!q || now !== tier) { seen = false; gap = 0; } tier = now;
-    if (q && (n === undefined || n > 0)) seen = true; else gap++;
-    const on = seen || (!!q && gap < 6 && ui.get('traced')); if (on !== ui.get('traced')) ui.set({ traced: on });
+    const q = rayStats(ctx), now = ctx.quality?.name, n = q && (q.rate ?? q.perPixel ?? q.collected), climbs = !!ctx.ladder?.on, wait = climbs && ctx.store.get('quality') === 'auto' ? 40 : 6; if (!q || now !== tier) { seen = false; gap = 0; } tier = now;
+    if (q && (n === undefined || n > 0)) { seen = true; gap = 0; } else if (++gap >= 40 && climbs) seen = false;
+    const on = seen || (!!q && gap < wait && ui.get('traced')); if (on !== ui.get('traced')) ui.set({ traced: on });
   };
 }
 

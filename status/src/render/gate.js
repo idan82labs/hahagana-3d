@@ -8,12 +8,12 @@
 // screen, in a tenth of a second later. After such a frame the page waits for the card, so that nothing piles up.
 // Other computers do without: their browsers have no such limit, the many cores are faster when they get everything at once, and a hole in the picture would be worse than a short wait.
 
-const MOST = 8, SPAN = { loading: 1000, open: 100 } /* ms that new things of one frame may take */;
+const SPAN = { loading: 1000, open: 100 } /* ms that new things of one frame may take */;
 const now = () => performance.now(), list = m => (Array.isArray(m) ? m : [m]);
 
-/** renderer, gl, cam: as in the pipeline; scene: the one that its frames are drawn with; at(target, run): calls run() in the state of the renderer in which programs are made while drawing; links: how many programs may be on their way */
-export function createGate({ renderer, gl, cam, scene, at, links = 3 }) {
-  const forms = new WeakMap(), names = new Map(), drawn = new Set(), linking = new Set(), want = [], cast = new Set(); let known = new WeakMap(), life = 0 /* number of the graphics context */, fresh = 0, room = 2, begun = 0;
+/** renderer, gl, cam: as in the pipeline; scene: the one that its frames are drawn with; at(target, run): calls run() in the state of the renderer in which programs are made while drawing; links: how many programs may be on their way; most: how many new things a frame may show (with WebGPU many: the pipelines are made and used once before anything asks for them, src/wg/layer.js) */
+export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8 }) {
+  const forms = new WeakMap(), names = new Map(), drawn = new Set(), linking = new Set(), want = [], cast = new Set(); let known = new WeakMap(), life = 0 /* number of the graphics context */, fresh = 0, room = most > 8 ? most : 2, begun = 0;
   const S = { /** seconds behind the loading screen may be longer */ loading: true, /** things in the view that are still missing */ waiting: 0, /** programs, first draws */ programs: 0, first: 0, /** longest wait for the card after a frame, ms */ longest: 0 };
 
   /** the arrays of a geometry, as a number: together with the program they decide about the code for the chip */
@@ -61,7 +61,7 @@ export function createGate({ renderer, gl, cam, scene, at, links = 3 }) {
     /** after the frame has been sent: waits until the card has taken in what was new */
     after() {
       if (!fresh) return; const t = now(); gl.getError(); const end = now(); S.longest = Math.max(S.longest, Math.round(end - t));
-      const next = Math.floor(SPAN[S.loading ? 'loading' : 'open'] * fresh / Math.max(1, end - begun)); room = Math.min(MOST, room * 2, Math.max(1, next)); fresh = 0;
+      const next = Math.floor(SPAN[S.loading ? 'loading' : 'open'] * fresh / Math.max(1, end - begun)); room = Math.min(most, room * 2, Math.max(1, next)); fresh = 0;
     },
     /** makes programs ahead of time, a few at once. meshes: with the materials that they will be drawn with; resolves when all are there */
     async prepare(meshes) {

@@ -48,6 +48,18 @@ impl RtBuilder {
     }
 }
 
+/// A coarser copy of a mesh (slim.rs). Result: vertices, triangles, then per vertex the one of the mesh whose attributes it has, places (bits of x y z), corners of the triangles
+#[wasm_bindgen]
+pub fn slim(p: &[f32], tri: &[u32], uv: &[f32], error: f32, tiny: f32) -> Vec<u32> {
+    let s = crate::slim::slim(p, tri, uv, error, tiny);
+    let mut out = Vec::with_capacity(2 + s.src.len() * 4 + s.tri.len());
+    out.extend([s.src.len() as u32, s.tri.len() as u32 / 3]);
+    out.extend(&s.src);
+    out.extend(s.p.iter().map(|v| v.to_bits()));
+    out.extend(&s.tri);
+    out
+}
+
 /// Luminaires of a floor as lights (lights.rs)
 #[wasm_bindgen]
 pub struct RtLights {

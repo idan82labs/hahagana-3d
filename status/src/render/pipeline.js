@@ -162,7 +162,7 @@ export async function create(ctx) {
     void main() { if (uLevel == 0) { ivec2 p = ivec2(gl_FragCoord.xy); float d = texelFetch(uSceneDepth, p, 0).r; vec3 v = texelFetch(uSrc, p, 0).rgb; o = vec4(v.r + v.g + v.b < 1e6 ? clamp(v, 0., 3e4) : vec3(0.) /* one value that is not finite would whiten a whole block of the coarse levels */, isSkyDepth(d) ? 6e4 : clamp(linearDepth(d), 1e-3, 6e4)); return; }
       vec4 c = t(0., 0.) * 4. + t(-1., -1.) + t(1., -1.) + t(-1., 1.) + t(1., 1.) + 2. * (t(-1., 0.) + t(1., 0.) + t(0., -1.) + t(0., 1.)); o = vec4(c.rgb / 16., 16. / c.a); }`, { uSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uLevel: { value: 0 } });
   /** phones and Macs: things whose shaders are not ready yet stay out of the picture (gate.js), null on other computers. ?gate=1 | 0 for tests */
-  const gate = (params?.has('gate') ? params.get('gate') !== '0' : lean || apple(gl)) ? createGate({ renderer, gl, cam, scene: driver, links: lean ? 3 : 6, at(screen, run) { const D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); renderer.setRenderTarget(screen ? null : T.hdr); if (reversed) D.setReversed(true); try { run(); } finally { D.setReversed(rev); renderer.setRenderTarget(was); } } }) : null;
+  const gate = (params?.has('gate') ? params.get('gate') !== '0' : lean || apple(gl)) ? createGate({ renderer, gl, cam, scene: driver, links: ctx.wg ? 48 : lean ? 3 : 6, most: ctx.wg ? 48 : 8, at(screen, run) { const D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); renderer.setRenderTarget(screen ? null : T.hdr); if (reversed) D.setReversed(true); try { run(); } finally { D.setReversed(rev); renderer.setRenderTarget(was); } } }) : null;
   const onTop = it => !!it.top, shade = it => shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); ctx.events?.addEventListener('ready', () => { if (gate) gate.stats.loading = false; });
   let down = [];
   const sizes = gfx.sizes((w, h, two) => {
@@ -265,8 +265,8 @@ export async function create(ctx) {
   let distant = false, late = false, stale = false; const NO_RAYS = new THREE.Vector4(0, 0, 0, -1);
   function drawDistant() {
     const ao = G.uAOTex.value, rays = G.uRtfxOn.value, held = G.uPull.value, far = it => it.seen && (it.mesh.userData.far || it.mesh.userData.sky); G.uAOTex.value = white; G.uRtfxOn.value = NO_RAYS; G.uPull.value = 1;
-    renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); for (const it of lists.opaque) if (it.depth && far(it)) one(it, cam, it.depth);
-    renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, false, false); for (const it of lists.opaque) if (far(it)) one(it, cam, it.mesh.material); for (const it of lists.blend) if (far(it)) one(it, cam, it.mesh.material);
+    if (!short) { renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); for (const it of lists.opaque) if (it.depth && far(it)) one(it, cam, it.depth); }
+    renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, short, false); for (const it of lists.opaque) if (far(it)) one(it, cam, it.mesh.material); for (const it of lists.blend) if (far(it)) one(it, cam, it.mesh.material);
     G.uAOTex.value = ao; G.uRtfxOn.value = rays; G.uPull.value = held;
   }
   function frame() {

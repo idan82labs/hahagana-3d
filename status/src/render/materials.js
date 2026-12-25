@@ -116,7 +116,7 @@ export async function create(ctx) {
   const light = createLight(ctx, U, nOff, maps, data.subarray(cap * TEXELS * 4)), [bake] = await Promise.all([createBake(ctx, U, maps), light.ready, maps.ready]);
 
   // ================================================================ materials
-  const cache = new Map(), white = px1(255, 255, 255), flatN = px1(128, 128, 255), neutral = px1(255, 128, 255), atlases = new Map(), QN = { low: 0, medium: 1, high: 2, ultra: 3 }, dbg = { albedo: 1, normal: 2, rough: 3, ao: 4, height: 5, light: lite ? 5 : 0, mirror: lite ? 6 : 0, kind: lite ? 7 : 0, plain: lite ? 8 : 0 }[params?.get('mat')];
+  const cache = new Map(), white = px1(255, 255, 255), flatN = px1(128, 128, 255), neutral = px1(255, 128, 255), atlases = new Map(), QN = { low: 0, medium: lean ? 1 : 2, high: 2, ultra: 2 } /* only low has other shaders: a change between the rest compiles nothing (core/climb.js) */, dbg = { albedo: 1, normal: 2, rough: 3, ao: 4, height: 5, light: lite ? 5 : 0, mirror: lite ? 6 : 0, kind: lite ? 7 : 0, plain: lite ? 8 : 0 }[params?.get('mat')];
   const mainText = lite ? liteFragment(chunks) : uberMain(chunks), mainVertex = lite ? liteVertex(chunks) : uberVertex, glassText = glassFallback(chunks), exact = exactMath(renderer.getContext());
   function atlas(name) { // foliage atlases: assets/plants/<atlas>_{albedo,normal,arh}.ktx2
     if (atlases.has(name)) return atlases.get(name); const a = { uAtlasAlb: { value: white }, uAtlasNrm: { value: flatN }, uAtlasArh: { value: neutral } }; atlases.set(name, a);

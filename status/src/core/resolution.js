@@ -1,4 +1,4 @@
-// How many pixels are drawn per frame. Pure arithmetic without WebGL, test: test/resolution.mjs
+// How many pixels are drawn per frame, where the automatic quality (climb.js) does not decide: with ?ladder=0. Otherwise only the count of frames at rest is kept here (follow). Pure arithmetic without WebGL, test: test/resolution.mjs
 // - The canvas always has the real pixels of the screen, up to the pixel budget of the quality (TIERS.px). The browser never has to enlarge a small picture.
 // - The view rests: every pixel is drawn, and the resolve (render/taa.js) collects samples until the picture is finished. The frame rate may drop to REST here, nothing moves.
 // - The view moves: as many pixels as fit into the frame time, never fewer than TIERS.css per CSS pixel; the resolve brings them back to the size of the screen.
@@ -22,6 +22,8 @@ export function createResolution() {
   const mean = a => { const b = [...a].sort((x, y) => x - y), n = Math.max(1, Math.floor(b.length * .9)); let t = 0; for (let i = 0; i < n; i++) t += b[i]; return t / n; };
   return {
     state: s,
+    /** The automatic quality decides (climb.js): the shares of its rung, moving and at rest */
+    follow({ moving, move, rest }) { s.calm = moving ? 0 : s.calm + 1; s.move = move; s.rest = rest; return s.scale = s.calm >= CALM ? rest : move; },
     /** once per frame. dt: ms since the last frame, js: ms that our own code took, moving: the camera moves, ratio: canvas pixels per CSS pixel, pixels: of the canvas in millions,
      *  goal: length of a frame that is aimed at, spare: the ray density can still give time back (it goes first), gpu: measured ms of the graphics card, 0 = unknown, loading: files are arriving */
     step({ dt, js = 0, moving, tier, name, ratio = 1, pixels = 1, goal = 1000 / 60, spare = false, gpu = 0, loading = false }) {

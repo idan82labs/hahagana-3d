@@ -3,13 +3,13 @@ import { createLayer } from './layer.js';
 const WANTED = ['shader-f16', 'subgroups', 'timestamp-query', 'texture-compression-astc', 'texture-compression-etc2', 'texture-compression-bc', 'rg11b10ufloat-renderable', 'float32-filterable', 'indirect-first-instance', 'bgra8unorm-storage'];
 const MOST = ['maxTextureDimension2D', 'maxTextureArrayLayers', 'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage', 'maxStorageBuffersPerShaderStage', 'maxStorageTexturesPerShaderStage', 'maxStorageBufferBindingSize', 'maxBufferSize', 'maxUniformBufferBindingSize', 'maxVertexBuffers', 'maxInterStageShaderVariables', 'maxInterStageShaderComponents' /* Safari up to 26: 64 unless asked for */, 'maxColorAttachmentBytesPerSample', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup', 'maxComputeWorkgroupSizeX', 'maxComputeWorkgroupSizeY'];
 
-/** why: receives the reason when there is none */
-export async function open(canvas, { report, why = () => {} } = {}) {
-  if (!navigator.gpu) return why('no WebGPU in this browser'), null;
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null); if (!adapter) return why('no adapter'), null;
+/** why: receives the reason when there is none; fail: something will never be drawn (a shader without translation, a refused pipeline, no memory): better to start again with WebGL */
+export async function open(canvas, { report, why = () => {}, fail = () => {} } = {}) {
+  if (!navigator.gpu) return why('no WebGPU in this browser'), null; const soon = p => Promise.race([p, new Promise(ok => setTimeout(ok, 10e3, null))]); // a browser that never answers must not hold the page
+  const adapter = await soon(navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null)); if (!adapter) return why('no adapter'), null;
   const requiredLimits = {}; for (const k of MOST) if (adapter.limits[k] !== undefined) requiredLimits[k] = adapter.limits[k];
-  const requiredFeatures = WANTED.filter(f => adapter.features.has(f)), [device, pack] = await Promise.all([adapter.requestDevice({ requiredFeatures, requiredLimits }).catch(e => (why(String(e)), null)), fetch('assets/wg/programs.json').then(r => (r.ok ? r.json() : null)).catch(() => null)]);
-  if (!device || !pack) return why(device ? 'no translated shaders' : 'no device'), null; const layer = createLayer({ canvas, device, adapter, pack, report, keep: /[?&]wgrec\b/.test(location.search) }), has = f => device.features.has(f); let renderer = null, frame = 0, busy = 0, idle = 0, ms = 0; layer.prepare({ lanes: 4 }).catch(e => report('webgpu', e));
+  const requiredFeatures = WANTED.filter(f => adapter.features.has(f)), [device, pack] = await Promise.all([soon(adapter.requestDevice({ requiredFeatures, requiredLimits }).catch(e => (why(String(e)), null))), fetch('assets/wg/programs.json').then(r => (r.ok ? r.json() : null)).catch(() => null)]);
+  if (!device || !pack) return why(device ? 'no translated shaders' : 'no device'), null; const layer = createLayer({ canvas, device, adapter, pack, report, fail, keep: /[?&]wgrec\b/.test(location.search) }), has = f => device.features.has(f); let renderer = null, frame = 0, busy = 0, idle = 0, ms = 0; layer.prepare({ lanes: 4 }).catch(e => report('webgpu', e));
   return {
     device, queue: device.queue, adapter, gl: layer.gl, layer, limits: device.limits, has: { f16: has('shader-f16'), subgroups: has('subgroups'), stamps: has('timestamp-query'), rg11: has('rg11b10ufloat-renderable'), astc: has('texture-compression-astc'), floatFilter: has('float32-filterable') },
     /** main.js, as soon as there is a renderer. A frame is only started when at most one other is under way: nobody else holds the page back, and work that piles up is felt as delay */

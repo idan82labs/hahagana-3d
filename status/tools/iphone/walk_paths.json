@@ -1,0 +1,3 @@
+[
+  ["paths", "new Promise(r => { const i = setInterval(() => { if (window.__RESULT?.done) { clearInterval(i); r(window.__RESULT); } }, 500); })", 500]
+]

@@ -10,4 +10,5 @@ pub mod optimize;
 #[cfg(feature = "photo")]
 pub mod photo;
 pub mod scene;
+pub mod slim;
 pub mod trace;

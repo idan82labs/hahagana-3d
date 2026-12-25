@@ -1,4 +1,9 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 16: does real Safari on GitHub's virtual Macs offer WebGPU once its own switch for virtual machines is on (WebKitAllowWebGPUOnVMs, set by measure.mjs)?
-webgpu in Safari 15 | | --mac --page wgpu.html --walk walk_none.json --seconds 60 --limit 120 | macos-15
-webgpu in Safari 26 | | --mac --page wgpu.html --walk walk_none.json --seconds 60 --limit 120 | macos-26
+# round 17: the whole phone version in real Safari through WebGPU (only macos-26 has it), every view with a picture, what a frame costs; the same views with WebGL to compare; how fast the path tracer of phones is
+tour in Safari WebGPU | wg=2&wgrec=1&lean=1&q=medium | --mac --spy tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+tour in Chrome WebGPU with rays | wg=2&wgrec=1&lean=1&q=medium&rayparts=1 | --chrome --spy tour.js --walk walk_none.json --limit 900 | macos-15
+tour in Safari WebGL | wg=0&lean=1&q=medium | --mac --spy tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-15
+cost in Safari WebGPU | wg=2&lean=1&q=medium&views=dusk,lobby,floor4 | --mac --spy perf.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+cost in Chrome pass by pass | wg=2&lean=1&q=medium&rayparts=1&views=dusk,lobby,floor4,office,day | --chrome --spy perf.js --walk walk_none.json --limit 900 | macos-15
+paths in Safari | slots=65536&seconds=10 | --mac --page paths.html --walk walk_none.json --seconds 400 --limit 400 | macos-26
+paths in Chrome | slots=65536,131072,32768&seconds=10 | --chrome --page paths.html --walk walk_paths.json --limit 400 | macos-15
