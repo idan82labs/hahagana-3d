@@ -87,7 +87,7 @@ models that must not be shown without their light), and `pipeline/bake/install.p
 4. `rt-bake pack`: volume (with the colour of the daylight for every point; with `--packed` 1.8 instead of 4.6 MB, brightness exact, directions at most 2 of 255 apart) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
    layout id differs from that in the GLB are left out, and the app checks the id again.
 
-Variant A (2048 px) is the storey with partitions, doors and furniture of the layout its offices open with (`layout` in the manifest if that is not the plan), B (1024 px) the bare shell; ground floor, first floor and roof have only one, with their fixed furniture.
+Variant A (2048 px) is the storey with partitions, doors and furniture of the layout its offices open with (`layout` in the manifest if that is not the plan), B (1024 px) the bare shell for all other layouts. Ground floor and roof have only one map, with their fixed furniture. No map B is installed at present: offices shown in another layout take walls, floor and ceiling from map A (floor 1: made with the layout `open`).
 Furniture shades floors and walls in the maps, its own light comes from the volume, which is computed without it (`furnished` in the manifest tells the app not to draw the
 shade a second time). Seen from a storey, only the storeys next to it are modelled; everything else is the façade, the site and a plain ground.
 
@@ -95,7 +95,7 @@ Guards: before every long run `rt-bake test` computes a coarse map with few samp
 fault shows as several times too much or too little light or contrast. Rooms whose lamps were changed on purpose can be named (`EXCEPT=E1,E2`): they are listed, but do not count
 in the total. `bake` stops at the first value that is not a number. `install.py` repeats the comparison with the finished maps and puts nothing into the app that differs too much;
 as long as a file `hold` lies in the work folder it also waits until somebody has looked at the rooms (finished files in `ready`, then `install.py … --now`). A model that has
-changed in the app since the copy was made is never overwritten: it gets the same coordinates, or, if its surfaces no longer fit the maps, nothing is installed. Lists of things and
+changed in the app since the copy was made is never overwritten: it gets the same coordinates, or, if its surfaces no longer fit the maps, nothing is installed; the same if it changes while the comparison runs. In the exterior, which belongs to two storeys, only the surfaces of the storey being installed are compared. Lists of things and
 lamps are only replaced together with a shell that was handed over with them (`NEXT`).
 
 Quality control: `rt-bake view --sheet` shows every room lit by the finished files alone, `view --truth 64` compares one picture with traced light, `check` compares random

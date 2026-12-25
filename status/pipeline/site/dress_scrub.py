@@ -59,6 +59,7 @@ def hedges(out, rep):
             if HOUSE.hit(Point(x, y), .1) or before_lens(x, y): return
             if in_zone(x, y, 1): h = top_z(x, y)
             else: h = float(np.interp(s, at, z))
+            if in_view(P(name), x, y, h - sink, math.degrees(a) + rot, sc): rep["(in the way of a view)"] += 1; return
             out.append(item(P(name), x, y, h - sink, math.degrees(a) + rot, sc, **kw)); rep["hedges"] += 1
         if q["species"] == "ficus":
             s = q["h"] / b[1][2]; L, D = (b[1][0] - b[0][0]) * s * .93, (b[1][1] - b[0][1]) * s; rows = max(1, round(q["w"] / (D * .85))); n = max(1, round(l.length / L))
@@ -104,6 +105,7 @@ def build():
                     q = Point(x, y); rad = (m[1][0] - m[0][0]) * sc / 2; big = m[1][2] * sc > .62 and not stone; edge = min(rad * (.8 if big else .45), .55 if kind.startswith(("median", "island")) else 9)
                     if not poly.contains(q) or not in_zone(x, y, 1) or before_lens(x, y): continue
                     if clean.hit(q, edge) or HOUSE.hit(q, .3 + rad * .5) or walls.hit(q, .18 + rad * (.55 if big else .3)) or outlines.hit(q, .1 + rad * .3) or OURS.contains(q) or not free(x, y, rad, big or stone): continue
+                    if in_view((S_ if stone else P)(name), x, y, top_z(x, y), b * 360, sc): rep["(in the way of a view)"] += 1; continue
                     add(x, y, rad); t = 0 if big and f_ > .5 or e < .16 * f_ else 1 if e < .5 * f_ else 2
                     out.append(item((S_ if stone else P)(name), x, y, round(top_z(x, y) - (.02 if stone else .03 + .03 * sc), 2), round(b * 360), round(sc, 2), **({"t": t} if t else {}))); rep[kind + (" stones" if stone else "")] += 1
     # ---- tufts along the foot of fences, walls and kerbs of the open land: nobody mows there
@@ -112,7 +114,9 @@ def build():
         for i in range(int(l.length / .8)):
             r = np.random.default_rng(zlib.crc32(f"{k},{i}".encode())); p, e = l.interpolate((i + r.random()) * .8), l.interpolate(min((i + 1.2) * .8, l.length)); h = math.atan2(e.y - p.y, e.x - p.x); w = r.choice([-1, 1]) * r.uniform(.22, .5); x, y = p.x - w * math.sin(h), p.y + w * math.cos(h); q = Point(x, y); s = surface_at(x, y) if in_zone(x, y, 1) else None
             if s is None or s["group"] in KEEP - {"path"} or s["kind"] in ("asphalt", "asphalt_old", "concrete_light") or OURS.buffer(1).contains(q) or r.random() > .5 or outlines.hit(q, .15) or HOUSE.hit(q, .2) or not free(x, y, .25, False): continue
-            sc = r.uniform(.38, .72); add(x, y, .3); out.append(item(P("grass_dry_b" if r.random() < .7 else "grass_dry_a"), x, y, top_z(x, y) - .04, r.uniform(0, 360), sc, t=1 if r.random() < .5 else 2)); rep["foot of fences"] += 1
+            sc = r.uniform(.38, .72); add(x, y, .3); e = item(P("grass_dry_b" if r.random() < .7 else "grass_dry_a"), x, y, top_z(x, y) - .04, r.uniform(0, 360), sc, t=1 if r.random() < .5 else 2)
+            if in_view(e["id"], *e["p"], e["z"], e["rot"], sc): rep["(in the way of a view)"] += 1
+            else: out.append(e); rep["foot of fences"] += 1
     out.sort(key=lambda q: q.get("t", 0)); n = write_list("site_scrub", "Hedges, shrubs, dry grass and stones of the open land. t = lowest quality that shows it (0 low, 1 medium, 2 high).", out)
     return out, {"items": n, "by kind": dict(rep), "models": dict(Counter(q["id"].split("/")[-1][:-4] for q in out).most_common()), "shown on low / medium / high": [sum(q.get("t", 0) <= t for q in out) for t in range(3)], "kB": round((OUT / "data/instances/site_scrub.json").stat().st_size / 1024)}
 

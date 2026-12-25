@@ -96,7 +96,7 @@ def roofs():
     for u0, u1 in ((-.1, .06), (UW - .06, UW + .1)): P = [T(u0, 0, roofz(0, 0) + .09), T(u1, 0, roofz(0, 0) + .09), T(u1, 8.3, roofz(0, 8.3) + .09), T(u0, 8.3, roofz(0, 8.3) + .09)]; p.quad("civ_white", *(P if np.cross(np.subtract(P[1], P[0]), np.subtract(P[2], P[0]))[2] > 0 else P[::-1]))
     c = [M[0], M[1], M[2], M[3]]; a = L.inv(M[0]), L.inv(M[1]), L.inv(M[2]), L.inv(M[3]); ring = ccw([L(.1, 8.75), L(UW - .1, 8.75), M[2], M[3]])
     # curb between the two roofs with a gutter
-    zc = roofz(0, 8.4); fbox(p, "civ_coping", Face(L(-.1, 8.35), L(UW + .1, 8.35)), 0, UW + .2, MR - .1, zc + .14, -.32, 0, "FKTLR", (.95, .95, .94, .95)); fbox(p, "metal_black", Face(L(-.1, 8.35), L(UW + .1, 8.35)), .3, UW - .1, zc + .14, zc + .146, -.24, -.1, "T", (.7, .7, .7, .7))
+    zc = roofz(0, 8.4); fbox(p, "civ_coping", Face(L(-.1, 8.35), L(UW + .1, 8.35)), 0, UW + .2, MR - .1, zc + .14, -.32, .012, "FKTLR", (.95, .95, .94, .95)); fbox(p, "metal_black", Face(L(-.1, 8.35), L(UW + .1, 8.35)), .3, UW - .1, zc + .14, zc + .146, -.24, -.1, "T", (.7, .7, .7, .7))
     v1 = min(a[2][1], a[3][1]) - .1; ub = lambda v: lerp(a[0][0], a[3][0], (v - a[0][1]) / (a[3][1] - a[0][1])); ue = lambda v: lerp(a[1][0], a[2][0], (v - a[1][1]) / (a[2][1] - a[1][1]))
     from shapely.geometry import Polygon
     n = 13; zr = lambda u, v: MR + .12 * clamp((UW - u) / UW) + .0                                                                       # sheets in lanes along u, falling to the SW

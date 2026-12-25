@@ -225,7 +225,7 @@ def pickup(k):
         for x in (-1, 1):
             k.box((x * (w - .10), (a + b) / 2 - .02, zt + .004), (.11, a - b - .22, .022), "car_trim", .008, q(1, 0)); k.box((x * .55, -1.545, .80), (.40, .95, .20), "car_trim", .05, q(1, 0))
         k.box((0, b - .045, .56), (1.62, .14, .13), "car_trim", .03, q(2, 0))
-        for x in (-1, 1): k.box((x * .737, b + .066, zt + .0004), (.006, .10, .002), "veh_gap", 0, 0)                # gap beside the tailgate, seen from above
+        with k.both(): B.sh.strip(k, "t", [(.737, b + .026), (.737, b + .116)], .006, "veh_gap", .0008, h=.01, tol=.0004)               # gap beside the tailgate, seen from above
         with k.ghost(): plate(k, (0, b - .010, .815), 180, -2); k.box((0, b - .002, 1.02), (.16, .012, .05), "veh_gloss_black", .006, q(1, 0))
         for y in np.linspace(b + .3, a - .2, 5): k.box((0, y, .706), (1.38, .06, .012), "car_trim", 0, 0)
         for x in (-.30, .30): k.tube([(x * 2.15, a - .05, zt + .0), (x * 1.95, a - .12, 1.72), (0, a - .12, 1.74)], .028, "veh_gloss_black", q(8, 5), .12, q(4, 2), caps=(True, False))

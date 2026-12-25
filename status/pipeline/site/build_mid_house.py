@@ -155,7 +155,7 @@ class House:
         for a, b in zip(r, np.roll(r, -1, 0)):
             pr = roof.profile(a, b); L = np.hypot(*(b - a)); d = (b - a) / L; n = np.array([d[1], -d[0]]); flat = abs(pr[0][1] - pr[-1][1]) < .02 and len(pr) == 2
             for (s0, z0), (s1, z1) in zip(pr, pr[1:]):
-                A, B = a + d * s0, b if s1 == pr[-1][0] else a + d * s1; geo.quad("mid_paint", (*A, z0 - thick), (*B, z1 - thick), (*B, z1 + .02), (*A, z0 + .02), fc); s.px.quad("mid_paint", (*A, z0 - thick), (*B, z1 - thick), (*B, z1), (*A, z0), fc)
+                A, B = a + d * s0, b if s1 == pr[-1][0] else a + d * s1; F, G = A + n * .012, B + n * .012; geo.quad("mid_paint", (*F, z0 - thick), (*G, z1 - thick), (*G, z1 + .02), (*F, z0 + .02), fc); s.px.quad("mid_paint", (*A, z0 - thick), (*B, z1 - thick), (*B, z1), (*A, z0), fc)
             if flat and lv < 2 and L > 1.5: z = pr[0][1]; w = .11; geo.quad("mid_paint", (*(a + n * w), z - .13), (*(b + n * w), z - .13), (*(b + n * w), z - .02), (*(a + n * w), z - .02), rgba(GREY * 1.15, .95)); geo.quad("mid_paint", (*(a + n * w), z - .02), (*(b + n * w), z - .02), (*b, z - .03), (*a, z - .03), rgba(GREY * .5, .7))
         for q in polys(O.difference(P.buffer(-.02))): 
             for i, p in roof.parts(q): geo.face("mid_render", p, lambda x, y, i=i: roof.one(i, x, y) - thick, dark, up=False)

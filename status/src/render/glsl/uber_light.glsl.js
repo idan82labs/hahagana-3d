@@ -264,8 +264,8 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
 // ---- what glossy things outside mirror: the building itself (outline prism with a painted emission map) and the lit ground; everything else is uEnv
 uniform vec4 uFac[12];             // outline edges of the upper floors a.xy b.xy (B frame, counter-clockwise)
 uniform vec4 uFacPar;              // x number of edges, y perimeter (m), z height of the map (m), w top of the solid prism
-                                   // layer 1 of uMapArr: u = perimeter, v = height: r lit offices, g shop fronts, b LED lines + signs, a share of solid wall
-uniform vec3 uFacLamp[4];          // radiance of these four at 1: offices, shops, light lines, signs; mat_light.js takes it from the lamp rows of the material table
+                                   // layer 1 of uMapArr: u = perimeter, v = height: r lit offices, g shop fronts (both as square roots), b LED lines + signs, a share of solid wall
+uniform vec3 uFacLamp[4];          // radiance of these at 1: offices, shops, light lines (signs are a share of a line in the map, the fourth is free); mat_light.js takes it from the lamp rows of the material table
 vec3 outdoorReflection(vec3 p, vec3 R, float rough, float skyVis) {
 #ifdef PURE_ENV
   return envRadiance(R, rough);  // checks only: no building, no ground
@@ -275,8 +275,8 @@ vec3 outdoorReflection(vec3 p, vec3 R, float rough, float skyVis) {
   for (int i = 0; i < 12; i++) {
     if (i >= n) break; vec4 e = uFac[i]; vec2 ab = e.zw - e.xy; float len = length(ab); ab /= len; vec2 nn = vec2(ab.y, -ab.x); float dp = dot(o - e.xy, nn), rn = -dot(d, nn);
     if (dp > .02 && rn > -w) { float t = dp / max(rn, .5 * w), r = .05 + t * w, s = dot(o + d * t - e.xy, ab), y = p.y + R.y * t, c = softBox(s, len, r) * clamp((uFacPar.w - y) / r * .5 + .5, 0., 1.) * smoothstep(-w, w, rn); // a ray along the face: half of its lobe still meets the building
-      if (c > .003) { float lod = log2(max(r / uFacPar.y * MAP.x, 1.)), e2 = min(exp2(lod) * .5 / MAP.y, .25); vec4 f = textureLod(uMapArr, vec3((u0 + clamp(s, 0., len)) / uFacPar.y, clamp(y / uFacPar.z, e2, 1. - e2), 1.), lod); vec3 wn = vec3(nn.x, 0., -nn.y);
-        vec3 glow = f.r * f.r * uFacLamp[0] * uLampA.x + f.g * f.g * uFacLamp[1] * uLampB.y + f.b * f.b * (y > 5.75 ? uFacLamp[2] * uLampA.z : uFacLamp[3] * uLampA.w);
+      if (c > .003) { float lod = log2(max(max(r / uFacPar.y * MAP.x, t * spread * 1.4 / uFacPar.z * MAP.y), 1.)), /* a texel is .26 m wide and .1 m high: sharp by the width, wide lobes by the height */ e2 = min(exp2(lod) * .5 / MAP.y, .25); vec4 f = textureLod(uMapArr, vec3((u0 + clamp(s, 0., len)) / uFacPar.y, clamp(y / uFacPar.z, e2, 1. - e2), 1.), lod); vec3 wn = vec3(nn.x, 0., -nn.y);
+        vec3 glow = f.r * f.r * uFacLamp[0] * uLampA.x + f.g * f.g * uFacLamp[1] * uLampB.y + f.b * uFacLamp[2] * mix(uLampA.w, uLampA.z, clamp((y - 6.) / r * .5 + .5, 0., 1.)); // signs below, light lines above: no hard limit in y, the relief of the paving would draw it
         vec3 body = mix(envRadiance(reflect(R, wn), .12) * .16, (skyIrradiance(wn) + uSunE * max(dot(wn, uSunDir), 0.) * .8) * .6 * INV_PI, f.a), q = (glow + body) * c;
         if (i == hit + 1 || (zero && i == n - 1)) { F += q; cov += c; if (cov > 1.) { F /= cov; cov = 1.; } } // soft edges of two faces that share a corner add up to one
         else if (t < best) { F = q + F * (1. - c); cov = c + cov * (1. - c); } else { F += q * (1. - cov); cov += c * (1. - cov); }

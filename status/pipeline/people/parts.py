@@ -29,9 +29,18 @@ def skin(b, P, face, mask, tint=(1, 1, 1)):
         if c == 1: q = q.copy(); q[:, 0] = np.where(q[:, 0] > .5665, 1.133 - q[:, 0], q[:, 0])
         if c == 3: q = np.tile([[.30, .60]], (len(q), 1)) + (q - q.mean(0)) * .1
         U[t] = atlas.cell(n + face)(q).reshape(-1, 3, 2)
+        if c == 0: U[t] = inside(U[t], f[t], w[t])
     m = mask & (k >= 0); q = np.round(U.reshape(-1, 2), 6); _, i, inv = np.unique(np.concatenate([w.reshape(-1, 1), np.repeat(k, 3)[:, None]], 1), axis=0, return_index=True, return_inverse=True); r = Mesh(p, f, q[i], inv.reshape(-1, 3), SKIN); r.keep = np.ones(len(p), F32); L = rims(b)
     for c in [b.p[L["mouth"]]] + [b.p[e] for e in L["eyes"]]: r.keep += 5 * np.exp(-(np.linalg.norm(b.p[:b.nb, None] - c[None, ::3], axis=2).min(1) / .007) ** 2).astype(F32) # lips and lids keep their shape longest
     r = r.faces(m); r.c[:, :3] = tint; return r
+
+
+def inside(U, f, w, by=3.0):
+    """the picture is cut open down the back of the head; along the cut its colours fade: there the texture points move `by` pixels inwards"""
+    e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1); g = np.concatenate([w[:, [0, 1]], w[:, [1, 2]], w[:, [2, 0]]]); g = np.sort(g, 1); k = np.unique(np.concatenate([e, g], 1), axis=0); n = np.unique(k[:, :2], axis=0, return_counts=True, return_inverse=True); cut = np.unique(k[n[2][n[1].ravel()] > 1][:, 2:]); m = np.zeros(w.max() + 1, bool); m[cut] = True; uv = np.zeros((w.max() + 1, 2)); uv[w.ravel()] = U.reshape(-1, 2); s, c = np.zeros_like(uv), np.zeros(len(uv))
+    for i in range(3):
+        for j in ((i + 1) % 3, (i + 2) % 3): q = m[w[:, i]] & ~m[w[:, j]]; np.add.at(s, w[q, i], uv[w[q, j]]); np.add.at(c, w[q, i], 1)
+    q = m & (c > 0); uv[q] += unit(s[q] / c[q][:, None] - uv[q]) * by / atlas.N; return uv[w].astype(F32)
 
 
 def rims(b):
@@ -83,8 +92,8 @@ def comb(q, f, uv, W, rows=29):
 
 
 def bob(q, f, uv, W, name, tint, c):
-    """the shell of a bob woven anew from its strands: parting closed, both halves with their own part of the picture (one seam down the middle of the back), a lip along the face. m.table: numbers of points and texture points"""
-    X_, y = comb(q, f, uv, W); n, k = X_.shape[:2]; h = n // 2; mid = (X_[:h, 0] + X_[:h:-1, 0]) / 2; X_[:h, 0] = mid; X_[:h:-1, 0] = mid; I = np.arange(n * k).reshape(n, k); I[:h:-1, 0] = I[:h, 0]; x0, x1 = uv[:, 0].min(), uv[:, 0].max(); side = lambda s: np.stack(np.broadcast_arrays(np.linspace(x0, x1, h + 1)[:, None], y), 2); U = np.concatenate([side(0), side(1)]).reshape(-1, 2); J = np.arange((2 * h + 2) * k).reshape(2 * h + 2, k); m = Mesh(X_.reshape(-1, 3), np.zeros((0, 3), int), atlas.cell(name)(U), None, HAIRM); m.table = (I, J); f, w = weave(m, range(h + 1), range(k)); nn = normals(m.p, f)
+    """the shell of a bob woven anew from its strands: parting closed (the picture starts below its transparent edge there), both halves with their own part of the picture (one seam down the middle of the back), a lip along the face. m.table: numbers of points and texture points"""
+    X_, y = comb(q, f, uv, W); y[0] = y[0] * .4 + y[1] * .6; n, k = X_.shape[:2]; h = n // 2; mid = (X_[:h, 0] + X_[:h:-1, 0]) / 2; X_[:h, 0] = mid; X_[:h:-1, 0] = mid; I = np.arange(n * k).reshape(n, k); I[:h:-1, 0] = I[:h, 0]; x0, x1 = uv[:, 0].min(), uv[:, 0].max(); side = lambda s: np.stack(np.broadcast_arrays(np.linspace(x0, x1, h + 1)[:, None], y), 2); U = np.concatenate([side(0), side(1)]).reshape(-1, 2); J = np.arange((2 * h + 2) * k).reshape(2 * h + 2, k); m = Mesh(X_.reshape(-1, 3), np.zeros((0, 3), int), atlas.cell(name)(U), None, HAIRM); m.table = (I, J); f, w = weave(m, range(h + 1), range(k)); nn = normals(m.p, f)
     if (nn * (m.p - c))[np.unique(f)].sum() < 0: m.table = (I[::-1], J[::-1]); f, w = weave(m, range(h + 1), range(k))
     m.f, m.w = np.asarray(f, I32), np.asarray(w, I32); m.n = unit(normals(m.p, m.f) * .55 + unit(m.p - c) * .6).astype(F32); m.c = np.ones((len(m.p), 4), F32); m.c[:, :3] = tint; return m
 

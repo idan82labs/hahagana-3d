@@ -75,8 +75,8 @@ export function createLight(ctx, U, rows, maps_, store) {
   const rooms = Array.from({ length: nOff + LV }, () => null);
   // ---------- lamps: colour and level come from the rows of the material table, nothing here has numbers of its own
   const lampRow = id => { const e = ctx.matDefs?.[id]?.emit; return new THREE.Color(e?.color || '#000000').multiplyScalar(e?.knits || 0).toArray(); }, roomRgb = lampRow('lamp_office').map((v, i, a) => (a[i] || 1) / (Math.max(...a) || 1));
-  /** painted copy of the facade in mirrors: share of the lamp's luminance that a lit window, a shop front (both measured in the frame, behind the glass), a painted light line and a sign show on average */
-  U.uFacLamp = { value: [['lamp_office', .0035], ['lamp_retail', .0085], ['led_white', 1.35], ['sign_white', 1.35]].map(([id, k]) => new THREE.Vector3(...lampRow(id)).multiplyScalar(k)) };
+  /** painted copy of the facade in mirrors: share of the lamp's luminance that a lit window, a shop front (both measured in the frame, behind the glass) and a light line show on average */
+  U.uFacLamp = { value: [['lamp_office', .0035], ['lamp_retail', .0085], ['led_white', 1], ['sign_white', 0]].map(([id, k]) => new THREE.Vector3(...lampRow(id)).multiplyScalar(k)) };
   /** every tenant bought other lamps: 3000 to 4100 K in the evening, half of them below 3450 K, neighbours differ; by day all of them are set cooler, 3500 to 4000 K. In the evening they have the touch of green of real LEDs (6 %), without it lit rooms look pink from the street. [kilokelvin, colour against #ffd1a8 at equal luminance] */
   const KELVIN = [[3, 1.221, .925, .54], [3.4, 1.106, .966, .757], [3.7, 1.035, .989, .913], [4.1, .958, 1.013, 1.115]]; let noon = -1;
   for (let r = 0; r < nOff; r++) { off.set([1, 1, 1, 4], (r * OW + 12) * 4); off[(r * OW + 10) * 4 + 3] = 1; }
@@ -228,17 +228,22 @@ export function createLight(ctx, U, rows, maps_, store) {
   }
   // ---------- reflection proxy of the building: outline prism + emission map (perimeter x height), painted from the plan and the facade heights
   function buildFacade() {
-    const O = mass(), E = segs(O), P = E.reduce((s, [a, b]) => s + len(a, b), 0), W = MW, H = MH, HM = 52, px = new Uint8Array(W * H * 4), F = ctx.levels.facade || {}, walls = plans[5]?.facade || [], sign = F.sign_band || [4.71, 5.81]; let u0 = 0, k = 7919; const rnd = () => ((k = (Math.imul(k, 1103515245) + 12345) >>> 0) / 4294967296);
-    const storey = Int8Array.from({ length: H }, (_, y) => levels.findIndex((l, i) => i > 0 && (y + .5) / H * HM >= l.ffl && (y + .5) / H * HM < l.ffl + l.h)); E.forEach(([a, b], i) => U.uFac.value[i].set(...a, ...b)); U.uFacPar.value.set(E.length, P, HM, 47.5);
-    const lit = Array.from({ length: 12 }, () => Array.from({ length: 64 }, () => (rnd() < .72 ? .45 + .55 * rnd() : .12))), signs = Array.from({ length: 64 }, () => rnd() < .45);
+    const O = mass(), E = segs(O), P = E.reduce((s, [a, b]) => s + len(a, b), 0), W = MW, H = MH, HM = 52, px = new Uint8Array(W * H * 4), F = ctx.levels.facade || {}, walls = plans[5]?.facade || [], sign = F.sign_band || [4.81, 5.88], rim = F.terrace_edge_L01?.[0] ?? 6.42, roof = F.roof_band?.[1] ?? 45.03, up = levels[2].ffl; let u0 = 0, k = 7919; const rnd = () => ((k = (Math.imul(k, 1103515245) + 12345) >>> 0) / 4294967296);
+    /** what stands in a row of the map: 0 shop fronts, 1-10 the windows of a storey, 11 between them, 12 roof, 13 nothing; c = these for the column at hand */
+    const row = Uint8Array.from({ length: H }, (_, y) => { const h = (y + .5) / H * HM, i = levels.findIndex((l, i) => i > 0 && h >= l.ffl && h < l.ffl + l.h); return i > 0 && i < 11 ? (h - levels[i].ffl < 2.95 ? i : 11) : h > 44.9 ? 12 : h < sign[0] - .3 ? 0 : 13; }), all = new Uint32Array(px.buffer), c = new Uint32Array(14); E.forEach(([a, b], i) => U.uFac.value[i].set(...a, ...b)); U.uFacPar.value.set(E.length, P, HM, 47.5);
+    const lit = Array.from({ length: 12 }, () => Array.from({ length: 64 }, () => (rnd() < .72 ? .45 + .55 * rnd() : .12)));
+    /** what shines by itself, where the model has it: [from, to (plan), lower, upper edge, share of a light line]. The letters of a sign and the glow round them give a fifth of the light of a line on their field */
+    const south = (x0, x1, z0, z1) => [[x0, 0], [x1, 0], z0, z1, 1], shine = [south(15.5, 71.2, rim + .04, rim + .15), south(15.3, 15.41, rim + .04, 47.5), south(23.6, 71.2, up - .27, up - .17), south(23.68, 23.78, up, roof - .24), south(23.6, 71.2, roof - .24, roof - .13), south(71.1, 71.2, .1, rim + .04), [[0, 26.83], [0, 26.75], .05, 47.5, 1],
+      ...(plans[0]?.structures || []).filter(q => q.kind === 'sign' && q.line).map(q => [...q.line, (q.baseline_z ?? 5.04), (q.baseline_z ?? 5.04) + .5, .2])];
     for (const [a, b] of E) {
       const L = len(a, b), d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], street = a[1] < 1 && b[1] < 1, guess = !(Math.min(a[1], b[1]) < 1 || Math.max(a[0], b[0]) < 1 || (a[1] < 1 || b[1] < 1) || (Math.abs(b[0] - a[0]) < 14 && Math.abs(b[1] - a[1]) > 20 && Math.max(a[0], b[0]) > 55)), x0 = Math.round(u0 / P * W), x1 = Math.round((u0 + L) / P * W);
       const parts = walls.filter(f => !f.screen).map(f => ({ f, l: len(f.a, f.b), s: (f.a[0] - a[0]) * d[0] + (f.a[1] - a[1]) * d[1], off: Math.abs((f.a[0] - a[0]) * d[1] - (f.a[1] - a[1]) * d[0]), dot: ((f.b[0] - f.a[0]) * d[0] + (f.b[1] - f.a[1]) * d[1]) / len(f.a, f.b) })).filter(q => q.dot > .995 && q.off < 2.7);
-      for (let x = x0; x < x1; x++) { const s = (x + .5) / W * P - u0, bay = Math.floor((s + u0) / 6.8), part = parts.find(q => s >= q.s && s <= q.s + q.l), t = part ? s - part.s : 0, solid = part ? part.f.kind === 'punched' : guess, win = !solid || (part?.f.windows?.length ? part.f.windows.some(w => t >= w.s0 && t <= w.s1) : (s % 2.097) < 1.04), frame = street && parts.length && !part && s > 1 && s < L - 1; // frame: legs of the lit balcony niche
-        for (let y = 0; y < H; y++) { const h = (y + .5) / H * HM, o = (y * W + x) * 4, st = storey[y], inBay = ((s + u0) % 6.8); let r = 0, g = 0, bl = 0, al = 0;
-          if (h < sign[0] - .3) g = inBay > .5 && inBay < 6.3 ? .62 + .3 * lit[0][bay % 64] : .1; else if (h < sign[1] && signs[bay % 64] && inBay > 2 && inBay < 5) bl = .5;
-          if (Math.abs(h - sign[1] - .2) < .21) bl = .42; if (st > 0 && st < 11) { const rel = h - levels[st].ffl; if (frame) { bl = .5; al = 1; } else { if (rel < 2.95 && win) r = lit[st][bay % 64]; al = solid && !win ? 1 : 0; } } else if (h > 44.9) al = 1;
-          px[o] = r * 255; px[o + 1] = g * 255; px[o + 2] = bl * 255; px[o + 3] = al * 255; } }
+      for (let x = x0; x < x1; x++) { const s = (x + .5) / W * P - u0, bay = Math.floor((s + u0) / 6.8), part = parts.find(q => s >= q.s && s <= q.s + q.l), t = part ? s - part.s : 0, solid = part ? part.f.kind === 'punched' : guess, win = !solid || (part?.f.windows?.length ? part.f.windows.some(w => t >= w.s0 && t <= w.s1) : (s % 2.097) < 1.04), inBay = (s + u0) % 6.8, frame = street && parts.length && !part && s > 1 && s < L - 1; // frame: legs of the lit balcony niche
+        c.fill(frame || (solid && !win) ? 0xff000000 : 0, 1, 12); c[12] = 0xff000000; c[0] = (inBay > .5 && inBay < 6.3 ? .62 + .3 * lit[0][bay % 64] : .1) * 255 << 8; if (win && !frame) for (let i = 1; i < 11; i++) c[i] = lit[i][bay % 64] * 255;
+        for (let y = 0, o = x; y < H; y++, o += W) all[o] = c[row[y]]; }
+      for (const [p, q, z0, z1, k] of shine) { // by the share of the texel that it covers: a line is narrower than a texel is wide
+        const at = v => u0 + Math.min(L, Math.max(0, (v[0] - a[0]) * d[0] + (v[1] - a[1]) * d[1])), off = v => Math.abs((v[0] - a[0]) * d[1] - (v[1] - a[1]) * d[0]), s0 = Math.min(at(p), at(q)) / P * W, s1 = Math.max(at(p), at(q)) / P * W, h0 = z0 / HM * H, h1 = z1 / HM * H; if (off(p) > 1 || off(q) > 1) continue;
+        for (let y = Math.floor(h0); y < h1; y++) for (let x = Math.floor(s0); x < s1; x++) { const o = (y * W + x % W) * 4 + 2; px[o] = Math.min(255, px[o] + 255 * k * (Math.min(s1, x + 1) - Math.max(s0, x)) * (Math.min(h1, y + 1) - Math.max(h0, y))); } }
       u0 += L;
     }
     maps_.set(1, px);

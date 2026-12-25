@@ -184,7 +184,7 @@ class Car:
                     with k.ghost(): sh.skin(k, "w", g.intersection(W).difference(unary_union(holes)), v.get("m", "car_trim"), PM if v.get("m", "car_trim") in ("car_trim", "veh_alloy") else PW, off=v.get("off", .002), lip=q((.0025, .008), None, None) if v.get("w") else None, **T)
             for c in cuts:
                 if L == 0: sh.skin(k, "w", LineString(c).simplify(.001).buffer(gap / 2 + .009, cap_style="flat", join_style="mitre").difference(shut), "veh_gap", None, off=-.0036, h=.010, tol=.0012, lmax=.45, ang=16)
-                elif L == 1: sh.strip(k, "w", c, gap + .002, "veh_gap", .0045, h=.012, tol=.0018, lmax=.4)          # clear of the coarse skin, which stands up to 4 mm out in the hollows
+                elif L == 1: sh.strip(k, "w", c, gap + .002, "veh_gap", .0065, h=.012, tol=.0025, lmax=.7)          # clear of the coarse skin, which stands up to 4 mm out in the hollows
             s.centre(k, PT, line); s.windows(k, PW); s.panes(k, PW); s.openings(k, PW, cut)
             if L == 1:
                 with k.ghost(), k.ao(.9): s.lamps(k, PW)            # flat layers there: no shade from one on the other
@@ -304,6 +304,11 @@ class Car:
                         with k.ao(.8): s.recess(k, "veh_chrome_soft", o, [(0, .0012), (.0012, .004), (.004, .020)]); s.flutes(k, o.buffer(-.003), .019, m, .0065, .0012, t_)
                         sh.skin(k, "w", o.buffer(-.0008), "veh_lens", None, off=-.0012, **T)
                     for w in li:
+                        if w["w"] > .04:                            # broad light panel: follows the bend of the cover
+                            e = LineString(s.chart(w["at"])).buffer(w["w"] / 2, cap_style="flat").intersection(g.buffer(-.011)); e = e.buffer(-.012).buffer(.012, quad_segs=3)
+                            with k.ao(.8): sh.skin(k, "w", e.buffer(.005, quad_segs=3), "veh_chrome_soft", None, off=-.017, lip=(.002, .012), tint=(.75, .75, .77), **T)
+                            with k.ao(.95): sh.skin(k, "w", e, "veh_tail_guide", None, off=-.009, lip=(.004, .006), **T)
+                            continue
                         P, N = s.guide(w["at"], .025, g=g, clear=.004 + w["w"] / 2); h = w["w"] / 2; b = max(h * .24, .0028)
                         with k.ao(.8): k.sweep(P - N * .016, [(-h - b, -.014), (-h - b, .001), (-h, .005), (h, .005), (h + b, .001), (h + b, -.014)], "veh_chrome_soft", shut=False, up=N, angle=30, tint=(.75, .75, .77))                         # bright trough that carries the light guide
                         k.sweep(P - N * .011, [(-h, -.003), (-h * .8, .0035), (-h * .3, .0058), (h * .3, .0058), (h * .8, .0035), (h, -.003)], "veh_tail_guide", shut=False, up=N, angle=60)
@@ -326,15 +331,17 @@ class Car:
         if g is not None:
             i = shapely.points(q); e = np.where(shapely.contains(g, i), shapely.distance(g.exterior, i), 0); i = np.nonzero(e >= min(clear, .6 * e.max()))[0]; q = q[i[0]:i[-1] + 1]
         P, N = s.sh.eval("w", q); e = np.diff(P, axis=0); l = np.linalg.norm(e, axis=1); u = e / np.maximum(l, 1e-9)[:, None]; w = np.r_[0, np.degrees(np.arccos(np.clip(np.sum(u[1:] * u[:-1], 1), -1, 1)))]; c = np.r_[0, np.cumsum(np.maximum(l / step, np.minimum(w / 7, l / .005)))]; n = max(1, int(np.ceil(c[-1]))); i = np.unique(np.searchsorted(c, np.linspace(0, c[-1], n + 1) - 1e-9)); return P[i], N[i]
-    def recess(s, k, m, g, rows, h=.045, tol=.001):
-        """walls of a recess below the rim of the polygon g (chart): rows = [(distance inwards, depth)] from the outside to the floor; they face the middle of the opening"""
-        sh = s.sh; r = sh.ring("w", np.array(shapely.geometry.polygon.orient(g, 1).exterior.coords)[:-1], h, tol); n = len(r); t = np.roll(r, -1, 0) - np.roll(r, 1, 0); e = np.stack([-t[:, 1], t[:, 0]], 1); e /= np.maximum(np.linalg.norm(e, axis=1), 1e-9)[:, None]; P, N = sh.eval("w", r); D = sh.pos("w", r + e * .002) - P; I = unit(D - N * np.sum(D * N, 1)[:, None])
-        i = np.arange(n); j = np.roll(i, -1); mid = lambda a: (r[a, 0] < 1e-4) | (r[a, 0] > sh.t5 - 1e-4); ok = ~(mid(i) & mid(j)); i, j = i[ok], j[ok]; R = np.array(rows, float); d = np.diff(R, axis=0); d /= np.linalg.norm(d, axis=1)[:, None]; X, M, F = [], [], []; o = 0
+    def recess(s, k, m, g, rows, h=.045, tol=.001, floor=None):
+        """walls of a recess below the rim of the polygon g (chart): rows = [(distance inwards, depth)] from the outside to the floor; they face the middle of the opening; floor(points, normals) -> depth of the last row. Returns the lower rim"""
+        sh = s.sh; r = sh.ring("w", np.array(shapely.geometry.polygon.orient(g, 1).exterior.coords)[:-1], h, tol); n = len(r); c = (r[:, 0] < 1e-4) | (r[:, 0] > sh.t5 - 1e-4); nx, pv = np.roll(r, -1, 0), np.roll(r, 1, 0); a, b = c & np.roll(c, -1), c & np.roll(c, 1); nx[a], pv[b] = pv[a] * (-1, 1) + r[a] * (2, 0), nx[b] * (-1, 1) + r[b] * (2, 0)      # where the rim meets the middle of the car it goes on as its mirror image
+        t = nx - pv; e = np.stack([-t[:, 1], t[:, 0]], 1); e /= np.maximum(np.linalg.norm(e, axis=1), 1e-9)[:, None]; P, N = sh.eval("w", r); D = sh.pos("w", r + e * .002) - P; I = unit(D - N * np.sum(D * N, 1)[:, None])
+        i = np.arange(n); j = np.roll(i, -1); ok = ~(c[i] & c[j]); i, j = i[ok], j[ok]; R = np.array(rows, float); low = R[-1, 1] if floor is None else floor(P + I * R[-1, 0], N)[:, None]; dep = lambda w: low if w == len(R) - 1 else R[w, 1]
+        d = np.diff(R, axis=0); d /= np.linalg.norm(d, axis=1)[:, None]; X, M, F = [], [], []; o = 0
         for q in range(len(d)):                                     # one strip per step; neighbouring strips share the normal when the edge between them is soft
             for w, z in ((q, q - 1), (q + 1, q + 1)):
-                v = d[q] + (d[z] if 0 <= z < len(d) and d[q] @ d[z] > .6 else (np.array([1, 0.]) if z < 0 and d[q][0] > .5 else 0)); X.append(P + I * R[w, 0] - N * R[w, 1]); M.append(unit(I * v[1] + N * v[0]))
+                v = d[q] + (d[z] if 0 <= z < len(d) and d[q] @ d[z] > .6 else (np.array([1, 0.]) if z < 0 and d[q][0] > .5 else 0)); X.append(P + I * R[w, 0] - N * dep(w)); M.append(unit(I * v[1] + N * v[0]))
             F.append(np.r_[np.c_[i, j, n + j], np.c_[i, n + j, n + i]] + o); o += 2 * n
-        X, M, F = np.concatenate(X), np.concatenate(M), np.concatenate(F); f = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]]); F = F[:, ::-1] if np.sum(f * M[F[:, 0]]) < 0 else F; k.raw(m, X, M, F)
+        X, M, F = np.concatenate(X), np.concatenate(M), np.concatenate(F); f = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]]); F = F[:, ::-1] if np.sum(f * M[F[:, 0]]) < 0 else F; k.raw(m, X, M, F); return X[-n:][~(a & b)]
     def bowl(s, k, g, d, m, wall=None):
         """housing of a lamp: rim, walls that lean inwards, floor"""
         s.recess(k, wall or m, g, [(.001, .002), (.004, .012), (.011, d)]); s.sh.skin(k, "w", g.buffer(-.007), m, None, off=-d)
@@ -345,9 +352,13 @@ class Car:
             v = sp["open"][n]
             if L > 1: sh.skin(k, "w", g, "veh_gap" if v.get("kind") != "plate" else "car_paint", None, off=-.004, **T); continue
             d = v.get("depth", .035); flat = v.get("kind") == "plate"
-            with k.ao(.80 if flat else None): sh.skin(k, "w", (s.full(g, .0055) if flat else g.buffer(.004)) if L == 0 else g, v.get("back", "car_paint" if flat else "veh_gap"), None, off=-d if L == 0 else -.003, **{**T, "h": .1})
-            if L == 0:
-                s.recess(k, v.get("wall", "car_paint" if v.get("kind") == "plate" else "car_trim"), g, [(0, 0), (.0025, .0008), (.0055, .004), (.0065, d + .002)] if v.get("kind") == "plate" else [(0, .001), (.002, .009), (.002, d + .002)])
+            if flat:                                                # pressed bed of a number plate: its floor is flat and leans like the plate
+                A = sh.pos("w", np.array(g.exterior.coords)[:-1]); xc = 0. if np.abs(A[:, 0]).min() < 1e-3 else (A[:, 0].min() + A[:, 0].max()) / 2; zc = (A[:, 2].min() + A[:, 2].max()) / 2; y0, t = s.rest("r", zc, xc, -d); n = unit(np.array((0, -1, t))); p = np.array((0, -y0 + .001, zc))
+                Q = s.recess(k, "car_paint", g, [(0, 0), (.0025, .0008), (.0055, .004), (.0065, d)], floor=lambda X, N: np.maximum(((X - p) @ n) / np.maximum(N @ n, .5), .0055)); lo, hi = Q.min(0), Q.max(0); c = (lo + hi) / 2; e = hi - c; f = 1 - .012 / e[2]; o = np.array((0. if xc == 0 else c[0], np.interp(c[2], Q[np.argsort(Q[:, 2]), 2], Q[np.argsort(Q[:, 2]), 1]), c[2]))
+                m = len(Q); i = np.arange(m); j = np.roll(i, -1); V = np.r_[Q, o + (Q - o) * (1 - .012 / (hi[0] - o[0]), f, f)]; F = [(a, b, m + b, m + a) for a, b in zip(i, j)] + [tuple(m + i)]; up = np.cross(V[j[0]] - V[i[0]], V[m + j[0]] - V[i[0]]) @ n
+                k.tris("car_paint", V, F if up > 0 else [q[::-1] for q in F], 20); continue
+            sh.skin(k, "w", g.buffer(.004) if L == 0 else g, v.get("back", "veh_gap"), None, off=-d if L == 0 else -.003, **{**T, "h": .1})
+            if L == 0: s.recess(k, v.get("wall", "car_trim"), g, [(0, .001), (.002, .009), (.002, d + .002)])
             x0, z0, x1, z1 = g.bounds
             if v.get("kind") == "slats":
                 nz = v.get("n", 6)
@@ -405,9 +416,12 @@ class Car:
                         for x in (-w2 * .31, 0, w2 * .31): k.box((x, .005, .64), (.24, .09, .14), "veh_seat", .04, k.q(1, 0) if len(c["rear"]) < 3 else 0)
             if "shelf" in sp: a, b, z = sp["shelf"]; k.box((0, (a + b) / 2, z), (2 * w - .06, a - b, .02), "veh_cabin", 0, 0)
 
+    def rest(s, side, z, x=0.0, off=0.0, h=.112):
+        """plane on which a number plate stands at height z of the front ('f') or rear ('r'): it touches the points that stand out most and leans with the surface -> distance from the middle of the car, slope"""
+        X, Z = np.abs(x + np.array([-.255, -.13, .0, .13, .255])), np.linspace(z - h / 2, z + h / 2, 5); d = 1 if side == "f" else -1; P = s.sh.pos("w", (s.front if d > 0 else s.rear)([(a, b) for a in X for b in Z])).reshape(5, 5, 3); y = (P[..., 1] * d).max(0) + off; t = float(np.clip((y[0] - y[-1]) / h, -.10, .25)); return float(max(y + (Z - z) * t)) + .003, t
+
     def plate(s, k, side, z, x=0.0, off=0.0, w=.520, h=.112):
-        """number plate on the front ('f') or rear ('r') at height z: rests on the points that stand out most, leans with the surface"""
-        X, Z = np.abs(x + np.array([-.255, -.13, .0, .13, .255])), np.linspace(z - h / 2, z + h / 2, 5); d = 1 if side == "f" else -1; P = s.sh.pos("w", (s.front if d > 0 else s.rear)([(a, b) for a in X for b in Z])).reshape(5, 5, 3); y = (P[..., 1] * d).max(0) + off; t = float(np.clip((y[0] - y[-1]) / h, -.10, .25)); plate(k, (x, d * (max(y + (Z - z) * t) + .003), z), 0 if d > 0 else 180, math.degrees(math.atan(t)), w, h)
+        y, t = s.rest(side, z, x, off, h); d = 1 if side == "f" else -1; plate(k, (x, d * y, z), 0 if d > 0 else 180, math.degrees(math.atan(t)), w, h)
 
     def extras(s, k):
         with k.ghost(): s.fittings(k)

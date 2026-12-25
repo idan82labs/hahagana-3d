@@ -144,7 +144,7 @@ static double bodyF(const Body *B, double x, double y, double z) {
   X += qo[0];
   for (int i = 0; i < 2; i++) { double dy = y - (i ? B->yr : B->yf), dz = z - B->R, d = sqrt(dy * dy + dz * dz) - B->arc; if (d > .3 || d < -.12) continue; double e = (d - .01 > 0 ? d - .01 : 0) / B->fl[1]; X += B->fl[0] * exp(-e * e) * stp(-.10, -.02, d + .02) * (1 - stp(0, .25, dz - B->arc)); }
   double a = (x - X) * .97, kf = tab(T + BZF, z), kr = tab(T + BZR, z), f = (y - tab(T + NOSE, z) + tab(T + BOWF, x) * kf - qo[1]) * slopek(T + BOWF, x, kf), r = (tab(T + TAIL, z) + tab(T + BOWR, x) * kr - qo[2] - y) * slopek(T + BOWR, x, kr), t = z - tab(T + TOP, y) + tab(T + CR, y) * x2;
-  for (int i = 0; i < B->nb; i++) { const Bulge *b = B->b + i; t -= b->h * stp(-b->w, b->w, x - tab(&b->x, y)) * stp(b->y0 - .15, b->y0 + .15, y); }
+  for (int i = 0; i < B->nb; i++) { const Bulge *b = B->b + i; t -= b->h * (1 - stp(b->w, -b->w, x - tab(&b->x, y)) * (1 - stp(b->y1 - .20, b->y1, y))) * stp(b->y0 - .15, b->y0 + .15, y); } // hollow middle of the bonnet, runs out towards the front edge
   t *= slope(T + TOP, y); double low = smx(smx(smx(a, f, B->rf), r, B->rr), t, tab(T + RT, y)); low = smx(low, tab(T + ZB, y) - z, B->rb);
   double Y = y + x2 * tab(T + KW, y), g = (z - tab(T + ROOF, Y) + tab(T + CRR, y) * x2) * slope(T + ROOF, Y), u = smx((x - tab(T + GH, z) - tab(T + GHP, y)) * .95, g, tab(T + RG, y)); if (B->gate) u = smx(u, (tab(T + GATE, z) + tab(T + BOWG, x) - y) * slope(T + BOWG, x), B->rgate);
   double v = tab(T + TOP, y) - .2 - z; if (v > u) u = v; // the cabin ends below the waist

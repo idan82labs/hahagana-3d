@@ -28,6 +28,7 @@ def fit(f, w, eave, z0s, top_gap=.22, t=0.0):
 def inner_dark(p, w, s0, s1, z0, z1, d=1.6, floor="#4b4843"):
     """dark room behind an open door"""
     m = "yard_render"; g = lambda k: K(p, m, "#55524c", k, .28); w.quad(p, g(.55), s0 - .4, s1 + .4, z0, z1 + .1, -d); q = w.P
+    s0, s1, z1 = s0 - .004, s1 + .004, z1 + .004      # behind a reveal of the same opening, never in its plane
     p.quad(g(.7), q(s0, 0, z0), q(s0, -d, z0), q(s0, -d, z1), q(s0, 0, z1)); p.quad(g(.7), q(s1, -d, z0), q(s1, 0, z0), q(s1, 0, z1), q(s1, -d, z1)); p.quad(g(.4), q(s0, 0, z1), q(s0, -d, z1), q(s1, -d, z1), q(s1, 0, z1)); p.quad(K(p, "yard_concrete", floor, 1, .4), q(s0, 0, z0), q(s1, 0, z0), q(s1, -d, z0), q(s0, -d, z0))
 
 

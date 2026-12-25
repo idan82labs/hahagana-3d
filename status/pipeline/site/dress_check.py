@@ -24,6 +24,14 @@ def build():
                 if h - min(zs) > .22 + .35 * wide: bad["floats"].append((m, q["p"], round(h - min(zs), 2)))
                 if h - max(zs) < -.45: bad["buried"].append((m, q["p"], round(h - max(zs), 2)))
         rep[n] = {"feet": c, **{k: [len(v)] + sorted(v, key=lambda e: math.dist(e[1], CENTRE))[:6] for k, v in bad.items() if v}}
+    for k, v in VIEWS.items():                                                                               # plants before the lens of the fixed views, whoever planted them
+        near, all_, big = (9e9, ""), 0, (0, "")
+        for n in ("site_trees", "site_scrub", "site_civic", "site_yard", "plaza_plants", "plaza_trees"):
+            for q in opt(f"data/instances/{n}.json", {"items": []})["items"]:
+                b = box_of(q["id"]) if "plants/" in (q.get("id") or "") else None
+                if b is None or math.dist(q["p"][:2], v["e"][:2]) > 8 + q.get("s", 1) * max(map(abs, b[0][:2] + b[1][:2])) * 1.42: continue
+                d, m = picture(q["id"], *q["p"][:2], q.get("z", 0), q.get("rot", 0), q.get("s", 1), v); w = f"{q['id'].split('/')[-1][:-4]} {q['p'][:2]}"; all_ = all_ | m; near = min(near, (round(d, 2), w)); big = max(big, (round(100 * float(m.mean()), 1), w))
+        rep["view " + k] = {"nearest leaf (m)": near, "largest plant within 8 m (% of the picture)": big, "all together (%)": round(100 * float(np.mean(all_)), 1), **({"LOOK": True} if near[0] < 1.5 or big[0] > 5 else {})}
     return None, rep
 
 

@@ -96,6 +96,50 @@ def before_lens(x, y):
     return False
 
 
+@lru_cache(None)
+def cloud(path, n=2600):
+    """points spread evenly over the leaves and the trunk of a plant (LOD1, else LOD0) in the frame of the asset, and the area that each of them stands for"""
+    b = find(path).read_bytes(); k = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + k]); N = j["nodes"]; T = []
+    def arr(i): a = j["accessors"][i]; v = j["bufferViews"][a["bufferView"]]; w = {"SCALAR": 1, "VEC3": 3}[a["type"]]; d = np.dtype({5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}[a["componentType"]]); return np.ndarray((a["count"], w), d, b, 28 + k + v.get("byteOffset", 0) + a.get("byteOffset", 0), (v.get("byteStride") or d.itemsize * w, d.itemsize)).astype(float)
+    def walk(i, on, lod):
+        q = N[i]; on = on or q.get("name", "").endswith(lod)
+        if on and "mesh" in q:
+            for p in j["meshes"][q["mesh"]]["primitives"]: P = arr(p["attributes"]["POSITION"]) * q.get("scale", 1) + q.get("translation", 0); T.append(P[arr(p["indices"]).astype(int).ravel() if "indices" in p else np.arange(len(P))].reshape(-1, 3, 3))
+        for c in q.get("children", []): walk(c, on, lod)
+    for lod in ("LOD1", "LOD0", ""):
+        for r in j["scenes"][j.get("scene", 0)]["nodes"]: T or walk(r, False, lod)
+    T = np.concatenate(T); a = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) / 2; g = np.random.default_rng(1); t = T[g.choice(len(T), n, p=a / a.sum())]; u, v = g.random((2, n, 1)); u, v = np.where(u + v > 1, 1 - u, u), np.where(u + v > 1, 1 - v, v); P = t[:, 0] + u * (t[:, 1] - t[:, 0]) + v * (t[:, 2] - t[:, 0])
+    return np.stack([P[:, 0], -P[:, 2], P[:, 1]], 1), float(a.sum()) / n
+
+
+VIEWS = {}                                                                                                   # fixed views outside: eye, axes and half size of the picture (at least 16 : 9 wide)
+for _k, _s in opt("data/shots.json", {}).items():
+    if _k == "_doc" or _s["eye"][2] > 40 or HOUSE.hit(Point(_s["eye"][:2])) == "status": continue
+    _e, _d, _t = np.array(_s["eye"], float), np.subtract(_s["look"], _s["eye"]).astype(float), math.tan(math.radians(_s["fov"]) / 2); _d /= np.linalg.norm(_d); _r = np.cross(_d, (0, 0, 1)); _r /= np.linalg.norm(_r); _w, _h = _s.get("size", (16, 9)); _g = top_z(*_e[:2])
+    if _e[2] < _g + .6: _e[2] = _g + 1.5                                                                      # raised like in the application (world.footing in src/nav/world.js)
+    VIEWS[_k] = dict(e=_e, d=_d, r=_r, u=np.cross(_r, _d), t=(_t * max(_w / _h, 16 / 9), _t), pp=_s.get("pp", (.5, .5)))
+
+
+def picture(path, x, y, z, rot, s, v, reach=8.0, size=(80, 45)):
+    """how near the leaves of a plant come to the eye of a view, and the cells of the picture that those nearer than `reach` cover"""
+    P, a = cloud(path); c, q = math.cos(math.radians(rot)), math.sin(math.radians(rot)); W = np.stack([x + s * (P[:, 0] * c - P[:, 1] * q), y + s * (P[:, 0] * q + P[:, 1] * c), z + s * P[:, 2]], 1) - v["e"]; D = np.linalg.norm(W, axis=1); m = np.zeros(size, bool); f = W @ v["d"]; k = (D < reach) & (f > .05); W, f = W[k], f[k]
+    at = [(p + o * (W @ ax) / f / (2 * t)) * n for p, o, ax, t, n in zip(v["pp"], (1, -1), (v["r"], v["u"]), v["t"], size)]; r = math.sqrt(a) * s * .5 / f / (2 * v["t"][1]) * size[1]
+    for i, j, h in zip(*at, r):
+        (i0, i1), (j0, j1) = ((max(0, math.floor(p - h + .5)), min(n, max(math.floor(p + h + .5), math.floor(p - h + .5) + 1))) for p, n in ((i, size[0]), (j, size[1])))
+        if i0 < i1 and j0 < j1: m[i0:i1, j0:j1] = True
+    return float(D.min()), m
+
+
+def in_view(path, x, y, z, rot=0, s=1):
+    """name of the fixed view in whose way this plant would stand: a leaf nearer than 1.5 m to the eye, or more than 5 % of the picture covered within the first 8 m; else None"""
+    b = box_of(path); r = 0 if b is None else s * max(math.hypot(u, w) for u in (b[0][0], b[1][0]) for w in (b[0][1], b[1][1]))
+    for k, v in VIEWS.items():
+        if b and math.hypot(x - v["e"][0], y - v["e"][1]) < 8 + r:
+            d, m = picture(path, x, y, z, rot, s, v)
+            if d < 1.5 or m.mean() > .05: return k
+    return None
+
+
 def free_spot(x, y, ok, reach=3.0, step=.25):
     """nearest point at which ok(x, y) holds, None if there is none within reach"""
     if ok(x, y): return x, y

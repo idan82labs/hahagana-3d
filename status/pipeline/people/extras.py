@@ -91,7 +91,7 @@ def glasses(b, P, tint, wide=1.0):
     u = np.linspace(0, 1, 5)[:, None]; ms.append(tube(on_head(b, P, hip[0] + (hip[1] - hip[0]) * u + np.array([0, .003, .003]) * np.sin(np.pi * u)), .0013, atlas.spot("gloss"), tint, n=5)); return merge(ms)
 
 
-def kippa(b, P, under, tint=(.16, .20, .42), half=33, back=36, seg=22, rings=6):
+def kippa(b, P, under, tint=(.16, .20, .42), half=33, back=36, seg=22, rings=6, thick=.007):
     """cap on hair or scalp; under: meshes of the head"""
     m = merge(under); B = Bvh(m.p, m.f); R, o = P.bone("head"); top = b.p[:b.nb, 2].max(); c = on_head(b, P, [[0, b.head["eye.L"][1] - .085, top - .095]])[0]; ax = R @ unit(np.array([0, -np.sin(np.radians(back)), np.cos(np.radians(back))])); F = frame(ax, R @ np.array([1.0, 0, 0])); A = np.linspace(0, 1, rings + 1)[1:]; T = np.linspace(0, 2 * np.pi, seg + 1)[:-1]
     D = np.concatenate([[ax]] + [np.cos(a * np.radians(half)) * F[:, 0] + np.sin(a * np.radians(half)) * (np.cos(T)[:, None] * F[:, 1] + np.sin(T)[:, None] * F[:, 2]) for a in A]); t, _, r = B.rays(c + D * .26, -D, .26); rad = np.where(t >= 0, .26 - r, np.nan); rad = np.where(np.isfinite(rad), rad, np.nanmedian(rad)); q = rad[1:].reshape(rings, seg)
@@ -99,11 +99,24 @@ def kippa(b, P, under, tint=(.16, .20, .42), half=33, back=36, seg=22, rings=6):
     q = q + .0035; rad = np.r_[max(q[0].mean(), rad[0] + .003), q.ravel()]; p = c + D * rad[:, None]; f = [(0, 1 + i, 1 + (i + 1) % seg) for i in range(seg)]; uv = [[.5, .5]] + [[.5 + .47 * a * np.cos(x), .5 + .47 * a * np.sin(x)] for a in A for x in T]
     for k in range(rings - 1):
         for i in range(seg): a, d = 1 + k * seg + i, 1 + k * seg + (i + 1) % seg; f += [(a, a + seg, d + seg), (a, d + seg, d)]
-    n0 = len(p); e = 1 + (rings - 1) * seg; p = np.concatenate([p, p[e:e + seg] - D[e:e + seg] * .007]); uv += uv[e:e + seg]
+    n0 = len(p); e = 1 + (rings - 1) * seg; p = np.concatenate([p, p[e:e + seg] - D[e:e + seg] * thick]); uv += uv[e:e + seg]
     for i in range(seg): a, d = e + i, e + (i + 1) % seg; f += [(a, n0 + i, n0 + (i + 1) % seg), (a, n0 + (i + 1) % seg, d)]
     m = Mesh(p, np.array(f), atlas.cell("kippa")(np.array(uv)), mat=ACC)
     if (m.n[0] @ ax) < 0: m.f = m.f[:, ::-1].copy(); m.w = m.w[:, ::-1].copy(); m.renormal()
-    m.c[:, :3] = np.asarray(tint) / .40; return m
+    m.c[:, :3] = np.asarray(tint) / .40; m.dome = (c, ax, half, thick); return m
+
+
+def press(h, cap, dome, gap=.003, rim=.6):
+    """hair h under a cap: `gap` below its surface, below its whole thickness at the rim, rising again beside it. dome: middle of the head, axis, half angle and thickness of the cap; rim: degrees that a reduced cap may lack at its edge"""
+    c, ax, half, thick = dome; B = Bvh(cap.p, cap.f); t = np.radians(half - rim)
+    def seen(q): # distance from the middle, highest one allowed, degrees from the axis
+        r = np.linalg.norm(q - c, axis=1); d = (q - c) / r[:, None]; k = np.clip(d @ ax, -1, 1); a = np.degrees(np.arccos(k)); o = k < np.cos(t); e = d.copy(); e[o] = ax * np.cos(t) + unit(d[o] - ax * k[o, None]) * np.sin(t); i, _, R = B.rays(np.tile(c, (len(q), 1)), e, .3)
+        return r, np.where((i >= 0) & (a < half + 9), R - gap - (thick + .001 - gap) * smoothstep(half - 2.5, half - .5, a) + np.maximum(0, a - half - 1) * .0035, np.inf), a
+    r, lim, a = seen(h.p); h.p = (c + (h.p - c) * np.minimum(1, lim / r)[:, None]).astype(F32); W = np.array([(i, j, 6 - i - j) for i in range(7) for j in range(7 - i)]) / 6
+    for _ in range(25): # a triangle that reaches over the rim or stands beside it like a wall: its corners go down until its middle is free too
+        f = h.f[(seen(h.p)[2][h.f] < half + 9).any(1)]; r, lim, a = seen(np.einsum("sk,fkc->fsc", W, h.p[f]).reshape(-1, 3)); over = np.maximum(0, r - lim - .0007).reshape(len(f), len(W)).max(1)
+        if over.max() <= 0: break
+        down = np.zeros(len(h.p)); np.maximum.at(down, f.ravel(), np.repeat(over * 1.02 + 2e-5 * (over > 0), 3)); h.p -= (unit(h.p - c) * down[:, None]).astype(F32)
 
 
 def scarf(t, P, over, style="hijab", mat="people_dress", h=.0085):
@@ -145,13 +158,13 @@ def apron_parts(t, g, L, P, tint=1.0):
     q = PchipInterpolator(u, path)(np.linspace(0, u[-1], 33)); q[1:-1] = push(Bvh(S.g.x, S.g.f), q, .004)[1:-1]; m = ribbon(q, Bvh(S.g.x, S.g.f), .020, .0030, (0, 0), (1, 1, 1), g.mat); m.uv = np.stack([m.p[:, 0], m.p[:, 2]], 1).astype(F32); m.w = m.f.copy(); out.append(("small", m)); out.append(("small", S.ring((0, nk[1] - .01, g.wb + .004), (0, .05, 1), (0, -1, 0), (-.012, -.012, .012, .012), (.001, .005, .005, .001), g.mat, n=26, span=(-112, 112)))); return out
 
 
-def helmet(b, P, tint=(.035, .037, .042)):
+def helmet(b, P, tint=(.035, .037, .042), n=28, rows=12):
     """town helmet of a scooter rider: shell with a short peak, and a strap"""
-    eye = b.head["eye.L"] * [0, 1, 1]; top = b.p[:b.nb, 2].max(); c = np.array([0, eye[1] - .082, eye[2] + .030]); r = np.array([.094, .118, top - c[2] + .024]); U, V = np.linspace(0, 2 * np.pi, 25)[:-1], np.linspace(0, 1, 8)[1:]; pts = [c + [0, 0, r[2]]]
-    for v in V: a = v * np.radians(100); lw = np.where(np.cos(U - np.pi / 2) > .35, .86, 1.0) if v > .9 else 1.0; a = a * lw; pts += list(c + np.stack([np.sin(a) * np.cos(U) * r[0], np.sin(a) * np.sin(U) * r[1], np.cos(a) * r[2] * np.ones(24)], 1))
-    e = 1 + 6 * 24; pts += [c + (np.array(q) - c) * [.90, .92, 1] + [0, 0, .002] for q in pts[e:e + 24]]; f = [(0, 1 + i, 1 + (i + 1) % 24) for i in range(24)]
-    for k in range(7):
-        for i in range(24): a, d = 1 + k * 24 + i, 1 + k * 24 + (i + 1) % 24; f += [(a, a + 24, d + 24), (a, d + 24, d)]
+    eye = b.head["eye.L"] * [0, 1, 1]; top = b.p[:b.nb, 2].max(); c = np.array([0, eye[1] - .082, eye[2] + .030]); r = np.array([.094, .118, top - c[2] + .024]); U, V = np.linspace(0, 2 * np.pi, n + 1)[:-1], np.linspace(0, 1, rows + 1)[1:]; pts = [c + [0, 0, r[2]]]; face = smoothstep(.20, .50, np.cos(U - np.pi / 2))
+    for v in V: a = np.radians(100) * v * (1 - .14 * face * smoothstep(.80, 1.0, v)); pts += list(c + np.stack([np.sin(a) * np.cos(U) * r[0], np.sin(a) * np.sin(U) * r[1], np.cos(a) * r[2] * np.ones(n)], 1))
+    e = 1 + (rows - 1) * n; pts += [c + (np.array(q) - c) * [.90, .92, 1] + [0, 0, .002] for q in pts[e:e + n]]; f = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)]
+    for k in range(rows):
+        for i in range(n): a, d = 1 + k * n + i, 1 + k * n + (i + 1) % n; f += [(a, a + n, d + n), (a, d + n, d)]
     m = Mesh(on_head(b, P, np.array(pts)), np.array(f), np.tile(atlas.spot("white"), (len(pts), 1)), mat=ACC); m.c[:, :3] = tint
     if m.n[0] @ (P.bone("head")[0] @ np.array([0, 0, 1.0])) < 0: m.f = m.f[:, ::-1].copy(); m.w = m.w[:, ::-1].copy(); m.renormal()
     chin = b.tail["jaw"]; ms = [m]; u = np.linspace(-1, 1, 13)[:, None]; path = np.concatenate([u * [.080, 0, 0]], 1) + np.array([0, chin[1] - .045, chin[2] - .008]) + (np.abs(u) ** 2.2) * np.array([0, -.004, eye[2] - chin[2] + .010]); path = push(t_bv(b), path, .003); ms.append(tube(on_head(b, P, path), .008, atlas.spot("white"), (.02, .02, .022), n=5, flat=.2)); return merge(ms)

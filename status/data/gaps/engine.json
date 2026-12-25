@@ -31,8 +31,8 @@
  },
  {
   "item": "baked light and furniture",
-  "what_is_missing": "Variant A of the light maps contains the shade of the furniture in the plan layout. The other layouts (open, exec, clinic, studio, shell) are shown with the map of the bare storey.",
-  "what_we_assumed": "In the other layouts furniture and their partitions throw only the soft contact shadows of the screen space pass and the shadow map of the sun; rooms are 5 to 15 % too bright below desk height, and light passes where a partition of that layout stands. Furniture itself always takes its light from the volume, which knows walls but no furniture.",
+  "what_is_missing": "Variant A of the light maps contains the shade of partitions and furniture in the plan layout (floor 1: in its layout open). The map of the bare storey, meant for all other layouts, is not computed yet: offices shown as open, exec, clinic, studio or shell take the light on walls, floor and ceiling from the plan layout, so soft shades of its partitions and furniture stay visible where they no longer stand.",
+  "what_we_assumed": "In the other layouts furniture and partitions throw only the soft contact shadows of the screen space pass and the shadow map of the sun, and light passes where a partition of that layout stands. Furniture itself always takes its light from the volume, which knows the walls of the plan layout but no furniture.",
   "confidence": 0.8
  },
  {
@@ -43,7 +43,7 @@
  },
  {
   "item": "light volume",
-  "what_is_missing": "Points of the light volume are 1 m apart, 0.4, 1.5 and 2.6 m above the floor (ground floor 0.4, 2.9 and 5.4 m): next to a partition a piece of furniture can take a part of its light from the room behind it, next to a patch of sunlight it can be up to twice too bright. The volume is computed without furniture, so chairs and drawers below a desk are 1.3 to 1.7 times too bright by day.",
+  "what_is_missing": "Points of the light volume are 1 m apart, 0.4, 1.5 and 2.6 m above the floor (ground floor 0.4, 2.9 and 5.4 m): next to a partition a piece of furniture can take a part of its light from the room behind it, close to a patch of sunlight it can be two to three times too bright (measured: a cubicle panel in the toilets of floor 6 at 10:30 on average 2.7 times). The volume is computed without furniture, so chairs and drawers below a desk are 1.3 to 1.7 times too bright by day.",
   "what_we_assumed": "Points inside walls are filled from points of the same side only; what remains is a soft error close to partitions between rooms of very different brightness.",
   "confidence": 0.8
  },

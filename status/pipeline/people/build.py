@@ -128,8 +128,8 @@ def assemble(fig, b, t, P, G, B, sole):
     body = X.skin(b, P, c.get("face_id", fig["char"]), ~hide[b.f].all(1), c["tint"]); note("skin", body.tris)
     # head and hands get their own share of triangles
     cc = X.charts(b)[~hide[b.f].all(1) & (X.charts(b) >= 0)]; part = np.array([0, 1, 2, 2])[cc]; n_ = np.zeros((len(body.p), 3), bool); n_[body.f.reshape(-1), np.repeat(part, 3)] = True; body.lock = (n_.sum(1) > 1).astype(np.uint8); M += [("head", body.faces(cc == 0)), ("limbs", body.faces((cc == 2) | (cc == 3))), ("hands", body.faces(cc == 1))]; M.append(("eyes", merge([X.eyes(b, P, c["eye"]), X.mouth(b, P)]))); hs, hc = c["hair"]
-    if hs and "scarf" not in w and not fig.get("helmet"): M.append(("hair", X.hair(b, P, hs, hc, target=1000))); hd = next(m for q, m in M if q == "head"); R, o_ = P.bone("head"); r0 = (hd.p - o_) @ R + b.head["head"]; ey = b.head["eye.L"]; hd.part = ((r0[:, 2] > ey[2] + .040) | (r0[:, 1] < ey[1] - .115)).astype(int); scalp(hd, M[-1][1], .004)
-    if c.get("kippa") is not None and not fig.get("helmet"): M.append(("small", E.kippa(b, P, [m for q, m in M if q in ("head", "hair")], c["kippa"])))
+    if hs and "scarf" not in w and not fig.get("helmet"): M.append(("hair", X.hair(b, P, hs, hc, target=1000))); hd = next(m for q, m in M if q == "head"); R, o_ = P.bone("head"); r0 = (hd.p - o_) @ R + b.head["head"]; ey = b.head["eye.L"]; hd.part = ((r0[:, 2] > ey[2] + .040) | (r0[:, 1] < ey[1] - .115)).astype(int); scalp(hd, M[-1][1], .004); roots(hd, M[-1][1])
+    if c.get("kippa") is not None and not fig.get("helmet"): cap = E.kippa(b, P, [m for q, m in M if q in ("head", "hair")], c["kippa"]); M.append(("cap", cap)); E.press(next(m for q, m in M if q == "hair"), cap, cap.dome)
     if fig.get("helmet"): M.append(("helmet", E.helmet(b, P, fig["helmet"])))
     if c.get("glasses"): M.append(("small", E.glasses(b, P, c["glasses"])))
     sh = X.shoes(b, P, *w["shoes"]); legs = [G[q] for q in ("bottom", "skirt") if q in G]
@@ -190,7 +190,7 @@ def assemble(fig, b, t, P, G, B, sole):
     note("parts"); return M
 
 
-SHARE = {"scarf": 1300, "apron": 650, "helmet": 330, "top": 2900, "bottom": 2150, "skirt": 1500, "layer": 2300, "head": 1500, "limbs": 420, "hands": 760, "hair": 1000, "shoes": 560, "eyes": 200}
+SHARE = {"scarf": 1300, "apron": 650, "top": 2900, "bottom": 2150, "skirt": 1500, "layer": 2300, "head": 1500, "limbs": 420, "hands": 760, "hair": 1000, "shoes": 560, "eyes": 200}
 KN = {"scarf": 1.2e-3, "apron": 1.2e-3, "head": 6e-4, "hands": 3e-4, "limbs": 3e-4, "top": 1.2e-3, "bottom": 1.2e-3, "skirt": 1.2e-3, "layer": 1.2e-3}
 
 
@@ -201,6 +201,14 @@ CLOTH = ("top", "bottom", "skirt", "layer", "scarf", "apron")
 def scalp(m, h, gap, reach=.012):
     """the skin below the hair (part 1 of the head) goes back, so that it does not come through at the parting"""
     B = Bvh(h.p, h.f); t, u, _ = B.closest(m.p, reach); k = (t >= 0) & (m.part == 1); s = B.signed(m.p, reach); k &= (s > -gap) & inner(__import__("types").SimpleNamespace(x=B.p, f=B.f), t, u, .014); m.p[k] -= (B.at(t[k], u[k], normals(B.p, B.f)) * (s[k] + gap)[:, None]).astype(F32)
+
+
+def roots(m, h):
+    """the skin well below the hair takes the colour of the hair: a gap between two locks shows hair, not skin"""
+    B = Bvh(h.p, h.f); n = normals(m.p, m.f); u = unit(np.cross(n, [.1, .2, 1.0])); v = np.cross(n, u); w = np.ones(len(m.p))
+    for a in [None, *np.arange(8) * np.pi / 4]: d = n if a is None else unit(n * .7 + u * np.cos(a) + v * np.sin(a)); t, _, _ = B.rays(m.p - n * .001, d, .06); w *= t >= 0
+    e = np.concatenate([m.f[:, [0, 1]], m.f[:, [1, 2]], m.f[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]]); x = w.copy(); np.minimum.at(x, e[:, 0], w[e[:, 1]]); s, c = np.bincount(e[:, 0], x[e[:, 1]], len(x)), np.maximum(np.bincount(e[:, 0], minlength=len(x)), 1); x = np.where(w > 0, (x + s / c) / 2, 0)[:, None]
+    k = np.clip(mean_colors(h).mean(0) / np.median(mean_colors(m), 0), 0, 1); m.c[:, :3] *= (1 - x + x * k).astype(F32)
 
 
 def beneath(pr, gap, tuck, reach=.022):
@@ -222,6 +230,12 @@ def beneath(pr, gap, tuck, reach=.022):
                 v = -(B.at(t[m], u[m], normals(B.p, B.f)) * e[m][:, None]); i = np.flatnonzero(m); c = r.f[i // 4][W[i % 4] > 0]; o = np.repeat(np.arange(len(i)), (W[i % 4] > 0).sum(1)); s = np.argsort(np.linalg.norm(v[o], axis=1)); a = np.zeros((len(r.p), 3)); a[c[s]] = v[o][s]; r.p += a.astype(F32)
 
 
+def capped(pr, M, rim=.6):
+    """after the reduction no hair stands above the cap either"""
+    cap = next((m for q, m in M if q == "cap"), None); D = dict(pr)
+    if cap is not None and "cap" in D and "hair" in D: E.press(D["hair"], D["cap"], cap.dome, rim=rim)
+
+
 def free(m):
     """the same without fixed points: far away nobody sees the seams of neck and wrists"""
     m = m.copy(); m.lock = None; return m
@@ -233,17 +247,17 @@ def levels(M, fig):
     det = sum(m.tris for q, m in M if q in ("detail", "small")); M = [(q, m.decimate(max(8, int(m.tris * 1600 / det)), kn=2e-5, border=2.0) if det > 1600 and q in ("detail", "small") and m.tris > 40 else m) for q, m in M]
     ex = sum(m.tris for q, m in M if q not in SHARE); base = sum(min(SHARE[q], m.tris) for q, m in M if q in SHARE); k = min(1.0, (BUDGET[0] - 330 - 230 * sum(q in CLOTH for q, _ in M) - ex) / base)
     for i in range(7): # seams and hems come on top: until the sum fits
-        pr = [(q, (m if q not in SHARE else m.decimate(int(SHARE[q] * k), kn=KN.get(q, 6e-4), border=12.0)).copy()) for q, m in M]; beneath(pr, .003, tuck); he = [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]; tot = sum(r.tris for _, r in pr) + sum(h.tris for h in he)
+        pr = [(q, (m if q not in SHARE else X.thin(m, int(SHARE[q] * k), kn=KN.get(q, 6e-4), border=12.0)).copy()) for q, m in M]; capped(pr, M); beneath(pr, .003, tuck); he = [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]; tot = sum(r.tris for _, r in pr) + sum(h.tris for h in he)
         if tot <= BUDGET[0]: break
         k *= .995 - (tot - BUDGET[0]) / sum(r.tris for q, r in pr if q in SHARE)
     for q, r in pr: a = occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0); r.c[:, 3] = np.clip(.12 + .92 * a, 0, 1) if q not in ("hair", "eyes") else np.clip((.45 if q == "hair" else .62) + .55 * a, 0, 1)
     A[0] = [r for _, r in pr] + [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]
-    note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 220, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 80, "hands": 90, "hair": 210, "shoes": 110}; f = 1.0
+    note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 220, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 80, "hands": 90, "hair": 210, "shoes": 110, "cap": 48}; f = 1.0
     for i in range(9):
         P1 = [(q, free(r).decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * f)), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
         if s1 <= BUDGET[1]: break
         f *= .985 * BUDGET[1] / s1
-    beneath(P1, .005, tuck); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
+    capped(P1, M, 3.0); beneath(P1, .005, tuck); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
 
 
 _T = None
@@ -251,14 +265,13 @@ def mean_colors(m):
     """linear colour of every triangle of an atlas part"""
     global _T
     if _T is None: _T = np.load(atlas.OUT / "atlas.npz")["A"]
-    c = m.uv[m.w].mean(1); i = np.clip((c * atlas.N).astype(int), 0, atlas.N - 1); return _T[i[:, 1], i[:, 0], :3] * m.c[m.f, :3].mean(1)
+    c = m.uv[m.w].mean(1); i = np.clip((c * atlas.N).astype(int), 0, atlas.N - 1); return _T[i[:, 1], i[:, 0], :3] * m.c[m.f, :3].mean(1) * hexlin(MATS[m.mat]["color"])
 
 
-def far(pr, full):
-    """closed hull of the whole figure for the distance and the ray tracer"""
+def hull(p, f, h, skirt):
     from scipy.ndimage import binary_dilation, binary_fill_holes, gaussian_filter
-    ms = [m for q, m in pr if q in SHARE or q in ("prop", "detail")]; p, f = full.p, full.f; h = .026; lo = p.min(0) - .08; n = np.ceil((p.max(0) + .08 - lo) / h).astype(int); g = np.stack(np.meshgrid(*[np.arange(k) for k in n], indexing="ij"), -1).reshape(-1, 3) * h + lo; _, _, d = Bvh(p, f).closest(g, .06); d = np.where(np.isfinite(d) & (d < .06), d, .06).reshape(n); shell = d < .023; ins = binary_fill_holes(shell)
-    if not any(q == "bottom" for q, _ in pr): # the space inside a skirt is solid
+    lo = p.min(0) - .08; n = np.ceil((p.max(0) + .08 - lo) / h).astype(int); g = np.stack(np.meshgrid(*[np.arange(k) for k in n], indexing="ij"), -1).reshape(-1, 3) * h + lo; _, _, d = Bvh(p, f).closest(g, .06); d = np.where(np.isfinite(d) & (d < .06), d, .06).reshape(n); shell = d < .023; ins = binary_fill_holes(shell)
+    if skirt: # the space inside a skirt is solid
         for k in range(int((p[:, 2].max() * .52 - lo[2]) / h)): ins[:, :, k] = binary_fill_holes(ins[:, :, k])
     fl = np.where(ins & ~binary_dilation(~ins, np.ones((3, 3, 3), bool)), -.03, d - .010); # further in than one cell: solid
     q, t = surface(gaussian_filter(fl, .75), lo, h, relax=1); m = Mesh(q, t); 
@@ -267,6 +280,15 @@ def far(pr, full):
     nc, lab = connected_components(coo_matrix((np.ones(len(t)), (t[:, 0], t[:, 1])), shape=(len(q), len(q)))); sz = np.bincount(lab[t[:, 0]]); m = m.faces(np.isin(lab[t[:, 0]], np.flatnonzero(sz > 60))); m = m.decimate(BUDGET[2] - 4, kn=0, border=1.0); m.renormal()
     for _ in range(12): # legs in a skirt: with the new normals there is more to collapse
         if m.tris > BUDGET[2]: m = m.decimate(BUDGET[2] - 4, kn=0, border=1.0); m.renormal()
+    return m
+
+
+def far(pr, full):
+    """closed hull of the whole figure for the distance and the ray tracer"""
+    ms = [m for q, m in pr if q in SHARE or q in ("prop", "detail", "cap", "helmet")]; m = None
+    for h in (.026, .0252, .0268, .0244): # now and then the reduction gets stuck: another grid
+        x = hull(full.p, full.f, h, not any(q == "bottom" for q, _ in pr)); m = x if m is None or x.tris < m.tris else m
+        if m.tris <= BUDGET[2]: break
     src = merge([Mesh(a.p, a.f) for a in ms]); mid = np.concatenate([np.full(a.tris, i) for i, a in enumerate(ms)]); col = np.concatenate([mean_colors(a) if a.mat in (SKIN, HAIRM, ACC) else np.ones((a.tris, 3)) * a.c[a.f, :3].mean(1) for a in ms]); T, _, _ = Bvh(src.p, src.f).closest(m.p[m.f].mean(1), .3); T = np.maximum(T, 0); mt = np.array([a.mat if a.mat not in (SKIN, HAIRM, ACC) else "people_far" for a in ms])[mid[T]]; out = []
     ao = Bvh(m.p, m.f).ao(m.p + m.n * .01, m.n, rays=64, maxd=.5, ground=0.0)
     for name in sorted(set(mt)):
