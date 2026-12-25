@@ -88,6 +88,8 @@ models that must not be shown without their light), and `pipeline/bake/install.p
    neither the other half nor a neighbour confirms are taken out before and their light is spread over the next one or two metres, so that they leave no spots, and what is left of them cannot stop the filter around it; seams (lines where two charts of one surface meet with nothing in between; `joints` = shell and partition flush in one plane), filling of
    hidden texels (the two rings next to visible ones keep the light of their own side: smoothed across a thin wall or a stair flight, the bright room would show as a seam of light in the dark one),
    compact file. The file is progressive: 512 px first, every further part doubles the size. `--scale NOTE` keeps the upper limits of earlier maps, so that nothing else changes when only a few rooms are new.
+   Floors 7 to 10 are shown with the map of floor 6, but the roof house above them has larger lamps on its stairs: on the 35 cm of wall inside its slab their light is led over to that of the floor below, taken from
+   the maps in the app (otherwise it would jump by 1.8 times). After a new map of L06 the finish step of L11 therefore has to run again.
 4. `rt-bake pack`: volume (with the colour of the daylight for every point; with `--packed` 1.8 instead of 4.6 MB, brightness exact, directions at most 2 of 255 apart) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
    layout id differs from that in the GLB are left out, and the app checks the id again.
 

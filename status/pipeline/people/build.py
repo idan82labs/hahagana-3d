@@ -325,6 +325,7 @@ def hull(p, f, h, skirt):
     lo = p.min(0) - .08; n = np.ceil((p.max(0) + .08 - lo) / h).astype(int); g = np.stack(np.meshgrid(*[np.arange(k) for k in n], indexing="ij"), -1).reshape(-1, 3) * h + lo; _, _, d = Bvh(p, f).closest(g, .06); d = np.where(np.isfinite(d) & (d < .06), d, .06).reshape(n); shell = d < .023; ins = binary_fill_holes(shell)
     if skirt: # the space inside a skirt is solid
         for k in range(int((p[:, 2].max() * .52 - lo[2]) / h)): ins[:, :, k] = binary_fill_holes(ins[:, :, k])
+        ins = binary_fill_holes(ins) # and with it body and head above, which were open at the bottom until now: without this only the two sides of the cloth are left, and nothing of them after the reduction
     fl = np.where(ins & ~binary_dilation(~ins, np.ones((3, 3, 3), bool)), -.03, d - .010); # further in than one cell: solid
     q, t = surface(gaussian_filter(fl, .75), lo, h, relax=1); m = Mesh(q, t); 
     from scipy.sparse import coo_matrix

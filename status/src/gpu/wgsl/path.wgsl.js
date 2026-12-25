@@ -135,7 +135,7 @@ fn hold_back(p: vec3f) { if (p_primary && !p_mirrored && S.pull < 1.0) { if (!he
 fn escape() {
   let d = p_dir; let direct = p_bounces == 0u && !p_mirrored; if (p_primary && !p_mirrored) { p_beta *= S.pull; }
   if (direct && (S.flags & KEEP_SKY) != 0u) { let at = slot + 9u * S.slots; let b = path[at]; path[at] = vec4u(to_half4(half4(b.xy) + vec4f(p_beta, 0.0)), b.zw); return; }
-  var c = sky_at(d, p_lit);
+  var c = sky_at(d, select(p_lit, max(p_lit, S.pane), p_mirrored));
   if (!p_delta) { c *= mis(p_pdf, env_pdf(d)); }
   add_light(limit(sound(p_beta * c), tame()), p_share, p_sharp);
   if (sun_hit(d) && !(p_mirrored && (S.flags & CAUSTICS) != 0u && !p_specular)) {

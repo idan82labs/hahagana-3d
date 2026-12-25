@@ -12,10 +12,10 @@ import { MW, MH } from './mat_maps.js'; // size of a layer of uMapArr
 import { GLASS_LINE } from './glsl/uber_light.glsl.js';
 import { loadPlan } from '../nav/plan.js';
 import { helper } from '../core/native.js';
-import { lean } from '../core/quality.js';
+import { lean, tight } from '../core/quality.js';
 
 const LV = 12, OW = 32, CW = 512, CH = 320, CX0 = -4, CY0 = -4, CT = 80 / CW; // ceiling map: 80 x 50 m, 0.156 m per texel
-const SKIP = lean ? 1 : 0; // phones: the finest level of the lamp maps stays off the graphics card (3 instead of 10 MB)
+const SKIP = tight ? 1 : 0; // phones with little room: the finest level of the lamp maps stays off the graphics card (3 instead of 10 MB)
 /** typical floor outline (CONTRACT.md), for levels without a plan */
 const OUTLINE = [[0, 0], [71, 0], [60.5, 27.3], [32.5, 27.3], [32.55, 39.1], [0, 27.07]];
 const half = THREE.DataUtils.toHalfFloat, area = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
@@ -215,8 +215,8 @@ export function createLight(ctx, U, rows, maps_, store) {
   // ---------- outdoor lamp map (r street lamps, g shop-front spill, b facade LED, a sky visibility beside the building)
   const ON = 512, OS = 320, OX = -125, OZ = -175, out = new Uint16Array(ON * ON * 4), outTex = new THREE.DataTexture(out, ON, ON, THREE.RGBAFormat, THREE.HalfFloatType); outTex.minFilter = outTex.magFilter = THREE.LinearFilter; U.uOutTex.value = outTex; U.uOutXf.value.set(1 / OS, 1 / OS, -OX / OS, -OZ / OS);
   const street = new Float32Array(ON * ON), spill = new Float32Array(ON * ON), led = new Float32Array(ON * ON), vis = new Float32Array(ON * ON).fill(1); let outDirty = false;
-  /** horizontal parts (x, z) of the light of the street lamps and of the shop fronts, in the units of street and spill: together with those, the direction it comes from. Phones do without */
-  const from = lean ? null : Array.from({ length: 4 }, () => new Float32Array(ON * ON)), SIDE = 3; const Q = Array.from({ length: 4 }, () => [0, 0, 0]);
+  /** horizontal parts (x, z) of the light of the street lamps and of the shop fronts, in the units of street and spill: together with those, the direction it comes from. Phones with little room do without */
+  const from = tight ? null : Array.from({ length: 4 }, () => new Float32Array(ON * ON)), SIDE = 3; const Q = Array.from({ length: 4 }, () => [0, 0, 0]);
   /** form factor of a vertical rectangle on a horizontal element at height 0; FF = that for elements facing x, y and up */
   const FF = [0, 0, 0];
   function quadFF(px, py, a, b, h0, h1) {
@@ -226,13 +226,16 @@ export function createLight(ctx, U, rows, maps_, store) {
   /** the building as a simple prism: outline of the typical floor without the balcony niche, at most 12 corners */
   const mass = () => { const o = ccw(outlines[5]); for (let t = 2.6; ; t += 1) { const s = simplify(o, t); if (s.length <= 12) return s; } };
   function buildOutdoor() {
-    const O = mass(), E = segs(O), G0 = segs(simplify(ccw(outlines[0]), .5)), n = 129, st = OS / (n - 1), cs = new Float32Array(n * n), cg = new Float32Array(n * n), cl = new Float32Array(n * n), cx = new Float32Array(n * n), cz = new Float32Array(n * n), hx = new Float32Array(n * n), hz = new Float32Array(n * n); // hx, hz: what the building hides from a surface that faces x or z
+    const O = mass(), E = segs(O), fronts = segs(simplify(ccw(outlines[0]), .5)).filter(([a, b]) => Math.min(a[1], b[1]) < 1), n = 129, st = OS / (n - 1), cs = new Float32Array(n * n), cg = new Float32Array(n * n), cl = new Float32Array(n * n), cx = new Float32Array(n * n), cz = new Float32Array(n * n), hx = new Float32Array(n * n), hz = new Float32Array(n * n); // hx, hz: what the building hides from a surface that faces x or z
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const x = OX + i * st, y = -(OZ + j * st), k = j * n + i; let f = 0, g = 0, l = 0; if (inPoly(O, x, y)) { cs[k] = .5; continue; }
-      const side = (a, b) => ((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0])) / len(a, b);
+      const x = OX + i * st, y = -(OZ + j * st), k = j * n + i; let f = 0, l = 0, X = x, Y = y, d = -2 * st, on = null; const before = (a, b, x, y) => ((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0])) / len(a, b), side = (a, b) => before(a, b, x, y);
+      // light of the shop fronts: a place under the building takes that of .3 m before the nearest front. With nothing there it faded out over the last 2.5 m (the grid), and next to the glass it is brightest
+      for (const q of fronts) { const [a, b] = q, s = side(a, b), t = ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / len(a, b) ** 2; if (s > d && (s > .05 || (t > -.02 && t < 1.02))) { d = s; on = q; } }
+      if (on && d < .3) { const [a, b] = on, m = (.3 - d) / len(a, b); X += (b[1] - a[1]) * m; Y -= (b[0] - a[0]) * m; }
+      for (const [a, b] of fronts) if (before(a, b, X, Y) > .05) { const c = Math.PI * .13; cg[k] += quadFF(X, Y, a, b, .1, 6) * c; cx[k] += FF[0] * c; cz[k] -= FF[1] * c; }
+      if (inPoly(O, x, y)) { cs[k] = .5; continue; }
       for (const [a, b] of E) if (side(a, b) > .05) { f += quadFF(x, y, a, b, 0, 48.5); hx[k] += FF[0]; hz[k] -= FF[1]; if (a[1] < 1 && b[1] < 1) { const L2 = len(a, b) ** 2, t = Math.min(1, Math.max(0, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / L2)), q = Math.hypot(x - a[0] - t * (b[0] - a[0]), y - a[1] - t * (b[1] - a[1])), r = Math.hypot(q, 8); l += .56 * 8 * q / (r * r * r); } }
-      for (const [a, b] of G0) if (side(a, b) > .05 && Math.min(a[1], b[1]) < 1) { const c = Math.PI * .13; g += quadFF(x, y, a, b, .1, 6) * c; cx[k] += FF[0] * c; cz[k] -= FF[1] * c; }
-      cs[k] = Math.max(.12, 1 - f); cg[k] = g; cl[k] = l;
+      cs[k] = Math.max(.12, 1 - f); cl[k] = l;
     }
     const up = (src, dst) => { for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) { const x = (i + .5) / ON * (n - 1), y = (j + .5) / ON * (n - 1), a = Math.min(n - 2, x | 0), b = Math.min(n - 2, y | 0), u = x - a, v = y - b, k = b * n + a; dst[j * ON + i] = (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + n] * (1 - u) + src[k + n + 1] * u) * v; } }; up(cs, vis); up(cg, spill); up(cl, led); if (from) { up(cx, from[2]); up(cz, from[3]); hidden = sideMap(n, hx, hz, cs); } outDirty = true;
   }

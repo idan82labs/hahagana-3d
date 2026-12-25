@@ -17,7 +17,7 @@ const PURE = /* glsl */`bool isPure(Gloss g, float r) { return r < SMOOTH && !g.
  */
 export const temporalPass = () => /* glsl */`${HEAD}${COARSE}${PURE}
 uniform sampler2D uRad, uTop, uH0, uH1; uniform mat4 uPrevJ, uPrevJInv; uniform vec3 uPrevCam;
-uniform vec4 uAcc;                   // x 1 = the view rests, y longest average then, z 1 = there is a history, w exposure for comparing colours
+uniform vec4 uAcc;                   // x 1 = the view rests, y longest average, z 1 = there is a history, w exposure for comparing colours
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 vec3 squash(vec3 c) { return c / (1. + uAcc.w * luma(c)); }
 vec3 spread(vec3 c) { return c / max(1. - uAcc.w * luma(c), .02); }
@@ -65,7 +65,7 @@ void main() {
   if (N > 0. && n > 1.5 && (!calm || r < .1)) { // what the rays around this pixel do not know must be old
     m1 /= n; vec3 sd = sqrt(max(m2 / n - m1 * m1, 0.)), s = squash(H), k = sd * (calm ? 3. : mix(1.2, 2.2, smoothstep(.05, .3, r))) + .01 + .03 * m1, q = clamp(s, m1 - k, m1 + k); float cut = length(s - q) / (length(k) + 1e-4); H = mix(spread(q), H, calm ? 0. : firm); N *= 1. - .75 * min(cut, 1.) * (calm ? 1. : 1. - firm); // (nine rays know little about a wide lobe)
   }
-  float inc = min(wn, 1.), top = calm ? uAcc.y : mix(1.5, 24., smoothstep(.03, .28, r)); if (g.moves) top = min(top, 3.); if (goes) top = min(top, mix(1.2, clamp(7. / log(max(20. * left, 1.05)), 1.2, 32.), smoothstep(.06, .25, r))); // rays that are far away for this lobe are a small part of a sample
+  float inc = min(wn, 1.), top = calm ? uAcc.y : min(uAcc.y, mix(1.5, 24., smoothstep(.03, .28, r))); if (g.moves) top = min(top, 3.); if (goes) top = min(top, mix(1.2, clamp(7. / log(max(20. * left, 1.05)), 1.2, 32.), smoothstep(.06, .25, r))); // rays that are far away for this lobe are a small part of a sample
   if (ws > 0. && (N > 0. || wn > 0.)) { inc = N > 0. ? inc : max(inc, .02); bool first = N <= 0.; N = min(N, top - 1.) + inc * (first || !calm ? 1. : mix(.55, 1., min(N / 24., 1.))); float a = min(inc / N, 1.), A = (1. - a) * luma(H), B = a * luma(cur.rgb); H = first ? cur.rgb : mix(spread(mix(squash(H), squash(cur.rgb), a)), mix(H, cur.rgb, a), firm); it = mix(first ? cur.a : h1.x, cur.a, a); T = plain ? max(mix(was, now, a), (A * was + B * now) / max(A + B, 1e-9)) : mix(first ? v : T, v, a); goes = max(now, plain ? T : 0.) > .03; } // the first frames, whose bright rays are limited, count less and less
   o0 = vec4(H, N); o1 = vec4(goes ? -max(it, 1.6e-5) : it, D, glCoarse(g.n), T);
 }`;
@@ -109,7 +109,7 @@ void main() {
   }
   else if (r > .06 && N >= 1.) for (int i = 0; i < 9; i++) { ivec2 q = p + ivec2(i % 3 - 1, i / 3 - 1); if (i == 4 || q != clamp(q, ivec2(0), hi)) continue; vec4 x = texelFetch(uS0, q, 0); if (x.a <= 0. || dot(glNormal(texelFetch(uSceneGloss, q, 0)), g.n) < .98 || abs(dot(surfaceAt(q) - P, g.n)) > .002 * D + .004) continue; float l = luma(x.rgb); next = max(next, min(l, top)); top = max(top, l); k0 += 1.; } // close to what it mirrors the lobe is too narrow for a blur
   vec3 c = sum / max(ws, 1e-6); if (k0 > 3.5 && r > .06) c *= min(1., 1.3 * next / max(luma(c), 1e-9)); // a dot that only one place around it knows is a stray ray. The average keeps it: once all pixels have met it, it is a picture
-  if (T > 0. && g.inside && !g.brushed) { float up = reflect(-V, g.n).y, kb = g.share * steady(g.base, up), kc = (1. - g.share) * steady(g.coat, up); T /= ws; vec2 u = blueNoise2(vec2(p) + 7.); int n = uBlur.y > 9. ? 3 : 2; if (kb > .01) c += lampLobe(P, g.n, V, g.base, u, n) * (kb * T); if (kc > .01) c += lampLobe(P, g.n, V, g.coat, u, n) * (kc * T); }
+  if (T > 0. && g.inside && !g.brushed) { float up = reflect(-V, g.n).y, kb = g.share * steady(g.base, up, P), kc = (1. - g.share) * steady(g.coat, up, P); T /= ws; vec2 u = blueNoise2(vec2(p) + 7.); int n = uBlur.y > 9. ? 3 : 2; if (kb > .01) c += lampLobe(P, g.n, V, g.base, u, n) * (kb * T); if (kc > .01) c += lampLobe(P, g.n, V, g.coat, u, n) * (kc * T); }
   o = ws > 0. && (N > 0. || ws > w0 + .01) ? vec4(c, goes ? (g.inside || g.brushed ? -.5 : -max(h1.w, .03)) : way) : vec4(0.);
 }`;
 

@@ -34,7 +34,7 @@ export async function create(ctx) {
   const { renderer, assets, events, store, params } = ctx, levels = ctx.levels.levels, M = ctx.materials, det = !!ctx.deterministic;
   const wanted = () => +(params?.get('rt') ?? ctx.quality.rtGlass ?? 0) > 0, soonest = ms => performance.now() + (det ? 0 : ms), levelIndex = l => M.levelIndex(l);
   let eng = null, starting = null, jobs = 0, dirty = false, live = false, done; const ready = new Promise(ok => { done = ok; });
-  const stats = { on: false, worker: '', triangles: { static: 0, room: 0, placed: 0 }, ms: { static: 0, room: 0 }, room: -1, /** how often the content of the room has changed (not only what is near the camera) */ rooms: 0, dropped: 0 };
+  const stats = { on: false, worker: '', triangles: { static: 0, room: 0, placed: 0 }, ms: { static: 0, room: 0 }, room: -1, /** how often the content of the room has changed (not only what is near the camera) */ rooms: 0, /** how often the lamps of the floor have changed in the list that rays read, by more than a tenth: whoever averages rays begins anew then */ relit: 0, dropped: 0 };
   /** work that a reproducible screenshot has to wait for */
   const job = (name, run) => assets.track(`rt:${name}:${++jobs}`, () => Promise.resolve().then(run).then(() => {}).catch(e => ctx.report?.('rt ' + name, e)));
   /** builds that wait: `ms` after the latest change, so that files that arrive one after the other are taken together, but at most `most` after the first */
@@ -200,10 +200,13 @@ export async function create(ctx) {
     for (const { key, officeAdd } of shell) copies.push(keys.push(key) - 1, 0, 0, 0, 0, 1, 1, 1, -1 - officeAdd);
     if (fresh.length) await eng.call('lights', { things: fresh }); await eng.call('lamps', { keys: shell.map(q => q.key) }); return { keys, copies: Float32Array.from(copies), here: squares(level) };
   }
+  let lampsAs = ''; /** dimmers and colours of the lamps on that floor as they are now */
+  const lampsNow = () => { const D = G.uOfficeTex.value.image.data, tint = tintsOf(M); return (ctx.offices || []).filter(q => q.level === levels[room?.level]?.id).map(q => [D[q.index * 4 + 1], ...Array.from(tint(q.index), v => v.toFixed(2))]).join(); };
+  let lit = null; const relit = dim => { let c = lit ? 0 : 1; if (lit) for (const { index: r, level } of ctx.offices || []) if (level === levels[room?.level]?.id) for (let k = 0; k < 3; k++) { const a = dim[r * 4 + k] * dim[r * 4 + 3], b = lit[r * 4 + k] * lit[r * 4 + 3]; c = Math.max(c, Math.abs(a - b) / Math.max(a, .1)); } if (c > .1) { lit = dim; stats.relit++; } };
   async function writeLamps() {
-    lampsDue = false; const no = ++lampNo, D = G.uOfficeTex.value.image.data, tint = tintsOf(M), dim = new Float32Array(G.uOfficeCount.value * 4); for (let r = 0; r < dim.length / 4; r++) { dim.set(tint(r), r * 4); dim[r * 4 + 3] = D[r * 4 + 1] / 255; }
-    const { out } = await eng.call('lampTable', { dim }), id = await load(out); if (no !== lampNo) { if (id !== null) eng.S.drop_blas(id); return; }
-    const old = lampId; lampId = id; U.uRtRoom.value.y = id === null ? 0 : eng.S.first(id); stats.lamps = id === null ? 0 : out[14]; if (old !== null) eng.S.drop_blas(old);
+    lampsDue = false; lampsAs = lampsNow(); const no = ++lampNo, D = G.uOfficeTex.value.image.data, tint = tintsOf(M), dim = new Float32Array(G.uOfficeCount.value * 4); for (let r = 0; r < dim.length / 4; r++) { dim.set(tint(r), r * 4); dim[r * 4 + 3] = D[r * 4 + 1] / 255; }
+    const as = dim.slice(), { out } = await eng.call('lampTable', { dim }), id = await load(out); if (no !== lampNo) { if (id !== null) eng.S.drop_blas(id); return; }
+    const old = lampId; lampId = id; U.uRtRoom.value.y = id === null ? 0 : eng.S.first(id); stats.lamps = id === null ? 0 : out[14]; if (old !== null) eng.S.drop_blas(old); relit(as);
   }
   const palettesOf = level => { const o = G.uOfficeTex.value.image.data; return (ctx.offices || []).filter(q => q.level === levels[level]?.id).map(q => o[q.index * 4]).join(); };
   const signature = level => { let n = 0, s = 0; for (const { h, a, it } of instances(level)) { n++; s = (Math.imul(s, 31) + it[0] * 100 + it[1] * 7919 + it[3] * 13 + a.index * 101 + h.office) | 0; } return [level, n, s, inks, palettesOf(level), layouts, shells.get(level)?.length || 0].join('|'); };
@@ -216,7 +219,7 @@ export async function create(ctx) {
       for (const m of walls) { const g = m.geometry, n = Math.min(g.drawRange.count, g.index?.count || 0); if (n && sent.has(keyOf(g))) list.push({ key: keyOf(g), index: g.index.array.slice(0, n), officeAdd: m.userData.office || 0 }); }
       for (const { h, a, it } of instances(level)) { const r = a.r * it[4]; if (r < .12 && !a.glow) continue; items.push({ a, it, up: 0, weight: Math.max(r * r, .02), word: 32768 | h.office, mid: isPlant(a) }); if (isRound(a) || isWheel(a)) round.set(a, (round.get(a) || 0) + 1); }
       if (!list.length && !items.length) return; const extra = keepRound(items, round) + keepNear(items, level) + keepPeople(items), { out, ms } = await eng.call('build', { list, copies: await copies(items, (ROOM[ctx.quality.name] || ROOM.high) + extra, true), passes: 0, lights, offices: Uint8Array.from({ length: G.uOfficeCount.value }, (_, i) => G.uOfficeTex.value.image.data[i * 4]) });
-      const blas = await load(out); if (blas === null) return; const old = room; room = { level, sig, base, thing: put({ shape: { id: blas, key: `room${++jobs}`, users: 1, tris: 0 }, at: [0, levelY(level), 0, 0, 1], on: true, words: new Uint32Array([0, 0, level | 128 << 8, 0, 0, 0, 0, 0]), follow: null }) }; if (old) take(old.thing); if (!same) await writeLamps(); ctx.pipeline?.history?.soften(); // both rooms change in the same top level; the averages forget the old one
+      const blas = await load(out); if (blas === null) return; const old = room; room = { level, sig, base, thing: put({ shape: { id: blas, key: `room${++jobs}`, users: 1, tris: 0 }, at: [0, levelY(level), 0, 0, 1], on: true, words: new Uint32Array([0, 0, level | 128 << 8, 0, 0, 0, 0, 0]), follow: null }) }; if (old) take(old.thing); if (!same) await writeLamps(); ctx.pipeline?.history?.soften(same ? 1e3 : 2); // both rooms change in the same top level; the averages forget the old one
       stats.triangles.room = out[3]; stats.triangles.near = extra; stats.ms.room = Math.round(ms); stats.room = level; if (!same) stats.rooms++;
     } finally { roomBusy = false; }
   }
@@ -264,7 +267,7 @@ export async function create(ctx) {
   const seenV = { mat: -1, off: -1, state: -1, inst: -1, at: 0, pal: '', lift: 0 };
   function refreshTables() {
     let write = false; const m = M.table.texture.version, o = M.uniforms.uOffData.value?.version ?? 0, s = G.uOfficeTex.value.version;
-    if (m !== seenV.mat) { seenV.mat = m; writeMaterials(eng.scene.table, M, eng.relief.micro); write = true; } if (o !== seenV.off || s !== seenV.state) { if (s !== seenV.state) lampsDue = !!room; if (s !== seenV.state && focus >= 0) { const p = palettesOf(focus); if (p !== seenV.pal) { seenV.pal = p; ask(todo.room, 120, 600); } } seenV.off = o; seenV.state = s; if (M.uniforms.uOffData.value) writeOffices(eng.scene.table, M); write = true; }
+    if (m !== seenV.mat) { seenV.mat = m; writeMaterials(eng.scene.table, M, eng.relief.micro); write = true; } if (o !== seenV.off || s !== seenV.state) { if (room && lampsNow() !== lampsAs) lampsDue = true; if (s !== seenV.state && focus >= 0) { const p = palettesOf(focus); if (p !== seenV.pal) { seenV.pal = p; ask(todo.room, 120, 600); } } seenV.off = o; seenV.state = s; if (M.uniforms.uOffData.value) writeOffices(eng.scene.table, M); write = true; }
     if (write) eng.scene.writeTable(); eng.volume.update(); eng.relief.update(); shareLight(U, M, eng.volume.place, room && M.bake.holder(levels[room.level].id), room?.level ?? -1);
   }
   /** did something change outside of the rooms? Thousands of plants, so in pieces */

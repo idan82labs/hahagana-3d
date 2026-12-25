@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { G, LAYER } from '../render/globals.js';
 
-const INSIDE = 32768, NAMES = ['position', 'normal', 'uv', 'aMat', 'color', 'aPane'], SIZE = { position: [Float32Array, 3], normal: [Int16Array, 4], uv: [Float32Array, 2], aMat: [Uint16Array, 2], color: [Uint8Array, 4], aPane: [Float32Array, 4] };
+const NAMES = ['position', 'normal', 'uv', 'aMat', 'color', 'aPane'], SIZE = { position: [Float32Array, 3], normal: [Int16Array, 4], uv: [Float32Array, 2], aMat: [Uint16Array, 2], color: [Uint8Array, 4], aPane: [Float32Array, 4] };
 
 // ================================================================ the running app
 export function collect(ctx) {
@@ -78,6 +78,7 @@ export function viewOf({ world: m, proj: p }) {
 export function dimmers(state) { const n = state.length / 4, o = new Array(2 * n); for (let i = 0; i < n; i++) { const k = state[i * 4 + 1] / 255, late = k > 0 && k < .2; o[i] = late ? 0 : k; o[n + i] = late ? 1 : k; } return o; }
 /** colour of the lamps for the same list, three numbers each (rows without one: 1) */
 export function tints({ data, wide }, n) { const o = new Float32Array(6 * n).fill(1); for (let i = 1; i < n; i++) if (data[i * wide + 49] > 0) for (let c = 0; c < 3; c++) o[i * 3 + c] = o[(n + i) * 3 + c] = data[i * wide + 48 + c]; return o; }
+// second number of aMat: office (14 bits), above it 2 = inside the enclosed floor, 3 = in the line of the glass (render/glsl/uber_vertex.glsl.js); a leaf in that line counts as outside here
 /** where a thing stands, as the third column of the rows for src/gpu/wgsl/app.wgsl.js has it; PARKED: a car whose lights are off */
 const INDOORS = 1, STOREY = 2, PIECE = 4, MOVES = 8, PARKED = 16, NAME = i => 'm' + String(i).padStart(5, '0'); // rt-core sorts its table by name: with these the number of a material is that of its row
 const LOD = [.05, .012, .0015], BEHIND_GLASS = 1 / .45, BACKING = [.03, .052, .085];
@@ -99,8 +100,10 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
   const rows = [], byKey = new Map(), plainRow = new Map(), define = (key, def, glass = null) => { let i = byKey.get(key); if (i === undefined) { byKey.set(key, i = rows.length); rows.push({ def, glass, near: 1e9 }); } return i; };
   const swap = (pal, r) => { if (pal >= S.palette.count || r >= S.palette.width) return r; const v = S.palette.data[(pal * S.palette.width + r) * 4]; return v >= 0 ? v : r; };
   const where = app ? k => k : k => k & PARKED, nOff = S.offices.length / 4, desk = Uint8Array.from(S.rows, id => { const e = S.defs[id]?.emit; return e?.channel === 'office' && !(e.beam && !S.defs[id].set) && e.knits <= 8 ? 1 : 0; }); // desk: lamps that stay on when the ceiling lamps are off
-  function plain(r, at = 0) {
-    const own = r * 32 + where(at); let i = plainRow.get(own); if (i !== undefined) return i; const id = S.rows[r], d = S.defs[id] || { color: '#8f8c87', rough: .7 }, t = S.glass[id]; let def = d, glass = null;
+  const many = r => S.defs[S.rows[r]]?.variants, lin = h => [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+  function plain(r, at = 0, tone = 0) { // tone: which of its colours a copy wears (clothes)
+    if (tone && !many(r)) tone = 0; const own = (r * 8 + tone) * 32 + where(at); let i = plainRow.get(own); if (i !== undefined) return i; const id = S.rows[r] + (tone ? ' tone ' + tone : ''), t = S.glass[S.rows[r]]; let d = S.defs[S.rows[r]] || { color: '#8f8c87', rough: .7 }, glass = null;
+    if (tone) { const color = d.variants[tone % d.variants.length], a = lin(d.color), b = lin(color); d = { ...d, color, ...(d.avg ? { avg: d.avg.map((v, k) => v * b[k] / Math.max(a[k], .002)) } : {}) }; } let def = d;
     if (t) { if (t.kind === 4 && t.frost > .5) def = { color: '#e4ebe8', rough: 1, spec: .5, translucency: .55, flags: ['two_sided'] }; // etched on both sides
       else { def = { color: '#808080' }; glass = [...t.r0, ...t.b0, ...t.t0, ...(t.kind === 1 ? BACKING : t.kind === 7 ? [1e-4, 1e-4, 1e-4] : [0, 0, 0]), t.ghost, t.kind < 2 ? 1 : 0, t.tilt, t.bow, t.wave, Math.max(0, ['none', 'dots', 'lines', 'band'].indexOf(t.mark))]; } }
     else if (d.flags?.includes('foliage') && d.translucency === undefined) def = { ...d, translucency: .5 };
@@ -168,7 +171,7 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
           const seen = inside(x, wy + a.cy * sc, -y, r * 1.1) > 0, rel = r / (d * V.tan) * (behind ? 1 / BEHIND_GLASS : 1) * (seen ? 1 : .3) / coarse.k; if (rel < LOD[2] && !(a.emit && rel > LOD[2] * .2)) continue;
           let l = rel > LOD[0] ? 0 : rel > LOD[1] ? 1 : 2; if (!h.visible) l = 2; l = Math.min(l, a.lods.length - 1);
           const pal = h.office ? S.offices[h.office * 4] : 255, id = `${ai}|${l}|${dx.toFixed(3)}|${dz.toFixed(3)}|${h.visible ? '' : 'h'}`; if (count) { if (!used.has(id)) { used.add(id); for (const q of a.lods[l]) sum += q.count / 3; } continue; }
-          let p = picks.get(id); if (!p) picks.set(id, p = { a: ai, l, dx, dz, hidden: !h.visible, seen: false, by: new Map() }); p.seen ||= seen; const at = PIECE | (room ? INDOORS : 0) | (lv >= 0 ? STOREY : 0) | (h.dynamic ? MOVES : 0) | (variant & 8 ? PARKED : 0), sort = pal * 32 + where(at), seed = a.plant || app ? seedOf(h.dynamic ? 0 : x, h.dynamic ? 0 : y, k) : 0; let g = p.by.get(sort); if (!g) p.by.set(sort, g = []);
+          let p = picks.get(id); if (!p) picks.set(id, p = { a: ai, l, dx, dz, hidden: !h.visible, seen: false, by: new Map() }); p.seen ||= seen; const at = PIECE | (room ? INDOORS : 0) | (lv >= 0 ? STOREY : 0) | (h.dynamic ? MOVES : 0) | (variant & 8 ? PARKED : 0), sort = (pal * 8 + (app ? 0 : variant & 7)) * 32 + where(at), seed = a.plant || app ? seedOf(h.dynamic ? 0 : x, h.dynamic ? 0 : y, k) : 0; let g = p.by.get(sort); if (!g) p.by.set(sort, g = []);
           const w = rot * Math.PI / 180, c = Math.cos(w) * sc, n = Math.sin(w) * sc; g.push([c, 0, -n, 0, sc, 0, n, 0, c, x, wy, -y, a.plant ? Math.round(seed * 255) : app ? variant & 15 | (Math.round(seed * 15) ^ 8) << 4 : variant & 255, h.office], seen ? d - r : (d - r) * 4);
         }
       } }
@@ -187,7 +190,7 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
       map[v] = bag.vertex(P, N, T, C, v, ext); if (w && place[v] !== v) { const o = map[v] * 8, k = place[v] * 3; bag.f[o] = P[k]; bag.f[o + 1] = P[k + 1]; bag.f[o + 2] = P[k + 2]; } return map[v];
     };
     for (let t = 0; t < count; t += 3) {
-      let a = index[t] - lo, b = index[t + 1] - lo, c = index[t + 2] - lo; if (w) { if (place[a] === place[b] || place[b] === place[c] || place[a] === place[c]) continue; a = same[a]; b = same[b]; c = same[c]; } else if (a === b || b === c || a === c) continue; let r = A[a * 2], o = A[a * 2 + 1] & INSIDE - 1; const at = (A[a * 2 + 1] & INSIDE ? INDOORS : 0) | (m.level >= 0 ? STOREY : 0); if (hidden && !emits(r)) continue;
+      let a = index[t] - lo, b = index[t + 1] - lo, c = index[t + 2] - lo; if (w) { if (place[a] === place[b] || place[b] === place[c] || place[a] === place[c]) continue; a = same[a]; b = same[b]; c = same[c]; } else if (a === b || b === c || a === c) continue; let r = A[a * 2], o = A[a * 2 + 1] & 16383; const at = (A[a * 2 + 1] >> 14 === 2 ? INDOORS : 0) | (m.level >= 0 ? STOREY : 0); if (hidden && !emits(r)) continue;
       if (o) { offices = true; o = Math.max(o + m.add, 0); if (S.offices[o * 4 + 2] & 2) continue; r = swap(S.offices[o * 4], r); }
       if (o && desk[r]) o += nOff; const id = S.rows[r], row = hidden ? hiddenRow(r) : plain(r, at), facade = S.glass[id]?.kind === 0; if (t % 9 === 0 || rows[row].near > 1e8) near(a, row); bag.tri(put_(a, o, facade), put_(b, o, facade), put_(c, o, facade), row);
     }
@@ -224,12 +227,12 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
   const raw = new Map();
   for (const p of picks.values()) {
     const a = S.assets[p.a], key = `${p.a}|${p.l}`; let src = raw.get(key); if (!src) { src = a.lods[p.l].map(r => S.range(r)); const u = new Set(); for (const q of src) for (let i = 0; i < q.count; i++) u.add(q.aMat[i * 2]); lodRows.set(key, [...u]); raw.set(key, src); }
-    const kinds = new Map(); for (const [sort, items] of p.by) { const pal = sort >> 5, at = sort & 31, used = rowsOf(p.a, p.l).map(r => swap(pal, r)), sig = `${at}|${used}`, k = kinds.get(sig); if (k) k.items.push(...items); else kinds.set(sig, { pal, at, items: [...items], late: used.some(r => desk[r]) }); }
-    for (const { pal, at, items, late } of kinds.values()) {
+    const kinds = new Map(); for (const [sort, items] of p.by) { const pal = sort >> 8, at = sort & 31, used = rowsOf(p.a, p.l).map(r => swap(pal, r)), tone = used.some(many) ? sort >> 5 & 7 : 0, sig = `${at}|${tone}|${used}`, k = kinds.get(sig); if (k) k.items.push(...items); else kinds.set(sig, { pal, at, tone, items: [...items], late: used.some(r => desk[r]) }); }
+    for (const { pal, at, tone, items, late } of kinds.values()) {
       const nv = src.reduce((s, q) => s + q.count, 0), nt = src.reduce((s, q) => s + q.index.length / 3, 0), bag = new Bag(nv, nt); let near = 1e9; for (let i = 1; i < items.length; i += 2) near = Math.min(near, items[i]);
       for (const q of src) {
         let P = q.position; if (p.dx || p.dz) { P = P.slice(); for (let i = 0; i < q.count; i++) { if (p.dx) P[i * 3] = stretch(P[i * 3], a.hx, p.dx, a.border); if (p.dz) P[i * 3 + 2] = stretch(P[i * 3 + 2], a.hz, p.dz, a.border); } } const map = new Int32Array(q.count).fill(-1), v = i => (map[i] < 0 ? map[i] = bag.vertex(P, q.normal, q.uv, q.color, i, 0) : map[i]);
-        for (let t = 0; t < q.index.length; t += 3) { const x = q.index[t] - q.lo, y = q.index[t + 1] - q.lo, z = q.index[t + 2] - q.lo; let r = q.aMat[x * 2]; if (p.hidden && !emits(r)) continue; r = swap(pal, r); const row = p.hidden ? hiddenRow(r) : plain(r, at); if (near < rows[row].near) rows[row].near = near; bag.tri(v(x), v(y), v(z), row); }
+        for (let t = 0; t < q.index.length; t += 3) { const x = q.index[t] - q.lo, y = q.index[t + 1] - q.lo, z = q.index[t + 2] - q.lo; let r = q.aMat[x * 2]; if (p.hidden && !emits(r)) continue; r = swap(pal, r); const row = p.hidden ? hiddenRow(r) : plain(r, at, tone); if (near < rows[row].near) rows[row].near = near; bag.tri(v(x), v(y), v(z), row); }
       }
       const big = items.reduce((s, q, i) => (i & 1 ? s : Math.max(s, Math.hypot(q[0], q[2]))), .01), g = emitMesh(p.seen ? plainLamps(bag, () => Math.max(near, .1) / big) : plainLamps(bag, () => -Math.max(near / 4, .1) / big)); if (!g) continue; for (let i = 0; i < items.length; i += 2) { if (late && items[i][13]) items[i][13] += nOff; g.items.push(...items[i]); } stats.instances += items.length / 2; stats.total += g.tris * items.length / 2;
     }

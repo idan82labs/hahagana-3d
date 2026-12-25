@@ -1,10 +1,10 @@
 #!/bin/bash
 # Baked light of the building: pipeline/bake/bake_all.sh [L00 L04 L05 L02 L03 L06 L11 L01]      (L07-L10 are shown with the maps of L06)
 # For every storey: a frozen copy of models and data with light map coordinates (unwrap.py), the light with partitions and furniture of the layout the offices open with
-# (variant A) and of the bare shell (variant B, only where there is a fit-out), then models, maps and manifest go to the app in one step.
+# (variant A), then models, maps and manifest go to the app in one step. The map of the bare shell for other layouts (variant B) is left out: see "Baked light" in engine/README.md.
 # What has not changed is skipped; an interrupted run continues where it stopped, with the same copy. Every step is a job of tools/heavy, none of them longer than 15 minutes.
 #   SIZE=2048 SIZE_B=1024   pixels of the maps of variant A and B        SPP=32 SPP_B=64 CACHE_SPP=64 PROBES=128   samples per texel, of the coarse map, per point of the volume
-#   WORK=folder for copies and raw samples, 0.9 GB per storey (default ~/.cache/status-bake)     OUT=assets/bake     VARIANTS="A B"
+#   WORK=folder for copies and raw samples, 0.9 GB per storey (default ~/.cache/status-bake)     OUT=assets/bake     VARIANTS=A ("A B": the bare shell too)
 #   NEXT=folder with newer models and data, paths as in status/: they are used and then installed together with their maps
 #   EXCEPT=E1,E2 rooms whose lamps were changed on purpose: shown, but left out of the comparison with what the app shows now
 #   NEW_LAYOUT=1 go on although a model that several storeys share has other surfaces than in the app (keep.py): all these storeys then need new light
@@ -33,7 +33,7 @@ export -f take
 for level in "$@"; do
   now=$WORK/now/$level
   [ -f "$now/open" ] && [ -z "$FRESH" ] || HEAVY_LANE=$LANE tools/heavy bash -c 'take "$@"' - "$level" "$now"
-  list=B fitout=; if [ -f "$now/assets/geo/fitout_$level.glb" ]; then list=${VARIANTS:-A B} fitout=1; fi # without a fit-out there is only the shell, with its own furniture
+  list=B fitout=; if [ -f "$now/assets/geo/fitout_$level.glb" ]; then list=${VARIANTS:-A} fitout=1; fi # without a fit-out there is only the shell, with its own furniture
   for v in $list; do
     size=$SIZE spp=$SPP; [ -n "$fitout" ] && [ $v = B ] && size=$SIZE_B spp=$SPP_B
     say="$level$v:"; o=(--level "$level" --variant $v --size "$size" --work "$WORK"); start=$SECONDS; how=(--spp "$spp" --cache-spp "$CACHE_SPP" --probes "$PROBES")
@@ -47,7 +47,7 @@ for level in "$@"; do
     [ $r = 0 ] || { echo "$say failed"; exit $r; }
     note=$WORK/$level$v.json; raw=$WORK/$level$v.$size
     if [ "$raw.maps" -nt "$note" ] || [ "$raw.bands" -nt "$raw.maps" ] || [ data/materials.json -nt "$note" ] || [ ! -f "$note" ] || ! grep -q "\"baked\": $size" "$note"; then
-      STATUS_DIR=$now HEAVY_LANE=${FINISH_LANE:-$LANE} tools/heavy "$RT_BAKE" finish "${o[@]}" --as "$SIZE" --out "$WORK/files" --materials "$PWD/data/materials.json" $FINISH
+      STATUS_DIR=$now HEAVY_LANE=${FINISH_LANE:-$LANE} tools/heavy "$RT_BAKE" finish "${o[@]}" --as "$SIZE" --out "$WORK/files" --materials "$PWD/data/materials.json" --against "$PWD/$OUT" --against-atlas "$PWD/pipeline/bake/atlas" $FINISH
       exec 9>"$WORK/lock"; flock 9 # several storeys may be under way at once
       python3 pipeline/bake/install.py "$level" "$now" --rt-bake "$RT_BAKE" --work "$WORK" --out "$OUT"
       exec 9>&-; echo "$say done after $((SECONDS - start)) s, $(date +%T)"

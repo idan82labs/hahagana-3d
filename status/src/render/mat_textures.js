@@ -45,7 +45,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   function forcedLoader(format) {
     if (!forced) forced = new Map(); if (forced.has(format)) return forced.get(format);
     const l = (assets.packedLoader || (x => x))(new KTX2Loader()).setTranscoderPath(assets.ktx2.transcoderPath); l.setWorkerLimit?.(lean ? 1 : 2); l.workerConfig = { astcSupported: format === THREE.RGBA_ASTC_4x4_Format, astcHDRSupported: false, etc1Supported: false, etc2Supported: format === THREE.RGB_ETC2_Format || format === THREE.RGBA_ETC2_EAC_Format, dxtSupported: format === THREE.RGBA_S3TC_DXT1_Format || format === THREE.RGBA_S3TC_DXT5_Format, bptcSupported: format === THREE.RGBA_BPTC_Format, pvrtcSupported: false };
-    forced.set(format, l); return l;
+    forced.set(format, l); assets.loaders?.push(l); return l;
   }
   const fetchMap = async (k, path) => { // in the format of its array
     const url = assets.url(path), a = arrays[k], t = await (bc1 && k !== 'normal' ? forcedLoader(THREE.RGBA_S3TC_DXT1_Format) : assets.ktx2).loadAsync(url); if (!a.gl || t.format === a.format) return t;

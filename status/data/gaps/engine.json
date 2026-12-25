@@ -38,7 +38,7 @@
  {
   "item": "baked light, resolution",
   "what_is_missing": "Light changes within less than about 10 cm (thin shadow lines along frames, shadow gaps) are not in the light maps.",
-  "what_we_assumed": "2048 x 2048 texels per storey for the furnished plan: 5 cm per texel on floors and walls, 10 cm on ceilings; the bare storey (other layouts) and medium quality use half of that, storeys that are only seen through the glass a quarter.",
+  "what_we_assumed": "2048 x 2048 texels per storey for the furnished plan: 5 cm per texel on floors and walls, 10 cm on ceilings; medium quality uses half of that, storeys that are only seen through the glass a quarter.",
   "confidence": 0.9
  },
  {

@@ -2,12 +2,13 @@
 //   skyPicture(renderer, w)            sky, clouds and skyline all around as RGB9E5, in the layout of Far in engine/crates/rt-wasm/src/photo.rs; skyBands: generator, the same in thin bands so that the page can draw in between, on demand with a second, small picture below it: the sky as a lamp
 //   warm(renderer, passes)             compiles the shaders of this file and `passes` ahead of time without holding up the page
 //   readTextures(ctx, sets, budget)    generator -> [{ set, map, size, px }]: the texture sets as RGBA8, read back from the GPU in the size the picture needs
-//   createStage(ctx)                   what stands on the screen while a photo is made: { capture, size, background, leave, low, block, compose, source, ready, dispose }
+//   createStage(ctx)                   what stands on the screen while a photo is made: { capture, size, background, windows, leave, low, block, compose, source, ready, dispose }
 import * as THREE from 'three';
 import { G } from '../render/globals.js';
 import { COMMON } from '../render/glsl/common.glsl.js';
 import { SKY, SKY_HD, SKY_LIGHT } from '../render/sky.js';
 import { FAR_PANO } from '../world/far_pano.glsl.js';
+import { BEYOND } from '../render/exposure.js';
 import { pass, draw, guard, target2D } from '../render/sky/gpu.js';
 
 const SCALE = 1 / 32, near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
@@ -56,7 +57,9 @@ export function* readTextures(ctx, sets, budget, small = false) {
 // ================================================================ what the visitor sees meanwhile
 export function createStage(ctx) {
   const { renderer, pipeline: P, scene } = ctx, gl = renderer.getContext(), copy = pass('photo:copy', 'precision highp float; precision highp sampler2D; uniform sampler2D uTex; in vec2 vUv; layout(location=0) out vec4 o; void main() { o = vec4(min(textureLod(uTex, vUv, 0.).rgb, vec3(6e4)), 1.); }', { uTex: { value: null } });
-  let W = 0, H = 0, still = null, back = null, out = null, full = null, low = null, ready = false, dirty = true, far = null;
+  let W = 0, H = 0, still = null, back = null, out = null, full = null, low = null, ready = false, dirty = true, far = null, view = null;
+  // seen from a room the view through the windows is held back (render/exposure.js). A photo does that itself, with a mask as fine as the picture: the pipeline's own needs the depth of the scene, which is not drawn any more
+  const outside = pass('photo:windows', `${COMMON}${BEYOND} uniform vec4 uPx; in vec2 vUv; layout(location=0) out vec4 o; void main() { float m = 0.; for (int i = 0; i < 4; i++) { vec2 q = vUv + (vec2(i & 1, i >> 1) - .5) * uPx.xy; float d = textureLod(uSceneDepth, q, 0.).r; m += isSkyDepth(d) || !here(worldFromDepth(q, d)) ? .25 : 0.; } o = vec4(m * uPx.z); }`, { ...G, uPx: { value: new THREE.Vector4() } }, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
   /** two textures for the 8 numbers per pixel of Tracer.finish: radiance + distance, share of the background + cover (-1 = nothing yet) */
   const film = (w, h, filter) => ['a', 'b'].map(() => { const t = gl.createTexture(), S = renderer.state, x = new THREE.ExternalTexture(t); S.activeTexture(gl.TEXTURE0); S.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, w, h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, filter); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); return { x, t, w, h }; });
   const drop = f => f?.forEach(q => { gl.deleteTexture(q.t); q.x.dispose(); });
@@ -66,7 +69,7 @@ export function createStage(ctx) {
     f.forEach((q, k) => { S.bindTexture(gl.TEXTURE_2D, q.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, q.h - y - h, w, h, gl.RGBA, gl.FLOAT, k ? b : a); });
   }
   // traced = light from everything near, share = how much of the far view shows through; haze as in the real-time shaders
-  const mix = pass('photo:mix', /* glsl */`${COMMON}${SKY} uniform sampler2D uA, uB, uLowA, uLowB, uBack, uStill; uniform mat4 uCam; uniform vec4 uLens; uniform vec4 uHave; in vec2 vUv; layout(location=0) out vec4 o; // uLens: half width and height of the picture at 1 m, its middle; uHave: full, low, background, split
+  const mix = pass('photo:mix', /* glsl */`${COMMON}${SKY} uniform sampler2D uA, uB, uLowA, uLowB, uBack, uStill, uView; uniform mat4 uCam; uniform vec4 uLens; uniform vec4 uHave; uniform vec4 uHold; in vec2 vUv; layout(location=0) out vec4 o; // uLens: half width and height of the picture at 1 m, its middle; uHave: full, low, background, split; uHold: gain of the view through the windows, the one that uStill and the one that uBack already have, mask there
 vec4 cubic(sampler2D t, vec2 uv) { vec2 s = vec2(textureSize(t, 0)), p = uv * s - .5, f = fract(p), i = floor(p) + .5; vec2 w0 = (1. - f) * (1. - f) * (1. - f) / 6., w1 = 2. / 3. - .5 * f * f * (2. - f), w3 = f * f * f / 6., w2 = 1. - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3, h0 = (i - 1. + w1 / g0) / s, h1 = (i + 1. + w3 / g1) / s;
   return (textureLod(t, h0, 0.) * g0.x + textureLod(t, vec2(h1.x, h0.y), 0.) * g1.x) * g0.y + (textureLod(t, vec2(h0.x, h1.y), 0.) * g0.x + textureLod(t, h1, 0.) * g1.x) * g1.y; }
 void main() {
@@ -74,14 +77,15 @@ void main() {
   if (b.a < 0.) { if (uHave.y < .5) { o = vec4(textureLod(uStill, vUv, 0.).rgb, 1.); return; } a = cubic(uLowA, vUv); b = cubic(uLowB, vUv); }
   vec2 q = (vUv * 2. - 1.) * uLens.xy + uLens.zw; vec3 c = a.rgb, d = mat3(uCam) * vec3(q, -1.), eye = uCam[3].xyz; float k = saturate(b.a);
   if (k > 0. && a.a > 0.) { vec3 t = applyAerial(vec3(0.), eye + normalize(d) * a.a), f = applyAerial(vec3(1.), eye + normalize(d) * a.a) - t; c = c * f + t * k; }
-  if (uHave.w > .5) c += b.rgb * (uHave.z > .5 ? textureLod(uBack, vUv, 0.).rgb : textureLod(uStill, vUv, 0.).rgb);
+  if (uHave.w > .5) c += b.rgb * (uHave.z > .5 ? textureLod(uBack, vUv, 0.).rgb / uHold.z : textureLod(uStill, vUv, 0.).rgb / uHold.y);
+  if (uHold.w > .5) { float m = saturate(textureLod(uView, vUv, 0.).r); c *= mix(1., uHold.x, m / (m + (1. - m) * uHold.x + 1e-6)); } // at an edge the part outside is brighter than the part in the room by about as much as it is held back
   o = vec4(min(max(c, vec3(0.)), vec3(6e4)), 1.);
-}`, { ...G, uA: { value: null }, uB: { value: null }, uLowA: { value: null }, uLowB: { value: null }, uBack: { value: null }, uStill: { value: null }, uCam: { value: new THREE.Matrix4() }, uLens: { value: new THREE.Vector4() }, uHave: { value: new THREE.Vector4() } });
+}`, { ...G, uA: { value: null }, uB: { value: null }, uLowA: { value: null }, uLowB: { value: null }, uBack: { value: null }, uStill: { value: null }, uView: { value: null }, uCam: { value: new THREE.Matrix4() }, uLens: { value: new THREE.Vector4() }, uHave: { value: new THREE.Vector4() }, uHold: { value: new THREE.Vector4(1, 1, 1, 0) } }), hold = mix.uniforms.uHold.value;
   const heroes = () => { const s = new Set(); scene.traverse(o => { const u = o.userData; if (!(o.isMesh || o.isPoints || o.isLine) || u.far || u.sky) return; for (const m of [o.material, u.depthMaterial].flat()) if (m) { s.add(m); for (const g of Object.values(m.userData?.glass || {})) s.add(g); } }); scene.traverse(o => { if (o.userData.far || o.userData.sky) for (const m of [o.material, o.userData.depthMaterial].flat()) s.delete(m); }); return s; };
   const self = {
     get source() { return out; },
     /** keeps the picture on the screen (linear, before the display transform) */
-    capture() { const t = P.targets.output; still?.dispose(); still = target2D(t.width, t.height); copy.uniforms.uTex.value = t.textures?.[0] || t.texture; copy.uniformsNeedUpdate = true; guard(renderer, () => draw(renderer, copy, still)); return still; },
+    capture() { const t = P.targets.output; still?.dispose(); still = target2D(t.width, t.height); copy.uniforms.uTex.value = t.textures?.[0] || t.texture; copy.uniformsNeedUpdate = true; guard(renderer, () => draw(renderer, copy, still)); hold.x = hold.y = G.uPull?.value ?? 1; hold.w = 0; return still; },
     size(w, h, div) { W = w; H = h; self.release(); full = film(w, h, gl.NEAREST); low = film(Math.ceil(w / div), Math.ceil(h / div), gl.LINEAR); out = target2D(w, h); self.clear(); },
     clear() { ready = false; if (!full) return; const n = new Float32Array(W * 64 * 8).fill(0); for (let i = 7; i < n.length; i += 8) n[i] = -1; for (let y = 0; y < H; y += 64) upload(full, 0, y, W, Math.min(64, H - y), n); mix.uniforms.uHave.value.set(0, 0, 0, 1); dirty = true; },
     /** the far view alone, `total` times resolved over itself, for about `budget` ms per call; true when it is finished. The building only becomes invisible to the camera, its shadows stay */
@@ -90,17 +94,23 @@ void main() {
       for (const m of j.hidden) m.visible = false; P.source = null; G.uDt.value = 0; if (keep.lens) P.lens.aperture = 0;
       try {
         ctx.renderScale = W * H > 4e6 ? .6 : 1; if (other) P.resize(W, H); if (!j.n) P.history.reset(); do { G.uFrame.value++; P.render(0, ctx); j.n++; } while (j.n < total && (other || performance.now() - t < budget));
-        if (j.n >= total) { const o = P.targets.output; back?.dispose(); back = target2D(W, H); copy.uniforms.uTex.value = o.textures?.[0] || o.texture; copy.uniformsNeedUpdate = true; guard(renderer, () => draw(renderer, copy, back)); mix.uniforms.uHave.value.z = 1; dirty = true; self.leave(); return true; }
+        if (j.n >= total) { const o = P.targets.output; back?.dispose(); back = target2D(W, H); copy.uniforms.uTex.value = o.textures?.[0] || o.texture; copy.uniformsNeedUpdate = true; guard(renderer, () => draw(renderer, copy, back)); mix.uniforms.uHave.value.z = 1; hold.z = G.uPull?.value ?? 1; dirty = true; self.leave(); return true; }
       } catch (e) { self.leave(); throw e; } finally { for (const m of j.hidden) m.visible = true; G.uDt.value = keep.dt; if (keep.lens) P.lens.aperture = keep.lens; if (other) P.resize(...j.size); P.source = keep.source; } return false;
+    },
+    /** which part of every pixel shows the view through a window: from the depth of `total` pictures of the whole scene, in the size of the photo */
+    windows(total = 6) {
+      if (hold.x > .99) return; const size = [renderer.domElement.width, renderer.domElement.height], scale = ctx.renderScale, other = size[0] !== W || size[1] !== H, keep = { dt: G.uDt.value, source: P.source, lens: P.lens?.aperture }; view?.dispose(); view = target2D(W, H); P.source = null; G.uDt.value = 0; if (keep.lens) P.lens.aperture = 0; outside.uniforms.uPx.value.set(.5 / W, .5 / H, 1 / total, 0);
+      try { ctx.renderScale = W * H > 4e6 ? .6 : 1; if (other) P.resize(W, H); P.history.reset(); for (let i = 0; i < total; i++) { G.uFrame.value++; P.render(0, ctx); outside.uniformsNeedUpdate = true; guard(renderer, () => { if (!i) { renderer.setRenderTarget(view); renderer.setClearColor(0x000000, 0); renderer.clear(true, false, false); } draw(renderer, outside, view); }); } hold.w = 1; dirty = true; }
+      finally { ctx.renderScale = scale; G.uDt.value = keep.dt; if (keep.lens) P.lens.aperture = keep.lens; if (other) P.resize(...size); P.source = keep.source; P.history.reset(); }
     },
     /** gives the resolution of the real-time picture back */ leave() { if (far) { ctx.renderScale = far.scale; far = null; P.history.reset(); } },
     /** results of the workers: the whole small picture, or a block of the large one */
     low(data) { upload(low, 0, 0, low[0].w, low[0].h, data); mix.uniforms.uHave.value.y = 1; dirty = true; ready = true; }, block(x, y, w, h, data) { upload(full, x, y, w, h, data); mix.uniforms.uHave.value.x = 1; dirty = ready = true; },
     /** redraws the picture if something is new; split: the far view is laid behind the traced part */
     compose({ world, proj }, split = true) {
-      if (!out || !dirty) return out; dirty = false; const u = mix.uniforms; u.uA.value = full[0].x; u.uB.value = full[1].x; u.uLowA.value = low[0].x; u.uLowB.value = low[1].x; u.uBack.value = back?.texture || null; u.uStill.value = still?.texture || null; u.uCam.value.fromArray(world); u.uLens.value.set(1 / proj[0], 1 / proj[5], proj[8] / proj[0], proj[9] / proj[5]); u.uHave.value.w = split ? 1 : 0; mix.uniformsNeedUpdate = true;
+      if (!out || !dirty) return out; dirty = false; const u = mix.uniforms; u.uA.value = full[0].x; u.uB.value = full[1].x; u.uLowA.value = low[0].x; u.uLowB.value = low[1].x; u.uBack.value = back?.texture || null; u.uStill.value = still?.texture || null; u.uView.value = view?.texture || null; u.uCam.value.fromArray(world); u.uLens.value.set(1 / proj[0], 1 / proj[5], proj[8] / proj[0], proj[9] / proj[5]); u.uHave.value.w = split ? 1 : 0; mix.uniformsNeedUpdate = true;
       const c = G.uCamPos.value, eye = c.clone(); c.set(world[12], world[13], world[14]); try { guard(renderer, () => draw(renderer, mix, out)); } finally { c.copy(eye); } return out;
     },
-    get ready() { return ready; }, get backdrop() { return back; }, touch() { dirty = true; }, release() { self.leave(); drop(full); drop(low); out?.dispose(); back?.dispose(); full = low = out = back = null; }, dispose() { self.release(); still?.dispose(); still = null; copy.dispose(); mix.dispose(); },
+    get ready() { return ready; }, get backdrop() { return back; }, touch() { dirty = true; }, release() { self.leave(); drop(full); drop(low); out?.dispose(); back?.dispose(); view?.dispose(); full = low = out = back = view = null; }, dispose() { self.release(); still?.dispose(); still = null; copy.dispose(); mix.dispose(); outside.dispose(); },
   }; return self;
 }

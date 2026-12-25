@@ -25,8 +25,6 @@ vec3 skyFree(vec3 n) { // skyIrradiance(n) of sky.js less its lower half
 /** what the gather has to know of a pixel. xy normal of the plain surface (octahedral, world), z place: 0 nothing to gather (sky, leaves, floors without a hierarchy), 1 outside, 2 inside of the floor the camera is on, + 4 for things
  *  that move; w distance from the camera (m) */
 const GEO_OF = /* glsl */`
-/** in one of the two stairwells, up to 5 cm into the walls; the third box is a part of the second stairwell on L00, L01 and L04, elsewhere a small lobby in front of it, which goes along so that there is no step in it. The flights and walls above and below the floor are not in the hierarchy, the baked light knows them; and a gather on one floor only would leave a step at both slabs */
-bool stairs(vec3 X) { vec4 a = vec4(X.xz, -X.xz); return all(greaterThan(a, vec4(20.85, -26.06, -23.7, 19.88))) || all(greaterThan(a, vec4(45., -15.36, -50.33, 12.71))) || all(greaterThan(a, vec4(50.32, -15.36, -51.73, uRtfxOn.w > 5.5 ? 12.71 : 13.46))); }
 vec4 geoOf(ivec2 p) {
   vec4 g = texelFetch(uSceneGloss, p, 0); if (g.w <= 0. && g.z < .5) return vec4(0.); float place = g.w > 0. ? (glRead(g).inside ? 2. : 1.) : mod(floor(g.z + .5), 4.);
   vec3 X = surfaceAt(p); if (place > 1.5 && stairs(X)) return vec4(0.);

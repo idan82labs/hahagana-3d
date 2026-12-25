@@ -129,7 +129,7 @@ export function createTAA(gfx) {
   const self = {
     enabled: on, tune: m.uniforms.uTune.value, history: m.uniforms.uHis.value, /** samples that count while the camera moves (at a pixel per frame and more: .6 of it). Every frame reads the history between its texels, which softens it a little, so an old sample is worth less than the blur it brings */ maxMoving: 10,
     /** index into the Halton sequence: a long one while the camera rests, a short cycle while it moves */
-    jitterIndex: (still, frame) => (still > 0 ? still % 64 : frame % phases),
+    /** which offset within the pixel. While something changes in every picture (time slider, rain, files that arrive) `still` starts anew each time and is 1 again and again: it may not choose the offset then, or every picture would have the same one and no edge would be smoothed */ jitterIndex: (still, frame) => (still > 1 ? still % 64 : frame % phases),
     resize(iw, ih, ow, oh, targets) {
       T = targets; if (!a || a.width !== ow || a.height !== oh) { a?.dispose(); b?.dispose(); a = make(ow, oh, 0); b = make(ow, oh, 1); }
       m.uniforms.uIn.value.set(iw, ih, 1 / iw, 1 / ih); m.uniforms.uOut.value.set(ow, oh, 1 / ow, 1 / oh); phases = Math.min(32, Math.ceil(8 * (ow / iw) * (oh / ih))); T.history = b; T.output = a;

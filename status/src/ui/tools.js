@@ -29,11 +29,12 @@ function pathsLine(ctx) {
 }
 export function qualityPanel(app, S) {
   const { store, ui, ctx } = app, now = h('small'), rows = new Map(), list = h('div.radios', { role: 'radiogroup', 'aria-label': t('quality') });
-  for (const k of ['auto', 'low', 'medium', 'high', 'ultra']) { if (ctx.quality?.lean && /high|ultra/.test(k)) continue; /* phones: core/quality.js */ const b = h('label.rad', null, h('input', { type: 'radio', name: 'quality', value: k, 'data-k': `q${k}`, onchange: () => { store.set({ quality: k }); mem.set('status.quality', k); } }), h('span', null, t(`q.${k}`)), k === 'auto' && now); rows.set(k, b.firstChild); list.append(b); }
+  const phone = !!ctx.quality?.lean, name = k => t(phone && k === 'medium' ? 'q.whole' : `q.${k}`); // phones have two: core/quality.js. After a visit that was broken off the full one takes a new start
+  for (const k of ['auto', 'low', 'medium', 'high', 'ultra']) { if (phone && /high|ultra/.test(k)) continue; const b = h('label.rad', null, h('input', { type: 'radio', name: 'quality', value: k, 'data-k': `q${k}`, onchange: () => { mem.set('status.quality', k); if (phone && ctx.broke && k === 'medium') ctx.full(); else store.set({ quality: k }); } }), h('span', null, name(k)), k === 'auto' && now); rows.set(k, b.firstChild); list.append(b); }
   const rays = segmented({ label: t('rays'), cls: 'wide rays', options: RAYS.map(id => ({ id, label: t(`rays.${id}`) })), value: store.get('rays'), onpick: v => { store.set({ rays: v }); mem.set('status.rays', v); } }), about = h('p.hint.one');
   const paths = ctx.gpu?.state && segmented({ label: t('paths'), cls: 'wide paths', options: ['auto', 'off'].map(id => ({ id, label: t(`paths.${id}`) })), value: store.get('paths'), onpick: v => { store.set({ paths: v }); mem.set('status.paths', v); } }), light = h('p.hint.one'); // phones have no ctx.gpu
   const mark = () => {
-    const q = store.get('quality'), r = store.get('rays'), tier = ctx.quality?.name || 'high'; for (const [k, b] of rows) b.checked = k === q; now.textContent = t('q.autoNow', { q: t(`q.${tier}`) });
+    const q = store.get('quality'), r = store.get('rays'), tier = ctx.quality?.name || 'high'; for (const [k, b] of rows) b.checked = k === q; now.textContent = t('q.autoNow', { q: name(tier) });
     about.textContent = t(!ctx.rtfx?.stats ? 'rays.none' : r !== 'off' && tier === 'low' && !ui.get('traced') ? 'rays.low' : `rays.${r}Hint`); if (paths) light.textContent = pathsLine(ctx);
   };
   S.on(store, 'quality', mark); S.on(store, 'rays', v => { rays.set(v); mark(); measure(); }); S.on(ui, 'traced', () => measure()); if (paths) S.on(store, 'paths', v => { paths.set(v); mark(); }); mark();

@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { G } from './globals.js';
 import { createBakeLoader } from './bake_codec.js';
 import { GW, GH } from './mat_maps.js';
-import { lean as small } from '../core/quality.js';
+import { tight as small } from '../core/quality.js';
 const half = THREE.DataUtils.toHalfFloat, mid = (a, b) => ((a & b) + (((a ^ b) >>> 1) & 0x7f7f7f7f)) | 0; // mean of two RGBA8 colours, all four channels at once
 /** an RGBA8 picture of w x w at twice the size, bilinear, an eighth of it per turn of the event loop */
 export async function twice(px, w, pause = () => null) {

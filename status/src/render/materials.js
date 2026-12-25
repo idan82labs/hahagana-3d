@@ -8,7 +8,7 @@ import { createTextureArrays } from './mat_textures.js';
 import { createMaps, MW, MH } from './mat_maps.js';
 import { createLight, inPoly } from './mat_light.js';
 import { createBake } from './mat_bake.js';
-import { lean } from '../core/quality.js';
+import { lean, tight } from '../core/quality.js';
 
 /** slot column of the table: index in SLOTS, -1 none, -2 skin and hair (atlas material that is no leaf: flag `skin`), 8 + r: row r holds the eight colours of `variants` */
 const FLAG = { stochastic: 1, triplanar: 2, two_sided: 4, foliage: 8, wet: 16, glass: 32, detail: 64, grain: 128, flat: 256, pores: 512, seams: 1024 }, TEXELS = 8;
@@ -119,7 +119,7 @@ export async function create(ctx) {
   const mainText = uberMain(chunks), glassText = glassFallback(chunks);
   function atlas(name) { // foliage atlases: assets/plants/<atlas>_{albedo,normal,arh}.ktx2
     if (atlases.has(name)) return atlases.get(name); const a = { uAtlasAlb: { value: white }, uAtlasNrm: { value: flatN }, uAtlasArh: { value: neutral } }; atlases.set(name, a);
-    if (atlasSets.has(name)) for (const [u, k, srgb] of [['uAtlasAlb', 'albedo', true], ['uAtlasNrm', 'normal', false], ['uAtlasArh', 'arh', false]]) assets.tex(`assets/plants/${name}_${k}.ktx2`, { srgb, repeat: false, aniso: 4, ...(lean ? { max: srgb ? 1024 : 512 } : {}) }).then(t => { a[u].value = t; ctx.pipeline?.history?.soften?.(); }).catch(e => console.warn(`foliage atlas ${name}_${k}:`, e.message));
+    if (atlasSets.has(name)) for (const [u, k, srgb] of [['uAtlasAlb', 'albedo', true], ['uAtlasNrm', 'normal', false], ['uAtlasArh', 'arh', false]]) assets.tex(`assets/plants/${name}_${k}.ktx2`, { srgb, repeat: false, aniso: 4, ...(tight ? { max: srgb ? 1024 : 512 } : {}) }).then(t => { a[u].value = t; ctx.pipeline?.history?.soften?.(); }).catch(e => console.warn(`foliage atlas ${name}_${k}:`, e.message));
     return a;
   }
   /**

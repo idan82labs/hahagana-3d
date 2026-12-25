@@ -3,14 +3,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { join } from './join.js'; import { lean } from './quality.js'; import { free } from './unpack.js';
+import { join } from './join.js'; import { coarse, lean } from './quality.js'; import { free } from './unpack.js';
 export function createAssets(renderer, base = new URL('../../', import.meta.url).href) {
   const cache = new Map(), subs = new Set(), open = new Set(); let total = 0, done = 0;
   const basis = () => { try { return import.meta.resolve('three/addons/libs/basis/'); } catch { return new URL('../vendor/three/examples/jsm/libs/basis/', base).href; } }; // wherever the import map says three.js is
   /** makes a KTX2 loader read through the packs of a release */
   const packedLoader = l => { const load = l.load.bind(l); l.load = (u, ok, progress, no) => (index && u.startsWith(base) ? raw(u.slice(base.length)).then(r => r.arrayBuffer()).then(b => l.parse(b, ok, no)).catch(no) : load(u, ok, progress, no)); return l; };
   const ktx2 = packedLoader(new KTX2Loader()).setTranscoderPath(basis()).detectSupport(renderer);
-  if (lean) ktx2.setWorkerLimit(1); // every worker of the transcoder has a memory of its own that never shrinks
+  /** loaders of textures. On phones there is one worker each, and when nothing has been loading for ten seconds they end: every worker of the transcoder has a memory of its own that never shrinks. The next picture starts a new one */ const loaders = [ktx2];
+  if (lean) { ktx2.setWorkerLimit(1); let quiet = 0; subs.add((n, all) => { clearTimeout(quiet); if (n === all) quiet = setTimeout(() => { for (const { workerPool: p } of loaders) if (p.workers.length && !p.workerStatus && !p.queue.length) p.dispose(); worker?.then?.(w => w?.postMessage({ rest: 1 })); }, 10000); }); }
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
   const url = p => new URL(p, base).href;
   // Release builds (tools/release.mjs) gather the data in JSON packs; <html data-packs="…"> names their index. A worker takes the files out of them (unpack.js). During development every file is fetched by itself.
@@ -40,9 +41,9 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
     total++; open.add(key); const p = make().finally(() => { done++; open.delete(key); subs.forEach(f => f(done, total)); }); cache.set(key, p); p.then(() => { if (!keep) setTimeout(() => { if (cache.get(key) === p) cache.delete(key); }, 4000); }, () => cache.delete(key)); return p;
   }
   /** a level of a picture that nobody reads any more */ const drop = m => { if (m.data?.byteLength === m.data?.buffer?.byteLength) free(m.data?.buffer); };
-  const model = p => raw(p).then(r => r.arrayBuffer()).then(b => gltf.parseAsync(b, url(p).replace(/[^/]*$/, '')).finally(() => free(b))).then(g => { g.parser = null; return g; }); // the loader works on a copy of the file; the parser would keep every buffer of it for ever
+  const model = p => raw(p).then(r => r.arrayBuffer()).then(b => gltf.parseAsync(b, url(p).replace(/[^/]*$/, '')).finally(() => free(b))).then(g => { if (lean) free(g.parser.extensions?.KHR_binary_glTF?.body); g.parser = null; return g; }); // the loader works on a copy of the file; the parser would keep every buffer of it for ever
   return {
-    url, ktx2, packedLoader, get pending() { return total - done; }, /** names of what is still under way */ get waiting() { return [...open]; }, get progress() { return total ? done / total : 0; }, onProgress(f) { subs.add(f); return () => subs.delete(f); },
+    url, ktx2, loaders, packedLoader, get pending() { return total - done; }, /** names of what is still under way */ get waiting() { return [...open]; }, get progress() { return total ? done / total : 0; }, onProgress(f) { subs.add(f); return () => subs.delete(f); },
     /** pattern for the names of packs: these come before everything that still waits (release only) */
     focus(pattern) { if (index) Promise.resolve(worker ??= start()).then(async w => (w ? w.postMessage({ focus: pattern }) : (await import('./unpack.js')).focus(pattern))).catch(() => {}); },
     /** what the first picture needs (building, ground, basic light) is still under way: number of files */ get urgent() { return urgent; },
@@ -51,7 +52,7 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
     /** optional JSON: resolves to `fallback` when the file does not exist */
     jsonOpt: (p, fallback = null) => track(p, () => raw(p).then(r => r.json()).catch(e => { if (e.status !== 404) console.warn('jsonOpt', p, e.message); return fallback; })),
     bin: p => track(p, () => raw(p).then(r => r.arrayBuffer()), !lean),
-    glb: p => track(p, async () => { const hi = p.replace(/\.glb$/, '.hi.glb'), [g, h] = await Promise.all([model(p), !lean && index && (await index).files[hi] ? model(hi) : null]); if (h) join(g.scene, h.scene); return g; }, !lean),
+    glb: p => track(p, async () => { const hi = p.replace(/\.glb$/, '.hi.glb'), [g, h] = await Promise.all([model(p), !coarse(p) && index && (await index).files[hi] ? model(hi) : null]); if (h) join(g.scene, h.scene); return g; }, !lean),
     /** max: most texels a side. Phones get half of what is larger than 2048 (colour) or 1024 (the rest). A release keeps the largest level of big pictures in X.hi.ktx2, which phones never load */
     tex: (p, { srgb = false, repeat = true, aniso = 8, max = !lean ? Infinity : srgb ? 2048 : 1024 } = {}) => track(p, async () => {
       const pic = p.endsWith('.ktx2'), hi = p.replace(/\.ktx2$/, '.hi.ktx2'), [t, h] = await Promise.all([pic ? ktx2.loadAsync(url(p)) : new THREE.TextureLoader().loadAsync(url(p)), pic && !lean && index && (await index).files[hi] ? ktx2.loadAsync(url(hi)) : null]);

@@ -1,10 +1,10 @@
 // Close-up realism of the uber shader: units of tiled sets shuffled so that no picture repeats, rounded edges, dust and grime in creases, smudges and everyday wear.
 // Everything fades out with the distance at which a pixel can no longer show it. Strengths come from texel 7 of the material table (README.md "Material table").
-import { lean } from '../../core/quality.js';
+import { tight } from '../../core/quality.js';
 
 /** the noise tile of the pipeline, read from the free channel of the maps array: saves a texture unit. Paste after COMMON, before everything that calls blueNoise() */
 export const MAP_NOISE = /* glsl */`
-const vec2 MAP = vec2(${lean ? '384., 256.' : '768., 512.'}); // texels of a layer
+const vec2 MAP = vec2(${tight ? '384., 256.' : '768., 512.'}); // texels of a layer
 uniform highp sampler2DArray uMapArr; // auxiliary maps (mat_maps.js); layer 0 = tileable noise: r broad fbm, g finer fbm, b puddle field, a cell noise; 6 grain, 7 undulation
 float mapNoise(vec2 f, int ch) { ivec2 p = (ivec2(f) + ivec2(ch * 23, ch * 41)) & 63; return fract(texelFetch(uMapArr, ivec3(p, 5), 0).a + float(uFrame & 1023) * .61803398875 + float(ch) * .3819); }
 vec2 mapNoise2(vec2 f) { ivec2 p = ivec2(f); return fract(vec2(texelFetch(uMapArr, ivec3(p & 63, 5), 0).a, texelFetch(uMapArr, ivec3((p + ivec2(23, 41)) & 63, 5), 0).a) + float(uFrame & 1023) * vec2(.75487766625, .56984029099)); }

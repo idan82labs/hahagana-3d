@@ -6,9 +6,10 @@ use crate::bench::process_cpu;
 use crate::bake::{self, Bands, AO, CHANNELS, COVER, DAY, GRID, HEIGHTS, LAMP, PROBE, SUN};
 use crate::lightmap::{self, Filter, Halves};
 use crate::project::*;
-use crate::view::Moment;
+use crate::view::{Baked, Moment};
 use rt_core::math::*;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -141,6 +142,81 @@ impl Maps {
     }
 }
 
+/// Height of the wall between the joint of two storeys and the floor of the upper one
+const SLAB: f32 = 0.35;
+/// Texel on the wall of a stairwell: axis and direction it looks to, place of the wall and along it, metres above the joint, light of the lamps
+struct Wall {
+    side: (usize, bool),
+    plane: f32,
+    along: f32,
+    up: f32,
+    light: f32,
+    texel: usize,
+}
+/// `lift`: from the heights of the atlas to metres above the joint. `light`: None for texels without samples
+fn walls(a: &Atlas, k: u32, lift: f32, light: impl Fn(usize, usize) -> Option<f32>) -> Vec<Wall> {
+    let n = a.size >> k;
+    let one = |i: usize| {
+        let (x, y) = (i % n, i / n);
+        a.chart_of_block(x, y, k).filter(|c| a.charts[*c as usize].room.ends_with("-stairs"))?;
+        let light = light(x, y)?;
+        let (u, v, f) = (0..1usize << (2 * k)).find_map(|q| { let (u, v) = ((x << k) + (q & ((1 << k) - 1)), (y << k) + (q >> k)); Some((u, v, a.face_at(u, v)?)) })?;
+        let p = f.o + f.u * (u as f32 + 0.5) + f.v * (v as f32 + 0.5);
+        let axis = if f.n.x.abs() > 0.7 { 0 } else { 2 };
+        (f.n.y.abs() < 0.3).then(|| Wall { side: (axis, f.n[axis] > 0.0), plane: p[axis], along: p[2 - axis], up: p.y + lift, light, texel: i })
+    };
+    (0..n * n).filter_map(one).collect()
+}
+/// Light right at the joint, by wall (5 cm) and place along it (20 cm): led on from two strips of 20 cm, `s` = 1 above the joint, -1 below
+fn edge(w: &[Wall], s: f32) -> BTreeMap<((usize, bool), i32, i32), f32> {
+    let mut m: BTreeMap<_, [(f32, f32); 2]> = BTreeMap::new();
+    for w in w.iter().filter(|w| s * w.up > 0.04 && s * w.up < 0.44) {
+        let e = &mut m.entry((w.side, (w.plane * 20.0).round() as i32, (w.along * 5.0).round() as i32)).or_default()[(s * w.up > 0.24) as usize];
+        *e = (e.0 + w.light, e.1 + 1.0);
+    }
+    m.into_iter().filter(|(_, e)| e[0].1 > 0.0 && e[1].1 > 0.0).map(|(k, e)| { let [a, b] = e.map(|e| e.0 / e.1); (k, (1.7 * a - 0.7 * b).max(0.3 * a)) }).collect()
+}
+/// Factor for the light of the lamps on the wall inside the slab, so that it meets the light of the storey below at the joint and is its own at the floor
+fn meet(own: &[Wall], below: &[Wall]) -> Vec<(usize, f32)> {
+    let above = edge(own, 1.0);
+    let ratio: Vec<_> = edge(below, -1.0).into_iter().filter_map(|(k, b)| { let a = *above.get(&k)?; (a > 0.005 && b > 0.0025).then(|| (k.0, k.1 as f32 / 20.0, k.2 as f32 / 5.0, (b / a).ln())) }).collect();
+    let mut all: Vec<f32> = ratio.iter().map(|r| r.3).collect();
+    all.sort_by(f32::total_cmp);
+    let Some(&middle) = all.get(all.len() / 2) else { return vec![] };
+    let one = |w: &Wall| {
+        let near = ratio.iter().filter(|r| r.0 == w.side && (r.1 - w.plane).abs() < 0.4);
+        let (sum, n) = near.fold((0.0, 0.0), |s, r| { let e = (-((r.2 - w.along) / 0.3).powi(2)).exp() + 1e-9; (s.0 + e * r.3, s.1 + e) });
+        let t = (w.up / SLAB).clamp(0.0, 1.0);
+        (w.texel, ((1.0 - t * t * (3.0 - 2.0 * t)) * if n > 0.0 { sum / n } else { middle }).exp())
+    };
+    own.iter().filter(|w| w.up > -0.05 && w.up < SLAB).map(one).collect()
+}
+/// The app shows floors 7 to 10 with the map of floor 6. The storey above them (the roof house) has other lamps in its stairwells than floor 7, so the light would jump at the joint.
+/// `px`: light of the lamps of this storey, three colours, `known`: texels with samples. Returns the factor at the joint (median)
+fn join_stairs(a: &Atlas, k: u32, px: &mut [Vec<f32>], known: &[bool], args: &Args) -> Result<Option<f32>, String> {
+    let (me, ffl) = atlas::storey(&a.level)?;
+    let levels = json(&status_dir().join("data/levels.json"))?;
+    let below = &levels["levels"][me.wrapping_sub(1)];
+    let (Some(id), Some(plan)) = (below["id"].as_str(), below["plan"].as_str()) else { return Ok(None) };
+    if id == plan {
+        return Ok(None);
+    }
+    let dir = |name: &str, d: PathBuf| args.text(name).map_or(d, PathBuf::from);
+    let maps = Baked::load(&dir("against", status_dir().join("assets/bake")), plan, "A", "high")?;
+    let b = Atlas::load(&dir("against-atlas", atlas::default_dir()), plan)?;
+    let joint = ffl - SLAB;
+    let lift = atlas::storey(id)?.1 - atlas::storey(plan)?.1 - joint;
+    let n = a.size >> k;
+    let own = walls(a, k, -joint, |x, y| { let i = y * n + x; known[i].then(|| luminance(vec3(px[0][i], px[1][i], px[2][i]))) });
+    let kb = (b.size / maps.size()).trailing_zeros();
+    let below = walls(&b, kb, lift, |x, y| { let t = maps.texel(x, y); (b.cells(x, y, kb) > 0).then(|| luminance(vec3(t[LAMP], t[LAMP + 1], t[LAMP + 2]))) });
+    let new = meet(&own, &below);
+    let mut at_joint: Vec<f32> = own.iter().filter(|w| w.up > -0.05 && w.up < SLAB).zip(&new).filter(|(w, _)| w.up.abs() < 0.05).map(|(_, f)| f.1).collect();
+    at_joint.sort_by(f32::total_cmp);
+    px.iter_mut().for_each(|p| new.iter().for_each(|(i, f)| p[*i] *= f));
+    Ok(at_joint.get(at_joint.len() / 2).copied())
+}
+
 /// `--tidy` deletes the raw samples afterwards. A second run (other lamps in data/materials.json) starts from the filtered maps and takes seconds.
 pub fn finish(args: &Args) -> Result<(), String> {
     bake::threads(args)?;
@@ -181,6 +257,11 @@ pub fn finish(args: &Args) -> Result<(), String> {
             maps.plane(LAMP + 3 * g + c)?.iter().zip(&mut sum).for_each(|(p, s)| *s += p * l[c]);
         }
         px.push(sum);
+    }
+    match join_stairs(&a, k, &mut px[LAMP..LAMP + 3], &known, args) {
+        Ok(Some(f)) => println!("{level}{variant}: light of the lamps on the stairs led over to that of the storey below ({f:.2} times at the joint)"),
+        Ok(None) => {}
+        Err(e) => eprintln!("{level}{variant}: the light on the stairs may jump at the joint with the storey below, its map cannot be read: {e}"),
     }
     let mut day: Vec<Vec<f32>> = (0..3).map(|c| maps.plane(AO + c)).collect::<Result<_, _>>()?;
     lightmap::fill(&mut px, &known, &id, size);
@@ -463,4 +544,28 @@ pub fn pack(args: &Args) -> Result<(), String> {
     let v: &Value = &man["lightmaps"];
     println!("{}: {}", out.join("manifest.json").display(), v.as_object().into_iter().flatten().map(|(k, e)| if e.is_string() { k.clone() } else { format!("{k} ({})", e["scale"].as_object().map_or(String::new(), |s| s.keys().cloned().collect::<Vec<_>>().join("+"))) }).collect::<Vec<_>>().join(" "));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{edge, meet, Wall, SLAB};
+
+    #[test]
+    fn stairs_meet() {
+        // a wall 2 m wide: 100 lux at the joint seen from below, 50 lux from above, both changing slowly with the height
+        let wall = |from: i32, to: i32, light: f32| -> Vec<Wall> {
+            let one = |j: i32, i: i32| { let up = (j as f32 + 0.5) * 0.05; Wall { side: (0, true), plane: 3.0, along: i as f32 * 0.05, up, light: light * (1.0 + 0.2 * up), texel: ((j - from) * 40 + i) as usize } };
+            (from..to).flat_map(|j| (0..40).map(move |i| one(j, i))).collect()
+        };
+        let (own, below) = (wall(-1, 20, 0.05), wall(-20, 0, 0.1));
+        assert!(edge(&below, -1.0).values().all(|v| (v - 0.1).abs() < 0.002));
+        let f = meet(&own, &below);
+        assert_eq!(f.len(), 8 * 40);
+        for (w, (_, f)) in own.iter().zip(&f) {
+            let t = (w.up / SLAB).clamp(0.0, 1.0);
+            let want = 2f32.powf(1.0 - t * t * (3.0 - 2.0 * t));
+            assert!((f / want - 1.0).abs() < 0.03, "{} m: {f} instead of {want}", w.up);
+        }
+        assert!(meet(&own, &[]).is_empty());
+    }
 }

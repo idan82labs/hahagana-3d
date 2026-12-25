@@ -74,7 +74,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
   /** The ray program is a long one: it is made in the background, until then the panes mirror what the shader knows without rays. Pictures for tests wait for it */
   function rays(gfx) {
     trace ??= gfx.material('glass:trace', (swapTrace || glassTrace)(rt.RT, far || undefined), { ...rt.rtUniforms, ...own }); if (made || ctx.deterministic) return true;
-    if (made === null) { const mine = trace; made = false; gfx.compile([mine], now.image).then(() => { if (trace === mine) { made = true; ctx.pipeline.history?.soften?.(); } }, e => ctx.report?.('glass.compile', e)); }
+    if (made === null) { const mine = trace; made = false; gfx.compile([mine], now.image).then(() => { if (trace === mine) { made = true; ctx.pipeline.history?.soften?.(2); } }, e => ctx.report?.('glass.compile', e)); }
     return false;
   }
   function before({ targets: T, gfx, drawGlass, still }) {

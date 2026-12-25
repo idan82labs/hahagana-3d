@@ -27,7 +27,7 @@ const homes = (t, dark) => dark * (t < 5 ? .06 : t < 7 ? .22 : t < 12 ? .3 : t <
 export async function create(ctx) {
   const { assets, renderer, params } = ctx, q = ctx.quality || { far: 1 }, group = new THREE.Group(); group.name = 'far'; group.matrixAutoUpdate = false;
   const SKY = await import('../render/sky.js').then(m => m.SKY, () => S.SKY_FALLBACK), D = await load(assets, q.lean), M = D.meta, disposables = [];
-  const tex = (n, srgb) => assets.tex(`${DIR}${n}.ktx2`, { srgb, repeat: false, aniso: q.far < 1 ? 4 : 12 }), blank = new THREE.DataTexture(new Uint8Array([0, 255, 0, 255]), 1, 1); blank.needsUpdate = true;
+  const tex = (n, srgb) => assets.tex(`${DIR}${n}.ktx2`, { srgb, repeat: false, aniso: q.far < .75 ? 4 : q.far < 1 ? 8 : 12 }), blank = new THREE.DataTexture(new Uint8Array([0, 255, 0, 255]), 1, 1); blank.needsUpdate = true;
   const T = await Promise.all([tex('gnd0', true), tex('gnd1', true), tex('gnd2', true), tex('gnd3', true), tex('cards_rgb', true), tex('cards_nrm', false)]);
   const fs = M.facades, fac = new THREE.DataArrayTexture(D.fac, fs[2], fs[1], fs[0]); fac.format = THREE.RGBAFormat; fac.wrapS = fac.wrapT = THREE.RepeatWrapping; fac.minFilter = THREE.LinearMipmapLinearFilter; fac.magFilter = THREE.LinearFilter; fac.generateMipmaps = true; fac.anisotropy = 8; fac.needsUpdate = true; disposables.push(fac);
   let vis = blank; if (D.sunvis) { const n = Math.round(Math.sqrt(D.sunvis.length / 2)); vis = new THREE.DataTexture(D.sunvis, n, n, THREE.RGFormat, THREE.HalfFloatType); vis.minFilter = vis.magFilter = THREE.LinearFilter; vis.needsUpdate = true; }
@@ -101,7 +101,7 @@ export async function create(ctx) {
   const lit = parts.filter(p => p.kind === 'lamp' || p.kind === 'glow').map(p => p.mesh), only = kinds => { for (const t of twins) t.mesh.visible = kinds.includes(t.kind) && (U.uFarT.value.w > .01 || t.kind !== 'lamp' && t.kind !== 'glow'); }, use = k => { for (const t of twins) t.mesh.material = K[t.kind][k]; };
   const offEnv = ctx.sky?.onEnv?.(({ renderer: r, camera }) => { if (params?.get?.('cube') === '0') return; light(); use('cube'); only(['ter', 'city', 'tree', 'glow', 'lamp']); CU.uLod.value = 1; r.render(inner, camera); });
   // The band is drawn in tiles of 1024 texels (phones 512), each with 2 x 2 samples per texel. When sun, weather or lamps change, one tile per frame is renewed, so that nothing stutters
-  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1), PW = (q.far < 1 ? 2048 : (q.rtGlass ?? 1) < 1 ? 4096 : 8192), PH = q.far < 1 ? 256 : 512, TW = q.lean ? 512 : 1024, NT = PW / TW; let panoRT = null, tileRT = null, box = null, todo = 0, panoDirty = true, panoAge = 0, sig = '';
+  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1), PW = (q.far < .75 ? 2048 : (q.rtGlass ?? 1) < 1 ? 4096 : 8192), PH = q.far < .75 ? 256 : 512, TW = q.lean ? 512 : 1024, NT = PW / TW; let panoRT = null, tileRT = null, box = null, todo = 0, panoDirty = true, panoAge = 0, sig = '', kept = false;
   function drawTile(k) {
     if (!panoRT) {
       const o = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, stencilBuffer: false, generateMipmaps: false }; PU.uResolution.value.set(2 * TW, PH * 2); PU.uPano.value.x = NT / Math.PI;
@@ -115,7 +115,7 @@ export async function create(ctx) {
     tile = null; G.uCamPos.value.copy(cp); G.uPixelAngle.value = pa; renderer.autoClear = ac; renderer.setClearColor(cc, ca); renderer.setRenderTarget(rt);
   }
   function mirrorBand(dt) {
-    panoAge += dt; if (!ctx.sky || params?.get?.('pano') === '0') return; if (!todo && panoDirty && (ctx.deterministic || panoAge > .2)) { todo = NT; panoDirty = false; panoAge = 0; } if (!todo) return;
+    panoAge += dt; if (!ctx.sky || params?.get?.('pano') === '0') return; if (!todo && panoDirty && (ctx.deterministic || panoAge > .2)) { todo = NT; panoDirty = false; panoAge = 0; } if (!todo) { if (kept && q.lean && panoAge > 3) { tileRT.dispose(); kept = false; } /* 12 MB that are only needed while the band is drawn; three.js makes them again by itself */ return; } kept = true;
     for (let n = ctx.deterministic ? todo : 1; n > 0; n--) drawTile(--todo); if (!todo) G.uFarPano.value = panoRT.texture;
   }
 

@@ -6,12 +6,12 @@ import { icon } from './icons.js';
 import { heading } from './controls.js';
 import { t, num, ltr } from './i18n.js';
 import { cardOf } from './rays.js';
-import { lean } from '../core/quality.js';
+import { lean, tight } from '../core/quality.js';
 
 // --- 1. arithmetic ------------------------------------------------------------------------------------------------------------------------------
 /** seconds of a part: warm-up (already moving, not counted), movement; rest at the end */
 export const LAST = { one: [1, 5, 2], all: [1, 3, 2] };
-export const STEPS = lean ? ['low', 'medium'] : ['low', 'medium', 'high', 'ultra'];
+export const STEPS = tight ? ['low'] : lean ? ['low', 'medium'] : ['low', 'medium', 'high', 'ultra'];
 const RATES = [24, 25, 30, 48, 50, 60, 72, 75, 85, 90, 100, 120, 144, 165, 175, 180, 200, 240, 280, 300, 360, 480, 500], add = l => l.reduce((a, b) => a + b, 0);
 
 /** refresh rate of the screen (Hz) out of the times between frames in which next to nothing was drawn; null = cannot be told */
@@ -157,7 +157,7 @@ export function createBenchmark(app) {
 const plain = o => JSON.parse(JSON.stringify(o, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)));
 
 // --- 3. what is shown ---------------------------------------------------------------------------------------------------------------------------
-const size = s => (s ? ltr(`${s[0]} × ${s[1]}`) : '–'), q = name => t(`q.${name}`), rate = v => num(v, v < 10 ? 1 : 0); // frames a second
+const size = s => (s ? ltr(`${s[0]} × ${s[1]}`) : '–'), q = name => t(lean && name === 'medium' ? 'q.whole' : `q.${name}`), rate = v => num(v, v < 10 ? 1 : 0); // frames a second
 /** the result in one plain sentence */
 export function sentence(R) {
   const n = rate(R.fps), part = t(`bench.${R.worst}`), next = R.suggest && (R.suggest.rays ? t('bench.tryRays') : t('bench.try', { q: q(R.suggest.quality) }));

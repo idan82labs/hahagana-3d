@@ -1,7 +1,8 @@
 // Phones (ctx.quality.lean, core/quality.js): the system closes a page at roughly one gigabyte, everything counted. So nothing stays that nobody needs any more.
 import * as THREE from 'three';
+import { free } from '../../core/unpack.js';
 
-const gone = function () { this.array = null; }, nap = ms => new Promise(r => setTimeout(r, ms));
+const gone = function () { const a = this.array; this.array = null; if (a && a.byteLength === a.buffer.byteLength) free(a.buffer); /* now, not at some later clean-up */ }, nap = ms => new Promise(r => setTimeout(r, ms));
 /** after the upload the arrays are on the graphics card and nowhere else. index = true: that one stays (doors are cut out of it). Normals of 4 instead of 8 bytes: exact along the axes of the building, a quarter of a degree elsewhere */
 export function slim(g, { index = false } = {}) {
   const N = g.attributes.normal; if (N?.array instanceof Int16Array && !N.isInterleavedBufferAttribute) { const A = N.array, B = new Int8Array(A.length); for (let i = 0; i < A.length; i++) B[i] = Math.round(A[i] / 258.007874); g.setAttribute('normal', new THREE.BufferAttribute(B, N.itemSize, true)); }

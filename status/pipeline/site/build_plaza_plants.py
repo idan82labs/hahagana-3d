@@ -286,8 +286,10 @@ def stand(i, x, y, rot=0.0, s=1.0):
 
 
 def seats(x, y, rot, places, wob=9, chair="cafe_chair"):
-    """chairs round a table: places = [(direction seen from the table, distance)…]; chairs look at the table, some are pulled out"""
-    for a, d in places: a = math.radians(rot + a + RNG.uniform(-5, 5)); d += RNG.uniform(-.03, .09) + (RNG.uniform(.08, .28) if RNG.uniform() < .22 else 0); stand(chair, x + d * math.cos(a), y + d * math.sin(a), math.degrees(a) + 90 + RNG.uniform(-wob, wob))
+    """chairs round a table: places = [(direction seen from the table, distance)…]; chairs look at the table, some are pulled out; none within .55 m of one that stands"""
+    for a, d in places:
+        a = math.radians(rot + a + RNG.uniform(-5, 5)); d += RNG.uniform(-.03, .09) + (RNG.uniform(.08, .28) if RNG.uniform() < .22 else 0); cx, cy, turn = x + d * math.cos(a), y + d * math.sin(a), math.degrees(a) + 90 + RNG.uniform(-wob, wob)
+        if not any("chair" in i["id"] and math.dist(i["p"], (cx, cy)) < .55 for i in ITEMS["furniture"]): stand(chair, cx, cy, turn)
 
 
 def table(i, x, y, rot, places, wob=9, chair="cafe_chair"):
@@ -337,7 +339,7 @@ def terrace_nw():
         while s < b:
             for j in range(3): p, t = k.at(s + j * .70, side), k.dir(s + j * .70); one(p[0], p[1], math.degrees(math.atan2(t[1], t[0])) + RNG.uniform(-1.5, 1.5))
             s += 3.35
-    (x0, y0), (x1, _) = f["row_north"]["line"]; x0 = Fit.nw((x0, y0))[0] + .3; m = f["row_north"]["boxes"]
+    (x0, y0), (x1, _) = f["row_north"]["line"]; x0 = Fit.nw((x0, y0))[0] + .3; m = min(f["row_north"]["boxes"], int((x1 - x0) / .70) + 1)                 # a box is .67 m long
     for j in range(m): one(lerp(x0, x1, j / (m - 1)), y0 + .35, RNG.uniform(-2, 2))
 
 

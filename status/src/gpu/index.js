@@ -62,7 +62,7 @@ export async function create(ctx) {
   }
   /** the noise pictures of the material system: large stains, grain, waves (render/mat_maps.js) */
   let maps = null; async function noise() { if (!maps) { const w = 768, h = 512, k = await helper(ctx).catch(() => null), o = k && await k.call('noise', { w, h, n: 256 }).then(r => r.out, () => null); maps = { w, h, maps: o ? o.slice(0, 3) : [macroNoise(w, h), gritNoise(w, h), waveNoise(w, h)] }; } return maps; }
-  function* sky(t) { const s = yield* skyBands(renderer, t.sky, 16, 128); return { w: s.w, h: s.h, lamp: s.lamp, scale: s.scale, blob: new Blob([s.px]), sunDir: G.uSunDir.value.toArray(), sunE: G.uSunE.value.toArray() }; }
+  function* sky(t) { const s = yield* skyBands(renderer, t.sky, 16, 128); const y = Math.min(1, Math.max(0, ((G.uSkySun?.value.y ?? 1) - .0523) / .2897)); return { w: s.w, h: s.h, lamp: s.lamp, scale: s.scale, pane: y * y * (3 - 2 * y), blob: new Blob([s.px]), sunDir: G.uSunDir.value.toArray(), sunE: G.uSunE.value.toArray() }; }
   /** runs a generator in small slices; check: does anybody still want this? */
   async function sliced(g, check) { let s = performance.now(); for (;;) { const q = g.next(); if (q.done) return q.value; if (performance.now() - s > (calm() ? SLICE : 3)) { await (calm() ? wait(0) : new Promise(requestAnimationFrame)); check?.(); s = performance.now(); } } }
   async function load(v) {

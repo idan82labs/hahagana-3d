@@ -40,12 +40,14 @@ async function load(url, prio, tries = 3) {
 // A pack stays in memory until every file in it was read, so that nothing is downloaded twice; of the others the ones used last, up to KEEP bytes (more on computers with much memory).
 const packs = new Map(); let KEEP = globalThis.navigator?.deviceMemory >= 8 ? 1.2e8 : 4e7;
 /** phones: fewer packs at the same time, and less of them kept */
-export function lean() { SLOTS = 3; KEEP = 1.6e7; }
+export function lean() { SLOTS = 3; KEEP = 3.2e7; }
 function tidy() { let n = 0; for (const [url, k] of [...packs].reverse()) if (k.size && (n += k.size) > KEEP) { packs.delete(url); setTimeout(() => k.data.then(b => free(b.buffer))); } } // whoever has just asked for it has read it by then
 function pack(url, count, prio) {
   let k = packs.get(url); if (k) return k; const drop = () => { if (packs.get(url) === k) packs.delete(url); };
   k = { left: count, size: 0, drop, data: queued(url, prio, () => load(url, prio)) }; packs.set(url, k); k.data.then(b => { k.size = b.length; tidy(); }, drop); return k;
 }
+/** nothing is asked for any more: whatever is still kept goes (a pack that is wanted again comes from the browser's own store of files) */
+export function rest() { for (const [url, k] of [...packs]) if (k.size) { packs.delete(url); k.data.then(b => free(b.buffer)); } }
 /** packs that will be needed for certain are asked for before anybody reads them. list: [{ url, count, prio }] */
 export function ahead(list) { for (const { url, count, prio } of list) pack(url, count, prio); }
 /** one file out of a pack. q: { url of the pack, count: files in it, prio: 0 first … 4 last, at, len: where the record's value stands, kind } → ArrayBuffer */
@@ -56,5 +58,5 @@ export async function read({ url, count, prio = 3, at, len, kind }) {
 
 if (typeof document === 'undefined' && typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   const got = [0, 0, 0, 0, 0]; let due = 0; onBytes((n, prio) => { got[prio] += n; due ||= setTimeout(() => { due = 0; self.postMessage({ got }); }, 100); }); // the page hears of it ten times a second
-  self.onmessage = async ({ data: q }) => { if ('focus' in q) return focus(q.focus); if (q.ahead) return ahead(q.ahead); if (!q.url) { if (q.lean) lean(); return self.postMessage({ id: q.id }); } try { const b = await read(q); self.postMessage({ id: q.id, b }, [b]); } catch (e) { self.postMessage({ id: q.id, error: String(e?.message || e), status: e?.status }); } };
+  self.onmessage = async ({ data: q }) => { if ('focus' in q) return focus(q.focus); if (q.ahead) return ahead(q.ahead); if (q.rest) return rest(); if (!q.url) { if (q.lean) lean(); return self.postMessage({ id: q.id }); } try { const b = await read(q); self.postMessage({ id: q.id, b }, [b]); } catch (e) { self.postMessage({ id: q.id, error: String(e?.message || e), status: e?.status }); } };
 }

@@ -35,21 +35,22 @@ When the camera has been at rest for a moment, the graphics card traces the pict
 
 - Surfaces are those of the page: the table of materials, the stains, the shuffled tiles, wear, rain and lamps of `render/glsl/uber_surface.glsl.js`, `uber_wear.glsl.js` and `uber_light.glsl.js`, line by line in `wgsl/app.wgsl.js`, `bsdf.wgsl.js` and `path.wgsl.js`. **Whoever changes the look there has to change it here as well**; otherwise the picture changes when the view comes to rest.
 - There are two skies. The eye sees the sky through a graduated filter (`render/sky.js`), directly and in mirrors; surfaces are lit without it (`skyLit`). `rt/photo_images.js` packs both, the second one below the first, `sky_at()` chooses. A rough reflection counts as light, a sharp one as a picture.
+- Panes of a façade mirror the sky as the drawn ones do: without the graduated filter while the sun is high (share: smoothstep of its height from 3 to 20 degrees).
 - From a room the view through the windows is held back (`render/exposure.js`, uPull). The tracer does that itself, where it knows what is outside, and tells the pipeline (`pipeline.sourceHeld`).
 - The camera meters the traced picture as it meters the drawn one: it is exposed so that both are equally bright, at most 0.35 stops apart and never with a fixed exposure (`meter`). How bright the parts of the picture are against each other stays as traced; `stats.change.stops` says how much it was.
 
 ## State, 25 December
 
-Change when the view comes to rest, in the real page but **without the live rays and people** (`rt`, `rtfx`, `people` not loaded; the numbers with them follow), software device, pictures of 160 x 100 with 4 paths per pixel. Mean: brightness of the whole picture on the screen; tiles: mean over 16 x 16 tiles, share of white.
+Change when the view comes to rest, in the real page with everything a visitor has (live rays and people too), software device, pictures of 160 x 100 with 4 paths per pixel. Mean: brightness of the whole picture on the screen; tiles: mean over 16 x 16 tiles, share of white; metering: how much the traced picture is exposed differently.
 
-| View | Mean | Tiles | Worst tile | Light against the Rust path tracer |
-|---|---|---|---|---|
-| Office L07-1, 9:30 | +0.3 % | 3.6 % | 16.9 % | -0.9 % |
-| Office L07-1, 19:12 | +1.1 % | 4.4 % | 23.5 % | the lamps differ per office, so no number |
-| Lobby, 17:00 | +7.1 %, about 0 after metering by -0.2 stops (computed from the stored pictures) | 6.2 % | 25.5 % | -7 % |
-| Junction at dusk, from outside (`?gpu=1`) | +1.4 % | 3.7 % | 32.9 % | not measured |
+| View | Mean | Tiles | Worst tile | Metering | Light against the Rust path tracer |
+|---|---|---|---|---|---|
+| Lobby, 17:00 | +0.2 % | 5.3 % | 20 % | -0.09 stops | -7 % |
+| Office L07-1, 9:30 | -0.1 % | 3.8 % | 14 % | +0.24 stops | -2 % |
+| Office L07-1, 19:12 | **-10.3 %** | 14.7 % | 46 % | +0.35 stops (limit) | 0 to -6 % by surface; the lamps are whiter in the Rust engine, it does not know their colour per office |
+| Entrance from the street, 15:30 (`?gpu=1`) | +1.9 % | 3.5 % | 20 % | none | +3 % |
 
-In the lobby both path tracers find a fifth more light than the drawn picture without live rays.
+In the office at 19:12 the drawn picture is the one that is off: with the live rays its walls get 2.2 times the light that both path tracers find, and whiter light. Without them the change was +1.1 %. As long as that is so, `paths` stays off.
 
 Not shown yet:
 
@@ -59,7 +60,7 @@ Not shown yet:
 ## Known limits
 
 - Seen from a room, cars, people and plants outside stand still in the traced picture, and cars stand where they were when the scene was packed: near ones can jump at the change. Lit signals, brake lights, headlamp beams and the glow behind the sign are missing there.
-- Outside (`?gpu=1` only) the street goes on: the drawn picture runs underneath, and what moves in it is taken from it. Checked at dusk; by day not yet, because the shots `street_day` and `sw_facade` have their eye 2.4 m under the ground of the model.
+- Outside (`?gpu=1` only) the street goes on: the drawn picture runs underneath, and what moves in it is taken from it. Checked at the entrance by day and at the junction at dusk; views from the air not yet.
 - Not repeated from the drawn picture: edges rounded by the prepass, dirt in corners from screen-space occlusion, marks of hands next to door handles.
 - 4K is traced at about 0.78 of its width and height (limit of 700 MB). While moving nothing is path traced.
 

@@ -953,6 +953,7 @@ rt-bake bake    --work DIR  light maps and irradiance volume, raw samples. Exit 
                 --ask (computes nothing: exit code 4 = has to start from the beginning)  --rooms a,b (only the texels of these rooms)  --volume FILE (then: of this finished volume only the points in them)
 rt-bake finish  --work DIR --out DIR  noise filter, seams, compact files .lm   --step .02 (larger = smaller files)  --raw, --png (8 bit maps too)  --float (planes for squeeze)  --tidy (delete raw samples)
                 --materials FILE  table with the lamps, if not data/materials.json  --filter (only the noise filter)  --scale NOTE (limits not below those of earlier maps)
+                --against DIR  --against-atlas DIR  maps in the app and their atlas: the storey above floor 10 takes the light at the joint of its stairs from them
 rt-bake pack    --work DIR --out DIR  joins all finished storeys: volume.bin and manifest.json. Runs again in a second after a lamp row of data/materials.json has changed (finish too)
 rt-bake check   --bake DIR  finished maps against light traced from scratch, by channel, room and time of day   --texels 24 (per room)  --spp 1024  --rooms a,b  --list (worst texels)
                 other layouts: a copy of status/ (STATUS_DIR) whose data/offices.json opens the office with them; places that are not there are left out  --map B (map of the other variant)

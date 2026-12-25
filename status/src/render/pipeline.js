@@ -62,7 +62,7 @@ export async function create(ctx) {
     },
     /** render targets that depend on the internal size. The view moves with fewer pixels than it rests with (core/resolution.js), so two sizes stay allocated: the largest and the one in use; changing between them costs nothing.
      *  get(w, h, key) -> what make(w, h, key) returned, plus w, h, key, at; trim() after the last use of the old size, once per frame; key: other formats of the same size; most: megapixels of both sizes together */
-    sizes(make, free, most = () => (ctx.quality.lean ? 1.2 * ctx.quality.start : ({ low: 2.6, medium: 6.5, high: 14, ultra: 25 })[ctx.quality.name] ?? 14)) { // lean: one size only
+    sizes(make, free, most = () => (ctx.quality.lean ? 0 : ({ low: 2.6, medium: 6.5, high: 14, ultra: 25 })[ctx.quality.name] ?? 14)) { // lean: one size only
       let all = [], now = null, clock = 0; const area = s => s.w * s.h; return {
         get(w, h, key = 0) { let s = all.find(s => s.w === w && s.h === h && s.key === key); if (!s) all.push(s = Object.assign(make(w, h, key), { w, h, key })); s.at = ++clock; return now = s; },
         /** allocates a size before it is needed; targets(s) -> list */ ahead(w, h, targets) { if (!now || all.some(s => s.w === w && s.h === h && s.key === now.key) || (area(now) + w * h) / 1e6 > most()) return; const s = Object.assign(make(w, h, now.key), { w, h, key: now.key, at: ++clock }); all.push(s); for (const t of targets(s)) renderer.initRenderTarget(t); },
@@ -207,11 +207,11 @@ export async function create(ctx) {
 
   /** Nothing may be averaged across a change of light: at edges the resolve cannot tell the old light from the new one and would keep it for seconds, as bright or dark outlines.
    *  `lit` = sun, sky and lamps when the average began. As soon as one of them has moved by more than 8 %, the average starts anew; `memory` = frames that the history still counts for */
-  const LIT = [0, 3, 6, 9, 12, 15, 19, 23], lit = new Float64Array(23), litNow = new Float64Array(23); let memory = 1e3, tables = 0;
+  const LIT = [0, 3, 6, 9, 12, 15, 19, 23], lit = new Float64Array(23), litNow = new Float64Array(23); let memory = 1e3, cap = 1e3, tables = 0;
   function watchLight() {
     const S = G.uSkySH.value, v = (G.uOfficeTex.value?.version || 0) + (G.uPaletteTex.value?.version || 0); let m = 0; G.uSunE.value.toArray(litNow, 0); S[0].toArray(litNow, 3); S[1].toArray(litNow, 6); G.uSkyZen.value.toArray(litNow, 9); G.uSkyLow.value[0].toArray(litNow, 12); G.uLampA.value.toArray(litNow, 15); G.uLampB.value.toArray(litNow, 19);
     for (let g = 0; g < 7; g++) { let top = 1e-6, d = 0; for (let i = LIT[g]; i < LIT[g + 1]; i++) { top = Math.max(top, Math.abs(litNow[i]), Math.abs(lit[i])); d = Math.max(d, Math.abs(litNow[i] - lit[i])); } m = Math.max(m, d / top); }
-    memory = m > .3 ? 0 : m > .08 ? 2 : 1e3; if (m > .08) lit.set(litNow); if (v !== tables) { tables = v; memory = Math.min(memory, 2); } // lamps of an office, palettes
+    memory = m > .3 ? 0 : m > .08 ? 2 : 1e3; if (m > .08) lit.set(litNow); if (v !== tables) { tables = v; memory = Math.min(memory, 2); } /* lamps of an office, palettes */ memory = Math.min(memory, cap); cap = 1e3;
   }
   /** the camera as it is now -> cam, curVP, planes and the uniforms of the depth, without an offset */
   function place() {
@@ -327,7 +327,7 @@ export async function create(ctx) {
     /** redraw the shadow cascades with sub-texel offsets while the view rests (shadows.refine times each). Off on test pages with fewer than 32 ?frames: it costs a cascade per frame */ refine: !ctx.deterministic || +params.get('frames') >= 32,
     /** HDR image to show instead of the scene: { texture, width, height } in linear kilonits (photo mode). The scene is not drawn while it is set. */ source: null, /** true: that image already holds the view through the windows back, by the rule of exposure.js (uHull, uNotch, uPull): it is metered without that gain and its bright regions are treated like those of the scene */ sourceHeld: false,
     /** picture to show in place of the resolved one, read right after the hook afterTAA: { texture, textures: [texture, targets.output.textures[1]] (the second carries the glare of thin lamps), width, height } in linear kilonits, in the size of targets.output, which stays untouched as the history */ over: null, /** true: render() does nothing, the canvas keeps its picture */ hold: false, far,
-    targets: T, resize, render, stats, gfx, shadows, gtao, taa, bloom, exposure, local, grade, signGlow, views: VIEWS, /** shows a debug view, for good or for a number of frames */ setView(name, frames = Infinity) { viewId = Math.max(0, VIEWS.indexOf(name || '')); viewLeft = frames; }, history: { reset() { first = true; still = 0; }, soften() { still = 0; } },
+    targets: T, resize, render, stats, gfx, shadows, gtao, taa, bloom, exposure, local, grade, signGlow, views: VIEWS, /** shows a debug view, for good or for a number of frames */ setView(name, frames = Infinity) { viewId = Math.max(0, VIEWS.indexOf(name || '')); viewLeft = frames; }, history: { reset() { first = true; still = 0; }, /** what is seen has changed a little; keep: frames that the old picture still counts for, where it would stay behind as a ghost (lamps of another room in the panes) */ soften(keep = 1e3) { still = 0; cap = Math.min(cap, keep); } },
     /** true: the prepass also fills targets.gloss (rtfx.js) */ get gloss() { return gloss; }, set gloss(v) { v = !!v && halfFloat; if (v !== gloss) { gloss = v; scale = -1; } },
     lens, get focus() { return lensN ? focus : null; }, collect() { dirtyLists = true; }, invalidateShadows(sphere) { shadows.invalidate(sphere); still = 0; },
     addPass(stage, fn) { if (!hooks[stage]) throw new Error('unknown pipeline stage ' + stage); hooks[stage].push(fn); return () => { const i = hooks[stage].indexOf(fn); if (i >= 0) hooks[stage].splice(i, 1); }; },

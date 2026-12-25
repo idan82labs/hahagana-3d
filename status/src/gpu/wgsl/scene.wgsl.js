@@ -26,7 +26,8 @@ struct Params {
   level_y: array<vec4f, 3>, // height of the floors
   seam: array<vec4f, 6>, // joints of two clad walls: direction (x, z), - first joint, pitch; heights of two joints in every storey, on the roof, step on the ground floor; plane of the outer face
   sky_rows: vec2f, // rows of the picture of the sky as the eye sees it, and of the sky as a lamp below it (0 = the same one)
-  pull: f32, hull: array<vec4f, 8>, notch: array<vec4f, 6>, // seen from a room the view outside is held back by this gain; the storey the camera stands on (render/exposure.js, BEYOND)
+  pull: f32, pane: f32, // pane: how much of the unfiltered sky panes mirror (paneSky() in render/glsl/glass_optics.glsl.js), all of it by day
+  hull: array<vec4f, 8>, notch: array<vec4f, 6>, // seen from a room the view outside is held back by this gain; the storey the camera stands on (render/exposure.js, BEYOND)
 }
 const REGULARIZE = 1u; const CAUSTICS = 2u; const KEEP_SKY = 4u; const SHOW = 64u; const EARLY = 128u; // Params.flags; from bit 8 on: show only 1 colour, 2 normal, 3 roughness, 4 number of the material (tests)
 

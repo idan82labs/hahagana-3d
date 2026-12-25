@@ -4,7 +4,7 @@
 //   zone     site | ground | roof | balcony | office: the order of loading
 //   level    the storey whose opening, hiding and lifting they share, z counts from its floor; without it z is absolute
 //   office   id in offices.json (its lamps), layout: the furniture they sit on. They go as soon as the visitor chooses another layout and come back with it
-// The instancer dissolves a figure when the camera comes closer than about 1.1 m. Nothing is loaded while they are switched off; phones have none.
+// The instancer dissolves a figure when the camera comes closer than about 1.1 m. Nothing is loaded while they are switched off; the light version for phones goes without them (main.js).
 const NEAR = 1.95; // m from the foot point to the eye: 1.1 m beside a figure at an eye height of 1.6 m
 const ORDER = ['site', 'ground', 'roof', 'balcony', 'office'], TIER = { low: 0, medium: 1, high: 2, ultra: 3 };
 
@@ -22,7 +22,6 @@ export function setsOf(items) {
 export const stands = (s, { on, tier, layoutOf }) => on !== false && tier >= s.t && (!s.layout || layoutOf(s.office) === s.layout);
 
 export async function create(ctx) {
-  if (ctx.quality?.lean) return null;
   const { assets, store, instancer, events } = ctx, list = await assets.jsonOpt('data/instances/people.json'), sets = setsOf(list?.items); if (!sets.length) return null;
   const queue = ctx.building?.queue, number = new Map((ctx.offices || []).map(o => [o.id, o.index])), tierNow = () => TIER[ctx.quality.name] ?? 2; let tier = tierNow();
   const now = () => ({ on: store.get('people'), tier, layoutOf: id => ctx.interiors?.layoutOf(id) ?? null });

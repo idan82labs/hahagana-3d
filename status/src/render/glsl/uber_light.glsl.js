@@ -114,16 +114,23 @@ vec3 lampSheen(vec3 p, vec3 n, float rough, float H, vec4 bb, float level, bool 
 }
 /** both staircases (building frame, x and -z, the same on every storey) have no window */
 bool inStairs(vec2 q) { return (q.x > 20.85 && q.x < 23.7 && q.y > 19.88 && q.y < 26.06) || (q.x > 45. && q.x < 51.73 && q.y > 12.71 && q.y < 15.36); }
+/** what stands in a window when one looks out at a flat angle: up to 9 m high and some 55 m away trees and houses instead of the sky L, as in the panes (mirrorEnv in glass_shade.glsl.js), here as their mean. r = mirror direction.
+ *  Their share is fitted to the integral over the GGX lobe (.03 off on average): upright faces (up = 0) see them as a band, on a level top the horizon cuts a wide lobe, and what is left of it lies higher. Without it every polished top in the lobby is light blue */
+vec3 viewOut(vec3 L, vec3 r, float up, float rough) {
+  float S = (9. - vW.y) / 55.; if (S <= 0.) return L; // from the third floor on they stay below the eye
+  float h = max(length(r.xz), 1e-3), y = r.y / h + (vW.y + 1.) / 55., a = max(rough * rough, 1e-4), w = .02 + 2.4 * a, k = smoothstep(-w, w, 10. / 55. + a * up - y) * mix(1., min(.25 * S / a, 1.) * smoothstep(-w, 0., y), up) - (1. - up) * smoothstep(-w, w, -y); if (k < .003) return L; // y: slope above their foot
+  vec3 E = skyIrradiance(normalize(vec3(-r.x, .15, -r.z))) + uSunE * (max(-dot(uSunDir.xz, r.xz) / h, 0.) * .5); return mix(L, E * vec3(.2, .195, .155) * INV_PI + uLampB.x * vec3(.0054, .0042, .0027), k);
+}
 /** analytic room: window panes as area lights, ceiling luminaires from the lamp map, average inter-reflection. bakedE < 0: also compute diffuse */
 Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
   int level = max(vIds.z, 0), row = gRoom > 0 ? gRoom : uOfficeCount + level; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + level; h = od(0, row); } bool common_ = row >= uOfficeCount, well = common_ && inStairs(vec2(p.x, -p.z)); Room o; vec3 dim = lampTint() * lampLevel();
-  vec3 ground = max(skyIrradiance(vec3(0., -1., 0.)), vec3(0.)) * INV_PI, E = vec3(0.), W = vec3(0.); float cov = 0., H = max(h.y - p.y, .12); int nw = int(h.x + .5); float open_ = h.w; vec3 Lenv = nw > 0 ? envRadiance(R, rough) : vec3(0.);
+  vec3 ground = max(skyIrradiance(vec3(0., -1., 0.)), vec3(0.)) * INV_PI, E = vec3(0.), W = vec3(0.); float cov = 0., H = max(h.y - p.y, .12); int nw = int(h.x + .5); float open_ = h.w; vec3 Lenv = nw > 0 ? viewOut(envRadiance(R, rough), gFan ? R : reflect(-gV, n), abs(n.y), rough) : vec3(0.);
   for (int i = 0; i < nw; i++) {
     vec4 w = od(1 + i, row), q = od(5 + i, row); vec3 A = vec3(w.x, q.x, -w.y), B = vec3(w.z, q.x, -w.w), d = B - A; float len = length(d); d /= len; vec3 wn = vec3(-d.z, 0., d.x); float dp = dot(A - p, wn); if (dp < .02) continue; // outward normal = right of a->b
     vec3 T = uGlassT.rgb * q.z * open_;
     if (needE && !well) { vec3 u = vec3(0., q.y - q.x, 0.), a0 = normalize(A - p), b0 = normalize(B - p), b1 = normalize(B + u - p), a1 = normalize(A + u - p); vec3 F = edgeF(a0, b0) + edgeF(b0, b1) + edgeF(b1, a1) + edgeF(a1, a0); if (dot(F, wn) < 0.) F = -F; float l = length(F), ff = max(l * l + dot(F, n), 0.) / (l + 1.);
       E += T * mix(ground, lobeRadiance(wn), clamp(n.y * .8 + .5, 0., 1.)) * ff * PI; }
-    float rn = dot(R, wn); if (rn > .01) { float t = dp / rn; vec3 hit = p + R * t - A; float r = .04 + t * rough * rough * mix(3., 1.5, smoothstep(.5, 1., rough)), c = softBox(dot(hit, d), len, r) * softBox(hit.y, q.y - q.x, r);
+    float rn = dot(R, wn); if (rn > .01) { float t = dp / rn; vec3 hit = p + R * t - A; float r = .04 + t * rough * rough * mix(3., 1.5, smoothstep(.5, 1., rough)), c = softBox(dot(hit, d), len, r) * softBox(hit.y, q.y - q.x, r) * (1. - min(.165 * abs(dot(R, d)) / rn, .8)); /* the posts, .225 m deep every 1.36 m, close the view at a flat angle */
       if (common_ && c > .002) { float f = max(length(R.xz), 1e-3), k = f * t; c *= smoothstep(.8, 1., clearWay(p.xz + n.xz * .15, R.xz / f, level, k, max(.4 * rough, .04)) / k); } // washrooms and stores between the offices have the same row as the lift lobby, but its windows are behind walls
       W += T * c * Lenv; cov += c * open_; }
   }
@@ -135,7 +142,7 @@ Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
     else E += l1.rgb * (l1.a / max(max3(l1.rgb), 1e-6)) * dim * (.55 + .45 * n.y);
     E += bounce * (1. - .25 * n.y); o.E = E;
   } else o.E = knownE;
-  vec3 wall = mix(gFrom.x < 0. ? o.E : gFrom, bounce, common_ && gFrom.x >= 0. ? 0. : .5) * .5 * INV_PI; /* the mean of the common areas holds the daylight of the lift lobby, the probes know better */ o.L = wall * (1. - min(cov, 1.)) + W; // what a mirror would see: walls, windows …
+  vec3 near_ = gFrom.x < 0. ? o.E : gFrom, wall = mix(near_, bounce, .5); if (common_ && gFrom.x >= 0.) wall = near_ * (luma(wall) / max(luma(near_), 1e-6)); /* the mean of the common areas holds the daylight of the lift lobby: only its brightness counts, the colour is that of the probes */ wall *= .5 * INV_PI; o.L = wall * (1. - min(cov, 1.)) + W; // what a mirror would see: walls, windows …
   float rod = mix(1., smoothstep(1.2, 2.4, h.y - p.y), gThin); // the lamps lie in one plane here: rods of pendants would find their own lamp and all the others close above themselves. Traced they are as dark as the ceiling
   if (ceil_ && gWide > 0.) o.L += lampSheen(p, n, rough, H, od(9, row), float(level), common_) * dim * (gWide * rod);
   float under = smoothstep(.1, .5, h.y - p.y) * rod; // ducts, rods and beams between or above the lamps do not mirror them

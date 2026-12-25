@@ -1,6 +1,6 @@
 // Phones and tablets: the system closes a page that needs too much memory, without a word to the page. Every visit therefore leaves a mark, and a normal goodbye takes it away again. A mark that is
-// still there at the next start means that the visit before broke off: the page then begins with half the pixels and smaller textures (lighter() in quality.js) instead of breaking off again,
-// and if that breaks off as well, without the distance (main.js). What held is kept for some days, so that the next visit does not break off first; the notice offers the full version again.
+// still there at the next start means that the visit before broke off: the page then begins with half the pixels and half the textures (tight, lighter() in quality.js) instead of breaking off again,
+// and if that breaks off as well, with still smaller ones and without the distance (main.js). What held is kept for some days, so that the next visit does not break off first; the notice offers the full version again.
 // The mark also says what the page was doing (step()), and the notice after such a visit shows it: "far, 41 s" is worth more than "it closed".
 // A graphics context that was lost cannot be repaired there, because no copies of the models are kept (assets.js): the page starts again by itself.
 import { lean, lighter } from './quality.js';
@@ -15,7 +15,7 @@ const kept = () => { try { const v = JSON.parse(localStorage.getItem(LIGHT)); re
 
 /** to be called before anything is loaded → 0 everything, 1 lighter, 2 also without the distance */
 export function begin() {
-  if (!lean) return 0; const last = read(); n = kept(); if (last && Date.now() - last.t < OLD) { n = Math.min(2, Math.max(n, (last.n | 0) + 1)); ended = { at: last.at || '?', s: last.s || 0 }; keep(n); } if (n) lighter(); mark(); beat = setInterval(() => { if (!document.hidden) mark(); }, 20e3);
+  if (!lean) return 0; const last = read(); n = kept(); if (last && Date.now() - last.t < OLD) { n = Math.min(2, Math.max(n, (last.n | 0) + 1)); ended = { at: last.at || '?', s: last.s || 0 }; keep(n); } if (n) lighter(n); mark(); beat = setInterval(() => { if (!document.hidden) mark(); }, 20e3);
   addEventListener('pagehide', () => write(null)); addEventListener('pageshow', e => { if (e.persisted) mark(); }); document.addEventListener('visibilitychange', () => (document.hidden ? write(null) : mark())); return n;
 }
 /** the visitor wants everything again */ export function full() { keep(0); write(null); location.reload(); }

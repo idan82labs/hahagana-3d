@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { createStore, DEFAULTS } from './core/store.js';
 import { createAssets } from './core/assets.js';
-import { TIERS, guessTier, lean } from './core/quality.js';
+import { TIERS, guessTier, lean, tight } from './core/quality.js';
 import * as guard from './core/guard.js';
 import { createResolution, canvasSize } from './core/resolution.js';
 import * as frames from './core/frames.js';
@@ -13,20 +13,21 @@ const MODULES = [ // [key, path] – created in this order; `pipeline`, `materia
   ['rt', './rt/index.js'], ['rtfx', './render/rtfx.js'], ['building', './world/building.js'], ['interiors', './world/interiors.js'], ['site', './world/site.js'], ['people', './world/people.js'],
   ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['gpu', './gpu/index.js'], ['ui', './ui/index.js'], ['far', './world/far.js', true], // true: nobody waits for it; 20 MB of pictures must not hold up the controls
 ];
-// phones have no room for the ray hierarchy and what is built on it, nor for the people; there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
-if (lean) { for (const k of ['rt', 'rtfx', 'photo', 'gpu', 'people']) MODULES.splice(MODULES.findIndex(m => m[0] === k), 1); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
+const without = k => MODULES.splice(MODULES.findIndex(m => m[0] === k), 1);
+// phones have no room for the ray hierarchy and what is built on it; there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
+if (lean) { for (const k of ['rt', 'rtfx', 'photo', 'gpu']) without(k); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
 const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);
 const saved = k => { try { return localStorage.getItem(k); } catch { return null; } }; // storage can be blocked (embedded page, private window)
 const boot = document.getElementById('boot'), problems = (window.__PROBLEMS = []);
 const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.error(`[${k}]`, e?.stack || e); };
 
 async function main() {
-  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas); if (broke > 1) MODULES.splice(MODULES.findIndex(m => m[0] === 'far'), 1);
+  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas); if (tight) without('people'); if (broke > 1) without('far');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') || Q.has('cam') });
   renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   const assets = createAssets(renderer);
   const [levels, shots, matDefs, offices, frameDef] = await Promise.all([assets.json('data/levels.json'), assets.json('data/shots.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json')]);
-  const tier = Q.get('q') || saved('status.quality') || 'auto', autoTier = guessTier(renderer.getContext()); let qNow = null; // one object per tier: modules ask for it many times per frame
+  const tier = Q.get('q') || (!broke && saved('status.quality')) || 'auto', autoTier = guessTier(renderer.getContext()); let qNow = null; // one object per tier: modules ask for it many times per frame
   const store = createStore({ ...DEFAULTS, lang: Q.get('lang') || saved('status.lang') || DEFAULTS.lang, quality: tier });
   const events = new EventTarget(), scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true;
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000); // real aspect from the start: navigation converts the fov of a shared link while it is created
