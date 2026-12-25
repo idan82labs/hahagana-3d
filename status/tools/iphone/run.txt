@@ -1,6 +1,6 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 12: the short renderer of phones, what the parts of a frame and of its surface shader cost, with pictures; the whole tour in the simulator; how many rays per second WebGPU traces on Apple's graphics (in Chrome, Safari has no WebGPU on a virtual Mac)
-cost of a frame, short renderer | lean=1 | --mac --spy perf.js --walk walk_none.json --seconds 1300 | macos-15
-cost of a frame, short renderer, rooms first | lean=1&views=office,lobby,floor4,day,dusk | --mac --spy perf.js --walk walk_none.json --seconds 1300
-walk as it is | | --limit 1000 | macos-26
-rays in WebGPU | gpu=1&q=medium&rays=off | --chrome --walk walk_rays.json --limit 1100 | macos-15
+# round 13: who offers WebGPU on GitHub's Macs (Chrome with several switches, Safari, the simulated iPhone) and how fast its compute shaders are
+webgpu in Chrome 15 | | --chrome --probe | macos-15
+webgpu in Chrome 26 | | --chrome --probe | macos-26
+webgpu in Safari | | --mac --page wgpu.html --walk walk_none.json --seconds 60 --limit 120 | macos-26
+webgpu in the simulator | | --page wgpu.html --walk walk_none.json --seconds 90 --limit 200 | macos-26

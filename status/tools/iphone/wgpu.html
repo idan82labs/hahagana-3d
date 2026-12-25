@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>WebGPU</title><body style="font:16px monospace;white-space:pre-wrap">…
+<script>
+// What WebGPU offers here and how fast its compute shaders are: arithmetic with 32 and 16 bits, reading a buffer in no order (what a ray does). Answers go to measure.mjs (/value) and into window.__RESULT (chrome.mjs)
+(async () => {
+  const R = window.__RESULT = {}, say = (k, v) => { R[k] = v; document.body.append(`${k}: ${JSON.stringify(v)}\n`); }, post = (u, b) => fetch(u, { method: 'POST', body: JSON.stringify(b) }).then(r => r.json()).catch(() => ({})), nap = ms => new Promise(r => setTimeout(r, ms));
+  let over = false; (async () => { for (let i = 0; !over && i < 200; i++) { await post('/log', { t: performance.now() / 1000, ready: false, errors: [], problems: [] }); await nap(1000); } })();
+  addEventListener('error', e => say('error', String(e.message))); addEventListener('unhandledrejection', e => say('rejected', String(e.reason)));
+  try {
+    say('browser', navigator.userAgent); say('gpu', !!navigator.gpu); if (navigator.gpu) {
+      let A = null; for (const o of [{ powerPreference: 'high-performance' }, {}, { featureLevel: 'compatibility' }, { forceFallbackAdapter: true }]) { const a = await navigator.gpu.requestAdapter(o).catch(e => (say('adapter ' + JSON.stringify(o), String(e)), null)); const i = a?.info || {}; say('adapter ' + JSON.stringify(o), a ? [i.vendor, i.architecture, i.device, i.description, 'soft ' + (i.isFallbackAdapter ?? a.isFallbackAdapter)].join(' / ') : null); A ||= a; }
+      say('canvas', navigator.gpu.getPreferredCanvasFormat?.()); say('language', [...(navigator.gpu.wgslLanguageFeatures || [])].join(' '));
+      if (A) {
+        say('features', [...A.features].sort().join(' ')); const L = {}; for (const k in A.limits) if (typeof A.limits[k] === 'number') L[k] = A.limits[k]; say('limits', L);
+        const f16 = A.features.has('shader-f16'), ts = A.features.has('timestamp-query'), D = await A.requestDevice({ requiredFeatures: [f16 && 'shader-f16', ts && 'timestamp-query'].filter(Boolean) }); D.lost.then(i => say('lost', i.reason + ' ' + i.message)); D.addEventListener('uncapturederror', e => say('gpu error', e.error.message.slice(0, 300)));
+        const N = 1 << 24, buf = D.createBuffer({ size: N * 4, usage: 128 | 8 }), back = D.createBuffer({ size: 16, usage: 128 | 4 }), run = async (name, code, ops, reps = 1) => { const m = D.createShaderModule({ code }), p = await D.createComputePipelineAsync({ layout: 'auto', compute: { module: m, entryPoint: 'main' } }).catch(e => (say(name, String(e).slice(0, 300)), null)); if (!p) return; const entries = [{ binding: 0, resource: { buffer: back } }]; if (/binding\(1\)/.test(code)) entries.push({ binding: 1, resource: { buffer: buf } }); const g = D.createBindGroup({ layout: p.getBindGroupLayout(0), entries }); let best = 1e9; for (let i = 0; i < 6; i++) { const e = D.createCommandEncoder(), q = e.beginComputePass(); q.setPipeline(p); q.setBindGroup(0, g); for (let k = 0; k < reps; k++) q.dispatchWorkgroups(64, 64); q.end(); const t = performance.now(); D.queue.submit([e.finish()]); await D.queue.onSubmittedWorkDone(); best = Math.min(best, performance.now() - t); } say(name, `${best.toFixed(2)} ms, ${(ops * reps * 64 * 64 * 64 / best / 1e6).toFixed(1)} G/s`); };
+        const alu = T => `${T === 'f16' ? 'enable f16;\n' : ''}@group(0) @binding(0) var<storage, read_write> o: array<f32, 4>;\n@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) i: vec3u) { var a = vec4<${T}>(${T}(i.x & 255u) * .001, ${T}(i.y & 255u) * .002, .3, .4); var b = a.yzwx; for (var k = 0; k < 512; k++) { a = fma(a, b, vec4<${T}>(.1)); b = fma(b, a, vec4<${T}>(-.1)); a = fma(a, b, vec4<${T}>(.01)); b = fma(b, a, vec4<${T}>(-.02)); a *= .5; b *= .5; } if (f32(a.x + b.y) == 12345.) { o[0] = 1.; } }`;
+        await run('arithmetic f32, operations', alu('f32'), 512 * 40, 4); if (f16) await run('arithmetic f16, operations', alu('f16'), 512 * 40, 4);
+        await run('jumps through 64 MB, reads of 16 bytes', `@group(0) @binding(0) var<storage, read_write> o: array<f32, 4>;\n@group(0) @binding(1) var<storage, read> d: array<vec4u>;\n@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) i: vec3u) { var a = i.x * 7919u + i.y * 104729u; for (var k = 0u; k < 64u; k++) { a = (a * 1664525u + 1013904223u + d[a % ${N / 4}u].x) ^ k; } if (a == 12345u) { o[0] = 1.; } }`, 64);
+        await run('neighbours in 64 MB, reads of 16 bytes', `@group(0) @binding(0) var<storage, read_write> o: array<f32, 4>;\n@group(0) @binding(1) var<storage, read> d: array<vec4u>;\n@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) i: vec3u) { var a = i.x + i.y * 4096u; for (var k = 0u; k < 64u; k++) { a += 1u + d[a % ${N / 4}u].x; } if (a == 12345u) { o[0] = 1.; } }`, 64);
+      }
+    }
+  } catch (e) { say('failed', String(e?.stack || e).slice(0, 500)); }
+  over = true; R.done = true; await post('/log', { t: performance.now() / 1000, ready: true, errors: [], problems: [] }); await post('/value', { ...R, ' END': 1 }); document.title = 'done';
+})();
+</script>
