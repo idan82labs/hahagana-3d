@@ -19,6 +19,7 @@ uniform sampler2D uAtlasAlb, uAtlasNrm, uAtlasArh;
 #define F_GRAIN 128
 #define F_FLAT 256
 #define F_PORES 512
+#define F_SEAMS 1024
 #ifdef PREPASS
 #define LEAST .012       // for the rays: below .05 they make a true mirror image, only the lobes of the lamps need a width
 #else
@@ -32,6 +33,32 @@ struct Surf {
   float rough, metal, ao, micro, cavity, coat, coatRough, coatF0, sheen, aniso, trans, height, sigma, ssao; int channel;
 };
 struct Tex { vec3 alb; vec2 dh; vec3 arh; };
+
+#if !defined(INSTANCED) && !defined(FOLIAGE)
+uniform vec4 uSeam[6]; // two clad walls: direction (world xz), - first joint, pitch · heights of two joints in every storey, on the roof, step on the ground floor · plane of the outer face
+/** The bevels beside the joints of a clad wall are 3 mm wide. Where they are smaller than the pixels they would show up as single bright and dark dots along every line: there they lie in the plane of the wall */
+vec3 inWall(vec3 Ng) {
+  float f = smoothstep(.006, .018, length(fwidth(vW))); if (f == 0. || (int(mt(4).y + .5) & F_SEAMS) == 0) return Ng;
+  for (int i = 2; i < 6; i += 3) { vec4 p = uSeam[i]; vec3 w = vec3(p.x, 0., p.y); if (abs(dot(vLoc, w) + p.z) < .008 && dot(Ng, w) > .6) return normalize(mix(Ng, w, f)); }
+  return Ng;
+}
+#ifndef PREPASS
+/** share of a pixel of f metres, d metres beside the middle of a joint, that the joint with its two bevels covers. Bright walls lose most of their contrast on the way to the screen: from the street the line is a third of a pixel wide, up to 24 mm; close by the model itself shows it */
+float seam(float d, float f) { float w = clamp(f * .36, .006, .024); return clamp((f + w) * .5 - d, 0., min(w, f)) / f * smoothstep(.008, .025, f); }
+/** Panels of a facade. The joints are 6 mm wide in the model, from the street a tenth of a pixel, which frame by frame is hit or missed and lost by the resolve: this is the grey line that remains of them. Every panel has its own tone, by a hair */
+float seams(vec3 Ng, vec3 px, vec3 py) {
+  for (int i = 0; i < 6; i += 3) { vec4 a = uSeam[i], b = uSeam[i + 1], p = uSeam[i + 2]; if (abs(dot(vLoc.xz, p.xy) + p.z) > .008 || dot(Ng.xz, p.xy) < .95) continue;
+    float s = (dot(vLoc.xz, a.xy) + a.z) / a.w, y = vLoc.y, dy, row; // row: number of the panel from the ground up
+    if (vIds.z < 1) { row = floor(y / b.w); dy = abs(fract(y / b.w + .5) - .5) * b.w; } else if (vIds.z > 10) { row = 40. + step(b.z, y); dy = abs(y - b.z); }
+    else { row = float(vIds.z * 2) + step(b.y, y) - step(y, b.x); dy = min(min(abs(y - b.x), abs(y - b.y)), abs(y - b.x - 3.8)); }
+    float open = (1. - seam(abs(fract(s + .5) - .5) * a.w, abs(dot(px.xz, a.xy)) + abs(dot(py.xz, a.xy)))) * (1. - seam(dy, abs(px.y) + abs(py.y)));
+    return mix(.15, 1., open) * (.987 + .026 * hash12(vec2(floor(s) + 64., row + float(i) * 50.))); }
+  return 1.;
+}
+#endif
+#else
+#define inWall(n) (n)
+#endif
 
 /** slope of a normal map: x, y, z, or x and y alone with blue 0 (smaller files) */
 vec2 slopeOf(vec3 t) { vec2 n = t.xy * 2. - 1.; return n / max(t.z < .25 ? sqrt(max(1. - dot(n, n), 0.)) : t.z * 2. - 1., .12); }
@@ -63,7 +90,7 @@ vec2 parallax(float l, vec2 uv, vec2 dx, vec2 dy, vec3 vt, float depth, out floa
 
 Surf surface(vec3 V, float dist, float ssao) {
   vec4 m0 = mt(0), m1 = mt(1), m2 = mt(2), m3 = mt(3), m4 = mt(4), m6 = mt(6), m7 = mt(7); int fl = int(m4.y + .5); Surf s; s.ssao = ssao; // m6: macro albedo, macro roughness, parallax depth (m), anisotropy · m7: puddle share, code of the units, wear, edge radius (m)
-  vec3 Ng = normalize(vN); if (!gl_FrontFacing) Ng = -Ng; vec3 px = dFdx(vW), py = dFdy(vW); vec2 dux = dFdx(vUv), duy = dFdy(vUv);
+  vec3 Ng = normalize(vN); if (!gl_FrontFacing) Ng = -Ng; Ng = inWall(Ng); vec3 px = dFdx(vW), py = dFdy(vW); vec2 dux = dFdx(vUv), duy = dFdy(vUv);
   s.Ng = Ng; s.N = Ng; s.metal = m1.x; s.coat = m1.y; s.coatRough = max(m1.z, min(LEAST, .03)); s.coatN = Ng; s.coatF0 = .04; s.sheen = m1.w; s.aniso = m6.w; s.trans = m4.w; s.height = .5; s.cavity = 1.; s.micro = 1.;
   s.emit = m2.rgb; s.channel = int(floor(m2.w + .5));
   bool laid = false; vec3 tint = m0.rgb * vCol.rgb, alb = vec3(1.), T, B; float rough = m0.a, ao = vCol.a; vec2 dh = vec2(0.); uvFrame(Ng, px, py, dux, duy, T, B);
@@ -133,6 +160,9 @@ Surf surface(vec3 V, float dist, float ssao) {
     s.metal = k == 0 || k == 1 || k == 5 ? 0. : .55; if (dist < 12.) { float f = hash12(floor(vUv * 900.)); dh += (vec2(f, fract(f * 57.3)) - .5) * .22 * s.metal * (1. - smoothstep(3., 12., dist)); } }
   else { if (m4.z > 7.5) tint = texelFetch(uMatTex, ivec2(vIds.w & 7, int(m4.z) - 8), 0).rgb * vCol.rgb; /* clothes: one of eight colours */ alb *= 1. + (vInst.y - .5) * .07; }
   #endif
+#endif
+#if !defined(INSTANCED) && !defined(FOLIAGE) && !defined(PREPASS)
+  if ((fl & F_SEAMS) != 0) alb *= seams(Ng, px, py);
 #endif
   alb *= tint; alb *= 1. + broad * .16 * m6.x; rough *= 1. + (mac2.r - .5) * .5 * m6.y;
   if ((fl & F_TRI) == 0) s.N = normalize(Ng + T * dh.x + B * dh.y); s.T = T; float nv = dot(s.N, V); if (nv < .02) s.N = normalize(s.N + V * (.02 - nv));

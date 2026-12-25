@@ -42,13 +42,13 @@ def distance(p, T, n):
 
 
 def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("model"); a.add_argument("new"); a.add_argument("out"); a.add_argument("--far", type=float, default=.45); a.add_argument("--atlas"); a.add_argument("--extend", type=float, default=0, metavar="M"); a = a.parse_args()
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("model"); a.add_argument("new"); a.add_argument("out"); a.add_argument("--far", type=float, default=.45); a.add_argument("--atlas"); a.add_argument("--alias", default="", help="alu_fin_side=fac_gasket,...: a surface that has changed its material looks for its light under the old name too"); a.add_argument("--extend", type=float, default=0, metavar="M"); a = a.parse_args()
     O, N = Glb(a.model), Glb(a.new); old, new = parts(O, O.old), parts(N, None); uv = {}; count = Counter(); size = Counter(); odd = []
     for m, k, p in N.prims():
         n = N.j["accessors"][p["attributes"]["POSITION"]]["count"]
         if any("TEXCOORD_1" in s for s in (q["attributes"] for q in N.j["meshes"][m]["primitives"])): sys.exit(f"{a.new} has light map coordinates already")
         uv[m, k] = np.ones((n, 2), np.float32)
-    r = lambda v: tuple(np.round(v, 3).ravel() + 0.0)
+    r = lambda v: tuple(np.round(v, 3).ravel() + 0.0); alias = dict(q.split("=") for q in a.alias.split(",") if q)
     LT, Ln, Lm, LW = (np.concatenate([q[k][(q[3] < .9999).any((1, 2))] for q in old.values()]) for k in range(4)) if a.extend else (None,) * 4
 
     def beside(T, n, mat):
@@ -71,9 +71,9 @@ def main():
         for i in range(len(OT)): same.setdefault((Om[i], *r(OT[i])), i); form[(Om[i], *r(OT[i][1:] - OT[i][0]))].append(i)
         lit = np.nonzero((OW < .9999).any((1, 2)))[0]
         for i in range(len(T)):
-            j = same.get((mat[i], *r(T[i]))); w = None; how = "same"
+            names = (mat[i], alias[mat[i]]) if mat[i] in alias else (mat[i],); j = next((same[k] for k in ((m, *r(T[i])) for m in names) if k in same), None); w = None; how = "same"
             if j is None:
-                q = form.get((mat[i], *r(T[i][1:] - T[i][0]))); how = "moved"
+                q = [k for m in names for k in form.get((m, *r(T[i][1:] - T[i][0])), ())]; how = "moved"
                 if q: d = np.linalg.norm(OT[q][:, 0] - T[i][0], axis=1); j = q[int(d.argmin())] if d.min() <= a.far else None
             if j is not None: w = OW[j]
             else:

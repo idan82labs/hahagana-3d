@@ -127,7 +127,7 @@ def walls():
         if not w: continue
         L = Line(w["path"]); zs = w["z_top"] if isinstance(w["z_top"], list) else [w["z_top"]] * len(L.s); zs = zs if len(zs) == len(L.s) else np.interp(L.s, [0, L.L], [zs[0], zs[-1]]); tz = lambda x, y, L=L, zs=zs: float(np.interp(L.project((x, y))[0], L.s, zs))
         fz = (lambda x, y: float(M.surface_z(lawn, x, y))) if i == "wall_n" else (lambda x, y: outside(x, y)); cuts = [b for a, b in panels(L.L, 2.4, 0)][:-1]
-        for s, g in strip(w["path"], 0, w["w"], cuts, .010): solid(p, cm, g, tz, fz, ch=.010, u0=rnd(i, round(s, 1)) * 5)
+        for s, g in strip(w["path"], .004 if i == "wall_yard" else 0, w["w"], cuts, .010): solid(p, cm, g, tz, fz, ch=.010, u0=rnd(i, round(s, 1)) * 5)      # 4 mm behind the kerb that runs along its foot
         if cuts:
             for s, g in strip(w["path"], .012, w["w"] - .012): solid(p, cm, g, lambda x, y: tz(x, y) - .012, lambda x, y: fz(x, y) - .1, ao=((0, .16),), under=.16, top_ao=.16, ch=0)
 

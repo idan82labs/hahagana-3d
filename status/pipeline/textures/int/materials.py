@@ -45,7 +45,7 @@ F = lambda id, c, **k: add(id, "felt", c, .97, spec=.3, sheen=.2, **k)
 F("acoustic_felt", "#5f6b66", slot="accent"); F("felt_petrol", "#46586a"); F("felt_graphite", "#4a4a4c"); F("felt_clay", "#bba38d"); F("felt_olive", "#73775e")
 add("cork", "cork", spec=.35)
 # ---- stone for desks and tables
-add("travertine", "travertine"); add("marble_white", "marble_white", rough=.04)
+add("travertine", "travertine"); add("marble_white", "marble_white", rough=.04, nrm=.2)   # one step of the 8-bit relief turns a mirror image by .9 degrees: polished stone shows it as a cut
 # ---- wood: satin lacquer, 20 to 30 gloss units
 add("wood_oak", "wood_oak", "#c8a882", .42, slot="wood"); add("wood_walnut", "wood_walnut", "#765f4c", .38); add("wood_ash", "wood_ash", None, .45); add("wood_smoked", "wood_oak", "#4c4036", .40); add("wood_slats", "wood_slats", "#8b7059"); add("wood_slats_panel", "wood_slats_panel", "#7a6350"); add("wood_slats_panel_oak", "wood_slats_panel", "#a78660"); add("door_wood", "door_wood", "#b38e68", .40, slot="wood")
 # ---- laminate, lacquer, plastic

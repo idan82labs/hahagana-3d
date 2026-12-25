@@ -224,16 +224,16 @@ def proxy_curtain(K, node, R, sys_, rows, posts_=None, lo=0.0, hi=None, skip=(),
         if b - a < .01: continue
         rect(p, R, a, b, z0, z1, c0, front); cross(p, R, a, c0, back, z0, z1, flank, False); cross(p, R, b, c0, back, z0, z1, flank, True)
         if neck:                                                         # back of the cap and gasket: next to a bar the glass mirrors these, not the street
-            na, nb = max(a, s - n), min(b, s + n); rect(p, R, a, na, z0, z1, c1, "fac_gasket", False); rect(p, R, nb, b, z0, z1, c1, "fac_gasket", False)
-            cross(p, R, na, c1, g, z0, z1, "fac_gasket", False); cross(p, R, nb, c1, g, z0, z1, "fac_gasket", True)
+            na, nb = max(a, s - n), min(b, s + n); rect(p, R, a, na, z0, z1, c1, NECK, False); rect(p, R, nb, b, z0, z1, c1, NECK, False)
+            cross(p, R, na, c1, g, z0, z1, NECK, False); cross(p, R, nb, c1, g, z0, z1, NECK, True)
     t0, t1 = sys_.tr; A, B = P[0], P[-1]
     for lo_, hi_, m in [(z0, z0 + .03, 1), (z1 - .03, z1, -1)] + [(q[1] - .028, q[1] + .028, 0) for q in rows[:-1] if q[2] == "glass_retail"]:   # half bars at the storey joints, whole ones over the shop windows (upstairs vision and spandrel glass meet flush)
         rect(p, R, A, B, lo_, hi_, t0, front)
         for z, up in ((hi_, True), (lo_, False)):
             if m == (-1 if up else 1): continue
             flat(p, R, A, B, t0, t1 if neck else g, z, flank, up)
-            if neck: flat(p, R, A, B, t1, g, z - (.011 if up else -.011), "fac_gasket", up)
-        if neck: rect(p, R, A, B, lo_, hi_, t1, "fac_gasket", False)
+            if neck: flat(p, R, A, B, t1, g, z - (.011 if up else -.011), NECK, up)
+        if neck: rect(p, R, A, B, lo_, hi_, t1, NECK, False)
 
 
 def proxy_box(K, node, poly, z0, z1, mat, top=None, bottom=None):

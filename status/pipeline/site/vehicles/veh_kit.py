@@ -124,6 +124,16 @@ def flow(pts, r=0.0, closed=False, wide=(20, 50), step=2.0):
     q = np.array(out); d = np.linalg.norm(np.diff(q, axis=0), axis=1); return q[np.r_[True, d > 1e-6]]
 
 
+def soften(q, s=.04, h=.006, tol=.0001):
+    """evens out the curvature of a line that begins at the middle of the car (first point x = 0): mean along its length under a bell curve of width s, which narrows to nothing at the far end; the line is continued on the other side of the car"""
+    from shapely.geometry import LineString
+    l = LineString(q); n = max(8, int(l.length / h)); d = np.linspace(0, l.length, n + 1); P = np.array([l.interpolate(a).coords[0] for a in d]); h = d[1]; Q = np.concatenate([P[:0:-1] * (-1, 1), P, 2 * P[-1] - P[-2::-1]]); out = P.copy()
+    for i in range(n):
+        w = min(s, (l.length - d[i]) / 2.5); k = min(int(3 * w / h), n - 1)
+        if k > 0: j = np.arange(-k, k + 1); g = np.exp(-.5 * (j * h / w) ** 2); out[i] = g @ Q[n + i + j] / g.sum()
+    out[0, 0] = q[0][0]; return np.array(LineString(out).simplify(tol).coords)
+
+
 def spline(pts, n=24, closed=False):
     """smooth curve through points"""
     from scipy.interpolate import CubicSpline
@@ -585,7 +595,7 @@ class Shell:
 SKIN = ("car_paint", "bus_", "veh_box", "veh_tipper_grey", "veh_crane", "alu_")          # light outer skins
 
 
-def bake(k, foot, rays=40, maxd=1.0, skip=("glass",)):
+def bake(k, foot, rays=40, maxd=1.0, skip=("glass", "veh_lens")):
     """ambient occlusion of all nodes together"""
     M = [(n, m, q) for n in k.nodes for m, q in k.merged(n).items()]; opa = [q for n in k.nodes for m, L in k.nodes[n].b.items() if not m.startswith(skip) and not (k.L and m == "veh_gap") for q in L if not q["small"]]          # joints are bands on the paint from LOD1 on
     if not opa: return M

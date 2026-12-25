@@ -1,6 +1,6 @@
 // Surroundings within about 320 m of the building: ground, plaza, neighbours, everything that stands on them, and the traffic (site_traffic.js). What lies further out is far.js.
 // Every file is optional: what does not exist (yet) is skipped. Essentials first, small things last. Frame: B, heights absolute (plaza = 0).
-// Lists: an item may say from which quality on it is shown (`t`: 0 low = always, 1 medium, 2 high, 3 ultra). site_trees, site_street, site_parked and site_scrub are written by pipeline/site/dress.py.
+// Lists: an item may say from which quality on it is shown (`t`: 0 low = always, 1 medium, 2 high, 3 ultra); phones do not load what starts at high. site_trees, site_street, site_parked and site_scrub are written by pipeline/site/dress.py.
 import { nodesOf, bundle, byCell, drawOnce } from './lib/parts.js';
 import { slim } from './lib/lean.js';
 
@@ -26,7 +26,7 @@ export async function create(ctx) {
   async function list([name, prio]) {
     const j = await assets.jsonOpt(`data/instances/${name}.json`); if (!j?.items?.length) { if (!j) missing.push(name); return; }
     const sets = new Map(); for (const q of j.items) { const it = Array.isArray(q) ? { id: j.asset, p: [q[0], q[1]], z: q[2] || 0, rot: q[3] || 0, s: q[4] || 1, v: q[5] || 0 } : { ...q, id: q.id || j.asset }; if (!it.id) continue; const k = (it.t || 0) * 2 + (SMALL.test(it.id.replace(/\.glb$/, '')) || it.t && TUFT.test(it.id) ? 1 : 0); if (!sets.has(k)) sets.set(k, []); sets.get(k).push(it); }
-    for (const [k, items] of [...sets].sort((a, b) => a[0] - b[0])) await work(name, prio, () => { const t = k >> 1, h = instancer.add({ asset: null, items, cast: !(k & 1), visible: tier >= t }); if (t) late.push([h, t]); if (!handles.has(name)) handles.set(name, []); handles.get(name).push(h); });
+    for (const [k, items] of [...sets].sort((a, b) => a[0] - b[0])) if (!lean || k < 4) await work(name, prio, () => { const t = k >> 1, h = instancer.add({ asset: null, items, cast: !(k & 1), visible: tier >= t }); if (t) late.push([h, t]); if (!handles.has(name)) handles.set(name, []); handles.get(name).push(h); });
   }
   /** cars and working signals; their lenses light up together with the signal posts of site_street */
   async function street() {

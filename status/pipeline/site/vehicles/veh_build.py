@@ -42,10 +42,10 @@ INFO = dict(  # id: English, Hebrew, share of the paints 0-7 (white, black, grap
 def lights(k):
     """middle of every lamp of the fine model: [x, y, z] per side"""
     out = {}
-    for key, m in (("head", "headlight"), ("tail", "taillight")):
+    for key, ms in (("head", ("headlight",)), ("tail", ("taillight", "veh_tail_guide"))):
         L = []
         for n, node in k.nodes.items():
-            for q in node.b.get(m, []): P = q["P"][q["I"]].reshape(-1, 3, 3); a = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1); L.append((P.mean(1), a))
+            for q in [q for m in ms for q in node.b.get(m, [])]: P = q["P"][q["I"]].reshape(-1, 3, 3); a = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1); L.append((P.mean(1), a))
         if not L: out[key] = []; continue
         C, A = np.concatenate([l[0] for l in L]), np.concatenate([l[1] for l in L]); wide = np.abs(C[:, 0]).max() > .12; out[key] = [np.average(C[s], axis=0, weights=A[s]).round(3).tolist() for s in ((C[:, 0] < 0, C[:, 0] >= 0) if wide else (C[:, 0] < 9,)) if s.any()]
     return out
@@ -56,7 +56,7 @@ def strips(k):
     y = just in front of the lens, yaw = radians by which it looks outwards. src/world/site_traffic.js lays a flat bar on it"""
     def of(m): L = [q["P"][q["I"]].reshape(-1, 3, 3) for n in k.nodes.values() for q in n.b.get(m, [])]; return np.concatenate(L) if L else np.zeros((0, 3, 3))
     g = np.linspace(0, 1, 9); u, v = np.meshgrid(g, g); s = u + v <= 1 + 1e-9; W = np.stack([1 - u[s] - v[s], u[s], v[s]], 1); axle = [n.at[1] for name, n in k.nodes.items() if "wheel_" in name]; out = {}; D = .006
-    for key, end, names, wide, pick in (("turn", 1, ("veh_drl", "headlight"), .15, 0), ("turn_rear", -1, ("veh_amber", "taillight"), .15, 0), ("brake", -1, ("taillight",), .26, -1)):
+    for key, end, names, wide, pick in (("turn", 1, ("veh_drl", "headlight"), .15, 0), ("turn_rear", -1, ("veh_amber", "veh_tail_guide", "taillight"), .15, 0), ("brake", -1, ("veh_tail_guide", "taillight"), .26, -1)):
         for m in names:
             T = of(m); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-15)[:, None]; ok = (n[:, 1] * end > .35) & (T[:, :, 1].mean(1) * end > max(y * end for y in axle) + .15); r = []
             for sg in (-1, 1):

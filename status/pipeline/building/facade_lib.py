@@ -217,6 +217,9 @@ def posts(R, ends=("wall", "wall"), gap=.25, lo=0.0, hi=None):
     return sorted(out), fill
 
 
+NECK, SEAL = "alu_fin_side", .012     # neck between cap and glass: same sheet as the side of the cap; beside it one thin dark line (brochure page 13, 3840 px: 1 to 2 cm)
+
+
 def finish(front, flank, mat):
     """materials of a cap profile: silver front edge with its chamfers, dark flanks (the renders show both); other colours stay as they are"""
     return [(flank, "alu_fin_side"), (front, "alu_fin")] if mat == "alu_white" else None
@@ -241,9 +244,9 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
             vbar(F, R, [(a, cap1), (a, cap0 + e), (a + e, cap0), (b - e, cap0), (b, cap0 + e), (b, cap1)], zj0, zj1, frame_mat, skip=[lambda q0, q1: neck and q0[1] == cap1 == q1[1]],
                  mats=finish(lambda q0, q1: max(q0[1], q1[1]) < cap0 + e + 1e-6, lambda q0, q1: abs(q0[0] - q1[0]) < 1e-9, frame_mat))
             if neck:                      # neck between the outer cap and the room-side profile
-                for q, plus in ((na, False), (nb, True)): cross(F, R, q, cap1, f0, zj0, zj1, "fac_gasket", plus, ao(.55))
+                for q, plus in ((na, False), (nb, True)): cross(F, R, q, cap1, f0, zj0, zj1, NECK, plus, ao(.55))
                 for q0, q1 in ((a, na), (nb, b)): 
-                    if q1 - q0 > .001: rect(F, R, q0, q1, zj0, zj1, cap1, "fac_gasket", False)
+                    if q1 - q0 > .001: rect(F, R, q0, q1, zj0, zj1, cap1, NECK, False)
     # ---- cells
     Q = [q for q, _ in P]; zones = []
     for z0, z1, what, jb, ja in rows: zones.append((z0, z1, what, jb, ja))
@@ -263,13 +266,13 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
                 continue
             if what in ("vision", "retail"):
                 mat = (cell_mat or {}).get(what) or ("glass_retail" if what == "retail" else "glass_facade"); pane(G, R, ga, gb, g0, g1, gl, mat, 2 if what == "retail" else 0, k)
-                w = .024                                                 # edge seal: dark frame printed on the glass edge
+                w = SEAL                                                 # edge seal: dark frame printed on the glass edge
                 loop(F, R, ga, gb, g0, g1, [(0, gl + .003), (w, gl + .003), (w, gl + .006), (0, gl + .006)], "fac_gasket")
             else:                                                        # shadow box; next to a corner it stops at the mitre of the two back panels
                 scr = what == "screen"; bk = f1 - .008; m = "fac_screen_back" if scr else "spandrel_navy"
                 x0 = max(sa + I, room[0] * bk / f1) if i == 0 and ends[0] == "corner" and room[0] else sa + I; x1 = min(sb - I, R.L - (R.L - room[1]) * bk / f1) if i == len(Q) - 2 and ends[1] == "corner" and room[1] else sb - I
                 pane(G, R, ga, gb, g0, g1, gl, "glass_facade" if scr else "glass_spandrel", 1, k)
-                loop(F, R, ga, gb, g0, g1, [(0, gl + .003), (.020, gl + .003)], "fac_gasket")
+                loop(F, R, ga, gb, g0, g1, [(0, gl + .003), (SEAL, gl + .003)], "fac_gasket")
                 rect(F, R, x0, x1, z0, z1, bk, m, True, ao(.8))
                 for sd, d in (("rl", f0 - .002), ("bt", gl + .001)): loop(F, R, x0, x1, z0 + .012, z1 - .012, [(0, d), (0, bk)], m, ao(.6), sides=sd)
                 rect(F, R, sa, x0, z0, z1, f0 - .002, "fac_gasket", True, ao(.7)); rect(F, R, x1, sb, z0, z1, f0 - .002, "fac_gasket", True, ao(.7))
@@ -345,7 +348,7 @@ def curtain(K, R, sys_, rows, ends=("wall", "wall"), doors=(), blocked=(), z_top
     # ---- room side above the vision zone: closed white panel up to the slab of the next storey
     if z_top_panel:
         z0, z1 = z_top_panel; r0, r1 = (v if v is not None else w for v, w in zip(room, (lo, hi)))
-        hbar(F, R, r0, r1, [(f1 - .008, z0), (f1, z0), (f1, z1), (f1 - .008, z1)], "panel_white", skip=[lambda q0, q1: q0[0] == q1[0] and q0[0] < f1 - .004])
+        hbar(F, R, r0, r1, [(f1 - .008, z0), (f1 + .001, z0), (f1 + .001, z1), (f1 - .008, z1)], "panel_white", False, False, skip=[lambda q0, q1: q0[0] == q1[0] and q0[0] < f1 - .004])      # 1 mm in front of the frames
 
 
 POST = .045                                                              # leg of the room-side corner post beyond the mitre point
@@ -360,8 +363,8 @@ def kerb(K, R, P, W, z, sys_, ends, doors, nodes, mat, lo, hi):
         if seg and abs(seg[-1][1] - sa) < 1e-6: seg[-1][1] = sb
         else: seg.append([sa, sb])
     for a, b in seg:
-        c0, c1 = not (ends[0] == "corner" and a == Q[0]), not (ends[1] == "corner" and b == Q[-1]); a, b = (max(lo, a - W) if c0 else a), (min(hi, b + W) if c1 else b)
-        hbar(F, R, a, b, [(t1, z + z0), (t1, z + z1), (pr + .004, z + z1), (pr, z + z1 - .004), (pr, z + z0)], mat, c0, c1)
+        c0, c1 = not (ends[0] == "corner" and a == Q[0]), not (ends[1] == "corner" and b == Q[-1]); a, b = ((a - W - .002 if a - W - .002 > lo else lo + .002) if c0 else a), ((b + W + .002 if b + W + .002 < hi else hi - .002) if c1 else b)      # 2 mm past the fin or 2 mm short of the end of the run: the side of the fin and the end of the kerb must not share a plane
+        hbar(F, R, a, b, [(t1 + .001, z + z0), (t1 + .001, z + z1), (pr + .004, z + z1), (pr, z + z1 - .004), (pr, z + z0)], mat, c0, c1)
         if gl - t1 > .001: flat(F, R, a, b, t1, gl, z + z1 - .006, "fac_gasket", True, ao(.6))
 
 

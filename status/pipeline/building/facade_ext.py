@@ -278,7 +278,7 @@ def portal_side(K, R, ends, dr, blk, nd, low, room, sf, free=None):
     up = [(ZD, SB0, "retail", "cap", "cap")]
     curtain(K, R, R.sys, [*up, (SB0, SB1, "retail", "cap", "cap"), (SB1, Z1 - SLAB + .04, "retail", "cap", "none"), (Z1 - SLAB + .04, Z1, "spandrel", "seal", "stack")], (ends[0], "corner"), (), blk, None, hi=sp + .026, key="u", **kw)
     curtain(K, R, R.sys, [*up, (SB0, SB1, "blank", "cap", "cap"), (SB1, Z1, "spandrel", "cap", "stack")], ("corner", ends[1]), (), blk, None, lo=sp - .026, key="v", nodes=nd, no_fin=[sp, *R.nf], free=free)
-    F = K.part(nd["frames"]); f1 = R.sys.frame[1]; back = lambda q0, q1: q0[0] == q1[0] == f1 - .008; hbar(F, R, sp, R.room[1] or R.L, [(f1 - .008, room[0]), (f1, room[0]), (f1, room[1]), (f1 - .008, room[1])], "panel_white", skip=[back]); hbar(F, R, 0, sp, [(f1 - .008, Z1 - SLAB + .03), (f1, Z1 - SLAB + .03), (f1, Z1 - .009), (f1 - .008, Z1 - .009)], "panel_white", skip=[back])
+    F = K.part(nd["frames"]); f1 = R.sys.frame[1]; back = lambda q0, q1: q0[0] == q1[0] == f1 - .008; hbar(F, R, sp, R.room[1] or R.L, [(f1 - .008, room[0]), (f1 + .001, room[0]), (f1 + .001, room[1]), (f1 - .008, room[1])], "panel_white", skip=[back]); hbar(F, R, 0, sp, [(f1 - .008, Z1 - SLAB + .03), (f1, Z1 - SLAB + .03), (f1, Z1 - .009), (f1 - .008, Z1 - .009)], "panel_white", skip=[back])
     hbar(F, R, a, b, [(-.02, -.06), (f1 + .008, -.06), (f1 + .008, -.003), (-.02, -.003)], "alu_dark", False, False)      # floor plate under the drum, a little lower than the lobby floor that meets it
     # portal: posts, jamb plates, panel above, round canopy over the drum
     z0, z1 = D["canopy_z"]; m = "bronze_dark"; r = D["diameter"] / 2
@@ -363,7 +363,7 @@ def slot_roof(K, slot, nd, sb, top):
 def proxy0(K, order, NA, ws, top):
     p = K.part(PX0, rt="proxy")
     for r in order:
-        side = r.f.get("side"); zt = Z1 if side == "NW" else ZC; proxy_curtain(K, PX0, r, r.sys, [(0.0, ZD, "glass_retail"), (ZD, SB0, "glass_retail"), (SB0, zt, "glass_spandrel" if side != "NW" else "glass_facade")])
+        side = r.f.get("side"); zt = Z1; proxy_curtain(K, PX0, r, r.sys, [(0.0, ZD, "glass_retail"), (ZD, SB0, "glass_retail"), (SB0, zt, "glass_spandrel" if side != "NW" else "glass_facade")])
         if side == "SW": rect(p, r, 1.4, r.L - .3, SB0, SB1, -.1, "fac_slate"); flat(p, r, 1.4, r.L - .3, -.1, .1, SB0, "fac_slate", False); flat(p, r, 1.4, r.L - .3, -.1, .1, SB1, "fac_slate", True)
     skin(p, NA, 0, NA.L, ZG, top, 0, "clad_rear", ws); skin(p, NA, 0, NA.L, 0, top, .4, "plaster_white", ws, False)
     for w in ws: pane(p, NA, w["s0"], w["s1"], w["sill"], w["head"], .2, "glass_facade", 0, ("px",)); loop(p, NA, w["s0"], w["s1"], w["sill"], w["head"], [(0, 0), (0, .2)], "alu_dark")

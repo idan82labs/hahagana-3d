@@ -149,7 +149,7 @@ def scooter(k):
     # tail: lamp with a light bar, indicators, guard with the plate, carrier, top box
     if lo: k.box((0, -.982, .762), (.115, .016, .046), "taillight", 0, 0)
     else:
-        n = q(26, 12); T = lambda f, y, dz=0.0: (lambda p: np.c_[p[:, 0], np.full(n, y), .760 + dz + p[:, 1]])(egg(n, .068 * f, .034 * f, 2.9)); cup(k, [T(1.0, -.9745), T(.96, -.9755), T(.90, -.962), T(.0, -.9615)], "veh_red"); k.sweep([(-.046, -.970, .762), (0, -.9725, .762), (.046, -.970, .762)], rrect(.012, .012, .003, 1), "taillight", up=(0, 0, 1))
+        n = q(26, 12); T = lambda f, y, dz=0.0: (lambda p: np.c_[p[:, 0], np.full(n, y), .760 + dz + p[:, 1]])(egg(n, .068 * f, .034 * f, 2.9)); cup(k, [T(1.0, -.9745), T(.96, -.9755), T(.90, -.962), T(.0, -.9615)], "veh_tail"); k.sweep([(-.046, -.970, .762), (0, -.9725, .762), (.046, -.970, .762)], rrect(.012, .012, .003, 1), "veh_tail_guide", up=(0, 0, 1))
         r = np.linspace(1, 0, q(5, 3)); V = np.array([T(.97 * f + .001, -.9765 - .012 * (1 - f * f)) for f in r]); V = np.concatenate([V, V[:, :1]], 1); k.grid(V, "veh_lens_red", flip=True, angle=80)
         for x in (-1, 1): k.tube([(x * .062, -.955, .705), (x * .112, -.968, .702)], .006, "car_trim", q(8, 4)); k.box((x * .140, -.972, .702), (.062, .026, .030), "veh_amber", .010, q(2, 0))
         G = [np.c_[(p := rrect(w, .012, .004, 1))[:, 0], y + p[:, 1] * .9, z + p[:, 1] * .3] for y, z, w in spl([(-.93, .715, .11), (-.985, .640, .15), (-1.015, .54, .16), (-1.028, .435, .15)], q(9, 4))]; k.loft(G, "car_trim", angle=50)

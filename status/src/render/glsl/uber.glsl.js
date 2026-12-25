@@ -55,7 +55,7 @@ uniform sampler2D uAtlasAlb;
 #else
 ${BRDF}${UBER_WEAR}${UBER_SURFACE}${UBER_OUTLINE}${RTFX_LAYERS}
 vec4 mirrorLayer() {
-  if (uRtfxOn.x <= 0.) return vec4(0.); vec3 Ng = normalize(gl_FrontFacing ? vN : -vN); float in_ = vInside; if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) > ${GLASS_LINE} ? 1. : 0.; } // as in shade()
+  if (uRtfxOn.x <= 0.) return vec4(0.); vec3 Ng = inWall(normalize(gl_FrontFacing ? vN : -vN)); float in_ = vInside; if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) > ${GLASS_LINE} ? 1. : 0.; } // as in shade()
   bool inside = in_ > .5, moves = (vIds.w & 512) != 0; if (inside && vIds.z != int(uRtfxOn.w)) return vec4(0.); vec4 m1 = mt(1), m4 = mt(4), plain = glPlain(Ng, inside, moves); if (mt(0).a > .55 && m1.y < .01 && ((int(m4.y + .5) & F_WET) == 0 || uWet <= 0.)) return plain;
   vec3 V = uCamPos - vW; float dist = length(V); V /= max(dist, 1e-4); Surf s = surface(V, dist, 1.); float r = glKeep(s.rough, specularAA(s.N, s.rough)), cr = s.coat > .01 ? glKeep(s.coatRough, specularAA(s.coatN, s.coatRough)) : 1., fc = s.coat * (s.coatF0 + (1. - s.coatF0) * pow5(1. - clamp(dot(s.coatN, V), 0., 1.)));
   vec4 g = glPack(s.N, s.coatN, r, cr, s.own, max3(specAlbedo(vec3(mix(.08 * m4.x, .75, s.metal)), envBRDF(clamp(dot(s.N, V), 1e-3, 1.), r))) * (1. - fc), fc, s.T, s.aniso * step(.5, s.metal), inside, moves); return g.w > 0. ? g : plain;
@@ -75,7 +75,11 @@ void main() { outGloss = vec4(0.);
     vec2 uv = vUv * lt.y, dx = dFdx(uv), dy = dFdy(uv); arrived(lt.x, dx, dy); float a = min(textureGrad(uAlbedoArr, vec3(uv, lt.x), dx, dy).r / (2. * cut), 1.), c = clamp((a - .5) / max(fwidth(a), 1e-4) + .5, 0., 1.);
     if (mix(QUALITY >= 1 ? .68 : 1., c, meshOpen(dx, dy)) < blueNoise(gl_FragCoord.xy, 2)) discard; }
 #endif
-  vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; n = vec3(octEncode(normalize(mat3(viewMatrix) * n)), texelFetch(uMatTex, ivec2(0, vMat), 0).a);
+  vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+#if !defined(FOLIAGE) && QUALITY >= 1
+  n = inWall(n);
+#endif
+  n = vec3(octEncode(normalize(mat3(viewMatrix) * n)), texelFetch(uMatTex, ivec2(0, vMat), 0).a);
 #if defined(WIND) && QUALITY < 1
   if (vSway > .003) { float q = sqrt(min(gl_FragCoord.w, 1.)) * 255.; n = vec3(floor(q) / 255., fract(q), 1.); } // nobody reads the normals of leaves here; how near they are instead (root of 1 / distance), because things that are drawn after the prepass may stand in front of them (rowOf in taa.js)
 #endif

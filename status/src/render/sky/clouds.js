@@ -80,14 +80,14 @@ export function createClouds(renderer, U, { size = 2048, detail = 1 } = {}) {
   const mt = pass('clouds', `${CLOUDS_GLSL}${HEMI_GLSL} layout(location=0) out vec4 o; uniform vec2 uGrid; void main() { vec2 p = floor(gl_FragCoord.xy) * uGrid.x + uGrid.y; o = clouds(hemiOctInv((p + .5) / ${size}.), fract(ign(p) + uJit)); }`, U, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ConstantAlphaFactor, blendDst: THREE.OneMinusConstantAlphaFactor });
   const mf = pass('clouds-fill', `layout(location=0) out vec4 o; in vec2 vUv; uniform sampler2D uTile; void main() { o = textureLod(uTile, vUv, 0.); }`, { uTile: { value: small.texture } });
   const ORDER = Array.from({ length: N * N }, (_, i) => { let r = 0; for (let b = 0; b < 6; b++) r |= (i >> b & 1) << (5 - b); return r; }), rect = (x, y, w, h) => { pano.scissor.set(x, y, w, h); };
-  let n = 0, cur = { ...WEATHER.clear };
+  let n = 0, cur = { ...WEATHER.clear }, goal = null, left = 0; // the look the sky changes to, and the share of the way that is left
   const api = {
     texture: pano.texture, size, /** refinement finished since the last coarse() */ get sharp() { return n >= N * N; },
-    /** blend towards a weather look; returns true while changing */
+    /** blend towards a weather look; returns true while changing. Ends exactly on the look: where uGap.z is 0 or 1 the march through the clouds takes longer steps */
     setWeather(name, f = 1) {
-      const w = WEATHER[name] || WEATHER.clear; let d = 0; const mixA = (a, b) => a.map((v, i) => { const q = v + (b[i] - v) * f; d = Math.max(d, Math.abs(b[i] - q) / (Math.abs(b[i]) + 1e-3)); return q; });
+      const w = WEATHER[name] || WEATHER.clear; if (w !== goal) { goal = w; left = 1; } left *= 1 - f; const done = left < .004, mixA = (a, b) => a.map((v, i) => done ? b[i] : v + (b[i] - v) * f);
       cur = { cum: mixA(cur.cum, w.cum), alt: mixA(cur.alt, w.alt), altB: mixA(cur.altB, w.altB), cir: mixA(cur.cir, w.cir), mix: mixA([cur.mix], [w.mix])[0], veil: mixA([cur.veil], [w.veil])[0] };
-      U.uCum.value.fromArray(cur.cum); U.uAlt.value.fromArray(cur.alt); U.uAltB.value.fromArray(cur.altB); U.uCir.value.fromArray(cur.cir); U.uGap.value.z = cur.mix; return d > .004;
+      U.uCum.value.fromArray(cur.cum); U.uAlt.value.fromArray(cur.alt); U.uAltB.value.fromArray(cur.altB); U.uCir.value.fromArray(cur.cir); U.uGap.value.z = cur.mix; return !done;
     },
     /** share of the veil of the blue hour in this weather, 0..1 */ get veil() { return cur.veil; },
     /** drift: seconds since start (7 / 12 / 16 m/s towards the east); swings back very slowly so that the composition holds in long sessions */

@@ -11,8 +11,14 @@ vd = lambda uv: np.stack([uv[:, 0], 1 - uv[:, 1]], 1)
 
 # ================================================================ body
 def charts(b):
-    """chart of every triangle of the body mesh: 0 head, 1 hand, 2 trunk and limbs, 3 foot, -1 inside (mouth, eye sockets)"""
-    c = vd(b.uv)[b.fw].mean(1); x, y = c.T; k = np.full(len(c), 2); k[(x > .63) & (y > .137) & (y < .86)] = 0; k[(y > .795) & (x > .355) & (x < .775)] = 1; k[(y > .825) & (x < .365)] = 3; k[(x < .158) & (y > .355) & (y < .465)] = -1; k[(x > .75) & (y > .855)] = -1; return k
+    """chart of every triangle of the body mesh: 0 head, 1 hand, 2 trunk and limbs, 3 foot, -1 inside (mouth, eye sockets). The rectangles overlap a little, so every island of the texture goes as a whole to the chart that most of it lies in"""
+    if hasattr(b, "chart"): return b.chart
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    c = vd(b.uv)[b.fw].mean(1); x, y = c.T; k = np.full(len(c), 2); k[(x > .63) & (y > .137) & (y < .86)] = 0; k[(y > .795) & (x > .355) & (x < .775)] = 1; k[(y > .825) & (x < .365)] = 3; k[(x < .158) & (y > .355) & (y < .465)] = -1; k[(x > .75) & (y > .855)] = -1
+    e = np.concatenate([b.fw[:, :2], b.fw[:, 1:]]); l = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(b.uv),) * 2))[1][b.fw[:, 0]]
+    for i in np.unique(l): k[l == i] = np.bincount(k[l == i] + 1).argmax() - 1
+    b.chart = k; return k
 
 
 def skin(b, P, face, mask, tint=(1, 1, 1)):

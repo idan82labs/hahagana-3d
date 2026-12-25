@@ -242,8 +242,8 @@ export async function create(ctx) {
   function pull() { const g = Math.pow(2, local.stops(exposure)), on = g < .99, was = G.uPull.value; G.uPull.value = on ? g : 1; step = on && !first ? g / was : 1; if (on) { grade.white.hull.forEach((v, i) => G.uHull.value[i].copy(v)); grade.white.notch.forEach((v, i) => G.uNotch.value[i].copy(v)); local.pull(T); } }
   /** exposure, glare, display transform of an HDR image (kilonits) */
   function post(src) {
-    mark('exposure'); grade.balance(first); exposure.render(src, G.uDt.value, first, src === T.output ? G.uPull.value : 1); if (first && !redone && src === T.output && Math.abs(Math.log2(G.uPull.value) - local.stops(exposure)) > .05) again = true; // after a cut the exposure of this place is known only now: the next frame starts anew with the right gain
-    mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn); mark('grade'); if (viewId && src === T.output) debugView(); else { local.render(src, exposure, first ? 0 : still, src === T.output); grade.render(src, null, local); }
+    mark('exposure'); grade.balance(first); const mine = src === T.output || src === self.over, own = mine || self.sourceHeld; exposure.render(src, G.uDt.value, first, own ? G.uPull.value : 1); if (first && !redone && mine && Math.abs(Math.log2(G.uPull.value) - local.stops(exposure)) > .05) again = true; // after a cut the exposure of this place is known only now: the next frame starts anew with the right gain
+    mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn); mark('grade'); if (viewId && mine) debugView(); else { local.render(src, exposure, first ? 0 : still, own); grade.render(src, null, local); }
   }
 
   let distant = false, late = false, stale = false; const NO_RAYS = new THREE.Vector4(0, 0, 0, -1);
@@ -275,7 +275,7 @@ export async function create(ctx) {
     run('afterGlass');
     if (lists.over.length) { renderer.setRenderTarget(T.hdr); lists.over.sort(back); for (const it of lists.over) if (it.seen) one(it, cam, it.mesh.material); }
     // 6. resolve, exposure, bloom, grade
-    mark('taa'); taa.render(still, first || memory < .5, lensN, aa, grown ? Math.min(memory, 6) : memory, T.view, step); run('afterTAA'); post(T.output); signGlow.after();
+    mark('taa'); taa.render(still, first || memory < .5, lensN, aa, grown ? Math.min(memory, 6) : memory, T.view, step); run('afterTAA'); post(self.over || T.output); signGlow.after();
     // 7. overlay (display-referred, unjittered)
     if (lists.overlay.length || hooks.overlay.length) { renderer.setRenderTarget(null); renderer.clear(false, true, false); cam.projectionMatrix.elements[8] += 2 * G.uJitter.value.x / inW; cam.projectionMatrix.elements[9] += 2 * G.uJitter.value.y / inH; lists.overlay.sort(back); for (const it of lists.overlay) if (it.seen) one(it, cam, it.mesh.material); run('overlay'); }
     mark(null); grown = false; sizes.trim(); gtao.trim();
@@ -320,7 +320,8 @@ export async function create(ctx) {
   ctx.store?.on('*', k => { still = 0; if (k === 'time' || k === 'lights' || k === 'weather') exposure.hurry(); }); // lamps, palettes, layouts, weather: let the resolve adapt quickly
   const self = {
     /** redraw the shadow cascades with sub-texel offsets while the view rests (shadows.refine times each). Off on test pages with fewer than 32 ?frames: it costs a cascade per frame */ refine: !ctx.deterministic || +params.get('frames') >= 32,
-    /** HDR image to show instead of the scene: { texture, width, height } in linear kilonits (photo mode). The scene is not drawn while it is set. */ source: null, /** true: render() does nothing, the canvas keeps its picture */ hold: false, far,
+    /** HDR image to show instead of the scene: { texture, width, height } in linear kilonits (photo mode). The scene is not drawn while it is set. */ source: null, /** true: that image already holds the view through the windows back, by the rule of exposure.js (uHull, uNotch, uPull): it is metered without that gain and its bright regions are treated like those of the scene */ sourceHeld: false,
+    /** picture to show in place of the resolved one, read right after the hook afterTAA: { texture, textures: [texture, targets.output.textures[1]] (the second carries the glare of thin lamps), width, height } in linear kilonits, in the size of targets.output, which stays untouched as the history */ over: null, /** true: render() does nothing, the canvas keeps its picture */ hold: false, far,
     targets: T, resize, render, stats, gfx, shadows, gtao, taa, bloom, exposure, local, grade, signGlow, views: VIEWS, /** shows a debug view, for good or for a number of frames */ setView(name, frames = Infinity) { viewId = Math.max(0, VIEWS.indexOf(name || '')); viewLeft = frames; }, history: { reset() { first = true; still = 0; }, soften() { still = 0; } },
     /** true: the prepass also fills targets.gloss (rtfx.js) */ get gloss() { return gloss; }, set gloss(v) { v = !!v && halfFloat; if (v !== gloss) { gloss = v; scale = -1; } },
     lens, get focus() { return lensN ? focus : null; }, collect() { dirtyLists = true; }, invalidateShadows(sphere) { shadows.invalidate(sphere); still = 0; },

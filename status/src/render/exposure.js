@@ -35,10 +35,11 @@ export function createExposure(gfx) {
     /** metering + adaptation, all in stops */ settings: { lowCut: .22, highCut: .06, brighten: 1.5, darken: 4, min: -9.5, max: 7, white: 1.3, edge: 1.15,
       /** exposure of the hour in the open: [daylight in lux, stops, stops that a picture in the shade may be opened further]. From sunset on nothing is left to the picture, so dusk stays dusk and looks the same from every side of the building */
       hour: [[.3, 5.2, 0], [3.4, 5, 0], [64, 4.35, 0], [206, 3.1, 0], [342, 2.5, 0], [1000, 1.15, 0], [3000, -.2, .2], [9000, -1.3, 1], [35000, -2.9, 1.7], [95000, -3.3, 1.7]],
-      /** in a room: weight of the view outside, stops that it may lie above the exposure of the hour, stops that local exposure may hold it back at most, where white walls are put and what the middle of the picture (median) may reach at most, each [by daylight, by lamp light]: a room full of light wood and brick must not be exposed like a white wall */ outside: .1, over: 1.5, pull: 3, wall: [.5, .54], middle: [.26, .24],
+      /** in the open under the sun: the exposure moves this share of the way from what the picture asks for to what the light asks for (that of the hour plus `trim`, stops at 35 and at 95 kilolux). A dark road or a white wall that fills the picture must not change the brightness of everything else; places in the shade are left to the picture */ sun: { share: .65, trim: [0, -.3] },
+      /** in a room: weight of the view outside, stops that it may lie above the exposure of the hour, stops that local exposure may hold it back at most, where white walls are put and what the middle of the picture (median) may reach at most, each [by daylight, by lamp light]: a room full of light wood and brick must not be exposed like a white wall */ outside: .1, over: 1.5, pull: 3, /** and stops that the exposure may rise further where no window is in the picture: corridors, stairs, the space under a desk */ closed: 2, wall: [.5, .54], middle: [.26, .24],
       /** lamps in a room may burn out: a picture full of them stays at most this many stops below the exposure for a white wall at the camera */ burn: 1, /** lobby and halls are shown so many stops deeper than a room to work in */ hall: -.2 },
     grid, depth, W, H, mean: 0, /** log2 luminance of the light surfaces of the picture, 80th percentile: in a room the white walls; and of half of the picture */ light: 0, middle: 0, get ev() { return ev; }, get frames() { return seen; },
-    /** exposure that the view through a window should have, seen from a room (stops) */ view: 0,
+    /** exposure that the view through a window should have, seen from a room (stops); share of the picture that it takes, 1 in the open */ view: 0, window: 1,
     /** visible depth statistics in metres: nearest (2nd percentile), focus = centre, far = farthest non-sky; hist = cells of the picture per eighth of an octave, from 1/32 m on */
     range: { near: 1, far: 100, centre: 10, valid: false, hist: zHist },
     /** exposed mean as a function of the mean log2 luminance (knits): .32, in the high sun .27, so that white walls keep their joints and the shade stays deep, the blue hour a little darker, below that night stays night */
@@ -61,19 +62,25 @@ export function createExposure(gfx) {
   const drop = () => { for (const s of ring) if (s.sync) { gl.deleteSync(s.sync); s.sync = null; } };
   function zPercentile(n) { let a = 0; for (let b = 0; b < 168; b++) { a += zHist[b]; if (a > n) return Math.pow(2, b / 8) / 32; } return 1e4; }
   function digest() {
-    hist.fill(0); zHist.fill(0); let sum = 0, nz = 0, zf = 0; seen++; const S = self.settings, room = indoors(), white = ctx.pipeline?.grade?.white, away = 1 + (S.outside - 1) * room, cam = ctx.camera, V = room > 0 && cam ? cam.matrixWorld.elements : null, Q = V && cam.projectionMatrix.elements;
+    hist.fill(0); zHist.fill(0); let out = 0, all = 0, sum = 0, nz = 0, zf = 0; seen++; const S = self.settings, room = indoors(), white = ctx.pipeline?.grade?.white, away = 1 + (S.outside - 1) * room, cam = ctx.camera, V = room > 0 && cam ? cam.matrixWorld.elements : null, Q = V && cam.projectionMatrix.elements;
     for (let i = 0; i < N; i++) {
-      let l = (px[i * 4] * 256 + px[i * 4 + 1]) / 65535 * BINS; const e = (px[i * 4 + 2] * 256 + px[i * 4 + 3]) / 65535 * 21, z = Math.pow(2, e) / 32; let w = weight[i]; if (V) { const X = (((i % W) + .5) / W * 2 - 1 + Q[8]) / Q[0], Y = ((Math.floor(i / W) + .5) / H * 2 - 1 + Q[9]) / Q[5]; if (white.beyond(V[12] + z * (X * V[0] + Y * V[4] - V[8]), V[14] + z * (X * V[2] + Y * V[6] - V[10]))) { w *= away; l += lift; } } hist[Math.min(BINS - 1, l | 0)] += w; sum += w; depth[i] = z; if (z < 4e4) { nz++; zHist[Math.min(167, e * 8 | 0)]++; if (z > zf) zf = z; } // 1/8 stop bins
+      let l = (px[i * 4] * 256 + px[i * 4 + 1]) / 65535 * BINS; const e = (px[i * 4 + 2] * 256 + px[i * 4 + 3]) / 65535 * 21, z = Math.pow(2, e) / 32; let w = weight[i]; all += w; if (V) { const X = (((i % W) + .5) / W * 2 - 1 + Q[8]) / Q[0], Y = ((Math.floor(i / W) + .5) / H * 2 - 1 + Q[9]) / Q[5]; if (white.beyond(V[12] + z * (X * V[0] + Y * V[4] - V[8]), V[14] + z * (X * V[2] + Y * V[6] - V[10]))) { out += w; w *= away; l += lift; } } hist[Math.min(BINS - 1, l | 0)] += w; sum += w; depth[i] = z; if (z < 4e4) { nz++; zHist[Math.min(167, e * 8 | 0)]++; if (z > zf) zf = z; } // 1/8 stop bins
     }
-    const lo = sum * S.lowCut, hi = sum * (1 - S.highCut), top = sum * .95, tip = sum * .985, lit = sum * .8, half = sum * .5; let acc = 0, m = 0, mw = 0;
+    self.window = V ? out / all : 1; const lo = sum * S.lowCut, hi = sum * (1 - S.highCut), top = sum * .95, tip = sum * .985, lit = sum * .8, half = sum * .5; let acc = 0, m = 0, mw = 0;
     for (let b = 0; b < BINS; b++) { const a0 = acc, a1 = acc + hist[b], w = Math.max(0, Math.min(a1, hi) - Math.max(a0, lo)); acc = a1; if (a0 < half && a1 >= half) self.middle = L0 + (b + (half - a0) / Math.max(hist[b], 1e-9)) * (L1 - L0) / BINS; if (a0 < lit && a1 >= lit) self.light = L0 + (b + (lit - a0) / Math.max(hist[b], 1e-9)) * (L1 - L0) / BINS; if (a0 < top && a1 >= top) self.high = L0 + (b + .5) * (L1 - L0) / BINS; if (a0 < tip && a1 >= tip) self.peak = L0 + (b + .5) * (L1 - L0) / BINS; m += w * (L0 + (b + .5) * (L1 - L0) / BINS); mw += w; }
     self.mean = mw > 0 ? m / mw : 0; const R = self.range; R.valid = nz > 0; if (nz) { R.near = zPercentile(nz * .015); R.p90 = zPercentile(nz * .9); R.far = zf; const c = (H >> 1) * W + (W >> 1); R.centre = Math.min(depth[c], depth[c - 1], depth[c - W], depth[c - W - 1], 1e4); }
   }
   const indoors = () => ctx.pipeline?.grade?.white?.inside ?? 0; // 0 in the open … 1 in a room (grade.balance runs before this)
+  /** row of settings.hour for the daylight `lux`: [exposure, stops that a picture in the shade may be opened further] */
+  function hour(lux) { const D = self.settings.hour; let i = 1; while (i < D.length - 1 && lux > D[i][0]) i++; const a = D[i - 1], b = D[i], t = Math.min(1, Math.max(0, Math.log(lux / a[0]) / Math.log(b[0] / a[0]))); return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  /** daylight on open ground, lux. sky.js gives that of the clear sky, on which the rows of settings.hour for the evening are built; under a high sun clouds count too */
+  function daylight() {
+    const lux = ctx.sun?.lux ?? 0, high = ctx.pipeline?.grade?.high ?? 0, S = G.uSkySH.value, E = G.uSunE.value; if (!(lux > 0 && high > 0)) return lux;
+    const at = c => S[0][c] + S[1][c] - S[6][c] - S[8][c] + E[c] * Math.max(0, G.uSunDir.value.y); return lux * Math.pow(Math.min(1, Math.max(.02, 1000 * (.2126 * at('x') + .7152 * at('y') + .0722 * at('z')) / lux)), high);
+  }
   /** highest exposure for this hour and place */
   function ceiling() {
-    const S = self.settings, D = S.hour, lux = ctx.sun?.lux, n = indoors(); self.view = S.max; if (!(lux > 0)) return S.max; let i = 1; while (i < D.length - 1 && lux > D[i][0]) i++;
-    const a = D[i - 1], b = D[i], t = Math.min(1, Math.max(0, Math.log(lux / a[0]) / Math.log(b[0] / a[0]))), e = a[1] + (b[1] - a[1]) * t, open = e + a[2] + (b[2] - a[2]) * t; self.view = e + S.over; return open + (Math.min(S.max, e + S.over + S.pull) - open) * n;
+    const S = self.settings, lux = daylight(), n = indoors(); self.view = S.max; if (!(lux > 0)) return S.max; const [e, more] = hour(lux), open = e + more; self.view = e + S.over; const t = Math.min(1, self.window / .08); return open + (Math.min(S.max, e + S.over + S.pull + S.closed * (1 - t * t * (3 - 2 * t))) - open) * n;
   }
   /** exposure of a room in stops: its light surfaces (80th percentile) where white walls belong, by the share of daylight in the light at the camera (white.js), but the middle of the picture not above
    *  `middle`, unless the light at the camera tells that the middle really is white, as in an empty white room. The lower one counts, with a soft change-over. What is two to four stops brighter than a
@@ -83,8 +90,13 @@ export function createExposure(gfx) {
     const here = Math.log2(Math.max((d + a) * .27, 1e-6)), w = Math.log2(wall) - self.light, white = Math.log2(wall) - here, m = Math.max(Math.log2(middle) - self.middle, white), k = Math.max(0, .5 - Math.abs(w - m)), e = Math.min(w, m) - k * k * .5, step = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
     least = white - S.burn; sure = L ? step((d + a - .01) / .03) : 0; return e + S.hall * (ctx.pipeline?.grade?.white?.common ?? 0) + Math.min(4.5, Math.max(0, least - e)) * step((self.light - here - 2) / 2) * sure; // .27 = reflectance of a white wall / pi; in the dark (below 10 lux) nobody can tell a lamp from a wall
   }
+  /** stops from the exposure `e` that the picture asks for towards the one that is right for things in the sun, see settings.sun */
+  function sunny(e) {
+    const S = self.settings.sun, g = ctx.pipeline?.grade, k = S.share * (g?.high ?? 0) * (1 - (g?.white?.shade ?? 0)) * Math.min(1, G.uSunE.value.y / 60), lux = daylight(); if (!(k > 0 && lux > 0)) return 0;
+    const d = hour(lux)[0] + S.trim[0] + (S.trim[1] - S.trim[0]) * Math.min(1, Math.max(0, Math.log(lux / 35e3) / Math.log(95 / 35))) - e, t = Math.min(1, Math.max(0, Math.abs(d) - .7)); return d * k * (1 - t * t * (3 - 2 * t));
+  }
   function adapt(dt, snap) {
-    const S = self.settings, n = indoors(), bias = +ctx.store?.get('ev') || 0, top = ceiling(), key = self.key(self.mean), dark = self.night(self.mean), open = Math.log2(key) - self.mean; let e0 = open;
+    const S = self.settings, n = indoors(), bias = +ctx.store?.get('ev') || 0, top = ceiling(), key = self.key(self.mean), dark = self.night(self.mean), free = Math.log2(key) - self.mean, open = free + sunny(free); let e0 = open;
     if (n > 0) e0 += (dark + roomEv() - open) * n;
     const over = (h, w) => Math.max(0, e0 + h - Math.log2(w)), hold = Math.max(.6 * over(self.high, S.white * (1 + n)), .7 * over(self.peak, S.edge) * (1 - n)), held = e0 - hold, target = fixed ? +fixed : Math.min(S.max, top, Math.max(S.min, held + Math.max(0, Math.min(e0, dark + least) - held) * sure * n)) + bias; self.view += bias;
     if (snap || ev === null) ev = target; else ev += (target - ev) * (1 - Math.exp(-dt * (target < ev ? S.darken : S.brighten) * (1 + 5 * rush))); // eyes close faster than they open

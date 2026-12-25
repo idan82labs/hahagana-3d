@@ -28,5 +28,11 @@
   "what_is_missing": "Single plants under 1.5 m were not surveyed, only hedges (48) and trees",
   "what_we_assumed": "Filled by kind of ground from the aerial picture: dry grass and thorny scrub on open land, low shrubs and dry tufts on the medians, garden plants in tended beds; dense within 60 m of the building, none beyond 165 m; the island before the entrance carries lavender and grasses as in brochure p13",
   "confidence": 0.6
+ },
+ {
+  "item": "Two-wheelers at the entrance and beside the plot",
+  "what_is_missing": "No picture and no survey shows parked bicycles or scooters; page 13 only shows a man riding a kick scooter on the pavement",
+  "what_we_assumed": "Two bicycles at the stands by the revolving door, a kick scooter at the planter wall between lantern and stairs, a scooter between two vehicles parked beside our plot; not on phones",
+  "confidence": 0.4
  }
 ]

@@ -177,15 +177,16 @@ export function create(ctx) {
   }
 
   // ---------------------------------------------------------------- scheduling
-  let dirty = true, envDirty = true, job = null, aer = 0, weather = store.get('weather') || 'clear', changing = false, wetGoal = weather === 'wet' ? 1 : 0, envAge = 0, clock = 0, jump = false; /* another hour was chosen, not the next step of a slider: its light arrives in one piece, without gliding */ clouds.setWeather(weather, 1); clouds.drift(0); G.uWet.value = wetGoal;
-  store.on('weather', w => { weather = w || 'clear'; wetGoal = weather === 'wet' ? 1 : 0; changing = true; }); store.on('lights', () => { dirty = true; });
+  let dirty = true, envDirty = true, job = null, aer = 0, weather = store.get('weather') || 'clear', changing = false, wetting = false, wetGoal = weather === 'wet' ? 1 : 0, envAge = 0, clock = 0, jump = false; /* another hour was chosen, not the next step of a slider: its light arrives in one piece, without gliding */ clouds.setWeather(weather, 1); clouds.drift(0); G.uWet.value = wetGoal;
+  store.on('weather', w => { weather = w || 'clear'; wetGoal = weather === 'wet' ? 1 : 0; changing = wetting = true; }); store.on('lights', () => { dirty = true; });
   function* envJob() { env.faces(); yield; env.prefilter(0, 2); yield; env.prefilter(2, env.levels); yield; const p = env.integrals(false); let done = false; p.then(b => { target.set(b); done = true; }).catch(() => { done = true; }); while (!done) yield; env.swap(); G.uEnv.value = env.texture; }
   function full() { // everything at once: first frame and reproducible screenshots
     atmo.update(state.elevation, 1 / state.scale); clouds.all(); env.faces(); env.prefilter(); target.set(env.integrals(true)); env.swap(); G.uEnv.value = env.texture; applyIntegrals(1); applyIntegrals(1); aer = AERIAL.nz; envDirty = false; job = null; ready = true;
   }
   function update(dt = 0) {
     const t = store.get('time'); let relit = false; clock += dt;
-    if (changing) { changing = clouds.setWeather(weather, instant ? 1 : 1 - Math.exp(-dt * 2.2)); G.uWet.value = instant ? wetGoal : G.uWet.value + (wetGoal - G.uWet.value) * (1 - Math.exp(-dt * 1.2)); dirty = true; }
+    if (changing) { changing = clouds.setWeather(weather, instant ? 1 : 1 - Math.exp(-dt * 2.2)); dirty = true; }
+    if (wetting) { const gap = (wetGoal - G.uWet.value) * Math.exp(-dt * 1.2); wetting = !instant && Math.abs(gap) > .004; G.uWet.value = wetting ? wetGoal - gap : wetGoal; ctx.pipeline?.history?.soften?.(); } // takes longer than the sky (4.6 s) and needs no new sky; dry is exactly 0, the shaders leave out all work for rain then
     if (t !== state.time || dirty) { if (!(Math.abs(t - state.time) < .2)) { jump = true; job = null; } relight(t); dirty = false; relit = true; }
     if (!ready || instant) { if (relit || envDirty) guard(renderer, full); return; }
     let whole = false; clouds.drift(clock); guard(renderer, () => {

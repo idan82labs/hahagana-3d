@@ -237,7 +237,7 @@ def block(K):
 
 
 def bin_(K):
-    """litter bin .42 x .42 x .98: dark sheet steel, slot on two sides, stainless lid"""
+    """litter bin .42 x .42 x .98: dark sheet steel, slot on two sides; the lid too: in stainless steel it showed the sky as a bright blue plate"""
     for lod in range(3):
         p = K.part(f"LOD{lod}"); b = .008 if lod == 0 else 0; d = "steel_painted_dark"; p.box((0, 0, 0), (.36, .36, .05), "metal_black", faces="xXyY"); p.box((0, 0, .05), (.42, .42, .68), d, bevel=b)
         if lod < 2:
@@ -245,7 +245,7 @@ def bin_(K):
                 for sy in (-1, 1): p.box((sx * .19, sy * .19, .73), (.04, .04, .18), d, faces="xXyY")
             p.box((0, 0, .731), (.34, .34, .012), "metal_black", faces="Z")
         else: p.box((0, 0, .73), (.40, .40, .18), "metal_black", faces="xXyY")
-        p.box((0, 0, .91), (.44, .44, .035), "steel_brushed", bevel=b)
+        p.box((0, 0, .91), (.44, .44, .035), d, bevel=b)
 
 
 def hoop(K):

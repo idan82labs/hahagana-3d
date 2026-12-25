@@ -30,6 +30,33 @@ def seat(x, y, rot, l):
     return sum(q.values()) / 4, math.degrees(math.atan((q[1, 1] + q[-1, 1] - q[1, -1] - q[-1, -1]) / (4 * a))), math.degrees(math.atan((q[1, 1] + q[1, -1] - q[-1, 1] - q[-1, -1]) / (4 * w))), max(q.values()) - min(q.values())
 
 
+# two-wheelers: not in the survey, their places are chosen here; phones do without them (t = 2, see site.js)
+BIKES = ((0, -.25, 1, 5), (2, -.25, 181, 1))                                                                 # at the stands of the plaza: which stand, counted from the revolving door; metres beside it (+ = left, seen from the plaza); turn (180 = rear wheel first); paint
+KICK = (1.17, .40, 4)                                                                                        # kick scooter (picture p. 13): metres along the planter wall from the first lantern towards the stairs, metres from the wall, turn
+MOPED = (80.05, 20.45, 271)                                                                                  # scooter between two of the vehicles parked beside our plot
+FREE = dict(bicycle=(.64, 1.8), kick_scooter=(.6, 1.3), scooter=(1.0, 2.3))                                  # room they need
+
+
+def two_wheelers(done, notes):
+    out, S = [], {s["id"]: g for s, g in SURF}; L = [q for f in ("plaza_furniture", "plaza_lights", "people", "site_street") for q in opt(f"data/instances/{f}.json", {"items": []})["items"] if q.get("id") and "level" not in q]; things = [(q["id"], Point(q["p"][:2]).buffer(.22)) for q in L if "hoop" not in q["id"]]
+    def put(n, x, y, rot, v=0):
+        r = rect(x, y, rot, *FREE[n]); hit = next((i for i, g in things if g.intersects(r)), None) or next(("a parked car" for d in done if d.intersects(r)), None) or HOUSE.hit(r)
+        if hit: notes.append((n, [round(x, 2), round(y, 2)], f"left out, in the way: {hit}")); return
+        a, b = CAT.get(n, {}).get("axles") or (.5, -.5); c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot)); f, k = (top_z(x - q * s, y + q * c) for q in (a, b)); up = math.degrees(math.atan((f - k) / (a - b)))
+        e = item(V(n), x, y, k - (f - k) * b / (a - b), rot, 1, v | 8, t=2); out.append(e); e.update({"tilt": [round(up, 1), 0]} if abs(up) > .3 else {})                                      # both wheels on the ground; upright on its own stand
+    kerb = LineString([q[:2] for q in next(c for c in G["curbs"] if c["id"] == "k_plaza_hedge")["path"]]); stands = [q for q in L if q["id"].endswith("plaza_hoop.glb")]
+    for i, side, turn, v in BIKES:                                                                           # square to the kerb of the planting, wheel .16 m before it
+        if i >= len(stands): notes.append(("bicycle", "no such stand", i)); continue
+        (x, y), a = stands[i]["p"][:2], math.radians(stands[i]["rot"]); u = math.cos(a), math.sin(a); u = u if kerb.distance(Point(x + u[0], y + u[1])) < kerb.distance(Point(x - u[0], y - u[1])) else (-u[0], -u[1])
+        m = Point(x, y).distance(kerb.intersection(LineString([(x, y), (x + 3 * u[0], y + 3 * u[1])]))) - .16 - size("bicycle")[1] / 2; put("bicycle", x + m * u[0] - side * u[1], y + m * u[1] + side * u[0], math.degrees(math.atan2(u[1], u[0])) - 90 + turn, v)
+    W = LineString([q[:2] for q in next(w for w in G["walls"] if w["id"] == "wall_nw")["path"]]); W = W if S["steps_a"].distance(Point(W.coords[-1])) < S["steps_a"].distance(Point(W.coords[0])) else W.reverse(); end = Point(W.coords[-1])
+    s = W.project(min((Point(q["p"][:2]) for q in L if "lantern" in q["id"]), key=end.distance, default=W.interpolate(W.length - 2.9))) + KICK[0]; a, b = W.interpolate(s - .45), W.interpolate(s + .45); l = a.distance(b); t = (b.x - a.x) / l, (b.y - a.y) / l; m = (a.x + b.x) / 2, (a.y + b.y) / 2; o = t[1], -t[0]
+    if S["bed_hedge_nw"].contains(Point(m[0] + o[0] * .5, m[1] + o[1] * .5)): o = -o[0], -o[1]               # the side of the pavement
+    put("kick_scooter", m[0] + o[0] * KICK[1], m[1] + o[1] * KICK[1], math.degrees(math.atan2(t[1], t[0])) - 90 + KICK[2])
+    x, y, rot = MOPED; ok = lambda a, b: not any(rect(a, b, rot, *FREE["scooter"]).intersects(d) for d in done) and not FENCES.hit(rect(a, b, rot, *FREE["scooter"])); put("scooter", *(free_spot(x, y, ok, 1.2, .1) or (x, y)), rot, paint("scooter", None, rng(x, y, "two")))
+    return out
+
+
 def build():
     out, rep, notes, done = [], Counter(), [], []; lanes = Area([(k, l.buffer(.95, cap_style="flat")) for k, l in PATHS.items() if k not in ("hw_se", "hw_nw", "rail")]); slope = 0
     for q in O["vehicles_parked"]:
@@ -44,6 +71,7 @@ def build():
         e = item(V(n), *p, z, rot, 1, v | 8)
         if max(abs(up), abs(side)) > .4: e["tilt"] = [round(up, 1), round(side, 1)]
         out.append(e)
+    two = two_wheelers(done, notes); out += two; rep["(two-wheelers)"] = len(two)
     if not exists("src/world/site_traffic.js"):
         t = opt("data/site/traffic.json", {"vehicles": []}); n = 0
         for v in t["vehicles"]:
@@ -51,7 +79,7 @@ def build():
             p = t["paths"][v["path"]]; S = np.arange(len(p["pts"])) * p["ds"]; q = np.array(p["pts"], float).T; m = v["s"] - v["mid"]; at = lambda s: [float(np.interp(s, S, q[k])) for k in range(4)]; b, f = at(m - v["wb"] / 2), at(m + v["wb"] / 2); l = math.dist(b[:2], f[:2])
             e = item(V(v["id"]), (b[0] + f[0]) / 2, (b[1] + f[1]) / 2, (b[2] + f[2]) / 2, math.degrees(math.atan2(f[1] - b[1], f[0] - b[0])) - 90, 1, v["paint"]); e["tilt"] = [round(math.degrees(math.atan2(f[2] - b[2], l)), 1), round((b[3] + f[3]) / 2, 1)]; out.append(e); n += 1
         rep["(standing traffic)"] = n
-    write_list("site_parked", "Parked vehicles of the survey, radius 320 m. tilt = [nose up, right side up] in degrees.", out)
+    write_list("site_parked", "Parked vehicles of the survey, radius 320 m, and four two-wheelers at chosen places. tilt = [nose up, right side up] in degrees.", out)
     return out, {"parked": len(out), "models": dict(rep), "largest height difference under the wheels": round(slope, 2), "notes": notes}
 
 
