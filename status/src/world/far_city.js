@@ -1,24 +1,28 @@
 // Houses of the far view: footprints (far.bin.gz) -> walls with bay / storey coordinates, flat, hipped and gabled roofs, roof-top clutter.
 import * as THREE from 'three';
+import { free } from '../core/unpack.js';
 
 const BAY = [3.2, 3.3, 3.6, 3.4, 3.0, 6, 3.6, 4, 3.4, 3.4, 6]; // metres per window axis, by style
 const rnd = s => { let a = (s * 2654435761) >>> 0; return () => ((a = (Math.imul(a ^ (a >>> 15), 2246822519) + 0x9e3779b9) >>> 0) / 4294967296); };
 
-class Mesh { // growing arrays: position (three.js axes), normal + storeys, colour, style data, wall coordinates
-  constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.u = []; this.i = []; }
+class Mesh { // growing arrays: position (three.js axes), normal + storeys, colour, style data, wall coordinates. Typed ones: as lists of numbers the city left 76 MB behind in the first seconds, which closed the page on phones
+  constructor() { this.nv = this.ni = 0; this.p = new Float32Array(12288); this.n = new Int8Array(16384); this.c = new Uint8Array(16384); this.s = new Uint8Array(16384); this.u = new Float32Array(8192); this.i = new Uint32Array(6144); }
+  /** more room: v corners, i indices */
+  room(v, i) { const more = (k, n) => { const a = this[k], b = this[k] = new a.constructor(n); b.set(a); free(a.buffer); }; if (v > this.n.length / 4) { v = Math.ceil(v * 1.6); more('p', v * 3); more('n', v * 4); more('c', v * 4); more('s', v * 4); more('u', v * 2); } if (i > this.i.length) more('i', Math.ceil(i * 1.6)); }
   /** quad or triangle, corners counter-clockwise seen from outside, [x, y, z] in the building frame */
   face(P, uv, col, st, top = 0) {
     const a = P[0], b = P[1], c = P[2], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
-    const k = this.p.length / 3; for (let j = 0; j < P.length; j++) { this.p.push(P[j][0], P[j][2], -P[j][1]); this.n.push(x * 127, z * 127, -y * 127, top); this.c.push(col[0], col[1], col[2], 255); this.s.push(st[0], st[1], st[2], st[3]); this.u.push(uv ? uv[j][0] : 0, uv ? uv[j][1] : 0); }
-    for (let j = 2; j < P.length; j++) this.i.push(k, k + j - 1, k + j);
+    const k = this.nv, m = P.length; this.nv += m; if (this.nv * 4 > this.n.length || this.ni + m * 3 > this.i.length) this.room(this.nv, this.ni + m * 3); const { p, n, c: C, s, u, i } = this;
+    for (let j = 0; j < m; j++) { const o = (k + j) * 4, q = (k + j) * 3, w = (k + j) * 2; p[q] = P[j][0]; p[q + 1] = P[j][2]; p[q + 2] = -P[j][1]; n[o] = x * 127; n[o + 1] = z * 127; n[o + 2] = -y * 127; n[o + 3] = top; C[o] = col[0]; C[o + 1] = col[1]; C[o + 2] = col[2]; C[o + 3] = 255; s[o] = st[0]; s[o + 1] = st[1]; s[o + 2] = st[2]; s[o + 3] = st[3]; if (uv) { u[w] = uv[j][0]; u[w + 1] = uv[j][1]; } }
+    for (let j = 2; j < m; j++) { i[this.ni++] = k; i[this.ni++] = k + j - 1; i[this.ni++] = k + j; }
   }
   box(cx, cy, z0, z1, ax, ay, hx, hy, col, st) { // a = unit direction of the long side, h = half sizes
     const C = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [cx + ax * hx * i - ay * hy * j, cy + ay * hx * i + ax * hy * j]); for (let j = 0; j < 4; j++) { const p = C[j], q = C[(j + 1) % 4]; this.face([[...p, z0], [...q, z0], [...q, z1], [...p, z1]], null, col, st); }
     this.face(C.map(p => [...p, z1]), null, col, st);
   }
   geometry() {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.p), 3)); g.setAttribute('aN', new THREE.BufferAttribute(new Int8Array(this.n), 4, true)); g.setAttribute('aC', new THREE.BufferAttribute(new Uint8Array(this.c), 4, true)); g.setAttribute('aS', new THREE.BufferAttribute(new Uint8Array(this.s), 4, true)); g.setAttribute('aUV', new THREE.BufferAttribute(new Float32Array(this.u), 2));
-    g.setIndex(new THREE.BufferAttribute(new Uint32Array(this.i), 1)); g.computeBoundingSphere(); return g;
+    const g = new THREE.BufferGeometry(), v = this.nv, cut = (k, n) => { const a = this[k], b = a.slice(0, n); free(a.buffer); this[k] = null; return b; }; g.setAttribute('position', new THREE.BufferAttribute(cut('p', v * 3), 3)); g.setAttribute('aN', new THREE.BufferAttribute(cut('n', v * 4), 4, true)); g.setAttribute('aC', new THREE.BufferAttribute(cut('c', v * 4), 4, true)); g.setAttribute('aS', new THREE.BufferAttribute(cut('s', v * 4), 4, true)); g.setAttribute('aUV', new THREE.BufferAttribute(cut('u', v * 2), 2));
+    g.setIndex(new THREE.BufferAttribute(cut('i', this.ni), 1)); g.computeBoundingSphere(); return g;
   }
 }
 
@@ -61,6 +65,6 @@ export function cityGeometry(D, { sectors = 6, detail = 1500 } = {}) {
         m.box(x - S_[0] * .7, y - S_[1] * .7, z + 1.0, z + 1.58, t[0], t[1], .75, .28, white, plain); const c = 1.0, o = .75; m.face([[x + S_[0] * o - t[0] * c, y + S_[1] * o - t[1] * c, z + .25], [x + S_[0] * o + t[0] * c, y + S_[1] * o + t[1] * c, z + .25], [x - S_[0] * o * .6 + t[0] * c, y - S_[1] * o * .6 + t[1] * c, z + 1.15], [x - S_[0] * o * .6 - t[0] * c, y - S_[1] * o * .6 - t[1] * c, z + 1.15]], null, [40, 46, 70], [style, seed, 0, 3]); }
     } else if (area > 260) for (let j = 0; j < Math.min(9, area / 260); j++) { const u = (r() * 2 - 1) * hu * .8, w = (r() * 2 - 1) * hw * .7, x = mx + lx * u - ly * w, y = my + ly * u + lx * w; if (inside(x, y, q)) m.box(x, y, z, z + 1 + r() * 1.2, lx, ly, .8 + r(), .7 + r() * .8, [190, 192, 192], plain); }
   }
-  return out.filter(m => m.i.length).map(m => m.geometry());
+  return out.filter(m => m.ni).map(m => m.geometry());
 }
 const inside = (x, y, q) => { let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i][1] > y) !== (q[j][1] > y) && x < (q[j][0] - q[i][0]) * (y - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) c = !c; return c; };

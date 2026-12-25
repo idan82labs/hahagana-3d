@@ -17,6 +17,7 @@ import { G } from './globals.js';
 import { macroNoise, macroTexture, gritNoise, waveNoise } from './mat_textures.js';
 import { helper } from '../core/native.js';
 import { lean, snug } from '../core/quality.js';
+import { free } from '../core/unpack.js';
 
 export const MW = 768, MH = 512, MAX_H = 2.55; /** texels of a layer on the graphics card (MAP in glsl/uber_wear.glsl.js) */ export const GW = snug ? MW / 2 : MW, GH = snug ? MH / 2 : MH; const SITE = 12, LAYERS = snug ? 14 : 13, AWAY = 12 /* layer of the lamps outside */, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
 
@@ -53,7 +54,8 @@ export function createMaps(ctx, U) {
     const N = 256; let t = null; if (h) try { t = (await h.call('noise', { w: MW, h: MH, n: N })).out; rust = h; } catch (e) { fail(e); } const [a, b, c, d] = t || [macroNoise(MW, MH), gritNoise(MW, MH), waveNoise(MW, MH), macroNoise(N, N)]; set(0, a); set(6, b); set(7, c); (U.uMacroTex ??= {}).value = macroTexture(N, d);
   });
   /** replace a whole layer (RGBA8, MW x MH) at the next update */
-  const set = (layer, px) => { pending.set(layer, px); };
+  const set = (layer, px) => { const old = pending.get(layer); if (old && old !== px) spent(old); pending.set(layer, px); };
+  /** phones: a picture that is on the graphics card gives its memory back now, not at some later clean-up (1.5 MB each, dozens while models arrive). What is painted here stays */ const spent = px => { if (lean && !heights.includes(px) && px.byteLength === px.buffer.byteLength) free(px.buffer); };
   /** paint the furniture of one level (0-10, or SITE); paint(put) calls put(x, y, rot, half width, half depth, stamp, N, scale, base height) */
   function furniture(level, paint) {
     const L = layerOf(level), c = chan(level), a = heights[L] ??= new Uint8Array(MW * MH * 4), F = level === SITE ? OUT : IN, sx = MW / F.w, sy = MH / F.h; let any = false; for (let i = c; i < a.length; i += 4) a[i] = 0;
@@ -72,8 +74,8 @@ export function createMaps(ctx, U) {
     if (snug && layer === AWAY) { const odd = w & 1, W = (w + odd) / 2, H = (h + odd) / 2, row = w * 4, out = new Uint8Array(W * H * 4); for (let j = 0, o = 0; j < H; j++) for (let i = 0; i < W; i++) for (let c = 0, a = (2 * j * w + 2 * i) * 4; c < 4; c++, a++, o++) out[o] = odd ? px[a] : (px[a] + px[a + 4] + px[a + row] + px[a + row + 4] + 2) >> 2; [x, y, w, h, px] = [x / 2, y / 2, W, H, out]; }
     rects.push([layer, x, y, w, h, px]);
   };
-  function update() { noise(); if (rects.length) { bind(); for (const [l, x, y, w, h, px] of rects) gl.texSubImage3D(T, 0, x, y, l, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); rects.length = 0; } if (!pending.size) return; const t0 = tex ? performance.now() : Infinity; /* the first time everything */ bind();
-    for (const [l, px] of pending) { gl.texSubImage3D(T, 0, 0, 0, l, GW, GH, 1, gl.RGBA, gl.UNSIGNED_BYTE, snug ? halved(l, px) : px); pending.delete(l); if (!ctx.deterministic && performance.now() - t0 > 2) break; } if (pending.size) return; /* the rest in the next frames */
+  function update() { noise(); if (rects.length) { bind(); for (const [l, x, y, w, h, px] of rects) gl.texSubImage3D(T, 0, x, y, l, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), spent(px); rects.length = 0; } if (!pending.size) return; const t0 = tex ? performance.now() : Infinity; /* the first time everything */ bind();
+    for (const [l, px] of pending) { gl.texSubImage3D(T, 0, 0, 0, l, GW, GH, 1, gl.RGBA, gl.UNSIGNED_BYTE, snug ? halved(l, px) : px); spent(px); pending.delete(l); if (!ctx.deterministic && performance.now() - t0 > 2) break; } if (pending.size) return; /* the rest in the next frames */
     gl.generateMipmap(T); ctx.pipeline?.history?.soften?.(); }
   return { set, put, walls, furniture, shade, update, SITE, ready, get far() { return rust && far; }, /** pixels of a layer painted here, for tests */ peek: l => heights[l], get bytes() { return Math.round(GW * GH * 4 * LAYERS * 4 / 3); } };
 }

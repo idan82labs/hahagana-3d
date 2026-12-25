@@ -1,0 +1,1 @@
+[["as it is", "1", 5000], ["exact arithmetic", "__TRACE.exact(), 1", 30000], ["again", "__TRACE.exact(), 1", 14000], ["day", "__STATUS.store.set({time:15.5}), 1", 16000], ["lobby", "__STATUS.nav.goShot(\"lobby\"), 1", 22000], ["again in the lobby", "__TRACE.exact(), 1", 22000]]

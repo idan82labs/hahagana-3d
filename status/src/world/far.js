@@ -9,6 +9,7 @@ import { vehicles, parked, spread, createTraffic } from './far_vehicles.js';
 import { wedges } from './far_cull.js';
 import { createFarShadow } from './far_shadow.js';
 import { toCard } from '../render/card.js';
+import { free } from '../core/unpack.js';
 import * as S from './far_glsl.js';
 
 const TYPE = { f4: Float32Array, u4: Uint32Array, u2: Uint16Array, i2: Int16Array, u1: Uint8Array, i1: Int8Array }, DIR = 'assets/far/';
@@ -81,7 +82,7 @@ export async function create(ctx) {
   for (const p of parts) disposables.push(p.mesh.geometry);
   function slim() { // phones: numbers go to the graphics card now and stay only there. Every geometry has to be there already: those of the shadows and mirrors share the arrays
     if (!q.lean) return; const once = new Set(['ter', 'city', 'tree', 'car', 'wire']), gl = renderer.getContext(); for (const p of [...parts, ...twins]) if (once.has(p.kind)) toCard(gl, p.mesh.geometry); for (const m of shade.scene.children) toCard(gl, m.geometry);
-    for (const t of [fac, vis, lampTex]) if (t !== blank) { t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; renderer.initTexture(t); } for (const k of Object.keys(D)) if (k !== 'meta' && !KEPT.test(k)) delete D[k];
+    for (const t of [fac, vis, lampTex]) if (t !== blank) { t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; renderer.initTexture(t); } let file = null; for (const k of Object.keys(D)) if (k !== 'meta' && !KEPT.test(k)) { file ??= D[k].buffer; delete D[k]; } free(file); /* all of it is on the graphics card or copied: 12 MB */
   }
 
   // --- what throws shadows on the open country

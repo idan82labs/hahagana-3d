@@ -32,6 +32,8 @@ window.__TRACE = (() => {
   function patch(few) { // few: only the switch and the result, to see whether the marks themselves change the picture
     let n = 0; __STATUS.scene.traverse(o => { for (const m of [o.material].flat()) { if (!m?.isShaderMaterial || !/^uber:main/.test(m.name) || done.has(m)) continue; done.add(m); let s = m.fragmentShader; for (const [find, add, instead] of MARKS) { const i = s.indexOf(find); if (i < 0) { missing.add(find.slice(0, 60)); continue; } if (few && !/uDbg|DBG\((1|32|22|16|23|25), /.test(add)) continue; s = s.slice(0, i) + (instead ?? find) + (few ? add.replace(/ DBG\((?!(1|32|22|16|23|25), )\d+, (vec3\([^;]*?\)|[\w.]+)\)(?= DBG|$)/g, '') : add) + s.slice(i + find.length); } m.fragmentShader = s; m.uniforms.uDbg = dbg; m.uniforms.uOff = off; m.needsUpdate = true; n++; } }); return n;
   }
+  /** the same picture with exact arithmetic: ANGLE turns the fast mathematics of Apple's compiler off for a program that asks isnan() (ProgramExecutableMtl.mm, hasIsnanOrIsinf) */
+  function exact(names = /^uber:main/) { let n = 0; __STATUS.scene.traverse(o => { for (const m of [o.material].flat()) if (m?.isShaderMaterial && names.test(m.name) && !done.has(m)) { done.add(m); m.fragmentShader = m.fragmentShader.replace('vec3 c = shade(s, V, dist);', 'vec3 c = shade(s, V, dist); if (isnan(c.r + c.g + c.b)) c = vec3(0.);'); m.needsUpdate = true; n++; } }); return n; }
   function read() { // the target of the main pass, as it is
     const c = __STATUS, r = c.renderer, gl = r.getContext(), T = c.pipeline.targets.hdr, t = T.texture, F = gl.READ_FRAMEBUFFER, was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING), fb = gl.createFramebuffer(), w = T.width, h = T.height, px = new Float32Array(w * h * 4);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindFramebuffer(F, fb); gl.framebufferTexture2D(F, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, r.properties.get(t).__webglTexture, 0); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, px); gl.bindFramebuffer(F, was); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack); gl.deleteFramebuffer(fb); return { px, w, h };
@@ -51,5 +53,5 @@ window.__TRACE = (() => {
     for (const v of views) await take(`${String(v).padStart(2, '0')} ${names[v]}`, v); for (const p of parts) await take(`without ${PARTS[p]}`, 32, p); await tell();
     dbg.value = 0; __STATUS.pipeline.history?.reset?.(); await send({ patched: n, missing: [...missing], size, problems: (window.__PROBLEMS || []).map(s => s.slice(0, 600)) }); return 1;
   }
-  return { run, patch, names, parts: PARTS, /** which value the picture shows, 0 = the picture */ show(v, without = 0) { dbg.value = v; off.value = without; __STATUS.pipeline.setView(v ? 'raw' : ''); return 1; } };
+  return { run, patch, exact, names, parts: PARTS, /** which value the picture shows, 0 = the picture */ show(v, without = 0) { dbg.value = v; off.value = without; __STATUS.pipeline.setView(v ? 'raw' : ''); return 1; } };
 })();

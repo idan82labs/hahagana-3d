@@ -13,6 +13,7 @@ import { GLASS_LINE } from './glsl/uber_light.glsl.js';
 import { loadPlan } from '../nav/plan.js';
 import { helper } from '../core/native.js';
 import { lean, tight } from '../core/quality.js';
+import { free } from '../core/unpack.js';
 
 const LV = 12, OW = 32, CW = 512, CH = 320, CX0 = -4, CY0 = -4, CT = 80 / CW; // ceiling map: 80 x 50 m, 0.156 m per texel
 const SKIP = tight ? 1 : 0; // phones with little room: the finest level of the lamp maps stays off the graphics card (3 instead of 10 MB)
@@ -196,7 +197,7 @@ export function createLight(ctx, U, rows, maps_, store) {
     renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     /** the level shines: sum(m, r) = light of its lamps in a room, H = their mean height */
     const shine = (l, H, sum) => { U.uCeilOn.value[l] = 1; for (let r = 0; r < rooms.length; r++) { const m = rooms[r]; if (!m || m.level !== l) continue; const s = sum(m, r); if (!s) continue; const L = Math.max(...s); if (L > 0) { m.lamp = Math.PI * L / m.area; m.rgb = s.map(v => v / L); } if (H > 1) off[r * OW * 4 + 1] = m.H = H; } };
-    if (far) { let k = 0; for (const [l, { px, H, sums, rows }] of back) { if (++k > 2 && !ctx.deterministic) break; /* the rest in the next frames */ back.delete(l); for (let i = 0, w = CW, h = CH, o = 0; i < lv; i++) { if (i >= SKIP) gl.texSubImage3D(T, i - SKIP, 0, 0, l, w, h, 1, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, px.subarray(o, o + w * h)); o += w * h; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); } shine(l, H, (m, r) => sums[rows.indexOf(r)]); } }
+    if (far) { let k = 0; for (const [l, { px, H, sums, rows }] of back) { if (++k > 2 && !ctx.deterministic) break; /* the rest in the next frames */ back.delete(l); for (let i = 0, w = CW, h = CH, o = 0; i < lv; i++) { if (i >= SKIP) gl.texSubImage3D(T, i - SKIP, 0, 0, l, w, h, 1, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, px.subarray(o, o + w * h)); o += w * h; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); } shine(l, H, (m, r) => sums[rows.indexOf(r)]); if (lean) free(px.buffer); /* .9 MB each, dozens while things arrive: not at some later clean-up */ } }
     else for (const l of ceilDirty) {
       const acc = maps[l].acc; let a = acc, w = CW, h = CH;
       for (let i = 0; i < lv; i++) {
