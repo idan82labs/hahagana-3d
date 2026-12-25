@@ -1,4 +1,6 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 11: what the parts of a frame cost on Apple's graphics, with the canvas of an iPhone 17 Pro (round 10 never got a Mac)
-cost of a frame | lean=1 | --mac --spy perf.js --walk walk_none.json --seconds 1200 | macos-15
-cost of a frame, ordinary arithmetic | lean=1&exact=0 | --mac --spy perf.js --walk walk_none.json --seconds 1200
+# round 12: the short renderer of phones, what the parts of a frame and of its surface shader cost, with pictures; the whole tour in the simulator; how many rays per second WebGPU traces on Apple's graphics (in Chrome, Safari has no WebGPU on a virtual Mac)
+cost of a frame, short renderer | lean=1 | --mac --spy perf.js --walk walk_none.json --seconds 1300 | macos-15
+cost of a frame, short renderer, rooms first | lean=1&views=office,lobby,floor4,day,dusk | --mac --spy perf.js --walk walk_none.json --seconds 1300
+walk as it is | | --limit 1000 | macos-26
+rays in WebGPU | gpu=1&q=medium&rays=off | --chrome --walk walk_rays.json --limit 1100 | macos-15

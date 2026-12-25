@@ -1,0 +1,17 @@
+[
+ [
+  "adapter",
+  "(async () => { if (!navigator.gpu) return 'no WebGPU'; const a = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); if (!a) return 'no adapter'; const L = {}; for (const k in a.limits) L[k] = a.limits[k]; return { vendor: a.info?.vendor, architecture: a.info?.architecture, device: a.info?.device, description: a.info?.description, soft: String(a.info?.isFallbackAdapter ?? a.isFallbackAdapter), features: [...a.features].sort().join(' '), limits: L }; })()",
+  0
+ ],
+ [
+  "office rays",
+  "(async () => { const c = window.__STATUS, nap = ms => new Promise(r => setTimeout(r, ms)); c.store.set({level:'L04',cutaway:null}); c.nav.enterOffice('L04-07'); for (let k = 0, i = 0; k < 8 && i < 400; i++) { await nap(250); k = c.assets.pending === 0 && !(c.pipeline.waiting > 0) && !c.nav.moving ? k + 1 : 0; } const r = await c.gpu.benchmark({ wait: 240000 }); return { ...r, state: c.gpu.state, reason: c.gpu.reason, stats: c.gpu.stats }; })()",
+  15000
+ ],
+ [
+  "lobby rays",
+  "(async () => { const c = window.__STATUS, nap = ms => new Promise(r => setTimeout(r, ms)); c.store.set({level:null,cutaway:null}); c.nav.goShot('lobby'); for (let k = 0, i = 0; k < 8 && i < 400; i++) { await nap(250); k = c.assets.pending === 0 && !(c.pipeline.waiting > 0) && !c.nav.moving ? k + 1 : 0; } const r = await c.gpu.benchmark({ wait: 240000 }); return { ...r, state: c.gpu.state, reason: c.gpu.reason, stats: c.gpu.stats }; })()",
+  15000
+ ]
+]
