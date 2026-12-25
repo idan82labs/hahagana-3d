@@ -20,7 +20,7 @@ export async function create(ctx) {
     let g; for (const file of lo && /^(low|medium)$/.test(ctx.quality.name) ? [`${name}_lo`, name] : [name]) if (!g) try { g = await assets.glb(`assets/geo/${file}.glb`, { near: () => prio / 8 }); } catch (e) { if (e.status === 404) missing.push(file); else ctx.report(file, e); }
     if (!g) return;
     await work(name, prio, function* () { // one draw call each
-      const list = [], nodes = nodesOf(g.scene); for (const n of cells ? byCell(nodes, CELL) : nodes) { if (lean && n.rt === 'proxy') continue; const r = materials.prepare(bundle(n.name, n.prims, { rt: n.rt }), { cast: cast && !n.rt }); r.meshes.forEach(drawOnce); if (lean) for (const m of [...r.meshes, ...r.glass]) slim(m.geometry); scene.add(r.object); list.push(r); pipeline?.collect?.(); yield; } parts.set(name, list); g.done?.();
+      const list = [], nodes = nodesOf(g.scene); for (const n of cells ? byCell(nodes, CELL) : nodes) { if (lean && !ctx.wg && n.rt === 'proxy') continue; const r = materials.prepare(bundle(n.name, n.prims, { rt: n.rt }), { cast: cast && !n.rt }); r.meshes.forEach(drawOnce); if (lean) for (const m of [...r.meshes, ...r.glass]) slim(m.geometry); scene.add(r.object); list.push(r); pipeline?.collect?.(); yield; } parts.set(name, list); g.done?.();
     });
   }
   async function list([name, prio]) {

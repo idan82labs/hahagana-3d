@@ -1,4 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 15: rays per second of our compute shader on Apple graphics, twelve variants of the walk, each checked hit by hit (src/wg/rays/bench.js)
-rays per second in WebGPU 15 | q=medium&rt=1 | --chrome --walk walk_kernels.json --limit 900 | macos-15
-rays per second in WebGPU 26 | q=medium&rt=1 | --chrome --walk walk_kernels.json --limit 900 | macos-26
+# round 16: does real Safari on GitHub's virtual Macs offer WebGPU once its own switch for virtual machines is on (WebKitAllowWebGPUOnVMs, set by measure.mjs)?
+webgpu in Safari 15 | | --mac --page wgpu.html --walk walk_none.json --seconds 60 --limit 120 | macos-15
+webgpu in Safari 26 | | --mac --page wgpu.html --walk walk_none.json --seconds 60 --limit 120 | macos-26

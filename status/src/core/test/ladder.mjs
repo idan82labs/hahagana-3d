@@ -1,0 +1,78 @@
+// node src/core/test/ladder.mjs [v]: the automatic quality against made-up machines. The ladder knows only the costs in ladder.js; the machines here have their own, up to three times off, because nobody has measured the rays yet
+import { rungs, first, find, createLadder, rayCost, COST, GROUPS, rank } from '../ladder.js';
+import { TIERS } from '../quality.js';
+let bad = 0; const say = process.argv.includes('v'), ok = (c, t) => { if (!c) bad++; if (!c || say || !t.startsWith('·')) console.log(c ? 'ok  ' : 'FAIL', t.replace(/^· /, '')); };
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const PHONE = { low: { px: 1.3 }, medium: { px: 2.6 } }, POWER = { low: 2.2, medium: 7, high: 15, strong: 32 };
+
+/** A machine in front of a ladder. speed: ms per megapixel of surfaces; ray, still: how far its true costs are from those in ladder.js; cpu: ms of our own code; hz: screen; lock: the browser waits for every refresh (Safari), otherwise two
+ *  pictures may be on their way; clock: it can measure its graphics card; blocks: calls to a card that is behind wait, and that counts as time of our own code; at(t) -> { load (factor), move, loading, hidden, place, hitch ms, slower (heat) } */
+function run({ speed, ray = 1, still = 1, cpu = 6, hz = 60, lock = false, clock = false, blocks = false, seconds = 60, at = () => ({}), list, from = 0, wait = 0, settled = {} }) {
+  const g = createLadder(list, { at: from, settled }), T = 1000 / hz, log = []; let t = 0, free = [0, 0], i = from, was = from, quiet = 0, frames = 0;
+  const truth = (r, moving) => { const c = r.cost[moving ? 0 : 1], d = r.true?.[moving ? 0 : 1] ?? c; return d; }, changes = [];
+  while (t < seconds * 1000) {
+    const now = at(t / 1000), moving = now.move ?? true; if (now.hidden) { t += 4000; free = [t, t]; g.clear(400); continue; }
+    const r = g.list[i], c = r.parts[moving ? 0 : 1], card = speed * (c.still * still + c.rest + c.rays * ray) * (now.load || 1) * (now.slower || 1) * (.96 + rnd() * .08), js = now.stall && rnd() < .25 ? 30 + rnd() * 60 : (now.cpu ?? cpu) * (.9 + rnd() * .2) + (now.hitch || 0);
+    const begun = t, end = Math.max(t + js, free[1]) + card; free = [free[1], end]; let next = Math.max(begun + Math.max(js, 1), lock ? end : free[0]); next = Math.ceil(next / T - .001) * T; if (next <= t) next = t + T; const dt = next - t; t = next; frames++;
+    quiet = moving ? 0 : quiet + dt; const to = g.step({ dt, js: blocks ? Math.max(js, dt * .8) : js, gpu: clock ? card : 0, moving, loading: !!now.loading, place: now.place || '', can: k => g.list[k].tier === g.list[i].tier || (quiet > 250 && t > wait) || (k < i && t > wait && (i === 0 || g.list[i - 1].tier !== g.list[i].tier)) });
+    if (to !== i) { changes.push([t / 1000, i, to]); i = to; } log.push([t / 1000, dt, i, moving]);
+  }
+  const part = (a, b) => log.filter(l => l[0] > a && l[0] <= b), fps = (a, b) => { const p = part(a, b); return 1000 * p.length / p.reduce((s, l) => s + l[1], 0); };
+  return { g, log, changes, part, fps, at: i, id: g.list[i].id, after: s => changes.filter(c => c[0] > s), worst: (a, b) => Math.max(...part(a, b).map(l => l[1])) };
+}
+/** the list with the parts of its costs, for the machines */
+const build = o => { const l = rungs({ tiers: TIERS, ...o }), C = Math.min(o.screen, 1e9); for (const r of l) r.parts = [0, 1].map(s => { const share = s ? r.rest : r.move, canvas = Math.min(C, r.set.px), rays = r.rays[s] < 0 ? 0 : share * share * canvas * rayCost(r.rays[s], r.half, r.gather), stay = o.lean ? r.cost[s] * .15 : COST.still[r.tier]; return { still: stay, rays, rest: r.cost[s] - rays - stay }; }); return l; };
+const FULL = { screen: 2.07, ratio: 1 }, RETINA = { screen: 4.26, ratio: 2 }, UHD = { screen: 8.29, ratio: 1.5 }, IPHONE = { screen: 2.58, ratio: 3, lean: true, tiers: PHONE };
+const walk = t => ({ move: t % 9 < 5 }), show = r => `${r.id} (${r.at + 1} of ${r.g.list.length}), ${r.fps(30, 60).toFixed(0)} pictures a second, ${r.changes.length} changes: ${r.changes.map(c => `${c[0].toFixed(1)} s ${r.g.list[c[1]].id} > ${r.g.list[c[2]].id}`).join(', ')}`;
+
+{ // the table
+  for (const [what, o] of Object.entries({ '1920 x 1080': FULL, 'laptop, 125 %': { screen: 2.07, ratio: 1.25 }, '2560 x 1440': { screen: 3.69, ratio: 1 }, 'Retina 13"': RETINA, 'Retina 14"': { screen: 5.94, ratio: 2 }, '4K': UHD })) for (const rays of ['auto', 'dense', 'off']) {
+    const l = build({ ...o, rays }), q = l.slice(1).map((r, i) => [r.cost[0] / l[i].cost[0], r.cost[1] / l[i].cost[1]]); ok(q.every(([a, b]) => a > .999 && b > .999), `· ${what}, rays ${rays}: every rung costs at least as much as the one below`); ok(Math.max(...q.flat()) < (rays === 'dense' ? 1.8 : 1.68) && (rays === 'dense' || q.flat().filter(v => v > 1.61).length <= 1), `· ${what}, rays ${rays}: neighbours at most ${Math.max(...q.flat()).toFixed(2)} times apart`);
+    ok(l.filter(r => rank(r.group) > 0).every(r => r.move >= .8), `· ${what}, rays ${rays}: above "low" never less than 80 % of the width`); ok(l.at(-1).move === 1 && l.at(-1).rest === 1 && l.at(-1).group === 'ultra', `· ${what}, rays ${rays}: the top draws every pixel`); }
+  const l = build(FULL); ok(l.length === 14, `14 rungs at 1920 x 1080, ${(l.at(-1).cost[0] / l[0].cost[0]).toFixed(0)} times between the first and the last`); ok(l[first(l, 'high', POWER.high)].id === 'high2' && l[first(l, 'medium', POWER.medium)].id === 'medium4', 'a known card begins at high, an unknown one at medium'); ok(first(build(UHD), 'high', POWER.high) < first(l, 'high', POWER.high), 'four times the pixels: it begins lower');
+  for (const g of GROUPS) { const h = build({ ...FULL, hand: g }); ok(h.every(r => r.tier === g) && h.at(-1).id === l.filter(r => r.group === g).at(-1).id, `· picked by hand: ${g} stays ${g} (${h.length} rungs)`); }
+  const p = build(IPHONE); ok(build({ ...IPHONE, screen: 3.1 }).map(r => r.id).join() === 'low1,low2,medium1,medium2,high1,ultra1' && p[first(p, 'medium', POWER.medium)].id === 'medium2', 'phone: 6 rungs, it begins with every pixel as today'); ok(rungs({ ...IPHONE, extras: false }).at(-1).id === 'medium2', 'after a visit that broke off nothing above that'); ok(rungs({ ...IPHONE, tiers: { low: PHONE.low }, extras: false, hand: 'high' }).every(r => r.tier === 'low'), 'after two of them only low, whatever was picked');
+  ok(find(l, 'high2') === 9 && find(l, 'gone', 7) === 6, '· a rung that is no longer there: the dearest that costs no more'); }
+
+{ // much room
+  const list = build(FULL), top = list.length - 1;
+  for (const [what, o] of Object.entries({ 'strong desktop, 60 Hz': { speed: .3 }, 'the same in Safari': { speed: .3, lock: true }, 'the same with a clock': { speed: .3, clock: true }, '120 Hz': { speed: .3, hz: 120 }, '144 Hz': { speed: .3, hz: 144 }, 'rays three times as dear as thought': { speed: .15, ray: 3 } })) {
+    const r = run({ list, from: 9, at: walk, ...o }); ok(r.at === top, `${what}: ${show(r)}`); ok(r.changes.at(-1)[0] < 12, '· … at the top within 12 s'); ok(r.changes.every(c => c[2] > c[1]), '· … without a step down'); } }
+{ // the middle: settles near 24 and stays there
+  for (const [what, o] of Object.entries({ 'middle card, 60 Hz': { speed: 1 }, 'the same in Safari': { speed: 1, lock: true }, 'the same with a clock': { speed: 1, clock: true }, '144 Hz': { speed: 1, hz: 144 }, 'rays at half the cost': { speed: 1, ray: .5 }, 'rays at three times the cost': { speed: 1, ray: 3 }, 'slow with models': { speed: 1, still: 4 }, 'Retina': { speed: .9, list: build(RETINA) }, '4K': { speed: .5, list: build(UHD) } })) {
+    const list = o.list || build(FULL), r = run({ list, from: first(list, 'high', POWER.high), at: walk, seconds: 900, ...o }), moving = r.part(30, 900).filter(l => l[3]), f = 1000 * moving.length / moving.reduce((s, l) => s + l[1], 0); ok(r.fps(30, 170) > 23.2 && f > 23.2, `${what}: ${show(r)}`);
+    ok(r.at === list.length - 1 || r.fps(850, 900) < 46, `· … and nothing is given away (${r.fps(850, 900).toFixed(0)})`); ok(r.after(30).length <= 10, `· … ${r.after(30).length} changes in the 14 minutes after the first half`); const low = r.log.reduce((s, l) => s + (l[1] > 60 ? l[1] : 0), 0) / 1000; ok(low < 12, `· … ${low.toFixed(1)} s of 15 minutes with frames over 60 ms`); } }
+{ // weak
+  for (const [what, o] of Object.entries({ 'weak laptop': { speed: 9 }, 'the same in Safari': { speed: 9, lock: true }, 'an old one': { speed: 18 }, 'weak laptop, Retina': { speed: 7, list: build(RETINA) } })) {
+    const list = o.list || build(FULL), r = run({ list, from: first(list, 'medium', POWER.medium), at: walk, seconds: 300, ...o }); ok(r.fps(20, 60) > 23.2, `${what}: ${show(r)}`); ok(r.after(20).length <= 4, `· … ${r.after(20).length} changes later on`); }
+  const list = build(FULL), r = run({ list, from: 6, speed: 18, at: walk, wait: 9000 }); ok(r.fps(15, 60) > 23.2 && r.changes[0][0] < 3 && list[r.changes[0][2]].id === 'medium1' && list[r.at].tier === 'low', `the shaders of the lower quality take 9 s: until then the lightest rung that is possible; ${show(r)}`);
+  const w = run({ list, from: 9, speed: 200, at: walk }); ok(w.at === 0 && w.changes.length < 8, `nothing helps (software): the lowest rung, ${show(w)}`); }
+{ // phones
+  const list = build(IPHONE), from = 3;
+  let r = run({ list, from, speed: 1.6, lock: true, cpu: 8, at: walk }); ok(r.id === 'ultra1', `new iPhone: ${show(r)}`);
+  r = run({ list, from, speed: 4.4, lock: true, cpu: 9, at: walk, seconds: 120 }); ok(r.at >= from && r.fps(20, 120) > 24, `a phone with 30 pictures a second stays: ${show(r)}`);
+  const hot = t => ({ ...walk(t), slower: t < 240 ? 1 : t < 900 ? 1 + (t - 240) / 660 * 1.6 : 2.6 }); r = run({ list, from, speed: 3.2, lock: true, cpu: 9, at: hot, seconds: 1800 }); ok(r.at < from && r.fps(1000, 1800) > 23.2, `it gets warm after four minutes: ${show(r)}`); ok(r.after(960).length <= 8, `· … ${r.after(960).length} changes in the last quarter of an hour`);
+  const live = build({ ...IPHONE, live: true }); ok(live.map(r => `${r.id}:${r.extra.rays}`).join() === 'low1:-1,low2:-1,medium1:1,medium2:1,high1:2,ultra1:3,ultra2:4', `with WebGPU: the level of the live rays on every rung (${live.map(r => r.extra.rays).join()}), costs ${live.map(r => r.cost[0].toFixed(1)).join(' ')}`);
+  r = run({ list: live, from, speed: 3.4, lock: true, clock: true, cpu: 8, at: walk, seconds: 120 }); ok(r.at > from && r.fps(20, 120) > 28, `it shows 30 pictures a second because of the screen, but its card is done after ${(3.4 * live[from].cost[0]).toFixed(0)} ms: ${show(r)}`);
+  r = run({ list: live, from, speed: 1.5, lock: true, clock: true, cpu: 8, at: walk }); ok(r.id === 'ultra2', `new iPhone with WebGPU: ${show(r)}`);
+  r = run({ list, from, speed: 1.6, lock: true, hz: 30, cpu: 8, at: walk, seconds: 120 }); ok(r.changes.length === 0, `low power mode, 30 pictures a second: stays (${r.changes.length} changes)`); }
+{ // what must not move it
+  const list = build(FULL), base = { list, from: 9, speed: 1.9, at: walk, seconds: 120 }, calm = run(base), end = calm.id;
+  let r = run({ ...base, at: t => ({ ...walk(t), hitch: rnd() < .006 ? 180 + rnd() * 400 : 0 }) }); ok(r.after(15).length <= 2 && Math.abs(r.at - calm.at) <= 1, `single long frames (garbage, windows): ${end} without, ${show(r)}`);
+  r = run({ ...base, at: t => ({ ...walk(t), hidden: t % 30 > 20 && t % 30 < 26 }) }); ok(Math.abs(r.at - calm.at) <= 1 && r.after(15).length <= 2, `in the background every half minute: ${show(r)}`);
+  r = run({ ...base, speed: .3, at: t => ({ ...walk(t), loading: t < 20, stall: t < 20 }), seconds: 60 }); ok(!r.changes.some(c => c[0] < 20) && r.at === list.length - 1, `20 s of files with stalls of our own code: no step until they are in, then up, ${show(r)}`);
+  r = run({ ...base, speed: 6, at: t => ({ ...walk(t), loading: t < 30 }), seconds: 60 }); ok(r.changes[0]?.[0] < 7 && r.fps(12, 60) > 23, `far too slow while the files arrive: nobody has to wait for the last one, ${show(r)}`);
+  for (const clock of [true, false]) { r = run({ ...base, speed: .4, cpu: 50, clock, seconds: 240 }); ok(r.at >= 8 && r.after(20).length <= 8, `the processor needs 50 ms, the graphics card is idle${clock ? '' : ' (nobody can measure it)'}: the picture stays good, ${show(r)}`); }
+  for (const speed of [4, 14]) { r = run({ ...base, speed, blocks: true, seconds: 240 }); ok(r.fps(20, 60) > 23.2 && r.after(30).length <= 4, `our own code seems to be the brake, but it only waits for the card: ${show(r)}`); }
+  r = run({ ...base, speed: 1.2, at: t => ({ ...walk(t), load: t % 60 < 15 ? .4 : 1 }), seconds: 600 }); ok(r.after(60).length <= 14, `the view turns from the sky to the house again and again: ${r.after(60).length} changes in nine minutes, ${r.fps(60, 600).toFixed(0)} pictures a second`); }
+{ // places
+  const list = build(FULL), at = t => ({ ...walk(t), place: t % 80 < 40 ? 'out' : 'floor', load: t % 80 < 40 ? 1 : 1.9 }), r = run({ list, from: 9, speed: 1.1, at, seconds: 640 }), slow = r.log.filter(l => l[0] > 80 && l[1] > 55).length, id = (a, b) => [...new Set(r.part(a, b).map(l => list[l[2]].id))].at(-1);
+  ok(id(470, 479) !== id(510, 519) && id(470, 479) === id(630, 639) || id(470, 479) === id(550, 559), `an open storey costs twice as much as the view from outside: ${id(590, 599)} outside, ${id(550, 559)} above the storey`); ok(slow / r.part(80, 640).length < .03, `· … ${(100 * slow / r.part(80, 640).length).toFixed(1)} % of the pictures over 55 ms after the first round`); }
+{ // the last visit
+  const list = build(FULL), g = createLadder(list, { at: 5, settled: { out: 'high1' }, place: 'in' }); g.step({ dt: 16, place: 'out' }); for (let i = 0; i < 30; i++) g.step({ dt: 16, place: 'out', moving: true }); ok(g.rung.id === 'high1', 'a place where a rung has held before: it is taken again at once');
+  const r = run({ list, from: 11, speed: 1, at: walk, seconds: 60 }); ok(r.g.state.settled[''] === r.id, `what has held for 5 s is told, so that the next visit begins there: ${r.g.state.settled['']}`);
+  const h = createLadder(list, { at: 9 }); for (let i = 0; i < 20; i++) h.step({ dt: 16.7, moving: true }); h.use(build({ ...FULL, rays: 'off' })); ok(h.rung.group === 'high', `· rays switched off: the same quality (${h.rung.id})`); h.state.fixed = true; const at = h.state.at; for (let i = 0; i < 1000; i++) h.step({ dt: 90, moving: true }); ok(h.state.at === at && Math.abs(h.fps - 11.1) < .2, 'held for the performance test: it only measures'); }
+{ // many machines nobody has thought of
+  let slow = 0, wild = 0, poor = 0; const N = 160, notes = []; for (let k = 0; k < N; k++) { const list = build([FULL, RETINA, UHD, { screen: 3.69, ratio: 1 }][k & 3]), o = { speed: .15 * 2 ** (rnd() * 6), ray: 2 ** (rnd() * 3.2 - 1.6), still: 2 ** (rnd() * 2.6 - 1), hz: [60, 60, 75, 120, 144][rnd() * 5 | 0], lock: rnd() < .4, clock: rnd() < .4, cpu: 4 + rnd() * 9 }, r = run({ ...o, list, from: first(list, rnd() < .5 ? 'high' : 'medium', rnd() < .5 ? 15 : 7), at: walk, seconds: 300 }), f = r.fps(25, 170), t = `${JSON.stringify(o, (q, v) => (typeof v === 'number' ? +v.toFixed(2) : v))}: ${show(r)}`; if (f < 22.3 && r.at > 0) { slow++; notes.push(`slow ${f.toFixed(1)} ${t}`); } if (r.after(25).length > 9) { wild++; notes.push(`${r.after(25).length} changes ${t}`); } if (f > 58 && r.at < list.length - 1) { poor++; notes.push(`gives away ${t}`); } }
+  if (say) for (const n of notes) console.log('    ', n); ok(slow === 0 && wild <= N * .03 && poor <= N * .03, `${N} machines at random: ${slow} below 23 although there was something left to give, ${wild} restless, ${poor} that could do better`); }
+console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);

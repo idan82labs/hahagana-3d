@@ -1,13 +1,13 @@
 // Light that arrives from the hit of a mirrored ray: rtShade() of src/rt/trace.glsl.js for phones, term by term where it can be seen, so that a surface looks the same in the mirror as beside it.
 // No second ray: the sun is one look into the shadow map, everything else is stored light (lightmaps of the floor, light volume, the ground lit from above, lamp maps).
-//   surface(f: Found, ro, rd) -> Hit · shade(h: Hit, ro, rd) -> vec3f (kilonits, haze on the way included) · skyHD(d): what a ray finds that meets nothing
+//   surface(f: Found, ro, rd) -> Hit · shade(h: Hit, ro, rd) -> vec3f (kilonits, haze on the way included) · miss(d, pane): what a ray finds that meets nothing · again(…): a hit from its triangle
 // Needs CELLS, FRAME_WGSL, `F` (Frame), the storage buffers `cells`, `attr`, the textures of frame.wgsl.js and the samplers lin, rep, cmp
-import { ATMO } from '../../../render/sky/model.js'; import { NU, NV, AERIAL } from '../../../render/sky/atmosphere.glsl.js'; import { TYPES } from '../../../render/glsl/glass_optics.glsl.js';
+import { ATMO } from '../../../render/sky/model.js'; import { NU, NV, AERIAL } from '../../../render/sky/atmosphere.glsl.js'; import { TYPES } from '../../../render/glsl/glass_optics.glsl.js'; import { PANO } from '../../../world/far_pano.glsl.js';
 const f = x => { const s = String(+(+x).toPrecision(8)); return /[.e]/.test(s) ? s : s + '.0'; }, v = a => `vec3f(${a.map(f).join(', ')})`, deg = d => f(Math.sin(d * Math.PI / 180));
 const eff = c => ATMO.toRGB.map(r => r.reduce((s, x, i) => s + x * c[i], 0) / r.reduce((s, x) => s + x, 0)); // extinction of air and haze for daylight (1/km), as in sky.js
 
 export const LIGHT = /* wgsl */`
-const PI = 3.14159265; const INV_PI = 0.31830989; const MIN_ROUGH = 0.045; const NARROW = 0.02;
+const PI = 3.14159265; const INV_PI = 0.31830989; const MIN_ROUGH = 0.045; const NARROW = 0.02; var<private> spread: f32 = 0.0; // how much wider than a pixel the ray gets on its way (rough surfaces)
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn p5(x: f32) -> f32 { let y = x * x; return y * y * x; }
 fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
@@ -94,12 +94,12 @@ fn lampNow(c: i32) -> vec3f { if (c < 4) { return vec3f(F.lampA[c]); } let l = v
 /// light volume of a floor at q, metres above the floor, for a surface that looks along n; day: share of the daylight that a thing in a furnished room gets
 fn volume(q: vec3f, n: vec3f, level: i32, dim: vec3f, day: f32) -> vec3f {
   let z = F.volZ[level >> 1u]; let zz = select(z.xy, z.zw, (level & 1) == 1); let c = vec3f(q.xz * F.volXf.xy + F.volXf.zw, F.level[level].z + clamp((q.y - zz.x) * zz.y, 0.0, F.volH.z)); let m = vec4f(1.0, n);
-  let r = textureSampleLevel(vol, lin, c, 0.0); let g = textureSampleLevel(vol, lin, c + vec3f(0.0, 0.0, 0.25), 0.0); let b = textureSampleLevel(vol, lin, c + vec3f(0.0, 0.0, 0.5), 0.0); let a = textureSampleLevel(vol, lin, c + vec3f(0.0, 0.0, 0.75), 0.0);
-  return max(vec3f(dot(m, r), dot(m, g), dot(m, b)) * day + a.rgb * (dim * max(1.0 + a.a / max(lum(a.rgb), 1e-7) * n.y, 0.15)), vec3f(0.0));
+  let k = vec3f(0.0, 0.0, F.volPart); let r = textureSampleLevel(vol, lin, c, 0.0); let g = textureSampleLevel(vol, lin, c + k, 0.0); let b = textureSampleLevel(vol, lin, c + 2.0 * k, 0.0); let a = textureSampleLevel(vol, lin, c + 3.0 * k, 0.0);
+  return max(vec3f(dot(m, r), dot(m, g), dot(m, b)) * day + a.rgb * (dim * max(1.0 + select(a.a / max(lum(a.rgb), 1e-7), a.a, F.volShare > 0.5) * n.y, 0.15)), vec3f(0.0));
 }
 fn hasVolume(level: i32) -> i32 { if (F.level[level].z >= 0.0) { return level; } return 6; } // floors without one borrow the one of L06
 fn lightmap(uv: vec2f, k: i32, dim: vec3f) -> vec3f {
-  let l = i32(F.lmPar.y) + k; var a = textureSampleLevel(lm, lin, uv, l, 0.0); var b = textureSampleLevel(lm, lin, uv, l + 1, 0.0); var c = textureSampleLevel(lm, lin, uv, l + 2, 0.0); var d = textureSampleLevel(lm, lin, uv, l + 3, 0.0);
+  let l = i32(F.lmPar.y) + select(k, 0, F.lmPar.w < 0.0); var a = textureSampleLevel(lm, lin, uv, l, 0.0); var b = textureSampleLevel(lm, lin, uv, l + 1, 0.0); var c = textureSampleLevel(lm, lin, uv, l + 2, 0.0); var d = textureSampleLevel(lm, lin, uv, l + 3, 0.0);
   let tint = mix(F.lmTint[k >> 1u], F.lmTint[(k >> 1u) + 1], d.a); a *= a * F.lmScale[k]; b *= b * F.lmScale[k + 1]; c *= c * F.lmScale[k + 2]; d *= d * F.lmScale[k + 3]; let K = F.keys[0]; let K2 = F.keys[1];
   return tint * (F.low[0] * a.x + F.low[1] * a.y + F.low[2] * a.z + F.low[3] * a.w + F.zen * b.x + F.sunE * (dot(b.yzw, K.xyz) + dot(c, vec4f(K.w, K2.xyz)))) + d.rgb * dim;
 }
@@ -112,6 +112,12 @@ fn behind(p: vec3f, n: vec3f, rd: vec3f) -> vec4f {
 }
 // ---- panes (glass_optics.glsl.js)
 fn paneSky(d: vec3f, e: vec4f) -> vec3f { let y = max(d.y, 0.0); return e.rgb / mix(vec3f(1.0), mix(F.paneRim * exp(-F.paneGrad * y) + F.paneBand * exp(-20.0 * y), vec3f(1.0), e.a), smoothstep(${deg(3)}, ${deg(20)}, F.skySun.y)); }
+/// what a ray finds that meets nothing: sky, the sharp band of the far view (far_pano.glsl.js). glass: as a pane mirrors it, with the disc of the sun (or moon) itself; anything else has its highlight already
+fn miss(d: vec3f, glass: bool) -> vec3f {
+  let e = textureSampleLevel(env, lin, d, 0.0); var c = e.rgb; if (d.y > 0.0 && e.a < 0.995) { c = mix(fullSky(d), e.rgb, e.a); } if (glass) { c = paneSky(d, vec4f(c, e.a)); }
+  let v = (d.y / max(length(d.xz), 1e-5) - (${f(PANO.t0)})) * ${f(1 / (PANO.t1 - PANO.t0))}; var free = 1.0; if (v > 0.0 && v < 1.0) { let q = textureSampleLevel(skyline, rep, vec2f(atan2(d.z, d.x) * 0.1591549431 + 0.5, v), 0.0); free = 1.0 - q.a; c = c * free + q.rgb; }
+  let x = length(d - F.sunDir); let w = max(F.angle * 1.3, 1e-4); if (glass && x < 0.00465 + w) { let s = F.sunE * ${f(1 / (Math.PI * .00465 ** 2))}; c += s * (min(1.0, 2e4 / max(lum(s), 1e-6)) * (1.0 - smoothstep(0.00465 - w, 0.00465 + w, x)) * free); } return c;
+}
 fn pane(p: vec3f, n: vec3f, rd: vec3f, kind: u32, seed: f32) -> vec3f {
   let clear = kind >= 2u; let c = clamp(-dot(rd, n), 0.02, 1.0); let r0 = select(select(${v(TYPES.facade.r0)}, ${v(TYPES.spandrel.r0)}, kind == 1u), ${v(TYPES.retail.r0)}, clear); let t0 = select(${v(TYPES.facade.t0)}, ${v(TYPES.retail.t0)}, clear);
   let g = sqrt(1.3104 + c * c); let a0 = (g - c) / (g + c); let b0 = (c * (g + c) - 1.0) / (c * (g - c) + 1.0); var s = max((0.5 * a0 * a0 * (1.0 + b0 * b0) - 0.04258) / 0.95742, 0.0); let j = select(0.6, 1.4, kind == 2u); s *= (1.0 + j) / (1.0 + j * s);
@@ -137,6 +143,15 @@ fn corner(k: u32, g: vec3f) -> Corner {
 }
 fn turned(r: vec2f, v: vec3f) -> vec3f { return vec3f(r.x * v.x - r.y * v.z, length(r) * v.y, r.y * v.x + r.x * v.z); }
 fn nibbles(v: vec4u) -> u32 { let k = v >> vec4u(28u); return k.x | (k.y << 4u) | (k.z << 8u) | (k.w << 12u); }
+/// way and weights of a hit of which only the triangle is known: prim and word as trace.wgsl.js has written them (word: cell of the instance, for the ground its way; bit 31: left through a pane)
+fn again(prim: u32, word: u32, ro: vec3f, rd: vec3f) -> Found {
+  let w = word & 0x7fffffffu; if (prim == GROUND) { return Found(bitcast<f32>(w), GROUND, 0u, vec2f(0.0), 0.0); }
+  var o = (ro - F.grid.xyz) * F.grid.w; var d = rd * F.grid.w; if (w != 0u) { let a = bitcast<vec4f>(cells[2u * w]); let y = bitcast<vec2f>(cells[2u * w + 1u].xy); o = vec3f(a.x * ro.x + a.y * ro.z + a.z, y.x * ro.y + y.y, a.x * ro.z - a.y * ro.x + a.w); d = vec3f(a.x * rd.x + a.y * rd.z, y.x * rd.y, a.x * rd.z - a.y * rd.x); }
+  let c = prim & 0xfffffffeu; let two = (prim & 1u) != 0u; let A = cells[c]; let B = cells[c + 1u]; let r = local(o, d);
+  let X = vec4f(A & vec4u(0xfffffu)) * 0.0625 - o.x; let Y = vec4f(B & vec4u(0xfffffu)) * 0.0625 - o.y; let Z = vec4f((A >> vec4u(20u)) | ((B >> vec4u(8u)) & vec4u(0xff000u))) * 0.0625 - o.z;
+  let x = select(X.xyz, X.xzw, two); let y = select(Y.xyz, Y.xzw, two); let z = select(Z.xyz, Z.xzw, two); let u = x * r.u.x + y * r.u.y + z * r.u.z; let v = x * r.v.x + y * r.v.y + z * r.v.z; let t = x * r.w.x + y * r.w.y + z * r.w.z;
+  let p = u.yzx * v.zxy - v.yzx * u.zxy; let s = p.x + p.y + p.z; let k = 1.0 / select(s, 1e-20, abs(s) < 1e-20); return Found(dot(p, t) * k, prim, w, clamp(p.yz * k, vec2f(0.0), vec2f(1.0)), 0.0);
+}
 fn surface(f: Found, ro: vec3f, rd: vec3f) -> Hit {
   if (f.prim == GROUND) { return Hit(f.t, vec3f(0.0, 1.0, 0.0), vec3f(1.0), 1.0, vec2f(0.0), -1, 0u, 0u, 0.0, false, vec3f(0.0)); }
   let c = f.prim & 0xfffffffeu; let A = cells[c]; let B = cells[c + 1u]; let C = attr[c]; let D = attr[c + 1u]; let two = (f.prim & 1u) != 0u; let meta_ = nibbles(B);
@@ -156,7 +171,7 @@ fn groundLit(q: vec2f, a: vec2f, b: vec2f) -> vec3f {
   if (far > 0.0) { L = mix(L, textureSampleGrad(ground, wide, q * F.groundXf.xy + F.groundXf.zw, 0, a * F.groundXf.xy, b * F.groundXf.xy).rgb, far); } return L;
 }
 fn shadeGround(h: Hit, ro: vec3f, rd: vec3f) -> vec3f { // lit once from above (ground.js), as if it were paper; from this side it is darker against the sun and shines at low angles, the more so when it is wet
-  let p = ro + rd * h.t; let V = -rd; let n = h.n; let nv = clamp(V.y, 0.02, 1.0); let up = max(F.sunDir.y, 0.0); let w = F.angle * (length(ro - F.cam) + h.t) + F.spread * h.t; let d = rd.xz / max(length(rd.xz), 1e-4); var L = groundLit(p.xz, vec2f(-d.y, d.x) * w, d * (w / max(-rd.y, 0.02)));
+  let p = ro + rd * h.t; let V = -rd; let n = h.n; let nv = clamp(V.y, 0.02, 1.0); let up = max(F.sunDir.y, 0.0); let w = F.angle * (length(ro - F.cam) + h.t) + spread * h.t; let d = rd.xz / max(length(rd.xz), 1e-4); var L = groundLit(p.xz, vec2f(-d.y, d.x) * w, d * (w / max(-rd.y, 0.02)));
   let rough = mix(0.86, 0.35, F.wet); let r = rough * rough; let sun = up * sunAt(p, n, vec2f(1.6, 0.6)); let f0 = vec3f(0.04); let Fr = specAlbedo(f0, envTerms(nv, rough)); let H = normalize(V + F.sunDir);
   if (F.groundPar.w < 0.5) { L = vec3f(0.12, 0.12, 0.125) * INV_PI * (F.sunE * sun + outside(p, n, lamps(p), -1.0)); }
   return L * (1.0 - Fr) * mix(1.0, PI * chalk(nv, up, dot(V, F.sunDir), 0.7), sun / (sun + lum(F.irrUp) / max(lum(F.sunE), 1e-6) + 1e-6)) + Fr * 0.8 * envRad(dominant(n, reflect(rd, n), rough), rough)
@@ -171,7 +186,7 @@ fn shade(h: Hit, ro: vec3f, rd: vec3f) -> vec3f {
   if (h.inst != 0u) { // words of the instance: paint, level, random number, shift of the office numbers
     let I = attr[2u * h.inst]; level = i32(I.z & 15u); jit = f32((I.z >> 8u) & 255u) / 255.0; if (office > 0u) { office = u32(i32(office) + bitcast<i32>(I.w)); } if ((fl & 256u) != 0u) { let y = unpack2x16float(I.y); alb = vec3f(unpack2x16float(I.x), y.x) * h.tint; metal = y.y; } }
   let q = vec3f(p.x, p.y - F.level[level].x, p.z); if (in_) { open = F.level[level].y; if (open > 0.5 && n.y < -0.5 && q.y > 2.2) { return skyHD(rd); } } // the ceiling is not there while one looks into the floor from above
-  if (leaf) { alb *= vec3f(1.0) + (jit - 0.5) * vec3f(0.28, 0.16, 0.1); } let width = F.angle * (length(ro - F.cam) + h.t) + F.spread * h.t;
+  if (leaf) { alb *= vec3f(1.0) + (jit - 0.5) * vec3f(0.28, 0.16, 0.1); } let width = F.angle * (length(ro - F.cam) + h.t) + spread * h.t;
   if ((fl & 4096u) != 0u) { // a plant: one leaf is light, the next one dark, and each is turned its own way. Where they are smaller than a pixel only their mean counts
     let size = leafSize(h.t); let k = 1.0 - smoothstep(0.5, 1.5, width / size); let u = vec3f(pcg3(vec3u(vec3i(floor(leafAt(p) / size)) + 65536)) >> vec3u(24u)) / 255.0;
     alb *= mix(1.0, (0.2 + 1.3 * sqrt(u.x)) * 0.9375, k); n = normalize(n + (vec3f(u.yz, fract(u.x * 7.3)) - 0.5) * (1.2 * k)); nv = clamp(dot(n, V), 0.02, 1.0); nl = dot(n, F.sunDir); }

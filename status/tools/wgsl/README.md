@@ -1,0 +1,27 @@
+# Shaders for WebGPU: translating and checking
+
+- `translate.mjs`: one GLSL program of the page -> WGSL. `pack.mjs`: brings `assets/wg/programs.json` up to date from visits of the page. How to call them stands in their first lines.
+- `webkit.sh`: does Safari take the shaders? Compiles every WGSL text with **WebKit's own compiler** (C++ of the versions that iPhones have) on Linux, without an iPhone.
+
+## webkit.sh
+
+```sh
+apt-get install -y git cmake ninja-build clang ruby perl python3 gperf libicu-dev   # once; node 22 as for the other tools
+tools/wgsl/webkit.sh               # iOS 26.5: full table. Exit status 1 = something fails
+tools/wgsl/webkit.sh 26.0 --short  # another version, only the sums and the faults
+tools/wgsl/webkit.sh all           # 26.5 26.4 26.2 26.1 26.0 one after the other (26.3 was never published); also: main, or any tag of WebKit
+tools/wgsl/webkit.sh --msl         # keeps the Metal text of every shader, for a Mac (below)
+```
+
+The first run of a version fetches about 120 MB from github.com/WebKit/WebKit and builds for some minutes (`JOBS=2`); later ones take five seconds. Sources, builds and results stay in `$WEBKIT_DIR` (default `/tmp/webkit-wgsl`), never in this repository. `main` is kept as it was fetched: delete its folder for a newer one.
+
+What is compiled
+- `assets/wg/programs.json`: every recorded pipeline with exactly its vertex text (`vertexText()` is taken out of `src/wg/layer.js`) and its layouts; besides that every program for textures and for the canvas, with both ranges of depth.
+- The kernels of `src/wg/rays` and `src/gpu`, the small modules inside `layer.js`, `rays/bench.js`, `pictures.js`. New `…Kernel` functions in `rays/wgsl/passes.wgsl.js` are found by themselves; other new places go into `check.mjs` inside the script.
+
+What is checked: parser, types, layouts, sizes (8192 bytes of variables per function), Metal text; then the rules of `createRenderPipeline` between the stages, for vertex buffers and targets, with the limits that `src/wg/index.js` asks for. A stop of the compiler is reported as `crash`: in Safari the graphics process would die.
+
+What is not: Apple's compiler behind it (Metal text -> graphics card) and whatever happens while drawing. The Metal text can be tried on any Mac with Xcode, also a virtual one:
+`for f in msl/*.metal; do xcrun -sdk iphoneos metal -std=metal3.2 -fmetal-math-mode=relaxed -D__wgslMetalAppleGPUFamily=9 -c "$f" -o /dev/null || echo "$f"; done`
+
+Good to know: WebKit has no check of derivatives in branches (`derivative_uniformity`), knows of all extensions only `f16` (no `subgroups`), and still limits the numbers between the stages (`maxInterStageShaderComponents`: 64 unless asked for).

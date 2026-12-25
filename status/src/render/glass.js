@@ -11,9 +11,9 @@ import { G } from './globals.js';
 import { TYPES, TYPE_OF } from './glsl/glass_optics.glsl.js';
 import './glsl/glass_caustics.glsl.js';
 import { glassVertex, glassGbuffer, glassTrace, glassMain, glassLayer, glassLite } from './glsl/glass_shade.glsl.js';
-import { lite } from '../core/quality.js';
+import { lean, lite } from '../core/quality.js';
 
-const TEXELS = 6, ROWS = 1024, OFFICES = 256, MARK = { none: 0, dots: 1, lines: 2, band: 3 }, BLIND = { roller: 0, curtain: 1 }, QN = { low: 0, medium: 1, high: 2, ultra: 3 }, VIEWS = ['', 'mirror', 'through', 'normal', 'reflectance', 'slopes'];
+const TEXELS = 6, ROWS = 1024, OFFICES = 256, MARK = { none: 0, dots: 1, lines: 2, band: 3 }, BLIND = { roller: 0, curtain: 1 }, QN = { low: 0, medium: lean ? 1 : 2 /* computers: a change of quality compiles nothing */, high: 2, ultra: 2 }, VIEWS = ['', 'mirror', 'through', 'normal', 'reflectance', 'slopes'];
 const _c = new THREE.Color();
 
 export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
@@ -61,7 +61,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
     const uniforms = { ...G, ...U, ...own, uObj: { value: new THREE.Vector4(v.office || 0, v.level ?? -1, 0, 0) }, ...v.uniforms };
     const make = (name, fragmentShader, o = {}, defines = {}, extra = {}) => { const m = new THREE.ShaderMaterial({ name: `glass:${name}${v.instanced ? ':inst' : ''}`, glslVersion: THREE.GLSL3, defines: { QUALITY: quality(), ...(v.instanced && { INSTANCED: 1 }), ...(v.multiDraw && { MULTI_DRAW: 1 }), ...defines }, vertexShader: vertex, fragmentShader, uniforms: { ...uniforms, ...extra }, side: THREE.DoubleSide, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...o }); if (v.multiDraw) m.extensions = { clipCullDistance: false, multiDraw: true }; return m; };
     const mix = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
-    if (lite) { const m = make('lite', text.main, mix, { ...VOL, QUALITY: 0 }); m.userData.glass = { main: m }; cache.set(key, m); return m; } // phones: one draw per pane, blended
+    if (lite) { const m = make('lite', text.main, mix, { ...VOL, QUALITY: 0, ...(ctx.wg && { MIRROR: 1 }) }); m.userData.glass = { main: m }; cache.set(key, m); return m; } // phones: one draw per pane, blended
     const m = make('main', text.main, {}, VOL); m.userData.glass = { main: m, gbuffer: make('gbuffer', glassGbuffer, { depthWrite: true }, { GBUFFER: 1 }), behind: make('layer', text.layer, mix, VOL, { uGlassLayer: { value: -1 } }), front: make('layer', text.layer, mix, VOL, { uGlassLayer: { value: 1 } }) }; cache.set(key, m); return m;
   }
   ctx.store?.on?.('quality', () => { for (const m of cache.values()) for (const k of Object.values(m.userData.glass)) if (!lite && k.defines.QUALITY !== quality()) { k.defines.QUALITY = quality(); k.needsUpdate = true; } });

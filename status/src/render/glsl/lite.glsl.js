@@ -13,6 +13,7 @@ import { SEAMS } from './uber_surface.glsl.js';
 import { ARRIVED, MAP_NOISE, UNIT_UV } from './uber_wear.glsl.js';
 import { FIELD_E3, GLASS_LINE, UBER_OUTLINE, UBER_ROOMS } from './uber_light.glsl.js';
 import { BEYOND } from '../exposure.js';
+import { MIRRORED } from './mirror.glsl.js';
 
 /** light outside from sky, ground and lamps, the short form (that of QUALITY 0 in uber_light.glsl.js); for corners and for pixels */
 const OUTSIDE = /* glsl */`
@@ -113,6 +114,7 @@ export const liteFragment = ({ SKY }) => /* glsl */`#define LITE
 #endif
 ${COMMON}${MAP_NOISE}${SKY}${ARRIVED}${UNIT_UV}
 layout(location=0) out vec4 outColor;
+${MIRRORED}
 flat in uvec4 lA; flat in uint lB; in vec3 lW, lN, lL, lD, lC; in vec4 lT;
 #define vW lW
 int vMat; ivec4 vIds; vec3 vLoc, gLamp; // as the parts of the other shader know them
@@ -308,7 +310,16 @@ void main() {
 #else
   Lr = in_ > .5 ? E * .5 * INV_PI : envRadiance(R, rough) * .7;
 #endif
-  vec3 Lo = (diff * E * INV_PI + Fr * Lr * so) * base + sheen * (1. - Fc) * fuzz * E * INV_PI + Fc * Lc * so;
+  float soC = so;
+#ifdef MIRROR
+  oMirror = uvec2(0u);
+  #ifndef FOLIAGE
+  { bool top = coat > .02 && coatRough < rough - .1 && Fc > .015; float r_ = top ? coatRough : rough, k = 1. - smoothstep(.32, .42, r_), free_ = micro * sq(clamp(1. + dot(R, Ng), 0., 1.)), w = (top ? Fc : luma(Fr) * base) * free_ * k; // one ray per pixel: for the coat where there is one, else for what lies below it
+    if (w > .02) { vec3 m = top ? Rc : reflect(-V, N); float low = dot(m, Ng); if (low < .02) m = normalize(m + Ng * (.02 - low)); vec4 q = rayed(lW, px, py); q.a *= k; if (top) { Lc = mix(Lc, q.rgb, q.a); soC = mix(so, free_, q.a); } else { Lr = mix(Lr, q.rgb, q.a); so = mix(so, free_, q.a); } // a ray sees what stands in its way, the guess from the shade in the corners is for the light without rays
+      oMirror = rayFor(m, w, r_, metal > .5 ? 4u : 1u); } }
+  #endif
+#endif
+  vec3 Lo = (diff * E * INV_PI + Fr * Lr * so) * base + sheen * (1. - Fc) * fuzz * E * INV_PI + Fc * Lc * soC;
 
   // ---- sun
   if (uSunE.g > 0.) { float nl = dot(N, uSunDir), ng = dot(Ng, uSunDir); vec3 S = uSunE;

@@ -166,7 +166,8 @@ export async function create(ctx) {
   const onTop = it => !!it.top, shade = it => shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); ctx.events?.addEventListener('ready', () => { if (gate) gate.stats.loading = false; });
   let down = [];
   const sizes = gfx.sizes((w, h, two) => {
-    if (short) { const depth = new THREE.DepthTexture(w, h, THREE.FloatType); depth.minFilter = depth.magFilter = THREE.NearestFilter; return { depth, normal: null, gloss: null, hdr: gfx.target(w, h, { depthBuffer: true, depthTexture: depth, name: 'hdr' }), sceneCopy: null, down: [], view: null, ready: true }; } // phones draw the scene once
+    if (short) { const depth = new THREE.DepthTexture(w, h, THREE.FloatType); depth.minFilter = depth.magFilter = THREE.NearestFilter; const hdr = gfx.target(w, h, { depthBuffer: true, depthTexture: depth, name: 'hdr', ...(ctx.wg ? { count: 2 } : {}) }), m = hdr.textures[1]; if (m) { m.name = 'mirror'; m.format = THREE.RGIntegerFormat; m.type = THREE.UnsignedIntType; m.internalFormat = 'RG32UI'; m.minFilter = m.magFilter = THREE.NearestFilter; } /* WebGPU: which ray a pixel asks for */
+      return { depth, normal: null, gloss: null, hdr, sceneCopy: null, down: [], view: null, ready: true }; } // phones draw the scene once
     const depth = new THREE.DepthTexture(w, h, THREE.FloatType); depth.minFilter = depth.magFilter = THREE.NearestFilter;
     const normal = gfx.target(w, h, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, depthTexture: depth, name: 'normal', count: two ? 2 : 1 }), gloss = two ? normal.textures[1] : null; if (gloss) { gloss.type = THREE.HalfFloatType; gloss.minFilter = gloss.magFilter = THREE.LinearFilter; gloss.name = 'gloss'; }
     const hdr = gfx.target(w, h, { depthBuffer: true, depthTexture: depth, name: 'hdr' }), n = Math.max(1, Math.min(7, Math.floor(Math.log2(Math.min(w, h))) - 2)), sceneCopy = gfx.target(w, h, { minFilter: THREE.LinearMipmapLinearFilter, name: 'sceneCopy' }), mips = sceneCopy.texture.mipmaps = Array.from({ length: n }, (_, i) => ({ width: Math.max(1, w >> i), height: Math.max(1, h >> i) }));
@@ -260,6 +261,7 @@ export async function create(ctx) {
     mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn, short && mine ? T.hdr : null, first ? -1 : still); mark('grade'); if (viewId && mine) debugView(); else { local.render(src, exposure, first ? 0 : still, own); grade.render(src, null, local); }
   }
 
+  let traced = null, rayW = 1, rayH = 1; /* phones with WebGPU: what the live rays have brought back, and the size it belongs to */
   let distant = false, late = false, stale = false; const NO_RAYS = new THREE.Vector4(0, 0, 0, -1);
   function drawDistant() {
     const ao = G.uAOTex.value, rays = G.uRtfxOn.value, held = G.uPull.value, far = it => it.seen && (it.mesh.userData.far || it.mesh.userData.sky); G.uAOTex.value = white; G.uRtfxOn.value = NO_RAYS; G.uPull.value = 1;
@@ -297,8 +299,9 @@ export async function create(ctx) {
   }
   /** phones: everything in one pass over cleared memory, so that the graphics chip never has to fetch or store a picture in between: solid things, leaves and mesh, sky, what lies on surfaces, panes from far to near, what stands in front of them */
   function once() {
-    const draw = list => { for (const it of list) if (it.seen) one(it, cam, it.mesh.material); }; arg.still = still; taa.follow(); pull();
+    const draw = list => { for (const it of list) if (it.seen) one(it, cam, it.mesh.material); }; arg.still = still; taa.follow(); pull(); const live = ctx.wg?.rays, seen = live && !first ? live.image : null; if (ctx.wg) { traced ??= Object.assign(new THREE.ExternalTexture(), { name: 'rays' }); traced.sourceTexture = seen ? ctx.wg.layer.adopt(seen) : null; G.uRays.value = seen ? traced : null; G.uRaysAt.value.set(rayW, rayH, seen ? 1 : 0, 0); }
     mark('scene'); renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); draw(lists.opaque); for (const l of [lists.blend, lists.glass, lists.over]) if (l.length) { l.sort(back); draw(l); }
+    if (live) { mark('rays'); live.trace({ mirror: ctx.wg.texture(T.hdr.textures[1]), w: inW, h: inH, first, still }); rayW = inW / (live.scale || 2); rayH = inH / (live.scale || 2); } // read by the next frame
     mark('taa'); taa.render(still, first || memory < .5, lensN, aa, grown ? Math.min(memory, 6) : memory, null, step); run('afterTAA'); post(self.over || T.output); signGlow.after();
     if (lists.overlay.length || hooks.overlay.length) { renderer.setRenderTarget(null); renderer.clear(false, true, false); cam.projectionMatrix.elements[8] += 2 * G.uJitter.value.x / inW; cam.projectionMatrix.elements[9] += 2 * G.uJitter.value.y / inH; lists.overlay.sort(back); draw(lists.overlay); run('overlay'); }
     mark(null); grown = false; sizes.trim();

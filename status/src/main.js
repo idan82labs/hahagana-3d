@@ -14,8 +14,8 @@ const MODULES = [ // [key, path] – created in this order; `pipeline`, `materia
   ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['gpu', './gpu/index.js'], ['ui', './ui/index.js'], ['far', './world/far.js', true], // true: nobody waits for it; 20 MB of pictures must not hold up the controls
 ];
 const without = k => MODULES.splice(MODULES.findIndex(m => m[0] === k), 1);
-// phones have no room for the ray hierarchy and what is built on it; there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
-if (lean) { for (const k of ['rt', 'rtfx', 'photo', 'gpu']) without(k); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
+// phones have no room for the ray hierarchy and what is built on it (with WebGPU they do: src/wg/rays); there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
+if (lean) { for (const k of ['rtfx', 'photo', 'gpu']) without(k); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
 const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);
 const saved = k => { try { return localStorage.getItem(k); } catch { return null; } }; // storage can be blocked (embedded page, private window)
 const boot = document.getElementById('boot'), problems = (window.__PROBLEMS = []);
@@ -26,7 +26,7 @@ async function main() {
   const wg = Q.get('wg') === '1' ? await (await import('./wg/index.js')).open(canvas, { report, why: t => report('webgpu', t) }) : null; // the whole frame in WebGPU (src/wg/README.md)
   const renderer = new THREE.WebGLRenderer({ canvas, ...(wg ? { context: wg.gl } : {}), antialias: false, alpha: false, stencil: false, depth: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') || Q.has('cam') });
   if (lean && Q.get('brake') !== '0') brake(renderer.getContext()); renderer.debug.onShaderError = (g, p, vs, fs) => report('shader', [g.getProgramInfoLog(p), g.getShaderInfoLog(vs), g.getShaderInfoLog(fs)].filter(Boolean).join(' | ').slice(0, 900) || 'not linked'); renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
-  wg?.join(renderer); const assets = createAssets(renderer);
+  wg?.join(renderer); if (lean && !wg) without('rt'); const assets = createAssets(renderer);
   const [levels, shots, matDefs, offices, frameDef] = await Promise.all([assets.json('data/levels.json'), assets.json('data/shots.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json')]);
   const chosen = !broke && saved('status.quality'), tier = Q.get('q') || (guard.weak() && chosen !== 'low' ? 'medium' : chosen) || 'auto', autoTier = guessTier(renderer.getContext()); let qNow = null; // one object per tier: modules ask for it many times per frame
   const store = createStore({ ...DEFAULTS, lang: Q.get('lang') || saved('status.lang') || DEFAULTS.lang, quality: tier });

@@ -3,6 +3,7 @@ import { COMMON } from './common.glsl.js';
 import { GLASS_OPTICS, GLASS_PANE, PANE_SKY, SUN_TAP, TYPES } from './glass_optics.glsl.js';
 import { vec } from '../sky/gpu.js';
 import { BEYOND } from '../exposure.js';
+import { MIRRORED } from './mirror.glsl.js';
 
 /** uber vertex stage + what a pane needs. uGlassTab: 6 texels per material row, see row() in glass.js */
 export const glassVertex = uber => `#define main uber_main
@@ -258,16 +259,24 @@ void main() {
  *  light, the world outside from the sky, the skyline and the sun. What needs the picture behind the pane is left out: the shift of a thick plate, the blur behind frosted spots (they are milky instead), the hue of the tint */
 export const glassLite = ({ SKY }) => `${IN}${SKY}${SUN_TAP}${ENV}${BEYOND}${ON_PANE}
 layout(location=0) out vec4 o;
-void main() {
+${MIRRORED}void main() {
   Pane s = pane(); int kind = int(vGd.x + .5); vec3 R, T, L, r = reflect(s.rd, s.n), near = vec3(0.); glassRT(s.c, kind, s.side > 0. ? vGa.rgb : vGb.rgb, vGa.rgb, vGc.rgb, R, T); float hit = 0., cover = 0., t = luma(T); vec2 S = vPane.xy;
   vec3 E = skyIrradiance(s.ng) * .92; float ns = dot(s.ng, uSunDir); if (ns > 0. && vInside < .5 && uSunE.g > 0.) E += uSunE * ns * sunTap(vW + s.ng * .03 + uSunDir * .05);
-  if (s.room && vRoom.x >= 0.) L = vRoom; else if (s.room) L = E * .1 * INV_PI; else { L = mirrorEnv(vW, r, 0., hit); float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465; if (hit > 5e4 && x < a + f) { vec3 q = uSunE / (PI * a * a); L += q * (min(1., 2e4 / max(luma(q), 1e-6)) * (1. - smoothstep(a - f, a + f, x))); } }   // the disc of the sun itself
+  vec4 ray = vec4(0.);
+#ifdef MIRROR
+  ray = rayed(vW, dFdx(vW), dFdy(vW));
+#endif
+  if (ray.a > .99) L = vec3(0.); else if (s.room && vRoom.x >= 0.) L = vRoom; else if (s.room) L = E * .1 * INV_PI; else { L = mirrorEnv(vW, r, 0., hit); float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465; if (hit > 5e4 && x < a + f) { vec3 q = uSunE / (PI * a * a); L += q * (min(1., 2e4 / max(luma(q), 1e-6)) * (1. - smoothstep(a - f, a + f, x))); } }   // the disc of the sun itself; the rays bring their own
+  L = mix(L, ray.rgb, ray.a);
   vec3 d = vec3(dot(s.rd, s.u), dot(s.rd, s.v), 0.); d.z = max(sqrt(max(1. - dot(d.xy, d.xy), 0.)), .02);
   if (kind == 1 && s.side > 0.) { vec2 q = s.p + d.xy / d.z * .07, a = min(q, S - q); float e = min(a.x, a.y), k = e < 0. ? .35 : smoothstep(-.02, .16, S.y - q.y) * (.75 + .25 * smoothstep(0., .1, a.x)); near = vec3(.030, .052, .085) * INV_PI * E * vGc.rgb * k; cover = 1.; }   // panes in front of the slabs: a box 7 cm deep
   if (vBl.x > 0. && kind == 0) { vec4 b = blind(s.p, S, d, 9., s.fp, E * vGc.rgb, step(s.side, 0.)); near = b.rgb * b.a; cover = b.a; }
-  float mark = marking(s.p, s.fp), hung = kind == 0 && s.side < 0. ? cover : 0.; t *= 1. - cover; vec3 c = R * L * ((1. - mark * .6) * max(1. - 1.06 * hung, 0.)) + near * mix(T, vec3(1.), step(1e-3, hung));
+  float mark = marking(s.p, s.fp), hung = kind == 0 && s.side < 0. ? cover : 0., gloss = (1. - mark * .6) * max(1. - 1.06 * hung, 0.); t *= 1. - cover; vec3 c = R * L * gloss + near * mix(T, vec3(1.), step(1e-3, hung));
   if (mark > 0.) { c += T * (vFrost.x >= 0. ? vFrost * 1.45 : E * .12) * mark; t *= 1. - mark; }
   if (vGe.w > .5 && S.x > 0. && s.dist < 60.) { float st = length(d.xy); vec2 q = s.p + d.xy * (vGb.w * inversesqrt(1. - st * st * .43283) / 1.52), a = min(q, S - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y)); c = mix(c, vGe.rgb * (vInside > .5 && vRoom.x >= 0. ? vRoom * 1.4 : E * .5 * INV_PI), e); t *= 1. - e; }   // cut edge: a deep green line
-  float du = vGd.y * uGlassPar.y; if (du > 0. && S.x > 0. && s.dist < 60.) { float k = saturate(dirt(s.p, S, s.fp) * du * (1. - .8 * uWet)) * (1. - hung); c = c * (1. - k) + k * vec3(.52, .49, .44) * E * INV_PI * (s.side > 0. ? vec3(1.) : vGc.rgb); t *= 1. - k; }
+  float du = vGd.y * uGlassPar.y; if (du > 0. && S.x > 0. && s.dist < 60.) { float k = saturate(dirt(s.p, S, s.fp) * du * (1. - .8 * uWet)) * (1. - hung); gloss *= 1. - k; c = c * (1. - k) + k * vec3(.52, .49, .44) * E * INV_PI * (s.side > 0. ? vec3(1.) : vGc.rgb); t *= 1. - k; }
   float pull = uPull < 1. && !here(vW) ? uPull : 1.; c *= pull; if (s.dist > 20.) c = applyAerial(c, vW) - (1. - pull * (1. - t)) * applyAerial(vec3(0.), vW); o = vec4(min(max(c, vec3(0.)), vec3(3e4)), clamp(t, 0., 1.));
+#ifdef MIRROR
+  oMirror = rayFor(r, luma(R) * gloss, 0., s.side > 0. ? 2u : 3u);
+#endif
 }`;

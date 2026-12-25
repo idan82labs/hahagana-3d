@@ -27,6 +27,8 @@ export const G = {
   uOfficeTex: { value: null }, uOfficeCount: { value: 1 },
   // --- material table + texture arrays (render/materials.js)
   uMatTex: { value: null }, uPaletteTex: { value: null }, uAlbedoArr: { value: null }, uNormalArr: { value: null }, uArhArr: { value: null },
+  // --- phones with WebGPU: mirror images that the live rays have traced for the frame before (glsl/mirror.glsl.js); x y size, z how much of them is taken
+  uRays: { value: null }, uRaysAt: { value: new THREE.Vector4() },
   // --- weather
   uWet: { value: 0 },
 };

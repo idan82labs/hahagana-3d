@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { G } from '../render/globals.js';
 import { COMMON } from '../render/glsl/common.glsl.js';
 import { RT, rtUniforms as U } from './trace.glsl.js';
-import { PAINT_ROW } from './flags.js';
+import { PAINT_ROW, stageOf } from './flags.js';
 
 const SIZE = 360, X0 = 38 - SIZE / 2, Z0 = -14 - SIZE / 2, HN = 512, LOW = -60, HIGH = 140; // square around the building, world metres
 const PLACES = [[X0, Z0, SIZE], [-44, -56, 128]]; // layers of the picture: corner and side (m). The second holds the junction, the zebra crossings and the plaza
@@ -57,7 +57,7 @@ export function createGround(ctx, { call, heights, job }) {
 
   // after the shadows of a frame are drawn: one band per frame, first of the one layer, then of the other; mip levels when the last one is done
   pipeline?.addPass?.('cascade', a => { if (a.index === G.uShadowCount.value - 1) dirty = true; });
-  pipeline?.addPass?.('afterOpaque', () => {
+  pipeline?.addPass?.(stageOf(ctx), () => {
     if (!light || !lit || U.uRtTex.value === null) return; if (band < 0) { const k = key(); if (k !== sig || dirty) { sig = k; dirty = false; band = 0; } else return; }
     const n = bands(), h = Math.ceil(N / n), old = renderer.getRenderTarget(); light.uniforms.uAlb.value = alb.texture;
     for (let left = ctx.deterministic ? 2 * n : 1; left--;) {

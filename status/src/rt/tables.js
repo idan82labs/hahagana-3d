@@ -47,5 +47,5 @@ let noMap = null; /** the lamp maps of the material system may be replaced at an
 export function shareLight(U, M, place, baked, level) {
   const V = M.uniforms, t = V.uGlassT.value; for (const k of ['uOutTex', 'uOutXf', 'uOutCol', 'uCeil', 'uCeilXf', 'uCeilTexel']) if (V[k]?.value) U[k].value = V[k].value;
   U.uRtGlassT.value.set(t.x, t.y, t.z); U.uRtLevel.value.forEach((l, i) => l.set(V.uLevelY.value[i], V.uLevelOpen.value[i], place(i), V.uCeilOn.value[i]));
-  const on = baked?.lm.x > .5 && baked.tex.value; U.uRtLmPar.value.set(on ? 1 : 0, on ? baked.lm.y : 0, level, 0); noMap ??= U.uRtLm.value; U.uRtLm.value = on ? baked.tex.value : noMap; if (on) { baked.scale.value.forEach((s, i) => U.uRtLmScale.value[i].copy(s)); baked.tint?.value.forEach((t, i) => U.uRtLmTint.value[i].copy(t)); } // never the deleted map of a floor that was left
+  const on = baked?.lm.x > .5 && baked.tex.value; U.uRtLmPar.value.set(on ? 1 : 0, on ? baked.lm.y : 0, level, on && !baked.lm.z ? -1 : 0); /* w -1: both layouts of the offices share one map (phones) */ noMap ??= U.uRtLm.value; U.uRtLm.value = on ? baked.tex.value : noMap; if (on) { baked.scale.value.forEach((s, i) => U.uRtLmScale.value[i].copy(s)); baked.tint?.value.forEach((t, i) => U.uRtLmTint.value[i].copy(t)); } // never the deleted map of a floor that was left
 }

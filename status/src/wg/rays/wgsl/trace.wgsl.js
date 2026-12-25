@@ -1,7 +1,6 @@
 // Nearest hit in the hierarchies that the Rust engine builds (engine/crates/rt-wasm: cells.rs has the bits, trace.rs the same walk on the processor, src/rt/trace.glsl.js the one in WebGL).
 // A cell is 32 bytes: a node with four boxes, two triangles or an instance. Everything of a cell lies side by side, so a step costs one read of a cache line.
-// Written for groups of 32 rays that run in step (Apple): first all go down through nodes until everybody has a leaf, then the triangles, instead of both in every turn of the loop.
-//   walk({ name, stack, loop: 'while' | 'if' | 'persist', shared, sort, count })  -> text of `fn name(ro: vec3f, rd: vec3f, tmax: f32, near: f32) -> Found`; needs `cells` and `F` (Frame: grid, walk); LEAVES has the holes in crowns
+//   walk({ name, stack, loop: 'if' | 'while' | 'both', shared, sort, count })  -> text of `fn name(ro: vec3f, rd: vec3f, tmax: f32, near: f32) -> Found`; needs `cells` and `F` (Frame: grid, walk); LEAVES has the holes in crowns
 //   groundWay(ro, rd, tmax) -> way to the ground (height field, src/rt/ground.js) or -1; needs `height`, `lin`
 
 export const CELLS = /* wgsl */`
@@ -93,7 +92,7 @@ const START = /* wgsl */`at = F.walk.y; if (at == 0u) { at = F.walk.x; } else if
 
 /** stack entries: the index is masked where the size is a power of two, then the compilers leave out their own check. shared: the stack lies in the memory of the group (needs `lane`, the number of the ray in it), otherwise every ray has its own */
 function own(text, stack, shared) { const i = Number.isInteger(Math.log2(stack)) ? `(sp & ${stack - 1}u)` : 'sp', at = shared ? `stacks[lane * ${stack}u + ${i}]` : `stack[${i}]`; return text.replace(/STORE\((.*?)\);/g, `${at} = $1;`).replace(/LOAD/g, at).replace(/STACK/g, `${stack}u`); }
-/** all rays go down until each of them has triangles in front of it (or is done), then the triangles of the whole leaf */
+/** 'while': all rays go down until each of them has triangles in front of it (or is done), then the triangles of the whole leaf */
 const phases = (tick, sort) => /* wgsl */`
     while (((at >> 20u) & 7u) > 5u && i < F.walk.z) {
       let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; i++;
@@ -105,38 +104,41 @@ const phases = (tick, sort) => /* wgsl */`
       ${PAIR} ${tick('y')}
       if (((at >> 20u) & 7u) == 1u) { at = 0u; ${POP} break; } at -= 0xfffffu;
     }`;
-export function walk({ name = 'walk', stack = 32, loop = 'while', count = false, shared = 0, sort = true } = {}) {
+/** 'if': every ray does one step of its own kind per turn. The fastest on Apple M1 (55 against 42 million rays/s for a facade, 25 against 18 in a lobby) */
+const single = (tick, sort) => /* wgsl */`
+    let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; let kind = (at >> 20u) & 7u; i++;
+    if (kind == 7u) { ${NODE(sort)} ${tick('x')} } else if (kind == 6u) { ${ENTER} ${tick('z')} } else { ${PAIR} ${tick('y')} at = select(0u, at - 0xfffffu, kind > 1u); }
+    if (at == 0u) { ${POP} }`;
+/** 'both': a node, and if there are triangles behind it, these in the same turn */
+const both = (tick, sort) => /* wgsl */`
+    if (((at >> 20u) & 7u) == 7u) { let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; i++; ${NODE(sort)} ${tick('x')} }
+    let kind = (at >> 20u) & 7u; if (kind != 0u && kind != 7u) { let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; i++; if (kind == 6u) { ${ENTER} ${tick('z')} } else { ${PAIR} ${tick('y')} at = select(0u, at - 0xfffffu, kind > 1u); } }
+    if (at == 0u) { ${POP} }`;
+const TURN = { while: phases, if: single, both };
+export function walk({ name = 'walk', stack = 32, loop = 'if', count = false, shared = 0, sort = true } = {}) {
   const tick = k => (count ? `counts.${k}++;` : '');
-  // 'if': every ray does one step of its own kind per turn
-  const turns = loop === 'if' ? /* wgsl */`
-  for (var i = 0u; i < F.walk.z && at != 0u; i++) {
-    let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; let kind = (at >> 20u) & 7u;
-    if (kind == 7u) { ${NODE(sort)} ${tick('x')} } else if (kind == 6u) { ${ENTER} ${tick('z')} continue; } else { ${PAIR} ${tick('y')} at = select(0u, at - 0xfffffu, kind > 1u); }
-    if (at == 0u) { ${POP} }
-  }` : `
-  var i = 0u;
-  while (at != 0u && i < F.walk.z) {${phases(tick, sort)}
-  }`;
   return own(/* wgsl */`${shared ? `var<workgroup> stacks: array<u32, ${stack * shared}>;` : ''}
 fn ${name}(ro: vec3f, rd: vec3f, tmax: f32, near: f32${shared ? ', lane: u32' : ''}${count ? ', tally: ptr<function, vec4u>' : ''}) -> Found {
   ${shared ? '' : `var stack: array<u32, ${stack}>;`} var sp = 0u; let G = F.grid; const OUT = 0xffffu; ${count ? 'var counts = vec4u(0u);' : ''}
   var best = tmax; var prim = NONE; var inst = 0u; var wt = vec2f(0.0); var pane = FAR; var at = 0u; ${START}
-  var now = 0u; var level = OUT; var o = (ro - G.xyz) * G.w; var d = rd * G.w; var r = local(o, d);${turns}
+  var now = 0u; var level = OUT; var o = (ro - G.xyz) * G.w; var d = rd * G.w; var r = local(o, d); var i = 0u;
+  while (at != 0u && i < F.walk.z) {${TURN[loop](tick, sort)}
+  }
   ${count ? '*tally = counts;' : ''}
   return Found(best, prim, inst, wt, pane);
 }`, stack, shared);
 }
-/** The same walk in a loop over all rays: whoever is done takes the next ray of the list while the others of its group go on. Text of a whole entry point; begin(i): `ro`, `rd`, tmax from number i, end(i): what to do with the hit; at least `turns` groups of steps between two looks for new rays */
-export function persistent({ stack = 32, sort = true, wg = 64, begin, end, bindings }) {
+/** The same walk in a loop over all rays: whoever is done takes the next ray of the list while the others of its group go on. Text of a whole entry point; begin: `ro`, `rd`, tmax from the number `ray`, end: what to do with the hit, total: how many rays there are */
+export function persistent({ stack = 32, sort = true, wg = 64, turn = 'if', begin, end, total }) {
   return own(/* wgsl */`
 @compute @workgroup_size(${wg}) fn main() {
-  var stack: array<u32, ${stack}>; var sp = 0u; let G = F.grid; const OUT = 0xffffu; const near = 0.0; var ro: vec3f; var rd: vec3f; var g = -1.0; let total = min(rayCount(), arrayLength(&hits));
-  var best = 0.0; var prim = NONE; var inst = 0u; var wt = vec2f(0.0); var pane = FAR; var at = 0u; var now = 0u; var level = OUT; var o: vec3f; var d: vec3f; var r: Local; var i = 0u; var ray = NONE;
+  var stack: array<u32, ${stack}>; var sp = 0u; let G = F.grid; const OUT = 0xffffu; const near = 0.0; var ro: vec3f; var rd: vec3f; var g = -1.0; let total = ${total};
+  var best = 0.0; var prim = NONE; var inst = 0u; var wt = vec2f(0.0); var pane = FAR; var at = 0u; var now = 0u; var level = OUT; var o: vec3f; var d: vec3f; var r: Local; var i = 0u; var ray = NONE; var place = 0u;
   loop {
     if (at == 0u || i >= F.walk.z) {
       if (ray != NONE) { ${end} } ray = atomicAdd(&next, 1u); if (ray >= total) { break; }
-      ${begin} prim = NONE; inst = 0u; wt = vec2f(0.0); pane = FAR; sp = 0u; now = 0u; level = OUT; i = 0u; o = (ro - G.xyz) * G.w; d = rd * G.w; r = local(o, d); ${START}
-    }${phases(() => '', sort)}
+      ${begin} prim = NONE; inst = 0u; wt = vec2f(0.0); pane = FAR; at = 0u; sp = 0u; now = 0u; level = OUT; i = 0u; o = (ro - G.xyz) * G.w; d = rd * G.w; r = local(o, d); ${START}
+    }${TURN[turn](() => '', sort)}
   }
 }`, stack, 0);
 }
