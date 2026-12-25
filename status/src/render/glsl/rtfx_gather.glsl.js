@@ -132,7 +132,8 @@ void main() {
  *  Resting view: a true average per pixel. Moving view: the place of the same bit of surface in the last frame.
  *  Outside, x of out 1 is something else: how much of the sky the pixel sees. With F = light of the free sky and f = what the ray would have brought if nothing had been in its way, a ray counts as what it has brought - x (f - F). The mean
  *  is the same whatever x is, the noise is not: where nothing hides the sky (x = 1) every single ray gives exactly F, colour and all. Half hidden: a third less noise in brightness, half as much in colour. What is left of the
- *  colour noise goes because the average starts from the colour (not the brightness) of the last result, which the blur has been over */
+ *  colour noise goes because the average starts from the colour (not the brightness) of the last result, which the blur has been over. The same inside: lamps are warm and daylight is blue, so a ray more or less into the daylight
+ *  at the end of a corridor changes the colour far more than the brightness, and the width of the blur goes by the brightness */
 export const gatherTime = () => /* glsl */`${HEAD}${GEO}${FREE}
 uniform sampler2D uRad, uTop, uH0, uH1, uGeoOld; uniform highp sampler2DArray uWas; uniform mat4 uPrevJ, uPrevJInv; uniform vec3 uPrevCam;
 uniform vec4 uAcc;                   // x 1 = there is a history, y longest average, z rays per cell in this frame, w 1 = the view rests and the history has the same size
@@ -148,7 +149,7 @@ void main() {
         vec4 z = texelFetch(uH0, q, 0); if (z.a <= 0.) continue; h0 += z * w; h1 += texelFetch(uH1, q, 0) * w; s += w; if (w > best) { best = w; at = q << uHalf.y; } }
       if (s > .02) { h0 /= s; h1 /= s; N = h0.a * min(1., s * 2.); } } } }
   N = min(N, uAcc.y); ivec2 c = p >> uGrid.xy; vec4 s = cellPixel(c) == p ? texelFetch(uRad, c, 0) / uAcc.z : vec4(0.);
-  if (place == 1 && N > 0. && N < 160.) { vec3 z = texelFetch(uWas, ivec3(at, 1), 0).rgb; float y = luma(z), y0 = luma(h0.rgb); if (y > 0. && y0 > 0.) h0.rgb = mix(h0.rgb, z * (y0 / y), min(2. - N / 80., 1.)); }
+  if (N > 0. && N < 160.) { vec3 z = texelFetch(uWas, ivec3(at, 1), 0).rgb; float y = luma(z), y0 = luma(h0.rgb); if (y > 0. && y0 > 0.) h0.rgb = mix(h0.rgb, z * (y0 / y), min(2. - N / 80., 1.)); }
   if (s.a > 0.) {
     vec4 x = texelFetch(uTop, c, 0) / uAcc.z; vec2 way = x.xy;
     if (place == 1) {

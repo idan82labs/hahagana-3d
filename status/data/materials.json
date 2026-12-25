@@ -7580,7 +7580,7 @@
  "people_bottom_denim": {
   "set": "fabric_hopsack",
   "tile": 0.065,
-  "color": "#42587a",
+  "color": "#4d586b",
   "rough": 0.92,
   "roughTex": 1,
   "metal": 0,
@@ -7597,25 +7597,25 @@
   "detail": false,
   "grain": false,
   "variants": [
-   "#42587a",
-   "#5c7699",
-   "#303d52",
-   "#86a0bb",
+   "#4d586b",
+   "#66758d",
+   "#353d4b",
+   "#87a0b9",
    "#2b3037",
-   "#4b6485",
+   "#566378",
    "#9fb2c6",
-   "#394b66"
+   "#414b5b"
   ],
   "avg": [
-   0.0359,
+   0.0489,
    0.0643,
-   0.1283
+   0.0969
   ]
  },
  "people_dress": {
   "set": "canvas",
   "tile": 0.1,
-  "color": "#33455f",
+  "color": "#3b4554",
   "rough": 0.82,
   "roughTex": 1,
   "metal": 0,
@@ -7632,7 +7632,7 @@
   "detail": false,
   "grain": false,
   "variants": [
-   "#33455f",
+   "#3b4554",
    "#744a45",
    "#e9e0d0",
    "#4d6153",
@@ -7642,9 +7642,9 @@
    "#7a4a5c"
   ],
   "avg": [
-   0.0281,
+   0.0371,
    0.0505,
-   0.0972
+   0.0753
   ]
  },
  "people_far": {
@@ -7672,7 +7672,7 @@
   "atlas": "atlas_people",
   "tile": 1,
   "color": "#ffffff",
-  "rough": 0.52,
+  "rough": 0.62,
   "roughTex": 1,
   "metal": 0,
   "normal": 0.8,
@@ -7830,7 +7830,7 @@
   "variants": [
    "#66757e",
    "#ece8e0",
-   "#33425a",
+   "#394251",
    "#a3a59f",
    "#78866a",
    "#9b6450",
@@ -7901,7 +7901,7 @@
    "#c4d4e4",
    "#f4f2ee",
    "#e9d5d0",
-   "#46566e",
+   "#4c566a",
    "#8fa3b8",
    "#f4f2ee",
    "#d5dbe0",
@@ -8493,11 +8493,11 @@
  "rug_beige": {
   "set": "rug_beige",
   "tile": 1,
-  "color": "#e7dbcc",
+  "color": "#d7ccbd",
   "rough": 0.96,
   "roughTex": 1,
   "metal": 0,
-  "normal": 1,
+  "normal": 0.8,
   "spec": 0.3,
   "coat": 0,
   "coatRough": 0.05,
@@ -8510,9 +8510,9 @@
   "detail": false,
   "grain": false,
   "avg": [
-   0.5667,
-   0.5024,
-   0.4282
+   0.5168,
+   0.4592,
+   0.387
   ]
  },
  "screen_off": {
@@ -11142,7 +11142,7 @@
  "veh_lens_red": {
   "set": null,
   "tile": 1,
-  "color": "#c21511",
+  "color": "#f51a12",
   "rough": 0.03,
   "roughTex": 0,
   "metal": 0,
@@ -11156,7 +11156,23 @@
    "glass"
   ],
   "slot": null,
-  "opacity": 0.5
+  "opacity": 0.5,
+  "glass": {
+   "r0": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "b0": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "thick": 0.003,
+   "tilt": 0,
+   "wave": 0,
+   "smudge": 0
+  }
  },
  "veh_mudflap": {
   "set": null,
@@ -11209,7 +11225,7 @@
  "veh_plate_yellow": {
   "set": null,
   "tile": 1,
-  "color": "#f0b70f",
+  "color": "#f7dc0e",
   "rough": 0.38,
   "roughTex": 0,
   "metal": 0,
@@ -11318,6 +11334,42 @@
   "flags": [],
   "slot": null
  },
+ "veh_tail": {
+  "set": null,
+  "tile": 1,
+  "color": "#c04a3e",
+  "rough": 0.26,
+  "roughTex": 0,
+  "metal": 0.3,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null
+ },
+ "veh_tail_guide": {
+  "set": null,
+  "tile": 1,
+  "color": "#f2dcd6",
+  "rough": 0.3,
+  "roughTex": 0,
+  "metal": 0,
+  "normal": 1,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": {
+   "color": "#ff2a1a",
+   "knits": 6,
+   "channel": "vehicle"
+  },
+  "flags": [],
+  "slot": null
+ },
  "veh_taxi_sign": {
   "set": null,
   "tile": 1,
@@ -11371,13 +11423,13 @@
   "slot": null
  },
  "veh_tyre": {
-  "set": "microtex",
-  "tile": 0.3,
-  "color": "#1e1e20",
+  "set": "veh_tyre",
+  "tile": 0.5,
+  "color": "#4a4a4c",
   "rough": 0.86,
   "roughTex": 1,
   "metal": 0,
-  "normal": 1.2,
+  "normal": 1,
   "spec": 0.4,
   "coat": 0,
   "coatRough": 0.05,
@@ -11390,9 +11442,9 @@
   "detail": false,
   "grain": false,
   "avg": [
-   0.0123,
-   0.0123,
-   0.0137
+   0.0256,
+   0.0256,
+   0.027
   ]
  },
  "veh_white_lens": {

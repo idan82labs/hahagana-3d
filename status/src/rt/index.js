@@ -34,7 +34,7 @@ export async function create(ctx) {
   const { renderer, assets, events, store, params } = ctx, levels = ctx.levels.levels, M = ctx.materials, det = !!ctx.deterministic;
   const wanted = () => +(params?.get('rt') ?? ctx.quality.rtGlass ?? 0) > 0, soonest = ms => performance.now() + (det ? 0 : ms), levelIndex = l => M.levelIndex(l);
   let eng = null, starting = null, jobs = 0, dirty = false, live = false, done; const ready = new Promise(ok => { done = ok; });
-  const stats = { on: false, worker: '', triangles: { static: 0, room: 0, placed: 0 }, ms: { static: 0, room: 0 }, room: -1, dropped: 0 };
+  const stats = { on: false, worker: '', triangles: { static: 0, room: 0, placed: 0 }, ms: { static: 0, room: 0 }, room: -1, /** how often the content of the room has changed (not only what is near the camera) */ rooms: 0, dropped: 0 };
   /** work that a reproducible screenshot has to wait for */
   const job = (name, run) => assets.track(`rt:${name}:${++jobs}`, () => Promise.resolve().then(run).then(() => {}).catch(e => ctx.report?.('rt ' + name, e)));
   /** builds that wait: `ms` after the latest change, so that files that arrive one after the other are taken together, but at most `most` after the first */
@@ -64,6 +64,8 @@ export async function create(ctx) {
     if (!g.attributes.aMat) g = mergeParts([{ geometry: g, material: M.matIndex(material?.name || 'default', material) }], { color: true });
     const a = g.attributes; return { position: a.position.array, normal: a.normal?.array, index: g.index?.array, ids: a.aMat.data.array, uv: a.uv?.array, color: a.color?.array };
   }
+  /** the coarsest models of small plants are cards that are in the light all over, but between the leaves of the finest it is dark: they get the mean occlusion of that one, or a bed of lavender is twice as bright in a mirror */
+  function shaded(a, g) { const p = partOf(g), C = p.color; if (!(a.deep > 0) || !C || !/^leaf/.test(g.userData.kind)) return p; let s = 0; for (let i = 3; i < C.length; i += 4) s += C[i]; const k = (a.deep + .1) * 255 * (C.length / 4) / Math.max(s, 1); return k > .97 ? p : { ...p, color: C.map((v, i) => (i % 4 === 3 ? v * k : v)) }; }
   /** proxies come without the "inside the building" bit of the drawn meshes (markInside in materials.js). Returns the share of vertices inside */
   const marked = new WeakMap(); function markInside(g, level) {
     if (marked.has(g)) return marked.get(g); const P = g.attributes.position.array, N = g.attributes.normal?.array, I = g.attributes.aMat?.data.array, c = P.length / 3, k = .12 / 32767; let n = 0;
@@ -152,7 +154,7 @@ export async function create(ctx) {
   async function copies(items, budget, fine = false) {
     const index = new Map(), names = [], data = new Float32Array(items.length * 12); let fresh = [], o = 0; const send = async () => { const things = fresh; fresh = []; if (things.length) await eng.call('keep', { things }); };
     for (const { a, it: [x, y, z, rot, s, variant, wd, no], up, weight, word, mid } of items) {
-      const key = mid ? `${a.path}#1` : a.path; if (!index.has(key)) { index.set(key, index.size); names.push(key); if (!assetsSent.has(key)) { assetsSent.add(key); fresh.push([key, (mid ? a.mid : a.low).map(g => partOf(g))]); if (fresh.length > 23) await send(); } }
+      const key = mid ? `${a.path}#1` : a.path; if (!index.has(key)) { index.set(key, index.size); names.push(key); if (!assetsSent.has(key)) { assetsSent.add(key); fresh.push([key, (mid ? a.mid : a.low).map(g => shaded(a, g))]); if (fresh.length > 23) await send(); } }
       if (!(o % 768) && due()) await pause();
       const [sx, sy, sz] = scaled(a, s, wd);
       data[o] = index.get(key); data[o + 1] = x; data[o + 2] = z + up; data[o + 3] = -y; data[o + 4] = rot * Math.PI / 180; data[o + 5] = sx; data[o + 6] = sy; data[o + 7] = sz; data[o + 8] = weight; data[o + 9] = seedOf(x, y, no); data[o + 10] = variant & 7; data[o + 11] = word; o += 12;
@@ -215,7 +217,7 @@ export async function create(ctx) {
       for (const { h, a, it } of instances(level)) { const r = a.r * it[4]; if (r < .12 && !a.glow) continue; items.push({ a, it, up: 0, weight: Math.max(r * r, .02), word: 32768 | h.office, mid: isPlant(a) }); if (isRound(a) || isWheel(a)) round.set(a, (round.get(a) || 0) + 1); }
       if (!list.length && !items.length) return; const extra = keepRound(items, round) + keepNear(items, level) + keepPeople(items), { out, ms } = await eng.call('build', { list, copies: await copies(items, (ROOM[ctx.quality.name] || ROOM.high) + extra, true), passes: 0, lights, offices: Uint8Array.from({ length: G.uOfficeCount.value }, (_, i) => G.uOfficeTex.value.image.data[i * 4]) });
       const blas = await load(out); if (blas === null) return; const old = room; room = { level, sig, base, thing: put({ shape: { id: blas, key: `room${++jobs}`, users: 1, tris: 0 }, at: [0, levelY(level), 0, 0, 1], on: true, words: new Uint32Array([0, 0, level | 128 << 8, 0, 0, 0, 0, 0]), follow: null }) }; if (old) take(old.thing); if (!same) await writeLamps(); ctx.pipeline?.history?.soften(); // both rooms change in the same top level; the averages forget the old one
-      stats.triangles.room = out[3]; stats.triangles.near = extra; stats.ms.room = Math.round(ms); stats.room = level;
+      stats.triangles.room = out[3]; stats.triangles.near = extra; stats.ms.room = Math.round(ms); stats.room = level; if (!same) stats.rooms++;
     } finally { roomBusy = false; }
   }
 

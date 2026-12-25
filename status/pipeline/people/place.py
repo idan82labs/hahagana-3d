@@ -19,31 +19,32 @@ BODY, FREE_WAY, FROM_THINGS, FROM_CAMERA, FROM_TRAFFIC, REACH = .28, .90, .60, 3
 WALK = {"L07": "L06", "L08": "L06", "L09": "L06", "L10": "L06"} # storeys that share a plan
 
 # ================================================================ who stands where (heading: direction of the look, degrees from +x)
-# zone, level, office, group of (figure, x, y, heading, variant, tier); a group moves together. post: stands behind a counter, no way leads past it
+# zone, level, office, group of (figure, x, y, heading, variant, tier); a group moves together. Variant 0 is the blue one in every cloth: only a few wear it. post: stands behind a counter, no way leads past it
 WISHES = [
-    ("site", None, [("couple_w", -7.25, -12.55, 46, 0, 0), ("couple_m", -6.84, -12.93, 46, 0, 0)]), # on the island, about to cross: foreground of "the entrance", from behind
-    ("site", None, [("man_phone", -.95, 1.35, 226, 0, 0)]), # at the glass corner
-    ("site", None, [("man_walk", 3.10, -2.45, 178, 0, 0)]), # past the cafe
-    ("site", None, [("woman_walk", 9.40, -10.35, 176, 0, 0)]), # pavement of Bar-Yehuda
-    ("site", None, [("woman_old", -3.05, -7.65, 228, 0, 0)]), # waits at the kerb of the crossing
-    ("site", None, [("man_talk", 16.20, -1.95, 4, 0, 0), ("woman_talk", 17.40, -1.78, 192, 0, 0)]), # talking in front of the shops
+    ("site", None, [("couple_w", -7.25, -12.55, 46, 2, 0), ("couple_m", -6.84, -12.93, 46, 6, 0)]), # on the island, about to cross: foreground of "the entrance", from behind
+    ("site", None, [("man_phone", -.95, 1.35, 226, 1, 0)]), # at the glass corner
+    ("site", None, [("man_walk", 3.10, -2.45, 178, 6, 0)]), # past the cafe
+    ("site", None, [("woman_walk", 9.40, -10.35, 176, 1, 0)]), # pavement of Bar-Yehuda
+    ("site", None, [("woman_old", -3.05, -7.65, 228, 7, 0)]), # waits at the kerb of the crossing
+    ("site", None, [("man_talk", 16.20, -1.95, 4, 4, 0), ("woman_talk", 17.40, -1.78, 192, 5, 0)]), # talking in front of the shops
     ("site", None, [("woman_dress", 29.70, -1.90, 78, 5, 0)]), ("site", None, [("man_walk", 41.50, -2.75, 3, 4, 0)]), ("site", None, [("woman_walk", 52.60, -2.20, 181, 3, 0)]), # along the shops
-    ("site", None, [("woman_scarf", -2.90, 18.70, 292, 0, 0)]), # waits near the lobby
+    ("site", None, [("woman_scarf", -2.90, 18.70, 292, 1, 0)]), # waits near the lobby
     ("site", None, [("scrubs_m", 59.10, -48.80, -8, 0, 0), ("scrubs_f", 59.22, -49.50, -8, 0, 0)]), # far pavement, as in the dusk picture
     ("site", None, [("man_phone", 29.10, -51.75, 78, 4, 0)]), ("site", None, [("woman_old", 36.60, -51.20, 128, 3, 0)]), # bus stop
-    ("site", None, [("barista", -1.75, 3.05, 229, 0, 0)]), # serves the terrace
-    ("ground", "L00", [("reception", 7.47, 24.10, 180, 0, 0, "post")]), ("ground", "L00", [("man_talk", 5.68, 24.30, -6, 3, 0)]), # at the desk of the lobby
+    ("site", None, [("barista", -1.75, 3.05, 229, 4, 0)]), # serves the terrace
+    ("ground", "L00", [("reception", 7.47, 24.10, 180, 2, 0, "post")]), ("ground", "L00", [("man_talk", 5.68, 24.30, -6, 3, 0)]), # at the desk of the lobby
     ("ground", "L00", [("woman_walk", 3.70, 21.10, 12, 4, 0)]), ("ground", "L00", [("couple_w", 13.60, 29.05, 198, 5, 0)]), # comes in from the revolving door; on the way out of the lift lobby
-    ("ground", "L00", [("woman_dress", 11.95, 5.30, 88, 0, 0)]), ("ground", "L00", [("man_stand", 27.60, 8.95, 268, 0, 0)]), # at the counter of the cafe; in the gallery
-    ("roof", "L11", [("guest_m", 52.10, 4.10, 28, 0, 0), ("guest_w", 53.12, 4.62, 212, 0, 0)]), ("roof", "L11", [("man_talk", 57.30, 5.55, 100, 5, 0), ("woman_talk", 57.12, 6.78, 282, 5, 0)]),
-    ("balcony", "L04", [("rail_m", 21.10, .61, 270, 0, 0)]), ("balcony", "L07", [("woman_talk", 18.70, .72, 262, 3, 0)]), ("balcony", "L01", [("man_phone", 36.20, .42, 256, 6, 0)]),
+    ("ground", "L00", [("woman_dress", 11.95, 5.30, 88, 3, 0)]), ("ground", "L00", [("man_stand", 27.60, 8.95, 268, 4, 0)]), # at the counter of the cafe; in the gallery
+    ("roof", "L11", [("guest_m", 52.10, 4.10, 28, 0, 0), ("guest_w", 53.12, 4.62, 212, 1, 0)]), ("roof", "L11", [("man_talk", 57.30, 5.55, 100, 5, 0), ("woman_talk", 57.12, 6.78, 282, 7, 0)]),
+    ("balcony", "L04", [("rail_m", 21.10, .61, 270, 1, 0)]), ("balcony", "L07", [("woman_talk", 18.70, .72, 262, 3, 0)]), ("balcony", "L01", [("man_phone", 36.20, .42, 256, 6, 0)]),
 ]
 # whoever sits outside the offices: zone, level, (figure, point near the chair, variant)
-SEATED = [("site", None, "man_cafe_cup", (-4.38, 1.23), 0), ("site", None, "woman_cafe_talk", (-2.90, 1.02), 0), ("site", None, "woman_cafe_talk", (69.245, -4.238), 4), ("site", None, "man_cafe_cup", (68.413, -3.615), 3),
-          ("ground", "L00", "man_laptop", (5.93, 1.79), 0)]
+SEATED = [("site", None, "man_cafe_cup", (-4.38, 1.23), 0), ("site", None, "woman_cafe_talk", (-2.90, 1.02), 7), ("site", None, "woman_cafe_talk", (69.245, -4.238), 4), ("site", None, "man_cafe_cup", (68.413, -3.615), 3),
+          ("ground", "L00", "man_laptop", (5.93, 1.79), 3)]
 # offices: storey -> groups; two at one desk: the first on its chair, the second as a visitor
 OFFICES = {"L01": [("meet_w", "meet_m")], "L02": [("desk_type_m",), ("desk_phone",)], "L03": [("desk_lean", "meet_w"), ("desk_type_w",)], "L04": [("desk_type_m",), ("desk_lean",), ("desk_phone",)], "L05": [("desk_type_w",), ("desk_type_m",)],
            "L06": [("desk_type_w",), ("desk_phone",), ("desk_lean",)], "L07": [("desk_type_m",), ("desk_type_w",), ("desk_phone",)], "L08": [("desk_type_m",), ("desk_lean",)], "L09": [("desk_type_w",), ("desk_phone",), ("desk_type_m",)], "L10": [("desk_type_w",), ("desk_lean",)]}
+FIRST = {"desk_type_m": 3, "desk_type_w": 1, "desk_phone": 6, "desk_lean": 4, "meet_w": 2, "meet_m": 4} # colours of the first of each figure, every further one three on
 # seat -> chairs with that height, desk edge in front of the middle of the seat (m), greatest angle between chair and desk, screen in front of it, tables with room for the knees
 WORK, MEET, CAFE = ("desk_bench", "desk_exec"), ("desk_bench", "table_meeting", "table_meeting_s", "table_round_150", "table_round_120"), ("cafe_table_wood", "cafe_table_sq")
 FIT = {"desk_type_w": (("chair_task",), .135, .215, 6, True, WORK), "desk_type_m": (("chair_task",), .135, .215, 6, True, WORK), "desk_phone": (("chair_task",), .135, .225, 10, False, WORK), "desk_lean": (("chair_task",), .135, .30, 12, False, WORK),
@@ -285,7 +286,7 @@ def offices(log):
                     if best is None or note < best[0]: best = (note, o, lay, s, seats, side)
             if not best: log.append(f"LEFT OUT {group} on {level}: no seat"); continue
             _, o, lay, s, seats, side = best; taken.add(o["id"]); used[side] = used.get(side, 0) + 1
-            for fig, c in zip(group, seats): v = count.get(fig, 0); count[fig] = v + 1; out.append(item(fig, "office", level, c["p"], c.get("rot", 0), v * 3 % 8, 1, c.get("z", 0.0) or 0.0, o["id"], lay))
+            for fig, c in zip(group, seats): v = count.get(fig, 0); count[fig] = v + 1; out.append(item(fig, "office", level, c["p"], c.get("rot", 0), (v * 3 + FIRST[fig]) % 8, 1, c.get("z", 0.0) or 0.0, o["id"], lay))
     return out
 
 

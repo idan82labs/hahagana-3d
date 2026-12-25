@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 EYE, KEEP = 1.6, .32          # eye height, free radius around the viewer
 
 
+PALETTES = {'L07': 'sand olive graphite sand oak', 'L08': 'oak graphite oak olive sand', 'L09': 'graphite oak sand oak olive', 'L10': 'olive sand oak graphite oak'}
+
 def bays(run, plan, outline):
     """glass bays of a facade run: (middle point on the inner face, width), and the outward normal"""
     ax, ay = run['a']; bx, by = run['b']; l = math.hypot(bx - ax, by - ay); ux, uy = (bx - ax) / l, (by - ay) / l
@@ -93,6 +95,8 @@ def main():
             m = poly.representative_point() if not poly.contains(poly.centroid) else poly.centroid
             o = dict(index=len(res) + 1, id=oid, level=L, no=number(r['id']), area=r.get('area_printed') or round(r.get('area_gross') or r['area_poly']), poly=[[round(c, 3) for c in p] for p in r['poly']],
                      centroid=[round(m.x, 3), round(m.y, 3)], entry=entry or [round(m.x, 3), round(m.y, 3)], doors=[d['id'] for d in ds], facades=sides, views=v, layout_default='plan' if src != 'L01' else 'open')  # the brochure furnishes floors 2-10 only
+            c = PALETTES.get(L, '').split()                         # floors 7-10 share one drawn plan: other colours, so that they do not repeat each other behind the glass
+            if c and c[int(o['no']) - 1] != 'oak': o['palette_default'] = c[int(o['no']) - 1]
             if r.get('holes'): o['holes'] = r['holes']
             if not r.get('area_printed'): o['area_source'] = 'measured'
             if src != L: o['like'] = r['id']

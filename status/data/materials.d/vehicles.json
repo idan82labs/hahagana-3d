@@ -1,5 +1,5 @@
 {
- "_doc": "Vehicles. car_paint: colour per instance (variant 0-7), glass_car, headlight, taillight, car_trim, bus_grey, bus_red come from the seed. veh_drl, veh_taxi_sign, veh_bus_light, veh_led_amber shine with the lamp channel 'vehicle'.",
+ "_doc": "Vehicles. car_paint: colour per instance (variant 0-7), glass_car, headlight, taillight, car_trim, bus_grey, bus_red come from the seed. veh_drl, veh_tail_guide, veh_taxi_sign, veh_bus_light, veh_led_amber shine with the lamp channel 'vehicle'. veh_tail and veh_tail_guide lie behind the red cover veh_lens_red, which filters them: light colours. veh_tyre: the set of the same name (pipeline/site/vehicles/veh_tex.py).",
  "car_paint": {
   "set": null,
   "tile": 1.0,
@@ -17,13 +17,13 @@
   "slot": "paint"
  },
  "veh_tyre": {
-  "set": "microtex",
-  "tile": 0.3,
-  "color": "#1e1e20",
+  "set": "veh_tyre",
+  "tile": 0.5,
+  "color": "#4a4a4c",
   "rough": 0.86,
   "roughTex": 1.0,
   "metal": 0,
-  "normal": 1.2,
+  "normal": 1.0,
   "spec": 0.4,
   "coat": 0,
   "coatRough": 0.05,
@@ -266,7 +266,7 @@
  "veh_lens_red": {
   "set": null,
   "tile": 1.0,
-  "color": "#c21511",
+  "color": "#f51a12",
   "rough": 0.03,
   "roughTex": 0.0,
   "metal": 0,
@@ -280,7 +280,23 @@
    "glass"
   ],
   "slot": null,
-  "opacity": 0.5
+  "opacity": 0.5,
+  "glass": {
+   "r0": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "b0": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "thick": 0.003,
+   "tilt": 0,
+   "wave": 0,
+   "smudge": 0
+  }
  },
  "veh_red": {
   "set": null,
@@ -295,6 +311,42 @@
   "coatRough": 0.03,
   "sheen": 0,
   "emit": null,
+  "flags": [],
+  "slot": null
+ },
+ "veh_tail": {
+  "set": null,
+  "tile": 1.0,
+  "color": "#c04a3e",
+  "rough": 0.26,
+  "roughTex": 0.0,
+  "metal": 0.3,
+  "normal": 1.0,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": null,
+  "flags": [],
+  "slot": null
+ },
+ "veh_tail_guide": {
+  "set": null,
+  "tile": 1.0,
+  "color": "#f2dcd6",
+  "rough": 0.3,
+  "roughTex": 0.0,
+  "metal": 0,
+  "normal": 1.0,
+  "spec": 0.5,
+  "coat": 0,
+  "coatRough": 0.05,
+  "sheen": 0,
+  "emit": {
+   "color": "#ff2a1a",
+   "knits": 6,
+   "channel": "vehicle"
+  },
   "flags": [],
   "slot": null
  },
@@ -333,7 +385,7 @@
  "veh_plate_yellow": {
   "set": null,
   "tile": 1.0,
-  "color": "#f0b70f",
+  "color": "#f7dc0e",
   "rough": 0.38,
   "roughTex": 0.0,
   "metal": 0,

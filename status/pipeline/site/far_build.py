@@ -84,6 +84,12 @@ def lights(T, masts=False):
     P = np.array(P); d = np.hypot(*(P[:, :2] - CENTRE).T); k = (d > 160); P, d = P[k], d[k]; H = P[:, 2].copy(); P[:, 2] += T.z(P[:, 0], P[:, 1]) - drop(d); return (P.astype("f4"), H) if masts else P.astype("f4")
 
 
+def doubled(P):
+    """lamps that the model of the neighbourhood shows itself, with mast and light (they stay in the list: their place in it decides their colour; the map of light on the ground needs them)"""
+    from scipy.spatial import cKDTree
+    q = np.array([x["p"][:2] for x in json.loads((SITE / "objects.json").read_text())["street"] if x["asset"].startswith(("lamp_", "stadium"))]); return cKDTree(q).query(P[:, :2])[0] <= 26
+
+
 def shades(T):
     """rough blocks of what the neighbours' team draws and of STATUS itself: they only throw shadows on the far ground (footprints, foot height, top)"""
     from shapely.geometry import Polygon
@@ -119,7 +125,7 @@ def pack():
     order = np.argsort(np.floor(((np.arctan2(V[t].mean(1)[:, 1] - 14, V[t].mean(1)[:, 0] - 35) + 2 * np.pi) % (2 * np.pi)) / (np.pi / 3)) * 1e6 + np.hypot(V[t].mean(1)[:, 0], V[t].mean(1)[:, 1]) / 1e2, kind="stable"); t = t[order]       # six sectors, near to far
     sec = np.floor(((np.arctan2(V[t].mean(1)[:, 1] - 14, V[t].mean(1)[:, 0] - 35) + 2 * np.pi) % (2 * np.pi)) / (np.pi / 3)).astype(int); A["ter_p"] = V.astype("<f4"); A["ter_n"] = np.int8(np.round(np.c_[N, np.zeros(len(N))] * 127)); A["ter_i"] = t.astype("<u4"); A["ter_s"] = np.searchsorted(sec, np.arange(7)).astype("<u4")
     A["horizon"] = m["H"].astype("<f4"); c = np.load(CACHE / "work/city.npz"); A["city_p"] = c["p"].astype("<f4"); A["city_s"] = c["start"].astype("<u4"); A["city_r"] = c["rec"].astype("<f4"); A["city_c"] = c["col"]
-    z = np.load(CACHE / "work/trees.npz"); A["tree"] = np.c_[z["p"], z["h"]].astype("<f4"); A["tree_a"] = np.c_[np.clip(z["r"] / 12 * 255, 0, 255), z["s"], z["v"] * 255, tree_pick(z)].astype("u1"); A["fac"] = np.load(CACHE / "work/facades.npy"); A["lamp"] = lights(T); A["lampmap"] = lamp_map(A["lamp"]); A["shade_p"], A["shade_s"], A["shade_r"] = shades(T); A["hgt"] = heights(T).astype("<i2")
+    z = np.load(CACHE / "work/trees.npz"); A["tree"] = np.c_[z["p"], z["h"]].astype("<f4"); A["tree_a"] = np.c_[np.clip(z["r"] / 12 * 255, 0, 255), z["s"], z["v"] * 255, tree_pick(z)].astype("u1"); A["fac"] = np.load(CACHE / "work/facades.npy"); A["lamp"] = lights(T); A["lampmap"] = lamp_map(A["lamp"]); A["lamp"][doubled(A["lamp"]), 2] = -9900.; A["shade_p"], A["shade_s"], A["shade_r"] = shades(T); A["hgt"] = heights(T).astype("<i2")
     if (CACHE / "work/sunvis.npy").exists(): A["sunvis"] = np.load(CACHE / "work/sunvis.npy")
     if (CACHE / "work/marks.npz").exists():
         mk = np.load(CACHE / "work/marks.npz"); near = np.hypot(mk["car"][:, 0] - 35, mk["car"][:, 1] - 14) < CARS

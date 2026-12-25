@@ -11,17 +11,24 @@ ${uber}
 ${GLASS_PANE}
 in vec4 aPane;                                          // _PANE: width, height (m), random, kind
 uniform highp sampler2D uGlassTab, uBlindTex, uPlanTex;           // table of the types · blinds per office · office index on a plan grid of 0.5 m, floors stacked
-flat out vec4 vPane, vGa, vGb, vGc, vGd, vGe, vPa, vPb, vBl;
+flat out vec4 vPane, vGa, vGb, vGc, vGd, vGe, vPa, vPb, vBl; out vec3 vRoom;
+int officeAt(vec2 p, int lv) { ivec2 g = ivec2(floor(p * 2.)) + 4; return lv >= 0 && g.x >= 0 && g.x < 160 && g.y >= 0 && g.y < 88 ? int(texelFetch(uPlanTex, ivec2(g.x, g.y + 88 * lv), 0).r * 255. + .5) : 0; }
 void main() {
   uber_main(); vPane = aPane.x > 0. && aPane.y > 0. ? aPane : vec4(0.);
   vGa = texelFetch(uGlassTab, ivec2(0, vMat), 0); vGb = texelFetch(uGlassTab, ivec2(1, vMat), 0); vGc = texelFetch(uGlassTab, ivec2(2, vMat), 0); vGd = texelFetch(uGlassTab, ivec2(3, vMat), 0); vGe = texelFetch(uGlassTab, ivec2(5, vMat), 0);
   vec4 g = texelFetch(uGlassTab, ivec2(4, vMat), 0); vec3 b; paneShape(vPane.z, vPane.xy, g.xyz, vPa, b); vPb = vec4(b, g.w); vBl = vec4(0.);
+  vRoom = vec3(-1.);
+#ifdef VOLUME
+  if (vInside > .5 || vGd.x < 2.5 && dot(vN, uCamPos - vW) < 0.) { // the eye stands in a room: what a pane mirrors of it where no ray tells = surfaces in the baked light 40 cm in front of the glass
+    vec3 n = normalize(vN), q = vW + n * (dot(n, uCamPos - vW) < 0. ? -.4 : .4); int lv = vIds.z >= 0 ? vIds.z : clamp(int((vW.y - (uv.y - .5) * vPane.y - 6.8) / 3.8 + 1.), 0, 10), id = min(officeAt(vec2(q.x, -q.z), lv), uOfficeCount - 1); q.y -= uLevelY[lv];
+    sampleVolume(q, lv, id > 0 ? (lv == 0 ? uLampB.y : uLampA.x * od(10, id).a) * od(12, id).rgb : vec3(lv == 0 ? max(uLampA.y, uLampB.y) : uLampA.y), 1.);
+    if (vVolR.x > -1.) { vec4 m = vec4(1., -reflect(normalize(vW - uCamPos), n)); vRoom = max(vec3(dot(vVolR, m), dot(vVolG, m), dot(vVolB, m)), 0.) * (.35 * INV_PI); } }
+#endif
   if (vGd.x < 2.5) vInside = 0.;                       // the outline runs in front of the glass line: facade panes count as outside, the side decides
   if (vGd.x < 1.5) vGa.rgb *= 1. + .05 * paneRnd(vPane.z, 17.3) + vec3(-.015, 0., .015) * paneRnd(vPane.z, 71.9);   // no two panes of coated glass come from the same batch
   bool front = vGc.w > .5; vGc.w = 0.;                  // from here on: lamps of the room behind the pane, 0..1
   if (vGd.x < .5 && vPane.y > 1.2) { // roller blinds and curtains: 3 of 23 windows with something in front are closed, the rest a little way down; windows of a room differ slightly
-    vec3 n = normalize(vN), u = paneU(n), c = vW - u * ((uv.x - .5) * vPane.x) - cross(n, u) * ((uv.y - .5) * vPane.y); ivec2 g = ivec2(floor((vec2(c.x, -c.z) - vec2(n.x, -n.z) * 1.2) * 2.)) + 4; int id = vIds.x, lv = vIds.z >= 0 ? vIds.z : int(c.y / 3.8);
-    if (id == 0 && vIds.z >= 0 && g.x >= 0 && g.x < 160 && g.y >= 0 && g.y < 88) id = int(texelFetch(uPlanTex, ivec2(g.x, g.y + 88 * vIds.z), 0).r * 255. + .5);   // the room 1.2 m behind the pane
+    vec3 n = normalize(vN), u = paneU(n), c = vW - u * ((uv.x - .5) * vPane.x) - cross(n, u) * ((uv.y - .5) * vPane.y); int id = vIds.x, lv = vIds.z >= 0 ? vIds.z : int(c.y / 3.8); if (id == 0) id = officeAt(vec2(c.x, -c.z) - vec2(n.x, -n.z) * 1.2, vIds.z);   // the room 1.2 m behind the pane
     vGc.w = id > 0 ? uLampA.x * texelFetch(uOfficeTex, ivec2(min(id, uOfficeCount - 1), 0), 0).g : uLampA.y;
     vec4 o = texelFetch(uBlindTex, ivec2(min(id, 255), 0), 0); float room = id > 0 ? float(id) : floor(dot(c, u) / 5.42 + 60.) + 131. * float(lv), h = hash12(vec2(room, vPane.z + 1.5)), k = fract(h * 97.3);
     bool shut = h < .26 * o.r && ((lv + int(vPane.z * 64.)) & 1) == 0;                                                // the floors share their panes: never two closed ones above each other
@@ -64,6 +71,9 @@ float marking(vec2 p, float fp) {
   float x = (fract(p.x / .08) - .5) * .08, d = min(length(vec2(x, p.y - 1.02)), length(vec2(x, p.y - 1.52)));
   return max(m, mix(1. - smoothstep(.015 - w, .015 + w, d), .29 * min(.03 / w, 1.) * (span(p.y, 1.005, 1.035, w) + span(p.y, 1.505, 1.535, w)), smoothstep(.015, .04, w)));   // far away only the mean of a row is left
 }
+in vec3 vRoom;
+/** what a pane in a room mirrors where no ray tells: the walls and floors of that room in their baked light. The blurred picture around the pixel in its place smeared every lamp in sight into a milky glow; it is left for places without baked light, held to twice the mean of the picture */
+vec3 roomMirror(vec2 scr) { return vRoom.x >= 0. ? vRoom : min(textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb, 2. * textureLod(uSceneTex, scr, uSceneMips).rgb); }
 /** light through a frosted spot: the farther away the things behind it (gap, m), the wider they are blurred */
 vec3 frosted(vec2 scr, float lz, float gap) { return textureLod(uSceneTex, scr, clamp(log2(gap * .16 / max(lz * uPixelAngle, 1e-5)), 1., uSceneMips)).rgb * .55 + textureLod(uSceneTex, scr, uSceneMips).rgb * .38; }
 `;
@@ -102,7 +112,7 @@ void main() {
   float lz = uintBitsToFloat(g.y), d; bool room = lz < 0.; lz = abs(lz); vec3 n = unpackNormal(g.x), p = worldFromDepth(gl_FragCoord.xy / uResolution, (1. / lz - uZ.w) / uZ.z), rd = normalize(p - uCamPos), r = reflect(rd, n), q = p + n * (.004 + 5e-5 * lz), c; RtHit h;
   vec4 e = vec4(0.); bool hit = rtTrace(q, r, 900., h); if (hit && h.mat == uGlassSign && h.t * dot(r, n) < .6) { rtNear = h.t + .02; hit = rtTrace(q, r, 900., h); }   // the lit back of the big sign 25 cm in front of the panes: its mirror image would stand beside every letter. The light it throws on the glass is drawn by sign_glow.js
   if (hit) { d = h.t; e = seen(q + r * d, h); c = e.a < 1. ? rtShade(h, q, r) : vec3(0.); }
-  else if (room && rtPane > 900.) { d = 4.; c = textureLod(uSceneTex, gl_FragCoord.xy / uResolution, uSceneMips).rgb; }                                // interior not in the ray tracing scene: mean of the last picture
+  else if (room && rtPane > 900.) return;                                                                                                              // this interior is not in the hierarchy (yet): 0 = roomMirror()
   else { d = 6e4; vec4 far4 = farPano(r); c = skyRadianceHD(r) * (1. - far4.a) + far4.rgb; float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465;   // nothing in the way: the disc of the sun (or moon) itself
     if (x < a + f) { vec3 s = uSunE / (PI * a * a); c += s * min(1., 2e4 / max(luma(s), 1e-6)) * ((1. - smoothstep(a - f, a + f, x)) * (1. - far4.a)); } }
   if (rtPane > .03 && rtPane < d) c *= uPull * (p.y < 6.9 ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)});                                           // out of the room again through another window, whose view is held back like the direct one
@@ -155,13 +165,13 @@ void main() {
 
   // ---- what the pane mirrors
   float hit; bool goes = false; vec3 L; vec3 r = reflect(s.rd, s.n);
-  if (uGlassPar.x > 0.) { vec4 m = mirrorImage(px); L = m.rgb; goes = m.a < 0.; hit = goes ? -2. - m.a : m.a;
+  if (uGlassPar.x > 0.) { vec4 m = mirrorImage(px); L = m.rgb; goes = m.a < 0.; hit = goes ? -2. - m.a : m.a; if (m.a == 0. && s.room) { L = roomMirror(scr); hit = 4.; }
 #if QUALITY > 1
     if (vGa.w > 0. && S.x > 0.) { // image of the inner sheet, bulged the other way: look up the ray whose mirror direction fits
       vec3 dn = s.u * (s.sl.x - s.sl.z) + s.v * (s.sl.y - s.sl.w); dn *= s.side; vec3 dv = 2. * (dot(s.rd, dn) * s.n - dot(s.rd, s.n) * dn); vec4 q = uViewProj * vec4(uCamPos + s.rd + dv, 1.), g = traced(ivec2((q.xy / q.w * .5 + .5) * uResolution));
       if (g.a != -1. && g.a != 0.) L = mix(L, g.rgb, vGa.w * T.g / vGc.g); }
 #endif
-  } else { L = mirrorEnv(vW, r, 0., hit); if (s.room) { L = textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb; hit = 4.; } }
+  } else { L = mirrorEnv(vW, r, 0., hit); if (s.room) { L = roomMirror(scr); hit = 4.; } }
 
   // ---- what is behind it
   vec4 bg = texelFetch(uSceneTex, px, 0); vec3 d = vec3(dot(s.rd, s.u), dot(s.rd, s.v), 0.); d.z = max(sqrt(max(1. - dot(d.xy, d.xy), 0.)), .02); float st = length(d.xy), toWorld = s.dist / s.lz;
@@ -185,7 +195,7 @@ void main() {
   // ---- markings, cut edges
   float mark = marking(s.p, s.fp); if (mark > 0.) { far = mix(far, frosted(scr, s.lz, gap), mark); R *= 1. - mark * .6; }
   if (vGe.w > .5 && S.x > 0. && s.dist < 60.) { // the ray leaves through the cut edge of the glass instead of its back: deep green line
-    vec2 q = s.p + d.xy * (vGb.w * inversesqrt(1. - st * st * .43283) / 1.52), a = min(q, S - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y)); vec3 amb = vInside > .5 ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb * 1.4 : E * .5 * INV_PI; near = mix(near, vGe.rgb * amb, e); far *= 1. - e; }
+    vec2 q = s.p + d.xy * (vGb.w * inversesqrt(1. - st * st * .43283) / 1.52), a = min(q, S - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y)); vec3 amb = vInside > .5 ? roomMirror(scr) * 1.4 : E * .5 * INV_PI; near = mix(near, vGe.rgb * amb, e); far *= 1. - e; }
 
   float hung = kind == 0 && s.side < 0. ? cover : 0.;                                                                                          // from the room a blind hangs in front of the glass: it hides the dust and the mirror image (whose light would have to cross the fabric twice), and its own light comes straight to the eye
   vec3 mir = R * L * max(1. - 1.06 * hung, 0.), thr = near * mix(T, vec3(1.), hung > 0. ? 1. : 0.);
@@ -218,9 +228,9 @@ uniform highp usampler2D uGlassG; uniform float uGlassLayer; layout(location=0) 
 void main() {
   float z = abs(uintBitsToFloat(texelFetch(uGlassG, ivec2(gl_FragCoord.xy), 0).g)), lz = 1. / gl_FragCoord.w; bool own = abs(z - lz) <= lz * 3e-4 + .002; if (z == 0. || (uGlassLayer < 0. ? lz < z && !own : lz > z || own)) discard;
   Pane s = pane(); vec3 R, T; glassRT(s.c, int(vGd.x + .5), s.side > 0. ? vGa.rgb : vGb.rgb, vGa.rgb, vGc.rgb, R, T); float hit; vec2 scr = gl_FragCoord.xy / uResolution; if (own) { if (s.side > 0. || vGd.x > 2.5) discard; o = vec4(0., 0., 0., luma(T)); return; }
-  vec3 L = s.room ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb : mirrorEnv(vW, reflect(s.rd, s.n), 0., hit), c = R * L; float t = luma(T);
+  vec3 L = s.room ? roomMirror(scr) : mirrorEnv(vW, reflect(s.rd, s.n), 0., hit), c = R * L; float t = luma(T);
   if (vGe.w > .5 && vPane.x > 0. && s.dist < 60.) { vec2 d = vec2(dot(s.rd, s.u), dot(s.rd, s.v)), q = s.p + d * (vGb.w * inversesqrt(1. - dot(d, d) * .43283) / 1.52), a = min(q, vPane.xy - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y));
-    c = mix(c, c + vGe.rgb * (vInside > .5 ? textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb * 1.4 : skyIrradiance(s.ng) * .5 * INV_PI) * T, e); t *= 1. - e; }
+    c = mix(c, c + vGe.rgb * (vInside > .5 ? roomMirror(scr) * 1.4 : skyIrradiance(s.ng) * .5 * INV_PI) * T, e); t *= 1. - e; }
   float pull = uPull < 1. && !here(vW) ? uPull : 1.; c *= pull;
   if (uGlassLayer < 0.) { float k = marking(s.p, s.fp); if (k > .02) { c = c * (1. - .6 * k) + T * frosted(scr, lz, 2.) * k; t *= 1. - k; } }
   if (s.dist > 20.) c = applyAerial(c, vW) - (1. - pull * (1. - t)) * applyAerial(vec3(0.), vW);

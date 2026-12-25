@@ -48,5 +48,5 @@ export function createGuide(ctx) {
     let n = 0; for (const h of ring) if (h) { uniforms.uSpot.value[n].set(h.p.x, h.p.y, h.p.z, h.colour); uniforms.uSpotN.value[n++].set(h.n.x, h.n.y, h.n.z, h.c); }
     const many = Math.min(n, LOOK[ctx.quality.name] ?? 16); g.set(list.length, n, n ? many * SPOT / (n * beam) : 0, many);
   }
-  return { uniforms, update, get windows() { return list; }, get spots() { return ring.filter(Boolean); }, get pieces() { return pieces; } };
+  return { uniforms, update, /** look for everything again, the room has changed */ reset() { level = -1; }, get windows() { return list; }, get spots() { return ring.filter(Boolean); }, get pieces() { return pieces; } };
 }

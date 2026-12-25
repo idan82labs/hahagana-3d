@@ -228,15 +228,23 @@ float rtSun(vec3 p, vec3 n, vec2 bias) {
 }
 // The next functions follow uber_light.glsl.js term by term, so that a surface looks the same in the glass as beside it. m = rtLamps(p): lamp map, a = sky visibility
 vec4 rtLamps(vec3 p) { return textureLod(uOutTex, p.xz * uOutXf.xy + uOutXf.zw, 0.); }
+float rtYard = -1.; // share of the paving around the hit that lies in the sun; below zero: guessed from the open sky
 /** radiance of the lit paving around p */
-vec3 rtPaving(vec4 m) { return (skyIrradiance(vec3(0., 1., 0.)) * m.a + uSunE * (max(uSunDir.y, 0.) * mix(.35, .85, m.a)) + uOutCol[0] * (m.r * uLampB.x) + uOutCol[1] * (m.g * uLampB.y) + uOutCol[2] * (m.b * uLampA.z)) * vec3(.21, .2, .185) * INV_PI * mix(1., .45, uWet); }
+vec3 rtPaving(vec4 m) { return (skyIrradiance(vec3(0., 1., 0.)) * m.a + uSunE * (max(uSunDir.y, 0.) * (rtYard < 0. ? mix(.35, .85, m.a) : rtYard)) + uOutCol[0] * (m.r * uLampB.x) + uOutCol[1] * (m.g * uLampB.y) + uOutCol[2] * (m.b * uLampA.z)) * vec3(.21, .2, .185) * INV_PI * mix(1., .45, uWet); }
 float rtSkyVis(vec3 p, vec4 m) { return mix(m.a, 1., clamp(max(p.y - 1., 0.) * .02, 0., 1.)); }
 ${BALCONY}
+/** lampSide() of uber_light.glsl.js */
+float rtSide(vec3 n, vec2 k, float w) { float q = n.y + dot(n.xz, k); return (q + sqrt(q * q + w)) / (1. + sqrt(1. + w)) + .1 * (1. - n.y); }
 /** irradiance from sky and lamps outside */
 vec3 rtOutside(vec3 p, vec3 n, vec4 m) {
-  float h = max(p.y - 1., 0.), low = .5 - .5 * n.y; vec3 E = max(skyIrradiance(n) - max(skyIrradiance(vec3(0., -1., 0.)), 0.) * low, 0.) * mix(rtSkyVis(p, m), 1., low) + rtPaving(m) * (PI * low); // the ground of the sky is an even grey: here it is the street with its lamps
+  float h = max(p.y - 1., 0.), low = .5 - .5 * n.y, v = rtSkyVis(p, m), b = 1. - v; vec3 E = max(skyIrradiance(n) - max(skyIrradiance(vec3(0., -1., 0.)), 0.) * low, 0.), o = vec3(max(.45 + .55 * n.y, .25)); // the ground of the sky is an even grey: here it is the street with its lamps (rtPaving)
+  if (n.y > .99) E *= v; else { // on which side the building, the shop fronts and the lamps are: from the slope of their map (uber_light.glsl.js has pictures of these directions)
+    vec4 X = rtLamps(p + vec3(2.5, 0., 0.)) - m, Z = rtLamps(p + vec3(0., 0., 2.5)) - m; vec2 a = -vec2(X.a, Z.a), s = vec2(X.r, Z.r); a /= max(length(a), 1e-3); s *= 1.5 / max(length(s), .08 * m.r + 1e-5);
+    float q = n.y * b + dot(a, n.xz) * sqrt(b * (1. - b)) * (1. - clamp(h * .02, 0., 1.)); q = .5 * (q + sqrt(q * q + .64 * b * b * (1. - n.y * n.y))); E = max(E - skyIrradiance(vec3(0., 1., 0.)) * q * .75, E * .1) * (v / (1. - .75 * b));
+    a *= 2. * smoothstep(.01, .05, b); o = vec3(rtSide(n, s, .06), rtSide(n, a, 1.4), rtSide(n, a * .45, .28)); }
+  E += rtPaving(m) * (PI * low);
   if (uLampA.z > .01 && p.y > uRtLevel[1].x - .1) { int l = 1; for (int i = 2; i < 11; i++) if (p.y > uRtLevel[i].x - .1) l = i; E += balconyLight(vec3(p.x, p.y - uRtLevel[l].x, p.z), l, n) * uLampA.z; }
-  return E + (uOutCol[0] * (m.r * uLampB.x * exp(-h * .12)) + uOutCol[1] * (m.g * uLampB.y * exp(-h * .3)) + uOutCol[2] * (m.b * uLampA.z * exp(-h * .15))) * max(.45 + .55 * n.y, .25);
+  return E + uOutCol[0] * (m.r * uLampB.x * exp(-h * .12) * o.r) + uOutCol[1] * (m.g * uLampB.y * exp(-h * .3) * o.g) + uOutCol[2] * (m.b * uLampA.z * exp(-h * .15) * o.b);
 }
 /** what a surface outside mirrors: sky, or lit paving below the horizon */
 vec3 rtMirror(vec3 R, float rough, vec4 m) { vec3 L = envRadiance(R, rough); float w = rough * rough * .5; return R.y < .25 ? mix(L, rtPaving(m), smoothstep(-.02 - w, .02 + w, -R.y)) : L; }
@@ -253,11 +261,12 @@ vec3 rtLightmap(vec2 uv, int v, vec3 dim) {
 /** how bright a group of lamps is now; dimmed screens turn to a warmer white */
 vec3 rtLampNow(int c) { return c < 4 ? vec3(uLampA[c]) : uLampB[c - 4] * (c == 6 ? mix(vec3(1.32, .93, .6), vec3(1.), saturate(uLampB.z * 1.34 - .34)) : vec3(1.)); }
 vec3 rtDimOf(uvec4 A, uvec4 B, int office, int level) { return vec3(uvec3(B.w, B.w >> 10u, B.w >> 20u) & 1023u) * ((office > 0 ? (level == 0 ? uLampB.y : uLampA.x * unpackHalf2x16(A.y).y) : level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y) / 511.5); } // A, B: row of the office or floor in the table
+float rtDay = 1.; // share of the daylight of the probes that a thing in a furnished room gets: they were baked without furniture, see INSTANCED in uber_vertex.glsl.js
 #ifndef RT_NO_VOLUME
 /** baked light volume of a floor (uRtLevel[level].z >= 0) at q, metres above the floor, for a surface that looks along n */
 vec3 rtVolume(vec3 q, vec3 n, int level, vec3 dim) {
   vec3 c = vec3(q.xz * uRtVolXf.xy + uRtVolXf.zw, uRtLevel[level].z + clamp((q.y - uRtVolZ[level].x) * uRtVolZ[level].y, 0., uRtVolH.z)); vec4 m = vec4(1., n), a = textureLod(uRtVol, c + vec3(0., 0., .75), 0.);
-  return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) + a.rgb * (dim * max(1. + a.a * n.y, .15)), 0.); // .15: the ceiling above a lamp is not black
+  return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) * rtDay + a.rgb * (dim * max(1. + a.a * n.y, .15)), 0.); // .15: the ceiling above a lamp is not black
 }
 #endif
 /** what one sees through a facade pane at p, n towards the eye: floor, ceiling or back wall of a room 6 m deep in the light that this floor has now. a 0: its light is not known. Floors without a volume borrow the one of L06 */
@@ -381,11 +390,13 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
       vec3 k = vec3(unpackHalf2x16(B.w).x, B.w >> 16u, 0.) - vec3(0., 1., 0.), a = abs(n); vec2 u = h.seed < 0. || h.uv == vec2(0.) ? (a.y > .6 ? q.xz : a.x > a.z ? q.zy : q.xy) : h.uv; float w = (uPixelAngle * (length(ro - uCamPos) + h.t) + rtSpread * h.t) * k.x * float(textureSize(uAlbedoArr, 0).x) * inversesqrt(nv);
       alb *= min(textureLod(uAlbedoArr, vec3(u * k.x, k.y), log2(max(w, 1.))).rgb / max(textureLod(uAlbedoArr, vec3(.5, .5, k.y), 12.).rgb, .002), 4.); }
     #endif
-    if ((fl & 32u) != 0u) { int k = int(fl >> 9u & 3u); L = glassFar(p, n, rd, k, h.seed, k == 1 ? vec4(0.) : rtBehind(p, n, rd)); }
+    if ((fl & 32u) != 0u) { rtDay = 1.; int k = int(fl >> 9u & 3u); L = glassFar(p, n, rd, k, h.seed, k == 1 ? vec4(0.) : rtBehind(p, n, rd)); }
     else {
-      vec4 m = rtLamps(p); float ao = h.ao * micro, coat = float(fl >> 24u) / 255.; vec3 R0 = reflect(rd, n), R = dominantDir(n, R0, rough), F0 = mix(vec3(float(fl >> 16u & 255u) * (.08 / 255.)), alb, metal), F = specAlbedo(F0, envBRDF(nv, rough)), E, Lr, diff = alb * (1. - metal) * (1. - max3(F));
+      vec4 m = rtLamps(p); rtYard = -1.; if (!in_ && uSunDir.y > 0. && n.y < .97 && p.y < 6. && max3(uSunE) > 0.) { // does the paving in front of it lie in the sun? Beside its own shadow, two metres away
+        vec2 d = n.xz + vec2(-n.z, n.x) * .7; d *= 2. / max(length(d), .1); rtYard = mix(.85 * rtSun(vec3(p.x + d.x, min(p.y, 1.), p.z + d.y), vec3(0., 1., 0.), vec2(1.6, .6)), mix(.35, .85, m.a), smoothstep(2., 6., p.y)); }
+      float ao = h.ao * micro, coat = float(fl >> 24u) / 255.; vec3 R0 = reflect(rd, n), R = dominantDir(n, R0, rough), F0 = mix(vec3(float(fl >> 16u & 255u) * (.08 / 255.)), alb, metal), F = specAlbedo(F0, envBRDF(nv, rough)), E, Lr, diff = alb * (1. - metal) * (1. - max3(F));
       if (in_) { // baked light contains the occlusion by large things already
-        E = rtInside(q, n, office, level, h.seed < 0. ? h.uv : vec2(1.), dim, baked); Lr = E * (.5 * INV_PI); if (open > 0.) { float o = open * mix(.4, 1., smoothstep(0., 3.1, q.y)); E += (max(skyIrradiance(n), 0.) + uSunE * (max(uSunDir.y, 0.) * .07)) * o; Lr = mix(Lr, envRadiance(R, rough), o * smoothstep(-.1, .4, R.y)); } } else { E = rtOutside(p, n, m); Lr = rough < .7 || metal > .3 ? rtMirror(R, rough, m) : envRadiance(R, rough) * mix(.35, 1., rtSkyVis(p, m)); }
+        rtDay = h.seed < 0. || level != int(uRtfxOn.w) ? 1. : 1. - .18 * smoothstep(-.6, -.1, n.y); E = rtInside(q, n, office, level, h.seed < 0. ? h.uv : vec2(1.), dim, baked); Lr = E * (.5 * INV_PI); if (open > 0.) { float o = open * mix(.4, 1., smoothstep(0., 3.1, q.y)); E += (max(skyIrradiance(n), 0.) + uSunE * (max(uSunDir.y, 0.) * .07)) * o; Lr = mix(Lr, envRadiance(R, rough), o * smoothstep(-.1, .4, R.y)); } } else { E = rtOutside(p, n, m); Lr = rough < .7 || metal > .3 ? rtMirror(R, rough, m) : envRadiance(R, rough) * mix(.35, 1., rtSkyVis(p, m)); }
       E *= multiBounceAO(baked ? micro : ao, alb); vec3 Lg = Lr * (specOcclusion(nv, ao, rough) * horizonOcclusion(R, n)); L = diff * E * INV_PI + F * Lg; if (rough < .3) { rtGlossF = F; rtGlossL = Lg; rtGlossR = rough; }
       if (max3(uSunE) > 0.) {
         float s = leaf ? rtSun(p + uSunDir * .06, uSunDir, vec2(0., .6)) : rtSun(p + rtLift, n, vec2(1.6, .6)); vec3 sun = uSunE * s; if (in_) sun *= mix(uRtGlassT, vec3(1.), open * smoothstep(.1, .4, uSunDir.y));

@@ -149,7 +149,7 @@ export async function create(ctx) {
   const shadows = createShadows(gfx), gtao = createGTAO(gfx), bloom = createBloom(gfx), taa = createTAA(gfx), exposure = createExposure(gfx), local = createLocalExposure(gfx), grade = createGrade(gfx), signGlow = createSignGlow(gfx);
   // a = distance along the view axis in metres: the glass pass cannot sample the depth buffer it is testing against
   const copyMat = gfx.material('copy-down', `${COMMON} uniform sampler2D uSrc; uniform vec2 uPx; uniform int uLevel; in vec2 vUv; layout(location=0) out vec4 o; vec4 t(float x, float y) { vec4 c = textureLod(uSrc, vUv + vec2(x, y) * uPx, 0.); return vec4(min(c.rgb, vec3(500.)), 1. / c.a); }
-    void main() { if (uLevel == 0) { ivec2 p = ivec2(gl_FragCoord.xy); float d = texelFetch(uSceneDepth, p, 0).r; o = vec4(min(texelFetch(uSrc, p, 0).rgb, vec3(3e4)), isSkyDepth(d) ? 6e4 : clamp(linearDepth(d), 1e-3, 6e4)); return; }
+    void main() { if (uLevel == 0) { ivec2 p = ivec2(gl_FragCoord.xy); float d = texelFetch(uSceneDepth, p, 0).r; vec3 v = texelFetch(uSrc, p, 0).rgb; o = vec4(v.r + v.g + v.b < 1e6 ? clamp(v, 0., 3e4) : vec3(0.) /* one value that is not finite would whiten a whole block of the coarse levels */, isSkyDepth(d) ? 6e4 : clamp(linearDepth(d), 1e-3, 6e4)); return; }
       vec4 c = t(0., 0.) * 4. + t(-1., -1.) + t(1., -1.) + t(-1., 1.) + t(1., 1.) + 2. * (t(-1., 0.) + t(1., 0.) + t(0., -1.) + t(0., 1.)); o = vec4(c.rgb / 16., 16. / c.a); }`, { uSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uLevel: { value: 0 } });
   let down = [];
   const sizes = gfx.sizes((w, h, two) => {

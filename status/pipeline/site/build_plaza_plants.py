@@ -1,6 +1,6 @@
 """Planting, café furniture and lights of the plaza -> data/instances/plaza_{plants,trees,furniture,lights}.json
 
-    python3 status/pipeline/site/build_plaza_plants.py [--plan picture.png]
+    python3 status/pipeline/site/build_plaza_plants.py [--plan picture.png] [--gather]        --gather: keep every place, only bring plants of one kind together
 
 File: { schema, asset: null, items: [{ id: path or furniture id, p: [x, y], z, rot, s }] } - frame B, absolute heights; input of instancer.add().
 Look: brochure p13 - lavender and sage in purple, white umbels, silver and green leaves, dark evergreens as a calm background, ivy over the wall edges, no warm colours; low along the terraces (p9), green on the rear lawn (p10).
@@ -455,6 +455,33 @@ def lights():
         for x, y, z in Q: put("lights", STREET + "uplight.glb", x, y, z + .012)
 
 
+def gather(most=13, far=2.7, turns=140000):
+    """gardeners plant groups: the low plants of the beds change places with plants of the same width until 5 to 13 of one kind stand together (1 to 2.7 m). Numbers per kind, places and widths stay; no plant gets higher than 1.3 times the one before it"""
+    names = {Path(v["glb"]).stem: (k, v["size"]) for k, v in PL.items()}; low = [k for k, v in KINDS.items() if v[0] != "yellow" and k != "phormium_a"] + ["groundcover_a"]; rng = np.random.default_rng(7)
+    I = [q for q in ITEMS["plants"] if names.get(Path(q["id"]).stem, ("",))[0] in low]; K = [names[Path(q["id"]).stem][0] for q in I]; P = np.array([q["p"] for q in I]); R = {k: (PL[k]["size"][0] + PL[k]["size"][1]) / 4 for k in low}; H = {k: PL[k]["size"][2] for k in low}
+    S = {k: (np.percentile(v, 2) * .92, np.percentile(v, 98) * 1.08) for k in low for v in [[q["s"] for q, j in zip(I, K) if j == k] or [1]]}; r = np.array([R[k] * q["s"] for q, k in zip(I, K)]); h = np.array([H[k] * q["s"] for q, k in zip(I, K)]); n = len(I)
+    D = np.sqrt(((P[:, None] - P[None]) ** 2).sum(-1)); np.fill_diagonal(D, 9); near = [[int(j) for j in np.argsort(D[i])[:7] if D[i, j] < r[i] + r[j] + .35] for i in range(n)]; N = [set(a) for a in near]
+    for i in range(n):
+        for j in near[i]: N[j].add(i)
+    fits = lambda i, k: S[k][0] <= r[i] / R[k] <= S[k][1] and H[k] * r[i] / R[k] <= 1.3 * h[i] + .04
+    def group(i, k):                                                           # size and length of the group a plant k would join at place i
+        seen, todo = {i}, [i]
+        while todo and len(seen) <= most: a = todo.pop(); new = [j for j in N[a] if j not in seen and K[j] == k]; seen.update(new); todo += new
+        L = P[list(seen)]; return len(seen) <= most and float(np.hypot(*(L.max(0) - L.min(0)))) <= far
+    same = lambda i, k, but: sum(K[j] == k for j in N[i] if j != but); before = np.mean([K[i] == K[j] for i in range(n) for j in near[i]])
+    for t in range(turns):
+        i, j = int(rng.integers(n)), int(rng.integers(n)); a, b = K[i], K[j]
+        if t % 3: q = near[i]; m = near[q[int(rng.integers(len(q)))]] if q else []; j = m[int(rng.integers(len(m)))] if m else j; b = K[j]        # mostly with somebody two steps away
+        if a == b or i == j or not (fits(i, b) and fits(j, a)): continue
+        g = same(i, b, j) + same(j, a, i) - same(i, a, j) - same(j, b, i)
+        if g < 0 and rng.uniform() > math.exp(g / max(.12, .9 * (1 - t / (.8 * turns)))): continue
+        K[i], K[j] = b, a
+        if not (group(i, b) and group(j, a)): K[i], K[j] = a, b
+    for i, (q, k) in enumerate(zip(I, K)):
+        if names[Path(q["id"]).stem][0] != k: q["id"] = "assets/plants/" + Path(PL[k]["glb"]).name; q["s"] = round(float(r[i] / R[k]), 3)
+    print(f"  groups: {n} plants, neighbours of the same kind {before:.2f} -> {np.mean([K[i] == K[j] for i in range(n) for j in near[i]]):.2f}")
+
+
 # ------------------------------------------------------------------ check plan
 def plan(out):
     import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
@@ -494,11 +521,18 @@ def main():
     for f, seed in ((bed_west, 31), (bed_east, 32), (bed_wall, 33), (corner_planter, 34), (rear_lawn, 35)):
         RNG.bit_generator.state = np.random.default_rng(seed).bit_generator.state; run(f); B = BEDS[-1]; T = lambda *p: {g: sum(v for (q, c), v in B.sum.items() if q in p and c == g) for g in MIX}; X, Y = T("front"), T("front", "back", "cover")
         print("      drifts", {g: f"{100 * v / max(1e-6, sum(X.values())):.0f}%" for g, v in X.items()}, " with background and cover", {g: f"{100 * v / max(1e-6, sum(Y.values())):.0f}%" for g, v in Y.items()})
-    free_lamps()
+    gather(); free_lamps()
     for k, v in ITEMS.items(): write_json(f"data/instances/plaza_{k}.json", {"schema": "status-instances/1", "frame": "B, z absolute", "asset": None, "items": v}, "items")
     print("  total", sum(map(len, ITEMS.values())), {k: len(v) for k, v in ITEMS.items()})
     if LOST: print("  no room for", LOST)
     if "--plan" in sys.argv: plan(sys.argv[sys.argv.index("--plan") + 1])
 
 
-if __name__ == "__main__": main()
+def regroup():
+    """--gather: only gather() on the present files"""
+    for k in ITEMS: ITEMS[k] = json.loads((ROOT / f"data/instances/plaza_{k}.json").read_text())["items"]
+    gather(); free_lamps(); write_json("data/instances/plaza_plants.json", {"schema": "status-instances/1", "frame": "B, z absolute", "asset": None, "items": ITEMS["plants"]}, "items")
+    if "--plan" in sys.argv: plan(sys.argv[sys.argv.index("--plan") + 1])
+
+
+if __name__ == "__main__": regroup() if "--gather" in sys.argv else main()

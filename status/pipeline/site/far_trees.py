@@ -41,6 +41,26 @@ def crowns():
     k = ~dead; return np.c_[x[k] - 1420 + .5, 1500 - y[k] - .5, R[k], veg[y[k], x[k]], v[y[k], x[k]]], v
 
 
+EYES = ((-32, -46, 1.), (35, -22, 1.6), (35, 33, 1.6), (-6, 14, 14.), (35, -2, 14.), (35, 30, 26.), (35, -2, 42.), (35, 30, 42.), (77, 14, 42.), (35, 14, 48.), (35, -60, 90.), (-60, 90, 95.))   # plaza, floors 3, 6, 10, roof, drone
+
+
+def crests(T, G, have):
+    """trees on the crest lines of the hills between 1 and 6 km as seen from the building: without them a wooded hill ends in the smooth edge of the terrain. (x, y, h, r, species, tone)"""
+    rng = np.random.default_rng(12); r = np.geomspace(600, 7000, 420); rn = np.arange(60, 600, 12.); a = (np.arange(3600) + .5) / 3600 * 2 * np.pi; L = []
+    for x0, y0, z0 in EYES:
+        e = [(lambda X, Y: (T.z(X, Y) - drop(np.hypot(X - CENTRE[0], Y - CENTRE[1])) - z0) / q)(x0 + q * np.cos(a)[:, None], y0 + q * np.sin(a)[:, None]) for q in (rn, r)]; v = e[1] >= np.maximum(np.maximum.accumulate(e[1], 1), e[0].max(1)[:, None]) - 1e-7
+        nx = np.full(v.shape, 2e4); k = np.full(len(a), 2e4)                                              # distance of the next visible ground behind each point
+        for j in range(len(r) - 1, -1, -1): nx[:, j] = k; k = np.where(v[:, j], r[j], k)
+        i, j = np.nonzero(v & (nx - r > np.maximum(90, .06 * r)) & (r > 1000) & (r < 6000)); L.append(np.c_[x0 + r[j] * np.cos(a[i]), y0 + r[j] * np.sin(a[i])])
+    q = np.concatenate(L); d = np.hypot(*(q - CENTRE).T); g = np.where(d < 2000, 5., np.where(d < 4000, 6.5, 8.)); _, i = np.unique(np.c_[np.floor(q / g[:, None]), g], axis=0, return_index=True); q, d, g = q[i], d[i], g[i]; q = q + rng.uniform(-.5, .5, q.shape) * g[:, None]
+    pts = __import__("shapely").points(q); within = lambda P: np.isin(np.arange(len(q)), STRtree(P).query(pts, predicate="within")[0]); wood = within([z for k, t, z in G["area"] if k in ("forest", "wood", "scrub")]); free = ~within([z for k, t, z in G["area"] if k == "farmland"]) & ~within([z for t, z in G["water"]]) & ~within([z for t, z in G["building"]])
+    rgb, ni = sat().refl(q[:, 0], q[:, 1]); nd = (ni - rgb[:, 0]) / (ni + rgb[:, 0]); n = ndi.zoom(np.random.default_rng(5).random((64, 64)), 8, order=1); st = n[tuple((np.floor(q / 25).astype(int) % 512).T)]        # stands: pines, maquis, clearings
+    k = free & (cKDTree(have).query(q)[0] > 5) & (rng.random(len(q)) < np.clip((nd - .22) / .25, 0, 1) * np.where(wood, .75, .45) * np.where(st < .33, .35, 1)); out = []
+    for (x, y), s_ in zip(q[k], st[k] + rng.normal(0, .09, k.sum())):
+        s = "shrub" if s_ < .40 else "broad" if s_ < .56 else "pine"; h, w = {"shrub": (rng.uniform(2.6, 4.6), rng.uniform(1.8, 3.2)), "broad": (rng.uniform(4.5, 8), rng.uniform(2.4, 4.2)), "pine": (rng.uniform(7, 12.5), rng.uniform(2.3, 4.))}[s]; out.append((x, y, h, w, s, .02 + .98 * rng.random()))
+    print("crest trees", len(out)); return out
+
+
 def build(view=False):
     T = terrain(); G = geo(); rng = np.random.default_rng(4); O = json.loads((SITE / "objects.json").read_text()); cfg = json.loads((SITE / "far.json").read_text()) if (SITE / "far.json").exists() else {}; near = cfg.get("tree_near", 160); P, H, R, S, V = [], [], [], [], []
     slim = dict(broad=(1.55, 1.4), ficus=(1.5, 1.4), pine=(1.9, 2.), eucalyptus=(2.4, 3.))                 # no crown is much wider than the tree is high
@@ -104,6 +124,7 @@ def build(view=False):
             x, y = rng.uniform(a, c), rng.uniform(b, e_)
             if not contains_xy(g, x, y): continue
             left -= 1; s = names[rng.choice(len(names), p=w / w.sum())]; h, r = {"shrub": (rng.uniform(1.4, 3.2), rng.uniform(1.1, 2.4)), "olive": (rng.uniform(3, 5), rng.uniform(1.6, 2.8)), "pine": (rng.uniform(6, 12), rng.uniform(2, 3.6)), "broad": (rng.uniform(4, 8), rng.uniform(2, 3.8)), "cypress": (rng.uniform(9, 15), rng.uniform(.75, 1.0))}[s]; k_ = q.get("size", 1.); add(x, y, h * k_, r * k_, s, 0. if rng.random() < q.get("dry", 0.) else .02 + .98 * rng.random())
+    for q in crests(T, G, np.array(P)): add(*q)
     P = np.array(P); H, R, S, V = [np.array(q) for q in (H, R, S, V)]; d = np.hypot(*(P - CENTRE).T); z = T.z(P[:, 0], P[:, 1]) - drop(d); o = np.argsort(d); tmp = CACHE / "work/trees_new.npz"; np.savez_compressed(tmp, p=np.c_[P, z][o].astype("f4"), h=H[o].astype("f4"), r=R[o].astype("f4"), s=S[o].astype("u1"), v=V[o].astype("f4")); tmp.replace(CACHE / "work/trees.npz")
     print("trees", len(P), "survey + ortho", n1, "by distance", np.histogram(d, [0, 200, 320, 600, 1000, 1500, 5000])[0], dict(zip(SPECIES, np.bincount(S, minlength=8))))
     if view:

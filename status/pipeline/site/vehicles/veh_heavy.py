@@ -153,7 +153,7 @@ def metronit(k):
             for a, b, h, wd in (((2.6, .1, .27, 1.9), (-1.0, -3.2, .22, 1.7)) if n == "front" else ((-6.2, -8.8, .27, 1.9), (-9.6, -12.5, .20, 1.7))): k.box((0, (a + b) / 2, 2.90 + h / 2), (wd, a - b, h), "bus_grey", .07, q(2, 1, 0), taper=(.93, .97))
             if k.L > 1: continue
             with k.ao(.62):
-                yy0, yy1 = y0 - .25, y1 + .05; a, b = (FY - .55, RY0) if n == "front" else (-5.36, RY1 + .42); k.box((0, (a + b) / 2, .335), (2.44, a - b, .04), "veh_cabin", 0, 0); k.box((0, (a + b) / 2, 2.78), (2.30, a - b, .03), "veh_headliner", 0, 0)          # floor and ceiling end before the rounded corners
+                yy0, yy1 = y0 - .25, y1 + .05; a, b = (FY - .55, RY0 + .004) if n == "front" else (-5.364, RY1 + .42); k.box((0, (a + b) / 2, .335), (2.44, a - b, .04), "veh_cabin", 0, 0); k.box((0, (a + b) / 2, 2.78), (2.30, a - b, .03), "veh_headliner", 0, 0)          # floor and ceiling end before the rounded corners
                 for x in (-.62, .62): k.box((x, (yy0 + yy1) / 2 - .3, 2.752), (.14, yy0 - yy1 - 1.2, .022), "veh_bus_light", 0, 0)
 
                 def Wi(a, b, z0, z1, side):
@@ -161,7 +161,7 @@ def metronit(k):
                     c = [(a, b)]
                     for ya in (Y1, Y2, Y3) if z0 < 1 else (): c = [t for u, v in c for t in ([(u, v)] if ya - .6 > u or ya + .6 < v else [(u, ya + .6), (ya - .6, v)]) if t[0] - t[1] > .05]
                     for u, v in c: k.box((side * (1.232 if z0 < 1 else 1.165), (u + v) / 2, (z0 + z1) / 2), (.03, u - v, z1 - z0), "veh_headliner", 0, 0)          # the walls lean inwards above the windows
-                solid = [(3.85, .75), (-.78, RY0)] if n == "front" else [(-5.40, -6.25), (-7.76, -10.95), (-12.46, -12.72)]
+                solid = [(3.85, .75), (-.78, RY0 + .004)] if n == "front" else [(-5.40, -6.25), (-7.76, -10.95), (-12.46, -12.72)]
                 for a, b in solid: Wi(a, b, .34, 1.0, 1)
                 Wi(yy0 + (0 if n == "rear" else -.3), yy1 + .24 * (n == "rear"), .34, 1.0, -1); [Wi(yy0 - .3, yy1 + .25 * (n == "rear"), 2.38, 2.78, sd) for sd in (1, -1)]
                 for ya in c.sp["axles"]:
@@ -237,8 +237,8 @@ class Cab(Box):
     m = "car_paint"
 
 
-def lorry(k, W, yf, H, zb, R, big, y1, axles, paint="car_paint"):
-    """cab, frame and running gear; returns the height of the frame's upper edge. y1 = rear end of the frame, axles = [y, …] of the rear"""
+def lorry(k, W, yf, H, zb, R, big, y1, axles, paint="car_paint", back=0):
+    """cab, frame and running gear; returns the height of the frame's upper edge. y1 = rear end of the frame, axles = [y, …] of the rear, back = tanks and batteries that much further to the rear"""
     c = Cab(cab(W, yf, H, zb, R, big)); c.m = paint; q = k.q; w = W / 2; ax = c.sp["ax"]; y0 = c.sp["y0"]; c.build(k); zt = R * 2 + .02 if big else .92; h = .24
     for x in (-.40, .40): k.box((x, (yf - .5 + y1) / 2, zt - h / 2), (.08, yf - .5 - y1, h), "veh_chassis", 0, 0)
     if k.L < 2:
@@ -254,8 +254,8 @@ def lorry(k, W, yf, H, zb, R, big, y1, axles, paint="car_paint"):
                 rr = R + .07; g = [(ya + rr * cos(a), R + rr * sin(a)) for a in np.linspace(rad(15), rad(165), q(9, 5))] if len(axles) < 2 else [(axles[0] + rr * cos(a), R + rr * sin(a)) for a in np.linspace(rad(10), pi / 2, q(6, 3))] + [(axles[1] + rr * cos(a), R + rr * sin(a)) for a in np.linspace(pi / 2, rad(170), q(6, 3))]
                 g = np.array(g); k.loft([np.c_[np.full(len(g) * 2, x), np.r_[g, g[::-1] * 1.0 + (0, .012)]] for x in (sg * (w - .60), sg * (w - .02))], "car_trim", angle=30)
             ye = max(axles) + R + .15; ya = ax - R - .2
-            if sg > 0: k.box((sg * (w - .34), (y0 + ye) / 2 + .25 * (y0 - ye) - .1, zt - .36), (.56, (y0 - ye) * .42, .52), "alu_silver" if big else "car_trim", .10, q(3, 1)); 
-            else: k.box((sg * (w - .34), y0 - .55, zt - .34), (.54, .62, .48), "car_trim", .03, q(1, 0)); k.cyl((sg * (w - .30), y0 - 1.05, zt - .36), (sg * (w - .30), y0 - 1.75, zt - .36), .17, "veh_disc", q(16, 8), ch=.03)
+            if sg > 0: k.box((sg * (w - .34), (y0 + ye) / 2 + .25 * (y0 - ye) - .1 - back, zt - .36), (.56, (y0 - ye) * .42, .52), "alu_silver" if big else "car_trim", .10, q(3, 1)); 
+            else: k.box((sg * (w - .34), y0 - .55 - back, zt - .34), (.54, .62, .48), "car_trim", .03, q(1, 0)); k.cyl((sg * (w - .30), y0 - 1.05 - back, zt - .36), (sg * (w - .30), y0 - 1.75 - back, zt - .36), .17, "veh_disc", q(16, 8), ch=.03)
             for z_ in (.50, .76): k.box((sg * (w - .04), (y0 - .15 + ye) / 2, z_), (.03, y0 - .15 - ye, .10), "alu_silver", .008, q(1, 0))
             k.box((sg * (w - .22), y1 + .02, zt - .30), (.42, .05, .14), "car_trim", .01, 0); k.box((sg * (w - .16), y1 - .012, zt - .30), (.15, .02, .11), "taillight", .008, q(1, 0)); k.box((sg * (w - .305), y1 - .012, zt - .30), (.10, .02, .11), "veh_amber", .008, q(1, 0)); k.box((sg * (w - .16), min(axles) - R - .12, .42), (.40, .02, .46), "veh_mudflap", 0, 0)
         k.box((0, y1 + .075, zt - .30), (W - .50, .06, .09), "veh_chassis", .006, 0)
@@ -277,18 +277,18 @@ def truck_box(k):
         e = .045; m = "alu_silver"
         for x in (-1, 1):
             for y in (a, b): k.box((x * (w - e / 2 + .006), y - (e / 2 - .006) * (1 if y == a else -1), (z0 + z1) / 2), (e, e, z1 - z0 + .01), m, .008, q(1, 0))
-            for z in (z0, z1): k.box((x * (w - e / 2 + .006), (a + b) / 2, z - (e / 2 - .006) * (1 if z == z1 else -1)), (e, a - b, e), m, .008, q(1, 0))
+            for z in (z0, z1): k.box((x * (w - e / 2 + .006), (a + b) / 2, z - (e / 2 - .006) * (1 if z == z1 else -1)), (e, a - b + .008, e), m, .008, q(1, 0))
             k.box((x * (w + .003), (a + b) / 2, z0 + .10), (.012, a - b - .1, .09), m, .003, 0)
             for y in np.linspace(a - .4, b + .4, 4): k.box((x * (w + .010), y, z0 + .03), (.012, .09, .035), "veh_amber", .004, 0)
         for z in (z0, z1):
-            for y in (a, b): k.box((0, y - (e / 2 - .006) * (1 if y == a else -1), z - (e / 2 - .006) * (1 if z == z1 else -1)), (2 * w, e, e), m, .008, q(1, 0))
+            for y in (a, b): k.box((0, y - (e / 2 - .006) * (1 if y == a else -1), z - (e / 2 - .006) * (1 if z == z1 else -1)), (2 * w + .008, e, e), m, .008, q(1, 0))
         k.box((0, b - .004, (z0 + z1) / 2), (.012, .006, z1 - z0 - .1), "veh_gap", 0, 0)
         for x in (-.72, -.18, .18, .72):
             k.cyl((x, b - .030, z0 + .05), (x, b - .030, z1 - .05), .013, "steel_galv", q(8, 5)); k.box((x, b - .03, z0 + .55), (.05, .03, .10), "steel_galv", .006, 0)
             for z in (z0 + .06, z0 + .9, z1 - .5, z1 - .06): k.box((x, b - .02, z), (.07, .035, .04), "steel_galv", .004, 0)
         for x in (-1, 1): k.box((x * (w - .12), b - .008, z1 - .02), (.10, .02, .03), "veh_red", .004, 0); k.box((x * (w - .15), a + .01, z1 - .02), (.08, .02, .03), "veh_white_lens", .004, 0)
         k.box((0, a + .16, z1 - .42), (1.35, .34, .62), "veh_box_white", .05, q(2, 0)); k.box((0, a + .335, z1 - .42), (1.1, .012, .42), "veh_gap", 0, 0)
-        for z in np.linspace(z1 - .60, z1 - .24, 7): k.box((0, a + .342, z), (1.1, .016, .03), "car_trim", 0, 0, rx=25)
+        for z in np.linspace(z1 - .60, z1 - .24, 7): k.box((0, a + .342, z), (1.094, .016, .03), "car_trim", 0, 0, rx=25)
 
 
 def truck_tipper(k):
@@ -315,12 +315,12 @@ def heap(k, y0, y1, z):
 
 
 def truck_crane(k):
-    W, H, yf, y1 = 2.50, 2.92, 4.15, -4.35; zt, y0, c = lorry(k, W, yf, H, .72, .50, True, y1, [-2.05]); q = k.q; a, b, z = y0 - 1.15, y1 - .10, zt + .20; k.box((0, (a + b) / 2, z - .06), (2.48, a - b, .12), "veh_chassis", .01, 0); o = "veh_crane"
+    W, H, yf, y1 = 2.50, 2.92, 4.15, -4.35; zt, y0, c = lorry(k, W, yf, H, .72, .50, True, y1, [-2.05], back=.65); q = k.q; a, b, z = y0 - 1.15, y1 - .10, zt + .20; k.box((0, (a + b) / 2, z - .06), (2.48, a - b, .12), "veh_chassis", .01, 0); o = "veh_crane"
     for x in (-.42, .42): k.box((x, (a + b) / 2, zt + .05), (.12, a - b - .1, .12), "veh_chassis", 0, 0)
     n = q(9, 1, 1); wd = (2.42 / n)
     for i in range(n): k.box((-1.21 + (i + .5) * wd, (a + b) / 2, z + .018), (wd - q(.008, 0), a - b - .06, .036), "wood_pallet" if "wood_pallet" in MAT else "wood_oak", .004 if k.L == 0 else 0, 0, tint=(.62 + .1 * (i % 3), .58 + .08 * (i % 2), .52))
     for x in (-1, 1): k.box((x * 1.235, (a + b) / 2, z + .20), (.035, a - b, .40), "alu_silver", .008, q(1, 0)); [k.box((x * 1.262, y, z + .16), (.03, .07, .50), "veh_chassis", .006, 0) for y in np.linspace(a - .05, b + .05, 5)] if k.L < 2 else None
-    k.box((0, b + .0, z + .20), (2.5, .035, .40), "alu_silver", .008, q(1, 0)); k.box((0, a, z + .55), (2.5, .05, 1.10), "veh_tipper_grey", .01, q(1, 0))
+    k.box((0, b + .0, z + .20), (2.5, .035, .40), "alu_silver", .008, q(1, 0)); k.box((0, a, z + .545), (2.5, .05, 1.11), "veh_tipper_grey", .01, q(1, 0))
     if k.L < 2: [k.box((x, a - .035, z + .55), (.05, .03, 1.06), "veh_tipper_grey", 0, 0) for x in np.linspace(-1.05, 1.05, 6)]
     # loader crane, folded behind the cab
     yc = (y0 + a) / 2 - .02; k.box((0, yc, zt + .16), (2.3, .42, .34), o, .03, q(1, 0)); k.cyl((0, yc, zt + .3), (0, yc, zt + 1.75), .19, o, q(18, 10, 6), r2=.15); k.box((0, yc, zt + 1.80), (.34, .36, .36), o, .05, q(1, 0))

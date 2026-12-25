@@ -119,6 +119,16 @@ def plan(W):
         for g, q, o in zip(W.polys, W.S, W.own):
             if not o or q["kind"] != "asphalt_red": continue
             for l in lines_of(g.buffer(-.14, join_style="mitre").boundary): c = resample(np.array(l.coords), .5); r = W.spacing(c[:, 0], c[:, 1]); add(c[r < 1.1], .42, .5, .22, thin=False)
+    else:                                                                                                                               # the banks at the borders of the soil (see heights): points at a quarter, at two thirds and at the crest
+        e = np.array(W.P["edge"]); et = cKDTree(e[:, :2])
+        for i, g in enumerate(W.polys):
+            if not (W.own[i] and W.soft[i]): continue
+            for l in lines_of(g.boundary):
+                c = resample(np.array(l.coords), .5); n = curbs.normals2(c)[0]; n /= np.hypot(*n.T)[:, None]; n *= np.where(contains_xy(g, *(c + .05 * n).T), 1, -1)[:, None]; x, y = c.T; raw = W.M.surface_z(W.S[i], x, y); j = W.M.index(*(c - .05 * n).T); t = np.zeros(len(c))
+                for k in np.unique(j[j >= 0]):
+                    m = j == k; t[m] = (W.M.surface_z(W.S[k], x[m], y[m]) - raw[m]) * (.5 if W.soft[k] else 1) if W.own[k] else e[et.query(c[m])[1], 2] - raw[m]
+                w = np.maximum(.45, 1.9 * abs(t)); st = np.maximum(np.round(np.clip(.7 * W.spacing(x, y), 1, 3) / .5).astype(int), 1); m = (abs(t) > .1) & (abs(t) < 1.2) & ~W.at_wall(x, y) & (shapely.distance(shapely.points(c), W.strips) > .1) & (np.arange(len(c)) % st == 0)
+                for a in (1.02, .7, .25): add((c + n * (a * w)[:, None])[m], 1.2, .45, .2)
     # lattice along the lanes, narrow across and long along them: carries the streaks of rubber and oil
     for P, w in W.traffic.paths:
         c = resample(P, .5); n = curbs.normals2(c)[0]; r = W.spacing(c[:, 0], c[:, 1])
@@ -170,8 +180,12 @@ def heights(W, P, T, S):
     hardv = np.zeros(nv, bool); hardv[v[~soft]] = True; hardv[v[m]] = True; hardv[v[edge_out]] = True; k = W.strip_vertices(P); hardv |= k; bnd |= k; ht = cKDTree(P[hardv])
     for i in np.unique(ns[soft]):
         m = np.flatnonzero(ns == i); b = m[bnd[v[m]]]; f = m[~bnd[v[m]]]; dz = z[b] - raw[b]
+        bx, by = x[b], y[b]
+        if W.lo and len(b) and len(f):                                                                         # few vertices on the borders of the coarse version: distance and correction from the lines between them
+            t = N[S == i]; g, n = np.unique(np.sort(np.concatenate([t[:, :2], t[:, 1:], t[:, ::2]]), 1), axis=0, return_counts=True); g = g[(n == 1) & bnd[v[g]].all(1)]; n = np.ceil(np.hypot(x[g[:, 0]] - x[g[:, 1]], y[g[:, 0]] - y[g[:, 1]]) / .4).astype(int); q = np.repeat(np.arange(len(g)), np.maximum(n - 1, 0)); u = (np.arange(len(q)) - np.repeat(np.cumsum(np.maximum(n - 1, 0)) - np.maximum(n - 1, 0), np.maximum(n - 1, 0)) + 1) / n[q]
+            on = lambda a: np.r_[a[b], a[g[q, 0]] * (1 - u) + a[g[q, 1]] * u]; bx, by, dz = on(x), on(y), on(z - raw)
         if len(b) and len(f) and abs(dz).max() > .002:
-            d, j = cKDTree(np.c_[x[b], y[b]]).query(np.c_[x[f], y[f]], k=min(6, len(b))); d, j = d.reshape(len(f), -1), j.reshape(len(f), -1); w = 1 / (d + .05) ** 2; t = (dz[j] * w).sum(1) / w.sum(1); z[f] += t * (1 - smooth(0, np.maximum(.45, 1.9 * abs(t)), d[:, 0]))
+            d, j = cKDTree(np.c_[bx, by]).query(np.c_[x[f], y[f]], k=min(6, len(bx))); d, j = d.reshape(len(f), -1), j.reshape(len(f), -1); w = 1 / (d + .05) ** 2; t = (dz[j] * w).sum(1) / w.sum(1); z[f] += t * (1 - smooth(0, np.maximum(.45, 1.9 * abs(t)), d[:, 0]))
         q = W.S[i]; a = RELIEF.get(q["kind"], 0) * (.5 if W.lo else 1); d, _ = ht.query(np.c_[x[m], y[m]]); bed = q["group"] in ("island", "lawn")
         n = a * (.7 * fbm(x[m], y[m], .42, 3, 5) + .5 * fbm(x[m], y[m], 1.3, 2, 6)) + (.05 * smooth(.1, .9, d) * (1 + .5 * noise(x[m], y[m], .35, 9)) if bed and q["kind"] in ("mulch", "soil_dry") else 0); z[m] += n * smooth(.0, .55, d)
     b = curbs.backs(W); m = np.flatnonzero(soft & k[v] & (W.lo | (W.plotd(x, y) > curbs.NEAR - 1.5))); d, j = cKDTree(b[:, :2]).query(np.c_[x[m], y[m]]); q = (d < .25) & (abs(b[j, 2] - z[m]) < .12); z[m[q]] = b[j[q], 2] - .006          # further away soil ends at the top of the curb, whose back is left out there

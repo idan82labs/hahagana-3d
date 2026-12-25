@@ -4,7 +4,7 @@ import { t, n, nameOf, officeName } from './i18n.js';
 const INSIDE = new Set(['office', 'walk', 'tour']);
 export function createActions(app) {
   const { ctx, store, data, ui, cam } = app, apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
-  const base = o => ({ layout: data.shown(o, o?.layout_default || 'plan'), palette: data.palettes[0]?.id || 'oak' });
+  const base = o => ({ layout: data.shown(o, o?.layout_default || 'plan'), palette: o?.palette_default || data.palettes[0]?.id || 'oak' });
   /** current fit-out of an office */
   app.fit = id => { const o = data.byId.get(id), b = base(o); return { layout: data.shown(o, store.get('layouts')[id] || b.layout), palette: store.get('palettes')[id] || b.palette }; };
   app.modded = id => { const b = base(data.byId.get(id)), f = app.fit(id); return f.layout !== b.layout || f.palette !== b.palette; };

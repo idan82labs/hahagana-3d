@@ -61,11 +61,11 @@ vec3 veilShape(vec3 d) { const vec2 A = vec2(${dirWorld(212, 0).filter((_, i) =>
 /** k = veilShape(d), streaks = their pattern (mean 1, clouds.glsl.js) */
 vec3 veilColor(vec3 k, float streaks) { return mix(vec3(1.944, 1.256, .972), vec3(1.539, 1.134, 1.337), k.z) * k.x + mix(vec3(1.62, .729, .351), vec3(1.35, .675, .513), k.z) * (k.y * streaks); }
 /** radiance c as light: without the graduated filter F, but with the veil as it is. a = share of the light that has no filter (alpha of uEnv): 1 far view, the veil its part, 0 sky.
- *  Of the part without filter one knows its share and its colour, from that follows its strength: a = v / (v + (c - v) / F), in luminance */
+ *  Of the part without filter one knows its share and its colour, from that follows its strength: a = v / (v + (c - v) / F), in luminance; the lower limit is for a hill that is black in 16 bits (a = 1, c = 0) */
 vec3 unfiltered(vec3 d, vec3 c, vec3 F, float a) {
   if (uSkyPar.y <= 0. || a <= 0. || d.y <= 0.) return c / mix(F, vec3(1.), a);
   const vec3 Y = vec3(.2126, .7152, .0722); vec3 g = c / max(dot(c, Y), 1e-9), k = veilShape(d), v = veilColor(k, 1.); v = k.y > 1e-3 ? mix(v / dot(v, Y), g, smoothstep(.85, 1., a)) : g;
-  v *= a * dot(c / F, Y) / (1. - a + a * dot(v / F, Y)); return max(c - v, vec3(0.)) / F + v;
+  v *= a * dot(c / F, Y) / max(1. - a + a * dot(v / F, Y), 1e-9); return max(c - v, vec3(0.)) / F + v;
 }
 #endif
 `;

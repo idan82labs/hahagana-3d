@@ -159,6 +159,7 @@ Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
 
 #ifdef LIGHTMAP
 /** baked transfer maps -> irradiance. T0 low sky lobes, T1 zenith + sun keys 0-2, T2 sun keys 3-6, T3 lamps + mix of the two daylight colours of the storey (mat_bake.js) */
+vec3 lmLamp = vec3(0.); // outside: the part of the lamps in bakedLight(); the gather of rtfx.js leaves them to the map
 vec3 bakedLight(vec3 n, vec3 ng, vec3 dim, vec2 rel) { // rel: reliefOf()
   int v = vInst.z > .5 ? 4 : 0; float l = uLm.y + (v > 0 ? uLm.z : 0.); vec4 t0 = texture(uLmTex, vec3(vUv1, l)), t1 = texture(uLmTex, vec3(vUv1, l + 1.)), t2 = texture(uLmTex, vec3(vUv1, l + 2.)), t3 = texture(uLmTex, vec3(vUv1, l + 3.));
   t0 *= t0 * uLmScale[v]; t1 *= t1 * uLmScale[v + 1]; t2 *= t2 * uLmScale[v + 2]; t3.rgb *= t3.rgb * uLmScale[v + 3].rgb;
@@ -166,7 +167,7 @@ vec3 bakedLight(vec3 n, vec3 ng, vec3 dim, vec2 rel) { // rel: reliefOf()
   // no probes: re-aim the four sky lobes at the bumped normal: ratio of cosines towards each lobe centre (17 deg elevation)
   const float c = .956, s = .292; vec4 a = vec4(n.x, -n.z, -n.x, n.z) * c + n.y * s, b = vec4(ng.x, -ng.z, -ng.x, ng.z) * c + ng.y * s; vec4 k = clamp((max(a, 0.) + .15) / (max(b, 0.) + .15), .4, 1.8); float up = clamp((n.y * .5 + .6) / (ng.y * .5 + .6), .6, 1.5);
   vec3 E = uSkyLow[0] * (t0.x * k.x) + uSkyLow[1] * (t0.y * k.y) + uSkyLow[2] * (t0.z * k.z) + uSkyLow[3] * (t0.w * k.w) + uSkyZen * (t1.x * up);
-  E += uSunE * (dot(t1.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(t2, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6]))); return E * mix(uLmTint[v >> 1], uLmTint[(v >> 1) + 1], t3.a) + t3.rgb * dim * mix(1., up, .6);
+  E += uSunE * (dot(t1.yzw, vec3(uSunKeys[0], uSunKeys[1], uSunKeys[2])) + dot(t2, vec4(uSunKeys[3], uSunKeys[4], uSunKeys[5], uSunKeys[6]))); lmLamp = t3.rgb * dim * mix(1., up, .6); return E * mix(uLmTint[v >> 1], uLmTint[(v >> 1) + 1], t3.a) + lmLamp;
 }
 vec3 bakedLight(vec3 n, vec3 ng, float dim) { return bakedLight(n, ng, vec3(dim), vec2(-1.)); }
 #endif
@@ -378,7 +379,7 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
   vec3 R = dominantDir(s.N, R0, s.rough), Rc = reflect(-V, s.coatN); vec2 ab = envBRDF(NoV, s.rough); vec3 ms = msCompensation(s.F0, ab), Fr = specAlbedo(s.F0, ab), diff = s.alb * (1. - s.metal) * (1. - max3(Fr));
   float sh = s.sheen > 0. ? s.sheen * sheenAlbedo(NoV, max(s.rough, .3)) : 0.; vec3 shCol = sqrt(s.alb); /* what one fibre of the fuzz throws back: light in a cloth meets many of them before it leaves again, which squares it. White fuzz made dark cloth two to three times too light */ float base = 1. - sh;
   float Fc = s.coat > 0. ? s.coat * (s.coatF0 + (1. - s.coatF0) * brdfPow5(1. - clamp(dot(s.coatN, V), 0., 1.))) : 0.; base *= 1. - Fc;
-  float ssao = s.ssao, ao = s.ao * ssao, large = s.ao / max(s.micro, .05); vec3 mao = bounceAO(s, large * ssao), bmao = mao; // bmao: for baked light; the probes stand a metre apart and know nothing of the thing they light
+  float ssao = s.ssao, ao = s.ao * ssao, large = s.ao / max(s.micro, .05); vec3 mao = bounceAO(s, large * ssao), bmao = mao, lao = mao; // lao: for the lamps beside the gathered light; bmao: for baked light; the probes stand a metre apart and know nothing of the thing they light
   float fine = 1.; // contact at feet and plinths, finer than the maps and the gathered light can hold
   #ifdef LIGHTMAP
   if (mapped()) { float o = mix(1., ssao, .6); // the maps already contain the large-scale occlusion
@@ -441,7 +442,7 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
 #endif
   { float sv;
   #if defined(LIGHTMAP) && !defined(INTERIOR)
-    if (mapped()) { E = bakedLight(s.N, s.Ng, max(uLampB.x, uLampA.z)) * bmao; sv = 1.; } else
+    if (mapped()) { E = bakedLight(s.N, s.Ng, max(uLampB.x, uLampA.z)) * bmao; sv = 1.; rtfxLamp = lmLamp; lao = bmao; } else
   #endif
     { E = outdoorLight(vW, s.N, 1., sv) * mao; }
     float plain = s.metal > .3 ? 0. : smoothstep(.68, .8, s.own.x); /* matt things do without the image of the building; the material decides, not the texel */ Lr = vec3(0.);
@@ -450,13 +451,13 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
     Lc = s.coat > .01 ? outdoorReflection(vW, Rc, s.coatRough, sv) : vec3(0.);
   #if !defined(FOLIAGE) && !defined(INSTANCED) && !defined(PURE_ENV)
     int up = vIds.z == 11 ? 11 : -1; vec3 q0 = up < 0 ? vec3(vW.x, 0., vW.z) : vLoc; // the roof terrace has its own map
-    if (uFurnOn[up < 0 ? 12 : 11] > .5 && s.Ng.y > .8 && dist < 160. && abs(q0.y) < .3) { float far_ = 1. - smoothstep(120., 160., dist); E *= 1. - .9 * far_ * floorShade(q0.xz, up, dist * uPixelAngle); vec3 dark = E * .12 * INV_PI; bool c = s.coat > .02; float k = c ? 1. : 1. - smoothstep(.54, .72, s.own.x); if (k > 0.) { float b = k * standingBlock(q0.xz, max(q0.y, 0.), c ? Rc : R, c ? s.coatRough : s.rough, up) * far_; Lr = mix(Lr, dark, b); Lc = mix(Lc, dark, b); } }
+    if (uFurnOn[up < 0 ? 12 : 11] > .5 && s.Ng.y > .8 && dist < 160. && abs(q0.y) < .3) { float far_ = 1. - smoothstep(120., 160., dist); float sh_ = 1. - .9 * far_ * floorShade(q0.xz, up, dist * uPixelAngle); E *= sh_; rtfxLamp *= sh_; vec3 dark = E * .12 * INV_PI; bool c = s.coat > .02; float k = c ? 1. : 1. - smoothstep(.54, .72, s.own.x); if (k > 0.) { float b = k * standingBlock(q0.xz, max(q0.y, 0.), c ? Rc : R, c ? s.coatRough : s.rough, up) * far_; Lr = mix(Lr, dark, b); Lc = mix(Lc, dark, b); } }
   #endif
   }
   Lr *= so; Lc *= soc; float sunLit = 1.;
 #if QUALITY >= 1 && !defined(FOLIAGE) && !defined(PURE_ENV)
   if (uRtfxOn.y + uRtfxOn.z > 0. && uObj.z < .5) { ivec2 p = ivec2(gl_FragCoord.xy); vec4 x = texelFetch(uRtfx, ivec3(p, 2), 0); sunLit = x.x; // ray-traced light (rtfx.js): contact shadow of the sun; what the plain surface gathers takes the place of the maps, bent by the relief
-    if (uRtfxOn.y > 0.) { vec4 g = texelFetch(uRtfx, ivec3(p, 1), 0); if (g.a > 0.) { vec3 a, b; glBasis(s.Ng, a, b); vec3 e = g.rgb * clamp(dot(s.N, s.Ng) + dot(x.yz, vec2(dot(s.N, a), dot(s.N, b))), .1, 2.5) * bounceAO(s, mix(1., ssao, .3)) * fine + rtfxLamp * mao;
+    if (uRtfxOn.y > 0.) { vec4 g = texelFetch(uRtfx, ivec3(p, 1), 0); if (g.a > 0.) { vec3 a, b; glBasis(s.Ng, a, b); vec3 e = g.rgb * clamp(dot(s.N, s.Ng) + dot(x.yz, vec2(dot(s.N, a), dot(s.N, b))), .1, 2.5) * bounceAO(s, mix(1., ssao, .3)) * fine + rtfxLamp * lao;
       Lr *= mix(1., clamp(luma(e) / max(luma(E), 1e-6), .15, 2.), .7 * g.a); E = mix(E, e, g.a); } } }
   if (uRtfxOn.x > 0. && uObj.z < .5) { vec4 t = texelFetch(uRtfx, ivec3(ivec2(gl_FragCoord.xy), 0), 0); if (t.a != 0.) { // ray-traced mirror image of the glossiest layers (rtfx.js); large things already hide each other in it, only the relief of the material is left to do
     float vb = glBase(s.own.x, s.own.y), vc = s.coat > .01 ? glValid(s.own.y) : 0.; Lr = mix(Lr, t.rgb * specOcclusion(NoV, s.micro, s.rough), vb); Lc = mix(Lc, t.rgb, vc);

@@ -77,13 +77,18 @@ export async function create(ctx) {
   const free = new WeakMap(), blocked = new Set(), extrasOf = (r, l, layout) => {
     if (!l.extras?.length) return []; if (!free.has(l)) { const zones = [...(floors.get(r.level)?.zones || []), ...doorZones(l.doors)]; free.set(l, l.extras.filter(it => { const bad = inTheWay(it, zones, catalogue[it?.id]); if (bad) blocked.add(`${r.plan}-${r.no}/${layout} ${it.id} ${it.p.map(v => v.toFixed(2))}`); return !bad; })); } return free.get(l);
   };
+  /** Floors 7 to 10 are drawn as one typical plan. So that they do not repeat each other behind the glass, some rows of open shelves are rows of closed cabinets there: same place, same height, back to the same wall */
+  const back = id => catalogue[id]?.bbox?.[0][1] ?? 0, varied = (r, items) => (r.plan === r.level ? items : items.map(it => {
+    if (it.id !== 'shelf_wall' || !catalogue.cabinet_tall) return it; const a = (it.rot || 0) * Math.PI / 180, nx = -Math.sin(a), ny = Math.cos(a), row = Math.round((it.p[0] * nx + it.p[1] * ny) * 4), h = Math.sin(row * 12.9898 + (it.rot || 0) * .37 + r.i * 78.233) * 43758.5453;
+    const d = back('shelf_wall') - back('cabinet_tall'); return h - Math.floor(h) < .5 ? { ...it, id: 'cabinet_tall', p: [it.p[0] + nx * d, it.p[1] + ny * d] } : it;
+  }));
   const makeSets = (r, layout, visible) => { // doors one by one: they can be opened (lib/doors.js)
-    const l = r.file?.[layout]; if (!l) return []; const edge = floors.get(r.level)?.edge, all = [...(l.items || []), ...extrasOf(r, l, layout), ...doorItems(l, catalogue)], isDoor = it => /(^|\/|_)door_/.test(it?.id || ''), add = (items, s) => ({ high: s.high, deep: s.deep, handle: instancer.add({ asset: null, items, office: r.index, level: r.level, walls: l.walls /* the shade below furniture ends at partitions */, cast: s.cast, visible: visible && shows(r, s) }) });
+    const l = r.file?.[layout]; if (!l) return []; const edge = floors.get(r.level)?.edge, all = [...varied(r, l.items || []), ...extrasOf(r, l, layout), ...doorItems(l, catalogue)], isDoor = it => /(^|\/|_)door_/.test(it?.id || ''), add = (items, s) => ({ high: s.high, deep: s.deep, handle: instancer.add({ asset: null, items, office: r.index, level: r.level, walls: l.walls /* the shade below furniture ends at partitions */, cast: s.cast, visible: visible && shows(r, s) }) });
     const doors = all.filter(isDoor).map(it => { B?.doors?.note(it.id); return { ...add([it], { high: false, deep: false, cast: true }), item: it }; }); return [...groupItems(all.filter(it => !isDoor(it)), catalogue, edge ? (x, y) => toSegments(edge, x, y) > DEEP : undefined).map(s => add(s.items, s)), ...doors];
   };
   const settle = (r, sets) => { for (const s of sets) if (s.item) s.door = B?.doors?.register(r.level, s.item, s.handle, r.index); }, drop = sets => { for (const s of sets) { if (s.door) B.doors.forget(s.door); s.handle.remove(); } }, show = (r, s) => s.handle.setVisible(shows(r, s) && !s.door?.shown, { light: true });
   const choice = r => resolve(r.file, store.get('layouts')?.[r.id], r.o.layout_default || 'plan');
-  function applyPalette(r) { const p = store.get('palettes')?.[r.id] || pal0; if (p !== null && p !== r.palette) { r.palette = p; materials.setOffice(r.index, { palette: p }); } }
+  function applyPalette(r) { const p = store.get('palettes')?.[r.id] || r.o.palette_default || pal0; if (p !== null && p !== r.palette) { r.palette = p; materials.setOffice(r.index, { palette: p }); } }
   /** bring an office to the state in the store. The old furniture stays until everything of the new layout is loaded (at most 1.5 s) */
   async function apply(r, first = false) {
     applyPalette(r); if (!r.file) return; const layout = choice(r); if (layout === r.want) return; r.want = layout; const turn = ++r.turn, sets = makeSets(r, layout, first);

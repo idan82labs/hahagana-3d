@@ -253,12 +253,12 @@ def rings(pr):
 
 
 def weld(P, before):
-    """points of two parts that were one stay one: both go where the one went that moved further"""
+    """points of two parts that were one stay one: at the wrist the hand decides, at the neck the one that moved further"""
     from scipy.spatial import cKDTree
-    p, q = np.concatenate([r.p for r in P]), np.concatenate(before); k = np.concatenate([np.zeros(len(r.p), bool) if r.lock is None else r.lock > 0 for r in P]); i = np.flatnonzero(k); d = np.linalg.norm(p - q, axis=1)
+    p, q = np.concatenate([r.p for _, r in P]), np.concatenate(before); k = np.concatenate([np.zeros(len(r.p), bool) if r.lock is None else r.lock > 0 for _, r in P]); i = np.flatnonzero(k); d = np.linalg.norm(p - q, axis=1) + np.concatenate([np.full(len(r.p), 9.0 * (n == "hands")) for n, r in P])
     if len(i):
         for a, b in cKDTree(q[i]).query_pairs(1e-6): a, b = i[a], i[b]; c = a if d[a] > d[b] else b; p[a] = p[b] = p[c]
-        for r, o in zip(P, np.cumsum([0] + [len(r.p) for r in P])): r.p[:] = p[o:o + len(r.p)]
+        for (_, r), o in zip(P, np.cumsum([0] + [len(r.p) for _, r in P])): r.p[:] = p[o:o + len(r.p)]
 
 
 def free(m, lock=None):
@@ -283,9 +283,10 @@ def levels(M, fig):
         P1 = [(q, own[q] if q in own else free(r, cut.get(q)).decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * f)), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
         if s1 <= BUDGET[1]: break
         f *= .985 * BUDGET[1] / s1
-    capped(P1, M, 3.0); cloth = [Bvh(r.p, r.f) for q, r in pr if RANK.get(q, 0) > 1]; hd = dict(pr)["head"]; nk = hd.p[hd.lock > 0].mean(0); under_ = lambda q, r: clad(r.p, cloth) & (q == "head" or np.linalg.norm(r.p - nk, axis=1) < .26)
-    P1 = [(q, r.faces(~under_(q, r)[r.f].all(1)) if q in ("head", "limbs") else r) for q, r in P1] # skin under the clothes around the collar: the coarse cloth would cut into it. Not the arms: they may lie close to a shirt from outside
-    S1 = [r for q, r in P1 if q in cut]; at = [r.p.copy() for r in S1]; beneath(P1, .005, tuck, skin={q: under_(q, r) for q, r in P1 if q in ("head", "limbs")}); weld(S1, at); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
+    capped(P1, M, 3.0); cloth = [Bvh(r.p, r.f) for q, r in pr if RANK.get(q, 0) > 1]; hd = dict(pr)["head"]; nk = hd.p[hd.lock > 0].mean(0); arm = [Bvh(r.p, r.f[(r.part[r.f] > 0).all(1)]) for q, r in pr if q in ("top", "layer") and r.part is not None and (r.part[r.f] > 0).all(1).any()]; under_ = lambda q, r: clad(r.p, cloth) & (q == "head" or np.linalg.norm(r.p - nk, axis=1) < .34) | (clad(r.p, arm) if q == "limbs" else False)
+    keep = lambda q, r: ((r.lock > 0) & (np.linalg.norm(r.p - nk, axis=1) > .12))[r.f].any(1) if q in cut else False
+    P1 = [(q, r.faces(~under_(q, r)[r.f].all(1) | keep(q, r)) if q in ("head", "limbs") else r) for q, r in P1] # skin around the collar and in sleeves: the coarse cloth would cut into it. Not everything under the shirt: hands on the back lie half in it. Nor the wrist: without it the hand is an open shell
+    S1 = [(q, r) for q, r in P1 if q in cut]; at = [r.p.copy() for _, r in S1]; beneath(P1, .005, tuck, skin={q: under_(q, r) for q, r in P1 if q in ("head", "limbs")}); weld(S1, at); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
 
 
 _T = None

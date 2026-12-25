@@ -1,4 +1,5 @@
 // Ray passes of rtfx.js: which tiles mirror at all -> one ray per cell (direction + short march through the depth buffer) -> what it meets in the ray tracing hierarchy.
+import { SKY_LIGHT } from '../sky.js';
 import { BEYOND } from '../exposure.js';
 import { COMMON } from './common.glsl.js';
 import { RTFX_LAYERS } from './rtfx_layers.glsl.js';
@@ -64,14 +65,14 @@ float marchDepth(vec3 p, vec3 d, float len, int n, float jit) {
 }
 `;
 
-/** out: xy direction (glFine of the octahedral one, world), z way to the first surface in the depth buffer or -1, w 1 = traced, 2 = traced, and what the march has met moves, 0 = no ray; plus half the share of the luminaires that steady() takes over */
+/** out: xy direction (glFine of the octahedral one, world), z way to the first surface in the depth buffer or -1 .. -2 (minus the share of satin metal), w 1 = traced, 2 = traced, and what the march has met moves, 0 = no ray; plus half the share of the luminaires that steady() takes over */
 export const rayPass = () => /* glsl */`${HEAD}${SAMPLING}${MOVES}${MARCH}
 uniform vec4 uMarch;                 // x steps, y length as share of the distance, z shortest, w longest (m); x 0 = no last picture, nothing to look up
 layout(location=0) out vec4 o;
 void main() {
   ivec2 p = cellPixel(ivec2(gl_FragCoord.xy)); o = vec4(0.); vec4 t = texelFetch(uSceneGloss, p, 0); if (t.w < 1.) return;
   Gloss g = glRead(t); vec3 P = surfaceAt(p), V = uCamPos - P; float D = length(V), r; V /= D; vec3 R = mirrorRay(g, V, blueNoise2(vec2(p)), blueNoise(vec2(p), 3), r);
-  float z = uMarch.x > .5 ? marchDepth(P + g.n * (.001 + .3 * uPixelAngle * D), R, clamp(D * uMarch.y, uMarch.z, uMarch.w), int(uMarch.x), blueNoise(vec2(p), 4)) : -1.; o = vec4(glFine(glOct(R)), z, (z > 0. && movesAt(P + R * z) ? 2. : 1.) + (g.inside && !g.brushed ? .499 * steady(r, reflect(-V, g.n).y) : 0.));
+  float z = uMarch.x > .5 ? marchDepth(P + g.n * (.001 + .3 * uPixelAngle * D), R, clamp(D * uMarch.y, uMarch.z, uMarch.w), int(uMarch.x), blueNoise(vec2(p), 4)) : -1.; if (z < 0.) z = -1. - smoothstep(.15, .28, r) * smoothstep(.15, .4, g.f); o = vec4(glFine(glOct(R)), z, (z > 0. && movesAt(P + R * z) ? 2. : 1.) + (g.inside && !g.brushed ? .499 * steady(r, reflect(-V, g.n).y) : 0.));
 }`;
 
 /** the last picture and the depth buffer as help for rays; after the ray tracing library */
@@ -95,13 +96,13 @@ float seen(vec3 X, RtHit h) {
 /** out 0: rgb radiance in kilonits, a way in metres (0 = no ray, negative: to a thing that moves). Out 1: how much of the luminaires that steady() leaves out gets through to this ray: their dimmer where it meets the ceiling, else 0. RT = the ray tracing library, 12 samplers with the textures of the materials; here 4 more: depth, rays, last picture, far view */
 export const tracePass = (RT, FAR) => /* glsl */`
 #define RT_TEXTURES
-${HEAD}${RT}${FAR || 'vec4 farPano(vec3 d) { return vec4(0.); }'}${LAST}
+${HEAD}${RT}${SKY_LIGHT}${FAR || 'vec4 farPano(vec3 d) { return vec4(0.); }'}${LAST}
 uniform sampler2D uRays; uniform vec4 uTrace; // x brightest radiance a ray may bring home (kilonits), y 1 = there is a last picture, z use it for hits of the hierarchy too, w 1 = a second ray where a smooth thing is hit that the camera does not see
 uniform vec3 uTintShop, uTintFacade; // what the panes let through
 layout(location=0) out vec4 o; layout(location=1) out vec4 oTop;
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy), p = cellPixel(c); o = oTop = vec4(0.); vec4 ray = texelFetch(uRays, c, 0); if (ray.w < .5) return;
-  vec3 d = glNormal(ray), P = surfaceAt(p), L = vec3(0.); float t = ray.z, share = fract(ray.w) / .499, lamps = 0.; bool goes = ray.w > 1.9995;
+  vec3 d = glNormal(ray), P = surfaceAt(p), L = vec3(0.); float t = ray.z, satin = clamp(-1. - t, 0., 1.), share = fract(ray.w) / .499, lamps = 0.; bool goes = ray.w > 1.9995;
   if (t > 0.) L = lastAt(P + d * t);
   else {
     vec3 V = normalize(uCamPos - P), q = rtStart(P, normalize(V + d)), W = vec3(1.), guess = vec3(0.); t = 6e4;
@@ -112,7 +113,7 @@ void main() {
         if (top) { lamps = luma(rtDim(h.office & 32767, int(uPlane.z)) * tint); rtNoLamps = hash12(gl_FragCoord.xy + float(uFrame & 63) * 17.) < share; }
         l = k < 1. || top ? rtShade(h, q, d) * tint : vec3(0.); rtNoLamps = false; more = k < 1. && rtPane > h.t ? 1. - k : 0.; if (k > 0.) { vec3 e = lastAt(X); if (!top || (abs(h.ao * 255. - 254.) > .5 && luma(e) < 2.5 * luma(l))) l = mix(l, e, k); } // the last picture shows the lamps, too, and everything that things mirror
         q = X + h.n * .003; }
-      else { vec4 e = farPano(d); l = (skyRadianceHD(d) * (1. - e.a) + e.rgb) * tint; } // the disc of the sun is the business of the highlight in the uber shader
+      else { vec4 e = farPano(d); vec3 s = skyRadianceHD(d); if (satin > 0.) { vec3 c = skyLit(d, textureLod(uEnv, d, 0.)); s = mix(s, c * (luma(s) / max(luma(c), 1e-9)), satin); } /* the filter in the sky is for its picture (SKY_LOOK): brushed steel shows no picture, with that colour it would be as blue as a screen. Its brightness stays, else the metal would outshine the sky beside it */ l = (s * (1. - e.a) + e.rgb) * tint; } // the disc of the sun is the business of the highlight in the uber shader
       L += W * (l - guess); if (i > 0 || uTrace.w < .5 || rtGlossR > .13 || max3(rtGlossF) * more < .02) break;
       W = rtGlossF * more; guess = rtGlossL; d = reflect(d, h.n); // without the width of the lobe: its noise would show in a screen, where nothing is averaged
     }

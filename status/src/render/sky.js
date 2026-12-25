@@ -49,7 +49,7 @@ vec3 skyIrradiance(vec3 n) {
   return max(uSkySH[0] + uSkySH[1] * n.y + uSkySH[2] * n.z + uSkySH[3] * n.x + uSkySH[4] * (n.x * n.y) + uSkySH[5] * (n.y * n.z) + uSkySH[6] * (3. * n.z * n.z - 1.) + uSkySH[7] * (n.x * n.z) + uSkySH[8] * (n.x * n.x - n.y * n.y), vec3(0.));
 }
 vec3 aerialTransmittance(float d, float dy) { // d, dy in km: path length and climb
-  vec2 k = dy * vec2(.1205, ${f(1 / ATMO.mie.H)}), m = mix(1. - .5 * k, (1. - exp(-k)) / k, step(vec2(1e-3), abs(k))) * exp(-max(uCamPos.y, 0.) * vec2(.0001205, ${f(.001 / ATMO.mie.H)})); return exp(-d * (${vec(eff(ATMO.rayleigh))} * m.x + ${vec(eff(ATMO.mieExt))} * m.y));
+  vec2 k = dy * vec2(.1205, ${f(1 / ATMO.mie.H)}), m = mix(1. - .5 * k, (1. - exp(-k)) / k, greaterThan(abs(k), vec2(1e-3)) /* selects: a weight of 0 would let the 0/0 of a pixel at eye height through */) * exp(-max(uCamPos.y, 0.) * vec2(.0001205, ${f(.001 / ATMO.mie.H)})); return exp(-d * (${vec(eff(ATMO.rayleigh))} * m.x + ${vec(eff(ATMO.mieExt))} * m.y));
 }
 vec3 applyAerial(vec3 color, vec3 wpos) {
   vec3 v = wpos - uCamPos; float d = length(v); if (d < 20.) return color; v /= d;
@@ -179,9 +179,10 @@ export function create(ctx) {
   // ---------------------------------------------------------------- scheduling
   let dirty = true, envDirty = true, job = null, aer = 0, weather = store.get('weather') || 'clear', changing = false, wetting = false, wetGoal = weather === 'wet' ? 1 : 0, envAge = 0, clock = 0, jump = false; /* another hour was chosen, not the next step of a slider: its light arrives in one piece, without gliding */ clouds.setWeather(weather, 1); clouds.drift(0); G.uWet.value = wetGoal;
   store.on('weather', w => { weather = w || 'clear'; wetGoal = weather === 'wet' ? 1 : 0; changing = wetting = true; }); store.on('lights', () => { dirty = true; });
-  function* envJob() { env.faces(); yield; env.prefilter(0, 2); yield; env.prefilter(2, env.levels); yield; const p = env.integrals(false); let done = false; p.then(b => { target.set(b); done = true; }).catch(() => { done = true; }); while (!done) yield; env.swap(); G.uEnv.value = env.texture; }
+  const take = b => { if (b.every(Number.isFinite)) target.set(b); }; // one bad texel in the cube would otherwise darken everything until the page is loaded again: a NaN never leaves the blend
+  function* envJob() { env.faces(); yield; env.prefilter(0, 2); yield; env.prefilter(2, env.levels); yield; const p = env.integrals(false); let done = false; p.then(b => { take(b); done = true; }).catch(() => { done = true; }); while (!done) yield; env.swap(); G.uEnv.value = env.texture; }
   function full() { // everything at once: first frame and reproducible screenshots
-    atmo.update(state.elevation, 1 / state.scale); clouds.all(); env.faces(); env.prefilter(); target.set(env.integrals(true)); env.swap(); G.uEnv.value = env.texture; applyIntegrals(1); applyIntegrals(1); aer = AERIAL.nz; envDirty = false; job = null; ready = true;
+    atmo.update(state.elevation, 1 / state.scale); clouds.all(); env.faces(); env.prefilter(); take(env.integrals(true)); env.swap(); G.uEnv.value = env.texture; applyIntegrals(1); applyIntegrals(1); aer = AERIAL.nz; envDirty = false; job = null; ready = true;
   }
   function update(dt = 0) {
     const t = store.get('time'); let relit = false; clock += dt;

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Interior material table -> data/materials.d/textures_int.json, data/palettes.json, data/credits/textures_int.json.
 Neutral sets carry only modulation, the target colour comes from `color` = target / mean (linear). avg = mean * color.
-usage: materials.py [--check]   (needs sets.json written by make.py)"""
+usage: materials.py [--check] [--all | id ...]   (needs sets.json written by make.py)
+The rows in data/ are often tuned by hand. So a plain run only adds rows that are missing there and names those that differ from the table below; a row that exists is written again only when it is named, or all of them with --all.
+--check writes nothing and ends with 1 when something differs."""
 import json, sys
 from pathlib import Path
 import numpy as np
@@ -62,7 +64,7 @@ G_("chrome", "#d9dbdd", .02, metal=1, rt=.3); G_("ceramic_white", "#efeeea", .03
 A = lambda id, c, s="fabric_melange", r=.93, sh=.4, **k: add(id, s, c, r, sheen=sh, spec=.35, **k)
 A("fabric_a", "#5b6670", slot="fabric_a"); A("fabric_b", "#b98b5e", "fabric_hopsack", slot="fabric_b")
 A("fabric_slate", "#5b6670"); A("fabric_camel", "#b98b5e", "fabric_hopsack"); A("fabric_charcoal", "#414143"); A("fabric_mustard", "#b9852f", "fabric_hopsack"); A("fabric_linen", "#c4b7a2"); A("fabric_terracotta", "#9c6448", "fabric_hopsack"); A("fabric_moss", "#62664e"); A("fabric_oat", "#d2c7b4", "fabric_hopsack")
-add("boucle_cream", "boucle_cream", nrm=.75, sheen=.5, spec=.3); add("velvet_taupe", "boucle_cream", "#857365", .95, nrm=.75, sheen=.6, spec=.3); add("rug_beige", "rug_beige", nrm=.8, sheen=.3, spec=.3)
+add("boucle_cream", "boucle_cream", nrm=.75, sheen=.5, spec=.3); add("velvet_taupe", "boucle_cream", "#857365", .95, nrm=.75, sheen=.6, spec=.3); add("rug_beige", "rug_beige", "#beb4a7", nrm=.8, sheen=.3, spec=.3)
 add("leather_black", "leather", "#2f2c2a", .42); add("leather_tan", "leather", "#98704f", .45); add("leather_cognac", "leather", "#7a4b32", .44)
 add("mesh_black", "mesh_knit", "#2a2c2f", .8, sheen=.15, spec=.35, flags=["two_sided"], alphaTest=.18); add("rope_beige", "rope_beige", sheen=.15, spec=.35)
 # ---- small things
@@ -77,6 +79,16 @@ PAL = {
 FOLLOW = {k: {"vinyl_medical": f"vinyl_medical_{c}"} for k, c in (("oak", "petrol"), ("graphite", "graphite"), ("sand", "clay"), ("olive", "olive"))}   # materials of other fragments that must not turn into wall paint (slot accent)
 SWATCH = {"oak": ("wood", "accent", "fabric_b"), "graphite": ("laminate", "wood", "fabric_b"), "sand": ("wood", "accent", "fabric_b"), "olive": ("wood", "accent", "fabric_b")}
 
+# Rows tuned after their line above: measured on the encoded maps, or by eye beside the brochure. What stands here wins over what the table works out; whoever changes the line of such a row takes it out here.
+TUNED = {
+    "wood_oak_floor": dict(avg=[.515, .3353, .1865]), "wood_walnut_floor": dict(color="#8b715b", avg=[.1523, .0977, .0623]), "ceiling_woodwool": dict(tile=2.4, color="#e8dace", rough=.95, macro=.05, parallax=.009, avg=[.63, .55, .48]),
+    "stone_beige_slabs": dict(rough=.523, avg=[.5801, .4597, .3252]), "wood_oak": dict(color="#e0bd92", avg=[.576, .3938, .2222]), "wood_walnut": dict(color="#8a6f5a", avg=[.1808, .1133, .0717]),
+    "wood_ash": dict(avg=[.6971, .5762, .4372]), "wood_smoked": dict(color="#57493e", avg=[.0728, .0518, .0371]), "wood_slats": dict(color="#a4856a", avg=[.2588, .1634, .1006]),
+    "wood_slats_panel": dict(color="#a8896f", avg=[.1959, .1251, .0797]), "wood_slats_panel_oak": dict(color="#e4b785", avg=[.388, .2383, .117]), "door_wood": dict(avg=[.4513, .271, .1391]),
+    "gold_brushed": dict(color="#e6bd7d", avg=[.736, .471, .191]), "bronze_dark": dict(color="#554c42", avg=[.0845, .0672, .0507]), "boucle_cream": dict(color="#fcf6e8", avg=[.8073, .7639, .6678]),
+    "velvet_taupe": dict(color="#927e6f", avg=[.2384, .173, .1315]), "rug_beige": dict(color="#d7ccbd", avg=[.5168, .4592, .387]),
+}
+
 
 def build():
     out, warn = {}, []
@@ -86,20 +98,30 @@ def build():
         elif s.get("target"): q = np.array(s["target"]) / mean                                                          # grey maps: the stone / wood colour itself
         else: q = np.ones(3)
         if q.max() > 1.003: warn.append(f"{k}: tint {q.max():.2f} > 1, clipped")
-        c = linhex(np.minimum(q, 1)); avg = np.minimum(mean * hexlin(c), 1); e = {"set": t["set"], "tile": t["tile"] or s["tile"], "color": c, "rough": round(t["rough"] or s["rough"], 3), "roughTex": t["rt"], "metal": t["metal"], "normal": t["nrm"], "spec": t["spec"], "coat": t["coat"], "coatRough": t["cr"], "sheen": t["sheen"], "emit": t["emit"], "flags": t["flags"] + (["stochastic"] if h["stochastic"] else []), "slot": t["slot"], **{k: v for k, v in h.items() if k != "stochastic"}, **t["x"], "avg": [round(float(v), 4) for v in avg]}; out[k] = e
+        c = linhex(np.minimum(q, 1)); avg = np.minimum(mean * hexlin(c), 1); e = {"set": t["set"], "tile": t["tile"] or s["tile"], "color": c, "rough": round(t["rough"] or s["rough"], 3), "roughTex": t["rt"], "metal": t["metal"], "normal": t["nrm"], "spec": t["spec"], "coat": t["coat"], "coatRough": t["cr"], "sheen": t["sheen"], "emit": t["emit"], "flags": t["flags"] + (["stochastic"] if h["stochastic"] else []), "slot": t["slot"], **{k: v for k, v in h.items() if k != "stochastic"}, **t["x"], "avg": [round(float(v), 4) for v in avg]}; e.update(TUNED.get(k, {})); out[k] = e
         if avg.max() > .885: warn.append(f"{k}: avg {avg.max():.2f}")
     return out, warn
 
 if __name__ == "__main__":
-    M, w = build(); print("\n".join(w) or "no warnings")
+    M, w = build(); print("\n".join(w) or "no warnings"); ask = [a for a in sys.argv[1:] if a[:2] != "--"]; every = "--all" in sys.argv; check = "--check" in sys.argv
+    f = ROOT / "data/materials.d/textures_int.json"; old = json.loads(f.read_text()) if f.exists() else {}; old.pop("_doc", None)
+    if [a for a in ask if a not in M]: sys.exit("no such row: " + " ".join(a for a in ask if a not in M))
+    new = [k for k in M if k not in old]; stale = [k for k in M if k in old and M[k] != old[k]]; gone = [k for k in old if k not in M]
+    for k in stale: print(f"{k}:", ", ".join(f"{q} {old[k].get(q)} -> {M[k].get(q)}" for q in dict.fromkeys([*old[k], *M[k]]) if old[k].get(q) != M[k].get(q)), "| written" if not check and (every or k in ask) else "| kept as it is in data/")
+    if new or gone: print("new:", " ".join(new) or "-", "| only in data/, kept:", " ".join(gone) or "-")
+    if check: sys.exit(1 if new or stale else 0)
+    M = {**{k: old[k] if k in stale and not (every or k in ask) else v for k, v in M.items()}, **{k: old[k] for k in gone}}
+    def save(p, text):  # nothing new: the file stays as it is
+        if p.exists() and json.loads(p.read_text()) == json.loads(text): return
+        t = p.with_suffix(".tmp"); t.write_text(text); t.replace(p); print("written:", p.relative_to(ROOT))
     doc = ("Interior materials (generated by pipeline/textures/int/materials.py). Wood grain, brushing, slats, yarn ribs and book spines run along v; travertine beds along u. Joints sit on multiples of: ceiling_acoustic 0.6, "
            "ceiling_woodwool 1.2 x 1.2, carpets 0.5, porcelain_corridor 1.2, tile_wc_floor 0.6, tile_wc_wall 0.1 x 0.3, stone_beige_slabs 2.4 x 1.2 m. wood_slats / stone_beige are plain (for modelled slats and slabs); wood_slats_panel / stone_beige_slabs "
            "carry the slats / joints in the maps (flat walls). Stone, tile and wood sets are stored in grey (field target in sets.json): always give them a `color`; a different `color` makes a new stain. "
            "arh.b is a real height only in sets with height = true in sets.json, elsewhere it follows the gloss. Extra keys read by src/render/materials.js: macro, macroRough, detail, grain, parallax (metres between arh.b 0 and 1), aniso (0..1, highlight stretched along u, across the brushing).")
-    f = ROOT / "data/materials.d/textures_int.json"; f.write_text("{\n" + json.dumps("_doc") + ": " + json.dumps(doc) + ",\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}" for k, v in M.items()) + "\n}\n")
+    save(f, "{\n" + json.dumps("_doc") + ": " + json.dumps(doc) + ",\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}" for k, v in M.items()) + "\n}\n")
     ALL = {i for q in (ROOT / "data/materials.d").glob("*.json") for i in json.loads(q.read_text())}; pal = {}
     for k, p in PAL.items(): q = {a: b for a, b in p.items() if a != "felt"}; pal[k] = {**q, "by_id": {"acoustic_felt": p["felt"], **{i: v for i, v in FOLLOW[k].items() if v in ALL}}, "swatches": [linhex(M[p[s]]["avg"]) for s in SWATCH[k]]}; assert all(v in M for a, v in p.items() if not a.startswith("name"))
-    (ROOT / "data/palettes.json").write_text(json.dumps(pal, ensure_ascii=False, indent=1) + "\n"); print(len(M), "materials,", len(pal), "palettes")
+    save(ROOT / "data/palettes.json", json.dumps(pal, ensure_ascii=False, indent=1) + "\n"); print(len(M), "materials,", len(pal), "palettes")
     cr = [{"name": "Interior texture sets (" + ", ".join(sorted({t["set"] for t in T.values()})) + ")", "author": "STATUS project", "license": "own work", "url": "pipeline/textures/int/", "used_for": "all interior materials; generated height fields, fibres, grain and stones, no scans or photographs"},
           {"name": "Basis Universal", "author": "Binomial LLC", "license": "Apache-2.0", "url": "https://github.com/BinomialLLC/basis_universal", "used_for": "encoder of the KTX2 texture files (build tool, not shipped)"}]
-    (ROOT / "data/credits").mkdir(exist_ok=True); (ROOT / "data/credits/textures_int.json").write_text(json.dumps(cr, ensure_ascii=False, indent=1) + "\n")
+    (ROOT / "data/credits").mkdir(exist_ok=True); save(ROOT / "data/credits/textures_int.json", json.dumps(cr, ensure_ascii=False, indent=1) + "\n")

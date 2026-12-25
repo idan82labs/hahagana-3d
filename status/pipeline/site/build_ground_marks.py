@@ -4,6 +4,7 @@ import math, sys
 import numpy as np
 import shapely
 from shapely import contains_xy
+from scipy.optimize import linprog
 from scipy.spatial import cKDTree
 from shapely.geometry import LineString, Point
 
@@ -73,7 +74,7 @@ def flush(W, SC):
         P, T, c, lift, w, r = (np.concatenate(D[q]) for q in ("P", "T", "c", "z", "w", "r")); P = np.c_[P[:, 0].clip(z[0], z[1]), P[:, 1].clip(z[2], z[3])]; lift = lift * (2 if W.lo else 1); h = W.mesh_z(*P.T); h[r] = W.road_z(*P[r].T)
         if not k[1].startswith("paint"): top = np.maximum(W.H.road(*P.T), h); h = np.minimum(top, h + .012) if W.lo else top
         G[k] = dict(P=P, T=T, c=c.astype(float), lift=lift, w=w, z=h + lift)
-    drape.lay(W, G)
+    drape.lay(W, G); A = np.concatenate([np.c_[D["P"], D["z"]][D["T"]] for k, D in G.items() if not k[1].startswith("paint")] or [np.zeros((0, 3, 3))]); W.wear = A, shapely.STRtree(shapely.polygons(A[:, [0, 1, 2, 0], :2]))
     for (node, mat), D in G.items():
         P, T, c, w = D["P"], D["T"], D["c"].copy(), D["w"]; u, j = np.unique(T, return_inverse=True); P, T, c, w, z = P[u], j.reshape(-1, 3), c[u], w[u], D["z"][u]; x, y = P.T; n = unit(np.stack([f(x - e, y) - f(x + e, y), f(x, y - e) - f(x, y + e), np.full(len(x), 2 * e)], 1)); m = w > 0
         if m.any(): c[m] = worn(W, x[m], y[m], c[m], w[m])
@@ -149,16 +150,32 @@ class MeshHeight:
 
 
 class Plane:
-    """slope of the ground below a cover: height of the middle, gradient"""
-    def __init__(s, z, g=(0, 0)): s.z, s.g = float(z), np.asarray(g, float)
-    def __add__(s, d): return Plane(s.z + d, s.g)
-    def __call__(s, q, d): return s.z + d + np.asarray(q) @ s.g
+    """slope of the ground below a cover: height of the middle, gradient; k = how much of the relief of the cover is left"""
+    def __init__(s, z, g=(0, 0), k=1.0): s.z, s.g, s.k = float(z), np.asarray(g, float), k
+    def __add__(s, d): return Plane(s.z + d, s.g, s.k)
+    def __call__(s, q, d): return s.z + (d * s.k if d > 0 else d) + np.asarray(q) @ s.g
+
+
+def top(W):
+    """height of the ground with the rubber, oil and bitumen that lie on it"""
+    A, tree = W.wear
+    def f(x, y):
+        z = np.array(W.mesh_z(x, y), float); i, j = tree.query(shapely.points(x, y), predicate="intersects"); a, b, c = A[j, 0], A[j, 1], A[j, 2]; d = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]); k = abs(d) > 1e-9; d = np.where(k, d, 1)
+        u = ((x[i] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (y[i] - a[:, 1]) * (c[:, 0] - a[:, 0])) / d; v = ((b[:, 0] - a[:, 0]) * (y[i] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (x[i] - a[:, 0])) / d; np.maximum.at(z, i[k], (a[:, 2] + u * (b[:, 2] - a[:, 2]) + v * (c[:, 2] - a[:, 2]))[k]); return z
+    return f
+
+
+def rest(f, p, R, square=0):
+    """plane that rests on the ground f within R around p: touches it from above, with the smallest mean gap"""
+    a = np.arange(24) * math.pi / 12; q = np.concatenate([np.c_[np.cos(a), np.sin(a)] * R * t for t in np.linspace(0, 1, 9)])
+    if square: q = np.c_[[v.ravel() for v in np.meshgrid(*[np.linspace(-R, R, 13)] * 2)]].T @ np.array([[math.cos(square), math.sin(square)], [-math.sin(square), math.cos(square)]])
+    A = np.c_[q, np.ones(len(q))]; x = linprog(A.mean(0), -A, -f(p[0] + q[:, 0], p[1] + q[:, 1]), bounds=[(None, None)] * 3).x; return Plane(x[2], x[:2])
 
 
 def disc(SC, p, zc, r0, r1, z0, z1, mat, col, n=20, ao=(1, 1), node="site/details"):
     """ring between two radii (r0 = 0: full disc) on the plane zc"""
     a = np.arange(n) * 2 * math.pi / n; c = np.c_[np.cos(a), np.sin(a)]; B = SC(node, mat); col = np.asarray(col, float) / paint.MEAN[mat]; i = np.arange(n); j = (i + 1) % n
-    if r0 <= 0: V = np.vstack([[*p, zc.z + z1], np.c_[p + c * r1, zc(c * r1, z1)]]); B.add(V, np.c_[0 * i, 1 + i, 1 + j], [0, 0, 1], V[:, :2], np.r_[col, ao[0]]); return
+    if r0 <= 0: V = np.vstack([[*p, zc(np.zeros(2), z1)], np.c_[p + c * r1, zc(c * r1, z1)]]); B.add(V, np.c_[0 * i, 1 + i, 1 + j], [0, 0, 1], V[:, :2], np.r_[col, ao[0]]); return
     A, C = np.c_[p + c * r0, zc(c * r0, z0)], np.c_[p + c * r1, zc(c * r1, z1)]; B.quads(np.stack([A[i], C[i], C[j], A[j]], 1), np.stack([A[i][:, :2], C[i][:, :2], C[j][:, :2], A[j][:, :2]], 1), np.broadcast_to(np.stack([np.r_[col, ao[0]], np.r_[col, ao[1]], np.r_[col, ao[1]], np.r_[col, ao[0]]])[None], (n, 4, 4)))
 
 
@@ -182,6 +199,7 @@ def covers(W, SC):
         if W.window and not W.window.contains(Point(*p)): continue
         a = np.arange(8) * math.pi / 4; o = np.r_[0, np.cos(a) * r], np.r_[0, np.sin(a) * r]; z = W.mesh_z(p[0] + o[0], p[1] + o[1]); soil = W.soft[W.M.index(*p)[0]]; G = np.c_[o[0], o[1], np.ones(9)]; g = np.linalg.lstsq(G, z, rcond=None)[0]; g = g[:2] if kind != "shaft" else np.zeros(2); d = z - G[:, :2] @ g; zc = Plane((d.max() if kind == "shaft" else d.max() - .004 if soil else np.median(d)) + .002, g)      # covers lie in the slope, shaft heads stand level
         far = float(W.plotd(*p))
+        if not (W.lo or soil or kind == "shaft"): zc = rest(top(W), p, half or r + (.108 if kind == "ring" else .02), math.radians(ang + 27.7) if half else 0) + (.005 if paving.near_laid(W, W.S[W.M.index(*p)[0]]) else 0); zc.k = .25      # in paving and asphalt they lie flush: 2.5 mm above it, among single stones as well
         if far > 55 or not W.close(*p): disc(SC, p, zc, 0, r, 0, .010, "site_concrete" if kind == "shaft" else "site_iron", conc * .9 if kind == "shaft" else tint[kind], 8 if W.lo else 12); continue
         m = 20 if far < 26 and not W.lo else 12
         if kind == "shaft":                                                                                    # concrete shaft head that stands a little out of the soil

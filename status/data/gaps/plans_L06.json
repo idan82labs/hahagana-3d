@@ -136,5 +136,11 @@
   "what_is_missing": "Not on the page",
   "what_we_assumed": "Taken from levels.json when L06.py runs",
   "confidence": 0.8
+ },
+ {
+  "item": "Floors 7 to 10, colours and shelves",
+  "what_is_missing": "Page 22 prints one plan for floors 6 to 10",
+  "what_we_assumed": "Same walls and same furniture on the same spots. So that the floors do not repeat each other behind the glass, the offices of floors 7 to 10 open with other colours, and about half of the rows of open shelves are rows of closed cabinets of the same height there",
+  "confidence": 0.6
  }
 ]
