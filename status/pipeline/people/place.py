@@ -21,33 +21,35 @@ WALK = {"L07": "L06", "L08": "L06", "L09": "L06", "L10": "L06"} # storeys that s
 # ================================================================ who stands where (heading: direction of the look, degrees from +x)
 # zone, level, office, group of (figure, x, y, heading, variant, tier); a group moves together. post: stands behind a counter, no way leads past it
 WISHES = [
-    ("site", None, [("couple_w", -10.30, -12.20, 22, 0, 0), ("couple_m", -10.09, -12.72, 22, 0, 0)]), # on the island, about to cross: foreground of "the entrance"
+    ("site", None, [("couple_w", -7.25, -12.55, 46, 0, 0), ("couple_m", -6.84, -12.93, 46, 0, 0)]), # on the island, about to cross: foreground of "the entrance", from behind
     ("site", None, [("man_phone", -.95, 1.35, 226, 0, 0)]), # at the glass corner
     ("site", None, [("man_walk", 3.10, -2.45, 178, 0, 0)]), # past the cafe
     ("site", None, [("woman_walk", 9.40, -10.35, 176, 0, 0)]), # pavement of Bar-Yehuda
     ("site", None, [("woman_old", -3.05, -7.65, 228, 0, 0)]), # waits at the kerb of the crossing
     ("site", None, [("man_talk", 16.20, -1.95, 4, 0, 0), ("woman_talk", 17.22, -1.80, 192, 0, 0)]), # talking in front of the shops
+    ("site", None, [("woman_dress", 29.70, -1.90, 78, 5, 0)]), ("site", None, [("man_walk", 41.50, -2.75, 3, 4, 0)]), ("site", None, [("woman_walk", 52.60, -2.20, 181, 3, 0)]), # along the shops
     ("site", None, [("woman_scarf", -2.90, 18.70, 292, 0, 0)]), # waits near the lobby
     ("site", None, [("scrubs_m", 59.10, -48.80, -8, 0, 0), ("scrubs_f", 59.22, -49.50, -8, 0, 0)]), # far pavement, as in the dusk picture
     ("site", None, [("man_phone", 29.10, -51.75, 78, 4, 0)]), ("site", None, [("woman_old", 36.60, -51.20, 128, 3, 0)]), # bus stop
     ("site", None, [("barista", -1.75, 3.05, 229, 0, 0)]), # serves the terrace
     ("ground", "L00", [("reception", 7.47, 24.10, 180, 0, 0, "post")]), ("ground", "L00", [("man_talk", 5.68, 24.30, -6, 3, 0)]), # at the desk of the lobby
-    ("ground", "L00", [("woman_dress", 2.55, 18.60, 38, 3, 0)]), ("ground", "L00", [("couple_w", 13.60, 29.05, 198, 5, 0)]), # waits; on the way out of the lift lobby
+    ("ground", "L00", [("woman_walk", 3.70, 21.10, 12, 4, 0)]), ("ground", "L00", [("couple_w", 13.60, 29.05, 198, 5, 0)]), # comes in from the revolving door; on the way out of the lift lobby
     ("ground", "L00", [("woman_dress", 11.95, 5.30, 88, 0, 0)]), ("ground", "L00", [("man_stand", 27.60, 8.95, 268, 0, 0)]), # at the counter of the cafe; in the gallery
     ("roof", "L11", [("guest_m", 52.10, 4.10, 28, 0, 0), ("guest_w", 53.12, 4.62, 212, 0, 0)]), ("roof", "L11", [("man_talk", 57.30, 5.55, 100, 5, 0), ("woman_talk", 57.15, 6.60, 282, 5, 0)]),
-    ("balcony", "L04", [("rail_m", 18.30, .61, 270, 0, 0)]), ("balcony", "L07", [("woman_talk", 20.90, .72, 262, 3, 0)]), ("balcony", "L01", [("man_phone", 36.20, .42, 256, 6, 0)]),
+    ("balcony", "L04", [("rail_m", 21.10, .61, 270, 0, 0)]), ("balcony", "L07", [("woman_talk", 18.70, .72, 262, 3, 0)]), ("balcony", "L01", [("man_phone", 36.20, .42, 256, 6, 0)]),
 ]
 # whoever sits outside the offices: zone, level, (figure, point near the chair, variant)
 SEATED = [("site", None, "man_cafe_cup", (-4.38, 1.23), 0), ("site", None, "woman_cafe_talk", (-2.90, 1.02), 0), ("site", None, "woman_cafe_talk", (69.245, -4.238), 4), ("site", None, "man_cafe_cup", (68.413, -3.615), 3),
           ("ground", "L00", "man_laptop", (5.93, 1.79), 0)]
 # offices: storey -> groups; two at one desk: the first on its chair, the second as a visitor
-OFFICES = {"L01": [("desk_type_w",), ("desk_phone",)], "L02": [("desk_type_m",), ("desk_lean", "meet_w")], "L03": [("desk_type_w",), ("desk_phone",)], "L04": [("desk_type_m",), ("desk_lean", "meet_m")], "L05": [("desk_type_w",), ("desk_phone",)],
-           "L06": [("desk_type_m",), ("desk_type_w",), ("desk_lean",)], "L07": [("desk_phone", "meet_m"), ("desk_type_w",), ("desk_type_m",)], "L08": [("desk_type_m",), ("desk_lean",)], "L09": [("desk_type_w",), ("desk_phone",)], "L10": [("desk_type_m",), ("desk_lean",)]}
-# seat -> chairs with that height, desk edge in front of the middle of the seat (m), greatest angle between chair and desk, screen in front of it
-FIT = {"desk_type_w": (("chair_task",), .145, .215, 6, True), "desk_type_m": (("chair_task",), .145, .215, 6, True), "desk_phone": (("chair_task",), .145, .225, 10, False), "desk_lean": (("chair_task",), .145, .30, 12, False),
-       "meet_m": (("chair_visitor", "chair_meeting"), .145, .30, 12, False), "meet_w": (("chair_visitor", "chair_meeting"), .145, .30, 12, False), "man_cafe_cup": (("cafe_chair",), .10, .46, 35, False), "woman_cafe_talk": (("cafe_chair",), .10, .40, 20, False), "man_laptop": (("cafe_chair",), .10, .40, 12, False)}
+OFFICES = {"L01": [("meet_w", "meet_m")], "L02": [("desk_type_m",), ("desk_phone",)], "L03": [("desk_lean", "meet_w"), ("desk_type_w",)], "L04": [("desk_type_m",), ("desk_lean",), ("desk_phone",)], "L05": [("desk_type_w",), ("desk_type_m",)],
+           "L06": [("desk_type_w",), ("desk_phone",), ("desk_lean",)], "L07": [("desk_type_m",), ("desk_type_w",), ("desk_phone",)], "L08": [("desk_type_m",), ("desk_lean",)], "L09": [("desk_type_w",), ("desk_phone",), ("desk_type_m",)], "L10": [("desk_type_w",), ("desk_lean",)]}
+# seat -> chairs with that height, desk edge in front of the middle of the seat (m), greatest angle between chair and desk, screen in front of it, tables with room for the knees
+WORK, MEET, CAFE = ("desk_bench", "desk_exec"), ("desk_bench", "table_meeting", "table_meeting_s", "table_round_150", "table_round_120"), ("cafe_table_wood", "cafe_table_sq")
+FIT = {"desk_type_w": (("chair_task",), .135, .215, 6, True, WORK), "desk_type_m": (("chair_task",), .135, .215, 6, True, WORK), "desk_phone": (("chair_task",), .135, .225, 10, False, WORK), "desk_lean": (("chair_task",), .135, .30, 12, False, WORK),
+       "meet_m": (("chair_visitor", "chair_meeting"), .135, .30, 12, False, MEET), "meet_w": (("chair_visitor", "chair_meeting"), .135, .30, 12, False, MEET), "man_cafe_cup": (("cafe_chair",), .10, .46, 35, False, CAFE), "woman_cafe_talk": (("cafe_chair",), .10, .40, 20, False, CAFE), "man_laptop": (("cafe_chair",), .10, .40, 12, False, CAFE)}
 SEATS = {"chair_task": .47, "chair_meeting": .46, "chair_visitor": .47, "cafe_chair": .45} # measured on the models, middle of the seat under load
-TABLES = ("desk", "table"); NO_TABLE = ("coffee", "side", "low", "lamp", "tray")
+TABLES = ("desk", "table"); NO_TABLE = ("coffee", "side", "low", "lamp", "tray", "clutter", "divider", "changing")
 POLES = ("parasol", "umbrella", "lamp", "tree", "signal", "sign", "mast", "pole", "palm", "olive_a", "olive_b", "ficus_a", "ficus_b", "cypress", "jacaranda", "washingtonia", "carob", "pine", "bollard", "lantern", "spot", "uplight") # only the foot is in the way
 
 
@@ -100,7 +102,7 @@ def thing(i, floor=0.0):
     if not size: return None
     h = size[2] * s; w = i.get("wd") or [None, None]; hx, hy = (w[0] or size[0] * s) / 2, (w[1] or size[1] * s) / 2; x, y = i["p"]; plant = "/plants/" in i["id"]
     if z > 1.9 or z + h < .10 or (h < .06 and z < .3): return None
-    if any(k in n for k in POLES) and "table" not in n and "chair" not in n: return Thing(n, x, y, r=min(.30, max(hx, hy)))
+    if any(k in n for k in POLES) and not any(k in n for k in ("table", "chair", "planter", "pot", "trough")): return Thing(n, x, y, r=min(.30, max(hx, hy)))
     return Thing(n, x, y, r=min(hx, hy) * .8) if plant else Thing(n, x, y, i.get("rot", 0), hx, hy)
 
 
@@ -144,12 +146,14 @@ class Storey:
             if max(ways[k], ways[k + 12]) < FREE_WAY: return f"narrow way ({ways[k]:.2f} and {ways[k + 12]:.2f} m, direction {k * 15})"
         if not s.level:
             q = surface(*p); m = min(seg(p, a, b) for l in s.traffic for a, b in zip(l, l[1:]))
-            if not q or not q["kind"].startswith(("paver", "stone", "concrete_light")): return f"stands on {q and q['kind']}"
+            if not q or q.get("group") not in ("sidewalk", "island") and not q["kind"].startswith(("paver", "stone", "concrete_light")): return f"stands on {q and q['kind']}"
             if m < FROM_TRAFFIC: return f"in the traffic ({m:.2f})"
             if any(within(q, p) for q in s.stairs): return "on the stairs"
             e = [surface(p[0] + .35 * math.cos(rad(a)), p[1] + .35 * math.sin(rad(a))) for a in range(0, 360, 45)]
-            if any(not q or q["kind"].startswith("asphalt") for q in e): return "over the kerb"
+            if any(not q or q["kind"].startswith("asphalt") and q.get("group") not in ("sidewalk", "island") for q in e): return "over the kerb"
         return None
+
+    def room(s, p): return next((r["id"] for r in s.plan.get("rooms", []) if within(r["poly"], p)), None) if s.level else None
 
     def edge(s, c):
         """table in front of a chair: (way from the middle of the seat to its edge, angle, table)"""
@@ -200,10 +204,10 @@ def standing(log):
     for zone, level, group in WISHES:
         s = storey(level); best = None; mid = [sum(g[k] for g in group) / len(group) for k in (1, 2)]
         for r in [0] + [REACH * k / 12 for k in range(1, 13)]:
-            for a in range(0, 360, 15) if r else (0,):
+            for a in ((0, 180) if zone == "balcony" else range(0, 360, 15)) if r else (0,): # at a railing only along it
                 dx, dy = r * math.cos(rad(a)), r * math.sin(rad(a)); why = None
                 for g in group:
-                    p = (g[1] + dx, g[2] + dy); why = why or s.stand(p, len(g) > 6 and g[6] == "post") or (lambda c: f"camera {c}" if c else None)(camera(level, p)) or next((f"beside {name(o)}" for o in out if o.get("level") == level and math.dist(o["p"], p) < .9), None)
+                    p = (g[1] + dx, g[2] + dy); why = why or ("another room" if s.room(p) != s.room(g[1:3]) else None) or s.stand(p, len(g) > 6 and g[6] == "post") or (lambda c: f"camera {c}" if c else None)(camera(level, p)) or next((f"beside {name(o)}" for o in out if o.get("level") == level and math.dist(o["p"], p) < .9), None)
                 if not r: first = why
                 if not why: best = (dx, dy); break
             if best: break
@@ -216,9 +220,9 @@ def standing(log):
 # ================================================================ seated
 def sit(fig, s, c):
     """reason why this figure does not fit on the chair, or None"""
-    kinds, lo, hi, ang, _ = FIT[fig]
+    kinds, lo, hi, ang, _, tables = FIT[fig]
     if name(c) not in kinds: return "wrong chair"
-    e = s.edge(c); return "no table" if not e else f"edge at {e[0]:.2f}" if not lo <= round(e[0], 3) <= hi else f"angle {e[1]:.0f}" if abs(e[1]) > ang else None
+    e = s.edge(c); return "no table" if not e else f"at {name(e[2])}" if name(e[2]) not in tables else f"edge at {e[0]:.2f}" if not lo <= round(e[0], 3) <= hi else f"angle {e[1]:.0f}" if abs(e[1]) > ang else None
 
 
 def terraces(log):
@@ -274,10 +278,10 @@ def offices(log):
                         if not q: continue
                         seats.append(min(q, key=lambda d: noise(level, *d["p"])))
                     d, side = facade(level, c["p"])
-                    if d > 3.6 or any(w.dist(q["p"]) < .30 for w in s.solid for q in seats if abs(w.x - q["p"][0]) + abs(w.y - q["p"][1]) < w.reach * 2 + 1): continue
+                    if d > (4.6 if level == "L01" else 3.6) or any(w.dist(q["p"]) < .30 for w in s.solid for q in seats if abs(w.x - q["p"][0]) + abs(w.y - q["p"][1]) < w.reach * 2 + 1): continue
                     if any(camera(level, q["p"]) for q in seats) or any(math.dist(e[:2], q["p"]) < 2.2 for e in eyes for q in seats): continue
                     if any(math.dist(i["p"], q["p"]) < 8 for i in out if i["level"] == level for q in seats): continue
-                    above = min([99] + [abs(i["p"][0] - c["p"][0]) + abs(i["p"][1] - c["p"][1]) for i in out if abs(int(i["level"][1:]) - int(level[1:])) == 1]); note = d + {"SW": 0, "SE": 1.0, "NW": .6}.get(side, 1.8) + max(0, 9 - above) * .35 + 2.6 * noise(o["id"], *c["p"]) + 1.2 * used.get(side, 0) * .25
+                    above = sum(max(0, 9 - math.dist(i["p"], c["p"])) * .4 / k for i in out for k in [abs(int(i["level"][1:]) - int(level[1:]))] if 0 < k < 5); note = d * .7 + {"SW": 0, "SE": .8, "NW": .5}.get(side, 1.8) + above + (1 if len(group) > 1 else 0) * 0 + 2.6 * noise(o["id"], *c["p"]) + 1.2 * used.get(side, 0) * .25
                     if best is None or note < best[0]: best = (note, o, lay, s, seats, side)
             if not best: log.append(f"LEFT OUT {group} on {level}: no seat"); continue
             _, o, lay, s, seats, side = best; taken.add(o["id"]); used[side] = used.get(side, 0) + 1

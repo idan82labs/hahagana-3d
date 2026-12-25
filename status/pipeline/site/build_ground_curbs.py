@@ -88,7 +88,7 @@ PROFILE = [  # per level of detail: brightness, occlusion, dust of the points of
 
 
 def build(W, SC):
-    W.n_stones = 0
+    W.n_stones, W.risen, M_STONE = 0, 0.0, np.array(paint.MEAN["curb_stone"])
     for ci, C in enumerate(W.chains):
         s, S = stones(C, ci, W); n = len(S["k"]); A, N, w = C["A"], C["N"], C["w"]
         if not n: continue
@@ -109,14 +109,19 @@ def build(W, SC):
             elif L == 1: sec = [(0 * one, -.05 * one), (.006 * one, H - ch), (.006 + ch, H), (w * one, H)]; v = [0, .2, .22, .22 + w]
             else: sec = [(0 * one, -.05 * one), (.004 * one, H), (w * one, H)]; v = [0, .2, .2 + w]
             R = np.stack([np.c_[p[st] + nn[st] * o[:, None], zr[st] + z] for o, z in sec], 1); k = own[st]; f = PROFILE[L]; rgb = np.clip(col[k][:, None] * np.array(f["low"])[None, :, None] * grime[st][:, None, None], 0, 1); d = np.array(f["dust"])[None, :, None] * .55; rgb = rgb * (1 - d) + paint.DUST * d
-            around = lambda c, e: W.mesh_z(c[:, 0] + e * nn[st, 0], c[:, 1] + e * nn[st, 1]); front, back = R[:, 0], R[:, -1]; front[:, 2] = np.minimum(front[:, 2], around(front, -.03) - .03); zb = around(back, .03)     # the stone starts below the ground in front of it
+            fa, la = np.flatnonzero(np.r_[True, k[1:] != k[:-1]]), np.flatnonzero(np.r_[k[1:] != k[:-1], True]); inn = np.zeros((len(st), 2)); inn[fa] += seg[idx[st[fa]]] * .03; inn[la] -= seg[idx[st[la]]] * .03       # at the end of a line the ground beside the stone counts, not the one beyond it
+            around = lambda c, e, i=0: W.mesh_z(c[:, 0] + e * nn[st, 0] + i * inn[:, 0], c[:, 1] + e * nn[st, 1] + i * inn[:, 1]); front, back = R[:, 0], R[:, -1]; front[:, 2] = np.minimum(front[:, 2], around(front, -.03) - .03); zb = around(back, .03, 1)     # the stone starts below the ground in front of it
             if L: m = abs(back[:, 2] - zb) <= FLUSH; back[m, 2] = zb[m] + .001                                                                # no slit between the stone and the paving behind it
             T = np.concatenate([rgb / M[k][:, None], np.broadcast_to(np.array(f["occ"], float)[None, :, None], (*rgb.shape[:2], 1))], 2); uu = q[st] + off[k]; UV = np.stack([np.broadcast_to(uu[:, None], R.shape[:2]), np.broadcast_to(np.array(v)[None], R.shape[:2])], -1); quad = lambda X: np.stack([X[:-1, :-1], X[1:, :-1], X[1:, 1:], X[:-1, 1:]], 2); same = np.r_[k[1:] == k[:-1]] & (np.diff(st) == 1); Q, U, Tq = quad(R)[same], quad(UV)[same], quad(T)[same]; mq = mats[k[:-1][same]]
             for m in np.unique(mq): z = mq == m; SC("site/curbs", m).quads(Q[z].reshape(-1, 4, 3), U[z].reshape(-1, 4, 2), Tq[z].reshape(-1, 4, 4))
             bare = back[:, 2] - zb > FLUSH; o = np.flatnonzero(same & (bare[:-1] | bare[1:]))         # the ground behind lies lower (parking bays, yards, steep soil)
-            low = np.c_[back[:, :2], np.minimum(zb, back[:, 2]) - .03]; ub = UV[:, -1]; ul = ub + np.c_[0 * zb, back[:, 2] - low[:, 2]]; tb = T[:, -1]; tl = tb * [.85, .85, .85, .65]
+            low = np.c_[back[:, :2], np.minimum(np.minimum(zb, around(back, .03)), back[:, 2]) - .03]; ub = UV[:, -1]; ul = ub + np.c_[0 * zb, back[:, 2] - low[:, 2]]; tb = T[:, -1]; tl = tb * [.85, .85, .85, .65]
             for m in np.unique(mats[k[o]]) if len(o) else []: z = o[mats[k[o]] == m]; SC("site/curbs", m).quads(*(np.stack([a[z], a[z + 1], b[z + 1], b[z]], 1) for a, b in ((back, low), (ub, ul), (tb, tl))))
-            fa, la = np.flatnonzero(np.r_[True, k[1:] != k[:-1]]), np.flatnonzero(np.r_[k[1:] != k[:-1], True]); np_ = R.shape[1] + 1; i = np.arange(1, np_ - 1)
+            crown = R[:, 3 if L == 0 else -1, 2]; edge = around(back, -.008, 1); over = edge - crown > .004; o = np.flatnonzero(same & (over[:-1] | over[1:])); W.risen += float(np.hypot(*(back[o + 1] - back[o])[:, :2].T).sum()) if len(o) else 0
+            if len(o):                                                                                                                      # paving or soil that lies higher than the stone in front of it: its edge, down to the stone
+                E = back[:, :2] - nn[st] * COVER; hi, lo_ = np.c_[E, np.maximum(edge, crown - .02)], np.c_[E, crown - .02]; earth = shapely.distance(shapely.points(back[:, :2]), W.softline) < .06; ce = np.where(earth[:, None], [.33, .27, .19], [.33, .31, .28]) / M_STONE; ch_, cl = np.c_[ce, 0 * zb + .9], np.c_[ce * .8, 0 * zb + .6]; uh, ul = np.c_[uu, 0 * zb], np.c_[uu, hi[:, 2] - lo_[:, 2]]
+                SC("site/curbs", "curb_stone").quads(*(np.stack([a[o + 1], a[o], b[o], b[o + 1]], 1) for a, b in ((hi, lo_), (uh, ul), (ch_, cl))))
+            np_ = R.shape[1] + 1; i = np.arange(1, np_ - 1)
             top = R[:, 1 if L == 2 else 2, 2]; dz = np.r_[0, np.where(st[fa[1:]] == st[la[:-1]] + 1, top[fa[1:]] - top[la[:-1]], 0)]          # a high stone beside a dropped one shows its end
             for e, sgn, on in ((fa, -1, S["first"][k[fa]] | (dz > .012)), (la, 1, S["last"][k[la]] | (np.r_[dz[1:], 0] < -.012))):               # end faces
                 e = e[on]; tri = np.c_[0 * i, i, i + 1] if sgn < 0 else np.c_[0 * i, i + 1, i]

@@ -126,6 +126,7 @@ class Pose:
     def put(s, n, R): s.P[n] = s.carry(n)[1] if s.b.parent[n] else s.P[n]; s.W[n] = R
 
     def solve(s):
+        s.W, s.P = {}, {} # every bone anew: those of the face hang on the head
         b, d = s.b, s.d; E = lambda a: rot((0, 0, 1), a[2]) @ rot((0, 1, 0), -a[1]) @ rot((1, 0, 0), -a[0]); hipx, hipy = d.get("hip", (0, 0)); pel = E(d.get("pelvis", (0, 0, 0))); mid = (b.head["upperleg01.L"] + b.head["upperleg01.R"]) / 2; z = d.get("z", mid[2]); feet = d["feet"]
         def ankle(k):
             x, y, fz, hd, up = feet[k]; F = rot((0, 0, 1), hd) @ rot((1, 0, 0), -up); a0 = b.head[f"foot.{k}"]; ball = b.head[f"toe2-1.{k}"]; R0 = rot((0, 0, 1), 0); piv = np.array([ball[0], ball[1], -s.sole]) if up >= 0 else np.array([a0[0], a0[1] - .052 * b.k, -s.sole]); return np.array([x, y, fz + s.sole]) + rot((0, 0, 1), hd) @ (piv - [a0[0], a0[1], -s.sole]) + F @ (a0 - piv) - [0, 0, s.sole], F

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { join } from './join.js'; import { lean } from './quality.js';
+import { join } from './join.js'; import { lean } from './quality.js'; import { free } from './unpack.js';
 export function createAssets(renderer, base = new URL('../../', import.meta.url).href) {
   const cache = new Map(), subs = new Set(), open = new Set(); let total = 0, done = 0;
   const basis = () => { try { return import.meta.resolve('three/addons/libs/basis/'); } catch { return new URL('../vendor/three/examples/jsm/libs/basis/', base).href; } }; // wherever the import map says three.js is
@@ -28,7 +28,7 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
     const I = await index, e = I.files[p]; if (!e) { if (I.loose.includes(p)) return null; throw Object.assign(new Error(`404 ${p}`), { status: 404 }); }
     const [n, at, len, kind] = e, k = I.packs[n], q = { url: url(k.file), count: k.count, prio: rank(k), at, len, kind }, w = await (worker ??= start());
     const now = k.prio <= FIRST; urgent += now; let b; try { b = w ? await new Promise((ok, no) => { jobs.set(++last, { ok, no }); w.postMessage({ ...q, id: last }); }) : await (await import('./unpack.js')).read(q); } finally { urgent -= now; }
-    return { arrayBuffer: async () => b, json: async () => JSON.parse(new TextDecoder().decode(b)) };
+    return { arrayBuffer: async () => b, json: async () => { const t = new TextDecoder().decode(b); free(b); return JSON.parse(t); } };
   }
   // what the first picture needs is on the line before the modules ask for it, one after the other; everything else waits behind it
   index?.then(async I => { const list = I.packs.filter(k => k.prio <= FIRST).sort((a, b) => a.prio - b.prio).map(k => ({ url: url(k.file), count: k.count, prio: k.prio })), w = await (worker ??= start()); if (w) w.postMessage({ ahead: list }); else (await import('./unpack.js')).ahead(list); }).catch(() => {});
@@ -39,7 +39,8 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
     if (cache.has(key)) return cache.get(key);
     total++; open.add(key); const p = make().finally(() => { done++; open.delete(key); subs.forEach(f => f(done, total)); }); cache.set(key, p); p.then(() => { if (!keep) setTimeout(() => { if (cache.get(key) === p) cache.delete(key); }, 4000); }, () => cache.delete(key)); return p;
   }
-  const model = p => raw(p).then(r => r.arrayBuffer()).then(b => gltf.parseAsync(b, url(p).replace(/[^/]*$/, ''))).then(g => { g.parser = null; return g; }); // the parser would keep every buffer of the file for ever
+  /** a level of a picture that nobody reads any more */ const drop = m => { if (m.data?.byteLength === m.data?.buffer?.byteLength) free(m.data?.buffer); };
+  const model = p => raw(p).then(r => r.arrayBuffer()).then(b => gltf.parseAsync(b, url(p).replace(/[^/]*$/, '')).finally(() => free(b))).then(g => { g.parser = null; return g; }); // the loader works on a copy of the file; the parser would keep every buffer of it for ever
   return {
     url, ktx2, packedLoader, get pending() { return total - done; }, /** names of what is still under way */ get waiting() { return [...open]; }, get progress() { return total ? done / total : 0; }, onProgress(f) { subs.add(f); return () => subs.delete(f); },
     /** pattern for the names of packs: these come before everything that still waits (release only) */
@@ -55,7 +56,7 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
     tex: (p, { srgb = false, repeat = true, aniso = 8, max = !lean ? Infinity : srgb ? 2048 : 1024 } = {}) => track(p, async () => {
       const pic = p.endsWith('.ktx2'), hi = p.replace(/\.ktx2$/, '.hi.ktx2'), [t, h] = await Promise.all([pic ? ktx2.loadAsync(url(p)) : new THREE.TextureLoader().loadAsync(url(p)), pic && !lean && index && (await index).files[hi] ? ktx2.loadAsync(url(hi)) : null]);
       if (h) { if (h.format !== t.format) throw new Error(`${hi}: another format than the rest`); t.mipmaps.unshift(...h.mipmaps); t.image = { ...t.image, width: h.image.width, height: h.image.height }; }
-      if (t.isCompressedTexture) { const M = t.mipmaps; while (M.length > 1 && Math.max(M[0].width, M[0].height) > max) M.shift(); t.image = { ...t.image, width: M[0].width, height: M[0].height }; if (lean) t.onUpdate = () => { for (const m of M) m.data = null; t.onUpdate = null; }; }
+      if (t.isCompressedTexture) { const M = t.mipmaps; while (M.length > 1 && Math.max(M[0].width, M[0].height) > max) drop(M.shift()); t.image = { ...t.image, width: M[0].width, height: M[0].height }; if (lean) t.onUpdate = () => { for (const m of M) { drop(m); m.data = null; } t.onUpdate = null; }; }
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.needsUpdate = true; return t;
     }, !lean),
     /** whoever used a model up says so: the next one who asks for it gets a new copy */ forget: p => cache.delete(p),

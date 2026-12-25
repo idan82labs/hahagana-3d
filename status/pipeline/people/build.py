@@ -130,7 +130,7 @@ def assemble(fig, b, t, P, G, B, sole):
         d, g = w["top"], G["top"]; shirt = d["kind"] == "shirt" and d.get("length", 1) > .9
         for L_ in loops(g.f):
             if g.nl[L_].mean() > -.004: 
-                if d["kind"] != "shirt": M.append(("detail", X.rib(g, L_, d.get("rib", {"crew": .019, "v": .016, "boat": .012}[d["kind"]]), n=40, tint=.93)))
+                M.append(("detail", X.yoke(g, L_, coll) if d["kind"] == "shirt" else X.rib(g, L_, d.get("rib", {"crew": .019, "v": .016, "boat": .012}[d["kind"]]), n=40, tint=.93)))
             elif g.cu[L_].mean() > -.008:
                 if not shirt: M.append(("detail", X.rib(g, L_, d.get("cuff", .05 if d.get("ribbed") else .018), off=.0024, n=24, tint=.94)))
             elif d.get("ribbed"): M.append(("detail", X.rib(g, L_, .05, off=.0024, n=44, tint=.94)))
@@ -202,14 +202,14 @@ def levels(M, fig):
     full = merge([m for _, m in M]); occ = Bvh(full.p, full.f); A = [[], [], []]; tuck = fig["wear"].get("top", {}).get("tuck")
     det = sum(m.tris for q, m in M if q in ("detail", "small")); M = [(q, m.decimate(max(8, int(m.tris * 1600 / det)), kn=2e-5, border=2.0) if det > 1600 and q in ("detail", "small") and m.tris > 40 else m) for q, m in M]
     ex = sum(m.tris for q, m in M if q not in SHARE); base = sum(min(SHARE[q], m.tris) for q, m in M if q in SHARE); k = min(1.0, (BUDGET[0] - 330 - 230 * sum(q in CLOTH for q, _ in M) - ex) / base)
-    for i in range(4): # seams and hems come on top: until the sum fits
+    for i in range(7): # seams and hems come on top: until the sum fits
         pr = [(q, (m if q not in SHARE else m.decimate(int(SHARE[q] * k), kn=KN.get(q, 6e-4), border=12.0)).copy()) for q, m in M]; beneath(pr, .003, tuck); he = [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]; tot = sum(r.tris for _, r in pr) + sum(h.tris for h in he)
         if tot <= BUDGET[0]: break
         k *= .995 - (tot - BUDGET[0]) / sum(r.tris for q, r in pr if q in SHARE)
     for q, r in pr: a = occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0); r.c[:, 3] = np.clip(.12 + .92 * a, 0, 1) if q not in ("hair", "eyes") else np.clip((.45 if q == "hair" else .62) + .55 * a, 0, 1)
     A[0] = [r for _, r in pr] + [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]
     note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 220, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 80, "hands": 90, "hair": 210, "shoes": 110}; f = 1.0
-    for i in range(4):
+    for i in range(9):
         P1 = [(q, r.decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * f)), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
         if s1 <= BUDGET[1]: break
         f *= .985 * BUDGET[1] / s1
@@ -230,7 +230,10 @@ def far(pr, full):
     ms = [m for q, m in pr if q in SHARE or q in ("prop", "detail")]; p, f = full.p, full.f; h = .026; lo = p.min(0) - .08; n = np.ceil((p.max(0) + .08 - lo) / h).astype(int); g = np.stack(np.meshgrid(*[np.arange(k) for k in n], indexing="ij"), -1).reshape(-1, 3) * h + lo; _, _, d = Bvh(p, f).closest(g, .06); d = np.where(np.isfinite(d) & (d < .06), d, .06).reshape(n); shell = d < .023; ins = binary_fill_holes(shell); fl = np.where(ins & ~shell, -.03, d - .010); q, t = surface(gaussian_filter(fl, .75), lo, h, relax=1); m = Mesh(q, t); 
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
-    nc, lab = connected_components(coo_matrix((np.ones(len(t)), (t[:, 0], t[:, 1])), shape=(len(q), len(q)))); sz = np.bincount(lab[t[:, 0]]); m = m.faces(np.isin(lab[t[:, 0]], np.flatnonzero(sz > 60))); m = m.decimate(BUDGET[2] - 4, kn=0, border=1.0); m.renormal(); src = merge([Mesh(a.p, a.f) for a in ms]); mid = np.concatenate([np.full(a.tris, i) for i, a in enumerate(ms)]); col = np.concatenate([mean_colors(a) if a.mat in (SKIN, HAIRM, ACC) else np.ones((a.tris, 3)) * a.c[a.f, :3].mean(1) for a in ms]); T, _, _ = Bvh(src.p, src.f).closest(m.p[m.f].mean(1), .3); T = np.maximum(T, 0); mt = np.array([a.mat if a.mat not in (SKIN, HAIRM, ACC) else "people_far" for a in ms])[mid[T]]; out = []
+    nc, lab = connected_components(coo_matrix((np.ones(len(t)), (t[:, 0], t[:, 1])), shape=(len(q), len(q)))); sz = np.bincount(lab[t[:, 0]]); m = m.faces(np.isin(lab[t[:, 0]], np.flatnonzero(sz > 60))); m = m.decimate(BUDGET[2] - 4, kn=0, border=1.0); m.renormal()
+    for _ in range(3): # legs in a skirt: with the new normals there is more to collapse
+        if m.tris > BUDGET[2]: m = m.decimate(BUDGET[2] - 4, kn=0, border=1.0); m.renormal()
+    src = merge([Mesh(a.p, a.f) for a in ms]); mid = np.concatenate([np.full(a.tris, i) for i, a in enumerate(ms)]); col = np.concatenate([mean_colors(a) if a.mat in (SKIN, HAIRM, ACC) else np.ones((a.tris, 3)) * a.c[a.f, :3].mean(1) for a in ms]); T, _, _ = Bvh(src.p, src.f).closest(m.p[m.f].mean(1), .3); T = np.maximum(T, 0); mt = np.array([a.mat if a.mat not in (SKIN, HAIRM, ACC) else "people_far" for a in ms])[mid[T]]; out = []
     ao = Bvh(m.p, m.f).ao(m.p + m.n * .01, m.n, rays=64, maxd=.5, ground=0.0)
     for name in sorted(set(mt)):
         r = m.faces(mt == name); k = np.flatnonzero(mt == name); r2 = Mesh(m.p[m.f[k]].reshape(-1, 3), np.arange(3 * len(k)).reshape(-1, 3), m.p[m.f[k]].reshape(-1, 3)[:, [0, 2]], None, name, None, m.n[m.f[k]].reshape(-1, 3)); r2.c[:, :3] = np.repeat(col[T[k]], 3, 0); r2.c[:, 3] = np.clip(.15 + .9 * ao[m.f[k]].reshape(-1), 0, 1); out.append(r2)

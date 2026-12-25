@@ -28,10 +28,13 @@ pub struct Filter {
     /// the most that one texel can add to the distance of two patches (weights end at 8 on average over the patch). Without a limit a single hot sample makes all
     /// patches around it unlike any other, and a disc of raw noise stays there. A line of texels, as an edge of a shadow, still tells patches apart
     pub most: f32,
+    /// light that grows or fades steadily counts as equal: a plane is fitted through the texels that resemble each other instead of their mean. For the coarser maps,
+    /// where neighbours always differ a little and nothing would be averaged otherwise
+    pub plane: bool,
 }
 impl Default for Filter {
     fn default() -> Self {
-        Filter { radius: 7, patch: 3, k: 0.6, most: 40.0 }
+        Filter { radius: 7, patch: 3, k: 0.6, most: 40.0, plane: false }
     }
 }
 
@@ -41,16 +44,18 @@ pub fn denoise(m: &Halves, id: &[u32], normal: &[Vec3], f: &Filter) -> Vec<Vec<f
     let (n, ch) = (m.size, m.a.len());
     let mean = |a: &[Vec<f32>], b: &[Vec<f32>]| -> Vec<Vec<f32>> { a.iter().zip(b).map(|(a, b)| a.iter().zip(b).map(|(a, b)| 0.5 * (a + b)).collect()).collect() };
     let var: Vec<Vec<f32>> = (0..ch).map(|c| spread(&m.a[c], &m.b[c], id, n, 2)).collect(); // variance of one half
-    let one = pass(&m.a, &m.b, &var, id, normal, n, f);
-    let two = pass(&m.b, &m.a, &var, id, normal, n, f);
+    let one = pass(&m.a, &m.b, None, &var, id, normal, n, f);
+    let two = pass(&m.b, &m.a, None, &var, id, normal, n, f);
+    let slope = mean(&one.slope, &two.slope);
+    let (one, two) = (one.px, two.px);
     let rest: Vec<Vec<f32>> = (0..ch).map(|c| spread(&one[c], &two[c], id, n, 3).iter().zip(&var[c]).map(|(r, v)| 0.5 * r.min(*v) + 0.02 * v).collect()).collect();
-    pass(&mean(&m.a, &m.b), &mean(&one, &two), &rest, id, normal, n, f)
+    pass(&mean(&m.a, &m.b), &mean(&one, &two), f.plane.then_some(&slope[..]), &rest, id, normal, n, f).px
 }
 /// `denoise` over several resolutions: what changes slowly comes from the map at half the resolution, where every texel has four times the samples, only the detail from
 /// the finer one. `radius`: one per resolution, the finest first. Every halving must keep the charts apart.
 pub fn clean(m: Halves, id: &[u32], normal: &[Vec3], radius: &[usize], f: &Filter) -> Vec<Vec<f32>> {
     let n = m.size;
-    let mut fine = denoise(&m, id, normal, &Filter { radius: radius[0], ..*f });
+    let mut fine = denoise(&m, id, normal, &Filter { radius: radius[0], plane: false, ..*f });
     if radius.len() < 2 {
         return fine;
     }
@@ -62,7 +67,7 @@ pub fn clean(m: Halves, id: &[u32], normal: &[Vec3], radius: &[usize], f: &Filte
     let normal2: Vec<Vec3> = (0..half * half).map(|i| first(i).map_or(Vec3::ZERO, |j| normal[j])).collect();
     let halves = Halves { size: half, a: m.a.iter().map(small).collect(), b: m.b.iter().map(small).collect() };
     drop(m);
-    let slow = clean(halves, &id2, &normal2, &radius[1..], f);
+    let slow = if f.plane && radius.len() == 2 { denoise(&halves, &id2, &normal2, &Filter { radius: radius[1], ..*f }) } else { clean(halves, &id2, &normal2, &radius[1..], f) };
     for (p, slow) in fine.iter_mut().zip(slow) {
         let miss: Vec<f32> = small(p).iter().zip(&slow).map(|(a, b)| b - a).collect();
         p.iter_mut().zip(double(&miss, &id2, id, n)).for_each(|(p, m)| *p = (*p + m).max(0.0));
@@ -239,8 +244,17 @@ fn spread(a: &[f32], b: &[f32], id: &[u32], n: usize, r: usize) -> Vec<f32> {
     window(&one, id, n, r).into_iter().map(|s| if s.1 > 0.0 { s.0 / s.1 } else { 0.0 }).collect()
 }
 /// Weighted means of `data`, weights from patches of `guide` with variance `var`
-fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], var: &[Vec<f32>], id: &[u32], normal: &[Vec3], n: usize, f: &Filter) -> Vec<Vec<f32>> {
+struct Fit {
+    px: Vec<Vec<f32>>,
+    /// with `plane`: per channel how much the light grows from texel to texel, to the right and upwards
+    slope: Vec<Vec<f32>>,
+}
+/// `slope`: of the guide, from a pass before
+#[allow(clippy::too_many_arguments)]
+fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], slope: Option<&[Vec<f32>]>, var: &[Vec<f32>], id: &[u32], normal: &[Vec3], n: usize, f: &Filter) -> Fit {
     let ch = data.len();
+    // sums per texel: light of every channel, weight; for planes also light x offset, and the moments of the offsets
+    let sums = if f.plane { 3 * ch + 6 } else { ch + 1 };
     let (r, pr) = (f.radius as isize, f.patch as isize);
     // brightness of the map, to keep the comparison finite where a channel has no noise at all
     let floor: Vec<f32> = guide.iter().map(|g| { let (s, k) = g.iter().zip(id).filter(|(_, i)| **i != 0).fold((0f64, 0f64), |a, (g, _)| (a.0 + *g as f64, a.1 + 1.0)); (sq((s / k.max(1.0)) as f32 * 0.004) + 1e-18) as f32 }).collect();
@@ -248,7 +262,7 @@ fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], var: &[Vec<f32>], id: &[u32], nor
     let bands = par::map(n.div_ceil(BAND), |band| {
         let (y0, y1) = ((band * BAND) as isize, ((band + 1) * BAND).min(n) as isize);
         let rows = (y1 - y0) as usize;
-        let mut acc = vec![0f32; rows * n * (ch + 1)];
+        let mut acc = vec![0f32; rows * n * sums];
         if id[y0 as usize * n..y1 as usize * n].iter().all(|&i| i == 0) {
             return acc;
         }
@@ -277,6 +291,14 @@ fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], var: &[Vec<f32>], id: &[u32], nor
                         let o = (q as isize + x0 as isize) as usize;
                         let (gb, vb) = (&g[o..o + x1 - x0], &v[o..o + x1 - x0]);
                         let scale = 1.0 / (f.k * f.k);
+                        if let Some(s) = slope {
+                            let (sx, sy, dx, dy) = (&s[2 * k][p + x0..p + x1], &s[2 * k + 1][p + x0..p + x1], dx as f32, dy as f32);
+                            for (i, e) in row[x0..x1].iter_mut().enumerate() {
+                                let (a, b) = (va[i], vb[i]);
+                                *e += ((sq(ga[i] + sx[i] * dx + sy[i] * dy - gb[i]) - (a + b.min(a))) * scale / (a + b + fl)).min(f.most);
+                            }
+                            continue;
+                        }
                         for (i, e) in row[x0..x1].iter_mut().enumerate() {
                             let (a, b) = (va[i], vb[i]);
                             *e += ((sq(ga[i] - gb[i]) - (a + b.min(a))) * scale / (a + b + fl)).min(f.most);
@@ -329,7 +351,7 @@ fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], var: &[Vec<f32>], id: &[u32], nor
                             w[x] = e * e;
                         }
                     }
-                    let line = &mut acc[y * n * (ch + 1)..(y + 1) * n * (ch + 1)];
+                    let line = &mut acc[y * n * sums..(y + 1) * n * sums];
                     for k in 0..ch {
                         let o = (q + x0 as isize) as usize;
                         let src = &data[k][o..o + x1 - x0];
@@ -341,28 +363,57 @@ fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], var: &[Vec<f32>], id: &[u32], nor
                     for (a, w) in line[ch * n + x0..ch * n + x1].iter_mut().zip(&w[x0..x1]) {
                         *a += w;
                     }
+                    if f.plane {
+                        let (dx, dy) = (dx as f32, dy as f32);
+                        for (m, k) in [dx, dy, dx * dx, dx * dy, dy * dy].into_iter().enumerate() {
+                            let o = (ch + 1 + m) * n;
+                            line[o + x0..o + x1].iter_mut().zip(&w[x0..x1]).for_each(|(a, w)| *a += k * w);
+                        }
+                        for k in 0..ch {
+                            let o = (q + x0 as isize) as usize;
+                            let src = &data[k][o..o + x1 - x0];
+                            let (ax, ay) = line[(ch + 6 + 2 * k) * n..(ch + 8 + 2 * k) * n].split_at_mut(n);
+                            for (((ax, ay), b), w) in ax[x0..x1].iter_mut().zip(&mut ay[x0..x1]).zip(src).zip(&w[x0..x1]) {
+                                *ax += b * w * dx;
+                                *ay += b * w * dy;
+                            }
+                        }
+                    }
                 }
             }
         }
         acc
     });
-    (0..ch)
-        .map(|k| {
-            let mut out = data[k].clone();
-            for (band, acc) in bands.iter().enumerate() {
-                for y in 0..acc.len() / (n * (ch + 1)) {
-                    let line = &acc[y * n * (ch + 1)..];
-                    for x in 0..n {
-                        let w = line[ch * n + x];
-                        if w > 0.0 {
-                            out[(band * BAND + y) * n + x] = line[k * n + x] / w;
-                        }
-                    }
+    let mut px: Vec<Vec<f32>> = data.to_vec();
+    let mut slope = if f.plane { vec![vec![0f32; n * n]; 2 * ch] } else { vec![] };
+    for (band, acc) in bands.iter().enumerate() {
+        for y in 0..acc.len() / (n * sums) {
+            let (line, row) = (&acc[y * n * sums..(y + 1) * n * sums], (band * BAND + y) * n);
+            for x in 0..n {
+                let at = |k: usize| line[k * n + x];
+                let w = at(ch);
+                if w <= 0.0 {
+                    continue;
+                }
+                if !f.plane {
+                    (0..ch).for_each(|k| px[k][row + x] = at(k) / w);
+                    continue;
+                }
+                let [mx, my, xx, xy, yy] = [1, 2, 3, 4, 5].map(|k| at(ch + k) / w);
+                // a little less slope than the texels say, so that a narrow line of them does not tilt the plane
+                let (xx, xy, yy) = (xx - mx * mx + 1.0, xy - mx * my, yy - my * my + 1.0);
+                let det = 1.0 / (xx * yy - xy * xy);
+                for k in 0..ch {
+                    let v = at(k) / w;
+                    let (bx, by) = (at(ch + 6 + 2 * k) / w - mx * v, at(ch + 7 + 2 * k) / w - my * v);
+                    let (gx, gy) = ((yy * bx - xy * by) * det, (xx * by - xy * bx) * det);
+                    (slope[2 * k][row + x], slope[2 * k + 1][row + x]) = (gx, gy);
+                    px[k][row + x] = v - gx * mx - gy * my;
                 }
             }
-            out
-        })
-        .collect()
+        }
+    }
+    Fit { px, slope }
 }
 
 /// Gives every texel of a chart a value: outwards from the known ones, then smoothed. `known` = texel has data.

@@ -27,7 +27,7 @@ export function* skyBands(renderer, w, n = 16) {
 export function skyPicture(renderer, w) { const g = skyBands(renderer, w, 1); for (;;) { const q = g.next(); if (q.done) return q.value; } }
 export async function warm(renderer, passes = []) {
   const s = new THREE.Scene(), g = new THREE.BufferGeometry(), rt = target2D(1, 1), was = renderer.getRenderTarget(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); for (const m of [skyPass(), ...passes]) s.add(new THREE.Mesh(g, m));
-  try { renderer.setRenderTarget(rt); await renderer.compileAsync(s, new THREE.Camera()); } finally { renderer.setRenderTarget(was); rt.dispose(); g.dispose(); }
+  let done; renderer.setRenderTarget(rt); try { done = renderer.compileAsync(s, new THREE.Camera()); } finally { renderer.setRenderTarget(was); } try { await done; } finally { rt.dispose(); g.dispose(); } // the page draws while the driver is at work
 }
 
 const KINDS = ['albedo', 'normal', 'arh'];

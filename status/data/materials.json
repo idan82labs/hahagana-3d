@@ -105,7 +105,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.5229,
+   0.5471,
+   0.5657
+  ]
  },
  "alu_silver": {
   "set": "metal_brushed",
@@ -2353,7 +2358,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.4092,
+   0.4042,
+   0.4042
+  ]
  },
  "civ_basalt": {
   "set": "granite_flamed",
@@ -2371,7 +2381,12 @@
   "flags": [],
   "slot": null,
   "detail": true,
-  "grain": true
+  "grain": true,
+  "avg": [
+   0.0621,
+   0.0656,
+   0.0729
+  ]
  },
  "civ_bin": {
   "set": "microtex",
@@ -2387,7 +2402,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.6505,
+   0.4217,
+   0.0401
+  ]
  },
  "civ_blind": {
   "set": "microtex",
@@ -2403,7 +2423,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.5911,
+   0.5783,
+   0.535
+  ]
  },
  "civ_blue": {
   "set": "microtex",
@@ -2419,7 +2444,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.0269,
+   0.1506,
+   0.3709
+  ]
  },
  "civ_blue_door": {
   "set": "metal_coated",
@@ -2435,7 +2465,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.2395,
+   0.3785,
+   0.5265
+  ]
  },
  "civ_boulder": {
   "set": "stone_beige",
@@ -2457,7 +2492,12 @@
   "macro": 0.35,
   "macroRough": 0.2,
   "detail": true,
-  "grain": true
+  "grain": true,
+  "avg": [
+   0.5604,
+   0.5046,
+   0.4127
+  ]
  },
  "civ_coil": {
   "set": "microtex",
@@ -2473,7 +2513,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.201,
+   0.2295,
+   0.2222
+  ]
  },
  "civ_coping": {
   "set": "grc_smooth",
@@ -2489,7 +2534,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.704,
+   0.6777,
+   0.6144
+  ]
  },
  "civ_door_grey": {
   "set": "metal_coated",
@@ -2505,7 +2555,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.0912,
+   0.1158,
+   0.1467
+  ]
  },
  "civ_flag_blue": {
   "set": "canvas",
@@ -2523,7 +2578,12 @@
   "flags": [
    "two_sided"
   ],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.0116,
+   0.0664,
+   0.3326
+  ]
  },
  "civ_flag_orange": {
   "set": "canvas",
@@ -2541,7 +2601,12 @@
   "flags": [
    "two_sided"
   ],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.5833,
+   0.079,
+   0.0197
+  ]
  },
  "civ_flag_white": {
   "set": "canvas",
@@ -2559,7 +2624,12 @@
   "flags": [
    "two_sided"
   ],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.7684,
+   0.7684,
+   0.7542
+  ]
  },
  "civ_floor_green": {
   "set": "concrete_light",
@@ -2575,7 +2645,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.061,
+   0.1225,
+   0.0857
+  ]
  },
  "civ_floor_red": {
   "set": "concrete_light",
@@ -2591,7 +2666,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.384,
+   0.0491,
+   0.0339
+  ]
  },
  "civ_gate_red": {
   "set": "metal_coated",
@@ -2607,7 +2687,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.3644,
+   0.0202,
+   0.0139
+  ]
  },
  "civ_glass_a": {
   "set": null,
@@ -2707,7 +2792,12 @@
   ],
   "slot": null,
   "macro": 0.07,
-  "macroRough": 0.12
+  "macroRough": 0.12,
+  "avg": [
+   0.1523,
+   0.1495,
+   0.158
+  ]
  },
  "civ_graphite_joint": {
   "set": null,
@@ -2739,7 +2829,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.0248,
+   0.0369,
+   0.0933
+  ]
  },
  "civ_letters_red": {
   "set": "metal_coated",
@@ -2755,7 +2850,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.2358,
+   0.0119,
+   0.009
+  ]
  },
  "civ_letters_white": {
   "set": "metal_coated",
@@ -2771,7 +2871,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.7888,
+   0.7888,
+   0.7742
+  ]
  },
  "civ_lit_dim": {
   "set": null,
@@ -2847,7 +2952,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.3815,
+   0.4097,
+   0.444
+  ]
  },
  "civ_membrane_light": {
   "set": "roof_membrane",
@@ -2863,7 +2973,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.5627,
+   0.557,
+   0.5287
+  ]
  },
  "civ_membrane_white": {
   "set": "roof_membrane",
@@ -2879,7 +2994,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.6916,
+   0.6787,
+   0.647
+  ]
  },
  "civ_mullion": {
   "set": "metal_coated",
@@ -2895,7 +3015,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.3459,
+   0.3644,
+   0.3833
+  ]
  },
  "civ_navy": {
   "set": "microtex",
@@ -2911,7 +3036,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.0116,
+   0.0314,
+   0.0924
+  ]
  },
  "civ_net": {
   "set": "canvas",
@@ -2929,7 +3059,12 @@
   "flags": [
    "two_sided"
   ],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.0396,
+   0.0868,
+   0.0614
+  ]
  },
  "civ_orange": {
   "set": "metal_coated",
@@ -2945,7 +3080,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.605,
+   0.158,
+   0.0202
+  ]
  },
  "civ_perf": {
   "set": "metal_coated",
@@ -2961,7 +3101,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.4543,
+   0.4704,
+   0.4758
+  ]
  },
  "civ_picket": {
   "set": "metal_coated",
@@ -2979,7 +3124,12 @@
   "flags": [
    "two_sided"
   ],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.369,
+   0.393,
+   0.393
+  ]
  },
  "civ_plaster_grey": {
   "set": "stucco",
@@ -2995,7 +3145,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.4949,
+   0.484,
+   0.4519
+  ]
  },
  "civ_plaster_wall": {
   "set": "stucco",
@@ -3011,7 +3166,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.5287,
+   0.4624,
+   0.3679
+  ]
  },
  "civ_plaster_white": {
   "set": "stucco",
@@ -3027,7 +3187,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.7595,
+   0.7454,
+   0.7108
+  ]
  },
  "civ_rail_dark": {
   "set": "metal_coated",
@@ -3045,7 +3210,12 @@
   "flags": [
    "two_sided"
   ],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.0211,
+   0.0238,
+   0.0289
+  ]
  },
  "civ_red": {
   "set": "microtex",
@@ -3061,7 +3231,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.427,
+   0.0184,
+   0.0123
+  ]
  },
  "civ_red_sheet": {
   "set": "metal_coated",
@@ -3077,7 +3252,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.605,
+   0.0998,
+   0.0647
+  ]
  },
  "civ_red_tarp": {
   "set": "canvas",
@@ -3093,7 +3273,12 @@
   "sheen": 0.15,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.4477,
+   0.0214,
+   0.0281
+  ]
  },
  "civ_sheet_beige": {
   "set": "corrugated",
@@ -3109,7 +3294,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.5392,
+   0.488,
+   0.3944
+  ]
  },
  "civ_sheet_plain": {
   "set": "metal_coated",
@@ -3125,7 +3315,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.423,
+   0.3979,
+   0.3414
+  ]
  },
  "civ_sheet_red": {
   "set": "corrugated",
@@ -3141,7 +3336,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.5392,
+   0.0529,
+   0.0319
+  ]
  },
  "civ_sign_blue": {
   "set": "metal_coated",
@@ -3157,7 +3357,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.2358,
+   0.315,
+   0.5036
+  ]
  },
  "civ_stone": {
   "set": "stone_beige",
@@ -3179,7 +3384,12 @@
   "macro": 0.12,
   "macroRough": 0.15,
   "detail": true,
-  "grain": true
+  "grain": true,
+  "avg": [
+   0.6505,
+   0.5837,
+   0.4625
+  ]
  },
  "civ_stone_white": {
   "set": "stone_beige",
@@ -3201,7 +3411,12 @@
   "macro": 0.08,
   "macroRough": 0.15,
   "detail": true,
-  "grain": true
+  "grain": true,
+  "avg": [
+   0.6952,
+   0.6695,
+   0.6015
+  ]
  },
  "civ_tarp_green": {
   "set": "canvas",
@@ -3217,7 +3432,12 @@
   "sheen": 0.1,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.0116,
+   0.0868,
+   0.0491
+  ]
  },
  "civ_white": {
   "set": "microtex",
@@ -3233,7 +3453,12 @@
   "sheen": 0,
   "emit": null,
   "flags": [],
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.8099,
+   0.8099,
+   0.7794
+  ]
  },
  "clad_rear": {
   "set": "clad_rear",
@@ -4019,7 +4244,12 @@
   "roughTex": 0.6,
   "metal": 0.25,
   "normal": 0.5,
-  "spec": 0.5
+  "spec": 0.5,
+  "avg": [
+   0.0649,
+   0.0501,
+   0.0414
+  ]
  },
  "fac_gasket": {
   "set": null,
@@ -4067,7 +4297,12 @@
   "roughTex": 0.6,
   "metal": 0,
   "normal": 0.5,
-  "spec": 0.5
+  "spec": 0.5,
+  "avg": [
+   0.7946,
+   0.8022,
+   0.8022
+  ]
  },
  "fac_screen_back": {
   "set": null,
@@ -4084,19 +4319,29 @@
   "roughTex": 0.9,
   "metal": 0,
   "normal": 0.8,
-  "spec": 0.5
+  "spec": 0.5,
+  "avg": [
+   0.0513,
+   0.0482,
+   0.0453
+  ]
  },
  "fac_soffit": {
   "set": "wood_walnut",
   "tile": 1.2,
-  "color": "#c09c7e",
+  "color": "#9c7a5e",
   "rough": 0.55,
   "roughTex": 0.5,
   "metal": 0,
   "normal": 0.35,
   "spec": 0.42,
   "macro": 0.05,
-  "flags": []
+  "flags": [],
+  "avg": [
+   0.2356,
+   0.1379,
+   0.0793
+  ]
  },
  "fac_soffit_dark": {
   "set": "microtex",
@@ -4106,7 +4351,12 @@
   "roughTex": 0.6,
   "metal": 0,
   "normal": 0.6,
-  "spec": 0.4
+  "spec": 0.4,
+  "avg": [
+   0.0564,
+   0.0597,
+   0.0649
+  ]
  },
  "felt_clay": {
   "set": "felt",
@@ -7238,6 +7488,11 @@
    "#5a4636",
    "#3b4038",
    "#3b4038"
+  ],
+  "avg": [
+   0.0371,
+   0.0435,
+   0.0336
   ]
  },
  "people_bottom_chino": {
@@ -7268,6 +7523,11 @@
    "#e0d3b8",
    "#5a6656",
    "#857f77"
+  ],
+  "avg": [
+   0.0451,
+   0.0584,
+   0.0912
   ]
  },
  "people_bottom_denim": {
@@ -7298,6 +7558,11 @@
    "#4b6485",
    "#9fb2c6",
    "#394b66"
+  ],
+  "avg": [
+   0.0359,
+   0.0643,
+   0.1283
   ]
  },
  "people_dress": {
@@ -7328,6 +7593,11 @@
    "#2b2d33",
    "#a9b7c4",
    "#7a4a5c"
+  ],
+  "avg": [
+   0.0281,
+   0.0505,
+   0.0972
   ]
  },
  "people_far": {
@@ -7401,6 +7671,11 @@
    "#6f7a86",
    "#3c3f42",
    "#9a8d7a"
+  ],
+  "avg": [
+   0.0439,
+   0.0542,
+   0.0754
   ]
  },
  "people_leather": {
@@ -7421,7 +7696,12 @@
   "macro": 0,
   "macroRough": 0,
   "detail": false,
-  "grain": false
+  "grain": false,
+  "avg": [
+   0.6996,
+   0.6996,
+   0.6996
+  ]
  },
  "people_skin": {
   "set": null,
@@ -7474,6 +7754,11 @@
    "#2c323e",
    "#8b9d8f",
    "#b99a68"
+  ],
+  "avg": [
+   0.6989,
+   0.6268,
+   0.5243
   ]
  },
  "people_top_knit": {
@@ -7504,6 +7789,11 @@
    "#9b6450",
    "#2a2d32",
    "#d2bf9f"
+  ],
+  "avg": [
+   0.0849,
+   0.1136,
+   0.1333
   ]
  },
  "people_top_scrub": {
@@ -7534,6 +7824,11 @@
    "#7fb0bd",
    "#6d6f96",
    "#4d8f83"
+  ],
+  "avg": [
+   0.0422,
+   0.1376,
+   0.2591
   ]
  },
  "people_top_shirt": {
@@ -7564,6 +7859,11 @@
    "#f4f2ee",
    "#d5dbe0",
    "#b9c4ae"
+  ],
+  "avg": [
+   0.4689,
+   0.5592,
+   0.659
   ]
  },
  "pergola_dark": {
@@ -7636,7 +7936,12 @@
   "flags": [
    "two_sided"
   ],
-  "relief": 0.00019
+  "relief": 0.00019,
+  "avg": [
+   0.0359,
+   0.0396,
+   0.0463
+  ]
  },
  "pla_cloth_navy": {
   "set": "canvas",
@@ -7647,7 +7952,12 @@
   "flags": [
    "two_sided"
   ],
-  "relief": 0.00019
+  "relief": 0.00019,
+  "avg": [
+   0.015,
+   0.0435,
+   0.1653
+  ]
  },
  "pla_fairy": {
   "set": null,
@@ -7723,7 +8033,12 @@
   "color": "#b98a5e",
   "rough": 0.62,
   "metal": 0,
-  "relief": 0.00036
+  "relief": 0.00036,
+  "avg": [
+   0.2206,
+   0.1157,
+   0.0512
+  ]
  },
  "planter_concrete": {
   "set": "grc_smooth",
@@ -11026,7 +11341,12 @@
   "macro": 0,
   "macroRough": 0,
   "detail": false,
-  "grain": false
+  "grain": false,
+  "avg": [
+   0.0123,
+   0.0123,
+   0.0137
+  ]
  },
  "veh_white_lens": {
   "set": null,

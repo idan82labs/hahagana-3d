@@ -40,7 +40,7 @@ def mouth(b, P):
     while i < len(A) - 1 or j < len(B) - 1:
         if j == len(B) - 1 or i < len(A) - 1 and q[A[i + 1], 0] <= q[B[j + 1], 0]: f.append((A[i], A[i + 1], B[j])); i += 1
         else: f.append((A[i], B[j + 1], B[j])); j += 1
-    f = np.array([t for t in f if len(set(t)) == 3]); c = q.mean(0); q[:, 2] += np.sign(q[:, 2] - np.interp(q[:, 0], [q[0, 0], q[e, 0]], [q[0, 2], q[e, 2]])) * .0025; q[:, 0] += (q[:, 0] - c[0]) * .04; q[:, 1] -= .0028; p = P.skin(q, b.W[l]); m = Mesh(p, f, np.tile(atlas.spot("white"), (len(p), 1)), mat=ACC)
+    f = np.array([t for t in f if len(set(t)) == 3]); c = q.mean(0); q[:, 2] += np.sign(q[:, 2] - np.interp(q[:, 0], [q[0, 0], q[e, 0]], [q[0, 2], q[e, 2]])) * .0050; q[:, 0] += (q[:, 0] - c[0]) * .07; q[:, 1] -= .0032; p = P.skin(q, b.W[l]); m = Mesh(p, f, np.tile(atlas.spot("white"), (len(p), 1)), mat=ACC)
     if (m.n @ P.bone("head")[0][:, 1]).sum() < 0: m.f = m.f[:, ::-1].copy(); m.w = m.w[:, ::-1].copy(); m.renormal()
     m.c[:, :3] = (.085, .028, .024); return m
 
@@ -153,6 +153,19 @@ def collar(t, lay, P, mat, open_=0.0, stand=.030, leaf=.038, point=.060, n=26, g
     f = np.array(f); o = P.skin(np.tile(c, (1, 1)), wt[n // 2:n // 2 + 1])[0]; m = Mesh(Q, f, U, mat=mat); lf = Q[f[-4 * n:]].mean(1); fn = np.cross(Q[f[:, 1]] - Q[f[:, 0]], Q[f[:, 2]] - Q[f[:, 0]])
     if (fn[-4 * n:] * (lf - o)).sum() < 0: m.f = m.f[:, ::-1].copy(); m.w = m.w[:, ::-1].copy(); m.renormal()
     m.c[:, :3] = tint; m.name = "collar"; return m
+
+
+def yoke(g, L, coll, n=26, side=4):
+    """cloth between the neck opening of a shirt (border points L) and the stand of its collar, at the back and the sides: nobody looks in below the leaf"""
+    m = n + 1; a, b = (coll.p[i * m:(i + 1) * m][side:-side].astype(float) for i in (0, 1)); q = np.concatenate([g.x[L], g.x[L[:1]]]).astype(float); d = np.diff(q, axis=0); t = np.clip(((a[:, None] - q[None, :-1]) * d[None]).sum(2) / (d * d).sum(1).clip(1e-12)[None], 0, 1); c = q[None, :-1] + t[..., None] * d[None]; e = c[np.arange(len(a)), np.linalg.norm(c - a[:, None], axis=2).argmin(1)]
+    o = a - a.mean(0); o[:, 2] = 0; o = unit(o); e = np.where(((e - a) * o).sum(1, keepdims=True) > 0, e, a); S = Bvh(g.x, g.f); N_ = normals(S.p, S.f)
+    def under_(p): k, u, _ = S.closest(p, .05); return np.where((k >= 0)[:, None], S.at(np.maximum(k, 0), u, S.p) - S.at(np.maximum(k, 0), u, N_) * .0014, p)
+    rows = [a + (b - a) * .35, e - unit(b - a) * .0006, under_(e + o * .007), under_(e + o * .016)]; k = len(a); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(a, axis=0), axis=1))]; f = []
+    for r in range(3):
+        for i in range(k - 1): f += [(r * k + i, r * k + i + 1, (r + 1) * k + i + 1), (r * k + i, (r + 1) * k + i + 1, (r + 1) * k + i)]
+    m = Mesh(np.concatenate(rows), np.array(f), np.concatenate([np.stack([s, np.full(k, h)], 1) for h in (.03, .02, .01, .0)]), mat=coll.mat)
+    if (m.n @ unit(b - a).mean(0)).sum() < 0: m.f = m.f[:, ::-1].copy(); m.w = m.w[:, ::-1].copy(); m.renormal()
+    m.c[:, :3] = coll.c[0, :3]; m.name = "collar"; return m
 
 
 def push(B, q, gap, reach=.06):

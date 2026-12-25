@@ -99,7 +99,8 @@ pub fn trial(args: &Args) -> Result<(), String> {
     let half = |h: usize| (ch[0]..ch[1]).map(|c| cut(h * CHANNELS + c)).collect::<Result<Vec<_>, _>>();
     let d = Filter::default();
     let num = |name: &str, d: f32| args.text(name).and_then(|v| v.parse().ok()).unwrap_or(d);
-    let px = calm(Halves { size: n, a: half(0)?, b: half(1)? }, ch[0], &id, &normal, k, false, &Filter { most: num("most", d.most), k: num("k", d.k), ..d });
+    let f = Filter { most: num("most", d.most), k: num("k", d.k), patch: num("patch", d.patch as f32) as usize, plane: args.flag("plane"), ..d };
+    let px = calm(Halves { size: n, a: half(0)?, b: half(1)? }, ch[0], &id, &normal, k, false, &f);
     write(Path::new(args.text("o").ok_or("--o")?), bytemuck::cast_slice(&px.concat()))
 }
 
@@ -439,9 +440,18 @@ pub fn pack(args: &Args) -> Result<(), String> {
                 }
             }
         }
-        write(&out.join("volume.bin"), &bytes)?;
+        // the readers know both forms, `packed` tells them which one it is
+        let packed = args.flag("packed");
+        let (file, other) = if packed { ("volume.lm", "volume.bin") } else { ("volume.bin", "volume.lm") };
+        if packed {
+            let shape = lm_codec::volume::Shape { nx: GRID.2[0], ny: GRID.2[1], heights: HEIGHTS.len(), levels: probes.len(), channels: 15 };
+            write(&out.join(file), &lm_codec::volume::encode(&shape, &bytes))?;
+        } else {
+            write(&out.join(file), &bytes)?;
+        }
+        let _ = std::fs::remove_file(out.join(other));
         write(&out.join("volume_tint.bin"), &tints.iter().flat_map(|t| [t.x, t.y, t.z, 0.0].map(|v| (v * TINT).round().clamp(0.0, 255.0) as u8)).collect::<Vec<_>>())?;
-        man["volume"] = json!({ "heightsOf": heights, "file": "volume.bin", "tints": "volume_tint.bin", "levels": probes.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), "origin": GRID.0, "step": GRID.1, "size": GRID.2, "heights": HEIGHTS, "scale": scale, "tint": tint });
+        man["volume"] = json!({ "heightsOf": heights, "file": file, "packed": packed, "tints": "volume_tint.bin", "levels": probes.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), "origin": GRID.0, "step": GRID.1, "size": GRID.2, "heights": HEIGHTS, "scale": scale, "tint": tint });
     }
     write(&out.join("manifest.json"), serde_json::to_string(&man).unwrap().as_bytes())?;
     let v: &Value = &man["lightmaps"];

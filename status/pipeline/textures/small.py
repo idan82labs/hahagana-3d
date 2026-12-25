@@ -71,6 +71,7 @@ def build():
     lv = [b"".join(q.level(int(np.log2(q.w / SIZE)) + i) for q in src) for i in range(int(np.log2(SIZE)) + 1)]; write(OUT / ".normal.tmp", src[0].dfd, SIZE, len(names), lv); size["normal"] = (OUT / ".normal.tmp").stat().st_size
     for k in ("albedo", "arh"):
         raw = WORK / f"{k}.raw"; C = full(names, k)
+        if k == "albedo": mean = {n: [round(float(v), 4) for v in (lambda x: np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4))(c[0][..., :3] / 255.).mean((0, 1))] for n, c in zip(names, C)}  # linear; tools/merge-materials.mjs fills in the mean colour of rows that do not state one
         with open(raw, "wb") as f:
             f.write(b"TXR1" + struct.pack("<I", len(C[0])))
             for c in C:
@@ -79,7 +80,7 @@ def build():
         if p.returncode: sys.exit(p.stderr)
         size[k] = int(p.stdout); raw.unlink()
     for k in KINDS: os.replace(OUT / f".{k}.tmp", OUT / f"{k}.ktx2")
-    (OUT / "sets.json").write_text(json.dumps({"size": SIZE, "from": source(names), "sets": names}) + "\n"); print(f"{len(names)} sets, bytes {size}, together {sum(size.values()) / 1e6:.2f} MB")
+    (OUT / "sets.json").write_text(json.dumps({"size": SIZE, "from": source(names), "sets": names, "mean": mean}) + "\n"); print(f"{len(names)} sets, bytes {size}, together {sum(size.values()) / 1e6:.2f} MB")
 
 
 def compare():

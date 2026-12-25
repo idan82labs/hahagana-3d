@@ -199,6 +199,9 @@ impl Instances {
                 for a in 0..3 {
                     (lo[a], hi[a]) = (lo[a].min(self.col[a][i]), hi[a].max(self.col[a][i]));
                 }
+                // sought at the middle of its height, its distance counts from the foot: the block holds both
+                let mid = self.col[1][i] + (self.col[7][i] + self.col[8][i]) * 0.5;
+                (lo[1], hi[1]) = (lo[1].min(mid), hi[1].max(mid));
                 r = r.max(self.col[3][i]);
             }
             let b = Block { from: from as u32, to: to as u32, level: k.0, flags: k.1, mid: std::array::from_fn(|a| (lo[a] + hi[a]) * 0.5), half: std::array::from_fn(|a| (hi[a] - lo[a]) * 0.5), r };
@@ -271,18 +274,22 @@ impl Instances {
                 let get = |a: &[f32]| unsafe { F4::read(a[i..i + 4].as_ptr()) };
                 let (x, y0, z, r) = (get(&self.col[0]), get(&self.col[1]) + f4(y as f32), get(&self.col[2]), get(&self.col[3]));
                 let (dx, dy, dz) = (x - f4(f.eye[0]), y0 - f4(f.eye[1]), z - f4(f.eye[2]));
+                // the sphere sits at the middle of the height (signs and pictures have their foot on the floor below them)
+                let (top, bot) = (get(&self.col[7]), get(&self.col[8]));
+                let up = (top + bot) * f4(0.5);
+                let ym = y0 + up;
                 let flat = dx * dx + dz * dz;
                 let d = (flat + dy * dy).sqrt();
                 let dk = d * f4(f.k);
                 // everything that has to be positive, in metres; what is closer to zero than `eps` is decided in double precision
-                let mut free = (r * reach - dk).min(dx * f4(f.forward[0]) + dy * f4(f.forward[1]) + dz * f4(f.forward[2]) + r * f4(1.5));
+                let mut free = (r * reach - dk).min(dx * f4(f.forward[0]) + (dy + up) * f4(f.forward[1]) + dz * f4(f.forward[2]) + r * f4(1.5));
                 let m = r * f4(1.25) + d * wide;
                 for p in &f.planes {
-                    free = free.min(x * f4(p[0]) + y0 * f4(p[1]) + z * f4(p[2]) + f4(p[3]) + m);
+                    free = free.min(x * f4(p[0]) + ym * f4(p[1]) + z * f4(p[2]) + f4(p[3]) + m);
                 }
                 if glass {
                     // where its sight line meets the facade at the earliest
-                    let (rh, top, bot) = (get(&self.col[6]), y0 + get(&self.col[7]), y0 + get(&self.col[8]));
+                    let (rh, top, bot) = (get(&self.col[6]), y0 + top, y0 + bot);
                     let e = (get(&self.col[5]) - rh).max(f4(0.0)) / (flat.sqrt() + rh);
                     free = free.min(if low > 0.0 { top - (top - f4(f.eye[1])) * e - f4(y as f32 + 0.05) } else { f4(y as f32 + 3.0) - bot - (f4(f.eye[1]) - bot) * e });
                 }
@@ -372,11 +379,12 @@ impl Instances {
         let (x, y0) = (c(0) - ex, c(1) + floor);
         let (y, z) = (y0 - ey, c(2) - ez);
         let d = (x * x + y * y + z * z).sqrt();
-        if d * k / r > v.end || x * v.forward[0] + y * v.forward[1] + z * v.forward[2] < -r * 1.5 {
+        let up = (c(7) + c(8)) * 0.5;
+        if d * k / r > v.end || x * v.forward[0] + (y + up) * v.forward[1] + z * v.forward[2] < -r * 1.5 {
             return None;
         }
         let m = r * 1.25 + d * (0.03 + v.spin);
-        if v.planes.chunks_exact(4).any(|p| p[0] * c(0) + p[1] * y0 + p[2] * c(2) + p[3] < -m) {
+        if v.planes.chunks_exact(4).any(|p| p[0] * c(0) + p[1] * (y0 + up) + p[2] * c(2) + p[3] < -m) {
             return None;
         }
         if glass {
@@ -419,9 +427,10 @@ impl Instances {
             for i in (b.from as usize..b.to as usize).step_by(4) {
                 let get = |a: &[f32]| unsafe { F4::read(a[i..i + 4].as_ptr()) };
                 let (x, y0, z, r) = (get(&self.col[0]), get(&self.col[1]) + f4(y as f32), get(&self.col[2]), get(&self.col[3]));
+                let ym = y0 + (get(&self.col[7]) + get(&self.col[8])) * f4(0.5);
                 let (m, mut free) = (r * f4(1.25), f4(f32::INFINITY));
                 for p in &f.planes {
-                    free = free.min(x * f4(p[0]) + y0 * f4(p[1]) + z * f4(p[2]) + f4(p[3]) + m);
+                    free = free.min(x * f4(p[0]) + ym * f4(p[1]) + z * f4(p[2]) + f4(p[3]) + m);
                 }
                 let mut bits = free.ge(f4(-0.01)).bits() & ((1 << (b.to as usize - i).min(4)) - 1);
                 let sure = free.ge(f4(0.01)).bits();
@@ -430,7 +439,7 @@ impl Instances {
                     bits &= bits - 1;
                     let c = |a: usize| self.col[a][q] as f64;
                     let r = c(3);
-                    if r < small || self.thinned(v, q) || sure >> j & 1 == 0 && v.planes.chunks_exact(4).any(|p| p[0] * c(0) + p[1] * (c(1) + y) + p[2] * c(2) + p[3] < -r * 1.25) {
+                    if r < small || self.thinned(v, q) || sure >> j & 1 == 0 && v.planes.chunks_exact(4).any(|p| p[0] * c(0) + p[1] * (c(1) + y + (c(7) + c(8)) * 0.5) + p[2] * c(2) + p[3] < -r * 1.25) {
                         continue;
                     }
                     let big = r / v.texel;

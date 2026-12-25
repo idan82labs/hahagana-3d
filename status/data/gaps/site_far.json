@@ -55,8 +55,8 @@
  },
  {
   "item": "Building site on the slope south of the junction with road 752",
-  "what_is_missing": "The slope has been dug up since 2025, the drone panoramas show it green",
-  "what_we_assumed": "Shown as a green slope with trees, as in the panoramas (agreed with the lead)",
+  "what_is_missing": "The slope is being dug up now, the drone panoramas still show it green",
+  "what_we_assumed": "Shown as a green slope with trees, as in the panoramas",
   "confidence": 0.6
  },
  {

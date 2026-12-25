@@ -86,7 +86,10 @@ impl Volume {
         let v = &json(&dir.join("manifest.json"))?["volume"];
         let list: Vec<&str> = v["levels"].as_array().into_iter().flatten().filter_map(|l| l.as_str()).collect();
         let i = list.iter().position(|l| *l == level).ok_or(format!("manifest.json: no volume of {level}"))?;
-        let b = std::fs::read(dir.join(v["file"].as_str().unwrap_or(""))).map_err(|e| e.to_string())?;
+        let mut b = std::fs::read(dir.join(v["file"].as_str().unwrap_or(""))).map_err(|e| e.to_string())?;
+        if v["packed"] == true {
+            b = lm_codec::volume::decode(&b).ok_or("the light volume cannot be read")?.1;
+        }
         let size = numbers::<2>(&v["size"], 0.0).map(|v| v as usize);
         let heights: Vec<f32> = v["heightsOf"][level].as_array().or(v["heights"].as_array()).into_iter().flatten().map(|h| h.as_f64().unwrap_or(0.0) as f32).collect();
         let n = size[0] * size[1] * heights.len() * 60;

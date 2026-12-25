@@ -147,6 +147,16 @@ def bare(sk, ends, nt):
             while i >= nt and len(sk.kids[i]) < 2: sk.R[i] = 0; i = sk.par[i]
 
 
+def straighten(sk, nt, ratio=.62):
+    """a limb that shot past its part of the crown and came back (no side shoot on the way, ends closer than `ratio` x path) takes the direct way: an even curve with as many nodes"""
+    for c in sk.chains():
+        n = next((k for k in range(1, len(c)) if len(sk.kids[c[k]]) != 1), len(c) - 1); c = np.array(c[:n + 1]); q = sk.P[c]; d = q[-1] - q[0]; h = np.linalg.norm(d)
+        if n < 5 or c[1] < nt or sk.R[c[-1]] < .012 or h > ratio * np.linalg.norm(np.diff(q, axis=0), axis=1).sum(): continue
+        a, b = unit(unit(q[2] - q[0]) * .5 + unit(d)) * h, unit(unit(q[-1] - q[-3]) + unit(d)) * h; t = np.linspace(0, 1, n + 1)[1:-1, None]; sk.P[c[1:-1]] = (2 * t ** 3 - 3 * t ** 2 + 1) * q[0] + (t ** 3 - 2 * t ** 2 + t) * a + (3 * t ** 2 - 2 * t ** 3) * q[-1] + (t ** 3 - t ** 2) * b
+        for i in sk.order:
+            if sk.par[i] >= 0: v = sk.P[i] - sk.P[sk.par[i]]; sk.L[i] = sk.L[sk.par[i]] + np.linalg.norm(v); sk.dir[i] = unit(v)
+
+
 def set_phase(sk, C, R): sk.phase = (np.argmin(((sk.P[:, None] - C[None]) ** 2).sum(-1) / R[None] ** 2, 1) * .618) % 1
 
 
@@ -155,7 +165,7 @@ def broadleaf(key, H, W, trunk, r_base, n_limb, env, nclump, rad, names, mat, ba
     r = rng_of(key); lo, hi, f = env; HC = None; (C, R, HC, HR) = heads(r, *head[:1], env, *head[1:], inner=inner, gap=gap, squash=squash) if head else (*clumps(r, nclump, env, rad, inner, gap, squash=squash, weight=weight), None, None); sk = Skeleton(); top = np.array([r.normal() * lean, r.normal() * lean, trunk]); base = np.array([0, 0, -.22]); mid = np.array([[top[0] * q ** 1.4 + r.normal() * trunk_wob * .6, top[1] * q ** 1.4 + r.normal() * trunk_wob * .6, trunk * q] for q in (.38, .7)]); tp = spline([base, (0, 0, .02), *mid, top], step); zz = np.unique(np.r_[-.22, 0, .04, .09, .16, .25, .37, .52, np.arange(.22 + ring, trunk, max(ring, trunk / 16)), trunk]); zz = zz[zz <= trunk]; tp = np.column_stack([np.interp(zz, tp[:, 2], tp[:, k]) for k in (0, 1)] + [zz]); at = sk.path(tp, tag=7); nt = len(sk.P); a0 = r.uniform(0, 6.283); limbs = []
     for i in range(n_limb):
         a = a0 + 6.283 * i / n_limb + r.normal() * .25; t = math.radians(r.uniform(*spread)); d = np.array([math.cos(a) * math.sin(t), math.sin(a) * math.sin(t), math.cos(t)]); j = max(1, at - int(r.integers(0, max(1, min(4, nt // 6))))); sk.path(wander(sk.P[j], d, limb * r.uniform(.75, 1.2), step, wob, r, (0, 0, .25)), j); limbs.append(len(sk.P) - 1)
-    A, I = cloud(C, R, r, per, squash=(1, 1, squash)); A = A[A[:, 2] > z0 + .1]; nl = len(sk.P); sk.grow(A, r, step, di, dk, first=max(1, nt - 3), trop=trop, fork=fork); sk.tag[nt:] = [0] * (len(sk.P) - nt); sk.finish(exp_tip, r_base, keep=nt, smooth=smooth); taper(sk, nt, .22); bare(sk, limbs, nt); cc = (lo + hi) / 2; cc[2] = cc[2] - .12 * (hi - lo)[2] if center_z is None else center_z; cr = (hi - lo) / 2; set_phase(sk, C, R)
+    A, I = cloud(C, R, r, per, squash=(1, 1, squash)); A = A[A[:, 2] > z0 + .1]; nl = len(sk.P); sk.grow(A, r, step, di, dk, first=max(1, nt - 3), trop=trop, fork=fork); sk.tag[nt:] = [0] * (len(sk.P) - nt); sk.finish(exp_tip, r_base, keep=nt, smooth=smooth); taper(sk, nt, .22); bare(sk, limbs, nt); straighten(sk, nt); cc = (lo + hi) / 2; cc[2] = cc[2] - .12 * (hi - lo)[2] if center_z is None else center_z; cr = (hi - lo) / 2; set_phase(sk, C, R)
     tg = {k: r.normal() for k in range(len(C))}; tn = tint or (lambda P, k, r, h, g: np.array([.86 + .10 * h + .06 * g, .86 + .08 * h + .04 * g, .80]) * r.uniform(.82, 1.08))
     tints = lambda P, k, r: np.clip(tn(P, k, r, float(np.clip(((P - cc) / cr)[2] * .5 + .5, 0, 1)), tg[int(k)]), 0, 1); cd = leafcards(sk, C, R, names, r, cards, cc, rmax, spacing, scale, w or dict(branch=.5, out=.8, rand=.5, up=.1), curl, tints=tints, tip_n=tip_n, z0=z0, squash=(1, 1, squash)); fill(cd, C, R, cc, fill_names or names, r, nfill, fscale, tints, H=H); fd = Field(cd, field)
     bn = blend_normals(C, R, cc, cr * (1, 1, 1.0), wc, (1, 1, squash), HC); L = Mesh(); foliage(L, cd, bn, (cells, 1), bend, fd, ao=ao, shade=shade); B = Mesh(); ph = [(k, s, r.uniform(0, 6.283)) for k, s in lobes]; rf = rootfoot(r, nroot, min(.34, r_base * 1.15), min(.30, .06 + r_base * .75), r_base * (1 + flare[0])) if nroot else None; bf = (lambda th, L, P: bumps(th, L, P) + rf(th, L, P)) if bumps and rf else rf or bumps; branches(sk, B, tile, wood, (max(sides, 24) if nroot else sides, 3), flare=(*flare, ph), bumps=bf, bumps_r=min(bumps_r, r_base * .8) if nroot else bumps_r, wind=wind_of(sk), r=r, foot=.5); occlude_bark(B, fd)

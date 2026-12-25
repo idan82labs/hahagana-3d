@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { G } from './globals.js';
-import { lean } from '../core/quality.js';
+import { lean } from '../core/quality.js'; import { free } from '../core/unpack.js';
 
 const KINDS = ['albedo', 'normal', 'arh'], UNI = { albedo: 'uAlbedoArr', normal: 'uNormalArr', arh: 'uArhArr' };
 
@@ -51,6 +51,8 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
     const url = assets.url(path), a = arrays[k], t = await (bc1 && k !== 'normal' ? forcedLoader(THREE.RGBA_S3TC_DXT1_Format) : assets.ktx2).loadAsync(url); if (!a.gl || t.format === a.format) return t;
     t.dispose(); const u = await forcedLoader(a.format).loadAsync(url); if (u.format !== a.format) throw new Error(`cannot be stored in the shared array (format ${u.format} instead of ${a.format})`); return u;
   };
+  /** a file whose levels are all on the graphics card: its memory goes back at once */
+  const done = t => { for (const m of t.mipmaps) if (m.data && m.data.byteLength === m.data.buffer.byteLength) free(m.data.buffer); t.mipmaps.length = 0; t.dispose(); };
   /** copies images first .. first + n - 1 of a file with `of` images a level into the layers from l on; levels above the size of the array are left out */
   function upload(k, t, l, first = 0, n = 1, of = 1) {
     const a = arrays[k], S = renderer.state, T = gl.TEXTURE_2D_ARRAY, f = internal(a.format, k === 'albedo'); S.activeTexture(gl.TEXTURE0); S.bindTexture(T, a.gl);
@@ -67,7 +69,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
     for (let i = 0; i < list.length;) { // neighbours go together
       const l = layer.get(list[i]), at = all.indexOf(list[i]); let n = 1; while (i + n < list.length && layer.get(list[i + n]) === l + n && all[at + n] === list[i + n]) n++;
       if (list.slice(i, i + n).some(s => state.get(s) === 'ready')) n = 1; if (state.get(list[i]) !== 'ready') KINDS.forEach((k, q) => upload(k, files[q], l, at, n, all.length)); i += n; }
-    for (const t of files) { t.mipmaps.length = 0; t.dispose(); } const fresh = list.filter(s => state.get(s) !== 'ready'); for (const s of fresh) small.add(s); stats.small = small.size; onLayer(fresh, at); ctx.pipeline?.history?.soften?.();
+    for (const t of files) done(t); const fresh = list.filter(s => state.get(s) !== 'ready'); for (const s of fresh) small.add(s); stats.small = small.size; onLayer(fresh, at); ctx.pipeline?.history?.soften?.();
   }
 
   // ---------------------------------------------------------------- stage 2: the full files, one set after the other
@@ -76,7 +78,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
     if (hi) { M.unshift(...hi.mipmaps.filter(m => m.width > M[0].width)); hi.dispose(); }
     if (!a.gl) { const max = limit(k, t.format); allocate(a, k, t.format, Math.min(1024, max)); }
     const w = M[0].width, short = w * 2 === a.size && w === 512; if (t.format !== a.format || w !== M[0].height || !(short || M.some(m => m.width === a.size))) throw new Error(`is ${w} x ${M[0].height}, expected a square of at least ${a.size}`);
-    upload(k, t, layer.get(set)); if (short) half.add(set); M.length = 0; t.dispose(); return true;
+    upload(k, t, layer.get(set)); if (short) half.add(set); done(t); return true;
   }
   async function load(set) { // the new set counts when all three maps are in: a half-textured surface looks worse than a flat or a soft one
     const mine = life; let why = null; const r = await Promise.all(KINDS.map(k => loadOne(set, k).catch(e => { why ??= `${k}: ${e?.message || e}`; return false; }))); if (mine !== life) return;

@@ -382,6 +382,24 @@ def mend(Q, T, P, N, sg):
     f = np.linalg.norm(G(T), axis=1) / np.maximum(np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2).max(1), 1e-9); return T[~((ok(T) <= 0) & (f < .0012))]
 
 
+def align(Q, T, P, N, sg, err, rounds=16):
+    """swaps diagonals until the edges run along the lines of equal normals, so that a mirrored line bends evenly instead of in teeth; err(a, b) = how far the edge a-b strays from the skin"""
+    if len(T) < 2: return T
+    T = T.copy(); K = len(Q); key = np.zeros(0, np.int64); val = np.zeros(0); A2 = lambda t: cross2(Q[t[:, 1]] - Q[t[:, 0]], Q[t[:, 2]] - Q[t[:, 0]]); G = lambda t: np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]]) * sg; long = lambda t: np.linalg.norm(P[t] - P[np.roll(t, -1, 1)], axis=2).max(1)
+    for _ in range(rounds):
+        n = len(T); a, b, c = T.T.reshape(-1), T[:, [1, 2, 0]].T.reshape(-1), T[:, [2, 0, 1]].T.reshape(-1); f = np.tile(np.arange(n), 3); k = a.astype(np.int64) * K + b; o = np.argsort(k); w = b.astype(np.int64) * K + a; j = np.minimum(np.searchsorted(k[o], w), len(k) - 1); j = o[j]; e = np.nonzero((k[j] == w) & (a < b))[0]
+        i, g, d = f[e], f[j[e]], c[j[e]]; a, b, c = a[e], b[e], c[e]; X, Y = np.stack([a, d, c], 1), np.stack([d, b, c], 1); gx, gy = G(X), G(Y); hx, hy = np.linalg.norm(gx, axis=1) / long(X), np.linalg.norm(gy, axis=1) / long(Y); H = np.linalg.norm(G(T), axis=1) / long(T)
+        ok = (A2(X) > 1e-10) & (A2(Y) > 1e-10) & (np.sum(gx * N[X].sum(1), 1) > 0) & (np.sum(gy * N[Y].sum(1), 1) > 0) & (np.minimum(hx, hy) > np.minimum(.0015, .5 * np.minimum(H[i], H[g]))) & (c != d)
+        i, g, a, b, c, d, X, Y = (q[ok] for q in (i, g, a, b, c, d, X, Y)); pair = lambda x, y: np.minimum(x, y).astype(np.int64) * K + np.maximum(x, y); u = np.setdiff1d(np.concatenate([pair(a, b), pair(c, d)]), key)
+        if len(u): key = np.r_[key, u]; val = np.r_[val, err(u // K, u % K)]; z = np.argsort(key); key, val = key[z], val[z]
+        if not len(a): break
+        now, new = val[np.searchsorted(key, pair(a, b))], val[np.searchsorted(key, pair(c, d))]; gain = np.where(new < .93 * now, now ** 2 - new ** 2, 0); best = np.zeros(n); np.maximum.at(best, i, gain); np.maximum.at(best, g, gain); m = np.nonzero((gain > .004) & (gain >= best[i]) & (gain >= best[g]))[0]
+        _, q = np.unique(i[m], return_index=True); m = m[q]; _, q = np.unique(g[m], return_index=True); m = m[q]; m = m[~np.isin(i[m], g[m])]
+        if not len(m): break
+        T[i[m]], T[g[m]] = X[m], Y[m]
+    return T
+
+
 class Shell:
     """F: object with solve(origins, directions, length, sign) and normal(points) (veh_car.Surface). The wall chart shoots horizontal rays outwards from a rounded rectangle (half width xc, front yf, rear yr) inside the body; its corners count as arcs of radius R"""
     def __init__(s, F, xc, yf, yr, R=.4, reach=1.5, ztop=3.0): s.F, s.xc, s.yf, s.yr, s.R, s.reach, s.ztop = F, xc, yf, yr, R, reach, ztop; s.t1 = xc; s.t2 = s.t1 + R * pi / 2; s.t3 = s.t2 + yf - yr; s.t4 = s.t3 + R * pi / 2; s.t5 = s.t4 + xc
@@ -464,6 +482,10 @@ class Shell:
             Q.append(a); t = np.linspace(a, b, 9)[1:-1]; P = s.pos(s_ch := lat.ch, at(np.r_[a, t, b] % L)); g = P[-1] - P[0]; l2 = max(float(g @ g), 1e-14); f = np.clip((P[1:-1] - P[0]) @ g / l2, 0, 1); er = np.linalg.norm(P[1:-1] - P[0] - f[:, None] * g, axis=1).max(); n = int(np.ceil(np.sqrt(er / tol))) if er > tol else 1; Q += [a + (b - a) * j / n for j in range(1, min(n, 8))]
         return at(np.array(Q) % L)
 
+    def stray(s, ch, Q, P, N, a, b):
+        """error of the edges a-b at their middle: degrees between interpolated and true normal, plus one degree per 1.5 mm from the skin"""
+        P1, N1 = s.eval(ch, (Q[a] + Q[b]) / 2); return np.degrees(np.arccos(np.clip(np.sum(unit(N[a] + N[b]) * N1, 1), -1, 1))) + np.linalg.norm(P1 - (P[a] + P[b]) / 2, axis=1) / .0015
+
     def lmesh(s, lat, p, tol):
         """polygon -> chart points, triangles, rings; the inside consists of the crossings of the mesh lines"""
         p = shapely.geometry.polygon.orient(p.simplify(5e-5), 1); R = [s.lring(lat, np.array(q.coords)[:-1], tol) for q in [p.exterior, *p.interiors]]; R = [r for r in R if len(r) > 2]; G, I = lat.nodes(); ok = shapely.contains_xy(p, G[:, 0], G[:, 1]); G, I = G[ok], I[ok]; sk = np.array([[1, .0], [.03, 1.0]])
@@ -480,7 +502,10 @@ class Shell:
                 A, B, C = U[T[:, 0]], U[T[:, 1]], U[T[:, 2]]; ar = cross2(B - A, C - A); c = (A + B + C) / 3; k = Polygon(W[0] @ sk, [w @ sk for w in W[1:]]); k = k if k.is_valid else k.buffer(0); T = T[(np.abs(ar) > 1e-9) & shapely.contains_xy(k, c[:, 0], c[:, 1])]; A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = cross2(B - A, C - A); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[np.abs(ar) > 1e-10]; o = np.cumsum([0] + [len(r) for r in R])
                 # triangles that face the wrong way in space (long and thin, where the chart sees the surface at a flat angle): split their longest edge, drop what stays thin
                 P, N = s.eval(lat.ch, Q); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * (-1 if lat.ch == "w" else 1); E3 = np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2); hgt = np.linalg.norm(f, axis=1) / np.maximum(E3.max(1), 1e-9); fl = np.sum(f * N[T].sum(1), 1) <= 0; w = np.nonzero(fl & (hgt > 2 * tol))[0]
-                if not len(w) or t > 6: T = mend(Q, T, P, N, -1 if lat.ch == "w" else 1); break
+                if not len(w) or t > 6:
+                    T = mend(Q, T, P, N, -1 if lat.ch == "w" else 1)
+                    if lat.fine: T = align(Q, T, P, N, -1 if lat.ch == "w" else 1, lambda a, b: s.stray(lat.ch, Q, P, N, a, b))
+                    break
                 add = [{} for _ in R]; new = []
                 for q in w:
                     j = int(np.argmax(E3[q])); a, b = sorted((int(T[q, j]), int(T[q, (j + 1) % 3]))); i = int(np.searchsorted(o, a, "right")) - 1
@@ -491,9 +516,10 @@ class Shell:
             return Q, T, o, R, W, G, I
         Q, T, o, R, W, G, I = fill(R, W, G, I)
         if lat.fine:                                                # more points where the normals between the corners stray from the true ones (creases, pressed edges)
-            thr, small, rounds, off = lat.fine
+            thr, small, rounds, off, shift, low = (*lat.fine, 0, 1)[:6]      # shift: a mirrored line may move by so many metres on the panel; flat panels therefore need better normals than bends (down to low x thr)
             for _ in range(rounds):
                 P, N = s.eval(lat.ch, Q); e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); u, inv, cnt = np.unique(e, axis=0, return_inverse=True, return_counts=True); inv = inv.reshape(3, -1); m = (Q[u[:, 0]] + Q[u[:, 1]]) / 2; er = np.degrees(np.arccos(np.clip(np.sum(unit(N[u[:, 0]] + N[u[:, 1]]) * s.eval(lat.ch, m)[1], 1), -1, 1))); l = np.linalg.norm(P[u[:, 0]] - P[u[:, 1]], axis=1); er *= np.where(P[u[:, 0], 2] + P[u[:, 1], 2] < 2 * lat.dull, .4, 1) * np.clip(l / .035, .3, 1)
+                if shift: be = np.degrees(np.arccos(np.clip(np.sum(N[u[:, 0]] * N[u[:, 1]], 1), -1, 1))) / np.maximum(l, 1e-6); bt = be[inv].max(0); bo = np.zeros(len(u)); np.maximum.at(bo, inv.reshape(-1), np.tile(bt, 3)); er /= np.clip(bo * shift / thr, low, 1)
                 er = np.maximum(er, thr * 1.01 * (np.linalg.norm(s.pos(lat.ch, m) - (P[u[:, 0]] + P[u[:, 1]]) / 2, axis=1) > off * np.where(P[u[:, 0], 2] + P[u[:, 1], 2] < 2 * lat.dull, 2, 1)))      # and where the face itself strays from the skin
                 for x0, z0, x1, z1 in lat.calm: er[(m[:, 0] > x0) & (m[:, 0] < x1) & (m[:, 1] > z0) & (m[:, 1] < z1)] *= .3      # pressed recesses
                 er[(cnt < 2) | (l < small)] = 0        # small features may be coarser than large smooth faces

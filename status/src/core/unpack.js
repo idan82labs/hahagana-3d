@@ -11,6 +11,8 @@ export function base64(t, own = false) {
   if (n - i > 1) { const v = CODE[t[i]] << 18 | CODE[t[i + 1]] << 12 | (n - i > 2 ? CODE[t[i + 2]] << 6 : 0); out[o] = v >> 16; if (n - i > 2) out[o + 1] = v >> 8; }
   return out;
 }
+/** gives the memory of a buffer back now instead of at some later clean-up: phones close a page for what it holds, used or not. Nobody may read it afterwards */
+export const free = b => { try { b?.transfer?.(0); } catch { /* handed over already */ } };
 export const inflate = b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
 
 // At most SLOTS packs are on the line at once, the most important first; BULK (distant view, fine textures) never takes more than half of them, so that something urgent does not wait behind them.
@@ -31,7 +33,7 @@ async function load(url, prio, tries = 3) {
       const r = await fetch(url), parts = []; if (!r.ok) throw Object.assign(new Error(`${r.status} ${url.replace(/.*\//, '')}`), { status: r.status });
       if (!r.body?.getReader) { const b = new Uint8Array(await r.arrayBuffer()); heard(b.length); return b; }
       for (const R = r.body.getReader(); ;) { const { done, value } = await R.read(); if (done) break; parts.push(value); heard(value.length); }
-      const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+      const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } for (const p of parts) free(p.buffer); return out;
     } catch (e) { heard(-n); if (i >= tries || e.status === 404) throw e; await new Promise(f => setTimeout(f, 400 * i)); }
   }
 }
@@ -39,7 +41,7 @@ async function load(url, prio, tries = 3) {
 const packs = new Map(); let KEEP = globalThis.navigator?.deviceMemory >= 8 ? 1.2e8 : 4e7;
 /** phones: fewer packs at the same time, and less of them kept */
 export function lean() { SLOTS = 3; KEEP = 1.6e7; }
-function tidy() { let n = 0; for (const [url, k] of [...packs].reverse()) if (k.size && (n += k.size) > KEEP) packs.delete(url); }
+function tidy() { let n = 0; for (const [url, k] of [...packs].reverse()) if (k.size && (n += k.size) > KEEP) { packs.delete(url); setTimeout(() => k.data.then(b => free(b.buffer))); } } // whoever has just asked for it has read it by then
 function pack(url, count, prio) {
   let k = packs.get(url); if (k) return k; const drop = () => { if (packs.get(url) === k) packs.delete(url); };
   k = { left: count, size: 0, drop, data: queued(url, prio, () => load(url, prio)) }; packs.set(url, k); k.data.then(b => { k.size = b.length; tidy(); }, drop); return k;
@@ -49,7 +51,7 @@ export function ahead(list) { for (const { url, count, prio } of list) pack(url,
 /** one file out of a pack. q: { url of the pack, count: files in it, prio: 0 first … 4 last, at, len: where the record's value stands, kind } → ArrayBuffer */
 export async function read({ url, count, prio = 3, at, len, kind }) {
   const k = pack(url, count, prio); packs.delete(url); packs.set(url, k); const b = await k.data; if (--k.left <= 0) k.drop(); const t = b.subarray(at, at + len); // used last = last in the map
-  if (kind === PLAIN) return t.slice().buffer; const raw = base64(t); return kind === DEFLATED ? inflate(raw) : raw.buffer;
+  const raw = kind === PLAIN ? t.slice() : base64(t); if (k.left <= 0) free(b.buffer); if (kind !== DEFLATED) return raw.buffer; const out = await inflate(raw); free(raw.buffer); return out;
 }
 
 if (typeof document === 'undefined' && typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {

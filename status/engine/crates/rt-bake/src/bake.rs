@@ -1250,6 +1250,18 @@ pub fn check(args: &Args) -> Result<(), String> {
     }
     let only: Vec<&str> = args.text("rooms").map_or(vec![], |r| r.split(',').collect());
     let list: Vec<(String, usize)> = rooms.iter().filter(|r| if only.is_empty() { r.1.len() > 400 } else { only.contains(&r.0.as_str()) }).flat_map(|(r, t)| (0..each).map(move |q| (r.clone(), t[(((q as f64 + 0.5) * 0.618_033_988_749).fract() * t.len() as f64) as usize]))).collect();
+    // --grid CHART,STEP --o FILE: every STEP-th texel of one chart instead, as float32 [columns, rows, then per texel lux of the reference and of the map at the three moments]
+    let mut grid = None;
+    let list = match args.text("grid").and_then(|g| g.split_once(',')).and_then(|(c, s)| Some((c.parse::<usize>().ok()?, s.parse::<usize>().ok()?))) {
+        Some((c, step)) => {
+            let q = a.charts.get(c).ok_or("--grid: no such chart")?;
+            let [x0, y0, x1, y1] = q.rect.map(|v| v >> k);
+            let (nx, ny) = ((x1 - x0) / step, (y1 - y0) / step);
+            grid = Some((nx, ny));
+            (0..nx * ny).map(|i| (q.room.clone(), (y0 + i / nx * step + step / 2) * size + x0 + i % nx * step + step / 2)).collect()
+        }
+        None => list,
+    };
     let o = Options { max_bounces: 16, direct_lamps: true, ..options(16) };
     let lamp = main_lamps(&mut Project::new(status_dir(), "data/materials.json")?.builder.materials);
     struct Row {
@@ -1263,7 +1275,7 @@ pub fn check(args: &Args) -> Result<(), String> {
         let (room, i) = &list[q];
         let mut g = Gather::new(&st, &nothing, None, &outside);
         g.direct_lamps = true;
-        let e = gather(&a, &st, i % size, i / size, k, spp, 4242, &o, None, None, None, &mut g).unwrap();
+        let e = gather(&a, &st, i % size, i / size, k, spp, 4242, &o, None, None, None, &mut g).unwrap_or([[f32::NAN; CHANNELS]; 2]);
         let e = e.map(|e| std::array::from_fn::<f32, 15, _>(|c| if c < LAMP { e[c] } else { (0..3).map(|g| e[c + 3 * g] * lamp[g][c - LAMP]).sum() }));
         Row { room: room.clone(), texel: *i, want: std::array::from_fn(|c| 0.5 * (e[0][c] + e[1][c])), noise: std::array::from_fn(|c| 0.5 * (e[0][c] - e[1][c])), is: maps.read(vec2((i % size) as f32 + 0.5, (i / size) as f32 + 0.5) / size as f32) }
     });
@@ -1279,6 +1291,13 @@ pub fn check(args: &Args) -> Result<(), String> {
     }
     // the light of three moments per room
     let moments = [(10.5, 0.0), (17.0, 0.0), (21.0, 1.0)].map(|(h, on)| (Moment::new(h), on));
+    if let Some((nx, ny)) = grid {
+        let lux = |c: &[f32]| moments.each_ref().map(|m| 1000.0 * (luminance(m.0.day(c)) + m.1 * luminance(vec3(c[12], c[13], c[14]))));
+        let mut v = vec![nx as f32, ny as f32];
+        rows.iter().for_each(|r| v.extend(lux(&r.want).into_iter().chain(lux(&r.is))));
+        let f = args.text("o").ok_or("--o FILE")?;
+        return std::fs::write(f, bytemuck::cast_slice(&v)).map_err(|e| format!("{f}: {e}"));
+    }
     println!("map / reference by room at 10:30, 17:00 (daylight only), 21:00 with lamps: ratio of the mean illuminance (typical texel); mean illuminance of the reference in lux");
     let light = |c: &[f32], m: &(Moment, f32)| 1000.0 * (luminance(m.0.day(c)) + m.1 * luminance(vec3(c[12], c[13], c[14])));
     // what is darker than this looks black

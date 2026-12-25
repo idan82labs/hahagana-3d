@@ -12,6 +12,7 @@
 //! The decoder rounds to 8 bit with a triangular dither, so that magnified maps show no steps.
 
 pub mod range;
+pub mod volume;
 pub mod wave;
 #[cfg(target_arch = "wasm32")]
 mod web;

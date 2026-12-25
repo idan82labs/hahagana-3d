@@ -23,3 +23,15 @@ pub unsafe extern "C" fn unpack(parts: *const u32, count: usize, out: *mut u32) 
     *std::ptr::addr_of_mut!(RESULT) = px;
     size
 }
+/// Light volume, see `volume`. Returns the number of bytes (0 = not readable), their address in `out[0]`
+///
+/// # Safety
+/// The addresses must come from `room`
+#[no_mangle]
+pub unsafe extern "C" fn volume(file: *const u8, bytes: usize, out: *mut u32) -> u32 {
+    let Some((_, px)) = crate::volume::decode(std::slice::from_raw_parts(file, bytes)) else { return 0 };
+    let n = px.len() as u32;
+    *out = px.as_ptr() as u32;
+    *std::ptr::addr_of_mut!(RESULT) = px;
+    n
+}

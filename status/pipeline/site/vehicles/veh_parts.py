@@ -3,6 +3,7 @@ from veh_kit import *
 import shapely.affinity
 
 Z0 = Polygon(rrect(.040, .076, .0185, 3)).difference(Polygon(rrect(.040 - .0195, .076 - .0205, .0095, 2)))   # figure 0
+Z1 = Polygon([(x, y) for x, y in ((-.0195, -.022), (-.010, -.037), (.010, -.037), (.0195, -.022), (.0195, .022), (.010, .037), (-.010, .037), (-.0195, .022))], [[(-.0100, -.022), (-.0100, .022), (0, .0275), (.0100, .022), (.0100, -.022), (0, -.0275)]])          # the same in few faces
 DASH = sbox(-.0085, -.0055, .0085, .0055)
 
 
@@ -10,13 +11,16 @@ def plate(k, c, yaw=0.0, tilt=0.0, w=.520, h=.112):
     """Israeli number plate with neutral figures 00-000-00, standing on c = centre of the back, facing +y turned by yaw; tilt = leaning back"""
     from shapely.affinity import translate as T, scale as S
     with k.at(c, rz=yaw):
-        with k.at(rx=90 + tilt, rz=180):                              # local x = right for the reader, y = up, z = towards the reader
+        with k.at(rx=90 - tilt, rz=180):                              # local x = right for the reader, y = up, z = towards the reader
             if k.L > 1: return
             k.solid(Polygon(rrect(w + .016, h + .014, .01, 2)), 0, .006, "car_trim", 0 if k.L else .002, bottom=False)
             k.flat(Polygon(rrect(w, h, .008, 2)), .0078, "veh_plate_yellow", tint=None if k.L == 0 else (.80, .80, .80))
-            if k.L: k.flat(sbox(-w / 2, -h / 2 + .004, -w / 2 + .04, h / 2 - .004), .0086, "veh_plate_blue"); return
-            k.flat(sbox(-w / 2 + .003, -h / 2 + .003, -w / 2 + .042, h / 2 - .003), .0082, "veh_plate_blue"); e = [sbox(-.0085, 0, -.0055, .013), sbox(-.002, 0, .001, .013), sbox(-.002, 0, .007, .003)]; k.flat(T(unary_union(e), -w / 2 + .0225, -h / 2 + .012), .0085, "label_white"); k.flat(sbox(-w / 2 + .010, .012, -w / 2 + .035, .030), .0085, "label_white")
             s = "00-000-00"; adv = [.0275 if q == "-" else .0525 for q in s]; x = .021 - sum(adv) / 2
+            if k.L:                                                 # figures of a few faces
+                k.flat(sbox(-w / 2, -h / 2 + .004, -w / 2 + .04, h / 2 - .004), .0086, "veh_plate_blue")
+                for q, a in zip(s, adv): k.flat(T(DASH if q == "-" else Z1, x + a / 2, 0), .0092, "veh_plate_ink"); x += a
+                return
+            k.flat(sbox(-w / 2 + .003, -h / 2 + .003, -w / 2 + .042, h / 2 - .003), .0082, "veh_plate_blue"); e = [sbox(-.0085, 0, -.0055, .013), sbox(-.002, 0, .001, .013), sbox(-.002, 0, .007, .003)]; k.flat(T(unary_union(e), -w / 2 + .0225, -h / 2 + .012), .0085, "label_white"); k.flat(sbox(-w / 2 + .010, .012, -w / 2 + .035, .030), .0085, "label_white")
             for q, a in zip(s, adv): g = DASH if q == "-" else Z0; k.flat(T(g, x + a / 2, 0), .0083, "veh_plate_ink"); x += a
 
 
@@ -122,7 +126,7 @@ def projector(k, c, d, r, m="headlight", deep=.034, square=2.0, ring="chrome", s
     """lamp module that looks along d, c = middle of its front edge: barrel, polished ring, black funnel, lens (shines in the material m, black glass while it is off) and a clear dome before it.
     square = 2 round, 4 to 6 a square lens with round corners"""
     d = unit(d); T, R, U = frames([np.zeros(3), d], (0, 0, 1)); M = np.eye(4); M[:3, 0], M[:3, 1], M[:3, 2], M[:3, 3] = R[0], np.cross(d, R[0]), d, c; k.M.append(k.M[-1] @ M)
-    def turn(prof, m, tint=None, angle=50, seg=seg or k.q(28, 10)):
+    def turn(prof, m, tint=None, angle=50, seg=seg or k.q(28, 8)):
         a = np.arange(seg) * tau / seg + pi / seg; C, S = np.cos(a), np.sin(a); f = (np.abs(C) ** square + np.abs(S) ** square) ** (-1 / square); C, S = C * f, S * f; V = np.concatenate([np.stack([r * q * C, r * q * S, np.full(seg, z)], 1) for q, z in prof]); k.tris(m, V, [(b * seg + i, b * seg + (i + 1) % seg, (b + 1) * seg + (i + 1) % seg, (b + 1) * seg + i) for b in range(len(prof) - 1) for i in range(seg)], angle, tint)
     try:
         if k.L:                                                     # the same in few faces
