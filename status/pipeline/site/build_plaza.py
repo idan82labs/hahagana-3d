@@ -9,7 +9,7 @@ and data/photogrammetry.json; nothing is measured here. Run it again when one of
 import sys
 
 from build_plaza_lib import *                                                  # noqa: F401,F403
-from build_plaza_lib import _site_edge  # noqa: F401
+from build_plaza_lib import _first, _site_edge  # noqa: F401
 
 PLAN = ROOT / "data/plan/L00.json"; K = Kit()
 BUILDING = Polygon(json.loads(PLAN.read_text())["outline"]).buffer(0) if PLAN.exists() else BUILDING_HOLE.buffer(.3, join_style=2)       # the line the podium stands on; the hole of the survey is only roughly 0.3 m inside it and turned by a degree
@@ -59,8 +59,8 @@ def paving():
     field = A.difference(band).difference(drain); ao = lambda x, y, d: contact(d, .5, .26)
     ground(p, "paver_plaza", field, ZP, 6.0, ao, bands=(.1, .3, .8), edge=edge)
     ground(p, "granite_steps", band, ZP, 3.0, lambda x, y, d: np.c_[np.full((len(x), 3), .55), contact(d, .55, .1)], bands=(.12,), edge=edge)
-    ground(p, "granite_steps", drain.difference(slot), ZP, 1.0, lambda x, y, d: np.full((len(x), 4), (.8, .8, .8, 1)))
-    ground(p, "fac_joint", slot.intersection(drain), ZP - .05, 6.0, lambda x, y, d: np.full((len(x), 4), (.6, .6, .6, .4)))
+    ground(p, "granite_steps", drain.difference(slot), ZP, 1.0, lambda x, y, d: np.full((len(x), 4), (.8, .8, .8, 1)), hem=(0, .10))
+    ground(p, "fac_joint", slot.intersection(drain), ZP - .05, 6.0, lambda x, y, d: np.full((len(x), 4), (.6, .6, .6, .4)), hem=None)
     for i in ("plaza_ramp",):
         if surf(i): s = surf(i); ground(p, "paver_plaza", poly(i), lambda x, y, s=s: M.surface_z(s, x, y), 1.0, ao, bands=(.1, .3))
 
@@ -82,7 +82,7 @@ def steps():
             prof = lambda s, d1=d1, z=z: [(H + .02, z - T, .3), (.002, z - T, .45), (0, z - T + .002, .8), (0, z - .006, 1), (.006, z, 1), (.035, z, 1), (.035, z, c(dk, 1)), (.075, z, c(dk, 1)), (.075, z, 1), (d1 - .16, z, 1), (d1 - .07, z, .82 if i < n - 1 else 1), (d1, z, .42 if i < n - 1 else 1)]
             for a, b in zip(cut, cut[1:]): loft(p, m, L, [a + .0012, b - .0012], prof, ends=(True, True), v0=rnd(f["id"], i, a) * 2, us=1)
             zb = (lambda s: outside(*L.at(s)) - .12) if i == 0 else (lambda s, z=z - r: z)
-            loft(p, m, L, [-.05, *[L.L * j / 4 for j in range(5)], L.L + .05], lambda s: [(H, min(zb(s), z - T - .04), .38), (H, min(zb(s) + .05 + (.12 if i == 0 else 0), z - T - .035), .72), (H, z - T - .03, .7), (H, z - T + .004, .32)], v0=0)
+            loft(p, m, L, [-.05, *[L.L * j / 4 for j in range(5)], L.L + .05], lambda s: ([(-.035, zb(s) + .085, .2)] if i == 0 else []) + [(H, zb(s) + .105 if i == 0 else min(zb(s), z - T - .04), .38), (H, min(zb(s) + .05 + (.12 if i == 0 else 0), z - T - .035), .72), (H, z - T - .03, .7), (H, z - T + .004, .32)], v0=0)
 
 
 # ------------------------------------------------------------------ walls, planters, kerbs
@@ -127,7 +127,7 @@ def kerb(p, path, base, h, w, pitch, mat="curb_stone", d0=0.0, gap=.004, ch=.010
     L = Line(path)
     for a, b in panels(L.L, pitch, gap):
         t = tint * lerp(.92, 1.04, rnd("k", round(a, 2), round(L.P[0][0], 1))); c = lambda o: (t, t, t, o)
-        loft(p, mat, L, [s for s in L.stations(1.2, (a, b)) if a - 1e-6 <= s <= b + 1e-6], lambda s: [(d0, base(*L.at(s)) - deep, c(.5)), (d0, base(*L.at(s)) + .004, c(.5)), (d0, base(*L.at(s)) + h * .5, c(.86)), (d0, base(*L.at(s)) + h - ch, c(1)), (d0 + ch, base(*L.at(s)) + h, c(1)), (d0 + w - ch, base(*L.at(s)) + h, c(1)), (d0 + w, base(*L.at(s)) + h - ch, c(1)), (d0 + w, base(*L.at(s)) + h * .3, c(.6))], ends=(True, True), smooth_deg=50, v0=rnd(a, L.L) * 2)
+        loft(p, mat, L, [s for s in L.stations(1.2, (a, b)) if a - 1e-6 <= s <= b + 1e-6], lambda s: [(d0, base(*L.at(s)) - deep, c(.5)), (d0, base(*L.at(s)) + .004, c(.5)), (d0, base(*L.at(s)) + h * .5, c(.86)), (d0, base(*L.at(s)) + h - ch, c(1)), (d0 + ch, base(*L.at(s)) + h, c(1)), (d0 + w - ch, base(*L.at(s)) + h, c(1)), (d0 + w, base(*L.at(s)) + h - ch, c(1)), (d0 + w, base(*L.at(s)) + h * .3, c(.6)), (d0 + w, base(*L.at(s)) - .06, c(.5))], ends=(True, True), smooth_deg=50, v0=rnd(a, L.L) * 2)
 
 
 def yard_edge(least=.12):
@@ -153,6 +153,11 @@ def yard_wall():
         for a, b in panels(L.L, 2.4, .010):
             c = lerp(.93, 1.0, rnd("yard", round(a, 1))); g = lambda o: (c, c, c, o); top = lambda s: zi(s) + .10
             loft(p, "concrete_fair", L, [s for s in L.stations(1.2, (a, b)) if a - 1e-6 <= s <= b + 1e-6], lambda s: [(0, min(zo(s), zi(s)) - .30, g(.4)), (0, min(zo(s) + .06, zi(s)), g(.62)), (0, top(s) - .012, g(1)), (.012, top(s), g(1)), (.188, top(s), g(1)), (.20, top(s) - .012, g(1)), (.20, zi(s) - .10, g(.6))], ends=(True, True), v0=rnd("yv", round(a, 1)) * 3)
+
+
+def seam():
+    """dark strip just below the neighbour's surface, 6 cm outside of the plot edge: closes the joint where the ground there lies a few millimetres higher than ours (the hems of our surfaces dive towards it)"""
+    L = Line(_site_edge.E[:, :2], closed=True); loft(K.part("site/walls"), "concrete_fair", L, [*L.s[:-1], L.L], lambda s: [(-.06, _site_edge.z_out(*L.at(s)) - .005, .25), (-.06, _site_edge.z_out(*L.at(s)) - .17, .12)], v0=0)
 
 
 def kerbs():
@@ -249,16 +254,19 @@ def carpark():
     top = lambda s, d: lz(max(s, .3), d) + .25; st = L.stations(1.0, (c["start"], SP, SE)); on = lambda a, b: [s for s in st if a - 1e-6 <= s <= b + 1e-6]; dark = lambda s: float(np.interp(s, [SP - 1.5, SP + 1, SP + 5], [1, .42, .16])); g = lambda v, a: (v, v, v, a)
     # floor: landing in pavers, ribbed concrete on the slope, a kerb on both sides
     ground(fl, "paver_grey", c["landing"], c["z_xy"], 1.0, lambda x, y, d: np.c_[np.full((len(x), 3), .8), contact(d, .75, .2)])
+    for d in (-W1 - T, -W0 + T):                                               # edging stones on both sides of the landing: lawn and paving meet below them
+        s0 = max(L.project(_first(poly("plot_lawn"), L, -d - o))[0] for o in (-.05, .05)); pv = lambda s: float(c["z_xy"](*L.at(s, d))[0]); up = lambda s: max(lz(s, d - .05), lz(s, d + .05), pv(s)) + .02; e = float(outside(*L.at(s0, d))) + .03 if d < -W1 else -9; crest = lambda s: max(up(s), lerp(e, up(s), min(1, (s - s0) / .5)))
+        for a, b in panels(L.L, 1.0, .004, s0, c["start"] - .004): loft(K.part("site/curbs"), "curb_stone", L, sorted({a, b, *[s for s in np.arange(math.ceil(a * 4) / 4, b, .25)]}), lambda s: [(d - .05, min(pv(s), lz(s, d - .05)) - .14, g(.95, .5)), (d - .05, min(pv(s), lz(s, d - .05)) + .004, g(.95, .5)), (d - .05, crest(s) - .010, g(.95, 1)), (d - .04, crest(s), g(.95, 1)), (d + .04, crest(s), g(.95, 1)), (d + .05, crest(s) - .010, g(.95, 1)), (d + .05, min(pv(s), lz(s, d + .05)) + .004, g(.95, .5)), (d + .05, min(pv(s), lz(s, d + .05)) - .14, g(.95, .5))], ends=(True, True), smooth_deg=50, v0=rnd("apron", round(a, 1), round(d, 1)) * 2)
     q = c["start"]; ribs = []
     while q < SP - .2: ribs.append(q); q += .30
-    for a in ribs: b = min(a + .30, SP); loft(fl, "concrete_light", L, [a, b], lambda s: [(d, z(s), g(.62, o * dark(s))) for d, o in ((-W1, .5), (-W1 + .35, .95), (-(W0 + W1) / 2, 1), (-W0 - .35, .95), (-W0, .5))]); fl.beam((*L.at(b - .02, -W1 + .3), z(b - .02) - .012), (*L.at(b - .02, -W0 - .3), z(b - .02) - .012), .035, .032, "concrete_light")
+    for a in ribs: b = a + .30 if a < ribs[-1] else SP; loft(fl, "concrete_light", L, [a, b], lambda s: [(d, z(s), g(.62, o * dark(s))) for d, o in ((-W1, .5), (-W1 + .35, .95), (-(W0 + W1) / 2, 1), (-W0 - .35, .95), (-W0, .5))]); fl.beam((*L.at(b - .02, -W1 + .3), z(b - .02) - .012), (*L.at(b - .02, -W0 - .3), z(b - .02) - .012), .035, .032, "concrete_light")
     loft(fl, "concrete_light", L, on(SP, SE), lambda s: [(d, z(s), g(.55, o * dark(s))) for d, o in ((-W1, .5), (-W1 + .35, .95), (-(W0 + W1) / 2, 1), (-W0 - .35, .95), (-W0, .5))])
     for d0, d1 in ((-W1, -W1 + .16), (-W0 - .16, -W0)): loft(K.part("site/curbs"), "curb_stone", L, on(c["start"], SE), lambda s: [(d0, z(s), g(.8, .5 * dark(s))), (d0, z(s) + .11, g(.8, dark(s))), (d0 + .01, z(s) + .12, g(.8, dark(s))), (d1 - .01, z(s) + .12, g(.8, dark(s))), (d1, z(s) + .11, g(.8, dark(s))), (d1, z(s), g(.8, .5 * dark(s)))], smooth_deg=50, ends=(True, False))
     # side walls in panels of 2.4 m, their tops follow the lawn; behind the portal they run on below ground
     for o, i in ((-W1 - T, -W1), (-W0, -W0 + T)):
         west = i == -W1; inner = i if west else o
         def prof(s, inside=False):
-            t_, f = top(s, o if west else i), z(s) - .05; up = [(o, (lz(s, o) if west else f) - .10 * west, .6), (o, (lz(s, o) + .10) if west else min(f + .35, t_ - .03), .85 if west else .6), (o, t_ - .5 if not west and t_ - .5 > f + .4 else t_ - .02, 1), (o, t_ - .01, 1), (o + .01, t_, 1)]; dn = [(i - .01, t_, 1), (i, t_ - .01, 1), (i, min(max(t_ - .5, f + .36), t_ - .02) if west else t_ - .02, 1), (i, min(f + .35, t_ - .03) if west else lz(s, i) + .10, .62), (i, f if west else lz(s, i) - .1, .5)]; return up + dn
+            t_, f = top(s, o if west else i), z(s) - .05; up = [(o, min(lz(s, o) - .10, z(c["start"]) - .05) if west else f, .6), (o, (lz(s, o) + .10) if west else min(f + .35, t_ - .03), .85 if west else .6), (o, t_ - .5 if not west and t_ - .5 > f + .4 else t_ - .02, 1), (o, t_ - .01, 1), (o + .01, t_, 1)]; dn = [(i - .01, t_, 1), (i, t_ - .01, 1), (i, min(max(t_ - .5, f + .36), t_ - .02) if west else t_ - .02, 1), (i, min(f + .35, t_ - .03) if west else lz(s, i) + .10, .62), (i, f if west else lz(s, i) - .1, .5)]; return up + dn
         for a, b in panels(L.L, 2.4, .010, c["start"], SP + .30): loft(w, cm, L, on(a, b) if len(on(a, b)) > 1 and abs(on(a, b)[0] - a) < 1e-6 and abs(on(a, b)[-1] - b) < 1e-6 else sorted({a, b, *on(a, b)}), prof, ends=(True, True), v0=rnd("cp", round(a, 1), west) * 3)
         e = (lambda s, sg=(1 if west else -1): [(inner, z(s) - .05, .3 * dark(s)), (inner, c["soffit"] + .02, .8 * dark(s))][::-1 if west else 1]); loft(w, cm, L, on(SP, SE), e)
     # portal: beam with coping, soffit with lamps, back wall in the dark
@@ -308,7 +316,7 @@ def proxies():
     signs(p)
 
 
-PARTS = dict(paving=paving, steps=steps, walls=walls, yard_wall=yard_wall, kerbs=kerbs, beds=beds, lawn=lawn, balustrade=balustrade, signs=signs, carpark=carpark, proxies=proxies)
+PARTS = dict(paving=paving, steps=steps, walls=walls, yard_wall=yard_wall, seam=seam, kerbs=kerbs, beds=beds, lawn=lawn, balustrade=balustrade, signs=signs, carpark=carpark, proxies=proxies)
 
 if __name__ == "__main__":
     if not DESIGNED: note("ground.json holds the squeezed plaza of the old building position: result is a draft")

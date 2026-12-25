@@ -289,11 +289,11 @@ class Car:
                 if L == 0:
                     d = v.get("depth", .036)
                     with k.ao(.55): s.bowl(k, g, d, "veh_red")
-                    with k.ao(.7): s.flutes(k, g.buffer(-.012), d - .001, "veh_red", tint=(.95, .75, .75))
+                    with k.ao(.7): s.flutes(k, g.buffer(-.012), d - .001, "veh_red", .012, .0028, tint=(.95, .75, .75))
                     own = [(s.poly(w, .006).intersection(g.buffer(-.004)), m, t_) for n_, m, t_ in (("white", "veh_white_lens", (1, 1, 1)), ("amber", "veh_amber", (1, 1, 1))) for w in v.get(n_, ())]
                     sh.skin(k, "w", g.buffer(-.0015).difference(unary_union([o[0] for o in own])) if own else g.buffer(-.0015), "veh_lens_red", s.GW, off=-.0015, lip=(.002, .006), **T)
                     for o, m, t_ in own:
-                        with k.ao(.8): s.recess(k, "veh_chrome_soft", o, [(0, .0012), (.0012, .004), (.004, .020)]); s.flutes(k, o.buffer(-.003), .019, m, .011, .0035, t_)
+                        with k.ao(.8): s.recess(k, "veh_chrome_soft", o, [(0, .0012), (.0012, .004), (.004, .020)]); s.flutes(k, o.buffer(-.003), .019, m, .0065, .0012, t_)
                         sh.skin(k, "w", o.buffer(-.0008), "veh_lens", None, off=-.0012, **T)
                     for w in li:
                         P, N = s.guide(w["at"], .025, g=g, clear=.004 + w["w"] / 2); h = w["w"] / 2; b = max(h * .24, .0028)
@@ -419,7 +419,7 @@ class Car:
             with k.both(): P, N = sh.eval("w", s.side([(y, z)])); handle(k, P[0], N[0])
         for p in sp.get("plates", ()): s.plate(k, *p[:2], p[2] if len(p) > 2 else 0.0, .013 if L else p[3] if len(p) > 3 else 0.0)
         if "wipers" in sp:
-            for a, b, pv in sp["wipers"]: Q = sh.pos("t", np.abs([a, b, pv])); Q[:, 0] *= np.sign([a[0], b[0], pv[0]]); n = sh.nrm(Q[:1])[0]; wiper(k, Q[0], Q[1], Q[2], n)
+            for a, b, pv in sp["wipers"]: C = np.concatenate([lerp(np.array(a), np.array(b), np.linspace(0, 1, k.q(9, 3))[:, None]), [pv]]); P, N = sh.eval("t", np.c_[np.abs(C[:, 0]), C[:, 1]]); sx = np.where(C[:, :1] < 0, -1, 1) * (1, 0, 0) + (0, 1, 1); P, N = P * sx, N * sx; wiper(k, P[0], P[-2], P[-1], N[0], (P[:-1], N[:-1]))
         if "fin" in sp and L == 0:
             y = sp["fin"]; z = float(sh.pos("t", [(0, y)])[0, 2]); H = [(0, .0), (.25, .30), (.55, .72), (.8, .98), (.95, .98), (1, .55), (1, 0)]; L3 = [[(x * w, y + .085 - .17 * a, z - .004 + .062 * b) for a, b in H] for x, w in ((-1, .016), (-.4, .0125), (.4, .0125), (1, .016))]; pts = []
             for a, h in ((0, .0), (.2, .25), (.45, .6), (.7, .92), (.9, 1.0), (1.0, .7)): wd = .022 * (1 - .15 * a); pts.append([(-wd, y + .09 - .18 * a, z - .006), (-wd * .5, y + .09 - .18 * a, z + .055 * h * .75), (0, y + .09 - .18 * a, z + .055 * h), (wd * .5, y + .09 - .18 * a, z + .055 * h * .75), (wd, y + .09 - .18 * a, z - .006)])

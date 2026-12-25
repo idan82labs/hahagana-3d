@@ -92,8 +92,11 @@ RtLocal rtLocal(vec3 o, vec3 d) {
 // distance in 9 bits, rounded down: 16 octaves from 1/64 m to 1 km. In the top bits of a stack entry it makes sorting and culling plain integer work
 uint rtCoarse(float t) { return min((floatBitsToUint(max(t, .015625)) - 0x3c800000u) >> 18u, 511u); }
 uvec4 rtCoarse(vec4 t) { return min((floatBitsToUint(max(t, .015625)) - 0x3c800000u) >> 18u, 511u); }
-/** leaves: holes in the coarse crowns, fixed to the plant. g = place in the grid, k = units per metre */
-bool rtHole(vec3 g, float k) { uint big = pcg3(uvec3(g / (k * .42))).x >> 24u, leaf = pcg3(uvec3(g / (k * .1)) + 77u).x >> 24u; return leaf < 50u + (big >> 1u); }
+/** leaves: a lattice that is bent, so that it has no straight edge, in cells as large as a leaf (m), far away larger ones, or every pixel would meet another one in every picture. s = way of the ray (m) */
+vec3 rtLeafAt(vec3 q) { return q + .021 + .021 * sin(q.yzx * vec3(61., 53., 67.) + q.zxy * 37.); }
+float rtLeafSize(float s) { return s < 20. ? .035 : s < 60. ? .07 : .14; }
+/** holes in the coarse crowns, fixed to the plant. g = place in the grid, k = units per metre */
+bool rtHole(vec3 g, float k, float s) { vec3 q = rtLeafAt(g / k); uint big = pcg3(uvec3(q / .42)).x >> 24u, leaf = pcg3(uvec3(q / rtLeafSize(s)) + 77u).x >> 24u; return leaf < 50u + (big >> 1u); }
 
 /** nearest hit before best (any: the first one found, glass and lamps ignored) in the hierarchies that start at roots: pair cell * 2 + triangle, instance cell, weights of corners 2 and 3 */
 bool rtWalk(vec3 ro, vec3 rd, vec2 roots, bool any, inout float best, out uint prim, out uint inst, out vec2 wt) {
@@ -150,7 +153,7 @@ bool rtWalk(vec3 ro, vec3 rd, vec2 roots, bool any, inout float best, out uint p
         if (any) hit = bvec2(false); else { if (det.x < 0. && t.x > 0. && max3(p) <= 0.) rtPane = min(rtPane, t.x); if (det.y < 0. && t.y > 0. && max3(q) <= 0.) rtPane = min(rtPane, t.y); } }
       if (hit.x || hit.y) {
         bool two = hit.y && !(hit.x && t.x <= t.y); float s = two ? t.y : t.x;
-        if (!((fl & 4u) != 0u && rtHole(r.o + d * s, 1. / length(r.w)))) {
+        if (!((fl & 4u) != 0u && rtHole(r.o + d * s, 1. / length(r.w), s))) {
           best = s; prim = (at & 0xfffffu) * 2u + (two ? 1u : 0u); inst = now; wt = two ? q.yz * sg.y / det.y : p.yz * sg.x / det.x;
           if (any) return true;
         }
@@ -355,6 +358,9 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
       uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); level = int(I.z & 15u); jit = float(I.z >> 8u & 255u) / 255.; if (office > 0) office += int(I.w); if ((fl & 256u) != 0u) { alb = vec3(unpackHalf2x16(I.x), unpackHalf2x16(I.y).x) * h.tint; metal = unpackHalf2x16(I.y).y; } }
     vec3 q = vec3(p.x, p.y - uRtLevel[level].x, p.z); if (in_) { open = uRtLevel[level].y; if (open > .5 && n.y < -.5 && q.y > 2.2) return skyRadianceHD(rd); } // the ceiling is not there while one looks into the floor from above
     if (leaf) alb *= vec3(1.) + (jit - .5) * vec3(.28, .16, .1);
+    if ((fl & 4096u) != 0u) { // a plant: one leaf is light, the next one dark, and each is turned its own way. Where they are smaller than a pixel only their mean counts
+      float size = rtLeafSize(h.t), f = 1. - smoothstep(.5, 1.5, (uPixelAngle * (length(ro - uCamPos) + h.t) + rtSpread * h.t) / size); vec3 u = vec3(pcg3(uvec3(ivec3(floor(rtLeafAt(p) / size)) + 65536)) >> 24u) / 255.;
+      alb *= mix(1., (.2 + 1.3 * sqrt(u.x)) * .9375, f); n = normalize(n + (vec3(u.yz, fract(u.x * 7.3)) - .5) * (1.2 * f)); nv = clamp(dot(n, V), .02, 1.); nl = dot(n, uSunDir); }
     #ifdef RT_TEXTURES
     if (B.w >> 16u != 0u && (fl & 264u) == 0u) { // around the mean colour, in metres: by uv, large surfaces without one by position as they are drawn
       vec3 k = vec3(unpackHalf2x16(B.w).x, B.w >> 16u, 0.) - vec3(0., 1., 0.), a = abs(n); vec2 u = h.seed < 0. || h.uv == vec2(0.) ? (a.y > .6 ? q.xz : a.x > a.z ? q.zy : q.xy) : h.uv; float w = (uPixelAngle * (length(ro - uCamPos) + h.t) + rtSpread * h.t) * k.x * float(textureSize(uAlbedoArr, 0).x) * inversesqrt(nv);

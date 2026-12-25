@@ -355,7 +355,7 @@ def slot_roof(K, slot, nd, sb, top):
     if not q: return
     y0, zb = .20, -.80; a, b = min(v[0] for v in q), max(v[0] for v in q); sol = solid_polys(COM, "C-pier-bal-W", "C-pier-bal-E", "C-slotframe-W", "C-slotframe-E"); E = Run(((a, y0), (b, y0))); s0, s1 = clear_span(E, .02, sol); ye = float(slot.a[1]); n = 4
     box_ = [(a, y0), (b, y0), (b, ye), (a, ye)]; W = Kit(); one = {k: nd["lights"] for k in nd}
-    balcony(W, E, box_, sol, None, one, z_top=-.02, z_bot=zb, lights=[(a + s0 + (s1 - s0) * (i + .5) / n, LAMP_Y) for i in range(n)], key="slotroof", kerb=top, glazing=slot, deck="gravel")
+    balcony(W, E, box_, sol, None, one, z_top=-.02, z_bot=zb, lights=lamp_row(a + s0, a + s1, n), key="slotroof", kerb=top, glazing=slot, deck="gravel")
     for g in poly_diff(box_, sol): flat_poly(W.part(nd["lights"]), "fac_joint", g, -.034, False); flat_poly(W.part(nd["lights"]), "fac_joint", g, zb + .036, True)
     graft(K, W, ZT); p = K.part(PX11, rt="proxy"); x0, x1 = a + s0, a + s1; p.prism([(x0, y0), (x1, y0), (x1, ye), (x0, ye)], ZT + zb + .02, ZT + top, "fac_panel", "gravel", "fac_soffit"); flat(p, slot, 0, slot.L, 0, system(slot.f).glass, ZT + zb + .02, "fac_soffit", False)
 

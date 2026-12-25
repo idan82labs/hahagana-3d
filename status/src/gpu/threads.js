@@ -11,9 +11,9 @@ export async function thread(name, on = () => {}) {
   let w; try { w = await spawn(FILES[name], name); } catch { w = await spawn(URL.createObjectURL(new Blob([`import ${JSON.stringify(FILES[name].href)};`], { type: 'text/javascript' })), name); } // some pages may not start threads from files, but load modules
   const open = new Map(); let seq = 0; const end = e => { self.dead = true; w.terminate(); for (const p of open.values()) p[1](e); open.clear(); };
   const self = { dead: false, call: (op, data = {}, transfer = []) => new Promise((ok, no) => { if (self.dead) return no(new Error('thread is gone')); open.set(++seq, [ok, no]); w.postMessage({ op, id: seq, ...data }, transfer); }), post(op, data = {}) { if (!self.dead) w.postMessage({ op, ...data }); }, dispose() { end(new Error('thread is gone')); } };
-  w.onmessage = ({ data: m }) => { const p = open.get(m.id); if (!p) { on(m); return; } open.delete(m.id); if (m.error) p[1](new Error(m.error)); else p[0](m.out); }; w.onerror = e => { end(new Error(e.message || 'thread failed')); on({ op: 'lost', reason: e.message }); }; return self;
+  w.onmessage = ({ data: m }) => { const p = open.get(m.id); if (!p) { on(m); return; } open.delete(m.id); if (m.error) p[1](new Error(m.error)); else p[0](m.out); }; w.onerror = e => { end(new Error(e.message || 'thread failed')); on({ op: 'broken', reason: e.message }); }; return self;
 }
 /** other side: answers with what OPS[op] returns; out.transfer lists what may change hands */
 export function serve(OPS) {
-  self.onmessage = async ({ data: { op, id, ...m } }) => { try { const out = await OPS[op]?.(m), give = out?.transfer || []; if (out?.transfer) delete out.transfer; if (id !== undefined || op === 'hello') self.postMessage({ id, out }, give); } catch (e) { if (id !== undefined) self.postMessage({ id, error: String(e?.stack || e) }); else self.postMessage({ op: 'lost', reason: String(e?.stack || e) }); } };
+  self.onmessage = async ({ data: { op, id, ...m } }) => { try { const out = await OPS[op]?.(m), give = out?.transfer || []; if (out?.transfer) delete out.transfer; if (id !== undefined || op === 'hello') self.postMessage({ id, out }, give); } catch (e) { if (id !== undefined) self.postMessage({ id, error: String(e?.stack || e) }); else self.postMessage({ op: 'broken', reason: String(e?.stack || e) }); } };
 }

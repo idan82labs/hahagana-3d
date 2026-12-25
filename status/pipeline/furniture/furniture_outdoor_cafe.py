@@ -14,11 +14,11 @@ def bar_x(L, w, h, mat, at, tilt=0, r=.004, q=0, bow=0.0, g=None, **k):
 
 def glide(at, r, q, h=.012, d=(0, 0, 1)):
     """plastic end cap of a tube leg, standing on the floor"""
-    return lathe([(0, 0), (r * .82, 0), (r * 1.12, h * .25), (r * 1.14, h), (r * .98, h * 1.08)], "plastic_black", seg=S(q, 10, 6, 4)).move(*at) if q < 2 else None
+    return lathe([(0, 0), (r * .82, 0), (r * 1.12, h * .25), (r * 1.14, h), (r * .98, h * 1.08)], "plastic_black", seg=S(q, 16, 6, 4)).move(*at) if q < 2 else None
 
 
 def cafe_chair(q):
-    g = Geo(14); r = .0110; X = .2115; n = S(q, 5, 3, 1); sg = S(q, 12, 7, 3)
+    g = Geo(14); r = .0110; X = .2115; n = S(q, 5, 3, 1); sg = S(q, 16, 7, 3)
     # one continuous front leg + seat rail per side, one bent rear leg + back upright
     front = [(X, .248, .004), (X, .2190, .4335), (X, -.172, .4215)]; rear = [(X, -.247, .004), (X, -.166, .5000), (X, -.2325, .8110)]
     for m in (1, -1):

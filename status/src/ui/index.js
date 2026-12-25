@@ -35,6 +35,7 @@ export async function create(ctx) {
   const root = document.getElementById('ui'), { store } = ctx; setLang(store.get('lang'));
   useSky(ctx.sky); const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, /** rays at work */ traced: false, /** what the running performance test does */ bench: null });
   if (!ctx.deterministic && store.get('rays') === 'auto' && RAYS.includes(mem.get('status.rays'))) store.set({ rays: mem.get('status.rays') }); // per device, like the quality
+  if (!ctx.deterministic && ['auto', 'off'].includes(mem.get('status.paths'))) store.set({ paths: mem.get('status.paths') });
   ui.merge = ui.merge.bind(ui); const app = { ctx, store, data, ui, fitFov, dir: dirName, touch: () => matchMedia('(pointer: coarse)').matches };
   app.clock = createClock(app); app.cam = createCamera(app); app.act = createActions(app); app.bench = createBenchmark(app); const { act } = app, S = scope(); let part = null, dial = null, mode = null, line = null, seen = {};
   const guard = (name, f) => { try { return f(); } catch (e) { ctx.report?.(`ui.${name}`, e); return h('p.empty', null, name); } };

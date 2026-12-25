@@ -31,7 +31,7 @@ var<private> p_org: vec3f; var<private> p_dir: vec3f; var<private> p_beta: vec3f
 var<private> p_state: u32; var<private> p_bounces: u32; var<private> p_events: u32; var<private> p_splits: u32; var<private> p_pending: u32; var<private> p_pixel: u32; var<private> p_sample: u32;
 const MIRROR = 0.0081; // smoother than this (roughness .09) the denoiser leaves a reflection as it is
 var<private> p_specular: bool; var<private> p_primary: bool; var<private> p_mirrored: bool; var<private> p_delta: bool; var<private> p_sharp: bool; var<private> p_queued: bool;
-var<private> p_learn: bool; var<private> p_cell: u32; // a path that feeds the memory of light: its patch at the last surface; p_splits: patches before it
+var<private> p_learn: bool; var<private> p_cell: u32; // a path that feeds the memory of light: its patch at the last surface; p_splits: patches before it, up to six
 var<private> p_from_n: vec3f; var<private> p_share: vec3f; var<private> acc_d: vec3f; var<private> acc_s: vec3f; var<private> acc_m: vec3f;
 var<private> slot: u32;
 
@@ -41,14 +41,14 @@ fn load_path() {
   let N = S.slots; let a = path[slot]; let b = path[slot + N]; let c = path[slot + 3u * N]; let f = path[slot + 4u * N]; let d = path[slot + 5u * N]; let e = path[slot + 6u * N]; let g = path[slot + 7u * N];
   p_org = bitcast<vec3f>(a.xyz); let w = unpack2x16float(a.w); p_width = w.x; p_spread = w.y; p_dir = bitcast<vec3f>(b.xyz); p_dist = bitcast<f32>(b.w); p_beta = bitcast<vec3f>(c.xyz); p_pdf = bitcast<f32>(c.w);
   p_state = f.x & 3u; p_specular = (f.x & 4u) != 0u; p_primary = (f.x & 8u) != 0u; p_mirrored = (f.x & 16u) != 0u; p_delta = (f.x & 32u) != 0u; p_sharp = (f.x & 64u) != 0u; p_queued = (f.x & 128u) != 0u;
-  p_splits = (f.x >> 8u) & 3u; p_pending = (f.x >> 10u) & 3u; p_events = (f.x >> 12u) & 127u; p_bounces = (f.x >> 19u) & 31u; p_from_n = select(oct_decode(f.w), vec3f(0.0), (f.x & 0x80000000u) != 0u);
+  p_splits = ((f.x >> 8u) & 3u) | ((f.x >> 23u) & 4u); p_pending = (f.x >> 10u) & 3u; p_events = (f.x >> 12u) & 127u; p_bounces = (f.x >> 19u) & 31u; p_from_n = select(oct_decode(f.w), vec3f(0.0), (f.x & 0x80000000u) != 0u);
   p_pixel = f.y; p_sample = f.z & 0xffffu; acc_d = bitcast<vec3f>(d.xyz); p_total = bitcast<f32>(d.w); acc_s = bitcast<vec3f>(e.xyz); p_share = unpack10(e.w); acc_m = bitcast<vec3f>(g.xyz);
   p_learn = (f.x & 0x1000000u) != 0u; p_cell = g.w; rnd_pixel(vec2u(p_pixel % S.width, p_pixel / S.width), p_sample, S.log2_spp, path_seed(), f.z >> 16u);
 }
 fn store_path() {
   let N = S.slots; let both = all(p_from_n == vec3f(0.0));
   path[slot] = vec4u(bitcast<vec3u>(p_org), pack2x16float(vec2f(p_width, p_spread))); path[slot + N] = vec4u(bitcast<vec3u>(p_dir), bitcast<u32>(p_dist)); path[slot + 3u * N] = vec4u(bitcast<vec3u>(p_beta), bitcast<u32>(p_pdf));
-  let flags = p_state | flag(p_specular, 2u) | flag(p_primary, 3u) | flag(p_mirrored, 4u) | flag(p_delta, 5u) | flag(p_sharp, 6u) | flag(p_queued, 7u) | (p_splits << 8u) | (p_pending << 10u) | (min(p_events, 127u) << 12u) | (p_bounces << 19u) | flag(p_learn, 24u) | flag(both, 31u);
+  let flags = p_state | flag(p_specular, 2u) | flag(p_primary, 3u) | flag(p_mirrored, 4u) | flag(p_delta, 5u) | flag(p_sharp, 6u) | flag(p_queued, 7u) | ((p_splits & 3u) << 8u) | ((p_splits & 4u) << 23u) | (p_pending << 10u) | (min(p_events, 127u) << 12u) | (p_bounces << 19u) | flag(p_learn, 24u) | flag(both, 31u);
   path[slot + 4u * N] = vec4u(flags, p_pixel, p_sample | (rnd_dim << 16u), oct_encode(select(p_from_n, vec3f(0.0, 0.0, 1.0), both)));
   path[slot + 5u * N] = vec4u(bitcast<vec3u>(acc_d), bitcast<u32>(p_total)); path[slot + 6u * N] = vec4u(bitcast<vec3u>(acc_s), pack10(p_share)); path[slot + 7u * N] = vec4u(bitcast<vec3u>(acc_m), p_cell);
 }
@@ -74,7 +74,7 @@ fn limit(c: vec3f, on: bool) -> vec3f { let m = max3(c); if (on && S.limit > 0.0
 fn tame() -> bool { return !p_specular && !p_learn; }
 const TRUST = 8.0; // visits from which on a patch is taken for known by paths that learn
 fn count(at: u32) { atomicAdd(&ctl.lock[at + 4u], 1u); atomicAdd(&ctl.learned, 1u); }
-/// for the patch at the last surface and up to three before it (path 10-12: patch, share of the light here that arrives there)
+/// for the patch at the last surface and up to six before it (path 10-15: patch, share of the light here that arrives there)
 fn teach(c: vec3f) { learn(p_cell, c); for (var i = 0u; i < p_splits; i++) { let w = path[slot + (10u + i) * S.slots]; learn(w.x, c * unpack9e5(w.y)); } }
 /// light found by the path; share = part of it that left the first surface by its diffuse lobe
 fn add_light(c: vec3f, share: vec3f, sharp: bool) { if (p_learn) { teach(c); return; } let d = c * share; acc_d += d; if (sharp) { acc_m += c - d; } else { acc_s += c - d; } }
@@ -211,7 +211,7 @@ fn scatter() -> u32 {
     first_hit(min(b.diff + b.trans, vec3f(1.0)), min(b.spec_albedo, vec3f(1.0)), ns, max(select(j_look.rough, min(j_look.rough, j_look.coat_rough), b.p.x > 0.05), 0.045) + select(0.0, LAMP, j_shines));
     p_sharp = (b.p.x > 0.0 && b.coat_alpha < MIRROR) || (b.p.y > 0.0 && b.alpha < MIRROR);
   }
-  if (p_bounces > select(S.bounces, S.chain, p_learn)) { return END; } // this ray only looked for light sources
+  if (p_bounces > S.bounces && !p_learn) { return END; } // this ray only looked for light sources
   let leaf = b.p.w > 0.0; let n = select(b.fr.n, vec3f(0.0), leaf); let each = p_bounces < S.full_nee; let sun = S.sun_on != 0u;
   let walls = select(0u, S.mirrors, sun && (S.flags & CAUSTICS) != 0u); let tries = select(0u, select(1u, S.tries, first), S.lights > 0u); let last = 2u + tries + select(min(walls, 1u), walls, each);
   // random numbers in the order of rt-core
@@ -274,21 +274,23 @@ fn known() -> bool {
 }
 /// everything these visits had to say has been added
 fn visited() { if (p_cell != NONE) { count(p_cell); p_cell = NONE; } for (var i = 0u; i < p_splits; i++) { count(path[slot + (10u + i) * S.slots].x); } p_splits = 0u; }
-/// A path that learns: this surface shines on the one before, then its own patch is the next to receive light. As long as a surface is not known well the path itself brings its light to all patches before it
-fn visit() {
-  let edge = cell_edge(j_s.p); let b = bsdf_new(j_look, facing(), j_ng, -p_dir); let last = p_bounces > S.chain;
+/// A path that learns: this surface shines on the one before, then its own patch is the next to receive light. As long as a surface is not known well the path itself brings its light to all patches before it.
+/// It ends by chance, as often as the surface is dark, and those that go on stand for the others: so nothing is missing in any patch, not even in the first visits. false: over
+fn visit() -> bool {
+  let edge = cell_edge(j_s.p);
   if (p_cell != NONE || p_splits > 0u) {
-    let e = recall(j_s.p, j_ng, edge); let t = p_beta * (b.diff + b.spec_albedo); if (max3(b.trans) > 0.0) { teach(sound(p_beta * b.trans * recall(j_s.p, -j_ng, edge).xyz)); }
-    if (last || e.w >= TRUST) { teach(sound(t * e.xyz)); visited(); }
+    let b = bsdf_new(j_look, facing(), j_ng, -p_dir); let e = recall(j_s.p, j_ng, edge); var t = p_beta * (b.diff + b.spec_albedo); if (max3(b.trans) > 0.0) { teach(sound(p_beta * b.trans * recall(j_s.p, -j_ng, edge).xyz)); }
+    if (e.w >= TRUST) { teach(sound(t * e.xyz)); visited(); if (p_bounces >= S.chain) { return false; } }
     else {
-      let A = slot + 10u * S.slots; if (p_splits == 3u) { count(path[A].x); path[A] = path[A + S.slots]; path[A + S.slots] = path[A + 2u * S.slots]; p_splits = 2u; }
-      for (var i = 0u; i < p_splits; i++) { let w = path[A + i * S.slots]; path[A + i * S.slots] = vec4u(w.x, pack9e5(unpack9e5(w.y) * t), 0u, 0u); }
+      if (p_bounces >= 28u) { return false; }
+      if (p_splits == 6u) { return true; } // no room for another patch: from here on an ordinary path, whose light is for those that wait
+      let k = clamp(max3(t), 0.05, 1.0); if (k < 1.0 && next_1d() >= k) { return false; } t /= k;
+      let A = slot + 10u * S.slots; for (var i = 0u; i < p_splits; i++) { let w = path[A + i * S.slots]; path[A + i * S.slots] = vec4u(w.x, pack9e5(unpack9e5(w.y) * t), 0u, 0u); }
       if (p_cell != NONE) { path[A + p_splits * S.slots] = vec4u(p_cell, pack9e5(t), 0u, 0u); p_splits++; p_cell = NONE; }
     }
   }
-  if (last) { return; } // the last surface receives no light samples: it must not count as a visit in the dark
   p_cell = cell_claim(j_s.p, j_ng, edge); if (p_cell == NONE) { atomicAdd(&ctl.lost, 1u); }
-  j_look = look_of(vec3f(1.0), 0.5, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0); p_beta = vec3f(1.0); p_share = vec3f(1.0);
+  j_look = look_of(vec3f(1.0), 0.5, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0); p_beta = vec3f(1.0); p_share = vec3f(1.0); return true;
 }
 /// shading normals must not look away from the viewer
 fn facing() -> vec3f { let c = dot(j_ns, -p_dir); return select(j_ns, unit(j_ns - p_dir * (0.02 - c), j_ng), c < 0.02); }
@@ -339,7 +341,7 @@ fn finish() {
   if (p_state == IDLE) { if (!begin_path()) { return; } store_path(); return; }
   gather();
   var live = false;
-  if (p_state == RAY) { var what = arrive(); if (what == SCATTER) { if (known()) { what = END; } else { if (p_learn) { visit(); } what = scatter(); } } live = what == GO; queue_close(); }
+  if (p_state == RAY) { var what = arrive(); if (what == SCATTER) { if (known() || (p_learn && !visit())) { what = END; } else { what = scatter(); } } live = what == GO; queue_close(); }
   if (!live) { if (p_pending > 0u) { pop_branch(); } else if (p_queued) { p_state = WAIT; } else { finish(); } }
   store_path();
 }

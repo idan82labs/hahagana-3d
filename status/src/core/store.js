@@ -23,4 +23,5 @@ export const DEFAULTS = {
   people: true,         // figures on the plaza, in the cafe, in some offices (src/world/people.js)
   quality: 'auto', lang: 'he', ev: 0,
   rays: 'auto',         // live ray tracing: auto (density follows the graphics card, 60 pictures a second) | dense (as many rays as 30 pictures a second allow) | off
+  paths: 'off',         // path tracing on the graphics card when the view rests (src/gpu): auto (computers that are fast enough) | off
 };

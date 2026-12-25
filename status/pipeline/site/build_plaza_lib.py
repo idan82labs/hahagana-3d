@@ -167,9 +167,9 @@ def cells(area, h, org=(0.0, 0.0)):
     return out
 
 
-def ground(p, mat, area, z, h=1.0, col=None, bands=(), edge=None, uv_rot=0.0, uv_org=(0, 0), up=True):
+def ground(p, mat, area, z, h=1.0, col=None, bands=(), edge=None, uv_rot=0.0, uv_org=(0, 0), up=True, hem=(.04, .12)):
     """area covered by a height function z(x, y) (arrays) or a constant.  bands = distances from `edge` (default: outline) where extra vertices are needed;
-    col(x, y, dist) -> ao array or Nx4 colours"""
+    col(x, y, dist) -> ao array or Nx4 colours;  hem = (outwards, down): border that dives under the neighbour, so that no joint can be looked through (None = open edge)"""
     edge = area.boundary if edge is None else edge; zf = z if callable(z) else (lambda x, y: np.full(np.shape(x), float(z))); prev = None; zones = []
     if bands:
         rest = area
@@ -190,7 +190,13 @@ def ground(p, mat, area, z, h=1.0, col=None, bands=(), edge=None, uv_rot=0.0, uv
         c = np.asarray(col(x, y, distance(points(x, y), edge)), float)
         if c.ndim == 1: c = np.c_[np.ones((len(x), 3)), c]
     a, b = math.cos(uv_rot), math.sin(uv_rot); X, Y = x - uv_org[0], y - uv_org[1]
-    p.tris(mat, np.c_[V, Z], np.c_[X * a + Y * b, -X * b + Y * a], T if up else T[:, ::-1], N if up else -N, c)
+    uv = np.c_[X * a + Y * b, -X * b + Y * a]; p.tris(mat, np.c_[V, Z], uv, T if up else T[:, ::-1], N if up else -N, c)
+    if not (hem and up): return
+    key = np.unique(np.round(V / 2e-4).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1); n = int(key.max()) + 1; E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); q = key[E]; E = E[~np.isin(q[:, 0] * n + q[:, 1], q[:, 1] * n + q[:, 0]) & (q[:, 0] != q[:, 1])]      # edges without a partner, the area on their left
+    d = V[E[:, 1]] - V[E[:, 0]]; d /= np.linalg.norm(d, axis=1, keepdims=True); f = np.c_[d[:, 1], -d[:, 0]]; S = np.zeros((n, 2)); [np.add.at(S, key[E[:, k]], f) for k in (0, 1)]; S /= np.maximum(np.linalg.norm(S, axis=1, keepdims=True), 1e-9)
+    o = [S[key[E[:, k]]] / np.clip((S[key[E[:, k]]] * f).sum(1), .5, 1)[:, None] for k in (0, 1)]; w, dn = hem; m = len(E); i = np.arange(m); r = math.hypot(w, dn); A, B = E[:, 0], E[:, 1]; qa, qb = V[A] + o[0] * w, V[B] + o[1] * w; k = ((qb - qa) * d).sum(1) < 1e-5; qa[k] = qb[k] = (qa[k] + qb[k]) / 2                    # short edges in inner corners: the band ends in a point
+    turn = lambda q: np.c_[q[:, 0] * a + q[:, 1] * b, -q[:, 0] * b + q[:, 1] * a] * r; low = None if c is None else c * (1, 1, 1, .5)
+    p.tris(mat, np.concatenate([np.c_[V[A], Z[A]], np.c_[V[B], Z[B]], np.c_[qb, Z[B] - dn], np.c_[qa, Z[A] - dn]]), np.concatenate([uv[A], uv[B], uv[B] + turn(o[1]), uv[A] + turn(o[0])]), np.concatenate([np.c_[i, i + 3 * m, i + 2 * m], np.c_[i, i + 2 * m, i + m]]), np.tile(np.c_[f * dn, np.full(m, w)] / r, (4, 1)), None if c is None else np.concatenate([c[A], c[B], low[B], low[A]]))
 
 
 class _SiteEdge:
@@ -246,7 +252,7 @@ def ramp():
     s_c = L.project(c1)[0]; portal = s_c - 2.4; z0 = float(np.mean([_site_edge.z_in(*L.at(mouth, -w)) for w in (W0, W1)])) - .03
     soffit = min(float(lawn_z(np.array([L.at(portal, d)[0]]), np.array([L.at(portal, d)[1]]))[0]) for d in (-W0, -W1)) - .55; ks = [start, start + 3.2, portal - 1.2, portal + 1.8]; g1 = .075; za, zb = z0 - 3.2 * g1, soffit - 2.50 + 1.2 * g1
     z = lambda s: float(np.interp(s, ks, [z0, za, zb, zb - 3 * g1]))          # half slope at both ends, 2.5 m clear height at the portal
-    area = strip(-1, start, W0 - T, W1 + T).intersection(poly("plot_lawn").buffer(-.01)); zo = lambda x, y: _site_edge.z_in(x, y)
+    area = strip(-1, start, W0 - T, W1 + T).intersection(poly("plot_lawn")); zo = lambda x, y: _site_edge.z_in(x, y)
     def z_xy(x, y): x, y = np.atleast_1d(x), np.atleast_1d(y); q = np.array([[*L.project(p)] for p in zip(x, y)]); u = smooth(0, 1, np.clip((start - q[:, 0]) / 2.6, 0, 1)); return z0 * (1 - u) + np.array([zo(a, b) for a, b in zip(x, y)]) * u
     return dict(axis=L, z=z, z_xy=z_xy, w=(W0, W1), wall=T, start=start, portal=portal, end=portal + 7.5, soffit=soffit, landing=area, hole=strip(-1, portal + .02, W0 - T, W1 + T))
 

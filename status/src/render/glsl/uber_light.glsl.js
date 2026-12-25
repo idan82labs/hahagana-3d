@@ -219,6 +219,9 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
   rtfxLamp = lampSum(m, hgt, o) * ao;
   if (uLampA.z > .01) { vec3 B = balconyLight(vLoc, vIds.z, n) * (uLampA.z * ao); // what stands on deck and tables shades them
     if (B.r > 0. && n.y > .3 && uFurnOn[clamp(vIds.z, 0, 11)] > .5) B *= 1. - .8 * (vLoc.y < .06 ? floorShade(vLoc.xz, vIds.z, length(uCamPos - vW) * uPixelAngle) : standingShade(vLoc.xz, vLoc.y + .012, vIds.z)); rtfxLamp += B; }
+  #ifdef VOLUME
+  if (vInside < .5 && vVolR.x > -1.) { rtfxLamp += fieldE3(vVolR, vVolG, vVolB, n) * ao; lampBehind += fieldE3(vVolR, vVolG, vVolB, -n) * ao; } // lamps of the roof terrace, from the probes
+  #endif
   return E + rtfxLamp;
 }
 

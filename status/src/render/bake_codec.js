@@ -21,7 +21,7 @@ const spawn = (url, module) => new Promise((ok, no) => {
 
 /** man: manifest.json. A level has { lm: { size, low, A: [file of the small map, the next doubling, …], B } }
  *  loadMap(level, variant, size) → { width, height, layers: T0 … T3 as RGBA8, rows from v = 0 up }; `size` = lm.low, twice that, … or lm.size
- *  loadVolume(man.volume) → ArrayBuffer, whether the file is packed (volume.lm) or not (volume.bin) */
+ *  loadVolume(man.volume) → ArrayBuffer, whether the file is packed (volume_packed.bin) or not (volume.bin) */
 export function createBakeLoader(assets, man, base = 'assets/bake/') {
   let ready = null, worker = null, seq = 0; const open = new Map();
   const start = async () => {

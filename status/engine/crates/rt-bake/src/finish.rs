@@ -441,7 +441,7 @@ pub fn pack(args: &Args) -> Result<(), String> {
         }
         // the readers know both forms, `packed` tells them which one it is
         let packed = args.flag("packed");
-        let (file, other) = if packed { ("volume.lm", "volume.bin") } else { ("volume.bin", "volume.lm") };
+        let (file, other) = if packed { ("volume_packed.bin", "volume.bin") } else { ("volume.bin", "volume_packed.bin") };
         if packed {
             let shape = lm_codec::volume::Shape { nx: GRID.2[0], ny: GRID.2[1], heights: HEIGHTS.len(), levels: probes.len(), channels: 15 };
             write(&out.join(file), &lm_codec::volume::encode(&shape, &bytes))?;

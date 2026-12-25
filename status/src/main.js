@@ -49,7 +49,7 @@ async function main() {
   const only = Q.get('only')?.split(','), late = [];
   for (const [key, path, alone] of MODULES) {
     if (only && !only.includes(key) && !['pipeline', 'materials', 'sky', 'instancer'].includes(key)) continue;
-    if (!ctx.ui && key === 'ui' || key === 'gpu' && Q.get('gpu') !== '1') continue; // the path tracer on the graphics card stays behind ?gpu=1 until its take-over is proven
+    if (!ctx.ui && key === 'ui') continue;
     const make = async () => { guard.step(key); try { const m = await import(path); const inst = await m.create(ctx); ctx.modules[key] = ctx[key] = inst || {}; if (inst?.group && !inst.group.parent) scene.add(inst.group); ctx.pipeline?.collect?.(); /* the lists of the pipeline: what comes last would never be drawn otherwise */ if (alone) inst?.resize?.(innerWidth, innerHeight); } catch (e) { report(key, e); } };
     if (alone) late.push(make()); else await make();
   }

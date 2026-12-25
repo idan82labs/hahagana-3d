@@ -28,7 +28,7 @@ export const BENCH = async kind => {
 };
 /** draws bands of sky and street, so that a saved picture shows something */
 const BANDS = `export const create = ctx => ({ render() { const g = ctx.renderer.getContext(), W = g.drawingBufferWidth, H = g.drawingBufferHeight; g.bindFramebuffer(g.FRAMEBUFFER, null); g.enable(g.SCISSOR_TEST); [[.13,.25,.44],[.25,.33,.56],[.46,.46,.62],[.74,.54,.5],[.85,.6,.45],[.42,.3,.26],[.17,.16,.18],[.11,.11,.13]].forEach((c, i) => { g.scissor(0, H - Math.round(H * (i + 1) / 8), W, Math.ceil(H / 8) + 1); g.clearColor(...c, 1); g.clear(g.COLOR_BUFFER_BIT); }); g.disable(g.SCISSOR_TEST); ctx.renderer.resetState(); } });`;
-const STUB = /\/src\/(render\/(pipeline|materials|sky|instancer|rtfx)|rt\/(index|photo)|world\/\w+)\.js/;
+const STUB = /\/src\/(render\/(pipeline|materials|sky|instancer|rtfx)|rt\/(index|photo)|gpu\/index|world\/\w+)\.js/;
 
 export async function session({ real = false, sample = false } = {}) {
   const { server, port } = await serve(0), browser = await launch(), errors = []; const base = `http://127.0.0.1:${port}/status/`;

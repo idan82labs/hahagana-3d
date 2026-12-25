@@ -26,7 +26,7 @@ WISHES = [
     ("site", None, [("man_walk", 3.10, -2.45, 178, 0, 0)]), # past the cafe
     ("site", None, [("woman_walk", 9.40, -10.35, 176, 0, 0)]), # pavement of Bar-Yehuda
     ("site", None, [("woman_old", -3.05, -7.65, 228, 0, 0)]), # waits at the kerb of the crossing
-    ("site", None, [("man_talk", 16.20, -1.95, 4, 0, 0), ("woman_talk", 17.22, -1.80, 192, 0, 0)]), # talking in front of the shops
+    ("site", None, [("man_talk", 16.20, -1.95, 4, 0, 0), ("woman_talk", 17.40, -1.78, 192, 0, 0)]), # talking in front of the shops
     ("site", None, [("woman_dress", 29.70, -1.90, 78, 5, 0)]), ("site", None, [("man_walk", 41.50, -2.75, 3, 4, 0)]), ("site", None, [("woman_walk", 52.60, -2.20, 181, 3, 0)]), # along the shops
     ("site", None, [("woman_scarf", -2.90, 18.70, 292, 0, 0)]), # waits near the lobby
     ("site", None, [("scrubs_m", 59.10, -48.80, -8, 0, 0), ("scrubs_f", 59.22, -49.50, -8, 0, 0)]), # far pavement, as in the dusk picture
@@ -35,7 +35,7 @@ WISHES = [
     ("ground", "L00", [("reception", 7.47, 24.10, 180, 0, 0, "post")]), ("ground", "L00", [("man_talk", 5.68, 24.30, -6, 3, 0)]), # at the desk of the lobby
     ("ground", "L00", [("woman_walk", 3.70, 21.10, 12, 4, 0)]), ("ground", "L00", [("couple_w", 13.60, 29.05, 198, 5, 0)]), # comes in from the revolving door; on the way out of the lift lobby
     ("ground", "L00", [("woman_dress", 11.95, 5.30, 88, 0, 0)]), ("ground", "L00", [("man_stand", 27.60, 8.95, 268, 0, 0)]), # at the counter of the cafe; in the gallery
-    ("roof", "L11", [("guest_m", 52.10, 4.10, 28, 0, 0), ("guest_w", 53.12, 4.62, 212, 0, 0)]), ("roof", "L11", [("man_talk", 57.30, 5.55, 100, 5, 0), ("woman_talk", 57.15, 6.60, 282, 5, 0)]),
+    ("roof", "L11", [("guest_m", 52.10, 4.10, 28, 0, 0), ("guest_w", 53.12, 4.62, 212, 0, 0)]), ("roof", "L11", [("man_talk", 57.30, 5.55, 100, 5, 0), ("woman_talk", 57.12, 6.78, 282, 5, 0)]),
     ("balcony", "L04", [("rail_m", 21.10, .61, 270, 0, 0)]), ("balcony", "L07", [("woman_talk", 18.70, .72, 262, 3, 0)]), ("balcony", "L01", [("man_phone", 36.20, .42, 256, 6, 0)]),
 ]
 # whoever sits outside the offices: zone, level, (figure, point near the chair, variant)

@@ -21,15 +21,22 @@ const big = v => (v >= 1e6 ? `${num(v / 1e6, 1)}M` : num(v)), LIVE = [
   ['perPixel', (a, r) => r.perPixel, v => num(v, v < 10 ? 2 : 0)], ['collected', (a, r) => r.collected, v => num(v)], ['mrays', (a, r) => r.mraysPerSecond, v => num(v, v < 100 ? 1 : 0)], ['perFrame', (a, r) => r.raysPerFrame, big],
   ['fps', a => 1000 / a.ms, v => num(v)], ['tris', a => a.tris, big],
 ];
+/** one sentence about the path tracer (ctx.gpu, src/gpu): what it does now, or why it does nothing */
+function pathsLine(ctx) {
+  const g = ctx.gpu, why = g?.reason || ''; if (g.state === 'none') return t('paths.none'); if (ctx.store.get('paths') !== 'auto') return t('paths.offHint');
+  if (g.state === 'failed') return t(/slow|25 s/.test(why) ? 'paths.slow' : 'paths.fail'); if (/quality/.test(why)) return t('paths.tier'); if (g.state === 'loading') return t('paths.load');
+  return /tracing|shown/.test(g.state) && g.progress?.spp > 0 ? t('paths.now', { n: num(g.progress.spp), of: num(g.progress.target) }) : t('paths.autoHint');
+}
 export function qualityPanel(app, S) {
   const { store, ui, ctx } = app, now = h('small'), rows = new Map(), list = h('div.radios', { role: 'radiogroup', 'aria-label': t('quality') });
   for (const k of ['auto', 'low', 'medium', 'high', 'ultra']) { if (ctx.quality?.lean && /high|ultra/.test(k)) continue; /* phones: core/quality.js */ const b = h('label.rad', null, h('input', { type: 'radio', name: 'quality', value: k, 'data-k': `q${k}`, onchange: () => { store.set({ quality: k }); mem.set('status.quality', k); } }), h('span', null, t(`q.${k}`)), k === 'auto' && now); rows.set(k, b.firstChild); list.append(b); }
   const rays = segmented({ label: t('rays'), cls: 'wide rays', options: RAYS.map(id => ({ id, label: t(`rays.${id}`) })), value: store.get('rays'), onpick: v => { store.set({ rays: v }); mem.set('status.rays', v); } }), about = h('p.hint.one');
+  const paths = ctx.gpu?.state && segmented({ label: t('paths'), cls: 'wide paths', options: ['auto', 'off'].map(id => ({ id, label: t(`paths.${id}`) })), value: store.get('paths'), onpick: v => { store.set({ paths: v }); mem.set('status.paths', v); } }), light = h('p.hint.one'); // phones have no ctx.gpu
   const mark = () => {
     const q = store.get('quality'), r = store.get('rays'), tier = ctx.quality?.name || 'high'; for (const [k, b] of rows) b.checked = k === q; now.textContent = t('q.autoNow', { q: t(`q.${tier}`) });
-    about.textContent = t(!ctx.rtfx?.stats ? 'rays.none' : r !== 'off' && tier === 'low' && !ui.get('traced') ? 'rays.low' : `rays.${r}Hint`);
+    about.textContent = t(!ctx.rtfx?.stats ? 'rays.none' : r !== 'off' && tier === 'low' && !ui.get('traced') ? 'rays.low' : `rays.${r}Hint`); if (paths) light.textContent = pathsLine(ctx);
   };
-  S.on(store, 'quality', mark); S.on(store, 'rays', v => { rays.set(v); mark(); measure(); }); S.on(ui, 'traced', () => measure()); mark();
+  S.on(store, 'quality', mark); S.on(store, 'rays', v => { rays.set(v); mark(); measure(); }); S.on(ui, 'traced', () => measure()); if (paths) S.on(store, 'paths', v => { paths.set(v); mark(); }); mark();
 
   const cells = LIVE.map(([k, get, write]) => { const dd = h('dd', { dir: 'ltr' }); return { k, get, write, dd, el: h('div', null, h('dt', null, t(`q.${k}`)), dd) }; }), dl = h('dl.cells.two', { hidden: true }), wait = h('p.hint', null, t('q.wait')), card = cardOf(ctx.renderer), scale = h('dd'), inner = h('div', { hidden: true }, h('dt', null, t('q.scale')), scale); let shown = '';
   function measure() {
@@ -37,7 +44,7 @@ export function qualityPanel(app, S) {
     inner.hidden = !a.drawn || !a.canvas; if (!inner.hidden) scale.textContent = t('bench.of', { a: ltr(a.drawn.join(' × ')), b: ltr(a.canvas.join(' × ')) }); mark();
   }
   measure(); const id = setInterval(measure, 500); S.add(() => clearInterval(id));
-  return [list, heading(t('rays')), rays.el, about, heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner), h('p.hint', null, t('q.hint')), ...benchGroup(app, S)];
+  return [list, heading(t('rays')), rays.el, about, ...(paths ? [heading(t('paths')), ctx.gpu.state !== 'none' && paths.el, light] : []), heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner), h('p.hint', null, t('q.hint')), ...benchGroup(app, S)];
 }
 
 const fileName = app => `STATUS${app.store.get('office') ? `-${app.store.get('office')}` : app.store.get('level') ? `-${app.store.get('level')}` : ''}-${clock(app.store.get('time')).replace(':', '')}.png`;

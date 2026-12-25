@@ -41,10 +41,13 @@ def keyboard(a, c, m="alu_dark", keys="plastic_black", numpad=True):
 
 def mouse(a, c, rz=0.0, m="plastic_black"):
     """.062 x .112 x .038, buttons towards +y"""
-    ys = np.array([-1, -.965, -.89, -.76, -.5, -.2, .15, .5, .78, .92, .985, 1]) if a.L == 0 else np.array([-1, -.75, -.2, .5, 1]) if a.L == 1 else np.array([-1, -.5, .5, 1]); n = a.q(24, 10, 6); top = curve1([-1, -.75, -.3, .2, .7, 1], [.012, .0275, .0385, .0355, .0255, .0150]); t = pi / 2 + np.arange(n) / n * tau
+    half = lambda s: .0310 * np.maximum(1 - np.abs(s) ** 3.2, 0) ** .42 * (1 - .05 * s) + (.0014 if a.L == 0 else .0055) * np.abs(s) ** 6        # half width along the length
+    if a.L == 0: f = np.linspace(-1, 1, 2001); l = np.r_[0, np.cumsum(np.hypot(np.diff(half(f)), np.diff(f) * .056))]; ys = np.interp(np.linspace(0, l[-1], 25), l, f)        # outline of 48 equal pieces
+    else: ys = np.array([-1, -.75, -.2, .5, 1]) if a.L == 1 else np.array([-1, -.5, .5, 1])
+    n = a.q(24, 10, 6); top = curve1([-1, -.75, -.3, .2, .7, 1], [.012, .0275, .0385, .0355, .0255, .0150]); t = pi / 2 + np.arange(n) / n * tau
     with a.at(c, rz=rz):
         L = []
-        for s in ys: w = .0310 * (1 - abs(s) ** 3.2) ** .42 * (1 - .05 * s) + .0055 * abs(s) ** 6; h = float(top(s)); L.append(np.stack([w * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** .72, np.full(n, s * .056), .0012 + (h - .0012) * (.5 + .5 * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** .80)], 1))
+        for s in ys: w = float(half(s)); h = float(top(s)); L.append(np.stack([w * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** .72, np.full(n, s * .056), .0012 + (h - .0012) * (.5 + .5 * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** .80)], 1))
         a.skin(L, m, angle=70)
         if a.L: return
         pr = lambda ss, dz=.0003: [(0, s * .056, float(top(s)) + dz) for s in ss]

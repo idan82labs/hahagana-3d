@@ -117,9 +117,11 @@ def handle(k, P, N, up=(0, 0, 1), l=.205, m="car_paint", keyless=True):
     finally: k.M.pop()
 
 
-def wiper(k, a, b, pivot, N, blade=.60, m="car_trim"):
-    """wiper: blade from a to b on the glass (normal N), arm from the pivot to the middle of the blade"""
-    a, b, p, N = (np.asarray(q, float) for q in (a, b, pivot, N)); N = unit(N); c = a * .45 + b * .55; k.sweep([a + N * .012, c + N * .012, b + N * .012], [(-.007, -.010), (.007, -.010), (.005, .006), (-.005, .006)], m, up=N); k.sweep([p + N * .010, lerp(p, c, .25) + N * .030, c + N * .022], [(-.011, -.004), (.011, -.004), (.009, .006), (-.009, .006)], m, up=N, scale=[1.2, 1, .6])
+def wiper(k, a, b, pivot, N, line=None, m="car_trim"):
+    """wiper: blade from a to b on the glass (normal N), or along line = (points, normals) of a curved screen; arm from the pivot to the middle of the blade"""
+    a, b, p, N = (np.asarray(q, float) for q in (a, b, pivot, N)); N = unit(N); c = a * .45 + b * .55; L, M = line or (np.array([a, c, b]), N)
+    if line: i = int(round(.55 * (len(L) - 1))); c, N = L[i], M[i]
+    k.sweep(L + M * .012, [(-.007, -.010), (.007, -.010), (.005, .006), (-.005, .006)], m, up=M); k.sweep([p + N * .010, lerp(p, c, .25) + N * .030, c + N * .022], [(-.011, -.004), (.011, -.004), (.009, .006), (-.009, .006)], m, up=N, scale=[1.2, 1, .6])
     if k.L == 0: k.cyl(p - N * .01, p + N * .022, .017, m, 10, r2=.012, ch=.003)
 
 

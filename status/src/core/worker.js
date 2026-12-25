@@ -26,14 +26,6 @@ export const OPS = {
     const out = { H: view(Float64Array, e, 1)[0], px: view(Uint32Array, at, n).slice(), sums: polys.map(p => lend([p], a => { fn.ceil_room(f, a, p.length / 2, e); return [...view(Float64Array, e, 3)]; })) }; fn.drop_room(e, 32); return out;
   },
 
-  // ---- world/lib/coarse.js. arrays: [[values, numbers per vertex] …], place: which of them are the positions, rows: [which has the rows of the materials, first one], runs: [[first, last] …] of the index
-  coarse({ index, arrays, place, rows, bright, runs, t, limit }) {
-    return lend([Uint32Array.from(index), bright, ...arrays.map(a => a[0])], (I, B, ...at) => runs.map(([a, b]) => {
-      const nv = arrays[place][0].length / 3, e = fn.room(20), c = fn.coarse_new(at[place], nv, I + a * 4, b - a, rows ? at[rows[0]] + rows[1] * 2 : 0, rows ? arrays[rows[0]][1] : 0, B, bright.length, t, limit, e), [n, , P, ni, J] = view(Uint32Array, e, 5);
-      const out = arrays.map(([A, s], i) => { const w = s * A.BYTES_PER_ELEMENT; return i === place ? view(Float32Array, P, n * 3).slice() : new A.constructor(made(n * w, p => fn.coarse_pick(c, at[i], w, p)).buffer); }), r = { index: view(Uint32Array, J, ni).slice(), arrays: out, n }; fn.coarse_free(c); fn.drop_room(e, 20); return r;
-    }));
-  },
-
   /** what has changed since the last call: [[layer, RGBA8] …] */
   layers() { const out = [...dirty].map(l => { const at = fn.maps_layer(maps, l); return [l, view(Uint8Array, at, MAP).slice()]; }); dirty.clear(); return out; },
 };

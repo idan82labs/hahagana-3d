@@ -87,7 +87,7 @@ def build(out=None):
     if q:
         y0 = min(v[1] for v in q); xs = [v[0] for v in q]; E = Run(((min(xs), y0), (max(xs), y0))); n = 4; x0, x1 = clear_span(E, .02, sol); threshold(K, slot, N)
         balcony(K, E, q, sol, rl, nodes, z_bot=band, led=-.085, joints=[(x, rl[0][1]) for x in PF["slot_balconies"]["glass_joints_x"]], h=1.1,
-                lights=[(E.a[0] + x0 + (x1 - x0) * (i + .5) / n, LAMP_Y) for i in range(n)], key="slot", glazing=slot)
+                lights=lamp_row(E.a[0] + x0, E.a[0] + x1, n), key="slot", glazing=slot)
     # ---- wing balcony
     B = item(COM, "rooms", "C-balcony-asg"); rl = item(COM, "walls", "C-rail-wing")
     if B and rl:
@@ -97,6 +97,10 @@ def build(out=None):
 
 
 LAMP_Y = .96                                                             # line of the lamps over the slot balconies; the light program and src/render/glsl/balcony.glsl.js have them there, too
+LAMP_END = .43                                                           # the outer ones stand near the end walls and throw a bright arc on them, as in the brochure (p11)
+
+
+def lamp_row(a, b, n): return [(a + LAMP_END + (b - a - 2 * LAMP_END) * i / (n - 1), LAMP_Y) for i in range(n)]
 
 
 def slot_balcony():

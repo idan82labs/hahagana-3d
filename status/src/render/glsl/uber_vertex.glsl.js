@@ -42,10 +42,11 @@ float stretch1(float x, float h, float d, float b) { float a = abs(x), i = max(h
 
 #ifdef VOLUME
 uniform highp sampler3D uVol[4], uVolDir; uniform vec4 uVolXf, uVolH; uniform float uVolLevel[12], uVolOn; uniform vec2 uVolZ[12]; /* per storey: height of the lowest probes, 1 / their step */ out vec4 vVolR, vVolG, vVolB; // uVol: daylight SH-L1 of r, g, b, lamps rgb; uVolDir: where the light of the lamps comes from (c1 / c0)
-void sampleVolume(vec3 loc, int level, vec3 dim) {
+/** day 0: only the lamps */
+void sampleVolume(vec3 loc, int level, vec3 dim, float day) {
   float l = level >= 0 ? uVolLevel[level] : -1.; vVolR = vec4(-9., 0., 0., 0.); vVolG = vVolB = vec4(0.); if (uVolOn < .5 || l < 0.) return;
   vec3 c = vec3((vec2(loc.x, -loc.z) - uVolXf.xy) * uVolXf.zw + .5 / vec2(textureSize(uVol[0], 0).xy), (l * uVolH.z + clamp((loc.y - uVolZ[level].x) * uVolZ[level].y, 0., uVolH.z - 1.) + .5) / uVolH.w); vec3 a = textureLod(uVol[3], c, 0.).rgb * dim; vec4 d = vec4(1., textureLod(uVolDir, c, 0.).rgb * 3.2 - 1.6);
-  vVolR = textureLod(uVol[0], c, 0.) + a.r * d; vVolG = textureLod(uVol[1], c, 0.) + a.g * d; vVolB = textureLod(uVol[2], c, 0.) + a.b * d;
+  vVolR = textureLod(uVol[0], c, 0.) * day + a.r * d; vVolG = textureLod(uVol[1], c, 0.) * day + a.g * d; vVolB = textureLod(uVol[2], c, 0.) * day + a.b * d;
 }
 #endif
 
@@ -88,12 +89,12 @@ void main() {
   vUv1 = uv1;
 #endif
 #ifdef VOLUME
-  bool probes = vInside > .5; // parts with a lightmap do not need them
+  bool probes = vInside > .5, roof = !probes && level == 11; // parts with a lightmap do not need them. What stands on the roof terrace takes the light of its lamps from them, sky and sun come from outdoorLight(); balconies: balcony.glsl.js, which knows whose lamps are on
 #ifdef LIGHTMAP
   if (uv1.x < .9999) probes = false;
 #endif
   sampleVolume(vLoc + normalize(n) * .1, // thin parts, door frames and pictures sit in the walls: ask the room in front of them
-    probes ? level : -1, office > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) * texelFetch(uMatTex, ivec2(4, OFF_ROW + min(office, uOfficeCount - 1) * 4 + 1), 0).rgb : vec3(level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y));
+    probes || roof ? level : -1, roof ? vec3(max(uLampB.x, uLampA.z)) : office > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) * texelFetch(uMatTex, ivec2(4, OFF_ROW + min(office, uOfficeCount - 1) * 4 + 1), 0).rgb : vec3(level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y), roof ? 0. : 1.);
 #endif
   gl_Position = clipPosition(wp);
   if ((flags & 2) != 0) gl_Position = vec4(2., 2., 2., 1.); // hidden office

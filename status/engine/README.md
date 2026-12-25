@@ -10,6 +10,7 @@ building frame B. The only dependencies are helpers (glam, bytemuck, serde_json,
 | `rt-bake` | command line: `render`, `info`, `bench`; reads scene files, GLBs, textures, HDR skies. `bake`, `finish`, `pack`, `check`, `view`: baked light of the storeys |
 | `lm-codec` | compact files for light maps, about 1/25 of the raw size; the decoder is also `assets/bake/lm_codec.wasm` |
 | `rt-wasm` | browser bindings, see there and `src/rt/` |
+| `status-core` | `assets/core/status_core.wasm` for the page (`src/core/native.js`, tests in `src/core/test`): culling, noise tables, maps of furniture and ceiling lamps. Tried and left out: merging of geometry (same bytes, no gain: all models 3542 -> 3412 ms, furniture 427 -> 857 ms) and the coarse models of the building (compared on the façade of a storey only: same bytes, 754 -> 82 ms; but the JavaScript works in slices of 7 ms after everything else, nobody waits for it, and phones make none) |
 
 `rt-core` modules: `bvh` (binned SAH build, 8-wide AVX2 / 4-wide WASM nodes, watertight triangle packs, instances), `scene`, `glb`, `material`, `texture`,
 `bsdf` (rough diffuse, GGX, clear coat, sheen, leaves), `glass` (coated thin panes that lean, bulge and differ in colour; same formulas and numbers as
