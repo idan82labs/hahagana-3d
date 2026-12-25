@@ -18,9 +18,9 @@
   "confidence": 0.5
  },
  {
-  "item": "reflections of the building in wet ground and car paint",
-  "what_is_missing": "No screen-space or ray-traced reflections for rough opaque surfaces in the raster renderer.",
-  "what_we_assumed": "An outline prism of the typical floor with a painted emission map (lit offices at random, 72 % on; every second shop sign on). It is a stand-in and does not follow the state of single offices.",
+  "item": "reflections of the building without ray tracing",
+  "what_is_missing": "Phones trace no rays, and on computers nothing rougher than .55 is traced.",
+  "what_we_assumed": "There an outline prism of the typical floor with a painted emission map stands in (lit offices at random, 72 % on; every second shop sign on). It does not follow the state of single offices.",
   "confidence": 0.6
  },
  {
@@ -40,5 +40,11 @@
   "what_is_missing": "Models have sharp edges; drawings give no arrises.",
   "what_we_assumed": "Rounding in the light of 1 mm in general, 1.8 mm on plaster, wood and stone, 3 mm on concrete, kerbs and pavers.",
   "confidence": 0.6
+ },
+ {
+  "item": "light of outdoor lamps on phones",
+  "what_is_missing": "The map with the direction of the street lamps and shop fronts is only made on computers.",
+  "what_we_assumed": "On phones lamp light outside arrives evenly from above; parasols, cars and people beside a lit shop front show no darker side.",
+  "confidence": 0.7
  }
 ]

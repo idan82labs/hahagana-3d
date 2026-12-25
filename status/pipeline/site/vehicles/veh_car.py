@@ -296,7 +296,7 @@ class Car:
                         with k.ao(.8): s.recess(k, "veh_chrome_soft", o, [(0, .0012), (.0012, .004), (.004, .020)]); s.flutes(k, o.buffer(-.003), .019, m, .011, .0035, t_)
                         sh.skin(k, "w", o.buffer(-.0008), "veh_lens", None, off=-.0012, **T)
                     for w in li:
-                        P, N = s.guide(w["at"], .025, g=g, clear=.008 + w["w"] / 2); h = w["w"] / 2; b = max(h * .24, .0028)
+                        P, N = s.guide(w["at"], .025, g=g, clear=.004 + w["w"] / 2); h = w["w"] / 2; b = max(h * .24, .0028)
                         with k.ao(.8): k.sweep(P - N * .016, [(-h - b, -.014), (-h - b, .001), (-h, .005), (h, .005), (h + b, .001), (h + b, -.014)], "veh_chrome_soft", shut=False, up=N, angle=30, tint=(.75, .75, .77))                         # bright trough that carries the light guide
                         k.sweep(P - N * .011, [(-h, -.003), (-h * .8, .0035), (-h * .3, .0058), (h * .3, .0058), (h * .8, .0035), (h, -.003)], "taillight", shut=False, up=N, angle=60)
                 else:
@@ -312,11 +312,11 @@ class Car:
             for i, x in enumerate(np.linspace(x0 + 1e-3, x1 - 1e-3, n)):
                 l = max(polys_l(g.intersection(LineString([(x, -1), (x, 9)]))), key=lambda e: e.length); z = [c[1] for c in l.coords]; P, N = s.sh.eval("w", [(x, min(z)), (x, max(z))]); L.append(P - N * (depth - (i % 2) * h))
             L = np.array(L); f = np.cross(L[1, 0] - L[0, 0], L[0, 1] - L[0, 0]) @ s.sh.nrm(L[:1, 0])[0] < 0; k.grid(L, m, flip=bool(f), angle=80, tint=tint)
-    def guide(s, at, r, step=.028, g=None, clear=.012):
+    def guide(s, at, r, step=.028, g=None, clear=.006):
         """line in a lamp: points of the skin and their normals, close enough together for a smooth rod; it ends where it comes too close to the edge of the lamp g"""
         c = s.chart(at); c = flow(c, r) if len(c) > 2 else c; q = np.array(LineString(c).segmentize(.004).coords)
         if g is not None:
-            i = shapely.points(q); e = np.where(shapely.contains(g, i), shapely.distance(g.exterior, i), 0); i = np.nonzero(e >= min(clear, .75 * e.max()))[0]; q = q[i[0]:i[-1] + 1]
+            i = shapely.points(q); e = np.where(shapely.contains(g, i), shapely.distance(g.exterior, i), 0); i = np.nonzero(e >= min(clear, .6 * e.max()))[0]; q = q[i[0]:i[-1] + 1]
         P, N = s.sh.eval("w", q); e = np.diff(P, axis=0); l = np.linalg.norm(e, axis=1); u = e / np.maximum(l, 1e-9)[:, None]; w = np.r_[0, np.degrees(np.arccos(np.clip(np.sum(u[1:] * u[:-1], 1), -1, 1)))]; c = np.r_[0, np.cumsum(np.maximum(l / step, np.minimum(w / 7, l / .005)))]; n = max(1, int(np.ceil(c[-1]))); i = np.unique(np.searchsorted(c, np.linspace(0, c[-1], n + 1) - 1e-9)); return P[i], N[i]
     def recess(s, k, m, g, rows, h=.045, tol=.001):
         """walls of a recess below the rim of the polygon g (chart): rows = [(distance inwards, depth)] from the outside to the floor; they face the middle of the opening"""

@@ -31,10 +31,13 @@ pub struct Filter {
     /// light that grows or fades steadily counts as equal: a plane is fitted through the texels that resemble each other instead of their mean. For the coarser maps,
     /// where neighbours always differ a little and nothing would be averaged otherwise
     pub plane: bool,
+    /// differences of this share of the light count as noise
+    pub soft: f32,
+    pub wide: usize,
 }
 impl Default for Filter {
     fn default() -> Self {
-        Filter { radius: 7, patch: 3, k: 0.6, most: 40.0, plane: false }
+        Filter { radius: 7, patch: 3, k: 0.6, most: 40.0, plane: false, soft: 0.0, wide: 1 }
     }
 }
 
@@ -55,7 +58,7 @@ pub fn denoise(m: &Halves, id: &[u32], normal: &[Vec3], f: &Filter) -> Vec<Vec<f
 /// the finer one. `radius`: one per resolution, the finest first. Every halving must keep the charts apart.
 pub fn clean(m: Halves, id: &[u32], normal: &[Vec3], radius: &[usize], f: &Filter) -> Vec<Vec<f32>> {
     let n = m.size;
-    let mut fine = denoise(&m, id, normal, &Filter { radius: radius[0], plane: false, ..*f });
+    let mut fine = denoise(&m, id, normal, &Filter { radius: radius[0], plane: false, soft: if f.wide > 1 { f.soft } else { 0.0 }, ..*f });
     if radius.len() < 2 {
         return fine;
     }
@@ -290,18 +293,18 @@ fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], slope: Option<&[Vec<f32>]>, var: 
                         let (ga, va) = (&g[p + x0..p + x1], &v[p + x0..p + x1]);
                         let o = (q as isize + x0 as isize) as usize;
                         let (gb, vb) = (&g[o..o + x1 - x0], &v[o..o + x1 - x0]);
-                        let scale = 1.0 / (f.k * f.k);
+                        let (scale, soft) = (1.0 / (f.k * f.k), f.soft * f.soft);
                         if let Some(s) = slope {
                             let (sx, sy, dx, dy) = (&s[2 * k][p + x0..p + x1], &s[2 * k + 1][p + x0..p + x1], dx as f32, dy as f32);
                             for (i, e) in row[x0..x1].iter_mut().enumerate() {
                                 let (a, b) = (va[i], vb[i]);
-                                *e += ((sq(ga[i] + sx[i] * dx + sy[i] * dy - gb[i]) - (a + b.min(a))) * scale / (a + b + fl)).min(f.most);
+                                *e += ((sq(ga[i] + sx[i] * dx + sy[i] * dy - gb[i]) - (a + b.min(a))) * scale / (a + b + fl + soft * sq(ga[i]))).min(f.most);
                             }
                             continue;
                         }
                         for (i, e) in row[x0..x1].iter_mut().enumerate() {
                             let (a, b) = (va[i], vb[i]);
-                            *e += ((sq(ga[i] - gb[i]) - (a + b.min(a))) * scale / (a + b + fl)).min(f.most);
+                            *e += ((sq(ga[i] - gb[i]) - (a + b.min(a))) * scale / (a + b + fl + soft * sq(ga[i]))).min(f.most);
                         }
                     }
                     for x in x0..x1 {

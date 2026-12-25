@@ -87,12 +87,12 @@ def build(out=None):
     if q:
         y0 = min(v[1] for v in q); xs = [v[0] for v in q]; E = Run(((min(xs), y0), (max(xs), y0))); ym = (y0 + slot.a[1]) / 2; n = 4; x0, x1 = clear_span(E, .02, sol); threshold(K, slot, N)
         balcony(K, E, q, sol, rl, nodes, z_bot=band, led=-.085, joints=[(x, rl[0][1]) for x in PF["slot_balconies"]["glass_joints_x"]], h=1.1,
-                lights=[(E.a[0] + x0 + (x1 - x0) * (i + .5) / n, ym) for i in range(n)], key="slot")
+                lights=[(E.a[0] + x0 + (x1 - x0) * (i + .5) / n, ym) for i in range(n)], key="slot", glazing=slot)
     # ---- wing balcony
     B = item(COM, "rooms", "C-balcony-asg"); rl = item(COM, "walls", "C-rail-wing")
     if B and rl:
         threshold(K, wing, N); q = ccw(B["poly"]); xm = max(v[0] for v in q); ys = sorted(v[1] for v in q if abs(v[0] - xm) < .01); E = Run(((xm, ys[0]), (xm, ys[-1])))
-        n = 5; xc = (xm + wing.a[0]) / 2; balcony(K, E, q, [], (rl["a"], rl["b"]), nodes, z_bot=-.50, dark=.15, h=rl.get("h", 1.1), pitch=1.9, lights=[(xc, ys[0] + (ys[-1] - .3 - ys[0]) * (i + .5) / n) for i in range(n)], key="wing")
+        n = 5; xc = (xm + wing.a[0]) / 2; balcony(K, E, q, [], (rl["a"], rl["b"]), nodes, z_bot=-.50, dark=.15, h=rl.get("h", 1.1), pitch=1.9, lights=[(xc, ys[0] + (ys[-1] - .3 - ys[0]) * (i + .5) / n) for i in range(n)], key="wing", glazing=wing)
     proxy(K, R); return K
 
 
@@ -152,8 +152,9 @@ def proxy(K, R):
         q = item(COM, "solids", i)
         if q: proxy_box(K, PX, q["poly"], 0, HS, m)
     B, w = item(COM, "rooms", "C-balcony-asg"), item(COM, "walls", "C-rail-wing"); q, rl = slot_balcony()
-    for poly, rail, zb, m in ((q, rl, PF["slot_balconies"]["slab_band_rel"][0], "fac_panel"), (B and B["poly"], w and (w["a"], w["b"]), -.5, "fac_soffit_dark")):
+    for poly, rail, zb, m, g in ((q, rl, PF["slot_balconies"]["slab_band_rel"][0], "fac_panel", "SW_slot"), (B and B["poly"], w and (w["a"], w["b"]), -.5, "fac_soffit_dark", "NE_wing")):
         if not poly or not rail: continue
+        flat(p, R[g], 0, R[g].L, 0, system(R[g].f).glass, zb, "fac_soffit", False)                                          # up to the panes, else they mirror the back of the slab
         p.prism(poly, zb, -.015, m, "deck_porcelain", "fac_soffit"); r = Run(rail); pane(p, r, 0, r.L, .05, 1.08, 0, "glass_balustrade", 3, ("px",)); rect(p, r, 0, r.L, 1.06, 1.10, -.02, "alu_dark"); rect(p, r, 0, r.L, 1.06, 1.10, .02, "alu_dark", False)
     if q: y0 = min(v[1] for v in q); r = Run(((min(v[0] for v in q), y0), (max(v[0] for v in q), y0))); rect(p, r, 0, r.L, -.14, -.03, -.012, "led_slab")
     for i, xl in (("C-slotframe-W", None), ("C-pier-bal-E", PF["main_block_frame"]["left_x"])):

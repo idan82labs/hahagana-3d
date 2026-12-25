@@ -35,8 +35,8 @@ const KINDS = ['albedo', 'normal', 'arh'];
 export function* readTextures(ctx, sets, budget, small = false) {
   const { renderer, materials: M } = ctx, T = M.textures, leaves = new Map(); ctx.scene.traverse(o => { for (const m of [o.material].flat()) { const v = m?.userData?.variant; if (v?.atlas && m.uniforms?.uAtlasAlb && !leaves.has(v.atlas)) leaves.set(v.atlas, m.uniforms); } });
   const list = []; for (const s of sets) {
-    const u = s.atlas ? leaves.get(s.set) : null, i = s.atlas ? -1 : T.layer.get(s.set); if (s.atlas ? !(u && u.uAtlasAlb.value.image?.width > 1) : i === undefined || !T.isReady(s.set)) continue; // not loaded: average colour, as on the screen
-    const full = s.atlas ? u.uAtlasAlb.value.image.width : T.arrays.albedo.size >> (T.finest?.(s.set) || 0), want = Math.min(full, small ? 256 : 1024, Math.max(64, 2 ** Math.round(Math.log2(Math.max(s.texels, 1))))); list.push({ ...s, layer: i, u, size: s.cut ? Math.max(want, 256) : want });
+    const u = s.atlas ? leaves.get(s.set) : null, i = s.atlas ? -1 : T.layer.get(s.set), whole = s.atlas || T.isReady(s.set); if (s.atlas ? !(u && u.uAtlasAlb.value.image?.width > 1) : i === undefined || !(whole || T.at?.(s.set) >= 0)) continue; // nothing there: average colour, as on the screen
+    const full = s.atlas ? u.uAtlasAlb.value.image.width : whole ? T.arrays.albedo.size >> (T.finest?.(s.set) || 0) : 128 /* the small version, mat_textures.js */, want = Math.min(full, small ? 256 : 1024, Math.max(64, 2 ** Math.round(Math.log2(Math.max(s.texels, 1))))); list.push({ ...s, layer: i, u, size: s.cut ? Math.max(want, Math.min(full, 256)) : want });
   }
   const cost = q => q.size * q.size * 4 * 1.34 * 1.5; for (let sum; (sum = list.reduce((a, q) => a + cost(q), 0)) > budget;) { const q = list.filter(q => q.size > 64).sort((a, b) => b.size / b.texels - a.size / a.texels || b.size - a.size)[0]; if (!q) break; q.size /= 2; } // the one with the most texels per pixel gives way
   // the first row is the top of the picture: tiling sets are stored from the bottom up (pipeline/textures/encode.py), leaf atlases from the top down

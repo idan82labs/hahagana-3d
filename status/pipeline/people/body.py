@@ -113,7 +113,7 @@ HANDS = { # per finger index..little: bend of the three joints in degrees; thumb
 
 class Pose:
     """pose: pelvis (forward tilt, right side up, turn to the left), spine, neck, head: the same three angles in degrees relative to what carries them; hip (x, y): place of the pelvis, seat: height of a chair or None;
-    feet: side -> (x, y, z, heading, heel up) of the ankle's place on the ground; knees: side -> direction; hands: side -> dict(at, fingers, palm, elbow, hold, rel 'world' | 'chest' | 'hip')"""
+    feet: side -> (x, y, z, heading, heel up) of the ankle's place on the ground; knees: side -> direction; hands: side -> dict(at, fingers, palm, elbow, hold, rel 'world' | 'chest' | 'hip', rest: height of the table the fingers lie on)"""
     def __init__(s, b, pose, sole=.0):
         s.b, s.d, s.sole = b, pose, sole; s.lift = .09 * b.k; s.W, s.P = {}, {}; s.solve()
         if pose.get("seat") is not None:
@@ -175,9 +175,24 @@ class Pose:
         for i in range(1, 5): m = f"metacarpal{i}.{k}"; s.put(m, s.carry(m)[0])
         for i in range(2, 6):
             c = H.get("first", H["curl"]) if i == 2 else H["curl"]; d0 = unit(b.tail[f"finger{i}-1.{k}"] - b.head[f"finger{i}-1.{k}"]); ax = unit(np.cross(d0, n0)); fan = (i - 3.4) * H.get("spread", 2) * sg; q = 1 + (i - 2) * .06
+            if "rest" in h: q *= s.lay(k, i, rot(n0, -fan), ax, [a * q for a in c], h["rest"])
             for j in range(3): n = f"finger{i}-{j + 1}.{k}"; R = s.carry(n)[0]; s.put(n, R @ (rot(n0, -fan) if j == 0 else np.eye(3)) @ rot(ax, c[j] * q))
-        op, t1, t2 = H["thumb"]; n = f"finger1-1.{k}"; d0 = unit(b.tail[n] - b.head[n]); little = unit(b.head[f"finger5-1.{k}"] - b.head[n]); s.put(n, s.carry(n)[0] @ rot(np.cross(d0, unit(n0 * .8 + little * .4)), op))
-        for j, a in ((2, t1), (3, t2)): n = f"finger1-{j}.{k}"; dj = unit(b.tail[n] - b.head[n]); s.put(n, s.carry(n)[0] @ rot(np.cross(dj, little), a))
+        op, t1, t2 = H["thumb"]; n = f"finger1-1.{k}"; d0 = unit(b.tail[n] - b.head[n]); little = unit(b.head[f"finger5-1.{k}"] - b.head[n]); Rt = rot(np.cross(d0, unit(n0 * .8 + little * .4)), op)
+        for up_ in range(0, 73, 6) if "rest" in h else (0,): # beside the palm, as far up as the table asks
+            s.put(n, s.carry(n)[0] @ rot(np.cross(d0, -n0), up_) @ Rt); low = 9.0
+            for j, a in ((2, t1), (3, t2)): m = f"finger1-{j}.{k}"; dj = unit(b.tail[m] - b.head[m]); s.put(m, s.carry(m)[0] @ rot(np.cross(dj, little), a)); low = min(low, s.P[m][2] - .009, (s.P[m] + s.W[m] @ (b.tail[m] - b.head[m]))[2] - .0075)
+            if low >= h.get("rest", 0): break
+
+    def lay(s, k, i, fan, ax, c, z):
+        """how far a finger may bend until it meets the table or the keys at height z: share of its curl, below 0 it is stretched"""
+        b = s.b; J = [f"finger{i}-{j}.{k}" for j in (1, 2, 3)]; R0, o = s.carry(J[0]); at = [b.head[J[1]] - b.head[J[0]], b.head[J[2]] - b.head[J[1]], b.tail[J[2]] - b.head[J[2]]]; lo, hi = -.6, 1.0
+        def low(t):
+            R, p, m = R0 @ fan, o, 9.0
+            for a, d, r in zip(c, at, (.0085, .0075, .0065)): R = R @ rot(ax, a * t); p = p + R @ d; m = min(m, p[2] - r)
+            return m
+        if low(hi) >= z: return hi
+        for _ in range(12): m = (lo + hi) / 2; lo, hi = (m, hi) if low(m) >= z else (lo, m)
+        return lo
 
     def palm(s, k):
         """direction out of the palm and along the hand in the rest pose"""

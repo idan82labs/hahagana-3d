@@ -13,11 +13,12 @@ class Box(Car):
 
     def build(s, k, wheels=True):
         sp, sh, L, q = s.sp, s.sh, k.L, k.q; T = dict(h=q(.06, .16, .5), tol=q(.0004, .005, .05), ang=q(11, 19, 70), lmax=q(.9, 1.6, 9), bend=q(5, None)); s.T_ = T; g = s.gap = sp.get("gap", .008); lip = q((.003, .012), None, None); line = s.S; Sw, Sp = s.seam(); zmax = float(Sp[:, 2].max()) + .02
-        o = np.argsort(Sw[:, 0]); g0, gt = lambda t: s.low(t) - .012, lambda t: np.interp(t, Sw[o, 0], Sw[o, 1]) + .012; gs = [g0, *[(lambda z: lambda t: np.clip(np.full(np.shape(t), z), g0(t) + .05, gt(t) - .05))(z) for z in sp.get("levels", ())], gt]; so = np.argsort(s.S[:, 1]); xs = lambda y: np.interp(y, s.S[so, 1], np.maximum(s.S[so, 0], .05)) + .012
+        o = np.argsort(Sw[:, 0]); g0, gt = lambda t: s.low(t) - .012, lambda t: np.interp(t, Sw[o, 0], Sw[o, 1]) + .012; gs = [g0, *[(lambda z: lambda t: np.clip(np.full(np.shape(t), z), g0(t) + .05, gt(t) - .05))(z) for z in sp.get("levels", ())], gt]; xs = lambda y: np.full(np.shape(y), float(s.S[:, 0].max()) + .012)
         PW = Lattice(sh, "w", 0, sh.t5, gs, *q((.0018, 1.6, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7))); PT = Lattice(sh, "t", float(s.S[:, 1].min()) - .012, float(s.S[:, 1].max()) + .012, [lambda y: np.zeros(np.shape(y)), xs], *q((.0018, 1.6, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7)))
         if L < 2:                                                   # smooth outlines, finer where the surface bends
             for n in (PW, PT): n.bend, n.edge, n.fine, n.dull = q(5, 16), q(.0004, .003), sp.get("fine", (3.0, .014, 5, .004)) if L == 0 else None, .45
-        s.GW, s.GT = copy.copy(PW), copy.copy(PT); s.GW.fine = s.GT.fine = (4.5, .04, 2, .006) if L == 0 else None
+            PW.turn, PT.turn = 9, None                              # the walls end on tight roundings, where the normals say little
+        s.GW, s.GT = copy.copy(PW), copy.copy(PT); s.GW.fine = s.GT.fine = None
         if L == 0 and "flare" in sp: PW.arcs([(sh.ts(ya), s.R) for ya in sp.get("axles", ())], s.arc, (.020, .048, .084, .130, .195))
         W0 = Polygon(np.concatenate([np.array(s.lower()), Sw[::-1]])).buffer(0); W = W0
         for ya in sp.get("axles", ()): W = W.difference(s.arch(ya, s.arc))

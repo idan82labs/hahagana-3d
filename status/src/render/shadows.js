@@ -30,12 +30,13 @@ float cascadeShadow(vec3 wpos, vec3 n) {
   float ext = uShadowBox[c].x * 2., range = uShadowBox[c].y, lay = float(c), sgn = uClipFar > .5 ? 1. : -1.;
   // receiver plane: metres of light depth per metre in the shadow map plane
   vec2 slope = clamp((mat3(uShadowMat[c]) * n).xy * ext / max(nl, .08), -8., 8.) * sgn / range; // d(depth)/d(metre)
-  float phi = rnd.y * TAU, t = uClipFar > .5 ? q.z : 1. - q.z, maxR = min(.9, ext * .02), graze = 1. - smoothstep(.15, .5, nl), radius = texel * mix(1.25, max(uShadowPar.w, 1.25), graze); // steps of the map are stretched where the sun only grazes a wall: filter wider
+  float phi = rnd.y * TAU, t = uClipFar > .5 ? q.z : 1. - q.z, maxR = clamp(ext * .02, .12, .9);
+  float coarse = max(1. - smoothstep(.15, .5, nl), smoothstep(.6, 1.6, texel / max(distance(wpos, uCamPos) * uPixelAngle, 1e-6))), radius = texel * mix(1.25, max(uShadowPar.w, 1.25), coarse); // where a texel is larger than a pixel, or the sun only grazes the wall, the steps of the map would be seen: filter wider
   if (uShadowPar.w > 0.) { // blocker search
     float sum = 0., cnt = 0.; ivec2 asz = textureSize(uShadowAux, 0).xy; float bias = (texel * 4. * (length(slope) * range + .5)) / range;
-    for (int i = 0; i < 6; i++) { vec2 o = vogelDisc(i, 6, phi) * maxR; float b = texelFetch(uShadowAux, ivec3((q.xy + o / ext) * vec2(asz), c), 0).r; if (b < t - bias) { sum += b; cnt += 1.; } }
-    if (cnt > 0.) radius = clamp((t - sum / cnt) * range * uShadowPar.x, radius, maxR);
-  } else radius = texel * (1.5 + graze);
+    for (int i = 0; i < 6; i++) { vec2 o = vogelDisc(i, 6, phi) * maxR; vec2 u = q.xy + o / ext; if (any(greaterThan(abs(u - .5), vec2(.499)))) continue; float d = t + dot(o, slope) * sgn - texelFetch(uShadowAux, ivec3(u * vec2(asz), c), 0).r; if (d > bias) { sum += d; cnt += 1.; } } // distance above the plane of the receiver, so that a slanted wall does not take itself for a blocker; beyond the map (small ones, near by) nothing is known
+    if (cnt > 0.) radius = clamp(sum / cnt * range * uShadowPar.x, radius, maxR);
+  } else radius = texel * (1.5 + coarse);
   int taps = int(uShadowPar.z); float s = 0.;
   for (int i = 0; i < 24; i++) { if (i >= taps) break; vec2 o = vogelDisc(i, taps, phi) * radius; s += texture(uShadowTex, vec4(q.xy + o / ext, lay, q.z + dot(o, slope))); }
   s /= float(taps);
@@ -57,10 +58,11 @@ export function readFrustum(view, projection, matrixWorld) {
   const p = projection.elements, m = matrixWorld.elements; view.hx = 1 / p[0]; view.hy = 1 / p[5]; view.cx = p[8] / p[0]; view.cy = p[9] / p[5];
   view.eye.set(m[12], m[13], m[14]); view.right.set(m[0], m[1], m[2]); view.up.set(m[4], m[5], m[6]); view.dir.set(-m[8], -m[9], -m[10]); view.axis.copy(view.dir).addScaledVector(view.right, view.cx).addScaledVector(view.up, view.cy); return view;
 }
-/** view.near = where the visible part of the hero zone begins, view.ratio = depth ratio of the slices: a geometric progression whose last member is the fixed
- *  cascade around the whole zone (radius `reach`), so shadow texels stay about equally large in the picture */
-export function planSlices(view, hero, count, reach) {
-  const inside = hero.containsPoint(view.eye), h = Math.max(view.eye.y, .8); let near = inside ? 1.2 : 200; // h: height above the ground (parts of the streets lie below level 0)
+/** Ends of the slices of the view (view.ends, metres along the axis; view.first = where the first one begins). The last cascade is not among them: it is fixed, around the whole zone (radius `reach`).
+ *  From afar: a geometric progression from the nearest visible point of the hero zone to the fixed cascade, so shadow texels stay about equally large in the picture.
+ *  From near by, in rooms and on the pavement: where the distances in the picture say (`hist`, exposure.range.hist), so a view of a desk gets a map of that desk */
+export function planSlices(view, hero, count, reach, hist = null) {
+  const inside = hero.containsPoint(view.eye), h = Math.max(view.eye.y, .8), ends = view.ends ||= [], n = Math.max(0, count - 1); let near = inside ? 1.2 : 200; // h: height above the ground (parts of the streets lie below level 0)
   if (!inside) for (let k = 0; k < 17; k++) {
     if (k < 9) { // rays through the corners, the middle of the sides and the middle of the picture
       _r.origin.copy(view.eye); const d = _r.direction.copy(view.axis).addScaledVector(view.right, (k % 3 - 1) * view.hx).addScaledVector(view.up, (Math.floor(k / 3) - 1) * view.hy);
@@ -69,8 +71,25 @@ export function planSlices(view, hero, count, reach) {
       const i = k - 9; _v.set((i & 1 ? hero.max : hero.min).x, (i & 2 ? hero.max : hero.min).y, (i & 4 ? hero.max : hero.min).z).sub(view.eye); const d = _v.dot(view.dir); if (d > 0 && d < near && Math.abs(_v.dot(view.right) / d - view.cx) < view.hx && Math.abs(_v.dot(view.up) / d - view.cy) < view.hy) near = d;
     }
   }
-  near = Math.max(1, near * .85); view.near = view.near && Math.abs(Math.log2(near / view.near)) < .4 ? view.near : near;
-  view.ratio = Math.min(6.5, Math.max(1.3, Math.pow(reach / (GUARD * fitSlice(view, 0, 1, _v) * view.near), 1 / Math.max(1, count)))); return view;
+  near = Math.max(1, near * .85); view.near = near = view.near && Math.abs(Math.log2(near / view.near)) < .4 ? view.near : near; const k = GUARD * fitSlice(view, 0, 1, _v); // k: radius of a cascade per metre of distance
+  view.first = near < 5 ? 0 : near; view.fit = !!(n && near < 8 && hist && fitEnds(hist, n, reach / k, view.fit ? ends : null, ends)); if (view.fit) { view.first = 0; return view; }
+  ends.length = n; const ratio = Math.min(6.5, Math.max(1.3, Math.pow(reach / (k * near), 1 / Math.max(1, count)))); for (let i = 0; i < n; i++) ends[i] = near * Math.pow(ratio, i + 1); return view;
+}
+const CELLS = 168, ENDS = 35, GAP = 4 /* the next slice reaches at least twice as far: things that are just outside the picture get a good map too */, _sum = new Float64Array(ENDS + 1), _end = Float64Array.from({ length: ENDS }, (_, j) => Math.pow(2, 3.5 + j / 4) / 32); // possible ends: .35 to 128 m in quarter octaves
+/** The best `n` ends for a picture that shows things at the distances `hist` (cells per eighth of an octave, from 1/32 m on): the sum of (shadow texel / pixel)^2 over all cells is as small as possible. A texel of a slice is
+ *  as large as the slice reaches far, one of the fixed cascade as if it ended at `rest` metres. `old` = ends of the last frame: they stay while they are nearly as good, every change costs a cascade. false = nothing to see */
+export function fitEnds(hist, n, rest, old, out) {
+  let a = 0, all = 0; for (let j = 0; j <= ENDS; j++) { _sum[j] = j ? _sum[j - 1] : 0; for (const to = j < ENDS ? 28 + 2 * j : CELLS; a < to; a++) { const z = Math.pow(2, (a + .5) / 8) / 32; if (z < rest * 1.6) { _sum[j] += hist[a] / (z * z); all += hist[a]; } } } // sums of 1 / z^2 up to each end
+  if (all < 1) return false; const cost = (i, j) => _end[j] * _end[j] * (_sum[j] - (i < 0 ? 0 : _sum[i])), tail = j => rest * rest * (_sum[ENDS] - _sum[j]); let best = Infinity, p = 0, q = 0, r = 0;
+  for (let i = 0; i < ENDS; i++) {
+    if (i < ENDS - 1 - (n - 1) * GAP && !_sum[i + 1]) continue; const c = cost(-1, i); if (c >= best) break; if (n < 2) { if (c + tail(i) < best) { best = c + tail(i); p = i; } continue; }
+    for (let j = i + GAP; j < ENDS; j++) {
+      const d = c + cost(i, j); if (d >= best) break; if (n < 3) { if (d + tail(j) < best) { best = d + tail(j); p = i; q = j; } continue; }
+      for (let k = j + GAP; k < ENDS; k++) { const e = d + cost(j, k); if (e >= best) break; if (e + tail(k) < best) { best = e + tail(k); p = i; q = j; r = k; } }
+    }
+  }
+  if (old && old.length === n) { let c = 0, i = -1; for (const e of old) { const j = Math.round((Math.log2(e * 32) - 3.5) * 4); c += cost(i, j); i = j; } if (c + tail(i) <= best * 1.3) return true; }
+  out.length = n; out[0] = _end[p]; if (n > 1) out[1] = _end[q]; if (n > 2) out[2] = _end[r]; return true;
 }
 /** sphere around the part of the frustum between the depths n and f, centred on the middle of the picture -> radius, centre in `c` */
 export function fitSlice(view, n, f, c) {
@@ -134,7 +153,7 @@ export function createShadows(gfx, opts = {}) {
       for (let i = 0; i < count; i++) {
         const q = state[i], last = i === count - 1; let r;
         if (last) { r = zone.radius; _c.copy(zone.center); } else { // bounding sphere of a view-depth slice, with a guard band so small camera moves cost nothing
-          const n0 = i === 0 && view.near < 5 ? 0 : view.near * Math.pow(view.ratio, i), f0 = view.near * Math.pow(view.ratio, i + 1); r = quant(Math.min(fitSlice(view, n0, f0, _c) * GUARD, zone.radius * .9), q.r);
+          const n0 = i ? view.ends[i - 1] : view.first, f0 = view.ends[i]; r = quant(Math.min(fitSlice(view, n0, f0, _c) * GUARD, zone.radius * .9), q.r);
         }
         const moved = q.sun.distanceToSquared(sunDir) > 1e-8;
         // light basis of this cascade; reuse the old one while the sun is unchanged
@@ -143,7 +162,8 @@ export function createShadows(gfx, opts = {}) {
         if (!q.valid || (drift && !moved)) place(i, sunDir, out); else if (moved || q.dirty) stale.push(i);
       }
       if (stale.length) { stale.sort((a, b) => state[a].age - state[b].age || a - b); const n = gfx.ctx.deterministic ? 4 : S.budget; for (let k = 0; k < stale.length; k++) if (k < n) place(stale[k], sunDir, out); else S.pending = true; }
-      if (!out.length && still > 2 && still <= 2 + S.refine * count) { const i = (still - 3) % count, k = 1 + Math.floor((still - 3) / count); place(i, sunDir, out, halton(k, 2) - .5, halton(k, 3) - .5); }
+      const dense = S.refine * count, s = still - 3, late = dense + (s - dense) / 4; // one per frame, then one every fourth until the average of the picture is full: the last offset alone would bring half of the steps back
+      if (!out.length && s >= 0 && (s < dense || (still < 130 && Number.isInteger(late)))) { const j = s < dense ? s : late, i = j % count, k = 1 + Math.floor(j / count); place(i, sunDir, out, halton(k, 2) - .5, halton(k, 3) - .5); }
       return out;
     },
     /** draw cascade i: `draw(camera, planes, texel)` issues the casters */

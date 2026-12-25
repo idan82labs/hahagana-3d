@@ -284,7 +284,7 @@ vec3 shade(Surf s, vec3 V, float dist) {
   vec3 R0 = reflect(-V, s.N), Lo = vec3(0.);
   int taps = 1; vec3 Ta = vec3(0.); if (s.aniso > .05) { taps = FAN; Ta = normalize(s.T - s.N * dot(s.T, s.N)); }
 #if QUALITY >= 1 && !defined(FOLIAGE) && !defined(PURE_ENV)
-  if (taps > 1 && uRtfxOn.x > 0. && uObj.z < .5 && glBase(s.rough, s.coat > .01 ? s.coatRough : 1.) > .95 && texelFetch(uRtfx, ivec3(ivec2(gl_FragCoord.xy), 0), 0).a > 0.) taps = 1; // the ray-traced mirror image takes its place
+  if (taps > 1 && uRtfxOn.x > 0. && uObj.z < .5 && glBase(s.own.x, s.own.y) > .95 && texelFetch(uRtfx, ivec3(ivec2(gl_FragCoord.xy), 0), 0).a > 0.) taps = 1; // the ray-traced mirror image takes its place
 #endif
   vec3 R = dominantDir(s.N, R0, s.rough), Rc = reflect(-V, s.coatN); vec2 ab = envBRDF(NoV, s.rough); vec3 ms = msCompensation(s.F0, ab), Fr = specAlbedo(s.F0, ab), diff = s.alb * (1. - s.metal) * (1. - max3(Fr));
   float sh = s.sheen > 0. ? s.sheen * sheenAlbedo(NoV, max(s.rough, .3)) : 0.; vec3 shCol = sqrt(s.alb); /* what one fibre of the fuzz throws back: light in a cloth meets many of them before it leaves again, which squares it. White fuzz made dark cloth two to three times too light */ float base = 1. - sh;
@@ -368,7 +368,7 @@ vec3 shade(Surf s, vec3 V, float dist) {
     if (uRtfxOn.y > 0.) { vec4 g = texelFetch(uRtfx, ivec3(p, 1), 0); if (g.a > 0.) { vec3 a, b; glBasis(s.Ng, a, b); vec3 e = g.rgb * clamp(dot(s.N, s.Ng) + dot(x.yz, vec2(dot(s.N, a), dot(s.N, b))), .1, 2.5) * bounceAO(s, mix(1., ssao, .3) * fine) + rtfxLamp * mao;
       Lr *= mix(1., clamp(luma(e) / max(luma(E), 1e-6), .15, 2.), .7 * g.a); E = mix(E, e, g.a); } } }
   if (uRtfxOn.x > 0. && uObj.z < .5) { vec4 t = texelFetch(uRtfx, ivec3(ivec2(gl_FragCoord.xy), 0), 0); if (t.a > 0.) { // ray-traced mirror image of the glossiest layers (rtfx.js); large things already hide each other in it, only the relief of the material is left to do
-    float vb = glBase(s.rough, s.coat > .01 ? s.coatRough : 1.), vc = s.coat > .01 ? glValid(s.coatRough) : 0.; Lr = mix(Lr, t.rgb * specOcclusion(NoV, s.micro, s.rough), vb); Lc = mix(Lc, t.rgb, vc);
+    float vb = glBase(s.own.x, s.own.y), vc = s.coat > .01 ? glValid(s.own.y) : 0.; Lr = mix(Lr, t.rgb * specOcclusion(NoV, s.micro, s.rough), vb); Lc = mix(Lc, t.rgb, vc);
     vec3 m = (Fr * Lr * vb * base + Fc * Lc * vc), all = m + diff * E * INV_PI * base; if (min(vb > 0. ? s.rough : 1., vc > 0. ? s.coatRough : 1.) < .22 && luma(m) > .55 * luma(all)) rtfxWay = t.a; } }
 #endif
   Lo += (diff * E * INV_PI + Fr * Lr) * base + sh * (1. - Fc) * shCol * E * INV_PI + Fc * Lc;

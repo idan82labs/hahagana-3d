@@ -2,7 +2,7 @@
 // the CDF of cos(theta - n)|sin theta|, so a popcount IS the integral), samples have a finite thickness (mullions and chair legs do not smear dark
 // halos), and consecutive samples on one continuous surface are joined so walls stay closed with few steps.
 // Passes: 4 depth mips (rotated grid) -> bitmask AO (full or half res) -> reprojected accumulation -> joint bilateral filter to full-res RG8 (G.uAOTex): r = AO,
-// g = 1, free for the sun shadow of moving things (stage afterPrepass, README).
+// g = 1, free for the sun shadow of moving things (stage afterPrepass, README). Where something drives past (uWays, taa.js) few frames count, and once it is gone the average starts anew: no dark trail on the road.
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { COMMON } from './glsl/common.glsl.js';
@@ -19,7 +19,8 @@ void main() { ivec2 p = ivec2(gl_FragCoord.xy); ivec2 q = min(p * 2 + (p.yx & 1)
 const MAIN = /* glsl */`${COMMON} ${VIEWPOS}
 uniform int uSlices, uSteps, uHalf; uniform vec2 uDist; // sample distribution: exponent, reach beyond the radius (crossing points are clipped exactly)
  uniform vec4 uAO; // x radius near, y radius far (metres), z thickness, w max radius in pixels
-layout(location=0) out vec4 o;
+uniform highp sampler2D uWays; layout(location=0) out vec4 o; // r = AO, g = distance, negative: something that drives is seen from here
+bool drives(ivec2 p) { int k = int(texelFetch(uSceneNormal, p, 0).a * 255. + .5); return k > 0 && k < 255 && texelFetch(uWays, ivec2(3, k), 0).x > 0.; }
 float acosFast(float x) { float a = abs(x), r = (1.5707288 + a * (-.2121144 + a * (.0742610 - .0187293 * a))) * sqrt(max(0., 1. - a)); return x < 0. ? PI - r : r; }
 uint popcount(uint v) { v = v - ((v >> 1u) & 0x55555555u); v = (v & 0x33333333u) + ((v >> 2u) & 0x33333333u); return (((v + (v >> 4u)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24u; }
 void main() {
@@ -29,7 +30,7 @@ void main() {
   vec2 rnd = blueNoise2(gl_FragCoord.xy); float rs = blueNoise(gl_FragCoord.xy, 3), xi = blueNoise(gl_FragCoord.xy, 5);
   float radius = mix(uAO.x, uAO.y, smoothstep(6., 90., z)), rpx = min(radius / (uProj.x * z), uAO.w);
   if (rpx < 1.2) { o = vec4(1., z, 0., 0.); return; }
-  float sumV = 0., sumW = 0.;
+  float sumV = 0., sumW = 0.; bool near = drives(ip);
   for (int s = 0; s < uSlices; s++) {
     float phi = (float(s) + rnd.x) * PI / float(uSlices); vec2 om = vec2(cos(phi), sin(phi));
     vec3 D = vec3(om, 0.), oD = D - dot(D, V) * V, ax = normalize(cross(oD, V)), pN = N - ax * dot(N, ax); float pl = max(length(pN), 1e-4), cn = clamp(dot(pN, V) / pl, -1., 1.), n = (dot(oD, pN) < 0. ? -1. : 1.) * acosFast(cn), sn = sin(n); cn = cos(n);
@@ -58,22 +59,22 @@ void main() {
         float lo = min(F.x, F.y), hi = max(F.x, F.y); if (joined) { lo = min(lo, prevF); hi = max(hi, prevF); }
         prevF = len2 >= lim * lim * .999 ? -1. : F.x;
         int b0 = int(ceil(clamp(lo * 32. - xi, 0., 32.))), b1 = int(ceil(clamp(hi * 32. - xi, 0., 32.))), c = b1 - b0;
-        if (c >= 32) mask = 0xFFFFFFFFu; else if (c > 0) mask |= ((1u << uint(c)) - 1u) << uint(b0);
+        if (c >= 32) mask = 0xFFFFFFFFu; else if (c > 0) mask |= ((1u << uint(c)) - 1u) << uint(b0); if (c > 0 && !near) near = drives(ivec2(q));
       }
     }
     float w = pl * tot; sumV += w * (1. - float(popcount(mask)) / 32.); sumW += w;
   }
-  float ao = sumV / max(sumW, 1e-4); ao = mix(1., ao, smoothstep(1.2, 4., rpx)); o = vec4(ao, z, 0., 0.);
+  float ao = sumV / max(sumW, 1e-4); ao = mix(1., ao, smoothstep(1.2, 4., rpx)); o = vec4(ao, near ? -z : z, 0., 0.);
 }`;
 
 const TEMPORAL = /* glsl */`${COMMON} uniform sampler2D uCur, uHist; uniform int uHalf; uniform vec3 uTemp; layout(location=0) out vec4 o; // uTemp: x max samples, y reset, z samples that the history may count for (it comes from another internal size)
 void main() {
-  ivec2 ip = ivec2(gl_FragCoord.xy); vec2 cur = texelFetch(uCur, ip, 0).rg; vec2 px = uHalf == 1 ? floor(gl_FragCoord.xy) * 2. + .5 + vec2(uFrame & 1, (uFrame >> 1) & 1) : gl_FragCoord.xy;
-  if (cur.y > 5e4 || uTemp.y > .5) { o = vec4(cur.x, cur.y, 1., 1.); return; }
+  ivec2 ip = ivec2(gl_FragCoord.xy); vec2 cur = texelFetch(uCur, ip, 0).rg; float near = step(cur.y, 0.); cur.y = abs(cur.y); vec2 px = uHalf == 1 ? floor(gl_FragCoord.xy) * 2. + .5 + vec2(uFrame & 1, (uFrame >> 1) & 1) : gl_FragCoord.xy;
+  if (cur.y > 5e4 || uTemp.y > .5) { o = vec4(cur.x, cur.y, 1., near); return; }
   float d = texelFetch(uSceneDepth, ivec2(px), 0).r; vec4 pc = uPrevViewProj * vec4(worldFromDepth(px / uResolution, d), 1.); vec2 sz = vec2(textureSize(uHist, 0)), h = (pc.xy / pc.w * .5 + .5) * sz - .5; ivec2 b = ivec2(floor(h)); vec2 f = h - vec2(b);
-  float w = 0.; vec3 s = vec3(0.); for (int i = 0; i < 4; i++) { ivec2 c = ivec2(i & 1, i >> 1), q = b + c; if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(sz)))) continue; vec4 v = texelFetch(uHist, q, 0); float k = (c.x == 1 ? f.x : 1. - f.x) * (c.y == 1 ? f.y : 1. - f.y) * step(abs(v.g - pc.w), .03 * pc.w + .02); s += v.rgb * k; w += k; }
-  if (w < .05 || pc.w <= 0.) { o = vec4(cur.x, cur.y, 1., 1.); return; }
-  s /= w; float n = min(min(s.b, uTemp.z) + 1., uTemp.x); o = vec4(mix(s.r, cur.x, 1. / n), cur.y, n, 1.);
+  float w = 0., was = 0.; vec3 s = vec3(0.); for (int i = 0; i < 4; i++) { ivec2 c = ivec2(i & 1, i >> 1), q = b + c; if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(sz)))) continue; vec4 v = texelFetch(uHist, q, 0); float k = (c.x == 1 ? f.x : 1. - f.x) * (c.y == 1 ? f.y : 1. - f.y) * step(abs(v.g - pc.w), .03 * pc.w + .02); s += v.rgb * k; w += k; was = max(was, v.a * step(1e-3, k)); }
+  if (w < .05 || pc.w <= 0. || was > near) { o = vec4(cur.x, cur.y, 1., near); return; }
+  s /= w; float n = min(min(s.b, uTemp.z) + 1., near > 0. ? 3. : uTemp.x); o = vec4(mix(s.r, cur.x, 1. / n), cur.y, n, near);
 }`;
 
 const FILTER = /* glsl */`${COMMON} ${VIEWPOS} uniform sampler2D uCur; uniform int uHalf, uRad; uniform float uPower; layout(location=0) out vec4 o;
@@ -89,7 +90,7 @@ void main() {
 export function createGTAO(gfx) {
   const U = () => ({ uProj: { value: new THREE.Vector4() }, uZ1: { value: null }, uZ2: { value: null }, uZ3: { value: null }, uZ4: { value: null }, uHalf: { value: 0 } });
   const mip = gfx.material('gtao-mip', MIP, { uSrc: { value: null }, uRaw: { value: 1 } }), sh = U();
-  const main = gfx.material('gtao', MAIN, { ...sh, uSlices: { value: 2 }, uSteps: { value: 4 }, uDist: { value: new THREE.Vector2(2, 1) }, uAO: { value: new THREE.Vector4(.8, 2.6, .2, 300) } });
+  const main = gfx.material('gtao', MAIN, { ...sh, uSlices: { value: 2 }, uSteps: { value: 4 }, uDist: { value: new THREE.Vector2(2, 1) }, uAO: { value: new THREE.Vector4(.8, 2.6, .2, 300) }, uWays: gfx.ways });
   const temp = gfx.material('gtao-temporal', TEMPORAL, { uCur: { value: null }, uHist: { value: null }, uHalf: sh.uHalf, uTemp: { value: new THREE.Vector3(10, 1, 0) } });
   const filt = gfx.material('gtao-filter', FILTER, { ...sh, uCur: { value: null }, uRad: { value: 2 }, uPower: { value: 1.0 } });
   const white = G.uAOTex.value, F32 = !!gfx.gl.getExtension('EXT_color_buffer_float'), type = F32 ? THREE.FloatType : THREE.HalfFloatType, NN = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };

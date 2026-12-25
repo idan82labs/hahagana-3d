@@ -46,7 +46,7 @@ class World:
         if s.P["origin_local_EN"] != s.G["registration"]["origin_local_EN"]: sys.exit("plot.json is older than ground.json: run build_ground_plot.py first")
         s.S = [dict(q) for q in s.M.surfaces]; s.plot = Polygon(s.P["poly"]); s.plot = s.plot if s.plot.is_valid else s.plot.buffer(0); s.zone = box(s.G["zone"][0], s.G["zone"][2], s.G["zone"][1], s.G["zone"][3]); s.tower = Polygon(s.G["plots"]["tower"]); s.held, s.tops = [], []
         for f in s.O["walls"]:
-            if q := D.RETAINING.get(f["id"]): a, b = np.array(f["path"])[[0, -1], :2]; t = (b - a) / np.hypot(*(b - a)); n = np.array([-t[1], t[0]]) * q["inside"]; s.held.append(LineString([a + n, b + n])); s.tops += q["tops"]
+            if q := D.RETAINING.get(f["id"]): a, b = np.array(f["path"])[[0, -1], :2]; t = (b - a) / np.hypot(*(b - a)); n = np.array([-t[1], t[0]]) * q["side"]; s.held.append(LineString([a + n, b + n])); s.tops += q["tops"]
         s.held = unary_union(s.held)
         s.own = np.array([q["group"] not in ("plot", "plaza", "building") for q in s.S]); s.soft = np.array([q["kind"] in SOFT for q in s.S])
         s.polys = s.M.poly; s.laid = np.zeros(len(s.S), bool)                         # laid: hard paving that follows the heights of its neighbours like natural ground
@@ -200,7 +200,7 @@ def emit(W, SC, P, T, S, Z):
             SC(node, mat).add(xyz[u], j.reshape(-1, 3), n[u], uv, np.c_[rgb / paint.MEAN[mat], ao]); W.mesh[2][t[Z[t] == zi]] = rgb[j].reshape(-1, 3, 3)
     # steps between hard surfaces without a curb, and retaining walls: vertical quads between the two tops
     e = np.concatenate([np.c_[T[:, [k, (k + 1) % 3]], N[:, [k, (k + 1) % 3]], S] for k in range(3)]); lo = e[:, :2].min(1), e[:, :2].max(1); key = lo[0] * len(P) + lo[1]; o = np.argsort(key, kind="stable"); e, key = e[o], key[o]; p = np.flatnonzero(key[1:] == key[:-1]); a, b = e[p], e[p + 1]; p = a[:, 4] != b[:, 4]; a, b = a[p], b[p]
-    za, zb = z[a[:, 2:4]], z[b[:, [3, 2]]]; up = za.sum(1) >= zb.sum(1); H = np.where(up[:, None], a[:, 2:4], b[:, 2:4]); L = np.where(up[:, None], b[:, [3, 2]], a[:, [3, 2]]); hs = np.where(up, a[:, 4], b[:, 4]); d = z[H] - z[L]; m = (d.max(1) > .004) & ~W.at_wall(x[H], y[H]).all(1); H, L, hs, d = H[m], L[m], hs[m], d[m]; r = d.min(1) < -.001
+    za, zb = z[a[:, 2:4]], z[b[:, [3, 2]]]; up = za.sum(1) >= zb.sum(1); H = np.where(up[:, None], a[:, 2:4], b[:, 2:4]); L = np.where(up[:, None], b[:, [3, 2]], a[:, [3, 2]]); hs = np.where(up, a[:, 4], b[:, 4]); d = z[H] - z[L]; m = d.max(1) > .004; H, L, hs, d = H[m], L[m], hs[m], d[m]; r = d.min(1) < -.001
     H, L, hs, d = np.vstack([H, L[r][:, ::-1]]), np.vstack([L, H[r][:, ::-1]]), np.r_[hs, hs[r]], np.maximum(np.vstack([d, -d[r][:, ::-1]]), 0)                                 # where the tops cross each other both sides get their face
     A, B = xyz[H[:, 0]], xyz[H[:, 1]]; D_, C_ = A - np.c_[np.zeros((len(A), 2)), d[:, 0]], B - np.c_[np.zeros((len(A), 2)), d[:, 1]]; Q = np.stack([B, A, D_, C_], 1); w = np.hypot(*(B - A)[:, :2].T); s0 = (A[:, 0] + A[:, 1]) % 7; uv = np.stack([np.c_[s0 + w, z[H[:, 1]]], np.c_[s0, z[H[:, 0]]], np.c_[s0, z[L[:, 0]]], np.c_[s0 + w, z[L[:, 1]]]], 1); g = np.array([W.S[i]["kind"] for i in hs]); big = d.max(1) > .3
     for m, mat, c in ((big, "concrete_fair", (.36, .34, .30)), (~big & (g != "asphalt_old"), "site_concrete", (.36, .34, .305)), (~big & (g == "asphalt_old"), "site_asphalt_old", (.13, .12, .105))):

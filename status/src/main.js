@@ -10,11 +10,11 @@ import { G } from './render/globals.js';
 
 const MODULES = [ // [key, path] – created in this order; `pipeline`, `materials`, `sky` must exist before the world
   ['pipeline', './render/pipeline.js'], ['materials', './render/materials.js'], ['sky', './render/sky.js'], ['instancer', './render/instancer.js'],
-  ['rt', './rt/index.js'], ['rtfx', './render/rtfx.js'], ['building', './world/building.js'], ['interiors', './world/interiors.js'], ['site', './world/site.js'],
+  ['rt', './rt/index.js'], ['rtfx', './render/rtfx.js'], ['building', './world/building.js'], ['interiors', './world/interiors.js'], ['site', './world/site.js'], ['people', './world/people.js'],
   ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['gpu', './gpu/index.js'], ['ui', './ui/index.js'], ['far', './world/far.js', true], // true: nobody waits for it; 20 MB of pictures must not hold up the controls
 ];
-// phones have no room for the ray hierarchy and what is built on it; there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
-if (lean) { for (const k of ['rt', 'rtfx', 'photo', 'gpu']) MODULES.splice(MODULES.findIndex(m => m[0] === k), 1); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
+// phones have no room for the ray hierarchy and what is built on it, nor for the people; there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
+if (lean) { for (const k of ['rt', 'rtfx', 'photo', 'gpu', 'people']) MODULES.splice(MODULES.findIndex(m => m[0] === k), 1); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
 const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);
 const saved = k => { try { return localStorage.getItem(k); } catch { return null; } }; // storage can be blocked (embedded page, private window)
 const boot = document.getElementById('boot'), problems = (window.__PROBLEMS = []);

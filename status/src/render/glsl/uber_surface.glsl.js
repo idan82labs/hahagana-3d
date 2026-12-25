@@ -24,6 +24,7 @@ vec4 mt(int k) { return texelFetch(uMatTex, ivec2(k, vMat), 0); }
 
 struct Surf {
   vec3 alb; vec3 N; vec3 Ng; vec3 T; vec3 F0; vec3 coatN; vec3 emit;
+  vec2 own; // roughness of the material without its map, base and coat (1 = none)
   float rough, metal, ao, micro, cavity, coat, coatRough, coatF0, sheen, aniso, trans, height, sigma, ssao; int channel;
 };
 struct Tex { vec3 alb; vec2 dh; vec3 arh; };
@@ -147,6 +148,7 @@ Surf surface(vec3 V, float dist, float ssao) {
     float pud = smoothstep(lvl - .08, lvl + .07, field + low * .4) * flat_, damp = uWet * mix(.55, 1., flat_) * mix(.8, 1., mac.g) * mix(.6, 1., hold), por = clamp((rough - .35) * 1.7, 0., 1.);
     alb *= mix(vec3(1.), mix(vec3(.8), vec3(.3, .31, .32), por), damp); s.coat = max(s.coat, mix(damp * .7, 1., pud)); s.coatF0 = .022; s.coatRough = mix(mix(.3, .42, clamp(s.height + mac2.r * .3, 0., 1.)), .035, smoothstep(0., .85, pud));
     s.coatN = normalize(mix(s.N, Ng + vec3(mac.a - .5, 0., mac2.r - .5) * .003, mix(.45, 1., pud))); s.N = normalize(mix(s.N, Ng, pud * .8)); rough = mix(rough, rough * .75, damp); ao = mix(ao, 1., pud * .7); s.cavity = mix(s.cavity, 1., pud); }
+  s.own = (fl & F_WET) != 0 && uWet > .01 ? vec2(rough, s.coatRough) : vec2(m0.a, m1.z); if (s.coat <= .01) s.own.y = 1.;
   s.alb = alb; s.ao = clamp(ao, 0., 1.); s.rough = clamp(rough, LEAST, 1.); s.F0 = mix(vec3(.08 * m4.x), alb, s.metal);
   return s;
 }

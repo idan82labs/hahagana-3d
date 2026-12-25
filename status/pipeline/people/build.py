@@ -110,7 +110,7 @@ def assemble(fig, b, t, P, G, B, sole):
         if h.get("hold") == "pocket": i = b.W[:b.nb, [j for j, q in enumerate(b.names) if q.endswith("." + k) and q.startswith(("wrist", "metacarpal", "finger", "lowerarm02"))]].sum(1) > .5; hide |= i & (Bvh(G["bottom"].x, G["bottom"].f).signed(p, .08) < -.001)
     body = X.skin(b, P, c.get("face_id", fig["char"]), ~hide[b.f].all(1), c["tint"]); note("skin", body.tris)
     # head and hands get their own share of triangles
-    cc = X.charts(b)[~hide[b.f].all(1) & (X.charts(b) >= 0)]; M += [("head", body.faces(cc == 0)), ("limbs", body.faces((cc == 2) | (cc == 3))), ("hands", body.faces(cc == 1))]; M.append(("eyes", merge([X.eyes(b, P, c["eye"]), X.mouth(b, P)]))); hs, hc = c["hair"]
+    cc = X.charts(b)[~hide[b.f].all(1) & (X.charts(b) >= 0)]; part = np.array([0, 1, 2, 2])[cc]; n_ = np.zeros((len(body.p), 3), bool); n_[body.f.reshape(-1), np.repeat(part, 3)] = True; body.lock = (n_.sum(1) > 1).astype(np.uint8); M += [("head", body.faces(cc == 0)), ("limbs", body.faces((cc == 2) | (cc == 3))), ("hands", body.faces(cc == 1))]; M.append(("eyes", merge([X.eyes(b, P, c["eye"]), X.mouth(b, P)]))); hs, hc = c["hair"]
     if hs and "scarf" not in w and not fig.get("helmet"): M.append(("hair", X.hair(b, P, hs, hc, target=1000))); hd = next(m for q, m in M if q == "head"); R, o_ = P.bone("head"); r0 = (hd.p - o_) @ R + b.head["head"]; ey = b.head["eye.L"]; hd.part = ((r0[:, 2] > ey[2] + .040) | (r0[:, 1] < ey[1] - .115)).astype(int); scalp(hd, M[-1][1], .004)
     if c.get("kippa") is not None and not fig.get("helmet"): M.append(("small", E.kippa(b, P, [m for q, m in M if q in ("head", "hair")], c["kippa"])))
     if fig.get("helmet"): M.append(("helmet", E.helmet(b, P, fig["helmet"])))
@@ -197,6 +197,11 @@ def beneath(pr, gap, tuck, reach=.022):
             if m.any(): n = B.at(t[m], u[m], normals(B.p, B.f)); r.p[m] -= (n * (B.signed(r.p[m], reach) + gap)[:, None]).astype(F32)
 
 
+def free(m):
+    """the same without fixed points: far away nobody sees the seams of neck and wrists"""
+    m = m.copy(); m.lock = None; return m
+
+
 def levels(M, fig):
     """decimated meshes, occlusion from the full figure"""
     full = merge([m for _, m in M]); occ = Bvh(full.p, full.f); A = [[], [], []]; tuck = fig["wear"].get("top", {}).get("tuck")
@@ -210,7 +215,7 @@ def levels(M, fig):
     A[0] = [r for _, r in pr] + [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]
     note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 220, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 80, "hands": 90, "hair": 210, "shoes": 110}; f = 1.0
     for i in range(9):
-        P1 = [(q, r.decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * f)), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
+        P1 = [(q, free(r).decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * f)), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
         if s1 <= BUDGET[1]: break
         f *= .985 * BUDGET[1] / s1
     beneath(P1, .005, tuck); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
@@ -227,11 +232,14 @@ def mean_colors(m):
 def far(pr, full):
     """closed hull of the whole figure for the distance and the ray tracer"""
     from scipy.ndimage import binary_fill_holes, gaussian_filter
-    ms = [m for q, m in pr if q in SHARE or q in ("prop", "detail")]; p, f = full.p, full.f; h = .026; lo = p.min(0) - .08; n = np.ceil((p.max(0) + .08 - lo) / h).astype(int); g = np.stack(np.meshgrid(*[np.arange(k) for k in n], indexing="ij"), -1).reshape(-1, 3) * h + lo; _, _, d = Bvh(p, f).closest(g, .06); d = np.where(np.isfinite(d) & (d < .06), d, .06).reshape(n); shell = d < .023; ins = binary_fill_holes(shell); fl = np.where(ins & ~shell, -.03, d - .010); q, t = surface(gaussian_filter(fl, .75), lo, h, relax=1); m = Mesh(q, t); 
+    ms = [m for q, m in pr if q in SHARE or q in ("prop", "detail")]; p, f = full.p, full.f; h = .026; lo = p.min(0) - .08; n = np.ceil((p.max(0) + .08 - lo) / h).astype(int); g = np.stack(np.meshgrid(*[np.arange(k) for k in n], indexing="ij"), -1).reshape(-1, 3) * h + lo; _, _, d = Bvh(p, f).closest(g, .06); d = np.where(np.isfinite(d) & (d < .06), d, .06).reshape(n); shell = d < .023; ins = binary_fill_holes(shell)
+    if not any(q == "bottom" for q, _ in pr): # the space inside a skirt is solid
+        for k in range(int((p[:, 2].max() * .52 - lo[2]) / h)): ins[:, :, k] = binary_fill_holes(ins[:, :, k])
+    fl = np.where(ins & ~shell, -.03, d - .010); q, t = surface(gaussian_filter(fl, .75), lo, h, relax=1); m = Mesh(q, t); 
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     nc, lab = connected_components(coo_matrix((np.ones(len(t)), (t[:, 0], t[:, 1])), shape=(len(q), len(q)))); sz = np.bincount(lab[t[:, 0]]); m = m.faces(np.isin(lab[t[:, 0]], np.flatnonzero(sz > 60))); m = m.decimate(BUDGET[2] - 4, kn=0, border=1.0); m.renormal()
-    for _ in range(3): # legs in a skirt: with the new normals there is more to collapse
+    for _ in range(12): # legs in a skirt: with the new normals there is more to collapse
         if m.tris > BUDGET[2]: m = m.decimate(BUDGET[2] - 4, kn=0, border=1.0); m.renormal()
     src = merge([Mesh(a.p, a.f) for a in ms]); mid = np.concatenate([np.full(a.tris, i) for i, a in enumerate(ms)]); col = np.concatenate([mean_colors(a) if a.mat in (SKIN, HAIRM, ACC) else np.ones((a.tris, 3)) * a.c[a.f, :3].mean(1) for a in ms]); T, _, _ = Bvh(src.p, src.f).closest(m.p[m.f].mean(1), .3); T = np.maximum(T, 0); mt = np.array([a.mat if a.mat not in (SKIN, HAIRM, ACC) else "people_far" for a in ms])[mid[T]]; out = []
     ao = Bvh(m.p, m.f).ao(m.p + m.n * .01, m.n, rays=64, maxd=.5, ground=0.0)

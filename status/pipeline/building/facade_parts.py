@@ -172,9 +172,9 @@ def split_strips(g, R, step, gap):
     return out
 
 
-def balcony(K, R, poly, solids, rail, nodes, z_top=-.015, z_bot=-.45, face="fac_panel", led=None, dark=None, lights=(), joints=None, pitch=2.0, h=1.10, panel_step=2.0, key="", ends=(False, False), kerb=.02):
+def balcony(K, R, poly, solids, rail, nodes, z_top=-.015, z_bot=-.45, face="fac_panel", led=None, dark=None, lights=(), joints=None, pitch=2.0, h=1.10, panel_step=2.0, key="", ends=(False, False), kerb=.02, glazing=None):
     """balcony slab with paving, white edge profile (optional LED line), panelled soffit, downlights and balustrade.
-    R = front edge (outside on the right), rail = (a, b) centre line of the balustrade"""
+    R = front edge (outside on the right), rail = (a, b) centre line of the balustrade, glazing = run of the curtain wall behind: the soffit goes on between its mullions up to the panes"""
     F, T, S = K.part(nodes["floor"]), K.part(nodes["trim"]), K.part(nodes["slab"]); s0, s1 = clear_span(R, .02, solids); fr = .045
     body = [g for g in poly_diff(poly, solids)]
     strip = Polygon([R.xy(-1, -1), R.xy(R.L + 1, -1), R.xy(R.L + 1, fr), R.xy(-1, fr)])
@@ -193,6 +193,7 @@ def balcony(K, R, poly, solids, rail, nodes, z_top=-.015, z_bot=-.45, face="fac_
     if led: led_h(K, R, s0, s1, 0.0, led, nodes["led"], c0=False, c1=False, mat="led_slab")
     inset = fr if dark is None else ds + bw; zs = z_bot + .02 if dark is None else -SLAB - .012; under = Polygon([R.xy(-1, -1), R.xy(R.L + 1, -1), R.xy(R.L + 1, inset), R.xy(-1, inset)])
     sof = [q for g in body for q in polys_of(g.difference(under))]; soffit(K, sof, zs, nodes, R=R, step=panel_step, lights=lights)
+    if glazing is not None: flat(K.part(nodes["lights"]), glazing, 0, glazing.L, 0, system(glazing.f).glass - .001, zs, "fac_soffit", False, (.8, .8, .8, .82))   # in the node of the lamps: it takes no light map, so the places of all others stay as they are
     if dark is None: hbar(T, R, s0, s1, [(fr, z_bot), (fr, z_bot + .034), (fr - .004, z_bot + .034), (fr - .004, z_bot)], face, False, False)
     for x, y in lights: downlight(K, x, y, zs, nodes["lights"])
     if rail is not None:

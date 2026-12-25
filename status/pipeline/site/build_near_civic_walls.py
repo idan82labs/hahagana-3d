@@ -75,12 +75,13 @@ def bar_gate(p, f, s0, s1, h, mat="civ_picket", step=.115, z=None, wheels=True):
 
 def fire_front():
     """retaining wall of the fire yard towards the road: plastered, stepped tops, broad piers, pickets between them"""
-    p = part(); it = ITEM["w_fire_ne"]; path = it["path"][::-1]; f = Face(path[0], path[-1]); t = .25; H = [(0, 6.2, 1.55), (6.2, 9.6, 2.05), (10.8, 17.35, 2.1), (18.5, 25.2, 2.6), (26.3, f.L, 3.15)]; P = [(9.6, 10.8, 4.3), (17.35, 18.5, 4.55), (25.2, 26.3, 5.15)]; q = part("rails"); S = np.linspace(0, f.L, 33); lo = lambda s, d=.0: min(gm.ground_z(*f.xy(s, .5)), gz(f.xy(s, .5)))
+    p = part(); it = ITEM["w_fire_ne"]; path = it["path"][::-1]; f = Face(path[0], path[-1]); t = .25; H = [(0, 6.2, 1.55), (6.2, 9.6, 2.05), (10.8, 17.35, 2.1), (18.5, 25.2, 2.6), (26.3, f.L, 3.15)]; P = [(9.6, 10.8, 4.3), (17.35, 18.5, 4.55), (25.2, 26.3, 5.15)]; q = part("rails"); S = np.linspace(0, f.L, 33)
+    lo = lambda s: min(z(*f.xy(s, d)) for d in (.5, -t - .5) for z in (gm.ground_z, gm.top_z)); road = Face(f.P(f.L, 0, -t)[:2], f.P(0, 0, -t)[:2])       # the wall holds the yard (d > 0): it starts below the lower ground on the side of the road
     for s0, s1, z in H:
         n = max(1, round((s1 - s0) / 2.2)); g = min(lo(s) for s in np.linspace(s0, s1, 7)); plain(p, "civ_plaster_wall", f, s0, s1, g - .3, Z(z), zg=g, zt=Z(z), k=3, base=.62, head=.86, ds=1.6); r = Face(f.P(s1, 0, -t)[:2], f.P(s0, 0, -t)[:2]); plain(p, "civ_plaster_wall", r, 0, r.L, g - .3, Z(z), zg=min(gz(r.xy(r.L / 2, .4)), Z(z) - .3), k=5, base=.75); fbox(p, "civ_coping", f, s0, s1, Z(z), Z(z) + .07, -t - .04, .05, "FKTB" + ("L" if s0 == 0 else "") + ("R" if s1 == f.L else "")); pbox(BID, [f.xy(s0), f.xy(s1), f.xy(s1, -t), f.xy(s0, -t)], g - .1, Z(z) + .07, "civ_plaster_wall", "civ_coping")
         if s1 == f.L or s0 == 0: e = Face(f.P(0, 0, -t)[:2], f.P(0, 0)[:2]) if s0 == 0 else Face(f.P(f.L, 0)[:2], f.P(f.L, 0, -t)[:2]); plain(p, "civ_plaster_wall", e, 0, t, g - .3, Z(z), zg=g)
         for i in range(int((s1 - s0) / 2.6)):                                  # weep holes
-            x = s0 + 1.1 + i * 2.6; disc(p, "metal_black", f, x, g + .45, .045, .003, 8, .002) if g + .7 < Z(z) else None
+            x = s0 + 1.1 + i * 2.6; disc(p, "metal_black", road, f.L - x, g + .45, .045, .003, 8, .002) if g + .7 < Z(z) else None
         if s0 > 9:
             k = max(1, round((s1 - s0 - .1) / 2.0)); [inst("civic_picket", *f.xy(lerp(s0 + .05, s1 - .05, (i + .5) / k), -t / 2), Z(z) + .07, f.rot, s=1.0, wd=((s1 - s0 - .1) / k + .04, .06)) for i in range(k)]
     for s0, s1, z in P:

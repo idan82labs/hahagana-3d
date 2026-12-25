@@ -329,7 +329,7 @@ class Lattice:
     """mesh lines of a chart that flow with the body: lines a = const (a = t on the walls, y on top) and lines that run between guide curves b(a). Spacing follows the change of the
     normals, so that reflections stay smooth with few triangles; `uv` turns chart coordinates into line numbers"""
     def __init__(s, sh, ch, a0, a1, guides, tol=.0012, ang=1.0, big=(.35, .20), small=(.02, .008), q=.88, n=(300, 170)):
-        s.ch, s.g, s.own, s.bend, s.edge, s.fine, s.dull, s.calm = ch, guides, None, None, tol, None, -9, (); m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3)
+        s.ch, s.g, s.own, s.bend, s.edge, s.turn, s.fine, s.dull, s.calm = ch, guides, None, None, tol, 4, None, -9, (); m = len(guides) - 1; A, V = np.linspace(a0, a1, n[0]), np.linspace(0, m, n[1]); C = s.pt(np.repeat(A, n[1]), np.tile(V, n[0])); P, N = sh.eval(ch, C); P, N = P.reshape(*n, 3), N.reshape(*n, 3)
         def lines(X, ax, big, small):
             h = X[1] - X[0]; Q, M = np.moveaxis(P, ax, 0), np.moveaxis(N, ax, 0); d = lambda F: F[2:] - 2 * F[1:-1] + F[:-2]; eN = np.linalg.norm(d(M), axis=-1) / h ** 2 / (8 * rad(ang)); eP = np.abs(np.sum(d(Q) * M[1:-1], -1)) / h ** 2 / (8 * tol); L = np.linalg.norm(np.diff(Q, axis=0), axis=-1); ok = np.median(L, 1) / h; e = np.maximum(np.quantile(np.minimum(eN, 1 / (h * .5) ** 2 * 50), q, axis=1), np.quantile(eP, q, axis=1)); r = np.sqrt(np.r_[e[0], e, e[-1]]); r = np.convolve(np.pad(r, 3, mode="edge"), np.array([1, 2, 3, 4, 3, 2, 1]) / 16, "valid"); sp = np.r_[ok, ok[-1]]; r = np.clip(r, np.maximum(sp / big, 1e-6), sp / small); c = np.r_[0, np.cumsum((r[1:] + r[:-1]) / 2 * h)]; k = max(1, int(np.ceil(c[-1]))); return np.interp(np.linspace(0, c[-1], k + 1), c, X)
         s.A = lines(A, 0, big[0], small[0]); s.V = np.unique(np.r_[lines(V, 1, big[1], small[1]), np.arange(m + 1)]); keep = [0]
@@ -477,7 +477,7 @@ class Shell:
             near = lambda j: np.linalg.norm(W[i] - W[j])
             if f or ((not out or near(out[-1]) > .34) and all(near(j) > .34 for j in (np.nonzero([g for _, g in D])[0] if len(cor) else [0]) if abs(j - i) < 14 or abs(j - i) > len(D) - 14)): out.append(i)
         q = [D[i][0] for i in out]; q = q if len(q) > 2 else sorted({*q, L / 3, 2 * L / 3, 0.}); Q = []
-        if lat.bend: q0 = q[0]; return at((s.along(lat.ch, lambda d: at((d + q0) % L), L, [*(x - q0 for x in q), L], lat.edge, lat.bend, 4) + q0) % L)
+        if lat.bend: q0 = q[0]; return at((s.along(lat.ch, lambda d: at((d + q0) % L), L, [*(x - q0 for x in q), L], lat.edge, lat.bend, lat.turn) + q0) % L)
         for a, b in zip(q, q[1:] + [q[0] + L]):                     # accuracy of the edge itself
             Q.append(a); t = np.linspace(a, b, 9)[1:-1]; P = s.pos(s_ch := lat.ch, at(np.r_[a, t, b] % L)); g = P[-1] - P[0]; l2 = max(float(g @ g), 1e-14); f = np.clip((P[1:-1] - P[0]) @ g / l2, 0, 1); er = np.linalg.norm(P[1:-1] - P[0] - f[:, None] * g, axis=1).max(); n = int(np.ceil(np.sqrt(er / tol))) if er > tol else 1; Q += [a + (b - a) * j / n for j in range(1, min(n, 8))]
         return at(np.array(Q) % L)

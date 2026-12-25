@@ -39,8 +39,8 @@ export function createExposure(gfx) {
       /** lamps in a room may burn out: a picture full of them stays at most this many stops below the exposure for a white wall at the camera */ burn: 1 },
     grid, depth, W, H, mean: 0, /** log2 luminance of the light surfaces of the picture, 80th percentile: in a room the white walls; and of half of the picture */ light: 0, middle: 0, get ev() { return ev; }, get frames() { return seen; },
     /** exposure that the view through a window should have, seen from a room (stops) */ view: 0,
-    /** visible depth statistics in metres: nearest (2nd percentile), focus = centre, far = farthest non-sky */
-    range: { near: 1, far: 100, centre: 10, valid: false },
+    /** visible depth statistics in metres: nearest (2nd percentile), focus = centre, far = farthest non-sky; hist = cells of the picture per eighth of an octave, from 1/32 m on */
+    range: { near: 1, far: 100, centre: 10, valid: false, hist: zHist },
     /** exposed mean as a function of the mean log2 luminance (knits): white walls in the sun come out white, the blue hour a little darker, below that night stays night */
     key(L) { return .32 * Math.pow(2, Math.max(-3, Math.min(0, (L + 5.5) * .75))); },
     /** log2 luminance of the brightest things that matter: 95th percentile, held near `white`, and 98.5th, held near `edge` in the open (white profiles in the sun keep their shape) */ high: 0, peak: 0,

@@ -16,14 +16,16 @@ vec2 glUnfine(vec2 h) { uint k = packHalf2x16(abs(h)); return max(vec2(k & 65535
 vec3 glNormal(vec4 g) { return glDir(glUnfine(g.xy)); }
 /** any two directions across n; the same for the prepass (angle of the brushing) and for the rays */
 void glBasis(vec3 n, out vec3 a, out vec3 b) { float s = n.y >= 0. ? 1. : -1., k = -1. / (s + n.y), q = n.z * n.x * k; a = vec3(s * q, -s * n.z, 1. + s * n.z * n.z * k); b = vec3(s + n.x * n.x * k, -n.x, q); }
-/** share of the traced picture at this roughness, the rest stays analytic */
+/** share of the traced picture at this roughness, the rest stays analytic. Ask with the roughness of the material (Surf.own), not with that of the pixel: a gloss map or an edge must not make it flicker between the two */
 float glValid(float r) { return 1. - smoothstep(.4, .55, r); }
 /** the same for the base below a coat (rc = its roughness, 1 = none). One ray serves both layers; under a polished coat the base takes part only if it is glossy itself, or the sharp picture in car paint would drown in the noise of the flakes below */
 float glBase(float r, float rc) { return glValid(r) * (1. - smoothstep(.14, .24, r) * (1. - smoothstep(.055, .09, rc))); }
+/** roughness for the rays: own = that of the pixel, aa = with what specularAA() adds where the normal turns within 2 x 2 pixels. Only a part of that: every frame shows an edge at another place, so the average does the rest */
+float glKeep(float own, float aa) { return min(aa, own + .12); }
 float gl6(float r) { return floor(clamp(r, 0., .63) * 100. + .5); }
-/** n, rough, f = normal, roughness and reflectance of the base (b) and the coat (c, rough 1 = none); T = direction of the brushing, aniso > .3 = brushed */
-vec4 glPack(vec3 nb, vec3 nc, float rb, float rc, float fb, float fc, vec3 T, float aniso, bool inside, bool moves) {
-  fb *= glBase(rb, rc); fc *= glValid(rc); float f = fb + fc; if (f < .006) return vec4(0.); float s = fb / f, lo = gl6(rc), sh = moves ? 14. : floor(s * 13. + .5);
+/** n, rough, f = normal, roughness and reflectance of the base (b) and the coat (c, rough 1 = none); T = direction of the brushing, aniso > .3 = brushed; own = roughness of the material, base and coat: decides what is traced */
+vec4 glPack(vec3 nb, vec3 nc, float rb, float rc, vec2 own, float fb, float fc, vec3 T, float aniso, bool inside, bool moves) {
+  fb *= glBase(own.x, own.y); fc *= glValid(own.y); float f = fb + fc; if (f < .006) return vec4(0.); float s = fb / f, lo = gl6(rc), sh = moves ? 14. : floor(s * 13. + .5);
   if (aniso > .3 && fc <= 0. && !moves) { vec3 a, b; glBasis(nb, a, b); lo = mod(floor(atan(dot(T, b), dot(T, a)) / 3.14159265 * 64. + 64.5), 64.); sh = 15.; }
   return vec4(glFine(glOct(s > .5 ? nb : nc)), gl6(rb) * 64. + lo - 2048., clamp(floor(sqrt(f) * 63. + .5), 1., 63.) * 32. + (inside ? 16. : 0.) + sh);
 }
