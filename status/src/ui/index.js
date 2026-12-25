@@ -45,8 +45,8 @@ export async function create(ctx) {
   const toasts = h('div.toasts', { role: 'status', 'aria-live': 'polite' }), live = h('div.sr', { role: 'status', 'aria-live': 'polite' }), tip = h('div.tip', { role: 'tooltip', id: 'tip' }), stage = h('div.layer'), hov = h('div.hov', { 'aria-hidden': 'true' }), peek = h('div.peekw'), modal = h('div.modals');
   root.replaceChildren(stage, hov, toasts, tip, peek, modal, live); if (ctx.deterministic) root.classList.add('still');
   app.say = x => { live.textContent = ''; requestAnimationFrame(() => { live.textContent = x; }); };
-  app.toast = (text, action, ms = 4200) => { const el = h('div.toast.field', null, h('span', null, text), action && h('button.txt', { type: 'button', onclick: () => { action.run(); drop(); } }, action.label)), drop = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }; toasts.replaceChildren(el); setTimeout(drop, action ? 7000 : ms); };
-  if (ctx.ended) ctx.events.addEventListener('ready', () => app.toast(t('broke', ctx.ended), null, 9000), { once: true }); // phones: the visit before was broken off by the system
+  app.toast = (text, action, ms = 4200) => { const el = h('div.toast.field', null, h('span', null, text), action && h('button.txt', { type: 'button', onclick: () => { action.run(); drop(); } }, action.label)), drop = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }; toasts.replaceChildren(el); setTimeout(drop, action ? Math.max(7000, ms) : ms); };
+  if (ctx.broke) ctx.events.addEventListener('ready', () => app.toast(t(!ctx.ended ? 'light' : ctx.broke > 1 ? 'broke2' : 'broke', ctx.ended || {}), { label: t('light.full'), run: () => ctx.full?.() }, ctx.ended ? 11000 : 6000), { once: true }); // phones: the system broke off this visit or an earlier one (core/guard.js)
 
   // --- side panel contents, shared by all forms
   const startKind = () => (store.get('office') && data.byId.has(store.get('office')) ? 'office' : store.get('level') && data.level(store.get('level')) ? 'floor' : null);

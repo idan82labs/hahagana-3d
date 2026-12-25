@@ -223,7 +223,7 @@ class Car:
             s.ceil = s.ceil.difference(day); sh.skin(k, "t", p.difference(inner), "veh_seal", s.GT, off=-.004, **T); sh.skin(k, "t", inner.difference(day), "veh_gloss_black", None if L else s.GT, off=-.004, **T); sh.skin(k, "t", day, "glass_car", s.GT, off=-.0045, **T)
         # what shows in the joints
         if L < 2: sh.strip(k, "t", line, q(.024, .012), "veh_gap", q(-.0036, .0012), tol=q(.0012, .004), lmax=.45)
-        if L == 0: sh.strip(k, "t", [(0, yh), *[(x, fw(x, yh)) for x in np.linspace(.05, .95, 10) if x < np.interp(yh, line[::-1, 1], line[::-1, 0]) - .01]], .03, "veh_gap", -.006)
+        if L == 0: sh.strip(k, "t", [(0, yh), *[(x, fw(x, yh)) for x in np.linspace(.05, .95, 10) if x < np.interp(yh, line[::-1, 1], line[::-1, 0]) - .01]], .03, "veh_gap", -.009)
         s.fw, s.fr = fw, fr
 
     def windows(s, k, PW):
@@ -359,7 +359,8 @@ class Car:
     def wells(s, k):
         """dark wheel houses"""
         for ya in s.ax:
-            a = np.linspace(-.25, pi + .25, k.q(37, 7)); r = s.arc + .012; y, z = ya - r * np.cos(a), s.R + r * np.sin(a); X = np.abs(s.sh.pos("w", np.stack([s.sh.ts(y), np.maximum(z, .25)], 1))[:, 0]) - .012; I = np.full(len(a), s.sp.get("well", .52)); k.grid(np.stack([np.stack([X, y, z], 1), np.stack([I, y, z], 1)]), "car_trim", angle=50); c = np.r_[np.stack([I, y, z], 1)]; k.tris("car_trim", c, [tuple(range(len(c)))[::-1]])
+            a = np.linspace(-.25, pi + .25, k.q(37, 7)); r = s.arc + .012; y, z = ya - r * np.cos(a), s.R + r * np.sin(a); X = np.abs(s.sh.pos("w", np.stack([s.sh.ts(y), np.maximum(z, .25)], 1))[:, 0]) - .012; I = np.full(len(a), s.sp.get("well", .52)); c = np.stack([I, y, z], 1)
+            with k.ao(.35): k.grid(np.stack([np.stack([X, y, z], 1), c]), "veh_gap", angle=50); k.tris("veh_gap", c, [tuple(range(len(c)))[::-1]])      # matt: the sun must not glance off the lining
     def under(s, k):
         """floor pan: closes the body from below"""
         sp, sh = s.sp, s.sh; n = k.q(26, 14, 9); t = np.linspace(0, sh.t5, n); z = s.low(t); P = sh.pos("w", np.stack([t, z], 1)); P[0, 0] = P[-1, 0] = 0; ar = np.array([min(abs(p[1] - a) for a in s.ax) < s.arc + .02 for p in P]); X = np.where(ar, np.minimum(P[:, 0], sp.get("well", .52)), P[:, 0]); V = np.c_[X, P[:, 1], P[:, 2] + .012]; o = np.argsort(-V[:, 1], kind="stable"); m = V * (-1, 1, 1); R = np.concatenate([V, m[::-1][1:-1]]); k.tris("veh_chassis" if k.L < 2 else "car_trim", np.c_[R[:, :2], np.full(len(R), float(z.min()) + .02 if k.L < 2 else float(z.min()))], [tuple(range(len(R)))])
@@ -367,7 +368,7 @@ class Car:
             for q in sp.get("exhaust", ()): x, y, z, r = q; k.cyl((x, y + .14, z), (x, y, z), r, "chrome", 14, caps=False); k.cyl((x, y + .12, z), (x, y + .02, z), r - .004, "veh_gap", 14)
     def wheels(s, k):
         sp = s.sp
-        for n, x, y in (("fr", 1, s.yf), ("fl", -1, s.yf), ("rr", 1, s.yr), ("rl", -1, s.yr)): wheel(k, n, x * (sp["track"] / 2), y, s.R, sp["tw"], sp["rim"], sp.get("wheel", "five_twin"), m=sp.get("rim_m", "veh_alloy"))
+        for n, x, y in (("fr", 1, s.yf), ("fl", -1, s.yf), ("rr", 1, s.yr), ("rl", -1, s.yr)): wheel(k, n, x * (sp["track"] / 2), y, s.R, sp["tw"], sp["rim"], sp.get("wheel", "five_twin"), m=sp.get("rim_m", "veh_alloy"), seg=sp.get("wheel_seg") if k.L == 0 else None)
 
     def cabin(s, k):
         sp, sh, L = s.sp, s.sh, k.L; c = sp["seats"]; zf = sp.get("floor", .30); y0, y1 = sp["cab"][0], sp["cab"][1]; w = sp.get("cabw", .66)

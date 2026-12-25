@@ -36,13 +36,13 @@ def rounded(P, q, W, A, deg=9., rmin=.03, most=6):
     return np.vstack([P[:1], Q]), f(q), f(W), f(A)
 
 
-def socket(sk, on, c, P, q, W, wd, reach=2.0):
+def socket(sk, on, c, P, q, W, wd, reach=2.0, deg=8.5):
     """a thick limb starts further down in the middle of its parent, along its axis, and bends out of it, getting thicker only as it leaves: a flat angle and a long seam like grown wood, not a pipe put on"""
     R = sk.R[c[0]]; A = np.ones(len(P)); i = c[0]; p = P[0]; d = 0.; g = max(q[1], q[0] / 1.12)                                       # g = thickness of the limb where it starts (the next ring may be far out)
     if R < .045 or g < .3 * R: return P, q, W, A, False
     while sk.par[i] >= 0 and d < reach * R and sk.P[sk.par[i], 2] > .08: i = sk.par[i]; n = on.get(i, sk.P[i]); d += np.linalg.norm(n - p); p = n
     if d < .5 * R: return P, q, W, A, False
-    e = P[1] - P[0]; l = np.linalg.norm(e); s = min(.75 * l, 2.2 * R) / l; E = P[0] + e * s; a, b = unit(P[0] - p), e / l; h = np.linalg.norm(E - p); n = int(np.clip(np.ceil(np.degrees(np.arccos(np.clip(a @ b, -1, 1))) / 8.5), 4, 8)); t = np.arange(n + 1)[:, None] / n; u = smoothstep(.15, 1, t[:, 0])
+    e = P[1] - P[0]; l = np.linalg.norm(e); s = min(.75 * l, 2.2 * R) / l; E = P[0] + e * s; a, b = unit(P[0] - p), e / l; h = np.linalg.norm(E - p); n = int(np.clip(np.ceil(np.degrees(np.arccos(np.clip(a @ b, -1, 1))) / deg), 4 if deg < 12 else 3, 8)); t = np.arange(n + 1)[:, None] / n; u = smoothstep(.15, 1, t[:, 0])
     H = (2 * t ** 3 - 3 * t ** 2 + 1) * p + (t ** 3 - 2 * t ** 2 + t) * h * a + (3 * t ** 2 - 2 * t ** 3) * E + (t ** 3 - t ** 2) * h * b
     return np.vstack([H, P[1:]]), np.r_[lerp(.62 * R, lerp(g * 1.06, q[1], s), u), q[1:]], np.r_[lerp(wd(np.array([i]))[0], lerp(W[0], W[1], s), t[:, 0]), W[1:]], np.r_[lerp(.85, 1, u), A[1:]], True
 
@@ -56,7 +56,8 @@ def weld(blocks, V, R):
 
 
 def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=None, bumps_r=.06, wind=None, tint=None, r=None, v_jit=True, sag=0.0, trunk_tag=0, collar=.28, rings=True, foot=0.0, fine=False):
-    """tubes for a whole skeleton with about `budget` triangles: tolerance found by bisection; foot = height up to which the trunk has twice as many sides; fine = for close views: soft bends, limbs that grow out of their parent, flat rings on the ground (adds rings to the budget)"""
+    """tubes for a whole skeleton with about `budget` triangles: tolerance found by bisection; foot = height up to which the trunk has twice as many sides; fine = degrees of turn per ring, for close views: soft bends, limbs that grow out of their parent, flat rings on the ground (adds rings to the budget); rings = "foot": of the trunk rings only every other one near the ground is kept in any case"""
+    fine = 9. if fine is True else fine
     ch = [c for c in sk.chains() if len(c) > 1]; rad = sk.R; H = sk.P[:, 2].max(); wd = wind or (lambda i: np.zeros(len(i)))
     def sides_of(q): return int(np.clip(round(3 + (sides[0] - 3) * (q / rad.max()) ** .55), sides[1], sides[0]))
     pre = []
@@ -68,7 +69,8 @@ def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=N
         big = np.nonzero(q > rmin)[0]
         if len(big) < 2: continue
         c = c[:big[-1] + 1]; q = q[:big[-1] + 1]; v = rdp_rank(np.column_stack([sk.P[c], q * 1.5]), q * .5 + .012)
-        if rings: v[sk.tag[c] == 7] = np.inf
+        if rings == "foot": v[np.nonzero((sk.tag[c] == 7) & (sk.P[c, 2] < .6))[0][::2]] = np.inf
+        elif rings: v[sk.tag[c] == 7] = np.inf
         pre.append((c, q, sides_of(q.max()), v))
     def plan(tol):
         o, n = [], 0
@@ -87,7 +89,7 @@ def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=N
     own = {}
     for c, q, s, full, _ in o:
         P = sk.P[c].copy(); trunk = sk.par[c[0]] < 0; P[0] = P[0] if trunk else on.get(c[0], P[0]); W = wd(c); A = 1.0; T = False; at = len(m.a); b = bumps if q.max() > bumps_r else None
-        if fine: P, q, W, A, T = (P, q, W, np.ones(len(P)), False) if trunk else socket(sk, on, c, P, q, W, wd); P, q, W, A = rounded(P, q, W, A)
+        if fine: P, q, W, A, T = (P, q, W, np.ones(len(P)), False) if trunk else socket(sk, on, c, P, q, W, wd, deg=fine * .95); P, q, W, A = rounded(P, q, W, A, fine, most=6 if fine < 12 else 2)
         tube(m, P, q, s, (tile, tile), flare if trunk else None, b, (1, 1, 1) if tint is None else tint(c), W, sk.phase[c[-1]] if hasattr(sk, "phase") else 0, 0 if trunk else r.uniform(0, 3), A, 0 if trunk or T else collar, foot=foot if trunk else 0, level=(foot if trunk else 0) if fine else None)
         if fine and q.max() > .03:
             new = m.a[at:]; own.update(dict.fromkeys(full[0 if trunk else 1:], np.vstack([a[:, :6] for a in new])))
@@ -157,7 +159,12 @@ def lower(T, mat, bark, tile, n1=(1150, 1700), n2=(120, 270), bend=.74, ao=(.13,
     from look import weigh
     r, sk, fd, bn = T["r"], T["sk"], T["field"], T["normals"]; h, d = T["size"]; cc = T["crown"][0]; out = (lambda P: unit((P - axis(P[:, 2])) * (1, 1, 0))) if axis else (lambda P: unit(P - cc)); c0, a0 = weigh(T["lods"][0], h, d); T["match"] = []
     for (w, n), sides, rmin, res, wx in ((n1, (9, 3), .011, (1, 1), sx[0]), (n2, (6, 3), .030, (1, 1), sx[1])):
-        B = Mesh(); branches(sk, B, tile, w, sides, rmin=rmin, flare=T.get("flare") if w > 500 else None, wind=wind_of(sk), r=r, rings=False); occlude_bark(B, fd); st = r.bit_generator.state; g = 1.0
+        if T.get("near") and w > 500:                                                    # the nearest level on phones: roots, soft bends and grown forks as far as 5000 triangles go
+            for k in (1000, 860, 740, 640, 550, 470, 400, 330):
+                B = Mesh(); branches(sk, B, tile, k, (11, 3), rmin=rmin, flare=T["flare"], wind=wind_of(sk), r=np.random.default_rng(7), rings="foot", foot=.3, fine=20., **T["near"])
+                if B.tris <= 1540: break
+        else: B = Mesh(); branches(sk, B, tile, w, sides, rmin=rmin, flare=T.get("flare") if w > 500 else None, wind=wind_of(sk), r=r, rings=False)
+        occlude_bark(B, fd); st = r.bit_generator.state; g = 1.0
         for i in range(3):
             r.bit_generator.state = st; L = Mesh(); foliage(L, thin(T["cards"], n, r, grow=g, out=out, H=h, sx=wx, big=big), bn, res, bend, fd, ao=ao, shade=shade); l = {mat: L, bark: B}; c1, a1 = weigh(l, h, d)
             if abs(a1 / a0 - 1) < .04 or i == 2: break
@@ -213,7 +220,7 @@ def set_phase(sk, C, R): sk.phase = (np.argmin(((sk.P[:, None] - C[None]) ** 2).
 
 
 # ---------------------------------------------------------------- broadleaf trees grown into clouds
-def broadleaf(key, H, W, trunk, r_base, n_limb, env, nclump, rad, names, mat, bark, tile, cards, per=46, step=.17, di=1.5, dk=.33, spread=(28, 58), limb=1.5, exp_tip=.0042, inner=.12, gap=.95, squash=.85, scale=(1.0, 1.35), wood=5200, flare=(.55, .30), lobes=((3, .35), (5, .25), (7, .12)), bend=.74, tint=None, w=None, curl=(-.1, .55), rmax=.012, spacing=.11, lean=.10, bumps=None, ao=(.13, 1.0, .9), rotate=0, wob=.45, center_z=None, cells=2, trop=(0, 0, .05), weight=None, field=.28, droop=0, wc=.65, sides=18, tip_n=2, z0=0.0, smooth=12, trunk_wob=.10, fork=99., nfill=0, fscale=(1.6, 2.2), nroot=0, stems=None, shade=.18, bumps_r=.06, head=None, ring=.2, lod=None, fill_names=None, stiff=None, fine=True):
+def broadleaf(key, H, W, trunk, r_base, n_limb, env, nclump, rad, names, mat, bark, tile, cards, per=46, step=.17, di=1.5, dk=.33, spread=(28, 58), limb=1.5, exp_tip=.0042, inner=.12, gap=.95, squash=.85, scale=(1.0, 1.35), wood=5200, flare=(.55, .30), lobes=((3, .35), (5, .25), (7, .12)), bend=.74, tint=None, w=None, curl=(-.1, .55), rmax=.012, spacing=.11, lean=.10, bumps=None, ao=(.13, 1.0, .9), rotate=0, wob=.45, center_z=None, cells=2, trop=(0, 0, .05), weight=None, field=.28, droop=0, wc=.65, sides=18, tip_n=2, z0=0.0, smooth=12, trunk_wob=.10, fork=99., nfill=0, fscale=(1.6, 2.2), nroot=0, stems=None, shade=.18, bumps_r=.06, head=None, ring=.2, lod=None, fill_names=None, stiff=None, fine=9.):
     r = rng_of(key); lo, hi, f = env; HC = None; (C, R, HC, HR) = heads(r, *head[:1], env, *head[1:], inner=inner, gap=gap, squash=squash) if head else (*clumps(r, nclump, env, rad, inner, gap, squash=squash, weight=weight), None, None); sk = Skeleton(); top = np.array([r.normal() * lean, r.normal() * lean, trunk]); base = np.array([0, 0, -.22]); mid = np.array([[top[0] * q ** 1.4 + r.normal() * trunk_wob * .6, top[1] * q ** 1.4 + r.normal() * trunk_wob * .6, trunk * q] for q in (.38, .7)]); tp = spline([base, (0, 0, .02), *mid, top], step); zz = np.unique(np.r_[-.22, 0, .04, .09, .16, .25, .37, .52, np.arange(.22 + ring, trunk, max(ring, trunk / 16)), trunk]); zz = zz[zz <= trunk]; tp = np.column_stack([np.interp(zz, tp[:, 2], tp[:, k]) for k in (0, 1)] + [zz]); at = sk.path(tp, tag=7); nt = len(sk.P); a0 = r.uniform(0, 6.283); limbs = []
     for i in range(n_limb):
         a = a0 + 6.283 * i / n_limb + r.normal() * .25; t = math.radians(r.uniform(*spread)); d = np.array([math.cos(a) * math.sin(t), math.sin(a) * math.sin(t), math.cos(t)]); j = max(1, at - int(r.integers(0, max(1, min(4, nt // 6))))); sk.path(wander(sk.P[j], d, limb * r.uniform(.75, 1.2), step, wob, r, (0, 0, .25)), j); limbs.append(len(sk.P) - 1)
@@ -221,7 +228,7 @@ def broadleaf(key, H, W, trunk, r_base, n_limb, env, nclump, rad, names, mat, ba
     tg = {k: r.normal() for k in range(len(C))}; tn = tint or (lambda P, k, r, h, g: np.array([.86 + .10 * h + .06 * g, .86 + .08 * h + .04 * g, .80]) * r.uniform(.82, 1.08))
     tints = lambda P, k, r: np.clip(tn(P, k, r, float(np.clip(((P - cc) / cr)[2] * .5 + .5, 0, 1)), tg[int(k)]), 0, 1); cd = leafcards(sk, C, R, names, r, cards, cc, rmax, spacing, scale, w or dict(branch=.5, out=.8, rand=.5, up=.1), curl, tints=tints, tip_n=tip_n, z0=z0, squash=(1, 1, squash)); fill(cd, C, R, cc, fill_names or names, r, nfill, fscale, tints, H=H); fd = Field(cd, field)
     bn = blend_normals(C, R, cc, cr * (1, 1, 1.0), wc, (1, 1, squash), HC); L = Mesh(); foliage(L, cd, bn, (cells, 1), bend, fd, ao=ao, shade=shade); B = Mesh(); ph = [(k, s, r.uniform(0, 6.283)) for k, s in lobes]; rf = rootfoot(r, nroot, min(.34, r_base * 1.15), min(.30, .06 + r_base * .75), r_base * (1 + flare[0])) if nroot else None; bf = (lambda th, L, P: bumps(th, L, P) + rf(th, L, P)) if bumps and rf else rf or bumps; branches(sk, B, tile, wood, (max(sides, 24) if nroot else sides, 3), flare=(*flare, ph), bumps=bf, bumps_r=min(bumps_r, r_base * .8) if nroot else bumps_r, wind=wind_of(sk), r=r, foot=.5, fine=fine); occlude_bark(B, fd)
-    return lower(dict(lods=[{mat: L, bark: B}], size=(H, W), sk=sk, cards=cd, clumps=(C, R), field=fd, normals=bn, r=r, crown=(cc, cr), flare=(*flare, ph)), mat, bark, tile, bend=bend, ao=ao, shade=shade, **(lod or {}))
+    return lower(dict(lods=[{mat: L, bark: B}], size=(H, W), sk=sk, cards=cd, clumps=(C, R), field=fd, normals=bn, r=r, crown=(cc, cr), flare=(*flare, ph), near=dict(bumps=bf, bumps_r=min(bumps_r, r_base * .8) if nroot else bumps_r)), mat, bark, tile, bend=bend, ao=ao, shade=shade, **(lod or {}))
 
 
 def flutes(lobes, amp, z1=2.0, twist=.4, knobs=0.0, seed=0):

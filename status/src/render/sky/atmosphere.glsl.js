@@ -1,4 +1,5 @@
 // GPU side of model.js: same constants, same formulas, same step distribution (differences < 2 %, see the header of sky.js).
+import { dirWorld } from './solar.js';
 import { ATMO as A, MH, MM, MU0, K } from './model.js';
 import { float as f, vec as v } from './gpu.js';
 const HT = Math.sqrt(A.Rt ** 2 - A.Rg ** 2), F0 = MU0 * (1 + K) / (1 + K * Math.abs(MU0)), cols = [0, 1, 2, 3].map(i => v(A.toRGB.map(r => r[i]))).join(', ');
@@ -47,6 +48,27 @@ float altHit(float y, float alt) { float r = RG + H0; return -r * y + sqrt(r * r
 
 /** look, not physics: a graduated filter in front of the visible and mirrored sky (values: SKY_LOOK in sky.js). It is baked into the tables, so nothing that reads them pays for it */
 export const FILTER_GLSL = /* glsl */`uniform vec3 uSkyRim, uSkyGrad, uSkyBand; vec3 skyFilter(float y) { y = max(y, 0.); return uSkyRim * exp(-uSkyGrad * y) + uSkyBand * exp(-y * 20.); }`;
+
+/** The veil of the blue hour (clear weather, veilAt in sky.js): the pictures of the architect have a wide bright afterglow in the south-west, in every pane that looks there. A smooth lavender glow and
+ *  salmon streaks of cirrus at 12 km which the sun still reaches from below the horizon, up to 45 degrees high, strongest at bearing 212, nothing left at 150 and 300.
+ *  In units of uSkyPar.x, times uSkyPar.y. It lies in front of the graduated filter and gives as much light as it shows (unfiltered). Needs uSkyPar */
+export const VEIL_GLSL = /* glsl */`
+#ifndef VEIL_OF_DUSK
+#define VEIL_OF_DUSK
+/** x smooth glow, y streaks, z from the lower to the upper colour */
+vec3 veilShape(vec3 d) { const vec2 A = vec2(${dirWorld(212, 0).filter((_, i) => i !== 1).map(f).join(', ')}); float l = max(length(d.xz), 1e-4), s = d.x * A.y - d.z * A.x;
+  float r = (1. - dot(d.xz, A) / l) * (s > 0. ? 2. : 1.) + d.y * d.y * 1.235, q = max(1. - r, 0.); return vec3(vec2(q * q, 1. - smoothstep(0., 1., r)) * smoothstep(0., .26, d.y), smoothstep(.12, .6, d.y)); }
+/** k = veilShape(d), streaks = their pattern (mean 1, clouds.glsl.js) */
+vec3 veilColor(vec3 k, float streaks) { return mix(vec3(1.944, 1.256, .972), vec3(1.539, 1.134, 1.337), k.z) * k.x + mix(vec3(1.62, .729, .351), vec3(1.35, .675, .513), k.z) * (k.y * streaks); }
+/** radiance c as light: without the graduated filter F, but with the veil as it is. a = share of the light that has no filter (alpha of uEnv): 1 far view, the veil its part, 0 sky.
+ *  Of the part without filter one knows its share and its colour, from that follows its strength: a = v / (v + (c - v) / F), in luminance */
+vec3 unfiltered(vec3 d, vec3 c, vec3 F, float a) {
+  if (uSkyPar.y <= 0. || a <= 0. || d.y <= 0.) return c / mix(F, vec3(1.), a);
+  const vec3 Y = vec3(.2126, .7152, .0722); vec3 g = c / max(dot(c, Y), 1e-9), k = veilShape(d), v = veilColor(k, 1.); v = k.y > 1e-3 ? mix(v / dot(v, Y), g, smoothstep(.85, 1., a)) : g;
+  v *= a * dot(c / F, Y) / (1. - a + a * dot(v / F, Y)); return max(c - v, vec3(0.)) / F + v;
+}
+#endif
+`;
 
 export const TRANS_FS = /* glsl */`${ATMO_GLSL} layout(location=0) out vec4 o;
 void main() {

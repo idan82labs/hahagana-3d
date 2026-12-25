@@ -1,7 +1,8 @@
 // ctx.gpu: when the camera rests, the graphics card traces the picture path by path (WebGPU, in threads of its own) and it fades in over the real-time picture; then it goes on refining.
 // Any movement: back to real time at once. Exposure, white balance, glare and display transform stay those of the pipeline (pipeline.source).
 // Who gets it: the visitor's switch store 'paths' = 'auto' | 'off' (off as long as nothing else is said; ?gpu=1 for tests), a computer (no phone) with WebGPU, a real graphics card with buffers of 256 MB, quality high or ultra.
-// When: the view has been at rest for `rest` ms, nothing is loading, no photo is taken and no performance test runs (pause()).
+// When: the view has been at rest for `rest` ms, nothing is loading, no photo is taken and no performance test runs (pause()). Only from inside: outside the street is alive, and signals, headlamps on the road and the glow of the
+// sign are shaders of their own that the tracer does not know yet (?gpu=1 traces there too).
 // Shown as soon as a picture is as quiet as a drawn one: it differs from the one before it, made of half as many paths, by less than `clean` % of white (root of the mean square). Then a soft change of `fade` ms.
 // Over for this visit: any error, a picture that is far from the drawn one (`limit`), a card that is lost or too slow (worker.js: `brake` ms for one pass, 25 s for a clean picture). The last two are remembered for a week, or until the visitor turns the switch on again.
 //   state     none (not possible here) | waiting (starts when the camera rests) | loading | ready | tracing | shown | failed        reason: why not, for the statistics panel        info: graphics card
@@ -13,7 +14,7 @@ import { G } from '../render/globals.js';
 import { helper } from '../core/native.js';
 import { lean } from '../core/quality.js';
 import { macroNoise, gritNoise, waveNoise } from '../render/mat_textures.js';
-import { collect, pack, dimmers, tints } from '../rt/photo_scene.js';
+import { collect, pack, dimmers, tints, storeyOf } from '../rt/photo_scene.js';
 import { skyBands, readTextures, warm } from '../rt/photo_images.js';
 import { thread } from './threads.js';
 import { createStage } from './stage.js';
@@ -31,7 +32,8 @@ export async function create(ctx) {
 
   // ---------------------------------------------------------------- not now, not here
   const wanted = () => forced || store.get('paths') === 'auto', note = v => { try { if (v === undefined) return JSON.parse(localStorage.getItem(NOTE)); if (v) localStorage.setItem(NOTE, JSON.stringify(v)); else localStorage.removeItem(NOTE); } catch {} return null; };
-  const pause = () => (!self.enabled || !wanted() ? 'switched off' : store.get('rays') === 'off' ? 'rays are switched off' : !tier() ? `not with quality "${ctx.quality.name}"` : ctx.ui?.bench?.running && !asked ? 'performance test' : ctx.photo?.busy || ctx.photo?.shown ? 'photo' : renderer.getContext().isContextLost() ? 'WebGL is lost' : '');
+  /** do we stand in a room? */ const indoors = v => { const l = ctx.materials?.light?.outlines, y = ctx.materials?.uniforms?.uLevelY?.value; return !l || !y || storeyOf(v.world.slice(12, 15), y, l) >= 0; };
+  const pause = v => (!self.enabled || !wanted() ? 'switched off' : store.get('rays') === 'off' ? 'rays are switched off' : !tier() ? `not with quality "${ctx.quality.name}"` : ctx.ui?.bench?.running && !asked ? 'performance test' : ctx.photo?.busy || ctx.photo?.shown ? 'photo' : renderer.getContext().isContextLost() ? 'WebGL is lost' : !forced && !indoors(v) ? 'only inside for now' : '');
   { const old = forced ? null : note(); if (old && Date.now() - old.t < WEEK) { self.state = 'failed'; self.reason = `${old.why} (${new Date(old.t).toISOString().slice(0, 10)})`; } }
 
   // ---------------------------------------------------------------- what is there, and has it changed?
@@ -57,13 +59,13 @@ export async function create(ctx) {
   /** runs a generator in small slices; check: does anybody still want this? */
   async function sliced(g, check) { let s = performance.now(); for (;;) { const q = g.next(); if (q.done) return q.value; if (performance.now() - s > (calm() ? SLICE : 3)) { await (calm() ? wait(0) : new Promise(requestAnimationFrame)); check?.(); s = performance.now(); } } }
   async function load(v) {
-    const w = loading = { shape: shape(), eye: eyeOf(v), light: '' }, t = tier(), t0 = performance.now(), times = {}, mark = k => { times[k] = Math.round(performance.now() - t0); }, same = () => { if (loading !== w || w.shape !== shape() || pause()) throw w; }, drain = g => sliced(g, same);
-    try {
+    const w = loading = { shape: shape(), eye: eyeOf(v), light: '' }, t = tier(), t0 = performance.now(), times = {}, mark = k => { times[k] = Math.round(performance.now() - t0); }, same = () => { if (loading !== w || w.shape !== shape() || pause(viewNow())) throw w; }, drain = g => sliced(g, same);
+    self.state = 'loading'; try {
       const { head, parts } = await drain(pack(collect(ctx), { ...v, height: canvas.height }, { triangles: +params?.get('gputri') || t.triangles, around: true, app: params?.get('gpulook') !== '0' })); mark('pack'); const pics = await drain(readTextures(ctx, head.sets, +params?.get('gputex') || t.textures)); mark('pictures'); w.light = light(); let at = 0;
       const q = { head, blob: new Blob(parts), textures: { list: pics.map(({ px, ...e }) => { const o = { ...e, at }; at += px.length; return o; }), blob: new Blob(pics.map(e => e.px)) }, sky: await drain(sky(t)), noise: await noise() }; await wait(0); same();
       const { layout, stats, buffers } = await B.call('build', q); mark('build'); same(); const r = await A.call('scene', { head, textures: q.textures, sky: q.sky, noise: q.noise, layout, stats, buffers }, buffers); mark('upload'); same();
       const span = G.uCamPos.value.length(); w.reach = head.stats.here >= 0 ? 2.5 : Math.max(3, .12 * span); w.pixels = Math.max(2e5, (budget - r.bytes - r.fixed) / 92); world = w; Object.assign(self.stats, { scene: { ...head.stats, ...stats }, memory: r.bytes, times });
-    } catch (e) { if (e !== w) throw e; } finally { if (loading === w) loading = null; }
+    } catch (e) { if (e !== w) throw e; } finally { if (loading === w) loading = null; if (self.state === 'loading') self.state = 'ready'; }
   }
   async function relight() {
     const w = loading = world, t = tier(), key = light();
@@ -107,7 +109,7 @@ export async function create(ctx) {
   }
 
   function step() {
-    const v = viewNow(), now = performance.now(), idle = self.reason = pause(); frames++;
+    const v = viewNow(), now = performance.now(), idle = self.reason = pause(v); frames++;
     if (idle || !last || moved(last, v)) { if (!last || moved(last, v)) { last = v; rested = now; frames = 0; } leave(); return; }
     if (job && now - looked > 500) { looked = now; const k = shape() + light(); if (k !== world.shape + world.light && k === seen) { leave(); rested = now; frames = 0; return; } seen = k; } // lamps that have come up, models that have arrived: once they are settled the picture begins anew
     if (!job) {
@@ -125,7 +127,7 @@ export async function create(ctx) {
     update() { if (self.state !== 'failed') try { step(); } catch (e) { fail(e); } },
     /** measures this view: the three kinds of rays in millions per second, milliseconds per pass, then how long pictures of 8, 32 … paths per pixel take */
     async benchmark({ spp = 64, wait: most = 6e4 } = {}) {
-      if (self.state === 'failed' || !wanted() || !tier()) return { state: self.state, reason: self.reason, info: self.info }; const v = viewNow(), end = performance.now() + most, until = async f => { while (!f() && performance.now() < end && self.state !== 'failed') await wait(50); };
+      const v = viewNow(), no = self.state === 'failed' ? self.reason : pause(v); if (no && no !== 'performance test') return { state: self.state, reason: no, info: self.info }; const end = performance.now() + most, until = async f => { while (!f() && performance.now() < end && self.state !== 'failed') await wait(50); };
       asked = true; try {
       await until(() => job && world); if (!job) return { state: self.state, reason: self.reason || 'no picture within the time', info: self.info }; const { view } = job; leave(); busy = true; let r; try { r = await A.call('benchmark', { view, exposure: G.uExposure.value }); } finally { busy = false; } rested = 0;
       const t0 = performance.now(), times = {}; await until(() => { if (job?.spp && !times[job.spp]) times[job.spp] = Math.round(performance.now() - t0); return job?.spp >= spp || moved(v, viewNow()); }); return { state: self.state, ...r, pictures: times, load: self.stats.times, change: self.stats.change };

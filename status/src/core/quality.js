@@ -10,7 +10,7 @@ const nav = typeof navigator === 'undefined' ? {} : navigator, Q = typeof locati
 /** phones and tablets: the system closes a page that needs too much memory (an iPhone at roughly one gigabyte, everything counted), so memory comes first there. ?lean=1 | 0 for tests */
 export const lean = Q?.has('lean') ? Q.get('lean') !== '0' : /Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent || '') || (nav.maxTouchPoints > 2 && /Mac/.test(nav.platform || ''));
 // single: the picture is drawn with the same number of pixels at rest and in motion, so that one set of targets is enough (the resolve gathers the rest); no ray hierarchy, smaller pictures and light maps, and only the
-// rooms of the storey that is visited (world/interiors.js). LEAN_AGAIN: the last visit ended without a goodbye, probably because the system closed the page (core/guard.js)
+// rooms of the storey that is visited (world/interiors.js). LEAN_AGAIN: a visit ended without a goodbye, probably because the system closed the page (core/guard.js)
 const LEAN = { lean: true, single: true, px: 1.3, start: .75, css: .6, shadow: 1024, cascades: 2, gtao: 0, rtGlass: 0, texSize: 512, lmHi: 512, foliage: .45, far: .5, lod: 2.2 }, LEAN_AGAIN = { px: .8, start: .5, texSize: 256 };
 if (lean) { for (const n of ['high', 'ultra']) delete TIERS[n]; Object.assign(TIERS.low, LEAN); Object.assign(TIERS.medium, LEAN, { px: 2, start: 1.1, shadow: 1536 }); }
 /** even less memory: after a visit that broke off */

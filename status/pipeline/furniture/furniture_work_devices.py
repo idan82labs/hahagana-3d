@@ -2,47 +2,52 @@
 Desk-top items: z = 0 is the desk top, the user sits at -y and looks to +y, so screens face -y."""
 from furniture_work_props import *
 from furniture_work_screens import screen, logo
+import furniture_keys as keys
 
 
 # ------------------------------------------------------------------ keyboard and mouse
 UNIT = .0190
 ROWS = [[1] * 15, [1] * 13 + [2], [1.5] + [1] * 12 + [1.5], [1.75] + [1] * 11 + [2.25], [2.25] + [1] * 10 + [2.75], [1.25] * 3 + [6.25] + [1.25] * 4]
-STROKES = [((-.5, 0, .22, 2),), ((-.5, 0, .22, 2), (0, -.9, 1.2, .22)), ((0, .9, 1.4, .22), (0, 0, .22, 2)), ((-.6, 0, .22, 2), (.6, 0, .22, 2)), ((-.5, 0, .22, 2), (0, .9, 1.1, .22)), ((0, .8, 1.3, .22), (0, -.8, 1.3, .22)), ((-.5, 0, .22, 2), (.1, 0, 1, .22))]
 
 
-def keycap(a, x, y, w, h, m, gap=.0030, legend=True, z=0.0, t=.0031):
-    a.slab(rrect(w - gap, h - gap, c=(x, y)), [(0, z), (.0005, z + t * .72), (.0019, z + t)], m, caps=(False, True), angle=65)
-    if legend and w < UNIT * 2.1:        # two strokes per legend read as a letter
-        for sx, sy, sw, sh in a.rng.choice(STROKES): s = .00115; q = (x - w * .16 + sx * s, y + h * .12 + sy * s); a.flat(rrect(sw * s, sh * s, c=q), "paper", z + t + .00012, "#b9bec4")
+def keycap(a, x, y, w, h, m, key=None, gap=.0030, z=0.0, t=.0031):
+    """key = its name in furniture_keys: the printed strip lies over the upper part of the key top, the plain cell of the print sheet on the rest (None = nothing printed)"""
+    a.slab(rrect(w - gap, h - gap, c=(x, y)), [(0, z), (.0005, z + t * .72), (.0019, z + t)], m, caps=(False, True), angle=65, top="lobby_print", uvo=(0, 0))
+    p = a.parts.pop(); q = np.asarray(p["uv"]); s, r = (q[:, 1] - q[:, 1].min()) / np.ptp(q[:, 1]), (q[:, 0] - q[:, 0].min()) / np.ptp(q[:, 0]); P = p["V"][list(p["F"][0])]        # the top, a quad: uv = (y, x) of the kit
+    at = lambda u, v, A: ((np.where(s > .5, u, 1 - u) * np.where(r > .5, v, 1 - v))[:, None] * A).sum(0); W, H = np.ptp(q[:, 1]) * 1000, np.ptp(q[:, 0]) * 1000; cw = keys.CW / keys.PPM; k = W / cw if abs(W / cw - 1) < .08 else 1; sw, sh = min(1, k * cw / W), k * keys.HIGH[keys.kind(key)] / keys.PPM / H if key else 0
+    plain = keys.cell_uv("", 3); tops = ([(0, 1 - sh, sw, 1, keys.cell_uv(key))] + ([(sw, 1 - sh, 1, 1, plain)] if sw < .999 else []) if key else []) + [(0, 0, 1, 1 - sh, plain)]
+    for u0, v0, u1, v1, (a0, b0, a1, b1) in tops:
+        c = ((u0, v0), (u1, v0), (u1, v1), (u0, v1)); a.parts.append({**p, "V": np.array([at(*e, P) for e in c]), "F": [(0, 1, 2, 3)], "N": unit(np.array([at(*e, p["N"]) for e in c])), "uv": np.array([(a0, 1 - b0), (a1, 1 - b0), (a1, 1 - b1), (a0, 1 - b1)]), "c": p["c"][:4]})        # 1 - v: the exporter of this group turns v round, the print sheet counts it upwards
 
 
-def keyboard(a, c, m="alu_dark", keys="plastic_black", numpad=True):
+def keyboard(a, c, m="alu_dark", caps="plastic_black", numpad=True):
     """c = centre on the desk; .444 x .126 (with number pad)"""
     fr = .0135; nav = 3 * UNIT; w = 15 * UNIT + .014 + ((nav + 4 * UNIT + .012) if numpad else 0); d = 5 * UNIT + fr + .0175
     with a.at((c[0], c[1], .0018), rx=3.6), a.at((0, 0, .0030)):
-        if a.L == 2: a.box((0, 0, 0), (w, d, .0085), keys, r=0); return
+        if a.L == 2: a.box((0, 0, 0), (w, d, .0085), caps, r=0); return
         a.slab(rrect(w, d, .010, a.q(5, 1)), [(.0016, 0), (0, .0016), (0, .0056), (.0012, .0068)] if a.L == 0 else [(0, 0), (0, .0068)], m, angle=50, caps=(True, True))
         for s in (-1, 1): a.box((s * (w / 2 - .035), d / 2 - .012, -.0068), (.030, .008, .0075), "rubber_black", r=0) if a.L == 0 else None
         x0, y0, z = -w / 2 + .007, -d / 2 + .007, .0067; tops = [y0 + 5 * UNIT + .003 + fr / 2] + [y0 + (4.5 - i) * UNIT for i in range(5)]
-        blocks = [(x0, ROWS)]
-        if numpad: xn = x0 + 15 * UNIT + .006; xp = xn + nav + .006; blocks += [(xn, [[1] * 3, [1] * 3, [1] * 3, [], [None, 1, None], [1] * 3]), (xp, [[1] * 4, [1] * 4, [1] * 4, [1] * 4, [1] * 4, [2, 1, 1]])]
-        for bx, rows in blocks:
+        blocks = [(x0, ROWS, keys.MAIN)]
+        if numpad: xn = x0 + 15 * UNIT + .006; xp = xn + nav + .006; blocks += [(xn, [[1] * 3, [1] * 3, [1] * 3, [], [None, 1, None], [1] * 3], keys.NAV), (xp, [[1] * 4, [1] * 4, [1] * 4, [1] * 4, [1] * 4, [2, 1, 1]], keys.PAD)]
+        for bx, rows, names in blocks:
             for i, row in enumerate(rows):
                 h = fr if i == 0 else UNIT
                 if a.L == 1:
                     q = [k for k in row if k]
-                    if q: off = next(j for j, k in enumerate(row) if k); a.slab(rrect(sum(q) * UNIT - .003, h - .003, c=(bx + (off + sum(q) / 2) * UNIT, tops[i])), [(0, z), (.0012, z + .0031)], keys, caps=(False, True))
+                    if q: off = next(j for j, k in enumerate(row) if k); a.slab(rrect(sum(q) * UNIT - .003, h - .003, c=(bx + (off + sum(q) / 2) * UNIT, tops[i])), [(0, z), (.0012, z + .0031)], caps, caps=(False, True))
                     continue
                 x = bx
-                for k in row:
-                    if k: keycap(a, x + k * UNIT / 2, tops[i], k * UNIT, h, keys, legend=not (i == 5 and k > 3), z=z)
+                for k, name in zip(row, names[i], strict=True):
+                    if k: keycap(a, x + k * UNIT / 2, tops[i], k * UNIT, h, caps, name, z=z)
                     x += (k or 1) * UNIT
 
 
 def mouse(a, c, rz=0.0, m="plastic_black"):
     """.062 x .112 x .038, buttons towards +y"""
     half = lambda s: .0310 * np.maximum(1 - np.abs(s) ** 3.2, 0) ** .42 * (1 - .05 * s) + (.0014 if a.L == 0 else .0055) * np.abs(s) ** 6        # half width along the length
-    if a.L == 0: f = np.linspace(-1, 1, 2001); l = np.r_[0, np.cumsum(np.hypot(np.diff(half(f)), np.diff(f) * .056))]; ys = np.interp(np.linspace(0, l[-1], 25), l, f)        # outline of 48 equal pieces
+    if a.L == 0:        # outline of 56 pieces, closer together where it turns (at most 10 degrees per corner, 0.1 mm off the curve)
+        f = np.sin(np.linspace(-pi / 2, pi / 2, 4001)); d = np.diff(np.stack([half(f), f * .056], 1), axis=0); l = np.r_[0, np.cumsum(np.hypot(*d.T))]; q = np.r_[0, np.cumsum(np.abs(np.diff(np.unwrap(np.arctan2(d[:, 1], d[:, 0])))))]; ys = np.interp(np.linspace(0, 1, 29), .6 * l / l[-1] + .4 * np.r_[q, q[-1]] / q[-1], f)
     else: ys = np.array([-1, -.75, -.2, .5, 1]) if a.L == 1 else np.array([-1, -.5, .5, 1])
     n = a.q(24, 10, 6); top = curve1([-1, -.75, -.3, .2, .7, 1], [.012, .0275, .0385, .0355, .0255, .0150]); t = pi / 2 + np.arange(n) / n * tau
     with a.at(c, rz=rz):
@@ -156,7 +161,7 @@ def laptop(a):
         u = .28 / 15; rows = [[1] * 14 + [1]] + ROWS[1:5] + [[1, 1, 1, 1.25, 5.5, 1.25, 1, 1, 1, 1]]; h = kh / 6
         for i, row in enumerate(rows):
             x = -.140
-            for k in row: keycap(a, x + k * u / 2, ky + kh / 2 - (i + .5) * h, k * u, h, "plastic_black", .0022, not (k > 3), zt - .0011, .0013); x += k * u
+            for k, name in zip(row, keys.LAPTOP[i], strict=True): keycap(a, x + k * u / 2, ky + kh / 2 - (i + .5) * h, k * u, h, "plastic_black", name, .0022, zt - .0011, .0013); x += k * u
     elif a.L == 1: [a.slab(rrect(.278, kh / 6 - .0022, c=(0, ky + kh / 2 - (i + .5) * kh / 6)), [(0, zt - .0011), (0, zt + .0002)], "plastic_black", caps=(False, True)) for i in range(6)]
     else: a.box((0, ky, zt - .001), (.286, kh, .0012), "plastic_black", r=0)
     # lid: local frame at the hinge, x right, y up the lid, z to the viewer

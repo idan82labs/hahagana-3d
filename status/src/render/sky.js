@@ -21,10 +21,10 @@ import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
 import { sun, moon, planets, star, lst, dirWorld, crossings } from './sky/solar.js';
 import { ATMO, toRGB, sunIlluminance, skyIrradianceGround, opticalDepth, toTop } from './sky/model.js';
-import { ATMO_GLSL, AERIAL } from './sky/atmosphere.glsl.js';
+import { ATMO_GLSL, FILTER_GLSL, VEIL_GLSL, AERIAL } from './sky/atmosphere.glsl.js';
 import { createAtmosphere } from './sky/atmosphere.js';
 import { createClouds } from './sky/clouds.js';
-import { createEnv, FULLSKY_GLSL } from './sky/env.js';
+import { createEnv, FULLSKY_GLSL, SHARE_GLSL } from './sky/env.js';
 import { STARS, starColor } from './sky/stars.js';
 import { glow } from '../world/lib/lamps.js';
 import { pass, draw, guard, target2D, float as f, vec } from './sky/gpu.js';
@@ -66,12 +66,13 @@ vec3 skyRadianceHD(vec3 d) { vec4 e = textureLod(uEnv, d, 0.); return d.y <= 0. 
 #endif
 `;
 
-/** the filter of SKY_LOOK belongs to what the eye sees, directly or in a mirror. A ray that gathers diffuse light and meets the sky takes skyAsLight(d, radiance) */
+/** the filter of SKY_LOOK belongs to what the eye sees, directly or in a mirror. A ray that gathers diffuse light and meets the sky takes skyLit(d, e), e = uEnv in this direction; its alpha is the share of the light that has no filter */
 export const SKY_LIGHT = /* glsl */`
 #ifndef SKY_LIGHT_GLSL
 #define SKY_LIGHT_GLSL
-uniform vec3 uSkyRim, uSkyGrad, uSkyBand; uniform vec4 uSkyBal;
-vec3 skyAsLight(vec3 d, vec3 L) { float y = max(d.y, 0.); vec3 c = L / (uSkyRim * exp(-uSkyGrad * y) + uSkyBand * exp(-y * 20.)); return mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, uSkyBal.w) * uSkyBal.xyz; }
+${VEIL_GLSL}${FILTER_GLSL} uniform vec4 uSkyBal;
+#define SKY_LIT
+vec3 skyLit(vec3 d, vec4 e) { vec3 c = unfiltered(d, e.rgb, skyFilter(d.y), e.a); return mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, uSkyBal.w) * uSkyBal.xyz; }
 #endif
 `;
 
@@ -91,10 +92,13 @@ export const SKY_LOOK = [
   { el: -14, rim: [1.1, 1, .82], grad: [1.2, 1.1, .9], band: [0, 0, 0], light: [.95, .89, .8], calm: .1 },
   { el: -7, rim: [.68, .69, .49], grad: [2.4, 2.45, 2.1], band: [1.4, .6, -.2], light: [.8, .82, .55], calm: .15 },
   { el: -3.35, rim: [.6, .68, .56], grad: [2.4, 2.45, 2.15], band: [2, .85, -.25], light: [.93, .93, .62], calm: 0 },
-  { el: -1.43, rim: [1.12, .6, .43], grad: [3.4, 2.1, .95], band: [.3, .05, 0], light: [.52, .58, .576], calm: .65 },
+  { el: -2.09, rim: [1, .8, .56], grad: [3.7, 2.55, 1.1], band: [.82, .09, -.18], light: [.66, .7, .59], calm: .43 },
+  { el: -1.43, rim: [1.09, .77, .54], grad: [3.7, 2.35, .95], band: [.45, 0, -.1], light: [.52, .58, .576], calm: .65 },
   { el: 3, rim: [1, .9, .82], grad: [2.7, 1.8, 1], band: [0, 0, 0], light: [1.1, 1, .82], calm: .2 },
   { el: 12, rim: [.82, .82, .82], grad: [2.4, 1.3, .5], band: [0, 0, 0], light: [1.12, 1, .84], calm: 0 },
 ];
+/** strength of the veil of the blue hour (VEIL_GLSL) over the elevation of the sun: comes after sunset when the pink of the other cirrus goes (19:08), full from 19:28 to 19:38, gone at 20:02 */
+const veilAt = el => smooth(.8, -4.4, el) * smooth(-10.5, -5, el);
 export function skyLook(el, keys = SKY_LOOK) {
   let i = 0; while (i < keys.length - 2 && el > keys[i + 1].el) i++; const a = keys[i], b = keys[i + 1], t = clamp((el - a.el) / (b.el - a.el)), m = k => a[k].map((v, j) => v + (b[k][j] - v) * t); return { rim: m('rim'), grad: m('grad'), band: m('band'), light: m('light'), calm: a.calm + (b.calm - a.calm) * t };
 }
@@ -153,7 +157,7 @@ export function create(ctx) {
     const s = sun(t), m = moon(t), el = s.el, mu = Math.sin(el * D), dir = dirWorld(s.az, el), E = sunE(el), sk = toRGB(skyIrradianceGround(mu)), blocked = horizon ? smooth(-.3, .3, el - horizon(s.az)) : 1; sunRaw = E.map(v => v * blocked);
     const lux = (lum(sk) + lum(sunRaw) * Math.max(0, mu)) * 1000, dark = 1 - smooth(-3, 1, Math.log10(Math.max(lux, 1e-4))); Object.assign(state, { time: t, elevation: el, azimuth: s.az, lux, night: dark, moon: { elevation: m.el, azimuth: m.az, phase: m.phase } });
     const look = plain ? { rim: [1, 1, 1], grad: [0, 0, 0], band: [0, 0, 0], light: [1, 1, 1], calm: 0 } : skyLook(el); FU.uSkyRim.value.fromArray(look.rim); FU.uSkyGrad.value.fromArray(look.grad); FU.uSkyBand.value.fromArray(look.band); balance.set(...look.light, 1 - look.calm);
-    G.uSkySun.value.set(...dir); const ref = lum(sk) / Math.PI + 4e-6; state.scale = ref; G.uSkyPar.value.x = ref;
+    G.uSkySun.value.set(...dir); const ref = lum(sk) / Math.PI + 4e-6; state.scale = ref; G.uSkyPar.value.x = ref; G.uSkyPar.value.y = plain ? 0 : veilAt(el) * clouds.veil;
     // direct light: the sun, then the moon (a crescent of 24 % on this date: ~0.01 lux) once the sun has no light left
     moonUp = el < -5 && m.el > 2; const w = moonUp ? dirWorld(m.az, m.el) : dirWorld(s.az, Math.max(el, -.3)); G.uSunDir.value.set(...w);
     own.uDisc.value.set(ATMO.sunR, 1 - .17 * Math.exp(-Math.max(el, 0) / 1.6), el > -.4 ? 1 : 0, 2e4); const T = opticalDepth(ATMO.Rg + ATMO.hView, Math.sin(Math.max(m.el, .5) * D), toTop(ATMO.Rg + ATMO.hView, Math.sin(Math.max(m.el, .5) * D)), 24).map(x => Math.exp(-x)), mt = toRGB(T).map(v => v / 131);
@@ -194,7 +198,7 @@ export function create(ctx) {
 
   // ---------------------------------------------------------------- equirectangular export (path tracer)
   function readLatLong(w = 1024, h = 512, { sun: withSun = false, light = false } = {}) {
-    const rt = target2D(w, h, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), m = pass('latlong', `${FULLSKY_GLSL}${SKY_LIGHT} layout(location=0) out vec4 o; in vec2 vUv; uniform vec3 uE; void main() { float a = (vUv.x - .5) * 6.283185307, e = (vUv.y - .5) * 3.141592654; vec3 d = vec3(cos(e) * cos(a), sin(e), cos(e) * sin(a)), c = fullSky(d);${light ? ' c = skyAsLight(d, c);' : ''} if (dot(d, uSkySun) > cos(.00465)) c += uE; o = vec4(c, 1.); }`, { ...U, uSkyBal: G.uSkyBal, uE: { value: V3() } }), px = new Float32Array(w * h * 4);
+    const rt = target2D(w, h, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), m = pass('latlong', `${FULLSKY_GLSL}${SKY_LIGHT}${SHARE_GLSL} layout(location=0) out vec4 o; in vec2 vUv; uniform vec3 uE; void main() { float a = (vUv.x - .5) * 6.283185307, e = (vUv.y - .5) * 3.141592654; vec3 d = vec3(cos(e) * cos(a), sin(e), cos(e) * sin(a)), c = fullSky(d);${light ? ' c = skyLit(d, vec4(c, veilShare(d, c)));' : ''} if (dot(d, uSkySun) > cos(.00465)) c += uE; o = vec4(c, 1.); }`, { ...U, uSkyBal: G.uSkyBal, uE: { value: V3() } }), px = new Float32Array(w * h * 4);
     if (withSun) m.uniforms.uE.value.copy(G.uSunE.value).divideScalar(Math.PI * ATMO.sunR ** 2); guard(renderer, () => { draw(renderer, m, rt); renderer.readRenderTargetPixels(rt, 0, 0, w, h, px); }); rt.dispose(); m.dispose(); return px;
   }
   const api = {

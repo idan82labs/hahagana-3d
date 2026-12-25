@@ -46,10 +46,10 @@ def back(a):
 def carrier(a):
     """spine from the mechanism up behind the lumbar to the yoke that holds the frame; lumbar pad on the yoke. LOD0: the spine ends in a rounded plate that is screwed to the rear of the yoke (its front lies 1 mm in the yoke, nothing pierces)"""
     if a.L == 0:
-        p = catmull([(0, -.090, .3700), (0, -.170, .3685), (0, -.232, .3820), (0, -.2685, .4200), (0, -.2820, .4800), (0, -.2805, .5600), (0, -.2745, .6200), (0, -.2655, .6680), (0, -.2594, .7000), (0, -.2579, .7160), (0, -.2579, .7320)], 19); p = np.concatenate([p, [(0, -.2579, z) for z in (.7365, .7393, .7405)]])
+        p = catmull([(0, -.090, .3700), (0, -.170, .3685), (0, -.232, .3820), (0, -.2685, .4200), (0, -.2820, .4800), (0, -.2805, .5600), (0, -.2745, .6200), (0, -.2655, .6680), (0, -.2594, .7000), (0, -.2579, .7160), (0, -.2579, .7320)], 13); p = np.concatenate([p, [(0, -.2579, z) for z in (.7365, .7393, .7405)]])
         s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; t = s / s[-1]; nose = np.r_[np.ones(len(p) - 3), .92, .74, .44]
         a.sweep(p, rrect(1, 1, .34, 3), "plastic_black", up=_spine_up(p), scale=np.c_[curve1([0, .3, .62, .85, 1], [.082, .070, .058, .055, .052])(t) * nose, curve1([0, .35, .75, .92, 1], [.030, .024, .017, .0110, .0110])(t) * np.sqrt(nose)], angle=50)
-        for m in (1, -1): a.cyl((m * .0130, -.2653, .7150), .0050, .0030, "metal_black", 14, ch=.0010, axis="y")       # button heads
+        for m in (1, -1): a.lathe([(0, 0), (.0038, 0), (.0050, .0012), (.0050, .0030)], "metal_black", 12, 40, (m * .0130, -.2653, .7150), "y")       # screw heads
     else:
         p = catmull([(0, -.090, .3700), (0, -.170, .3685), (0, -.232, .3820), (0, -.2685, .4200), (0, -.2820, .4800), (0, -.2805, .5600), (0, -.2710, .6400), (0, -.2560, .7000), (0, -.2460, .7300)], a.q(17, 8)); t = np.linspace(0, 1, len(p))
         a.sweep(p, rrect(1, 1, .34, a.q(3, 1)), "plastic_black", up=_spine_up(p), scale=np.c_[curve1([0, .3, .62, .80, .92, 1], [.082, .070, .058, .058, .078, .118])(t), curve1([0, .35, .75, 1], [.030, .024, .019, .009])(t)], angle=50)

@@ -83,7 +83,7 @@ fn calm(mut h: Halves, from: usize, id: &[u32], normal: &[Vec3], k: u32, spots: 
     rest.back(&mut px, id, size);
     px
 }
-/// The noise filter on a square part of a map, for trials: --region x,y,size (multiples of 16) --channels 5,12 [--most 40] [--k .6] --o file, float32 [channel, row, column]
+/// The noise filter on a square part of a map, for trials: --region x,y,size (multiples of 16) --channels 5,12 [--most 40] [--k .8] [--patch 3] --o file, float32 [channel, row, column]
 pub fn trial(args: &Args) -> Result<(), String> {
     bake::threads(args)?;
     let (a, variant, k) = bake::load(args)?;
@@ -99,7 +99,7 @@ pub fn trial(args: &Args) -> Result<(), String> {
     let half = |h: usize| (ch[0]..ch[1]).map(|c| cut(h * CHANNELS + c)).collect::<Result<Vec<_>, _>>();
     let d = Filter::default();
     let num = |name: &str, d: f32| args.text(name).and_then(|v| v.parse().ok()).unwrap_or(d);
-    let px = calm(Halves { size: n, a: half(0)?, b: half(1)? }, ch[0], &id, &normal, k, false, &Filter { most: num("most", d.most), k: num("k", d.k), ..d });
+    let px = calm(Halves { size: n, a: half(0)?, b: half(1)? }, ch[0], &id, &normal, k, false, &Filter { most: num("most", d.most), k: num("k", d.k), patch: num("patch", d.patch as f32) as usize, ..d });
     write(Path::new(args.text("o").ok_or("--o")?), bytemuck::cast_slice(&px.concat()))
 }
 

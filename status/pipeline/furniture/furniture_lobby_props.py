@@ -223,11 +223,23 @@ def tag(L, name="card", w=.075, h=.046):
 
 
 # ------------------------------------------------------------------ machines
+def bar_grid(w, d, z, h=.004, pitch=.008, bar=.003, rim=.004, mat="steel_brushed"):
+    """cup grid of a drip tray, centre at the origin, top at z: rim, round bars along x (two faces each with round normals) over a dark floor"""
+    o = [quad((-w / 2, -d / 2, z - h + .0002), (w / 2, -d / 2, z - h + .0002), (w / 2, d / 2, z - h + .0002), (-w / 2, d / 2, z - h + .0002), "metal_black")]; a, b = np.array([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)]), None; b = a - np.sign(a) * rim
+    for i in range(4):
+        j = (i + 1) % 4; o += [quad((*a[i], z - h), (*a[j], z - h), (*a[j], z), (*a[i], z), mat), quad((*a[i], z), (*a[j], z), (*b[j], z), (*b[i], z), mat), quad((*b[j], z - h), (*b[i], z - h), (*b[i], z), (*b[j], z), mat)]
+    n = int((d - 2 * rim) / pitch); X = w / 2 - rim; t = bar / 2; P, N, U = [], [], []
+    for k in range(n):
+        y = (k - (n - 1) / 2) * pitch; q = np.array([(-X, y - t, z - .0004 - t), (X, y - t, z - .0004 - t), (X, y, z - .0004), (-X, y, z - .0004), (X, y + t, z - .0004 - t), (-X, y + t, z - .0004 - t)]); m = np.array([(0, -.85, .53), (0, -.85, .53), (0, 0, 1), (0, 0, 1), (0, .85, .53), (0, .85, .53)])
+        for f in ((0, 1, 2), (0, 2, 3), (3, 2, 4), (3, 4, 5)): P.append(q[list(f)]); N.append(m[list(f)]); U.append(q[list(f)][:, :2] + (.013 * k, 0))
+    P = np.array(P); o.append(Piece(P.reshape(-1, 3), np.arange(3 * len(P)).reshape(-1, 3), np.array(U), mat, 60, N=np.array(N).reshape(-1, 3))); return o
+
+
 def espresso(L, w=.72, lean=False):
     """two-group espresso machine, barista side +y; lean = without cups"""
     o = []; d, h = .42, .46; B, St = "bronze_dark", "steel_brushed"; be = (.006, .003, 0)[L]
     if L == 2: return [cbox((0, -.02, .05), (w, d - .08, h - .05), St, 0), cbox((0, 0, 0), (w - .06, d, .05), "plastic_black", 0)]
-    o += [cbox((0, -.115, .055), (w - .04, .185, h - .095), St, be), cbox((0, .035, .055), (w - .04, .30, .048), St, be), cbox((0, .035, .1035), (w - .075, .255, .004), "metal_black", .001 if L == 0 else 0)]   # back body, drip tray, grid
+    o += [cbox((0, -.115, .055), (w - .04, .185, h - .095), St, be), cbox((0, .035, .055), (w - .04, .30, .048), St, be)] + (group(bar_grid(w - .075, .255, .1075), lambda q: q.move(0, .035)) if L == 0 else [cbox((0, .035, .1035), (w - .075, .255, .004), "metal_black", 0)])   # back body, drip tray, grid
     R = fillet([(-.21, .055), (.175, .055), (.185, .11), (-.02, .20), (-.015, .335), (.155, .375), (.155, h - .035), (.12, h), (-.21, h)], [0, .02, .03, .08, .06, .02, .02, .02, .02], (3, 1)[L], True)
     for s in (-1, 1): p = prism(Polygon(R), [(0, 0), (.0, .018)] if L else [(.003, 0), (0, .003), (0, .017), (.003, .020)], B, B, B, sa=40); o += [q.xf(np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], float)).move(s * (w / 2 - .01) - .010) for q in flat(p)]
     o += [cbox((0, .055, .335), (w - .04, .20, .085), St, be), cbox((0, -.03, h - .040), (w - .04, .34, .018), St, .002 if L == 0 else 0)]                                   # head, cup rail tray

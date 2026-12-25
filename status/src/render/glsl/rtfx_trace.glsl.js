@@ -101,14 +101,14 @@ uniform vec3 uTintShop, uTintFacade; // what the panes let through
 layout(location=0) out vec4 o; layout(location=1) out vec4 oTop;
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy), p = cellPixel(c); o = oTop = vec4(0.); vec4 ray = texelFetch(uRays, c, 0); if (ray.w < .5) return;
-  vec3 d = glNormal(ray), P = surfaceAt(p), L = vec3(0.); float t = ray.z, share = fract(ray.w) / .499, lamps = 0.;
+  vec3 d = glNormal(ray), P = surfaceAt(p), L = vec3(0.); float t = ray.z, share = fract(ray.w) / .499, lamps = 0.; bool goes = ray.w > 1.9995;
   if (t > 0.) L = lastAt(P + d * t);
   else {
     vec3 V = normalize(uCamPos - P), q = rtStart(P, normalize(V + d)), W = vec3(1.), guess = vec3(0.); t = 6e4;
     for (int i = 0; i < 2; i++) { // the second time around: what a smooth thing in the mirror image mirrors itself
       RtHit h; rtNear = i == 0 ? freeWay(q, d) : 0.; bool hit = rtTrace(q, d, 900., h); vec3 tint = rtPane < h.t ? (q.y < 6.9 ? uTintShop : uTintFacade) : vec3(1.), l; float more = 0.;
       if (hit) {
-        vec3 X = q + d * h.t; float k = uTrace.y * uTrace.z < .5 ? 0. : seen(X, h); bool top = i == 0 && share > .002 && h.mat >= 0 && (h.office & 32768) != 0 && h.n.y < -.5 && abs(X.y - uPlane.y) < .7; if (i == 0) t = max(h.t, .02);
+        vec3 X = q + d * h.t; float k = uTrace.y * uTrace.z < .5 ? 0. : seen(X, h); bool top = i == 0 && share > .002 && h.mat >= 0 && (h.office & 32768) != 0 && h.n.y < -.5 && abs(X.y - uPlane.y) < .7; if (i == 0) { t = max(h.t, .02); if (h.inst >= 0) { uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); goes = (I.z & 65536u) != 0u; } } // a car that drives (goes() in rt/index.js)
         if (top) { lamps = luma(rtDim(h.office & 32767, int(uPlane.z)) * tint); rtNoLamps = hash12(gl_FragCoord.xy + float(uFrame & 63) * 17.) < share; }
         l = k < 1. || top ? rtShade(h, q, d) * tint : vec3(0.); rtNoLamps = false; more = k < 1. && rtPane > h.t ? 1. - k : 0.; if (k > 0.) { vec3 e = lastAt(X); if (!top || (abs(h.ao * 255. - 254.) > .5 && luma(e) < 2.5 * luma(l))) l = mix(l, e, k); } // the last picture shows the lamps, too, and everything that things mirror
         q = X + h.n * .003; }
@@ -117,5 +117,5 @@ void main() {
       W = rtGlossF * more; guess = rtGlossL; d = reflect(d, h.n); // without the width of the lobe: its noise would show in a screen, where nothing is averaged
     }
   }
-  if (!(L.x + L.y + L.z >= 0.)) L = vec3(0.); L = min(L, vec3(6e4)); o = vec4(L * min(1., uTrace.x / max(luma(L), 1e-9)), ray.w > 1.9995 ? -t : t); oTop = vec4(lamps);
+  if (!(L.x + L.y + L.z >= 0.)) L = vec3(0.); L = min(L, vec3(6e4)); o = vec4(L * min(1., uTrace.x / max(luma(L), 1e-9)), goes ? -t : t); oTop = vec4(lamps);
 }`;

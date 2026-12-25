@@ -9,7 +9,7 @@
  "man_talk": {"glb": "assets/people/man_talk.glb", "size": [0.634, 0.514, 1.746], "pose": "stand", "tags": ["man", "smart", "talk", "kippa"]},
  "woman_talk": {"glb": "assets/people/woman_talk.glb", "size": [0.492, 0.421, 1.721], "pose": "stand", "tags": ["woman", "casual", "talk", "cup"]},
  "woman_scarf": {"glb": "assets/people/woman_scarf.glb", "size": [0.457, 0.42, 1.644], "pose": "stand", "tags": ["woman", "scarf", "bag"]},
- "woman_old": {"glb": "assets/people/woman_old.glb", "size": [0.625, 0.385, 1.589], "pose": "stand", "tags": ["woman", "older", "bag"]},
+ "woman_old": {"glb": "assets/people/woman_old.glb", "size": [0.626, 0.385, 1.589], "pose": "stand", "tags": ["woman", "older", "bag"]},
  "man_stand": {"glb": "assets/people/man_stand.glb", "size": [0.523, 0.555, 1.757], "pose": "stand", "tags": ["man", "casual", "listen"]},
  "woman_dress": {"glb": "assets/people/woman_dress.glb", "size": [0.581, 0.378, 1.694], "pose": "stand", "tags": ["woman", "dress", "smart"]},
  "scooter": {"glb": "assets/people/scooter.glb", "size": [0.708, 0.634, 1.952], "pose": "ride", "tags": ["man", "scooter", "backpack"]},

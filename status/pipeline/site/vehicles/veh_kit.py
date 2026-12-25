@@ -365,10 +365,10 @@ class Lattice:
 
 
 def mend(Q, T, P, N, sg):
-    """triangles that face the wrong way in space: swap the diagonal with the neighbour across their longest edge; slivers that no swap turns round are dropped"""
+    """triangles that face the wrong way in space or have no area in the chart: swap the diagonal with the neighbour across their longest edge; slivers that no swap turns round are dropped"""
     T = T.copy(); A2 = lambda t: cross2(Q[t[:, 1]] - Q[t[:, 0]], Q[t[:, 2]] - Q[t[:, 0]]); G = lambda t: np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]]) * sg; ok = lambda t: np.sum(G(t) * N[t].sum(1), 1)
     for _ in range(12):
-        bad = np.nonzero(ok(T) <= 0)[0]
+        flat = A2(T) <= 1e-10; bad = np.nonzero((ok(T) <= 0) | flat)[0]
         if not len(bad): return T
         own = {}
         for i, t in enumerate(T.tolist()):
@@ -383,7 +383,7 @@ def mend(Q, T, P, N, sg):
                 d = next(x for x in T[o].tolist() if x != a and x != b); new = np.array([[a, d, c], [d, b, c]])
                 if (A2(new) > 1e-12).all():
                     v = ok(new); q = v.min()
-                    if q > min(ok(T[[i, o]])) and (best is None or q > best[0]): best = q, o, new
+                    if (flat[i] or q > min(ok(T[[i, o]]))) and (best is None or q > best[0]): best = q, o, new
             if best: T[i], T[best[1]] = best[2]; used |= {i, best[1]}; n += 1
         if not n: break
     f = np.linalg.norm(G(T), axis=1) / np.maximum(np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2).max(1), 1e-9); return T[~((ok(T) <= 0) & (f < .0012))]
@@ -506,9 +506,9 @@ class Shell:
                     if miss.any(): bad = True; m = (r + np.roll(r, -1, 0)) / 2; NR.append(np.concatenate([[x, y] if z else [x] for x, y, z in zip(r, m, miss)]))
                     else: NR.append(r)
                 if bad and t < 15: R = NR; W = [lat.uv(r) for r in R]; continue
-                A, B, C = U[T[:, 0]], U[T[:, 1]], U[T[:, 2]]; ar = cross2(B - A, C - A); c = (A + B + C) / 3; k = Polygon(W[0] @ sk, [w @ sk for w in W[1:]]); k = k if k.is_valid else k.buffer(0); T = T[(np.abs(ar) > 1e-9) & shapely.contains_xy(k, c[:, 0], c[:, 1])]; A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = cross2(B - A, C - A); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[np.abs(ar) > 1e-10]; o = np.cumsum([0] + [len(r) for r in R])
+                A, B, C = U[T[:, 0]], U[T[:, 1]], U[T[:, 2]]; ar = cross2(B - A, C - A); c = (A + B + C) / 3; k = Polygon(W[0] @ sk, [w @ sk for w in W[1:]]); k = k if k.is_valid else k.buffer(0); T = T[(np.abs(ar) > 1e-9) & shapely.contains_xy(k, c[:, 0], c[:, 1])]; A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = cross2(B - A, C - A); T = np.where((ar > -1e-10)[:, None], T, T[:, ::-1]); flat = np.abs(ar) <= 1e-10; o = np.cumsum([0] + [len(r) for r in R])      # flat = three points on one line of the chart: no area there, but one on the curved skin; mend() swaps them away
                 # triangles that face the wrong way in space (long and thin, where the chart sees the surface at a flat angle): split their longest edge, drop what stays thin
-                P, N = s.eval(lat.ch, Q); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * (-1 if lat.ch == "w" else 1); E3 = np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2); hgt = np.linalg.norm(f, axis=1) / np.maximum(E3.max(1), 1e-9); fl = np.sum(f * N[T].sum(1), 1) <= 0; w = np.nonzero(fl & (hgt > 2 * tol))[0]
+                P, N = s.eval(lat.ch, Q); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * (-1 if lat.ch == "w" else 1); E3 = np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2); hgt = np.linalg.norm(f, axis=1) / np.maximum(E3.max(1), 1e-9); fl = (np.sum(f * N[T].sum(1), 1) <= 0) & ~flat; w = np.nonzero(fl & (hgt > 2 * tol))[0]
                 if not len(w) or t > 6:
                     T = mend(Q, T, P, N, -1 if lat.ch == "w" else 1)
                     if lat.fine: T = align(Q, T, P, N, -1 if lat.ch == "w" else 1, lambda a, b: s.stray(lat.ch, Q, P, N, a, b))
@@ -528,7 +528,7 @@ class Shell:
                 P, N = s.eval(lat.ch, Q); e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); u, inv, cnt = np.unique(e, axis=0, return_inverse=True, return_counts=True); inv = inv.reshape(3, -1); m = (Q[u[:, 0]] + Q[u[:, 1]]) / 2; er = np.degrees(np.arccos(np.clip(np.sum(unit(N[u[:, 0]] + N[u[:, 1]]) * s.eval(lat.ch, m)[1], 1), -1, 1))); l = np.linalg.norm(P[u[:, 0]] - P[u[:, 1]], axis=1); er *= np.where(P[u[:, 0], 2] + P[u[:, 1], 2] < 2 * lat.dull, .4, 1) * np.clip(l / .035, .3, 1)
                 if shift: be = np.degrees(np.arccos(np.clip(np.sum(N[u[:, 0]] * N[u[:, 1]], 1), -1, 1))) / np.maximum(l, 1e-6); bt = be[inv].max(0); bo = np.zeros(len(u)); np.maximum.at(bo, inv.reshape(-1), np.tile(bt, 3)); er /= np.clip(bo * shift / thr, low, 1)
                 er = np.maximum(er, thr * 1.01 * (np.linalg.norm(s.pos(lat.ch, m) - (P[u[:, 0]] + P[u[:, 1]]) / 2, axis=1) > off * np.where(P[u[:, 0], 2] + P[u[:, 1], 2] < 2 * lat.dull, 2, 1)))      # and where the face itself strays from the skin
-                for x0, z0, x1, z1 in lat.calm: er[(m[:, 0] > x0) & (m[:, 0] < x1) & (m[:, 1] > z0) & (m[:, 1] < z1)] *= .3      # pressed recesses
+                for x0, z0, x1, z1 in lat.calm: er[(m[:, 0] > x0) & (m[:, 0] < x1) & (m[:, 1] > z0) & (m[:, 1] < z1)] *= .5      # pressed recesses
                 er[(cnt < 2) | (l < small)] = 0        # small features may be coarser than large smooth faces
                 w = np.argmax(er[inv], 0); j = np.unique(inv[w, np.arange(len(w))][er[inv].max(0) > thr])
                 if not len(j): break
@@ -546,14 +546,16 @@ class Shell:
                 pts = ins[ok]
             else: pts = ins
         for _ in range(9):
-            Q = np.concatenate([*R, pts]) if len(pts) else np.concatenate(R); T = np.array([[0, 1, 2]]) if len(Q) == 3 else Delaunay(Q * S, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); have = set((E[:, 0] * 1000003 + E[:, 1]).tolist()); o = 0; bad = False; NR = []
-            for r in R:
-                n = len(r); a = np.arange(o, o + n); b = np.r_[a[1:], o]; key = np.minimum(a, b) * 1000003 + np.maximum(a, b); miss = np.array([x not in have for x in key.tolist()]); o += n
+            Q = np.concatenate([*R, pts]) if len(pts) else np.concatenate(R); T = np.array([[0, 1, 2]]) if len(Q) == 3 else Delaunay(Q * S, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; o = np.cumsum([0] + [len(r) for r in R]); T, there = force(Q * S, T, np.concatenate([np.stack([np.arange(a, b), np.r_[np.arange(a + 1, b), a]], 1) for a, b in zip(o[:-1], o[1:])])); bad = False; NR = []
+            for r, a, b in zip(R, o[:-1], o[1:]):
+                miss = ~there[a:b]
                 if miss.any(): bad = True; m = (r + np.roll(r, -1, 0)) / 2; NR.append(np.concatenate([[x, y] if z else [x] for x, y, z in zip(r, m, miss)]))
                 else: NR.append(r)
             if not bad or _ == 8: break
             R = NR
-        A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = (B - A)[:, 0] * (C - A)[:, 1] - (B - A)[:, 1] * (C - A)[:, 0]; c = (A + B + C) / 3; ok = (np.abs(ar) > 1e-10) & shapely.contains_xy(p, c[:, 0], c[:, 1]); T = np.where((ar > 0)[:, None], T, T[:, ::-1])[ok]; o = np.cumsum([0] + [len(r) for r in R]); return Q, T, [np.arange(a, b) for a, b in zip(o[:-1], o[1:])]
+        A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = (B - A)[:, 0] * (C - A)[:, 1] - (B - A)[:, 1] * (C - A)[:, 0]; c = (A + B + C) / 3; flat = np.abs(ar) <= 1e-10; ok = flat | shapely.contains_xy(p, c[:, 0], c[:, 1]); T = np.where((ar > -1e-10)[:, None], T, T[:, ::-1])[ok]; o = np.cumsum([0] + [len(r) for r in R])
+        if flat.any(): P, N = s.eval(ch, Q); T = mend(Q, T, P, N, -1 if ch == "w" else 1); T = T[np.abs(cross2(Q[T[:, 1]] - Q[T[:, 0]], Q[T[:, 2]] - Q[T[:, 0]])) > 1e-10]
+        return Q, T, [np.arange(a, b) for a, b in zip(o[:-1], o[1:])]
 
     def skin(s, k, ch, g, m, pts=None, off=0.0, lip=None, lipm=None, open_=None, flip=False, tint=None, h=.03, tol=6e-4, ang=8.0, lmax=.25, out=False, bend=None):
         """panel(s) g (shapely, chart coordinates) of material m, `off` metres above the surface. lip = (r, d): edge rounded with r and turned in by d; open_(uv of edge middles) -> edges that stay open; out = rim stands up from the surface below (raised part)"""

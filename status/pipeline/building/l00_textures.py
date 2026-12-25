@@ -4,7 +4,7 @@
  bld_brick_tile   cream glazed 300 x 100 wall tiles in running bond (cafe)                       tile 1.2 m
  bld_zellige      hand-cut glazed 100 x 100 tiles, neutral: the colour comes from the material   tile 1.2 m
  bld_herringbone  oak boards 150 x 600 laid in herringbone, zigzag columns upright               tile 1.697 m
- bld_woodwool     coarse wood-wool boards 600 x 1200 between the beams of the lobby, neutral     tile 1.2 m
+ bld_woodwool     coarse wood-wool boards 1200 x 1200 between the beams of the lobby, neutral    tile 2.4 m
  bld_oak_boards   oak boards 64 mm with 11 mm grooves between them (lobby, meeting room)         tile 1.2 m across, 2.4 m along the grain
 Uses the authoring kit of the texture team (pipeline/textures/int/texkit.py); the boards are cut from the wood_oak set."""
 import sys
@@ -67,21 +67,22 @@ def bld_herringbone(tile=2 * .6 * 2 ** .5, w=.15, L=.6):
     return ids, horiz
 
 
-def bld_woodwool(tile=1.2):
-    """cement-bound wood wool, coarse grade as in the brochure: shredded spruce, flat curled ribbons 3-9 mm wide and 60-190 mm long, laid over each other in all directions, with dark holes between them"""
-    n = W; px = tile / n; r = rng("ww2"); H = np.full((n, n), -.0063, np.float32); tone = np.full((n, n), -.7, np.float32); q = np.linspace(0, 1, 13)
-    for g, k in enumerate((2700, 2500, 2000, 1300, 580)):                                                                                      # from the bottom to the top; every layer has fewer strands than the one below it
-        L = np.exp(r.uniform(np.log(.056), np.log(.19), k)); w = np.exp(r.normal(np.log(.0026), .32, k)).clip(.0014, .0047); st = (L / 12)[:, None]
-        a = r.uniform(0, 2 * np.pi, k)[:, None] + (r.normal(0, 8, k)[:, None] * q + r.normal(0, 13, k)[:, None] * (q * q / 2 - q ** 3 / 3)) * L[:, None]; a = (a[:, 1:] + a[:, :-1]) / 2; o = np.zeros((k, 1)); p = r.random((k, 2)) * tile
+def bld_woodwool(tile=2.4):
+    """cement-bound wood wool as the brochure draws it: flat curled ribbons 8-25 mm wide and 130-420 mm long, laid over each other in all directions; boards 1200 x 1200, so that the ribbons are seen from the floor of the lobby (one pixel = 7 to 11 mm)"""
+    n = W; px = tile / n; r = rng("ww5"); H = np.full((n, n), -.0070, np.float32); tone = np.full((n, n), -.18, np.float32); q = np.linspace(0, 1, 17)
+    for g, k in enumerate((3000, 2300, 1500, 900, 430)):
+        L = np.exp(r.uniform(np.log(.13), np.log(.42), k)); w = np.exp(r.normal(np.log(.0074), .30, k)).clip(.0040, .0125); st = (L / 16)[:, None]
+        a = r.uniform(0, 2 * np.pi, k)[:, None] + (r.normal(0, 6.5, k)[:, None] * q + r.normal(0, 14, k)[:, None] * (q * q / 2 - q ** 3 / 3)) * L[:, None]; a = (a[:, 1:] + a[:, :-1]) / 2; o = np.zeros((k, 1)); p = r.random((k, 2)) * tile
         X, Y = p[:, :1] + np.concatenate([o, np.cumsum(np.cos(a) * st, 1)], 1), p[:, 1:] + np.concatenate([o, np.cumsum(np.sin(a) * st, 1)], 1)
-        z = .0015 * g + r.uniform(-.0006, .0013, k)[:, None] + r.uniform(.0003, .0015, k)[:, None] * np.sin(q * np.pi * r.uniform(.7, 2.2, k)[:, None] + r.uniform(0, 6.28, k)[:, None])
-        R = w[:, None] * (.62 + .38 * np.abs(np.cos(q * r.uniform(1, 5, k)[:, None] + r.uniform(0, 3.14, k)[:, None]))) * np.minimum(1, 6 * np.minimum(q, 1 - q) + .55)                                                      # a ribbon that turns shows its narrow side
-        S = T.Strands(base=-1e3).draw(np.stack([X, Y, z], -1) / px, (R / px).astype(np.float32), flat=.42, pw=.36); ID = np.maximum(S.ID, 0); up = S.H * px > H; tone = np.where(up, (r.normal(0, .13, k) - .02 * (4 - g))[ID] + .05 * np.sin(S.V * 7 + ID * 1.7) + .04 * np.sin(S.V * 13 + ID), tone); H = np.where(up, S.H * px, H)
-    H = blur(H, .7) + 8e-5 * noise("wwf", tile / .0044, tile / .0016, .3)
-    u, v = (np.arange(n) + .5) * px, (n - np.arange(n) - .5) * px; e = np.minimum(np.abs(np.mod(u + .3, .6) - .3)[None], np.minimum(v, tile - v)[:, None]); edge = smooth(.0012, .0075, e); H = np.where(edge < 1, mix(np.minimum(H, -.004), H, edge), H).astype(np.float32)                              # joint between two boards: a shallow V
-    occ = ao(H, px, .014, 14, 14, 1.0); level = np.clip((H + .0035) / .0105, 0, 1); board = np.where(np.floor(u / .6) % 2 < 1, .025, -.025)[None]
-    g = .80 * np.exp(tone + board + .05 * noise("wwc", tile / .024, tile / .004, .9) + .03 * noise("ww1", 3, 40, 1.0)) * (.34 + .66 * level ** .8) * (.40 + .60 * occ) * (.45 + .55 * edge)
-    T.pack("bld_woodwool", np.repeat(g[..., None], 3, -1).astype(np.float32), np.full((n, n), .92, np.float32), H, occ=occ, tile=tile, mono=True, out=OUT / "bld_woodwool", note="strands 3-9 mm, boards 600 x 1200, neutral")
+        z = .0026 * g + r.uniform(-.0010, .0022, k)[:, None] + r.uniform(.0005, .0025, k)[:, None] * np.sin(q * np.pi * r.uniform(.7, 2.2, k)[:, None] + r.uniform(0, 6.28, k)[:, None])
+        R = w[:, None] * (.55 + .45 * np.abs(np.cos(q * r.uniform(1, 6, k)[:, None] + r.uniform(0, 3.14, k)[:, None]))) * np.minimum(1, 6 * np.minimum(q, 1 - q) + .5)
+        S = T.Strands(base=-1e3).draw(np.stack([X, Y, z], -1) / px, (R / px).astype(np.float32), flat=.40, pw=.36); ID = np.maximum(S.ID, 0); up = S.H * px > H
+        tone = np.where(up, (r.normal(0, .10, k) - .030 * (4 - g))[ID] + .04 * np.sin(S.V * 7 + ID * 1.7) + .03 * np.sin(S.V * 13 + ID), tone); H = np.where(up, S.H * px, H)
+    H = blur(H, .7 * T.SS / 2) + 8e-5 * noise("wwf", tile / .0088, tile / .0040, .3)
+    u, v = (np.arange(n) + .5) * px, (n - np.arange(n) - .5) * px; e = np.minimum(np.abs(np.mod(u + .6, 1.2) - .6)[None], np.abs(np.mod(v + .6, 1.2) - .6)[:, None]); edge = smooth(.0008, .0045, e); H = np.where(edge < 1, mix(np.minimum(H, -.002), H, edge), H).astype(np.float32)
+    occ = ao(H, px, .024, 14, 14, 1.0); level = np.clip((H + .0060) / .0185, 0, 1); board = r.normal(0, .02, 4)[(np.floor(u / 1.2).astype(int) % 2)[None] + 2 * (np.floor(v / 1.2).astype(int) % 2)[:, None]]
+    g = .80 * np.exp(tone + board + .03 * noise("wwc", tile / .05, tile / .010, .9) + .03 * noise("ww1", 3, 40, 1.0)) * (.68 + .32 * level ** .8) * (.70 + .30 * occ) * (.72 + .28 * edge)
+    T.pack("bld_woodwool", np.repeat(g[..., None], 3, -1).astype(np.float32), np.full((n, n), .92, np.float32), H, occ=occ, tile=tile, mono=True, out=OUT / "bld_woodwool", note="ribbons 8-25 mm, boards 1200 x 1200, neutral")
 
 
 def bld_oak_boards(tile=1.2, n=16, gap=.011, depth=.010):

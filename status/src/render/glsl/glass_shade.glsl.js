@@ -196,13 +196,13 @@ void main() {
     if (k > .01) { vec3 halo = textureLod(uSceneTex, scr, min(4., uSceneMips)).rgb; thr += k * .055 * (halo + L); mir *= 1. - .10 * k; far *= 1. - .10 * k; } }
 #endif
   vec3 c = mir + thr; if (s.dist > 20.) c = applyAerial(c, vW); c *= pull; mir *= pull; thr *= pull; vec3 thro = Tb * far;
-  // ---- two pictures slide over each other here, the history can follow only one. Following one drags the other along by v pixels: look up what would arrive here and take the smaller error (a smooth sky may slide over the lamps of a room, not the other way round)
+  // ---- two pictures slide over each other here, the history can follow only one. Following one drags the other along by v pixels: look up what would arrive here and take the smaller error (a smooth sky may slide over the lamps of a room, not the other way round). At half rate with the filled-in mirror image of that place: with the next traced pixel instead, every second row beside a bar would decide otherwise
   float cT = .05 * luma(thro), cM = .05 * luma(mir), dM = min(s.dist + hit, 6e4), dT = bg.a * toWorld; bool own = max(cover, mark) > .5; if (own) { cT = .3 * luma(cover > .5 ? thr : thro); dT = s.dist + (s.side < 0. ? -.05 : .1); }
   vec4 pa = uPrevViewProj * vec4(s.rd, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pm = pa * dM + pb, pt = pa * dT + pb, ps = pa * s.dist + pb; vec2 v = (pm.xy / pm.w - pt.xy / pt.w) * .5 * uResolution;
 #if QUALITY > 0
   if (dot(v, v) > .04) {
     if (!own) cT += luma(Tb * abs(textureLod(uSceneTex, scr + v / uResolution, 1.).rgb - bg.rgb));
-    if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + (uFrame >> 1)) & 1; vec4 g = traced(q); if (g.a != -1. && g.a != 0.) cM += pull * luma(R * abs(g.rgb - L)); } }
+    if (uGlassPar.x > 0.) { vec4 g = mirrorImage(px - ivec2(round(v))); if (g.a != -1. && g.a != 0.) cM += pull * luma(R * abs(g.rgb - L)); } }
 #endif
   float a = cM > cT ? 1. + dM : own ? 1. + dT : 1.;
   if (!own && S.x > 0.) { // where the chosen picture was one frame ago a bar may have stood. The raster misses a bar thinner than a pixel in some frames, and then its colour would be dragged across the pane: beside bars the history follows the pane itself

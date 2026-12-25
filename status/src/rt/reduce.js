@@ -3,7 +3,7 @@ const seq = n => Uint32Array.from({ length: n }, (_, i) => i), indexOf = p => p.
 export const triangles = p => (p.index ? p.index.length : p.position.length / 3) / 3;
 
 /** [{ t: triangle numbers, area, box }] of everything that hangs together by shared corners */
-function pieces(p) {
+export function pieces(p) {
   const I = indexOf(p), P = p.position, up = seq(P.length / 3), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }; for (let i = 0; i < I.length; i += 3) { const a = root(I[i]); up[root(I[i + 1])] = a; up[root(I[i + 2])] = a; }
   const map = new Map(); for (let i = 0; i < I.length; i += 3) {
     const r = root(I[i]); let q = map.get(r); if (!q) map.set(r, q = { t: [], area: 0, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] }); q.t.push(i / 3); const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3], e = [0, 1, 2].map(k => P[b + k] - P[a + k]), f = [0, 1, 2].map(k => P[c + k] - P[a + k]);

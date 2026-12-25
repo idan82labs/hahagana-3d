@@ -61,20 +61,14 @@
  },
  {
   "item": "trees in front of the lower storeys",
-  "what_is_missing": "Trees and plants of the plaza are not part of the baked light, the leaf textures are only stored compressed.",
-  "what_we_assumed": "Sky light in the lobby and on the first floor is up to about 10 % too high behind trees. Direct sun is not affected, its shadows are computed in the app. Plants inside the building and on the roof are in the bake as cards with half of their surface open.",
-  "confidence": 0.7
+  "what_is_missing": "Only the light of the ground floor and of the first floor knows the trees and the furniture of the plaza; the storeys above are computed with a free view.",
+  "what_we_assumed": "Tree crowns are cards with half of their surface open, without the colour of light that comes through the leaves. The highest crowns reach the second floor: sky light there is a few percent too high next to them.",
+  "confidence": 0.8
  },
  {
   "item": "light distribution of the lamps",
   "what_is_missing": "No photometric files (IES) of the real luminaires.",
   "what_we_assumed": "Spots and downlights shine as a round lobe with the beam angle of the lamp table and their lumen value, strips, panels, globes and shades shine evenly. The bright rim within one texel of a lamp (5 to 20 cm) is drawn flatter than it is.",
   "confidence": 0.7
- },
- {
-  "item": "rooms without a lamp",
-  "what_is_missing": "The shelter of core A on the ground floor has no lamp in the model. Its light is what comes through the door gap, a fraction of a lux, below the resolution of the light maps: coloured noise if the exposure is raised that far.",
-  "what_we_assumed": "Two lamps are planned for the next model of the ground floor; the room is then baked like the others.",
-  "confidence": 0.9
  }
 ]

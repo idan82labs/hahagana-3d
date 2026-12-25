@@ -1,17 +1,19 @@
 """Picture sets of the lobby furniture team (drawn here, nothing photographic): chalk menus, paintings, printed matter -> assets/tex/lobby_{chalk,art,print}, olive bark (lobby_bark) and a dark brown marble (lobby_marble).
 usage: status/tools/heavy python status/pipeline/furniture/furniture_lobby_textures.py [chalk art print bark marble] [--png]      (--png = only write the picture to the scratch folder)
 Pictures are drawn at 2048 (row 0 = top) and reduced by pipeline/textures/encode.py. REGIONS gives the UV rectangles (u0, v0, u1, v1; v up) used by the models."""
-import math, os, subprocess, sys, tarfile, tempfile
+import json, math, os, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 import cv2, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[1]; S = Path(os.environ.get("SCRATCH") or tempfile.gettempdir()) / "furniture_lobby"
 sys.path.insert(0, str(ROOT / "pipeline/textures")); sys.path.insert(0, str(HERE))
+import furniture_keys                   # legends of the keyboards
+MAT = json.loads((ROOT / "data/materials.json").read_text())
 N = 2048
 # pixel rectangles (x0, y0, x1, y1) in the 2048 picture, row 0 = top
 PX = {"chalk_wide": (0, 0, 2048, 1248), "chalk_tall": (0, 1256, 1184, 2048), "chalk_small": (1192, 1256, 2048, 2048),
       "art_a": (0, 0, 2048, 1463), "art_b": (0, 1471, 860, 2048), "art_c": (868, 1471, 2048, 2048),
-      "dir": (0, 0, 1860, 744), "cover_a": (0, 752, 440, 1337), "cover_b": (448, 752, 888, 1337), "cover_c": (896, 752, 1336, 1337), "caption": (1344, 752, 1860, 1010), "open": (1344, 1018, 1860, 1337),
+      "dir": (0, 0, 1860, 744), "cover_a": (0, 752, 440, 1337), "keys": furniture_keys.BOX, "cover_c": (896, 752, 1336, 1337), "caption": (1344, 752, 1860, 1010), "open": (1344, 1018, 1860, 1337),
       "mag": (0, 1356, 512, 2036), "bag": (1040, 1356, 1400, 1876), "card": (1408, 1356, 1868, 1636), "label": (1408, 1644, 1868, 1876), "spines": (1868, 0, 2048, 1344), "aio": (1040, 1884, 1400, 2036), "caption_b": (1408, 1884, 1868, 2036), "white": (1880, 1400, 2036, 1560), "dark": (1880, 1572, 2036, 1732), "kraft": (1880, 1744, 2036, 1904)}
 CARDS = {"choc": ("עוגת שוקולד", "28"), "vanilla": ("עוגת וניל", "26"), "tart": ("טארט פירות", "22"), "muffin": ("מאפינס", "16"), "sandwich": ("כריך הבית", "34"), "cookie": ("עוגיות", "12")}      # price cards, three rows of two, below them two more jar labels
 PX.update({f"card_{k}": (520 + i % 2 * 256, 1356 + i // 2 * 172, 520 + i % 2 * 256 + 250, 1356 + i // 2 * 172 + 152) for i, k in enumerate(CARDS)}); PX.update(label_coffee=(520, 1880, 770, 2006), label_sugar=(776, 1880, 1026, 2006))
@@ -71,7 +73,7 @@ def put(name, alb, nrm, ao, rough, hgt, r0, png):
     a = np.where(alb <= .0031308, alb * 12.92, 1.055 * np.maximum(alb, 1e-9) ** (1 / 2.4) - .055); cv2.imwrite(str(S / f"tex/{name}.png"), np.round(np.clip(a, 0, 1)[:, :, ::-1] * 255).astype(np.uint8)); cv2.imwrite(str(S / f"tex/{name}_n.png"), np.round((nrm[:, :, ::-1] * .5 + .5) * 255).astype(np.uint8))
     if png: return
     from encode import mips, encode_set
-    encode_set(name, mips(alb, nrm, ao, rough, hgt, r0), rdo=1.0)
+    encode_set(name, mips(alb, nrm, ao, rough, hgt, r0), rdo=1.0, only=os.environ.get("ONLY") and os.environ["ONLY"].split(","))        # ONLY=albedo leaves the other maps alone
 
 
 # ------------------------------------------------------------------ chalk
@@ -219,12 +221,10 @@ def printset(png):
     A = np.ones((N, N, 3), np.float32); R = np.full((N, N), .5, np.float32); H = np.full((N, N), .5, np.float32); rr = np.random.default_rng(2); im = Image.new("RGB", (N, N), "#d9d4c9"); d = ImageDraw.Draw(im); d.rectangle([0, 0, 1864, 748], fill="#efe9dc")
     txt = {**{f"o{i}": (f"משרד {i}", f"Office {i}") for i in (*range(1, 19), 2.1, 8.1)}, "clinics": ("מרפאות וקליניקות", "Clinics"), "retail": ("מסחר", "Retail"), "cafe": ("בית קפה", "Café"), "lobby": ("לובי", "Lobby"), "roof": ("גג", "Rooftop")}
     for k, (hb, en) in txt.items(): c, w = PLATES[k]; x, y = c % 5 * CW, c // 5 * CH; text(im, (x + w * CW - 24, y + 79), hb, "assistant", 700, 52, "#1f1a14", "r", 0); text(im, (x + (12 if "." in en else 24), y + 76), en, "manrope", 600, 23 if "." in en else 27, "#5a5042", "l", 0)
-    # three book covers: arcs, horizon, grid of light
+    # two book covers: arcs, horizon
     x0, y0, x1, y1 = PX["cover_a"]; d.rectangle([x0, y0, x1, y1], fill="#e8e1d3"); c = (x0 + x1) / 2
     for q, col in ((190, "#bd7f60"), (145, "#d9b295"), (100, "#2f3c47"), (56, "#c99d57")): d.pieslice([c - q, y0 + 330 - q, c + q, y0 + 330 + q], 180, 360, fill=col); d.rectangle([c - q, y0 + 329, c + q, y0 + 430], fill=col)
     text(im, (x0 + 34, y0 + 92), "FORM", "manrope", 800, 66, "#22262a", "l", 8); text(im, (x0 + 34, y1 - 52), "stone / light / space", "manrope", 500, 25, "#4c4a45")
-    x0, y0, x1, y1 = PX["cover_b"]; d.rectangle([x0, y0, x1, y1], fill="#26323d"); text(im, (x0 + 36, y1 - 98), "INTERIORS", "manrope", 700, 54, "#e4d6b6", "l", 5); text(im, (x0 + 36, y1 - 50), "rooms for work", "manrope", 500, 27, "#b9ab8c")
-    for q in range(9): d.line([(x0 + 40 + q * 45, y0 + 50), (x0 + 40 + q * 45, y0 + 400 - 34 * abs(4 - q))], fill="#c9a45c", width=5)
     x0, y0, x1, y1 = PX["cover_c"]; d.rectangle([x0, y0, x1, y1], fill="#f3f1ec"); d.rectangle([x0 + 36, y0 + 40, x1 - 36, y0 + 400], fill="#9db0ad"); d.polygon([(x0 + 36, y0 + 400), (x0 + 36, y0 + 280), (x0 + 170, y0 + 220), (x0 + 300, y0 + 290), (x1 - 36, y0 + 200), (x1 - 36, y0 + 400)], fill="#5b7472"); d.polygon([(x0 + 36, y0 + 400), (x0 + 36, y0 + 345), (x0 + 220, y0 + 300), (x1 - 36, y0 + 350), (x1 - 36, y0 + 400)], fill="#33494a"); text(im, (x0 + 36, y0 + 478), "HORIZON", "manrope", 800, 56, "#26323d", "l", 3); text(im, (x0 + 36, y0 + 530), "landscape & architecture", "manrope", 500, 25, "#5c6467")
     x0, y0, x1, y1 = PX["caption"]; d.rectangle([x0, y0, x1, y1], fill="#fbfaf6"); text(im, (x1 - 36, y0 + 84), "ללא כותרת", "assistant", 700, 50, "#1f2224", "r"); text(im, (x1 - 36, y0 + 140), "שמן על בד", "assistant", 500, 36, "#5c5f61", "r"); text(im, (x0 + 36, y0 + 196), "Untitled, oil on canvas", "manrope", 500, 31, "#5c5f61")
     x0, y0, x1, y1 = PX["open"]; d.rectangle([x0, y0, x1, y1], fill="#22262a"); c = (x0 + x1) / 2; text(im, (c, y0 + 150), "פתוח", "assistant", 700, 120, "#f1ece1", "c", 3); text(im, (c, y0 + 250), "OPEN", "manrope", 700, 66, "#c9a45c", "c", 14)
@@ -244,7 +244,9 @@ def printset(png):
     x0, y0, x1, y1 = PX["aio"]; d.rectangle([x0, y0, x1, y1], fill="#c9a45c"); x0, y0, x1, y1 = PX["caption_b"]; d.rectangle([x0, y0, x1, y1], fill="#fbfaf6"); text(im, (x1 - 26, y0 + 58), "לולאה", "assistant", 700, 46, "#1f2224", "r"); text(im, (x1 - 26, y0 + 112), "אבן", "assistant", 500, 34, "#5c5f61", "r"); text(im, (x0 + 26, y0 + 110), "Loop, stone", "manrope", 500, 30, "#5c5f61")
     for n, c in (("white", "#f4f2ec"), ("dark", "#1d1f22"), ("kraft", "#b98f61")): d.rectangle(PX[n], fill=c)
     A = lin(np.asarray(im, np.float32) / 255).copy(); L = A.mean(2); x0, y0, x1, y1 = PX["dir"]; m = cv2.GaussianBlur((L < .25).astype(np.float32), (0, 0), 1.0); H[y0:y1, x0:x1] = .5 - .35 * m[y0:y1, x0:x1]; R[y0:y1, x0:x1] = .36 + .25 * m[y0:y1, x0:x1]; f = cv2.GaussianBlur(rr.standard_normal((N, N)).astype(np.float32), (0, 0), 1.3); f /= f.std()
-    x0, y0, x1, y1 = PX["kraft"]; A[y0:y1, x0:x1] *= (1 + .045 * f[y0:y1, x0:x1])[..., None]; A *= (1 + .006 * f)[..., None]; put("lobby_print", np.clip(A, 0, 1), normal_from(H, 1.0), np.ones((N, N), np.float32), R, H, .5, png)
+    x0, y0, x1, y1 = PX["kraft"]; A[y0:y1, x0:x1] *= (1 + .045 * f[y0:y1, x0:x1])[..., None]; A *= (1 + .006 * f)[..., None]
+    x0, y0, x1, y1 = PX["keys"]; m = furniture_keys.draw(text)[..., None]; A[y0:y1, x0:x1] = lin(srgb("#d5d8da")) * m + np.array(MAT["plastic_black"]["avg"], np.float32) * (1 - m)        # key tops: the mean colour of plastic_black, light print
+    put("lobby_print", np.clip(A, 0, 1), normal_from(H, 1.0), np.ones((N, N), np.float32), R, H, .5, png)
 
 
 # ------------------------------------------------------------------ olive bark (tiles both ways, 0.5 m)

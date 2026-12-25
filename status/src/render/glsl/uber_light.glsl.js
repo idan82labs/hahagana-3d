@@ -286,7 +286,7 @@ float contactDetail(vec3 ng, float ssao, float foot) {
 }
 #endif
 
-float rtfxWay = 0.; // for main(): way of a dominant mirror image
+float rtfxWay = 0., rtfxGoes = 0.; // for main(): way of a dominant mirror image; how much of the pixel is the mirror image of something that drives
 /** occlusion together with the light that a surface throws into its own hollows. In the relief of the material that share is smaller than its colour says: yarn and pores let the light in instead of throwing it back */
 vec3 bounceAO(Surf s, float large) { return multiBounceAO(s.micro, min(s.alb, vec3(mix(.6, .3, smoothstep(.3, .5, s.sheen))))) * multiBounceAO(large, s.alb); }
 vec3 shade(Surf s, vec3 V, float dist) {
@@ -297,7 +297,7 @@ vec3 shade(Surf s, vec3 V, float dist) {
   vec3 R0 = reflect(-V, s.N), Lo = vec3(0.);
   int taps = 1; vec3 Ta = vec3(0.); if (s.aniso > .05) { taps = FAN; Ta = normalize(s.T - s.N * dot(s.T, s.N)); }
 #if QUALITY >= 1 && !defined(FOLIAGE) && !defined(PURE_ENV)
-  if (taps > 1 && uRtfxOn.x > 0. && uObj.z < .5 && glBase(s.own.x, s.own.y) > .95 && texelFetch(uRtfx, ivec3(ivec2(gl_FragCoord.xy), 0), 0).a > 0.) taps = 1; // the ray-traced mirror image takes its place
+  if (taps > 1 && uRtfxOn.x > 0. && uObj.z < .5 && glBase(s.own.x, s.own.y) > .95 && texelFetch(uRtfx, ivec3(ivec2(gl_FragCoord.xy), 0), 0).a != 0.) taps = 1; // the ray-traced mirror image takes its place
 #endif
   vec3 R = dominantDir(s.N, R0, s.rough), Rc = reflect(-V, s.coatN); vec2 ab = envBRDF(NoV, s.rough); vec3 ms = msCompensation(s.F0, ab), Fr = specAlbedo(s.F0, ab), diff = s.alb * (1. - s.metal) * (1. - max3(Fr));
   float sh = s.sheen > 0. ? s.sheen * sheenAlbedo(NoV, max(s.rough, .3)) : 0.; vec3 shCol = sqrt(s.alb); /* what one fibre of the fuzz throws back: light in a cloth meets many of them before it leaves again, which squares it. White fuzz made dark cloth two to three times too light */ float base = 1. - sh;
@@ -382,9 +382,9 @@ vec3 shade(Surf s, vec3 V, float dist) {
   if (uRtfxOn.y + uRtfxOn.z > 0. && uObj.z < .5) { ivec2 p = ivec2(gl_FragCoord.xy); vec4 x = texelFetch(uRtfx, ivec3(p, 2), 0); sunLit = x.x; // ray-traced light (rtfx.js): contact shadow of the sun; what the plain surface gathers takes the place of the maps, bent by the relief
     if (uRtfxOn.y > 0.) { vec4 g = texelFetch(uRtfx, ivec3(p, 1), 0); if (g.a > 0.) { vec3 a, b; glBasis(s.Ng, a, b); vec3 e = g.rgb * clamp(dot(s.N, s.Ng) + dot(x.yz, vec2(dot(s.N, a), dot(s.N, b))), .1, 2.5) * bounceAO(s, mix(1., ssao, .3)) * fine + rtfxLamp * mao;
       Lr *= mix(1., clamp(luma(e) / max(luma(E), 1e-6), .15, 2.), .7 * g.a); E = mix(E, e, g.a); } } }
-  if (uRtfxOn.x > 0. && uObj.z < .5) { vec4 t = texelFetch(uRtfx, ivec3(ivec2(gl_FragCoord.xy), 0), 0); if (t.a > 0.) { // ray-traced mirror image of the glossiest layers (rtfx.js); large things already hide each other in it, only the relief of the material is left to do
+  if (uRtfxOn.x > 0. && uObj.z < .5) { vec4 t = texelFetch(uRtfx, ivec3(ivec2(gl_FragCoord.xy), 0), 0); if (t.a != 0.) { // ray-traced mirror image of the glossiest layers (rtfx.js); large things already hide each other in it, only the relief of the material is left to do
     float vb = glBase(s.own.x, s.own.y), vc = s.coat > .01 ? glValid(s.own.y) : 0.; Lr = mix(Lr, t.rgb * specOcclusion(NoV, s.micro, s.rough), vb); Lc = mix(Lc, t.rgb, vc);
-    vec3 m = (Fr * Lr * vb * base + Fc * Lc * vc), all = m + diff * E * INV_PI * base; if (min(vb > 0. ? s.rough : 1., vc > 0. ? s.coatRough : 1.) < .22 && luma(m) > .55 * luma(all)) rtfxWay = t.a; } }
+    vec3 m = (Fr * Lr * vb * base + Fc * Lc * vc), all = m + diff * E * INV_PI * base; float r = min(vb > 0. ? s.rough : 1., vc > 0. ? s.coatRough : 1.), k = luma(m) / max(luma(all), 1e-9); if (t.a < 0.) rtfxGoes = smoothstep(.03, .15, -k * t.a) * mix(1., .9, smoothstep(.1, .3, r)); else if (r < .22 && k > .55) rtfxWay = t.a; } }
 #endif
   Lo += (diff * E * INV_PI + Fr * Lr) * base + sh * (1. - Fc) * shCol * E * INV_PI + Fc * Lc;
 
@@ -415,13 +415,17 @@ vec3 shade(Surf s, vec3 V, float dist) {
   }
   Lo *= mix(1., s.cavity, .8);
   // ---- emission
-  if (s.channel >= 0) { float k = s.channel < 4 ? uLampA[s.channel] : uLampB[s.channel - 4], n = mt(3).x < -.5 && mt(6).z > 0. ? max(mt(6).z, 1.) : 0.; // n: exponent of a lamp with a beam, in the free column of rows without texture
+  if (s.channel >= 0) { float k = s.channel < 4 ? uLampA[s.channel] : uLampB[s.channel - 4], own = mt(3).x < -.5 ? mt(6).z : 0., n = own > 0. ? max(own, 1.) : 0.; vec3 tone = vec3(1.); // own: free column of rows without texture: exponent of a lamp with a beam; below 0 a dish that is lit by the ring at its rim, by the length of its section (m)
     if (s.channel == 0) k *= vInst.x > 0. && vInst.x < .2 ? step(max3(s.emit) + 1e3 * n, 8.) : vInst.x; // dimmer below .2: a room lit by its desk lamps only, ceiling lamps (rows above 8 knits or with a beam) stay dark
     if (s.channel == 2 && s.Ng.y < -.5) k *= balconyDisc(vLoc, vIds.z);     // lamps in the soffits: not every tenant has them on
     if (s.channel == 7 && (vIds.w & 8) != 0) k = 0.;                                          // parked: lights off
     if (s.channel < 2 || s.channel == 5) { // rooms and shops: opal glass and diffusers get darker towards the rim, so a globe looks round and a panel is no flat white patch; a lamp with a beam dazzles only inside of it. The flux stays the same
-      float m = max(dot(s.Ng, V), .02), opal = .51 + .85 * pow(m, 1.5); k *= n > 0. ? .47 * (n + 1.) * pow(m, n - 1.) + .06 * opal : opal; }
-    Lo += s.emit * (s.channel == 0 ? lampTint() : s.channel == 6 ? mix(vec3(1.32, .93, .6), vec3(1.), saturate(uLampB.z * 1.34 - .34)) /* dimmed monitors turn to a warmer white, as real ones do */ : vec3(1.)) * k; }
+      float m = max(dot(s.Ng, V), .02), opal = .51 + .85 * pow(m, 1.5), warm = 0.;
+      if (own < 0.) { float q = min(vUv.y / -own, 1.); q *= q; k *= .147 + .235 * q + 4.41 * q * q * q * q * q; warm = 1. - q; } // away from the ring its light has met the brass several times: darker and more golden
+      else if (n > 0. && n < 1.2) { k *= opal; warm = .4 - m * m; }                                                          // globe: in the middle the bulb shines through, at the rim the way through the glass is long and takes the blue
+      else k *= n > 0. ? .47 * (n + 1.) * pow(m, n - 1.) + .06 * opal : opal;
+      if (warm != 0.) { vec3 c = max(s.emit, vec3(1e-6)); tone = pow(c / max3(c), vec3(warm)); tone *= luma(c) / luma(c * tone); } }
+    Lo += s.emit * tone * (s.channel == 0 ? lampTint() : s.channel == 6 ? mix(vec3(1.32, .93, .6), vec3(1.), saturate(uLampB.z * 1.34 - .34)) /* dimmed monitors turn to a warmer white, as real ones do */ : vec3(1.)) * k; }
   return Lo;
 }
 `;

@@ -137,7 +137,7 @@ export async function create(ctx) {
     light(); U.uSize.value = Math.max(2.6, 2.6 * G.uResolution.value.y / 1080); const s = [U.uFarT.value.x.toFixed(3), U.uFarT.value.w.toFixed(2), U.uFarSun.value.x.toFixed(2), ctx.store?.get?.('weather'), Math.round(6 * Math.log2(seen + 1e-7))].join(); if (s !== sig) { sig = s; panoDirty = true; } mirrorBand(dt);
     if (traffic) { traffic.update(G.uTime.value); moving.geometry.attributes.aP.needsUpdate = true; if (U.uFarT.value.w > .01) traffic.lights(); }
   }
-  light(); ctx.sky?.invalidateEnv?.(); slim();
+  slim(); light(); ctx.sky?.invalidateEnv?.(); // slim() first: light() draws the shadows of the city, and an array that is already on the graphics card would stay here as well
   return { group, update, resize() {}, horizon, height, shadowScene: shade.scene, uniforms: U, materials: K, pano: () => panoRT, data: D, /** triangles per part: [drawn in the last frame, whole circle] */ stats: () => Object.fromEntries(parts.map((p, i) => { const g = p.mesh.geometry, n = g.isInstancedBufferGeometry ? g.instanceCount : 1; return [p.mesh.name.slice(4) + i, [Math.min(g.drawRange.count, g.index?.count || 0) / 3 * n, (p.ring ? p.ring.tris : (g.index?.count || 0) / 3) * n]]; })),
     dispose() { offEnv?.(); shade.dispose(); panoRT?.dispose(); mats.forEach(m => m.dispose()); disposables.forEach(d => d.dispose()); group.removeFromParent(); } };
 }

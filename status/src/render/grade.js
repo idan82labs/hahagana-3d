@@ -1,5 +1,5 @@
 // Display transform: contrast-adaptive sharpening -> glare -> local exposure -> vignette -> white balance -> AgX (Rec.2020 working space) -> look -> sRGB -> dither.
-// Two looks are blended by sun elevation: day (neutral-warm, crisp) and blue hour (saturated blues, warm lights kept warm, deep but open shadows).
+// Three looks are blended by sun elevation: day (neutral-warm, crisp), low sun (golden, softer) and blue hour (saturated blues, warm lights kept warm, deep but open shadows).
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { COMMON } from './glsl/common.glsl.js';
@@ -43,22 +43,23 @@ void main() {
 }`;
 
 export const LOOKS = {
-  day:  { look: [1.3, 1.25, .55, 1.05], gain: [.94, 1.01, 1.06], tint: [0, 0, .002, 0] },   // low sun stays golden; at high sun the gain is gone and the balance follows the light, see white.js
+  day:  { look: [1.5, 1.15, .7, 1.05], gain: [.94, 1.01, 1.06], tint: [0, 0, .002, 0] },    // sun above 14 degrees: deep shade, crisp edges, white walls below white; at high sun the gain is gone and the balance follows the light, see white.js
+  low:  { look: [1.3, 1.25, .55, 1.05], gain: [.94, 1.01, 1.06], tint: [0, 0, .002, 0] },   // sun below 5 degrees: stays golden, the shade stays open
   dusk: { look: [1.27, 1.34, .55, 1.05], gain: [1, 1, 1], tint: [-.003, 0, .006, .4] },
   room: { look: [1.25, 1.18, .4, 1.05], tint: [0, 0, 0, .4] },                             // offices and shops, day and night: the balance comes from the light of the room, see white.js; lamps reach white and keep a breath of their colour
-  hall: { look: [1.25, 1.3, .35, 1.05], tint: [0, 0, 0, .4] },                              // lobby and halls: the richer colours of the brochure
+  hall: { look: [1.3, 1.28, .35, 1.05], tint: [0, 0, 0, .4] },                              // lobby and halls: the richer colours of the brochure
 };
 export function createGrade(gfx) {
   const m = gfx.material('grade', FRAG, { uSrc: { value: null }, uBloom: { value: null }, uBloomOn: { value: 0 }, uLocal: { value: null }, uLocalRange: { value: new THREE.Vector2() }, uRoom: { value: new THREE.Vector4() }, uShoulder: { value: new THREE.Vector4() }, uLook: { value: new THREE.Vector4() }, uFx: { value: new THREE.Vector4(.7, .1, 1.78, 0) }, uWhite: { value: new Float32Array(9) }, uTint: { value: new THREE.Vector4() }, uPx: { value: new THREE.Vector2() }, uBurn: { value: new THREE.Vector4() }, uScatter: gfx.bloomScatter });
   let T, elevation = null; gfx.ctx.events?.addEventListener('sun', e => { elevation = e.detail?.elevation ?? null; }); const mix = (a, b, t) => a + (b - a) * t, gain = [1, 1, 1], white = createWhite(gfx.ctx);
   const self = {
-    sharpen: .7, vignette: .1, looks: LOOKS, /** white balance outside and inside, see white.js */ white, uniforms: m.uniforms, /** null = follow the sun, 0 = day … 1 = blue hour */ dusk: null,
+    sharpen: .7, vignette: .1, looks: LOOKS, /** white balance outside and inside, see white.js */ white, uniforms: m.uniforms, /** null = follow the sun, 0 = day … 1 = blue hour */ dusk: null, /** share of the look of the high sun in this frame, the rest is low sun or evening */ high: 0,
     resize(w, h, targets) { T = targets; m.uniforms.uPx.value.set(1 / w, 1 / h); m.uniforms.uFx.value.z = w / h; },
     /** white balance and look for the place of the camera and the hour; before exposure.render, which asks whether the camera stands in a room */
     balance(cut = false) {
-      const u = m.uniforms, el = elevation ?? Math.asin(Math.min(1, Math.max(-1, G.uSunDir.value.y))) * 57.3 - (G.uSunE.value.x < 1e-3 ? 90 : 0), k = self.dusk ?? 1 - Math.min(1, Math.max(0, (el + 3) / 11)), a = LOOKS.day, b = LOOKS.dusk;
-      for (let i = 0; i < 3; i++) gain[i] = mix(a.gain[i], b.gain[i], k); u.uWhite.value.set(white.update(el, gain, G.uCamPos.value, G.uDt.value, cut || gfx.ctx.deterministic));
-      const r = LOOKS.room, h = LOOKS.hall, n = white.inside, c = white.common, L = i => mix(mix(a.look[i], b.look[i], k), mix(r.look[i], h.look[i], c), n), S = i => mix(mix(a.tint[i], b.tint[i], k), mix(r.tint[i], h.tint[i], c), n); u.uLook.value.set(L(0), L(1), L(2), L(3)); u.uTint.value.set(S(0), S(1), S(2), S(3));
+      const u = m.uniforms, el = elevation ?? Math.asin(Math.min(1, Math.max(-1, G.uSunDir.value.y))) * 57.3 - (G.uSunE.value.x < 1e-3 ? 90 : 0), k = self.dusk ?? 1 - Math.min(1, Math.max(0, (el + 3) / 11)), q = Math.min(1, Math.max(0, (el - 5) / 9)), high = self.high = self.dusk === null ? q * q * (3 - 2 * q) : 1 - self.dusk, b = LOOKS.dusk, a = (key, i) => mix(LOOKS.low[key][i], LOOKS.day[key][i], high);
+      for (let i = 0; i < 3; i++) gain[i] = mix(a('gain', i), b.gain[i], k); u.uWhite.value.set(white.update(el, gain, G.uCamPos.value, G.uDt.value, cut || gfx.ctx.deterministic));
+      const r = LOOKS.room, h = LOOKS.hall, n = white.inside, c = white.common, L = i => mix(mix(a('look', i), b.look[i], k), mix(r.look[i], h.look[i], c), n), S = i => mix(mix(a('tint', i), b.tint[i], k), mix(r.tint[i], h.tint[i], c), n); u.uLook.value.set(L(0), L(1), L(2), L(3)); u.uTint.value.set(S(0), S(1), S(2), S(3));
     },
     render(src, target, local = null) {
       const u = m.uniforms; u.uFx.value.x = self.sharpen; u.uFx.value.y = self.vignette; u.uSrc.value = src.texture; u.uBloom.value = T.bloom ? T.bloom.texture : src.texture; u.uBloomOn.value = T.bloom ? 1 : 0; if (local?.result) { u.uLocal.value = local.result; u.uLocalRange.value.fromArray(local.range); } else { u.uLocal.value = src.texture; u.uLocalRange.value.set(0, 0); } if (local?.burnt) u.uBurn.value.copy(local.burnt); else u.uBurn.value.set(0, 0, 0, 0); if (local) { u.uRoom.value.copy(local.state); u.uShoulder.value.fromArray(local.room); } else u.uRoom.value.set(0, 0, 0, 0); m.uniformsNeedUpdate = true; gfx.draw(m, target);

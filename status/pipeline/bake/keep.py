@@ -8,6 +8,8 @@ but handed out differently: another id, and the maps of all other storeys with t
 app: charts are matched by where they are in the building, then models (TEXCOORD_1, id) and atlas (boxes, faces, seams, both images) of the copy are changed together. If a chart has no counterpart of
 the same form, nothing is changed and the storey really has a new layout (exit code 1 when other storeys need this model, else 0).
 Surfaces of the app that the copy no longer has (something was closed in front of them) are no obstacle, their place stays empty.
+A facade that was trimmed a little after its light had been computed has kept its places triangle by triangle (adopt.py), but unwrap.py cuts its changed surfaces anew. If the copy is the very model of
+the app and only a few percent of it are concerned, the layout is made again around the places of the app, and its charts replace the new ones, with the texels that triangles lie on today.
 bld_exterior is the model of two storeys, L00 and L11, each with charts of its own: the part of the other one is taken over from the app.
 --bands: raw samples (rt-bake bake) that were computed with the layout before the change are moved along."""
 import argparse, json, shutil, sys, tempfile, zlib
@@ -16,6 +18,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from scipy.spatial import cKDTree
+import unwrap
 from tidy import tidy
 from unwrap import ROOT, TYP, TYPICAL, Glb, dump, put, sha
 
@@ -25,6 +28,11 @@ PLANES, ROWS = 51, 32                                                           
 
 def atlas(d, l): return json.loads((d / "pipeline/bake/atlas" / f"{l}.atlas.json").read_text())
 def images(d, l): return [cv2.imread(str(d / "pipeline/bake/atlas" / f"{l}.{k}.png"), cv2.IMREAD_UNCHANGED) for k in ("face", "cover")]
+
+
+def mine(a, F, stem):
+    """texels of a model"""
+    f = next(i for i, q in enumerate(a["files"]) if Path(q["glb"]).stem == stem); return np.isin(F, [i + 1 for i, x in enumerate(a["faces"]) if a["charts"][x[0]]["file"] == f])
 
 
 def charts(a, F, stem):
@@ -71,6 +79,44 @@ def whole(l, p, live):
     print(f"{l}: {p.name}, coordinates of {', '.join(want)} taken over from the app", flush=True); return g.bytes({**uv, **{k: live.old[t] for t, k in got.items()}}, {**g.ids, **want})
 
 
+def around(l, copy, places, taken):
+    """the layout of a storey once more, with the charts of the facade where the app has them. places: (row, column) in the layout of the copy -> in the app, None: the chart goes; taken: cells that stay free"""
+    real = unwrap.pack
+
+    def pack(charts, n, sheet=None, rows=unwrap.SIZE // unwrap.CELL):
+        s = real(charts, n, sheet, rows)
+        if sheet is not None or n != unwrap.TYP_N: return s
+        charts[:] = [c for c in charts if places[c.cell] is not None]
+        for c in charts: c.cell = places[c.cell]
+        s = unwrap.Sheet(); s.free &= ~taken; return s
+    src = {f: p for f, _ in unwrap.FILES[l] for p in [copy / unwrap.GEO / f"{f}.glb"] if p.exists()}; unwrap.pack = pack
+    try: r = unwrap.attempt((l, src, unwrap.NEWEST))
+    finally: unwrap.pack = real
+    if "error" in r or unwrap.install(r, src, copy, copy / "pipeline/bake/atlas"): print(f"{l}: {r.get('error', 'a model of the copy is changing')}", flush=True); sys.exit(1)
+    print(r["note"], flush=True)
+
+
+def lit(live, box, size):
+    """which of the 4 x 4 cells of every texel of a box have a triangle of the model on them, as in the image of the coverage"""
+    x0, y0, x1, y1 = box; w, h = (x1 - x0) * 4, (y1 - y0) * 4; out = np.zeros((h, w), bool); Y, X = np.mgrid[:h, :w]; P = np.stack((X, Y), -1) / 4 + .125
+    for m, k in live.old:
+        T = live.old[m, k][triangles(live, live.j["meshes"][m]["primitives"][k])].astype(float) * size - (x0, y0)
+        for t in T[(T.max(1) > 0).all(1) & (T.min(1) < (x1 - x0, y1 - y0)).all(1)]:
+            e = np.roll(t, -1, 0) - t; d = np.stack([e[i, 0] * (P[..., 1] - t[i, 1]) - e[i, 1] * (P[..., 0] - t[i, 0]) for i in range(3)]); out |= (d >= -1e-6).all(0) | (d <= 1e-6).all(0)
+    return (out.reshape(h // 4, 4, w // 4, 4).transpose(0, 2, 1, 3).reshape(h // 4, w // 4, 16) * (1 << np.arange(16))).sum(2).astype(np.uint16)
+
+
+def put_back(J, F, C, K, G, D, more, same, f, live):
+    """adds the charts `more` of atlas K (images G and D) to an atlas. `same`: number of a chart in K -> its number here; f: number of the model"""
+    for c, m in more:
+        x0, y0, x1, y1 = c["box"]; i, j = c["faces"]; n, k = len(J["charts"]), len(J["faces"]); same[c["id"]] = n; s = np.s_[y0:y1, x0:x1]
+        if F[s][m].any(): return False
+        F[s][m] = G[s][m] - i + k; C[s][m] = (D[s] & lit(live, c["box"], J["size"]))[m]; J["charts"].append({**c, "id": n, "file": f, "faces": [k, k + j - i]}); J["faces"] += [[n, *q[1:]] for q in K["faces"][i:j]]
+    new = {c["id"] for c, _ in more}
+    for k in ("seams", "joints"): J[k] += [[same[s[0]], same[s[1]], *s[2:]] for s in K[k] if new & {s[0], s[1]} and s[0] in same and s[1] in same]
+    return True
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("level"); a.add_argument("copy", type=Path); a.add_argument("--bands", type=Path); a = a.parse_args()
     l, J, (F, C) = a.level, atlas(a.copy, a.level), images(a.copy, a.level); done = False
@@ -83,7 +129,13 @@ def main():
         # an atlas of the app that belongs to the coordinates of the model in the app
         old = next((k for k in [l, *others] if (ROOT / "pipeline/bake/atlas" / f"{k}.atlas.json").exists() and any(f["id"] == want and Path(f["glb"]).stem == stem for f in atlas(ROOT, k)["files"])), None)
         if not old: print(f"{l}: no atlas for {stem} {want}", flush=True); sys.exit(1)
-        K, (G, _) = atlas(ROOT, old), images(ROOT, old); X, new = charts(J, F, stem); Y, known = charts(K, G, stem)
+        K, (G, D) = atlas(ROOT, old), images(ROOT, old); X, new = charts(J, F, stem); Y, known = charts(K, G, stem)
+        far, to = cKDTree(Y).query(X); lost = [c for (c, m), d, t in zip(new, far, to) if d > .01 or not np.array_equal(m, known[t][1])]; area = lambda q: sum(c["area"] for c in q)
+        if lost and area(lost) < .05 * area(c for c, _ in new) and Glb(a.copy / q["glb"]).base == live.base:
+            print(f"{l}: {stem} was trimmed since its light was computed, {len(lost)} new surfaces ({area(lost):.1f} m2) take the places that they have in the app", flush=True)
+            cell = lambda c: (c["box"][1] // J["cell"], c["box"][0] // J["cell"]); gone = {c["id"] for c in lost}; blocks = lambda I: I.reshape(I.shape[0] // J["cell"], J["cell"], I.shape[1] // J["cell"], J["cell"]).any((1, 3))
+            around(l, a.copy, {cell(c): None if c["id"] in gone else cell(known[t][0]) for (c, _), t in zip(new, to)}, blocks(mine(K, G, stem)).astype(np.uint8)); J, (F, C) = atlas(a.copy, l), images(a.copy, l); q = next(x for x in J["files"] if x["glb"] == q["glb"]); X, new = charts(J, F, stem)
+        else: lost = []
         far, to = cKDTree(Y).query(X) if 0 < len(X) <= len(Y) else (np.array([9.0]), np.zeros(1, int))      # fewer than in the app is fine: something was closed and covers a surface, its place stays empty
         if far.max() > .01 or len(set(to.tolist())) != len(new) or not all(np.array_equal(m, known[t][1]) for (_, m), t in zip(new, to)):
             print(f"{l}: {stem} has other surfaces than in the app ({len(X)} and {len(Y)} charts, {int((far > .01).sum())} without a counterpart), {', '.join(others)} need new light with it", flush=True); sys.exit(1)
@@ -102,7 +154,7 @@ def main():
             if not len(I): continue
             b = block[tuple(np.moveaxis(np.clip(t[..., ::-1] // cell, 0, size // cell - 1).astype(int), 2, 0))]; vote = ((b[:, :, None] == b[:, None]) & (b[:, :, None] > 0)).sum(2); best = vote.argmax(1); s = np.arange(len(I)); b = np.where(vote[s, best] > 0, b[s, best], block[tuple(used[near.query(mid[:, 0])[1]].T)])
             c = np.zeros(len(w), int); o = np.argsort(vote[s, best], kind="stable"); [c.__setitem__(I[o, i], b[o]) for i in range(3)]; w += (shift[c] / size).astype(np.float32)
-        n, off = apart(g, uv, live); off *= size
+        n, off = apart(g, uv, live) if not lost else (0, 0.0); off *= size           # trimmed: the coordinates of the app are taken, see below
         if off > .05: print(f"{l}: {stem} would lie up to {off:.1f} texels beside its places in the app", flush=True); sys.exit(1)
         print(f"{l}: {stem} lies as in the app, {n} vertices compared, at most {off:.3f} texels apart", flush=True)
         if g.base != live.base: data = g.bytes(uv, {**g.ids, **{k: want for k in SHARED[stem]}})
@@ -118,6 +170,9 @@ def main():
         if a.bands:                                                              # bands of ROWS rows, one plane after the other
             r = int(max(src[0].max(), dst[0].max())) // ROWS + 1; b = np.memmap(a.bands, "<u2", "r+", shape=(size // ROWS, PLANES, ROWS, size)); v = b[:r].transpose(1, 0, 2, 3).reshape(PLANES, r * ROWS, size).copy(); w = v.copy()
             w[:, src[0], src[1]] = 0; w[:, dst[0], dst[1]] = v[:, src[0], src[1]]; b[:r] = w.reshape(PLANES, r, ROWS, size).transpose(1, 0, 2, 3); b.flush(); print(f"{l}: raw samples of {r * ROWS} rows moved along", flush=True)
+        if lost:
+            same = {known[t][0]["id"]: c["id"] for (c, _), t in zip(new, to)}; more = [k for i, k in enumerate(known) if i not in set(to.tolist())]
+            if not put_back(J, F, C, K, G, D, more, same, J["files"].index(q), live) or not np.array_equal(mine(J, F, stem), mine(K, G, stem)): print(f"{l}: the places of {stem} in the app are taken", flush=True); sys.exit(1)
         done = True
     if done:
         d = a.copy / "pipeline/bake/atlas"; put(d / f"{l}.atlas.json", dump(J))

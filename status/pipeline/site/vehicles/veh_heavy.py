@@ -43,7 +43,8 @@ class Box(Car):
         return s
 
     def well(s, k, ya):
-        a = np.linspace(-.25, pi + .25, k.q(13, 7)); r = s.arc + .01; y, z = ya - r * np.cos(a), s.R + r * np.sin(a); X = np.abs(s.sh.pos("w", np.stack([s.sh.ts(y), np.maximum(z, .35)], 1))[:, 0]) - .004; I = np.full(len(a), s.sp.get("well", .62)); k.grid(np.stack([np.stack([X, y, z], 1), np.stack([I, y, z], 1)]), "car_trim", angle=50); k.tris("car_trim", np.stack([I, y, z], 1), [tuple(range(len(a)))[::-1]])
+        a = np.linspace(-.25, pi + .25, k.q(13, 7)); r = s.arc + .01; y, z = ya - r * np.cos(a), s.R + r * np.sin(a); X = np.abs(s.sh.pos("w", np.stack([s.sh.ts(y), np.maximum(z, .35)], 1))[:, 0]) - .004; I = np.full(len(a), s.sp.get("well", .62)); c = np.stack([I, y, z], 1)
+        with k.ao(.35): k.grid(np.stack([np.stack([X, y, z], 1), c]), "veh_gap", angle=50); k.tris("veh_gap", c, [tuple(range(len(a)))[::-1]])
     def floorpan(s, k):
         t = np.linspace(0, s.sh.t5, k.q(30, 16, 9)); z = s.low(t); P = s.sh.pos("w", np.stack([t, z], 1)); P[0, 0] = P[-1, 0] = 0; ax = s.sp.get("axles", ()); ar = np.array([any(abs(p[1] - a) < s.arc + .05 for a in ax) for p in P]); X = np.where(ar, np.minimum(P[:, 0], s.sp.get("well", .62)), P[:, 0]); V = np.c_[X, P[:, 1], np.full(len(X), float(z.min()) + (.02 if k.L < 2 else 0))]; m = V * (-1, 1, 1); k.tris("veh_chassis", np.concatenate([V, m[::-1][1:-1]]), [tuple(range(2 * len(V) - 2))])
     def panes(s, k, PW, side="r"):
@@ -84,7 +85,7 @@ def _bus(front):
         P["back"] = dict(at=[("r", 0, 1.45), ("r", .88, 1.45), ("r", .86, 2.28), ("r", 0, 2.30)], r=[0, .09, .09, 0]); P["rsign"] = dict(at=[("r", 0, 2.40), ("r", .40, 2.40), ("r", .40, 2.62), ("r", 0, 2.62)], r=[0, .03, .03, 0], blind=True, m="veh_gloss_black"); C += [dict(at=[("r", 0, .62), ("r", .92, .62), ("r", .92, 1.36), ("r", 0, 1.36)], r=.05), dict(at=[("s", -8.9, .28), ("s", -8.9, .98)]), dict(at=[("s", -11.0, .28), ("s", -11.0, .98)], side="l"), dict(at=[("s", -12.3, .28), ("s", -12.3, .98)], side="l")]
     for n, a, b in doors: p, t, c = _door(n, a, b); P.update(p); T.update(t); C += c
     P.update(_win(L, side="l")); P.update(_win(R, side="r")); ya, yb = (FY, RY0) if front else (-5.36, RY1); m = (ya + yb) / 2
-    return dict(BOX, net=2.4, fine=(6.0, .05, 2, .008), lining=((5.0, yb + .03) if front else (ya - .03, "end"), (.97, 2.52), .025), wb=5.9, axles=(Y1, Y2) if front else (Y3,), R=.485, arch=.545, well=.86, xc=.70, cR=.45, cyf=ya - .72, cyr=yb + .72, ztop=3.6, zlow=.2, panes=P, trim=T, cuts=C, roof_m="bus_grey",
+    return dict(BOX, net=2.7, fine=(6.0, .05, 2, .008), lining=((5.0, yb + .03) if front else (ya - .03, "end"), (.97, 2.52), .025), wb=5.9, axles=(Y1, Y2) if front else (Y3,), R=.485, arch=.545, well=.86, xc=.70, cR=.45, cyf=ya - .72, cyr=yb + .72, ztop=3.6, zlow=.2, panes=P, trim=T, cuts=C, roof_m="bus_grey",
         top=[(yb - 1, 2.93), (ya + 1, 2.93)], plan=[(yb - 1, 1.275), (ya + 1, 1.275)], sect=_sec, zb=flat(.27), rt=flat(.14), crown=flat(.03), nose=[(.15, FY - .07), (.35, FY - .02), (.60, FY), (1.0, FY - .005), (1.6, FY - .035), (2.2, FY - .085), (2.6, FY - .14), (3.0, FY - .22)] if front else [(.2, ya), (3, ya)], tail=[(.2, yb), (3, yb)] if front else [(.2, yb + .06), (.5, yb), (1.3, yb + .005), (2.2, yb + .05), (3.0, yb + .13)],
         bowf=[(0, 0), (.4, .022), (.8, .095), (1.05, .19), (1.275, .36)] if front else [(0, 0), (1.3, 0)], bowr=[(0, 0), (1.3, 0)] if front else [(0, 0), (.6, .02), (1.0, .06), (1.275, .12)], rf=.14 if front else .02, rr=.02 if front else .13, ridge=(ya - .62, yb + .30 if front else yb + .55) if front else (ya - .12, yb + .5), ridge_deg=42, xmax=1.27, lid_f=[(0, ya - .33), (.7, ya - .40), (1.0, ya - .50)] if front else [(0, ya - .03), (1.0, ya - .03)], lid_r=[(1.0, yb + .03), (0, yb + .03)] if front else [(1.0, yb + .32), (.7, yb + .27), (0, yb + .25)], lid_rad=.12,
         lamps=dict(head=dict(kind="head", r=.05, at=[("f", .70, .60), ("f", 1.02, .58), ("s", 5.12, .62), ("s", 5.08, .84), ("f", 1.0, .86), ("f", .74, .80)], bulbs=[(("f", .82, .70), .055), (("f", .985, .72), .055)], drl=[dict(at=[("f", .74, .625), ("f", 1.0, .605), ("s", 5.16, .64)], r=.008)])) if front else dict(tail=dict(kind="tail", r=.05, at=[("r", 1.02, .95), ("r", 1.16, .95), ("r", 1.16, 1.75), ("r", 1.02, 1.75)], light=[dict(at=[("r", 1.09, 1.42), ("r", 1.09, 1.70)], w=.07)], white=[[("r", 1.04, .97), ("r", 1.15, .97), ("r", 1.15, 1.09), ("r", 1.04, 1.09)]], amber=[[("r", 1.04, 1.13), ("r", 1.15, 1.13), ("r", 1.15, 1.32), ("r", 1.04, 1.32)]])),
@@ -105,18 +106,17 @@ def bus_wheels(k, y, node, R, dual=False, pre=""):
 
 def inner_tyre(k, R, w, rim, drop, seg):
     """second tyre of a twin wheel, hardly seen"""
-    if k.L: k.cyl((-w / 2, 0, 0), (w / 2, 0, 0), R - drop, "veh_tyre", seg, caps=False); return
-    a = np.arange(seg) * tau / seg - pi / 2; c = lambda r: np.stack([r * np.cos(a), np.maximum(r * np.sin(a), -(R - drop))], 1); k.loft([np.c_[np.full(seg, x), c(r)] for x, r in ((-w / 2, rim), (-w / 2, R - .03), (-w * .4, R), (w * .4, R), (w / 2, R - .03), (w / 2, rim))], "veh_tyre", True, (False, False), 38)
+    a = np.arange(seg) * tau / seg - pi / 2; c = lambda r: np.stack([r * np.cos(a), np.maximum(r * np.sin(a), -(R - drop))], 1); tyre_rings(k, [(x * w, c(r)) for x, r in (((-.5, rim), (-.5, R - .03), (-.4, R), (.4, R), (.5, R - .03), (.5, rim)) if k.L == 0 else ((-.5, R - drop), (.5, R - drop)))], R, rim, w, "lorry")
 
 
 def heavy_wheel(k, name, sg, y, R, node=None, dual=False, track=1.115, w=.285, rim=.292, m="veh_alloy", drop=.010):
     """22.5 inch lorry or bus wheel: convex on the steered axle, deep on the driven one"""
-    at = (sg * track, y, R - drop); seg = k.q(34, 18, 7)
+    at = (sg * track, y, R - drop); seg = k.q(64, 18, 7)
     with k.into(f"{node + ':' if node else ''}tyre_{name}", at), k.at(at):
         for o in ((0, -.335) if dual and k.L < 2 else (0,)):                 # the inner one of a twin wheel is a plain band further away
             with k.at((o * sg, 0, 0), sc=(sg if k.L < 2 else 1, 1, 1)):
-                if k.L < 2: (tyre(k, R, w, rim, drop, seg) if k.L == 0 and not o else inner_tyre(k, R, w, rim, drop, k.q(24, 12)) if o else tyre(k, R, w, rim, drop, seg, groove=False))
-                else: c = circle(R, seg, a0=pi / seg); c[:, 1] = np.maximum(c[:, 1], -(R - drop)); a, b = (-w / 2 - (.335 if dual and sg > 0 else 0), w / 2 + (.335 if dual and sg < 0 else 0)); k.loft([np.c_[np.full(seg, x), c] for x in (a, b)], "veh_tyre", True, (True, True), 30)
+                if k.L < 2: inner_tyre(k, R, w, rim, drop, k.q(24, 12)) if o else tyre(k, R, w, rim, drop, seg, kind="lorry", sg=sg)
+                else: c = circle(R, seg, a0=pi / seg); c[:, 1] = np.maximum(c[:, 1], -(R - drop)); a, b = (-w / 2 - (.335 if dual and sg > 0 else 0), w / 2 + (.335 if dual and sg < 0 else 0)); tyre_rings(k, [(a * sg, c * .3), (a * sg, c), (b * sg, c), (b * sg, c * .4)] if sg > 0 else [(-b, c * .3), (-b, c), (-a, c), (-a, c * .4)], R, rim, abs(b - a), "lorry", sg, sg, 30)
     with k.into(f"{node + ':' if node else ''}wheel_{name}", at), k.at(at, rz=0 if sg > 0 else 180):
         d = -.13 if dual else .105; s2 = k.q(32, 14, 8); X = w / 2
         if k.L > 1: c = circle(rim, seg, a0=pi / seg) * .95; k.tris(m, np.c_[np.full(seg, X + .004), c], [tuple(range(seg))], tint=(.5, .5, .51)); return
@@ -206,7 +206,7 @@ def cab(W, yf, H, zb, R, big):
         top=[(y0 - 1, H - .02), (y0 + .6, H), (yf - .8, H - .01), (yf - .3, H - .07), (yf + 1, H - .5)], plan=[(y0 - 1, w), (yf - .9, w), (yf - .2, w - .03), (yf + .5, w - .12)], sect=[(zb - .1, .02), (zb + .1, 0), (z(.45), 0), (z(.6), .012), (z(.8), .045), (z(1), .085)], zb=flat(zb), rt=flat(.13), rf=.17, rr=.05,
         nose=[(zb - .1, yf - .03), (zb + .15, yf), (z(.30), yf - .004), (z(.46), yf - .03), (z(.62), yf - .11), (z(.78), yf - .22), (z(.92), yf - .36), (z(1.05), yf - .52)], tail=[(0, y0), (4, y0)], bowf=[(0, 0), (.4, .015), (.7, .05), (.95, .115), (1.25, .24)], ridge=(yf - .85, y0 + .12), ridge_deg=42, xmax=w - .02, lid_f=[(0, yf - .62), (.6, yf - .66), (.82 * w, yf - .74)], lid_r=[(.8 * w, y0 + .06), (0, y0 + .06)], lid_rad=.1,
         panes=dict(wind=dict(at=[("f", 0, zw), ("f", w * .74, zw), ("s", yf - .40, zw + .06), ("s", yf - .50, zt - .04), ("f", w * .70, zt), ("f", 0, zt + .01)], r=[0, .08, .08, .08, .08, 0], frit=.04), side=dict(at=[("s", yf - .62, zw - .02), ("s", y0 + .34, zw + .03), ("s", y0 + .34, zt - .05), ("s", yf - .76, zt - .05), ("s", yf - .60, zw + .22)], r=.05, frit=.025)),
-        cuts=[dict(at=[("s", yf - .545, zw + .25), ("s", yf - .555, zw - .10), ("s", yf - .58, z(.12))], r=.05), dict(at=[("s", y0 + .24, z(.05)), ("s", y0 + .24, zt), ("s", yf - .80, zt + .02), ("s", yf - .55, zw + .24)], r=.06), dict(at=[("f", 0, z(.44)), ("f", w * .80, z(.44)), ("f", w * .84, z(.20))], r=.05)],
+        cuts=[dict(at=[("s", yf - .545, zw + .25), ("s", yf - .555, zw - .10), ("s", yf - .58, z(.12))], r=.05), dict(at=[("s", y0 + .24, z(.05)), ("s", y0 + .24, zt), ("s", yf - .80, zt + .02), ("s", yf - .55, zw + .24)], r=.06), dict(at=[("f", 0, z(.44)), ("f", w * .80, z(.44)), ("f", w * .84, z(.133))], r=.05)],
         trim=dict(bump=dict(at=[("f", 0, 0), ("s", yf - .60, 0), ("s", yf - .60, z(.13)), ("f", 0, z(.13))], r=0, m="car_trim")), lamps=dict(head=dict(kind="head", r=.035, at=[("f", w * .60, z(.045)), ("f", w * .85, z(.045)), ("s", yf - .30, z(.055)), ("s", yf - .32, z(.155)), ("f", w * .82, z(.165)), ("f", w * .60, z(.145))], bulbs=[(("f", w * .68, z(.095)), .055), (("f", w * .83, z(.10)), .050)], drl=[dict(at=[("f", w * .62, z(.055)), ("f", w * .84, z(.055))], r=.007)])),
         open=dict(grille=dict(kind="slats", n=6, at=[("f", 0, z(.20)), ("f", w * .66, z(.20)), ("f", w * .70, z(.24)), ("f", w * .66, z(.41)), ("f", 0, z(.42))], r=[0, .04, .03, .04, 0], depth=.06, th=.022, in_=.020)))
 

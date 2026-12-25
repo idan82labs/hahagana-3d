@@ -315,7 +315,7 @@ export async function create(ctx) {
   canvas.addEventListener('webglcontextlost', () => { freeTargets(); for (const m of [gtao, taa, bloom, exposure, local, signGlow]) m.lost(); }); // drop everything now, while deleting is still legal
   canvas.addEventListener('webglcontextrestored', () => { gl.getExtension('EXT_clip_control'); gl.getExtension('EXT_color_buffer_float'); shadows.restore(); if (outW) outputs(); first = true; dirtyLists = true; });
   resize(renderer.domElement.width, renderer.domElement.height);
-  { const lr = params?.get('local')?.split(',').map(Number); if (lr) local.range = [lr[0] || 0, lr[1] ?? lr[0] ?? 0]; } // ?local=shadows,highlights in stops, 0 = off
+  { const lr = params?.get('local')?.split(',').map(Number); if (lr) local.fixed = [lr[0] || 0, lr[1] ?? lr[0] ?? 0]; } // ?local=shadows,highlights in stops, 0 = off
   { const ap = params?.get('aperture')?.split(',').map(Number); if (ap) { lens.aperture = ap[0]; lens.focus = ap[1] || null; } } // ?aperture=.01[,focus m]
   ctx.store?.on('*', k => { still = 0; if (k === 'time' || k === 'lights' || k === 'weather') exposure.hurry(); }); // lamps, palettes, layouts, weather: let the resolve adapt quickly
   const self = {

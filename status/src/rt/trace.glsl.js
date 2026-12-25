@@ -253,6 +253,24 @@ vec3 rtLightmap(vec2 uv, int v, vec3 dim) {
 /** how bright a group of lamps is now; dimmed screens turn to a warmer white */
 vec3 rtLampNow(int c) { return c < 4 ? vec3(uLampA[c]) : uLampB[c - 4] * (c == 6 ? mix(vec3(1.32, .93, .6), vec3(1.), saturate(uLampB.z * 1.34 - .34)) : vec3(1.)); }
 vec3 rtDimOf(uvec4 A, uvec4 B, int office, int level) { return vec3(uvec3(B.w, B.w >> 10u, B.w >> 20u) & 1023u) * ((office > 0 ? (level == 0 ? uLampB.y : uLampA.x * unpackHalf2x16(A.y).y) : level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y) / 511.5); } // A, B: row of the office or floor in the table
+#ifndef RT_NO_VOLUME
+/** baked light volume of a floor (uRtLevel[level].z >= 0) at q, metres above the floor, for a surface that looks along n */
+vec3 rtVolume(vec3 q, vec3 n, int level, vec3 dim) {
+  vec3 c = vec3(q.xz * uRtVolXf.xy + uRtVolXf.zw, uRtLevel[level].z + clamp((q.y - uRtVolZ[level].x) * uRtVolZ[level].y, 0., uRtVolH.z)); vec4 m = vec4(1., n), a = textureLod(uRtVol, c + vec3(0., 0., .75), 0.);
+  return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) + a.rgb * (dim * max(1. + a.a * n.y, .15)), 0.); // .15: the ceiling above a lamp is not black
+}
+#endif
+/** what one sees through a facade pane at p, n towards the eye: floor, ceiling or back wall of a room 6 m deep in the light that this floor has now. a 0: its light is not known. Floors without a volume borrow the one of L06 */
+vec4 rtBehind(vec3 p, vec3 n, vec3 rd) {
+  #ifndef RT_NO_VOLUME
+  int l = 0; for (int i = 1; i < 11; i++) if (p.y > uRtLevel[i].x - .1) l = i; int v = uRtLevel[l].z >= 0. ? l : 6; if (uRtLevel[v].z < 0.) return vec4(0.);
+  float y = p.y - uRtLevel[l].x, H = l == 0 ? 5.5 : 2.96; if (y > H) return vec4(0., 0., 0., 1.); // the void above a ceiling
+  float s = min(6. / max(-dot(rd, n), .05), 9.), t = (rd.y > 0. ? H - y : y) / max(abs(rd.y), 1e-4), a = .5; vec3 m = n; if (t < s) { s = max(t, .3); m = vec3(0., rd.y > 0. ? -1. : 1., 0.); a = rd.y > 0. ? .75 : .3; }
+  vec3 q = p + rd * s; q.y = clamp(q.y - uRtLevel[l].x, .05, H); return vec4(rtVolume(q + m * uRtVolH.w, m, v, vec3(l == 0 ? max(uLampA.y, uLampB.y) : uLampA.x)) * (a * (l == 0 ? .55 : .42) * INV_PI), 1.); // .55, .42: furnished, not all of them lit, measured against the drawn rooms
+  #else
+  return vec4(0.);
+  #endif
+}
 /** light in a room at p, metres above its floor. lm: place in the lightmap, .x = 1: none. baked: from the lightmap or the light volume (mat_bake.js). Otherwise as roomLight() in uber_light.glsl.js: windows as area lights, luminaires of the ceiling
  *  map and the mean of everything bounced (tables in the first row of uRtTex). dim = lamps of the office: dimmer times colour */
 vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out vec3 dim, out bool baked) {
@@ -261,10 +279,7 @@ vec3 rtInside(vec3 p, vec3 n, int office, int level, vec2 lm, out vec3 dim, out 
   if (lm.x < .9999 && uRtLmPar.x > .5 && level == int(uRtLmPar.z)) { baked = true; return rtLightmap(lm, B.z > 0u ? 4 : 0, dim); }
 #endif
 #ifndef RT_NO_VOLUME
-  if (l.z >= 0.) { // sampled a little in front of the surface, where the probes of the same room are
-    vec3 q = p + n * uRtVolH.w, c = vec3(q.xz * uRtVolXf.xy + uRtVolXf.zw, l.z + clamp((q.y - uRtVolZ[level].x) * uRtVolZ[level].y, 0., uRtVolH.z)); vec4 m = vec4(1., n), a = textureLod(uRtVol, c + vec3(0., 0., .75), 0.); baked = true;
-    return max(vec3(dot(m, textureLod(uRtVol, c, 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .25), 0.)), dot(m, textureLod(uRtVol, c + vec3(0., 0., .5), 0.))) + a.rgb * (dim * max(1. + a.a * n.y, .15)), 0.); // .15: the ceiling above a lamp is not black
-  }
+  if (l.z >= 0.) { baked = true; return rtVolume(p + n * uRtVolH.w, n, level, dim); } // sampled a little in front of the surface, where the probes of the same room are
 #endif
   if (office > 0 && A.w >> 16u == 0u) rtRead(uint(uOfficeCount + level), int(uRtPar.y), A, B); // office without a plan: the glazing of the whole floor
   vec4 a = vec4(unpackHalf2x16(A.x), unpackHalf2x16(A.y)), b = vec4(unpackHalf2x16(A.z), unpackHalf2x16(A.w)); vec3 E = (a.rgb + b.rgb * dim) * (1. - .25 * n.y), ground = max(skyIrradiance(vec3(0., -1., 0.)), 0.) * INV_PI; float H = max(b.w - p.y, .12);
@@ -366,7 +381,7 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
       vec3 k = vec3(unpackHalf2x16(B.w).x, B.w >> 16u, 0.) - vec3(0., 1., 0.), a = abs(n); vec2 u = h.seed < 0. || h.uv == vec2(0.) ? (a.y > .6 ? q.xz : a.x > a.z ? q.zy : q.xy) : h.uv; float w = (uPixelAngle * (length(ro - uCamPos) + h.t) + rtSpread * h.t) * k.x * float(textureSize(uAlbedoArr, 0).x) * inversesqrt(nv);
       alb *= min(textureLod(uAlbedoArr, vec3(u * k.x, k.y), log2(max(w, 1.))).rgb / max(textureLod(uAlbedoArr, vec3(.5, .5, k.y), 12.).rgb, .002), 4.); }
     #endif
-    if ((fl & 32u) != 0u) L = glassFar(p, n, rd, int(fl >> 9u & 3u), h.seed);
+    if ((fl & 32u) != 0u) { int k = int(fl >> 9u & 3u); L = glassFar(p, n, rd, k, h.seed, k == 1 ? vec4(0.) : rtBehind(p, n, rd)); }
     else {
       vec4 m = rtLamps(p); float ao = h.ao * micro, coat = float(fl >> 24u) / 255.; vec3 R0 = reflect(rd, n), R = dominantDir(n, R0, rough), F0 = mix(vec3(float(fl >> 16u & 255u) * (.08 / 255.)), alb, metal), F = specAlbedo(F0, envBRDF(nv, rough)), E, Lr, diff = alb * (1. - metal) * (1. - max3(F));
       if (in_) { // baked light contains the occlusion by large things already

@@ -72,7 +72,7 @@
  "alu_fin_side": {
   "set": "metal_coated",
   "tile": 0.6,
-  "color": "#4d4844",
+  "color": "#84868c",
   "rough": 0.42,
   "roughTex": 1,
   "metal": 0.3,
@@ -86,9 +86,9 @@
   "slot": null,
   "macro": 0.05,
   "avg": [
-   0.0649,
-   0.0566,
-   0.0505
+   0.2018,
+   0.2085,
+   0.2293
   ]
  },
  "alu_satin": {
@@ -1583,8 +1583,8 @@
  },
  "bld_woodwool": {
   "set": "bld_woodwool",
-  "tile": 1.2,
-  "color": "#fee7c8",
+  "tile": 2.4,
+  "color": "#e8dace",
   "rough": 0.95,
   "roughTex": 1,
   "metal": 0,
@@ -1597,14 +1597,14 @@
   "flags": [],
   "slot": null,
   "avg": [
-   0.6551,
-   0.5282,
-   0.3818
+   0.63,
+   0.55,
+   0.48
   ],
   "parallax": 0.01,
   "units": [
    2,
-   1
+   2
   ],
   "macro": 0.05,
   "macroRough": 0.05,
@@ -2250,8 +2250,8 @@
  },
  "ceiling_woodwool": {
   "set": "bld_woodwool",
-  "tile": 1.2,
-  "color": "#fee7c8",
+  "tile": 2.4,
+  "color": "#e8dace",
   "rough": 0.95,
   "roughTex": 1,
   "metal": 0,
@@ -2269,13 +2269,13 @@
   "grain": false,
   "parallax": 0.009,
   "avg": [
-   0.6551,
-   0.5282,
-   0.3818
+   0.63,
+   0.55,
+   0.48
   ],
   "units": [
    2,
-   1
+   2
   ]
  },
  "ceramic_matte": {
@@ -5048,8 +5048,8 @@
  "gold_brushed": {
   "set": "metal_brushed",
   "tile": 0.6,
-  "color": "#d9c08a",
-  "rough": 0.27,
+  "color": "#e6bd7d",
+  "rough": 0.36,
   "roughTex": 1,
   "metal": 1,
   "normal": 0.8,
@@ -5066,9 +5066,9 @@
   "grain": true,
   "aniso": 0.7,
   "avg": [
-   0.6455,
-   0.4904,
-   0.2365
+   0.736,
+   0.471,
+   0.191
   ]
  },
  "granite_steps": {
@@ -6422,10 +6422,10 @@
  "lobby_lamp_dish": {
   "set": null,
   "tile": 1,
-  "color": "#f6e7cc",
-  "rough": 0.6,
+  "color": "#dfb679",
+  "rough": 0.5,
   "roughTex": 0,
-  "metal": 0,
+  "metal": 1,
   "normal": 0,
   "spec": 0.4,
   "coat": 0,
@@ -6434,7 +6434,8 @@
   "emit": {
    "color": "#ffd9a6",
    "knits": 0.55,
-   "channel": "common"
+   "channel": "common",
+   "rim": 0.466
   },
   "flags": [],
   "slot": null

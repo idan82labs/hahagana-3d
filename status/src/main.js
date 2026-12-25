@@ -21,7 +21,7 @@ const boot = document.getElementById('boot'), problems = (window.__PROBLEMS = []
 const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.error(`[${k}]`, e?.stack || e); };
 
 async function main() {
-  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas);
+  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas); if (broke > 1) MODULES.splice(MODULES.findIndex(m => m[0] === 'far'), 1);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') || Q.has('cam') });
   renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   const assets = createAssets(renderer);
@@ -32,7 +32,7 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000); // real aspect from the start: navigation converts the fov of a shared link while it is created
   const ctx = {
     THREE, renderer, canvas, scene, camera, store, assets, events, frames, frameDef, levels, shots, matDefs, offices, G, params: Q, ui: Q.get('ui') !== '0', deterministic: Q.has('frames'),
-    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { const t = store.get('quality'), n = t in TIERS ? t : autoTier; return qNow?.name === n ? qNow : (qNow = { name: n, ...TIERS[n] }); }, renderScale: 1, /** visits in a row that the system broke off (phones, core/guard.js), and where the last one ended */ broke, ended: guard.ended,
+    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { const t = store.get('quality'), n = t in TIERS ? t : autoTier; return qNow?.name === n ? qNow : (qNow = { name: n, ...TIERS[n] }); }, renderScale: 1, /** phones, core/guard.js: how much is left out after visits that the system broke off (1 lighter, 2 also without the distance), where the last one ended if it was broken off, and the way back */ broke, ended: guard.ended, full: guard.full,
     emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report,
   };
   window.__STATUS = ctx;
@@ -85,7 +85,7 @@ async function main() {
   ctx.resolution = { state: size.state, get ratio() { return ratio; }, /** the picture is sharp enough for more rays */ get enough() { return size.state.calm > 7 || size.state.scale > .99 || size.state.scale * ratio > 1.2; } };
   renderer.setAnimationLoop(t => {
     const ms = t - (last || t), T = ctx.pipeline?.targets?.hdr; last = t; ema += (Math.min(100, ms) - ema) * .05;
-    if (!document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source) ctx.renderScale = size.step({ dt: ms, js, moving: speed() > .2, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0, loading: assets.pending > 0 && t < 9e4 });
+    if (!document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source && ctx.gpu?.state !== 'tracing') ctx.renderScale = size.step({ dt: ms, js, moving: speed() > .2, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0, loading: assets.pending > 0 && t < 9e4 });
     window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), drawn: T ? [T.width, T.height] : null, canvas: [canvas.width, canvas.height], ratio, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems };
     const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; if (n === 2) { mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
   });

@@ -16,8 +16,9 @@ import { createScene } from './scene.js';
 import { createBuilder } from './builder.js';
 import { createGround } from './ground.js';
 import { createRelief } from './relief.js';
+import { createLeaves, INK } from './leaves.js';
 import { createVolume } from './volume.js';
-import { writeMaterials, writeOffices, tintsOf, shareLight, paintWords, aliases } from './tables.js';
+import { writeMaterials, writeOffices, tintsOf, shareLight, paintWords, aliases, closets } from './tables.js';
 import { rowFlags, SQUARES, PAINT_ROW, PAINTS } from './flags.js';
 
 const GRID = [38, 60, -14, 327.68], NONE = 0xffffffff;        // cube around the building (centre, half size): 100 units per metre
@@ -46,15 +47,15 @@ export async function create(ctx) {
   function start() {
     return starting ??= job('engine', async () => {
       const module = await WebAssembly.compile(await assets.bin('assets/rt/rt_wasm_bg.wasm')), scene = await createScene(renderer, module, { grid: GRID, rows: ROWS[ctx.quality.name] || ROWS.high }), builder = await createBuilder(module);
-      eng = { scene, S: scene.S, call: builder.call, ground: null, volume: createVolume(M), relief: createRelief(ctx, job, () => { seenV.mat = -1; eng.ground?.refresh(); }) }; stats.on = true; stats.worker = builder.mode; await tables();
+      eng = { scene, S: scene.S, call: builder.call, ground: null, volume: createVolume(M), relief: createRelief(ctx, job, () => { seenV.mat = -1; eng.ground?.refresh(); }), leaves: createLeaves(ctx, job, async list => { for (const ink of list) await eng.call('tables', { ink }, [ink.px.buffer]); inks += list.length; ask(todo.world, 600, 5000); if (room) ask(todo.room, 600, 5000); }) }; stats.on = true; stats.worker = builder.mode; await tables();
       eng.ground = createGround(ctx, { call: builder.call, job, heights: (x0, z0, step, n, y) => eng.S.set_ground(x0, z0, step, n, n, y) }); for (const m of grounds) eng.ground.add(m); ask(todo.world, 300, 5000);
     }).then(() => { if (!eng) done(); });
   }
   /** material flags and palette rows for the worker; sent again when materials were added */
-  let sentRows = 0; async function tables() {
+  let sentRows = 0, inks = 0 /* atlases whose colours the worker knows */; async function tables() {
     const { ids, defs } = M.table; if (ids.length === sentRows) return; sentRows = ids.length; const flags = Uint8Array.from(ids, id => rowFlags(id, defs[id]));
     const p = G.uPaletteTex.value?.image, swap = p?.data ? { rows: p.width, data: Int16Array.from({ length: p.width * p.height }, (_, i) => p.data[i * 4]) } : null; const D = M.table.texture.image.data, W = M.table.texture.image.width * 4, glow = Float32Array.from(ids.flatMap((id, i) => { const o = i * W + 8, b = defs[id]?.emit?.beam; return D[o + 3] >= 0 && D[o] + D[o + 1] + D[o + 2] > 0 ? [i, D[o], D[o + 1], D[o + 2], D[o + 3], b ? Math.log(.5) / Math.log(Math.cos(b * Math.PI / 360)) : 1] : []; })); // beam: full angle at half intensity -> exponent of the cosine
-    await eng.call('tables', { flags, swap, alias: aliases(M, flags), glow });
+    await eng.call('tables', { flags, swap, alias: aliases(M, flags), closet: closets(M.table), glow, inks: { size: INK, of: Uint8Array.from(ids, id => (defs[id]?.atlas ? eng.leaves.number(defs[id].atlas) + 1 : 0)), avg: Float32Array.from({ length: ids.length * 3 }, (_, i) => { const o = (i / 3 | 0) * W + i % 3; return D[o + 20] / Math.max(D[o], .002); }) } });
   }
   const keys = new WeakMap(); let keyNo = 0; /** the same for a geometry and all that share its vertices (the building replaces attributes when it cuts a floor) */
   const keyOf = g => { const p = g.attributes.position, k = keys.get(g) || keys.get(p) || `g${++keyNo}`; keys.set(g, k); keys.set(p, k); return k; };
@@ -80,13 +81,15 @@ export async function create(ctx) {
   function put(t) { t.item = -1; t.sent = [NaN, 0, 0, 0, 0]; t.shown = false; placed.add(t); return t; }
   function take(t) { if (!placed.delete(t)) return; if (t.item >= 0) { eng.S.drop_item(t.item); dirty = true; } release(t.shape); }
   const seen = (o, free) => { let p = o.layers.mask === 1 << LAYER.PROXY ? o.parent : o; for (; p; p = p.parent) { if (!p.visible) return false; if (p === ctx.scene) return true; } return !!free; };
+  /** bit 16 of the third word: drives right now (mirror images may not average it over time) */
+  function goes(t, on) { t.goes = on; t.words[2] = on ? t.words[2] | 65536 : t.words[2] & ~65536; eng.S.set_words(t.item, t.words); dirty = true; }
   function follow() {
     let n = 0; const S = eng.S; for (const t of placed) {
       const s = t.shape; if (s.id === null) { if (s.load && !s.busy) { s.busy = true; job('shape', s.load); } continue; }
       const on = t.on && (!t.follow || seen(t.follow, t.free)) && !(t.inner && room?.thing.on && room.thing.item >= 0 && t.level === room.level); if (t.follow && on) { const e = t.follow.matrixWorld.elements; t.at[0] = e[12]; t.at[1] = e[13]; t.at[2] = e[14]; t.at[3] = Math.atan2(-e[2], e[0]) * 180 / Math.PI; t.at[4] = Math.hypot(e[0], e[1], e[2]); }
       if (t.item < 0) { if (!on) continue; t.item = S.add_item(s.id, ...t.at, t.words); t.at.forEach((v, i) => { t.sent[i] = v; }); t.shown = dirty = true; continue; }
       if (on !== t.shown) { S.show_item(t.item, on); t.shown = on; dirty = true; } if (!on) continue;
-      const a = t.at, b = t.sent; if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 1e-4 && Math.abs(a[3] - b[3]) < 1e-3 && a[4] === b[4]) continue;
+      const a = t.at, b = t.sent; if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 1e-4 && Math.abs(a[3] - b[3]) < 1e-3 && a[4] === b[4]) { if (t.goes && ++t.goes > 8) goes(t, 0); continue; } if (!t.goes) goes(t, 1); t.goes = 1;
       MOVES[n * 6] = t.item; for (let i = 0; i < 5; i++) MOVES[n * 6 + 1 + i] = b[i] = a[i]; dirty = true; if (++n === 512) { S.move_items(MOVES); n = 0; }
     }
     if (n) S.move_items(MOVES.subarray(0, n * 6));
@@ -94,8 +97,17 @@ export async function create(ctx) {
 
   // ================================================================ files: event 'chunk' of materials.prepare
   const fixed = new Map(), shells = new Map(), grounds = new Set(); let staticId = null, outside = 0; // fixed: mesh -> { key, part }
+  /** the stand-in of the ground floor ends 47 cm below the next storey (under the edge of the terrace), the drawn façade beside the terrace does not: through that gap one saw the lit slab all along the street */
+  const stretch = m => { const P = m.geometry.attributes.position.array, top = levels[1]?.ffl; if (/^L00/.test(m.name) && Math.abs(top - 6.9) < .01) for (let i = 1; i < P.length; i += 3) if (P[i] > 6.39 && P[i] < 6.43 && Math.abs(P[i] - 6.42) > .002) P[i] += .474; };
+  /** the stand-in of the façade lacks the portal over the entrance: its triangles from the drawn frames, whose corners know already which side of the glass they are on */
+  function portal(m) {
+    const A = m.geometry.attributes, I = m.geometry.index?.array, P = A.position.array, ids = A.aMat?.data.array, rows = ['bronze_dark', 'alu_dark'].map(n => M.matIndex(n)), at = new Map(), index = []; if (!I || !ids || byObject.has(m)) return;
+    const here = i => P[i * 3] > -1.6 && P[i * 3] < 1.7 && P[i * 3 + 2] < -19.2 && P[i * 3 + 2] > -22.5; for (let t = 0; t < I.length; t += 3) if (rows.includes(ids[I[t] * 2]) && here(I[t]) && here(I[t + 1]) && here(I[t + 2])) for (let k = 0; k < 3; k++) { const i = I[t + k]; if (!at.has(i)) at.set(i, at.size); index.push(at.get(i)); }
+    if (!index.length) return; const pick = (a, n) => { if (!a) return undefined; const o = new a.constructor(at.size * n); for (const [i, k] of at) for (let c = 0; c < n; c++) o[k * n + c] = a[i * n + c]; return o; }, part = { position: pick(P, 3), normal: pick(A.normal?.array, 4), index: Uint32Array.from(index), ids: pick(ids, 2), uv: pick(A.uv?.array, 2), color: pick(A.color?.array, 4) };
+    byObject.set(m, put({ shape: shape(`${keyOf(m.geometry)}#portal`, () => [part]), at: [0, 0, 0, 0, 1], on: true, words: new Uint32Array([0, 0, 128 << 8, 0, 0, 0, 0, 0]), follow: m, free: false, inner: false, level: 0 }));
+  }
   events?.addEventListener('chunk', ({ detail: { res, opts } }) => {
-    const drawn = [...res.meshes, ...res.glass]; for (const m of res.proxies) register(m, false); for (const m of drawn) if (m.userData.rt === 'self' && !GROUND.test(m.name)) register(m, false);
+    const drawn = [...res.meshes, ...res.glass]; for (const m of res.meshes) if (/^L00\/exterior/.test(m.name)) portal(m); for (const m of res.proxies) stretch(m); for (const m of res.proxies) register(m, false); for (const m of drawn) if (m.userData.rt === 'self' && !GROUND.test(m.name)) register(m, false);
     for (const m of drawn) {
       const { level = -1, rt } = m.userData; if (rt === 'ground' || GROUND.test(m.name)) { if (!m.name.endsWith('#glass')) { grounds.add(m); eng?.ground?.add(m); } continue; } if (level < 0 || !(SHELL.test(m.name) || WALLS.test(m.name))) continue;
       if (!shells.has(level)) shells.set(level, []); const key = keyOf(m.geometry); shells.get(level).push({ key, walls: WALLS.test(m.name), officeAdd: opts.office || 0 }); if (!parts.has(key) && !sent.has(key)) { const q = m.geometry.attributes.uv1?.array, lm = !!q && !!M.bake.holder(levels[level].id); parts.set(key, { ...partOf(m.geometry), uv: lm ? Float32Array.from(q, v => v / 65535) : undefined, lm }); } ask(todo.room, 400, 1500);
@@ -116,7 +128,7 @@ export async function create(ctx) {
   /** wanted size: the instancer moves the borders only, here the whole thing is stretched */
   const scaled = (a, s, wd) => { if (!wd) return [s, s, s]; const kx = wd[0] / (a.hx * 2), kz = wd[1] / (a.hz * 2); if (a.stretch) return [kx, s, a.stretch === 'wd' ? kz : s]; const k = Math.abs(kx / s - 1) > .06 ? s * Math.sqrt(Math.max(.4, kx / s * kz / s)) : s; return [k, k, k]; };
   /** Round lamps are bright and hang where everybody looks, eight corners would show in every pane: in the room they are made from their middle level (`a.mid` of the instancer). The same for round tables, pots and the revolving door, if there are only a few */
-  const wheels = new WeakMap(), isWheel = a => { if (!a.mid || isLamp(a) || a.hx < .2 || Math.abs(a.hx - a.hz) > .05 * a.hx) return false; if (wheels.has(a)) return wheels.get(a); const R = Math.max(a.hx, a.hz) * .93, sides = new Set(); for (const { attributes: { position: p } } of a.mid) for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); if (Math.hypot(x, z) > R) sides.add(Math.floor(Math.atan2(z, x) * 12 / Math.PI)); } wheels.set(a, sides.size > 18); return sides.size > 18; };
+  const wheels = new WeakMap(), isWheel = a => { if (!a.mid || isRound(a) || a.hx < .2 || Math.abs(a.hx - a.hz) > .05 * a.hx) return false; if (wheels.has(a)) return wheels.get(a); const R = Math.max(a.hx, a.hz) * .93, sides = new Set(); for (const { attributes: { position: p } } of a.mid) for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); if (Math.hypot(x, z) > R) sides.add(Math.floor(Math.atan2(z, x) * 12 / Math.PI)); } wheels.set(a, sides.size > 18); return sides.size > 18; };
   /** plants of the rooms: at their coarsest they are boxes with a picture of leaves on them, and rays do not see the picture */
   const plants = new WeakMap(), isPlant = a => { if (!a.mid) return false; if (!plants.has(a)) { const row = M.matIndex('fol_indoor'); plants.set(a, a.mid.some(({ attributes: { aMat: { data: { array: I } } } }) => { for (let i = 0; i < I.length; i += 2) if (I[i] === row) return true; return false; })); } return plants.get(a); };
   const greens = new WeakMap(), isGreen = a => { if (!a.mid) return false; if (!greens.has(a)) greens.set(a, a.mid.some(({ attributes: { aMat: { data: { array: I } } } }) => /^fol_/.test(M.table.ids[I[0]]))); return greens.get(a); };
@@ -127,8 +139,15 @@ export async function create(ctx) {
   const keepRound = (items, round) => { let extra = 0; for (const [a, n] of round) if (n > 12 && !isLamp(a)) round.delete(a); for (const i of items) if (round.has(i.a)) { const few = round.get(i.a) < 13; i.mid = true; i.weight *= few ? 30 : 4; extra += few ? i.a.tris[1] : 200; } return Math.min(extra, 16e3); };
   /** what stands near the camera, the nearest first; things of another room count as 3 m further away. Returns the triangles it needs */
   const keepNear = (items, level) => { const [reach, most] = NEAR[ctx.quality.name] || NEAR.high, { x, z } = eye, here = squares(level)[(Math.max(0, -z / 2) | 0) * SQUARES[0] + (Math.max(0, x / 2) | 0)] ?? 0; let left = most; for (const [, i] of items.filter(i => i.a.mid).map(i => [Math.hypot(i.it[0] - x, i.it[1] + z) - i.a.r * i.it[4] + ((i.word & 32767) === here ? 0 : 3), i]).filter(q => q[0] < reach).sort((a, b) => a[0] - b[0])) { const n = i.a.tris[1]; if (n > left) continue; left -= n; i.mid = true; i.weight = 1e6; } return most - left; };
-  /** people stay as they are at their coarsest (about 250 triangles): with 60 they lose head and legs, and everybody knows what a mirror image of a person looks like. Call it last, the other rules share by weight. Returns the triangles they need */
-  const keepPeople = items => { let n = 0; for (const i of items) if (!i.mid && i.a.path.startsWith('assets/people/')) { i.weight = 1e6; n += i.a.tris[2]; } return n; };
+  /** people stay as they are at their coarsest (about 250 triangles): with 60 they lose head and legs, and everybody knows what a mirror image of a person looks like. Outside whoever stands less than `reach` metres from the walls, where shop windows and doors mirror them, comes from the middle level. Call it last, the other rules share by weight. Returns the triangles they need */
+  const keepPeople = (items, reach = 0) => { let n = 0; for (const i of items) if (!i.mid && i.a.path.startsWith('assets/people/')) { i.mid = !!i.a.mid && away(i.it[0], i.it[1]) < reach && n < 36e3; i.weight = 1e6; n += i.a.tris[i.mid ? 1 : 2]; } return n; };
+  /** what stands in the line of the façade, the revolving door: a part in the world, every corner of which knows whether it is in the room or outside. halves: key -> triangles, of those the worker has */
+  const halves = new Map(), astride = (a, [x, y, , , s]) => { let n = 0; for (let k = 0; k < 8; k++) n += M.light.inside(0, x + a.hx * s * .8 * Math.cos(k * .785), y + a.hx * s * .8 * Math.sin(k * .785)) ? 1 : 0; return n > 1 && n < 7; };
+  function half(a, [x, y, z, rot, s]) {
+    const c = Math.cos(rot * Math.PI / 180), q = Math.sin(rot * Math.PI / 180), k = .12 / 32767; return a.mid.map(g => {
+      const p = partOf(g), F = p.position, B = p.normal, P = new Float32Array(F.length), N = new B.constructor(B.length), ids = p.ids.slice(); for (let i = 0; i < F.length / 3; i++) { const u = F[3 * i], w = F[3 * i + 2], e = B[4 * i], f = B[4 * i + 2]; P[3 * i] = x + s * (c * u + q * w); P[3 * i + 1] = z + s * F[3 * i + 1]; P[3 * i + 2] = -y + s * (c * w - q * u); N[4 * i] = c * e + q * f; N[4 * i + 1] = B[4 * i + 1]; N[4 * i + 2] = c * f - q * e; if (M.light.inside(0, P[3 * i] + N[4 * i] * k, -(P[3 * i + 2] + N[4 * i + 2] * k))) ids[2 * i + 1] |= 32768; }
+      return { ...p, position: P, normal: N, ids }; });
+  }
   const assetsSent = new Set(); /** copies for `build` in the worker, which chooses their level of detail. items: [{ a: asset, it: item, up: height of its floor, weight, word, mid: from its middle level }]; fine: whatever glows as it is */
   async function copies(items, budget, fine = false) {
     const index = new Map(), names = [], data = new Float32Array(items.length * 12); let fresh = [], o = 0; const send = async () => { const things = fresh; fresh = []; if (things.length) await eng.call('keep', { things }); };
@@ -151,8 +170,8 @@ export async function create(ctx) {
       await tables(); const list = [], items = [], round = new Map(); let own = 0, n = 0, s = 7, late = false;
       for (const [m, f] of fixed) { if (!f.free && !seen(m, false)) { let top = m; while (top.parent) top = top.parent; if (top !== ctx.scene) late = true; continue; } if (f.part) { own += f.tris = (await eng.call('keep', { things: [[f.key, [f.part]]] })).out[0]; f.part = null; } else own += f.tris; m.updateWorldMatrix(true, false); list.push({ key: f.key, matrices: new Float32Array(m.matrixWorld.elements) }); }
       todo.world.due = Infinity; if (late) ask(todo.world, 400, 5000); // meshes that came during that loop are in it
-      since = performance.now(); for (const { h, a, it } of instances(-1)) { if (!(++n & 63) && due()) await pause(); const size = sizeOf(a, it); if (size < .004) continue; s = mark(s, a, it); items.push({ a, it, up: levelY(h.level), weight: size * size, word: -1, green: isGreen(a) ? (h.level < 0 ? away(it[0], it[1]) : -1) - a.r * it[4] : 1e9 }); if (away(it[0], it[1]) < 2 && isWheel(a)) round.set(a, (round.get(a) || 0) + 1); } // the revolving door
-      outside = s; lifted = items.some(q => q.up); const most = Math.max(20e3, TRIANGLES[ctx.quality.name] - own), extra = keepGreen(items, most) + keepRound(items, round) + keepPeople(items), { out, ms } = await eng.call('build', { list, copies: await copies(items, most + extra), grid: new Float32Array(GRID) }), id = await load(out), old = staticId; staticId = id; eng.S.set_fixed(id ?? NONE); if (old !== null) eng.S.drop_blas(old); dirty = true;
+      since = performance.now(); for (const { h, a, it } of instances(-1)) { if (!(++n & 63) && due()) await pause(); const size = sizeOf(a, it); if (size < .004) continue; s = mark(s, a, it); if (a.hx > 1 && h.level < 1 && away(it[0], it[1]) < 1 && isWheel(a) && astride(a, it)) { const key = `${a.path}@${it[0]},${it[1]}`; if (!halves.has(key)) halves.set(key, (await eng.call('keep', { things: [[key, half(a, it)]] })).out[0]); own += halves.get(key); list.push({ key }); continue; } items.push({ a, it, up: levelY(h.level), weight: size * size, word: -1, green: isGreen(a) ? (h.level < 0 ? away(it[0], it[1]) : -1) - a.r * it[4] : 1e9 }); if (away(it[0], it[1]) < 2 && isWheel(a)) round.set(a, (round.get(a) || 0) + 1); }
+      outside = s; lifted = items.some(q => q.up); const most = Math.max(20e3, TRIANGLES[ctx.quality.name] - own), extra = keepGreen(items, most) + keepRound(items, round) + keepPeople(items, { high: 6, ultra: 10 }[ctx.quality.name] || 0), { out, ms } = await eng.call('build', { list, copies: await copies(items, most + extra), grid: new Float32Array(GRID) }), id = await load(out), old = staticId; staticId = id; eng.S.set_fixed(id ?? NONE); if (old !== null) eng.S.drop_blas(old); dirty = true;
       stats.triangles.static = out[3] || 0; stats.ms.static = Math.round(ms); stats.copies = items.length;
     } finally { building = false; seenV.inst = -1; } // what came in the meantime is found by the next scan
   }
@@ -185,7 +204,7 @@ export async function create(ctx) {
     const old = lampId; lampId = id; U.uRtRoom.value.y = id === null ? 0 : eng.S.first(id); stats.lamps = id === null ? 0 : out[14]; if (old !== null) eng.S.drop_blas(old);
   }
   const palettesOf = level => { const o = G.uOfficeTex.value.image.data; return (ctx.offices || []).filter(q => q.level === levels[level]?.id).map(q => o[q.index * 4]).join(); };
-  const signature = level => { let n = 0, s = 0; for (const { h, a, it } of instances(level)) { n++; s = (Math.imul(s, 31) + it[0] * 100 + it[1] * 7919 + it[3] * 13 + a.index * 101 + h.office) | 0; } return [level, n, s, palettesOf(level), layouts, shells.get(level)?.length || 0].join('|'); };
+  const signature = level => { let n = 0, s = 0; for (const { h, a, it } of instances(level)) { n++; s = (Math.imul(s, 31) + it[0] * 100 + it[1] * 7919 + it[3] * 13 + a.index * 101 + h.office) | 0; } return [level, n, s, inks, palettesOf(level), layouts, shells.get(level)?.length || 0].join('|'); };
   let layouts = 0; events?.addEventListener('layout-changed', () => { layouts++; ask(todo.room, 120, 600); });
   async function buildRoom(level) {
     roomBusy = true; todo.room.due = Infinity; try {
@@ -228,11 +247,12 @@ export async function create(ctx) {
   // ================================================================ questions on the processor: same data, same answers as the picture
   const at = (ray, f, ...more) => { const o = ray.origin, d = ray.direction; return f.call(eng.S, o.x, o.y, o.z, d.x, d.y, d.z, ...more); };
   /** mean colour (linear) of a row of the material table; where the thing brings its paint along, that one */
-  const colourOf = (row, thing) => { if (row >= PAINT_ROW) return PAINTS[row - PAINT_ROW]; const { data: D, width: w } = M.table.texture.image, o = row * w * 4, h = THREE.DataUtils.fromHalfFloat; return D[o + 18] === 7 && thing ? [h(thing.words[0] & 65535), h(thing.words[0] >>> 16), h(thing.words[1] & 65535)] : [D[o + 20], D[o + 21], D[o + 22]]; };
+  const wearer = row => (row < M.table.ids.length || row >= PAINT_ROW ? -1 : closets(M.table).findIndex(at => at && row >= at && row < at + 8)); // whose cloth
+  const colourOf = (row, thing) => { if (row >= PAINT_ROW) return PAINTS[row - PAINT_ROW]; const cloth = wearer(row); if (cloth >= 0) { const c = M.table.defs[M.table.ids[cloth]].variants, q = new THREE.Color(c[(row & 7) % c.length]); return [q.r, q.g, q.b]; } const { data: D, width: w } = M.table.texture.image, o = row * w * 4, h = THREE.DataUtils.fromHalfFloat; return D[o + 18] === 7 && thing ? [h(thing.words[0] & 65535), h(thing.words[0] >>> 16), h(thing.words[1] & 65535)] : [D[o + 20], D[o + 21], D[o + 22]]; };
   /** nearest surface along a THREE.Ray (unit direction): { distance, point, normal, kind: 'static' | 'ground' | 'thing', thing, office, inside, material, row: of the material table, albedo: [r, g, b] | null } or null */
   function pick(ray, far = 900) {
     if (!eng || !live) return null; const r = at(ray, eng.S.pick, far); if (!r.length) return null; let thing = null; if (r[4] >= 0) for (const t of placed) if (t.item === r[4]) { thing = t; break; }
-    return { distance: r[0], point: ray.origin.clone().addScaledVector(ray.direction, r[0]), normal: new THREE.Vector3(r[1], r[2], r[3]), kind: r[4] >= 0 ? 'thing' : r[4] < -1 ? 'ground' : 'static', thing: thing?.follow || thing?.handle || null, office: r[6] & 32767, inside: !!(r[6] & 32768), material: M.table.ids[r[7]] ?? null, row: r[7], albedo: r[4] < -1 ? null : colourOf(r[7], thing), triangle: r[5] };
+    return { distance: r[0], point: ray.origin.clone().addScaledVector(ray.direction, r[0]), normal: new THREE.Vector3(r[1], r[2], r[3]), kind: r[4] >= 0 ? 'thing' : r[4] < -1 ? 'ground' : 'static', thing: thing?.follow || thing?.handle || null, office: r[6] & 32767, inside: !!(r[6] & 32768), material: M.table.ids[r[7]] ?? M.table.ids[wearer(r[7])] ?? null, row: r[7], albedo: r[4] < -1 ? null : colourOf(r[7], thing), triangle: r[5] };
   }
   const occluded = (ray, far = 900) => !!eng && live && at(ray, eng.S.occluded, far);
   /** how far a ball can go: { distance, normal | null } */

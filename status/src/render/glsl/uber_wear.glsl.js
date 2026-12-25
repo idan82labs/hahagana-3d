@@ -77,9 +77,10 @@ void wear(inout vec3 alb, inout float rough, inout float coatRough, float coat, 
   float n = mac2.g, dirt = smoothstep(mix(.12, .3, in_), mix(.6, .85, in_), occ) * (.25 + .9 * n) * mix(.5, 1., up); vec3 dust = mix(vec3(.15, .128, .105), vec3(.25, .23, .205), in_);
   crease *= smoothstep(.1, .35, occ) * (1. - .85 * metal * in_); /* a silhouette in front of something far away is no crease; steel in rooms is wiped, a brown line on it would pass for rust */ dirt = max(dirt * mix(.55, .14, in_), crease * mix(.8, .3, in_) * (.35 + .9 * n) * mix(1., .35, side * smoothstep(.05, .4, h) * in_)) * step(-.5, Ng.y) * (1. - .9 * in_ * up * smoothstep(.02, .08, h)); /* table tops and shelves are wiped, a film around everything that stands on them would eat its contact shadow */
   #ifndef INSTANCED
-  if (side > 0.) { float s = max(dot(loc.xz, normalize(vec2(-Ng.z, Ng.x) + 1e-5)), -1e5), st = texture(uMapArr, vec3(s * .55, h * 9., 0.)).g; // s runs along the wall
-    dirt = max(dirt, side * mix(.30, .11, in_) * (1. - smoothstep(.01, mix(.4, .17, in_), h)) * smoothstep(.35, .8, st));                          // scuffs of shoes, brooms, splashing rain
-    if (in_ < .5) { float run = texture(uMapArr, vec3(s * .9, h * .05 + .3, 0.)).g; alb *= 1. - .1 * k * side * smoothstep(.45, .95, run) * (1. - metal); } }  // water runs down in stripes
+  if (side > 0.) { float s = max(dot(loc.xz, normalize(vec2(-Ng.z, Ng.x) + 1e-5)), -1e5); // s runs along the wall
+    if (in_ > .5) dirt = max(dirt, side * .11 * (1. - smoothstep(.01, .17, h)) * smoothstep(.35, .8, texture(uMapArr, vec3(s * .55, h * 9., 0.)).g)); // scuffs of shoes and brooms: long and level
+    else if (h < .52) { float low = texture(uMapArr, vec3(s * 1.3, h * 1.3 + .4, 0.)).g, mid = texture(uMapArr, vec3(s * 4.7 + .3, h * 4.7, 0.)).g, fall = 1. - smoothstep(0., 1., h / (.22 + .3 * low)); dirt = max(dirt, side * .3 * fall * fall * (.45 + .75 * mid * mid)); } // splashing rain: a film of dust that thins out upwards, higher in some places
+    if (in_ < .5) { float run = texture(uMapArr, vec3(s * .9, h * .05 + .3, 0.)).g; alb *= 1. - .1 * k * side * smoothstep(.45, .95, run) * (1. - metal) * (1. - .75 * polish); } }  // water runs down in stripes; smooth coated sheets are washed evenly
   #endif
   dirt = min(dirt * k, .7); alb = mix(alb, mix(alb * .35 + dust * .55, alb * .6 + dust * .16, in_), dirt); /* rooms are cleaned: light surfaces get a little darker in the corners, dark ones hardly lighter */ rough = mix(rough, .92, dirt * .8);
   float rub = edge * k * (.35 + .8 * smoothstep(.3, .75, n)); alb = mix(alb, min(alb * 1.22 + .012, vec3(.9)), rub * .55 * (1. - metal)); rough *= 1. - .18 * rub;

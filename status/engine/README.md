@@ -67,7 +67,8 @@ models that must not be shown without their light), and `pipeline/bake/install.p
 1. `pipeline/bake/unwrap.py`: second texture coordinates in the GLBs and an atlas that says which surface every texel lies on. The coordinates stand at the end of a file
    and are cut off there before the next run; `pipeline/bake/tidy.py` puts them back to the end if a script has added data to a finished model.
    Two models belong to several storeys: `bld_facade_typ.glb` (2 to 6) and `bld_exterior.glb` (ground floor and roof). `pipeline/bake/keep.py` gives equal pieces of the façade
-   the places they have in the app, whatever their order in the file, and takes over the part of the other storey, so that one storey can be baked and installed alone.
+   the places they have in the app, whatever their order in the file, and takes over the part of the other storey, so that one storey can be baked and installed alone. If the façade was only trimmed since its light was computed (`adopt.py` then
+   gives its triangles the places they had), the layout is made around these places, and the maps of the other storeys stay valid.
 2. `rt-bake bake`: the light on every texel, separately for each source, so that the app can mix any time of day: four directions of low sky, high sky, seven positions
    of the sun (bounced light only, the app draws direct sun itself), lamps of offices, common areas and shops, colour of the daylight. The lamps are baked as if they
    were white with one kilonit: their rows in `data/materials.json` can change without a new bake, `finish` and `pack` multiply them in.
@@ -78,10 +79,11 @@ models that must not be shown without their light), and `pipeline/bake/install.p
    Every surface with an `emit` row of the channels office, common, retail and facade is a lamp, in the building, the fit-out and the furniture. The lamps in the ceilings of the
    balconies shine as downlights of 75 degrees. Trees and furniture of the plaza stand in front of the ground floor and the first floor. `emit.beam` (full angle at half intensity, degrees) makes it a spot, without it a surface shines evenly.
    The irradiance volume (1 m grid, three heights, on the ground floor up to 5.4 m) lights furniture and small parts.
-3. `rt-bake finish`: noise filter (two halves of the samples filter each other, at two or three resolutions so that wide soft blotches go as well); single bright samples that
+3. `rt-bake finish`: noise filter (two halves of the samples filter each other, at two or three resolutions so that wide soft blotches go as well; on the coarser ones a plane is fitted through the texels that
+   resemble each other, because light that fades steadily has no equal neighbours); single bright samples that
    neither the other half nor a neighbour confirms are taken out before and their light is spread over the next one or two metres, so that they leave no spots, and what is left of them cannot stop the filter around it; seams (lines where two charts of one surface meet with nothing in between; `joints` = shell and partition flush in one plane), filling of
    hidden texels, compact file. The file is progressive: 512 px first, every further part doubles the size.
-4. `rt-bake pack`: volume (with the colour of the daylight for every point) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
+4. `rt-bake pack`: volume (with the colour of the daylight for every point; with `--packed` 1.8 instead of 4.6 MB, brightness exact, directions at most 2 of 255 apart) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
    layout id differs from that in the GLB are left out, and the app checks the id again.
 
 Variant A (2048 px) is the storey with partitions, doors and furniture of the layout its offices open with (`layout` in the manifest if that is not the plan), B (1024 px) the bare shell; ground floor, first floor and roof have only one, with their fixed furniture.

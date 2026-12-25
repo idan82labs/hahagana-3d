@@ -25,49 +25,61 @@ def plate(k, c, yaw=0.0, tilt=0.0, w=.520, h=.112):
 
 
 # ------------------------------------------------------------------ wheels
-def tyre(k, R, w, rr, drop, seg, groove=True, m="veh_tyre"):
+TILE, TREAD, SIDE = .5, .200, dict(car=(.205, .325), lorry=(.335, .455))      # texture set "veh_tyre" (veh_tex.py), 0.5 x 0.5 m for a tyre 200 mm wide: tread in the lowest 200 mm of v, then the side walls from the rim to the shoulder
+
+
+def tyre_skin(k, V, F, R, rr, w, kind="car", sg=1, mx=1, angle=38, m="veh_tyre"):
+    """faces of a tyre about the x axis with metric UVs for the texture set "veh_tyre", scaled with the width of the tyre: u in whole repeats round the wheel, v across the tread or up the side wall; sg = side of the vehicle, so that the lettering can be read on both"""
+    V = np.asarray(V, float); I = tri_faces(F); A, B, C = V[I[:, 0]], V[I[:, 1]], V[I[:, 2]]; fn = np.cross(B - A, C - A); ok = np.linalg.norm(fn, axis=1) > 1e-12; I, fn = I[ok], unit(fn[ok]); N = soft(V, I, angle).reshape(-1, 3); P = V[I.reshape(-1)]; s0, s1 = SIDE[kind]; s = w / TREAD
+    a = np.arctan2(P[:, 2], P[:, 1]).reshape(-1, 3); a = (a[:, :1] + (a - a[:, :1] + pi) % tau - pi).reshape(-1); r = np.hypot(P[:, 1], P[:, 2]); side = np.repeat(np.abs(fn[:, 0]) > .8, 3)
+    u = -sg * a / tau * max(1, round(tau * R / (TILE * s))) * TILE; v = np.where(side, s0 + (s1 - s0) * np.clip((r - rr) / (R - rr), 0, 1), TREAD / 2 - np.clip(P[:, 0] * mx, -w / 2, w / 2) / s); k.raw(m, P, N, np.arange(len(P)).reshape(-1, 3), np.c_[u, v])
+
+
+def tyre(k, R, w, rr, drop, seg, m="veh_tyre", kind="car", sg=1):
     """standing tyre about the x axis, axle at the origin, flat where it touches the ground at z = -(R - drop)"""
     h = R - rr
     def ring(p, seg):
         a = np.arange(seg) * tau / seg - pi / 2; P = np.array(p); V = np.stack([np.repeat(P[:, 1], seg) * w, np.outer(P[:, 0], np.cos(a)).reshape(-1), np.outer(P[:, 0], np.sin(a)).reshape(-1)], 1)
         g = -(R - drop); b = np.clip((-V[:, 2] - (rr + .02)) / (R - rr), 0, 1) * np.exp(-(V[:, 1] / (R * .33)) ** 2); V[:, 0] *= 1 + b * (.055 if drop > .004 else 0); V[:, 2] = np.maximum(V[:, 2], g); F = [(i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j) for i in range(len(p) - 1) for j in range(seg)]
-        f = V[list(F[0])]; n = np.cross(f[1] - f[0], f[2] - f[0]); c = f.mean(0); u = c * (0, 1, 1); k.tris(m, V, F if n @ (c - u / np.linalg.norm(u) * (R + rr) / 2) > 0 else [q[::-1] for q in F], 38)      # seen from outside of the tyre's section
+        f = V[list(F[0])]; n = np.cross(f[1] - f[0], f[2] - f[0]); c = f.mean(0); u = c * (0, 1, 1); tyre_skin(k, V, F if n @ (c - u / np.linalg.norm(u) * (R + rr) / 2) > 0 else [q[::-1] for q in F], R, rr, w, kind, sg, m=m)      # seen from outside of the tyre's section
     if k.L: half = [(rr - .004, .44), (rr + .5 * h, .5), (R - .05 * h, .43)]; ring([(r, -x) for r, x in half] + [(r, x) for r, x in half[::-1]], seg); return
-    ring([(R, .30), (R - .022 * h, .415), (R - .20 * h, .478), (rr + .42 * h, .5), (rr + .012, .452), (rr - .006, .395)], seg)                                        # outer side
-    ring([(rr - .006, -.395), (rr + .42 * h, -.5), (R - .20 * h, -.478), (R - .002, -.40), *([(R - .002, .10), (R - .010, .115), (R - .010, .15), (R - .002, .165)] if groove else []), (R - .001, .32)], seg // 2)      # tread and inner side
+    ring([(R - .0008, -.40), (R - .0014, .415), (R - .20 * h, .478), (rr + .42 * h, .5), (rr + .010, .450)], seg); ring([(rr + .3 * h, -.49), (R - .25 * h, -.478), (R - .0008, -.40)], seg // 4)      # tread and outer side, inner side
+
+
+def tyre_rings(k, rings, R, rr, w, kind="car", sg=1, mx=1, angle=38, m="veh_tyre"):
+    """tyre skin over rings (x, points in the yz plane) listed from the inner side over the tread to the outer side; mx = -1: x is turned round"""
+    n = len(rings[0][1]); V = np.concatenate([np.c_[np.full(n, x * mx), q] for x, q in rings]); F = [(b * n + j, b * n + (j + 1) % n, (b + 1) * n + (j + 1) % n, (b + 1) * n + j) for b in range(len(rings) - 1) for j in range(n)]; tyre_skin(k, V, F if mx > 0 else [f[::-1] for f in F], R, rr, w, kind, sg, mx, angle, m)
 
 
 def spokes(k, style, rr, w, face, m="veh_alloy", dark="veh_alloy_dark"):
     """wheel disc in the plane x = face (outside = +x)"""
     n, twin, w0, w1, dish = dict(five_twin=(5, .145, .030, .024, .035), ten=(10, 0, .030, .020, .03), seven=(7, 0, .044, .034, .03), five=(5, 0, .078, .060, .025), star=(5, 0, .060, .088, .03), six=(6, 0, .055, .050, .02), turbine=(9, 0, .036, .050, .02), cover=(8, 0, .050, .070, .012))[style]
-    r0, r1 = .052, rr - .012; seg = k.q(3, 1); P = []
+    r0, r1 = .052, rr - .012; seg = k.q(5, 1); f = np.linspace(0, 1, seg + 1); r = lerp(r0, r1, f); ww = lerp(w0, w1, f) / 2; x = face - dish * (1 - (2 * f - 1) ** 2 * .5 - .5) - .010 * (1 - f); d = lerp(.040, .026, f); e = np.minimum(.0045, ww * .35); h = .0045; F = np.array([(b * 6 + j, b * 6 + j + 1, b * 6 + j + 7, b * 6 + j, b * 6 + j + 7, b * 6 + j + 6) for b in range(seg) for j in range(5)]).reshape(-1, 3)
     for i in range(n):
         for sg in ((-1, 1) if twin else (0,)):
-            a = tau * i / n + pi / 2; L = []
-            for f in np.linspace(0, 1, seg + 1):
-                r = lerp(r0, r1, f); ww = lerp(w0, w1, f) / 2; c = sg * (.012 + twin * f ** 1.1 * r / 2.0) if twin else (.10 * f * f * r if style == "turbine" else 0); x = face - dish * (1 - (2 * f - 1) ** 2 * .5 - .5) - .010 * (1 - f); d = lerp(.040, .026, f); e = min(.006, ww * .4)
-                L.append([(x - d, c - ww * .72, r), (x - .006, c - ww, r), (x, c - ww + e, r), (x, c + ww - e, r), (x - .006, c + ww, r), (x - d, c + ww * .72, r)] if k.L == 0 else [(x - .01, c - ww, r), (x, c - ww * .7, r), (x, c + ww * .7, r), (x - .01, c + ww, r)])
-            L = np.array(L); y, z = L[..., 1].copy(), L[..., 2].copy(); L[..., 1], L[..., 2] = y * cos(a) + z * sin(a), -y * sin(a) + z * cos(a)
-            if k.L == 0: k.loft(L, m, True, (False, False), 35)
-            else: k.grid(L, m, flip=np.cross(L[1, 0] - L[0, 0], L[0, 1] - L[0, 0])[0] < 0, angle=30)
+            a = tau * i / n + pi / 2; c = sg * (.012 + twin * f ** 1.1 * r / 2.0) if twin else (.10 * f * f * r if style == "turbine" else 0 * f); turn = lambda q: np.stack([q[..., 0], q[..., 1] * cos(a) + q[..., 2] * sin(a), -q[..., 1] * sin(a) + q[..., 2] * cos(a)], -1)
+            if k.L: L = turn(np.stack([np.stack([x + p, c + ww * q, r], -1) for p, q in ((-.01, -1), (0, -.7), (0, .7), (-.01, 1))], 1)); k.grid(L, m, flip=np.cross(L[1, 0] - L[0, 0], L[0, 1] - L[0, 0])[0] < 0, angle=30); continue
+            C = np.stack([x, c, r], 1); T = unit(np.gradient(C, axis=0)); Y = np.tile((0., 1., 0.), (seg + 1, 1)); A = unit(Y - T * T[:, 1:2]); X = np.cross(A, T)      # along, across and out of the face; the face stays flat, the bevels carry the change of the normal
+            P = np.stack([C + A * o[:, None] - X * q[:, None] for q, o in ((d, -ww * .72), (0 * d + h, -ww), (0 * d, e - ww), (0 * d, ww - e), (0 * d + h, ww), (d, ww * .72))], 1); g = (ww * .28 / (d - h))[:, None]; N = np.stack([unit(-A - X * g)] * 2 + [unit(X - .10 * A), unit(X + .10 * A)] + [unit(A - X * g)] * 2, 1); k.raw(m, turn(P), turn(N), F)
 
 
 def wheel(k, name, x, y, R, w, rim, style="five_twin", drop=.007, seg=None, disc=.155, m="veh_alloy", dual=False, tyre_m="veh_tyre", z=None):
     """wheel on the right (x > 0) or left side: node wheel_<name> turns with the axle, node tyre_<name> stays (it is flattened at the ground)"""
-    sg = 1 if x > 0 else -1; at = (x, y, R - drop if z is None else z); rr = rim; seg = seg or k.q(56, 20, 7)
+    sg = 1 if x > 0 else -1; at = (x, y, R - drop if z is None else z); rr = rim; seg = seg or k.q(96, 20, 7)
     with k.into(f"tyre_{name}", at), k.at(at, sc=(sg if k.L < 2 else 1, 1, 1)):
-        if k.L < 2: tyre(k, R, w, rr, drop, seg)
-        else: a = np.arange(seg) * tau / seg + pi / seg; c = np.stack([np.cos(a), np.sin(a)], 1) * R / cos(pi / seg) * .985; c[:, 1] = np.maximum(c[:, 1], -(R - drop)); L = [np.c_[np.full(seg, q * w / 2 * sg), c] for q in (-1, 1)]; k.loft(L, tyre_m, True, (True, False), 30); i = c * (rr / R); V = np.r_[np.c_[np.full(seg, w / 2 * sg), c], np.c_[np.full(seg, w / 2 * sg - .004 * sg), i]]; F = [(j, (j + 1) % seg, seg + (j + 1) % seg, seg + j) for j in range(seg)]; k.tris(tyre_m, V, F if sg > 0 else [f[::-1] for f in F], 20)
+        if k.L < 2: tyre(k, R, w, rr, drop, seg, tyre_m, sg=sg)
+        else: a = np.arange(seg) * tau / seg + pi / seg; c = np.stack([np.cos(a), np.sin(a)], 1) * R / cos(pi / seg) * .985; c[:, 1] = np.maximum(c[:, 1], -(R - drop)); tyre_rings(k, [(-w / 2, c * .3), (-w / 2, c), (w / 2, c), (w / 2 - .004, c * (rr / R))], R, rr, w, "car", sg, sg, 30, tyre_m)
     with k.into(f"wheel_{name}", at), k.at(at, rz=0 if sg > 0 else 180):
         face = w * .43
         if k.L > 1: c = circle(rr, seg, a0=pi / seg) * .985; k.tris(m, np.c_[np.full(seg, w / 2 - .004), c], [tuple(range(seg))], tint=(.55, .55, .56)); return
         if k.L == 1:
             k.lathe([(rr + .008, w * .45), (rr - .012, w * .43), (rr - .02, w * .2)], m, seg, 30, axis="x"); k.lathe([(0, w * .10), (rr - .02, w * .10)][::-1], "car_trim", seg, axis="x"); spokes(k, style, rr, w, face); k.lathe([(.062, face - .02), (.05, face), (0, face + .003)], m, 8, 40, axis="x"); return
-        k.lathe([(rr + .010, w * .425), (rr + .008, w * .462), (rr - .006, w * .455), (rr - .018, w * .39)], m, seg, 35, axis="x"); spokes(k, style, rr, w, face, m)
-        with k.ao(.42): k.lathe([(rr - .018, w * .39), (rr - .032, w * .05), (rr - .030, -w * .40)], m, seg // 2, 35, axis="x", tint=(.40, .385, .37))          # barrel: brake dust, hardly any light
-        k.lathe([(0, -w * .28), (rr - .03, -w * .28)][::-1], "car_trim", 14, axis="x")                       # back of the well
-        if disc: k.lathe([(disc, -.02), (disc, .004), (.07, .004)], "veh_disc", 32, 30, axis="x"); a = np.radians(np.linspace(20, 95, 4)); L = [[(x0, r * sin(q), r * cos(q)) for x0, r in ((-.045, disc - .055), (.034, disc - .055), (.040, disc - .02), (.030, disc + .018), (-.045, disc + .018))] for q in a]; k.loft(L, "veh_caliper", angle=30)
-        k.lathe([(.079, face - .045), (.076, face - .014), (.036, face - .005), (.030, face + .004)], m, 14, 35, axis="x"); k.lathe([(.031, face + .0035), (.026, face + .0065), (0, face + .0070)], "veh_gloss_black", 12, 35, axis="x")
+        k.lathe([(rr + .010, w * .425), (rr + .008, w * .462), (rr - .006, w * .455), (rr - .018, w * .39)], m, seg, 50, axis="x"); spokes(k, style, rr, w, face, m)
+        with k.ao(.42): k.lathe([(rr - .018, w * .39), (rr - .032, w * .05), (rr - .030, -w * .40)], m, 32, 35, axis="x", tint=(.40, .385, .37))          # barrel: brake dust, hardly any light
+        k.lathe([(0, -w * .28), (rr - .03, -w * .28)][::-1], "veh_gap", 14, axis="x")                        # back of the well
+        if disc: k.lathe([(disc, -.02), (disc, .004), (.07, .004)], "veh_disc", 48, 30, axis="x"); a = np.radians(np.linspace(20, 95, 4)); L = [[(x0, r * sin(q), r * cos(q)) for x0, r in ((-.045, disc - .055), (.034, disc - .055), (.040, disc - .02), (.030, disc + .018), (-.045, disc + .018))] for q in a]; k.loft(L, "veh_caliper", angle=30)
+        k.lathe([(.079, face - .045), (.0765, face - .016), (.073, face - .0125), (.036, face - .005), (.030, face + .004)], m, 30, 24, axis="x"); k.lathe([(.031, face + .0035), (.026, face + .0065), (0, face + .0070)], "veh_gloss_black", 20, 35, axis="x")
+        q = pi / 2 + pi / 5 - .14; P = [(x_, (rr - g) * cos(q), (rr - g) * sin(q)) for x_, g in ((w * .30, .024), (w * .30 + .012, .030), (w * .30 + .030, .036))]; k.cyl(P[0], P[1], .0055, "rubber_black", 7, caps=False); k.cyl(P[1], P[2], .0042, "rubber_black", 7)      # valve
         for i in range(5): a = tau * i / 5 + pi / 2 + pi / 5; k.lathe([(.0095, face - .012), (.0095, face - .002), (0, face - .002)], "veh_disc", 6, 30, c=(0, .052 * cos(a), .052 * sin(a)), axis="x")
 
 

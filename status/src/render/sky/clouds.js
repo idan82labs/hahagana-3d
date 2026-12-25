@@ -49,11 +49,11 @@ function layerMask(n = 256) {
   return tex(px, n, THREE.ClampToEdgeWrapping);
 }
 // weather looks: cum [base, top, extinction, amount], map mix 0 fair .. 1 busy, alt [altitude, half thickness, extinction, cover], altB [streak share, softness, patchiness, 1/km], cir [altitude, tau, cover, 1/km]
-export const WEATHER = {
-  none: { cum: [1.15, 3.1, 26, 0], mix: 0, alt: [6.8, .16, 10, 0], altB: [.72, .46, 0, 1 / 58], cir: [10.5, 0, 0, 1 / 70] }, // for measurements
-  clear: { cum: [1.15, 3.1, 30, 1], mix: 0, alt: [6.8, .17, 9, .78], altB: [.72, .46, .9, 1 / 58], cir: [10.5, .48, .92, 1 / 70] },
-  clouds: { cum: [1.05, 3.0, 32, 1], mix: 1, alt: [6.8, .22, 12, .66], altB: [.62, .42, 1.0, 1 / 60], cir: [10.5, .46, .76, 1 / 70] },
-  wet: { cum: [.95, 3.0, 34, 1], mix: 1, alt: [6.8, .28, 11, 1.02], altB: [.40, .62, .7, 1 / 64], cir: [10.5, .4, .7, 1 / 70] }, // after the rain: a mid-level deck with breaks
+export const WEATHER = { // veil: share of the veil of the blue hour, see VEIL_GLSL
+  none: { cum: [1.15, 3.1, 26, 0], mix: 0, veil: 0, alt: [6.8, .16, 10, 0], altB: [.72, .46, 0, 1 / 58], cir: [10.5, 0, 0, 1 / 70] }, // for measurements
+  clear: { cum: [1.15, 3.1, 30, 1], mix: 0, veil: 1, alt: [6.8, .17, 9, .78], altB: [.72, .46, .9, 1 / 58], cir: [10.5, .48, .92, 1 / 70] },
+  clouds: { cum: [1.05, 3.0, 32, 1], mix: 1, veil: 0, alt: [6.8, .22, 12, .66], altB: [.62, .42, 1.0, 1 / 60], cir: [10.5, .46, .76, 1 / 70] },
+  wet: { cum: [.95, 3.0, 34, 1], mix: 1, veil: 0, alt: [6.8, .28, 11, 1.02], altB: [.40, .62, .7, 1 / 64], cir: [10.5, .4, .7, 1 / 70] }, // after the rain: a mid-level deck with breaks
 };
 
 /** first-order SH of the light around a cloud layer, spectral bands, axes: up and the sun's azimuth */
@@ -86,9 +86,10 @@ export function createClouds(renderer, U, { size = 2048, detail = 1 } = {}) {
     /** blend towards a weather look; returns true while changing */
     setWeather(name, f = 1) {
       const w = WEATHER[name] || WEATHER.clear; let d = 0; const mixA = (a, b) => a.map((v, i) => { const q = v + (b[i] - v) * f; d = Math.max(d, Math.abs(b[i] - q) / (Math.abs(b[i]) + 1e-3)); return q; });
-      cur = { cum: mixA(cur.cum, w.cum), alt: mixA(cur.alt, w.alt), altB: mixA(cur.altB, w.altB), cir: mixA(cur.cir, w.cir), mix: mixA([cur.mix], [w.mix])[0] };
+      cur = { cum: mixA(cur.cum, w.cum), alt: mixA(cur.alt, w.alt), altB: mixA(cur.altB, w.altB), cir: mixA(cur.cir, w.cir), mix: mixA([cur.mix], [w.mix])[0], veil: mixA([cur.veil], [w.veil])[0] };
       U.uCum.value.fromArray(cur.cum); U.uAlt.value.fromArray(cur.alt); U.uAltB.value.fromArray(cur.altB); U.uCir.value.fromArray(cur.cir); U.uGap.value.z = cur.mix; return d > .004;
     },
+    /** share of the veil of the blue hour in this weather, 0..1 */ get veil() { return cur.veil; },
     /** drift: seconds since start (7 / 12 / 16 m/s towards the east); swings back very slowly so that the composition holds in long sessions */
     drift(sec) { const go = (v, A) => -A * Math.sin(sec * v * .001 / A), a = go(7, 6), b = go(12, 14), c = go(16, 30); U.uWindC.value.set(wind[0] * a, wind[2] * a); U.uWindA.value.set(wind[0] * b, wind[2] * b); U.uWindI.value.set(wind[0] * c, wind[2] * c); },
     /** light for sun elevation el (deg) at a local time: ambient per layer, and which side of the high clouds opens for the low sun */

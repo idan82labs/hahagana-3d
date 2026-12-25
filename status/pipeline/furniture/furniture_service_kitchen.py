@@ -117,9 +117,10 @@ def kitchen_counter(a, w=2.4, d=.65, h=.92, sink=0, props=True, sink_x=None):
     if props and a.L < 2: soap_pump(a, xs + .16, cy - ry - .045, zt, BLK)
 
 
-def kitchen_splash(a, w=2.4, h=.53, z0=.94):
-    """splash back between counter and wall units, wall at y = -0.006"""
-    a.box("terrazzo", (0, 0, z0), (w, .012, h - .02), .0012)
+def kitchen_splash(a, w=2.4, h=.53, z0=.92):
+    """splash back from the upstand of the counter (0.92) to the wall units (1.45), wall at y = -0.006; silicone joint of 3 mm above the upstand"""
+    j = .003 if a.L == 0 else 0; a.box("terrazzo", (0, 0, z0 + j), (w, .012, h - j), .0012)
+    if j: a.box("plastic_grey", (0, -.0012, z0 - .0004), (w, .0092, j + .0010), 0, skip="yxXzZ")
 
 
 def kitchen_wall_units(a, w=2.4, d=.35, z0=1.45, h=.75, props=True, led="lamp_office"):
@@ -301,7 +302,7 @@ ASSETS = [
     dict(id="kitchen_counter_c", fn=kitchen_counter, kw=dict(sink=1), size=[2.4, .65, .92], stretch="w", mount="wall", variant_of="kitchen_counter", sink_x=0, note=K0 + "0 (v=1)"),
     dict(id="kitchen_counter_r", fn=kitchen_counter, kw=dict(sink=2), size=[2.4, .65, .92], stretch="w", slice=[.36, None], mount="wall", variant_of="kitchen_counter", sink_x=-.60, note=K0 + "-0.60 (v=2: right as seen by the user = local -x)"),
     dict(id="kitchen_counter_s", fn=kitchen_counter, kw=dict(w=1.2, sink=0), size=[1.2, .65, .92], stretch="w", mount="wall", variant_of="kitchen_counter", sink_x=.28, note=K0 + "+0.28; 1.2 m version for small offices"),
-    dict(id="kitchen_splash", fn=kitchen_splash, stretch="w", mount="wall", note="optional terrazzo splash back between counter and wall units, z 0.94-1.45, wall plane y=-0.006"),
+    dict(id="kitchen_splash", fn=kitchen_splash, stretch="w", mount="wall", note="optional terrazzo splash back between counter and wall units, z 0.92-1.45 (3 mm silicone joint on the upstand), wall plane y=-0.006"),
     dict(id="kitchen_wall_units", fn=kitchen_wall_units, size=[2.4, .35, .75], stretch="w", mount="wall", z0=1.45, note="origin on the floor below, wall plane at y=-0.175; units z 1.45-2.20, open oak bay with crockery, light strip lamp_office"),
     dict(id="kitchen_wall_units_s", fn=kitchen_wall_units, kw=dict(w=1.2), size=[1.2, .35, .75], stretch="w", mount="wall", z0=1.45, variant_of="kitchen_wall_units", note="1.2 m version"),
     dict(id="bar_stool", fn=bar_stool, size=[.4, .4, .78], note="round upholstered stool, seat height 0.78, rotation free"),

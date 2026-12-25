@@ -97,7 +97,9 @@ Surf surface(vec3 V, float dist, float ssao) {
         float lod = max(log2(float(textureSize(uArhArr, 0).x)) - 5., 0.); t.arh.g += (textureLod(uArhArr, vec3(.5, .5, l), 12.).g - textureLod(uArhArr, vec3(uvm, l), lod).g) * .7; }
       if (s.aniso > .05) { // brushed metal: the lobe holds the scratches; a ground sheet has no streaks wider than a few millimetres, they would tear every lamp into strips. Its scratches are ten times finer than the texels, so what a pixel sees of them averages out sooner than in the picture
         float mm = max(dist * uPixelAngle, 1e-6), keep = min(sqrt(.00004 / mm), .7) * (1. - smoothstep(.0002, .0006, mm)); // scratches .04 mm wide, side by side in a pixel: what is left of them falls with the root of their number; from half a millimetre per pixel on the face is even
-        float size = float(textureSize(uNormalArr, 0).x), lod = log2(max(size * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 128.)); t.dh = (t.dh - slopeOf(textureLod(uNormalArr, vec3(uvm, l), lod).xyz)) * .6 * keep; float mean = textureLod(uArhArr, vec3(.5, .5, l), 12.).g; t.arh.g = mean + (t.arh.g + (mean - textureLod(uArhArr, vec3(uvm, l), lod).g) * .8 - mean) * keep; t.arh.r = mix(1., t.arh.r, keep); }
+        float size = float(textureSize(uNormalArr, 0).x), lod = log2(max(size * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 128.)); t.dh = (t.dh - slopeOf(textureLod(uNormalArr, vec3(uvm, l), lod).xyz)) * .6 * keep; float mean = textureLod(uArhArr, vec3(.5, .5, l), 12.).g; t.arh.g = mean + (t.arh.g + (mean - textureLod(uArhArr, vec3(uvm, l), lod).g) * .8 - mean) * keep; t.arh.r = mix(1., t.arh.r, keep);
+        const vec2 F1 = vec2(3.1, .07), F2 = vec2(17., .13); vec2 bx = dux * exp2(uMipBias), by = duy * exp2(uMipBias); // the belt that ground the sheet left bands of some millimetres to centimetres along the scratches: by them brushed steel is known from across the room
+        float belt = textureGrad(uMapArr, vec3(vUv * F1 + .21, 0.), bx * F1, by * F1).r * .6 + textureGrad(uMapArr, vec3(vUv * F2 + vec2(.21, .6), 0.), bx * F2, by * F2).g * .4; t.alb *= 1. + (belt - .5) * .22; }
       #endif
       if (m6.x > 0. && units == 0) { // second frequency: only the soft part of a 5.8 times larger copy breaks the repeat; its grains would read as gravel in asphalt, as clouds in stone. Fibres and beds keep their direction
         float size = float(textureSize(uAlbedoArr, 0).x), lo = luma(textureLod(uAlbedoArr, vec3(((fl & (F_GRAIN | F_FLAT)) != 0 ? uv0.xy : uv0.yx) * .1713 + .29, l), log2(max(size * .1713 * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 64.))).rgb), mean = luma(textureLod(uAlbedoArr, vec3(.5, .5, l), 12.).rgb); t.alb *= mix(1., clamp(lo / max(mean, .01), .6, 1.5), m6.x * 1.6); }
@@ -158,6 +160,9 @@ Surf surface(vec3 V, float dist, float ssao) {
     alb *= mix(vec3(1.), mix(vec3(.8), vec3(.3, .31, .32), por), damp); s.coat = max(s.coat, mix(damp * .7, 1., pud)); s.coatF0 = .022; s.coatRough = mix(mix(.3, .42, clamp(s.height + mac2.r * .3, 0., 1.)), .035, smoothstep(0., .85, pud));
     s.coatN = normalize(mix(s.N, Ng + vec3(mac.a - .5, 0., mac2.r - .5) * .003, mix(.45, 1., pud))); s.N = normalize(mix(s.N, Ng, pud * .8)); rough = mix(rough, rough * .75, damp); ao = mix(ao, 1., pud * .7); s.cavity = mix(s.cavity, 1., pud); }
   s.own = (fl & F_WET) != 0 && uWet > .01 ? vec2(rough, s.coatRough) : vec2(m0.a, m1.z); if (s.coat <= .01) s.own.y = 1.;
+#if QUALITY >= 1 && !defined(FOLIAGE)
+  { vec3 a = dFdx(vN), b = dFdy(vN); s.own = max(s.own, vec2(.6 * smoothstep(.16, .55, dot(a, a) + dot(b, b)))); } // tubes and rounded edges narrower than three to five pixels: every ray meets another part of the room and no neighbour helps to average, so rods became dotted lines. They take the smooth light of the wide lobe
+#endif
   s.alb = alb; s.ao = clamp(ao, 0., 1.); s.rough = clamp(rough, LEAST, 1.); s.F0 = mix(vec3(.08 * m4.x), alb, s.metal);
   return s;
 }

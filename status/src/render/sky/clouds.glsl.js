@@ -2,16 +2,29 @@
 //   cumulus      ray-marched volume 1-3 km, placed by a coverage map (the composition is ours, not random)
 //   altocumulus  ray-marched thin slab around 6.8 km (high enough to stay lit after sunset), height field from the cell / streak maps
 //   cirrus       two thin fibrous sheets around 10.5 km: the last clouds to glow, pink above the hero views at the default time
+//   veil         soft streaks at 12 km in the blue hour of a clear evening, south to west (VEIL_GLSL): the bright sky that the front on the street mirrors
 // Light: sun through the atmosphere at the cloud's own position (so high clouds keep glowing after sunset), multiple-scattering octaves,
 // sky + ground ambient as first-order SH per layer (sunset glow on the side faces), aerial perspective from the sky-view tables, city light at night.
 import { float as f } from './gpu.js';
-import { ATMO_GLSL, SKYVIEW_GLSL, FILTER_GLSL, LAYER_ALT } from './atmosphere.glsl.js';
+import { ATMO_GLSL, SKYVIEW_GLSL, FILTER_GLSL, VEIL_GLSL, LAYER_ALT } from './atmosphere.glsl.js';
 
 export const HEMI_GLSL = /* glsl */`
 vec2 hemiOct(vec3 d) { vec2 p = d.xz / (abs(d.x) + abs(d.z) + max(d.y, 0.)); return vec2(p.x + p.y, p.x - p.y) * .5 + .5; }
 vec3 hemiOctInv(vec2 uv) { vec2 e = uv * 2. - 1., p = vec2(e.x + e.y, e.x - e.y) * .5; return normalize(vec3(p.x, max(0., 1. - abs(p.x) - abs(p.y)), p.y)); }
 `;
-export const CLOUDS_GLSL = /* glsl */`${ATMO_GLSL}${SKYVIEW_GLSL}${FILTER_GLSL}
+/** the veil with its streaks: broad bands and soft fibres along the wind, which run together towards the sunset; at its edge it dissolves into single fibres. Needs VEIL_GLSL and the four uniforms */
+export const VEIL_STREAKS_GLSL = /* glsl */`
+float veilStreaks(vec3 d, float e) { // mean 1; e = strength of the veil here
+  const float r = 6360., h = 1.525e+05; float t = -r * d.y + sqrt(r * r * d.y * d.y + h), lod = max(0., log2(t * uPixel / sqrt(max(d.y, .03)) * 9.309)); // 12 km high
+  vec2 p = d.xz * t + uWindI, q = vec2(dot(p, uAxis), dot(p, vec2(-uAxis.y, uAxis.x))) * .009091; float a = textureLod(uWx, q * .41 + vec2(.57, .21), max(lod - 1.3, 0.)).a - .49, w = a * .2;
+  float z = (textureLod(uWx, q + vec2(.13, w + .13), max(lod, 1.3)).b - .492) * 4.012 + a * 4.94 + (textureLod(uWx, q * vec2(2.1, 2.7) + vec2(.31, 2. * w + .71), max(lod + 1.3, 1.3)).b - .492) * 1.404
+    + (textureLod(uWx, q * vec2(.7, 1.4) + vec2(.11, .43), max(lod, 1.)).a - .49) * 1.976, k = mix(2.2, 1.2, e) * mix(.4, 1., smoothstep(.03, .24, d.y));
+  return max(0., 1. + k * z) / (.5 + .3989 * k + .1995 / k); // the divisor keeps the mean when the gaps are cut off at 0
+}
+/** in units of uSkyPar.x */
+vec3 veil(vec3 d) { if (uSkyPar.y <= 0. || d.y <= 0.) return vec3(0.); vec3 k = veilShape(d); return k.y > 0. ? veilColor(k, veilStreaks(d, k.y)) * uSkyPar.y : vec3(0.); }
+`;
+export const CLOUDS_GLSL = /* glsl */`${ATMO_GLSL}${SKYVIEW_GLSL}${FILTER_GLSL}${VEIL_GLSL}
 uniform highp sampler3D uN3; uniform sampler2D uWx, uCumMap, uMask;
 uniform vec4 uCum;      // base km, max top km, extinction 1/km, amount 0..1
 uniform vec4 uAlt;      // altitude km, half thickness km, extinction 1/km, cover 0..1
@@ -103,12 +116,12 @@ void cirrus(vec3 d, float nu, vec2 uv) {
   tau *= uCir.y; if (tau < 1e-3) return; float a = exp(-tau / max(muv, .08)), ph = .62 * phaseHG(.82, nu) + .30 * phaseHG(.35, nu) + .08 * phaseHG(-.3, nu);
   compose((1. - a) * (sunCloud(t, uCir.x, nu) * (ph + .03 * tau) + max(uAmb[6] + uAmb[8] * .35, uAmb[6] * .2)), a, t, uCir.x, uv, 2., d.y, 1.15);
 }
-/** rgb = light added by clouds (already behind haze), relative to uSkyPar.x; a = what remains of the sky behind them */
+${VEIL_STREAKS_GLSL}/** rgb = light added by clouds (already behind haze), relative to uSkyPar.x; a = what remains of the sky behind them */
 vec4 clouds(vec3 d, float jit) {
   if (d.y < .0045) return vec4(0., 0., 0., 1.); C = vec4(0.); T = 1.; G = 0.; float nu = dot(d, uSkySun); vec2 uv = skyUv(d); PH = vec3(phaseDrop(nu, 1.), .55 * phaseDrop(nu, .55), .32 * phaseDrop(nu, .2));
   if (uCum.w > 0. && d.y < .85) cumulus(d, nu, uv, jit);
   if (uAlt.w > 0. && T > .01) altocumulus(d, nu, uv, jit);
   if (uCir.z > 0. && T > .01) cirrus(d, nu, uv);
-  return mix(vec4(0., 0., 0., 1.), vec4((max(TO_RGB * C, vec3(0.)) * skyFilter(d.y) + mix(uNightHor, uNightZen, sqrt(d.y)) * G) / uSkyPar.x, T), smoothstep(.0045, .012, d.y)); // G: undersides lit by the city at night
+  return mix(vec4(0., 0., 0., 1.), vec4((max(TO_RGB * C, vec3(0.)) * skyFilter(d.y) + mix(uNightHor, uNightZen, sqrt(d.y)) * G) / uSkyPar.x + veil(d) * T, T), smoothstep(.0045, .012, d.y)); // G: undersides lit by the city at night
 }
 `;

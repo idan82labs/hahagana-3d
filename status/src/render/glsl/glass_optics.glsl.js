@@ -77,18 +77,19 @@ float sunTap(vec3 p) {
 #endif
 `;
 
-/** facade pane seen from far away, e.g. by a reflection ray: `vec3 glassFar(p, n, rd, kind, seed)`; needs COMMON + SKY. n faces the ray, seed = any stable number per pane */
+/** facade pane seen from far away, e.g. by a reflection ray: `vec3 glassFar(p, n, rd, kind, seed, inner)`; needs COMMON + SKY. n faces the ray, seed = any stable number per pane, inner = light that comes from the room (rtBehind() in rt/trace.glsl.js), a 0 = unknown: a mean room */
 export const GLASS_FAR = /* glsl */`
 ${GLASS_OPTICS}
 #ifndef GLASS_FAR_GLSL
 #define GLASS_FAR_GLSL
-vec3 glassFar(vec3 p, vec3 n, vec3 rd, int kind, float seed) {
+vec3 glassFar(vec3 p, vec3 n, vec3 rd, int kind, float seed, vec4 inner) {
   bool clear = kind >= 2; vec3 r0 = clear ? ${vec(TYPES.retail.r0)} : kind == 1 ? ${vec(TYPES.spandrel.r0)} : ${vec(COATED.r0)}, t0 = clear ? ${vec(TYPES.retail.t0)} : ${vec(COATED.t0)}, r, t; glassRT(clamp(-dot(rd, n), .02, 1.), kind, r0, r0, t0, r, t);
   vec3 m = reflect(rd, n), sky = envRadiance(vec3(m.x, abs(m.y) + .01, m.z), .08); if (m.y < 0.) sky = mix(sky, skyIrradiance(vec3(0., 1., 0.)) * .065, smoothstep(0., .08, -m.y));
+  float fin = min(.115 * length(rd.xz - n.xz * dot(rd.xz, n.xz)) / max(-dot(rd, n), .05), .5); sky *= 1. - .92 * fin / (1. - fin);   // seen along the facade a pane mirrors the dark bars beside it (15 cm deep, 1.36 m apart), not the sky
   vec3 day = skyIrradiance(n) * t0; if (kind == 1) return r * sky + t * day * ${f(.047 / Math.PI)};
   float f = p.y * .26316 + .184, up = fract(f), h = fract(seed * 91.7 + floor(f) * .379), q = fract(h * 7.31), drop = q > .97 ? 1. : q > .77 ? (q - .74) * 1.5 : 0.;   // storeys of 3.8 m from L02 = 10.7 m; blinds as in glass_shade
-  float lamp = kind == 2 ? uLampB.y : uLampA.x * step(.22, h) * (.55 + .6 * fract(h * 13.7));
-  vec3 room = day * .035 + lamp * mix(.05, .17, up * up) * vec3(1.27, .80, .49); room = mix(room, day * .16 + lamp * .024 * vec3(1.25, .79, .48), step(.77 * (1. - drop), up) * step(.001, drop));   // brighter towards the ceiling
+  float some = .4 + 1.2 * fract(dot(floor(vec3(p.xz * .147, f)), vec3(.618, .382, .754))), lamp = (kind == 2 ? uLampB.y : uLampA.x) * some;   // one tenant has more light than the next
+  vec3 room = inner.a > 0. ? inner.rgb * some : day * .035 + lamp * mix(.009, .031, up * up) * vec3(1.27, .80, .49); room = mix(room, day * .16 + lamp * .011 * vec3(1.25, .79, .48), step(.77 * (1. - drop), up) * step(.001, drop));   // brighter towards the ceiling
   return r * sky + t * room;
 }
 #endif

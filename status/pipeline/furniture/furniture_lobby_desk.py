@@ -63,13 +63,33 @@ def staff(L, CX=CX, yb=-.545):
     return o
 
 
+def panels(p, joints, half, key, grout="#6f6252"):
+    """split a stone sweep at its V-joints (arc lengths): every panel shows another part of the slab, the joints get a dark filler"""
+    u = p.UV[:, :, 0].mean(1); J = np.asarray(joints); k = np.searchsorted(J, u); g = np.abs(u[:, None] - J[None]).min(1) < half; off = np.stack([rnd_off(f"{key}{i}") * (1.6, 1.6) for i in range(len(J) + 1)]); part = lambda m: Piece(p.P, p.T[m], p.UV[m], p.mat, p.sa, p.w)
+    p.UV = p.UV + off[k][:, None]; return [part(~g), part(g).tint(grout)]
+
+
+def slab_top(poly, z, cuts, half, key, mat, grout="#6f6252"):
+    """upper face of a stone plate laid in pieces: cuts = [((x, y), (x, y))…] straight joints along x or y; V-joints of width 2 * half with dark filler, veins break at every joint"""
+    o = []; gaps = [Polygon([(min(a[0], b[0]) - (half if a[0] == b[0] else 0), min(a[1], b[1]) - (half if a[1] == b[1] else 0)), (max(a[0], b[0]) + (half if a[0] == b[0] else 0), min(a[1], b[1]) - (half if a[1] == b[1] else 0)), (max(a[0], b[0]) + (half if a[0] == b[0] else 0), max(a[1], b[1]) + (half if a[1] == b[1] else 0)), (min(a[0], b[0]) - (half if a[0] == b[0] else 0), max(a[1], b[1]) + (half if a[1] == b[1] else 0))]) for a, b in cuts]
+    rest = poly
+    for g in gaps: rest = rest.difference(g)
+    for i, q in enumerate(sorted(getattr(rest, "geoms", [rest]), key=lambda q: (round(q.centroid.x, 2), q.centroid.y))):
+        v, t = triangulate(*rings_of(q)); o.append(Piece(np.c_[v, np.full(len(v), z)], t, (v + rnd_off(f"{key}{i}") * 1.6)[t], mat, 30))
+    for g in gaps:
+        q = g.intersection(poly); x0, y0, x1, y1 = q.bounds; w = x1 - x0 < y1 - y0; d = z - 3 * half; xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
+        a, b, c, e = [(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)]; m, n = ((xm, y0, d), (xm, y1, d)) if w else ((x1, ym, d), (x0, ym, d)); T = [(a, m, n), (a, n, e), (m, b, c), (m, c, n), (a, b, m), (n, c, e)] if w else [(b, m, n), (b, n, a), (m, c, e), (m, e, n), (b, c, m), (n, e, a)]
+        P = np.array(T, float).reshape(-1, 3); o.append(Piece(P, np.arange(len(P)).reshape(-1, 3), P[:, :2].reshape(-1, 3, 2), mat, 10).tint(grout))
+    return o
+
+
 def lobby_desk():
     def b(L):
         T, N, G = "stone_beige", "wood_walnut", "gold_brushed"; o = []; mark = dict(tone="#918773", bold=True)      # letters in old brass: seven times darker than the stone, as in the brochure
-        P = outline(L); s = seglen(P); tot = s[-1]; mid = tot / 2; xs = W / 2 - R; joints = sorted([mid, mid - xs, mid + xs, mid - xs - (math.pi / 2) * R, mid + xs + (math.pi / 2) * R])
+        P = outline(L); s = seglen(P); tot = s[-1]; mid = tot / 2; xs = W / 2 - R; J0, J1 = .64, 1.44; k = (mid - J1) / 3; joints = sorted({mid + q * v for q in (-1, 1) for v in (0, J0, J1, J1 + k, J1 + 2 * k)})        # stone panels of 640 and 800 mm in front (the logo with its line of text, x = 0.68 to 1.40, sits in one of them) and 654 mm around the corners
         # stone shell: underside return, face, eased top edge, narrow ledge, drop into the light groove
         if L < 2:
-            Q, off = stations(P, joints if L == 0 else [], .0022, .0016); sec = fillet([(-.05, .058), (0, .058), (0, 1.1), (-.024, 1.1), (-.024, 1.082)], [0, .003, .004, .0015, 0], (3, 1)[L]); o.append(sweep(Q, sec, T, sec_closed=False, sa=35, off=off))
+            Q, off = stations(P, joints if L == 0 else [], .0016, .0005); sec = fillet([(-.05, .058), (0, .058), (0, 1.1), (-.024, 1.1), (-.024, 1.082)], [0, .003, .004, .0015, 0], (3, 1)[L]); st = sweep(Q, sec, T, sec_closed=False, sa=35, off=off); o += panels(st, joints, .0005, "dk") if L == 0 else [st]
         else: o += [sweep(P, [(0, .055), (0, 1.1), (-.03, 1.1)], T, sec_closed=False), sweep(P, [(-.02, .010), (-.02, .056)], "lobby_led0", sec_closed=False)]
         if L == 2:
             o += flat(prism(u_plate(L, .036, CY), [(0, 1.1), (0, H)], T, T)); o.append(cbox((0, -.12, .70), (2 * CX, .6, .04), N, 0)); o.append(cbox((0, .30, 0), (2 * CX, .3, 1.09), N, 0, faces="y")); o += group(logo(.56, .014, L=2, **mark), lambda p: p.move(1.04, D / 2, .5)); return o + [q for x in (-.75, .75) for q in group(workplace(2), lambda p: p.move(x, .050, .742))]
@@ -78,7 +98,9 @@ def lobby_desk():
         o.append(sweep(P, fillet([(-.06, .0455), (-.003, .0455), (-.003, .0585)], [0, .001, 0], 1), G, sec_closed=False)); o.append(sweep(P, [(-.028, .012), (-.028, .0415)], "lobby_led0", sec_closed=False))
         o.append(sweep(P, fillet([(-.013, 0), (-.013, .012), (-.05, .012)], [0, .0015, 0], (2, 1)[L]), G, sec_closed=False)); o.append(sweep(P, [(-.028, .0415), (-.05, .0458)], "metal_black", sec_closed=False))
         # transaction top (stone, eased edge, overhangs the light groove by 6 mm)
-        o += flat(prism(u_plate(L, .030, CY), [(.002, 1.1085), (0, 1.1105), (0, H - .003), (.003, H)] if L == 0 else [(0, 1.1085), (0, H)], T, T, T, sa=30))
+        o += flat(prism(u_plate(L, .030, CY), [(.002, 1.1085), (0, 1.1105), (0, H - .003), (.003, H)] if L == 0 else [(0, 1.1085), (0, H)], T, T if L else None, T, sa=30))
+        if L == 0:                                                                # joints of the top in line with those of the front
+            e, _ = rings_of(u_plate(0, .030, CY)); ya = D / 2 - R - (J1 + 2 * k - xs - (math.pi / 2) * R); o += slab_top(Polygon(inset(e, .003)), H, [((x, 0), (x, D)) for x in (-J1, -J0, 0, J0, J1)] + [((q * (CX - .1), ya), (q * W, ya)) for q in (-1, 1)], .0005, "dt", T)
         o += staff(L)
         # ---- logo
         o += group(logo(.56, .018, L=L, **mark), lambda p: p.move(1.04, D / 2 - .0005, .50)); return o

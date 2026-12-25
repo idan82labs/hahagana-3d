@@ -38,7 +38,7 @@ void main() {
   vec3 c = shade(s, V, dist);
   if ((vIds.y & 5) != 0) { // selected / highlighted office: warm tint, stronger on the floor and near the walls' feet
     float k = (vIds.y & 4) != 0 ? .7 : .4, f = clamp(s.Ng.y, 0., 1.) * .6 + .4 * exp(-max(vLoc.y, 0.) * 3.) + .12; c = mix(c, c * (uMark.rgb * 1.6 + .2) + uMark.rgb * (.16 / max(uExposure, 1e-9)), k * f * (.55 + .45 * uMark.a)); }
-  outColor = vec4(min(applyAerial(c, vW), vec3(6e4)), rtfxWay > 0. ? 1. + dist + rtfxWay : 1.); // a > 1: the pixel shows a mirror image this far away (taa.js)
+  outColor = vec4(min(applyAerial(c, vW), vec3(6e4)), rtfxWay > 0. ? 1. + dist + rtfxWay : 1. - rtfxGoes); // a > 1: the pixel shows a mirror image this far away; below 1: one of something that drives (taa.js)
 }`;
 
 /** view normal (octahedral), roughness, motion flag; alpha test + LOD dither happen here, the main pass runs with depthFunc EQUAL (things without a prepass do both in the main pass) */

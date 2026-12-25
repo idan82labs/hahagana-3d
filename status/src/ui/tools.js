@@ -24,7 +24,7 @@ const big = v => (v >= 1e6 ? `${num(v / 1e6, 1)}M` : num(v)), LIVE = [
 /** one sentence about the path tracer (ctx.gpu, src/gpu): what it does now, or why it does nothing */
 function pathsLine(ctx) {
   const g = ctx.gpu, why = g?.reason || ''; if (g.state === 'none') return t('paths.none'); if (ctx.store.get('paths') !== 'auto') return t('paths.offHint');
-  if (g.state === 'failed') return t(/slow|25 s/.test(why) ? 'paths.slow' : 'paths.fail'); if (/quality/.test(why)) return t('paths.tier'); if (g.state === 'loading') return t('paths.load');
+  if (g.state === 'failed') return t(/slow|25 s/.test(why) ? 'paths.slow' : /suitable|software/.test(why) ? 'paths.card' : 'paths.fail'); for (const k of ['quality', 'inside', 'rays']) if (why.includes(k)) return t(`paths.${k}`); if (g.state === 'loading') return t('paths.load');
   return /tracing|shown/.test(g.state) && g.progress?.spp > 0 ? t('paths.now', { n: num(g.progress.spp), of: num(g.progress.target) }) : t('paths.autoHint');
 }
 export function qualityPanel(app, S) {

@@ -60,19 +60,19 @@ void main() {
     float g = (x == 0 || y == 0) ? (x == 0 && y == 0 ? 1.5 : 1.) : .6; m1 += c * g; m2 += c * c * g; wm += g; mn = min(mn, c); mx = max(mx, c); resp = min(resp, v.a);
     float q = texelFetch(uSceneDepth, p, 0).r * uZ.z + uZ.w; if (q > near) { near = q; bp = p; } back = min(back, q); sq += g * q; sl += g * c.x; sql += g * q * c.x; g *= step(abs(q - iz), .1 * iz); ms += c * g; ws += g; int f = rowOf(p); if (f == 255) dyn = 1.; else if (f > 0) cars = max(cars, goes(f));
   }
-  dyn = max(dyn, saturate(4. - 4. * texture(uAOTex, (vec2(clamp(c0, ivec2(0), lim)) + .5) * uIn.zw).g)); // shadow of a moving car: it must not stay on the road
+  if ((int(texture(uAOTex, (vec2(clamp(c0, ivec2(0), lim)) + .5) * uIn.zw).g * 255. + .5) & 1) == 0) dyn = 1.; // an even number: the shade of a car that drives, it must not stay on the road (world/site_traffic.js)
   vec3 cur = sum / max(W, 1e-5); glare /= max(W, 1e-5); m1 /= wm; vec3 sd = sqrt(max(m2 / wm - m1 * m1, 0.)); int way = rowOf(bp); float go = goes(way), mode = go > 0. ? 0. : uPar.x, still = min(mode, 1.), own = go > 0. ? 16. : way > 0 && way < 255 ? 32. : 0., zd = texelFetch(uSceneDepth, bp, 0).r; if (go == 0.) dyn = max(dyn, min(cars, 1.)); // a car behind this edge
   // motion of the closest surface around this pixel, or of the mirror image it shows
   vec2 uvb = (vec2(bp) + .5) * uIn.zw; vec3 ray = worldFromDepth(uvb, zd) - uCamPos; vec4 pa = uPrevViewProj * vec4(ray, 0.), pb = uPrevViewProj * vec4(uCamPos, 1.), pc = pa + pb; if (go > 0.) { vec4 q = vec4(ray, 1.); pc = uPrevViewProj * vec4(dot(texelFetch(uWays, ivec2(0, way), 0), q), dot(texelFetch(uWays, ivec2(1, way), 0), q), dot(texelFetch(uWays, ivec2(2, way), 0), q), 0.) + pb; }
   float va = texelFetch(uCur, bp, 0).a, age = 0.; vec4 pm = va > 1. && go == 0. ? pa * ((va - 1.) / length(ray)) + pb : pc; vec2 n0 = pm.xy / pm.w * .5 + .5, mv = n0 - (uvb - uJitter * uIn.zw), h = vUv + mv;
   if (uPar.y > .5 || go > 1.5 || pc.w <= 0. || pm.w <= 0. || any(lessThan(h, vec2(0.))) || any(greaterThan(h, vec2(1.)))) { o = vec4(dec(mix(cur, ms / ws, .3)), W); o2 = vec4(0., glare, dyn * .95 + own, near); return; }
   vec4 hv, h2; vec3 his; vec2 keep = vec2(1.); float slides = 0.;
-  if (still > .5) { hv = texelFetch(uHist, ivec2(gl_FragCoord.xy), 0); h2 = texelFetch(uHist2, ivec2(gl_FragCoord.xy), 0); his = enc(hv.rgb); if (way == 0 && left(h2.b) || mode < 1.5 && back > h2.a * 1.03) keep = vec2(0.); h2.b = fract(h2.b); } // a car has left this pixel, or something new stands in front
+  if (still > .5) { hv = texelFetch(uHist, ivec2(gl_FragCoord.xy), 0); h2 = texelFetch(uHist2, ivec2(gl_FragCoord.xy), 0); his = enc(hv.rgb); if (left(h2.b) && (way == 0 || h2.a > near * 1.02) || mode < 1.5 && back > h2.a * 1.03) keep = vec2(0.); h2.b = fract(h2.b); } // a car has left this pixel (behind it may be another car that waits), or something new stands in front
   else {
     vec4 pf = pa * (near / max(back, 1e-9)) + pb; float slip = pf.w > 0. ? length((pf.xy / pf.w - pc.xy / pc.w) * .5 * uOut.xy) : 9.; // how far the background slides behind the edge in this pixel
     vec2 p = floor(h * uOut.xy - .5) + .5, b0 = hb(p), b1 = hb(p + vec2(1., 0.)), b2 = hb(p + vec2(0., 1.)), b3 = hb(p + 1.); float zh = 1. / max(max(max(b0.y, b1.y), max(b2.y, b3.y)), 1e-6); bool gone = left(b0.x) || left(b1.x) || left(b2.x) || left(b3.x);
     float slope = near / max(back, 1e-9) - 1.; // depth range of the neighbourhood: a floor seen at a grazing angle is no edge
-    if (zh > pc.w * (1. + slope) * 1.05 || gone && way == 0) keep = vec2(0.);
+    if (zh > pc.w * (1. + slope) * 1.05 || gone && (way == 0 || zh < pc.w * .98)) keep = vec2(0.);
     else if (zh < pc.w * (1. - clamp(slope * 1.5, .015, .3))) {
       float t = (zh - pb.w) / pa.w, px = 9.;
       if (t > 0. && !gone) { // g: from the background's previous position to that of the nearer surface; hit: how much of this pixel it still touches
@@ -122,7 +122,7 @@ export function createWays() {
 
 export function createTAA(gfx) {
   const ways = createWays(); if (gfx.ways) gfx.ways.value = ways.uniform.value;
-  const V4 = () => ({ value: new THREE.Vector4() }), m = gfx.material('taa', FRAG, { uCur: { value: null }, uHist: { value: null }, uHist2: { value: null }, uIn: V4(), uOut: V4(), uPar: V4(), uMemory: { value: 1e3 }, uStep: { value: 1 }, uMask: { value: null }, uWays: ways.uniform, uTune: { value: new THREE.Vector4(.25, 1.1, 1.2, 2.5) }, uHis: { value: new THREE.Vector4(-.65, .05, .4, 1.) }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
+  const V4 = () => ({ value: new THREE.Vector4() }), m = gfx.material('taa', FRAG, { uCur: { value: null }, uHist: { value: null }, uHist2: { value: null }, uIn: V4(), uOut: V4(), uPar: V4(), uMemory: { value: 1e3 }, uStep: { value: 1 }, uMask: { value: null }, uWays: ways.uniform, uTune: { value: new THREE.Vector4(.5, 1.1, 1.2, 2.5) }, uHis: { value: new THREE.Vector4(-.65, .05, .4, 1.) }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
   const plain = gfx.material('taa-off', `${COMMON} ${SCATTER} uniform sampler2D uCur; in vec2 vUv; layout(location=0) out vec4 o; layout(location=1) out vec4 o2; void main() { vec3 c = max(textureLod(uCur, vUv, 0.).rgb, vec3(0.)); o = vec4(c, 1.); o2 = vec4(0., glareOf(c), 0., 0.); }`, { uCur: { value: null }, uScatter: gfx.bloomScatter, uGlareCap: gfx.glareCap });
   let T, a = null, b = null, phases = 8; const on = gfx.ctx.params?.get('taa') !== '0';
   const make = (w, h, i) => gfx.target(w, h, { count: 2, name: 'history' + i });

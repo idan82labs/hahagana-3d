@@ -59,8 +59,8 @@ def paving():
     field = A.difference(band).difference(drain); ao = lambda x, y, d: contact(d, .5, .26)
     ground(p, "paver_plaza", field, ZP, 6.0, ao, bands=(.1, .3, .8), edge=edge)
     ground(p, "granite_steps", band, ZP, 3.0, lambda x, y, d: np.c_[np.full((len(x), 3), .55), contact(d, .55, .1)], bands=(.12,), edge=edge)
-    ground(p, "granite_steps", drain.difference(slot), ZP, 1.0, lambda x, y, d: np.full((len(x), 4), (.8, .8, .8, 1)), hem=(0, .10))
-    ground(p, "fac_joint", slot.intersection(drain), ZP - .05, 6.0, lambda x, y, d: np.full((len(x), 4), (.6, .6, .6, .4)), hem=None)
+    ground(p, "granite_steps", drain.difference(slot), ZP, 1.0, lambda x, y, d: np.full((len(x), 4), (.8, .8, .8, 1)), hem=(0, .10, "fac_joint"))                               # dark side walls of the slot
+    ground(p, "fac_joint", slot.buffer(.02, cap_style=2, join_style=2).intersection(drain), ZP - .05, 6.0, lambda x, y, d: np.full((len(x), 4), (.6, .6, .6, .4)), hem=None)
     for i in ("plaza_ramp",):
         if surf(i): s = surf(i); ground(p, "paver_plaza", poly(i), lambda x, y, s=s: M.surface_z(s, x, y), 1.0, ao, bands=(.1, .3))
 
@@ -81,11 +81,25 @@ def steps():
             d1 = .36 if i == n - 1 else f["tread"] + H + .02; c = lambda t, a: (t, t, t, a); dk = .62
             prof = lambda s, d1=d1, z=z: [(H + .02, z - T, .3), (.002, z - T, .45), (0, z - T + .002, .8), (0, z - .006, 1), (.006, z, 1), (.035, z, 1), (.035, z, c(dk, 1)), (.075, z, c(dk, 1)), (.075, z, 1), (d1 - .16, z, 1), (d1 - .07, z, .82 if i < n - 1 else 1), (d1, z, .42 if i < n - 1 else 1)]
             for a, b in zip(cut, cut[1:]): loft(p, m, L, [a + .0012, b - .0012], prof, ends=(True, True), v0=rnd(f["id"], i, a) * 2, us=1)
+            loft(p, m, L, [-.045, L.L + .045], lambda s, d1=d1, z=z: [(.006, z - .030, .12), (d1 + .10, z - .030, .12)], v0=0)                               # bed below the joints of the slabs
             zb = (lambda s: outside(*L.at(s)) - .12) if i == 0 else (lambda s, z=z - r: z)
-            loft(p, m, L, [-.05, *[L.L * j / 4 for j in range(5)], L.L + .05], lambda s: ([(-.035, zb(s) + .085, .2)] if i == 0 else []) + [(H, zb(s) + .105 if i == 0 else min(zb(s), z - T - .04), .38), (H, min(zb(s) + .05 + (.12 if i == 0 else 0), z - T - .035), .72), (H, z - T - .03, .7), (H, z - T + .004, .32)], v0=0)
+            if i == 0:                                                         # the first step is a block (its ends show at the cut corners of the planter), below it a strip that closes the joint with the sidewalk
+                solid(p, m, Polygon([tuple(L.at(*q)) for q in ((-.045, H), (L.L + .045, H), (L.L + .045, .36), (-.045, .36))]), z - .028, lambda x, y: outside(x, y) - .12, ao=((0, .38), (.17, .72), (.20, .7)), ch=0, under=.32, top_ao=.1)
+                loft(p, m, L, [-.05, *[L.L * j / 4 for j in range(5)], L.L + .05], lambda s: [(-.035, zb(s) + .085, .2), (H + .004, zb(s) + .105, .3)], v0=0); continue
+            loft(p, m, L, [-.05, *[L.L * j / 4 for j in range(5)], L.L + .05], lambda s: [(H, min(zb(s), z - T - .04), .38), (H, min(zb(s) + .05, z - T - .035), .72), (H, z - T - .03, .7), (H, z - .028, .32)], v0=0)
 
 
 # ------------------------------------------------------------------ walls, planters, kerbs
+def planter(w):
+    """corner planter: drawn ring, body with the two corners at the sidewalk cut, inner outline"""
+    ring = ccw(w["path"]); L = Line(ring, closed=True); front = min(range(4), key=lambda i: (L.R[i] + L.R[i + 1])[1]); q = []
+    for i in range(4):
+        a = L.P[i]
+        if i in (front, (front + 1) % 4): k = .22 if i == front else .12; q += [tuple(a - L.t[i - 1] * k), tuple(a + L.t[i] * k)]
+        else: q.append(tuple(a))
+    body = Polygon(q); return ring, body, body.buffer(-w["w"], join_style=2)
+
+
 def walls():
     p = K.part("site/walls"); cm, cap = "concrete_fair", "granite_steps"
     def low(x, y): return outside(x, y)
@@ -103,12 +117,8 @@ def walls():
     # -- planter between the flights: one casting with chamfered front corners
     w = wall("planter_corner")
     if w:
-        ring = ccw(w["path"]); L = Line(ring, closed=True); front = min(range(4), key=lambda i: (L.R[i] + L.R[i + 1])[1]); q = []                         # the two corners at the sidewalk are cut
-        for i in range(4):
-            a = L.P[i]
-            if i in (front, (front + 1) % 4): k = .22 if i == front else .12; q += [tuple(a - L.t[i - 1] * k), tuple(a + L.t[i] * k)]
-            else: q.append(tuple(a))
-        body = Polygon(q); inn = body.buffer(-w["w"], join_style=2); zf = lambda x, y: min(outside(x, y), -.2); K.meta_planter = inn
+        ring, body, inn = planter(w); zf = lambda x, y: min(outside(x, y), -.2); K.meta_planter = inn
+        ground(K.part("site/steps"), "granite_steps", Polygon(ring).buffer(0).difference(body), outside, 1.0, lambda x, y, d: np.full((len(x), 4), (.9, .9, .9, .6)))                                     # floor in front of the cut corners, level with the sidewalk
         solid(p, cm, body.difference(inn), w["z_top"], zf, ch=.012, u0=.4, top_ao=1)
     # -- plain walls: at the N corner towards the lawn, and along the neighbour
     lawn = surf("plot_lawn")
@@ -150,6 +160,7 @@ def yard_wall():
     p = K.part("site/walls")
     for path in yard_edge():
         L = Line(path); zi = lambda s: float(_site_edge.z_in(*L.at(s))); zo = lambda s: float(_site_edge.z_out(*L.at(s)))
+        loft(p, "concrete_fair", L, L.stations(2.4), lambda s: [(.014, min(zo(s), zi(s)) - .30, .15), (.014, zi(s) + .088, .15), (.186, zi(s) + .088, .15), (.186, zi(s) - .10, .15)], v0=0)          # core behind the joints
         for a, b in panels(L.L, 2.4, .010):
             c = lerp(.93, 1.0, rnd("yard", round(a, 1))); g = lambda o: (c, c, c, o); top = lambda s: zi(s) + .10
             loft(p, "concrete_fair", L, [s for s in L.stations(1.2, (a, b)) if a - 1e-6 <= s <= b + 1e-6], lambda s: [(0, min(zo(s), zi(s)) - .30, g(.4)), (0, min(zo(s) + .06, zi(s)), g(.62)), (0, top(s) - .012, g(1)), (.012, top(s), g(1)), (.188, top(s), g(1)), (.20, top(s) - .012, g(1)), (.20, zi(s) - .10, g(.6))], ends=(True, True), v0=rnd("yv", round(a, 1)) * 3)
@@ -157,7 +168,23 @@ def yard_wall():
 
 def seam():
     """dark strip just below the neighbour's surface, 6 cm outside of the plot edge: closes the joint where the ground there lies a few millimetres higher than ours (the hems of our surfaces dive towards it)"""
-    L = Line(_site_edge.E[:, :2], closed=True); loft(K.part("site/walls"), "concrete_fair", L, [*L.s[:-1], L.L], lambda s: [(-.06, _site_edge.z_out(*L.at(s)) - .005, .25), (-.06, _site_edge.z_out(*L.at(s)) - .17, .12)], v0=0)
+    L = Line(_site_edge.E[:, :2], closed=True); loft(K.part("site/walls"), "concrete_fair", L, [*L.s[:-1], L.L], lambda s: [(-.06, _site_edge.z_out(*L.at(s)) - .009, .25), (-.06, _site_edge.z_out(*L.at(s)) - .17, .12)], v0=0)
+
+
+def bodies():
+    """plan of the walls and kerbs that stand on the borders of floors, beds and lawn"""
+    W = lambda path, a, b: [g for _, g in strip([tuple(q[:2]) for q in path], a, b)]; out = []
+    for w in G["walls"]:
+        i = w["id"]
+        if i == "planter_corner": _, q, k = planter(w); out.append(q.difference(k))
+        elif i == "balustrade_plaza": out += W(w["path"], -.15, .15)
+        elif i in ("wall_nw", "cheek_a", "cheek_b", "wall_n", "wall_se", "wall_yard"): out += W(w["path"], 0, w["w"])
+    for path in yard_edge(): out += W(path, 0, .20)
+    for c in G["curbs"]:
+        if c["id"].startswith("k_plaza_"): out += W(c["path"], 0, c["w"])
+    c = ramp()
+    if c: L, (W0, W1), T, SP = c["axis"], c["w"], c["wall"], c["portal"]; q = lambda s0, s1, d0, d1: Polygon([tuple(L.at(s0, d0)), tuple(L.at(s0, d1)), tuple(L.at(s1, d1)), tuple(L.at(s1, d0))]); out += [q(c["start"], c["end"], -W1 - T, -W1), q(c["start"], c["end"], -W0, -W0 + T), q(SP, SP + .30, -W1 - T, -W0 + T)]
+    return unary_union(out)
 
 
 def kerbs():
@@ -179,7 +206,10 @@ def kerbs():
 def beds():
     p = K.part("site/beds"); ao = lambda x, y, d: contact(d, .55, .12) * (.86 + .14 * vnoise(x * 1.7, y * 1.7, 3))
     for i in ("bed_front_w", "bed_front_e"):
-        if surf(i): ground(p, "mulch", poly(i).buffer(-.02), lambda x, y, i=i: soil_z(i, x, y), .5, ao, bands=(.2,))
+        if not surf(i): continue
+        a, w = poly(i), wall("wall_yard")
+        if i == "bed_front_e" and w: o = unary_union([g for _, g in strip([tuple(q) for q in w["path"]], -.3, 0)]).intersection(a); ground(p, "mulch", o, outside, .5, ao); a = a.difference(o)                    # sliver between the wall and the neighbour: at his level, not at ours
+        ground(p, "mulch", a.buffer(-.02), lambda x, y, i=i: soil_z(i, x, y), .5, ao, bands=(.2,))
     if surf("bed_hedge_nw"): ground(p, "mulch", poly("bed_hedge_nw").buffer(-.02), lambda x, y: soil_z("bed_hedge_nw", x, y), .8, ao, bands=(.2,))
     if getattr(K, "meta_planter", None) is not None: ground(p, "mulch", K.meta_planter.buffer(.02), lambda x, y: soil_z("planter_corner", x, y), .5, ao, bands=(.15,))
 
@@ -320,7 +350,7 @@ PARTS = dict(paving=paving, steps=steps, walls=walls, yard_wall=yard_wall, seam=
 
 if __name__ == "__main__":
     if not DESIGNED: note("ground.json holds the squeezed plaza of the old building position: result is a draft")
-    want = sys.argv[1:] or list(PARTS)
+    want = sys.argv[1:] or list(PARTS); sys.modules["build_plaza_lib"].BODIES = bodies()
     for k in PARTS:
         if k in want: t0 = K.tri_count(); PARTS[k](); print(f"  {k:12s} {K.tri_count() - t0:7d} tris")
     save(K, "assets/geo/site_plaza.glb")

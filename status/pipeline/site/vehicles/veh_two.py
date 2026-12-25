@@ -18,7 +18,7 @@ def bicycle(k):
     q = k.q; R = .345; yf, yr = .530, -.530; m = "car_paint"; T = lambda p, r, mm=m, s=(9, 5, 3), **a: k.tube(p, r, mm, q(*s), **a); z = R
     for n, y in (("f", yf), ("r", yr)):
         with k.into("wheel_" + n, (0, y, z)), k.at((0, y, z)):
-            ring(k, R - .017, .017, "veh_tyre", q(44, 20, 12), q(9, 5, 3))
+            ring(k, R - .017, .017, "rubber_black", q(44, 20, 12), q(9, 5, 3))
             if k.L < 2: ring(k, R - .040, .011, "alu_silver", q(44, 20), q(6, 4), 1.1)
             k.cyl((-.05, 0, 0), (.05, 0, 0), .018 if n == "f" else .024, "alu_silver", q(12, 6, 4))
             if k.L == 0:
@@ -51,7 +51,7 @@ def kick_scooter(k):
     q = k.q; R = .108; yf, yr = .425, -.440
     for n, y in (("f", yf), ("r", yr)):
         with k.into("wheel_" + n, (0, y, R)), k.at((0, y, R)):
-            k.lathe([(.068, -.022), (.094, -.023), (R - .002, -.014), (R, -.005), (R, .005), (R - .002, .014), (.094, .023), (.068, .022)] if k.L < 2 else [(0, -.022), (R, -.02), (R, .02), (0, .022)], "veh_tyre", q(28, 14, 8), axis="x")
+            k.lathe([(.068, -.022), (.094, -.023), (R - .002, -.014), (R, -.005), (R, .005), (R - .002, .014), (.094, .023), (.068, .022)] if k.L < 2 else [(0, -.022), (R, -.02), (R, .02), (0, .022)], "rubber_black", q(28, 14, 8), axis="x")
             if k.L < 2: k.lathe([(0, -.024), (.046, -.024), (.055, -.016), (.069, -.020)], "veh_alloy_dark", q(24, 12), axis="x"); k.lathe([(.069, .020), (.055, .016), (.046, .024), (0, .024)], "veh_alloy_dark", q(24, 12), axis="x")
     k.slab(fillet([(-.082, -.31), (.082, -.31), (.082, .24), (.05, .31), (-.05, .31), (-.082, .24)], .03, q(3, 1, 0), True), .100, .158, "veh_chassis", .012, seg=q(2, 1, 1) if k.L < 2 else 1)
     if k.L < 2: k.slab(fillet([(-.066, -.29), (.066, -.29), (.066, .22), (.04, .28), (-.04, .28), (-.066, .22)], .025, q(3, 1), True), .1575, .1610, "rubber_black", 0)
@@ -65,38 +65,106 @@ def kick_scooter(k):
         k.box((0, a[1] - .012, .62), (.052, .010, .30), "veh_drl" if False else "veh_alloy_dark", .003, 0, rx=6)
 
 
+def spl(rows, n):
+    """rows of numbers -> n rows on a smooth curve through them, evenly spaced along the way of the first two columns"""
+    R = np.array(rows, float); t = np.r_[0, np.cumsum(np.maximum(np.linalg.norm(np.diff(R[:, :2], axis=0), axis=1), 1e-6))]; return PchipInterpolator(t, R, axis=0)(np.linspace(0, t[-1], n))
+def egg(n, w, h, e=2.6, top=1.0):
+    """closed outline of n points with the half sizes w and h: e = 2 ellipse, 4 almost a box; top = width of the upper edge relative to the lower one"""
+    a = np.arange(n) * tau / n + pi / n; c, s = np.cos(a), np.sin(a); f = (np.abs(c) ** e + np.abs(s) ** e) ** (-1 / e); x, z = c * f, s * f; return np.c_[x * w * lerp(1, top, (z + 1) / 2), z * h]
+def hull(k, rows, m, ny, n, e=2.6, x=0.0, caps=(True, True)):
+    """smooth body along y: rows (y, z of the middle, half width, half height[, upper width])"""
+    L = []
+    for r in spl(rows, ny): p = egg(n, r[2], r[3], e, r[4] if len(r) > 4 else 1.0); L.append(np.c_[x + p[:, 0], np.full(n, r[0]), r[1] + p[:, 1]])
+    k.loft(L, m, angle=75, caps=caps); return L
+def cup(k, loops, m, angle=40, tint=None):
+    """inside of a bowl or a flat disc through closed loops, listed from the edge to the middle, that looks towards the edge's side"""
+    V = np.array(loops, float); V = np.concatenate([V, V[:, :1]], 1); f = np.cross(V[1, 0] - V[0, 0], V[0, 1] - V[0, 0]) @ (V[1:].mean((0, 1)) - V[0, 0]); k.grid(V, m, flip=bool(f > 0), angle=angle, tint=tint)
+
+
 def scooter(k):
-    q = k.q; R = .262; yf, yr = .660, -.640; m = "car_paint"; n = q(5, 2, 0); sec = lambda w, h, r, y, z, tilt=0: (lambda p: np.c_[p[:, 0], y - p[:, 1] * sin(rad(tilt)), z + p[:, 1] * cos(rad(tilt))])(rrect(w, h, min(r, w * .48, h * .48), n))
+    """125 cc scooter with leg shield, screen and top box"""
+    q = k.q; R = .262; yf, yr = .660, -.640; m = "car_paint"; lo = k.L > 1
     for nm, y, w in (("f", yf, .10), ("r", yr, .115)):
         with k.into("wheel_" + nm, (0, y, R)), k.at((0, y, R)):
-            k.lathe([(R - .085, -.032), (R - .072, -w / 2 + .006), (R - .040, -w / 2), (R - .012, -w * .36), (R, -w * .14), (R, w * .14), (R - .012, w * .36), (R - .040, w / 2), (R - .072, w / 2 - .006), (R - .085, .032)] if k.L < 2 else [(0, -w / 2), (R - .02, -w / 2), (R, 0), (R - .02, w / 2), (0, w / 2)], "veh_tyre", q(34, 16, 8), axis="x")
-            if k.L < 2:
-                k.lathe([(R - .080, -.040), (R - .092, -.036), (R - .096, 0), (R - .092, .036), (R - .080, .040)], "veh_alloy_dark", q(34, 16), axis="x"); k.cyl((-.05, 0, 0), (.05, 0, 0), .038, "veh_alloy_dark", q(16, 8), ch=.004)
-                for i in range(5): a = tau * i / 5 + .3; k.sweep([(0, .03 * cos(a), .03 * sin(a)), (0, (R - .093) * cos(a), (R - .093) * sin(a))], rrect(.036, .024, .006, 1), "veh_alloy_dark", up=(1, 0, 0), scale=[1.3, .9])
-                k.lathe([(.105, .050), (.105, .054), (.060, .054), (.060, .050)][::-1], "veh_disc", q(24, 10), axis="x")
-    # fork, front guard
-    for x in (-1, 1): k.tube([(x * .062, yf, R), (x * .062, .545, .60)], .018, "veh_disc", q(10, 6, 3))
-    L = [[(x * .066, yf + (R + .03) * cos(a) + 0, R + (R + .03) * sin(a) - abs(x) ** 2 * .035) for x in np.linspace(-1, 1, 7)] + [(x * .060, yf + (R + .018) * cos(a), R + (R + .018) * sin(a) - abs(x) ** 2 * .035) for x in np.linspace(1, -1, 7)] for a in np.radians(np.linspace(28, 150, q(9, 5, 3)))]; k.loft(L, m, angle=50)
-    # leg shield with the headlamp apron, floor, tail section
-    k.loft([sec(.20, .10, .045, .565, .42, 0), sec(.34, .11, .05, .555, .50), sec(.41, .12, .055, .520, .66), sec(.40, .12, .055, .480, .82), sec(.27, .13, .055, .450, .945), sec(.17, .08, .04, .440, .985)] if False else [np.c_[(p := rrect(w, d, min(w, d) * .42, n))[:, 0], yy + p[:, 1] - (p[:, 0] / .22) ** 2 * .045, np.full(len(p), zz)] for zz, w, d, yy in ((.355, .20, .10, .500), (.45, .34, .115, .520), (.60, .415, .120, .505), (.76, .405, .135, .475), (.90, .310, .165, .445), (.975, .20, .13, .425))], m, angle=50)
-    k.loft([np.c_[(p := rrect(w, h, .03, n))[:, 0], np.full(len(p), y), zz + p[:, 1]] for y, w, h, zz in ((.50, .24, .10, .315), (.30, .33, .095, .305), (.02, .34, .095, .305), (-.18, .30, .13, .33))], "car_trim", angle=40)
-    k.loft([np.c_[(p := rrect(w, h, min(w, h) * .33, n))[:, 0] * (1 - .10 * np.clip(-(p[:, 1]) / h, 0, 1)), np.full(len(p), y), zz + p[:, 1]] for y, w, h, zz in ((-.13, .26, .34, .47), (-.26, .335, .36, .55), (-.50, .345, .27, .625), (-.74, .285, .19, .695), (-.93, .185, .11, .745), (-.965, .12, .06, .752))], m, angle=50)
-    k.loft([np.c_[(p := rrect(w, h, min(w, h) * .42, n))[:, 0], np.full(len(p), y), zz + p[:, 1]] for y, w, h, zz in ((-.075, .20, .06, .735), (-.12, .27, .085, .752), (-.33, .30, .095, .765), (-.46, .28, .11, .792), (-.72, .235, .10, .820), (-.80, .18, .05, .818))], "veh_seat", angle=50)
-    # engine and swing arm
-    k.box((-.105, -.50, .285), (.11, .52, .15), "veh_alloy_dark", .045, q(2, 0, 0)); k.cyl((.125, -.36, .27), (.135, -.86, .36), .055, "car_trim", q(14, 7, 5), ch=.012); k.box((0, -.30, .24), (.20, .22, .14), "veh_chassis", .03, q(1, 0, 0))
-    # handlebar, mirrors, screen
-    k.loft([np.c_[(p := rrect(w, h, min(w, h) * .4, n))[:, 0], np.full(len(p), y), zz + p[:, 1]] for y, w, h, zz in ((.515, .15, .10, 1.005), (.47, .24, .14, 1.01), (.39, .24, .13, 1.015), (.345, .15, .08, 1.02))], m, angle=50); k.tube([(-.335, .330, 1.045), (-.20, .385, 1.04), (.20, .385, 1.04), (.335, .330, 1.045)], .0125, "veh_chassis", q(8, 5, 3))
+            h = [(R - .086, .30), (R - .074, .43), (R - .050, .50), (R - .028, .47), (R - .012, .36)]; mid = [(R - .003, .20), (R, .08)] if k.L == 0 else [(R, .10)]
+            pr = [(r, -x) for r, x in h + mid] + [(r, x) for r, x in (h + mid)[::-1]] if not lo else [(0, -.5), (R - .02, -.5), (R, 0), (R - .02, .5), (0, .5)]; tyre_rings(k, [(x * w, circle(r, q(56, 18, 8))) for r, x in pr], R, R - .086, w, "scooter", angle=50)
+            if not lo:
+                k.lathe([(R - .078, -.042), (R - .088, -.040), (R - .098, -.022), (R - .100, 0), (R - .098, .022), (R - .088, .040), (R - .078, .042)], "veh_alloy_dark", q(40, 16), 50, axis="x"); k.cyl((-.062, 0, 0), (.062, 0, 0), .034, "veh_alloy_dark", q(20, 8), ch=.004); k.cyl((-.075, 0, 0), (.075, 0, 0), .012, "veh_disc", 6)
+                for i in range(5):
+                    for d in (-.13, .13) if k.L == 0 else (0,): a = tau * i / 5 + .3; b = a + d; k.sweep([(0, .028 * cos(a), .028 * sin(a)), (0, (R - .15) * cos(a + d * .55), (R - .15) * sin(a + d * .55)), (0, (R - .096) * cos(b), (R - .096) * sin(b))], rrect(.034, .017 if k.L == 0 else .028, .005, q(2, 0)), "veh_alloy_dark", up=(1, 0, 0), scale=[1.15, .92, 1.0], angle=50)
+                k.lathe([(.108, -.050), (.108, -.054), (.066, -.054), (.066, -.050)], "veh_disc", q(30, 10), axis="x")
+                if k.L == 0: [k.box((-.052, .087 * cos(a), .087 * sin(a)), (.0044, .009, .009), "veh_gap", 0, 0) for a in np.arange(12) * tau / 12]
+    # fork, brake, front guard
+    for x in (-1, 1): k.tube([(x * .064, yf, R), (x * .064, .548, .60)], .0165, "veh_disc", q(12, 6, 3)); k.tube([(x * .064, yf + .006, R - .02), (x * .064, .606, .44)], .023, "veh_chassis", q(12, 6, 3)) if not lo else None
+    if not lo: k.box((-.062, yf - .088, R + .045), (.036, .045, .080), "veh_alloy_dark", .010, q(2, 0), rx=28)
+    L = []
+    for a, w in zip(np.radians(np.linspace(30, 116, q(13, 7, 3))), np.interp(np.linspace(0, 1, q(13, 7, 3)), [0, .12, .3, 1], [.55, .86, 1, .95])):
+        u = np.linspace(-1, 1, q(11, 5, 3)); o = [(x * .062 * w, R + .030 - abs(x) ** 2.4 * .040) for x in u]; L.append([(x, yf + r * cos(a), R + r * sin(a)) for x, r in o] + [(x * .94, yf + (r - .006) * cos(a), R + (r - .006) * sin(a)) for x, r in o[::-1]])
+    k.loft(L, m, angle=60)
+    # leg shield: painted outside, black inside
+    S = spl([(.345, .505, .085, .020), (.42, .553, .150, .036), (.52, .574, .196, .060), (.63, .570, .206, .072), (.75, .548, .200, .070), (.86, .515, .172, .058), (.93, .490, .140, .045), (.985, .468, .105, .034)], q(17, 8, 4)); u = np.sin(np.linspace(-1, 1, q(17, 7, 4)) * pi / 2); A = np.abs(u)
+    F = np.array([[(x * w, y - b * a ** 2.2, z) for x, a in zip(u, A)] for z, y, w, b in S]); B = np.array([[(x * w, y - b * a ** 2.2 - .052 * (1 - a ** 5), z) for x, a in zip(u, A)] for z, y, w, b in S]); k.grid(F, m, flip=False, angle=80); k.grid(B, "car_trim", flip=True, angle=80)
+    if not lo: e = F[0]; k.tris(m, np.concatenate([e, B[0][::-1]]), [tuple(range(2 * len(e)))], 30)
+    at = lambda x, z: np.array([x, (r := np.array([np.interp(z, S[:, 0], S[:, i]) for i in (1, 2, 3)]))[0] - r[2] * abs(x / r[1]) ** 2.2, z])
+    if k.L == 0:
+        for z in (.470, .484, .498, .512): k.sweep([at(x, z) + (0, .002, 0) for x in np.linspace(-.062, .062, 5)], rrect(.004, .006, .001, 1), "veh_gap", up=(0, 0, 1))
+        k.box((.0, .430, .845), (.055, .030, .016), "car_trim", .006, 2, rx=20); k.cyl((.095, .448, .86), (.095, .428, .858), .014, "veh_disc", 14, ch=.002)
+    # floor, body under the seat, seat
+    hull(k, [(.525, .362, .085, .035), (.47, .338, .125, .042), (.34, .318, .150, .040), (.05, .314, .158, .042), (-.10, .322, .152, .052), (-.19, .350, .120, .075)], "car_trim", q(14, 6, 3), q(20, 10, 6), 5)
+    if k.L == 0: [k.box((x, .17, .3575), (.012, .36, .006), "rubber_black", .002, 1) for x in np.linspace(-.105, .105, 8)]
+    hull(k, [(-.108, .520, .085, .125, .95), (-.135, .522, .125, .152, .94), (-.22, .530, .146, .165, .92), (-.36, .575, .160, .140, .90), (-.55, .632, .160, .112, .86), (-.74, .690, .138, .086, .80), (-.90, .736, .100, .060, .74), (-.975, .758, .070, .040, .74)], m, q(20, 9, 4), q(28, 12, 6), 2.9)
+    hull(k, [(-.035, .738, .050, .012, .8), (-.050, .742, .090, .030, .82), (-.12, .752, .118, .046, .84), (-.26, .760, .143, .052, .86), (-.40, .766, .150, .053, .86), (-.50, .784, .146, .058, .86), (-.60, .806, .138, .058, .86), (-.74, .822, .116, .048, .86), (-.83, .826, .086, .032, .84), (-.855, .824, .060, .014, .84)], "veh_seat", q(22, 10, 4), q(26, 12, 6), 3.0)
+    # engine with belt case on the left, exhaust on the right
+    hull(k, [(-.205, .300, .022, .040), (-.23, .300, .040, .078), (-.36, .292, .050, .092), (-.52, .280, .050, .084), (-.66, .264, .042, .066), (-.715, .260, .024, .040)], "veh_alloy_dark", q(12, 6, 3), q(18, 10, 5), 3.4, x=-.112); k.box((0, -.36, .27), (.18, .30, .17), "veh_chassis", .03, q(1, 0, 0))
+    hull(k, [(-.44, .262, .030, .036), (-.47, .268, .042, .050), (-.60, .296, .046, .055), (-.82, .345, .046, .054), (-.90, .362, .040, .046), (-.915, .366, .030, .036)], "car_trim", q(12, 6, 3), q(20, 10, 5), 2.4, x=.142)
+    if not lo:
+        k.tube([(.06, -.22, .20), (.12, -.30, .185), (.142, -.40, .245), (.142, -.47, .268)], .017, "veh_disc", q(10, 5), .05 if k.L == 0 else 0); k.cyl((.142, -.905, .365), (.142, -.925, .369), .017, "veh_alloy", q(14, 6), caps=False); k.cyl((.142, -.918, .3675), (.142, -.9185, .3676), .0165, "veh_gap", q(14, 6)); k.box((.1885, -.66, .312), (.006, .26, .062), "veh_alloy", .002, q(1, 0), rx=-12)
+        k.cyl((-.125, -.36, .29), (-.168, -.36, .29), .054, "veh_alloy_dark", q(24, 8), ch=.006); k.cyl((-.115, -.60, .265), (-.160, -.60, .265), .040, "veh_alloy_dark", q(20, 8), ch=.005)
+        k.tube([(-.112, -.625, .335), (-.108, -.560, .640)], .010, "veh_disc", q(8, 4)); a = np.linspace(0, tau * 6, q(61, 2)); d = np.linspace(.18, .86, len(a)); c0, c1 = np.array((-.112, -.625, .335)), np.array((-.108, -.560, .640))
+        if k.L == 0: k.tube([lerp(c0, c1, t) + (.024 * cos(v), .024 * sin(v), 0) for t, v in zip(d, a)], .0042, "veh_alloy", 5)
+        else: k.tube([lerp(c0, c1, .18), lerp(c0, c1, .86)], .026, "veh_alloy", 6)
+    # handlebar cowl with the lamp, bar, levers, mirrors, dials
+    C = [(.300, 1.018, .060, .022), (.312, 1.018, .092, .042), (.36, 1.022, .118, .062), (.43, 1.022, .128, .074), (.50, 1.014, .120, .072), (.540, 1.008, .108, .065), (.552, 1.006, .100, .060)]; n = q(32, 14, 8)
+    if lo: hull(k, C, m, 3, 6); k.box((0, .556, 1.006), (.15, .006, .085), "headlight", 0, 0)
+    else:
+        hull(k, C, m, q(14, 6), n, 2.7, caps=(True, False)); rim = lambda f, y: (lambda p: np.c_[p[:, 0], np.full(n, y), 1.006 + p[:, 1]])(egg(n, .100 * f, .060 * f, 2.7))
+        with k.ao(.5): cup(k, [rim(1.0, .552), rim(.955, .5525), rim(.93, .546), rim(.80, .508), rim(.0, .507)], "veh_gloss_black")
+        projector(k, (0, .541, 1.010), (0, 1, -.03), .036, deep=.030)
+        with k.ao(.7):
+            for x in (-1, 1): k.sweep([(x * .050, .528, .972), (x * .072, .527, .985), (x * .083, .525, 1.006), (x * .076, .523, 1.030)] if k.L == 0 else [(x * .055, .528, .974), (x * .078, .525, 1.02)], circle(.0052, q(8, 4)), "veh_drl", tint=(.70, .73, .76))
+        r = np.linspace(1, 0, q(6, 3)); V = np.array([rim(.965 * f + .001, .5535 + .015 * (1 - f * f)) for f in r]); V = np.concatenate([V, V[:, :1]], 1); k.grid(V, "veh_lens", flip=False, angle=80)
+    k.tube([(-.335, .318, 1.046), (-.215, .375, 1.034), (0, .39, 1.03), (.215, .375, 1.034), (.335, .318, 1.046)], .0125, "veh_chassis", q(10, 5, 3), .04 if k.L == 0 else 0)
     for x in (-1, 1):
-        if k.L < 2: k.cyl((x * .205, .383, 1.040), (x * .34, .328, 1.045), .0185, "rubber_black", q(12, 6))
-        k.tube([(x * .19, .39, 1.05), (x * .235, .40, 1.17), (x * .265, .395, 1.215)], .006, "veh_chassis", q(6, 4, 3), .03 if k.L == 0 else 0); k.box((x * .290, .392, 1.235), (.12, .025, .075), "veh_chassis", .012, q(2, 0, 0)); k.box((x * .290, .378, 1.235), (.10, .004, .058), "mirror_silver", 0, 0) if k.L < 2 else None
-    k.cyl((0, .515, 1.000), (0, .537, 1.000), .060, "headlight", q(20, 10, 6), r2=.052, ch=.004 if k.L < 2 else 0); k.box((0, -.965, .765), (.13, .02, .045), "taillight", .008, q(1, 0, 0))
-    if k.L < 2:
-        W = [[(x * w, .530 - .10 * v - (x * w) ** 2 * 1.4, 1.055 + .33 * v) for x in np.linspace(-1, 1, q(9, 5))] for v, w in ((0, .13), (.35, .185), (.7, .175), (1, .12))]; W = np.array(W); k.grid(W, "veh_lens", flip=True); k.grid(W - (0, .004, 0), "veh_lens", flip=False)
-        for x in (-1, 1): k.box((x * .125, .545, .80), (.055, .03, .022), "veh_amber", .006, 1, rz=-x * 18); k.box((x * .095, -.955, .72), (.05, .025, .022), "veh_amber", .006, 1)
-        with k.at((0, -1.0, .50), rx=-18): plate(k, (0, 0, 0), 180, 0, w=.17, h=.14) if False else k.box((0, 0, 0), (.17, .008, .13), "veh_plate_yellow", .003, 1); k.box((0, .02, .10), (.10, .02, .16), "car_trim", .006, 0)
-        k.tube([(-.10, -.30, .20), (-.20, -.36, .012)], .011, "veh_chassis", q(7, 4)); guard(k, R + .03, .12, "car_trim", 95, 175, yr, R, q(6, 3))
-    # carrier and top box
-    k.box((0, -.86, .855), (.20, .26, .022), "veh_chassis", .006, q(1, 0, 0)); y = -.905; k.box((0, y, 1.005), (.40, .40, .27), "veh_gloss_black", .045, q(3, 1, 0), taper=(1.04, 1.04)); k.box((0, y, 1.175), (.425, .425, .085), "veh_gloss_black", .038, q(3, 1, 0), taper=(.88, .88)); k.box((0, y - .212, 1.10), (.20, .012, .05), "veh_red", .005, q(1, 0, 0)) if k.L < 2 else None
+        if not lo:
+            a, b = np.array((x * .205, .380, 1.0345)), np.array((x * .345, .3135, 1.0465)); k.cyl(a, b, .0175, "rubber_black", q(14, 6), ch=.002); k.cyl(b, b + unit(b - a) * .016, .0195, "veh_disc", q(14, 6), ch=.003); k.box(lerp(a, b, -.16), (.045, .045, .042), "car_trim", .010, q(2, 0), rz=x * -25)
+            k.tube([(x * .195, .405, 1.030), (x * .250, .412, 1.024), (x * .325, .372, 1.030)], .0058, "veh_disc", q(7, 4), .02 if k.L == 0 else 0)
+        k.tube([(x * .185, .385, 1.045), (x * .225, .395, 1.150), (x * .262, .392, 1.205)], .0058, "veh_chassis", q(8, 4, 3), .04 if k.L == 0 else 0); g = lambda s, y: (lambda p: np.c_[x * .292 + p[:, 0], np.full(len(p), y), 1.232 + p[:, 1]])(egg(q(22, 10, 6), .066 * s, .043 * s, 2.7))
+        k.loft([g(.35, .418), g(.72, .412), g(.95, .400), g(1.0, .388), g(.97, .381)] if k.L == 0 else [g(.6, .415), g(1, .390), g(.97, .381)], "veh_chassis", angle=70)
+        if not lo: V = np.array([g(.90, .3803), g(0, .3803)]); V = np.concatenate([V, V[:, :1]], 1); k.grid(V, "mirror_silver", flip=True, angle=40)
+        if not lo: P = at(x * .135, .815); k.box(P + (0, -.004, 0), (.080, .024, .030), "veh_amber", .010, q(2, 0), rz=-x * 27, rx=16)
+    if not lo:
+        with k.at((0, .345, 1.0735), rx=-22): k.box((0, 0, 0), (.124, .062, .016), "car_trim", .006, q(2, 0)); k.box((0, 0, .0080), (.104, .044, .002), "screen_off", .0008, 0)
+        W = np.array([[(u_ * w, y - (u_ * w) ** 2 * 1.5, z) for u_ in np.linspace(-1, 1, q(13, 6))] for z, y, w in spl([(1.050, .555, .120), (1.13, .530, .165), (1.24, .492, .180), (1.35, .448, .168), (1.42, .416, .130), (1.445, .404, .085)], q(9, 5))]); k.grid(W, "veh_lens", flip=False, angle=80); k.grid(W - (0, .004, 0), "veh_lens", flip=True, angle=80)
+        for x in (-.070, .070): k.box((x, .527, 1.098), (.018, .007, .046), "car_trim", .002, 0, rx=11); k.cyl((x, .520, 1.106), (x, .538, 1.109), .006, "veh_disc", q(10, 5))
+    # tail: lamp with a light bar, indicators, guard with the plate, carrier, top box
+    if lo: k.box((0, -.982, .762), (.115, .016, .046), "taillight", 0, 0)
+    else:
+        n = q(26, 12); T = lambda f, y, dz=0.0: (lambda p: np.c_[p[:, 0], np.full(n, y), .760 + dz + p[:, 1]])(egg(n, .068 * f, .034 * f, 2.9)); cup(k, [T(1.0, -.9745), T(.96, -.9755), T(.90, -.962), T(.0, -.9615)], "veh_red"); k.sweep([(-.046, -.970, .762), (0, -.9725, .762), (.046, -.970, .762)], rrect(.012, .012, .003, 1), "taillight", up=(0, 0, 1))
+        r = np.linspace(1, 0, q(5, 3)); V = np.array([T(.97 * f + .001, -.9765 - .012 * (1 - f * f)) for f in r]); V = np.concatenate([V, V[:, :1]], 1); k.grid(V, "veh_lens_red", flip=True, angle=80)
+        for x in (-1, 1): k.tube([(x * .062, -.955, .705), (x * .112, -.968, .702)], .006, "car_trim", q(8, 4)); k.box((x * .140, -.972, .702), (.062, .026, .030), "veh_amber", .010, q(2, 0))
+        G = [np.c_[(p := rrect(w, .012, .004, 1))[:, 0], y + p[:, 1] * .9, z + p[:, 1] * .3] for y, z, w in spl([(-.93, .715, .11), (-.985, .640, .15), (-1.015, .54, .16), (-1.028, .435, .15)], q(9, 4))]; k.loft(G, "car_trim", angle=50)
+        with k.at((0, -1.0345, .520), rz=180), k.at(rx=90 - 9, rz=180):
+            k.solid(Polygon(rrect(.182, .132, .008, 2)), 0, .004, "car_trim", 0, bottom=False); k.flat(Polygon(rrect(.176, .126, .007, 2)), .0052, "veh_plate_yellow")
+            from shapely.affinity import translate as Tr
+            for s_, dy, ox in (("00-0", .030, .012), ("00-00", -.030, 0)):
+                adv = [.021 if c == "-" else .034 for c in s_]; x0 = ox - sum(adv) / 2
+                for c, a_ in zip(s_, adv): g_ = DASH if c == "-" else Z1 if k.L else Z0; k.flat(Tr(shapely.affinity.scale(g_, .62, .62, origin=(0, 0)), x0 + a_ / 2, dy), .0060, "veh_plate_ink"); x0 += a_
+            k.flat(sbox(-.084, .006, -.056, .058), .0058, "veh_plate_blue")
+        k.box((0, -1.022, .600), (.060, .020, .022), "car_trim", .005, q(1, 0)); k.tube([(-.055, -.30, .205), (-.150, -.40, .150), (-.185, -.43, .012)], .0105, "veh_chassis", q(8, 4))
+        for x in (-1, 1): k.tube([(x * .125, -.52, .770), (x * .150, -.66, .815), (x * .120, -.86, .852), (x * .05, -.955, .858)], .010, "veh_chassis", q(9, 4), .06 if k.L == 0 else 0)
+    y = -.915; k.box((0, y, .868), (.24, .28, .018), "veh_chassis", .006, q(1, 0, 0)); z_ = lambda z, w, d, r: (lambda p: np.c_[p[:, 0], y + p[:, 1], np.full(len(p), z)])(rrect(w, d, r, q(6, 2, 0)))
+    k.loft([z_(.878, .33, .33, .05), z_(.884, .355, .355, .06), z_(.92, .385, .385, .07), z_(1.055, .400, .400, .075), z_(1.058, .392, .392, .07)] if not lo else [z_(.878, .36, .36, .06), z_(1.08, .40, .40, .07)], "car_trim", angle=48); k.loft([z_(1.060, .392, .392, .07), z_(1.063, .404, .404, .075), z_(1.095, .404, .404, .075), z_(1.160, .380, .380, .085), z_(1.188, .330, .330, .09), z_(1.200, .22, .22, .08)] if not lo else [z_(1.08, .40, .40, .07), z_(1.19, .33, .33, .07)], "veh_gloss_black", angle=48)
+    if not lo: k.box((0, y - .2035, 1.085), (.17, .008, .032), "veh_red", .003, q(1, 0)); k.box((0, y - .2035, 1.045), (.045, .010, .045), "veh_chassis", .004, q(1, 0))
 
 
 TWO = dict(scooter=scooter, kick_scooter=kick_scooter, bicycle=bicycle)

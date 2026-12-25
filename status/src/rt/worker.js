@@ -2,12 +2,30 @@
 // builder.js imports this file and calls OPS itself.
 //   part = { position, normal, index, ids (interleaved material row + office word), uv, color, material (row if there are no ids) }, arrays as in render/mat_geometry.js
 import init, { RtBuilder, RtLights } from '../../assets/rt/rt_wasm.js';
-import { reduce, prune, triangles } from './reduce.js';
-import { FOLIAGE, PAINT, BLADES, PAINT_ROW, SQUARES } from './flags.js';
+import { reduce, prune, pieces, triangles } from './reduce.js';
+import { FOLIAGE, UNIT_UV, PAINT, BLADES, PAINT_ROW, SQUARES, LEAF } from './flags.js';
 
 const F = new Float32Array(), I = new Uint32Array(), S = new Uint16Array(), B = new Uint8Array(), things = new Map(), coarse = new Map(), DETAIL = [400, 150, 60, 20]; // things: key -> parts, coarse: key -> [{ parts, n: triangles } …] from fine to coarse
-let flags = B, bare = B, glows = B, swap = null, alias = S; // swap: { rows, data } = replacement row of every material for every palette (uPaletteTex); alias: rows for materials from PAINT_ROW on
+let flags = B, bare = B, glows = B, swap = null, alias = S, closet = S; // closet: first of the eight rows with the colours of a cloth, 0 = it has one; swap: { rows, data } = replacement row of every material for every palette (uPaletteTex); alias: rows for materials from PAINT_ROW on
 const u32 = a => (a instanceof Uint32Array ? a : new Uint32Array(a)), leaf = p => !!(flags[p.ids ? p.ids[0] : p.material || 0] & FOLIAGE), lamp = p => !!glows[p.ids ? p.ids[0] : p.material || 0];
+
+let inks = null, dyed = new WeakMap(); // inks: { size, of: number of the atlas + 1 and avg: what the table says over the colour of the material, per row, pictures: per atlas RGBA8 as leaves.js reads them back }
+const inked = r => !!(flags[r] & (FOLIAGE | UNIT_UV)); // leaves, skin and hair: the rows that are LEAF times as bright in the table
+/** Colours of leaves. The table has one mean colour per material, and a material is all plants of an atlas: in a mirror a bed of lavender would be as olive as the hedge behind it. So every corner of a card gets the mean of the piece of the atlas around it, over what the table says; a corner of a face or a hand the colour at this place */
+function dye(p) {
+  let q = dyed.get(p); if (q !== undefined) return q || p; const I = p.ids, n = p.position.length / 3, row = i => (I ? I[2 * i] : p.material || 0); let any = false; for (let i = 0; i < n && !any; i++) any = inked(row(i)); if (!any) { dyed.set(p, null); return p; }
+  const C = p.color ? p.color.slice() : new Uint8Array(n * 4).fill(255), K = new Float32Array(n * 3).fill(1 / LEAF), idx = p.index, S = inks?.size, had = new Map();
+  if (S && p.uv) for (const { t } of pieces(p)) {
+    const v = t.flatMap(k => (idx ? [idx[k * 3], idx[k * 3 + 1], idx[k * 3 + 2]] : [k * 3, k * 3 + 1, k * 3 + 2])), r = row(v[0]), P = inks.pictures[inks.of[r] - 1]; if (!P || !inked(r)) continue; const skin = !(flags[r] & FOLIAGE);
+    let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const i of v) { const x = p.uv[2 * i], y = p.uv[2 * i + 1]; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); } const at = f => Math.min(S - 1, Math.max(0, Math.floor(f * S))), z = (r < PAINT_ROW ? r : alias[r - PAINT_ROW] ?? 0) * 3;
+    const mean = (x0, x1, y0, y1) => {
+      const X = at(x0), Y = at(y0), w = at(x1 - 1e-4), h = at(y1 - 1e-4), key = ((inks.of[r] * S + Y) * S + X) * S * S + h * S + w; let m = had.get(key); if (m !== undefined) return m; m = [0, 0, 0, 0]; // most cards of a plant show one of a few pieces
+      for (let y = Y; y <= h; y++) for (let x = X; x <= w; x++) { const o = (y * S + x) * 4, share = P[o + 3]; for (let k = 0; k < 3; k++) m[k] += share * (P[o + k] / 255) ** 2; m[3] += share; } had.set(key, m = m[3] < 128 ? null : m); return m;
+    }, all = mean(a, b, c, d); if (!all) continue; const mx = (a + b) / 2, my = (c + d) / 2;
+    for (const i of new Set(v)) { const x = p.uv[2 * i], y = p.uv[2 * i + 1], m = (skin ? mean(x - 1 / S, x + 1 / S, y - 1 / S, y + 1 / S) : mean(Math.min(x, mx), Math.max(x, mx), Math.min(y, my), Math.max(y, my))) || all; for (let k = 0; k < 3; k++) K[i * 3 + k] = m[k] / m[3] / Math.max(inks.avg[z + k], .002) / LEAF; } // a corner: the quarter around it, so the flowers stay on top
+  }
+  const keep = new Uint8Array(n); for (let i = 0; i < n; i++) if (inked(row(i))) { keep[i] = 1; for (let k = 0; k < 3; k++) C[i * 4 + k] = Math.min(255, Math.round(C[i * 4 + k] * K[i * 3 + k])); } q = { ...p, color: C, keep }; dyed.set(p, q); return q; // keep: corners whose tint soft() may not give away for a normal
+}
 
 const bends = new WeakMap(); /** corners whose normal is not the one of their triangles: 1. The others need none, a flat triangle knows its own exactly */
 function bent(p) {
@@ -21,15 +39,15 @@ function bent(p) {
 function soft(p, m) {
   const N = p.normal, n = p.position.length / 3, on = bent(p), C = p.color ? p.color.slice() : new Uint8Array(n * 4).fill(255), k = m && [0, 4, 8].map(i => 1 / (m[i] ** 2 + m[i + 1] ** 2 + m[i + 2] ** 2));
   for (let o = 0; o < n * 4; o += 4) {
-    const lo = Math.min(C[o], C[o + 1], C[o + 2]), hi = Math.max(C[o], C[o + 1], C[o + 2]), a = C[o + 3]; if (hi - lo > 8 || !on[o >> 2]) { if (a === 252 || a === 253) C[o + 3] = 251; continue; } let x = N[o], y = N[o + 1], z = N[o + 2];
+    const lo = Math.min(C[o], C[o + 1], C[o + 2]), hi = Math.max(C[o], C[o + 1], C[o + 2]), a = C[o + 3]; if (hi - lo > 8 || !on[o >> 2] || p.keep?.[o >> 2]) { if (a === 252 || a === 253) C[o + 3] = 251; continue; } let x = N[o], y = N[o + 1], z = N[o + 2];
     if (m) { const u = x * k[0], v = y * k[1], w = z * k[2]; x = m[0] * u + m[4] * v + m[8] * w; y = m[1] * u + m[5] * v + m[9] * w; z = m[2] * u + m[6] * v + m[10] * w; } const s = 127 / (Math.abs(x) + Math.abs(y) + Math.abs(z) || 1); x *= s; z *= s;
     if (y < 0) [x, z] = [(127 - Math.abs(z)) * (x < 0 ? -1 : 1), (127 - Math.abs(x)) * (z < 0 ? -1 : 1)]; C[o] = Math.round(x) + 127; C[o + 1] = Math.round(z) + 127; C[o + 2] = (lo + hi) * a / 510; C[o + 3] = a === 254 ? 252 : 253;
   } return C;
 }
 function plain(C) { for (let i = 3; i < C.length; i += 4) if (C[i] === 252 || C[i] === 253) C[i] = 251; return C; } // these two values mean a normal, see above
 function add(b, p, e, offices) {
-  const n = p.position.length / 3, index = e.index ? u32(e.index) : p.index ? u32(p.index) : Uint32Array.from({ length: n }, (_, i) => i), paint = e.paint ?? -1; let mat = S, office = S, one = p.material || 0; if (!index.length) return;
-  const row = (r, o) => { const pal = offices ? offices[o & 32767] ?? 255 : 255; if (swap && pal * swap.rows + r < swap.data.length) { const q = swap.data[pal * swap.rows + r]; if (q >= 0) r = q; } return paint >= 0 && flags[r] & PAINT ? PAINT_ROW + (paint & 7) : r < PAINT_ROW ? r : alias[r - PAINT_ROW] ?? 0; };
+  const n = p.position.length / 3, index = e.index ? u32(e.index) : p.index ? u32(p.index) : Uint32Array.from({ length: n }, (_, i) => i), paint = e.paint ?? -1; let mat = S, office = S, one = p.material || 0; if (!index.length) return; p = dye(p);
+  const row = (r, o) => { const pal = offices ? offices[o & 32767] ?? 255 : 255; if (swap && pal * swap.rows + r < swap.data.length) { const q = swap.data[pal * swap.rows + r]; if (q >= 0) r = q; } return paint >= 0 && flags[r] & PAINT ? PAINT_ROW + (paint & 7) : paint >= 0 && closet[r] ? closet[r] + (paint & 7) : r < PAINT_ROW ? r : alias[r - PAINT_ROW] ?? 0; };
   if (p.ids) { mat = new Uint16Array(n); office = new Uint16Array(n); for (let i = 0; i < n; i++) { let o = p.ids[2 * i + 1]; if (e.word !== undefined) o = e.word; else if (o & 32767 && e.officeAdd) o += e.officeAdd; mat[i] = row(p.ids[2 * i], o) | (p.lm ? 32768 : 0); office[i] = o; } }
   else { one = row(one, e.word || 0); if (e.word !== undefined) office = new Uint16Array(n).fill(e.word); }
   if (!p.listed || e.lit) p = listed(p, i => e.lit?.has(p.ids ? p.ids[2 * i] : p.material || 0)); const M = e.matrices, own = e.seeds && p.color && leaf(p) ? new Uint8Array(p.color.length) : null, round = p.normal && !leaf(p), tint = round || !p.color ? B : plain(p.color); // every plant gets its own shade, as the instanced ones have
@@ -75,7 +93,7 @@ function spread({ keys, data, budget, fine }) {
 export const OPS = {
   async init(m) { await init({ module_or_path: m.module }); },
   /** per material row, see RtBuilder.new; palettes for `offices` of a build */
-  tables(m) { if (m.glow) { if (lights) lights.materials(m.glow); else lights = new RtLights(m.glow); glows = new Uint8Array(flags.length || 1024); } if (m.flags) { flags = m.flags; bare = flags.map(f => f & ~(PAINT | BLADES | (f & BLADES ? FOLIAGE : 0))); } if (m.glow) { glows = new Uint8Array(flags.length); for (let i = 0; i < m.glow.length; i += 6) glows[m.glow[i]] = m.glow[i + 5] > 1 ? 2 : 1; } if (m.swap) swap = m.swap; if (m.alias) alias = m.alias; },
+  tables(m) { if (m.glow) { if (lights) lights.materials(m.glow); else lights = new RtLights(m.glow); glows = new Uint8Array(flags.length || 1024); } if (m.flags) { flags = m.flags; bare = flags.map(f => f & ~(PAINT | BLADES | (f & BLADES ? FOLIAGE : 0))); } if (m.glow) { glows = new Uint8Array(flags.length); for (let i = 0; i < m.glow.length; i += 6) glows[m.glow[i]] = m.glow[i + 5] > 1 ? 2 : 1; } if (m.swap) swap = m.swap; if (m.alias) alias = m.alias; if (m.closet) closet = m.closet; if (m.inks) { inks = { pictures: [], ...inks, ...m.inks }; dyed = new WeakMap(); } if (m.ink) { inks.pictures[m.ink.at] = m.ink.px; dyed = new WeakMap(); } },
   /** things: [[key, parts]]; tiny: loose pieces below this size (m) are left out. Returns triangles per thing */
   keep(m) { return m.things.map(([k, parts]) => { const list = m.tiny ? parts.map(p => prune(p, m.tiny)) : parts; things.set(k, list); coarse.delete(k); done.delete(k); return count(list); }); },
   drop(m) { for (const k of m.keys) { things.delete(k); coarse.delete(k); done.delete(k); } },

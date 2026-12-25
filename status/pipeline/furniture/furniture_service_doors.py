@@ -219,6 +219,20 @@ def elevator_door(a, w=1.50, h=2.30, t=.25, digit="0", arrow=0, indicator=True):
             if arrow and a.L == 0: s = arrow; flat(a, "led_status_blue", [(-.052, -.016 * s), (-.018, -.016 * s), (-.035, .018 * s)] if s > 0 else [(-.052, .016), (-.035, -.018), (-.018, .016)], .0194)
 
 
+def star_key(a, u, v, y, r=.0047, w=.0010):
+    """six-pointed star of a keypad: three strokes of 2 mm in one outline"""
+    ring = []
+    for i in range(6):
+        q = PI / 2 + i * PI / 3; e, n = (cos(q), sin(q)), (-sin(q), cos(q)); ring += [(u + e[0] * r - n[0] * w, v + e[1] * r - n[1] * w), (u + e[0] * r + n[0] * w, v + e[1] * r + n[1] * w), (u + 2 * w * cos(q + PI / 6), v + 2 * w * sin(q + PI / 6))]
+    flat(a, "led_status_white", ring, y)
+
+
+def hash_key(a, u, v, y, r=.0047, c=.0018, w=.0010):
+    """hash of a keypad: two and two strokes of 2 mm in one outline with the small square open"""
+    q = [(-c - w, -r), (-c + w, -r), (-c + w, -c - w), (c - w, -c - w), (c - w, -r), (c + w, -r), (c + w, -c - w), (r, -c - w), (r, -c + w), (c + w, -c + w), (c + w, c - w), (r, c - w), (r, c + w), (c + w, c + w), (c + w, r), (c - w, r), (c - w, c + w), (-c + w, c + w), (-c + w, r), (-c - w, r), (-c - w, c + w), (-r, c + w), (-r, c - w), (-c - w, c - w), (-c - w, -c + w), (-r, -c + w), (-r, -c - w), (-c - w, -c - w)]
+    k = c - w; flat(a, "led_status_white", [(u + x, v + z) for x, z in q], y, [[(u - k, v - k), (u - k, v + k), (u + k, v + k), (u + k, v - k)]])
+
+
 def elevator_call(a):
     """destination call panel between two lifts: black glass slab on a steel back plate; origin = floor, z centre 1.12"""
     with a.at(0, 0, 1.12):
@@ -233,6 +247,7 @@ def elevator_call(a):
         for i, c in enumerate("123456789-0-"):
             u, v = (i % 3 - 1) * .029, .060 - (i // 3) * .030
             if c != "-": text(a, "led_status_white", c, .0085, u, v - .004, y, lod=1)
+            elif a.L == 0: (star_key if i == 9 else hash_key)(a, u, v, y)
             flat(a, "plastic_grey", [(u + .0115 * cos(q), v + .0115 * sin(q)) for q in np.linspace(0, 2 * PI, K)[:-1]], y, [[(u + .0109 * cos(q), v + .0109 * sin(q)) for q in np.linspace(0, 2 * PI, K)[:-1]][::-1]], lod=1)
         a.lathe("led_status_blue", [(.0165, 0), (.0165, .0012), (.0150, .0012), (.0150, 0)], 28 if a.L == 0 else 16, (0, .016, -.088), "y", exact=True); a.cyl("steel_brushed", (0, .016, -.088), .0138, .0022, 28, b=.0008, axis="y")
         for q in range(3) if a.L == 0 else (): flat(a, "plastic_grey", [(-.012 + .008 * q, -.126), (-.010 + .008 * q, -.126), (-.010 + .008 * q, -.118 + .004 * q), (-.012 + .008 * q, -.118 + .004 * q)], y)

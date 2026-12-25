@@ -76,10 +76,14 @@ fn pcg3(v: [u32; 3]) -> [u32; 3] {
     mix(&mut v);
     v
 }
-/// Is there a hole between the leaves here? Place in the grid, units per metre; `rtHole` in the shader
-fn hole(g: Vec3, k: f32) -> bool {
-    let cell = |size: f32, add: u32| pcg3((g / (k * size)).to_array().map(|v| (v as u32).wrapping_add(add)))[0] >> 24;
-    cell(0.1, 77) < 50 + (cell(0.42, 0) >> 1)
+/// Is there a hole between the leaves here? Place in the grid, units per metre, way of the ray in metres; `rtHole` in the shader
+fn hole(g: Vec3, k: f32, way: f32) -> bool {
+    let p = (g / k).to_array();
+    let bent = |i: usize, w: f32| p[i] + 0.021 + 0.021 * (p[(i + 1) % 3] * w + p[(i + 2) % 3] * 37.0).sin();
+    let q = [bent(0, 61.0), bent(1, 53.0), bent(2, 67.0)];
+    let cell = |size: f32, add: u32| pcg3(q.map(|v| ((v / size) as u32).wrapping_add(add)))[0] >> 24;
+    let leaf = if way < 20.0 { 0.035 } else if way < 60.0 { 0.07 } else { 0.14 };
+    cell(leaf, 77) < 50 + (cell(0.42, 0) >> 1)
 }
 
 pub struct World<'a> {
@@ -187,7 +191,7 @@ impl World<'_> {
                     let m = decode_pair(c).1;
                     if !(any && m & (meta::GLASS | meta::LAMP) != 0) {
                         if let Some((t, k, v, w)) = pair_hit(c, &r, self.both || m & meta::TWO_SIDED != 0, hit.t) {
-                            if !(self.holes && m & meta::FOLIAGE != 0 && hole(r.o + r.d * t, r.d.length())) {
+                            if !(self.holes && m & meta::FOLIAGE != 0 && hole(r.o + r.d * t, r.d.length(), t)) {
                                 hit = Hit { t, prim: cell * 2 + k, inst, v, w };
                                 if any {
                                     return hit;

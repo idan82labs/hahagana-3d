@@ -63,6 +63,8 @@ const toHex = c => '#' + c.map(v => Math.round(255 * clamp(v <= .0031308 ? v * 1
 /** unit vector (any length) -> two 16 bit numbers, as oct_encode of the engine */
 function oct(x, y, z) { const s = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1; x /= s; y /= s; if (z < 0) { const t = (1 - Math.abs(y)) * (x < 0 ? -1 : 1); y = (1 - Math.abs(x)) * (y < 0 ? -1 : 1); x = t; } return (Math.round(clamp(x, -1, 1) * 32767) & 65535 | Math.round(clamp(y, -1, 1) * 32767) << 16) >>> 0; }
 function inPoly(p, x, y) { let a = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > y !== p[j][1] > y && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) a = !a; return a; }
+/** number of the storey the eye is in (point of the page's world), -1: outside */
+export function storeyOf(eye, levelY, outlines) { let here = -1; for (let l = 0; l < 11; l++) if (eye[1] > levelY[l] && eye[1] < levelY[l] + (l ? 3.4 : 6.4) && outlines[l] && inPoly(outlines[l], eye[0], -eye[2])) here = l; return here; }
 function toEdge(p, x, y) { let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const ax = p[j][0] - x, ay = p[j][1] - y, ux = p[i][0] - p[j][0], uy = p[i][1] - p[j][1], t = clamp(-(ax * ux + ay * uy) / Math.max(ux * ux + uy * uy, 1e-9), 0, 1); d = Math.min(d, Math.hypot(ax + ux * t, ay + uy * t)); } return d; }
 /** 9-slice stretching of the instancer: the rigid border moves, the middle scales */
 const stretch = (x, h, d, b) => { const a = Math.abs(x), i = Math.max(h - b, .3 * h); return Math.sign(x) * (a > i ? a + d : a * (i + d) / i); };
@@ -89,7 +91,7 @@ const LOD = [.05, .012, .0015], BEHIND_GLASS = 1 / .45, BACKING = [.03, .052, .0
 export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false, app = false } = {}) {
   const V = viewOf(view), { eye } = V, pixel = 2 * V.tan / view.height, stats = { meshes: 0, instances: 0, unique: 0, total: 0, blinds: 0, lamps: 0, coarse: 1 };
   const isIn = (l, x, y) => l >= 0 && l < 11 && !!S.outlines[l] && inPoly(S.outlines[l], x, y);
-  let here = -1; for (let l = 0; l < 11; l++) if (eye[1] > S.levelY[l] && eye[1] < S.levelY[l] + (l ? 3.4 : 6.4) && isIn(l, eye[0], -eye[2])) here = l;
+  const here = storeyOf(eye, S.levelY, S.outlines);
   /** < 0: outside of the picture (distance in metres beyond its edge) */
   const inside = around ? () => 1 : (x, y, z, r) => { let d = r; for (const p of V.planes) d = Math.min(d, p[0] * (x - eye[0]) + p[1] * (y - eye[1]) + p[2] * (z - eye[2]) + r); return d; };
 

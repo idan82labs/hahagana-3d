@@ -33,9 +33,9 @@ export -f take
 for level in "$@"; do
   now=$WORK/now/$level
   [ -f "$now/open" ] && [ -z "$FRESH" ] || HEAVY_LANE=$LANE tools/heavy bash -c 'take "$@"' - "$level" "$now"
-  if [ -f "$now/assets/geo/fitout_$level.glb" ]; then list=${VARIANTS:-A B}; else list=B; fi # without a fit-out there is only the shell, with its own furniture
+  list=B fitout=; if [ -f "$now/assets/geo/fitout_$level.glb" ]; then list=${VARIANTS:-A B} fitout=1; fi # without a fit-out there is only the shell, with its own furniture
   for v in $list; do
-    size=$SIZE spp=$SPP; [ "$list" != B ] && [ $v = B ] && size=$SIZE_B spp=$SPP_B
+    size=$SIZE spp=$SPP; [ -n "$fitout" ] && [ $v = B ] && size=$SIZE_B spp=$SPP_B
     say="$level$v:"; o=(--level "$level" --variant $v --size "$size" --work "$WORK"); start=$SECONDS; how=(--spp "$spp" --cache-spp "$CACHE_SPP" --probes "$PROBES")
     # two minutes before a long run: is the light plausible, compared with what the app shows now?
     r=0; STATUS_DIR=$now HEAVY_LANE=$LANE tools/heavy "$RT_BAKE" bake "${o[@]}" "${how[@]}" --ask || r=$?

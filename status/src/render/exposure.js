@@ -8,7 +8,7 @@ import { G } from './globals.js';
 import { COMMON } from './glsl/common.glsl.js';
 
 const W = 64, H = 36, N = W * H, BINS = 96, L0 = -16, L1 = 16; // log2 knits covered by the packing
-const GRID = /* glsl */`${COMMON} uniform sampler2D uSrc; uniform vec2 uSpread; in vec2 vUv; layout(location=0) out vec4 o;
+const GRID = /* glsl */`${COMMON} uniform sampler2D uSrc; in vec2 vUv; layout(location=0) out vec4 o;
 vec2 pack16(float x) { x = floor(saturate(x) * 65535. + .5); float h = floor(x / 256.); return vec2(h, x - h * 256.) / 255.; }
 void main() {
   float s = 0., zn = 1e6; vec2 cell = 1. / vec2(${W}., ${H}.);
@@ -34,15 +34,15 @@ export function createExposure(gfx) {
   const self = {
     /** metering + adaptation, all in stops */ settings: { lowCut: .22, highCut: .06, brighten: 1.5, darken: 4, min: -9.5, max: 7, white: 1.3, edge: 1.15,
       /** exposure of the hour in the open: [daylight in lux, stops, stops that a picture in the shade may be opened further]. From sunset on nothing is left to the picture, so dusk stays dusk and looks the same from every side of the building */
-      hour: [[.3, 5.2, 0], [3.4, 5, 0], [64, 4.35, 0], [206, 3.1, 0], [342, 2.5, 0], [1000, 1.15, 0], [3000, -.2, .2], [9000, -1.3, 1], [35000, -2.9, 3], [95000, -3.3, 3]],
+      hour: [[.3, 5.2, 0], [3.4, 5, 0], [64, 4.35, 0], [206, 3.1, 0], [342, 2.5, 0], [1000, 1.15, 0], [3000, -.2, .2], [9000, -1.3, 1], [35000, -2.9, 1.7], [95000, -3.3, 1.7]],
       /** in a room: weight of the view outside, stops that it may lie above the exposure of the hour, stops that local exposure may hold it back at most, where white walls are put and what the middle of the picture (median) may reach at most, each [by daylight, by lamp light]: a room full of light wood and brick must not be exposed like a white wall */ outside: .1, over: 1.5, pull: 3, wall: [.5, .54], middle: [.26, .24],
-      /** lamps in a room may burn out: a picture full of them stays at most this many stops below the exposure for a white wall at the camera */ burn: 1 },
+      /** lamps in a room may burn out: a picture full of them stays at most this many stops below the exposure for a white wall at the camera */ burn: 1, /** lobby and halls are shown so many stops deeper than a room to work in */ hall: -.2 },
     grid, depth, W, H, mean: 0, /** log2 luminance of the light surfaces of the picture, 80th percentile: in a room the white walls; and of half of the picture */ light: 0, middle: 0, get ev() { return ev; }, get frames() { return seen; },
     /** exposure that the view through a window should have, seen from a room (stops) */ view: 0,
     /** visible depth statistics in metres: nearest (2nd percentile), focus = centre, far = farthest non-sky; hist = cells of the picture per eighth of an octave, from 1/32 m on */
     range: { near: 1, far: 100, centre: 10, valid: false, hist: zHist },
-    /** exposed mean as a function of the mean log2 luminance (knits): white walls in the sun come out white, the blue hour a little darker, below that night stays night */
-    key(L) { return .32 * Math.pow(2, Math.max(-3, Math.min(0, (L + 5.5) * .75))); },
+    /** exposed mean as a function of the mean log2 luminance (knits): .32, in the high sun .27, so that white walls keep their joints and the shade stays deep, the blue hour a little darker, below that night stays night */
+    key(L) { const d = Math.min(1, Math.max(0, (L + 1) / 1.5)); return .32 * Math.pow(2, self.night(L) - .245 * (ctx.pipeline?.grade?.high ?? 0) * d * d * (3 - 2 * d)); }, /** stops that a dark scene stays below that */ night(L) { return Math.max(-3, Math.min(0, (L + 5.5) * .75)); },
     /** log2 luminance of the brightest things that matter: 95th percentile, held near `white`, and 98.5th, held near `edge` in the open (white profiles in the sun keep their shape) */ high: 0, peak: 0,
     resize() {}, /** the light itself was changed by the user: adapt fast for a moment */ hurry() { rush = 1; },
     /** pulled: gain that the view through the windows already has in this picture; it is metered as it was */
@@ -81,10 +81,10 @@ export function createExposure(gfx) {
   function roomEv() {
     const S = self.settings, L = ctx.pipeline?.grade?.white?.light, lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], d = L ? lum(L.day) : 1, a = L ? lum(L.lamp) : 0, t = Math.min(1, Math.max(0, (d / Math.max(d + a, 1e-9) - .25) / .5)), by = v => v[1] + (v[0] - v[1]) * t * t * (3 - 2 * t), wall = by(S.wall), middle = by(S.middle);
     const here = Math.log2(Math.max((d + a) * .27, 1e-6)), w = Math.log2(wall) - self.light, white = Math.log2(wall) - here, m = Math.max(Math.log2(middle) - self.middle, white), k = Math.max(0, .5 - Math.abs(w - m)), e = Math.min(w, m) - k * k * .5, step = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-    least = white - S.burn; sure = L ? step((d + a - .01) / .03) : 0; return e + Math.min(4.5, Math.max(0, least - e)) * step((self.light - here - 2) / 2) * sure; // .27 = reflectance of a white wall / pi; in the dark (below 10 lux) nobody can tell a lamp from a wall
+    least = white - S.burn; sure = L ? step((d + a - .01) / .03) : 0; return e + S.hall * (ctx.pipeline?.grade?.white?.common ?? 0) + Math.min(4.5, Math.max(0, least - e)) * step((self.light - here - 2) / 2) * sure; // .27 = reflectance of a white wall / pi; in the dark (below 10 lux) nobody can tell a lamp from a wall
   }
   function adapt(dt, snap) {
-    const S = self.settings, n = indoors(), bias = +ctx.store?.get('ev') || 0, top = ceiling(), key = self.key(self.mean), dark = Math.log2(key / .32), open = Math.log2(key) - self.mean; let e0 = open;
+    const S = self.settings, n = indoors(), bias = +ctx.store?.get('ev') || 0, top = ceiling(), key = self.key(self.mean), dark = self.night(self.mean), open = Math.log2(key) - self.mean; let e0 = open;
     if (n > 0) e0 += (dark + roomEv() - open) * n;
     const over = (h, w) => Math.max(0, e0 + h - Math.log2(w)), hold = Math.max(.6 * over(self.high, S.white * (1 + n)), .7 * over(self.peak, S.edge) * (1 - n)), held = e0 - hold, target = fixed ? +fixed : Math.min(S.max, top, Math.max(S.min, held + Math.max(0, Math.min(e0, dark + least) - held) * sure * n)) + bias; self.view += bias;
     if (snap || ev === null) ev = target; else ev += (target - ev) * (1 - Math.exp(-dt * (target < ev ? S.darken : S.brighten) * (1 + 5 * rush))); // eyes close faster than they open
@@ -128,7 +128,7 @@ export function createLocalExposure(gfx) {
   const free = () => { tones?.dispose(); ab?.dispose(); for (const t of acc) t.dispose(); tones = ab = null; acc = []; };
   const mips = tex => { const t = renderer.properties.get(tex).__webglTexture; if (!t) return; renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); };
   const self = {
-    /** in the open: how far shadows may be opened / highlights held back, in stops; [0, 0] = off */ range: [.7, 1],
+    /** in the open: how far shadows may be opened / highlights held back, in stops, under a high sun (the shade stays deep) and in the evening; fixed = the same for both, [0, 0] = off */ day: [.2, 1], dusk: [.7, 1], fixed: null, /** what holds in this frame */ range: [.7, 1],
     /** in a room: pivot (stops above or below white = 1) and slope of the shoulder, pivot and lift of the shadows. A gentle shoulder and no lift: light walls near 190 of 255, the darkest tenth near 65, lamps and sunny spots clearly above the walls, 3 to 3.5 stops in the picture (fitted to path traced rooms) */ room: [-.2, .55, -2.3, 0],
     /** in a room: exposed value from which a whole region is held back, stops per stop above it, stops at most, share by which its texture is raised */ burn: [1.1, .75, 1.8, 1], /** for the grade, see HOLD */ burnt: burnt.value,
     /** for the grade: x share of the room, y gain of the view outside in stops, 0 when the picture already has it */ state: new THREE.Vector4(), result: null,
@@ -144,7 +144,7 @@ export function createLocalExposure(gfx) {
     pull(T) { mask.uniformsNeedUpdate = pull.uniformsNeedUpdate = true; gfx.draw(mask, T.view); pull.uniforms.uMask.value = T.view.texture; gfx.draw(pull, T.hdr); },
     /** still: frames the view has rested; the model is averaged over them, because depth and picture are sampled at other points every frame. pulled: the picture already has the gain */
     render(src, exposure, still, pulled) {
-      const [s, h] = self.range; let n = gfx.ctx.pipeline?.grade?.white?.inside ?? 0; n = n < .001 ? 0 : n > .999 ? 1 : n; const [from, slope, most, raise] = self.burn, on = n > 0 && pulled && slope > 0 && tones; burnt.value.set(Math.log2(from), slope, most, on ? 1 : 0); model.uniforms.uRaise.value = raise / Math.max(slope, .01);
+      const high = gfx.ctx.pipeline?.grade?.high ?? 0, R = self.range; for (let i = 0; i < 2; i++) R[i] = self.fixed ? self.fixed[i] : self.dusk[i] + (self.day[i] - self.dusk[i]) * high; const [s, h] = R; let n = gfx.ctx.pipeline?.grade?.white?.inside ?? 0; n = n < .001 ? 0 : n > .999 ? 1 : n; const [from, slope, most, raise] = self.burn, on = n > 0 && pulled && slope > 0 && tones; burnt.value.set(Math.log2(from), slope, most, on ? 1 : 0); model.uniforms.uRaise.value = raise / Math.max(slope, .01);
       self.result = null; self.state.set(n, pulled || !n ? 0 : self.stops(exposure) / n, 0, 0); if (!(s > 0 || h > 0) || !tones || (n === 1 && pulled && !on)) return;
       range.value.set(s, h, pulled ? 0 : n, 0);
       base.uniforms.uSrc.value = src.texture; base.uniforms.uPx.value.set(.25 / tones.width, .25 / tones.height); base.uniformsNeedUpdate = true; gfx.draw(base, tones); const u = fuse.uniforms; u.uTone.value = model.uniforms.uTone.value = tones.textures[0]; u.uWeight.value = tones.textures[1];
