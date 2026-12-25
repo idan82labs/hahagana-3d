@@ -31,6 +31,7 @@ export const coarse = path => snug || (lean && /^assets\/(plants|street)\/|\/(ya
 /** Apple's shader compiler (iPhone, iPad and Mac, in Safari as in Chrome): with its fast arithmetic light-coloured surfaces came out white (seen in Apple's simulator, December 2026). Safari and Chrome turn it off for every program that asks
  *  "is this a number" (ANGLE, ProgramExecutableMtl.mm: hasIsnanOrIsinf), so the surface shader does (EXACT in render/glsl/uber.glsl.js). ?exact=1 | 0 for tests */
 export function exactMath(gl) { return Q?.has('exact') ? Q.get('exact') !== '0' : apple(gl); }
+/** Safari and every other browser on an iPhone or iPad */ export const webkit = /AppleWebKit/.test(nav.userAgent || '') && !/Chrom|Edg|Android/.test(nav.userAgent);
 /** iPhone, iPad or Mac, in every browser */
 export function apple(gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); return /Apple|Metal/i.test(`${gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`) || /iPhone|iPad|iPod|Macintosh/.test(nav.userAgent || ''); }
 /** what the browser tells about the graphics card */

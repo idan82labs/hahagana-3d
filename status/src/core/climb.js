@@ -5,8 +5,8 @@
 // - What has held is kept in localStorage (status.ladder) for this graphics card and this screen, one rung per kind of view: from outside, from above into a storey, in the rooms. The next visit begins there. If the page died on a rung that
 //   had never held before, or lost its 3D view on the screen, the next visits stay one below. Phones: core/guard.js, after a visit that broke off nothing above the rung of the start.
 // - A quality picked by hand keeps its models, shaders and shadows; rays and pixels still give way until 24 pictures a second hold.
-// For tests: ?ladder=0 off (pixels and rays each for themselves, as before) | rung=N always this one, 1 = the lowest | fps=N as if the machine made N pictures a second on the first rung. ctx.deterministic: off
-import { TIERS, guessTier, power, cardName, lean, lite, snug } from './quality.js';
+// For tests: ?ladder=0 off (pixels and rays each for themselves, as before), all: phones with WebGL get every rung | cover=1 | 0 the picture of before | rung=N always this one, 1 = the lowest | fps=N as if the machine made N pictures a second on the first rung. ctx.deterministic: off
+import { TIERS, guessTier, power, cardName, lean, lite, snug, webkit } from './quality.js';
 import { GROUPS, createLadder, find, first, rank, rungs } from './ladder.js';
 import { createResolution } from './resolution.js';
 
@@ -29,7 +29,7 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
 
   // ---------------------------------------------------------------- rungs
   function make() {
-    const d = devicePixelRatio || 1, h = hand(), l = rungs({ tiers: TIERS, screen: innerWidth * innerHeight * d * d / 1e6, ratio: d, rays: rayless ? 'off' : store.get('rays'), hand: h, lean, lite, extras: !broke, live: !!wg }), most = here().most?.cost || Infinity;
+    const d = devicePixelRatio || 1, h = hand(), l = rungs({ tiers: TIERS, screen: innerWidth * innerHeight * d * d / 1e6, ratio: d, rays: rayless ? 'off' : store.get('rays'), hand: h, lean, lite, extras: !broke, live: !!wg, full: Q.get('ladder') === 'all' }), most = here().most?.cost || Infinity;
     return l.filter((r, i) => !i || h || r.cost[1] <= most);
   }
   /** a rung that held for another window: not where it costs much more now */ const back = (l, [id, cost]) => { let i = find(l, id, cost); while (i > 0 && l[i].cost[1] > cost * 1.35) i--; return i; };
@@ -74,7 +74,8 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
     try { const c = document.createElement('canvas'), r = canvas.getBoundingClientRect(); c.width = canvas.width; c.height = canvas.height; c.getContext('2d').drawImage(canvas, 0, 0); c.setAttribute('aria-hidden', 'true'); c.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;pointer-events:none;opacity:1`; lift(0); canvas.after(c); veil = { c, n: 0, t: now() }; } catch { veil = null; } }
   const lift = ms => { if (!veil) return; const { c } = veil; veil = null; if (!ms) { c.remove(); return; } c.style.transition = `opacity ${ms}ms ease`; c.style.opacity = '0'; setTimeout(() => c.remove(), ms + 60); };
 
-  /** is there a picture worth keeping? */ const covers = () => shown && size.state.calm >= REST && !snug && !wg && !document.hidden;
+  /** is there a picture worth keeping? Not on phones, and not in Safari until it is known whether it can stand a copy of its canvas: there the change comes at rest, too, but without a picture over it. ?cover=1 | 0 for tests */
+  const may = Q.has('cover') ? Q.get('cover') !== '0' : !snug && !wg && !lean && !webkit, covers = () => may && shown && size.state.calm >= REST && !document.hidden;
   /** can the rung that waits come in? One that was picked by hand has to wait for its shaders */ const ready = () => { const c = code(ladder.list[next].tier); if (c === code(rung.tier) || !until || now() > until || shaders(c)) return true; ladder.clear(300); return false; };
 
   // ---------------------------------------------------------------- once per frame

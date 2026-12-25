@@ -16,7 +16,7 @@ import { LADDER } from '../render/rtfx_density.js';
 export const COST = { still: { low: .4, medium: .75, high: .85, ultra: 1 }, drawn: { low: .6, medium: 1, high: 1.15, ultra: 1.2 }, screen: .2, ray: 2.5, filter: .35, mirror: .4, gather: .9 };
 /** the same for the short renderer of the phones, in megapixels of its own surfaces. Measured like the others (about 4 ms, 8 and 6). live: its rays with WebGPU (src/wg/rays) at level 2, measured on a virtual M1: 4 to 7 ms beside a picture of
  *  24 to 33; levels: what the others cost against that one */
-export const SHORT = { still: { low: .4, medium: .6, high: .9, ultra: .95 }, drawn: 1, screen: .7, live: .39, levels: [.4, .6, 1, 2.2, 3.6] };
+export const SHORT = { still: { low: .4, medium: .6, high: .9, ultra: .95 }, drawn: 1, screen: .7, live: .39, levels: [.4, .6, 1, 1.6, 2.4] };
 
 // id, share of the width that is drawn while the view moves and while it rests, step of the rays (rtfx_density.js) in both, -1 = none; 'mirror': only mirror images, no gathered light
 const DESK = [
@@ -38,6 +38,10 @@ const PAIR = { low: 2.6, medium: 5, high: 10, ultra: 20 };
 const FINE = { lod: 1, foliage: 1 }, FINEST = { ...FINE, shadow: 2048, px: 3.3 };
 const PHONE = [['low1', 'low', .6, 1, -1], ['low2', 'low', .75, 1, -1], ['medium1', 'medium', 1, .85, 1], ['medium2', 'medium', 1, 1, 1], ['high1', 'medium', 1, 1, 2, FINE], ['ultra1', 'medium', 1, 1, 3, FINEST], ['ultra2', 'medium', 1, 1, 4, FINEST]];
 const PHONE_HAND = { medium: [['medium-2', 'medium', .6, 1, -1], ['medium-1', 'medium', .75, 1, -1]] }; PHONE_HAND.high = PHONE_HAND.ultra = PHONE_HAND.medium;
+/** Phones that draw with WebGL, until it is known why Safari lost the 3D view with the rungs above (December 2026): one canvas, one set of lists, models and shadows, only the share of the pixels that is drawn changes. `full` (?ladder=all) brings
+ *  the others back for tests */
+const PLAIN = { auto: [['low1', 'medium', 1, .55, -1], ['low2', 'medium', 1, .7, -1], ['medium1', 'medium', 1, .85, -1], ['medium2', 'medium', 1, 1, -1]], low: [['low-1', 'low', .75, .6, -1], ['low1', 'low', .75, .8, -1], ['low2', 'low', .75, 1, -1]] };
+PLAIN.medium = PLAIN.high = PLAIN.ultra = PLAIN.auto.map(([id, ...r]) => [id === 'low1' ? 'medium-2' : id === 'low2' ? 'medium-1' : id, ...r]);
 export const GROUPS = ['low', 'medium', 'high', 'ultra'], rank = g => GROUPS.indexOf(g), groupOf = id => id.match(/^[a-z]+/)[0];
 
 /** cost of the rays per drawn megapixel. half: the light is gathered on a grid of half the size */
@@ -46,13 +50,13 @@ export const rayCost = (step, half, gather = true, c = COST) => (step < 0 ? 0 : 
 /** The rungs for this window, from cheap to dear: { id, group, tier: key of TIERS, move, rest: share of the canvas width that is drawn, rays: [moving, resting] steps, gather, half, paths: path tracing at rest, set: what differs from TIERS,
  *  extra: what only WebGPU has: { rays: level of the live rays, -1 = none }, cost: [moving, resting] }.
  *  o: tiers (TIERS), screen: megapixels of the window in real pixels, ratio: of those per CSS pixel, rays: auto | dense | off (off also where there is no ray hierarchy), hand: the quality that was picked, null = automatic, lean and lite: phone
- *  and its short renderer, extras: false = nothing above what a phone is known to hold (after a visit that broke off), live: it draws with WebGPU and has rays */
-export function rungs({ tiers, screen = 2, ratio = 1, rays = 'auto', hand = null, lean = false, lite = lean, extras = true, live = false }) {
+ *  and its short renderer, extras: false = nothing above what a phone is known to hold (after a visit that broke off), live: it draws with WebGPU and has rays, full: see PLAIN */
+export function rungs({ tiers, screen = 2, ratio = 1, rays = 'auto', hand = null, lean = false, lite = lean, extras = true, live = false, full = false }) {
   const all = []; hand = hand === 'auto' ? null : hand;
   if (lean) {
-    const has = PHONE.filter(r => tiers[r[1]] && (extras || rank(groupOf(r[0])) < 2) && (live || r[0] !== 'ultra2')), top = has.at(-1), own = hand && has.filter(r => groupOf(r[0]) === hand), l = !hand ? has : own.length ? [...(PHONE_HAND[hand] || []).map(r => [...r.slice(0, 5), own[0][5]]), ...own] : has.filter(r => groupOf(r[0]) === groupOf(top[0]));
+    const has = PHONE.filter(r => tiers[r[1]] && (extras || rank(groupOf(r[0])) < 2) && (live || r[0] !== 'ultra2')), top = has.at(-1), own = hand && has.filter(r => groupOf(r[0]) === hand), plain = !live && !full, l = plain ? PLAIN[tiers.medium ? hand || 'auto' : 'low'] : !hand ? has : own.length ? [...(PHONE_HAND[hand] || []).map(r => [...r.slice(0, 5), own[0][5]]), ...own] : has.filter(r => groupOf(r[0]) === groupOf(top[0]));
     for (const [id, tier, wide, share, level, more] of l) {
-      const group = groupOf(id), px = Math.min(more?.px || (tier === 'low' && tiers.medium ? tiers.medium.px : tiers[tier].px), screen * wide * wide), C = Math.min(px, screen), c = lite ? SHORT : { still: COST.still, drawn: COST.drawn[tier], screen: COST.screen }, seen = live && rays !== 'off' ? level : -1, cost = c.still[group] + C * share * share * (c.drawn + (seen < 0 ? 0 : SHORT.live * SHORT.levels[seen])) + C * c.screen;
+      const group = groupOf(id), px = Math.min(more?.px || (tier === 'low' && tiers.medium ? tiers.medium.px : tiers[tier].px), screen * wide * wide), C = Math.min(px, screen), c = lite ? SHORT : { still: COST.still, drawn: COST.drawn[tier], screen: COST.screen }, seen = live && rays !== 'off' ? level : -1, cost = c.still[plain ? tier : group] + C * share * share * (c.drawn + (seen < 0 ? 0 : SHORT.live * SHORT.levels[seen])) + C * c.screen;
       all.push({ id, group, tier, move: share, rest: share, rays: [-1, -1], gather: false, half: false, paths: false, set: { ...more, px }, extra: { rays: seen }, cost: [cost, cost] }); }
   } else {
     const own = hand && [...(HAND[hand] || []), ...DESK.filter(r => groupOf(r[0]) === hand)], more = s => (s < 0 || rays === 'off' ? -1 : rays !== 'dense' ? s : s < 6 ? s + 2 : s < 9 ? s + 1 : s);
