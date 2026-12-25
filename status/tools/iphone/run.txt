@@ -1,5 +1,6 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 8 = round 7 again, for which GitHub had no Mac: shaders made a few at a time (src/render/gate.js) and exact arithmetic (EXACT): does the full level hold, how long is the longest wait; and the computer version in Safari on the Mac, the same compiler
-walk as it is | | --limit 1000 | macos-26
-walk as it is, second Mac | | --limit 1000 | macos-26
-computer version in Safari | lean=0 | --mac --walk walk_mac.json --limit 900 | macos-26
+# round 9: materials are black in the simulator from the second level of their textures on: is that the simulator (mips.html), and how does the phone version look with the same compiler in Safari of the Mac, with and without EXACT
+textures in the simulator | | --page mips.html --seconds 45 | macos-26
+textures in Safari of the Mac | | --mac --page mips.html --seconds 45 | macos-26
+phone version in Safari of the Mac | | --mac --limit 900 | macos-26
+phone version in Safari of the Mac, ordinary arithmetic | lean=1&exact=0 | --mac --limit 900 | macos-26
