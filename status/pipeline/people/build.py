@@ -34,6 +34,7 @@ def dress(fig):
         d = w["bottom"]; g = t.bottom(**only(d, "plain")); g.mat = d["mat"]; g.drape(B, BL, .0040, (g.band < .034).astype(float), scale=d.get("scale", 1.0), settle=48); G["bottom"] = g; note("bottom", len(g.p))
         for k, h in fig["P"]["hands"].items(): # a hand in the pocket fills it
             if h.get("hold") == "pocket": i = b.W[:b.nb, [j for j, n in enumerate(b.names) if n.endswith("." + k) and n.startswith(("wrist", "metacarpal", "finger"))]].sum(1) > .5; q = b.f[i[b.f].all(1)]; q = q[(B[-1][q][:, :, 2] < g.x[:, 2].max() - .045).all(1)]; g.x = X.push(Bvh(B[-1], q), g.x, .0035, .06); g.x = smooth(g.x, g.f, 1, .4)
+        if fig.get("seat"): seated(g, t, P, fig["seat"], hi[1], Bvh(B[-1], tr[0]), Bvh(B[-1], tr[1]))
     if "skirt" in w: d = w["skirt"]; g = t.skirt(**only(d)); g.mat = d["mat"]; g.drape(B, BL, .0040, (g.band < .034).astype(float), settle=60); G["skirt"] = g; note("skirt", len(g.p))
     n0 = o if fig.get("seat") else B.shape[1]; Bs = B[:, :n0]; fore = b.W[:b.nb, [i for i, n in enumerate(b.names) if n.startswith(("lowerarm", "wrist", "metacarpal", "finger"))]].sum(1); Ts = np.concatenate([b.f[(fore[b.f] < .5).all(1)] if fig.get("free") else b.f, tr[1]]) # free: forearms and hands do not touch the cloth
     def upper(d, extra, name, **kw):
@@ -47,6 +48,20 @@ def dress(fig):
     if "apron" in w: g = E.apron(t); g.mat = w["apron"].get("mat", "people_apron"); g.drape(Bs, Ts, .016, ((g.top_ - g.p[:, 2] < .028) | (np.abs(g.p[:, 2] - g.wb) < .010)).astype(float), settle=50); G["apron"] = g; note("apron", len(g.p))
     for q, g in G.items(): settle(g)
     return b, t, P, G, B[-1], BT, sole
+
+
+def seated(g, t, P, seat, edge, body, shoe):
+    """trousers of somebody who sits: no cloth caught below the seat, legs that reach down to the shoes, clean hems"""
+    x, z = g.x, g.p[:, 2]; up_ = z > t.kn[2] + .03; lim = seat - np.where(x[:, 1] < edge + .02, .003, .012); low = up_ & (x[:, 2] < lim); x[low, 2] = lim[low]
+    near = smooth(x, g.f, 3, .5); k = np.zeros(len(x), bool); k[g.f[low[g.f].any(1)].ravel()] = True; k &= up_; x[k] = near[k]; x[up_, 2] = np.maximum(x[up_, 2], lim[up_])
+    k = np.abs(z - t.kn[2]) < .10; near = smooth(x, g.f, 4, .5, taubin=False); w = (1 - np.abs(z[k] - t.kn[2]) / .10)[:, None]; x[k] += (near[k] - x[k]) * np.minimum(1, 2 * w); x[k] = X.push(body, x[k], .0035, .05) # no sharp ears beside the knee
+    for q, s in ((1, "R"), (2, "L")):
+        a, e = P.bone("lowerleg01." + s)[1], P.bone("foot." + s)[1]; l = float(np.linalg.norm(e - a)); ax = (e - a) / l; m = (g.part == q) & (z < t.kn[2] - .01); u = (x - a) @ ax; h = m & (g.hem < .013); d = l + .004 - float(np.median(u[h]))
+        if d > .012: x[m] += ax * (d * np.clip(u[m] / (l + .004 - d), 0, 1))[:, None] # pulled down: the cloth had slid up into the back of the knee
+        # the hem goes on straight from the leg above it, all around
+        hb = .22 if d > .05 else .095; c0 = t.an * [1 if s == "R" else -1, 1, 1]; w = g.p - c0; an = np.arctan2(w[:, 1], w[:, 0]); r = np.flatnonzero(m & (g.hem > hb - .010) & (g.hem < hb + .030)); j = np.flatnonzero(m & (g.hem < hb)); K = np.exp(-(np.angle(np.exp(1j * (an[j][:, None] - an[r][None]))) / .30) ** 2); K /= K.sum(1, keepdims=True); to = K @ (x[r] - ax * ((x[r] - a) @ ax)[:, None]) + ax * ((K @ ((x[r] - a) @ ax + g.hem[r])) - g.hem[j])[:, None]; b = smoothstep(hb, hb - .025, g.hem[j])[:, None]; x[j] = x[j] * (1 - b) + to * b
+        x[m] = X.push(body, x[m], .0035, .05); y = X.push(shoe, x[j], .003, .03); y[:, 2] = np.maximum(y[:, 2], x[j, 2]); x[j] = np.where((np.linalg.norm(y - x[j], axis=1) < .018)[:, None], y, x[j]) # over the shoe, never through its sole
+    x[:, 2] = np.maximum(x[:, 2], .012); g.x = x
 
 
 def settle(g):
@@ -108,6 +123,8 @@ def assemble(fig, b, t, P, G, B, sole):
     g = list(G.values()); cov = covered(p, n, g) | under(p, g, .03, .030, .0035); hn = b.W[:b.nb, [i for i, q in enumerate(b.names) if q.startswith(("metacarpal", "finger"))]].sum(1) > .4; cov &= ~hn; ft = sum(b.W[:b.nb, i] for i, q in enumerate(b.names) if q.startswith(("foot", "toe"))) > .5; hide = cov | (ft if w["shoes"][0] != "flats" else hidden(b, PACK / "clothes" / atlas.SHOES["flats"][0]))
     for k, h in fig["P"]["hands"].items():
         if h.get("hold") == "pocket": i = b.W[:b.nb, [j for j, q in enumerate(b.names) if q.endswith("." + k) and q.startswith(("wrist", "metacarpal", "finger", "lowerarm02"))]].sum(1) > .5; hide |= i & (Bvh(G["bottom"].x, G["bottom"].f).signed(p, .08) < -.001)
+    if "bottom" in G and "top" in G: # what the clothes hide is not there at all
+        z = b.p[:b.nb, 2]; ar = b.W[:b.nb, [i for i, q in enumerate(b.names) if q.startswith(("clavicle", "shoulder", "upperarm", "lowerarm", "wrist", "metacarpal", "finger"))]].sum(1) > .25; open_ = min(float(G["top"].p[l, 2].min()) for l in loops(G["top"].f) if G["top"].nl[l].mean() > -.004); hide |= ~ar & (z < open_ - .045) & (z > (.20 if w["shoes"][0] == "flats" else 0))
     body = X.skin(b, P, c.get("face_id", fig["char"]), ~hide[b.f].all(1), c["tint"]); note("skin", body.tris)
     # head and hands get their own share of triangles
     cc = X.charts(b)[~hide[b.f].all(1) & (X.charts(b) >= 0)]; part = np.array([0, 1, 2, 2])[cc]; n_ = np.zeros((len(body.p), 3), bool); n_[body.f.reshape(-1), np.repeat(part, 3)] = True; body.lock = (n_.sum(1) > 1).astype(np.uint8); M += [("head", body.faces(cc == 0)), ("limbs", body.faces((cc == 2) | (cc == 3))), ("hands", body.faces(cc == 1))]; M.append(("eyes", merge([X.eyes(b, P, c["eye"]), X.mouth(b, P)]))); hs, hc = c["hair"]
@@ -121,7 +138,10 @@ def assemble(fig, b, t, P, G, B, sole):
     for q in G: # what lies hidden below a jacket, an apron or the tail of a shirt is left out
         m = G[q].mesh(G[q].mat); low = q in ("bottom", "skirt"); over = [trunk(G[k]) if low else G[k] for k in ("layer", "apron", "scarf") if k in G] if low or q == "top" else []
         if over: hid = under(G[q].x, over); m = m.faces(~hid[m.f].all(1))
-        if low and loose: hid = under(m.p, [trunk(G["top"])], .040, .030); m = m.faces(~hid[m.f].all(1))
+        if low and loose:
+            hid = under(m.p, [trunk(G["top"])], .040, .030)
+            if fig.get("seat"): q_ = trunk(G["top"]); hid &= covered(m.p, normals(m.p, m.f), [q_], .05, .030) | (np.abs(Bvh(q_.x, q_.f).signed(m.p, .04)) < .015) # in the lap the hem is close to cloth that it does not cover
+            m = m.faces(~hid[m.f].all(1))
         M.append((q, m))
     L = {q: Lay(G[q]) for q in G}; nk = t.neck
     if coll is not None:
@@ -156,7 +176,7 @@ def assemble(fig, b, t, P, G, B, sole):
     n1 = len(M)
     if "belt" in w and "bottom" in w:
         wb = t.hip[2] + w["bottom"].get("waist", .095); ax = unit(np.array([0, .12, 1.0])); M.append(("detail", L["bottom"].ring((0, nk[1] - .01, wb - .001), ax, (0, 1, 0), (-.0365, -.036, -.004, -.0035), (.0, .0045, .0045, .0), "people_leather", n=30, uv=1, tint=w["belt"]))); q, nn = L["bottom"].at(L["bottom"].rays([[.004, .4, wb - .020]], (0, -1, 0)), .0065); R = np.stack([np.cross(nn[0], (0, 0, 1)), nn[0], np.cross(np.cross(nn[0], (0, 0, 1)), nn[0]) * -1], 1); M.append(("small", X.box((.040, .004, .034), atlas.spot("metal"), (.75, .73, .68)).move(R, q[0])))
-    if "bottom" in w and not w["bottom"].get("plain"):
+    if "bottom" in w and not w["bottom"].get("plain") and not loose:
         m = w["bottom"]["mat"]; wb = t.hip[2] + w["bottom"].get("waist", .095)
         for s in (1, -1): a, e = np.array([s * .085, .5, wb - .038]), np.array([s * .150, .5, wb - .155]); u = np.linspace(0, 1, 6)[:, None]; ln = a + (e - a) * u; dr = unit(np.array([-s * .45, -1, 0])); ln[:, 0] += s * .22; M.append(("small", L["bottom"].strip(ln, .006, .0014, m, side=unit(np.array([.87, 0, .49 * s])), look=dr, tint=.72, start=.0)))
         z = np.linspace(wb - .040, wb - .165, 5); M.append(("small", L["bottom"].strip(np.stack([0 * z + .012, 0 * z + nk[1], z], 1), .005, .0014, m, tint=.75)))
@@ -195,6 +215,11 @@ def beneath(pr, gap, tuck, reach=.022):
             if not len(B.f): continue
             t, u, d = B.closest(r.p, reach); g = __import__("types").SimpleNamespace(x=B.p, f=B.f); m = inner(g, t, u, .007) & (B.signed(r.p, reach) > -gap)
             if m.any(): n = B.at(t[m], u[m], normals(B.p, B.f)); r.p[m] -= (n * (B.signed(r.p[m], reach) + gap)[:, None]).astype(F32)
+            if q not in ("bottom", "skirt", "top"): continue
+            for _ in range(3): # a large triangle comes through between its corners
+                W = np.array([[.5, .5, 0], [0, .5, .5], [.5, 0, .5], [.34, .33, .33]]); c = np.einsum("sk,fkc->fsc", W, r.p[r.f]).reshape(-1, 3); t, u, d = B.closest(c, reach); e = B.signed(c, reach) + gap * .5; m = inner(g, t, u, .007) & (e > 0)
+                if not m.any(): break
+                v = -(B.at(t[m], u[m], normals(B.p, B.f)) * e[m][:, None]); i = np.flatnonzero(m); c = r.f[i // 4][W[i % 4] > 0]; o = np.repeat(np.arange(len(i)), (W[i % 4] > 0).sum(1)); s = np.argsort(np.linalg.norm(v[o], axis=1)); a = np.zeros((len(r.p), 3)); a[c[s]] = v[o][s]; r.p += a.astype(F32)
 
 
 def free(m):
@@ -231,11 +256,12 @@ def mean_colors(m):
 
 def far(pr, full):
     """closed hull of the whole figure for the distance and the ray tracer"""
-    from scipy.ndimage import binary_fill_holes, gaussian_filter
+    from scipy.ndimage import binary_dilation, binary_fill_holes, gaussian_filter
     ms = [m for q, m in pr if q in SHARE or q in ("prop", "detail")]; p, f = full.p, full.f; h = .026; lo = p.min(0) - .08; n = np.ceil((p.max(0) + .08 - lo) / h).astype(int); g = np.stack(np.meshgrid(*[np.arange(k) for k in n], indexing="ij"), -1).reshape(-1, 3) * h + lo; _, _, d = Bvh(p, f).closest(g, .06); d = np.where(np.isfinite(d) & (d < .06), d, .06).reshape(n); shell = d < .023; ins = binary_fill_holes(shell)
     if not any(q == "bottom" for q, _ in pr): # the space inside a skirt is solid
         for k in range(int((p[:, 2].max() * .52 - lo[2]) / h)): ins[:, :, k] = binary_fill_holes(ins[:, :, k])
-    fl = np.where(ins & ~shell, -.03, d - .010); q, t = surface(gaussian_filter(fl, .75), lo, h, relax=1); m = Mesh(q, t); 
+    fl = np.where(ins & ~binary_dilation(~ins, np.ones((3, 3, 3), bool)), -.03, d - .010); # further in than one cell: solid
+    q, t = surface(gaussian_filter(fl, .75), lo, h, relax=1); m = Mesh(q, t); 
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     nc, lab = connected_components(coo_matrix((np.ones(len(t)), (t[:, 0], t[:, 1])), shape=(len(q), len(q)))); sz = np.bincount(lab[t[:, 0]]); m = m.faces(np.isin(lab[t[:, 0]], np.flatnonzero(sz > 60))); m = m.decimate(BUDGET[2] - 4, kn=0, border=1.0); m.renormal()

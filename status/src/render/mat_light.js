@@ -178,15 +178,22 @@ export function createLight(ctx, U, rows, maps_, store) {
   /** the building as a simple prism: outline of the typical floor without the balcony niche, at most 12 corners */
   const mass = () => { const o = ccw(outlines[5]); for (let t = 2.6; ; t += 1) { const s = simplify(o, t); if (s.length <= 12) return s; } };
   function buildOutdoor() {
-    const O = mass(), E = segs(O), G0 = segs(simplify(ccw(outlines[0]), .5)), n = 129, st = OS / (n - 1), cs = new Float32Array(n * n), cg = new Float32Array(n * n), cl = new Float32Array(n * n), cx = new Float32Array(n * n), cz = new Float32Array(n * n);
+    const O = mass(), E = segs(O), G0 = segs(simplify(ccw(outlines[0]), .5)), n = 129, st = OS / (n - 1), cs = new Float32Array(n * n), cg = new Float32Array(n * n), cl = new Float32Array(n * n), cx = new Float32Array(n * n), cz = new Float32Array(n * n), hx = new Float32Array(n * n), hz = new Float32Array(n * n); // hx, hz: what the building hides from a surface that faces x or z
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = OX + i * st, y = -(OZ + j * st), k = j * n + i; let f = 0, g = 0, l = 0; if (inPoly(O, x, y)) { cs[k] = .5; continue; }
       const side = (a, b) => ((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0])) / len(a, b);
-      for (const [a, b] of E) if (side(a, b) > .05) { f += quadFF(x, y, a, b, 0, 48.5); if (a[1] < 1 && b[1] < 1) { const L2 = len(a, b) ** 2, t = Math.min(1, Math.max(0, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / L2)), q = Math.hypot(x - a[0] - t * (b[0] - a[0]), y - a[1] - t * (b[1] - a[1])), r = Math.hypot(q, 8); l += .56 * 8 * q / (r * r * r); } }
+      for (const [a, b] of E) if (side(a, b) > .05) { f += quadFF(x, y, a, b, 0, 48.5); hx[k] += FF[0]; hz[k] -= FF[1]; if (a[1] < 1 && b[1] < 1) { const L2 = len(a, b) ** 2, t = Math.min(1, Math.max(0, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / L2)), q = Math.hypot(x - a[0] - t * (b[0] - a[0]), y - a[1] - t * (b[1] - a[1])), r = Math.hypot(q, 8); l += .56 * 8 * q / (r * r * r); } }
       for (const [a, b] of G0) if (side(a, b) > .05 && Math.min(a[1], b[1]) < 1) { const c = Math.PI * .13; g += quadFF(x, y, a, b, .1, 6) * c; cx[k] += FF[0] * c; cz[k] -= FF[1] * c; }
       cs[k] = Math.max(.12, 1 - f); cg[k] = g; cl[k] = l;
     }
-    const up = (src, dst) => { for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) { const x = (i + .5) / ON * (n - 1), y = (j + .5) / ON * (n - 1), a = Math.min(n - 2, x | 0), b = Math.min(n - 2, y | 0), u = x - a, v = y - b, k = b * n + a; dst[j * ON + i] = (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + n] * (1 - u) + src[k + n + 1] * u) * v; } }; up(cs, vis); up(cg, spill); up(cl, led); if (from) { up(cx, from[2]); up(cz, from[3]); } outDirty = true;
+    const up = (src, dst) => { for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) { const x = (i + .5) / ON * (n - 1), y = (j + .5) / ON * (n - 1), a = Math.min(n - 2, x | 0), b = Math.min(n - 2, y | 0), u = x - a, v = y - b, k = b * n + a; dst[j * ON + i] = (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + n] * (1 - u) + src[k + n + 1] * u) * v; } }; up(cs, vis); up(cg, spill); up(cl, led); if (from) { up(cx, from[2]); up(cz, from[3]); hidden = sideMap(n, hx, hz, cs); } outDirty = true;
+  }
+  /** the hidden sky per side as a small picture (n x n, rg = -.75 … .75): it stands in layer 12 beside the directions of the lamps. Under the building the values of the nearest open place go on, so that nothing fades out at the wall */
+  let hidden = null;
+  function sideMap(n, hx, hz, cs) {
+    const px = new Uint8Array(n * n * 4), open = Uint8Array.from(cs, v => v === .5 ? 0 : 1);
+    for (let pass = 0; pass < 3; pass++) { const add = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; if (open[k]) continue; let s = 0, x = 0, z = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const q = k + b * n + a; if (i + a >= 0 && i + a < n && j + b >= 0 && j + b < n && open[q]) { s++; x += hx[q]; z += hz[q]; } } if (s) add.push([k, x / s, z / s]); } for (const [k, x, z] of add) { hx[k] = x; hz[k] = z; open[k] = 1; } }
+    for (let k = 0; k < n * n; k++) { px[k * 4] = 127.5 + hx[k] * 170; px[k * 4 + 1] = 127.5 + hz[k] * 170; } return px;
   }
   /** lamps outside: [{x, y, z (world), ground = 0, cd = kilocandela straight down, side = kilocandela towards the horizon (lanterns, bollards)}] */
   function addStreetLamps(list, sign = 1) {
@@ -211,7 +218,7 @@ export function createLight(ctx, U, rows, maps_, store) {
     maps_.set(1, px);
   }
   function uploadOutdoor() { if (!outDirty) return; outDirty = false; for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true;
-    if (from) { const px = new Uint8Array(ON * ON * 4), [a, b, c, d] = from, put = (o, x, z, m) => { const q = 127.5 / Math.max(SIDE * Math.max(m, 1e-5), Math.hypot(x, z)); px[o] = 128 + x * q; px[o + 1] = 128 + z * q; }; for (let k = 0; k < ON * ON; k++) { put(k * 4, a[k], b[k], street[k]); put(k * 4 + 2, c[k], d[k], spill[k]); } maps_.put(12, 0, 0, ON, ON, px); } }
+    if (from) { const px = new Uint8Array(ON * ON * 4), [a, b, c, d] = from, put = (o, x, z, m) => { const q = 127.5 / Math.max(SIDE * Math.max(m, 1e-5), Math.hypot(x, z)); px[o] = 128 + x * q; px[o + 1] = 128 + z * q; }; for (let k = 0; k < ON * ON; k++) { put(k * 4, a[k], b[k], street[k]); put(k * 4 + 2, c[k], d[k], spill[k]); } maps_.put(12, 0, 0, ON, ON, px); if (hidden) { maps_.put(12, ON, 0, 129, 129, hidden); hidden = null; } } }
 
   /** resolves when the plans are known; prepare() uses the outlines to tell inside from outside. A floor without a plan keeps the typical outline */
   const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { buildRooms(); buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });

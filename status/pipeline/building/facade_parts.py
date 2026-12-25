@@ -172,14 +172,13 @@ def split_strips(g, R, step, gap):
     return out
 
 
-def balcony(K, R, poly, solids, rail, nodes, z_top=-.015, z_bot=-.45, face="fac_panel", led=None, dark=None, lights=(), joints=None, pitch=2.0, h=1.10, panel_step=2.0, key="", ends=(False, False), kerb=.02, glazing=None):
+def balcony(K, R, poly, solids, rail, nodes, z_top=-.015, z_bot=-.45, face="fac_panel", led=None, dark=None, lights=(), joints=None, pitch=2.0, h=1.10, panel_step=2.0, key="", ends=(False, False), kerb=.02, glazing=None, deck="deck_porcelain"):
     """balcony slab with paving, white edge profile (optional LED line), panelled soffit, downlights and balustrade.
     R = front edge (outside on the right), rail = (a, b) centre line of the balustrade, glazing = run of the curtain wall behind: the soffit goes on between its mullions up to the panes"""
     F, T, S = K.part(nodes["floor"]), K.part(nodes["trim"]), K.part(nodes["slab"]); s0, s1 = clear_span(R, .02, solids); fr = .045
     body = [g for g in poly_diff(poly, solids)]
     strip = Polygon([R.xy(-1, -1), R.xy(R.L + 1, -1), R.xy(R.L + 1, fr), R.xy(-1, fr)])
-    deck = [q for g in body for q in polys_of(g.difference(strip))]
-    for g in deck: flat_poly(F, "deck_porcelain", g, z_top, True, uv_rot=math.atan2(R.t[1], R.t[0]), uv_org=R.xy(s0, fr))
+    for g in [q for g in body for q in polys_of(g.difference(strip))]: flat_poly(F, deck, g, z_top, True, uv_rot=math.atan2(R.t[1], R.t[0]), uv_org=R.xy(s0, fr))
     # edge profile: capping kerb, fascia, drip lip
     if dark is None: zf = z_bot
     else: zf = -dark
@@ -190,10 +189,11 @@ def balcony(K, R, poly, solids, rail, nodes, z_top=-.015, z_bot=-.45, face="fac_
         if i: hbar(T, R, a - .003, a + .003, [(.010, zf + .01), (.010, kerb - .008), (fr, kerb - .008), (fr, zf + .01)], "fac_joint", False, False)
     if dark is not None:                                                 # deep bronze beam, set back below the white edge
         ds, bw = .080, .220; hbar(T, R, s0, s1, [(ds, z_bot + .004), (ds, zf + .002), (ds + bw, zf + .002), (ds + bw, z_bot + .004), (ds + bw - .004, z_bot), (ds + .004, z_bot)], "fac_beam", True, True); flat(T, R, s0, s1, fr, ds, zf + .001, face, False)
-    if led: led_h(K, R, s0, s1, 0.0, led, nodes["led"], c0=False, c1=False, mat="led_slab")
+    if led: led_h(K, R, s0, s1, 0.0, led, nodes["led"], c0=False, c1=False)
     inset = fr if dark is None else ds + bw; zs = z_bot + .02 if dark is None else -SLAB - .012; under = Polygon([R.xy(-1, -1), R.xy(R.L + 1, -1), R.xy(R.L + 1, inset), R.xy(-1, inset)])
     sof = [q for g in body for q in polys_of(g.difference(under))]; soffit(K, sof, zs, nodes, R=R, step=panel_step, lights=lights)
-    if glazing is not None: flat(K.part(nodes["lights"]), glazing, 0, glazing.L, 0, system(glazing.f).glass - .001, zs, "fac_soffit", False, (.8, .8, .8, .82))   # in the node of the lamps: it takes no light map, so the places of all others stay as they are
+    if glazing is not None:                                                  # in the node of the lamps, which has no light map, and with an upper side: so the surfaces around it keep the places they have there
+        q = K.part(nodes["lights"]); g = system(glazing.f).glass - .001; flat(q, glazing, 0, glazing.L, 0, g, zs, "fac_soffit", False, (.8, .8, .8, .82)); flat(q, glazing, 0, glazing.L, 0, g, zs + .012, "fac_joint", True)
     if dark is None: hbar(T, R, s0, s1, [(fr, z_bot), (fr, z_bot + .034), (fr - .004, z_bot + .034), (fr - .004, z_bot)], face, False, False)
     for x, y in lights: downlight(K, x, y, zs, nodes["lights"])
     if rail is not None:

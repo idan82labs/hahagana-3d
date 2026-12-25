@@ -35,6 +35,9 @@ def body():
     for o in ops: window(p, ID, ne2, *o, R, depth=.14, cols=2, grille="h", lit=.3)
     for z in (4.95, 5.6, 8.35, 9.0): fbox(p, "metal_black", ne2, .32, .42, Z(z), Z(z + .16), 0, .03, "FLRTB")                        # small wall lights
     fbox(p, "civ_white", ne2, .5, .62, Z(10.25), Z(10.34), 0, .22, "FLRTB"); p.box((*ne2.xy(.56, .3), Z(10.14)), (.1, .24, .12), "civ_white", ne2.rot, .01)       # camera
+    # ---- NE wall right of the slab as far as the N corner: plain stone, its courses go on round the corner into the NW wall; it begins behind the slab, at the back of the niche .9 m wide
+    fs = Face(SLAB[2], SLAB[3]); nr = Face(M[5], M[0]); nb = Face(fs.xy(fs.L - .9, -1.64), M[5])
+    for z0, z1 in ((fg(nw) - .3, ZB), (ZB, ZB + .45), (ZB + .45, ZT - .05)): stones(p, nr, 0, nr.L, z0, z1, zg=fg(nr), zt=ZT, key="pnr"); stones(p, nb, 0, nb.L, z0, z1, zg=fg(nr), key="pnb", tint=(.74, .74, .74), top=lambda _: ZR - .1)
     # ---- SE and SW walls (not visible from the road)
     for f, sg, nm in ((se, "se", 1), (sw, "sw", 2)):
         g = fg(f); ops = []; w = next((q for q in feats(ID, "window_rows") if np.allclose(q["b"], M[3], atol=.02)), None) if sg == "se" else None

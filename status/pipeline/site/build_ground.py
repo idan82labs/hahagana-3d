@@ -45,8 +45,8 @@ class World:
         s.lo = lo; s.M = gm.model(); s.G = json.loads((gm.SITE / "ground.json").read_text()); s.O = json.loads((gm.SITE / "objects.json").read_text()); s.P = json.loads((gm.SITE / "plot.json").read_text())
         if s.P["origin_local_EN"] != s.G["registration"]["origin_local_EN"]: sys.exit("plot.json is older than ground.json: run build_ground_plot.py first")
         s.S = [dict(q) for q in s.M.surfaces]; s.plot = Polygon(s.P["poly"]); s.plot = s.plot if s.plot.is_valid else s.plot.buffer(0); s.zone = box(s.G["zone"][0], s.G["zone"][2], s.G["zone"][1], s.G["zone"][3]); s.tower = Polygon(s.G["plots"]["tower"]); s.held, s.tops = [], []
-        for f in s.O["walls"]:
-            if q := D.RETAINING.get(f["id"]): a, b = np.array(f["path"])[[0, -1], :2]; t = (b - a) / np.hypot(*(b - a)); n = np.array([-t[1], t[0]]) * q["side"]; s.held.append(LineString([a + n, b + n])); s.tops += q["tops"]
+        for f in s.O["walls"] + s.O["fences"]:
+            if q := D.RETAINING.get(f["id"]): c = np.array([v[:2] for v in f["path"]]); c = c if q.get("bent") else c[[0, -1]]; s.held.append(LineString(c + curbs.normals2(c)[0] * q["side"])); s.tops += q["tops"]
         s.held = unary_union(s.held)
         s.own = np.array([q["group"] not in ("plot", "plaza", "building") for q in s.S]); s.soft = np.array([q["kind"] in SOFT for q in s.S])
         s.polys = s.M.poly; s.laid = np.zeros(len(s.S), bool)                         # laid: hard paving that follows the heights of its neighbours like natural ground
@@ -149,7 +149,7 @@ def heights(W, P, T, S):
     for a, b in zip(cut, cut[1:]):
         if b - a < 2: continue
         i = o[a:b]; h = i[~soft[i]]; f = i[soft[i]]; k = i[laid[i]]
-        if held[i[0]] and np.ptp(raw[i]) > .35:                                                                # a retaining wall stands here: no bank, and the upper ground ends below its top
+        if held[i[0]] and np.ptp(raw[i]) > .1:                                                                 # a retaining wall stands here: no bank, and the upper ground ends below its top
             up = raw[i] > raw[i].mean(); top = min([t for x0, x1, t in W.tops if x0 <= x[i[0]] <= x1], default=99) - .05
             for g, cap in ((i[up], top), (i[~up], 99)): q = g[~soft[g]]; z[g] = min(raw[q if len(q) else g].mean(), cap)
             continue

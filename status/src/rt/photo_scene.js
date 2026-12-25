@@ -74,8 +74,8 @@ export function viewOf({ world: m, proj: p }) {
 }
 /** Dimmers of the offices from the state texture (4 bytes each): all rooms with their ceiling lamps, then the same rooms with their desk lamps. Below .2 only those are on (uber_light.glsl.js, "emission") */
 export function dimmers(state) { const n = state.length / 4, o = new Array(2 * n); for (let i = 0; i < n; i++) { const k = state[i * 4 + 1] / 255, late = k > 0 && k < .2; o[i] = late ? 0 : k; o[n + i] = late ? 1 : k; } return o; }
-/** colour of the lamps for the same list, three numbers each */
-export function tints({ data, wide }, n) { const o = new Float32Array(6 * n).fill(1); for (let i = 1; i < n; i++) for (let c = 0; c < 3; c++) o[i * 3 + c] = o[(n + i) * 3 + c] = data[i * wide + 48 + c]; return o; }
+/** colour of the lamps for the same list, three numbers each (rows without one: 1) */
+export function tints({ data, wide }, n) { const o = new Float32Array(6 * n).fill(1); for (let i = 1; i < n; i++) if (data[i * wide + 49] > 0) for (let c = 0; c < 3; c++) o[i * 3 + c] = o[(n + i) * 3 + c] = data[i * wide + 48 + c]; return o; }
 /** where a thing stands, as the third column of the rows for src/gpu/wgsl/app.wgsl.js has it; PARKED: a car whose lights are off */
 const INDOORS = 1, STOREY = 2, PIECE = 4, MOVES = 8, PARKED = 16, NAME = i => 'm' + String(i).padStart(5, '0'); // rt-core sorts its table by name: with these the number of a material is that of its row
 const LOD = [.05, .012, .0015], BEHIND_GLASS = 1 / .45, BACKING = [.03, .052, .085];

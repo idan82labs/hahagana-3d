@@ -7,6 +7,7 @@ unwrap.py gives equal pieces of a facade their places in the order of the file. 
 but handed out differently: another id, and the maps of all other storeys with this model would be lost. This step, after unwrap.py and before the light is computed, hands the places out as in the
 app: charts are matched by where they are in the building, then models (TEXCOORD_1, id) and atlas (boxes, faces, seams, both images) of the copy are changed together. If a chart has no counterpart of
 the same form, nothing is changed and the storey really has a new layout (exit code 1 when other storeys need this model, else 0).
+Surfaces of the app that the copy no longer has (something was closed in front of them) are no obstacle, their place stays empty.
 bld_exterior is the model of two storeys, L00 and L11, each with charts of its own: the part of the other one is taken over from the app.
 --bands: raw samples (rt-bake bake) that were computed with the layout before the change are moved along."""
 import argparse, json, shutil, sys, tempfile, zlib
@@ -83,7 +84,7 @@ def main():
         old = next((k for k in [l, *others] if (ROOT / "pipeline/bake/atlas" / f"{k}.atlas.json").exists() and any(f["id"] == want and Path(f["glb"]).stem == stem for f in atlas(ROOT, k)["files"])), None)
         if not old: print(f"{l}: no atlas for {stem} {want}", flush=True); sys.exit(1)
         K, (G, _) = atlas(ROOT, old), images(ROOT, old); X, new = charts(J, F, stem); Y, known = charts(K, G, stem)
-        far, to = cKDTree(Y).query(X) if len(X) == len(Y) else (np.array([9.0]), np.zeros(1, int))
+        far, to = cKDTree(Y).query(X) if 0 < len(X) <= len(Y) else (np.array([9.0]), np.zeros(1, int))      # fewer than in the app is fine: something was closed and covers a surface, its place stays empty
         if far.max() > .01 or len(set(to.tolist())) != len(new) or not all(np.array_equal(m, known[t][1]) for (_, m), t in zip(new, to)):
             print(f"{l}: {stem} has other surfaces than in the app ({len(X)} and {len(Y)} charts, {int((far > .01).sum())} without a counterpart), {', '.join(others)} need new light with it", flush=True); sys.exit(1)
         # texel (x, y) of a chart goes to (x, y) + move

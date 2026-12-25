@@ -106,7 +106,8 @@ void main() {
   else { d = 6e4; vec4 far4 = farPano(r); c = skyRadianceHD(r) * (1. - far4.a) + far4.rgb; float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465;   // nothing in the way: the disc of the sun (or moon) itself
     if (x < a + f) { vec3 s = uSunE / (PI * a * a); c += s * min(1., 2e4 / max(luma(s), 1e-6)) * ((1. - smoothstep(a - f, a + f, x)) * (1. - far4.a)); } }
   if (rtPane > .03 && rtPane < d) c *= uPull * (p.y < 6.9 ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)});                                           // out of the room again through another window, whose view is held back like the direct one
-  o = vec4(min(mix(c, room ? e.rgb : e.rgb / uPull, e.a), vec3(3e4)), max(d, .01));                                                 // seen from a room, the copy holds the view outside back already, and the pane it is seen through is in it
+  if (hit && h.inst >= 0) { uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); if ((I.z & 65536u) != 0u) d = -2. - d; }                                                            // a car that drives (rt/index.js): the resolve must not keep it
+  o = vec4(min(mix(c, room ? e.rgb : e.rgb / uPull, e.a), vec3(3e4)), d < 0. ? d : max(d, .01));                                                 // seen from a room, the copy holds the view outside back already, and the pane it is seen through is in it
 }`;
 
 const ENV = /* glsl */`
@@ -127,7 +128,7 @@ export const glassMain = ({ SKY }) => `${IN}${SKY}${SUN_TAP}${ENV}${BEYOND}
 uniform highp usampler2D uGlassG; uniform highp sampler2D uGlassL; layout(location=0) out vec4 o;
 vec4 traced(ivec2 q) { return texelFetch(uGlassL, clamp(q, ivec2(0), ivec2(uResolution) - 1), 0); }
 vec4 mirrorImage(ivec2 q) { // half rate: a pixel without a ray takes the mean of its neighbours above and below or left and right on the same pane (opposite ones: their mirrored directions average to its own), more of the pair that agrees better, so edges in the mirror image stay sharp. Half the error of a mean of all four
-  vec4 t = traced(q); if (t.a >= 0.) return t; vec4 a = traced(q + ivec2(0, 1)), b = traced(q - ivec2(0, 1)), c = traced(q + ivec2(1, 0)), d = traced(q - ivec2(1, 0));
+  vec4 t = traced(q); if (t.a != -1.) return t; vec4 a = traced(q + ivec2(0, 1)), b = traced(q - ivec2(0, 1)), c = traced(q + ivec2(1, 0)), d = traced(q - ivec2(1, 0));
   vec2 w = t.xy / (vec2(luma(abs(a.rgb - b.rgb)), luma(abs(c.rgb - d.rgb))) + .01 * luma(a.rgb * t.x + c.rgb * t.y) + 1e-5); w /= w.x + w.y; return vec4((a.rgb + b.rgb) * .5 * w.x + (c.rgb + d.rgb) * .5 * w.y, w.x > w.y ? min(a.a, b.a) : min(c.a, d.a));
 }
 /** roller screen or curtain behind the glass. d = view ray in the pane frame (z = into the room), E = daylight behind the glass (klx). rgb radiance, a cover. From the room (inside 1) they are drawn up: nobody wants the view blocked */
@@ -153,12 +154,12 @@ void main() {
   vec3 Tb = s.side < 0. && kind < 3 ? T / max(luma(T), 1e-4) : T;                                                                      // from a room the copy of the scene is dimmed already (glassLayer), only the hue is missing
 
   // ---- what the pane mirrors
-  float hit; vec3 L; vec3 r = reflect(s.rd, s.n);
-  if (uGlassPar.x > 0.) { vec4 m = mirrorImage(px); L = m.rgb; hit = m.a;
+  float hit; bool goes = false; vec3 L; vec3 r = reflect(s.rd, s.n);
+  if (uGlassPar.x > 0.) { vec4 m = mirrorImage(px); L = m.rgb; goes = m.a < 0.; hit = goes ? -2. - m.a : m.a;
 #if QUALITY > 1
     if (vGa.w > 0. && S.x > 0.) { // image of the inner sheet, bulged the other way: look up the ray whose mirror direction fits
       vec3 dn = s.u * (s.sl.x - s.sl.z) + s.v * (s.sl.y - s.sl.w); dn *= s.side; vec3 dv = 2. * (dot(s.rd, dn) * s.n - dot(s.rd, s.n) * dn); vec4 q = uViewProj * vec4(uCamPos + s.rd + dv, 1.), g = traced(ivec2((q.xy / q.w * .5 + .5) * uResolution));
-      if (g.a > 0.) L = mix(L, g.rgb, vGa.w * T.g / vGc.g); }
+      if (g.a != -1. && g.a != 0.) L = mix(L, g.rgb, vGa.w * T.g / vGc.g); }
 #endif
   } else { L = mirrorEnv(vW, r, 0., hit); if (s.room) { L = textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb; hit = 4.; } }
 
@@ -201,11 +202,12 @@ void main() {
 #if QUALITY > 0
   if (dot(v, v) > .04) {
     if (!own) cT += luma(Tb * abs(textureLod(uSceneTex, scr + v / uResolution, 1.).rgb - bg.rgb));
-    if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + (uFrame >> 1)) & 1; vec4 g = traced(q); if (g.a > 0.) cM += pull * luma(R * abs(g.rgb - L)); } }
+    if (uGlassPar.x > 0.) { ivec2 q = px - ivec2(round(v)); if (uGlassPar.x < .75) q.x += (q.x + q.y + (uFrame >> 1)) & 1; vec4 g = traced(q); if (g.a != -1. && g.a != 0.) cM += pull * luma(R * abs(g.rgb - L)); } }
 #endif
   float a = cM > cT ? 1. + dM : own ? 1. + dT : 1.;
   if (!own && S.x > 0.) { // where the chosen picture was one frame ago a bar may have stood. The raster misses a bar thinner than a pixel in some frames, and then its colour would be dragged across the pane: beside bars the history follows the pane itself
     vec2 w = ((cM > cT ? pm.xy / pm.w : pt.xy / pt.w) - ps.xy / ps.w) * .5 * uResolution, q = s.p + dx * w.x + dy * w.y; if (dot(w, w) > .01 && any(lessThan(abs(fract(q / S + .5) - .5) * S, 1.5 * (abs(dx) + abs(dy)) + .04))) a = 1. + s.dist; }
+  if (goes) a = 0.;                                                                                                                             // a car drives through the mirror image: short history, or it would drag a trail behind it and its lamps would never reach their brightness
   o = vec4(min(c + thro, vec3(6e4)), a);
   if (uGlassPar.w > .5) { int k = int(uGlassPar.w + .5); o.rgb = k == 1 ? mir : k == 2 ? thro + thr : k == 3 ? (s.n * .5 + .5) / max(uExposure, 1e-6) * .5 : k == 4 ? R / max(uExposure, 1e-6) * .5 : vec3(abs(s.sl.xy) * 200., 0.) / max(uExposure, 1e-6) * .5; }
 }`;

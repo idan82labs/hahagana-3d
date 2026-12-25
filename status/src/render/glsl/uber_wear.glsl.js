@@ -24,6 +24,8 @@ void arrived(float l, inout vec2 dx, inout vec2 dy) {
   P = max(P, m); Q = max(Q, m); float f = t * (1. - smoothstep(2., 4., Q / m)), i = pow(P, .6) * pow(Q, .4); vec2 v = s < 1e-12 || f > .999 ? vec2(1., 0.) : normalize(g > 0. ? vec2(g + s, q) : vec2(q, s - g));
   dx = v * mix(P, i, f); dy = vec2(-v.y, v.x) * mix(Q, i, f);
 }
+/** mesh cloth (set mesh_knit: 20 holes in a row of the tile, 32 % of it open): 1 = every hole is drawn, 0 = a mesh is less than 2.5 pixels wide */
+float meshOpen(vec2 dx, vec2 dy) { return smoothstep(2.5, 4.5, .05 / sqrt(max(max(dot(dx, dx), dot(dy, dy)), 1e-12))); }
 `;
 
 export const UBER_WEAR = /* glsl */`
@@ -59,16 +61,21 @@ vec3 edgeBend(vec3 px, vec3 py, vec3 Ng, float r, float pixel, out float edge, o
   edge = min(edge * 2. / float(EDGE_TAPS), 1.) * k; crease = min(crease * 2. / float(CREASE_TAPS), 1.) * min(.02 / pixel, 1.); return sum * (k / float(EDGE_TAPS));
 }
 
+float hand = 0., polish = 1.; // set by surface(): 1 where a hand takes hold (door handles, switches, call plates) · how far the material is glossy enough to show wipe marks
 // uWear (declared above): x layer of the smudge set in uArhArr (-1: not loaded), y strength of all wear, z edge radius, w 1 = shuffle tiles
 /** a building in use: uneven polish, wipe marks and hands on gloss, dust in corners and creases, scuffs above the floor, rubbed edges; outside also splashed bases and run-off. uv in metres, loc along the wall, h above the floor (outside above the plaza), in_ 1 = room side, occ = 1 - ambient occlusion */
 void wear(inout vec3 alb, inout float rough, inout float coatRough, float coat, float metal, vec3 Ng, vec3 loc, float h, float in_, vec2 uv, vec2 dx, vec2 dy, vec4 mac, vec2 mac2, float occ, float edge, float crease, float k) {
   float up = smoothstep(.5, .85, Ng.y), side = 1. - smoothstep(.25, .6, abs(Ng.y)); bool floor_ = up > .5 && (in_ < .5 || h < .02);
-  if (uWear.x > -.5 && min(rough, coat > .02 ? coatRough : 1.) < .66) { // the smudge set is a roughness factor (g * 2, 1 = clean): wide mop arcs on floors, the size of hands on everything else
-    float z = floor_ ? .37 : 1., blur = floor_ ? 3. * z : z; const mat2 R = mat2(.8829, .4695, -.4695, .8829); vec2 sx = R * dx * blur, sy = R * dy * blur; arrived(uWear.x, sx, sy); float g = min(textureGrad(uArhArr, vec3(R * uv * z, uWear.x), sx, sy).g * 2., 1.2), /* drops look like splashed paint: only their trace; on floors just a breath, sharp marks would pass for puddles */ a = k * (floor_ ? mix(.15, .3, in_) : mix(.35, .8, smoothstep(.6, .9, h) * (1. - smoothstep(1.4, 1.9, h)))) * (1. - .75 * metal); // on metal the edge of every lamp would follow the marks
+  if (uWear.x > -.5 && polish > 0.) { // the smudge set is a roughness factor (g * 2, 1 = clean): wide mop arcs on floors, the size of hands on everything else
+    float z = floor_ ? .37 : 1., blur = floor_ ? 3. * z : z; const mat2 R = mat2(.8829, .4695, -.4695, .8829); vec2 sx = R * dx * blur, sy = R * dy * blur; arrived(uWear.x, sx, sy); float g = min(textureGrad(uArhArr, vec3(R * uv * z, uWear.x), sx, sy).g * 2., 1.2), /* drops look like splashed paint: only their trace; on floors just a breath, sharp marks would pass for puddles */ a = k * polish * (in_ < .5 ? 1. - smoothstep(2., 2.6, h) : 1. - .7 * smoothstep(2., 2.6, h)) /* nobody reaches higher */ * (floor_ ? mix(.15, .3, in_) : mix(mix(.35, .8, smoothstep(.6, .9, h) * (1. - smoothstep(1.4, 1.9, h))), 1.25, hand)) * (1. - .75 * metal * (1. - .5 * hand)); // on metal the edge of every lamp would follow the marks
     rough *= mix(1., g, a); coatRough = min(coatRough * mix(1., g * g, a), 1.); alb += (g - 1.) * .012 * a * (1. - metal) * (1. - smoothstep(.02, .12, max3(alb))); } // grease and dust show as a light film on dark gloss
+  if (hand > 0.) { // touched every day: the paint is a little darker and rubbed smooth, finger marks lie close together (four layers of the smudge set, a finger keeps its size). They dull gloss and shine on satin paint
+    float f = hand * k * (.5 + mac2.g) * (1. - metal), m = 0.; alb *= 1. - .07 * f * smoothstep(.08, .5, max3(alb)); rough *= 1. - .1 * f;
+    if (uWear.x > -.5) { vec2 sx = dx, sy = dy; arrived(uWear.x, sx, sy); for (float i = 0.; i < 4.; i++) m = max(m, smoothstep(1.06, 1.34, textureGrad(uArhArr, vec3(uv.yx * vec2(1., -1.) + vec2(.31, .173) * i, uWear.x), sx.yx * vec2(1., -1.), sy.yx * vec2(1., -1.)).g * 2.)); }
+    m *= hand * k; rough = mix(rough, mix(.2, rough * .75, smoothstep(.12, .3, rough)), m * .7); coatRough = mix(coatRough, max(coatRough, .2), m * .7); alb += m * .012 * (1. - metal) * (1. - smoothstep(.02, .12, max3(alb))); }
   rough *= 1. + ((mac.r - .5) * .26 + (mac2.r - .5) * .2) * k * (.35 + .65 * up);
   float n = mac2.g, dirt = smoothstep(mix(.12, .3, in_), mix(.6, .85, in_), occ) * (.25 + .9 * n) * mix(.5, 1., up); vec3 dust = mix(vec3(.15, .128, .105), vec3(.25, .23, .205), in_);
-  crease *= smoothstep(.1, .35, occ); /* a silhouette in front of something far away is no crease */ dirt = max(dirt * mix(.55, .14, in_), crease * mix(.8, .3, in_) * (.35 + .9 * n) * mix(1., .35, side * smoothstep(.05, .4, h) * in_)) * step(-.5, Ng.y) * (1. - .9 * in_ * up * smoothstep(.02, .08, h)); /* table tops and shelves are wiped, a film around everything that stands on them would eat its contact shadow */
+  crease *= smoothstep(.1, .35, occ) * (1. - .85 * metal * in_); /* a silhouette in front of something far away is no crease; steel in rooms is wiped, a brown line on it would pass for rust */ dirt = max(dirt * mix(.55, .14, in_), crease * mix(.8, .3, in_) * (.35 + .9 * n) * mix(1., .35, side * smoothstep(.05, .4, h) * in_)) * step(-.5, Ng.y) * (1. - .9 * in_ * up * smoothstep(.02, .08, h)); /* table tops and shelves are wiped, a film around everything that stands on them would eat its contact shadow */
   #ifndef INSTANCED
   if (side > 0.) { float s = max(dot(loc.xz, normalize(vec2(-Ng.z, Ng.x) + 1e-5)), -1e5), st = texture(uMapArr, vec3(s * .55, h * 9., 0.)).g; // s runs along the wall
     dirt = max(dirt, side * mix(.30, .11, in_) * (1. - smoothstep(.01, mix(.4, .17, in_), h)) * smoothstep(.35, .8, st));                          // scuffs of shoes, brooms, splashing rain

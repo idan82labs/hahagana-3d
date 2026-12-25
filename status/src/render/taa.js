@@ -92,7 +92,7 @@ void main() {
   float gs = mix(uTune.y, 2.5, still) * mix(1., .8, live), gt = mix(uTune.z, 3., still) * (1. - live); vec3 r = sd * gs + 4e-4, up = vec3(h2.r < 0. ? 1. - slides : 1., .6, .6) * st * gt, dn = vec3(h2.r > 0. ? 1. - slides : 1., .6, .6) * st * gt;
   vec3 lo = max(m1 - r - dn, mn - dn - .02 * still), hi = min(m1 + r + up, mx + up + .02 * still); vec3 cc = .5 * (hi + lo), e = .5 * (hi - lo) + 1e-5, dv = his - cc, u = abs(dv / e); float k = max(max3(u), 1.); vec3 cl = mode > 1.5 ? his : cc + dv / k;
   float lost = saturate(length(his - cl) * 6. / (.25 + cl.x)); n *= 1. - .8 * lost;                            // clipped history counts less
-  float speed = length(mv * uOut.xy), nmax = mix(mix(uPar.z, uPar.z * .6, saturate(speed)), 128., still); nmax = mode > 1.5 ? uPar.z : mix(nmax, 5., live); n = min(n, nmax);
+  float speed = length(mv * uOut.xy), nmax = mix(mix(uPar.z, uPar.z * .6, saturate(speed)), 128., still); nmax = mode > 1.5 ? uPar.z : mix(nmax, mix(1., 5., resp), live); n = min(n, nmax);
   cur = mix(ms / ws, cur, saturate(.6 + n)); float a = W / (n + W); o = vec4(dec(mix(cl, cur, a)), n + W);          // fresh pixels start from a slightly soft estimate of their own surface
   float am = max(1. / (n + 1.), .06), dl = (cur.x - his.x) * keep.x, cov = sql - sq * sl / wm, sg = near > back * 1.004 && abs(cov) > 1e-3 * wm * iz * cur.x ? cov : h2.r; o2 = vec4(mix(abs(h2.r) * keep.x, dl * dl, am) * (1. - live) * (sg < 0. ? -1. : 1.), mix(h2.g, glare, max(a, 1. / (n + 1.))), max(now * .95, h2.b * .8 - .05) + age + own, near);
 }`;

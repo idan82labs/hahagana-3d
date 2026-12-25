@@ -63,7 +63,8 @@ def wheel(k, name, x, y, R, w, rim, style="five_twin", drop=.007, seg=None, disc
         if k.L > 1: c = circle(rr, seg, a0=pi / seg) * .985; k.tris(m, np.c_[np.full(seg, w / 2 - .004), c], [tuple(range(seg))], tint=(.55, .55, .56)); return
         if k.L == 1:
             k.lathe([(rr + .008, w * .45), (rr - .012, w * .43), (rr - .02, w * .2)], m, seg, 30, axis="x"); k.lathe([(0, w * .10), (rr - .02, w * .10)][::-1], "car_trim", seg, axis="x"); spokes(k, style, rr, w, face); k.lathe([(.062, face - .02), (.05, face), (0, face + .003)], m, 8, 40, axis="x"); return
-        k.lathe([(rr + .010, w * .425), (rr + .008, w * .462), (rr - .006, w * .455), (rr - .018, w * .39)], m, seg, 35, axis="x"); k.lathe([(rr - .018, w * .39), (rr - .032, w * .05), (rr - .030, -w * .40)], m, seg // 2, 35, axis="x"); spokes(k, style, rr, w, face, m)
+        k.lathe([(rr + .010, w * .425), (rr + .008, w * .462), (rr - .006, w * .455), (rr - .018, w * .39)], m, seg, 35, axis="x"); spokes(k, style, rr, w, face, m)
+        with k.ao(.42): k.lathe([(rr - .018, w * .39), (rr - .032, w * .05), (rr - .030, -w * .40)], m, seg // 2, 35, axis="x", tint=(.40, .385, .37))          # barrel: brake dust, hardly any light
         k.lathe([(0, -w * .28), (rr - .03, -w * .28)][::-1], "car_trim", 14, axis="x")                       # back of the well
         if disc: k.lathe([(disc, -.02), (disc, .004), (.07, .004)], "veh_disc", 32, 30, axis="x"); a = np.radians(np.linspace(20, 95, 4)); L = [[(x0, r * sin(q), r * cos(q)) for x0, r in ((-.045, disc - .055), (.034, disc - .055), (.040, disc - .02), (.030, disc + .018), (-.045, disc + .018))] for q in a]; k.loft(L, "veh_caliper", angle=30)
         k.lathe([(.079, face - .045), (.076, face - .014), (.036, face - .005), (.030, face + .004)], m, 14, 35, axis="x"); k.lathe([(.031, face + .0035), (.026, face + .0065), (0, face + .0070)], "veh_gloss_black", 12, 35, axis="x")

@@ -80,7 +80,7 @@ def lift_fittings(C, W, t):
 
 def light_line(C, W, x, z0, z1, t, w=.014):
     """vertical light line let into the joint of the cladding"""
-    for l, a, b in W.split(z0, z1): part = Loc(C.led if a < CUT - .01 else C.lights, W.f.P(0), W.f.rot, 0); rect(part, "lobby_led", x - w / 2, x + w / 2, a, b, -t - .0015); C.lamps.append(dict(office=0, c=[*(round(q, 3) for q in W.f.P(x, -t - .002)), round((a + b) / 2, 3)], size=[round(b - a, 3), w], rot=round(W.f.rot, 2), klm=round(math.pi * MAT["lobby_led"]["emit"]["knits"] * w * (b - a), 3), color=MAT["lobby_led"]["emit"]["color"], kind="vertical", n=[round(float(q), 4) for q in (*W.f.n, 0)]))
+    for l, a, b in W.split(z0, z1): part = Loc(C.led if a < CUT - .01 else C.lights, W.f.P(0), W.f.rot, 0); rect(part, "lobby_led0", x - w / 2, x + w / 2, a, b, -t - .0015); C.lamps.append(dict(office=0, c=[*(round(q, 3) for q in W.f.P(x, -t - .002)), round((a + b) / 2, 3)], size=[round(b - a, 3), w], rot=round(W.f.rot, 2), klm=round(math.pi * MAT["lobby_led0"]["emit"]["knits"] * w * (b - a), 3), color=MAT["lobby_led0"]["emit"]["color"], kind="vertical", n=[round(float(q), 4) for q in (*W.f.n, 0)]))
 
 
 def cove(C, poly, z, w=.10, up=.09, mat="bld_led_cove", led=.03, close="ceiling_gypsum", which=None):

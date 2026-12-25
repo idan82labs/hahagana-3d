@@ -4,7 +4,7 @@
 //   layers 2-4  furniture heights per level (0-11), four levels per layer (value * 2.55 m above the floor, 0 = nothing)
 //   layers 8-10 the same levels: share of the light from above that the furniture hides from the floor (shadeStamp)
 //   layer 11    where the light of the baked probes comes from: tiles of nx x ny texels, c1 / c0 of daylight and of the lamps (mat_bake.js)
-//   layer 12    where the light of the lamps outside comes from (mat_light.js): horizontal parts per unit of the light on level ground, street lamps rg, shop fronts ba, 512 x 512 texels, only the finest level; computers only
+//   layer 12    where the light of the lamps outside comes from (mat_light.js): horizontal parts per unit of the light on level ground, street lamps rg, shop fronts ba, 512 x 512 texels; beside it, x 512-640, y 0-128, rg: the share of the sky that the building hides from surfaces facing x and z. Only the finest level; computers only
 //   layer 6     fine mineral structure for close-ups (gritNoise in mat_textures.js), .48 x .32 m
 //   layer 7     soft undulation of floors, sheet metal and lacquer (waveNoise in mat_textures.js)
 //   layer 5 r, g  heights and hidden light for everything that stands outside: vehicles, shrubs, benches, trees (above their own ground); a = the blue-noise tile of the pipeline (64 x 64, repeated)

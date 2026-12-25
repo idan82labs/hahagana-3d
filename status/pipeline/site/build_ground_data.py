@@ -16,8 +16,9 @@ def b(P): return [tuple(round(v, 4) for v in frames.en2b(*p[:2])) for p in P]
 TRACKS = [(place.out([list(p) for p in t[4]]), t[3]) for t in survey.TRACKS]
 
 # walls of data/site/objects.json that hold the ground on one side: the two grounds meet in the middle of the wall (survey_ground_data.py) and keep their heights, the wall itself covers the step.
-# side = distance of that border from the measured line (minus: towards the road), tops = (x from, x to, top of the wall as built by build_near_civic_walls.py): the ground behind stays below it
-RETAINING = {"w_fire_ne": dict(side=-.125, tops=[(6.4, 12.7, 1.55), (12.7, 17.0, 2.05), (17.0, 24.5, 2.1), (24.5, 32.2, 2.6), (32.2, 38.8, 3.15)])}
+# side = distance of that border from the measured line (minus: towards the road), bent = the wall follows its line, otherwise it runs straight from end to end, tops = (x from, x to, top of the wall as built by build_near_civic_walls.py): the ground behind stays below it
+RETAINING = {"w_fire_ne": dict(side=-.125, tops=[(6.4, 12.7, 1.55), (12.7, 17.0, 2.05), (17.0, 24.5, 2.1), (24.5, 32.2, 2.6), (32.2, 38.8, 3.15)]),
+             "f_station_ne": dict(side=-.05, bent=True, tops=[])}
 
 # ------------------------------------------------------------------------------------------------ asphalt
 # (type, polygon) cut into the mesh.  old = light worn asphalt beyond the step in the road towards the northeast, new = repair round the gully grates (assumed)

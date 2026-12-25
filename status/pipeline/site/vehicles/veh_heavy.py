@@ -12,11 +12,11 @@ class Box(Car):
     m = "bus_grey"
 
     def build(s, k, wheels=True):
-        sp, sh, L, q = s.sp, s.sh, k.L, k.q; T = dict(h=q(.06, .16, .5), tol=q(.0004, .005, .05), ang=q(11, 19, 70), lmax=q(.9, 1.6, 9), bend=q(5, None)); s.T_ = T; g = s.gap = sp.get("gap", .008); lip = q((.003, .012), None, None); line = s.S; Sw, Sp = s.seam(); zmax = float(Sp[:, 2].max()) + .02
+        sp, sh, L, q = s.sp, s.sh, k.L, k.q; T = dict(h=q(.06, .16, .5), tol=q(.0008, .005, .05), ang=q(16, 19, 70), lmax=q(.9, 1.6, 9), bend=q(9, None)); s.T_ = T; g = s.gap = sp.get("gap", .008); lip = q((.003, .012), None, None); line = s.S; Sw, Sp = s.seam(); zmax = float(Sp[:, 2].max()) + .02
         o = np.argsort(Sw[:, 0]); g0, gt = lambda t: s.low(t) - .012, lambda t: np.interp(t, Sw[o, 0], Sw[o, 1]) + .012; gs = [g0, *[(lambda z: lambda t: np.clip(np.full(np.shape(t), z), g0(t) + .05, gt(t) - .05))(z) for z in sp.get("levels", ())], gt]; xs = lambda y: np.full(np.shape(y), float(s.S[:, 0].max()) + .012)
-        PW = Lattice(sh, "w", 0, sh.t5, gs, *q((.0018, 1.6, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7))); PT = Lattice(sh, "t", float(s.S[:, 1].min()) - .012, float(s.S[:, 1].max()) + .012, [lambda y: np.zeros(np.shape(y)), xs], *q((.0018, 1.6, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7)))
+        n_ = sp.get("net", 1.7); PW = Lattice(sh, "w", 0, sh.t5, gs, *q((.0018 * n_, 1.6 * n_, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7))); PT = Lattice(sh, "t", float(s.S[:, 1].min()) - .012, float(s.S[:, 1].max()) + .012, [lambda y: np.zeros(np.shape(y)), xs], *q((.0018 * n_, 1.6 * n_, (1.2, .5), (.03, .02), .8), (.006, 6, (2.4, 1), (.08, .05), .8), (.07, 34, (9, 3), (.25, .2), .7)))
         if L < 2:                                                   # smooth outlines, finer where the surface bends
-            for n in (PW, PT): n.bend, n.edge, n.fine, n.dull = q(5, 16), q(.0004, .003), sp.get("fine", (3.0, .014, 5, .004)) if L == 0 else None, .45
+            for n in (PW, PT): n.bend, n.edge, n.fine, n.dull = q(9, 18), q(.0008, .004), sp.get("fine", (5.0, .04, 3, .006)) if L == 0 else None, .45
             PW.turn, PT.turn = 9, None                              # the walls end on tight roundings, where the normals say little
         s.GW, s.GT = copy.copy(PW), copy.copy(PT); s.GW.fine = s.GT.fine = None
         if L == 0 and "flare" in sp: PW.arcs([(sh.ts(ya), s.R) for ya in sp.get("axles", ())], s.arc, (.020, .048, .084, .130, .195))
@@ -52,7 +52,7 @@ class Box(Car):
         for n, g in s.back.items():
             v = s.sp["panes"][n]
             if L > 1 or v.get("blind"): sh.skin(k, "w", g, v.get("m", "veh_glass_far"), PW if L < 2 else None, off=-.003, lip=(.002, .006) if L == 0 else None, open_=end, **T); continue
-            d = full(g, v.get("frit", .035)); sh.skin(k, "w", g.difference(d), "veh_gloss_black", s.GW if L == 0 else None, off=-.002, lip=(.002, .006) if L == 0 else None, open_=end, **T); sh.skin(k, "w", d, "glass_car", None if L else s.GW, off=-.003, **T)
+            d = full(g, v.get("frit", .035)); sh.skin(k, "w", g.difference(d), "veh_gloss_black", None, off=-.002, **T); sh.skin(k, "w", d, "glass_car", None, off=-.003, **T)
     def lamps(s, k, PW, side="r"):
         o = s.sp["lamps"]; s.sp = {**s.sp, "lamps": {n: v for n, v in o.items() if on(v, side)}}
         try: Car.lamps(s, k, PW)
@@ -92,7 +92,7 @@ def _bus(front):
 
 def bellows(k, y0, y1, sg):
     """half of the joint: folds between y0 and y1 (sg = +1: the front half's part)"""
-    n = k.q(8, 4, 1); L = []; o = lambda w, h, y: (lambda r: np.c_[r[:, 0], np.full(len(r), y), r[:, 1] + 1.62])(rrect(2 * w, 2 * h, .16, k.q(4, 2, 0)))
+    n = k.q(8, 4, 1); L = []; o = lambda w, h, y: (lambda r: np.c_[r[:, 0], np.full(len(r), y), r[:, 1] + 1.62])(rrect(2 * w, 2 * h, .16, k.q(3, 2, 0)))
     for i in range(n):
         for f, d in ((0, .05), (.2, 0), (.6, 0), (.8, .05)) if k.L == 0 else ((0, .05), (.4, 0)) if k.L == 1 else ((0, 0),): L.append(o(1.235 - d, 1.255 - d, lerp(y0, y1, (i + f) / n)))
     L.append(o(1.185 if k.L < 2 else 1.235, 1.205 if k.L < 2 else 1.255, y1)); k.loft(L, "veh_bellows", caps=(False, k.L > 1), angle=35)
@@ -121,7 +121,7 @@ def heavy_wheel(k, name, sg, y, R, node=None, dual=False, track=1.115, w=.285, r
         if k.L > 1: c = circle(rim, seg, a0=pi / seg) * .95; k.tris(m, np.c_[np.full(seg, X + .004), c], [tuple(range(seg))], tint=(.5, .5, .51)); return
         k.lathe([(rim + .012, X - .012), (rim + .012, X + .002), (rim - .004, X + .002), (rim - .018, X - .02), (rim - .030, lerp(X, d, .5) if dual else .03), (rim - .045, d + (.0 if dual else -.02)), (.175, d + .015), (.155, d + (.01 if dual else .03)), (.150, d + (.10 if dual else .055)), (.12, d + (.125 if dual else .075)), (0, d + (.13 if dual else .08))] if k.L == 0 else [(rim, X), (rim - .04, d), (.15, d + .02), (0, d + .09)], m, s2, 35, axis="x")
         if k.L == 0:
-            for i in range(10): a = tau * i / 10; k.cyl((d + .010, .205 * cos(a), .205 * sin(a)), (d + .045, .205 * cos(a), .205 * sin(a)), .014, "veh_disc", 6)
+            for i in range(10): a = tau * i / 10; k.cyl((d + .010, .205 * cos(a), .205 * sin(a)), (d + .045, .205 * cos(a), .205 * sin(a)), .014, "veh_disc", 6, caps=(False, True))
             for i in range(10): a = tau * (i + .5) / 10; r = circle(.026, 8, (.238 * cos(a), .238 * sin(a))); k.tris("veh_gap", np.c_[np.full(8, d + (.012 if dual else .004)) + .004, r], [tuple(range(8))])
 
 

@@ -55,7 +55,7 @@ def exists(path): return find(path).exists()
 
 
 # ---- ground and forbidden areas ------------------------------------------------------------------------------------------------------------------------------
-top_z = lambda x, y: float(GM.top_z(x, y)); street_z = lambda x, y: float(GM.street_z(x, y)); surface_at = GM.surface_at
+top_z = lambda x, y: float(GM.drawn_z(x, y)); street_z = lambda x, y: float(GM.street_z(x, y)); surface_at = GM.surface_at
 SURF = [(s, Polygon(s["poly"], s["holes"])) for s in G["surfaces"]]
 ROADS = [(s["id"], p) for s, p in SURF if s["group"] == "road" and s["id"] not in ("ss_bays", "amb_drive", "road_ne_apron")]
 OURS = Polygon(G["plots"]["status"]) if isinstance(G["plots"]["status"][0], list) else Polygon(G["plots"]["status"]["poly"])                                              # our own plot: dressed by the plaza team

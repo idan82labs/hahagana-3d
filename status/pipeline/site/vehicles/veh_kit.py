@@ -495,7 +495,7 @@ class Shell:
             for t in range(16):
                 Q, U = np.concatenate([*R, G]), np.concatenate([*W, I]) @ sk; T = np.array([[0, 1, 2]]) if len(Q) == 3 else Delaunay(U, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); have = set((e[:, 0] * 1000003 + e[:, 1]).tolist()); o = 0; bad = False; NR = []
                 for r in R:
-                    n = len(r); a = np.arange(o, o + n); b = np.r_[a[1:], o]; key = np.minimum(a, b) * 1000003 + np.maximum(a, b); miss = np.array([x not in have for x in key.tolist()]); o += n
+                    n = len(r); a = np.arange(o, o + n); b = np.r_[a[1:], o]; key = np.minimum(a, b) * 1000003 + np.maximum(a, b); miss = np.array([x not in have for x in key.tolist()]) & (np.linalg.norm(np.roll(r, -1, 0) - r, axis=1) > .0015); o += n      # splits stop at 1.5 mm
                     if miss.any(): bad = True; m = (r + np.roll(r, -1, 0)) / 2; NR.append(np.concatenate([[x, y] if z else [x] for x, y, z in zip(r, m, miss)]))
                     else: NR.append(r)
                 if bad and t < 15: R = NR; W = [lat.uv(r) for r in R]; continue

@@ -85,9 +85,9 @@ def build(out=None):
     slot_frame(K, COM, 0, HS, nodes, "C-slotframe-W", ["C-pier-bal-E", "C-slotframe-E"]); pier_faces(K, COM, ["C-pier-bal-W", "C-pier-bal-E"], 0, HS - .006, nodes)
     q, rl = slot_balcony(); band = PF["slot_balconies"]["slab_band_rel"][0]
     if q:
-        y0 = min(v[1] for v in q); xs = [v[0] for v in q]; E = Run(((min(xs), y0), (max(xs), y0))); ym = (y0 + slot.a[1]) / 2; n = 4; x0, x1 = clear_span(E, .02, sol); threshold(K, slot, N)
+        y0 = min(v[1] for v in q); xs = [v[0] for v in q]; E = Run(((min(xs), y0), (max(xs), y0))); n = 4; x0, x1 = clear_span(E, .02, sol); threshold(K, slot, N)
         balcony(K, E, q, sol, rl, nodes, z_bot=band, led=-.085, joints=[(x, rl[0][1]) for x in PF["slot_balconies"]["glass_joints_x"]], h=1.1,
-                lights=[(E.a[0] + x0 + (x1 - x0) * (i + .5) / n, ym) for i in range(n)], key="slot", glazing=slot)
+                lights=[(E.a[0] + x0 + (x1 - x0) * (i + .5) / n, LAMP_Y) for i in range(n)], key="slot", glazing=slot)
     # ---- wing balcony
     B = item(COM, "rooms", "C-balcony-asg"); rl = item(COM, "walls", "C-rail-wing")
     if B and rl:
@@ -96,11 +96,13 @@ def build(out=None):
     proxy(K, R); return K
 
 
+LAMP_Y = .96                                                             # line of the lamps over the slot balconies; the light program and src/render/glsl/balcony.glsl.js have them there, too
+
+
 def slot_balcony():
-    """slab outline and rail line of the slot balconies. The plan draws the edge behind the slot frames, all renders show it flush with their front: the renders win"""
+    """slab outline and rail line of the slot balconies as in the plan: the edge lies 30 cm behind the front of the light frame. Measured again in four pictures with the solved cameras (img02, img04, slide-7, brochure p7): slab .00 to .10, railing .12 to .43"""
     B, w = item(COM, "rooms", "C-balcony"), item(COM, "walls", "C-rail-slot")
-    if not (B and w): return None, None
-    q = ccw(B["poly"]); y0 = min(v[1] for v in q); yf = PF["slot_balconies"]["slab_front_y"]; return [(x, yf if abs(y - y0) < .01 else y) for x, y in q], [(v[0], v[1] + yf - y0) for v in (w["a"], w["b"])]
+    return (ccw(B["poly"]), [tuple(w["a"]), tuple(w["b"])]) if B and w else (None, None)
 
 
 def threshold(K, R, nodes, z=-.020):
@@ -156,7 +158,7 @@ def proxy(K, R):
         if not poly or not rail: continue
         flat(p, R[g], 0, R[g].L, 0, system(R[g].f).glass, zb, "fac_soffit", False)                                          # up to the panes, else they mirror the back of the slab
         p.prism(poly, zb, -.015, m, "deck_porcelain", "fac_soffit"); r = Run(rail); pane(p, r, 0, r.L, .05, 1.08, 0, "glass_balustrade", 3, ("px",)); rect(p, r, 0, r.L, 1.06, 1.10, -.02, "alu_dark"); rect(p, r, 0, r.L, 1.06, 1.10, .02, "alu_dark", False)
-    if q: y0 = min(v[1] for v in q); r = Run(((min(v[0] for v in q), y0), (max(v[0] for v in q), y0))); rect(p, r, 0, r.L, -.14, -.03, -.012, "led_slab")
+    if q: y0 = min(v[1] for v in q); r = Run(((min(v[0] for v in q), y0), (max(v[0] for v in q), y0))); rect(p, r, 0, r.L, -.14, -.03, -.012, "led_white")
     for i, xl in (("C-slotframe-W", None), ("C-pier-bal-E", PF["main_block_frame"]["left_x"])):
         q = item(COM, "solids", i)
         if q: yf = min(v[1] for v in q["poly"]) if xl is None else -PF["main_block_frame"]["projection"]; xc = sum(xl) / 2 if xl else sum((min(v[0] for v in q["poly"]), max(v[0] for v in q["poly"]))) / 2 - .03; rect(p, Run(((xc - .055, yf), (xc + .055, yf))), 0, .11, 0, HS, -.012, "led_white")

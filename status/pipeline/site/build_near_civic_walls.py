@@ -137,8 +137,13 @@ def police_side():
     path = [tuple(v) for v in ITEM["f_station_ne"]["path"]]; cut = tuple(lerp(np.array(path[2]), np.array(path[3]), .47)); pts = dense(path[:3] + [cut], 2.6); plaster_wall(q, BID, pts, [gz(v) + 1.75 for v in pts], [feet(*v) for v in pts], .22, "civ_plaster_wall", "civ_coping", 1.4); picket_run(q, [cut] + path[3:])
 
 
+def foot(pts, i, d=.45):
+    """foot of a wall at point i of its line: below the lower ground of both sides, because some of these walls hold a yard"""
+    k = min(i, len(pts) - 2); f = Face(pts[k], pts[k + 1]); return min(feet(*f.xy(f.L if i > k else 0, e)) for e in (-d, 0, d))
+
+
 def picket_run(q, path, h=.42):
-    path, _ = simplify(path, [0] * len(path), .1); pts = dense(path, 2.0); base = lambda v: max(gz(v), gz((v[0], v[1] - .5))); zt = [base(v) + h for v in pts]; plaster_wall(q, BID, pts, zt, [feet(*v) for v in pts], .22, "civ_plaster_wall", "civ_coping", 2.0, .02, .04)
+    path, _ = simplify(path, [0] * len(path), .1); pts = dense(path, 2.0); base = lambda v: max(gz(v), gz((v[0], v[1] - .5))); zt = [base(v) + h for v in pts]; plaster_wall(q, BID, pts, zt, [foot(pts, i) for i in range(len(pts))], .22, "civ_plaster_wall", "civ_coping", 2.0, .02, .04)
     for a, b, za, zb in zip(pts, pts[1:], zt, zt[1:]): f = Face(a, b); inst("civic_picket", *f.xy(f.L / 2), min(za, zb) + .04, f.rot, s=.95, wd=(f.L + .05, .06))
 
 

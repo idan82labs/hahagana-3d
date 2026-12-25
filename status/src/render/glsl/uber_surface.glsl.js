@@ -2,6 +2,9 @@
 // QUALITY 0 low … 3 ultra switches the expensive parts at compile time. Table layout: see README.md "Material table".
 export const UBER_SURFACE = /* glsl */`
 flat in int vMat; flat in ivec4 vIds; flat in vec4 vInst; in vec3 vW; in vec3 vN; in vec2 vUv; in vec4 vCol; in vec3 vLoc; in float vInside;
+#if defined(INSTANCED) && QUALITY >= 1
+in vec2 vGrip;
+#endif
 uniform float uMipBias; uniform vec4 uObj; // z 1: drawn without the prepass (far instances)
 #ifdef FOLIAGE
 uniform sampler2D uAtlasAlb, uAtlasNrm, uAtlasArh;
@@ -15,6 +18,7 @@ uniform sampler2D uAtlasAlb, uAtlasNrm, uAtlasArh;
 #define F_DETAIL 64
 #define F_GRAIN 128
 #define F_FLAT 256
+#define F_PORES 512
 #ifdef PREPASS
 #define LEAST .012       // for the rays: below .05 they make a true mirror image, only the lobes of the lamps need a width
 #else
@@ -88,19 +92,20 @@ Surf surface(vec3 V, float dist, float ssao) {
     else {
       t = texGrad(l, uvm, dx, dy);
       #if QUALITY >= 1
+      if ((fl & F_TWO) != 0 && uObj.z < .5 && mt(5).a > 0.) t.alb *= mix(1.43, 1., meshOpen(dx, dy)); // mesh cloth: the prepass leaves its holes open, so from afar too only the colour of the yarn counts, without the black of the holes
       if (((fl & F_GRAIN) != 0 || (m0.a < .45 && (fl & F_WET) == 0)) && s.metal < .5) { // lacquered wood, polished stone and concrete are evenly glossy: keep the pores of the roughness map, flatten its clouds (> 10 cm), which lamps would show as stains
         float lod = max(log2(float(textureSize(uArhArr, 0).x)) - 5., 0.); t.arh.g += (textureLod(uArhArr, vec3(.5, .5, l), 12.).g - textureLod(uArhArr, vec3(uvm, l), lod).g) * .7; }
       if (s.aniso > .05) { // brushed metal: the lobe holds the scratches; a ground sheet has no streaks wider than a few millimetres, they would tear every lamp into strips. Its scratches are ten times finer than the texels, so what a pixel sees of them averages out sooner than in the picture
         float mm = max(dist * uPixelAngle, 1e-6), keep = min(sqrt(.00004 / mm), .7) * (1. - smoothstep(.0002, .0006, mm)); // scratches .04 mm wide, side by side in a pixel: what is left of them falls with the root of their number; from half a millimetre per pixel on the face is even
         float size = float(textureSize(uNormalArr, 0).x), lod = log2(max(size * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 128.)); t.dh = (t.dh - slopeOf(textureLod(uNormalArr, vec3(uvm, l), lod).xyz)) * .6 * keep; float mean = textureLod(uArhArr, vec3(.5, .5, l), 12.).g; t.arh.g = mean + (t.arh.g + (mean - textureLod(uArhArr, vec3(uvm, l), lod).g) * .8 - mean) * keep; t.arh.r = mix(1., t.arh.r, keep); }
       #endif
-      if (m6.x > 0. && units == 0) { // second frequency: only the soft part of a 5.8 times larger copy breaks the repeat; its grains would read as gravel in asphalt, as clouds in stone
-        float size = float(textureSize(uAlbedoArr, 0).x), lo = luma(textureLod(uAlbedoArr, vec3(uv0.yx * .1713 + .29, l), log2(max(size * .1713 * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 64.))).rgb), mean = luma(textureLod(uAlbedoArr, vec3(.5, .5, l), 12.).rgb); t.alb *= mix(1., clamp(lo / max(mean, .01), .6, 1.5), m6.x * 1.6); }
+      if (m6.x > 0. && units == 0) { // second frequency: only the soft part of a 5.8 times larger copy breaks the repeat; its grains would read as gravel in asphalt, as clouds in stone. Fibres and beds keep their direction
+        float size = float(textureSize(uAlbedoArr, 0).x), lo = luma(textureLod(uAlbedoArr, vec3(((fl & (F_GRAIN | F_FLAT)) != 0 ? uv0.xy : uv0.yx) * .1713 + .29, l), log2(max(size * .1713 * sqrt(max(dot(dx, dx), dot(dy, dy))), size / 64.))).rgb), mean = luma(textureLod(uAlbedoArr, vec3(.5, .5, l), 12.).rgb); t.alb *= mix(1., clamp(lo / max(mean, .01), .6, 1.5), m6.x * 1.6); }
     }
     #if QUALITY >= 1
     const float NEAR = QUALITY >= 2 ? 3.5 : 2.;
     if ((fl & F_DETAIL) != 0 && units == 0 && dist < NEAR) { // the set again at 6.3x: micro relief for close-ups
-      mat2 R = (fl & (F_GRAIN | F_FLAT)) != 0 ? mat2(1.) : mat2(.9553, .2955, -.2955, .9553); vec2 S = vec2(6.31, (fl & F_GRAIN) != 0 ? 1.71 : 6.31); // fibres and beds keep their direction, fibres are drawn out
+      mat2 R = (fl & (F_GRAIN | F_FLAT)) != 0 ? mat2(1.) : mat2(.9553, .2955, -.2955, .9553); vec2 S = vec2(6.31, (fl & F_PORES) != 0 ? 1.71 : 6.31); // fibres and beds keep their direction, fibres are drawn out
       float k = 1. - smoothstep(NEAR * .3, NEAR, dist); vec2 q = R * uvm * S, qx = R * dx * S, qy = R * dy * S, e = slopeOf(textureGrad(uNormalArr, vec3(q, l), qx, qy).xyz) * R; t.dh += e * .45 * k;
       if ((fl & F_FLAT) != 0) { float m = luma(textureGrad(uAlbedoArr, vec3(q, l), qx, qy).rgb) / max(luma(textureLod(uAlbedoArr, vec3(.5, .5, l), 12.).rgb), .01); m = mix(1., clamp(m, .35, 1.4), .6 * k); t.alb *= m; t.arh.g += max(1. - m, 0.) * .35; } // fine lines and pin holes: what is dark is open and dull
       else { float hh = textureGrad(uArhArr, vec3(q, l), qx, qy).b - .5; t.alb *= 1. + hh * .22 * k; t.arh.g += hh * .1 * k; } }
@@ -108,7 +113,7 @@ Surf surface(vec3 V, float dist, float ssao) {
     if ((fl & F_FLAT) != 0) { bool filled = (code & 32767) > 0 && (fl & F_GRAIN) == 0; float d = t.arh.g - .5; t.arh.r = 1. - clamp((d - .04) * 1.7, 0., filled ? .1 : .75); t.arh.b = clamp(.5 - d * (filled ? .2 : 1.), 0., 1.); } // what is rough in a sawn, honed, glazed or varnished surface is a pore, a joint or a crease: it lies deep and in the shade; joints between tiles and slabs are filled with grout
     #if QUALITY >= 1 && !defined(PREPASS) // the rays see the surface without it: neighbours share what they gather only if their normals agree
     if (code > 32767 && dist < 6. && uWear.y > 0.) { // structure below the size of a texel: mineral grain, pores drawn out along the fibre of wood (.5 x 9 mm), or tufts of fibres in cloth (.7 mm); its mips are neutral, so it needs no fade
-      bool wood = (fl & F_GRAIN) != 0; mat2 R = wood ? mat2(1.) : mat2(.9063, .4226, -.4226, .9063); vec2 S = wood ? vec2(7.8, .67) : vec2(2.0833, 3.125) * (s.sheen > 0. ? 2.6 : 1.); float k = float(code >> 15) / 255., b = exp2(uMipBias); vec4 g = textureGrad(uMapArr, vec3(R * vUv * S, 6.), R * dux * S * b, R * duy * S * b) * 2. - 1.;
+      bool wood = (fl & F_PORES) != 0; mat2 R = wood ? mat2(1.) : mat2(.9063, .4226, -.4226, .9063); vec2 S = wood ? vec2(7.8, .67) : vec2(2.0833, 3.125) * (s.sheen > 0. ? 2.6 : 1.); float k = float(code >> 15) / 255., b = exp2(uMipBias); vec4 g = textureGrad(uMapArr, vec3(R * vUv * S, 6.), R * dux * S * b, R * duy * S * b) * 2. - 1.;
       if (wood) { g.r = g.r < 0. ? g.r * 1.2 : g.r * .4; g.b *= .06; } float deep = smoothstep(.25, .7, m0.a); /* what is polished has its grain in the colour only, pores under lacquer are almost closed */
       t.alb *= 1. + g.r * k; t.dh = t.dh + (g.gb * R) * (k * (wood ? .16 : .45) * deep * turn / max(m3.z, .1)); t.arh.g += g.a * k * .3 * deep; t.arh.r *= 1. - max(g.a - .6, 0.) * k * deep; }
     #endif
@@ -138,6 +143,10 @@ Surf surface(vec3 V, float dist, float ssao) {
     { float g0 = min(rough, s.coat > .02 ? s.coatRough : 1.), foot = pixel / max(abs(dot(V, Ng)), .15); if (wk > 0. && g0 < .5 && foot < .3) { // nothing poured, ground or rolled is a plane: the mirror images of lamps waver by tenths of a degree
       vec2 g = (textureLod(uMapArr, vec3(mp * vec2(.2, .3), 7.), max(log2(foot * .2 * MAP.x), 0.)).rg - .5) * (laid ? .012 : an.y > .6 ? .03 : .02) * wk; vec3 w = an.y > .6 ? vec3(g.x, 0., g.y) : an.x > an.z ? vec3(0., g.y, g.x) : vec3(g, 0.); s.N = normalize(s.N - w); s.coatN = normalize(s.coatN - w); } }
     #endif
+    #ifdef INSTANCED
+    hand = 1. - smoothstep(.04, .17, length(vGrip * vec2(1., .6)));
+    #endif
+    polish = 1. - smoothstep(.52, .68, min(m0.a, s.coat > .02 ? m1.z : 1.));
     if (wk > 0.) wear(alb, rough, s.coatRough, s.coat, s.metal, Ng, vLoc, max(vInside > .5 ? vLoc.y : vW.y, 0.), vInside, vUv, dux * exp2(uMipBias), duy * exp2(uMipBias), mac, mac2, 1. - ssao, edge, crease, wk); }
 #endif
   s.sigma = s.metal > .5 ? 0. : smoothstep(.55, .95, rough) * .8;

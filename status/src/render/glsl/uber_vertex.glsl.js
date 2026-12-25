@@ -20,7 +20,7 @@ flat out vec4 vInst;           // x lamp dimmer, y random 0..1, z layout variant
 out vec3 vW; out vec3 vN; out vec2 vUv; out vec4 vCol; out vec3 vLoc; out float vInside;
 
 #ifdef INSTANCED
-uniform highp sampler2D uInstTex;    // 3 texels per instance: [x, y above floor, z, rot] [scale, dx, dz, seed] [office, level, variant + 256 inside + 512 moves + 1024 tilt + 2048 x distance in 5 cm where it dissolves (dx, dz = nose up, right side up in rad), lod scale]
+uniform highp sampler2D uInstTex;    // 3 texels per instance: [x, y above floor, z, rot] [scale, dx, dz, seed] [office, level, variant + 256 inside + 512 moves + 1024 tilt + 2048 x distance in 5 cm where it dissolves (8 bits) + 524288 x place where a hand takes hold (5 bits, 0 = none, steps of 4 cm across the width, 16 = middle) (dx, dz = nose up, right side up in rad), lod scale]
 uniform highp usampler2D uListTex;   // visible instance ids, one run per draw
 uniform highp sampler2D uDrawTex;    // 2 texels per draw: [list offset, lod near, lod far, flags] [half x, half z, rigid border, -]
 uniform int uDrawBase;
@@ -28,6 +28,12 @@ uniform int uDrawBase;
 #define DRAW_ID (uDrawBase + gl_DrawID)
 #else
 #define DRAW_ID uDrawBase
+#endif
+#ifdef QUALITY
+#if QUALITY >= 1
+#define GRIP
+out vec2 vGrip;                      // m from the place where a hand takes hold (doors, switches), across the width and up; 9 = none
+#endif
 #endif
 ivec2 texel2(int i, int w) { return ivec2(i % w, i / w); }
 /** 9-slice stretch: parts within the rigid border (legs, bevels) move, the middle scales */
@@ -56,6 +62,9 @@ void main() {
   if ((bits & 1024) != 0) { vec2 c = cos(i1.yz), s = sin(i1.yz); rot = rot * mat3(1., 0., 0., 0., c.x, s.x, 0., -s.x, c.x) * mat3(c.y, s.y, 0., -s.y, c.y, 0., 0., 0., 1.); } // on a slope: nose up and right side up take the place of the stretch
   else { if (i1.y != 0.) p.x = stretch1(p.x, d1.x, i1.y, d1.z); if (i1.z != 0.) p.z = stretch1(p.z, d1.y, i1.z, d1.z); }
   p *= i1.x;
+  #ifdef GRIP
+  { int hold = bits >> 19; vGrip = hold > 0 ? vec2(position.x - float(hold - 16) * .04, position.y - 1.04) : vec2(9.); }
+  #endif
   office = int(i2.x + .5); level = int(i2.y + (i2.y < 0. ? -.5 : .5)); variant = bits & 767; if ((bits & 512) != 0) variant |= min(id / 3 + 1, 254) << 10; /* its row: the resolve follows it (taa.js) */ seed = i1.w; vInside = (bits & 256) != 0 ? 1. : 0.; // 512 = moves
   #ifdef WIND
   { float ph = seed * 6.283 + aWind.y * 6.283, t = uTime * uWind.w, b = aWind.x * aWind.x * uWind.z * (vInside > .5 ? .04 : 1.); vec2 o = uWind.xy * (sin(t + ph + dot(i0.xz, vec2(.21, .17))) * .5 + .35 + .25 * sin(t * 2.7 + ph * 1.7)) + vec2(sin(t * 3.9 + ph * 3.), cos(t * 4.7 + ph * 2.)) * .22; vec3 q = rot * p; q.xz += o * b; q.y -= dot(o, o) * b * .25; wp = q; vSway = length(o) * b; }
@@ -65,7 +74,7 @@ void main() {
   n = rot * n; wp += vec3(i0.x, i0.y, i0.z); vLoc = wp; if (level >= 0) wp.y += uLevelY[level];
   float away = distance(vec3(i0.x, i0.y + (level >= 0 ? uLevelY[level] : 0.), i0.z), uCamPos), dist = away * i2.w * (vInside > .5 && level >= 0 ? uLevelLod[level] : 1.); // LOD cross-fade: two neighbouring LODs are drawn with complementary dither masks (instancer.js uses the same distance)
   if (d0.y > 0.) fade = min(fade, smoothstep(d0.y * .92, d0.y * 1.08, dist)); if (d0.z > 0.) fade = min(fade, 1. - smoothstep(d0.z * .92, d0.z * 1.08, dist)) ; if (d0.y > 0. && dist < d0.y * 1.08) fade = -fade;
-  if (bits > 2047) { float r = float(bits >> 11) * .05, k = smoothstep(r * .92, r * 1.08, away); fade = clamp(fade, -k, k); if (k <= 0.) wp = uCamPos; } // people step out of the picture before the camera stands in them
+  if ((bits >> 11 & 255) > 0) { float r = float(bits >> 11 & 255) * .05, k = smoothstep(r * .92, r * 1.08, away); fade = clamp(fade, -k, k); if (k <= 0.) wp = uCamPos; } // people step out of the picture before the camera stands in them
 #else
   office = int(aOffice + .5); vInside = office >= 32768 ? 1. : 0.; office &= 32767; if (office > 0) office = max(office + int(floor(uObj.x + .5)), 0);
   wp = (modelMatrix * vec4(p, 1.)).xyz; n = mat3(modelMatrix) * n; vLoc = wp; if (level >= 0) vLoc.y -= uLevelY[level]; // also right for parts that move on their own: doors, lift leaves

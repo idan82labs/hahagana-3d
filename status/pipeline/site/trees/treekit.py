@@ -70,9 +70,9 @@ def rdp_rank(P, w):
     return v
 
 
-def tube(m, P, R, sides, tile=(1, 1), flare=None, bumps=None, tint=(1, 1, 1), wind=None, ph=0.0, v0=0.0, ao=1.0, collar=0.0, close=False, rough_ring=0.0, r=None, foot=0.0):
-    """bark along a polyline.  flare = (amount, height, [(lobes, strength, phase)…]) for the foot, bumps(theta, length, point) -> relative radius change; whole texture repeats round the stem, v keeps the texture square; up to the height `foot` twice as many sides (round outline on the ground)"""
-    P, R = np.asarray(P, float), np.asarray(R, float).copy(); n = len(P); T = np.empty_like(P); T[1:-1] = unit(P[2:] - P[1:-1]) + unit(P[1:-1] - P[:-2]); T[0] = P[1] - P[0]; T[-1] = P[-1] - P[-2]; T = unit(T); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+def tube(m, P, R, sides, tile=(1, 1), flare=None, bumps=None, tint=(1, 1, 1), wind=None, ph=0.0, v0=0.0, ao=1.0, collar=0.0, close=False, rough_ring=0.0, r=None, foot=0.0, level=None):
+    """bark along a polyline.  flare = (amount, height, [(lobes, strength, phase)…]) for the foot, bumps(theta, length, point) -> relative radius change; whole texture repeats round the stem, v keeps the texture square; up to the height `foot` twice as many sides (round outline on the ground); level = None: as it always was, a number: slopes by true length (rings need no even spacing) and rings that lie flat on the ground and follow the axis from this height on (long roots of tilted rings would cross)"""
+    P, R = np.asarray(P, float), np.asarray(R, float).copy(); n = len(P); T = np.empty_like(P); T[1:-1] = unit(P[2:] - P[1:-1]) + unit(P[1:-1] - P[:-2]); T[0] = P[1] - P[0]; T[-1] = P[-1] - P[-2]; T = unit(T); T = T if not level else unit(lerp(UP, T, smoothstep(0, level, np.maximum(P[:, 2], 0))[:, None])); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
     if collar: R = R * (1 + collar * np.exp(-L / np.maximum(R[0] * 2.2, 1e-4)))
     X = np.empty_like(P); x = ortho(T[0], (.2, .9, .1) if abs(T[0][2]) > .6 else UP)[0]
     for i in range(n): x = unit(x - T[i] * (x @ T[i])); X[i] = x
@@ -84,7 +84,7 @@ def tube(m, P, R, sides, tile=(1, 1), flare=None, bumps=None, tint=(1, 1, 1), wi
             a, h, lob = flare; z = np.maximum(P[:, 2], 0); e = np.exp(-z / h)[:, None]; e2 = np.exp(-z / (h * 2.6))[:, None]; w = sum(k[1] * np.cos(k[0] * th + k[2] + .25 * z[:, None]) for k in lob); rad = rad * (1 + a * e * (1 + w) + .16 * e2 * w)
         if bumps: rad = rad * (1 + bumps(th[None], L[:, None], P))
         rad[:, -1] = rad[:, 0]; Q = P[:, None] + rad[..., None] * (c[None, :, None] * X[:, None] + s[None, :, None] * Y[:, None])
-        du = (np.roll(Q[:, :-1], -1, 1) - np.roll(Q[:, :-1], 1, 1)); du = np.concatenate([du, du[:, :1]], 1); dv = np.gradient(Q, axis=0) if n > 2 else np.repeat((Q[1] - Q[0])[None], 2, 0); N = unit(np.cross(du, dv)); sg = np.sign((N * (Q - P[:, None])).sum(-1)); N = N * np.where(sg == 0, 1, sg)[..., None]
+        du = (np.roll(Q[:, :-1], -1, 1) - np.roll(Q[:, :-1], 1, 1)); du = np.concatenate([du, du[:, :1]], 1); dv = (np.gradient(Q, axis=0) if level is None else np.gradient(Q, L + np.arange(n) * 1e-6, axis=0)) if n > 2 else np.repeat((Q[1] - Q[0])[None], 2, 0); N = unit(np.cross(du, dv)); sg = (N * (Q - P[:, None])).sum(-1); sg = np.sign(sg if level is None else np.broadcast_to(sg.sum(), sg.shape)); N = N * np.where(sg == 0, 1, sg)[..., None]
         C = np.concatenate([np.broadcast_to(np.asarray(tint, float).reshape(-1, 1, 3) if np.ndim(tint) == 2 else np.asarray(tint, float), (n, q + 1, 3)), np.broadcast_to(np.asarray(ao, float).reshape(-1, 1, 1) if np.ndim(ao) else ao, (n, q + 1, 1))], 2); return [Q, N, np.dstack([np.broadcast_to(th / (2 * np.pi) * k * tile[0], (n, q + 1)), np.repeat(v[:, None], q + 1, 1)]), C]
     def put(S, a, b):
         """rings a..b"""

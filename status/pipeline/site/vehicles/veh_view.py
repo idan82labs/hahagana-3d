@@ -36,14 +36,14 @@ def table(ids, paint=0):
     return T
 
 
-def shot(mesh, view, w=900, h=520, paint=0, dusk=False, mode="lit", ground=True, ss=2, lights=None, ev=None, cull=True, sun=(.55, .5, .8)):
+def shot(mesh, view, w=900, h=520, paint=0, dusk=False, mode="lit", ground=True, ss=2, lights=None, ev=None, cull=True, sky="steps", sun=(.55, .5, .8)):
     P, N, C, I, M, ids = mesh; T = table(ids, paint); lo, hi = P.min(0), P.max(0); c = (lo + hi) / 2; s = hi - lo; name = view if isinstance(view, str) else ""
     if name in VIEWS:
         x, y, z, f = VIEWS[name]; d = np.array((x, y, z)); d = d / np.linalg.norm(d)
         if f: R = np.linalg.norm(s) / 2; e = c + d * R / np.sin(np.radians(f) / 2) * .80 * max(1, 1.6 * h / w); v = [*e, *(c - (0, 0, s[2] * .06)), f, 0]
         else: up = np.array((0, 1, 0)) if abs(z) > .9 else np.array((0, 0, 1)); r = np.cross(d, up); d = d * (1, 1, 1 if abs(z) > .9 else 0); v = [*(c + d / np.linalg.norm(d) * 20), *c, 0, max(s @ np.abs(up), s @ np.abs(r) * h / w) * 1.08]; ground = False
     else: a, b, f = view.split(":"); v = [*map(float, a.split(",")), *map(float, b.split(",")), abs(float(f)) if float(f) > 0 else 0, -float(f) if float(f) < 0 else 0]
-    o = [dusk, dict(lit=0, normals=1, stripes=2, clay=3, ao=4)[mode], ev or (1.5 if dusk else .62), ground, ss, (1 if dusk else .25) if lights is None else lights, cull]; out = np.zeros((h, w, 3), np.uint8); ip = lambda a: np.ascontiguousarray(a, np.int32).ctypes.data_as(ctypes.POINTER(ctypes.c_int))
+    o = [dusk, dict(lit=0, normals=1, stripes=2, clay=3, ao=4)[mode], ev or (1.5 if dusk else .62), ground, ss, (1 if dusk else .25) if lights is None else lights, cull, sky == "flat"]; out = np.zeros((h, w, 3), np.uint8); ip = lambda a: np.ascontiguousarray(a, np.int32).ctypes.data_as(ctypes.POINTER(ctypes.c_int))
     keep = [np.ascontiguousarray(q, np.float32) for q in (P, N, C, T, np.array(v), np.array(o, float), np.array(sun, float))]; ii, mm = np.ascontiguousarray(I, np.int32), np.ascontiguousarray(M, np.int32); native().render(_f(keep[0]), _f(keep[1]), _f(keep[2]), ip(ii), ip(mm), len(I), _f(keep[3]), _f(keep[4]), w, h, _f(keep[5]), _f(keep[6]), out.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte))); return out
 
 
@@ -55,10 +55,10 @@ def sheet(jobs, out, cols=2):
 
 
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(); a.add_argument("ids"); a.add_argument("--views", default="fq rq side front"); a.add_argument("--lod", default="0"); a.add_argument("--paint", default="4"); a.add_argument("--time", default="day"); a.add_argument("--mode", default="lit"); a.add_argument("--w", type=int, default=800); a.add_argument("--h", type=int, default=480); a.add_argument("--cols", type=int, default=2); a.add_argument("--ss", type=int, default=2); a.add_argument("--dir", default=str(ROOT / "assets/vehicles")); a.add_argument("--ev", type=float); a.add_argument("--lights", type=float, help="brightness of the lamps, 0 = parked car"); a.add_argument("--nocull", action="store_true"); a.add_argument("--out", default="sheet.png"); a = a.parse_args(); J = []
+    a = argparse.ArgumentParser(); a.add_argument("ids"); a.add_argument("--views", default="fq rq side front"); a.add_argument("--lod", default="0"); a.add_argument("--paint", default="4"); a.add_argument("--time", default="day"); a.add_argument("--mode", default="lit"); a.add_argument("--w", type=int, default=800); a.add_argument("--h", type=int, default=480); a.add_argument("--cols", type=int, default=2); a.add_argument("--ss", type=int, default=2); a.add_argument("--dir", default=str(ROOT / "assets/vehicles")); a.add_argument("--ev", type=float); a.add_argument("--lights", type=float, help="brightness of the lamps, 0 = parked car"); a.add_argument("--nocull", action="store_true"); a.add_argument("--sky", default="steps", help="flat = level skyline: shows whether mirrored lines bend because of the body or because of the surroundings"); a.add_argument("--out", default="sheet.png"); a = a.parse_args(); J = []
     for i in a.ids.split(","):
         for l in a.lod.split(","):
             m = load(i if i.endswith(".glb") else f"{a.dir}/{i}.glb", int(l)); print(i, "LOD", l, len(m[3]), "triangles", np.round(m[0].min(0), 3), np.round(m[0].max(0), 3))
             for v in a.views.split():
-                for p in a.paint.split(","): J.append(dict(mesh=m, view=v, w=a.w, h=a.h, paint=int(p), dusk=a.time == "dusk", mode=a.mode, ss=a.ss, ev=a.ev, lights=a.lights, cull=not a.nocull))
+                for p in a.paint.split(","): J.append(dict(mesh=m, view=v, w=a.w, h=a.h, paint=int(p), dusk=a.time == "dusk", mode=a.mode, ss=a.ss, ev=a.ev, lights=a.lights, sky=a.sky, cull=not a.nocull))
     sheet(J, a.out, a.cols)

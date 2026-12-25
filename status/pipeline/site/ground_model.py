@@ -9,6 +9,8 @@
     street_z(x, y)          road level (dz 0), smooth everywhere: use it for markings, kerbs, poles, vehicles on the road
     grid_z(x, y)            plain bilinear lookup in the 5 m grid
     surface_at(x, y)        the surface dict that covers the point, None outside the hero zone
+    drawn_z(x, y)           height of the triangles of assets/geo/site_ground.glb.  Where soil ends above or below a paving the survey has a sharp step, but the
+                            ground is drawn as a bank: things that stand on the soil need this height.  top_z where nothing is drawn (our plot, outside the zone)
 
 Data: data/site/levels.json (height fields), data/site/ground.json (areas).  numpy + shapely only.
 """
@@ -16,10 +18,11 @@ import json, os
 from pathlib import Path
 
 import numpy as np
-from shapely import STRtree, points
+from shapely import STRtree, points, polygons
 from shapely.geometry import Polygon
 
 SITE = Path(os.environ.get("GROUND_SITE_DIR") or Path(__file__).resolve().parents[2] / "data/site")
+MESH = Path(os.environ.get("GROUND_MESH") or Path(__file__).resolve().parents[2] / "assets/geo/site_ground.glb")
 
 
 class Field:
@@ -95,7 +98,27 @@ class Model:
         s = self.by_id[s] if isinstance(s, str) else s; z = self.ref(s["ref"], x, y) + self.dz(s, x, y); return z if np.ndim(z) else float(z)
 
 
-_m = None
+class Drawn:
+    """the triangles of the drawn ground seen from above"""
+    def __init__(self, path):
+        b = path.read_bytes(); n = int.from_bytes(b[12:16], "little"); g = json.loads(b[20:20 + n]); T = []
+        def acc(i):
+            a = g["accessors"][i]; v = g["bufferViews"][a["bufferView"]]; o = 28 + n + v.get("byteOffset", 0) + a.get("byteOffset", 0); t = np.dtype({5126: "<f4", 5125: "<u4", 5123: "<u2"}[a["componentType"]]); c = {"SCALAR": 1, "VEC3": 3}[a["type"]]; s = v.get("byteStride") or c * t.itemsize
+            return np.ndarray((a["count"], c), t, b, o, (s, t.itemsize))
+        for d in g["nodes"]:
+            if "mesh" in d and "/rt" not in d["name"]:
+                for q in g["meshes"][d["mesh"]]["primitives"]: P = acc(q["attributes"]["POSITION"]); T.append(np.stack([P[:, 0], -P[:, 2], P[:, 1]], 1)[acc(q["indices"]).ravel()].reshape(-1, 3, 3).astype(float))
+        T = np.concatenate(T); a, e, f = T[:, 0], T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]; k = e[:, 0] * f[:, 1] - e[:, 1] * f[:, 0]; m = k > 1e-7                       # faces that look up
+        self.a, self.k, T = a[m], k[m], T[m]; self.e, self.f = e[m], f[m]; self.tree = STRtree(polygons(T[:, :, :2]))
+
+    def __call__(self, x, y):
+        """height of the uppermost face, nan where there is none"""
+        x, y = np.atleast_1d(np.asarray(x, float)).ravel(), np.atleast_1d(np.asarray(y, float)).ravel(); q, t = self.tree.query(points(x, y), predicate="intersects"); a, e, f = self.a[t], self.e[t], self.f[t]
+        u, v = x[q] - a[:, 0], y[q] - a[:, 1]; i, j = (u * f[:, 1] - v * f[:, 0]) / self.k[t], (v * e[:, 0] - u * e[:, 1]) / self.k[t]; z = np.full(len(x), -np.inf); np.maximum.at(z, q, a[:, 2] + i * e[:, 2] + j * f[:, 2])
+        return np.where(np.isfinite(z), z, np.nan)
+
+
+_m = _d = None
 
 
 def model():
@@ -111,6 +134,14 @@ def surface_z(s, x, y): return model().surface_z(s, x, y)
 def street_z(x, y): return _s(model().f["street"](x, y))
 def grid_z(x, y): return _s(model().grid(x, y))
 def surfaces(): return model().surfaces
+
+
+def drawn_z(x, y):
+    global _d
+    if _d is None: _d = Drawn(MESH)
+    t = np.asarray(model().top_z(x, y), float); z = _d(*np.broadcast_arrays(x, y)).reshape(t.shape); return _s(np.where(np.isnan(z), t, z)) if t.ndim else float(t if np.isnan(z) else z)
+
+
 def surface_at(x, y): k = model().index(x, y)[0]; return model().surfaces[k] if k >= 0 else None
 
 

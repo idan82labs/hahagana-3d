@@ -3,6 +3,7 @@ usage: python3 species.py [--look out.jpg [mode]] id …"""
 import math, sys, time
 import cv2
 import numpy as np
+from scipy.spatial import cKDTree
 from common import *
 from skeleton import Skeleton, clumps, cloud, ellipsoid, heads, resample, spline, wander
 from treekit import CE, Cards, Field, Mesh, fan, foliage, frond, occlude_bark, rdp_rank, tube
@@ -23,8 +24,35 @@ def blend_normals(C, R, cc, cr, wc=.65, squash=(1, 1, .85), HC=None):
     return f
 
 
-def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=None, bumps_r=.06, wind=None, tint=None, r=None, v_jit=True, sag=0.0, trunk_tag=0, collar=.28, rings=True, foot=0.0):
-    """tubes for a whole skeleton with about `budget` triangles: tolerance found by bisection; foot = height up to which the trunk has twice as many sides"""
+def rounded(P, q, W, A, deg=9., rmin=.03, most=6):
+    """soft bends: the axis between two rings of a thick stem becomes a cubic with as many new rings as its turn needs (above eye level fewer)"""
+    e = np.diff(P, axis=0); h = np.linalg.norm(e, axis=1); a = unit(e); t = np.vstack([a[:1], unit(a[:-1] * h[1:, None] + a[1:] * h[:-1, None]), a[-1:]]); ang = lambda u, v: np.degrees(np.arccos(np.clip((u * v).sum(1), -1, 1)))
+    k = np.where(np.maximum(q[1:], q[:-1]) > rmin, np.clip(np.ceil((ang(t[:-1], a) + ang(a, t[1:])) / np.where(np.minimum(P[1:, 2], P[:-1, 2]) < 2.8, deg, 2.5 * deg)), 1, most), 1).astype(int); i = np.repeat(np.arange(len(k)), k); u = np.concatenate([np.arange(1, n + 1) / n for n in k]); U, H = u[:, None], h[i][:, None]
+    Q = (2 * U ** 3 - 3 * U ** 2 + 1) * P[i] + (U ** 3 - 2 * U ** 2 + U) * H * t[i] + (3 * U ** 2 - 2 * U ** 3) * P[i + 1] + (U ** 3 - U ** 2) * H * t[i + 1]; f = lambda x: np.r_[x[:1], lerp(x[i], x[i + 1], u)]
+    return np.vstack([P[:1], Q]), f(q), f(W), f(A)
+
+
+def socket(sk, on, c, P, q, W, wd, reach=2.0):
+    """a thick limb starts further down in the middle of its parent, along its axis, and bends out of it, getting thicker only as it leaves: a flat angle and a long seam like grown wood, not a pipe put on"""
+    R = sk.R[c[0]]; A = np.ones(len(P)); i = c[0]; p = P[0]; d = 0.; g = max(q[1], q[0] / 1.12)                                       # g = thickness of the limb where it starts (the next ring may be far out)
+    if R < .045 or g < .3 * R: return P, q, W, A, False
+    while sk.par[i] >= 0 and d < reach * R and sk.P[sk.par[i], 2] > .08: i = sk.par[i]; n = on.get(i, sk.P[i]); d += np.linalg.norm(n - p); p = n
+    if d < .5 * R: return P, q, W, A, False
+    e = P[1] - P[0]; l = np.linalg.norm(e); s = min(.75 * l, 2.2 * R) / l; E = P[0] + e * s; a, b = unit(P[0] - p), e / l; h = np.linalg.norm(E - p); n = int(np.clip(np.ceil(np.degrees(np.arccos(np.clip(a @ b, -1, 1))) / 8.5), 4, 8)); t = np.arange(n + 1)[:, None] / n; u = smoothstep(.15, 1, t[:, 0])
+    H = (2 * t ** 3 - 3 * t ** 2 + 1) * p + (t ** 3 - 2 * t ** 2 + t) * h * a + (3 * t ** 2 - 2 * t ** 3) * E + (t ** 3 - t ** 2) * h * b
+    return np.vstack([H, P[1:]]), np.r_[lerp(.62 * R, lerp(g * 1.06, q[1], s), u), q[1:]], np.r_[lerp(wd(np.array([i]))[0], lerp(W[0], W[1], s), t[:, 0]), W[1:]], np.r_[lerp(.85, 1, u), A[1:]], True
+
+
+def weld(blocks, V, R):
+    """where a limb leaves its parent its shading runs into the parent's: no edge on the outer side (V = positions and normals of the parent)"""
+    t = cKDTree(V[:, :3])
+    for a in blocks:
+        d, j = t.query(a[:, :3], k=4); w = 1 / np.maximum(d, 1e-4) ** 2; w = (w / w.sum(1, keepdims=True))[..., None]; n = unit((V[j, 3:6] * w).sum(1)); h = ((a[:, :3] - (V[j, :3] * w).sum(1)) * n).sum(1)
+        g = np.exp(-(np.maximum(h, 0) / (.5 * R)) ** 2) * smoothstep(-.1, .45, (a[:, 3:6] * n).sum(1)); a[:, 3:6] = unit(lerp(a[:, 3:6], n, g[:, None]))
+
+
+def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=None, bumps_r=.06, wind=None, tint=None, r=None, v_jit=True, sag=0.0, trunk_tag=0, collar=.28, rings=True, foot=0.0, fine=False):
+    """tubes for a whole skeleton with about `budget` triangles: tolerance found by bisection; foot = height up to which the trunk has twice as many sides; fine = for close views: soft bends, limbs that grow out of their parent, flat rings on the ground (adds rings to the budget)"""
     ch = [c for c in sk.chains() if len(c) > 1]; rad = sk.R; H = sk.P[:, 2].max(); wd = wind or (lambda i: np.zeros(len(i)))
     def sides_of(q): return int(np.clip(round(3 + (sides[0] - 3) * (q / rad.max()) ** .55), sides[1], sides[0]))
     pre = []
@@ -52,8 +80,14 @@ def branches(sk, m, tile, budget, sides=(16, 3), rmin=.0045, flare=None, bumps=N
         for i, j in zip(k[:-1], k[1:]):
             for e in range(i, j + 1):
                 if e: on[full[e]] = lerp(sk.P[full[i]], sk.P[full[j]], (e - i) / (j - i))
-    for c, q, s, _, _ in o:
-        P = sk.P[c].copy(); trunk = sk.par[c[0]] < 0; P[0] = P[0] if trunk else on.get(c[0], P[0]); tube(m, P, q, s, (tile, tile), flare if trunk else None, bumps if q.max() > bumps_r else None, (1, 1, 1) if tint is None else tint(c), wd(c), sk.phase[c[-1]] if hasattr(sk, "phase") else 0, 0 if trunk else r.uniform(0, 3), 1.0, 0 if trunk else collar, foot=foot if trunk else 0)
+    own = {}
+    for c, q, s, full, _ in o:
+        P = sk.P[c].copy(); trunk = sk.par[c[0]] < 0; P[0] = P[0] if trunk else on.get(c[0], P[0]); W = wd(c); A = 1.0; T = False; at = len(m.a); b = bumps if q.max() > bumps_r else None
+        if fine: P, q, W, A, T = (P, q, W, np.ones(len(P)), False) if trunk else socket(sk, on, c, P, q, W, wd); P, q, W, A = rounded(P, q, W, A)
+        tube(m, P, q, s, (tile, tile), flare if trunk else None, b, (1, 1, 1) if tint is None else tint(c), W, sk.phase[c[-1]] if hasattr(sk, "phase") else 0, 0 if trunk else r.uniform(0, 3), A, 0 if trunk or T else collar, foot=foot if trunk else 0, level=(foot if trunk else 0) if fine else None)
+        if fine and q.max() > .03:
+            new = m.a[at:]; own.update(dict.fromkeys(full[0 if trunk else 1:], np.vstack([a[:, :6] for a in new])))
+            if T and c[0] in own: weld(new, own[c[0]], sk.R[c[0]])
     return m
 
 
@@ -157,18 +191,32 @@ def straighten(sk, nt, ratio=.62):
             if sk.par[i] >= 0: v = sk.P[i] - sk.P[sk.par[i]]; sk.L[i] = sk.L[sk.par[i]] + np.linalg.norm(v); sk.dir[i] = unit(v)
 
 
+def stiffen(sk, k, rmin=.05, hold=.02, reach=.6):
+    """no bend of the main stem tighter than its thickness allows: where curvature x radius passes `k` the axis is evened out (from 1 on the inner side of the bend folds over itself); what grows on it follows, less and less over `reach` metres"""
+    c = np.array(sk.chains()[0]); q = sk.P[c].copy(); r = sk.R[c]; free = (q[:, 2] > hold) & (r > rmin); free[[0, -1]] = False; old = sk.P.copy(); limb = (sk.tag[c] != 7)[:, None]
+    for _ in range(4000):
+        a, b = q[1:-1] - q[:-2], q[2:] - q[1:-1]; la, lb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1); th = np.arccos(np.clip((a * b).sum(1) / np.maximum(la * lb, 1e-9), -1, 1)); m = np.zeros(len(q), bool); m[1:-1] = th / ((la + lb) / 2) * r[1:-1] > k; m &= free
+        if not m.any(): break
+        w = np.r_[0, lb / (la + lb), 0][:, None]; t = np.zeros_like(q); t[1:-1] = q[:-2] * w[1:-1] + q[2:] * (1 - w[1:-1]); t = (t - q) * .3; t[1:-1] -= (t[1:-1] * (u := unit(q[2:] - q[:-2]))).sum(1, keepdims=True) * u * limb[1:-1]; t[:, 2:] *= limb; q[m] += t[m]      # level (trunk) or square to the axis (limb): nodes that slide along the axis would meet
+    sk.P[c] = q; d = np.zeros_like(old); d[c] = q - old[c]; main = np.zeros(len(old), bool); main[c] = True
+    for i in sk.order:
+        if sk.par[i] >= 0:
+            if not main[i]: d[i] = d[sk.par[i]] * math.exp(-np.linalg.norm(old[i] - old[sk.par[i]]) / reach); sk.P[i] = old[i] + d[i]
+            v = sk.P[i] - sk.P[sk.par[i]]; sk.L[i] = sk.L[sk.par[i]] + np.linalg.norm(v); sk.dir[i] = unit(v)
+
+
 def set_phase(sk, C, R): sk.phase = (np.argmin(((sk.P[:, None] - C[None]) ** 2).sum(-1) / R[None] ** 2, 1) * .618) % 1
 
 
 # ---------------------------------------------------------------- broadleaf trees grown into clouds
-def broadleaf(key, H, W, trunk, r_base, n_limb, env, nclump, rad, names, mat, bark, tile, cards, per=46, step=.17, di=1.5, dk=.33, spread=(28, 58), limb=1.5, exp_tip=.0042, inner=.12, gap=.95, squash=.85, scale=(1.0, 1.35), wood=5200, flare=(.55, .30), lobes=((3, .35), (5, .25), (7, .12)), bend=.74, tint=None, w=None, curl=(-.1, .55), rmax=.012, spacing=.11, lean=.10, bumps=None, ao=(.13, 1.0, .9), rotate=0, wob=.45, center_z=None, cells=2, trop=(0, 0, .05), weight=None, field=.28, droop=0, wc=.65, sides=18, tip_n=2, z0=0.0, smooth=12, trunk_wob=.10, fork=99., nfill=0, fscale=(1.6, 2.2), nroot=0, stems=None, shade=.18, bumps_r=.06, head=None, ring=.2, lod=None, fill_names=None):
+def broadleaf(key, H, W, trunk, r_base, n_limb, env, nclump, rad, names, mat, bark, tile, cards, per=46, step=.17, di=1.5, dk=.33, spread=(28, 58), limb=1.5, exp_tip=.0042, inner=.12, gap=.95, squash=.85, scale=(1.0, 1.35), wood=5200, flare=(.55, .30), lobes=((3, .35), (5, .25), (7, .12)), bend=.74, tint=None, w=None, curl=(-.1, .55), rmax=.012, spacing=.11, lean=.10, bumps=None, ao=(.13, 1.0, .9), rotate=0, wob=.45, center_z=None, cells=2, trop=(0, 0, .05), weight=None, field=.28, droop=0, wc=.65, sides=18, tip_n=2, z0=0.0, smooth=12, trunk_wob=.10, fork=99., nfill=0, fscale=(1.6, 2.2), nroot=0, stems=None, shade=.18, bumps_r=.06, head=None, ring=.2, lod=None, fill_names=None, stiff=None, fine=True):
     r = rng_of(key); lo, hi, f = env; HC = None; (C, R, HC, HR) = heads(r, *head[:1], env, *head[1:], inner=inner, gap=gap, squash=squash) if head else (*clumps(r, nclump, env, rad, inner, gap, squash=squash, weight=weight), None, None); sk = Skeleton(); top = np.array([r.normal() * lean, r.normal() * lean, trunk]); base = np.array([0, 0, -.22]); mid = np.array([[top[0] * q ** 1.4 + r.normal() * trunk_wob * .6, top[1] * q ** 1.4 + r.normal() * trunk_wob * .6, trunk * q] for q in (.38, .7)]); tp = spline([base, (0, 0, .02), *mid, top], step); zz = np.unique(np.r_[-.22, 0, .04, .09, .16, .25, .37, .52, np.arange(.22 + ring, trunk, max(ring, trunk / 16)), trunk]); zz = zz[zz <= trunk]; tp = np.column_stack([np.interp(zz, tp[:, 2], tp[:, k]) for k in (0, 1)] + [zz]); at = sk.path(tp, tag=7); nt = len(sk.P); a0 = r.uniform(0, 6.283); limbs = []
     for i in range(n_limb):
         a = a0 + 6.283 * i / n_limb + r.normal() * .25; t = math.radians(r.uniform(*spread)); d = np.array([math.cos(a) * math.sin(t), math.sin(a) * math.sin(t), math.cos(t)]); j = max(1, at - int(r.integers(0, max(1, min(4, nt // 6))))); sk.path(wander(sk.P[j], d, limb * r.uniform(.75, 1.2), step, wob, r, (0, 0, .25)), j); limbs.append(len(sk.P) - 1)
-    A, I = cloud(C, R, r, per, squash=(1, 1, squash)); A = A[A[:, 2] > z0 + .1]; nl = len(sk.P); sk.grow(A, r, step, di, dk, first=max(1, nt - 3), trop=trop, fork=fork); sk.tag[nt:] = [0] * (len(sk.P) - nt); sk.finish(exp_tip, r_base, keep=nt, smooth=smooth); taper(sk, nt, .22); bare(sk, limbs, nt); straighten(sk, nt); cc = (lo + hi) / 2; cc[2] = cc[2] - .12 * (hi - lo)[2] if center_z is None else center_z; cr = (hi - lo) / 2; set_phase(sk, C, R)
+    A, I = cloud(C, R, r, per, squash=(1, 1, squash)); A = A[A[:, 2] > z0 + .1]; nl = len(sk.P); sk.grow(A, r, step, di, dk, first=max(1, nt - 3), trop=trop, fork=fork); sk.tag[nt:] = [0] * (len(sk.P) - nt); sk.finish(exp_tip, r_base, keep=nt, smooth=smooth); taper(sk, nt, .22); bare(sk, limbs, nt); straighten(sk, nt); stiffen(sk, stiff) if stiff else None; cc = (lo + hi) / 2; cc[2] = cc[2] - .12 * (hi - lo)[2] if center_z is None else center_z; cr = (hi - lo) / 2; set_phase(sk, C, R)
     tg = {k: r.normal() for k in range(len(C))}; tn = tint or (lambda P, k, r, h, g: np.array([.86 + .10 * h + .06 * g, .86 + .08 * h + .04 * g, .80]) * r.uniform(.82, 1.08))
     tints = lambda P, k, r: np.clip(tn(P, k, r, float(np.clip(((P - cc) / cr)[2] * .5 + .5, 0, 1)), tg[int(k)]), 0, 1); cd = leafcards(sk, C, R, names, r, cards, cc, rmax, spacing, scale, w or dict(branch=.5, out=.8, rand=.5, up=.1), curl, tints=tints, tip_n=tip_n, z0=z0, squash=(1, 1, squash)); fill(cd, C, R, cc, fill_names or names, r, nfill, fscale, tints, H=H); fd = Field(cd, field)
-    bn = blend_normals(C, R, cc, cr * (1, 1, 1.0), wc, (1, 1, squash), HC); L = Mesh(); foliage(L, cd, bn, (cells, 1), bend, fd, ao=ao, shade=shade); B = Mesh(); ph = [(k, s, r.uniform(0, 6.283)) for k, s in lobes]; rf = rootfoot(r, nroot, min(.34, r_base * 1.15), min(.30, .06 + r_base * .75), r_base * (1 + flare[0])) if nroot else None; bf = (lambda th, L, P: bumps(th, L, P) + rf(th, L, P)) if bumps and rf else rf or bumps; branches(sk, B, tile, wood, (max(sides, 24) if nroot else sides, 3), flare=(*flare, ph), bumps=bf, bumps_r=min(bumps_r, r_base * .8) if nroot else bumps_r, wind=wind_of(sk), r=r, foot=.5); occlude_bark(B, fd)
+    bn = blend_normals(C, R, cc, cr * (1, 1, 1.0), wc, (1, 1, squash), HC); L = Mesh(); foliage(L, cd, bn, (cells, 1), bend, fd, ao=ao, shade=shade); B = Mesh(); ph = [(k, s, r.uniform(0, 6.283)) for k, s in lobes]; rf = rootfoot(r, nroot, min(.34, r_base * 1.15), min(.30, .06 + r_base * .75), r_base * (1 + flare[0])) if nroot else None; bf = (lambda th, L, P: bumps(th, L, P) + rf(th, L, P)) if bumps and rf else rf or bumps; branches(sk, B, tile, wood, (max(sides, 24) if nroot else sides, 3), flare=(*flare, ph), bumps=bf, bumps_r=min(bumps_r, r_base * .8) if nroot else bumps_r, wind=wind_of(sk), r=r, foot=.5, fine=fine); occlude_bark(B, fd)
     return lower(dict(lods=[{mat: L, bark: B}], size=(H, W), sk=sk, cards=cd, clumps=(C, R), field=fd, normals=bn, r=r, crown=(cc, cr), flare=(*flare, ph)), mat, bark, tile, bend=bend, ao=ao, shade=shade, **(lod or {}))
 
 
@@ -193,16 +241,16 @@ def _(): return broadleaf("ficus_b", 6.2, 5.6, 2.05, .165, 4, ellipsoid((0, 0, 4
 
 OLIVE = ["olive0", "olive1", "olive2"]
 @tree("olive_a")
-def _(): return broadleaf("olive_a", 4.7, 4.8, 1.10, .225, 3, ellipsoid((0, 0, 3.0), 2.35, 2.2, 1.65, 1.35, 2.2), 30, (.42, .74), OLIVE, "leaf_olive", "bark_olive", .8, 3900, z0=1.45, step=.12, di=1.2, dk=.25, scale=(1.05, 1.5), nfill=70, fscale=(1.7, 2.2), nroot=7, flare=(.26, .20), bumps=flutes(((2, .6), (3, .6), (5, .5)), .21, 2.2, .75, .05, 3), bumps_r=.055, rmax=.013, spacing=.034, tint=tone_of((.72, .73, .70), (.18, .17, .16), (.05, .05, .05)), wood=6200, ring=.075, gap=1.0, spread=(28, 58), limb=1.25, wob=.95, trunk_wob=.11, sides=26, lean=.20, trop=(0, 0, .08), exp_tip=.0038, w=dict(branch=.7, out=.7, rand=.5, up=.25), wc=.72)
+def _(): return broadleaf("olive_a", 4.7, 4.8, 1.10, .225, 3, ellipsoid((0, 0, 3.0), 2.35, 2.2, 1.65, 1.35, 2.2), 30, (.42, .74), OLIVE, "leaf_olive", "bark_olive", .8, 3900, z0=1.45, step=.12, di=1.2, dk=.25, scale=(1.05, 1.5), nfill=70, fscale=(1.7, 2.2), nroot=7, flare=(.26, .20), bumps=flutes(((2, .6), (3, .6), (5, .5)), .21, 2.2, .75, .05, 3), bumps_r=.055, rmax=.013, spacing=.034, tint=tone_of((.72, .73, .70), (.18, .17, .16), (.05, .05, .05)), wood=6200, ring=.075, gap=1.0, spread=(28, 58), limb=1.25, wob=.95, trunk_wob=.11, sides=26, lean=.20, trop=(0, 0, .08), exp_tip=.0038, w=dict(branch=.7, out=.7, rand=.5, up=.25), wc=.72, stiff=.45)
 @tree("olive_b")
-def _(): return broadleaf("olive_b", 4.0, 4.1, .70, .195, 3, ellipsoid((0, 0, 2.55), 2.0, 1.95, 1.4, 1.15, 2.2), 28, (.38, .66), OLIVE, "leaf_olive", "bark_olive", .8, 3700, step=.12, di=1.15, dk=.24, scale=(1.0, 1.45), nfill=60, fscale=(1.6, 2.1), nroot=7, flare=(.28, .18), bumps=flutes(((2, .6), (3, .6), (5, .5)), .21, 2.0, .8, .05, 5), bumps_r=.055, rmax=.013, spacing=.034, tint=tone_of((.74, .75, .72), (.16, .15, .14), (.05, .05, .05)), wood=6200, ring=.075, gap=1.0, spread=(18, 44), limb=1.5, wob=1.0, trunk_wob=.09, sides=26, lean=.14, trop=(0, 0, .08), exp_tip=.0038, w=dict(branch=.7, out=.7, rand=.5, up=.25), wc=.72)
+def _(): return broadleaf("olive_b", 4.0, 4.1, .70, .195, 3, ellipsoid((0, 0, 2.55), 2.0, 1.95, 1.4, 1.15, 2.2), 28, (.38, .66), OLIVE, "leaf_olive", "bark_olive", .8, 3700, step=.12, di=1.15, dk=.24, scale=(1.0, 1.45), nfill=60, fscale=(1.6, 2.1), nroot=7, flare=(.28, .18), bumps=flutes(((2, .6), (3, .6), (5, .5)), .21, 2.0, .8, .05, 5), bumps_r=.055, rmax=.013, spacing=.034, tint=tone_of((.74, .75, .72), (.16, .15, .14), (.05, .05, .05)), wood=6200, ring=.075, gap=1.0, spread=(18, 44), limb=1.5, wob=1.0, trunk_wob=.09, sides=26, lean=.14, trop=(0, 0, .08), exp_tip=.0038, w=dict(branch=.7, out=.7, rand=.5, up=.25), wc=.72, stiff=.45)
 
 
 CAROB = ["carob0", "carob1", "carob2"]
 @tree("carob_a")
-def _(): return broadleaf("carob_a", 5.4, 7.4, 1.15, .25, 6, ellipsoid((0, 0, 2.85), 3.7, 3.5, 2.5, 1.45, 2.4), 70, (.68, 1.08), CAROB, "leaf_carob", "bark_brown", 1.0, 3950, scale=(1.05, 1.5), nfill=380, fscale=(1.45, 1.9), nroot=6, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .13, 1.9, .5, .05, 7), bumps_r=.09, ring=.09, curl=(-.1, .9), w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.015, spacing=.06, tint=tone_of((.70, .74, .66), (.16, .12, .08), (.06, .05, .03)), wood=3900, gap=.95, spread=(38, 70), limb=2.0, wob=.6, trunk_wob=.22, center_z=2.2, ao=(.25, 1.0, .9))
+def _(): return broadleaf("carob_a", 5.4, 7.4, 1.15, .25, 6, ellipsoid((0, 0, 2.85), 3.7, 3.5, 2.5, 1.45, 2.4), 70, (.68, 1.08), CAROB, "leaf_carob", "bark_brown", 1.0, 3950, scale=(1.05, 1.5), nfill=380, fscale=(1.45, 1.9), nroot=6, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .13, 1.9, .5, .05, 7), bumps_r=.09, ring=.09, curl=(-.1, .9), w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.015, spacing=.06, tint=tone_of((.70, .74, .66), (.16, .12, .08), (.06, .05, .03)), wood=3900, gap=.95, spread=(38, 70), limb=2.0, wob=.6, trunk_wob=.22, center_z=2.2, ao=(.25, 1.0, .9), stiff=.30)
 @tree("carob_b")
-def _(): return broadleaf("carob_b", 4.3, 5.2, .80, .18, 5, ellipsoid((0, 0, 2.15), 2.6, 2.45, 2.1, 1.3, 2.3), 52, (.52, .88), CAROB, "leaf_carob", "bark_brown", 1.0, 3500, scale=(.92, 1.3), nfill=280, fscale=(1.3, 1.7), nroot=5, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .13, 1.7, .5, .05, 8), bumps_r=.09, ring=.08, w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.014, spacing=.09, tint=tone_of((.72, .74, .62), (.16, .12, .06), (.07, .05, .03)), wood=3900, gap=.95, spread=(34, 70), limb=1.5, wob=.6, trunk_wob=.16, center_z=1.6, ao=(.25, 1.0, .9))
+def _(): return broadleaf("carob_b", 4.3, 5.2, .80, .18, 5, ellipsoid((0, 0, 2.15), 2.6, 2.45, 2.1, 1.3, 2.3), 52, (.52, .88), CAROB, "leaf_carob", "bark_brown", 1.0, 3500, scale=(.92, 1.3), nfill=280, fscale=(1.3, 1.7), nroot=5, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .13, 1.7, .5, .05, 8), bumps_r=.09, ring=.08, w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.014, spacing=.09, tint=tone_of((.72, .74, .62), (.16, .12, .06), (.07, .05, .03)), wood=3900, gap=.95, spread=(34, 70), limb=1.5, wob=.6, trunk_wob=.16, center_z=1.6, ao=(.25, 1.0, .9), stiff=.30)
 
 
 EUC = ["euc0", "euc1", "euc0", "euc2", "euc1", "eucb1"]; EUCB = dict(big={"euc0": "eucb0", "euc1": "eucb1", "euc2": "eucb1"})

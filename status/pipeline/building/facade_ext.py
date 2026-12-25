@@ -343,7 +343,21 @@ def build_roof(K):
     # ---- slot: set-back beam, caps of the piers
     sb = .08; hbar(tr, slot, 0, slot.L, [(-sb, zb0 + .004), (-sb + .004, zb0), (-.002, zb0), (-.002, up), (inn, up), (inn, zb1), (-sb + .004, zb1), (-sb, zb1 - .004)], "fac_panel")
     yb = float(slot.a[1]) + inn; vbar(tr, WORLD, [(x0, inn), (px1 + .0, inn), (px1 + .0, yb), (x0, yb)], ZT - .004, zb1, "fac_panel"); vbar(tr, WORLD, [(fx0, dp + .0), (fx1, dp + .0), (fx1, yb), (fx0, yb)], ZT - .004, zb1, "fac_panel")
+    slot_roof(K, slot, nd, sb, zb1 - ZT)
     proxy11(K, C, zg, zt, pj, dp, di, I0, I1, NA, z0, zn, zp, xw, xi, sW, WP, lr, ls, P, x0, pr); return C
+
+
+def slot_roof(K, slot, nd, sb, top):
+    """Roof over the topmost balcony beside the tower: a high white band just behind the light frame and a flat wooden soffit up to the panes. Not in any plan; measured with the solved cameras of two website
+    pictures (img02, slide-7): front .15 to .30 behind the glass plane, from .80 below to .12 above the deck; the brochure (p7) shows the same, p3 and img04 draw the front 1 m further back.
+    Everything is in the node of the lamps, which has no light map, and has inner sides: so the surfaces around it keep the places they have there."""
+    q, _ = slot_balcony()
+    if not q: return
+    y0, zb = .20, -.80; a, b = min(v[0] for v in q), max(v[0] for v in q); sol = solid_polys(COM, "C-pier-bal-W", "C-pier-bal-E", "C-slotframe-W", "C-slotframe-E"); E = Run(((a, y0), (b, y0))); s0, s1 = clear_span(E, .02, sol); ye = float(slot.a[1]); n = 4
+    box_ = [(a, y0), (b, y0), (b, ye), (a, ye)]; W = Kit(); one = {k: nd["lights"] for k in nd}
+    balcony(W, E, box_, sol, None, one, z_top=-.02, z_bot=zb, lights=[(a + s0 + (s1 - s0) * (i + .5) / n, LAMP_Y) for i in range(n)], key="slotroof", kerb=top, glazing=slot, deck="gravel")
+    for g in poly_diff(box_, sol): flat_poly(W.part(nd["lights"]), "fac_joint", g, -.034, False); flat_poly(W.part(nd["lights"]), "fac_joint", g, zb + .036, True)
+    graft(K, W, ZT); p = K.part(PX11, rt="proxy"); x0, x1 = a + s0, a + s1; p.prism([(x0, y0), (x1, y0), (x1, ye), (x0, ye)], ZT + zb, ZT + top, "fac_panel", "gravel", "fac_soffit"); flat(p, slot, 0, slot.L, 0, system(slot.f).glass, ZT + zb, "fac_soffit", False)
 
 
 def proxy0(K, order, NA, ws, top):

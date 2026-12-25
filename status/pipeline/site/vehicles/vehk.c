@@ -58,8 +58,8 @@ void ao(const float *P, const float *N, int n, const float *Q, const int *I, int
 
 // ------------------------------------------------------------------ renderer
 // materials: 16 floats each: r g b rough | metal coat glass(1) opacity | emission r g b | flags: 1 = checker print not used
-static v3 SUN; static int dusk_, mode_;
-static float bandh(float a) { return .05f + .035f * sinf(a * 3.1f + 1) + .03f * sinf(a * 7.7f) + .018f * sinf(a * 19.f + 2) + .012f * (sinf(a * 53) > .2f); }
+static v3 SUN; static int dusk_, mode_, flat_;
+static float bandh(float a) { return flat_ ? .08f : .05f + .035f * sinf(a * 3.1f + 1) + .03f * sinf(a * 7.7f) + .018f * sinf(a * 19.f + 2) + .012f * (sinf(a * 53) > .2f); }
 static v3 env(v3 d, float rough) {
   if (mode_ == 2) { float a = atan2f(d.y, d.x), e = asinf(clampf(d.z, -1, 1)); (void)a; float s = sinf(e * 40); return s > 0 ? V(1, 1, 1) : V(.02f, .02f, .02f); }
   float w = .02f + rough * .35f; v3 c;
@@ -83,7 +83,7 @@ static inline v3 proj(const Cam *c, v3 p) { const float *m = c->m; float x = m[0
 typedef struct { float z; int t; float u, v; } Frag;
 /** P N (nv x 3), C (nv x 4: tint, ao), I (nt x 3), M (nt material), T (material table). view: eye, target, fov, ortho height (0 = perspective). opts: 0 dusk, 1 mode (0 lit, 1 normals, 2 stripes, 3 clay, 4 ao), 2 exposure, 3 ground on, 4 sample grid, 5 lights on, 6 cull back faces */
 void render(const float *P, const float *N, const float *C, const int *I, const int *M, int nt, const float *T, const float *view, int W, int H, const float *opts, const float *sun, unsigned char *out) {
-  dusk_ = opts[0] > .5f; mode_ = (int)opts[1]; int ss = (int)opts[4], w = W * ss, h = H * ss, ground = opts[3] > .5f, cull = opts[6] > .5f; float lights = opts[5]; SUN = nrm(V(sun[0], sun[1], sun[2])); Cam cam; look(&cam, view, view + 3, view[6], w, h, view[7]); int ortho = view[7] > 0; v3 fwd = V(cam.m[8], cam.m[9], cam.m[10]);
+  dusk_ = opts[0] > .5f; mode_ = (int)opts[1]; flat_ = opts[7] > .5f; int ss = (int)opts[4], w = W * ss, h = H * ss, ground = opts[3] > .5f, cull = opts[6] > .5f; float lights = opts[5]; SUN = nrm(V(sun[0], sun[1], sun[2])); Cam cam; look(&cam, view, view + 3, view[6], w, h, view[7]); int ortho = view[7] > 0; v3 fwd = V(cam.m[8], cam.m[9], cam.m[10]);
   // sun shadow map
   int SM = 1536; float *sm = malloc(sizeof(float) * SM * SM); for (int i = 0; i < SM * SM; i++) sm[i] = 1e9f; float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f}; for (int t = 0; t < nt * 3; t++) for (int c = 0; c < 3; c++) { float x = P[I[t] * 3 + c]; if (x < lo[c]) lo[c] = x; if (x > hi[c]) hi[c] = x; }
   v3 ce = V((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2); float R = .5f * sqrtf((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2])) + .05f; v3 le = add(ce, mul(SUN, R * 2)); Cam sc; look(&sc, &le.x, &ce.x, 0, SM, SM, R * 2);
