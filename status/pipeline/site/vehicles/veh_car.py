@@ -155,7 +155,7 @@ class Car:
             PW.fine = PT.fine = sp.get("fine", (2.3, .009, 7, .0026, .007, .12)); PW.dull = sp.get("dull", 1.25 * s.R)
             for d in sp.get("pads", []): a0, a1 = d["a"]; z0, z1 = d["z"]; e, ez = d["e"] if np.ndim(d.get("e", .01)) else (d.get("e", .01),) * 2; x = dict(f=(a0 - e, a1 + e), r=(sh.t5 - a1 - e, sh.t5 - a0 + e), s=(float(sh.ts(a1)) - e, float(sh.ts(a0)) + e))[d["on"]]; PW.calm += ((x[0], z0 - ez, x[1], z1 + ez),)
         s.GW, s.GT = copy.copy(PW), copy.copy(PT)
-        if L == 0: s.GW.fine = s.GT.fine = (3.5, .03, 3, .004)
+        if L == 0: s.GW.fine = s.GT.fine = (5.0, .035, 2, .005)
         if L == 1: s.GW.fine = s.GT.fine = None
         # ---- flank ring: sides, front and rear below and outside of the outline
         low = [(t, z) for t, z in s.lower()]; ring = np.concatenate([np.array(low), Sw[::-1]]); W = Polygon(ring).buffer(0); W0 = W
@@ -256,11 +256,11 @@ class Car:
 
     def panes(s, k, PW):
         """single panes in the shell: rear window of a tailgate, side windows of a bus"""
-        sh, L, T = s.sh, k.L, s.T_; end = lambda m: (m[:, 0] > sh.t5 - 1e-4) | (m[:, 0] < 1e-4)
+        sh, L, T, q = s.sh, k.L, s.T_, k.q; end = lambda m: (m[:, 0] > sh.t5 - 1e-4) | (m[:, 0] < 1e-4)
         for n, g in s.back.items():
             v = s.sp["panes"][n]
             if L > 1: sh.skin(k, "w", g, v.get("m", "veh_glass_far"), None, off=-.003, open_=end, **T); continue
-            i, d = s.day(n, g); sh.skin(k, "w", g.difference(i), "veh_seal", None, off=-.003, **T); sh.skin(k, "w", i.difference(d), "veh_gloss_black", None, off=-.003, **T); sh.skin(k, "w", d, "veh_glass_far" if v.get("blind") else "glass_car", None if L else s.GW, off=-.0035, **T)
+            i, d = s.day(n, g); F = {**T, "bend": q(9, None), "tol": q(.0006, .0045)}; sh.skin(k, "w", g.difference(i), "veh_seal", None, off=-.003, **F); sh.skin(k, "w", i.difference(d), "veh_gloss_black", None, off=-.003, **F); sh.skin(k, "w", d, "veh_glass_far" if v.get("blind") else "glass_car", None if L else s.GW, off=-.0035, **T)
 
     def lamps(s, k, PW):
         sp, sh, q, L, T = s.sp, s.sh, k.q, k.L, s.T_
@@ -393,7 +393,7 @@ class Car:
                     k.box((0, .23, .06), (w2, .50, .15), "veh_seat", .05, k.q(1, 0), rx=5)
                     with k.at((0, -.01, .08), rx=r[3] if len(r) > 3 else 22):
                         k.box((0, 0, .29), (w2, .13, .58), "veh_seat", .05, k.q(1, 0))
-                        for x in (-w2 * .31, 0, w2 * .31): k.box((x, .005, .64), (.24, .09, .14), "veh_seat", .04, k.q(1, 0))
+                        for x in (-w2 * .31, 0, w2 * .31): k.box((x, .005, .64), (.24, .09, .14), "veh_seat", .04, k.q(1, 0) if len(c["rear"]) < 3 else 0)
             if "shelf" in sp: a, b, z = sp["shelf"]; k.box((0, (a + b) / 2, z), (2 * w - .06, a - b, .02), "veh_cabin", 0, 0)
 
     def plate(s, k, side, z, x=0.0, off=0.0, w=.520, h=.112):

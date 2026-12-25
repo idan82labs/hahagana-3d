@@ -58,5 +58,11 @@
   "what_is_missing": "Bumps, ruts and stones are below the resolution of the height sources",
   "what_we_assumed": "Relief of 1.5 to 4.5 cm by kind of ground, ruts of 2 to 5 cm in the surveyed dirt tracks, loose stones and spoil in the measured bare areas",
   "confidence": 0.6
+ },
+ {
+  "item": "Edge between the road verge and the yards of the fire station, the police and the ambulance station",
+  "what_is_missing": "The aerial pictures do not show where the higher ground of the yards ends below the walls; the outline first drawn there lay up to 1.7 m away from the walls",
+  "what_we_assumed": "The yard wall and the low wall below the police fence hold the ground: the step of up to 1.8 m lies inside the wall, on both sides the ground runs level up to it (RETAINING in pipeline/site/build_ground_data.py)",
+  "confidence": 0.75
  }
 ]

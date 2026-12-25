@@ -113,7 +113,7 @@ fn gather() {
 }
 
 // ---------------------------------------------------------------- guides of the denoiser: first surface that is neither glass nor mirror
-const LAMP = 4.0; // albedo of things that shine
+const LAMP = 8.0; // added to the roughness of things that shine: a mark for the denoiser
 fn first_hit(diffuse: vec3f, specular: vec3f, n: vec3f, rough: f32) {
   let w = lum(p_beta); let at = slot + 8u * S.slots; let a = path[at]; let b = path[at + S.slots];
   let a0 = half4(a.xy) + vec4f(p_beta * diffuse, p_beta.x * specular.x); let a1 = half4(a.zw) + vec4f(p_beta.yz * specular.yz, 0.0, rough * w); let b0 = half4(b.xy) + vec4f(vec3f(0.0), n.x * w); let b1 = half4(b.zw) + vec4f(n.yz * w, p_total * w, w);
@@ -197,7 +197,7 @@ fn arrive() -> u32 {
   if (shines) { j_shines = emitter(s, m, front); }
   let x = appearance(s, m, select(-s.ns, s.ns, front), p_width); j_look = x.look; j_ns = x.ns; let only = (S.flags >> 8u) & 7u;
   if (only != 0u) { var c = x.look.base; if (only == 2u) { c = facing() * 0.5 + 0.5; } else if (only == 3u) { c = vec3f(x.look.rough); } else if (only == 4u) { c = vec3f(f32(s.mat)); } add_light(c, vec3f(0.0), true); return END; }
-  if (shines && max3(x.look.base) < 0.02) { if (p_primary) { first_hit(vec3f(0.0), vec3f(LAMP), x.ns, 0.0); } return END; } // a black lamp reflects nothing worth following
+  if (shines && max3(x.look.base) < 0.02) { if (p_primary) { first_hit(vec3f(0.0), vec3f(0.0), x.ns, LAMP); } return END; } // a black lamp reflects nothing worth following
   if ((S.flags & REGULARIZE) != 0u && !p_specular) { j_look.rough = max(j_look.rough, 0.25); j_look.coat_rough = max(j_look.coat_rough, 0.25); }
   return SCATTER;
 }
@@ -208,7 +208,7 @@ fn scatter() -> u32 {
   let s = j_s; let ng = j_ng; let wo = -p_dir; let ns = facing();
   var b = bsdf_new(j_look, ns, ng, wo); b.cover = j_cover; let first = p_primary;
   if (first) {
-    if (j_shines) { first_hit(vec3f(0.0), vec3f(LAMP), ns, 0.0); } else { first_hit(min(b.diff + b.trans, vec3f(1.0)), min(b.spec_albedo, vec3f(1.0)), ns, max(select(j_look.rough, min(j_look.rough, j_look.coat_rough), b.p.x > 0.05), 0.045)); }
+    first_hit(min(b.diff + b.trans, vec3f(1.0)), min(b.spec_albedo, vec3f(1.0)), ns, max(select(j_look.rough, min(j_look.rough, j_look.coat_rough), b.p.x > 0.05), 0.045) + select(0.0, LAMP, j_shines));
     p_sharp = (b.p.x > 0.0 && b.coat_alpha < MIRROR) || (b.p.y > 0.0 && b.alpha < MIRROR);
   }
   if (p_bounces > select(S.bounces, S.chain, p_learn)) { return END; } // this ray only looked for light sources
@@ -255,7 +255,8 @@ fn scatter() -> u32 {
     if ((close || i + 1u == last) && sum > 0.0) {
       let up = dot(kept.dir, ng) >= 0.0; let org = select(s.p, select(s.p, s.shadow_p, j_front), up) + ng * select(-s.err, s.err, up); var dir = kept.dir; var dist = kept.dist;
       if (kept.kind == K_SHADOW && dist < FAR) { let to = s.p + dir * dist - org; let l = length(to); dir = to / l; dist = l * 0.9999 - 2.0 * s.err; } // aim at the chosen point of the lamp from the lifted origin and stop just short of it
-      enqueue(org, dist, dir, kept.c * (sum / kept_w), kept.share, kept.kind); sum = 0.0;
+      let sharp = p_sharp; if (first && i == 0u) { p_sharp = true; kept.share = vec3f(0.0); } // the sun itself is no noise: its edges are never smoothed
+      enqueue(org, dist, dir, kept.c * (sum / kept_w), kept.share, kept.kind); p_sharp = sharp; sum = 0.0;
     }
   }
   return go;

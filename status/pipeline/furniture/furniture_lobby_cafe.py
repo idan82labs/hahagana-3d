@@ -34,11 +34,11 @@ def counter():
         x0, x1 = xr + T + .004, xs - .022; xm = (x0 + xs) / 2
         o += batten_wall(x0, x1, yf, .105, ZL - T - .026, L); o.append(cbox((xm, yf - .035, 0), (xs - x0, .02, .105), BLK, 0, faces="YZ"))
         if L < 2: o += [cbox((xm, yf + .004, .098), (xs - x0, .044, .008), "bronze_dark", 0), cbox((xm, yf + .002, ZL - T - .028), (xs - x0, .012, .028), BLK, 0, faces="Y"), cbox((xm, yf + .005, ZL - T - .028), (xs - x0, .032, .006), BLK, 0, faces="YzZ")]
-        o.append(quad((xs - .02, yf + .016, ZL - T - .0015), (x0, yf + .016, ZL - T - .0015), (x0, yf + .034, ZL - T - .0015), (xs - .02, yf + .034, ZL - T - .0015), "lobby_led") if L == 2 else cbox((xm, yf + .018, ZL - T - .009), (xs - x0 - .03, .014, .009), "lobby_led", 0, faces="xXyYz"))
+        o.append(quad((xs - .02, yf + .016, ZL - T - .0015), (x0, yf + .016, ZL - T - .0015), (x0, yf + .034, ZL - T - .0015), (xs - .02, yf + .034, ZL - T - .0015), "lobby_led0") if L == 2 else cbox((xm, yf + .018, ZL - T - .009), (xs - x0 - .03, .014, .009), "lobby_led0", 0, faces="xXyYz"))
         o += slab([(-.38, 0), (yf + .012, 0), (yf + .012, ZL - T), (.10, ZL - T), (.10, ZW - .03), (-.38, ZW - .03)], xs - .020, .020, OAK, L, .002)
         # low part: apron and back panel leave knee space towards the customer
         o.append(cbox(((xs + xl - T) / 2, -.17, 0), (xl - T - xs, .02, ZA - T), OAK, 0, grain="z", key="lowback", faces="yY"))
-        if L < 2: o.append(cbox(((xs + xl - T) / 2, -.156, .0), (xl - T - xs, .008, .08), BLK, 0, faces="YZ")); o.append(cbox(((xs + xl - T) / 2, .352, ZA - T - .008), (xl - T - xs - .04, .012, .008), "lobby_led", 0, faces="xXyYz"))
+        if L < 2: o.append(cbox(((xs + xl - T) / 2, -.156, .0), (xl - T - xs, .008, .08), BLK, 0, faces="YZ")); o.append(cbox(((xs + xl - T) / 2, .352, ZA - T - .008), (xl - T - xs - .04, .012, .008), "lobby_led0", 0, faces="xXyYz"))
         # staff side: steel worktop, upstand, modules
         xa, xb = xr + T, xs - .02; o.append(cbox(((xa + xs) / 2 - .001, -.1475, ZW - .03), (xs - xa + .006, .505, .03), ST, be)); o.append(cbox(((xa + xb) / 2, .105, ZW), (xb - xa, .010, ZL - T - ZW), ST, 0, faces="yY" if L else "xXyYz")); o.append(cbox(((xa + xb) / 2, -.30, 0), (xb - xa, .02, .10), BLK, 0, faces="yZ")); n = 5; w = (xb - xa) / n
         if L == 2: o.append(quad((xa, -.375, .10), (xb, -.375, .10), (xb, -.375, ZW - .03), (xa, -.375, ZW - .03), "laminate_dark"))
@@ -109,13 +109,13 @@ def backbar():
             cx, sw = s * (W / 3 + .0), W / 3 - .05
             for k, z in enumerate((1.50, 1.88, 2.26)):
                 o.append(cbox((cx, yb + .165, z), (sw, .270, .032), OAK, .002 if L == 0 else 0, grain="x", key=("s", s, k), faces="YzZ" if L == 2 else "xXyYzZ"))
-                if L < 2: o.append(cbox((cx, yb + .260, z - .007), (sw - .04, .012, .007), "lobby_led", 0, faces="xXyYz"))
+                if L < 2: o.append(cbox((cx, yb + .260, z - .007), (sw - .04, .012, .007), "lobby_led0", 0, faces="xXyYz"))
                 if L == 0: o += [cbox((cx + q * (sw / 2 + .0032), yb + .15, z - .010), (.006, .24, .046), BLK, 0) for q in (-1, 1)]
         # chalk board in the middle with a picture light
         bw, bh = 1.40, .853; z0 = 1.585
         if L < 2:
             from furniture_lobby_walls import frame
-            o.append(frame(bw + .06, bh + .06, .034, .030, OAK, L, 0, .0015).move(0, yb + .030, z0 - .03)); o.append(tube([(-.50, yb + .10, z0 + bh + .062), (.50, yb + .10, z0 + bh + .062)], .013, BLK, (10, 6)[L])); o.append(quad((.47, yb + .098, z0 + bh + .0485), (-.47, yb + .098, z0 + bh + .0485), (-.47, yb + .106, z0 + bh + .0495), (.47, yb + .106, z0 + bh + .0495), "lobby_led").flip()); o += [tube([(x, yb + .046, z0 + bh + .026), (x, yb + .046, z0 + bh + .062), (x, yb + .10, z0 + bh + .062)], .006, BLK, (6, 4)[L]) for x in (-.40, .40)]     # arms stand on the frame
+            o.append(frame(bw + .06, bh + .06, .034, .030, OAK, L, 0, .0015).move(0, yb + .030, z0 - .03)); o.append(tube([(-.50, yb + .10, z0 + bh + .062), (.50, yb + .10, z0 + bh + .062)], .013, BLK, (10, 6)[L])); o.append(quad((.47, yb + .098, z0 + bh + .0485), (-.47, yb + .098, z0 + bh + .0485), (-.47, yb + .106, z0 + bh + .0495), (.47, yb + .106, z0 + bh + .0495), "lobby_led0").flip()); o += [tube([(x, yb + .046, z0 + bh + .026), (x, yb + .046, z0 + bh + .062), (x, yb + .10, z0 + bh + .062)], .006, BLK, (6, 4)[L]) for x in (-.40, .40)]     # arms stand on the frame
             o.append(cbox((0, yb + .024, z0 - .02), (W / 3 - .03, .010, .03), BLK, 0)); o.append(cbox((0, yb + .024, z0 + bh - .02), (W / 3 - .03, .010, .03), BLK, 0))
         o.append(pic(-bw / 2, bw / 2, z0, z0 + bh, yb + (.0425 if L < 2 else .05), "chalk_wide", "lobby_chalk"))
         # goods; viewer's left = +x
@@ -161,8 +161,8 @@ def fridge():
         S_ = [(.735, .50, -.085), (1.015, .42, -.125)]
         for z, d, c in S_:
             r = [(-W / 2 + .03, c - d / 2), (W / 2 - .03, c - d / 2), (W / 2 - .03, c + d / 2), (-W / 2 + .03, c + d / 2)]; o += hglass(r, z, "glass_retail", 2, .2) if L < 2 else [cbox((0, c, z - .006), (W - .06, d, .008), "lobby_glass_edge", 0)]
-            if L < 2: o.append(cbox((0, c + d / 2 + .004, z - .012), (W - .06, .008, .030), "alu_silver", .001 if L == 0 else 0)); o.append(cbox((0, c + d / 2 - .010, z - .017), (W - .10, .012, .006), "lobby_led", 0, faces="xXyYz")); o.append(cbox((0, c + d / 2 - .010, z - .011), (W - .10, .016, .002), "alu_silver", 0, faces="xXyYzZ" if L == 0 else "yYzZ")); o += [cbox((s * (W / 2 - .020), c, z - .020), (.012, d, .012), BLK, 0) for s in (-1, 1)]
-        o.append(cbox((0, yf - .045, zt - .010), (W - .08, .020, .010), "lobby_led", 0, faces="xXyYz"))
+            if L < 2: o.append(cbox((0, c + d / 2 + .004, z - .012), (W - .06, .008, .030), "alu_silver", .001 if L == 0 else 0)); o.append(cbox((0, c + d / 2 - .010, z - .017), (W - .10, .012, .006), "lobby_led0", 0, faces="xXyYz")); o.append(cbox((0, c + d / 2 - .010, z - .011), (W - .10, .016, .002), "alu_silver", 0, faces="xXyYzZ" if L == 0 else "yYzZ")); o += [cbox((s * (W / 2 - .020), c, z - .020), (.012, d, .012), BLK, 0) for s in (-1, 1)]
+        o.append(cbox((0, yf - .045, zt - .010), (W - .08, .020, .010), "lobby_led0", 0, faces="xXyYz"))
         # goods: deck = cakes and tarts, middle = croissants and muffins, top = sandwiches and cookies
         if L == 2:                                                                # mean colours of tray and pastries, so that nothing jumps when the level changes
             for x_, r, h, c in ((.46, .115, .088, "#5a3320"), (.14, .115, .072, "#efe7d4")): o += at([lathe([(r, 0), (r, h), (0, h)], 7, "lobby_prop_matte", sa=50).tint(c), lathe([(.142, .002), (0, .002)], 7, "ceramic_white")], x_, .10, zd + .010)
@@ -194,10 +194,10 @@ def shop_shelf():
             if L < 2:
                 o += [cbox((s * X, 0, z), (t, D - 2 * t, t), BLK, 0, faces="xXzZ") for z in (.045, H - t)]; o += [lathe([(.011, 0), (.012, .003), (0, .003)], 8, "plastic_black").move(s * X, q * Y, -.0) for q in (-1, 1)] if 0 else []
         o += [cbox((0, q * Y, H - t), (W - 2 * t, t, t), BLK, 0, faces="yYzZ") for q in (-1, 1)]
-        if L < 2: o.append(cbox((0, -Y, .045), (W - 2 * t, t, t), BLK, 0, faces="yYzZ")); o.append(cbox((0, Y - .022, H - .031), (W - .08, .012, .007), "lobby_led", 0, faces="xXyYz"))
+        if L < 2: o.append(cbox((0, -Y, .045), (W - 2 * t, t, t), BLK, 0, faces="yYzZ")); o.append(cbox((0, Y - .022, H - .031), (W - .08, .012, .007), "lobby_led0", 0, faces="xXyYz"))
         for i, z in enumerate(Z):
             o.append(cbox((0, 0, z), (W - 2 * t - .002, D - .012, .028), OAK, .002 if L == 0 else 0, grain="x", key=("rs", i)))
-            if L < 2 and i: o.append(cbox((0, D / 2 - .040, z - .007), (W - .10, .012, .007), "lobby_led", 0, faces="xXyYz"))
+            if L < 2 and i: o.append(cbox((0, D / 2 - .040, z - .007), (W - .10, .012, .007), "lobby_led0", 0, faces="xXyYz"))
         z = [v + .028 for v in Z]; P = min(2, L * 2)
         if L == 2: o += [block(.19, .53, 0, .27, z[0], .26, "#c0aa86"), block(-.32, .08, 0, .20, z[0], .27, "#b3aa96"), block(-.55, -.31, 0, .26, z[0], .16, "#e8e1d3"), block(.22, .52, .02, .26, z[1], .17, "#b9ad98"), block(-.13, .17, .02, .26, z[1], .14, "#a39a8b"), block(-.50, -.20, .02, .26, z[1], .20, "#a98a72"), block(.16, .52, .03, .15, z[2], .08, "#a9ab97"), block(-.36, .11, .03, .16, z[2], .09, "#ddd8cb"), block(-.52, -.39, .0, .12, z[2], .24, "#b5673f"), block(.28, .53, .02, .17, z[3], .24, "#6d6558"), block(-.13, .10, .02, .30, z[3], .04, "#d9d2c4"), block(-.52, -.19, .02, .12, z[3], .11, "#8a7a66"), block(.05, .26, .02, .19, z[4], .25, "#dcd5c8"), block(-.47, -.17, -.09, .05, z[4], .36, "#8d8577")] + at(pot_plant(2, .075, .13, 0, "rp"), .43, .05, z[4]); return o
         # viewer's left = +x

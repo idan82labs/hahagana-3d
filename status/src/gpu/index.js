@@ -52,7 +52,7 @@ export async function create(ctx) {
       const { head, parts } = await drain(pack(collect(ctx), { ...v, height: canvas.height }, { triangles: +params?.get('gputri') || t.triangles, around: true, app: params?.get('gpulook') !== '0' })); mark('pack'); const pics = await drain(readTextures(ctx, head.sets, +params?.get('gputex') || t.textures)); mark('pictures'); w.light = light(); let at = 0;
       const q = { head, blob: new Blob(parts), textures: { list: pics.map(({ px, ...e }) => { const o = { ...e, at }; at += px.length; return o; }), blob: new Blob(pics.map(e => e.px)) }, sky: await drain(sky(t)), noise: await noise() }; await wait(0); same();
       const { layout, stats, buffers } = await B.call('build', q); mark('build'); same(); const r = await A.call('scene', { head, textures: q.textures, sky: q.sky, noise: q.noise, layout, stats, buffers }, buffers); mark('upload'); same();
-      const span = G.uCamPos.value.length(); w.reach = head.stats.here >= 0 ? 2.5 : Math.max(3, .12 * span); w.pixels = Math.max(2e5, (budget - r.bytes - r.fixed) / 92); world = w; Object.assign(self.stats, { scene: { ...stats, ...head.stats }, memory: r.bytes, times });
+      const span = G.uCamPos.value.length(); w.reach = head.stats.here >= 0 ? 2.5 : Math.max(3, .12 * span); w.pixels = Math.max(2e5, (budget - r.bytes - r.fixed) / 92); world = w; Object.assign(self.stats, { scene: { ...head.stats, ...stats }, memory: r.bytes, times });
     } catch (e) { if (e !== w) throw e; } finally { if (loading === w) loading = null; }
   }
   async function relight() {

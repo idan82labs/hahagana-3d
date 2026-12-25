@@ -55,7 +55,7 @@ def led_profile(path, up, L, led="inner", closed=False, w=.024, h=.040, ul=None)
     else: sec = [(a - g, -c), (a, -c), (a, c), (-a, c), (-a, -c), (-a + g, -c)]; strip = [(-a + g, -c + d), (a - g, -c + d)]; lips = [[(-a + g, -c), (-a + g, -c + d)], [(a - g, -c + d), (a - g, -c)]]
     sec = sec if led == "outer" or led == "down" else sec[::-1]; strip = strip if led != "inner" else strip
     o = []
-    for q, m in [(sec, G), (strip, "lobby_led")] + ([(l, G) for l in lips] if L == 0 else []):
+    for q, m in [(sec, G), (strip, "lobby_led0")] + ([(l, G) for l in lips] if L == 0 else []):
         p = sweep(path, q, m, closed=closed, sec_closed=False, up=up, sa=30); o.append(p)
     if not closed:
         T, S, U, _ = frames(path, False, up)
@@ -77,7 +77,7 @@ def chandelier():
             n = ((112, 88, 68), (44, 36, 28), (16, 12, 0))[L][i]
             if not n: continue
             P, up = ring_path(R, n, tl, az, np.array(c))
-            if L == 2: q = np.array([(-.012, -.02), (.012, -.02), (.012, .02), (-.012, .02)]); o.append(sweep(P, q[[1, 2, 3]] if 1 else q, G, closed=True, sec_closed=False, up=up)); o.append(sweep(P, [(-.012, .02), (-.012, -.02)], "lobby_led", closed=True, sec_closed=False, up=up)); continue
+            if L == 2: q = np.array([(-.012, -.02), (.012, -.02), (.012, .02), (-.012, .02)]); o.append(sweep(P, q[[1, 2, 3]] if 1 else q, G, closed=True, sec_closed=False, up=up)); o.append(sweep(P, [(-.012, .02), (-.012, -.02)], "lobby_led0", closed=True, sec_closed=False, up=up)); continue
             o += led_profile(P, up, L, led, True); top = np.argsort(-P[:, 2]); k0 = top[0]
             for f in (0, .26, .74): hang.append(P[(k0 + int(f * n)) % n] + (0, 0, .012))
         for a, c in bars:

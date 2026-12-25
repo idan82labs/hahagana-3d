@@ -58,7 +58,7 @@ def staff(L, CX=CX, yb=-.545):
         for i, (z, h) in enumerate(((.066, .298), (.368, .164), (.536, .164)) if L == 0 else ((.066, .634),)): o.append(cbox((x, -.349, z), (.444, .018, h), N, .002, grain=0, key=f"dr{sx}{i}")); o.append(cbox((x, -.3635, z + h - .034), (.16, .012, .012), G, .002)) if L == 0 else None
     if L == 0:
         for x in (-.47, .47): o.append(lathe([(.033, .742), (.031, .7455), (.022, .7455), (.021, .7435), (0, .7435)], 20, "metal_black").move(x, .10))
-    o.append(sweep([(CX - .02, .175, 1.074), (-CX + .02, .175, 1.074)], [(-.004, -.004), (.004, -.004), (.004, .004), (-.004, .004)], "lobby_led"))   # task light under the shelf edge
+    o.append(sweep([(CX - .02, .175, 1.074), (-CX + .02, .175, 1.074)], [(-.004, -.004), (.004, -.004), (.004, .004), (-.004, .004)], "lobby_led0"))   # task light under the shelf edge
     for x in (-.75, .75): o += group(workplace(L), lambda p: p.move(x, .050, .742))
     return o
 
@@ -70,12 +70,12 @@ def lobby_desk():
         # stone shell: underside return, face, eased top edge, narrow ledge, drop into the light groove
         if L < 2:
             Q, off = stations(P, joints if L == 0 else [], .0022, .0016); sec = fillet([(-.05, .058), (0, .058), (0, 1.1), (-.024, 1.1), (-.024, 1.082)], [0, .003, .004, .0015, 0], (3, 1)[L]); o.append(sweep(Q, sec, T, sec_closed=False, sa=35, off=off))
-        else: o += [sweep(P, [(0, .055), (0, 1.1), (-.03, 1.1)], T, sec_closed=False), sweep(P, [(-.02, .010), (-.02, .056)], "lobby_led", sec_closed=False)]
+        else: o += [sweep(P, [(0, .055), (0, 1.1), (-.03, 1.1)], T, sec_closed=False), sweep(P, [(-.02, .010), (-.02, .056)], "lobby_led0", sec_closed=False)]
         if L == 2:
             o += flat(prism(u_plate(L, .036, CY), [(0, 1.1), (0, H)], T, T)); o.append(cbox((0, -.12, .70), (2 * CX, .6, .04), N, 0)); o.append(cbox((0, .30, 0), (2 * CX, .3, 1.09), N, 0, faces="y")); o += group(logo(.56, .014, L=2, **mark), lambda p: p.move(1.04, D / 2, .5)); return o + [q for x in (-.75, .75) for q in group(workplace(2), lambda p: p.move(x, .050, .742))]
         # light line under the top, brass trim, LED band in the shadow gap, brass foot
-        o.append(sweep(P, [(-.036, 1.084), (-.036, 1.1115)], "lobby_led", sec_closed=False)); o.append(sweep(P, [(-.024, 1.084), (-.036, 1.084)], T, sec_closed=False).flip() if 0 else sweep(P, [(-.022, 1.0835), (-.038, 1.0835)], T, sec_closed=False))
-        o.append(sweep(P, fillet([(-.06, .0455), (-.003, .0455), (-.003, .0585)], [0, .001, 0], 1), G, sec_closed=False)); o.append(sweep(P, [(-.028, .012), (-.028, .0415)], "lobby_led", sec_closed=False))
+        o.append(sweep(P, [(-.036, 1.084), (-.036, 1.1115)], "lobby_led0", sec_closed=False)); o.append(sweep(P, [(-.024, 1.084), (-.036, 1.084)], T, sec_closed=False).flip() if 0 else sweep(P, [(-.022, 1.0835), (-.038, 1.0835)], T, sec_closed=False))
+        o.append(sweep(P, fillet([(-.06, .0455), (-.003, .0455), (-.003, .0585)], [0, .001, 0], 1), G, sec_closed=False)); o.append(sweep(P, [(-.028, .012), (-.028, .0415)], "lobby_led0", sec_closed=False))
         o.append(sweep(P, fillet([(-.013, 0), (-.013, .012), (-.05, .012)], [0, .0015, 0], (2, 1)[L]), G, sec_closed=False)); o.append(sweep(P, [(-.028, .0415), (-.05, .0458)], "metal_black", sec_closed=False))
         # transaction top (stone, eased edge, overhangs the light groove by 6 mm)
         o += flat(prism(u_plate(L, .030, CY), [(.002, 1.1085), (0, 1.1105), (0, H - .003), (.003, H)] if L == 0 else [(0, 1.1085), (0, H)], T, T, T, sa=30))
@@ -93,9 +93,9 @@ def lobby_desk_dark():
         o.append(sweep(P, fillet([(YF, 1.07), (YF, H), (.075, H), (.075, H - .0115), (YF - .04, H - .0115), (YF - .04, 1.07)], [r, r, r, 0, 0, r], (2, 1, 1)[L], True) if L < 2 else [(YF, 1.07), (YF, H), (.075, H), (.075, 1.07)], B, caps=False))
         slab = cbox((0, YF - .045, ZP), (2 * xi - .010, .020, 1.064 - ZP), M, (.0015, 0, 0)[L], key="slab", faces="xXYzZ" if L < 2 else "Y"); o.append(slab)
         if L == 2:
-            o.append(cbox((0, YF - .05, .0), (2 * xi, .02, .05), B, 0, faces="Y")); o.append(cbox((0, YF - .05, .05), (2 * xi, .02, .035), "lobby_led", 0, faces="Y")); o.append(cbox((0, -.195, .70), (2 * xi, .57, .04), N, 0)); o.append(cbox((0, .225, 0), (2 * xi, .3, 1.07), N, 0, faces="y")); o += group(logo(.80, .014, L=2), lambda p: p.move(0, YF - .035, .29)); return o + [q for x in (-.75, .75) for q in group(workplace(2), lambda p: p.move(x, -.025, .742))]
+            o.append(cbox((0, YF - .05, .0), (2 * xi, .02, .05), B, 0, faces="Y")); o.append(cbox((0, YF - .05, .05), (2 * xi, .02, .035), "lobby_led0", 0, faces="Y")); o.append(cbox((0, -.195, .70), (2 * xi, .57, .04), N, 0)); o.append(cbox((0, .225, 0), (2 * xi, .3, 1.07), N, 0, faces="y")); o += group(logo(.80, .014, L=2), lambda p: p.move(0, YF - .035, .29)); return o + [q for x in (-.75, .75) for q in group(workplace(2), lambda p: p.move(x, -.025, .742))]
         o.append(cbox((0, YF - .064, 0), (2 * xi, .014, 1.075), "metal_black", 0, faces="Y"))                                # dark recess around the slab
-        o.append(cbox((0, YF - .0515, .050), (2 * xi - .02, .011, .034), "lobby_led", 0, faces="YzZ")); o.append(cbox((0, YF - .043, 0), (2 * xi, .020, .036), B, (.002, 0)[L], faces="YZ" if L else "xXyYzZ"))
+        o.append(cbox((0, YF - .0515, .050), (2 * xi - .02, .011, .034), "lobby_led0", 0, faces="YzZ")); o.append(cbox((0, YF - .043, 0), (2 * xi, .020, .036), B, (.002, 0)[L], faces="YZ" if L else "xXyYzZ"))
         o += group(staff(L, xi - .018, -.408), lambda p: p.move(0, -.075, 0))
         o += group(logo(.80, .020, L=L), lambda p: p.move(0, YF - .0355, .29)); return o
     make("lobby_desk_dark", b, note="extra: straight desk of brochure p12, brown marble in a bronze frame; visitor side with gold logo = +y, staff sit at -y (worktop z=0.74, top z=1.12); warm light line under the stone; two workplaces with monitors are part of the model", extra=dict(name_en="Reception desk, brown marble", name_he="דלפק קבלה, שיש חום"))

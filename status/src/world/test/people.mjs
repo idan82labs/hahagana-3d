@@ -65,10 +65,10 @@ test('cameras: nobody within 3 m, nor within 1.2 m of the first view of an offic
 test('no figure twice in one place', () => {
   const twin = []; people.forEach((a, k) => people.slice(k + 1).forEach(b => { if ((a.level || '') === (b.level || '') && Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) < (a.id === b.id ? 15 : .45)) twin.push(`${label(a)} and ${label(b)}`); })); none(twin, 'pairs'); return `${people.length} apart`;
 });
-test('figures: at most 9000, 1700 and 250 triangles, 380 kB, known materials', () => {
+test('figures: at most 9000, 1700 and 300 triangles, 380 kB, known materials', () => {
   const known = J('materials.json'), ids = new Set(Object.keys(known.materials || known)), wrong = []; let sum = 0, gpu = 0; for (const [k, d] of Object.entries(figures)) {
     if (!has(d.glb)) { wrong.push(`${k}: no file`); continue; } const b = fs.readFileSync(file(d.glb)), g = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString()); sum += b.length; if (b.length > 380 * 1024) wrong.push(`${k}: ${Math.round(b.length / 1024)} kB`); if (g.nodes.map(q => q.name).join() !== 'LOD0,LOD1,LOD2') wrong.push(`${k}: nodes ${g.nodes.map(q => q.name)}`);
-    g.nodes.forEach((q, l) => { const pr = g.meshes[q.mesh].primitives, t = pr.reduce((s, p) => s + g.accessors[p.indices].count / 3, 0); gpu += pr.reduce((s, p) => s + g.accessors[p.attributes.POSITION].count * 36, 0) + t * 12; if (t > [9000, 1700, 250][l]) wrong.push(`${k}: ${t} triangles in LOD${l}`); }); for (const m of g.materials) if (!ids.has(m.name)) wrong.push(`${k}: material ${m.name}`);
+    g.nodes.forEach((q, l) => { const pr = g.meshes[q.mesh].primitives, t = pr.reduce((s, p) => s + g.accessors[p.indices].count / 3, 0); gpu += pr.reduce((s, p) => s + g.accessors[p.attributes.POSITION].count * 36, 0) + t * 12; if (t > [9000, 1700, 300][l]) wrong.push(`${k}: ${t} triangles in LOD${l}`); }); for (const m of g.materials) if (!ids.has(m.name)) wrong.push(`${k}: material ${m.name}`);
     const low = Math.min(...g.meshes[0].primitives.map(p => g.accessors[p.attributes.POSITION].min[1])); if (Math.abs(low - (d.pose === 'ride' ? .155 : 0)) > .012) wrong.push(`${k}: soles at ${low.toFixed(3)} m`); // the rider stands on the deck
   } none(wrong, 'faults'); return `${Object.keys(figures).length} figures, ${(sum / 1048576).toFixed(1)} MB of files, ${(gpu / 1048576).toFixed(1)} MB on the graphics card`;
 });

@@ -68,12 +68,12 @@ Checked against the code on 24 December. "Partly" names the approximation.
 |---|---|
 | Plan of the ground floor, lobby and shops | built from the pictures on brochure pages 11 to 14 and the lines of the floors above |
 | Plan of the roof | built from the pictures on pages 4 and 5 |
-| Car park: levels, entrance, ramp | not modelled; nothing shows where the ramp meets the road |
+| Car park: levels, entrance, ramp | a two-lane ramp at the rear corner, where the 2026 aerial photo shows a lane into the pit (own proposal); the parking levels are not modelled |
 | Sections, ceiling heights, material specification | assumed: 2.95 m clear height in the offices, finishes after the pictures |
 | Dimensions on floors 1 and 6 to 10 | scaled from the drawings, checked against the printed areas |
 | Furniture and office numbers on floor 1 | own proposal |
 
-Contradictions in the material, and what the model follows: the pictures show 9 office floors, plans and text 10 (plans). The text names 7 lifts, the typical floor has 5 (plans). The north arrow of the brochure is wrong (map). The pictures draw the plot about 3 m longer than it is (survey).
+Contradictions in the material, and what the model follows: the pictures show 9 office floors, plans and text 10 (plans). The text names 7 lifts, the typical floor has 5 (plans). The north arrow of the brochure is wrong (map). The pictures draw the plot about 3 m longer than it is (survey). They also disagree on the roof over the topmost street balcony, which is in no plan: four show its front 15 to 30 cm behind the façade line, two about a metre further back (the four).
 
 Every single assumption, with its confidence, is in `data/gaps.json` and in the application under "About the model".
 

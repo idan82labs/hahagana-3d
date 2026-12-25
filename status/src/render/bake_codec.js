@@ -8,6 +8,11 @@ export async function unpack(module, parts) {
   parts.forEach((p, i) => new Uint8Array(w.memory.buffer).set(new Uint8Array(p), at[i])); new Uint32Array(w.memory.buffer, list, parts.length * 2).set(parts.flatMap((p, i) => [at[i], p.byteLength]));
   const size = w.unpack(list, parts.length, out); if (!size) throw new Error('not a light map'); const [px, channels] = new Uint32Array(w.memory.buffer, out, 2); return { size, channels, data: w.memory.buffer.slice(px, px + size * size * channels) };
 }
+/** light volume (volume.lm) → the bytes that mat_bake.js describes */
+export async function unpackVolume(module, file) {
+  const { exports: w } = await WebAssembly.instantiate(module), at = w.room(file.byteLength), out = w.room(4); new Uint8Array(w.memory.buffer).set(new Uint8Array(file), at);
+  const n = w.volume(at, file.byteLength, out); if (!n) throw new Error('not a light volume'); const [px] = new Uint32Array(w.memory.buffer, out, 1); return w.memory.buffer.slice(px, px + n);
+}
 
 const spawn = (url, module) => new Promise((ok, no) => {
   let w; try { w = new Worker(url, { type: 'module', name: 'bake' }); } catch (e) { return no(e); }
@@ -15,7 +20,8 @@ const spawn = (url, module) => new Promise((ok, no) => {
 });
 
 /** man: manifest.json. A level has { lm: { size, low, A: [file of the small map, the next doubling, …], B } }
- *  loadMap(level, variant, size) → { width, height, layers: T0 … T3 as RGBA8, rows from v = 0 up }; `size` = lm.low, twice that, … or lm.size */
+ *  loadMap(level, variant, size) → { width, height, layers: T0 … T3 as RGBA8, rows from v = 0 up }; `size` = lm.low, twice that, … or lm.size
+ *  loadVolume(man.volume) → ArrayBuffer, whether the file is packed (volume.lm) or not (volume.bin) */
 export function createBakeLoader(assets, man, base = 'assets/bake/') {
   let ready = null, worker = null, seq = 0; const open = new Map();
   const start = async () => {
@@ -24,11 +30,16 @@ export function createBakeLoader(assets, man, base = 'assets/bake/') {
     if (worker) { worker.onmessage = ({ data: m }) => { const p = open.get(m.id); open.delete(m.id); if (p) m.error ? p[1](new Error(m.error)) : p[0](m); }; worker.onerror = e => { for (const p of open.values()) p[1](new Error(e.message || 'worker failed')); open.clear(); }; }
     return module;
   };
+  const ask = m => new Promise((ok, no) => { open.set(++seq, [ok, no]); worker.postMessage({ id: seq, ...m }); });
   return {
     async loadMap(level, variant, size) {
       const d = man.lightmaps[level].lm, files = (d[variant] || d.A).slice(0, 1 + Math.round(Math.log2(size / d.low))), [module, ...parts] = await Promise.all([ready ??= start(), ...files.map(f => assets.bin(base + f))]);
-      const r = worker ? await new Promise((ok, no) => { open.set(++seq, [ok, no]); worker.postMessage({ id: seq, parts }); }) : await unpack(module, parts), n = r.size * r.size * 4;
+      const r = worker ? await ask({ parts }) : await unpack(module, parts), n = r.size * r.size * 4;
       return { width: r.size, height: r.size, layers: Array.from({ length: r.channels / 4 }, (_, i) => new Uint8Array(r.data, i * n, n)) };
+    },
+    async loadVolume(v) {
+      const raw = assets.bin(base + v.file); if (!v.packed) return raw;
+      const [module, file] = await Promise.all([ready ??= start(), raw]); return worker ? (await ask({ volume: file })).data : unpackVolume(module, file);
     },
     dispose() { worker?.terminate(); worker = ready = null; },
   };
@@ -37,6 +48,6 @@ export function createBakeLoader(assets, man, base = 'assets/bake/') {
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   let module; self.onmessage = async ({ data: m }) => {
     if (m.module) { module = m.module; self.postMessage({ id: 0 }); return; }
-    try { const r = await unpack(module, m.parts); self.postMessage({ id: m.id, ...r }, [r.data]); } catch (e) { self.postMessage({ id: m.id, error: String(e?.message || e) }); }
+    try { const r = m.volume ? { data: await unpackVolume(module, m.volume) } : await unpack(module, m.parts); self.postMessage({ id: m.id, ...r }, [r.data]); } catch (e) { self.postMessage({ id: m.id, error: String(e?.message || e) }); }
   };
 }

@@ -18,12 +18,6 @@
   "confidence": 0.75
  },
  {
-  "item": "Entrance to the underground car park",
-  "what_is_missing": "No plan, render or photo shows where the ramp meets the road",
-  "what_we_assumed": "Not modelled: the kerb runs through. Likely places are the local road NE or the yard side SE",
-  "confidence": 0.3
- },
- {
   "item": "Rear and SE side of the plot",
   "what_is_missing": "Lawn, balustrade and terrace behind the building appear only in one render at eye level; the levels towards the yard are unknown",
   "what_we_assumed": "Terrace 3-6 m deep with glass balustrade, lawn falling evenly to the sidewalk (2 m) and to the yard (0.2-1.8 m); the boundary with the yard follows the fence on the 2026 photo",

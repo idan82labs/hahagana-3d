@@ -154,11 +154,12 @@ def proxy(K, R):
         q = item(COM, "solids", i)
         if q: proxy_box(K, PX, q["poly"], 0, HS, m)
     B, w = item(COM, "rooms", "C-balcony-asg"), item(COM, "walls", "C-rail-wing"); q, rl = slot_balcony()
-    for poly, rail, zb, m, g in ((q, rl, PF["slot_balconies"]["slab_band_rel"][0], "fac_panel", "SW_slot"), (B and B["poly"], w and (w["a"], w["b"]), -.5, "fac_soffit_dark", "NE_wing")):
+    for poly, rail, zb, m, g in ((q, rl, PF["slot_balconies"]["slab_band_rel"][0] + .02, "fac_panel", "SW_slot"), (B and B["poly"], w and (w["a"], w["b"]), -SLAB - .012, "fac_soffit_dark", "NE_wing")):   # zb: height of the soffit as drawn, else the top of the panes mirrors the sky
         if not poly or not rail: continue
         flat(p, R[g], 0, R[g].L, 0, system(R[g].f).glass, zb, "fac_soffit", False)                                          # up to the panes, else they mirror the back of the slab
         p.prism(poly, zb, -.015, m, "deck_porcelain", "fac_soffit"); r = Run(rail); pane(p, r, 0, r.L, .05, 1.08, 0, "glass_balustrade", 3, ("px",)); rect(p, r, 0, r.L, 1.06, 1.10, -.02, "alu_dark"); rect(p, r, 0, r.L, 1.06, 1.10, .02, "alu_dark", False)
     if q: y0 = min(v[1] for v in q); r = Run(((min(v[0] for v in q), y0), (max(v[0] for v in q), y0))); rect(p, r, 0, r.L, -.14, -.03, -.012, "led_white")
+    if B: xm = max(v[0] for v in B["poly"]); ys = [v[1] for v in B["poly"] if abs(v[0] - xm) < .01]; p.prism([(xm - .3, min(ys)), (xm - .08, min(ys)), (xm - .08, max(ys)), (xm - .3, max(ys))], -.5, -SLAB - .012, "fac_beam", None, "fac_beam")   # beam behind the white edge
     for i, xl in (("C-slotframe-W", None), ("C-pier-bal-E", PF["main_block_frame"]["left_x"])):
         q = item(COM, "solids", i)
         if q: yf = min(v[1] for v in q["poly"]) if xl is None else -PF["main_block_frame"]["projection"]; xc = sum(xl) / 2 if xl else sum((min(v[0] for v in q["poly"]), max(v[0] for v in q["poly"]))) / 2 - .03; rect(p, Run(((xc - .055, yf), (xc + .055, yf))), 0, .11, 0, HS, -.012, "led_white")

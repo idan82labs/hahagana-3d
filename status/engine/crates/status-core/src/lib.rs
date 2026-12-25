@@ -1,13 +1,11 @@
-//! Heavy work of the page that has nothing to do with ray tracing: culling of the instances, noise tables, maps, merging of geometry.
+//! Heavy work of the page that has nothing to do with ray tracing: culling of the instances, noise tables, maps.
 //! No imports, plain numbers and addresses: `src/core/native.js` can start as many copies of the module as it likes, one on the main thread for what a frame waits for and
 //! others in workers. Every function gives the same result as the JavaScript that it replaces and that stays for browsers without WebAssembly (tests: src/core/test).
 pub mod ceil;
-pub mod coarse;
 pub mod four;
 pub mod instances;
 pub mod js;
 pub mod maps;
-pub mod merge;
 pub mod noise;
 use std::alloc::{alloc_zeroed, dealloc, Layout};
 

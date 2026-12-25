@@ -31,9 +31,15 @@
  },
  {
   "item": "Front edge of the slot balconies",
-  "what_is_missing": "The plan draws the slab edge behind the slot frame",
-  "what_we_assumed": "Edge and balustrade flush with the front of the frame, as in every render",
-  "confidence": 0.8
+  "what_is_missing": "The plans draw the edge 30 cm behind the front of the light frame, some pictures seem to show it flush with it",
+  "what_we_assumed": "As in the plans: edge of the slab 7.5 cm and railing 19.5 cm behind the outer line of the facade. Four pictures, measured again with their solved cameras, agree within 10 cm (slab) and 25 cm (railing)",
+  "confidence": 0.85
+ },
+ {
+  "item": "Roof over the topmost street balcony",
+  "what_is_missing": "It is in no plan, and the pictures of the architect disagree about its depth: four show the front 15 to 30 cm behind the outer line of the facade, two about 1.0 to 1.4 m",
+  "what_we_assumed": "White band 20 cm behind the outer line, from 80 cm below to 12 cm above the roof deck, flat wooden ceiling with four lamps, no light line",
+  "confidence": 0.7
  },
  {
   "item": "Second balcony door at the slot, floors 6 to 10",

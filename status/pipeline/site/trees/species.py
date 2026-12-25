@@ -26,6 +26,10 @@ def blend_normals(C, R, cc, cr, wc=.65, squash=(1, 1, .85), HC=None):
 
 def rounded(P, q, W, A, deg=9., rmin=.03, most=6):
     """soft bends: the axis between two rings of a thick stem becomes a cubic with as many new rings as its turn needs (above eye level fewer)"""
+    k = [0]
+    for i in range(1, len(P)):
+        if i == len(P) - 1 or P[i, 2] < .6 or np.linalg.norm(P[i] - P[k[-1]]) > .35 * q[i]: k.append(i)      # two rings close together would take the whole turn between them
+    P, q, W, A = P[k], q[k], W[k], A[k]
     e = np.diff(P, axis=0); h = np.linalg.norm(e, axis=1); a = unit(e); t = np.vstack([a[:1], unit(a[:-1] * h[1:, None] + a[1:] * h[:-1, None]), a[-1:]]); ang = lambda u, v: np.degrees(np.arccos(np.clip((u * v).sum(1), -1, 1)))
     k = np.where(np.maximum(q[1:], q[:-1]) > rmin, np.clip(np.ceil((ang(t[:-1], a) + ang(a, t[1:])) / np.where(np.minimum(P[1:, 2], P[:-1, 2]) < 2.8, deg, 2.5 * deg)), 1, most), 1).astype(int); i = np.repeat(np.arange(len(k)), k); u = np.concatenate([np.arange(1, n + 1) / n for n in k]); U, H = u[:, None], h[i][:, None]
     Q = (2 * U ** 3 - 3 * U ** 2 + 1) * P[i] + (U ** 3 - 2 * U ** 2 + U) * H * t[i] + (3 * U ** 2 - 2 * U ** 3) * P[i + 1] + (U ** 3 - U ** 2) * H * t[i + 1]; f = lambda x: np.r_[x[:1], lerp(x[i], x[i + 1], u)]
@@ -248,7 +252,7 @@ def _(): return broadleaf("olive_b", 4.0, 4.1, .70, .195, 3, ellipsoid((0, 0, 2.
 
 CAROB = ["carob0", "carob1", "carob2"]
 @tree("carob_a")
-def _(): return broadleaf("carob_a", 5.4, 7.4, 1.15, .25, 6, ellipsoid((0, 0, 2.85), 3.7, 3.5, 2.5, 1.45, 2.4), 70, (.68, 1.08), CAROB, "leaf_carob", "bark_brown", 1.0, 3950, scale=(1.05, 1.5), nfill=380, fscale=(1.45, 1.9), nroot=6, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .13, 1.9, .5, .05, 7), bumps_r=.09, ring=.09, curl=(-.1, .9), w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.015, spacing=.06, tint=tone_of((.70, .74, .66), (.16, .12, .08), (.06, .05, .03)), wood=3900, gap=.95, spread=(38, 70), limb=2.0, wob=.6, trunk_wob=.22, center_z=2.2, ao=(.25, 1.0, .9), stiff=.30)
+def _(): return broadleaf("carob_a", 5.4, 7.4, 1.15, .25, 6, ellipsoid((0, 0, 2.85), 3.7, 3.5, 2.5, 1.45, 2.4), 70, (.68, 1.08), CAROB, "leaf_carob", "bark_brown", 1.0, 3950, scale=(1.05, 1.5), nfill=380, fscale=(1.45, 1.9), nroot=6, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .13, 1.9, .5, .05, 7), bumps_r=.09, ring=.09, curl=(-.1, .9), w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.015, spacing=.06, tint=tone_of((.70, .74, .66), (.16, .12, .08), (.06, .05, .03)), wood=2300, gap=.95, spread=(38, 70), limb=2.0, wob=.6, trunk_wob=.22, center_z=2.2, ao=(.25, 1.0, .9), stiff=.30)
 @tree("carob_b")
 def _(): return broadleaf("carob_b", 4.3, 5.2, .80, .18, 5, ellipsoid((0, 0, 2.15), 2.6, 2.45, 2.1, 1.3, 2.3), 52, (.52, .88), CAROB, "leaf_carob", "bark_brown", 1.0, 3500, scale=(.92, 1.3), nfill=280, fscale=(1.3, 1.7), nroot=5, flare=(.35, .2), bumps=flutes(((3, .5), (4, .4)), .13, 1.7, .5, .05, 8), bumps_r=.09, ring=.08, w=dict(branch=.45, out=.38, rand=.72, up=.30), rmax=.014, spacing=.09, tint=tone_of((.72, .74, .62), (.16, .12, .06), (.07, .05, .03)), wood=3900, gap=.95, spread=(34, 70), limb=1.5, wob=.6, trunk_wob=.16, center_z=1.6, ao=(.25, 1.0, .9), stiff=.30)
 

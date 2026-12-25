@@ -331,7 +331,7 @@ def build_roof(K):
     cop(NE, -.03, NE.s_of((xi - .03, 0)), -.030, t + .030); cop(WP, t + .032 - .4 + .004 + .02, WP.L - .002, -.030, .330); cop(W3, .034, W3.L - .002, -.030, th + .030)
     # soffit and edge of the roof slab above the topmost wing balcony
     S = Kit(); q = orient(B["poly"]); ys = sorted(v[1] for v in q if abs(v[0] - xw) < .01); E = Run(((xw, ys[0]), (xw, ys[-1]))); n = 5; xc = (xw + wing.a[0]) / 2
-    balcony(S, E, q, [], None, nd, z_bot=-.50, dark=.15, lights=[(xc, ys[0] + (ys[-1] - .3 - ys[0]) * (i + .5) / n) for i in range(n)], key="roof", z_top=-.02); graft(K, S, ZT)
+    balcony(S, E, q, [], None, nd, z_bot=-.50, dark=.15, lights=[(xc, ys[0] + (ys[-1] - .3 - ys[0]) * (i + .5) / n) for i in range(n)], key="roof", glazing=C["NE_wing"], z_top=-.02); graft(K, S, ZT)
     # ---- roof band of the main block
     rb = PF["roof_band"]; zb0, zb1 = rb["z"]; pr = rb["projection"] + .003; x0 = PF["main_block_frame"]["left_x"][0]; pier = item(COM, "solids", "C-pier-bal-E")["poly"]; px1 = max(q[0] for q in pier); x0 = min(x0, min(q[0] for q in item(COM, "solids", "C-slotframe-E")["poly"])) if item(COM, "solids", "C-slotframe-E") else x0
     ds = -.030; tip = meet(SWM, -pr, SE, ds); up = ZT + .004; inn = .225
@@ -357,7 +357,7 @@ def slot_roof(K, slot, nd, sb, top):
     box_ = [(a, y0), (b, y0), (b, ye), (a, ye)]; W = Kit(); one = {k: nd["lights"] for k in nd}
     balcony(W, E, box_, sol, None, one, z_top=-.02, z_bot=zb, lights=[(a + s0 + (s1 - s0) * (i + .5) / n, LAMP_Y) for i in range(n)], key="slotroof", kerb=top, glazing=slot, deck="gravel")
     for g in poly_diff(box_, sol): flat_poly(W.part(nd["lights"]), "fac_joint", g, -.034, False); flat_poly(W.part(nd["lights"]), "fac_joint", g, zb + .036, True)
-    graft(K, W, ZT); p = K.part(PX11, rt="proxy"); x0, x1 = a + s0, a + s1; p.prism([(x0, y0), (x1, y0), (x1, ye), (x0, ye)], ZT + zb, ZT + top, "fac_panel", "gravel", "fac_soffit"); flat(p, slot, 0, slot.L, 0, system(slot.f).glass, ZT + zb, "fac_soffit", False)
+    graft(K, W, ZT); p = K.part(PX11, rt="proxy"); x0, x1 = a + s0, a + s1; p.prism([(x0, y0), (x1, y0), (x1, ye), (x0, ye)], ZT + zb + .02, ZT + top, "fac_panel", "gravel", "fac_soffit"); flat(p, slot, 0, slot.L, 0, system(slot.f).glass, ZT + zb + .02, "fac_soffit", False)
 
 
 def proxy0(K, order, NA, ws, top):
@@ -370,7 +370,10 @@ def proxy0(K, order, NA, ws, top):
 
 
 def proxy11(K, C, zg, zt, pj, dp, di, I0, I1, NA, z0, zn, zp, xw, xi, sW, WP, lr, ls, P, x0, pr):
-    p = K.part(PX11, rt="proxy")
+    p = K.part(PX11, rt="proxy"); B = item(COM, "rooms", "C-balcony-asg")
+    if B:                                                                    # roof over the topmost balcony of the wing with the beam behind its edge, as in facade_typ
+        zb = ZT - SLAB - .012; xm = max(v[0] for v in B["poly"]); ys = [v[1] for v in B["poly"] if abs(v[0] - xm) < .01]; p.prism(B["poly"], zb, ZT - .02, "fac_soffit_dark", "gravel", "fac_soffit"); flat(p, C["NE_wing"], 0, C["NE_wing"].L, 0, system(C["NE_wing"].f).glass, zb, "fac_soffit", False)
+        p.prism([(xm - .3, min(ys)), (xm - .08, min(ys)), (xm - .08, max(ys)), (xm - .3, max(ys))], ZT - .5, zb, "fac_beam", None, "fac_beam")
     for r in (C["SW_tower"], C["NW"]): proxy_curtain(K, PX11, r, OUTER, [(ZT, zg, "glass_facade")]); rect(p, r, 0, r.L, ZT, zg, .217, "fac_screen_back")
     for q in (I0, I1): rect(p, q, 0, q.L, ZT, zg, 0, "clad_rear", False)
     sweep(p, Trail([C["NW"].a, C["NW"].b, (max(q[0] for q in item(COM, "solids", "C-slotframe-W")["poly"]), 0.0)]), [(-pj, zg), (-pj, zt), (dp, zt), (dp, zg)], "fac_panel")

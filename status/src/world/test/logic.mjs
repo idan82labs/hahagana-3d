@@ -52,7 +52,7 @@ await test('lit offices: share follows the clock, seeded, overrides', () => {
 });
 await test('blue hour: rooms nobody has opened glow, without a jump, the one somebody looks at stays', () => {
   for (let t = 0; t < 24; t += 1 / 60) { const g = LA.glow(t); assert.ok(g >= 1 && g <= 2.5 && Math.abs(LA.glow(t + 1 / 60) / g - 1) < .05, `${t} ${g}`); assert.ok(Math.abs(LA.lampOf({ level: 4, no: 6, time: t, held: true }) * g - 1) < 1e-9); }
-  assert.ok(LA.glow(19.45) > 2.49); for (const t of [12, 18.8, 20.6, 2]) assert.equal(LA.glow(t), 1); assert.equal(LA.lampOf({ level: 4, no: 6, time: 19.45, held: true, lights: 'on' }), 1);
+  assert.ok(LA.glow(19.45) > 2.49); for (const t of [12, 18.8, 20.6, 2]) assert.equal(LA.glow(t), 1); for (const time of [12, 19.45]) assert.ok(Math.abs(LA.lampOf({ level: 4, no: 6, time, held: true, lights: 'on' }) * LA.glow(time) - 1) < 1e-9, 'lights switched on: the opened room is as bright as at any other hour');
 });
 await test('office ids, node names, layout look-up', () => {
   assert.deepEqual(F.parseId('L02-04'), { level: 'L02', no: '4' }); assert.deepEqual(F.parseNode('L02-04/open/glass'), { level: 'L02', no: '4', layout: 'open', part: 'glass' }); assert.equal(F.parseNode('L06-1/plan').part, ''); assert.equal(F.parseNode('L06/walls'), null);

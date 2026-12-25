@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { G } from './globals.js';
 import { COMMON } from './glsl/common.glsl.js';
 import { SCATTER } from './bloom.js';
+import { HOLD } from './exposure.js';
 import { createWhite } from './white.js';
 
 export const TONEMAP = /* glsl */`
@@ -23,7 +24,7 @@ vec3 displayTransform(vec3 c, vec4 look, vec4 tint) {
   return saturate(c);
 }`;
 
-const FRAG = /* glsl */`${COMMON} ${SCATTER} ${TONEMAP}
+const FRAG = /* glsl */`${COMMON} ${SCATTER} ${TONEMAP} ${HOLD}
 uniform sampler2D uSrc, uBloom, uLocal; uniform float uBloomOn; uniform vec2 uLocalRange; uniform vec4 uRoom, uShoulder; uniform vec4 uLook, uFx, uTint; uniform mat3 uWhite; uniform vec2 uPx; in vec2 vUv; layout(location=0) out vec4 o; // uFx: x sharpen, y vignette, z aspect
 vec3 S(vec2 d) { vec3 c = textureLod(uSrc, vUv + d * uPx, 0.).rgb * uExposure; return c / (1. + max3(c)); }
 void main() {
@@ -34,7 +35,7 @@ void main() {
   if (uBloomOn > .5) c = c * (1. - scatterOf(raw)) + textureLod(uBloom, vUv, 0.).rgb;
   bool open = uLocalRange.x + uLocalRange.y > 0.; if (open || uRoom.x > 0.) { // local exposure, see exposure.js
     float t = luma(raw) * uExposure, g = 0.; vec4 ab = open ? textureLod(uLocal, vUv, 0.) : vec4(0.); if (open) g = clamp(ab.x * t / (t + .18) + ab.y, -uLocalRange.y, uLocalRange.x);
-    if (uRoom.x > 0.) { float m = uRoom.y < 0. ? saturate(ab.z * t / (t + 1.) + ab.w) : 0., l = log2(max(t, 1e-4)), h = max(l - uShoulder.x, 0.), s = max(uShoulder.z - l, 0.); g = mix(g, mix((uShoulder.y - 1.) * h * h / (h + .5) + uShoulder.w * s * s / (s + .5), uRoom.y, m), uRoom.x); }
+    if (uRoom.x > 0.) { float m = uRoom.y < 0. ? saturate(ab.z * t / (t + 1.) + ab.w) : 0., l = log2(max(t, 1e-4)), held = open && uBurn.w > 0. ? clamp(ab.z * hold(l) + ab.w, -uBurn.z, .5) : 0., h = max((l += held) - uShoulder.x, 0.), s = max(uShoulder.z - l, 0.); g = mix(g, mix(held + (uShoulder.y - 1.) * h * h / (h + .5) + uShoulder.w * s * s / (s + .5), uRoom.y, m), uRoom.x); }
     c *= exp2(g);
   }
   vec2 q = (vUv - .5) * vec2(uFx.z, 1.) / length(vec2(uFx.z, 1.)) * 2.; float v = 1. - uFx.y * pow(dot(q, q), 1.4);
@@ -48,7 +49,7 @@ export const LOOKS = {
   hall: { look: [1.25, 1.3, .35, 1.05], tint: [0, 0, 0, .4] },                              // lobby and halls: the richer colours of the brochure
 };
 export function createGrade(gfx) {
-  const m = gfx.material('grade', FRAG, { uSrc: { value: null }, uBloom: { value: null }, uBloomOn: { value: 0 }, uLocal: { value: null }, uLocalRange: { value: new THREE.Vector2() }, uRoom: { value: new THREE.Vector4() }, uShoulder: { value: new THREE.Vector4() }, uLook: { value: new THREE.Vector4() }, uFx: { value: new THREE.Vector4(.7, .1, 1.78, 0) }, uWhite: { value: new Float32Array(9) }, uTint: { value: new THREE.Vector4() }, uPx: { value: new THREE.Vector2() }, uScatter: gfx.bloomScatter });
+  const m = gfx.material('grade', FRAG, { uSrc: { value: null }, uBloom: { value: null }, uBloomOn: { value: 0 }, uLocal: { value: null }, uLocalRange: { value: new THREE.Vector2() }, uRoom: { value: new THREE.Vector4() }, uShoulder: { value: new THREE.Vector4() }, uLook: { value: new THREE.Vector4() }, uFx: { value: new THREE.Vector4(.7, .1, 1.78, 0) }, uWhite: { value: new Float32Array(9) }, uTint: { value: new THREE.Vector4() }, uPx: { value: new THREE.Vector2() }, uBurn: { value: new THREE.Vector4() }, uScatter: gfx.bloomScatter });
   let T, elevation = null; gfx.ctx.events?.addEventListener('sun', e => { elevation = e.detail?.elevation ?? null; }); const mix = (a, b, t) => a + (b - a) * t, gain = [1, 1, 1], white = createWhite(gfx.ctx);
   const self = {
     sharpen: .7, vignette: .1, looks: LOOKS, /** white balance outside and inside, see white.js */ white, uniforms: m.uniforms, /** null = follow the sun, 0 = day … 1 = blue hour */ dusk: null,
@@ -60,7 +61,7 @@ export function createGrade(gfx) {
       const r = LOOKS.room, h = LOOKS.hall, n = white.inside, c = white.common, L = i => mix(mix(a.look[i], b.look[i], k), mix(r.look[i], h.look[i], c), n), S = i => mix(mix(a.tint[i], b.tint[i], k), mix(r.tint[i], h.tint[i], c), n); u.uLook.value.set(L(0), L(1), L(2), L(3)); u.uTint.value.set(S(0), S(1), S(2), S(3));
     },
     render(src, target, local = null) {
-      const u = m.uniforms; u.uFx.value.x = self.sharpen; u.uFx.value.y = self.vignette; u.uSrc.value = src.texture; u.uBloom.value = T.bloom ? T.bloom.texture : src.texture; u.uBloomOn.value = T.bloom ? 1 : 0; if (local?.result) { u.uLocal.value = local.result; u.uLocalRange.value.fromArray(local.range); } else { u.uLocal.value = src.texture; u.uLocalRange.value.set(0, 0); } if (local) { u.uRoom.value.copy(local.state); u.uShoulder.value.fromArray(local.room); } else u.uRoom.value.set(0, 0, 0, 0); m.uniformsNeedUpdate = true; gfx.draw(m, target);
+      const u = m.uniforms; u.uFx.value.x = self.sharpen; u.uFx.value.y = self.vignette; u.uSrc.value = src.texture; u.uBloom.value = T.bloom ? T.bloom.texture : src.texture; u.uBloomOn.value = T.bloom ? 1 : 0; if (local?.result) { u.uLocal.value = local.result; u.uLocalRange.value.fromArray(local.range); } else { u.uLocal.value = src.texture; u.uLocalRange.value.set(0, 0); } if (local?.burnt) u.uBurn.value.copy(local.burnt); else u.uBurn.value.set(0, 0, 0, 0); if (local) { u.uRoom.value.copy(local.state); u.uShoulder.value.fromArray(local.room); } else u.uRoom.value.set(0, 0, 0, 0); m.uniformsNeedUpdate = true; gfx.draw(m, target);
     },
   };
   return self;

@@ -16,7 +16,7 @@ export const glow = t => { t = ((t % 24) + 24) % 24; const s = (a, b) => { const
 export const onBalcony = poly => !!poly?.some((a, i) => { const b = poly[(i + 1) % poly.length]; return Math.abs(a[1] - b[1]) < .02 && a[1] > 1.9 && a[1] < 2.6 && Math.min(Math.max(a[0], b[0]), 23.6) - Math.max(Math.min(a[0], b[0]), 15.5) > 1; });
 /** lamp dimmer 0..1. held: somebody is looking at this office; late: see onBalcony; lights: 'auto' | 'on' | 'off' */
 export function lampOf({ level = 0, no = 0, time = 19.35, lights = 'auto', held = false, late = false }) {
-  if (lights === 'off') return 0; const n = noise(level + 3, no + 7); if (lights === 'on') return held ? 1 : .84 + .16 * n; if (held) return 1 / glow(time);
+  if (lights === 'off') return 0; const n = noise(level + 3, no + 7); if (held) return 1 / glow(time); if (lights === 'on') return .84 + .16 * n;
   const r = rank(level, no) * (late ? .45 : 1), s = litShare(time); if (r >= s) return 0; if (late) return Math.max(STEPS[2], STEPS[Math.floor(n * STEPS.length)]);
   return s < .9 && noise(no, level * 2 + 1) < DESKS ? DESK : STEPS[Math.floor(n * STEPS.length)];
 }

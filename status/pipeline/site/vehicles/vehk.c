@@ -158,3 +158,45 @@ void body_solve(const Body *B, const double *o, const double *d, int n, double L
 void body_normal(const Body *B, const double *P, int n, double h, double *out) { for (int i = 0; i < n; i++) { const double *p = P + i * 3; double g[3], l = 0; for (int c = 0; c < 3; c++) { double a[3] = {p[0], p[1], p[2]}, b[3] = {p[0], p[1], p[2]}; a[c] += h; b[c] -= h; g[c] = bodyF(B, a[0], a[1], a[2]) - bodyF(B, b[0], b[1], b[2]); l += g[c] * g[c]; } l = sqrt(l) + 1e-30; for (int c = 0; c < 3; c++) out[i * 3 + c] = g[c] / l; } }
 void body_value(const Body *B, const double *P, int n, double *out) { for (int i = 0; i < n; i++) out[i] = bodyF(B, P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); }
 int body_size(void) { return sizeof(Body); }
+
+// ------------------------------------------------------------------ outline edges in a triangulation
+// Forces the edges E (pairs of points) into the triangulation T by swapping diagonals (Sloan), then makes the free edges Delaunay again. ok[i] = 1: edge i is there afterwards.
+typedef struct { int a, b, t; } Ek;
+typedef struct { const double *U; int *T, *B, *vt; unsigned char *F; int nt; } Tri;
+static int ekcmp(const void *x, const void *y) { const Ek *p = x, *q = y; return p->a != q->a ? (p->a < q->a ? -1 : 1) : p->b != q->b ? (p->b < q->b ? -1 : 1) : 0; }
+static double or2(const double *U, int a, int b, int c) { return (U[b * 2] - U[a * 2]) * (U[c * 2 + 1] - U[a * 2 + 1]) - (U[b * 2 + 1] - U[a * 2 + 1]) * (U[c * 2] - U[a * 2]); }
+static int at3(const int *t, int v) { return t[0] == v ? 0 : t[1] == v ? 1 : t[2] == v ? 2 : -1; }
+static int edge3(const int *t, int a, int b) { for (int k = 0; k < 3; k++) if ((t[k] == a && t[(k + 1) % 3] == b) || (t[k] == b && t[(k + 1) % 3] == a)) return k; return -1; }
+// triangle that holds the edge a-b (its place in *k), -1 if there is none; with r: else the triangle at a through which the line to b leaves
+static int fan(const Tri *g, int a, int b, int *k, int *out) {
+  for (int turn = 0; turn < 2; turn++) { int t = g->vt[a], n = 0;
+    while (t >= 0 && n++ < 4096) { const int *q = g->T + t * 3; int i = at3(q, a); if (i < 0) break; int x = q[(i + 1) % 3], y = q[(i + 2) % 3];
+      if (x == b) { *k = i; return t; } if (y == b) { *k = (i + 2) % 3; return t; }
+      if (out && *out < 0 && or2(g->U, a, b, x) < 0 && or2(g->U, a, b, y) > 0) *out = t;
+      t = g->B[t * 3 + (turn ? i : (i + 2) % 3)]; if (t == g->vt[a]) break; } }
+  return -1; }
+static int swap2(Tri *g, int t1, int k, double eps) { int t2 = g->B[t1 * 3 + k]; if (t2 < 0) return 0; int *A = g->T + t1 * 3, *C = g->T + t2 * 3, p = A[k], q = A[(k + 1) % 3], r = A[(k + 2) % 3], j = edge3(C, p, q); if (j < 0) return 0; int s = C[(j + 2) % 3];
+  if (or2(g->U, s, q, r) <= eps || or2(g->U, p, s, r) <= eps) return 0;
+  int *b1 = g->B + t1 * 3, *b2 = g->B + t2 * 3; unsigned char *f1 = g->F + t1 * 3, *f2 = g->F + t2 * 3; int ps = b2[(j + 1) % 3], sq = b2[(j + 2) % 3], qr = b1[(k + 1) % 3], rp = b1[(k + 2) % 3]; unsigned char fps = f2[(j + 1) % 3], fsq = f2[(j + 2) % 3], fqr = f1[(k + 1) % 3], frp = f1[(k + 2) % 3];
+  A[0] = p; A[1] = s; A[2] = r; b1[0] = ps; b1[1] = t2; b1[2] = rp; f1[0] = fps; f1[1] = 0; f1[2] = frp; C[0] = s; C[1] = q; C[2] = r; b2[0] = sq; b2[1] = qr; b2[2] = t1; f2[0] = fsq; f2[1] = fqr; f2[2] = 0;
+  if (ps >= 0) g->B[ps * 3 + edge3(g->T + ps * 3, p, s)] = t1; if (qr >= 0) g->B[qr * 3 + edge3(g->T + qr * 3, q, r)] = t2; g->vt[p] = g->vt[s] = g->vt[r] = t1; g->vt[q] = t2; return 1; }
+static int inside(const double *U, int a, int b, int c, int d) { double ax = U[a * 2] - U[d * 2], ay = U[a * 2 + 1] - U[d * 2 + 1], bx = U[b * 2] - U[d * 2], by = U[b * 2 + 1] - U[d * 2 + 1], cx = U[c * 2] - U[d * 2], cy = U[c * 2 + 1] - U[d * 2 + 1], A = ax * ax + ay * ay, B = bx * bx + by * by, C = cx * cx + cy * cy, D = ax * (by * C - B * cy) - ay * (bx * C - B * cx) + A * (bx * cy - by * cx); return D > 1e-9 * (A + B + C) * (A + B + C); }
+int force_edges(const double *U, int n, int *T, int nt, const int *E, int ne, unsigned char *ok) {
+  const double eps = 1e-10; Tri g = {U, T, malloc(nt * 3 * sizeof(int)), malloc(n * sizeof(int)), calloc(nt * 3, 1), nt}; Ek *h = malloc(nt * 3 * sizeof(Ek)); int bad = 0, cap = 8192, *L = malloc(cap * 2 * sizeof(int));
+  for (int i = 0; i < n; i++) g.vt[i] = -1;
+  for (int i = 0; i < nt; i++) { int *t = T + i * 3; if (or2(U, t[0], t[1], t[2]) < 0) { int x = t[1]; t[1] = t[2]; t[2] = x; } for (int k = 0; k < 3; k++) { int a = t[k], b = t[(k + 1) % 3]; g.vt[a] = i; h[i * 3 + k] = (Ek){a < b ? a : b, a < b ? b : a, i * 3 + k}; g.B[i * 3 + k] = -1; } }
+  qsort(h, nt * 3, sizeof(Ek), ekcmp); for (int i = 0; i + 1 < nt * 3; i++) if (h[i].a == h[i + 1].a && h[i].b == h[i + 1].b) { g.B[h[i].t] = h[i + 1].t / 3; g.B[h[i + 1].t] = h[i].t / 3; i++; }
+  for (int e = 0; e < ne; e++) { int a = E[e * 2], b = E[e * 2 + 1], k, t = -1; ok[e] = 0; if (a == b || g.vt[a] < 0 || g.vt[b] < 0 || fan(&g, a, b, &k, &t) >= 0 || t < 0) continue;
+    int i = at3(T + t * 3, a), x = T[t * 3 + (i + 1) % 3], y = T[t * 3 + (i + 2) % 3], m = 0, fine = 1;
+    while (m < cap) { L[m * 2] = x; L[m * 2 + 1] = y; m++; k = edge3(T + t * 3, x, y); t = k < 0 ? -1 : g.B[t * 3 + k]; if (t < 0) { fine = 0; break; } const int *q = T + t * 3; int r = q[0] != x && q[0] != y ? q[0] : q[1] != x && q[1] != y ? q[1] : q[2]; if (r == b) break; double s = or2(U, a, b, r); if (fabs(s) < eps) { fine = 0; break; } if (s > 0) y = r; else x = r; }
+    if (!fine || m >= cap) continue;
+    int lim = 60 * m + 200, from = 0;                                // edges across the line, worked off in turn
+    while (m && lim-- > 0) { x = L[from * 2]; y = L[from * 2 + 1]; from = (from + 1) % cap; m--; t = fan(&g, x, y, &k, NULL); if (t < 0) continue; if (g.F[t * 3 + k]) { m = -1; break; }      // an outline edge is in the way
+      int o = g.B[t * 3 + k], j = o < 0 ? -1 : edge3(T + o * 3, x, y), r = T[t * 3 + (k + 2) % 3], s = j < 0 ? -1 : T[o * 3 + (j + 2) % 3]; if (o < 0) { m = -1; break; }
+      if (!swap2(&g, t, k, eps)) { int w = (from + m) % cap; L[w * 2] = x; L[w * 2 + 1] = y; m++; continue; }
+      if (r != a && r != b && s != a && s != b && or2(U, a, b, r) * or2(U, a, b, s) < 0) { int w = (from + m) % cap; L[w * 2] = r; L[w * 2 + 1] = s; m++; } }
+    t = fan(&g, a, b, &k, NULL); if (t >= 0) { g.F[t * 3 + k] = 1; int o = g.B[t * 3 + k]; if (o >= 0) g.F[o * 3 + edge3(T + o * 3, a, b)] = 1; } }
+  for (int e = 0; e < ne; e++) { int k, t = E[e * 2] == E[e * 2 + 1] || g.vt[E[e * 2]] < 0 ? -1 : fan(&g, E[e * 2], E[e * 2 + 1], &k, NULL); ok[e] = t >= 0; bad += t < 0; if (t >= 0) { g.F[t * 3 + k] = 1; int o = g.B[t * 3 + k]; if (o >= 0) g.F[o * 3 + edge3(T + o * 3, E[e * 2], E[e * 2 + 1])] = 1; } }
+  for (int w = 0, c = 1; w < 12 && c; w++) { c = 0; for (int t = 0; t < nt; t++) for (int k = 0; k < 3; k++) { int o = g.B[t * 3 + k]; if (o <= t || g.F[t * 3 + k]) continue; const int *q = T + t * 3; int j = edge3(T + o * 3, q[k], q[(k + 1) % 3]); if (j >= 0 && inside(U, q[0], q[1], q[2], T[o * 3 + (j + 2) % 3])) c += swap2(&g, t, k, eps); } }
+  free(g.B); free(g.vt); free(g.F); free(h); free(L); return bad;
+}

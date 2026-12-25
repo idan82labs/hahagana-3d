@@ -22,17 +22,17 @@ export function createBloom(gfx) {
   const up = gfx.material('bloom-up', `${COMMON} uniform sampler2D uSrc, uAdd; uniform vec2 uPx, uW; in vec2 vUv; layout(location=0) out vec4 o;
     void main() { vec3 s = vec3(0.); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) s += textureLod(uSrc, vUv + vec2(x, y) * uPx, 0.).rgb * float((2 - abs(x)) * (2 - abs(y))); o = vec4(textureLod(uAdd, vUv, 0.).rgb * uW.x + s / 16. * uW.y, 1.); }`, { uSrc: { value: null }, uAdd: { value: null }, uPx: V2(), uW: V2() });
   const self = {
-    scatter: scatter.value, cap, /** energy ratio of successive octaves; < 1 = tighter glow */ falloff: .74, levels: () => D,
+    scatter: scatter.value, cap, /** share of an emitter's light that is scattered, and energy ratio of successive octaves (< 1 = tighter glow), each [in the open, in a room]: in a room lamps are near and large, there the glow stays close to their rim */ extra: [.11, .06], falloff: [.74, .66], levels: () => D,
     resize(w, h, targets) {
       T = targets; for (const t of [...D, ...U]) t.dispose(); D = []; U = []; const n = Math.max(3, Math.min(8, Math.round(Math.log2(h / 8.4))));
       for (let i = 1; i <= n; i++) { const a = Math.max(2, Math.ceil(w / (1 << i))), b = Math.max(2, Math.ceil(h / (1 << i))); D.push(gfx.target(a, b, { name: 'bloomD' + i })); if (i < n) U.push(gfx.target(a, b, { name: 'bloomU' + i })); } T.bloom = null;
     },
     lost() { for (const t of [...D, ...U]) t.dispose(); D = []; U = []; },
     render(src, on) {
-      T.bloom = null; if (!on) return; let s = src; const n = D.length;
+      T.bloom = null; if (!on) return; let s = src; const n = D.length, room = gfx.ctx.pipeline?.grade?.white?.inside ?? 0, by = v => v[0] + (v[1] - v[0]) * room, fall = by(self.falloff); scatter.value.y = by(self.extra);
       for (let i = 0; i < n; i++) { const m = i ? down : first, u = m.uniforms; u.uSrc.value = s.texture; if (!i) { const aux = src.textures?.[1]; u.uAux.value = aux || s.texture; u.uHasAux.value = aux ? 1 : 0; } u.uPx.value.set(1 / s.width, 1 / s.height); m.uniformsNeedUpdate = true; gfx.draw(m, D[i]); s = D[i]; }
-      let total = 0; for (let i = 0; i < n; i++) total += Math.pow(self.falloff, i);
-      for (let i = n - 2; i >= 0; i--) { const u = up.uniforms; u.uSrc.value = s.texture; u.uAdd.value = D[i].texture; u.uPx.value.set(1 / s.width, 1 / s.height); u.uW.value.set(Math.pow(self.falloff, i) / total, i === n - 2 ? Math.pow(self.falloff, n - 1) / total : 1); up.uniformsNeedUpdate = true; gfx.draw(up, U[i]); s = U[i]; }
+      let total = 0; for (let i = 0; i < n; i++) total += Math.pow(fall, i);
+      for (let i = n - 2; i >= 0; i--) { const u = up.uniforms; u.uSrc.value = s.texture; u.uAdd.value = D[i].texture; u.uPx.value.set(1 / s.width, 1 / s.height); u.uW.value.set(Math.pow(fall, i) / total, i === n - 2 ? Math.pow(fall, n - 1) / total : 1); up.uniformsNeedUpdate = true; gfx.draw(up, U[i]); s = U[i]; }
       T.bloom = s;
     },
   };

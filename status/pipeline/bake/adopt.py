@@ -7,6 +7,7 @@ unwrap.py would hand out new places, and new places need new light, for every st
   same     the same three corners: their coordinates
   moved    the same triangle up to `far` away: the coordinates it had there
   cut      no such triangle: the chart of the nearest surface with the same direction (at most 5 cm in front of it or behind it), continued in a straight line; charts are never distorted
+  beside   with --extend .2: the light at the nearest edge of a surface of the same material in the same plane, at most .2 m away (a board that goes on where the old one ended)
 What finds nothing stays without light map (uv1 = 1, 1) and takes the irradiance volume. --atlas: checks against the atlas of a storey that every triangle lies on texels of the model.
 Light that has changed because of the new shape is not in the maps: for larger changes unwrap.py and a new bake are the right way."""
 import argparse, json, sys
@@ -41,13 +42,29 @@ def distance(p, T, n):
 
 
 def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("model"); a.add_argument("new"); a.add_argument("out"); a.add_argument("--far", type=float, default=.45); a.add_argument("--atlas"); a = a.parse_args()
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("model"); a.add_argument("new"); a.add_argument("out"); a.add_argument("--far", type=float, default=.45); a.add_argument("--atlas"); a.add_argument("--extend", type=float, default=0, metavar="M"); a = a.parse_args()
     O, N = Glb(a.model), Glb(a.new); old, new = parts(O, O.old), parts(N, None); uv = {}; count = Counter(); size = Counter(); odd = []
     for m, k, p in N.prims():
         n = N.j["accessors"][p["attributes"]["POSITION"]]["count"]
         if any("TEXCOORD_1" in s for s in (q["attributes"] for q in N.j["meshes"][m]["primitives"])): sys.exit(f"{a.new} has light map coordinates already")
         uv[m, k] = np.ones((n, 2), np.float32)
     r = lambda v: tuple(np.round(v, 3).ravel() + 0.0)
+    LT, Ln, Lm, LW = (np.concatenate([q[k][(q[3] < .9999).any((1, 2))] for q in old.values()]) for k in range(4)) if a.extend else (None,) * 4
+
+    def beside(T, n, mat):
+        """coordinates of the nearest points of a lit surface of the same kind in the same plane"""
+        k = np.nonzero((Lm == mat) & (Ln @ n > .999) & (np.abs(((T.mean(0) - LT[:, 0]) * Ln).sum(1)) < .004))[0]; W = []
+        if not len(k): return None
+        d = distance(T.mean(0), LT[k], Ln[k]); j = k[int(d.argmin())]; A, b = linear(LT[j], LW[j], Ln[j]); chart = k[np.linalg.norm(((LT[k] @ A.T + b) - LW[k]).reshape(len(k), -1), axis=1) < 1e-3]   # all triangles of that chart
+        for p in T:
+            best = (a.extend, None)
+            for i in chart:
+                q = p - ((p - LT[i][0]) @ Ln[i]) * Ln[i]; c = [q] if distance(p, LT[i][None], Ln[i][None])[0] < 1e-6 else [u + np.clip((q - u) @ (v - u) / max((v - u) @ (v - u), 1e-12), 0, 1) * (v - u) for u, v in zip(LT[i], np.roll(LT[i], -1, 0))]
+                m = min(c, key=lambda x: np.linalg.norm(x - q)); e = np.linalg.norm(m - q); best = (e, m) if e < best[0] else best
+            if best[1] is None: return None
+            W.append(A @ best[1] + b)
+        return np.array(W)
+
     for node, (T, n, mat, _, at, area) in new.items():
         if node not in old: count["new node " + node] += len(T); continue
         OT, On, Om, OW, _, _ = old[node]; same, form = {}, defaultdict(list)
@@ -64,6 +81,7 @@ def main():
                 if len(near):
                     d = distance(T[i].mean(0), OT[near], On[near]); j = near[int(d.argmin())]
                     if d.min() < .05: A, b = linear(OT[j], OW[j], On[j]); w = T[i] @ A.T + b; odd.append((node, mat[i], round(float(area[i]), 3), round(float(d.min()), 3)))
+            if w is None and a.extend: w = beside(T[i], n[i], mat[i]); how = "beside"
             if w is None: count["none"] += 1; size["none"] += area[i]; continue
             if (w > .9999).all(): how += ", without map"
             count[how] += 1; size[how] += area[i]

@@ -3,7 +3,7 @@ name = "status-core"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "The heavy work of the page outside of ray tracing: noise tables, merging of geometry, lamp and cloud maps, culling of instances"
+description = "The heavy work of the page outside of ray tracing: noise tables, lamp and cloud maps, culling of instances"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

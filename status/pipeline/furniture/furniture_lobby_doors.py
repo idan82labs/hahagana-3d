@@ -67,7 +67,7 @@ def revolving():
         else: prof = [(0, zc), (R, zc), (R, H), (0, H)]
         o.append(lathe(prof, N, M, sa=30))
         if L < 2:
-            for i in range(6): a = TAU * (i + .5) / 6; p = lathe([(0, .0035), (.040, .0035), (.040, 0), (.052, 0), (.054, .002), (.054, .006)], (16, 8)[L], M, sa=40); p.flip() if 0 else None; q = Piece(p.P, p.T, p.UV, M, 40); led = lathe([(0, 0), (.039, 0)], (16, 8)[L], "lobby_led"); o += [w.move(.74 * math.cos(a), .74 * math.sin(a), zc - .006 + dz) for w, dz in ((led, .0015), (lathe([(.039, .0005), (.0405, -.002), (.053, -.002), (.0545, .006)], (16, 8)[L], M, sa=40), 0))]
+            for i in range(6): a = TAU * (i + .5) / 6; p = lathe([(0, .0035), (.040, .0035), (.040, 0), (.052, 0), (.054, .002), (.054, .006)], (16, 8)[L], M, sa=40); p.flip() if 0 else None; q = Piece(p.P, p.T, p.UV, M, 40); led = lathe([(0, 0), (.039, 0)], (16, 8)[L], "lobby_led0"); o += [w.move(.74 * math.cos(a), .74 * math.sin(a), zc - .006 + dz) for w, dz in ((led, .0015), (lathe([(.039, .0005), (.0405, -.002), (.053, -.002), (.0545, .006)], (16, 8)[L], M, sa=40), 0))]
         # drum walls: 120 degrees of curved glass on either side, three posts, bottom rail
         for sx in (0, 180):
             aa = lambda a, r, z=0: np.array([r * math.cos(math.radians(a + sx)), r * math.sin(math.radians(a + sx)), z])

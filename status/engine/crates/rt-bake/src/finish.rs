@@ -99,8 +99,7 @@ pub fn trial(args: &Args) -> Result<(), String> {
     let half = |h: usize| (ch[0]..ch[1]).map(|c| cut(h * CHANNELS + c)).collect::<Result<Vec<_>, _>>();
     let d = Filter::default();
     let num = |name: &str, d: f32| args.text(name).and_then(|v| v.parse().ok()).unwrap_or(d);
-    let f = Filter { most: num("most", d.most), k: num("k", d.k), patch: num("patch", d.patch as f32) as usize, plane: args.flag("plane"), soft: num("soft", d.soft), wide: num("wide", 1.0) as usize, ..d };
-    let px = calm(Halves { size: n, a: half(0)?, b: half(1)? }, ch[0], &id, &normal, k, false, &f);
+    let px = calm(Halves { size: n, a: half(0)?, b: half(1)? }, ch[0], &id, &normal, k, false, &Filter { most: num("most", d.most), k: num("k", d.k), ..d });
     write(Path::new(args.text("o").ok_or("--o")?), bytemuck::cast_slice(&px.concat()))
 }
 

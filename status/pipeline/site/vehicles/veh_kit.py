@@ -51,6 +51,13 @@ def occlusion(P, N, V, I, rays=40, maxd=1.2, foot=None):
     return out
 
 
+def force(U, T, E):
+    """puts the edges E (pairs of points) into the triangulation T of the points U -> T, which of them are there"""
+    lib = native(); T = np.ascontiguousarray(T, np.int32).copy(); E = np.ascontiguousarray(E, np.int32); ok = np.zeros(len(E), np.uint8)
+    if lib is None or not len(T): return T, ok.astype(bool)
+    ip = ctypes.POINTER(ctypes.c_int); X = np.ascontiguousarray(U, np.float64); lib.force_edges(X.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(X), T.ctypes.data_as(ip), len(T), E.ctypes.data_as(ip), len(E), ok.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte))); return T, ok.astype(bool)
+
+
 # ------------------------------------------------------------------ small maths
 def unit(v): v = np.asarray(v, float); n = np.linalg.norm(v, axis=-1, keepdims=True); return v / np.where(n < 1e-12, 1, n)
 def lerp(a, b, t): return a + (b - a) * t
@@ -493,9 +500,9 @@ class Shell:
         if len(G): ok = shapely.distance(shapely.points(I), E) > .30; G, I = G[ok], I[ok]
         def fill(R, W, G, I):
             for t in range(16):
-                Q, U = np.concatenate([*R, G]), np.concatenate([*W, I]) @ sk; T = np.array([[0, 1, 2]]) if len(Q) == 3 else Delaunay(U, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); have = set((e[:, 0] * 1000003 + e[:, 1]).tolist()); o = 0; bad = False; NR = []
-                for r in R:
-                    n = len(r); a = np.arange(o, o + n); b = np.r_[a[1:], o]; key = np.minimum(a, b) * 1000003 + np.maximum(a, b); miss = np.array([x not in have for x in key.tolist()]) & (np.linalg.norm(np.roll(r, -1, 0) - r, axis=1) > .0015); o += n      # splits stop at 1.5 mm
+                Q, U = np.concatenate([*R, G]), np.concatenate([*W, I]) @ sk; T = np.array([[0, 1, 2]]) if len(Q) == 3 else Delaunay(U, qhull_options="QJ Pp" if len(Q) < 5 else "Qbb Qc Qz Q12").simplices; o = np.cumsum([0] + [len(r) for r in R]); T, there = force(U, T, np.concatenate([np.stack([np.arange(a, b), np.r_[np.arange(a + 1, b), a]], 1) for a, b in zip(o[:-1], o[1:])])); bad = False; NR = []
+                for r, a, b in zip(R, o[:-1], o[1:]):               # an edge that still is not there (two outlines touch) is split, down to 1.5 mm
+                    miss = ~there[a:b] & (np.linalg.norm(np.roll(r, -1, 0) - r, axis=1) > .0015)
                     if miss.any(): bad = True; m = (r + np.roll(r, -1, 0)) / 2; NR.append(np.concatenate([[x, y] if z else [x] for x, y, z in zip(r, m, miss)]))
                     else: NR.append(r)
                 if bad and t < 15: R = NR; W = [lat.uv(r) for r in R]; continue

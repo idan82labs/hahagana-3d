@@ -94,6 +94,9 @@ export function createExposure(gfx) {
   return self;
 }
 
+/** Stops that light of the exposed value 2^l is held back in a room. uBurn: x value from which on (log2), y stops per stop above it, z stops at most, w > 0 = on */
+export const HOLD = /* glsl */`uniform vec4 uBurn; float hold(float l) { l -= uBurn.x; return -min(.5 * uBurn.y * (l + sqrt(l * l + .06)), uBurn.z); }`;
+
 /**
  * Local exposure: what a photographer does with bracketing.
  * In the open the frame is toned at three exposures (shadows opened, as metered, highlights held back) and fused in a Laplacian pyramid, each region taking
@@ -103,28 +106,31 @@ export function createExposure(gfx) {
  * the panes had a grey filter. The gain goes into the scene itself, behind the glass (pull): every sample is weighted before anything is averaged, so window
  * frames, leaves and blinds have clean edges against the sky, frosted glass blurs the view as it is shown, and what the panes mirror keeps the exposure of the
  * room. A picture from elsewhere (photo mode) is finished: there the mask is fitted to its edges by the same kind of linear model as in the open.
- * The room itself gets a soft shoulder in the grade.
+ * The room itself gets a soft shoulder in the grade. A region that lies above it, a white desk or a cushion in the sun, is held back as a whole (burn): it stays
+ * the brightest thing in the room and still shows its fabric. A lamp is much brighter than that and burns out as before.
  */
 export function createLocalExposure(gfx) {
-  const { gl, renderer } = gfx, N = 5, FS = 'in vec2 vUv; layout(location=0) out', V4 = () => ({ value: new THREE.Vector4() }), range = V4();
+  const { gl, renderer } = gfx, N = 5, FS = 'in vec2 vUv; layout(location=0) out', V4 = () => ({ value: new THREE.Vector4() }), range = V4(), burnt = V4();
   const mask = gfx.material('view-mask', `${COMMON} ${VIEW} ${FS} vec4 o; void main() { o = vec4(beyond((floor(gl_FragCoord.xy) + .5) / uResolution)); }`, {});
   const pull = gfx.material('view-gain', `${COMMON} uniform sampler2D uMask; uniform float uPull; ${FS} vec4 o; void main() { if (texelFetch(uMask, ivec2(gl_FragCoord.xy), 0).r < .5) discard; o = vec4(uPull); }`, { uMask: { value: null } }); Object.assign(pull, { blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
   const base = gfx.material('local-tones', `${COMMON} uniform sampler2D uSrc; uniform vec4 uRange; uniform vec2 uPx; ${VIEW} ${FS} vec4 o; layout(location=1) out vec4 o2;
     void main() { vec3 d = vec3(0.), ev = exp2(vec3(uRange.x, 0., -uRange.y)); for (int i = 0; i < 4; i++) { vec3 c = textureLod(uSrc, vUv + (vec2(i & 1, i >> 1) * 2. - 1.) * uPx, 0.).rgb, t = min(luma(c), 3e4) * uExposure * ev; d += t / (t + .18); }
       d *= .25; vec3 q = d - .5, w = exp(-12.5 * q * q) + 1e-4; float m = 0.; if (uRange.z > 0.) for (int i = 0; i < 16; i++) m += beyond(vUv + (vec2(i & 3, i >> 2) - 1.5) * uPx); o = vec4(d, m / 16.); o2 = vec4(w / (w.x + w.y + w.z), 1.); }`, { uSrc: { value: null }, uRange: range, uPx: { value: new THREE.Vector2() } });
   const fuse = gfx.material('local-fuse', `${COMMON} uniform sampler2D uTone, uWeight, uAcc; uniform int uLevel; ${FS} float o; void main() { float l = float(uLevel); vec3 d = textureLod(uTone, vUv, l).rgb, w = textureLod(uWeight, vUv, l).rgb; o = uLevel == ${N} ? dot(d, w) : textureLod(uAcc, vUv, 0.).r + dot(d - textureLod(uTone, vUv, l + 1.).rgb, w); }`, { uTone: { value: null }, uWeight: { value: null }, uAcc: { value: null }, uLevel: { value: 0 } });
-  const model = gfx.material('local-model', `${COMMON} uniform sampler2D uTone, uAcc; uniform vec4 uRange; ${FS} vec4 o;
+  const model = gfx.material('local-model', `${COMMON} ${HOLD} uniform sampler2D uTone, uAcc; uniform vec4 uRange; uniform float uRaise; ${FS} vec4 o;
     vec2 line(vec4 s) { float a = (s.w - s.x * s.y) / (s.z - s.x * s.x + 1e-3); return vec2(a, s.y - a * s.x); } // s: means of x, y, x x, x y
     void main() { ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uTone, 0) - 1; vec4 s = vec4(0.), r = s; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 q = clamp(p + ivec2(x, y), ivec2(0), m); vec4 c = texelFetch(uTone, q, 0); float k = float((2 - abs(x)) * (2 - abs(y))) / 16., t = clamp(c.g, 1e-4, .9999);
         if (uRange.z < 1.) { float f = clamp(texelFetch(uAcc, q, 0).r, .004, .996), g = log2(f / (1. - f) * (1. - t) / t); s += vec4(t, g, t * t, t * g) * k; }
-        if (uRange.z > 0.) { float e = .18 * t / (1. - t), u = e / (e + 1.); r += vec4(u, c.a, u * u, u * c.a) * k; } }
-      o = vec4(line(s), line(r)); }`, { uTone: { value: null }, uAcc: { value: null }, uRange: range }); model.blendSrc = THREE.ConstantAlphaFactor; model.blendDst = THREE.OneMinusConstantAlphaFactor;
+        if (uRange.z > 0.) { float e = .18 * t / (1. - t), u = e / (e + 1.); r += vec4(u, c.a, u * u, u * c.a) * k; } else if (uBurn.w > 0.) { float g = hold(log2(.18 * t / (1. - t))); r.xz += vec2(g, g * g) * k; } }
+      vec2 q = line(r); if (uRange.z <= 0.) { float v = max(r.z - r.x * r.x, 0.); q.x = (v - uRaise * .02) / (v + .02); q.y = r.x * (1. - q.x); } // mean of the region where it is flat (its texture raised by uRaise), the pixel's own value at an edge
+      o = vec4(line(s), q); }`, { uTone: { value: null }, uAcc: { value: null }, uRange: range, uBurn: burnt, uRaise: { value: 0 } }); model.blendSrc = THREE.ConstantAlphaFactor; model.blendDst = THREE.OneMinusConstantAlphaFactor;
   let tones = null, acc = [], ab = null;
   const free = () => { tones?.dispose(); ab?.dispose(); for (const t of acc) t.dispose(); tones = ab = null; acc = []; };
   const mips = tex => { const t = renderer.properties.get(tex).__webglTexture; if (!t) return; renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); };
   const self = {
     /** in the open: how far shadows may be opened / highlights held back, in stops; [0, 0] = off */ range: [.7, 1],
     /** in a room: pivot (stops above or below white = 1) and slope of the shoulder, pivot and lift of the shadows. A gentle shoulder and no lift: light walls near 190 of 255, the darkest tenth near 65, lamps and sunny spots clearly above the walls, 3 to 3.5 stops in the picture (fitted to path traced rooms) */ room: [-.2, .55, -2.3, 0],
+    /** in a room: exposed value from which a whole region is held back, stops per stop above it, stops at most, share by which its texture is raised */ burn: [1.1, .75, 1.8, 1], /** for the grade, see HOLD */ burnt: burnt.value,
     /** for the grade: x share of the room, y gain of the view outside in stops, 0 when the picture already has it */ state: new THREE.Vector4(), result: null,
     resize(w, h) {
       free(); const a = Math.max(64, Math.round(w / 256) * 64), b = Math.max(64, Math.round(h / 128) * 32); // divisible by 2^N: every mip is an exact half
@@ -138,7 +144,8 @@ export function createLocalExposure(gfx) {
     pull(T) { mask.uniformsNeedUpdate = pull.uniformsNeedUpdate = true; gfx.draw(mask, T.view); pull.uniforms.uMask.value = T.view.texture; gfx.draw(pull, T.hdr); },
     /** still: frames the view has rested; the model is averaged over them, because depth and picture are sampled at other points every frame. pulled: the picture already has the gain */
     render(src, exposure, still, pulled) {
-      const [s, h] = self.range; let n = gfx.ctx.pipeline?.grade?.white?.inside ?? 0; n = n < .001 ? 0 : n > .999 ? 1 : n; self.result = null; self.state.set(n, pulled || !n ? 0 : self.stops(exposure) / n, 0, 0); if (!(s > 0 || h > 0) || !tones || (n === 1 && pulled)) return;
+      const [s, h] = self.range; let n = gfx.ctx.pipeline?.grade?.white?.inside ?? 0; n = n < .001 ? 0 : n > .999 ? 1 : n; const [from, slope, most, raise] = self.burn, on = n > 0 && pulled && slope > 0 && tones; burnt.value.set(Math.log2(from), slope, most, on ? 1 : 0); model.uniforms.uRaise.value = raise / Math.max(slope, .01);
+      self.result = null; self.state.set(n, pulled || !n ? 0 : self.stops(exposure) / n, 0, 0); if (!(s > 0 || h > 0) || !tones || (n === 1 && pulled && !on)) return;
       range.value.set(s, h, pulled ? 0 : n, 0);
       base.uniforms.uSrc.value = src.texture; base.uniforms.uPx.value.set(.25 / tones.width, .25 / tones.height); base.uniformsNeedUpdate = true; gfx.draw(base, tones); const u = fuse.uniforms; u.uTone.value = model.uniforms.uTone.value = tones.textures[0]; u.uWeight.value = tones.textures[1];
       if (n < 1) { mips(tones.textures[0]); mips(tones.textures[1]); for (let i = N; i >= 0; i--) { u.uLevel.value = i; u.uAcc.value = acc[Math.min(N, i + 1)].texture; if (i === N) u.uAcc.value = ab.texture; fuse.uniformsNeedUpdate = true; gfx.draw(fuse, acc[i]); } }
