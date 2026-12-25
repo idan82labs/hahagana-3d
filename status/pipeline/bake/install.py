@@ -28,6 +28,9 @@ def shape(p):
     with tempfile.TemporaryDirectory() as d: q = Path(d) / "m.glb"; shutil.copyfile(p, q); tidy(q); return Glb(q).base
 
 
+def stamp(p): return (p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else None
+
+
 def renew(l, copy, m, work):
     """the app has a newer version of model m than the copy: the same light map coordinates for it. False if they come out differently"""
     with tempfile.TemporaryDirectory(dir=work) as d:
@@ -54,7 +57,7 @@ def main():
     shutil.rmtree(stage, ignore_errors=True); stage.mkdir()
     for p in notes(a.work if first else prev, "L??") + notes(of, l): shutil.copy2(p, stage / p.name)
     for p in maps.glob(f"{l}[AB]_*.lm"): shutil.copy2(p, stage / p.name)
-    before, change = json.loads(note.read_text()), []; fresh = (a.copy / "next.txt").read_text().split("\n") if (a.copy / "next.txt").exists() else [] # what the copy took from NEXT
+    before, change, seen = json.loads(note.read_text()), [], {m: stamp(ROOT / m) for m in models}; fresh = (a.copy / "next.txt").read_text().split("\n") if (a.copy / "next.txt").exists() else [] # what the copy took from NEXT
     for m in models:
         if Path(m).stem == "bld_exterior" and (ROOT / m).exists(): # model of two storeys: the coordinates of the other one as they are in the app now
             from keep import neat, whole
@@ -91,6 +94,9 @@ def main():
     if change: todo = [(p, ROOT / "pipeline/bake/atlas" / p.name) for p in sorted((a.copy / "pipeline/bake/atlas").glob(f"{l}.*"))] + todo
     new = [(b.with_name(b.name + ".new"), b) for _, b in todo]
     for (src, _), (tmp, _) in zip(todo, new): tmp.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(src, tmp)
+    if late := [m for m in change if m in seen and stamp(ROOT / m) != seen[m]]: # by somebody else, while the maps were compared
+        for tmp, _ in new: tmp.unlink()
+        sys.exit(f"{l}: nothing installed, {', '.join(late)} has just been changed. Start again")
     for tmp, b in new: os.replace(tmp, b)
     for f in [*out.glob("*.lm"), *out.glob("volume*.bin")]:                     # of sizes, variants or forms that are no longer used
         if f.name not in named.union(air): f.unlink()

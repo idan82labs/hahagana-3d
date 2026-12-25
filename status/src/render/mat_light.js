@@ -3,7 +3,8 @@
 // Office data (32 texels per row; row = office index, or uOfficeCount + level for common areas), plan coordinates in the B frame. On the GPU they stand behind the material rows of uMatTex, four lines per
 // office, to save a texture unit (od() in uber_light.glsl.js); on the CPU `uniforms.uOffData.value.image.data` is a view of that part, its `version` goes up with every change:
 //   0 [windows, ceiling height, level, openness]   1-4 window a.xy b.xy (outside = right of a->b)   5-8 [sill, head, glazed share, -]   9 room box min.xy max.xy
-//   10 daylight bounce rgb   11 lamp bounce rgb at 100 %, a = mean direct lamp illuminance (kilolux)   12 [outline vertices]   13.. outline, two vertices per texel (level rows only)
+//   10 daylight bounce rgb, a = dimmer of the office (as in uOfficeTex)   11 lamp bounce rgb at 100 %, a = mean direct lamp illuminance (kilolux)
+//   12 in level rows: [outline vertices, runs]   13.. outline, two vertices per texel; then a box min.xy max.xy that is far from the facade; then the runs, four per texel: which office lies behind the facade (officeBehind()), centimetres along the outline x 256 + office
 //   12 in office rows: rgb colour of the lamps against their row in the material table, luminance 1; a colour temperature in kilokelvin
 import * as THREE from 'three';
 import { G } from './globals.js';
@@ -42,6 +43,29 @@ export function simplify(p, tol) {
   const run = (i, j) => { let w = tol, k = -1; for (let q = i + 1; q < j; q++) { const d = off(p[q % n], p[i % n], p[j % n]); if (d > w) { w = d; k = q; } } return k < 0 ? [p[i % n]] : [...run(i, k), ...run(k, j)]; }; return far ? [...run(0, far), ...run(far, n)] : p;
 }
 
+/** which office lies behind the facade, in runs along the outline of a storey: [metres from its first corner, office]. Partitions, piers and corners go half and half to their neighbours */
+export function behindFacade(o, list) {
+  const turn = Math.sign(area(o)), raw = [], out = []; let S = 0, last = null, end = 0;
+  for (const [a, b] of segs(o)) {
+    const L = len(a, b), n = Math.ceil(L * 4), dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L; let s0 = 0, k0 = -1;
+    const at = s => { let hit = null; for (const d of [.3, .6, 1, 1.4]) { const x = a[0] + dx * s - dy * turn * d, y = a[1] + dy * s + dx * turn * d; hit = last && inPoly(last.poly, x, y) ? last : list.find(q => inPoly(q.poly, x, y)); if (hit) break; } if (hit) last = hit; return hit ? hit.index : 0; };
+    for (let i = 0; i < n; i++) { const s = (i + .5) / n * L, k = at(s); if (k !== k0) { let p = s0, q = i ? s : 0; while (q - p > .01) { const m = (p + q) / 2; if (at(m) === k0) p = m; else q = m; } raw.push([S + q, S + L, k]); if (raw.length > 1) raw.at(-2)[1] = S + q; k0 = k; } s0 = s; }
+    S += L;
+  }
+  for (const [s, e, k] of raw) { if (!k && e - s < 2.5) continue; if (out.at(-1)?.[1] !== k) out.push([out.length ? (end + s) / 2 : 0, k]); end = e; }
+  return out;
+}
+/** a rectangle [x0, y0, x1, y1] inside an outline, everything in it at least a metre from the facade: the largest one of squares of 2 m */
+export function deepInside(o) {
+  const C = 2, E = segs(o), xs = o.map(p => p[0]), ys = o.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), W = Math.ceil((Math.max(...xs) - x0) / C), H = Math.ceil((Math.max(...ys) - y0) / C), h = new Uint8Array(W); let best = [0, 0, 0, 0], A = 0;
+  const near = (x, y, [a, b]) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1e-9))); return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < 1 + C * Math.SQRT1_2; };
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W; i++) { const x = x0 + (i + .5) * C, y = y0 + (j + .5) * C; h[i] = inPoly(o, x, y) && !E.some(e => near(x, y, e)) ? h[i] + 1 : 0; }
+    for (let i = 0; i < W; i++) for (let k = i, m = h[i]; k >= 0 && m; k--) { m = Math.min(m, h[k]); if (m * (i - k + 1) > A) { A = m * (i - k + 1); best = [x0 + k * C, y0 + (j + 1 - m) * C, x0 + (i + 1) * C, y0 + (j + 1) * C]; } }
+  }
+  return best;
+}
+
 /** shared exponent RGB9E5 (filterable, 4 bytes, no float extension needed) */
 function rgb9e5(r, g, b) { const M = Math.max(r, g, b); if (!(M > 1e-6)) return 0; let e = Math.max(-16, Math.floor(Math.log2(M))) + 1 + 15, d = 2 ** (e - 24); if (Math.floor(M / d + .5) === 512) { d *= 2; e++; } return ((e << 27) | (Math.floor(b / d + .5) << 18) | (Math.floor(g / d + .5) << 9) | Math.floor(r / d + .5)) >>> 0; }
 
@@ -55,7 +79,7 @@ export function createLight(ctx, U, rows, maps_, store) {
   U.uFacLamp = { value: [['lamp_office', .0035], ['lamp_retail', .0085], ['led_white', 1.35], ['sign_white', 1.35]].map(([id, k]) => new THREE.Vector3(...lampRow(id)).multiplyScalar(k)) };
   /** every tenant bought other lamps: 3000 to 4100 K in the evening, half of them below 3450 K, neighbours differ; by day all of them are set cooler, 3500 to 4000 K. In the evening they have the touch of green of real LEDs (6 %), without it lit rooms look pink from the street. [kilokelvin, colour against #ffd1a8 at equal luminance] */
   const KELVIN = [[3, 1.221, .925, .54], [3.4, 1.106, .966, .757], [3.7, 1.035, .989, .913], [4.1, .958, 1.013, 1.115]]; let noon = -1;
-  for (let r = 0; r < nOff; r++) off.set([1, 1, 1, 4], (r * OW + 12) * 4);
+  for (let r = 0; r < nOff; r++) { off.set([1, 1, 1, 4], (r * OW + 12) * 4); off[(r * OW + 10) * 4 + 3] = 1; }
   /** day: 0 evening … 1 day */
   function tints(day) {
     if (Math.abs(day - noon) < .01) return; noon = day;
@@ -92,8 +116,10 @@ export function createLight(ctx, U, rows, maps_, store) {
     rooms[row] = { poly, level, H, area: Math.abs(area(poly)), wall: segs(poly).reduce((s, [a, b]) => s + len(a, b), 0) * H, windows: w.map(q => { const L = len(q.a, q.b); return { n: [(q.b[1] - q.a[1]) / L, -(q.b[0] - q.a[0]) / L], A: L * (q.head - q.sill) * q.share * open }; }), lamp: rooms[row]?.lamp ?? .42, rgb: rooms[row]?.rgb ?? roomRgb };
   }
   const curtain = p => segs(ccw(p)).map(([a, b]) => ({ a, b, kind: 'curtain' })), height = l => (l.h > 5 ? l.h - .75 : ctx.levels.ceiling || 2.95); // tall ground floor: ceiling below slab + ducts
+  const boxes = {};
   function buildRooms() {
-    levels.forEach((l, i) => { const p = plans[i], o = outlines[i] = p?.outline?.length > 2 ? p.outline : OUTLINE; tests[i] = behindGlass(o); setRoom(nOff + i, o, i, p?.facade?.length ? p.facade : curtain(o), height(l), p ? .3 : .55); const k = (nOff + i) * OW * 4 + 48, n = Math.min(36, o.length); off[k] = n; for (let j = 0; j < n; j++) off.set(o[j], k + 4 + j * 2); }); // common areas: the glazing of the whole floor, mostly hidden behind the offices
+    levels.forEach((l, i) => { const p = plans[i], o = outlines[i] = p?.outline?.length > 2 ? p.outline : OUTLINE; tests[i] = behindGlass(o); setRoom(nOff + i, o, i, p?.facade?.length ? p.facade : curtain(o), height(l), p ? .3 : .55); const k = (nOff + i) * OW * 4 + 48, n = Math.min(36, o.length); off[k] = n; for (let j = 0; j < n; j++) off.set(o[j], k + 4 + j * 2); // common areas: the glazing of the whole floor, mostly hidden behind the offices
+      const at = k + 4 + (n + 1 >> 1) * 4, end = (nOff + i + 1) * OW * 4, mine = i ? (ctx.offices || []).filter(q => q.level === l.id && q.index > 0 && q.index < 256 && q.poly?.length > 2) : [], runs = mine.length && end - at > 4 ? behindFacade(o, mine).slice(0, end - at - 4) : []; off[k + 1] = runs.length; if (end > at) off.fill(1e9, at, end); if (runs.length) { off.set(boxes[o.join()] ??= deepInside(o), at); runs.forEach(([s, q], j) => { off[at + 4 + j] = Math.round(s * 100) * 256 + q; }); } });
     for (const o of ctx.offices || []) { const i = levels.findIndex(l => l.id === o.level); if (o.index > 0 && o.index < nOff && i >= 0 && o.poly?.length > 2) setRoom(o.index, o.poly, i, plans[i]?.facade?.length ? plans[i].facade : curtain(outlines[i]), height(levels[i])); }
     offTex.needsUpdate = true; dirty = true;
   }
@@ -222,5 +248,5 @@ export function createLight(ctx, U, rows, maps_, store) {
 
   /** resolves when the plans are known; prepare() uses the outlines to tell inside from outside. A floor without a plan keeps the typical outline */
   const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { buildRooms(); buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });
-  return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); }, addCeiling, addLamp, addStreetLamps, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => level >= 0 && level < 11 && tests[level](x, y), invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
+  return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); }, addCeiling, addLamp, addStreetLamps, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => level >= 0 && level < 11 && tests[level](x, y), /** dimmer of an office, for places that only know where they are */ dim(i, k) { if (i >= 0 && i < nOff) { off[(i * OW + 10) * 4 + 3] = k; offTex.needsUpdate = true; } }, invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
 }

@@ -6,9 +6,9 @@ const F = Float32Array, COLUMNS = { X: [0, F], Y: [1, F], Z: [2, F], R: [3, F], 
 export function createCull({ fn, view }, moved) {
   const s = fn.inst_new(), args = fn.room(NUMBERS * 8), LISTS = [32, 64] /* view, cascade */, self = { arrays: null, args: null, limits: null, lists: [], sets: [[], []] }, last = [null, 0, 0, 0]; let assets = 0;
   const at = (k, T, n = fn.inst_len(s, k)) => view(T, fn.inst_at(s, k), n);
-  /** after every call that can take more memory: it may have grown, or a longer list may have moved to another place */
+  /** after every call that can take more memory: it may have grown, a longer list may have moved to another place, or it grew where it was: same place, but the old view ends too early and the graphics card refuses the upload */
   function check() {
-    const now = [fn.memory.buffer, fn.inst_at(s, 0), fn.inst_at(s, 36), fn.inst_at(s, 68)]; if (now.every((v, i) => v === last[i])) return; now.forEach((v, i) => { last[i] = v; });
+    const now = [fn.memory.buffer, fn.inst_at(s, 0), ...LISTS.flatMap(o => [fn.inst_at(s, o + 4), fn.inst_len(s, o + 4)])]; if (now.every((v, i) => v === last[i])) return; now.forEach((v, i) => { last[i] = v; });
     self.args = view(Float64Array, args, NUMBERS); self.limits = at(16, F, assets * 4); self.arrays = Object.fromEntries(Object.entries(COLUMNS).map(([k, [i, T, n = 1]]) => [k, at(i, T, fn.inst_len(s, i) * n)])); LISTS.forEach(calls); moved(self);
   }
   function calls(o, i) {

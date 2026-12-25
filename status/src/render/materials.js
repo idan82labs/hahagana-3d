@@ -218,7 +218,7 @@ export async function create(ctx) {
   function usePalette(i) { if (usedPal.has(i) || i >= palNames.length) return; usedPal.add(i); for (const m of [...Object.values(swaps[i].slot), ...Object.values(swaps[i].by_id)]) if (m >= 0) useMaterial(m, false); }
   /** palette: name or index (AS_AUTHORED = 255), lamp 0..1, flags 1 highlight | 2 hidden | 4 selected, layout 0 plan | 1 other */
   function setOffice(i, { palette, lamp, flags, layout } = {}) {
-    if (!(i >= 0 && i < nOff)) return; const o = i * 4; if (palette !== undefined) { off[o] = paletteIndex(palette); usePalette(off[o]); } if (lamp !== undefined) off[o + 1] = Math.round(255 * Math.min(1, Math.max(0, lamp))); if (flags !== undefined) off[o + 2] = flags; if (layout !== undefined) off[o + 3] = layout; offTex.needsUpdate = true; ctx.pipeline?.history?.soften?.();
+    if (!(i >= 0 && i < nOff)) return; const o = i * 4; if (palette !== undefined) { off[o] = paletteIndex(palette); usePalette(off[o]); } if (lamp !== undefined) { off[o + 1] = Math.round(255 * Math.min(1, Math.max(0, lamp))); light.dim(i, off[o + 1] / 255); } if (flags !== undefined) off[o + 2] = flags; if (layout !== undefined) off[o + 3] = layout; offTex.needsUpdate = true; ctx.pipeline?.history?.soften?.();
   }
   function setLampChannels(v) { for (const [k, x] of Object.entries(v)) { const c = LAMP_CHANNEL[k]; if (c !== undefined) (c < 4 ? G.uLampA : G.uLampB).value.setComponent(c % 4, x); } }
   if (ctx.offices?.length) usePalette(0);

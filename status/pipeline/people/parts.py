@@ -66,12 +66,58 @@ def eyes(b, P, color="brown", tint=.92):
     return merge(out)
 
 
+def pieces(e, n):
+    """number of the connected piece every point belongs to; e: pairs of points"""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    return connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)))[1]
+
+
+def comb(q, f, uv, W, rows=29):
+    """points of a bob as a table: one column per strand from the left temple around the back to the right one, one row per step from the parting to the tips. A strand keeps its place across the picture, the picture runs down along it"""
+    v = uv[W]; y0, dy = uv[:, 1].min(), np.ptp(uv[:, 1]) / (rows - 1); r = np.round((v[..., 1] - y0) / dy).astype(int); ok = (np.ptp(v[..., 0], axis=1) > 2e-3) & (np.ptp(r, axis=1) > 0); f, v, r = f[ok], v[ok], r[ok]; a, z = np.arange(3), (np.arange(3) + 1) % 3 # without the lip along the open edges
+    e = np.stack([f[:, a], f[:, z]], 2).reshape(-1, 2); du = np.abs(v[:, a, 0] - v[:, z, 0]).ravel(); dr = np.abs(r[:, a] - r[:, z]).ravel(); l = pieces(e[(du < 2e-3) & (dr == 1)], len(q)); S = np.unique(l[f]); T = np.full((len(S), rows), -1); T[np.searchsorted(S, l[f]).ravel(), r.ravel()] = f.ravel(); S = S[(T >= 0).sum(1) > rows * .7]; T = T[(T >= 0).sum(1) > rows * .7]
+    g = np.searchsorted(S, l[e[dr == 0]]).clip(0, len(S) - 1); g = g[(S[g] == l[e[dr == 0]]).all(1) & (g[:, 0] != g[:, 1])]; g, n = np.unique(np.sort(g, 1), axis=0, return_counts=True); g = g[n > 4]; way = [int(np.flatnonzero((np.bincount(g.ravel(), minlength=len(S)) == 1))[0])]
+    while len(way) < len(S): i = way[-1]; way.append(int(next(k for k in g[(g == i).any(1)].ravel() if k != i and k not in way)))
+    T = T[way]; T = T if q[T[0][T[0] >= 0], 0].mean() < q[T[-1][T[-1] >= 0], 0].mean() else T[::-1]; X_ = np.stack([[np.interp(np.arange(rows), np.flatnonzero(t >= 0), q[t[t >= 0], k]) for k in range(3)] for t in T]).transpose(0, 2, 1); return X_, y0 + dy * np.arange(rows)
+
+
+def bob(q, f, uv, W, name, tint, c):
+    """the shell of a bob woven anew from its strands: parting closed, both halves with their own part of the picture (one seam down the middle of the back), a lip along the face. m.table: numbers of points and texture points"""
+    X_, y = comb(q, f, uv, W); n, k = X_.shape[:2]; h = n // 2; mid = (X_[:h, 0] + X_[:h:-1, 0]) / 2; X_[:h, 0] = mid; X_[:h:-1, 0] = mid; I = np.arange(n * k).reshape(n, k); I[:h:-1, 0] = I[:h, 0]; x0, x1 = uv[:, 0].min(), uv[:, 0].max(); side = lambda s: np.stack(np.broadcast_arrays(np.linspace(x0, x1, h + 1)[:, None], y), 2); U = np.concatenate([side(0), side(1)]).reshape(-1, 2); J = np.arange((2 * h + 2) * k).reshape(2 * h + 2, k); m = Mesh(X_.reshape(-1, 3), np.zeros((0, 3), int), atlas.cell(name)(U), None, HAIRM); m.table = (I, J); f, w = weave(m, range(h + 1), range(k)); nn = normals(m.p, f)
+    if (nn * (m.p - c))[np.unique(f)].sum() < 0: m.table = (I[::-1], J[::-1]); f, w = weave(m, range(h + 1), range(k))
+    m.f, m.w = np.asarray(f, I32), np.asarray(w, I32); m.n = unit(normals(m.p, m.f) * .55 + unit(m.p - c) * .6).astype(F32); m.c = np.ones((len(m.p), 4), F32); m.c[:, :3] = tint; return m
+
+
+def weave(m, C, R):
+    """triangles between the columns C (of one half, the other one follows) and the rows R of a table"""
+    I, J = m.table; h = len(I) // 2; C, R = np.asarray(C), np.asarray(R); f, w = [], []
+    for A, B in ((C, C), ((2 * h - C)[::-1], (2 * h + 1 - C)[::-1])):
+        a, b = [t[np.ix_(A, R)] for t in (I,)][0], J[np.ix_(B, R)]; Q = [np.stack([t[:-1, :-1], t[1:, :-1], t[1:, 1:], t[:-1, 1:]], 2).reshape(-1, 4) for t in (a, b)]; p = m.p[Q[0]]; s = np.linalg.norm(p[:, 0] - p[:, 2], axis=1) <= np.linalg.norm(p[:, 1] - p[:, 3], axis=1)
+        for o, q in zip((f, w), Q): o.append(np.where(s[:, None, None], q[:, [[0, 1, 2], [0, 2, 3]]], q[:, [[0, 1, 3], [1, 2, 3]]]).reshape(-1, 3))
+    f, w = np.concatenate(f), np.concatenate(w); ok = (f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0]); return f[ok], w[ok]
+
+
+def thin(m, n, **kw):
+    """fewer triangles. A shell with a table loses whole strands and rows, where they are missed least: its edges keep running along the hair, and so does the picture"""
+    if getattr(m, "table", None) is None or m.tris <= n: return m.decimate(n, **kw)
+    I = m.table[0]; h = len(I) // 2; P = m.p[I].astype(float); P = np.stack([P[:h + 1], P[:h - 1 if h else None:-1]]); C, R = list(range(h + 1)), list(range(P.shape[2]))
+    def lost(L, i, ax): # squared distance of the skipped points from the straight line between the neighbours that stay
+        a, b = L[i - 1], L[i + 1]; Q = np.moveaxis(P, ax, 0); d = Q[b] - Q[a]; t = np.clip(((Q[a + 1:b] - Q[a]) * d).sum(-1) / np.maximum((d * d).sum(-1), 1e-12), 0, 1); return ((Q[a + 1:b] - Q[a] - d * t[..., None]) ** 2).sum()
+    while (now := 4 * (len(C) - 1) * (len(R) - 1)) > n: # the last step takes what brings it closest to the number asked for
+        best = [(lost(L, i, ax) / (len(O) - 1), now - 4 * (len(O) - 1), L, i) for L, O, ax in ((C, R, 1), (R, C, 2)) for i in range(1, len(L) - 1)]; end = [z for z in best if z[1] <= n]; _, _, L, i = min(end, key=lambda z: (-z[1], z[0])) if len({z[1] for z in end}) == 2 or end and len(end) == len(best) else min(best, key=lambda z: z[0]); del L[i]
+    r = m.copy(); r.f, r.w = [np.asarray(x, I32) for x in weave(m, C, R)]; return r.faces(np.ones(len(r.f), bool))
+
+
 def hair(b, P, style, color, target=900, lift=0.0):
-    p, F, uv, W, w = bound(b, PACK / "hair" / style); c0 = b.head["eye.L"] * [0, 1, 1] + [0, -.085, .015]; q = P.skin(p, w); R, o = P.bone("head"); c = (c0 - b.head["head"]) @ R.T + o; f = F; n = normals(q, f); fn = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]]); out = unit(q - c); flip = (fn * out[f].mean(1)).sum(1) < 0; f = np.where(flip[:, None], f[:, ::-1], f); W2 = np.where(flip[:, None], W[:, ::-1], W); m = Mesh(q, f, atlas.cell("hair_" + atlas.SAME.get(style, style))(vd(uv)), W2, HAIRM)
+    p, F, uv, W, w = bound(b, PACK / "hair" / style); c0 = b.head["eye.L"] * [0, 1, 1] + [0, -.085, .015]; q = P.skin(p, w); R, o = P.bone("head"); c = (c0 - b.head["head"]) @ R.T + o; f = F; uv = vd(uv); pic = "hair_" + atlas.SAME.get(style, style); tint = np.asarray(color) / .46
+    if "bob" in style: return bob((p - b.head["head"]) @ R.T + o, f, uv, W, pic, tint, c) # turns with the head as a whole: tied to the neck, the tips stayed behind and bent every strand sideways
+    if style == "long01": l = pieces(np.concatenate([f[:, :2], f[:, 1:]]), len(q))[f[:, 0]]; k = l == np.bincount(l).argmax(); f, W = f[k], W[k] # only the closed shell: the 17 thin strips over it break into slits and shards when they lose triangles
+    n = normals(q, f); fn = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]]); out = unit(q - c); flip = (fn * out[f].mean(1)).sum(1) < 0; f = np.where(flip[:, None], f[:, ::-1], f); W2 = np.where(flip[:, None], W[:, ::-1], W); m = Mesh(q, f, atlas.cell(pic)(uv), W2, HAIRM)
     # inner layers that nobody sees
     B = Bvh(q, f); ce = q[f].mean(1); nn = unit(np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])); seen = np.zeros(len(f)); rng = np.random.default_rng(3); D = unit(rng.standard_normal((40, 3)))
     for d in D: s = np.sign(nn @ d); o_ = ce + nn * (s * 8e-4)[:, None]; t, _, _ = B.rays(o_, np.tile(d, (len(f), 1)), .5); seen += (t < 0)
-    m = m.faces(seen > 2); m.n = unit(normals(m.p, m.f) * .55 + unit(m.p - c) * .6).astype(F32); m.c[:, :3] = np.asarray(color) / .46; m = m.decimate(target, kn=5e-4, border=6.0) if m.tris > target else m; return m
+    m = m.faces(seen > 2); m.n = unit(normals(m.p, m.f) * .55 + unit(m.p - c) * .6).astype(F32); m.c[:, :3] = tint; m = m.decimate(target, kn=5e-4, border=6.0) if m.tris > target else m; return m
 
 
 def shoes(b, P, kind, tint=(1, 1, 1), target=560):

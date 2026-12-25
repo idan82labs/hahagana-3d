@@ -184,7 +184,7 @@ class Car:
                     with k.ghost(): sh.skin(k, "w", g.intersection(W).difference(unary_union(holes)), v.get("m", "car_trim"), PM if v.get("m", "car_trim") in ("car_trim", "veh_alloy") else PW, off=v.get("off", .002), lip=q((.0025, .008), None, None) if v.get("w") else None, **T)
             for c in cuts:
                 if L == 0: sh.skin(k, "w", LineString(c).simplify(.001).buffer(gap / 2 + .009, cap_style="flat", join_style="mitre").difference(shut), "veh_gap", None, off=-.0036, h=.010, tol=.0012, lmax=.45, ang=16)
-                elif L == 1: sh.strip(k, "w", c, gap + .002, "veh_gap", .0014, h=.012, tol=.005, lmax=.7)
+                elif L == 1: sh.strip(k, "w", c, gap + .002, "veh_gap", .0045, h=.012, tol=.0018, lmax=.4)          # clear of the coarse skin, which stands up to 4 mm out in the hollows
             s.centre(k, PT, line); s.windows(k, PW); s.panes(k, PW); s.openings(k, PW, cut)
             if L == 1:
                 with k.ghost(), k.ao(.9): s.lamps(k, PW)            # flat layers there: no shade from one on the other
@@ -230,7 +230,7 @@ class Car:
             inner = p.buffer(-.006).union(p.intersection(sbox(0, p.bounds[1] + .006, .02, p.bounds[3] - .006))); b = sp.get("frit", .035); day = inner.buffer(-b).union(inner.intersection(sbox(0, inner.bounds[1] + b * 1.6, .06, inner.bounds[3] - b)))
             s.ceil = s.ceil.difference(day); sh.skin(k, "t", p.difference(inner), "veh_seal", s.GT, off=-.004, **T); sh.skin(k, "t", inner.difference(day), "veh_gloss_black", None if L else s.GT, off=-.004, **T); sh.skin(k, "t", day, "glass_car", s.GT, off=-.0045, **T)
         # what shows in the joints
-        if L < 2: sh.strip(k, "t", line, q(.024, .012), "veh_gap", q(-.0036, .0012), tol=q(.0012, .004), lmax=.45)
+        if L < 2: sh.strip(k, "t", line, q(.024, .011), "veh_gap", q(-.0036, .0035), tol=q(.0012, .002), lmax=.45)
         if L == 0: sh.strip(k, "t", [(0, yh), *[(x, fw(x, yh)) for x in np.linspace(.05, .95, 10) if x < np.interp(yh, line[::-1, 1], line[::-1, 0]) - .01]], .03, "veh_gap", -.009)
         s.fw, s.fr = fw, fr
 

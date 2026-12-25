@@ -3,10 +3,22 @@
 /** the panes of the facade stand this far (m) behind the outer line of the plan (measured: tower .150, gaskets to .164, punched windows .225): fins and frames in front of them belong to the outside */
 import { BALCONY } from './balcony.glsl.js';
 export const GLASS_LINE = .157;
-/** where a plan point lies; the prepass needs it too */
-export const UBER_OUTLINE = /* glsl */`
+/** the table of the rooms, for vertices and pixels */
+export const UBER_ROOMS = /* glsl */`
 /** per office / per level: windows, room box, bounce light, floor outline (layout in mat_light.js); four lines per row behind the materials */
 vec4 od(int k, int row) { return texelFetch(uMatTex, ivec2(k & 7, OFF_ROW + row * 4 + (k >> 3)), 0); }
+/** the office behind this place of the facade (plan point; row = uOfficeCount + level), 0 = none or far from the facade. Parts of the facade are the same on many floors and belong to no office, but the lamps of that room light them */
+int officeBehind(vec2 p, int row) {
+  vec4 h = od(12, row), q; int n = int(h.x + .5), m = int(h.y + .5), at = 13 + (n + 1) / 2; if (m == 0) return 0; q = od(at, row); if (all(greaterThan(vec4(p, q.zw), vec4(q.xy, p)))) return 0; // deep inside
+  q = od(13, row); vec2 a = q.xy, first = a; float best = 1., s = 0., here = -1.;
+  for (int i = 1; i <= 36; i++) { if (i > n) break; if ((i & 1) == 0 && i < n) q = od(13 + i / 2, row); vec2 b = i == n ? first : (i & 1) == 0 ? q.xy : q.zw, e = b - a, w = p - a; float l = max(length(e), 1e-4), t = clamp(dot(w, e) / (l * l), 0., 1.), d = distance(w, e * t); if (d < best) { best = d; here = s + t * l; } s += l; a = b; }
+  if (here < 0.) return 0; float key = floor(here * 100.) * 256. + 255., r = 0.;
+  for (int k = 0; k < m; k += 4) { q = od(at + 1 + k / 4, row); vec4 c = q * vec4(lessThanEqual(q, vec4(key))); r = max(r, max(max(c.x, c.y), max(c.z, c.w))); if (q.w > key) break; }
+  return int(mod(r, 256.));
+}
+`;
+/** where a plan point lies; the prepass needs it too */
+export const UBER_OUTLINE = /* glsl */`${UBER_ROOMS}
 /** signed distance (m) of a plan point to the enclosed outline of the level, > 0 inside; only needed by triangles that cross the glass line */
 float outlineDistance(vec2 p, int row) {
   int n = int(od(12, row).x + .5); float d = 1e9; bool in_ = false; vec4 q = od(13 + (n - 1) / 2, row); vec2 a = ((n - 1) & 1) == 0 ? q.xy : q.zw;
@@ -62,10 +74,18 @@ vec2 reliefOf(Surf s) {
 float softBox(float x, float L, float r) { return clamp((min(x, L - x)) / r * .5 + .5, 0., 1.); }
 vec3 lobeRadiance(vec3 d) { vec4 w = vec4(max(d.x, 0.), max(-d.z, 0.), max(-d.x, 0.), max(d.z, 0.)); w *= w; w /= max(w.x + w.y + w.z + w.w, 1e-4); return uSkyLow[0] * w.x + uSkyLow[1] * w.y + uSkyLow[2] * w.z + uSkyLow[3] * w.w; }
 
-${UBER_OUTLINE}/** colour of the lamps in this office against their row in the material table, luminance 1 (colour temperature per office, mat_light.js) */
-vec3 lampTint() { return vIds.x > 0 ? od(12, vIds.x).rgb : vec3(1.); }
+${UBER_OUTLINE}int gRoom; float gDim; // the office whose lamps light this place, and their level: its own, for parts of the facade the one behind them
+/** colour of the lamps in this office against their row in the material table, luminance 1 (colour temperature per office, mat_light.js) */
+vec3 lampTint() { return gRoom > 0 ? od(12, gRoom).rgb : vec3(1.); }
 
 #ifdef INTERIOR
+void lampRoom(vec3 Ng) {
+#ifndef INSTANCED
+  if (vIds.x == 0 && vIds.z > 0 && vIds.z < 11) { vec3 q = vLoc + Ng * .12; int o = officeBehind(vec2(q.x, -q.z), uOfficeCount + vIds.z); if (o > 0) { gRoom = o; gDim = od(10, o).a; } }
+#endif
+}
+/** level of the lamps that light this place */
+float lampLevel() { return gRoom > 0 ? (vIds.z == 0 ? uLampB.y : uLampA.x * gDim) : max(uLampA.y, vIds.z == 0 ? uLampB.y : 0.); }
 vec3 edgeF(vec3 a, vec3 b) { float x = dot(a, b), y = abs(x), v = (.8543985 + (.4965155 + .0145206 * y) * y) / (3.417594 + (4.1616724 + y) * y); return cross(a, b) * (x > 0. ? v : .5 * inversesqrt(max(1. - x * x, 1e-7)) - v); }
 
 
@@ -84,7 +104,7 @@ vec3 lampSheen(vec3 p, vec3 n, float rough, float H, vec4 bb, float level) {
 }
 /** analytic room: window panes as area lights, ceiling luminaires from the lamp map, average inter-reflection. bakedE < 0: also compute diffuse */
 Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
-  int level = max(vIds.z, 0), row = vIds.x > 0 ? vIds.x : uOfficeCount + level; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + level; h = od(0, row); } Room o; vec3 dim = lampTint() * (vIds.x > 0 ? (level == 0 ? uLampB.y : uLampA.x * vInst.x) : (level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y));
+  int level = max(vIds.z, 0), row = vIds.x > 0 ? vIds.x : uOfficeCount + level; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + level; h = od(0, row); } Room o; vec3 dim = lampTint() * lampLevel();
   vec3 ground = max(skyIrradiance(vec3(0., -1., 0.)), vec3(0.)) * INV_PI, E = vec3(0.), W = vec3(0.); float cov = 0., H = max(h.y - p.y, .12); int nw = int(h.x + .5); float open_ = h.w; vec3 Lenv = nw > 0 ? envRadiance(R, rough) : vec3(0.);
   for (int i = 0; i < nw; i++) {
     vec4 w = od(1 + i, row), q = od(5 + i, row); vec3 A = vec3(w.x, q.x, -w.y), B = vec3(w.z, q.x, -w.w), d = B - A; float len = length(d); d /= len; vec3 wn = vec3(-d.z, 0., d.x); float dp = dot(A - p, wn); if (dp < .02) continue; // outward normal = right of a->b
@@ -184,6 +204,9 @@ vec3 groundRadiance(vec3 p, vec3 R) {
   float gy = p.y > 1.2 ? 0. : p.y - .05, t = clamp((p.y - gy + .02) / max(-R.y, .02), 0., 120.); vec4 m = outdoorMap(p + R * t);
   vec3 E = skyIrradiance(vec3(0., 1., 0.)) * m.a + uSunE * max(uSunDir.y, 0.) * mix(.35, .85, m.a) + uOutCol[0] * (m.r * uLampB.x) + uOutCol[1] * (m.g * uLampB.y) + uOutCol[2] * (m.b * uLampA.z); return E * vec3(.21, .2, .185) * INV_PI * mix(1., .45, uWet);
 }
+#if QUALITY >= 1
+#define DECK_SHADE
+#endif
 ${BALCONY}
 #if QUALITY >= 1
 /** light of lamps outside on a surface facing n, per unit of their light on level ground; k = horizontal parts of the direction it comes from (mat_light.js), w = width of the source: .06 a lamp, more for shop fronts, which one also sees from the side. The last part is what the lit paving throws back */
@@ -191,6 +214,13 @@ float lampSide(vec3 n, vec2 k, float w) { float q = n.y + dot(n.xz, k); return (
 #endif
 vec3 rtfxLamp = vec3(0.), lampBehind = vec3(0.); // the part of the lamps in outdoorLight(): the gather of rtfx.js leaves them to their map; the same on the far side of a leaf or a cloth
 vec3 lampSum(vec4 m, float hgt, vec3 o) { return uOutCol[0] * (m.r * uLampB.x * exp(-hgt * .12) * o.r) + uOutCol[1] * (m.g * uLampB.y * exp(-hgt * .3) * o.g) + uOutCol[2] * (m.b * uLampA.z * exp(-hgt * .15) * o.b); }
+#if QUALITY >= 1
+/** light of the sky (E = without the building) on a surface facing n where the building hides the share b of the sky above level ground; h = what it hides from surfaces facing x and z (form factors, mat_light.js). The coated facade gives a quarter back; level ground keeps exactly its share of the map */
+vec3 openSky(vec3 E, vec3 n, float b, vec2 h) { float q = n.y * b + dot(h, n.xz); q = .5 * (q + sqrt(q * q + .64 * b * b * (1. - n.y * n.y))); return max(E - skyIrradiance(vec3(0., 1., 0.)) * q * .75, E * .1) * ((1. - b) / (1. - .75 * b)); }
+#endif
+#ifdef FOLIAGE
+vec3 skyBehind; // light of the sky on the far side of a leaf, without what the building hides
+#endif
 /** sky + lamps for everything outside */
 vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
 #ifdef PURE_ENV
@@ -199,11 +229,17 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
   vec4 m = outdoorMap(p); float hgt = max(p.y - 1., 0.); skyVis = mix(m.a, 1., clamp(hgt * .02, 0., 1.));
   vec3 E = skyIrradiance(n);
   #if QUALITY >= 1
-  if (skyVis < .985) { // the building hides one side of the sky: q = what a surface facing n loses to it (form factors, mat_light.js). The coated facade gives a quarter back; level ground keeps exactly its share of the map
-    vec2 at = (clamp(p.xz * uOutXf.xy + uOutXf.zw, 0., 1.) * 128. + vec2(512.5, .5)) / MAP; float b = 1. - skyVis, q = n.y * b + dot(textureLod(uMapArr, vec3(at, 12.), 0.).rg * 1.5 - .75, n.xz) * (1. - clamp(hgt * .02, 0., 1.)); q = .5 * (q + sqrt(q * q + .64 * b * b * (1. - n.y * n.y)));
-    E = max(E - skyIrradiance(vec3(0., 1., 0.)) * q * .75, E * .1) * (skyVis / (1. - .75 * b)); }
+  if (skyVis < .985) { // the building hides one side of the sky
+    vec2 at = (clamp(p.xz * uOutXf.xy + uOutXf.zw, 0., 1.) * 128. + vec2(512.5, .5)) / MAP, h = (textureLod(uMapArr, vec3(at, 12.), 0.).rg * 1.5 - .75) * (1. - clamp(hgt * .02, 0., 1.)); E = openSky(E, n, 1. - skyVis, h);
+    #ifdef FOLIAGE
+    skyBehind = openSky(skyBehind, -n, 1. - skyVis, h);
+    #endif
+  }
   #else
   E *= mix(1., skyVis, .5 + .5 * n.y);
+    #ifdef FOLIAGE
+  skyBehind *= mix(1., skyVis, .5 - .5 * n.y);
+    #endif
   #endif
   if (n.y < -.2) E = mix(E, groundRadiance(p, normalize(vec3(n.x, min(n.y, -.5), n.z))) * PI, .85 - .85 * smoothstep(-.9, -.2, n.y)); // soffits see the paving below them, not the far soil of the sky model
   #if QUALITY >= 1
@@ -235,10 +271,10 @@ vec3 outdoorReflection(vec3 p, vec3 R, float rough, float skyVis) {
   return envRadiance(R, rough);  // checks only: no building, no ground
 #endif
   vec3 L = envRadiance(R, rough); float spread = rough * rough; if (R.y < .25) L = mix(L, groundRadiance(p, normalize(vec3(R.x, min(R.y, -.03), R.z))), smoothstep(-.02 - spread * .5, .02 + spread * .5, -R.y));
-  int n = int(uFacPar.x); vec2 o = vec2(p.x, -p.z), d = vec2(R.x, -R.z); float u0 = 0., best = 1e9; vec3 F = vec3(0.); float cov = 0.; int hit = -9; bool zero = false; // F premultiplied with cov
+  int n = int(uFacPar.x); vec2 o = vec2(p.x, -p.z), d = vec2(R.x, -R.z); float u0 = 0., best = 1e9; vec3 F = vec3(0.); float cov = 0., w = .012 + spread * .9; /* half width of the lobe, as a slope */ int hit = -9; bool zero = false; // F premultiplied with cov
   for (int i = 0; i < 12; i++) {
     if (i >= n) break; vec4 e = uFac[i]; vec2 ab = e.zw - e.xy; float len = length(ab); ab /= len; vec2 nn = vec2(ab.y, -ab.x); float dp = dot(o - e.xy, nn), rn = -dot(d, nn);
-    if (dp > .02 && rn > 1e-3) { float t = dp / rn; float r = .05 + t * (.012 + spread * .9), s = dot(o + d * t - e.xy, ab), y = p.y + R.y * t, c = softBox(s, len, r) * clamp((uFacPar.w - y) / r * .5 + .5, 0., 1.);
+    if (dp > .02 && rn > -w) { float t = dp / max(rn, .5 * w), r = .05 + t * w, s = dot(o + d * t - e.xy, ab), y = p.y + R.y * t, c = softBox(s, len, r) * clamp((uFacPar.w - y) / r * .5 + .5, 0., 1.) * smoothstep(-w, w, rn); // a ray along the face: half of its lobe still meets the building
       if (c > .003) { float lod = log2(max(r / uFacPar.y * MAP.x, 1.)), e2 = min(exp2(lod) * .5 / MAP.y, .25); vec4 f = textureLod(uMapArr, vec3((u0 + clamp(s, 0., len)) / uFacPar.y, clamp(y / uFacPar.z, e2, 1. - e2), 1.), lod); vec3 wn = vec3(nn.x, 0., -nn.y);
         vec3 glow = f.r * f.r * uFacLamp[0] * uLampA.x + f.g * f.g * uFacLamp[1] * uLampB.y + f.b * f.b * (y > 5.75 ? uFacLamp[2] * uLampA.z : uFacLamp[3] * uLampA.w);
         vec3 body = mix(envRadiance(reflect(R, wn), .12) * .16, (skyIrradiance(wn) + uSunE * max(dot(wn, uSunDir), 0.) * .8) * .6 * INV_PI, f.a), q = (glow + body) * c;
@@ -289,7 +325,7 @@ float contactDetail(vec3 ng, float ssao, float foot) {
 float rtfxWay = 0., rtfxGoes = 0.; // for main(): way of a dominant mirror image; how much of the pixel is the mirror image of something that drives
 /** occlusion together with the light that a surface throws into its own hollows. In the relief of the material that share is smaller than its colour says: yarn and pores let the light in instead of throwing it back */
 vec3 bounceAO(Surf s, float large) { return multiBounceAO(s.micro, min(s.alb, vec3(mix(.6, .3, smoothstep(.3, .5, s.sheen))))) * multiBounceAO(large, s.alb); }
-vec3 shade(Surf s, vec3 V, float dist) {
+vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
   float NoV = clamp(dot(s.N, V), 1e-3, 1.);
 #ifndef PURE_ENV
   s.rough = specularAA(s.N, s.rough);
@@ -316,14 +352,14 @@ vec3 shade(Surf s, vec3 V, float dist) {
   // ---- ambient
   vec3 E, Lr, Lc;
 #ifdef FOLIAGE
-  vec3 behind = max(skyIrradiance(-s.N), vec3(0.)) * .7; // light on the far side of the leaf
+  skyBehind = max(skyIrradiance(-s.N), vec3(0.)); vec3 roomBehind = vec3(0.); float roomShare = 0.; // light on the far side of the leaf
 #endif
 #ifdef INTERIOR
   float inside = vInside; if (inside > .004 && inside < .996) { vec3 q = vLoc + s.Ng * .1; inside = smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) - ${GLASS_LINE}); }
   if (inside > .02) {
-    vec3 Eb = vec3(0.); bool baked = false;
+    vec3 Eb = vec3(0.); bool baked = false; lampRoom(s.Ng);
   #ifdef LIGHTMAP
-    if (mapped()) { float dim = vIds.x > 0 ? (vIds.z == 0 ? uLampB.y : uLampA.x * vInst.x) : max(uLampA.y, vIds.z == 0 ? uLampB.y : 0.); Eb = bakedLight(s.N, s.Ng, dim * lampTint(), reliefOf(s)); baked = true; }
+    if (mapped()) { Eb = bakedLight(s.N, s.Ng, lampLevel() * lampTint(), reliefOf(s)); baked = true; }
   #endif
   #ifdef VOLUME
     if (!baked && vVolR.x > -1.) { baked = true; Eb = fieldE3(vVolR, vVolG, vVolB, s.N); }
@@ -348,7 +384,7 @@ vec3 shade(Surf s, vec3 V, float dist) {
     #ifdef VOLUME
       if (vVolR.x > -1.) b = fieldE3(vVolR, vVolG, vVolB, -s.N);
     #endif
-      behind = mix(behind, b, inside); }
+      roomBehind = b; roomShare = inside; }
   #endif
   #ifdef VOLUME
     if (s.coat > 0. && vVolR.x > -1.) gFrom = fieldE3(vVolR, vVolG, vVolB, Rc);
@@ -392,11 +428,11 @@ vec3 shade(Surf s, vec3 V, float dist) {
   float NoL = dot(s.N, uSunDir), ngl = dot(s.Ng, uSunDir);
 #ifdef FOLIAGE
   float shd = ngl != 0. ? sunShadow(vW + uSunDir * .06, uSunDir) : 0.;
-  { float back = clamp(-NoL * .75 + .25, 0., 1.), fwd = pow(clamp(dot(V, -uSunDir), 0., 1.), 6.); vec3 tc = mt(4).z < -1.5 ? s.alb * vec3(1., .45, .3) /* skin */ : pow(max(s.alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55); vec3 sunB = uSunE;
+  { float back = clamp(-NoL * .75 + .25, 0., 1.), fwd = pow(clamp(dot(V, -uSunDir), 0., 1.), 6.); bool skin = mt(4).z < -1.5; vec3 tc = skin ? s.alb * vec3(1., .45, .3) : pow(max(s.alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55), sunB = uSunE, behind = mix(skyBehind * .7, roomBehind, roomShare);
   #ifdef INTERIOR
     sunB *= mix(vec3(1.), uGlassT.rgb, inside * (1. - uLevelOpen[max(vIds.z, 0)] * smoothstep(.1, .4, uSunDir.y)));
   #endif
-    Lo += tc * s.trans * INV_PI * (sunB * shd * (back + fwd * .9) + (behind + lampBehind) * ao); }
+    Lo += tc * s.trans * INV_PI * (sunB * shd * (back + fwd * .9) + (behind + lampBehind) * (skin ? .2 * ao : ao)); } // the shadow map lets the sun through ears and fingers only (6 cm); sky and lamps do not know how thick a head is
 #else
   float shd = ngl > 0. && NoL > 0. ? sunShadow(vW, s.Ng) * sunLit : 0.;
   if (s.trans > 0.) { // cloth with the light behind it: parasols, flags, curtains glow

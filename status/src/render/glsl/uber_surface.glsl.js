@@ -172,8 +172,8 @@ Surf surface(vec3 V, float dist, float ssao) {
     if (max(er * 4., .02) > pixel && m7.z + m7.w > 0. && uObj.z < .5) { vec3 b = edgeBend(px, py, Ng, er, pixel, edge, crease); s.N = normalize(s.N + b); s.coatN = normalize(s.coatN + b); }
     #endif
     #ifndef INSTANCED
-    { float g0 = min(rough, s.coat > .02 ? s.coatRough : 1.), foot = pixel / max(abs(dot(V, Ng)), .15); if (wk > 0. && g0 < .5 && foot < .3) { // nothing poured, ground or rolled is a plane: the mirror images of lamps waver by tenths of a degree
-      vec2 g = (textureLod(uMapArr, vec3(mp * vec2(.2, .3), 7.), max(log2(foot * .2 * MAP.x), 0.)).rg - .5) * (laid ? .012 : an.y > .6 ? .03 : .02) * wk; vec3 w = an.y > .6 ? vec3(g.x, 0., g.y) : an.x > an.z ? vec3(0., g.y, g.x) : vec3(g, 0.); s.N = normalize(s.N - w); s.coatN = normalize(s.coatN - w); } }
+    { float foot = pixel / max(abs(dot(V, Ng)), .15), soft = 1. - smoothstep(.44, .58, min((fl & F_WET) != 0 && uWet > .01 ? rough : m0.a, s.coat > .02 ? m1.z : 1.)); if (wk * soft > 0. && foot < .3) { // nothing poured, ground or rolled is a plane: the mirror images of lamps waver by tenths of a degree. The material decides, softly: a gloss map that crosses a limit would draw its contour
+      vec2 g = (textureLod(uMapArr, vec3(mp * vec2(.2, .3), 7.), max(log2(foot * .2 * MAP.x), 0.)).rg - .5) * (laid ? .012 : an.y > .6 ? .03 : .02) * (wk * soft); vec3 w = an.y > .6 ? vec3(g.x, 0., g.y) : an.x > an.z ? vec3(0., g.y, g.x) : vec3(g, 0.); s.N = normalize(s.N - w); s.coatN = normalize(s.coatN - w); } }
     #endif
     #ifdef INSTANCED
     hand = 1. - smoothstep(.04, .17, length(vGrip * vec2(1., .6)));
@@ -191,7 +191,7 @@ Surf surface(vec3 V, float dist, float ssao) {
     s.coatN = normalize(mix(s.N, Ng + vec3(mac.a - .5, 0., mac2.r - .5) * .003, mix(.45, 1., pud))); s.N = normalize(mix(s.N, Ng, pud * .8)); rough = mix(rough, rough * .75, damp); ao = mix(ao, 1., pud * .7); s.cavity = mix(s.cavity, 1., pud); }
   s.own = (fl & F_WET) != 0 && uWet > .01 ? vec2(rough, s.coatRough) : vec2(m0.a, m1.z); if (s.coat <= .01) s.own.y = 1.;
 #if QUALITY >= 1 && !defined(FOLIAGE)
-  { vec3 a = dFdx(vN), b = dFdy(vN); s.own = max(s.own, vec2(.6 * smoothstep(.16, .55, dot(a, a) + dot(b, b)))); } // tubes and rounded edges narrower than three to five pixels: every ray meets another part of the room and no neighbour helps to average, so rods became dotted lines. They take the smooth light of the wide lobe
+  { vec3 a = dFdx(vN), b = dFdy(vN); float k = dot(a, a) + dot(b, b); if (k > .04) s.own = max(s.own, vec2(.4 + .16 * smoothstep(.04, .13, k))); } // tubes and rounded edges narrower than six to ten pixels: every ray meets another part of the room and no neighbour helps to average, so rods became dotted lines. They take the smooth light of the wide lobe
 #endif
   s.alb = alb; s.ao = clamp(ao, 0., 1.); s.rough = clamp(rough, LEAST, 1.); s.F0 = mix(vec3(.08 * m4.x), alb, s.metal);
   return s;
