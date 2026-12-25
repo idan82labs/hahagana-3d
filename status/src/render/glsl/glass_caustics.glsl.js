@@ -9,6 +9,8 @@ import { float as f, vec } from '../sky/gpu.js';
 G.uGlint ??= { value: Array.from({ length: 6 }, () => new THREE.Vector4()) };   // glass line in plan: a.xz, b.xz (world), outside on the right of a -> b
 G.uGlintY ??= { value: Array.from({ length: 6 }, () => new THREE.Vector3()) };  // lowest floor, upper end (m), first mullion from a (m)
 G.uGlintN ??= { value: 0 };
+G.uPaneRim = G.uSkyRim ??= { value: new THREE.Vector3(1, 1, 1) }; G.uPaneGrad = G.uSkyGrad ??= { value: new THREE.Vector3() }; G.uPaneBand = G.uSkyBand ??= { value: new THREE.Vector3() }; // for PANE_SKY: the filter of sky.js under names that do not clash with FILTER_GLSL in the same program
+G.uGlassFin ??= { value: new THREE.Vector4(.141, .146, .161, .091) };           // for GLASS_FAR, set by glass.js from the material of the flanks
 const T = TYPES.facade, luma = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], BAND = luma(TYPES.spandrel.r0) / luma(T.r0); // spandrel panes mirror less than windows
 
 export const GLASS_CAUSTICS = /* glsl */`

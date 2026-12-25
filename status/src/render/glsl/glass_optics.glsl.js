@@ -77,19 +77,35 @@ float sunTap(vec3 p) {
 #endif
 `;
 
+/**
+ * The sky as a pane mirrors it: `vec3 paneSky(d, e)`, e = radiance in direction d, a = share of it that has no filter (alpha of uEnv); needs SKY.
+ * The graduated filter of the look (SKY_LOOK in sky.js) belongs in front of the upper part of a picture, not in front of the mirror images below it. By day the panes therefore show the sky without it,
+ * 1.7 to 1.9 times as bright and greyer, as on page 10 of the brochure. Its evening pictures (pages 3, 5, 9) have dark, calm panes: the filter comes back while the sun sinks from 20 to 3 degrees.
+ * uPaneRim, uPaneGrad, uPaneBand = the values of the filter (glass_caustics.glsl.js); a program that does not bind the sky gets the picture as it is
+ */
+export const PANE_SKY = /* glsl */`
+#ifndef PANE_SKY_GLSL
+#define PANE_SKY_GLSL
+uniform vec3 uPaneRim, uPaneGrad, uPaneBand;
+vec3 paneSky(vec3 d, vec4 e) { float y = max(d.y, 0.); return e.rgb / mix(vec3(1.), mix(uPaneRim * exp(-uPaneGrad * y) + uPaneBand * exp(-20. * y), vec3(1.), e.a), smoothstep(${f(Math.sin(3 * Math.PI / 180))}, ${f(Math.sin(20 * Math.PI / 180))}, uSkySun.y)); }
+#endif
+`;
+
 /** facade pane seen from far away, e.g. by a reflection ray: `vec3 glassFar(p, n, rd, kind, seed, inner)`; needs COMMON + SKY. n faces the ray, seed = any stable number per pane, inner = light that comes from the room (rtBehind() in rt/trace.glsl.js), a 0 = unknown: a mean room */
 export const GLASS_FAR = /* glsl */`
-${GLASS_OPTICS}
+${GLASS_OPTICS}${PANE_SKY}
 #ifndef GLASS_FAR_GLSL
 #define GLASS_FAR_GLSL
+uniform vec4 uGlassFin;   // flanks of the bars: rgb what they scatter, a what their lacquer mirrors
 vec3 glassFar(vec3 p, vec3 n, vec3 rd, int kind, float seed, vec4 inner) {
   bool clear = kind >= 2; vec3 r0 = clear ? ${vec(TYPES.retail.r0)} : kind == 1 ? ${vec(TYPES.spandrel.r0)} : ${vec(COATED.r0)}, t0 = clear ? ${vec(TYPES.retail.t0)} : ${vec(COATED.t0)}, r, t; glassRT(clamp(-dot(rd, n), .02, 1.), kind, r0, r0, t0, r, t);
-  vec3 m = reflect(rd, n), sky = envRadiance(vec3(m.x, abs(m.y) + .01, m.z), .08); if (m.y < 0.) sky = mix(sky, skyIrradiance(vec3(0., 1., 0.)) * .065, smoothstep(0., .08, -m.y));
-  float fin = min(.115 * length(rd.xz - n.xz * dot(rd.xz, n.xz)) / max(-dot(rd, n), .05), .5); sky *= 1. - .92 * fin / (1. - fin);   // seen along the facade a pane mirrors the dark bars beside it (15 cm deep, 1.36 m apart), not the sky
-  vec3 day = skyIrradiance(n) * t0; if (kind == 1) return r * sky + t * day * ${f(.047 / Math.PI)};
-  float f = p.y * .26316 + .184, up = fract(f), h = fract(seed * 91.7 + floor(f) * .379), q = fract(h * 7.31), drop = q > .97 ? 1. : q > .77 ? (q - .74) * 1.5 : 0.;   // storeys of 3.8 m from L02 = 10.7 m; blinds as in glass_shade
+  vec3 m = reflect(rd, n), q = vec3(m.x, abs(m.y) + .01, m.z), sky = paneSky(q, textureLod(uEnv, q, 0.)); if (m.y < 0.) sky = mix(sky, skyIrradiance(vec3(0., 1., 0.)) * .065, smoothstep(0., .08, -m.y));
+  vec2 a = rd.xz - n.xz * dot(rd.xz, n.xz); float l = length(a), fin = min(.115 * l / max(-dot(rd, n), .05), .5);   // seen along the facade a pane mirrors the flanks of the bars beside it (15 cm deep, 1.31 m of glass between them), not the sky
+  if (fin > .005) { vec3 s = vec3(-a.x, 0., -a.y) / l; sky = mix(sky, uGlassFin.a * sky + uGlassFin.rgb * INV_PI * (.68 * skyIrradiance(s) + uSunE * max(dot(s, uSunDir), 0.) * step(0., dot(n, uSunDir))), fin / (1. - fin)); }   // .68: half of the sky a flank sees is hidden by the facade, whose glass gives 43 % of it back
+  vec3 day = (skyIrradiance(n) + uSunE * (.7 * max(dot(n, uSunDir), 0.))) * t0; if (kind == 1) return r * sky + t * day * ${f(.047 / Math.PI)};
+  float f = p.y * .26316 + .184, up = fract(f), h = fract(seed * 91.7 + floor(f) * .379), k = fract(h * 7.31), drop = k > .97 ? 1. : k > .77 ? (k - .74) * 1.5 : 0.;   // storeys of 3.8 m from L02 = 10.7 m; blinds as in glass_shade
   float some = .4 + 1.2 * fract(dot(floor(vec3(p.xz * .147, f)), vec3(.618, .382, .754))), lamp = (kind == 2 ? uLampB.y : uLampA.x) * some;   // one tenant has more light than the next
-  vec3 room = inner.a > 0. ? inner.rgb * some : day * .035 + lamp * mix(.009, .031, up * up) * vec3(1.27, .80, .49); room = mix(room, day * .16 + lamp * .011 * vec3(1.25, .79, .48), step(.77 * (1. - drop), up) * step(.001, drop));   // brighter towards the ceiling
+  vec3 room = inner.a > 0. ? inner.rgb * some + (clear ? vec3(0.) : day * .06) : day * .035 + lamp * mix(.009, .031, up * up) * vec3(1.27, .80, .49); room = mix(room, day * .16 + lamp * .011 * vec3(1.25, .79, .48), step(.77 * (1. - drop), up) * step(.001, drop));   // brighter towards the ceiling
   return r * sky + t * room;
 }
 #endif

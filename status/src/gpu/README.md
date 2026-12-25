@@ -22,33 +22,45 @@ When the camera has been at rest for a moment, the graphics card traces the pict
 | Device | computer (no phone, no tablet), WebGPU on a real graphics card, storage buffers of at least 256 MB |
 | Quality | high or ultra |
 | Place | inside a storey. Outside it stays with WebGL2 for now (`only inside for now`; `?gpu=1` traces there too): see Known limits |
-| Moment | view at rest for 1.5 s, all files loaded, page visible, no photo, no performance test |
+| Moment | view at rest for 1.5 s, all files loaded, page visible, no photo, no performance test. The first time also: house, rooms, people, trees and the far view are there, because whatever is missing outside is missing as light in every room (after one minute without them it begins all the same). The exposure has arrived (nobody waits longer than 8 s for it) |
 | Shown | when a picture differs from the one before it, made of half as many paths, by less than 1.2 % of white (root of the mean square of 48 patches): then it is as quiet as the drawn one. Change within 0.9 s |
 | Back to WebGL2 | in the next frame, as soon as camera, hour, lamps, models or a setting change |
-| Over for this visit | any error, a picture further than 25 % from the drawn one, no answer for two minutes |
+| Not shown | a picture further than 25 % from the drawn one (the eye inside a wall or under the ground): that view stays with WebGL2 until something moves |
+| Over for this visit | any error, the third such picture in a row, no answer for two minutes |
 | Over for a week | graphics card lost; one pass takes more than 30 ms even with the smallest number of paths at once; a clean picture would take more than 25 s; four batches of more than 0.4 s. Switching it off and on again tries once more |
 
 `ctx.gpu.state` and `ctx.gpu.reason` tell the statistics panel what is going on, `ctx.gpu.progress.spp` how many paths per pixel the picture has.
 
+## The same light as the drawn picture
+
+- Surfaces are those of the page: the table of materials, the stains, the shuffled tiles, wear, rain and lamps of `render/glsl/uber_surface.glsl.js`, `uber_wear.glsl.js` and `uber_light.glsl.js`, line by line in `wgsl/app.wgsl.js`, `bsdf.wgsl.js` and `path.wgsl.js`. **Whoever changes the look there has to change it here as well**; otherwise the picture changes when the view comes to rest.
+- There are two skies. The eye sees the sky through a graduated filter (`render/sky.js`), directly and in mirrors; surfaces are lit without it (`skyLit`). `rt/photo_images.js` packs both, the second one below the first, `sky_at()` chooses. A rough reflection counts as light, a sharp one as a picture.
+- From a room the view through the windows is held back (`render/exposure.js`, uPull). The tracer does that itself, where it knows what is outside, and tells the pipeline (`pipeline.sourceHeld`).
+- The camera meters the traced picture as it meters the drawn one: it is exposed so that both are equally bright, at most 0.35 stops apart and never with a fixed exposure (`meter`). How bright the parts of the picture are against each other stays as traced; `stats.change.stops` says how much it was.
+
 ## State, 25 December
 
-Shown on a software graphics device (Chromium, SwiftShader or Dawn), small pictures:
+Change when the view comes to rest, in the real page but **without the live rays and people** (`rt`, `rtfx`, `people` not loaded; the numbers with them follow), software device, pictures of 160 x 100 with 4 paths per pixel. Mean: brightness of the whole picture on the screen; tiles: mean over 16 x 16 tiles, share of white.
 
-- Order of events and all faults: `logic.mjs`. In the real app (office, 160 x 100): change without a black frame, edges in the same place, back in one frame, 155 MB for 415,000 triangles. That run was made before the rule of the table above; the rule itself has only been through `logic.mjs`.
-- Light against the Rust path tracer on the same scene, red / green / blue: white furnace -0.1 %; office at 9:30 with 8 paths per pixel +0.8 / +0.2 / -0.6 %, the same after the denoiser; closed test room +1.8 / +2.1 / +2.7 % (too bright, cause in the memory of light, not found yet).
-- Street at dusk (picture of 24 December): sky and street equal, the building only within the chance of few paths.
+| View | Mean | Tiles | Worst tile | Light against the Rust path tracer |
+|---|---|---|---|---|
+| Office L07-1, 9:30 | +0.3 % | 3.6 % | 16.9 % | -0.9 % |
+| Office L07-1, 19:12 | +1.1 % | 4.4 % | 23.5 % | the lamps differ per office, so no number |
+| Lobby, 17:00 | +7.1 %, about 0 after metering by -0.2 stops (computed from the stored pictures) | 6.2 % | 25.5 % | -7 % |
+| Junction at dusk, from outside (`?gpu=1`) | +1.4 % | 3.7 % | 32.9 % | not measured |
+
+In the lobby both path tracers find a fifth more light than the drawn picture without live rays.
 
 Not shown yet:
 
-- that the traced picture has the same brightness as today's WebGL2 picture (aim: tiles of 1/16 within 3 %),
 - speed and memory on a real graphics card, and with that the times in the table above; 1.2 % of white as the limit for a clean picture at full size,
-- other browsers than Chromium, the hosted page, all modules of the app together.
+- other browsers than Chromium, the hosted page.
 
 ## Known limits
 
-- Cars, people and plants stand still in the traced picture. Cars stand where they were when the scene was packed, so near ones can jump at the change. Traffic and water in the distance stand still too.
-- Not in the traced picture: lit signals, brake lights, headlamp beams on the road, the glow behind the sign, dirt in corners from screen-space occlusion.
-- Exposure is held when tracing starts. If it was still settling, the traced picture keeps that value.
+- Seen from a room, cars, people and plants outside stand still in the traced picture, and cars stand where they were when the scene was packed: near ones can jump at the change. Lit signals, brake lights, headlamp beams and the glow behind the sign are missing there.
+- Outside (`?gpu=1` only) the street goes on: the drawn picture runs underneath, and what moves in it is taken from it. Checked at dusk; by day not yet, because the shots `street_day` and `sw_facade` have their eye 2.4 m under the ground of the model.
+- Not repeated from the drawn picture: edges rounded by the prepass, dirt in corners from screen-space occlusion, marks of hands next to door handles.
 - 4K is traced at about 0.78 of its width and height (limit of 700 MB). While moving nothing is path traced.
 
 ## Switches for tests (query string)

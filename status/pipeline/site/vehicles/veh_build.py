@@ -53,27 +53,41 @@ def lights(k):
 
 def strips(k):
     """indicators in front (light strip) and behind (amber lens, else the lower bar of the tail light) and brake lights (upper bar): the longest straight piece of the lamp, left and right: [x, y, z, half height, width / height, yaw],
-    y = just in front of the lens, yaw = radians by which it looks outwards. src/world/site_traffic.js lays a flat bar on it"""
+    y = foremost point of the cover over it, yaw = radians by which it looks outwards, both from the cover, so that the bar follows its bend. src/world/site_traffic.js lays a flat bar 5 mm in front of it"""
     def of(m): L = [q["P"][q["I"]].reshape(-1, 3, 3) for n in k.nodes.values() for q in n.b.get(m, [])]; return np.concatenate(L) if L else np.zeros((0, 3, 3))
-    g = np.linspace(0, 1, 9); u, v = np.meshgrid(g, g); s = u + v <= 1 + 1e-9; W = np.stack([1 - u[s] - v[s], u[s], v[s]], 1); axle = [n.at[1] for name, n in k.nodes.items() if "wheel_" in name]; out = {}; D = .006
+    def grid(n): u, v = np.meshgrid(*[np.linspace(0, 1, n)] * 2); s = u + v <= 1 + 1e-9; return np.stack([1 - u[s] - v[s], u[s], v[s]], 1)
+    axle = [n.at[1] for name, n in k.nodes.items() if "wheel_" in name]; out = {}; D = .006
+    def cover(T, x, z, end):
+        """the outermost face of the triangles T at the places (x, z) of the picture seen from the front or from behind"""
+        a, b, c = T[None, :, 0], T[None, :, 1], T[None, :, 2]; X, Z = x[:, None], z[:, None]; f = lambda p, q, r, s: p * s - q * r; bx, bz, cx, cz = b[..., 0] - a[..., 0], b[..., 2] - a[..., 2], c[..., 0] - a[..., 0], c[..., 2] - a[..., 2]; px, pz = X - a[..., 0], Z - a[..., 2]; d = f(bx, bz, cx, cz); d = np.where(np.abs(d) < 1e-12, np.nan, d); U, V = f(px, pz, cx, cz) / d, f(bx, bz, px, pz) / d
+        y = np.where((U >= -1e-6) & (V >= -1e-6) & (U + V <= 1 + 1e-6), (a[..., 1] + U * (b[..., 1] - a[..., 1]) + V * (c[..., 1] - a[..., 1])) * end, -np.inf); return y.max(1) if T.size else np.full(len(x), -np.inf)
+    K = np.concatenate([of(m) for m in ("veh_lens", "veh_lens_red", "veh_amber", "veh_white_lens")])        # clear ones lie over the amber and the white lens, too
     for key, end, names, wide, pick in (("turn", 1, ("veh_drl", "headlight"), .15, 0), ("turn_rear", -1, ("veh_amber", "veh_tail_guide", "taillight"), .15, 0), ("brake", -1, ("veh_tail_guide", "taillight"), .26, -1)):
         for m in names:
-            T = of(m); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-15)[:, None]; ok = (n[:, 1] * end > .35) & (T[:, :, 1].mean(1) * end > max(y * end for y in axle) + .15); r = []
+            T = of(m); W = grid(41 if len(T) < 6000 else 9); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-15)[:, None]; ok = (n[:, 1] * end > .35) & (T[:, :, 1].mean(1) * end > max(y * end for y in axle) + .15); r = []
             for sg in (-1, 1):
                 P = np.einsum("pc,tcd->tpd", W, T[ok & (T[:, :, 0].mean(1) * sg > .05)]).reshape(-1, 3); X, Y, Z = P[:, 0] * sg, P[:, 1] * end, P[:, 2]; C = []
                 for i in np.unique(np.floor(X / D)).astype(int):                    # columns 6 mm wide: height and front of the bar in each
                     q = np.floor(X / D) == i; z = np.sort(Z[q]); c = np.split(z, np.nonzero(np.diff(z) > .014)[0] + 1)[pick]; C.append((i, c[0], c[-1], Y[q & (Z >= c[0]) & (Z <= c[-1])].max()))
                 if not C: break
-                C = np.array(C); th = C[:, 2] - C[:, 1]; C = C[th <= 1.8 * np.median(th) + .004]; best = (0,)
+                C = np.array(C); th = C[:, 2] - C[:, 1]; C = C[th <= 1.8 * np.median(th) + .004]; best = (0,); yc = cover(K, (C[:, 0] + .5) * D * sg, (C[:, 1] + C[:, 2]) / 2, end); there = np.abs(yc - C[:, 3]) < .06
+                if there.mean() > .6: C = C[there]; C[:, 3] = yc[there]
+                hz, thick = (C[:, 1] + C[:, 2]) / 2, max(float(np.median(C[:, 2] - C[:, 1])), .008)
                 for i in range(len(C)):
                     for j in range(i, len(C)):
                         dx, dy = (C[j, 0] - C[i, 0] + 1) * D, C[i, 3] - C[j, 3]; w = np.hypot(dx, dy); f = np.arctan2(dy, dx) if j > i else 0
-                        if w > wide or C[j, 0] - C[i, 0] > j - i + 3: break
-                        if abs(f) < .9 and np.abs(C[i:j + 1, 3] - np.interp(C[i:j + 1, 0], C[[i, j], 0], C[[i, j], 3]) if j > i else 0).max() < .007: best = max(best, (round(w + .1 * C[i, 0] * D, 4), i, j, w, f))
+                        if w > wide or C[j, 0] - C[i, 0] > j - i + 3 or np.ptp(hz[i:j + 1]) > thick: break        # the bar lies level: it ends where the light guide bends up or down
+                        if abs(f) < .9 and np.abs(C[i:j + 1, 3] - np.interp(C[i:j + 1, 0], C[[i, j], 0], C[[i, j], 3]) if j > i else 0).max() < .005: best = max(best, (round(w + .1 * C[i, 0] * D, 4), i, j, w, f))
                 if len(best) < 2: break
-                _, i, j, w, f = best; q = C[i:j + 1]; mid = (q[:, 1] + q[:, 2]) / 2; b_ = np.polyfit(q[:, 0] * D, mid, 1)[0] if j > i + 2 else 0; h = max((np.median(q[:, 2] - q[:, 1]) + .4 * abs(b_) * w) / 2, .006); x = (q[0, 0] + q[-1, 0] + 1) / 2 * D
-                y = (q[:, 3] + np.tan(f) * ((q[:, 0] + .5) * D - x)).max(); r.append([round(float(o), 3) for o in (sg * x, end * y, mid.mean(), h, max(w / 2 / h, .4), sg * f)])
+                _, i, j, w, f = best; q = C[i:j + 1]; mid = (q[:, 1] + q[:, 2]) / 2; b_ = np.polyfit(q[:, 0] * D, mid, 1)[0] if j > i + 2 else 0; h = max((np.median(q[:, 2] - q[:, 1]) + .4 * abs(b_) * w) / 2, .006); h = min(h, .065); x = (q[0, 0] + q[-1, 0] + 1) / 2 * D
+                px = (q[:, 0] + .5) * D; yc = cover(K, px * sg, np.full(len(px), mid.mean()), end); ok2 = np.isfinite(yc); up = 0
+                if there.mean() > .6: e2 = [cover(K, px * sg, np.full(len(px), mid.mean() + d), end) for d in (-h, h)]; up = max(.002, *(float((e - yc)[np.isfinite(e) & ok2].max(initial=0)) for e in e2)); up = min(up, .012)          # a leaning cover: the lower edge of the bar must not dip into it
+                if there.mean() > .6 and ok2.all() and j > i: f = np.arctan2(yc[0] - yc[-1], px[-1] - px[0]); q[:, 3] = yc
+                y = (q[:, 3] + np.tan(f) * (px - x)).max() + up; r.append([round(float(o), 3) for o in (sg * x, end * y, mid.mean(), h, max(w / 2 / h, .4), sg * f)])
             if len(r) == 2: out[key] = r; break
+    for t, b in zip(out.get("turn_rear", ()), out.get("brake", ())):                 # one bar for both: the indicator gets its lower third
+        w, u = t[3] * t[4], b[3] * b[4]
+        if abs(t[0] - b[0]) < w + u and abs(t[2] - b[2]) < t[3] + b[3] - .004: lo, hi = b[2] - b[3], b[2] + b[3]; h = (hi - lo) * .17; t[:] = [*b[:2], round(lo + h, 3), round(h, 3), round(u / h, 3), b[5]]; h = (hi - lo) * .30; b[2:5] = [round(hi - h, 3), round(h, 3), round(u / h, 3)]
     return out
 
 

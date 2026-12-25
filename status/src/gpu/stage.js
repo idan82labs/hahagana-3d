@@ -13,7 +13,7 @@ export function createStage(ctx, render = (dt, c) => ctx.pipeline.render(dt, c))
     S.activeTexture(gl.TEXTURE0); S.bindTexture(gl.TEXTURE_2D, f.t); plain(); S.pixelStorei(gl.UNPACK_ROW_LENGTH, row / 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(bytes)); S.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
   }
   // bytes of wgsl/denoise.wgsl.js (compose): 2 x 2 points per pixel, first row = top of the picture. Haze as in the real-time shaders
-  const mix = pass('pt:mix', /* glsl */`${COMMON}${SKY} uniform sampler2D uFilm, uBack; uniform mat4 uCam; uniform vec4 uLens, uHave; layout(location=0) out vec4 o; // uLens: half width and height of the picture at 1 m, its middle; uHave: size of the picture, is there a far view, weight
+  const mix = pass('pt:mix', /* glsl */`${COMMON}${SKY} uniform sampler2D uFilm, uBack; uniform mat4 uCam; uniform vec4 uLens, uHave; uniform float uGain; layout(location=0) out vec4 o; // uLens: half width and height of the picture at 1 m, its middle; uHave: size of the picture, is there a far view, weight
 uvec3 at(ivec2 p) { return uvec3(texelFetch(uFilm, p, 0).rgb * 255. + .5); }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy), q = ivec2(p.x, int(uHave.y) - 1 - p.y) * 2; uvec3 a = at(q), b = at(q + ivec2(1, 0)), s = at(q + ivec2(0, 1)), z = at(q + ivec2(1, 1));
@@ -21,8 +21,8 @@ void main() {
   vec2 uv = (vec2(p) + .5) / uHave.xy, v = (uv * 2. - 1.) * uLens.xy + uLens.zw; vec3 d = mat3(uCam) * vec3(v, -1.), eye = uCam[3].xyz;
   if (k > 0. && far > 0.) { vec3 t = applyAerial(vec3(0.), eye + normalize(d) * far), f = applyAerial(vec3(1.), eye + normalize(d) * far) - t; c = c * f + t * k; }
   if (uHave.z > .5) c += share * textureLod(uBack, uv, 0.).rgb;
-  o = vec4(min(max(c, vec3(0.)), vec3(6e4)), uHave.w);
-}`, { ...G, uFilm: { value: null }, uBack: { value: null }, uCam: { value: new THREE.Matrix4() }, uLens: { value: new THREE.Vector4() }, uHave: { value: new THREE.Vector4() } }, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation });
+  o = vec4(min(max(c * uGain, vec3(0.)), vec3(6e4)), uHave.w);
+}`, { ...G, uFilm: { value: null }, uBack: { value: null }, uCam: { value: new THREE.Matrix4() }, uLens: { value: new THREE.Vector4() }, uHave: { value: new THREE.Vector4() }, uGain: { value: 1 } }, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation });
   const add = pass('pt:add', 'precision highp float; precision highp sampler2D; uniform sampler2D uTex; uniform float uK; in vec2 vUv; layout(location=0) out vec4 o; void main() { o = vec4(min(textureLod(uTex, vUv, 0.).rgb, vec3(6e4)), uK); }', { uTex: { value: null }, uK: { value: 1 } }, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation });
   // one shifted picture of the far view: every pixel takes the nearest of its samples, the closer the more. Sum of weights in alpha
   const near1 = pass('pt:far', 'precision highp float; precision highp sampler2D; uniform sampler2D uTex; uniform vec4 uJit; in vec2 vUv; layout(location=0) out vec4 o; void main() { vec2 s = vec2(textureSize(uTex, 0)), x = vUv * s, c = floor(x + uJit.xy) + .5, d = (c - uJit.xy - x) * uJit.zw; float w = exp(-2.3 * dot(d, d)) + 1e-4; o = vec4(min(texelFetch(uTex, clamp(ivec2(c), ivec2(0), ivec2(s) - 1), 0).rgb, vec3(2e3)) * w, w); }', { uTex: { value: null }, uJit: { value: new THREE.Vector4() } }, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation });
@@ -42,9 +42,9 @@ void main() {
     get source() { return out; }, get ready() { return ready; }, /** is there a far view for this picture? */ get far() { return !!back && !job; }, get bytes() { return W * H * (16 + (out ? 8 : 0) + (back ? 8 : 0)) + (way ? way.w * way.h * 8.5 : 0); },
     size(w, h) { ready = false; if (w === W && h === H && film) return; self.release(); W = w; H = h; film = texture(2 * w, 2 * h); out = target2D(w, h); },
     tile(m) { if (film) put(film, m.x * 2, m.y * 2, m.w * 2, m.h * 2, m); },
-    /** the picture that has arrived goes over the one before with weight k */
-    compose({ world, proj }, split, k = 1) {
-      const u = mix.uniforms; u.uFilm.value = film.x; u.uBack.value = back?.texture || null; u.uCam.value.fromArray(world); u.uLens.value.set(1 / proj[0], 1 / proj[5], proj[8] / proj[0], proj[9] / proj[5]); u.uHave.value.set(W, H, split && back ? 1 : 0, ready ? k : 1); mix.uniformsNeedUpdate = true; ready = true;
+    /** the picture that has arrived goes over the one before with weight k; gain: how the camera exposes it, against the drawn one */
+    compose({ world, proj }, split, k = 1, gain = 1) {
+      const u = mix.uniforms; u.uFilm.value = film.x; u.uBack.value = back?.texture || null; u.uCam.value.fromArray(world); u.uLens.value.set(1 / proj[0], 1 / proj[5], proj[8] / proj[0], proj[9] / proj[5]); u.uHave.value.set(W, H, split && back ? 1 : 0, ready ? k : 1); u.uGain.value = gain; mix.uniformsNeedUpdate = true; ready = true;
       const c = G.uCamPos.value, eye = c.clone(); c.set(world[12], world[13], world[14]); try { guard(renderer, () => draw(renderer, mix, out)); } finally { c.copy(eye); } return out;
     },
     /** the picture with the living street, for pipeline.over: t = targets of the pipeline (hook afterTAA), k = how far it has come in, paint(material, target) */

@@ -4,9 +4,11 @@
 // When: the view has been at rest for `rest` ms, nothing is loading, no photo is taken and no performance test runs (pause()). Outside the street goes on: the real-time picture is drawn all the time, and what moves in it (cars, their shade and
 // lamps, signals) stands in the traced picture (stage.street, pipeline.over); moving things are not part of the traced scene, and the wind in the trees drops as long as the view rests. By default only from inside (OUTSIDE; ?gpu=1 traces there too).
 // Shown as soon as a picture is as quiet as a drawn one: it differs from the one before it, made of half as many paths, by less than `clean` % of white (root of the mean square). Then a soft change of `fade` ms.
-// Over for this visit: any error, a picture that is far from the drawn one (`limit`), a card that is lost or too slow (worker.js: `brake` ms for one pass, 25 s for a clean picture). The last two are remembered for a week, or until the visitor turns the switch on again.
+// A picture that is far from the drawn one (`limit`) is not shown, that view stays as it is.
+// Over for this visit: any error, the third such picture in a row, a card that is lost or too slow (worker.js: `brake` ms for one pass, 25 s for a clean picture). The last two are remembered for a week, or until the visitor turns the switch on again.
 //   state     none (not possible here) | waiting (starts when the camera rests) | loading | ready | tracing | shown | failed        reason: why not, for the statistics panel        info: graphics card
 //   progress  { spp, target, share: part of the picture in the making }        stats: { scene, memory, times, noise, change, first: ms from rest to the first picture }        enabled = false switches it off
+//   meter     the traced picture is exposed so that it is as bright as the drawn one, at most this many stops off (0 with a fixed exposure); stats.change: what then still differs, stops = by how much
 //   limit     largest mean difference from the real-time picture (tiles of 1/16, 0..1): beyond that something is wrong. The same for every error, a lost card and a thread that is silent for two minutes
 //   benchmark()  -> Promise<object>: rays per second, time per pass, time to the first pictures at this view; for the test button
 // Order: the scene is packed in small slices while the camera rests (rt/photo_scene.js) -> builder.js makes hierarchies and tables -> worker.js uploads and traces -> stage.js puts the tiles into an HDR picture.
@@ -24,7 +26,7 @@ const MB = 1048576, SLICE = 10, WEEK = 7 * 864e5, NOTE = 'status.paths.fault', W
 const TIER = { medium: { spp: 256, bytes: 350 * MB, triangles: 7e5, textures: 4e7, sky: 2048, cells: 1 << 19, brake: 12 }, high: { spp: 1024, bytes: 700 * MB, triangles: 1.2e6, textures: 8e7, sky: 4096, cells: 1 << 20, brake: 30 } };
 
 export async function create(ctx) {
-  const { renderer, camera, store, pipeline: P, params } = ctx, canvas = renderer.domElement, forced = params?.get('gpu') === '1', self = { state: 'none', reason: '', info: null, progress: { spp: 0, target: 0 }, stats: {}, enabled: true, limit: .25, rest: 1500, fade: 900, clean: +params?.get('gpuclean') || 1.2 };
+  const { renderer, camera, store, pipeline: P, params } = ctx, canvas = renderer.domElement, forced = params?.get('gpu') === '1', self = { state: 'none', reason: '', info: null, progress: { spp: 0, target: 0 }, stats: {}, enabled: true, limit: .25, rest: 1500, fade: 900, clean: +params?.get('gpuclean') || 1.2, meter: params?.get('exposure') ? 0 : .35 };
   const no = params?.get('gpu') === '0' ? 'switched off' : !navigator.gpu ? 'this browser has no WebGPU' : !P || !G.uExposure ? 'no pipeline' : ctx.deterministic ? 'pictures with a fixed number of frames' : lean && !forced ? 'not on phones and tablets' : ''; if (no) { self.reason = no; return self; } self.state = 'waiting';
   const tier = () => (/^(high|ultra)$/.test(ctx.quality.name) ? TIER.high : forced ? TIER.medium : null), goal = () => +params?.get('gpuspp') || tier().spp, draw = P.render, stage = createStage(ctx, (dt, c) => draw.call(P, dt, c)), wait = ms => new Promise(r => setTimeout(r, ms));
   let A = null, B = null, budget = 0, world = null, loading = null, job = null, hold = false, locked = null, veil = null, last = null, rested = 0, frames = 0, keys = 0, booting = false, busy = false, looked = 0, seen = '', word = 0, asked = false, street = 0; // A: worker.js, B: builder.js, world: the scene over there, job: the picture in the making or on the screen, veil: the last real-time picture, laid over the view, word: last sign of life of A, asked: benchmark() runs, street: how far the traced picture has come in under the living street, 0..1
@@ -97,14 +99,20 @@ export async function create(ctx) {
   const view = () => { const on = 'sourceHeld' in P; if (on) P.sourceHeld = true; return on && G.uPull?.value < 1 ? { pull: G.uPull.value, hull: G.uHull.value.flatMap(v => [v.x, v.y, v.z, 0]), notch: G.uNotch.value.flatMap(v => v.toArray()) } : { pull: 1 }; };
   function begin(v) {
     const lens = P.lens || {}, aperture = lens.aperture || 0, split = !(aperture > 0), k = Math.min(1, Math.sqrt(world.pixels / (canvas.width * canvas.height))), w = Math.round(canvas.width * k), h = Math.round(canvas.height * k);
-    job = { key: ++keys, live: world.live, view: { ...v, w, h, aperture, focus: lens.focus ?? P.focus ?? 10 }, split, spp: 0, fresh: false, mix: 1, heal: 0, far: !split, t: performance.now() }; if (!job.live) { veil = cover(); hold = true; } lock(true); stage.size(w, h); stage.forget(); word = performance.now(); self.state = 'tracing'; self.progress = { spp: 0, target: goal() };
+    job = { key: ++keys, live: world.live, view: { ...v, w, h, aperture, focus: lens.focus ?? P.focus ?? 10 }, split, spp: 0, fresh: false, mix: 1, gain: 1, heal: 0, far: !split, t: performance.now() }; if (!job.live) { veil = cover(); hold = true; } lock(true); stage.size(w, h); stage.forget(); word = performance.now(); self.state = 'tracing'; self.progress = { spp: 0, target: goal() };
     A.post('start', { key: job.key, view: job.view, options: { spp: goal(), first: +params?.get('gpufirst') || 0, exposure: G.uExposure.value, pull: view(), split, slice: job.live ? 5 : 0, brake: self.info?.soft ? 0 : tier().brake, most: self.info?.soft ? 1e9 : 0 } });
   }
   function show() {
     const live = job.live, old = live ? (draw.call(P, 0, ctx), tiles(canvas)) : veil && tiles(veil); if (live) street = 1; else P.source = stage.source; self.state = 'shown'; if (!old) return;
-    draw.call(P, 0, ctx); const now = tiles(canvas), L = (a, i) => a[i] + a[i + 1] + a[i + 2]; let a = 0, b = 0, off = 0, worst = 0; for (let i = 0; i < 1024; i += 4) { a += L(old, i); b += L(now, i); const d = Math.max(...[0, 1, 2].map(c => Math.abs(old[i + c] - now[i + c]))) / 255; off += d / 256; worst = Math.max(worst, d); } self.stats.change = { mean: +(100 * (b / Math.max(a, 1) - 1)).toFixed(1), tiles: +(100 * off).toFixed(1), worst: +(100 * worst).toFixed(1) };
-    self.stats.first = Math.round(performance.now() - job.t); if (b < .15 * a || off > self.limit) throw new Error(`the traced picture differs too much: ${JSON.stringify(self.stats.change)}`); // never a black view
-    if (live) { street = 1e-3; job.shown = performance.now(); return; } const c = veil; c.style.transition = `opacity ${self.fade}ms ease`; requestAnimationFrame(() => requestAnimationFrame(() => { c.style.opacity = '0'; })); setTimeout(() => { c.remove(); if (veil === c) veil = null; }, self.fade + 80);
+    const L = (a, i) => a[i] + a[i + 1] + a[i + 2], look = () => { // against the drawn picture
+      draw.call(P, 0, ctx); const now = tiles(canvas); let a = 0, b = 0, off = 0, worst = 0; for (let i = 0; i < 1024; i += 4) { a += L(old, i); b += L(now, i); const d = Math.max(...[0, 1, 2].map(c => Math.abs(old[i + c] - now[i + c]))) / 255; off += d / 256; worst = Math.max(worst, d); }
+      const d = b / Math.max(a, 1); self.stats.change = { mean: +(100 * (d - 1)).toFixed(1), tiles: +(100 * off).toFixed(1), worst: +(100 * worst).toFixed(1), stops: +Math.log2(job.gain).toFixed(2) }; return { d, off, dark: a < 6000 };
+    };
+    let r = look(); self.stats.first = Math.round(performance.now() - job.t); if (r.d < .15 || r.off > self.limit) throw Object.assign(new Error(`the traced picture differs too much: ${JSON.stringify(self.stats.change)}`), { view: true }); refused = 0; // never a black view
+    if (live) { street = 1e-3; job.shown = performance.now(); return; }
+    // the camera meters what it sees, and a room whose light is worked out in full is a little brighter than the drawn one: exposed the same, not lit the same
+    for (let i = 0; i < 3 && self.meter && !r.dark && Math.abs(r.d - 1) > .008; i++) { const g = Math.min(2 ** self.meter, Math.max(2 ** -self.meter, job.gain * r.d ** -2.2)); if (g === job.gain) break; job.gain = g; stage.compose(job.view, job.split, 1, g); r = look(); }
+    const c = veil; c.style.transition = `opacity ${self.fade}ms ease`; requestAnimationFrame(() => requestAnimationFrame(() => { c.style.opacity = '0'; })); setTimeout(() => { c.remove(); if (veil === c) veil = null; }, self.fade + 80);
   }
   function leave() {
     if (!job) return; const j = job; job = null; A?.post('stop'); if (P.source && P.source === stage.source) P.source = null; if (P.sourceHeld) P.sourceHeld = false; street = 0; if (P.over) P.over = null; hold = false; lock(false); veil?.remove(); veil = null; if (j.reset && j.heal > 0) P.history.reset(); self.state = A ? 'ready' : self.state; self.progress = { spp: 0, target: 0 };
@@ -115,9 +123,11 @@ export async function create(ctx) {
     else if (!job || m.key !== job.key) return; else if (m.op === 'state') { self.stats.gpu = m; if (m.share !== undefined) self.progress.share = m.share; } else if (m.op === 'tile') { stage.tile(m); if (m.i === m.of - 1) { job.fresh = true; job.spp = m.spp; if (m.last) { job.done = true; self.progress.target = m.spp; } } }
   }
 
+  /** a view whose traced picture was far from the drawn one (the eye inside a wall, under the ground): it stays as it is until the camera moves or something is changed */ let barred = null, refused = 0;
   let before = performance.now(); function step() {
     const v = viewNow(), now = performance.now(), idle = self.reason = pause(v); frames++; lull(Math.min(.1, (now - before) / 1e3), !!job?.live); before = now;
     if (idle || !last || moved(last, v)) { if (!last || moved(last, v)) { last = v; rested = now; frames = 0; } leave(); return; }
+    if (barred) { if (!moved(barred, v)) { self.reason = barred.why; return; } barred = null; }
     if (job && now - looked > 500) { looked = now; const k = shape() + light(); if (k !== world.shape + world.light && k === seen) { leave(); rested = now; frames = 0; return; } seen = k; } // lamps that have come up, models that have arrived: once they are settled the picture begins anew
     if (!job) {
       const even = settled(now); if (!calm() || loading || busy || ctx.assets.pending > 0 || !arrived() || document.hidden) return; const later = p => p.catch(fail);
@@ -127,13 +137,13 @@ export async function create(ctx) {
     if (!job.far) { job.reset = !P.far; if (stage.background(16, SLICE * 2)) { job.far = true; job.heal = job.reset ? 8 : 0; } } else if (job.heal > 0 && P.source !== stage.source) { job.heal--; draw.call(P, 0, ctx); } // the far view behind the traced part; then the real-time picture gathers its history again, under the veil
     const up = P.source === stage.source || street > 0; if (street > 0 && street < 1) street = Math.min(1, Math.max(1e-3, (now - job.shown) / self.fade));
     if (job.live && !up && (blow > 0 || P.stats?.still < 12)) return; // the leaves come to rest first, and the resolve has seen them so
-    if (job.far && job.fresh) { job.fresh = false; job.mix = up ? .3 : 1; stage.compose(job.view, job.split, job.mix); self.progress.spp = job.spp; if (job.mix < 1) { if (!job.live) draw.call(P, 0, ctx); } else if (quiet()) show(); }
-    else if (job.mix < 1 && up) { job.mix = Math.min(1, job.mix * 1.25); stage.compose(job.view, job.split, job.mix); if (!job.live) draw.call(P, 0, ctx); }
+    if (job.far && job.fresh) { job.fresh = false; job.mix = up ? .3 : 1; stage.compose(job.view, job.split, job.mix, job.gain); self.progress.spp = job.spp; if (job.mix < 1) { if (!job.live) draw.call(P, 0, ctx); } else if (quiet()) show(); }
+    else if (job.mix < 1 && up) { job.mix = Math.min(1, job.mix * 1.25); stage.compose(job.view, job.split, job.mix, job.gain); if (!job.live) draw.call(P, 0, ctx); }
   }
 
   Object.assign(self, {
     /** every frame, before the pipeline draws */
-    update() { if (self.state !== 'failed') try { step(); } catch (e) { fail(e); } },
+    update() { if (self.state !== 'failed') try { step(); } catch (e) { if (e.view && ++refused < 3) { const v = viewNow(); leave(); barred = { ...v, why: self.reason = e.message }; } else fail(e); } },
     /** measures this view: the three kinds of rays in millions per second, milliseconds per pass, then how long pictures of 8, 32 … paths per pixel take */
     async benchmark({ spp = 64, wait: most = 6e4 } = {}) {
       const v = viewNow(), no = self.state === 'failed' ? self.reason : pause(v); if (no && no !== 'performance test') return { state: self.state, reason: no, info: self.info }; const end = performance.now() + most, until = async f => { while (!f() && performance.now() < end && self.state !== 'failed') await wait(50); };
@@ -147,5 +157,5 @@ export async function create(ctx) {
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); rested = performance.now(); });
   canvas.addEventListener('webglcontextlost', () => { leave(); stage.release(); });
-  store.on('*', k => { leave(); rested = performance.now(); frames = 0; if (k === 'paths' && self.state === 'failed' && wanted()) { note(null); self.state = 'waiting'; self.reason = ''; } }); return self; // switched on by hand: another try
+  store.on('*', k => { leave(); barred = null; rested = performance.now(); frames = 0; if (k === 'paths' && self.state === 'failed' && wanted()) { note(null); self.state = 'waiting'; self.reason = ''; } }); return self; // switched on by hand: another try
 }

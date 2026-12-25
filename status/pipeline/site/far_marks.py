@@ -192,7 +192,7 @@ def posts(W, T):
     """lamp posts along the roads as far as one can tell them apart; same places as the lights"""
     from far_build import lights, doubled
     P, H = lights(T, True); d = np.hypot(P[:, 0] - CENTRE[0], P[:, 1] - CENTRE[1]); n = 0; k = (d < 1300) & ~doubled(P)
-    for (x, y, z, s), h in zip(P[k], H[k]): c = (66, 67, 68) if s > 1.5 else (118, 120, 119); W.add([x, y, z - h], [x, y, z], .2, c); W.add([x, y, z], [x + .9, y + .9, z + .15], .15, c); n += 1     # dark poles on the main roads as beside the building, galvanised ones in the side streets
+    for (x, y, z, s), h in zip(P[k], H[k]): c = (66, 67, 68) if 1.5 < s < 2 else (140, 142, 141); W.add([x, y, z - h], [x, y, z], .2, c); W.add([x, y, z], [x + .9, y + .9, z + .15], .15, c); n += 1     # dark poles on the main roads as beside the building, galvanised ones on the highway and in the side streets
     print("lamp posts", n)
 
 

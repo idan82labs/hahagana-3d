@@ -194,7 +194,11 @@ pub fn finish(args: &Args) -> Result<(), String> {
     lightmap::stitch(&mut small, &small_known, &id_low, &seams(k + kl), low);
     // what the textures hold, 0 … 1. The colour of the daylight lies between two extremes (sky seen through the glass, light from the floor): the fourth channel of
     // the lamp map mixes them
-    let scale: [f32; 16] = std::array::from_fn(|c| if c < 15 { top(&px[c], &known) } else { 1.0 });
+    let mut scale: [f32; 16] = std::array::from_fn(|c| if c < 15 { top(&px[c], &known) } else { 1.0 });
+    // --scale NOTE: never below the limits of these earlier maps. Where only a part is new (--rooms), everything else then stays as it was
+    if let Some(f) = args.text("scale") {
+        json(Path::new(f))?["scale"].as_array().into_iter().flatten().flat_map(|r| r.as_array()).flatten().zip(&mut scale).for_each(|(v, s)| *s = s.max(v.as_f64().unwrap_or(0.0) as f32));
+    }
     let stored = |px: &[Vec<f32>], day: &[Vec<f32>], n: usize| -> Vec<Vec<f32>> { (0..16).map(|c| (0..n * n).map(|i| if c < 15 { (px[c][i].max(0.0) / scale[c]).sqrt() } else { mix.at(vec3(day[0][i], day[1][i], day[2][i])) }).collect()).collect() };
     let planes = stored(&px, &day, size);
     if args.flag("float") {

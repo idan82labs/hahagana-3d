@@ -143,15 +143,25 @@ impl Stage {
                 p.add_storey_parts(&f, *ffl, &[], &if i == me { mine(&f) } else { vec!["*/lights".into()] })?;
             }
         }
-        // a stairwell goes on above and below: the lamps of the next storeys shine into it, and where the scene ends it is closed. Open, it would let the sky in
-        for w in wells(atlas) {
-            for i in [me.wrapping_sub(1), me + 1].into_iter().filter(|i| *i < list.len()) {
+        // a stairwell goes on above and below: the lamps of the next storeys shine into it, their doors and partitions keep the daylight out, and where the scene ends it is closed. Open, it
+        // would let the sky in
+        let wells = boxes(atlas, |r| r.ends_with("-stairs"));
+        let next = || [me.wrapping_sub(1), me + 1].into_iter().filter(|i| *i < list.len());
+        if !wells.is_empty() {
+            // on some storeys a partition is the wall of the landing
+            for i in next() {
+                let layout = p.layout_of_level(&list[i].0).to_string();
+                p.add_storey_parts(&format!("assets/geo/fitout_{}.glb", list[i].1), list[i].2, &[format!("*/{layout}")], &[])?;
+            }
+        }
+        for w in wells {
+            for i in next() {
                 let file = status_dir().join(format!("data/instances/bld_{}.json", list[i].0));
                 let mut q = json(&file)?;
                 if let Some(v) = q["items"].as_array_mut() {
                     v.retain(|i| {
                         let p = nums(&i["p"]);
-                        i["id"].as_str().is_some_and(|s| s.starts_with("lamp")) && p.len() > 1 && p[0] > w[0] && p[1] > w[1] && p[0] < w[2] && p[1] < w[3]
+                        i["id"].as_str().is_some_and(|s| s.starts_with("lamp") || s.starts_with("door")) && p.len() > 1 && p[0] > w[0] - 1.2 && p[1] > w[1] - 1.2 && p[0] < w[2] + 1.2 && p[1] < w[3] + 1.2
                     });
                 }
                 p.add_instances(&q, list[i].2)?;
@@ -160,7 +170,8 @@ impl Stage {
                 let id = p.builder.materials.resolve("concrete_light", None);
                 let mut m = Mesh { name: "end of the stairwell".into(), ..Default::default() };
                 let c = |x: f32, y: f32| b_to_world(vec3(x, y, z));
-                let mut q = [c(w[0] - 0.1, w[1] - 0.1), c(w[2] + 0.1, w[1] - 0.1), c(w[2] + 0.1, w[3] + 0.1), c(w[0] - 0.1, w[3] + 0.1)];
+                // wider than the stairwell: on the next storey it can have a larger landing
+                let mut q = [c(w[0] - 1.5, w[1] - 1.5), c(w[2] + 1.5, w[1] - 1.5), c(w[2] + 1.5, w[3] + 1.5), c(w[0] - 1.5, w[3] + 1.5)];
                 if down {
                     q.reverse();
                 }
@@ -224,13 +235,13 @@ impl Stage {
     }
 }
 
-/// The stairwells of a storey: x0, y0, x1, y1 (frame B)
-fn wells(a: &Atlas) -> Vec<[f32; 4]> {
+/// Where the rooms with these names lie: x0, y0, x1, y1 (frame B)
+fn boxes(a: &Atlas, name: impl Fn(&str) -> bool) -> Vec<[f32; 4]> {
     let mut out: BTreeMap<&str, [f32; 4]> = BTreeMap::new();
     for i in (0..a.face.len()).filter(|i| a.face[*i] != 0) {
         let f = &a.faces[a.face[i] as usize - 1];
         let room = a.charts[f.chart as usize].room.as_str();
-        if room.ends_with("-stairs") {
+        if name(room) {
             let p = world_to_b(f.o + f.u * (i % a.size) as f32 + f.v * (i / a.size) as f32);
             let b = out.entry(room).or_insert([f32::MAX, f32::MAX, f32::MIN, f32::MIN]);
             *b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
@@ -922,9 +933,9 @@ pub const HELP: &str = "Baked light, one storey at a time (pipeline/bake/bake_al
   --size 1024 (default: size of the atlas)  --atlas DIR (default pipeline/bake/atlas)  --geo DIR (drafts, as above)  --threads 4  --empty (no furniture)
 rt-bake bake    --work DIR  light maps and irradiance volume, raw samples. Exit code 3 = time is up, the same command continues; does nothing if nothing has changed
                 --spp 64  --cache-spp 128 (coarse map with all bounces)  --probes 256  --budget 840 (seconds)  --loose (ignore changes outside the storey)  --fresh
-                --ask (computes nothing: exit code 4 = has to start from the beginning)  --rooms a,b (only the texels of these rooms, no volume)
+                --ask (computes nothing: exit code 4 = has to start from the beginning)  --rooms a,b (only the texels of these rooms)  --volume FILE (then: of this finished volume only the points in them)
 rt-bake finish  --work DIR --out DIR  noise filter, seams, compact files .lm   --step .02 (larger = smaller files)  --raw, --png (8 bit maps too)  --float (planes for squeeze)  --tidy (delete raw samples)
-                --materials FILE  table with the lamps, if not data/materials.json  --filter (only the noise filter)
+                --materials FILE  table with the lamps, if not data/materials.json  --filter (only the noise filter)  --scale NOTE (limits not below those of earlier maps)
 rt-bake pack    --work DIR --out DIR  joins all finished storeys: volume.bin and manifest.json. Runs again in a second after a lamp row of data/materials.json has changed (finish too)
 rt-bake check   --bake DIR  finished maps against light traced from scratch, by channel, room and time of day   --texels 24 (per room)  --spp 1024  --rooms a,b  --list (worst texels)
 rt-bake test    plausible? Coarse map with few samples (two minutes) against the maps the app has: light and contrast of the lamps and of the day, by surface (--all: by room)
@@ -1068,12 +1079,18 @@ pub fn bake(args: &Args) -> Result<(), String> {
     lap("final map", t, c);
     if !rooms.is_empty() {
         println!("{level}{variant}: {size} px, {texels} texels x {spp} samples in {}", rooms.join(", "));
+    }
+    // --volume: the volume of the whole storey, of which only the points in these rooms are computed again
+    let whole = args.text("volume").map(|f| std::fs::read(f).map_err(|e| format!("{f}: {e}"))).transpose()?;
+    let whole: Option<Vec<f32>> = whole.map(|b| b.chunks_exact(4).map(|q| f32::from_le_bytes(q.try_into().unwrap())).collect());
+    if !rooms.is_empty() && whole.is_none() {
         return Ok(());
     }
+    let part = whole.as_deref().map(|w| (w, boxes(&a, |r| rooms.contains(&r))));
     let (t, c) = (Instant::now(), process_cpu());
     // no furniture around the points of the volume: a point below a table would darken its top
     let empty = if st.furnished { Some(Stage::new(&a, variant, geo, false)?) } else { None };
-    let v = volume(&a, empty.as_ref().unwrap_or(&st), &sun, &cache, &outside, probe_spp)?;
+    let v = volume(&a, empty.as_ref().unwrap_or(&st), &sun, &cache, &outside, probe_spp, part)?;
     numbers_only("light volume", v.iter())?;
     std::fs::write(&probes, bytemuck::cast_slice::<f32, u8>(&v)).map_err(|e| e.to_string())?;
     lap("probes", t, c);
@@ -1214,11 +1231,20 @@ pub fn around(args: &Args) -> Result<(), String> {
 pub const PROBE: usize = CHANNELS - 1;
 /// Light in the air of the storey, for furniture and everything else without a place in the maps. Per probe `PROBE` channels x [c0, c1x, c1y, c1z] (B axes); not
 /// scaled. Probes inside walls or outside the building take the mean of their neighbours.
-pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, spp: u32) -> Result<Vec<f32>, String> {
+///
+/// `part`: a finished volume and the places (frame B) whose points are computed again
+pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, spp: u32, part: Option<(&[f32], Vec<[f32; 4]>)>) -> Result<Vec<f32>, String> {
+    const L: usize = PROBE * 4;
     let ffl = atlas::storey(&a.level)?.1;
     let (org, step, [nx, ny]) = GRID;
     let heights = heights(&a.level);
     let n = nx * ny * heights.len();
+    if part.as_ref().is_some_and(|p| p.0.len() != n * L) {
+        return Err("the finished volume has another size".into());
+    }
+    let within = |b: &[[f32; 4]], p: Vec3| { let q = world_to_b(p); b.iter().any(|b| q.x > b[0] && q.y > b[1] && q.x < b[2] && q.y < b[3]) };
+    // stairs go on above and below
+    let wells = boxes(a, |r| r.ends_with("-stairs"));
     let at = |i: usize| -> Vec3 {
         let (x, y, h) = (i % nx, i / nx % ny, i / (nx * ny));
         vec3(org[0] + x as f32 * step, ffl + heights[h], -(org[1] + y as f32 * step))
@@ -1238,12 +1264,17 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
         let solid = |d: Vec3| { let h = s.closest(&Ray::new(p, d)); h.is_hit() && h.t < 1.5 && { let m = s.material(h.inst, h.prim); s.surface(&h).ng.dot(d) > 0.0 && m.glass.is_none() && m.flags & (flag::TWO_SIDED | flag::FOLIAGE) == 0 } };
         let around = [vec3(1.0, 0.1, 0.0), vec3(-1.0, 0.1, 0.0), vec3(0.0, 0.1, 1.0), vec3(0.0, 0.1, -1.0)];
         // a second try a little to the side: the first may meet a lamp or a pipe
-        [Vec3::ZERO, vec3(0.17, 0.0, 0.11)].iter().any(|o| { let q = |d: Vec3| { let h = s.closest(&Ray::new(p + *o, d)); h.is_hit() && h.t < 6.5 && s.lightmap_uv(h.inst, h.prim, s.surface(&h).bary).is_some() }; own(Vec3::NEG_Y) && q(Vec3::Y) }) && around.iter().filter(|d| solid(d.normalize())).count() < 2 && !box_like(p)
+        [Vec3::ZERO, vec3(0.17, 0.0, 0.11)].iter().any(|o| { let q = |d: Vec3| { let h = s.closest(&Ray::new(p + *o, d)); h.is_hit() && h.t < 6.5 && s.lightmap_uv(h.inst, h.prim, s.surface(&h).bary).is_some() }; within(&wells, p) || own(Vec3::NEG_Y) && q(Vec3::Y) }) && around.iter().filter(|d| solid(d.normalize())).count() < 2 && !box_like(p)
     };
     let probes: Vec<Option<Vec<f32>>> = par::map(n, |i| {
         let p = at(i);
         if !inside(p) {
             return None;
+        }
+        if let Some((whole, places)) = &part {
+            if !within(places, p) {
+                return Some(whole[i * L..(i + 1) * L].to_vec());
+            }
         }
         let e = six(st, sun, cache, outside, p, i, spp);
         // constant and linear part of the irradiance as a function of the direction; world axes (x, y up, z) -> B (x, -z, y)
@@ -1254,7 +1285,6 @@ pub fn volume(a: &Atlas, st: &Stage, sun: &Map, cache: &Map, outside: &Outside, 
     if known == 0 {
         return Err("no probe inside the storey".into());
     }
-    const L: usize = PROBE * 4;
     let mut out = vec![0f32; n * L];
     let mut ok: Vec<bool> = probes.iter().map(|p| p.is_some()).collect();
     probes.iter().enumerate().filter_map(|(i, p)| p.as_ref().map(|p| (i, p))).for_each(|(i, p)| out[i * L..(i + 1) * L].copy_from_slice(p));

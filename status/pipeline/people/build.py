@@ -191,6 +191,7 @@ def assemble(fig, b, t, P, G, B, sole):
 
 
 SHARE = {"scarf": 1300, "apron": 650, "top": 2900, "bottom": 2150, "skirt": 1500, "layer": 2300, "head": 1500, "limbs": 420, "hands": 760, "hair": 1000, "shoes": 560, "eyes": 200}
+CLOSE = {"ponytail01": 740, "short04": 0} # hair that lies on the skull: the triangles it needs at least, so that no gap opens between its strips
 KN = {"scarf": 1.2e-3, "apron": 1.2e-3, "head": 6e-4, "hands": 3e-4, "limbs": 3e-4, "top": 1.2e-3, "bottom": 1.2e-3, "skirt": 1.2e-3, "layer": 1.2e-3}
 
 
@@ -201,6 +202,17 @@ CLOTH = ("top", "bottom", "skirt", "layer", "scarf", "apron")
 def scalp(m, h, gap, reach=.012):
     """the skin below the hair (part 1 of the head) goes back, so that it does not come through at the parting"""
     B = Bvh(h.p, h.f); t, u, _ = B.closest(m.p, reach); k = (t >= 0) & (m.part == 1); s = B.signed(m.p, reach); k &= (s > -gap) & inner(__import__("types").SimpleNamespace(x=B.p, f=B.f), t, u, .014); m.p[k] -= (B.at(t[k], u[k], normals(B.p, B.f)) * (s[k] + gap)[:, None]).astype(F32)
+
+
+def tight(m, h, gap=.0015, reach=.016, most=.012, rim=.012):
+    """scalp() once more after the reduction: hair in fewer pieces cuts straight across the skull. Corners go back by the largest amount by which a triangle next to them comes through"""
+    from scipy.spatial import cKDTree
+    B = Bvh(h.p, h.f); N = normals(B.p, B.f); T = cKDTree(h.p[np.unique(border(h.f))]); at, below = m.p.copy(), m.part == 1; f = m.f[below[m.f].any(1)]; W = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [.34, .33, .33]]); w, v = np.tile(W, (len(f), 1)), np.repeat(f, len(W), 0)
+    for _ in range(8):
+        q = np.einsum("sk,fkc->fsc", W, m.p[f]).reshape(-1, 3); t, u, _ = B.closest(q, reach); s = B.signed(q, reach); i = np.maximum(t, 0); k = (t >= 0) & (s > -gap) & (T.query(B.at(i, u, B.p))[0] > rim)
+        if not k.any(): break
+        move = -unit(B.at(i, u, N)) * (s + gap)[:, None]; r, j = np.nonzero((w > .3) & k[:, None]); o = np.argsort(s[r], kind="stable"); D = np.zeros((len(m.p), 3)); D[v[r[o], j[o]]] = move[r[o]] # the last one written is the largest
+        d = m.p + D * below[:, None] * 1.05 - at; m.p = (at + d * np.minimum(1, most / np.maximum(np.linalg.norm(d, axis=1), 1e-9))[:, None]).astype(F32)
 
 
 def roots(m, h):
@@ -266,13 +278,24 @@ def free(m, lock=None):
     m = m.copy(); m.lock = lock; return m
 
 
+def turn(ms):
+    """cloth is drawn from its front only: a small face that a collapse folded over is a hole. The normals at its corners still point outwards; it gets their side if that is the open one"""
+    a = merge(ms); B = Bvh(a.p, a.f); v = unit(np.random.default_rng(1).normal(size=(64, 3)))
+    for m in ms:
+        P = m.p[m.f]; g = unit(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])); k = np.flatnonzero(np.einsum("fc,fkc->fk", g, m.n[m.f]).max(1) < -.3)
+        if not len(k): continue
+        side = lambda e: (B.rays(np.repeat(P[k].mean(1) + g[k] * e, len(v), 0), (v * (np.sign(g[k] @ v.T) * np.sign(e))[:, :, None]).reshape(-1, 3), 3.0)[0] < 0).reshape(len(k), -1).mean(1)
+        k = k[side(-4e-4) > side(4e-4) + .05]; m.f = m.f.copy(); m.f[k] = m.f[k][:, ::-1]
+    return ms
+
+
 def levels(M, fig):
     """decimated meshes, occlusion from the full figure"""
-    full = merge([m for _, m in M]); occ = Bvh(full.p, full.f); A = [[], [], []]; tuck = fig["wear"].get("top", {}).get("tuck")
+    full = merge([m for _, m in M]); occ = Bvh(full.p, full.f); A = [[], [], []]; hs = (F.CHARS[fig["char"]].get("hair") or [None])[0]; tuck = fig["wear"].get("top", {}).get("tuck")
     det = sum(m.tris for q, m in M if q in ("detail", "small")); M = [(q, m.decimate(max(8, int(m.tris * 1600 / det)), kn=2e-5, border=2.0) if det > 1600 and q in ("detail", "small") and m.tris > 40 else m) for q, m in M]
     ex = sum(m.tris for q, m in M if q not in SHARE); base = sum(min(SHARE[q], m.tris) for q, m in M if q in SHARE); k = min(1.0, (BUDGET[0] - 330 - 230 * sum(q in CLOTH for q, _ in M) - ex) / base)
     for i in range(7): # seams and hems come on top: until the sum fits
-        pr = [(q, (m if q not in SHARE else X.thin(m, int(SHARE[q] * k), kn=KN.get(q, 6e-4), border=12.0)).copy()) for q, m in M]; capped(pr, M); beneath(pr, .003, tuck); he = [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]; tot = sum(r.tris for _, r in pr) + sum(h.tris for h in he)
+        pr = [(q, (m if q not in SHARE else X.thin(m, int(max(SHARE[q] * k, CLOSE.get(hs, 0) if q == "hair" else 0)), kn=KN.get(q, 6e-4), border=12.0)).copy()) for q, m in M]; capped(pr, M); beneath(pr, .003, tuck); he = [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]; tot = sum(r.tris for _, r in pr) + sum(h.tris for h in he)
         if tot <= BUDGET[0]: break
         k *= .995 - (tot - BUDGET[0]) / sum(r.tris for q, r in pr if q in SHARE)
     for q, r in pr: a = occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0); r.c[:, 3] = np.maximum(np.clip(.12 + .92 * a, 0, 1), (1 - r.c[:, 3]) * .8) if q not in ("hair", "eyes") else np.clip((.45 if q == "hair" else .62) + .55 * a, 0, 1)
@@ -286,7 +309,7 @@ def levels(M, fig):
     capped(P1, M, 3.0); cloth = [Bvh(r.p, r.f) for q, r in pr if RANK.get(q, 0) > 1]; hd = dict(pr)["head"]; nk = hd.p[hd.lock > 0].mean(0); arm = [Bvh(r.p, r.f[(r.part[r.f] > 0).all(1)]) for q, r in pr if q in ("top", "layer") and r.part is not None and (r.part[r.f] > 0).all(1).any()]; collar = lambda q, r, d: clad(r.p, cloth) & (q == "head" or np.linalg.norm(r.p - nk, axis=1) < d)
     keep = lambda q, r: ((r.lock > 0) & (np.linalg.norm(r.p - nk, axis=1) > .12))[r.f].any(1) if q in cut else False
     P1 = [(q, r.faces(~(collar(q, r, .34) | (clad(r.p, arm) if q == "limbs" else False))[r.f].all(1) | keep(q, r)) if q in ("head", "limbs") else r) for q, r in P1] # skin around the collar and in sleeves: the coarse cloth would cut into it. Not everything under the shirt: hands on the back lie half in it. Nor the wrist: without it the hand is an open shell
-    S1 = [(q, r) for q, r in P1 if q in cut]; at = [r.p.copy() for _, r in S1]; beneath(P1, .005, tuck, skin={q: collar(q, r, .26) for q, r in P1 if q in ("head", "limbs")}); weld(S1, at); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
+    S1 = [(q, r) for q, r in P1 if q in cut]; at = [r.p.copy() for _, r in S1]; beneath(P1, .005, tuck, skin={q: collar(q, r, .26) for q, r in P1 if q in ("head", "limbs")}); weld(S1, at); A[1] = [m for _, m in P1]; A[2] = far(pr, full); tight(hd, dict(pr)["hair"]) if hs in CLOSE and "hair" in dict(pr) else None; turn(A[0]); turn(A[1]); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
 
 
 _T = None

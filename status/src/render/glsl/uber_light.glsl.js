@@ -121,7 +121,9 @@ Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
     vec3 T = uGlassT.rgb * q.z * open_;
     if (needE) { vec3 u = vec3(0., q.y - q.x, 0.), a0 = normalize(A - p), b0 = normalize(B - p), b1 = normalize(B + u - p), a1 = normalize(A + u - p); vec3 F = edgeF(a0, b0) + edgeF(b0, b1) + edgeF(b1, a1) + edgeF(a1, a0); if (dot(F, wn) < 0.) F = -F; float l = length(F), ff = max(l * l + dot(F, n), 0.) / (l + 1.);
       E += T * mix(ground, lobeRadiance(wn), clamp(n.y * .8 + .5, 0., 1.)) * ff * PI; }
-    float rn = dot(R, wn); if (rn > .01) { float t = dp / rn; vec3 hit = p + R * t - A; float r = .04 + t * rough * rough * mix(3., 1.5, smoothstep(.5, 1., rough)), c = softBox(dot(hit, d), len, r) * softBox(hit.y, q.y - q.x, r); W += T * c * Lenv; cov += c * open_; }
+    float rn = dot(R, wn); if (rn > .01) { float t = dp / rn; vec3 hit = p + R * t - A; float r = .04 + t * rough * rough * mix(3., 1.5, smoothstep(.5, 1., rough)), c = softBox(dot(hit, d), len, r) * softBox(hit.y, q.y - q.x, r);
+      if (common_ && c > .002) { float f = max(length(R.xz), 1e-3), k = f * t; c *= smoothstep(.8, 1., clearWay(p.xz + n.xz * .15, R.xz / f, level, k, max(.4 * rough, .04)) / k); } // washrooms and stores between the offices have the same row as the lift lobby, but its windows are behind walls
+      W += T * c * Lenv; cov += c * open_; }
   }
   vec4 l0 = od(10, row), l1 = od(11, row); vec3 bounce = l0.rgb + l1.rgb * dim; bool ceil_ = uCeilOn[level] > .5;
   if (needE) {
@@ -131,7 +133,7 @@ Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
     else E += l1.rgb * (l1.a / max(max3(l1.rgb), 1e-6)) * dim * (.55 + .45 * n.y);
     E += bounce * (1. - .25 * n.y); o.E = E;
   } else o.E = knownE;
-  vec3 wall = mix(gFrom.x < 0. ? o.E : gFrom, bounce, .5) * .5 * INV_PI; o.L = wall * (1. - min(cov, 1.)) + W; // what a mirror would see: walls, windows …
+  vec3 wall = mix(gFrom.x < 0. ? o.E : gFrom, bounce, common_ && gFrom.x >= 0. ? 0. : .5) * .5 * INV_PI; /* the mean of the common areas holds the daylight of the lift lobby, the probes know better */ o.L = wall * (1. - min(cov, 1.)) + W; // what a mirror would see: walls, windows …
   float rod = mix(1., smoothstep(1.2, 2.4, h.y - p.y), gThin); // the lamps lie in one plane here: rods of pendants would find their own lamp and all the others close above themselves. Traced they are as dark as the ceiling
   if (ceil_ && gWide > 0.) o.L += lampSheen(p, n, rough, H, od(9, row), float(level), common_) * dim * (gWide * rod);
   float under = smoothstep(.1, .5, h.y - p.y) * rod; // ducts, rods and beams between or above the lamps do not mirror them

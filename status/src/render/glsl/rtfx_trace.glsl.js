@@ -109,7 +109,7 @@ void main() {
     for (int i = 0; i < 2; i++) { // the second time around: what a smooth thing in the mirror image mirrors itself
       RtHit h; rtNear = i == 0 ? freeWay(q, d) : 0.; bool hit = rtTrace(q, d, 900., h); vec3 tint = rtPane < h.t ? (q.y < 6.9 ? uTintShop : uTintFacade) : vec3(1.), l; float more = 0.;
       if (hit) {
-        vec3 X = q + d * h.t; float k = uTrace.y * uTrace.z < .5 ? 0. : seen(X, h); bool top = i == 0 && share > .002 && h.mat >= 0 && (h.office & 32768) != 0 && h.n.y < -.5 && abs(X.y - uPlane.y) < .7; if (i == 0) { t = max(h.t, .02); if (h.inst >= 0) { uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); goes = (I.z & 65536u) != 0u; } } // a car that drives (goes() in rt/index.js)
+        vec3 X = q + d * h.t; float k = uTrace.y * uTrace.z < .5 ? 0. : seen(X, h); if (k > 0.) k *= rtAlike(h, X - uCamPos, d, distance(P, uCamPos) + (i > 0 ? t : 0.) + h.t); bool top = i == 0 && share > .002 && h.mat >= 0 && (h.office & 32768) != 0 && h.n.y < -.5 && abs(X.y - uPlane.y) < .7; if (i == 0) { t = max(h.t, .02); if (h.inst >= 0) { uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); goes = (I.z & 65536u) != 0u; } } // a car that drives (goes() in rt/index.js)
         if (top) { lamps = luma(rtDim(h.office & 32767, int(uPlane.z)) * tint); rtNoLamps = hash12(gl_FragCoord.xy + float(uFrame & 63) * 17.) < share; }
         l = k < 1. || top ? rtShade(h, q, d) * tint : vec3(0.); rtNoLamps = false; more = k < 1. && rtPane > h.t ? 1. - k : 0.; if (k > 0.) { vec3 e = lastAt(X); if (!top || (abs(h.ao * 255. - 254.) > .5 && luma(e) < 2.5 * luma(l))) l = mix(l, e, k); } // the last picture shows the lamps, too, and everything that things mirror
         q = X + h.n * .003; }

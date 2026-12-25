@@ -412,6 +412,12 @@ vec3 rtShade(RtHit h, vec3 ro, vec3 rd) {
   }
   return applyAerial(L, uCamPos + rd * h.t);
 }
+/** how far a picture of the hit taken along v may stand for what a ray along d sees there (0-1): varnished wood shines where one looks along it and is brown from the front. The unevenness of its gloss is measured against all it sends back, in even light. Nor may the picture show it much more squeezed than the ray does, which is way metres long, counted from the eye. Panes and lamps are left out, a picture knows them best */
+float rtAlike(RtHit h, vec3 v, vec3 d, float way) {
+  if (h.mat < 0) return 1.; uvec4 A, B; rtRead(uint(h.mat), 0, A, B); if ((A.w & 32u) != 0u || unpackHalf2x16(B.y).y >= 0.) return 1.;
+  vec2 a = unpackHalf2x16(A.y); float r = max(a.y, MIN_ROUGH), m = unpackHalf2x16(A.z).x, alb = luma(vec3(unpackHalf2x16(A.x), a.x) * h.tint), f = mix(float(A.w >> 16u & 255u) * (.08 / 255.), alb, m), c = clamp(-dot(h.n, normalize(v)), 0., 1.), k = min(abs(dot(h.n, d)), 1.); vec2 x = envBRDF(c, r), y = envBRDF(k, r);
+  return (1. - smoothstep(.05, .2, .5 * (abs(f * (x.x - y.x) + x.y - y.y) + float(A.w >> 24u) / 255. * abs(pow5(1. - c) - pow5(1. - k))) / (alb * (1. - m) + .5 * (f * y.x + y.y) + .05))) * (1. - smoothstep(1.3, 2., length(v) * k / max(c * way, 1e-4)));
+}
 vec3 rtReflect(vec3 ro, vec3 rd, out float dist) {
   RtHit h; vec3 L; if (rtTrace(ro, rd, 900., h)) { dist = h.t; L = rtShade(h, ro, rd); } else { dist = RT_FAR; L = skyRadianceHD(rd); }
   return rtPane < dist ? L * (ro.y < 6.9 ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)}) : L;

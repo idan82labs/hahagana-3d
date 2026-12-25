@@ -72,10 +72,26 @@ Checked against the code on 25 December. "Partly" names the approximation.
 | Sections, ceiling heights, material specification | assumed: 2.95 m clear height in the offices, finishes after the pictures |
 | Dimensions on floors 1 and 6 to 10 | scaled from the drawings, checked against the printed areas |
 | Furniture and office numbers on floor 1 | own proposal |
+| Separate plans for floors 6 to 10 | one plan is printed for all five; they get the same division and furniture, but floors 7 to 10 have other colours, and part of their open shelves are closed cabinets |
 
 Contradictions in the material, and what the model follows: the pictures show 9 office floors, plans and text 10 (plans). The text names 7 lifts, the typical floor has 5 (plans). The north arrow of the brochure is wrong (map). The pictures draw the plot about 3 m longer than it is (survey). They also disagree on the roof over the topmost street balcony, which is in no plan: four show its front 15 to 30 cm behind the façade line, two about a metre further back (the four).
 
 Every single assumption, with its confidence, is in `data/gaps.json` and in the application under "About the model".
+
+## Known gaps
+
+What is simplified or could not be checked, most visible first.
+
+| Where | What | How much |
+|---|---|---|
+| Speed | the machine used for this work has no graphics card, so frame rates on a real one are not measured | the performance test is in the quality menu; one run on a real computer answers it |
+| Phone | tried on a simulated iPhone only | about 330 MB for the page and 330 MB of pictures and models while it draws |
+| Offices with another layout | the light on walls and ceiling is computed for the division that is drawn in the plan; a room that is switched to another layout keeps it | ceiling up to a third too dark in places |
+| Outside by day | walls in the shade and balcony floors under open sky are darker than the path traced reference | walls 10 to 20 %, balcony floors 15 to 50 % |
+| Photo mode | light of the sky at blue hour weaker than in the live picture | about a third of it at 19:27 |
+| Very near | textures get soft from less than about 40 cm | |
+| Light maps | grid of 3 to 6 cm in rooms, 10 to 25 cm outside: fine shadow lines of small things come from the live rays, not from the map | |
+| Surroundings | two plants (prickly pear, banana) stand in as related kinds; the city buses of the 2023 panorama are left out; parking levels are not modelled | |
 
 ## Sources and licences
 

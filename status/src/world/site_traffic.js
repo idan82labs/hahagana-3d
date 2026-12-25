@@ -13,8 +13,9 @@ const DISC = 0, LEFT = 1, AHEAD = 2, RIGHT = 3, STAND = 4, WALK = 5, BAR = 6, SY
 const GLOW_V = /* glsl */`${COMMON}${VERTEX}
 in vec4 iPos, iDir, iCol; out vec2 vQ; out vec3 vL; flat out vec4 vK;           // iPos: centre, half size · iDir: facing (x, z), kind, width / height · iCol: rgb radiance (kilonits), a 0 = off
 void main() {
-  vec3 f = vec3(iDir.x, 0., iDir.y), u = vec3(f.z, 0., -f.x); vQ = position.xy; vK = vec4(iDir.z, iPos.w, iDir.w, 0.); vec3 w = iPos.xyz + u * (position.x * iPos.w * iDir.w) + vec3(0., position.y * iPos.w, 0.), V = normalize(uCamPos - iPos.xyz);
-  float d = dot(V, f); vL = iCol.rgb * (iDir.z > 5.5 ? .35 + .65 * d : mix(.22, 1., pow(max(d, 0.), 1.6))); w += f * (.004 + .0006 * distance(uCamPos, w));
+  vec3 f = vec3(iDir.x, 0., iDir.y), u = vec3(f.z, 0., -f.x), V = uCamPos - iPos.xyz; float r = length(V), d = dot(V, f) / r, wide = iDir.w;
+  if (iDir.z > 5.5) wide *= mix(smoothstep(.3, .6, d), 1., smoothstep(6., 11., r)); // a flat strip before a curved lens: from the side and close by its end would stand out past the body, so it gets shorter
+  vQ = position.xy; vK = vec4(iDir.z, iPos.w, wide, 0.); vec3 w = iPos.xyz + u * (position.x * iPos.w * wide) + vec3(0., position.y * iPos.w, 0.); vL = iCol.rgb * (iDir.z > 5.5 ? .35 + .65 * d : mix(.22, 1., pow(max(d, 0.), 1.6))); w += f * (.004 + .0006 * distance(uCamPos, w));
   gl_Position = iCol.a < .5 || d < .02 ? vec4(2., 2., 2., 1.) : clipPosition(w);
 }`;
 const GLOW_F = /* glsl */`${COMMON}
@@ -22,16 +23,16 @@ in vec2 vQ; in vec3 vL; flat in vec4 vK; layout(location=0) out vec4 o;
 float seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, e = b - a; return length(q - e * clamp(dot(q, e) / dot(e, e), 0., 1.)); }
 float arrow(vec2 p) { return min(seg(p, vec2(.62, 0.), vec2(-.5, 0.)), min(seg(p, vec2(-.6, 0.), vec2(-.12, .46)), seg(p, vec2(-.6, 0.), vec2(-.12, -.46)))) - .105; } // points left
 void main() {
-  vec2 p = vQ; float k = vK.x, d;
+  vec2 p = vQ; float k = vK.x, hot = 1., d;
   if (k < .5) d = length(p) - .97;
   else if (k < 3.5) d = arrow(k < 1.5 ? p : k < 2.5 ? vec2(-p.y, p.x) : vec2(-p.x, p.y));
   else if (k < 5.5) { // a person: standing with arms down, or stepping to the left
     d = length(p - vec2(0., .62)) - .15; if (k < 4.5) d = min(d, min(min(seg(p, vec2(0., .3), vec2(0., -.05)) - .16, min(seg(p, vec2(-.21, .33), vec2(-.24, -.1)), seg(p, vec2(.21, .33), vec2(.24, -.1))) - .06), min(seg(p, vec2(-.08, -.1), vec2(-.09, -.76)), seg(p, vec2(.08, -.1), vec2(.09, -.76))) - .075));
     else d = min(d, min(min(seg(p, vec2(0., .3), vec2(.02, -.05)) - .13, min(seg(p, vec2(-.1, .32), vec2(-.36, .02)), seg(p, vec2(.1, .32), vec2(.34, .06))) - .055), min(min(seg(p, vec2(.02, -.08), vec2(-.2, -.38)), seg(p, vec2(-.2, -.38), vec2(-.3, -.76))), min(seg(p, vec2(.03, -.08), vec2(.2, -.4)), seg(p, vec2(.2, -.4), vec2(.36, -.72)))) - .07)); }
-  else { vec2 q = abs(p) * vec2(vK.z, 1.) - vec2(vK.z - .45, .55); d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .42; }
-  float w = max(fwidth(d), 1e-3), a = clamp(.5 - d / w, 0., 1.); if (a <= .003) discard;
+  else { vec2 q = abs(p) * vec2(vK.z, 1.) - vec2(vK.z - .45, .55); d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .42; hot = .3 + 1.4 * smoothstep(0., .8, -d); } // light guide of a car: pale in the middle, its colour at the rim. One flat colour looks like tape
+  float w = max(fwidth(d), 1e-3), a = clamp(.5 - d / w, 0., 1.); if (a <= .003) discard; hot = mix(hot, 1., smoothstep(.35, 1.2, w)); // a strip of one or two pixels is even, or it would flicker when the car moves
   float mm = fwidth(p.x) * vK.y * 1000., dots = k < 5.5 ? mix(.55 + .9 * smoothstep(.62, .2, length(fract(p * vK.y / .011) - .5) * 1.4), 1., smoothstep(1.2, 4., mm)) : 1.; // single diodes, seen from close by
-  o = vec4(vL * dots * (k < .5 ? 1.12 - .3 * dot(p, p) : 1.) * a, a);
+  o = vec4(vL * dots * hot * (k < .5 ? 1.12 - .3 * dot(p, p) : 1.) * a, a);
 }`;
 function glowMesh(cap) {
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const at = {}; for (const k of ['iPos', 'iDir', 'iCol']) { at[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); }
@@ -187,9 +188,11 @@ export async function createTraffic(ctx) {
 
   function place() {
     const lamps = G.uLampB.value.w, cam = ctx.camera.position, blink = (sim.time * 1.45) % 1 < .5, B = beams.at, C = cast.at; let k = nSig, nb = 0, nc = 0, size = .05, wide = 1.7; beams.mesh.visible = lamps > .02; cast.patch.visible = !(ctx.quality.gtao > 0);
-    const spot = (j, o, x, y, z, back, col, on, kind = BAR) => { if (on) glow.put(j, o.x + o.c * y + o.s * x, o.z + o.u * y + z, -(o.y + o.s * y - o.c * x), kind === BAR ? size : size * 1.25, back ? -o.c : o.c, back ? o.s : -o.s, kind, kind === BAR ? wide : 1.35); glow.light(j, col, on); }, head = HEAD.map(v => v * lamps);
-    /** lamp measured on the model (data/vehicles.json, lights.turn | turn_rear | brake): e = [x, y, z in front of its lens, half height, width / height, radians by which it looks to the right], o = frame of the car, dy = metres to add along it */
-    const strip = (j, o, e, dy, back, col, on) => { if (on) { const y = e[1] + dy + (back ? -.005 : .005), a = e[5] || 0, p = back ? -Math.cos(a) : Math.cos(a), n = Math.sin(a); glow.put(j, o.x + o.c * y + o.s * e[0], o.z + o.u * y + e[2], -(o.y + o.s * y - o.c * e[0]), e[3], p * o.c + n * o.s, n * o.c - p * o.s, BAR, e[4]); } glow.light(j, col, on); }, pair = q => q?.length > 1 && q[0].length > 4 ? q : null;
+    /** a lamp x to the right, y ahead, z above the origin of the car o. On a slope the car turns about that origin, like its model (instancer.js, tilt): what sits high also moves along and across */
+    const put = (j, o, x, y, z, r, fx, fz, kind, wide) => { const a = 1 / Math.sqrt(1 + o.u * o.u), b = 1 / Math.sqrt(1 + o.r * o.r), X = b * (x - o.r * z), h = b * (z + o.r * x), Y = a * (y - o.u * h); glow.put(j, o.x + o.c * Y + o.s * X, o.z + a * (h + o.u * y), -(o.y + o.s * Y - o.c * X), r, fx, fz, kind, wide); };
+    const spot = (j, o, x, y, z, back, col, on, kind = BAR) => { if (on) put(j, o, x, y, z, kind === BAR ? size : size * 1.25, back ? -o.c : o.c, back ? o.s : -o.s, kind, kind === BAR ? wide : 1.35); glow.light(j, col, on); }, head = HEAD.map(v => v * lamps), brake = BRAKE.map(v => v * (2 + lamps)), turn = TURN.map(v => v * (2.5 + .5 * lamps)); // both must stand out from the sunlit lens by day and from the light guides of the tail lamp at dusk
+    /** lamp measured on the model (data/vehicles.json, lights.turn | turn_rear | brake): e = [x, y, z in front of its lens, half height, width / height, radians by which it looks to the right], o = frame of the car, dy = metres to add along it, least = a strip of less half height grows upwards to it, over the light guide behind it */
+    const strip = (j, o, e, dy, back, col, on, least = 0) => { if (on) { const y = e[1] + dy + (back ? -.005 : .005), h = Math.max(e[3], least), a = e[5] || 0, p = back ? -Math.cos(a) : Math.cos(a), n = Math.sin(a); put(j, o, e[0], y, e[2] + h - e[3], h, p * o.c + n * o.s, n * o.c - p * o.s, BAR, e[3] * e[4] / h); } glow.light(j, col, on); }, pair = q => q?.length > 1 && q[0].length > 4 ? q : null;
     const move = (i, a, show, w) => { if (moves) cars.set(i, a.x, a.y, show ? a.z : -900, a.rot, a.up, a.side, w.paint); const q = proxies[i]; if (q) { q.show(show); if (show) q.set(a.x, a.z, -a.y, a.rot, 1); } };
     /** outline for the shadow: lower body and cabin; vans, lorries and buses are one box */
     const rows = { iPos: C.iPos.array, iBox: C.iBox.array, iTop: C.iTop.array, iLie: C.iLie.array, iNear: C.iNear.array, iNext: C.iNext.array }, lit = lampsOn(), shade = (o, [y0, y1], w) => { const m = (y0 + y1) / 2, l = (y1 - y0) / 2, H = w.high, tall = H > 1.9, i = nc++ * 4; C.iPos.array.set([o.x + o.c * m, o.z + o.u * m, -(o.y + o.s * m), o.rot * D], i); C.iBox.array.set([w.wid / 2, l, H * (tall ? .7 : .62), H], i); C.iTop.array.set(tall ? [w.wid * .485, l * .97, 0, 0] : [w.wid * .4, l * .5, -l * .12, 0], i); C.iLie.array.set([o.u, o.r, w.v > .02 && !halted ? 1 : 0, 0], i); if (lit) lampsAt(rows, i); else { rows.iNear[i + 3] = rows.iNext[i + 3] = 0; } };
@@ -199,9 +202,9 @@ export async function createTraffic(ctx) {
       let r = f; if (w.joint) { const b = trailer(w, f); move(w.at + 1, b, show, w); r = frameOf(R, b); } size = w.bus ? .075 : .05; wide = w.bus ? 2.2 : 1.7;
       const L = w.cat.lights || {}, t = L.tail?.length > 1 ? L.tail : null, h = L.head?.length > 1 ? L.head : null, o = w.joint, left = blink && w.blink > 0 && show, right = blink && w.blink < 0 && show; // [left, right]
       const m = pair(L.brake), q = pair(L.turn_rear), g = pair(L.turn);
-      if (m) { strip(j, r, m[0], o, true, BRAKE, w.brake && show); strip(j + 1, r, m[1], o, true, BRAKE, w.brake && show); } else { spot(j, r, t?.[0][0] + .05, t?.[0][1] + o - .012, t?.[0][2], true, BRAKE, !!t && w.brake && show); spot(j + 1, r, t?.[1][0] - .05, t?.[1][1] + o - .012, t?.[1][2], true, BRAKE, !!t && w.brake && show); }
-      if (q) { strip(j + 2, r, q[0], o, true, TURN, left); strip(j + 3, r, q[1], o, true, TURN, right); } else { spot(j + 2, r, t?.[0][0] - .08, t?.[0][1] + o - .006, t?.[0][2] - .02, true, TURN, !!t && left); spot(j + 3, r, t?.[1][0] + .08, t?.[1][1] + o - .006, t?.[1][2] - .02, true, TURN, !!t && right); }
-      if (g) { strip(j + 4, f, g[0], 0, false, TURN, left); strip(j + 5, f, g[1], 0, false, TURN, right); } else { spot(j + 4, f, h?.[0][0] - .13, h?.[0][1] + .02, h?.[0][2] - .02, false, TURN, !!h && left); spot(j + 5, f, h?.[1][0] + .13, h?.[1][1] + .02, h?.[1][2] - .02, false, TURN, !!h && right); }
+      if (m) { strip(j, r, m[0], o, true, brake, w.brake && show); strip(j + 1, r, m[1], o, true, brake, w.brake && show); } else { spot(j, r, t?.[0][0] + .05, t?.[0][1] + o - .012, t?.[0][2], true, brake, !!t && w.brake && show); spot(j + 1, r, t?.[1][0] - .05, t?.[1][1] + o - .012, t?.[1][2], true, brake, !!t && w.brake && show); }
+      if (q) { strip(j + 2, r, q[0], o, true, turn, left, .011); strip(j + 3, r, q[1], o, true, turn, right, .011); } else { spot(j + 2, r, t?.[0][0] - .08, t?.[0][1] + o - .006, t?.[0][2] - .02, true, turn, !!t && left); spot(j + 3, r, t?.[1][0] + .08, t?.[1][1] + o - .006, t?.[1][2] - .02, true, turn, !!t && right); }
+      if (g) { strip(j + 4, f, g[0], 0, false, turn, left); strip(j + 5, f, g[1], 0, false, turn, right); } else { spot(j + 4, f, h?.[0][0] - .13, h?.[0][1] + .02, h?.[0][2] - .02, false, turn, !!h && left); spot(j + 5, f, h?.[1][0] + .13, h?.[1][1] + .02, h?.[1][2] - .02, false, turn, !!h && right); }
       const lit = !!h && show && lamps > .02; spot(j + 6, f, h?.[0][0], h?.[0][1] + .03, h?.[0][2], false, head, lit, DISC); spot(j + 7, f, h?.[1][0], h?.[1][1] + .03, h?.[1][2], false, head, lit, DISC);
       if (!show) continue; shade(f, w.body, w); if (w.tail) shade(r, w.tail, w);
       if (lamps > .02) { const p = sim.paths[w.path], s = w.s + w.v * sim.rest + w.len / 2, y = w.body[1], z = i => { const u = i / (ROWS - 1); return p.at(Math.min(s + .4 + REACH * u * u, p.L), A)[2]; }; B.iPos.array.set([f.x + f.c * y, 0, -(f.y + f.s * y), lamps], nb * 4); B.iDir.array.set([f.c, -f.s, 0, 0], nb * 4); for (let i = 0; i < 4; i++) { B.iZa.array[nb * 4 + i] = z(i); B.iZb.array[nb * 4 + i] = z(i + 4); B.iZc.array[nb * 4 + i] = z(i + 8); } nb++; }

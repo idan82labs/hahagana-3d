@@ -28,6 +28,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
   for (const [id, d] of Object.entries(ctx.matDefs || {})) if (TYPE_OF[id] || d.flags?.includes('glass')) {
     const t = { ...TYPES[TYPE_OF[id] || 'partition'], ...(typeof d.glass === 'object' ? d.glass : {}) }; if (!TYPE_OF[id]) { _c.set(d.color || '#ffffff'); t.t0 = [_c.r, _c.g, _c.b].map(v => .9 * v ** .6); t.edge = null; } row(id, t);
   }
+  { const d = ctx.matDefs?.alu_fin_side, m = d?.metal || 0, a = d?.avg || (d && _c.set(d.color).toArray()); if (a) G.uGlassFin.value.set(...a.map(v => v * (1 - m)), .04 * (1 - m) + m * a[1]); } // far panes mirror the flanks of the bars beside them (GLASS_FAR)
   U.uGlassT.value.set(...TYPES.facade.t0.map(v => v * .93), 1); // daylight arrives from all directions: 7 % less than at normal incidence
 
   // ---------------------------------------------------------------- facades that throw sunlight back, for facadeGlints(): [{ a, b (plan, outside on the right), y0, y1, first (m to the first mullion) }]

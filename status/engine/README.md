@@ -78,12 +78,14 @@ models that must not be shown without their light), and `pipeline/bake/install.p
    housing are left out: seen through the half millimetre in between, they would light the inside.
    Every surface with an `emit` row of the channels office, common, retail and facade is a lamp, in the building, the fit-out and the furniture. The lamps in the ceilings of the
    balconies shine as downlights of 75 degrees. Trees and furniture of the plaza stand in front of the ground floor and the first floor. `emit.beam` (full angle at half intensity, degrees) makes it a spot, without it a surface shines evenly.
+   The two stairwells go through all storeys: lamps, doors and partitions of the storey above and below are part of the scene, and it is closed where it ends (left open, sky and sun would fall in from
+   above, although the core has no window). `--rooms A-stairs,B-stairs` computes only the texels of these rooms, with `--volume FILE` also the points of that finished volume inside them.
    The irradiance volume (1 m grid, three heights, on the ground floor up to 5.4 m) lights furniture and small parts.
 3. `rt-bake finish`: noise filter (two halves of the samples filter each other, at two or three resolutions so that wide soft blotches go as well; on the coarser ones a plane is fitted through the texels that
    resemble each other, because light that fades steadily has no equal neighbours); single bright samples that
    neither the other half nor a neighbour confirms are taken out before and their light is spread over the next one or two metres, so that they leave no spots, and what is left of them cannot stop the filter around it; seams (lines where two charts of one surface meet with nothing in between; `joints` = shell and partition flush in one plane), filling of
    hidden texels (the two rings next to visible ones keep the light of their own side: smoothed across a thin wall or a stair flight, the bright room would show as a seam of light in the dark one),
-   compact file. The file is progressive: 512 px first, every further part doubles the size.
+   compact file. The file is progressive: 512 px first, every further part doubles the size. `--scale NOTE` keeps the upper limits of earlier maps, so that nothing else changes when only a few rooms are new.
 4. `rt-bake pack`: volume (with the colour of the daylight for every point; with `--packed` 1.8 instead of 4.6 MB, brightness exact, directions at most 2 of 255 apart) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
    layout id differs from that in the GLB are left out, and the app checks the id again.
 
@@ -94,7 +96,7 @@ shade a second time). Seen from a storey, only the storeys next to it are modell
 Guards: before every long run `rt-bake test` computes a coarse map with few samples (two minutes) and compares it with the light the app shows now, by kind of surface: a
 fault shows as several times too much or too little light or contrast. Rooms whose lamps were changed on purpose can be named (`EXCEPT=E1,E2`): they are listed, but do not count
 in the total. `bake` stops at the first value that is not a number. `install.py` repeats the comparison with the finished maps and puts nothing into the app that differs too much;
-as long as a file `hold` lies in the work folder it also waits until somebody has looked at the rooms (finished files in `ready`, then `install.py … --now`). A model that has
+as long as a file `hold` lies in the work folder it also waits until somebody has looked at the rooms (finished files in `ready`, then `install.py … --now`; `install.py L03,L04,L05 … --now` brings several storeys into the app at the same moment). A model that has
 changed in the app since the copy was made is never overwritten: it gets the same coordinates, or, if its surfaces no longer fit the maps, nothing is installed; the same if it changes while the comparison runs. In the exterior, which belongs to two storeys, only the surfaces of the storey being installed are compared. Lists of things and
 lamps are only replaced together with a shell that was handed over with them (`NEXT`).
 
@@ -107,14 +109,17 @@ rooms with at least 20 lux, in brackets where 80 % of them lie (`check`, 25 Dece
 
 | Storey | Texels x samples | Paths | Computed (UTC) | Installed | MB | 10:30 | 17:00 | 21:00, lamps |
 |---|---|---|---|---|---|---|---|---|
-| L00 ground floor | 2.45 M x 32 | 78 M | 25 Dec 02:00 | 25 Dec 04:45 | 2.31 | 1.00 (0.95-1.07) | 0.93 (0.86-1.06) | 0.98 (0.91-1.08) |
-| L01, layout `open` | 1.93 M x 32 | 62 M | 24 Dec 23:48 | 25 Dec 04:31 | 1.88 | 1.03 (1.00-1.08) | 1.00 (0.84-1.08) | 0.98 (0.93-1.02) |
-| L02 | 2.25 M x 64 | 144 M | 25 Dec 03:28 | 25 Dec 03:59 | 2.88 | 1.02 (0.90-1.08) | 0.95 (0.89-1.03) | 0.97 (0.90-1.03) |
-| L03 | 2.29 M x 32 | 73 M | 24 Dec 23:32 | 25 Dec 04:12 | 2.75 | 1.03 (0.95-1.10) | 0.97 (0.91-1.07) | 0.97 (0.90-1.02) |
-| L04 | 2.26 M x 32 | 72 M | 25 Dec 00:38 | 25 Dec 04:05 | 2.82 | 1.02 (0.94-1.14) | 0.94 (0.88-1.06) | 0.98 (0.91-1.03) |
-| L05 | 2.30 M x 32 | 74 M | 25 Dec 01:21 | 25 Dec 04:20 | 2.85 | 1.04 (0.93-1.16) | 0.96 (0.89-1.10) | 0.97 (0.91-1.04) |
-| L06, also shown on L07 to L10 | 2.35 M x 64 | 150 M | 25 Dec 02:56 | 25 Dec 04:03 | 2.90 | 1.02 (1.00-1.25) | 0.96 (0.77-1.09) | 0.98 (0.93-1.03) |
-| L11 roof | 2.16 M x 64 | 139 M | 25 Dec 04:07 | 25 Dec 04:29 | 2.69 | 1.02 (1.00-1.05) | 0.99 (0.91-1.04) | 0.98 (0.96-1.02) |
+| L00 ground floor | 2.45 M x 32 | 78 M | 25 Dec 02:00 | 25 Dec 04:45 | 2.28 | 1.00 (0.95-1.07) | 0.93 (0.86-1.06) | 0.98 (0.91-1.08) |
+| L01, layout `open` | 1.93 M x 32 | 62 M | 24 Dec 23:48 | 25 Dec 04:31 | 1.83 | 1.03 (1.00-1.08) | 1.00 (0.84-1.08) | 0.98 (0.93-1.02) |
+| L02 | 2.25 M x 64 | 144 M | 25 Dec 03:28 | 25 Dec 03:59 | 2.81 | 1.02 (0.90-1.08) | 0.95 (0.89-1.03) | 0.97 (0.90-1.03) |
+| L03 | 2.29 M x 32 | 73 M | 24 Dec 23:32 | 25 Dec 04:12 | 2.71 | 1.03 (0.95-1.10) | 0.97 (0.91-1.07) | 0.97 (0.90-1.02) |
+| L04 | 2.26 M x 32 | 72 M | 25 Dec 00:38 | 25 Dec 04:05 | 2.77 | 1.02 (0.94-1.14) | 0.94 (0.88-1.06) | 0.98 (0.91-1.03) |
+| L05 | 2.30 M x 32 | 74 M | 25 Dec 01:21 | 25 Dec 04:20 | 2.83 | 1.04 (0.93-1.16) | 0.96 (0.89-1.10) | 0.97 (0.91-1.04) |
+| L06, also shown on L07 to L10 | 2.35 M x 64 | 150 M | 25 Dec 02:56 | 25 Dec 04:03 | 2.85 | 1.02 (1.00-1.25) | 0.96 (0.77-1.09) | 0.98 (0.93-1.03) |
+| L11 roof | 2.16 M x 64 | 139 M | 25 Dec 04:07 | 25 Dec 04:29 | 2.66 | 1.02 (1.00-1.05) | 0.99 (0.91-1.04) | 0.98 (0.96-1.02) |
+
+The two stairwells of every storey were computed again on 25 December (64 samples, with the storey above and below) and installed at 07:32. Before, each was open at the top: at 10:30 the walls
+got 570 lux of daylight on average (L04) although the core has no window, with a hard edge at every storey. Light of the lamps on the walls just below a joint divided by that just above it (median of about 110 places): 0.95 (L00/L01) to 1.07 (L10/L11); L04 against traced light 0.98.
 
 What the numbers leave out: closed lift cars, shafts and cupboards, and the outside. On floors 2 to 10 the brightest texels are cut off (`top` in `finish.rs`: at most six times the value that 90 % of the
 texels stay below), because the maps have 8 bits and every texel of a dark corner would become coarser with a higher limit (rounding error in the darkest quarter of the rooms 3 % now, 5 % without a limit). In the rooms

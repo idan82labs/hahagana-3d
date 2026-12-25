@@ -1,6 +1,6 @@
 // The glass shaders: G-buffer of the main pane, ray pass, shading of the main pane, panes in front of and behind it. Pass order: ../glass.js
 import { COMMON } from './common.glsl.js';
-import { GLASS_OPTICS, GLASS_PANE, SUN_TAP, TYPES } from './glass_optics.glsl.js';
+import { GLASS_OPTICS, GLASS_PANE, PANE_SKY, SUN_TAP, TYPES } from './glass_optics.glsl.js';
 import { vec } from '../sky/gpu.js';
 import { BEYOND } from '../exposure.js';
 
@@ -11,18 +11,27 @@ ${uber}
 ${GLASS_PANE}
 in vec4 aPane;                                          // _PANE: width, height (m), random, kind
 uniform highp sampler2D uGlassTab, uBlindTex, uPlanTex;           // table of the types · blinds per office · office index on a plan grid of 0.5 m, floors stacked
-flat out vec4 vPane, vGa, vGb, vGc, vGd, vGe, vPa, vPb, vBl; out vec3 vRoom;
+flat out vec4 vPane, vGa, vGb, vGc, vGd, vGe, vPa, vPb, vBl; out vec3 vRoom, vFrost;
 int officeAt(vec2 p, int lv) { ivec2 g = ivec2(floor(p * 2.)) + 4; return lv >= 0 && g.x >= 0 && g.x < 160 && g.y >= 0 && g.y < 88 ? int(texelFetch(uPlanTex, ivec2(g.x, g.y + 88 * lv), 0).r * 255. + .5) : 0; }
+#ifdef VOLUME
+/** baked light of the room 40 cm from the pane, on the side s points to; lit(m): what it throws on a surface with the normal m (klx) */
+void roomAt(vec3 s) {
+  vec3 q = vW + s * .4; int lv = vIds.z >= 0 ? vIds.z : clamp(int((vW.y - (uv.y - .5) * vPane.y - 6.8) / 3.8 + 1.), 0, 10), id = min(officeAt(vec2(q.x, -q.z), lv), uOfficeCount - 1); q.y -= uLevelY[lv];
+  sampleVolume(q, lv, id > 0 ? (lv == 0 ? uLampB.y : uLampA.x * od(10, id).a) * od(12, id).rgb : vec3(lv == 0 ? max(uLampA.y, uLampB.y) : uLampA.y), 1.);
+}
+vec3 lit(vec3 m) { vec4 k = vec4(1., m); return max(vec3(dot(vVolR, k), dot(vVolG, k), dot(vVolB, k)), 0.); }
+#endif
 void main() {
   uber_main(); vPane = aPane.x > 0. && aPane.y > 0. ? aPane : vec4(0.);
   vGa = texelFetch(uGlassTab, ivec2(0, vMat), 0); vGb = texelFetch(uGlassTab, ivec2(1, vMat), 0); vGc = texelFetch(uGlassTab, ivec2(2, vMat), 0); vGd = texelFetch(uGlassTab, ivec2(3, vMat), 0); vGe = texelFetch(uGlassTab, ivec2(5, vMat), 0);
   vec4 g = texelFetch(uGlassTab, ivec2(4, vMat), 0); vec3 b; paneShape(vPane.z, vPane.xy, g.xyz, vPa, b); vPb = vec4(b, g.w); vBl = vec4(0.);
-  vRoom = vec3(-1.);
+  vRoom = vFrost = vec3(-1.);
 #ifdef VOLUME
-  if (vInside > .5 || vGd.x < 2.5 && dot(vN, uCamPos - vW) < 0.) { // the eye stands in a room: what a pane mirrors of it where no ray tells = surfaces in the baked light 40 cm in front of the glass
-    vec3 n = normalize(vN), q = vW + n * (dot(n, uCamPos - vW) < 0. ? -.4 : .4); int lv = vIds.z >= 0 ? vIds.z : clamp(int((vW.y - (uv.y - .5) * vPane.y - 6.8) / 3.8 + 1.), 0, 10), id = min(officeAt(vec2(q.x, -q.z), lv), uOfficeCount - 1); q.y -= uLevelY[lv];
-    sampleVolume(q, lv, id > 0 ? (lv == 0 ? uLampB.y : uLampA.x * od(10, id).a) * od(12, id).rgb : vec3(lv == 0 ? max(uLampA.y, uLampB.y) : uLampA.y), 1.);
-    if (vVolR.x > -1.) { vec4 m = vec4(1., -reflect(normalize(vW - uCamPos), n)); vRoom = max(vec3(dot(vVolR, m), dot(vVolG, m), dot(vVolB, m)), 0.) * (.35 * INV_PI); } }
+  if (vInside > .5 || vGd.x < 2.5 && dot(vN, uCamPos - vW) < 0.) { // the eye stands in a room: what a pane mirrors of it where no ray tells = its surfaces in the baked light
+    vec3 n = normalize(vN); if (dot(n, uCamPos - vW) < 0.) n = -n; roomAt(n);
+    if (vVolR.x > -1.) { vRoom = lit(-reflect(normalize(vW - uCamPos), n)) * (.35 * INV_PI);
+      if (vGd.w > .5 || vPb.w > 0.) { vFrost = lit(n) * (.2 * INV_PI); roomAt(-n); vFrost += lit(-n) * (.36 * INV_PI); }    // frost throws back a fifth of the light on this side and scatters a good third of that on the other one, whatever stands behind it
+      else if (vGd.x < .5) vFrost = lit(n); } }        // facade panes: light on the blind or curtain in front of them (klx)
 #endif
   if (vGd.x < 2.5) vInside = 0.;                       // the outline runs in front of the glass line: facade panes count as outside, the side decides
   if (vGd.x < 1.5) vGa.rgb *= 1. + .05 * paneRnd(vPane.z, 17.3) + vec3(-.015, 0., .015) * paneRnd(vPane.z, 71.9);   // no two panes of coated glass come from the same batch
@@ -71,11 +80,11 @@ float marking(vec2 p, float fp) {
   float x = (fract(p.x / .08) - .5) * .08, d = min(length(vec2(x, p.y - 1.02)), length(vec2(x, p.y - 1.52)));
   return max(m, mix(1. - smoothstep(.015 - w, .015 + w, d), .29 * min(.03 / w, 1.) * (span(p.y, 1.005, 1.035, w) + span(p.y, 1.505, 1.535, w)), smoothstep(.015, .04, w)));   // far away only the mean of a row is left
 }
-in vec3 vRoom;
+in vec3 vRoom, vFrost;
 /** what a pane in a room mirrors where no ray tells: the walls and floors of that room in their baked light. The blurred picture around the pixel in its place smeared every lamp in sight into a milky glow; it is left for places without baked light, held to twice the mean of the picture */
 vec3 roomMirror(vec2 scr) { return vRoom.x >= 0. ? vRoom : min(textureLod(uSceneTex, scr, min(5., uSceneMips)).rgb, 2. * textureLod(uSceneTex, scr, uSceneMips).rgb); }
-/** light through a frosted spot: the farther away the things behind it (gap, m), the wider they are blurred */
-vec3 frosted(vec2 scr, float lz, float gap) { return textureLod(uSceneTex, scr, clamp(log2(gap * .16 / max(lz * uPixelAngle, 1e-5)), 1., uSceneMips)).rgb * .55 + textureLod(uSceneTex, scr, uSceneMips).rgb * .38; }
+/** light of a frosted spot: the farther away the things behind it (gap, m), the wider they are blurred; the rest comes from everywhere in the rooms on both sides (vFrost), so a spot in front of a dark carpet is milky, not dark */
+vec3 frosted(vec2 scr, float lz, float gap) { return textureLod(uSceneTex, scr, clamp(log2(gap * .16 / max(lz * uPixelAngle, 1e-5)), 1., uSceneMips)).rgb * (vFrost.x >= 0. ? .38 : .55) + (vFrost.x >= 0. ? vFrost : textureLod(uSceneTex, scr, uSceneMips).rgb * .38); }
 `;
 const PACK = /* glsl */`
 uint packNormal(vec3 n) { uvec2 e = uvec2(octEncode(n) * 65535. + .5); return e.x | (e.y << 16u); }
@@ -113,17 +122,17 @@ void main() {
   vec4 e = vec4(0.); bool hit = rtTrace(q, r, 900., h); if (hit && h.mat == uGlassSign && h.t * dot(r, n) < .6) { rtNear = h.t + .02; hit = rtTrace(q, r, 900., h); }   // the lit back of the big sign 25 cm in front of the panes: its mirror image would stand beside every letter. The light it throws on the glass is drawn by sign_glow.js
   if (hit) { d = h.t; e = seen(q + r * d, h); c = e.a < 1. ? rtShade(h, q, r) : vec3(0.); }
   else if (room && rtPane > 900.) return;                                                                                                              // this interior is not in the hierarchy (yet): 0 = roomMirror()
-  else { d = 6e4; vec4 far4 = farPano(r); c = skyRadianceHD(r) * (1. - far4.a) + far4.rgb; float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465;   // nothing in the way: the disc of the sun (or moon) itself
+  else { d = 6e4; vec4 far4 = farPano(r); c = paneSky(r, vec4(skyRadianceHD(r), textureLod(uEnv, r, 0.).a)) * (1. - far4.a) + far4.rgb; float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465;   // nothing in the way: the disc of the sun (or moon) itself
     if (x < a + f) { vec3 s = uSunE / (PI * a * a); c += s * min(1., 2e4 / max(luma(s), 1e-6)) * ((1. - smoothstep(a - f, a + f, x)) * (1. - far4.a)); } }
   if (rtPane > .03 && rtPane < d) c *= uPull * (p.y < 6.9 ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)});                                           // out of the room again through another window, whose view is held back like the direct one
   if (hit && h.inst >= 0) { uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); if ((I.z & 65536u) != 0u) d = -2. - d; }                                                            // a car that drives (rt/index.js): the resolve must not keep it
   o = vec4(min(mix(c, room ? e.rgb : e.rgb / uPull, e.a), vec3(3e4)), d < 0. ? d : max(d, .01));                                                 // seen from a room, the copy holds the view outside back already, and the pane it is seen through is in it
 }`;
 
-const ENV = /* glsl */`
+const ENV = /* glsl */`${PANE_SKY}
 /** mirror image without a ray: sky cube, the district as a ragged skyline 55 m away, plaza and street in front. Right in height for every storey */
 vec3 mirrorEnv(vec3 p, vec3 r, float rough, out float dist) {
-  vec3 c = envRadiance(r, rough); dist = 6e4; float h = max(length(r.xz), 1e-3), y = p.y + r.y / h * 55.; if (y > 22.) return c;
+  vec3 c = paneSky(r, textureLod(uEnv, r, uEnvMips * rough * (1.7 - .7 * rough))); dist = 6e4; float h = max(length(r.xz), 1e-3), y = p.y + r.y / h * 55.; if (y > 22.) return c;
   vec2 q = p.xz + r.xz / h * 55.; float a = textureLod(uMacroTex, q * .0107, 1.).r, b = textureLod(uMacroTex, q * .083, 1.).g, house = smoothstep(.52, .56, a), top = mix(5. + 7. * b, 8.5 + 5. * step(.63, a), house), w = .35 + 55. * rough;
   vec3 back = skyIrradiance(normalize(vec3(-r.x, .15, -r.z))) + uSunE * max(-dot(uSunDir.xz, r.xz) / h, 0.) * .5; float lamp = uLampB.x * .006;
   vec3 far = back * mix(vec3(.05, .065, .03) * (.5 + b), vec3(.42, .39, .34), house) * INV_PI + lamp * vec3(.9, .7, .45);
@@ -144,7 +153,7 @@ vec4 mirrorImage(ivec2 q) { // half rate: a pixel without a ray takes the mean o
 /** roller screen or curtain behind the glass. d = view ray in the pane frame (z = into the room), E = daylight behind the glass (klx). rgb radiance, a cover. From the room (inside 1) they are drawn up: nobody wants the view blocked */
 vec4 blind(vec2 p, vec2 s, vec3 d, float gap, float fp, vec3 E, float inside) {
   float D = mix(.115, .02, inside), w = max(fp, .0015), tone = vBl.z, cover, k = 1.; vec2 q = p + d.xy / d.z * D; if (gap * d.z < D) return vec4(0.);     // window frames in front of it stay visible
-  vec3 room = vGc.w * vec3(.29, .18, .11) + .1 * E, front = mix(E * .8, room, inside), back = mix(room, E * .8, inside);                              // light on the side of the eye and on the other one
+  vec3 room = inside > .5 && vFrost.x >= 0. ? vFrost : vGc.w * vec3(.29, .18, .11) + .1 * E, front = mix(E * .8, room, inside), back = mix(room, E * .8, inside);                              // light on the side of the eye and on the other one
   vec3 col = mix(vec3(.80, .78, .74), vec3(.56, .57, .58), step(.5, fract(tone * 7.3))) * (.28 + .62 * tone), thin = mix(.07, .22, tone) * vec3(1., .94, .83);
   if (vBl.y < .5) { // roller screen: weave, guide gap left and right, bottom bar
     float y0 = s.y * (1. - mix(vBl.x, min(vBl.x, .22), inside)); cover = span(q.x, .022, s.x - .022, w) * span(q.y, y0, 99., w); float bar = span(q.y, y0, y0 + .028, w); k = mix(.94 + .06 * sin(q.y * 7. + vBl.w * 6.), .55, bar);

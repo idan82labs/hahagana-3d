@@ -2267,16 +2267,16 @@
   "macroRough": 0,
   "detail": false,
   "grain": false,
-  "parallax": 0.009,
+  "units": [
+   2,
+   2
+  ],
   "avg": [
    0.63,
    0.55,
    0.48
   ],
-  "units": [
-   2,
-   2
-  ]
+  "parallax": 0.009
  },
  "ceramic_matte": {
   "set": null,
@@ -6665,11 +6665,11 @@
    "two_sided"
   ],
   "slot": null,
-  "alphaTest": 0.18,
   "macro": 0,
   "macroRough": 0,
   "detail": false,
   "grain": false,
+  "alphaTest": 0.18,
   "avg": [
    0.0232,
    0.0255,

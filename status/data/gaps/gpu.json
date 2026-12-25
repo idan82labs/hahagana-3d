@@ -7,14 +7,20 @@
  },
  {
   "item": "WebGPU path tracer: things of the drawn picture that it does not repeat",
-  "what_is_missing": "Edges rounded by the normals of the prepass, dirt that follows the shading of corners on the screen, baked corner shading in the vertices, roughness widened on the screen (seen in wide tile joints)",
-  "what_we_assumed": "Real shadows and light between surfaces replace the baked corner shading; the other three make small differences close to edges and joints",
+  "what_is_missing": "Edges rounded by the normals of the prepass, dirt that follows the shading of corners on the screen, baked corner shading in the vertices, roughness widened on the screen (seen in wide tile joints), marks of hands next to door handles; seen from a room also lit signals, brake lights and the glow behind the sign",
+  "what_we_assumed": "Real shadows and light between surfaces replace the baked corner shading; the others make small differences close to edges, joints and handles",
   "confidence": 0.7
  },
  {
-  "item": "WebGPU path tracer: difference to the reference in large rooms",
-  "what_is_missing": "Mean light of the lobby 3 to 4 % below and of an office 1 to 3 % above the Rust path tracer, measured with few paths per pixel in small pictures",
-  "what_we_assumed": "The remembered light of a patch has no direction, so the gloss of a surface seen by way of another one was only estimated; a correction is being tested",
+  "item": "WebGPU path tracer: brightness against the drawn picture",
+  "what_is_missing": "The change when the view comes to rest was measured against the drawn picture without the live rays (rt, rtfx) and people: offices within 1.1 % (9:30 and 19:12), lobby at 17:00 a fifth more light in both path tracers. Few paths per pixel, pictures of 160 x 100. With the live rays, as a visitor with quality high sees it, it is not measured yet",
+  "what_we_assumed": "The camera meters the traced picture so that the whole is as bright as the drawn one (at most 0.35 stops); the balance between light and dark parts is that of the path tracer",
+  "confidence": 0.5
+ },
+ {
+  "item": "WebGPU path tracer: outside",
+  "what_is_missing": "A view by day was not compared yet: the shots street_day and sw_facade have their eye 2.4 m under the ground of the model. At dusk (dusk_corner) the change is 1.4 % on average",
+  "what_we_assumed": "Outside stays with WebGL2 (constant OUTSIDE in src/gpu/index.js) until views by day have been compared",
   "confidence": 0.6
  }
 ]

@@ -56,7 +56,7 @@
  {
   "item": "storeys 7 to 10",
   "what_is_missing": "They have the same plan as storey 6 and are shown with its light maps.",
-  "what_we_assumed": "The slightly larger piece of sky seen from higher up is neglected.",
+  "what_we_assumed": "The slightly larger piece of sky seen from higher up is neglected. The stairs of the roof house have larger lamps than those of the floors below, so their light would not meet that of floor 10: on the 35 cm of wall inside the slab the light of the lamps goes over from one to the other (traced it is up to 1.8 times brighter there).",
   "confidence": 0.9
  },
  {
