@@ -18,7 +18,7 @@ use std::time::Instant;
 pub const HELP: &str = "rt-bake render --scene scene.json | --building [--levels L05,L06] [--interiors: with partitions and furniture] | --glb model.glb [--glb …]   [--ground material]
   camera (building frame B):  --cam x,y,z --look x,y,z --fov 50 (vertical)  |  --shot name (data/shots.json)  --aperture 0 --focus metres
   light:    --time 19.3  --lamps auto|on|off|office=.5,street=0  --sky clear|none|uniform|file.hdr  --sun 1 (share of the clear-sky sun added to an HDR sky)
-  quality:  --spp 128  --budget seconds  --bounces 8  --split 3 (panes followed on both sides)  --clamp 0 (kilonits, default: automatic)  --exact (unbiased: no clamp, no regularisation)
+  quality:  --spp 128  --budget seconds  --bounces 8  --split 3 (panes followed on both sides)  --clamp 0 (kilonits, default: automatic, none with --pfm)  --exact (unbiased: no clamp, no regularisation)
   image:    --w 1280  --h 720 (default: proportions of the shot, else 16:9)  --out x.png  --ev 0  --exposure N  --raw (no denoiser)  --strength .7  --pfm (also linear kilonits, noisy and _clean)  --aov (also guide images)
   other:    --tex folder (PNG texture sets, repeatable)  --geo folder (its files replace those of the same name in assets/geo)  --include 'L05/*' --exclude '*/ceiling'  --lod LOD0  --variant 0  --threads 4  --seed 0
 rt-bake info  --scene scene.json      triangles, instances, materials, lamps, memory
@@ -136,7 +136,8 @@ pub fn render(a: &Args) -> Result<(), String> {
     if a.flag("exact") {
         (o.regularize, o.clamp) = (false, 0.0);
     } else {
-        o.clamp = a.or("clamp", 12.0 / exposure)?;
+        // the limit takes light away where small bright lamps are seen in a mirror or a hidden strip lights a room: not in pictures that others are measured by
+        o.clamp = a.or("clamp", if a.flag("pfm") { 0.0 } else { 12.0 / exposure })?;
     }
     let budget: f32 = a.or("budget", f32::INFINITY)?;
     let mut film = Film::new(w, h);

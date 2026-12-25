@@ -49,7 +49,9 @@ def pillow(w, h, t, mat, L, seed=0, tint=None, n=None):
     """loose square cushion standing in the x-z plane, thickness along y, sewn edge with ears, soft creases"""
     n = n or (16, 9, 3)[L]; x = np.sin(np.linspace(-1, 1, n + 1) * math.pi / 2); X, Y = np.meshgrid(x, x, indexing="ij"); ed = (1 - np.abs(X) ** 2.6) * (1 - np.abs(Y) ** 2.6); th = t / 2 * ed ** .5; pin = 1 - .075 * (1 - np.abs(X) ** 2) * np.abs(Y) ** 6 ; pin2 = 1 - .075 * (1 - np.abs(Y) ** 2) * np.abs(X) ** 6; U, V = X * w / 2 * pin2 * np.sqrt(1 - .20 * Y ** 4 * X ** 2), Y * h / 2 * pin * np.sqrt(1 - .20 * X ** 4 * Y ** 2)
     q = np.stack([U.ravel() * 6, V.ravel() * 6, np.zeros(U.size)], 1); c = noise3(q, 1.0, seed, 2).reshape(U.shape); rad = np.sin(np.arctan2(Y, X) * 9 + 3 * c) * (np.abs(np.maximum(np.abs(X), np.abs(Y))) ** 3) * (1 - np.maximum(np.abs(X), np.abs(Y)) ** 8); o = []
-    for s in (-1, 1): d = th * (1 + .10 * c * ed) + .0035 * rad * (1 if L == 0 else 0); G = np.stack([U, s * d, V], -1); p = grid(G, mat, U=(x + 1) * w / 2, V=(x + 1) * h / 2, sa=75 if L < 2 else 120, convex=0 if L < 2 else -s); p = p if s < 0 else p.flip(); o.append(p)
+    for s in (-1, 1):
+        d = th * (1 + .10 * c * ed) + .0035 * rad * (1 if L == 0 else 0); G = np.stack([U, s * d, V], -1); p = grid(G, mat, U=(x + 1) * w / 2, V=(x + 1) * h / 2, sa=75 if L < 2 else 120, convex=0 if L < 2 else -s); p = p if s < 0 else p.flip(); o.append(p)
+        if L == 0: q = unwrap(p.copy()); assert len(q.T) == len(p.T) and np.abs(q.P[q.T] - p.P[p.T]).max() < 1e-4; p.UV = q.UV        # the cloth falls steeply to the piping: a flat mapping drew the loops out up to 6 times there, this one stays below 1.25 and needs no seam
     p = merge(o); 
     if L == 0: e = np.concatenate([np.stack([U[:, 0], V[:, 0]], 1), np.stack([U[-1], V[-1]], 1)[1:], np.stack([U[::-1, -1], V[::-1, -1]], 1)[1:], np.stack([U[0, ::-1], V[0, ::-1]], 1)[1:-1]]); o = [p, tube(np.stack([e[:, 0], np.zeros(len(e)), e[:, 1]], 1), .0032, mat, 5, closed=True)]; p = merge(o); p.sa = 75
     v = .97 + .03 * noise3(p.P, 5, seed + 3); p.C = np.repeat(v[:, None], 3, 1) * (lin(tint) if tint else 1); return p

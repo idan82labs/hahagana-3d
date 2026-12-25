@@ -70,14 +70,16 @@ def velvet_taupe(tile=.6):
 
 
 def rug_beige(tile=1.0):
-    """tufted loop rug: single loops of soft wool 5 to 6 mm wide, in rows that one only just feels; cream with a few darker loops"""
-    px = tile / W; r = rng("rug", 2); nx, ny = 178, 164; m = nx * ny; w = lambda k, a: noise(k, 3, 18, 1.0) * a / px; at = lambda f, x, y: f[np.mod(y, W).astype(int), np.mod(x, W).astype(int)]
-    I, J = np.meshgrid(np.arange(nx), np.arange(ny)); I, J = I.ravel(), J.ravel(); bx, by = (I + .5) * W / nx, (J + .5 + .5 * (I % 2)) * W / ny; cx = bx + at(w("rgx", .0016), bx, by) + r.normal(0, .14, m) * W / nx; cy = by + at(w("rgy", .0016), bx, by) + r.normal(0, .17, m) * W / ny
-    t = np.linspace(-1, 1, 7); th = r.normal(1.5708, .55, m)[:, None]; L = r.uniform(.0030, .0040, (m, 1)) / px; top = (.0046 + r.normal(0, .0005, m) + .0004 * at(noise("rgh", 5, 40, .7), cx, cy))[:, None] / px; bow = r.normal(0, .0007, (m, 1)) / px * (1 - t * t)
-    P = np.stack([cx[:, None] + np.cos(th) * t * L - np.sin(th) * bow, cy[:, None] + np.sin(th) * t * L + np.cos(th) * bow, top * np.sqrt(1 - (t * .97) ** 2) - .0012 / px], -1); R = np.broadcast_to((r.uniform(.0022, .0027, m) / px)[:, None], (m, 7)) * (1 + .10 * np.cos(t * 5))
+    """tufted loop rug: single loops of soft wool 5 to 6 mm wide that lie in all directions, over a second layer 1.6 mm lower that shows in the gaps (bare ground under 1 %); cream with a few darker loops.
+    Quiet on purpose: seen from 1 m the darkest 1 % has half of the light of the median, local contrast .15 (one layer over a dark ground read as spots)"""
+    px = tile / W; r = rng("rug", 2); nx, ny = 178, 164; m = nx * ny; n = 2 * m; low = np.arange(n) >= m; w = lambda k, a: noise(k, 3, 18, 1.0) * a / px; at = lambda f, x, y: f[np.mod(y, W).astype(int), np.mod(x, W).astype(int)]
+    I, J = np.meshgrid(np.arange(nx), np.arange(ny)); I, J = I.ravel(), J.ravel(); bx, by = (I + .5) * W / nx, (J + .5 + .5 * (I % 2)) * W / ny; bx, by = np.concatenate([bx, bx + .5 * W / nx]), np.concatenate([by, by + .25 * W / ny])
+    cx = bx + at(w("rgx", .0016), bx, by) + r.normal(0, .175, n) * W / nx; cy = by + at(w("rgy", .0016), bx, by) + r.normal(0, .2125, n) * W / ny
+    t = np.linspace(-1, 1, 7); th = r.normal(1.5708, .95, n)[:, None]; L = r.uniform(.0030, .0040, (n, 1)) / px; top = (np.where(low, .0030, .0046) + r.normal(0, .0005, n) + .0004 * at(noise("rgh", 5, 40, .7), cx, cy))[:, None] / px; bow = r.normal(0, .0007, (n, 1)) / px * (1 - t * t)
+    P = np.stack([cx[:, None] + np.cos(th) * t * L - np.sin(th) * bow, cy[:, None] + np.sin(th) * t * L + np.cos(th) * bow, top * np.sqrt(1 - (t * .97) ** 2) - .0012 / px], -1); R = np.broadcast_to((r.uniform(.0022, .0027, n) / px)[:, None], (n, 7)) * (1 + .10 * np.cos(t * 5))
     S = Strands(base=-.0004 / px).draw(P, R.astype(np.float32), flat=.8, pw=.5); ID = np.maximum(S.ID, 0); H = S.H * px + 1.1e-4 * _fib("rgf", tile, 1.0, 3.2); occ = ao(blur(H, .7), px, .0045, 10, 10); lo = smooth(.0004, .0036, blur(H, 1.0))
-    lt = r.normal(0, .045, m) - .15 * (r.random(m) < .07) + .025 * at(noise("rgt", 5, 40, .8), cx, cy); tone = lt[ID] - .46 * (1 - lo) - .20 * (1 - occ) - .05 * np.abs(S.V) ** 3 + .05 * _fib("rgg", tile, 1.0, 2.6) - .25 * (S.ID < 0)
-    alb = np.exp(tone)[..., None] * np.ones(3); alb = alb * (np.array([.5692, .5055, .425]) / alb.mean((0, 1))); o = 1 - (1 - occ) * .72
+    lt = r.normal(0, .045, n) - .15 * (r.random(n) < .05) * ~low + .025 * at(noise("rgt", 5, 40, .8), cx, cy); tone = lt[ID] - .20 * (1 - lo) - .12 * (1 - occ) - .05 * np.abs(S.V) ** 3 + .05 * _fib("rgg", tile, 1.0, 2.6) - .10 * (S.ID < 0)
+    alb = np.exp(tone)[..., None] * np.ones(3); alb = alb * (np.array([.5692, .5055, .425]) / alb.mean((0, 1))); o = 1 - (1 - occ) * .50
     pack("rug_beige", alb, np.full((W, W), .96, np.float32), H, tile=tile, occ=o, rough_nom=.96, soft=0.7, mono=True)
 
 

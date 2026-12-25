@@ -4,7 +4,7 @@ import numpy as np
 from kit import *
 from body import rot, frame
 from wear import Garment, capsule, clip, smin, adjacency
-from parts import ACC, Lay, box, lathe, push, rib, ribbon, tube
+from parts import ACC, Lay, box, lathe, pieces, push, rib, ribbon, tube
 import atlas
 
 WHITE = (.93, .92, .90)
@@ -119,6 +119,16 @@ def press(h, cap, dome, gap=.003, rim=.6):
         down = np.zeros(len(h.p)); np.maximum.at(down, f.ravel(), np.repeat(over * 1.02 + 2e-5 * (over > 0), 3)); h.p -= (unit(h.p - c) * down[:, None]).astype(F32)
 
 
+def split(p, f):
+    """points at which two folds of a surface touch are doubled, one for each fold, otherwise the reduction gets stuck there. Around an edge with four triangles those belong together whose normals agree"""
+    n = len(f); e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]); c = np.arange(3 * n).reshape(-1, 3); a, b = c.T.ravel(), c[:, [1, 2, 0]].T.ravel(); fl = e[:, 0] > e[:, 1]; a, b = np.where(fl, b, a), np.where(fl, a, b); k = np.sort(e, 1); o = np.lexsort(k.T[::-1]); k, a, b, fl = k[o], a[o], b[o], fl[o]
+    _, s, c = np.unique(k, axis=0, return_index=True, return_counts=True); two = s[c == 2]; L = [np.c_[a[two], a[two + 1]], np.c_[b[two], b[two + 1]]]; nn = unit(np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]]))
+    for i, m in zip(s[c > 2], c[c > 2]):
+        r = np.arange(i, i + m); u, v = r[fl[r]], r[~fl[r]]
+        while len(u) and len(v): d = nn[a[u] // 3] @ nn[a[v] // 3].T; x, y = np.unravel_index(d.argmax(), d.shape); L += [np.c_[a[u[x]], a[v[y]]], np.c_[b[u[x]], b[v[y]]]]; u, v = np.delete(u, x), np.delete(v, y)
+    _, i, v = np.unique(pieces(np.concatenate(L), 3 * n), return_index=True, return_inverse=True); return p[f.reshape(-1)[i]], v.reshape(-1, 3).astype(np.int32)
+
+
 def scarf(t, P, over, style="hijab", mat="people_dress", h=.0085):
     """headscarf. hijab: around the face, over neck and shoulders; wrap: bound to the back, neck and ears free below. Cut from the distance field of head and shoulders, folds in the field"""
     b = t.b; k = b.k; eye = (b.head["eye.L"] + b.head["eye.R"]) / 2; chin = b.tail["jaw"]; nk = t.neck; top = b.p[:b.nb, 2].max(); cy = eye[1] - .085 * k; hi = style == "hijab"; lo = np.array([-.27, eye[1] - .27, (nk[2] - .19) if hi else chin[2] + .0]); up_ = np.array([.27, eye[1] + .10, top + .05]); n = np.ceil((up_ - lo) / h).astype(int); G = np.stack(np.meshgrid(*[np.arange(m) for m in n], indexing="ij"), -1) * h + lo; x, y, z = G[..., 0], G[..., 1], G[..., 2]; F = t.bv.signed(G.reshape(-1, 3), .12).reshape(n).astype(float)
@@ -129,7 +139,7 @@ def scarf(t, P, over, style="hijab", mat="people_dress", h=.0085):
     p, f = surface(np.pad(R, 1, constant_values=.1), lo - h, h, relax=2); x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
     if hi: zc = (eye[2] + chin[2]) / 2 + .012; q = np.hypot(x / (.0585 * k), (z - zc) / np.where(z > zc, eye[2] + .052 * k - zc, zc - chin[2] + .006)); face = np.where(y > cy + .012, (1 - q) * .055, -.1); r = np.sqrt(x ** 2 + (y - nk[1]) ** 2 + (.95 * (z - nk[2])) ** 2); phi = np.maximum(face, np.where(z < nk[2] + .05, r - (.178 + .030 * np.clip((y - nk[1]) / .1, -1, 1)), -.1))
     else: d = unit(np.array([0, .62, .78])); a = np.array([0, eye[1] - .005, eye[2] + .052 * k]); c = np.array([0, cy - .075, chin[2] + .035]); nn = unit(np.cross((1, 0, 0), a - c)); nn = nn if nn[2] > 0 else -nn; phi = -((p - a) @ nn) - .006 * np.sin(x * 30)
-    p, f, _ = clip(p, f, phi, h); i, bc, _ = t.bv.closest(p, .2); fb = b.f[i]; w = b.W[fb[:, 0]] * (1 - bc.sum(1))[:, None] + b.W[fb[:, 1]] * bc[:, :1] + b.W[fb[:, 2]] * bc[:, 1:]; A = adjacency(len(p), f); dg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
+    p, f = split(*clip(p, f, phi, h)[:2]); i, bc, _ = t.bv.closest(p, .2); fb = b.f[i]; w = b.W[fb[:, 0]] * (1 - bc.sum(1))[:, None] + b.W[fb[:, 1]] * bc[:, :1] + b.W[fb[:, 2]] * bc[:, 1:]; A = adjacency(len(p), f); dg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
     for _ in range(12): w = w * .4 + .6 * (A @ w) / dg
     g = Garment(t, p, f, np.zeros(len(p), int), "top"); g.x = P.skin(p, w)
     for o in over: g.x = push(Bvh(o.x, o.f), g.x, .004, .05)

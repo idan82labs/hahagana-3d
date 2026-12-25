@@ -15,9 +15,12 @@ HOW THE FILES SURVIVE A REBUILD.  data/layouts/Lxx.json belongs to the plans tea
 all written by options.py.  merge() copies them into data/layouts/Lxx.json and touches nothing but the keys named above: "plan" keeps every wall, door,
 item and zone of the plans team, it only gets the two additional keys "extras" (never mixed into "items": the check against the brochure reads those) and
 "stats" (counted anew from the drawing at every merge).  plantools.save_plan() calls merge() after each plan build, options.py after each run; running it again changes nothing.  The file is replaced in
-one step (temporary file + rename) because the app and other builders read it at any time, and a plan that was written meanwhile is read again."""
+one step (temporary file + rename) because the app and other builders read it at any time, and a plan that was written meanwhile is read again.
+Last step: options_settle.py, what stands on a table touches it and what hangs on a wall touches the wall."""
 import hashlib, json, math, os, sys
 from pathlib import Path
+
+import options_settle
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 SRC = DATA / "layouts.d"
@@ -78,7 +81,11 @@ def sources(level):
 
 
 def fingerprint(plan):
-    """of the drawn partitions, doors and furniture of one office"""
+    """of the drawn partitions, doors and furniture of one office, as drawn: not as settled (options_settle.py)"""
+    def drawn(i):
+        w = i.get("from")
+        return i if w is None else {**{k: v for k, v in i.items() if k != "from"}, "p": w[:2], **({"z": w[2]} if len(w) > 2 else {})}
+    plan = {**plan, "items": [drawn(i) for i in plan.get("items", [])]}
     return hashlib.sha1(json.dumps(_r3([plan.get(k, []) for k in ("walls", "doors", "items")]), sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -134,7 +141,9 @@ def merge(level, dress=True):
     for _ in range(6):
         was = stamp()
         D = json.loads(f.read_text(encoding="utf-8")) if was else {}
-        text = dumps(combine(D, S))
+        D2 = combine(D, S)
+        options_settle.settle(level, D2, fresh=[k for k in S if k != "extras"])
+        text = dumps(D2)
         if stamp() == was:                                     # otherwise a plan builder wrote in between: read it again
             done, old = write(f, text), stale(D, S) if dress else []
             if old:

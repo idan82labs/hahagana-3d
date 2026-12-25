@@ -215,20 +215,20 @@ uniform vec4 uFac[12];             // outline edges of the upper floors a.xy b.x
 uniform vec4 uFacPar;              // x number of edges, y perimeter (m), z height of the map (m), w top of the solid prism
 #if QUALITY >= 1
 #define GROUND_SHADE
-/** share of the sunlight that the building leaves to the ground at o (plan, B frame): its outline prism stands between there and the sun. r = half the width of the edge of its shade (m) */
-float sunOnGround(vec2 o, float r) {
+/** share of the sunlight that the building leaves to the ground at o (plan, B frame): its outline prism stands between there and the sun. r = half the width of the edge of its shade (m), far = how much longer the patch is that a lobe sees, one way and the other */
+float sunOnGround(vec2 o, float r, vec2 far) {
   vec2 d = vec2(uSunDir.x, -uSunDir.z); float l = length(d), c = 0.; if (uSunDir.y < .01 || l < .01) return 1.; float up = uSunDir.y / l; d /= l; int n = int(uFacPar.x);
   for (int i = 0; i < 12; i++) {
     if (i >= n) break; vec4 e = uFac[i]; vec2 ab = e.zw - e.xy; float len = length(ab); ab /= len; vec2 nn = vec2(ab.y, -ab.x); float dp = dot(o - e.xy, nn), rn = -dot(d, nn); if (rn < 1e-3 || dp < -r) continue;
-    float t = max(dp, 0.) / rn; c += softBox(dot(o + d * t - e.xy, ab), len, r) * clamp((uFacPar.w - up * t) / (up * r) * .5 + .5, 0., 1.) * smoothstep(-r, 0., dp); }
+    float t = max(dp, 0.) / rn, k = dot(far, nn) / rn, along = dot(d, ab); c += softBox(dot(o - e.xy, ab) + along * t, len, r + abs(dot(far, ab) + along * k)) * clamp((uFacPar.w - up * t) / (up * (r + abs(k))) * .5 + .5, 0., 1.) * smoothstep(-r, 0., dp); }
   return 1. - min(c, 1.); // two faces that share a corner add up to one
 }
 #endif
 /** lit ground seen along R from p (albedo of asphalt and paving); wide = metres of ground per metre of the way */
 vec3 groundRadiance(vec3 p, vec3 R, float wide) {
-  float gy = p.y > 1.2 ? 0. : p.y - .05, t = clamp((p.y - gy + .02) / max(-R.y, .02), 0., 120.); vec3 q = p + R * t; vec4 m = outdoorMap(q);
+  float down = max(length(vec2(R.y, .5 * wide)), .02), t = clamp(mix(.07, p.y + .02, smoothstep(.2, 1.4, p.y)) / down, 0., 120.); /* low things stand on ground of any height (road -.5, yard -1): it is taken right below them. Without a step, or people and vans would show it as a line */ vec3 q = p + R * t; vec4 m = outdoorMap(q); // a wide lobe that points at the horizon has its ground half way down
   #ifdef GROUND_SHADE
-  float sun = mix(.7, .95, m.a) * sunOnGround(vec2(q.x, -q.z), .15 + t * wide); // trees and parasols take a little everywhere
+  float sun = mix(.7, .95, m.a) * sunOnGround(vec2(q.x, -q.z), .15 + t * wide, vec2(R.x, -R.z) * (t * wide / down)); // trees and parasols take a little everywhere. Seen at a flat angle the lobe of a matt surface reaches far over the edge of the shade: with a round patch, hair and skin showed that edge as a line
   #else
   float sun = mix(.35, .85, m.a);
   #endif
@@ -263,7 +263,7 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
   if (n.y < .9 && uSunE.r > .2)
     #endif
   { // the lower half of that light is ground in the sun. In the shade of the building only the sky lights it: half of what an upright face sees of the ground lies nearer than 1.7 times its height above it
-    float h = max(p.y, .3); vec2 at = p.xz + n.xz / max(length(n.xz), .3) * (1.7 * h); vec3 sun = uSunE * max(uSunDir.y, 0.) * vec3(.185, .165, .125) * (.5 - .5 * sunOnGround(vec2(at.x, -at.y), .8 * h + .6)); // albedo of the far ground in sky/model.js
+    float h = max(p.y, .3); vec2 at = p.xz + n.xz / max(length(n.xz), .3) * (1.7 * h); vec3 sun = uSunE * max(uSunDir.y, 0.) * vec3(.185, .165, .125) * (.5 - .5 * sunOnGround(vec2(at.x, -at.y), .8 * h + .6, vec2(0.))); // albedo of the far ground in sky/model.js
     E = max(E - sun * (1. - n.y), E * .15);
     #ifdef FOLIAGE
     skyBehind = max(skyBehind - sun * (1. + n.y), skyBehind * .15);
@@ -498,7 +498,7 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
     if (s.channel < 2 || s.channel == 5) { // rooms and shops: opal glass and diffusers get darker towards the rim, so a globe looks round and a panel is no flat white patch; a lamp with a beam dazzles only inside of it. The flux stays the same
       float m = max(dot(s.Ng, V), .02), opal = .51 + .85 * pow(m, 1.5), warm = 0.;
       if (own < 0.) { float q = min(vUv.y / -own, 1.); q *= q; k *= .147 + .235 * q + 4.41 * q * q * q * q * q; warm = 1. - q; } // away from the ring its light has met the brass several times: darker and more golden
-      else if (n > 0. && n < 1.2) { k *= opal; warm = max(.4 - m * m, -.25); }                                                          // globe: in the middle the bulb shines through, at the rim the way through the glass is long and takes the blue
+      else if (n > 0. && n < 1.2) { k *= opal; warm = max(.4 - m * m, -.1); }                                                           // globe: in the middle the bulb shines through, at the rim the way through the glass is long and takes the blue
       else k *= n > 0. ? .47 * (n + 1.) * pow(m, n - 1.) + .06 * opal : opal;
       if (warm != 0.) { vec3 c = max(s.emit, vec3(1e-6)); tone = pow(c / max3(c), vec3(warm)); tone *= luma(c) / luma(c * tone); } }
     Lo += s.emit * tone * (s.channel == 0 ? lampTint() : s.channel == 6 ? mix(vec3(1.32, .93, .6), vec3(1.), saturate(uLampB.z * 1.34 - .34)) /* dimmed monitors turn to a warmer white, as real ones do */ : vec3(1.)) * k; }

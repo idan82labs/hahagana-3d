@@ -30,18 +30,19 @@ def skin(b, P, face, mask, tint=(1, 1, 1)):
         if c == 3: # the picture ends at the ankle: each foot gets the skin found there
             left = np.repeat(b.p[f[t], 0].mean(1) > 0, 3); ring = np.isin(f[k == 2], f[t]); a, x = uv[w[k == 2][ring]], b.p[f[k == 2][ring], 0]; q = np.where(left[:, None], a[x > 0].mean(0), a[x < 0].mean(0)) + (q - q.mean(0)) * .05
         U[t] = atlas.cell(n + face)(q).reshape(-1, 3, 2)
-        if c == 0: U[t] = inside(U[t], f[t], w[t])
+        if c == 0: x = np.zeros((len(uv), 2)); x[w[t].ravel()] = U[t].reshape(-1, 2); U[t] = inside(x, f[t], w[t], 5)[w[t]]
     m = mask & (k >= 0); q = np.round(U.reshape(-1, 2), 6); _, i, inv = np.unique(np.concatenate([w.reshape(-1, 1), np.repeat(k, 3)[:, None]], 1), axis=0, return_index=True, return_inverse=True); r = Mesh(p, f, q[i], inv.reshape(-1, 3), SKIN); r.keep = np.ones(len(p), F32); L = rims(b)
     for c in [b.p[L["mouth"]]] + [b.p[e] for e in L["eyes"]]: r.keep += 5 * np.exp(-(np.linalg.norm(b.p[:b.nb, None] - c[None, ::3], axis=2).min(1) / .007) ** 2).astype(F32) # lips and lids keep their shape longest
     r = r.faces(m); r.c[:, :3] = tint; return r
 
 
-def inside(U, f, w, by=5.0):
-    """the picture is cut open down the back of the head; along the cut its colours fade: there the texture points move `by` pixels inwards"""
-    e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1); g = np.concatenate([w[:, [0, 1]], w[:, [1, 2]], w[:, [2, 0]]]); g = np.sort(g, 1); k = np.unique(np.concatenate([e, g], 1), axis=0); n = np.unique(k[:, :2], axis=0, return_counts=True, return_inverse=True); cut = np.unique(k[n[2][n[1].ravel()] > 1][:, 2:]); m = np.zeros(w.max() + 1, bool); m[cut] = True; uv = np.zeros((w.max() + 1, 2)); uv[w.ravel()] = U.reshape(-1, 2); s, c = np.zeros_like(uv), np.zeros(len(uv))
+def inside(uv, f, w, by):
+    """a picture that is cut open (down the back of the head, along a parting) fades at the cut or is transparent there: the texture points on both sides move `by` pixels inwards"""
+    e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1); g = np.sort(np.concatenate([w[:, [0, 1]], w[:, [1, 2]], w[:, [2, 0]]]), 1); k = np.unique(np.concatenate([e, g], 1), axis=0); _, i, n = np.unique(k[:, :2], axis=0, return_counts=True, return_inverse=True); k, i = k[n[i.ravel()] > 1], i.ravel()[n[i.ravel()] > 1]; c = uv[k[:, 2:]].mean(1); lo, hi = np.full((len(n), 2), 9.), np.full((len(n), 2), -9.); np.minimum.at(lo, i, c); np.maximum.at(hi, i, c)
+    cut = np.unique(k[(hi - lo).max(1)[i] > 2 / atlas.N][:, 2:]); m = np.zeros(len(uv), bool); m[cut] = True; s, c = np.zeros((len(uv), 2)), np.zeros(len(uv)) # sides that show the same spot are no cut
     for i in range(3):
         for j in ((i + 1) % 3, (i + 2) % 3): q = m[w[:, i]] & ~m[w[:, j]]; np.add.at(s, w[q, i], uv[w[q, j]]); np.add.at(c, w[q, i], 1)
-    q = m & (c > 0); uv[q] += unit(s[q] / c[q][:, None] - uv[q]) * by / atlas.N; return uv[w].astype(F32)
+    q = m & (c > 0); r = np.array(uv, float); r[q] += unit(s[q] / c[q][:, None] - r[q]) * by / atlas.N; return r.astype(F32)
 
 
 def rims(b):
@@ -124,6 +125,7 @@ def hair(b, P, style, color, target=900, lift=0.0):
     if "bob" in style: return bob((p - b.head["head"]) @ R.T + o, f, uv, W, pic, tint, c) # turns with the head as a whole: tied to the neck, the tips stayed behind and bent every strand sideways
     if style == "long01": l = pieces(np.concatenate([f[:, :2], f[:, 1:]]), len(q))[f[:, 0]]; k = l == np.bincount(l).argmax(); f, W = f[k], W[k] # only the closed shell: the 17 thin strips over it break into slits and shards when they lose triangles
     n = normals(q, f); fn = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]]); out = unit(q - c); l = pieces(np.concatenate([f[:, :2], f[:, 1:]]), len(q))[f[:, 0]]; flip = np.bincount(l, (fn * out[f].mean(1)).sum(1))[l] < 0; f = np.where(flip[:, None], f[:, ::-1], f); W2 = np.where(flip[:, None], W[:, ::-1], W); m = Mesh(q, f, atlas.cell(pic)(uv), W2, HAIRM)
+    if style == "long01": m.uv = inside(m.uv, m.f, m.w, 4)
     # pieces are turned as a whole: face by face, neighbours faced opposite ways where long hair falls inwards. Then: inner layers that nobody sees
     B = Bvh(q, f); ce = q[f].mean(1); nn = unit(np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])); seen = np.zeros(len(f)); rng = np.random.default_rng(3); D = unit(rng.standard_normal((40, 3)))
     for d in D: s = np.sign(nn @ d); o_ = ce + nn * (s * 8e-4)[:, None]; t, _, _ = B.rays(o_, np.tile(d, (len(f), 1)), .5); seen += (t < 0)

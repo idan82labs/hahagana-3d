@@ -2562,7 +2562,7 @@
 "coatRough": 0.05,
 "sheen": 0,
 "emit": {
-"color": "#fff3dc",
+"color": "#ffcb91",
 "knits": 30.0,
 "channel": "vehicle"
 },

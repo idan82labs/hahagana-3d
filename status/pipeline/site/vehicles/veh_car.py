@@ -20,7 +20,7 @@ _d, _i = ctypes.c_double, ctypes.c_int
 class Feat(ctypes.Structure): _fields_ = [(n, _d) for n in "y0 y1 fade s k da dc db ea ek eb on".split()] + [("line", Tab)]
 class Bulge(ctypes.Structure): _fields_ = [("h", _d), ("w", _d), ("y0", _d), ("y1", _d), ("x", Tab)]
 class Pad(ctypes.Structure): _fields_ = [(n, _d) for n in "on a0 a1 z0 z1 d e ez".split()]
-class BodyC(ctypes.Structure): _fields_ = [("t", Tab * len(TABS)), ("yf", _d), ("yr", _d), ("R", _d), ("arc", _d), ("fl", _d * 3), ("rf", _d), ("rr", _d), ("rb", _d), ("rgate", _d), ("gate", _i), ("nf", _i), ("nb", _i), ("np", _i), ("f", ctypes.POINTER(Feat)), ("b", ctypes.POINTER(Bulge)), ("p", ctypes.POINTER(Pad))]
+class BodyC(ctypes.Structure): _fields_ = [("t", Tab * len(TABS)), ("yf", _d), ("yr", _d), ("R", _d), ("arc", _d), ("fl", _d * 3), ("rf", _d), ("rr", _d), ("rb", _d), ("rgate", _d), ("waist", _d), ("gate", _i), ("nf", _i), ("nb", _i), ("np", _i), ("f", ctypes.POINTER(Feat)), ("b", ctypes.POINTER(Bulge)), ("p", ctypes.POINTER(Pad))]
 
 
 polys_l = lambda g: list(g.geoms) if hasattr(g, "geoms") else [g]
@@ -31,7 +31,7 @@ class Surface:
     def __init__(s, c):
         sp, B = c.sp, BodyC(); s.keep = [c]
         for i, n in enumerate(TABS): B.t[i] = (getattr(c, n) or c.top).tab()
-        B.yf, B.yr, B.R, B.arc, B.rf, B.rr, B.rb, B.rgate = c.yf, c.yr, c.R, c.arc, sp.get("rf", .16), sp.get("rr", .14), sp.get("rb", .03), sp.get("rgate", .07); B.fl = (_d * 3)(*sp.get("flare", (.010, .06, .06))); B.gate = c.gate is not None
+        B.yf, B.yr, B.R, B.arc, B.rf, B.rr, B.rb, B.rgate = c.yf, c.yr, c.R, c.arc, sp.get("rf", .16), sp.get("rr", .14), sp.get("rb", .03), sp.get("rgate", .07); B.waist = sp.get("waist", 0); B.fl = (_d * 3)(*sp.get("flare", (.010, .06, .06))); B.gate = c.gate is not None
         L = [curve(f["line"], .08) for f in sp.get("feat", [])]; F = (Feat * max(1, len(L)))(); X = [curve(np.stack(b["x"], 1), .05) for b in sp.get("bulge", [])]; G = (Bulge * max(1, len(X)))(); s.keep += [L, F, X, G]
         for q, f, l in zip(F, sp.get("feat", []), L): q.y0, q.y1, q.fade, q.s, q.k, q.line = f["y0"], f["y1"], f.get("fade", .3), f.get("s", 0), f.get("k", .005), l.tab(); q.da, q.dc, q.db = f.get("dent", (0, 0, 1)); q.ea, q.ek, q.eb = f.get("edge", (0, 1, 1)); q.on = dict(s=0, f=1, r=2)[f.get("on", "s")]
         for q, b, x in zip(G, sp.get("bulge", []), X): q.h, q.w, q.y0, q.y1, q.x = b["h"], b["w"], b["y0"], b["y1"], x.tab()

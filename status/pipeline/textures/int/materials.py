@@ -62,7 +62,7 @@ G_("chrome", "#d9dbdd", .02, metal=1, rt=.3); G_("ceramic_white", "#efeeea", .03
 A = lambda id, c, s="fabric_melange", r=.93, sh=.4, **k: add(id, s, c, r, sheen=sh, spec=.35, **k)
 A("fabric_a", "#5b6670", slot="fabric_a"); A("fabric_b", "#b98b5e", "fabric_hopsack", slot="fabric_b")
 A("fabric_slate", "#5b6670"); A("fabric_camel", "#b98b5e", "fabric_hopsack"); A("fabric_charcoal", "#414143"); A("fabric_mustard", "#b9852f", "fabric_hopsack"); A("fabric_linen", "#c4b7a2"); A("fabric_terracotta", "#9c6448", "fabric_hopsack"); A("fabric_moss", "#62664e"); A("fabric_oat", "#d2c7b4", "fabric_hopsack")
-add("boucle_cream", "boucle_cream", nrm=.75, sheen=.5, spec=.3); add("velvet_taupe", "boucle_cream", "#857365", .95, nrm=.75, sheen=.6, spec=.3); add("rug_beige", "rug_beige", sheen=.3, spec=.3)
+add("boucle_cream", "boucle_cream", nrm=.75, sheen=.5, spec=.3); add("velvet_taupe", "boucle_cream", "#857365", .95, nrm=.75, sheen=.6, spec=.3); add("rug_beige", "rug_beige", nrm=.8, sheen=.3, spec=.3)
 add("leather_black", "leather", "#2f2c2a", .42); add("leather_tan", "leather", "#98704f", .45); add("leather_cognac", "leather", "#7a4b32", .44)
 add("mesh_black", "mesh_knit", "#2a2c2f", .8, sheen=.15, spec=.35, flags=["two_sided"], alphaTest=.18); add("rope_beige", "rope_beige", sheen=.15, spec=.35)
 # ---- small things

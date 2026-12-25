@@ -134,7 +134,7 @@ enum { TOP, ROOF, NOSE, TAIL, PLAN, SECT, GH, GHP, BOWF, BOWR, BOWG, RT, RG, RU,
 typedef struct { double y0, y1, fade, s, k, da, dc, db, ea, ek, eb, on; Tab line; } Feat; // on: 0 = flank (line z(y)), 1 = front, 2 = rear (line z(x))
 typedef struct { double on, a0, a1, z0, z1, d, e, ez; } Pad;                       // raised (d > 0) or sunk rectangle
 typedef struct { double h, w, y0, y1; Tab x; } Bulge;
-typedef struct { Tab t[NTAB]; double yf, yr, R, arc, fl[3], rf, rr, rb, rgate; int gate, nf, nb, np; const Feat *f; const Bulge *b; const Pad *p; } Body;
+typedef struct { Tab t[NTAB]; double yf, yr, R, arc, fl[3], rf, rr, rb, rgate, waist; int gate, nf, nb, np; const Feat *f; const Bulge *b; const Pad *p; } Body;
 static double softp(double x, double k) { double q = x / k; return q > 30 ? x : q < -30 ? 0 : k * log1p(exp(q)); }
 static double bodyF(const Body *B, double x, double y, double z) {
   const Tab *T = B->t; x = fabs(x); double x2 = x * x, zr = z - tab(T + RISE, y), X = tab(T + PLAN, y) - tab(T + SECT, zr);
@@ -148,7 +148,8 @@ static double bodyF(const Body *B, double x, double y, double z) {
   t *= slope(T + TOP, y); double low = smx(smx(smx(a, f, B->rf), r, B->rr), t, tab(T + RT, y)); low = smx(low, tab(T + ZB, y) - z, B->rb);
   double Y = y + x2 * tab(T + KW, y), g = (z - tab(T + ROOF, Y) + tab(T + CRR, y) * x2) * slope(T + ROOF, Y), u = smx((x - tab(T + GH, z) - tab(T + GHP, y)) * .95, g, tab(T + RG, y)); if (B->gate) u = smx(u, (tab(T + GATE, z) + tab(T + BOWG, x) - y) * slope(T + BOWG, x), B->rgate);
   double v = tab(T + TOP, y) - .2 - z; if (v > u) u = v; // the cabin ends below the waist
-  return -smx(-low, -u, tab(T + RU, y));
+  double ru = tab(T + RU, y); if (B->waist > 0) ru = ru * stp(-.2, -.2 + B->waist, z - tab(T + TOP, y)) + 1e-4; // where its wall stands close to the flank (vans) the rounding runs out before that, else its end shows as an edge
+  return -smx(-low, -u, ru);
 }
 /** first way out (sign 1) or in (sign -1) along rays o + d s, s <= L */
 void body_solve(const Body *B, const double *o, const double *d, int n, double L, double sign, double *out) {

@@ -9,7 +9,7 @@ const POST = { lamp_double: .14, lamp_single: .12, power_mast_lattice: .35, powe
 const top = p => Math.max(num(p.z1, -1e9), ...Object.entries(p.roof || {}).filter(([k, v]) => k[0] === 'z' && Number.isFinite(v)).map(e => e[1]));
 
 // Set up beyond the survey: models of the plaza that are not in the furniture catalogue (width, depth, height), trees at scale 1 (crown, height), bushes, and what lies flat on the ground
-const PIECE = { plaza_bench: [1.8, .44, .46], plaza_bin: [.44, .44, .94], plaza_block: [2.6, .52, .45], plaza_box: [.68, .46, .36], plaza_chair_wood: [.44, .55, .81], plaza_hoop: [.82, .1, .8], plaza_pot_tall: [.36, .36, .9], plaza_pot_tree: [.94, .94, 1.82], plaza_table_round: [1, 1, .75], plaza_parasol_ring: [2.9, 2.9, 2.7], plaza_parasol_dark: [2.64, 2.64, 2.6] };
+const PIECE = { plaza_bench: [1.8, .44, .46], plaza_bin: [.44, .44, .94], plaza_block: [2.6, .52, .45], plaza_box: [.68, .46, .36], plaza_chair_wood: [.44, .55, .81], plaza_hoop: [.82, .1, .8], plaza_pot_tall: [.36, .36, .9], plaza_pot_tree: [.94, .94, 1.82], plaza_table_round: [1, 1, .75], plaza_parasol_ring: [2.9, 2.9, 2.7], plaza_parasol_dark: [2.64, 2.64, 2.6], bicycle: [.4, 1.75, 1], kick_scooter: [.2, 1.08, 1.1], scooter: [.5, 2, 1.2] };
 const TREE = { cypress: [2.4, 8.9], date_palm: [7.1, 9], ficus: [5.6, 6.3], olive: [4.6, 4.5], jacaranda: [7.4, 8.1] }, TREES = Object.keys(TREE), BUSH = /shrub|scrub|broadleaf|phormium|salvia|rosemary|lavender|topiary|hedge/, FLAT = /uplight|spot$|manhole|drain|stone_/;
 /** the survey O with the furniture, plants and goods of data/instances (items = [{id, p, z, rot, s}]) in its own terms, so that they count in the same way. sizes = furniture catalogue */
 export function dressed(O, items, sizes, ground) {

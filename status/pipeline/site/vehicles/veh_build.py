@@ -29,7 +29,7 @@ def build(vid, lods=(0, 1, 2), out=None):
         info[l] = dict(tris=int(sum(len(q["I"]) for p in by.values() for _, q in p)), lo=lo.round(3).tolist(), hi=hi.round(3).tolist()); c = {}
         for p in by.values():
             for m, q in p: c[m] = c.get(m, 0) + len(q["I"])
-        print(vid, "LOD", l, info[l]["tris"], "triangles", info[l]["lo"], info[l]["hi"], "%.1f s" % (time.time() - t), dict(sorted(c.items(), key=lambda t: -t[1])[:8]), flush=True)
+        print(vid, "LOD", l, info[l]["tris"], "triangles", f"{k.gaps} open edges" if k.gaps else "closed", info[l]["lo"], info[l]["hi"], "%.1f s" % (time.time() - t), dict(sorted(c.items(), key=lambda t: -t[1])[:8]), flush=True)
     f = Path(out or ROOT / "assets/vehicles") / f"{vid}.glb"; print(f, g.save(f) // 1024, "KB", flush=True); [gh.save(f.with_name(f"{vid}_{h}.glb")) for h, gh in halves.items()]; return info, k0
 
 

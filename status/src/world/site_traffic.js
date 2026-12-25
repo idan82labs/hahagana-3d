@@ -49,16 +49,17 @@ void main() {
   vec3 p = vec3(iPos.x + f.x * d - f.y * position.x * w, h + .025, iPos.z + f.y * d + f.x * position.x * w); p += (uCamPos - p) * .003; gl_Position = iPos.w <= 0. ? vec4(2., 2., 2., 1.) : clipPosition(p);
 }`;
 const BEAM_F = /* glsl */`${COMMON}
-in vec2 vB; flat in float vI; layout(location=0) out vec4 o;
+uniform vec3 uBeam; in vec2 vB; flat in float vI; layout(location=0) out vec4 o;
 void main() { // dipped beam: two cones, flat upper edge about 40 m ahead, wider and weaker to the sides. Lux on the road
   float x = vB.x, d = vB.y, E = 0.; for (int i = -1; i < 2; i += 2) { float u = (x - float(i) * .6) / (d + 1.2); E += exp(-u * u * 13.) * (1. + .5 * exp(-sq(u - .05) * 90.)); }
   E *= 30. * smoothstep(1.2, 6., d) * (1. - smoothstep(16., ${(REACH - 3).toFixed(1)}, d)) / (1. + d * d * .004); float edge = 1. - smoothstep(.72, 1., abs(x) / (1.7 + d * .3));
-  float l = E * edge * vI * .001 * .1 * INV_PI; o = vec4(vec3(1., .95, .86) * l, .75 * saturate(l * uExposure * 40.)); // kilolux * albedo of asphalt / pi; a: how much of hdr.a goes, this light must not stay behind on the road (render/taa.js)
+  float l = E * edge * vI * .001 * .1 * INV_PI; o = vec4(uBeam * l, .75 * saturate(l * uExposure * 40.)); // kilolux * albedo of asphalt / pi; a: how much of hdr.a goes, this light must not stay behind on the road (render/taa.js)
 }`;
-function beamMesh(cap) {
+/** head = colour of the lens (row `headlight` of the material table) */
+function beamMesh(cap, head) {
   const g = new THREE.InstancedBufferGeometry(), P = [], I = []; for (let r = 0; r < ROWS; r++) for (const s of [-1, 1]) P.push(s, r, 0); for (let r = 0; r + 1 < ROWS; r++) { const a = r * 2; I.push(a, a + 1, a + 3, a, a + 3, a + 2); } g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
   const at = {}; for (const k of ['iPos', 'iDir', 'iZa', 'iZb', 'iZc']) { at[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); }
-  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'headlight-beams', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: BEAM_V, fragmentShader: BEAM_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'headlight-beams', glslVersion: THREE.GLSL3, uniforms: { ...G, uBeam: { value: new THREE.Vector3(...head).divideScalar(.2126 * head[0] + .7152 * head[1] + .0722 * head[2]) } }, vertexShader: BEAM_V, fragmentShader: BEAM_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
   m.frustumCulled = false; m.renderOrder = 4; m.layers.set(LAYER.OPAQUE); m.name = 'headlight-beams'; m.userData = { depthMaterial: null, shadowMaterial: null, dynamic: true }; m.matrixAutoUpdate = false; m.visible = false; return { mesh: m, at, g };
 }
 
@@ -142,7 +143,7 @@ function shadeMeshes(cap, U) {
 export async function createTraffic(ctx) {
   const { assets, scene, instancer, pipeline, renderer } = ctx, [data, cat] = await Promise.all([assets.jsonOpt('data/site/traffic.json'), assets.jsonOpt('data/vehicles.json', {})]); if (!data?.paths?.length) return null;
   const sim = createSim(data, { count: CARS[ctx.quality.name] ?? 24 }), V = sim.vehicles, N = V.length, opening = V.map(w => ({ ...w })), defs = ctx.matDefs?.materials || ctx.matDefs || {};
-  const light = (k, hex, knits) => { const e = defs[k]?.emit || {}, c = new THREE.Color(e.color || hex), q = e.knits || knits; return [c.r * q, c.g * q, c.b * q]; }, RED = light('signal_red', '#ff2413', 9), AMBER = light('signal_amber', '#ff9d14', 9), GREEN = light('signal_green', '#17e08a', 8), BRAKE = [7, .28, .1], TURN = [6.5, 2.1, .12], HEAD = light('headlight', '#fff3dc', 30);
+  const light = (k, hex, knits) => { const e = defs[k]?.emit || {}, c = new THREE.Color(e.color || hex), q = e.knits || knits; return [c.r * q, c.g * q, c.b * q]; }, RED = light('signal_red', '#ff2413', 9), AMBER = light('signal_amber', '#ff9d14', 9), GREEN = light('signal_green', '#17e08a', 8), BRAKE = [7, .28, .1], TURN = [6.5, 2.1, .12], HEAD = light('headlight', '#ffcb91', 30);
 
   // ---- the vehicles: one item each, the bus in two halves which bend at the joint
   const items = []; for (const w of V) {
@@ -160,7 +161,7 @@ export async function createTraffic(ctx) {
   const S = data.signals, first = []; let nSig = 0; for (const s of S) { first.push(nSig); nSig += s.ped ? 2 : 3; } const glow = glowMesh(nSig + N * 8);
   S.forEach((s, i) => { const f = [-Math.sin(s.rot * D), -Math.cos(s.rot * D)]; for (let j = 0; j < (s.ped ? 2 : 3); j++) glow.put(first[i] + j, s.p[0], s.p[2] - j * s.dz, -s.p[1], s.r, f[0], f[1], s.ped ? (j ? WALK : STAND) : SYM[s.sym] ?? DISC, 1); });
   function signals(t, k) { const c = [RED, AMBER, GREEN].map(q => q.map(v => v * k)); S.forEach((s, i) => { const j = first[i]; if (s.ped) { const w = walk(sim.cycles, s.ped, t); glow.light(j, c[0], w.red); glow.light(j + 1, c[2], w.green); } else { const l = lights(sim.cycles[s.g], t); glow.light(j, c[0], l.red); glow.light(j + 1, c[1], l.amber); glow.light(j + 2, c[2], l.green); } }); }
-  const beams = beamMesh(N), cast = shadeMeshes(N + 2 + CROWD + STILL, ctx.materials.uniforms), posts = ctx.materials.light?.posts; scene.add(glow.mesh, beams.mesh, cast.patch); pipeline?.collect?.(); // the pipeline draws only what is in its lists: without this lenses, beams and patches wait for the next thing that somebody else adds
+  const beams = beamMesh(N, HEAD), cast = shadeMeshes(N + 2 + CROWD + STILL, ctx.materials.uniforms), posts = ctx.materials.light?.posts; scene.add(glow.mesh, beams.mesh, cast.patch); pipeline?.collect?.(); // the pipeline draws only what is in its lists: without this lenses, beams and patches wait for the next thing that somebody else adds
 
   // ---- what stands still and hides the road or the pavement from sky and lamps: parked cars and tables near the building; written once, the lamps again when some are added
   const calm = Object.fromEntries(ROW.map(k => [k, new Float32Array(STILL * 4)])); let quiet = 0, told = -1; const lampsOn = () => cast.lamps && !ctx.quality.lean /* phones: one more read of the lamp map per pixel would be too much */ && G.uLampB.value.x > .01;
@@ -207,7 +208,7 @@ export async function createTraffic(ctx) {
   }
 
   const seenAt = new THREE.Vector3(1e6, 0, 0); let beat = -1, level = -1, wasOn = false, ran = false, met = false, lampAt = -1; const self = {
-    sim, cars, glow, beams, cast, proxies, /** true: everything stands still. Pictures with a fixed number of frames show the opening moment, ?traffic=run lets it run there too */ hold: !!ctx.deterministic && ctx.params?.get?.('traffic') !== 'run', /** seconds of traffic per second. For tests: metres per picture / (13 * dt) */ pace: 1,
+    sim, cars, glow, beams, cast, proxies, /** light of a headlamp, kilonits */ head: HEAD, /** true: everything stands still. Pictures with a fixed number of frames show the opening moment, ?traffic=run lets it run there too */ hold: !!ctx.deterministic && ctx.params?.get?.('traffic') !== 'run', /** seconds of traffic per second. For tests: metres per picture / (13 * dt) */ pace: 1,
     /** back to the opening moment */ reset() { V.forEach((w, i) => Object.assign(w, opening[i])); sim.time = data.start?.t || 0; ran = false; },
     /** after a failure: no lights without cars */ stop() { dead = true; glow.mesh.visible = beams.mesh.visible = cast.patch.visible = false; try { cars.setVisible(false); } catch { /* the cars stay where they are */ } }, get count() { return V.filter(w => w.on).length; }, /** the lenses appear together with the signal heads */ set lit(v) { glow.mesh.visible = !!v; },
     update(dt) {

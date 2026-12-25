@@ -391,8 +391,8 @@
   "coatRough": 0.05,
   "sheen": 0,
   "emit": {
-   "color": "#eef4ff",
-   "knits": 14,
+   "color": "#ffe0b8",
+   "knits": 4,
    "channel": "vehicle"
   },
   "flags": [],

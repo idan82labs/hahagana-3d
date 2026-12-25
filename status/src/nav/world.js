@@ -13,7 +13,7 @@ export const EYE = 1.65, TALL = 1.4;
 const arr = v => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
 const isP = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 const polyOK = P => Array.isArray(P) && P.length > 2 && P.every(isP);
-const T = { x: 0, y: 0 }, DRESS = ['plaza_furniture', 'plaza_lights', 'plaza_trees', 'plaza_plants', 'site_yard', 'site_scrub', 'site_street']; // lists of data/instances that stand on the ground outside
+const T = { x: 0, y: 0 }, DRESS = ['plaza_furniture', 'plaza_lights', 'plaza_trees', 'plaza_plants', 'site_yard', 'site_scrub', 'site_street', 'site_parked']; // lists of data/instances that stand on the ground outside
 
 /** Fallback outlines (CONTRACT section 1) – used per level when the digitised plan is missing. */
 export const FALLBACK = {

@@ -7,7 +7,7 @@ chart; `Shell.skin` triangulates it on the exact surface with exact normals, so 
 
 Frame: metres, z up, front = +y, right = +x, origin on the ground between the axles. UV0 in metres, COLOR_0 = tint (linear) + ambient occlusion.
 """
-import ctypes, json, math, os, struct, subprocess, sys, tempfile
+import ctypes, hashlib, json, math, os, struct, subprocess, sys, tempfile
 from contextlib import contextmanager
 from pathlib import Path
 import numpy as np
@@ -31,9 +31,9 @@ cross2 = lambda a, b: a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
 def native():
     global _lib
     if "_lib" in globals(): return _lib
-    src = HERE / "vehk.c"; d = Path(os.environ.get("VEH_TMP", tempfile.gettempdir())); so = d / "vehk.so"
+    src = HERE / "vehk.c"; d = Path(os.environ.get("VEH_TMP", tempfile.gettempdir())); so = d / f"vehk_{hashlib.sha1(src.read_bytes()).hexdigest()[:12]}.so"      # one file per state of the source: runs of different copies do not disturb each other
     try:
-        if not so.exists() or so.stat().st_mtime < src.stat().st_mtime:
+        if not so.exists():
             d.mkdir(parents=True, exist_ok=True); tmp = d / f"vehk{os.getpid()}.so"; subprocess.run(["cc", "-O2", "-march=native", "-ffast-math", "-shared", "-fPIC", "-o", str(tmp), str(src), "-lm"], check=True); os.replace(tmp, so)
         _lib = ctypes.CDLL(str(so))
     except (OSError, subprocess.CalledProcessError) as e: print("no C compiler, occlusion is left out:", e, file=sys.stderr); _lib = None
@@ -184,7 +184,7 @@ class Node:
 
 class Kit:
     """one level of detail of a vehicle. k.L = level (0 fine .. 2 coarse), k.q(a, b, c) picks by level"""
-    def __init__(s, lod=0): s.L = lod; s.nodes = {}; s.cur = s.node("body"); s.M = [np.eye(4)]; s._both = False; s.fixed = None; s.alias = {}; s.small = False
+    def __init__(s, lod=0): s.L = lod; s.nodes = {}; s.cur = s.node("body"); s.M = [np.eye(4)]; s._both = False; s.fixed = None; s.alias = {}; s.small = False; s.gaps = 0
     def q(s, *v): return v[min(s.L, len(v) - 1)]
     def node(s, name, at=(0, 0, 0), extras=None):
         if name not in s.nodes: s.nodes[name] = Node(name, at, extras)
@@ -399,6 +399,11 @@ def mend(Q, T, P, N, sg):
     f = np.linalg.norm(G(T), axis=1) / np.maximum(np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2).max(1), 1e-9); return T[~((ok(T) <= 0) & (f < .0012))]
 
 
+def gaps(T, R):
+    """edges inside of a panel that have a triangle on one side only (0 = the skin is closed); R = its rims"""
+    K = 2 ** 31; T = T.astype(np.int64); d = np.unique(np.concatenate([T[:, a] * K + T[:, b] for a, b in ((0, 1), (1, 2), (2, 0))])); r = np.concatenate([[a * K + np.roll(a, -1), np.roll(a, -1) * K + a] for a in map(np.asarray, R)], 1).reshape(-1); d = np.setdiff1d(d, r); return len(np.setdiff1d(d, d % K * K + d // K))
+
+
 def align(Q, T, P, N, sg, err, rounds=16):
     """swaps diagonals until the edges run along the lines of equal normals, so that a mirrored line bends evenly instead of in teeth; err(a, b) = how far the edge a-b strays from the skin"""
     if len(T) < 2: return T
@@ -516,7 +521,7 @@ class Shell:
                     if miss.any(): bad = True; m = (r + np.roll(r, -1, 0)) / 2; NR.append(np.concatenate([[x, y] if z else [x] for x, y, z in zip(r, m, miss)]))
                     else: NR.append(r)
                 if bad and t < 15: R = NR; W = [lat.uv(r) for r in R]; continue
-                A, B, C = U[T[:, 0]], U[T[:, 1]], U[T[:, 2]]; ar = cross2(B - A, C - A); c = (A + B + C) / 3; k = Polygon(W[0] @ sk, [w @ sk for w in W[1:]]); k = k if k.is_valid else k.buffer(0); T = T[(np.abs(ar) > 1e-9) & shapely.contains_xy(k, c[:, 0], c[:, 1])]; A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = cross2(B - A, C - A); T = np.where((ar > -1e-10)[:, None], T, T[:, ::-1]); flat = np.abs(ar) <= 1e-10; o = np.cumsum([0] + [len(r) for r in R])      # flat = three points on one line of the chart: no area there, but one on the curved skin; mend() swaps them away
+                A, B, C = U[T[:, 0]], U[T[:, 1]], U[T[:, 2]]; ar = cross2(B - A, C - A); c = (A + B + C) / 3; k = Polygon(W[0] @ sk, [w @ sk for w in W[1:]]); k = k if k.is_valid else k.buffer(0); T = np.where((ar >= 0)[:, None], T, T[:, ::-1])[(np.abs(ar) > 1e-9) & shapely.contains_xy(k, c[:, 0], c[:, 1])]; A, B, C = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; ar = cross2(B - A, C - A); turn = np.sum(ar) < 0; T = T[:, ::-1] if turn else T; flat = (-ar if turn else ar) <= 1e-10; o = np.cumsum([0] + [len(r) for r in R])      # all triangles keep the sense they have on the mesh lines; flat = three points on (nearly) one line of the chart: no area there, but one on the curved skin; mend() swaps them away
                 # triangles that face the wrong way in space (long and thin, where the chart sees the surface at a flat angle): split their longest edge, drop what stays thin
                 P, N = s.eval(lat.ch, Q); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * (-1 if lat.ch == "w" else 1); E3 = np.linalg.norm(P[T] - P[np.roll(T, -1, 1)], axis=2); hgt = np.linalg.norm(f, axis=1) / np.maximum(E3.max(1), 1e-9); fl = (np.sum(f * N[T].sum(1), 1) <= 0) & ~flat; w = np.nonzero(fl & (hgt > 2 * tol))[0]
                 if not len(w) or t > 6:
@@ -527,7 +532,8 @@ class Shell:
                 for q in w:
                     j = int(np.argmax(E3[q])); a, b = sorted((int(T[q, j]), int(T[q, (j + 1) % 3]))); i = int(np.searchsorted(o, a, "right")) - 1
                     if i < len(R) and b < o[i + 1] and (b - a == 1 or (a == o[i] and b == o[i + 1] - 1)): add[i][(a if b - a == 1 else b) - o[i]] = (Q[a] + Q[b]) / 2
-                    else: new.append((Q[a] + Q[b]) / 2)
+                    else:                                           # beside the edge, away from the third corner: three points on one line of the chart would leave a hole in the curved skin
+                        e = Q[b] - Q[a]; m = (Q[a] + Q[b]) / 2; h = m + np.array((-e[1], e[0])) * (.01 if cross2(e, Q[int(T[q, (j + 2) % 3])] - Q[a]) <= 0 else -.01); new.append(h if shapely.contains_xy(p, *h) else m)
                 R = [np.array([z for x, y in enumerate(r) for z in ([y, d[x]] if x in d else [y])]) for r, d in zip(R, add)]; W = [lat.uv(r) for r in R]
                 if new: new = np.unique(np.round(new, 6), axis=0); G = np.concatenate([G, new]); I = np.concatenate([I, lat.uv(new)])
             return Q, T, o, R, W, G, I
@@ -570,7 +576,7 @@ class Shell:
     def skin(s, k, ch, g, m, pts=None, off=0.0, lip=None, lipm=None, open_=None, flip=False, tint=None, h=.03, tol=6e-4, ang=8.0, lmax=.25, out=False, bend=None):
         """panel(s) g (shapely, chart coordinates) of material m, `off` metres above the surface. lip = (r, d): edge rounded with r and turned in by d; open_(uv of edge middles) -> edges that stay open; out = rim stands up from the surface below (raised part)"""
         for p in polys(g):
-            Q, T, R = s.lmesh(pts, p, tol) if isinstance(pts, Lattice) else s.mesh(ch, p, np.zeros((0, 2)) if pts is None else pts, h, tol, ang=ang, lmax=lmax, bend=bend); P, N = s.eval(ch, Q); P = P + N * off; fl = (ch == "w") != flip    # the wall chart is left-handed seen from outside
+            Q, T, R = s.lmesh(pts, p, tol) if isinstance(pts, Lattice) else s.mesh(ch, p, np.zeros((0, 2)) if pts is None else pts, h, tol, ang=ang, lmax=lmax, bend=bend); k.gaps += gaps(T, R) if len(T) else 0; P, N = s.eval(ch, Q); P = P + N * off; fl = (ch == "w") != flip    # the wall chart is left-handed seen from outside
             k.raw(m, P, -N if flip else N, T[:, ::-1] if fl else T, uv=Q, tint=tint)
             if lip is None: continue
             r, d = lip
