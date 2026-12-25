@@ -1,11 +1,19 @@
 // Light from the sky and from lamps (engine/crates/rt-core/src/{sky/mod,light}.rs)
 export const light = /* wgsl */ `
-// ---------------------------------------------------------------- everything far away: one picture, half of its rows within 12 degrees of the horizon
+// ---------------------------------------------------------------- everything far away: a picture, half of its rows within 12 degrees of the horizon. The eye looks at the sky through a graduated filter
+// (render/sky.js SKY_LIGHT), surfaces are lit without it: a second, smaller picture
 const BAND = 0.20943951;
-fn sky_at(d: vec3f) -> vec3f {
+fn sky_look(d: vec3f, first: f32, rows: f32) -> vec3f {
   let az = fast_atan2(d.z, d.x); let el = fast_atan2(d.y, length(d.xz)); let a = abs(el);
   let t = select(0.5 + 0.5 * (a - BAND) / (PI / 2.0 - BAND), 0.5 * a / BAND, a < BAND);
-  return textureSampleLevel(sky_map, sky_smp, vec2f(fract(az / TAU), 0.5 + 0.5 * t * sgn(el)), 0.0).rgb * S.sky_scale;
+  let y = first + clamp((0.5 + 0.5 * t * sgn(el)) * rows, 0.5, rows - 0.5);
+  return textureSampleLevel(sky_map, sky_smp, vec2f(fract(az / TAU), y / (S.sky_rows.x + S.sky_rows.y)), 0.0).rgb * S.sky_scale;
+}
+/// lit: 0 seen directly or in a mirror, 1 light for a surface, between them for reflections that are partly both
+fn sky_at(d: vec3f, lit: f32) -> vec3f {
+  let two = S.sky_rows.y > 0.0; var c = vec3f(0.0);
+  if (lit < 1.0 || !two) { c = sky_look(d, 0.0, S.sky_rows.x); if (!two || lit <= 0.0) { return c; } }
+  return mix(c, sky_look(d, S.sky_rows.x, S.sky_rows.y), lit);
 }
 const ENV_W = 256u; const ENV_H = 128u;
 fn cdf(at: u32, i: u32) -> f32 { return table_float(S.at_env + at, i); }

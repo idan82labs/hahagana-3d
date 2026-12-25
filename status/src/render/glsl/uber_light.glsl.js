@@ -285,8 +285,9 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
     #endif
   #endif
   if (n.y < -.2) E = mix(E, groundRadiance(p, normalize(vec3(n.x, min(n.y, -.5), n.z)), .8) * PI, .85 - .85 * smoothstep(-.9, -.2, n.y)); // soffits see the paving below them, not the far soil of the sky model
+  vec3 thrown = vec3(0.);
   #if QUALITY >= 1
-  E += facadeGlints(p, n); // sunlight thrown back by the coated facades (glass_caustics.glsl.js)
+  thrown = facadeGlints(p, n); // sunlight thrown back by the coated facades (glass_caustics.glsl.js). The rays of the gather do not find it, so it goes with the lamps
   #endif
   E *= ao; vec3 o = vec3(max(.45 + .55 * n.y, .25));
   #if QUALITY >= 1
@@ -295,7 +296,7 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
     float w = .02 + .35 * dot(k.zw, k.zw); o = vec3(lampSide(n, k.xy, .06), lampSide(n, k.zw, w), lampSide(n, k.zw * .45, .2 * w));
     lampBehind = lampSum(m, hgt, vec3(lampSide(-n, k.xy, .06), lampSide(-n, k.zw, w), lampSide(-n, k.zw * .45, .2 * w))) * ao; }
   #endif
-  rtfxLamp = lampSum(m, hgt, o) * ao;
+  rtfxLamp = (lampSum(m, hgt, o) + thrown) * ao;
   if (uLampA.z > .01) { vec3 B = balconyLight(vLoc, vIds.z, n) * (uLampA.z * ao); // what stands on deck and tables shades them
     if (B.r > 0. && n.y > .3 && uFurnOn[clamp(vIds.z, 0, 11)] > .5) B *= 1. - .8 * (vLoc.y < .06 ? floorShade(vLoc.xz, vIds.z, length(uCamPos - vW) * uPixelAngle) : standingShade(vLoc.xz, vLoc.y + .012, vIds.z)); rtfxLamp += B; }
   #ifdef VOLUME
@@ -442,7 +443,11 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
 #endif
   { float sv;
   #if defined(LIGHTMAP) && !defined(INTERIOR)
-    if (mapped()) { E = bakedLight(s.N, s.Ng, max(uLampB.x, uLampA.z)) * bmao; sv = 1.; rtfxLamp = lmLamp; lao = bmao; } else
+    if (mapped()) { vec3 g = vec3(0.);
+    #if QUALITY >= 1
+      g = facadeGlints(vW, s.N); // the light maps leave out what the facades throw back
+    #endif
+      E = (bakedLight(s.N, s.Ng, max(uLampB.x, uLampA.z)) + g) * bmao; sv = 1.; rtfxLamp = lmLamp + g; lao = bmao; } else
   #endif
     { E = outdoorLight(vW, s.N, 1., sv) * mao; }
     float plain = s.metal > .3 ? 0. : smoothstep(.68, .8, s.own.x); /* matt things do without the image of the building; the material decides, not the texel */ Lr = vec3(0.);

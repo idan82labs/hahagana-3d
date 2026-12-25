@@ -76,5 +76,23 @@
   "what_is_missing": "The author of objects.json names errors of 0.7 to 3 m: cemetery, strip at the main road, railway workshop, end of Bar Yehuda",
   "what_we_assumed": "Left as they are, because houses, vehicles and trees of the other parts stand on the same ground model; a check on the drone panorama gives 0.5 to 2 m too high along Bar Yehuda",
   "confidence": 0.6
+ },
+ {
+  "item": "Look of the far trees",
+  "what_is_missing": "No photographs of single trees in side view",
+  "what_we_assumed": "32 drawn portraits of eight species; share of leaf (.74 to .86, date palms .6), gaps between the clumps and visible trunks chosen after the drone photographs of the woods around the plot",
+  "confidence": 0.6
+ },
+ {
+  "item": "Trees on the crests and slopes of the far hills",
+  "what_is_missing": "Single trees beyond 1.5 km are not counted",
+  "what_we_assumed": "About 9000 trees on the crest lines seen from the building, where the satellite shows woods; the slopes between carry a pattern of crowns 6.5 m wide",
+  "confidence": 0.5
+ },
+ {
+  "item": "Light of the street lamps towards the side",
+  "what_is_missing": "Types of the lamps are not known",
+  "what_we_assumed": "160 to 440 cd towards the horizon as for modern lamps that are cut off at the side; beyond 1.2 km every eighth stands for an old lamp or a floodlight (2 to 4 kcd); dark poles on the main roads, galvanised ones in the side streets",
+  "confidence": 0.4
  }
 ]

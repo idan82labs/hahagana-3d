@@ -35,7 +35,7 @@ void main() {
 }`;
 function glowMesh(cap) {
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const at = {}; for (const k of ['iPos', 'iDir', 'iCol']) { at[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); }
-  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'signal-glow', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: GLOW_V, fragmentShader: GLOW_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ConstantAlphaFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, blendAlpha: .25 }));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'signal-glow', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: GLOW_V, fragmentShader: GLOW_F, transparent: true, depthWrite: true /* keeps the glass behind it off: drawn over it, the red lens of a tail lamp would turn an amber indicator red */, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ConstantAlphaFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, blendAlpha: .25 }));
   m.frustumCulled = false; m.renderOrder = 6; m.layers.set(LAYER.OPAQUE); m.name = 'signals'; m.userData = { depthMaterial: null, shadowMaterial: null, dynamic: true }; m.matrixAutoUpdate = false;
   return { mesh: m, at, put(i, x, y, z, r, fx, fz, kind, wide) { at.iPos.array.set([x, y, z, r], i * 4); at.iDir.array.set([fx, fz, kind, wide], i * 4); }, light(i, c, on) { const a = at.iCol.array; i *= 4; a[i] = c[0]; a[i + 1] = c[1]; a[i + 2] = c[2]; a[i + 3] = on ? 1 : 0; }, flush(n, all) { g.instanceCount = n; at.iCol.needsUpdate = true; if (all) at.iPos.needsUpdate = at.iDir.needsUpdate = true; } };
 }
@@ -83,8 +83,13 @@ void main() { // lies on the plane of the road; only its depth is drawn closer t
 const SHADE = /* glsl */`flat in vec4 vP, vB, vT, vL, vNear, vNext; uniform sampler2D uOutTex; uniform vec4 uOutXf; uniform vec3 uOutCol[3]; layout(location=0) out vec4 o; const float UNDER = .24, FLOOR = .19; // underside as the sun and as the sky see it
 #define SUNNY (uSunE.y > .5 && uSunDir.y > .02)
 mat3 frame() { float c = cos(vP.w), s = sin(vP.w); return mat3(c, 0., s, 0., 1., 0., -s, 0., c); } // world -> car (x right, y up, z back)
-/** length of the way through a box, negative = missed */
-float through(vec3 p, vec3 d, vec3 lo, vec3 hi) { vec3 a = (lo - p) / d, b = (hi - p) / d, n = min(a, b), f = max(a, b); float t0 = max(max3(n), 0.), t1 = min(f.x, min(f.y, f.z)); return t1 - t0; }
+/** length of the way through a box whose four upright edges are cut off (c along either side), negative = missed */
+float through(vec3 p, vec3 d, vec3 lo, vec3 hi, float c) {
+  vec3 a = (lo - p) / d, b = (hi - p) / d, n = min(a, b), f = max(a, b); vec2 q = p.xz - .5 * (lo.xz + hi.xz), s = vec2(q.x + q.y, q.x - q.y), w = vec2(d.x + d.z, d.x - d.z), L = vec2(.5 * (hi.x - lo.x + hi.z - lo.z) - c);
+  w = mix(w, vec2(1e-5), lessThan(abs(w), vec2(1e-5))); vec2 u = (-L - s) / w, v = (L - s) / w, g = min(u, v), k = max(u, v);
+  return min(min(f.x, min(f.y, f.z)), min(k.x, k.y)) - max(max(max3(n), max(g.x, g.y)), 0.);
+}
+#define CUT (vB.w < 1.95 ? .32 : .12) // a car has round corners, a van hardly any
 /** share of the open sky that a plate one unit above the point hides, from straight above it to its corner q; odd in both */
 float corner(vec2 q) { vec2 r = 1. / sqrt(1. + q * q); return (q.x * r.x * atan(q.y * r.x) + q.y * r.y * atan(q.x * r.y)) * .1591549; }
 /** share of a lamp at the way d from the origin that an upright round post hides: from a to b, r thick */
@@ -99,7 +104,7 @@ float lampLeft(vec4 l, vec3 p, vec3 W, mat3 R, vec4 m, float all) {
   if (l.w <= 0.) return 1.; vec3 d = l.xyz - W; float T = dot(d, d), e = min(l.w / (T * T), m.r), hid; vec2 from = W.xz - vP.xz; d = R * d; d.y += d.z * vL.x - d.x * vL.y;
   if (vT.w == 1.) { float y = p.y; hid = max(post(d, vec3(-p.x, .06 - y, -p.z), .5 * vB.w - y, .12), post(d, vec3(-p.x, .5 * vB.w - y, -p.z), vB.w - .17 - y, .19)); }
   else if (vT.w == 3.) hid = plate(d, p.xz, vB.z - p.y, vB.xy);
-  else { vec3 u = normalize(d + vec3(1e-4)); float a = max(through(p, u, vec3(-vB.x, UNDER, -vB.y), vB.xzy), through(p, u, vec3(-vT.x, vB.z - .02, -vT.z - vT.y), vec3(vT.x, vB.w, -vT.z + vT.y)) * .85); hid = smoothstep(0., .12 + .03 * length(p), a); }
+  else { vec3 u = normalize(d + vec3(1e-4)); float a = max(through(p, u, vec3(-vB.x, UNDER, -vB.y), vB.xzy, CUT), through(p, u, vec3(-vT.x, vB.z - .02, -vT.z - vT.y), vec3(vT.x, vB.w, -vT.z + vT.y), CUT) * .85); hid = smoothstep(0., .12 + .03 * length(p), a); }
   return 1. - hid * (1. - smoothstep(3.5, 5., length(from) - length(vB.xy))) * e * luma(uOutCol[0]) * uLampB.x / all;
 }
 /** x: light without the sun left at p, y: sun left. p, d = way to the sun: in the frame of the car (made level first), up = how far the surface looks up */
@@ -112,8 +117,8 @@ vec2 shade(vec3 p, vec3 W, mat3 R, vec3 d, float up, out bool body) {
   if (vT.w == 1.) { h = length(p.xz); r.x = lamps * (1. - saturate(up) * (.72 * exp(-sq(h / .28)) + .15 * exp(-sq(h / .75))) * (1. - smoothstep(.03, .14, abs(p.y))) * (1. - smoothstep(.7, 1., h))); return r; } // legs and body over the pavement; what the sun does, the cascades know
   vec3 q = abs(vec3(p.x, p.y - (UNDER + vB.w) * .5, p.z)) - vec3(vB.x, (vB.w - UNDER) * .5, vB.y); body = max3(q) < .06; float e = max(q.x, q.z);
   if (h > .02 && e < .6) { vec2 u = vec2(vB.x - p.x, vB.x + p.x) / h, v = vec2(vB.y - p.z, vB.y + p.z) / h; r.x = 1. - .96 * saturate(up) * (corner(vec2(u.x, v.x)) + corner(vec2(u.y, v.x)) + corner(vec2(u.x, v.y)) + corner(vec2(u.y, v.y))) * (1. - smoothstep(.3, .6, e)); }
-  if (!body) r.x *= lamps;
-  if (SUNNY && vT.w == 0.) { float a = max(through(p, d, vec3(-vB.x, UNDER, -vB.y), vB.xzy), through(p, d, vec3(-vT.x, vB.z - .02, -vT.z - vT.y), vec3(vT.x, vB.w, -vT.z + vT.y)) * .85), soft = .05 + .012 * length(p); r.y = 1. - smoothstep(0., soft * 2.5, a) * smoothstep(.02, .09, uSunDir.y); }
+  if (!body) r.x = max(r.x * lamps, .045); // the lit road beside it sends some light under the car and back
+  if (SUNNY && vT.w == 0.) { float a = max(through(p, d, vec3(-vB.x, UNDER, -vB.y), vB.xzy, CUT), through(p, d, vec3(-vT.x, vB.z - .02, -vT.z - vT.y), vec3(vT.x, vB.w, -vT.z + vT.y), CUT) * .85), soft = .05 + .012 * length(p); r.y = 1. - smoothstep(0., soft * 2.5, a) * smoothstep(.02, .09, uSunDir.y); }
   return r;
 }`;
 const CAST_F = /* glsl */`${COMMON}${SHADE}
@@ -143,7 +148,7 @@ function shadeMeshes(cap, U) {
 export async function createTraffic(ctx) {
   const { assets, scene, instancer, pipeline, renderer } = ctx, [data, cat] = await Promise.all([assets.jsonOpt('data/site/traffic.json'), assets.jsonOpt('data/vehicles.json', {})]); if (!data?.paths?.length) return null;
   const sim = createSim(data, { count: CARS[ctx.quality.name] ?? 24 }), V = sim.vehicles, N = V.length, opening = V.map(w => ({ ...w })), defs = ctx.matDefs?.materials || ctx.matDefs || {};
-  const light = (k, hex, knits) => { const e = defs[k]?.emit || {}, c = new THREE.Color(e.color || hex), q = e.knits || knits; return [c.r * q, c.g * q, c.b * q]; }, RED = light('signal_red', '#ff2413', 9), AMBER = light('signal_amber', '#ff9d14', 9), GREEN = light('signal_green', '#17e08a', 8), BRAKE = [7, .28, .1], TURN = [6.5, 2.1, .12], HEAD = light('headlight', '#ffcb91', 30);
+  const light = (k, hex, knits) => { const e = defs[k]?.emit || {}, c = new THREE.Color(e.color || hex), q = e.knits || knits; return [c.r * q, c.g * q, c.b * q]; }, RED = light('signal_red', '#ff2413', 9), AMBER = light('signal_amber', '#ff9d14', 9), GREEN = light('signal_green', '#17e08a', 8), BRAKE = [7, .1, .04], TURN = [6.5, 2.1, .12], HEAD = light('headlight', '#ffcb91', 30);
 
   // ---- the vehicles: one item each, the bus in two halves which bend at the joint
   const items = []; for (const w of V) {

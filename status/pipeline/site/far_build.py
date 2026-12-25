@@ -70,13 +70,14 @@ def lights(T, masts=False):
     from shapely.geometry import LineString
     from far_ground import URBAN
     from shapely import STRtree, points
-    P = []; rng = np.random.default_rng(8); town = STRtree([g for k, t, g in geo()["area"] if k in URBAN])
+    from scipy.spatial import cKDTree
+    P = []; rng = np.random.default_rng(8); town = STRtree([g for k, t, g in geo()["area"] if k in URBAN]); homes = cKDTree([g.centroid.coords[0] for t, g in geo()["building"]])
     for t, p in geo()["road"]:
         h = t["highway"]; d = np.hypot(*(p - CENTRE).T).min()
         if h in ("track", "service", "busway") and d > 700 or h == "track" or t.get("lit") == "no" or d > 12000: continue
         big = h in ("motorway", "trunk", "primary", "secondary", "motorway_link", "trunk_link", "primary_link"); step = (42 if big else 33) * (1 if d < 3000 else 1.7 if d < 6000 else 2.6 if big else 4); L = LineString(p); w = width(t)[0] / 2 + .8
         S_ = np.arange(step * rng.random(), L.length, step)
-        if not big and t.get("lit") != "yes" and len(S_): i, _ = town.query(points([L.interpolate(s).coords[0] for s in S_]), predicate="within"); S_ = S_[np.unique(i)]   # no lamps in the woods and fields
+        if not big and t.get("lit") != "yes" and len(S_): q = np.array([L.interpolate(s).coords[0][:2] for s in S_]); k = homes.query_ball_point(q, 60, return_length=True) >= 5; k[town.query(points(q), predicate="within")[0]] = True; S_ = S_[k]   # no lamps in the woods and fields
         for s in S_:
             a, b = np.array(L.interpolate(s).coords[0]), np.array(L.interpolate(min(L.length, s + 1)).coords[0]); v = b - a; n = np.hypot(*v); v = np.array([-v[1], v[0]]) / n if n > .1 else np.array([0, 1.]); q = a + v * w * (1 if int(s / step) % 2 or big else -1); P.append((*q, *((13.5, 2.2) if t.get("ref") == "75" else (11., 1.6) if big else (7.5, .8))))
     from far_ground import extra, to_b

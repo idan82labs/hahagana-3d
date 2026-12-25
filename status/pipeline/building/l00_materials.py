@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Finishes of the ground floor -> data/materials.d/building_l00.json, then tools/merge-materials.mjs.
-`target` is the mean colour a surface should have; `color` = target / mean of the set (linear), because most sets hold grey modulation only."""
-import json, math, re, subprocess
+`target` is the mean colour a surface should have; `color` = target / mean of the set (linear), because most sets hold grey modulation only.
+usage: l00_materials.py [--all | id ...]   rows in data/ are often tuned by hand: one that exists is written again only when it is named, or all of them with --all."""
+import json, math, re, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SETS = json.loads((ROOT / "pipeline/textures/int/sets.json").read_text())
@@ -49,7 +50,7 @@ add("bld_stone_wall", "#d3c5b9", "stone_beige", .63, rt=.4, spec=.5, flags=["sto
 add("bld_door_hall", "#8f8981", "microtex", .5, tile=.4, nrm=.5, spec=.45, detail=False, **cloud(0))
 add("bld_stone_dark", "#37312c", "stone_beige", .30, rt=.3, nrm=.6, spec=.5, flags=["stochastic"], grain=True, **cloud(.15, .10))
 # goods
-add("bld_glass_amber", "#7a3f10", rough=.03, spec=1); add("bld_glass_green", "#1f3a20", rough=.03, spec=1); add("bld_glass_clear", "#c3cdc8", rough=.03, spec=1)
+add("bld_glass_amber", "#7a3f10", rough=.03, spec=1, cr=.03); add("bld_glass_green", "#1f3a20", rough=.03, spec=1, cr=.03); add("bld_glass_clear", "#c3cdc8", rough=.03, spec=1, cr=.03)
 add("bld_label", "#ffffff", rough=.7, spec=.4, **cloud(0)); add("bld_bread", "#ffffff", rough=.8, spec=.35, sheen=.1, **cloud(0)); add("bld_wicker", "#b98d55", "rope_beige", .85, spec=.35, **cloud(0))
 # light
 add("bld_led_shop", "#fff1d8", rough=.5, emit=led("#ffc574", 5.0, "retail")); add("bld_backlit_amber", "#e0a45c", rough=.6, spec=.4, emit=led("#ff8a2a", .05, "retail")); add("bld_backlit_white", "#ffffff", rough=.6, spec=.4, emit=led("#ffe9cc", .5, "retail"))
@@ -63,5 +64,8 @@ paint = lambda id, c, r=.85: add(id, c, "paint_roller", r, nrm=.45, spec=.4, **c
 paint("bld_ceiling_dark", "#322e2a", .9); paint("bld_paint_cream", "#e6d9c3"); paint("bld_plaster_beige", "#e4dccf", .88); paint("bld_paint_ink", "#262a30", .8); paint("bld_paint_blush", "#d9b3a0", .85); paint("bld_paint_gallery", "#f0eee9", .88)
 
 if __name__ == "__main__":
-    f = ROOT / "data/materials.d/building_l00.json"; txt = '{\n"_doc": "Finishes of the ground floor (lobby, lifts, shops), written by pipeline/building/l00_materials.py",\n' + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}" for k, v in M.items()) + "\n}\n"
+    f = ROOT / "data/materials.d/building_l00.json"; old = json.loads(f.read_text()) if f.exists() else {}; old.pop("_doc", None)
+    for k in [k for k in M if k in old and M[k] != old[k]]:
+        w = "--all" in sys.argv or k in sys.argv; print(f"{k}:", ", ".join(f"{q} {old[k].get(q)} -> {M[k].get(q)}" for q in dict.fromkeys([*old[k], *M[k]]) if old[k].get(q) != M[k].get(q)), "| written" if w else "| kept as it is in data/"); M[k] = M[k] if w else old[k]
+    M = {**M, **{k: v for k, v in old.items() if k not in M}}; txt = '{\n"_doc": "Finishes of the ground floor (lobby, lifts, shops), written by pipeline/building/l00_materials.py",\n' + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}" for k, v in M.items()) + "\n}\n"
     f.write_text(txt); print(len(M), "materials"); r = subprocess.run(["node", str(ROOT / "tools/merge-materials.mjs")], capture_output=True, text=True); print(re.sub(r"\|.*", "", r.stdout).strip(), r.stderr[-300:])

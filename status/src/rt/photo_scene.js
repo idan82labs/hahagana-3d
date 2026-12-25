@@ -26,7 +26,7 @@ export function collect(ctx) {
   const table = T.texture.image, wide = table.width * 4, value = (i, k) => table.data[i * wide + k], W = M.uniforms.uWear.value, tones = M.uniforms.uOffData.value.image;
   return {
     /** material table of the shaders (32 numbers per row), wear (uWear), colour of the lamps of every office: 128 numbers per row, from 48 on */ table: { data: table.data, wide, wear: W.y, smudge: W.x > -.5, units: W.w > .5 }, tones: { data: tones.data, wide: tones.width * 4 },
-    rows: [...T.ids], defs: T.defs, /** strength of the large stains in colour and roughness, share of the rain that stays, flags: as in the material table of the shaders */ macro: T.ids.map((_, i) => [value(i, 24), value(i, 25), value(i, 28), value(i, 17)]), palette: { data: pal.data, width: pal.width, count: pal.height }, offices: offices.data, lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], levelY: Array.from(M.uniforms.uLevelY.value), open: Array.from(M.uniforms.uLevelOpen.value), mask: Array.from(I?.levelMask || []),
+    rows: [...T.ids], defs: T.defs, /** strength of the large stains in colour and roughness, share of the rain that stays, flags: as in the material table of the shaders */ macro: T.ids.map((_, i) => [value(i, 24), value(i, 25), value(i, 28), value(i, 17)]), palette: { data: pal.data, width: pal.width, count: pal.height }, offices: offices.data, lamps: [...G.uLampA.value.toArray(), ...G.uLampB.value.toArray()], levelY: Array.from(M.uniforms.uLevelY.value), /** joint lines of the clad walls */ seam: (M.uniforms.uSeam?.value || []).flatMap(v => v.toArray()), open: Array.from(M.uniforms.uLevelOpen.value), mask: Array.from(I?.levelMask || []),
     outlines: M.light.outlines, wet: G.uWet.value, foliage: ctx.quality.foliage ?? 1, glass: glass?.types || {}, blinds: own && { office: own.uBlindTex.value.image.data, plan: own.uPlanTex.value.image.data }, meshes,
     assets: assets.map(a => ({ path: a.path, ready: a.state === 'ready', hx: a.hx, hy: a.hy, hz: a.hz, cy: a.cy, r: a.r, border: a.border, stretch: a.stretch, plant: a.plant, emit: !!a.emit, lods: a.lods.map(l => l.ranges.map(r => ({ page: pages.indexOf(r.page), start: r.start / 4, count: r.count }))) })),
     handles: [...(I?.handles || [])].filter(h => h.visible || h.light).map(h => ({ office: h.office, level: h.level, inside: h.inside, dynamic: !!h.dynamic, visible: h.visible, parts: [...h.parts].map(([a, list]) => [at.get(a), list]) })),
@@ -88,7 +88,7 @@ const LOD = [.05, .012, .0015], BEHIND_GLASS = 1 / .45, BACKING = [.03, .052, .0
  * view: { world, proj (matrices of the camera, 16 numbers each), height (pixels) }; options: { triangles: limit of different triangles, coarser: fixed factor for the detail of the furniture instead (tests), around: as fine in all directions, for a camera that will turn }
  * head: { materials (text), rows (text), glass, meshes, chunks: [[from, to]], sets, stats }; a mesh = { c: chunk, v, t, m, p, x: [offset, elements] in it } with the arrays of Tracer.add_mesh / add_instances
  */
-export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false, app = false } = {}) {
+export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false, app = false, /** false: cars that drive stay out */ moving = true } = {}) {
   const V = viewOf(view), { eye } = V, pixel = 2 * V.tan / view.height, stats = { meshes: 0, instances: 0, unique: 0, total: 0, blinds: 0, lamps: 0, coarse: 1 };
   const isIn = (l, x, y) => l >= 0 && l < 11 && !!S.outlines[l] && inPoly(S.outlines[l], x, y);
   const here = storeyOf(eye, S.levelY, S.outlines);
@@ -156,7 +156,7 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
   const lodRows = new Map(), rowsOf = (a, l) => lodRows.get(`${a}|${l}`);
   function choose(count) { // count: only add up the triangles
     const used = new Set(); let sum = 0; for (const h of S.handles) {
-      const lv = h.level; if (lv >= 0 && S.mask.length && !S.mask[lv]) continue; const base = lv >= 0 ? S.levelY[lv] : 0, flags = S.offices[h.office * 4 + 2]; if (h.office && flags & 2) continue;
+      const lv = h.level; if (h.dynamic && !moving || lv >= 0 && S.mask.length && !S.mask[lv]) continue; const base = lv >= 0 ? S.levelY[lv] : 0, flags = S.offices[h.office * 4 + 2]; if (h.office && flags & 2) continue;
       for (const [ai, list] of h.parts) {
         const a = S.assets[ai]; if (!a?.ready || !a.lods.length || (!h.visible && !a.emit)) continue;
         for (const it of list) {
@@ -239,7 +239,7 @@ export function* pack(S, view, { triangles = 1.2e6, coarser = 0, around = false,
   /** rows of the shaders for this scene: third column = where the thing stands, then the rows with the colours of the copies behind all others */
   function realRows() {
     const T = S.table, more = new Map(), of = r => T.data.subarray(r * T.wide, r * T.wide + 32); for (const q of rows) if (q.app) { const v = of(q.app[0])[18]; if (v > 7.5 && !more.has(v)) more.set(v, rows.length + more.size); }
-    const o = new Float32Array((rows.length + more.size) * 32); rows.forEach((q, i) => { if (!q.app) return; const [r, at] = q.app, d = i * 32, s = of(r); o.set(s, d); o.set([at, 1, 0, 0], d + 8); if (s[18] > 7.5) o[d + 18] = 8 + more.get(s[18]); if (!T.units) o[d + 29] = Math.floor(s[29] / 32768) * 32768; }); for (const [v, i] of more) o.set(of(Math.round(v) - 8), i * 32); return { app: o, wear: T.wear, levels: [...S.levelY] };
+    const o = new Float32Array((rows.length + more.size) * 32); rows.forEach((q, i) => { if (!q.app) return; const [r, at] = q.app, d = i * 32, s = of(r); o.set(s, d); o.set([at, 1, 0, 0], d + 8); if (s[18] > 7.5) o[d + 18] = 8 + more.get(s[18]); if (!T.units) o[d + 29] = Math.floor(s[29] / 32768) * 32768; }); for (const [v, i] of more) o.set(of(Math.round(v) - 8), i * 32); return { app: o, wear: T.wear, levels: [...S.levelY], seam: S.seam };
   }
   // ---------------------------------------------------------------- description
   flush(); from = bytes; for (const q of meshes) { q.x = put(new Float32Array(q.items)); delete q.items; } if (bytes > from) chunks.push([from, bytes]); // the last chunk: where everything stands

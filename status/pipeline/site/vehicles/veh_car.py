@@ -250,7 +250,7 @@ class Car:
     def liner(s, k, W, holes, net=None, depth=.045):
         """inside of doors and pillars: without it one looks through the unseen backs of the panels at the street; short walls lead from it to the panes"""
         with k.ao(.5):
-            s.sh.skin(k, "w", W.difference(unary_union(holes)) if holes else W, "veh_cabin", net, off=-depth, flip=True, h=.10, tol=k.q(.004, .012), ang=k.q(25, 50), lmax=k.q(.5, 1.0))
+            s.sh.skin(k, "w", W.difference(unary_union(holes)) if holes else W, "veh_cabin", net, off=-depth, flip=True, h=k.q(.10, .16), tol=k.q(.004, .020), ang=k.q(25, 80), lmax=k.q(.5, 1.4))
             if k.L == 0:
                 for g in holes:
                     if g.difference(W).area < 2e-4: s.recess(k, "veh_cabin", g, [(0, .004), (0, depth + .002)], .16, .004)
@@ -291,7 +291,7 @@ class Car:
                     with k.ao(.45): s.recess(k, "car_trim", g, [(.001, .002), (.009, d)], .10, .0035); sh.skin(k, "w", g.buffer(-.007), "car_trim", None, off=-d, **T)
                     for u in v["bulbs"]: p, nn = (a[0] for a in sh.eval("w", s.chart([u[0]]))); projector(k, p - nn * .012 - np.array((0, .010, 0)), (.10, 1, -.02), u[1], "headlight" if len(u) < 3 else u[2], square=v.get("square", 2.0), ring=v.get("ring", "chrome"))
                     for w in v.get("drl", ()): c = s.chart(w["at"]); sh.strip(k, "w", flow(c, .02) if len(c) > 2 else c, w.get("r", .006) * 2.0, "veh_drl", -.008, h=.015, tol=.003, tint=(.70, .73, .76))
-                    sh.skin(k, "w", g, "veh_lens", None, off=-.0015, **T)
+                    sh.skin(k, "w", g, "veh_lens", s.GW, off=-.0015, **T)
             if kind == "tail":
                 li = v.get("light", ())
                 if L == 0:
@@ -314,10 +314,12 @@ class Car:
                         k.sweep(P - N * .011, [(-h, -.003), (-h * .8, .0035), (-h * .3, .0058), (h * .3, .0058), (h * .8, .0035), (h, -.003)], "veh_tail_guide", shut=False, up=N, angle=60)
                 else:
                     with k.ao(.7): s.recess(k, "veh_tail", g, [(.001, .002), (.008, .030)], .10, .0035); sh.skin(k, "w", g.buffer(-.006), "veh_tail", None, off=-.030, **T)
-                    for w in li: c = s.chart(w["at"]); c = flow(c, .025) if len(c) > 2 else c; sh.strip(k, "w", c, w["w"] * 1.5, "veh_chrome_soft", -.014, h=.015, tol=.003, tint=(.75, .75, .77)); sh.strip(k, "w", c, w["w"], "veh_tail_guide", -.010, h=.015, tol=.003)
-                    sh.skin(k, "w", g, "veh_lens_red", None, off=-.0015, **T)
-                    for w in v.get("white", ()): sh.skin(k, "w", s.poly(w, .006).intersection(g), "veh_white_lens", None, off=.0015, **T)
-                    for w in v.get("amber", ()): sh.skin(k, "w", s.poly(w, .006).intersection(g), "veh_amber", None, off=.0015, **T)
+                    for w in li:                                    # the coarse cover cuts the bends by up to 12 mm: light guides behind it would come through in white. Here they lie on top, in the red they have through the cover
+                        c = s.chart(w["at"]); c = flow(c, .025) if len(c) > 2 else c; t = unit(np.gradient(c, axis=0)); o = np.stack([-t[:, 1], t[:, 0]], 1) * w["w"] / 4; wide = w["w"] > .04
+                        for e in (c - o, c + o) if wide else (c,): sh.strip(k, "w", e, w["w"] / (2 if wide else 1), "veh_tail_guide", .003, h=.015, tol=.0015, tint=(.70, .045, .035))
+                    sh.skin(k, "w", g, "veh_lens_red", s.GW, off=-.0015, **T)
+                    for w in v.get("white", ()): sh.skin(k, "w", s.poly(w, .006).intersection(g), "veh_white_lens", s.GW, off=.003, **T)
+                    for w in v.get("amber", ()): sh.skin(k, "w", s.poly(w, .006).intersection(g), "veh_amber", s.GW, off=.003, **T)
     def flutes(s, k, g, depth, m, pitch=.016, h=.0045, tint=None):
         """upright ribs of a reflector in the chart polygon g, `depth` below the skin"""
         for g in polys(g):

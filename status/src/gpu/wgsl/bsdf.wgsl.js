@@ -54,8 +54,8 @@ fn bsdf_new(m: Look, ns: vec3f, ng: vec3f, wo: vec3f) -> Bsdf {
   if (m.sheen > 0.0) { esh = min(m.sheen * lobe(nov, (b.sheen_a - 0.3) / 0.7).w, 1.0); }
   let below = (1.0 - ec) * (1.0 - esh); let d = m.base * ((1.0 - m.metal) * (1.0 - max3(es)) * below);
   b.diff = d * (1.0 - m.trans) * m.dim; b.trans = d * m.trans + m.glow * below;
-  b.sheen = mix(vec3f(1.0), m.base / max(max3(m.base), 0.02), 0.55) * (m.sheen * (1.0 - ec));
-  var p = vec4f(ec * m.dim_c, lum(es) * below * m.dim_s, lum(b.diff) + esh * (1.0 - ec), lum(b.trans)); let sum = p.x + p.y + p.z + p.w;
+  let fuzz = sqrt(max(m.base, vec3f(0.0))); b.sheen = fuzz * m.dim * (m.sheen * (1.0 - ec)); // what one fibre throws back: light in a cloth meets many of them, which squares it (uber_light.glsl.js)
+  var p = vec4f(ec * m.dim_c, lum(es) * below * m.dim_s, lum(b.diff) + esh * (1.0 - ec) * lum(fuzz), lum(b.trans)); let sum = p.x + p.y + p.z + p.w;
   if (sum > 0.0) { p /= sum; p = select(p, max(p, vec4f(0.05)), p > vec4f(0.0)); p /= p.x + p.y + p.z + p.w; } // small but peaked lobes need samples as well
   b.p = p; b.sigma = select(smoothstep(0.55, 0.95, rough) * 0.8, 0.0, m.metal > 0.5); b.spec_scale = comp * (below * m.dim_s); b.spec_albedo = es * (below * m.dim_s) + ec * m.dim_c; b.micro = m.micro; b.sun = vec4f(m.dim_c / max(m.dim, vec3f(0.01)), m.dim_c / max(m.dim_s, 0.01));
   return b;
@@ -92,7 +92,7 @@ fn bsdf_eval(b: Bsdf, wi_w: vec3f) -> Eval {
 }
 /// light from one direction reaches between the grains or it does not: no even dimming as for the light of a whole room (sun, uber_light.glsl.js)
 fn bsdf_sun(b: Bsdf, wi: vec3f) -> Eval {
-  if (b.micro >= 1.0) { return bsdf_eval(b, wi); } var q = b; q.diff *= b.sun.xyz; q.spec_scale *= b.sun.w; let e = bsdf_eval(q, wi); let k = clamp(dot(b.fr.n, wi) + 2.0 * b.micro * b.micro - 1.0, 0.0, 1.0);
+  if (b.micro >= 1.0) { return bsdf_eval(b, wi); } var q = b; q.diff *= b.sun.xyz; q.sheen *= b.sun.xyz; q.spec_scale *= b.sun.w; let e = bsdf_eval(q, wi); let k = clamp(dot(b.fr.n, wi) + 2.0 * b.micro * b.micro - 1.0, 0.0, 1.0);
   if (dot(wi, b.fr.n) <= 0.0) { return e; } return Eval(e.f * k, e.fd * k, e.pdf);
 }
 /// a direction for the way on; zero = none

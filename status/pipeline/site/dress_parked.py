@@ -57,8 +57,29 @@ def two_wheelers(done, notes):
     return out
 
 
+# in the middle of the view `rear`, where four of eight were the same silver saloon: place -> model, paint
+CHOSEN = {(48.8, 64.3): ("suv_b", 1), (50.5, 66.1): ("hatchback", 4), (67.0, 62.6): ("sedan_b", 2)}
+BESIDE = 10.0                                                                                                # metres: equal cars further apart are no twins
+
+
+def unlike(cars, fits):
+    """neighbours (the two nearest cars) never share model and colour: such a car is drawn again, if possible in the colour seen on the aerial picture. Its body stays where it stands and hardly grows, because people walk past it"""
+    C = np.array([q["c"] for q in cars]); D = [np.hypot(*(C - p).T) for p in C]; two = [[j for j in np.argsort(d)[:3] if j != i and d[j] < BESIDE][:2] for i, d in enumerate(D)]; near = [set(t) | {j for j, u in enumerate(two) if i in u} for i, t in enumerate(two)]
+    same = lambda i, n, v: any((cars[j]["n"], cars[j]["v"]) == (n, v) for j in near[i]); again, left = 0, []
+    for at, (n, v) in CHOSEN.items():
+        i = int(np.argmin(np.hypot(*(C - at).T))); cars[i].update(n=n, v=v, chosen=math.dist(C[i], at) < .6)
+    for i, q in enumerate(cars):
+        if q.get("chosen") or not same(i, q["n"], q["v"]): continue
+        r = rng(*q["c"], "unlike"); k = KIND[q["type"]]; w = np.array([b for _, b in k], float); W, L, _ = size(q["n"])
+        for t in range(120):
+            n = k[r.choice(len(k), p=w / w.sum())][0]; v = paint(n, q["seen"] if t < 40 else None, r); a, b, _ = size(n)
+            if a < W + .06 and b < L + .15 and not same(i, n, v) and fits(i, a, b): q.update(n=n, v=v); again += 1; break
+        else: left.append(q["c"])
+    return again, left
+
+
 def build():
-    out, rep, notes, done = [], Counter(), [], []; lanes = Area([(k, l.buffer(.95, cap_style="flat")) for k, l in PATHS.items() if k not in ("hw_se", "hw_nw", "rail")]); slope = 0
+    out, rep, notes, done, cars = [], Counter(), [], [], []; lanes = Area([(k, l.buffer(.95, cap_style="flat")) for k, l in PATHS.items() if k not in ("hw_se", "hw_nw", "rail")]); slope = 0
     for q in O["vehicles_parked"]:
         x, y = q["p"]; r = rng(x, y, "car"); k = KIND.get(q["type"])
         if k is None: rep["(" + q["type"] + ", no model)"] += 1; notes.append((q["type"], q["p"], q["variant"])); continue
@@ -67,8 +88,12 @@ def build():
         def ok(a, b): s = rect(a, b, rot, W, L); return not lanes.hit(s) and not HOUSE.hit(s) and not FENCES.hit(rect(a, b, rot, W, L, -.15)) and not OURS.contains(Point(a, b)) and all(not s.intersects(d) for d in done[-60:] + [d for d in done if d.distance(s) < 1])
         p = free_spot(x, y, ok, 1.2, .15)
         if p is None: rep["(no room)"] += 1; notes.append((q["type"], q["p"], "lane " + str(lanes.hit(rect(x, y, rot, W, L))) + ", house " + str(HOUSE.hit(rect(x, y, rot, W, L))) + ", fence " + str(FENCES.hit(rect(x, y, rot, W, L, -.15))))); continue
-        a = math.radians(rot); c = p; p = (p[0] + mid * math.sin(a), p[1] - mid * math.cos(a)); z, up, side, dz = seat(*p, rot, L); slope = max(slope, dz); v = paint(n, q["variant"], r); done.append(rect(*c, rot, W, L)); rep[n] += 1; rep["(shifted)"] += c != (x, y)
-        e = item(V(n), *p, z, rot, 1, v | 8)
+        cars.append(dict(c=p, rot=rot, type=q["type"], n=n, v=paint(n, q["variant"], r), seen=q["variant"])); done.append(rect(*p, rot, W, L)); rep["(shifted)"] += p != (x, y)
+    def fits(i, W, L): s = rect(*cars[i]["c"], cars[i]["rot"], W, L); return not lanes.hit(s) and not HOUSE.hit(s) and not FENCES.hit(rect(*cars[i]["c"], cars[i]["rot"], W, L, -.15)) and not any(s.intersects(d) for j, d in enumerate(done) if j != i)
+    rep["(drawn again beside its twin)"], left = unlike(cars, fits); notes += [("twin", c, "no other model or colour fits") for c in left]
+    for i, q in enumerate(cars):
+        n, rot, c = q["n"], q["rot"], q["c"]; W, L, mid = size(n); done[i] = rect(*c, rot, W, L); rep[n] += 1; a = math.radians(rot); p = (c[0] + mid * math.sin(a), c[1] - mid * math.cos(a)); z, up, side, dz = seat(*p, rot, L); slope = max(slope, dz)
+        e = item(V(n), *p, z, rot, 1, q["v"] | 8)
         if max(abs(up), abs(side)) > .4: e["tilt"] = [round(up, 1), round(side, 1)]
         out.append(e)
     two = two_wheelers(done, notes); out += two; rep["(two-wheelers)"] = len(two)

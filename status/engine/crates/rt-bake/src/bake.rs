@@ -19,7 +19,7 @@ use rt_core::material::{flag, Lamps, Material, MaterialTable};
 use rt_core::math::*;
 use rt_core::par;
 use rt_core::sampler::Sampler;
-use rt_core::scene::{BuildOptions, Scene, SceneBuilder};
+use rt_core::scene::{BuildOptions, Mesh, Scene, SceneBuilder};
 use rt_core::sky::{solar, Env, EnvOptions, Sun};
 use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
@@ -143,6 +143,38 @@ impl Stage {
                 p.add_storey_parts(&f, *ffl, &[], &if i == me { mine(&f) } else { vec!["*/lights".into()] })?;
             }
         }
+        // a stairwell goes on above and below: the lamps of the next storeys shine into it, and where the scene ends it is closed. Open, it would let the sky in
+        for w in wells(atlas) {
+            for i in [me.wrapping_sub(1), me + 1].into_iter().filter(|i| *i < list.len()) {
+                let file = status_dir().join(format!("data/instances/bld_{}.json", list[i].0));
+                let mut q = json(&file)?;
+                if let Some(v) = q["items"].as_array_mut() {
+                    v.retain(|i| {
+                        let p = nums(&i["p"]);
+                        i["id"].as_str().is_some_and(|s| s.starts_with("lamp")) && p.len() > 1 && p[0] > w[0] && p[1] > w[1] && p[0] < w[2] && p[1] < w[3]
+                    });
+                }
+                p.add_instances(&q, list[i].2)?;
+            }
+            let mut lid = |z: f32, down: bool| {
+                let id = p.builder.materials.resolve("concrete_light", None);
+                let mut m = Mesh { name: "end of the stairwell".into(), ..Default::default() };
+                let c = |x: f32, y: f32| b_to_world(vec3(x, y, z));
+                let mut q = [c(w[0] - 0.1, w[1] - 0.1), c(w[2] + 0.1, w[1] - 0.1), c(w[2] + 0.1, w[3] + 0.1), c(w[0] - 0.1, w[3] + 0.1)];
+                if down {
+                    q.reverse();
+                }
+                m.quad(id, q);
+                let i = p.builder.add_mesh(m);
+                p.builder.add_instance(i, Affine3A::IDENTITY);
+            };
+            if me + 2 < list.len() {
+                lid(list[me + 2].2 - 0.37, true);
+            }
+            if me > 1 {
+                lid(list[me - 1].2 - 0.34, false);
+            }
+        }
         let file = status_dir().join(format!("data/instances/bld_{}.json", atlas.level));
         if file.is_file() {
             let mut q = json(&file)?;
@@ -190,6 +222,21 @@ impl Stage {
     pub fn world(&self) -> World<'_> {
         World { scene: &self.scene, lights: &self.lights, env: &self.env }
     }
+}
+
+/// The stairwells of a storey: x0, y0, x1, y1 (frame B)
+fn wells(a: &Atlas) -> Vec<[f32; 4]> {
+    let mut out: BTreeMap<&str, [f32; 4]> = BTreeMap::new();
+    for i in (0..a.face.len()).filter(|i| a.face[*i] != 0) {
+        let f = &a.faces[a.face[i] as usize - 1];
+        let room = a.charts[f.chart as usize].room.as_str();
+        if room.ends_with("-stairs") {
+            let p = world_to_b(f.o + f.u * (i % a.size) as f32 + f.v * (i / a.size) as f32);
+            let b = out.entry(room).or_insert([f32::MAX, f32::MAX, f32::MIN, f32::MIN]);
+            *b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+        }
+    }
+    out.into_values().collect()
 }
 
 /// Radiance of the main lamps, kilonits
@@ -875,9 +922,9 @@ pub const HELP: &str = "Baked light, one storey at a time (pipeline/bake/bake_al
   --size 1024 (default: size of the atlas)  --atlas DIR (default pipeline/bake/atlas)  --geo DIR (drafts, as above)  --threads 4  --empty (no furniture)
 rt-bake bake    --work DIR  light maps and irradiance volume, raw samples. Exit code 3 = time is up, the same command continues; does nothing if nothing has changed
                 --spp 64  --cache-spp 128 (coarse map with all bounces)  --probes 256  --budget 840 (seconds)  --loose (ignore changes outside the storey)  --fresh
-                --ask (computes nothing: exit code 4 = has to start from the beginning)
+                --ask (computes nothing: exit code 4 = has to start from the beginning)  --rooms a,b (only the texels of these rooms, no volume)
 rt-bake finish  --work DIR --out DIR  noise filter, seams, compact files .lm   --step .02 (larger = smaller files)  --raw, --png (8 bit maps too)  --float (planes for squeeze)  --tidy (delete raw samples)
-                --materials FILE  table with the lamps, if not data/materials.json
+                --materials FILE  table with the lamps, if not data/materials.json  --filter (only the noise filter)
 rt-bake pack    --work DIR --out DIR  joins all finished storeys: volume.bin and manifest.json. Runs again in a second after a lamp row of data/materials.json has changed (finish too)
 rt-bake check   --bake DIR  finished maps against light traced from scratch, by channel, room and time of day   --texels 24 (per room)  --spp 1024  --rooms a,b  --list (worst texels)
 rt-bake test    plausible? Coarse map with few samples (two minutes) against the maps the app has: light and contrast of the lamps and of the day, by surface (--all: by room)
@@ -897,6 +944,15 @@ pub fn bake(args: &Args) -> Result<(), String> {
     let dir = PathBuf::from(args.text("work").ok_or("--work folder for intermediate files")?);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let budget: f32 = args.or("budget", 840.0)?;
+    // --rooms: only the texels of these rooms, all others stay empty (a trial, or a part that is put into finished maps)
+    let rooms: Vec<&str> = args.text("rooms").map_or(vec![], |r| r.split(',').collect());
+    if !rooms.is_empty() {
+        for i in 0..a.face.len() {
+            if a.face[i] != 0 && !rooms.contains(&a.charts[a.faces[a.face[i] as usize - 1].chart as usize].room.as_str()) {
+                (a.face[i], a.cover[i]) = (0, 0);
+            }
+        }
+    }
     let start = Instant::now();
     let lap = |name: &str, t: Instant, c: f64| eprintln!("  {name}: {:.1} s, {:.1} s of CPU time", t.elapsed().as_secs_f32(), process_cpu() - c);
     let (t, c) = (Instant::now(), process_cpu());
@@ -911,7 +967,8 @@ pub fn bake(args: &Args) -> Result<(), String> {
     let own = own_print(&a, &st);
     let base = format!("version {VERSION}, coarse {cache_spp}, storey {own:016x}{}", if st.furnished { FURNISHED } else { "" });
     let high = if heights(level) == HEIGHTS { String::new() } else { format!(" at {:?} m", heights(level)) };
-    let (key, rest) = (format!("{base}, {size} px, {spp} samples, {probe_spp} per probe{high}"), format!(", around {:016x}", st.print[1]));
+    let part = if rooms.is_empty() { String::new() } else { format!(", only {}", rooms.join(" ")) };
+    let (key, rest) = (format!("{base}, {size} px, {spp} samples, {probe_spp} per probe{high}{part}"), format!(", around {:016x}", st.print[1]));
     let note = dir.join(format!("{level}{variant}.{size}.key"));
     let old = std::fs::read_to_string(&note).unwrap_or_default();
     let same = !args.flag("fresh") && if args.flag("loose") { old.starts_with(&key) } else { old == key.clone() + &rest };
@@ -1009,6 +1066,10 @@ pub fn bake(args: &Args) -> Result<(), String> {
         }
     }
     lap("final map", t, c);
+    if !rooms.is_empty() {
+        println!("{level}{variant}: {size} px, {texels} texels x {spp} samples in {}", rooms.join(", "));
+        return Ok(());
+    }
     let (t, c) = (Instant::now(), process_cpu());
     // no furniture around the points of the volume: a point below a table would darken its top
     let empty = if st.furnished { Some(Stage::new(&a, variant, geo, false)?) } else { None };

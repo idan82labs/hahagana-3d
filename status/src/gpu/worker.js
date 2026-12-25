@@ -1,6 +1,6 @@
 // The path tracer's own thread: graphics card, scene, samples, pictures. The page only sends scenes and cameras and shows the tiles that come back.
 //   open({ budget, cells, power, soft: a software device will do }) -> { info, timestamps, room } | null        scene(...) uploads what builder.js has built        light(...) other hour or dimmers
-//   start({ key, view, options }) begins a picture and forgets the last one, stop() ends it          tiles arrive as { op: 'tile', key, spp, i, of, x, y, w, h, bytes, row }
+//   start({ key, view, options }) begins a picture (options.slice: ms per slice, less than usual while the page draws every frame) and forgets the last one, stop() ends it          tiles arrive as { op: 'tile', key, spp, i, of, x, y, w, h, bytes, row }
 //   unasked: lost (graphics card gone), broken (fault here), slow (options.brake: ms for one pass; { why }), trouble (message of the driver)
 // Works in slices of a few milliseconds, one at a time, so that the page always gets the graphics card in between.
 import { openDevice, ledger } from './device.js'; import { createScene } from './scene.js'; import { compile, createTracer, createMemory } from './tracer.js'; import { compileFilm, createFilm } from './film.js'; import { createOutput } from './output.js'; import { bench } from './bench.js'; import { serve } from './threads.js';
@@ -24,7 +24,7 @@ async function picture(r, spp, last) {
 /** one view, until it is finished or something else begins */
 async function trace(r) {
   const { view: v, options: o } = r, n = v.w * v.h, eye = v.world.slice(12, 15), exposure = o.exposure || 1; await prepare(v.w, v.h); if (run !== r) return;
-  const flags = 1 | 2 | (o.split ? 4 : 0); T.view(v.world, v.proj, v).options({ bounces: 8, roulette: 1, splits: 3, full_nee: 1, flags: flags | 128, log2_spp: Math.ceil(Math.log2(o.spp)), seed: 1, spp: 2, limit: BRIGHT / exposure, tries: 1, gain: 2 ** Math.round(Math.log2(exposure)), learn: 0, after: 1 });
+  const flags = 1 | 2 | (o.split ? 4 : 0); T.view(v.world, v.proj, v).options({ bounces: 8, roulette: 1, splits: 3, full_nee: 1, flags: flags | 128, log2_spp: Math.ceil(Math.log2(o.spp)), seed: 1, spp: 2, limit: BRIGHT / exposure, tries: 1, gain: 2 ** Math.round(Math.log2(exposure)), learn: 0, after: 1, pull: 1, ...o.pull });
   if (M.cells && (M.stale || distance(M.mid, eye) > 10 || Math.abs(Math.log2(M.exposure / exposure)) > 5)) { T.forget({ mid: eye, unit: 10 / exposure / 8192 }); Object.assign(M, { stale: false, mid: eye, exposure, visits: 0 }); } T.reset();
   let rounds = 1, seen = 0, done = 0, knew = 0, goal = 0, told = performance.now(); const t0 = performance.now(), S = { rounds: 0, gpu: 0, first: 0, learned: 0, best: 1e9, late: 0 }, enough = M.cells * 4;
   while (run === r) {
@@ -35,7 +35,7 @@ async function trace(r) {
       const clean = 80 * n * S.best / T.slots, why = S.best > o.brake ? `${S.best.toFixed(0)} ms for one pass` : clean > LONG ? `${(clean / 1000).toFixed(0)} s for a clean picture` : S.late > 3 ? 'the graphics card is busy' : '';
       if (why && S.best > o.brake && T.slots > SLOTS[0]) { pool = Math.max(SLOTS[0], T.slots >> 2); pace = 0; return trace(r); } if (why) { run = null; post({ op: 'slow', why }); return; }
     }
-    rounds = Math.min(clamp(Math.floor(SLICE / Math.max(ms, .02)), 1, 64), rounds * 2); M.visits += (q.learned - knew) >>> 0; knew = q.learned; done += (q.done - seen) >>> 0; seen = q.done; if (performance.now() - told > 2000) { told = performance.now(); post({ op: 'state', key: r.key, share: goal ? Math.min(done / (n * goal), 1) : 0, ms: told - t0, round: ms, slots: T.slots, bytes: mem.bytes, visits: M.visits, ...S }); } if (!goal || done < n * goal) continue;
+    rounds = Math.min(clamp(Math.floor((o.slice || SLICE) / Math.max(ms, .02)), 1, 64), rounds * 2); M.visits += (q.learned - knew) >>> 0; knew = q.learned; done += (q.done - seen) >>> 0; seen = q.done; if (performance.now() - told > 2000) { told = performance.now(); post({ op: 'state', key: r.key, share: goal ? Math.min(done / (n * goal), 1) : 0, ms: told - t0, round: ms, slots: T.slots, bytes: mem.bytes, visits: M.visits, ...S }); } if (!goal || done < n * goal) continue;
     const spp = goal, last = spp >= o.spp || S.gpu * 2 > (o.most || MOST); await picture(r, spp, last); S.first ||= performance.now() - t0; if (run !== r) return; post({ op: 'state', key: r.key, spp, ms: performance.now() - t0, round: ms, slots: T.slots, bytes: mem.bytes, visits: M.visits, lost: q.lost, ...S }); if (last) break;
     T.resume(spp).options({ spp: goal = Math.min(o.spp, spp * 2), limit: (BRIGHT + 2 * spp) / exposure, after: spp < 32 ? 1 : 2, flags: spp < 8 ? flags | 128 : flags }); /* later on the memory of light only stands for what comes after the second surface */
   }

@@ -61,6 +61,14 @@ def crests(T, G, have):
     print("crest trees", len(out)); return out
 
 
+def on_mesh(P, z):
+    """height of the drawn terrain (its triangles are metres off the measured surface far away) under each place; without a triangle the given height"""
+    import shapely
+    m = np.load(CACHE / "work/terrain_mesh.npz"); V, t = m["V"].astype(float), m["t"]; t = t[np.hypot(*(V[t].mean(1)[:, :2] - CENTRE).T) < 9000]; A = V[t]; i, k = STRtree(shapely.polygons(A[:, [0, 1, 2, 0], :2])).query(shapely.points(P), predicate="intersects")
+    a, b, c = A[k, 0], A[k, 1], A[k, 2]; q = P[i]; w = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1]); u = ((q[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (q[:, 1] - a[:, 1])) / w; v = ((b[:, 0] - a[:, 0]) * (q[:, 1] - a[:, 1]) - (q[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])) / w
+    out = z.copy(); out[i] = a[:, 2] + u * (b[:, 2] - a[:, 2]) + v * (c[:, 2] - a[:, 2]); return out
+
+
 def build(view=False):
     T = terrain(); G = geo(); rng = np.random.default_rng(4); O = json.loads((SITE / "objects.json").read_text()); cfg = json.loads((SITE / "far.json").read_text()) if (SITE / "far.json").exists() else {}; near = cfg.get("tree_near", 160); P, H, R, S, V = [], [], [], [], []
     slim = dict(broad=(1.55, 1.4), ficus=(1.5, 1.4), pine=(1.9, 2.), eucalyptus=(2.4, 3.))                 # no crown is much wider than the tree is high
@@ -125,7 +133,7 @@ def build(view=False):
             if not contains_xy(g, x, y): continue
             left -= 1; s = names[rng.choice(len(names), p=w / w.sum())]; h, r = {"shrub": (rng.uniform(1.4, 3.2), rng.uniform(1.1, 2.4)), "olive": (rng.uniform(3, 5), rng.uniform(1.6, 2.8)), "pine": (rng.uniform(6, 12), rng.uniform(2, 3.6)), "broad": (rng.uniform(4, 8), rng.uniform(2, 3.8)), "cypress": (rng.uniform(9, 15), rng.uniform(.75, 1.0))}[s]; k_ = q.get("size", 1.); add(x, y, h * k_, r * k_, s, 0. if rng.random() < q.get("dry", 0.) else .02 + .98 * rng.random())
     for q in crests(T, G, np.array(P)): add(*q)
-    P = np.array(P); H, R, S, V = [np.array(q) for q in (H, R, S, V)]; d = np.hypot(*(P - CENTRE).T); z = T.z(P[:, 0], P[:, 1]) - drop(d); o = np.argsort(d); tmp = CACHE / "work/trees_new.npz"; np.savez_compressed(tmp, p=np.c_[P, z][o].astype("f4"), h=H[o].astype("f4"), r=R[o].astype("f4"), s=S[o].astype("u1"), v=V[o].astype("f4")); tmp.replace(CACHE / "work/trees.npz")
+    P = np.array(P); H, R, S, V = [np.array(q) for q in (H, R, S, V)]; d = np.hypot(*(P - CENTRE).T); z = T.z(P[:, 0], P[:, 1]) - drop(d); f = d > 330; z[f] = on_mesh(P[f], z[f]) - .1; o = np.argsort(d); tmp = CACHE / "work/trees_new.npz"; np.savez_compressed(tmp, p=np.c_[P, z][o].astype("f4"), h=H[o].astype("f4"), r=R[o].astype("f4"), s=S[o].astype("u1"), v=V[o].astype("f4")); tmp.replace(CACHE / "work/trees.npz")
     print("trees", len(P), "survey + ortho", n1, "by distance", np.histogram(d, [0, 200, 320, 600, 1000, 1500, 5000])[0], dict(zip(SPECIES, np.bincount(S, minlength=8))))
     if view:
         import cv2

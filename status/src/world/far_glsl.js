@@ -68,6 +68,11 @@ void main() { vW = position; vN = normal; gl_Position = farPosition(position); }
 export const terrainFS = sky => /* glsl */`${COMMON}${sky}${FAR_LIGHT}${NOISE}
 layout(location=0) out vec4 o; in vec3 vW, vN;
 uniform sampler2D uG0, uG1, uG2, uG3; uniform vec2 uGC; uniform vec4 uGH, uGS; uniform float uLod;
+float canopy(vec2 a, float c, float seed, vec3 L) { // brightness of crowns that stand one behind the other: a = direction and height angle, c = width of a cell (radians), L = light from (side, above, eye); the mean is 1
+  vec2 g = a / vec2(c, c * .60); float low = 1e9, r = .30;
+  for (int j = 0; j < 9; j++) { float x = floor(g.x) + float(j % 3 - 1), up = fract(x * .7548777); vec2 i = vec2(x, floor(g.y + up) + float(j / 3 - 1)); vec3 h = hash33(vec3(i, seed)); vec2 m = i + .5 + (h.xy - .5) * vec2(.9, .8) - vec2(0., up), q = (g - m) / ((.50 + .30 * h.z) * vec2(1., 1.3)); float l = dot(q, q); if (l < 1. && m.y < low) { low = m.y; r = (.42 + .95 * max(0., dot(vec3(q, sqrt(1. - l)), L))) * (.72 + .5 * fract(h.z * 7.3)); } }
+  return r / (.41 + max(.08, .30 * L.y + .54 * L.z));
+}
 vec4 lay(sampler2D t, vec2 q, float h, vec2 dx, vec2 dy, float s) { h *= 2.; vec4 c = textureGrad(t, q / h + .5, dx / h, dy / h); c.rgb /= s; return c; }
 void main() {
   vec2 b = vec2(vW.x, -vW.z), q = b - uGC, dx = dFdx(b) * uLod, dy = dFdy(b) * uLod; float m = max(abs(q.x), abs(q.y)), d = distance(vW, uCamPos), px = max(length(dx), length(dy)), py = sqrt(abs(dx.x * dy.y - dx.y * dy.x));
@@ -87,6 +92,10 @@ void main() {
     vec2 g = b / s, i0 = floor(g); float best = 9.; vec2 dv = vec2(0.); float id = 0.;
     if (f > 0.) for (int j = 0; j < 9; j++) { vec2 i = i0 + vec2(j % 3 - 1, j / 3 - 1); vec3 r = hash33(vec3(i, 3.)); if (fract(r.z * 7.31) > wood * 1.15) continue; vec2 e = i + .5 + (r.xy - .5) * .8 - g; float l = dot(e, e) / (.50 + .75 * r.z); if (l < best) { best = l; dv = e; id = r.z; } }
     vec3 cn = normalize(vec3(-dv.x * 1.5, 1., dv.y * 1.5)); float crown = smoothstep(.60, .30, best); vec3 open_ = mix(c.rgb * 1.5 + vec3(.014, .008, 0.), c.rgb * .66, smoothstep(.55, .95, wood)), tree_ = c.rgb * mix(.62, 1., wood) * (.84 + .36 * id); c.rgb = mix(c.rgb, mix(open_, tree_, crown), f * smoothstep(.02, .25, wood));
+    if (f < 1.) { // farther away one looks at the slopes from the side: rows of crowns as they are seen from the building, fixed in the direction and height angle from there, never finer than three pixels
+      vec2 e = vW.xz - vec2(35., -14.); float D = length(e), lv = log2(max(6.5 / D, 3.2 * uPixelAngle) * 1024.), l0 = floor(lv), t = smoothstep(.2, .8, lv - l0), w = wood * (1. - f) * smoothstep(12000., 7000., d);
+      vec2 a = vec2(atan(e.y, e.x), (vW.y - 30.) / D); vec3 ez = vec3(-e.x, 0., -e.y) / D, L = normalize(uSunDir * step(0., uSunDir.y) * sun * 1.2 + vec3(0., 1., 0.)); L = vec3(dot(L, vec3(ez.z, 0., -ez.x)), L.y, dot(L, ez));
+      float c0 = exp2(l0) / 1024., k = t < 1. ? canopy(a, c0, l0, L) : 1.; if (t > 0.) k = mix(k, canopy(a, c0 * 2., l0 + 1., L), t); c.rgb *= mix(vec3(1.), vec3(.90, .99, 1.12) * k, w); }
     n = normalize(mix(n, normalize(n + (cn - vec3(0., 1., 0.)) * .7), wood * f * crown)); ao = mix(1., mix(.84, mix(.62, 1., crown), f), wood);
   }
   vec3 lamp = uFarT.w > .001 ? streetLight(vW) : vec3(0.);
@@ -147,7 +156,8 @@ export const treeFS = sky => /* glsl */`${COMMON}${sky}${FAR_LIGHT}
 layout(location=0) out vec4 o; in vec3 vW; in vec2 vUV; flat in vec4 vA; flat in vec3 vR, vF; in float vH; uniform sampler2D uCardA, uCardN; uniform float uCut;
 void main() {
   vec4 a = texture(uCardA, vUV); if (a.a < (uCut > 0. ? uCut : .22 + .5 * blueNoise(gl_FragCoord.xy, 5))) discard;
-  vec4 t = texture(uCardN, vUV); vec3 q = normalize(t.xyz * 2. - 1.); float R = vA.x * 12.; vec3 n = normalize(vR * q.x + vec3(0., q.y, 0.) + vF * q.z); vec3 alb = a.rgb / 2.5 * mix(vec3(.58, .60, .55), vec3(1.16, 1.07, .98), vA.z) * mix(vec3(1.14, 1., .84), vec3(.92, 1., 1.02), fract(vA.w * 13.7)); alb = mix(vec3(luma(alb)) * vec3(1.02, 1.02, .86), alb, .78) * vec3(.92, 1., 1.06); float ao = t.a, sun = ridgeSun(vW), nl = dot(n, uSunDir); if (sun > .01) sun *= farShadow(vW + uSunDir * R * 1.25 + vF * R * .4, vec3(0.));
+  vec4 t = texture(uCardN, vUV); vec3 q = normalize(t.xyz * 2. - 1.); float R = vA.x * 12.; vec3 n = normalize(vR * q.x + vec3(0., q.y, 0.) + vF * q.z); vec3 alb = a.rgb / 2.5 * mix(vec3(.58, .60, .55), vec3(1.16, 1.07, .98), vA.z) * mix(vec3(1.14, 1., .84), vec3(.92, 1., 1.02), fract(vA.w * 13.7)); alb = mix(vec3(luma(alb)) * vec3(1.02, 1.02, .86), alb, .78) * vec3(.92, 1., 1.06);
+  if (vA.z < .004) alb = luma(alb) * mix(vec3(1.90, 1.48, 1.08), vec3(1.84, 1.30, .94), fract(vA.w * 29.3)); else if (vA.y * 255. < 1.5 && fract(vA.w * 41.3) > .93) alb *= vec3(2.1, 1.65, .80); /* dry tamarisks and brown bushes; some trees in yellow-green young leaves */ float ao = t.a, sun = ridgeSun(vW), nl = dot(n, uSunDir); if (sun > .01) sun *= farShadow(vW + uSunDir * R * 1.25 + vF * R * .4, vec3(0.));
   vec3 E = uFarSun * sun * (.62 * max(nl, 0.) + (.30 * saturate(nl * .5 + .5) + .22 * max(-nl, 0.)) * mix(.5, 1., ao)) + skyIrradiance(normalize(n + vec3(0., .35, 0.))) * mix(.35, 1., ao); if (uFarT.w > .001) E += streetLight(vW + vF * R) * 1.6 * (1. - .75 * vH);
   o = vec4(farAerial(alb * INV_PI * E, vW), 1.);
 }`;
@@ -190,15 +200,15 @@ void main() {
 }`;
 export const carDepthFS = /* glsl */`${COMMON} in vec3 vN; uniform float uMove; layout(location=0) out vec4 o; layout(location=1) out vec4 gloss; void main() { o = vec4(octEncode(normalize(mat3(viewMatrix) * vN)), .35, uMove); gloss = vec4(0.); }`;
 
-// ---------------------------------------------------------------- lamps: soft dots that carry their real luminous intensity
+// ---------------------------------------------------------------- lamps: points of light with their real luminous intensity; the halo of the bright ones comes from the glare of the picture
 export const lampVS = sky => /* glsl */`${COMMON}${sky}${FAR_VERTEX}
 in vec4 aL, aC; in vec3 aH; out vec3 vE; uniform vec4 uFarT; uniform float uSize, uHaze;
-void main() { // aL: x y z (building frame), strength in kilocandela towards the horizon; aC: colour, kind 1 lamp, 2 warning light, 3 vehicle: aH = where it heads. Drawn a little nearer on the same line of sight, so that masts and car bodies do not hide their own light
-  vec3 p = vec3(aL.x, aL.z, -aL.y), v = p - uCamPos; float d = length(v), px = uSize * mix(1.5, 1., smoothstep(250., 1100., d)), kind = floor(aC.w * 255. + .5), s = aL.w; gl_Position = farPosition(p - v / d * min(d * .1, kind > 2.5 ? 7. : 1.5)); float a = px * uPixelAngle * .5; vec3 c = srgbToLinear(aC.rgb);
+void main() { // aL: x y z (building frame), strength; aC: colour, kind 1 lamp, 2 warning light, 3 vehicle: aH = where it heads; uSize: width of a point at half its strength in pixels. What a point has above 20 times white only makes its disc wider: it is taken off. Drawn a little nearer on the same line of sight, so that masts and car bodies do not hide their own light
+  vec3 p = vec3(aL.x, aL.z, -aL.y), v = p - uCamPos; float d = length(v), kind = floor(aC.w * 255. + .5), s = aL.w * .25; gl_Position = farPosition(p - v / d * min(d * .1, kind > 2.5 ? 7. : 1.5)); vec3 c = srgbToLinear(aC.rgb);
   if (kind > 2.5) { float f = dot(normalize(-v.xz), vec2(aH.x, -aH.y)); c = f > 0. ? vec3(1., .93, .80) : vec3(1., .035, .02); s *= f > 0. ? .30 + 2.6 * pow(f, 6.) : .20 * (.5 + .5 * abs(f)); }
-  else if (kind < 1.5) s *= mix(1., hash12(aL.xy) < .15 ? 22. : .7, smoothstep(1200., 4000., d)); // from far away one sees the few lamps and floodlights that look towards the eye
-  vE = c * s * uFarT.w * .55 / (d * d * a * a * 2.2) * aerialTransmittance(d * .001 * mix(1., uHaze, smoothstep(150., 2500., d)), v.y * .001); gl_PointSize = px; if (uFarT.w < .01 || d < 120. || aL.z < -9e3) gl_Position = vec4(2., 2., 2., 1.); }`;
-export const lampFS = /* glsl */`precision highp float; layout(location=0) out vec4 o; in vec3 vE; void main() { vec2 p = (gl_PointCoord - .5) * 2.; float r = dot(p, p); if (r > 1.) discard; o = vec4(vE * exp(-r * 3.2), 0.); }`;
+  else if (kind < 1.5) s *= mix(.5, hash12(aL.xy) < .13 ? 8. : .8, smoothstep(1200., 5000., d)); // kilocandela towards the horizon: modern street lamps are cut off above 80 degrees and send 100 to 300 cd; far away one point stands for several lamps, and one in eight is an old lamp or a floodlight that looks towards the eye
+  vE = c * s * uFarT.w / (d * d * sq(uPixelAngle * uSize) * 1.133) * aerialTransmittance(d * .001 * mix(1., uHaze, smoothstep(150., 2500., d)), v.y * .001); vE /= 1. + max3(vE) * uExposure / 20.; gl_PointSize = uSize * 4.; if (uFarT.w < .01 || d < 120. || aL.z < -9e3) gl_Position = vec4(2., 2., 2., 1.); }`;
+export const lampFS = /* glsl */`precision highp float; layout(location=0) out vec4 o; in vec3 vE; void main() { vec2 p = (gl_PointCoord - .5) * 4.; o = vec4(vE * exp(-dot(p, p) * 2.773), 0.); }`;
 
 // ---------------------------------------------------------------- glow of the towns over the horizon: a low band behind everything, added to the sky
 export const glowVS = /* glsl */`${G_DECL}${FAR_VERTEX}

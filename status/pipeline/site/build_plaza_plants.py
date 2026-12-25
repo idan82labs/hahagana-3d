@@ -432,7 +432,7 @@ def lights():
     w = wall("wall_nw"); soil = lambda sid, x, y: float(soil_z(sid, np.array([x]), np.array([y]))[0])
     if w and surf("bed_hedge_nw"):
         L = Line(w["path"]); s = .9
-        while s < L.L - .5: x, y = L.at(L.L - s, w["w"] + .16); put("lights", STREET + "spot.glb", x, y, soil("bed_hedge_nw", x, y), 0); s += PZ["hedge"]["garden_lights"]["spacing"]
+        while s < L.L - .5: x, y = L.at(L.L - s, w["w"] + .16); put("lights", STREET + "spot.glb", x, y, soil("bed_hedge_nw", x, y) if poly("bed_hedge_nw").contains(Point(x, y)) else ZP, 0); s += PZ["hedge"]["garden_lights"]["spacing"]
         for s in (2.75, 9.9): x, y = L.at(L.L - s, w["w"] + .80); u = L.dir(L.L - s); put("lights", "assets/street/plaza_bollard.glb", x, y, soil("bed_hedge_nw", x, y), math.degrees(math.atan2(u[1], u[0])) + 180)                     # p14
     for sid, step in (("bed_front_w", 4.6), ("bed_front_e", 5.2)):             # bollards in the beds: by the sidewalk and, offset, by the plaza
         if not surf(sid): continue

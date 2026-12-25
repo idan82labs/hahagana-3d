@@ -10,7 +10,7 @@ from dress_parked import CAT, V, size
 
 FAR = ("hw_se", "hw_nw", "rail"); DS = 3.0
 FLEET = "metronit sedan hatchback suv sedan_b taxi hatchback van sedan suv_b sedan_b hatchback sedan suv hatchback sedan_b truck_box sedan suv_b hatchback sedan pickup hatchback sedan_b suv van sedan hatchback suv_b sedan sedan_b hatchback".split()
-PAINT = [0, 1, 0, 0, 3, 0, 0, 0, 2, 0, 0, 5, 1, 0, 3, 3, 0, 1, 4, 2, 0, 0, 3, 1, 2, 0, 6, 0, 0, 0, 3, 4]
+PAINT = [0, 1, 0, 0, 3, 0, 4, 0, 2, 3, 0, 5, 1, 0, 3, 3, 0, 1, 4, 2, 0, 0, 3, 1, 2, 0, 6, 0, 0, 0, 3, 4]                 # number 9 is the silver one of the two cars in front of the beds (p9)
 BASE = dict(sedan=2.70, sedan_b=2.65, hatchback=2.55, suv=2.75, suv_b=2.62, taxi=2.70, van=3.2, pickup=3.1, minibus=3.7, truck_box=4.2, truck_tipper=4.2, metronit=5.4)
 # where the architect's pictures show them (brochure p9: articulated bus on the left, dark saloon in the near lane, silver one behind it, two cars in front of the beds; p13: dark saloon at the crossing before the steps;
 # p3: dark saloon in the junction, silver one in front of the corner):
@@ -90,6 +90,12 @@ def fleet():
     return out
 
 
+def twins(T, V, near=40.0):
+    """pairs of the opening moment that look equal (same paint, same model or hatchback and small SUV) on the same or on neighbouring lanes, less than 40 m apart"""
+    at = lambda v: LineString([q[:2] for q in T[v["path"]]["pts"]]).interpolate(v["s"]); way = lambda v: T[v["path"]]["id"].rsplit("_", 1)[0]; look = lambda v: (v["id"].replace("suv_b", "hatchback"), v["paint"]); L = [v for v in V if v["path"] >= 0 and not v.get("bus")]
+    return [[a["id"], b["id"], a["paint"], [T[a["path"]]["id"], a["s"]], [T[b["path"]]["id"], b["s"]]] for i, b in enumerate(L) for a in L[:i] if look(a) == look(b) and way(a) == way(b) and at(a).distance(at(b)) < near]
+
+
 def build():
     T = tracks(); closed = {w for _, w, _, _, h in POSE if h == STAYS}; T = [{**t, "share": 0} if t["id"] in closed else t for t in T]; sig, rep = signals(T); F = fleet(); data = dict(cycles=plan(), paths=T, signals=sig, vehicles=F)
     ids = [t["id"] for t in T]; pose = [dict(i=i, path=ids.index(w), s=round(LineString([q[:2] for q in T[ids.index(w)]["pts"]]).project(Point(p)), 2), v=v, hold=h) for i, w, p, v, h in POSE]; first = {q["i"]: k for k, q in enumerate(pose)}
@@ -100,7 +106,7 @@ def build():
                 start=dict(t=r["t"]), cycles=data["cycles"])
     f = OUT / "data/site/traffic.json"; f.parent.mkdir(parents=True, exist_ok=True); row = lambda L: ",\n".join(json.dumps(q, separators=(",", ":"), ensure_ascii=False) for q in L); t = json.dumps(head, separators=(",", ":"), ensure_ascii=False)[:-1] + ',\n"paths":[\n' + row(T) + '\n],\n"signals":[\n' + row(sig) + '\n],\n"vehicles":[\n' + row(vs) + "\n]}\n"
     if not f.exists() or f.read_text() != t: f.write_text(t)
-    return data, {"paths": len(T), "km": round(sum(q["len"] for q in T) / 1000, 1), "points": sum(len(q["pts"]) for q in T), **rep, "opening": r["report"], "kB": round(len(t) / 1024), "stderr": p.stderr[-1500:]}
+    return data, {"paths": len(T), "km": round(sum(q["len"] for q in T) / 1000, 1), "points": sum(len(q["pts"]) for q in T), **rep, "equal cars close together": twins(T, vs), "opening": r["report"], "kB": round(len(t) / 1024), "stderr": p.stderr[-1500:]}
 
 
 if __name__ == "__main__": print(json.dumps(build()[1], ensure_ascii=False, indent=1))

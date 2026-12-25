@@ -3,7 +3,7 @@
 //
 // Path (16 vec4 per slot, arrays one after the other):
 //   0 origin, width | spread   1 direction, distance since the last scattering   2 hit: t, triangle, instance   3 throughput, density of the direction
-//   4 flags, pixel, sample | dimension << 16, normal at the last scattering   5 light over the diffuse lobe of the first surface, path length
+//   4 flags (from bit 26 on: how much of the path is light for a surface, in 31sts), pixel, sample | dimension << 16, normal at the last scattering   5 light over the diffuse lobe of the first surface, path length
 //   6 over its rough reflection, share of the diffuse lobe   7 mirrored and directly seen light   8, 9 guides (below)   10-15 three branches that wait, two each
 // Light sample (3 vec4): origin, length   direction, share (27 bits) | kind << 27 | mirror-like << 30 | limited << 31   light, next sample of the same path
 // Film (4 vec4 per pixel):
@@ -31,6 +31,7 @@ var<private> p_org: vec3f; var<private> p_dir: vec3f; var<private> p_beta: vec3f
 var<private> p_state: u32; var<private> p_bounces: u32; var<private> p_events: u32; var<private> p_splits: u32; var<private> p_pending: u32; var<private> p_pixel: u32; var<private> p_sample: u32;
 const MIRROR = 0.0081; // smoother than this (roughness .09) the denoiser leaves a reflection as it is
 var<private> p_specular: bool; var<private> p_primary: bool; var<private> p_mirrored: bool; var<private> p_delta: bool; var<private> p_sharp: bool; var<private> p_queued: bool;
+var<private> p_lit: f32; // 0: the eye still looks along mirrors, 1: the light of a surface that scatters it
 var<private> p_learn: bool; var<private> p_cell: u32; // a path that feeds the memory of light: its patch at the last surface; p_splits: patches before it, up to six
 var<private> p_from_n: vec3f; var<private> p_share: vec3f; var<private> acc_d: vec3f; var<private> acc_s: vec3f; var<private> acc_m: vec3f;
 var<private> slot: u32;
@@ -41,14 +42,14 @@ fn load_path() {
   let N = S.slots; let a = path[slot]; let b = path[slot + N]; let c = path[slot + 3u * N]; let f = path[slot + 4u * N]; let d = path[slot + 5u * N]; let e = path[slot + 6u * N]; let g = path[slot + 7u * N];
   p_org = bitcast<vec3f>(a.xyz); let w = unpack2x16float(a.w); p_width = w.x; p_spread = w.y; p_dir = bitcast<vec3f>(b.xyz); p_dist = bitcast<f32>(b.w); p_beta = bitcast<vec3f>(c.xyz); p_pdf = bitcast<f32>(c.w);
   p_state = f.x & 3u; p_specular = (f.x & 4u) != 0u; p_primary = (f.x & 8u) != 0u; p_mirrored = (f.x & 16u) != 0u; p_delta = (f.x & 32u) != 0u; p_sharp = (f.x & 64u) != 0u; p_queued = (f.x & 128u) != 0u;
-  p_splits = ((f.x >> 8u) & 3u) | ((f.x >> 23u) & 4u); p_pending = (f.x >> 10u) & 3u; p_events = (f.x >> 12u) & 127u; p_bounces = (f.x >> 19u) & 31u; p_from_n = select(oct_decode(f.w), vec3f(0.0), (f.x & 0x80000000u) != 0u);
+  p_splits = ((f.x >> 8u) & 3u) | ((f.x >> 23u) & 4u); p_pending = (f.x >> 10u) & 3u; p_events = (f.x >> 12u) & 127u; p_bounces = (f.x >> 19u) & 31u; p_from_n = select(oct_decode(f.w), vec3f(0.0), (f.x & 0x80000000u) != 0u); p_lit = f32((f.x >> 26u) & 31u) / 31.0;
   p_pixel = f.y; p_sample = f.z & 0xffffu; acc_d = bitcast<vec3f>(d.xyz); p_total = bitcast<f32>(d.w); acc_s = bitcast<vec3f>(e.xyz); p_share = unpack10(e.w); acc_m = bitcast<vec3f>(g.xyz);
   p_learn = (f.x & 0x1000000u) != 0u; p_cell = g.w; rnd_pixel(vec2u(p_pixel % S.width, p_pixel / S.width), p_sample, S.log2_spp, path_seed(), f.z >> 16u);
 }
 fn store_path() {
   let N = S.slots; let both = all(p_from_n == vec3f(0.0));
   path[slot] = vec4u(bitcast<vec3u>(p_org), pack2x16float(vec2f(p_width, p_spread))); path[slot + N] = vec4u(bitcast<vec3u>(p_dir), bitcast<u32>(p_dist)); path[slot + 3u * N] = vec4u(bitcast<vec3u>(p_beta), bitcast<u32>(p_pdf));
-  let flags = p_state | flag(p_specular, 2u) | flag(p_primary, 3u) | flag(p_mirrored, 4u) | flag(p_delta, 5u) | flag(p_sharp, 6u) | flag(p_queued, 7u) | ((p_splits & 3u) << 8u) | ((p_splits & 4u) << 23u) | (p_pending << 10u) | (min(p_events, 127u) << 12u) | (p_bounces << 19u) | flag(p_learn, 24u) | flag(both, 31u);
+  let flags = p_state | flag(p_specular, 2u) | flag(p_primary, 3u) | flag(p_mirrored, 4u) | flag(p_delta, 5u) | flag(p_sharp, 6u) | flag(p_queued, 7u) | ((p_splits & 3u) << 8u) | ((p_splits & 4u) << 23u) | (p_pending << 10u) | (min(p_events, 127u) << 12u) | (p_bounces << 19u) | flag(p_learn, 24u) | (u32(p_lit * 31.0 + 0.5) << 26u) | flag(both, 31u);
   path[slot + 4u * N] = vec4u(flags, p_pixel, p_sample | (rnd_dim << 16u), oct_encode(select(p_from_n, vec3f(0.0, 0.0, 1.0), both)));
   path[slot + 5u * N] = vec4u(bitcast<vec3u>(acc_d), bitcast<u32>(p_total)); path[slot + 6u * N] = vec4u(bitcast<vec3u>(acc_s), pack10(p_share)); path[slot + 7u * N] = vec4u(bitcast<vec3u>(acc_m), p_cell);
 }
@@ -56,12 +57,12 @@ fn store_path() {
 fn push_branch(org: vec3f, dir: vec3f, beta: vec3f, splits: u32) {
   let at = slot + (10u + 2u * p_pending) * S.slots; p_pending++;
   path[at] = vec4u(bitcast<vec3u>(org), pack2x16float(vec2f(p_width, p_spread)));
-  path[at + S.slots] = vec4u(oct_encode(dir), bitcast<u32>(p_total), pack9e5(beta), flag(p_specular, 2u) | flag(p_primary, 3u) | flag(p_sharp, 6u) | (splits << 8u) | (p_events << 12u) | (p_bounces << 19u));
+  path[at + S.slots] = vec4u(oct_encode(dir), bitcast<u32>(p_total), pack9e5(beta), flag(p_specular, 2u) | flag(p_primary, 3u) | flag(p_sharp, 6u) | (splits << 8u) | (p_events << 12u) | (p_bounces << 19u) | (u32(p_lit * 31.0 + 0.5) << 26u));
 }
 fn pop_branch() {
   p_pending--; let at = slot + (10u + 2u * p_pending) * S.slots; let a = path[at]; let b = path[at + S.slots];
   p_org = bitcast<vec3f>(a.xyz); let w = unpack2x16float(a.w); p_width = w.x; p_spread = w.y; p_dir = oct_decode(b.x); p_total = bitcast<f32>(b.y); p_beta = unpack9e5(b.z);
-  p_specular = (b.w & 4u) != 0u; p_primary = (b.w & 8u) != 0u; p_sharp = (b.w & 64u) != 0u; p_splits = (b.w >> 8u) & 3u; p_events = (b.w >> 12u) & 127u; p_bounces = (b.w >> 19u) & 31u;
+  p_specular = (b.w & 4u) != 0u; p_primary = (b.w & 8u) != 0u; p_sharp = (b.w & 64u) != 0u; p_splits = (b.w >> 8u) & 3u; p_events = (b.w >> 12u) & 127u; p_bounces = (b.w >> 19u) & 31u; p_lit = f32((b.w >> 26u) & 31u) / 31.0;
   p_delta = true; p_mirrored = true; p_dist = 0.0; p_pdf = 0.0; p_state = RAY;
   if (p_primary) { p_share = vec3f(0.0); }
 }
@@ -120,11 +121,21 @@ fn first_hit(diffuse: vec3f, specular: vec3f, n: vec3f, rough: f32) {
   path[at] = vec4u(to_half4(a0), to_half4(vec4f(a1.xy, 1.0, a1.w))); path[at + S.slots] = vec4u(to_half4(b0), to_half4(b1));
 }
 
+// ---------------------------------------------------------------- a room with a view: what the eye sees outside has the exposure of a picture taken outside (render/exposure.js)
+fn pocket(k: u32, p: vec2f) -> bool {
+  var a = 0.0; var b = 1.0;
+  for (var i = k; i < k + 3u; i++) { let v = S.notch[i]; let q = dot(v.xy, p) - v.z; if (v.w <= 0.0 && q <= 0.0) { return false; } if (v.w < 0.0) { a = max(a, v.w / (v.w - q)); } else if (q < 0.0) { b = min(b, v.w / (v.w - q)); } }
+  return a < b;
+}
+fn here(p: vec3f) -> bool { for (var i = 0u; i < 8u; i++) { if (dot(S.hull[i].xy, p.xz) > S.hull[i].z) { return false; } } return !pocket(0u, p.xz) && !pocket(3u, p.xz); }
+/// the first thing behind the glass: outside? What a pane or a mirror throws back keeps the exposure of the room
+fn hold_back(p: vec3f) { if (p_primary && !p_mirrored && S.pull < 1.0) { if (!here(p)) { p_beta *= S.pull; } } }
+
 // ---------------------------------------------------------------- events
 fn escape() {
-  let d = p_dir; let direct = p_bounces == 0u && !p_mirrored;
+  let d = p_dir; let direct = p_bounces == 0u && !p_mirrored; if (p_primary && !p_mirrored) { p_beta *= S.pull; }
   if (direct && (S.flags & KEEP_SKY) != 0u) { let at = slot + 9u * S.slots; let b = path[at]; path[at] = vec4u(to_half4(half4(b.xy) + vec4f(p_beta, 0.0)), b.zw); return; }
-  var c = sky_at(d);
+  var c = sky_at(d, p_lit);
   if (!p_delta) { c *= mis(p_pdf, env_pdf(d)); }
   add_light(limit(sound(p_beta * c), tame()), p_share, p_sharp);
   if (sun_hit(d) && !(p_mirrored && (S.flags & CAUSTICS) != 0u && !p_specular)) {
@@ -132,9 +143,17 @@ fn escape() {
     add_light(limit(sound(p_beta * S.sun_radiance * w), tame()), p_share, p_sharp);
   }
 }
+/// how the eye sees a lamp of a room: opal glass, a globe whose rim is warmer, a dish lit by the ring at its rim, a beam (uber_light.glsl.js, "emission"). As a source of light it stays the even one of the same flux
+fn lamp_face(s: Surf, m: Row, l: vec3f, c: f32) -> vec3f {
+  let own = select(0.0, mt(s.mat, 6u).z, mt(s.mat, 3u).x < -0.5); let x = max(c, 0.02); let opal = 0.51 + 0.85 * x * sqrt(x); var k = opal; var warm = 0.0;
+  if (own < 0.0) { var q = clamp(s.uv.y / -own, 0.0, 1.0); q *= q; k = 0.147 + 0.235 * q + 4.41 * q * q * q * q * q; warm = 1.0 - q; }
+  else if (own > 0.0) { let n = max(own, 1.0); if (n < 1.2) { warm = 0.4 - x * x; } else { k = 0.47 * (n + 1.0) * pow(x, n - 1.0) + 0.06 * opal; } }
+  if (warm == 0.0) { return l * k; } let e = max(m.emit, vec3f(1e-6)); let t = pow(e / max3(e), vec3f(warm)); return l * t * (k * lum(e) / lum(e * t));
+}
 fn emitter(s: Surf, m: Row, front: bool) -> bool {
   let l = emission(m, s.office, front);
   if (max3(l) <= 0.0) { return false; }
+  if (p_delta && m.beam < 0.0) { add_light(limit(sound(p_beta * lamp_face(s, m, l, abs(dot(s.ng, p_dir)))), tame()), p_share, p_sharp); return true; }
   var w = beam_gain(m.beam, abs(dot(s.ng, p_dir)));
   if (!p_delta && s.lamp != 0u) { let start = s.p - p_dir * p_dist; w *= mis(p_pdf, lamp_pdf(lamp_of(s.lamp - 1u), start, p_dir, p_dist) * lamp_pmf(start, p_from_n, s.lamp - 1u) * select(1.0, f32(S.tries), p_bounces == 1u)); }
   add_light(limit(sound(p_beta * l * w), tame()), p_share, p_sharp); return true;
@@ -170,7 +189,7 @@ fn pane(m: Row) -> u32 {
     if (next_1d() < q) { p_beta *= o.r / q; p_org = org; p_dir = r; p_delta = true; p_dist = 0.0; p_mirrored = true; return GO; }
     p_beta *= o.t / (1.0 - q);
   }
-  if (solid) { return plain(g.backing, 0.6, 0.0, 0.0, n, m.glass); }
+  if (solid) { hold_back(s.p); return plain(g.backing, 0.6, 0.0, 0.0, n, m.glass); }
   var w = d;
   if (spot) { // frosted: scatters evenly to both sides, or goes on within a narrow cone
     if (next_1d() * (FROST_AHEAD + FROST_AROUND) < FROST_AROUND) { return plain(vec3f(1.0), 1.0, 0.0, 0.5, n, 0u); }
@@ -189,11 +208,11 @@ fn arrive() -> u32 {
   let s = surface_at(h.y, h.z, p_org, p_dir); let front = dot(s.ng, p_dir) < 0.0; let ng = select(-s.ng, s.ng, front); let m = row(s.mat); j_s = s; j_ng = ng; j_front = front;
   if (m.glass != 0u) {
     let solid = max3(bitcast<vec3f>(table[S.at_glass + 5u * (m.glass - 1u) + 3u].xyz)) > 0.0;
-    if (solid && !front) { return plain(vec3f(0.5), 0.7, 0.5, 0.0, ng, 0u); } // back of a spandrel panel: painted sheet metal
+    if (solid && !front) { hold_back(s.p); return plain(vec3f(0.5), 0.7, 0.5, 0.0, ng, 0u); } // back of a spandrel panel: painted sheet metal
     if (s.closed && !front) { p_org = s.p - ng * s.err; p_events++; return select(END, GO, p_events < 64u); } // far side of a modelled pane: its near side already did everything
     return pane(m);
   }
-  let shines = max3(m.emit) > 0.0; j_shines = false; j_cover = 0u;
+  hold_back(s.p); let shines = max3(m.emit) > 0.0; j_shines = false; j_cover = 0u;
   if (shines) { j_shines = emitter(s, m, front); }
   let x = appearance(s, m, select(-s.ns, s.ns, front), p_width); j_look = x.look; j_ns = x.ns; let only = (S.flags >> 8u) & 7u;
   if (only != 0u) { var c = x.look.base; if (only == 2u) { c = facing() * 0.5 + 0.5; } else if (only == 3u) { c = vec3f(x.look.rough); } else if (only == 4u) { c = vec3f(f32(s.mat)); } add_light(c, vec3f(0.0), true); return END; }
@@ -220,12 +239,13 @@ fn scatter() -> u32 {
   if (S.sky_on != 0u) { u_sky = next_2d(); }
   if (tries > 0u) { u_lamp = next_2d(); c_lamp = next_1d(); }
   if (!each || tries > 1u) { x = next_1d(); }
+  let dull = max(p_lit, smoothstep(0.25, 0.6, sqrt(select(b.alpha, min(b.alpha, b.coat_alpha), b.p.x > 0.05)))); // is a reflection here an image, or only light?
   let to_sun = sun_sample(u_sun); var sum = 0.0; var kept: Candidate; var kept_w = 1.0; var go = END;
   for (var i = 0u; i <= last; i++) {
     var y = Candidate(vec3f(0.0), vec3f(0.0), vec3f(0.0), FAR, K_SHADOW); var pl = 0.0; var close = each; let next = i == last;
     if (next) { let u = next_2d(); y.dir = bsdf_dir(b, u, next_1d()); }
     else if (i == 0u) { if (sun && (dot(S.sun_dir, ng) > -0.01 || leaf)) { y.dir = to_sun; pl = sun_pdf(); y.c = S.sun_radiance / pl; } }
-    else if (i == 1u) { if (S.sky_on != 0u) { let q = env_sample(u_sky); if (q.pdf > 0.0) { y.dir = q.dir; pl = q.pdf; y.c = sky_at(q.dir) / pl; } } }
+    else if (i == 1u) { if (S.sky_on != 0u) { let q = env_sample(u_sky); if (q.pdf > 0.0) { y.dir = q.dir; pl = q.pdf; y.c = vec3f(1.0 / pl); } } }
     else if (i < 2u + tries) {
       if (i > 2u) { u_lamp = next_2d(); c_lamp = next_1d(); }
       let l = lamp_sample(s.p, n, c_lamp, u_lamp); close = each && i == 1u + tries;
@@ -235,10 +255,13 @@ fn scatter() -> u32 {
       if (cs >= 0.01 && (dot(d, ng) > 0.0 || leaf)) { y.dir = d; y.dist = f32(j); y.kind = K_MIRROR; y.c = S.sun_radiance * glass_rt(glass_of(f.w + 1u), cs, true).r * (select(f32(walls), 1.0, each) / sun_pdf()); }
     }
     if (any(y.dir != vec3f(0.0))) {
-      var e: Eval; if (i == 0u && !next) { e = bsdf_sun(b, y.dir); } else { e = bsdf_eval(b, y.dir); } let part = select(vec3f(0.0), e.fd / max(e.f, vec3f(1e-30)), e.f > vec3f(0.0));
+      var e: Eval; if (i == 0u && !next) { e = bsdf_sun(b, y.dir); } else { e = bsdf_eval(b, y.dir); }
+      if (i == 1u && !next) { let a = sky_at(y.dir, 1.0); let g = max(e.f - e.fd, vec3f(0.0)); e.fd *= a; e.f = e.fd; if (max3(g) > 0.0) { var c = a; if (dull < 1.0) { c = sky_at(y.dir, dull); } e.f += g * c; } } // a smooth surface shows the sky as the eye sees it
+      let part = select(vec3f(0.0), e.fd / max(e.f, vec3f(1e-30)), e.f > vec3f(0.0));
       if (next) {
         if (e.pdf > 1e-12 && max3(e.f) > 0.0) {
           if (first) { p_share = part; }
+          p_lit = mix(dull, 1.0, clamp(lum(p_beta * e.fd) / max(lum(p_beta * e.f), 1e-30), 0.0, 1.0));
           p_beta *= e.f / e.pdf; go = GO;
           if (p_bounces >= S.roulette) { let k = clamp(max3(p_beta), 0.05, 0.97); if (next_1d() >= k) { go = END; } p_beta /= k; }
           p_org = s.p + ng * select(s.err, -s.err, dot(y.dir, ng) < 0.0); p_dir = y.dir; p_pdf = e.pdf; p_delta = false; p_from_n = n; p_dist = 0.0; p_bounces++;
@@ -304,7 +327,7 @@ fn start(x: u32, y: u32) {
   let u = next_2d(); let q = vec2f(f32(x) + 0.5 + tent(u.x), f32(y) + 0.5 + tent(u.y)); let v = vec2f(2.0 * q.x / f32(S.width) - 1.0, 1.0 - 2.0 * q.y / f32(S.height)) + S.shift;
   let d = S.cam_z + S.cam_x * v.x + S.cam_y * v.y; p_org = S.cam_pos; p_dir = normalize(d);
   if (S.aperture > 0.0) { let l = to_disc(next_2d()) * S.aperture; let o = normalize(S.cam_x) * l.x + normalize(S.cam_y) * l.y; p_org += o; p_dir = normalize(d * S.focus - o); }
-  p_beta = vec3f(1.0); p_pdf = 0.0; p_delta = true; p_from_n = vec3f(0.0); p_dist = 0.0; p_total = 0.0; p_width = 0.0; p_spread = S.cone; p_bounces = 0u; p_events = 0u; p_splits = S.splits; p_pending = 0u;
+  p_beta = vec3f(1.0); p_pdf = 0.0; p_delta = true; p_from_n = vec3f(0.0); p_dist = 0.0; p_total = 0.0; p_width = 0.0; p_spread = S.cone; p_bounces = 0u; p_events = 0u; p_splits = S.splits; p_pending = 0u; p_lit = 0.0;
   p_specular = true; p_primary = true; p_mirrored = false; p_sharp = true; p_queued = false; p_share = vec3f(0.0); acc_d = vec3f(0.0); acc_s = vec3f(0.0); acc_m = vec3f(0.0); p_cell = NONE; p_state = RAY;
   if (p_learn) { p_specular = false; p_primary = false; p_sharp = false; p_splits = 0u; p_bounces = 1u; }
 }

@@ -2,7 +2,7 @@
 // With it the traced picture shows the same floors, walls and things as the picture it takes over from. Not here: rounded edges and dirt in corners, which the other one finds in neighbouring pixels.
 // Rows: the material table of the app (eight vec4 each, src/render/README.md), its third column says where the thing stands (rt/photo_scene.js).
 export const app = /* wgsl */ `
-const A_STOCH = 1u; const A_TRI = 2u; const A_WET = 16u; const A_DETAIL = 64u; const A_GRAIN = 128u; const A_FLAT = 256u;
+const A_STOCH = 1u; const A_TRI = 2u; const A_TWO = 4u; const A_WET = 16u; const A_DETAIL = 64u; const A_GRAIN = 128u; const A_FLAT = 256u; const A_PORES = 512u; const A_SEAMS = 1024u;
 const INDOORS = 1u; const STOREY = 2u; const PIECE = 4u; const MOVES = 8u; // third column: behind the façade, belongs to a storey, furniture and the like, moves
 fn mt(mat: u32, k: u32) -> vec4f { return tf(S.at_app + 8u * mat + k); }
 fn mod2(x: f32) -> f32 { return x - 2.0 * floor(x * 0.5); }
@@ -13,6 +13,21 @@ fn hash33(p: vec3f) -> vec3f {
 /// height above the floor of the storey this point is in
 fn above_floor(y: f32) -> f32 { var b = S.level_y[0].x; for (var i = 1u; i < 12u; i++) { let l = S.level_y[i >> 2u][i & 3u]; if (l <= y + 0.03) { b = max(b, l); } } return y - b; }
 
+/// Panels of a facade: the real-time renderer draws their joints wider the farther they are, a third of a pixel, and gives every panel its own tone by a hair (seams). So does this, or the lines would fade when the view comes to rest.
+/// y: height above the floor of that storey, v: towards the viewer, width: footprint of the ray
+fn seams(p: vec3f, y: f32, level: i32, ng: vec3f, v: vec3f, width: f32) -> f32 {
+  for (var i = 0u; i < 6u; i += 3u) {
+    let a = S.seam[i]; let b = S.seam[i + 1u]; let w = S.seam[i + 2u]; if (a.w <= 0.0 || abs(dot(p.xz, w.xy) + w.z) > 0.008 || dot(ng.xz, w.xy) < 0.95) { continue; }
+    let s = (dot(p.xz, a.xy) + a.z) / a.w; var row: f32; var dy: f32; // row: number of the panel from the ground up
+    if (level < 1) { row = floor(y / b.w); dy = abs(fract(y / b.w + 0.5) - 0.5) * b.w; } else if (level > 10) { row = 40.0 + step(b.z, y); dy = abs(y - b.z); }
+    else { row = f32(level * 2) + step(b.y, y) - step(y, b.x); dy = min(min(abs(y - b.x), abs(y - b.y)), abs(y - b.x - 3.8)); }
+    // how long the footprint is along the wall and upwards; line: is this point in the joint? The paths of a pixel average it
+    let hl = max(length(v.xz), 0.05); let c = clamp(dot(ng.xz, v.xz) / hl, 0.03, 1.0); let f = vec2f(1.0 / c, (1.0 + abs(v.y) * sqrt(1.0 - c * c) / c) / hl) * width;
+    let line = smoothstep(vec2f(0.008), vec2f(0.025), f) * (vec2f(1.0) - step(clamp(f * 0.36, vec2f(0.006), vec2f(0.024)) * 0.5, vec2f(abs(fract(s + 0.5) - 0.5) * a.w, dy)));
+    return mix(0.15, 1.0, (1.0 - line.x) * (1.0 - line.y)) * (0.987 + 0.026 * hash22(vec2f(floor(s) + 64.0, row + f32(i) * 50.0)).x);
+  }
+  return 1.0;
+}
 /// every tile, slab or board of the world picks another one of the picture, half of them turned round (unitUv)
 struct Unit { uv: vec2f, turn: f32, h: vec4f, f: vec2f }
 fn unit_uv(at: vec2f, code: u32) -> Unit {
@@ -33,19 +48,23 @@ fn parallax(m: Row, uv: vec2f, width: f32, v: vec3f, depth: f32) -> vec3f {
 }
 fn multi_bounce(ao: f32, c: vec3f) -> vec3f { let a = 2.0404 * c - 0.3324; let b = -4.7951 * c + 0.6417; let d = 2.7552 * c + 0.6903; return clamp(max(vec3f(ao), ((ao * a + b) * ao + d) * ao), vec3f(0.0), vec3f(1.0)); }
 
-/// a building in use: uneven polish, wipe marks and hands on gloss, scuffs above the floor, run-off outside (wear). h: height above the floor, k: strength
-fn app_wear(m: ptr<function, Look>, s: Surf, ng: vec3f, loc: vec3f, h: f32, in_: f32, piece: bool, mac: vec4f, mac2: vec4f, width: f32, k: f32) {
+/// a building in use: uneven polish, wipe marks and hands on gloss, scuffs above the floor, run-off outside (wear). h: height above the floor, k: strength, polish: how far the material is glossy enough to show wipe marks
+fn app_wear(m: ptr<function, Look>, s: Surf, ng: vec3f, loc: vec3f, h: f32, in_: f32, piece: bool, mac: vec4f, mac2: vec4f, width: f32, k: f32, polish: f32) {
   let up = smoothstep(0.5, 0.85, ng.y); let side = 1.0 - smoothstep(0.25, 0.6, abs(ng.y)); let ground = up > 0.5 && (in_ < 0.5 || h < 0.02); let dull = 1.0 - (*m).metal; var c = (*m).base; var rough = (*m).rough;
-  if (S.smudge != 0u && min(rough, select(1.0, (*m).coat_rough, (*m).coat > 0.02)) < 0.66) {
+  if (S.smudge != 0u && polish > 0.0) {
     let z = select(1.0, 0.37, ground); let uv = mat2x2f(0.8829, 0.4695, -0.4695, 0.8829) * s.uv * z; let g = min(tex(S.smudge, vec2f(uv.x, -uv.y), width * s.density * z * select(1.0, 3.0, ground)).y * 2.0, 1.2);
-    let a = k * select(mix(0.35, 0.8, smoothstep(0.6, 0.9, h) * (1.0 - smoothstep(1.4, 1.9, h))), mix(0.15, 0.3, in_), ground) * (1.0 - 0.75 * (*m).metal);
+    let a = k * polish * (1.0 - mix(1.0, 0.7, in_) * smoothstep(2.0, 2.6, h)) * select(mix(0.35, 0.8, smoothstep(0.6, 0.9, h) * (1.0 - smoothstep(1.4, 1.9, h))), mix(0.15, 0.3, in_), ground) * (1.0 - 0.75 * (*m).metal);
     rough *= mix(1.0, g, a); (*m).coat_rough = min((*m).coat_rough * mix(1.0, g * g, a), 1.0); c += (g - 1.0) * 0.012 * a * dull * (1.0 - smoothstep(0.02, 0.12, max3(c)));
   }
   rough *= 1.0 + ((mac.x - 0.5) * 0.26 + (mac2.x - 0.5) * 0.2) * k * (0.35 + 0.65 * up);
   if (!piece && side > 0.0) { // along the wall
-    let e = vec2f(-ng.z, ng.x) + 1e-5; let l = dot(loc.xz, e / length(e)); let st = map_at(0u, vec2f(l * 0.55, h * 9.0), width * 6.0).y;
-    let dirt = min(side * mix(0.30, 0.11, in_) * (1.0 - smoothstep(0.01, mix(0.4, 0.17, in_), h)) * smoothstep(0.35, 0.8, st) * k, 0.7);
-    if (in_ < 0.5) { c *= 1.0 - 0.1 * k * side * smoothstep(0.45, 0.95, map_at(0u, vec2f(l * 0.9, h * 0.05 + 0.3), width * 0.9).y) * dull; }
+    let e = vec2f(-ng.z, ng.x) + 1e-5; let l = dot(loc.xz, e / length(e)); var dirt = 0.0;
+    if (in_ > 0.5) { dirt = side * 0.11 * (1.0 - smoothstep(0.01, 0.17, h)) * smoothstep(0.35, 0.8, map_at(0u, vec2f(l * 0.55, h * 9.0), width * 6.0).y); }
+    else { // splashing rain, stripes of running water
+      if (h < 0.52) { let low = map_at(0u, vec2f(l * 1.3, h * 1.3 + 0.4), width * 1.3).y; let mid = map_at(0u, vec2f(l * 4.7 + 0.3, h * 4.7), width * 4.7).y; let fall = 1.0 - smoothstep(0.0, 1.0, h / (0.22 + 0.3 * low)); dirt = side * 0.3 * fall * fall * (0.45 + 0.75 * mid * mid); }
+      c *= 1.0 - 0.1 * k * side * smoothstep(0.45, 0.95, map_at(0u, vec2f(l * 0.9, h * 0.05 + 0.3), width * 0.9).y) * dull * (1.0 - 0.75 * polish);
+    }
+    dirt = min(dirt * k, 0.7);
     c = mix(c, mix(c * 0.35 + vec3f(0.0825, 0.0704, 0.05775), c * 0.6 + vec3f(0.04, 0.0368, 0.0328), in_), dirt); rough = mix(rough, 0.92, dirt * 0.8);
   }
   (*m).base = max(c, vec3f(0.0)); (*m).rough = rough;
@@ -55,7 +74,7 @@ fn app_wear(m: ptr<function, Look>, s: Surf, ng: vec3f, loc: vec3f, h: f32, in_:
 fn app_look(s: Surf, m: Row, ng: vec3f, v: vec3f, width: f32) -> Shaded {
   let m0 = mt(s.mat, 0u); let m1 = mt(s.mat, 1u); let m2 = mt(s.mat, 2u); let m3 = mt(s.mat, 3u); let m4 = mt(s.mat, 4u); let m6 = mt(s.mat, 6u); let m7 = mt(s.mat, 7u); let fl = u32(m4.y + 0.5); let kind = u32(m2.x + 0.5);
   let in_ = f32(kind & INDOORS); let piece = (kind & PIECE) != 0u; let dist = width / max(S.cone, 1e-9); let a = abs(ng); let nov = clamp(dot(ng, v), 1e-3, 1.0);
-  let tri = (fl & A_TRI) != 0u; let wet = (fl & A_WET) != 0u; let grain = (fl & A_GRAIN) != 0u; let even = (fl & A_FLAT) != 0u; let atlas = m.tile <= 0.0; let seed = select(f32((s.variant >> 4u) ^ 8u), f32(s.variant) / 17.0, atlas) / 15.0; let any_ = (m.albedo | m.normals | m.arh) != 0u;
+  let tri = (fl & A_TRI) != 0u; let wet = (fl & A_WET) != 0u; let grain = (fl & A_GRAIN) != 0u; let pores = (fl & A_PORES) != 0u; let even = (fl & A_FLAT) != 0u; let atlas = m.tile <= 0.0; let seed = select(f32((s.variant >> 4u) ^ 8u), f32(s.variant) / 17.0, atlas) / 15.0; let any_ = (m.albedo | m.normals | m.arh) != 0u;
   var q = look_of(vec3f(1.0), m0.w, m1.x, m4.x, m1.y, max(m1.z, 0.03), m1.w, 0.0); q.aniso = m6.w; var tint = m0.xyz * s.tint; var trans = m4.w; var ao = 1.0; var micro = 1.0; var cavity = 1.0; var height = 0.5; var laid = false; var N = ng; var nc = ng; var dh = vec2f(0.0);
   var loc = s.p; if ((kind & STOREY) != 0u) { loc.y = above_floor(s.p.y); }
   // directions of increasing u and v
@@ -82,25 +101,27 @@ fn app_look(s: Surf, m: Row, ng: vec3f, v: vec3f, width: f32) -> Shaded {
     else if ((fl & A_STOCH) != 0u) { t = texels(m, uv, foot, select(1.0, 0.0, grain)); if (m0.w < 0.45 && !wet && q.metal < 0.5) { t.arh.y = mix(t.arh.y, m.mean_rough, 0.5); } }
     else {
       t = texel(m, uv, foot); let st = vec2f(uv.x, -uv.y);
+      if ((fl & A_TWO) != 0u && mt(s.mat, 5u).w > 0.0) { t.color *= mix(1.43, 1.0, smoothstep(2.5, 4.5, 0.05 / max(foot, 1e-6))); } // mesh cloth: its holes are cut out, so from afar too only the colour of the yarn counts
       if ((grain || (m0.w < 0.45 && !wet)) && q.metal < 0.5 && m.arh != 0u) { t.arh.y += (m.mean_rough - tex(m.arh, st, 1.0 / 32.0).y) * 0.7; } // evenly glossy: the pores stay, the clouds go
       if (q.aniso > 0.05) { // brushed metal: the lobe holds the scratches
-        let keep = min(sqrt(0.00004 / max(width, 1e-6)), 0.7); let w = max(foot, 1.0 / 128.0);
+        let keep = min(sqrt(0.00004 / max(width, 1e-6)), 0.7) * (1.0 - smoothstep(0.0002, 0.0006, width)); let w = max(foot, 1.0 / 128.0);
         if (m.normals != 0u) { let n = tex(m.normals, st, w).xyz * 2.0 - 1.0; t.slope = (t.slope - n.xy / max(n.z, 0.12)) * 0.6 * keep; }
         if (m.arh != 0u) { t.arh.y = m.mean_rough + (t.arh.y + (m.mean_rough - tex(m.arh, st, w).y) * 0.8 - m.mean_rough) * keep; } t.arh.x = mix(1.0, t.arh.x, keep);
+        let belt = map_at(0u, s.uv * vec2f(3.1, 0.07) + 0.21, width * s.density * 0.47).x * 0.6 + map_at(0u, s.uv * vec2f(17.0, 0.13) + vec2f(0.21, 0.6), width * s.density * 1.49).y * 0.4; t.color *= 1.0 + (belt - 0.5) * 0.22; // the belt that ground it left bands along the scratches
       }
-      if (m6.x > 0.0 && units == 0u && m.albedo != 0u) { let e = uv0.yx * 0.1713 + 0.29; t.color *= mix(1.0, clamp(lum(tex(m.albedo, vec2f(e.x, -e.y), max(foot * 0.1713, 1.0 / 64.0)).rgb) / max(m.mean_lum, 0.01), 0.6, 1.5), m6.x * 1.6); }
+      if (m6.x > 0.0 && units == 0u && m.albedo != 0u) { let e = select(uv0.yx, uv0, grain || even) * 0.1713 + 0.29; t.color *= mix(1.0, clamp(lum(tex(m.albedo, vec2f(e.x, -e.y), max(foot * 0.1713, 1.0 / 64.0)).rgb) / max(m.mean_lum, 0.01), 0.6, 1.5), m6.x * 1.6); }
     }
     if ((fl & A_DETAIL) != 0u && units == 0u && dist < 3.5) { // the set again at 6.3 times the scale: micro relief for close-ups
-      let R = select(vec2f(0.9553, 0.2955), vec2f(1.0, 0.0), grain || even); let S2 = vec2f(6.31, select(6.31, 1.71, grain)); let f = 1.0 - smoothstep(1.05, 3.5, dist); let p = vec2f(R.x * uv.x - R.y * uv.y, R.y * uv.x + R.x * uv.y) * S2; let st = vec2f(p.x, -p.y); let w = foot * sqrt(S2.x * S2.y);
+      let R = select(vec2f(0.9553, 0.2955), vec2f(1.0, 0.0), grain || even); let S2 = vec2f(6.31, select(6.31, 1.71, pores)); let f = 1.0 - smoothstep(1.05, 3.5, dist); let p = vec2f(R.x * uv.x - R.y * uv.y, R.y * uv.x + R.x * uv.y) * S2; let st = vec2f(p.x, -p.y); let w = foot * sqrt(S2.x * S2.y);
       if (m.normals != 0u) { let n = tex(m.normals, st, w).xyz * 2.0 - 1.0; let e = n.xy / max(n.z, 0.12); t.slope += vec2f(R.x * e.x + R.y * e.y, R.x * e.y - R.y * e.x) * 0.45 * f; }
       if (even) { if (m.albedo != 0u) { let g = mix(1.0, clamp(lum(tex(m.albedo, st, w).rgb) / max(m.mean_lum, 0.01), 0.35, 1.4), 0.6 * f); t.color *= g; t.arh.y += max(1.0 - g, 0.0) * 0.35; } }
       else if (m.arh != 0u) { let g = tex(m.arh, st, w).z - 0.5; t.color *= 1.0 + g * 0.22 * f; t.arh.y += g * 0.1 * f; }
     }
-    if (even) { let d = t.arh.y - 0.5; t.arh.x = 1.0 - clamp((d - 0.04) * 1.7, 0.0, 0.75); t.arh.z = clamp(0.5 - d, 0.0, 1.0); }
+    if (even) { let filled = units > 0u && !grain; let d = t.arh.y - 0.5; t.arh.x = 1.0 - clamp((d - 0.04) * 1.7, 0.0, select(0.75, 0.1, filled)); t.arh.z = clamp(0.5 - d * select(1.0, 0.2, filled), 0.0, 1.0); }
     if (code > 32767u && dist < 6.0 && S.wear > 0.0) { // finer than a texel: mineral grain, pores along the fibre of wood, tufts of cloth
-      let R = select(vec2f(0.9063, 0.4226), vec2f(1.0, 0.0), grain); let S2 = select(vec2f(2.0833, 3.125) * select(1.0, 2.6, q.sheen > 0.0), vec2f(7.8, 0.67), grain); let f = f32(code >> 15u) / 255.0;
-      var g = map_at(1u, vec2f(R.x * s.uv.x - R.y * s.uv.y, R.y * s.uv.x + R.x * s.uv.y) * S2, width * s.density * sqrt(S2.x * S2.y / 1.5)) * 2.0 - 1.0; if (grain) { g.x *= select(0.4, 1.2, g.x < 0.0); g.z *= 0.06; } let deep = smoothstep(0.25, 0.7, m0.w);
-      t.color *= 1.0 + g.x * f; t.slope += vec2f(R.x * g.y + R.y * g.z, R.x * g.z - R.y * g.y) * (f * select(0.45, 0.16, grain) * deep * u.turn / max(m3.z, 0.1)); t.arh.y += g.w * f * 0.3 * deep; t.arh.x *= 1.0 - max(g.w - 0.6, 0.0) * f * deep;
+      let R = select(vec2f(0.9063, 0.4226), vec2f(1.0, 0.0), pores); let S2 = select(vec2f(2.0833, 3.125) * select(1.0, 2.6, q.sheen > 0.0), vec2f(7.8, 0.67), pores); let f = f32(code >> 15u) / 255.0;
+      var g = map_at(1u, vec2f(R.x * s.uv.x - R.y * s.uv.y, R.y * s.uv.x + R.x * s.uv.y) * S2, width * s.density * sqrt(S2.x * S2.y / 1.5)) * 2.0 - 1.0; if (pores) { g.x *= select(0.4, 1.2, g.x < 0.0); g.z *= 0.06; } let deep = smoothstep(0.25, 0.7, m0.w);
+      t.color *= 1.0 + g.x * f; t.slope += vec2f(R.x * g.y + R.y * g.z, R.x * g.z - R.y * g.y) * (f * select(0.45, 0.16, pores) * deep * u.turn / max(m3.z, 0.1)); t.arh.y += g.w * f * 0.3 * deep; t.arh.x *= 1.0 - max(g.w - 0.6, 0.0) * f * deep;
     }
     q.base = t.color; dh = t.slope * (m3.z * u.turn);
     if (units > 0u) { // every tile has its own tone and gloss, sits a little askew and is slightly bowed
@@ -115,13 +136,14 @@ fn app_look(s: Surf, m: Row, ng: vec3f, v: vec3f, width: f32) -> Shaded {
       var paint = PAINT; let c = paint[s.variant & 7u]; tint = c.rgb; q.metal = c.w; if (dist < 12.0) { let f = hash22(floor(s.uv * 900.0)).x; dh += (vec2f(f, fract(f * 57.3)) - 0.5) * 0.22 * q.metal * (1.0 - smoothstep(3.0, 12.0, dist)); }
     } else { if (m4.z > 7.5) { tint = mt(u32(m4.z) - 8u, s.variant & 7u).rgb * s.tint; } q.base *= 1.0 + (seed - 0.5) * 0.07; }
   }
+  if ((fl & A_SEAMS) != 0u) { var level = 0; for (var i = 1; i < 12; i++) { if (S.level_y[i >> 2u][i & 3] <= s.p.y + 0.03) { level = i; } } q.base *= seams(loc, loc.y, level, ng, v, width); }
   q.base *= tint * (1.0 + broad * 0.16 * m6.x); q.rough *= 1.0 + (mac2.x - 0.5) * 0.5 * m6.y; if (!tri) { N = normalize(ng + T * dh.x + B * dh.y); }
   if (!atlas) {
-    let wk = m7.z * S.wear; let foot = width / max(nov, 0.15);
-    if (!piece && wk > 0.0 && min(q.rough, select(1.0, q.coat_rough, q.coat > 0.02)) < 0.5 && foot < 0.3) { // nothing poured, ground or rolled is a plane: mirror images waver by tenths of a degree
-      let g = (map_at(2u, mp * vec2f(0.2, 0.3), foot * 0.2).xy - 0.5) * (select(select(0.02, 0.03, a.y > 0.6), 0.012, laid) * wk); let w = select(select(vec3f(g, 0.0), vec3f(0.0, g.y, g.x), a.x > a.z), vec3f(g.x, 0.0, g.y), a.y > 0.6); N = normalize(N - w); nc = normalize(nc - w);
+    let wk = m7.z * S.wear; let foot = width / max(nov, 0.15); let gloss = min(m0.w, select(1.0, m1.z, q.coat > 0.02)); let soft = 1.0 - smoothstep(0.44, 0.58, select(gloss, min(q.rough, select(1.0, m1.z, q.coat > 0.02)), wet && S.wet > 0.01));
+    if (!piece && wk * soft > 0.0 && foot < 0.3) { // nothing poured, ground or rolled is a plane: mirror images waver by tenths of a degree
+      let g = (map_at(2u, mp * vec2f(0.2, 0.3), foot * 0.2).xy - 0.5) * (select(select(0.02, 0.03, a.y > 0.6), 0.012, laid) * (wk * soft)); let w = select(select(vec3f(g, 0.0), vec3f(0.0, g.y, g.x), a.x > a.z), vec3f(g.x, 0.0, g.y), a.y > 0.6); N = normalize(N - w); nc = normalize(nc - w);
     }
-    if (wk > 0.0 && width < 0.1) { app_wear(&q, s, ng, loc, max(select(s.p.y, loc.y, in_ > 0.5), 0.0), in_, piece, mac, mac2, width, wk); }
+    if (wk > 0.0 && width < 0.1) { app_wear(&q, s, ng, loc, max(select(s.p.y, loc.y, in_ > 0.5), 0.0), in_, piece, mac, mac2, width, wk, 1.0 - smoothstep(0.52, 0.68, gloss)); }
   }
   if (wet && S.wet > 0.0) { // rain: a film everywhere, puddles in the low spots of flat ground
     let hold = m7.x; let level = smoothstep(0.75, 0.97, ng.y); let low = 0.5 - height; let field = map_at(0u, mp * vec2f(0.047, 0.061) + 0.11, width * 0.054).z * 0.62 + map_at(0u, mp * 0.21, width * 0.21).z * 0.2 + mac2.y * 0.18; let lvl = mix(1.15, 0.68, S.wet) + (1.0 - hold) * 0.2;
@@ -133,6 +155,6 @@ fn app_look(s: Surf, m: Row, ng: vec3f, v: vec3f, width: f32) -> Shaded {
   // light that comes through leaves and cloth; what is reflected stays the colour of the picture
   if (trans > 0.0) { let c = max(q.base, vec3f(0.001)); q.glow = trans * select(c * sqrt(c), select(pow(c, vec3f(0.72)) * vec3f(1.05, 1.1, 0.55), c * vec3f(1.0, 0.45, 0.3), m4.z < -1.5), atlas); let over = max3(q.base + q.glow) / 0.95; if (over > 1.0) { q.base /= over; q.glow /= over; } }
   // light that the relief keeps to itself
-  let c = mix(1.0, cavity, 0.8); q.micro = clamp(micro, 0.0, 1.0); q.dim = multi_bounce(clamp(ao, 0.0, 1.0), q.base) * c; q.dim_c = c; q.dim_s = c * clamp(pow(nov + micro, exp2(-16.0 * q.rough - 1.0)) - 1.0 + micro, 0.0, 1.0); return Shaded(q, N);
+  let c = mix(1.0, cavity, 0.8); q.micro = clamp(micro, 0.0, 1.0); q.dim = multi_bounce(clamp(ao, 0.0, 1.0), min(q.base, vec3f(mix(0.6, 0.3, smoothstep(0.3, 0.5, q.sheen))))) * c; q.dim_c = c; q.dim_s = c * clamp(pow(nov + micro, exp2(-16.0 * q.rough - 1.0)) - 1.0 + micro, 0.0, 1.0); return Shaded(q, N);
 }
 `;

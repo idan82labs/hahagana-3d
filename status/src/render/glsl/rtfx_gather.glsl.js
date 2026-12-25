@@ -100,8 +100,8 @@ uniform vec4 uGather;                // x 1 = there is a last picture, y brighte
 uniform ivec4 uTurn;                 // x place that is drawn, 1 outside: only light of sky and sun, the lamps there come from the lamp map (drawn with uLampA, uLampB = 0); 2 inside: everything. y number of the ray in this frame, z rays per frame
 uniform vec3 uTintShop, uTintFacade;
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
-/** the sky as a source of light (not as it is graded for the eye), just as uSkySH counts it: the far view that is painted into uEnv (a = 1) has no filter */
-vec3 skyLight(vec3 d) { vec4 e = textureLod(uEnv, d, 0.); float y = max(d.y, 0.); vec3 c = (d.y > 0. ? mix(fullSky(d), e.rgb, e.a) : e.rgb) / mix(uSkyRim * exp(-uSkyGrad * y) + uSkyBand * exp(-y * 20.), vec3(1.), e.a); return mix(vec3(luma(c)), c, uSkyBal.w) * uSkyBal.xyz; }
+/** the sky as a source of light (not as it is graded for the eye), just as uSkySH counts it: the far view that is painted into uEnv (a = 1) and the veil of the blue hour have no filter */
+vec3 skyLight(vec3 d) { vec4 e = textureLod(uEnv, d, 0.); if (d.y > 0.) e.rgb = mix(fullSky(d), e.rgb, e.a); return skyLit(d, e); }
 void main() {
   ivec2 p = cellPixel(ivec2(gl_FragCoord.xy)); vec4 geo = texelFetch(uGeo, p, 0); if (int(geo.z + .5) != uTurn.x) discard; bool in_ = uTurn.x == 2; float turn = float(uTurn.y) / float(uTurn.z);
   vec3 n = glDir(geo.xy), P = surfaceAt(pixelOf(p)), a, b, E = vec3(0.), L; float D = geo.w, t, sure = 1e-4; glBasis(n, a, b); if (in_ && uGuide.x > .5) guideAt(P, n);

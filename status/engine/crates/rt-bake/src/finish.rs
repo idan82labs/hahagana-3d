@@ -158,6 +158,9 @@ pub fn finish(args: &Args) -> Result<(), String> {
         }
         maps.make(&a, k, &bands, args.flag("spots"))?;
     }
+    if args.flag("filter") {
+        return Ok(());
+    }
     if args.flag("tidy") {
         let _ = std::fs::remove_file(&bands.path);
     }

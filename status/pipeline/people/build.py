@@ -245,9 +245,9 @@ def capped(pr, M, rim=.6):
 
 
 def rings(pr):
-    """neck and wrists, where head, arms and hands are cut apart: every fourth or third point of the cut stays at the coarse level, the same ones on both sides. Otherwise each side is reduced on its own and the background shows through"""
+    """neck and wrists, where head, arms and hands are cut apart: every sixth or fifth point of the cut stays at the coarse level, the same ones on both sides. Otherwise each side is reduced on its own and the background shows through"""
     from scipy.spatial import cKDTree
-    S = {q: r for q, r in pr if q in ("head", "limbs", "hands") and r.lock is not None}; K = [r.p[L[r.lock[L] > 0][::4 if len(L) > 30 else 3]] for q, r in S.items() if q != "limbs" for L in loops(r.f)]
+    S = {q: r for q, r in pr if q in ("head", "limbs", "hands") and r.lock is not None}; K = [r.p[L[r.lock[L] > 0][::6 if len(L) > 30 else 5]] for q, r in S.items() if q != "limbs" for L in loops(r.f)]
     if not K: return {}
     K = cKDTree(np.concatenate(K)); return {q: ((K.query(r.p)[0] < 1e-6) & (r.lock > 0)).astype(np.uint8) for q, r in S.items()}
 
@@ -277,16 +277,16 @@ def levels(M, fig):
         k *= .995 - (tot - BUDGET[0]) / sum(r.tris for q, r in pr if q in SHARE)
     for q, r in pr: a = occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0); r.c[:, 3] = np.maximum(np.clip(.12 + .92 * a, 0, 1), (1 - r.c[:, 3]) * .8) if q not in ("hair", "eyes") else np.clip((.45 if q == "hair" else .62) + .55 * a, 0, 1)
     A[0] = [r for _, r in pr] + [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]
-    note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 300, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 80, "hands": 90, "hair": 210, "shoes": 110, "cap": 48}; f = 1.0; cut = rings(pr); own = {q: m.coarse for q, m in M if hasattr(m, "coarse")}
+    note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 300, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 160, "hands": 90, "hair": 210, "shoes": 110, "cap": 48}; f = 1.0; cut = rings(pr); own = {q: m.coarse for q, m in M if hasattr(m, "coarse")}
     for r in own.values(): r.c[:, 3] = np.clip(.12 + .92 * occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0), 0, 1)
     for i in range(9):
-        P1 = [(q, own[q] if q in own else free(r, cut.get(q)).decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * f)), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
+        P1 = [(q, own[q] if q in own else free(r, cut.get(q)).decimate(max(12, int(k1[q] * f)), kn=4e-4, border=5.0) if q in k1 else r.decimate(max(12, int(max(24, r.tris * .4) * max(f, .8))), kn=2e-4, border=5.0)) for q, r in pr if q in k1 or q == "prop"]; s1 = sum(m.tris for _, m in P1)
         if s1 <= BUDGET[1]: break
         f *= .985 * BUDGET[1] / s1
-    capped(P1, M, 3.0); cloth = [Bvh(r.p, r.f) for q, r in pr if RANK.get(q, 0) > 1]; hd = dict(pr)["head"]; nk = hd.p[hd.lock > 0].mean(0); arm = [Bvh(r.p, r.f[(r.part[r.f] > 0).all(1)]) for q, r in pr if q in ("top", "layer") and r.part is not None and (r.part[r.f] > 0).all(1).any()]; under_ = lambda q, r: clad(r.p, cloth) & (q == "head" or np.linalg.norm(r.p - nk, axis=1) < .34) | (clad(r.p, arm) if q == "limbs" else False)
+    capped(P1, M, 3.0); cloth = [Bvh(r.p, r.f) for q, r in pr if RANK.get(q, 0) > 1]; hd = dict(pr)["head"]; nk = hd.p[hd.lock > 0].mean(0); arm = [Bvh(r.p, r.f[(r.part[r.f] > 0).all(1)]) for q, r in pr if q in ("top", "layer") and r.part is not None and (r.part[r.f] > 0).all(1).any()]; collar = lambda q, r, d: clad(r.p, cloth) & (q == "head" or np.linalg.norm(r.p - nk, axis=1) < d)
     keep = lambda q, r: ((r.lock > 0) & (np.linalg.norm(r.p - nk, axis=1) > .12))[r.f].any(1) if q in cut else False
-    P1 = [(q, r.faces(~under_(q, r)[r.f].all(1) | keep(q, r)) if q in ("head", "limbs") else r) for q, r in P1] # skin around the collar and in sleeves: the coarse cloth would cut into it. Not everything under the shirt: hands on the back lie half in it. Nor the wrist: without it the hand is an open shell
-    S1 = [(q, r) for q, r in P1 if q in cut]; at = [r.p.copy() for _, r in S1]; beneath(P1, .005, tuck, skin={q: under_(q, r) for q, r in P1 if q in ("head", "limbs")}); weld(S1, at); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
+    P1 = [(q, r.faces(~(collar(q, r, .34) | (clad(r.p, arm) if q == "limbs" else False))[r.f].all(1) | keep(q, r)) if q in ("head", "limbs") else r) for q, r in P1] # skin around the collar and in sleeves: the coarse cloth would cut into it. Not everything under the shirt: hands on the back lie half in it. Nor the wrist: without it the hand is an open shell
+    S1 = [(q, r) for q, r in P1 if q in cut]; at = [r.p.copy() for _, r in S1]; beneath(P1, .005, tuck, skin={q: collar(q, r, .26) for q, r in P1 if q in ("head", "limbs")}); weld(S1, at); A[1] = [m for _, m in P1]; A[2] = far(pr, full); note("LOD1", s1, "LOD2", sum(m.tris for m in A[2])); return A
 
 
 _T = None

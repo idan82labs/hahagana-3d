@@ -102,7 +102,7 @@ fn read(p: &Path) -> Result<String, String> {
 pub(crate) fn json(p: &Path) -> Result<Value, String> {
     serde_json::from_str(&read(p)?).map_err(|e| format!("{}: {e}", p.display()))
 }
-fn nums(v: &Value) -> Vec<f32> {
+pub fn nums(v: &Value) -> Vec<f32> {
     v.as_array().map_or(vec![], |a| a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect())
 }
 fn v3(v: &Value) -> Option<Vec3> {

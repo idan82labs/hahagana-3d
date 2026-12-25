@@ -5,6 +5,8 @@ export const BUFFERS = ['nodes', 'triangles', 'records', 'tables'];
 const F = a => (a instanceof Float32Array ? a : new Float32Array(a)), toLinear = Float32Array.from({ length: 256 }, (_, i) => { const x = i / 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; });
 /** luminance of a colour picture, roughness of the other kind: means that the surface model needs */
 export function meanOf(px, color) { let s = 0, n = 0; const step = Math.max(1, Math.floor(px.length / 4 / 65536)) * 4; for (let i = 0; i < px.length; i += step, n++) s += color ? .2126 * toLinear[px[i]] + .7152 * toLinear[px[i + 1]] + .0722 * toLinear[px[i + 2]] : px[i + 1] / 255; return s / n; }
+/** what surfaces are lit by: the second picture of the sky (rt/photo_images.js skyBands), or the only one */
+const lampOf = async s => { const px = s.px || new Uint32Array(await s.blob.arrayBuffer()), l = s.lamp || 0; return [s.w, l || s.h, l ? px.subarray(s.w * s.h) : px, s.scale]; };
 export const pixels = async (textures, t) => t.px || new Uint8Array(await textures.blob.slice(t.at, t.at + t.size * t.size * 4).arrayBuffer());
 
 /** lib: the module rt_gpu after init, memory: its WebAssembly.Memory. -> { buffer(i) -> bytes in the module's memory, layout, stats, light({ sky, lamps, dim }) -> { at, data }, free } */
@@ -17,9 +19,9 @@ export async function build({ lib, memory }, { head, blob, textures = { list: []
     const m = await blob.slice(from, to).arrayBuffer(), f32 = q => (q ? new Float32Array(m, q[0] * 4, q[1]) : new Float32Array(0)), u32 = q => new Uint32Array(m, q[0] * 4, q[1]);
     head.meshes.forEach((q, i) => { if (c === last) b.add_instances(ids[i], f32(q.x)); else if (q.c === c) ids[i] = b.add_mesh(u32(q.v), u32(q.t), new Uint16Array(m, q.m[0] * 4, q.m[1]), f32(q.p), f32(q.l)); });
   }
-  T.read = performance.now(); b.make(head.dim.length, !!head.app); T.made = performance.now(); b.set_sky(sky.w, sky.h, sky.px || new Uint32Array(await sky.blob.arrayBuffer()), sky.scale); b.set_lamps(F(head.lamps), F(head.dim), F(head.tint || [])); T.lit = performance.now();
+  T.read = performance.now(); b.make(head.dim.length, !!head.app); T.made = performance.now(); b.set_sky(...await lampOf(sky)); b.set_lamps(F(head.lamps), F(head.dim), F(head.tint || [])); T.lit = performance.now();
   const s = b.stats(), L = Array.from(b.layout()), view = i => { const [ptr, size] = b.buffer(i); return new Uint8Array(memory.buffer, ptr, size); };
   return { layout: L, buffer: view, drop: i => b.drop_buffer(i), stats: { triangles: s[0], copies: s[1], nodes: s[2], depth: s[3], lamps: s[4], mirrors: s[5], bounds: Array.from(s.slice(6)), ms: { read: T.read - T.start, build: T.made - T.read, light: T.lit - T.made } },
     /** other sky, other dimmers: only the last part of the tables changes. sky may be missing */
-    async light({ sky: k, lamps, dim, tint = [] }) { if (k) b.set_sky(k.w, k.h, k.px || new Uint32Array(await k.blob.arrayBuffer()), k.scale); b.set_lamps(F(lamps), F(dim), F(tint)); const at = L[7] * 16; return { at, data: view(3).subarray(at) }; }, free() { b.free(); } };
+    async light({ sky: k, lamps, dim, tint = [] }) { if (k) b.set_sky(...await lampOf(k)); b.set_lamps(F(lamps), F(dim), F(tint)); const at = L[7] * 16; return { at, data: view(3).subarray(at) }; }, free() { b.free(); } };
 }
