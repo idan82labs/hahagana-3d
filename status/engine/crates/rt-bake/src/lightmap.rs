@@ -419,6 +419,8 @@ fn pass(data: &[Vec<f32>], guide: &[Vec<f32>], slope: Option<&[Vec<f32>]>, var: 
     Fit { px, slope }
 }
 
+/// Rings of unknown texels next to the known ones that hold the light of their own side only
+const KEPT: usize = 2;
 /// Gives every texel of a chart a value: outwards from the known ones, then smoothed. `known` = texel has data.
 pub fn fill(px: &mut [Vec<f32>], known: &[bool], id: &[u32], n: usize) {
     const AROUND: [(isize, isize, f32); 8] = [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0), (-1, -1, 0.7), (1, -1, 0.7), (-1, 1, 0.7), (1, 1, 0.7)];
@@ -464,9 +466,10 @@ pub fn fill(px: &mut [Vec<f32>], known: &[bool], id: &[u32], n: usize) {
             });
             list.iter().zip(new).for_each(|(&i, v)| p[i] = v);
         }
-        // the fronts meet with a crease: relax
-        let inner: Vec<usize> = order.iter().flatten().copied().collect();
-        for _ in 0..if order.len() > 2 { 12 } else { 0 } {
+        // The fronts meet with a crease: relax. The rings next to the known texels keep their values: pictures are read across that border and the smaller versions of the map
+        // take means over it, so the light from the other side of a thin wall or a stair flight would show as a bright seam
+        let inner: Vec<usize> = order.iter().skip(KEPT).flatten().copied().collect();
+        for _ in 0..if inner.is_empty() { 0 } else { 12 } {
             let new = par::map(inner.len(), |q| {
                 let i = inner[q];
                 let (mut s, mut w) = (0.0, 0.0);
@@ -720,6 +723,19 @@ mod tests {
         let mut p = vec![(0..n * n).map(|i| match i % n { 3 => 2.0, 28 => 7.0, _ => 99.0 }).collect::<Vec<f32>>()];
         fill(&mut p, &known, &id, n);
         assert!((0..n * n).all(|i| (p[0][i] - if i % n < 16 { 2.0 } else { 7.0 }).abs() < 1e-4));
+    }
+    /// a floor in two rooms with a wall on it, 2 to 5 texels wide: a dark room must not get a bright edge from the other one, neither in the map nor in its smaller versions
+    #[test]
+    fn light_stays_on_its_side_of_a_wall() {
+        let n = 32;
+        for wide in 2..=5 {
+            let (from, to) = (14, 14 + wide);
+            let known: Vec<bool> = (0..n * n).map(|i| !(from..to).contains(&(i % n))).collect();
+            let mut p = vec![(0..n * n).map(|i| if i % n < from { 1.0 } else { 5.0 }).collect::<Vec<f32>>()];
+            fill(&mut p, &known, &vec![1; n * n], n);
+            let row = &p[0][n * 16..n * 17];
+            assert!((row[from] - 1.0).abs() < 1e-4 && (row[to - 1] - 5.0).abs() < 1e-4, "{wide}: {:?}", &row[from - 1..=to]);
+        }
     }
     /// two charts whose light differs by a step along their common edge, one of them turned by 90 degrees and at another scale
     #[test]

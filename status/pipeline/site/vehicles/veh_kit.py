@@ -582,6 +582,9 @@ class Shell:
 
 
 # ------------------------------------------------------------------ export
+SKIN = ("car_paint", "bus_", "veh_box", "veh_tipper_grey", "veh_crane", "alu_")          # light outer skins
+
+
 def bake(k, foot, rays=40, maxd=1.0, skip=("glass",)):
     """ambient occlusion of all nodes together"""
     M = [(n, m, q) for n in k.nodes for m, q in k.merged(n).items()]; opa = [q for n in k.nodes for m, L in k.nodes[n].b.items() if not m.startswith(skip) and not (k.L and m == "veh_gap") for q in L if not q["small"]]          # joints are bands on the paint from LOD1 on
@@ -591,8 +594,20 @@ def bake(k, foot, rays=40, maxd=1.0, skip=("glass",)):
         need = np.isnan(q["ao"])
         if m.startswith(skip): q["ao"][need] = 1; continue
         if need.any(): q["ao"][need] = np.clip(occlusion(q["P"][need], q["N"][need], V, I, rays, maxd, foot), .03, 1)
+        if need.any() and m.startswith(SKIN): spread(q, need, lambda P, N: np.clip(occlusion(P, N, V, I, rays, maxd, foot), .03, 1), (.03, .05, .10)[min(k.L, 2)])
         if k.L > 1: q["ao"][:] = .45 + .55 * q["ao"]                # few corners stand for large faces there: softer
     return M
+
+
+def spread(q, need, shade, size, diff=.12, own=2e-4):
+    """occlusion is stored per corner: where the edge of a panel lies under a frame, a large face would carry the dark corner far over the panel. Corners of faces longer than `size` whose values differ by more than `diff`
+    get the mean of the faces around them (each measured at a point a third of the way in, weighted by area; the corner itself counts as `own` m2)"""
+    P, N, T, a = q["P"], q["N"], q["I"], q["ao"]; X = P[T]; e = np.linalg.norm(X - np.roll(X, 1, 1), axis=2).max(1); s = (np.ptp(a[T], axis=1) > diff) & (e > size)
+    if not s.any(): return
+    key = np.unique(np.round(P * 1e5).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1); hit = np.zeros(key.max() + 1, bool); hit[key[T[s]]] = True; c = hit[key[T]] & need[T]; f, j = np.nonzero(c)      # every corner that sits at one of these places
+    w = np.full((len(f), 3), .2); w[np.arange(len(f)), j] = .6; R = np.einsum("ij,ijk->ik", w, P[T[f]]); D = unit(np.einsum("ij,ijk->ik", w, N[T[f]])); m = shade(R, D); area = np.linalg.norm(np.cross(X[f, 1] - X[f, 0], X[f, 2] - X[f, 0]), axis=1) / 2; v = T[f, j]
+    # corners with the same place and nearly the same normal belong together, those across a sharp edge do not
+    k2 = np.unique(np.c_[key[v], np.round(N[v] * 200)].astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1); up, dn = np.bincount(k2, area * m), np.bincount(k2, area); n = np.bincount(k2); a0 = np.bincount(k2, a[v]) / n; a[v] = ((own * a0 + up) / (own + dn))[k2]
 
 
 def weld(q):

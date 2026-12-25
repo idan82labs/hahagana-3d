@@ -103,7 +103,7 @@ pub fn trial(args: &Args) -> Result<(), String> {
     write(Path::new(args.text("o").ok_or("--o")?), bytemuck::cast_slice(&px.concat()))
 }
 
-/// Filtered and filled maps: one plane of half floats per channel (without the occlusion) and the coverage
+/// Filtered maps: one plane of half floats per channel (without the occlusion) and the coverage. Texels without samples are filled when they are read (`finish`)
 struct Maps {
     path: PathBuf,
     size: usize,
@@ -132,9 +132,7 @@ impl Maps {
         for (from, to) in GROUPS {
             let half = |h: usize| (from..to).map(|c| bands.plane(h * CHANNELS + c)).collect::<Result<Vec<_>, _>>();
             let h = Halves { size, a: half(0)?, b: half(1)? };
-            let mut px = calm(h, from, &with_data, &normal, k, spots, &Filter::default());
-            lightmap::fill(&mut px, &known, &id, size);
-            px.iter().try_for_each(|p| put(p))?;
+            calm(h, from, &with_data, &normal, k, spots, &Filter::default()).iter().try_for_each(|p| put(p))?;
             eprintln!("  channels {from} to {} filtered: {:.1} s", to - 1, t.elapsed().as_secs_f32());
         }
         put(&cover)?;
@@ -181,7 +179,9 @@ pub fn finish(args: &Args) -> Result<(), String> {
         }
         px.push(sum);
     }
-    let day: Vec<Vec<f32>> = (0..3).map(|c| maps.plane(AO + c)).collect::<Result<_, _>>()?;
+    let mut day: Vec<Vec<f32>> = (0..3).map(|c| maps.plane(AO + c)).collect::<Result<_, _>>()?;
+    lightmap::fill(&mut px, &known, &id, size);
+    lightmap::fill(&mut day, &known, &id, size);
     let mix = tints(&day, &cover);
     let (mut small, small_known) = lightmap::shrink(&px, &cover, size, kl);
     let (mut small_day, _) = lightmap::shrink(&day, &cover, size, kl);

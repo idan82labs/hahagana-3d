@@ -87,7 +87,7 @@ def scooter(k):
     for nm, y, w in (("f", yf, .10), ("r", yr, .115)):
         with k.into("wheel_" + nm, (0, y, R)), k.at((0, y, R)):
             h = [(R - .086, .30), (R - .074, .43), (R - .050, .50), (R - .028, .47), (R - .012, .36)]; mid = [(R - .003, .20), (R, .08)] if k.L == 0 else [(R, .10)]
-            pr = [(r, -x) for r, x in h + mid] + [(r, x) for r, x in (h + mid)[::-1]] if not lo else [(0, -.5), (R - .02, -.5), (R, 0), (R - .02, .5), (0, .5)]; tyre_rings(k, [(x * w, circle(r, q(56, 18, 8))) for r, x in pr], R, R - .086, w, "scooter", angle=50)
+            pr = [(r, -x) for r, x in h + mid] + [(r, x) for r, x in (h + mid)[::-1]] if not lo else [(0, -.5), (R - .02, -.5), (R, 0), (R - .02, .5), (0, .5)]; tyre_rings(k, [(x * w, circle(r, q(56, 18, 8))) for r, x in pr], R, R - .086, w, "car", angle=50)
             if not lo:
                 k.lathe([(R - .078, -.042), (R - .088, -.040), (R - .098, -.022), (R - .100, 0), (R - .098, .022), (R - .088, .040), (R - .078, .042)], "veh_alloy_dark", q(40, 16), 50, axis="x"); k.cyl((-.062, 0, 0), (.062, 0, 0), .034, "veh_alloy_dark", q(20, 8), ch=.004); k.cyl((-.075, 0, 0), (.075, 0, 0), .012, "veh_disc", 6)
                 for i in range(5):

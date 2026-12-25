@@ -51,9 +51,35 @@ def lights(k):
     return out
 
 
+def strips(k):
+    """indicators in front (light strip) and behind (amber lens, else the lower bar of the tail light) and brake lights (upper bar): the longest straight piece of the lamp, left and right: [x, y, z, half height, width / height, yaw],
+    y = just in front of the lens, yaw = radians by which it looks outwards. src/world/site_traffic.js lays a flat bar on it"""
+    def of(m): L = [q["P"][q["I"]].reshape(-1, 3, 3) for n in k.nodes.values() for q in n.b.get(m, [])]; return np.concatenate(L) if L else np.zeros((0, 3, 3))
+    g = np.linspace(0, 1, 9); u, v = np.meshgrid(g, g); s = u + v <= 1 + 1e-9; W = np.stack([1 - u[s] - v[s], u[s], v[s]], 1); axle = [n.at[1] for name, n in k.nodes.items() if "wheel_" in name]; out = {}; D = .006
+    for key, end, names, wide, pick in (("turn", 1, ("veh_drl", "headlight"), .15, 0), ("turn_rear", -1, ("veh_amber", "taillight"), .15, 0), ("brake", -1, ("taillight",), .26, -1)):
+        for m in names:
+            T = of(m); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-15)[:, None]; ok = (n[:, 1] * end > .35) & (T[:, :, 1].mean(1) * end > max(y * end for y in axle) + .15); r = []
+            for sg in (-1, 1):
+                P = np.einsum("pc,tcd->tpd", W, T[ok & (T[:, :, 0].mean(1) * sg > .05)]).reshape(-1, 3); X, Y, Z = P[:, 0] * sg, P[:, 1] * end, P[:, 2]; C = []
+                for i in np.unique(np.floor(X / D)).astype(int):                    # columns 6 mm wide: height and front of the bar in each
+                    q = np.floor(X / D) == i; z = np.sort(Z[q]); c = np.split(z, np.nonzero(np.diff(z) > .014)[0] + 1)[pick]; C.append((i, c[0], c[-1], Y[q & (Z >= c[0]) & (Z <= c[-1])].max()))
+                if not C: break
+                C = np.array(C); th = C[:, 2] - C[:, 1]; C = C[th <= 1.8 * np.median(th) + .004]; best = (0,)
+                for i in range(len(C)):
+                    for j in range(i, len(C)):
+                        dx, dy = (C[j, 0] - C[i, 0] + 1) * D, C[i, 3] - C[j, 3]; w = np.hypot(dx, dy); f = np.arctan2(dy, dx) if j > i else 0
+                        if w > wide or C[j, 0] - C[i, 0] > j - i + 3: break
+                        if abs(f) < .9 and np.abs(C[i:j + 1, 3] - np.interp(C[i:j + 1, 0], C[[i, j], 0], C[[i, j], 3]) if j > i else 0).max() < .007: best = max(best, (round(w + .1 * C[i, 0] * D, 4), i, j, w, f))
+                if len(best) < 2: break
+                _, i, j, w, f = best; q = C[i:j + 1]; mid = (q[:, 1] + q[:, 2]) / 2; b_ = np.polyfit(q[:, 0] * D, mid, 1)[0] if j > i + 2 else 0; h = max((np.median(q[:, 2] - q[:, 1]) + .4 * abs(b_) * w) / 2, .006); x = (q[0, 0] + q[-1, 0] + 1) / 2 * D
+                y = (q[:, 3] + np.tan(f) * ((q[:, 0] + .5) * D - x)).max(); r.append([round(float(o), 3) for o in (sg * x, end * y, mid.mean(), h, max(w / 2 / h, .4), sg * f)])
+            if len(r) == 2: out[key] = r; break
+    return out
+
+
 def table(vid, info, k0):
     en, he, mix = INFO[vid]; lo, hi = info[2]["lo"], info[2]["hi"]; ax = sorted({round(float(n.at[1]), 3) for name, n in k0.nodes.items() if "wheel_" in name}, reverse=True); wr = max(float(n.at[2]) for name, n in k0.nodes.items() if "wheel_" in name); kf = veh_far.far(Kit(2), vid); W = BODY.get(vid) or round(2 * max(x for _, x in veh_cars.SPECS[vid]["plan"]), 3)      # width of the body, without mirrors
-    e = dict(name_en=en, name_he=he, size=[W, round(hi[1] - lo[1], 3), round(hi[2], 3)], bbox=[lo, hi], lods=[info[l]["tris"] for l in (0, 1, 2)] + [kf.ntris()], glb=f"assets/vehicles/{vid}.glb", far=dict(glb="assets/vehicles/far.glb", node=vid), paints=[i for i, v in enumerate(mix) if v], paint_mix=list(mix), axles=ax, wheelbase=round(ax[0] - (ax[1] if len(ax) == 2 or vid == "metronit" else (ax[1] + ax[2]) / 2), 3), wheel_r=round(wr, 3), lights=lights(k0))
+    e = dict(name_en=en, name_he=he, size=[W, round(hi[1] - lo[1], 3), round(hi[2], 3)], bbox=[lo, hi], lods=[info[l]["tris"] for l in (0, 1, 2)] + [kf.ntris()], glb=f"assets/vehicles/{vid}.glb", far=dict(glb="assets/vehicles/far.glb", node=vid), paints=[i for i, v in enumerate(mix) if v], paint_mix=list(mix), axles=ax, wheelbase=round(ax[0] - (ax[1] if len(ax) == 2 or vid == "metronit" else (ax[1] + ax[2]) / 2), 3), wheel_r=round(wr, 3), lights={**lights(k0), **strips(k0)})
     if vid == "metronit": e.update(joint=[0, veh_heavy.YJ, 0], parts=[dict(glb="assets/vehicles/metronit_front.glb", at=[0, 0, 0]), dict(glb="assets/vehicles/metronit_rear.glb", at=[0, veh_heavy.YJ, 0])])
     return e
 BODY = dict(pickup=1.86, metronit=2.55, truck_box=2.28, truck_tipper=2.5, truck_crane=2.5, scooter=.70, kick_scooter=.48, bicycle=.62)

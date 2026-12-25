@@ -82,7 +82,8 @@ models that must not be shown without their light), and `pipeline/bake/install.p
 3. `rt-bake finish`: noise filter (two halves of the samples filter each other, at two or three resolutions so that wide soft blotches go as well; on the coarser ones a plane is fitted through the texels that
    resemble each other, because light that fades steadily has no equal neighbours); single bright samples that
    neither the other half nor a neighbour confirms are taken out before and their light is spread over the next one or two metres, so that they leave no spots, and what is left of them cannot stop the filter around it; seams (lines where two charts of one surface meet with nothing in between; `joints` = shell and partition flush in one plane), filling of
-   hidden texels, compact file. The file is progressive: 512 px first, every further part doubles the size.
+   hidden texels (the two rings next to visible ones keep the light of their own side: smoothed across a thin wall or a stair flight, the bright room would show as a seam of light in the dark one),
+   compact file. The file is progressive: 512 px first, every further part doubles the size.
 4. `rt-bake pack`: volume (with the colour of the daylight for every point; with `--packed` 1.8 instead of 4.6 MB, brightness exact, directions at most 2 of 255 apart) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
    layout id differs from that in the GLB are left out, and the app checks the id again.
 

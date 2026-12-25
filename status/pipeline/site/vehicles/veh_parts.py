@@ -122,10 +122,12 @@ def handle(k, P, N, up=(0, 0, 1), l=.205, m="car_paint", keyless=True):
     N = unit(N); T = unit(np.cross(up, N)); U = np.cross(N, T); M = np.eye(4); M[:3, 0], M[:3, 1], M[:3, 2], M[:3, 3] = T, U, N, P; k.M.append(k.M[-1] @ M)
     try:
         if k.L: k.box((0, 0, .015), (l, .024, .014), m, .0, 0); return
-        x = np.linspace(-l / 2, l / 2, 9); L = []
-        for q in x: f = abs(q) / (l / 2); z = .030 * (1 - max(0, (f - .62) / .38) ** 2 * .62); h = .0125 * (1 - .30 * f ** 4); L.append([(q, h * a, z + .0065 * b) for a, b in ((-.7, -1), (.7, -1), (1, -.2), (.75, .8), (0, 1.05), (-.75, .8), (-1, -.2))])
-        k.loft(L, m, angle=45); k.flat(Polygon(rrect(.115, .046, .022, 6, (0, -.002))), .0012, "veh_gap")
-        for q in (-1, 1): k.box((q * (l / 2 - .016), 0, .008), (.030, .021, .020), m, 0, 0)
+        L = []
+        for q in (-1, -.94, -.86, -.74, -.56, -.25, .25, .56, .74, .86, .94, 1): f = abs(q); z = .030 - .027 * max(0, (f - .56) / .44) ** 2.2; h = .0125 * (1 - .30 * f ** 4); L.append([(q * l / 2, h * a, z + .0065 * b) for a, b in ((-.7, -1), (.7, -1), (1, -.2), (.75, .8), (0, 1.05), (-.75, .8), (-1, -.2))])
+        k.loft(L, m, angle=60, caps=(False, False))                          # a bar whose ends bend into the door
+        c = np.array(rrect(.122, .050, .024, 3)); n = len(c); r = unit(c); P, D, a = [], [], []                     # the bowl behind it: flat, but with the normals and the shade of a hollow 14 mm deep
+        for s_, t_, w in ((1, 0, 1.), (.86, .62, .80), (.45, .42, .42)): P.append(np.c_[c * s_, np.full(n, .0010)]); D.append(np.c_[-r * t_, np.ones(n)]); a += [w] * n
+        i = np.arange(n); j = (i + 1) % n; k.raw(m, np.concatenate(P + [[(0, 0, .0010)]]), unit(np.concatenate(D + [[(0, 0, 1.)]])), np.concatenate([np.c_[i + n, i, j], np.c_[i + n, j, j + n], np.c_[i + 2 * n, i + n, j + n], np.c_[i + 2 * n, j + n, j + 2 * n], np.c_[i * 0 + 3 * n, i + 2 * n, j + 2 * n]]), ao=np.array(a + [.38]))
     finally: k.M.pop()
 
 

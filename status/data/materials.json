@@ -50,7 +50,7 @@
  "alu_fin": {
   "set": "metal_coated",
   "tile": 0.6,
-  "color": "#c6cacd",
+  "color": "#e6e8eb",
   "rough": 0.4,
   "roughTex": 1,
   "metal": 0.35,
@@ -64,9 +64,9 @@
   "slot": null,
   "macro": 0.05,
   "avg": [
-   0.4936,
-   0.5163,
-   0.5336
+   0.692,
+   0.7057,
+   0.7265
   ]
  },
  "alu_fin_side": {
@@ -9094,7 +9094,7 @@
  "site_asphalt": {
   "set": "asphalt",
   "tile": 2,
-  "color": "#ffffff",
+  "color": "#cbcbcb",
   "rough": 0.879,
   "roughTex": 1,
   "metal": 0,
@@ -9112,15 +9112,15 @@
   "relief": 0.004,
   "parallax": 0,
   "avg": [
-   0.3643,
-   0.3638,
-   0.3637
+   0.2186,
+   0.2183,
+   0.2182
   ]
  },
  "site_asphalt_old": {
   "set": "asphalt_old",
   "tile": 2,
-  "color": "#ffffff",
+  "color": "#cbcbcb",
   "rough": 0.841,
   "roughTex": 1,
   "metal": 0,
@@ -9138,9 +9138,9 @@
   "relief": 0.003,
   "parallax": 0,
   "avg": [
-   0.3978,
-   0.3979,
-   0.3978
+   0.2387,
+   0.2387,
+   0.2387
   ]
  },
  "site_brick": {
