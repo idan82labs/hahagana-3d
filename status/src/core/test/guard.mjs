@@ -20,5 +20,10 @@ v = await visit(); ok(v.level, 0, 'and it is the full one'); clock += 3600e3; //
 v = await visit(); ok(v.level, 0, 'a mark that is an hour old counts for nothing'); clock += 5e3; v = await visit(); ok(v.level, 1, 'one of five seconds does'); v.bye();
 clock += 4 * 864e5; v = await visit(); ok(v.level, 0, 'after four days it tries everything again'); v.bye();
 store.set('status.light', JSON.stringify({ n: 2, t: clock })); store.set('status.visit', JSON.stringify({ n: 1, t: clock - 5e3, at: 'far', s: 41 })); v = await visit(); ok([v.level, v.ended], [0, null], 'marks of an older version count for nothing'); v.bye(); store.clear();
+// a graphics context that is lost
+const canvas = { addEventListener: (t, f) => (on['gl:' + t] ||= []).push(f) }, later = []; put('setTimeout', f => later.push(f)); let stops = 0, asks = 0; const lose = v => { v.g.watch(canvas, { stop: () => stops++, ask: () => asks++ }); for (const f of on['gl:webglcontextlost']) f({}); while (later.length) later.shift()(); }; reloads = 0;
+v = await visit(); lose(v); ok([reloads, stops, asks], [1, 1, 0], 'graphics context lost on the screen: nothing more is drawn, the page starts again'); v.bye(); v = await visit(); ok([v.level, v.ended.at], [1, 'start / WebGL'], 'and with less, although it said goodbye');
+lose(v); v.bye(); v = await visit(); lose(v); v.bye(); v = await visit(); ok([v.level, reloads], [3, 3], 'again and again: the last level'); lose(v); ok([reloads, asks], [3, 1], 'where it asks instead of starting again'); v.bye(); store.clear();
+v = await visit(); doc.hidden = true; lose(v); ok(reloads, 3, 'lost in the background: waits until somebody looks'); doc.hidden = false; for (const f of on['doc:visibilitychange']) f(); while (later.length) later.shift()(); v.bye(); ok(reloads, 4, 'then starts again'); v = await visit(); ok(v.level, 0, 'at the same level'); v.bye(); store.clear();
 blocked = true; v = await visit(); ok(v.level, 0, 'without storage: starts'); clock += 9e3; v = await visit(); ok([v.level, v.ended.at], [1, 'start'], 'and remembers in the history of the tab'); v.bye();
 Date.now = real; console.log(`${done} ok`); process.exit(0);

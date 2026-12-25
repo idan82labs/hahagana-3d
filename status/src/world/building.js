@@ -14,7 +14,7 @@ import { nodesOf, bundle, isAbsolute, cutGeometry, shareGeometry, tagOffices, op
 import { offsets, floorState, peel, standIns, officeShift, inPoly, toSegments, deepLimit, reachOf, longest, sightSlope, depthIn, baysOf, baysFrom, runOf } from './lib/levels.js';
 import { createDoors, leavesOf, findLeaves, liftsOf, findCarDoors, CUBICLE } from './lib/doors.js';
 import { coarse, sourceOf } from './lib/coarse.js';
-import { slim, discard, fresh, giveBack } from './lib/lean.js';
+import { slim, slimIndex, spare, useCard, discard, fresh, giveBack } from './lib/lean.js';
 
 const GEO = 'assets/geo/', CEILING = new Set(['ceiling', 'lights']), SHADOWLESS = new Set(['lights', 'ceiling', 'signs', 'fittings']), WIDE = .7; // no sun gets to what sits at a ceiling; only wide lamps (m, the narrower side) that hang into the lobby stand in its way
 const THROUGH = { low: 3, medium: 9 }; // metres that one can look through the building at its glass corners (else 16)
@@ -31,7 +31,7 @@ export async function create(ctx) {
   const CUT = i => (i ? (levels.ceiling || 2.95) + .17 : 3.23); // section height of the cutaway: the walls of the shells end here with a cap
   const floors = defs.map((d, i) => { const g = new THREE.Group(); g.name = d.id; g.position.y = d.ffl; group.add(g); return { id: d.id, i, def: d, plan: d.plan, group: g, offset: 0, cuts: [], skin: [], runs: [], lends: [], fine: [], roof: [], sets: [], proxies: [], whole: true, hidden: false, count: 0, poly: null, ring: null, near: i === 0 || i === top, close: true, far: 0, slope: -Infinity, sky: 0, state: { visible: true, open: false } }; });
   const missing = new Set(), miss = p => { missing.add(p); }, watchers = new Set(), tell = (f, what) => { ctx.emit('world', { level: f.id, what }); }, officesSeen = new Map();
-  const read = async p => { try { const g = await assets.glb(p); g.scene.userData.lightmap = g.asset?.extras?.lightmap?.id; return g.scene; } catch (e) { if (e.status === 404) miss(p); else ctx.report(p, e); return null; } };
+  const read = async p => { try { const g = await assets.glb(p); g.scene.userData.lightmap = g.asset?.extras?.lightmap?.id; if (g.done) g.scene.userData.done = g.done; return g.scene; } catch (e) { if (e.status === 404) miss(p); else ctx.report(p, e); return null; } }, used = s => s?.userData.done?.() /* phones: everything is read, the next file may come */; if (lean) useCard(ctx);
   const glb = lean ? p => fresh(read, p, assets) : read;
   /** outline and room side of the façade of a floor */
   const plans = new Map(), planOf = p => { if (!plans.has(p)) plans.set(p, assets.jsonOpt(`data/plan/${p}.json`).then(async j => (j?.outline ? j : (at[p] > 1 && at[p] < top && await assets.jsonOpt('data/plan/common.json')) || null))); return plans.get(p); };
@@ -47,7 +47,7 @@ export async function create(ctx) {
   function put(f, prepared, windows = false, outer = false) {
     const all = [...prepared.meshes, ...prepared.glass]; stamp++;
     for (const m of all) { if (outer) m.userData.outer = true; if (!m.geometry.userData.cut) continue; m.geometry = shareGeometry(m.geometry); f.cuts.push(m.geometry); range(m.geometry, f.state.open); }
-    if (windows) { const R = (ctx.offices || []).filter(o => o.level === f.id && o.index > 0 && o.poly); if (R.length) for (const m of prepared.glass) if (m.geometry.attributes.aOffice) tagOffices(m.geometry, (x, y) => R.find(o => inPoly(o.poly, x, y))?.index); if (lean) for (const m of prepared.glass) slim(m.geometry, { index: !!m.geometry.userData.doors }); }
+    if (windows) { const R = (ctx.offices || []).filter(o => o.level === f.id && o.index > 0 && o.poly); if (R.length) for (const m of prepared.glass) if (m.geometry.attributes.aOffice) tagOffices(m.geometry, (x, y) => R.find(o => inPoly(o.poly, x, y))?.index); if (lean) for (const m of prepared.glass) slim(m.geometry, { index: !!m.geometry.userData.doors, keep: true }); /* spare() gives the arrays back after the last floor */ }
     for (const m of all) { const g = m.geometry, u = g.userData, q = { m, g, more: [] }; if (u.bays || u.coarse) { const { v } = lends(f, m); if (v) q.more.push(v); } if (u.doors) f.skin.push(q); }
     for (const m of prepared.meshes) { drawOnce(m); if (prepared.front) m.renderOrder = -1; } // the façade first: what it hides behind it costs nothing then
     if (prepared.fine) for (const mesh of all) { mesh.userData.shadowMaterial = null; const q = { mesh, kind: prepared.fine }; f.fine.push(q); mesh.visible = showsFine(f, q); }
@@ -74,7 +74,7 @@ export async function create(ctx) {
   function give(c, q) { q.w = shareGeometry(c.g); q.wEnds = c.ends; q.o = c.o; if (c.ring) q.w.setDrawRange(0, riseCount(c.ends, q.f.slope)); stamp++; }
   const copyOf = (r, o) => Object.assign(r.place(o), { fine: r.fine, front: r.front }), showsFine = (f, q, k = 1) => (q.kind === 'shell' ? f.near : f.far * k < REACH[q.kind]) || (f.state.open && f.far * k < REACH.open);
   /** gathers the nodes of one chunk into as few meshes as possible. Nodes that lie completely above 2 m (ceilings, lamps, sign band) and everything above the section height vanish when the floor is open. kind: what counts as fine detail (lib/parts.js) */
-  function* assemble(nodes, name, level, kind, { caps = [], swing = [], bays = null, lifts = [], lightmap, outline = null, pick = '' /* 'main' | 'fine': only these */ } = {}) { // lightmap: { level id: id of the atlas } from the file, a baked map only fits the atlas it was made for
+  function* assemble(nodes, name, level, kind, { caps = [], swing = [], bays = null, lifts = [], lightmap, outline = null, pick = '' /* 'main' | 'fine': only these */, panes = false /* the windows get office numbers in put() */ } = {}) { // lightmap: { level id: id of the atlas } from the file, a baked map only fits the atlas it was made for
     const d = defs[level], shift = isAbsolute(nodes, d.ffl) ? -d.ffl : 0, out = [], solid = nodes.filter(n => !n.rt), high = n => level < top && n.box.min.y + shift > 2, flags = p => materials.table.defs[p.material?.name]?.flags, two = p => !!flags(p)?.includes('two_sided'), small = new Set(), depth = level < top && outline && materials.bake?.manifest?.volume ? depthIn(outline) : null, behind = depth && ((x, y) => depth(x, y) > .05);
     const unlit = new Set(nodes.filter(n => (kind === 'shell' ? /^(slab|ceiling|lights)/ : kind === 'shop' ? /^slab/ : /^$/).test(n.part)).flatMap(n => n.prims)); // nobody sees the slabs and the upper side of the hung ceilings, their lower side has a light map
     const primsOf = part => nodes.filter(n => n.part === part && !n.rt).flatMap(n => n.prims), wells = (level && kind === 'shell' && floors[level].wells) || [], slabs = new Set(wells.length ? primsOf('slab') : []), flights = slabs.size ? primsOf('core') : [], below = placesBelow(flights.map(p => p.geometry), slabs.size ? wells : []);
@@ -95,7 +95,7 @@ export async function create(ctx) {
           if (bays) { yield; const s = sortByBay(g, bays.at, bays.n, u.cut.caps); u.bays = { ...s, doors: swing.length ? findLeaves({ attributes: g.attributes, index: s.index }, swing) : null }; }
         }
         else if (kind === 'roof' && r.meshes.length === 1 && floors[level].ring) { yield; r.ends = sortByRise(r.meshes[0].geometry, depthIn(floors[level].ring), PARAPET); }
-        if (lean) for (const m of [...r.meshes, ...r.glass]) { const { doors, bays: b } = m.geometry.userData; slim(m.geometry, { index: !!doors }); if (b && !b.doors) b.index.onUpload(function () { this.array = null; }); }
+        if (lean) for (const m of [...r.meshes, ...r.glass]) { const { doors, bays: b } = m.geometry.userData; if (!panes || !r.glass.includes(m)) slim(m.geometry, { index: !!doors }); if (b && !b.doors) b.index = slimIndex(b.index); yield; }
         else if (!fine && !side && kind !== 'shell') for (const m of r.meshes) { const g = m.geometry, from = g.userData.cut?.caps || 0; if (of(m) === 'solid' && g.index.count - from > 4500) g.userData.coarse = { src: sourceOf(g, from, BRIGHT), open: g.userData.cut?.open || 0, bays, ring: r.ends ? floors[level].ring : null, users: [], made: false, o: null }; }
         out.push(r); yield;
       }
@@ -108,18 +108,18 @@ export async function create(ctx) {
   async function exterior() {
     const [s, caps, swing, ground] = await Promise.all([glb(`${GEO}bld_exterior.glb`), section('L00', 0), portals('L00'), planOf('L00')]); if (!s) return;
     for (const [chunk, nodes] of byChunk(s)) { const i = at[chunk] ?? 0; for (const r of await work(`exterior ${chunk}`, PRIO.envelope, () => assemble(nodes, `${chunk}/exterior`, i, 'facade', { ...(i ? {} : { caps, swing, outline: ground?.outline }), lightmap: s.userData.lightmap }))) put(floors[i], r, false, !i); }
-    hinge(floors[0], swing);
+    used(s); hinge(floors[0], swing);
   }
   async function facade() {
-    const [typ, first, capsT, caps1, swingT, swing1, plan, plan1] = await Promise.all([glb(`${GEO}bld_facade_typ.glb`), glb(`${GEO}bld_facade_L01.glb`), section('L02', 2), section('L01', 1), portals('L02'), portals('L01'), planOf('L02'), planOf('L01')]); if (plan) { outline = plan.outline; bays = baysOf(outline); }
-    if (first) { for (const r of await work('facade L01', PRIO.envelope, () => assemble(nodesOf(first), 'L01/facade', 1, 'facade', { caps: caps1, swing: swing1, lightmap: first.userData.lightmap, outline: plan1?.outline }))) put(floors[1], r, true, true); hinge(floors[1], swing1); }
-    if (!typ) return; const list = floors.filter(f => f.i >= (first ? 2 : 1) && f.i < top), set = await work('facade', PRIO.envelope, () => assemble(nodesOf(typ), 'typ/facade', list[0].i, 'facade', { caps: capsT, swing: swingT, bays, lightmap: typ.userData.lightmap, outline }));
-    for (const f of list.slice(1)) for (const r of set) put(f, copyOf(r, { level: f.id }), true); for (const r of set) put(list[0], r, true); for (const f of list) hinge(f, swingT);
+    const upper = () => glb(`${GEO}bld_facade_typ.glb`), [typ0, first, capsT, caps1, swingT, swing1, plan, plan1] = await Promise.all([lean ? null /* one after the other */ : upper(), glb(`${GEO}bld_facade_L01.glb`), section('L02', 2), section('L01', 1), portals('L02'), portals('L01'), planOf('L02'), planOf('L01')]); if (plan) { outline = plan.outline; bays = baysOf(outline); }
+    if (first) { for (const r of await work('facade L01', PRIO.envelope, () => assemble(nodesOf(first), 'L01/facade', 1, 'facade', { caps: caps1, swing: swing1, lightmap: first.userData.lightmap, outline: plan1?.outline, panes: true }))) { const all = r.glass.map(m => m.geometry); put(floors[1], r, true, true); all.forEach(spare); } used(first); hinge(floors[1], swing1); }
+    const typ = lean ? await upper() : typ0; if (!typ) return; const list = floors.filter(f => f.i >= (first ? 2 : 1) && f.i < top), set = await work('facade', PRIO.envelope, () => assemble(nodesOf(typ), 'typ/facade', list[0].i, 'facade', { caps: capsT, swing: swingT, bays, lightmap: typ.userData.lightmap, outline, panes: true })), panes = set.flatMap(r => r.glass.map(m => m.geometry)); used(typ);
+    for (const f of list.slice(1)) for (const r of set) put(f, copyOf(r, { level: f.id }), true); for (const r of set) put(list[0], r, true); if (lean) panes.forEach(spare); for (const f of list) hinge(f, swingT);
   }
   // ---------- floor shells: one GLB per plan
   const shells = new Map();
   function shell(plan, level) { // Promise<{ set, level (index of its first user) } | null>
-    if (!shells.has(plan)) shells.set(plan, (async () => { const [s, p] = await Promise.all([glb(`${GEO}bld_${plan}.glb`), planOf(plan), outlines]); return s && { level, used: false, set: await work(`shell ${plan}`, PRIO.shell, () => assemble(nodesOf(s), `${plan}/inner`, level, !level ? 'shop' : level === top ? 'roof' : 'shell', { lifts: liftsOf(p), lightmap: s.userData.lightmap, outline: p?.outline, pick: lean && level && level < top ? 'main' : '' }), plan) }; })());
+    if (!shells.has(plan)) shells.set(plan, (async () => { const [s, p] = await Promise.all([glb(`${GEO}bld_${plan}.glb`), planOf(plan), outlines]), out = s && { level, used: false, set: await work(`shell ${plan}`, PRIO.shell, () => assemble(nodesOf(s), `${plan}/inner`, level, !level ? 'shop' : level === top ? 'roof' : 'shell', { lifts: liftsOf(p), lightmap: s.userData.lightmap, outline: p?.outline, pick: lean && level && level < top ? 'main' : '' }), plan) }; used(s); return out; })());
     return shells.get(plan);
   }
   async function shellOf(f) {
@@ -137,7 +137,7 @@ export async function create(ctx) {
   /** [height, half width] of models: from the catalogue, from the file or, when the instancer has emptied that already, from there */
   async function sizesOf(ids) {
     const cat = await assets.jsonOpt('data/furniture.json', {}) || {}; return new Map(await Promise.all([...new Set(ids)].map(async id => {
-      const q = cat[id]?.size; if (q) return [id, [q[2], Math.hypot(q[0], q[1]) / 2]]; const path = /[/.]/.test(id) ? id : `assets/furniture/${id}.glb`, g = await assets.glb(path).catch(() => null), a = instancer.assets?.get?.(path); if (a?.top) return [id, [a.top, Math.hypot(a.hx, a.hz)]];
+      const q = cat[id]?.size; if (q) return [id, [q[2], Math.hypot(q[0], q[1]) / 2]]; const path = /[/.]/.test(id) ? id : `assets/furniture/${id}.glb`, c = lean && assets.box && await assets.box(path).catch(() => null); if (c) return [id, [c.max[1], Math.hypot(Math.max(c.max[0], -c.min[0]), Math.max(c.max[2], -c.min[2]))]]; const g = await assets.glb(path).catch(() => null), a = instancer.assets?.get?.(path); if (a?.top) return [id, [a.top, Math.hypot(a.hx, a.hz)]];
       const b = g?.scene && new THREE.Box3().setFromObject(g.scene); return [id, b && !b.isEmpty() ? [b.max.y, Math.hypot(Math.max(b.max.x, -b.min.x), Math.max(b.max.z, -b.min.z))] : [6, 1]]; })));
   }
   const late = []; let wide = null;
@@ -153,12 +153,12 @@ export async function create(ctx) {
       const it = absolute ? { ...q, z: (q.z || 0) - f.def.ffl } : q, part = it.part || 'furniture'; if (lean && f.i && f.i < top && (part === 'lights') === !!g) continue; const office = rooms.length ? rooms.find(o => inPoly(o.poly, it.p[0], it.p[1]))?.index || 0 : it.office || 0; if (office) officesSeen.set(office, f.id);
       const high = CEILING.has(part) || (part === 'signs' && it.z > 2), deep = !!edge && part !== 'lights' && toSegments(edge, it.p[0], it.p[1]) > DEEP, cast = !SHADOWLESS.has(part) || (part === 'lights' && wide.has(it.id)), cls = part === 'lights' ? 'lamps' : deep ? 'deep' : edge ? 'rest' : 'near';
       if (part === 'doors' || CUBICLE.test(it.id)) { // one by one: they can be opened
-        doors.note(it.id); work(`door ${f.id}`, (part === 'doors' ? PRIO.rest : PRIO[cls]) + f.i * .01, () => { if (g && !g.alive) return; const s = { high: false, deep: deep && part !== 'doors', guest: !!g }; s.handle = instancer.add({ asset: null, items: [it], office, level: f.id, cast, visible: shows(f, s) }); f.sets.push(s); s.door = doors.register(f.id, it, { setVisible: v => hide(s, v && shows(f, s)) }, office); }, f.id); continue;
+        doors.note(it.id); work(`door ${f.id}`, (part === 'doors' ? PRIO.rest : PRIO[cls]) + f.i * .01, () => { if (g && !g.alive) return; const s = { high: false, deep: deep && part !== 'doors', guest: !!g }; s.handle = instancer.add({ asset: null, items: [it], office, level: f.id, cast, visible: shows(f, s), guest: !!g }); f.sets.push(s); s.door = doors.register(f.id, it, { setVisible: v => hide(s, v && shows(f, s)) }, office); }, f.id); continue;
       }
       const rise = sizes ? riseOf(f, it, sizes.get(it.id)) : undefined, key = [cls, office, +high, +cast, rise].join();
       if (!sets.has(key)) sets.set(key, { office, high, deep, cast, rise, prio: PRIO[cls], items: [] }); sets.get(key).items.push(it);
     }
-    for (const { items, office, cast, prio, high, deep, rise } of sets.values()) work(`fittings ${f.id}`, prio + f.i * .01, () => { if (g && !g.alive) return; const s = { high, deep, rise, guest: !!g }; s.handle = instancer.add({ asset: null, items, office, level: f.id, cast, visible: high || shows(f, s) }); f.sets.push(s); if (!shows(f, s)) hide(s, false); }, f.id); // lamps are added visible even on an open floor: their light counts
+    for (const { items, office, cast, prio, high, deep, rise } of sets.values()) work(`fittings ${f.id}`, prio + f.i * .01, () => { if (g && !g.alive) return; const s = { high, deep, rise, guest: !!g }; s.handle = instancer.add({ asset: null, items, office, level: f.id, cast, visible: high || shows(f, s), guest: !!g }); f.sets.push(s); if (!shows(f, s)) hide(s, false); }, f.id); // lamps are added visible even on an open floor: their light counts
   }
   async function outside() { const j = await assets.jsonOpt('data/instances/bld_exterior.json'); if (j) for (const q of j.items) work('exterior instances', PRIO.near, () => { // one by one: the revolving door turns
     const it = Array.isArray(q) ? { id: j.asset, p: [q[0], q[1]], z: q[2] || 0, rot: q[3] || 0, s: q[4] || 1, v: q[5] || 0 } : { ...q, id: q.id || j.asset }, turns = /door/.test(it.id); if (turns) doors.note(it.id); const s = { high: false, deep: false, handle: instancer.add({ asset: null, items: [it], level: 'L00', inside: false }) }; floors[0].sets.push(s); if (turns) s.door = doors.register('L00', it, s.handle, 0); }); }
@@ -170,9 +170,9 @@ export async function create(ctx) {
   function enter(id) {
     const f = floors[at[id]], g = guest = { id, alive: true, parts: [] }; ctx.emit?.('storey', { level: id, open: true }); return assets.track(`world:storey#${++visits}`, async () => {
       await f.ready; if (!g.alive) return; g.begun = true; const jobs = [fittings(f, g), ...[...guests].map(v => v.enter(id))];
-      const s = await glb(`${GEO}bld_${f.shell}.glb`); if (s && !g.alive) { giveBack(s); return; }
+      const s = await glb(`${GEO}bld_${f.shell}.glb`); if (s && !g.alive) { giveBack(s); used(s); return; }
       if (s) { // skirting, rails, seals
-        const base = at[f.shell], p = await planOf(defs[base].plan), set = await work(`details ${id}`, PRIO.rest, () => (!g.alive ? giveBack(s) || [] : assemble(nodesOf(s), `${defs[base].id}/inner`, base, 'shell', { lifts: liftsOf(p), lightmap: s.userData.lightmap, outline: p?.outline, pick: 'fine' })), id);
+        const base = at[f.shell], p = await planOf(defs[base].plan), set = await work(`details ${id}`, PRIO.rest, () => (!g.alive ? giveBack(s) || [] : assemble(nodesOf(s), `${defs[base].id}/inner`, base, 'shell', { lifts: liftsOf(p), lightmap: s.userData.lightmap, outline: p?.outline, pick: 'fine' })), id); used(s);
         for (const r of set) { const q = base === f.i ? r : copyOf(r, { level: id, office: officeShift(ctx.offices, defs[base].id, id) }); if (!g.alive) { discard(q.object); continue; } g.parts.push(q); put(f, q); } doors.cars(id, f.skin);
       }
       await Promise.all(jobs);
@@ -182,9 +182,9 @@ export async function create(ctx) {
     const g = guest; if (!g) return; const f = floors[at[g.id]]; ctx.emit?.('storey', { level: g.id, open: false }); guest = null; g.alive = false; for (const v of guests) v.leave(g.id);
     for (const s of f.sets) if (s.guest) { if (s.door) doors.forget(s.door); s.handle.remove(); } f.sets = f.sets.filter(s => !s.guest);
     const mine = new Set(g.parts.flatMap(r => [...r.meshes, ...r.glass])), cut = new Set([...mine].map(m => m.geometry)); f.cuts = f.cuts.filter(c => !cut.has(c)); f.fine = f.fine.filter(q => !mine.has(q.mesh)); f.skin = f.skin.filter(q => !mine.has(q.m)); for (const r of g.parts) discard(r.object);
-    doors.prune(g.id); instancer.release?.(); stamp++; pipeline?.collect?.(); pipeline?.invalidateShadows?.(); tell(f, 'geometry');
+    doors.prune(g.id); idle = 4; stamp++; pipeline?.collect?.(); pipeline?.invalidateShadows?.(); tell(f, 'geometry');
   }
-  let visits = 0; function visit(dt) { const id = wanted(); if (!id || id === guest?.id) { hold = 0; return; } hold += dt; if (hold < .3 && !ctx.deterministic) return; hold = 0; leave(); enter(id); } // whoever leafs through the storeys does not load them all
+  let visits = 0, idle = 0; /** s until the models of the storey that was left go: by then the next one has taken what it needs too */ function visit(dt) { if (idle > 0 && (idle -= ctx.deterministic ? 4 : dt) <= 0) instancer.release?.(); const id = wanted(); if (!id || id === guest?.id) { hold = 0; return; } hold += dt; if (hold < .3 && !ctx.deterministic) return; hold = 0; leave(); enter(id); } // whoever leafs through the storeys does not load them all
 
   // ================================================================ floor logic
   const off = new Float64Array(ids.length), states = [], _m = new THREE.Matrix4(); let explode = store.get('explode') || 0, target = explode, pinned = null; const goal = () => at[store.get('cutaway')] ?? top; let limit = goal();

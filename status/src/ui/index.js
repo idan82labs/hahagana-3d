@@ -46,6 +46,7 @@ export async function create(ctx) {
   root.replaceChildren(stage, hov, toasts, tip, peek, modal, live); if (ctx.deterministic) root.classList.add('still');
   app.say = x => { live.textContent = ''; requestAnimationFrame(() => { live.textContent = x; }); };
   app.toast = (text, action, ms = 4200) => { const el = h('div.toast.field', null, h('span', null, text), action && h('button.txt', { type: 'button', onclick: () => { action.run(); drop(); } }, action.label)), drop = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }; toasts.replaceChildren(el); setTimeout(drop, action ? Math.max(7000, ms) : ms); };
+  ctx.events.addEventListener('lost', () => app.toast(t('lost'), { label: t('lost.again'), run: () => ctx.again?.() }, 1e9)); // phones: the graphics context went away at the last level too
   if (ctx.broke) ctx.events.addEventListener('ready', () => app.toast(t(!ctx.ended ? 'light' : ctx.broke > 2 ? 'broke2' : 'broke', ctx.ended || {}), { label: t('light.full'), run: () => ctx.full?.() }, ctx.ended ? 11000 : 6000), { once: true }); // phones: the system broke off this visit or an earlier one (core/guard.js)
 
   // --- side panel contents, shared by all forms

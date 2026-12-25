@@ -2,7 +2,7 @@
 
 The whole building with its 93 offices, furniture options, plaza and surroundings, in real time in the browser. Three.js with own shaders, and an own ray tracing engine in Rust that runs both in the page (WebAssembly + GLSL) and as a native renderer.
 
-**State: work in progress.** What is still missing is listed at the end.
+**State: 25 December 2026.** Complete for a viewer on computers and phones. What is simplified, missing or not proven stands under [Known gaps](#known-gaps).
 
 ## Run it
 
@@ -19,13 +19,13 @@ Checked against the code on 25 December. "Partly" names the approximation.
 
 | | Works | Partly | Missing |
 |---|---|---|---|
-| Architecture | ray hierarchy built in Rust and walked in own shaders; several bounces of light, computed per floor by the Rust path tracer (sun, sky and lamps apart); samples collected over time and denoised; linear HDR, AgX | drawn picture plus live rays (mirror images, gathered light); progressive path tracing as photo mode, in Rust on the processor, started by hand; a path tracer for WebGPU in WGSL compute shaders ([src/gpu](src/gpu/index.js)) that refines the picture whenever the camera rests: offered in the quality menu ("Path tracing at rest"), off at first, on computers with a graphics card and for now only inside the building; its light agrees with the Rust path tracer within 1 % (test rooms, one office); its speed on a real graphics card is not measured | the moving picture is WebGL2 with GLSL, not WebGPU; drawing driven by the graphics card |
+| Architecture | ray hierarchy built in Rust and walked in own shaders; several bounces of light, computed per floor by the Rust path tracer (sun, sky and lamps apart); samples collected over time and denoised; linear HDR, AgX | drawn picture plus live rays (mirror images, gathered light); progressive path tracing as photo mode, in Rust on the processor, started by hand; a path tracer for WebGPU in WGSL compute shaders ([src/gpu](src/gpu/index.js)) that refines the picture whenever the camera rests: offered in the quality menu ("Path tracing at rest"), off at first, on computers with a graphics card and for now only inside the building; its light differs from the Rust path tracer by −6.6 to +2.9 % in the views measured (office in the morning −1.8 %, entrance +2.9 %, lobby −6.6 %, not explained; empty test room within 1.9 %); in the three views measured inside it changes the average brightness of the live picture by at most .6 % and single areas by up to 4.7 %; its speed on a real graphics card is not measured | the moving picture is WebGL2 with GLSL, not WebGPU; drawing driven by the graphics card |
 | Geometry | everything generated from the plan data in metres; bevels, joints, gaskets, screws, hinges as geometry | rounded furniture has a fixed tessellation; relief only by steep parallax (slats, wide joints) and normal maps; three or four fixed levels of detail with a soft change | adaptive tessellation, true micro displacement, clusters with continuous detail |
 | Materials | GGX with compensation for multiple scattering, Fresnel, clear coat, cloth sheen, brushed metal; coated solar glass with its own transmission and absorption; textures without visible repeat; dust, wear, smudges, uneven roughness | texture sets have 1024 pixels: soft when seen from less than about 40 cm; two layers at most | |
 | Light | sky computed for date and hour as HDR light source; lamps with real lumens, colour and beam; contact shadows; haze and volumetric clouds | shape of long and flat lamps simplified in the live rays; refraction only in flat panes | light shafts in rooms |
 | Camera | exposure in real units, real focal lengths, temporal anti-aliasing, glare, vignette, local contrast | depth of field only in photo mode | |
 | Performance | resolution and number of rays follow the graphics card; every pixel of the screen is drawn when the view rests; timers per pass; a performance test in the quality menu; files arrive in order of importance; own level for phones with full textures and shaders, every pixel of the screen at rest, one storey in memory at a time ([Phones](#phones)); if the phone closes the page all the same, the next start is lighter, and the one after that leaves out the distance | memory limits are enforced on phones only, and tried on a simulated iPhone, not on a real one | measured frame rates: so far no real graphics card has been available |
-| Checking | pictures from the running application, compared with the brochure by eye and by numbers and with path traced references; close-ups of 60 components from 20 to 50 cm, every fault measured and listed | the list of faults from the close-ups is still being worked off | comparison of the whole material library with photographs |
+| Checking | pictures from the running application, compared with the brochure by eye and by numbers and with path traced references; close-ups of 60 components from 20 to 50 cm, every fault measured and listed | the close-ups gave 186 faults: 144 repaired and checked, 25 repaired but not looked at again, 6 open (one that a visitor can see: on phones by day the top of the dark plinth with the letters STATUS in the lobby is 25 to 30 % too bright), 11 seen once and not confirmed; the moving camera was not examined | comparison of the whole material library with photographs |
 
 ## Phones
 
@@ -88,6 +88,7 @@ Between floors nothing piles up: rooms, furniture and light maps belong to the v
 - The floors were also checked against each other (`python3 pipeline/plan/stack_check.py`): lift shafts, stairs and shafts stand exactly above each other from the ground floor to the roof, and every column stands on the one below. The columns become thinner on the way up, as printed (1.30 m to 0.90 m, 1.70 m to 1.30 m). Two places differ between the pages of the brochure and are built as drawn: two columns near the short facade move by 0.20 m between floors 4 and 5, and the plan of floor 4 leaves out one wall beside the second staircase.
 - Heights were never published. They are measured in the architect's pictures after solving the cameras: 3.80 m per office floor (about 90 % sure), 6.90 m for the ground floor (about 85 % sure).
 - The position on the map comes from the concrete cores on the 2026 aerial photo, good to about 0.12 m.
+- Light: the map of each storey is .93 to 1.04 of the path traced light (10:30: 1.00 to 1.04, 17:00: .93 to 1.00, lamps .97 to .98).
 - Roads, kerbs, markings, fences, trees and neighbours were surveyed on the 2026 aerial photo and on aerial panoramas from 2023. Cars, buses and the 60 people are own models and placed freely.
 
 ## What the published material does not contain
@@ -114,16 +115,18 @@ What is simplified or could not be checked, most visible first.
 |---|---|---|
 | Speed | the machine used for this work has no graphics card, so frame rates on a real one are not measured | the performance test is in the quality menu; one run on a real computer answers it |
 | Phone | tried on a simulated iPhone only, neither memory nor speed on a real one; no live rays, so mirrors and polished metal show the room as a box with windows and lamps, without furniture and people; only the visited storey is in memory, so the well of the stairs shows no stairs above and below | 1,060 MB for the whole page at rest, 1,360 MB at the highest moment |
-| Offices with another layout | the light on walls and ceiling is computed for the division that is drawn in the plan; a room that is switched to another layout keeps it | ceiling up to a third too dark in places |
+| Offices with another layout | the light on walls and ceiling is computed for the furniture that is drawn in the plan; a room that is switched to another layout keeps it. On computers live rays replace it when the view rests, on phones it stays | brightness against a traced picture of the new room: executive .87 to .92, clinic .85 to .87, open plan .67 to .75, studio .64 to .80, empty shell .47 to .53 |
 | Outside by day | walls in the shade and balcony floors under open sky are darker than the path traced reference | walls 10 to 20 %, balcony floors 15 to 50 % |
 | Photo mode | light of the sky at blue hour weaker than in the live picture | about a third of it at 19:27 |
 | Glass by day | the brochure shows bright clouds in the façade; computed glass under a clear sky is darker, and only part of the difference is made up | about half way to the brochure's brightness |
-| Mirror images | rays meet coarser copies of the models | brightness in façade panes .6 to 1.5 times that of the thing itself; small dark specks in the washroom mirrors |
+| Mirror images | rays meet coarser copies of the models; stairwells have baked light only; plants and stairs outside are 1.4 to 2.3 times too bright in mirrors | median difference from the path tracer with live rays / without: lobby 10:30 22 / 46 %, 17:00 17 / 49 %, 20:30 21 / 23 %, lift 31 / 42 % |
 | Evening | rooms at blue hour are drawn up to 2.5 times brighter than their lamps are, like the brochure does; the sky has a graduated filter; the hill in the haze has almost no contrast; roller blinds seen from inside are about 1.5 times too bright | |
 | Cars | headlamps light the road only, not walls or people; bus type and livery are assumed | |
-| Very near | textures get soft from less than about 40 cm | |
+| Very near | textures get soft from less than about 40 cm; cars, the 60 people and plants are models for a distance of a metre and more | |
+| Movement | no motion blur | |
+| Windows | all 48 large shaders compile with Microsoft's compiler, up to 23 s of processor time each on this machine: the first start takes longer there, the next ones use the browser's store | not run on a real Windows computer |
 | Light maps | grid of 3 to 6 cm in rooms, 10 to 25 cm outside: fine shadow lines of small things come from the live rays, not from the map | |
-| Surroundings | two plants (prickly pear, banana) stand in as related kinds; the city buses of the 2023 panorama are left out; parking levels are not modelled | |
+| Surroundings | two plants (prickly pear, banana) stand in as related kinds; leaves are flat and of one green from less than a metre; people read as computer figures from about three metres; the city buses of the 2023 panorama are left out; parking levels are not modelled | |
 
 ## Sources and licences
 

@@ -2,6 +2,7 @@
 // Radiance in kilonits, irradiance in kilolux. CONTRACT.md section 6.
 /** the panes of the facade stand this far (m) behind the outer line of the plan (measured: tower .150, gaskets to .164, punched windows .225): fins and frames in front of them belong to the outside */
 import { BALCONY } from './balcony.glsl.js';
+import { snug } from '../../core/quality.js'; // phones with little room: the maps are half as large there (mat_maps.js), layer 12 as well
 export const GLASS_LINE = .157;
 /** the table of the rooms, for vertices and pixels */
 export const UBER_ROOMS = /* glsl */`
@@ -57,7 +58,7 @@ float fieldE(vec4 c, vec3 n) { float k = length(c.yzw), q = min(k / max(2. * c.x
 #if defined(LIGHTMAP) && defined(INTERIOR)
 uniform vec4 uDirXf, uDirTl, uVolH; uniform float uVolLevel[12]; uniform vec2 uVolZ[12]; // origin.xy and 1 / step of the probes · nx, ny, tiles per row, 1 = there are probes
 /** where the light in front of a surface comes from: c1 / c0 of the baked probes for daylight (kind 0) or lamps (1). Layer 11 of uMapArr (and 12, where one is too small), one tile per kind, storey and height */
-vec3 probeTile(float t, vec2 c) { vec2 q = vec2(mod(t, uDirTl.z), floor(t / uDirTl.z)); float n = floor(MAP.y / uDirTl.y), k = floor(q.y / n); q.y -= k * n; return textureLod(uMapArr, vec3((q * uDirTl.xy + c) / MAP, 11. + k), 0.).rgb; }
+vec3 probeTile(float t, vec2 c) { vec2 q = vec2(mod(t, uDirTl.z), floor(t / uDirTl.z)); float n = floor(MAP.y / uDirTl.y), k = floor(q.y / n); q.y -= k * n; return textureLod(uMapArr, vec3((q * uDirTl.xy + c) / MAP, 11. + ${snug ? '2. * ' : ''}k), 0.).rgb; }
 vec3 probeDir(vec3 p, float l, float kind) {
   vec2 c = clamp((vec2(p.x, -p.z) - uDirXf.xy) * uDirXf.z, vec2(0.), uDirTl.xy - 1.) + .5; float h = clamp((p.y - uVolZ[vIds.z].x) * uVolZ[vIds.z].y, 0., uVolH.z - 1.), h0 = floor(h), t = kind * uVolH.w + l * uVolH.z + h0;
   vec3 a = probeTile(t, c); if (h - h0 > .02) a = mix(a, probeTile(t + 1., c), h - h0); return a * 3.2 - 1.6;
@@ -284,7 +285,7 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
   #endif
   #if QUALITY >= 1
   if (skyVis < .985) { // the building hides one side of the sky
-    vec2 at = (clamp(p.xz * uOutXf.xy + uOutXf.zw, 0., 1.) * 128. + vec2(512.5, .5)) / MAP, h = (textureLod(uMapArr, vec3(at, 12.), 0.).rg * 1.5 - .75) * (1. - clamp(hgt * .02, 0., 1.)); E = openSky(E, n, 1. - skyVis, h);
+    vec2 at = (clamp(p.xz * uOutXf.xy + uOutXf.zw, 0., 1.) * ${snug ? '64. + vec2(256.5, .5)' : '128. + vec2(512.5, .5)'}) / MAP, h = (textureLod(uMapArr, vec3(at, 12.), 0.).rg * 1.5 - .75) * (1. - clamp(hgt * .02, 0., 1.)); E = openSky(E, n, 1. - skyVis, h);
     #ifdef FOLIAGE
     skyBehind = openSky(skyBehind, -n, 1. - skyVis, h);
     #endif
@@ -303,7 +304,7 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
   E *= ao; vec3 o = vec3(max(.45 + .55 * n.y, .25));
   #if QUALITY >= 1
   if (n.y < .995) { // people, cars, chairs and parasols have a side towards the lamps
-    vec2 q = clamp(p.xz * uOutXf.xy + uOutXf.zw, .001, .999); vec4 k = (textureLod(uMapArr, vec3(q.x * 512. / MAP.x, q.y, 12.), 0.) * 6. - 3.) * vec4(vec2(7. / max(7. - p.y, 2.5)), vec2(1. + .35 * clamp(p.y, 0., 4.))); // seen from higher up, lamps and windows stand lower
+    vec2 q = clamp(p.xz * uOutXf.xy + uOutXf.zw, ${snug ? '.002, .998' : '.001, .999'}); vec4 k = (textureLod(uMapArr, vec3(q.x * ${snug ? '256.' : '512.'} / MAP.x, q.y, 12.), 0.) * 6. - 3.) * vec4(vec2(7. / max(7. - p.y, 2.5)), vec2(1. + .35 * clamp(p.y, 0., 4.))); // seen from higher up, lamps and windows stand lower
     float w = .02 + .35 * dot(k.zw, k.zw); o = vec3(lampSide(n, k.xy, .06), lampSide(n, k.zw, w), lampSide(n, k.zw * .45, .2 * w));
     lampBehind = lampSum(m, hgt, vec3(lampSide(-n, k.xy, .06), lampSide(-n, k.zw, w), lampSide(-n, k.zw * .45, .2 * w))) * ao; }
   #endif

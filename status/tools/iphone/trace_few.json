@@ -1,0 +1,11 @@
+[
+["as it is", "1", 5000],
+["trace few", "__TRACE.run({ few: true, views: [22, 16, 23, 25, 32] }), 1", 90000],
+["with few marks", "__TRACE.show(0), 1", 9000],
+["show albedo", "__TRACE.show(22), 1", 5000],
+["show ao", "__TRACE.show(16), 1", 5000],
+["show light", "__TRACE.show(25), 1", 5000],
+["without wear", "__TRACE.show(0, 1), 1", 8000],
+["without bounce ao", "__TRACE.show(0, 2), 1", 8000],
+["without edges", "__TRACE.show(0, 4), 1", 8000]
+]

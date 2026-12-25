@@ -8,7 +8,7 @@ import { cityGeometry } from './far_city.js';
 import { vehicles, parked, spread, createTraffic } from './far_vehicles.js';
 import { wedges } from './far_cull.js';
 import { createFarShadow } from './far_shadow.js';
-import { freeAfterUpload } from '../render/mat_geometry.js';
+import { toCard } from '../render/card.js';
 import * as S from './far_glsl.js';
 
 const TYPE = { f4: Float32Array, u4: Uint32Array, u2: Uint16Array, i2: Int16Array, u1: Uint8Array, i1: Int8Array }, DIR = 'assets/far/';
@@ -79,9 +79,9 @@ export async function create(ctx) {
     const g = new THREE.BufferGeometry(), A = new THREE.BufferAttribute(a, 4), H = new THREE.BufferAttribute(h, 3); A.setUsage(THREE.DynamicDrawUsage); H.setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aL', A); g.setAttribute('aC', new THREE.BufferAttribute(c, 4, true)); g.setAttribute('aH', H); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2e4); add('lamp', g, { cls: THREE.Points }).renderOrder = 5;
     if (traffic) traffic.lights = () => { const o = n0 + n1; for (let j = 0; j < n2; j++) { a[(o + j) * 4] = traffic.place[j * 4]; a[(o + j) * 4 + 1] = traffic.place[j * 4 + 1]; a[(o + j) * 4 + 2] = traffic.place[j * 4 + 2] + .7; h.set(traffic.head.subarray(j * 3, j * 3 + 3), (o + j) * 3); } A.clearUpdateRanges(); A.addUpdateRange(o * 4, n2 * 4); A.needsUpdate = true; H.clearUpdateRanges(); H.addUpdateRange(o * 3, n2 * 3); H.needsUpdate = true; }; }
   for (const p of parts) disposables.push(p.mesh.geometry);
-  function slim() { // phones: numbers that are on the graphics card stay only there
-    if (!q.lean) return; const once = new Set(['ter', 'city', 'tree', 'car', 'wire']), drop = function () { this.array = null; }; for (const p of parts) if (once.has(p.kind)) { freeAfterUpload(p.mesh.geometry, []); p.mesh.geometry.index?.onUpload(drop); }
-    for (const m of shade.scene.children) { freeAfterUpload(m.geometry, []); m.geometry.index?.onUpload(drop); } for (const t of [fac, vis, lampTex]) if (t !== blank) t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; for (const k of Object.keys(D)) if (k !== 'meta' && !KEPT.test(k)) delete D[k];
+  function slim() { // phones: numbers go to the graphics card now and stay only there. Every geometry has to be there already: those of the shadows and mirrors share the arrays
+    if (!q.lean) return; const once = new Set(['ter', 'city', 'tree', 'car', 'wire']), gl = renderer.getContext(); for (const p of [...parts, ...twins]) if (once.has(p.kind)) toCard(gl, p.mesh.geometry); for (const m of shade.scene.children) toCard(gl, m.geometry);
+    for (const t of [fac, vis, lampTex]) if (t !== blank) { t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; renderer.initTexture(t); } for (const k of Object.keys(D)) if (k !== 'meta' && !KEPT.test(k)) delete D[k];
   }
 
   // --- what throws shadows on the open country

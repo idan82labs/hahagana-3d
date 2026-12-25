@@ -11,14 +11,14 @@
 // The height maps darken the floor under desks, chairs and cars and keep lamps from being mirrored "through" them. They are painted on the CPU from
 // small top-view stamps of the assets (instancer.js), one level per frame, a moment after the last change. Rust does it on another thread (`far` below, engine/crates/status-core/src/maps.rs); the
 // JavaScript here gives the same bytes and is for browsers without WebAssembly (test: src/core/test/maps.mjs).
-// Phones with little room (core/quality.js, snug): painted as everywhere, but every layer goes to the graphics card in half the size (7 instead of 36 MB); there layer 12 takes the tiles that layer 11 has no room for.
+// Phones with little room (core/quality.js, snug): painted as everywhere, but every layer goes to the graphics card in half the size (7 instead of 36 MB); there a layer 13 takes the tiles that layer 11 has no room for.
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { macroNoise, macroTexture, gritNoise, waveNoise } from './mat_textures.js';
 import { helper } from '../core/native.js';
 import { lean, snug } from '../core/quality.js';
 
-export const MW = 768, MH = 512, MAX_H = 2.55; /** texels of a layer on the graphics card (MAP in glsl/uber_wear.glsl.js) */ export const GW = snug ? MW / 2 : MW, GH = snug ? MH / 2 : MH; const SITE = 12, LAYERS = 13, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
+export const MW = 768, MH = 512, MAX_H = 2.55; /** texels of a layer on the graphics card (MAP in glsl/uber_wear.glsl.js) */ export const GW = snug ? MW / 2 : MW, GH = snug ? MH / 2 : MH; const SITE = 12, LAYERS = snug ? 14 : 13, AWAY = 12 /* layer of the lamps outside */, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
 
 export function createMaps(ctx, U) {
   const { renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ext = new THREE.ExternalTexture(null), heights = [], pending = new Map(), rects = []; let tex = null; ext.isDataArrayTexture = true;
@@ -67,8 +67,11 @@ export function createMaps(ctx, U) {
   function noise() { const n = G.uBlueNoise?.value?.image, d = n?.width === 64 ? n.data : null; if (d === tile) return; tile = d; if (rust) { rust.call('tile', { px: d ? Uint8Array.from(d) : Uint8Array.from({ length: 4096 }, (_, k) => ((k & 63) * 97 + (k >> 6) * 57 + ((k & 63) * (k >> 6) >> 3) * 31) & 255) }); far.done(); return; } const a = heights[5] ??= new Uint8Array(MW * MH * 4); for (let j = 0, o = 3; j < MH; j++) for (let i = 0; i < MW; i++, o += 4) a[o] = d ? d[(j & 63) * 64 + (i & 63)] : (i * 97 + j * 57 + (i * j >> 3) * 31) & 255; solid(a); pending.set(5, a); }
   /** half the size, for phones with little room; the noise tile in the free channel of layer 5 keeps its texels */
   const halved = (l, px) => { const out = new Uint8Array(GW * GH * 4), row = MW * 4; for (let j = 0, o = 0; j < GH; j++) for (let i = 0; i < GW; i++, o += 4) { const a = (2 * j * MW + 2 * i) * 4; for (let c = 0; c < 4; c++) out[o + c] = (px[a + c] + px[a + c + 4] + px[a + c + row] + px[a + c + row + 4] + 2) >> 2; if (l === 5) out[o + 3] = px[(j * MW + i) * 4 + 3]; } return out; };
-  /** a rectangle of a layer that is only read at level 0: no mips are made */
-  const put = (layer, x, y, w, h, px) => { rects.push([layer, x, y, w, h, px]); };
+  /** a rectangle of a layer that is only read at level 0: no mips are made. What stands in layer 12 comes in full size (mat_light.js), so phones with little room halve it as well: a picture by its areas, a grid of points (odd width) by every second one */
+  const put = (layer, x, y, w, h, px) => {
+    if (snug && layer === AWAY) { const odd = w & 1, W = (w + odd) / 2, H = (h + odd) / 2, row = w * 4, out = new Uint8Array(W * H * 4); for (let j = 0, o = 0; j < H; j++) for (let i = 0; i < W; i++) for (let c = 0, a = (2 * j * w + 2 * i) * 4; c < 4; c++, a++, o++) out[o] = odd ? px[a] : (px[a] + px[a + 4] + px[a + row] + px[a + row + 4] + 2) >> 2; [x, y, w, h, px] = [x / 2, y / 2, W, H, out]; }
+    rects.push([layer, x, y, w, h, px]);
+  };
   function update() { noise(); if (rects.length) { bind(); for (const [l, x, y, w, h, px] of rects) gl.texSubImage3D(T, 0, x, y, l, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); rects.length = 0; } if (!pending.size) return; const t0 = tex ? performance.now() : Infinity; /* the first time everything */ bind();
     for (const [l, px] of pending) { gl.texSubImage3D(T, 0, 0, 0, l, GW, GH, 1, gl.RGBA, gl.UNSIGNED_BYTE, snug ? halved(l, px) : px); pending.delete(l); if (!ctx.deterministic && performance.now() - t0 > 2) break; } if (pending.size) return; /* the rest in the next frames */
     gl.generateMipmap(T); ctx.pipeline?.history?.soften?.(); }

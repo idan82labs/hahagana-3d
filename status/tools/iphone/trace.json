@@ -1,0 +1,16 @@
+[
+["as it is", "1", 5000],
+["trace", "__TRACE.run(), 1", 110000],
+["with marks", "__TRACE.show(0), 1", 9000],
+["show dirt", "__TRACE.show(10), 1", 5000],
+["show albedo", "__TRACE.show(22), 1", 5000],
+["show normal", "__TRACE.show(15), 1", 5000],
+["show bounce ao", "__TRACE.show(23), 1", 5000],
+["show light", "__TRACE.show(25), 1", 5000],
+["without wear", "__TRACE.show(0, 1), 1", 8000],
+["without bounce ao", "__TRACE.show(0, 2), 1", 8000],
+["without edges", "__TRACE.show(0, 4), 1", 8000],
+["without waviness", "__TRACE.show(0, 16), 1", 8000],
+["without even gloss", "__TRACE.show(0, 64), 1", 8000],
+["without second frequency", "__TRACE.show(0, 256), 1", 8000]
+]

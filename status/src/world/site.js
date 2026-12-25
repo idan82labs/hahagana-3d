@@ -2,7 +2,7 @@
 // Every file is optional: what does not exist (yet) is skipped. Essentials first, small things last. Frame: B, heights absolute (plaza = 0).
 // Lists: an item may say from which quality on it is shown (`t`: 0 low = always, 1 medium, 2 high, 3 ultra); phones do not load what starts at high. site_trees, site_street, site_parked and site_scrub are written by pipeline/site/dress.py.
 import { nodesOf, bundle, byCell, drawOnce } from './lib/parts.js';
-import { slim } from './lib/lean.js';
+import { slim, useCard } from './lib/lean.js';
 
 const CELL = 60; // m: what stands in the same square is drawn and culled together
 const MODELS = [ // file, order, casts sun shadows, drawn in squares, coarse file (<name>_lo) for the low and medium tier
@@ -13,14 +13,14 @@ const SMALL = /(ac|boiler_\d|dish|tank|spot|uplight|groundcover_\w|lawn_tuft_\w|
 const TIER = { low: 0, medium: 1, high: 2, ultra: 3 };
 
 export async function create(ctx) {
-  const { assets, materials, instancer, scene, pipeline } = ctx, queue = ctx.building?.queue, parts = new Map(), handles = new Map(), missing = [], late = [], lean = !!ctx.quality?.lean; let tier = TIER[ctx.quality.name] ?? 2, traffic = null;
+  const { assets, materials, instancer, scene, pipeline } = ctx, queue = ctx.building?.queue, parts = new Map(), handles = new Map(), missing = [], late = [], lean = !!ctx.quality?.lean; let tier = TIER[ctx.quality.name] ?? 2, traffic = null; if (lean) useCard(ctx);
   const work = (name, prio, run) => (queue ? queue.add(run, { name, prio: 6 + prio }) : Promise.resolve().then(() => { const it = run(); if (it?.next) for (; !it.next().done;); }));
 
   async function model([name, prio, cast, cells, lo]) {
-    let g; for (const file of lo && /^(low|medium)$/.test(ctx.quality.name) ? [`${name}_lo`, name] : [name]) if (!g) try { g = await assets.glb(`assets/geo/${file}.glb`); } catch (e) { if (e.status === 404) missing.push(file); else ctx.report(file, e); }
+    let g; for (const file of lo && /^(low|medium)$/.test(ctx.quality.name) ? [`${name}_lo`, name] : [name]) if (!g) try { g = await assets.glb(`assets/geo/${file}.glb`, { near: () => prio / 8 }); } catch (e) { if (e.status === 404) missing.push(file); else ctx.report(file, e); }
     if (!g) return;
     await work(name, prio, function* () { // one draw call each
-      const list = [], nodes = nodesOf(g.scene); for (const n of cells ? byCell(nodes, CELL) : nodes) { if (lean && n.rt === 'proxy') continue; const r = materials.prepare(bundle(n.name, n.prims, { rt: n.rt }), { cast: cast && !n.rt }); r.meshes.forEach(drawOnce); if (lean) for (const m of [...r.meshes, ...r.glass]) slim(m.geometry); scene.add(r.object); list.push(r); pipeline?.collect?.(); yield; } parts.set(name, list);
+      const list = [], nodes = nodesOf(g.scene); for (const n of cells ? byCell(nodes, CELL) : nodes) { if (lean && n.rt === 'proxy') continue; const r = materials.prepare(bundle(n.name, n.prims, { rt: n.rt }), { cast: cast && !n.rt }); r.meshes.forEach(drawOnce); if (lean) for (const m of [...r.meshes, ...r.glass]) slim(m.geometry); scene.add(r.object); list.push(r); pipeline?.collect?.(); yield; } parts.set(name, list); g.done?.();
     });
   }
   async function list([name, prio]) {
