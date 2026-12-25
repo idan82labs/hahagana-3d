@@ -7,7 +7,8 @@ export STATUS=$(cd "$(dirname "$0")/../.." && pwd); DIR=${WEBKIT_DIR:-${TMPDIR:-
 for a in "$@"; do case $a in --short) SHORT=short;; --msl) MSL=1;; -h|--help) sed -n 2,4p "$0"; exit 0;; *) V=$a;; esac; done
 if [ "$V" = all ]; then bad=0; for v in 26.5 26.4 26.2 26.1 26.0; do echo "=== $v"; "$0" $v --short || bad=1; done; exit $bad; fi
 case $V in # tags of the builds for iOS; 26.3 has never been published
-  26.0) T=WebKit-7622.1.22.10.11;; 26.1) T=WebKit-7622.2.11.10.8;; 26.2) T=WebKit-7623.1.14.10.9;; 26.4) T=WebKit-7624.1.16.10.6;; 26.5) T=WebKit-7624.2.5.10.6;; *) T=$V;; esac
+  26.0) T=WebKit-7622.1.22.10.11;; 26.1) T=WebKit-7622.2.11.10.8;; 26.2) T=WebKit-7623.1.14.10.9;; 26.4) T=WebKit-7624.1.16.10.6;; 26.5) T=WebKit-7624.2.5.10.6;;
+  27.0) T=WebKit-7625.1.29.18.27;; 27.1) T=WebKit-7625.2.8.18.3;; 27.2) T=WebKit-7626.1.17.10.8;; *) T=$V;; esac # the line of iOS 27: numbers after the pattern of the year before
 need=; for c in git cmake ninja clang++ ruby perl python3 gperf node; do command -v $c > /dev/null || need="$need $c"; done; [ -e /usr/include/unicode/uchar.h ] || need="$need libicu-dev"
 [ -z "$need" ] || { echo "missing:$need  (apt-get install git cmake ninja-build clang ruby perl python3 gperf libicu-dev; node 22)"; exit 2; }
 C=$DIR/checker W=$DIR/$T OUT=$DIR/out/$T; mkdir -p "$C" "$W" "$OUT"
@@ -17,25 +18,30 @@ put() { cat > "$C/$1.new"; if cmp -s "$C/$1.new" "$C/$1"; then rm "$C/$1.new"; e
 if [ ! -e "$W/ready" ]; then
   echo "fetching $T"; rm -rf "$W"; mkdir -p "$W/src"; cd "$W/src"; git init -q .; git remote add origin https://github.com/WebKit/WebKit
   for k in "core.sparseCheckout true" "extensions.partialClone origin" "remote.origin.promisor true" "remote.origin.partialclonefilter tree:0"; do git config $k; done
-  printf '%s\n' /CMakeLists.txt /Source/CMakeLists.txt /Source/cmake/ /Source/WTF/ /Source/bmalloc/CMakeLists.txt /Source/WebGPU/ /Tools/Scripts/webkitperl/FeatureList.pm /Configurations/ > .git/info/sparse-checkout
+  printf '%s\n' /CMakeLists.txt /Source/CMakeLists.txt /Source/cmake/ /Source/WTF/ /Source/bmalloc/CMakeLists.txt /Source/WebGPU/ /Tools/Scripts/webkitperl/FeatureList.pm /Tools/Scripts/hmaptool /Configurations/ > .git/info/sparse-checkout
   git fetch -q --depth 1 --filter=tree:0 origin "$([ "$T" = main ] && echo refs/heads/main || echo "refs/tags/$T")"; git -c advice.detachedHead=false checkout -q FETCH_HEAD
   # three changes: nothing else of WebKit is built; no allocator of its own; a number that the headers only define for Apple's systems
   printf 'add_subdirectory(WTF)\nadd_subdirectory(WebGPU)\nadd_subdirectory(${CHECKER_DIR} ${CMAKE_BINARY_DIR}/checker)\n' > Source/CMakeLists.txt
-  sed -i 's/set(wgslc_FRAMEWORKS WTF bmalloc)/set(wgslc_FRAMEWORKS WTF)/' Source/WebGPU/WGSL/CMakeLists.txt
+  sed -i 's/set(wgslc_FRAMEWORKS WTF bmalloc)/set(wgslc_FRAMEWORKS WTF)/; s/WebKit::JavaScriptCore/WebKit::WTF/' Source/WebGPU/WGSL/CMakeLists.txt
+  if grep -q '^set(WTF_FRAMEWORKS bmalloc)$' Source/WTF/wtf/CMakeLists.txt; then echo /Source/bmalloc/ >> .git/info/sparse-checkout; git read-tree -mu HEAD; sed -i '1i add_subdirectory(bmalloc)' Source/CMakeLists.txt; fi # since iOS 27 WTF does not build without it
   grep -q 'define VM_TAG_FOR_STRUCTUREALLOCATOR_MEMORY -1' Source/WTF/wtf/VMTags.h || sed -i 's/^#define VM_TAG_FOR_ISOHEAP_MEMORY -1$/&\n#define VM_TAG_FOR_STRUCTUREALLOCATOR_MEMORY -1/' Source/WTF/wtf/VMTags.h
   touch "$W/ready"
 fi
 
 # ---------------------------------------------------------------- our driver around the compiler
 put CMakeLists.txt << 'END_OF_FILE'
-# our driver on WebKit's compiler: the same sources as wgslc without its main
-get_target_property(sources wgslc SOURCES)
+# our driver on WebKit's compiler: the same sources as wgslc without its main; since iOS 27 they are a library of their own
 set(wgcheck_SOURCES ${CMAKE_CURRENT_LIST_DIR}/wgcheck.cpp)
-foreach (s ${sources})
-    if (s MATCHES "\\.cpp$" AND NOT s MATCHES "wgslc\\.cpp$")
-        list(APPEND wgcheck_SOURCES ${CMAKE_SOURCE_DIR}/Source/WebGPU/WGSL/${s})
-    endif ()
-endforeach ()
+if (TARGET WGSLCore)
+    set(wgcheck_LIBRARIES WGSLCore)
+else ()
+    get_target_property(sources wgslc SOURCES)
+    foreach (s ${sources})
+        if (s MATCHES "\\.cpp$" AND NOT s MATCHES "wgslc\\.cpp$")
+            list(APPEND wgcheck_SOURCES ${CMAKE_SOURCE_DIR}/Source/WebGPU/WGSL/${s})
+        endif ()
+    endforeach ()
+endif ()
 set(W ${CMAKE_SOURCE_DIR}/Source/WebGPU/WGSL)
 set(wgcheck_FRAMEWORKS WTF)
 set(wgcheck_PRIVATE_INCLUDE_DIRECTORIES ${CMAKE_BINARY_DIR} ${CMAKE_BINARY_DIR}/Source/WebGPU/WGSL ${W} ${W}/AST ${W}/Metal)
@@ -82,7 +88,8 @@ static std::vector<std::string> split(const std::string& s, char c)
     for (char x : s) { if (x == c) { out.push_back(cur); cur.clear(); } else cur += x; }
     out.push_back(cur); return out;
 }
-static std::string utf8(const String& s) { auto u = s.utf8(); return std::string(u.data(), u.length()); }
+static std::string utf8(const String& s) { auto u = s.utf8(); return std::string(reinterpret_cast<const char*>(u.data()), u.length()); }
+template<typename M> static auto valueOf(const M& m, const AST::Expression& e, const auto& known) { if constexpr (requires { evaluate(m, e, known); }) return evaluate(m, e, known); else return evaluate(e, known); } // the line of iOS 27 wants the module, too
 static std::string quoted(const std::string& s)
 {
     std::string o = "\"";
@@ -216,11 +223,11 @@ static std::string run(const std::vector<std::string>& job, const Options& o)
         auto& result = std::get<PrepareResult>(prepared); auto it = result.entryPoints.find(entry);
         if (it == result.entryPoints.end()) { phase = "pipeline: no entry point " + utf8(entry); errors.push_back("{}"); continue; }
         auto& info = it->value; HashMap<String, ConstantValue> constants; bool bad = false;
-        for (auto& kvp : info.specializationConstants) { if (!kvp.value.defaultValue) continue; auto v = evaluate(*kvp.value.defaultValue, constants); if (!v) { bad = true; continue; } constants.add(kvp.value.mangledName, *v); }
+        for (auto& kvp : info.specializationConstants) { if (!kvp.value.defaultValue) continue; auto v = valueOf(ast.get(), *kvp.value.defaultValue, constants); if (!v) { bad = true; continue; } constants.add(kvp.value.mangledName, *v); }
         if (bad) { phase = "pipeline: Failed to evaluate override value " + utf8(entry); errors.push_back("{}"); continue; }
         std::string extra = ",\"bindings\":" + std::to_string(info.bindingCount) + ",\"workgroup\":" + std::to_string(info.sizeForWorkgroupVariables);
         if (auto* c = std::get_if<Reflection::Compute>(&info.typedEntryPoint)) {
-            auto value = [&](const AST::Expression* x) -> long long { if (!x) return 1; auto v = evaluate(*x, constants); return v ? v->integerValue() : -1; };
+            auto value = [&](const AST::Expression* x) -> long long { if (!x) return 1; auto v = valueOf(ast.get(), *x, constants); return v ? v->integerValue() : -1; };
             long long x = value(c->workgroupSize.width), y = value(c->workgroupSize.height), z = value(c->workgroupSize.depth);
             extra += ",\"size\":[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(z) + "]";
             if (info.sizeForWorkgroupVariables > o.workgroupStorage || x < 1 || y < 1 || z < 1 || x > o.sizeX || y > o.sizeY || z > o.sizeZ || x * y * z > o.invocations) { phase = "pipeline: workgroup size or storage " + utf8(entry); errors.push_back("{\"text\":\"workgroup size or storage above the limits of the device\"}"); }

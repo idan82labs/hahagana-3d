@@ -1,9 +1,8 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 17: the whole phone version in real Safari through WebGPU (only macos-26 has it), every view with a picture, what a frame costs; the same views with WebGL to compare; how fast the path tracer of phones is
-tour in Safari WebGPU | wg=2&wgrec=1&lean=1&q=medium | --mac --spy tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
-tour in Chrome WebGPU with rays | wg=2&wgrec=1&lean=1&q=medium&rayparts=1 | --chrome --spy tour.js --walk walk_none.json --limit 900 | macos-15
-tour in Safari WebGL | wg=0&lean=1&q=medium | --mac --spy tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-15
-cost in Safari WebGPU | wg=2&lean=1&q=medium&views=dusk,lobby,floor4 | --mac --spy perf.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
-cost in Chrome pass by pass | wg=2&lean=1&q=medium&rayparts=1&views=dusk,lobby,floor4,office,day | --chrome --spy perf.js --walk walk_none.json --limit 900 | macos-15
-paths in Safari | slots=65536&seconds=10 | --mac --page paths.html --walk walk_none.json --seconds 400 --limit 400 | macos-26
-paths in Chrome | slots=65536,131072,32768&seconds=10 | --chrome --page paths.html --walk walk_paths.json --limit 400 | macos-15
+# round 18: what single things cost on Apple's graphics (textures, 16 bits, targets, triangles); pictures of the phone version in real Safari, read back from the card; why the WebGL version shows nothing by day in Safari
+gfx in Safari | | --mac --page gfx.html --spy jpeg.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+gfx in Chrome | | --chrome --page gfx.html --spy jpeg.js --walk walk_none.json --limit 500 | macos-15
+tour in Safari WebGPU | wg=2&wgrec=1&lean=1&q=medium&ladder=0 | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+day in Safari WebGL | wg=0&lean=1&q=medium&ladder=0&trace=1&views=day,street,lobby | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 400 --limit 400 | macos-15
+day in Safari WebGL no shadows | wg=0&lean=1&q=medium&ladder=0&trace=1&shadows=0&views=dusk,day,street | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 400 --limit 400 | macos-15
+day in Chrome WebGL | wg=0&lean=1&q=medium&ladder=0&trace=1&views=dusk,day,street,floor4 | --chrome --spy jpeg.js,tour.js --walk walk_none.json --limit 400 | macos-15

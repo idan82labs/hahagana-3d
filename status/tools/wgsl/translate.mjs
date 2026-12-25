@@ -1,8 +1,10 @@
 // GLSL ES 3.00 of a WebGL2 program -> WGSL and what the layer (src/wg/layer.js) has to know about it: glslang (after the changes below) -> SPIR-V -> naga.
 // Rows of render targets run upwards as in WebGL: the clip space of Vulkan, which the SPIR-V is written for, is upside down compared with WebGPU, naga turns it back, and so row 0 is y = -1, as in WebGL. Only the canvas needs it the other way round.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process';
-export const TOOLS = { glslang: process.env.GLSLANG || 'glslangValidator', naga: process.env.NAGA || 'naga' };
+export const TOOLS = { glslang: process.env.GLSLANG || 'glslangValidator', naga: process.env.NAGA || 'naga', opt: process.env.SPIRV_OPT || 'spirv-opt' };
 const run = (c, a) => { const r = spawnSync(c, a, { encoding: 'utf8', maxBuffer: 1 << 28 }); if (r.error) throw new Error(`${c}: ${r.error.message}`); return { ok: r.status === 0, text: (r.stdout || '') + (r.stderr || ''), out: r.stdout }; };
+/** `mediump` becomes real 16-bit arithmetic (GLSL: precision words inside functions, `precision mediump float;`, `uniform mediump …`). A browser without shader-f16 gets the text with f32 in its place, see src/wg/layer.js */
+const HALF = ['--convert-relaxed-to-half', '--simplify-instructions', '--eliminate-dead-code-aggressive'];
 const TEX = { sampler2D: ['texture2D', 'sampler'], sampler3D: ['texture3D', 'sampler'], sampler2DArray: ['texture2DArray', 'sampler'], samplerCube: ['textureCube', 'sampler'], sampler2DShadow: ['texture2D', 'samplerShadow'], sampler2DArrayShadow: ['texture2DArray', 'samplerShadow'], usampler2D: ['utexture2D', 'sampler'], isampler2D: ['itexture2D', 'sampler'], usampler3D: ['utexture3D', 'sampler'], usampler2DArray: ['utexture2DArray', 'sampler'] };
 const LOC = { mat2: 2, mat3: 3, mat4: 4 }, BASE = { float: 'f', int: 'i', uint: 'u', bool: 'i' }, vec = t => { const m = /^(b|i|u)?vec([234])$/.exec(t); return m ? [m[1] === 'b' ? 'i' : m[1] || 'f', +m[2]] : BASE[t] ? [BASE[t], 1] : null; };
 /** place in a uniform block: [alignment, size] in bytes; the same in std140 and in WGSL as long as arrays hold vectors of 3 or 4 or matrices */
@@ -38,7 +40,7 @@ function unsampled(text) {
 let tmp; export function translate({ name, v, f }) {
   tmp ||= fs.mkdtempSync(path.join(os.tmpdir(), 'wgsl-')); const file = n => path.join(tmp, name.replace(/[^\w.-]+/g, '_') + '-' + process.pid + n), fail = (w, t) => { throw new Error(`${name}: ${w}: ${t}`); };
   // 1. what the preprocessor leaves
-  const pre = (t, stage) => { const p = file('.in.' + stage); fs.writeFileSync(p, t); const r = run(TOOLS.glslang, ['-E', p]); if (!r.ok) fail('preprocessor', r.text.slice(0, 500)); return r.out.replace(/^\s*#.*$/gm, '').replace(/\bprecision\s+\w+\s+\w+\s*;/g, '').replace(/\b(highp|mediump|lowp)\b\s*/g, '').replace(/\n{2,}/g, '\n'); };
+  const pre = (t, stage) => { const p = file('.in.' + stage); fs.writeFileSync(p, t); const r = run(TOOLS.glslang, ['-E', p]); if (!r.ok) fail('preprocessor', r.text.slice(0, 500)); return r.out.replace(/^\s*#.*$/gm, '').replace(/\bprecision\s+(?!mediump\s+float|highp\s+float)\w+\s+\w+\s*;/g, '').replace(/^\s*precision\s+highp\s+float\s*;/, '').replace(/\blowp\b/g, 'mediump').replace(/\n{2,}/g, '\n'); };
   let V = pre(v, 'vert'), F = pre(f, 'frag'); const point = /\bgl_PointSize\b/.test(V);
   if (point) { // WebGPU has only points of one pixel: a square for each, six corners, the attributes per instance (the layer does that)
     V = 'float pointSize_; uniform vec4 uPointPx_; out vec2 vPoint_;\n' + V.replace(/\bgl_PointSize\b/g, 'pointSize_').replace(/\bvoid\s+main\s*\(\s*(void)?\s*\)/, 'void main_()').replace(/\bgl_VertexID\b/g, 'gl_InstanceIndex')
@@ -46,7 +48,7 @@ let tmp; export function translate({ name, v, f }) {
     F = 'in vec2 vPoint_;\n' + F.replace(/\bgl_PointCoord\b/g, 'vPoint_');
   }
   if (/\bgl_DrawID\b/.test(V)) V = V.replace(/\bgl_InstanceID\b/g, '(gl_InstanceIndex & 65535)').replace(/\bgl_DrawID\b/g, '(gl_InstanceIndex >> 16 & 65535)'); // several draws in one call: the layer counts them in the upper half of the first instance
-  let A = live(unsampled(V)), B = live(unsampled(F)); const body = L => L.filter(p => p.fn || /=/.test(p.text)).map(p => p.text).join('\n');
+  let A = live(unsampled(V)), B = live(unsampled(F)); const soft = new Set(); for (const L of [A, B]) for (const p of L) if (!p.fn && !/^\s*precision\b/.test(p.text)) { const m = /\buniform\s+mediump\s+\w+\s+([^;]+);/.exec(p.text); if (m) for (const k of m[1].matchAll(/(\w+)\s*(?:\[[^\]]*\])?\s*(?:,|$)/g)) soft.add(k[1]); if (/\b(uniform|in|out)\b/.test(p.text)) p.text = p.text.replace(/\b(highp|mediump)\b\s*/g, ''); } const body = L => L.filter(p => p.fn || /=/.test(p.text)).map(p => p.text).join('\n');
   // 2. declarations
   const U = new Map(), S = new Map(), attrs = [], loc = new Map(); let n = 0, a = 0, outs = 0;
   const names = l => l.split(',').map(s => { const m = /^\s*(\w+)\s*(?:\[\s*([^\]]+?)\s*\])?\s*$/.exec(s); if (!m) fail('declaration', l); return [m[1], m[2] ? +m[2].replace(/u$/, '') : 0]; }), reads = (k, t) => new RegExp(`\\b${k}\\b`).test(t);
@@ -57,11 +59,12 @@ let tmp; export function translate({ name, v, f }) {
   V = A.map(p => p.text).join('\n').replace(/\bgl_VertexID\b/g, 'gl_VertexIndex').replace(/\bgl_InstanceID\b/g, 'gl_InstanceIndex'); F = B.map(p => p.text).join('\n');
   // 3. the block of numbers. Arrays of single numbers and pairs: 16 bytes apart in a block, 4 or 8 in WGSL -> arrays of vec4
   const uniforms = []; let size = 0, decl = ''; for (const [k, u] of U) { const w = vec(u.type); let type = u.type === 'bool' ? 'int' : u.type; if (u.count && w && w[1] < 3) { type = { f: 'vec4', i: 'ivec4', u: 'uvec4' }[w[0]]; const tail = w[1] === 1 ? '.x' : '.xy'; V = indexed(V, k, tail); F = indexed(F, k, tail); }
-    const [al, sz] = u.count ? [16, (Math.ceil(std(type)[1] / 16) * 16) * u.count] : std(type); size = Math.ceil(size / al) * al; uniforms.push([k, u.type, u.count, size]); size += sz; decl += `${type} ${k}${u.count ? `[${u.count}]` : ''}; `; } size = Math.ceil(size / 16) * 16;
+    const [al, sz] = u.count ? [16, (Math.ceil(std(type)[1] / 16) * 16) * u.count] : std(type); size = Math.ceil(size / al) * al; uniforms.push([k, u.type, u.count, size]); size += sz; decl += `${soft.has(k) && /^vec|^float/.test(type) ? 'mediump ' : ''}${type} ${k}${u.count ? `[${u.count}]` : ''}; `; } size = Math.ceil(size / 16) * 16;
   let b = 0; const textures = [...S].map(([k, t]) => [k, t, b++, b++]), D = '#version 450\n#extension GL_EXT_samplerless_texture_functions : enable\n' + (decl ? `layout(std140, set = 0, binding = 0) uniform Block_ { ${decl}};\n` : '') + textures.map(([k, t, i, j]) => { const [x, s] = TEX[t]; return `layout(set = 1, binding = ${i}) uniform ${x} ${k}_t; layout(set = 1, binding = ${j}) uniform ${s} ${k}_s;\n#define ${k} ${t}(${k}_t, ${k}_s)\n`; }).join('');
   // 4. translate
   const W = {}; for (const [stage, t] of [['vert', V], ['frag', F]]) { const p = file('.' + stage), full = D + t; fs.writeFileSync(p, full); const r = run(TOOLS.glslang, ['-V', '--target-env', 'vulkan1.0', '-o', p + '.spv', p]);
     if (!r.ok) { const L = full.split('\n'); fail('glslang ' + stage, r.text.split('\n').filter(l => /ERROR/.test(l)).slice(0, 4).map(l => { const q = /:(\d+):/.exec(l); return l.replace(/^.*?:(\d+):/, '$1:') + (q ? ' | ' + (L[q[1] - 1] || '').trim().slice(0, 200) : ''); }).join('\n   ')); }
+    if (/\bmediump\b/.test(full)) { const o = run(TOOLS.opt, [...HALF, p + '.spv', '-o', p + '.spv']); if (!o.ok) fail('spirv-opt ' + stage, o.text.slice(0, 500)); }
     const w = run(TOOLS.naga, [p + '.spv', p + '.wgsl']); if (!w.ok) fail('naga ' + stage, w.text.slice(0, 700)); W[stage] = fs.readFileSync(p + '.wgsl', 'utf8').replace(/^\s+/gm, ''); }
   // 5. what the layer changes when it knows the arrays, the kind of depth and whether the target is the canvas: the head of the vertex stage and its last word on the position
   const m = /@vertex\s*\nfn main\((.*)\) -> (VertexOutput|@builtin\(position\)(?: @invariant)? vec4<f32>) \{\n/.exec(W.vert) || fail('naga', 'entry point'), args = m[1].split(/,\s*(?=@)/).filter(Boolean), at = args.filter(x => x.startsWith('@location')).map(x => /^@location\((\d+)\)(?: @interpolate\(\w+\))? (\w+): (.+)$/.exec(x).slice(1)), built = args.filter(x => x.startsWith('@builtin'));

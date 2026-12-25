@@ -1,6 +1,6 @@
 // Automatic quality in the page: puts the ladder (ladder.js) to work. ctx.quality and ctx.ladder come from here; main.js asks once per frame how many pixels to draw, render/rtfx.js reads the density of its rays from ctx.ladder.rung.
 // - More or fewer pixels and rays: at once, nobody sees it (the resolve has the size of the screen and keeps what it has gathered).
-// - Another quality means other shadow maps, models, plants, perhaps another canvas: upwards only while the view rests, behind the picture of before, which then fades. Downwards also in motion, that picture stutters anyway.
+// - Another quality means other shadow maps, models, plants, perhaps another canvas: upwards only while the view rests, behind the picture of before, which then fades; a view that does not rest for a long time (the slow turn) gets it in motion. Downwards at once, that picture stutters anyway.
 // - Only `low` has other shaders than the rest (QN in render/materials.js). They are made in the background as soon as the border is near; until they are there nobody crosses it.
 // - What has held is kept in localStorage (status.ladder) for this graphics card and this screen, one rung per kind of view: from outside, from above into a storey, in the rooms. The next visit begins there. If the page died on a rung that
 //   had never held before, or lost its 3D view on the screen, the next visits stay one below. Phones: core/guard.js, after a visit that broke off nothing above the rung of the start.
@@ -10,7 +10,7 @@ import { TIERS, guessTier, power, cardName, lean, lite, snug } from './quality.j
 import { GROUPS, createLadder, find, first, rank, rungs } from './ladder.js';
 import { createResolution } from './resolution.js';
 
-const KEY = 'status.ladder', MADE = 1 /* to be raised when rungs or costs change */, DAY = 864e5, KEPT = 90 * DAY, FEW = 6 /* screens */, REST = 12 /* frames without movement before another quality comes in */, PATIENCE = 15e3 /* ms that a quality picked by hand waits for its shaders */;
+const KEY = 'status.ladder', MADE = 1 /* to be raised when rungs or costs change */, DAY = 864e5, KEPT = 90 * DAY, FEW = 6 /* screens */, REST = 12 /* frames without movement before another quality comes in */, PATIENCE = 15e3 /* ms that a quality picked by hand waits for its shaders */, LONGING = 2e4 /* ms that a better quality waits for the view to rest */;
 /** shaders of a quality: 0 the short ones, 1 the others */ const code = tier => (lite || tier !== 'low' ? 1 : 0);
 const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return v?.v === MADE && v.at ? v : null; } catch { return null; } }, write = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* storage is blocked */ } };
 
@@ -20,7 +20,7 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
   if (still || Q.get('ladder') === '0') return { on: false, get quality() { const n = nameOf(store.get('quality')); return q?.name === n ? q : (q = { name: n, key: n, ...TIERS[n] }); }, rung: null, list: [], fps: 0, join() {}, fit() {}, hold() {}, after() {} };
 
   const size = createResolution(), pretend = +Q.get('fps') || 0, fixed = +Q.get('rung') || 0, test = pretend > 0 || fixed > 0, card = cardName(gl), soft = /swiftshader|llvmpipe|software/i.test(card), now = () => performance.now(), hand = () => (GROUPS.includes(store.get('quality')) ? store.get('quality') : null);
-  let ctx = null, rayless = false, own = false, top = false, shown = false, next = -1, until = 0, rested = 0, seen = 0, veil = null, base = null, paths = false, live = null, level = NaN;
+  let ctx = null, rayless = false, own = false, top = false, shown = false, next = -1, until = 0, rested = 0, seen = 0, veil = null, base = null, paths = false, live = null, level = NaN, asked = 0, longing = 0;
 
   // ---------------------------------------------------------------- what this device remembers
   const note = (!test && read()) || { v: MADE, at: {} }, here = () => { const s = globalThis.screen || {}, k = `${card}|${Math.max(s.width, s.height)}x${Math.min(s.width, s.height)}@${+(devicePixelRatio || 1).toFixed(2)}`; return (note.at[k] ||= { t: Date.now(), held: {} }); }; // held: place -> [rung, cost]
@@ -45,7 +45,7 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
 
   /** this rung is in use from now on */
   function use(i) {
-    const was = rung; next = -1; rung = ladder.list[i]; if (rung === was) return; q = null; if (!same(rung, was)) { own = true; store.touch('quality'); own = false; } /* canvas, shaders and lists follow */ ctx?.emit('rung', { rung, was, n: i + 1, of: ladder.list.length }); }
+    const was = rung; next = -1; asked = 0; rung = ladder.list[i]; if (rung === was) return; q = null; if (!same(rung, was)) { own = true; store.touch('quality'); own = false; } /* canvas, shaders and lists follow */ ctx?.emit('rung', { rung, was, n: i + 1, of: ladder.list.length }); }
   /** other rungs: picked by hand, rays switched off, another window. fresh: begin anew, otherwise as near as possible to where it is */
   function relist(fresh) {
     const l = make(), to = ladder.use(l, fresh || fixed ? begin(l) : -1); for (const [p, id] of Object.entries(places(l))) ladder.state.settled[p] ??= id; if (same(l[to], rung)) use(to); else { next = to; until = now() + PATIENCE; if (!shown) use(to); } }
@@ -59,9 +59,9 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
     const l = [], { done } = jobs[c]; ctx.scene.traverse(o => { if (!o.isMesh || !o.geometry) return; let f = ''; for (const m of [o.material, o.userData.depthMaterial].flat()) if (m) for (const k of [m, ...Object.values(m.userData.glass || {})]) { if (!k.defines || !('QUALITY' in k.defines)) continue; f ||= form(o); let s = done.get(k); if (!s) done.set(k, s = new Set()); if (!s.has(f)) { s.add(f); l.push([k, o, f]); } } }); return l; }
   /** three.js keeps every program that a material has ever had. So each one is asked for with the other number, a few at a time, and gets its own back at once: the later switch finds everything there */
   async function compile(c, l) {
-    const P = ctx.pipeline, D = renderer.state.buffers.depth, empty = new ctx.THREE.Scene(), lanes = P.gate ? 2 : 4, busy = new Set(), nap = () => new Promise(f => setTimeout(f, 30));
+    const P = ctx.pipeline, D = renderer.state.buffers.depth, empty = new ctx.THREE.Scene(), lanes = P.gate ? 2 : 4, blind = !gl.getExtension('KHR_parallel_shader_compile'), busy = new Set(), nap = () => new Promise(f => setTimeout(f, 30));
     const ask = (m, o) => { const one = Object.create(o, { material: { value: m } }), run = () => renderer.compile({ traverse: f => f(one), traverseVisible() {} }, P.gfx.cam, empty), was = m.defines.QUALITY, rev = D.getReversed(), target = renderer.getRenderTarget(); let p = null; renderer.setRenderTarget(P.targets.hdr); if (P.gfx.reversed) D.setReversed(true); try { m.defines.QUALITY = QUALITY[c]; run(); p = renderer.properties.get(m).currentProgram; m.defines.QUALITY = was; run(); } finally { m.defines.QUALITY = was; D.setReversed(rev); renderer.setRenderTarget(target); } return p; };
-    for (const [m, o] of l) { while (busy.size >= lanes) { await nap(); for (const p of busy) if (p.isReady()) busy.delete(p); } if (gl.isContextLost()) return; if (code(rung.tier) === c) return; const p = ask(m, o); if (p) busy.add(p); } while (busy.size) { await nap(); for (const p of busy) if (gl.isContextLost() || p.isReady()) busy.delete(p); }
+    for (const [m, o] of l) { while (busy.size >= lanes) { await nap(); for (const p of busy) if (p.isReady()) busy.delete(p); } if (gl.isContextLost()) return; if (code(rung.tier) === c) return; const p = ask(m, o); if (p && blind) { await nap(); if (!gl.isContextLost()) gl.getProgramParameter(p.program, gl.LINK_STATUS); /* nobody tells when it is done: better one short wait after the other than all of them at the switch */ } else if (p) busy.add(p); } while (busy.size) { await nap(); for (const p of busy) if (gl.isContextLost() || p.isReady()) busy.delete(p); }
   }
   /** are the shaders there? If not they are made. Asked again and again: storeys that are opened bring more */
   function shaders(c) {
@@ -80,7 +80,7 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
   // ---------------------------------------------------------------- once per frame
   const where = () => { const m = store.get('mode'); return m !== 'orbit' ? (ctx.nav?.place || m === 'office' ? 'rooms' : 'out') : store.get('level') || store.get('cutaway') || store.get('explode') > .05 ? 'floor' : 'out'; };
   function can(i) {
-    const r = ladder.list[i]; if (same(r, rung)) return true; const rests = !shown || (size.state.calm >= REST && now() - rested > 250), c = code(r.tier); if (c !== code(rung.tier) && (!shaders(c) || (ctx.pipeline?.gate && !rests) /* there things only appear a few at a time */)) return false; return rests || i < ladder.state.at; }
+    const r = ladder.list[i]; if (same(r, rung)) return true; const rests = !shown || (size.state.calm >= REST && now() - rested > 250), c = code(r.tier); if (c !== code(rung.tier) && (!shaders(c) || (ctx.pipeline?.gate && !rests) /* there things only appear a few at a time */)) return false; if (rests || i < ladder.state.at) return true; if (now() - asked > 1000) longing = now(); asked = now(); return now() - longing > LONGING; }
   /** path tracing at rest belongs to the best quality, unless somebody has decided otherwise (ui: status.paths) */
   function trace() {
     if (lean || test || !ctx.gpu?.state || ctx.gpu.state === 'none') return; let chosen = null; try { chosen = localStorage.getItem('status.paths'); } catch { /* blocked */ } if (chosen) { paths = false; return; }
@@ -100,11 +100,11 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
     /** on: no steps, only measure (performance test); best: with the dearest rung of the quality that is picked meanwhile */ hold(on, best = false) { ladder.state.fixed = on || fixed > 0; top = !!(on && best); ladder.clear(200); },
     /** before the frame → share of the canvas width that is drawn. dt: ms since the last one, js: ms of our own code in it */
     step({ dt, js, moving, loading }) {
-      const s = size.state; if (moving || !rested) rested = now(); if (moving && veil) lift(120); if (now() - seen > 600) ladder.clear(400); seen = now(); // somebody else had the screen: a photo, the path tracer, another tab
+      const s = size.state; if (moving || !rested) rested = now(); if (moving && veil) lift(120); if (now() - seen > dt * 2 + 500) ladder.clear(400); seen = now(); // somebody else had the screen: a photo, the path tracer
       if (!lean && !rayless && !(ctx.rtfx?.stats && ctx.rtfx.enabled !== false)) { rayless = true; relist(false); } // there are no rays here
       if (next < 0) { const r = ctx.rtfx, sleeps = !moving && rung.rays[1] >= 0 && r?.stats?.collected >= (r?.settings?.average?.[1] || 1024), m = { js, gpu: pretend ? 0 : wg ? wg.ms : r?.stats?.frame || 0, moving: s.calm < 8, loading: loading || ctx.gpu?.state === 'loading', done: sleeps, place: where(), can }, was = ladder.state.at; let to = was; for (let i = pretend ? 8 : 1; i > 0 && to === was; i--) to = ladder.step({ ...m, dt: pretend ? pretended() : dt }); if (to !== was) { if (same(ladder.list[to], rung)) use(to); else { next = to; until = 0; } trial(ladder.list[to]); } remember(); trace(); border(); }
       if (next >= 0 && !covers() && ready()) { use(next); ladder.clear(400); } // in motion: now, so that this frame already fills the new canvas
-      const w = wg?.rays, lv = rung.extra.rays ?? -1; if (w && !Q.has('rays') && (w !== live || lv !== level)) { live = w; level = lv; w.on = lv >= 0; if (lv >= 0) { w.level = lv; w.budget = 1 + 7 * (w.levels?.[lv] || 1); } } // phones with WebGPU
+      const w = wg?.rays, lv = rung.extra.rays ?? -1; if (w && !Q.has('rays') && (w !== live || lv !== level)) { live = w; level = lv; w.level = lv; /* -1 = none */ if (lv >= 0) w.budget = 1 + 7 * (w.levels?.[lv] || 1); /* ms */ } // phones with WebGPU: src/wg/rays
       return size.follow({ moving, move: rung.move, rest: rung.rest }); },
     /** right after a frame was drawn: while the view rests another quality comes in here, behind the picture that is still on the canvas */
     after() { shown ||= !!globalThis.__READY; if (veil && ++veil.n > 12 && (!(ctx.pipeline?.waiting > 0) || now() - veil.t > 3000)) lift(450); if (next >= 0 && covers() && ready()) { cover(); use(next); ladder.clear(400); } },
