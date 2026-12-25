@@ -18,13 +18,13 @@ import { mergeParts, floats } from './mat_geometry.js';
 import { canopyFrom, columns, shadeStamp, topStamp } from './mat_maps.js';
 import { GLASS_LINE } from './mat_light.js';
 import { kernel } from '../core/native.js';
-import { coarse } from '../core/quality.js';
+import { coarse, lite } from '../core/quality.js';
 import { free } from '../core/unpack.js';
 import { helper } from '../core/native.js';
 import { createCull } from './cull.js';
 import { createStore } from './inst_store.js';
 
-const LOD_F = [.13, .034, .012, .0045], BAND = .08, LW = 1024, ONCE = 40 /* m, solid things beyond it skip the prepass */, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .25, low: 1 / .2 }, OPEN = { ultra: 1, high: 1 / .55, medium: 1 / .55, low: 1 / .5 } /* exploded view: thousands of small things in the open */;   // projected radius / half screen height below which the next LOD (or nothing) is used
+const LOD_F = [.13, .034, .012, .0045], BAND = lite ? 0 /* phones: one level of detail per thing, chosen here, no cross-fade */ : .08, LW = 1024, ONCE = lite ? 1e9 : 40 /* m, solid things beyond it skip the prepass */, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .25, low: 1 / .2 }, OPEN = { ultra: 1, high: 1 / .55, medium: 1 / .55, low: 1 / .5 } /* exploded view: thousands of small things in the open */;   // projected radius / half screen height below which the next LOD (or nothing) is used
 /** farthest use of LOD0, LOD1, LOD2 in metres at a field of view of 45 degrees, however big the model is, times REACH_Q. Vehicles have a fourth model (56 triangles) in assets/vehicles/far.glb */
 const REACH = { plant: [38, 90, 1e9], vehicle: [22, 70, 150], thing: [1e9, 1e9, 1e9] }, REACH_Q = { ultra: 1.6, high: 1.25, medium: 1, low: .62 };
 const ATTR = { position: ['FLOAT', 3, 4, false, 12], normal: ['SHORT', 4, 2, true, 8], uv: ['FLOAT', 2, 4, false, 8], aMat: ['UNSIGNED_SHORT', 2, 2, false, 4], color: ['UNSIGNED_BYTE', 4, 1, true, 4], aWind: ['UNSIGNED_BYTE', 4, 1, true, 4] };
@@ -59,12 +59,12 @@ export async function create(ctx) {
     const mat = (pass, L, far) => { const uniforms = { uInstTex: { value: instTex.ext }, uListTex: { value: L.list.ext }, uDrawTex: { value: L.draw.ext }, uDrawBase: { value: 0 } }, v = { pass, instanced: true, multiDraw: !!md, wind, atlas: leaf, interior: pass === 'main', volume: pass === 'main' && !!M.bake.manifest?.volume, twoSided: two, far: !!far, key: `inst:${cls}:${L === VIEW ? (far ? 'f' : 'v') : 's'}`, uniforms }; return glass ? M.glassMaterial(v) : M.uber(v); };
     const geometry = new THREE.BufferGeometry(); geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); p.geometry = geometry;
     const mesh = (material, shadow, name, far = false) => { // the pipeline draws it like any other mesh
-      const o = { material, name, shadow, sets: far ? [4] : shadow || !glass && !two ? [0] : [0, 4], starts: new Int32Array(64), counts: new Int32Array(64), inst: new Int32Array(64), n: 0, base: 0, pool: [], mesh: null }; o.counts.__instances = o.inst;
-      const setup = m => { m.frustumCulled = false; m.name = name; m.matrixAutoUpdate = false; m.layers.set(glass ? LAYER.GLASS : LAYER.OPAQUE); m.userData = { instanced: true, depthMaterial: shadow || glass || far ? null : p.depth, shadowMaterial: shadow ? material : null, ...(plain && !shadow ? { prepass: false } : {}), /* when nobody reads its normals it is drawn once */ ...(shadow ? { shadowOnly: true } : {}) }; if (glass) m.renderOrder = 10; group.add(m); return m; };
+      const o = { material, name, shadow, sets: far ? [4] : shadow || !lite && !glass && !two ? [0] : [0, 4], starts: new Int32Array(64), counts: new Int32Array(64), inst: new Int32Array(64), n: 0, base: 0, pool: [], mesh: null }; o.counts.__instances = o.inst;
+      const setup = m => { m.frustumCulled = false; m.name = name; m.matrixAutoUpdate = false; m.layers.set(glass ? LAYER.GLASS : LAYER.OPAQUE); m.userData = { instanced: true, depthMaterial: shadow || glass || far || lite ? null : p.depth, shadowMaterial: shadow ? material : null, ...(plain && !shadow ? { prepass: false } : {}), /* when nobody reads its normals it is drawn once */ ...(shadow ? { shadowOnly: true } : {}) }; if (glass) m.renderOrder = 10; group.add(m); return m; };
       if (md) { const m = o.mesh = setup(new THREE.Mesh(geometry, material)); m.isBatchedMesh = true; m._colorsTexture = null; m._matricesTexture = m._indirectTexture = null; m._multiDrawStarts = o.starts; m._multiDrawCounts = o.counts; m._multiDrawCount = 0; m.visible = shadow; m.onBeforeRender = (r, s, c, g, used) => { used.uniforms.uDrawBase.value = o.base; used.uniformsNeedUpdate = true; }; } // re-upload: the tables were rewritten since the last draw with this material
       o.setup = setup; return o; };
-    if (!glass) p.depth = mat('depth', VIEW); p.view = mesh(mat('main', VIEW), false, 'inst:' + key); if (!glass) p.cast = mesh(mat('shadow', CAST), true, 'inst:' + key + ':shadow');
-    if (!glass && !two) p.far = mesh(mat('main', VIEW, true), false, 'inst:' + key + ':far', true); // coarse models and distant things skip the prepass: nobody misses them in the ambient occlusion, their triangles are drawn once instead of twice
+    if (!glass && !lite) p.depth = mat('depth', VIEW); p.view = mesh(mat('main', VIEW), false, 'inst:' + key); if (!glass) p.cast = mesh(mat('shadow', CAST), true, 'inst:' + key + ':shadow');
+    if (!glass && !two && !lite) p.far = mesh(mat('main', VIEW, true), false, 'inst:' + key + ':far', true); // coarse models and distant things skip the prepass: nobody misses them in the ambient occlusion, their triangles are drawn once instead of twice
     p.viewSets = p.far ? [p.view, p.far] : [p.view]; p.castSets = p.cast ? [p.cast] : []; pages.set(key, p); ctx.pipeline?.collect?.(); return p;
   }
   function reserve(p, dv, di) {

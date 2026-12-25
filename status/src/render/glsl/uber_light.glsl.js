@@ -28,6 +28,14 @@ float outlineDistance(vec2 p, int row) {
 }
 `;
 
+export const FIELD_E3 = /* glsl */`/** fieldE() for three colours at once, each with its own direction: never negative, so the side that turns away from the window keeps the light of walls and ceiling.
+ *  Against 40 points of a storey traced with many rays, six sides each: mean error 14 % by day, 10 % under the lamps (c0 + c1 n, cut at zero: 33 and 19 %); .55 where Hazel has .5: the dark side comes out 1.1 times too bright instead of 1.25 */
+vec3 fieldE3(vec4 r, vec4 g, vec4 b, vec3 n) {
+  vec3 c0 = max(vec3(r.x, g.x, b.x), 1e-5), k = max(vec3(length(r.yzw), length(g.yzw), length(b.yzw)), 1e-6), q = min(.55 * k / c0, .95), p = 1. + 2. * q, a = (1. - q) / (1. + q);
+  return c0 * (a + (1. - a) * (p + 1.) * pow(max(.5 + .5 * vec3(dot(r.yzw, n), dot(g.yzw, n), dot(b.yzw, n)) / k, 1e-4), p));
+}
+`;
+
 export const UBER_LIGHT = /* glsl */`
 uniform vec4 uGlassT;              // rgb transmittance of the facade glazing (sun and sky entering the rooms), a = share of the facade that is glass
 // ---- outdoor lamp map (computed once in mat_light.js): r street lamps, g shop-front spill, b facade LED, a sky visibility next to the building mass
@@ -45,13 +53,7 @@ bool mapped() { return (int(uLm.x + .5) & (vInst.z > .5 ? 2 : 1)) != 0 && vUv1.x
 #endif
 #ifdef VOLUME
 in vec4 vVolR, vVolG, vVolB;       // SH-L1 irradiance (constant, world x y z) from the baked volume; vVolR.x < -1: no volume here
-/** fieldE() for three colours at once, each with its own direction: never negative, so the side that turns away from the window keeps the light of walls and ceiling.
- *  Against 40 points of a storey traced with many rays, six sides each: mean error 14 % by day, 10 % under the lamps (c0 + c1 n, cut at zero: 33 and 19 %); .55 where Hazel has .5: the dark side comes out 1.1 times too bright instead of 1.25 */
-vec3 fieldE3(vec4 r, vec4 g, vec4 b, vec3 n) {
-  vec3 c0 = max(vec3(r.x, g.x, b.x), 1e-5), k = max(vec3(length(r.yzw), length(g.yzw), length(b.yzw)), 1e-6), q = min(.55 * k / c0, .95), p = 1. + 2. * q, a = (1. - q) / (1. + q);
-  return c0 * (a + (1. - a) * (p + 1.) * pow(max(.5 + .5 * vec3(dot(r.yzw, n), dot(g.yzw, n), dot(b.yzw, n)) / k, 1e-4), p));
-}
-#endif
+${FIELD_E3}#endif
 
 /** irradiance on a surface facing n from a field of light with the mean c.x and the direction c.yzw (SH-L1): one beam gives almost its cosine, even light stays even (after Hazel, Geomerics) */
 float fieldE(vec4 c, vec3 n) { float k = length(c.yzw), q = min(k / max(2. * c.x, 1e-6), .95), p = 1. + 2. * q, a = (1. - q) / (1. + q); return c.x * (a + (1. - a) * (p + 1.) * pow(max(.5 + .5 * dot(c.yzw, n) / max(k, 1e-6), 1e-4), p)); }

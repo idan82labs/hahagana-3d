@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { G, LAYER } from '../render/globals.js';
 import { COMMON, VERTEX } from '../render/glsl/common.glsl.js';
 import { SHADOWS } from '../render/shadows.js';
+import { held } from '../render/exposure.js';
 import { createSim, lights, walk } from './site_traffic_sim.js';
 
 const CARS = { low: 11, medium: 19, high: 27, ultra: 32 }, D = Math.PI / 180, path = id => `assets/vehicles/${id}.glb`;
@@ -36,7 +37,7 @@ void main() {
 }`;
 function glowMesh(cap) {
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const at = {}; for (const k of ['iPos', 'iDir', 'iCol']) { at[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); }
-  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'signal-glow', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: GLOW_V, fragmentShader: GLOW_F, transparent: true, depthWrite: true /* keeps the glass behind it off: drawn over it, the red lens of a tail lamp would turn an amber indicator red */, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ConstantAlphaFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, blendAlpha: .25 }));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'signal-glow', glslVersion: THREE.GLSL3, uniforms: { ...G }, vertexShader: GLOW_V, fragmentShader: held(GLOW_F), transparent: true, depthWrite: true /* keeps the glass behind it off: drawn over it, the red lens of a tail lamp would turn an amber indicator red */, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ConstantAlphaFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, blendAlpha: .25 }));
   m.frustumCulled = false; m.renderOrder = 6; m.layers.set(LAYER.OPAQUE); m.name = 'signals'; m.userData = { depthMaterial: null, shadowMaterial: null, dynamic: true }; m.matrixAutoUpdate = false;
   return { mesh: m, at, put(i, x, y, z, r, fx, fz, kind, wide) { at.iPos.array.set([x, y, z, r], i * 4); at.iDir.array.set([fx, fz, kind, wide], i * 4); }, light(i, c, on) { const a = at.iCol.array; i *= 4; a[i] = c[0]; a[i + 1] = c[1]; a[i + 2] = c[2]; a[i + 3] = on ? 1 : 0; }, flush(n, all) { g.instanceCount = n; at.iCol.needsUpdate = true; if (all) at.iPos.needsUpdate = at.iDir.needsUpdate = true; } };
 }
@@ -60,7 +61,7 @@ void main() { // dipped beam: two cones, flat upper edge about 40 m ahead, wider
 function beamMesh(cap, head) {
   const g = new THREE.InstancedBufferGeometry(), P = [], I = []; for (let r = 0; r < ROWS; r++) for (const s of [-1, 1]) P.push(s, r, 0); for (let r = 0; r + 1 < ROWS; r++) { const a = r * 2; I.push(a, a + 1, a + 3, a, a + 3, a + 2); } g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
   const at = {}; for (const k of ['iPos', 'iDir', 'iZa', 'iZb', 'iZc']) { at[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at[k]); }
-  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'headlight-beams', glslVersion: THREE.GLSL3, uniforms: { ...G, uBeam: { value: new THREE.Vector3(...head).divideScalar(.2126 * head[0] + .7152 * head[1] + .0722 * head[2]) } }, vertexShader: BEAM_V, fragmentShader: BEAM_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'headlight-beams', glslVersion: THREE.GLSL3, uniforms: { ...G, uBeam: { value: new THREE.Vector3(...head).divideScalar(.2126 * head[0] + .7152 * head[1] + .0722 * head[2]) } }, vertexShader: BEAM_V, fragmentShader: held(BEAM_F), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
   m.frustumCulled = false; m.renderOrder = 4; m.layers.set(LAYER.OPAQUE); m.name = 'headlight-beams'; m.userData = { depthMaterial: null, shadowMaterial: null, dynamic: true }; m.matrixAutoUpdate = false; m.visible = false; return { mesh: m, at, g };
 }
 

@@ -10,7 +10,8 @@ import * as THREE from 'three';
 import { G } from './globals.js';
 import { TYPES, TYPE_OF } from './glsl/glass_optics.glsl.js';
 import './glsl/glass_caustics.glsl.js';
-import { glassVertex, glassGbuffer, glassTrace, glassMain, glassLayer } from './glsl/glass_shade.glsl.js';
+import { glassVertex, glassGbuffer, glassTrace, glassMain, glassLayer, glassLite } from './glsl/glass_shade.glsl.js';
+import { lite } from '../core/quality.js';
 
 const TEXELS = 6, ROWS = 1024, OFFICES = 256, MARK = { none: 0, dots: 1, lines: 2, band: 3 }, BLIND = { roller: 0, curtain: 1 }, QN = { low: 0, medium: 1, high: 2, ultra: 3 }, VIEWS = ['', 'mirror', 'through', 'normal', 'reflectance', 'slopes'];
 const _c = new THREE.Color();
@@ -53,16 +54,17 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
   // ---------------------------------------------------------------- materials
   const own = { uGlassTab: { value: tabTex }, uBlindTex: { value: blTex }, uPlanTex: { value: planTex }, uGlassPar: { value: new THREE.Vector4(0, 1, -1, Math.max(0, VIEWS.indexOf(params?.get('glass') || ''))) }, uGlassG: { value: null }, uGlassL: { value: null }, uGlassSign: { value: matIndex('fac_halo') }, /** sub-pixel offset of the last picture */ uGlassJit: { value: new THREE.Vector2() } }, P = own.uGlassPar.value;
   // panes in rooms ask the baked light volume (roomMirror). Until it has arrived the samplers need something to hold
-  if (!U.uVol.value.length) { const e = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1); e.needsUpdate = true; U.uVol.value = [e, e, e, e]; U.uVolDir.value ??= e; } const VOL = { VOLUME: 1, OFF_ROW: G.uPaletteTex.value.image.width };
-  const vertex = glassVertex(uberVertex), text = { main: glassMain(chunks), layer: glassLayer(chunks) }, cache = new Map(), quality = () => QN[ctx.quality.name] ?? 2;
+  if (!U.uVol.value.length) { const e = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1); e.needsUpdate = true; U.uVol.value = [e, e, e, e]; U.uVolDir.value ??= e; } const VOL = { VOLUME: 1, ...(lite && { ONE_VOLUME: 1 }), OFF_ROW: G.uPaletteTex.value.image.width };
+  const vertex = glassVertex(uberVertex), text = lite ? { main: glassLite(chunks) } : { main: glassMain(chunks), layer: glassLayer(chunks) }, cache = new Map(), quality = () => QN[ctx.quality.name] ?? 2;
   function material(v = {}) {
     const key = [v.instanced ? 1 : 0, v.multiDraw ? 1 : 0, v.level ?? -1, v.office || 0, v.key || ''].join('|'); if (cache.has(key)) return cache.get(key); attach();
     const uniforms = { ...G, ...U, ...own, uObj: { value: new THREE.Vector4(v.office || 0, v.level ?? -1, 0, 0) }, ...v.uniforms };
     const make = (name, fragmentShader, o = {}, defines = {}, extra = {}) => { const m = new THREE.ShaderMaterial({ name: `glass:${name}${v.instanced ? ':inst' : ''}`, glslVersion: THREE.GLSL3, defines: { QUALITY: quality(), ...(v.instanced && { INSTANCED: 1 }), ...(v.multiDraw && { MULTI_DRAW: 1 }), ...defines }, vertexShader: vertex, fragmentShader, uniforms: { ...uniforms, ...extra }, side: THREE.DoubleSide, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...o }); if (v.multiDraw) m.extensions = { clipCullDistance: false, multiDraw: true }; return m; };
     const mix = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
+    if (lite) { const m = make('lite', text.main, mix, { ...VOL, QUALITY: 0 }); m.userData.glass = { main: m }; cache.set(key, m); return m; } // phones: one draw per pane, blended
     const m = make('main', text.main, {}, VOL); m.userData.glass = { main: m, gbuffer: make('gbuffer', glassGbuffer, { depthWrite: true }, { GBUFFER: 1 }), behind: make('layer', text.layer, mix, VOL, { uGlassLayer: { value: -1 } }), front: make('layer', text.layer, mix, VOL, { uGlassLayer: { value: 1 } }) }; cache.set(key, m); return m;
   }
-  ctx.store?.on?.('quality', () => { for (const m of cache.values()) for (const k of Object.values(m.userData.glass)) if (k.defines.QUALITY !== quality()) { k.defines.QUALITY = quality(); k.needsUpdate = true; } });
+  ctx.store?.on?.('quality', () => { for (const m of cache.values()) for (const k of Object.values(m.userData.glass)) if (!lite && k.defines.QUALITY !== quality()) { k.defines.QUALITY = quality(); k.needsUpdate = true; } });
 
   // ---------------------------------------------------------------- passes
   let sizes = null, now = null, trace = null, swapTrace = null, attached = false, seen = 0; const stats = { meshes: 0, rate: 0, bytes: 0 }, pick = k => m => m.material.userData.glass?.[k] || null;
@@ -86,7 +88,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
     if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('behind')); }
   }
   function after({ targets: T, drawGlass }) { if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('front')); } sizes?.trim(); }
-  function attach() { if (attached || !ctx.pipeline?.addPass) return; attached = true; ctx.pipeline.addPass('afterOpaque', before); ctx.pipeline.addPass('afterGlass', after); }
+  function attach() { if (lite || attached || !ctx.pipeline?.addPass) return; attached = true; ctx.pipeline.addPass('afterOpaque', before); ctx.pipeline.addPass('afterGlass', after); }
   attach();
 
   return ctx.glass = {

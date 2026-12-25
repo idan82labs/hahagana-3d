@@ -38,3 +38,36 @@ export function createBloom(gfx) {
   };
   return self;
 }
+
+/** Phones: the same glare in 8 small passes instead of 15, none of them larger than a quarter of the screen each way.
+ *  The light is taken from the picture before the resolve: every pixel of the first level holds the mean of 4 x 4, so an LED line thinner than a pixel keeps its power. Such a line meets more pixels in one frame than in the next; the first level
+ *  is averaged over a few frames and carried along with the camera, which takes the flicker out. All levels are enlarged and added up in one pass (cubic B-spline, four look-ups per level) */
+export function createBloomLite(gfx) {
+  const N = 7, scatter = gfx.bloomScatter = { value: new THREE.Vector4(.012, .11, 1.2, 9) }, cap = gfx.glareCap = { value: 14 }, tex = () => ({ value: null }), V2 = () => ({ value: new THREE.Vector2() }); let T, D = [], old = null, out = null, n = 0;
+  const pick = gfx.material('glare-pick', `${COMMON} ${SCATTER} uniform sampler2D uSrc, uOld; uniform vec2 uPx; uniform float uNew; in vec2 vUv; layout(location=0) out vec4 o;
+    void main() { vec3 s = vec3(0.); for (int i = 0; i < 4; i++) { vec3 c = textureLod(uSrc, vUv + (vec2(i & 1, i >> 1) * 2. - 1.) * uPx, 0.).rgb; float l = luma(c); if (l < 1e6) s += c * min(glareOf(c) / max(l, 1e-7), 1.5); } s *= .25;
+      if (uNew < 1.) { vec3 ray = worldFromDepth(vUv, textureLod(uSceneDepth, vUv, 0.).r) - uCamPos; vec4 p = uPrevViewProj * vec4(ray, 0.) + uPrevViewProj * vec4(uCamPos, 1.); vec2 h = p.xy / p.w * .5 + .5; if (p.w > 0. && all(greaterThan(h, vec2(0.))) && all(lessThan(h, vec2(1.)))) s = mix(textureLod(uOld, h, 0.).rgb, s, uNew); }
+      o = vec4(max(s, vec3(0.)), 1.); }`, { uSrc: tex(), uOld: tex(), uPx: V2(), uNew: { value: 1 }, uScatter: scatter, uGlareCap: cap });
+  const down = gfx.material('glare-down', `${COMMON} uniform sampler2D uSrc; uniform vec2 uPx; in vec2 vUv; layout(location=0) out vec4 o; vec3 at(float x, float y) { return textureLod(uSrc, vUv + vec2(x, y) * uPx, 0.).rgb; }
+    void main() { vec3 a = at(-2., 2.), b = at(0., 2.), c = at(2., 2.), d = at(-2., 0.), e = at(0., 0.), f = at(2., 0.), h = at(-2., -2.), i = at(0., -2.), j = at(2., -2.); o = vec4((at(-1., 1.) + at(1., 1.) + at(-1., -1.) + at(1., -1.)) * .125 + e * .125 + (b + d + f + i) * .0625 + (a + c + h + j) * .03125, 1.); }`, { uSrc: tex(), uPx: V2() });
+  const NAMES = Array.from({ length: N }, (_, i) => 'uL' + i), sum = gfx.material('glare-sum', `${COMMON} uniform sampler2D ${NAMES.join(', ')}; uniform float uW[${N}]; in vec2 vUv; layout(location=0) out vec4 o;
+    vec3 cubic(sampler2D t) { vec2 s = vec2(textureSize(t, 0)), p = vUv * s - .5, i = floor(p), f = p - i, g = 1. - f, w0 = g * g * g / 6., w1 = 2. / 3. - f * f * (2. - f) * .5, w3 = f * f * f / 6., w2 = 1. - w0 - w1 - w3, a = w0 + w1, b = w2 + w3, x = (i - .5 + w1 / a) / s, y = (i + 1.5 + w3 / b) / s;
+      return (textureLod(t, x, 0.).rgb * a.x + textureLod(t, vec2(y.x, x.y), 0.).rgb * b.x) * a.y + (textureLod(t, vec2(x.x, y.y), 0.).rgb * a.x + textureLod(t, y, 0.).rgb * b.x) * b.y; }
+    void main() { vec3 s = textureLod(uL0, vUv, 0.).rgb * uW[0]; ${NAMES.slice(1).map((u, i) => `if (uW[${i + 1}] > 0.) s += cubic(${u}) * uW[${i + 1}];`).join(' ')} o = vec4(s, 1.); }`, { ...Object.fromEntries(NAMES.map(u => [u, tex()])), uW: { value: new Float32Array(N) } });
+  const free = () => { for (const t of D) t.dispose(); old?.dispose(); out?.dispose(); D = []; old = out = null; }, self = {
+    scatter: scatter.value, cap, /** see createBloom */ extra: [.11, .06], falloff: [.74, .66], levels: () => D, /** share of a new frame while the view moves */ quick: .25,
+    resize(w, h, targets) {
+      T = targets; T.bloom = null; const a = Math.max(2, Math.ceil(w / 4)), b = Math.max(2, Math.ceil(h / 4)), k = Math.max(3, Math.min(N, Math.round(Math.log2(h / 8.4)) - 1)); if (D.length === k && D[0].width === a && D[0].height === b) return;
+      free(); n = 0; for (let i = 0; i < k; i++) D.push(gfx.target(Math.max(2, Math.ceil(w / (4 << i))), Math.max(2, Math.ceil(h / (4 << i))), { name: 'glare' + i })); old = gfx.target(a, b, { name: 'glareOld' }); out = gfx.target(a, b, { name: 'glareSum' });
+    },
+    lost: free,
+    /** raw: the picture before the resolve, with its depth in uSceneDepth; still: frames at rest, -1 = start anew. Without it a finished picture is taken as it is */
+    render(src, on, raw = null, still = -1) {
+      T.bloom = null; if (!on) { n = 0; return; } const s = raw || src, k = D.length, room = gfx.ctx.pipeline?.grade?.white?.inside ?? 0, by = v => v[0] + (v[1] - v[0]) * room, fall = by(self.falloff); scatter.value.y = by(self.extra); n = raw && still >= 0 ? n + 1 : 1;
+      { const t = D[0]; D[0] = old; old = t; const u = pick.uniforms; u.uSrc.value = s.texture; u.uOld.value = old.texture; u.uPx.value.set(1 / s.width, 1 / s.height); u.uNew.value = n < 2 ? 1 : Math.max(1 / n, still > 0 ? 1 / Math.min(still + 1 / self.quick, 32) : self.quick); pick.uniformsNeedUpdate = true; gfx.draw(pick, D[0]); }
+      for (let i = 1; i < k; i++) { const u = down.uniforms; u.uSrc.value = D[i - 1].texture; u.uPx.value.set(1 / D[i - 1].width, 1 / D[i - 1].height); down.uniformsNeedUpdate = true; gfx.draw(down, D[i]); }
+      let total = 0; for (let i = 0; i <= k; i++) total += Math.pow(fall, i); const u = sum.uniforms; for (let i = 0; i < N; i++) { u.uW.value[i] = i >= k ? 0 : (i ? Math.pow(fall, i + 1) : 1 + fall) / total; u[NAMES[i]].value = D[Math.min(i, k - 1)].texture; } sum.uniformsNeedUpdate = true; gfx.draw(sum, out); T.bloom = out; // the first level stands for the half and the quarter of createBloom
+    },
+  };
+  return self;
+}
