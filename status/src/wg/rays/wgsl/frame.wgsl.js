@@ -1,0 +1,21 @@
+// The numbers of a frame that all passes of the rays share: one uniform block, described once for WGSL and for the code that fills it (light.js).
+// [name, type, uniform of the renderer it comes from (or a function of them), length of an array]
+const down = [0, -1, 0], up = [0, 1, 0];
+/** irradiance (kilolux) of the sky on a surface that looks along n, from the nine numbers of sky.js */
+export function irradiance(sh, n, out = [0, 0, 0]) { const [x, y, z] = n, w = [1, y, z, x, x * y, y * z, 3 * z * z - 1, x * z, x * x - y * y]; for (let k = 0; k < 3; k++) { let s = 0; for (let i = 0; i < 9; i++) s += w[i] * sh[i].getComponent(k); out[k] = Math.max(s, 0); } return out; }
+export const FRAME = [
+  ['inv', 'mat4x4f', 'uInvViewProj'], ['depth', 'vec4f', 'uZ'], ['size', 'vec4u', null], ['walk', 'vec4u', null], // size: full picture, picture of the rays · walk: roots of the static hierarchy and of the top level, most cells per ray, step of the governor
+  ['cam', 'vec3f', 'uCamPos'], ['angle', 'f32', 'uPixelAngle'], ['sunDir', 'vec3f', 'uSunDir'], ['envMips', 'f32', 'uEnvMips'], ['sunE', 'vec3f', 'uSunE'], ['range', 'f32', 'uAerialRange'], ['skySun', 'vec3f', 'uSkySun'], ['wet', 'f32', 'uWet'],
+  ['sh', 'vec3f', 'uSkySH', 9], ['irrUp', 'vec3f', get => irradiance(get('uSkySH'), up)], ['spread', 'f32', null], ['irrDown', 'vec3f', get => irradiance(get('uSkySH'), down)], ['far', 'f32', null], ['low', 'vec3f', 'uSkyLow', 4], ['zen', 'vec3f', 'uSkyZen'], ['keys', 'f32', 'uSunKeys', 7],
+  ['shadowMat', 'mat4x4f', 'uShadowMat', 4], ['shadowBox', 'vec4f', 'uShadowBox', 4], ['shadowTexel', 'vec4f', 'uShadowTexel'], ['shadowPar', 'vec4f', 'uShadowPar'], ['cascades', 'u32', 'uShadowCount'], ['offices', 'u32', 'uOfficeCount'], ['inside', 'f32', get => get('uRtfxOn')?.w ?? -1],
+  ['lampA', 'vec4f', 'uLampA'], ['lampB', 'vec4f', 'uLampB'], ['skyPar', 'vec4f', 'uSkyPar'], ['nightZen', 'vec3f', 'uNightZen'], ['nightHor', 'vec3f', 'uNightHor'], ['glow', 'vec3f', 'uGroundGlow'], ['paneRim', 'vec3f', 'uPaneRim'], ['paneGrad', 'vec3f', 'uPaneGrad'], ['paneBand', 'vec3f', 'uPaneBand'], ['fin', 'vec4f', 'uGlassFin'],
+  ['grid', 'vec4f', 'uRtGrid'], ['groundXf', 'vec4f', 'uRtGroundXf'], ['groundNear', 'vec4f', 'uRtGroundNear'], ['groundPar', 'vec4f', 'uRtGroundPar'], ['room', 'vec4f', 'uRtRoom'], ['level', 'vec4f', 'uRtLevel', 12], ['glassT', 'vec3f', 'uRtGlassT'],
+  ['volXf', 'vec4f', 'uRtVolXf'], ['volH', 'vec4f', 'uRtVolH'], ['volZ', 'vec2f', 'uRtVolZ', 12], ['lmPar', 'vec4f', 'uRtLmPar'], ['lmScale', 'vec4f', 'uRtLmScale', 8], ['lmTint', 'vec3f', 'uRtLmTint', 4], ['outXf', 'vec4f', 'uOutXf'], ['outCol', 'vec3f', 'uOutCol', 3],
+];
+const SIZE = { f32: [4, 4], u32: [4, 4], vec2f: [8, 8], vec3f: [16, 12], vec4f: [16, 16], vec4u: [16, 16], mat4x4f: [16, 64] };
+/** place of every field in the block (bytes), rules of WGSL for uniforms: elements of arrays lie 16 bytes apart. Small ones are packed four and two to a vec4f */
+export const PLACES = (() => { let at = 0; const out = {}; for (const [name, type, , n] of FRAME) { const [align, size] = n && type !== 'mat4x4f' ? [16, 16] : SIZE[type], count = !n ? 1 : type === 'f32' ? Math.ceil(n / 4) : type === 'vec2f' ? Math.ceil(n / 2) : n; at = Math.ceil(at / align) * align; out[name] = at; at += size * count; } out.bytes = Math.ceil(at / 16) * 16; return out; })();
+const decl = ([name, type, , n]) => `${name}: ${!n ? type : type === 'f32' ? `array<vec4f, ${Math.ceil(n / 4)}>` : type === 'vec2f' ? `array<vec4f, ${Math.ceil(n / 2)}>` : `array<${type}, ${n}>`}`;
+export const FRAME_WGSL = `struct Frame { ${FRAME.map(decl).join(', ')} }\n`;
+/** textures of the renderer that the light at the hits is taken from: name, type, uniform, sampler: lin (linear, clamped), rep (linear, repeated), cmp (shadow map) */
+export const TEXTURES = [['env', 'texture_cube<f32>', 'uEnv'], ['lut', 'texture_2d_array<f32>', 'uSkyLut'], ['pano', 'texture_2d<f32>', 'uSkyPano'], ['aerial', 'texture_3d<f32>', 'uAerialTex'], ['shadow', 'texture_depth_2d_array', 'uShadowTex'], ['lampMap', 'texture_2d<f32>', 'uOutTex'], ['ground', 'texture_2d_array<f32>', 'uRtGround'], ['vol', 'texture_3d<f32>', 'uRtVol'], ['lm', 'texture_2d_array<f32>', 'uRtLm'], ['albedo', 'texture_2d_array<f32>', 'uAlbedoArr']];

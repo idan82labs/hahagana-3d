@@ -290,7 +290,7 @@ export async function create(ctx) {
   renderer.domElement.addEventListener?.('webglcontextrestored', () => { if (!eng) return; eng.scene.restore(); eng.ground.restore(); dirty = true; });
   if (wanted()) start(); else done();
   return {
-    uniforms: U, ready, update, pick, occluded, sweep, addProxy, removeProxy, setTransform, /** rebuild the static world, e.g. after many removals */ refresh() { ask(todo.world, 0, 0); },
+    uniforms: U, ready, update, pick, occluded, sweep, addProxy, removeProxy, setTransform, /** million rays per second in WebGPU on this card, for the view that is shown (src/wg/rays/bench.js) */ bench: o => import('../wg/rays/bench.js').then(m => m.default(ctx, o)), /** rebuild the static world, e.g. after many removals */ refresh() { ask(todo.world, 0, 0); },
     get stats() { return { ...stats, ...(eng ? { items: [...placed].filter(t => t.shown).length, rows: eng.scene.rows, free: eng.S.free_cells(), stack: eng.S.stack(), textureBytes: eng.scene.bytes, uploaded: eng.scene.stats.uploaded, step: +eng.scene.stats.step.toFixed(2), ground: eng.ground?.stats } : {}) }; }, get engine() { return eng; },
   };
 }

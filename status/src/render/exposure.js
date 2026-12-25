@@ -52,7 +52,8 @@ export function createExposure(gfx) {
     resize() {}, /** the light itself was changed by the user: adapt fast for a moment */ hurry() { rush = 1; },
     /** pulled: gain that the view through the windows already has in this picture; it is metered as it was */
     render(src, dt, first, pulled = 1) {
-      const sync = first || ctx.deterministic || ev === null; if (lite && !sync) { age++; if (asked < 0 && age >= (rush > 0 ? 5 : self.calm ? 45 : 15)) { look(src, pulled); s0.buf ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s0.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, px.byteLength, gl.STREAM_READ); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); asked = 0; } adapt(dt, false); return; }
+      const fresh = first || ctx.deterministic || ev === null, sync = fresh && !ctx.wg; if (lite && !sync) { age++; if (fresh && ctx.wg) { snap = true; if (asked < 0) age = 99; } // WebGPU never waits: the table of the hour until the first answer arrives, then its value at once
+        if (asked < 0 && age >= (rush > 0 ? 5 : self.calm ? 45 : 15)) { look(src, pulled); s0.buf ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s0.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, px.byteLength, gl.STREAM_READ); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); asked = 0; } adapt(dt, false); return; }
       look(src, pulled); asked = -1; age = 0;
       if (sync) { gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); drop(); digest(); adapt(dt, true); }
       else {
@@ -63,10 +64,10 @@ export function createExposure(gfx) {
     },
     /** phones, at the very beginning of a frame: fetches the light that was measured four frames ago. There, every question to the graphics card makes the page wait for the graphics process until that has done everything asked for before; so
      *  the light is measured a few times a second, and asked for when it has long been ready and nothing else is under way */
-    fetch() { if (asked < 0 || ++asked < 4) return; asked = -1; age = 0; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s0.buf); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); digest(); }, /** the view rests: look less often */ calm: false,
+    fetch() { if (asked < 0 || (ctx.wg ? !gl.arrived(s0.buf) : ++asked < 4)) return; asked = -1; age = 0; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s0.buf); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); digest(); if (snap) { snap = false; adapt(0, true); } }, /** the view rests: look less often */ calm: false,
     lost() { asked = -1; for (const s of ring) s.buf = s.sync = null; grid.dispose(); ev = null; },
   };
-  const fixed = ctx.params?.get('exposure'), s0 = ring[0], eye = new Float64Array(16), lens = new Float64Array(16); let asked = -1, age = 0; // ?exposure=<EV>; asked: frames since the light was asked for, -1 = nothing is under way
+  const fixed = ctx.params?.get('exposure'), s0 = ring[0], eye = new Float64Array(16), lens = new Float64Array(16); let asked = -1, age = 0, snap = false; // ?exposure=<EV>; asked: frames since the light was asked for, -1 = nothing is under way
   /** draws the grid, and remembers from where */
   function look(src, pulled) { lift = -Math.log2(pulled) * BINS / (L1 - L0); mat.uniforms.uSrc.value = src.texture; mat.uniformsNeedUpdate = true; gfx.draw(mat, grid); const c = ctx.camera; if (c) { eye.set(c.matrixWorld.elements); lens.set(c.projectionMatrix.elements); } }
   const drop = () => { for (const s of ring) if (s.sync) { gl.deleteSync(s.sync); s.sync = null; } };

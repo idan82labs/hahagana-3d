@@ -23,6 +23,18 @@ function live(text) { const P = parts(text), F = new Map(), on = new Set(), todo
 /** `x[…]` with any brackets inside -> `x[…]<tail>` */
 function indexed(text, name, tail) { const re = new RegExp(`\\b${name}\\s*\\[`, 'g'); let out = '', at = 0, m; while ((m = re.exec(text))) { let i = re.lastIndex, d = 1; while (d) { const c = text[i++]; if (c === '[') d++; else if (c === ']') d--; } out += text.slice(at, i) + tail; at = i; re.lastIndex = i; } return out + text.slice(at); }
 
+/** functions with a sampler among their parameters -> a copy for every sampler they are called with: Vulkan has no sampler that is texture and filter in one as a parameter */
+function unsampled(text) {
+  for (let round = 0; round < 20; round++) {
+    const P = parts(text), F = P.filter(p => p.fn && /\(([^()]*\bu?i?sampler\w+\s+\w+[^()]*)\)\s*\{/.test(p.text)); if (!F.length) return text; const S = new Set([...text.matchAll(/\buniform\s+u?i?sampler\w+\s+([^;]+);/g)].flatMap(m => m[1].split(',').map(s => s.trim()))), made = new Map();
+    const calls = (t, f, run) => { const re = new RegExp(`\\b${f}\\s*\\(`, 'g'); let out = '', at = 0, m; while ((m = re.exec(t))) { let i = re.lastIndex, d = 1, from = i; const args = []; while (d) { const c = t[i++]; if (c === '(') d++; else if (c === ')') { d--; if (!d) args.push(t.slice(from, i - 1)); } else if (c === ',' && d === 1) { args.push(t.slice(from, i - 1)); from = i; } } const r = run(args); if (r) { out += t.slice(at, m.index) + r; at = i; re.lastIndex = i; } } return out + t.slice(at); };
+    for (const p of F) { const m = /^([\s\S]*?)\b(\w+)\s*\(([^()]*)\)\s*\{/.exec(p.text), par = m[3].split(',').map(s => s.trim()), at = par.map((s, i) => (/\bu?i?sampler\w+\s+\w+$/.test(s) ? i : -1)).filter(i => i >= 0), nm = par.map(s => /(\w+)$/.exec(s)[1]), rest = p.text.slice(m[0].length);
+      const use = t => calls(t, m[2], args => { if (args.length !== par.length || !at.every(i => S.has(args[i].trim()))) return; const k = [m[2], ...at.map(i => args[i].trim())].join('_of_'); if (!made.has(k)) { let b = rest; for (const i of at) b = b.replace(new RegExp(`\\b${nm[i]}\\b`, 'g'), args[i].trim()); made.set(k, { before: p, text: `${m[1]}${k}(${par.filter((_, i) => !at.includes(i)).join(', ')}) {${b}` }); } return `${k}(${args.filter((_, i) => !at.includes(i)).join(',')})`; });
+      for (const q of P) if (q.fn && q !== p) q.text = use(q.text); }
+    if (!made.size) return P.filter(p => !F.includes(p)).map(p => p.text).join('\n'); text = P.map(p => [...made.values()].filter(c => c.before === p).map(c => c.text).join('\n') + (F.includes(p) ? '' : p.text)).join('\n');
+  } return text;
+}
+
 let tmp; export function translate({ name, v, f }) {
   tmp ||= fs.mkdtempSync(path.join(os.tmpdir(), 'wgsl-')); const file = n => path.join(tmp, name.replace(/[^\w.-]+/g, '_') + '-' + process.pid + n), fail = (w, t) => { throw new Error(`${name}: ${w}: ${t}`); };
   // 1. what the preprocessor leaves
@@ -33,7 +45,7 @@ let tmp; export function translate({ name, v, f }) {
       + '\nvoid main() { pointSize_ = 1.; main_(); int k = gl_VertexIndex; vec2 c = vec2(k == 1 || k == 3 || k == 4 ? 1. : 0., k == 2 || k == 4 || k == 5 ? 1. : 0.); vPoint_ = vec2(c.x, 1. - c.y); gl_Position.xy += (c * 2. - 1.) * pointSize_ * uPointPx_.xy * gl_Position.w; }\n';
     F = 'in vec2 vPoint_;\n' + F.replace(/\bgl_PointCoord\b/g, 'vPoint_');
   }
-  let A = live(V), B = live(F); const body = L => L.filter(p => p.fn || /=/.test(p.text)).map(p => p.text).join('\n');
+  let A = live(unsampled(V)), B = live(unsampled(F)); const body = L => L.filter(p => p.fn || /=/.test(p.text)).map(p => p.text).join('\n');
   // 2. declarations
   const U = new Map(), S = new Map(), attrs = [], loc = new Map(); let n = 0, a = 0, outs = 0;
   const names = l => l.split(',').map(s => { const m = /^\s*(\w+)\s*(?:\[\s*([^\]]+?)\s*\])?\s*$/.exec(s); if (!m) fail('declaration', l); return [m[1], m[2] ? +m[2].replace(/u$/, '') : 0]; }), reads = (k, t) => new RegExp(`\\b${k}\\b`).test(t);
@@ -51,9 +63,10 @@ let tmp; export function translate({ name, v, f }) {
     if (!r.ok) { const L = full.split('\n'); fail('glslang ' + stage, r.text.split('\n').filter(l => /ERROR/.test(l)).slice(0, 4).map(l => { const q = /:(\d+):/.exec(l); return l.replace(/^.*?:(\d+):/, '$1:') + (q ? ' | ' + (L[q[1] - 1] || '').trim().slice(0, 200) : ''); }).join('\n   ')); }
     const w = run(TOOLS.naga, [p + '.spv', p + '.wgsl']); if (!w.ok) fail('naga ' + stage, w.text.slice(0, 700)); W[stage] = fs.readFileSync(p + '.wgsl', 'utf8').replace(/^\s+/gm, ''); }
   // 5. what the layer changes when it knows the arrays, the kind of depth and whether the target is the canvas: the head of the vertex stage and its last word on the position
-  const m = /@vertex\s*\nfn main\((.*)\) -> VertexOutput \{\n/.exec(W.vert) || fail('naga', 'entry point'), args = m[1].split(/,\s*(?=@)/).filter(Boolean), at = args.filter(x => x.startsWith('@location')).map(x => /^@location\((\d+)\)(?: @interpolate\(\w+\))? (\w+): (.+)$/.exec(x).slice(1)), built = args.filter(x => x.startsWith('@builtin'));
+  const m = /@vertex\s*\nfn main\((.*)\) -> (VertexOutput|@builtin\(position\) vec4<f32>) \{\n/.exec(W.vert) || fail('naga', 'entry point'), args = m[1].split(/,\s*(?=@)/).filter(Boolean), at = args.filter(x => x.startsWith('@location')).map(x => /^@location\((\d+)\)(?: @interpolate\(\w+\))? (\w+): (.+)$/.exec(x).slice(1)), built = args.filter(x => x.startsWith('@builtin'));
   const y = /let (\w+) = (\w+(?:\.\w+)*)\.y;\n\2\.y = -\(\1\);\n/.exec(W.vert) || fail('naga', 'turned y'), tail = W.vert.slice(m.index + m[0].length), cut = tail.indexOf(y[0]);
-  const vs = { head: W.vert.slice(0, m.index), attrs: at.map(([l, p, t]) => [+l, p, t]), built: built.join(', '), body: tail.slice(0, cut), pos: y[2], end: tail.slice(cut + y[0].length) };
+  const vs = { head: W.vert.slice(0, m.index), attrs: at.map(([l, p, t]) => [+l, p, t]), built: built.join(', '), out: m[2], body: tail.slice(0, cut), pos: y[2], end: tail.slice(cut + y[0].length) };
   const has = new Map(); for (const [stage, bit] of [['vert', 1], ['frag', 2]]) for (const g of W[stage].matchAll(/@group\(1\) @binding\((\d+)\)\s*\nvar (\w+): ([^;]+);/g)) if (new RegExp(`\\b${g[2]}\\b`).test(W[stage].replace(g[0], ''))) { const o = has.get(+g[1]) || [g[3], 0]; o[1] |= bit; has.set(+g[1], o); }
-  return { name, key: keyOf(v, f), point, outs, size, uniforms, attrs: attrs.filter(x => at.some(q => +q[0] === x[1])), textures: textures.map(([k, t, i, j]) => [k, t, has.get(i) || null, has.get(j) || null]).filter(t => t[2]), vs, fs: W.frag, depth: /@builtin\(frag_depth\)/.test(W.frag) };
+  const slots = textures.map(([k, t, i, j]) => [k, t, has.get(i) || null, has.get(j) || null]), used = slots.filter(t => t[2]); if (used.some((t, i) => t !== slots[i])) fail('naga', 'a texture that nobody reads'); // the layer counts: slot k = bindings 2k and 2k + 1
+  return { name, key: keyOf(v, f), point, /* covers its target completely */ full: /void main\(\) \{ vUv = uv; gl_Position = vec4\(position\.xy, 0\., 1\.\); \}/.test(v), outs, size, uniforms, attrs: attrs.filter(x => at.some(q => +q[0] === x[1])), textures: used, vs, fs: W.frag, depth: /@builtin\(frag_depth\)/.test(W.frag) };
 }
