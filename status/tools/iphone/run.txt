@@ -1,5 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 10: what the parts of a frame cost on Apple's graphics, with the canvas of an iPhone 17 Pro
-cost of a frame | lean=1 | --mac --spy perf.js --walk walk_none.json --seconds 1200
+# round 11: what the parts of a frame cost on Apple's graphics, with the canvas of an iPhone 17 Pro (round 10 never got a Mac)
+cost of a frame | lean=1 | --mac --spy perf.js --walk walk_none.json --seconds 1200 | macos-15
 cost of a frame, ordinary arithmetic | lean=1&exact=0 | --mac --spy perf.js --walk walk_none.json --seconds 1200
-cost of a frame, light level | lean=1&q=low | --mac --spy perf.js --walk walk_none.json --seconds 1200
