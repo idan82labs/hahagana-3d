@@ -218,13 +218,13 @@ impl Bsdf {
             0.0
         };
         let sheen_a = rough.max(0.3);
-        let sheen_col = Vec3::ONE.lerp(m.base / max3(m.base).max(0.02), 0.55);
+        let sheen_col = m.base.max(Vec3::ZERO).map(f32::sqrt); // what one fibre of the fuzz throws back: light in a cloth meets many of them, which squares it
         let esh = if m.sheen > 0.0 { (m.sheen * sheen_albedo(nov, sheen_a)).min(1.0) } else { 0.0 };
         let below = (1.0 - ec) * (1.0 - esh);
         let d = m.base * ((1.0 - m.metal) * (1.0 - max3(es)) * below);
         let (diff, trans) = (d * (1.0 - m.trans), d * m.trans);
         let sheen = sheen_col * (m.sheen * (1.0 - ec));
-        let mut p = [ec, luminance(es) * below, luminance(diff) + esh * (1.0 - ec), luminance(trans)];
+        let mut p = [ec, luminance(es) * below, luminance(diff) + esh * (1.0 - ec) * luminance(sheen_col), luminance(trans)];
         let sum: f32 = p.iter().sum::<f32>();
         if sum > 0.0 {
             p.iter_mut().for_each(|x| *x /= sum);
@@ -309,6 +309,31 @@ impl Bsdf {
             f *= g.rt(nol, true).1;
         }
         (f * nol, pdf)
+    }
+
+    /// Is a reflection here an image (0), or only light (1)?
+    pub fn dull(&self) -> f32 {
+        let x = ((if self.p[0] > 0.05 { self.alpha.min(self.coat_alpha) } else { self.alpha }.sqrt() - 0.25) / 0.35).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    }
+    /// The part of `eval` that scatters like a matt surface: base, fabric, light through a leaf
+    pub fn diffuse_part(&self, wi_w: Vec3) -> Vec3 {
+        let wi = self.fr.to_local(wi_w);
+        let side = wi_w.dot(self.ng);
+        if wi.z <= 0.0 || side <= 0.0 {
+            return if wi.z < 0.0 && side < 0.0 && self.p[3] > 0.0 { self.trans * (-wi.z * FRAC_1_PI) } else { Vec3::ZERO };
+        }
+        let mut f = Vec3::ZERO;
+        if self.p[2] > 0.0 {
+            f += self.diff * diffuse(self.wo.z, wi.z, self.wo.dot(wi), self.sigma);
+        }
+        if self.sheen != Vec3::ZERO {
+            f += self.sheen * sheen_dv((self.wo + wi).normalize_or_zero().z, self.wo.z, wi.z, self.sheen_a);
+        }
+        if let Some(g) = &self.cover {
+            f *= g.rt(wi.z, true).1;
+        }
+        f * wi.z
     }
 
     /// Importance sample a direction. Returns (wi, f * cos / pdf, pdf). `u`: direction, `uc`: lobe choice.

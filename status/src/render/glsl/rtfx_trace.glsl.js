@@ -65,14 +65,14 @@ float marchDepth(vec3 p, vec3 d, float len, int n, float jit) {
 }
 `;
 
-/** out: xy direction (glFine of the octahedral one, world), z way to the first surface in the depth buffer or -1 .. -2 (minus the share of satin metal), w 1 = traced, 2 = traced, and what the march has met moves, 0 = no ray; plus half the share of the luminaires that steady() takes over */
+/** out: xy direction (glFine of the octahedral one, world), z way to the first surface in the depth buffer or -1 .. -2 (minus the share of satin metal), inside of a floor -3 .. -4, w 1 = traced, 2 = traced, and what the march has met moves, 0 = no ray; plus half the share of the luminaires that steady() takes over */
 export const rayPass = () => /* glsl */`${HEAD}${SAMPLING}${MOVES}${MARCH}
 uniform vec4 uMarch;                 // x steps, y length as share of the distance, z shortest, w longest (m); x 0 = no last picture, nothing to look up
 layout(location=0) out vec4 o;
 void main() {
   ivec2 p = cellPixel(ivec2(gl_FragCoord.xy)); o = vec4(0.); vec4 t = texelFetch(uSceneGloss, p, 0); if (t.w < 1.) return;
   Gloss g = glRead(t); vec3 P = surfaceAt(p), V = uCamPos - P; float D = length(V), r; V /= D; vec3 R = mirrorRay(g, V, blueNoise2(vec2(p)), blueNoise(vec2(p), 3), r);
-  float z = uMarch.x > .5 ? marchDepth(P + g.n * (.001 + .3 * uPixelAngle * D), R, clamp(D * uMarch.y, uMarch.z, uMarch.w), int(uMarch.x), blueNoise(vec2(p), 4)) : -1.; if (z < 0.) z = -1. - smoothstep(.15, .28, r) * smoothstep(.15, .4, g.f); o = vec4(glFine(glOct(R)), z, (z > 0. && movesAt(P + R * z) ? 2. : 1.) + (g.inside && !g.brushed ? .499 * steady(r, reflect(-V, g.n).y) : 0.));
+  float z = uMarch.x > .5 ? marchDepth(P + g.n * (.001 + .3 * uPixelAngle * D), R, clamp(D * uMarch.y, uMarch.z, uMarch.w), int(uMarch.x), blueNoise(vec2(p), 4)) : -1.; if (z < 0.) z = (g.inside ? -3. : -1.) - smoothstep(.15, .28, r) * smoothstep(.15, .4, g.f); o = vec4(glFine(glOct(R)), z, (z > 0. && movesAt(P + R * z) ? 2. : 1.) + (g.inside && !g.brushed ? .499 * steady(r, reflect(-V, g.n).y) : 0.));
 }`;
 
 /** the last picture and the depth buffer as help for rays; after the ray tracing library */
@@ -102,12 +102,13 @@ uniform vec3 uTintShop, uTintFacade; // what the panes let through
 layout(location=0) out vec4 o; layout(location=1) out vec4 oTop;
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy), p = cellPixel(c); o = oTop = vec4(0.); vec4 ray = texelFetch(uRays, c, 0); if (ray.w < .5) return;
-  vec3 d = glNormal(ray), P = surfaceAt(p), L = vec3(0.); float t = ray.z, satin = clamp(-1. - t, 0., 1.), share = fract(ray.w) / .499, lamps = 0.; bool goes = ray.w > 1.9995;
+  vec3 d = glNormal(ray), P = surfaceAt(p), L = vec3(0.); float t = ray.z, satin = clamp((t < -2.5 ? -3. : -1.) - t, 0., 1.), share = fract(ray.w) / .499, lamps = 0.; bool goes = ray.w > 1.9995, in_ = t < -2.5;
   if (t > 0.) L = lastAt(P + d * t);
   else {
     vec3 V = normalize(uCamPos - P), q = rtStart(P, normalize(V + d)), W = vec3(1.), guess = vec3(0.); t = 6e4;
     for (int i = 0; i < 2; i++) { // the second time around: what a smooth thing in the mirror image mirrors itself
-      RtHit h; rtNear = i == 0 ? freeWay(q, d) : 0.; bool hit = rtTrace(q, d, 900., h); vec3 tint = rtPane < h.t ? (q.y < 6.9 ? uTintShop : uTintFacade) : vec3(1.), l; float more = 0.;
+      RtHit h; rtNear = i == 0 ? freeWay(q, d) : 0.; bool hit = rtTrace(q, d, 900., h); float e = in_ ? rtExit(q, d, h.t) : RT_FAR; if (e < RT_FAR) { if (i == 0) t = max(e, .02); L += W * (rtBeyond(q + d * e, d) - guess); break; } // through a stairwell to another floor
+      vec3 tint = rtPane < h.t ? (q.y < 6.9 ? uTintShop : uTintFacade) : vec3(1.), l; float more = 0.;
       if (hit) {
         vec3 X = q + d * h.t; float k = uTrace.y * uTrace.z < .5 ? 0. : seen(X, h); if (k > 0.) k *= rtAlike(h, X - uCamPos, d, distance(P, uCamPos) + (i > 0 ? t : 0.) + h.t); bool top = i == 0 && share > .002 && h.mat >= 0 && (h.office & 32768) != 0 && h.n.y < -.5 && abs(X.y - uPlane.y) < .7; if (i == 0) { t = max(h.t, .02); if (h.inst >= 0) { uvec4 I, J; rtRead(uint(h.inst), int(uRtPar.y), I, J); goes = (I.z & 65536u) != 0u; } } // a car that drives (goes() in rt/index.js)
         if (top) { lamps = luma(rtDim(h.office & 32767, int(uPlane.z)) * tint); rtNoLamps = hash12(gl_FragCoord.xy + float(uFrame & 63) * 17.) < share; }

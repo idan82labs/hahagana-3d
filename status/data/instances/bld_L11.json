@@ -311,7 +311,7 @@
 {"id":"parasol_white","p":[5.15,8.3],"z":0.0,"rot":41.77,"v":5,"office":0,"part":"furniture"},
 {"id":"bollard_light","p":[27.0,6.4],"z":0.0,"rot":180.0,"v":6,"office":0,"part":"lights"},
 {"id":"bollard_light","p":[31.0,6.4],"z":0.0,"rot":180.0,"v":7,"office":0,"part":"lights"},
-{"id":"bollard_light","p":[36.6,7.4],"z":0.0,"rot":180.0,"v":0,"office":0,"part":"lights"},
+{"id":"bollard_light","p":[36.4,6.2],"z":0.0,"rot":180.0,"v":0,"office":0,"part":"lights"},
 {"id":"bollard_light","p":[49.8,5.9],"z":0.0,"rot":180.0,"v":1,"office":0,"part":"lights"},
 {"id":"bollard_light","p":[54.8,5.6],"z":0.0,"rot":180.0,"v":2,"office":0,"part":"lights"},
 {"id":"bollard_light","p":[59.9,4.4],"z":0.0,"rot":180.0,"v":3,"office":0,"part":"lights"},

@@ -23,6 +23,8 @@ triangles), `integrator`, `camera`, `film`, `denoise`, `tonemap`.
 - Glass is a thin sheet. Shadow rays pass and are tinted; the first three panes a camera ray meets are followed on both sides, so reflections in the façade and the
   rooms behind it are free of selection noise.
 - Sunlight mirrored by large façades onto the ground and the houses opposite is found by explicit connection (`Scene::mirrors`).
+- A `Visitor` can ask how the light of the sky came to it (`sorts`, `lit`, `pane`): `lit` tells how much of it a matt surface has scattered on the way, the rest is a mirror image. The photo mode uses
+  this to light a room with the real sky while the sky seen in the picture is held back. Without `sorts` nothing changes (measured cost of the additions: 1.5 %).
 
 ## Using it
 ```rust
@@ -89,7 +91,20 @@ models that must not be shown without their light), and `pipeline/bake/install.p
 4. `rt-bake pack`: volume (with the colour of the daylight for every point; with `--packed` 1.8 instead of 4.6 MB, brightness exact, directions at most 2 of 255 apart) and `manifest.json` for the reader (format: head of `src/render/mat_bake.js`; files are unpacked by `src/render/bake_codec.js`). Maps whose
    layout id differs from that in the GLB are left out, and the app checks the id again.
 
-Variant A (2048 px) is the storey with partitions, doors and furniture of the layout its offices open with (`layout` in the manifest if that is not the plan), B (1024 px) the bare shell for all other layouts. Ground floor and roof have only one map, with their fixed furniture. No map B is installed at present: offices shown in another layout take walls, floor and ceiling from map A (floor 1: made with the layout `open`).
+Variant A (2048 px) is the storey with partitions, doors and furniture of the layout its offices open with (`layout` in the manifest if that is not the plan), B (1024 px) the bare shell for all other layouts. Ground floor and roof have only one map, with their fixed furniture. No map B is installed: offices shown in another layout take walls, floor and ceiling from map A (floor 1: made with the layout `open`).
+What this costs, measured on the office L04-07 (map alone, without live rays; light of the map divided by traced light at 10:30 / 17:00 / 21:00, in brackets the typical place at 10:30):
+
+| Layout shown | Map A, plan (in the app) | Trial: map made with the layout `open` |
+|---|---|---|
+| exec | 0.89 / 0.92 / 0.87 (0.86) | 1.25 / 1.21 / 1.00 (2.3) |
+| clinic | 0.87 / 0.85 / 0.87 (2.7) | 1.19 / 1.00 / 1.06 (7.3) |
+| open | 0.67 / 0.75 / 0.70 (0.39) | 1.00 / 0.99 / 0.96 (1.2) |
+| studio | 0.64 / 0.72 / 0.80 (0.33) | 1.00 / 1.03 / 0.97 (0.91) |
+| shell, empty | 0.47 / 0.53 / 0.52 (0.11) | 0.63 / 0.64 / 0.63 (0.27) |
+
+A map of the bare storey is worse than either (open 1.71 / 1.58 / 1.31, exec 2.06 / 1.84 / 1.50): without the walls between the offices daylight comes in from all sides. A map B per storey would cost
+1 MB of download and about 90 MB of graphics memory, therefore there is none. To repeat the comparison: `check` with `STATUS_DIR` = a copy of `status/` whose `data/offices.json` opens the office with the other layout.
+
 Furniture shades floors and walls in the maps, its own light comes from the volume, which is computed without it (`furnished` in the manifest tells the app not to draw the
 shade a second time). Seen from a storey, only the storeys next to it are modelled; everything else is the façade, the site and a plain ground.
 
@@ -120,6 +135,8 @@ rooms with at least 20 lux, in brackets where 80 % of them lie (`check`, 25 Dece
 
 The two stairwells of every storey were computed again on 25 December (64 samples, with the storey above and below) and installed at 07:32. Before, each was open at the top: at 10:30 the walls
 got 570 lux of daylight on average (L04) although the core has no window, with a hard edge at every storey. Light of the lamps on the walls just below a joint divided by that just above it (median of about 110 places): 0.95 (L00/L01) to 1.07 (L10/L11); L04 against traced light 0.98.
+
+The maps were computed before the fuzz of fabrics became darker in the ray tracer (25 December, 08:06; now the square root of the colour): a new bake would give 0 to 0.5 % less light in the median of the rooms, in single rooms up to 6 % less (coarse comparison on L01, L04, L06 with two texels per room).
 
 What the numbers leave out: closed lift cars, shafts and cupboards, and the outside. On floors 2 to 10 the brightest texels are cut off (`top` in `finish.rs`: at most six times the value that 90 % of the
 texels stay below), because the maps have 8 bits and every texel of a dark corner would become coarser with a higher limit (rounding error in the darkest quarter of the rooms 3 % now, 5 % without a limit). In the rooms

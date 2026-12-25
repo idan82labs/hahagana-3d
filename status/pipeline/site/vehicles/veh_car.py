@@ -13,6 +13,7 @@ Curves of a spec (metres; y forward from the middle between the axles, z up from
 import copy
 from scipy.interpolate import CubicSpline
 from veh_parts import *
+from veh_kit import _cap
 
 
 TABS = "top roof nose tail plan sect gh ghp bowf bowr bowg rt rg ru zb rise cr crr kw gate bzf bzr".split()
@@ -380,11 +381,27 @@ class Car:
     def wells(s, k):
         """dark wheel houses"""
         for ya in s.ax:
-            a = np.linspace(-.25, pi + .25, k.q(37, 7)); r = s.arc + .012; y, z = ya - r * np.cos(a), s.R + r * np.sin(a); X = np.abs(s.sh.pos("w", np.stack([s.sh.ts(y), np.maximum(z, .25)], 1))[:, 0]) - .012; I = np.full(len(a), s.sp.get("well", .52)); c = np.stack([I, y, z], 1)
+            y, z, X = s.house(ya, s.arc + .012, k.q(37, 7)); X = X - .012; I = np.full(len(y), s.sp.get("well", .52)); c = np.stack([I, y, z], 1)
             with k.ao(.35): k.grid(np.stack([np.stack([X, y, z], 1), c]), "veh_gap", angle=50); k.tris("veh_gap", c, [tuple(range(len(c)))[::-1]])      # matt: the sun must not glance off the lining
+    def deck(s, y):
+        """height of the floor at y: 30 mm above the lower edge of the skin"""
+        return s.low(s.sh.ts(y)) + .030
+    def house(s, ya, r, n):
+        """section of the lining of a wheel house: a little past the floor, but not below the edge of the skin"""
+        a0, a1 = (float(np.arcsin(np.clip((s.R - h + .004) / r, min(.2474, (s.R - h + .030) / r), .75))) for h in (s.deck(ya + v * r) for v in (-1, 1))); a = np.linspace(-a0, pi + a1, n); y, z = ya - r * np.cos(a), s.R + r * np.sin(a); t = s.sh.ts(y)
+        return y, z, np.abs(s.sh.pos("w", np.stack([t, np.maximum(z, s.low(t) + .012)], 1))[:, 0])
+    def pan(s, k, m, n, well, axles, r):
+        """floor: closes the body from below. It lies against the inner side of the skin, 30 mm above its lower edge, so that it does not show from outside and no sun gets past it, and ends at the linings of the wheel houses (radius r)"""
+        sh, far = s.sh, k.L > 1; t = np.linspace(0, sh.t5, n); P = sh.pos("w", np.stack([t, s.low(t) + (0 if far else .030)], 1)); P[0, 0] = P[-1, 0] = 0
+        c = P if far else np.array(LineString(P).simplify(k.q(.0015, .005)).coords); g = Polygon(np.concatenate([c[:, :2], (c[:, :2] * (-1, 1))[::-1][1:-1]])).buffer(0); g = g if far else g.buffer(-.0015, join_style="mitre", mitre_limit=2)
+        for ya in axles:
+            y0, y1 = (ya + v * (np.sqrt(r * r - (s.R - s.deck(ya + v * r)) ** 2) - .002) for v in (-1, 1)); g = g.difference(unary_union([sbox(well + .002, y0, 9, y1), sbox(-9, y0, -well - .002, y1)]))
+        g = shapely.geometry.polygon.orient(max(polys(g), key=lambda q: q.area), 1); o = np.array(g.exterior.coords)[:-1]; line = LineString(c[:, :2]); u = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c[:, :2], axis=0), axis=1))]
+        z = np.full(len(o), float(P[:, 2].min())) if far else np.interp([line.project(shapely.Point(abs(x), y)) for x, y in o], u, c[:, 2]); k.tris(m, np.c_[o, z], _cap(np.c_[o, 0 * z], range(len(o)))[:, ::-1])          # seen from below
+
     def under(s, k):
-        """floor pan: closes the body from below"""
-        sp, sh = s.sp, s.sh; n = k.q(26, 14, 9); t = np.linspace(0, sh.t5, n); z = s.low(t); P = sh.pos("w", np.stack([t, z], 1)); P[0, 0] = P[-1, 0] = 0; ar = np.array([min(abs(p[1] - a) for a in s.ax) < s.arc + .02 for p in P]); X = np.where(ar, np.minimum(P[:, 0], sp.get("well", .52)), P[:, 0]); V = np.c_[X, P[:, 1], P[:, 2] + .012]; o = np.argsort(-V[:, 1], kind="stable"); m = V * (-1, 1, 1); R = np.concatenate([V, m[::-1][1:-1]]); k.tris("veh_chassis" if k.L < 2 else "car_trim", np.c_[R[:, :2], np.full(len(R), float(z.min()) + .02 if k.L < 2 else float(z.min()))], [tuple(range(len(R)))])
+        """floor and exhaust"""
+        sp, sh = s.sp, s.sh; s.pan(k, "veh_chassis" if k.L < 2 else "car_trim", k.q(104, 56, 9), sp.get("well", .52), s.ax, s.arc + .012)
         if k.L == 0:
             for q in sp.get("exhaust", ()): x, y, z, r = q; k.cyl((x, y + .14, z), (x, y, z), r, "chrome", 14, caps=False); k.cyl((x, y + .12, z), (x, y + .02, z), r - .004, "veh_gap", 14)
     def wheels(s, k):

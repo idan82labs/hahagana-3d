@@ -55,6 +55,11 @@ export async function create(ctx) {
     material(name, fragmentShader, uniforms = {}, extra = {}) { return new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, vertexShader: FS_VERT, fragmentShader, uniforms: { ...G, ...uniforms }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...extra }); },
     target(w, h, o = {}) { const rt = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: HDR, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, ...o }); rt.texture.name = o.name || ''; return rt; },
     draw(material, target) { renderer.setRenderTarget(target); renderer.renderBufferDirect(cam, driver, triGeo, material, tri, null); },
+    /** makes the programs of full-screen materials in the background (long shaders take seconds in the compilers that browsers use on Windows), in the same state as while drawing, otherwise three.js would build other ones; resolves when they are ready */
+    compile(materials, target) {
+      const s = new THREE.Scene(), D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); for (const m of materials) s.add(new THREE.Mesh(triGeo, m));
+      renderer.setRenderTarget(target); if (reversed) D.setReversed(true); try { return renderer.compileAsync(s, cam); } finally { D.setReversed(rev); renderer.setRenderTarget(was); }
+    },
     /** render targets that depend on the internal size. The view moves with fewer pixels than it rests with (core/resolution.js), so two sizes stay allocated: the largest and the one in use; changing between them costs nothing.
      *  get(w, h, key) -> what make(w, h, key) returned, plus w, h, key, at; trim() after the last use of the old size, once per frame; key: other formats of the same size; most: megapixels of both sizes together */
     sizes(make, free, most = () => (ctx.quality.lean ? 1.2 * ctx.quality.start : ({ low: 2.6, medium: 6.5, high: 14, ultra: 25 })[ctx.quality.name] ?? 14)) { // lean: one size only

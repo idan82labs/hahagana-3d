@@ -25,9 +25,12 @@ vec3 skyFree(vec3 n) { // skyIrradiance(n) of sky.js less its lower half
 /** what the gather has to know of a pixel. xy normal of the plain surface (octahedral, world), z place: 0 nothing to gather (sky, leaves, floors without a hierarchy), 1 outside, 2 inside of the floor the camera is on, + 4 for things
  *  that move; w distance from the camera (m) */
 const GEO_OF = /* glsl */`
+/** in one of the two stairwells, up to 5 cm into the walls; the third box is a part of the second stairwell on L00, L01 and L04, elsewhere a small lobby in front of it, which goes along so that there is no step in it. The flights and walls above and below the floor are not in the hierarchy, the baked light knows them; and a gather on one floor only would leave a step at both slabs */
+bool stairs(vec3 X) { vec4 a = vec4(X.xz, -X.xz); return all(greaterThan(a, vec4(20.85, -26.06, -23.7, 19.88))) || all(greaterThan(a, vec4(45., -15.36, -50.33, 12.71))) || all(greaterThan(a, vec4(50.32, -15.36, -51.73, uRtfxOn.w > 5.5 ? 12.71 : 13.46))); }
 vec4 geoOf(ivec2 p) {
   vec4 g = texelFetch(uSceneGloss, p, 0); if (g.w <= 0. && g.z < .5) return vec4(0.); float place = g.w > 0. ? (glRead(g).inside ? 2. : 1.) : mod(floor(g.z + .5), 4.);
-  vec2 n = g.w > 0. ? glOct(normalize(octDecode(texelFetch(uSceneNormal, p, 0).rg) * mat3(viewMatrix))) : glUnfine(g.xy); return vec4(n, place + (glMoves(g) ? 4. : 0.), distance(surfaceAt(p), uCamPos)); // mirroring surfaces keep the normal of their finish in the other target
+  vec3 X = surfaceAt(p); if (place > 1.5 && stairs(X)) return vec4(0.);
+  vec2 n = g.w > 0. ? glOct(normalize(octDecode(texelFetch(uSceneNormal, p, 0).rg) * mat3(viewMatrix))) : glUnfine(g.xy); return vec4(n, place + (glMoves(g) ? 4. : 0.), distance(X, uCamPos)); // mirroring surfaces keep the normal of their finish in the other target
 }
 `;
 /** the average at a pixel g: its own texel, or the four around it as far as they lie on the same surface. Returns their weight, 0 = nothing alike */
@@ -111,8 +114,9 @@ void main() {
     t = uGather.x > .5 ? marchDepth(S, d, uGather.w, int(uGather.z), fract(blueNoise(vec2(p), 6) + turn)) : -1.; if (t > 0. && movesAt(P + d * t)) t = -1.; // cars that pass by must not leave a trace in the average; the ambient occlusion of the frame has them
     if (t > 0.) { L = lastAt(P + d * t); if (!in_) L *= min(1., 1.2 * INV_PI * (luma(uSunE) + luma(skyIrradiance(vec3(0., 1., 0.)))) / max(luma(L), 1e-9)); } // things too small for the hierarchy, and everything that touches the surface. Outside without its lamps, they are in their map
     else {
-      RtHit h; rtNoLamps = true; rtNear = freeWay(q, d); bool hit = rtTrace(q, d, 400., h), lid = hit && in_ && (h.office & 32768) != 0 && h.n.y < -.5 && uRtLevel[int(uRtRoom.w)].y > .5 && q.y + d.y * h.t > uRtLevel[int(uRtRoom.w)].x + 2.2;
-      if (hit && !lid) { vec3 X = q + d * h.t; L = rtShade(h, q, d); vec3 rest = vec3(1.); if (in_ && uGuide.y > .5 && (h.office & 32768) != 0 && luma(rtSunPart) > 0. && beamed(X)) rest -= min(rtSunPart / max(L, vec3(1e-9)), 1.) * known(up, abs(dot(h.n, d)), dot(h.n, uSunDir), h.t * h.t);
+      RtHit h; rtNoLamps = true; rtNear = freeWay(q, d); bool hit = rtTrace(q, d, 400., h); float e = in_ ? rtExit(q, d, h.t) : RT_FAR; bool away = e < RT_FAR, lid = !away && hit && in_ && (h.office & 32768) != 0 && h.n.y < -.5 && uRtLevel[int(uRtRoom.w)].y > .5 && q.y + d.y * h.t > uRtLevel[int(uRtRoom.w)].x + 2.2;
+      if (away) { L = rtBeyond(q + d * e, d); h.t = e; hit = true; } // through a stairwell to another floor
+      else if (hit && !lid) { vec3 X = q + d * h.t; L = rtShade(h, q, d); vec3 rest = vec3(1.); if (in_ && uGuide.y > .5 && (h.office & 32768) != 0 && luma(rtSunPart) > 0. && beamed(X)) rest -= min(rtSunPart / max(L, vec3(1e-9)), 1.) * known(up, abs(dot(h.n, d)), dot(h.n, uSunDir), h.t * h.t);
         float k = in_ && uGather.x > .5 && abs(h.ao * 255. - 254.) > .5 ? seen(X, h) : 0.; if (k > 0.) { vec3 e = lastAt(X); if (luma(e) < 4. * luma(L) + .02) L = mix(L, e, k); } L *= rest; } // the last picture knows the light at the hit with all that has bounced there
       else { L = skyLight(d); most = 1e9; if (d.y > 0.) sky = L; } if (rtPane < h.t) L *= q.y < 6.9 ? uTintShop : uTintFacade; t = hit ? h.t : 1e3; seen_ = luma(L); }
     float w = up * INV_PI; w /= w * (1. - gWin) + chance(P, d);

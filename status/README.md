@@ -85,10 +85,14 @@ What is simplified or could not be checked, most visible first.
 | Where | What | How much |
 |---|---|---|
 | Speed | the machine used for this work has no graphics card, so frame rates on a real one are not measured | the performance test is in the quality menu; one run on a real computer answers it |
-| Phone | tried on a simulated iPhone only | about 330 MB for the page and 330 MB of pictures and models while it draws |
+| Phone | tried on a simulated iPhone only; no live rays; only the visited storey is in memory, so the well of the stairs shows no stairs above and below | about 330 MB for the page and 330 MB of pictures and models while it draws |
 | Offices with another layout | the light on walls and ceiling is computed for the division that is drawn in the plan; a room that is switched to another layout keeps it | ceiling up to a third too dark in places |
 | Outside by day | walls in the shade and balcony floors under open sky are darker than the path traced reference | walls 10 to 20 %, balcony floors 15 to 50 % |
 | Photo mode | light of the sky at blue hour weaker than in the live picture | about a third of it at 19:27 |
+| Glass by day | the brochure shows bright clouds in the façade; computed glass under a clear sky is darker, and only part of the difference is made up | about half way to the brochure's brightness |
+| Mirror images | rays meet coarser copies of the models | brightness in façade panes .6 to 1.5 times that of the thing itself; small dark specks in the washroom mirrors |
+| Evening | rooms at blue hour are drawn up to 2.5 times brighter than their lamps are, like the brochure does; the sky has a graduated filter; the hill in the haze has almost no contrast; roller blinds seen from inside are about 1.5 times too bright | |
+| Cars | headlamps light the road only, not walls or people; bus type and livery are assumed | |
 | Very near | textures get soft from less than about 40 cm | |
 | Light maps | grid of 3 to 6 cm in rooms, 10 to 25 cm outside: fine shadow lines of small things come from the live rays, not from the map | |
 | Surroundings | two plants (prickly pear, banana) stand in as related kinds; the city buses of the 2023 panorama are left out; parking levels are not modelled | |

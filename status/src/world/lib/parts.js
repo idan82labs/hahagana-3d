@@ -59,6 +59,59 @@ export function cutLong(g, max, inside) {
   g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(keep) : new Uint16Array(keep), 1)); return from.length / 2;
 }
 
+/** what the undersides of a slab take over from the stairs in the wells [x0, x1, y0, y1], for nobody has baked them: [u, v, i] = a place in the light map of this storey, on the underside of the flight that begins there, a fifth of its way up, and the number of its geometry (its finish); null where no flight begins. geometries: those with the flights */
+export function placesBelow(geometries, wells) {
+  return wells.map(w => {
+    for (const [i, g] of geometries.entries()) {
+      const P = g.attributes.position, U = g.attributes.uv1, n = g.index ? g.index.count : P.count, low = [0, 0, 0], high = [0, 0, 0]; if (!U) continue;
+      for (let t = 0; t < n; t += 3) {
+        const v = [0, 1, 2].map(k => (g.index ? g.index.getX(t + k) : t + k)), q = v.map(a => [P.getX(a), P.getY(a), -P.getZ(a)]); if (Math.min(q[0][1], q[1][1], q[2][1]) > -.1 || U.getX(v[0]) > .9999 || !q.every(c => c[0] > w[0] - .03 && c[0] < w[1] + .03 && c[2] > w[2] - .03 && c[2] < w[3] + .03)) continue;
+        const [a, b, c] = q, e = [0, 1, 2].map(k => b[k] - a[k]), f = [0, 1, 2].map(k => c[k] - a[k]), up = e[0] * f[2] - e[2] * f[0], all = Math.hypot(e[1] * f[2] - e[2] * f[1], e[1] * f[0] - e[0] * f[1], up); if (up > -.5 * all || up < -.97 * all) continue; // looks down, but not straight
+        v.forEach((a, k) => { const s = q[k][1] < .5 ? low : high; s[0] += U.getX(a); s[1] += U.getY(a); s[2]++; });
+      }
+      if (low[2] && high[2]) return [...[0, 1].map(k => .8 * low[k] / low[2] + .2 * high[k] / high[2]), i];
+    }
+    return null;
+  });
+}
+/**
+ * The underside of a slab is a handful of triangles as long as the building, a stairwell shows a few square metres of it. The triangles that lie flat and look down are cut along the edges of the wells,
+ * `pad` metres inside the walls around them. The parts within a well get corners of their own: they keep the light of the stairs while the rest of the underside gets that of the open air (openUndersides).
+ * In place, for a geometry of a loaded GLB in metres like cutLong and also before its triangles are counted. Returns the parts where `places` (placesBelow) knows a flight as geometries of their own, [[number of the well, geometry]]: they belong to the stairs and get their finish
+ */
+export function cutWells(g, wells, places = [], pad = .02) {
+  const A = g.attributes.position, n0 = A.count, I = g.index ? g.index.array : Uint32Array.from({ length: n0 }, (_, i) => i), X = [], add = [], keep = [], own = wells.map(() => []), eps = 1e-4, at = (v, c) => (v < n0 ? A.getComponent(v, c) : X[(v - n0) * 3 + c]);
+  const corner = (a, b, t, c, h) => { for (let k = 0; k < 3; k++) X.push(k === c ? Math.fround(h) : Math.fround(at(a, k) + (at(b, k) - at(a, k)) * t)); add.push(a, b, t); return n0 + add.length / 3 - 1; };
+  /* splits a polygon at coordinate c = h into [smaller, larger]; both sides get their own corners on the line. The ends of an edge are taken in a fixed order, so that two triangles meet in the same point */
+  const split = (poly, c, h) => {
+    const out = [[], []], D = poly.map(v => at(v, c) - h); if (D.every(d => d < eps)) return [poly, null]; if (D.every(d => d > -eps)) return [null, poly];
+    poly.forEach((v, i) => {
+      const w = poly[(i + 1) % poly.length], d = D[i], e = D[(i + 1) % poly.length]; if (d < eps) out[0].push(v); if (d > -eps) out[1].push(d < eps ? corner(v, v, 0) : v); if (!(d < -eps && e > eps || d > eps && e < -eps)) return;
+      const [a, b] = at(v, 0) < at(w, 0) || at(v, 0) === at(w, 0) && at(v, 2) < at(w, 2) ? [v, w] : [w, v], t = (h - at(a, c)) / (at(b, c) - at(a, c)); out[0].push(corner(a, b, t, c, h)); out[1].push(corner(a, b, t, c, h));
+    }); return out;
+  };
+  for (let i = 0; i < I.length; i += 3) {
+    const [a, b, c] = [I[i], I[i + 1], I[i + 2]], ax = at(a, 0), az = at(a, 2), y = at(a, 1); let parts = [[a, b, c]]; const fan = (to, p) => { for (let k = 2; k < p.length; k++) to.push(p[0], p[k - 1], p[k]); };
+    if (Math.abs(at(b, 1) - y) < .002 && Math.abs(at(c, 1) - y) < .002 && (at(b, 2) - az) * (at(c, 0) - ax) < (at(b, 0) - ax) * (at(c, 2) - az)) wells.forEach((w, k) => { parts = parts.flatMap(p => {
+      const rest = [], mark = add.length; let q = p; for (const [c, h, larger] of [[0, w[0] - pad, 1], [0, w[1] + pad, 0], [2, -w[3] - pad, 1], [2, pad - w[2], 0]]) { const s = split(q, c, h); if (s[1 - larger]) rest.push(s[1 - larger]); if (!(q = s[larger])) { add.length = X.length = mark; return [p]; } } // it lies beside the well and stays whole
+      if (!places[k]) return [...rest, q]; fan(own[k], q); return rest;
+    }); });
+    for (const p of parts) fan(keep, p);
+  }
+  if (!add.length && own.every(q => !q.length)) return []; const n = n0 + add.length / 3;
+  for (const [k, a] of Object.entries(g.attributes)) {
+    const s = a.itemSize, src = a.isInterleavedBufferAttribute ? a.data : null, step = src ? src.stride : s, first = src ? a.offset : 0, D = src ? src.array : a.array, B = new D.constructor(n * s), id = /office|mat/i.test(k), whole = !(B instanceof Float32Array); for (let i = 0; i < n0; i++) for (let c = 0; c < s; c++) B[i * s + c] = D[i * step + first + c];
+    for (let i = n0, o = 0; i < n; i++, o += 3) for (let c = 0; c < s; c++) { const u = B[add[o] * s + c], v = id ? u : u + (B[add[o + 1] * s + c] - u) * add[o + 2]; B[i * s + c] = whole ? Math.round(v) : v; }
+    g.setAttribute(k, new THREE.BufferAttribute(B, s, a.normalized));
+  }
+  g.attributes.position.array.set(X, n0 * 3); g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(keep) : new Uint16Array(keep), 1));
+  return own.flatMap((list, k) => {
+    if (!list.length) return []; const q = new THREE.BufferGeometry(), at = [...new Set(list)], no = new Map(at.map((v, i) => [v, i])); q.setIndex(list.map(v => no.get(v)));
+    for (const [name, { array: B, itemSize: s, normalized }] of Object.entries(g.attributes)) q.setAttribute(name, new THREE.BufferAttribute(new B.constructor(at.flatMap(v => [...B.subarray(v * s, v * s + s)])), s, normalized));
+    q.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(at.flatMap(() => places[k].slice(0, 2))), 2)); return [[k, q]];
+  });
+}
+
 /**
  * Sorts the triangles of a merged geometry (render/mat_geometry.js, before its first upload): [caps][below h][above h], triangles across the plane are cut in two.
  * caps = number of indices at the start that stay there, top = first index of parts that belong to the upper side whatever their height.
@@ -93,8 +146,17 @@ function extend(g, add) {
     const q = new THREE.BufferAttribute(grow(a.array, a.itemSize, name !== 'aPane'), a.itemSize, a.normalized); if (a.onUploadCallback) q.onUploadCallback = a.onUploadCallback; g.setAttribute(name, q);
   }
 }
-/** undersides of the slabs only show in the exploded view: they get the light of the open air instead of that of the room below them (which has its own ceiling) */
-export function openUndersides(g) { const P = g.attributes.position.array, N = g.attributes.normal.array, ids = g.attributes.aOffice.data.array; let n = 0; for (let i = 0, c = P.length / 3; i < c; i++) if (N[i * 4 + 1] < -16000 && P[i * 3 + 1] < -.05 && ids[i * 2 + 1] & 32768) { ids[i * 2 + 1] &= 32767; n++; } return n; }
+/** undersides of the slabs only show in the exploded view: they get the light of the open air instead of that of the room below them (which has its own ceiling). wells: boxes [x0, x1, y0, y1] of the stairs, there one looks at the slab from inside */
+export function openUndersides(g, wells = []) {
+  const P = g.attributes.position.array, N = g.attributes.normal.array, ids = g.attributes.aOffice.data.array, I = g.index?.array, down = i => N[i * 4 + 1] < -16000 && P[i * 3 + 1] < -.05, keep = new Set(); let n = 0;
+  const well = i => wells.findIndex(w => P[i * 3] > w[0] - .03 && P[i * 3] < w[1] + .03 && -P[i * 3 + 2] > w[2] - .03 && -P[i * 3 + 2] < w[3] + .03);
+  if (I && wells.length) for (let t = 0; t < I.length; t += 3) { if (!down(I[t]) && !down(I[t + 1]) && !down(I[t + 2])) continue; const w = well(I[t]); /* a flight of stairs reaches below the floor with its lower corners only */ if (w >= 0 && well(I[t + 1]) === w && well(I[t + 2]) === w) for (let k = 0; k < 3; k++) keep.add(I[t + k]); }
+  for (let i = 0, c = P.length / 3; i < c; i++) {
+    if (down(i) && ids[i * 2 + 1] & 32768 && !keep.has(i)) { ids[i * 2 + 1] &= 32767; n++; }
+    if (Math.abs(P[i * 3 + 1] + .35) < .002 && Math.abs(N[i * 4 + 1]) < 8000 && well(i) >= 0) P[i * 3 + 1] = -.354; // the edge of the slab overlaps the wall of the storey below, otherwise the sky shines through the joint as a row of dots
+  }
+  return n;
+}
 /** same buffers, own draw range */
 export function shareGeometry(g) { const q = new THREE.BufferGeometry(); Object.assign(q.attributes, g.attributes); q.index = g.index; q.boundingBox = g.boundingBox; q.boundingSphere = g.boundingSphere; q.userData = g.userData; return q; }
 

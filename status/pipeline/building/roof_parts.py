@@ -202,7 +202,7 @@ class G:
 
     def bulb(s, trim, led, q, r):
         """socket and globe hanging from the cable point q"""
-        x, y, z = q; s.cyl(trim, (x, y), .014, z - .05, z - .002, "metal_black", 6, top="metal_black"); prof = [(0, z - .05 - 2 * r), (r * .62, z - .05 - 1.785 * r), (r * .97, z - .05 - 1.24 * r), (r * .94, z - .05 - .66 * r), (r * .56, z - .05 - .17 * r), (.013, z - .049)]; seg = 12; V, N, I = [], [], []; c = np.array([x, y, z - .05 - r])
+        x, y, z = q; s.cyl(trim, (x, y), .014, z - .05, z - .002, "metal_black", 6, top="metal_black"); prof = [(1.006 * r * math.sin(math.radians(a)), z - .05 - r - 1.006 * r * math.cos(math.radians(a))) for a in range(0, 148, 21)] + [(.013, z - .0495)]; seg = 16; V, N, I = [], [], []; c = np.array([x, y, z - .05 - r])
         for a in range(seg): 
             for rr, zz in prof: v = np.array([x + rr * math.cos(2 * math.pi * a / seg), y + rr * math.sin(2 * math.pi * a / seg), zz]); V.append(v + (0, 0, s.z0)); N.append(unit(v - c))
         m = len(prof)

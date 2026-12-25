@@ -52,6 +52,7 @@ async function main() {
     if (!ctx.ui && key === 'ui') continue;
     const make = async () => { guard.step(key); try { const m = await import(path); const inst = await m.create(ctx); ctx.modules[key] = ctx[key] = inst || {}; if (inst?.group && !inst.group.parent) scene.add(inst.group); ctx.pipeline?.collect?.(); /* the lists of the pipeline: what comes last would never be drawn otherwise */ if (alone) inst?.resize?.(innerWidth, innerHeight); } catch (e) { report(key, e); } };
     if (alone) late.push(make()); else await make();
+    if (key === 'sky') ctx.materials?.warm?.(); // the shaders of the house: in the background, while the files arrive
   }
   // --- size: the canvas has the real pixels of the screen
   let ratio = 1; const resize = () => { const w = innerWidth, h = innerHeight, d = devicePixelRatio || 1; let W, H; [W, H, ratio] = ctx.deterministic ? [Math.round(w * d), Math.round(h * d), d] : canvasSize(w, h, d, ctx.quality); renderer.setPixelRatio(1); renderer.setSize(W, H, false); camera.aspect = w / h; camera.updateProjectionMatrix(); ctx.pipeline?.resize?.(W, H); for (const m of Object.values(ctx.modules)) if (m !== ctx.pipeline) m.resize?.(w, h); };

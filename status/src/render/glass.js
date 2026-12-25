@@ -70,13 +70,19 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
     gbuffer: new THREE.WebGLRenderTarget(w, h, { ...near, format: THREE.RGIntegerFormat, type: THREE.UnsignedIntType, internalFormat: 'RG32UI', depthBuffer: true, stencilBuffer: false, generateMipmaps: false }),
     image: gfx.target(w, h, { ...near, name: 'glass-image' }) }), s => { s.gbuffer.dispose(); s.image.dispose(); });
   ctx.canvas?.addEventListener('webglcontextlost', () => { sizes?.clear(); now = null; });
-  const offset = new THREE.Vector2();
+  const offset = new THREE.Vector2(); let made = null;
+  /** The ray program is a long one: it is made in the background, until then the panes mirror what the shader knows without rays. Pictures for tests wait for it */
+  function rays(gfx) {
+    trace ??= gfx.material('glass:trace', (swapTrace || glassTrace)(rt.RT, far || undefined), { ...rt.rtUniforms, ...own }); if (made || ctx.deterministic) return true;
+    if (made === null) { const mine = trace; made = false; gfx.compile([mine], now.image).then(() => { if (trace === mine) { made = true; ctx.pipeline.history?.soften?.(); } }, e => ctx.report?.('glass.compile', e)); }
+    return false;
+  }
   function before({ targets: T, gfx, drawGlass, still }) {
     own.uGlassJit.value.copy(offset); offset.copy(G.uJitter.value);
     now = (sizes ??= allocate(gfx)).get(T.hdr.width, T.hdr.height); const { gbuffer, image } = now; own.uGlassG.value = gbuffer.texture; own.uGlassL.value = image.texture; stats.bytes = now.w * now.h * 20;
-    const forced = params?.get('rt'), want = +(forced ?? ctx.quality.rtGlass ?? 1), tex = ctx.materials?.textures; P.x = !rt ? 0 : want > 0 && want < 1 && still > 0 ? 1 : want; /* the view rests: every pixel gets its ray */ P.z = tex?.isReady?.('smudge') ? tex.layer.get('smudge') : -1; if (tex && P.z < 0) tex.request('smudge');
+    const forced = params?.get('rt'), want = +(forced ?? ctx.quality.rtGlass ?? 1), tex = ctx.materials?.textures; P.x = !rt ? 0 : want > 0 && want < 1 && still > 0 ? 1 : want; /* the view rests: every pixel gets its ray */ P.z = tex?.isReady?.('smudge') ? tex.layer.get('smudge') : -1; if (tex && P.z < 0) tex.request('smudge'); if (P.x > 0 && !rays(gfx)) P.x = 0;
     renderer.setRenderTarget(gbuffer); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); seen = 0; drawGlass(m => { const g = m.material.userData.glass; if (g) seen++; return g?.gbuffer || null; }); stats.meshes = seen; stats.rate = P.x;
-    if (seen && P.x > 0) { trace ??= gfx.material('glass:trace', (swapTrace || glassTrace)(rt.RT, far || undefined), { ...rt.rtUniforms, ...own }); trace.uniformsNeedUpdate = true; gfx.draw(trace, image); }
+    if (seen && P.x > 0) { trace.uniformsNeedUpdate = true; gfx.draw(trace, image); }
     if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('behind')); }
   }
   function after({ targets: T, drawGlass }) { if (seen) { renderer.setRenderTarget(T.hdr); drawGlass(pick('front')); } sizes?.trim(); }
@@ -96,7 +102,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
     ahead(w, h) { sizes?.ahead(w, h, s => [s.gbuffer, s.image]); },
     /** development: other shader texts and types without a page load (test/glass) */
     swap(s, newTypes, typeOf) {
-      for (const id in types) if (typeOf[id]) row(id, { ...newTypes[typeOf[id]] }); trace = null; swapTrace = s.glassTrace;
+      for (const id in types) if (typeOf[id]) row(id, { ...newTypes[typeOf[id]] }); trace = made = null; swapTrace = s.glassTrace;
       for (const m of cache.values()) { const g = m.userData.glass, t = { main: s.glassMain(chunks), gbuffer: s.glassGbuffer, behind: s.glassLayer(chunks), front: s.glassLayer(chunks) }; for (const k in t) { g[k].vertexShader = s.glassVertex(uberVertex); g[k].fragmentShader = t[k]; g[k].needsUpdate = true; } }
     },
   };

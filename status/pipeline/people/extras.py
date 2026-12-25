@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 from kit import *
 from body import rot, frame
-from wear import Garment, capsule, clip, smin, adjacency
+from wear import Garment, capsule, clip, loops, smin, adjacency
 from parts import ACC, Lay, box, lathe, pieces, push, rib, ribbon, tube
 import atlas
 
@@ -129,6 +129,32 @@ def split(p, f):
     _, i, v = np.unique(pieces(np.concatenate(L), 3 * n), return_index=True, return_inverse=True); return p[f.reshape(-1)[i]], v.reshape(-1, 3).astype(np.int32)
 
 
+def hemline(x, f, over, step=.0072, soft=.012, band=10):
+    """a hem cut out of a grid is ragged: its line is smoothed, its points are spread evenly and the cloth beside it follows, still outside of what is worn below. -> points, lock: one point every `step` stays when the mesh is thinned"""
+    way = lambda q: np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.vstack([q, q[:1]]), axis=0), axis=1))]; at = lambda q, s, u: np.stack([np.interp(u * s[-1], s, np.r_[q[:, k], q[0, k]]) for k in range(3)], 1)
+    def low(v, w): c = np.fft.rfft(v, axis=0); return np.fft.irfft((c.T * np.exp(-2 * (np.pi * np.arange(len(c)) * w) ** 2)).T, len(v), axis=0) # once around, without what is finer than w
+    x = np.array(x, float); L = max(loops(f), key=lambda L: way(x[L])[-1]); n = len(L); A = adjacency(len(x), f); dg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]; near = np.full(len(x), band); near[L] = 0
+    for i in range(1, band): near[(near == band) & (A @ (near == i - 1).astype(float) > 0)] = i
+    free = (near > 0) & (near < band)
+    for turn in range(4):
+        q = x[L]; s = way(q); a = np.arange(n) / n; u = (a + low(s[:-1] / s[-1] - a, 8 / n)) % 1
+        if turn == 3: # the last time the point nearest to every mark of an even division goes to that mark
+            K = int(round(s[-1] / step)); d = np.abs(s[None, :-1] - np.arange(K)[:, None] * s[-1] / K); i, k = np.unique(np.minimum(d, s[-1] - d).argmin(1), return_index=True); o = np.argsort(k); i, k = i[o], k[o]; i[0] -= n * (i[0] > n / 2); u = np.interp(np.arange(n), np.r_[i[-1] - n, i, i[0] + n], np.r_[k[-1] - K, k, k[0] + K] / K) % 1
+        D = np.zeros_like(x); D[L] = at(low(at(q, s, np.arange(1024) / 1024), soft * (1 if turn < 3 else .5) / s[-1]), np.arange(1025) / 1024 * s[-1], u) - q
+        for _ in range(60): D[free] = (A @ D / dg)[free]
+        x += D
+        if turn < 3:
+            for g in over: x[near < band] = push(Bvh(g.x, g.f), x[near < band], .0055, .05)
+            for _ in range(4): N = normals(x, f); x += N * (np.maximum(0, ((A @ x / dg - x) * N).sum(1)) * np.clip((band - near) / 4, 0, 1) * .7)[:, None] # cloth spans the crease between arm and chest instead of lining it
+    w = f[(near[f] < band).all(1)]
+    for _ in range(30): # where the cloth was pushed together it lies in small creases: smoothed out
+        k = np.unique(w[(unit(np.cross(x[w[:, 1]] - x[w[:, 0]], x[w[:, 2]] - x[w[:, 0]])) * normals(x, f)[w].mean(1)).sum(1) < .6]); k = k[free[k]]
+        if not len(k): break
+        x[k] += (A @ x / dg - x)[k] * .6
+    for g in over: x[free] = push(Bvh(g.x, g.f), x[free], .0045, .05)
+    lock = np.zeros(len(x), np.uint8); lock[L[i % n]] = 1; return x, lock
+
+
 def scarf(t, P, over, style="hijab", mat="people_dress", h=.0085):
     """headscarf. hijab: around the face, over neck and shoulders; wrap: bound to the back, neck and ears free below. Cut from the distance field of head and shoulders, folds in the field"""
     b = t.b; k = b.k; eye = (b.head["eye.L"] + b.head["eye.R"]) / 2; chin = b.tail["jaw"]; nk = t.neck; top = b.p[:b.nb, 2].max(); cy = eye[1] - .085 * k; hi = style == "hijab"; lo = np.array([-.27, eye[1] - .27, (nk[2] - .19) if hi else chin[2] + .0]); up_ = np.array([.27, eye[1] + .10, top + .05]); n = np.ceil((up_ - lo) / h).astype(int); G = np.stack(np.meshgrid(*[np.arange(m) for m in n], indexing="ij"), -1) * h + lo; x, y, z = G[..., 0], G[..., 1], G[..., 2]; F = t.bv.signed(G.reshape(-1, 3), .12).reshape(n).astype(float)
@@ -139,11 +165,12 @@ def scarf(t, P, over, style="hijab", mat="people_dress", h=.0085):
     p, f = surface(np.pad(R, 1, constant_values=.1), lo - h, h, relax=2); x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
     if hi: zc = (eye[2] + chin[2]) / 2 + .012; q = np.hypot(x / (.0585 * k), (z - zc) / np.where(z > zc, eye[2] + .052 * k - zc, zc - chin[2] + .006)); face = np.where(y > cy + .012, (1 - q) * .055, -.1); r = np.sqrt(x ** 2 + (y - nk[1]) ** 2 + (.95 * (z - nk[2])) ** 2); phi = np.maximum(face, np.where(z < nk[2] + .05, r - (.178 + .030 * np.clip((y - nk[1]) / .1, -1, 1)), -.1))
     else: d = unit(np.array([0, .62, .78])); a = np.array([0, eye[1] - .005, eye[2] + .052 * k]); c = np.array([0, cy - .075, chin[2] + .035]); nn = unit(np.cross((1, 0, 0), a - c)); nn = nn if nn[2] > 0 else -nn; phi = -((p - a) @ nn) - .006 * np.sin(x * 30)
-    p, f = split(*clip(p, f, phi, h)[:2]); i, bc, _ = t.bv.closest(p, .2); fb = b.f[i]; w = b.W[fb[:, 0]] * (1 - bc.sum(1))[:, None] + b.W[fb[:, 1]] * bc[:, :1] + b.W[fb[:, 2]] * bc[:, 1:]; A = adjacency(len(p), f); dg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
+    p, f = split(*clip(p, f, phi, h)[:2]); l = pieces(np.concatenate([f[:, :2], f[:, 1:]]), len(p))[f[:, 0]]; u, f = np.unique(f[l == np.bincount(l).argmax()], return_inverse=True); p, f = p[u], f.reshape(-1, 3).astype(np.int32); i, bc, _ = t.bv.closest(p, .2); fb = b.f[i]; w = b.W[fb[:, 0]] * (1 - bc.sum(1))[:, None] + b.W[fb[:, 1]] * bc[:, :1] + b.W[fb[:, 2]] * bc[:, 1:]; A = adjacency(len(p), f); dg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
     for _ in range(12): w = w * .4 + .6 * (A @ w) / dg
     g = Garment(t, p, f, np.zeros(len(p), int), "top"); g.x = P.skin(p, w)
     for o in over: g.x = push(Bvh(o.x, o.f), g.x, .004, .05)
     for _ in range(2): m = A @ g.x / dg - g.x; g.x = g.x + m * .35
+    if hi: g.x, g.lock = hemline(g.x, f, over)
     g.mat = mat; g.style = style; return g
 
 

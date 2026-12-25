@@ -310,7 +310,7 @@ def kerb_y(x):
 POT_PLANTS = [("silver_shrub_a", .50), ("salvia_a", .45), ("phormium_a", .5), ("shrub_white_a", .40), ("lavender_b", .72)]
 def tall_pot(x, y):
     r = RNG.uniform(0, 360)
-    if stand(STREET + "pot_tall.glb", x, y, r): i, s = POT_PLANTS[len(ITEMS["furniture"]) % 5]; put("plants", i, x, y, ZP + .85, r, s); put("plants", "groundcover_a", x, y, ZP + .86, r + 90, .30)
+    if stand(STREET + "pot_tall.glb", x, y, r): i, s = POT_PLANTS[len(ITEMS["furniture"]) % 5]; put("plants", i, x, y, ZP + .85, r, s); put("plants", "groundcover_a", x, y, ZP + .86, r + 90, .25)
 
 
 def moved(x, y, edge): return Fit.nw((x, y)) if x < edge else (x, y)            # outer things move in with the wall, things at the façade stay

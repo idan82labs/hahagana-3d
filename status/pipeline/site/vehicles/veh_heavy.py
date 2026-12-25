@@ -43,10 +43,13 @@ class Box(Car):
         return s
 
     def well(s, k, ya):
-        a = np.linspace(-.25, pi + .25, k.q(13, 7)); r = s.arc + .01; y, z = ya - r * np.cos(a), s.R + r * np.sin(a); X = np.abs(s.sh.pos("w", np.stack([s.sh.ts(y), np.maximum(z, .35)], 1))[:, 0]) - .004; I = np.full(len(a), s.sp.get("well", .62)); c = np.stack([I, y, z], 1)
-        with k.ao(.35): k.grid(np.stack([np.stack([X, y, z], 1), c]), "veh_gap", angle=50); k.tris("veh_gap", c, [tuple(range(len(a)))[::-1]])
+        n, r = k.q(13, 7), s.arc + .01
+        if s.deck(ya) > s.R: a = np.linspace(-.25, pi + .25, n); y, z = ya - r * np.cos(a), s.R + r * np.sin(a); X = np.abs(s.sh.pos("w", np.stack([s.sh.ts(y), np.maximum(z, .35)], 1))[:, 0])      # high cab of a lorry: the lining goes on below it as a mudguard
+        else: y, z, X = s.house(ya, r, n)
+        X = X - .004; I = np.full(len(y), s.sp.get("well", .62)); c = np.stack([I, y, z], 1)
+        with k.ao(.35): k.grid(np.stack([np.stack([X, y, z], 1), c]), "veh_gap", angle=50); k.tris("veh_gap", c, [tuple(range(len(y)))[::-1]])
     def floorpan(s, k):
-        t = np.linspace(0, s.sh.t5, k.q(30, 16, 9)); z = s.low(t); P = s.sh.pos("w", np.stack([t, z], 1)); P[0, 0] = P[-1, 0] = 0; ax = s.sp.get("axles", ()); ar = np.array([any(abs(p[1] - a) < s.arc + .05 for a in ax) for p in P]); X = np.where(ar, np.minimum(P[:, 0], s.sp.get("well", .62)), P[:, 0]); V = np.c_[X, P[:, 1], np.full(len(X), float(z.min()) + (.02 if k.L < 2 else 0))]; m = V * (-1, 1, 1); k.tris("veh_chassis", np.concatenate([V, m[::-1][1:-1]]), [tuple(range(2 * len(V) - 2))])
+        s.pan(k, "veh_chassis", k.q(120, 64, 9), s.sp.get("well", .62), s.sp.get("axles", ()), s.arc + .01)
     def panes(s, k, PW, side="r"):
         sh, L, T = s.sh, k.L, s.T_; end = lambda m: (m[:, 0] > sh.t5 - 1e-4) | (m[:, 0] < 1e-4)
         def full(p, a): q = p.buffer(-a); x0, z0, x1, z1 = p.bounds; q = q.union(p.intersection(sbox(sh.t5 - a * 1.6, z0 + a, sh.t5, z1 - a))) if x1 > sh.t5 - 1e-3 else q; return q.union(p.intersection(sbox(0, z0 + a, a * 1.6, z1 - a))) if x0 < 1e-3 else q

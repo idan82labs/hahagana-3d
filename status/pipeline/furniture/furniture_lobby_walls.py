@@ -42,9 +42,9 @@ def screen(aid="lobby_screen", mark=False):
         if L < 2: o.append(cbox((0, .021, .06), (W - .16, .042, H - .12), "metal_black", .004 if L == 0 else 0, faces="xXYzZ"))   # housing, stands off the frame like a slim commercial display
         o.append(frame(W, H, .012, .036, "bronze_dark", L, .040, .0012, (.003, .0325)) if L < 2 else cbox((0, .058, 0), (W, .036, H), "bronze_dark", 0, faces="xXYzZ"))
         if L < 2: o.append(cbox((0, .0445, .007), (W - .014, .009, H - .014), "metal_black", 0, faces="y"))
-        e, y = (.0102, .0740) if L < 2 else (.0065, .0765); plate = lambda e, y, m: quad((W / 2 - e, y, e), (-W / 2 + e, y, e), (-W / 2 + e, y, H - e), (W / 2 - e, y, H - e), m); o.append(plate(e, y, "screen_off"))      # glass 2 mm behind the face of the frame, black gasket of 1.2 mm around it
-        if L == 0: o.append(plate(.0088, .0737, "metal_black").ghost()); o += mitres(W, H, .009, .07615); o.append(cbox((W / 2 - .06, .0742, .014), (.006, .001, .002), "led_status_white", 0, faces="Y"))
-        if mark: o += group(logo(.52, .0012, "screen_ui_gold", max(L, 1)), lambda p: p.move(0, .0743 if L < 2 else .0774, H / 2 - .23))
+        e, y = (.0102, .0740) if L < 2 else (.0065, .0790); plate = lambda e, y, m: quad((W / 2 - e, y, e), (-W / 2 + e, y, e), (-W / 2 + e, y, H - e), (W / 2 - e, y, H - e), m); o.append(plate(e, y, "screen_off"))      # glass 2 mm behind the face of the frame, black gasket of 1.2 mm around it
+        if L == 0: o.append(plate(.0088, .0710, "metal_black").ghost()); o += mitres(W, H, .009, .07615); o.append(cbox((W / 2 - .06, .0742, .014), (.006, .001, .002), "led_status_white", 0, faces="Y"))
+        if mark: o += group(logo(.52, .0012, "screen_ui_gold", max(L, 1)), lambda p: p.move(0, .0743 if L < 2 else .0799, H / 2 - .23))
         return group(o, lambda p: p.move(0, 0, Z))
     make(aid, b, mount="wall", note=f"wall mounted: origin on the floor below, bottom z={Z}, centre z={Z + H / 2:.2f}, faces +y" + ("; gold STATUS mark glows on the panel (channel screen)" if mark else ""), extra=dict(name_en="Lobby display with logo", name_he="מסך לובי עם לוגו") if mark else None)
 

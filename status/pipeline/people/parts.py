@@ -181,14 +181,17 @@ def buttons(lay, line, r, mat, uv, tint, off=.0035, look=(0, -1, 0)):
     return merge(out)
 
 
-def hems(m, depth=.030, thick=.0042):
-    """inner side of every open edge of a (decimated) garment"""
+def hems(m, depth=.030, thick=.0042, even=False):
+    """inner side of every open edge of a (decimated) garment. even: for an edge with many points, whose inner side would cross itself in a crease and hang out below"""
     out = []; B = Bvh(m.p, m.f); N_ = normals(m.p, m.f)
     for L in loops(m.f):
         if len(L) < 6: continue
         p, n = m.p[L].astype(float), m.n[L].astype(float); t = unit(np.roll(p, -1, 0) - np.roll(p, 1, 0)); inn = unit(np.cross(n, t)); k = len(L)
         # inn points into the garment: border edges run with the surface on their left
-        r1, r2 = p - n * thick + inn * .0006, p - n * thick * 1.7 + inn * depth; c, bc, _ = B.closest(r2, .05); out_ = np.where(c >= 0, B.signed(r2, .05) + thick, 0).clip(0, .03); r2 = r2 - B.at(np.maximum(c, 0), bc, N_) * out_[:, None]; P = np.concatenate([p, r1, r2]); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; U = np.concatenate([np.stack([l, np.full(k, v)], 1) for v in (0, thick, thick + depth)]); f = []
+        r1, r2 = p - n * thick + inn * .0006, p - n * thick * 1.7 + inn * depth; c, bc, _ = B.closest(r2, .05); out_ = np.where(c >= 0, B.signed(r2, .05) + thick, 0).clip(0, .03); r2 = r2 - B.at(np.maximum(c, 0), bc, N_) * out_[:, None]; o = r2 - p
+        for _ in range(8 if even else 0): o = o * .5 + (np.roll(o, 1, 0) + np.roll(o, -1, 0)) * .25
+        if even: o += inn * np.maximum(0, depth * .4 - (o * inn).sum(1))[:, None]; o -= n * np.maximum(0, (o * n).sum(1) + thick)[:, None]; r2 = p + o
+        P = np.concatenate([p, r1, r2]); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; U = np.concatenate([np.stack([l, np.full(k, v)], 1) for v in (0, thick, thick + depth)]); f = []
         for r in (0, 1):
             for i in range(k): a, b = r * k + i, r * k + (i + 1) % k; f += [(b, a, a + k), (b, a + k, b + k)]
         q = Mesh(P, f, U, mat=m.mat); q.n = np.concatenate([unit(-inn + n * .3), unit(-inn - n * .4), -n]).astype(F32); q.c = np.concatenate([m.c[L]] * 3); q.c[k:2 * k, 3] *= .7; q.c[2 * k:, 3] *= .22; out.append(q)

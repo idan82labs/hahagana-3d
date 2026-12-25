@@ -112,20 +112,22 @@ vec3 lampSheen(vec3 p, vec3 n, float rough, float H, vec4 bb, float level, bool 
     vec2 h = p.xz + g * (q.z * H); sum += textureLod(uCeil, vec3(h * uCeilXf.xy + uCeilXf.zw, level), log2(max(r / uCeilTexel, 1.))).rgb * (clamp((way - q.z * H) / r + .5, 0., 1.) * a2 / (PI * d * d) * vis * nl * q.w * softBox(h.x - bb.x, bb.z - bb.x, r) * softBox(-h.y - bb.y, bb.w - bb.y, r)); }
   return sum * max(1.15 * rough - .27, .12) / max(envBRDF(nv, rough).x, .1);
 }
+/** both staircases (building frame, x and -z, the same on every storey) have no window */
+bool inStairs(vec2 q) { return (q.x > 20.85 && q.x < 23.7 && q.y > 19.88 && q.y < 26.06) || (q.x > 45. && q.x < 51.73 && q.y > 12.71 && q.y < 15.36); }
 /** analytic room: window panes as area lights, ceiling luminaires from the lamp map, average inter-reflection. bakedE < 0: also compute diffuse */
 Room roomLight(vec3 p, vec3 n, vec3 R, float rough, bool needE, vec3 knownE) {
-  int level = max(vIds.z, 0), row = gRoom > 0 ? gRoom : uOfficeCount + level; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + level; h = od(0, row); } bool common_ = row >= uOfficeCount; Room o; vec3 dim = lampTint() * lampLevel();
+  int level = max(vIds.z, 0), row = gRoom > 0 ? gRoom : uOfficeCount + level; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + level; h = od(0, row); } bool common_ = row >= uOfficeCount, well = common_ && inStairs(vec2(p.x, -p.z)); Room o; vec3 dim = lampTint() * lampLevel();
   vec3 ground = max(skyIrradiance(vec3(0., -1., 0.)), vec3(0.)) * INV_PI, E = vec3(0.), W = vec3(0.); float cov = 0., H = max(h.y - p.y, .12); int nw = int(h.x + .5); float open_ = h.w; vec3 Lenv = nw > 0 ? envRadiance(R, rough) : vec3(0.);
   for (int i = 0; i < nw; i++) {
     vec4 w = od(1 + i, row), q = od(5 + i, row); vec3 A = vec3(w.x, q.x, -w.y), B = vec3(w.z, q.x, -w.w), d = B - A; float len = length(d); d /= len; vec3 wn = vec3(-d.z, 0., d.x); float dp = dot(A - p, wn); if (dp < .02) continue; // outward normal = right of a->b
     vec3 T = uGlassT.rgb * q.z * open_;
-    if (needE) { vec3 u = vec3(0., q.y - q.x, 0.), a0 = normalize(A - p), b0 = normalize(B - p), b1 = normalize(B + u - p), a1 = normalize(A + u - p); vec3 F = edgeF(a0, b0) + edgeF(b0, b1) + edgeF(b1, a1) + edgeF(a1, a0); if (dot(F, wn) < 0.) F = -F; float l = length(F), ff = max(l * l + dot(F, n), 0.) / (l + 1.);
+    if (needE && !well) { vec3 u = vec3(0., q.y - q.x, 0.), a0 = normalize(A - p), b0 = normalize(B - p), b1 = normalize(B + u - p), a1 = normalize(A + u - p); vec3 F = edgeF(a0, b0) + edgeF(b0, b1) + edgeF(b1, a1) + edgeF(a1, a0); if (dot(F, wn) < 0.) F = -F; float l = length(F), ff = max(l * l + dot(F, n), 0.) / (l + 1.);
       E += T * mix(ground, lobeRadiance(wn), clamp(n.y * .8 + .5, 0., 1.)) * ff * PI; }
     float rn = dot(R, wn); if (rn > .01) { float t = dp / rn; vec3 hit = p + R * t - A; float r = .04 + t * rough * rough * mix(3., 1.5, smoothstep(.5, 1., rough)), c = softBox(dot(hit, d), len, r) * softBox(hit.y, q.y - q.x, r);
       if (common_ && c > .002) { float f = max(length(R.xz), 1e-3), k = f * t; c *= smoothstep(.8, 1., clearWay(p.xz + n.xz * .15, R.xz / f, level, k, max(.4 * rough, .04)) / k); } // washrooms and stores between the offices have the same row as the lift lobby, but its windows are behind walls
       W += T * c * Lenv; cov += c * open_; }
   }
-  vec4 l0 = od(10, row), l1 = od(11, row); vec3 bounce = l0.rgb + l1.rgb * dim; bool ceil_ = uCeilOn[level] > .5;
+  vec4 l0 = od(10, row), l1 = od(11, row); vec3 bounce = (well ? vec3(0.) : l0.rgb) + l1.rgb * dim; bool ceil_ = uCeilOn[level] > .5;
   if (needE) {
     if (ceil_) { vec2 q = p.xz + n.xz * H * .8; float lod = log2(max(H * 1.15 / uCeilTexel, 1.)); vec2 uv = q * uCeilXf.xy + uCeilXf.zw, tx = exp2(lod) / vec2(textureSize(uCeil, 0).xy) * .5; vec4 c = vec4(0.); // four bilinear taps: smooth pools of light, each with its own direction, so that bumps catch the light of the nearer lamps
       for (int i = 0; i < 4; i++) { vec2 o = i == 0 ? vec2(1., .4) : i == 1 ? vec2(-.4, 1.) : i == 2 ? vec2(-1., -.4) : vec2(.4, -1.), m = n.xz * H * .8 + o * tx / uCeilXf.xy; float k = max(dot(n, normalize(vec3(m.x, H, m.y))), 0.) + .1; c += vec4(textureLod(uCeil, vec3(uv + tx * o, level), lod).rgb, 1.) * k; }
@@ -302,7 +304,7 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
   if (uLampA.z > .01) { vec3 B = balconyLight(vLoc, vIds.z, n) * (uLampA.z * ao); // what stands on deck and tables shades them
     if (B.r > 0. && n.y > .3 && uFurnOn[clamp(vIds.z, 0, 11)] > .5) B *= 1. - .8 * (vLoc.y < .06 ? floorShade(vLoc.xz, vIds.z, length(uCamPos - vW) * uPixelAngle) : standingShade(vLoc.xz, vLoc.y + .012, vIds.z)); rtfxLamp += B; }
   #ifdef VOLUME
-  if (vInside < .5 && vVolR.x > -1.) { rtfxLamp += fieldE3(vVolR, vVolG, vVolB, n) * ao; lampBehind += fieldE3(vVolR, vVolG, vVolB, -n) * ao; } // lamps of the roof terrace, from the probes
+  if (vInside < .3 && vVolR.x > -1.) { rtfxLamp += fieldE3(vVolR, vVolG, vVolB, n) * ao; lampBehind += fieldE3(vVolR, vVolG, vVolB, -n) * ao; } // lamps of the roof terrace, from the probes
   #endif
   return E + rtfxLamp;
 }

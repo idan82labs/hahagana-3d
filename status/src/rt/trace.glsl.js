@@ -418,6 +418,14 @@ float rtAlike(RtHit h, vec3 v, vec3 d, float way) {
   vec2 a = unpackHalf2x16(A.y); float r = max(a.y, MIN_ROUGH), m = unpackHalf2x16(A.z).x, alb = luma(vec3(unpackHalf2x16(A.x), a.x) * h.tint), f = mix(float(A.w >> 16u & 255u) * (.08 / 255.), alb, m), c = clamp(-dot(h.n, normalize(v)), 0., 1.), k = min(abs(dot(h.n, d)), 1.); vec2 x = envBRDF(c, r), y = envBRDF(k, r);
   return (1. - smoothstep(.05, .2, .5 * (abs(f * (x.x - y.x) + x.y - y.y) + float(A.w >> 24u) / 255. * abs(pow5(1. - c) - pow5(1. - k))) / (alb * (1. - m) + .5 * (f * y.x + y.y) + .05))) * (1. - smoothstep(1.3, 2., length(v) * k / max(c * way, 1e-4)));
 }
+#ifndef RT_NO_VOLUME
+/** The other floors have no stairs in the hierarchy: a ray that starts inside of the floor the camera is on and leaves its height through a stairwell would go on to the sky. How far it is to there, RT_FAR = the ray does not get there. After rtTrace(), t = its way; upwards not where the ceiling is taken off */
+float rtExit(vec3 ro, vec3 rd, float t) {
+  int l = int(uRtRoom.w); if (l < 0 || l > 10 || uRtLevel[l].z < 0. || (rd.y > 0. && uRtLevel[l].y > .5)) return RT_FAR;
+  float e = max(((rd.y > 0. ? uRtLevel[l + 1].x : uRtLevel[l].x - .05) - ro.y) / (abs(rd.y) < 1e-5 ? 1e-5 : rd.y), 0.); return e < min(t, rtPane) ? e : RT_FAR; }
+/** what comes from there (radiance): the mean of all that a surface in the opening would get which looks along the ray */
+vec3 rtBeyond(vec3 p, vec3 rd) { int l = int(uRtRoom.w); rtDay = 1.; return rtVolume(vec3(p.x, p.y - uRtLevel[l].x, p.z), rd, l, rtDim(0, l)) * INV_PI; }
+#endif
 vec3 rtReflect(vec3 ro, vec3 rd, out float dist) {
   RtHit h; vec3 L; if (rtTrace(ro, rd, 900., h)) { dist = h.t; L = rtShade(h, ro, rd); } else { dist = RT_FAR; L = skyRadianceHD(rd); }
   return rtPane < dist ? L * (ro.y < 6.9 ? ${vec(TYPES.retail.t0)} : ${vec(TYPES.facade.t0)}) : L;

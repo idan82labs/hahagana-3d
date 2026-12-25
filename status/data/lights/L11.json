@@ -120,7 +120,7 @@
 {"office":0,"c":[14.6,2.0,0.035],"size":[0.868,0.868],"rot":0.0,"klm":0.151,"color":"#ffcf8f","kind":"plinth line"},
 {"office":0,"c":[27.0,6.4,0.375],"size":[0.075,0.07],"rot":180.0,"klm":0.056,"color":"#ffcf8f","kind":"bollard_light","dir":[-0.0,-1.0,0]},
 {"office":0,"c":[31.0,6.4,0.375],"size":[0.075,0.07],"rot":180.0,"klm":0.056,"color":"#ffcf8f","kind":"bollard_light","dir":[-0.0,-1.0,0]},
-{"office":0,"c":[36.6,7.4,0.375],"size":[0.075,0.07],"rot":180.0,"klm":0.056,"color":"#ffcf8f","kind":"bollard_light","dir":[-0.0,-1.0,0]},
+{"office":0,"c":[36.4,6.2,0.375],"size":[0.075,0.07],"rot":180.0,"klm":0.056,"color":"#ffcf8f","kind":"bollard_light","dir":[-0.0,-1.0,0]},
 {"office":0,"c":[49.8,5.9,0.375],"size":[0.075,0.07],"rot":180.0,"klm":0.056,"color":"#ffcf8f","kind":"bollard_light","dir":[-0.0,-1.0,0]},
 {"office":0,"c":[54.8,5.6,0.375],"size":[0.075,0.07],"rot":180.0,"klm":0.056,"color":"#ffcf8f","kind":"bollard_light","dir":[-0.0,-1.0,0]},
 {"office":0,"c":[59.9,4.4,0.375],"size":[0.075,0.07],"rot":180.0,"klm":0.056,"color":"#ffcf8f","kind":"bollard_light","dir":[-0.0,-1.0,0]},

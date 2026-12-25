@@ -22,11 +22,11 @@ def dims(n):
 
 
 def model(names, h, c, r, slim=1.0):
-    """model and uniform scale that come closest to height h and crown c"""
+    """model and uniform scale that come closest to height h and crown c; slim = 0 (palms): to the height alone, so that no small model is blown up to a giant"""
     best = None
     for n in names:
         for m in ([n] if exists(P(n)) or not STAND.get(n) else [STAND[n]]):
-            H, W = dims(m); bad = abs(math.log((h / H) / (c / W))) * slim + r.random() * .35; s = (h / H) ** .62 * (c / W) ** .38 if slim else h / H
+            H, W = dims(m); bad = abs(math.log((h / H) / (c / W))) * slim + r.random() * .35 if slim else abs(math.log(h / H)) + r.random() * .12; s = (h / H) ** .62 * (c / W) ** .38 if slim else h / H
             if best is None or bad < best[0]: best = (bad, m, s, n)
     return best[1:]
 

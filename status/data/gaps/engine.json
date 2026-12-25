@@ -31,8 +31,8 @@
  },
  {
   "item": "baked light and furniture",
-  "what_is_missing": "Variant A of the light maps contains the shade of partitions and furniture in the plan layout (floor 1: in its layout open). The map of the bare storey, meant for all other layouts, is not computed yet: offices shown as open, exec, clinic, studio or shell take the light on walls, floor and ceiling from the plan layout, so soft shades of its partitions and furniture stay visible where they no longer stand.",
-  "what_we_assumed": "In the other layouts furniture and partitions throw only the soft contact shadows of the screen space pass and the shadow map of the sun, and light passes where a partition of that layout stands. Furniture itself always takes its light from the volume, which knows the walls of the plan layout but no furniture.",
+  "what_is_missing": "The light maps contain the shade of partitions and furniture in the plan layout (floor 1: in its layout open). Offices shown in another layout take the light on walls, floor and ceiling from them. Measured on one office (L04-07, map alone, without live rays), light of the map divided by traced light at 10:30, 17:00 and 21:00: exec 0.89, 0.92, 0.87; clinic 0.87, 0.85, 0.87; open 0.67, 0.75, 0.70; studio 0.64, 0.72, 0.80; empty shell 0.47, 0.53, 0.52. By day the typical place gets 39 % of its light in open, 33 % in studio, 11 % in the empty shell; in clinic it gets 2.7 times too much. A second map per storey is left out on purpose (1 MB of download and about 90 MB of graphics memory per storey).",
+  "what_we_assumed": "On computers the live rays find most of the light in these rooms again (open in the evening 0.94 of the traced light, by day not measured); phones show the map alone. Furniture always takes its light from the volume, which knows the walls of the plan layout but no furniture.",
   "confidence": 0.8
  },
  {
@@ -76,5 +76,11 @@
   "what_is_missing": "No photometric files (IES) of the real luminaires.",
   "what_we_assumed": "Spots and downlights shine as a round lobe with the beam angle of the lamp table and their lumen value, strips, panels, globes and shades shine evenly. The bright rim within one texel of a lamp (5 to 20 cm) is drawn flatter than it is.",
   "confidence": 0.7
+ },
+ {
+  "item": "thin light lines",
+  "what_is_missing": "The light line under the top of the reception desk is an 8.5 mm slit, about one pixel high in the view of the lobby. In the evening the page shows 12 % of its traced light at full-HD density and 3 % at 768 pixels, by day about 32 %; the 30 mm line at the foot 74 % at full-HD density.",
+  "what_we_assumed": "The averaging of bright samples (taa.tune.x = 0.5, src/render/README.md) dims lines thinner than a pixel, so that the edges of lamps stay calm. With 0.02 the line reaches 29 %, but the edges of all lamps get rough, so the value stays. The light the line throws on floor and walls is in the light maps and not concerned.",
+  "confidence": 0.85
  }
 ]

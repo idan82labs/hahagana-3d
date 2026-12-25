@@ -54,13 +54,19 @@ def tyre_rings(k, rings, R, rr, w, kind="car", sg=1, mx=1, angle=38, m="veh_tyre
 def spokes(k, style, rr, w, face, m="veh_alloy", dark="veh_alloy_dark"):
     """wheel disc in the plane x = face (outside = +x)"""
     n, twin, w0, w1, dish = dict(five_twin=(5, .145, .030, .024, .035), ten=(10, 0, .030, .020, .03), seven=(7, 0, .044, .034, .03), five=(5, 0, .078, .060, .025), star=(5, 0, .060, .088, .03), six=(6, 0, .055, .050, .02), turbine=(9, 0, .036, .050, .02), cover=(8, 0, .050, .070, .012))[style]
-    r0, r1 = .052, rr - .012; seg = k.q(5, 1); f = np.linspace(0, 1, seg + 1); r = lerp(r0, r1, f); ww = lerp(w0, w1, f) / 2; x = face - dish * (1 - (2 * f - 1) ** 2 * .5 - .5) - .010 * (1 - f); d = lerp(.040, .026, f); e = np.minimum(.0045, ww * .35); h = .0045; F = np.array([(b * 6 + j, b * 6 + j + 1, b * 6 + j + 7, b * 6 + j, b * 6 + j + 7, b * 6 + j + 6) for b in range(seg) for j in range(5)]).reshape(-1, 3)
+    r0, r1 = .052, rr - .012; r = np.r_[np.linspace(r0, rr - .0172, 5), rr - .0125, rr - .0078] if k.L == 0 else np.array([r0, rr - .0045]); seg = len(r) - 1; f = np.minimum((r - r0) / (r1 - r0), 1); ww = lerp(w0, w1, f) / 2; x = face - dish * (1 - (2 * f - 1) ** 2 * .5 - .5) - .010 * (1 - f); d = lerp(.040, .026, f); e = np.minimum(.0045, ww * .35); h = .0045; F = np.array([(b * 6 + j, b * 6 + j + 1, b * 6 + j + 7, b * 6 + j, b * 6 + j + 7, b * 6 + j + 6) for b in range(seg) for j in range(5)]).reshape(-1, 3)
     for i in range(n):
         for sg in ((-1, 1) if twin else (0,)):
             a = tau * i / n + pi / 2; c = sg * (.012 + twin * f ** 1.1 * r / 2.0) if twin else (.10 * f * f * r if style == "turbine" else 0 * f); turn = lambda q: np.stack([q[..., 0], q[..., 1] * cos(a) + q[..., 2] * sin(a), -q[..., 1] * sin(a) + q[..., 2] * cos(a)], -1)
             if k.L: L = turn(np.stack([np.stack([x + p, c + ww * q, r], -1) for p, q in ((-.01, -1), (0, -.7), (0, .7), (-.01, 1))], 1)); k.grid(L, m, flip=np.cross(L[1, 0] - L[0, 0], L[0, 1] - L[0, 0])[0] < 0, angle=30); continue
             C = np.stack([x, c, r], 1); T = unit(np.gradient(C, axis=0)); Y = np.tile((0., 1., 0.), (seg + 1, 1)); A = unit(Y - T * T[:, 1:2]); X = np.cross(A, T)      # along, across and out of the face; the face stays flat, the bevels carry the change of the normal
-            P = np.stack([C + A * o[:, None] - X * q[:, None] for q, o in ((d, -ww * .72), (0 * d + h, -ww), (0 * d, e - ww), (0 * d, ww - e), (0 * d + h, ww), (d, ww * .72))], 1); g = (ww * .28 / (d - h))[:, None]; N = np.stack([unit(-A - X * g)] * 2 + [unit(X - .10 * A), unit(X + .10 * A)] + [unit(A - X * g)] * 2, 1); k.raw(m, turn(P), turn(N), F)
+            P = np.stack([C + A * o[:, None] - X * q[:, None] for q, o in ((d, -ww * .72), (0 * d + h, -ww), (0 * d, e - ww), (0 * d, ww - e), (0 * d + h, ww), (d, ww * .72))], 1); g = (ww * .28 / (d - h))[:, None]; N = np.stack([unit(-A - X * g)] * 2 + [unit(X - .10 * A), unit(X + .10 * A)] + [unit(A - X * g)] * 2, 1)
+            P[..., 1:] *= (r[:, None] / np.hypot(P[..., 1], P[..., 2]))[..., None]          # every ring concentric with the rim
+            for b, q in ((5, .7), (6, 1)):                                  # the last two rings: the face runs into the inner slope of the rim (profile in wheel()) and takes over its normal, the edges end below its surface
+                u = (r[b] - rr + .018) / .012; rim = w * (.39 + .065 * u); nr = unit(np.array((lerp(.67, .892, u), lerp(-.743, -.452, u))))
+                if b == 6: P[b, 2:4, 0] = rim + .0002; P[b, (1, 4), 0] = rim - .0035
+                N[b, 2:4] = unit(N[b, 2:4] * (1 - q) + q * np.c_[np.full(2, nr[0]), nr[1] * P[b, 2:4, 1:] / r[b]])
+            k.raw(m, turn(P), turn(N), F)
 
 
 def wheel(k, name, x, y, R, w, rim, style="five_twin", drop=.007, seg=None, disc=.155, m="veh_alloy", dual=False, tyre_m="veh_tyre", z=None):
@@ -77,9 +83,9 @@ def wheel(k, name, x, y, R, w, rim, style="five_twin", drop=.007, seg=None, disc
         k.lathe([(rr + .010, w * .425), (rr + .008, w * .462), (rr - .006, w * .455), (rr - .018, w * .39)], m, seg, 50, axis="x"); spokes(k, style, rr, w, face, m)
         with k.ao(.42): k.lathe([(rr - .018, w * .39), (rr - .032, w * .05), (rr - .030, -w * .40)], m, 32, 35, axis="x", tint=(.40, .385, .37))          # barrel: brake dust, hardly any light
         k.lathe([(0, -w * .28), (rr - .03, -w * .28)][::-1], "veh_gap", 14, axis="x")                        # back of the well
-        if disc: k.lathe([(disc, -.02), (disc, .004), (.07, .004)], "veh_disc", 48, 30, axis="x"); a = np.radians(np.linspace(20, 95, 4)); L = [[(x0, r * sin(q), r * cos(q)) for x0, r in ((-.045, disc - .055), (.034, disc - .055), (.040, disc - .02), (.030, disc + .018), (-.045, disc + .018))] for q in a]; k.loft(L, "veh_caliper", angle=30)
-        k.lathe([(.079, face - .045), (.0765, face - .016), (.073, face - .0125), (.036, face - .005), (.030, face + .004)], m, 30, 24, axis="x"); k.lathe([(.031, face + .0035), (.026, face + .0065), (0, face + .0070)], "veh_gloss_black", 20, 35, axis="x")
-        q = pi / 2 + pi / 5 - .14; P = [(x_, (rr - g) * cos(q), (rr - g) * sin(q)) for x_, g in ((w * .30, .024), (w * .30 + .012, .030), (w * .30 + .030, .036))]; k.cyl(P[0], P[1], .0055, "rubber_black", 7, caps=False); k.cyl(P[1], P[2], .0042, "rubber_black", 7)      # valve
+        if disc: k.lathe([(disc, -.02), (disc, .004), (.07, .004)], "veh_disc", 36, 30, axis="x"); a = np.radians(np.linspace(20, 95, 4)); L = [[(x0, r * sin(q), r * cos(q)) for x0, r in ((-.045, disc - .055), (.034, disc - .055), (.040, disc - .02), (.030, disc + .018), (-.045, disc + .018))] for q in a]; k.loft(L, "veh_caliper", angle=30)
+        k.lathe([(.079, face - .045), (.0765, face - .016), (.073, face - .0125), (.036, face - .005), (.030, face + .004)], m, 26, 24, axis="x"); k.lathe([(.031, face + .0035), (.026, face + .0065), (0, face + .0070)], "veh_gloss_black", 20, 35, axis="x")
+        q = dict(six=pi / 2, turbine=1.65).get(style, pi / 2 + pi / 5 - .14); P = [(x_, (rr - g) * cos(q), (rr - g) * sin(q)) for x_, g in ((w * .30, .024), (w * .30 + .012, .030), (w * .30 + .030, .036))]; k.cyl(P[0], P[1], .0055, "rubber_black", 7, caps=False); k.cyl(P[1], P[2], .0042, "rubber_black", 7)      # valve, in the gap between two spokes
         for i in range(5): a = tau * i / 5 + pi / 2 + pi / 5; k.lathe([(.0095, face - .012), (.0095, face - .002), (0, face - .002)], "veh_disc", 6, 30, c=(0, .052 * cos(a), .052 * sin(a)), axis="x")
 
 

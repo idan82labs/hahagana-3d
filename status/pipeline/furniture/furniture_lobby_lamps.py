@@ -101,9 +101,9 @@ def leaf_cloud():
             if q.random() > dens: continue
             c = np.array([x * 2.15, y * .62, -4.15 + w + q.normal(0, .055) + .22 * y]); a = q.uniform(0, 360) if q.random() < .3 else math.degrees(math.atan2(.3 * 3.3 * math.cos(3.3 * x + .6), 2.2)) + q.normal(0, 25); l, wd = q.uniform(.026, .044) * f, q.uniform(.0075, .0115) * f
             V = np.array([[-l, 0, 0], [-.1 * l, -wd, .12 * l], [l, 0, .02 * l], [-.1 * l, wd, .12 * l]]) @ (rotm("z", q.uniform(-35, 35)) @ rotm("y", -a if abs(a) < 90 else a) @ rotm("x", q.uniform(-60, 60))).T + c; k = len(P); P += list(V); F = [[k, k + 1, k + 2], [k, k + 2, k + 3]]; T += F + [t[::-1] for t in F]; i += 1
-            if i % (4, 5, 99)[L] == 0: th.append(V[2])
+            if i % (14, 14, 99)[L] == 0: th.append(V[2])                             # few, and matt: a polished wire a tenth of a pixel wide shows the window or the sun in every tenth pixel, like rain
         P, T = np.array(P), np.array(T); o.append(Piece(P, T, P[T][:, :, [0, 2]], G, 20, ao=1.0))
-        for t in th: o.append(tube([t, (t[0], t[1], -.02)], (.0006, .0010)[L], "steel_brushed", 3, caps=False))
+        for t in th: o.append(tube([t, (t[0], t[1], -.02)], (.0006, .0010)[L], "lobby_chalk", 3, caps=False))
         o.append(cbox((0, 0, -.02), (4.3, .7, .02), "panel_white", (.003, .003, 0)[L], faces="xXyYzZ" if L < 2 else "xXyYz"))
         for p in o: p.ao = 1.0
         return o

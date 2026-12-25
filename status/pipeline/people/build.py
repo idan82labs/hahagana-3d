@@ -190,7 +190,7 @@ def assemble(fig, b, t, P, G, B, sole):
     note("parts"); return M
 
 
-SHARE = {"scarf": 1300, "apron": 650, "top": 2900, "bottom": 2150, "skirt": 1500, "layer": 2300, "head": 1500, "limbs": 420, "hands": 760, "hair": 1000, "shoes": 560, "eyes": 200}
+SHARE = {"scarf": 1500, "apron": 650, "top": 2900, "bottom": 2150, "skirt": 1500, "layer": 2300, "head": 1500, "limbs": 420, "hands": 760, "hair": 1000, "shoes": 560, "eyes": 200}
 CLOSE = {"ponytail01": 740, "short04": 0} # hair that lies on the skull: the triangles it needs at least, so that no gap opens between its strips
 KN = {"scarf": 1.2e-3, "apron": 1.2e-3, "head": 6e-4, "hands": 3e-4, "limbs": 3e-4, "top": 1.2e-3, "bottom": 1.2e-3, "skirt": 1.2e-3, "layer": 1.2e-3}
 
@@ -240,12 +240,12 @@ def beneath(pr, gap, tuck, reach=.022, skin=None):
             if RANK[Q] <= RANK[q] or q in ("bottom", "skirt") and Q == "top" and tuck or q == "shoes" and Q != "bottom": continue
             B = (lim if RANK[q] == 1 else full)[Q]
             if not len(B.f): continue
-            near = skin is not None and q in skin; far_, dip = (.055, .02) if near else (reach, gap)
-            t, u, d = B.closest(r.p, far_); g = __import__("types").SimpleNamespace(x=B.p, f=B.f); m = inner(g, t, u, .007) & (skin[q] if near else True); own = m if near else np.ones(len(r.p), bool); m = m & (B.signed(r.p, far_) > -dip)
+            near = skin is not None and q in skin; far_, dip = (.055, .02) if near else (reach, gap); rim = .002 if Q == "scarf" else .007
+            t, u, d = B.closest(r.p, far_); g = __import__("types").SimpleNamespace(x=B.p, f=B.f); m = inner(g, t, u, rim) & (skin[q] if near else True); own = m if near else np.ones(len(r.p), bool); m = m & (B.signed(r.p, far_) > -dip)
             if m.any(): n = B.at(t[m], u[m], normals(B.p, B.f)); r.p[m] -= (n * (B.signed(r.p[m], far_) + dip)[:, None]).astype(F32)
             if q not in ("bottom", "skirt", "top") and not near: continue
             for _ in range(8 if near else 3): # a large triangle comes through between its corners
-                W = np.array([[.5, .5, 0], [0, .5, .5], [.5, 0, .5], [.34, .33, .33]]); c = np.einsum("sk,fkc->fsc", W, r.p[r.f]).reshape(-1, 3); t, u, d = B.closest(c, far_); e = B.signed(c, far_) + gap * .5; m = inner(g, t, u, .007) & (e > 0)
+                W = np.array([[.5, .5, 0], [0, .5, .5], [.5, 0, .5], [.34, .33, .33]]); c = np.einsum("sk,fkc->fsc", W, r.p[r.f]).reshape(-1, 3); t, u, d = B.closest(c, far_); e = B.signed(c, far_) + gap * .5; m = inner(g, t, u, rim) & (e > 0)
                 if not m.any(): break
                 v = -(B.at(t[m], u[m], normals(B.p, B.f)) * e[m][:, None]); i = np.flatnonzero(m); c = r.f[i // 4][W[i % 4] > 0]; o = np.repeat(np.arange(len(i)), (W[i % 4] > 0).sum(1)); s = np.argsort(np.linalg.norm(v[o], axis=1)); a = np.zeros((len(r.p), 3)); a[c[s]] = v[o][s]; r.p += (a * own[:, None]).astype(F32)
 
@@ -257,9 +257,9 @@ def capped(pr, M, rim=.6):
 
 
 def rings(pr):
-    """neck and wrists, where head, arms and hands are cut apart: every sixth or fifth point of the cut stays at the coarse level, the same ones on both sides. Otherwise each side is reduced on its own and the background shows through"""
+    """neck and wrists, where head, arms and hands are cut apart: every sixth or fifth point of the cut stays at the coarse level, the same ones on both sides. Otherwise each side is reduced on its own and the background shows through. The hem of a scarf keeps every fourth"""
     from scipy.spatial import cKDTree
-    S = {q: r for q, r in pr if q in ("head", "limbs", "hands") and r.lock is not None}; K = [r.p[L[r.lock[L] > 0][::6 if len(L) > 30 else 5]] for q, r in S.items() if q != "limbs" for L in loops(r.f)]
+    S = {q: r for q, r in pr if q in ("head", "limbs", "hands", "scarf") and r.lock is not None}; K = [r.p[L[r.lock[L] > 0][::4 if q == "scarf" else 6 if len(L) > 30 else 5]] for q, r in S.items() if q != "limbs" for L in loops(r.f)]
     if not K: return {}
     K = cKDTree(np.concatenate(K)); return {q: ((K.query(r.p)[0] < 1e-6) & (r.lock > 0)).astype(np.uint8) for q, r in S.items()}
 
@@ -295,11 +295,11 @@ def levels(M, fig):
     det = sum(m.tris for q, m in M if q in ("detail", "small")); M = [(q, m.decimate(max(8, int(m.tris * 1600 / det)), kn=2e-5, border=2.0) if det > 1600 and q in ("detail", "small") and m.tris > 40 else m) for q, m in M]
     ex = sum(m.tris for q, m in M if q not in SHARE); base = sum(min(SHARE[q], m.tris) for q, m in M if q in SHARE); k = min(1.0, (BUDGET[0] - 330 - 230 * sum(q in CLOTH for q, _ in M) - ex) / base)
     for i in range(7): # seams and hems come on top: until the sum fits
-        pr = [(q, (m if q not in SHARE else X.thin(m, int(max(SHARE[q] * k, CLOSE.get(hs, 0) if q == "hair" else 0)), kn=KN.get(q, 6e-4), border=12.0)).copy()) for q, m in M]; capped(pr, M); beneath(pr, .003, tuck); he = [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]; tot = sum(r.tris for _, r in pr) + sum(h.tris for h in he)
+        pr = [(q, (m if q not in SHARE else X.thin(m, int(max(SHARE[q] * k, CLOSE.get(hs, 0) if q == "hair" else 0)), kn=KN.get(q, 6e-4), border=12.0)).copy()) for q, m in M]; capped(pr, M); beneath(pr, .003, tuck); he = [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003, True) if q == "scarf" else ()))]; tot = sum(r.tris for _, r in pr) + sum(h.tris for h in he)
         if tot <= BUDGET[0]: break
         k *= .995 - (tot - BUDGET[0]) / sum(r.tris for q, r in pr if q in SHARE)
     for q, r in pr: a = occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0); r.c[:, 3] = np.maximum(np.clip(.12 + .92 * a, 0, 1), (1 - r.c[:, 3]) * .8) if q not in ("hair", "eyes") else np.clip((.45 if q == "hair" else .62) + .55 * a, 0, 1)
-    A[0] = [r for _, r in pr] + [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003) if q == "scarf" else ()))]
+    A[0] = [r for _, r in pr] + [h for q, r in pr if q in CLOTH for h in X.hems(r, *((.012, .003, True) if q == "scarf" else ()))]
     note("LOD0", {q: r.tris for q, r in pr if q in SHARE}, "share", round(k, 2), sum(m.tris for m in A[0])); k1 = {"scarf": 300, "apron": 150, "helmet": 90, "top": 560, "bottom": 420, "skirt": 300, "layer": 460, "head": 230, "limbs": 160, "hands": 90, "hair": 210, "shoes": 110, "cap": 48}; f = 1.0; cut = rings(pr); own = {q: m.coarse for q, m in M if hasattr(m, "coarse")}
     for r in own.values(): r.c[:, 3] = np.clip(.12 + .92 * occ.ao(r.p + r.n * .003, r.n, rays=64, maxd=.55, ground=0.0), 0, 1)
     for i in range(9):

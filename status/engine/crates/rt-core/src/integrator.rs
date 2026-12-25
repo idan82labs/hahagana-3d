@@ -99,6 +99,19 @@ pub trait Visitor {
     /// `value` = radiance x path throughput (x weights). `bounces` = how often the light was scattered or mirrored between its source and the camera (or the
     /// receiver of `World::irradiance`); 0 = straight from the source, possibly through glass.
     fn light(&mut self, src: Source, bounces: u32, value: Vec3);
+    /// Wants to hear by `lit` how the light of the sky came here? Costs nothing when false
+    #[inline(always)]
+    fn sorts(&self) -> bool {
+        false
+    }
+    /// Called before light from the sky if `sorts`: how much of it was scattered by a matt surface on its way, per colour. The rest is a mirror image
+    #[inline(always)]
+    fn lit(&mut self, _: Vec3) {}
+    /// How much of a sky that a pane mirrors counts as light (0 = as the eye sees it)
+    #[inline(always)]
+    fn pane(&self) -> f32 {
+        0.0
+    }
     #[inline(always)]
     fn first(&mut self, _: &FirstHit) {}
     /// Lets the light baker add what it already knows about a surface
@@ -138,6 +151,18 @@ impl<V: Visitor> Visitor for Receiver<'_, V> {
     #[inline(always)]
     fn light(&mut self, src: Source, bounces: u32, value: Vec3) {
         self.0.light(src, bounces - 1, value * PI);
+    }
+    #[inline(always)]
+    fn sorts(&self) -> bool {
+        self.0.sorts()
+    }
+    #[inline(always)]
+    fn lit(&mut self, share: Vec3) {
+        self.0.lit(share);
+    }
+    #[inline(always)]
+    fn pane(&self) -> f32 {
+        self.0.pane()
     }
     #[inline(always)]
     fn surface(&mut self, c: &Contact) -> Known {
@@ -181,6 +206,8 @@ struct Path {
     splits: u32,
     /// path length from the camera
     total: f32,
+    /// share of what is found next that has been scattered by a matt surface
+    lit: Vec3,
 }
 
 #[inline(always)]
@@ -196,13 +223,13 @@ fn mis(a: f32, b: f32) -> f32 {
 impl World<'_> {
     /// Light arriving along a ray. `spread` = growth of the pixel footprint per metre (texture filtering)
     pub fn trace(&self, ray: Ray, spread: f32, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
-        self.walk(Path { ray, beta: Vec3::ONE, pdf: f32::INFINITY, from: ray.org, from_n: Vec3::ZERO, dist: 0.0, bounces: 0, specular: true, primary: true, width: 0.0, spread, events: 0, mirrored: false, splits: o.split_glass, total: 0.0 }, s, o, v);
+        self.walk(Path { ray, beta: Vec3::ONE, pdf: f32::INFINITY, from: ray.org, from_n: Vec3::ZERO, dist: 0.0, bounces: 0, specular: true, primary: true, width: 0.0, spread, events: 0, mirrored: false, splits: o.split_glass, total: 0.0, lit: Vec3::ZERO }, s, o, v);
     }
     /// One sample of the irradiance (kilolux) on a surface element at `p` with unit normal `n`: the contributions' mean is E, light directly from the
     /// sun, sky or a lamp has `bounces` = 0. `err` = distance by which rays start above the surface.
     pub fn irradiance(&self, p: Vec3, n: Vec3, err: f32, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
         if o.direct_lamps || o.direct_sun || self.env.sampled {
-            let path = Path { ray: Ray::new(p, n), beta: Vec3::ONE, pdf: 0.0, from: p, from_n: n, dist: 0.0, bounces: 0, specular: true, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0 };
+            let path = Path { ray: Ray::new(p, n), beta: Vec3::ONE, pdf: 0.0, from: p, from_n: n, dist: 0.0, bounces: 0, specular: true, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0, lit: Vec3::ONE };
             self.next_event(&Bsdf::lambert(Vec3::ONE, n, n, n), p, p, err, &path, o.direct_sun, s, o, &mut Receiver(&mut *v));
         }
         let u = s.next_2d();
@@ -214,7 +241,7 @@ impl World<'_> {
     pub fn irradiance_towards(&self, p: Vec3, n: Vec3, err: f32, u: Vec2, weight: f32, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
         // a white surface in front of a camera, whose radiance is E / π and whose own scattering does not count
         let Some((d, w, pdf)) = Bsdf::lambert(Vec3::ONE, n, n, n).sample(u, 0.5) else { return };
-        let path = Path { ray: Ray::new(offset_origin(p, n, err), d), beta: w * weight, pdf: pdf / weight, from: p, from_n: n, dist: 0.0, bounces: 1, specular: false, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0 };
+        let path = Path { ray: Ray::new(offset_origin(p, n, err), d), beta: w * weight, pdf: pdf / weight, from: p, from_n: n, dist: 0.0, bounces: 1, specular: false, primary: false, width: 0.0, spread: 0.5, events: 0, mirrored: false, splits: 0, total: 0.0, lit: Vec3::ONE };
         self.walk(path, s, o, &mut Receiver(v));
     }
 
@@ -294,6 +321,7 @@ impl World<'_> {
         let l = self.env.radiance(d);
         if l != Vec3::ZERO {
             let w = if p.pdf == f32::INFINITY { 1.0 } else { mis(p.pdf, self.env.pdf(d)) };
+            v.lit(if p.mirrored { p.lit.max(Vec3::splat(v.pane())) } else { p.lit });
             v.light(Source::Sky(d), p.bounces + p.mirrored as u32, self.limit(p.beta * l * w, p, o));
         }
         for (i, sun) in self.env.suns.iter().enumerate() {
@@ -455,6 +483,9 @@ impl World<'_> {
         let (u, uc) = (s.next_2d(), s.next_1d());
         let Some((d, w, pdf)) = b.sample(u, uc) else { return false };
         p.beta *= w;
+        if v.sorts() {
+            p.lit = matt_share(&b, d, w * pdf, p.lit);
+        }
         if p.bounces >= o.rr_start {
             let k = max3(p.beta).clamp(0.05, 0.97);
             if s.next_1d() >= k {
@@ -481,7 +512,7 @@ impl World<'_> {
     #[inline]
     #[allow(clippy::too_many_arguments)]
     fn next_event(&self, b: &Bsdf, p: Vec3, shadow_p: Vec3, err: f32, path: &Path, sunlight: bool, s: &mut Sampler, o: &Options, v: &mut impl Visitor) {
-        const NONE: Candidate = Candidate { src: Source::Sun(0), dir: Vec3::ZERO, dist: 0.0, c: Vec3::ZERO, mirror: None };
+        const NONE: Candidate = Candidate { src: Source::Sun(0), dir: Vec3::ZERO, dist: 0.0, c: Vec3::ZERO, mirror: None, lit: Vec3::ZERO };
         let n = if b.is_translucent() { Vec3::ZERO } else { b.normal() };
         let ng = b.geometric_normal();
         let all = path.bounces < o.full_nee;
@@ -499,7 +530,7 @@ impl World<'_> {
                     let d = sun.sample(u);
                     let (f, pb) = b.eval(d);
                     if f != Vec3::ZERO {
-                        let x = Candidate { src: Source::Sun(i as u32), dir: d, dist: f32::INFINITY, c: f * sun.radiance * (mis(sun.pdf(), pb) * sun.solid_angle() * pick), mirror: None };
+                        let x = Candidate { src: Source::Sun(i as u32), dir: d, dist: f32::INFINITY, c: f * sun.radiance * (mis(sun.pdf(), pb) * sun.solid_angle() * pick), mirror: None, lit: Vec3::ZERO };
                         if each {
                             self.shoot(&x, 1.0, p, shadow_p, ng, err, path, o, v);
                         } else {
@@ -525,7 +556,7 @@ impl World<'_> {
                             continue;
                         }
                         let w = sun.solid_angle() * pick * if all { 1.0 } else { m.len() as f32 };
-                        let x = Candidate { src: Source::Sun(i as u32), dir: d, dist: f32::INFINITY, c: e * sun.radiance * f.glass.rt(c, true).0 * w, mirror: Some((j as u32, ds)) };
+                        let x = Candidate { src: Source::Sun(i as u32), dir: d, dist: f32::INFINITY, c: e * sun.radiance * f.glass.rt(c, true).0 * w, mirror: Some((j as u32, ds)), lit: Vec3::ZERO };
                         if all {
                             self.shoot(&x, 1.0, p, shadow_p, ng, err, path, o, v);
                         } else {
@@ -540,7 +571,8 @@ impl World<'_> {
             let (d, pl) = self.env.sample(s.next_2d());
             let (f, pb) = b.eval(d);
             if f != Vec3::ZERO && pl > 0.0 {
-                cand[1] = Candidate { src: Source::Sky(d), dir: d, dist: f32::INFINITY, c: f * self.env.radiance(d) * (mis(pl, pb) / pl), mirror: None };
+                let lit = if v.sorts() { matt_share(b, d, f, path.lit) } else { Vec3::ZERO };
+                cand[1] = Candidate { src: Source::Sky(d), dir: d, dist: f32::INFINITY, c: f * self.env.radiance(d) * (mis(pl, pb) / pl), mirror: None, lit };
             }
         }
         // --- lamps
@@ -551,7 +583,7 @@ impl World<'_> {
                 let (f, pb) = b.eval(l.dir);
                 if f != Vec3::ZERO {
                     let q = &self.lights.list[l.light as usize];
-                    cand[2] = Candidate { src: Source::Lamp { channel: q.channel, office: q.office }, dir: l.dir, dist: l.dist, c: f * l.radiance * (mis(l.pdf, pb) / l.pdf), mirror: None };
+                    cand[2] = Candidate { src: Source::Lamp { channel: q.channel, office: q.office }, dir: l.dir, dist: l.dist, c: f * l.radiance * (mis(l.pdf, pb) / l.pdf), mirror: None, lit: Vec3::ZERO };
                 }
             }
         }
@@ -605,6 +637,7 @@ impl World<'_> {
         };
         let tr = self.scene.transmittance(&ray);
         if tr != Vec3::ZERO {
+            v.lit(c.lit);
             v.light(c.src, path.bounces + 1, self.limit(path.beta * c.c * tr * k, path, o));
         }
     }
@@ -620,4 +653,10 @@ struct Candidate {
     c: Vec3,
     /// façade of `Scene::mirrors` in which the sun is seen, and the direction from there to the sun
     mirror: Option<(u32, Vec3)>,
+    lit: Vec3,
+}
+/// How much of the light from `d` has been scattered by a matt surface once it leaves this one, if `lit` of what is mirrored was before: `f` = value of the whole surface
+fn matt_share(b: &Bsdf, d: Vec3, f: Vec3, lit: Vec3) -> Vec3 {
+    let part = Vec3::select(f.cmpgt(Vec3::ZERO), b.diffuse_part(d) / f.max(Vec3::splat(1e-20)), Vec3::ZERO).clamp(Vec3::ZERO, Vec3::ONE);
+    part + (Vec3::ONE - part) * lit.max(Vec3::splat(b.dull()))
 }

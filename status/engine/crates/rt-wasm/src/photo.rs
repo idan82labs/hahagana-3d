@@ -97,6 +97,11 @@ const LANES: usize = 19;
 struct Shot<'a> {
     env: &'a Env,
     far: Option<&'a Far>,
+    /// the sky as a source of light, if it differs from the visible one; share of the light found next that goes by it
+    lamp: Option<&'a Far>,
+    lit: Vec3,
+    /// how much of it panes mirror: all by day, nothing after sunset
+    pane: f32,
     /// keep the directly visible sky apart
     split: bool,
     sum: Vec3,
@@ -109,6 +114,18 @@ struct Shot<'a> {
 }
 impl Visitor for Shot<'_> {
     #[inline(always)]
+    fn sorts(&self) -> bool {
+        self.lamp.is_some()
+    }
+    #[inline(always)]
+    fn pane(&self) -> f32 {
+        self.pane
+    }
+    #[inline(always)]
+    fn lit(&mut self, share: Vec3) {
+        self.lit = share;
+    }
+    #[inline(always)]
     fn light(&mut self, src: Source, bounces: u32, v: Vec3) {
         match src {
             Source::Sky(d) => {
@@ -116,7 +133,7 @@ impl Visitor for Shot<'_> {
                 if let Some(f) = self.far {
                     // the integrator works with a coarse table of the sky; put the sharp picture in its place
                     let share = v / self.env.radiance(d).max(Vec3::splat(1e-12));
-                    if direct { self.back += share } else { self.sum += share * f.at(d) }
+                    if direct { self.back += share } else { self.sum += share * match self.lamp { Some(l) => f.at(d) * (Vec3::ONE - self.lit) + l.at(d) * self.lit, None => f.at(d) } }
                 } else if direct {
                     self.back += v / self.env.radiance(d).max(Vec3::splat(1e-12));
                 } else {
@@ -153,6 +170,8 @@ pub struct Tracer {
     lights: Lights,
     env: Env,
     far: Option<Far>,
+    lamp: Option<Far>,
+    pane: f32,
     cam: Camera,
     film: Film,
     options: Options,
@@ -173,6 +192,8 @@ impl Tracer {
             lights: Lights::from_list(vec![]),
             env: Env::at_time(12.65, EnvOptions { height: 64, ..Default::default() }),
             far: None,
+            lamp: None,
+            pane: 0.0,
             cam: Camera::look_at(Vec3::ZERO, Vec3::NEG_Z, 50.0, 1, 1),
             film: Film::new(1, 1),
             options: Options::default(),
@@ -252,6 +273,15 @@ impl Tracer {
         }
         Ok(())
     }
+    /// The sky as surfaces are lit by it (same layout, any size), after `set_sky`; pane: how much of it panes mirror instead of the visible one (0..1)
+    pub fn set_lamp_sky(&mut self, w: usize, h: usize, px: &[u32], scale: f32, pane: f32) -> Res<()> {
+        if px.len() != w * h || w < 2 || h < 2 {
+            return Err(err("wrong number of pixels"));
+        }
+        self.lamp = Some(Far { w, h, px: px.to_vec(), scale });
+        self.pane = pane;
+        Ok(())
+    }
     /// Sky, clouds and skyline as one picture (see `Far`), its scale, and the sun: direction towards it and illuminance in kilolux (0 = none)
     pub fn set_sky(&mut self, w: usize, h: usize, px: &[u32], scale: f32, sun_dir: &[f32], sun_e: &[f32]) -> Res<()> {
         if px.len() != w * h || w < 2 || h < 2 {
@@ -263,6 +293,7 @@ impl Tracer {
         const ROWS: usize = 256;
         self.env = Env::new(&|d: Vec3| far.mean(d, PI / ROWS as f32), suns, EnvOptions { height: ROWS, below_horizon: 0.3, compensate: true });
         self.far = Some(far);
+        self.lamp = None;
         Ok(())
     }
     /// Dimmers 0..1 of the eight lamp channels and of every office
@@ -303,7 +334,7 @@ impl Tracer {
                 for i in first..first + count {
                     let mut q = Sampler::pixel(x, y, i, log2_spp, div);
                     let (u, l) = (q.next_2d(), if cam.aperture > 0.0 { q.next_2d() } else { Vec2::ZERO });
-                    let mut r = Shot { env: &self.env, far: self.far.as_ref(), split: self.split, sum: Vec3::ZERO, back: Vec3::ZERO, albedo: Vec3::ZERO, normal: Vec3::ZERO, dist: 0.0, best: -1.0, direct: false };
+                    let mut r = Shot { env: &self.env, far: self.far.as_ref(), lamp: self.lamp.as_ref(), lit: Vec3::ZERO, pane: self.pane, split: self.split, sum: Vec3::ZERO, back: Vec3::ZERO, albedo: Vec3::ZERO, normal: Vec3::ZERO, dist: 0.0, best: -1.0, direct: false };
                     world.trace(cam.ray(x, y, u, l), spread, &mut q, &self.options, &mut r);
                     let mut add = |k: usize, v: Vec3| {
                         p[k] += v.x;

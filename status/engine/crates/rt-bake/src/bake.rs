@@ -68,6 +68,8 @@ pub struct Stage {
     pub white: [Vec3; 3],
     /// with the furniture of the layout the offices open with
     pub furnished: bool,
+    /// an office opens with another layout than that of the map: its partitions stand in the scene, but have no place in the map
+    pub other: bool,
     /// fingerprints of the storey and of everything around it: geometry, colours, lamps relative to the main lamps
     pub print: [u64; 2],
     pub warnings: Vec<String>,
@@ -111,6 +113,7 @@ impl Stage {
         p.use_drafts(geo)?;
         // the storey itself: all files with a place in the atlas
         p.lightmaps = true;
+        let mut other = false;
         for f in &atlas.files {
             if f.variant.as_deref().is_none_or(|v| v == variant) {
                 let path = p.file(&f.path);
@@ -120,7 +123,21 @@ impl Stage {
                 if f.id.is_some() && atlas::layout_id(&path, &atlas.level) != f.id {
                     return Err(format!("{}: changed since the atlas was made, run pipeline/bake/unwrap.py {}", path.display(), atlas.level));
                 }
-                p.add_storey_parts(&f.path, list[me].2, &f.nodes, &[])?;
+                // L04-07/plan/glass -> L04-07/open/glass
+                let moved = |n: &String| {
+                    let (id, rest) = n.split_once('/').filter(|_| f.variant.is_some())?;
+                    let (l, part) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+                    (l != p.layout(id)).then(|| format!("{id}/{}{part}", p.layout(id)))
+                };
+                let (same, new): (Vec<String>, Vec<String>) = (f.nodes.iter().filter(|n| moved(n).is_none()).cloned().collect(), f.nodes.iter().filter_map(moved).collect());
+                if !same.is_empty() || new.is_empty() {
+                    p.add_storey_parts(&f.path, list[me].2, &same, &[])?;
+                }
+                if !new.is_empty() {
+                    (p.lightmaps, other) = (false, true);
+                    p.add_storey_parts(&f.path, list[me].2, &new, &[])?;
+                    p.lightmaps = true;
+                }
             }
         }
         p.lightmaps = false;
@@ -228,7 +245,7 @@ impl Stage {
         let mut print = fingerprints(&scene, &white, &group);
         print[0] = hash(print[0], placed.as_bytes());
         let shine = shine::Lamps::new(&shine::open(&scene, &lights.list), &group, &white);
-        Ok(Stage { scene, lights, lamps: shine, env, sun_tint: g / luminance(g), group, white, furnished: furniture && (single || !placed.is_empty()), print, warnings: p.warnings })
+        Ok(Stage { scene, lights, lamps: shine, env, sun_tint: g / luminance(g), group, white, furnished: furniture && (single || !placed.is_empty()), other, print, warnings: p.warnings })
     }
     pub fn world(&self) -> World<'_> {
         World { scene: &self.scene, lights: &self.lights, env: &self.env }
@@ -938,6 +955,7 @@ rt-bake finish  --work DIR --out DIR  noise filter, seams, compact files .lm   -
                 --materials FILE  table with the lamps, if not data/materials.json  --filter (only the noise filter)  --scale NOTE (limits not below those of earlier maps)
 rt-bake pack    --work DIR --out DIR  joins all finished storeys: volume.bin and manifest.json. Runs again in a second after a lamp row of data/materials.json has changed (finish too)
 rt-bake check   --bake DIR  finished maps against light traced from scratch, by channel, room and time of day   --texels 24 (per room)  --spp 1024  --rooms a,b  --list (worst texels)
+                other layouts: a copy of status/ (STATUS_DIR) whose data/offices.json opens the office with them; places that are not there are left out  --map B (map of the other variant)
 rt-bake test    plausible? Coarse map with few samples (two minutes) against the maps the app has: light and contrast of the lamps and of the day, by surface (--all: by room)
                 --against DIR (finished files to compare with)  --against-atlas DIR (their atlas)  --files DIR (test these finished files instead of a coarse map)  --cache-spp 8
 rt-bake view    --bake DIR --cam x,y,z --look x,y,z --fov 60 --time 10.5  picture lit by the finished files only   --lamps on|off  --light (no colours)  --res low  --truth 64 (compare with traced light)
@@ -1327,15 +1345,23 @@ pub fn check(args: &Args) -> Result<(), String> {
     threads(args)?;
     let (mut a, variant, k) = load(args)?;
     let size = a.size >> k;
-    let maps = Baked::load(Path::new(args.text("bake").ok_or("--bake folder with manifest.json")?), &a.level, &variant, "high")?;
+    // --map B: the map of the other variant against the light in this one
+    let maps = Baked::load(Path::new(args.text("bake").ok_or("--bake folder with manifest.json")?), &a.level, args.text("map").unwrap_or(&variant), "high")?;
     let st = Stage::new(&a, &variant, args.text("geo").map(Path::new), !args.flag("empty"))?;
     hide_buried(&mut a, &st.scene);
     let nothing = Map { size: 1, ch: 7, px: vec![0.0; 7], ok: vec![false] };
     let outside = Outside { lo: Vec3::ZERO, hi: Vec3::ZERO, cells: HashMap::new(), points: vec![], seen: vec![], e: vec![] };
     let (each, spp): (usize, u32) = (args.or("texels", 24)?, args.or("spp", 1024)?);
     let mut rooms: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    // with another layout some surfaces of the map are not there
+    let there = |x: usize, y: usize| -> bool {
+        let Some((q, f)) = (0..1usize << (2 * k)).find_map(|q| a.face_at((x << k) + (q & ((1 << k) - 1)), (y << k) + (q >> k)).map(|f| (q, f))) else { return false };
+        let p = f.o + f.u * (((x << k) + (q & ((1 << k) - 1))) as f32 + 0.5) + f.v * (((y << k) + (q >> k)) as f32 + 0.5);
+        let h = st.scene.closest(&Ray::new(p + f.n * 0.03, -f.n));
+        h.is_hit() && h.t < 0.05 && st.scene.lightmap_uv(h.inst, h.prim, st.scene.surface(&h).bary).is_some()
+    };
     for i in 0..size * size {
-        if a.cells(i % size, i / size, k) >= 8 << (2 * k) {
+        if a.cells(i % size, i / size, k) >= 8 << (2 * k) && (!st.other || there(i % size, i / size)) {
             rooms.entry(a.charts[a.chart_of_block(i % size, i / size, k).unwrap() as usize].room.clone()).or_default().push(i);
         }
     }
