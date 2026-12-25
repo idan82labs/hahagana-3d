@@ -1,0 +1,17 @@
+[
+["values at first", "__PROBE()", 6000],
+["dusk", "1", 14000],
+["values later", "__PROBE()", 3000],
+["view hdr", "__STATUS.pipeline.setView('hdr'), 1", 6000],
+["view history", "__STATUS.pipeline.setView('raw'), 1", 6000],
+["view bloom", "__STATUS.pipeline.setView('bloom'), 1", 6000],
+["view normal", "__STATUS.pipeline.setView('normal'), 1", 6000],
+["view depth", "__STATUS.pipeline.setView('depth'), 1", 6000],
+["view ao", "__STATUS.pipeline.setView('ao'), 1", 6000],
+["view log", "__STATUS.pipeline.setView('log'), 1", 6000],
+["day", "__STATUS.pipeline.setView(''), __STATUS.store.set({time:15.5}), 1", 16000],
+["values by day", "__PROBE()", 3000],
+["lobby", "__STATUS.nav.goShot('lobby'), 1", 22000],
+["values in the lobby", "__PROBE()", 3000],
+["office L04-07", "__STATUS.store.set({level:'L04',cutaway:null}), __STATUS.nav.enterOffice('L04-07'), 1", 20000]
+]

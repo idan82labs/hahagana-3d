@@ -1,4 +1,7 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 3: textures of 1024 px for colours and 512 px for the rest, 16 bit shadows, uploads wait for the graphics process
-full level on macos-26 | | --seconds 150 | macos-26
-full level on macos-15 | | --seconds 150 | macos-15
+# round 4: why the picture is burnt out and the graphics process ends: values and targets of every pass, with and without the switches that Apple's graphics treat differently
+look as it is | | --walk look.json --limit 840 | macos-26
+look with plain depth | revz=0&md=0 | --walk look.json --limit 840 | macos-26
+look on the light level | q=low | --walk look.json --limit 840 | macos-26
+walk without waiting | brake=0 | --limit 840 | macos-26
+walk as it is | | --limit 840 | macos-26

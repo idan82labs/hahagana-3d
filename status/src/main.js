@@ -24,7 +24,7 @@ const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.erro
 async function main() {
   const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas); if (tight) without('people'); if (broke > 2) without('far');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') || Q.has('cam') });
-  if (lean) brake(renderer.getContext()); renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
+  if (lean && Q.get('brake') !== '0') brake(renderer.getContext()); renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   const assets = createAssets(renderer);
   const [levels, shots, matDefs, offices, frameDef] = await Promise.all([assets.json('data/levels.json'), assets.json('data/shots.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json')]);
   const tier = Q.get('q') || (!broke && saved('status.quality')) || 'auto', autoTier = guessTier(renderer.getContext()); let qNow = null; // one object per tier: modules ask for it many times per frame
