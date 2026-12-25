@@ -34,7 +34,7 @@ export function qualityPanel(app, S) {
   const rays = segmented({ label: t('rays'), cls: 'wide rays', options: RAYS.map(id => ({ id, label: t(`rays.${id}`) })), value: store.get('rays'), onpick: v => { store.set({ rays: v }); mem.set('status.rays', v); } }), about = h('p.hint.one');
   const paths = ctx.gpu?.state && segmented({ label: t('paths'), cls: 'wide paths', options: ['auto', 'off'].map(id => ({ id, label: t(`paths.${id}`) })), value: store.get('paths'), onpick: v => { store.set({ paths: v }); mem.set('status.paths', v); } }), light = h('p.hint.one'); // phones have no ctx.gpu
   const mark = () => {
-    const q = store.get('quality'), r = store.get('rays'), tier = ctx.quality?.name || 'high'; for (const [k, b] of rows) b.checked = k === q; now.textContent = t('q.autoNow', { q: name(tier) });
+    const q = store.get('quality'), r = store.get('rays'), tier = ctx.quality?.name || 'high'; for (const [k, b] of rows) b.checked = k === q; now.textContent = t('q.autoNow', { q: phone && ctx.broke && tier === 'medium' ? t('q.medium') : name(tier) });
     about.textContent = t(!ctx.rtfx?.stats ? 'rays.none' : r !== 'off' && tier === 'low' && !ui.get('traced') ? 'rays.low' : `rays.${r}Hint`); if (paths) light.textContent = pathsLine(ctx);
   };
   S.on(store, 'quality', mark); S.on(store, 'rays', v => { rays.set(v); mark(); measure(); }); S.on(ui, 'traced', () => measure()); if (paths) S.on(store, 'paths', v => { paths.set(v); mark(); }); mark();

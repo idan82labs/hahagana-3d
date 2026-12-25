@@ -4,7 +4,8 @@
 // 1024 px on medium too: 2.8 MB per set. Only a GPU without either of them pays 4.2 MB and gets arh in 512 px on medium.
 // Every set is there from the first picture on with 128 px (assets/tex_lo) and gets its full files afterwards, nearest first. Sets without any file keep layer -1 in the material table (flat colour);
 // a file whose format differs is transcoded again to the format of the array.
-// A release keeps the level of 1024 px in a file of its own, <map>.hi.ktx2; <map>.ktx2 then begins with 512 px (tools/release.mjs). Phones, whose arrays end there, do without the first one.
+// A release keeps the level of 1024 px in a file of its own, <map>.hi.ktx2; <map>.ktx2 then begins with 512 px (tools/release.mjs). Phones take 1024 px for the colours, which carry what one reads as sharpness, and 512 px
+// for the slopes and arh: 108 instead of 246 MB for all sets.
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { G } from './globals.js';
@@ -33,7 +34,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   const blockBytes = f => ([THREE.RGB_ETC2_Format, THREE.RGB_ETC1_Format, THREE.RGBA_S3TC_DXT1_Format, THREE.RGB_S3TC_DXT1_Format].includes(f) ? 8 : 16);
   const internal = (f, srgb) => (f === THREE.RGBAFormat ? (srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8) : utils.convert(f, srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace));
   /** most texels a side that this tier spends on a map */
-  const limit = (k, format) => Math.min(ctx.quality.texSize || 1024, format === THREE.RGBAFormat || (k === 'arh' && blockBytes(format) > 8 && ctx.quality.name === 'medium') ? 512 : 4096);
+  const limit = (k, format) => Math.min(ctx.quality.texSize || 1024, format === THREE.RGBAFormat || (lean && k !== 'albedo') || (k === 'arh' && blockBytes(format) > 8 && ctx.quality.name === 'medium') ? 512 : 4096);
   function allocate(a, k, format, size) {
     a.format = format; a.size = size; a.levels = Math.floor(Math.log2(size)) + 1; a.gl = gl.createTexture(); const T = gl.TEXTURE_2D_ARRAY, S = renderer.state;
     S.activeTexture(gl.TEXTURE0); S.bindTexture(T, a.gl); gl.texStorage3D(T, a.levels, internal(format, k === 'albedo'), size, size, Math.max(1, order.length));
@@ -74,7 +75,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
 
   // ---------------------------------------------------------------- stage 2: the full files, one set after the other
   async function loadOne(set, k) {
-    const mine = life, a = arrays[k], path = `assets/tex/${set}/${k}`, [t, hi] = await Promise.all([fetchMap(k, path + '.ktx2'), packs && (a.gl ? a.size : ctx.quality.texSize || 1024) > 512 ? fetchMap(k, path + '.hi.ktx2').catch(e => { if (e?.status === 404) return null; throw e; }) : null]), M = t.mipmaps; if (mine !== life) return false;
+    const mine = life, a = arrays[k], path = `assets/tex/${set}/${k}`, [t, hi] = await Promise.all([fetchMap(k, path + '.ktx2'), packs && (a.gl ? a.size : limit(k, 0)) > 512 ? fetchMap(k, path + '.hi.ktx2').catch(e => { if (e?.status === 404) return null; throw e; }) : null]), M = t.mipmaps; if (mine !== life) return false;
     if (hi) { M.unshift(...hi.mipmaps.filter(m => m.width > M[0].width)); hi.dispose(); }
     if (!a.gl) { const max = limit(k, t.format); allocate(a, k, t.format, Math.min(1024, max)); }
     const w = M[0].width, short = w * 2 === a.size && w === 512; if (t.format !== a.format || w !== M[0].height || !(short || M.some(m => m.width === a.size))) throw new Error(`is ${w} x ${M[0].height}, expected a square of at least ${a.size}`);

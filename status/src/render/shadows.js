@@ -5,6 +5,10 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { COMMON } from './glsl/common.glsl.js';
+import { lean } from '../core/quality.js';
+
+// Phones keep the depth in 16 bits (19 instead of 38 MB): one step is then up to 8 mm along the light, and the surface that asks stands off by that much more
+const STEP = lean ? 1.2e-5 : 0;
 
 export const SHADOWS = /* glsl */`
 #ifndef SHADOWS_GLSL
@@ -21,7 +25,7 @@ float cascadeShadow(vec3 wpos, vec3 n) {
   for (; c < 4; c++) {
     if (c >= uShadowCount) return 1.;
     if (uShadowBox[c].z < .5) continue;
-    texel = uShadowTexel[c]; vec3 p = wpos + n * (texel * (.35 + 1.15 * sinT)) + uSunDir * (.002 + texel * .25);
+    texel = uShadowTexel[c]; vec3 p = wpos + n * (texel * (.35 + 1.15 * sinT)) + uSunDir * (.002 + texel * .25${STEP ? ` + uShadowBox[c].y * ${STEP}` : ''});
     q = (uShadowMat[c] * vec4(p, 1.)).xyz; vec2 a = abs(q.xy - .5); edge = .5 - max(a.x, a.y);
     float band = c == uShadowCount - 1 ? 0. : .04 * rnd.x; // stochastic cross-fade into the next cascade
     if (edge > .012 + band && q.z > 0. && q.z < 1.) break;
@@ -33,7 +37,7 @@ float cascadeShadow(vec3 wpos, vec3 n) {
   float phi = rnd.y * TAU, t = uClipFar > .5 ? q.z : 1. - q.z, maxR = clamp(ext * .02, .12, .9);
   float coarse = max(1. - smoothstep(.15, .5, nl), smoothstep(.6, 1.6, texel / max(distance(wpos, uCamPos) * uPixelAngle, 1e-6))), radius = texel * mix(1.25, max(uShadowPar.w, 1.25), coarse); // where a texel is larger than a pixel, or the sun only grazes the wall, the steps of the map would be seen: filter wider
   if (uShadowPar.w > 0.) { // blocker search
-    float sum = 0., cnt = 0.; ivec2 asz = textureSize(uShadowAux, 0).xy; float bias = (texel * 4. * (length(slope) * range + .5)) / range;
+    float sum = 0., cnt = 0.; ivec2 asz = textureSize(uShadowAux, 0).xy; float bias = (texel * 4. * (length(slope) * range + .5)) / range${STEP ? ` + ${STEP * 1.5}` : ''};
     for (int i = 0; i < 6; i++) { vec2 o = vogelDisc(i, 6, phi) * maxR; vec2 u = q.xy + o / ext; if (any(greaterThan(abs(u - .5), vec2(.499)))) continue; float d = t + dot(o, slope) * sgn - texelFetch(uShadowAux, ivec3(u * vec2(asz), c), 0).r; if (d > bias) { sum += d; cnt += 1.; } } // distance above the plane of the receiver, so that a slanted wall does not take itself for a blocker; beyond the map (small ones, near by) nothing is known
     if (cnt > 0.) radius = clamp(sum / cnt * range * uShadowPar.x, radius, maxR);
   } else radius = texel * (1.5 + coarse);
@@ -123,7 +127,7 @@ export function createShadows(gfx, opts = {}) {
       const list = []; for (let i = 0; i < n; i++) { const f = gl.createFramebuffer(); st.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTextureLayer(gl.FRAMEBUFFER, attach, t, 0, i); if (attach === gl.DEPTH_ATTACHMENT) { gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); } list.push(f); }
       st.bindFramebuffer(gl.FRAMEBUFFER, null); return [t, list];
     };
-    [tex, fbs] = make(s, gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, gl.FLOAT, gl.DEPTH_ATTACHMENT); compare(true);
+    [tex, fbs] = make(s, lean ? gl.DEPTH_COMPONENT16 : gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, lean ? gl.UNSIGNED_SHORT : gl.FLOAT, gl.DEPTH_ATTACHMENT); compare(true);
     [auxTex, auxFbs] = make(s >> 2, aux32 ? gl.R32F : gl.R16F, gl.RED, aux32 ? gl.FLOAT : gl.HALF_FLOAT, gl.COLOR_ATTACHMENT0);
     rts = fbs.map(f => extRT(s, f)); auxRts = auxFbs.map(f => extRT(s >> 2, f));
     ext = new THREE.ExternalTexture(tex); auxExt = new THREE.ExternalTexture(auxTex); ext.isDataArrayTexture = auxExt.isDataArrayTexture = true;

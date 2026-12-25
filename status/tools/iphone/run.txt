@@ -1,3 +1,4 @@
-# one job per line: name | parameters of the page | options of measure.mjs
-# round 1
-full level | | --seconds 150
+# one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
+# round 2: textures of 1024 px for colours and 512 px for the rest, 16 bit shadows, uploads wait for the graphics process
+full level on macos-26 | | --seconds 150 | macos-26
+full level on macos-15 | | --seconds 150 | macos-15

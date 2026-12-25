@@ -5,15 +5,16 @@ const ls = { getItem: k => { if (blocked) throw new Error('blocked'); return sto
 const doc = { hidden: false, addEventListener: (t, f) => (on['doc:' + t] ||= []).push(f) };
 let state = null; const put = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 put('location', { search: '?lean=1', reload: () => reloads++ }); put('localStorage', ls); put('document', doc); put('history', { get state() { return state; }, replaceState(s) { state = s; } }); put('addEventListener', (t, f) => (on[t] ||= []).push(f)); put('setInterval', () => 1); put('clearInterval', () => {});
-let n = 0; async function visit() { for (const k of Object.keys(on)) delete on[k]; n++; const q = await import(`../quality.js`), g = await import(`../guard.js?v=${n}`); q.TIERS.low.texSize = 512; q.TIERS.low.px = 1.3; const level = g.begin(); return { g, level, tier: q.TIERS.low, tight: q.tight, whole: 'medium' in q.TIERS, first: q.guessTier({ getExtension: () => null }), ended: g.ended, bye: () => on.pagehide.forEach(f => f()) }; }
+let n = 0; async function visit() { for (const k of Object.keys(on)) delete on[k]; n++; const q = await import(`../quality.js`), g = await import(`../guard.js?v=${n}`); q.TIERS.low.texSize = 512; q.TIERS.low.px = 1.3; q.TIERS.medium ??= {}; Object.assign(q.TIERS.medium, { texSize: 1024 }); const level = g.begin(); return { g, level, tier: q.TIERS.low, full: q.TIERS.medium, tight: q.tight, whole: 'medium' in q.TIERS, first: q.guessTier({ getExtension: () => null }), ended: g.ended, bye: () => on.pagehide.forEach(f => f()) }; }
 let done = 0; const ok = (a, b, what) => { assert.deepEqual(a, b, what); console.log('  ok   ', what); done++; };
 
 let v = await visit(); ok([v.level, v.ended, v.tight, v.first], [0, null, false, 'medium'], 'first visit: everything, no notice'); v.g.step('far'); v.bye(); ok(store.size, 0, 'a normal goodbye leaves nothing behind');
 v = await visit(); ok(v.level, 0, 'the visit after it is a full one'); v.g.step('far'); clock += 40e3; // breaks off: no goodbye
-v = await visit(); ok([v.level, v.ended.at, v.tight, v.whole, v.first, v.tier.texSize], [1, 'far', true, false, 'low', 512], 'after a break: lighter, and it knows where'); v.g.step('L04'); clock += 30e3; // breaks off again
-v = await visit(); ok([v.level, v.ended.at, v.tier.texSize], [2, 'L04', 256], 'after the second one: lighter still, and without the distance'); clock += 60e3; v.g.step('outside'); // and again
-v = await visit(); ok(v.level, 2, 'it does not go further than that'); v.bye();
-clock += 5 * 3600e3; v = await visit(); ok([v.level, v.ended], [2, null], 'hours later: what held is kept, without a complaint'); v.bye();
+v = await visit(); ok([v.level, v.ended.at, v.tight, v.whole, v.first, v.full.texSize], [1, 'far', false, true, 'medium', 512], 'after a break: the same with smaller textures, and it knows where'); v.g.step('L04'); clock += 30e3; // breaks off again
+v = await visit(); ok([v.level, v.ended.at, v.tight, v.whole, v.first, v.tier.texSize], [2, 'L04', true, false, 'low', 512], 'after the second one: the light version'); clock += 60e3; v.g.step('outside'); // and again
+v = await visit(); ok([v.level, v.ended.at, v.tier.texSize], [3, 'outside', 256], 'after the third one: lighter still, and without the distance'); clock += 60e3; v.g.step('outside'); // and again
+v = await visit(); ok(v.level, 3, 'it does not go further than that'); v.bye();
+clock += 5 * 3600e3; v = await visit(); ok([v.level, v.ended], [3, null], 'hours later: what held is kept, without a complaint'); v.bye();
 v = await visit(); v.g.full(); ok([store.size, reloads], [0, 1], 'the visitor asks for the full version: everything forgotten, page starts again');
 v = await visit(); ok(v.level, 0, 'and it is the full one'); clock += 3600e3; // killed by hand an hour later
 v = await visit(); ok(v.level, 0, 'a mark that is an hour old counts for nothing'); clock += 5e3; v = await visit(); ok(v.level, 1, 'one of five seconds does'); v.bye();

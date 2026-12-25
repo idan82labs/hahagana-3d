@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createStore, DEFAULTS } from './core/store.js';
 import { createAssets } from './core/assets.js';
 import { TIERS, guessTier, lean, tight } from './core/quality.js';
-import * as guard from './core/guard.js';
+import * as guard from './core/guard.js'; import { brake } from './core/brake.js';
 import { createResolution, canvasSize } from './core/resolution.js';
 import * as frames from './core/frames.js';
 import { G } from './render/globals.js';
@@ -22,9 +22,9 @@ const boot = document.getElementById('boot'), problems = (window.__PROBLEMS = []
 const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.error(`[${k}]`, e?.stack || e); };
 
 async function main() {
-  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas); if (tight) without('people'); if (broke > 1) without('far');
+  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas); if (tight) without('people'); if (broke > 2) without('far');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') || Q.has('cam') });
-  renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
+  if (lean) brake(renderer.getContext()); renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   const assets = createAssets(renderer);
   const [levels, shots, matDefs, offices, frameDef] = await Promise.all([assets.json('data/levels.json'), assets.json('data/shots.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json')]);
   const tier = Q.get('q') || (!broke && saved('status.quality')) || 'auto', autoTier = guessTier(renderer.getContext()); let qNow = null; // one object per tier: modules ask for it many times per frame
@@ -33,7 +33,7 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000); // real aspect from the start: navigation converts the fov of a shared link while it is created
   const ctx = {
     THREE, renderer, canvas, scene, camera, store, assets, events, frames, frameDef, levels, shots, matDefs, offices, G, params: Q, ui: Q.get('ui') !== '0', deterministic: Q.has('frames'),
-    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { const t = store.get('quality'), n = t in TIERS ? t : autoTier; return qNow?.name === n ? qNow : (qNow = { name: n, ...TIERS[n] }); }, renderScale: 1, /** phones, core/guard.js: how much is left out after visits that the system broke off (1 lighter, 2 also without the distance), where the last one ended if it was broken off, and the way back */ broke, ended: guard.ended, full: guard.full,
+    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { const t = store.get('quality'), n = t in TIERS ? t : autoTier; return qNow?.name === n ? qNow : (qNow = { name: n, ...TIERS[n] }); }, renderScale: 1, /** phones, core/guard.js: how much is left out after visits that the system broke off (1 smaller textures, 2 also fewer pixels and no people, 3 also without the distance), where the last one ended if it was broken off, and the way back */ broke, ended: guard.ended, full: guard.full,
     emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report,
   };
   window.__STATUS = ctx;
