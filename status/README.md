@@ -24,8 +24,36 @@ Checked against the code on 25 December. "Partly" names the approximation.
 | Materials | GGX with compensation for multiple scattering, Fresnel, clear coat, cloth sheen, brushed metal; coated solar glass with its own transmission and absorption; textures without visible repeat; dust, wear, smudges, uneven roughness | texture sets have 1024 pixels: soft when seen from less than about 40 cm; two layers at most | |
 | Light | sky computed for date and hour as HDR light source; lamps with real lumens, colour and beam; contact shadows; haze and volumetric clouds | shape of long and flat lamps simplified in the live rays; refraction only in flat panes | light shafts in rooms |
 | Camera | exposure in real units, real focal lengths, temporal anti-aliasing, glare, vignette, local contrast | depth of field only in photo mode | |
-| Performance | resolution and number of rays follow the graphics card; every pixel of the screen is drawn when the view rests; timers per pass; a performance test in the quality menu; files arrive in order of importance; own version for phones: smaller models and textures, one storey in memory at a time; if the phone closes the page all the same, the next start is lighter, and the one after that leaves out the distance | memory limits are enforced on phones only, and tried on a simulated iPhone, not on a real one | measured frame rates: so far no real graphics card has been available |
+| Performance | resolution and number of rays follow the graphics card; every pixel of the screen is drawn when the view rests; timers per pass; a performance test in the quality menu; files arrive in order of importance; own level for phones with full textures and shaders, every pixel of the screen at rest, one storey in memory at a time ([Phones](#phones)); if the phone closes the page all the same, the next start is lighter, and the one after that leaves out the distance | memory limits are enforced on phones only, and tried on a simulated iPhone, not on a real one | measured frame rates: so far no real graphics card has been available |
 | Checking | pictures from the running application, compared with the brochure by eye and by numbers and with path traced references; close-ups of 60 components from 20 to 50 cm, every fault measured and listed | the list of faults from the close-ups is still being worked off | comparison of the whole material library with photographs |
+
+## Phones
+
+One level for all phones, made for the iPhone 15 and later. A browser gives no number for the memory a page may use, so the level is built against the published limits and counted byte by byte.
+
+| Limit | Value | Source |
+|---|---|---|
+| Safari, a page on an iPhone | about 1.5 GB recommended; pages were closed at 1.5 GB (iPhone SE 3, iOS 17) and 2 GB (iPhone 17 Pro, iOS 26) | [WebKit 277848](https://bugs.webkit.org/show_bug.cgi?id=277848), [WebKit 264370](https://bugs.webkit.org/show_bug.cgi?id=264370), [Apple forum](https://developer.apple.com/forums/thread/823061) |
+| what counts | graphics memory as well: it is assigned to the tab | [WebKit 256703](https://bugs.webkit.org/show_bug.cgi?id=256703) |
+| largest texture | 4096 everywhere, 8192 on 98 % | [Web3D Survey](https://web3dsurvey.com/webgl2) |
+| layers of a texture array | 512 everywhere | same |
+| textures in one shader | 16 | same |
+| compressed textures | ASTC on 99.9 % of iPhones and 99.6 % of Android phones, BC7 on 86 % of computers | [Web3D Survey](https://web3dsurvey.com/webgl2/extensions/WEBGL_compressed_texture_astc) |
+
+| | iPhone level | after a crash | after a second one | computer |
+|---|---|---|---|---|
+| Textures of surfaces | 1024 px, 8-fold filter | 512 px | 256 px | 1024 px, 8-fold filter |
+| Pixels when the picture rests | every pixel of the screen (up to 2.6 million) | up to 1.3 million | up to 0.8 million | every pixel |
+| Shaders | complete | short | short | complete |
+| Shadows | 4 cascades of 1536 px | 2 of 1024 | 2 of 1024 | 4 of up to 2048 |
+| Models | finest for furniture, people and cars; middle for plants and street things | middle | middle | finest |
+| People | yes | no | no | yes |
+| Distance (city, Carmel) | yes | yes | no | yes |
+| Live rays | no | no | no | yes |
+| Memory of the whole page, counted on a simulated iPhone | 1,060 MB at rest, of it 840 MB graphics; 1,360 MB at the highest moment | 550 MB, highest 910 MB | 430 MB, highest 650 MB | |
+| Download of a first visit | 184 MB, the first picture after about 25 MB | 101 MB | 89 MB | about 230 MB |
+
+Between floors nothing piles up: rooms, furniture and light maps belong to the visited floor and leave with it. If Safari closes the page all the same, the next start is lighter by itself; "Full" in the quality menu brings the high level back.
 
 ## What is in here
 
@@ -85,7 +113,7 @@ What is simplified or could not be checked, most visible first.
 | Where | What | How much |
 |---|---|---|
 | Speed | the machine used for this work has no graphics card, so frame rates on a real one are not measured | the performance test is in the quality menu; one run on a real computer answers it |
-| Phone | tried on a simulated iPhone only; no live rays; only the visited storey is in memory, so the well of the stairs shows no stairs above and below | about 330 MB for the page and 330 MB of pictures and models while it draws |
+| Phone | tried on a simulated iPhone only, neither memory nor speed on a real one; no live rays, so mirrors and polished metal show the room as a box with windows and lamps, without furniture and people; only the visited storey is in memory, so the well of the stairs shows no stairs above and below | 1,060 MB for the whole page at rest, 1,360 MB at the highest moment |
 | Offices with another layout | the light on walls and ceiling is computed for the division that is drawn in the plan; a room that is switched to another layout keeps it | ceiling up to a third too dark in places |
 | Outside by day | walls in the shade and balcony floors under open sky are darker than the path traced reference | walls 10 to 20 %, balcony floors 15 to 50 % |
 | Photo mode | light of the sky at blue hour weaker than in the live picture | about a third of it at 19:27 |
