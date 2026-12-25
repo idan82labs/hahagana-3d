@@ -5,7 +5,7 @@ hexs = lambda s: ["#" + c for c in s.split()]
 cloth = lambda set_, tile, normal, cols, rough=.9, sheen=.25, spec=.3: {"set": set_, "tile": tile, "color": "#" + cols.split()[0], "rough": rough, "roughTex": 1, "metal": 0, "normal": normal, "spec": spec, "coat": 0, "coatRough": .05, "sheen": sheen, "emit": None, "flags": [], "slot": None, "macro": 0, "macroRough": 0, "detail": False, "grain": False, "variants": hexs(cols)}
 part = lambda rough, tr, at, spec=.5: {"set": None, "atlas": "atlas_people", "tile": 1, "color": "#ffffff", "rough": rough, "roughTex": 1, "metal": 0, "normal": .8, "spec": spec, "coat": 0, "coatRough": .05, "sheen": 0, "emit": None, "flags": ["foliage", "two_sided", "skin"], "alphaTest": at, "translucency": tr, "slot": None}
 M = {"_doc": "People. Clothes: solid rows on woven sets, `variants` = colour of an instance (variant & 7); the same number colours top and trousers, so the columns of the lists belong together. people_far = closed hull of the last level (vertex colours).",
-     "people_skin": part(.56, .15, 0, .42) | {"color": "#e4e4e4"}, "people_hair": part(.62, 0, .45, .45), "people_acc": part(.50, 0, 0, .5),
+     "people_skin": part(.56, .15, 0, .42) | {"color": "#e4e4e4", "avg": [.42, .27, .20]}, "people_hair": part(.62, 0, .45, .45) | {"avg": [.434, .434, .434]}, "people_acc": part(.50, 0, 0, .5) | {"avg": [.35, .34, .33]},  # avg: mean of the atlas, shown until it has arrived
      #                                             0      1      2      3      4      5      6      7
      "people_top_shirt": cloth("canvas", .085, .45, "c4d4e4 f4f2ee e9d5d0 4c566a 8fa3b8 f4f2ee d5dbe0 b9c4ae", .86, .10),
      "people_top_blouse": cloth("canvas", .095, .40, "eadfce d9b5a4 f4f1ea 7b4b45 a9bfce 2c323e 8b9d8f b99a68", .80, .15),

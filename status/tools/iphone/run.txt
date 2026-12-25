@@ -1,4 +1,5 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 7: shaders made a few at a time (src/render/gate.js) and exact arithmetic (EXACT): does the full level hold, how long is the longest wait; and the computer version in Safari on the Mac, the same compiler
+# round 8 = round 7 again, for which GitHub had no Mac: shaders made a few at a time (src/render/gate.js) and exact arithmetic (EXACT): does the full level hold, how long is the longest wait; and the computer version in Safari on the Mac, the same compiler
 walk as it is | | --limit 1000 | macos-26
+walk as it is, second Mac | | --limit 1000 | macos-26
 computer version in Safari | lean=0 | --mac --walk walk_mac.json --limit 900 | macos-26

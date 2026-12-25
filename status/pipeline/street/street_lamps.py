@@ -111,9 +111,9 @@ def lamp_disc(a):
     p = bez((0, .03, h - .26), (0, .25, h - .21), (0, .6, h - .15), (0, R - .36, h - .13), a.q(6, 2, 1)); a.tube(p, .024, GV, a.q(12, 6, 3), up=(1, 0, 0))
     c = (0, R - .275, h - .12); s = a.q(32, 14, 8)
     with a.at(c, rx=3):
-        if a.L == 2: a.lathe([(0, -.05), (.275, -.05), (.275, .02), (0, .05)], GR, seg=s); a.lathe([(.22, -.055), (0, -.055)], "street_led", seg=s, flip=True); return
+        if a.L == 2: a.lathe([(0, -.05), (.275, -.05), (.275, .02), (0, .05)], GR, seg=s); a.lathe([(.162, -.055), (0, -.055)], "street_led", seg=s, flip=True); return                            # as much glowing area as the 61 optics of the finest level: phones take the light of the lamp from the coarser ones
         a.lathe([(.225, -.045), (.262, -.052), (.272, -.046), (.275, -.034), (.275, -.004), (.262, .016), (.16, .034), (.10, .040), (0, .042)] if a.L == 0 else [(.225, -.05), (.275, -.045), (.275, 0), (.15, .035), (0, .042)], GR, seg=s)
-        if a.L: a.lathe([(0, -.047), (.235, -.047)], "street_led", seg=s)
+        if a.L: a.lathe([(0, -.047), (.1565, -.047)], "street_led", seg=s); a.lathe([(.1565, -.047), (.235, -.047)], "street_black", seg=s)
         else:
             a.lathe([(0, -.044), (.238, -.044)], "street_black", seg=s)
             for k, (rr, n) in enumerate(((0, 1), (.052, 6), (.104, 12), (.156, 18), (.200, 24))):                      # rings of single optics on a dark plate

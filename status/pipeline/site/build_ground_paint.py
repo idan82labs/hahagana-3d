@@ -21,7 +21,7 @@ DUST, PALE = np.array([.33, .283, .222]), np.array([.40, .352, .285])           
 
 # id: (base material, colour, changes).  Bright colours: COLOR_0 can only darken
 OWN = dict(site_asphalt=("asphalt", "#ffffff", {}), site_asphalt_old=("asphalt_old", "#ffffff", {}), site_brick=("paver_grey", "#ffffff", {}), site_paver=("paver_grey", "#ffffff", {}), site_concrete=("concrete_light", "#ffffff", {}),
-           site_soil=("soil_dry", "#ffffff", {}), site_mulch=("soil", "#ffffff", dict(tile=2.2)), site_gravel=("gravel", "#ffffff", {}), site_grass_dry=("grass_dry", "#ffffff", {}), site_scrub=("scrub", "#ffffff", {}), site_lawn=("grass_lawn", "#ffffff", {}), site_slabs=("stone_beige_slabs", "#ffffff", {}),
+           site_soil=("soil_dry", "#ffffff", {}), site_mulch=("soil", "#ffffff", dict(tile=2.2)), site_gravel=("gravel", "#ffffff", {}), site_grass_dry=("grass_dry", "#ffffff", {}), site_scrub=("scrub", "#ffffff", {}), site_lawn=("grass_lawn", "#ffffff", dict(macro=1.1)), site_slabs=("stone_beige_slabs", "#ffffff", {}),
            site_curb_dark=("curb_white", "#8a8a88", {}), site_iron=("metal_coated", "#d8d0c6", dict(metal=.12, rough=.72, tile=.6, relief=0)))
 KIND = dict(asphalt="site_asphalt", asphalt_old="site_asphalt_old", asphalt_red="site_asphalt", paver_brick="site_brick", paver_grey="site_paver", concrete_light="site_concrete", stone_beige_slabs="site_slabs", soil_dry="site_soil", soil="site_soil", mulch="site_mulch", gravel="site_gravel",
             grass_dry="site_grass_dry", scrub="site_scrub", grass_lawn="site_lawn")

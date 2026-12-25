@@ -1,6 +1,6 @@
 // Light maps in the compact format of engine/crates/lm-codec (.lm): loading, and unpacking with assets/bake/lm_codec.wasm (made by pipeline/bake/build_decoder.sh).
 // This file is both sides: the page imports createBakeLoader, the worker runs the block at the end. Where workers are not allowed the page unpacks by itself.
-const SELF = new URL('./bake_codec.js', import.meta.url);
+let SELF = ''; try { SELF = new URL('./bake_codec.js', import.meta.url); } catch { /* a worker made from this text (sandboxed frames may not load worker files) has no place of its own and needs none */ }
 
 /** parts of one map → { size, channels, data: RGBA8 images one after the other }. Every map gets a new instance, its memory goes away with it */
 export async function unpack(module, parts) {

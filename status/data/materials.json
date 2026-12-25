@@ -7505,7 +7505,12 @@
   ],
   "alphaTest": 0,
   "translucency": 0,
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.35,
+   0.34,
+   0.33
+  ]
  },
  "people_apron": {
   "set": "canvas",
@@ -7688,7 +7693,12 @@
   ],
   "alphaTest": 0.45,
   "translucency": 0,
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.434,
+   0.434,
+   0.434
+  ]
  },
  "people_layer": {
   "set": "fabric_hopsack",
@@ -7771,7 +7781,12 @@
   ],
   "alphaTest": 0,
   "translucency": 0.15,
-  "slot": null
+  "slot": null,
+  "avg": [
+   0.42,
+   0.27,
+   0.2
+  ]
  },
  "people_top_blouse": {
   "set": "canvas",
