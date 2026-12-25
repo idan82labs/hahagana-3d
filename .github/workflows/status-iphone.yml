@@ -1,0 +1,45 @@
+# STATUS viewer: how much memory the page takes in Safari of Apple's iPhone simulator (status/tools/iphone/measure.mjs).
+# Starts only when status/tools/iphone/run.txt changes; one job per line of that file: name | parameters of the page | options of measure.mjs
+name: STATUS on an iPhone simulator
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['status/tools/iphone/run.txt']
+permissions:
+  contents: read
+concurrency:
+  group: status-iphone
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      runs: ${{ steps.list.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: status/tools/iphone
+      - id: list
+        run: node -e "const L=require('fs').readFileSync('status/tools/iphone/run.txt','utf8').split('\n').filter(l=>l.trim()&&!l.startsWith('#')).map(l=>l.split('|').map(s=>s.trim())).map(([name,params='',options=''])=>({name,params,options}));console.log('runs='+JSON.stringify(L))" >> "$GITHUB_OUTPUT"
+  measure:
+    needs: plan
+    runs-on: macos-26
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ${{ fromJson(needs.plan.outputs.runs) }}
+    name: ${{ matrix.run.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Build the packed version
+        run: node --version; node status/tools/release.mjs --out "$RUNNER_TEMP/release" | tail -3
+      - name: Open it in the simulator and measure
+        env:
+          PARAMS: ${{ matrix.run.params }}
+          OPTIONS: ${{ matrix.run.options }}
+        run: node status/tools/iphone/measure.mjs "$RUNNER_TEMP/release" "$RUNNER_TEMP/out" --params "$PARAMS" $OPTIONS
