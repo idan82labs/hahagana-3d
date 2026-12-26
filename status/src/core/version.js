@@ -13,8 +13,8 @@ export const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(agent) || (nav.maxT
  *  `medium` whole surfaces showed the sky. Pro, Max and Ultra are strong enough: they get it again when those surfaces are repaired */
 export const mac = !phone && (webkit || /Macintosh/.test(agent)) && !Q?.has('card');
 /** Draws with WebGPU by itself (src/wg/README.md): only where that has been seen to work, with Apple's graphics in Safari from 26.4 on (in the ones before a canvas flickers: bugs.webkit.org/show_bug.cgi?id=301627) and in Chrome on a Mac.
- *  A program on the iPhone that shows pages without naming Safari's version gets WebGL. ?wg=1 asks for WebGPU elsewhere, ?wg=0 for WebGL */
-export const metal = !!nav.gpu && (webkit ? (v => !!v && v[1] * 100 + +v[2] >= 2604)(/Version\/(\d+)\.(\d+)/.exec(agent)) : mac);
+ *  Not on phones for the moment: a real iPhone 17 Pro closed the page again and again with it (26 December 2026). ?wg=1 asks for WebGPU elsewhere, ?wg=0 for WebGL */
+export const metal = !!nav.gpu && !phone && (webkit ? (v => !!v && v[1] * 100 + +v[2] >= 2604)(/Version\/(\d+)\.(\d+)/.exec(agent)) : mac);
 
 /** With Direct3D a first visit has to wait until Microsoft's compiler has built the programs of the full version: 95 s on GitHub's Windows machine, perhaps 45 to 70 on a usual one (an estimate, 26 December 2026). Then the browser keeps them.
  *  true: a computer that has never got to the end of that starts with the fast version, however strong its card is; the panel and a notice offer the full one, and the next visit gets it. Off for now: the building is being made shorter first.
