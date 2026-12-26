@@ -18,6 +18,7 @@
 // For the renderer: camera.userData.lensShift and rig.js. For the world: building.levelOffset(levelId) → metres (explode), 'door' events, far.height(x, y).
 import { clamp, D2R, dirOf, EL, R2D, smooth, Spr, spring, viewOf, wrap } from './math.js';
 import { EYE, World } from './world.js';
+import { lean } from '../core/quality.js';
 import { Flight, Planner } from './fly.js';
 import { AUTO, createRig, fromShot } from './rig.js';
 import { createInput } from './input.js';
@@ -211,7 +212,7 @@ export async function create(ctx) {
   if (P('tour') && det) { const p = await player.pose(P('tour'), +(P('t') || 0)); if (p) { Object.assign(view, p); setLens(AUTO); } } else if (!params?.has('cam') && !P('shot') && m0 === 'office' && world.office(store.get('office'))) { const id = store.get('office'); await world.level(world.office(id).level); const l = spots(world, id), k = Math.min(l.length - 1, Math.max(0, +(P('view') || 0))), q = l[k] || centreSpot(world.office(id)); if (q) { Object.assign(view, q, { focus: null }); setLens(AUTO); ctl = office; office.adopt(view, q, l, k); mode = 'office'; } }
   else if (!params?.has('cam') && !P('shot') && m0 === 'walk') { const L = await world.level(store.get('level') || 'L00'); Object.assign(view, door(L)); setLens(AUTO); ctl = walk; walk.adopt(view, L); mode = 'walk'; } else if (!params?.has('cam') && !P('shot') && cut()) { Object.assign(view, floorView(cut())); setLens(AUTO); }
   if (ctl === orbit) { if (inside()) { if (det) mode = store.get('mode'); else handover(); } else { orbit.adopt(view); if (!det && ['walk', 'office', 'tour'].includes(store.get('mode'))) setMode('orbit'); } } apply(0);
-  if (!det) { (async () => { await new Promise(r => { ctx.events?.addEventListener?.('ready', () => setTimeout(r, 1500), { once: true }); setTimeout(r, 9000); }); for (const d of world.defs) { if (dead) return; await world.level(d.id); await new Promise(r => setTimeout(r, 250)); } })(); if (P('tour')) ctx.events?.addEventListener?.('ready', () => player.start(P('tour')), { once: true }); }
+  if (!det) { (async () => { await new Promise(r => { ctx.events?.addEventListener?.('ready', () => setTimeout(r, 1500), { once: true }); setTimeout(r, 9000); }); for (const [i, d] of world.defs.entries()) { if (dead) return; await (lean && i > 0 && i < world.defs.length - 1 ? world.rim(d.id) : world.level(d.id)); /* phones: the storeys between ground and roof when somebody goes there, level() */ await new Promise(r => setTimeout(r, 250)); } })(); if (P('tour')) ctx.events?.addEventListener?.('ready', () => player.start(P('tour')), { once: true }); }
 
   const nav = {
     flyTo(o) { if (!o?.eye || !o.look) return Promise.resolve(false); const v = viewOf(o.eye, o.look, o.fov ? rig.design(+o.fov) : view.fov); v.focus = [...o.look]; return go(v, o.lens || AUTO, { dur: +o.dur || 0, cut: !!o.cut }); },

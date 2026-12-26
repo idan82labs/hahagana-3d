@@ -1,7 +1,7 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 39, 26 December 2026: release 34. WebGL now takes the first corner of a triangle for flat values, so Safari should no longer keep a gigabyte of index lists. A long visit, storey after storey, and a second one in the same tab: at the level that phones
-# begin with, at the one above it (every pixel, 1024 px textures), and with WebGPU and live rays. On Windows: do pictures and first start stay as they were with that corner (round 34: 44.5 s)?
-WebGL level 0, long visit | less=0&again=1&rest=4&views=dusk,lobby,floor4,floor2,floor5,floor7,floor9,floor10,office,day,dusk | --mac --spy memory.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
-WebGL level 1, long visit | less=1&detail=1&again=1&rest=4&views=dusk,lobby,floor4,floor2,floor5,floor7,floor9,floor10,office,day,dusk | --mac --spy memory.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
-WebGPU level 0, long visit | wg=2&less=0&again=1&rest=4&views=dusk,lobby,floor4,floor2,floor5,floor7,floor9,floor10,office,day,dusk | --mac --spy memory.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
-computer version on Windows | lean=0&q=medium&ladder=0&views=dusk,lobby,floor4&rest=1 | --chrome --spy jpeg.js,programs.js,tour.js --walk walk_none.json --size 640x360x1 --limit 1250 | windows-latest
+# round 40, 26 December 2026: on a real iPhone 17 Pro the page was closed when somebody tapped a storey and went into one of its offices, and did not come back. The rounds before had put the camera into the rooms from outside; here a visitor taps his way through the interface
+# (visit.js), slowly and in a hurry. Then the rig closes the page's process like iOS when it holds more than 700 or 550 MB: what does Safari open afterwards, and does it hold? At last the same in Apple's simulated iPhone.
+visitor in a hurry, closed above 700 MB | hurry=1&laps=L07,L03,L09,L05 | --mac --spy visit.js --walk walk_none.json --kill 700 --seconds 600 --limit 600 | macos-26
+visitor | laps=L07,L03,L09,L05,L10,L02,L08,L04,L06 | --mac --spy visit.js --walk walk_none.json --pressure 60 --seconds 700 --limit 700 | macos-26
+visitor in the simulated iPhone | hurry=1&laps=L07,L03,L09,L05 | --spy sim.js,visit.js --walk walk_none.json --seconds 700 --limit 700 | macos-26
+visitor in a hurry, closed above 550 MB | hurry=1&laps=L07,L03,L09 | --mac --spy visit.js --walk walk_none.json --kill 550 --seconds 600 --limit 600 | macos-26

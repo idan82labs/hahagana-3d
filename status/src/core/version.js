@@ -12,9 +12,14 @@ export const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(agent) || (nav.maxT
 /** Seen on GitHub's M1 on 26 December 2026: the full version took 11 GB in Safari 27.2 while its shaders were being built, and the system closed the page after a minute; in Chrome 159 it made 2 to 6 pictures a second on its lowest rung, and with
  *  `medium` whole surfaces showed the sky. Pro, Max and Ultra are strong enough: they get it again when those surfaces are repaired */
 export const mac = !phone && (webkit || /Macintosh/.test(agent)) && !Q?.has('card');
-/** Draws with WebGPU by itself (src/wg/README.md): only where that has been seen to work, with Apple's graphics in Safari from 26.4 on (in the ones before a canvas flickers: bugs.webkit.org/show_bug.cgi?id=301627) and in Chrome on a Mac.
- *  Not on phones for the moment: a real iPhone 17 Pro closed the page again and again with it (26 December 2026). ?wg=1 asks for WebGPU elsewhere, ?wg=0 for WebGL */
-export const metal = !!nav.gpu && !phone && (webkit ? (v => !!v && v[1] * 100 + +v[2] >= 2604)(/Version\/(\d+)\.(\d+)/.exec(agent)) : mac);
+/** WebGPU has been seen to work here (src/wg/README.md): Apple's graphics in Safari from 26.4 on (in the ones before a canvas flickers: bugs.webkit.org/show_bug.cgi?id=301627) and in Chrome on a Mac */
+const able = !!nav.gpu && (webkit ? (v => !!v && v[1] * 100 + +v[2] >= 2604)(/Version\/(\d+)\.(\d+)/.exec(agent)) : mac), LIVE = 'status.live';
+/** Live rays (src/wg/rays) on a phone. They need WebGPU, and with it the page takes 1.0 to 1.4 GB where WebGL takes .7 to .8 (Safari 27.2 on an M1); an iPhone closes it at 2, and a real iPhone 17 Pro has done so again and again with release 32
+ *  (26 December 2026). So there somebody has to ask for them, in the quality panel, and the first visit that breaks off with them takes the wish back (guard.js).
+ *  can: there is a choice, on: they are wanted, old: only because of the version of Safari there is none */
+export const live = { can: phone && able, on: false, old: phone && webkit && !able, set(on) { try { on ? localStorage.setItem(LIVE, '1') : localStorage.removeItem(LIVE); live.on = on; return true; } catch { return false; /* storage is blocked */ } } };
+if (live.can) try { live.on = localStorage.getItem(LIVE) === '1'; } catch { live.can = false; }
+/** draws with WebGPU by itself. ?wg=1 asks for it elsewhere, ?wg=0 for WebGL */ export const metal = able && (!phone || live.on);
 
 /** With Direct3D a first visit has to wait until Microsoft's compiler has built the programs of the full version: 95 s on GitHub's Windows machine, perhaps 45 to 70 on a usual one (an estimate, 26 December 2026). Then the browser keeps them.
  *  true: a computer that has never got to the end of that starts with the fast version, however strong its card is; the panel and a notice offer the full one, and the next visit gets it. Off for now: the building is being made shorter first.

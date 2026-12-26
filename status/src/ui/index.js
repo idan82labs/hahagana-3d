@@ -34,7 +34,7 @@ function createClock(app) {
 export async function create(ctx) {
   const root = document.getElementById('ui'), { store } = ctx; setLang(store.get('lang'));
   useSky(ctx.sky); const data = await createData(ctx), fitFov = await import('../nav/rig.js').then(m => m.fitFov, () => null), ui = createStore({ form: formOf(innerWidth, innerHeight), start: false, end: null, tab: null, snap: 'half', sheet: null, hidden: false, big: false, viewIndex: 0, hoverLevel: null, hoverOffice: null, compare: {}, home: null, before: null, place: null, lift: null, shot: null, photo: 'idle', spp: 256, hint: false, /** rays at work */ traced: false, /** what the running performance test does */ bench: null });
-  if (!ctx.deterministic && store.get('rays') === 'auto' && RAYS.includes(mem.get('status.rays'))) store.set({ rays: mem.get('status.rays') }); // per device, like the quality
+  if (!ctx.deterministic && !ctx.version?.live?.can && store.get('rays') === 'auto' && RAYS.includes(mem.get('status.rays'))) store.set({ rays: mem.get('status.rays') }); // per device, like the quality
   if (!ctx.deterministic && ['auto', 'off'].includes(mem.get('status.paths'))) store.set({ paths: mem.get('status.paths') });
   ui.merge = ui.merge.bind(ui); const app = { ctx, store, data, ui, fitFov, dir: dirName, touch: () => matchMedia('(pointer: coarse)').matches };
   app.clock = createClock(app); app.cam = createCamera(app); app.act = createActions(app); app.bench = createBenchmark(app); const { act } = app, S = scope(); let part = null, dial = null, mode = null, line = null, seen = {};
@@ -47,7 +47,8 @@ export async function create(ctx) {
   app.say = x => { live.textContent = ''; requestAnimationFrame(() => { live.textContent = x; }); };
   app.toast = (text, action, ms = 4200) => { const el = h('div.toast.field', null, h('span', null, text), action && h('button.txt', { type: 'button', onclick: () => { action.run(); drop(); } }, action.label)), drop = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }; toasts.replaceChildren(el); setTimeout(drop, action ? Math.max(7000, ms) : ms); };
   ctx.events.addEventListener('lost', () => app.toast(t('lost'), { label: t('lost.again'), run: () => ctx.again?.() }, 1e9)); // the graphics context went away again and again (core/guard.js)
-  if (ctx.broke) ctx.events.addEventListener('ready', () => app.toast(t(!ctx.ended ? 'light' : ctx.bare ? 'broke2' : 'broke', ctx.ended || {}), { label: t('light.full'), run: () => ctx.full?.() }, ctx.ended ? 11000 : 6000), { once: true }); // the system broke off this visit or an earlier one (core/guard.js)
+  if (ctx.ended?.rays) ctx.events.addEventListener('ready', () => app.toast(t('rays.gone', ctx.ended), null, 11000), { once: true }); // phones: only the live rays were too much (core/guard.js)
+  else if (ctx.broke) ctx.events.addEventListener('ready', () => app.toast(t(!ctx.ended ? 'light' : ctx.bare ? 'broke2' : 'broke', ctx.ended || {}), { label: t('light.full'), run: () => ctx.full?.() }, ctx.ended ? 11000 : 6000), { once: true }); // the system broke off this visit or an earlier one (core/guard.js)
   else if (ctx.version?.fast) ctx.events.addEventListener('ready', () => { const why = ctx.version.news(); if (why) app.toast(t(`version.${why}`), { label: t(why === 'first' ? 'version.toFull' : 'version.anyway'), run: () => ctx.version.pick(false) }, 11000); }, { once: true }); // the page has taken the fast version by itself (core/version.js)
 
   // --- side panel contents, shared by all forms

@@ -14,23 +14,23 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
   /** loaders of textures. On phones there is one worker each, and when nothing has been loading for ten seconds they end: every worker of the transcoder has a memory of its own that never shrinks. The next picture starts a new one */ const loaders = [ktx2];
   /** phones: one picture after the other, and a transcoder that has made so many bytes ends at once: it had 44 MB and gave nothing back while the rest was loading. The next picture starts a new one (a few hundredths of a second, not on this thread) */
   const brief = (p, most = 12e6) => { const post = p.postMessage.bind(p); let line = Promise.resolve(), n = 0; p.postMessage = (msg, given) => { const q = line.then(async () => { const r = await post(msg, given); for (const f of r.data?.data?.faces || []) for (const m of f.mipmaps) n += m.data.byteLength; if (n > most) { p.dispose(); n = 0; } return r; }); line = q.catch(() => {}); return q; }; };
-  if (lean) { brief(ktx2.workerPool); ktx2.setWorkerLimit(1); let quiet = 0; subs.add((n, all) => { clearTimeout(quiet); if (n === all) quiet = setTimeout(() => { for (const { workerPool: p } of loaders) if (p.workers.length && !p.workerStatus && !p.queue.length) p.dispose(); worker?.then?.(w => w?.postMessage({ rest: 1 })); }, 10000); }); }
+  if (lean) { brief(ktx2.workerPool); ktx2.setWorkerLimit(1); let quiet = 0; subs.add((n, all) => { clearTimeout(quiet); if (n === all) quiet = setTimeout(() => { for (const { workerPool: p } of loaders) if (p.workers.length && !p.workerStatus && !p.queue.length) p.dispose(); const mine = worker; mine?.then(w => { if (!w || worker !== mine || jobs.size) return; w.terminate(); worker = null; before = got; }); /* the reader of the packs with all it holds: the next file starts another one */ }, 10000); }); }
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
   const url = p => new URL(p, base).href;
   // Release builds (tools/release.mjs) gather the data in JSON packs; <html data-packs="…"> names their index. A worker takes the files out of them (unpack.js). During development every file is fetched by itself.
-  const index = typeof document !== 'undefined' && document.documentElement.dataset.packs ? fetch(url(document.documentElement.dataset.packs)).then(r => r.json()) : null, jobs = new Map(), FIRST = 1, rank = k => (lean && /\/far(-\d+)?\./.test(k.file) ? 1.5 : k.prio) /* phones do not load everything: the distance comes right after the building */; let worker = null, last = 0, urgent = 0, got = [], whole = null; index?.then(I => { whole = I.packs.map(k => [k.prio, k.bytes]); }, () => {});
+  const index = typeof document !== 'undefined' && document.documentElement.dataset.packs ? fetch(url(document.documentElement.dataset.packs)).then(r => r.json()) : null, jobs = new Map(), FIRST = 1, rank = k => (lean && /\/far(-\d+)?\./.test(k.file) ? 1.5 : k.prio) /* phones do not load everything: the distance comes right after the building */; let worker = null, last = 0, urgent = 0, got = [], before = [] /* bytes that readers have counted which are gone */, whole = null; index?.then(I => { whole = I.packs.map(k => [k.prio, k.bytes]); }, () => {});
   const sum = (list, first) => list.reduce((s, [prio, n]) => s + (first && prio > FIRST ? 0 : n || 0), 0);
   async function start() {
     const own = new URL('./unpack.js', import.meta.url).href;
     for (const src of [async () => own, async () => URL.createObjectURL(new Blob([await fetch(own).then(r => r.text())], { type: 'text/javascript' }))]) try {
       const w = new Worker(await src(), { type: 'module' }); await new Promise((ok, no) => { w.onmessage = ok; w.onerror = no; setTimeout(no, 20000); w.postMessage({ id: 0, lean }); });
-      w.onmessage = ({ data: d }) => { if (d.got) { got = d.got; return; } const j = jobs.get(d.id); jobs.delete(d.id); if (d.error) j?.no(Object.assign(new Error(d.error), { status: d.status })); else j?.ok(d.b); }; w.onerror = null; return w;
+      w.onmessage = ({ data: d }) => { if (d.got) { got = d.got.map((n, i) => n + (before[i] || 0)); return; } const j = jobs.get(d.id); jobs.delete(d.id); if (d.error) j?.no(Object.assign(new Error(d.error), { status: d.status })); else j?.ok(d.b); }; w.onerror = null; if (near) w.postMessage({ focus: near.source }); return w;
     } catch { /* the next way */ }
     return null;
   }
   async function packed(p) {
     const I = await index, e = I.files[p]; if (!e) { if (I.loose.includes(p)) return null; throw Object.assign(new Error(`404 ${p}`), { status: 404 }); }
-    const [n, at, len, kind] = e, k = I.packs[n], q = { url: url(k.file), count: k.count, prio: rank(k), bytes: k.bytes, at, len, kind }, w = await (worker ??= start());
+    const [n, at, len, kind] = e, k = I.packs[n], q = { url: url(k.file), count: k.count, prio: rank(k), bytes: k.bytes, at, len, kind }; let w, mine; do w = await (mine = worker ??= start()); while (worker !== mine); /* it was ended while we waited: the next one */
     const now = k.prio <= FIRST; urgent += now; let b; try { b = w ? await new Promise((ok, no) => { jobs.set(++last, { ok, no }); w.postMessage({ ...q, id: last }); }) : await (await import('./unpack.js')).read(q); } finally { urgent -= now; }
     return { arrayBuffer: async () => b, json: async () => { const t = new TextDecoder().decode(b); free(b); return JSON.parse(t); } };
   }

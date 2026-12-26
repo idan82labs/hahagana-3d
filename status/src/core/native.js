@@ -1,6 +1,6 @@
 // Rust kernels (engine/crates/status-core, built into assets/core by tools/build-wasm.sh) for work that is too heavy for JavaScript. The module has no imports, so every user can
 // have a copy with a memory of its own. Where this gives null (no WebAssembly, file missing, ?wasm=0) the callers go on with their JavaScript.
-import { link } from './link.js';
+import { link } from './link.js'; import { lean, desk } from './quality.js';
 const FILE = 'assets/core/status_core.wasm', WORKER = new URL('./worker.js', import.meta.url); let code = null, far = null;
 /** the compiled module, once for all */
 export const compiled = async ctx => (ctx.params?.get('wasm') === '0' || !ctx.assets.bin ? null : code ??= ctx.assets.bin(FILE).then(b => WebAssembly.compile(b)).catch(() => null));
@@ -12,5 +12,5 @@ export async function kernel(ctx) {
 /** a copy on another thread, one for the whole app: { call(op, data, transfer) -> Promise<{ out, ms }>, mode }, operations in worker.js. track: the page is not complete before the answer is there */
 export async function helper(ctx) {
   const module = await compiled(ctx); if (!module) return null;
-  return far ??= link({ url: WORKER, here: () => import('./worker.js'), name: 'status-core' }).then(async h => { await h.call('init', { module }); return h; }).catch(e => { console.warn('status-core worker', e); return null; });
+  return far ??= link({ url: WORKER, here: () => import('./worker.js'), name: 'status-core' }).then(async h => { await h.call('init', { module, less: lean && !desk }); return h; }).catch(e => { console.warn('status-core worker', e); return null; });
 }

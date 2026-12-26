@@ -241,13 +241,18 @@ export class LevelWorld {
 /** All levels + the building envelope. `load(path)` → parsed JSON or null (never throws). */
 export class World {
   constructor({ levels, offices = [], load, layoutOf = () => null }) {
-    this.defs = levels.levels; this.byId = Object.fromEntries(this.defs.map(d => [d.id, d])); this.offices = offices || []; this.load = load; this.layoutOf = layoutOf; this.lv = {}; this.pending = {}; this.catalog = null; this.siteReady = null;
+    this.defs = levels.levels; this.byId = Object.fromEntries(this.defs.map(d => [d.id, d])); this.offices = offices || []; this.load = load; this.layoutOf = layoutOf; this.lv = {}; this.pending = {}; this.rims = {}; this.catalog = null; this.siteReady = null;
     // every height comes from data/levels.json; what the file leaves out is derived from its storeys
     const D = this.defs, last = D[D.length - 1]; this.roof = (this.byId.L11 || last).ffl; this.top = Math.max(levels.tower_top ?? last.ffl + last.h, this.roof + 1.2) + .3; this.slab = levels.slab ?? .35; this.ceil = levels.ceiling ?? last.h - 1; this.kerb = levels.sidewalk_w_corner ?? -1; this.rail = levels.roof_balustrade_h ?? 1.1;
     this.outlines = [FALLBACK.slab]; this._ground = null; this.midZ = this.roof * .46; this.home = [35, 13, this.midZ];
   }
   office(id) { return this.offices.find(o => o.id === id) || null; }
   officesOn(level) { return this.offices.filter(o => o.level === level); }
+  /** phones: what is known of a storey that nobody has entered, its outline (limits of the camera, middle of the floor). With its walls, doors and furniture one takes about 1 MB in 50,000 objects, and all of them were a quarter of what the page held */
+  async rim(id) {
+    const def = this.byId[id]; if (!def || this.lv[id] || this.pending[id] || this.rims[id]) return; const plan = await loadPlan(this.load, id, def.plan || id); if (!plan || this.lv[id]) return;
+    const o = this.rims[id] = polyOK(plan.outline) ? plan.outline : FALLBACK.outline, e = polyOK(plan.slab?.outer) ? plan.slab.outer : o; if (id !== 'L11') this.outlines.push(e, o, ...(id === 'L00' ? [] : wings(plan, e)));
+  }
   /** load one storey (idempotent) */
   level(id) {
     if (this.lv[id]) return Promise.resolve(this.lv[id]); if (this.pending[id]) return this.pending[id]; const def = this.byId[id]; if (!def) return Promise.resolve(null);
@@ -297,8 +302,8 @@ export class World {
   levelAt(z) { let r = null; for (const d of this.defs) if (z >= d.ffl - this.slab) r = d; return z > this.top + 3 ? null : r; }
   /** is a camera position inside the building (or standing on its roof)? → level definition or null */
   inside(x, y, z) { const d = this.levelAt(z); if (!d || z < -.5) return null; if (d.id === 'L11') return z < d.ffl + 2.6 && this.sd2(x, y) < -.2 ? d : null; return this.sd2(x, y) < -.05 ? d : null; }
-  whole(id) { const w = this.lv[id]; return w ? w.outline : FALLBACK.outline; }
-  floorCentre(id) { const w = this.lv[id]; return w ? innerPoint(w.outline) : [35, 13]; }
+  whole(id) { return this.lv[id]?.outline || this.rims[id] || FALLBACK.outline; }
+  floorCentre(id) { const o = this.lv[id]?.outline || this.rims[id]; return o ? innerPoint(o) : [35, 13]; }
 }
 
 /** heights of the reference surfaces of ground.json: the grids in levels.json → fields {street, terrain, south, yard, verge, plot} (same model as pipeline/site/ground_model.py) */

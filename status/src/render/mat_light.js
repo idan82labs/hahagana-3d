@@ -214,10 +214,16 @@ export function createLight(ctx, U, rows, maps_, store) {
   }
 
   // ---------- outdoor lamp map (r street lamps, g shop-front spill, b facade LED, a sky visibility beside the building)
-  const ON = 512, OS = 320, OX = -125, OZ = -175, out = new Uint16Array(ON * ON * 4), outTex = new THREE.DataTexture(out, ON, ON, THREE.RGBAFormat, THREE.HalfFloatType); outTex.minFilter = outTex.magFilter = THREE.LinearFilter; U.uOutTex.value = outTex; U.uOutXf.value.set(1 / OS, 1 / OS, -OX / OS, -OZ / OS);
-  const street = new Float32Array(ON * ON), spill = new Float32Array(ON * ON), led = new Float32Array(ON * ON), vis = new Float32Array(ON * ON).fill(1); let outDirty = false;
+  const ON = 512, OS = 320, OX = -125, OZ = -175, outTex = new THREE.DataTexture(new Uint16Array(ON * ON * 4), ON, ON, THREE.RGBAFormat, THREE.HalfFloatType); outTex.minFilter = outTex.magFilter = THREE.LinearFilter; U.uOutTex.value = outTex; U.uOutXf.value.set(1 / OS, 1 / OS, -OX / OS, -OZ / OS);
+  let street = null, spill = null, led = null, vis = null, outDirty = false, outAt = 0 /* when the lamp map was last sent */;
   /** horizontal parts (x, z) of the light of the street lamps and of the shop fronts, in the units of street and spill: together with those, the direction it comes from. Phones with little room do without */
-  const from = tight ? null : Array.from({ length: 4 }, () => new Float32Array(ON * ON)), SIDE = 3; const Q = Array.from({ length: 4 }, () => [0, 0, 0]);
+  const SIDE = 3; let from = null;
+  /** the tables above. Phones give them back when no lamp has come or gone for some seconds (10 MB with the finished map, which is on the graphics card): the light of the building on its coarse grid and the list of the lamps stay, and tables() makes the
+   *  same numbers of them again, lamp by lamp in the old order */
+  let coarse_ = null; function tables() {
+    if (street) return; [street, spill, led, vis] = Array.from({ length: 4 }, () => new Float32Array(ON * ON)); vis.fill(1); from = tight ? null : Array.from({ length: 4 }, () => new Float32Array(ON * ON)); coarse_?.(); for (const p of posts.list) shed(p, 1);
+  }
+  const Q = Array.from({ length: 4 }, () => [0, 0, 0]);
   /** form factor of a vertical rectangle on a horizontal element at height 0; FF = that for elements facing x, y and up */
   const FF = [0, 0, 0];
   function quadFF(px, py, a, b, h0, h1) {
@@ -238,7 +244,7 @@ export function createLight(ctx, U, rows, maps_, store) {
       for (const [a, b] of E) if (side(a, b) > .05) { f += quadFF(x, y, a, b, 0, 48.5); hx[k] += FF[0]; hz[k] -= FF[1]; if (a[1] < 1 && b[1] < 1) { const L2 = len(a, b) ** 2, t = Math.min(1, Math.max(0, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / L2)), q = Math.hypot(x - a[0] - t * (b[0] - a[0]), y - a[1] - t * (b[1] - a[1])), r = Math.hypot(q, 8); l += .56 * 8 * q / (r * r * r); } }
       cs[k] = Math.max(.12, 1 - f); cl[k] = l;
     }
-    const up = (src, dst) => { for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) { const x = (i + .5) / ON * (n - 1), y = (j + .5) / ON * (n - 1), a = Math.min(n - 2, x | 0), b = Math.min(n - 2, y | 0), u = x - a, v = y - b, k = b * n + a; dst[j * ON + i] = (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + n] * (1 - u) + src[k + n + 1] * u) * v; } }; up(cs, vis); up(cg, spill); up(cl, led); if (from) { up(cx, from[2]); up(cz, from[3]); hidden = sideMap(n, hx, hz, cs); } outDirty = true;
+    const up = (src, dst) => { for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) { const x = (i + .5) / ON * (n - 1), y = (j + .5) / ON * (n - 1), a = Math.min(n - 2, x | 0), b = Math.min(n - 2, y | 0), u = x - a, v = y - b, k = b * n + a; dst[j * ON + i] = (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + n] * (1 - u) + src[k + n + 1] * u) * v; } }; coarse_ = () => { up(cs, vis); up(cg, spill); up(cl, led); if (from) { up(cx, from[2]); up(cz, from[3]); } }; if (street) coarse_(); else tables(); if (from) hidden = sideMap(n, hx, hz, cs); outDirty = true;
   }
   /** the hidden sky per side as a small picture (n x n, rg = -.75 … .75): it stands in layer 12 beside the directions of the lamps. Under the building the values of the nearest open place go on, so that nothing fades out at the wall */
   let hidden = null;
@@ -258,9 +264,12 @@ export function createLight(ctx, U, rows, maps_, store) {
     } };
   /** lamps outside: [{x, y, z (world), ground = 0, cd = kilocandela straight down, side = kilocandela towards the horizon, mean of all directions (lanterns, bollards), fx, fz = kilocandela of the lenses that look one way}] */
   function addStreetLamps(list, sign = 1) {
-    posts.turn++; for (const p of list) { if (sign > 0) posts.list.push(p); else { const i = posts.list.findIndex(q => q.x === p.x && q.y === p.y && q.z === p.z); if (i >= 0) posts.list.splice(i, 1); }
-      const h = Math.max(.4, p.y - (p.ground ?? 0)), R = Math.max(h, 2) * 5, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, e = sign * throwOf(p, dx, dz, h, R, q), o = j * ON + i; street[o] = Math.max(0, street[o] + e); if (from) { const c = e / Math.max(h, Math.sqrt(q) / SIDE); from[0][o] -= dx * c; from[1][o] -= dz * c; } } }
+    tables(); posts.turn++; for (const p of list) { if (sign > 0) posts.list.push(p); else { const i = posts.list.findIndex(q => q.x === p.x && q.y === p.y && q.z === p.z); if (i >= 0) posts.list.splice(i, 1); } shed(p, sign); }
     outDirty = true;
+  }
+  /** the light of one lamp into the tables, sign -1: out of them */
+  function shed(p, sign) {
+      const h = Math.max(.4, p.y - (p.ground ?? 0)), R = Math.max(h, 2) * 5, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, e = sign * throwOf(p, dx, dz, h, R, q), o = j * ON + i; street[o] = Math.max(0, street[o] + e); if (from) { const c = e / Math.max(h, Math.sqrt(q) / SIDE); from[0][o] -= dx * c; from[1][o] -= dz * c; } }
   }
   // ---------- reflection proxy of the building: outline prism + emission map (perimeter x height), painted from the plan and the facade heights
   function buildFacade() {
@@ -284,7 +293,9 @@ export function createLight(ctx, U, rows, maps_, store) {
     }
     maps_.set(1, px);
   }
-  function uploadOutdoor() { if (!outDirty) return; outDirty = false; for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true;
+  function uploadOutdoor() {
+    if (!outDirty) { if (lean && street && !ctx.deterministic && performance.now() - outAt > 6000 && !outTex.image.data) { for (const a of [street, spill, led, vis, ...(from || [])]) free(a.buffer); street = spill = led = vis = from = null; } return; }
+    outDirty = false; outAt = performance.now(); tables(); const out = outTex.image.data ||= new Uint16Array(ON * ON * 4); for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true; if (lean) outTex.onUpdate = () => { free(outTex.image.data?.buffer); outTex.image.data = null; };
     if (from) { const px = new Uint8Array(ON * ON * 4), [a, b, c, d] = from, put = (o, x, z, m) => { const q = 127.5 / Math.max(SIDE * Math.max(m, 1e-5), Math.hypot(x, z)); px[o] = 128 + x * q; px[o + 1] = 128 + z * q; }; for (let k = 0; k < ON * ON; k++) { put(k * 4, a[k], b[k], street[k]); put(k * 4 + 2, c[k], d[k], spill[k]); } maps_.put(12, 0, 0, ON, ON, px); if (hidden) { maps_.put(12, ON, 0, 129, 129, hidden); hidden = null; } } }
 
   /** resolves when the plans are known; prepare() uses the outlines to tell inside from outside. A floor without a plan keeps the typical outline */

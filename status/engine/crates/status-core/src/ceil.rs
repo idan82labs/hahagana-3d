@@ -144,6 +144,12 @@ fn rgb9e5(c: [f32; 3]) -> u32 {
 pub extern "C" fn ceil_new() -> *mut Floor {
     Box::into_raw(Box::new(Floor::new()))
 }
+/// # Safety
+/// `f` comes from `ceil_new` and is not used again
+#[no_mangle]
+pub unsafe extern "C" fn ceil_free(f: *mut Floor) {
+    drop(Box::from_raw(f))
+}
 /// index null: three corners after each other
 /// # Safety
 /// `f` comes from `ceil_new`, addresses and lengths are right

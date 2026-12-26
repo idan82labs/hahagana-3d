@@ -1,0 +1,6 @@
+// node src/nav/test/rims.mjs: phones keep only the outlines of the storeys nobody has entered (World.rim). Camera limits, hull and middle of every floor are the same as with all storeys loaded, and a storey that is entered later is complete
+import assert from 'node:assert/strict'; import { makeWorld } from './kit.mjs';
+const A = makeWorld(), B = makeWorld(), last = A.defs.length - 1; for (const [i, d] of A.defs.entries()) { await A.level(d.id); await (i > 0 && i < last ? B.rim(d.id) : B.level(d.id)); }
+assert.deepEqual(B._outl(), A._outl()); assert.deepEqual([B.hull, B.home], [A.hull, A.home]); for (const d of A.defs) { assert.deepEqual(B.whole(d.id), A.whole(d.id)); assert.deepEqual(B.floorCentre(d.id), A.floorCentre(d.id)); }
+let n = 0; for (let x = -30; x <= 100; x += 2.3) for (let y = -40; y <= 70; y += 2.3) { assert.equal(B.sd2(x, y), A.sd2(x, y)); n++; } const few = Object.keys(B.lv).length; assert.equal(few, 2);
+await B.level('L04'); assert.deepEqual(B._outl(), A._outl()); const parts = w => JSON.stringify(Object.entries(w.lv.L04).filter(([, v]) => Array.isArray(v))); assert.equal(parts(B), parts(A)); await B.rim('L04'); console.log(`ok   ${A.defs.length} storeys, ${few} of them complete: ${B._outl().length} outlines, ${n} distances and the middle of every floor are the same; one that is entered later is complete`);
