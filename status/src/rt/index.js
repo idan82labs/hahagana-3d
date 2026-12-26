@@ -25,7 +25,7 @@ import { lean } from '../core/quality.js';
 const GRID = [38, 60, -14, 327.68], NONE = 0xffffffff;        // cube around the building (centre, half size): 100 units per metre
 const CELLS = { low: 56, medium: 72, high: 112, ultra: 176 };  // how far a ray may go; 99 % of the facade reflections need fewer than 50
 // `phone`: with WebGPU phones have the hierarchies too (src/wg/rays), in about 20 MB: cells 10 to 13, ground 11 (../wg/README.md)
-const WIDE = 0; // phones: 1 = nodes of two cells with half floats, which their cards read faster (cells.rs in the engine), and better trees. For checks: the parameter `wide`
+const WIDE = 1; // phones: 1 = nodes of two cells with half floats, which their cards read faster (cells.rs in the engine), and better trees. For checks: the parameter `wide`
 const TRIANGLES = { phone: 45e3, low: 50e3, medium: 90e3, high: 150e3, ultra: 220e3 }, ROOM = { phone: 26e3, low: 30e3, medium: 45e3, high: 70e3, ultra: 90e3 }; // static world, furniture of one floor
 const NEAR = { phone: [4, 8e3], low: [0, 0], medium: [6, 24e3], high: [7, 45e3], ultra: [9, 70e3] }; // around the camera things come from the middle level of their model and not from the coarsest: how far (m), triangles for that
 const GREEN = { phone: [5, 6e3], low: [0, 0], medium: [5, 8e3], high: [12, 32e3], ultra: [16, 60e3] }; // plants outside, on the balconies first, then from the walls outwards, are made from the middle level: their coarsest one is a few cards with a picture that rays do not see. How far (m), triangles for that

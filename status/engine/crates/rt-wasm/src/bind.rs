@@ -32,10 +32,11 @@ impl RtBuilder {
         first
     }
     /// Hierarchy of everything added so far, which is forgotten afterwards. `grid`: centre and half size of the world grid (static geometry) or empty.
-    pub fn build(&mut self, grid: &[f32], split: f32, passes: u32) -> Vec<u32> {
+    /// wide: nodes of two cells, for a scene with `set_wide`
+    pub fn build(&mut self, grid: &[f32], split: f32, passes: u32, wide: bool) -> Vec<u32> {
         let mesh = std::mem::take(&mut self.mesh);
         let g = (grid.len() == 4).then(|| Grid::cube(vec3(grid[0], grid[1], grid[2]), grid[3]));
-        let b = build(&mesh, &self.flags, g, &Settings { split, passes, ..Default::default() });
+        let b = build(&mesh, &self.flags, g, &Settings { split, passes, wide, node_cost: if wide { 2.0 } else { 1.0 } });
         let n = b.sheet.cells.len();
         let mut out = Vec::with_capacity(HEADER + 18 * n);
         out.extend([n as u32, b.root, b.sheet.stack, b.triangles]);
@@ -101,7 +102,7 @@ impl RtLights {
     }
     /// `copies`: 9 numbers each = thing, x, y above the floor, z, yaw (rad), scale x y z, office (below 0: as in the mesh, and -1 - k = k more). `here`: office per square of 2 m,
     /// `nx` in a row, 255 = outside. `room`: result of RtBuilder.build for the floor, or empty
-    pub fn place(&mut self, copies: &[f32], here: &[u8], nx: usize, room: &[u32]) {
+    pub fn place(&mut self, copies: &[f32], here: &[u8], nx: usize, room: &[u32], wide: bool) {
         let mut all = vec![];
         for c in copies.chunks_exact(9) {
             let Some(list) = self.things.get(c[0] as usize) else { continue };
@@ -109,7 +110,7 @@ impl RtLights {
             all.extend(list.iter().map(|l| Light { office: if c[8] >= 0.0 { c[8] as u16 } else if l.office > 0 { l.office + (-1.0 - c[8]) as u16 } else { 0 }, ..l.moved(&m) }));
         }
         let f = |i: usize| f32::from_bits(room[i]);
-        let world = (room.len() > HEADER).then(|| World { cells: bytemuck::cast_slice(&room[HEADER..HEADER + 8 * room[0] as usize]), grid: Grid { org: vec3(f(4), f(5), f(6)), s: f(7) }, roots: [room[1], 0], holes: false, both: true });
+        let world = (room.len() > HEADER).then(|| World { cells: bytemuck::cast_slice(&room[HEADER..HEADER + 8 * room[0] as usize]), grid: Grid { org: vec3(f(4), f(5), f(6)), s: f(7) }, roots: [room[1], 0], holes: false, both: true, wide });
         self.floor = Floor::place(all, nx.max(1), here, world.as_ref());
     }
     /// Cells for the texture with the header of a hierarchy; `dim`: r g b and dimmer per office for lamps of the group `office`. Word 14 = number of lights
@@ -145,6 +146,10 @@ impl RtScene {
     #[wasm_bindgen(constructor)]
     pub fn new(x: f32, y: f32, z: f32, half: f32, rows: usize) -> RtScene {
         RtScene { s: Scene::new(Grid::cube(vec3(x, y, z), half), rows) }
+    }
+    /// Nodes of two cells (cells.rs); call it before anything is placed
+    pub fn set_wide(&mut self, on: bool) {
+        self.s.wide = on
     }
     /// Keep the first row free for tables of the page; call it before anything is placed
     pub fn reserve_table(&mut self) {

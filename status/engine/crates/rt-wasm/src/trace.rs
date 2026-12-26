@@ -95,6 +95,8 @@ pub struct World<'a> {
     pub holes: bool,
     /// surfaces count from behind, too
     pub both: bool,
+    /// nodes of two cells
+    pub wide: bool,
 }
 
 /// Triangles of a pair: (t, number of the triangle, weights of the 2nd and 3rd corner)
@@ -162,7 +164,7 @@ impl World<'_> {
                 let c = &self.cells[cell as usize];
                 if kind == NODE {
                     s.nodes += 1;
-                    let mut e = self.boxes(c, &r, hit.t);
+                    let mut e = if self.wide { self.wide_boxes(cell as usize, &r, hit.t) } else { self.boxes(c, &r, hit.t) };
                     // sorting network: the entry with the smallest distance to the front
                     for (i, j) in [(0, 1), (2, 3), (0, 2), (1, 3), (1, 2)] {
                         if e[j] < e[i] {
@@ -228,6 +230,20 @@ impl World<'_> {
             coarse(tn) << 23 | (m >> 5) << CELL_BITS | ((c[7] & CELL_MASK) + (m & 31))
         })
     }
+    /// The same for a wide node: planes as they are, one multiplication each
+    #[inline(always)]
+    fn wide_boxes(&self, cell: usize, r: &Local, best: f32) -> [u32; 4] {
+        let c = [&self.cells[cell], &self.cells[cell + 1]];
+        let mut out = [NONE; 4];
+        for (i, (rf, b)) in decode_wide(c).enumerate() {
+            let (l, h) = ((Vec3::from(b.lo.map(|x| x as f32)) - r.o) * r.inv, (Vec3::from(b.hi.map(|x| x as f32)) - r.o) * r.inv);
+            let (tn, tf) = (l.min(h).max_element().max(0.0), l.max(h).min_element().min(best));
+            if tn <= tf {
+                out[i] = coarse(tn) << 23 | rf;
+            }
+        }
+        out
+    }
     /// Corners of a pair in metres, world space
     fn corners(&self, cell: u32, inst: u32) -> [Vec3; 4] {
         let p = decode_pair(&self.cells[cell as usize]).0.map(|q| Vec3::from(q.map(|x| x as f32)) * (1.0 / Grid::SUB));
@@ -270,7 +286,7 @@ impl World<'_> {
                         (vec3(f(0) * o.x + f(1) * o.z + f(2), f(4) * o.y + f(5), f(0) * o.z - f(1) * o.x + f(3)), vec3(f(0) * d.x + f(1) * d.z, f(4) * d.y, f(0) * d.z - f(1) * d.x), f(4))
                     };
                     let inv = Vec3::ONE / v.map(|x| if x.abs() < 1e-7 * k { 1e-7 * k } else { x });
-                    for (e, b) in decode_node(c) {
+                    for (e, b) in kids(self.cells, cell, self.wide) {
                         let (l, h) = ((Vec3::from(b.lo.map(|x| x as f32)) - r * k - p) * inv, (Vec3::from(b.hi.map(|x| x as f32)) + r * k - p) * inv);
                         if l.min(h).max_element().max(0.0) <= l.max(h).min_element().min(best.0) {
                             todo.push((e, inst));

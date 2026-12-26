@@ -1,5 +1,5 @@
 //! The scene as it stands in the texture: hierarchies placed in an array of cells, instances, and the top level that is written anew whenever something moves.
-use crate::build::{emit, Settings, Sheet};
+use crate::build::{emit, Settings, Sheet, INNER, WIDE};
 use crate::cells::*;
 use crate::trace::{Hit, Stats, World, NONE};
 use rt_core::bvh::PrimRef;
@@ -45,6 +45,8 @@ pub struct Scene {
     /// longest stack that any ray can need
     pub stack: u32,
     pub ground: Ground,
+    /// nodes of two cells (cells.rs): to be set before anything is placed, all hierarchies have to be built like this
+    pub wide: bool,
 }
 
 /// Heights on a regular grid, world axes
@@ -99,7 +101,7 @@ impl Scene {
         }
         Scene {
             cells: roomy([0; 8], n), attr: roomy([0; 8], n), src: roomy([NONE; 2], n), grid, free: vec![(1, n as u32 - 1)], // cell 0 is never used: 0 = nothing
-            blas: vec![], items: vec![], fixed: NONE, top: [(0, 0); TURNS], turn: 0, roots: [0; 2], fresh: (0, 0), stack: 0, ground: Ground::default(),
+            blas: vec![], items: vec![], fixed: NONE, top: [(0, 0); TURNS], turn: 0, roots: [0; 2], fresh: (0, 0), stack: 0, ground: Ground::default(), wide: false,
         }
     }
     /// Keep the first row for the tables that the page writes there (materials, offices)
@@ -167,8 +169,10 @@ impl Scene {
         self.src[at..at + n].copy_from_slice(&src[..n]);
         for i in 0..n {
             let mut c = cells[i];
-            if src[i] == [NONE; 2] {
+            if src[i] == INNER {
                 c[7] += l.first;
+            } else if src[i] == WIDE[1] {
+                move_wide(&mut c, l.first);
             }
             self.cells[at + i] = c;
         }
@@ -198,7 +202,7 @@ impl Scene {
         let g = l.grid;
         let metres = |b: &Box16| Aabb::new(g.org + Vec3::from(b.lo.map(|v| v as f32)) / g.s, g.org + Vec3::from(b.hi.map(|v| v as f32)) / g.s);
         let parts = if l.root >> CELL_BITS == NODE {
-            decode_node(&self.cells[(l.root & CELL_MASK) as usize]).map(|(_, b)| metres(&b)).collect()
+            kids(&self.cells, l.root & CELL_MASK, self.wide).iter().map(|(_, b)| metres(b)).collect()
         } else {
             let mut b = Aabb::EMPTY;
             for c in l.root & CELL_MASK..(l.root & CELL_MASK) + (l.root >> CELL_BITS) {
@@ -258,11 +262,12 @@ impl Scene {
         let n = refs.len() as u32;
         self.turn = (self.turn + 1) % TURNS;
         // n instances have at most n - 1 nodes above them
-        if self.top[self.turn].1 < 2 * n + 1 {
+        let most = if self.wide { 3 * n + 2 } else { 2 * n + 1 };
+        if self.top[self.turn].1 < most {
             let old = self.top[self.turn];
             self.give(old.0, old.1);
             self.top[self.turn] = (0, 0);
-            let want = (2 * n + 1).next_multiple_of(CELLS_PER_ROW as u32 / 4);
+            let want = most.next_multiple_of(CELLS_PER_ROW as u32 / 4);
             let Some(first) = self.take(want) else { return false };
             self.top[self.turn] = (first, want);
         }
@@ -270,7 +275,7 @@ impl Scene {
         let mut out = Sheet::default();
         let deepest = refs.iter().filter_map(|r| self.blas[self.items[r.id as usize].as_ref()?.blas as usize].as_ref()).map(|b| b.stack).max().unwrap_or(0);
         let (items, blas) = (&self.items, &self.blas);
-        let root = emit(&mut refs, first, 1, &Settings { split: 0.0, passes: 0, node_cost: 1.0 }, &mut out, |ids, out| {
+        let root = emit(&mut refs, first, 1, &Settings { split: 0.0, passes: 0, node_cost: 1.0, wide: self.wide }, &mut out, |ids, out| {
             for &i in ids {
                 let x = items[i as usize].as_ref().unwrap();
                 let b = blas[x.blas as usize].as_ref().unwrap();
@@ -289,7 +294,7 @@ impl Scene {
         true
     }
     pub fn world(&self) -> World<'_> {
-        World { cells: &self.cells, grid: self.grid, roots: self.roots, holes: false, both: false }
+        World { cells: &self.cells, grid: self.grid, roots: self.roots, holes: false, both: false, wide: self.wide }
     }
     /// Nearest thing including the ground: hit, number of the instance (NONE = static geometry), true = ground
     pub fn closest(&self, o: Vec3, d: Vec3, tmax: f32, s: &mut Stats) -> (Hit, u32, bool) {

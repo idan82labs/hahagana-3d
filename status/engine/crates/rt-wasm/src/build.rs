@@ -10,6 +10,9 @@ use rt_core::math::*;
 use std::collections::BinaryHeap;
 
 const NONE: u32 = u32::MAX;
+/// In place of source triangles: a node; first and second cell of a wide one
+pub const INNER: [u32; 2] = [NONE; 2];
+pub const WIDE: [[u32; 2]; 2] = [[NONE, 0], [NONE, 1]];
 
 /// Triangle soup with everything that shading needs, collected from any number of parts
 #[derive(Clone, Default)]
@@ -59,10 +62,12 @@ pub struct Settings {
     pub passes: u32,
     /// costs of visiting a node relative to a pair
     pub node_cost: f32,
+    /// nodes of two cells (cells.rs)
+    pub wide: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { split: 0.3, passes: 0, node_cost: 1.0 }
+        Settings { split: 0.3, passes: 0, node_cost: 1.0, wide: false }
     }
 }
 
@@ -76,7 +81,7 @@ pub struct Blas {
     pub bounds: Aabb,
     pub triangles: u32,
 }
-/// Cells, their shading words and for pairs the numbers of the two source triangles ([NONE; 2] = inner node)
+/// Cells, their shading words and for pairs the numbers of the two source triangles (INNER, WIDE = cells of nodes)
 #[derive(Clone, Debug, Default)]
 pub struct Sheet {
     pub cells: Vec<Cell>,
@@ -318,20 +323,24 @@ pub fn emit(refs: &mut [PrimRef], base: u32, leaf_max: u32, cfg: &Settings, out:
         members(&t, 0, &mut prims);
         return reference(write(&prims, out), base);
     }
+    let size = 1 + cfg.wide as usize; // cells of a node
+    let room = |out: &mut Sheet| for w in if cfg.wide { &WIDE[..] } else { &[INNER] } {
+        out.push([0; 8], [0; 8], *w);
+    };
     let mut todo = vec![(0u32, start)];
-    out.push([0; 8], [0; 8], [NONE; 2]);
+    room(out);
     let mut order = vec![]; // inner nodes: cell, number of children, their cells
     while let Some((i, cell)) = todo.pop() {
         kids.clear();
         let (l, c) = (p[i as usize].left[2] as usize, t.nodes[i as usize].first);
         subtrees(&t, &p, c, l, &mut kids);
         subtrees(&t, &p, c + 1, 4 - l, &mut kids);
-        kids.sort_by_key(|&k| p[k as usize].leaf); // inner nodes first: one cell each
+        kids.sort_by_key(|&k| p[k as usize].leaf); // inner nodes first: all of the same size
         let block = out.cells.len();
         let mut enc: Vec<Child> = Vec::with_capacity(4);
         for &k in &kids {
             if !p[k as usize].leaf {
-                out.push([0; 8], [0; 8], [NONE; 2]);
+                room(out);
             }
         }
         for (j, &k) in kids.iter().enumerate() {
@@ -344,16 +353,21 @@ pub fn emit(refs: &mut [PrimRef], base: u32, leaf_max: u32, cfg: &Settings, out:
                 let at = out.cells.len();
                 enc.push((write(&prims, out), (at - block) as u32, b));
             } else {
-                todo.push((k, block + j));
-                enc.push((NODE, j as u32, b));
+                todo.push((k, block + j * size));
+                enc.push((NODE, (j * size) as u32, b));
             }
         }
-        out.cells[cell] = encode_node(base + (block - start) as u32, &enc);
+        let first = base + (block - start) as u32;
+        if cfg.wide {
+            out.cells[cell..cell + 2].copy_from_slice(&encode_wide(first, &enc));
+        } else {
+            out.cells[cell] = encode_node(first, &enc);
+        }
         order.push((cell, kids.len() as u32, block, kids.iter().filter(|&&k| !p[k as usize].leaf).count()));
     }
     let mut need = vec![0u32; out.cells.len() - start];
     for &(cell, n, block, inner) in order.iter().rev() {
-        need[cell - start] = n - 1 + (block..block + inner).map(|c| need[c - start]).max().unwrap_or(0);
+        need[cell - start] = n - 1 + (0..inner).map(|j| need[block + j * size - start]).max().unwrap_or(0);
     }
     out.stack = out.stack.max(need[0]);
     reference(NODE, base)

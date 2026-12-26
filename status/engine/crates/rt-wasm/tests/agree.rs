@@ -70,10 +70,10 @@ fn same_hits_as_brute_force() {
         let s = soup(&mut r, [40, 300, 600][round % 3], [6.0, 1.5, 0.6][round % 3]);
         let m = mesh(&s);
         for grid in [None, Some(Grid::cube(vec3(20.0, 5.0, 20.0), 327.68))] {
-            let cfg = Settings { split: [0.0, 0.5][round % 2], ..Default::default() };
+            let cfg = Settings { split: [0.0, 0.5][round % 2], wide: round % 3 == 0, ..Default::default() };
             let b = build(&m, &flags, grid, &cfg);
             let g = b.grid.unwrap();
-            let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false, both: false };
+            let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false, both: false, wide: cfg.wide };
             for _ in 0..4000 {
                 let o = (r.v3() * 1.4 - 0.2) * vec3(40.0, 12.0, 40.0);
                 let d = uniform_sphere(r.v2());
@@ -106,18 +106,21 @@ fn same_hits_as_brute_force() {
     assert!(odd * 5000 < rays, "{odd} of {rays}");
 }
 
-/// All meshes of a file as one
+/// All meshes of a file as one, empty if it is compressed
 fn file(path: &std::path::Path, lod: &str) -> Mesh {
     let mut table = MaterialTable::default();
     let mut m = Mesh::default();
-    for n in glb::parse(&std::fs::read(path).unwrap(), &mut table, |n, t| glb::wanted(lod, n, t)).unwrap() {
+    for n in match glb::parse(&std::fs::read(path).unwrap(), &mut table, |n, t| glb::wanted(lod, n, t)) {
+        Err(e) if e.starts_with("compressed") => vec![],
+        n => n.unwrap(),
+    } {
         let p: Vec<f32> = n.mesh.verts.iter().flat_map(|v| v.pos).collect();
         let i: Vec<u32> = n.mesh.tris.iter().flatten().copied().collect();
         m.add(Part { p: &p, tri: &i, ..Default::default() }, &Affine3A::IDENTITY);
     }
     m
 }
-/// Real files against rt-core's own hierarchy on the unsnapped corners. More files: RT_GEO=folder
+/// Real files against rt-core's own hierarchy on the unsnapped corners. Those of the page are compressed by now: RT_GEO=folder with the originals
 #[test]
 fn same_hits_as_rt_core_on_files() {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/furniture");
@@ -134,9 +137,10 @@ fn same_hits_as_rt_core_on_files() {
         if m.tri.is_empty() {
             continue;
         }
-        let b = build(&m, &flags, None, &Settings { passes: 1, ..Default::default() });
+        let cfg = Settings { passes: 1, wide: f.to_string_lossy().len() % 2 == 0, ..Default::default() };
+        let b = build(&m, &flags, None, &cfg);
         let g = b.grid.unwrap();
-        let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false, both: false };
+        let w = World { cells: &b.sheet.cells, grid: g, roots: [b.root, 0], holes: false, both: false, wide: cfg.wide };
         let e = Blas::build(m.tri.len(), |i| m.tri[i as usize].map(|v| m.p[v as usize]), |_| 0, BlasCfg::default());
         let (size, cell) = (b.bounds.extent(), 1.0 / (g.s * Grid::SUB));
         let (mut from, mut odd) = (None, [0; 3]);

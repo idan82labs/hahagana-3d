@@ -846,7 +846,7 @@ mod tests {
         // faces outwards: top, sides, ends
         mesh.add(crate::build::Part { p: &p, tri: &[0, 3, 2, 0, 2, 1, 4, 0, 1, 4, 1, 5, 6, 2, 3, 6, 3, 7, 7, 3, 0, 7, 0, 4, 5, 1, 2, 5, 2, 6], uv: &[], tint: &[], mat: &[], office: &[], material: 0 }, &Affine3A::IDENTITY);
         let b = crate::build::build(&mesh, &[0u8; 1024], None, &Default::default());
-        let w = World { cells: &b.sheet.cells, grid: b.grid.unwrap(), roots: [b.root, 0], holes: false, both: true };
+        let w = World { cells: &b.sheet.cells, grid: b.grid.unwrap(), roots: [b.root, 0], holes: false, both: true, wide: false };
         let face = |y: f32, up: f32| Light { at: vec3(4.0, y, -4.0), n: Vec3::Y * up, u: Vec3::X, h: vec2(0.7, 0.025), rgb: Vec3::ONE, beam: 1.0, side: 0.0, shape: RECT, channel: 0, office: 1, low: false, lid: 0.0 };
         let list = |w| Floor::place(vec![face(2.6, -1.0), face(2.61, 1.0)], 4, &[0; 16], w).lights;
         assert!(list(Some(&w)).len() == 1 && list(Some(&w))[0].n.y < 0.0 && list(None).len() == 2);
@@ -864,7 +864,7 @@ mod tests {
         let mut flags = [0u8; 1024];
         flags[1] = (crate::cells::meta::LAMP >> 9) as u8;
         let b = crate::build::build(&mesh, &flags, None, &Default::default());
-        let w = World { cells: &b.sheet.cells, grid: b.grid.unwrap(), roots: [b.root, 0], holes: false, both: true };
+        let w = World { cells: &b.sheet.cells, grid: b.grid.unwrap(), roots: [b.root, 0], holes: false, both: true, wide: false };
         let spot = Light { at: vec3(4.0, 2.6, -4.0), n: -Vec3::Y, u: Vec3::X, h: vec2(0.02, 0.02), rgb: Vec3::splat(100.0), beam: 13.8, side: 0.0, shape: DISC, channel: 0, office: 1, low: false, lid: 0.0 };
         let f = Floor::place(vec![spot], 4, &[0; 16], Some(&w));
         assert!(f.lights.len() == 1 && (f.lights[0].lid - 0.023).abs() < 0.001, "{:?}", f.lights);
@@ -877,7 +877,7 @@ mod tests {
         let p = [4.0f32, 0.0, 0.0, 4.0, 3.0, 0.0, 4.0, 3.0, -8.0, 4.0, 0.0, -8.0];
         mesh.add(crate::build::Part { p: &p, tri: &[0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2], uv: &[], tint: &[], mat: &[], office: &[], material: 0 }, &Affine3A::IDENTITY);
         let b = crate::build::build(&mesh, &[0u8; 1024], None, &Default::default());
-        let w = World { cells: &b.sheet.cells, grid: b.grid.unwrap(), roots: [b.root, 0], holes: false, both: true };
+        let w = World { cells: &b.sheet.cells, grid: b.grid.unwrap(), roots: [b.root, 0], holes: false, both: true, wide: false };
         let lamp = |x: f32, k: f32| Light { at: vec3(x, 2.9, -3.0), n: -Vec3::Y, u: Vec3::X, h: vec2(0.3, 0.3), rgb: Vec3::splat(k), beam: 1.0, side: 0.0, shape: RECT, channel: 0, office: 1, low: false, lid: 0.0 };
         let f = Floor::place(vec![lamp(3.4, 1.0), lamp(4.6, 50.0)], 4, &[0; 16], Some(&w));
         let (a, b) = f.table(&[], 0);

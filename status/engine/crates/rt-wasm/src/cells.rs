@@ -5,6 +5,8 @@
 //! A reference is `kind << 20 | cell`.
 //!
 //! Node: 4 child boxes with 6 bits per plane, relative to a 16 bit origin with a power-of-two step per axis; per child kind and offset from a common base.
+//! Wide node, for phones (WebGPU): the same in two cells, planes as half floats around an origin of three half floats. Twice the memory, but on their cards taking bits
+//!   apart costs more than anything else in the test of the boxes, and tighter boxes save every sixth step. Which kind a scene has is one switch for all of it.
 //! Pair: 4 corners a b c e with 20 bits per coordinate = triangles (a b c) and (a c e), material row, flags. One corner twice = a single triangle.
 //! Instance: world -> grid of its hierarchy as yaw rotation, scale and offset (8 numbers), and the reference where to enter.
 use rt_core::math::*;
@@ -124,6 +126,74 @@ pub fn decode_node(c: &Cell) -> impl Iterator<Item = (u32, Box16)> + '_ {
     })
 }
 
+/// Largest half float (bits) that is not above a whole number, or the smallest one that is not below
+fn half(v: u32, up: bool) -> u32 {
+    if v == 0 {
+        return 0;
+    }
+    let e = 31 - v.leading_zeros();
+    let m = if e <= 10 { v << (10 - e) } else { (v + if up { (1 << (e - 10)) - 1 } else { 0 }) >> (e - 10) };
+    ((e + 15) << 10) + m - 1024
+}
+/// The whole number that a half float from `half` stands for
+fn whole(h: u32) -> u32 {
+    if h == 0 {
+        return 0;
+    }
+    let (e, m) = ((h >> 10) - 15, (h & 1023) + 1024);
+    if e <= 10 { m >> (10 - e) } else { m << (e - 10) }
+}
+/// Lower planes of the four boxes along x, then the upper ones; y and z likewise; origin; two words with kind (bits 20..=22, 25..=27) and offset (0..=4, 5..=9) of two
+/// children each, with the lower and the upper half of the base cell in between (10..=19)
+pub fn encode_wide(base: u32, kids: &[Child]) -> [Cell; 2] {
+    debug_assert!(kids.len() <= 4 && base <= CELL_MASK);
+    let mut c = [0u32; 16];
+    for a in 0..3 {
+        let org = half(kids.iter().map(|k| k.2.lo[a]).min().unwrap_or(0), false);
+        c[12 + a / 2] |= org << (16 * (a & 1));
+        for i in 0..4 {
+            // absent children: the largest number below, the smallest above
+            let (l, h) = kids.get(i).map_or((0x7bff, 0xfbff), |k| (half(k.2.lo[a] - whole(org), false), half(k.2.hi[a] - whole(org), true)));
+            c[4 * a + i / 2] |= l << (16 * (i & 1));
+            c[4 * a + 2 + i / 2] |= h << (16 * (i & 1));
+        }
+    }
+    for (i, k) in kids.iter().enumerate() {
+        debug_assert!(k.0 < 8 && k.1 < 32);
+        c[14 + i / 2] |= (k.0 << CELL_BITS | k.1) << (5 * (i & 1));
+    }
+    let (a, b) = c.split_at(8);
+    let mut out = [a.try_into().unwrap(), b.try_into().unwrap()];
+    move_wide(&mut out[1], base);
+    out
+}
+/// Second cell of a wide node: the children lie `by` cells further on
+pub fn move_wide(c: &mut Cell, by: u32) {
+    let base = wide_base(c) + by;
+    c[6] = c[6] & !(1023 << 10) | (base & 1023) << 10;
+    c[7] = c[7] & !(1023 << 10) | base & 1023 << 10;
+}
+pub fn wide_base(c: &Cell) -> u32 {
+    c[6] >> 10 & 1023 | c[7] & 1023 << 10
+}
+/// Children of a wide node, as `decode_node`
+pub fn decode_wide(c: [&Cell; 2]) -> impl Iterator<Item = (u32, Box16)> + '_ {
+    let base = wide_base(c[1]);
+    (0..4).filter_map(move |i| {
+        let m = c[1][6 + i / 2] >> (5 * (i & 1)) & 0x70_001f;
+        let word = |k: usize| c[k / 8][k % 8] >> (16 * (i & 1)) & 0xffff;
+        (m >> CELL_BITS != 0).then(|| {
+            let f = |a: usize, h: usize| whole(c[1][4 + a / 2] >> (16 * (a & 1)) & 0xffff) + whole(word(4 * a + 2 * h + i / 2));
+            (base + m, Box16 { lo: [f(0, 0), f(1, 0), f(2, 0)], hi: [f(0, 1), f(1, 1), f(2, 1)] })
+        })
+    })
+}
+/// Children of the node at `cell`, whichever kind the scene has
+pub fn kids(cells: &[Cell], cell: u32, wide: bool) -> Vec<(u32, Box16)> {
+    let i = cell as usize;
+    if wide { decode_wide([&cells[i], &cells[i + 1]]).collect() } else { decode_node(&cells[i]).collect() }
+}
+
 /// Coordinates are ordered x of all corners, then y, then z: the first 8 sit in the low 20 bits of the 8 words, the last 4 are shared out over the high bits
 pub fn encode_pair(v: &[[u32; 3]; 4], meta: u32) -> Cell {
     let mut c = [0u32; 8];
@@ -202,6 +272,18 @@ mod tests {
                 for a in 0..3 {
                     let step = 1 << (c[7] >> (20 + 4 * a) & 15);
                     assert!(b.lo[a] <= k.2.lo[a] && b.hi[a] >= k.2.hi[a] && k.2.lo[a] - b.lo[a] < step && b.hi[a] - k.2.hi[a] < step);
+                }
+            }
+            let mut w = encode_wide(70_000, &kids);
+            move_wide(&mut w[1], 7_777);
+            let d: Vec<_> = decode_wide([&w[0], &w[1]]).collect();
+            assert_eq!(d.len(), n);
+            for (k, (rf, b)) in kids.iter().zip(&d) {
+                assert_eq!(*rf, reference(k.0, 77_777 + k.1));
+                for a in 0..3 {
+                    let low = kids.iter().map(|k| k.2.lo[a]).min().unwrap();
+                    let off = |v: u32| 1 + (v - low + 32) / 1024;
+                    assert!(b.lo[a] <= k.2.lo[a] && b.hi[a] >= k.2.hi[a] && k.2.lo[a] - b.lo[a] <= off(k.2.lo[a]) && b.hi[a] - k.2.hi[a] <= off(k.2.hi[a]));
                 }
             }
             let v: [[u32; 3]; 4] = std::array::from_fn(|_| std::array::from_fn(|_| r.u32() & CELL_MASK));
