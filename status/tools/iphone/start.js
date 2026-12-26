@@ -3,7 +3,7 @@
 //   pipelines   name, ms until it was there, when it was asked for; `!` = the page waited for it, `c` = compute
 //   behind      an empty question to the graphics process every half second: ms until its answer, so how much work lies in front of it there
 //   page        when the page itself stood still for more than 120 ms, and how long
-//   card        bytes of zeros that the layer wrote itself [in the background, at once], and what core/gate.js let through (late: how often somebody's patience ended)
+//   card        bytes of zeros that the layer wrote itself [in the background, at once], the submissions that took longest until they were complete [ms, what was in it, when, the pipeline that was being made], and what core/gate.js let through (late: how often somebody's patience ended)
 //   second      files still open, MB handed over to the card so far, pipelines asked for and there
 (() => {
   const now = () => performance.now(), pipes = [], behind = [], still = [], rows = [], D = window.GPUDevice?.prototype, U = window.GPUQueue?.prototype; let bytes = 0, last = now(), device = null, waits = false, over = 0, line = 0;
@@ -23,7 +23,7 @@
   const clock = setInterval(() => { const S = window.__STATUS, n = pipes.filter(p => p.ms).length; rows.push(`${(now() / 1000).toFixed(0)}: ${S?.assets?.pending ?? '-'} open, ${(bytes / 1048576).toFixed(0)} MB, ${n}/${pipes.length}${window.__READY ? ', ready' : ''}`); if (window.__READY && !over) over = now(); if ((over && now() - over > 15e3) || now() > 15e4) done(); }, 1000);
   function done() {
     clearInterval(beat); clearInterval(ask); clearInterval(clock); const at = t => (t / 1000).toFixed(1), S = window.__START || {};
-    post('marks', JSON.stringify(Object.fromEntries(Object.entries(S).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(1) : v])))); const c = window.__STATUS; post('card', JSON.stringify({ zeros: c?.wg?.stats?.zeros, room: c?.assets?.gate?.stats, by: S.by })); const all = pipes.filter(p => p.ms > 0), before = all.filter(p => p.at < (over || 1e9));
+    post('marks', JSON.stringify(Object.fromEntries(Object.entries(S).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(1) : v])))); const c = window.__STATUS; post('card', JSON.stringify({ zeros: c?.wg?.stats?.zeros, slow: c?.wg?.stats?.slow, room: c?.assets?.gate?.stats, by: S.by })); const all = pipes.filter(p => p.ms > 0), before = all.filter(p => p.at < (over || 1e9));
     post('sum', `${before.length} pipelines before the first picture, ${Math.round(before.reduce((a, p) => a + p.ms, 0))} ms one after the other; page still ${Math.round(still.filter(s => s[0] < (over || 1e9)).reduce((a, s) => a + s[1], 0))} ms`);
     tell('pipelines', pipes.map(p => `${p.name}${p.kind} ${Math.round(p.ms)}@${at(p.at)}`)); tell('behind', behind.map(([t, d]) => `${at(t)}: ${Math.round(d)}`)); tell('page', still.map(([t, d]) => `${at(t)}: ${Math.round(d)}`)); tell('second', rows);
   }

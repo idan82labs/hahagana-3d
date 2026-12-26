@@ -56,6 +56,6 @@
       if (wg && self.levels && Q.get('levels')?.split(',').includes(n)) await levels(c, say, n); // levels=VIEW: also after this view
     }
     if (wg && self.levels && Q.has('levels')) { at('levels'); await repair(c, say, await levels(c, say, 'end')); }
-    if (wg && Q.has('wgrec')) await packed('visit', JSON.stringify(wg.layer.visit())); say('problems', (window.__PROBLEMS || []).slice(0, 8).map(p => p.slice(0, 300))); await nap(500); const to = later(); if (to) { await say('next', to); location.assign(to); } else say('END', 1);
+    if (wg && Q.has('wgrec')) await packed('visit', JSON.stringify(wg.layer.visit())); say('problems', (window.__PROBLEMS || []).slice(0, 8).map(p => p.slice(0, 300))); if (wg?.stats?.slow) await say('slow', wg.stats.slow); await nap(500); const to = later(); if (to) { await say('next', to); location.assign(to); } else say('END', 1);
   } catch (e) { say('FAILED', String(e.stack || e).slice(0, 900)); say('END', 1); } });
 })();
