@@ -51,22 +51,33 @@
 <p class="boot-text"></p>
 <noscript><p>המודל דורש JavaScript · This model needs JavaScript</p></noscript></div></div>
 <script>
-// When one file of the code does not arrive (a gap in the connection), browsers drop the whole program without a word, and the loading line would stand there for ever. Here the page waits until the server answers again and then starts anew,
-// three times at most; after that it says so and offers a button. src/main.js calls __LOST, too, when something that the start needs has failed for good (soft: the page can do without it, so after three starts it does).
-// → true: the page is about to start again, or has given up. Tests: src/core/test/lost.mjs, ?patience=seconds
+// When one file of the code does not arrive (a gap in the connection), browsers drop the whole program without a word, and the loading line would stand there for ever. Here the page waits until the server answers again, fetches every file of
+// the program as plain data and only then starts anew, three times at most; after that it says so and offers a button. src/main.js calls __LOST, too, when something that the start needs has failed for good (soft: the page can do without it, so
+// after three starts it does). → true: the page is about to start again, or has given up.
+// Without the fetching the new start would fail like the old one: Safari keeps a preloaded file that has failed in its memory and hands the failure to the next page, too, without asking the server ("Always use preloads" in WebKit's
+// CachedResourceLoader.cpp), until something of another kind asks for the same address. It also puts the files into the cache, where the new start finds them. Tests: src/core/test/lost.mjs, lost_webkit.mjs, ?patience=seconds
 {
-  const boot = document.getElementById('boot'), KEY = 'status.again', Q = new URLSearchParams(location.search), patience = (+Q.get('patience') || 45) * 1000, nap = ms => new Promise(r => setTimeout(r, ms)), read = f => { try { return f(); } catch { return null; /* storage is blocked */ } };
+  const boot = document.getElementById('boot'), KEY = 'status.again', Q = new URLSearchParams(location.search), patience = +Q.get('patience') || 45, nap = ms => new Promise(r => setTimeout(r, ms)), read = f => { try { return f(); } catch { return null; /* storage is blocked */ } };
   const last = () => read(() => JSON.parse(sessionStorage.getItem(KEY))) || read(() => history.state[KEY]), note = v => { if (!read(() => { sessionStorage.setItem(KEY, JSON.stringify(v)); return 1; })) read(() => history.replaceState({ ...history.state, [KEY]: v }, '')); };
   const TEXT = { wait: ['החיבור נקטע. הדף ימשיך לבד ברגע שהחיבור יחזור.', 'The connection broke off. The page goes on by itself as soon as it is back.'], card: ['התצוגה התלת־ממדית לא נפתחה. מנסים שוב…', 'The 3D view did not open. Trying again…'], gone: ['טעינת המודל נכשלה.', 'The model failed to load.'], again: ['לנסות שוב', 'Try again'] };
-  const say = (k, button) => { const n = +((Q.get('lang') || read(() => localStorage.getItem('status.lang'))) === 'en'), t = boot.querySelector('.boot-text'); boot.classList.add('failed'); t.textContent = TEXT[k][n]; if (button) { const b = document.createElement('button'); b.type = 'button'; b.textContent = TEXT.again[n]; b.onclick = () => { note(null); location.reload(); }; t.append(b); } };
-  const start = async (n, card) => { for (let i = n; ; i++) { await nap(Math.min(8000, 700 * 2 ** i)); if (card) break; try { if ((await fetch('assets/ui/logo-mark.svg', { cache: 'no-store' })).ok) break; } catch { /* not yet */ } } note({ n: n + 1, t: Date.now() }); location.reload(); };
+  const say = (k, button, card) => { const n = +((Q.get('lang') || read(() => localStorage.getItem('status.lang'))) === 'en'), t = boot.querySelector('.boot-text'); boot.classList.add('failed'); t.textContent = TEXT[k][n]; if (button) { const b = document.createElement('button'); b.type = 'button'; b.textContent = TEXT.again[n]; b.onclick = () => { note(null); say(card ? 'card' : 'wait'); start(0, card); }; t.append(b); } };
+  /** the files are fetched as plain data → those that have not arrived. It gives up when nothing has come for 15 seconds */
+  const fetched = async files => { const c = new AbortController(); let at = performance.now(); const t = setInterval(() => { if (performance.now() - at > 15e3) c.abort(); }, 1000), left = await Promise.all(files.map(async f => { try { const r = await fetch(f, { signal: c.signal }); if (!r.ok) return f; await r.arrayBuffer(); at = performance.now(); return ''; } catch { return f; } })); clearInterval(t); return left.filter(Boolean); };
+  const answers = async () => { try { return (await fetch('assets/ui/logo-mark.svg', { cache: 'no-store', signal: AbortSignal.timeout(8000) })).ok; } catch { return false; } };
+  const start = async (n, card) => {
+    let left = []; if (!card) { stop(); /* what is still under way is of no use any more and would stand in the way: Safari holds requests back for up to a minute after a gap */ left = [...new Set([...document.querySelectorAll('link[rel=modulepreload], link[rel=stylesheet], script[type=module][src]')].map(e => e.href || e.src))]; }
+    for (let i = n, k = 0; ; i++) { await nap(Math.min(4000, 700 * 2 ** i)); if (card) break; if (!await answers()) continue; left = await fetched(left); if (!left.length || ++k > 2) break; /* the server answers, but a file does not come: perhaps the page can do without it */ }
+    note({ n: n + 1, t: Date.now() }); location.reload();
+  };
   const lost = window.__LOST = (why, card = false, soft = false) => {
     if (lost.on) return true; if (window.__READY || window.__FATAL) return false; const v = last(), n = v && Date.now() - v.t < 3e5 ? v.n : 0; if (soft && n > 2) return false;
-    lost.on = true; console.warn('the start was broken off:', why); if (n > 2) { note(null); say('gone', true); } else { say(card ? 'card' : 'wait', !card); start(n, card); } return true;
-  }; let files = -1, since = 0;
+    lost.on = true; console.warn('the start was broken off:', why); if (n > 2) { note(null); say('gone', true, card); } else { say(card ? 'card' : 'wait', !card); start(n, card); } return true;
+  };
   addEventListener('error', e => { const t = e.target; if (t?.tagName === 'SCRIPT' && t.type === 'module') lost(t.src.replace(/.*\//, '')); else if (!window.__BEGAN && e.error instanceof SyntaxError) lost(e.message); /* half a file, or a page of the server in its place */ }, true);
   addEventListener('load', () => { for (const l of document.querySelectorAll('link[rel=stylesheet]')) { let n = 1; try { n = l.sheet?.cssRules.length; } catch { /* from somewhere else */ } if (!n) lost('style', false, true); } });
-  const watch = setInterval(() => { if (window.__READY || window.__FATAL) { clearInterval(watch); if (window.__READY && last()) note(null); return; } if (window.__BEGAN) return; const n = performance.getEntriesByType('resource').length; if (n !== files || document.hidden) { files = n; since = performance.now(); } else if (performance.now() - since > patience) lost('nothing arrives any more'); }, 1000);
+  // seconds in which the page was awake, waited for a part of the program (__WAITS: src/main.js) and nothing came
+  let quiet = 0; try { new PerformanceObserver(() => { quiet = 0; }).observe({ type: 'resource', buffered: true }); } catch { /* then only the time counts */ }
+  const watch = setInterval(() => { if (window.__READY || window.__FATAL) { clearInterval(watch); if (window.__READY && last()) note(null); return; } if (lost.on || document.hidden || (window.__BEGAN && !window.__WAITS)) quiet = 0; else if (++quiet > patience * (window.__BEGAN ? .5 : 1)) lost('nothing arrives any more'); }, 1000);
 }
 </script>
 <script type="module" src="src/ui/boot.js"></script>

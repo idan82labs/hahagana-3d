@@ -1,5 +1,5 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 44, 26 December 2026, on the way to r36: without the surroundings Safari held 1,100 to 1,300 MB on the graphics card instead of 410, coming and going: which pieces are these? What comes after a page that was closed, and does the page go on by itself after a connection that broke off?
-what the jump is made of | pieces=1&series=6&storey=L07&list=without:site;all;without:site~people;without:site~far;without:site,pace:0;without:site~interiors | --mac --spy triage.js --walk walk_none.json --seconds 1000 --limit 1000 | macos-15
-closed above 700 MB, with pictures | hurry=1&laps=L07,L03,L09,L05 | --mac --spy jpeg.js,visit.js --walk walk_none.json --kill 700 --seconds 600 --limit 600 | macos-15
+# round 45, 26 December 2026, release r36: the connection breaks off during the start. In round 44 Safari handed the failures of the first start to the next two; now the page fetches every file of the program before it starts again. Then the way into the offices, on a Mac and in the simulated iPhone. And once more: which pieces of the graphics memory come and go without the surroundings?
 connection cut | hurry=1&laps=L07,L03 | --mac --spy jpeg.js,visit.js --walk walk_none.json --cut 1.5-13 --seconds 400 --limit 400 | macos-26
+connection cut, simulated iPhone | hurry=1&laps=L07,L03,L09,L05 | --spy sim.js,jpeg.js,visit.js --walk walk_none.json --cut 1.5-9 --seconds 780 --limit 780 | macos-26
+what the jump is made of | pieces=1&series=6&storey=L07&list=without:site;all;without:site~people;without:site,pace:0 | --mac --spy triage.js --walk walk_none.json --seconds 700 --limit 700 | macos-26

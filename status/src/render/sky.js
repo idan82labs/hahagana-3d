@@ -126,12 +126,15 @@ void main() {
   o = vec4(c, 1.);
 }`;
 
+/** where the distance is left out (phones at the lightest level, core/guard.js): dark land that fades into the haze after a few kilometres. The sky alone has only the glowing haze there, by dusk an orange plain up to the house */
+const withLand = fs => fs.replace('uniform vec4 uDisc', 'uniform vec3 uLand, uCamPos; uniform vec4 uDisc').replace('else c += bg +', 'else c = mix(c, uLand, exp(-max(uCamPos.y + 3., 2.) / max(-d.y, 1e-4) / 5000.)) + bg +');
+
 export function create(ctx) {
   const { renderer, store } = ctx, gl = renderer.getContext(), q = k => ctx.params?.get?.(k); gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_color_buffer_half_float'); gl.getExtension('OES_texture_float_linear');
   const dbg = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|software/i.test(`${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''}`), tier = (ctx.quality?.once || ctx.quality)?.name || 'high' /* what stays for the whole visit: core/climb.js */;
   const size = +(q('skyres') || (soft ? 1024 : { low: 1024, medium: 1024, high: 2048, ultra: 2048 }[tier] || 2048)), envSize = +(q('envres') || (soft || tier === 'low' || tier === 'medium' ? 256 : 512)), instant = !!ctx.deterministic, plain = q('skylook') === '0'; // ?skylook=0: the physical sky, for measurements
 
-  let atmo, clouds, env, U; const DU = {}, own = { uPane: G.uPane, uDisc: { value: new THREE.Vector4(ATMO.sunR, 1, 1, 2e4) }, uMoon: { value: new THREE.Vector4(0, 1, 0, .0045) }, uMoonSun: { value: V3() }, uMoonL: { value: V3() }, uClipFar: G.uClipFar ??= { value: 1 }, uPixelAngle: G.uPixelAngle ??= { value: .001 }, uEq: { value: new THREE.Matrix3() } }, FU = { uSkyRim: G.uSkyRim ??= { value: new THREE.Vector3(1, 1, 1) }, uSkyGrad: G.uSkyGrad ??= { value: V3() }, uSkyBand: G.uSkyBand ??= { value: V3() } }, balance = (G.uSkyBal ??= { value: new THREE.Vector4(1, 1, 1, 1) }).value, hooks = [];
+  let atmo, clouds, env, U; const DU = {}, own = { uPane: G.uPane, uLand: { value: V3() }, uCamPos: G.uCamPos, uDisc: { value: new THREE.Vector4(ATMO.sunR, 1, 1, 2e4) }, uMoon: { value: new THREE.Vector4(0, 1, 0, .0045) }, uMoonSun: { value: V3() }, uMoonL: { value: V3() }, uClipFar: G.uClipFar ??= { value: 1 }, uPixelAngle: G.uPixelAngle ??= { value: .001 }, uEq: { value: new THREE.Matrix3() } }, FU = { uSkyRim: G.uSkyRim ??= { value: new THREE.Vector3(1, 1, 1) }, uSkyGrad: G.uSkyGrad ??= { value: V3() }, uSkyBand: G.uSkyBand ??= { value: V3() } }, balance = (G.uSkyBal ??= { value: new THREE.Vector4(1, 1, 1, 1) }).value, hooks = [];
   function build() { // everything that lives on the GPU (again after a lost context)
     U = { uSkySun: G.uSkySun, uSkyLut: G.uSkyLut, uSkyPano: G.uSkyPano, uSkyPar: G.uSkyPar, uNightZen: G.uNightZen, uNightHor: G.uNightHor, uGroundGlow: G.uGroundGlow };
     guard(renderer, () => { atmo = createAtmosphere(renderer, { uNightHor: G.uNightHor, ...FU }); Object.assign(U, atmo.uniforms); clouds = createClouds(renderer, U, { size }); env = createEnv(renderer, U, { size: envSize, hooks }); });
@@ -140,7 +143,7 @@ export function create(ctx) {
   build();
 
   // ---------------------------------------------------------------- dome, stars
-  const dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ name: 'sky', glslVersion: THREE.GLSL3, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, uniforms: DU, fragmentShader: held(DOME_FS),
+  const dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ name: 'sky', glslVersion: THREE.GLSL3, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, uniforms: DU, fragmentShader: held(ctx.bare && !ctx.wg ? withLand(DOME_FS) : DOME_FS),
     vertexShader: 'uniform float uClipFar; out vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = vec4(p.xy, uClipFar * p.w, p.w); }' }));
   dome.name = 'sky'; dome.frustumCulled = false; dome.renderOrder = 1e6; dome.layers.set(LAYER.OPAQUE); dome.userData = { sky: true, depthMaterial: null, shadowMaterial: null };
   const nS = STARS.length + 2, sp = new Float32Array(nS * 3), sc = new Float32Array(nS * 3); STARS.forEach(([ra, de, v, bv], i) => { const a = ra * 15 * D, e = de * D, E = 10 ** (-.4 * (v + 14.18)) * 1e-3; sp.set([Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)], i * 3); sc.set(starColor(bv).map(x => x * E), i * 3); });
@@ -158,7 +161,7 @@ export function create(ctx) {
     const s = sun(t), m = moon(t), el = s.el, mu = Math.sin(el * D), dir = dirWorld(s.az, el), E = sunE(el), sk = toRGB(skyIrradianceGround(mu)), blocked = horizon ? smooth(-.3, .3, el - horizon(s.az)) : 1; sunRaw = E.map(v => v * blocked);
     const lux = (lum(sk) + lum(sunRaw) * Math.max(0, mu)) * 1000, dark = 1 - smooth(-3, 1, Math.log10(Math.max(lux, 1e-4))); Object.assign(state, { time: t, elevation: el, azimuth: s.az, lux, night: dark, moon: { elevation: m.el, azimuth: m.az, phase: m.phase } });
     const look = plain ? { rim: [1, 1, 1], grad: [0, 0, 0], band: [0, 0, 0], light: [1, 1, 1], calm: 0 } : skyLook(el); FU.uSkyRim.value.fromArray(look.rim); FU.uSkyGrad.value.fromArray(look.grad); FU.uSkyBand.value.fromArray(look.band); balance.set(...look.light, 1 - look.calm);
-    G.uSkySun.value.set(...dir); const ref = lum(sk) / Math.PI + 4e-6; state.scale = ref; G.uSkyPar.value.x = ref; G.uSkyPar.value.y = plain ? 0 : veilAt(el) * clouds.veil;
+    own.uLand.value.fromArray([.075, .08, .055].map((a, i) => a / Math.PI * (sk[i] + sunRaw[i] * Math.max(0, mu)))); G.uSkySun.value.set(...dir); const ref = lum(sk) / Math.PI + 4e-6; state.scale = ref; G.uSkyPar.value.x = ref; G.uSkyPar.value.y = plain ? 0 : veilAt(el) * clouds.veil;
     // direct light: the sun, then the moon (a crescent of 24 % on this date: ~0.01 lux) once the sun has no light left
     moonUp = el < -5 && m.el > 2; const w = moonUp ? dirWorld(m.az, m.el) : dirWorld(s.az, Math.max(el, -.3)); G.uSunDir.value.set(...w);
     own.uDisc.value.set(ATMO.sunR, 1 - .17 * Math.exp(-Math.max(el, 0) / 1.6), el > -.4 ? 1 : 0, 2e4); const T = opticalDepth(ATMO.Rg + ATMO.hView, Math.sin(Math.max(m.el, .5) * D), toTop(ATMO.Rg + ATMO.hView, Math.sin(Math.max(m.el, .5) * D)), 24).map(x => Math.exp(-x)), mt = toRGB(T).map(v => v / 131);
