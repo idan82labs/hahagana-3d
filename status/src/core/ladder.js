@@ -47,12 +47,13 @@ const SET = { low: { px: 6 }, medium: { px: 6, shadow: 2048 }, high: { px: 9 }, 
 const PAIR = { low: 2.6, medium: 5, high: 10, ultra: 20 };
 // Phones: id, quality, share of the width of the largest canvas (px in TIERS) that the canvas has, share of the canvas that is drawn, level of the live rays (only with WebGPU, -1 = none). Always one set of lists, models and shadow maps: they have to fit
 // into 2 GB, so the ladder takes nothing that needs more memory than the rung it begins with.
-// With WebGL the glare, the light meter and the tones cost as much as the scene, so at the bottom the canvas itself gets smaller, too
-const PLAIN = { auto: [['low1', 'medium', .6, .8, -1], ['low2', 'medium', .75, .8, -1], ['low3', 'medium', 1, .65, -1], ['medium1', 'medium', 1, .8, -1], ['medium2', 'medium', 1, 1, -1]], low: [['low-2', 'low', .6, .8, -1], ['low-1', 'low', .8, .75, -1], ['low1', 'low', 1, .8, -1], ['low2', 'low', 1, 1, -1]] };
+// A new size of the canvas means new images everywhere, and Safari on iPhones gives the old ones back late or never. Until release 37 three rungs had one of their own, up and down, and phones closed the page. So now only the last resort has a
+// smaller one, and there is no way back up from it in the same visit (climb.js)
+const PLAIN = { auto: [['low1', 'medium', .6, .8, -1], ['low2', 'medium', 1, .6, -1], ['medium1', 'medium', 1, .8, -1], ['medium2', 'medium', 1, 1, -1]], low: [['low-2', 'low', .6, .8, -1], ['low-1', 'low', 1, .6, -1], ['low1', 'low', 1, .8, -1], ['low2', 'low', 1, 1, -1]] };
 /** `low` picked by hand on a phone: as fast as it goes. One rung alone, or every millisecond that is gained would be spent on pixels again until 28 pictures a second are left; and with the models, lists and shadow maps that are there already, so
- *  that the change itself needs no memory. About 1.7 instead of 3.8 (SHORT), 14 ms on an M1 */
-const QUICKLY = { medium: [['low0', 'medium', .66, .8, -1]], low: [['low0', 'low', .8, .8, -1]] };
-PLAIN.medium = PLAIN.high = PLAIN.ultra = PLAIN.auto.map(([id, ...r]) => [id.startsWith('low') ? `medium-${4 - id[3]}` : id, ...r]);
+ *  that the change itself needs no memory. */
+const QUICKLY = { medium: [['low0', 'medium', 1, .5, -1]], low: [['low0', 'low', 1, .6, -1]] };
+PLAIN.medium = PLAIN.high = PLAIN.ultra = PLAIN.auto.map(([id, ...r]) => [id.startsWith('low') ? `medium-${3 - id[3]}` : id, ...r]);
 /** With WebGPU the canvas stays as it is: on iPhones Safari does not give back what lay on the graphics card when an image is made anew, and closes the page after three to five times (bugs.webkit.org/show_bug.cgi?id=312563). Up to level 2 the
  *  rays share one set of images; climb.js counts the other changes */
 const PHONE = [['low1', 'medium', 1, .55, -1], ['low2', 'medium', 1, .7, -1], ['medium1', 'medium', 1, .85, 0], ['medium2', 'medium', 1, 1, 1], ['high1', 'medium', 1, 1, 2]], PHONE_HAND = { medium: [['medium-2', ...PHONE[0].slice(1)], ['medium-1', ...PHONE[1].slice(1)]] }; PHONE_HAND.high = PHONE_HAND.ultra = PHONE_HAND.medium;
