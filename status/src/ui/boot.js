@@ -1,6 +1,6 @@
 // Loading screen. Runs before the model code, settles which version of the page the graphics card gets (core/version.js), and reports what really happens: which part is being built, how many files have arrived, how much data.
 // main.js owns the end of the loading phase (class `done` on #boot) and writes into the hidden <i>; everything visible is painted here.
-import { t, setLang, num } from './i18n.js'; import { look, release } from '../core/version.js';
+import { t, setLang, num } from './i18n.js'; import { look, phone, release } from '../core/version.js';
 
 const drawn = look() /* before main.js asks */, boot = document.getElementById('boot'), Q = new URLSearchParams(location.search), saved = (() => { try { return localStorage.getItem('status.lang'); } catch { return null; } })(); setLang(Q.get('lang') || saved || 'he');
 // share of each step in the bar, from the amount of work it does
@@ -18,5 +18,5 @@ if (boot) {
     if (need) { count.textContent = t('boot.of', { mb: num(Math.min(got, need) / 1048576, 0), total: num(need / 1048576, 0) }); return; }
     const m = mb(); let files = ''; if (a?.onProgress && !paint.sub) { paint.sub = a.onProgress((d, total) => { paint.files = [d, total]; }); } if (paint.files) files = t('boot.files', { done: num(paint.files[0]), total: num(paint.files[1]) }); count.textContent = [files, m > .1 ? t('boot.mb', { mb: num(m, m < 10 ? 1 : 0) }) : ''].filter(Boolean).join(' · ');
   }
-  if (!drawn) fail(t('boot.webgl')); else { timer = setInterval(paint, 120); paint(); }
+  if (!drawn && phone && window.__LOST && !/again/.test(Q.get('card') || '')) window.__LOST('no WebGL', true); /* every iPhone and iPad can: its graphics process has just ended */ else if (!drawn) fail(t('boot.webgl')); else { timer = setInterval(paint, 120); paint(); }
 }
