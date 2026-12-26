@@ -6,6 +6,7 @@ import { t, num, nameOf, officeName, clock, ltr, dirName } from './i18n.js';
 import { buildCode, buildLink, read, show } from './share.js';
 import { RAYS, rayStats, gathered, cardOf } from './rays.js';
 import { benchGroup } from './benchmark.js';
+import { picture } from '../core/picture.js';
 
 export function sectionPanel(app, S) {
   const { store, data } = app, L = data.levels.filter(l => l.id !== 'L11'), whole = L.length, idx = v => { const i = L.findIndex(l => l.id === v); return i < 0 ? whole : i; };
@@ -27,6 +28,11 @@ function pathsLine(ctx) {
   if (g.state === 'failed') return t(/slow|25 s/.test(why) ? 'paths.slow' : /suitable|software/.test(why) ? 'paths.card' : 'paths.fail'); for (const k of ['quality', 'inside', 'rays']) if (why.includes(k)) return t(`paths.${k}`); if (g.state === 'loading') return t('paths.load');
   return /tracing|shown/.test(g.state) && g.progress?.spp > 0 ? t('paths.now', { n: num(g.progress.spp), of: num(g.progress.target) }) : t('paths.autoHint');
 }
+/** the two versions of the page (core/version.js), on computers that may have either: which one this is, and the way to the other one */
+function versionGroup({ ctx, toast }) {
+  const v = ctx.version; if (!v?.own) return []; const go = () => { if (v.pick(!v.fast) === false) toast(t('version.fixed')); };
+  return [heading(t('version')), h('p.hint', null, t(v.fast ? 'version.fastHint' : 'version.fullHint')), h('div.acts.bg', null, h('button.btn.line', { type: 'button', 'data-k': 'version', onclick: go }, t(v.fast ? 'version.toFull' : 'version.toFast')))];
+}
 export function qualityPanel(app, S) {
   const { store, ui, ctx } = app, now = h('small'), rows = new Map(), list = h('div.radios', { role: 'radiogroup', 'aria-label': t('quality') });
   const again = k => !!ctx.broke && /medium|high|ultra/.test(k), name = k => t(`q.${k}`); // phones, after a visit that was broken off: everything above low takes a new start (core/guard.js)
@@ -35,7 +41,7 @@ export function qualityPanel(app, S) {
   const paths = ctx.gpu?.state && segmented({ label: t('paths'), cls: 'wide paths', options: ['auto', 'off'].map(id => ({ id, label: t(`paths.${id}`) })), value: store.get('paths'), onpick: v => { store.set({ paths: v }); mem.set('status.paths', v); } }), light = h('p.hint.one'); // phones have no ctx.gpu
   const mark = () => {
     const q = store.get('quality'), r = store.get('rays'), tier = ctx.quality?.name || 'high'; for (const [k, b] of rows) b.checked = k === q; const l = ctx.ladder?.on ? ctx.ladder : null, say = t('q.now', { q: l ? t('q.step', { q: name(l.rung.group), n: l.n, of: l.of }) : name(tier) }), fps = l ? l.fps : 0, line = fps > 0 ? `${say} · ${t('bench.fps', { n: num(fps) })}` : say; if (now.textContent !== line) now.textContent = line; const b = rows.get(q)?.parentNode; if (b && now.parentNode !== b) b.append(now); // under the one that is picked
-    about.textContent = t(!ctx.rtfx?.stats ? 'rays.none' : r !== 'off' && !ui.get('traced') && (ctx.ladder?.on ? ctx.ladder.rung.rays[0] < 0 : tier === 'low') ? 'rays.low' : `rays.${r}Hint`); if (paths) light.textContent = pathsLine(ctx);
+    about.textContent = t(!ctx.rtfx?.stats ? (ctx.version?.own && ctx.version.fast ? 'rays.full' : 'rays.none') : r !== 'off' && !ui.get('traced') && (ctx.ladder?.on ? ctx.ladder.rung.rays[0] < 0 : tier === 'low') ? 'rays.low' : `rays.${r}Hint`); if (paths) light.textContent = pathsLine(ctx);
   };
   S.on(store, 'quality', mark); S.on(store, 'rays', v => { rays.set(v); mark(); measure(); }); S.on(ui, 'traced', () => measure()); if (paths) S.on(store, 'paths', v => { paths.set(v); mark(); }); mark();
 
@@ -45,7 +51,7 @@ export function qualityPanel(app, S) {
     inner.hidden = !a.drawn || !a.canvas; if (!inner.hidden) scale.textContent = t('bench.of', { a: ltr(a.drawn.join(' × ')), b: ltr(a.canvas.join(' × ')) }); mark();
   }
   measure(); const id = setInterval(measure, 500); S.add(() => clearInterval(id));
-  return [list, heading(t('rays')), rays.el, about, ...(paths ? [heading(t('paths')), ctx.gpu.state !== 'none' && paths.el, light] : []), heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner), h('p.hint', null, t('q.hint')), ...benchGroup(app, S)];
+  return [list, heading(t('rays')), rays.el, about, ...(paths ? [heading(t('paths')), ctx.gpu.state !== 'none' && paths.el, light] : []), ...versionGroup(app), heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner), h('p.hint', null, t('q.hint')), ...benchGroup(app, S)];
 }
 
 const fileName = app => `STATUS${app.store.get('office') ? `-${app.store.get('office')}` : app.store.get('level') ? `-${app.store.get('level')}` : ''}-${clock(app.store.get('time')).replace(':', '')}.png`;
@@ -53,11 +59,8 @@ const fileName = app => `STATUS${app.store.get('office') ? `-${app.store.get('of
 function hand(app, blob) {
   if (framed) { app.picture = blob; app.act.sheet('picture'); return; } const a = h('a', { href: URL.createObjectURL(blob), download: fileName(app) }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); app.toast(t('photo.saved'));
 }
-/** the picture on the screen; drawn and read back within one task, so the drawing buffer does not have to be preserved */
-function saveScreen(app) {
-  const { ctx } = app, fail = e => { if (e) ctx.report?.('ui.save', e); app.toast(t('photo.failed')); };
-  try { if (ctx.pipeline?.render) ctx.pipeline.render(0, ctx); else ctx.renderer.render(ctx.scene, ctx.camera); ctx.canvas.toBlob(b => (b ? hand(app, b) : fail()), 'image/png'); } catch (e) { fail(e); }
-}
+/** the picture on the screen */
+async function saveScreen(app) { try { hand(app, await picture(app.ctx)); } catch (e) { app.ctx.report?.('ui.save', e); app.toast(t('photo.failed')); } }
 /** progress may be a fraction, a percentage or an object – whatever the tracer publishes */
 function progressOf(p) {
   if (typeof p === 'number') return { f: p > 1 ? p / 100 : p }; if (!p || typeof p !== 'object') return { f: 0 };

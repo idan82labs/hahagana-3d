@@ -5,7 +5,7 @@
 //   image   rgb = mirrored radiance (kilonits), a = way along the axis of view of the surface it belongs to, in the middle of the small pixel, 0 = nothing here; its last three bits count the frames in the average
 import { CELLS, LEAVES, GROUND_WAY, walk, persistent } from './trace.wgsl.js'; import { FRAME_WGSL, TEXTURES } from './frame.wgsl.js'; import { LIGHT, SURFACE } from './shade.wgsl.js'; import { GLASS_LINE } from '../../../render/glsl/uber_light.glsl.js';
 
-const G = '@group(0) @binding', NAMES = { uniform: '<uniform> F: Frame', cells: '<storage, read> cells: array<vec4u>', attr: '<storage, read> attr: array<vec4u>', px: '<storage, read_write> px: array<vec2u>', pxIn: '<storage, read> px: array<vec2u>', listOut: '<storage, read_write> list: array<u32>', list: '<storage, read> list: array<u32>', tilesOut: '<storage, read_write> tiles: array<u32>', tiles: '<storage, read> tiles: array<u32>', argsOut: '<storage, read_write> args: Args', args: '<storage, read> args: array<vec4u>',
+const G = '@group(0) @binding', NAMES = { uniform: '<uniform> F: Frame', cells: '<storage, read> cells: array<vec4u>', nodes: '<storage, read> nodes: array<vec4u>', attr: '<storage, read> attr: array<vec4u>', px: '<storage, read_write> px: array<vec2u>', pxIn: '<storage, read> px: array<vec2u>', listOut: '<storage, read_write> list: array<u32>', list: '<storage, read> list: array<u32>', tilesOut: '<storage, read_write> tiles: array<u32>', tiles: '<storage, read> tiles: array<u32>', argsOut: '<storage, read_write> args: Args', args: '<storage, read> args: array<vec4u>',
   rays: '<storage, read> rays: array<vec4f>', hitsOut: '<storage, read_write> hits: array<vec4u>', hits: '<storage, read> hits: array<vec4u>', next: '<storage, read_write> next: atomic<u32>', result: '<storage, read_write> result: array<vec4f>',
   lin: ' lin: sampler', near: ' near: sampler', rep: ' rep: sampler', wide: ' wide: sampler', cmp: ' cmp: sampler_comparison', height: ' height: texture_2d<f32>', mirror: ' mirror: texture_2d<u32>', mirrorOut: ' mirror: texture_storage_2d<rg32uint, write>', image: ' image: texture_storage_2d<rgba16float, write>', last: ' last: texture_2d<f32>', soft: ' soft: texture_2d<f32>', softOne: ' softOne: texture_2d<f32>', ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(k => ['soft' + k, ` soft${k}: texture_storage_2d<rgba16float, write>`])), ...Object.fromEntries(TEXTURES.map(([n, t]) => [n, ` ${n}: ${t}`])) };
 /** declarations in the order of the list; the list itself, without the ending that only tells how a buffer is used, is what index.js binds */
@@ -80,6 +80,9 @@ fn rayOf(i: u32) -> Ray { // the main pass and the hierarchy do not agree about 
 fn rayCount() -> u32 { return args[0].w; }
 `}` },
 };
+/** Calls come in rows of 1024 groups. Not `indirect` with the exact number: on a Mac every such call takes .13 to .22 ms in Chrome, even if there is nothing to do, while a group that returns at once costs next to nothing */
+export const ROW = 1024;
+const NTH = `(group.x + group.y * ${ROW}u)`;
 
 /** args: groups of trace and shade, rays | groups of settle, - | groups of blur, - | groups of soft, - | groups of soft for the coarse levels, - */
 const ARGS = 'struct Args { groups: atomic<u32>, a: u32, b: u32, rays: atomic<u32>, tiles: atomic<u32>, c: u32, d: u32, e: u32, rough: atomic<u32>, f: u32, g: u32, h: u32, soft: atomic<u32>, i: u32, j: u32, k: u32, coarse: atomic<u32>, l: u32, m: u32, n: u32 }\n';
@@ -87,9 +90,9 @@ const ARGS = 'struct Args { groups: atomic<u32>, a: u32, b: u32, rays: atomic<u3
 export const argsStart = ([, h]) => new Uint32Array([0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, h / 8, 1, 0, 0, h / 64, 1, 0]);
 /** wg: rays per group of the passes behind */
 export const collectKernel = ({ wg = 64 } = {}) => kernel(['uniform', 'mirror', 'near', 'px', 'listOut', 'tilesOut', 'argsOut', 'last', 'image'], /* wgsl */`${PLACE}${ROOMS}${ARGS}
-var<workgroup> some: array<atomic<u32>, 2>; var<workgroup> seen: atomic<u32>; var<workgroup> first: u32;
+var<workgroup> some: array<atomic<u32>, 2>; var<workgroup> seen: atomic<u32>; var<workgroup> first: u32; var<workgroup> before: u32;
 @compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u, @builtin(local_invocation_index) lane: u32) {
-  let s = tile.xy * 8u + cell.xy; var item = NONE; var state = 0u;
+  let s = tile.xy * 8u + cell.xy; var item = NONE; var state = 0u; let memory = 2u * F.tiles + tile.y * ((F.size.z + 7u) >> 3u) + tile.x; if (lane == 0u) { before = tiles[memory]; }
   if (all(s < F.size.zw)) {
     // of the big pixels the one that mirrors most says what surface it is; the others take turns if they belong to it, so that the average has all four. One look at the four weights is enough where nothing mirrors
     var four = vec4u(0u); if (F.walk.w == 1u) { four.x = textureLoad(mirror, s, 0).x; } else { four = textureGather(0, mirror, near, vec2f(s * 2u + 1u) / vec2f(F.size.xy)).wzxy; }
@@ -102,11 +105,12 @@ var<workgroup> some: array<atomic<u32>, 2>; var<workgroup> seen: atomic<u32>; va
         let rough = stepOf(b) > 0u; state = OWN | (k << 16u) | select(0u, ROUGH, rough); atomicOr(&seen, select(1u, 3u, rough)); let c = chosen(share);
         if (!idle && (share == 0u || (share == 1u && ((s.x + s.y + F.turn.x) & 1u) == 0u) || (share == 2u && all((s & vec2u(1u)) == c)))) { item = s.x | (s.y << 12u) | (k << 24u) | select(0u, INNER, home >= 0); atomicOr(&some[lane >> 5u], 1u << (lane & 31u)); }
       } }
-    px[number(s)] = vec2u(HOLE, state);
   }
   workgroupBarrier();
-  let what = atomicLoad(&seen); if (what == 0u) { textureStore(image, s, vec4f(0.0)); } // no other pass comes here
+  // where nothing mirrors no other pass comes: after two frames both pictures are empty there and nothing has to be written any more
+  let what = atomicLoad(&seen); if (all(s < F.size.zw)) { if (what != 0u || before == 0u) { px[number(s)] = vec2u(HOLE, state); } if (what == 0u && before < 2u) { textureStore(image, s, vec4f(0.0)); } }
   if (lane == 0u) {
+    tiles[memory] = select(min(before + 1u, 2u), 0u, what != 0u);
     let n = countOneBits(atomicLoad(&some[0])) + countOneBits(atomicLoad(&some[1])); if (n > 0u) { let k = atomicAdd(&args.rays, n); first = k; atomicMax(&args.groups, (k + n + ${wg - 1}u) / ${wg}u); }
     let word = tile.x | (tile.y << 16u); if (what != 0u) { tiles[atomicAdd(&args.tiles, 1u)] = word; } if ((what & 2u) != 0u) { tiles[F.tiles + atomicAdd(&args.rough, 1u)] = word; atomicMax(&args.soft, F.soft.x / 8u); atomicMax(&args.coarse, F.soft.x / 64u); }
   }
@@ -115,24 +119,24 @@ var<workgroup> some: array<atomic<u32>, 2>; var<workgroup> seen: atomic<u32>; va
 }`);
 
 const STORE = { // what a hit leaves for the light
-  list: i => `hits[${i}] = vec4u(bitcast<u32>(select(f.t, FAR, f.prim == NONE)), f.prim, f.inst | select(0u, 0x80000000u, f.pane < f.t), pack2x16unorm(f.wt));`,
+  list: i => `hits[${i}] = vec4u(bitcast<u32>(select(f.t, FAR, f.prim == NONE)), f.prim, f.inst | select(0u, 0x80000000u, f.pane < f.t), 0u);`,
   mirror: (i, place = 'r.place') => `px[${place}] = vec2u(f.prim, select(f.inst, bitcast<u32>(f.t), f.prim == GROUND) | select(0u, 0x80000000u, f.pane < f.t));` };
 /** the lit back of the big sign 25 cm in front of the panes: its mirror image would stand beside every letter */
 const SKIP = r => `select(0.0, 0.6 / max(dot(${r}.d, ${r}.n), 0.001), ${r}.glass)`;
 /** loop: 'persist' = rays are taken one by one from the counter `next` (as many groups as the card can hold are started), otherwise every group does its part of the list */
 export function traceKernel({ source = 'mirror', wg = 64, ...how } = {}) {
   const s = RAYS[source], list = source === 'list', shared = how.shared ? wg : 0, out = list ? 'hitsOut' : 'px', store = STORE[source];
-  if (how.loop === 'persist') return kernel(['uniform', 'cells', out, 'height', 'lin', ...s.names, 'next'], `${LEAVES}${s.code}${GROUND_WAY}${persistent({ ...how, wg, total: list ? 'min(rayCount(), arrayLength(&hits))' : 'rayCount()', begin: `let q = rayOf(ray); ro = q.o; rd = q.d; place = q.place; g = groundWay(ro, rd, 900.0); best = select(900.0, g, g >= 0.0);${list ? '' : ` skip = ${SKIP('q')};`}`, sign: !list, end: `var f = Found(best, prim, inst, wt, pane); if (f.prim == NONE && g >= 0.0) { f.prim = GROUND; } ${store('ray', 'place')}` })}`);
-  return kernel(['uniform', 'cells', out, 'height', 'lin', ...s.names], `${LEAVES}${s.code}${GROUND_WAY}${walk({ ...how, shared, sign: !list })}
+  if (how.loop === 'persist') return kernel(['uniform', 'cells', out, 'height', 'lin', ...s.names, 'next', ...(how.half === 'nodes' ? ['nodes'] : [])], `${LEAVES}${s.code}${GROUND_WAY}${persistent({ ...how, wg, total: list ? 'min(rayCount(), arrayLength(&hits))' : 'rayCount()', begin: `let q = rayOf(ray); ro = q.o; rd = q.d; place = q.place; g = groundWay(ro, rd, 900.0); best = select(900.0, g, g >= 0.0);${list ? '' : ` skip = ${SKIP('q')};`}`, sign: !list, end: `var f = Found(best, prim, inst, wt, pane); if (f.prim == NONE && g >= 0.0) { f.prim = GROUND; } ${store('ray', 'place')}` })}`);
+  return kernel(['uniform', 'cells', out, 'height', 'lin', ...s.names, ...(how.half === 'nodes' ? ['nodes'] : [])], `${LEAVES}${s.code}${GROUND_WAY}${walk({ ...how, shared, sign: !list })}
 @compute @workgroup_size(${wg}) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
-  let i = group.x * ${wg}u + lane; if (i >= ${list ? 'min(rayCount(), arrayLength(&hits))' : 'rayCount()'}) { return; } let r = rayOf(i); let far = ${list ? '900.0' : 'F.far'}; let g = groundWay(r.o, r.d, far); var f = walk(r.o, r.d, select(far, g, g >= 0.0), ${list ? '0.0' : SKIP('r')}${shared ? ', lane' : ''});
+  let i = ${NTH} * ${wg}u + lane; if (i >= ${list ? 'min(rayCount(), arrayLength(&hits))' : 'rayCount()'}) { return; } let r = rayOf(i); let far = ${list ? '900.0' : 'F.far'}; let g = groundWay(r.o, r.d, far); var f = walk(r.o, r.d, select(far, g, g >= 0.0), ${list ? '0.0' : SKIP('r')}${shared ? ', lane' : ''});
   if (f.prim == NONE && g >= 0.0) { f.prim = GROUND; } ${store('i')}
 }`);
 }
 export function shadeKernel({ source = 'mirror', wg = 64 } = {}) {
   const s = RAYS[source], list = source === 'list'; return kernel(['uniform', 'cells', 'attr', ...(list ? ['hits', 'result'] : ['px']), 'lin', 'rep', 'wide', 'cmp', ...TEXTURES.map(t => t[0]), ...s.names], `${LEAVES}${s.code}${list ? '' : ROOMS}${LIGHT}${SURFACE}
 @compute @workgroup_size(${wg}) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
-  let i = group.x * ${wg}u + lane; if (i >= ${list ? 'min(rayCount(), arrayLength(&hits))' : 'rayCount()'}) { return; } let r = rayOf(i); let q = ${list ? 'hits[i].yz' : 'px[r.place]'}; var L: vec3f; var way = 60000.0; var drives = false; // drives: moves right now (src/rt/index.js), the average may not keep it
+  let i = ${NTH} * ${wg}u + lane; if (i >= ${list ? 'min(rayCount(), arrayLength(&hits))' : 'rayCount()'}) { return; } let r = rayOf(i); let q = ${list ? 'hits[i].yz' : 'px[r.place]'}; var L: vec3f; var way = 60000.0; var drives = false; // drives: moves right now (src/rt/index.js), the average may not keep it
   ${list ? '' : 'var lost = r.inner && (q.y >> 31u) == 0u && (r.d.y <= 0.0 || F.level[min(floorOf(r.o.y), 10)].y < 0.5); // looked into from above there is no ceiling\n  if (lost && q.x < GROUND) { lost = depthIn(r.o + r.d * again(q.x, q.y, r.o, r.d).t) < -0.6; } if (lost) { px[r.place] = vec2u(HOLE, (r.k << 16u) | OWN | select(0u, ROUGH, r.rough > 0.0)); return; }'}
   if (q.x == NONE) { L = ${list ? 'skyHD(r.d)' : 'miss(r.d, r.glass)'}; } else {
     let f = again(q.x, ${list ? 'select(q.y, hits[i].x | (q.y & 0x80000000u), q.x == GROUND)' : 'q.y'}, r.o, r.d); let h = surface(f, r.o, r.d); L = shade(h, r.o, r.d); way = min(f.t, 60000.0); drives = q.x != GROUND && f.inst != 0u && (attr[2u * f.inst].z & 65536u) != 0u; }
@@ -142,10 +146,10 @@ export function shadeKernel({ source = 'mirror', wg = 64 } = {}) {
 }
 
 /** Rough surfaces, first half: the traced pixels that belong to them in half, a quarter … of the size. rgb is multiplied with the coverage a, so that the filter of the card may be used across edges. coarse: the levels from 4 on, out of level 3 */
-export const softKernel = ({ coarse = false, small = false } = {}) => { const o = coarse ? 4 : 0; return kernel(coarse ? ['uniform', 'softOne', 'soft4', 'soft5', 'soft6'] : ['uniform', 'pxIn', 'soft0', 'soft1', 'soft2', 'soft3'], /* wgsl */`${coarse ? '' : PLACE}
+export const softKernel = ({ coarse = false, small = false } = {}) => { const o = coarse ? 4 : 0; return kernel(coarse ? ['uniform', 'args', 'softOne', 'soft4', 'soft5', 'soft6'] : ['uniform', 'args', 'pxIn', 'soft0', 'soft1', 'soft2', 'soft3'], /* wgsl */`${coarse ? '' : PLACE}
 var<workgroup> v: array<half4, 64>;
 @compute @workgroup_size(${coarse ? '4, 4' : '8, 8'}) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) cell: vec3u) {
-  let t = group.xy * ${coarse ? 4 : 8}u + cell.xy; let lane = cell.y * 8u + cell.x; var c = half4(0.0);
+  let t = group.xy * ${coarse ? 4 : 8}u + cell.xy; let lane = cell.y * 8u + cell.x; var c = half4(0.0); if (args[2].x == 0u) { return; }
   for (var j = 0u; j < 4u; j++) { let s = 2u * t + vec2u(j & 1u, j >> 1u); ${coarse ? 'c += half4(textureLoad(softOne, s, 0));' : 'if (all(s < F.size.zw)) { let q = px[number(s)]; if ((q.y & (TRACED | ROUGH)) == (TRACED | ROUGH)) { c += half4(exposed(fromRgb9(q.x)), 1.0); } }'} }
   c *= ${coarse ? '0.25' : '1.0 / max(c.a, 1.0)'}; v[lane] = c; textureStore(soft${o}, t, vec4f(c)); workgroupBarrier();
   if (((cell.x | cell.y) & 1u) == 0u) { let a = 0.25 * (v[lane] + v[lane + 1u] + v[lane + 8u] + v[lane + 9u]); textureStore(soft${o + 1}, t / 2u, vec4f(a)); v[lane] = a; } workgroupBarrier();
@@ -159,10 +163,10 @@ const TAPS = (() => {
   return Array.from({ length: N }, (_, i) => { const u = (2 * i + 1) / N - 1, x = u / Math.sqrt(1 - u * u), r = [8, 4, 2, 1].reduce((s, b, k) => s + (i & b ? 1 << k : 0), 0), y = Math.sqrt(1 + x * x) * inverse((r + .5) / N); return `vec3f(${f(x)}, ${f(y)}, ${f(Math.log2((1 + x * x + y * y) * Math.sqrt(Math.PI / N)))})`; });
 })();
 /** second half: the mirror image of a rough surface is gathered as wide as its lobe is there, which grows with the way of the ray, and longer than wide where the eye looks along the surface: the streaks under lamps on a polished floor. No chance in it, so nothing has to calm down */
-export const blurKernel = ({ small = false } = {}) => kernel(['uniform', 'mirror', 'px', 'tiles', 'soft', 'lin'], /* wgsl */`${PLACE}
+export const blurKernel = ({ small = false } = {}) => kernel(['uniform', 'mirror', 'px', 'tiles', 'soft', 'lin', 'args'], /* wgsl */`${PLACE}
 const TAPS = array<vec3f, 16>(${TAPS.join(', ')});
 @compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) cell: vec3u) {
-  let t = tiles[F.tiles + group.x]; let s = vec2u(t & 0xffffu, t >> 16u) * 8u + cell.xy; if (any(s >= F.size.zw)) { return; } let q = px[number(s)]; if ((q.y & ROUGH) == 0u) { return; }
+  if (${NTH} >= args[2].x) { return; } let t = tiles[F.tiles + ${NTH}]; let s = vec2u(t & 0xffffu, t >> 16u) * 8u + cell.xy; if (any(s >= F.size.zw)) { return; } let q = px[number(s)]; if ((q.y & ROUGH) == 0u) { return; }
   let p = big(s, (q.y >> 16u) & 3u); let m = textureLoad(mirror, p, 0).xy; let z = wayOf(m); let e = eye(placeOf(p)); let l = length(e); let v = e / l; let n = normalize(directionOf(m) - v); let rough = roughOf(m);
   // how far away the mirror image is: mean of what the rays around have found, so that the blur grows softly
   let mine = (s & vec2u(0xfffffffeu)) + chosen(shareOf(m)); var sum = vec2f(0.0);
@@ -182,11 +186,11 @@ const TAPS = array<vec3f, 16>(${TAPS.join(', ')});
 
 /** The average over time. A mirror image moves as if the things stood behind the mirror: the last picture is read where the point behind it was seen then, and only if the same surface was there. At rest nothing moves and all frames count the same up to a limit; while the camera moves, the old value has to
  *  lie among what the rays around have found now. Pixels without a ray in this frame live from it, or from their neighbours */
-export const settleKernel = ({ small = false } = {}) => kernel(['uniform', 'mirror', 'pxIn', 'tiles', 'last', 'lin', 'image'], /* wgsl */`${PLACE}
+export const settleKernel = ({ small = false } = {}) => kernel(['uniform', 'mirror', 'pxIn', 'tiles', 'last', 'lin', 'image', 'args'], /* wgsl */`${PLACE}
 /// frames that an average holds, by its code; 0: something that moves
 fn frames(code: u32) -> half { return half((0xc8643211u >> (4u * code)) & 15u); }
 @compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) cell: vec3u) {
-  let t = tiles[group.x]; let s = vec2u(t & 0xffffu, t >> 16u) * 8u + cell.xy; if (any(s >= F.size.zw)) { return; } let q = px[number(s)]; if ((q.y & OWN) == 0u) { textureStore(image, s, vec4f(0.0)); return; }
+  if (${NTH} >= args[1].x) { return; } let t = tiles[${NTH}]; let s = vec2u(t & 0xffffu, t >> 16u) * 8u + cell.xy; if (any(s >= F.size.zw)) { return; } let q = px[number(s)]; if ((q.y & OWN) == 0u) { textureStore(image, s, vec4f(0.0)); return; }
   let p = big(s, (q.y >> 16u) & 3u); let m = textureLoad(mirror, p, 0).xy; let z = wayOf(m); let e = eye(placeOf(p)); let n = normalize(directionOf(m) - normalize(e)); let now = q.x != HOLE; var c = select(half3(0.0), exposed(fromRgb9(q.x)), now); var way = unpack2x16float(q.y & 0xffffu).x; var drives = (q.y & DRIVES) != 0u;
   let u = eye(middle(vec2f(s) + 0.5) + F.jit); let zc = clamp(dot(n, e) * z / min(dot(n, u), -1e-4), 0.9 * z, 1.1 * z); // the surface in the middle of the small pixel
   // the rays around, of the same surface

@@ -75,6 +75,8 @@ export async function create(ctx) {
         clear() { for (const s of all) free(s); all = []; now = null; },
       };
     },
+    /** are the programs with these names there? Only WebGPU knows it (src/wg): the short ones that a first picture can do without are made after it, and who asks for one earlier holds up the whole page until it is made */
+    there: re => !ctx.wg?.ready || ctx.wg.ready(re),
     /** a mesh of the scene with another material into the bound target */
     drawGeometry(mesh, material) { renderer.renderBufferDirect(cam, driver, mesh.geometry, material, mesh, null); },
   };
@@ -299,7 +301,7 @@ export async function create(ctx) {
   }
   /** phones: everything in one pass over cleared memory, so that the graphics chip never has to fetch or store a picture in between: solid things, leaves and mesh, sky, what lies on surfaces, panes from far to near, what stands in front of them */
   function once() {
-    const draw = list => { for (const it of list) if (it.seen) one(it, cam, it.mesh.material); }; arg.still = still; taa.follow(); pull(); const live = ctx.wg?.rays, seen = live && !first ? live.image : null; if (ctx.wg) { traced ??= Object.assign(new THREE.ExternalTexture(), { name: 'rays' }); traced.sourceTexture = seen ? ctx.wg.layer.adopt(seen) : null; G.uRays.value = seen ? traced : null; G.uRaysAt.value.set(rayW, rayH, seen ? 1 : 0, 0); }
+    const draw = list => { for (const it of list) if (it.seen) one(it, cam, it.mesh.material); }; arg.still = still; taa.follow(); pull(); const live = ctx.wg?.rays, seen = live && !first ? live.image : null; if (ctx.wg) { traced ??= Object.assign(new THREE.ExternalTexture(), { name: 'rays' }); traced.sourceTexture = seen ? ctx.wg.layer.adopt(seen) : null; G.uRays.value = seen ? traced : null; G.uRaysAt.value.set(rayW, rayH, seen ? live.weight ?? 1 : 0, 0); }
     mark('scene'); renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); draw(lists.opaque); for (const l of [lists.blend, lists.glass, lists.over]) if (l.length) { l.sort(back); draw(l); }
     if (live) { mark('rays'); live.trace({ mirror: ctx.wg.texture(T.hdr.textures[1]), w: inW, h: inH, first, still }); rayW = inW / (live.scale || 2); rayH = inH / (live.scale || 2); } // read by the next frame
     mark('taa'); taa.render(still, first || memory < .5, lensN, aa, grown ? Math.min(memory, 6) : memory, null, step); run('afterTAA'); post(self.over || T.output); signGlow.after();

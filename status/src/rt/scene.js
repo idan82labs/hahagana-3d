@@ -6,10 +6,10 @@ import { rtUniforms as U } from './trace.glsl.js';
 
 const HEAD = 16, ROW = 1024, WORDS = ROW * 8, SLICE = 12 * ROW; // cells per upload: 384 kB for each half of the texture
 
-/** wg: ctx.wg or null; small: no cells in the texture */
-export async function createScene(renderer, module, { grid, rows, wg = null, small = false }) {
+/** wg: ctx.wg or null; small: no cells in the texture; wide: nodes of two cells, only for WebGPU (cells.rs of the engine) */
+export async function createScene(renderer, module, { grid, rows, wg = null, small = false, wide = false }) {
   const wasm = await init({ module_or_path: module }), S = new RtScene(...grid, rows), gl = renderer.getContext(), st = renderer.state, ext = new THREE.ExternalTexture(null), queue = [];
-  let tex = null, size = 0; const table = new Uint32Array(2 * WORDS); U.uRtGrid.value.fromArray(S.grid()); S.reserve_table();
+  let tex = null, size = 0; const table = new Uint32Array(2 * WORDS); U.uRtGrid.value.fromArray(S.grid()); if (wide) S.set_wide(true); S.reserve_table();
   function bind() { st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, tex); st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }
   /** the same in WebGPU */
   const cards = { cells: null, attr: null }, halves = () => [[cards.cells, S.cells_ptr()], [cards.attr, S.attr_ptr()]];

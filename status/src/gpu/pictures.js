@@ -22,11 +22,18 @@ export function arrange(list) {
   const sizes = [...by.keys()].sort((a, b) => b - a); if (sizes.length > ARRAYS) throw new Error('too many different picture sizes'); // the page scales to powers of two
   const next = sizes.map(() => 0); return { handles: list.map(t => { const a = sizes.indexOf(t.size); return 1 + (next[a]++ | a << 12); }), arrays: sizes.map((size, i) => ({ size, layers: next[i] })) };
 }
+/** what queue.writeTexture does, for four bytes per texel, but only the card writes: Safari lets the processor write whenever nothing is under way, and a texture that sees both loses levels that the card has made (GitHub's Macs, round 22).
+ * The copy goes into enc; the answer is its buffer: destroy it after the submit */
+export function upload(device, enc, to, px, w, h) {
+  const row = Math.ceil(w / 64) * 256, line = w * 4, from = device.createBuffer({ label: 'upload', size: row * h, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }), u = new Uint8Array(px.buffer, px.byteOffset, line * h); let a = u;
+  if (row !== line) { a = new Uint8Array(row * h); for (let y = 0; y < h; y++) a.set(u.subarray(y * line, (y + 1) * line), y * row); }
+  device.queue.writeBuffer(from, 0, a); enc.copyBufferToTexture({ buffer: from, bytesPerRow: row, rowsPerImage: h }, to, [w, h]); return from;
+}
 export const arrayBytes = a => a.layers * a.size * a.size * 4 * 4 / 3;
 /** the arrays on the graphics card; put(i, pixels) uploads picture i */
 export function createArrays(device, mem, plan) {
   const mips = mipMaker(device), T = plan.arrays.map((a, i) => mem.texture({ label: `pictures ${a.size}`, size: [a.size, a.size, a.layers], format: 'rgba8unorm', viewFormats: ['rgba8unorm-srgb'], mipLevelCount: levels(a.size), usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }, arrayBytes(a)));
   const none = mem.texture({ label: 'no picture', size: [1, 1, 1], format: 'rgba8unorm', viewFormats: ['rgba8unorm-srgb'], usage: GPUTextureUsage.TEXTURE_BINDING }, 4), view = (i, format) => (T[i] || none).createView({ dimension: '2d-array', format });
   return { textures: T, data: Array.from({ length: ARRAYS }, (_, i) => view(i, 'rgba8unorm')), color: Array.from({ length: ARRAYS }, (_, i) => view(i, 'rgba8unorm-srgb')), sizes: Array.from({ length: 8 }, (_, i) => plan.arrays[i]?.size || 1),
-    put(i, px, srgb) { const h = plan.handles[i] - 1, a = h >> 12, layer = h & 4095, n = plan.arrays[a].size, enc = device.createCommandEncoder(); device.queue.writeTexture({ texture: T[a], origin: [0, 0, layer] }, px, { bytesPerRow: n * 4, rowsPerImage: n }, [n, n, 1]); mips(enc, T[a], layer, srgb); device.queue.submit([enc.finish()]); } };
+    put(i, px, srgb) { const h = plan.handles[i] - 1, a = h >> 12, layer = h & 4095, n = plan.arrays[a].size, enc = device.createCommandEncoder(); const from = upload(device, enc, { texture: T[a], origin: [0, 0, layer] }, px, n, n); mips(enc, T[a], layer, srgb); device.queue.submit([enc.finish()]); from.destroy(); } };
 }

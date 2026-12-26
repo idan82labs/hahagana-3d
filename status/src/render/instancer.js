@@ -60,7 +60,7 @@ export async function create(ctx) {
     const geometry = new THREE.BufferGeometry(); geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); p.geometry = geometry;
     const mesh = (material, shadow, name, far = false) => { // the pipeline draws it like any other mesh
       const o = { material, name, shadow, sets: far ? [4] : shadow || !lite && !glass && !two ? [0] : [0, 4], starts: new Int32Array(64), counts: new Int32Array(64), inst: new Int32Array(64), n: 0, base: 0, pool: [], mesh: null }; o.counts.__instances = o.inst;
-      const setup = m => { m.frustumCulled = false; m.name = name; m.matrixAutoUpdate = false; m.layers.set(glass ? LAYER.GLASS : LAYER.OPAQUE); m.userData = { instanced: true, depthMaterial: shadow || glass || far || lite ? null : p.depth, shadowMaterial: shadow ? material : null, ...(plain && !shadow ? { prepass: false } : {}), /* when nobody reads its normals it is drawn once */ ...(shadow ? { shadowOnly: true } : {}) }; if (glass) m.renderOrder = 10; group.add(m); return m; };
+      const setup = m => { m.frustumCulled = false; m.name = name; m.matrixAutoUpdate = false; m.layers.set(glass ? LAYER.GLASS : LAYER.OPAQUE); m.userData = { instanced: true, depthMaterial: shadow || glass || far || lite ? null : p.depth, shadowMaterial: shadow ? material : null, ...(plain && !shadow ? { prepass: false } : {}), /* when nobody reads its normals it is drawn once */ ...(shadow ? { shadowOnly: true } : { size: reach => largest(p, reach) }) }; if (glass) m.renderOrder = 10; group.add(m); return m; };
       if (md) { const m = o.mesh = setup(new THREE.Mesh(geometry, material)); m.isBatchedMesh = true; m._colorsTexture = null; m._matricesTexture = m._indirectTexture = null; m._multiDrawStarts = o.starts; m._multiDrawCounts = o.counts; m._multiDrawCount = 0; m.visible = shadow; m.onBeforeRender = (r, s, c, g, used) => { used.uniforms.uDrawBase.value = o.base; used.uniformsNeedUpdate = true; }; } // re-upload: the tables were rewritten since the last draw with this material
       o.setup = setup; return o; };
     if (!glass && !lite) p.depth = mat('depth', VIEW); p.view = mesh(mat('main', VIEW), false, 'inst:' + key); if (!glass) p.cast = mesh(mat('shadow', CAST), true, 'inst:' + key + ':shadow');
@@ -328,6 +328,13 @@ export async function create(ctx) {
   }
   /** the pipeline calls it right before it draws: what other modules have moved after this module's update (the cars) belongs into the same picture as their lamps and shadows */
   function settle() { if (!moving || structure || !N) return; moving = false; instTex.set(DATA, LW, Math.ceil(ND * 3 / LW)); posed(); cullView(ND); }
+  /** radius / distance of the largest thing in view that the meshes of a page draw, no further away than `reach` metres. gate.js asks while their shaders are on the way */
+  let sized = -1e9; function largest(p, reach) {
+    const now = performance.now(); if (now - sized > 250 || p.large === undefined /* a new page */) { sized = now; const c = ctx.camera.matrixWorld.elements, lvY = M.uniforms.uLevelY.value, best = new Float32Array(assetList.length * 4); for (const q of pages.values()) q.large = 0;
+      for (let i = 0; i < N; i++) { if (!LODV[i]) continue; const l = LV[i], x = X[i] - c[12], y = Y[i] + (l >= 0 ? lvY[l] : 0) + (TOP[i] + BOT[i]) * .5 - c[13], z = Z[i] - c[14], d = Math.sqrt(x * x + y * y + z * z); if (d - R[i] < reach) for (let m = LODV[i] | LODV[i] >> 4, k = AS[i] * 4, j = 0; j < 4; j++) if (m >> j & 1) best[k + j] = Math.max(best[k + j], R[i] / Math.max(d, .5)); }
+      for (const a of assetList) a.lods.forEach((q, j) => { for (const { page } of q.ranges) if (page) page.large = Math.max(page.large, best[a.index * 4 + j]); }); }
+    return p.large;
+  }
   /** put(material row, distance in m, in view) for the nearest use of every material: which textures are needed first (materials.js) */
   function nearest(put) {
     const c = ctx.camera?.matrixWorld.elements, lvY = M.uniforms.uLevelY.value, n = assetList.length, D = new Float32Array(n * 2).fill(1e9); if (!c) return;

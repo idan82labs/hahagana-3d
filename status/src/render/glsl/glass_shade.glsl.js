@@ -264,7 +264,7 @@ ${MIRRORED}void main() {
   vec3 E = skyIrradiance(s.ng) * .92; float ns = dot(s.ng, uSunDir); if (ns > 0. && vInside < .5 && uSunE.g > 0.) E += uSunE * ns * sunTap(vW + s.ng * .03 + uSunDir * .05);
   vec4 ray = vec4(0.);
 #ifdef MIRROR
-  ray = rayed(vW, dFdx(vW), dFdy(vW));
+  ray = rayed(vW, slip(dFdx(vW), dFdy(vW)));
 #endif
   if (ray.a > .99) L = vec3(0.); else if (s.room && vRoom.x >= 0.) L = vRoom; else if (s.room) L = E * .1 * INV_PI; else { L = mirrorEnv(vW, r, 0., hit); float x = length(r - uSunDir), f = max(uPixelAngle * 1.3, 1e-4), a = .00465; if (hit > 5e4 && x < a + f) { vec3 q = uSunE / (PI * a * a); L += q * (min(1., 2e4 / max(luma(q), 1e-6)) * (1. - smoothstep(a - f, a + f, x))); } }   // the disc of the sun itself; the rays bring their own
   L = mix(L, ray.rgb, ray.a);

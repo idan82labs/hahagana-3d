@@ -21,13 +21,37 @@
 <body>
 <canvas id="view" tabindex="0" aria-label="3D view"></canvas>
 <div id="ui"></div>
-<div id="boot" role="status" aria-live="polite"><div class="boot-card"><i></i>
+<div id="boot" role="status" aria-live="polite">
+<picture class="boot-view"><source media="(orientation: portrait)" srcset="assets/poster/portrait.webp"><img src="assets/poster/landscape.webp" alt="" fetchpriority="high"></picture>
+<script>
+// The opening view behind the loading line, until the model itself is there (tools/poster.mjs). It was drawn with the same camera, only wider. Here it is scaled and moved so that it lies exactly under the picture that comes:
+// the angle of view follows the window (fitFov in src/nav/rig.js), and the middle is that of the part which the bars of the interface leave free (insets() in src/ui/index.js).
+// An address with a view of its own, and a page that starts again to come back to one (src/core/guard.js), keep the plain dark screen.
+{
+  const Q = new URLSearchParams(location.search), boot = document.getElementById('boot'), box = boot.querySelector('.boot-view'), img = box.querySelector('img'), read = f => { try { return f(); } catch { return null; /* storage is blocked */ } }, back = read(() => history.state['status.back']);
+  if ('cam look fov dfov lens shot frames time level office mode view cutaway explode lights weather ev fit tour rotate exact only ui'.split(' ').some(k => Q.has(k)) || (back && Date.now() - back.t < 9e5)) box.remove();
+  else {
+    if ((Q.get('lang') || read(() => localStorage.getItem('status.lang'))) === 'en') document.documentElement.dir = 'ltr';
+    const PICTURES = { landscape: [2112 / 960, 1.1, 0.115], portrait: [1232 / 2096, 2.02, 0.17] }; // width to height, half the height, and how far the middle lies below that of the opening view: in half heights of that view
+    const place = () => {
+      if (!box.isConnected) { removeEventListener('resize', place); return; }
+      const w = innerWidth, h = innerHeight, a = w / h, [shape, half, down] = PICTURES[h >= w ? 'portrait' : 'landscape'], port = w < 900 && h >= w, land = !port && (h < 560 || w < 960), safe = getComputedStyle(box), ltr = document.documentElement.dir === 'ltr';
+      const side = port ? 0 : land ? 60 + parseFloat(ltr ? safe.paddingLeft : safe.paddingRight) : 76, foot = port ? 60 + parseFloat(safe.paddingBottom) : land ? 0 : 112, one = h / 2 / (a < 1.45 ? Math.min((1.45 / a) ** .6, 2.023) : a > 2.1 ? (2.1 / a) ** .75 : 1);
+      let H = 2 * half * one, W = H * shape; const x = (w + (ltr ? side : -side)) / 2, y = (h - foot) / 2 + down * one, more = Math.max(1, 2 * x / W, 2 * (w - x) / W, 2 * y / H, 2 * (h - y) / H); /* windows of extreme shape: no gap */ W *= more; H *= more;
+      img.style.cssText = `left:${x - W / 2}px;top:${y - H / 2}px;width:${W}px;height:${H}px`;
+    };
+    place(); addEventListener('resize', place); boot.classList.add('pictured'); img.decode().then(() => box.classList.add('on'), () => {});
+  }
+}
+</script>
+<div class="boot-card"><i></i>
 <div class="boot-logo" role="img" aria-label="STATUS Business House"></div>
 <div class="boot-line" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="STATUS"><b></b></div>
 <div class="boot-row"><span class="boot-step"></span><span class="boot-count" aria-hidden="true"></span></div>
 <p class="boot-text"></p>
 <noscript><p>המודל דורש JavaScript · This model needs JavaScript</p></noscript></div></div>
 <link rel="modulepreload" href="src/ui/i18n.js">
+<link rel="modulepreload" href="src/core/version.js">
 <link rel="modulepreload" href="vendor/three/build/three.module.js">
 <link rel="modulepreload" href="vendor/three/build/three.core.js">
 <link rel="modulepreload" href="src/core/store.js">
@@ -57,6 +81,7 @@
 <link rel="modulepreload" href="src/render/globals.js">
 <link rel="modulepreload" href="src/wg/index.js">
 <link rel="modulepreload" href="src/wg/layer.js">
+<link rel="modulepreload" href="src/wg/shared.js">
 <link rel="modulepreload" href="src/render/pipeline.js">
 <link rel="modulepreload" href="src/render/glsl/common.glsl.js">
 <link rel="modulepreload" href="src/render/shadows.js">
@@ -220,6 +245,7 @@
 <link rel="modulepreload" href="src/ui/tools.js">
 <link rel="modulepreload" href="src/ui/rays.js">
 <link rel="modulepreload" href="src/ui/benchmark.js">
+<link rel="modulepreload" href="src/core/picture.js">
 <link rel="modulepreload" href="src/ui/sheets.js">
 <link rel="modulepreload" href="src/world/far.js">
 <link rel="modulepreload" href="src/world/far_city.js">
@@ -227,6 +253,7 @@
 <link rel="modulepreload" href="src/world/far_cull.js">
 <link rel="modulepreload" href="src/world/far_shadow.js">
 <link rel="modulepreload" href="src/world/far_glsl.js">
+<link rel="modulepreload" href="src/gpu/gate.js">
 <script type="module" src="src/ui/boot.js"></script>
 <script type="module" src="src/main.js"></script>
 </body>

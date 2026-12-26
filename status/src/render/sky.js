@@ -128,7 +128,7 @@ void main() {
 
 export function create(ctx) {
   const { renderer, store } = ctx, gl = renderer.getContext(), q = k => ctx.params?.get?.(k); gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_color_buffer_half_float'); gl.getExtension('OES_texture_float_linear');
-  const dbg = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|software/i.test(`${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''}`), tier = ctx.quality?.name || 'high';
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|software/i.test(`${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''}`), tier = (ctx.quality?.once || ctx.quality)?.name || 'high' /* what stays for the whole visit: core/climb.js */;
   const size = +(q('skyres') || (soft ? 1024 : { low: 1024, medium: 1024, high: 2048, ultra: 2048 }[tier] || 2048)), envSize = +(q('envres') || (soft || tier === 'low' || tier === 'medium' ? 256 : 512)), instant = !!ctx.deterministic, plain = q('skylook') === '0'; // ?skylook=0: the physical sky, for measurements
 
   let atmo, clouds, env, U; const DU = {}, own = { uPane: G.uPane, uDisc: { value: new THREE.Vector4(ATMO.sunR, 1, 1, 2e4) }, uMoon: { value: new THREE.Vector4(0, 1, 0, .0045) }, uMoonSun: { value: V3() }, uMoonL: { value: V3() }, uClipFar: G.uClipFar ??= { value: 1 }, uPixelAngle: G.uPixelAngle ??= { value: .001 }, uEq: { value: new THREE.Matrix3() } }, FU = { uSkyRim: G.uSkyRim ??= { value: new THREE.Vector3(1, 1, 1) }, uSkyGrad: G.uSkyGrad ??= { value: V3() }, uSkyBand: G.uSkyBand ??= { value: V3() } }, balance = (G.uSkyBal ??= { value: new THREE.Vector4(1, 1, 1, 1) }).value, hooks = [];
@@ -152,7 +152,7 @@ export function create(ctx) {
   const group = new THREE.Group(); group.name = 'sky'; group.add(dome, stars);
 
   // ---------------------------------------------------------------- light of the current moment (CPU, exact, no latency)
-  const state = { time: NaN, elevation: 0, azimuth: 0, lux: 0, night: 0, sunVisible: 1, scale: 1 }, target = new Float32Array(64); let horizon = null, cloudT = 1, lastDir = V3(), moonUp = false, sunRaw = [0, 0, 0], ready = false;
+  const state = { time: NaN, elevation: 0, azimuth: 0, lux: 0, night: 0, sunVisible: 1, scale: 1, /** the light of the sky has been read back at least once; before that G holds the values of globals.js, a bright day */ known: false }, target = new Float32Array(64); let horizon = null, cloudT = 1, lastDir = V3(), moonUp = false, sunRaw = [0, 0, 0], ready = false;
   const sunE = el => { if (el < -.35) return [0, 0, 0]; return sunIlluminance(el); };
   function relight(t) {
     const s = sun(t), m = moon(t), el = s.el, mu = Math.sin(el * D), dir = dirWorld(s.az, el), E = sunE(el), sk = toRGB(skyIrradianceGround(mu)), blocked = horizon ? smooth(-.3, .3, el - horizon(s.az)) : 1; sunRaw = E.map(v => v * blocked);
@@ -183,7 +183,7 @@ export function create(ctx) {
   const take = b => { if (b.every(Number.isFinite)) target.set(b); }; // one bad texel in the cube would otherwise darken everything until the page is loaded again: a NaN never leaves the blend
   function* envJob() { env.faces(); yield; env.prefilter(0, 2); yield; env.prefilter(2, env.levels); yield; const p = env.integrals(false); let done = false; p.then(b => { take(b); done = true; }).catch(() => { done = true; }); while (!done) yield; env.swap(); G.uEnv.value = env.texture; }
   function full() { // everything at once: first frame and reproducible screenshots
-    atmo.update(state.elevation, 1 / state.scale); clouds.all(); env.faces(); env.prefilter(); if (ctx.wg) env.integrals(false).then(b => { take(b); applyIntegrals(1); applyIntegrals(1); }); /* WebGPU never waits */ else take(env.integrals(true)); env.swap(); G.uEnv.value = env.texture; applyIntegrals(1); applyIntegrals(1); aer = AERIAL.nz; envDirty = false; job = null; ready = true;
+    atmo.update(state.elevation, 1 / state.scale); clouds.all(); env.faces(); env.prefilter(); if (ctx.wg) env.integrals(false).then(b => { take(b); applyIntegrals(1); applyIntegrals(1); state.known = true; }); /* WebGPU never waits */ else { take(env.integrals(true)); state.known = true; } env.swap(); G.uEnv.value = env.texture; applyIntegrals(1); applyIntegrals(1); aer = AERIAL.nz; envDirty = false; job = null; ready = true;
   }
   function update(dt = 0) {
     if (ctx.wg && !ready && !ctx.wg.base) return; const t = store.get('time'); let relit = false; clock += dt;

@@ -4,13 +4,16 @@ import * as THREE from 'three'; import init from '../../../assets/rt/rt_wasm.js'
 
 /** all: ArrayBuffer with the length of the head, the head (JSON), the data */
 export function openPack(all) { const n = new Uint32Array(all, 0, 1)[0], head = JSON.parse(new TextDecoder().decode(new Uint8Array(all, 4, n))), base = 4 + n, at = k => (typeof k === 'string' ? head.buf[k] : k), bytes = k => { const [o, l] = at(k); return new Uint8Array(all, base + o, l); }; return { head, bytes, f32: k => new Float32Array(bytes(k).slice().buffer), u32: k => new Uint32Array(bytes(k).slice().buffer) }; }
+/** the numbers of the renderer as plain JSON: { num: { G, rt, mat }, cam } */
+export function numbers(c) {
+  const plain = v => v === null || v === undefined ? null : typeof v === 'number' || typeof v === 'boolean' ? +v : v.elements ? Array.from(v.elements) : v.isVector2 || v.isVector3 || v.isVector4 ? v.toArray() : ArrayBuffer.isView(v) ? Array.from(v) : Array.isArray(v) ? (v[0]?.isTexture ? null : v.map(plain)) : undefined;
+  const num = {}; for (const [n, L] of [['G', c.G], ['rt', c.rt.uniforms], ['mat', c.materials.uniforms]]) { num[n] = {}; for (const k in L) { const q = plain(L[k]?.value); if (q !== null && q !== undefined) num[n][k] = q; } }
+  const cam = c.camera; cam.updateMatrixWorld(); return { num, cam: { world: Array.from(cam.matrixWorld.elements), proj: Array.from(cam.projectionMatrix.elements), projInv: Array.from(cam.projectionMatrixInverse.elements), eye: cam.position.toArray(), fov: cam.fov, aspect: cam.aspect } };
+}
 export async function record(c, { name = 'view', w = 603, h = 1071, rough = .5, reference = true } = {}) {
   const gl = c.renderer.getContext(), U = c.rt.uniforms, G = c.G, M = c.materials.uniforms, S = c.rt.engine.S, wasm = await init(); // the module that the page runs already. Nothing may come in between from here on: no await
-  const parts = [], head = { name, w, h, tex: {}, num: {}, buf: {} }; let at = 0; const put = a => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength), o = at; parts.push(u.slice()); at += u.length; const pad = (16 - at % 16) % 16; if (pad) { parts.push(new Uint8Array(pad)); at += pad; } return [o, u.length]; };
-  // ---- numbers
-  const plain = v => v === null || v === undefined ? null : typeof v === 'number' || typeof v === 'boolean' ? +v : v.elements ? Array.from(v.elements) : v.isVector2 || v.isVector3 || v.isVector4 ? v.toArray() : ArrayBuffer.isView(v) ? Array.from(v) : Array.isArray(v) ? (v[0]?.isTexture ? null : v.map(plain)) : undefined;
-  for (const [n, L] of [['G', G], ['rt', U], ['mat', M]]) { head.num[n] = {}; for (const k in L) { const q = plain(L[k]?.value); if (q !== null && q !== undefined) head.num[n][k] = q; } }
-  const cam = c.camera; cam.updateMatrixWorld(); head.cam = { world: Array.from(cam.matrixWorld.elements), proj: Array.from(cam.projectionMatrix.elements), projInv: Array.from(cam.projectionMatrixInverse.elements), eye: cam.position.toArray(), fov: cam.fov, aspect: cam.aspect };
+  const parts = [], head = { name, w, h, tex: {}, buf: {} }; let at = 0; const put = a => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength), o = at; parts.push(u.slice()); at += u.length; const pad = (16 - at % 16) % 16; if (pad) { parts.push(new Uint8Array(pad)); at += pad; } return [o, u.length]; };
+  const cam = c.camera; Object.assign(head, numbers(c));
   // ---- cells: as they lie in the memory of the module, the first row from the table
   const rows = S.rows(), cells = new Uint32Array(wasm.memory.buffer, S.cells_ptr(), rows * 8192).slice(), attr = new Uint32Array(wasm.memory.buffer, S.attr_ptr(), rows * 8192).slice(), T = c.rt.engine.scene.table; cells.set(T.subarray(0, 8192)); attr.set(T.subarray(8192, 16384)); head.rows = rows; head.buf.cells = put(cells); head.buf.attr = put(attr); head.free = S.free_cells(); head.stats = c.rt.stats; head.ids = c.materials.table.ids; head.matWidth = c.materials.table.texture.image.width; head.buf.mat = put(c.materials.table.texture.image.data);
   // ---- textures: a shader of its own copies them, whatever format they have

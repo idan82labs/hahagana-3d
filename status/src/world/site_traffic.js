@@ -149,7 +149,7 @@ function shadeMeshes(cap, U) {
 // ================================================================ module
 export async function createTraffic(ctx) {
   const { assets, scene, instancer, pipeline, renderer } = ctx, [data, cat] = await Promise.all([assets.jsonOpt('data/site/traffic.json'), assets.jsonOpt('data/vehicles.json', {})]); if (!data?.paths?.length) return null;
-  const sim = createSim(data, { count: CARS[ctx.quality.name] ?? 24 }), V = sim.vehicles, N = V.length, opening = V.map(w => ({ ...w })), defs = ctx.matDefs?.materials || ctx.matDefs || {};
+  const sim = createSim(data, { count: CARS[(ctx.quality.once || ctx.quality).name] ?? 24 }), V = sim.vehicles, N = V.length, opening = V.map(w => ({ ...w })), defs = ctx.matDefs?.materials || ctx.matDefs || {};
   const light = (k, hex, knits) => { const e = defs[k]?.emit || {}, c = new THREE.Color(e.color || hex), q = e.knits || knits; return [c.r * q, c.g * q, c.b * q]; }, RED = light('signal_red', '#ff2413', 9), AMBER = light('signal_amber', '#ff9d14', 9), GREEN = light('signal_green', '#17e08a', 8), BRAKE = [7, .1, .04], TURN = [6.5, 2.1, .12], HEAD = light('headlight', '#ffcb91', 30);
 
   // ---- the vehicles: one item each, the bus in two halves which bend at the joint
