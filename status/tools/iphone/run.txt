@@ -1,6 +1,3 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 32: what round 31 found no Mac for and what does not hang on the next repair: the graphics process ended on purpose, and the rays in three states (blocks of tiles that sleep at rest, the lighter kernels alone, release 30).
-# The ten visits in a row come again as soon as nothing is handed over any more that keeps Safari busy for three seconds (round 31: one of 3,001 ms in the second visit)
-the graphics process ends in Safari | lean=1&ends=2&after=15 | --mac --spy jpeg.js,start.js,alive.js --walk walk_none.json --seconds 400 --limit 400 | macos-26
-rays old against new in Safari | wg=2&lean=1&q=low&ladder=0&benchviews=facade,lobby&benchsecs=180&benchbefore=1 | --mac --spy ../../src/wg/rays/test/before.js,../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-26
-rays old against new in Chrome | wg=2&lean=1&q=low&ladder=0&benchviews=facade,lobby&benchsecs=180&benchbefore=1 | --mac --chrome --spy ../../src/wg/rays/test/before.js,../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-15
+# round 33: does a long shader cost more per step than a short one? The surface shader has 36 KB, the instruction memory of a core of an M1 12 KB, and the shader needs about four times as long as its instructions alone would
+long programs in Chrome | only=long | --chrome --page gfx.html --spy jpeg.js --walk walk_none.json --limit 500 | macos-15
