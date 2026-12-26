@@ -1,6 +1,6 @@
 // Measures our rays in WebGPU (../bench.js) for some views of the page and reports by itself (tools/iphone/measure.mjs --spy ../../src/wg/rays/test/mac.js --walk walk_none.json). Safari: in the page of phones, parameters wg=2&lean=1&q=low&ladder=0,
 // with the scene that phones have. Chrome: also in the page of the computer version, rt=1&q=medium
-// before.js in front of it (window.__BEFORE = { name: { texts: { shade: … } } }, options of createPasses with the kernels of earlier versions, made for one round) and benchbefore=1: only whole frames, this version and the earlier ones by turns, all of them twice
+// before.js in front of it (window.__BEFORE = { name: { texts: { shade: … } } }, options of createPasses with the kernels of earlier versions, made for one round and not kept here) and benchbefore=1: only whole frames, this version and the earlier ones by turns, all of them twice
 // Parameters: benchviews=facade,lobby,dusk   benchsecs=45: for the walks, and again as much for whole frames   benchsize=1206x2142: picture that a whole frame is measured with, benchlist=603x1071: the one whose rays the walks trace; both lying if the window lies
 (() => {
   const Q = new URLSearchParams(location.search), nap = ms => new Promise(r => setTimeout(r, ms)), errors = []; let step = 'start'; addEventListener('error', e => errors.push(String(e.message).slice(0, 300))); addEventListener('unhandledrejection', e => errors.push(String(e.reason?.stack || e.reason).slice(0, 600)));
