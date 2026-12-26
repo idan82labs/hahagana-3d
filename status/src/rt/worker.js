@@ -6,7 +6,7 @@ import { reduce, prune, pieces, triangles, gather } from './reduce.js';
 import { FOLIAGE, UNIT_UV, PAINT, BLADES, PAINT_ROW, SQUARES, LEAF } from './flags.js';
 
 const F = new Float32Array(), I = new Uint32Array(), S = new Uint16Array(), B = new Uint8Array(), things = new Map(), coarse = new Map(), DETAIL = [400, 150, 60, 20]; // things: key -> parts, coarse: key -> [{ parts, n: triangles } …] from fine to coarse
-let flags = B, bare = B, glows = B, swap = null, alias = S, closet = S; // closet: first of the eight rows with the colours of a cloth, 0 = it has one; swap: { rows, data } = replacement row of every material for every palette (uPaletteTex); alias: rows for materials from PAINT_ROW on
+let flags = B, bare = B, glows = B, swap = null, alias = S, closet = S, wide = false; // closet: first of the eight rows with the colours of a cloth, 0 = it has one; swap: { rows, data } = replacement row of every material for every palette (uPaletteTex); alias: rows for materials from PAINT_ROW on
 const u32 = a => (a instanceof Uint32Array ? a : new Uint32Array(a)), leaf = p => !!(flags[p.ids ? p.ids[0] : p.material || 0] & FOLIAGE), lamp = p => !!glows[p.ids ? p.ids[0] : p.material || 0];
 
 let inks = null, dyed = new WeakMap(); // inks: { size, of: number of the atlas + 1 and avg: what the table says over the colour of the material, per row, pictures: per atlas RGBA8 as leaves.js reads them back }
@@ -98,7 +98,7 @@ function spread({ keys, data, budget, fine }) {
 }
 
 export const OPS = {
-  async init(m) { await init({ module_or_path: m.module }); },
+  async init(m) { wide = !!m.wide; await init({ module_or_path: m.module }); },
   /** per material row, see RtBuilder.new; palettes for `offices` of a build */
   tables(m) { if (m.glow) { if (lights) lights.materials(m.glow); else lights = new RtLights(m.glow); glows = new Uint8Array(flags.length || 1024); } if (m.flags) { flags = m.flags; bare = flags.map(f => f & ~(PAINT | BLADES | (f & BLADES ? FOLIAGE : 0))); } if (m.glow) { glows = new Uint8Array(flags.length); for (let i = 0; i < m.glow.length; i += 6) glows[m.glow[i]] = m.glow[i + 5] > 1 ? 2 : 1; } if (m.swap) swap = m.swap; if (m.alias) alias = m.alias; if (m.closet) closet = m.closet; if (m.inks) { inks = { pictures: [], ...inks, ...m.inks }; dyed = new WeakMap(); } if (m.ink) { inks.pictures[m.ink.at] = m.ink.px; dyed = new WeakMap(); } },
   /** things: [[key, parts]]; tiny: loose pieces below this size (m) are left out; error: see slimmed(). Returns triangles per thing */
@@ -125,7 +125,7 @@ export const OPS = {
    *  grid: world grid for static geometry; offices: palette per office; error: parts of things (`index`) are made coarser, see slimmed(); lights: { keys, copies: 9 numbers each (see RtLights.place), here: office per square } of a floor. Returns header + cells. */
   build({ list, copies, grid, split = .3, passes = 1, offices, error = 0, lights: L }) {
     const b = new RtBuilder(bare); let n = 0; for (const e of copies ? [...list, ...spread(copies)] : list) for (const p of e.parts || things.get(e.key) || []) { if (error && e.index) add(b, cut(e.key, p, e.index, error), { ...e, index: undefined }, offices); else add(b, p, e, offices); n++; }
-    const out = n ? b.build(grid || F, split, passes) : I; b.free(); if (L) { for (let i = 0; i < L.copies.length; i += 9) L.copies[i] = number(L.keys[L.copies[i]]); lights.place(L.copies, L.here, SQUARES[0], out); } return out;
+    const out = n ? b.build(grid || F, split, passes, wide) : I; b.free(); if (L) { for (let i = 0; i < L.copies.length; i += 9) L.copies[i] = number(L.keys[L.copies[i]]); lights.place(L.copies, L.here, SQUARES[0], out, wide); } return out;
   },
 };
 

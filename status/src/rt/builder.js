@@ -14,8 +14,8 @@ async function spawnFromText() {
   return spawn(blob(parts.reduce((s, p, i) => s.replace(new RegExp(`(['"])[^'"]*/${PARTS[i].pathname.split('/').pop().replace('.', '\\.')}\\1`), `'${blob(p)}'`), main)));
 }
 
-/** only: 'worker' | 'blob' | 'main' for checks */
-export async function createBuilder(module, { only } = {}) {
+/** wide: nodes of two cells (createScene). only: 'worker' | 'blob' | 'main' for checks */
+export async function createBuilder(module, { only, wide = false } = {}) {
   let w = null, mode = 'main'; for (const [name, make] of [['worker', () => spawn(WORKER)], ['blob', spawnFromText]]) if (!only || only === name) try { w = await make(); mode = name; break; } catch { /* next */ }
   const open = new Map(); let seq = 0, ops = null, chain = Promise.resolve();
   if (w) {
@@ -24,6 +24,6 @@ export async function createBuilder(module, { only } = {}) {
   } else ops = (await import('./worker.js')).OPS;
   const call = (op, data = {}, transfer = []) => w ? new Promise((ok, no) => { open.set(++seq, [ok, no]); w.postMessage({ op, id: seq, ...data }, transfer); })
     : (chain = chain.catch(() => {}).then(async () => { await new Promise(r => setTimeout(r)); const t = performance.now(), out = await ops[op](data); return { out, ms: performance.now() - t }; }));
-  await call('init', { module });
+  await call('init', { module, wide });
   return { call, mode, dispose() { w?.terminate(); } };
 }
