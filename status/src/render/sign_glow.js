@@ -57,7 +57,7 @@ export function createSignGlow(gfx) {
     /** before the visibility test of a frame: no sign, no glow (dark, or its floor is cut open: the draw range ends below the letters then) */
     before() { for (const q of signs) if (q.mesh) q.mesh.visible = G.uLampA.value.w > 0 && q.source.visible && q.source.geometry.drawRange.count === Infinity; },
     /** inside a frame, after the picture is finished: pictures for the signs that have arrived */
-    after() { if (!ctx.matDefs || !signs.some(q => q.plate && q.uploaded && !q.failed)) return; for (const q of signs) if (q.plate && q.uploaded && !q.failed) try { build(q); } catch (x) { q.failed = true; ctx.report?.('sign glow', x); } ctx.pipeline?.collect?.(); },
+    after() { if (!ctx.matDefs || !gfx.there(/^sign-(plate|blur)$/) || !signs.some(q => q.plate && q.uploaded && !q.failed)) return; for (const q of signs) if (q.plate && q.uploaded && !q.failed) try { build(q); } catch (x) { q.failed = true; ctx.report?.('sign glow', x); } ctx.pipeline?.collect?.(); },
     lost() { for (const q of signs) { q.mesh?.removeFromParent(); q.mesh = q.picture = null; q.plate?.removeFromParent(); hang(q); } },
   };
 }

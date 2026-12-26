@@ -1,4 +1,5 @@
-// Goes into the page before tour.js (measure.mjs --spy jpeg.js,start.js,tour.js): what happens until the first picture and 15 seconds longer. Four lists come back, times in seconds after the page was asked for:
+// Goes into the page before tour.js (measure.mjs --spy jpeg.js,start.js,tour.js): what happens until the first picture and 15 seconds longer. Five lists come back, times in seconds after the page was asked for:
+//   missing     what the first picture still lacks: name, share of its height, metres (render/gate.js), and what it waited for last
 //   pipelines   name, ms until it was there, when it was asked for; `!` = the page waited for it, `c` = compute
 //   behind      an empty question to the graphics process every half second: ms until its answer, so how much work lies in front of it there
 //   page        when the page itself stood still for more than 120 ms, and how long
@@ -15,6 +16,9 @@
   }
   const beat = setInterval(() => { const t = now(); if (t - last > 120) still.push([last, t - last]); last = t; }, 20);
   const ask = setInterval(() => { if (!device || waits) return; waits = true; const t = now(); device.queue.onSubmittedWorkDone().then(() => { waits = false; behind.push([t, now() - t]); }, () => { waits = false; }); }, 500);
+  let open = null, tick = 0; const lacks = S => { const g = S.pipeline.gate; return { near: g.stats.near, waiting: g.stats.waiting, light: S.materials?.lit, passes: S.wg?.base, list: g.missing || [] }; };
+  const look = setInterval(() => { const S = window.__STATUS; if (!S?.pipeline?.gate) return; if (!window.__READY) { if (tick++ % 10 === 0) open = lacks(S); /* twice a second: the list costs time */ return; } clearInterval(look); const l = lacks(S);
+    post('missing', JSON.stringify({ waiting: l.waiting, near: l.near, shortly_before: open && { ...open, list: open.list.slice(0, 6) } })); tell('missing', l.list.slice(0, 60).map(([n, s, d]) => `${n} ${(s * 100).toFixed(1)} %${d === null ? '' : ` ${d} m`}`)); }, 50);
   const clock = setInterval(() => { const S = window.__STATUS, n = pipes.filter(p => p.ms).length; rows.push(`${(now() / 1000).toFixed(0)}: ${S?.assets?.pending ?? '-'} open, ${(bytes / 1048576).toFixed(0)} MB, ${n}/${pipes.length}${window.__READY ? ', ready' : ''}`); if (window.__READY && !over) over = now(); if ((over && now() - over > 15e3) || now() > 15e4) done(); }, 1000);
   function done() {
     clearInterval(beat); clearInterval(ask); clearInterval(clock); const at = t => (t / 1000).toFixed(1), S = window.__START || {};

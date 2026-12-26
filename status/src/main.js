@@ -39,6 +39,7 @@ async function main() {
     emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report,
   };
   window.__STATUS = ctx; climb.join(ctx);
+  if (!ctx.deterministic) { climb.fit(); const [W, H] = canvasSize(innerWidth, innerHeight, devicePixelRatio || 1, ctx.quality); renderer.setSize(W, H, false); } wg?.start(); // the canvas has its size before the first shader is compiled: with WebGPU in Safari every change of it waits for the compiler
   // --- initial view from the URL
   const shot = shots[Q.get('shot')] || shots.dusk_corner;
   const setCam = (eye, look, fov) => { camera.position.copy(frames.b2three(...eye)); camera.lookAt(frames.b2three(...look)); if (fov) camera.fov = fov; camera.userData.target = frames.b2three(...look); camera.updateProjectionMatrix(); };
@@ -87,8 +88,11 @@ async function main() {
     return (Math.hypot(d[0], d[1], d[2]) + Math.hypot(d[3], d[4], d[5]) / far + Math.abs(d[6] / P[5]) + Math.abs(d[7] / P[0])) * P[5] * .5 * canvas.height;
   }
   ctx.resolution = { state: size.state, get ratio() { return ratio; }, /** the picture is sharp enough for more rays */ get enough() { return size.state.calm > 7 || size.state.scale > .99 || size.state.scale * ratio > 1.2; } };
+  // The screen goes when the picture is right: the rooms have the light of the hour, and everything in the view has its shaders (phones, render/gate.js), after 20 s at the latest. With WebGPU, where the browser makes them one after the
+  // other, small and distant things may still be missing, but nothing near and large; there it waits up to 45 s
   if (ctx.uiInsets) ctx.nav?.setInsets?.(ctx.uiInsets, true); // at once, not sliding into place: the picture behind the loading line (index.html) lies where the model will be
-  let shown = false; const from = performance.now(); // phones: the screen goes when everything in the view has its shaders (render/gate.js), after 20 s at the latest
+  let shown = false; const from = performance.now(), holes = () => ctx.materials?.lit === false || (wg ? !wg.base || ctx.pipeline?.gate?.stats.near > 0 : ctx.pipeline?.waiting > 0),
+    /** may the model be shown, and why? '': not yet. Things that take too long come later, but as long as the house itself is missing its picture stays in front */ why = t => (!holes() ? 'whole' : t > 12e4 ? 'last limit' : t > (wg ? 4.5e4 : 2e4) && !(ctx.pipeline?.gate?.stats.hole > .25) ? 'limit' : '');
   const pace = ctx.pace = !wg && (Q.has('pace') ? Q.get('pace') !== '0' : lean || webkit) ? createPace(renderer.getContext()) : null; // phones and Safari: only a few pictures under way
   renderer.setAnimationLoop(t => {
     if (pace && !pace.free(ema > 25)) return;
@@ -96,7 +100,7 @@ async function main() {
     const mine = !document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source && !/tracing|shown/.test(ctx.gpu?.state), way = { dt: ms, js, moving: mine && speed() > .2, loading: (assets.pending > 0 && t < 9e4) || ctx.pipeline?.waiting > 0 || (climb.on && !shown) };
     if (mine) ctx.renderScale = climb.on ? climb.step(way) : size.step({ ...way, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0 });
     window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), drawn: T ? [T.width, T.height] : null, canvas: [canvas.width, canvas.height], ratio, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems, ...(climb.on ? { rung: climb.rung.id, step: climb.n, of: climb.of, fps: +climb.fps.toFixed(1) } : {}) };
-    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; pace?.sent(); if (mine) climb.after(); if (!shown && n > 1 && (!(ctx.pipeline?.waiting > 0) || performance.now() - from > 2e4)) { shown = true; mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
+    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; pace?.sent(); if (mine) climb.after(); if (!shown && n > 1 && (began.by = why(performance.now() - from)) && (!wg || wg.show() /* there is a picture on the canvas */)) { shown = true; began.lacks = ctx.pipeline?.gate?.missing.slice(0, 3); mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
   });
 }
 main().catch(e => { window.__FATAL = e?.stack || String(e); report('boot', e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });

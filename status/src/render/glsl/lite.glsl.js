@@ -47,7 +47,21 @@ ${UBER_ROOMS}
 #endif
 ${FIELD_E3}${OUTSIDE}
 uint pack4(vec4 v) { uvec4 u = uvec4(clamp(v, 0., 1.) * 255. + .5); return u.x | u.y << 8 | u.z << 16 | u.w << 24; }
-flat out uvec4 lA;   // x metal, coat, its roughness, sheen · y roughness, level of the lamps, random number, translucency · z row of the material (11 bits), storey + 1 (4), marks (3), variant (3), parked (1), layout B (1), moves (1), sways (1) · w office (9), lamp channel + 1 (4), row of a moving thing (8)
+// which of the variants this is, for a pixel stage that serves them all (ONE)
+#if defined(CORNERS) && defined(INTERIOR)
+#define WHICH 0x06000000u
+#elif defined(CORNERS)
+#define WHICH 0x02000000u
+#elif defined(INTERIOR) && defined(VOLUME)
+#define WHICH 0x0c000000u
+#elif defined(INTERIOR)
+#define WHICH 0x04000000u
+#elif defined(VOLUME)
+#define WHICH 0x08000000u
+#else
+#define WHICH 0u
+#endif
+flat out uvec4 lA;   // x metal, coat, its roughness, sheen · y roughness, level of the lamps, random number, translucency · z row of the material (11 bits), storey + 1 (4), marks (3), variant (3), parked (1), layout B (1), moves (1), sways (1), light from the corners (1), interior (1), probes per pixel (1) · w office (9), lamp channel + 1 (4), row of a moving thing (8)
 flat out uint lB;    // light of the lamps here (colour x level, 0 .. 4), 11 + 11 + 10 bits
 out vec3 lW, lN;     // place and normal in the world
 out vec3 lL;         // irradiance from the probes, for models also from outside; z -1: it is in the light map at xy
@@ -101,7 +115,7 @@ void main() {
   sways = vSway > .003 ? 1 : 0;
 #endif
   lA = uvec4(pack4(m1), pack4(vec4(m0.a, vInst.x, vInst.y, m4.w)),
-    uint(vMat) | uint(vIds.z + 1) << 11 | uint(vIds.y & 7) << 15 | uint(vIds.w & 7) << 18 | uint(vIds.w >> 3 & 1) << 21 | uint(vInst.z > .5) << 22 | uint(vIds.w >> 9 & 1) << 23 | uint(sways) << 24,
+    uint(vMat) | uint(vIds.z + 1) << 11 | uint(vIds.y & 7) << 15 | uint(vIds.w & 7) << 18 | uint(vIds.w >> 3 & 1) << 21 | uint(vInst.z > .5) << 22 | uint(vIds.w >> 9 & 1) << 23 | uint(sways) << 24 | WHICH,
     uint(vIds.x) | uint(channel + 1) << 9 | uint(vIds.w >> 10) << 13);
   uvec3 g = uvec3(clamp(gLamp * .25, 0., 1.) * vec3(2047., 2047., 1023.) + .5); lB = g.x | g.y << 11 | g.z << 22;
   lW = vW; lN = vN; lC = tint; lT = vec4(vUv, vCol.a, in_);
@@ -109,7 +123,20 @@ void main() {
 
 export const liteFragment = ({ SKY }) => /* glsl */`#define LITE
 #define ONE_VOLUME
-#if defined(INSTANCED) || defined(FOLIAGE)
+#ifdef ONE // WebGPU: one text for everything solid, one for what has holes, one for leaves; the corners tell which variant a pixel belongs to. A shader compiler takes seconds for each text of this length, and a page needs ten of the variants for its first picture
+#undef INSTANCED
+#undef WIND
+#undef INTERIOR
+#undef LIGHTMAP
+#undef VOLUME
+#define INTERIOR 1
+#ifdef FOLIAGE
+#define CORNERS
+#else
+#define LIGHTMAP 1
+#define VOLUME 1
+#endif
+#elif defined(INSTANCED) || defined(FOLIAGE)
 #define CORNERS
 #endif
 ${COMMON}${MAP_NOISE}${SKY}${ARRIVED}${UNIT_UV}
@@ -117,7 +144,27 @@ layout(location=0) out vec4 outColor;
 ${MIRRORED}
 flat in uvec4 lA; flat in uint lB; in vec3 lW, lN, lL, lD, lC; in vec4 lT;
 #define vW lW
-int vMat; ivec4 vIds; vec3 vLoc, gLamp; // as the parts of the other shader know them
+#if defined(ONE) && !defined(FOLIAGE)
+bool model, inside, probed; // a model: light from its corners · part of a storey, with rooms and windows · light of the probes per pixel
+#else
+const bool model =
+#ifdef CORNERS
+  true;
+#else
+  false;
+#endif
+const bool inside =
+#ifdef INTERIOR
+  true;
+#else
+  false;
+#endif
+const bool probed = true; // where the code for it is in the text at all
+#endif
+int vMat; ivec4 vIds; /** colour of the lamps of this office, unpacked where it is needed: kept, it would hold three registers through the whole shader */
+vec3 lampCol() { return vec3(uvec3(lB, lB >> 11, lB >> 22) & uvec3(2047u, 2047u, 1023u)) * (4. / vec3(2047., 2047., 1023.)); }
+#define gLamp lampCol()
+vec3 vLoc, gV; // as the parts of the other shader know them; gV: the way to the eye
 uniform float uMipBias; uniform vec4 uObj, uMark, uGlassT; uniform float uLevelY[12], uFurnOn[13], uLevelOpen[12]; uniform vec4 uFurnXf, uSiteXf;
 #define F_STOCH 1
 #define F_TRI 2
@@ -198,7 +245,7 @@ vec3 roomLite(vec3 n, vec3 R, float rough, vec3 wall) {
   if (rough < .5) { // lamps stand as streaks in what is polished, the lobe is long on the ceiling in the plane of incidence and narrow across it: one long thin look-up, the filter of the graphics chip walks along it
     vec3 up = normalize(n - R * dot(n, R) + 1e-4), x = cross(R, up); float w = 2.436 * a; w /= 1. + .388 * w; vec3 d1 = R + up * w, d2 = R - up * w; float k = clamp((max(d1.y, d2.y) - .03) / max(abs(d1.y - d2.y), 1e-3), 0., 1.), ry = max(R.y, .03);
     vec2 A = p.xz + d1.xz * (H / max(d1.y, .03)), D = p.xz + d2.xz * (H / max(d2.y, .03)) - A; D += vec2(lessThan(abs(D), vec2(1e-4))) * 2e-4; vec2 t0 = (vec2(bb.x, -bb.w) - A) / D, t1 = (vec2(bb.z, -bb.y) - A) / D, lo = min(t0, t1), hi = max(t0, t1); float b = max(max(lo.x, lo.y), 0.), in_ = min(min(hi.x, hi.y), 1.) - b;
-    if (k * in_ > 0.) { vec2 q = A + D * (b + in_ * .5), v = (x.xz - R.xz * (x.y / ry)) * (1.504 * w * pow(clamp(dot(n, normalize(uCamPos - lW)), .05, 1.), .851) * H / ry), e = max(abs(v) * .5, vec2(.08)); S = textureGrad(uCeil, vec3(q * uCeilXf.xy + uCeilXf.zw, float(lv)), D * in_ * uCeilXf.xy, v * uCeilXf.xy).rgb * (k * in_ * softBox(q.x - bb.x, bb.z - bb.x, e.x) * softBox(-q.y - bb.y, bb.w - bb.y, e.y)); } }
+    if (k * in_ > 0.) { vec2 q = A + D * (b + in_ * .5), v = (x.xz - R.xz * (x.y / ry)) * (1.504 * w * pow(clamp(dot(n, gV), .05, 1.), .851) * H / ry), e = max(abs(v) * .5, vec2(.08)); S = textureGrad(uCeil, vec3(q * uCeilXf.xy + uCeilXf.zw, float(lv)), D * in_ * uCeilXf.xy, v * uCeilXf.xy).rgb * (k * in_ * softBox(q.x - bb.x, bb.z - bb.x, e.x) * softBox(-q.y - bb.y, bb.w - bb.y, e.y)); } }
   else { float t = H / max(R.y, .05), r = t * a * 2.4, e = max(r, .08); vec2 q = p.xz + R.xz * t; S = textureLod(uCeil, vec3(q * uCeilXf.xy + uCeilXf.zw, float(lv)), log2(max(r / uCeilTexel, 1.))).rgb * (softBox(q.x - bb.x, bb.z - bb.x, e) * softBox(-q.y - bb.y, bb.w - bb.y, e)); }
   return L + S * gLamp * under;
 }
@@ -207,17 +254,24 @@ vec3 roomLite(vec3 n, vec3 R, float rough, vec3 wall) {
 vec3 openLite(vec3 R, float rough, float sky) { vec3 L = envRadiance(R, rough); if (R.y < .25) { float s = rough * rough; L = mix(L, groundRadiance(lW, normalize(vec3(R.x, min(R.y, -.03), R.z)), s), smoothstep(-.02 - s * .5, .02 + s * .5, -R.y)); } return L; }
 
 void main() {
-  vMat = int(lA.z & 2047u); int lv = int(lA.z >> 11 & 15u) - 1; vIds = ivec4(int(lA.w & 511u), int(lA.z >> 15 & 7u), lv, int(lA.z >> 18 & 7u)); vLoc = lW; if (lv >= 0) vLoc.y -= uLevelY[lv]; gLamp = vec3(uvec3(lB, lB >> 11, lB >> 22) & uvec3(2047u, 2047u, 1023u)) * (4. / vec3(2047., 2047., 1023.));
-  vec3 V = uCamPos - lW, Ng = normalize(lN); float dist = length(V); V /= max(dist, 1e-4); if (!gl_FrontFacing) Ng = -Ng;
+#if defined(ONE) && !defined(FOLIAGE)
+  model = (lA.z >> 25 & 1u) != 0u; inside = (lA.z >> 26 & 1u) != 0u; probed = (lA.z >> 27 & 1u) != 0u;
+#endif
+  vMat = int(lA.z & 2047u); int lv = int(lA.z >> 11 & 15u) - 1; vIds = ivec4(int(lA.w & 511u), int(lA.z >> 15 & 7u), lv, int(lA.z >> 18 & 7u)); vLoc = lW; if (lv >= 0) vLoc.y -= uLevelY[lv]; 
+  vec3 V = uCamPos - lW, Ng = normalize(lN); float dist = length(V); V /= max(dist, 1e-4); gV = V; if (!gl_FrontFacing) Ng = -Ng;
   vec4 m1 = unpack4(lA.x), a0 = unpack4(lA.y), m3 = mt(3), m4 = mt(4), m6 = mt(6); int fl = int(m4.y + .5); vec3 alb = lC, N = Ng; float rough = a0.x, metal = m1.x, coat = m1.y, coatRough = max(m1.z, ROUGH_LEAST), coatF0 = .04, ao = lT.z, micro = 1., cavity = 1., height = .5, own = min(rough, coat > .02 ? m1.z : 1.), trans = a0.w;
 #ifdef FOLIAGE
   vec4 leaf = texture(uAtlasAlb, lT.xy, uMipBias); { float cut = mt(5).a; if (cut > 0. && (leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; } // sharpened and dithered edge: keeps the coverage at a distance
   if (textureSize(uAtlasAlb, 0).x < 8) leaf.rgb = mt(5).rgb; alb *= leaf.rgb; { vec3 q = texture(uAtlasArh, lT.xy, uMipBias).rgb; ao *= q.r; rough *= mix(1., 2. * q.g, m3.w); trans *= q.b; }
   if (dist < 45.) { vec3 px = dFdx(lW), py = dFdy(lW), r1 = cross(py, Ng), r2 = cross(Ng, px); vec2 ux = dFdx(lT.xy), uy = dFdy(lT.xy); float s = dot(px, r1) < 0. ? -1. : 1.; vec3 T = (r1 * ux.x + r2 * uy.x) * s, B = (r1 * ux.y + r2 * uy.y) * s; float a = dot(T, T), b = dot(B, B); if (a > 1e-24 && b > 1e-24) { vec2 h = slopeOf(texture(uAtlasNrm, lT.xy, uMipBias).xyz) * m3.z; N = normalize(Ng + T * (h.x * inversesqrt(a)) + B * (h.y * inversesqrt(b))); } }
 #else
-  vec3 an = abs(Ng), px = dFdx(lW), py = dFdy(lW); bool moves = (lA.z >> 23 & 1u) != 0u; vec2 mp = moves ? lT.xy : an.y > .6 ? vLoc.xz : vec2(an.x > an.z ? vLoc.z : vLoc.x, vLoc.y); vec4 mac = vec4(.5); if (m6.x > 0. || uWet > 0.) mac = texture(uMapArr, vec3(mp * .0431, 0.));
+  vec3 an = abs(Ng), px = dFdx(lW), py = dFdy(lW);
+#ifdef MIRROR
+  float slips = slip(px, py); // one number instead of the two edges of the pixel, kept until the mirror images
+#endif
+  bool moves = (lA.z >> 23 & 1u) != 0u; vec2 mp = moves ? lT.xy : an.y > .6 ? vLoc.xz : vec2(an.x > an.z ? vLoc.z : vLoc.x, vLoc.y); vec4 mac = vec4(.5); if (m6.x > 0. || uWet > 0.) mac = texture(uMapArr, vec3(mp * .0431, 0.));
   #ifndef INSTANCED
-  Ng = N = inWall(Ng);
+  if (!model) Ng = N = inWall(Ng);
   #endif
   vec3 coatN = N;
   if (m3.x > -.5) {
@@ -244,7 +298,7 @@ void main() {
     if (m6.w > .05 && metal > .5) { vec3 b = normalize(cross(N, T)); N = normalize(mix(N, normalize(cross(cross(V, b), b) * -1.), m6.w * .45)); rough = min(rough * (1. + .25 * m6.w), 1.); } // brushed metal draws a lamp out across its scratches
   }
   #ifndef INSTANCED
-  if ((fl & F_SEAMS) != 0) alb *= seams(Ng, px, py);
+  if (!model && (fl & F_SEAMS) != 0) alb *= seams(Ng, px, py);
   #endif
   alb *= 1. + ((mac.r * .65 + mac.g * .35) * 2. - 1.) * .16 * m6.x;
   if ((fl & F_WET) != 0 && uWet > 0.) { // rain: a film everywhere, puddles in the low spots of flat ground
@@ -259,15 +313,15 @@ void main() {
   vec3 way = lD;
 #endif
 #if defined(LIGHTMAP) && !defined(CORNERS)
-  if (lL.z < -.5) { mapped = true; E = baked(lL.xy, gLamp, int(lA.z >> 22 & 1u)); }
+  if (!model && lL.z < -.5) { mapped = true; E = baked(lL.xy, gLamp, int(lA.z >> 22 & 1u)); }
 #endif
 #if defined(INTERIOR) && !defined(CORNERS)
-  if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(lv, 0)) - ${GLASS_LINE}); }
+  if (!model) { if (!inside) in_ = 0.; else if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(lv, 0)) - ${GLASS_LINE}); } }
 #elif !defined(CORNERS)
   in_ = 0.;
 #endif
 #ifdef PROBED
-  if (!mapped && lv >= 0 && (in_ > .3 || lv == 11)) { vec4 r, g, b; probesAt(vLoc + Ng * .1, lv, gLamp, in_ > .3 ? 1. : 0., r, g, b); if (r.x > -1.) { const vec3 Y = vec3(.2126, .7152, .0722); E = fieldE3(r, g, b, Ng); way = vec3(dot(vec3(r.y, g.y, b.y), Y), dot(vec3(r.z, g.z, b.z), Y), dot(vec3(r.w, g.w, b.w), Y)) / max(dot(vec3(r.x, g.x, b.x), Y), 1e-6); } }
+  if (probed && !mapped && lv >= 0 && (in_ > .3 || lv == 11)) { vec4 r, g, b; probesAt(vLoc + Ng * .1, lv, gLamp, in_ > .3 ? 1. : 0., r, g, b); if (r.x > -1.) { const vec3 Y = vec3(.2126, .7152, .0722); E = fieldE3(r, g, b, Ng); way = vec3(dot(vec3(r.y, g.y, b.y), Y), dot(vec3(r.z, g.z, b.z), Y), dot(vec3(r.w, g.w, b.w), Y)) / max(dot(vec3(r.x, g.x, b.x), Y), 1e-6); } }
 #endif
 #ifndef FOLIAGE
   float half_ = min(.5 * luma(alb), .42); vec3 dir = way + half_ * Ng; float rel = clamp(max(1. - half_ + dot(dir, N), .25) / max(1. - half_ + dot(dir, Ng), .25), .4, 2.2); // light on the relief against light on the plain face; what the face throws back into the room comes from behind and does not count
@@ -276,14 +330,14 @@ void main() {
 #endif
 #ifndef CORNERS
   #ifdef INTERIOR
-  if (in_ < .98) { vec3 o = outdoorLight(lW, N, sky) / max(rel, .3); if (uLampA.z > .01 && lv > 0) o += balconyLight(vLoc, lv, Ng) * uLampA.z; if (lv == 11) o += E; E = mix(o, E, in_); mapped = mapped && in_ > .5; }
+  if (!model && (inside ? in_ < .98 : !mapped)) { vec3 o = outdoorLight(lW, N, sky) / max(rel, .3); if (uLampA.z > .01 && lv > 0) o += balconyLight(vLoc, lv, Ng) * uLampA.z; if (lv == 11) o += E; E = mix(o, E, in_); mapped = mapped && in_ > .5; }
   #else
   if (!mapped) { vec3 o = outdoorLight(lW, N, sky) / max(rel, .3); if (uLampA.z > .01 && lv > 0) o += balconyLight(vLoc, lv, Ng) * uLampA.z; E = lv == 11 ? o + E : o; }
   #endif
 #endif
   vec3 plain = E; E *= rel; float shade = 0.;
 #ifndef CORNERS
-  if (Ng.y > .3) { int f = in_ > .5 ? max(lv, 0) : lv == 11 ? 11 : -1; float y = f < 0 ? lW.y : vLoc.y; // the shade of furniture, cars and plants on the floor below them, where no light map holds it
+  if (!model && Ng.y > .3) { int f = in_ > .5 ? max(lv, 0) : lv == 11 ? 11 : -1; float y = f < 0 ? lW.y : vLoc.y; // the shade of furniture, cars and plants on the floor below them, where no light map holds it
     #ifdef LIGHTMAP
     bool had = mapped && uLm.w > .5 && (lA.z >> 22 & 1u) == 0u && in_ > .5;
     #else
@@ -295,13 +349,13 @@ void main() {
   float open = in_ > .5 ? uLevelOpen[max(lv, 0)] : 0.; if (open > 0.) E += (max(skyIrradiance(N), vec3(0.)) + uSunE * max(uSunDir.y, 0.) * .07) * (open * mix(.4, 1., smoothstep(0., 3.1, vLoc.y)) * (1. - .6 * shade)) * mao; // ceiling taken off
 
   // ---- mirror images
-  vec3 R = reflect(-V, N), F0 = mix(vec3(.08 * m4.x), alb, metal); vec2 ab = envShort(nv, rough); vec3 Fr = (F0 * ab.x + min(50. * max3(F0), 1.) * ab.y) * (1. + F0 * (1. / max(ab.x + ab.y, .05) - 1.)), diff = alb * (1. - metal) * (1. - max3(Fr)); R = normalize(mix(N, R, 1. - rough * rough * rough));
-  float so = clamp(pow(nv + ao * micro, exp2(-16. * rough - 1.)) - 1. + ao * micro, 0., 1.) * sq(clamp(1. + dot(R, Ng), 0., 1.)), sheen = m1.w > 0. ? m1.w * mix(.1, .75, sq(1. - nv)) : 0., base = 1. - sheen, Fc = 0.; vec3 Lr, Lc = vec3(0.), fuzz = sqrt(alb);
+  vec3 R = reflect(-V, N); R = normalize(mix(N, R, 1. - rough * rough * rough));
+  vec3 Lr, Lc = vec3(0.);
 #ifndef FOLIAGE
-  vec3 Rc = reflect(-V, coatN); if (coat > .02) { Fc = coat * (coatF0 + (1. - coatF0) * pow5(1. - clamp(dot(coatN, V), 0., 1.))); base *= 1. - Fc; }
+  vec3 Rc = reflect(-V, coatN); 
   #ifdef INTERIOR
   if (in_ > .5) { vec3 wall = plain * ((1. - half_ + max(dot(way, R), -.6)) / max(1. - half_ + dot(way, Ng), .3) * .4 * INV_PI); // from the probes: metal shows the bright floor from below and the dark ceiling above
-    bool gloss = own < .62 || metal > .5; Lr = wall; if (coat > .02) Lc = roomLite(coatN, Rc, coatRough, wall); else if (gloss) Lr = roomLite(N, R, rough, wall);
+    bool gloss = own < .62 || metal > .5; Lr = wall; if (coat > .02 || gloss) { bool top = coat > .02; vec3 l = roomLite(top ? coatN : N, top ? Rc : R, top ? coatRough : rough, wall); if (top) Lc = l; else Lr = l; } // one call in the text: the compiler writes out each of them
     if (open > 0.) { float k = open * smoothstep(-.1, .4, R.y); Lr = mix(Lr, envRadiance(R, rough), k); Lc = mix(Lc, envRadiance(Rc, coatRough), k); }
     if (shade > 0.) { vec3 dark = E * .2 * INV_PI; Lr = mix(Lr, dark, shade * .7); Lc = mix(Lc, dark, shade * .7); } }
   else
@@ -310,12 +364,17 @@ void main() {
 #else
   Lr = in_ > .5 ? E * .5 * INV_PI : envRadiance(R, rough) * .7;
 #endif
+  vec3 F0 = mix(vec3(.08 * m4.x), alb, metal); vec2 ab = envShort(nv, rough); vec3 Fr = (F0 * ab.x + min(50. * max3(F0), 1.) * ab.y) * (1. + F0 * (1. / max(ab.x + ab.y, .05) - 1.)), diff = alb * (1. - metal) * (1. - max3(Fr));
+  float so = clamp(pow(nv + ao * micro, exp2(-16. * rough - 1.)) - 1. + ao * micro, 0., 1.) * sq(clamp(1. + dot(R, Ng), 0., 1.)), sheen = m1.w > 0. ? m1.w * mix(.1, .75, sq(1. - nv)) : 0., base = 1. - sheen, Fc = 0.; vec3 fuzz = sqrt(alb);
+#ifndef FOLIAGE
+  if (coat > .02) { Fc = coat * (coatF0 + (1. - coatF0) * pow5(1. - clamp(dot(coatN, V), 0., 1.))); base *= 1. - Fc; }
+#endif
   float soC = so;
 #ifdef MIRROR
   oMirror = uvec2(0u);
   #ifndef FOLIAGE
   { bool top = coat > .02 && coatRough < rough - .1 && Fc > .015; float r_ = top ? coatRough : rough, k = 1. - smoothstep(.32, .42, r_), free_ = micro * sq(clamp(1. + dot(R, Ng), 0., 1.)), w = (top ? Fc : luma(Fr) * base) * free_ * k; // one ray per pixel: for the coat where there is one, else for what lies below it
-    if (w > .02) { vec3 m = top ? Rc : reflect(-V, N); float low = dot(m, Ng); if (low < .02) m = normalize(m + Ng * (.02 - low)); vec4 q = rayed(lW, px, py); q.a *= k; if (top) { Lc = mix(Lc, q.rgb, q.a); soC = mix(so, free_, q.a); } else { Lr = mix(Lr, q.rgb, q.a); so = mix(so, free_, q.a); } // a ray sees what stands in its way, the guess from the shade in the corners is for the light without rays
+    if (w > .02) { vec3 m = top ? Rc : reflect(-V, N); float low = dot(m, Ng); if (low < .02) m = normalize(m + Ng * (.02 - low)); vec4 q = rayed(lW, slips); q.a *= k; if (top) { Lc = mix(Lc, q.rgb, q.a); soC = mix(so, free_, q.a); } else { Lr = mix(Lr, q.rgb, q.a); so = mix(so, free_, q.a); } // a ray sees what stands in its way, the guess from the shade in the corners is for the light without rays
       oMirror = rayFor(m, w, r_, metal > .5 ? 4u : 1u); } }
   #endif
 #endif
@@ -329,7 +388,7 @@ void main() {
   #ifdef FOLIAGE
     float s = ng != 0. ? sunLite(lW + uSunDir * .06, uSunDir, 1.) : 0., back = clamp(-nl * .75 + .25, 0., 1.), fwd = pow(clamp(dot(V, -uSunDir), 0., 1.), 6.); bool skin = m4.z < -1.5; vec3 tc = (skin ? alb * vec3(1., .45, .3) : pow(max(alb, vec3(.001)), vec3(.72)) * vec3(1.05, 1.1, .55)) * (trans * INV_PI); Lo += tc * S * (s * (back + fwd * .9));
   #else
-    float s = ng > 0. && nl > 0. ? sunLite(lW, Ng, ng) : 0.; if (trans > 0. && ng < 0.) Lo += alb * fuzz * S * (trans * INV_PI * base * -ng * sunLite(lW + uSunDir * .06, uSunDir, 1.)); // cloth with the sun behind it glows
+    bool front = ng > 0. && nl > 0., back = trans > 0. && ng < 0.; float s = 0.; if (front || back) s = sunLite(front ? lW : lW + uSunDir * .06, front ? Ng : uSunDir, front ? ng : 1.); if (back) { Lo += alb * fuzz * S * (trans * INV_PI * base * -ng * s); s = 0.; } // cloth with the sun behind it glows
   #endif
     if (s > 0. && nl > 0.) { vec3 H = normalize(V + uSunDir); float nh = clamp(dot(N, H), 0., 1.), vh = clamp(dot(V, H), 0., 1.), a = min(rough * rough + .0023, 1.), a2 = a * a, d = (nh * a2 - nh) * nh + 1., vis = .5 / max(mix(2. * nl * nv, nl + nv, a), 1e-4); vec3 F = F0 + (min(50. * max3(F0), 1.) - F0) * pow5(1. - vh);
       vec3 f = (diff * INV_PI + min(a2 / (PI * d * d), 4e3) * vis * F) * base; if (sheen > 0.) f += sheen * fuzz * .32;

@@ -58,7 +58,7 @@ export function createGround(ctx, { call, heights, job }) {
   // after the shadows of a frame are drawn: one band per frame, first of the one layer, then of the other; mip levels when the last one is done
   pipeline?.addPass?.('cascade', a => { if (a.index === G.uShadowCount.value - 1) dirty = true; });
   pipeline?.addPass?.(stageOf(ctx), () => {
-    if (!light || !lit || U.uRtTex.value === null) return; if (band < 0) { const k = key(); if (k !== sig || dirty) { sig = k; dirty = false; band = 0; } else return; }
+    if (!light || !lit || U.uRtTex.value === null || !gfx.there(/^rt:/)) return; if (band < 0) { const k = key(); if (k !== sig || dirty) { sig = k; dirty = false; band = 0; } else return; }
     const n = bands(), h = Math.ceil(N / n), old = renderer.getRenderTarget(); light.uniforms.uAlb.value = alb.texture;
     for (let left = ctx.deterministic ? 2 * n : 1; left--;) {
       const k = Math.floor(band / n), [x, z, s] = PLACES[k]; light.uniforms.uPlace.value.set(x, z, s / N, k); light.uniformsNeedUpdate = true;
@@ -73,7 +73,7 @@ export function createGround(ctx, { call, heights, job }) {
   return {
     zone: { x0: X0, z0: Z0, size: SIZE },
     add(mesh) { const g = mesh.geometry; if (!g?.attributes.aMat || meshes.has(mesh)) return; const m = new THREE.Mesh(g, colour); m.frustumCulled = m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; meshes.set(mesh, m); top.add(m); soon(); },
-    update() { if (performance.now() < due || !gfx) return; due = Infinity; for (const [s, m] of meshes) { s.updateWorldMatrix(true, false); m.matrixWorld.copy(s.matrixWorld); } job('ground', async () => { if (meshes.size) await capture(); else if (picture) await fromPicture(); }); },
+    update() { if (performance.now() < due || !gfx || !gfx.there(/^rt:/)) return; due = Infinity; for (const [s, m] of meshes) { s.updateWorldMatrix(true, false); m.matrixWorld.copy(s.matrixWorld); } job('ground', async () => { if (meshes.size) await capture(); else if (picture) await fromPicture(); }); },
     restore() { N = 0; if (meshes.size || picture) soon(); }, /** colours changed */ refresh() { if (meshes.size) soon(); },
     get stats() { return { meshes: meshes.size, size: N, lit: done }; },
   };

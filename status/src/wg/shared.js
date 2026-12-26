@@ -29,6 +29,10 @@ export function sharedTextures(programs, limits) {
   r.entries = [...r.slots.map(s => textureEntry(s.at, s.seen, s.wgsl, !s.filter?.seen)), ...r.filters.map(f => ({ binding: f.at, visibility: f.seen, sampler: { type: f.compare ? 'comparison' : 'filtering' } }))]; return r;
 }
 
+/** the file of the pack holds a text for the pixels that several programs have only once: `texts`, and fs is its number there */
+export const openPack = ({ programs, texts = [] }) => ({ programs: programs.map(p => (typeof p.fs === 'number' ? { ...p, fs: texts[p.fs] } : p)) });
+export function closePack(programs) { const n = new Map(), texts = []; for (const p of programs) n.set(p.fs, (n.get(p.fs) || 0) + 1); return { texts, programs: programs.map(p => { if (n.get(p.fs) < 2) return p; let i = texts.indexOf(p.fs); if (i < 0) i = texts.push(p.fs) - 1; return { ...p, fs: i }; }) }; }
+
 /** which textures of a program stay in its own group (own: their numbers k) and which are shared (shared: [k, slot]) */
 export function split({ name, textures }, table) {
   const own = [], shared = []; textures.forEach(([n, , t, s], k) => { const slot = table && MAIN.test(name) && table.by.get(n), f = slot?.filter; if (slot && t && slot.wgsl === t[0] && !(t[1] & ~slot.seen) && (!s || (f && !(s[1] & ~f.seen) && f.compare === isComparison(s[0])))) shared.push([k, slot]); else own.push(k); }); return { own, shared };

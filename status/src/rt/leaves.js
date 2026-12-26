@@ -8,7 +8,7 @@ export const INK = 256;
 export function createLeaves(ctx, job, arrived) {
   const { renderer, pipeline, scene } = ctx, names = [], known = new Map(), done = new Set(); let due = 0, wait = 500, mat = null; const number = name => { let i = names.indexOf(name); if (i < 0) { i = names.push(name) - 1; due = 0; wait = 500; } return i; };
   pipeline?.addPass?.(stageOf(ctx), () => {
-    const now = performance.now(); if (now < due) return; due = now + (ctx.deterministic ? 0 : wait = Math.min(1e4, wait * 1.3)); if (names.length > known.size) scene.traverse(o => { const v = o.material?.userData?.variant; if (v?.atlas && o.material.uniforms?.uAtlasAlb && !known.has(v.atlas)) known.set(v.atlas, o.material.uniforms.uAtlasAlb); });
+    const now = performance.now(); if (now < due || !pipeline.gfx.there(/^rt:/)) return; due = now + (ctx.deterministic ? 0 : wait = Math.min(1e4, wait * 1.3)); if (names.length > known.size) scene.traverse(o => { const v = o.material?.userData?.variant; if (v?.atlas && o.material.uniforms?.uAtlasAlb && !known.has(v.atlas)) known.set(v.atlas, o.material.uniforms.uAtlasAlb); });
     const fresh = [...known].filter(([name, { value: t }]) => !done.has(name) && t?.image?.width > 8).map(([name, { value }]) => {
       done.add(name); const t = new THREE.WebGLRenderTarget(INK, INK, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
       mat ??= pipeline.gfx.material('rt:leaves', `uniform sampler2D uAtlas; layout(location=0) out vec4 o;

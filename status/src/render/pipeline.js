@@ -75,6 +75,8 @@ export async function create(ctx) {
         clear() { for (const s of all) free(s); all = []; now = null; },
       };
     },
+    /** are the programs with these names there? Only WebGPU knows it (src/wg): the short ones that a first picture can do without are made after it, and who asks for one earlier holds up the whole page until it is made */
+    there: re => !ctx.wg?.ready || ctx.wg.ready(re),
     /** a mesh of the scene with another material into the bound target */
     drawGeometry(mesh, material) { renderer.renderBufferDirect(cam, driver, mesh.geometry, material, mesh, null); },
   };

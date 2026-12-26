@@ -1,4 +1,10 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 28: path tracing at rest inside the app of phones (lobby, office), with the smaller kernels; the first picture with WebGPU in Safari with two shaders at a time (one: 37.5 s, three: 50 to 61 s)
-path tracing in the app | wg=2&wgrec=1&lean=1&q=medium&ladder=0&paths=1&views=lobby,office | --mac --spy jpeg.js,../../src/gpu/test/mac.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
-start with 2 lanes | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=2&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+# round 29: the candidate of release 30. The start with WebGPU in Safari (one text for all surfaces, the page no longer waits for its graphics process, small programs after the first picture), what a frame costs at the full size of an iPhone 17 Pro,
+# five other texts by turns with the present one (before: one text per kind of surface; sixteen: 16-bit numbers; loops: written out; resolve: shorter; norooms: no mirror images of the rooms, which the rays bring), the surface shader without its parts,
+# a visitor with a Mac for whom nothing is chosen, and the start with WebGL, which is what older iPhones get
+start in Safari | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,waits.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+texts by turns in Safari | wg=2&lean=1&q=medium&ladder=0&views=dusk,lobby,floor4 | --mac --spy jpeg.js,texts_alt.js.br,parts.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+parts of the surface shader in Safari | wg=2&lean=1&q=medium&ladder=0&views=dusk,lobby | --mac --spy jpeg.js,texts_cuts.js.br,parts.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+a visitor with a Mac in Safari | once=1&trace=1&rest=15&views=dusk,lobby,office,floor4&next=views:lobby,dusk | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+cost in Safari | wg=2&lean=1&q=medium&views=dusk,lobby,floor4 | --mac --spy jpeg.js,perf.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+start in Safari WebGL | wg=0&lean=1&q=medium&ladder=0&views=dusk,lobby,floor4&rest=1 | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 400 --limit 400 | macos-15
