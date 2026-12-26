@@ -1,3 +1,3 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 33: does a long shader cost more per step than a short one? The surface shader has 36 KB, the instruction memory of a core of an M1 12 KB, and the shader needs about four times as long as its instructions alone would
-long programs in Chrome | only=long | --chrome --page gfx.html --spy jpeg.js --walk walk_none.json --limit 500 | macos-15
+# round 34: first start of the full version on Windows with one shader per text, two outputs packed into one and every light function once in the text (round 24, before: 135 s to the first picture)
+computer version on Windows | lean=0&q=medium&ladder=0&views=dusk,lobby,floor4&rest=1 | --chrome --spy jpeg.js,programs.js,tour.js --walk walk_none.json --size 640x360x1 --limit 1250 | windows-latest

@@ -38,9 +38,9 @@ vec3 facadeGlints(vec3 p, vec3 n) {
     plain *= ${f(.78 + .22 * BAND)}; float far = smoothstep(.7, 1.6, b.x); I = plain;
     if (far < 1.) { // the pane met by the straight mirror ray and its nearest neighbours to the side and above or below
       vec2 g = vec2((x - r.z) / 1.36, (y - r.x) / 3.8), c = floor(g), d = (g - c) * vec2(1.36, 3.8); bool sp = d.y > 2.95; vec2 A = sp ? vec2(3.366, .815) : vec2(1.483, 2.915), B; float up = step(A.x, d.y) * 2. - 1.; B = sp ? vec2(1.483, 2.915) : vec2(3.366, .815); if (sp ? up > 0. : up < 0.) B.x += up * 3.8;
-      float s = step(.68, d.x) * 2. - 1.; float id = c.x * 7. + c.y * 57. + float(i) * 311., k = sp ? .5 : 0.; vec2 H = vec2(2. * h, 0.);
-      I = (sp ? ${f(BAND)} : 1.) * (paneBeam(vec2(d.x - .68, d.y - A.x), vec2(1.334, A.y), hash11(id + k), H.x, sg, b, fin) + paneBeam(vec2(d.x - .68 - s * 1.36, d.y - A.x), vec2(1.334, A.y), hash11(id + s * 7. + k), H.x, sg, b, fin));
-      float jd = id + (B.x > 3.8 ? 57. : B.x < 0. ? -57. : 0.) + .5 - k; I += (sp ? 1. : ${f(BAND)}) * (paneBeam(vec2(d.x - .68, d.y - B.x), vec2(1.334, B.y), hash11(jd), H.x, sg, b, fin) + paneBeam(vec2(d.x - .68 - s * 1.36, d.y - B.x), vec2(1.334, B.y), hash11(jd + s * 7.), H.x, sg, b, fin));
+      float s = step(.68, d.x) * 2. - 1.; float id = c.x * 7. + c.y * 57. + float(i) * 311., k = sp ? .5 : 0., jd = id + (B.x > 3.8 ? 57. : B.x < 0. ? -57. : 0.) + .5 - k; vec2 beams = vec2(0.); // one call in a loop and not four: Direct3D's compiler needs its time for every place where a function stands
+      for (int j = 0; j < 4; j++) { bool side = (j & 1) == 1, other = j > 1; vec2 P = other ? B : A; float beam = paneBeam(vec2(side ? d.x - .68 - s * 1.36 : d.x - .68, d.y - P.x), vec2(1.334, P.y), hash11(other ? (side ? jd + s * 7. : jd) : side ? id + s * 7. + k : id + k), 2. * h, sg, b, fin); if (other) beams.y += beam; else beams.x += beam; }
+      I = (sp ? ${f(BAND)} : 1.) * beams.x; I += (sp ? 1. : ${f(BAND)}) * beams.y;
       I = mix(I, plain, far); }
     vec3 R, tr; glassRT(cs, 0, ${vec(T.r0)}, ${vec(T.r0)}, ${vec(T.t0)}, R, tr); E += uSunE * R * (nl * I * smoothstep(0., .4, min(min(x, L - x), min(y - r.x, r.y - y))) * sunTap(vec3(l.x + e.x * x, y, l.y + e.y * x) + m * .5));
   }

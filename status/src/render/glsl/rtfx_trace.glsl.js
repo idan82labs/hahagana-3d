@@ -142,17 +142,17 @@ float seen(vec3 X, RtHit h) {
 }
 `;
 
-/** out 0: rgb radiance in kilonits, a way in metres (0 = no ray, negative: to a thing that moves). Out 1: how much of the luminaires that steady() leaves out gets through to this ray: their dimmer where it meets the ceiling, else 0. RT = the ray tracing library, 12 samplers with the textures of the materials; here 4 more: depth, rays, last picture, far view */
+/** out, two halves in every number (Direct3D translates a program with two outputs again in its first draw, for seconds): xy rgb radiance in kilonits, a way in metres (0 = no ray, negative: to a thing that moves). z how much of the luminaires that steady() leaves out gets through to this ray: their dimmer where it meets the ceiling, else 0. RT = the ray tracing library, 12 samplers with the textures of the materials; here 4 more: depth, rays, last picture, far view */
 export const tracePass = (RT, FAR) => /* glsl */`
 #define RT_TEXTURES
 ${HEAD}${RT}${SKY_LIGHT}${FAR || 'vec4 farPano(vec3 d) { return vec4(0.); }'}${LAST}
 uniform sampler2D uRays; uniform vec4 uTrace; // x brightest radiance a ray may bring home (kilonits), y 1 = there is a last picture, z use it for hits of the hierarchy too, w 1 = a second ray where a smooth thing is hit that the camera does not see
 uniform vec3 uTintShop, uTintFacade; uniform float uWhite; // what the panes let through; radiance that the exposure turns into white (kilonits)
-layout(location=0) out vec4 o; layout(location=1) out vec4 oTop;
+layout(location=0) out highp uvec4 o;
 void main() {
-  ivec2 c = ivec2(gl_FragCoord.xy), p = cellPixel(c); o = oTop = vec4(0.); vec4 ray = texelFetch(uRays, c, 0); if (ray.w < .5) return;
+  ivec2 c = ivec2(gl_FragCoord.xy), p = cellPixel(c); o = uvec4(0u); vec4 ray = texelFetch(uRays, c, 0); if (ray.w < .5) return;
   vec3 d = glNormal(ray), P = surfaceAt(p), L = vec3(0.); float t = ray.z, share = fract(ray.w), k8 = t < -15.9 ? 16. : 8., weight = t > 0. ? rayWeight(share / .998) : t < -7.5 ? rayWeight((-t / k8 - 1.) / .98) : 1., satin = t < -7.5 ? (k8 < 9. ? 1. : 0.) : clamp((t < -2.5 ? -3. : -1.) - t, 0., 1.), lamps = 0.; bool goes = ray.w > 1.9995, in_ = t < -2.5; share /= .499;
-  if (weight < 1e-7) { o = vec4(0., 0., 0., 3.); return; } // sent to a lamp behind the horizon
+  if (weight < 1e-7) { o.y = packHalf2x16(vec2(0., 3.)); return; } // sent to a lamp behind the horizon
   if (t > 0.) L = lastAt(P + d * t);
   else {
     vec3 V = normalize(uCamPos - P), q = rtStart(P, normalize(V + d)), W = vec3(1.), guess = vec3(0.); t = 6e4;
@@ -170,5 +170,5 @@ void main() {
       W = rtGlossF * more; guess = rtGlossL; d = reflect(d, h.n); // without the width of the lobe: its noise would show in a screen, where nothing is averaged
     }
   }
-  if (!(L.x + L.y + L.z >= 0.)) L = vec3(0.); L = min(L, vec3(6e4)); o = vec4(L * (weight * min(1., uTrace.x / max(luma(L), 1e-9))), goes ? -t : t); oTop = vec4(lamps * weight);
+  if (!(L.x + L.y + L.z >= 0.)) L = vec3(0.); L = min(L, vec3(6e4)); L *= weight * min(1., uTrace.x / max(luma(L), 1e-9)); o = uvec4(packHalf2x16(L.rg), packHalf2x16(vec2(L.b, goes ? -t : t)), packHalf2x16(vec2(lamps * weight, 0.)), 0u);
 }`;

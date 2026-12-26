@@ -11,13 +11,14 @@ vec3 glCoarseDir(float v) { float y = floor(v / 32.); return glDir(vec2(v - 32. 
 const PURE = /* glsl */`bool isPure(Gloss g, float r) { return r < SMOOTH && !g.brushed && (g.share > .95 || g.share < .05); }`;
 
 /**
- * In: this frame's rays (uRad, one per cell) and last frame's average. Out 0: rgb average, a number of rays in it. Out 1: x 1 / way of the ray (0 = sky), below zero where things that drive have a visible share in the light, y distance of the surface, z its normal, w light of the luminaires that gets through (steady() in rtfx_trace.glsl.js), on brushed metal instead the mean square of what a ray brings (white = 1).
+ * In: this frame's rays (uRad, one per cell, packed by tracePass) and last frame's average. Out 0: rgb average, a number of rays in it. Out 1: x 1 / way of the ray (0 = sky), below zero where things that drive have a visible share in the light, y distance of the surface, z its normal, w light of the luminaires that gets through (steady() in rtfx_trace.glsl.js), on brushed metal instead the mean square of what a ray brings (white = 1).
  * Moving view: the mirror image is a picture that hangs `way` metres behind the surface, so its old place is found by projecting that point; the neighbourhood of this frame's rays limits what the old picture may add.
  * Resting view: a true average per pixel.
  */
 export const temporalPass = () => /* glsl */`${HEAD}${COARSE}${PURE}
-uniform sampler2D uRad, uTop, uH0, uH1; uniform mat4 uPrevJ, uPrevJInv; uniform vec3 uPrevCam;
+uniform highp usampler2D uRad; uniform sampler2D uH0, uH1; uniform mat4 uPrevJ, uPrevJInv; uniform vec3 uPrevCam;
 uniform vec4 uAcc;                   // x 1 = the view rests, y longest average, z 1 = there is a history, w exposure for comparing colours
+vec4 rayOf(uvec4 u) { return vec4(unpackHalf2x16(u.x), unpackHalf2x16(u.y)); }
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 vec3 squash(vec3 c) { return c / (1. + uAcc.w * luma(c)); }
 vec3 spread(vec3 c) { return c / max(1. - uAcc.w * luma(c), .02); }
@@ -35,7 +36,7 @@ void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); vec4 gt = texelFetch(uSceneGloss, p, 0); o0 = o1 = vec4(0.); if (gt.w < 1.) return;
   Gloss g = glRead(gt); float r = glRough(g), al = g.brushed ? r * r : lobeOf(r); vec3 P = surfaceAt(p), d = P - uCamPos; float D = length(d); d /= D; bool rest = uAcc.x > .5, pure = isPure(g, r);
   // what is known already
-  ivec2 c = p >> uGrid.xy, hi = textureSize(uRad, 0) - 1; bool mine = cellPixel(c) == p; vec4 mid = texelFetch(uRad, c, 0), h0 = vec4(0.), h1 = vec4(0.); float N = 0.; bool goes = mid.a < 0.; mid.a = abs(mid.a);
+  ivec2 c = p >> uGrid.xy, hi = textureSize(uRad, 0) - 1; bool mine = cellPixel(c) == p; vec4 mid = rayOf(texelFetch(uRad, c, 0)), h0 = vec4(0.), h1 = vec4(0.); float N = 0.; bool goes = mid.a < 0.; mid.a = abs(mid.a);
   if (uAcc.z > .5) {
     if (rest) { h0 = texelFetch(uH0, p, 0); h1 = texelFetch(uH1, p, 0); N = h1.y > 0. && abs(h1.y - D) < .02 * D + .01 && dot(glCoarseDir(h1.z), g.n) > .9 ? h0.a : 0.;
       if (N <= 0.) for (int i = 0; i < 4; i++) { ivec2 q = clamp(p + ivec2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0), ivec2(0), ivec2(uResolution) - 1); vec4 y = texelFetch(uH1, q, 0); if (y.y > 0. && abs(y.y - D) < .02 * D + .01 && dot(glCoarseDir(y.z), g.n) > .9) { h0 = texelFetch(uH0, q, 0); h1 = y; N = min(h0.a, 6.); break; } } went = h1.x < 0.; h1.x = abs(h1.x); } // silhouettes: the jitter shows now this surface, now another
@@ -51,10 +52,10 @@ void main() {
   float full = .45 * al / uPixelAngle, gap = max(2.2 - wide, 1e-3), wf = 0., wd = 0.; vec4 far = vec4(0.); bool split = wide < 1.6 && full > 1.2 && r > .06;
   vec4 cur = vec4(0.); vec3 m1 = vec3(0.), m2 = vec3(0.); float n = 0., ws = 0., wn = 0., v = 0., lo = 1e9, up = 0., y1 = 0., y2 = 0., wt = 0.; vec3 star = vec3(0.); vec3 cars = vec3(0.); bool plain = !g.inside && !g.brushed, lamps = uPlane.x > .5 && g.inside && !g.brushed && max(g.base, g.share < 1. ? g.coat : 0.) > .1;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    ivec2 q = c + ivec2(x, y); if (q != clamp(q, ivec2(0), hi)) continue; vec4 s = texelFetch(uRad, q, 0); bool car = s.a < 0.; s.a = abs(s.a); if (s.a <= 0.) continue; ivec2 t = cellPixel(q); vec2 e = vec2(t - p); if ((x != 0 || y != 0 || !mine) && same(texelFetch(uSceneGloss, t, 0), gt) < .5) continue;
-    vec3 k = squash(s.rgb); m1 += k; m2 += k * k; n += 1.; float w = exp(-dot(e, e) * k2), l = luma(s.rgb), f = 1. / (1. + stray * l); float o = split ? saturate((full * s.a / (s.a + D) - wide) / gap) : 0., u = exp(-dot(e, e) * .1) * f; if (l > y1) { y2 = y1; y1 = l; star = s.rgb; wt = w * f * (1. - o); wd = u * o; } else y2 = max(y2, l); cur += vec4(s.rgb, 1. / s.a) * (w * f * (1. - o)); far += vec4(s.rgb, 1. / s.a) * (u * o); if (car) cars += vec3(l * vec2(w * f * (1. - o), u * o), w); ws += w * f; wf += u; wn += w; if (lamps) { float e = texelFetch(uTop, q, 0).r; v += e * w; lo = min(lo, e); up = max(up, e); } else if (g.brushed) { float e = min(l * uAcc.w, 200.); v += e * e * w; } }
+    ivec2 q = c + ivec2(x, y); if (q != clamp(q, ivec2(0), hi)) continue; uvec4 code = texelFetch(uRad, q, 0); vec4 s = rayOf(code); bool car = s.a < 0.; s.a = abs(s.a); if (s.a <= 0.) continue; ivec2 t = cellPixel(q); vec2 e = vec2(t - p); if ((x != 0 || y != 0 || !mine) && same(texelFetch(uSceneGloss, t, 0), gt) < .5) continue;
+    vec3 k = squash(s.rgb); m1 += k; m2 += k * k; n += 1.; float w = exp(-dot(e, e) * k2), l = luma(s.rgb), f = 1. / (1. + stray * l); float o = split ? saturate((full * s.a / (s.a + D) - wide) / gap) : 0., u = exp(-dot(e, e) * .1) * f; if (l > y1) { y2 = y1; y1 = l; star = s.rgb; wt = w * f * (1. - o); wd = u * o; } else y2 = max(y2, l); cur += vec4(s.rgb, 1. / s.a) * (w * f * (1. - o)); far += vec4(s.rgb, 1. / s.a) * (u * o); if (car) cars += vec3(l * vec2(w * f * (1. - o), u * o), w); ws += w * f; wf += u; wn += w; if (lamps) { float e = unpackHalf2x16(code.z).x; v += e * w; lo = min(lo, e); up = max(up, e); } else if (g.brushed) { float e = min(l * uAcc.w, 200.); v += e * e * w; } }
   if (split && ws > 0.) { float R = clamp(full * (g.brushed ? .3 : max(dot(g.n, -d), .2)) * 1.5, 2., 12.), phi = TAU * blueNoise(vec2(p), 2); // eight more places for the far part
-    for (int i = 0; i < 8; i++) { ivec2 q = ivec2(vec2(p) + .5 + vogelDisc(i, 8, phi) * R) >> uGrid.xy; if (q != clamp(q, ivec2(0), hi) || q == c) continue; vec4 s = texelFetch(uRad, q, 0); bool car = s.a < 0.; s.a = abs(s.a); if (s.a <= 0. || same(texelFetch(uSceneGloss, cellPixel(q), 0), gt) < .5) continue;
+    for (int i = 0; i < 8; i++) { ivec2 q = ivec2(vec2(p) + .5 + vogelDisc(i, 8, phi) * R) >> uGrid.xy; if (q != clamp(q, ivec2(0), hi) || q == c) continue; vec4 s = rayOf(texelFetch(uRad, q, 0)); bool car = s.a < 0.; s.a = abs(s.a); if (s.a <= 0. || same(texelFetch(uSceneGloss, cellPixel(q), 0), gt) < .5) continue;
       float l = luma(s.rgb), o = saturate((full * s.a / (s.a + D) - wide) / gap), u = .7 / (1. + stray * l); if (o > 0.) { if (l > y1) { y2 = y1; y1 = l; star = s.rgb; wt = 0.; wd = u * o; } else y2 = max(y2, l); } far += vec4(s.rgb, 1. / s.a) * (u * o); if (car) cars.y += l * u * o; wf += u; } }
   if (ws > 0.) { cur /= ws; v /= wn; wt /= ws; cars.x /= ws; if (wf > 0.) { cur += far / wf; wt += wd / wf; cars.x += cars.y / wf; } }
   // Things that drive: their share of the light, or of the rays if that is more (a dark car hides what is behind it), in this frame and in the average (outside; elsewhere the average only says that there is one). What of them is left in the average has to be gone after some seven pictures, however

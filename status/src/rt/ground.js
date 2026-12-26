@@ -72,7 +72,7 @@ export function createGround(ctx, { call, heights, job }) {
   assets.jsonOpt('assets/geo/site_albedo_top.json').then(async j => { if (!j?.file) return; const map = await assets.tex('assets/geo/' + j.file, { srgb: true, repeat: false }); picture = { ...j, map }; if (!meshes.size) soon(); }).catch(e => ctx.report?.('rt: ground picture', e));
   return {
     zone: { x0: X0, z0: Z0, size: SIZE },
-    add(mesh) { const g = mesh.geometry; if (!g?.attributes.aMat || meshes.has(mesh)) return; const m = new THREE.Mesh(g, colour); m.frustumCulled = m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; meshes.set(mesh, m); top.add(m); soon(); },
+    add(mesh) { const g = mesh.geometry; if (!g?.attributes.aMat || meshes.has(mesh)) return; const m = new THREE.Mesh(g, colour); m.frustumCulled = m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; if (!meshes.size) pipeline?.ahead?.([m, new THREE.Mesh(g, height)], { flat: true }); meshes.set(mesh, m); top.add(m); soon(); },
     update() { if (performance.now() < due || !gfx || !gfx.there(/^rt:/)) return; due = Infinity; for (const [s, m] of meshes) { s.updateWorldMatrix(true, false); m.matrixWorld.copy(s.matrixWorld); } job('ground', async () => { if (meshes.size) await capture(); else if (picture) await fromPicture(); }); },
     restore() { N = 0; if (meshes.size || picture) soon(); }, /** colours changed */ refresh() { if (meshes.size) soon(); },
     get stats() { return { meshes: meshes.size, size: N, lit: done }; },

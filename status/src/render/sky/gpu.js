@@ -8,6 +8,7 @@ export const float = x => { const s = String(+(+x).toPrecision(9)); return /[.e]
 export const vec = a => `vec${a.length}(${Array.from(a).map(float).join(', ')})`;
 /** full-screen material; `uniforms` objects are shared by reference */
 export function pass(name, fragmentShader, uniforms = {}, extra = {}) { return new THREE.ShaderMaterial({ name: 'sky:' + name, glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...extra }); }
+/** passes as meshes, for the programs that are made ahead of time (pipeline.js, ahead) */ export const meshes = passes => passes.map(m => new THREE.Mesh(tri, m));
 /** draw into target (layer = cube face / array layer / 3D slice, mip level) */
 export function draw(renderer, material, target, layer = 0, mip = 0) { mesh.material = material; renderer.setRenderTarget(target, layer, mip); renderer.render(scene, cam); }
 /** run fn() with the renderer in a neutral state and restore it afterwards */

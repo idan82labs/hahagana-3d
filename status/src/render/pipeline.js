@@ -16,7 +16,7 @@ import { TYPES } from './glsl/glass_optics.glsl.js';
 import { createBloom, createBloomLite } from './bloom.js';
 import { createGrade } from './grade.js';
 import { createGate } from './gate.js';
-import { lean, lite as short, apple } from '../core/quality.js';
+import { lean, lite as short, apple } from '../core/quality.js'; import { cardOf } from '../core/version.js';
 
 const FS_VERT = /* glsl */`out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const NOOP = THREE.Object3D.prototype.onBeforeRender, EMPTY = Object.freeze([]);
@@ -47,23 +47,28 @@ export async function create(ctx) {
   G.uBlueNoise.value = blueNoiseTexture();
   const white = new THREE.DataTexture(new Uint8Array([255, 255]), 1, 1, THREE.RGFormat); white.needsUpdate = true; G.uAOTex.value = white;
 
+  /** materials of the house that show both sides (materials.js, `twoSided`): only the graphics card is told so. In three.js the side is a part of what makes a program, and every program costs seconds on Windows */
+  const bothSides = () => { const s = renderer.state, set = s.setMaterial; s.setMaterial = (m, cw) => { if (!m.twoSided) return set(m, cw); m.side = THREE.DoubleSide; set(m, cw); m.side = THREE.FrontSide; }; }; bothSides(); canvas.addEventListener('webglcontextrestored', bothSides) /* three.js has a new `state` then */;
+
   // ---------------------------------------------------------------- full-screen passes + driver scene
   const driver = new THREE.Scene(); driver.matrixWorldAutoUpdate = false; driver.matrixAutoUpdate = false;
   const HIDDEN = new THREE.MeshBasicMaterial({ visible: false }), ALL = new THREE.Layers(); ALL.enableAll();
   const triGeo = new THREE.BufferGeometry(); triGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); triGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2));
   const tri = new THREE.Mesh(triGeo, HIDDEN); tri.frustumCulled = false; tri.layers.enableAll();
-  const cam = new THREE.PerspectiveCamera(); cam.matrixAutoUpdate = cam.matrixWorldAutoUpdate = false; cam.layers.enableAll(); cam._reversedDepth = reversed; // jittered render camera
+  let passes = []; /* what is made here, for ahead() */ const cam = new THREE.PerspectiveCamera(); cam.matrixAutoUpdate = cam.matrixWorldAutoUpdate = false; cam.layers.enableAll(); cam._reversedDepth = reversed; // jittered render camera
   const gfx = {
     renderer, gl, reversed, HDR, ctx, cam, /** table of the things that drive and how they have moved since the last picture (taa.js) */ ways: { value: null },
     /** full-screen ShaderMaterial with all shared uniforms */
-    material(name, fragmentShader, uniforms = {}, extra = {}) { return new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, vertexShader: FS_VERT, fragmentShader, uniforms: { ...G, ...uniforms }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...extra }); },
+    material(name, fragmentShader, uniforms = {}, extra = {}) { const m = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, vertexShader: FS_VERT, fragmentShader, uniforms: { ...G, ...uniforms }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...extra }); passes?.push(m); return m; },
     target(w, h, o = {}) { const rt = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: HDR, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, ...o }); rt.texture.name = o.name || ''; return rt; },
-    draw(material, target) { renderer.setRenderTarget(target); renderer.renderBufferDirect(cam, driver, triGeo, material, tri, null); },
-    /** makes the programs of full-screen materials in the background (long shaders take seconds in the compilers that browsers use on Windows), in the same state as while drawing, otherwise three.js would build other ones; resolves when they are ready */
-    compile(materials, target) {
-      if (gate) return gate.prepare(materials.map(m => new THREE.Mesh(triGeo, m)));
-      const s = new THREE.Scene(), D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); for (const m of materials) s.add(new THREE.Mesh(triGeo, m));
-      renderer.setRenderTarget(target); if (reversed) D.setReversed(true); try { return renderer.compileAsync(s, cam); } finally { D.setReversed(rev); renderer.setRenderTarget(was); }
+    draw(material, target) { renderer.setRenderTarget(target); renderer.renderBufferDirect(cam, driver, triGeo, material, tri, null); }, /** the vertices of draw() */ triangle: triGeo,
+    /** makes the programs of full-screen materials, or of meshes, in the background (long shaders take seconds in the compilers that browsers use on Windows), in the same state as while drawing, otherwise three.js would build other ones; resolves when they are
+     *  ready. turned: with the depth the other way round, as within a frame; each(mesh): called as soon as its program is ready, one at a time with a pause in between */
+    async compile(things, target, turned = reversed, each) {
+      const meshes = things.map(m => (m.isMaterial ? new THREE.Mesh(triGeo, m) : m)); if (gate) return gate.prepare(meshes); const D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed();
+      renderer.setRenderTarget(target); D.setReversed(turned); try { renderer.compile({ traverse: f => meshes.forEach(m => f(m)), traverseVisible() {} }, cam); } finally { D.setReversed(rev); renderer.setRenderTarget(was); }
+      const left = new Map(); for (const m of meshes) { const p = renderer.properties.get(m.material).currentProgram; if (p && !left.has(p)) left.set(p, m); }
+      while (left.size && !gl.isContextLost()) { let some = false; for (const [p, m] of left) if (p.isReady()) { left.delete(p); p.getUniforms(); /* their places are asked for now, not by the first picture */ each?.(m); some = true; break; } if (left.size) await new Promise(ok => setTimeout(ok, some ? 0 : 20)); }
     },
     /** render targets that depend on the internal size. The view moves with fewer pixels than it rests with (core/resolution.js), so two sizes stay allocated: the largest and the one in use; changing between them costs nothing.
      *  get(w, h, key) -> what make(w, h, key) returned, plus w, h, key, at; trim() after the last use of the old size, once per frame; key: other formats of the same size; most: megapixels of both sizes together */
@@ -165,6 +170,25 @@ export async function create(ctx) {
       vec4 c = t(0., 0.) * 4. + t(-1., -1.) + t(1., -1.) + t(-1., 1.) + t(1., 1.) + 2. * (t(-1., 0.) + t(1., 0.) + t(0., -1.) + t(0., 1.)); o = vec4(c.rgb / 16., 16. / c.a); }`, { uSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uLevel: { value: 0 } });
   /** phones and Macs: things whose shaders are not ready yet stay out of the picture (gate.js), null on other computers. ?gate=1 | 0 for tests */
   const gate = (params?.has('gate') ? params.get('gate') !== '0' : lean || apple(gl)) ? createGate({ renderer, gl, cam, scene: driver, links: ctx.wg ? 48 : lean ? 3 : 6, most: ctx.wg ? 48 : 8, at(screen, run) { const D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); renderer.setRenderTarget(screen ? null : T.hdr); if (reversed) D.setReversed(true); try { run(); } finally { D.setReversed(rev); renderer.setRenderTarget(was); } } }) : null;
+
+  // ---------------------------------------------------------------- programs before their first use
+  /** Computers; phones and Macs: gate.js. A browser on Windows needs seconds for a long program and some hundredths for a short one. So everything that the first pictures need is asked for ahead of time and all at once: first the long ones (materials.js,
+   *  warmup), behind them what other modules have named with ahead(), because the browser works through them in this order. Made one by one at the moment of their first use, the page would stand still for each. main.js waits behind the loading screen until none is `making` */
+  const warm = params?.get('warm'), early = gate || ctx.wg || warm === '0' || (ctx.deterministic && warm !== '1') ? null : { held: [], making: 0, tiny: null, double: /Direct3D/.test(cardOf(gl)) };
+  /** things: meshes, or materials of full-screen passes; screen: drawn to the canvas; flat: drawn outside of a frame, with the depth the usual way round; two(mesh): it draws into two pictures at once; first: before everything that was named until now. Resolves when their programs are ready */
+  function request(things, { screen = false, flat = false, two = null, first = false } = {}) {
+    if (!early || !things.length) return Promise.resolve(); early.making++;
+    const make = () => gfx.compile(things, screen ? null : T.hdr, reversed && !flat, two && early.double ? m => { if (two(m)) prime(m); } : null).catch(e => ctx.report?.('pipeline.ahead', e)).then(() => { early.making--; });
+    if (!first && early.held) return new Promise(ok => early.held.push(() => make().then(ok))); const done = make(); if (first) go(); return done;
+  }
+  /** the long ones are on their way */ const go = () => { const h = early?.held; if (h) { early.held = null; for (const f of h) f(); } };
+  /** Direct3D compiles a program with two outputs once more when it really draws into two pictures for the first time. The browser does not keep that version for the next visit, and all its windows stand still meanwhile (ANGLE: GetDefaultOutputLayoutFromShader and
+   *  updateCachedOutputLayout). So such a program draws a triangle without a size as soon as it is there: the other ones are still being compiled on the other cores of the processor */
+  function prime(mesh) {
+    const s = new THREE.Scene(), one = Object.create(mesh, { frustumCulled: { value: false }, layers: { value: ALL }, children: { value: EMPTY } }), D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); s.matrixWorldAutoUpdate = false; s.children = [one];
+    renderer.setRenderTarget(early.tiny ??= gfx.target(1, 1, { count: 2, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, name: 'tiny' })); D.setReversed(reversed); try { renderer.render(s, cam); } finally { D.setReversed(rev); renderer.setRenderTarget(was); }
+  }
+  if (early) { const screen = m => m.name === 'grade', L = passes.filter(m => !/^(shadow-aux|view-|taa-off)/.test(m.name)) /* others are rarely or never used */; request([...L.filter(m => !screen(m)), ...signGlow.samples], { two: m => /^(taa|local-tones)$/.test(m.material.name) }); request(L.filter(screen), { screen: true }); } passes = null;
   const onTop = it => !!it.top, shade = it => shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); ctx.events?.addEventListener('ready', () => { if (gate) gate.stats.loading = false; });
   let down = [];
   const sizes = gfx.sizes((w, h, two) => {
@@ -353,6 +377,7 @@ export async function create(ctx) {
     targets: T, resize, render, stats, gfx, shadows, gtao, taa, bloom, exposure, local, grade, signGlow, views: VIEWS, /** shows a debug view, for good or for a number of frames */ setView(name, frames = Infinity) { viewId = Math.max(0, VIEWS.indexOf(name || '')); viewLeft = frames; }, history: { reset() { first = true; still = 0; }, /** what is seen has changed a little; keep: frames that the old picture still counts for, where it would stay behind as a ghost (lamps of another room in the panes) */ soften(keep = 1e3) { still = 0; cap = Math.min(cap, keep); } },
     /** true: the prepass also fills targets.gloss (rtfx.js) */ get gloss() { return gloss; }, set gloss(v) { v = !!v && halfFloat; if (v !== gloss) { gloss = v; scale = -1; } },
     /** phones and Macs: makes shaders ahead of time (prepare) and keeps count, see gate.js; null on other computers */ gate, /** things in the view that wait for their shaders */ get waiting() { return gate ? gate.stats.waiting : 0; },
+    /** computers: programs ahead of their first use, see above */ ahead: request, go, get making() { return early?.making || 0; },
     lens, get focus() { return lensN ? focus : null; }, collect() { dirtyLists = true; }, invalidateShadows(sphere) { shadows.invalidate(sphere); still = 0; },
     addPass(stage, fn) { if (!hooks[stage]) throw new Error('unknown pipeline stage ' + stage); hooks[stage].push(fn); return () => { const i = hooks[stage].indexOf(fn); if (i >= 0) hooks[stage].splice(i, 1); }; },
     dispose() { freeTargets(); shadows.dispose(); },

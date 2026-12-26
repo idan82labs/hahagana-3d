@@ -82,7 +82,7 @@ export function createClouds(renderer, U, { size = 2048, detail = 1 } = {}) {
   const ORDER = Array.from({ length: N * N }, (_, i) => { let r = 0; for (let b = 0; b < 6; b++) r |= (i >> b & 1) << (5 - b); return r; }), rect = (x, y, w, h) => { pano.scissor.set(x, y, w, h); };
   let n = 0, cur = { ...WEATHER.clear }, goal = null, left = 0; // the look the sky changes to, and the share of the way that is left
   const api = {
-    texture: pano.texture, size, /** refinement finished since the last coarse() */ get sharp() { return n >= N * N; },
+    texture: pano.texture, size, passes: [mt, mf], /** refinement finished since the last coarse() */ get sharp() { return n >= N * N; },
     /** blend towards a weather look; returns true while changing. Ends exactly on the look: where uGap.z is 0 or 1 the march through the clouds takes longer steps */
     setWeather(name, f = 1) {
       const w = WEATHER[name] || WEATHER.clear; if (w !== goal) { goal = w; left = 1; } left *= 1 - f; const done = left < .004, mixA = (a, b) => a.map((v, i) => done ? b[i] : v + (b[i] - v) * f);

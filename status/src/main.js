@@ -75,10 +75,12 @@ async function main() {
     await Promise.all(late); await idle(); frame(1 / 60); await idle(); for (let i = 0; i < N; i++) { frame(1 / 60); await new Promise(r => setTimeout(r)); }
     boot.remove(); window.__STATS = { frames: N, problems, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, tier: ctx.quality.name }; window.__READY = true; return;
   }
-  // behind the loading screen: shaders are compiled, and what the first picture shows has arrived (building, ground, basic light). Nobody waits longer than 45 s for it
+  // behind the loading screen: shaders are compiled, and what the first picture shows has arrived (building, ground, basic light). Nobody waits longer than 45 s for it. Only for the shaders of the full version that is not enough on Windows, up to
+  // three minutes there: a picture would have to wait for them just as long, but with the page standing still
   const began = window.__START = {}, mark = k => { began[k] = +(performance.now() / 1000).toFixed(1); }; mark('modules'); // seconds after the page was opened: the performance test shows them
   const nap = ms => new Promise(r => setTimeout(r, ms)), calm = async () => { for (let k = 0; k < 4; k = assets.urgent ? 0 : k + 1) await nap(50); };
-  await Promise.race([Promise.all([ctx.materials?.ready?.then(() => mark('shaders')), calm().then(() => mark('files')), Promise.race([Promise.all(late), nap(4000)])]), nap(45000)]);
+  const P = ctx.pipeline, shaders = async () => { P?.go?.(); await ctx.materials?.ready; while (P?.making) await nap(20); mark('shaders'); };
+  await Promise.all([Promise.race([shaders(), nap(P?.gate ? 45000 : 180000)]), Promise.race([Promise.all([calm().then(() => mark('files')), Promise.race([Promise.all(late), nap(4000)])]), nap(45000)])]);
   // the loading screen itself goes when two pictures are drawn: the first ones may still wait for the graphics driver
   const open = () => { mark('shown'); boot.classList.add('done'); setTimeout(() => boot.remove(), 1300); };
   // how many of the pixels are drawn per frame: core/climb.js, and with ?ladder=0 core/resolution.js: there the density of the rays gives way first (down to step 3 of its ladder), then the resolution
