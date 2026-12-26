@@ -135,7 +135,7 @@ export function createLadder(list, { at = 0, settled = {}, place = '', /** pictu
         if (to < 0) { s.quiet = s.clock + s.hush; s.hush = Math.min(s.hush * 2, SHUT_MOST); s.want = y ? y.from : s.at; s.tried = null; return; }
         s.tried = { from: y ? y.from : s.at, at: s.at, m: y ? y.m : m, c: y ? y.c : c, last: !!y || s.gpu > 0 }; s.want = to; return; } }
     // With a clock the card's own time counts: where every picture waits for the next refresh, 34 ms are shown like 50
-    const load = s.gpu > 0 && !other ? Math.min(m, Math.max(s.gpu * 1.1, m - 17)) : m, waits = m > load * 1.3; s.whole = false; s.tried = null; let to = s.at - 1; while (to > 0 && load * list[to].cost[r] / c > (waits ? WAITS + 2 : to === full ? SLOW : DOWN)) to--; if (s.trial) to = Math.max(to, Math.min(s.trial.from, s.at - 1)); shut(s.at); s.want = to;
+    const load = s.gpu > 0 && !other ? Math.min(m, Math.max(s.gpu * 1.1, m - 17)) : m, waits = m > load * 1.3; s.whole = false; s.tried = null; let to = s.at - 1; while (to > 0 && load * list[to].cost[r] / c > (waits ? WAITS + 2 : to === full ? 1000 / 23.5 /* the first sharp one always gets a try: Safari may show 35 ms as 50 */ : DOWN)) to--; if (s.trial) to = Math.max(to, Math.min(s.trial.from, s.at - 1)); shut(s.at); s.want = to;
   }
   /** load: ms that the card needs, as far as it is known. The resting view costs more than the moving one, so it decides */
   function climb(m, load, r) {
