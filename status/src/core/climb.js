@@ -3,12 +3,13 @@
 // - Another quality means other shadow maps, models, plants, perhaps another canvas: upwards only while the view rests, behind the picture of before, which then fades; a view that does not rest for a long time (the slow turn) gets it in motion. Downwards at once, that picture stutters anyway.
 // - Only `low` has other shaders than the rest (QN in render/materials.js). They are made in the background as soon as the border is near; until they are there nobody crosses it.
 // - What has held is kept in localStorage (status.ladder) for this graphics card and this screen, one rung per kind of view: from outside, from above into a storey, in the rooms. The next visit begins there. If the page died on a rung that
-//   had never held before, or lost its 3D view on the screen, the next visits stay one below. Phones: core/guard.js, after a visit that broke off nothing above the rung of the start.
+//   had never held before, or lost its 3D view on the screen, the next visits stay one below. Phones: core/guard.js; once a visit has broken off there, nothing above the rung of the start any more.
 // - A quality picked by hand keeps its models, shaders and shadows; rays and pixels still give way until 24 pictures a second hold.
 // For tests: ?ladder=0 off (pixels and rays each for themselves, as before), all: phones with WebGL get every rung | cover=1 | 0 the picture of before | rung=N always this one, 1 = the lowest | fps=N as if the machine made N pictures a second on the first rung. ctx.deterministic: off
 import { TIERS, guessTier, power, cardName, lean, lite, snug, webkit } from './quality.js';
 import { GROUPS, createLadder, find, first, rank, rungs } from './ladder.js';
 import { createResolution } from './resolution.js';
+import { ended } from './guard.js';
 
 const KEY = 'status.ladder', MADE = 1 /* to be raised when rungs or costs change */, DAY = 864e5, KEPT = 90 * DAY, FEW = 6 /* screens */, REST = 12 /* frames without movement before another quality comes in */, PATIENCE = 15e3 /* ms that a quality picked by hand waits for its shaders */, LONGING = 2e4 /* ms that a better quality waits for the view to rest */;
 /** shaders of a quality: 0 the short ones, 1 the others */ const code = tier => (lite || tier !== 'low' ? 1 : 0);
@@ -25,11 +26,12 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
   // ---------------------------------------------------------------- what this device remembers
   const note = (!test && read()) || { v: MADE, at: {} }, here = () => { const s = globalThis.screen || {}, k = `${card}|${Math.max(s.width, s.height)}x${Math.min(s.width, s.height)}@${+(devicePixelRatio || 1).toFixed(2)}`; return (note.at[k] ||= { t: Date.now(), held: {} }); }; // held: place -> [rung, cost]
   const save = () => { if (test) return; here().t = Date.now(); const l = Object.entries(note.at).filter(e => Date.now() - e[1].t < KEPT).sort((a, b) => b[1].t - a[1].t); note.at = Object.fromEntries(l.slice(0, FEW)); write(note); };
+  /** phones: once a visit has broken off here (guard.js), nothing above the rung of the start for months, by hand neither: finer models, shadows and rays need memory */ if (lean && (broke || ended)) { note.hurt = Date.now(); save(); } const sound = !broke && !(Date.now() - note.hurt < KEPT);
   /** the last visit ended on a rung it could not hold: `trial` was never taken back, or the 3D view went away */ { const h = here(), bad = h.trial || h.lost; if (bad && Date.now() - bad.t < DAY) { h.most = { cost: bad.cost * .99, t: Date.now(), days: h.trial ? 3 : 1 }; } delete h.trial; delete h.lost; if (h.most && Date.now() - h.most.t > h.most.days * DAY) delete h.most; if (bad) save(); }
 
   // ---------------------------------------------------------------- rungs
   function make() {
-    const d = devicePixelRatio || 1, h = hand(), l = rungs({ tiers: TIERS, screen: innerWidth * innerHeight * d * d / 1e6, ratio: d, rays: rayless ? 'off' : store.get('rays'), hand: h, lean, lite, extras: !broke, live: !!wg, full: Q.get('ladder') === 'all' }), most = here().most?.cost || Infinity;
+    const d = devicePixelRatio || 1, h = hand(), l = rungs({ tiers: TIERS, screen: innerWidth * innerHeight * d * d / 1e6, ratio: d, rays: rayless ? 'off' : store.get('rays'), hand: h, lean, lite, extras: sound, live: !!wg, full: Q.get('ladder') === 'all' }), most = here().most?.cost || Infinity;
     return l.filter((r, i) => !i || h || r.cost[1] <= most);
   }
   /** a rung that held for another window: not where it costs much more now */ const back = (l, [id, cost]) => { let i = find(l, id, cost); while (i > 0 && l[i].cost[1] > cost * 1.35) i--; return i; };
