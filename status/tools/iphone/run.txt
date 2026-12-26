@@ -1,10 +1,7 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 38, 26 December 2026: a real iPhone 17 Pro closes the page again and again. iOS allows a page 2048 MB, what lies on the graphics card included. How much does Safari really take, with the window of that phone, at every level of core/guard.js, with WebGL and with WebGPU; what makes it grow; and which kind of thing costs more than was asked for (memory.html)?
-WebGL level 1 | less=1&detail=1&again=1 | --mac --spy memory.js --walk walk_none.json --seconds 600 --limit 600 | macos-26
-WebGL level 2 | less=2&again=1 | --mac --spy memory.js --walk walk_none.json --seconds 600 --limit 600 | macos-26
-WebGPU level 0 | wg=2&less=0&detail=1&sizes=16&again=1 | --mac --spy memory.js --walk walk_none.json --seconds 700 --limit 700 | macos-26
-one kind after the other, WebGL | way=webgl | --mac --page memory.html --walk walk_none.json --seconds 400 --limit 400 | macos-26
-one kind after the other, WebGPU | way=webgpu | --mac --page memory.html --walk walk_none.json --seconds 400 --limit 400 | macos-26
-WebGL level 1, first corner | less=1&first=1&views=dusk,lobby | --mac --spy memory.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
-WebGPU level 1 | wg=2&less=1&again=1 | --mac --spy memory.js --walk walk_none.json --seconds 600 --limit 600 | macos-26
-WebGL level 3 | less=3&again=1 | --mac --spy memory.js --walk walk_none.json --seconds 600 --limit 600 | macos-26
+# round 39, 26 December 2026: release 34. WebGL now takes the first corner of a triangle for flat values, so Safari should no longer keep a gigabyte of index lists. A long visit, storey after storey, and a second one in the same tab: at the level that phones
+# begin with, at the one above it (every pixel, 1024 px textures), and with WebGPU and live rays. On Windows: do pictures and first start stay as they were with that corner (round 34: 44.5 s)?
+WebGL level 0, long visit | less=0&again=1&rest=4&views=dusk,lobby,floor4,floor2,floor5,floor7,floor9,floor10,office,day,dusk | --mac --spy memory.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+WebGL level 1, long visit | less=1&detail=1&again=1&rest=4&views=dusk,lobby,floor4,floor2,floor5,floor7,floor9,floor10,office,day,dusk | --mac --spy memory.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+WebGPU level 0, long visit | wg=2&less=0&again=1&rest=4&views=dusk,lobby,floor4,floor2,floor5,floor7,floor9,floor10,office,day,dusk | --mac --spy memory.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+computer version on Windows | lean=0&q=medium&ladder=0&views=dusk,lobby,floor4&rest=1 | --chrome --spy jpeg.js,programs.js,tour.js --walk walk_none.json --size 640x360x1 --limit 1250 | windows-latest
