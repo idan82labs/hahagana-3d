@@ -117,4 +117,4 @@ async function main() {
     const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; pace?.sent(); if (mine) climb.after(); if (!shown && n > 1 && !window.__LOST?.on && (began.by = why(performance.now() - from)) && (!wg || wg.show() /* there is a picture on the canvas */)) { shown = true; began.lacks = ctx.pipeline?.gate?.missing.slice(0, 3); mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
   });
 }
-main().catch(e => { report('boot', e); if (cutOff(e) || window.__LOST?.on) return; window.__FATAL = e?.stack || String(e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });
+main().catch(e => { report('boot', e); if (cutOff(e) || window.__LOST?.on || (phone && /WebGL context/i.test(e?.message) && window.__LOST?.('no WebGL', true)) /* right after a crash the phone may refuse a new 3D view: tried again, like in ui/boot.js */) return; window.__FATAL = e?.stack || String(e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });
