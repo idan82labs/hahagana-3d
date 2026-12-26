@@ -1,6 +1,3 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 19: what loops, tables inside a program and kept numbers cost on Apple's graphics; path tracer of phones with short kernels and without textures in the walks
-program in Safari | only=program | --mac --page gfx.html --spy jpeg.js --walk walk_none.json --seconds 300 --limit 300 | macos-26
-program in Chrome | only=program | --chrome --page gfx.html --spy jpeg.js --walk walk_none.json --limit 300 | macos-15
-paths in Safari | slots=32768,65536&seconds=10 | --mac --page paths.html --walk walk_none.json --seconds 400 --limit 400 | macos-26
-paths in Chrome | slots=32768,65536&seconds=10 | --chrome --page paths.html --walk walk_paths.json --limit 400 | macos-15
+# round 20: pictures of all 17 views of the phone version in real Safari through WebGPU, live rays on, read back from the card
+tour in Safari WebGPU | wg=2&wgrec=1&lean=1&q=medium&ladder=0 | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
