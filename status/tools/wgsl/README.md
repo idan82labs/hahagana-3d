@@ -1,7 +1,23 @@
 # Shaders for WebGPU: translating and checking
 
 - `translate.mjs`: one GLSL program of the page -> WGSL. `pack.mjs`: brings `assets/wg/programs.json` up to date from visits of the page. How to call them stands in their first lines.
+- `alt.mjs`: other versions of the phone's shaders for a comparison in the running page (`../iphone/parts.js`).
 - `webkit.sh`: does Safari take the shaders? Compiles every WGSL text with **WebKit's own compiler** (C++ of the versions that iPhones have) on Linux, without an iPhone.
+
+## The pack (`assets/wg/programs.json`)
+
+The page never translates by itself: what is not in the pack is not drawn with WebGPU (`wg.stats.missing`). So **after every change of a text of the short renderer** (`src/render/glsl/{lite,mirror,glass_shade}.glsl.js`, `taa_lite.js`, `exposure.js`, `bloom.js`, `grade.js`, sky, far view, cars) the pack has to be made anew, in the same commit:
+
+1. Open the page with `?wg=2&wgrec=1&lean=1`, walk through the views that need the changed texts and save `__STATUS.wg.layer.visit()` as JSON (`../iphone/tour.js` does it for 17 views).
+2. `node tools/wgsl/pack.mjs visit.json` (needs `glslangValidator`, `naga` and, for texts with `mediump`, `spirv-opt`). The path tracer's programs (`sky:pt:*`, `sky:photo`) stay from the old pack.
+3. `tools/wgsl/webkit.sh 27.2`, then `26.5`, then `26.0`: **one after the other**, two versions at the same time write into each other's results.
+
+What to know about the texts
+- `mediump` in GLSL becomes real 16-bit arithmetic (`enable f16;`); a browser without `shader-f16` gets the same text with 32 bits (`widened()` in `layer.js`, `?f16=0`; `?f16=test` rounds 32 bits like 16). Not for places in metres, depths, sums over many pictures.
+- Numbers between the corner stage and the pixel stage, uniform blocks and textures are counted **from the pixel stage**, so that programs with the same pixel text keep the same WGSL there. The pack stores each text once (`texts`), Safari builds chip code once per pixel text, colour formats, blending and corner layout.
+- What the *pixel* stage may see (visibility bit 2 in the layouts) is part of Safari's text, also where nothing reads it: number and kind have to be the same in all programs that should share.
+- Loops with a fixed number of turns are better written out, `switch` and tables inside loops avoided: WebKit adds a counter in memory to each of them (`MetalFunctionWriter.cpp`).
+- `prepass-generic`, `shadow-generic` and `glass:fallback` are left out on purpose, the short renderer never draws with them.
 
 ## webkit.sh
 

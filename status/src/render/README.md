@@ -189,6 +189,19 @@ Last frame's mirror image as a further sample was tried and left out: where two 
 
 **Panes in GLB files**: uv 0…1 with u to the right and v up seen from outside, normals outwards, `_PANE` = width, height (m), random, kind. Without `_PANE` a pane is flat and clean. Test scenes: `test/glass/index.html?scene=section|real` (`node src/render/test/glass/batch.mjs jobs.json`).
 
+## The short renderer: phones, Macs, weak computers (`glsl/lite.glsl.js`, `taa_lite.js`, `bloom.js` createBloomLite, `once()` in `pipeline.js`)
+`core/version.js` decides before anything is loaded (`lean`), `?lean=1` = as on a phone, `2` = short renderer on a computer, `0` = the long one. Graphics chips of phones cut the picture into tiles and dislike every change of target, so everything is drawn in **one pass over cleared memory** (`hdr` RGBA16F + depth 32F, with WebGPU also `mirror` RG32UI): solid things → leaves and mesh → sky → what lies on surfaces → panes, far to near → what stands in front of them. No prepass, no ambient occlusion pass, no copy of the scene, no gathered light. Then live rays (WebGPU), resolve, light meter, glare, final colours.
+
+- **One text for all surfaces.** With the define `ONE` (WebGPU) the solid, the inner, the instanced and the light-mapped variants share one pixel text, those with holes and the leaves have one each: Safari builds the chip code once per pixel text and format, a second pipeline with the same text costs a tenth. What differs comes as bits of `lA` (list at the top of `lite.glsl.js`). `materials.lit` = the light maps of the first view are there.
+- **What it leaves to the corners** (vertex shader): material row, light of the probes for models, shade in the corners of a room, light of the lamps on small things. **Per pixel**: two sets of textures, light map or probes, sun with a filtered shadow, one mirror image: the lamps and windows of the room, or the surroundings, replaced by what the rays have brought back where there is something (`rayed`, contract in `../wg/README.md`).
+- `hdr.a`: 1 = at rest, 0 … 1 = short memory (leaves .4, panes that show something driving), **-n = row n of a thing that drives** (`uWays`), not the length of a mirror image as in the long renderer.
+- **Resolve** (`taa_lite.js`): one target of the size of the screen, alpha = how many samples it holds; no memory of flicker, because every pixel of the screen is drawn.
+- **Shade under cars and people** is a patch on the ground (`cast.patch` in `../world/site_traffic.js`), because there is no ambient occlusion that could hold it.
+- **Light of the hour.** `ctx.sun.known` = the sky has said what the sun does; before that `materials` starts no baked light, otherwise rooms begin white.
+- `gfx.there(/names/)`: are these programs built? WebGPU makes the short ones that a first picture can do without after it; who asks for one earlier holds up the page.
+- **Loading**: `gate.js` keeps things out of the picture whose shaders are not ready; `stats.near` = things nearer than 150 m and larger than 4 % of the height of the picture that are missing, `stats.hole` = the share of the largest. The page opens when both are nothing or a limit is reached (`main.js`).
+- After any change of `lite.glsl.js`, `mirror.glsl.js`, `glass_shade.glsl.js`, `taa_lite.js`, `exposure.js` (`BEYOND`) the WGSL pack is out of date: `../../tools/wgsl/README.md`.
+
 ## Ray tracing (Rust engine on the GPU: `../rt/trace.glsl.js`, `../rt/index.js`)
 **In a shader**: `import { RT, rtUniforms } from '../rt/trace.glsl.js'`, fragment shader = `${COMMON}${RT}` + your code, `uniforms: { ...G, ...rtUniforms, … }` (by reference). `RT` brings `SKY`, `SKY_HD` and `GLASS_FAR` along; all are include-guarded, so pasting them again does no harm. It works from the first frame: no scene yet = miss = environment.
 

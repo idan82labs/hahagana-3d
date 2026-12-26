@@ -42,12 +42,12 @@ export function begin() {
 /** the visitor wants the same once more */ export function again() { write(null); location.reload(); }
 /** how often a computer lost its 3D view on the screen in the last quarter of an hour */ const times = () => { const v = read(LOST); return v && Date.now() - v.t < OLD ? v.n | 0 : 0; };
 /** computers: twice, so this visit begins with less */ export const weak = () => !lean && times() > 1;
-/** the view that watch() has noted before the page started again, once */ export function back() { let v = null; try { v = mine(history.state?.[BACK]); } catch { /* not there */ } if (v) inTab(BACK, null); return v && Date.now() - v.t < OLD ? v.view : null; }
+/** this visit began with a view that was left */ let came = false; /** the view that watch() has noted before the page started again, once */ export function back() { let v = null; try { v = mine(history.state?.[BACK]); } catch { /* not there */ } if (v) inTab(BACK, null); came = !!v && Date.now() - v.t < OLD; return came ? v.view : null; }
 /** canvas: starts the page again after a lost context; stop(): nothing may be drawn until then; view(): the view as a text, for back(); ask(): shown instead when it was the last level already */
 export function watch(canvas, { stop, ask, view } = {}) {
-  let gone = false, seen = false, first = false, woke = -1e9; remember = () => { let v = null; try { v = view?.(); } catch { /* nothing to come back to */ } if (v) inTab(BACK, { v: MADE, t: Date.now(), view: v }); };
+  let gone = false, seen = false, first = false, woke = -1e9; remember = () => { let v = null; try { v = view?.(); } catch { /* nothing to come back to */ } if (v && (globalThis.__READY || came)) inTab(BACK, { v: MADE, t: Date.now(), view: v }); /* before the first picture there is only the opening view, and that has its poster */ };
   function restart() {
-    if (!gone || document.hidden) return; gone = false; clearInterval(beat); if (lean) { if (broken && n > 2) { ask?.(); return; } if (!broken || first) remember(); location.reload(); return; }
+    if (!gone || document.hidden) return; gone = false; clearInterval(beat); if (lean) { if (broken && n > 2) { ask?.(); return; } if (!broken || first || gpu) remember(); location.reload(); return; }
     const k = seen ? times() + 1 : 0; if (k > 2 || (k && !write({ v: MADE, n: k, t: Date.now() }, LOST))) { ask?.(); return; } if (k < 2) remember(); location.reload(); // without a note it could go on for ever
   }
   canvas.addEventListener('webglcontextlost', e => {

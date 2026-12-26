@@ -24,4 +24,14 @@ let bad = 0, n = 0; const ok = (v, t) => { n++; if (!v) { bad++; console.log('WR
 { // half steps: the distance after the building, before the rooms
   const g = createGate(1), out = [], hold = await g.enter(1, 0, 'x'), go = (name, rank, tag) => g.enter(1, rank, tag).then(async t => { out.push(name); await tick(); t.done(); }); const all = [go('room', 2, 'r'), go('far', 1.5, 'f'), go('house', 1.4, 'h'), go('far2', 1.6, 'f')]; hold.done(); await Promise.all(all); ok(out.join() === 'house,far,far2,room', out.join());
 }
+{ // what waits for a picture stands in nobody's way but its own; there are none before the first picture, and the first picture waits for the house
+  const g = createGate(100, { patience: 1e6 }), out = [], a = await g.enter(60, 1, 'plants', true), b = await g.enter(30, 1, 'plants', true); a.given(); b.given(); g.enter(40, 1, 'plants', true).then(t => { out.push('plant'); t.done(); });
+  const house = g.enter(90, 1, 'house').then(async t => { await t.settle(120); out.push('house'); t.given(); return t; }), roof = g.enter(50, 1, 'roof').then(t => { out.push('roof'); t.done(); }); const h = await house; await tick(); ok(out.join() === 'house', `the house comes in, larger than expected, the roof after it: ${out}`); h.done(); await roof; ok(out.join() === 'house,roof', out.join()); await tick(); ok(out.length === 2, 'the third plant still waits for a picture'); a.done(); await tick(); ok(out.length === 3, 'then it comes'); b.done(); ok(g.stats.used === 0 && g.stats.after === 0, `left ${g.stats.used} ${g.stats.after}`);
+}
+{ // files that are here and find no room: whoever fills the buffers has to send what he has, or everybody waits for everybody
+  const g = createGate(100), a = await g.enter(20, 1, 'x', true), b = await g.enter(20, 1, 'x', true), h = await g.enter(20, 1); let in_ = 0; a.resize(70); b.settle(50).then(() => { in_ = 1; }); h.settle(60); await tick(); ok(g.blocked === 1 && !in_, `blocked ${g.blocked}`); a.done(); await tick(); ok(g.blocked === 0 && in_ === 1, 'as soon as the first one is on the card'); b.done(); h.done();
+}
+{ // and they do not go past each other's limit
+  const g = createGate(100), out = []; let now = 0, top = 0; await Promise.all(Array.from({ length: 80 }, async (_, i) => { const t = await g.enter(10 + i % 30, 1 + i % 3, i % 5, i % 2 === 1); if (i % 2) { now += t.size; top = Math.max(top, now); } await tick(); if (i % 2) now -= t.size; t.done(); out.push(i); })); ok(top <= 100 && out.length === 80, `highest ${top}, ${out.length} came through`);
+}
 console.log(bad ? `${bad} of ${n} wrong` : `gate: all ${n} right`); process.exit(bad ? 1 : 0);

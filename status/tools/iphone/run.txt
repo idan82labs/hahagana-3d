@@ -1,6 +1,8 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 30: Safari 27.2 ends its graphics process when a piece of work takes longer than 3 s. Does the page live through ten visits in a row in one tab, does it come back by itself when the graphics process is ended on purpose (first with WebGPU, the second time with WebGL),
-# and what does a visitor with a Mac get for whom nothing is chosen
+# round 31: the layer writes the zeros of new textures itself in small portions (round 30: two of ten visits ended Safari's graphics process while WebKit did it in one go, and two others stood still for 45 s because the house waited behind the plants).
+# Ten visits again, the graphics process ended on purpose, a visitor for whom nothing is chosen, and the light kernels of the rays before and after they were made lighter
 ten visits in a row in Safari | wg=2&lean=1&q=medium&ladder=0&once=1&rest=1&views=dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk | --mac --spy jpeg.js,start.js,waits.js,tour.js --walk walk_none.json --seconds 700 --limit 700 | macos-26
 the graphics process ends in Safari | lean=1&ends=2&after=15 | --mac --spy jpeg.js,start.js,alive.js --walk walk_none.json --seconds 400 --limit 400 | macos-26
 a visitor with a Mac in Safari | once=1&trace=1&rest=15&views=dusk,lobby,office,floor4&next=views:lobby,dusk | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+rays old against new in Safari | wg=2&lean=1&q=low&ladder=0&benchviews=facade,lobby&benchsecs=120&benchbefore=1 | --mac --spy ../../src/wg/rays/test/before.js,../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-26
+rays old against new in Chrome | wg=2&lean=1&q=low&ladder=0&benchviews=facade,lobby&benchsecs=120&benchbefore=1 | --mac --chrome --spy ../../src/wg/rays/test/before.js,../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-15

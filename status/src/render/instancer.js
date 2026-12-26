@@ -99,7 +99,7 @@ export async function create(ctx) {
   }
   /** phones: a file comes when its turn has come (core/gate.js) and only while somebody still wants it. Its arrays are given back as soon as the model is put together, its place in the line when the chunk with it is on the graphics card */
   let inside = 0 /* models whose turn has come and that are not put together yet */, spent = 0 /* ms, in this frame */, turn = Promise.resolve(); const turns = []; let posted = false; if (lean) helper(ctx).then(h => { posted = !h || h.mode !== 'main'; }, () => {}); // posted: the helper for the shade on the floor has copies of its own
-  /** nothing else will come before what is here has gone */ const idle = () => !inside;
+  /** nothing else will come before what is here has gone: nobody is on the way, or there is no room for those who are */ const idle = () => inside <= (assets.gate?.blocked || 0);
   /** models are put together between two pictures, no more of them than fit into a few milliseconds */ const slot = () => (turn = turn.then(() => { if (performance.now() - drawn > 200 || spent < 8) return null; later(); return new Promise(ok => turns.push(ok)); }));
   async function arrive(a, far) {
     let parts, f = null, mine = 0; const turn = () => { if (a.users <= 0) return false; if (!mine) { mine = 1; inside++; } return true; }; try {
