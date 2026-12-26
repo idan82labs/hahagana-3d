@@ -6,6 +6,7 @@ import { t, num, nameOf, officeName, clock, ltr, dirName } from './i18n.js';
 import { buildCode, buildLink, read, show } from './share.js';
 import { RAYS, rayStats, gathered, cardOf } from './rays.js';
 import { benchGroup } from './benchmark.js';
+import { picture } from '../core/picture.js';
 
 export function sectionPanel(app, S) {
   const { store, data } = app, L = data.levels.filter(l => l.id !== 'L11'), whole = L.length, idx = v => { const i = L.findIndex(l => l.id === v); return i < 0 ? whole : i; };
@@ -53,11 +54,8 @@ const fileName = app => `STATUS${app.store.get('office') ? `-${app.store.get('of
 function hand(app, blob) {
   if (framed) { app.picture = blob; app.act.sheet('picture'); return; } const a = h('a', { href: URL.createObjectURL(blob), download: fileName(app) }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); app.toast(t('photo.saved'));
 }
-/** the picture on the screen; drawn and read back within one task, so the drawing buffer does not have to be preserved */
-function saveScreen(app) {
-  const { ctx } = app, fail = e => { if (e) ctx.report?.('ui.save', e); app.toast(t('photo.failed')); };
-  try { if (ctx.pipeline?.render) ctx.pipeline.render(0, ctx); else ctx.renderer.render(ctx.scene, ctx.camera); ctx.canvas.toBlob(b => (b ? hand(app, b) : fail()), 'image/png'); } catch (e) { fail(e); }
-}
+/** the picture on the screen */
+async function saveScreen(app) { try { hand(app, await picture(app.ctx)); } catch (e) { app.ctx.report?.('ui.save', e); app.toast(t('photo.failed')); } }
 /** progress may be a fraction, a percentage or an object – whatever the tracer publishes */
 function progressOf(p) {
   if (typeof p === 'number') return { f: p > 1 ? p / 100 : p }; if (!p || typeof p !== 'object') return { f: 0 };

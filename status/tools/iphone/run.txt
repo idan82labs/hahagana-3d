@@ -1,4 +1,7 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 24, Windows: what Microsoft's compiler takes for our shaders, and pictures (Direct3D 11 in software: says nothing about pictures a second)
-computer version on Windows | lean=0&q=medium&ladder=0&views=dusk,lobby,floor4&rest=1 | --chrome --spy jpeg.js,programs.js,tour.js --walk walk_none.json --size 640x360x1 --limit 1250 | windows-latest
-short version on Windows | lean=1&ladder=0&views=dusk,lobby,floor4&rest=1 | --chrome --spy jpeg.js,programs.js,tour.js --walk walk_none.json --size 640x360x1 --limit 1250 | windows-latest
+# round 25: what happens until the first picture (43 to 58 s with WebGPU, 21 to 35 s with WebGL), the picture saved without canvas.toBlob, our rays with direct dispatches and the shorter walk, what each part of the surface shader costs
+start and saving in Safari WebGPU | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby,floor4&rest=1&save=1&next=wg:0 | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 700 --limit 700 | macos-26
+start in Safari WebGL | wg=0&lean=1&q=medium&ladder=0&views=dusk,lobby,floor4&rest=1 | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 400 --limit 400 | macos-26
+rays kernels in Safari | wg=2&lean=1&q=low&ladder=0&benchviews=facade,lobby&benchsecs=70 | --mac --spy ../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-26
+rays kernels in Chrome | wg=2&lean=1&q=low&ladder=0&benchviews=facade,lobby&benchsecs=70 | --chrome --spy ../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-15
+parts of the surface shader in Safari | wg=0&lean=1&q=medium&ladder=0&views=dusk,lobby | --mac --spy jpeg.js,parts.js --walk walk_none.json --seconds 840 --limit 840 | macos-15
