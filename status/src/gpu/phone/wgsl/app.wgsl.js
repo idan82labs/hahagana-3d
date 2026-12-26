@@ -39,11 +39,10 @@ fn unit_uv(at: vec2f, code: u32) -> Unit {
   if (mode == 3u) { s.y = mod2(id.x + id.y + s.x); }
   let r = (s + 0.5 + f * turn - vec2f(bond * mod2(s.y + odd), 0.0)) / N; return Unit(select(r, r.yx, mode == 4u), turn, h, f);
 }
-fn relief_at(m: Row, uv: vec2f, width: f32) -> f32 { return 1.0 - tex_r(m.arh, vec2f(uv.x, -uv.y), width).z; }
 /// shift in uv that a deep relief asks for, and how deep the point lies (z, 0 top .. 1 bottom)
 fn parallax(m: Row, uv: vec2f, width: f32, v: vec3f, depth: f32) -> vec3f {
-  let n = floor(mix(20.0, 9.0, clamp(v.z, 0.0, 1.0))); let st = -v.xy / max(v.z, 0.15) * depth / n; var z = 0.0; var h = relief_at(m, uv, width); var hp = h; var o = vec2f(0.0);
-  for (var i = 0; i < 20; i++) { if (z >= h) { break; } o += st; z += 1.0 / n; hp = h; h = relief_at(m, uv + o, width); }
+  let n = floor(mix(20.0, 9.0, clamp(v.z, 0.0, 1.0))); let st = -v.xy / max(v.z, 0.15) * depth / n; var z = 0.0; var h = 0.0; var hp = 0.0; var o = vec2f(0.0);
+  for (var i = 0; ; i++) { let p = uv + o; hp = h; h = 1.0 - tex_r(m.arh, vec2f(p.x, -p.y), width).z; if (i == 0) { hp = h; } if (z >= h || i == 20) { break; } o += st; z += 1.0 / n; }
   if (z <= 0.0) { return vec3f(0.0); } let a = h - z; let b = hp - z + 1.0 / n; let t = clamp(a / min(a - b, -1e-4), 0.0, 1.0); return vec3f(o - st * t, z - t / n);
 }
 fn multi_bounce(ao: f32, c: vec3f) -> vec3f { let a = 2.0404 * c - 0.3324; let b = -4.7951 * c + 0.6417; let d = 2.7552 * c + 0.6903; return clamp(max(vec3f(ao), ((ao * a + b) * ao + d) * ao), vec3f(0.0), vec3f(1.0)); }
@@ -82,25 +81,22 @@ fn app_look(s: Surf, m: Row, ng: vec3f, v: vec3f, width: f32) -> Shaded {
   // large soft stains
   let mp = select(select(vec2f(select(loc.x, loc.z, a.x > a.z), loc.y), loc.xz, a.y > 0.6), s.uv, (kind & MOVES) != 0u); let mac = map_at(STAINS, mp * 0.0431, width * 0.0431); let mac2 = map_at(STAINS, mp.yx * 0.173 + 0.37, width * 0.173); let broad = (mac.x * 0.65 + mac2.y * 0.35) * 2.0 - 1.0;
   if (atlas) {
-    let w = width * s.density; if (m.albedo != 0u) { q.base = leaf(m.albedo, s.uv, w).rgb; } else { q.base = mt(s.mat, 5u).rgb; }
-    if (m.normals != 0u) { let n = leaf(m.normals, s.uv, w).xyz * 2.0 - 1.0; dh = n.xy / max(n.z, 0.12) * m3.z; }
-    if (m.arh != 0u) { let e = leaf(m.arh, s.uv, w).xyz; ao = e.x; q.rough *= mix(1.0, 2.0 * e.y, m3.w); trans *= e.z; } height = 1.0;
+    if (m.albedo == 0u) { q.base = mt(s.mat, 5u).rgb; } height = 1.0;
+    let pics = vec3u(m.albedo, m.normals, m.arh);
+    for (var open = some(pics != vec3u(0u)); open != 0u; open &= open - 1u) { // its pictures are in one of many arrays: all look-ups in one place
+      let i = firstTrailingBit(open); let h = select(select(pics.z, pics.y, i == 1u), pics.x, i == 0u); let e = leaf(h, s.uv, width * s.density).xyz;
+      if (i == 0u) { q.base = e; } else if (i == 1u) { let n = e * 2.0 - 1.0; dh = n.xy / max(n.z, 0.12) * m3.z; } else { ao = e.x; q.rough *= mix(1.0, 2.0 * e.y, m3.w); trans *= e.z; }
+    }
     if (m4.z > -1.5) { let j = seed - 0.5; q.base *= vec3f(1.0 + j * 0.28, 1.0 + j * 0.16, 1.0 + j * 0.1) * (1.0 + (fract(seed * 7.13) - 0.5) * 0.22); }
   } else if (any_) {
     let k = m3.y; let uv0 = s.uv * k; let foot = width * s.density * k; let code = u32(m7.y + 0.5); let units = code & 32767u; var uv = uv0; var u = Unit(uv0, 1.0, vec4f(0.5), vec2f(0.0)); if (units > 0u) { laid = true; u = unit_uv(uv0, units); uv = u.uv; }
-    var t: Texel; let shift = m6.z / max(width, 1e-6);
-    if (shift > 1.5 && m.arh != 0u) { let f = smoothstep(1.5, 4.0, shift); let o = parallax(m, uv, foot, vec3f(dot(v, T) * u.turn, dot(v, B) * u.turn, dot(v, ng)), m6.z * k * f); uv += o.xy; t = texel(m, uv, foot); cavity = 1.0 - o.z * 0.75 * f; }
-    else if (tri) {
-      var w = a * a * a; w = w * w; w /= w.x + w.y + w.z; let P = loc * k; var g = vec3f(0.0); var sum = 0.0; t = Texel(vec3f(0.0), vec2f(0.0), vec3f(0.0));
-      for (var i = 0u; i < 3u; i++) {
-        let wi = w[i]; if (wi < 0.01) { continue; } let e = texel(m, select(select(P.xy, P.xz, i == 1u), P.zy, i == 0u), width * k); t.color += e.color * wi; t.arh += e.arh * wi; sum += wi;
-        g += wi * select(select(vec3f(e.slope, 0.0), vec3f(e.slope.x, 0.0, e.slope.y), i == 1u), vec3f(0.0, e.slope.y, e.slope.x), i == 0u);
-      }
-      t.color /= sum; t.arh /= sum; g /= sum; N = normalize(ng + (g - ng * dot(g, ng)) * m3.z);
-    }
-    else if ((fl & A_STOCH) != 0u) { t = texels(m, uv, foot, select(1.0, 0.0, grain)); if (m0.w < 0.45 && !wet && q.metal < 0.5) { t.arh.y = mix(t.arh.y, m.mean_rough, 0.5); } }
-    else {
-      t = texel(m, uv, foot); let st = vec2f(uv.x, -uv.y);
+    let shift = m6.z / max(width, 1e-6); let deep = shift > 1.5 && m.arh != 0u; let all_sides = tri && !deep; let mixed = (fl & A_STOCH) != 0u && !tri && !deep;
+    if (deep) { let f = smoothstep(1.5, 4.0, shift); let o = parallax(m, uv, foot, vec3f(dot(v, T) * u.turn, dot(v, B) * u.turn, dot(v, ng)), m6.z * k * f); uv += o.xy; cavity = 1.0 - o.z * 0.75 * f; }
+    let z = texels(m, uv, select(foot, width * k, all_sides), select(select(ONE, SHUFFLED, mixed), SIDES, all_sides), select(1.0, 0.0, grain), loc * k, a); var t = Texel(z.color, z.slope.xy, z.arh);
+    if (all_sides) { t.slope = vec2f(0.0); N = normalize(ng + (z.slope - ng * dot(z.slope, ng)) * m3.z); }
+    else if (mixed) { if (m0.w < 0.45 && !wet && q.metal < 0.5) { t.arh.y = mix(t.arh.y, m.mean_rough, 0.5); } }
+    else if (!deep) {
+      let st = vec2f(uv.x, -uv.y);
       if ((fl & A_TWO) != 0u && mt(s.mat, 5u).w > 0.0) { t.color *= mix(1.43, 1.0, smoothstep(2.5, 4.5, 0.05 / max(foot, 1e-6))); } // mesh cloth: its holes are cut out, so from afar too only the colour of the yarn counts
       if ((grain || (m0.w < 0.45 && !wet)) && q.metal < 0.5 && m.arh != 0u) { t.arh.y += (m.mean_rough - tex_r(m.arh, st, 1.0 / 32.0).y) * 0.7; } // evenly glossy: the pores stay, the clouds go
       if (q.aniso > 0.05) { // brushed metal: the lobe holds the scratches

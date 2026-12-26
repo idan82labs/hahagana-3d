@@ -43,19 +43,26 @@ fn texel(m: Row, uv: vec2f, width: f32) -> Texel {
   if (m.albedo != 0u) { t.color = tex_a(m.albedo, st, width).rgb; } if (m.normals != 0u) { let n = tex_n(m.normals, st, width).xyz * 2.0 - 1.0; t.slope = n.xy / max(n.z, 0.12); } if (m.arh != 0u) { t.arh = tex_r(m.arh, st, width).xyz; }
   return t;
 }
-/// Texel at st. turn >= 0: tiling without repeats, three shifted and (up to turn / 2) turned copies, blended by height (after Mikkelsen 2022)
-fn texels(m: Row, st: vec2f, width: f32, turn: f32) -> Texel {
-  if (turn < 0.0) { return texel(m, st, width); }
-  let g0 = st * 3.4641016; let g = vec2f(g0.x - 0.57735027 * g0.y, 1.1547005 * g0.y); let b = floor(g); let f = g - b; let z = 1.0 - f.x - f.y;
-  let i = select(0.0, 1.0, z <= 0.0); let s = 2.0 * i - 1.0; var o = Texel(vec3f(0.0), vec2f(0.0), vec3f(0.0)); var sum = 0.0;
-  for (var k = 0u; k < 3u; k++) {
-    let w0 = max(select(select(i - f.x * s, i - f.y * s, k == 1u), -z * s, k == 0u), 0.0); let w1 = w0 * w0 * w0 * w0 * w0;
-    if (w1 < 4e-4) { continue; } // the largest of the three is at least 0.004
-    let v = b + select(select(vec2f(1.0 - i, i), vec2f(i, 1.0 - i), k == 1u), vec2f(i, i), k == 0u); let sc = sincos_tau((hash22(v + 0.37).x - 0.5) * turn); let d = st - vec2f(v.x + 0.5 * v.y, v.y * 0.8660254) / 3.4641016;
-    let t = texel(m, vec2f(sc.y * d.x - sc.x * d.y, sc.x * d.x + sc.y * d.y) + hash22(v), width); let w = w1 * (t.arh.z * 1.4 + 0.25);
-    o.color += t.color * w; o.slope += vec2f(sc.y * t.slope.x + sc.x * t.slope.y, sc.y * t.slope.y - sc.x * t.slope.x) * w; o.arh += t.arh * w; sum += w;
+const ONE = 0u; const SHUFFLED = 1u; const SIDES = 2u;
+/// one bit each. Loops over them have a length that is only known when they run: those over a fixed small number are written out by the compilers, with all look-ups
+fn some(b: vec3<bool>) -> u32 { return select(0u, 1u, b.x) | select(0u, 2u, b.y) | select(0u, 4u, b.z); }
+/// A point of a texture set, looked up in one place for all kinds, because every place costs its instructions once more. ONE: at st. SHUFFLED: tiling without repeats, three shifted and (up to turn / 2) turned copies, blended by height (after Mikkelsen 2022).
+/// SIDES: from three sides, P in units of the set, a: normal without signs; slope is along the axes of the world then
+struct Blend { color: vec3f, slope: vec3f, arh: vec3f }
+fn texels(m: Row, st: vec2f, width: f32, kind: u32, turn: f32, P: vec3f, a: vec3f) -> Blend {
+  let g0 = st * 3.4641016; let g = vec2f(g0.x - 0.57735027 * g0.y, 1.1547005 * g0.y); let b = floor(g); let f = g - b; let z = 1.0 - f.x - f.y; let i = select(0.0, 1.0, z <= 0.0); let s = 2.0 * i - 1.0;
+  var w3 = vec3f(1.0, 0.0, 0.0); var least = 0.0;
+  if (kind == SHUFFLED) { w3 = max(vec3f(-z * s, i - f.y * s, i - f.x * s), vec3f(0.0)); let q = w3 * w3; w3 *= q * q; least = 4e-4; /* the largest of the three is at least 0.004 */ } else if (kind == SIDES) { let q = a * a * a; w3 = q * q; w3 /= w3.x + w3.y + w3.z; least = 0.01; }
+  var o = Blend(vec3f(0.0), vec3f(0.0), vec3f(0.0)); var sum = 0.0;
+  for (var open = some(w3 > vec3f(least)); open != 0u; open &= open - 1u) {
+    let k = firstTrailingBit(open); var w = w3[k]; var at = st; var sc = vec2f(0.0, 1.0);
+    if (kind == SHUFFLED) { let v = b + select(select(vec2f(1.0 - i, i), vec2f(i, 1.0 - i), k == 1u), vec2f(i, i), k == 0u); sc = sincos_tau((hash22(v + 0.37).x - 0.5) * turn); let d = st - vec2f(v.x + 0.5 * v.y, v.y * 0.8660254) / 3.4641016; at = vec2f(sc.y * d.x - sc.x * d.y, sc.x * d.x + sc.y * d.y) + hash22(v); }
+    else if (kind == SIDES) { at = select(select(P.xy, P.xz, k == 1u), P.zy, k == 0u); }
+    let t = texel(m, at, width); if (kind == SHUFFLED) { w *= t.arh.z * 1.4 + 0.25; } var l = vec3f(sc.y * t.slope.x + sc.x * t.slope.y, sc.y * t.slope.y - sc.x * t.slope.x, 0.0);
+    if (kind == SIDES) { l = select(select(l, l.xzy, k == 1u), l.zyx, k == 0u); }
+    o.color += t.color * w; o.slope += l * w; o.arh += t.arh * w; sum += w;
   }
-  return Texel(o.color / sum, o.slope / sum, o.arh / sum);
+  return Blend(o.color / sum, o.slope / sum, o.arh / sum);
 }
 fn map_at(layer: u32, uv: vec2f, width: f32) -> vec4f { return textureSampleLevel(noise_map, tex_smp, uv, layer, log2(max(width * f32(textureDimensions(noise_map).x), 1.0))); }
 fn noise_at(uv: vec2f, width: f32) -> vec4f { return map_at(STAINS, uv, width); }
@@ -78,7 +85,7 @@ fn look_at(s: Surf, m: Row, n: vec3f, width: f32) -> Shaded {
       if (a.y >= a.x && a.y >= a.z) { uv = p.xz; dv = vec3f(0.0, 0.0, 1.0); } else if (a.x >= a.z) { uv = p.zy; du = vec3f(0.0, 0.0, 1.0); }
     }
     let k = select(1.0 / m.tile, 1.0, atlas); let st = uv * k; let foot = width * density * k; let hex = !atlas && (m.flags & STOCHASTIC) != 0u && !tri;
-    var t = texels(m, select(st, vec2f(st.x, -st.y), atlas), foot, select(-1.0, select(1.0, 0.0, grain), hex));
+    var t = texels(m, select(st, vec2f(st.x, -st.y), atlas), foot, select(ONE, SHUFFLED, hex), select(1.0, 0.0, grain), vec3f(0.0), vec3f(0.0));
     if (!atlas && !hex) {
       if (m.arh != 0u && grain && m.metal < 0.5) { t.arh.y += (m.mean_rough - tex_r(m.arh, vec2f(st.x, -st.y), 1.0 / 32.0).y) * 0.7; } // lacquer is evenly glossy: pores stay, clouds go
       if (m.albedo != 0u && m.macro_color > 0.0) { // brightness of a much larger copy breaks the repeat

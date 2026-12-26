@@ -1,6 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 27: the first picture with WebGPU in Safari. One shader at a time (what does each single one cost, and does a second one with the same text cost less?), what the page itself waits for (waits.js), and the start as it is now, with the ray kernels
-# after the first picture
-start with 1 lane | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=1&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
-what the page waits for | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=3&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,waits.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
-start with the rays later | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=3&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+# round 28: path tracing at rest inside the app of phones (lobby, office), with the smaller kernels; the first picture with WebGPU in Safari with two shaders at a time (one: 37.5 s, three: 50 to 61 s)
+path tracing in the app | wg=2&wgrec=1&lean=1&q=medium&ladder=0&paths=1&views=lobby,office | --mac --spy jpeg.js,../../src/gpu/test/mac.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+start with 2 lanes | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=2&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26

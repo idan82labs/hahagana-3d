@@ -3,7 +3,7 @@ import { common } from './wgsl/common.wgsl.js'; import { scene } from './wgsl/sc
 import { ARRAYS } from './pictures.js'; import { sceneLayout, pictureLayout } from './scene.js';
 export const CTL = 16 + BANDS; // words in front of the memory of light
 const geometry = surface.slice(0, surface.indexOf('/// one point of a texture set'));
-const PATHS = ['events', 'seen', 'unseen', 'onward']; // entry points of the module `paths`
+const PATHS = ['events', 'seen', 'unseen', 'aim', 'onward']; // entry points of the module `paths`
 /** source text of every module; stack: entries of the traversal stack, shared: number of pictures of the renderer that are read instead of our own, fine: textures on all surfaces (path.wgsl.js) */
 export function sources({ stack = 32, shared = 0, fine = false } = {}) { const S = scene({ arrays: ARRAYS, shared }), t = o => trace({ stack, ...o }); return { begin: [common, S, state, begin], settle: [common, S, state, cache, settle], paths: [common, scene({ arrays: ARRAYS, shared, pictures: true }), state, cache, glass, bsdf, light, surface, app, kernels({ fine })], extend: [common, S, state, glass, t({ shadow: false }), extend], shadows: [common, S, state, glass, t({ closest: false }), shadows], mirrors: [common, S, state, glass, t({ shadow: false }), geometry, mirrors] }; }
 /** compiled once per device: { layouts, pipes }. pause(name, ms): awaited after every kernel, then they are made one after the other (some browsers compile on the thread that draws) */
@@ -37,7 +37,7 @@ export function createTracer({ device, mem, kernels: { layouts, pipes }, scene, 
     /** the light has changed, or the view is in another place: everything learned is forgotten. unit: brightness that counts as 1 / 65536 of the brightest sample */
     forget({ mid, size = .08, unit }) { const e = device.createCommandEncoder(); M.clear(e); device.queue.submit([e.finish()]); P.set({ cell_mid: mid, cell_size: size, unit }); return T; },
     /** one round: [pass, number of groups (-1: as the lists say)] */
-    steps() { return [['begin', 1], ['extend', Math.ceil(slots / 64)], ['plan', 1], ['events', -1], ['plan', 1], ['seen', -1], ['unseen', -1], ['plan', 1], ['onward', -1], ['plan', 1], ...(P.get('sun_on') && P.get('mirrors') && (P.get('flags') & 2) ? [['mirrors', -1]] : []), ['shadows', -1]]; },
+    steps() { return [['begin', 1], ['extend', Math.ceil(slots / 64)], ['plan', 1], ['events', -1], ['plan', 1], ['seen', -1], ['unseen', -1], ['plan', 1], ['aim', -1], ['onward', -1], ['plan', 1], ...(P.get('sun_on') && P.get('mirrors') && (P.get('flags') & 2) ? [['mirrors', -1]] : []), ['shadows', -1]]; },
     /** n rounds; marks: set of time stamps, two for every pass */
     encode(enc, n = 1, marks = null, pass = undefined) {
       const steps = T.steps();
@@ -46,7 +46,7 @@ export function createTracer({ device, mem, kernels: { layouts, pipes }, scene, 
     },
     /** memory of light: what has been learned becomes known */ settle(c) { go(c, 'settle', M.cells / 64); }, /** where the lists are in the buffer of counters, in bytes */ listBytes: { at: (CTL + M.list) * 4, size: (2 * (slots + extra) + LISTS * slots) * 4 },
     /** every kernel once with nothing to do, one submission for each: some browsers make the code for the graphics chip at the first use. Afterwards: reset() */
-    *warm() { T.options({ until: 0, sweeps: [1, 0, 1, 0] }).reset(); for (const k of ['begin', 'settle', 'extend', 'plan', 'events', 'seen', 'unseen', 'onward', 'shadows', 'mirrors']) { const e = device.createCommandEncoder({ label: 'first use' }), c = e.beginComputePass({ label: 'first use' }); c.setBindGroup(2, scene.pictures); go(c, k, 1); c.end(); device.queue.submit([e.finish()]); yield k; } },
+    *warm() { T.options({ until: 0, sweeps: [1, 0, 1, 0] }).reset(); for (const k of ['begin', 'settle', 'extend', 'plan', 'events', 'seen', 'unseen', 'aim', 'onward', 'shadows', 'mirrors']) { const e = device.createCommandEncoder({ label: 'first use' }), c = e.beginComputePass({ label: 'first use' }); c.setBindGroup(2, scene.pictures); go(c, k, 1); c.end(); device.queue.submit([e.finish()]); yield k; } },
     /** single passes by name, for measurements */
     only(enc, names, o) { const g = Object.fromEntries(T.steps()), c = enc.beginComputePass(o); c.setBindGroup(2, scene.pictures); for (const k of names) if (k in g) go(c, k, g[k]); c.end(); },
     async read(what, offset = 0, size = undefined) { const src = all[what], n = size ?? src.size - offset, b = device.createBuffer({ size: n, usage: U.MAP_READ | U.COPY_DST }), e = device.createCommandEncoder(); e.copyBufferToBuffer(src, offset, b, 0, n); device.queue.submit([e.finish()]); await b.mapAsync(GPUMapMode.READ); const a = b.getMappedRange().slice(0); b.destroy(); return a; },
