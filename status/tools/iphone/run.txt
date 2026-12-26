@@ -1,9 +1,6 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 26: release 30 as it is meant to go out. The first picture with the new order of the shaders (1 or 3 at a time, with and without the warming up, each time once more in the same Safari: does it keep them?), saving a picture,
-# the automatic quality after its repair with the steps of a phone, and what a visitor with a Mac gets in Safari and in Chrome without any parameter that chooses for him
-start with 1 lane | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=1&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
-start with 3 lanes and saving | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=3&save=1&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
-start with 3 lanes, not warmed | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=3&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
-steps of a phone in Safari | lean=1&once=1&trace=1&steps=2&hands=low,ultra,auto&views=dusk,lobby,floor4 | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
-a visitor with a Mac in Safari | once=1&trace=1&rest=15&views=dusk,day,street,lobby,office,floor4&next=views:lobby,dusk | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
-a visitor with a Mac in Chrome | once=1&trace=1&rest=15&views=dusk,day,street,lobby,office,floor4&next=views:lobby,dusk | --chrome --spy jpeg.js,start.js,tour.js --walk walk_none.json --size 1512x860x2 --limit 900 | macos-15
+# round 27: the first picture with WebGPU in Safari. One shader at a time (what does each single one cost, and does a second one with the same text cost less?), what the page itself waits for (waits.js), and the start as it is now, with the ray kernels
+# after the first picture
+start with 1 lane | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=1&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+what the page waits for | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=3&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,waits.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+start with the rays later | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=3&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
