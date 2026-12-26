@@ -27,7 +27,7 @@ import { createClouds } from './sky/clouds.js';
 import { createEnv, FULLSKY_GLSL, SHARE_GLSL } from './sky/env.js';
 import { STARS, starColor } from './sky/stars.js';
 import { glow } from '../world/lib/lamps.js';
-import { pass, draw, guard, target2D, float as f, vec } from './sky/gpu.js';
+import { pass, draw, guard, target2D, float as f, vec, meshes } from './sky/gpu.js';
 import { held } from './exposure.js';
 
 const V3 = () => new THREE.Vector3(), D = Math.PI / 180, lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -149,7 +149,7 @@ export function create(ctx) {
     vertexShader: `${FULLSKY_GLSL} uniform mat3 uEq; uniform float uClipFar, uPixelAngle; in vec3 aE; out vec3 vE; void main() { vec3 d = gl_VertexID < ${STARS.length} ? uEq * position : position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * d, 1.); gl_Position = vec4(p.xy, uClipFar * p.w, p.w); gl_PointSize = 3.6; float y = max(d.y, .01);
       vE = d.y < .005 ? vec3(0.) : aE * exp(-vec3(.17, .25, .42) / y) * cloudAt(d).a / (uPixelAngle * uPixelAngle * 2.6); }`, fragmentShader: held('layout(location=0) out vec4 o; in vec3 vE; void main() { vec2 p = (gl_PointCoord - .5) * 3.6; o = vec4(vE * exp(-dot(p, p) * 1.2), 1.); }') }));
   stars.name = 'sky:stars'; stars.frustumCulled = false; stars.renderOrder = 1e6 + 1; stars.layers.set(LAYER.OPAQUE); stars.userData = { sky: true, depthMaterial: null, shadowMaterial: null };
-  const group = new THREE.Group(); group.name = 'sky'; group.add(dome, stars);
+  const group = new THREE.Group(); group.name = 'sky'; group.add(dome, stars); ctx.pipeline?.ahead?.(meshes([...atmo.passes, ...clouds.passes, ...env.passes]), { flat: true }); ctx.pipeline?.ahead?.([dome, stars]);
 
   // ---------------------------------------------------------------- light of the current moment (CPU, exact, no latency)
   const state = { time: NaN, elevation: 0, azimuth: 0, lux: 0, night: 0, sunVisible: 1, scale: 1, /** the light of the sky has been read back at least once; before that G holds the values of globals.js, a bright day */ known: false }, target = new Float32Array(64); let horizon = null, cloudT = 1, lastDir = V3(), moonUp = false, sunRaw = [0, 0, 0], ready = false;

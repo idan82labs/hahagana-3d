@@ -173,15 +173,17 @@ export class RtBuilder {
     }
     /**
      * Hierarchy of everything added so far, which is forgotten afterwards. `grid`: centre and half size of the world grid (static geometry) or empty.
+     * wide: nodes of two cells, for a scene with `set_wide`
      * @param {Float32Array} grid
      * @param {number} split
      * @param {number} passes
+     * @param {boolean} wide
      * @returns {Uint32Array}
      */
-    build(grid, split, passes) {
+    build(grid, split, passes, wide) {
         const ptr0 = passArrayF32ToWasm0(grid, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.rtbuilder_build(this.__wbg_ptr, ptr0, len0, split, passes);
+        const ret = wasm.rtbuilder_build(this.__wbg_ptr, ptr0, len0, split, passes, wide);
         var v2 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v2;
@@ -253,15 +255,16 @@ export class RtLights {
      * @param {Uint8Array} here
      * @param {number} nx
      * @param {Uint32Array} room
+     * @param {boolean} wide
      */
-    place(copies, here, nx, room) {
+    place(copies, here, nx, room, wide) {
         const ptr0 = passArrayF32ToWasm0(copies, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passArray8ToWasm0(here, wasm.__wbindgen_malloc);
         const len1 = WASM_VECTOR_LEN;
         const ptr2 = passArray32ToWasm0(room, wasm.__wbindgen_malloc);
         const len2 = WASM_VECTOR_LEN;
-        wasm.rtlights_place(this.__wbg_ptr, ptr0, len0, ptr1, len1, nx, ptr2, len2);
+        wasm.rtlights_place(this.__wbg_ptr, ptr0, len0, ptr1, len1, nx, ptr2, len2, wide);
     }
     /**
      * Cells for the texture with the header of a hierarchy; `dim`: r g b and dimmer per office for lamps of the group `office`. Word 14 = number of lights
@@ -600,6 +603,13 @@ export class RtScene {
     occluded(ox, oy, oz, dx, dy, dz, tmax) {
         const ret = wasm.rtscene_occluded(this.__wbg_ptr, ox, oy, oz, dx, dy, dz, tmax);
         return ret !== 0;
+    }
+    /**
+     * Nodes of two cells (cells.rs); call it before anything is placed
+     * @param {boolean} on
+     */
+    set_wide(on) {
+        wasm.rtscene_set_wide(this.__wbg_ptr, on);
     }
     /**
      * Addresses of the two halves of the texture in the memory of the module, for uploads without copies

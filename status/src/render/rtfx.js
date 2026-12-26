@@ -19,7 +19,7 @@ export async function create(ctx) {
   const { pipeline, params, canvas } = ctx, gfx = pipeline?.gfx; if (!gfx) throw new Error('rtfx: no pipeline');
   const { renderer, gl } = gfx, rt = await import('../rt/trace.glsl.js'), { TYPES } = await import('./glsl/glass_optics.glsl.js'); let far = null; try { far = (await import('../world/far_pano.glsl.js')).FAR_PANO; } catch { /* no far view: the sky alone */ }
   const want = params?.get('rtfx'), forced = want === null || want === undefined || want === '' || Number.isNaN(+want) ? null : +want, able = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
-  const V = v => ({ value: v }), guide = createGuide(ctx), HALF = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
+  const V = v => ({ value: v }), guide = createGuide(ctx), HALF = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }, /** eight halves in four whole numbers: the rays, as they come out of their programs */ PACKED = { format: THREE.RGBAIntegerFormat, type: THREE.UnsignedIntType, internalFormat: 'RGBA32UI' };
   const own = {
     uGrid: V(new THREE.Vector4()), uTiles: V(null), uTileN: V(new THREE.Vector2()), uTileUv: V(new THREE.Vector2()), uRays: V(null), uRad: V(null), uWas: V(null), uLast: V(null), uH0: V(null), uH1: V(null), uS0: V(null), uS1: V(null),
     uPrevJ: V(new THREE.Matrix4()), uPrevJInv: V(new THREE.Matrix4()), uPrevCam: V(new THREE.Vector3()), uMarch: V(new THREE.Vector4()), uTrace: V(new THREE.Vector4()), uAcc: V(new THREE.Vector4()), uBlur: V(new THREE.Vector4()),
@@ -35,12 +35,12 @@ export async function create(ctx) {
   // ---------------------------------------------------------------- passes
   const quads = new THREE.BufferGeometry(), quadMesh = new THREE.Mesh(quads, new THREE.MeshBasicMaterial()), full = new THREE.BufferGeometry(), fullMesh = new THREE.Mesh(full, quadMesh.material);
   full.setDrawRange(0, 3); const FULL = { vertexShader: 'out vec2 vUv; void main() { vUv = vec2(gl_VertexID == 1 ? 2. : 0., gl_VertexID == 2 ? 2. : 0.); gl_Position = vec4(vUv * 2. - 1., 0., 1.); }' }; // no vertex buffers: drawn outside of renderer.render() nobody would upload them
-  let M = {}; const TILED = ['rays', 'trace', 'time', 'space'], SETS = { mirror: ['tiles', ...TILED, 'geo', 'compose'], gather: ['gather', 'gtime', 'gblur', 'gout'] }, warm = { mirror: null, gather: null };
+  let M = {}; const TILED = ['rays', 'trace', 'time', 'space'], SETS = { mirror: ['tiles', ...TILED, 'geo', 'compose'], gather: ['gather', 'gadd', 'gtime', 'gblur', 'gout'] }, warm = { mirror: null, gather: null };
   /** src: replaced shader modules (test/rtfx: new texts without a page load) */
   function build(src = {}) {
     for (const m of Object.values(M)) m.dispose(); const t = { ...TRACE, ...FILTER, ...GATHER, ...src }, tiled = { vertexShader: t.TILE_VERT, side: THREE.DoubleSide };
     M = { tiles: gfx.material('rtfx:tiles', t.tilePass()), rays: gfx.material('rtfx:rays', t.rayPass(rt.RT), { ...rt.rtUniforms, ...own }, tiled), trace: gfx.material('rtfx:trace', t.tracePass(rt.RT, far), { ...rt.rtUniforms, ...own }, tiled), time: gfx.material('rtfx:time', t.temporalPass(), own, tiled), space: gfx.material('rtfx:space', t.spatialPass(), own, tiled), view: gfx.material('rtfx:view', t.viewPass(), own),
-      geo: gfx.material('rtfx:geo', t.geoPass(), own, FULL), gather: gfx.material('rtfx:gather', t.gatherPass(rt.RT), { ...rt.rtUniforms, ...own }, { ...FULL, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, transparent: true }),
+      geo: gfx.material('rtfx:geo', t.geoPass(), own, FULL), gather: gfx.material('rtfx:gather', t.gatherPass(rt.RT), { ...rt.rtUniforms, ...own }, FULL), gadd: gfx.material('rtfx:gather-add', t.gatherAdd(), own, { ...FULL, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, transparent: true }),
       gtime: gfx.material('rtfx:gather-time', t.gatherTime(), own, FULL), gblur: gfx.material('rtfx:gather-blur', t.gatherBlur(), own, FULL), gout: gfx.material('rtfx:gather-out', t.gatherBlur(true), own, FULL), compose: gfx.material('rtfx:compose', t.composePass(), own, FULL) };
     state.has = false; state.run = state.g = 0; warm.mirror = warm.gather = null;
   }
@@ -50,7 +50,7 @@ export async function create(ctx) {
   /** programs are compiled in the background when they are needed for the first time; true = ready. Pictures for tests (ctx.deterministic) wait for them */
   function compiled(set) {
     if (ctx.deterministic) return true; if (warm[set] === null) {
-      warm[set] = false; const s = new THREE.Scene(), P = pipeline.targets, D = renderer.state.buffers.depth, before = renderer.getRenderTarget(), mine = M; for (const k of SETS[set]) s.add(new THREE.Mesh(TILED.includes(k) ? quads : full, M[k]));
+      warm[set] = false; const s = new THREE.Scene(), P = pipeline.targets, D = renderer.state.buffers.depth, before = renderer.getRenderTarget(), mine = M; for (const k of SETS[set]) s.add(new THREE.Mesh(k === 'tiles' ? gfx.triangle : TILED.includes(k) ? quads : full, M[k])); // each with the vertices it is drawn with
       if (pipeline.gate) { pipeline.gate.prepare(s.children).then(() => { if (M === mine) warm[set] = true; }, e => ctx.report?.('rtfx.compile', e)); return false; } // Macs: a few at a time
       renderer.setRenderTarget(P.hdr); if (gfx.reversed) D.setReversed(true); try { renderer.compileAsync(s, gfx.cam).then(() => { if (M === mine) warm[set] = true; }, e => ctx.report?.('rtfx.compile', e)); } finally { if (gfx.reversed) D.setReversed(false); renderer.setRenderTarget(before); } // same state as while drawing, otherwise three.js would build other programs
     } return warm[set]; }
@@ -60,16 +60,16 @@ export async function create(ctx) {
    *  in the frame of a change the averages are read from the set before. hist, k: average of the mirror images and which of the two is the latest; mode: size of the cells; g: the same for the gather, allocated when it is needed; its average of the last frame is free again once it was read, so the first blur goes there */
   const sets = gfx.sizes((w, h) => {
     const tw = Math.ceil(w / 16), th = Math.ceil(h / 16), out = new THREE.WebGLArrayRenderTarget(w, h, 3, { ...HALF, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false }); out.texture.name = 'rtfx';
-    return { tiles: gfx.target(tw, th, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, name: 'rtfx:tiles' }), hist: [0, 1].map(i => gfx.target(w, h, { ...HALF, count: 2, name: 'rtfx:history' + i })), k: 0, out, rays: null, rad: null, mode: -1, half: 0, g: { hist: null, blur: null, geo: null, rad: null, k: 0, mode: -1 } };
+    return { tiles: gfx.target(tw, th, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, name: 'rtfx:tiles' }), hist: [0, 1].map(i => gfx.target(w, h, { ...HALF, count: 2, name: 'rtfx:history' + i })), k: 0, out, rays: null, rad: null, mode: -1, half: 0, g: { hist: null, blur: null, geo: null, ray: null, rad: null, k: 0, mode: -1 } };
   }, s => { for (const t of [s.tiles, s.rays, s.rad, s.out, ...s.hist]) t?.dispose(); freeGather(s); }, () => ({ medium: 5, high: 10, ultra: 20 })[ctx.quality.name] ?? 10);
   function free() { sets.clear(); S = old = null; state.has = false; state.run = state.g = 0; G.uRtfx.value = null; }
-  function freeGather(s) { const g = s.g; for (const t of [g.rad, ...(g.hist || []), ...(g.blur || []), ...(g.geo || [])]) t?.dispose(); Object.assign(g, { hist: null, blur: null, geo: null, rad: null, mode: -1 }); }
+  function freeGather(s) { const g = s.g; for (const t of [g.ray, g.rad, ...(g.hist || []), ...(g.blur || []), ...(g.geo || [])]) t?.dispose(); Object.assign(g, { hist: null, blur: null, geo: null, ray: null, rad: null, mode: -1 }); }
   function use(w, h, half) {
     const was = S; S = sets.get(w, h); old = was && was !== S && state.has ? was : null; if (S.half !== half) { if (S.g.hist && !old) state.run = 0; freeGather(S); S.half = half; } if (was === S) return;
     quads.setDrawRange(0, S.tiles.width * S.tiles.height * 6); own.uTiles.value = S.tiles.texture; own.uTileN.value.set(S.tiles.width, S.tiles.height); own.uTileUv.value.set(16 / w, 16 / h); G.uRtfx.value = S.out.texture;
   }
   /** the targets that hold one texel per ray: another density replaces them, the averages stay */
-  const cells = (was, mode, o, format, half = 0) => { was?.dispose(); const [x, y] = CELL[mode], t = gfx.target(Math.ceil((S.w >> half) / (1 << x)), Math.ceil((S.h >> half) / (1 << y)), { ...HALF, ...o }); if (format) t.textures[1].format = format; return t; };
+  const cells = (was, mode, o, half = 0) => { was?.dispose(); const [x, y] = CELL[mode]; return gfx.target(Math.ceil((S.w >> half) / (1 << x)), Math.ceil((S.h >> half) / (1 << y)), { ...HALF, ...o }); };
   const pair = (name, o, n = 2) => [0, 1].slice(0, n).map(i => gfx.target(S.w >> S.half, S.h >> S.half, { ...HALF, name: 'rtfx:' + name + i, ...o })); // for the gather: its own grid
 
   // ---------------------------------------------------------------- density: as many rays as the graphics card has time for
@@ -96,7 +96,7 @@ export async function create(ctx) {
     const n = state.n = G.uFrame.value, rest = a.still > 1; state.still = rest ? a.still : 0; /* 1 again and again while something changes in every picture: see jitterIndex in taa.js */ const rooms = ctx.rt?.stats?.rooms ?? 0; state.moved = rooms !== state.rooms; if (state.moved) { state.rooms = rooms; guide.reset(); } const relit = ctx.rt?.stats?.relit ?? 0; state.lit = change(); state.jump = state.lit > .3 || relit !== state.relit; state.relit = relit; if (state.jump) { state.few = 12; state.g = 0; } else if (state.few) state.few--;
     const last = state.jump ? null : a.last; if (!last || state.moved) state.has = false; // walls or furniture have come: what was gathered before went through them. Or it is another light (a twelfth of a morning would be as much as a whole evening; the last picture shows the old one, too; exposure, maps and lists follow within some frames, so few rays count until then). Or a cut; but when a path traced photo is taken off (pipeline.source), the averages of before go on
     const w = T.normal.width, h = T.normal.height, mode = modeOf(state.rate), fine = w / (canvas.clientWidth || w); use(w, h, settings.half ?? (ctx.ladder?.on ? +ctx.ladder.rung.half : ctx.quality.name === 'medium' || fine > 1.4 ? 1 : 0));
-    if (mode !== S.mode) { S.mode = mode; S.rays = cells(S.rays, mode, { name: 'rtfx:rays' }); S.rad = cells(S.rad, mode, { count: 2, name: 'rtfx:rad' }, THREE.RedFormat); } own.uRays.value = S.rays.texture; if (n % 8) tick('gpu');
+    if (mode !== S.mode) { S.mode = mode; S.rays = cells(S.rays, mode, { name: 'rtfx:rays' }); S.rad = cells(S.rad, mode, { ...PACKED, name: 'rtfx:rad' }); } own.uRays.value = S.rays.texture; if (n % 8) tick('gpu');
     try { mirror(last, rest, mode); light(last, rest); } finally { old = null; sets.trim(); G.uFrame.value = n; if (clock.open?.kind === 'gpu') tock(); }
     own.uPrevJ.value.copy(G.uViewProj.value); own.uPrevJInv.value.copy(G.uInvViewProj.value); own.uPrevCam.value.copy(G.uCamPos.value); state.has = true; stats.ready = true;
   }
@@ -105,7 +105,7 @@ export async function create(ctx) {
     const on = G.uRtfxOn.value, name = ctx.quality.name, s = settings, tier = o => o[name] ?? o.high, count = raysOf(state.rate), white = 1 / Math.max(G.uExposure.value, 1e-9);
     own.uLast.value = last?.color || null; own.uWhite.value = white; own.uMarch.value.set(last ? tier(s.steps) : 0, ...s.reach); own.uTrace.value.set((rest ? s.cap[1] : s.cap[0]) * white, last ? 1 : 0, s.screen ? 1 : 0, s.second && name !== 'medium' ? 1 : 0); own.uBlur.value.set(Math.max(2, s.blur * S.h), tier(s.taps), 1, rest ? 1 : 0);
     const lv = on.w >= 0 ? rt.rtUniforms.uRtLevel.value[on.w] : null, H = lv && ctx.materials?.light?.rooms[G.uOfficeCount.value + on.w]?.H; own.uPlane.value.set(s.steady && H && lv.w > .5 && lv.y < .5 ? 1 : 0, lv && H ? lv.x + H : 0, Math.max(0, on.w), 0);
-    gfx.draw(M.tiles, S.tiles); own.uRad.value = S.rad.texture; own.uTop.value = S.rad.textures[1];
+    gfx.draw(M.tiles, S.tiles); own.uRad.value = S.rad.texture;
     for (let k = 0; k < count; k++) { // the second ray of a frame goes on where the first has stopped, like a view that rests
       turn(mode, k, count); draw(M.rays, S.rays); draw(M.trace, S.rad); own.uAcc.value.set((rest && !old) || k ? 1 : 0, state.few ? 4 : rest ? s.rest : 24 + k, state.has || k ? 1 : 0, G.uExposure.value);
       const from = !k && old ? old.hist[old.k] : S.hist[S.k], now = S.hist[S.k ^= 1]; own.uH0.value = from.textures[0]; own.uH1.value = from.textures[1]; draw(M.time, now); }
@@ -118,14 +118,14 @@ export async function create(ctx) {
   /** layers 1 and 2: gathered light, contact shadows of the sun */
   function light(shot, rest) {
     const s = settings, g = S.g, on = G.uRtfxOn.value, name = ctx.quality.name, tier = o => o[name] ?? o.high, rate = state.gather, steps = s.contact ? TIER[name]?.contact ?? 0 : 0, contact = steps > 0 && G.uSunE.value.x + G.uSunE.value.y + G.uSunE.value.z > 1e-6, go = rate > 0 && compiled('gather'), moved = state.lit; stats.contact = contact; on.y = go ? 1 : 0; on.z = contact ? 1 : 0; if (!rate && g.hist) { freeGather(S); state.run = 0; } if (!rest) state.g = 0; if (!go && !contact) return; const before = old?.g.hist && go ? old : null; own.uHalf.value.set(S.half, (before || S).half);
-    if (go) { const mode = modeOf(rate); if (!g.hist) { g.hist = pair('gathered', { count: 2 }); g.blur = pair('blur', { count: 2 }, 1); if (!before) state.run = 0; } if (g.mode !== mode) { g.mode = mode; g.rad = cells(g.rad, mode, { count: 2, name: 'rtfx:gather' }, null, S.half); } } g.geo ??= pair('geo');
+    if (go) { const mode = modeOf(rate); if (!g.hist) { g.hist = pair('gathered', { count: 2 }); g.blur = pair('blur', { count: 2 }, 1); if (!before) state.run = 0; } if (g.mode !== mode) { g.mode = mode; g.ray = cells(g.ray, mode, { ...PACKED, name: 'rtfx:gather-ray' }, S.half); g.rad = cells(g.rad, mode, { count: 2, name: 'rtfx:gather' }, S.half); } } g.geo ??= pair('geo');
     const done = go && rest && !before && moved < .02 && !state.few && state.g >= s.average[1], k = done ? g.k : (g.k ^= 1); if (!done) pass(M.geo, g.geo[k]); own.uGeo.value = g.geo[k].texture; own.uGeoOld.value = (before ? before.g.geo[before.g.k] : g.geo[k ^ 1]).texture; // done: every pixel has all its rays. The view rests, the graphics card may, too
     if (go) {
       const count = raysOf(rate), white = 1 / Math.max(G.uExposure.value, 1e-9), top = state.few ? 3 : moved > .02 ? s.average[2] : rest ? s.average[1] : s.average[0] * Math.max(1, count * .7), P = own.uPassK.value, taps = tier(s.gatherTaps), wide = s.soft * (S.h >> S.half); own.uWhite.value = white;
       const from = t => { own.uS0.value = t.textures[0]; own.uS1.value = t.textures[1]; }, blur = (n, share) => { P.set(wide, taps, n, share); own.uAcc.value.z = count; };
       if (!done) {
         own.uGather.value.set(shot ? 1 : 0, 400 * white, tier(s.steps) * .7 | 0, s.near); state.hurry = state.has ? Math.max(0, state.hurry - 1) : 0; if (moved > .02) state.g = Math.min(state.g, s.average[2]); clear(g.rad); guide.update(s.guide ? on.w : -1, on.w >= 0 ? rt.rtUniforms.uRtLevel.value[on.w].x : 0, ctx.deterministic, s.spots);
-        for (let i = 0; i < count; i++) { turn(g.mode, i, count); own.uTurn.value.set(1, 0, 1, 0); unlit(() => pass(M.gather, g.rad)); if (on.w >= 0) { own.uTurn.value.x = 2; pass(M.gather, g.rad); } } G.uFrame.value = state.n;
+        for (let i = 0; i < count; i++) { turn(g.mode, i, count); clear(g.ray); own.uTurn.value.set(1, 0, 1, 0); unlit(() => pass(M.gather, g.ray)); if (on.w >= 0) { own.uTurn.value.x = 2; pass(M.gather, g.ray); } own.uRad.value = g.ray.texture; pass(M.gadd, g.rad); } G.uFrame.value = state.n;
         const last = before ? before.g.hist[before.g.k] : g.hist[k ^ 1], now = g.hist[k]; own.uRad.value = g.rad.textures[0]; own.uTop.value = g.rad.textures[1]; own.uH0.value = last.textures[0]; own.uH1.value = last.textures[1]; own.uWas.value = (before || S).out.texture; own.uAcc.value.set(state.has && state.run > 0 ? 1 : 0, state.hurry > 0 ? Math.min(top, s.average[2]) : top, count, rest && !before ? 1 : 0); pass(M.gtime, now);
         from(now); blur(0, 1); pass(M.gblur, g.hist[k ^ 1]); from(g.hist[k ^ 1]); blur(1, .55); pass(M.gblur, g.blur[0]); state.run = state.has || state.moved || state.jump ? state.run + 1 : 1; state.g += rate; }
       from(g.blur[0]); blur(2, .3); own.uMix.value.set(ctx.deterministic ? 1 : Math.min(1, state.run / 8), 0, 0, 0); pass(M.gout, S.out, 1);

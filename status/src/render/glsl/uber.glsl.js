@@ -2,14 +2,14 @@
 //   INSTANCED MULTI_DRAW WIND FOLIAGE INTERIOR LIGHTMAP VOLUME QUALITY 0..3
 import { COMMON, VERTEX } from './common.glsl.js';
 import { BRDF } from './brdf.glsl.js';
-import { UBER_VERTEX } from './uber_vertex.glsl.js';
+import { HAS, UBER_VERTEX, UBER_VERTEX_DESK } from './uber_vertex.glsl.js';
 import { UBER_SURFACE } from './uber_surface.glsl.js';
 import { ARRIVED, MAP_NOISE, UBER_WEAR } from './uber_wear.glsl.js';
 import { GLASS_LINE, UBER_LIGHT, UBER_OUTLINE } from './uber_light.glsl.js';
 import { GLASS_CAUSTICS } from './glass_caustics.glsl.js';
 import { RTFX_LAYERS } from './rtfx_layers.glsl.js';
 
-export const uberVertex = `${COMMON}${VERTEX}${UBER_VERTEX}`;
+export const uberVertex = `${COMMON}${VERTEX}${UBER_VERTEX}`, /** computers: main pass, prepass and shadows */ uberVertexDesk = `${COMMON}${VERTEX}${UBER_VERTEX_DESK}`;
 
 /** f < 0: complementary mask of the neighbouring LOD; e: tolerance of the main pass, so that it never drops a pixel the prepass has let through */
 const LOD_CLIP = /* glsl */`
@@ -54,6 +54,8 @@ in float vSway;
 flat in int vMat; flat in vec4 vInst; flat in ivec4 vIds; in vec3 vN; in vec2 vUv;
 #ifdef FOLIAGE
 uniform sampler2D uAtlasAlb;
+#elif defined(CUTOUT)
+uniform vec4 uObj;
 #endif
 #else
 ${BRDF}${UBER_WEAR}${UBER_SURFACE}${UBER_OUTLINE}${RTFX_LAYERS}
@@ -74,7 +76,7 @@ void main() { outGloss = vec4(0.);
 #endif
 #ifdef CUTOUT
   float cut = texelFetch(uMatTex, ivec2(5, vMat), 0).a; vec2 lt = texelFetch(uMatTex, ivec2(3, vMat), 0).xy;
-  if (cut > 0. && lt.x > -.5) { // mesh cloth: what is darker than the threshold in its colour map is open. Crisp holes close by; where a mesh gets smaller than the pixels, every pixel is open for the share of the holes (phones, without a filter over time: shut, there the map holds the mean of yarn and hole)
+  if ((int(uObj.w) & ${HAS.holes}) != 0 && cut > 0. && lt.x > -.5) { // mesh cloth: what is darker than the threshold in its colour map is open. Crisp holes close by; where a mesh gets smaller than the pixels, every pixel is open for the share of the holes (phones, without a filter over time: shut, there the map holds the mean of yarn and hole)
     vec2 uv = vUv * lt.y, dx = dFdx(uv), dy = dFdy(uv); arrived(lt.x, dx, dy); float a = min(textureGrad(uAlbedoArr, vec3(uv, lt.x), dx, dy).r / (2. * cut), 1.), c = clamp((a - .5) / max(fwidth(a), 1e-4) + .5, 0., 1.);
     if (mix(QUALITY >= 1 ? .68 : 1., c, meshOpen(dx, dy)) < blueNoise(gl_FragCoord.xy, 2)) discard; }
 #endif

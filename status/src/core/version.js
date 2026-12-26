@@ -19,7 +19,7 @@ export const metal = !!nav.gpu && (webkit ? (v => !!v && v[1] * 100 + +v[2] >= 2
 /** With Direct3D a first visit has to wait until Microsoft's compiler has built the programs of the full version: 95 s on GitHub's Windows machine, perhaps 45 to 70 on a usual one (an estimate, 26 December 2026). Then the browser keeps them.
  *  true: a computer that has never got to the end of that starts with the fast version, however strong its card is; the panel and a notice offer the full one, and the next visit gets it. Off for now: the building is being made shorter first.
  *  For tests: ?short=1 | 0 */
-const START_SHORT_ON_WINDOWS = false, BUILT = 'status.built', MADE = 30 /* to be raised when the programs of the full version change */;
+const START_SHORT_ON_WINDOWS = false, BUILT = 'status.built', MADE = 31 /* to be raised when the programs of the full version change */;
 
 /** fast: which one this visit gets, why: test | phone | mac | hand | slow, lost (an earlier visit) | first (see above) | measured | name | '' (nobody has looked), own: the visitor may pick the other one, card: its name, speed: measured, in TFLOPS, 0 = not measured, took: ms */
 export const version = { fast: Q?.has('lean') ? Q.get('lean') !== '0' : phone || mac, why: Q?.has('lean') ? 'test' : phone ? 'phone' : mac ? 'mac' : '', own: false, card: '', speed: 0, took: 0 };

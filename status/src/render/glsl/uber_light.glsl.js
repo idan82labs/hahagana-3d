@@ -258,6 +258,7 @@ ${BALCONY}
 float lampSide(vec3 n, vec2 k, float w) { float q = n.y + dot(n.xz, k); return (q + sqrt(q * q + w)) / (1. + sqrt(1. + w)) + .1 * (1. - n.y); }
 #endif
 vec3 rtfxLamp = vec3(0.), lampBehind = vec3(0.); // the part of the lamps in outdoorLight(): the gather of rtfx.js leaves them to their map; the same on the far side of a leaf or a cloth
+vec3 thrown = vec3(0.); // sunlight thrown back by the coated facades (glass_caustics.glsl.js), set by shade(). The rays of the gather do not find it, so it goes with the lamps
 vec3 lampSum(vec4 m, float hgt, vec3 o) { return uOutCol[0] * (m.r * uLampB.x * exp(-hgt * .12) * o.r) + uOutCol[1] * (m.g * uLampB.y * exp(-hgt * .3) * o.g) + uOutCol[2] * (m.b * uLampA.z * exp(-hgt * .15) * o.b); }
 #if QUALITY >= 1
 /** light of the sky (E = without the building) on a surface facing n where the building hides the share b of the sky above level ground; h = what it hides from surfaces facing x and z (form factors, mat_light.js). The coated facade gives a quarter back; level ground keeps exactly its share of the map */
@@ -299,10 +300,6 @@ vec3 outdoorLight(vec3 p, vec3 n, float ao, out float skyVis) {
     #endif
   #endif
   if (n.y < -.2) E = mix(E, groundRadiance(p, normalize(vec3(n.x, min(n.y, -.5), n.z)), .8) * PI, .85 - .85 * smoothstep(-.9, -.2, n.y)); // soffits see the paving below them, not the far soil of the sky model
-  vec3 thrown = vec3(0.);
-  #if QUALITY >= 1
-  thrown = facadeGlints(p, n); // sunlight thrown back by the coated facades (glass_caustics.glsl.js). The rays of the gather do not find it, so it goes with the lamps
-  #endif
   E *= ao; vec3 o = vec3(max(.45 + .55 * n.y, .25));
   #if QUALITY >= 1
   if (n.y < .995) { // people, cars, chairs and parasols have a side towards the lamps
@@ -412,6 +409,22 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
 #endif
 #ifdef INTERIOR
   float inside = vInside; if (inside > .004 && inside < .996) { vec3 q = vLoc + s.Ng * .1; inside = smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0)) - ${GLASS_LINE}); }
+  bool open_ = inside < .98;
+#elif defined(LIGHTMAP)
+  bool open_ = !mapped();
+#else
+  const bool open_ = true;
+#endif
+  // Every call of a long function stands once in this text: the compilers put the whole of it in at every place, and the one of Direct3D needs more than twice the time for twice the length
+  float sv = 1.; vec3 Eo = vec3(0.);
+#if QUALITY >= 1 && !defined(PURE_ENV)
+  #if defined(INTERIOR) || !defined(LIGHTMAP)
+  if (open_)
+  #endif
+    thrown = facadeGlints(vW, s.N);
+#endif
+  if (open_) Eo = outdoorLight(vW, s.N, 1., sv);
+#ifdef INTERIOR
   if (inside > .02) {
     vec3 Eb = vec3(0.); bool baked = false; lampRoom(s.Ng);
   #ifdef LIGHTMAP
@@ -429,12 +442,18 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
   #ifdef VOLUME
     if (vVolR.x > -1.) gFrom = fieldE3(vVolR, vVolG, vVolB, R); // metal shows the bright floor from below and the dark ceiling above
   #endif
-    gV = V; gNg = s.Ng; gFan = taps > 1; gWide = smoothstep(.4, .6, s.rough) * (1. - smoothstep(.4, .75, s.Ng.y)); Room r; r.E = Eb; Lr = vec3(0.); float ws = 0.; for (int i = 0; i < taps; i++) { float k = 1.; vec4 q = taps > 1 ? fanTap(i, s, V, Ta, k) : vec4(R, s.rough); r = roomLight(vLoc, s.N, q.xyz, q.w, !baked && i == 0, r.E); Lr += r.L * k; ws += k; }
+    gV = V; gNg = s.Ng; gFan = taps > 1; gWide = smoothstep(.4, .6, s.rough) * (1. - smoothstep(.4, .75, s.Ng.y)); Room r; r.E = Eb; Lr = Lc = vec3(0.); float ws = 0.; for (int i = 0; i < taps + (s.coat > 0. ? 1 : 0); i++) { bool top = i == taps; float k = 1.; vec4 q = top ? vec4(Rc, s.coatRough) : taps > 1 ? fanTap(i, s, V, Ta, k) : vec4(R, s.rough); // the last turn is the coat of varnish
+      if (top) { gWide = 0.; gFan = false;
+  #ifdef VOLUME
+        if (vVolR.x > -1.) gFrom = fieldE3(vVolR, vVolG, vVolB, Rc);
+  #endif
+      }
+      r = roomLight(vLoc, top ? s.coatN : s.N, q.xyz, q.w, !baked && i == 0, r.E); if (top) Lc = r.L; else { Lr += r.L * k; ws += k; } }
     float hid = shadeF * (onFloor ? .88 : baked ? .7 : .9);
   #ifdef LIGHTMAP
     if (uLm.w > .5 && vInst.z < .5 && mapped()) hid = 0.; // baked with the furniture of the plan
   #endif
-    E = r.E * (baked ? bmao : mao) * (1. - hid); Lr /= max(ws, 1e-4); Lc = Lr; gWide = 0.; gFan = false;
+    E = r.E * (baked ? bmao : mao) * (1. - hid); Lr /= max(ws, 1e-4); if (s.coat <= 0.) Lc = Lr;
   #ifdef FOLIAGE
     { vec3 b = r.E; // in a room: the light of the room, not of the sky
     #ifdef VOLUME
@@ -442,32 +461,23 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
     #endif
       roomBehind = b; roomShare = inside; }
   #endif
-  #ifdef VOLUME
-    if (s.coat > 0. && vVolR.x > -1.) gFrom = fieldE3(vVolR, vVolG, vVolB, Rc);
-  #endif
-    if (s.coat > 0.) { Room c = roomLight(vLoc, s.coatN, Rc, s.coatRough, false, r.E); Lc = c.L; }
   #ifndef FOLIAGE
     if (stands && s.Ng.y > .7 && vLoc.y < .3) { vec3 dark = E * .2 * INV_PI; bool c = s.coat > .02; float k = c ? 1. : 1. - smoothstep(.5, .64, s.own.x); /* the material decides, not the texel: a gloss map that crosses a limit shows its clouds as patches */ if (k > 0.) { float b = k * standingBlock(vLoc.xz, vLoc.y, c ? Rc : R, c ? s.coatRough : s.rough, lv); Lr = mix(Lr, dark, b); Lc = mix(Lc, dark, b); } }
   #endif
     float op = uLevelOpen[lv]; if (op > 0.) { op *= mix(.4, 1., smoothstep(0., 3.1, vLoc.y)); // walls hide a part of the sky; the second term is the light of the sunlit floors and walls
       E += (max(skyIrradiance(s.N), vec3(0.)) + uSunE * max(uSunDir.y, 0.) * .07) * (op * (1. - .6 * shadeF)) * mao;
       Lr = mix(Lr, envRadiance(R, s.rough), op * smoothstep(-.1, .4, R.y)); if (s.coat > 0.) Lc = mix(Lc, envRadiance(Rc, s.coatRough), op * smoothstep(-.1, .4, Rc.y)); }
-    if (inside < .98) { float sv; vec3 Eo = outdoorLight(vW, s.N, 1., sv) * mao; E = mix(Eo, E, inside); Lr = mix(envRadiance(R, s.rough) * sv, Lr, inside); Lc = mix(envRadiance(Rc, s.coatRough) * sv, Lc, inside); lampBehind *= 1. - inside; }
+    if (open_) { E = mix(Eo * mao, E, inside); Lr = mix(envRadiance(R, s.rough) * sv, Lr, inside); Lc = mix(envRadiance(Rc, s.coatRough) * sv, Lc, inside); lampBehind *= 1. - inside; }
   } else
 #endif
-  { float sv;
+  {
   #if defined(LIGHTMAP) && !defined(INTERIOR)
-    if (mapped()) { vec3 g = vec3(0.);
-    #if QUALITY >= 1
-      g = facadeGlints(vW, s.N); // the light maps leave out what the facades throw back
-    #endif
-      E = (bakedLight(s.N, s.Ng, max(uLampB.x, uLampA.z)) + g) * bmao; sv = 1.; rtfxLamp = lmLamp + g; lao = bmao; } else
+    if (!open_) { E = (bakedLight(s.N, s.Ng, max(uLampB.x, uLampA.z)) + thrown) * bmao; rtfxLamp = lmLamp + thrown; lao = bmao; } else // the light maps leave out what the facades throw back
   #endif
-    { E = outdoorLight(vW, s.N, 1., sv) * mao; }
-    float plain = s.metal > .3 ? 0. : smoothstep(.68, .8, s.own.x); /* matt things do without the image of the building; the material decides, not the texel */ Lr = vec3(0.);
-    if (plain < 1.) { float ws = 0.; for (int i = 0; i < taps; i++) { float k = 1.; vec4 q = taps > 1 ? fanTap(i, s, V, Ta, k) : vec4(R, s.rough); Lr += outdoorReflection(vW, q.xyz, q.w, sv) * k; ws += k; } Lr /= max(ws, 1e-4); }
+    { E = Eo * mao; }
+    float plain = s.metal > .3 ? 0. : smoothstep(.68, .8, s.own.x); /* matt things do without the image of the building; the material decides, not the texel */ Lr = Lc = vec3(0.); float ws = 0.;
+    for (int i = plain < 1. ? 0 : taps; i < taps + (s.coat > .01 ? 1 : 0); i++) { bool top = i == taps; float k = 1.; vec4 q = top ? vec4(Rc, s.coatRough) : taps > 1 ? fanTap(i, s, V, Ta, k) : vec4(R, s.rough); vec3 l = outdoorReflection(vW, q.xyz, q.w, sv); if (top) Lc = l; else { Lr += l * k; ws += k; } } Lr /= max(ws, 1e-4);
     if (plain > 0.) Lr = mix(Lr, envRadiance(R, s.rough) * mix(.35, 1., sv), plain);
-    Lc = s.coat > .01 ? outdoorReflection(vW, Rc, s.coatRough, sv) : vec3(0.);
   #if !defined(FOLIAGE) && !defined(INSTANCED) && !defined(PURE_ENV)
     int up = vIds.z == 11 ? 11 : -1; vec3 q0 = up < 0 ? vec3(vW.x, 0., vW.z) : vLoc; // the roof terrace has its own map
     if (uFurnOn[up < 0 ? 12 : 11] > .5 && s.Ng.y > .8 && dist < 160. && abs(q0.y) < .3) { float far_ = 1. - smoothstep(120., 160., dist); float sh_ = 1. - .9 * far_ * floorShade(q0.xz, up, dist * uPixelAngle); E *= sh_; rtfxLamp *= sh_; vec3 dark = E * .12 * INV_PI; bool c = s.coat > .02; float k = c ? 1. : 1. - smoothstep(.54, .72, s.own.x); if (k > 0.) { float b = k * standingBlock(q0.xz, max(q0.y, 0.), c ? Rc : R, c ? s.coatRough : s.rough, up) * far_; Lr = mix(Lr, dark, b); Lc = mix(Lc, dark, b); } }
@@ -494,9 +504,9 @@ vec3 shade(Surf s, vec3 V, float dist) { gRoom = vIds.x; gDim = vInst.x;
   #endif
     Lo += tc * s.trans * INV_PI * (sunB * shd * (back + fwd * .9) + (behind + lampBehind) * (skin ? .2 * ao : ao)); } // the shadow map lets the sun through ears and fingers only (6 cm); sky and lamps do not know how thick a head is
 #else
-  float shd = ngl > 0. && NoL > 0. ? sunShadow(vW, s.Ng) * sunLit : 0.;
+  bool rear = ngl < 0. && s.trans > 0.; float shd = rear || ngl > 0. && NoL > 0. ? sunShadow(rear ? vW + uSunDir * .06 : vW, rear ? uSunDir : s.Ng) : 0., shR = rear ? shd : 0.; shd = rear ? 0. : shd * sunLit;
   if (s.trans > 0.) { // cloth with the light behind it: parasols, flags, curtains glow
-    vec3 through = s.alb * sqrt(max(s.alb, vec3(0.))) * (s.trans * INV_PI), sunB = ngl < 0. ? uSunE * (-ngl * sunShadow(vW + uSunDir * .06, uSunDir)) : vec3(0.), skyB = max(skyIrradiance(-s.Ng), vec3(0.));
+    vec3 through = s.alb * sqrt(max(s.alb, vec3(0.))) * (s.trans * INV_PI), sunB = uSunE * (max(-ngl, 0.) * shR), skyB = max(skyIrradiance(-s.Ng), vec3(0.));
   #ifdef INTERIOR
     if (inside > .5) { vec3 q = vLoc - s.Ng * .5; float win = 1. - smoothstep(-.1, .4, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(vIds.z, 0))); sunB *= uGlassT.rgb; skyB = mix(E * .6, skyB * uGlassT.rgb, win); } // a window right behind it, or the room
   #endif

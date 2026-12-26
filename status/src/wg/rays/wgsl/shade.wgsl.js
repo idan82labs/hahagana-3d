@@ -76,13 +76,13 @@ fn balcony(at: vec3f, level: i32, n: vec3f) -> vec3f {
 }
 /// irradiance from sky and lamps outside
 fn outside(p: vec3f, n: vec3f, m: vec4f, yard: f32) -> vec3f {
+  var B = vec3f(0.0); if (F.lampA.z > 0.01 && p.y > F.level[1].x - 0.1) { let l = storey(p.y); B = balcony(vec3f(p.x, p.y - F.level[l].x, p.z), max(l, 1), n) * F.lampA.z; } // first, while there is little to keep
   let h = max(p.y - 1.0, 0.0); let low = 0.5 - 0.5 * n.y; let vis = skyVis(p, m); let b = 1.0 - vis; var E = max(skyIrr(n) - F.irrDown * low, vec3f(0.0)); var o = vec3f(max(0.45 + 0.55 * n.y, 0.25));
   if (n.y > 0.99) { E *= vis; } else { // on which side the building, the shop fronts and the lamps are: from the slope of their map
     let X = lamps(p + vec3f(2.5, 0.0, 0.0)) - m; let Z = lamps(p + vec3f(0.0, 0.0, 2.5)) - m; var a = -vec2f(X.a, Z.a); var s = vec2f(X.r, Z.r); a /= max(length(a), 1e-3); s *= 1.5 / max(length(s), 0.08 * m.r + 1e-5);
     var q = n.y * b + dot(a, n.xz) * sqrt(max(b * (1.0 - b), 0.0)) * (1.0 - sat(h * 0.02)); q = 0.5 * (q + sqrt(max(q * q + 0.64 * b * b * (1.0 - n.y * n.y), 0.0))); E = max(E - F.irrUp * q * 0.75, E * 0.1) * (vis / (1.0 - 0.75 * b));
     a *= 2.0 * smoothstep(0.01, 0.05, b); o = vec3f(side(n, s, 0.06), side(n, a, 1.4), side(n, a * 0.45, 0.28)); }
-  E += paving(m, yard) * (PI * low);
-  if (F.lampA.z > 0.01 && p.y > F.level[1].x - 0.1) { let l = storey(p.y); E += balcony(vec3f(p.x, p.y - F.level[l].x, p.z), max(l, 1), n) * F.lampA.z; }
+  E += B + paving(m, yard) * (PI * low);
   return E + F.outCol[0] * (m.r * F.lampB.x * exp(-h * 0.12) * o.r) + F.outCol[1] * (m.g * F.lampB.y * exp(-h * 0.3) * o.g) + F.outCol[2] * (m.b * F.lampA.z * exp(-h * 0.15) * o.b);
 }
 /// what a surface outside mirrors: sky, or lit paving below the horizon
@@ -177,47 +177,54 @@ fn shadeGround(h: Hit, ro: vec3f, rd: vec3f) -> vec3f { // lit once from above (
   return L * (1.0 - Fr) * mix(1.0, PI * chalk(nv, up, dot(V, F.sunDir), 0.7), sun / (sun + lum(F.irrUp) / max(lum(F.sunE), 1e-6) + 1e-6)) + Fr * 0.8 * envRad(dominant(n, reflect(rd, n), rough), rough)
     + F.sunE * (sun * ggx(max(dot(n, H), 0.0), r) * smith(nv, up, r)) * schlick(f0, max(dot(V, H), 0.0));
 }
+/// in this order because the M1 has few registers: first the light that arrives, for which there is a lot to look up, then what the surface makes of it
 fn shade(h: Hit, ro: vec3f, rd: vec3f) -> vec3f {
   if (h.mat < 0) { return haze(shadeGround(h, ro, rd), rd, h.t); }
-  let p = ro + rd * h.t; let V = -rd; var n = h.n; var nv = clamp(dot(n, V), 0.02, 1.0); var nl = dot(n, F.sunDir); let lv = dot(V, F.sunDir); let row = 2u * u32(h.mat); let A = cells[row]; let B = cells[row + 1u];
-  let a = unpack2x16float(A.y); let b = unpack2x16float(A.z); let e = unpack2x16float(B.y); var alb = vec3f(unpack2x16float(A.x), a.x) * h.tint; let rough = max(a.y, MIN_ROUGH); var metal = b.x; let trans = b.y; let fl = A.w; var L = vec3f(0.0);
-  var level = 0; var office = h.office & 32767u; var dim = vec3f(1.0); var jit = 0.5; let micro = unpack2x16float(B.z).x; var open = 0.0; let in_ = (h.office & 32768u) != 0u; let leaf = (fl & 8u) != 0u; var baked = false; // micro: light that the relief of the material leaves over
+  let p = ro + rd * h.t; var n = h.n; let row = 2u * u32(h.mat); let fl = cells[row].w; let in_ = (h.office & 32768u) != 0u; let leaf = (fl & 8u) != 0u;
   if (h.back && in_ && h.t < 0.25 && (fl & 44u) == 0u) { return vec3f(0.0); } // the inner side of a solid: the ray has slipped through the gap behind a lining, no light gets there
-  if (h.inst != 0u) { // words of the instance: paint, level, random number, shift of the office numbers
-    let I = attr[2u * h.inst]; level = i32(I.z & 15u); jit = f32((I.z >> 8u) & 255u) / 255.0; if (office > 0u) { office = u32(i32(office) + bitcast<i32>(I.w)); } if ((fl & 256u) != 0u) { let y = unpack2x16float(I.y); alb = vec3f(unpack2x16float(I.x), y.x) * h.tint; metal = y.y; } }
-  let q = vec3f(p.x, p.y - F.level[level].x, p.z); if (in_) { open = F.level[level].y; if (open > 0.5 && n.y < -0.5 && q.y > 2.2) { return skyHD(rd); } } // the ceiling is not there while one looks into the floor from above
-  if (leaf) { alb *= vec3f(1.0) + (jit - 0.5) * vec3f(0.28, 0.16, 0.1); } let width = F.angle * (length(ro - F.cam) + h.t) + spread * h.t;
+  var level = 0; var office = h.office & 32767u; var jit = 0.5; if (h.inst != 0u) { let w = attr[2u * h.inst].zw; level = i32(w.x & 15u); jit = f32((w.x >> 8u) & 255u) / 255.0; if (office > 0u) { office = u32(i32(office) + bitcast<i32>(w.y)); } } // words of the instance: paint, level, random number, shift of the office numbers
+  let q = vec3f(p.x, p.y - F.level[level].x, p.z); var open = 0.0; if (in_) { open = F.level[level].y; if (open > 0.5 && n.y < -0.5 && q.y > 2.2) { return skyHD(rd); } } // the ceiling is not there while one looks into the floor from above
+  let width = F.angle * (length(ro - F.cam) + h.t) + spread * h.t; var some = 1.0;
   if ((fl & 4096u) != 0u) { // a plant: one leaf is light, the next one dark, and each is turned its own way. Where they are smaller than a pixel only their mean counts
-    let size = leafSize(h.t); let k = 1.0 - smoothstep(0.5, 1.5, width / size); let u = vec3f(pcg3(vec3u(vec3i(floor(leafAt(p) / size)) + 65536)) >> vec3u(24u)) / 255.0;
-    alb *= mix(1.0, (0.2 + 1.3 * sqrt(u.x)) * 0.9375, k); n = normalize(n + (vec3f(u.yz, fract(u.x * 7.3)) - 0.5) * (1.2 * k)); nv = clamp(dot(n, V), 0.02, 1.0); nl = dot(n, F.sunDir); }
-  if ((B.w >> 16u) != 0u && (fl & 264u) == 0u) { // texture around the mean colour, in metres: by uv, large surfaces without one by position as they are drawn
-    let scale = unpack2x16float(B.w).x; let layer = (B.w >> 16u) - 1u; let s = abs(n); let u = select(h.uv, select(select(q.xy, q.zy, s.x > s.z), q.xz, s.y > 0.6), h.seed < 0.0 || all(h.uv == vec2f(0.0))); let w = width * scale * f32(textureDimensions(albedo, 0).x) * inverseSqrt(nv);
-    alb *= min(textureSampleLevel(albedo, rep, u * scale, layer, log2(max(w, 1.0))).rgb / max(textureSampleLevel(albedo, rep, vec2f(0.5), layer, 12.0).rgb, vec3f(0.002)), vec3f(4.0)); }
-  if ((fl & 32u) != 0u) { L = pane(p, n, rd, (fl >> 9u) & 3u, h.seed); }
+    let size = leafSize(h.t); let k = 1.0 - smoothstep(0.5, 1.5, width / size); let u = vec3f(pcg3(vec3u(vec3i(floor(leafAt(p) / size)) + 65536)) >> vec3u(24u)) / 255.0; some = mix(1.0, (0.2 + 1.3 * sqrt(u.x)) * 0.9375, k); n = normalize(n + (vec3f(u.yz, fract(u.x * 7.3)) - 0.5) * (1.2 * k)); }
+  var paint = vec3f(some); let ink = cells[row + 1u].w; if ((ink >> 16u) != 0u && (fl & 264u) == 0u) { // texture around the mean colour, in metres: by uv, large surfaces without one by position as they are drawn
+    let scale = unpack2x16float(ink).x; let layer = (ink >> 16u) - 1u; let s = abs(n); let u = select(h.uv, select(select(q.xy, q.zy, s.x > s.z), q.xz, s.y > 0.6), h.seed < 0.0 || all(h.uv == vec2f(0.0))); let w = width * scale * f32(textureDimensions(albedo, 0).x) * inverseSqrt(clamp(-dot(n, rd), 0.02, 1.0));
+    paint *= min(textureSampleLevel(albedo, rep, u * scale, layer, log2(max(w, 1.0))).rgb / max(textureSampleLevel(albedo, rep, vec2f(0.5), layer, 12.0).rgb, vec3f(0.002)), vec3f(4.0)); }
+  var L = vec3f(0.0); if ((fl & 32u) != 0u) { L = pane(p, n, rd, (fl >> 9u) & 3u, h.seed); }
   else {
-    let m = lamps(p); var yard = -1.0; if (!in_ && F.sunDir.y > 0.0 && n.y < 0.97 && p.y < 6.0 && max3(F.sunE) > 0.0) { // does the paving in front of it lie in the sun? Beside its own shadow, two metres away
-      var d = n.xz + vec2f(-n.z, n.x) * 0.7; d *= 2.0 / max(length(d), 0.1); yard = mix(0.85 * sunAt(vec3f(p.x + d.x, min(p.y, 1.0), p.z + d.y), vec3f(0.0, 1.0, 0.0), vec2f(1.6, 0.6)), mix(0.35, 0.85, m.a), smoothstep(2.0, 6.0, p.y)); }
-    let ao = h.ao * micro; let coat = f32(fl >> 24u) / 255.0; let R0 = reflect(rd, n); let R = dominant(n, R0, rough); let f0 = mix(vec3f(f32((fl >> 16u) & 255u) * (0.08 / 255.0)), alb, metal); let Fr = specAlbedo(f0, envTerms(nv, rough)); let diff = alb * (1.0 - metal) * (1.0 - max3(Fr)); var E: vec3f; var Lr: vec3f;
+    // light: E irradiance, Lr radiance of the room around, s share of the sun
+    var E: vec3f; var Lr = vec3f(0.0); var dim = vec3f(1.0); var baked = false; var m = vec4f(0.0); var yard = -1.0; var s = 0.0; if (max3(F.sunE) > 0.0) { s = sunAt(p + select(h.lift, F.sunDir * 0.06, leaf), select(n, F.sunDir, leaf), vec2f(select(1.6, 0.0, leaf), 0.6)); }
     if (in_) { // baked light contains the occlusion by large things already
       let of_ = select(F.offices + u32(level), office, office > 0u); dim = dimOf(of_, office > 0u, level);
       if (h.seed < 0.0 && h.uv.x < 0.9999 && F.lmPar.x > 0.5 && level == i32(F.lmPar.z)) { baked = true; E = lightmap(h.uv, select(0, 4, attr[2u * of_ + 1u].z > 0u), dim); }
       else { let k = hasVolume(level); baked = F.level[k].z >= 0.0; if (baked) { E = volume(q + n * F.volH.w, n, k, dim, select(1.0 - 0.18 * smoothstep(-0.6, -0.1, n.y), 1.0, h.seed < 0.0 || f32(level) != F.inside)); } else { E = unpack2x16float(attr[2u * of_].z).x * dim; } }
-      Lr = E * (0.5 * INV_PI); if (open > 0.0) { let o = open * mix(0.4, 1.0, smoothstep(0.0, 3.1, q.y)); E += (skyIrr(n) + F.sunE * (max(F.sunDir.y, 0.0) * 0.07)) * o; Lr = mix(Lr, envRad(R, rough), o * smoothstep(-0.1, 0.4, R.y)); }
-    } else { E = outside(p, n, m, yard); if (rough < 0.7 || metal > 0.3) { Lr = mirrored(R, rough, m, yard); } else { Lr = envRad(R, rough) * mix(0.35, 1.0, skyVis(p, m)); } }
-    E *= bounceAO(select(ao, micro, baked), alb); let hz = sat(1.0 + dot(R, n)); L = diff * E * INV_PI + Fr * Lr * (clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0) * hz * hz);
-    if (max3(F.sunE) > 0.0) {
-      let s = select(sunAt(p + h.lift, n, vec2f(1.6, 0.6)), sunAt(p + F.sunDir * 0.06, F.sunDir, vec2f(0.0, 0.6)), leaf); var sun = F.sunE * s; if (in_) { sun *= mix(F.glassT, vec3f(1.0), open * smoothstep(0.1, 0.4, F.sunDir.y)); }
-      if (leaf) { L += pow(max(alb, vec3f(0.001)), vec3f(0.72)) * vec3f(1.05, 1.1, 0.55) * (trans * INV_PI) * (sun * (sat(-nl * 0.75 + 0.25) + 0.9 * pow(max(-lv, 0.0), 6.0)) + select(skyIrr(-n) * (ao * 0.7), vec3f(0.0), in_)); }
-      if (nl > 0.0 && s > 0.0) { let H = normalize(V + F.sunDir); let r = max(rough * rough, 0.09); sun *= nl * sat(nl + 2.0 * micro * micro - 1.0); L += sun * diff * chalk(nv, nl, lv, select(smoothstep(0.55, 0.95, rough) * 0.8, 0.0, metal > 0.5)) + sun * (ggx(max(dot(n, H), 0.0), r) * smith(nv, nl, r)) * schlick(f0, max(dot(V, H), 0.0)); } }
+      Lr = E * (0.5 * INV_PI); if (open > 0.0) { E += (skyIrr(n) + F.sunE * (max(F.sunDir.y, 0.0) * 0.07)) * (open * mix(0.4, 1.0, smoothstep(0.0, 3.1, q.y))); }
+    } else {
+      m = lamps(p); if (F.sunDir.y > 0.0 && n.y < 0.97 && p.y < 6.0 && max3(F.sunE) > 0.0) { // does the paving in front of it lie in the sun? Beside its own shadow, two metres away
+        var d = n.xz + vec2f(-n.z, n.x) * 0.7; d *= 2.0 / max(length(d), 0.1); yard = mix(0.85 * sunAt(vec3f(p.x + d.x, min(p.y, 1.0), p.z + d.y), vec3f(0.0, 1.0, 0.0), vec2f(1.6, 0.6)), mix(0.35, 0.85, m.a), smoothstep(2.0, 6.0, p.y)); }
+      E = outside(p, n, m, yard);
+    }
+    // surface
+    let A = cells[row].xyz; let a = unpack2x16float(A.y); let b = unpack2x16float(A.z); var alb = vec3f(unpack2x16float(A.x), a.x); let rough = max(a.y, MIN_ROUGH); var metal = b.x; if (h.inst != 0u && (fl & 256u) != 0u) { let I = attr[2u * h.inst].xy; let y = unpack2x16float(I.y); alb = vec3f(unpack2x16float(I.x), y.x); metal = y.y; }
+    alb *= h.tint; if (leaf) { alb *= (vec3f(1.0) + (jit - 0.5) * vec3f(0.28, 0.16, 0.1)); } alb *= paint; let nv = clamp(-dot(n, rd), 0.02, 1.0);
+    let R0 = reflect(rd, n); let coat = f32(fl >> 24u) / 255.0; { let R = dominant(n, R0, rough); let hz = sat(1.0 + dot(R, n)); 
+      if (in_) { if (open > 0.0) { Lr = mix(Lr, envRad(R, rough), open * mix(0.4, 1.0, smoothstep(0.0, 3.1, q.y)) * smoothstep(-0.1, 0.4, R.y)); } } else if (rough < 0.7 || metal > 0.3) { Lr = mirrored(R, rough, m, yard); } else { Lr = envRad(R, rough) * mix(0.35, 1.0, skyVis(p, m)); }
+      let micro = unpack2x16float(cells[row + 1u].z).x; // light that the relief of the material leaves over
+      let ao = h.ao * micro; let f0 = mix(vec3f(f32((fl >> 16u) & 255u) * (0.08 / 255.0)), alb, metal); let Fr = specAlbedo(f0, envTerms(nv, rough)); let diff = alb * (1.0 - metal) * (1.0 - max3(Fr)); L = diff * E * bounceAO(select(ao, micro, baked), alb) * INV_PI + Fr * Lr * (clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0) * hz * hz);
+      if (max3(F.sunE) > 0.0) {
+        let nl = dot(n, F.sunDir); let lv = -dot(rd, F.sunDir); var sun = F.sunE * s; if (in_) { sun *= mix(F.glassT, vec3f(1.0), open * smoothstep(0.1, 0.4, F.sunDir.y)); }
+        if (leaf) { L += pow(max(alb, vec3f(0.001)), vec3f(0.72)) * vec3f(1.05, 1.1, 0.55) * (b.y * INV_PI) * (sun * (sat(-nl * 0.75 + 0.25) + 0.9 * pow(max(-lv, 0.0), 6.0)) + select(skyIrr(-n) * (ao * 0.7), vec3f(0.0), in_)); }
+        if (nl > 0.0 && s > 0.0) { let H = normalize(F.sunDir - rd); let r = max(rough * rough, 0.09); sun *= nl * sat(nl + 2.0 * micro * micro - 1.0); L += sun * diff * chalk(nv, nl, lv, select(smoothstep(0.55, 0.95, rough) * 0.8, 0.0, metal > 0.5)) + sun * (ggx(max(dot(n, H), 0.0), r) * smith(nv, nl, r)) * schlick(f0, max(-dot(rd, H), 0.0)); } } }
     if (coat > 0.01) { let k = coat * (0.04 + 0.96 * p5(1.0 - nv)); if (!in_) { Lr = mirrored(R0, 0.06, m, yard); } L = L * (1.0 - k) + k * Lr; }
   }
-  if (e.y >= 0.0) { // light that it sends out itself, as in uber_light.glsl.js
-    let c = i32(e.y + 0.5); let g = vec3f(unpack2x16float(B.x), e.x); var k = lampNow(c); var beam = unpack2x16float(B.z).y; if (beam > 0.0) { beam = max(beam, 1.0); } // wider than even: a ball, not a ring of light
+  let e = unpack2x16float(cells[row + 1u].y); if (e.y >= 0.0) { // light that it sends out itself, as in uber_light.glsl.js
+    let B = cells[row + 1u].xz; let c = i32(e.y + 0.5); let g = vec3f(unpack2x16float(B.x), e.x); let nv = clamp(-dot(n, rd), 0.02, 1.0); var k = lampNow(c); var beam = unpack2x16float(B.y).y; if (beam > 0.0) { beam = max(beam, 1.0); } // wider than even: a ball, not a ring of light
     if (c == 0 && in_) { let of_ = 2u * select(F.offices + u32(level), office, office > 0u); let d = unpack2x16float(attr[of_].y).y; k *= vec3f((vec3u(attr[of_ + 1u].w) >> vec3u(0u, 10u, 20u)) & vec3u(1023u)) * (select(d, step(max3(g) + 1e3 * beam, 8.0), d > 0.0 && d < 0.2) / 511.5); }
     if (c < 2 || c == 5) { let o = 0.51 + 0.85 * nv * sqrt(nv); k *= select(o, 0.47 * (beam + 1.0) * pow(nv, beam - 1.0) + 0.06 * o, beam > 0.0); } // opal glass gets darker towards the rim, a lamp with a beam dazzles only inside of it
     L += g * k; }
   return haze(L, rd, h.t);
 }
 /// what the glass lets through when the ray has left the building through a pane, by the height it started at: shop windows below, the facade above
-fn paneTint(y: f32) -> vec3f { return select(${v(TYPES.facade.t0)}, ${v(TYPES.retail.t0)}, y < 6.9); }
+fn paneTint(shop: bool) -> vec3f { return select(${v(TYPES.facade.t0)}, ${v(TYPES.retail.t0)}, shop); }
+fn shopAt(y: f32) -> bool { return y < 6.9; }
 `;

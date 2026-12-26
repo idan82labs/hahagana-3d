@@ -91,8 +91,8 @@ void lamps(vec3 P, vec3 n, float r) { RtLight l; for (int k = 0; k < 16; k++) { 
 vec3 aim(int i, vec2 u) { RtLight l; rtLight(i, l); return rtLightPoint(l, u); }
 `;
 
-/** Drawn once per ray and place, added up. Out 0: rgb irradiance (kilolux) that one ray and one lamp stand for, a = 1 / (1 + way of the ray), never 0: a ray that brings nothing counts too.
- *  Out 1, inside: where it comes from: luminance times the tangent of its direction, along glBasis(n). Outside: rgb light of the sky in this direction, hidden or not, a luminance of what has arrived of it.
+/** Drawn once per ray and place, added up by gatherAdd. Out xy: rgb irradiance (kilolux) that one ray and one lamp stand for, a = 1 / (1 + way of the ray), never 0: a ray that brings nothing counts too.
+ *  Out zw, inside: where it comes from: luminance times the tangent of its direction, along glBasis(n). Outside: rgb light of the sky in this direction, hidden or not, a luminance of what has arrived of it.
  *  The ray tracing library with its lightmaps uses 12 samplers, here 4 more: depth, geo, noise, last picture */
 export const gatherPass = RT => /* glsl */`
 #define RT_LIGHTMAP
@@ -100,7 +100,7 @@ ${HEAD}${RT}${SKY_LIGHT}${GEO}${MARCH}${LAST}${GUIDE}${DRAW}
 uniform vec4 uGather;                // x 1 = there is a last picture, y brightest radiance one ray may bring home (kilonits), z steps of the march, w its length (m)
 uniform ivec4 uTurn;                 // x place that is drawn, 1 outside: only light of sky and sun, the lamps there come from the lamp map (drawn with uLampA, uLampB = 0); 2 inside: everything. y number of the ray in this frame, z rays per frame
 uniform vec3 uTintShop, uTintFacade;
-layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+layout(location=0) out highp uvec4 o; // two halves in every number
 /** the sky as a source of light (not as it is graded for the eye), just as uSkySH counts it: the far view that is painted into uEnv (a = 1) and the veil of the blue hour have no filter */
 vec3 skyLight(vec3 d) { vec4 e = textureLod(uEnv, d, 0.); if (d.y > 0.) e.rgb = mix(fullSky(d), e.rgb, e.a); return skyLit(d, e); }
 void main() {
@@ -127,8 +127,13 @@ void main() {
     if (gPick >= 0) { vec3 l = (gPick >= SPOT ? uSpot[gPick - SPOT].xyz + uSpotN[gPick - SPOT].xyz * .012 : aim(gPick, fract(blueNoise2(vec2(p) + 31.) + turn))) - q; float s = length(l); l /= s; rtNear = freeWay(q, l); // from where the ray starts: measured from P it would end in the ceiling above the lamp
       if (dot(l, n) > 0. && !rtOccludedRoom(q, l, s) && marchDepth(S, l, min(uGather.w, s * .5), int(uGather.z), fract(blueNoise(vec2(p), 6) + turn)) < 0.) { E += gC * gW; way += vec2(dot(l, a), dot(l, b)) * (luma(gC) * gW / max(dot(l, n), .33)); } }
   }
-  if (!(E.x + E.y + E.z >= 0.)) { E = vec3(0.); way = vec2(0.); } o0 = vec4(E, sure); o1 = in_ ? vec4(way, 0., 0.) : vec4(sky, sky.g > 0. ? min(seen_, luma(sky)) : 0.);
+  if (!(E.x + E.y + E.z >= 0.)) { E = vec3(0.); way = vec2(0.); } vec4 F = in_ ? vec4(way, 0., 0.) : vec4(sky, sky.g > 0. ? min(seen_, luma(sky)) : 0.); o = uvec4(packHalf2x16(E.rg), packHalf2x16(vec2(E.b, sure)), packHalf2x16(F.rg), packHalf2x16(F.ba));
 }`;
+
+/** Adds the rays of gatherPass to those of this frame, drawn with blending. gatherPass itself has one output: Direct3D translates a program with two of them again in its first draw, and there that takes seconds in which the whole browser stands still */
+export const gatherAdd = () => /* glsl */`
+uniform highp usampler2D uRad; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+void main() { uvec4 u = texelFetch(uRad, ivec2(gl_FragCoord.xy), 0); o0 = vec4(unpackHalf2x16(u.x), unpackHalf2x16(u.y)); o1 = vec4(unpackHalf2x16(u.z), unpackHalf2x16(u.w)); }`;
 
 /** The average of every pixel. Out 0: rgb irradiance, a number of rays in it. Out 1: xy where it comes from (as above), z mean 1 / (1 + way), w mean square of the luminance of a frame's rays, in units of white: tells the blur how noisy the average is.
  *  Resting view: a true average per pixel. Moving view: the place of the same bit of surface in the last frame.

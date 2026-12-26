@@ -1,5 +1,6 @@
 // Vertex side of the uber shader family. Main, prepass and shadow variants share this text, so positions match bit for bit.
 // Defines: INSTANCED (+ MULTI_DRAW), WIND, LIGHTMAP, VOLUME (+ INTERIOR, FOLIAGE, QUALITY on the fragment side)
+// Computers: what a thing does without of these stands in the bits of uObj.w instead of a define, so that far fewer programs are made (materials.js, uber(); on Windows the large ones take seconds each). Phones keep their own text by the letter: their WebGPU programs are found by it
 import { UBER_ROOMS } from './uber_light.glsl.js';
 /** light of the probes of a storey at a place: SH-L1 of r, g, b, r.x -9: there is none. day: share of the daylight, 0 = only the lamps.
  *  uVol: daylight of r, g, b, lamps rgb; uVolDir: where the light of the lamps comes from (c1 / c0); phones have the five parts one above the other in one texture (uVolAll, mat_bake.js): their shaders read it per pixel too, and those have 16 places for textures */
@@ -21,7 +22,9 @@ void probesAt(vec3 loc, int level, vec3 dim, float day, out vec4 r, out vec4 g, 
   r = VOL(0) * day + a.r * d; g = VOL(1) * day + a.g * d; b = VOL(2) * day + a.b * d;
 }
 `;
-export const UBER_VERTEX = /* glsl */`
+/** bits of uObj.w */
+export const HAS = { map: 1, probes: 2, holes: 4, sways: 8 };
+const text = desk => /* glsl */`
 in float aMat; in vec4 color;
 #ifndef INSTANCED
 in float aOffice;              // offices.json index, + 32768 = inside the enclosed floor, + 49152 = in the line of the glass, every pixel decides by itself
@@ -32,7 +35,7 @@ in vec2 uv1; out vec2 vUv1;
 #ifdef WIND
 in vec4 aWind; uniform vec4 uWind; out float vSway; // aWind: bend weight, phase · uWind: xy direction (world xz), z strength, w gust frequency · vSway: how far this vertex swings (m)
 #endif
-uniform vec4 uObj;             // x added to office indices > 0, y level 0..11 (-1 = exterior / absolute), z -, w -
+uniform vec4 uObj;             // x added to office indices > 0, y level 0..11 (-1 = exterior / absolute), z -, w ${desk ? '1 has light maps + 2 asks the probes + 4 has holes + 8 sways' : '-'}
 uniform float uLevelY[12];     // world y of every finished floor, incl. the explode offset
 uniform float uLevelLod[12];   // > 1: things on this floor are seen from outside through reflecting glass, coarser LODs will do (instancer.js)
 flat out int vMat;             // material row after palette substitution
@@ -83,11 +86,13 @@ void main() {
   { int hold = bits >> 19; vGrip = hold > 0 ? vec2(position.x - float(hold - 16) * .04, position.y - 1.04) : vec2(9.); }
   #endif
   office = int(i2.x + .5); level = int(i2.y + (i2.y < 0. ? -.5 : .5)); variant = bits & 767; if ((bits & 512) != 0) variant |= min(id / 3 + 1, 254) << 10; /* its row: the resolve follows it (taa.js) */ seed = i1.w; vInside = (bits & 256) != 0 ? 1. : fract(i2.y) > .1 ? .4 : 0.; // 512 = moves
+  ${desk ? `wp = rot * p;
   #ifdef WIND
+  if ((int(uObj.w) & ${HAS.sways}) != 0)` : '#ifdef WIND'}
   { float ph = seed * 6.283 + aWind.y * 6.283, t = uTime * uWind.w, b = aWind.x * aWind.x * uWind.z * (vInside > .5 ? .04 : 1.); vec2 o = uWind.xy * (sin(t + ph + dot(i0.xz, vec2(.21, .17))) * .5 + .35 + .25 * sin(t * 2.7 + ph * 1.7)) + vec2(sin(t * 3.9 + ph * 3.), cos(t * 4.7 + ph * 2.)) * .22; vec3 q = rot * p; q.xz += o * b; q.y -= dot(o, o) * b * .25; wp = q; vSway = length(o) * b; }
-  #else
+${desk ? '' : `  #else
   wp = rot * p;
-  #endif
+`}  #endif
   n = rot * n; wp += vec3(i0.x, i0.y, i0.z); vLoc = wp; if (level >= 0) wp.y += uLevelY[level];
   float away = distance(vec3(i0.x, i0.y + (level >= 0 ? uLevelY[level] : 0.), i0.z), uCamPos), dist = away * i2.w * (vInside > .5 && level >= 0 ? uLevelLod[level] : 1.); // LOD cross-fade: two neighbouring LODs are drawn with complementary dither masks (instancer.js uses the same distance)
 #ifndef LITE /* phones: the list holds one level of detail per thing */
@@ -108,9 +113,12 @@ void main() {
 #endif
 #ifdef VOLUME
   bool probes = vInside > .3, roof = !probes && level == 11; // parts with a lightmap do not need them. What stands on the roof terrace takes the light of its lamps from them, sky and sun come from outdoorLight(); balconies: balcony.glsl.js, which knows whose lamps are on
-#if defined(LIGHTMAP) && !defined(LITE) /* phones want to know where the light comes from there too (lite.glsl.js) */
+${desk ? `  int has = int(uObj.w); if ((has & ${HAS.probes}) == 0) probes = roof = false;
+#ifdef LIGHTMAP
+  if ((has & ${HAS.map}) != 0 && uv1.x < .9999) probes = false;
+#endif` : `#if defined(LIGHTMAP) && !defined(LITE) /* phones want to know where the light comes from there too (lite.glsl.js) */
   if (uv1.x < .9999) probes = false;
-#endif
+#endif`}
   float day = roof ? 0. : 1.;
 #ifdef INSTANCED
   // the probes were baked in empty rooms, and what stands in a room swallows daylight: path traced with and without furniture (4 rooms, 3 hours) table tops get .84 to .89 of it, sides of furniture .74 to .84. The lamps hang above, their light stays the same
@@ -130,3 +138,4 @@ void main() {
   if ((flags & 2) != 0) gl_Position = vec4(2., 2., 2., 1.); // hidden office
 }
 `;
+export const UBER_VERTEX = text(false), /** computers */ UBER_VERTEX_DESK = text(true);

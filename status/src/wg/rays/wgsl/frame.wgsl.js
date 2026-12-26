@@ -7,7 +7,7 @@ const gain = get => Math.min(Math.max(get('uExposure') || 1, 1e-6), 1e6);
 export const FRAME = [
   // written by the code (index.js). size: full picture, picture of the rays · walk: roots of the static hierarchy and of the top level, most cells per ray, big pixels per small one and side
   // far: how far a ray goes (m) · gain: exposure of the picture, dim: 1 / gain · tiles: how many of 8 x 8 small pixels · soft: size of the picture that rough surfaces are blurred in · sign: row of the material whose lit back stands in front of panes · most: how long the average may get (code of settle)
-  // turn: number of the frame, share of the small pixels that get a ray (0 all, 1 half, 2 a quarter), 1 = the camera rests, 1 = there is a last picture
+  // turn: number of the frame, share of the small pixels that get a ray (0 all, 1 half, 2 a quarter), frames since the camera moved (up to 255), 1 = there is a last picture
   ['size', 'vec4u', null], ['walk', 'vec4u', null], ['turn', 'vec4u', null],
   // way through the place (x, y) of the picture (-1 ... 1), 1 m along the axis of view: eye + eyeX * x + eyeY * y, for the grid of the main pass, which is shifted by `jit` within a pixel; the same for the last picture, unshifted
   ['eye', 'vec3f', null], ['far', 'f32', null], ['eyeX', 'vec3f', null], ['tiles', 'u32', null], ['eyeY', 'vec3f', null], ['sign', 'u32', null], ['wasEye', 'vec3f', null], ['most', 'u32', null], ['wasX', 'vec3f', null], ['gain', 'f32', get => gain(get)], ['wasY', 'vec3f', null], ['dim', 'f32', get => 1 / gain(get)], ['wasCam', 'vec3f', null], ['soft', 'vec2u', null],

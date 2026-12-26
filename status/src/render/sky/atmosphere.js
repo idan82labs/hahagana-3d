@@ -12,7 +12,7 @@ export function createAtmosphere(renderer, extra) {
   const U = { uTransLut: { value: trans.texture }, uMsLut: { value: ms }, uSunY: { value: 1 }, uScale: { value: 1 }, uLayer: { value: 0 }, uSlice: { value: 0 }, ...extra };
   const mt = pass('transmittance', TRANS_FS), mv = pass('view', SKYVIEW_FS, U), ma = pass('aerial', AERIAL_FS, U); draw(renderer, mt, trans); mt.dispose();
   return {
-    uniforms: U, viewTexture: view.texture, aerialTexture: aerial.texture,
+    uniforms: U, viewTexture: view.texture, aerialTexture: aerial.texture, passes: [mv, ma],
     /** elevation in degrees (apparent), scale = pre-exposure of the sky-view table; slices [from, to) of the aerial volume */
     update(el, scale, { layers = [0, 1, 2, 3, 4], from = 0, to = AERIAL.nz } = {}) {
       U.uSunY.value = Math.sin(el * Math.PI / 180); U.uScale.value = scale; for (const l of layers) { U.uLayer.value = l; draw(renderer, mv, view, l); }
