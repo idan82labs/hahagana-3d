@@ -1,6 +1,6 @@
 // Nearest hit in the hierarchies that the Rust engine builds (engine/crates/rt-wasm: cells.rs has the bits, trace.rs the same walk on the processor, src/rt/trace.glsl.js the one in WebGL).
 // A cell is 32 bytes: a node with four boxes, two triangles or an instance. Everything of a cell lies side by side, so a step costs one read of a cache line.
-//   walk({ name, stack, loop: 'if' | 'while' | 'both', shared, sort, count })  -> text of `fn name(ro: vec3f, rd: vec3f, tmax: f32, near: f32) -> Found`; needs `cells` and `F` (Frame: grid, walk); LEAVES has the holes in crowns
+//   walk({ name, stack, loop: 'if' | 'flat' | 'while' | 'both', turns, shared, sort, bare, fixed, count, sign })  -> text of `fn name(ro: vec3f, rd: vec3f, tmax: f32, skip: f32) -> Found`; needs `cells` and `F` (Frame: grid, walk); LEAVES has the holes in crowns. sign: triangles of the material F.sign are not there for the first `skip` m
 //   groundWay(ro, rd, tmax) -> way to the ground (height field, src/rt/ground.js) or -1; needs `height`, `lin`
 
 export const CELLS = /* wgsl */`
@@ -13,6 +13,11 @@ fn local(o: vec3f, d: vec3f) -> Local {
   let l = length(d); let n = d / l; let s = select(1.0, -1.0, n.z < 0.0); let a = -1.0 / (s + n.z); let b = n.x * n.y * a; let e = select(vec3f(1e-7 * l), vec3f(-1e-7 * l), d < vec3f(0.0));
   return Local(o, 1.0 / select(d, e, abs(d) < abs(e)), vec3f(1.0 + s * n.x * n.x * a, s * b, -s * n.x), vec3f(b, s + n.y * n.y * a, -n.y), n / l);
 }
+/// the same ray with less to keep while it walks: the axes across it are made anew at every leaf, its direction comes from w
+struct Bare { o: vec3f, inv: vec3f, w: vec3f }
+struct Across { u: vec3f, v: vec3f }
+fn bare(o: vec3f, d: vec3f) -> Bare { let l = length(d); let e = select(vec3f(1e-7 * l), vec3f(-1e-7 * l), d < vec3f(0.0)); return Bare(o, 1.0 / select(d, e, abs(d) < abs(e)), d / (l * l)); }
+fn across(w: vec3f) -> Across { let n = normalize(w); let s = select(1.0, -1.0, n.z < 0.0); let a = -1.0 / (s + n.z); let b = n.x * n.y * a; return Across(vec3f(1.0 + s * n.x * n.x * a, s * b, -s * n.x), vec3f(b, s + n.y * n.y * a, -n.y)); }
 /// distance in 9 bits, rounded down: 16 octaves from 1/64 m to 1 km. On top of a stack entry it makes sorting and culling plain integer work
 fn coarse(t: f32) -> u32 { return min((bitcast<u32>(max(t, 0.015625)) - 0x3c800000u) >> 18u, 511u); }
 fn coarse4(t: vec4f) -> vec4u { return min((bitcast<vec4u>(max(t, vec4f(0.015625))) - vec4u(0x3c800000u)) >> vec4u(18u), vec4u(511u)); }
@@ -62,83 +67,92 @@ const NODE = sort => /* wgsl */`
       at = select(0u, e.x, e.x != NONE);`;
 
 // two triangles a b c, a c e: signed areas as seen along the ray
-const PAIR = /* wgsl */`
+const PAIR = (bare, sign) => /* wgsl */`${bare ? '\n      let q_ = across(r.w); let u_ = q_.u; let v_ = q_.v;' : '\n      let u_ = r.u; let v_ = r.v;'}
       let X = vec4f(A & vec4u(0xfffffu)) * 0.0625 - r.o.x; let Y = vec4f(B & vec4u(0xfffffu)) * 0.0625 - r.o.y; let Z = vec4f((A >> vec4u(20u)) | ((B >> vec4u(8u)) & vec4u(0xff000u))) * 0.0625 - r.o.z;
-      let U_ = X * r.u.x + Y * r.u.y + Z * r.u.z; let V_ = X * r.v.x + Y * r.v.y + Z * r.v.z; let W_ = X * r.w.x + Y * r.w.y + Z * r.w.z;
+      let U_ = X * u_.x + Y * u_.y + Z * u_.z; let V_ = X * v_.x + Y * v_.y + Z * v_.z; let W_ = X * r.w.x + Y * r.w.y + Z * r.w.z;
       let E = V_ * U_.yzwx - U_ * V_.yzwx; let ca = V_.z * U_.x - U_.z * V_.x; // ab bc ce ea
       let p = vec3f(E.y, ca, E.x); let q = vec3f(E.zw, -ca); let raw = vec2f(p.x + p.y + p.z, q.x + q.y + q.z); let fl = B.z >> 28u; // flags: 2 two-sided, 4 leaves, 8 glass
       let sg = select(vec2f(1.0), select(vec2f(1.0), vec2f(-1.0), raw < vec2f(0.0)), (fl & 2u) != 0u); let low = vec2f(min3(p * sg.x), min3(q * sg.y)); let t = vec2f(dot(p, W_.xyz), dot(q, W_.xzw)) / raw; let det = raw * sg;
-      let ok = (det > vec2f(0.0)) & (low >= -1e-6 * det) & (t > vec2f(near)) & (t < vec2f(best));
+      let ok = (det > vec2f(0.0)) & (low >= -1e-6 * det) & (t > vec2f(0.0)) & (t < vec2f(best));
       if ((fl & 8u) != 0u) { // panes are met from outside only; from inside the ray goes on, and the light behind them gets their tint
         if (raw.x < 0.0 && t.x > 0.0 && max3(p) <= 0.0) { pane = min(pane, t.x); }
         if (raw.y < 0.0 && t.y > 0.0 && max3(q) <= 0.0) { pane = min(pane, t.y); } }
       if (ok.x || ok.y) {
         let two = ok.y && !(ok.x && t.x <= t.y); let s = select(t.x, t.y, two);
-        if ((fl & 4u) == 0u || !hole(r.o + d * s, 1.0 / length(r.w), s)) { best = s; prim = (at & 0xfffffu) * 2u + select(0u, 1u, two); inst = now; wt = select(p.yz * sg.x / det.x, q.yz * sg.y / det.y, two); }
+        ${sign ? 'let k_ = B >> vec4u(28u); let m_ = k_.x | (k_.y << 4u) | (k_.z << 8u) | (k_.w << 12u); ' : ''}if (((fl & 4u) == 0u || !hole(r.o + ${bare ? 'r.w * (s / dot(r.w, r.w))' : 'd * s'}, 1.0 / length(r.w), s))${sign ? ' && !(s < skip && ((m_ & 511u) | ((m_ >> 15u) << 9u)) == F.sign)' : ''}) { best = s; prim = (at & 0xfffffu) * 2u + select(0u, 1u, two); inst = now; wt = select(p.yz * sg.x / det.x, q.yz * sg.y / det.y, two); }
       }`;
 
-const ENTER = /* wgsl */`
+const ENTER = bare => /* wgsl */`
       let a = bitcast<vec4f>(A); let y = bitcast<vec2f>(B.xy);
-      o = vec3f(a.x * ro.x + a.y * ro.z + a.z, y.x * ro.y + y.y, a.x * ro.z - a.y * ro.x + a.w); d = vec3f(a.x * rd.x + a.y * rd.z, y.x * rd.y, a.x * rd.z - a.y * rd.x);
-      now = at & 0xfffffu; level = sp; at = B.z; r = local(o, d);`;
+      ${bare ? 'let ' : ''}o = vec3f(a.x * ro.x + a.y * ro.z + a.z, y.x * ro.y + y.y, a.x * ro.z - a.y * ro.x + a.w); ${bare ? 'let ' : ''}d = vec3f(a.x * rd.x + a.y * rd.z, y.x * rd.y, a.x * rd.z - a.y * rd.x);
+      now = at & 0xfffffu; level = sp; at = B.z; r = ${bare ? 'bare' : 'local'}(o, d);`;
 
-const POP = /* wgsl */`
+const WORLD = bare => (bare ? 'r = bare((ro - G.xyz) * G.w, rd * G.w);' : 'o = (ro - G.xyz) * G.w; d = rd * G.w; r = local(o, d);');
+const POP = bare => /* wgsl */`
       loop { // the next entry that does not lie behind the hit; below "level" the entries belong to the world again
-        if (sp == level) { level = OUT; now = 0u; o = (ro - G.xyz) * G.w; d = rd * G.w; r = local(o, d); }
+        if (sp == level) { level = OUT; now = 0u; ${WORLD(bare)} }
         if (sp == 0u) { break; }
         sp--; let e = LOAD; if ((e >> 23u) <= coarse(best)) { at = e; break; }
       }`;
-const START = /* wgsl */`at = F.walk.y; if (at == 0u) { at = F.walk.x; } else if (F.walk.x != 0u) { STORE(F.walk.x); sp = 1u; }`;
+/** where a ray begins. fixed: the world that stands comes first, then what is placed in it and moves */
+const START = fixed => { const [a, b] = fixed ? ['F.walk.x', 'F.walk.y'] : ['F.walk.y', 'F.walk.x']; return `at = ${a}; if (at == 0u) { at = ${b}; } else if (${b} != 0u) { STORE(${b}); sp = 1u; }`; };
 
 /** stack entries: the index is masked where the size is a power of two, then the compilers leave out their own check. shared: the stack lies in the memory of the group (needs `lane`, the number of the ray in it), otherwise every ray has its own */
 function own(text, stack, shared) { const i = Number.isInteger(Math.log2(stack)) ? `(sp & ${stack - 1}u)` : 'sp', at = shared ? `stacks[lane * ${stack}u + ${i}]` : `stack[${i}]`; return text.replace(/STORE\((.*?)\);/g, `${at} = $1;`).replace(/LOAD/g, at).replace(/STACK/g, `${stack}u`); }
 /** 'while': all rays go down until each of them has triangles in front of it (or is done), then the triangles of the whole leaf */
-const phases = (tick, sort) => /* wgsl */`
+const phases = (tick, sort, bare, sign) => /* wgsl */`
     while (((at >> 20u) & 7u) > 5u && i < F.walk.z) {
       let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; i++;
-      if (((at >> 20u) & 7u) == 7u) { ${NODE(sort)} ${tick('x')} } else { ${ENTER} ${tick('z')} }
-      if (at == 0u) { ${POP} }
+      if (((at >> 20u) & 7u) == 7u) { ${NODE(sort)} ${tick('x')} } else { ${ENTER(bare)} ${tick('z')} }
+      if (at == 0u) { ${POP(bare)} }
     }
     while (((at >> 20u) & 7u) - 1u < 5u) {
       let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; i++;
-      ${PAIR} ${tick('y')}
-      if (((at >> 20u) & 7u) == 1u) { at = 0u; ${POP} break; } at -= 0xfffffu;
+      ${PAIR(bare, sign)} ${tick('y')}
+      if (((at >> 20u) & 7u) == 1u) { at = 0u; ${POP(bare)} break; } at -= 0xfffffu;
     }`;
 /** 'if': every ray does one step of its own kind per turn. The fastest on Apple M1 (55 against 42 million rays/s for a facade, 25 against 18 in a lobby) */
-const single = (tick, sort) => /* wgsl */`
+const STEP = (tick, sort, bare, sign) => /* wgsl */`
     let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; let kind = (at >> 20u) & 7u; i++;
-    if (kind == 7u) { ${NODE(sort)} ${tick('x')} } else if (kind == 6u) { ${ENTER} ${tick('z')} } else { ${PAIR} ${tick('y')} at = select(0u, at - 0xfffffu, kind > 1u); }
-    if (at == 0u) { ${POP} }`;
+    if (kind == 7u) { ${NODE(sort)} ${tick('x')} } else if (kind == 6u) { ${ENTER(bare)} ${tick('z')} } else { ${PAIR(bare, sign)} ${tick('y')} at = select(0u, at - 0xfffffu, kind > 1u); }`;
+const single = (tick, sort, bare, sign) => `${STEP(tick, sort, bare, sign)}
+    if (at == 0u) { ${POP(bare)} }`;
+/** 'flat': no loop inside the loop, a turn takes one entry from the stack at most */
+const flat = (tick, sort, bare, sign) => /* wgsl */`
+    if (at == 0u) { if (sp == level) { level = OUT; now = 0u; ${WORLD(bare)} } if (sp == 0u) { break; } sp--; let e = LOAD; at = select(0u, e, (e >> 23u) <= coarse(best)); }
+    if (at != 0u) { ${STEP(tick, sort, bare, sign)} }`;
 /** 'both': a node, and if there are triangles behind it, these in the same turn */
-const both = (tick, sort) => /* wgsl */`
+const both = (tick, sort, bare, sign) => /* wgsl */`
     if (((at >> 20u) & 7u) == 7u) { let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; i++; ${NODE(sort)} ${tick('x')} }
-    let kind = (at >> 20u) & 7u; if (kind != 0u && kind != 7u) { let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; i++; if (kind == 6u) { ${ENTER} ${tick('z')} } else { ${PAIR} ${tick('y')} at = select(0u, at - 0xfffffu, kind > 1u); } }
-    if (at == 0u) { ${POP} }`;
-const TURN = { while: phases, if: single, both };
-export function walk({ name = 'walk', stack = 32, loop = 'if', count = false, shared = 0, sort = true } = {}) {
+    let kind = (at >> 20u) & 7u; if (kind != 0u && kind != 7u) { let c = 2u * (at & 0xfffffu); let A = cells[c]; let B = cells[c + 1u]; i++; if (kind == 6u) { ${ENTER(bare)} ${tick('z')} } else { ${PAIR(bare, sign)} ${tick('y')} at = select(0u, at - 0xfffffu, kind > 1u); } }
+    if (at == 0u) { ${POP(bare)} }`;
+const TURN = { while: phases, if: single, both, flat };
+/** turns: how often the text of a turn is written into the loop. WebKit counts the turns of every loop in slow memory */
+const often = (text, turns) => (turns > 1 ? `{${text}\n    }${` if (at != 0u) {${text}\n    }`.repeat(turns - 1)}` : text);
+export function walk({ name = 'walk', stack = 32, loop = 'if', count = false, shared = 0, sort = true, bare = false, fixed = false, turns = 1, sign = false } = {}) {
   const tick = k => (count ? `counts.${k}++;` : '');
   return own(/* wgsl */`${shared ? `var<workgroup> stacks: array<u32, ${stack * shared}>;` : ''}
-fn ${name}(ro: vec3f, rd: vec3f, tmax: f32, near: f32${shared ? ', lane: u32' : ''}${count ? ', tally: ptr<function, vec4u>' : ''}) -> Found {
+fn ${name}(ro: vec3f, rd: vec3f, tmax: f32, skip: f32${shared ? ', lane: u32' : ''}${count ? ', tally: ptr<function, vec4u>' : ''}) -> Found {
   ${shared ? '' : `var stack: array<u32, ${stack}>;`} var sp = 0u; let G = F.grid; const OUT = 0xffffu; ${count ? 'var counts = vec4u(0u);' : ''}
-  var best = tmax; var prim = NONE; var inst = 0u; var wt = vec2f(0.0); var pane = FAR; var at = 0u; ${START}
-  var now = 0u; var level = OUT; var o = (ro - G.xyz) * G.w; var d = rd * G.w; var r = local(o, d); var i = 0u;
-  while (at != 0u && i < F.walk.z) {${TURN[loop](tick, sort)}
+  var best = tmax; var prim = NONE; var inst = 0u; var wt = vec2f(0.0); var pane = FAR; var at = 0u; ${START(fixed)}
+  var now = 0u; var level = OUT; ${bare ? 'var r = bare((ro - G.xyz) * G.w, rd * G.w);' : 'var o = (ro - G.xyz) * G.w; var d = rd * G.w; var r = local(o, d);'} var i = 0u;
+  while (${loop === 'flat' ? '' : 'at != 0u && '}i < F.walk.z) {${often(TURN[loop](tick, sort, bare, sign), loop === 'flat' ? 1 : turns)}
   }
   ${count ? '*tally = counts;' : ''}
   return Found(best, prim, inst, wt, pane);
 }`, stack, shared);
 }
-/** The same walk in a loop over all rays: whoever is done takes the next ray of the list while the others of its group go on. Text of a whole entry point; begin: `ro`, `rd`, tmax from the number `ray`, end: what to do with the hit, total: how many rays there are */
-export function persistent({ stack = 32, sort = true, wg = 64, turn = 'if', begin, end, total }) {
+/** The same walk in a loop over all rays: whoever is done takes the next ray of the list while the others of its group go on. Text of a whole entry point; begin: `ro`, `rd`, tmax (and skip) from the number `ray`, end: what to do with the hit, total: how many rays there are */
+export function persistent({ stack = 32, sort = true, wg = 64, turn = 'if', bare = false, fixed = false, sign = false, begin, end, total }) {
   return own(/* wgsl */`
 @compute @workgroup_size(${wg}) fn main() {
-  var stack: array<u32, ${stack}>; var sp = 0u; let G = F.grid; const OUT = 0xffffu; const near = 0.0; var ro: vec3f; var rd: vec3f; var g = -1.0; let total = ${total};
-  var best = 0.0; var prim = NONE; var inst = 0u; var wt = vec2f(0.0); var pane = FAR; var at = 0u; var now = 0u; var level = OUT; var o: vec3f; var d: vec3f; var r: Local; var i = 0u; var ray = NONE; var place = 0u;
+  var stack: array<u32, ${stack}>; var sp = 0u; let G = F.grid; const OUT = 0xffffu; var skip = 0.0; var ro: vec3f; var rd: vec3f; var g = -1.0; let total = ${total};
+  var best = 0.0; var prim = NONE; var inst = 0u; var wt = vec2f(0.0); var pane = FAR; var at = 0u; var now = 0u; var level = OUT; ${bare ? 'var r: Bare;' : 'var o: vec3f; var d: vec3f; var r: Local;'} var i = 0u; var ray = NONE; var place = 0u;
   loop {
     if (at == 0u || i >= F.walk.z) {
       if (ray != NONE) { ${end} } ray = atomicAdd(&next, 1u); if (ray >= total) { break; }
-      ${begin} prim = NONE; inst = 0u; wt = vec2f(0.0); pane = FAR; at = 0u; sp = 0u; now = 0u; level = OUT; i = 0u; o = (ro - G.xyz) * G.w; d = rd * G.w; r = local(o, d); ${START}
-    }${TURN[turn](() => '', sort)}
+      ${begin} prim = NONE; inst = 0u; wt = vec2f(0.0); pane = FAR; at = 0u; sp = 0u; now = 0u; level = OUT; i = 0u; ${WORLD(bare)} ${START(fixed)}
+    }${TURN[turn](() => '', sort, bare, sign)}
   }
 }`, stack, 0);
 }

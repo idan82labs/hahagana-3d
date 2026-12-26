@@ -8,7 +8,10 @@ export const TIERS = {
 };
 const nav = typeof navigator === 'undefined' ? {} : navigator, Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
 /** phones and tablets: the system closes a page that needs too much memory, what lies on the graphics card included, so everything there has a budget. ?lean=1 | 0 for tests */
-export const lean = Q?.has('lean') ? Q.get('lean') !== '0' : /Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent || '') || (nav.maxTouchPoints > 2 && /Mac/.test(nav.platform || ''));
+const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent || '') || (nav.maxTouchPoints > 2 && /Mac/.test(nav.platform || ''));
+/** Safari and every other browser on an iPhone or iPad */ export const webkit = /AppleWebKit/.test(nav.userAgent || '') && !/Chrom|Edg|Android/.test(nav.userAgent);
+/** Safari on a Mac gets the phone's version too, with more pixels: the computer's took 11 GB there while its shaders were being built, and the system closed the page after a minute (Safari 27.2 on an M1, 26 December 2026) */
+export const lean = Q?.has('lean') ? Q.get('lean') !== '0' : phone || webkit;
 /** phones: the short renderer (one pass over the scene, render/glsl/lite.glsl.js). ?lite=0: the one of the computer, for comparisons */
 export const lite = lean && Q?.get('lite') !== '0';
 // Phones have two tiers. `medium` is where every visit begins: made for an iPhone 15 and later (6 GB and more), where a page may take 1.5 to 2 GB. Colours in 1024 px, the pixels of the screen and the shaders of the computer;
@@ -21,6 +24,7 @@ if (lean) {
   for (const n of ['high', 'ultra']) delete TIERS[n]; Object.assign(TIERS.low, LEAN, { px: 1.3, start: .75, css: .6, shadow: 1024, cascades: 2, texSize: 512, lmHi: 512 });
   Object.assign(TIERS.medium, LEAN, { px: 2.6, start: 1.2, css: 1.2, shadow: 1536, cascades: 4, gtao: .5, texSize: 1024, lmHi: 1024, foliage: .75, far: .75, lod: 1.4 });
   if (lite) { Object.assign(TIERS.low, { start: 1.3, css: 1 }); Object.assign(TIERS.medium, { start: 2.6, css: 1.5, gtao: 0 }); SNUG.start = 1.9; LIGHTEST.start = .8; } // the short renderer: every pixel of the screen from the start, and no pass for the occlusion
+  if (webkit && !phone) { Object.assign(TIERS.low, { px: 2.6, start: 2.2 }); Object.assign(TIERS.medium, { px: 5, start: 5 }); } // a Mac: larger windows, and memory for them
 }
 /** this visit has to do with less memory, because one before was broken off: SNUG and coarse models, everything else stays. Settled before the first module is loaded, so it counts as a constant in there, like the next one */ export let snug = false;
 /** … with much less, after two of them: half-size maps, no people, no `medium` */ export let tight = false;
@@ -31,7 +35,6 @@ export const coarse = path => snug || (lean && /^assets\/(plants|street)\/|\/(ya
 /** Apple's shader compiler (iPhone, iPad and Mac, in Safari as in Chrome): with its fast arithmetic light-coloured surfaces came out white (seen in Apple's simulator, December 2026). Safari and Chrome turn it off for every program that asks
  *  "is this a number" (ANGLE, ProgramExecutableMtl.mm: hasIsnanOrIsinf), so the surface shader does (EXACT in render/glsl/uber.glsl.js). ?exact=1 | 0 for tests */
 export function exactMath(gl) { return Q?.has('exact') ? Q.get('exact') !== '0' : apple(gl); }
-/** Safari and every other browser on an iPhone or iPad */ export const webkit = /AppleWebKit/.test(nav.userAgent || '') && !/Chrom|Edg|Android/.test(nav.userAgent);
 /** iPhone, iPad or Mac, in every browser */
 export function apple(gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); return /Apple|Metal/i.test(`${gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`) || /iPhone|iPad|iPod|Macintosh/.test(nav.userAgent || ''); }
 /** what the browser tells about the graphics card */

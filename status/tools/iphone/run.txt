@@ -1,9 +1,7 @@
-# one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 21: why Safari lost the 3D view by day (WebGL). Every job opens the page several times (once=1, next=…); a visit that breaks off is noted and the next one follows. A: the release, then only the old way to take the picture.
-# B: without the ladder, then all rungs (other canvas, lists, shadows) without a copy of the canvas, then everything as in round 17 (copy, old picture, no limit for the pictures under way). C: all rungs with the copy (cover()), then the computer version as Macs get it
-A release, then old picture | wg=0&lean=1&once=1&trace=1&steps=2&hands=low,ultra,auto&views=dusk,day,street,lobby,floor4&next=ladder:0;old:1;steps:;hands:;views:dusk,day,street | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 540 --limit 540 | macos-15
-B no ladder, all rungs, as round 17 | wg=0&lean=1&once=1&trace=1&ladder=0&views=dusk,day&next=ladder:all;cover:0;steps:2;views:dusk,day,street&next=cover:1;old:1;pace:0;steps:;q:medium | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 540 --limit 540 | macos-15
-C all rungs with copy, then computer | wg=0&lean=1&once=1&trace=1&ladder=all&cover=1&steps=2&views=dusk,day,street&next=lean:0;ladder:;cover:;steps:1 | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 540 --limit 540 | macos-15
-# WebGPU in Safari: surfaces near the camera were black in round 20. Which levels of the material textures never arrived, and which way of writing them helps? In the app, and on a page that does nothing else
-levels in Safari | wg=2&wgrec=1&lean=1&q=medium&ladder=0&views=dusk,office,cafe&levels=dusk | --mac --spy jpeg.js,levels.js,tour.js --walk walk_none.json --seconds 540 --limit 540 | macos-26
-textures in Safari | | --mac --page tex.html --spy jpeg.js --walk walk_none.json --seconds 400 --limit 400 | macos-26
+# Which measurements run on GitHub's Macs when this file changes (.github/workflows/status-iphone.yml): name | parameters of the page | options of measure.mjs | kind of Mac (macos-26 if left out)
+# Safari's two ways of writing a texture on one texture by turns: what is lost, and is everything there when only the card writes?
+textures by turns in Safari | | --mac --page tex.html --spy jpeg.js --walk walk_none.json --seconds 300 --limit 300 | macos-26
+# our rays kernel by kernel: 15 ways to write the walk, the light, whole frames, 16 against 32 bits
+rays kernels in Chrome | rt=1&q=medium&benchviews=facade,lobby | --chrome --spy ../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-15
+# the computer version in Chrome on a Mac: does it hold, how much memory does it take, how fast is it?
+computer version in Chrome | lean=0&once=1&trace=1&views=dusk,day,street,lobby,office | --chrome --spy jpeg.js,tour.js --walk walk_none.json --size 1280x720x2 --limit 800 | macos-15
