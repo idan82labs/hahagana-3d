@@ -25,6 +25,14 @@ function live(text) { const P = parts(text), F = new Map(), on = new Set(), todo
 /** `x[…]` with any brackets inside -> `x[…]<tail>` */
 function indexed(text, name, tail) { const re = new RegExp(`\\b${name}\\s*\\[`, 'g'); let out = '', at = 0, m; while ((m = re.exec(text))) { let i = re.lastIndex, d = 1; while (d) { const c = text[i++]; if (c === '[') d++; else if (c === ']') d--; } out += text.slice(at, i) + tail; at = i; re.lastIndex = i; } return out + text.slice(at); }
 
+/** after `mediump`: SPIR-V takes 16-bit numbers for the place of a look-up, WGSL only 32 bits. Every look-up is a statement of its own in the text of naga */
+function wide(t) {
+  if (!/\bf16\b/.test(t)) return t; const kind = new Map([...t.matchAll(/^var (\w+): (texture_\w+)/gm)].map(m => [m[1], m[2]])), re = /\btexture(Sample|Gather)(\w*)\(/g; let out = '', at = 0;
+  for (let m; (m = re.exec(t));) { const args = []; let i = re.lastIndex, from = i, d = 0; for (;; i++) { const c = t[i]; if (c === '(' || c === '[') d++; else if ((c === ')' || c === ']') && d--) continue; if (d < 0 || (c === ',' && !d)) { args.push(t.slice(from, i).trim()); from = i + 1; if (d < 0) break; } }
+    const k = kind.has(args[0]) ? 0 : 1, T = kind.get(args[k]); if (!T) continue; const v = `vec${/3d|cube/.test(T) ? 3 : 2}<f32>`, more = k + 3 + /array/.test(T), put = (n, type) => { if (!/^-?[\d.]+f$/.test(args[n])) args[n] = `${type}(${args[n]})`; };
+    put(k + 2, v); if (/Grad/.test(m[2])) { put(more, v); put(more + 1, v); } else if (/Bias|Compare/.test(m[2]) || (/Level/.test(m[2]) && !/depth/.test(T))) put(more, 'f32'); out += t.slice(at, re.lastIndex) + args.join(', '); at = re.lastIndex = i; }
+  return out + t.slice(at);
+}
 /** functions with a sampler among their parameters -> a copy for every sampler they are called with: Vulkan has no sampler that is texture and filter in one as a parameter */
 function unsampled(text) {
   for (let round = 0; round < 20; round++) {
@@ -65,7 +73,7 @@ let tmp; export function translate({ name, v, f }) {
   const W = {}; for (const [stage, t] of [['vert', V], ['frag', F]]) { const p = file('.' + stage), full = D + t; fs.writeFileSync(p, full); const r = run(TOOLS.glslang, ['-V', '--target-env', 'vulkan1.0', '-o', p + '.spv', p]);
     if (!r.ok) { const L = full.split('\n'); fail('glslang ' + stage, r.text.split('\n').filter(l => /ERROR/.test(l)).slice(0, 4).map(l => { const q = /:(\d+):/.exec(l); return l.replace(/^.*?:(\d+):/, '$1:') + (q ? ' | ' + (L[q[1] - 1] || '').trim().slice(0, 200) : ''); }).join('\n   ')); }
     if (/\bmediump\b/.test(full)) { const o = run(TOOLS.opt, [...HALF, p + '.spv', '-o', p + '.spv']); if (!o.ok) fail('spirv-opt ' + stage, o.text.slice(0, 500)); }
-    const w = run(TOOLS.naga, [p + '.spv', p + '.wgsl']); if (!w.ok) fail('naga ' + stage, w.text.slice(0, 700)); W[stage] = fs.readFileSync(p + '.wgsl', 'utf8').replace(/^\s+/gm, ''); }
+    const w = run(TOOLS.naga, [p + '.spv', p + '.wgsl']); if (!w.ok) fail('naga ' + stage, w.text.slice(0, 700)); W[stage] = wide(fs.readFileSync(p + '.wgsl', 'utf8').replace(/^\s+/gm, '')); }
   // 5. what the layer changes when it knows the arrays, the kind of depth and whether the target is the canvas: the head of the vertex stage and its last word on the position
   const m = /@vertex\s*\nfn main\((.*)\) -> (VertexOutput|@builtin\(position\)(?: @invariant)? vec4<f32>) \{\n/.exec(W.vert) || fail('naga', 'entry point'), args = m[1].split(/,\s*(?=@)/).filter(Boolean), at = args.filter(x => x.startsWith('@location')).map(x => /^@location\((\d+)\)(?: @interpolate\(\w+\))? (\w+): (.+)$/.exec(x).slice(1)), built = args.filter(x => x.startsWith('@builtin'));
   const y = /let (\w+) = (\w+(?:\.\w+)*)\.y;\n\2\.y = -\(\1\);\n/.exec(W.vert) || fail('naga', 'turned y'), tail = W.vert.slice(m.index + m[0].length), cut = tail.indexOf(y[0]);
