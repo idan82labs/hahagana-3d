@@ -13,8 +13,8 @@ const SMALL = /(ac|boiler_\d|dish|tank|spot|uplight|groundcover_\w|lawn_tuft_\w|
 const TIER = { low: 0, medium: 1, high: 2, ultra: 3 };
 
 export async function create(ctx) {
-  const { assets, materials, instancer, scene, pipeline } = ctx, queue = ctx.building?.queue, parts = new Map(), handles = new Map(), missing = [], late = [], lean = !!ctx.quality?.lean; let tier = TIER[ctx.quality.name] ?? 2, traffic = null; if (lean) useCard(ctx);
-  const work = (name, prio, run) => (queue ? queue.add(run, { name, prio: 6 + prio }) : Promise.resolve().then(() => { const it = run(); if (it?.next) for (; !it.next().done;); }));
+  const { assets, materials, instancer, scene, pipeline } = ctx, queue = ctx.building?.queue, parts = new Map(), handles = new Map(), missing = [], late = [], lean = !!ctx.quality?.lean; let tier = TIER[ctx.quality.name] ?? 2, traffic = null, ground = false; if (lean) useCard(ctx);
+  const work = (name, prio, run) => (queue ? queue.add(run, { name, prio: prio ? 6 + prio : .5 /* the ground: right after the envelope of the house, before its rooms */ }) : Promise.resolve().then(() => { const it = run(); if (it?.next) for (; !it.next().done;); }));
 
   async function model([name, prio, cast, cells, lo]) {
     let g; for (const file of lo && /^(low|medium)$/.test(ctx.quality.name) ? [`${name}_lo`, name] : [name]) if (!g) try { g = await assets.glb(`assets/geo/${file}.glb`, { near: () => prio / 8 }); } catch (e) { if (e.status === 404) missing.push(file); else ctx.report(file, e); }
@@ -34,10 +34,10 @@ export async function create(ctx) {
     const h = handles.get('site_street')?.[0]; if (h?.ready && !ctx.deterministic) { t.lit = false; Promise.race([h.ready, new Promise(r => setTimeout(r, 20000))]).then(() => { t.lit = true; }); }
   }
   const lists = new Map(LISTS.map(q => [q[0], list(q)])), cars = lists.get('site_street').then(street).catch(e => ctx.report('traffic', e));
-  const all = Promise.all([...MODELS.map(model), ...lists.values(), cars]).then(() => { pipeline?.invalidateShadows?.(); ctx.emit('site'); });
+  const all = Promise.all([...MODELS.map((m, i) => model(m).finally(() => { if (!i) ground = true; })), ...lists.values(), cars]).then(() => { pipeline?.invalidateShadows?.(); ctx.emit('site'); });
   assets.track('world:site', () => all.catch(e => ctx.report('site', e)));
   return {
-    ready: all, parts, handles, missing, get traffic() { return traffic; },
+    ready: all, parts, handles, missing, get traffic() { return traffic; }, /** the ground stands, or its file failed: the loading screen waits for it (main.js) */ get ground() { return ground; },
     update(dt) { const q = TIER[ctx.quality.name] ?? 2; if (q !== tier) { tier = q; for (const [h, t] of late) h.setVisible(tier >= t); }
       if (traffic) try { traffic.update(dt); } catch (e) { ctx.report('traffic', e); traffic.stop(); traffic = null; } }, // without traffic everything else goes on
   };

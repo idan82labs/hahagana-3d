@@ -70,7 +70,7 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
       const who = { n: 0, still: [] }, drop = () => { if (cache.get(key) === q) cache.delete(key); }; q = track(key, async () => {
         const I = index && await index, hi = p.replace(/\.glb$/, '.hi.glb'), list = whole && !coarse(p) && I?.files[hi] ? [p, hi] : [p], k = I?.packs[I.files[p]?.[0]], now = k?.prio <= FIRST, bufs = new Set(); if (I && !k && !I.loose.includes(p)) throw Object.assign(new Error(`404 ${p}`), { status: 404 }); urgent += now; let all = null, kept = false, t = null;
         try {
-          t = await gate.enter(list.reduce((s, n) => s + Math.max(65536, (I?.files[n]?.[2] ?? 2e5) * (whole ? 5 : 8)), 0), order(k, soon), I?.files[p]?.[0]); let size = 0; if (who.still.every(f => f && !f())) throw Object.assign(new Error(`${p} is not wanted any more`), { skipped: true });
+          t = await gate.enter(list.reduce((s, n) => s + Math.max(65536, (I?.files[n]?.[2] ?? 2e5) * (whole ? 5 : 8)), 0), order(k, soon), I?.files[p]?.[0], !whole /* the instancer puts it on the graphics card with a picture */); let size = 0; if (who.still.every(f => f && !f())) throw Object.assign(new Error(`${p} is not wanted any more`), { skipped: true });
           for (const n of list) { const b = await (await raw(n)).arrayBuffer(); size += needs(b, !whole); await t.settle(size); const g = await parsed(b, n); if (all) join(all.scene, g.scene); else all = g; }
         } catch (e) { t?.done(); throw e; } finally { urgent -= now; }
         all.scene.traverse(o => { if (o.isMesh) for (const a of [...Object.values(o.geometry.attributes), o.geometry.index]) if (a) bufs.add((a.data || a).array.buffer); });
