@@ -70,7 +70,7 @@ A third crash leaves .8 million pixels, textures of 256 px and no distance. Betw
 
 | Start in the same Safari | first visit | second visit |
 |---|---|---|
-| WebGPU | 25 s | 8 s |
+| WebGPU | 25 to 39 s | 8 to 10 s (nine in a row) |
 | WebGL | 28 s | not measured |
 
 The first visit is long because Safari builds every shader once; afterwards it keeps them. For about 15 s after the first opening the rest is built, and pictures come slowly meanwhile. That is measured on a virtual Mac with 3 cores; a phone builds shaders beside the drawing, but by how much that helps is not known.
@@ -158,7 +158,7 @@ What is simplified or could not be checked, most visible first.
 | Where | What | How much |
 |---|---|---|
 | Speed | frame rates are measured on Macs with an M1 only (virtual machines of GitHub), not on a real iPhone and not on a strong graphics card | the performance test is in the quality menu; one run on the device answers it |
-| Phone | tried in Safari on a virtual Mac and on a simulated iPhone, not on a real one; Safari 27.2 has ended its graphics process in some test runs, the page then starts again at the same view | a visit on a real iPhone, the performance test in the quality menu shows the numbers |
+| Phone | tried in Safari on a virtual Mac and on a simulated iPhone, not on a real one. Safari 27.2 ends its graphics process when one piece of work takes longer than three seconds; the page then starts again by itself at the same view | on the virtual Mac, just before release 32: ten visits in a row without it, the second visit of another test with it. The repair for that one, every large shader used for the first time alone, is in release 32 and has run in a simulated iPhone only, not in Safari on a Mac |
 | Offices with another layout | the light on walls and ceiling is computed for the furniture that is drawn in the plan; a room that is switched to another layout keeps it. On computers live rays replace it when the view rests, on phones it stays | brightness against a traced picture of the new room: executive .87 to .92, clinic .85 to .87, open plan .67 to .75, studio .64 to .80, empty shell .47 to .53 |
 | Outside by day | walls in the shade and balcony floors under open sky are darker than the path traced reference | walls 10 to 20 %, balcony floors 15 to 50 % |
 | Photo mode | light of the sky at blue hour weaker than in the live picture | about a third of it at 19:27 |
