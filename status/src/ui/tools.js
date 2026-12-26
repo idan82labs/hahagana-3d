@@ -7,6 +7,7 @@ import { buildCode, buildLink, read, show } from './share.js';
 import { RAYS, rayStats, gathered, cardOf } from './rays.js';
 import { benchGroup } from './benchmark.js';
 import { picture } from '../core/picture.js';
+import { phone, release } from '../core/version.js'; import { BASE } from '../core/guard.js';
 
 export function sectionPanel(app, S) {
   const { store, data } = app, L = data.levels.filter(l => l.id !== 'L11'), whole = L.length, idx = v => { const i = L.findIndex(l => l.id === v); return i < 0 ? whole : i; };
@@ -52,7 +53,7 @@ export function qualityPanel(app, S) {
     inner.hidden = !a.drawn || !a.canvas; if (!inner.hidden) scale.textContent = t('bench.of', { a: ltr(a.drawn.join(' × ')), b: ltr(a.canvas.join(' × ')) }); mark();
   }
   measure(); const id = setInterval(measure, 500); S.add(() => clearInterval(id));
-  return [list, heading(t('rays')), rays.el, about, ...(paths ? [heading(t('paths')), ctx.gpu.state !== 'none' && paths.el, light] : []), ...versionGroup(app), heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner), h('p.hint', null, t('q.hint')), ...benchGroup(app, S)];
+  return [list, heading(t('rays')), rays.el, about, ...(paths ? [heading(t('paths')), ctx.gpu.state !== 'none' && paths.el, light] : []), ...versionGroup(app), heading(t('q.measured')), wait, dl, h('dl.kv', null, card && h('div', null, h('dt', null, t('q.card')), card === 'soft' ? h('dd', null, t('q.soft')) : h('dd', { dir: 'ltr' }, card)), inner, release && h('div', null, h('dt', null, t('q.release')), h('dd', { dir: 'ltr' }, `${release}${ctx.quality?.lean ? ` · ${ctx.broke + (phone ? BASE : 0)}` : ''}`))), h('p.hint', null, t('q.hint')), ...benchGroup(app, S)];
 }
 
 const fileName = app => `STATUS${app.store.get('office') ? `-${app.store.get('office')}` : app.store.get('level') ? `-${app.store.get('level')}` : ''}-${clock(app.store.get('time')).replace(':', '')}.png`;

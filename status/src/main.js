@@ -17,6 +17,7 @@ const without = k => MODULES.splice(MODULES.findIndex(m => m[0] === k), 1);
 // The fast version (core/version.js) has no room for the ray hierarchy and what is built on it (with WebGPU it does: src/wg/rays); there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
 if (lean) { for (const k of ['rtfx', 'photo', 'gpu']) without(k); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
 const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);
+for (const k of (Q.get('without') || '').split(',')) if (MODULES.some(m => m[0] === k)) without(k); // ?without=people,far: what does a part cost? (tools/iphone/triage.js)
 const saved = k => { try { return localStorage.getItem(k); } catch { return null; } }; // storage can be blocked (embedded page, private window)
 const boot = document.getElementById('boot'), problems = (window.__PROBLEMS = []);
 const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.error(`[${k}]`, e?.stack || e); };

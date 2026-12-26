@@ -6,6 +6,7 @@
 // A card that turns out to be too slow after all: climb.js notices it, and the page starts once more as the fast version; the same when the 3D view is lost in the first minute of the full one (guard.js). Nothing goes back by itself.
 // Test: test/version.mjs   ?card=NAME: pretends that card, also on a Mac (NVIDIA: is measured)
 const KEY = 'status.version', FOUND = 30 * 864e5, PICKED = 180 * 864e5, nav = typeof navigator === 'undefined' ? {} : navigator, Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search), agent = nav.userAgent || '';
+/** name of the release (tools/release.mjs --name), '' during development: shown wherever a visitor reports a fault from */ export const release = globalThis.document?.documentElement?.dataset?.release || '';
 /** phones and tablets, also when they ask for the page of a computer: the system closes a page that needs too much memory, what lies on the graphics card included */
 export const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(agent) || (nav.maxTouchPoints > 2 && /Mac|Linux (arm|aarch)/.test(nav.platform || ''));
 /** Safari and every other browser on an iPhone or iPad */ export const webkit = /AppleWebKit/.test(agent) && !/Chrom|Edg|Android/.test(agent);

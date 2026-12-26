@@ -1,7 +1,7 @@
 // Interface of the STATUS model. create(ctx) fills #ui and returns { update, resize, toast, insets, link, act, state }.
 // Two stores drive everything: ctx.store (what the model shows, shared with all modules) and app.ui (what the interface shows).
 // Form factors: 'desk' = building strip, side panel, corner bar, sun dock; 'port' / 'land' = phones with tabs and sheets.
-import { createStore } from '../core/store.js';
+import { createStore } from '../core/store.js'; import { release } from '../core/version.js';
 import { h, scope, slot, clamp, reduced, trap, mem } from './dom.js';
 import { icon } from './icons.js';
 import { iconBtn, eyebrow } from './controls.js';
@@ -47,8 +47,9 @@ export async function create(ctx) {
   app.say = x => { live.textContent = ''; requestAnimationFrame(() => { live.textContent = x; }); };
   app.toast = (text, action, ms = 4200) => { const el = h('div.toast.field', null, h('span', null, text), action && h('button.txt', { type: 'button', onclick: () => { action.run(); drop(); } }, action.label)), drop = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }; toasts.replaceChildren(el); setTimeout(drop, action ? Math.max(7000, ms) : ms); };
   ctx.events.addEventListener('lost', () => app.toast(t('lost'), { label: t('lost.again'), run: () => ctx.again?.() }, 1e9)); // the graphics context went away again and again (core/guard.js)
-  if (ctx.ended?.rays) ctx.events.addEventListener('ready', () => app.toast(t('rays.gone', ctx.ended), null, 11000), { once: true }); // phones: only the live rays were too much (core/guard.js)
-  else if (ctx.broke) ctx.events.addEventListener('ready', () => app.toast(t(!ctx.ended ? 'light' : ctx.bare ? 'broke2' : 'broke', ctx.ended || {}), { label: t('light.full'), run: () => ctx.full?.() }, ctx.ended ? 11000 : 6000), { once: true }); // the system broke off this visit or an earlier one (core/guard.js)
+  const told = { ...ctx.ended, at: [release, ctx.ended?.at].filter(Boolean).join(', ') }; // with the name of the release: a picture of the notice is then a complete report
+  if (ctx.ended?.rays) ctx.events.addEventListener('ready', () => app.toast(t('rays.gone', told), null, 11000), { once: true }); // phones: only the live rays were too much (core/guard.js)
+  else if (ctx.broke) ctx.events.addEventListener('ready', () => app.toast(t(!ctx.ended ? 'light' : ctx.bare ? 'broke2' : 'broke', told), { label: t('light.full'), run: () => ctx.full?.() }, ctx.ended ? 11000 : 6000), { once: true }); // the system broke off this visit or an earlier one (core/guard.js)
   else if (ctx.version?.fast) ctx.events.addEventListener('ready', () => { const why = ctx.version.news(); if (why) app.toast(t(`version.${why}`), { label: t(why === 'first' ? 'version.toFull' : 'version.anyway'), run: () => ctx.version.pick(false) }, 11000); }, { once: true }); // the page has taken the fast version by itself (core/version.js)
 
   // --- side panel contents, shared by all forms

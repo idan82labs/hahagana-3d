@@ -1,6 +1,6 @@
 // Loading screen. Runs before the model code, settles which version of the page the graphics card gets (core/version.js), and reports what really happens: which part is being built, how many files have arrived, how much data.
 // main.js owns the end of the loading phase (class `done` on #boot) and writes into the hidden <i>; everything visible is painted here.
-import { t, setLang, num } from './i18n.js'; import { look } from '../core/version.js';
+import { t, setLang, num } from './i18n.js'; import { look, release } from '../core/version.js';
 
 const drawn = look() /* before main.js asks */, boot = document.getElementById('boot'), Q = new URLSearchParams(location.search), saved = (() => { try { return localStorage.getItem('status.lang'); } catch { return null; } })(); setLang(Q.get('lang') || saved || 'he');
 // share of each step in the bar, from the amount of work it does
@@ -10,7 +10,7 @@ if (boot) {
   let top = 0, timer = 0; const fail = (text, name, run) => { clearInterval(timer); boot.classList.add('failed'); err.textContent = text; if (run) { const b = document.createElement('button'); b.type = 'button'; b.textContent = name; b.onclick = run; err.append(b); } };
   try { performance.setResourceTimingBufferSize(3000); } catch { /* not supported */ }
   function paint() {
-    if (!boot.isConnected || boot.classList.contains('done')) { clearInterval(timer); return; } if (window.__FATAL) { if (window.__FATAL === 'closed') fail(t('boot.closed'), t('boot.again'), () => window.__AGAIN()); /* core/guard.js, level 4 */ else fail(t('boot.fail')); return; }
+    if (!boot.isConnected || boot.classList.contains('done')) { clearInterval(timer); return; } if (window.__FATAL) { if (window.__FATAL === 'closed') fail(`${t('boot.closed')}${release ? ` (${release})` : ''}`, t('boot.again'), () => window.__AGAIN()); /* core/guard.js, level 4 */ else fail(t('boot.fail')); return; }
     const ctx = window.__STATUS, a = ctx?.assets, mods = ctx?.modules || {}, only = Q.get('only')?.split(','), list = STEPS.filter(([k]) => !only || only.includes(k) || ['pipeline', 'materials', 'sky', 'instancer'].includes(k)), whole = list.reduce((s, q) => s + q[2], 0) || sum;
     const [got, need] = a?.bytes?.(true) || [0, 0]; // of a release: bytes of what the first picture shows
     let f = .02, now = 'data'; if (ctx) { const lastDone = list.reduce((m, [k], i) => (mods[k] ? i : m), -1), next = list[Math.min(list.length - 1, lastDone + 1)], done = list.slice(0, lastDone + 1).reduce((s, q) => s + q[2], 0); now = next[1]; const part = (done + next[2] * (a?.pending ? .9 * a.progress : .1)) / whole; f = .04 + .96 * (need ? .3 * part + .7 * Math.min(1, got / need) : part); if (need && lastDone === list.length - 1) now = 'building'; }
