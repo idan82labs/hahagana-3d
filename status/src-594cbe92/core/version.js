@@ -73,6 +73,7 @@ const built = card => { try { const v = JSON.parse(localStorage.getItem(BUILT));
 
 /** before anything is loaded → false = there is no WebGL 2 here */
 export function look() {
+  if (phone && !Q?.has('card') && !Q?.has('lean')) return true; // phones have one version, so there is nothing to look at, and a second 3D view beside the real one would only cost memory. Where there is none main.js notices it
   const V = version, canvas = document.createElement('canvas'); canvas.width = canvas.height = SIDE; const gl = canvas.getContext('webgl2', { powerPreference: 'high-performance' /* as in main.js, or it could be another card */, antialias: false, depth: false }); if (!gl) return false;
   if (!V.why && !Q?.has('frames')) try {
     V.card = Q?.has('card') ? Q.get('card') : cardOf(gl); V.own = true; const said = judge(V.card), note = read(), v = note?.card === V.card && Date.now() - note.t < (note.why === 'hand' ? PICKED : FOUND) ? note : null, again = v?.why === 'first' && v.made === MADE;

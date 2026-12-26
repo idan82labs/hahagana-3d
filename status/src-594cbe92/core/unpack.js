@@ -27,7 +27,7 @@ function next() {
 const queued = (url, prio, run, bytes, pack) => new Promise((ok, no) => { line.push({ url, prio: near?.test(url) ? Math.min(prio, 1) : prio, bytes, pack, run: () => run().then(ok, no) }); next(); });
 /** the visitor goes somewhere: packs whose name fits the pattern come before everything that is still waiting */
 export function focus(pattern) { near = pattern ? new RegExp(pattern) : null; for (const j of line) if (near?.test(j.url)) j.prio = Math.min(j.prio, 1); }
-async function load(url, prio, bytes, tries = 3) {
+/** six attempts within twelve seconds: phones lose their connection for moments */ async function load(url, prio, bytes, tries = 6) {
   for (let i = 1; ; i++) {
     let n = 0; const heard = k => { n += k; told?.(k, prio); };
     try {
@@ -36,7 +36,7 @@ async function load(url, prio, bytes, tries = 3) {
       if (SMALL && bytes) return await exact(r.body.getReader(), bytes, heard);
       for (const R = r.body.getReader(); ;) { const { done, value } = await R.read(); if (done) break; parts.push(value); heard(value.length); }
       const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } for (const p of parts) free(p.buffer); return out;
-    } catch (e) { heard(-n); if (i >= tries || e.status === 404) throw e; await new Promise(f => setTimeout(f, 400 * i)); }
+    } catch (e) { heard(-n); if (i >= tries || e.status === 404) throw e; await new Promise(f => setTimeout(f, 200 * 2 ** i)); }
   }
 }
 /** phones: every piece goes to its place at once, so that a pack is never there twice */

@@ -18,7 +18,7 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
   const url = p => new URL(p, base).href;
   // Release builds (tools/release.mjs) gather the data in JSON packs; <html data-packs="…"> names their index. A worker takes the files out of them (unpack.js). During development every file is fetched by itself.
-  const index = typeof document !== 'undefined' && document.documentElement.dataset.packs ? fetch(url(document.documentElement.dataset.packs)).then(r => r.json()) : null, jobs = new Map(), FIRST = 1, rank = k => (lean && /\/far(-\d+)?\./.test(k.file) ? 1.5 : k.prio) /* phones do not load everything: the distance comes right after the building */; let worker = null, last = 0, urgent = 0, got = [], before = [] /* bytes that readers have counted which are gone */, whole = null; index?.then(I => { whole = I.packs.map(k => [k.prio, k.bytes]); }, () => {});
+  const index = typeof document !== 'undefined' && document.documentElement.dataset.packs ? fetched(document.documentElement.dataset.packs).then(r => r.json()) : null, jobs = new Map(), FIRST = 1, rank = k => (lean && /\/far(-\d+)?\./.test(k.file) ? 1.5 : k.prio) /* phones do not load everything: the distance comes right after the building */; let worker = null, last = 0, urgent = 0, got = [], before = [] /* bytes that readers have counted which are gone */, whole = null; index?.then(I => { whole = I.packs.map(k => [k.prio, k.bytes]); }, () => {});
   const sum = (list, first) => list.reduce((s, [prio, n]) => s + (first && prio > FIRST ? 0 : n || 0), 0);
   async function start() {
     const own = new URL('./unpack.js', import.meta.url).href;
@@ -37,7 +37,7 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
   // what the first picture needs is on the line before the modules ask for it, one after the other; everything else waits behind it
   index?.then(async I => { const list = I.packs.filter(k => k.prio <= FIRST && !(lean && /\/layouts\./.test(k.file)) /* phones: with the storey */).sort((a, b) => a.prio - b.prio).map(k => ({ url: url(k.file), count: k.count, prio: k.prio, bytes: k.bytes })), w = await (worker ??= start()); if (w) w.postMessage({ ahead: list }); else (await import('./unpack.js')).ahead(list); }).catch(() => {});
   const raw = async p => (index && await packed(p)) || fetched(p);
-  async function fetched(p, tries = 3) { for (let i = 1; ; i++) { try { const r = await fetch(url(p)); if (!r.ok) throw Object.assign(new Error(`${r.status} ${p}`), { status: r.status }); return r; } catch (e) { if (i >= tries || e.status === 404) throw e; await new Promise(f => setTimeout(f, 400 * i)); } } }
+  /** six attempts within twelve seconds: phones lose their connection for moments */ async function fetched(p, tries = 6) { for (let i = 1; ; i++) { try { const r = await fetch(url(p)); if (!r.ok) throw Object.assign(new Error(`${r.status} ${p}`), { status: r.status }); return r; } catch (e) { if (i >= tries || e.status === 404) throw e; await new Promise(f => setTimeout(f, 200 * 2 ** i)); } } }
   /** keep = false: the result stays only until everybody who asked for it now has it (phones: files would otherwise be in memory twice, here and on the graphics card) */
   function track(key, make, keep = true) {
     if (cache.has(key)) return cache.get(key);
