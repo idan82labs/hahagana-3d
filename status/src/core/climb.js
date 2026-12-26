@@ -12,7 +12,7 @@ import { GROUPS, createLadder, find, first, rank, rungs } from './ladder.js';
 import { createResolution } from './resolution.js';
 import { change, dropGpu, ended } from './guard.js';
 
-const KEY = 'status.ladder', MADE = 3 /* to be raised when rungs or costs change */, DAY = 864e5, KEPT = 90 * DAY, FEW = 6 /* screens */, REST = 12 /* frames without movement before another quality comes in */, PATIENT = 5000 /* ms of fewer than 20 pictures a second, even on the lowest rung */, PATIENCE = 15e3 /* ms that a quality picked by hand waits for its shaders */, LONGING = 2e4 /* ms that a better quality waits for the view to rest */, HASTE = 5e3 /* … in the first minute, while the rooms are still filling up anyway */, SETTLED = 2000 /* ms after the last shader until slow pictures count against the version */, PAUSE = 500 /* ms after the start of a pause that src/wg makes so that Safari shows 60 pictures a second again */;
+const KEY = 'status.ladder', MADE = 4 /* to be raised when rungs or costs change */, DAY = 864e5, KEPT = 90 * DAY, FEW = 6 /* screens */, REST = 12 /* frames without movement before another quality comes in */, PATIENT = 5000 /* ms of fewer than 20 pictures a second, even on the lowest rung */, PATIENCE = 15e3 /* ms that a quality picked by hand waits for its shaders */, LONGING = 2e4 /* ms that a better quality waits for the view to rest */, HASTE = 5e3 /* … in the first minute, while the rooms are still filling up anyway */, SETTLED = 2000 /* ms after the last shader until slow pictures count against the version */, PAUSE = 500 /* ms after the start of a pause that src/wg makes so that Safari shows 60 pictures a second again */;
 /** shaders of a quality: 0 the short ones, 1 the others */ const code = tier => (lite || tier !== 'low' ? 1 : 0);
 const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return v?.v === MADE && v.at ? v : null; } catch { return null; } }, write = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* storage is blocked */ } };
 
@@ -22,7 +22,8 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
   if (still || Q.get('ladder') === '0') return { on: false, get quality() { const n = nameOf(store.get('quality')); return q?.name === n ? q : (q = { name: n, key: n, ...TIERS[n] }); }, rung: null, list: [], fps: 0, join() {}, fit() {}, hold() {}, after() {} };
 
   const size = createResolution(), pretend = +Q.get('fps') || 0, fixed = +Q.get('rung') || 0, test = pretend > 0 || fixed > 0, card = cardName(gl), soft = SOFT.test(card), now = () => performance.now(), hand = () => (GROUPS.includes(store.get('quality')) ? store.get('quality') : null);
-  let ctx = null, rayless = false, own = false, top = false, shown = false, next = -1, until = 0, rested = 0, seen = 0, veil = null, base = null, paths = false, live = null, level = NaN, asked = 0, longing = 0, born = Infinity, left = false;
+  /** a phone (or a computer that pretends to be one) */ const strict = lean && !desk;
+  let since = now(); /* the last quality picked by hand, or the start */ let ctx = null, rayless = false, own = false, top = false, shown = false, next = -1, until = 0, rested = 0, seen = 0, veil = null, base = null, paths = false, live = null, level = NaN, asked = 0, longing = 0, born = Infinity, left = false;
 
   // ---------------------------------------------------------------- what this device remembers
   const note = (!test && read()) || { v: MADE, at: {} }, here = () => { const s = globalThis.screen || {}, k = `${card}${desk ? '|fast' : ''}|${Math.max(s.width, s.height)}x${Math.min(s.width, s.height)}@${+(devicePixelRatio || 1).toFixed(2)}`; return (note.at[k] ||= { t: Date.now(), held: {} }); }; // held: place -> [rung, cost]
@@ -40,10 +41,10 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
   /** picked by hand: the best rung that should hold, at least the first one that is as the name says */
   function begin(l) {
     if (fixed) return Math.min(top_(l), fixed - 1); const h = hand(), held = here().held, s = ladder?.state; if (top) return top_(l);
-    if (!h) { const p = s?.settled[s.place], i = p ? l.findIndex(r => r.id === p) : -1; return i >= 0 ? i : held.out && !s ? back(l, held.out) : s ? find(l, '', ladder.rung.cost[1]) : first(l, guess, power(gl, !!wg)); }
-    let i = Math.max(0, l.findIndex(r => !r.id.includes('-'))); const u = s?.ms > 0 ? s.ms / ladder.rung.cost[1] : 28 / power(gl, !!wg); while (i < top_(l) && u * l[i + 1].cost[1] < 37) i++; return i;
+    if (!h) { const p = s?.settled[s.place], i = p ? l.findIndex(r => r.id === p) : -1; return i >= 0 ? i : held.out && !s ? back(l, held.out) : s && !strict ? find(l, '', ladder.rung.cost[1]) : first(l, guess, power(gl, !!wg)); }
+    let i = Math.max(0, l.findIndex(r => !r.id.includes('-'))); const u = s?.ms > 0 ? s.ms / ladder.rung.cost[1] : 28 / power(gl, !!wg); while (i < top_(l) && u * l[i + 1].cost[1] < (strict ? 31 : 37)) i++; return i;
   }
-  let ladder = null, list = make(); ladder = createLadder(list, { at: begin(list), settled: test ? {} : places(list), place: 'out' }); ladder.state.fixed = fixed > 0; let rung = base = ladder.rung;
+  let ladder = null, list = make(); ladder = createLadder(list, { at: begin(list), settled: test ? {} : places(list), place: 'out', ...(strict ? { hold: 28 /* Safari shows 60, 30 or 20: less than 30 is seen on a phone that is held in the hand */ } : {}) }); ladder.state.fixed = fixed > 0; let rung = base = ladder.rung;
   /** What the modules make only once at the start (sky, distance, cars, depth of the rooms) is made for the quality that suits the card, not for the rung of the first seconds */ const once = (n => ({ name: n, ...TIERS[n] }))(nameOf(hand() || guess));
   /** without another quality or canvas nobody notices a change */ const same = (a, b) => a.tier === b.tier && a.set.px === b.set.px && a.set.lod === b.set.lod && a.set.shadow === b.set.shadow;
 
@@ -52,7 +53,7 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
     const was = rung; next = -1; asked = 0; rung = ladder.list[i]; if (rung === was) return; q = null; if (!same(rung, was)) { own = true; store.touch('quality'); own = false; } /* canvas, shaders and lists follow */ ctx?.emit('rung', { rung, was, n: i + 1, of: ladder.list.length }); }
   /** other rungs: picked by hand, rays switched off, another window. fresh: begin anew, otherwise as near as possible to where it is */
   function relist(fresh) {
-    const l = make(), to = ladder.use(l, fresh || fixed ? begin(l) : -1); for (const [p, id] of Object.entries(places(l))) ladder.state.settled[p] ??= id; if (same(l[to], rung)) use(to); else { next = to; until = now() + PATIENCE; if (!shown) use(to); } }
+    const l = make(), to = ladder.use(l, fresh || fixed ? begin(l) : -1); if (fresh) { ladder.state.changes = 0; since = now(); } for (const [p, id] of Object.entries(places(l))) ladder.state.settled[p] ??= id; if (same(l[to], rung)) use(to); else { next = to; until = now() + PATIENCE; if (!shown) use(to); } }
   store.on('quality', () => { if (!own) relist(true); }); store.on('rays', () => relist(false)); // the first who hear of it
 
   // ---------------------------------------------------------------- shaders of the other side of the border
@@ -95,9 +96,9 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
 
   // ---------------------------------------------------------------- once per frame
   const where = () => { const m = store.get('mode'); return m !== 'orbit' ? (ctx.nav?.place || m === 'office' ? 'rooms' : 'out') : store.get('level') || store.get('cutaway') || store.get('explode') > .05 ? 'floor' : 'out'; };
-  /** phones with WebGPU: after so many changes nothing goes up any more, only down. Each makes the images anew, and Safari does not give the old ones back there (ladder.js) */ const ENOUGH = 4;
+  /** phones: after so many changes nothing goes up any more, only down, and then once in two minutes (with WebGPU not at all). Each makes the images anew, and Safari on iPhones gives the old ones back late or never (ladder.js) */ const ENOUGH = 4, enough = () => ladder.state.changes >= ENOUGH + (wg ? 0 : Math.floor((now() - since) / 12e4));
   function can(i) {
-    const r = ladder.list[i]; if (wg && lean && !desk && i > ladder.state.at && ladder.state.changes >= ENOUGH) return false; if (same(r, rung)) return true; const rests = !shown || (size.state.calm >= REST && now() - rested > 250), c = code(r.tier); if (c !== code(rung.tier) && (!shaders(c) || (ctx.pipeline?.gate && !rests) /* there things only appear a few at a time */)) return false; if (rests || i < ladder.state.at) return true; if (now() - asked > 1000) longing = now(); asked = now(); return now() - longing > (now() - born < 6e4 || rung.soft ? HASTE : LONGING); }
+    const r = ladder.list[i]; if (strict && i > ladder.state.at && enough()) return false; if (same(r, rung)) return true; const rests = !shown || (size.state.calm >= REST && now() - rested > 250), c = code(r.tier); if (c !== code(rung.tier) && (!shaders(c) || (ctx.pipeline?.gate && !rests) /* there things only appear a few at a time */)) return false; if (rests || i < ladder.state.at) return true; if (now() - asked > 1000) longing = now(); asked = now(); return now() - longing > (now() - born < 6e4 || rung.soft ? HASTE : LONGING); }
   /** path tracing at rest belongs to the best quality, unless somebody has decided otherwise (ui: status.paths) */
   function trace() {
     if (lean || test || !ctx.gpu?.state || ctx.gpu.state === 'none') return; let chosen = null; try { chosen = localStorage.getItem('status.paths'); } catch { /* blocked */ } if (chosen) { paths = false; return; }

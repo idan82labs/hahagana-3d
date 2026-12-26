@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createStore, DEFAULTS } from './core/store.js';
 import { createAssets } from './core/assets.js';
 import { lean, tight, webkit } from './core/quality.js';
-import * as guard from './core/guard.js'; import { brake } from './core/brake.js'; import { live, metal, version, news } from './core/version.js';
+import * as guard from './core/guard.js'; import { brake } from './core/brake.js'; import { live, metal, phone, version, news } from './core/version.js';
 import { createResolution, canvasSize } from './core/resolution.js'; import { createClimb } from './core/climb.js'; import { createPace } from './core/pace.js';
 import * as frames from './core/frames.js';
 import { G } from './render/globals.js';
@@ -30,7 +30,7 @@ const waits = p => { window.__WAITS = (window.__WAITS || 0) + 1; return p.finall
 
 async function main() {
   window.__BEGAN = true;
-  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas, { stop() { try { renderer.setAnimationLoop(null); } catch { /* lost before there was one */ } }, view: () => window.__STATUS?.modules.ui?.code?.(), ask() { const c = window.__STATUS, t = boot?.querySelector('.boot-text'); if (c?.modules.ui && window.__READY) c.emit('lost'); else { window.__FATAL = 'lost'; if (t) t.textContent = 'התצוגה התלת־ממדית נעצרה, טענו את הדף מחדש · the 3D view stopped, please reload'; } } }); if (broke > 3) { window.__FATAL = 'closed'; window.__AGAIN = guard.again; return; } /* even the lightest version was too much for this phone: ui/boot.js says so and offers another try */ if (tight) without('people'); if (broke > 2) without('far');
+  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas, { stop() { try { renderer.setAnimationLoop(null); } catch { /* lost before there was one */ } }, view: () => window.__STATUS?.modules.ui?.code?.(), ask() { const c = window.__STATUS, t = boot?.querySelector('.boot-text'); if (c?.modules.ui && window.__READY) c.emit('lost'); else { window.__FATAL = 'lost'; window.__AGAIN = guard.again; if (t) t.textContent = 'התצוגה התלת־ממדית נעצרה, טענו את הדף מחדש · the 3D view stopped, please reload'; } } }); if (broke > 3) { window.__FATAL = 'closed'; window.__AGAIN = guard.again; return; } /* even the lightest version was too much for this phone: ui/boot.js says so and offers another try */ if (phone && guard.ended && !guard.ended.rays) await new Promise(r => setTimeout(r, 1500)); /* the system takes back first what the closed page had */ if (tight) without('people'); if (broke > 2) without('far');
   const way = Q.get('wg') || (lean && metal ? '1' : '0'), wg = way === '2' || (way === '1' && guard.gpuHeld()) ? await (await waits(import('./wg/index.js'))).open(canvas, { report, why: t => (Q.has('wg') ? report('webgpu', t) : console.info('WebGPU:', t)) /* then WebGL draws */, fail: at => Q.get('wg') !== '2' && !Q.has('wgrec') && guard.dropGpu(at) }) : null; if (wg) guard.withGpu(wg.leave); else if (live.on && !Q.has('wg') && guard.gpuHeld()) { guard.withGpu(); if (guard.dropGpu('start')) return; } // the whole frame in WebGPU (src/wg/README.md); a phone that has asked for live rays and cannot open it starts again without them
   const renderer = new THREE.WebGLRenderer({ canvas, ...(wg ? { context: wg.gl } : {}), antialias: false, alpha: false, stencil: false, depth: false /* the scene has its own; on the canvas only finished pictures are drawn (Safari would keep 4 bytes a pixel for it and clear them for every picture) */, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') || Q.has('cam') });
   // Metal and Direct3D take what is `flat` in a triangle from its first corner, WebGL from the last one. So for every draw with such a value Safari writes the list of corners anew into a buffer of its own, as large as the largest list that was ever drawn,
@@ -40,7 +40,7 @@ async function main() {
   if (lean && Q.get('brake') !== '0') brake(renderer.getContext()); renderer.debug.onShaderError = (g, p, vs, fs) => report('shader', [g.getProgramInfoLog(p), g.getShaderInfoLog(vs), g.getShaderInfoLog(fs)].filter(Boolean).join(' | ').slice(0, 900) || 'not linked'); renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   wg?.join(renderer); if (lean && !wg) without('rt'); if (lean && wg && Q.get('paths') !== '0') MODULES.splice(MODULES.findIndex(m => m[0] === 'ui'), 0, ['gpu', './gpu/gate.js']); /* paths at rest: only the terms, the rest is loaded when it is wanted */ const assets = createAssets(renderer);
   const [levels, shots, matDefs, offices, frameDef] = await Promise.all([assets.json('data/levels.json'), assets.json('data/shots.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json')]);
-  const chosen = broke <= guard.BASE && saved('status.quality'), tier = Q.get('q') || (guard.weak() && chosen !== 'low' ? 'medium' : chosen) || 'auto';
+  const hand = saved('status.quality'), chosen = hand === 'low' ? hand : broke <= guard.BASE && (phone && /high|ultra/.test(hand) ? 'medium' /* there is nothing above it on phones */ : hand), tier = Q.get('q') || (guard.weak() && chosen !== 'low' ? 'medium' : chosen) || 'auto';
   const store = createStore({ ...DEFAULTS, lang: Q.get('lang') || saved('status.lang') || DEFAULTS.lang, quality: tier });
   const climb = createClimb({ store, renderer, wg, broke: Math.max(0, broke - guard.BASE), params: Q, still: Q.has('frames') }); // how much every picture may cost: core/climb.js
   const events = new EventTarget(), scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true;
@@ -73,7 +73,7 @@ async function main() {
   // --- size: the canvas has the real pixels of the screen
   let ratio = 1; const resize = () => { climb.fit(); const w = innerWidth, h = innerHeight, d = devicePixelRatio || 1; let W, H; [W, H, ratio] = ctx.deterministic ? [Math.round(w * d), Math.round(h * d), d] : canvasSize(w, h, d, ctx.quality); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); /* the same size once more would only empty the canvas */ camera.aspect = w / h; camera.updateProjectionMatrix(); ctx.pipeline?.resize?.(W, H); for (const m of Object.values(ctx.modules)) if (m !== ctx.pipeline) m.resize?.(w, h); };
   const otherScreen = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { resize(); otherScreen(); }, { once: true }); // browser zoom, window moved to another screen
-  addEventListener('resize', resize); store.on('quality', resize); resize(); otherScreen();
+  let settle = 0; addEventListener('resize', () => { if (!phone) return resize(); clearTimeout(settle); settle = setTimeout(resize, 200); }); /* phones: the bars of the browser slide in and out, and every size in between would make all images anew */ store.on('quality', resize); resize(); otherScreen();
   // --- loop
   const order = () => Object.entries(ctx.modules).filter(([k]) => k !== 'pipeline'); let last = 0, n = 0, ema = 16;
   const frame = (dt) => {

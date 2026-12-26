@@ -1,8 +1,8 @@
 // Phones and tablets: the system closes a page that needs too much memory, without a word to the page (iPhones: at 2048 MB, what lies on the graphics card included). Every visit therefore leaves a mark, and a normal goodbye takes it away again.
 // A mark that is still there at the next start means that the visit before broke off. One rule for all that follows: **every start after a fault is lighter than the one before**, whether the page was closed or only lost its 3D view, and whatever
 // the reason was; nothing goes back up by itself for a month, unless a new version of the page needs less (MADE).
-// A visit that broke off soon after its start counts twice (SOON): the browser opens a closed page again by itself only once, and if that breaks off within half a minute, too, the visitor gets the browser's own page about a problem that
-// keeps coming back (a real iPhone 17 Pro, 24 and 26 December 2026). So the start after it has to hold for certain.
+// On a phone the start right after such a visit gets level 3 at once: the browser opens a closed page again by itself only once, and if that breaks off, too, the visitor gets the browser's own page about a problem that keeps coming back (a real
+// iPhone 17 Pro, 24 and 26 December 2026). So that start has to hold for certain. It also waits for a second and a half first (main.js), until the system has taken back what the closed page had. Later visits get level 2, unless it was that one that broke off.
 //   0  every pixel of the screen, textures of 1024 px
 //   1  textures of 512 px, coarser models, 1.9 million pixels (SNUG in quality.js)
 //   2  textures of 256 px, 1.3 million pixels, no people. Even with 512 px this has held on a real iPhone 17 Pro (25 December 2026)
@@ -22,14 +22,14 @@
 // after that the page asks. Where nobody is to blame the visitor comes back to the view that was left (back()).
 import { desk, lean, lighter } from './quality.js'; import { keep as noteVersion, live, phone, version } from './version.js';
 
-const KEY = 'status.visit', LIGHT = 'status.light', LOST = 'status.lost', BACK = 'status.back', NOGPU = 'status.nogpu', OLD = 15 * 60e3, MADE = 35 /* to be raised with every change of what a phone loads */; let n = 0, beat = 0, doing = 'start', broken = false, tried = 0, gpu = false; // n: how much is left out: 0 nothing, 1 a little, 2 much, 3 as much as possible
+const KEY = 'status.visit', LIGHT = 'status.light', LOST = 'status.lost', BACK = 'status.back', NOGPU = 'status.nogpu', OLD = 15 * 60e3, MADE = 36 /* to be raised with every change of what a phone loads */; let n = 0, beat = 0, doing = 'start', broken = false, tried = 0, gpu = false; // n: how much is left out: 0 nothing, 1 a little, 2 much, 3 as much as possible
 /** phones, also when a computer pretends to be one (?lean=1): the rules above without exceptions */ const strict = lean && !desk, FRESH = strict ? 2 * 864e5 : OLD, DAYS = (strict ? 30 : 3) * 864e5;
 const box = k => (desk && k === KEY ? sessionStorage : localStorage), mine = v => (v && v.v === MADE ? v : null), read = (k = KEY) => { try { return mine(JSON.parse(box(k).getItem(k))); } catch { /* storage is blocked */ } try { return mine(history.state?.[k]); } catch { return null; } };
 const inTab = (k, v) => { try { const { [k]: _, ...rest } = history.state || {}; history.replaceState(v ? { ...rest, [k]: v } : rest, ''); return true; } catch { return false; } }, write = (v, k = KEY) => { try { v ? box(k).setItem(k, JSON.stringify(v)) : box(k).removeItem(k); return true; } catch { /* storage is blocked */ } return inTab(k, v); };
 const bye = () => { if (!broken) write(null); }, mark = slow => (broken && slow === undefined) || write({ v: MADE, n, t: Date.now(), at: doing, s: Math.round(performance.now() / 1000), ...(tried ? { tried } : {}), ...(gpu ? { wg: 1 } : {}), ...(slow === true ? { slow: 1 } : {}) });
 const kept = () => { try { const v = mine(JSON.parse(localStorage.getItem(LIGHT))); return v && Date.now() - v.t < DAYS ? v.n | 0 : 0; } catch { return 0; } }, keep = v => { try { v ? localStorage.setItem(LIGHT, JSON.stringify({ v: MADE, n: v, t: Date.now() })) : localStorage.removeItem(LIGHT); } catch { /* storage is blocked */ } };
-/** the level that real phones and tablets begin with; the one that has held on a real iPhone */ export const BASE = phone ? 1 : 0, SAFE = 2; /** seconds, going by the last mark: at most 20 s before the end */ export const SOON = 45;
-/** the level after a visit of level `was` that lasted `s` seconds: one more, two if it was over soon; 4 only after the lightest */ const after = (was, s) => (was > 2 ? 4 : Math.min(3, was + (strict && s < SOON ? 2 : 1)));
+/** the level that real phones and tablets begin with; the one that has held on a real iPhone */ export const BASE = phone ? 1 : 0, SAFE = 2;
+/** the level of the start right after a visit of level `was` that broke off on a phone: the lightest at once, because the browser opens a closed page by itself only once; 4 only after the lightest */ const after = was => (was > 2 ? 4 : 3);
 /** where the visit before broke off: { at: what the page was doing, s: seconds after its start, rays: only the live rays were taken back }, else null */ export let ended = null;
 /** what the page is doing now: a module that is being made, a storey that is visited */ export function step(what) { doing = what; if (beat && !document.hidden) mark(); }
 
@@ -48,13 +48,13 @@ export function begin() {
   if (!lean) return 0; const Q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search), less = Q.get('less'); if (less) { n = Math.min(3, less | 0); if (n) lighter(n); return n; } // tests: ?less=0 … 3, this level whatever has happened before
   const last = read(), fault = !!last && Date.now() - last.t < FRESH, end = `${last?.at || '?'}${last?.wg ? ' / WebGPU' : ''}`, s = last?.s || 0; n = Math.max(BASE, kept());
   if (strict) {
-    if (!keeps()) n = Math.max(n, SAFE); if (fault && last.wg) { live.set(false); held = false; ended = { at: end, s, rays: true }; } else if (fault) { n = Math.max(n, after(last.n | 0, s)); ended = { at: end, s }; keep(Math.min(3, n)); } if (n > 3) { write(null); return n = 4; }
+    if (!keeps()) n = Math.max(n, SAFE); if (fault && last.wg) { live.set(false); held = false; ended = { at: end, s, rays: true }; } else if (fault) { n = Math.max(n, after(last.n | 0)); ended = { at: end, s }; keep((last.n | 0) < SAFE ? SAFE : 3); /* later visits: the distance comes back, as long as it was not that level which broke off */ } if (n > 3) { write(null); return n = 4; }
     if (n >= SAFE) live.can = false; /* what is too much for WebGL is for WebGPU, too */ else if (held && (live.on || +Q.get('wg'))) n = 0; }
   else if (fault && last.slow) { n = Math.max(n, last.n | 0); tried = 1; } else if (fault && last.wg) { write({ v: MADE, t: Date.now(), at: last.at || '?', s }, NOGPU); n = Math.max(n, last.n | 0); ended = { at: end, s }; held = false; } else if (fault) { n = Math.min(3, Math.max(n, (last.n | 0) + 1)); ended = { at: end, s }; keep(n); }
   if (n) lighter(n); if (!strict || !document.hidden) mark(); beat = setInterval(() => { if (!document.hidden) mark(); }, 20e3);
   addEventListener('pagehide', bye); addEventListener('pageshow', e => { if (e.persisted) mark(); }); document.addEventListener('visibilitychange', () => (document.hidden ? bye() : mark())); return n;
 }
-/** the visitor wants everything again */ export function full() { keep(0); write(null); write(null, NOGPU); location.reload(); }
+/** the visitor wants everything again. Phones: first the distance (level 2), then the rest */ export function full() { keep(strict && n > SAFE ? SAFE : 0); write(null); write(null, NOGPU); location.reload(); }
 /** the visitor wants the same once more */ export function again() { write(null); location.reload(); }
 /** how often a computer lost its 3D view on the screen in the last quarter of an hour */ const times = () => { const v = read(LOST); return v && Date.now() - v.t < OLD ? v.n | 0 : 0; };
 /** computers: twice, so this visit begins with less */ export const weak = () => !lean && times() > 1;
@@ -63,7 +63,7 @@ export function begin() {
 export function watch(canvas, { stop, ask, view } = {}) {
   let gone = false, seen = false, first = false, woke = -1e9; remember = () => { let v = null; try { v = view?.(); } catch { /* nothing to come back to */ } if (v && (globalThis.__READY || came)) inTab(BACK, { v: MADE, t: Date.now(), view: v }); /* before the first picture there is only the opening view, and that has its poster */ };
   function restart() {
-    if (!gone || document.hidden) return; gone = false; clearInterval(beat); if (lean) { if (broken && n > 2) { ask?.(); return; } if (!broken || first || (gpu && !strict)) remember(); location.reload(); return; }
+    if (!gone || document.hidden) return; gone = false; clearInterval(beat); if (lean) { if (broken && n > 2) { /* the lightest level: on phones it starts again twice in a quarter of an hour, then the visitor is asked. Only the 3D view was lost, the page itself has held, so level 3 once more */ const k = strict ? times() + 1 : 9; if (k > 2 || !write({ v: MADE, n: k, t: Date.now() }, LOST)) { ask?.(); return; } write({ v: MADE, n: SAFE, t: Date.now(), at: doing, s: Math.round(performance.now() / 1000) }); } if (!broken || first || (gpu && !strict)) remember(); location.reload(); return; }
     const k = seen ? times() + 1 : 0; if (k > 2 || (k && !write({ v: MADE, n: k, t: Date.now() }, LOST))) { ask?.(); return; } if (k < 2) remember(); location.reload(); // without a note it could go on for ever
   }
   canvas.addEventListener('webglcontextlost', e => {

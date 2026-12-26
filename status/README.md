@@ -58,7 +58,7 @@ Phones, weak computers and for now every Mac get the fast version: a renderer of
 | Page in Safari, a storey open | 1.0 to 1.4 GB | 717 MB | 619 MB | 483 MB | no limit |
 | … of it on the graphics card | | 422 MB | 309 MB | 228 MB | |
 
-Measured on 26 December in Safari 27.2 on GitHub's Mac (M1), which draws with the same engine as an iPhone; the graphics process of the browser holds another 35 to 60 MB. The first visit loads 49 MB until the first picture and up to 159 MB on a walk through the offices of four storeys.
+Measured on 26 December in Safari 27.2 on GitHub's Mac (M1), which draws with the same engine as an iPhone; the graphics process of the browser holds another 35 to 60 MB. A walk through the offices of four storeys loads up to 159 MB.
 
 ### What takes the memory
 
@@ -76,13 +76,13 @@ What the parts take, measured by leaving one out at a time: the distance 120 MB,
 
 ### When a visit breaks off
 
-Every visit leaves a mark that a normal goodbye takes away ([guard.js](src/core/guard.js)). If it is still there, the next start is one level lighter, or two if the visit was over within 45 seconds: Safari opens a closed page again by itself only once, so that start has to hold. After level 3 nothing is loaded any more: a still picture, a sentence that says what the page was doing, and a button. Where nothing can be remembered (storage blocked, page inside another page) a phone begins at level 2. A level stays for 30 days, or until a new release needs less; "Medium" or more in the quality menu goes back to level 1.
+Every visit leaves a mark that a normal goodbye takes away ([guard.js](src/core/guard.js)). If it is still there, the next start waits for a second and a half and then takes the lightest level (3) at once: Safari opens a closed page again by itself only once, so that start has to hold. The visits after it get level 2, unless that was the one that broke off. If only the 3D view is lost, the page starts again by itself, at level 3 twice in a quarter of an hour, then it asks. If level 3 breaks off, too, nothing is loaded any more: a still picture, a sentence that says what the page was doing, and a button. Where nothing can be remembered (storage blocked, page inside another page) a phone begins at level 2. A level stays for 30 days, or until a new release needs less; "Medium" in the quality menu goes back one step at a time. When the phone refuses a new 3D view after a crash, the page tries for about half a minute, then it offers a button.
 
-If the connection breaks off during the start, the page says so, asks with growing pauses whether it is back, and starts again, three times at most; then there is a button. Before, a file that did not arrive left the loading picture standing for good. ([index.html](index.html), test: [lost.mjs](src/core/test/lost.mjs)) The names of all files change with their content, so that a browser never mixes two releases from its cache.
+If the connection breaks off during the start, the page says so, asks with growing pauses whether it is back, fetches every file of the program once more as plain data (Safari hands a remembered failure of a preloaded file to the next page, too), and starts again, three times at most; then there is a button. ([index.html](index.html), tests: [lost.mjs](src/core/test/lost.mjs), [lost_webkit.mjs](src/core/test/lost_webkit.mjs)) The names of all files change with their content, so that a browser never mixes two releases from its cache.
 
 ### Speed
 
-**Quality finds its place by itself.** With WebGL only the share of the pixels changes: below 24 pictures a second fewer are drawn. With WebGPU a phone starts with rays for smooth mirrors and climbs within about ten seconds as far as it holds (denser rays, finer models); going down, rays give way first, pixels last.
+**Quality finds its place by itself.** With WebGL only the number of pixels changes: phones keep about 30 pictures a second (Safari shows 60, 30 or 20) and draw as many pixels as that allows. "Economy" is a single step with less than half of the work, for 60; before release 36 it spent what it saved on pixels again. Every step makes the canvas and its images anew, so a phone goes up four times at most, then once in two minutes: whether iPhones give the old images back at once is not known. With WebGPU a phone starts with rays for smooth mirrors and climbs within about ten seconds as far as it holds (denser rays, finer models); going down, rays give way first, pixels last.
 
 Measured in Safari 27.2 on GitHub's Mac (M1, virtual, 3 cores), at the full resolution of an iPhone 17 Pro (1206 × 2142). A real iPhone was not available; the graphics of the 17 Pro are about as fast as an M2.
 
