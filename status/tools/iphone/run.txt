@@ -1,7 +1,6 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 25: what happens until the first picture (43 to 58 s with WebGPU, 21 to 35 s with WebGL), the picture saved without canvas.toBlob, our rays with direct dispatches and the shorter walk, what each part of the surface shader costs
-start and saving in Safari WebGPU | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby,floor4&rest=1&save=1&next=wg:0 | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 700 --limit 700 | macos-26
-start in Safari WebGL | wg=0&lean=1&q=medium&ladder=0&views=dusk,lobby,floor4&rest=1 | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 400 --limit 400 | macos-26
-rays kernels in Safari | wg=2&lean=1&q=low&ladder=0&benchviews=facade,lobby&benchsecs=70 | --mac --spy ../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-26
-rays kernels in Chrome | wg=2&lean=1&q=low&ladder=0&benchviews=facade,lobby&benchsecs=70 | --chrome --spy ../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-15
-parts of the surface shader in Safari | wg=0&lean=1&q=medium&ladder=0&views=dusk,lobby | --mac --spy jpeg.js,parts.js --walk walk_none.json --seconds 840 --limit 840 | macos-15
+# round 26: the first picture with the new order of the shaders (what it needs comes first, the rest when it is there): 1, 3 or 6 of them at a time, without the warming up in front of it, and each time once more in the same Safari (does it keep them?)
+start with 1 lane | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=1&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+start with 3 lanes | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=3&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+start with 6 lanes | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=6&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+start with 3 lanes, not warmed | wg=2&lean=1&q=medium&ladder=0&once=1&views=dusk,lobby&rest=1&lanes=3&warm=0&next=views:dusk,lobby | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
