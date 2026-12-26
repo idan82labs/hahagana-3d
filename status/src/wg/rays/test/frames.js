@@ -2,7 +2,7 @@
 // Options: pack, scene (rest | walk | turn), n frames, level, x y w h: part of the picture, q: finer look at rough surfaces (rays per pixel of the reference), half=0: no half floats. Writes <pack>.<scene>.*.png
 import { openPack } from '../record.js'; import { SEEN, gpu, inverse, mul, primary, read, ready as prepare, run, scene as load } from '../bench.js'; import { createPasses, look, LEVELS } from '../index.js'; import { createFrame } from '../light.js'; import { kernel, PLACE } from '../wgsl/passes.wgsl.js'; import { LEAVES, GROUND_WAY, walk } from '../wgsl/trace.wgsl.js'; import { LIGHT, SURFACE } from '../wgsl/shade.wgsl.js'; import { uniformsOf } from '../bench.js';
 /** a ray for every big pixel; Q > 1: that many within the lobe of a rough surface */
-const reference = Q => kernel([...SEEN, 'mirror', 'image'], /* wgsl */`${LEAVES}${PLACE}${GROUND_WAY}${LIGHT}${SURFACE}${walk({})}
+const reference = Q => kernel([...SEEN, 'mirror', 'image'], /* wgsl */`${LEAVES}${PLACE}${GROUND_WAY}${LIGHT}${SURFACE}${walk({ weights: true })}
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.xy; if (any(p >= F.size.xy)) { return; } let m = textureLoad(mirror, p, 0).xy; if ((m.x >> 26u) == 0u) { textureStore(image, p, vec4f(0.0)); return; } let z = wayOf(m); let u = eye(placeOf(p)); let l = length(u); let v = u / l; let d = directionOf(m); let n = normalize(d - v); let o = F.cam + u * z + n * (0.003 + 0.4 * F.angle * l * z); let r = roughOf(m); let N = select(${Q}u, 1u, r == 0.0); var sum = vec3f(0.0); var count = 0.0;
   let T = normalize(cross(n, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9))); let B = cross(n, T);

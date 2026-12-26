@@ -185,7 +185,8 @@ def pack(name, albedo, rough, H=None, px=None, slope=None, occ=None, height=None
     if "t.z < .25" in (ROOT / "src/render/glsl/uber_surface.glsl.js").read_text():
         for l in Nn: l[..., 2] = 0                                                                                                                 # x and y only, the shader works out z: a tenth less data and a little more precise
     if encode:
-        for nm, lv, opt in (("albedo", A, ["--srgb"] + (UA if alb_uastc else ["--q", str(q_alb)]) + (["--alpha"] if alpha is not None else [])),
+        # --plain clears the bits in which a block says how it looks best in ETC, the format colours take on phones without ASTC for sRGB arrays: fine for normals, which nobody turns into ETC; colours came out coarse and partly black
+        for nm, lv, opt in (("albedo", A, ["--srgb"] + ([u for u in UA if u != "--plain"] if alb_uastc else ["--q", str(q_alb)]) + (["--alpha"] if alpha is not None else [])),
                             ("normal", Nn, UA), ("arh", R, UA if arh_uastc else ["--q", str(q_arh)])):
             p = WORK / f"{name}_{nm}.raw"; _raw(p, lv); r = subprocess.run([str(TEXCACHE / "bin/ktxenc"), "enc", str(p), str(d / f".{nm}.tmp"), *opt, "--clevel", os.environ.get("CLEVEL", "2"), "--threads", "2"], capture_output=True, text=True)
             if r.returncode: raise RuntimeError(f"{name}/{nm}: {r.stderr}")

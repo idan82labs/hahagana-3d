@@ -1,0 +1,11 @@
+// node src/core/test/picture.mjs: the PNG packed by the page against one read by Python's PIL (skipped where that is missing), upside down and with swapped colours
+import { png, rows, grab } from '../picture.js'; import { spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert';
+const w = 37, h = 23, px = (x, y) => [x * 7 & 255, (y * 11 + x) & 255, (x * y * 3) & 255], dir = fs.mkdtempSync(path.join(os.tmpdir(), 'png-')); let n = 0;
+const make = ({ stride = w * 4, bgra = false, flip = false } = {}) => { const data = new Uint8Array(stride * h).fill(99); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b] = px(x, y), i = (flip ? h - 1 - y : y) * stride + x * 4; data.set(bgra ? [b, g, r, 7] : [r, g, b, 7], i); } return { data, w, h, stride, bgra, flip }; };
+const plain = rows(make()); for (const o of [{ stride: 256 }, { flip: true }, { bgra: true }, { stride: 512, bgra: true, flip: true }]) { assert.deepEqual(rows(make(o)), plain); n++; }
+const file = path.join(dir, 'a.png'); fs.writeFileSync(file, Buffer.from(await (await png(make({ stride: 256, bgra: true }))).arrayBuffer()));
+const py = spawnSync('python3', ['-c', `from PIL import Image; import sys, json; i = Image.open(sys.argv[1]); i.load(); print(json.dumps([i.mode, i.size, list(i.tobytes())]))`, file], { encoding: 'utf8' });
+if (py.status === 0) { const [mode, size, bytes] = JSON.parse(py.stdout); assert.equal(mode, 'RGB'); assert.deepEqual(size, [w, h]); let i = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (const v of px(x, y)) assert.equal(bytes[i++], v); n++; } else console.log('without PIL: the file itself was not read back');
+{ // the way through WebGPU gives the canvas back as it was, even when the card says no
+  const seen = [], ctx = { pipeline: { render: () => seen.push('draw') }, wg: { layer: { test: { picture: async k => { seen.push(k === undefined ? 'read' : k); if (k === undefined) throw new Error('lost'); } } } } }; await assert.rejects(grab(ctx), /lost/); assert.deepEqual(seen, [true, 'draw', 'read', false, 'draw']); n++; }
+fs.rmSync(dir, { recursive: true }); console.log(n, 'checks of the picture file ok');

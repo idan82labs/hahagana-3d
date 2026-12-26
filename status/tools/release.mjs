@@ -56,7 +56,7 @@ for (const [g, list] of packs) for (let i = 0, part = 0; i < list.length; part++
 put('assets/packs/index.json', JSON.stringify(I)); put('style.css', src('style.css'));
 
 // --- 3. page
-const pre = [...mods].map(rel).filter(p => !p.endsWith('main.js') && !p.endsWith('boot.js')).map(p => `<link rel="modulepreload" href="${p}">`).join('\n');
+const pre = [...mods].map(rel).filter(p => !p.endsWith('main.js') && !p.endsWith('boot.js') && !/\/gpu\/phone\/|assets\/rt\/phone\// /* only loaded when a phone traces a picture at rest */.test(p)).map(p => `<link rel="modulepreload" href="${p}">`).join('\n');
 const extra = a.head ? fs.readFileSync(path.resolve(String(a.head)), 'utf8').trim() + '\n' : ''; // --head FILE: more tags for a hosted copy, placed right after the title
 put('index.html', html.replace(/(<title>[^<]*<\/title>\n)/, (m) => m + extra).replace(/<html /, '<html data-packs="assets/packs/index.json" ').replaceAll('"../vendor/three/', '"./vendor/three/').replace('<script type="module"', `${pre}\n<script type="module"`));
 if (gone.length) console.warn('replaced while packing:', gone.join(' '));
