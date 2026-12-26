@@ -1,6 +1,8 @@
 // Phones and tablets: the system closes a page that needs too much memory, without a word to the page (iPhones: at 2048 MB, what lies on the graphics card included). Every visit therefore leaves a mark, and a normal goodbye takes it away again.
 // A mark that is still there at the next start means that the visit before broke off. One rule for all that follows: **every start after a fault is lighter than the one before**, whether the page was closed or only lost its 3D view, and whatever
 // the reason was; nothing goes back up by itself for a month, unless a new version of the page needs less (MADE).
+// A visit that broke off soon after its start counts twice (SOON): the browser opens a closed page again by itself only once, and if that breaks off within half a minute, too, the visitor gets the browser's own page about a problem that
+// keeps coming back (a real iPhone 17 Pro, 24 and 26 December 2026). So the start after it has to hold for certain.
 //   0  every pixel of the screen, textures of 1024 px
 //   1  textures of 512 px, coarser models, 1.9 million pixels (SNUG in quality.js)
 //   2  half the pixels, no people. This has held on a real iPhone 17 Pro (25 December 2026)
@@ -26,7 +28,8 @@ const box = k => (desk && k === KEY ? sessionStorage : localStorage), mine = v =
 const inTab = (k, v) => { try { const { [k]: _, ...rest } = history.state || {}; history.replaceState(v ? { ...rest, [k]: v } : rest, ''); return true; } catch { return false; } }, write = (v, k = KEY) => { try { v ? box(k).setItem(k, JSON.stringify(v)) : box(k).removeItem(k); return true; } catch { /* storage is blocked */ } return inTab(k, v); };
 const bye = () => { if (!broken) write(null); }, mark = slow => (broken && slow === undefined) || write({ v: MADE, n, t: Date.now(), at: doing, s: Math.round(performance.now() / 1000), ...(tried ? { tried } : {}), ...(gpu ? { wg: 1 } : {}), ...(slow === true ? { slow: 1 } : {}) });
 const kept = () => { try { const v = mine(JSON.parse(localStorage.getItem(LIGHT))); return v && Date.now() - v.t < DAYS ? v.n | 0 : 0; } catch { return 0; } }, keep = v => { try { v ? localStorage.setItem(LIGHT, JSON.stringify({ v: MADE, n: v, t: Date.now() })) : localStorage.removeItem(LIGHT); } catch { /* storage is blocked */ } };
-/** the level that real phones and tablets begin with; the one that has held on a real iPhone */ export const BASE = phone ? 1 : 0, SAFE = 2;
+/** the level that real phones and tablets begin with; the one that has held on a real iPhone */ export const BASE = phone ? 1 : 0, SAFE = 2; /** seconds, going by the last mark: at most 20 s before the end */ export const SOON = 45;
+/** the level after a visit of level `was` that lasted `s` seconds: one more, two if it was over soon; 4 only after the lightest */ const after = (was, s) => (was > 2 ? 4 : Math.min(3, was + (strict && s < SOON ? 2 : 1)));
 /** where the visit before broke off: { at: what the page was doing, s: seconds after its start, rays: only the live rays were taken back }, else null */ export let ended = null;
 /** what the page is doing now: a module that is being made, a storey that is visited */ export function step(what) { doing = what; if (beat && !document.hidden) mark(); }
 
@@ -45,7 +48,7 @@ export function begin() {
   if (!lean) return 0; const Q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search), less = Q.get('less'); if (less) { n = Math.min(3, less | 0); if (n) lighter(n); return n; } // tests: ?less=0 … 3, this level whatever has happened before
   const last = read(), fault = !!last && Date.now() - last.t < FRESH, end = `${last?.at || '?'}${last?.wg ? ' / WebGPU' : ''}`, s = last?.s || 0; n = Math.max(BASE, kept());
   if (strict) {
-    if (!keeps()) n = Math.max(n, SAFE); if (fault && last.wg) { live.set(false); held = false; ended = { at: end, s, rays: true }; } else if (fault) { n = Math.max(n, (last.n | 0) + 1); ended = { at: end, s }; keep(Math.min(3, n)); } if (n > 3) { write(null); return n = 4; }
+    if (!keeps()) n = Math.max(n, SAFE); if (fault && last.wg) { live.set(false); held = false; ended = { at: end, s, rays: true }; } else if (fault) { n = Math.max(n, after(last.n | 0, s)); ended = { at: end, s }; keep(Math.min(3, n)); } if (n > 3) { write(null); return n = 4; }
     if (n >= SAFE) live.can = false; /* what is too much for WebGL is for WebGPU, too */ else if (held && (live.on || +Q.get('wg'))) n = 0; }
   else if (fault && last.slow) { n = Math.max(n, last.n | 0); tried = 1; } else if (fault && last.wg) { write({ v: MADE, t: Date.now(), at: last.at || '?', s }, NOGPU); n = Math.max(n, last.n | 0); ended = { at: end, s }; held = false; } else if (fault) { n = Math.min(3, Math.max(n, (last.n | 0) + 1)); ended = { at: end, s }; keep(n); }
   if (n) lighter(n); if (!strict || !document.hidden) mark(); beat = setInterval(() => { if (!document.hidden) mark(); }, 20e3);
