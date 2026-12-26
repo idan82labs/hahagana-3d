@@ -9,7 +9,7 @@ Why the whole frame and not only the rays: a picture made with WebGL reaches Web
 | Live rays in every frame (mirror images) | `rays/` | rays |
 | Path tracing at rest with the budget of a phone | `../gpu/` | path tracer |
 
-Who gets it without asking (`metal` in `core/version.js`): Safari from 26.4 on iPhones and Macs (older ones flicker on the canvas, [WebKit 301627](https://bugs.webkit.org/show_bug.cgi?id=301627)) and Chrome on Macs. Everybody else, older Safari, Chrome and most apps on the iPhone, Android, Windows, gets the same renderer through WebGL, without live rays.
+Who gets it (`metal` in `core/version.js`): Macs without asking, in Safari from 26.4 on (older ones flicker on the canvas, [WebKit 301627](https://bugs.webkit.org/show_bug.cgi?id=301627)) and in Chrome; iPhones and iPads with Safari from 26.4 on only since release 33 if the visitor switches the live rays on, because with them the page takes 1.0 to 1.4 GB instead of .7 to .8 and an iPhone closes it at 2 (`live` in the same file). Everybody else, older Safari, Chrome and most apps on the iPhone, Android, Windows, gets the same renderer through WebGL, without live rays.
 `?wg=1` WebGPU, with the way back to WebGL · `?wg=2` WebGPU whatever happens (tests) · `?wg=0` WebGL · `?wgrec=1` keeps the texts of the shaders and what was needed, for `tools/wgsl`.
 
 ## `ctx.wg` (null when the page draws with WebGL)
@@ -82,7 +82,7 @@ From 27.1 on Safari ends its graphics process by itself when a command buffer is
 - copies that go in front of a picture are written down first and become commands when they are handed over (`front()`). From 27.1 on Safari forgets what waiting commands are going to fill as soon as others are handed over before them, and writes its own zeros there. So a texture is announced (`told()`) before a bind group, a pass or a copy uses it: what is only written down for it becomes commands then;
 - a picture that was left out says nothing about the quality: `wg.paused` = when the last one was, `core/climb.js` waits half a second after it. `wg.ms` only counts pictures during which no pipeline was being made;
 - `wg.stats.slow` keeps the twelve submissions that took longest until they were complete: `[ms, what was in it, when (s), the pipeline that was being made]`. Tests that draw without `join()` wait for `wg.settled()` before a picture, otherwise things may be missing in it;
-- the page hears of the end through `device.lost` with the reason `destroyed` and an empty message, exactly as if it had destroyed the device itself. Only `leave()` does that, and says so (`gl.left`). Everything else counts as a lost 3D view: `core/guard.js` starts the page again at the same view, with WebGPU the first time, with WebGL the second time;
+- the page hears of the end through `device.lost` with the reason `destroyed` and an empty message, exactly as if it had destroyed the device itself. Only `leave()` does that, and says so (`gl.left`). Everything else counts as a lost 3D view: `core/guard.js` starts the page again at the same view, on a Mac with WebGPU the first time and with WebGL the second time, on a phone with WebGL at once, and the wish for live rays is taken back;
 - when a page is left Safari keeps its textures and buffers until the garbage collection of the next page comes round to them: a second visit in the same tab had 1.96 GB, an iPhone allows about 2. `leave()` (`index.js`) therefore destroys all of them at `pagehide`; `device.destroy()` alone frees nothing there.
 
 ## The live rays (`rays/`)

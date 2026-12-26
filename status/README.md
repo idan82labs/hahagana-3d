@@ -19,19 +19,19 @@ Checked against the code on 25 December, the lines on WebGPU and speed on 26 Dec
 
 | | Works | Partly | Missing |
 |---|---|---|---|
-| Architecture | phones and Macs draw with WebGPU and own WGSL compute shaders for live rays ([src/wg](src/wg/README.md)); ray hierarchy built in Rust and walked in own shaders; several bounces of light, computed per floor by the Rust path tracer (sun, sky and lamps apart); samples collected over time and denoised; linear HDR, AgX | drawn picture plus live rays (mirror images, gathered light); progressive path tracing as photo mode, in Rust on the processor, started by hand; a path tracer for WebGPU in WGSL compute shaders ([src/gpu](src/gpu/index.js)) that refines the picture whenever the camera rests: comes with the best quality or from the quality menu ("Path tracing at rest"), on computers with a graphics card and for now only inside the building; its light differs from the Rust path tracer by −6.6 to +2.9 % in the views measured (office in the morning −1.8 %, entrance +2.9 %, lobby −6.6 %, not explained; empty test room within 1.9 %); in the three views measured inside it changes the average brightness of the live picture by at most .6 % and single areas by up to 4.7 %; its speed on a real graphics card is not measured; a second one for phones follows 1.4 million paths a second in Safari on an M1 and is switched off, because it still sees people as coarse models and builds the scene of an office again and again | the full version for computers draws with WebGL2 and GLSL, not with WebGPU; drawing driven by the graphics card (Safari checks such calls anew in every frame, which costs more than it saves) |
+| Architecture | Macs, and phones whose visitor asks for it, draw with WebGPU and own WGSL compute shaders for live rays ([src/wg](src/wg/README.md)); ray hierarchy built in Rust and walked in own shaders; several bounces of light, computed per floor by the Rust path tracer (sun, sky and lamps apart); samples collected over time and denoised; linear HDR, AgX | drawn picture plus live rays (mirror images, gathered light); progressive path tracing as photo mode, in Rust on the processor, started by hand; a path tracer for WebGPU in WGSL compute shaders ([src/gpu](src/gpu/index.js)) that refines the picture whenever the camera rests: comes with the best quality or from the quality menu ("Path tracing at rest"), on computers with a graphics card and for now only inside the building; its light differs from the Rust path tracer by −6.6 to +2.9 % in the views measured (office in the morning −1.8 %, entrance +2.9 %, lobby −6.6 %, not explained; empty test room within 1.9 %); in the three views measured inside it changes the average brightness of the live picture by at most .6 % and single areas by up to 4.7 %; its speed on a real graphics card is not measured; a second one for phones follows 1.4 million paths a second in Safari on an M1 and is switched off, because it still sees people as coarse models and builds the scene of an office again and again | the full version for computers draws with WebGL2 and GLSL, not with WebGPU; drawing driven by the graphics card (Safari checks such calls anew in every frame, which costs more than it saves) |
 | Geometry | everything generated from the plan data in metres; bevels, joints, gaskets, screws, hinges as geometry | rounded furniture has a fixed tessellation; relief only by steep parallax (slats, wide joints) and normal maps; three or four fixed levels of detail with a soft change | adaptive tessellation, true micro displacement, clusters with continuous detail |
 | Materials | GGX with compensation for multiple scattering, Fresnel, clear coat, cloth sheen, brushed metal; coated solar glass with its own transmission and absorption; textures without visible repeat; dust, wear, smudges, uneven roughness | texture sets have 1024 pixels: soft when seen from less than about 40 cm; two layers at most | |
 | Light | sky computed for date and hour as HDR light source; lamps with real lumens, colour and beam; contact shadows; haze and volumetric clouds | shape of long and flat lamps simplified in the live rays; refraction only in flat panes | light shafts in rooms |
 | Camera | exposure in real units, real focal lengths, temporal anti-aliasing, glare, vignette, local contrast | depth of field only in photo mode | |
-| Performance | the quality finds its own place, on computers and phones: it climbs as far as the graphics card allows, up to every pixel, the densest rays and path tracing at rest, and gives way when fewer than 24 pictures a second hold, rays first and pixels last (14 steps on a computer; [ladder.js](src/core/ladder.js)); what has held is remembered for the next visit; timers per pass; a performance test in the quality menu; files arrive in order of importance; own renderer for phones with every pixel of the screen, live rays with WebGPU, one storey in memory at a time ([Phones](#phones)); computers with a weak graphics card get the same renderer by themselves ([Weak computers](#weak-computers)); if the phone closes the page all the same, the next start is lighter, and the one after that leaves out the distance | memory limits are enforced on phones only, and tried on a simulated iPhone and in Safari on a Mac; frame rates measured on Macs with an M1 ([Phones](#phones)) | measurements on a real iPhone and on a strong graphics card |
+| Performance | the quality finds its own place, on computers and phones: it climbs as far as the graphics card allows, up to every pixel, the densest rays and path tracing at rest, and gives way when fewer than 24 pictures a second hold, rays first and pixels last (14 steps on a computer; [ladder.js](src/core/ladder.js)); what has held is remembered for the next visit; timers per pass; a performance test in the quality menu; files arrive in order of importance; own renderer for phones, one storey in memory at a time, live rays on request ([Phones](#phones)); computers with a weak graphics card get the same renderer by themselves ([Weak computers](#weak-computers)); if the phone closes the page all the same, every next start is lighter than the one before ([what happens then](#when-a-visit-breaks-off)) | memory limits are kept on phones only, and measured in Safari on a Mac and on a simulated iPhone; frame rates measured on Macs with an M1 ([Phones](#phones)) | measurements on a real iPhone and on a strong graphics card |
 | Checking | pictures from the running application, compared with the brochure by eye and by numbers and with path traced references; close-ups of 60 components from 20 to 50 cm, every fault measured and listed | the close-ups gave 186 faults: 144 repaired and checked, 25 repaired but not looked at again, 6 open (one that a visitor can see: on phones by day the top of the dark plinth with the letters STATUS in the lobby is 25 to 30 % too bright), 11 seen once and not confirmed; the moving camera was not examined | comparison of the whole material library with photographs |
 
 ## Phones
 
 Phones, weak computers and for now every Mac get the fast version: a renderer of its own with one pass over the scene ([lite.glsl.js](src/render/glsl/lite.glsl.js), [taa_lite.js](src/render/taa_lite.js)) instead of the forty passes of the full version, made for the iPhone 15 and later. A browser gives no number for the memory a page may use, so it is built against the published limits and counted byte by byte.
 
-**WebGPU with live rays, or WebGL.** Where the browser has WebGPU on top of Metal (Safari from 26.4 on iPhones and Macs, Chrome on Macs) the page draws with it by itself and has live rays: compute shaders follow one ray for every pixel that mirrors ([src/wg](src/wg/README.md)). Everywhere else, in older versions of Safari, in Chrome and most apps on the iPhone, on Android and Windows, it draws with WebGL2, with the same picture but without rays. If the 3D view breaks off, the page starts again at the same view, the first time with WebGPU, the second time with WebGL, which it then keeps for three days; it also changes to WebGL if WebGPU cannot draw something.
+**WebGL, and live rays for those who ask.** Phones draw with WebGL2, with stored light and no rays. The live rays ([src/wg](src/wg/README.md)) need WebGPU (Safari from 26.4 on) and take the page from .8 to between 1.0 and 1.4 GB, too near to the point where an iPhone closes it: a real iPhone 17 Pro did so again and again with release 32, which had them on. They have a switch in the quality panel now, and the first visit that breaks off with them turns it back. Macs, where nothing closes the page, draw with WebGPU and rays by themselves (Safari from 26.4 on, Chrome).
 
 | Limit | Value | Source |
 |---|---|---|
@@ -45,24 +45,48 @@ Phones, weak computers and for now every Mac get the fast version: a renderer of
 | hardware ray tracing | no browser offers it, WebGPU has no interface for it: our rays are ordinary compute shaders | |
 | compressed textures | ASTC on 99.9 % of iPhones and 99.6 % of Android phones, BC7 on 86 % of computers | [Web3D Survey](https://web3dsurvey.com/webgl2/extensions/WEBGL_compressed_texture_astc) |
 
-| | iPhone, WebGPU | iPhone, WebGL | after a crash | after a second one | computer, full version |
+### Levels
+
+| | 0: with live rays | 1: the start of every phone | 2 | 3 | computer, full version |
 |---|---|---|---|---|---|
-| Textures of surfaces | 1024 px, 8-fold filter | the same | 512 px | 512 px | 1024 px, 8-fold filter |
-| Pixels | every pixel of the screen, moving and at rest | the same | up to 1.9 million | up to 1.3 million | every pixel at rest |
-| Live rays | for everything that mirrors | no | as before | no | mirror images and gathered light |
-| Shadows | 4 cascades of 1536 px, 2048 on the highest steps | 4 of 1536 | 4 of 1024 | 2 of 1024 | 4 of up to 4096 |
-| Models | finest for furniture, people and cars; middle for plants and street things | the same | middle | middle | finest |
-| People, distance (city, Carmel) | yes | yes | yes | distance only | yes |
-| Memory of the whole page | 1.4 GB (Safari 27.2 on a Mac, at the resolution of an iPhone 17 Pro) | 2.1 GB (the same) | | | |
-| First visit | 49 MB until the first picture, 62 MB after 15 more seconds, up to 182 MB after a walk through everything | the same | | | about 230 MB |
+| Textures of surfaces | 1024 px, 8-fold filter | 512 px | 256 px | 256 px | 1024 px, 8-fold filter |
+| Pixels | every pixel of the screen (2.6 million) | up to 1.9 million | up to 1.3 million | up to .8 million | every pixel at rest |
+| Shadows | 4 cascades of 1536 px, 2048 on the highest steps | 4 of 1024 | 2 of 1024 | 2 of 1024 | 4 of up to 4096 |
+| Models | finest for furniture, people and cars; middle for plants and street things | middle | middle | middle | finest |
+| People | yes | yes | no | no | yes |
+| Distance (city, Carmel) | yes | yes | yes | no | yes |
+| Page in Safari, a storey open | 1.0 to 1.4 GB | 717 MB | 619 MB | 483 MB | no limit |
+| … of it on the graphics card | | 422 MB | 309 MB | 228 MB | |
 
-A third crash leaves .8 million pixels, textures of 256 px and no distance. Between floors nothing piles up: rooms, furniture and light maps belong to the visited floor and leave with it. "Medium" or more in the quality menu brings everything back.
+Measured on 26 December in Safari 27.2 on GitHub's Mac (M1), which draws with the same engine as an iPhone; the graphics process of the browser holds another 35 to 60 MB. The first visit loads 49 MB until the first picture and up to 159 MB on a walk through the offices of four storeys.
 
-**Quality finds its place by itself.** A phone with WebGPU starts at every pixel of the screen with rays for smooth mirrors and climbs within about ten seconds as far as it holds (denser rays, finer models, larger shadow maps); below 24 pictures a second it gives way, rays first, pixels last. With WebGL only the share of the pixels changes.
+### What takes the memory
 
-**Speed**, measured in Safari 27.2 on GitHub's Mac (M1, virtual, 3 cores), at the full resolution of an iPhone 17 Pro (1206 × 2142). A real iPhone was not available; the graphics of the 17 Pro are about as fast as an M2.
+An iPhone closes a page at 2,048 MB, graphics included, without a word to it. Three causes were found in Safari and removed on 26 December:
 
-| View, ms per picture | 25 December, first phone version | 26 December, WebGPU with live rays | on average a picture every |
+| Cause | Before | Now |
+|---|---|---|
+| Metal takes what is constant in a triangle from its first corner, WebGL from the last one. For every draw with such a value Safari wrote the list of corners anew into a buffer of its own and kept it. The page now asks for the first corner ([`WEBGL_provoking_vertex`](https://registry.khronos.org/webgl/extensions/WEBGL_provoking_vertex/), [main.js](src/main.js)) | 1,915 MB after three views | 791 MB after eleven |
+| Live rays with WebGPU, on by themselves | up to 1,437 MB | off, .7 to .8 GB |
+| Textures of 1024 px and every pixel at the start | about 200 MB more (calculated) | 512 px and 1.9 million pixels |
+
+What the parts take, measured by leaving one out at a time: the distance 120 MB, the insides of a storey 40 MB, sky, renderer and interface 430 MB together with the browser itself. Between floors nothing piles up: rooms, furniture and light maps belong to the visited floor and leave with it.
+
+**A visitor in a hurry.** [visit.js](tools/iphone/visit.js) taps a storey, then an office on its plan, "look out of the window", looks around, picks another fit-out, leaves, and goes on to the next storey, each step after 1.2 s, whatever is still loading. Safari on the Mac: nine storeys, no crash, at most 805 MB with the graphics process. Simulated iPhone 17 Pro (iOS 26.5): four storeys and offices, no crash, at most 646 MB.
+
+### When a visit breaks off
+
+Every visit leaves a mark that a normal goodbye takes away ([guard.js](src/core/guard.js)). If it is still there, the next start is one level lighter, or two if the visit was over within 45 seconds: Safari opens a closed page again by itself only once, so that start has to hold. After level 3 nothing is loaded any more: a still picture, a sentence that says what the page was doing, and a button. Where nothing can be remembered (storage blocked, page inside another page) a phone begins at level 2. A level stays for 30 days, or until a new release needs less; "Medium" or more in the quality menu goes back to level 1.
+
+If the connection breaks off during the start, the page says so, asks with growing pauses whether it is back, and starts again, three times at most; then there is a button. Before, a file that did not arrive left the loading picture standing for good. ([index.html](index.html), test: [lost.mjs](src/core/test/lost.mjs)) The names of all files change with their content, so that a browser never mixes two releases from its cache.
+
+### Speed
+
+**Quality finds its place by itself.** With WebGL only the share of the pixels changes: below 24 pictures a second fewer are drawn. With WebGPU a phone starts with rays for smooth mirrors and climbs within about ten seconds as far as it holds (denser rays, finer models); going down, rays give way first, pixels last.
+
+Measured in Safari 27.2 on GitHub's Mac (M1, virtual, 3 cores), at the full resolution of an iPhone 17 Pro (1206 × 2142). A real iPhone was not available; the graphics of the 17 Pro are about as fast as an M2.
+
+| View, ms per picture | 25 December, first phone version | 26 December, WebGPU with live rays, level 0 | on average a picture every |
 |---|---|---|---|
 | corner at dusk | 155 | 36 | 31 ms |
 | lobby | 215 | 49 | 45 ms |
@@ -88,7 +112,7 @@ Why the surfaces cost several times what their arithmetic alone would: their sha
 | smoothing of edges | 9–15 | 5–12 | 2–3 | compute shader, last picture kept in a cheaper form |
 | glare, final colours | 3–18 | 1–6 | under 1 | colour table instead of a formula |
 | JavaScript of the page | 3–7 | 3–7 | about 2 | fewer and larger calls to the graphics card |
-| memory | 2.1 GB (WebGL) | 1.4 GB | about .9 GB | light and textures of the visible storeys only |
+| memory | 2.1 GB (WebGL) | .8 GB (WebGL), 1.0 to 1.4 GB (WebGPU with rays) | about .5 GB | light and textures of the visible storeys only |
 | first start | 57–70 s | 25 s | 5–10 s | fewer and shorter shaders, sky of the opening hour as a file |
 
 Rust does what a processor is good at: it builds the ray hierarchies, unpacks light, sorts out what is not visible. The rays themselves stay on the graphics chip. In WebAssembly one thread follows about 1.2 million rays a second, the graphics chip of that Mac 88 to 108 million.
@@ -158,7 +182,7 @@ What is simplified or could not be checked, most visible first.
 | Where | What | How much |
 |---|---|---|
 | Speed | frame rates are measured on Macs with an M1 only (virtual machines of GitHub), not on a real iPhone and not on a strong graphics card | the performance test is in the quality menu; one run on the device answers it |
-| Phone | tried in Safari on a virtual Mac and on a simulated iPhone, not on a real one. Safari 27.2 ends its graphics process when one piece of work takes longer than three seconds; the page then starts again by itself at the same view | on the virtual Mac just before release 32: 1 of 12 visits, pieces of 2.5 to 3.2 s in every repeated visit. Release 32: two visits of an ordinary visitor without it, longest piece of the repeated visit .7 s; the first visit still has one of about 3 s there, while a shader of the sky is built |
+| Phone | measured in Safari on a virtual Mac and on a simulated iPhone, **not on a real one**. There release 32 was closed by the system again and again (iPhone 17 Pro, 26 December); what was found is removed ([memory](#what-takes-the-memory)), but that this was all of it is a conclusion from the Mac | Safari on the Mac: 805 MB at most on the way through nine storeys, limit of an iPhone 2,048 |
 | Offices with another layout | the light on walls and ceiling is computed for the furniture that is drawn in the plan; a room that is switched to another layout keeps it. On computers live rays replace it when the view rests, on phones it stays | brightness against a traced picture of the new room: executive .87 to .92, clinic .85 to .87, open plan .67 to .75, studio .64 to .80, empty shell .47 to .53 |
 | Outside by day | walls in the shade and balcony floors under open sky are darker than the path traced reference | walls 10 to 20 %, balcony floors 15 to 50 % |
 | Photo mode | light of the sky at blue hour weaker than in the live picture | about a third of it at 19:27 |
