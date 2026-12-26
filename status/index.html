@@ -1,5 +1,5 @@
 <!doctype html>
-<html data-packs="assets/packs/index.18370474.json" data-release="r35" lang="he" dir="rtl">
+<html data-packs="assets/packs/index.18370474.json" data-release="r36" lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex,nofollow">
@@ -50,12 +50,42 @@
 <div class="boot-row"><span class="boot-step"></span><span class="boot-count" aria-hidden="true"></span></div>
 <p class="boot-text"></p>
 <noscript><p>המודל דורש JavaScript · This model needs JavaScript</p></noscript></div></div>
-<link rel="modulepreload" href="src-6659e47d/ui/i18n.js">
-<link rel="modulepreload" href="src-6659e47d/core/version.js">
+<script>
+// When one file of the code does not arrive (a gap in the connection), browsers drop the whole program without a word, and the loading line would stand there for ever. Here the page waits until the server answers again, fetches every file of
+// the program as plain data and only then starts anew, three times at most; after that it says so and offers a button. src/main.js calls __LOST, too, when something that the start needs has failed for good (soft: the page can do without it, so
+// after three starts it does). → true: the page is about to start again, or has given up.
+// Without the fetching the new start would fail like the old one: Safari keeps a preloaded file that has failed in its memory and hands the failure to the next page, too, without asking the server ("Always use preloads" in WebKit's
+// CachedResourceLoader.cpp), until something of another kind asks for the same address. It also puts the files into the cache, where the new start finds them. Tests: src/core/test/lost.mjs, lost_webkit.mjs, ?patience=seconds
+{
+  const boot = document.getElementById('boot'), KEY = 'status.again', Q = new URLSearchParams(location.search), patience = +Q.get('patience') || 45, nap = ms => new Promise(r => setTimeout(r, ms)), read = f => { try { return f(); } catch { return null; /* storage is blocked */ } };
+  const last = () => read(() => JSON.parse(sessionStorage.getItem(KEY))) || read(() => history.state[KEY]), note = v => { if (!read(() => { sessionStorage.setItem(KEY, JSON.stringify(v)); return 1; })) read(() => history.replaceState({ ...history.state, [KEY]: v }, '')); };
+  const TEXT = { wait: ['החיבור נקטע. הדף ימשיך לבד ברגע שהחיבור יחזור.', 'The connection broke off. The page goes on by itself as soon as it is back.'], card: ['התצוגה התלת־ממדית לא נפתחה. מנסים שוב…', 'The 3D view did not open. Trying again…'], gone: ['טעינת המודל נכשלה.', 'The model failed to load.'], again: ['לנסות שוב', 'Try again'] };
+  const say = (k, button, card) => { const n = +((Q.get('lang') || read(() => localStorage.getItem('status.lang'))) === 'en'), t = boot.querySelector('.boot-text'); boot.classList.add('failed'); t.textContent = TEXT[k][n]; if (button) { const b = document.createElement('button'); b.type = 'button'; b.textContent = TEXT.again[n]; b.onclick = () => { note(null); say(card ? 'card' : 'wait'); start(0, card); }; t.append(b); } };
+  /** the files are fetched as plain data → those that have not arrived. It gives up when nothing has come for 15 seconds */
+  const fetched = async files => { const c = new AbortController(); let at = performance.now(); const t = setInterval(() => { if (performance.now() - at > 15e3) c.abort(); }, 1000), left = await Promise.all(files.map(async f => { try { const r = await fetch(f, { signal: c.signal }); if (!r.ok) return f; await r.arrayBuffer(); at = performance.now(); return ''; } catch { return f; } })); clearInterval(t); return left.filter(Boolean); };
+  const answers = async () => { try { return (await fetch('assets/ui/logo-mark.svg', { cache: 'no-store', signal: AbortSignal.timeout(8000) })).ok; } catch { return false; } };
+  const start = async (n, card) => {
+    let left = []; if (!card) { stop(); /* what is still under way is of no use any more and would stand in the way: Safari holds requests back for up to a minute after a gap */ left = [...new Set([...document.querySelectorAll('link[rel=modulepreload], link[rel=stylesheet], script[type=module][src]')].map(e => e.href || e.src))]; }
+    for (let i = n, k = 0; ; i++) { await nap(Math.min(card ? 8000 : 4000, 700 * 2 ** i)); if (card) break; if (!await answers()) continue; left = await fetched(left); if (!left.length || ++k > 2) break; /* the server answers, but a file does not come: perhaps the page can do without it */ }
+    note({ n: n + 1, t: Date.now() }); location.reload();
+  };
+  const lost = window.__LOST = (why, card = false, soft = false) => {
+    if (lost.on) return true; if (window.__READY || window.__FATAL) return false; const v = last(), n = v && Date.now() - v.t < 3e5 ? v.n : 0; if (soft && n > 2) return false;
+    lost.on = true; console.warn('the start was broken off:', why); if (n > (card ? 5 : 2)) { /* the graphics process of a phone may need half a minute after a crash */ note(null); say('gone', true, card); } else { say(card ? 'card' : 'wait', !card); start(n, card); } return true;
+  };
+  addEventListener('error', e => { const t = e.target; if (t?.tagName === 'SCRIPT' && t.type === 'module') lost(t.src.replace(/.*\//, '')); else if (!window.__BEGAN && e.error instanceof SyntaxError) lost(e.message); /* half a file, or a page of the server in its place */ }, true);
+  addEventListener('load', () => { for (const l of document.querySelectorAll('link[rel=stylesheet]')) { let n = 1; try { n = l.sheet?.cssRules.length; } catch { /* from somewhere else */ } if (!n) lost('style', false, true); } });
+  // seconds in which the page was awake, waited for a part of the program (__WAITS: src/main.js) and nothing came
+  let quiet = 0; try { new PerformanceObserver(() => { quiet = 0; }).observe({ type: 'resource', buffered: true }); } catch { /* then only the time counts */ }
+  const watch = setInterval(() => { if (window.__READY || window.__FATAL) { clearInterval(watch); if (window.__READY && last()) note(null); return; } if (lost.on || document.hidden || (window.__BEGAN && !window.__WAITS)) quiet = 0; else if (++quiet > patience * (window.__BEGAN ? .5 : 1)) lost('nothing arrives any more'); }, 1000);
+}
+</script>
+<link rel="modulepreload" href="src-aca1e2f8/ui/i18n.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/version.js">
 <link rel="modulepreload" href="vendor/three/build/three.module.js">
 <link rel="modulepreload" href="vendor/three/build/three.core.js">
-<link rel="modulepreload" href="src-6659e47d/core/store.js">
-<link rel="modulepreload" href="src-6659e47d/core/assets.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/store.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/assets.js">
 <link rel="modulepreload" href="vendor/three/examples/jsm/loaders/GLTFLoader.js">
 <link rel="modulepreload" href="vendor/three/examples/jsm/utils/BufferGeometryUtils.js">
 <link rel="modulepreload" href="vendor/three/examples/jsm/utils/SkeletonUtils.js">
@@ -66,195 +96,195 @@
 <link rel="modulepreload" href="vendor/three/examples/jsm/math/ColorSpaces.js">
 <link rel="modulepreload" href="vendor/three/examples/jsm/libs/basis/basis_transcoder.js">
 <link rel="modulepreload" href="vendor/three/examples/jsm/libs/meshopt_decoder.module.js">
-<link rel="modulepreload" href="src-6659e47d/core/join.js">
-<link rel="modulepreload" href="src-6659e47d/core/quality.js">
-<link rel="modulepreload" href="src-6659e47d/core/unpack.js">
-<link rel="modulepreload" href="src-6659e47d/core/gate.js">
-<link rel="modulepreload" href="src-6659e47d/core/guard.js">
-<link rel="modulepreload" href="src-6659e47d/core/brake.js">
-<link rel="modulepreload" href="src-6659e47d/core/resolution.js">
-<link rel="modulepreload" href="src-6659e47d/core/climb.js">
-<link rel="modulepreload" href="src-6659e47d/core/ladder.js">
-<link rel="modulepreload" href="src-6659e47d/render/rtfx_density.js">
-<link rel="modulepreload" href="src-6659e47d/core/pace.js">
-<link rel="modulepreload" href="src-6659e47d/core/frames.js">
-<link rel="modulepreload" href="src-6659e47d/render/globals.js">
-<link rel="modulepreload" href="src-6659e47d/wg/index.js">
-<link rel="modulepreload" href="src-6659e47d/wg/layer.js">
-<link rel="modulepreload" href="src-6659e47d/wg/shared.js">
-<link rel="modulepreload" href="src-6659e47d/render/pipeline.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/common.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/shadows.js">
-<link rel="modulepreload" href="src-6659e47d/render/gtao.js">
-<link rel="modulepreload" href="src-6659e47d/render/sign_glow.js">
-<link rel="modulepreload" href="src-6659e47d/render/taa.js">
-<link rel="modulepreload" href="src-6659e47d/render/bloom.js">
-<link rel="modulepreload" href="src-6659e47d/render/taa_lite.js">
-<link rel="modulepreload" href="src-6659e47d/render/exposure.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/glass_optics.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/gpu.js">
-<link rel="modulepreload" href="src-6659e47d/render/grade.js">
-<link rel="modulepreload" href="src-6659e47d/render/white.js">
-<link rel="modulepreload" href="src-6659e47d/render/mat_light.js">
-<link rel="modulepreload" href="src-6659e47d/render/mat_maps.js">
-<link rel="modulepreload" href="src-6659e47d/render/mat_textures.js">
-<link rel="modulepreload" href="src-6659e47d/core/native.js">
-<link rel="modulepreload" href="src-6659e47d/core/link.js">
-<link rel="modulepreload" href="src-6659e47d/core/worker.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/uber_light.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/balcony.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/nav/plan.js">
-<link rel="modulepreload" href="src-6659e47d/render/gate.js">
-<link rel="modulepreload" href="src-6659e47d/render/materials.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/uber.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/brdf.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/uber_vertex.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/uber_surface.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/uber_wear.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/glass_caustics.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/rtfx_layers.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/mat_geometry.js">
-<link rel="modulepreload" href="src-6659e47d/render/mat_bake.js">
-<link rel="modulepreload" href="src-6659e47d/render/bake_codec.js">
-<link rel="modulepreload" href="src-6659e47d/render/bake_strips.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/lite.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/mirror.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/solar.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/model.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/ms-table.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/atmosphere.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/atmosphere.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/clouds.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/noise.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/clouds.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/env.js">
-<link rel="modulepreload" href="src-6659e47d/render/sky/stars.js">
-<link rel="modulepreload" href="src-6659e47d/world/lib/lamps.js">
-<link rel="modulepreload" href="src-6659e47d/render/glass.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/glass_shade.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/rt/trace.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/rt/flags.js">
-<link rel="modulepreload" href="src-6659e47d/world/far_pano.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/instancer.js">
-<link rel="modulepreload" href="src-6659e47d/render/cull.js">
-<link rel="modulepreload" href="src-6659e47d/render/inst_store.js">
-<link rel="modulepreload" href="src-6659e47d/render/card.js">
-<link rel="modulepreload" href="src-6659e47d/rt/index.js">
-<link rel="modulepreload" href="src-6659e47d/rt/scene.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/join.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/quality.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/unpack.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/gate.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/guard.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/brake.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/resolution.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/climb.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/ladder.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/rtfx_density.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/pace.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/frames.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/globals.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/index.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/layer.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/shared.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/pipeline.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/common.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/shadows.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/gtao.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sign_glow.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/taa.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/bloom.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/taa_lite.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/exposure.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/glass_optics.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/gpu.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/grade.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/white.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/mat_light.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/mat_maps.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/mat_textures.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/native.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/link.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/worker.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/uber_light.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/balcony.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/plan.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/gate.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/materials.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/uber.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/brdf.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/uber_vertex.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/uber_surface.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/uber_wear.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/glass_caustics.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/rtfx_layers.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/mat_geometry.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/mat_bake.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/bake_codec.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/bake_strips.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/lite.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/mirror.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/solar.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/model.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/ms-table.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/atmosphere.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/atmosphere.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/clouds.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/noise.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/clouds.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/env.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/sky/stars.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/lib/lamps.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glass.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/glass_shade.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/trace.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/flags.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/far_pano.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/instancer.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/cull.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/inst_store.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/card.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/index.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/scene.js">
 <link rel="modulepreload" href="assets/rt-a1c738ce/rt_wasm.js">
-<link rel="modulepreload" href="src-6659e47d/rt/builder.js">
-<link rel="modulepreload" href="src-6659e47d/rt/worker.js">
-<link rel="modulepreload" href="src-6659e47d/rt/reduce.js">
-<link rel="modulepreload" href="src-6659e47d/rt/ground.js">
-<link rel="modulepreload" href="src-6659e47d/rt/relief.js">
-<link rel="modulepreload" href="src-6659e47d/rt/leaves.js">
-<link rel="modulepreload" href="src-6659e47d/rt/volume.js">
-<link rel="modulepreload" href="src-6659e47d/rt/tables.js">
-<link rel="modulepreload" href="src-6659e47d/wg/rays/index.js">
-<link rel="modulepreload" href="src-6659e47d/wg/rays/wgsl/frame.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/wg/rays/light.js">
-<link rel="modulepreload" href="src-6659e47d/wg/rays/wgsl/passes.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/wg/rays/wgsl/trace.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/wg/rays/wgsl/shade.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/wg/rays/bench.js">
-<link rel="modulepreload" href="src-6659e47d/wg/rays/record.js">
-<link rel="modulepreload" href="src-6659e47d/render/rtfx.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/rtfx_trace.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/rtfx_filter.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/glsl/rtfx_gather.glsl.js">
-<link rel="modulepreload" href="src-6659e47d/render/rtfx_guide.js">
-<link rel="modulepreload" href="src-6659e47d/world/building.js">
-<link rel="modulepreload" href="src-6659e47d/world/lib/queue.js">
-<link rel="modulepreload" href="src-6659e47d/world/lib/parts.js">
-<link rel="modulepreload" href="src-6659e47d/world/lib/levels.js">
-<link rel="modulepreload" href="src-6659e47d/world/lib/doors.js">
-<link rel="modulepreload" href="src-6659e47d/world/lib/coarse.js">
-<link rel="modulepreload" href="src-6659e47d/world/lib/lean.js">
-<link rel="modulepreload" href="src-6659e47d/world/interiors.js">
-<link rel="modulepreload" href="src-6659e47d/world/lib/fitout.js">
-<link rel="modulepreload" href="src-6659e47d/world/lib/walls.js">
-<link rel="modulepreload" href="src-6659e47d/world/site.js">
-<link rel="modulepreload" href="src-6659e47d/world/site_traffic.js">
-<link rel="modulepreload" href="src-6659e47d/world/site_traffic_sim.js">
-<link rel="modulepreload" href="src-6659e47d/world/people.js">
-<link rel="modulepreload" href="src-6659e47d/nav/index.js">
-<link rel="modulepreload" href="src-6659e47d/nav/math.js">
-<link rel="modulepreload" href="src-6659e47d/nav/world.js">
-<link rel="modulepreload" href="src-6659e47d/nav/grid.js">
-<link rel="modulepreload" href="src-6659e47d/nav/site.js">
-<link rel="modulepreload" href="src-6659e47d/nav/around.js">
-<link rel="modulepreload" href="src-6659e47d/nav/fly.js">
-<link rel="modulepreload" href="src-6659e47d/nav/rig.js">
-<link rel="modulepreload" href="src-6659e47d/nav/input.js">
-<link rel="modulepreload" href="src-6659e47d/nav/pick.js">
-<link rel="modulepreload" href="src-6659e47d/nav/orbit.js">
-<link rel="modulepreload" href="src-6659e47d/nav/walk.js">
-<link rel="modulepreload" href="src-6659e47d/nav/office.js">
-<link rel="modulepreload" href="src-6659e47d/nav/overlay.js">
-<link rel="modulepreload" href="src-6659e47d/nav/player.js">
-<link rel="modulepreload" href="src-6659e47d/nav/tours.js">
-<link rel="modulepreload" href="src-6659e47d/rt/photo.js">
-<link rel="modulepreload" href="src-6659e47d/rt/photo_scene.js">
-<link rel="modulepreload" href="src-6659e47d/rt/photo_images.js">
-<link rel="modulepreload" href="src-6659e47d/rt/photo_film.js">
-<link rel="modulepreload" href="src-6659e47d/rt/photo_worker.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/builder.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/worker.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/reduce.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/ground.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/relief.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/leaves.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/volume.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/tables.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/rays/index.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/rays/wgsl/frame.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/rays/light.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/rays/wgsl/passes.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/rays/wgsl/trace.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/rays/wgsl/shade.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/rays/bench.js">
+<link rel="modulepreload" href="src-aca1e2f8/wg/rays/record.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/rtfx.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/rtfx_trace.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/rtfx_filter.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/glsl/rtfx_gather.glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/render/rtfx_guide.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/building.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/lib/queue.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/lib/parts.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/lib/levels.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/lib/doors.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/lib/coarse.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/lib/lean.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/interiors.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/lib/fitout.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/lib/walls.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/site.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/site_traffic.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/site_traffic_sim.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/people.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/index.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/math.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/world.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/grid.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/site.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/around.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/fly.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/rig.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/input.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/pick.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/orbit.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/walk.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/office.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/overlay.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/player.js">
+<link rel="modulepreload" href="src-aca1e2f8/nav/tours.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/photo.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/photo_scene.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/photo_images.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/photo_film.js">
+<link rel="modulepreload" href="src-aca1e2f8/rt/photo_worker.js">
 <link rel="modulepreload" href="assets/rt-a1c738ce/rt_photo.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/index.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/threads.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/worker.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/device.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/scene.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/params.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/scene.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/pictures.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/build.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/tracer.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/common.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/trace.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/glass.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/bsdf.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/light.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/surface.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/app.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/path.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/cache.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/film.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/wgsl/denoise.wgsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/output.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/bench.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/builder.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/index.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/threads.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/worker.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/device.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/scene.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/params.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/scene.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/pictures.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/build.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/tracer.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/common.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/trace.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/glass.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/bsdf.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/light.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/surface.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/app.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/path.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/cache.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/film.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/wgsl/denoise.wgsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/output.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/bench.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/builder.js">
 <link rel="modulepreload" href="assets/rt-a1c738ce/rt_gpu.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/stage.js">
-<link rel="modulepreload" href="src-6659e47d/ui/index.js">
-<link rel="modulepreload" href="src-6659e47d/ui/dom.js">
-<link rel="modulepreload" href="src-6659e47d/ui/icons.js">
-<link rel="modulepreload" href="src-6659e47d/ui/controls.js">
-<link rel="modulepreload" href="src-6659e47d/ui/data.js">
-<link rel="modulepreload" href="src-6659e47d/ui/plan.js">
-<link rel="modulepreload" href="src-6659e47d/ui/test/fixture.js">
-<link rel="modulepreload" href="src-6659e47d/ui/camera.js">
-<link rel="modulepreload" href="src-6659e47d/ui/actions.js">
-<link rel="modulepreload" href="src-6659e47d/ui/share.js">
-<link rel="modulepreload" href="src-6659e47d/ui/strip.js">
-<link rel="modulepreload" href="src-6659e47d/ui/floor.js">
-<link rel="modulepreload" href="src-6659e47d/ui/office.js">
-<link rel="modulepreload" href="src-6659e47d/ui/time.js">
-<link rel="modulepreload" href="src-6659e47d/ui/sun.js">
-<link rel="modulepreload" href="src-6659e47d/ui/views.js">
-<link rel="modulepreload" href="src-6659e47d/ui/tools.js">
-<link rel="modulepreload" href="src-6659e47d/ui/rays.js">
-<link rel="modulepreload" href="src-6659e47d/ui/benchmark.js">
-<link rel="modulepreload" href="src-6659e47d/core/picture.js">
-<link rel="modulepreload" href="src-6659e47d/ui/sheets.js">
-<link rel="modulepreload" href="src-6659e47d/world/far.js">
-<link rel="modulepreload" href="src-6659e47d/world/far_city.js">
-<link rel="modulepreload" href="src-6659e47d/world/far_vehicles.js">
-<link rel="modulepreload" href="src-6659e47d/world/far_cull.js">
-<link rel="modulepreload" href="src-6659e47d/world/far_shadow.js">
-<link rel="modulepreload" href="src-6659e47d/world/far_glsl.js">
-<link rel="modulepreload" href="src-6659e47d/gpu/gate.js">
-<script type="module" src="src-6659e47d/ui/boot.js"></script>
-<script type="module" src="src-6659e47d/main.js"></script>
+<link rel="modulepreload" href="src-aca1e2f8/gpu/stage.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/index.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/dom.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/icons.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/controls.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/data.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/plan.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/test/fixture.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/camera.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/actions.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/share.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/strip.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/floor.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/office.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/time.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/sun.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/views.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/tools.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/rays.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/benchmark.js">
+<link rel="modulepreload" href="src-aca1e2f8/core/picture.js">
+<link rel="modulepreload" href="src-aca1e2f8/ui/sheets.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/far.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/far_city.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/far_vehicles.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/far_cull.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/far_shadow.js">
+<link rel="modulepreload" href="src-aca1e2f8/world/far_glsl.js">
+<link rel="modulepreload" href="src-aca1e2f8/gpu/gate.js">
+<script type="module" src="src-aca1e2f8/ui/boot.js"></script>
+<script type="module" src="src-aca1e2f8/main.js"></script>
 </body>
 </html>
