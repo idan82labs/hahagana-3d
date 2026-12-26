@@ -79,7 +79,7 @@ async function main() {
   const nap = ms => new Promise(r => setTimeout(r, ms)), calm = async () => { for (let k = 0; k < 4; k = assets.urgent ? 0 : k + 1) await nap(50); };
   await Promise.race([Promise.all([ctx.materials?.ready?.then(() => mark('shaders')), calm().then(() => mark('files')), Promise.race([Promise.all(late), nap(4000)])]), nap(45000)]);
   // the loading screen itself goes when two pictures are drawn: the first ones may still wait for the graphics driver
-  const open = () => { mark('shown'); boot.classList.add('done'); setTimeout(() => boot.remove(), 900); };
+  const open = () => { mark('shown'); boot.classList.add('done'); setTimeout(() => boot.remove(), 1300); };
   // how many of the pixels are drawn per frame: core/climb.js, and with ?ladder=0 core/resolution.js: there the density of the rays gives way first (down to step 3 of its ladder), then the resolution
   const size = climb.size || createResolution(), pose = new Float64Array(8); let js = 0;
   function speed() { // of the picture, in pixels per frame
@@ -87,6 +87,7 @@ async function main() {
     return (Math.hypot(d[0], d[1], d[2]) + Math.hypot(d[3], d[4], d[5]) / far + Math.abs(d[6] / P[5]) + Math.abs(d[7] / P[0])) * P[5] * .5 * canvas.height;
   }
   ctx.resolution = { state: size.state, get ratio() { return ratio; }, /** the picture is sharp enough for more rays */ get enough() { return size.state.calm > 7 || size.state.scale > .99 || size.state.scale * ratio > 1.2; } };
+  if (ctx.uiInsets) ctx.nav?.setInsets?.(ctx.uiInsets, true); // at once, not sliding into place: the picture behind the loading line (index.html) lies where the model will be
   let shown = false; const from = performance.now(); // phones: the screen goes when everything in the view has its shaders (render/gate.js), after 20 s at the latest
   const pace = ctx.pace = !wg && (Q.has('pace') ? Q.get('pace') !== '0' : lean || webkit) ? createPace(renderer.getContext()) : null; // phones and Safari: only a few pictures under way
   renderer.setAnimationLoop(t => {

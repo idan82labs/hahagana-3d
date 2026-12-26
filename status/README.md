@@ -11,7 +11,7 @@ python3 -m http.server 8080        # in the root of the repository
 http://localhost:8080/status/      # WebGL2, no build step
 ```
 
-`node tools/release.mjs --out dist --check` makes the packed version for hosting (see the head of the file).
+`node tools/release.mjs --out dist --check` makes the packed version for hosting (see the head of the file). `node tools/poster.mjs` draws the pictures behind the loading line again, which is needed when the house or its surroundings look different in the opening view.
 
 ## Rendering: state against the specification
 

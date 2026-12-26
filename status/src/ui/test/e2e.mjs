@@ -1,9 +1,10 @@
 // Walks through the interface like a visitor and checks what the model state, the page and a reloaded share link say.
-// usage: status/tools/heavy node status/src/ui/test/e2e.mjs [--real 1] [--sample 1] [--only desk,links,floors,floor4,layout,keys,rays,version,bench,phone,framed,data] [--shots DIR]
+// usage: status/tools/heavy node status/src/ui/test/e2e.mjs [--real 1] [--sample 1] [--only desk,links,floors,floor4,layout,keys,rays,version,poster,bench,phone,framed,data] [--shots DIR]
 //        short jobs: --only layout --form desk,full,hd,laptop,tablet,small,port,land --lang he,en   |   --only framed --frame strict,open,phone
 import fs from 'node:fs';
 import path from 'node:path';
 import { args } from '../../../tools/browser.mjs';
+import { check, PICTURES } from '../../../tools/poster.mjs';
 import { session, SIZES, RESET, TRACE } from './harness.mjs';
 
 const a = args(), only = a.only ? String(a.only).split(',') : null, ses = await session({ real: !!a.real, sample: !!a.sample }); let good = 0, bad = 0;
@@ -218,6 +219,18 @@ const parts = {
     }
     if (asked('case', 'first')) { const p = await ses.open({ live: true, lang: 'en', params: { card: CARD, short: 1 } }), v = await now(p); let d = await toast(p); ok(v.why === 'first' && v.lean && /quick start/.test(d) && /Switch to the full version/.test(d), 'Windows, if that is switched on: the first visit is the fast version, which offers the full one', [v, d]); await look(p, 'version_first_en'); await p.reload(); await again(p, false); await p.waitForFunction(() => localStorage.getItem('status.built'), null, { timeout: 9000 }); ok((await now(p)).why === 'name' && !(await toast(p)), 'the second one gets it, and it is noted that its programs are built'); await p.done(); }
     if (asked('case', 'phone')) { const p = await ses.open({ live: true, lang: 'en', touch: true, w: 390, h: 844, params: { lean: 1 } }); await p.evaluate(() => window.__STATUS.ui.act.tool('quality')); await p.waitForSelector('.sheet.on .seg.wide'); ok(!(await p.locator('[data-k=version]').count()) && /Not available/.test(await text(p, '.sheet.on')), 'a phone has only one version, so nothing is offered'); await p.done(); }
+  },
+
+  /** the picture of the opening view behind the loading line lies exactly over the picture that comes, and is only there when that is the opening view (index.html, tools/poster.mjs) */
+  async poster() {
+    console.log('poster'); const DIR = new URL('../../../assets/poster/', import.meta.url), wrong = check(); ok(!wrong.length, 'the pictures belong to the opening view of now', wrong); const note = JSON.parse(fs.readFileSync(new URL('view.txt', DIR), 'utf8')), kb = Object.keys(PICTURES).map(k => Math.round(fs.statSync(new URL(`${k}.webp`, DIR)).size / 1024)); ok(kb.every(v => v <= 180), 'at most 180 KB each', kb);
+    /** what the page looked like while it was loading */ const init = () => { window.__SEEN = null; setInterval(() => { const b = document.querySelector('.boot-view'), i = b?.querySelector('img'), c = document.querySelector('.boot-card'); if (!i || !c) return; const r = i.getBoundingClientRect(), q = c.getBoundingClientRect(); window.__SEEN = { rect: [r.left, r.top, r.width, r.height], on: b.classList.contains('on') || !!window.__SEEN?.on, file: i.currentSrc.split('/').pop(), size: [i.naturalWidth, i.naturalHeight], card: [q.left, q.top, q.right, q.bottom] }; }, 40); };
+    for (const [form, lang] of [['desk', 'he'], ['desk', 'en'], ['full', 'he'], ['laptop', 'he'], ['tablet', 'en'], ['port', 'he'], ['land', 'he'], ['land', 'en']]) {
+      const [w, h] = SIZES[form], up = h >= w, touch = form === 'port' || form === 'land', p = await ses.open({ live: true, lang, w, h, touch, init }), s = await p.evaluate(() => window.__SEEN), k = up ? 'portrait' : 'landscape', at = `${form}, ${lang}:`; if (!ok(s?.on && s.file === `${k}.webp` && s.size.join() === PICTURES[k].size.join(), `${at} the ${up ? 'upright' : 'lying'} picture is shown`, s)) { await p.done(); continue; }
+      const [x, y, W, H] = s.rect; ok(x <= .5 && y <= .5 && x + W >= w - .5 && y + H >= h - .5, 'it fills the window', s.rect); ok(s.card[0] >= 0 && s.card[1] >= 0 && s.card[2] <= w && s.card[3] <= h, 'the loading line is in the window', s.card);
+      const off = await p.evaluate(([P, x, y, W, H]) => P.map(([q, [u, v]]) => { const s = window.__STATUS.nav.project(q); return +Math.hypot(x + u * W - s.x, y + v * H - s.y).toFixed(2); }), [note[k].points, ...s.rect]); ok(Math.max(...off) < Math.max(3, h * .004), `it lies over the picture that comes: ${Math.max(...off)} px off at most`, off); await p.waitForTimeout(1500); ok(!(await p.locator('#boot').count()), 'and is gone afterwards'); await p.done(); }
+    for (const q of ['shot=street', 'cam=10,20,30', 'time=12', 'level=L05', 'frames=1']) { const p = await ses.open({ live: q !== 'frames=1', params: q, init }); ok(await p.evaluate(() => window.__SEEN === null), `not with ${q}`); await p.done(); }
+    const p = await ses.open({ live: true, init }); await p.evaluate(() => history.replaceState({ ...history.state, 'status.back': { v: 0, t: Date.now(), view: '' } }, '')); await p.reload(); await p.waitForFunction(() => window.__READY === true); ok(await p.evaluate(() => window.__SEEN === null), 'nor when the page starts again to come back to a view'); await p.done();
   },
 
   /** the stand-in data goes away by itself as soon as the real files exist */

@@ -34,8 +34,8 @@ const STUB = /\/src\/(render\/(pipeline|materials|sky|instancer|rtfx)|rt\/(index
 
 export async function session({ real = false, sample = false } = {}) {
   const { server, port } = await serve(0), browser = await launch(), errors = []; const base = `http://127.0.0.1:${port}/status/`;
-  async function open({ w = 1440, h = 900, lang = 'he', params = '', touch = false, bg = 'dusk', live = false, dpr = 1, reduced = false, stub = {}, files = {}, contrast = null } = {}) {
-    const context = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr, hasTouch: touch, isMobile: touch, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(contrast ? { contrast } : {}), permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(); page.setDefaultTimeout(20000);
+  async function open({ w = 1440, h = 900, lang = 'he', params = '', touch = false, bg = 'dusk', live = false, dpr = 1, reduced = false, stub = {}, files = {}, contrast = null, init = null /* runs in the page before anything else */ } = {}) {
+    const context = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr, hasTouch: touch, isMobile: touch, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(contrast ? { contrast } : {}), permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(); page.setDefaultTimeout(20000); if (init) await page.addInitScript(init);
     watch(page, m => { if (!/404 \(Not Found\)|Failed to load resource|GL Driver Message|GroupMarkerNotSet/.test(m)) errors.push(m); });
     if (!real) await page.route(STUB, r => { const name = STUB.exec(r.request().url())[0]; const own = Object.entries(stub).find(([k]) => name.includes(k)); return r.fulfill({ contentType: 'text/javascript', body: own ? own[1] : 'export const create = () => ({});' }); });
     for (const [f, v] of Object.entries({ ...(sample ? { 'data/offices.json': [] } : {}), ...files })) await page.route(`**/status/${f}`, r => r.fulfill({ contentType: 'application/json', body: typeof v === 'string' ? v : JSON.stringify(v) })); // other data than on disk
