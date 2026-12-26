@@ -5,8 +5,8 @@
 // keeps coming back (a real iPhone 17 Pro, 24 and 26 December 2026). So the start after it has to hold for certain.
 //   0  every pixel of the screen, textures of 1024 px
 //   1  textures of 512 px, coarser models, 1.9 million pixels (SNUG in quality.js)
-//   2  half the pixels, no people. This has held on a real iPhone 17 Pro (25 December 2026)
-//   3  textures of 256 px, 0.8 million pixels, without the distance
+//   2  textures of 256 px, 1.3 million pixels, no people. Even with 512 px this has held on a real iPhone 17 Pro (25 December 2026)
+//   3  0.8 million pixels, without the distance
 //   4  nothing is loaded: the still picture, what happened, and a button that tries level 3 once more. So nobody ends at the browser's own page about a problem that keeps coming back
 // Phones begin with BASE. (?less=0 … 3, for tests, begins with that level, whatever has happened.) All of them draw with WebGL. With WebGPU and live rays only somebody who has asked for them (`live` in version.js), always at level 0; when such a visit
 // breaks off, or WebGPU cannot draw everything, the wish is taken back and the next one begins at the level that WebGL had before: nothing has been said about that one.

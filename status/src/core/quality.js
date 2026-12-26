@@ -27,9 +27,9 @@ if (lean) {
   if (desk) { Object.assign(TIERS.low, { px: 9, start: 2.2 }); Object.assign(TIERS.medium, { px: 9, start: 5 }); Object.assign(SNUG, { px: 4, start: 3 }); LIGHTEST.px = 2; } // the real pixels of the screen, up to 4K; how many of them a weak card gets: ladder.js
 }
 /** this visit has to do with less memory, because one before was broken off: SNUG and coarse models, everything else stays. Settled before the first module is loaded, so it counts as a constant in there, like the next one */ export let snug = false;
-/** … with much less, after two of them: half-size maps, no people, no `medium` */ export let tight = false;
+/** … with much less, after two of them or after one that broke off soon: half-size maps, no people, no `medium`; on phones also textures of 256 px, a quarter of the memory of 512 */ export let tight = false;
 /** n: how many visits were broken off, 1 to 3 */
-export function lighter(n) { if (!lean || !(n > 0)) return; snug = true; if (n < 2) { Object.assign(TIERS.medium, SNUG); return; } tight = true; delete TIERS.medium; if (n > 2) Object.assign(TIERS.low, LIGHTEST); }
+export function lighter(n) { if (!lean || !(n > 0)) return; snug = true; if (n < 2) { Object.assign(TIERS.medium, SNUG); return; } tight = true; delete TIERS.medium; if (!desk) TIERS.low.texSize = 256; if (n > 2) Object.assign(TIERS.low, LIGHTEST); }
 /** models that this visit does not get in their finest version: all of them after a broken visit, on phones the ones that nobody comes near to (plants, street furniture, things in the neighbours' yards), about 45 MB */
 export const coarse = path => snug || (lean && /^assets\/(plants|street)\/|\/(yard|mid|civic)_/.test(path));
 /** Apple's shader compiler (iPhone, iPad and Mac, in Safari as in Chrome): with its fast arithmetic light-coloured surfaces came out white (seen in Apple's simulator, December 2026). Safari and Chrome turn it off for every program that asks
