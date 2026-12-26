@@ -8,13 +8,15 @@
 // pages nobody looks at; on the screen it counts like a page that was closed, or the page would start again and again at a level that the phone cannot hold.
 // One exception: Safari also takes the context away when one call has to wait for more than 15 seconds (render/gate.js keeps the shaders from doing that). That says nothing about memory, and most of the shaders are kept for the next start:
 // the page comes back once at the same level.
-// Computers leave no mark, but they lose the context too: the driver is replaced or fails, the machine wakes up. They start again in the same way, on the screen twice within a quarter of an hour, the second time with quality `medium` (weak());
+// Computers with the fast version of the page (version.js, `desk`): the same, but the mark belongs to its tab, because the page may well be open in two windows, and the first lost context says nothing about memory either.
+// Computers with the full one: if the context goes while the first picture is being made or within a minute after it, that version is too much for the graphics card (a picture that takes seconds ends the view, before any clock has counted one).
+// The page then starts as the fast version and keeps to it for a month. Later on they leave no mark, but they lose the context too: the driver is replaced or fails, the machine wakes up. They start again in the same way, on the screen twice within a quarter of an hour, the second time with quality `medium` (weak());
 // after that the page asks. Where nobody is to blame the visitor comes back to the view that was left (back()).
-import { lean, lighter } from './quality.js';
+import { desk, lean, lighter } from './quality.js'; import { keep as noteVersion, version } from './version.js';
 
-const KEY = 'status.visit', LIGHT = 'status.light', LOST = 'status.lost', BACK = 'status.back', NOGPU = 'status.nogpu', OLD = 15 * 60e3, DAYS = 3 * 864e5, MADE = 29 /* to be raised with every change of what a phone loads */; let n = 0, beat = 0, doing = 'start', broken = false, tried = 0, tick = 0, stuck = -1e9, gpu = false; // n: how much is left out: 0 nothing, 1 a little, 2 much, 3 as much as possible
-const mine = v => (v && v.v === MADE ? v : null), read = (k = KEY) => { try { return mine(JSON.parse(localStorage.getItem(k))); } catch { /* storage is blocked */ } try { return mine(history.state?.[k]); } catch { return null; } };
-const inTab = (k, v) => { try { const { [k]: _, ...rest } = history.state || {}; history.replaceState(v ? { ...rest, [k]: v } : rest, ''); return true; } catch { return false; } }, write = (v, k = KEY) => { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); return true; } catch { /* storage is blocked */ } return inTab(k, v); };
+const KEY = 'status.visit', LIGHT = 'status.light', LOST = 'status.lost', BACK = 'status.back', NOGPU = 'status.nogpu', OLD = 15 * 60e3, DAYS = 3 * 864e5, MADE = 30 /* to be raised with every change of what a phone loads */; let n = 0, beat = 0, doing = 'start', broken = false, tried = 0, tick = 0, stuck = -1e9, gpu = false; // n: how much is left out: 0 nothing, 1 a little, 2 much, 3 as much as possible
+const box = k => (desk && k === KEY ? sessionStorage : localStorage), mine = v => (v && v.v === MADE ? v : null), read = (k = KEY) => { try { return mine(JSON.parse(box(k).getItem(k))); } catch { /* storage is blocked */ } try { return mine(history.state?.[k]); } catch { return null; } };
+const inTab = (k, v) => { try { const { [k]: _, ...rest } = history.state || {}; history.replaceState(v ? { ...rest, [k]: v } : rest, ''); return true; } catch { return false; } }, write = (v, k = KEY) => { try { v ? box(k).setItem(k, JSON.stringify(v)) : box(k).removeItem(k); return true; } catch { /* storage is blocked */ } return inTab(k, v); };
 const bye = () => { if (!broken) write(null); }, mark = slow => (broken && slow === undefined) || write({ v: MADE, n, t: Date.now(), at: doing, s: Math.round(performance.now() / 1000), ...(tried ? { tried } : {}), ...(gpu ? { wg: 1 } : {}), ...(slow === true ? { slow: 1 } : {}) });
 const kept = () => { try { const v = mine(JSON.parse(localStorage.getItem(LIGHT))); return v && Date.now() - v.t < DAYS ? v.n | 0 : 0; } catch { return 0; } }, keep = v => { try { v ? localStorage.setItem(LIGHT, JSON.stringify({ v: MADE, n: v, t: Date.now() })) : localStorage.removeItem(LIGHT); } catch { /* storage is blocked */ } };
 /** where the visit before broke off: { at: what the page was doing, s: seconds after its start }, else null */ export let ended = null;
@@ -23,6 +25,9 @@ const kept = () => { try { const v = mine(JSON.parse(localStorage.getItem(LIGHT)
 /** did the last visits hold with WebGPU? */ let held = true; export const gpuHeld = () => { const v = held && read(NOGPU); return held && !(v && Date.now() - v.t < DAYS); };
 let remember = () => {}; /** WebGPU cannot draw everything on this device (a shader or a pipeline is missing, faults without end): the page starts again with WebGL and stays with it for some days. false = nothing can be noted here, so it would only start again for ever */
 export function dropGpu(at) { if (!gpu) return false; gpu = false; if (!write({ v: MADE, t: Date.now(), at, s: Math.round(performance.now() / 1000) }, NOGPU)) return false; bye(); remember(); setTimeout(() => location.reload(), 50); return true; }
+/** the other version of the page from now on (version.js), with the same view and settings. why: hand | slow | lost. false = that cannot be noted here, so nothing happens */
+export function change(fast, why, wait = 50) { if (!noteVersion(fast, why)) return false; bye(); remember(); setTimeout(() => location.reload(), wait); return true; }
+/** the first picture is not there yet, or it came less than a minute ago */ const early = () => { const s = globalThis.__START?.picture; return !(s > 0) || performance.now() / 1000 - s < 60; };
 /** this visit draws through WebGPU */ export function withGpu() { gpu = true; if (beat && !document.hidden) mark(); }
 /** to be called before anything is loaded → 0 everything, 1 smaller textures and coarser models, 2 also fewer pixels and no people, 3 also without the distance */
 export function begin() {
@@ -38,14 +43,14 @@ export function begin() {
 /** the view that watch() has noted before the page started again, once */ export function back() { let v = null; try { v = mine(history.state?.[BACK]); } catch { /* not there */ } if (v) inTab(BACK, null); return v && Date.now() - v.t < OLD ? v.view : null; }
 /** canvas: starts the page again after a lost context; stop(): nothing may be drawn until then; view(): the view as a text, for back(); ask(): shown instead when it was the last level already */
 export function watch(canvas, { stop, ask, view } = {}) {
-  let gone = false, seen = false, woke = -1e9; remember = () => { let v = null; try { v = view?.(); } catch { /* nothing to come back to */ } if (v) inTab(BACK, { v: MADE, t: Date.now(), view: v }); };
+  let gone = false, seen = false, first = false, woke = -1e9; remember = () => { let v = null; try { v = view?.(); } catch { /* nothing to come back to */ } if (v) inTab(BACK, { v: MADE, t: Date.now(), view: v }); };
   function restart() {
-    if (!gone || document.hidden) return; gone = false; clearInterval(beat); if (lean) { if (broken && n > 2) { ask?.(); return; } if (!broken) remember(); location.reload(); return; }
+    if (!gone || document.hidden) return; gone = false; clearInterval(beat); if (lean) { if (broken && n > 2) { ask?.(); return; } if (!broken || first) remember(); location.reload(); return; }
     const k = seen ? times() + 1 : 0; if (k > 2 || (k && !write({ v: MADE, n: k, t: Date.now() }, LOST))) { ask?.(); return; } if (k < 2) remember(); location.reload(); // without a note it could go on for ever
   }
   canvas.addEventListener('webglcontextlost', e => {
-    e.stopImmediatePropagation?.(); /* nobody else has to prepare for a context that comes back */ gone = true; stop?.(); const t = performance.now(), slow = !tried && (t - tick > 14e3 || t - stuck < 5e3); seen = !document.hidden && t - woke > 5e3; // a page that has just come back to the screen hears only now what happened in the background
-    if (seen) { broken = true; if (!gpu) doing += ' / WebGL'; if (lean) mark(slow); } setTimeout(restart, 1200);
+    e.stopImmediatePropagation?.(); /* nobody else has to prepare for a context that comes back */ gone = true; stop?.(); const t = performance.now(); first = desk && !(tried && t < OLD); const slow = first || (!tried && (t - tick > 14e3 || t - stuck < 5e3)); seen = !document.hidden && t - woke > 5e3; // a page that has just come back to the screen hears only now what happened in the background
+    if (seen) { broken = true; if (!gpu) doing += ' / WebGL'; if (lean) mark(slow); if (!lean && version.own && version.why !== 'hand' && early() && change(true, 'lost', 1200)) { gone = false; return; } } setTimeout(restart, 1200);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) woke = performance.now(); setTimeout(restart, 300); });
 }

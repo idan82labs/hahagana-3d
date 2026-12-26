@@ -47,7 +47,8 @@ export async function create(ctx) {
   app.say = x => { live.textContent = ''; requestAnimationFrame(() => { live.textContent = x; }); };
   app.toast = (text, action, ms = 4200) => { const el = h('div.toast.field', null, h('span', null, text), action && h('button.txt', { type: 'button', onclick: () => { action.run(); drop(); } }, action.label)), drop = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }; toasts.replaceChildren(el); setTimeout(drop, action ? Math.max(7000, ms) : ms); };
   ctx.events.addEventListener('lost', () => app.toast(t('lost'), { label: t('lost.again'), run: () => ctx.again?.() }, 1e9)); // the graphics context went away again and again (core/guard.js)
-  if (ctx.broke) ctx.events.addEventListener('ready', () => app.toast(t(!ctx.ended ? 'light' : ctx.broke > 2 ? 'broke2' : 'broke', ctx.ended || {}), { label: t('light.full'), run: () => ctx.full?.() }, ctx.ended ? 11000 : 6000), { once: true }); // phones: the system broke off this visit or an earlier one (core/guard.js)
+  if (ctx.broke) ctx.events.addEventListener('ready', () => app.toast(t(!ctx.ended ? 'light' : ctx.broke > 2 ? 'broke2' : 'broke', ctx.ended || {}), { label: t('light.full'), run: () => ctx.full?.() }, ctx.ended ? 11000 : 6000), { once: true }); // the system broke off this visit or an earlier one (core/guard.js)
+  else if (ctx.version?.fast) ctx.events.addEventListener('ready', () => { const why = ctx.version.news(); if (why) app.toast(t(`version.${why}`), { label: t(why === 'first' ? 'version.toFull' : 'version.anyway'), run: () => ctx.version.pick(false) }, 11000); }, { once: true }); // the page has taken the fast version by itself (core/version.js)
 
   // --- side panel contents, shared by all forms
   const startKind = () => (store.get('office') && data.byId.has(store.get('office')) ? 'office' : store.get('level') && data.level(store.get('level')) ? 'floor' : null);

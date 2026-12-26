@@ -27,7 +27,7 @@ const GLOW = [.75, 4.0e-4];                                   // town glow at th
 const homes = (t, dark) => dark * (t < 5 ? .06 : t < 7 ? .22 : t < 12 ? .3 : t < 21 ? .42 : t < 23 ? .42 - .12 * (t - 21) : .18 - .09 * (t - 23));
 
 export async function create(ctx) {
-  const { assets, renderer, params } = ctx, q = ctx.quality || { far: 1 }, group = new THREE.Group(); group.name = 'far'; group.matrixAutoUpdate = false;
+  const { assets, renderer, params } = ctx, q = ctx.quality?.once || ctx.quality || { far: 1 }, group = new THREE.Group(); group.name = 'far'; group.matrixAutoUpdate = false;
   const SKY = await import('../render/sky.js').then(m => m.SKY, () => S.SKY_FALLBACK), D = await load(assets, q.lean), M = D.meta, disposables = [];
   const tex = (n, srgb) => assets.tex(`${DIR}${n}.ktx2`, { srgb, repeat: false, aniso: q.far < .75 ? 4 : q.far < 1 ? 8 : 12 }), blank = new THREE.DataTexture(new Uint8Array([0, 255, 0, 255]), 1, 1); blank.needsUpdate = true;
   const T = await Promise.all([tex('gnd0', true), tex('gnd1', true), tex('gnd2', true), tex('gnd3', true), tex('cards_rgb', true), tex('cards_nrm', false)]);

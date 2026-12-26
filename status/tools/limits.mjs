@@ -31,7 +31,7 @@ try {
       return { out, here: { units: q('MAX_TEXTURE_IMAGE_UNITS'), combined: q('MAX_COMBINED_TEXTURE_IMAGE_UNITS'), fvec: q('MAX_FRAGMENT_UNIFORM_VECTORS'), varying: q('MAX_VARYING_VECTORS'), size: q('MAX_TEXTURE_SIZE'), layers: q('MAX_ARRAY_TEXTURE_LAYERS') }, tex: [...T].filter(([x]) => gl.isTexture(x)).map(([, t]) => t), ext: gl.getSupportedExtensions() };
     };
   });
-  await p.goto(`http://127.0.0.1:${port}/${page0}?${A.params || ''}`, { waitUntil: 'load', timeout: 60000 }); await p.waitForFunction(() => window.__READY === true || window.__FATAL, null, { timeout: 600000, polling: 500 });
+  await p.goto(`http://127.0.0.1:${port}/${page0}?${/lean=/.test(A.params || '') ? '' : 'lean=0&' /* or this browser, which has no graphics card, would get the fast version */}${A.params || ''}`, { waitUntil: 'load', timeout: 60000 }); await p.waitForFunction(() => window.__READY === true || window.__FATAL, null, { timeout: 600000, polling: 500 });
   await p.waitForTimeout((+A.wait || 15) * 1000); const r = await p.evaluate(() => window.__LIMITS());
   const L = { sf: 16, sv: 16, attr: 16, uf: 224, uv: 256, vary: 15 }, hard = { sf: 16, sv: 16, attr: 16, uf: 1024, uv: 1024, vary: 30 }, rows = r.out.sort((a, b) => (b.sf || 99) - (a.sf || 99));
   console.log('this renderer allows', JSON.stringify(r.here)); console.log(`${rows.length} programs`);

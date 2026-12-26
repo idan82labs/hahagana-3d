@@ -128,7 +128,7 @@ void main() {
 
 export function create(ctx) {
   const { renderer, store } = ctx, gl = renderer.getContext(), q = k => ctx.params?.get?.(k); gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_color_buffer_half_float'); gl.getExtension('OES_texture_float_linear');
-  const dbg = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|software/i.test(`${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''}`), tier = ctx.quality?.name || 'high';
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|software/i.test(`${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''}`), tier = (ctx.quality?.once || ctx.quality)?.name || 'high' /* what stays for the whole visit: core/climb.js */;
   const size = +(q('skyres') || (soft ? 1024 : { low: 1024, medium: 1024, high: 2048, ultra: 2048 }[tier] || 2048)), envSize = +(q('envres') || (soft || tier === 'low' || tier === 'medium' ? 256 : 512)), instant = !!ctx.deterministic, plain = q('skylook') === '0'; // ?skylook=0: the physical sky, for measurements
 
   let atmo, clouds, env, U; const DU = {}, own = { uPane: G.uPane, uDisc: { value: new THREE.Vector4(ATMO.sunR, 1, 1, 2e4) }, uMoon: { value: new THREE.Vector4(0, 1, 0, .0045) }, uMoonSun: { value: V3() }, uMoonL: { value: V3() }, uClipFar: G.uClipFar ??= { value: 1 }, uPixelAngle: G.uPixelAngle ??= { value: .001 }, uEq: { value: new THREE.Matrix3() } }, FU = { uSkyRim: G.uSkyRim ??= { value: new THREE.Vector3(1, 1, 1) }, uSkyGrad: G.uSkyGrad ??= { value: V3() }, uSkyBand: G.uSkyBand ??= { value: V3() } }, balance = (G.uSkyBal ??= { value: new THREE.Vector4(1, 1, 1, 1) }).value, hooks = [];

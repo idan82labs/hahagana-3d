@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createStore, DEFAULTS } from './core/store.js';
 import { createAssets } from './core/assets.js';
 import { lean, tight, webkit } from './core/quality.js';
-import * as guard from './core/guard.js'; import { brake } from './core/brake.js';
+import * as guard from './core/guard.js'; import { brake } from './core/brake.js'; import { metal, version, news } from './core/version.js';
 import { createResolution, canvasSize } from './core/resolution.js'; import { createClimb } from './core/climb.js'; import { createPace } from './core/pace.js';
 import * as frames from './core/frames.js';
 import { G } from './render/globals.js';
@@ -14,7 +14,7 @@ const MODULES = [ // [key, path] – created in this order; `pipeline`, `materia
   ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['gpu', './gpu/index.js'], ['ui', './ui/index.js'], ['far', './world/far.js', true], // true: nobody waits for it; 20 MB of pictures must not hold up the controls
 ];
 const without = k => MODULES.splice(MODULES.findIndex(m => m[0] === k), 1);
-// phones have no room for the ray hierarchy and what is built on it (with WebGPU they do: src/wg/rays); there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
+// The fast version (core/version.js) has no room for the ray hierarchy and what is built on it (with WebGPU it does: src/wg/rays); there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
 if (lean) { for (const k of ['rtfx', 'photo', 'gpu']) without(k); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
 const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);
 const saved = k => { try { return localStorage.getItem(k); } catch { return null; } }; // storage can be blocked (embedded page, private window)
@@ -23,10 +23,10 @@ const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.erro
 
 async function main() {
   const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas, { stop() { try { renderer.setAnimationLoop(null); } catch { /* lost before there was one */ } }, view: () => window.__STATUS?.modules.ui?.code?.(), ask() { const c = window.__STATUS, t = boot?.querySelector('.boot-text'); if (c?.modules.ui && window.__READY) c.emit('lost'); else { window.__FATAL = 'lost'; if (t) t.textContent = 'התצוגה התלת־ממדית נעצרה, טענו את הדף מחדש · the 3D view stopped, please reload'; } } }); if (tight) without('people'); if (broke > 2) without('far');
-  const wg = Q.get('wg') === '2' || (Q.get('wg') === '1' && guard.gpuHeld()) ? await (await import('./wg/index.js')).open(canvas, { report, why: t => report('webgpu', t), fail: at => Q.get('wg') !== '2' && !Q.has('wgrec') && guard.dropGpu(at) }) : null; if (wg) guard.withGpu(); // the whole frame in WebGPU (src/wg/README.md)
+  const way = Q.get('wg') || (lean && metal ? '1' : '0'), wg = way === '2' || (way === '1' && guard.gpuHeld()) ? await (await import('./wg/index.js')).open(canvas, { report, why: t => (Q.has('wg') ? report('webgpu', t) : console.info('WebGPU:', t)) /* then WebGL draws */, fail: at => Q.get('wg') !== '2' && !Q.has('wgrec') && guard.dropGpu(at) }) : null; if (wg) guard.withGpu(); // the whole frame in WebGPU (src/wg/README.md)
   const renderer = new THREE.WebGLRenderer({ canvas, ...(wg ? { context: wg.gl } : {}), antialias: false, alpha: false, stencil: false, depth: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') || Q.has('cam') });
   if (lean && Q.get('brake') !== '0') brake(renderer.getContext()); renderer.debug.onShaderError = (g, p, vs, fs) => report('shader', [g.getProgramInfoLog(p), g.getShaderInfoLog(vs), g.getShaderInfoLog(fs)].filter(Boolean).join(' | ').slice(0, 900) || 'not linked'); renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
-  wg?.join(renderer); if (lean && !wg) without('rt'); const assets = createAssets(renderer);
+  wg?.join(renderer); if (lean && !wg) without('rt'); if (lean && wg && Q.get('paths') !== '0') MODULES.splice(MODULES.findIndex(m => m[0] === 'ui'), 0, ['gpu', './gpu/gate.js']); /* paths at rest: only the terms, the rest is loaded when it is wanted */ const assets = createAssets(renderer);
   const [levels, shots, matDefs, offices, frameDef] = await Promise.all([assets.json('data/levels.json'), assets.json('data/shots.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json')]);
   const chosen = !broke && saved('status.quality'), tier = Q.get('q') || (guard.weak() && chosen !== 'low' ? 'medium' : chosen) || 'auto';
   const store = createStore({ ...DEFAULTS, lang: Q.get('lang') || saved('status.lang') || DEFAULTS.lang, quality: tier });
@@ -35,7 +35,7 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000); // real aspect from the start: navigation converts the fov of a shared link while it is created
   const ctx = {
     THREE, renderer, wg, canvas, scene, camera, store, assets, events, frames, frameDef, levels, shots, matDefs, offices, G, params: Q, ui: Q.get('ui') !== '0', deterministic: Q.has('frames'),
-    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { return climb.quality; }, ladder: climb, renderScale: 1, /** phones, core/guard.js: how much is left out after visits that the system broke off (1 smaller textures, 2 also fewer pixels and no people, 3 also without the distance), where the last one ended if it was broken off, and the way back */ broke, ended: guard.ended, full: guard.full, again: guard.again, /** the view that was left when the page had to start again by itself (a code of ui/share.js), else null */ back: guard.back(),
+    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { return climb.quality; }, ladder: climb, renderScale: 1, /** phones, core/guard.js: how much is left out after visits that the system broke off (1 smaller textures, 2 also fewer pixels and no people, 3 also without the distance), where the last one ended if it was broken off, and the way back */ broke, ended: guard.ended, full: guard.full, again: guard.again, /** the view that was left when the page had to start again by itself (a code of ui/share.js), else null */ back: guard.back(), /** which version of the page this is (core/version.js); pick(fast): the other one, false = that cannot be kept here */ version: Object.assign(version, { pick: fast => guard.change(fast, 'hand'), news }),
     emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report,
   };
   window.__STATUS = ctx; climb.join(ctx);

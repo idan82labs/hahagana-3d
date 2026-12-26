@@ -1,17 +1,18 @@
 // Automatic quality in the page: puts the ladder (ladder.js) to work. ctx.quality and ctx.ladder come from here; main.js asks once per frame how many pixels to draw, render/rtfx.js reads the density of its rays from ctx.ladder.rung.
 // - More or fewer pixels and rays: at once, nobody sees it (the resolve has the size of the screen and keeps what it has gathered).
-// - Another quality means other shadow maps, models, plants, perhaps another canvas: upwards only while the view rests, behind the picture of before, which then fades; a view that does not rest for a long time (the slow turn) gets it in motion. Downwards at once, that picture stutters anyway.
+// - Another quality means other shadow maps, models, plants, perhaps another canvas: upwards only while the view rests, behind the picture of before, which then fades; a view that does not rest for a long time (the slow turn) gets it in motion, in the first minute after five seconds. Downwards at once, that picture stutters anyway.
 // - Only `low` has other shaders than the rest (QN in render/materials.js). They are made in the background as soon as the border is near; until they are there nobody crosses it.
 // - What has held is kept in localStorage (status.ladder) for this graphics card and this screen, one rung per kind of view: from outside, from above into a storey, in the rooms. The next visit begins there. If the page died on a rung that
 //   had never held before, or lost its 3D view on the screen, the next visits stay one below. Phones: core/guard.js; once a visit has broken off there, nothing above the rung of the start any more.
 // - A quality picked by hand keeps its models, shaders and shadows; rays and pixels still give way until 24 pictures a second hold.
+// - Where not even the lowest rung of the full version makes 20 pictures a second for some seconds, the page starts once more as the fast version, with the same view, and that is kept for a month (version.js).
 // For tests: ?ladder=0 off (pixels and rays each for themselves, as before), all: phones with WebGL get every rung | cover=1 | 0 the picture of before | rung=N always this one, 1 = the lowest | fps=N as if the machine made N pictures a second on the first rung. ctx.deterministic: off
-import { TIERS, guessTier, power, cardName, lean, lite, snug, webkit } from './quality.js';
+import { TIERS, guessTier, power, cardName, lean, desk, lite, snug, webkit } from './quality.js'; import { SOFT, finished, version } from './version.js';
 import { GROUPS, createLadder, find, first, rank, rungs } from './ladder.js';
 import { createResolution } from './resolution.js';
-import { ended } from './guard.js';
+import { change, ended } from './guard.js';
 
-const KEY = 'status.ladder', MADE = 1 /* to be raised when rungs or costs change */, DAY = 864e5, KEPT = 90 * DAY, FEW = 6 /* screens */, REST = 12 /* frames without movement before another quality comes in */, PATIENCE = 15e3 /* ms that a quality picked by hand waits for its shaders */, LONGING = 2e4 /* ms that a better quality waits for the view to rest */;
+const KEY = 'status.ladder', MADE = 2 /* to be raised when rungs or costs change */, DAY = 864e5, KEPT = 90 * DAY, FEW = 6 /* screens */, REST = 12 /* frames without movement before another quality comes in */, PATIENT = 5000 /* ms of fewer than 20 pictures a second, even on the lowest rung */, PATIENCE = 15e3 /* ms that a quality picked by hand waits for its shaders */, LONGING = 2e4 /* ms that a better quality waits for the view to rest */, HASTE = 5e3 /* … in the first minute, while the rooms are still filling up anyway */, SETTLED = 2000 /* ms after the last shader until slow pictures count against the version */, PAUSE = 500 /* ms after the start of a pause that src/wg makes so that Safari shows 60 pictures a second again */;
 /** shaders of a quality: 0 the short ones, 1 the others */ const code = tier => (lite || tier !== 'low' ? 1 : 0);
 const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return v?.v === MADE && v.at ? v : null; } catch { return null; } }, write = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* storage is blocked */ } };
 
@@ -20,18 +21,18 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
   const gl = renderer.getContext(), canvas = renderer.domElement, guess = guessTier(gl), nameOf = t => (t in TIERS ? t : guess); let q = null;
   if (still || Q.get('ladder') === '0') return { on: false, get quality() { const n = nameOf(store.get('quality')); return q?.name === n ? q : (q = { name: n, key: n, ...TIERS[n] }); }, rung: null, list: [], fps: 0, join() {}, fit() {}, hold() {}, after() {} };
 
-  const size = createResolution(), pretend = +Q.get('fps') || 0, fixed = +Q.get('rung') || 0, test = pretend > 0 || fixed > 0, card = cardName(gl), soft = /swiftshader|llvmpipe|software/i.test(card), now = () => performance.now(), hand = () => (GROUPS.includes(store.get('quality')) ? store.get('quality') : null);
-  let ctx = null, rayless = false, own = false, top = false, shown = false, next = -1, until = 0, rested = 0, seen = 0, veil = null, base = null, paths = false, live = null, level = NaN, asked = 0, longing = 0;
+  const size = createResolution(), pretend = +Q.get('fps') || 0, fixed = +Q.get('rung') || 0, test = pretend > 0 || fixed > 0, card = cardName(gl), soft = SOFT.test(card), now = () => performance.now(), hand = () => (GROUPS.includes(store.get('quality')) ? store.get('quality') : null);
+  let ctx = null, rayless = false, own = false, top = false, shown = false, next = -1, until = 0, rested = 0, seen = 0, veil = null, base = null, paths = false, live = null, level = NaN, asked = 0, longing = 0, born = Infinity, left = false;
 
   // ---------------------------------------------------------------- what this device remembers
-  const note = (!test && read()) || { v: MADE, at: {} }, here = () => { const s = globalThis.screen || {}, k = `${card}|${Math.max(s.width, s.height)}x${Math.min(s.width, s.height)}@${+(devicePixelRatio || 1).toFixed(2)}`; return (note.at[k] ||= { t: Date.now(), held: {} }); }; // held: place -> [rung, cost]
+  const note = (!test && read()) || { v: MADE, at: {} }, here = () => { const s = globalThis.screen || {}, k = `${card}${desk ? '|fast' : ''}|${Math.max(s.width, s.height)}x${Math.min(s.width, s.height)}@${+(devicePixelRatio || 1).toFixed(2)}`; return (note.at[k] ||= { t: Date.now(), held: {} }); }; // held: place -> [rung, cost]
   const save = () => { if (test) return; here().t = Date.now(); const l = Object.entries(note.at).filter(e => Date.now() - e[1].t < KEPT).sort((a, b) => b[1].t - a[1].t); note.at = Object.fromEntries(l.slice(0, FEW)); write(note); };
   /** phones: once a visit has broken off here (guard.js), nothing above the rung of the start for months, by hand neither: finer models, shadows and rays need memory */ if (lean && (broke || ended)) { note.hurt = Date.now(); save(); } const sound = !broke && !(Date.now() - note.hurt < KEPT);
   /** the last visit ended on a rung it could not hold: `trial` was never taken back, or the 3D view went away */ { const h = here(), bad = h.trial || h.lost; if (bad && Date.now() - bad.t < DAY) { h.most = { cost: bad.cost * .99, t: Date.now(), days: h.trial ? 3 : 1 }; } delete h.trial; delete h.lost; if (h.most && Date.now() - h.most.t > h.most.days * DAY) delete h.most; if (bad) save(); }
 
   // ---------------------------------------------------------------- rungs
   function make() {
-    const d = devicePixelRatio || 1, h = hand(), l = rungs({ tiers: TIERS, screen: innerWidth * innerHeight * d * d / 1e6, ratio: d, rays: rayless ? 'off' : store.get('rays'), hand: h, lean, lite, extras: sound, live: !!wg, full: Q.get('ladder') === 'all' }), most = here().most?.cost || Infinity;
+    const d = devicePixelRatio || 1, h = hand(), l = rungs({ tiers: TIERS, screen: innerWidth * innerHeight * d * d / 1e6, ratio: d, rays: rayless ? 'off' : store.get('rays'), hand: h, lean, lite, desk, extras: sound, live: !!wg, full: Q.get('ladder') === 'all' }), most = here().most?.cost || Infinity;
     return l.filter((r, i) => !i || h || r.cost[1] <= most);
   }
   /** a rung that held for another window: not where it costs much more now */ const back = (l, [id, cost]) => { let i = find(l, id, cost); while (i > 0 && l[i].cost[1] > cost * 1.35) i--; return i; };
@@ -39,10 +40,11 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
   /** picked by hand: the best rung that should hold, at least the first one that is as the name says */
   function begin(l) {
     if (fixed) return Math.min(top_(l), fixed - 1); const h = hand(), held = here().held, s = ladder?.state; if (top) return top_(l);
-    if (!h) { const p = s?.settled[s.place], i = p ? l.findIndex(r => r.id === p) : -1; return i >= 0 ? i : held.out && !s ? back(l, held.out) : s ? find(l, '', ladder.rung.cost[1]) : first(l, guess, power(gl)); }
-    let i = Math.max(0, l.findIndex(r => !r.id.includes('-'))); const u = s?.ms > 0 ? s.ms / ladder.rung.cost[1] : 28 / power(gl); while (i < top_(l) && u * l[i + 1].cost[1] < 37) i++; return i;
+    if (!h) { const p = s?.settled[s.place], i = p ? l.findIndex(r => r.id === p) : -1; return i >= 0 ? i : held.out && !s ? back(l, held.out) : s ? find(l, '', ladder.rung.cost[1]) : first(l, guess, power(gl, !!wg)); }
+    let i = Math.max(0, l.findIndex(r => !r.id.includes('-'))); const u = s?.ms > 0 ? s.ms / ladder.rung.cost[1] : 28 / power(gl, !!wg); while (i < top_(l) && u * l[i + 1].cost[1] < 37) i++; return i;
   }
   let ladder = null, list = make(); ladder = createLadder(list, { at: begin(list), settled: test ? {} : places(list), place: 'out' }); ladder.state.fixed = fixed > 0; let rung = base = ladder.rung;
+  /** What the modules make only once at the start (sky, distance, cars, depth of the rooms) is made for the quality that suits the card, not for the rung of the first seconds */ const once = (n => ({ name: n, ...TIERS[n] }))(nameOf(hand() || guess));
   /** without another quality or canvas nobody notices a change */ const same = (a, b) => a.tier === b.tier && a.set.px === b.set.px && a.set.lod === b.set.lod && a.set.shadow === b.set.shadow;
 
   /** this rung is in use from now on */
@@ -78,13 +80,23 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
 
   /** is there a picture worth keeping? Never on phones and in Safari: once its canvas had been copied, one picture a second was all that came, and the next copy hung for 15 s, which costs the 3D view (Safari 27.2 on GitHub's Macs, 26 December
    *  2026, with and without the ladder). There the change comes at rest, too, but without a picture over it. ?cover=1 | 0 for tests */
-  const may = Q.has('cover') ? Q.get('cover') !== '0' : !snug && !wg && !lean && !webkit, covers = () => may && shown && size.state.calm >= REST && !document.hidden;
+  const may = Q.has('cover') ? Q.get('cover') !== '0' : !snug && !wg && (!lean || desk) && !webkit, covers = () => may && shown && size.state.calm >= REST && !document.hidden;
   /** can the rung that waits come in? One that was picked by hand has to wait for its shaders */ const ready = () => { const c = code(ladder.list[next].tier); if (c === code(rung.tier) || !until || now() > until || shaders(c)) return true; ladder.clear(300); return false; };
+
+  /** The full version on a card that cannot do it, although its name sounded strong (version.js): the page starts once more, as the fast one. Only once, because that is noted; not when the visitor has picked the full one or a better quality */
+  const heavy = () => { if (left || lean || !version.own || version.why === 'hand' || (test && !Q.has('card')) || (hand() || 'low') !== 'low' || document.hidden) return; left = true; trial(null); change(true, 'slow'); };
+
+  /** Shaders are being built, or were a moment ago: then pictures wait for the compiler, on Windows for a minute on a first visit, and that says nothing about the card */
+  let programs = 0, built = 0; const building = () => { const l = renderer.info?.programs || []; if (l.length !== programs || l.some(p => !p.isReady())) { programs = l.length; built = now(); } return now() - built < SETTLED; };
+
+  /** What the pictures wait for apart from the rung: 2 = something has come in since the last frame (models, textures, shaders, targets, first draws), 1 = shadow maps still have to be drawn or things to appear, 0 = nothing */
+  const had = []; const news = () => {
+    const i = renderer.info, P = ctx?.pipeline, g = P?.gate?.stats, w = wg?.stats, l = [i?.memory?.geometries, i?.memory?.textures, i?.programs?.length, g?.first, ctx?.instancer?.version, w?.pipelines, w?.textures]; let n = g?.waiting > 0 || P?.shadows?.pending ? 1 : 0; for (let k = 0; k < l.length; k++) if (l[k] !== had[k]) { had[k] = l[k]; n = 2; } return n; };
 
   // ---------------------------------------------------------------- once per frame
   const where = () => { const m = store.get('mode'); return m !== 'orbit' ? (ctx.nav?.place || m === 'office' ? 'rooms' : 'out') : store.get('level') || store.get('cutaway') || store.get('explode') > .05 ? 'floor' : 'out'; };
   function can(i) {
-    const r = ladder.list[i]; if (same(r, rung)) return true; const rests = !shown || (size.state.calm >= REST && now() - rested > 250), c = code(r.tier); if (c !== code(rung.tier) && (!shaders(c) || (ctx.pipeline?.gate && !rests) /* there things only appear a few at a time */)) return false; if (rests || i < ladder.state.at) return true; if (now() - asked > 1000) longing = now(); asked = now(); return now() - longing > LONGING; }
+    const r = ladder.list[i]; if (same(r, rung)) return true; const rests = !shown || (size.state.calm >= REST && now() - rested > 250), c = code(r.tier); if (c !== code(rung.tier) && (!shaders(c) || (ctx.pipeline?.gate && !rests) /* there things only appear a few at a time */)) return false; if (rests || i < ladder.state.at) return true; if (now() - asked > 1000) longing = now(); asked = now(); return now() - longing > (now() - born < 6e4 || rung.soft ? HASTE : LONGING); }
   /** path tracing at rest belongs to the best quality, unless somebody has decided otherwise (ui: status.paths) */
   function trace() {
     if (lean || test || !ctx.gpu?.state || ctx.gpu.state === 'none') return; let chosen = null; try { chosen = localStorage.getItem('status.paths'); } catch { /* blocked */ } if (chosen) { paths = false; return; }
@@ -97,7 +109,7 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
   canvas.addEventListener('webglcontextlost', () => { if (lean || test || document.hidden) return; here().lost = { t: Date.now(), cost: rung.cost[1] }; save(); }, { capture: true }); // before core/guard.js, which stops the event
 
   const self = {
-    on: true, /** ctx.quality: one object per rung, modules ask for it many times per frame. key: changes with everything that lists of models depend on */ get quality() { return (q ??= { name: rung.tier, ...TIERS[rung.tier], ...rung.set, ...(!hand() && !soft && rung.tier === 'low' && TIERS.medium ? { texSize: TIERS.medium.texSize, lmHi: TIERS.medium.lmHi } : {}) /* it may climb later, and textures come only once */, key: `${rung.tier}${rung.set.lod || ''}` }); },
+    on: true, /** ctx.quality: one object per rung, modules ask for it many times per frame. key: changes with everything that lists of models depend on */ get quality() { return (q ??= { name: rung.tier, ...TIERS[rung.tier], ...rung.set, ...(!hand() && !soft && rung.tier === 'low' && TIERS.medium ? { texSize: TIERS.medium.texSize, lmHi: TIERS.medium.lmHi } : {}) /* it may climb later, and textures come only once */, once, key: `${rung.tier}${rung.set.lod || ''}` }); },
     /** the rung in use (ladder.js) */ get rung() { return rung; }, /** its number from below, how many there are */ get n() { return ladder.list.indexOf(rung) + 1 || 1; }, get of() { return ladder.list.length; }, get list() { return ladder.list; }, /** pictures a second, 0 = not measured yet */ get fps() { return pretend ? 1000 / pretended() : ladder.fps; }, get state() { return ladder.state; }, size, get waiting() { return next >= 0; },
     join(c) { ctx = c; },
     /** the window has another size */ fit() { const l = make(); if (l.length === ladder.list.length && l.every((r, i) => r.id === ladder.list[i].id && Math.abs(r.cost[1] / ladder.list[i].cost[1] - 1) < .01)) return; relist(false); },
@@ -106,12 +118,12 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
     step({ dt, js, moving, loading }) {
       const s = size.state; if (moving || !rested) rested = now(); if (moving && veil) lift(120); if (now() - seen > dt * 2 + 500) ladder.clear(400); seen = now(); // somebody else had the screen: a photo, the path tracer
       if (!lean && !rayless && !(ctx.rtfx?.stats && ctx.rtfx.enabled !== false)) { rayless = true; relist(false); } // there are no rays here
-      if (next < 0) { const r = ctx.rtfx, sleeps = !moving && rung.rays[1] >= 0 && r?.stats?.collected >= (r?.settings?.average?.[1] || 1024), m = { js, gpu: pretend ? 0 : wg ? wg.ms : r?.stats?.frame || 0, moving: s.calm < 8, loading: loading || ctx.gpu?.state === 'loading', done: sleeps, place: where(), can }, was = ladder.state.at; let to = was; for (let i = pretend ? 8 : 1; i > 0 && to === was; i--) to = ladder.step({ ...m, dt: pretend ? pretended() : dt }); if (to !== was) { if (same(ladder.list[to], rung)) use(to); else { next = to; until = 0; } trial(ladder.list[to]); } remember(); trace(); border(); }
+      const paused = wg?.paused > 0 && now() - wg.paused < PAUSE, busy = pretend ? 0 : news(); if (next < 0 && !paused) { const r = ctx.rtfx, sleeps = !moving && rung.rays[1] >= 0 && r?.stats?.collected >= (r?.settings?.average?.[1] || 1024), m = { js, gpu: pretend ? 0 : wg ? wg.ms : r?.stats?.frame || 0, moving: s.calm < 8, loading: loading || ctx.gpu?.state === 'loading', done: sleeps, busy, place: where(), can }, was = ladder.state.at; let to = was; for (let i = pretend ? 8 : 1; i > 0 && to === was; i--) to = ladder.step({ ...m, dt: pretend ? pretended() : dt }); if (to !== was) { if (same(ladder.list[to], rung)) use(to); else { next = to; until = 0; } trial(ladder.list[to]); } remember(); trace(); border(); if (!lean && ladder.state.poor > 0 && building()) ladder.state.poor = 0; else if (ladder.state.poor > PATIENT) heavy(); }
       if (next >= 0 && !covers() && ready()) { use(next); ladder.clear(400); } // in motion: now, so that this frame already fills the new canvas
       const w = wg?.rays, lv = rung.extra.rays ?? -1; if (w && !Q.has('rays') && (w !== live || lv !== level)) { live = w; level = lv; w.level = lv; /* -1 = none */ if (lv >= 0) w.budget = 1 + 7 * (w.levels?.[lv] || 1); /* ms */ } // phones with WebGPU: src/wg/rays
       return size.follow({ moving, move: rung.move, rest: rung.rest }); },
     /** right after a frame was drawn: while the view rests another quality comes in here, behind the picture that is still on the canvas */
-    after() { shown ||= !!globalThis.__READY; if (veil && ++veil.n > 12 && (!(ctx.pipeline?.waiting > 0) || now() - veil.t > 3000)) lift(450); if (next >= 0 && covers() && ready()) { cover(); use(next); ladder.clear(400); } },
+    after() { if (!shown && globalThis.__READY) { shown = true; born = now(); if (!lean && !test) Promise.resolve(ctx?.materials?.ready).then(finished, () => {}); } if (veil && ++veil.n > 12 && (!(ctx.pipeline?.waiting > 0) || now() - veil.t > 3000)) lift(450); if (next >= 0 && covers() && ready()) { cover(); use(next); ladder.clear(400); } },
   };
   /** ms of a frame on a machine that is only pretended (?fps=) */ const pretended = () => { const r = size.state.calm < 8 ? 0 : 1; return Math.max(1000 / 60, 1000 / pretend * rung.cost[r] / base.cost[r]); };
   /** shaders of the other side ahead of time */ function border() { if (lite || !shown || hand()) return; const l = ladder.list, i = ladder.state.at, m = ladder.state.ms, low = l.findLastIndex(r => r.tier === 'low'); if (low < 0) return; if (rung.tier !== 'low' ? i - low < 4 && m > 34 : low - i < 2 && m > 0 && m < 24) shaders(rung.tier === 'low' ? 1 : 0); }

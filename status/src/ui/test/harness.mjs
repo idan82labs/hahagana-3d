@@ -40,7 +40,7 @@ export async function session({ real = false, sample = false } = {}) {
     if (!real) await page.route(STUB, r => { const name = STUB.exec(r.request().url())[0]; const own = Object.entries(stub).find(([k]) => name.includes(k)); return r.fulfill({ contentType: 'text/javascript', body: own ? own[1] : 'export const create = () => ({});' }); });
     for (const [f, v] of Object.entries({ ...(sample ? { 'data/offices.json': [] } : {}), ...files })) await page.route(`**/status/${f}`, r => r.fulfill({ contentType: 'application/json', body: typeof v === 'string' ? v : JSON.stringify(v) })); // other data than on disk
     if (bg && !GRAD[bg]) await page.route('**/__bg', r => r.fulfill({ contentType: 'image/jpeg', body: fs.readFileSync(bg) }));
-    const q = new URLSearchParams(params); if (!q.has('lang')) q.set('lang', lang); if (!live) q.set('frames', '1'); await page.goto(`${base}?${q}`, { waitUntil: 'load', timeout: 60000 });
+    const q = new URLSearchParams(params); if (!q.has('lang')) q.set('lang', lang); if (!live) q.set('frames', '1'); else if (!q.has('lean') && !q.has('card')) q.set('lean', '0'); /* this browser draws without a graphics card: it would get the fast version (core/version.js) */ await page.goto(`${base}?${q}`, { waitUntil: 'load', timeout: 60000 });
     if (!real && bg) await page.addStyleTag({ content: `#view{opacity:0} body{background:${GRAD[bg] || 'url(__bg) center / cover'} !important}` });
     await page.waitForFunction(() => window.__READY === true || window.__FATAL, null, { timeout: 120000, polling: 100 }); const f = await page.evaluate(() => window.__FATAL); if (f) throw new Error(f); await page.evaluate(() => document.fonts.ready);
     return Object.assign(page, {

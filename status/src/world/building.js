@@ -24,7 +24,7 @@ const COARSE = { low: [20, .025], medium: [26, .02], high: [36, .016], ultra: [6
 const NOTHING = new THREE.MeshBasicMaterial({ visible: false });
 
 export async function create(ctx) {
-  const { assets, store, materials, instancer, pipeline, levels, events } = ctx, defs = levels.levels, ids = defs.map(l => l.id), at = Object.fromEntries(ids.map((id, i) => [id, i])), top = ids.length - 1, tier = ctx.quality?.name, lean = !!ctx.quality?.lean, DEEP = deepLimit(tier), LONG = longest(tier), BIT = (COARSE[tier] || COARSE.high)[1]; let REACH = reachOf(tier), AWAY = (COARSE[tier] || COARSE.high)[0];
+  const { assets, store, materials, instancer, pipeline, levels, events } = ctx, defs = levels.levels, ids = defs.map(l => l.id), at = Object.fromEntries(ids.map((id, i) => [id, i])), top = ids.length - 1, tier = ctx.quality?.name, made = (ctx.quality?.once || ctx.quality)?.name /* what stays for the whole visit: core/climb.js */, lean = !!ctx.quality?.lean, DEEP = deepLimit(made), LONG = longest(made), BIT = (COARSE[made] || COARSE.high)[1]; let REACH = reachOf(tier), AWAY = (COARSE[tier] || COARSE.high)[0];
   const group = new THREE.Group(); group.name = 'building'; let frames = 0, stamp = 0, bays = null, outline = null; // stamp: goes up when look() has to run although the camera rests
   const BRIGHT = new Set(Object.entries(materials.table.defs).filter(([, d]) => d?.emit).map(([id]) => materials.matIndex(id)));
   const queue = createQueue({ track: assets.track, hurry: () => ctx.deterministic || !frames, report: ctx.report }), work = (name, prio, run, at) => queue.add(run, { name, prio, at });
