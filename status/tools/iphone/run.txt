@@ -1,3 +1,9 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of Mac
-# round 20: pictures of all 17 views of the phone version in real Safari through WebGPU, live rays on, read back from the card
-tour in Safari WebGPU | wg=2&wgrec=1&lean=1&q=medium&ladder=0 | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+# round 21: why Safari lost the 3D view by day (WebGL). Every job opens the page several times (once=1, next=…); a visit that breaks off is noted and the next one follows. A: the release, then only the old way to take the picture.
+# B: without the ladder, then all rungs (other canvas, lists, shadows) without a copy of the canvas, then everything as in round 17 (copy, old picture, no limit for the pictures under way). C: all rungs with the copy (cover()), then the computer version as Macs get it
+A release, then old picture | wg=0&lean=1&once=1&trace=1&steps=2&hands=low,ultra,auto&views=dusk,day,street,lobby,floor4&next=ladder:0;old:1;steps:;hands:;views:dusk,day,street | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 540 --limit 540 | macos-15
+B no ladder, all rungs, as round 17 | wg=0&lean=1&once=1&trace=1&ladder=0&views=dusk,day&next=ladder:all;cover:0;steps:2;views:dusk,day,street&next=cover:1;old:1;pace:0;steps:;q:medium | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 540 --limit 540 | macos-15
+C all rungs with copy, then computer | wg=0&lean=1&once=1&trace=1&ladder=all&cover=1&steps=2&views=dusk,day,street&next=lean:0;ladder:;cover:;steps:1 | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 540 --limit 540 | macos-15
+# WebGPU in Safari: surfaces near the camera were black in round 20. Which levels of the material textures never arrived, and which way of writing them helps? In the app, and on a page that does nothing else
+levels in Safari | wg=2&wgrec=1&lean=1&q=medium&ladder=0&views=dusk,office,cafe&levels=dusk | --mac --spy jpeg.js,levels.js,tour.js --walk walk_none.json --seconds 540 --limit 540 | macos-26
+textures in Safari | | --mac --page tex.html --spy jpeg.js --walk walk_none.json --seconds 400 --limit 400 | macos-26

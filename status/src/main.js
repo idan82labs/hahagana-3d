@@ -2,9 +2,9 @@
 import * as THREE from 'three';
 import { createStore, DEFAULTS } from './core/store.js';
 import { createAssets } from './core/assets.js';
-import { lean, tight } from './core/quality.js';
+import { lean, tight, webkit } from './core/quality.js';
 import * as guard from './core/guard.js'; import { brake } from './core/brake.js';
-import { createResolution, canvasSize } from './core/resolution.js'; import { createClimb } from './core/climb.js';
+import { createResolution, canvasSize } from './core/resolution.js'; import { createClimb } from './core/climb.js'; import { createPace } from './core/pace.js';
 import * as frames from './core/frames.js';
 import { G } from './render/globals.js';
 
@@ -88,12 +88,14 @@ async function main() {
   }
   ctx.resolution = { state: size.state, get ratio() { return ratio; }, /** the picture is sharp enough for more rays */ get enough() { return size.state.calm > 7 || size.state.scale > .99 || size.state.scale * ratio > 1.2; } };
   let shown = false; const from = performance.now(); // phones: the screen goes when everything in the view has its shaders (render/gate.js), after 20 s at the latest
+  const pace = ctx.pace = !wg && (Q.has('pace') ? Q.get('pace') !== '0' : lean || webkit) ? createPace(renderer.getContext()) : null; // phones and Safari: only a few pictures under way
   renderer.setAnimationLoop(t => {
+    if (pace && !pace.free(ema > 25)) return;
     const ms = t - (last || t), T = ctx.pipeline?.targets?.hdr; last = t; ema += (Math.min(100, ms) - ema) * .05;
     const mine = !document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source && !/tracing|shown/.test(ctx.gpu?.state), way = { dt: ms, js, moving: mine && speed() > .2, loading: (assets.pending > 0 && t < 9e4) || ctx.pipeline?.waiting > 0 || (climb.on && !shown) };
     if (mine) ctx.renderScale = climb.on ? climb.step(way) : size.step({ ...way, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0 });
     window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), drawn: T ? [T.width, T.height] : null, canvas: [canvas.width, canvas.height], ratio, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems, ...(climb.on ? { rung: climb.rung.id, step: climb.n, of: climb.of, fps: +climb.fps.toFixed(1) } : {}) };
-    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; if (mine) climb.after(); if (!shown && n > 1 && (!(ctx.pipeline?.waiting > 0) || performance.now() - from > 2e4)) { shown = true; mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
+    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; pace?.sent(); if (mine) climb.after(); if (!shown && n > 1 && (!(ctx.pipeline?.waiting > 0) || performance.now() - from > 2e4)) { shown = true; mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
   });
 }
 main().catch(e => { window.__FATAL = e?.stack || String(e); report('boot', e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });

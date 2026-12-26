@@ -74,7 +74,7 @@ export function createBenchmark(app) {
 
   /** once per frame, with the time that the browser gives to every callback of a frame */
   function tick(ts) {
-    const r = run; if (!r) return; r.raf = requestAnimationFrame(tick); const gap = r.at === null ? 0 : ts - r.at; r.at = ts;
+    const r = run, n = ctx.pace?.count; if (!r) return; r.raf = requestAnimationFrame(tick); if (n !== undefined && n === r.count) return; r.count = n; /* phones: no picture was drawn, the card was busy (core/pace.js) */ const gap = r.at === null ? 0 : ts - r.at; r.at = ts;
     const p = passes(); if (p) { const on = r.clock === 'passes' || (r.clock && !(rays().step >= 0)); if (on && !p.profile) for (const k in p.gpu) delete p.gpu[k]; p.profile = on || r.profile; } // see card()
     r.each?.(ts, gap);
   }
