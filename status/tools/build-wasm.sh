@@ -1,8 +1,9 @@
 #!/bin/bash
-# Rust engine -> browser modules in assets/rt/ (committed, so that nobody needs Rust to run the site). CPU-heavy: tools/heavy tools/build-wasm.sh [--photo] [--gpu]
+# Rust engine -> browser modules in assets/rt/ (committed, so that nobody needs Rust to run the site). CPU-heavy: tools/heavy tools/build-wasm.sh [--photo] [--gpu] [--phone]
 #   rt_wasm.js + rt_wasm_bg.wasm        hierarchies, scene, queries for src/rt (small)
 #   rt_photo.js + rt_photo_bg.wasm      with --photo: the path tracer for still images
 #   rt_gpu.js + rt_gpu_bg.wasm          with --gpu: 8-wide hierarchies and tables for the path tracer on the graphics card (src/gpu)
+#   phone/rt_gpu.js + rt_gpu_bg.wasm    with --phone (as the last one): the same for phones (src/gpu/phone)
 #   ../core/status_core.wasm            culling of the instances, noise tables, maps (src/core/native.js); no bindings, plain numbers and addresses
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd); out=$root/assets/rt; mkdir -p "$out"; cd "$root/engine"
@@ -23,3 +24,4 @@ plain status-core
 module rt_wasm rt-wasm --no-default-features
 if [[ " $* " == *" --photo "* ]]; then module rt_photo rt-wasm --features photo; fi
 if [[ " $* " == *" --gpu "* ]]; then module rt_gpu rt-gpu; fi
+if [[ " $* " == *" --phone "* ]]; then out=$out/phone; mkdir -p "$out"; module rt_gpu rt-gpu-phone; fi

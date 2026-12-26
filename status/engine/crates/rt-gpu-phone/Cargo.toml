@@ -1,0 +1,15 @@
+[package]
+name = "rt-gpu-phone"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Processor side of the path tracer for phones (src/gpu/phone): 8-wide compressed hierarchies built piece by piece, triangle records, tables for materials, lamps and sky"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rt-core = { path = "../rt-core", default-features = false }
+glam = { workspace = true, features = ["f64"] }
+bytemuck.workspace = true
+wasm-bindgen.workspace = true
