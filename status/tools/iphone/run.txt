@@ -1,3 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 34: first start of the full version on Windows with one shader per text, two outputs packed into one and every light function once in the text (round 24, before: 135 s to the first picture)
-computer version on Windows | lean=0&q=medium&ladder=0&views=dusk,lobby,floor4&rest=1 | --chrome --spy jpeg.js,programs.js,tour.js --walk walk_none.json --size 640x360x1 --limit 1250 | windows-latest
+# round 35, before the last release: Safari 27.2 gets nothing any more that could keep it busy for three seconds (one line for all pipelines, no picture while a long one is made, uploads and zeros in portions). Ten visits in a row, and a visitor for whom nothing is chosen
+ten visits in a row in Safari | wg=2&lean=1&q=medium&ladder=0&once=1&rest=1&views=dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk&next=views:dusk | --mac --spy jpeg.js,start.js,waits.js,tour.js --walk walk_none.json --seconds 700 --limit 700 | macos-26
+a visitor with a Mac in Safari | once=1&trace=1&rest=15&views=dusk,lobby,office,floor4&next=views:lobby,dusk | --mac --spy jpeg.js,start.js,tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
