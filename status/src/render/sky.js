@@ -28,7 +28,7 @@ import { createEnv, FULLSKY_GLSL, SHARE_GLSL } from './sky/env.js';
 import { STARS, starColor } from './sky/stars.js';
 import { glow } from '../world/lib/lamps.js';
 import { pass, draw, guard, target2D, float as f, vec, meshes } from './sky/gpu.js';
-import { held } from './exposure.js';
+import { held } from './exposure.js'; import { shown } from './direct.js';
 
 const V3 = () => new THREE.Vector3(), D = Math.PI / 180, lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 G.uSkySun ??= { value: new THREE.Vector3(0, 1, 0) };   // true direction of the sun, also below the horizon
@@ -143,14 +143,14 @@ export function create(ctx) {
   build();
 
   // ---------------------------------------------------------------- dome, stars
-  const dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ name: 'sky', glslVersion: THREE.GLSL3, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, uniforms: DU, fragmentShader: held(ctx.bare && !ctx.wg ? withLand(DOME_FS) : DOME_FS),
-    vertexShader: 'uniform float uClipFar; out vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = vec4(p.xy, uClipFar * p.w, p.w); }' }));
+  const dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), shown(new THREE.ShaderMaterial({ name: 'sky', glslVersion: THREE.GLSL3, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, uniforms: DU, fragmentShader: held(ctx.bare && !ctx.wg ? withLand(DOME_FS) : DOME_FS),
+    vertexShader: 'uniform float uClipFar; out vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = vec4(p.xy, uClipFar * p.w, p.w); }' })));
   dome.name = 'sky'; dome.frustumCulled = false; dome.renderOrder = 1e6; dome.layers.set(LAYER.OPAQUE); dome.userData = { sky: true, depthMaterial: null, shadowMaterial: null };
   const nS = STARS.length + 2, sp = new Float32Array(nS * 3), sc = new Float32Array(nS * 3); STARS.forEach(([ra, de, v, bv], i) => { const a = ra * 15 * D, e = de * D, E = 10 ** (-.4 * (v + 14.18)) * 1e-3; sp.set([Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)], i * 3); sc.set(starColor(bv).map(x => x * E), i * 3); });
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('aE', new THREE.BufferAttribute(sc, 3));
-  const stars = new THREE.Points(sg, new THREE.ShaderMaterial({ name: 'sky:stars', glslVersion: THREE.GLSL3, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, uniforms: DU,
+  const stars = new THREE.Points(sg, shown(new THREE.ShaderMaterial({ name: 'sky:stars', glslVersion: THREE.GLSL3, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, uniforms: DU,
     vertexShader: `${FULLSKY_GLSL} uniform mat3 uEq; uniform float uClipFar, uPixelAngle; in vec3 aE; out vec3 vE; void main() { vec3 d = gl_VertexID < ${STARS.length} ? uEq * position : position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * d, 1.); gl_Position = vec4(p.xy, uClipFar * p.w, p.w); gl_PointSize = 3.6; float y = max(d.y, .01);
-      vE = d.y < .005 ? vec3(0.) : aE * exp(-vec3(.17, .25, .42) / y) * cloudAt(d).a / (uPixelAngle * uPixelAngle * 2.6); }`, fragmentShader: held('layout(location=0) out vec4 o; in vec3 vE; void main() { vec2 p = (gl_PointCoord - .5) * 3.6; o = vec4(vE * exp(-dot(p, p) * 1.2), 1.); }') }));
+      vE = d.y < .005 ? vec3(0.) : aE * exp(-vec3(.17, .25, .42) / y) * cloudAt(d).a / (uPixelAngle * uPixelAngle * 2.6); }`, fragmentShader: held('layout(location=0) out vec4 o; in vec3 vE; void main() { vec2 p = (gl_PointCoord - .5) * 3.6; o = vec4(vE * exp(-dot(p, p) * 1.2), 1.); }') })));
   stars.name = 'sky:stars'; stars.frustumCulled = false; stars.renderOrder = 1e6 + 1; stars.layers.set(LAYER.OPAQUE); stars.userData = { sky: true, depthMaterial: null, shadowMaterial: null };
   const group = new THREE.Group(); group.name = 'sky'; group.add(dome, stars); ctx.pipeline?.ahead?.(meshes([...atmo.passes, ...clouds.passes, ...env.passes]), { flat: true }); ctx.pipeline?.ahead?.([dome, stars]);
 

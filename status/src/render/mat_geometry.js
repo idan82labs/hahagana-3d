@@ -1,11 +1,13 @@
 // Geometry side of the material system: merge all primitives of a GLB node into one compact BufferGeometry (one draw call).
 // Attributes: position f32x3 · normal i16x4n · uv f32x2 (metres) · aMat+aOffice u16x2 (interleaved) · color u8x4n (tint.rgb, ao.a) · uv1 u16x2n (lightmap) · aPane f32x4 · aWind u8x2n (bend, phase)
 import * as THREE from 'three';
-import { lean } from '../core/quality.js';
+import { direct, lean } from '../core/quality.js';
 import { free } from '../core/unpack.js';
 
 const _m = new THREE.Matrix4(), _n = new THREE.Matrix3();
 
+/** ids: material, office for every corner. Phones read both as one value (render/glsl/uber_vertex.glsl.js); `aOffice` is there for those who look for it by name */
+export function named(g, ids) { const ib = new THREE.InterleavedBuffer(ids, 2); g.setAttribute('aMat', new THREE.InterleavedBufferAttribute(ib, direct ? 2 : 1, 0, direct)); g.setAttribute('aOffice', new THREE.InterleavedBufferAttribute(ib, 1, 1, false)); return g; }
 /** plain Float32 view of an attribute (handles quantised, normalised and interleaved sources) */
 export function floats(a, size = a.itemSize) {
   const n = a.count, s = a.itemSize;
@@ -56,7 +58,7 @@ export function mergeParts(parts, opts = {}) {
   }
   const out = new THREE.BufferGeometry(), A = (n, arr, s, norm = false) => out.setAttribute(n, new THREE.BufferAttribute(arr, s, norm));
   A('position', pos, 3); A('normal', nor, 4, true); A('uv', uv, 2);
-  const ib = new THREE.InterleavedBuffer(ids, 2); out.setAttribute('aMat', new THREE.InterleavedBufferAttribute(ib, 1, 0, false)); out.setAttribute('aOffice', new THREE.InterleavedBufferAttribute(ib, 1, 1, false));
+  named(out, ids);
   if (col) A('color', col, 4, true); if (uv1) A('uv1', uv1, 2, true); if (pane) A('aPane', pane, 4); if (wind) A('aWind', wind, 4, true);
   out.setIndex(new THREE.BufferAttribute(idx, 1)); box.setFromArray(pos); out.boundingBox = box; out.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
   return out;

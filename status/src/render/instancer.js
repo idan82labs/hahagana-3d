@@ -18,7 +18,7 @@ import { mergeParts, floats } from './mat_geometry.js';
 import { canopyFrom, columns, shadeStamp, topStamp } from './mat_maps.js';
 import { GLASS_LINE } from './mat_light.js';
 import { kernel } from '../core/native.js';
-import { coarse, lite } from '../core/quality.js';
+import { coarse, direct, lite } from '../core/quality.js';
 import { free } from '../core/unpack.js';
 import { helper } from '../core/native.js';
 import { createCull } from './cull.js';
@@ -27,7 +27,7 @@ import { createStore } from './inst_store.js';
 const LOD_F = [.13, .034, .012, .0045], BAND = lite ? 0 /* phones: one level of detail per thing, chosen here, no cross-fade */ : .08, LW = 1024, ONCE = lite ? 1e9 : 40 /* m, solid things beyond it skip the prepass */, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .25, low: 1 / .2 }, OPEN = { ultra: 1, high: 1 / .55, medium: 1 / .55, low: 1 / .5 } /* exploded view: thousands of small things in the open */;   // projected radius / half screen height below which the next LOD (or nothing) is used
 /** farthest use of LOD0, LOD1, LOD2 in metres at a field of view of 45 degrees, however big the model is, times REACH_Q. Vehicles have a fourth model (56 triangles) in assets/vehicles/far.glb */
 const REACH = { plant: [38, 90, 1e9], vehicle: [22, 70, 150], thing: [1e9, 1e9, 1e9] }, REACH_Q = { ultra: 1.6, high: 1.25, medium: 1, low: .62 };
-const ATTR = { position: ['FLOAT', 3, 4, false, 12], normal: ['SHORT', 4, 2, true, 8], uv: ['FLOAT', 2, 4, false, 8], aMat: ['UNSIGNED_SHORT', 2, 2, false, 4], color: ['UNSIGNED_BYTE', 4, 1, true, 4], aWind: ['UNSIGNED_BYTE', 4, 1, true, 4] };
+const ATTR = { position: ['FLOAT', 3, 4, false, 12], normal: ['SHORT', 4, 2, true, 8], uv: ['FLOAT', 2, 4, false, 8], aMat: ['UNSIGNED_SHORT', 2, 2, direct, 4], color: ['UNSIGNED_BYTE', 4, 1, true, 4], aWind: ['UNSIGNED_BYTE', 4, 1, true, 4] };
 const SLIM = { ...ATTR, normal: ['BYTE', 4, 1, true, 4], uv: ['HALF_FLOAT', 2, 2, false, 4] }; // phones: 28 instead of 36 bytes
 const slim = { normal: a => { const b = new Int8Array(a.length); for (let i = 0; i < b.length; i++) b[i] = Math.round(a[i] / 258.007874); return b; }, uv: a => { const b = new Uint16Array(a.length); for (let i = 0; i < b.length; i++) b[i] = THREE.DataUtils.toHalfFloat(a[i]); return b; } };
 

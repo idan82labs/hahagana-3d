@@ -4,7 +4,7 @@
 // exported: a new sign gives a new glow, the colour follows the material table.
 import * as THREE from 'three';
 import { G } from './globals.js';
-import { COMMON, VERTEX } from './glsl/common.glsl.js';
+import { COMMON, VERTEX } from './glsl/common.glsl.js'; import { shown } from './direct.js';
 
 const PLATE = 'fac_halo', FLOORS = [0, 8, 9, 10, 11], GAP = .5; // floors (index) that can carry signs; parts of one sign stand closer together than GAP (m)
 /** sigma: widths of the blur (standard deviation, m), share: what each adds, as a share of the plate's luminance; pad: margin around the letters, behind: distance of the picture from the back of the plate, cell: size of its pixels (m) */
@@ -41,9 +41,9 @@ export function createSignGlow(gfx) {
   const blur = gfx.material('sign-blur', `uniform sampler2D uSrc; uniform ivec2 uDir; uniform vec3 uS; uniform int uR; layout(location=0) out vec4 o; in vec2 vUv; // the second pass writes roots: eight bits then have enough steps in the faint end of the glow
       void main() { ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uSrc, 0) - 1; vec3 s = vec3(0.), w = vec3(0.); for (int i = -uR; i <= uR; i++) { vec3 k = exp(-.5 * float(i * i) / (uS * uS)); s += texelFetch(uSrc, clamp(p + uDir * i, ivec2(0), m), 0).rgb * k; w += k; } s /= w; o = vec4(uDir.y > 0 ? sqrt(s) : s, 1.); }`,
     { uSrc: { value: null }, uDir: { value: new THREE.Vector2() }, uS: { value: new THREE.Vector3() }, uR: { value: 1 } });
-  const shine = (picture, col, share) => new THREE.ShaderMaterial({ name: 'sign-glow', glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, // hdr.a steers the resolve: untouched
+  const shine = (picture, col, share) => shown(new THREE.ShaderMaterial({ name: 'sign-glow', glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, // hdr.a steers the resolve: untouched
       uniforms: { ...G, uGlow: { value: picture }, uCol: { value: col }, uShare: { value: share } }, vertexShader: `${VERTEX} out vec2 vUv; void main() { vUv = uv; gl_Position = clipPosition((modelMatrix * vec4(position, 1.)).xyz); }`,
-      fragmentShader: `${COMMON} uniform sampler2D uGlow; uniform vec3 uCol, uShare; in vec2 vUv; layout(location=0) out vec4 o; void main() { vec2 q = min(vUv, 1. - vUv); vec3 g = texture(uGlow, vUv).rgb; float k = dot(g * g, uShare) * smoothstep(0., .08, min(q.x, q.y)); o = vec4(uCol * (k * uLampA.w), 0.); }` });
+      fragmentShader: `${COMMON} uniform sampler2D uGlow; uniform vec3 uCol, uShare; in vec2 vUv; layout(location=0) out vec4 o; void main() { vec2 q = min(vUv, 1. - vUv); vec3 g = texture(uGlow, vUv).rgb; float k = dot(g * g, uShare) * smoothstep(0., .08, min(q.x, q.y)); o = vec4(uCol * (k * uLampA.w), 0.); }` }));
   function build(q) {
     const e = ctx.matDefs?.[PLATE]?.emit; if (!e) { q.failed = true; return; } const { kind, half, side } = q, cell = kind.cell * (ctx.quality?.lean ? 2 : 1), w = Math.ceil(2 * half[0] / cell), h = Math.ceil(2 * half[1] / cell), px = 1 / cell, box = new THREE.Vector4(side.dot(q.c), q.c.y, half[0], half[1]);
     const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }, a = gfx.target(w, h, { name: 'signA', ...near }), c = gfx.target(w, h, { name: 'signB', ...near }), rt = q.picture = gfx.target(w, h, { name: 'signGlow', type: THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });

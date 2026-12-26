@@ -10,7 +10,7 @@ import { createMaps, MW, MH } from './mat_maps.js';
 import { createLight, inPoly } from './mat_light.js';
 import { createBake } from './mat_bake.js';
 import { liteVertex, liteFragment } from './glsl/lite.glsl.js';
-import { lean, lite, tight, exactMath } from '../core/quality.js';
+import { direct, lean, lite, tight, exactMath } from '../core/quality.js'; import { shown } from './direct.js';
 
 /** slot column of the table: index in SLOTS, -1 none, -2 skin and hair (atlas material that is no leaf: flag `skin`), 8 + r: row r holds the eight colours of `variants` */
 const FLAG = { stochastic: 1, triplanar: 2, two_sided: 4, foliage: 8, wet: 16, glass: 32, detail: 64, grain: 128, flat: 256, pores: 512, seams: 1024 }, TEXELS = 8;
@@ -139,7 +139,7 @@ export async function create(ctx) {
     const short = lite && main; if (short) { D.QUALITY = 0; if (ctx.wg) D.MIRROR = 1; delete D.EXACT; if (v.twoSided && !leaf) D.CUTOUT = 1; if (ctx.wg) D.ONE = 1; } // phones: glsl/lite.glsl.js, without a pass before it
     const m = new THREE.ShaderMaterial({ name: `${short ? 'lite' : 'uber'}:${pass}${v.instanced ? ':inst' : ''}${leaf ? ':leaf' : short && v.twoSided ? ':cut' : ''}${(lite ? v.interior : D.INTERIOR) ? ':in' : ''}${(lite ? v.lightmap : lm) ? ':lm' : ''}`, glslVersion: THREE.GLSL3, defines: D, vertexShader: main ? mainVertex : otherVertex, fragmentShader: main ? mainText : pass === 'depth' ? uberDepth : uberShadow, side: lite && v.twoSided || leaf || pass === 'shadow' ? THREE.DoubleSide : THREE.FrontSide, toneMapped: false,
       uniforms: { ...G, ...U, uObj: { value: new THREE.Vector4(office, level, v.far ? 1 : 0, lite ? 0 : (own ? HAS.map : 0) + (v.volume ? HAS.probes : 0) + (holes ? HAS.holes : 0) + (v.wind ? HAS.sways : 0)) }, /* z 1: drawn without the prepass */ ...(lm || D.ONE ? { uLm: { value: (lm || noMap).lm }, uLmTex: (lm || noMap).tex, uLmScale: (lm || noMap).scale, uLmTint: (lm || noMap).tint } : {}), ...(leaf ? atlas(v.atlas) : {}), ...v.uniforms } });
-    if (v.multiDraw) m.extensions = { clipCullDistance: false, multiDraw: true }; if (pass === 'shadow') m.colorWrite = false; if (v.twoSided && m.side === THREE.FrontSide) m.twoSided = true; /* pipeline.js, bothSides() */ m.userData.variant = v; cache.set(key, m); return m;
+    if (v.multiDraw) m.extensions = { clipCullDistance: false, multiDraw: true }; if (pass === 'shadow') m.colorWrite = false; if (v.twoSided && m.side === THREE.FrontSide) m.twoSided = true; /* pipeline.js, bothSides() */ m.userData.variant = v; if (short) shown(m); if (direct && (D.CUTOUT || leaf) && short) m.alphaToCoverage = true; /* the canvas has four samples per pixel: edges of leaves and holes in cloth are as smooth as those of walls */ cache.set(key, m); return m;
   }
   store?.on?.('quality', () => { const q = QN[ctx.quality.name] ?? 2; for (const m of cache.values()) if ('QUALITY' in m.defines && !m.name.startsWith('lite') && m.defines.QUALITY !== q) { m.defines.QUALITY = q; m.needsUpdate = true; } });
 
@@ -212,7 +212,7 @@ export async function create(ctx) {
 
   // ---------- compile the usual variants before the first GLB arrives: with KHR_parallel_shader_compile the driver does it in the background instead of freezing the page
   async function warmup() {
-    const P = ctx.pipeline, md = !!renderer.extensions.get('WEBGL_multi_draw') && params?.get('md') !== '0', lm = bake.holder('L05') ? 'L05' : '', out = bake.holder('ground') ? 'ground' : '', vol = !!bake.manifest?.volume; if (!P?.targets?.hdr) return Promise.resolve();
+    const P = ctx.pipeline, md = !!renderer.extensions.get('WEBGL_multi_draw') && params?.get('md') !== '0', lm = bake.holder('L05') ? 'L05' : '', out = bake.holder('ground') ? 'ground' : '', vol = !!bake.manifest?.volume; if (!direct && !P?.targets?.hdr) return Promise.resolve();
     const all = [], geo = new THREE.BufferGeometry(), one = new Int32Array([3]); for (const k of ['position', 'normal']) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(9), 3)); /* three.js: a geometry without normals gets another program */ const mesh = (mat, multi) => { const m = new THREE.Mesh(geo, mat); if (multi) Object.assign(m, { isBatchedMesh: true, _colorsTexture: null, _matricesTexture: null, _indirectTexture: null, _multiDrawStarts: new Int32Array(1), _multiDrawCounts: one, _multiDrawCount: 1 }); all.push(m); }, add = v => mesh(uber(v), v.multiDraw);
     if (lite) {
       for (const v of [{ interior: true, level: 5, lightmap: lm, volume: vol }, { interior: false, level: -1, lightmap: out }]) for (const twoSided of [false, true]) { const w = { office: 0, twoSided, atlas: undefined, wind: false, ...v }; add(w); if (w.lightmap && !twoSided) add({ ...w, lightmap: '' }); if (!twoSided) add({ pass: 'shadow', atlas: undefined, wind: false, level: w.level, office: 0 }); }

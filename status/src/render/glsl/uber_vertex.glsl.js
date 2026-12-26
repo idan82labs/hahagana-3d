@@ -1,7 +1,7 @@
 // Vertex side of the uber shader family. Main, prepass and shadow variants share this text, so positions match bit for bit.
 // Defines: INSTANCED (+ MULTI_DRAW), WIND, LIGHTMAP, VOLUME (+ INTERIOR, FOLIAGE, QUALITY on the fragment side)
 // Computers: what a thing does without of these stands in the bits of uObj.w instead of a define, so that far fewer programs are made (materials.js, uber(); on Windows the large ones take seconds each). Phones keep their own text by the letter: their WebGPU programs are found by it
-import { UBER_ROOMS } from './uber_light.glsl.js';
+import { UBER_ROOMS } from './uber_light.glsl.js'; import { direct } from '../../core/quality.js';
 /** light of the probes of a storey at a place: SH-L1 of r, g, b, r.x -9: there is none. day: share of the daylight, 0 = only the lamps.
  *  uVol: daylight of r, g, b, lamps rgb; uVolDir: where the light of the lamps comes from (c1 / c0); phones have the five parts one above the other in one texture (uVolAll, mat_bake.js): their shaders read it per pixel too, and those have 16 places for textures */
 export const PROBES = /* glsl */`uniform vec4 uVolXf, uVolH; uniform float uVolLevel[12], uVolOn; uniform vec2 uVolZ[12]; /* per storey: height of the lowest probes, 1 / their step */
@@ -25,9 +25,9 @@ void probesAt(vec3 loc, int level, vec3 dim, float day, out vec4 r, out vec4 g, 
 /** bits of uObj.w */
 export const HAS = { map: 1, probes: 2, holes: 4, sways: 8 };
 const text = desk => /* glsl */`
-in float aMat; in vec4 color;
+${direct ? 'in vec2 aMat; /* row of the material and what aOffice is below, both / 65535: Metal reads whole numbers of 16 bits as floats only in this form, for every other one the browser keeps a copy of its own */' : 'in float aMat;'} in vec4 color;
 #ifndef INSTANCED
-in float aOffice;              // offices.json index, + 32768 = inside the enclosed floor, + 49152 = in the line of the glass, every pixel decides by itself
+${direct ? '' : 'in float aOffice;'}              // offices.json index, + 32768 = inside the enclosed floor, + 49152 = in the line of the glass, every pixel decides by itself
 #endif
 #ifdef LIGHTMAP
 in vec2 uv1; out vec2 vUv1;
@@ -73,7 +73,7 @@ void main() {
 #ifdef WIND
   vSway = 0.;
 #endif
-  vec3 p = position, n = normal, wp; int mat = int(aMat + .5), office = 0, level = int(uObj.y + (uObj.y < 0. ? -.5 : .5)), variant = 0; float seed = 0., fade = 1.;
+  vec3 p = position, n = normal, wp; int mat = int(${direct ? 'aMat.x * 65535.' : 'aMat'} + .5), office = 0, level = int(uObj.y + (uObj.y < 0. ? -.5 : .5)), variant = 0; float seed = 0., fade = 1.;
 #ifdef INSTANCED
   ivec2 dw = textureSize(uDrawTex, 0); vec4 d0 = texelFetch(uDrawTex, texel2(DRAW_ID * 2, dw.x), 0), d1 = texelFetch(uDrawTex, texel2(DRAW_ID * 2 + 1, dw.x), 0);
   int id = int(texelFetch(uListTex, texel2(int(d0.x + .5) + gl_InstanceID, textureSize(uListTex, 0).x), 0).r) * 3, iw = textureSize(uInstTex, 0).x;
@@ -100,7 +100,7 @@ ${desk ? '' : `  #else
 #endif
   if ((bits >> 11 & 255) > 0) { float r = float(bits >> 11 & 255) * .05, k = smoothstep(r * .92, r * 1.08, away); fade = clamp(fade, -k, k); if (k <= 0.) wp = uCamPos; } // people step out of the picture before the camera stands in them
 #else
-  office = int(aOffice + .5); vInside = office >= 49152 ? .4 : office >= 32768 ? 1. : 0.; office &= 16383; if (office > 0) office = max(office + int(floor(uObj.x + .5)), 0);
+  office = int(${direct ? 'aMat.y * 65535.' : 'aOffice'} + .5); vInside = office >= 49152 ? .4 : office >= 32768 ? 1. : 0.; office &= 16383; if (office > 0) office = max(office + int(floor(uObj.x + .5)), 0);
   wp = (modelMatrix * vec4(p, 1.)).xyz; n = mat3(modelMatrix) * n; vLoc = wp; if (level >= 0) vLoc.y -= uLevelY[level]; // also right for parts that move on their own: doors, lift leaves
 #endif
   vec4 st = texelFetch(uOfficeTex, ivec2(min(office, uOfficeCount - 1), 0), 0) * 255.; int flags = int(st.b + .5);

@@ -29,7 +29,9 @@ Checked against the code on 25 December, the lines on WebGPU and speed on 26 Dec
 
 ## Phones
 
-Phones, weak computers and for now every Mac get the fast version: a renderer of its own with one pass over the scene ([lite.glsl.js](src/render/glsl/lite.glsl.js), [taa_lite.js](src/render/taa_lite.js)) instead of the forty passes of the full version, made for the iPhone 15 and later. A browser gives no number for the memory a page may use, so it is built against the published limits and counted byte by byte.
+Phones, weak computers and for now every Mac get the fast version: a renderer of its own with one pass over the scene ([lite.glsl.js](src/render/glsl/lite.glsl.js)) instead of the forty passes of the full version, made for the iPhone 15 and later. A browser gives no number for the memory a page may use, so it is built against the published limits and counted byte by byte.
+
+**Phones draw straight to the screen** (since release 39, [direct.js](src/render/direct.js)). Until then the picture went through several images in between (16 bits per colour, the pictures before it, glare) and was read back to measure its brightness. On a real iPhone 17 Pro that broke off again and again, and nothing told us why. So a phone now does what every ordinary three.js page does: every surface writes the colours of the screen, the canvas smooths the edges with four samples per pixel, nothing is kept from one picture to the next, nothing is read back, and the canvas keeps its size. The exposure follows from the hour outside, and in a room from the light at the camera and the share of the windows in the picture (`plain` in [exposure.js](src/render/exposure.js)). Compared in seven views from noon to dusk, colours and brightness are close to those of release 38 and the picture is sharper; the view out of an office at dusk is darker. Lost: glare around lamps, sharpening, and about half of the exposure of single regions. `?direct=0` draws as before.
 
 **WebGL, and live rays for those who ask.** Phones draw with WebGL2, with stored light and no rays. The live rays ([src/wg](src/wg/README.md)) need WebGPU (Safari from 26.4 on) and take the page from .8 to between 1.0 and 1.4 GB, too near to the point where an iPhone closes it: a real iPhone 17 Pro did so again and again with release 32, which had them on. They have a switch in the quality panel now, and the first visit that breaks off with them turns it back. Macs, where nothing closes the page, draw with WebGPU and rays by themselves (Safari from 26.4 on, Chrome).
 
@@ -50,7 +52,7 @@ Phones, weak computers and for now every Mac get the fast version: a renderer of
 | | 0: with live rays | 1: the start of every phone | 2 | 3 | computer, full version |
 |---|---|---|---|---|---|
 | Textures of surfaces | 1024 px, 8-fold filter | 512 px | 256 px | 256 px | 1024 px, 8-fold filter |
-| Pixels | every pixel of the screen (2.6 million) | up to 1.9 million | up to 1.3 million | up to .8 million | every pixel at rest |
+| Pixels | every pixel of the screen (2.6 million) | up to 1.6 million, four samples each | up to 1.3 million | up to .8 million | every pixel at rest |
 | Shadows | 4 cascades of 1536 px, 2048 on the highest steps | 4 of 1024 | 2 of 1024 | 2 of 1024 | 4 of up to 4096 |
 | Models | finest for furniture, people and cars; middle for plants and street things | middle | middle | middle | finest |
 | People | yes | yes | no | no | yes |
@@ -58,7 +60,7 @@ Phones, weak computers and for now every Mac get the fast version: a renderer of
 | Page in Safari, a storey open | 1.0 to 1.4 GB | 717 MB | 619 MB | 483 MB | no limit |
 | … of it on the graphics card | | 422 MB | 309 MB | 228 MB | |
 
-Measured on 26 December in Safari 27.2 on GitHub's Mac (M1), which draws with the same engine as an iPhone; the graphics process of the browser holds another 35 to 60 MB. A walk through the offices of four storeys loads up to 159 MB.
+Measured on 26 December with release 37 in Safari 27.2 on GitHub's Mac (M1), which draws with the same engine as an iPhone (release 39 needs about the same by calculation: the four samples take what the images in between took); the graphics process of the browser holds another 35 to 60 MB. A walk through the offices of four storeys loads up to 159 MB.
 
 ### What takes the memory
 
@@ -68,7 +70,7 @@ An iPhone closes a page at 2,048 MB, graphics included, without a word to it. Th
 |---|---|---|
 | Metal takes what is constant in a triangle from its first corner, WebGL from the last one. For every draw with such a value Safari wrote the list of corners anew into a buffer of its own and kept it. The page now asks for the first corner ([`WEBGL_provoking_vertex`](https://registry.khronos.org/webgl/extensions/WEBGL_provoking_vertex/), [main.js](src/main.js)) | 1,915 MB after three views | 791 MB after eleven |
 | Live rays with WebGPU, on by themselves | up to 1,437 MB | off, .7 to .8 GB |
-| Textures of 1024 px and every pixel at the start | about 200 MB more (calculated) | 512 px and 1.9 million pixels |
+| Textures of 1024 px and every pixel at the start | about 200 MB more (calculated) | 512 px and 1.6 million pixels |
 
 What the parts take, measured by leaving one out at a time: the distance 120 MB, the insides of a storey 40 MB, sky, renderer and interface 430 MB together with the browser itself. Between floors nothing piles up: rooms, furniture and light maps belong to the visited floor and leave with it.
 
@@ -76,13 +78,15 @@ What the parts take, measured by leaving one out at a time: the distance 120 MB,
 
 ### When a visit breaks off
 
-Every visit leaves a mark that a normal goodbye takes away ([guard.js](src/core/guard.js)). If it is still there, the next start waits for a second and a half and then takes the lightest level (3) at once: Safari opens a closed page again by itself only once, so that start has to hold. The visits after it get level 2, unless that was the one that broke off. If only the 3D view is lost, the page starts again by itself, at level 3 twice in a quarter of an hour, then it asks. If level 3 breaks off, too, nothing is loaded any more: a still picture, a sentence that says what the page was doing, and a button. Where nothing can be remembered (storage blocked, page inside another page) a phone begins at level 2. A level stays for 30 days, or until a new release needs less; "Medium" in the quality menu goes back one step at a time. When the phone refuses a new 3D view after a crash, the page tries for about half a minute, always at the lightest level, then it offers a button.
+Every visit leaves a mark that a normal goodbye takes away ([guard.js](src/core/guard.js)); a phone renews it every second. The mark alone proves nothing, because whoever swipes the browser away leaves one, too. It counts when the same tab is back within twelve seconds (the browser has opened a closed page again) or when the 3D view was lost on the screen. The start right after that waits for a second and a half and takes the lightest level (3) at once: Safari opens a closed page again by itself only once, so that start has to hold. The visits after it get level 2, unless that was the one that broke off. If only the 3D view is lost, the page starts again by itself, at level 3 twice in a quarter of an hour, then it asks. If level 3 breaks off, too, nothing is loaded any more: a still picture, a sentence that says what the page was doing, and a button that tries once more. The last visits stand below it in small print (release, level, seconds, pictures a second, what happened), and in the quality panel: one picture of the screen is a complete report.
+
+Where nothing can be remembered (storage blocked, page inside another page) a phone begins at level 2. A level stays for 30 days, or until a new release needs less; "Medium" in the quality menu goes back one step at a time. When the phone refuses a new 3D view after a crash, the page tries for about half a minute, always at the lightest level, then it offers a button. A page that is hidden for a minute gives the memory of the graphics card back, and starts again with the same view as soon as somebody looks.
 
 If the connection breaks off during the start, the page says so, asks with growing pauses whether it is back, fetches every file of the program once more as plain data (Safari hands a remembered failure of a preloaded file to the next page, too), and starts again, three times at most; then there is a button. ([index.html](index.html), tests: [lost.mjs](src/core/test/lost.mjs), [lost_webkit.mjs](src/core/test/lost_webkit.mjs)) The names of all files change with their content, so that a browser never mixes two releases from its cache.
 
 ### Speed
 
-**Quality finds its place by itself.** With WebGL only the number of pixels changes: phones keep about 30 pictures a second (Safari shows 60, 30 or 20) and draw as many pixels as that allows. "Economy" is a single step with less than half of the work, for 60; before release 36 it spent what it saved on pixels again. Every step makes the canvas and its images anew, so a phone goes up four times at most, then once in two minutes: whether iPhones give the old images back at once is not known. With WebGPU a phone starts with rays for smooth mirrors and climbs within about ten seconds as far as it holds (denser rays, finer models); going down, rays give way first, pixels last.
+**Quality finds its place by itself.** With WebGL a phone keeps one size of the canvas and one set of models. Only when fewer than about 23 pictures a second hold does it take a smaller canvas, once, and stays with it. "Economy" takes that one from the start. With WebGPU a phone starts with rays for smooth mirrors and climbs within about ten seconds as far as it holds (denser rays, finer models); going down, rays give way first, pixels last.
 
 Measured in Safari 27.2 on GitHub's Mac (M1, virtual, 3 cores), at the full resolution of an iPhone 17 Pro (1206 × 2142). A real iPhone was not available; the graphics of the 17 Pro are about as fast as an M2.
 
@@ -182,7 +186,7 @@ What is simplified or could not be checked, most visible first.
 | Where | What | How much |
 |---|---|---|
 | Speed | frame rates are measured on Macs with an M1 only (virtual machines of GitHub), not on a real iPhone and not on a strong graphics card | the performance test is in the quality menu; one run on the device answers it |
-| Phone | measured in Safari on a virtual Mac and on a simulated iPhone, **not on a real one**. There release 32 was closed by the system again and again (iPhone 17 Pro, 26 December); what was found is removed ([memory](#what-takes-the-memory)), but that this was all of it is a conclusion from the Mac | Safari on the Mac: 805 MB at most on the way through nine storeys, limit of an iPhone 2,048 |
+| Phone | measured in Safari on a virtual Mac and on a simulated iPhone, **not on a real one**. There the page was closed again and again (iPhone 17 Pro, 26 December: release 32 with live rays, release 37 even at its lightest level). What was found on the Mac is removed ([memory](#what-takes-the-memory)), and release 39 does without everything that an ordinary 3D page does not have either; that this is all of it is a conclusion, not a measurement | Safari on the Mac: 805 MB at most on the way through nine storeys, limit of an iPhone 2,048. The page itself tells where a visit broke off (small print below the still picture, quality panel) |
 | Offices with another layout | the light on walls and ceiling is computed for the furniture that is drawn in the plan; a room that is switched to another layout keeps it. On computers live rays replace it when the view rests, on phones it stays | brightness against a traced picture of the new room: executive .87 to .92, clinic .85 to .87, open plan .67 to .75, studio .64 to .80, empty shell .47 to .53 |
 | Outside by day | walls in the shade and balcony floors under open sky are darker than the path traced reference | walls 10 to 20 %, balcony floors 15 to 50 % |
 | Photo mode | light of the sky at blue hour weaker than in the live picture | about a third of it at 19:27 |

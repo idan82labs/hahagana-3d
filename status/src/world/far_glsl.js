@@ -152,14 +152,15 @@ void main() { // aT: foot x y z (building frame), height; aA: crown radius / 12,
   vec2 c = position.xy; vW = p + r * (c.x * R) + vec3(0., (c.y - (s < 5. ? s > 3.5 ? .02 : .11 : s > 6.5 ? .08 : s < 5.5 ? .07 : 0.)) * aT.w, 0.); // most crowns begin low above the ground
   vUV = vec2((s * 2. + v + .5 + c.x * fl * .49) / 16., (fract(aA.w * 3.17) > .5 ? .5 : 0.) + .003 + c.y * .494); vA = aA; vR = r * fl; vF = f; vH = c.y; gl_Position = farPosition(vW);
 }`;
-export const treeFS = sky => /* glsl */`${COMMON}${sky}${FAR_LIGHT}
+/** cover: the canvas has several samples per pixel, and the edge of a leaf takes as many of them as it covers */
+export const treeFS = (sky, cover = false) => /* glsl */`${COMMON}${sky}${FAR_LIGHT}
 layout(location=0) out vec4 o; in vec3 vW; in vec2 vUV; flat in vec4 vA; flat in vec3 vR, vF; in float vH; uniform sampler2D uCardA, uCardN; uniform float uCut;
 void main() {
-  vec4 a = texture(uCardA, vUV); if (a.a < (uCut > 0. ? uCut : .22 + .5 * blueNoise(gl_FragCoord.xy, 5))) discard;
+  vec4 a = texture(uCardA, vUV); ${cover ? 'float part = uCut > 0. ? step(uCut, a.a) : clamp((a.a - .22) * 2., 0., 1.); if (part < .05) discard;' : 'if (a.a < (uCut > 0. ? uCut : .22 + .5 * blueNoise(gl_FragCoord.xy, 5))) discard;'}
   vec4 t = texture(uCardN, vUV); vec3 q = normalize(t.xyz * 2. - 1.); float R = vA.x * 12.; vec3 n = normalize(vR * q.x + vec3(0., q.y, 0.) + vF * q.z); vec3 alb = a.rgb / 2.5 * mix(vec3(.58, .60, .55), vec3(1.16, 1.07, .98), vA.z) * mix(vec3(1.14, 1., .84), vec3(.92, 1., 1.02), fract(vA.w * 13.7)); alb = mix(vec3(luma(alb)) * vec3(1.02, 1.02, .86), alb, .78) * vec3(.92, 1., 1.06);
   if (vA.z < .004 && vA.x < .29) alb = luma(alb) * mix(vec3(2.50, 1.97, 1.45), vec3(2.40, 1.72, 1.26), fract(vA.w * 29.3)); else if (vA.y * 255. < 1.5 && fract(vA.w * 41.3) > .93) alb *= vec3(2.1, 1.65, .80); /* dry tamarisks and brown bushes; some trees in yellow-green young leaves */ float ao = t.a, sun = ridgeSun(vW), nl = dot(n, uSunDir); if (sun > .01) sun *= farShadow(vW + uSunDir * R * 1.25 + vF * R * .4, vec3(0.));
   vec3 E = uFarSun * sun * (.62 * max(nl, 0.) + (.30 * saturate(nl * .5 + .5) + .22 * max(-nl, 0.)) * mix(.5, 1., ao)) + skyIrradiance(normalize(n + vec3(0., .35, 0.))) * mix(.35, 1., ao); if (uFarT.w > .001) E += streetLight(vW + vF * R) * 1.6 * (1. - .75 * vH);
-  o = vec4(farAerial(alb * INV_PI * E, vW), 1.);
+  o = vec4(farAerial(alb * INV_PI * E, vW), ${cover ? 'part' : '1.'});
 }`;
 
 // ---------------------------------------------------------------- thin things: cables, lattice masts, posts. At least 1.2 pixels wide, thinner ones become transparent instead

@@ -1,4 +1,4 @@
-import { SOFT, cardOf, judge, phone, version, webkit } from './version.js'; export { webkit };
+import { SOFT, cardOf, judge, metal, phone, version, webkit } from './version.js'; export { webkit };
 // Quality tiers. `auto` starts from a GPU guess. px: largest canvas in megapixels, start: megapixels drawn per frame when the first movement begins, css: fewest drawn pixels per CSS pixel while
 // the view moves (core/resolution.js steers in between; at rest every pixel of the canvas is drawn)
 export const TIERS = {
@@ -14,6 +14,8 @@ export const lean = version.fast;
 /** … on a computer: larger windows, and memory for them */ export const desk = lean && !phone && Q?.get('lean') !== '1';
 /** the short renderer of the fast version (one pass over the scene, render/glsl/lite.glsl.js). ?lite=0: the one of the full version, for comparisons */
 export const lite = lean && Q?.get('lite') !== '0';
+/** phones with WebGL: that renderer draws straight into the canvas, without any picture in between (render/direct.js). ?direct=0: with them, as until release 38 */
+export const direct = lite && !desk && !(Q?.has('wg') ? Q.get('wg') !== '0' : metal) && Q?.get('direct') !== '0';
 // Phones have two tiers. `medium` is where every visit begins: made for an iPhone 15 and later (6 GB and more), where a page may take 1.5 to 2 GB. Colours in 1024 px, the pixels of the screen and the shaders of the computer;
 // measured numbers and sources in README.md, "Phones". After a visit that the system broke off (core/guard.js) it comes back with smaller textures and coarser models (SNUG); only after another one `low` takes over, which can
 // also be picked in the menu.
@@ -24,6 +26,7 @@ if (lean) {
   for (const n of ['high', 'ultra']) delete TIERS[n]; Object.assign(TIERS.low, LEAN, { px: 1.3, start: .75, css: .6, shadow: 1024, cascades: 2, texSize: 512, lmHi: 512 });
   Object.assign(TIERS.medium, LEAN, { px: 2.6, start: 1.2, css: 1.2, shadow: 1536, cascades: 4, gtao: .5, texSize: 1024, lmHi: 1024, foliage: .75, far: .75, lod: 1.4 });
   if (lite) { Object.assign(TIERS.low, { start: 1.3, css: 1 }); Object.assign(TIERS.medium, { start: 2.6, css: 1.5, gtao: 0 }); SNUG.start = 1.9; LIGHTEST.start = .8; } // the short renderer: every pixel of the screen from the start, and no pass for the occlusion
+  if (direct) { for (const t of [TIERS.low, TIERS.medium]) Object.assign(t, { taa: false, bloom: false }); SNUG.px = SNUG.start = 1.6; } // four samples per pixel take 36 bytes: 1.6 megapixels need as much memory as 1.9 with the pictures in between
   if (desk) { Object.assign(TIERS.low, { px: 9, start: 2.2 }); Object.assign(TIERS.medium, { px: 9, start: 5 }); Object.assign(SNUG, { px: 4, start: 3 }); LIGHTEST.px = 2; } // the real pixels of the screen, up to 4K; how many of them a weak card gets: ladder.js
 }
 /** this visit has to do with less memory, because one before was broken off: SNUG and coarse models, everything else stays. Settled before the first module is loaded, so it counts as a constant in there, like the next one */ export let snug = false;

@@ -2,6 +2,7 @@
 // heights that a file gives as absolute are made relative to the floor, and the triangles are sorted at the height of the cutaway, so that one draw range shows
 // the closed floor and another one the open floor.
 import * as THREE from 'three';
+import { named } from '../../render/mat_geometry.js';
 
 const NAME = /^([^/]+)\/(.+)$/, _b = new THREE.Box3();
 /** [{ name, chunk, part, rt, prims, box }] of a GLB scene; prims keep their world transform in `matrixWorld` */
@@ -164,7 +165,7 @@ export function shareGeometry(g) { const q = new THREE.BufferGeometry(); Object.
 export function tagOffices(g, find) {
   const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array, ids = g.attributes.aOffice.data.array.slice(), k = .6 / (N instanceof Int8Array ? 127 : 32767); let n = 0;
   for (let i = 0; i < I.length; i += 3) { const a = I[i], b = I[i + 1], c = I[i + 2], x = (P[a * 3] + P[b * 3] + P[c * 3]) / 3 - N[a * 4] * k, z = (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3 - N[a * 4 + 2] * k, o = find(x, -z); if (!o) continue; n++; for (const v of [a, b, c]) ids[v * 2 + 1] = (ids[v * 2 + 1] & 32768) | o; }
-  if (n) { const buf = new THREE.InterleavedBuffer(ids, 2); g.setAttribute('aMat', new THREE.InterleavedBufferAttribute(buf, 1, 0)); g.setAttribute('aOffice', new THREE.InterleavedBufferAttribute(buf, 1, 1)); } return n;
+  if (n) named(g, ids); return n;
 }
 
 // what is too thin or too small to be seen from the street: seals, joints, skirting, handrails and lift gear in the cores, goods on the shelves

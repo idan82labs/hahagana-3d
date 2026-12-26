@@ -5,6 +5,8 @@
 //   - no `discard` in anything solid (one program with it, and the graphics chip shades what lies behind too): the levels of detail change hard, the resolve makes the change soft
 //   - one shadow filter of four taps, one long look-up for the lamps in glossy tops, two copies instead of three hexagons against repeating ground, no wear, no second magnification
 //   - the gain for the view through the windows (uPull) is multiplied here and not by two more passes
+//   - direct (render/direct.js): the canvas gets the picture at once and nothing averages it over time, so nothing may depend on chance: sharp edges of leaves and holes become a share of the samples of a pixel (alpha), the sun has one even
+//     filter. The other text stays as it is to the letter: the WebGPU programs of the Macs are found by it
 // Alpha of the picture tells the resolve (lite_taa.glsl.js) what a pixel is: 1 at rest, between 0 and 1 sways or flickers: short memory, -n row n of a moving thing.
 import { COMMON, VERTEX } from './common.glsl.js';
 import { BALCONY } from './balcony.glsl.js';
@@ -14,6 +16,7 @@ import { ARRIVED, MAP_NOISE, UNIT_UV } from './uber_wear.glsl.js';
 import { FIELD_E3, GLASS_LINE, UBER_OUTLINE, UBER_ROOMS } from './uber_light.glsl.js';
 import { BEYOND } from '../exposure.js';
 import { MIRRORED } from './mirror.glsl.js';
+import { direct } from '../../core/quality.js';
 
 /** light outside from sky, ground and lamps, the short form (that of QUALITY 0 in uber_light.glsl.js); for corners and for pixels */
 const OUTSIDE = /* glsl */`
@@ -64,7 +67,7 @@ uint pack4(vec4 v) { uvec4 u = uvec4(clamp(v, 0., 1.) * 255. + .5); return u.x |
 flat out uvec4 lA;   // x metal, coat, its roughness, sheen · y roughness, level of the lamps, random number, translucency · z row of the material (11 bits), storey + 1 (4), marks (3), variant (3), parked (1), layout B (1), moves (1), sways (1), light from the corners (1), interior (1), probes per pixel (1) · w office (9), lamp channel + 1 (4), row of a moving thing (8)
 flat out uint lB;    // light of the lamps here (colour x level, 0 .. 4), 11 + 11 + 10 bits
 out vec3 lW, lN;     // place and normal in the world
-out vec3 lL;         // irradiance from the probes, for models also from outside; z -1: it is in the light map at xy
+${direct ? 'centroid ' : ''}out vec3 lL;         // irradiance from the probes, for models also from outside; z -1: it is in the light map at xy
 out vec3 lD;         // where that light comes from (c1 / c0); leaves: the light on their far side
 out vec3 lC;         // colour: row x corner
 out vec4 lT;         // uv, occlusion, 1 = in the room
@@ -142,7 +145,7 @@ export const liteFragment = ({ SKY }) => /* glsl */`#define LITE
 ${COMMON}${MAP_NOISE}${SKY}${ARRIVED}${UNIT_UV}
 layout(location=0) out vec4 outColor;
 ${MIRRORED}
-flat in uvec4 lA; flat in uint lB; in vec3 lW, lN, lL, lD, lC; in vec4 lT;
+flat in uvec4 lA; flat in uint lB; in vec3 lW, lN, ${direct ? 'lD, lC; centroid in vec3 lL /* at the rim of a surface the middle of a pixel lies beside it, and beside its place in the light map it is dark */' : 'lL, lD, lC'}; in vec4 lT;
 #define vW lW
 #if defined(ONE) && !defined(FOLIAGE)
 bool model, inside, probed; // a model: light from its corners · part of a storey, with rooms and windows · light of the probes per pixel
@@ -176,7 +179,7 @@ uniform float uMipBias; uniform vec4 uObj, uMark, uGlassT; uniform float uLevelY
 #define F_SEAMS 1024
 #define ROUGH_LEAST .045
 vec4 mt(int k) { return texelFetch(uMatTex, ivec2(k, vMat), 0); }
-vec4 unpack4(uint u) { return vec4(uvec4(u, u >> 8, u >> 16, u >> 24) & 255u) / 255.; }
+${direct ? 'float cover = 1.; // share of the pixel that a leaf or a cloth with holes covers\n' : ''}vec4 unpack4(uint u) { return vec4(uvec4(u, u >> 8, u >> 16, u >> 24) & 255u) / 255.; }
 #ifdef FOLIAGE
 uniform sampler2D uAtlasAlb, uAtlasNrm, uAtlasArh;
 #endif
@@ -205,13 +208,16 @@ float sunLite(vec3 w, vec3 n, float nl) {
   for (int c = 0; c < 4; c++) {
     if (c >= uShadowCount) return 1.; if (uShadowBox[c].z < .5) continue;
     float texel = uShadowTexel[c], ext = uShadowBox[c].x * 2., range = uShadowBox[c].y; vec3 q = (uShadowMat[c] * vec4(w + n * (texel * (.35 + 1.15 * side)) + uSunDir * (.002 + texel * .25 + range * 1.2e-5), 1.)).xyz; vec2 a = abs(q.xy - .5); float edge = .5 - max(a.x, a.y); if (edge < .012 || q.z <= 0. || q.z >= 1.) continue;
-    float s = uClipFar > .5 ? 1. : -1., t = uClipFar > .5 ? q.z : 1. - q.z, lay = float(c), most = clamp(ext * .02, .12, .9), r = texel * 1.6; vec2 slope = clamp((mat3(uShadowMat[c]) * n).xy * ext / max(nl, .08), -8., 8.) * s / range, rnd = blueNoise2(gl_FragCoord.xy); float phi = rnd.y * TAU; vec2 d = vec2(cos(phi), sin(phi));
+    float s = uClipFar > .5 ? 1. : -1., t = uClipFar > .5 ? q.z : 1. - q.z, lay = float(c), most = clamp(ext * .02, .12, .9), r = texel * 1.6; vec2 slope = clamp((mat3(uShadowMat[c]) * n).xy * ext / max(nl, .08), -8., 8.) * s / range${direct ? `;
+    // a tent over 5 x 5 cells out of nine filtered taps, whose places and weights follow the place within the cell (Castano, 2013): an even edge without steps, and nothing by chance
+    vec2 size = vec2(textureSize(uShadowTex, 0).xy), g = q.xy * size, at = floor(g + .5), f = g + .5 - at; vec3 wx = vec3(4. - 3. * f.x, 7., 1. + 3. * f.x), wy = vec3(4. - 3. * f.y, 7., 1. + 3. * f.y), ox = vec3((3. - 2. * f.x) / wx.x - 2., (3. + f.x) / 7., f.x / wx.z + 2.), oy = vec3((3. - 2. * f.y) / wy.x - 2., (3. + f.y) / 7., f.y / wy.z + 2.);
+    float v = 0.; for (int i = 0; i < 9; i++) { int x = i % 3, y = i / 3; vec2 u = (at - .5 + vec2(ox[x], oy[y])) / size; v += wx[x] * wy[y] * texture(uShadowTex, vec4(u, lay, q.z + dot((u - q.xy) * ext, slope))); } v /= 144.;` : `, rnd = blueNoise2(gl_FragCoord.xy); float phi = rnd.y * TAU; vec2 d = vec2(cos(phi), sin(phi));
     if (uShadowPar.w > 0.) { vec2 o = d * (most * sqrt(rnd.x)); ivec2 size = textureSize(uShadowAux, 0).xy; float bias = (texel * 4. * (length(slope) * range + .5)) / range + 1.8e-5, far_ = 0.;
       for (int i = 0; i < 2; i++) { vec2 u = q.xy + o / ext; if (all(lessThan(abs(u - .5), vec2(.499)))) { float z = t + dot(o, slope) * s - texelFetch(uShadowAux, ivec3(u * vec2(size), c), 0).r; if (z > bias) far_ = max(far_, z); } o *= -.5; }
       r = clamp(far_ * range * uShadowPar.x, r, most); }
     mat2 m = mat2(d.x, d.y, -d.y, d.x) * r; float v = 0.; const vec2 V[4] = vec2[4](vec2(.3536, 0.), vec2(-.4516, .4136), vec2(.0691, -.7876), vec2(.5691, .7424)); // Vogel disc
     for (int i = 0; i < 4; i++) { vec2 o = m * V[i]; v += texture(uShadowTex, vec4(q.xy + o / ext, lay, q.z + dot(o, slope))); }
-    v *= .25; if (c == uShadowCount - 1) v = mix(1., v, smoothstep(0., .06, edge)); return mix(1., v, uShadowPar.y);
+    v *= .25;`} if (c == uShadowCount - 1) v = mix(1., v, smoothstep(0., .06, edge)); return mix(1., v, uShadowPar.y);
   }
   return 1.;
 }
@@ -261,7 +267,7 @@ void main() {
   vec3 V = uCamPos - lW, Ng = normalize(lN); float dist = length(V); V /= max(dist, 1e-4); gV = V; if (!gl_FrontFacing) Ng = -Ng;
   vec4 m1 = unpack4(lA.x), a0 = unpack4(lA.y), m3 = mt(3), m4 = mt(4), m6 = mt(6); int fl = int(m4.y + .5); vec3 alb = lC, N = Ng; float rough = a0.x, metal = m1.x, coat = m1.y, coatRough = max(m1.z, ROUGH_LEAST), coatF0 = .04, ao = lT.z, micro = 1., cavity = 1., height = .5, own = min(rough, coat > .02 ? m1.z : 1.), trans = a0.w;
 #ifdef FOLIAGE
-  vec4 leaf = texture(uAtlasAlb, lT.xy, uMipBias); { float cut = mt(5).a; if (cut > 0. && (leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; } // sharpened and dithered edge: keeps the coverage at a distance
+  vec4 leaf = texture(uAtlasAlb, lT.xy, uMipBias); { float cut = mt(5).a; ${direct ? `if (cut > 0.) { cover = clamp((leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5, 0., 1.); if (cover < .05) discard; } }` : `if (cut > 0. && (leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; }`} // sharpened and dithered edge: keeps the coverage at a distance
   if (textureSize(uAtlasAlb, 0).x < 8) leaf.rgb = mt(5).rgb; alb *= leaf.rgb; { vec3 q = texture(uAtlasArh, lT.xy, uMipBias).rgb; ao *= q.r; rough *= mix(1., 2. * q.g, m3.w); trans *= q.b; }
   if (dist < 45.) { vec3 px = dFdx(lW), py = dFdy(lW), r1 = cross(py, Ng), r2 = cross(Ng, px); vec2 ux = dFdx(lT.xy), uy = dFdy(lT.xy); float s = dot(px, r1) < 0. ? -1. : 1.; vec3 T = (r1 * ux.x + r2 * uy.x) * s, B = (r1 * ux.y + r2 * uy.y) * s; float a = dot(T, T), b = dot(B, B); if (a > 1e-24 && b > 1e-24) { vec2 h = slopeOf(texture(uAtlasNrm, lT.xy, uMipBias).xyz) * m3.z; N = normalize(Ng + T * (h.x * inversesqrt(a)) + B * (h.y * inversesqrt(b))); } }
 #else
@@ -279,11 +285,11 @@ void main() {
     if ((fl & F_TRI) != 0) { vec3 p = vLoc, gx = px, gy = py; if (an.y > .57) { uv = p.xz; ux = gx.xz; uy = gy.xz; T = vec3(1., 0., 0.); B = vec3(0., 0., 1.); } else if (an.x > an.z) { uv = p.zy; ux = gx.zy; uy = gy.zy; T = vec3(0., 0., 1.); B = vec3(0., 1., 0.); } else { uv = p.xy; ux = gx.xy; uy = gy.xy; T = vec3(1., 0., 0.); B = vec3(0., 1., 0.); } uv *= m3.y; T -= Ng * dot(T, Ng); B -= Ng * dot(B, Ng); } // in metres, along the axis the face looks at most
     else { vec3 r1 = cross(py, Ng), r2 = cross(Ng, px); float s = dot(px, r1) < 0. ? -1. : 1.; T = (r1 * ux.x + r2 * uy.x) * s; B = (r1 * ux.y + r2 * uy.y) * s; float a = dot(T, T), b = dot(B, B); if (a < 1e-24 || b < 1e-24) { mat3 m = basisFromNormal(Ng); T = m[0]; B = m[1]; } else { T *= inversesqrt(a); B *= inversesqrt(b); } }
     vec2 dx = ux * k_, dy = uy * k_, uv0 = uv; arrived(l, dx, dy); vec4 m7 = mt(7); int code = int(m7.y + .5), units = uWear.w > .5 ? code & 32767 : 0; vec4 uh = vec4(.5); vec2 uf = vec2(0.); if (units > 0) { uv = unitUv(uv0, units, uh, uf, turn); dx *= turn; dy *= turn; }
-    float shift = m6.z / max(dist * uPixelAngle, 1e-6); if (shift > 1.5) { // slats and wide joints: two steps down into the relief
-      float f = smoothstep(1.5, 4., shift); vec2 s = -vec2(dot(V, T), dot(V, B)) * (turn / max(dot(V, Ng), .3) * m6.z * m3.y * f); float z = 1. - textureGrad(uArhArr, vec3(uv, l), dx, dy).b; for (int i = 0; i < 2; i++) z = mix(z, 1. - textureGrad(uArhArr, vec3(uv + s * z, l), dx, dy).b, .6); uv += s * z; cavity = 1. - z * .75 * f; }
+${direct ? '' : `    float shift = m6.z / max(dist * uPixelAngle, 1e-6); if (shift > 1.5) { // slats and wide joints: two steps down into the relief
+      float f = smoothstep(1.5, 4., shift); vec2 s = -vec2(dot(V, T), dot(V, B)) * (turn / max(dot(V, Ng), .3) * m6.z * m3.y * f); float z = 1. - textureGrad(uArhArr, vec3(uv, l), dx, dy).b; for (int i = 0; i < 2; i++) z = mix(z, 1. - textureGrad(uArhArr, vec3(uv + s * z, l), dx, dy).b, .6); uv += s * z; cavity = 1. - z * .75 * f; }`}
     vec3 c = textureGrad(uAlbedoArr, vec3(uv, l), dx, dy).rgb, q = textureGrad(uArhArr, vec3(uv, l), dx, dy).rgb; bool fine = max(dot(dx, dx), dot(dy, dy)) < .0025; if (fine) dh = slopeOf(textureGrad(uNormalArr, vec3(uv, l), dx, dy).xyz); // a tile narrower than 20 pixels has no relief left
   #ifdef CUTOUT
-    { float cut = mt(5).a; if (cut > 0.) { float open = meshOpen(dx, dy), a = min(c.r / (2. * cut), 1.), k = clamp((a - .5) / max(fwidth(a), 1e-4) + .5, 0., 1.); if (mix(.68, k, open) < blueNoise(gl_FragCoord.xy, 2)) discard; c *= mix(1.43, 1., open); } } // mesh cloth (uber.glsl.js)
+    { float cut = mt(5).a; if (cut > 0.) { float open = meshOpen(dx, dy), a = min(c.r / (2. * cut), 1.), k = clamp((a - .5) / max(fwidth(a), 1e-4) + .5, 0., 1.); ${direct ? `cover = mix(.68, k, open); if (cover < .05) discard;` : `if (mix(.68, k, open) < blueNoise(gl_FragCoord.xy, 2)) discard;`} c *= mix(1.43, 1., open); } } // mesh cloth (uber.glsl.js)
   #endif
     if ((fl & F_STOCH) != 0) { float k = smoothstep(.36, .64, mac.g + (q.b - .5) * .25); if (k > .01) { bool keep = (fl & F_GRAIN) != 0; vec2 u2 = (keep ? uv : vec2(uv.y, -uv.x)) + vec2(.37, .71), x2 = keep ? dx : vec2(dx.y, -dx.x), y2 = keep ? dy : vec2(dy.y, -dy.x); // the same picture turned and shifted, in patches of metres: the eye finds no repeat
       c = mix(c, textureGrad(uAlbedoArr, vec3(u2, l), x2, y2).rgb, k); q = mix(q, textureGrad(uArhArr, vec3(u2, l), x2, y2).rgb, k); if (fine) { vec2 h = slopeOf(textureGrad(uNormalArr, vec3(u2, l), x2, y2).xyz); dh = mix(dh, keep ? h : vec2(-h.y, h.x), k); } } }
@@ -420,5 +426,5 @@ void main() {
 #ifdef DEBUG_VIEW
   Lo = (DEBUG_VIEW == 1 ? alb : DEBUG_VIEW == 2 ? N * .5 + .5 : DEBUG_VIEW == 3 ? vec3(rough) : DEBUG_VIEW == 4 ? vec3(around) : DEBUG_VIEW == 5 ? E * INV_PI * uExposure : DEBUG_VIEW == 6 ? Lr * uExposure : DEBUG_VIEW == 7 ? vec3(metal, coat, in_) : plain * INV_PI * uExposure) / max(uExposure, 1e-9);
 #endif
-  int goes = int(lA.w >> 13 & 255u); outColor = vec4(min(max(Lo, vec3(0.)), vec3(6e4)), goes > 0 ? -float(goes) : (lA.z >> 24 & 1u) != 0u ? .4 : 1.);
+  int goes = int(lA.w >> 13 & 255u); outColor = vec4(min(max(Lo, vec3(0.)), vec3(6e4)), ${direct ? `cover);` : `goes > 0 ? -float(goes) : (lA.z >> 24 & 1u) != 0u ? .4 : 1.);`}
 }`;

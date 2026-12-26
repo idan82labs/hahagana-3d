@@ -7,7 +7,7 @@
 // - A quality picked by hand keeps its models, shaders and shadows; rays and pixels still give way until 24 pictures a second hold.
 // - Where not even the lowest rung of the full version makes 20 pictures a second for some seconds, the page starts once more as the fast version, with the same view, and that is kept for a month (version.js).
 // For tests: ?ladder=0 off (pixels and rays each for themselves, as before) | cover=1 | 0 the picture of before | rung=N always this one, 1 = the lowest | fps=N as if the machine made N pictures a second on the first rung. ctx.deterministic: off
-import { TIERS, guessTier, power, cardName, lean, desk, lite, snug, webkit } from './quality.js'; import { SOFT, finished, version } from './version.js';
+import { TIERS, guessTier, power, cardName, direct, lean, desk, lite, snug, webkit } from './quality.js'; import { SOFT, finished, version } from './version.js';
 import { GROUPS, createLadder, find, first, rank, rungs } from './ladder.js';
 import { createResolution } from './resolution.js';
 import { change, dropGpu, ended } from './guard.js';
@@ -33,7 +33,7 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
 
   // ---------------------------------------------------------------- rungs
   function make() {
-    const d = devicePixelRatio || 1, h = hand(), l = rungs({ tiers: TIERS, screen: innerWidth * innerHeight * d * d / 1e6, ratio: d, rays: rayless ? 'off' : store.get('rays'), hand: h, lean, lite, desk, extras: sound, live: !!wg }), most = here().most?.cost || Infinity;
+    const d = devicePixelRatio || 1, h = hand(), l = rungs({ tiers: TIERS, screen: innerWidth * innerHeight * d * d / 1e6, ratio: d, rays: rayless ? 'off' : store.get('rays'), hand: h, lean, lite, desk, extras: sound, live: !!wg, direct }), most = here().most?.cost || Infinity;
     return l.filter((r, i) => !i || h || r.cost[1] <= most);
   }
   /** a rung that held for another window: not where it costs much more now */ const back = (l, [id, cost]) => { let i = find(l, id, cost); while (i > 0 && l[i].cost[1] > cost * 1.35) i--; return i; };

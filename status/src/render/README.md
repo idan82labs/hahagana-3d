@@ -6,6 +6,7 @@ World space = three.js world (Y up, metres). Radiance = kilonits, illuminance = 
 |---|---|---|
 | `pipeline.js` | Pipeline | `create(ctx) → { targets, resize(w,h), render(dt,ctx), collect(), invalidateShadows(sphere?), addPass(stage, fn), history, lens, source, hold, far(jx, jy), stats, gate, waiting, ahead(things, opts), go(), making, setView(name) }` + the pass objects `shadows gtao taa bloom exposure local grade`, see *Pipeline controls* |
 | `shadows.js` `gtao.js` `taa.js` `bloom.js` `exposure.js` `grade.js` | Pipeline | used by pipeline.js; `shadows.js` also exports GLSL `SHADOWS` |
+| `direct.js` | Pipeline | phones with WebGL (`direct` in `../core/quality.js`): everything is drawn once, straight into the canvas. `shown(material)` adds the way to the colours of the screen to a material of the scene; every new one that phones draw needs it. `show()` sets its values, `straight()` in `pipeline.js` draws. A pane cannot dim what is already a colour of the screen, so what lies behind it loses that light first (`uPane`, `uPaneOf` in `exposure.js`) |
 | `white.js` | Pipeline | which light counts as white, outside and in a room: one CAT16 matrix for the grade; exports `adaptation(rgb, share, out, blue)`, `daylight(T)` |
 | `sign_glow.js` | Pipeline | soft light of back-lit letters on what is behind them (the big sign, the names of the shops), from the geometry of the signs |
 | `materials.js` | Materials | `create(ctx) → { prepare(object3D, opts), uber(variant), setOffice(index, {palette, lamp, flags, layout}), setLampChannels({...}), table }` |

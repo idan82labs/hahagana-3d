@@ -4,6 +4,7 @@ import { GLASS_OPTICS, GLASS_PANE, PANE_SKY, SUN_TAP, TYPES } from './glass_opti
 import { vec } from '../sky/gpu.js';
 import { BEYOND } from '../exposure.js';
 import { MIRRORED } from './mirror.glsl.js';
+import { direct } from '../../core/quality.js';
 
 /** uber vertex stage + what a pane needs. uGlassTab: 6 texels per material row, see row() in glass.js */
 export const glassVertex = uber => `#define main uber_main
@@ -257,7 +258,7 @@ void main() {
 
 /** Phones: every pane, once, blended onto the picture from far to near (rgb: what it adds, a: share of the picture behind it that comes through). No buffer of panes, no copy of the scene and no rays: rooms are mirrored from their baked
  *  light, the world outside from the sky, the skyline and the sun. What needs the picture behind the pane is left out: the shift of a thick plate, the blur behind frosted spots (they are milky instead), the hue of the tint */
-export const glassLite = ({ SKY }) => `${IN}${SKY}${SUN_TAP}${ENV}${BEYOND}${ON_PANE}
+export const glassLite = ({ SKY }) => `${IN}${SKY}${SUN_TAP}${ENV}${BEYOND}${direct ? 'uniform vec2 uPaneOf; uniform float uLevelY[12];\n' : ''}${ON_PANE}
 layout(location=0) out vec4 o;
 ${MIRRORED}void main() {
   Pane s = pane(); int kind = int(vGd.x + .5); vec3 R, T, L, r = reflect(s.rd, s.n), near = vec3(0.); glassRT(s.c, kind, s.side > 0. ? vGa.rgb : vGb.rgb, vGa.rgb, vGc.rgb, R, T); float hit = 0., cover = 0., t = luma(T); vec2 S = vPane.xy;
@@ -275,7 +276,7 @@ ${MIRRORED}void main() {
   if (mark > 0.) { c += T * (vFrost.x >= 0. ? vFrost * 1.45 : E * .12) * mark; t *= 1. - mark; }
   if (vGe.w > .5 && S.x > 0. && s.dist < 60.) { float st = length(d.xy); vec2 q = s.p + d.xy * (vGb.w * inversesqrt(1. - st * st * .43283) / 1.52), a = min(q, S - q); float w = max(s.fp, .0008), e = 1. - smoothstep(-w, w, min(a.x, a.y)); c = mix(c, vGe.rgb * (vInside > .5 && vRoom.x >= 0. ? vRoom * 1.4 : E * .5 * INV_PI), e); t *= 1. - e; }   // cut edge: a deep green line
   float du = vGd.y * uGlassPar.y; if (du > 0. && S.x > 0. && s.dist < 60.) { float k = saturate(dirt(s.p, S, s.fp) * du * (1. - .8 * uWet)) * (1. - hung); gloss *= 1. - k; c = c * (1. - k) + k * vec3(.52, .49, .44) * E * INV_PI * (s.side > 0. ? vec3(1.) : vGc.rgb); t *= 1. - k; }
-  float pull = uPull < 1. && !here(vW) ? uPull : 1.; c *= pull; if (s.dist > 20.) c = applyAerial(c, vW) - (1. - pull * (1. - t)) * applyAerial(vec3(0.), vW); o = vec4(min(max(c, vec3(0.)), vec3(3e4)), clamp(t, 0., 1.));
+  float pull = uPull < 1. && !here(vW) ? uPull : 1.; c *= pull; if (s.dist > 20.) c = applyAerial(c, vW) - (1. - pull * (1. - t)) * applyAerial(vec3(0.), vW);${direct ? ' if (uPane.w > .5) t *= kind != 0 || vW.y > uLevelY[11] ? 1. : s.side > 0. ? uPaneOf.x : t; else if (s.side < 0. && kind == int(uPaneOf.y + .5)) t *= uPaneOf.x; /* the room behind has lost that light already; the world seen through two windows of a corner, or through the parapet of the roof, has not */' : ''} o = vec4(min(max(c, vec3(0.)), vec3(3e4)), clamp(t, 0., 1.));
 #ifdef MIRROR
   oMirror = rayFor(r, luma(R) * gloss, 0., s.side > 0. ? 2u : 3u);
 #endif
