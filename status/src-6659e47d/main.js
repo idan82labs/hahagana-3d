@@ -1,0 +1,113 @@
+// Boot + frame loop. Every feature lives in a module with `create(ctx)`; a missing or failing module is reported, never fatal.
+import * as THREE from 'three';
+import { createStore, DEFAULTS } from './core/store.js';
+import { createAssets } from './core/assets.js';
+import { lean, tight, webkit } from './core/quality.js';
+import * as guard from './core/guard.js'; import { brake } from './core/brake.js'; import { live, metal, version, news } from './core/version.js';
+import { createResolution, canvasSize } from './core/resolution.js'; import { createClimb } from './core/climb.js'; import { createPace } from './core/pace.js';
+import * as frames from './core/frames.js';
+import { G } from './render/globals.js';
+
+const MODULES = [ // [key, path] – created in this order; `pipeline`, `materials`, `sky` must exist before the world
+  ['pipeline', './render/pipeline.js'], ['materials', './render/materials.js'], ['sky', './render/sky.js'], ['instancer', './render/instancer.js'],
+  ['rt', './rt/index.js'], ['rtfx', './render/rtfx.js'], ['building', './world/building.js'], ['interiors', './world/interiors.js'], ['site', './world/site.js'], ['people', './world/people.js'],
+  ['nav', './nav/index.js'], ['photo', './rt/photo.js'], ['gpu', './gpu/index.js'], ['ui', './ui/index.js'], ['far', './world/far.js', true], // true: nobody waits for it; 20 MB of pictures must not hold up the controls
+];
+const without = k => MODULES.splice(MODULES.findIndex(m => m[0] === k), 1);
+// The fast version (core/version.js) has no room for the ray hierarchy and what is built on it (with WebGPU it does: src/wg/rays); there the distance comes before the rooms, which are only opened when somebody goes in (quality.js)
+if (lean) { for (const k of ['rtfx', 'photo', 'gpu']) without(k); const far = MODULES.pop(); MODULES.splice(MODULES.findIndex(m => m[0] === 'interiors'), 0, far); }
+const Q = new URLSearchParams(location.search), num = s => s.split(',').map(Number);
+for (const k of (Q.get('without') || '').split(',')) if (MODULES.some(m => m[0] === k)) without(k); // ?without=people,far: what does a part cost? (tools/iphone/triage.js)
+const saved = k => { try { return localStorage.getItem(k); } catch { return null; } }; // storage can be blocked (embedded page, private window)
+const boot = document.getElementById('boot'), problems = (window.__PROBLEMS = []);
+const report = (k, e) => { problems.push(`${k}: ${e?.stack || e}`); console.error(`[${k}]`, e?.stack || e); };
+
+async function main() {
+  const canvas = document.getElementById('view'), broke = guard.begin(); guard.watch(canvas, { stop() { try { renderer.setAnimationLoop(null); } catch { /* lost before there was one */ } }, view: () => window.__STATUS?.modules.ui?.code?.(), ask() { const c = window.__STATUS, t = boot?.querySelector('.boot-text'); if (c?.modules.ui && window.__READY) c.emit('lost'); else { window.__FATAL = 'lost'; if (t) t.textContent = 'התצוגה התלת־ממדית נעצרה, טענו את הדף מחדש · the 3D view stopped, please reload'; } } }); if (broke > 3) { window.__FATAL = 'closed'; window.__AGAIN = guard.again; return; } /* even the lightest version was too much for this phone: ui/boot.js says so and offers another try */ if (tight) without('people'); if (broke > 2) without('far');
+  const way = Q.get('wg') || (lean && metal ? '1' : '0'), wg = way === '2' || (way === '1' && guard.gpuHeld()) ? await (await import('./wg/index.js')).open(canvas, { report, why: t => (Q.has('wg') ? report('webgpu', t) : console.info('WebGPU:', t)) /* then WebGL draws */, fail: at => Q.get('wg') !== '2' && !Q.has('wgrec') && guard.dropGpu(at) }) : null; if (wg) guard.withGpu(wg.leave); else if (live.on && !Q.has('wg') && guard.gpuHeld()) { guard.withGpu(); if (guard.dropGpu('start')) return; } // the whole frame in WebGPU (src/wg/README.md); a phone that has asked for live rays and cannot open it starts again without them
+  const renderer = new THREE.WebGLRenderer({ canvas, ...(wg ? { context: wg.gl } : {}), antialias: false, alpha: false, stencil: false, depth: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') || Q.has('cam') });
+  // Metal and Direct3D take what is `flat` in a triangle from its first corner, WebGL from the last one. So for every draw with such a value Safari writes the list of corners anew into a buffer of its own, as large as the largest list that was ever drawn,
+  // and keeps them all (ANGLE, ProvokingVertexHelper.mm). With our 460 draws a picture the page took 1915 MB after three views in Safari 27.2; since it asks for the first corner, 791 after eleven (26 December 2026), and an iPhone closes a page
+  // at 2048. Our values are those of a material, a room or a thing, so any corner will do, and WebGPU takes the first one, too. ?corner=last for comparisons
+  if (!wg && Q.get('corner') !== 'last') { const e = renderer.getContext().getExtension('WEBGL_provoking_vertex'); e?.provokingVertexWEBGL(e.FIRST_VERTEX_CONVENTION_WEBGL); }
+  if (lean && Q.get('brake') !== '0') brake(renderer.getContext()); renderer.debug.onShaderError = (g, p, vs, fs) => report('shader', [g.getProgramInfoLog(p), g.getShaderInfoLog(vs), g.getShaderInfoLog(fs)].filter(Boolean).join(' | ').slice(0, 900) || 'not linked'); renderer.info.autoReset = false; renderer.autoClear = false; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
+  wg?.join(renderer); if (lean && !wg) without('rt'); if (lean && wg && Q.get('paths') !== '0') MODULES.splice(MODULES.findIndex(m => m[0] === 'ui'), 0, ['gpu', './gpu/gate.js']); /* paths at rest: only the terms, the rest is loaded when it is wanted */ const assets = createAssets(renderer);
+  const [levels, shots, matDefs, offices, frameDef] = await Promise.all([assets.json('data/levels.json'), assets.json('data/shots.json'), assets.json('data/materials.json'), assets.jsonOpt('data/offices.json', []), assets.json('data/frames.json')]);
+  const chosen = broke <= guard.BASE && saved('status.quality'), tier = Q.get('q') || (guard.weak() && chosen !== 'low' ? 'medium' : chosen) || 'auto';
+  const store = createStore({ ...DEFAULTS, lang: Q.get('lang') || saved('status.lang') || DEFAULTS.lang, quality: tier });
+  const climb = createClimb({ store, renderer, wg, broke: Math.max(0, broke - guard.BASE), params: Q, still: Q.has('frames') }); // how much every picture may cost: core/climb.js
+  const events = new EventTarget(), scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true;
+  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000); // real aspect from the start: navigation converts the fov of a shared link while it is created
+  const ctx = {
+    THREE, renderer, wg, canvas, scene, camera, store, assets, events, frames, frameDef, levels, shots, matDefs, offices, G, params: Q, ui: Q.get('ui') !== '0', deterministic: Q.has('frames'),
+    ffl: Object.fromEntries(levels.levels.map(l => [l.id, l.ffl])), get quality() { return climb.quality; }, ladder: climb, renderScale: 1, /** phones, core/guard.js: how much is left out after visits that the system broke off (1 smaller textures, 2 also fewer pixels and no people, 3 also without the distance), where the last one ended if it was broken off, and the way back */ broke: Math.max(0, broke - guard.BASE), ended: guard.ended, /** the distance is missing */ bare: broke > 2, full: guard.full, again: guard.again, /** the view that was left when the page had to start again by itself (a code of ui/share.js), else null */ back: guard.back(), /** which version of the page this is (core/version.js); pick(fast): the other one, false = that cannot be kept here */ version: Object.assign(version, { pick: fast => guard.change(fast, 'hand'), news, /** live rays on phones: can: the visitor may choose, on: this visit has them, old: only Safari is too old for them; pick(on): the page starts again */ live: { can: live.can, on: !!wg, old: live.old, pick: guard.rays } }),
+    emit: (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail })), modules: {}, report,
+  };
+  window.__STATUS = ctx; climb.join(ctx);
+  if (!ctx.deterministic) { climb.fit(); const [W, H] = canvasSize(innerWidth, innerHeight, devicePixelRatio || 1, ctx.quality); renderer.setSize(W, H, false); } wg?.start(); // the canvas has its size before the first shader is compiled: with WebGPU in Safari every change of it waits for the compiler
+  // --- initial view from the URL
+  const shot = shots[Q.get('shot')] || shots.dusk_corner;
+  const setCam = (eye, look, fov) => { camera.position.copy(frames.b2three(...eye)); camera.lookAt(frames.b2three(...look)); if (fov) camera.fov = fov; camera.userData.target = frames.b2three(...look); camera.updateProjectionMatrix(); };
+  ctx.setCam = setCam; setCam(Q.has('cam') ? num(Q.get('cam')) : shot.eye, Q.has('look') ? num(Q.get('look')) : shot.look, +(Q.get('fov') || shot.fov));
+  const init = { time: +(Q.get('time') || shot.time) }; for (const k of ['level', 'office', 'mode', 'cutaway', 'weather', 'lights']) if (Q.has(k)) init[k] = Q.get(k); for (const k of ['explode', 'ev']) if (Q.has(k)) init[k] = +Q.get(k); store.set(init);
+  // what belongs to the storey the visitor goes to is loaded first
+  const plan = Object.fromEntries(levels.levels.map(l => [l.id, l.plan || l.id])), storey = id => assets.focus(!id ? '' : id === 'L00' ? 'L00|lobby|doors|furniture-(plant|decor|other)' : id === 'L11' ? 'L11|atlas_|plants|furniture-outdoor' : `${plan[id]}|floors|doors|atlas_lobby|furniture-(work|meet|service|clinic|other|plant|decor)`);
+  store.on('level', storey); storey(store.get('level')); store.on('level', id => guard.step(id || 'outside'));
+  assets.onProgress((d, t) => { boot.querySelector('i').style.width = `${Math.round(100 * d / t)}%`; });
+  // --- modules
+  const only = Q.get('only')?.split(','), late = [];
+  for (const [key, path, alone] of MODULES) {
+    if (only && !only.includes(key) && !['pipeline', 'materials', 'sky', 'instancer'].includes(key)) continue;
+    if (!ctx.ui && key === 'ui') continue;
+    const make = async () => { guard.step(key); try { const m = await import(path); const inst = await m.create(ctx); ctx.modules[key] = ctx[key] = inst || {}; if (inst?.group && !inst.group.parent) scene.add(inst.group); ctx.pipeline?.collect?.(); /* the lists of the pipeline: what comes last would never be drawn otherwise */ if (alone) inst?.resize?.(innerWidth, innerHeight); } catch (e) { report(key, e); } };
+    if (alone) late.push(make()); else await make();
+    if (key === 'sky') ctx.materials?.warm?.(); // the shaders of the house: in the background, while the files arrive
+  }
+  // --- size: the canvas has the real pixels of the screen
+  let ratio = 1; const resize = () => { climb.fit(); const w = innerWidth, h = innerHeight, d = devicePixelRatio || 1; let W, H; [W, H, ratio] = ctx.deterministic ? [Math.round(w * d), Math.round(h * d), d] : canvasSize(w, h, d, ctx.quality); if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false); /* the same size once more would only empty the canvas */ camera.aspect = w / h; camera.updateProjectionMatrix(); ctx.pipeline?.resize?.(W, H); for (const m of Object.values(ctx.modules)) if (m !== ctx.pipeline) m.resize?.(w, h); };
+  const otherScreen = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { resize(); otherScreen(); }, { once: true }); // browser zoom, window moved to another screen
+  addEventListener('resize', resize); store.on('quality', resize); resize(); otherScreen();
+  // --- loop
+  const order = () => Object.entries(ctx.modules).filter(([k]) => k !== 'pipeline'); let last = 0, n = 0, ema = 16;
+  const frame = (dt) => {
+    G.uTime.value += dt; G.uDt.value = dt; G.uFrame.value = n++; renderer.info.reset();
+    for (const [k, m] of order()) try { m.update?.(dt, ctx); } catch (e) { if (!m.__failed) { m.__failed = true; report(k + '.update', e); } }
+    camera.updateMatrixWorld(); G.uCamPos.value.copy(camera.position);
+    if (ctx.pipeline?.render) ctx.pipeline.render(dt, ctx); else renderer.render(scene, camera);
+  };
+  if (ctx.deterministic) { // reproducible screenshots: wait for assets, then a fixed number of fixed steps
+    const N = +Q.get('frames') || 8; const idle = async () => { for (let c = 0; c < 3;) { await new Promise(r => setTimeout(r, 60)); c = assets.pending === 0 ? c + 1 : 0; } };
+    await Promise.all(late); await idle(); frame(1 / 60); await idle(); for (let i = 0; i < N; i++) { frame(1 / 60); await new Promise(r => setTimeout(r)); }
+    boot.remove(); window.__STATS = { frames: N, problems, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, tier: ctx.quality.name }; window.__READY = true; return;
+  }
+  // behind the loading screen: shaders are compiled, and what the first picture shows has arrived (building, ground, basic light). Nobody waits longer than 45 s for it. Only for the shaders of the full version that is not enough on Windows, up to
+  // three minutes there: a picture would have to wait for them just as long, but with the page standing still
+  const began = window.__START = {}, mark = k => { began[k] = +(performance.now() / 1000).toFixed(1); }; mark('modules'); // seconds after the page was opened: the performance test shows them
+  const nap = ms => new Promise(r => setTimeout(r, ms)), calm = async () => { for (let k = 0; k < 4; k = assets.urgent ? 0 : k + 1) await nap(50); };
+  const P = ctx.pipeline, shaders = async () => { P?.go?.(); await ctx.materials?.ready; while (P?.making) await nap(20); mark('shaders'); };
+  await Promise.all([Promise.race([shaders(), nap(P?.gate ? 45000 : 180000)]), Promise.race([Promise.all([calm().then(() => mark('files')), Promise.race([Promise.all(late), nap(4000)])]), nap(45000)])]);
+  // the loading screen itself goes when two pictures are drawn: the first ones may still wait for the graphics driver
+  const open = () => { mark('shown'); boot.classList.add('done'); setTimeout(() => boot.remove(), 1300); };
+  // how many of the pixels are drawn per frame: core/climb.js, and with ?ladder=0 core/resolution.js: there the density of the rays gives way first (down to step 3 of its ladder), then the resolution
+  const size = climb.size || createResolution(), pose = new Float64Array(8); let js = 0;
+  function speed() { // of the picture, in pixels per frame
+    const M = camera.matrixWorld.elements, P = camera.projectionMatrix.elements, far = Math.max(1, ctx.pipeline?.exposure?.range?.valid ? ctx.pipeline.exposure.range.centre : 10), now = [M[8], M[9], M[10], M[12], M[13], M[14], P[5], P[0]], d = now.map((x, i) => x - pose[i]); pose.set(now);
+    return (Math.hypot(d[0], d[1], d[2]) + Math.hypot(d[3], d[4], d[5]) / far + Math.abs(d[6] / P[5]) + Math.abs(d[7] / P[0])) * P[5] * .5 * canvas.height;
+  }
+  ctx.resolution = { state: size.state, get ratio() { return ratio; }, /** the picture is sharp enough for more rays */ get enough() { return size.state.calm > 7 || size.state.scale > .99 || size.state.scale * ratio > 1.2; } };
+  // The screen goes when the picture is right: the rooms have the light of the hour, and everything in the view has its shaders (phones, render/gate.js), after 20 s at the latest. With WebGPU, where the browser makes them one after the
+  // other, small and distant things may still be missing, but nothing near and large; there it waits up to 45 s
+  if (ctx.uiInsets) ctx.nav?.setInsets?.(ctx.uiInsets, true); // at once, not sliding into place: the picture behind the loading line (index.html) lies where the model will be
+  let shown = false; const from = performance.now(), bare = () => ctx.site?.ground === false /* the house would stand on nothing */, holes = () => bare() || ctx.materials?.lit === false || (wg ? !wg.base || ctx.pipeline?.gate?.stats.near > 0 : ctx.pipeline?.waiting > 0),
+    /** may the model be shown, and why? '': not yet. Things that take too long come later, but as long as the house itself or its ground is missing its picture stays in front */ why = t => (!holes() ? 'whole' : t > 12e4 ? 'last limit' : t > (wg ? 4.5e4 : 2e4) && !bare() && !(ctx.pipeline?.gate?.stats.hole > .25) ? 'limit' : '');
+  const pace = ctx.pace = !wg && (Q.has('pace') ? Q.get('pace') !== '0' : lean || webkit) ? createPace(renderer.getContext()) : null; // phones and Safari: only a few pictures under way
+  renderer.setAnimationLoop(t => {
+    if (pace && !pace.free(ema > 25)) return;
+    const ms = t - (last || t), T = ctx.pipeline?.targets?.hdr; last = t; ema += (Math.min(100, ms) - ema) * .05;
+    const mine = !document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source && !/tracing|shown/.test(ctx.gpu?.state), way = { dt: ms, js, moving: mine && speed() > .2, loading: (assets.pending > 0 && t < 9e4) || ctx.pipeline?.waiting > 0 || (climb.on && !shown) };
+    if (mine) ctx.renderScale = climb.on ? climb.step(way) : size.step({ ...way, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0 });
+    window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), drawn: T ? [T.width, T.height] : null, canvas: [canvas.width, canvas.height], ratio, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems, ...(climb.on ? { rung: climb.rung.id, step: climb.n, of: climb.of, fps: +climb.fps.toFixed(1) } : {}) };
+    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; pace?.sent(); if (mine) climb.after(); if (!shown && n > 1 && (began.by = why(performance.now() - from)) && (!wg || wg.show() /* there is a picture on the canvas */)) { shown = true; began.lacks = ctx.pipeline?.gate?.missing.slice(0, 3); mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
+  });
+}
+main().catch(e => { window.__FATAL = e?.stack || String(e); report('boot', e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });

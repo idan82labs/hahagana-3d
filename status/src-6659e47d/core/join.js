@@ -1,0 +1,2 @@
+/** A release keeps the finest detail level (LOD0) of large models in a file of its own, X.hi.glb, which phones never load (tools/release.mjs). Its nodes go back below the node of the same name. Test: core/test/parts.mjs */
+export function join(to, from) { for (const c of [...from.children]) { const same = /^LOD0/.test(c.userData?.name || c.name) ? null : to.children.find(q => q.name === c.name); if (same) join(same, c); else to.add(c); } }
