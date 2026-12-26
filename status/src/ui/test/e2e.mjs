@@ -231,6 +231,8 @@ const parts = {
       const off = await p.evaluate(([P, x, y, W, H]) => P.map(([q, [u, v]]) => { const s = window.__STATUS.nav.project(q); return +Math.hypot(x + u * W - s.x, y + v * H - s.y).toFixed(2); }), [note[k].points, ...s.rect]); ok(Math.max(...off) < Math.max(3, h * .004), `it lies over the picture that comes: ${Math.max(...off)} px off at most`, off); await p.waitForTimeout(1500); ok(!(await p.locator('#boot').count()), 'and is gone afterwards'); await p.done(); }
     for (const q of ['shot=street', 'cam=10,20,30', 'time=12', 'level=L05', 'frames=1']) { const p = await ses.open({ live: q !== 'frames=1', params: q, init }); ok(await p.evaluate(() => window.__SEEN === null), `not with ${q}`); await p.done(); }
     const p = await ses.open({ live: true, init }); await p.evaluate(() => history.replaceState({ ...history.state, 'status.back': { v: 0, t: Date.now(), view: '' } }, '')); await p.reload(); await p.waitForFunction(() => window.__READY === true); ok(await p.evaluate(() => window.__SEEN === null), 'nor when the page starts again to come back to a view'); await p.done();
+    const g = await ses.open({ live: true, stub: { 'world/site.js': 'export const create = () => { setTimeout(() => { window.__GROUND = performance.now(); }, 2500); return { get ground() { return !!window.__GROUND; } }; };' } }), [stood, gone, by] = await g.evaluate(() => [window.__GROUND / 1000, window.__START.picture, window.__START.by]);
+    ok(stood > 2 && gone >= stood - .1 && by === 'whole', 'it stays until the ground stands under the house (world/site.js)', [stood, gone, by]); await g.done();
   },
 
   /** the stand-in data goes away by itself as soon as the real files exist */
