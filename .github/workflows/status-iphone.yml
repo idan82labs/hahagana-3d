@@ -1,4 +1,4 @@
-# STATUS viewer: how much memory the page takes in Safari of Apple's iPhone simulator (status/tools/iphone/measure.mjs).
+# STATUS viewer: how much memory the page takes in Safari of Apple's iPhone simulator, how fast it is in Safari and Chrome on a Mac, and what Windows makes of its shaders (status/tools/iphone/measure.mjs).
 # Starts only when status/tools/iphone/run.txt changes; one job per line of that file: name | parameters of the page | options of measure.mjs | kind of Mac (macos-26 if left out)
 name: STATUS on an iPhone simulator
 on:
@@ -32,14 +32,20 @@ jobs:
       matrix:
         run: ${{ fromJson(needs.plan.outputs.runs) }}
     name: ${{ matrix.run.name }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
       - name: Build the packed version
+        if: runner.os != 'Windows'
         run: node --version; node status/tools/release.mjs --out "$RUNNER_TEMP/release" | tail -3
       - name: Open it in the simulator and measure
         env:
           PARAMS: ${{ matrix.run.params }}
           OPTIONS: ${{ matrix.run.options }}
-        run: node status/tools/iphone/measure.mjs "$RUNNER_TEMP/release" "$RUNNER_TEMP/out" --params "$PARAMS" $OPTIONS
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then node status/tools/iphone/measure.mjs . out --tree --params "$PARAMS" $OPTIONS
+          else node status/tools/iphone/measure.mjs "$RUNNER_TEMP/release" "$RUNNER_TEMP/out" --params "$PARAMS" $OPTIONS; fi

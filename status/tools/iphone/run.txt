@@ -1,7 +1,11 @@
-# Which measurements run on GitHub's Macs when this file changes (.github/workflows/status-iphone.yml): name | parameters of the page | options of measure.mjs | kind of Mac (macos-26 if left out)
-# Safari's two ways of writing a texture on one texture by turns: what is lost, and is everything there when only the card writes?
-textures by turns in Safari | | --mac --page tex.html --spy jpeg.js --walk walk_none.json --seconds 300 --limit 300 | macos-26
-# our rays kernel by kernel: 15 ways to write the walk, the light, whole frames, 16 against 32 bits
-rays kernels in Chrome | rt=1&q=medium&benchviews=facade,lobby | --chrome --spy ../../src/wg/rays/test/mac.js --walk walk_none.json --seconds 840 --limit 840 | macos-15
-# the computer version in Chrome on a Mac: does it hold, how much memory does it take, how fast is it?
-computer version in Chrome | lean=0&once=1&trace=1&views=dusk,day,street,lobby,office | --chrome --spy jpeg.js,tour.js --walk walk_none.json --size 1280x720x2 --limit 800 | macos-15
+# one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
+# round 23: WebGPU in real Safari with every texture upload through a buffer of our own: all 17 views with pictures; every level of the material textures read back, then the picture saved as the button does it, also with WebGL; the ladder up and down; cost
+tour in Safari WebGPU | wg=2&wgrec=1&lean=1&q=medium&ladder=0 | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 1100 --limit 1100 | macos-26
+levels and saving in Safari | wg=2&lean=1&q=medium&ladder=0&once=1&levels=dusk,lobby&save=1&views=dusk,lobby,street&next=wg:0;levels:;views:dusk,day | --mac --spy jpeg.js,levels.js,tour.js --walk walk_none.json --seconds 800 --limit 800 | macos-26
+steps in Safari WebGPU | wg=1&lean=1&once=1&trace=1&steps=2&hands=low,ultra,auto&views=dusk,lobby,floor4 | --mac --spy jpeg.js,tour.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+cost in Safari WebGPU | wg=2&lean=1&q=medium&views=dusk,lobby,floor4 | --mac --spy jpeg.js,perf.js --walk walk_none.json --seconds 900 --limit 900 | macos-26
+# the computer version showed the sky in whole surfaces at dusk on the step medium1 on a Mac in Chrome (round 22): on which steps, in which of the pictures that the passes hand to each other, and what makes it go away?
+steps of the computer version in Chrome | lean=0&rungs=medium1,medium4,high1,ultra1,low3&looks=medium1,high1 | --chrome --spy jpeg.js,programs.js,rungs.js --walk walk_none.json --size 1024x576x1 --limit 1250 | macos-15
+# Windows: what Microsoft's compiler takes for our shaders, and pictures (Direct3D 11 in software: says nothing about pictures a second)
+computer version on Windows | lean=0&q=medium&ladder=0&views=dusk,lobby,floor4&rest=1 | --chrome --spy jpeg.js,programs.js,tour.js --walk walk_none.json --size 640x360x1 --limit 1250 | windows-latest
+short version on Windows | lean=1&ladder=0&views=dusk,lobby,floor4&rest=1 | --chrome --spy jpeg.js,programs.js,tour.js --walk walk_none.json --size 640x360x1 --limit 1250 | windows-latest

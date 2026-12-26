@@ -52,7 +52,7 @@
       if (Q.has('old')) { P.render(1 / 60, c); wg?.submit(); const k = document.createElement('canvas'), s = Math.min(1, 1300 / c.canvas.height); k.width = Math.round(c.canvas.width * s); k.height = Math.round(c.canvas.height * s); k.getContext('2d').drawImage(c.canvas, 0, 0, k.width, k.height); const copy = since(p0), p1 = performance.now(), jpeg = k.toDataURL('image/jpeg', .82); say(n + ' picture', `copy ${copy} ms, reading ${since(p1)} ms, ${jpeg.length} letters`); await post('/picture', { name: n, jpeg }); }
       else { await shot(c, n); say(n + ' picture', `${since(p0)} ms`); }
       if (Q.has('save')) { at(n + ', saving'); const p1 = performance.now(); P.render(0, c); const b = await Promise.race([new Promise(r => c.canvas.toBlob(r, 'image/png')), nap(2e4)]); say(n + ' saved', b ? `${b.size} bytes after ${since(p1)} ms` : `nothing after ${since(p1)} ms`); } if (Q.has('old') || Q.has('save')) say(n + ' after the copy', `${(await speed(2000)).toFixed(1)} pictures a second`);
-      if (wg && self.levels && Q.get('levels') === n) await levels(c, say, n); // levels=VIEW: also after this view
+      if (wg && self.levels && Q.get('levels')?.split(',').includes(n)) await levels(c, say, n); // levels=VIEW: also after this view
     }
     if (wg && self.levels && Q.has('levels')) { at('levels'); await repair(c, say, await levels(c, say, 'end')); }
     if (wg && Q.has('wgrec')) await packed('visit', JSON.stringify(wg.layer.visit())); say('problems', (window.__PROBLEMS || []).slice(0, 8).map(p => p.slice(0, 300))); await nap(500); const to = later(); if (to) { await say('next', to); location.assign(to); } else say('END', 1);
