@@ -77,6 +77,20 @@ The first visit is long because Safari builds every shader once; afterwards it k
 
 Where the time of a picture goes (lobby, WebGL, same Mac, the part left out each time): surfaces 41 of 53 ms, of these textures 11, shadow of the sun 9, mirror images 7, tiles and grain 4, stored light 5. The live rays of a whole picture take 1.7 ms at rest and 3.0 ms moving on the usual level, 4.4 and 6.0 on the highest.
 
+**How far it can go.** Milliseconds per picture on the same Mac at the same resolution. The limits are estimates from the throughput of the chip and from the parts measured above, not measurements.
+
+| Heavy part | first phone version | now | limit | how |
+|---|---|---|---|---|
+| surfaces of the scene | 75–151 | 13–35 | 8–20 | 16-bit arithmetic ([twice as fast on the A19 Pro according to Apple](https://morethanmoore.substack.com/p/apple-announces-a19-and-a19-pro-socs), [about 70 % more in an independent test](https://forums.macrumors.com/threads/apple-silicon-mac-chips.2471322/page-2)), light once per visible pixel, mirror images of rooms by rays only |
+| live rays | none | 1.7 at rest, 3.0 moving | 1–2 | parts of the picture that do not change pause |
+| smoothing of edges | 9–15 | 5–12 | 2–3 | compute shader, last picture kept in a cheaper form |
+| glare, final colours | 3–18 | 1–6 | under 1 | colour table instead of a formula |
+| JavaScript of the page | 3–7 | 3–7 | about 2 | fewer and larger calls to the graphics card |
+| memory | 2.1 GB (WebGL) | 1.4 GB | about .9 GB | light and textures of the visible storeys only |
+| first start | 57–70 s | 25 s | 5–10 s | fewer and shorter shaders, sky of the opening hour as a file |
+
+Rust does what a processor is good at: it builds the ray hierarchies, unpacks light, sorts out what is not visible. The rays themselves stay on the graphics chip. In WebAssembly one thread follows about 1.2 million rays a second, the graphics chip of that Mac 88 to 108 million.
+
 ## Weak computers
 
 Graphics inside a processor cannot draw the full version: on an Apple M1 it made 2 to 6 pictures a second. Such computers, and for now every Mac, start with the fast version, which is that of the phones with the canvas of a computer: only the visited floor is furnished, and only Macs that draw with WebGPU have rays, those of the phones. It is decided before anything is loaded ([version.js](src/core/version.js)): by the name of the graphics card, and where the browser hides it by a measurement, a few hundredths of a second on a strong card, at most a fifth of a second. The weakest that start with the full version are the RTX 3050 of a laptop, the Radeon RX 6500M and the Arc A370M. If one of them turns out to be too slow after all (fewer than 20 pictures a second on the lowest step, for five seconds), the page starts again once as the fast version, with the same view, and keeps to it for 30 days; the same if the 3D view is lost before the first picture or within a minute after it. It never goes back by itself; the quality menu offers the other version.

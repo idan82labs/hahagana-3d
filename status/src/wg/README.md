@@ -93,7 +93,7 @@ Hierarchies come from `src/rt` (Rust in a worker, the same as on computers, with
 | 0, 1, 2 | 2 x 2 | a quarter, half, all | .4, .6, 1 | 8 |
 | 3, 4 | 1 | a quarter, half | 1.6, 2.4 | 29 |
 
-What is rough or weak gets a quarter at every level. At rest a finished pixel is looked at every fourth frame, a finished faint one every sixteenth.
+What is rough or weak gets a quarter at every level. At rest blocks of 2 x 2 tiles sleep as soon as the averages in and around them are complete and nothing moves there: they have work in every fourth frame only, then for all of their smooth pixels at once, after 64 frames for a quarter of them. Whatever begins to move, to mirror or to stop wakes them within one turn (`test/sleep.js`).
 
 What we have learned from measuring on Macs (Safari 27.2 and Chrome, M1), and keep to
 - One compute pass, no copy inside it: a pass with a copy behind it costs .3 ms. Answers of the card (`stats.ms`, `stats.rays`) therefore come every 4th frame, and never in Safari, which has no clock for them: a look into mapped memory waits there until the compiler is done.

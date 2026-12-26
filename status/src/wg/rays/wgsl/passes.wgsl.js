@@ -47,8 +47,12 @@ fn turnOf(n: u32) -> u32 { return (0x9cu >> ((n & 3u) * 2u)) & 3u; }
 fn shareOf(m: vec2u) -> u32 { let w = m.x >> 26u; if (stepOf(m) > 5u || w < 12u) { return 2u; } return select(F.turn.y, max(F.turn.y, 1u), w < 18u); }
 /// how many frames an average holds, as a code from 0 (something that moves) to 7: the last three bits of the way in the image
 fn codeOf(a: f32) -> u32 { return pack2x16float(vec2f(a, 0.0)) & 7u; }
-/// the one of four that has its ray in this frame, for pixels with even numbers
-fn chosen(share: u32) -> vec2u { let t = turnOf(F.turn.x); return select(select(vec2u(t & 1u, t >> 1u), vec2u(F.turn.x & 1u, 0u), share == 1u), vec2u(0u), share == 0u); }
+/// the one of four that has its ray in the frame turn, for pixels with even numbers
+fn chosen(share: u32, turn: u32) -> vec2u { let t = turnOf(turn); return select(select(vec2u(t & 1u, t >> 1u), vec2u(turn & 1u, 0u), share == 1u), vec2u(0u), share == 0u); }
+/// word of the tile t: of this frame, or with back = 1 of the last one
+fn tileAt(t: vec2u, back: u32) -> u32 { return ((F.turn.x + back) & 1u) * F.tiles + t.y * ((F.size.z + 7u) >> 3u) + t.x; }
+/// while they sleep four blocks of 2 x 2 tiles take turns: which frame of four belongs to the small pixel s
+fn shift(s: vec2u) -> u32 { return ((s.x >> 4u) & 1u) | ((s.y >> 3u) & 2u); }
 `;
 /** Rooms. A wall that is not in the hierarchy (yet) must not show as sky: rays begin inside only where the storey is complete, and one that has left the building brings something back only if it went through a pane */
 const ROOMS = /* wgsl */`
@@ -83,42 +87,46 @@ fn rayCount() -> u32 { return args[0].w; }
 /** Calls come in rows of 1024 groups. Not `indirect` with the exact number: on a Mac every such call takes .13 to .22 ms in Chrome, even if there is nothing to do, while a group that returns at once costs next to nothing */
 export const ROW = 1024;
 const NTH = `(group.x + group.y * ${ROW}u)`;
-/** What the passes behind know about the tiles of 8 x 8 small pixels: a word for each, bit 0 something mirrors here, bit 1 something rough, bit 2 something rough in the frame before, from bit 3 on frames without anything (up to 2). Every group looks up its own tile and most return at once. `lists` instead: the
- *  tiles in question one after the other, for indirect calls; that takes six atomic operations on the same few words for every tile */
-const TILE = (lists, rough) => (lists ? `if (${NTH} >= args[${rough ? 2 : 1}].x) { return; } let t = tiles[${rough ? 'F.tiles + ' : ''}${NTH}]; let s = vec2u(t & 0xffffu, t >> 16u) * 8u + cell.xy;` : `if ((tiles[group.y * ((F.size.z + 7u) >> 3u) + group.x] & ${rough ? 2 : 1}u) == 0u) { return; } let s = group.xy * 8u + cell.xy;`);
+/** What is known about the tiles of 8 x 8 small pixels: a word for each, for this frame and for the last. MIRRORS, ROUGH_: something in it, WAS: something rough in the frame before, two bits: frames without anything (up to 2). AWAKE: something in it moves or its average is not complete.
+ *  Where the view rests and nothing is awake in a block of 2 x 2 tiles nor beside it, the block SLEEPS: only every fourth frame has work for it (WORK), then all of its smooth pixels get their ray at once. In the others it costs a look at this word and a copy. Fewer pixels everywhere would save much less: in a group where a few have something to do all wait for these. Blocks, because one group of the soft pass covers one */
+const TILES = 'const MIRRORS = 1u; const ROUGH_ = 2u; const WAS = 4u; const AWAKE = 32u; const WORK = 64u; const SLEEPS = 128u;\n';
 
-/** args: groups of trace and shade, rays | groups of settle, - | groups of blur, - | groups of soft, - | groups of soft for the coarse levels, - */
-const ARGS = 'struct Args { groups: atomic<u32>, a: u32, b: u32, rays: atomic<u32>, tiles: atomic<u32>, c: u32, d: u32, e: u32, rough: atomic<u32>, f: u32, g: u32, h: u32, soft: atomic<u32>, i: u32, j: u32, k: u32, coarse: atomic<u32>, l: u32, m: u32, n: u32 }\n';
-/** what stands in args before a frame. soft: width and height of the picture that rough surfaces are blurred in */
-export const argsStart = ([, h]) => new Uint32Array([0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, h / 8, 1, 0, 0, h / 64, 1, 0]);
-/** wg: rays per group of the passes behind */
-export const collectKernel = ({ wg = 64, lists = false } = {}) => kernel(['uniform', 'mirror', 'near', 'px', 'listOut', 'tilesOut', 'argsOut', 'last', 'image'], /* wgsl */`${PLACE}${ROOMS}${ARGS}
-var<workgroup> some: array<atomic<u32>, 2>; var<workgroup> seen: atomic<u32>; var<workgroup> first: u32; var<workgroup> before: u32;
+/** args: the number of rays stands in the fourth word */
+const ARGS = 'struct Args { a: vec3u, rays: atomic<u32> }\n';
+export const collectKernel = () => kernel(['uniform', 'mirror', 'near', 'px', 'listOut', 'tilesOut', 'argsOut', 'last', 'image'], /* wgsl */`${PLACE}${ROOMS}${ARGS}${TILES}
+var<workgroup> some: array<atomic<u32>, 2>; var<workgroup> seen: atomic<u32>; var<workgroup> around: atomic<u32>; var<workgroup> odd: atomic<u32>; var<workgroup> first: u32;
 @compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u, @builtin(local_invocation_index) lane: u32) {
-  let s = tile.xy * 8u + cell.xy; var item = NONE; var state = 0u; let memory = ${lists ? '2u * F.tiles + ' : ''}tile.y * ((F.size.z + 7u) >> 3u) + tile.x; if (lane == 0u) { before = tiles[memory]; }
-  if (all(s < F.size.zw)) {
+  let s = tile.xy * 8u + cell.xy; let here = all(s < F.size.zw); var item = NONE; var state = 0u; let before = tiles[tileAt(tile.xy, 1u)]; var sleeps = false;
+  if (F.turn.z != 0u && F.most == 7u) { // the view rests and so does the light: is anything awake in this block of 2 x 2 tiles or in the twelve around it?
+    if (lane < 16u) { let t = vec2i(tile.xy & vec2u(0xfffffffeu)) + vec2i(vec2u(lane & 3u, lane >> 2u)) - 1; if (all(t >= vec2i(0)) && all(vec2u(t) * 8u < F.size.zw)) { atomicOr(&around, tiles[tileAt(vec2u(t), 1u)]); } }
+    workgroupBarrier(); sleeps = (atomicLoad(&around) & AWAKE) == 0u; }
+  let work = !sleeps || shift(s) == (F.turn.x & 3u); let turn = select(F.turn.x, F.turn.x >> 2u, sleeps);
+  if (here && work) {
     // of the big pixels the one that mirrors most says what surface it is; the others take turns if they belong to it, so that the average has all four. One look at the four weights is enough where nothing mirrors
     var four = vec4u(0u); if (F.walk.w == 1u) { four.x = textureLoad(mirror, s, 0).x; } else { four = textureGather(0, mirror, near, vec2f(s * 2u + 1u) / vec2f(F.size.xy)).wzxy; }
     let w = four >> vec4u(26u); let most = max(max(w.x, w.y), max(w.z, w.w)); if (most > 0u) {
       let top_ = select(select(select(3u, 2u, w.z == most), 1u, w.y == most), 0u, w.x == most); let b = textureLoad(mirror, big(s, top_), 0).xy; let home = homeOf(b, big(s, top_)); if (home == -1 || home == F.ready) {
         // a look now and then is enough where the view rests and the average is complete (what moves has the code 0), and where the mirror image is so faint that it hardly shows: a pane by day, seen from the room
-        var share = shareOf(b); var turn = share; var idle = false; let a = textureLoad(last, s, 0); if (a.a > 0.0 && F.turn.w != 0u && F.most == 7u && stepOf(b) == 0u) {
-          let done = F.turn.z != 0u && codeOf(a.a) == 7u; let faint = max3(a.rgb) * F.gain * f32(most * most) < 7.9; if (done || faint) { share = 2u; turn = 2u; } if (done && faint) { turn = 4u; idle = (F.turn.x & 12u) != 0u; } } // 7.9 / 63^2: .002 of white
-        var k = 0u; if (F.walk.w == 2u) { k = turnOf(F.turn.x >> turn); if (k != top_) { let c = vec2u(four[k], textureLoad(mirror, big(s, k), 0).y); if (2u * w[k] < most || ((c.y ^ b.y) & 7u) != 0u || abs(wayOf(c) - wayOf(b)) > 0.05 * wayOf(b)) { k = top_; } } }
-        let rough = stepOf(b) > 0u; state = OWN | (k << 16u) | select(0u, ROUGH, rough); atomicOr(&seen, select(1u, 3u, rough)); let c = chosen(share);
-        if (!idle && (share == 0u || (share == 1u && ((s.x + s.y + F.turn.x) & 1u) == 0u) || (share == 2u && all((s & vec2u(1u)) == c)))) { item = s.x | (s.y << 12u) | (k << 24u) | select(0u, INNER, home >= 0); atomicOr(&some[lane >> 5u], 1u << (lane & 31u)); }
+        let rough = stepOf(b) > 0u; var share = shareOf(b); var slow = share; var idle = false; let a = textureLoad(last, s, 0); let full = F.turn.w != 0u && a.a > 0.0 && codeOf(a.a) == 7u; if (a.a > 0.0 && F.turn.w != 0u && F.most == 7u && !rough) {
+          let faint = max3(a.rgb) * F.gain * f32(most * most) < 7.9; // / 63^2: .002 of white
+          if (sleeps) { let few = full && F.turn.z > 64u; share = select(0u, 2u, few); slow = select(0u, 2u, few || faint); idle = !few && faint && (turn & 3u) != 0u; } else { let done = F.turn.z != 0u && full; if (done || faint) { share = 2u; slow = 2u; } if (done && faint) { slow = 4u; idle = (turn & 12u) != 0u; } } }
+        var k = 0u; if (F.walk.w == 2u) { k = turnOf(turn >> slow); if (k != top_) { let c = vec2u(four[k], textureLoad(mirror, big(s, k), 0).y); if (2u * w[k] < most || ((c.y ^ b.y) & 7u) != 0u || abs(wayOf(c) - wayOf(b)) > 0.05 * wayOf(b)) { k = top_; } } }
+        state = OWN | (k << 16u) | select(0u, ROUGH, rough); atomicOr(&seen, select(MIRRORS, MIRRORS | ROUGH_, rough)); let c = chosen(share, turn);
+        let points = select(8u, select(1u, 0u, (full || (F.turn.y > 1u && F.turn.w != 0u && a.a > 0.0)) && abs(a.a - wayOf(b)) < 0.12 * wayOf(b)), (px[number(s)].y & DRIVES) == 0u); if (points > 0u) { atomicAdd(&odd, points); }
+        if (!idle && (share == 0u || (share == 1u && ((s.x + s.y + turn) & 1u) == 0u) || (share == 2u && all((s & vec2u(1u)) == c)))) { item = s.x | (s.y << 12u) | (k << 24u) | select(0u, INNER, home >= 0); atomicOr(&some[lane >> 5u], 1u << (lane & 31u)); }
       } }
   }
   workgroupBarrier();
   // where nothing mirrors no other pass comes: after two frames both pictures are empty there and nothing has to be written any more
-  let what = atomicLoad(&seen); if (all(s < F.size.zw)) { if (what != 0u || before < 8u) { px[number(s)] = vec2u(HOLE, state); } if (what == 0u && before < 16u) { textureStore(image, s, vec4f(0.0)); } }
+  let what = atomicLoad(&seen); let none = (before >> 3u) & 3u; if (here && work) { if (what != 0u || none == 0u) { px[number(s)] = vec2u(HOLE, state); } if (what == 0u && none < 2u) { textureStore(image, s, vec4f(0.0)); } }
   if (lane == 0u) {
-    tiles[memory] = select(min((before >> 3u) + 1u, 2u) << 3u, what, what != 0u) | ((before & 2u) << 1u);
-    let n = countOneBits(atomicLoad(&some[0])) + countOneBits(atomicLoad(&some[1])); if (n > 0u) { first = atomicAdd(&args.rays, n); ${lists ? `atomicMax(&args.groups, (first + n + ${wg - 1}u) / ${wg}u); ` : ''}}${lists ? `
-    let word = tile.x | (tile.y << 16u); if (what != 0u) { tiles[atomicAdd(&args.tiles, 1u)] = word; } if ((what & 2u) != 0u) { tiles[F.tiles + atomicAdd(&args.rough, 1u)] = word; atomicMax(&args.soft, F.soft.x / 8u); atomicMax(&args.coarse, F.soft.x / 64u); }` : ''}
+    if (work) { // 16 points: a quarter of the pixels; at the edges of things some have always just begun, because the grid of the main pass moves a little from frame to frame
+      let awake = atomicLoad(&odd) >= 16u || ((what ^ before) & MIRRORS) != 0u || (what == 0u && none == 0u); tiles[tileAt(tile.xy, 0u)] = what | ((before & ROUGH_) << 1u) | select(min(none + 1u, 2u) << 3u, 0u, what != 0u) | WORK | select(0u, SLEEPS, sleeps) | select(0u, AWAKE, awake);
+      let n = countOneBits(atomicLoad(&some[0])) + countOneBits(atomicLoad(&some[1])); if (n > 0u) { first = atomicAdd(&args.rays, n); }
+    } else { tiles[tileAt(tile.xy, 0u)] = (before & 31u) | SLEEPS; }
   }
   workgroupBarrier();
-  if (item != NONE) { let below = countOneBits(atomicLoad(&some[lane >> 5u]) & ((1u << (lane & 31u)) - 1u)); list[first + below + select(0u, countOneBits(atomicLoad(&some[0])), lane > 31u)] = item; }
+  if (item != NONE) { let i = first + countOneBits(atomicLoad(&some[lane >> 5u]) & ((1u << (lane & 31u)) - 1u)) + select(0u, countOneBits(atomicLoad(&some[0])), lane > 31u); if (i < arrayLength(&list)) { list[i] = item; } }
 }`);
 
 const STORE = { // what a hit leaves for the light
@@ -149,10 +157,10 @@ export function shadeKernel({ source = 'mirror', wg = 64 } = {}) {
 }
 
 /** Rough surfaces, first half: the traced pixels that belong to them in half, a quarter … of the size. rgb is multiplied with the coverage a, so that the filter of the card may be used across edges. coarse: the levels from 4 on, out of level 3 */
-export const softKernel = ({ coarse = false, small = false, lists = false } = {}) => { const o = coarse ? 4 : 0, by = lists ? 'args' : 'tiles'; return kernel(coarse ? ['uniform', ...(lists ? ['args'] : []), 'softOne', 'soft4', 'soft5', 'soft6'] : ['uniform', by, 'pxIn', 'soft0', 'soft1', 'soft2', 'soft3'], /* wgsl */`${coarse ? '' : PLACE}
+export const softKernel = ({ coarse = false, small = false } = {}) => { const o = coarse ? 4 : 0; return kernel(coarse ? ['uniform', 'softOne', 'soft4', 'soft5', 'soft6'] : ['uniform', 'tiles', 'pxIn', 'soft0', 'soft1', 'soft2', 'soft3'], /* wgsl */`${coarse ? '' : PLACE + TILES}
 var<workgroup> v: array<half4, 64>;
 @compute @workgroup_size(${coarse ? '4, 4' : '8, 8'}) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) cell: vec3u) {
-  let t = group.xy * ${coarse ? 4 : 8}u + cell.xy; let lane = cell.y * 8u + cell.x; var c = half4(0.0); ${lists ? 'if (args[2].x == 0u) { return; }' : coarse ? '' : 'let row = (F.size.z + 7u) >> 3u; let h = (F.size.w + 7u) >> 3u; var any_ = 0u; for (var j = 0u; j < 4u; j++) { let k = 2u * group.xy + vec2u(j & 1u, j >> 1u); if (k.x < row && k.y < h) { any_ |= tiles[k.y * row + k.x]; } } if ((any_ & 6u) == 0u) { return; }'}
+  let t = group.xy * ${coarse ? 4 : 8}u + cell.xy; let lane = cell.y * 8u + cell.x; var c = half4(0.0); ${coarse ? '' : 'var any_ = 0u; for (var j = 0u; j < 4u; j++) { let k = 2u * group.xy + vec2u(j & 1u, j >> 1u); if (all(k * 8u < F.size.zw)) { any_ |= tiles[tileAt(k, 0u)]; } } if ((any_ & (ROUGH_ | WAS)) == 0u || (any_ & WORK) == 0u) { return; }'}
   for (var j = 0u; j < 4u; j++) { let s = 2u * t + vec2u(j & 1u, j >> 1u); ${coarse ? 'c += half4(textureLoad(softOne, s, 0));' : 'if (all(s < F.size.zw)) { let q = px[number(s)]; if ((q.y & (TRACED | ROUGH)) == (TRACED | ROUGH)) { c += half4(exposed(fromRgb9(q.x)), 1.0); } }'} }
   c *= ${coarse ? '0.25' : '1.0 / max(c.a, 1.0)'}; v[lane] = c; textureStore(soft${o}, t, vec4f(c)); workgroupBarrier();
   if (((cell.x | cell.y) & 1u) == 0u) { let a = 0.25 * (v[lane] + v[lane + 1u] + v[lane + 8u] + v[lane + 9u]); textureStore(soft${o + 1}, t / 2u, vec4f(a)); v[lane] = a; } workgroupBarrier();
@@ -166,14 +174,14 @@ const TAPS = (() => {
   return Array.from({ length: N }, (_, i) => { const u = (2 * i + 1) / N - 1, x = u / Math.sqrt(1 - u * u), r = [8, 4, 2, 1].reduce((s, b, k) => s + (i & b ? 1 << k : 0), 0), y = Math.sqrt(1 + x * x) * inverse((r + .5) / N); return `vec3f(${f(x)}, ${f(y)}, ${f(Math.log2((1 + x * x + y * y) * Math.sqrt(Math.PI / N)))})`; });
 })();
 /** second half: the mirror image of a rough surface is gathered as wide as its lobe is there, which grows with the way of the ray, and longer than wide where the eye looks along the surface: the streaks under lamps on a polished floor. No chance in it, so nothing has to calm down */
-export const blurKernel = ({ small = false, lists = false } = {}) => kernel(['uniform', 'mirror', 'px', 'tiles', 'soft', 'lin', ...(lists ? ['args'] : [])], /* wgsl */`${PLACE}
+export const blurKernel = ({ small = false } = {}) => kernel(['uniform', 'mirror', 'px', 'tiles', 'soft', 'lin'], /* wgsl */`${PLACE}${TILES}
 const TAPS = array<vec3f, 16>(${TAPS.join(', ')});
 @compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) cell: vec3u) {
-  ${TILE(lists, true)} if (any(s >= F.size.zw)) { return; } let q = px[number(s)]; if ((q.y & ROUGH) == 0u) { return; }
+  let word = tiles[tileAt(group.xy, 0u)]; if ((word & (ROUGH_ | WORK)) != (ROUGH_ | WORK)) { return; } let s = group.xy * 8u + cell.xy; if (any(s >= F.size.zw)) { return; } let q = px[number(s)]; if ((q.y & ROUGH) == 0u) { return; }
   let p = big(s, (q.y >> 16u) & 3u); let m = textureLoad(mirror, p, 0).xy; let z = wayOf(m); let e = eye(placeOf(p)); let l = length(e); let v = e / l; let n = normalize(directionOf(m) - v); let rough = roughOf(m);
-  // how far away the mirror image is: mean of what the rays around have found, so that the blur grows softly
-  let mine = (s & vec2u(0xfffffffeu)) + chosen(shareOf(m)); var sum = vec2f(0.0);
-  for (var j = 0u; j < 5u; j++) { let c = vec2u(vec2i(mine) + select(vec2i(vec2u(j & 1u, j >> 1u)) * 8 - 4, vec2i(0), j == 4u)); if (any(c >= F.size.zw)) { continue; } let k = px[number(c)].y; if ((k & (TRACED | ROUGH)) == (TRACED | ROUGH)) { let way = unpack2x16float(k & 0xffffu).x; sum += vec2f(way / (way + l * z), 1.0) * select(1.0, 2.0, j == 4u); } }
+  // how far away the mirror image is: mean of what the rays around have found, so that the blur grows softly. Who sleeps has the rays of his last turn
+  let share = shareOf(m); var sum = vec2f(0.0);
+  for (var j = 0u; j < 5u; j++) { var c = vec2u(vec2i(s & vec2u(0xfffffffeu)) + select(vec2i(vec2u(j & 1u, j >> 1u)) * 8 - 4, vec2i(0), j == 4u)); c += chosen(share, select(F.turn.x, (F.turn.x - ((F.turn.x - shift(c)) & 3u)) >> 2u, (word & SLEEPS) != 0u)); if (any(c >= F.size.zw)) { continue; } let k = px[number(c)].y; if ((k & (TRACED | ROUGH)) == (TRACED | ROUGH)) { let way = unpack2x16float(k & 0xffffu).x; sum += vec2f(way / (way + l * z), 1.0) * select(1.0, 2.0, j == 4u); } }
   if (sum.y == 0.0) { return; } let r = 2.0 * rough * rough * sum.x / sum.y; let nv = -dot(n, v);
   // the two axes of the lobe in small pixels
   var a = n + nv * v; let la = length(a); if (la > 1e-3) { a /= la; } else { a = normalize(cross(v, vec3f(0.31, 0.2, 0.93))); } let b = cross(v, a); let u = placeOf(p) - F.jit; let scale = 0.5 * vec2f(F.size.xy) / f32(F.walk.w) * l * r;
@@ -189,22 +197,21 @@ const TAPS = array<vec3f, 16>(${TAPS.join(', ')});
 
 /** The average over time. A mirror image moves as if the things stood behind the mirror: the last picture is read where the point behind it was seen then, and only if the same surface was there. At rest nothing moves and all frames count the same up to a limit; while the camera moves, the old value has to
  *  lie among what the rays around have found now. Pixels without a ray in this frame live from it, or from their neighbours */
-export const settleKernel = ({ small = false, lists = false } = {}) => kernel(['uniform', 'mirror', 'pxIn', 'tiles', 'last', 'lin', 'image', ...(lists ? ['args'] : [])], /* wgsl */`${PLACE}
+export const settleKernel = ({ small = false } = {}) => kernel(['uniform', 'mirror', 'pxIn', 'tiles', 'last', 'lin', 'image'], /* wgsl */`${PLACE}${TILES}
 /// frames that an average holds, by its code; 0: something that moves
 fn frames(code: u32) -> half { return half((0xc8643211u >> (4u * code)) & 15u); }
 @compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) cell: vec3u) {
-  ${TILE(lists, false)} if (any(s >= F.size.zw)) { return; } let q = px[number(s)]; if ((q.y & OWN) == 0u) { textureStore(image, s, vec4f(0.0)); return; }
+  let word = tiles[tileAt(group.xy, 0u)]; if ((word & MIRRORS) == 0u) { return; } let s = group.xy * 8u + cell.xy; if (any(s >= F.size.zw)) { return; } if ((word & WORK) == 0u) { textureStore(image, s, textureLoad(last, s, 0)); return; } let q = px[number(s)]; if ((q.y & OWN) == 0u) { textureStore(image, s, vec4f(0.0)); return; }
   let p = big(s, (q.y >> 16u) & 3u); let m = textureLoad(mirror, p, 0).xy; let z = wayOf(m); let e = eye(placeOf(p)); let n = normalize(directionOf(m) - normalize(e)); let now = q.x != HOLE; var c = select(half3(0.0), exposed(fromRgb9(q.x)), now); var way = unpack2x16float(q.y & 0xffffu).x; var drives = (q.y & DRIVES) != 0u;
   let u = eye(middle(vec2f(s) + 0.5) + F.jit); let zc = clamp(dot(n, e) * z / min(dot(n, u), -1e-4), 0.9 * z, 1.1 * z); // the surface in the middle of the small pixel
   // the rays around, of the same surface
   var lo = half3(9.0); var hi = half3(-1.0); var m1 = half3(0.0); var m2 = half3(0.0); var W = half(0.0); var ways = vec2f(0.0);
-  if ((q.y & TRACED) == 0u || F.turn.z == 0u) { for (var j = 0u; j < 9u; j++) { let g = vec2i(s) + vec2i(vec2u(j % 3u, j / 3u)) - 1; if (any(g < vec2i(0)) || any(vec2u(g) >= F.size.zw)) { continue; } let k = px[number(vec2u(g))]; if (k.x == HOLE || ((k.y ^ q.y) & ROUGH) != 0u) { continue; }
+  var h = half3(0.0); var old = false; var code = 0u; if (F.turn.w != 0u && F.turn.z != 0u) { let a = textureLoad(last, s, 0); if (a.a > 0.0 && abs(a.a - zc) < 0.03 * zc) { h = exposed(a.rgb); old = true; code = codeOf(a.a); } }
+  if (F.turn.z == 0u || ((q.y & TRACED) == 0u && !(old && (word & SLEEPS) != 0u))) { for (var j = 0u; j < 9u; j++) { let g = vec2i(s) + vec2i(vec2u(j % 3u, j / 3u)) - 1; if (any(g < vec2i(0)) || any(vec2u(g) >= F.size.zw)) { continue; } let k = px[number(vec2u(g))]; if (k.x == HOLE || ((k.y ^ q.y) & ROUGH) != 0u) { continue; }
     let v = press(exposed(fromRgb9(k.x))); lo = min(lo, v); hi = max(hi, v); m1 += v; m2 += v * v; W += 1.0; if ((k.y & TRACED) != 0u) { ways += vec2f(1.0 / unpack2x16float(k.y & 0xffffu).x, 1.0); drives = drives || (k.y & DRIVES) != 0u; } } }
   if ((q.y & TRACED) == 0u) { way = select(0.0, ways.y / max(ways.x, 1e-6), ways.y > 0.0); }
   // where was it?
-  var h = half3(0.0); var old = false; var code = 0u; if (F.turn.w != 0u) {
-    if (F.turn.z != 0u) { let a = textureLoad(last, s, 0); if (a.a > 0.0 && abs(a.a - zc) < 0.03 * zc) { h = exposed(a.rgb); old = true; code = codeOf(a.a); } }
-    else {
+  if (F.turn.w != 0u && F.turn.z == 0u) {
       let X = F.cam + u * zc; let Y = X + normalize(u) * way; let plane = dot(n, X - F.wasCam); let scale = vec2f(F.size.xy) / f32(F.walk.w);
       for (var j = 0; j < 2 && !old; j++) { // for bent mirrors the image is not where a plane would have it: then as if it were painted on the surface
         let w = F.was * vec4f(select(Y, X, j == 1), 1.0); if (w.w <= 0.05) { continue; } let b = (w.xy / w.w * 0.5 + 0.5) * scale - 0.5; let i = floor(b); let f = b - i; if (any(i < vec2f(-1.0)) || any(i >= vec2f(F.size.zw))) { continue; } var best = 0.0; var c4 = vec3f(0.0); var sum = 0.0;
@@ -214,7 +221,7 @@ fn frames(code: u32) -> half { return half((0xc8643211u >> (4u * code)) & 15u); 
           let w0 = f * (-0.5 + f * (1.0 - 0.5 * f)); let w1 = 1.0 + f * f * (-2.5 + 1.5 * f); let w2 = f * (0.5 + f * (2.0 - 1.5 * f)); let w3 = f * f * (-0.5 + 0.5 * f); let w12 = w1 + w2; let d = vec2f(textureDimensions(last)); let p0 = (i - 0.5) / d; let p12 = (i + 0.5 + w2 / w12) / d; let p3 = (i + 2.5) / d;
           let r = textureSampleLevel(last, lin, vec2f(p12.x, p0.y), 0.0).rgb * (w12.x * w0.y) + textureSampleLevel(last, lin, vec2f(p0.x, p12.y), 0.0).rgb * (w0.x * w12.y) + textureSampleLevel(last, lin, p12, 0.0).rgb * (w12.x * w12.y) + textureSampleLevel(last, lin, vec2f(p3.x, p12.y), 0.0).rgb * (w3.x * w12.y) + textureSampleLevel(last, lin, vec2f(p12.x, p3.y), 0.0).rgb * (w12.x * w3.y);
           h = exposed(max(r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), vec3f(0.0))); old = true; } else if (sum > 0.1) { h = exposed(c4 / sum); old = true; } }
-      if (old && W > 2.0) { let mean = m1 / W; let sd = sqrt(max(m2 / W - mean * mean, half3(0.0))) * 1.5; let v = press(h); let k = clamp(v, max(lo, mean - sd), min(hi, mean + sd)); if (any(k != v)) { h = unpress(k); } } }
+      if (old && W > 2.0) { let mean = m1 / W; let sd = sqrt(max(m2 / W - mean * mean, half3(0.0))) * 1.5; let v = press(h); let k = clamp(v, max(lo, mean - sd), min(hi, mean + sd)); if (any(k != v)) { h = unpress(k); } }
   }
   if (!now) { if (old) { c = h; } else if (W > 0.0) { c = unpress(m1 / W); code = 0u; } else { textureStore(image, s, vec4f(0.0)); return; } }
   else if (old && (code > 0u || drives)) { let a = 1.0 / (1.0 + luma(c)); let b = select(min(frames(code), frames(F.most)), 1.0, drives) / (1.0 + luma(h)); c = (c * a + h * b) / (a + b); code = min(code + 1u, F.most); } else { code = 1u; } // what has just moved away leaves nothing behind
