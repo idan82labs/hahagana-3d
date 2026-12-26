@@ -18,3 +18,4 @@ export function rowFlags(id, d) {
   const f = d?.flags || [], leaf = f.includes('foliage') && !f.includes('skin'), glass = isPane(id, d); let r = 0;
   if (leaf || f.includes('two_sided')) r |= TWO_SIDED; if (leaf) r |= id === 'fol_indoor' ? FOLIAGE | BLADES : FOLIAGE; if (glass) r |= SOLID_GLASS.test(id) ? GLASS : SKIP; if (d?.atlas) r |= UNIT_UV; if (d?.slot === 'paint' || id === 'car_paint') r |= PAINT; if (LAMPS.includes(d?.emit?.channel)) r |= LAMP; return r;
 }
+/** when the passes of this folder draw: phones have one pass for the whole scene, so nothing may come between its parts */ export const stageOf = ctx => (ctx.quality?.lean ? 'afterTAA' : 'afterOpaque');

@@ -1,6 +1,26 @@
 // Vertex side of the uber shader family. Main, prepass and shadow variants share this text, so positions match bit for bit.
 // Defines: INSTANCED (+ MULTI_DRAW), WIND, LIGHTMAP, VOLUME (+ INTERIOR, FOLIAGE, QUALITY on the fragment side)
 import { UBER_ROOMS } from './uber_light.glsl.js';
+/** light of the probes of a storey at a place: SH-L1 of r, g, b, r.x -9: there is none. day: share of the daylight, 0 = only the lamps.
+ *  uVol: daylight of r, g, b, lamps rgb; uVolDir: where the light of the lamps comes from (c1 / c0); phones have the five parts one above the other in one texture (uVolAll, mat_bake.js): their shaders read it per pixel too, and those have 16 places for textures */
+export const PROBES = /* glsl */`uniform vec4 uVolXf, uVolH; uniform float uVolLevel[12], uVolOn; uniform vec2 uVolZ[12]; /* per storey: height of the lowest probes, 1 / their step */
+#ifdef ONE_VOLUME
+uniform highp sampler3D uVolAll;
+#define VOL(k) textureLod(uVolAll, vec3(c.xy, (c.z + float(k)) * .2), 0.)
+#define VOL_WAY VOL(4).rgb
+#define VOL_SIZE textureSize(uVolAll, 0).xy
+#else
+uniform highp sampler3D uVol[4], uVolDir;
+#define VOL(k) textureLod(uVol[k], c, 0.)
+#define VOL_WAY (textureLod(uVolDir, c, 0.).rgb * 3.2 - 1.6)
+#define VOL_SIZE textureSize(uVol[0], 0).xy
+#endif
+void probesAt(vec3 loc, int level, vec3 dim, float day, out vec4 r, out vec4 g, out vec4 b) {
+  float l = level >= 0 ? uVolLevel[level] : -1.; r = vec4(-9., 0., 0., 0.); g = b = vec4(0.); if (uVolOn < .5 || l < 0.) return;
+  vec3 c = vec3((vec2(loc.x, -loc.z) - uVolXf.xy) * uVolXf.zw + .5 / vec2(VOL_SIZE), (l * uVolH.z + clamp((loc.y - uVolZ[level].x) * uVolZ[level].y, 0., uVolH.z - 1.) + .5) / uVolH.w), a = VOL(3).rgb * dim; vec4 d = vec4(1., VOL_WAY);
+  r = VOL(0) * day + a.r * d; g = VOL(1) * day + a.g * d; b = VOL(2) * day + a.b * d;
+}
+`;
 export const UBER_VERTEX = /* glsl */`
 in float aMat; in vec4 color;
 #ifndef INSTANCED
@@ -42,13 +62,8 @@ float stretch1(float x, float h, float d, float b) { float a = abs(x), i = max(h
 #endif
 
 #ifdef VOLUME
-uniform highp sampler3D uVol[4], uVolDir; uniform vec4 uVolXf, uVolH; uniform float uVolLevel[12], uVolOn, uFurnOn[13] /* 1: furniture stands on this storey */; uniform vec2 uVolZ[12]; /* per storey: height of the lowest probes, 1 / their step */ out vec4 vVolR, vVolG, vVolB; // uVol: daylight SH-L1 of r, g, b, lamps rgb; uVolDir: where the light of the lamps comes from (c1 / c0)
-${UBER_ROOMS}/** day: share of the daylight, 0 = only the lamps */
-void sampleVolume(vec3 loc, int level, vec3 dim, float day) {
-  float l = level >= 0 ? uVolLevel[level] : -1.; vVolR = vec4(-9., 0., 0., 0.); vVolG = vVolB = vec4(0.); if (uVolOn < .5 || l < 0.) return;
-  vec3 c = vec3((vec2(loc.x, -loc.z) - uVolXf.xy) * uVolXf.zw + .5 / vec2(textureSize(uVol[0], 0).xy), (l * uVolH.z + clamp((loc.y - uVolZ[level].x) * uVolZ[level].y, 0., uVolH.z - 1.) + .5) / uVolH.w); vec3 a = textureLod(uVol[3], c, 0.).rgb * dim; vec4 d = vec4(1., textureLod(uVolDir, c, 0.).rgb * 3.2 - 1.6);
-  vVolR = textureLod(uVol[0], c, 0.) * day + a.r * d; vVolG = textureLod(uVol[1], c, 0.) * day + a.g * d; vVolB = textureLod(uVol[2], c, 0.) * day + a.b * d;
-}
+uniform float uFurnOn[13]; /* 1: furniture stands on this storey */ out vec4 vVolR, vVolG, vVolB;
+${UBER_ROOMS}${PROBES}void sampleVolume(vec3 loc, int level, vec3 dim, float day) { probesAt(loc, level, dim, day, vVolR, vVolG, vVolB); }
 #endif
 
 void main() {
@@ -75,7 +90,9 @@ void main() {
   #endif
   n = rot * n; wp += vec3(i0.x, i0.y, i0.z); vLoc = wp; if (level >= 0) wp.y += uLevelY[level];
   float away = distance(vec3(i0.x, i0.y + (level >= 0 ? uLevelY[level] : 0.), i0.z), uCamPos), dist = away * i2.w * (vInside > .5 && level >= 0 ? uLevelLod[level] : 1.); // LOD cross-fade: two neighbouring LODs are drawn with complementary dither masks (instancer.js uses the same distance)
+#ifndef LITE /* phones: the list holds one level of detail per thing */
   if (d0.y > 0.) fade = min(fade, smoothstep(d0.y * .92, d0.y * 1.08, dist)); if (d0.z > 0.) fade = min(fade, 1. - smoothstep(d0.z * .92, d0.z * 1.08, dist)) ; if (d0.y > 0. && dist < d0.y * 1.08) fade = -fade;
+#endif
   if ((bits >> 11 & 255) > 0) { float r = float(bits >> 11 & 255) * .05, k = smoothstep(r * .92, r * 1.08, away); fade = clamp(fade, -k, k); if (k <= 0.) wp = uCamPos; } // people step out of the picture before the camera stands in them
 #else
   office = int(aOffice + .5); vInside = office >= 49152 ? .4 : office >= 32768 ? 1. : 0.; office &= 16383; if (office > 0) office = max(office + int(floor(uObj.x + .5)), 0);
@@ -91,7 +108,7 @@ void main() {
 #endif
 #ifdef VOLUME
   bool probes = vInside > .3, roof = !probes && level == 11; // parts with a lightmap do not need them. What stands on the roof terrace takes the light of its lamps from them, sky and sun come from outdoorLight(); balconies: balcony.glsl.js, which knows whose lamps are on
-#ifdef LIGHTMAP
+#if defined(LIGHTMAP) && !defined(LITE) /* phones want to know where the light comes from there too (lite.glsl.js) */
   if (uv1.x < .9999) probes = false;
 #endif
   float day = roof ? 0. : 1.;
@@ -103,8 +120,11 @@ void main() {
 #ifndef INSTANCED
   if (room == 0 && probes && level > 0 && level < 11 && distance(wp, uCamPos) < 40.) { vec3 q = vLoc + normalize(n) * .12; room = officeBehind(vec2(q.x, -q.z), uOfficeCount + level); if (room > 0) lamp = od(10, room).a; } // frames of the facade: the lamps of the room behind them
 #endif
-  sampleVolume(vLoc + normalize(n) * .1, // thin parts, door frames and pictures sit in the walls: ask the room in front of them
-    probes || roof ? level : -1, roof ? vec3(max(uLampB.x, uLampA.z)) : room > 0 ? (level == 0 ? uLampB.y : uLampA.x * lamp) * od(12, room).rgb : vec3(level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y), day);
+  vec3 lamps = roof ? vec3(max(uLampB.x, uLampA.z)) : room > 0 ? (level == 0 ? uLampB.y : uLampA.x * lamp) * od(12, room).rgb : vec3(level == 0 ? max(uLampA.y, uLampB.y) : uLampA.y);
+  sampleVolume(vLoc + normalize(n) * .1, probes || roof ? level : -1, lamps, day); // thin parts, door frames and pictures sit in the walls: ask the room in front of them
+#ifdef LITE
+  gLamp = lamps;
+#endif
 #endif
   gl_Position = clipPosition(wp);
   if ((flags & 2) != 0) gl_Position = vec4(2., 2., 2., 1.); // hidden office

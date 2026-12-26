@@ -10,11 +10,13 @@ import { createShadows, planSlices, readFrustum, SHADOWS } from './shadows.js';
 import { createGTAO } from './gtao.js';
 import { createSignGlow } from './sign_glow.js';
 import { createTAA } from './taa.js';
+import { createTAALite } from './taa_lite.js';
 import { createExposure, createLocalExposure } from './exposure.js';
-import { createBloom } from './bloom.js';
+import { TYPES } from './glsl/glass_optics.glsl.js';
+import { createBloom, createBloomLite } from './bloom.js';
 import { createGrade } from './grade.js';
 import { createGate } from './gate.js';
-import { lean, apple } from '../core/quality.js';
+import { lean, lite as short, apple } from '../core/quality.js';
 
 const FS_VERT = /* glsl */`out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const NOOP = THREE.Object3D.prototype.onBeforeRender, EMPTY = Object.freeze([]);
@@ -90,7 +92,7 @@ export async function create(ctx) {
   // ---------------------------------------------------------------- draw lists
   const lists = { opaque: [], blend: [], glass: [], /** transparent things in front of the glass: userData.overGlass */ over: [], overlay: [], cast: [] }, proxies = [tri]; let dirtyLists = true, items = [];
   const planes = Array.from({ length: 6 }, () => new THREE.Vector4());
-  const order = (a, b) => a.ro - b.ro || a.pid - b.pid || a.mid - b.mid || a.gid - b.gid;
+  const order = (a, b) => a.cut - b.cut /* phones: what throws pixels away comes after everything solid, or the graphics chip could not sort out what is hidden */ || a.ro - b.ro || a.pid - b.pid || a.mid - b.mid || a.gid - b.gid;
   const effective = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
   function boundsOf(it) { // world bounding sphere, or r = -1 when the pipeline must not cull it
     const m = it.mesh, b = m.userData.bounds; if (b) { it.x = b.center.x; it.y = b.center.y; it.z = b.center.z; it.r = b.radius; return; }
@@ -105,8 +107,8 @@ export async function create(ctx) {
       const u = m.userData, mask = m.layers.mask, isProxy = mask === (1 << LAYER.PROXY); if (isProxy) return;
       let it = old.get(m); if (!it) { it = { mesh: m, proxy: null, vis: false, seen: false, d: 0, x: 0, y: 0, z: 0, r: -1, e12: NaN, e13: 0, e14: 0, e0: 0, e5: 0, e10: 0 }; if (m.isInstancedMesh) m.addEventListener('pipeline', () => {}); }
       if (!it.proxy) it.proxy = Object.create(m, { material: { value: HIDDEN }, children: { value: EMPTY }, visible: { value: true }, frustumCulled: { value: false }, layers: { value: ALL } });
-      const mat = Array.isArray(m.material) ? m.material[0] : m.material; it.ro = m.renderOrder; it.pid = mat.name ? hash(mat.name) : 0; it.mid = mat.id; it.gid = m.geometry.id; it.hook = m.onBeforeRender !== NOOP; it.late = u.prepass === false;
-      const solid = !mat.transparent && !m.isSprite; it.depth = u.depthMaterial === undefined ? (solid && m.isMesh ? depthGeneric : null) : u.depthMaterial; it.dynamic = !!u.dynamic; it.shadow = it.dynamic ? null : u.shadowMaterial === undefined ? (solid && m.isMesh ? shadowGeneric : null) : u.shadowMaterial;
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material; it.ro = m.renderOrder; it.cut = !short ? 0 : u.sky ? 2 : /:(leaf|cut)|far:tree/.test(mat.name) ? 1 : 0; it.pid = mat.name ? hash(mat.name) : 0; it.mid = mat.id; it.gid = m.geometry.id; it.hook = m.onBeforeRender !== NOOP; it.late = u.prepass === false;
+      const solid = !mat.transparent && !m.isSprite; it.depth = short ? null : u.depthMaterial === undefined ? (solid && m.isMesh ? depthGeneric : null) : u.depthMaterial; it.dynamic = !!u.dynamic; it.shadow = it.dynamic ? null : u.shadowMaterial === undefined ? (solid && m.isMesh ? shadowGeneric : null) : u.shadowMaterial;
       it.boundsDirty = true; items.push(it); proxies.push(it.proxy);
       if (it.shadow && !(mask & ((1 << LAYER.GLASS) | (1 << LAYER.OVERLAY)) && u.shadowMaterial === undefined)) { lists.cast.push(it); casters = true; }
       if (u.shadowOnly) return;
@@ -154,16 +156,18 @@ export async function create(ctx) {
 
   // ---------------------------------------------------------------- targets
   const T = { hdr: null, normal: null, /** second colour of the prepass, only when a module sets pipeline.gloss (rtfx.js) */ gloss: null, depth: null, sceneCopy: null, /** R8: 1 where the pixel shows the view outside, drawn only while that is held back (G.uPull < 1) */ view: null, ao: null, history: null, output: null }; let outW = 0, outH = 0, inW = 0, inH = 0, scale = 0, gloss = false;
-  const shadows = createShadows(gfx), gtao = createGTAO(gfx), bloom = createBloom(gfx), taa = createTAA(gfx), exposure = createExposure(gfx), local = createLocalExposure(gfx), grade = createGrade(gfx), signGlow = createSignGlow(gfx);
+  const shadows = createShadows(gfx), gtao = createGTAO(gfx), bloom = short ? createBloomLite(gfx) : createBloom(gfx), taa = short ? createTAALite(gfx) : createTAA(gfx), exposure = createExposure(gfx), local = createLocalExposure(gfx), grade = createGrade(gfx), signGlow = createSignGlow(gfx);
   // a = distance along the view axis in metres: the glass pass cannot sample the depth buffer it is testing against
   const copyMat = gfx.material('copy-down', `${COMMON} uniform sampler2D uSrc; uniform vec2 uPx; uniform int uLevel; in vec2 vUv; layout(location=0) out vec4 o; vec4 t(float x, float y) { vec4 c = textureLod(uSrc, vUv + vec2(x, y) * uPx, 0.); return vec4(min(c.rgb, vec3(500.)), 1. / c.a); }
     void main() { if (uLevel == 0) { ivec2 p = ivec2(gl_FragCoord.xy); float d = texelFetch(uSceneDepth, p, 0).r; vec3 v = texelFetch(uSrc, p, 0).rgb; o = vec4(v.r + v.g + v.b < 1e6 ? clamp(v, 0., 3e4) : vec3(0.) /* one value that is not finite would whiten a whole block of the coarse levels */, isSkyDepth(d) ? 6e4 : clamp(linearDepth(d), 1e-3, 6e4)); return; }
       vec4 c = t(0., 0.) * 4. + t(-1., -1.) + t(1., -1.) + t(-1., 1.) + t(1., 1.) + 2. * (t(-1., 0.) + t(1., 0.) + t(0., -1.) + t(0., 1.)); o = vec4(c.rgb / 16., 16. / c.a); }`, { uSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uLevel: { value: 0 } });
   /** phones and Macs: things whose shaders are not ready yet stay out of the picture (gate.js), null on other computers. ?gate=1 | 0 for tests */
-  const gate = (params?.has('gate') ? params.get('gate') !== '0' : lean || apple(gl)) ? createGate({ renderer, gl, cam, scene: driver, links: lean ? 3 : 6, at(screen, run) { const D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); renderer.setRenderTarget(screen ? null : T.hdr); if (reversed) D.setReversed(true); try { run(); } finally { D.setReversed(rev); renderer.setRenderTarget(was); } } }) : null;
+  const gate = (params?.has('gate') ? params.get('gate') !== '0' : lean || apple(gl)) ? createGate({ renderer, gl, cam, scene: driver, links: ctx.wg ? 48 : lean ? 3 : 6, most: ctx.wg ? 48 : 8, at(screen, run) { const D = renderer.state.buffers.depth, was = renderer.getRenderTarget(), rev = D.getReversed(); renderer.setRenderTarget(screen ? null : T.hdr); if (reversed) D.setReversed(true); try { run(); } finally { D.setReversed(rev); renderer.setRenderTarget(was); } } }) : null;
   const onTop = it => !!it.top, shade = it => shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); ctx.events?.addEventListener('ready', () => { if (gate) gate.stats.loading = false; });
   let down = [];
   const sizes = gfx.sizes((w, h, two) => {
+    if (short) { const depth = new THREE.DepthTexture(w, h, THREE.FloatType); depth.minFilter = depth.magFilter = THREE.NearestFilter; const hdr = gfx.target(w, h, { depthBuffer: true, depthTexture: depth, name: 'hdr', ...(ctx.wg ? { count: 2 } : {}) }), m = hdr.textures[1]; if (m) { m.name = 'mirror'; m.format = THREE.RGIntegerFormat; m.type = THREE.UnsignedIntType; m.internalFormat = 'RG32UI'; m.minFilter = m.magFilter = THREE.NearestFilter; } /* WebGPU: which ray a pixel asks for */
+      return { depth, normal: null, gloss: null, hdr, sceneCopy: null, down: [], view: null, ready: true }; } // phones draw the scene once
     const depth = new THREE.DepthTexture(w, h, THREE.FloatType); depth.minFilter = depth.magFilter = THREE.NearestFilter;
     const normal = gfx.target(w, h, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, depthTexture: depth, name: 'normal', count: two ? 2 : 1 }), gloss = two ? normal.textures[1] : null; if (gloss) { gloss.type = THREE.HalfFloatType; gloss.minFilter = gloss.magFilter = THREE.LinearFilter; gloss.name = 'gloss'; }
     const hdr = gfx.target(w, h, { depthBuffer: true, depthTexture: depth, name: 'hdr' }), n = Math.max(1, Math.min(7, Math.floor(Math.log2(Math.min(w, h))) - 2)), sceneCopy = gfx.target(w, h, { minFilter: THREE.LinearMipmapLinearFilter, name: 'sceneCopy' }), mips = sceneCopy.texture.mipmaps = Array.from({ length: n }, (_, i) => ({ width: Math.max(1, w >> i), height: Math.max(1, h >> i) }));
@@ -181,11 +185,11 @@ export async function create(ctx) {
   /** targets of the internal size `scale`; everything that has the size of the output stays as it is, and with it every history */
   function allocate() {
     [inW, inH] = inner(scale); const s = sizes.get(inW, inH, gloss ? 1 : 0); T.depth = s.depth; T.normal = s.normal; T.gloss = s.gloss; T.hdr = s.hdr; T.sceneCopy = s.sceneCopy; T.view = s.view; down = s.down; if (!s.ready) { renderer.initRenderTarget(s.sceneCopy); s.ready = true; }
-    G.uSceneTex.value = T.sceneCopy.texture; G.uSceneMips.value = down.length - 1; G.uSceneDepth.value = T.depth; G.uSceneNormal.value = T.normal.texture; G.uSceneGloss.value = T.gloss; G.uResolution.value.set(inW, inH);
-    gtao.resize(inW, inH, T); taa.resize(inW, inH, outW, outH, T);
+    G.uSceneTex.value = T.sceneCopy?.texture ?? white; G.uSceneMips.value = Math.max(0, down.length - 1); G.uSceneDepth.value = T.depth; G.uSceneNormal.value = T.normal?.texture ?? white; G.uSceneGloss.value = T.gloss; G.uResolution.value.set(inW, inH);
+    if (!short) gtao.resize(inW, inH, T); taa.resize(inW, inH, outW, outH, T);
   }
   /** the view rests: the size it will move with gets ready, so that the first frame of the movement does not wait for memory */
-  function ahead(part) { const m = ctx.resolution?.state?.move; if (!(m > 0)) return; const [w, h] = inner(quantScale(m)); if (w === inW && h === inH) return; if (part) { gtao.ahead(w, h); ctx.glass?.ahead?.(w, h); } else sizes.ahead(w, h, s => [s.normal, s.hdr, s.sceneCopy, ...s.down.filter(Boolean)]); }
+  function ahead(part) { const m = ctx.resolution?.state?.move; if (!(m > 0)) return; const [w, h] = inner(quantScale(m)); if (w === inW && h === inH) return; if (part) { if (short) return; gtao.ahead(w, h); ctx.glass?.ahead?.(w, h); } else sizes.ahead(w, h, s => [s.normal, s.hdr, s.sceneCopy, ...s.down].filter(Boolean)); }
   function outputs() { allocate(); exposure.resize(outW, outH, T); local.resize(outW, outH); bloom.resize(outW, outH, T); grade.resize(outW, outH, T); }
   const quantScale = s => Math.min(1, Math.max(.4, Math.round(s * 20) / 20));
 
@@ -250,18 +254,19 @@ export async function create(ctx) {
     if (n < nearNow * .8 || n > nearNow * 1.4) nearNow = n; return nearNow;
   }
   let step = 1; /** seen from a room, the view through the windows is held back before the glass is drawn (exposure.js) */
-  function pull() { const g = Math.pow(2, local.stops(exposure)), on = g < .99, was = G.uPull.value; G.uPull.value = on ? g : 1; step = on && !first ? g / was : 1; if (on) { grade.white.hull.forEach((v, i) => G.uHull.value[i].copy(v)); grade.white.notch.forEach((v, i) => G.uNotch.value[i].copy(v)); local.pull(T); } }
+  function pull() { const g = Math.pow(2, local.stops(exposure)), on = g < .99, was = G.uPull.value; G.uPull.value = on ? g : 1; step = on && !first ? g / was : 1; if (short) { const t = TYPES[grade.white.level > 0 || grade.white.inside < .5 ? 'facade' : 'retail'].t0, y = .2126 * t[0] + .7152 * t[1] + .0722 * t[2], k = G.uPull.value / y; if (grade.white.inside < .5) G.uPane.value.set(t[0] / y, t[1] / y, t[2] / y, 1); else G.uPane.value.set(t[0] * k, t[1] * k, t[2] * k, 0); } if (on || short && grade.white.inside >= .5) { grade.white.hull.forEach((v, i) => G.uHull.value[i].copy(v)); grade.white.notch.forEach((v, i) => G.uNotch.value[i].copy(v)); if (!short) local.pull(T); } }
   /** exposure, glare, display transform of an HDR image (kilonits) */
   function post(src) {
     mark('exposure'); grade.balance(first); const mine = src === T.output || src === self.over, own = mine || self.sourceHeld; exposure.render(src, G.uDt.value, first, own ? G.uPull.value : 1); if (first && !redone && mine && Math.abs(Math.log2(G.uPull.value) - local.stops(exposure)) > .05) again = true; // after a cut the exposure of this place is known only now: the next frame starts anew with the right gain
-    mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn); mark('grade'); if (viewId && mine) debugView(); else { local.render(src, exposure, first ? 0 : still, own); grade.render(src, null, local); }
+    mark('bloom'); bloom.render(src, ctx.quality.bloom !== false && bloomOn, short && mine ? T.hdr : null, first ? -1 : still); mark('grade'); if (viewId && mine) debugView(); else { local.render(src, exposure, first ? 0 : still, own); grade.render(src, null, local); }
   }
 
+  let traced = null, rayW = 1, rayH = 1; /* phones with WebGPU: what the live rays have brought back, and the size it belongs to */
   let distant = false, late = false, stale = false; const NO_RAYS = new THREE.Vector4(0, 0, 0, -1);
   function drawDistant() {
     const ao = G.uAOTex.value, rays = G.uRtfxOn.value, held = G.uPull.value, far = it => it.seen && (it.mesh.userData.far || it.mesh.userData.sky); G.uAOTex.value = white; G.uRtfxOn.value = NO_RAYS; G.uPull.value = 1;
-    renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); for (const it of lists.opaque) if (it.depth && far(it)) one(it, cam, it.depth);
-    renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, false, false); for (const it of lists.opaque) if (far(it)) one(it, cam, it.mesh.material); for (const it of lists.blend) if (far(it)) one(it, cam, it.mesh.material);
+    if (!short) { renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); for (const it of lists.opaque) if (it.depth && far(it)) one(it, cam, it.depth); }
+    renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, short, false); for (const it of lists.opaque) if (far(it)) one(it, cam, it.mesh.material); for (const it of lists.blend) if (far(it)) one(it, cam, it.mesh.material);
     G.uAOTex.value = ao; G.uRtfxOn.value = rays; G.uPull.value = held;
   }
   function frame() {
@@ -271,6 +276,7 @@ export async function create(ctx) {
     // 1. shadows
     const sunLit = G.uSunE.value.x + G.uSunE.value.y + G.uSunE.value.z > 1e-6; shadows.enabled = shadowsOn; stats.cascades = 0;
     if (sunLit && shadows.enabled) { planSlices(view, hero, shadows.count, shadows.zone.radius, exposure.range.valid && !first ? exposure.range.hist : null); shadows.plan(view, G.uSunDir.value, redraw, aa && self.refine && !lensN ? still : 0); if (redraw.length) { mark('shadows'); run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) { carg.targets = T; carg.dt = arg.dt; carg.index = i; carg.camera = shadows.cams[i]; carg.frustum = shadows.state[i].planes; carg.texel = G.uShadowTexel.value.getComponent(i); run('cascade', carg); } shadows.render(i, drawCasters); stats.cascades++; } } if (shadows.pending) still = 0; }
+    if (short) { once(); return; }
     // 2. depth + normal prepass
     taa.follow(); arg.still = still; mark('prepass'); renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); const L = lists.opaque; lite = !(q.gtao > 0) && !T.gloss; for (const it of L) if (it.seen && it.depth && !(lite && it.late)) one(it, cam, it.depth);
     // 3. ambient occlusion
@@ -290,6 +296,15 @@ export async function create(ctx) {
     // 7. overlay (display-referred, unjittered)
     if (lists.overlay.length || hooks.overlay.length) { renderer.setRenderTarget(null); renderer.clear(false, true, false); cam.projectionMatrix.elements[8] += 2 * G.uJitter.value.x / inW; cam.projectionMatrix.elements[9] += 2 * G.uJitter.value.y / inH; lists.overlay.sort(back); for (const it of lists.overlay) if (it.seen) one(it, cam, it.mesh.material); run('overlay'); }
     mark(null); grown = false; sizes.trim(); gtao.trim();
+  }
+  /** phones: everything in one pass over cleared memory, so that the graphics chip never has to fetch or store a picture in between: solid things, leaves and mesh, sky, what lies on surfaces, panes from far to near, what stands in front of them */
+  function once() {
+    const draw = list => { for (const it of list) if (it.seen) one(it, cam, it.mesh.material); }; arg.still = still; taa.follow(); pull(); const live = ctx.wg?.rays, seen = live && !first ? live.image : null; if (ctx.wg) { traced ??= Object.assign(new THREE.ExternalTexture(), { name: 'rays' }); traced.sourceTexture = seen ? ctx.wg.layer.adopt(seen) : null; G.uRays.value = seen ? traced : null; G.uRaysAt.value.set(rayW, rayH, seen ? 1 : 0, 0); }
+    mark('scene'); renderer.setRenderTarget(T.hdr); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); draw(lists.opaque); for (const l of [lists.blend, lists.glass, lists.over]) if (l.length) { l.sort(back); draw(l); }
+    if (live) { mark('rays'); live.trace({ mirror: ctx.wg.texture(T.hdr.textures[1]), w: inW, h: inH, first, still }); rayW = inW / (live.scale || 2); rayH = inH / (live.scale || 2); } // read by the next frame
+    mark('taa'); taa.render(still, first || memory < .5, lensN, aa, grown ? Math.min(memory, 6) : memory, null, step); run('afterTAA'); post(self.over || T.output); signGlow.after();
+    if (lists.overlay.length || hooks.overlay.length) { renderer.setRenderTarget(null); renderer.clear(false, true, false); cam.projectionMatrix.elements[8] += 2 * G.uJitter.value.x / inW; cam.projectionMatrix.elements[9] += 2 * G.uJitter.value.y / inH; lists.overlay.sort(back); draw(lists.overlay); run('overlay'); }
+    mark(null); grown = false; sizes.trim();
   }
   /** opaque HDR + distance -> sceneCopy: level 0 is exact, every further level a tent-filtered half (drawn into `down[i]`, then copied into the mip chain) */
   function copyScene() {
@@ -312,7 +327,7 @@ export async function create(ctx) {
     if (Math.abs(s - scale) > 1e-6) { grown = s > scale && scale > 0; scale = s; allocate(); } // every history survives: the resolve has the size of the output, the occlusion is read by uv; after a step up the sharper frames soon outweigh the old ones
     const n = q.cascades || 3, size = q.shadow || 2048; shadows.configure(size, n); G.uShadowPar.value.set(.00465, 1, q.name === 'low' ? 5 : q.name === 'medium' ? 7 : q.name === 'ultra' ? 14 : 10, q.name === 'low' ? 0 : 2.5 - (self.refine ? Math.min(1.25, still * .1) : 0)); // w: once the view rests the sub-texel refinement replaces the wide filter
     ctx.instancer?.settle?.(); signGlow.before(); scene.updateMatrixWorld(); if (dirtyLists) rebuild(); watchLight(); if (stale && !self.source) { first = true; stale = false; } setCamera(); moved = cull() || late; late = false; if (gate?.step(onTop, shade)) moved = true;
-    if (pending.length) readTimers(); submit(); gate?.after();
+    if (short) { exposure.calm = still > 60; exposure.fetch(); } if (pending.length) readTimers(); submit(); gate?.after();
     if (self.source) { stale ||= first || !still; first = false; } else { prevVP.copy(curVP); first = redone = again; again = false; } // a finished picture was shown: the history stays as it is, unless camera, light or objects have moved meanwhile
     frameNo++; stats.cpu += (performance.now() - t0 - stats.cpu) * .1; stats.draws = renderer.info.render.calls; stats.tris = renderer.info.render.triangles; stats.still = still; stats.scale = scale; if (still === 40 || still === 44) ahead(still - 40);
   }

@@ -11,6 +11,7 @@ import { createFarShadow } from './far_shadow.js';
 import { toCard } from '../render/card.js';
 import { free } from '../core/unpack.js';
 import * as S from './far_glsl.js';
+import { held } from '../render/exposure.js';
 
 const TYPE = { f4: Float32Array, u4: Uint32Array, u2: Uint16Array, i2: Int16Array, u1: Uint8Array, i1: Int8Array }, DIR = 'assets/far/';
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -39,7 +40,7 @@ export async function create(ctx) {
     uGC: { value: new THREE.Vector2(...M.ground[0]) }, uGH: { value: new THREE.Vector4(...M.ground[1]) }, uGS: { value: new THREE.Vector4(...M.scale) }, uFac: { value: fac }, uCardA: { value: T[4] }, uCardN: { value: T[5] }, uCut: { value: 0 }, uLod: { value: 1 }, uSize: { value: 1.45 }, uMove: { value: 1 } };
   const PU = { ...U, uPano: { value: new THREE.Vector4(1, 0, 2 / (PANO.t1 - PANO.t0), 0) }, uCut: { value: .4 }, uLod: { value: 1 }, uSize: { value: 2.2 }, uResolution: { value: new THREE.Vector2(1, 1) } }; PU.uPano.value.w = -1 - PANO.t0 * PU.uPano.value.z; // second set: panorama and cube
   const CU = { ...PU, uPano: { value: new THREE.Vector4() }, uSkySH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) } };
-  const mats = [], mat = (name, vs, fsrc, dfs, o = {}, po = {}) => { const mk = (n, f, u, e) => { const m = new THREE.ShaderMaterial({ name: n, glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: f, uniforms: u, toneMapped: false, ...o, ...e }); mats.push(m); return m; }; return { main: mk(name, fsrc, U), depth: dfs && mk(name + '-z', dfs, U), pano: mk(name, fsrc, PU, po), cube: mk(name, fsrc, CU) }; };
+  const mats = [], mat = (name, vs, fsrc, dfs, o = {}, po = {}) => { const mk = (n, f, u, e) => { const m = new THREE.ShaderMaterial({ name: n, glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: f, uniforms: u, toneMapped: false, ...o, ...e }); mats.push(m); return m; }; return { main: mk(name, held(fsrc), U), depth: dfs && mk(name + '-z', dfs, U), pano: mk(name, fsrc, PU, po), cube: mk(name, fsrc, CU) }; };
   const K = { ter: mat('far:ground', S.terrainVS, S.terrainFS(SKY), null), city: mat('far:city', S.cityVS, S.cityFS(SKY), null), tree: mat('far:tree', S.treeVS, S.treeFS(SKY), null, { side: THREE.DoubleSide }), car: mat('far:car', S.carVS, S.carFS(SKY), null), move: mat('far:move', S.carVS, S.carFS(SKY), S.carDepthFS), wire: mat('far:wire', S.wireVS(SKY), S.wireFS, null, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }, { blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }),
     glow: mat('far:glow', S.glowVS, S.glowFS(SKY), null, { transparent: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthWrite: false }),
     lamp: mat('far:lamp', S.lampVS(SKY), S.lampFS, null, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthWrite: false }) };

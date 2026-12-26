@@ -3,7 +3,7 @@
 //   uWx  RGBA8 map    : r altocumulus cells, g stretched stratiform streaks, b cirrus fibres (advected along a swirling flow), a large patches
 const LIB = /* glsl */`
 uvec3 pcg(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
-vec3 rnd(ivec3 c, ivec3 n, uint seed) { c = ((c % n) + n) % n; return vec3(pcg(uvec3(c) + seed * 7919u) >> 8u) * (1. / 16777216.); }
+vec3 rnd(ivec3 c, ivec3 n, uint seed) { c -= n * (c / n); c += n * ivec3(lessThan(c, ivec3(0))); return vec3(pcg(uvec3(c) + seed * 7919u) >> 8u) * (1. / 16777216.); }
 float perlin(vec3 x, ivec3 n, uint s) { // gradient noise, period n, about [-1, 1]
   ivec3 i = ivec3(floor(x)); vec3 f = x - vec3(i), u = f * f * f * (f * (f * 6. - 15.) + 10.); float r[8];
   for (int k = 0; k < 8; k++) { ivec3 o = ivec3(k & 1, (k >> 1) & 1, k >> 2); vec3 g = rnd(i + o, n, s) * 2. - 1.; g /= max(length(g), .25); r[k] = dot(g, f - vec3(o)); }

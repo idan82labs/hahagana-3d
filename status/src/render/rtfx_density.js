@@ -28,6 +28,7 @@ export function createGovernor(cover, clock, rest = false) {
   return {
     state: s, work, /** can the density still give time back */ get spare() { return s.step > 0 && !s.quiet; },
     /** its state (moving, resting) begins again: what was measured before it says nothing */ resume() { s.wait = 20; s.calm = 0; s.before = 0; s.ms = s.long = s.goal; clock.gpu = clock.frame = 0; },
+    /** the automatic quality decides (core/climb.js): this step. dt s, for the numbers in the panel */ hold(to, dt = 0) { if (dt > 0 && dt < .25) s.ms += (dt * 1000 - s.ms) * .12; if (s.step !== to) go(to); s.key = ''; return to; },
     /** once per frame. dt s, name tier, dense, free = the picture is sharp enough (otherwise its pixels come first) */
     step(dt, name, dense, free = true) {
       const t = TIER[name], top = rest ? LADDER.length - 1 : t.top, key = name + dense, goal = dense ? AIM.dense : AIM.auto, now = s.step; if (s.key !== key) Object.assign(s, { key, goal, step: Math.min(top, (rest ? t.rest : t.start) + (dense ? 2 : 0)), wait: 40, roof: 99, back: 0, penalty: 900, ms: goal, long: goal, calm: 0, from: 0, before: 0, vain: 0, quiet: 0 });

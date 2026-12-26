@@ -183,7 +183,7 @@ export async function create(ctx) {
   S.on(store, 'office', id => { const o = data.byId.get(id); if (!o) return; if (store.get('level') !== o.level) store.set({ level: o.level }); if (!act.inside() && !ui.get('start')) ui.set({ start: true, ...(ui.get('form') !== 'desk' ? { tab: 'floors' } : {}) }); });
   S.on(store, 'mode', (m, old) => { if (m === 'tour') app.clock.stop(); if ((m === 'office' || m === 'walk') && old !== m && ui.get('end')) ui.set({ end: null }); if (m !== 'walk') ui.set({ lift: null }); if (m !== 'orbit') { label = false; hov.classList.remove('on'); } root.dataset.mode = m; layout(); }); root.dataset.mode = store.get('mode');
   S.on(ui, 'traced', on => { if (!on && store.get('weather') === 'wet') store.set({ weather: 'clouds' }); }); // rays switched off after rain: see time.js
-  S.on(store, 'quality', () => { root.dataset.tier = ctx.quality?.name || 'high'; }); root.dataset.tier = ctx.quality?.name || 'high'; S.on(ui, 'form', build); build(); wake();
+  S.on(store, 'quality', () => { root.dataset.tier = ctx.quality?.name || 'high'; }); root.dataset.tier = ctx.quality?.name || 'high'; if (ctx.quality?.lean) root.dataset.lean = ''; S.on(ui, 'form', build); build(); wake();
   const idle = window.requestIdleCallback || (f => setTimeout(f, 900)); if (!ctx.deterministic) ctx.events?.addEventListener('ready', () => idle(() => { data.plan('L02'); data.plan('L06'); }), { once: true });
 
   const watch = rayWatch(app); let acc = 0, slow = 0, fresh = true; return {

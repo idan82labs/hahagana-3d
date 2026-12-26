@@ -28,7 +28,8 @@ void arrived(float l, inout vec2 dx, inout vec2 dy) {
 float meshOpen(vec2 dx, vec2 dy) { return smoothstep(2.5, 4.5, .05 / sqrt(max(max(dot(dx, dx), dot(dy, dy)), 1e-12))); }
 `;
 
-export const UBER_WEAR = /* glsl */`
+/** the shuffling of equal units on its own, the phones use it too (lite.glsl.js) */
+export const UNIT_UV = /* glsl */`
 uniform vec4 uWear;
 /** Sets that show equal units (tiles, slabs, boards): every unit of the world picks another unit of the picture, half of them turned round. uv in tiles; h = random numbers of the unit, f = position in the unit (-.5 .. .5).
     code = units along u + 64 * units along v + 4096 * mode; mode 0 grid, 1 half bond (odd rows shifted), 2 boards of any length along v, 3 quarter-turned carpet tiles, 4 half bond along v (counts: along, across), 5 half bond (even rows shifted) */
@@ -41,7 +42,9 @@ vec2 unitUv(vec2 uv, int code, out vec4 h, out vec2 f, out float turn) {
   if (mode == 3) s.y = mod(id.x + id.y + s.x, 2.); // the pile of a quarter-turned tile keeps its direction
   vec2 r = (s + .5 + f * turn - vec2(bond * mod(s.y + odd, 2.), 0.)) / N; return mode == 4 ? r.yx : r;
 }
+`;
 
+export const UBER_WEAR = /* glsl */`${UNIT_UV}
 #if QUALITY >= 2
 #define EDGE_TAPS 4
 #define CREASE_TAPS 4

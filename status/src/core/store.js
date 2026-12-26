@@ -5,6 +5,7 @@ export function createStore(initial) {
   return {
     get: k => (k === undefined ? s : s[k]),
     set(patch) { const ch = []; for (const [k, v] of Object.entries(patch)) if (s[k] !== v) { ch.push([k, v, s[k]]); s[k] = v; } for (const c of ch) emit(...c); return ch.length > 0; },
+    /** tells everybody who listens to `k` that something behind it has changed */ touch: k => emit(k, s[k], s[k]),
     /** merge into an object-valued key, e.g. store.merge('layouts', {'L05-3':'open'}) */
     merge(k, patch) { this.set({ [k]: { ...s[k], ...patch } }); },
     on(k, f, now = false) { if (!subs.has(k)) subs.set(k, new Set()); subs.get(k).add(f); if (now) f(s[k], undefined, k); return () => subs.get(k).delete(f); },

@@ -1,8 +1,8 @@
 // Builds hierarchies with the Rust engine (RtBuilder in engine/crates/rt-wasm/src/bind.rs), normally as a module worker. Where workers are not allowed,
 // builder.js imports this file and calls OPS itself.
 //   part = { position, normal, index, ids (interleaved material row + office word), uv, color, material (row if there are no ids) }, arrays as in render/mat_geometry.js
-import init, { RtBuilder, RtLights } from '../../assets/rt/rt_wasm.js';
-import { reduce, prune, pieces, triangles } from './reduce.js';
+import init, { RtBuilder, RtLights, slim } from '../../assets/rt/rt_wasm.js';
+import { reduce, prune, pieces, triangles, gather } from './reduce.js';
 import { FOLIAGE, UNIT_UV, PAINT, BLADES, PAINT_ROW, SQUARES, LEAF } from './flags.js';
 
 const F = new Float32Array(), I = new Uint32Array(), S = new Uint16Array(), B = new Uint8Array(), things = new Map(), coarse = new Map(), DETAIL = [400, 150, 60, 20]; // things: key -> parts, coarse: key -> [{ parts, n: triangles } …] from fine to coarse
@@ -72,6 +72,13 @@ function shine(key, p) { // lights of a part; per vertex 1 = its glow is in the 
 const f32 = new Float32Array(1), bits = new Uint32Array(f32.buffer); /** half float; below 6e-5 = 0 */
 function toHalf(v) { f32[0] = v; const x = bits[0] + 0x1000, e = (x >>> 23 & 255) - 112; return x >>> 16 & 0x8000 | (e <= 0 ? 0 : e << 10 | x >>> 13 & 0x3ff); }
 
+/** a coarser part for phones (engine/crates/rt-wasm/src/slim.rs): nothing moves further than `error` metres, loose pieces smaller than `tiny` go. Corners lose their normals, a surface made coarser is flat */
+function slimmed(p, error, tiny = 0) {
+  if (leaf(p)) return p; const n = p.position.length / 3, out = slim(p.position, p.index ? u32(p.index) : Uint32Array.from({ length: n }, (_, i) => i), p.lm ? p.uv : F, error, tiny), v = out[0]; return { ...gather(p, out.subarray(2, 2 + v), new Float32Array(out.slice(2 + v, 2 + 4 * v).buffer), out.slice(2 + 4 * v)), normal: undefined };
+}
+const cuts = new Map(); /** the triangles `index` of a thing, coarser. The same list again (the camera has only gone on): from the last time */
+function cut(key, p, index, error) { let h = index.length; for (let i = 0; i < index.length; i++) h = Math.imul(h ^ index[i], 16777619); let q = cuts.get(key); if (q?.h !== h) cuts.set(key, q = { h, part: slimmed({ ...p, index }, error) }); return q.part; }
+
 const count = list => list.reduce((s, p) => s + triangles(p), 0);
 function versions(key) {
   let v = coarse.get(key); if (v) return v; const parts = things.get(key) || [], full = count(parts); v = [{ parts, n: full }]; for (const d of DETAIL) if (d < full * .75) { const q = reduce(parts, d, leaf, lamp), n = count(q); if (n < v[v.length - 1].n) v.push({ parts: q, n }); }
@@ -94,9 +101,9 @@ export const OPS = {
   async init(m) { await init({ module_or_path: m.module }); },
   /** per material row, see RtBuilder.new; palettes for `offices` of a build */
   tables(m) { if (m.glow) { if (lights) lights.materials(m.glow); else lights = new RtLights(m.glow); glows = new Uint8Array(flags.length || 1024); } if (m.flags) { flags = m.flags; bare = flags.map(f => f & ~(PAINT | BLADES | (f & BLADES ? FOLIAGE : 0))); } if (m.glow) { glows = new Uint8Array(flags.length); for (let i = 0; i < m.glow.length; i += 6) glows[m.glow[i]] = m.glow[i + 5] > 1 ? 2 : 1; } if (m.swap) swap = m.swap; if (m.alias) alias = m.alias; if (m.closet) closet = m.closet; if (m.inks) { inks = { pictures: [], ...inks, ...m.inks }; dyed = new WeakMap(); } if (m.ink) { inks.pictures[m.ink.at] = m.ink.px; dyed = new WeakMap(); } },
-  /** things: [[key, parts]]; tiny: loose pieces below this size (m) are left out. Returns triangles per thing */
-  keep(m) { return m.things.map(([k, parts]) => { const list = m.tiny ? parts.map(p => prune(p, m.tiny)) : parts; things.set(k, list); coarse.delete(k); done.delete(k); return count(list); }); },
-  drop(m) { for (const k of m.keys) { things.delete(k); coarse.delete(k); done.delete(k); } },
+  /** things: [[key, parts]]; tiny: loose pieces below this size (m) are left out; error: see slimmed(). Returns triangles per thing */
+  keep(m) { return m.things.map(([k, parts]) => { const list = m.error ? parts.map(p => slimmed(p, m.error, m.tiny)) : m.tiny ? parts.map(p => prune(p, m.tiny)) : parts; things.set(k, list); coarse.delete(k); done.delete(k); return count(list); }); },
+  drop(m) { for (const k of m.keys) { things.delete(k); coarse.delete(k); done.delete(k); cuts.delete(k); } },
   /** things: [[key, parts]] = everything that glows of a luminaire, a screen …, as fine as there is */
   lights({ things: list }) { for (const [k, P] of list) { const rows = new Set(); lights.forget(number(k)); for (const p of P) if (shine(k, p).some(m => m)) rows.add(p.material); lit.set(k, rows); } },
   /** the same for the shell of a floor */
@@ -115,9 +122,9 @@ export const OPS = {
     out[n * n * 1.5] = lo; out[n * n * 1.5 + 1] = hi; return out;
   },
   /** list: [{ key | parts, matrices: 16 numbers per copy (absent = once, as it is), officeAdd | word: office word for all vertices, index: other triangles }]; copies: see spread();
-   *  grid: world grid for static geometry; offices: palette per office; lights: { keys, copies: 9 numbers each (see RtLights.place), here: office per square } of a floor. Returns header + cells. */
-  build({ list, copies, grid, split = .3, passes = 1, offices, lights: L }) {
-    const b = new RtBuilder(bare); let n = 0; for (const e of copies ? [...list, ...spread(copies)] : list) for (const p of e.parts || things.get(e.key) || []) { add(b, p, e, offices); n++; }
+   *  grid: world grid for static geometry; offices: palette per office; error: parts of things (`index`) are made coarser, see slimmed(); lights: { keys, copies: 9 numbers each (see RtLights.place), here: office per square } of a floor. Returns header + cells. */
+  build({ list, copies, grid, split = .3, passes = 1, offices, error = 0, lights: L }) {
+    const b = new RtBuilder(bare); let n = 0; for (const e of copies ? [...list, ...spread(copies)] : list) for (const p of e.parts || things.get(e.key) || []) { if (error && e.index) add(b, cut(e.key, p, e.index, error), { ...e, index: undefined }, offices); else add(b, p, e, offices); n++; }
     const out = n ? b.build(grid || F, split, passes) : I; b.free(); if (L) { for (let i = 0; i < L.copies.length; i += 9) L.copies[i] = number(L.keys[L.copies[i]]); lights.place(L.copies, L.here, SQUARES[0], out); } return out;
   },
 };

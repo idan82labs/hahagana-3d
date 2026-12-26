@@ -1,5 +1,34 @@
 // Material evaluation: table row -> textures (plain, hex-tiled, triplanar, parallax), macro variation, close-up detail, wetness, car paint.
 // QUALITY 0 low … 3 ultra switches the expensive parts at compile time. Table layout: see README.md "Material table".
+/** joints of the clad walls; needs vW, vLoc, vIds, mt() and F_SEAMS */
+export const SEAMS = /* glsl */`
+#if !defined(INSTANCED) && !defined(FOLIAGE)
+uniform vec4 uSeam[6]; // two clad walls: direction (world xz), - first joint, pitch · heights of two joints in every storey, on the roof, step on the ground floor · plane of the outer face
+/** The bevels beside the joints of a clad wall are 3 mm wide. Where they are smaller than the pixels they would show up as single bright and dark dots along every line: there they lie in the plane of the wall */
+vec3 inWall(vec3 Ng) {
+  float f = smoothstep(.006, .018, length(fwidth(vW))); if (f == 0. || (int(mt(4).y + .5) & F_SEAMS) == 0) return Ng;
+  for (int i = 2; i < 6; i += 3) { vec4 p = uSeam[i]; vec3 w = vec3(p.x, 0., p.y); if (abs(dot(vLoc, w) + p.z) < .008 && dot(Ng, w) > .6) return normalize(mix(Ng, w, f)); }
+  return Ng;
+}
+#ifndef PREPASS
+/** share of a pixel of f metres, d metres beside the middle of a joint, that the joint with its two bevels covers. Bright walls lose most of their contrast on the way to the screen: from the street the line is a third of a pixel wide, up to 24 mm; close by the model itself shows it */
+float seam(float d, float f) { float w = clamp(f * .36, .006, .024); return clamp((f + w) * .5 - d, 0., min(w, f)) / f * smoothstep(.008, .025, f); }
+/** Panels of a facade. The joints are 6 mm wide in the model, from the street a tenth of a pixel, which frame by frame is hit or missed and lost by the resolve: this is the grey line that remains of them. Every panel has its own tone, by a hair */
+float seams(vec3 Ng, vec3 px, vec3 py) {
+  for (int i = 0; i < 6; i += 3) { vec4 a = uSeam[i], b = uSeam[i + 1], p = uSeam[i + 2]; if (abs(dot(vLoc.xz, p.xy) + p.z) > .008 || dot(Ng.xz, p.xy) < .95) continue;
+    float s = (dot(vLoc.xz, a.xy) + a.z) / a.w, y = vLoc.y, dy, row; // row: number of the panel from the ground up
+    if (vIds.z < 1) { row = floor(y / b.w); dy = abs(fract(y / b.w + .5) - .5) * b.w; } else if (vIds.z > 10) { row = 40. + step(b.z, y); dy = abs(y - b.z); }
+    else { row = float(vIds.z * 2) + step(b.y, y) - step(y, b.x); dy = min(min(abs(y - b.x), abs(y - b.y)), abs(y - b.x - 3.8)); }
+    float open = (1. - seam(abs(fract(s + .5) - .5) * a.w, abs(dot(px.xz, a.xy)) + abs(dot(py.xz, a.xy)))) * (1. - seam(dy, abs(px.y) + abs(py.y)));
+    return mix(.15, 1., open) * (.987 + .026 * hash12(vec2(floor(s) + 64., row + float(i) * 50.))); }
+  return 1.;
+}
+#endif
+#else
+#define inWall(n) (n)
+#endif
+`;
+
 export const UBER_SURFACE = /* glsl */`
 flat in int vMat; flat in ivec4 vIds; flat in vec4 vInst; in vec3 vW; in vec3 vN; in vec2 vUv; in vec4 vCol; in vec3 vLoc; in float vInside;
 #if defined(INSTANCED) && QUALITY >= 1
@@ -35,32 +64,7 @@ struct Surf {
 };
 struct Tex { vec3 alb; vec2 dh; vec3 arh; };
 
-#if !defined(INSTANCED) && !defined(FOLIAGE)
-uniform vec4 uSeam[6]; // two clad walls: direction (world xz), - first joint, pitch · heights of two joints in every storey, on the roof, step on the ground floor · plane of the outer face
-/** The bevels beside the joints of a clad wall are 3 mm wide. Where they are smaller than the pixels they would show up as single bright and dark dots along every line: there they lie in the plane of the wall */
-vec3 inWall(vec3 Ng) {
-  float f = smoothstep(.006, .018, length(fwidth(vW))); if (f == 0. || (int(mt(4).y + .5) & F_SEAMS) == 0) return Ng;
-  for (int i = 2; i < 6; i += 3) { vec4 p = uSeam[i]; vec3 w = vec3(p.x, 0., p.y); if (abs(dot(vLoc, w) + p.z) < .008 && dot(Ng, w) > .6) return normalize(mix(Ng, w, f)); }
-  return Ng;
-}
-#ifndef PREPASS
-/** share of a pixel of f metres, d metres beside the middle of a joint, that the joint with its two bevels covers. Bright walls lose most of their contrast on the way to the screen: from the street the line is a third of a pixel wide, up to 24 mm; close by the model itself shows it */
-float seam(float d, float f) { float w = clamp(f * .36, .006, .024); return clamp((f + w) * .5 - d, 0., min(w, f)) / f * smoothstep(.008, .025, f); }
-/** Panels of a facade. The joints are 6 mm wide in the model, from the street a tenth of a pixel, which frame by frame is hit or missed and lost by the resolve: this is the grey line that remains of them. Every panel has its own tone, by a hair */
-float seams(vec3 Ng, vec3 px, vec3 py) {
-  for (int i = 0; i < 6; i += 3) { vec4 a = uSeam[i], b = uSeam[i + 1], p = uSeam[i + 2]; if (abs(dot(vLoc.xz, p.xy) + p.z) > .008 || dot(Ng.xz, p.xy) < .95) continue;
-    float s = (dot(vLoc.xz, a.xy) + a.z) / a.w, y = vLoc.y, dy, row; // row: number of the panel from the ground up
-    if (vIds.z < 1) { row = floor(y / b.w); dy = abs(fract(y / b.w + .5) - .5) * b.w; } else if (vIds.z > 10) { row = 40. + step(b.z, y); dy = abs(y - b.z); }
-    else { row = float(vIds.z * 2) + step(b.y, y) - step(y, b.x); dy = min(min(abs(y - b.x), abs(y - b.y)), abs(y - b.x - 3.8)); }
-    float open = (1. - seam(abs(fract(s + .5) - .5) * a.w, abs(dot(px.xz, a.xy)) + abs(dot(py.xz, a.xy)))) * (1. - seam(dy, abs(px.y) + abs(py.y)));
-    return mix(.15, 1., open) * (.987 + .026 * hash12(vec2(floor(s) + 64., row + float(i) * 50.))); }
-  return 1.;
-}
-#endif
-#else
-#define inWall(n) (n)
-#endif
-
+${SEAMS}
 /** slope of a normal map: x, y, z, or x and y alone with blue 0 (smaller files) */
 vec2 slopeOf(vec3 t) { vec2 n = t.xy * 2. - 1.; return n / max(t.z < .25 ? sqrt(max(1. - dot(n, n), 0.)) : t.z * 2. - 1., .12); }
 Tex texGrad(float l, vec2 uv, vec2 dx, vec2 dy) { return Tex(textureGrad(uAlbedoArr, vec3(uv, l), dx, dy).rgb, slopeOf(textureGrad(uNormalArr, vec3(uv, l), dx, dy).xyz), textureGrad(uArhArr, vec3(uv, l), dx, dy).rgb); }

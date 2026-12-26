@@ -36,11 +36,6 @@ function passArrayF32ToWasm0(arg, malloc) {
     return ptr;
 }
 
-function getArrayF32FromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
-}
-
 let cachedUint32ArrayMemory0 = null;
 
 function getUint32ArrayMemory0() {
@@ -60,6 +55,32 @@ function passArray32ToWasm0(arg, malloc) {
 function getArrayU32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+/**
+ * A coarser copy of a mesh (slim.rs). Result: vertices, triangles, then per vertex the one of the mesh whose attributes it has, places (bits of x y z), corners of the triangles
+ * @param {Float32Array} p
+ * @param {Uint32Array} tri
+ * @param {Float32Array} uv
+ * @param {number} error
+ * @param {number} tiny
+ * @returns {Uint32Array}
+ */
+export function slim(p, tri, uv, error, tiny) {
+    const ptr0 = passArrayF32ToWasm0(p, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray32ToWasm0(tri, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF32ToWasm0(uv, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.slim(ptr0, len0, ptr1, len1, ptr2, len2, error, tiny);
+    var v4 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v4;
+}
+
+function getArrayF32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
 }
 
 let cachedUint16ArrayMemory0 = null;

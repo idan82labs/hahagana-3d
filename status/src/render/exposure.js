@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { COMMON } from './glsl/common.glsl.js';
+import { lite } from '../core/quality.js';
 
 const W = 64, H = 36, N = W * H, BINS = 96, L0 = -16, L1 = 16; // log2 knits covered by the packing
 const GRID = /* glsl */`${COMMON} uniform sampler2D uSrc; in vec2 vUv; layout(location=0) out vec4 o;
@@ -19,10 +20,13 @@ void main() {
 /** Is a point in the room (true) or part of the view outside, seen from the floor the camera stands on? uHull: that floor as half planes, its outline a little wider; uNotch: two pockets of it that are open air (balconies, inner corner of the wing), three half planes each, w = distance of the eye from the plane: what is seen through one of them is outside. uPull: gain that holds the view through the windows
  *  back while the camera is in a room, else 1. In afterPrepass it is the gain in the last resolved picture, from afterOpaque on that of this frame: rays that reuse the last picture divide by it where !here(point),
  *  passes that add light to something outside multiply by it */
-export const BEYOND = /* glsl */`uniform vec3 uHull[8]; uniform vec4 uNotch[6]; uniform float uPull;
+export const BEYOND = /* glsl */`uniform vec3 uHull[8]; uniform vec4 uNotch[6], uPane; uniform float uPull;
 bool pocket(int k, vec2 p) { float t0 = 0., t1 = 1.; for (int i = k; i < k + 3; i++) { vec4 v = uNotch[i]; float b = dot(v.xy, p) - v.z; if (v.w <= 0. && b <= 0.) return false; if (v.w < 0.) t0 = max(t0, v.w / (v.w - b)); else if (b < 0.) t1 = min(t1, v.w / (v.w - b)); } return t0 < t1; }
 bool here(vec3 w) { for (int i = 0; i < 8; i++) if (dot(uHull[i].xy, w.xz) > uHull[i].z) return false; return !pocket(0, w.xz) && !pocket(3, w.xz); }`;
 G.uHull ??= { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 1e9)) }; G.uNotch ??= { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 1, -1)) }; G.uPull ??= { value: 1 };
+/** phones: rgb what lies behind a pane is multiplied by (its tint, seen from a room also uPull), w 1: the eye is in the open and the rooms lie behind the panes, 0: it is in a room and the world outside does */ G.uPane ??= { value: new THREE.Vector4(1, 1, 1, 1) };
+/** for shaders of things that are never in a room (far view, sky): on phones they do that themselves, on computers a pass over the picture does (their output is called o) */
+export const held = text => (lite ? `${text.replace(/void main\(\)/, 'uniform vec4 uPane; void heldMain()')}\nvoid main() { heldMain(); if (uPane.w < .5) o.rgb *= uPane.rgb; }` : text);
 /** 1 where the depth buffer holds the view outside */
 const VIEW = /* glsl */`${BEYOND} float beyond(vec2 uv) { float d = textureLod(uSceneDepth, uv, 0.).r; return isSkyDepth(d) || !here(worldFromDepth(uv, d)) ? 1. : 0.; }`;
 
@@ -48,7 +52,9 @@ export function createExposure(gfx) {
     resize() {}, /** the light itself was changed by the user: adapt fast for a moment */ hurry() { rush = 1; },
     /** pulled: gain that the view through the windows already has in this picture; it is metered as it was */
     render(src, dt, first, pulled = 1) {
-      lift = -Math.log2(pulled) * BINS / (L1 - L0); mat.uniforms.uSrc.value = src.texture; mat.uniformsNeedUpdate = true; gfx.draw(mat, grid); const sync = first || ctx.deterministic || ev === null;
+      const fresh = first || ctx.deterministic || ev === null, sync = fresh && !ctx.wg; if (lite && !sync) { age++; if (fresh && ctx.wg) { snap = true; if (asked < 0) age = 99; } // WebGPU never waits: the table of the hour until the first answer arrives, then its value at once
+        if (asked < 0 && age >= (rush > 0 ? 5 : self.calm ? 45 : 15)) { look(src, pulled); s0.buf ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s0.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, px.byteLength, gl.STREAM_READ); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); asked = 0; } adapt(dt, false); return; }
+      look(src, pulled); asked = -1; age = 0;
       if (sync) { gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); drop(); digest(); adapt(dt, true); }
       else {
         const s = ring[head]; if (!s.sync) { s.buf ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, px.byteLength, gl.STREAM_READ); /* orphan: keeps Chrome's read-back shadow copy valid */ gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); s.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); head = (head + 1) % 3; }
@@ -56,13 +62,18 @@ export function createExposure(gfx) {
         adapt(dt, false);
       }
     },
-    lost() { for (const s of ring) s.buf = s.sync = null; grid.dispose(); ev = null; },
+    /** phones, at the very beginning of a frame: fetches the light that was measured four frames ago. There, every question to the graphics card makes the page wait for the graphics process until that has done everything asked for before; so
+     *  the light is measured a few times a second, and asked for when it has long been ready and nothing else is under way */
+    fetch() { if (asked < 0 || (ctx.wg ? !gl.arrived(s0.buf) : ++asked < 4)) return; asked = -1; age = 0; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s0.buf); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); digest(); if (snap) { snap = false; adapt(0, true); } }, /** the view rests: look less often */ calm: false,
+    lost() { asked = -1; for (const s of ring) s.buf = s.sync = null; grid.dispose(); ev = null; },
   };
-  const fixed = ctx.params?.get('exposure'); // ?exposure=<EV>
+  const fixed = ctx.params?.get('exposure'), s0 = ring[0], eye = new Float64Array(16), lens = new Float64Array(16); let asked = -1, age = 0, snap = false; // ?exposure=<EV>; asked: frames since the light was asked for, -1 = nothing is under way
+  /** draws the grid, and remembers from where */
+  function look(src, pulled) { lift = -Math.log2(pulled) * BINS / (L1 - L0); mat.uniforms.uSrc.value = src.texture; mat.uniformsNeedUpdate = true; gfx.draw(mat, grid); const c = ctx.camera; if (c) { eye.set(c.matrixWorld.elements); lens.set(c.projectionMatrix.elements); } }
   const drop = () => { for (const s of ring) if (s.sync) { gl.deleteSync(s.sync); s.sync = null; } };
   function zPercentile(n) { let a = 0; for (let b = 0; b < 168; b++) { a += zHist[b]; if (a > n) return Math.pow(2, b / 8) / 32; } return 1e4; }
   function digest() {
-    hist.fill(0); zHist.fill(0); let out = 0, all = 0, sum = 0, nz = 0, zf = 0; seen++; const S = self.settings, room = indoors(), white = ctx.pipeline?.grade?.white, away = 1 + (S.outside - 1) * room, cam = ctx.camera, V = room > 0 && cam ? cam.matrixWorld.elements : null, Q = V && cam.projectionMatrix.elements;
+    hist.fill(0); zHist.fill(0); let out = 0, all = 0, sum = 0, nz = 0, zf = 0; seen++; const S = self.settings, room = indoors(), white = ctx.pipeline?.grade?.white, away = 1 + (S.outside - 1) * room, V = room > 0 && ctx.camera ? (lite ? eye : ctx.camera.matrixWorld.elements) : null, Q = V && (lite ? lens : ctx.camera.projectionMatrix.elements);
     for (let i = 0; i < N; i++) {
       let l = (px[i * 4] * 256 + px[i * 4 + 1]) / 65535 * BINS; const e = (px[i * 4 + 2] * 256 + px[i * 4 + 3]) / 65535 * 21, z = Math.pow(2, e) / 32; let w = weight[i]; all += w; if (V) { const X = (((i % W) + .5) / W * 2 - 1 + Q[8]) / Q[0], Y = ((Math.floor(i / W) + .5) / H * 2 - 1 + Q[9]) / Q[5]; if (white.beyond(V[12] + z * (X * V[0] + Y * V[4] - V[8]), V[14] + z * (X * V[2] + Y * V[6] - V[10]))) { out += w; w *= away; l += lift; } } hist[Math.min(BINS - 1, l | 0)] += w; sum += w; depth[i] = z; if (z < 4e4) { nz++; zHist[Math.min(167, e * 8 | 0)]++; if (z > zf) zf = z; } // 1/8 stop bins
     }
@@ -136,8 +147,8 @@ export function createLocalExposure(gfx) {
         if (uRange.z > 0.) { float e = .18 * t / (1. - t), u = e / (e + 1.); r += vec4(u, c.a, u * u, u * c.a) * k; } else if (uBurn.w > 0.) { float g = hold(log2(.18 * t / (1. - t))); r.xz += vec2(g, g * g) * k; } }
       vec2 q = line(r); if (uRange.z <= 0.) { float v = max(r.z - r.x * r.x, 0.); q.x = (v - uRaise * .02) / (v + .02); q.y = r.x * (1. - q.x); } // mean of the region where it is flat (its texture raised by uRaise), the pixel's own value at an edge
       o = vec4(line(s), q); }`, { uTone: { value: null }, uAcc: { value: null }, uRange: range, uBurn: burnt, uRaise: { value: 0 } }); model.blendSrc = THREE.ConstantAlphaFactor; model.blendDst = THREE.OneMinusConstantAlphaFactor;
-  let tones = null, acc = [], ab = null;
-  const free = () => { tones?.dispose(); ab?.dispose(); for (const t of acc) t.dispose(); tones = ab = null; acc = []; };
+  let tones = null, acc = [], ab = null, turn = 0;
+  const free = () => { self.result = null; tones?.dispose(); ab?.dispose(); for (const t of acc) t.dispose(); tones = ab = null; acc = []; };
   const mips = tex => { const t = renderer.properties.get(tex).__webglTexture; if (!t) return; renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); };
   const self = {
     /** in the open: how far shadows may be opened / highlights held back, in stops, under a high sun (the shade stays deep) and in the evening; fixed = the same for both, [0, 0] = off */ day: [.2, 1], dusk: [.7, 1], fixed: null, /** what holds in this frame */ range: [.7, 1],
@@ -157,8 +168,8 @@ export function createLocalExposure(gfx) {
     /** still: frames the view has rested; the model is averaged over them, because depth and picture are sampled at other points every frame. pulled: the picture already has the gain */
     render(src, exposure, still, pulled) {
       const high = gfx.ctx.pipeline?.grade?.high ?? 0, R = self.range; for (let i = 0; i < 2; i++) R[i] = self.fixed ? self.fixed[i] : self.dusk[i] + (self.day[i] - self.dusk[i]) * high; const [s, h] = R; let n = gfx.ctx.pipeline?.grade?.white?.inside ?? 0; n = n < .001 ? 0 : n > .999 ? 1 : n; const [from, slope, most, raise] = self.burn, on = n > 0 && pulled && slope > 0 && tones; burnt.value.set(Math.log2(from), slope, most, on ? 1 : 0); model.uniforms.uRaise.value = raise / Math.max(slope, .01);
-      self.result = null; self.state.set(n, pulled || !n ? 0 : self.stops(exposure) / n, 0, 0); if (!(s > 0 || h > 0) || !tones || (n === 1 && pulled && !on)) return;
-      range.value.set(s, h, pulled ? 0 : n, 0);
+      const was = self.result, rest = lite && was && still > 0 ? (still > 40 ? 8 : 2) : lite && was ? 2 : 1; self.result = null; self.state.set(n, pulled || !n ? 0 : self.stops(exposure) / n, 0, 0); if (!(s > 0 || h > 0) || !tones || (n === 1 && pulled && !on)) return;
+      range.value.set(s, h, pulled ? 0 : n, 0); if (rest > 1 && ++turn % rest) { self.result = was; return; } // phones: every second frame, at rest every eighth
       base.uniforms.uSrc.value = src.texture; base.uniforms.uPx.value.set(.25 / tones.width, .25 / tones.height); base.uniformsNeedUpdate = true; gfx.draw(base, tones); const u = fuse.uniforms; u.uTone.value = model.uniforms.uTone.value = tones.textures[0]; u.uWeight.value = tones.textures[1];
       if (n < 1) { mips(tones.textures[0]); mips(tones.textures[1]); for (let i = N; i >= 0; i--) { u.uLevel.value = i; u.uAcc.value = acc[Math.min(N, i + 1)].texture; if (i === N) u.uAcc.value = ab.texture; fuse.uniformsNeedUpdate = true; gfx.draw(fuse, acc[i]); } }
       const k = Math.max(1 / (still + 1), n < 1 ? .25 : .04 /* in the open cars drive past: their brightness must not stay behind on the road */); model.blending = k < 1 ? THREE.CustomBlending : THREE.NoBlending; model.blendAlpha = k; model.uniforms.uAcc.value = acc[0].texture; model.uniformsNeedUpdate = true; gfx.draw(model, ab); self.result = ab.texture;
