@@ -1,6 +1,6 @@
 // Goes into the page in place of the counters (measure.mjs --mac --spy triage.js --walk walk_none.json): what does every part of the page cost in Safari? The page opens again and again, each time without one of its parts and in a process of its own,
 // and the system says how much it holds.
-// list=all;without:people;without:far;…   one entry per start: parameters that change against the address (name:value, several with , and lists with ~); `all` changes nothing   storey=L07: that storey open, too   steps=1: also while the first page starts, every second
+// list=all;without:people;without:far;…   one entry per start: parameters that change against the address (name:value, several with , and lists with ~); `all` changes nothing   storey=L07: that storey open, too   steps=1: also while the first page starts, every second. For the first page the rig also lists the pieces of its memory by size
 // The difference between two rows is what the part takes: `graphics` on the graphics card, `malloc` in the memory of the scripts
 (() => {
   const Q = new URLSearchParams(location.search), nap = ms => new Promise(r => setTimeout(r, ms)), as = (Q.get('as') || '402x714x3').split('x').map(Number), list = (Q.get('list') || 'all;without:people;without:far;without:site;without:interiors').split(';'), at = +(Q.get('at') || 0), name = list[at]; let line = 0, over = false; const errors = [], step = `${String(at + 1).padStart(2, '0')} ${name}`;
@@ -13,7 +13,7 @@
     for (const t = performance.now(); !window.__READY && !window.__FATAL && performance.now() - t < 60e3;) await nap(300); const c = window.__STATUS, P = c?.pipeline, calm = async s => { for (let k = 0, i = 0; k < 10 && i < 150; i++) { await nap(200); k = c.assets.pending === 0 && !(P?.gate?.stats.waiting > 0) && !c.nav?.moving ? k + 1 : 0; } await nap(s * 1000); };
     say('ready', { seconds: +(performance.now() / 1000).toFixed(1), canvas: `${c.canvas.width}x${c.canvas.height}`, tier: c.quality.name, textures: c.quality.texSize, broke: c.broke, parts: Object.keys(c.modules).join(' ') }); await calm(4); await foot('first picture');
     if (Q.has('storey') && c.modules.building) { c.store.set({ level: Q.get('storey'), cutaway: Q.get('storey') }); await calm(4); await foot('storey open'); }
-    if (!at) { await post('/pressure', {}); await nap(3000); await foot('after the system has asked for memory'); await nap(6000); await foot('and 6 s later'); }
+    if (!at) { await post('/heap', { name: step }); await post('/pressure', {}); await nap(3000); await foot('after the system has asked for memory'); await nap(6000); await foot('and 6 s later'); }
     if (at + 1 >= list.length) { say('END', 1); return; } const p = new URLSearchParams(Q.get('first') || Q); p.set('first', Q.get('first') || String(Q)); p.set('at', at + 1); p.set('list', list.join(';')); const next = list[at + 1];
     if (next !== 'all') for (const e of next.split(',')) { const [k, v = '1'] = e.split(':'); p.set(k, v.replaceAll('~', ',')); } await post('/open', { url: `${location.pathname}?${p}` }); over = true; location.replace('about:blank'); // gives everything back, the next page is in a tab of its own
   } catch (e) { say('FAILED', String(e.stack || e).slice(0, 900)); say('END', 1); } });

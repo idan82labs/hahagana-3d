@@ -1,6 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 41, 26 December 2026: what takes the memory? The page of a phone in Safari, each time without one of its parts and in a process of its own (triage.js), and once a second while it starts.
-# Then the visitor who taps storeys and goes into their offices again (visit.js, his way through the interface repaired): in the simulated iPhone and in Safari, in a hurry, without a limit.
-what the parts take | storey=L07&steps=1&list=all;without:people;without:far;without:site;without:interiors;without:building~site~people~far~interiors;all | --mac --spy triage.js --walk walk_none.json --seconds 600 --limit 600 | macos-26
-visitor in the simulated iPhone | hurry=1&laps=L07,L03,L09,L05 | --spy sim.js,visit.js --walk walk_none.json --seconds 780 --limit 780 | macos-26
-visitor in a hurry | hurry=1&laps=L07,L03,L09,L05,L10,L02,L08,L04,L06 | --mac --spy visit.js --walk walk_none.json --seconds 600 --limit 600 | macos-26
+# round 42, 26 December 2026: the same question as round 41 (what takes the memory?) for the case that no Mac with macOS 26 gets free, with a list of the pieces by size
+what the parts take | storey=L07&steps=1&list=all;without:people;without:far;without:site;without:interiors;without:building~site~people~far~interiors;all | --mac --spy triage.js --walk walk_none.json --seconds 600 --limit 600 | macos-15
+what the parts take, 26 | storey=L07&steps=1&list=all;without:people;without:far;without:site;without:interiors;without:building~site~people~far~interiors;all | --mac --spy triage.js --walk walk_none.json --seconds 600 --limit 600 | macos-26
