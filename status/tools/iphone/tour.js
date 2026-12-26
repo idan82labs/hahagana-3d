@@ -3,7 +3,8 @@
 // Parameters: views=dusk,lobby   rest=3: seconds before the picture   rayparts=1: the live rays say how long each of their passes takes and give nothing up to save time
 // trace=1: what every frame of a view has done, the first 45 and the last 45, and the last ten whenever fewer than 15 pictures a second are drawn (columns: TRACE)
 // steps=2: in every view the ladder (core/climb.js) is sent to its lowest rung so many times and climbs up again by itself   hands=low,ultra,auto: in every view the quality is picked by hand, one after the other
-// old=1: the picture is taken with a copy of the canvas into a 2D canvas, as cover() in core/climb.js does it
+// old=1: the picture is taken with a copy of the canvas into a 2D canvas, as cover() in core/climb.js does it: in Safari on these Macs one picture a second is all that comes after it, and the second copy costs the 3D view (round 21)
+// save=1: after the picture the canvas is also saved as the button of the page does it (ui/tools.js)   Pictures a second: calls of pipeline.render, not three.js' own count, which goes up several times per picture
 // levels=1 with --spy jpeg.js,levels.js,tour.js: reads the levels of the material textures back when all views are through (levels.js)
 // next=ladder:0;old:1;views:dusk,day (several): when the views are through the page opens once more with these parameters changed (`name:` takes one away)   once=1: every visit begins with an empty memory, and where one breaks off or loses its
 // 3D view the next one on the list follows; without it the page starts again and the tour with it
@@ -16,12 +17,12 @@
       const to = later(), tell = o => { const x = new XMLHttpRequest(); x.open('POST', '/value', false); x.send(JSON.stringify(o)); }; tell({ [`BROKE OFF during ${was.step}`]: here }); if (to) location.replace(to); else tell({ 'after all visits END': 1 }); return; }
     localStorage.clear();
   }
-  const errors = []; let step = '', lost = 0, line = 0, pace = [0, 0], waits = 0, worst = ['', 0], rows = null, from = 0; const at = s => { step = s; if (once) sessionStorage.setItem('tour', JSON.stringify({ at: here, step: s })); }; at('start');
+  const errors = []; let step = '', lost = 0, line = 0, pace = [0, 0], waits = 0, worst = ['', 0], rows = null, from = 0, pics = 0; const at = s => { step = s; if (once) sessionStorage.setItem('tour', JSON.stringify({ at: here, step: s })); }; at('start');
   addEventListener('error', e => errors.push(String(e.message).slice(0, 300))); addEventListener('unhandledrejection', e => errors.push(String(e.reason).slice(0, 300))); addEventListener('webglcontextlost', () => { lost++; say('3D VIEW LOST during', step); }, true);
   const post = (to, o) => fetch(to, { method: 'POST', body: JSON.stringify(o) }).catch(() => {}), say = (k, v) => post('/value', { [`${String(++line).padStart(3, '0')} ${k}`]: typeof v === 'object' ? JSON.stringify(v) : v });
   const told = (name, l) => { for (let i = 0, k = 1; i < l.length; k++) { let s = l[i++]; while (i < l.length && s.length + l[i].length < 880) s += '|' + l[i++]; say(`${name} ${k}`, s); } }; // a value has 900 letters
   setInterval(() => {
-    const S = window.__STATUS, F = S?.renderer?.info.render.frame || 0, now = performance.now(), fps = (F - pace[0]) / (now - pace[1]) * 1000; pace = [F, now]; if (rows?.length > 20 && fps < 15) told(`${step} slow`, rows.slice(-10));
+    const S = window.__STATUS, now = performance.now(), fps = (pics - pace[0]) / (now - pace[1]) * 1000; pace = [pics, now]; if (rows?.length > 20 && fps < 15) told(`${step} slow`, rows.slice(-10));
     post('/log', { t: Math.round(now / 100) / 10, tier: S?.quality?.name, canvas: S ? S.canvas.width + 'x' + S.canvas.height : '', ready: !!window.__READY, still: S?.pipeline?.stats?.still, open: S?.assets?.pending, step: `${step} | ${S?.ladder?.rung?.id || 'no ladder'}, ${fps.toFixed(0)} pictures a second, longest question ${worst.join(' ')} ms`, lost, errors: errors.splice(0), problems: (window.__PROBLEMS || []).map(s => s.slice(0, 500)) }); }, 2000);
   const VIEWS = {
     dusk: { shot: 'dusk_corner', time: 19.45 }, day: { eye: [-12, -20, 1.7], look: [2, -.5, 5.2], fov: 34, time: 15.5 }, street: { shot: 'street_day', time: 15.5 }, night: { time: 20.4, eye: [-26, -34, 1.7], look: [2, -4, 6], fov: 50 }, entrance: { shot: 'entrance', time: 19.35 }, cafe: { shot: 'cafe', time: 19.3 }, rear: { shot: 'rear', time: 10.5 }, roof: { shot: 'roof_terrace', time: 18.9 },
@@ -31,6 +32,7 @@
   addEventListener('load', async () => { try {
     while (!window.__READY) await nap(300); const c = window.__STATUS, P = c.pipeline, wg = c.wg, info = c.renderer.info, gl = c.renderer.getContext(), ladder = c.ladder?.on ? c.ladder : null; if (wg?.rays && Q.has('rayparts')) wg.rays.budget = 1e9;
     say('ready', { seconds: +(performance.now() / 1000).toFixed(1), way: wg ? 'WebGPU' : 'WebGL', canvas: `${c.canvas.width}x${c.canvas.height}`, rungs: ladder?.list.map(r => r.id).join(' '), page: here, agent: navigator.userAgent });
+    { const draw = P.render; P.render = function () { pics++; return draw.apply(this, arguments); }; }
     // questions that the page waits for (in Safari until another process has done everything it was sent before)
     if (!wg) for (const k of ['getError', 'readPixels', 'getBufferSubData', 'getProgramParameter', 'getProgramInfoLog', 'clientWaitSync', 'getSyncParameter', 'checkFramebufferStatus', 'finish', 'getParameter']) { const ask = gl[k]; if (typeof ask === 'function') gl[k] = function () { const t = performance.now(); try { return ask.apply(gl, arguments); } finally { const d = performance.now() - t; waits += d; if (d > worst[1]) worst = [k, Math.round(d)]; } }; }
     if (Q.has('trace')) {
@@ -44,11 +46,12 @@
       const v = VIEWS[n], t0 = from = performance.now(); if (!v) continue; at(n); ups.length = 0; if (Q.has('trace')) rows = []; c.store.set({ level: v.open || null, cutaway: v.open || null, weather: 'clear', time: v.time, ...v.set }); if (v.shot) c.nav.goShot(v.shot, { instant: true }); if (v.eye) c.nav.setPose({ eye: v.eye, look: v.look, fov: v.fov, ...(v.level ? { mode: 'walk', level: v.level } : {}) }); if (v.office) c.nav.enterOffice(v.office);
       let late = 0; for (let k = 0, i = 0; k < 8 && i < 400; i++) { await nap(200); k = c.assets.pending === 0 && !(P.gate?.stats.waiting > 0) && !c.nav.moving ? k + 1 : 0; late = i; } const came = Math.round(performance.now() - t0); await nap(1000 * +(Q.get('rest') || 3));
       if (ladder) { for (let i = 0; i < +(Q.get('steps') || 0); i++) { at(`${n}, down ${i + 1}`); await down(6e4); at(`${n}, up ${i + 1}`); await top(12e3); } for (const q of (Q.get('hands') || '').split(',').filter(Boolean)) { at(`${n}, ${q} by hand`); c.store.set({ quality: q }); await top(6000); } }
-      const f = info.render.frame, t = performance.now(); await nap(1500); const fps = (info.render.frame - f) / (performance.now() - t) * 1000; if (rows) { const l = rows; rows = null; told(n + ' frames', l.length > 90 ? [...l.slice(0, 45), '...', ...l.slice(-45)] : l); }
+      /** pictures a second in the next ms */ const speed = async ms => { const f = pics, t = performance.now(); await nap(ms); return (pics - f) / (performance.now() - t) * 1000; }, fps = await speed(1500); if (rows) { const l = rows; rows = null; told(n + ' frames', l.length > 90 ? [...l.slice(0, 45), '...', ...l.slice(-45)] : l); }
       if (ups.length) say(n + ' rungs', ups.join(', ')); say(n, { came, waited: late < 399, fps: +fps.toFixed(1), card: wg && +wg.ms.toFixed(1), drawn: `${P.targets.hdr?.width}x${P.targets.hdr?.height}`, still: P.stats.still, draws: info.render.calls, triangles: info.render.triangles, rung: ladder?.rung.id, longest: worst.join(' '), lost, held: P.stats.held, gate: P.gate?.stats, ...(wg ? { late: wg.stats.late, missing: wg.stats.missing.map(m => m.name), rays: wg.rays && { ...wg.rays.stats, level: wg.rays.level, shed: wg.rays.shed, scale: wg.rays.scale } } : {}) });
       at(n + ', picture'); await nap(50); const p0 = performance.now(), since = t => Math.round(performance.now() - t);
       if (Q.has('old')) { P.render(1 / 60, c); wg?.submit(); const k = document.createElement('canvas'), s = Math.min(1, 1300 / c.canvas.height); k.width = Math.round(c.canvas.width * s); k.height = Math.round(c.canvas.height * s); k.getContext('2d').drawImage(c.canvas, 0, 0, k.width, k.height); const copy = since(p0), p1 = performance.now(), jpeg = k.toDataURL('image/jpeg', .82); say(n + ' picture', `copy ${copy} ms, reading ${since(p1)} ms, ${jpeg.length} letters`); await post('/picture', { name: n, jpeg }); }
       else { await shot(c, n); say(n + ' picture', `${since(p0)} ms`); }
+      if (Q.has('save')) { at(n + ', saving'); const p1 = performance.now(); P.render(0, c); const b = await Promise.race([new Promise(r => c.canvas.toBlob(r, 'image/png')), nap(2e4)]); say(n + ' saved', b ? `${b.size} bytes after ${since(p1)} ms` : `nothing after ${since(p1)} ms`); } if (Q.has('old') || Q.has('save')) say(n + ' after the copy', `${(await speed(2000)).toFixed(1)} pictures a second`);
       if (wg && self.levels && Q.get('levels') === n) await levels(c, say, n); // levels=VIEW: also after this view
     }
     if (wg && self.levels && Q.has('levels')) { at('levels'); await repair(c, say, await levels(c, say, 'end')); }

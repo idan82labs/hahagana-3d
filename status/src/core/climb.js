@@ -76,7 +76,8 @@ export function createClimb({ store, renderer, wg = null, broke = 0, params: Q, 
     try { const c = document.createElement('canvas'), r = canvas.getBoundingClientRect(); c.width = canvas.width; c.height = canvas.height; c.getContext('2d').drawImage(canvas, 0, 0); c.setAttribute('aria-hidden', 'true'); c.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;pointer-events:none;opacity:1`; lift(0); canvas.after(c); veil = { c, n: 0, t: now() }; } catch { veil = null; } }
   const lift = ms => { if (!veil) return; const { c } = veil; veil = null; if (!ms) { c.remove(); return; } c.style.transition = `opacity ${ms}ms ease`; c.style.opacity = '0'; setTimeout(() => c.remove(), ms + 60); };
 
-  /** is there a picture worth keeping? Not on phones, and not in Safari until it is known whether it can stand a copy of its canvas: there the change comes at rest, too, but without a picture over it. ?cover=1 | 0 for tests */
+  /** is there a picture worth keeping? Never on phones and in Safari: once its canvas had been copied, one picture a second was all that came, and the next copy hung for 15 s, which costs the 3D view (Safari 27.2 on GitHub's Macs, 26 December
+   *  2026, with and without the ladder). There the change comes at rest, too, but without a picture over it. ?cover=1 | 0 for tests */
   const may = Q.has('cover') ? Q.get('cover') !== '0' : !snug && !wg && !lean && !webkit, covers = () => may && shown && size.state.calm >= REST && !document.hidden;
   /** can the rung that waits come in? One that was picked by hand has to wait for its shaders */ const ready = () => { const c = code(ladder.list[next].tier); if (c === code(rung.tier) || !until || now() > until || shaders(c)) return true; ladder.clear(300); return false; };
 

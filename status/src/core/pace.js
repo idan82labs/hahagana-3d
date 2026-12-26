@@ -1,5 +1,5 @@
 // Phones and Safari: a page can order pictures faster than the graphics card draws them, and nobody holds it up. The orders pile up on the other side, every touch is answered seconds later, to core/climb.js a slow phone looks fast, and the first
-// question that needs an answer from the card (render/exposure.js asks for the light a few times a second) waits until all of them are drawn: up to 30 s were seen. After 15 s Safari takes the 3D view away.
+// question that needs an answer from the card (render/exposure.js asks for the light a few times a second) waits until all of them are drawn: up to 30 s in Chromium with software graphics. After 15 s Safari would take the 3D view away. (On GitHub's Macs nothing piled up in Safari, with or without this: it is a precaution.)
 // So marks (fences) go along with the pictures, and the next one is only ordered when the card has come near enough. Other browsers on computers hold their pages up themselves. ?pace=0 | 1 for tests
 const STUCK = 10e3 /* ms: a mark that does not come back must not stop the picture for good; one more picture for a card that is only busy would be worse */;
 

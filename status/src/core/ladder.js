@@ -38,7 +38,8 @@ const PAIR = { low: 2.6, medium: 5, high: 10, ultra: 20 };
 const FINE = { lod: 1, foliage: 1 }, FINEST = { ...FINE, shadow: 2048, px: 3.3 };
 const PHONE = [['low1', 'low', .6, 1, -1], ['low2', 'low', .75, 1, -1], ['medium1', 'medium', 1, .85, 1], ['medium2', 'medium', 1, 1, 1], ['high1', 'medium', 1, 1, 2, FINE], ['ultra1', 'medium', 1, 1, 3, FINEST], ['ultra2', 'medium', 1, 1, 4, FINEST]];
 const PHONE_HAND = { medium: [['medium-2', 'medium', .6, 1, -1], ['medium-1', 'medium', .75, 1, -1]] }; PHONE_HAND.high = PHONE_HAND.ultra = PHONE_HAND.medium;
-/** Phones that draw with WebGL, until it is known why Safari lost the 3D view with the rungs above (December 2026): one canvas, one set of lists, models and shadows, only the share of the pixels that is drawn changes. `full` (?ladder=all) brings
+/** Phones that draw with WebGL: one canvas, one set of lists, models and shadows, only the share of the pixels that is drawn changes. Made while nobody knew why Safari lost the 3D view with the rungs above; it was the copy of the canvas that lay
+ *  over the change (cover() in climb.js), and without that all of them held there, too (GitHub's Mac, 26 December 2026). `full` (?ladder=all) brings
  *  the others back for tests */
 const PLAIN = { auto: [['low1', 'medium', 1, .55, -1], ['low2', 'medium', 1, .7, -1], ['medium1', 'medium', 1, .85, -1], ['medium2', 'medium', 1, 1, -1]], low: [['low-1', 'low', .75, .6, -1], ['low1', 'low', .75, .8, -1], ['low2', 'low', .75, 1, -1]] };
 PLAIN.medium = PLAIN.high = PLAIN.ultra = PLAIN.auto.map(([id, ...r]) => [id === 'low1' ? 'medium-2' : id === 'low2' ? 'medium-1' : id, ...r]);
@@ -56,7 +57,7 @@ export function rungs({ tiers, screen = 2, ratio = 1, rays = 'auto', hand = null
   if (lean) {
     const has = PHONE.filter(r => tiers[r[1]] && (extras || rank(groupOf(r[0])) < 2) && (live || r[0] !== 'ultra2')), top = has.at(-1), own = hand && has.filter(r => groupOf(r[0]) === hand), plain = !live && !full, l = plain ? PLAIN[tiers.medium ? hand || 'auto' : 'low'] : !hand ? has : own.length ? [...(PHONE_HAND[hand] || []).map(r => [...r.slice(0, 5), own[0][5]]), ...own] : has.filter(r => groupOf(r[0]) === groupOf(top[0]));
     for (const [id, tier, wide, share, level, more] of l) {
-      const group = groupOf(id), px = Math.min(more?.px || (tier === 'low' && tiers.medium ? tiers.medium.px : tiers[tier].px), screen * wide * wide), C = Math.min(px, screen), c = lite ? SHORT : { still: COST.still, drawn: COST.drawn[tier], screen: COST.screen }, seen = live && rays !== 'off' ? level : -1, cost = c.still[plain ? tier : group] + C * share * share * (c.drawn + (seen < 0 ? 0 : SHORT.live * SHORT.levels[seen])) + C * c.screen;
+      const group = groupOf(id), px = Math.min(Math.max(more?.px || 0, tier === 'low' && tiers.medium ? tiers.medium.px : tiers[tier].px), screen * wide * wide), C = Math.min(px, screen), c = lite ? SHORT : { still: COST.still, drawn: COST.drawn[tier], screen: COST.screen }, seen = live && rays !== 'off' ? level : -1, cost = c.still[plain ? tier : group] + C * share * share * (c.drawn + (seen < 0 ? 0 : SHORT.live * SHORT.levels[seen])) + C * c.screen;
       all.push({ id, group, tier, move: share, rest: share, rays: [-1, -1], gather: false, half: false, paths: false, set: { ...more, px }, extra: { rays: seen }, cost: [cost, cost] }); }
   } else {
     const own = hand && [...(HAND[hand] || []), ...DESK.filter(r => groupOf(r[0]) === hand)], more = s => (s < 0 || rays === 'off' ? -1 : rays !== 'dense' ? s : s < 6 ? s + 2 : s < 9 ? s + 1 : s);
