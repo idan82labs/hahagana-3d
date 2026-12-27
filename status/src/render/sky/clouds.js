@@ -81,6 +81,7 @@ export function createClouds(renderer, U, { size = 2048, detail = 1, pair = fals
   const mt = pass('clouds', `${CLOUDS_GLSL}${HEMI_GLSL} layout(location=0) out vec4 o; uniform vec2 uGrid; void main() { vec2 p = floor(gl_FragCoord.xy) * uGrid.x + uGrid.y; o = clouds(hemiOctInv((p + .5) / ${size}.), fract(ign(p) + uJit)); }`, U, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ConstantAlphaFactor, blendDst: THREE.OneMinusConstantAlphaFactor });
   const mf = pass('clouds-fill', `layout(location=0) out vec4 o; in vec2 vUv; uniform sampler2D uTile; void main() { o = textureLod(uTile, vUv, 0.); }`, { uTile: { value: small.texture } });
   const ORDER = Array.from({ length: N * N }, (_, i) => { let r = 0; for (let b = 0; b < 6; b++) r |= (i >> b & 1) << (5 - b); return r; }), rect = (x, y, w, h) => { pano.scissor.set(x, y, w, h); };
+  if (pair) { rect(0, 0, 1, 1); draw(renderer, mf, pano); } // phones: its program is made now. The first use comes when the model is on show, and there the page would have to wait for everything that is being made at that time (1.1 s on a Mac)
   let n = 0, two = [small, next], shown = pano, cur = { ...WEATHER.clear }, goal = null, left = 0; // the look the sky changes to, and the share of the way that is left
   const api = {
     get texture() { return shown.texture; }, size, passes: [mt, mf], /** refinement finished since the last coarse() */ get sharp() { return n >= N * N; },

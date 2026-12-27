@@ -10,7 +10,7 @@ export function* rehearsal({ from, home, stand, pair, waiting = () => 0, most = 
   const dx = from.x - home[0], dz = from.z - home[1], r = Math.max(50, Math.min(140, Math.hypot(dx, dz))), a = Math.atan2(dz, dx), t0 = clock(), late = () => clock() - t0 > most;
   for (const [turn, h] of PLACES) {
     const b = a + turn * 2 * Math.PI, show = kind => { pair.part = kind; return kind; }; if (late()) break; stand([home[0] + Math.cos(b) * r, h, home[1] + Math.sin(b) * r], [home[0], h * .55, home[1]]);
-    yield show('quick'); yield show('quick'); /* what stands in the view (render/instancer.js) is known one picture later */ while (waiting() > 0 && !late()) yield show('quick'); if (!pair.first) yield show('full'); // a visit that begins with quick pictures alone has no others yet
+    yield show('quick'); yield show('quick'); /* what stands in the view (render/instancer.js) is known one picture later */ while (waiting() > 0 && !late()) yield show('quick'); if (!pair.short) yield show('full'); // a visit that begins with quick pictures alone has no others yet
   }
   stand(null); pair.part = ''; yield ''; yield ''; // the real view again, and once more: with everything that stands in it
 }

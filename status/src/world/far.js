@@ -8,7 +8,7 @@ import { cityGeometry } from './far_city.js';
 import { vehicles, parked, spread, createTraffic } from './far_vehicles.js';
 import { wedges } from './far_cull.js';
 import { createFarShadow } from './far_shadow.js';
-import { toCard } from '../render/card.js';
+import { carry, carryPicture } from '../render/card.js';
 import { free } from '../core/unpack.js';
 import * as S from './far_glsl.js';
 import { held } from '../render/exposure.js'; import { shown } from '../render/direct.js'; import { direct, lightest, tight } from '../core/quality.js';
@@ -89,9 +89,9 @@ export async function create(ctx) {
     const g = some(split, n), { aL: A, aH: H } = g.attributes; if (n > split) add('lamp', g, { cls: THREE.Points }).renderOrder = 5;
     if (traffic) traffic.lights = () => { const o = n0 + n1; for (let j = 0; j < n2; j++) { a[(o + j) * 4] = traffic.place[j * 4]; a[(o + j) * 4 + 1] = traffic.place[j * 4 + 1]; a[(o + j) * 4 + 2] = traffic.place[j * 4 + 2] + .7; h.set(traffic.head.subarray(j * 3, j * 3 + 3), (o + j) * 3); } A.clearUpdateRanges(); A.addUpdateRange((o - split) * 4, n2 * 4); A.needsUpdate = true; H.clearUpdateRanges(); H.addUpdateRange((o - split) * 3, n2 * 3); H.needsUpdate = true; }; }
   for (const p of parts) disposables.push(p.mesh.geometry);
-  function slim() { // phones: numbers go to the graphics card now and stay only there. Every geometry has to be there already: those of the shadows and mirrors share the arrays
-    if (!q.lean) return; const once = new Set(['ter', 'city', 'tree', 'car', 'wire']), gl = renderer.getContext(); for (const p of [...parts, ...twins]) if (once.has(p.kind)) toCard(gl, p.mesh.geometry); for (const m of shade.scene.children) toCard(gl, m.geometry);
-    for (const t of [fac, vis, lampTex]) if (t !== blank) { t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; renderer.initTexture(t); } let file = null; for (const k of Object.keys(D)) if (k !== 'meta' && !KEPT.test(k)) { file ??= D[k].buffer; delete D[k]; } free(file); /* all of it is on the graphics card or copied: 12 MB */
+  let over = !q.lean; async function slim() { // phones: numbers go to the graphics card now and stay only there, in pieces when the model is on show already (35 MB at once held up a picture for .4 s). Every geometry has to be there already: those of the shadows and mirrors share the arrays
+    if (!q.lean) return; const once = new Set(['ter', 'city', 'tree', 'car', 'wire']), gl = renderer.getContext(); for (const p of [...parts, ...twins]) if (once.has(p.kind)) await carry(gl, p.mesh.geometry); for (const m of shade.scene.children) await carry(gl, m.geometry);
+    for (const t of [fac, vis, lampTex]) if (t !== blank) { t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; await carryPicture(renderer, t); } let file = null; for (const k of Object.keys(D)) if (k !== 'meta' && !KEPT.test(k)) { file ??= D[k].buffer; delete D[k]; } free(file); /* all of it is on the graphics card or copied: 12 MB */ over = true;
   }
 
   // --- what throws shadows on the open country
@@ -114,7 +114,7 @@ export async function create(ctx) {
   // computers: the programs of all this are made before anything is drawn with them, one of each kind (render/pipeline.js, ahead). Three sets: in the view, in what the cars write ahead of it, and in the mirror pictures and shadows, which are drawn outside of a frame
   const few = L => [...new Map(L.map(m => [m.material, m])).values()], P = ctx.pipeline;
   await Promise.all([P?.ahead?.(few(parts.map(p => p.mesh))), moving && P?.ahead?.([new THREE.Mesh(moving.geometry, K.move.depth)], { two: () => true }), P?.ahead?.([...few([...twins.map(t => t.mesh), ...shade.scene.children]), ...(direct ? [] : [box])], { flat: true })]);
-  let there = false, missed = false; const ready = () => { if (!there) { there = ctx.pipeline?.gfx?.there(/^far:/) ?? true; if (!there) missed = true; else if (missed) ctx.sky?.invalidateEnv?.(); } return there; }; // the pictures for mirrors wait for the programs of the land: made in the middle of a picture they hold up the page
+  let there = false, missed = false; const ready = () => { if (!over) return false; if (!there) { there = ctx.pipeline?.gfx?.there(/^far:/) ?? true; if (!there) missed = true; else if (missed) ctx.sky?.invalidateEnv?.(); } return there; }; // the pictures for mirrors wait for the programs of the land: made in the middle of a picture they hold up the page
   const offEnv = ctx.sky?.onEnv?.(({ renderer: r, camera, piece }) => { if (params?.get?.('cube') === '0' || !ready()) return; light(piece); use('cube'); only(['ter', 'city', 'tree', 'glow', 'lamp']); CU.uLod.value = 1; r.render(inner, camera); });
   // The band is drawn in tiles of 1024 texels (phones 512), each with 2 x 2 samples per texel. When sun, weather or lamps change, one tile per frame is renewed, so that nothing stutters
   const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1), PW = (q.far < .75 ? 2048 : (q.rtGlass ?? 1) < 1 ? 4096 : 8192), PH = q.far < .75 || direct ? 256 /* as fine as across */ : 512, TW = q.lean ? 512 : 1024, NT = PW / TW; let panoRT = null, tileRT = null, todo = 0, panoDirty = true, panoAge = 0, sig = '', kept = false;
@@ -154,7 +154,7 @@ export async function create(ctx) {
     shadeAge += dt; light(); const s = [U.uFarT.value.x.toFixed(3), U.uFarT.value.w.toFixed(2), U.uFarSun.value.x.toFixed(2), ctx.store?.get?.('weather'), Math.round(6 * Math.log2(seen + 1e-7))].join(); if (s !== sig) { sig = s; panoDirty = true; } mirrorBand(dt);
     if (traffic) { traffic.update(G.uTime.value); if (direct) inView(); else moving.geometry.attributes.aP.needsUpdate = true; if (U.uFarT.value.w > .01) traffic.lights(); }
   }
-  slim(); light(); ctx.sky?.invalidateEnv?.(); // slim() first: light() draws the shadows of the city, and an array that is already on the graphics card would stay here as well
+  await slim(); light(); ctx.sky?.invalidateEnv?.(); // slim() first: light() draws the shadows of the city, and an array that is already on the graphics card would stay here as well
   return { group, update, resize() {}, horizon, height, shadowScene: shade.scene, uniforms: U, materials: K, pano: () => panoRT, data: D, /** triangles per part: [drawn in the last frame, whole circle] */ stats: () => Object.fromEntries(parts.map((p, i) => { const g = p.mesh.geometry, n = g.isInstancedBufferGeometry ? g.instanceCount : 1; return [p.mesh.name.slice(4) + i, [Math.min(g.drawRange.count, g.index?.count || 0) / 3 * n, (p.ring ? p.ring.tris : (g.index?.count || 0) / 3) * n]]; })),
     dispose() { offEnv?.(); shade.dispose(); panoRT?.dispose(); mats.forEach(m => m.dispose()); disposables.forEach(d => d.dispose()); group.removeFromParent(); } };
 }
