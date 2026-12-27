@@ -1,3 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 59, 27 December 2026: release 42 as it goes online (while files arrive, late pictures count, too)
-release 42, the whole way | less=1&wg=0&size=402x874x3&all=1&early=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+# round 60, 27 December 2026: release 43. What used to arrive in the first movement is made behind the loading screen, one slice of work per moving picture, the full picture comes back later where it is slow
+release 43, the whole way | less=1&wg=0&size=402x874x3&all=1&early=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+release 43, the same, and what keeps the browser busy | less=1&wg=0&size=402x874x3&all=1&early=1&tell=1 | --mac --calm --sample right_after:7,into_the_lobby:6 --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15

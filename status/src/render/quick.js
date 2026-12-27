@@ -4,7 +4,7 @@
 // Every thing begins with its short program. That is made in a fraction of the time, so the model shows early, a storey that is opened fills up early, and nothing larger is ever made while the view moves. As long as something in the view has no full program yet, a view at rest is drawn
 //        with the short ones, too, with every pixel of the canvas. Behind such pictures the full programs are made, one after the other, large things first, and each is drawn once into the corner of a single pixel: the first draw makes its code for the chip (Metal), once for every number
 //        of samples, and that would be a jolt in the middle of a movement. When nothing in the view is without one any more, the full picture takes over
-// When the view comes to rest, the full picture comes back at once and is faded in over the last quick one. After a flick it glides on for a second; as soon as that is slow enough for the eye to follow, the full picture is back, too, without fading.
+// When the view comes to rest, the full picture comes back at once and is faded in over the last quick one; where full pictures are slow, the short programs draw every pixel for a quarter of a second first. After a flick it glides on for a second; as soon as that is slow enough for the eye to follow, the full picture is back, too, without fading.
 // All of them are drawn into memory of their own; one small pass brings them to the canvas, which has neither samples nor depth itself. So both together need what the canvas alone needed before, plus about 15 MB.
 import * as THREE from 'three';
 import { G } from './globals.js';
@@ -70,7 +70,7 @@ export function createMotion({ clock = () => performance.now(), begins = .024, e
   return m;
 }
 
-const FADE = 140 /* ms */;
+const FADE = 140 /* ms */, LINGER = 250 /* ms of rest before the full picture comes back on a phone that is slow with it. A finger that flicks again and again comes back earlier than that, and the first picture of its movement would have to wait until the full ones before it are drawn */;
 /** FXAA (Timothy Lottes, NVIDIA, 2009) at the places of a smaller picture that is enlarged at the same time */
 const FINAL = /* glsl */`uniform sampler2D uFull, uQuick; uniform vec4 uPart; uniform float uMix; uniform bool uEdges; in vec2 vUv; layout(location=0) out vec4 o;
 vec2 px; vec4 Q(vec2 p) { return textureLod(uQuick, clamp(p, px * .5, uPart.xy - px * .5), 0.); } vec3 T(vec2 p) { return Q(p).rgb; } float L(vec3 c) { return dot(c, vec3(.299, .587, .114)); }
@@ -175,10 +175,10 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
     /** before the camera is read for a picture: which one, with how many pixels? dt 0: a photo → [width, height] */
     begin(cam, dt, js, far) {
       const last = fast, was = fast && !idle, p = place(), new_ = ctx.assets?.pending > 0 || gate?.stats.waiting > 0 || (sent && performance.now() - sent.t < 250) /* something was drawn for the first time just now */; cam.updateMatrixWorld(); if (dt > 0) motion.look(cam, far);
-      if (motion.fast && !moving) patience.begin(); else if (!was && dt > 0 && (moving || motion.rest < 500)) patience.take(p, motion.dt, js, new_, governor.half); moving = motion.fast; // the last picture had all its pixels: of a slow movement, or of the first half second of rest, when they still follow each other without a gap (main.js)
+      if (motion.fast && !moving) patience.begin(); else if (!was && dt > 0 && (moving || motion.rest < 580)) patience.take(p, motion.dt, js, new_, governor.half); moving = motion.fast; // the last picture had all its pixels: of a slow movement, or of the first .6 s of rest, when they still follow each other without a gap (main.js)
       hold = moving && (hold || !patience.has(p)); if (moving && todo.length) { todo.length = 0; again = 0; } // the full programs of what is in the view after this movement come first
       const quick = !off && dt > 0 && (T.kind ? T.kind !== 'full' : part ? part === 'quick' : moving && (motion.sudden || (was && !motion.eased) || hold)); // once it is quick it stays so until the view rests, or, where the phone can do it, glides on slowly after a sudden movement. No going back because some seconds are over: the first full picture is a late one
-      if (begins) { if (quick || (moving && !last && (asking || gate.stats.waiting > 0)) /* something new comes into the view of a slow movement: it shows as soon as its short program is there */) short = true; else if (short && !lacking && !stays && globalThis.__READY) { short = false; S.sharp ||= +(performance.now() / 1000).toFixed(1); } asking = 0; }
+      if (begins) { if (quick || (moving && !last && (asking || gate.stats.waiting > 0)) /* something new comes into the view of a slow movement: it shows as soon as its short program is there */) short = true; else if (short && !lacking && !stays && globalThis.__READY && (!last || !(dt > 0) || motion.rest > LINGER || patience.has(p))) { short = false; S.sharp ||= +(performance.now() / 1000).toFixed(1); } asking = 0; }
       fast = quick || (short && !T.kind); idle = fast && !quick;
       if (quick) { if (!was || p !== governor.place) governor.begin(p); const s = T.scale || (was ? governor.take(motion.dt, js, new_) : governor.scale); w = Math.min(even(W * largest()), even(W * s)); h = Math.min(even(H * largest()), even(H * s)); motion.thrift = T.thrift ?? (governor.step < 2 ? 1 : 2); return [w, h]; }
       motion.thrift = 0; w = W; h = H; if (fast) return [w, h]; if (last) { back = performance.now(); patience.begin(); if (motion.speed > .002) have = false; /* no fading while it glides: two pictures of different moments would be a double one */ } if (!(dt > 0)) have = false; return [w, h];
@@ -197,7 +197,7 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
     /** before the picture, may draw one thing for the first time */
     ahead(items, draw) {
       if (!begins) { if (fast) { if (S.kind === 'small' && !T.kind && governor.spent) warm(items, draw, true) /* a first draw takes 60 to 100 ms: only when the pictures are too slow without it */; } else if ((motion.rest > 150 || !globalThis.__READY) && self.mix >= 1) warm(items, draw); return; }
-      if (part || (fast && !idle) || !globalThis.__READY /* behind the loading screen the gate does it */ || motion.rest < 150 || self.mix < 1 /* the fading comes first */) return; warm(items, draw); if (motion.rest > 400 && !queue.length && !stays) fill(items, draw);
+      if (part || (fast && !idle) || !globalThis.__READY /* behind the loading screen the gate does it */ || motion.rest < 150 || self.mix < 1 /* the fading comes first */) return; warm(items, draw); if (motion.rest > 700 /* later than a finger that flicks again and again comes back: each of these first draws takes 0.1 to 0.2 s */ && !queue.length && !stays) fill(items, draw);
     },
     lost() { life++; short = begins; idle = false; lacking = 1; asking = again = 0; todo.length = 0; tried = new WeakMap(); A = B = C = null; have = busy = false; sent = null; known = new WeakMap(); done.clear(); programs.clear(); queue.length = 0; changed = true; S.ready = 0; }, dispose() { self.resize(0, 0); pass.dispose(); },
   };

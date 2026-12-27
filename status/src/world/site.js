@@ -34,6 +34,7 @@ export async function create(ctx) {
     const { createTraffic } = await import('./site_traffic.js'); let t; await work('traffic', 3.35, () => { t = createTraffic(ctx); }); t = await t; if (!t) return; traffic = t;
     const h = handles.get('site_street')?.[0]; if (h?.ready && !ctx.deterministic) { t.lit = false; Promise.race([h.ready, new Promise(r => setTimeout(r, 20000))]).then(() => { t.lit = true; }); }
   }
+  if (direct) import('./site_traffic.js').then(m => { scene.add(...m.ahead(ctx)); pipeline?.collect?.(); }).catch(e => ctx.report('traffic', e));
   const lists = new Map(LISTS.map(q => [q[0], list(q)])), cars = lists.get('site_street').then(street).catch(e => ctx.report('traffic', e));
   const all = Promise.all([...MODELS.map((m, i) => model(m).finally(() => { if (!i) ground = true; })), ...lists.values(), cars]).then(() => { pipeline?.invalidateShadows?.(); ctx.emit('site'); });
   assets.track('world:site', () => all.catch(e => ctx.report('site', e)));

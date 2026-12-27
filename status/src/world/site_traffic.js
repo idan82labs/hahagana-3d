@@ -146,6 +146,12 @@ function shadeMeshes(cap, U) {
   return { mesh, patch, at, /** false = without the shadows of the street lamps */ lamps: true, set count(n) { g.instanceCount = q.instanceCount = n; }, get count() { return g.instanceCount; } };
 }
 
+/** Phones: a lamp that is off, a beam without a car and a shade under the ground. The real ones come with the cars and the signal heads, some time after the loading screen, and the first draw with a new program is a picture that comes 0.1 to 0.2 s late.
+ *  These three have theirs behind the loading screen, like the batches in render/instancer.js */
+export function ahead({ materials }) {
+  const g = glowMesh(1), b = beamMesh(1, [1, 1, 1]), c = shadeMeshes(1, materials.uniforms); g.flush(1, true); b.g.instanceCount = c.count = 1; c.at.iPos.array[1] = -900; return [g.mesh, b.mesh, c.patch].map(m => { m.name = `ahead:${m.name}`; m.visible = true; return m; });
+}
+
 // ================================================================ module
 export async function createTraffic(ctx) {
   const { assets, scene, instancer, pipeline, renderer } = ctx, [data, cat] = await Promise.all([assets.jsonOpt('data/site/traffic.json'), assets.jsonOpt('data/vehicles.json', {})]); if (!data?.paths?.length) return null;

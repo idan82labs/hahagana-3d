@@ -22,7 +22,7 @@ import { coarse, direct, lightest, lite, tight } from '../core/quality.js';
 import { free } from '../core/unpack.js';
 import { helper } from '../core/native.js';
 import { createCull } from './cull.js';
-import { createStore } from './inst_store.js'; import { CALM, flow, stillness } from '../core/brake.js';
+import { createStore } from './inst_store.js'; import { fill as buffer } from './card.js'; import { CALM, flow, stillness } from '../core/brake.js';
 import { fewer } from './thin.js';
 
 const LOD_F = [.13, .034, .012, .0045], BAND = lite ? 0 /* phones: one level of detail per thing, chosen here, no cross-fade */ : .08, LW = 1024, ONCE = lite ? 1e9 : 40 /* m, solid things beyond it skip the prepass */, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .25, low: 1 / .2 }, OPEN = { ultra: 1, high: 1 / .55, medium: 1 / .55, low: 1 / .5 } /* exploded view: thousands of small things in the open */;   // projected radius / half screen height below which the next LOD (or nothing) is used
@@ -94,6 +94,15 @@ export async function create(ctx) {
   }
   /** phones: the chunks (inst_store.js) */
   const store = lean ? createStore({ gl, layout, convert: slim, page, gone(p) { pages.delete(p.key); for (const o of [...p.viewSets, ...p.castSets]) for (const m of [o.mesh, ...o.pool]) if (m) { group.remove(m); if (m.geometry !== p.geometry) m.geometry.dispose(); } p.geometry.dispose(); ctx.pipeline?.collect?.(); } }) : null;
+  /** Phones: one triangle without a size for every kind of batch that the first views show. Trees, plants and lamps arrive when they arrive, often in the middle of the first movement, and the first draw with a new program and a new form of vertices stops Safari for
+   *  0.1 to 0.4 s: Metal makes its code for the chip then. These are there from the beginning, so that happens behind the loading screen. They stay: a program goes with the last thing that uses it, and would have to be made again when the next plant comes */
+  if (direct && md) {
+    instTex.set(new Float32Array(LW * 4), LW, 1); VIEW.list.set(VIEW.ids, LW, 1); VIEW.draw.set(VIEW.table, LW, 1); // a table that does not exist yet would be a mistake for the browser, and nothing be drawn
+    for (const [kind, two] of [['solid'], ['solid', true], ['plant'], ['leaf:' /* without a picture of leaves */], ['glass']]) {
+      const p = page(kind, !!two, 3, 3), at = {}, o = p.view, m = o.mesh; let bytes = 0; pages.delete(p.key); chunks--; for (const n of p.names) { at[n] = bytes; bytes += 3 * layout[n][4]; } p.place(buffer(gl, gl.ARRAY_BUFFER, bytes, []), buffer(gl, gl.ELEMENT_ARRAY_BUFFER, 3 * p.size, []), at);
+      if (p.cast) group.remove(p.cast.mesh); o.counts[0] = 3; o.inst[0] = m._multiDrawCount = 1; m.name = `ahead:${kind}${two ? '|2' : ''}`; m.userData.size = () => 0; m.visible = true;
+    }
+  }
   const FRAME = 4e6; let drawn = 0 /* when the last picture began */, moves_ = false /* phones: the view moves, or did a moment ago */, clock = 0; /** while no pictures are drawn yet, a timer sends what has been gathered */
   const later = () => { if (!clock) clock = setTimeout(() => { clock = 0; if (performance.now() - drawn > 200) { turns.shift()?.(); store.pump(FRAME, idle(), drawn ? 900 : 1e9); } if (store.waiting || turns.length) later(); }, 40); };
   function release() {
