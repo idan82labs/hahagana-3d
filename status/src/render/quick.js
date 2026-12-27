@@ -144,7 +144,7 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
     /** after the camera and before the first draw: the target is bound and empty afterwards. lists: what may be in the view → true: with the short shaders */
     open(lists) {
       kind = fast ? 'quick' : 'full'; if (T.kind) { kind = T.kind; if (fast) small(); } else if (fast) { small(); search: for (const l of lists) for (const it of l) if (it.seen && it.mesh.userData.fine !== true && !ok(it)) { kind = 'small'; break search; } }
-      const o = kind === 'quick' ? C || B : full(); use(o, w, h); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); S.kind = kind; S[kind]++; S.w = w; S.h = h; return kind === 'quick';
+      const o = kind === 'quick' ? C || B : full(); G.uCutAt.value = o === B ? .5 : .05; use(o, w, h); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); S.kind = kind; S[kind]++; S.w = w; S.h = h; return kind === 'quick';
     },
     /** everything is drawn: to the canvas with it */
     close() {
