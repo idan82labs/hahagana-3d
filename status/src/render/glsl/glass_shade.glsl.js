@@ -139,7 +139,7 @@ void main() {
 const ENV = /* glsl */`${PANE_SKY}
 /** mirror image without a ray: sky cube, the district as a ragged skyline 55 m away, plaza and street in front. Right in height for every storey */
 vec3 mirrorEnv(vec3 p, vec3 r, float rough, out float dist) {
-  vec3 c = paneSky(r, textureLod(uEnv, r, uEnvMips * rough * (1.7 - .7 * rough))); dist = 6e4; float h = max(length(r.xz), 1e-3), y = p.y + r.y / h * 55.; if (y > 22.) return c;
+  vec3 c = paneSky(r, textureLod(uEnv, r, uEnvMips * rough * (1.7 - .7 * rough))${direct ? ' * vec4(1. + uSkyStep, 1.)' : ''}); dist = 6e4; float h = max(length(r.xz), 1e-3), y = p.y + r.y / h * 55.; if (y > 22.) return c;
   vec2 q = p.xz + r.xz / h * 55.; float a = textureLod(uMacroTex, q * .0107, 1.).r, b = textureLod(uMacroTex, q * .028, 0.).g, house = smoothstep(.48, .60, a), top = mix(5. + 4.5 * b, 8.5 + 4. * smoothstep(.58, .70, a), house), w = .35 + 55. * rough;
   vec3 back = skyIrradiance(normalize(vec3(-r.x, .15, -r.z))) + uSunE * max(-dot(uSunDir.xz, r.xz) / h, 0.) * .5; float lamp = uLampB.x * .006;
   vec3 far = back * mix(vec3(.05, .065, .03) * (.5 + b), vec3(.42, .39, .34), house) * INV_PI + lamp * vec3(.9, .7, .45);

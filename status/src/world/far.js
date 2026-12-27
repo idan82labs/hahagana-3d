@@ -107,15 +107,15 @@ export async function create(ctx) {
 
   // ---------------------------------------------------------------- pictures for mirrors: the cube of the sky module and a sharp band around the horizon
   const inner = new THREE.Scene(); inner.matrixWorldAutoUpdate = false; let tile = null; // directions [from, to] of the piece of the band that is being drawn, null = the cube with its real cameras
-  const twins = parts.filter(p => p.kind !== 'car' && p.kind !== 'move').map(p => { const g = p.ring ? p.ring.geometry(p.mesh.geometry) : p.mesh.geometry, m = new p.mesh.constructor(g, K[p.kind].cube); m.matrixAutoUpdate = false; m.frustumCulled = false; m.renderOrder = p.kind === 'lamp' ? 9 : p.kind === 'glow' ? 8 : p.kind === 'wire' ? 7 : 0; if (p.ring) { m.onBeforeRender = (r, sc, camera) => tile ? p.ring.turn(tile[0], tile[1], g) : p.ring.see(camera, g); disposables.push(g); } inner.add(m); return { mesh: m, kind: p.kind }; });
+  const twins = parts.filter(p => p.kind !== 'car' && p.kind !== 'move' && !(direct && p.kind === 'wire') /* they are in the band alone */).map(p => { const g = p.ring ? p.ring.geometry(p.mesh.geometry) : p.mesh.geometry, m = new p.mesh.constructor(g, K[p.kind].cube); m.matrixAutoUpdate = false; m.frustumCulled = false; m.renderOrder = p.kind === 'lamp' ? 9 : p.kind === 'glow' ? 8 : p.kind === 'wire' ? 7 : 0; if (p.ring) { m.onBeforeRender = (r, sc, camera) => tile ? p.ring.turn(tile[0], tile[1], g) : p.ring.see(camera, g); disposables.push(g); } inner.add(m); return { mesh: m, kind: p.kind }; });
   const lit = parts.filter(p => p.kind === 'lamp' || p.kind === 'glow').map(p => p.mesh), only = kinds => { for (const t of twins) t.mesh.visible = kinds.includes(t.kind) && (U.uFarT.value.w > .01 || t.kind !== 'lamp' && t.kind !== 'glow'); }, use = k => { for (const t of twins) t.mesh.material = K[t.kind][k]; };
   const boxed = new THREE.ShaderMaterial({ name: 'far:box', glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending, uniforms: { uTile: { value: null }, uAt: { value: 0 } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: 'precision highp float; uniform highp sampler2D uTile; uniform float uAt; layout(location=0) out vec4 o; void main() { ivec2 p = (ivec2(gl_FragCoord.xy) - ivec2(int(uAt), 0)) * 2; o = .25 * (texelFetch(uTile, p, 0) + texelFetch(uTile, p + ivec2(1, 0), 0) + texelFetch(uTile, p + ivec2(0, 1), 0) + texelFetch(uTile, p + ivec2(1, 1), 0)); }' }), box = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), boxed); box.frustumCulled = false; box.matrixAutoUpdate = false; mats.push(boxed); disposables.push(box.geometry);
   // computers: the programs of all this are made before anything is drawn with them, one of each kind (render/pipeline.js, ahead). Three sets: in the view, in what the cars write ahead of it, and in the mirror pictures and shadows, which are drawn outside of a frame
   const few = L => [...new Map(L.map(m => [m.material, m])).values()], P = ctx.pipeline;
-  await Promise.all([P?.ahead?.(few(parts.map(p => p.mesh))), moving && P?.ahead?.([new THREE.Mesh(moving.geometry, K.move.depth)], { two: () => true }), P?.ahead?.([...few([...twins.map(t => t.mesh), ...shade.scene.children]), box], { flat: true })]);
+  await Promise.all([P?.ahead?.(few(parts.map(p => p.mesh))), moving && P?.ahead?.([new THREE.Mesh(moving.geometry, K.move.depth)], { two: () => true }), P?.ahead?.([...few([...twins.map(t => t.mesh), ...shade.scene.children]), ...(direct ? [] : [box])], { flat: true })]);
   let there = false, missed = false; const ready = () => { if (!there) { there = ctx.pipeline?.gfx?.there(/^far:/) ?? true; if (!there) missed = true; else if (missed) ctx.sky?.invalidateEnv?.(); } return there; }; // the pictures for mirrors wait for the programs of the land: made in the middle of a picture they hold up the page
-  const offEnv = ctx.sky?.onEnv?.(({ renderer: r, camera }) => { if (params?.get?.('cube') === '0' || !ready()) return; light(); use('cube'); only(['ter', 'city', 'tree', 'glow', 'lamp']); CU.uLod.value = 1; r.render(inner, camera); });
+  const offEnv = ctx.sky?.onEnv?.(({ renderer: r, camera, piece }) => { if (params?.get?.('cube') === '0' || !ready()) return; light(piece); use('cube'); only(['ter', 'city', 'tree', 'glow', 'lamp']); CU.uLod.value = 1; r.render(inner, camera); });
   // The band is drawn in tiles of 1024 texels (phones 512), each with 2 x 2 samples per texel. When sun, weather or lamps change, one tile per frame is renewed, so that nothing stutters
   const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1), PW = (q.far < .75 ? 2048 : (q.rtGlass ?? 1) < 1 ? 4096 : 8192), PH = q.far < .75 || direct ? 256 /* as fine as across */ : 512, TW = q.lean ? 512 : 1024, NT = PW / TW; let panoRT = null, tileRT = null, todo = 0, panoDirty = true, panoAge = 0, sig = '', kept = false;
   function drawTile(k) {
@@ -130,13 +130,15 @@ export async function create(ctx) {
     tile = null; G.uCamPos.value.copy(cp); G.uPixelAngle.value = pa; renderer.autoClear = ac; renderer.setClearColor(cc, ca); renderer.setRenderTarget(rt);
   }
   function mirrorBand(dt) {
-    panoAge += dt; if (!ready() || !ctx.sky || params?.get?.('pano') === '0') return; if (!todo && panoDirty && (ctx.deterministic || panoAge > .2)) { todo = NT; panoDirty = false; panoAge = 0; } if (!todo) { if (kept && q.lean && panoAge > 3) { tileRT.dispose(); kept = false; } /* 12 MB that are only needed while the band is drawn; three.js makes them again by itself */ return; } kept = true;
+    if (direct) return; /* only what follows rays reads the band (uFarPano). Phones without them have the cube for their panes: nothing is drawn for nobody, and 15 MB stay free */ panoAge += dt; if (!ready() || !ctx.sky || params?.get?.('pano') === '0') return; if (!todo && panoDirty && (ctx.deterministic || panoAge > .2)) { todo = NT; panoDirty = false; panoAge = 0; } if (!todo) { if (kept && q.lean && panoAge > 3) { tileRT.dispose(); kept = false; } /* 12 MB that are only needed while the band is drawn; three.js makes them again by itself */ return; } kept = true;
     for (let n = ctx.deterministic ? todo : 1; n > 0; n--) drawTile(--todo); if (!todo) G.uFarPano.value = panoRT.texture;
   }
 
   // ---------------------------------------------------------------- per frame
   let seen = 0; // horizontal light of the sky as measured in the cube (kilolux)
-  function light() {
+  let shadeAge = 9; // s. Phones, while the hour moves: the whole district is drawn for its shadows, half a million corners, so that is done six times a second at most and in no picture that has a face of the sky cube to draw as well
+  /** piece: for one face of the cube only, with the light of its own moment (sky.js). The shadows in it are those that are there */
+  function light(piece) {
     const st = ctx.sky?.state, t = isFinite(st?.time) ? st.time : ctx.store?.get?.('time') ?? 12, L = G.uLampB.value.x, sun = !st || !(st.elevation <= -1); let E = G.uSunE.value;
     if (sun && ctx.sky?.sunAt) { const e = ctx.sky.sunAt(t).E; U.uFarSun.value.set(e[0], e[1], e[2]).multiplyScalar(st.sunVisible ?? 1); } else U.uFarSun.value.copy(E);
     U.uFarT.value.set(t, sun ? 1 : 0, homes(t, smooth(.02, .6, L)), L); for (const m of lit) m.visible = L > .01;
@@ -146,10 +148,10 @@ export async function create(ctx) {
     // Ground and houses in the sky cube take their ambient light straight from the sky model: the measured light (uSkySH) is the integral over this very cube, after a jump from day to night it would keep a part of the daylight
     const el = st?.elevation ?? 40, day = smooth(-2, 8, el), s0 = (S < 1e3 ? S : seen) * (.4 + .65 * smooth(-4, 6, el)), sun_ = G.uSunE.value, h = Math.max(0, G.uSunDir.value.y), c = CU.uSkySH.value;
     [[1.02 - .08 * day, 2.5e-4, .14, 1.6e-3], [.96 + .04 * day, 2.6e-4, .135, 1.15e-3], [1.10 + .02 * day, 4e-4, .10, 6.5e-4]].forEach(([tone, glow, ground, lamps], k) => { const a = s0 * tone + L * glow, b = ground * (a + sun_.getComponent(k) * h) + L * lamps; c[0].setComponent(k, (a + b) / 2); c[1].setComponent(k, (a - b) / 2); });
-    if (params?.get?.('farshadow') !== '0') shade.update(ctx.deterministic ? 1e-4 : q.far < 1 ? .015 : .004);
+    if (!piece && params?.get?.('farshadow') !== '0' && !(direct && st?.moving && shade.there && (shadeAge < .16 || ctx.sky.busy)) && shade.update(ctx.deterministic ? 1e-4 : q.far < 1 ? .015 : .004)) shadeAge = 0;
   }
   function update(dt = 0) {
-    light(); const s = [U.uFarT.value.x.toFixed(3), U.uFarT.value.w.toFixed(2), U.uFarSun.value.x.toFixed(2), ctx.store?.get?.('weather'), Math.round(6 * Math.log2(seen + 1e-7))].join(); if (s !== sig) { sig = s; panoDirty = true; } mirrorBand(dt);
+    shadeAge += dt; light(); const s = [U.uFarT.value.x.toFixed(3), U.uFarT.value.w.toFixed(2), U.uFarSun.value.x.toFixed(2), ctx.store?.get?.('weather'), Math.round(6 * Math.log2(seen + 1e-7))].join(); if (s !== sig) { sig = s; panoDirty = true; } mirrorBand(dt);
     if (traffic) { traffic.update(G.uTime.value); if (direct) inView(); else moving.geometry.attributes.aP.needsUpdate = true; if (U.uFarT.value.w > .01) traffic.lights(); }
   }
   slim(); light(); ctx.sky?.invalidateEnv?.(); // slim() first: light() draws the shadows of the city, and an array that is already on the graphics card would stay here as well

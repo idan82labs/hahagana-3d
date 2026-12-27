@@ -21,7 +21,9 @@ export function floats(a, size = a.itemSize) {
  * parts: [{ geometry, matrix?: Matrix4, material: index, office?: number }]
  * opts: { uv1, pane, wind, color: 'auto'|true|false, office: bool }
  */
-export function mergeParts(parts, opts = {}) {
+export const mergeParts = (parts, opts) => { const it = merging(parts, opts); let r; do r = it.next(); while (!r.done); return r.value; };
+/** the same in steps, a part each: a storey is large, and between two of them there is time for a picture */
+export function* merging(parts, opts = {}) {
   let nv = 0, ni = 0, anyColor = false, anyUv1 = false, anyPane = false, anyWind = false;
   for (const p of parts) {
     const g = p.geometry, a = g.attributes; p.nv = a.position.count; p.ni = g.index ? g.index.count : p.nv; nv += p.nv; ni += p.ni;
@@ -55,7 +57,7 @@ export function mergeParts(parts, opts = {}) {
     const I = g.index?.array;
     if (I) { if (flip) for (let i = 0; i < p.ni; i += 3) { idx[i0 + i] = I[i] + v0; idx[i0 + i + 1] = I[i + 2] + v0; idx[i0 + i + 2] = I[i + 1] + v0; } else for (let i = 0; i < p.ni; i++) idx[i0 + i] = I[i] + v0; }
     else for (let i = 0; i < p.ni; i++) idx[i0 + i] = v0 + i;
-    v0 += n; i0 += p.ni; while (temp.length) free(temp.pop());
+    v0 += n; i0 += p.ni; while (temp.length) free(temp.pop()); yield;
   }
   const out = new THREE.BufferGeometry(), A = (n, arr, s, norm = false) => out.setAttribute(n, new THREE.BufferAttribute(arr, s, norm));
   A('position', pos, 3); A('normal', nor, 4, true); A('uv', uv, 2);

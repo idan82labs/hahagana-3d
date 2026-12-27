@@ -45,16 +45,22 @@ export function createEnv(renderer, U, { size = 256, center = new THREE.Vector3(
           : id == 9 ? (lo ? pow(max(h.x, 0.), 2.) : 0.) : id == 10 ? (lo ? pow(max(-h.y, 0.), 2.) : 0.) : id == 11 ? (lo ? pow(max(-h.x, 0.), 2.) : 0.) : id == 12 ? (lo ? pow(max(h.y, 0.), 2.) : 0.) : id == 13 ? (hi ? 1. : 0.) : max(d.y, 0.);
         vec4 q = textureLod(uSrc, d, uLod); s += unfiltered(d, q.rgb, skyFilter(d.y), q.a) * w * dw; W += w * dw; } // the light on surfaces comes from the sky without the filter
       o = vec4(id >= 9 && id <= 13 ? s / W : s, 1.); }`, Q);
-  let integ = null, cur = 0; const last = () => integ ??= (Q.uSkyPano = U.uSkyPano, Q.uSkySun = U.uSkySun, Q.uSkyPar = U.uSkyPar, Q.uSkyRim = U.uSkyRim, Q.uSkyGrad = U.uSkyGrad, Q.uSkyBand = U.uSkyBand, mi()), cams = faceCameras(1, 60000, center), buf = new Float32Array(64);
+  let integ = null, cur = 0, pbo = null, asked = -1; const last = () => integ ??= (Q.uSkyPano = U.uSkyPano, Q.uSkySun = U.uSkySun, Q.uSkyPar = U.uSkyPar, Q.uSkyRim = U.uSkyRim, Q.uSkyGrad = U.uSkyGrad, Q.uSkyBand = U.uSkyBand, mi()), cams = faceCameras(1, 60000, center), buf = new Float32Array(64);
   const api = {
     size, levels, hooks, source: src, get passes() { return [mf, mp, last()]; }, get texture() { return chain[cur].texture; }, get back() { return chain[1 - cur]; }, lodMax: levels - 1,
     faces() { for (let f = 0; f < 6; f++) { U.uFace.value = f; src.texture.generateMipmaps = f === 5 && !hooks.length; draw(renderer, mf, src, f); }
       if (hooks.length) for (let f = 0; f < 6; f++) { src.texture.generateMipmaps = f === 5; renderer.setRenderTarget(src, f); renderer.clearDepth(); for (const h of hooks) h({ renderer, camera: cams[f], face: f, target: src, center }); if (f === 5) { renderer.setRenderTarget(src, f); regen(); } } },
-    prefilter(from = 0, to = levels) { const t = api.back; for (let m = from; m < to; m++) { const s = size >> m; P.uS.value = bank[m].list; P.uInv.value = bank[m].inv; P.uMip.value = m; for (let f = 0; f < 6; f++) { U.uFace.value = f; t.viewport.set(0, 0, s, s); t.scissor.set(0, 0, s, s); draw(renderer, mp, t, f, m); } } t.viewport.set(0, 0, size, size); t.scissor.set(0, 0, size, size); },
+    /** phones: one face with what the far view adds to it, and its sharp copy at once. mips(): after the last of the six, before anything is blurred */
+    face(f) { U.uFace.value = f; src.texture.generateMipmaps = false; draw(renderer, mf, src, f); if (hooks.length) { renderer.setRenderTarget(src, f); renderer.clearDepth(); for (const h of hooks) h({ renderer, camera: cams[f], face: f, target: src, center, piece: true }); } api.prefilter(0, 1, f, f + 1); }, mips() { regen(); },
+    prefilter(from = 0, to = levels, f0 = 0, f1 = 6) { const t = api.back; for (let m = from; m < to; m++) { const s = size >> m; P.uS.value = bank[m].list; P.uInv.value = bank[m].inv; P.uMip.value = m; for (let f = f0; f < f1; f++) { U.uFace.value = f; t.viewport.set(0, 0, s, s); t.scissor.set(0, 0, s, s); draw(renderer, mp, t, f, m); } } t.viewport.set(0, 0, size, size); t.scissor.set(0, 0, size, size); },
     swap() { cur = 1 - cur; },
     /** returns Float32Array(64) or a promise of it */
     integrals(sync = true) { draw(renderer, last(), out); if (sync) { renderer.readRenderTargetPixels(out, 0, 0, 16, 1, buf); return buf; } return renderer.readRenderTargetPixelsAsync(out, 0, 0, 16, 1, buf); },
-    dispose() { for (const x of [src, ...chain, out, mf, mp, integ]) x?.dispose(); },
+    /** Phones: the same without waiting. A question to the graphics card, a fence as well, holds the page up until everything asked for before is done (exposure.js, fetch): so the numbers are put aside by the card itself, and fetched a few
+     *  pictures later, when they have long been there. fetch(): the integrals, or null; drop(): nobody wants them any more */
+    ask() { const gl = renderer.getContext(); draw(renderer, last(), out); pbo ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, buf.byteLength, gl.STREAM_READ); gl.readPixels(0, 0, 16, 1, gl.RGBA, gl.FLOAT, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); asked = 0; },
+    fetch() { if (asked < 0 || ++asked < 5) return null; const gl = renderer.getContext(); asked = -1; if (gl.isContextLost()) return null; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, buf); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); return buf; }, drop() { asked = -1; },
+    dispose() { for (const x of [src, ...chain, out, mf, mp, integ]) x?.dispose(); if (pbo) renderer.getContext().deleteBuffer(pbo); pbo = null; },
   };
   function regen() { const gl = renderer.getContext(), p = renderer.properties.get(src.texture); renderer.state.bindTexture(gl.TEXTURE_CUBE_MAP, p.__webglTexture); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); renderer.state.unbindTexture(); }
   return api;

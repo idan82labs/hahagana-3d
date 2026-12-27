@@ -18,7 +18,7 @@
 // For the renderer: camera.userData.lensShift and rig.js. For the world: building.levelOffset(levelId) → metres (explode), 'door' events, far.height(x, y).
 import { clamp, D2R, dirOf, EL, R2D, smooth, Spr, spring, viewOf, wrap } from './math.js';
 import { EYE, World } from './world.js';
-import { lean } from '../core/quality.js';
+import { direct, lean } from '../core/quality.js'; import { flow } from '../core/brake.js';
 import { Flight, Planner } from './fly.js';
 import { AUTO, createRig, fromShot } from './rig.js';
 import { createInput } from './input.js';
@@ -36,7 +36,7 @@ const near3 = (a, b, d) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < d;
 
 export async function create(ctx) {
   const { store, params, shots = {}, canvas } = ctx, det = !!ctx.deterministic, emit = (t, d) => ctx.emit?.(t, d), P = k => params?.get(k) ?? null, exact = P('exact') === '1';
-  const world = new World({ levels: ctx.levels, offices: ctx.offices || [], load: p => ctx.assets.jsonOpt(p, null), layoutOf: id => store.get('layouts')?.[id] });
+  const world = new World({ levels: ctx.levels, offices: ctx.offices || [], load: p => ctx.assets.jsonOpt(p, null), layoutOf: id => store.get('layouts')?.[id], turn: direct && !det ? () => flow.turn() : null });
   const rig = createRig(ctx), overlay = createOverlay(ctx), planner = new Planner(world), view = { x: 0, y: 0, z: 2, az: 1, el: 0, fov: 50, focus: null }, last = { ...view }, vel = { x: 0, y: 0, z: 0, az: 0, el: 0 };
   let ctl = null, mode = 'orbit', own = 0, seq = 0, want = null, trip = null, saved = null, recentre = 0, hold = 0, placed = '', hovered = '', nearZ = .3, spinning = P('rotate') === '1', calm = null, stickId = null, dead = false, riding = false; const lensS = Spr(1);
   const index = Object.fromEntries(world.defs.map((d, i) => [d.id, i])), exploded = () => store.get('explode') || 0, offset = id => ctx.building?.levelOffset?.(id) ?? exploded() * index[id] * GAP, cut = () => { const c = store.get('cutaway'); return c && world.byId[c] ? c : null; };

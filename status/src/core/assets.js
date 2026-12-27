@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { join } from './join.js'; import { coarse, direct, lean } from './quality.js'; import { free } from './unpack.js'; import { createGate } from './gate.js';
+import { join } from './join.js'; import { coarse, direct, lean } from './quality.js'; import { free } from './unpack.js'; import { createGate } from './gate.js'; import { PIECE, flow } from './brake.js';
 const WAY = 2e7, SHOTS = 8e6; // phones: bytes of models and of pictures that are under way at the same time (gate.js)
 export function createAssets(renderer, base = new URL('../../', import.meta.url).href) {
   const cache = new Map(), subs = new Set(), open = new Set(); let total = 0, done = 0;
@@ -80,9 +80,22 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
     const who = takers.get(q); who.n++; who.still.push(wanted); return q;
   }
   const parsed = (b, p) => gltf.parseAsync(b, url(p).replace(/[^/]*$/, '')).finally(() => free(b)).then(g => { free(g.parser.extensions?.KHR_binary_glTF?.body); g.parser = null; return g; });
+  /** phones, while the model is on show: three.js only makes room for the picture, its levels go over in pieces, as many per frame as brake.js lets through. Nobody has the texture before it is complete */
+  async function piecemeal(x) {
+    const gl = renderer.getContext(), S = renderer.state, give = x.onUpdate, raw = x.format === THREE.RGBAFormat, many = x.isCompressedArrayTexture, T = many ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, depth = many ? x.image.depth : 1, f = raw ? gl.RGBA : new THREE.WebGLUtils(gl, renderer.extensions).convert(x.format, x.colorSpace);
+    x.onUpdate = null; x.source.dataReady = false; renderer.initTexture(x); x.source.dataReady = true; const tex = renderer.properties.get(x).__webglTexture;
+    for (const [i, m] of x.mipmaps.entries()) {
+      const rows = raw ? m.height : Math.ceil(m.height / 4), layer = m.data.byteLength / depth, line = layer / rows, deep = Math.max(1, Math.min(depth, Math.floor(PIECE / layer))) /* small levels: several images at once */, step = Math.min(rows, Math.max(1, Math.floor(PIECE / line)));
+      for (let l = 0; l < depth; l += deep) for (let y = 0; y < rows; y += step) {
+        const n = Math.min(step, rows - y), k = Math.min(deep, depth - l), at = m.data.byteOffset + l * layer + y * line, d = new Uint8Array(m.data.buffer, at, k > 1 ? k * layer : n * line), h = raw ? n : Math.min(n * 4, m.height - y * 4), w = flow.room(d.length); if (w) await w; if (gl.isContextLost()) { give?.(x); return; }
+        S.activeTexture(gl.TEXTURE0); S.bindTexture(T, tex); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); const top = raw ? y : y * 4;
+        if (many) raw ? gl.texSubImage3D(T, i, 0, top, l, m.width, h, k, f, gl.UNSIGNED_BYTE, d) : gl.compressedTexSubImage3D(T, i, 0, top, l, m.width, h, k, f, d); else raw ? gl.texSubImage2D(T, i, 0, top, m.width, h, f, gl.UNSIGNED_BYTE, d) : gl.compressedTexSubImage2D(T, i, 0, top, m.width, h, f, d);
+      } }
+    give?.(x);
+  }
   /** a picture goes straight to the graphics card, its levels do not wait in memory for the first frame */
   async function sent(p, load) {
-    const I = index && await index, e = I?.files[p], t = await shots.enter((e?.[2] ?? 1e6) * 3, order(I?.packs[e?.[0]]), e?.[0]); try { const x = await load(); if (x.isCompressedTexture) { t.resize(x.mipmaps.reduce((s, m) => s + m.data.byteLength, 0)); renderer.initTexture(x); } return x; } finally { t.done(); }
+    const I = index && await index, e = I?.files[p], t = await shots.enter((e?.[2] ?? 1e6) * 3, order(I?.packs[e?.[0]]), e?.[0]); try { const x = await load(); if (x.isCompressedTexture) { t.resize(x.mipmaps.reduce((s, m) => s + m.data.byteLength, 0)); if (direct && flow.left !== Infinity) await piecemeal(x); else renderer.initTexture(x); } return x; } finally { t.done(); }
   }
   return {
     url, ktx2, loaders, packedLoader, get pending() { return total - done; }, /** names of what is still under way */ get waiting() { return [...open]; }, get progress() { return total ? done / total : 0; }, onProgress(f) { subs.add(f); return () => subs.delete(f); },

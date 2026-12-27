@@ -10,7 +10,8 @@
 // JS     create(ctx) -> {
 //   group, dome, update(dt), presets,        [{id, hours, he, en}]
 //   sunAt(hours) -> {elevation, azimuth, dir:[x,y,z] world, E:[r,g,b] kilolux}, crossings(el) -> [morning, evening, noon] in hours
-//   state                                    {time, elevation, azimuth, lux, night, ...} of the current frame (also ctx.sun)
+//   state                                    {time, elevation, azimuth, lux, night, ...} of the current frame (also ctx.sun). moving (phones only): the hour or the weather has changed within the last .2 s, whatever can wait should
+//   busy                                     phones: a face of the cube with the whole far view in it is drawn in this picture, no other time for heavy things
 //   onEnv(fn) -> off                         fn({renderer, camera, face, target, center}) draws extra geometry (far view) into the reflection cube
 //   invalidateEnv()                          rebuild the cube (e.g. after the far view finished loading)
 //   setHorizon(fn(bearingDeg) -> deg)        optional skyline: the sun loses its direct light behind it
@@ -28,11 +29,13 @@ import { createEnv, FULLSKY_GLSL, SHARE_GLSL } from './sky/env.js';
 import { STARS, starColor } from './sky/stars.js';
 import { glow } from '../world/lib/lamps.js';
 import { pass, draw, guard, target2D, float as f, vec, meshes } from './sky/gpu.js';
-import { held } from './exposure.js'; import { shown } from './direct.js';
+import { held } from './exposure.js'; import { shown } from './direct.js'; import { direct } from '../core/quality.js';
 
 const V3 = () => new THREE.Vector3(), D = Math.PI / 180, lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 G.uSkySun ??= { value: new THREE.Vector3(0, 1, 0) };   // true direction of the sun, also below the horizon
 G.uSkyLut ??= { value: null }; G.uSkyPano ??= { value: null }; G.uSkyPar ??= { value: new THREE.Vector4(1, 0, 0, 0) }; G.uNightZen ??= { value: V3() }; G.uNightHor ??= { value: V3() }; G.uGroundGlow ??= { value: V3() };
+/** Phones: while the hour moves the cube and the haze are a few pictures old (create, "in pieces"). They are shown as much brighter or darker as the sky has become since: x (1 + this), 0 at rest and for a program that is not told */
+if (direct) { G.uSkyStep ??= { value: V3() }; G.uHazeStep ??= { value: V3() }; }
 
 // effective rgb extinction (1/km at sea level) of air and haze for daylight, from the spectral model
 const eff = c => ATMO.toRGB.map(r => r.reduce((s, v, i) => s + v * c[i], 0) / r.reduce((s, v) => s + v, 0));
@@ -43,8 +46,8 @@ export const SKY = /* glsl */`
 #define U_SKYSUN
 uniform vec3 uSkySun;
 #endif
-vec3 skyRadiance(vec3 d) { return textureLod(uEnv, d, 0.).rgb; }
-vec3 envRadiance(vec3 d, float rough) { return textureLod(uEnv, d, uEnvMips * rough * (1.7 - .7 * rough)).rgb; }
+${direct ? 'uniform vec3 uSkyStep, uHazeStep;\n' : ''}vec3 skyRadiance(vec3 d) { return textureLod(uEnv, d, 0.).rgb${direct ? ' * (1. + uSkyStep)' : ''}; }
+vec3 envRadiance(vec3 d, float rough) { return textureLod(uEnv, d, uEnvMips * rough * (1.7 - .7 * rough)).rgb${direct ? ' * (1. + uSkyStep)' : ''}; }
 // uSkySH = polynomial irradiance with folded constants: E(n) = c0 + c1 y + c2 z + c3 x + c4 xy + c5 yz + c6 (3zz-1) + c7 xz + c8 (xx-yy)
 vec3 skyIrradiance(vec3 n) {
   return max(uSkySH[0] + uSkySH[1] * n.y + uSkySH[2] * n.z + uSkySH[3] * n.x + uSkySH[4] * (n.x * n.y) + uSkySH[5] * (n.y * n.z) + uSkySH[6] * (3. * n.z * n.z - 1.) + uSkySH[7] * (n.x * n.z) + uSkySH[8] * (n.x * n.x - n.y * n.y), vec3(0.));
@@ -55,7 +58,7 @@ vec3 aerialTransmittance(float d, float dy) { // d, dy in km: path length and cl
 vec3 applyAerial(vec3 color, vec3 wpos) {
   vec3 v = wpos - uCamPos; float d = length(v); if (d < 20.) return color; v /= d;
   float u = sqrt(max(0., .5 - .5 * dot(v.xz, uSkySun.xz) / max(length(v.xz) * length(uSkySun.xz), 1e-5))), w = sqrt(min(1., d / uAerialRange)); const vec3 N = vec3(${AERIAL.nx}., ${AERIAL.ny}., ${AERIAL.nz}.);
-  return color * aerialTransmittance(d * .001, v.y * d * .001) + textureLod(uAerialTex, (vec3(u, .5 + .5 * sign(v.y) * sqrt(abs(v.y)), w) * (N - 1.) + .5) / N, 0.).rgb;
+  return color * aerialTransmittance(d * .001, v.y * d * .001) + textureLod(uAerialTex, (vec3(u, .5 + .5 * sign(v.y) * sqrt(abs(v.y)), w) * (N - 1.) + .5) / N, 0.).rgb${direct ? ' * (1. + uHazeStep)' : ''};
 }
 #endif
 `;
@@ -132,12 +135,12 @@ const withLand = fs => fs.replace('uniform vec4 uDisc', 'uniform vec3 uLand, uCa
 export function create(ctx) {
   const { renderer, store } = ctx, gl = renderer.getContext(), q = k => ctx.params?.get?.(k); gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_color_buffer_half_float'); gl.getExtension('OES_texture_float_linear');
   const dbg = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|software/i.test(`${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''}`), tier = (ctx.quality?.once || ctx.quality)?.name || 'high' /* what stays for the whole visit: core/climb.js */;
-  const size = +(q('skyres') || (soft ? 1024 : { low: 1024, medium: 1024, high: 2048, ultra: 2048 }[tier] || 2048)), envSize = +(q('envres') || (soft || tier === 'low' || tier === 'medium' ? 256 : 512)), instant = !!ctx.deterministic, plain = q('skylook') === '0'; // ?skylook=0: the physical sky, for measurements
+  const size = +(q('skyres') || (soft ? 1024 : { low: 1024, medium: 1024, high: 2048, ultra: 2048 }[tier] || 2048)), envSize = +(q('envres') || (soft || tier === 'low' || tier === 'medium' ? 256 : 512)), instant = !!ctx.deterministic, phone = direct && !instant /* another hour comes in pieces */, plain = q('skylook') === '0'; // ?skylook=0: the physical sky, for measurements
 
   let atmo, clouds, env, U; const DU = {}, own = { uPane: G.uPane, uLand: { value: V3() }, uCamPos: G.uCamPos, uDisc: { value: new THREE.Vector4(ATMO.sunR, 1, 1, 2e4) }, uMoon: { value: new THREE.Vector4(0, 1, 0, .0045) }, uMoonSun: { value: V3() }, uMoonL: { value: V3() }, uClipFar: G.uClipFar ??= { value: 1 }, uPixelAngle: G.uPixelAngle ??= { value: .001 }, uEq: { value: new THREE.Matrix3() } }, FU = { uSkyRim: G.uSkyRim ??= { value: new THREE.Vector3(1, 1, 1) }, uSkyGrad: G.uSkyGrad ??= { value: V3() }, uSkyBand: G.uSkyBand ??= { value: V3() } }, balance = (G.uSkyBal ??= { value: new THREE.Vector4(1, 1, 1, 1) }).value, hooks = [];
   function build() { // everything that lives on the GPU (again after a lost context)
     U = { uSkySun: G.uSkySun, uSkyLut: G.uSkyLut, uSkyPano: G.uSkyPano, uSkyPar: G.uSkyPar, uNightZen: G.uNightZen, uNightHor: G.uNightHor, uGroundGlow: G.uGroundGlow };
-    guard(renderer, () => { atmo = createAtmosphere(renderer, { uNightHor: G.uNightHor, ...FU }); Object.assign(U, atmo.uniforms); clouds = createClouds(renderer, U, { size }); env = createEnv(renderer, U, { size: envSize, hooks }); });
+    guard(renderer, () => { atmo = createAtmosphere(renderer, { uNightHor: G.uNightHor, ...FU }, phone); Object.assign(U, atmo.uniforms); clouds = createClouds(renderer, U, { size, pair: phone }); env = createEnv(renderer, U, { size: envSize, hooks }); });
     G.uSkyLut.value = atmo.viewTexture; G.uSkyPano.value = clouds.texture; G.uAerialTex.value = atmo.aerialTexture; G.uAerialRange.value = AERIAL.range; G.uEnv.value = env.texture; G.uEnvMips.value = env.lodMax; Object.assign(DU, U, own);
   }
   build();
@@ -155,8 +158,8 @@ export function create(ctx) {
   const group = new THREE.Group(); group.name = 'sky'; group.add(dome, stars); ctx.pipeline?.ahead?.(meshes([...atmo.passes, ...clouds.passes, ...env.passes]), { flat: true }); ctx.pipeline?.ahead?.([dome, stars]);
 
   // ---------------------------------------------------------------- light of the current moment (CPU, exact, no latency)
-  const state = { time: NaN, elevation: 0, azimuth: 0, lux: 0, night: 0, sunVisible: 1, scale: 1, /** the light of the sky has been read back at least once; before that G holds the values of globals.js, a bright day */ known: false }, target = new Float32Array(64); let horizon = null, cloudT = 1, lastDir = V3(), moonUp = false, sunRaw = [0, 0, 0], ready = false;
-  const sunE = el => { if (el < -.35) return [0, 0, 0]; return sunIlluminance(el); };
+  const state = { time: NaN, elevation: 0, azimuth: 0, lux: 0, night: 0, sunVisible: 1, scale: 1, /** the light of the sky has been read back at least once; before that G holds the values of globals.js, a bright day. Phones: while the hour moves it is so for one picture in .35 s, then the probes of the rooms may take it over (mat_bake.js, step: 13 ms of work and 3 MB for the card) */ known: false, moving: false }, target = new Float32Array(64); let horizon = null, cloudT = 1, lastDir = V3(), moonUp = false, sunRaw = [0, 0, 0], ready = false;
+  const suns = new Map(), sunE = el => { let E = suns.get(el); if (!E) { if (suns.size > 7) suns.clear(); suns.set(el, E = el < -.35 ? [0, 0, 0] : sunIlluminance(el)); } return E; }; // the far view asks again for the same hour, several times per picture
   function relight(t) {
     const s = sun(t), m = moon(t), el = s.el, mu = Math.sin(el * D), dir = dirWorld(s.az, el), E = sunE(el), sk = toRGB(skyIrradianceGround(mu)), blocked = horizon ? smooth(-.3, .3, el - horizon(s.az)) : 1; sunRaw = E.map(v => v * blocked);
     const lux = (lum(sk) + lum(sunRaw) * Math.max(0, mu)) * 1000, dark = 1 - smooth(-3, 1, Math.log10(Math.max(lux, 1e-4))); Object.assign(state, { time: t, elevation: el, azimuth: s.az, lux, night: dark, moon: { elevation: m.el, azimuth: m.az, phase: m.phase } });
@@ -172,21 +175,72 @@ export function create(ctx) {
     G.uNightZen.value.set(3.4e-5, 5.0e-5, 1.2e-4).multiplyScalar(.1 + .9 * L.street); G.uNightHor.value.set(1.7e-4, 1.4e-4, 1.5e-4).multiplyScalar(.1 + .9 * L.street); // skyglow of the bay area: 0.05 cd/m2 overhead, 0.15 at the horizon
     G.uGroundGlow.value.set(5.2e-4, 3.7e-4, 2.1e-4).multiplyScalar(L.street);
     sunKeyWeights(t, G.uSunKeys.value); const th = lst(t), e1 = star(0, 0, th), e2 = star(6, 0, th), e3 = star(0, 90, th), c = [e1, e2, e3].map(h => dirWorld(h.az, h.el)); own.uEq.value.set(c[0][0], c[1][0], c[2][0], c[0][1], c[1][1], c[2][1], c[0][2], c[1][2], c[2][2]);
-    planets(t).forEach((p, i) => { const k = (STARS.length + i) * 3, E1 = 10 ** (-.4 * (p.mag + 14.18)) * 1e-3; sg.attributes.position.array.set(dirWorld(p.az, p.el), k); sg.attributes.aE.array.set([E1, E1, E1 * .92], k); }); sg.attributes.position.needsUpdate = sg.attributes.aE.needsUpdate = true; stars.visible = el < 2;
-    clouds.light(el, t); direct(); if (lastDir.angleTo(G.uSunDir.value) > 3e-4) { lastDir.copy(G.uSunDir.value); ctx.pipeline?.invalidateShadows?.(); } else ctx.pipeline?.history?.soften?.(); ctx.emit?.('sun', state);
+    stars.visible = el < 2; if (stars.visible) planets(t).forEach((p, i) => { const k = (STARS.length + i) * 3, E1 = 10 ** (-.4 * (p.mag + 14.18)) * 1e-3; sg.attributes.position.array.set(dirWorld(p.az, p.el), k); sg.attributes.aE.array.set([E1, E1, E1 * .92], k); }); for (const a of [sg.attributes.position, sg.attributes.aE]) { if (direct) { a.clearUpdateRanges(); a.addUpdateRange(STARS.length * 3, 6); } a.needsUpdate = stars.visible; } // only the planets move against the stars, and nobody sees them by day
+    if (!phone) clouds.light(el, t); beam(); if (lastDir.angleTo(G.uSunDir.value) > 3e-4) { lastDir.copy(G.uSunDir.value); ctx.pipeline?.invalidateShadows?.(); } else ctx.pipeline?.history?.soften?.(); ctx.emit?.('sun', state);
   }
-  function direct() { const k = cloudT; state.sunVisible = k; if (moonUp) G.uSunE.value.set(...state.moonE); else G.uSunE.value.set(sunRaw[0] * k, sunRaw[1] * k, sunRaw[2] * k); state.E = G.uSunE.value.toArray(); }
+  function beam() { const k = cloudT; state.sunVisible = k; if (moonUp) G.uSunE.value.set(...state.moonE); else G.uSunE.value.set(sunRaw[0] * k, sunRaw[1] * k, sunRaw[2] * k); state.E = G.uSunE.value.toArray(); }
   function applyIntegrals(f) { // f = blend factor towards the latest integrals of the cube
-    const t = target, mixv = (v, o) => { const g = .2126 * t[o] + .7152 * t[o + 1] + .0722 * t[o + 2], w = balance.w; v.x += ((g + (t[o] - g) * w) * balance.x - v.x) * f; v.y += ((g + (t[o + 1] - g) * w) * balance.y - v.y) * f; v.z += ((g + (t[o + 2] - g) * w) * balance.z - v.z) * f; }; for (let i = 0; i < 9; i++) mixv(G.uSkySH.value[i], i * 4); for (let i = 0; i < 4; i++) mixv(G.uSkyLow.value[i], (9 + i) * 4); mixv(G.uSkyZen.value, 52); cloudT += (.04 + .96 * clamp(t[60]) ** .38 - cloudT) * f; direct(); // most of what a thin cloud takes from the beam continues within a few degrees of the sun: still sunlight for a building
+    const t = target, mixv = (v, o) => { const g = .2126 * t[o] + .7152 * t[o + 1] + .0722 * t[o + 2], w = balance.w; v.x += ((g + (t[o] - g) * w) * balance.x - v.x) * f; v.y += ((g + (t[o + 1] - g) * w) * balance.y - v.y) * f; v.z += ((g + (t[o + 2] - g) * w) * balance.z - v.z) * f; }; for (let i = 0; i < 9; i++) mixv(G.uSkySH.value[i], i * 4); for (let i = 0; i < 4; i++) mixv(G.uSkyLow.value[i], (9 + i) * 4); mixv(G.uSkyZen.value, 52); cloudT += (.04 + .96 * clamp(t[60]) ** .38 - cloudT) * f; beam(); // most of what a thin cloud takes from the beam continues within a few degrees of the sun: still sunlight for a building
   }
 
   // ---------------------------------------------------------------- scheduling
   let dirty = true, envDirty = true, job = null, aer = 0, weather = store.get('weather') || 'clear', changing = false, wetting = false, wetGoal = weather === 'wet' ? 1 : 0, envAge = 0, clock = 0, jump = false; /* another hour was chosen, not the next step of a slider: its light arrives in one piece, without gliding */ clouds.setWeather(weather, 1); clouds.drift(0); G.uWet.value = wetGoal;
-  store.on('weather', w => { weather = w || 'clear'; wetGoal = weather === 'wet' ? 1 : 0; changing = wetting = true; }); store.on('lights', () => { dirty = true; });
+  store.on('weather', w => { from = looks(); weather = w || 'clear'; wetGoal = weather === 'wet' ? 1 : 0; changing = wetting = true; }); store.on('lights', () => { dirty = true; });
   const take = b => { if (b.every(Number.isFinite)) target.set(b); }; // one bad texel in the cube would otherwise darken everything until the page is loaded again: a NaN never leaves the blend
   function* envJob() { env.faces(); yield; env.prefilter(0, 2); yield; env.prefilter(2, env.levels); yield; const p = env.integrals(false); let done = false; p.then(b => { take(b); done = true; }).catch(() => { done = true; }); while (!done) yield; env.swap(); G.uEnv.value = env.texture; }
   function full() { // everything at once: first frame and reproducible screenshots
-    atmo.update(state.elevation, 1 / state.scale); clouds.all(); env.faces(); env.prefilter(); if (ctx.wg) env.integrals(false).then(b => { take(b); applyIntegrals(1); applyIntegrals(1); state.known = true; }); /* WebGPU never waits */ else { take(env.integrals(true)); state.known = true; } env.swap(); G.uEnv.value = env.texture; applyIntegrals(1); applyIntegrals(1); aer = AERIAL.nz; envDirty = false; job = null; ready = true;
+    if (phone) clouds.light(state.elevation, state.time); atmo.update(state.elevation, 1 / state.scale); clouds.all(); G.uSkyLut.value = atmo.viewTexture; G.uSkyPano.value = clouds.texture; env.faces(); env.prefilter(); if (ctx.wg) env.integrals(false).then(b => { take(b); applyIntegrals(1); applyIntegrals(1); state.known = true; }); /* WebGPU never waits */ else { take(env.integrals(true)); state.known = true; } env.swap(); G.uEnv.value = env.texture; applyIntegrals(1); applyIntegrals(1); aer = AERIAL.nz; envDirty = false; job = null; ready = true;
+    if (phone) { work = null; old = broken = false; env.drop(); G.uAerialTex.value = atmo.aerialTexture; measured(target); gauge(); light.sky.copy(light.now); light.haze.copy(light.now); steps(); lit = state.scale; ahead = false; }
+  }
+
+  // ---------------------------------------------------------------- phones: in pieces
+  // Whoever dragged the hour had all of this drawn anew in every second picture, much of it in one: six faces with the whole far view (1.5 million corners), 1.7 million texels, up to 88 passes, and a fence for the numbers that held the page up for 40 to
+  // 60 ms. Now every picture gets
+  //   at once    sun, look, lamps, the clear sky of the dome (two small tables) and the light of the sky on everything, this from the table of the day (sky/day.js);
+  //   one piece  of a round that makes the rest for one moment: the clouds in four strips and the haze with them, the faces of the cube one after the other, its blurred levels. The light of that moment is kept and put in place for every piece (hold), so
+  //              they fit together. What the shaders read changes only when all of a kind is there; until then it is made as bright as the sky has become (uSkyStep, uHazeStep).
+  // While the hour goes on moving a new round follows each that is done. When it rests, what is out of date is dropped and the last round runs twice as fast; then the clouds become sharp, the cube is made once more with them, and its integrals are
+  // measured, without waiting for them: at rest everything is what it always was.
+  const light = { now: V3(), sky: V3(), haze: V3() } /* how bright the sky is near the horizon: now, and in the cube and the haze that are being shown */, other = new Float32Array(64), copy = v => (typeof v === 'number' ? v : Array.isArray(v) ? v.map(copy) : v.clone ? v.clone() : v.slice());
+  let day = null, known = null /* what was measured last */, from = { [weather]: 1 } /* the looks that the sky comes from, with their shares: another weather can be chosen while the last one is still on its way */, asked = false, work = null, old = false /* the round has another light than the picture */, still = 9 /* seconds since the last change */, broken = false /* a round was dropped, and none has come to its end since */, spare = false /* the round is only upkeep: clouds that have drifted on. It stands still while the view moves fast, every picture is short then */, told = 0, lit = 1 /* state.scale of the clouds that are shown: they are stored against it */, ahead = false /* … and they are younger than the round */, holds = [], kept = [], moment = null;
+  const looks = () => { const left = clouds.left, w = {}; for (const k in from) w[k] = from[k] * left; w[weather] = (w[weather] || 0) + 1 - left; return w; };
+  const measured = b => { if (b.every(Number.isFinite)) { if (b !== target) target.set(b); known = { t: state.time, weather, scale: state.scale, light: Float32Array.from(b), over: null }; } };
+  /** the light of the sky at an hour as it is going to be measured, as well as one can tell without the graphics card: into target */
+  function expect(t) {
+    const m = known, plus = i => i < 3 || i > 35; /* what cannot be negative */ if (!day) { if (m) for (let i = 0; i < 60; i++) target[i] = m.light[i] * state.scale / m.scale; return; }
+    const w = looks(); target.fill(0); for (const n in w) if (w[n] > 0) { day.dayLight(t, n, other); for (let i = 0; i < 64; i++) target[i] += other[i] * w[n]; }
+    const k = m ? (w[m.weather] || 0) / (1 + ((t - m.t) / 1.5) ** 2) : 0; if (!(k > 0)) return; // the last measurement had something more or less than the table: that holds for the hours around it
+    if (!m.over) { day.dayLight(m.t, m.weather, other); const E = day.bright(other); m.over = m.light.map((v, i) => (i > 59 ? v - other[i] : plus(i) ? clamp(v / Math.max(other[i], 1e-9), .5, 2) - 1 : (v - other[i]) / E)); }
+    const E = day.bright(target) * k; for (let i = 0; i < 60; i++) target[i] = plus(i) ? target[i] * (1 + m.over[i] * k) : target[i] + m.over[i] * E; target[60] = clamp(target[60] + m.over[60] * k * Math.exp(-Math.abs(t - m.t) * 3));
+  }
+  function gauge() { const F = [FU.uSkyRim.value, FU.uSkyGrad.value, FU.uSkyBand.value]; ['x', 'y', 'z'].forEach((a, c) => { let L = 0; for (let i = 36; i < 52; i += 4) L += target[i + c]; light.now[a] = Math.max(L / 4, 1e-9) * Math.max(F[0][a] * Math.exp(-F[1][a] * .2) + F[2][a] * .018, .05); }); }
+  /** down to a thousandth: from sunset to night in one pull is three powers of ten, and a cube that stays too bright glows in every pane. Up by eight at most, the haze by a hundred: in a cube of the night are lamps as well, and all panes would shine with them */
+  function steps() { for (const a of ['x', 'y', 'z']) { G.uSkyStep.value[a] = clamp(light.now[a] / light.sky[a], .001, 8) - 1; G.uHazeStep.value[a] = clamp(light.now[a] / light.haze[a], .001, 100) - 1; } }
+  /** light of the moment the round belongs to in place of that of the picture, and back again */
+  function hold() { for (let i = 0; i < holds.length; i++) { const u = holds[i], v = u.value; u.value = kept[i]; kept[i] = v; } const s = api.state; api.state = moment; moment = s; }
+  function begin(all) { // all: another light; else only the cube, because the clouds have become sharp or drifted on, or the far view has arrived
+    spare = !all; if (all) clouds.light(state.elevation, state.time); holds = [G.uSkyLut, G.uSkyStep, G.uHazeStep, G.uSunDir, G.uSunE, G.uSkySH, G.uSkyLow, G.uSkyZen, G.uSunKeys, G.uSkySun, G.uSkyPar, G.uSkyBal, G.uNightZen, G.uNightHor, G.uGroundGlow, G.uLampA, G.uLampB, G.uWet, FU.uSkyRim, FU.uSkyGrad, FU.uSkyBand, ...['uCum', 'uAlt', 'uAltB', 'uCir', 'uGap', 'uAmb', 'uWindC', 'uWindA', 'uWindI'].map(k => U[k])];
+    kept = holds.map((u, i) => (i ? copy(u.value) : all ? atmo.backView : u.value)); moment = { ...state }; old = envDirty = false; if (all) ahead = false; work = pieces(all, state.elevation, 1 / state.scale, light.now.clone());
+  }
+  function* pieces(all, el, k, now) { // what is handed over is done when the light of the picture is back in place
+    if (all) {
+      atmo.update(el, k, { from: 0, to: 0, back: true }); yield; const n = AERIAL.nz / 4; for (let i = 0; i < 4; i++) { if (i) yield; clouds.strip(i, 4); atmo.update(el, k, { layers: [], from: i * n, to: i * n + n, back: true }); }
+      yield () => { if (!ahead) { clouds.show(); lit = 1 / k; } G.uSkyPano.value = clouds.texture; atmo.showHaze(); G.uAerialTex.value = atmo.aerialTexture; light.haze.copy(now); steps(); kept[2].set(0, 0, 0); if (!old) { atmo.showView(); G.uSkyLut.value = atmo.viewTexture; } };
+    }
+    for (let f = 0; f < 6; f++) { api.busy = env.hooks.length > 0; env.face(f); yield; }
+    env.mips(); env.prefilter(1, 2, 0, 3); yield; env.prefilter(1, 2, 3, 6); yield; env.prefilter(2, 4); yield; env.prefilter(4); return () => { env.swap(); G.uEnv.value = env.texture; light.sky.copy(now); steps(); broken = false; if (!old) env.ask(); };
+  }
+  function piece() { let r; hold(); try { r = work.next(); } finally { hold(); } if (r.done) work = null; r.value?.(); }
+  function inPieces(dt, relit) {
+    if (!asked && globalThis.__READY) { asked = true; import('./sky/day.js').then(m => { day = m; }, e => ctx.report?.('sky, light of the day', e)); } /* not before the first picture; until it is there, the last measurement is made brighter or darker */ const b = relit || (ctx.motion?.fast && !state.moving) /* it may have to wait for the graphics card, and it is no hurry */ ? null : env.fetch(); if (b) measured(b); api.busy = false; envAge += dt; const drop = () => { if (work && !broken) { work = null; broken = true; } }; // never two in a row: under a slider that creeps, a step every .15 s, the cube would never be renewed
+    if (relit) {
+      if (still > .2) drop(); /* the upkeep at rest */ still = 0; old = true; envAge = 0; env.drop(); expect(state.time); applyIntegrals(1); gauge(); steps();
+      if (work && kept[0] === G.uSkyLut.value) atmo.showView(); /* the round keeps its table */ atmo.update(state.elevation, 1 / state.scale, { layers: [0, 1], from: 0, to: 0 }); G.uSkyLut.value = atmo.viewTexture;
+      if (!(Math.abs(Math.log(state.scale / lit)) < .4)) { clouds.light(state.elevation, state.time); clouds.now(); G.uSkyPano.value = clouds.texture; lit = state.scale; ahead = true; }
+    } else { still += dt; applyIntegrals(1 - Math.exp(-dt * 14)); }
+    state.moving = still < .2; told += dt; state.known = !state.moving || told > .35; if (state.known) told = 0; if (old && still > .1) drop();
+    const calm = !ctx.motion?.fast; if (!work) { if (old) begin(true); else if (!state.moving && calm) { if (envDirty || envAge > 4) { envAge = 0; begin(false); } else if (clouds.sharp) clouds.step(1); else { clouds.step(4); if (clouds.sharp) envDirty = true; } G.uSkyPano.value = clouds.texture; } }
+    for (let n = state.moving ? 1 : 2; n > 0 && work && (calm || !spare); n--) piece();
   }
   function update(dt = 0) {
     if (ctx.wg && !ready && !ctx.wg.base) return; const t = store.get('time'); let relit = false; clock += dt;
@@ -194,7 +248,7 @@ export function create(ctx) {
     if (wetting) { const gap = (wetGoal - G.uWet.value) * Math.exp(-dt * 1.2); wetting = !instant && Math.abs(gap) > .004; G.uWet.value = wetting ? wetGoal - gap : wetGoal; ctx.pipeline?.history?.soften?.(); } // takes longer than the sky (4.6 s) and needs no new sky; dry is exactly 0, the shaders leave out all work for rain then
     if (t !== state.time || dirty) { if (!(Math.abs(t - state.time) < .2)) { jump = true; job = null; } relight(t); dirty = false; relit = true; }
     if (!ready || instant) { if (relit || envDirty) guard(renderer, full); return; }
-    let whole = false; clouds.drift(clock); guard(renderer, () => {
+    let whole = false; clouds.drift(clock); if (phone) { jump = false; guard(renderer, () => inPieces(dt, relit)); return; } guard(renderer, () => {
       if (relit) { atmo.update(state.elevation, 1 / state.scale, { from: 0, to: 0 }); clouds.coarse(); envDirty = true; aer = 0; envAge = 0; } else if (clouds.sharp) clouds.step(1); else { clouds.step(4); if (clouds.sharp) envDirty = true; }
       if (aer < AERIAL.nz) { atmo.update(state.elevation, 1 / state.scale, { layers: [], from: aer, to: Math.min(AERIAL.nz, aer + 16) }); aer += 16; }
       envAge += dt; if (!job && (envDirty || envAge > 4)) { job = envJob(); envDirty = false; envAge = 0; } if (job?.next().done) { job = null; if (jump) { jump = false; whole = true; } }
@@ -208,7 +262,7 @@ export function create(ctx) {
     if (withSun) m.uniforms.uE.value.copy(G.uSunE.value).divideScalar(Math.PI * ATMO.sunR ** 2); guard(renderer, () => { draw(renderer, m, rt); renderer.readRenderTargetPixels(rt, 0, 0, w, h, px); }); rt.dispose(); m.dispose(); return px;
   }
   const api = {
-    group, dome, presets: PRESETS, state, crossings: (el, ...a) => crossings(el, ...a), sunAt: t => { const s = sun(t); return { elevation: s.el, azimuth: s.az, dir: dirWorld(s.az, s.el), E: sunE(s.el) }; }, update, readLatLong,
+    group, dome, presets: PRESETS, state, busy: false, crossings: (el, ...a) => crossings(el, ...a), sunAt: t => { const s = sun(t); return { elevation: s.el, azimuth: s.az, dir: dirWorld(s.az, s.el), E: sunE(s.el) }; }, update, readLatLong,
     onEnv(fn) { const eye = V3(), h = a => { const p = G.uCamPos.value, px = G.uPixelAngle.value; eye.copy(p); p.copy(a.center); G.uPixelAngle.value = 2 / a.target.width; try { fn(a); } finally { p.copy(eye); G.uPixelAngle.value = px; } }; hooks.push(h); envDirty = true; return () => { const i = hooks.indexOf(h); if (i >= 0) hooks.splice(i, 1); envDirty = true; }; }, invalidateEnv() { envDirty = true; }, /** the light of the current hour completely and at once (clouds, reflections, ambient light); else it takes some frames. For still pictures right after a change of hour or weather */ settle() { if (store.get('time') !== state.time || dirty) { relight(store.get('time')); dirty = false; } jump = false; guard(renderer, full); }, setHorizon(fn) { horizon = fn; dirty = true; },
     get _() { return { atmo, clouds, env, U }; }, dispose() { atmo.dispose(); clouds.dispose(); env.dispose(); dome.material.dispose(); dome.geometry.dispose(); stars.material.dispose(); sg.dispose(); },
   };

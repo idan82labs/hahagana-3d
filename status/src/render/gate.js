@@ -6,13 +6,19 @@
 // And what a browser needs to translate a shader stays in memory until its program is finished: eighty of them at once took 7 GB in Safari on a Mac, which then gave the 3D view up for good.
 // So at most `links` programs are on their way, a mesh stays out of the picture until its programs are there, near and large things come first, then the others by their size, and so many of them per frame as the phone makes in a second behind the loading
 // screen, in a tenth of a second later. After such a frame the page waits for the card, so that nothing piles up.
+// On phones it does not wait any more once the model is on show (`soft`): the question took 27 to 52 ms in Safari, in the middle of a movement. There a mark (fence) goes along with what is new, and nothing else is let in before it has come back; while
+// the view moves it is one new thing at a time. The mark is only looked at from the second picture on, at its very start (core/brake.js, flow.each): every question waits until the other process has come that far, and by then it has nothing else to do.
 // Other computers do without: their browsers have no such limit, the many cores are faster when they get everything at once, and a hole in the picture would be worse than a short wait.
 
-const SPAN = { loading: 1000, open: 100 } /* ms that new things of one frame may take */, NEAR = 150, LARGE = .04 /* closer than so many metres and larger than this share of the height of the picture: without them it would have a hole */;
-const now = () => performance.now(), list = m => (Array.isArray(m) ? m : [m]);
+import { CALM, flow, stillness } from '../core/brake.js';
+import { direct } from '../core/quality.js';
 
-/** renderer, gl, cam: as in the pipeline; scene: the one that its frames are drawn with; at(target, run): calls run() in the state of the renderer in which programs are made while drawing; links: how many programs may be on their way; most: how many new things a frame may show (with WebGPU many: the pipelines are made and used once before anything asks for them, src/wg/layer.js) */
-export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8 }) {
+const SPAN = { loading: 1000, open: 100 } /* ms that new things of one frame may take */, NEAR = 150, LARGE = .04 /* closer than so many metres and larger than this share of the height of the picture: without them it would have a hole */;
+const now = () => performance.now(), list = m => (Array.isArray(m) ? m : [m]), LATE = 4000 /* ms: a mark that does not come back must not keep things out of the picture for good */;
+
+/** renderer, gl, cam: as in the pipeline; scene: the one that its frames are drawn with; at(target, run): calls run() in the state of the renderer in which programs are made while drawing; links: how many programs may be on their way; most: how many new things a frame may show (with WebGPU many: the pipelines are made and used once before anything asks for them, src/wg/layer.js); soft: marks instead of waiting */
+export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8, soft = direct && typeof gl.fenceSync === 'function' }) {
+  const still = stillness(); let mark = null /* { f: the fence, n: how many new things came with it, t: when, k: pictures since then } */, asks = Infinity /* programs that this frame may begin */, turn = 0;
   const forms = new WeakMap(), names = new Map(), drawn = new Set(), linking = new Set(), want = [], cast = new Set(); let known = new WeakMap(), life = 0 /* number of the graphics context */, fresh = 0, room = most > 8 ? most : 2, begun = 0;
   const S = { /** seconds behind the loading screen may be longer */ loading: true, /** things in the view that are still missing, how many of them are near and large, and how much of the height of the picture the largest of those takes */ waiting: 0, near: 0, hole: 0, /** programs, first draws */ programs: 0, first: 0, /** longest wait for the card after a frame, ms */ longest: 0 };
 
@@ -33,10 +39,16 @@ export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8 }
     const p = e.program = renderer.properties.get(e.material).currentProgram; if (!p) { e.state = 3; return; } e.code = `${p.id}|${form(e.mesh.geometry)}|${e.screen ? 1 : 0}`; e.state = 1; if (!p.seen) { p.seen = true; S.programs++; linking.add(p); }
   }
   const settle = () => { for (const p of linking) if (p.isReady()) linking.delete(p); };
+  /** has the card taken in what was new? How long that took decides about how much may come next */
+  function taken() {
+    if (!mark) return true; if (++mark.k < 2) return false; const t = now() - mark.t; if (gl.getSyncParameter(mark.f, gl.SYNC_STATUS) !== gl.SIGNALED && t < LATE) return false;
+    gl.deleteSync(mark.f); room = Math.min(most, room * 2, Math.max(1, Math.floor(SPAN.open * mark.n / Math.max(1, t)))); mark = null; return true;
+  }
+  /** at the beginning of a picture: all questions of this frame */ let looked = false; if (soft) flow.each(rest => { if (S.loading) return; looked = true; taken(); if (linking.size && (rest >= CALM || !(++turn % 3))) settle(); });
   /** brings the materials of a mesh further → 0 something is missing, 1 everything is there but would be drawn for the first time, 2 may be drawn */
   function bring(entries) {
     let r = 2; for (const e of entries) {
-      if (e.state === 0 && linking.size < links) ask(e); if (e.state === 1 && !linking.has(e.program)) e.state = 2; if (e.state === 2 && drawn.has(e.code)) e.state = 3; r = Math.min(r, Math.max(0, e.state - 1));
+      if (e.state === 0 && linking.size < links && asks > 0) { asks--; ask(e); } if (e.state === 1 && !linking.has(e.program)) e.state = 2; if (e.state === 2 && drawn.has(e.code)) e.state = 3; r = Math.min(r, Math.max(0, e.state - 1));
     } return r;
   }
   const pass = entries => { for (const e of entries) { e.state = 3; drawn.add(e.code); } fresh++; S.first++; };
@@ -51,7 +63,7 @@ export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8 }
     casts(it) { if (it.gS === it.shadow && it.gH === it.mesh.geometry && it.gM === life) return true; cast.add(it); return false; },
     /** once per frame, after the things in the view are known. screen(it): drawn straight into the canvas; shadow(it): its shadow has to be drawn → true when something new appears */
     step(screen, shadow) {
-      settle(); let some = false, left = room; begun = 0; for (const it of want) it.big = size(it); want.sort((a, b) => hole(b) - hole(a) || b.big - a.big); S.waiting = S.near = S.hole = lack.length = 0;
+      const loose = soft && !S.loading, moves = loose && still(cam) < CALM, open = !loose || (looked ? !mark : taken()); if (!loose || !looked && (!moves || !(++turn % 3))) settle(); looked = false; let some = false, left = !open ? 0 : moves ? 1 : room; begun = 0; asks = !open ? 0 : moves ? 1 : Infinity; for (const it of want) it.big = size(it); want.sort((a, b) => hole(b) - hole(a) || b.big - a.big); S.waiting = S.near = S.hole = lack.length = 0;
       for (const it of want) {
         const m = it.mesh, a = m.material, on = screen(it), es = list(a).filter(q => q.visible).map(q => entry(q, m, on)); if (it.depth) es.push(entry(it.depth, m, false)); const r = bring(es);
         if (r === 0 || (r === 1 && left <= 0)) { S.waiting++; lack.push(it); if (hole(it)) { S.near++; S.hole = Math.max(S.hole, share(it)); } if (!r) for (const { program } of es) { const p = program?.program?.live; if (p) p.share = Math.max(p.share || 0, share(it)); } /* src/wg/layer.js compiles what is large first */ continue; } if (r === 1) { left--; pass(es); } it.gA = a; it.gV = a.version; it.gG = m.geometry; it.gD = it.depth; it.gL = life; it.seen = some = true;
@@ -61,7 +73,7 @@ export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8 }
     },
     /** after the frame has been sent: waits until the card has taken in what was new */
     after() {
-      if (!fresh) return; const t = now(); gl.getError(); const end = now(); S.longest = Math.max(S.longest, Math.round(end - t));
+      if (!fresh) return; if (soft && !S.loading) { const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (f) { gl.flush(); mark = { f, n: fresh, t: begun, k: 0 }; fresh = 0; return; } } const t = now(); gl.getError(); const end = now(); S.longest = Math.max(S.longest, Math.round(end - t));
       const next = Math.floor(SPAN[S.loading ? 'loading' : 'open'] * fresh / Math.max(1, end - begun)); room = Math.min(most, room * 2, Math.max(1, next)); fresh = 0;
     },
     /** makes programs ahead of time, a few at once. meshes: with the materials that they will be drawn with; resolves when all are there */
@@ -69,6 +81,6 @@ export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8 }
       const left = meshes.flatMap(m => list(m.material).map(q => entry(q, m, false))), mine = life, open = () => mine === life && left.some(e => e.state === 0 || linking.has(e.program)); for (let i = 0; open();) { settle(); while (i < left.length && linking.size < links) { if (left[i].state === 0) ask(left[i]); i++; } if (open()) await new Promise(r => setTimeout(r, 25)); }
     },
     /** the graphics context is new: nothing of the old one counts */
-    lost() { life++; known = new WeakMap(); linking.clear(); drawn.clear(); cast.clear(); want.length = lack.length = 0; S.waiting = S.near = S.hole = 0; },
+    lost() { life++; mark = null; known = new WeakMap(); linking.clear(); drawn.clear(); cast.clear(); want.length = lack.length = 0; S.waiting = S.near = S.hole = 0; },
   };
 }

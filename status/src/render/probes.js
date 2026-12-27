@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { createBakeLoader } from './bake_codec.js';
-import { createStripLoader } from './bake_strips.js';
+import { createStripLoader } from './bake_strips.js'; import { PIECE, flow } from '../core/brake.js';
 const BASE = 'assets/bake/', SHEET = 512, LEVELS = 7, /** rooms beside the offices that a storey may have: ground floor, others */ COMMON = [32, 16], /** texels of the table: one per storey, then the ground floor, then the storey that is visited */ PART = [2, 226, 1000];
 /** lines of 8 texels in the material table: per storey two texels per room, one per office, four per probe */ export const PROBE_LINES = 125;
 /** uniforms, always there: without pictures no storey has a number */
@@ -16,7 +16,7 @@ export const probeUniforms = () => { const t = new THREE.ExternalTexture(null); 
 
 /** table: Float32Array of PROBE_LINES lines, sent(): it has changed, usual(i): office i has the layout of the light maps, plan: plans.js, which room a place is in */
 export function createProbes(ctx, U, table, sent, usual, plan_) {
-  const { assets, renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ids = ctx.levels.levels.map(l => l.id), slots = [{ level: -1, list: [] }, { level: -1, list: [] }]; let sizes = null, tex = null, loader = null, line = null, want = -1, sig = '', dead = false;
+  const { assets, renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ids = ctx.levels.levels.map(l => l.id), slots = [{ level: -1, list: [] }, { level: -1, list: [] }]; let sizes = null, tex = null, loader = null, line = null, want = -1, sig = '', dead = false, wait = 0;
   const plan = l => { const id = ctx.levels.levels[l]?.plan || ids[l]; return sizes?.[ids[l]] ? ids[l] : sizes?.[id] ? id : null; }, bind = () => { renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(T, tex); };
   /** where a level of a layer lies in the file (rt-bake probes, home): picture, x, y */
   const home = (layer, level, n) => { const s = 256 >> level, b = level ? n + Math.floor(layer / 3) : layer, k = layer % 3, x = level ? 256 - 2 * s + (k % 2) * s : 0, y = level ? 256 - 2 * s + (k >> 1) * s : 0; return [b % 4, ((b >> 2) % 2) * 256 + x, (b >> 3) * 256 + y]; };
@@ -28,7 +28,12 @@ export function createProbes(ctx, U, table, sent, usual, plan_) {
   /** the light of the moment, and a storey into the table */
   function shine() {
     const w = [], a = G.uSkyLow.value, z = G.uSkyZen.value, s = G.uSunE.value, K = G.uSunKeys.value; for (let i = 0; i < 4; i++) w.push(a[i].x, a[i].y, a[i].z); w.push(z.x, z.y, z.z); for (let i = 0; i < 7; i++) w.push(K[i] * s.x, K[i] * s.y, K[i] * s.z);
-    for (const q of slots) for (const [p, at] of q.list) { const o = (at + 3) * 4; for (let c = 0; c < 3; c++) { let v = 0; for (let i = 0; i < 12; i++) v += w[i * 3 + c] * p.day[i]; table[o + c] = v * p.tone[c] * p.top; } table[o + 3] = p.top; } sent();
+    for (const q of slots) for (const [p, at] of q.list) { const o = (at + 3) * 4; for (let c = 0; c < 3; c++) { let v = 0; for (let i = 0; i < 12; i++) v += w[i * 3 + c] * p.day[i]; table[o + c] = v * p.tone[c] * p.top; } table[o + 3] = p.top; } part();
+  }
+  /** only these lines go to the graphics card, 16 of the 250 kB of the table, unless it is on its way as a whole */
+  function part() {
+    const t = G.uMatTex.value, p = renderer.properties.get(t), S = renderer.state; if (!p.__webglTexture) return sent(); if (p.__version !== t.version) return; S.activeTexture(gl.TEXTURE0); S.bindTexture(gl.TEXTURE_2D, p.__webglTexture);
+    S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, t.image.height - PROBE_LINES, 8, PROBE_LINES, gl.RGBA, gl.FLOAT, table);
   }
   function show(slot, l) {
     const q = slots[slot], S = q.table, small = (a, b) => a.area - b.area, common = S.rooms.filter(r => r.office === null).sort(small).slice(-COMMON[slot]), own = (ctx.offices || []).filter(o => o.level === ids[l]), first = own.length ? Math.min(...own.map(o => o.index)) : 0, n = own.length ? Math.max(...own.map(o => o.index)) - first + 1 : 0; let at = PART[slot] + common.length * 2;
@@ -42,11 +47,12 @@ export function createProbes(ctx, U, table, sent, usual, plan_) {
   const calm = async ok => { const end = performance.now() + 12e3; for (let still = 0; still < 3 && ok() && performance.now() < end;) { await new Promise(f => setTimeout(f, 200)); still = assets.waiting?.length ? 0 : still + 1; } return ok(); };
   async function bring(slot, l) {
     const ok = () => !slot || want === l, q = slots[slot], id = plan(l); if (q.level === l) return; if (!id) return; if (q.id === id) { show(slot, l); return; } // another storey with the same plan
-    if (!ctx.deterministic && !(await calm(ok))) return; const n = sizes[id], put = renderer.state, t = await assets.jsonOpt(`${BASE}probes/${id}.json`); if (!t || !ok()) return; U.uProbeSet.value[slot * 4] = -1; q.level = -1; q.id = null; q.list = [];
+    if (!ctx.deterministic && !(await calm(ok))) return; const n = sizes[id], put = renderer.state, cut = new Uint8Array(PIECE + 1024), t = await assets.jsonOpt(`${BASE}probes/${id}.json`); if (!t || !ok()) return; U.uProbeSet.value[slot * 4] = -1; q.level = -1; q.id = null; q.list = [];
     const done = await loader.strips(id, 'A', SHEET, async (y, rows, px) => {
-      bind(); for (const [k, v] of [[gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ALIGNMENT, 4], [gl.UNPACK_ROW_LENGTH, SHEET]]) put.pixelStorei(k, v);
-      for (let i = 0; i < n; i++) for (let level = 0; level < LEVELS; level++) { const s = 256 >> level, [image, x, y0] = home(i, level, n), a = Math.max(y, y0), b = Math.min(y + rows, y0 + s); if (b <= a) continue; const o = (image * rows * SHEET + (a - y) * SHEET + x) * 4; gl.texSubImage3D(T, level, 0, a - y0, q.layer + i, s, b - a, 1, gl.RGBA, gl.UNSIGNED_BYTE, px.subarray(o, o + ((b - a - 1) * SHEET + s) * 4)); }
-      put.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+      // each piece by itself: cut out of the sheet with UNPACK_ROW_LENGTH, Safari hands over the whole width of the sheet for each of them, 7 MB for a storey, 5 of them in one picture
+      for (let i = 0; i < n; i++) for (let level = 0; level < LEVELS; level++) { const s = 256 >> level, [image, x, y0] = home(i, level, n), a = Math.max(y, y0), b = Math.min(y + rows, y0 + s); if (b <= a) continue; const step = Math.max(1, Math.floor(PIECE / s / 4)); for (let e = a; e < b; e += step) { // as many per picture as core/brake.js lets through
+          const o = (image * rows * SHEET + (e - y) * SHEET + x) * 4, h = Math.min(step, b - e), w = flow.room(s * h * 4); if (w) await w; if (!ok()) return; for (let r = 0; r < h; r++) cut.set(px.subarray(o + r * SHEET * 4, o + (r * SHEET + s) * 4), r * s * 4);
+          bind(); for (const [k, v] of [[gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ALIGNMENT, 4]]) put.pixelStorei(k, v); gl.texSubImage3D(T, level, 0, e - y0, q.layer + i, s, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, cut.subarray(0, s * h * 4)); } }
     }, ok); if (done) { q.id = id; q.table = t; if (ok()) show(slot, l); }
   }
   const out = { bytes: 0, /** which storeys have their pictures */ get levels() { return slots.map(q => q.level); },
@@ -55,7 +61,7 @@ export function createProbes(ctx, U, table, sent, usual, plan_) {
     see(here) {
       if (dead || (!globalThis.__READY && !ctx.deterministic)) return; if (!line) line = open().then(ok => { dead = !ok; return ok && bring(0, 0); }).catch(e => { dead = true; ctx.report?.('room pictures', e); });
       if (here > 0 && here !== want) { want = here; line = line.then(() => !dead && want === here && bring(1, here)).catch(e => ctx.report?.('room pictures', e)); }
-      if (!slots[0].list.length && !slots[1].list.length) return; const z = G.uSkyZen.value, s = G.uSunE.value, k = `${z.x.toExponential(3)}|${s.x.toFixed(3)}|${s.z.toFixed(3)}|${G.uSunKeys.value.join()}|${G.uSkyLow.value[0].x.toExponential(3)}`; if (k !== sig) { sig = k; shine(); }
+      if (!slots[0].list.length && !slots[1].list.length) return; const z = G.uSkyZen.value, s = G.uSunE.value, k = `${z.x.toExponential(3)}|${s.x.toFixed(3)}|${s.z.toFixed(3)}|${G.uSunKeys.value.join()}|${G.uSkyLow.value[0].x.toExponential(3)}`; if (k !== sig && !(ctx.sun?.moving && ++wait < 3)) { wait = 0; sig = k; shine(); } // while the hour is dragged in every third picture
     } };
   return out;
 }

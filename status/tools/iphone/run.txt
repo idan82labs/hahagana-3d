@@ -1,5 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 47, 27 December 2026, on the way to release r41: a quick picture for the moving view (render/quick.js). What do both pictures cost, and how do the sudden movements of round 46 come out with it?
-full and quick picture, lobby and dusk | less=1&wg=0&views=lobby,dusk | --mac --spy jpeg.js,pair.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
-full and quick picture, day and storey | less=1&wg=0&views=day,storey,office | --mac --spy jpeg.js,pair.js --walk walk_none.json --seconds 560 --limit 560 | macos-26
-sudden movements, Safari | less=1&wg=0&size=402x874x3 | --mac --spy jpeg.js,whip.js --walk walk_none.json --seconds 640 --limit 640 | macos-26
+# round 48, 27 December 2026, what is to become release r41: everything together (quick picture, no uploads and no waiting in motion, the hour in small steps). The sudden movements of round 46 again, with a slow turn, and both pictures at dusk, with a storey open and in an office
+sudden movements, Safari | less=1&wg=0&size=402x874x3 | --mac --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-26
+full and quick picture, dusk, storey, office | less=1&wg=0&views=dusk,storey,office | --mac --spy jpeg.js,pair.js --walk walk_none.json --seconds 600 --limit 600 | macos-26

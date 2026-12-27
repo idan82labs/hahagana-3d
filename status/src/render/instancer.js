@@ -22,7 +22,7 @@ import { coarse, direct, lightest, lite, tight } from '../core/quality.js';
 import { free } from '../core/unpack.js';
 import { helper } from '../core/native.js';
 import { createCull } from './cull.js';
-import { createStore } from './inst_store.js';
+import { createStore } from './inst_store.js'; import { CALM, flow, stillness } from '../core/brake.js';
 import { fewer } from './thin.js';
 
 const LOD_F = [.13, .034, .012, .0045], BAND = lite ? 0 /* phones: one level of detail per thing, chosen here, no cross-fade */ : .08, LW = 1024, ONCE = lite ? 1e9 : 40 /* m, solid things beyond it skip the prepass */, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .25, low: 1 / .2 }, OPEN = { ultra: 1, high: 1 / .55, medium: 1 / .55, low: 1 / .5 } /* exploded view: thousands of small things in the open */;   // projected radius / half screen height below which the next LOD (or nothing) is used
@@ -44,9 +44,20 @@ export async function create(ctx) {
 
   // ================================================================ GPU tables
   const raw = (internal, fmt, type) => { // integer / float table uploaded row-wise with raw GL (three.js re-uploads whole textures)
-    const ext = new THREE.ExternalTexture(null), t = { ext, tex: null, w: 0, h: 0, set(arr, w, rows, from = 0, to = rows /* rows that changed */) { if (t.tex && rows <= t.h && w === t.w && to <= from) return; const S = renderer.state; S.activeTexture(gl.TEXTURE0); if (!t.tex || rows > t.h || w !== t.w) { if (t.tex) gl.deleteTexture(t.tex); t.tex = gl.createTexture(); t.w = w; t.h = Math.max(4, Math.ceil(rows * 1.5)); S.bindTexture(gl.TEXTURE_2D, t.tex); gl.texStorage2D(gl.TEXTURE_2D, 1, internal, t.w, t.h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); ext.sourceTexture = t.tex; from = 0; to = rows; } else S.bindTexture(gl.TEXTURE_2D, t.tex);
-      renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 4); const n = w * (fmt === gl.RED_INTEGER ? 1 : 4); if (rows) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, from, w, to - from, fmt, type, lean ? arr.subarray(from * n, to * n) /* core/brake.js counts what is sent */ : arr, lean ? 0 : from * n); } }; return t; };
+    const ext = new THREE.ExternalTexture(null), t = { ext, tex: null, w: 0, h: 0, least: 0 /* rows that it has room for from the start */, set(arr, w, rows, from = 0, to = rows /* rows that changed */, used = w /* phones: texels of the last row that anybody reads */) { if (t.tex && rows <= t.h && w === t.w && to <= from) return; const S = renderer.state; S.activeTexture(gl.TEXTURE0); if (!t.tex || rows > t.h || w !== t.w) { if (t.tex) gl.deleteTexture(t.tex); t.tex = gl.createTexture(); t.w = w; t.h = Math.max(4, t.least, Math.ceil(rows * 1.5)); used = w; S.bindTexture(gl.TEXTURE_2D, t.tex); gl.texStorage2D(gl.TEXTURE_2D, 1, internal, t.w, t.h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); ext.sourceTexture = t.tex; from = 0; to = rows; } else S.bindTexture(gl.TEXTURE_2D, t.tex);
+      renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 4); const c = fmt === gl.RED_INTEGER ? 1 : 4, n = w * c, wide = direct && to - from === 1 && to === rows ? used : w; if (rows) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, from, wide, to - from, fmt, type, lean ? arr.subarray(from * n, (to - 1) * n + wide * c) /* core/brake.js counts what is sent */ : arr, lean ? 0 : from * n); if (direct) flow.spend(((to - from - 1) * w + wide) * c * 4); } }; return t; };
   const instTex = raw(gl.RGBA32F, gl.RGBA, gl.FLOAT);
+  /** phones: the table of all materials and rooms (uMatTex, materials.js) has 250 kB of floats, and while a storey arrives some rows of it change in every other picture. three.js would send all of it each time. Here, after materials.js and before anything
+   *  is drawn, only the rows go over that are not what was sent last; three.js finds its texture up to date then. Whatever is changed later in the same picture goes its old way */
+  const sheet = (() => {
+    let seen = null, now = null, mine = -1, tex = null; const GAP = 24; return () => {
+      const t = G.uMatTex.value, D = t?.image?.data; if (!D || flow.left === Infinity) return; const props = renderer.properties, p = props.get(t); if (p.__version === t.version && mine === t.version) return;
+      if (!seen || p.__version !== mine || p.__webglTexture !== tex || seen.length !== D.length) { if (p.__version !== t.version) { renderer.initTexture(t); flow.spend(D.byteLength); } now = new Uint32Array(D.buffer, D.byteOffset, D.length); seen = Uint32Array.from(now); mine = t.version; tex = p.__webglTexture; return; }
+      const w = t.image.width * 4, S = renderer.state, send = (a, b) => { const from = a * w, d = D.subarray(from, b * w); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, a, w / 4, b - a, gl.RGBA, gl.FLOAT, d); seen.set(now.subarray(from, b * w), from); flow.spend(d.byteLength); }; let a = -1, b = 0;
+      S.activeTexture(gl.TEXTURE0); S.bindTexture(gl.TEXTURE_2D, tex); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      for (let i = 0; i < now.length; i++) if (now[i] !== seen[i]) { const r = i / w | 0; if (a >= 0 && r > b + GAP) { send(a, b); a = -1; } if (a < 0) a = r; b = r + 1; i = b * w - 1; } if (a >= 0) send(a, b);
+      p.__version = mine = t.version; const q = props.get(t.source); if (q.__version !== undefined) q.__version = t.source.version; };
+  })();
   /** one set of draw lists: the view, or a shadow cascade */
   const makeLists = () => ({ list: raw(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT), draw: raw(gl.RGBA32F, gl.RGBA, gl.FLOAT), ids: new Uint32Array(LW * 4), table: new Float32Array(LW * 4 * 2), draws: 0 });
   const VIEW = makeLists(), CAST = makeLists();
@@ -83,7 +94,7 @@ export async function create(ctx) {
   }
   /** phones: the chunks (inst_store.js) */
   const store = lean ? createStore({ gl, layout, convert: slim, page, gone(p) { pages.delete(p.key); for (const o of [...p.viewSets, ...p.castSets]) for (const m of [o.mesh, ...o.pool]) if (m) { group.remove(m); if (m.geometry !== p.geometry) m.geometry.dispose(); } p.geometry.dispose(); ctx.pipeline?.collect?.(); } }) : null;
-  const FRAME = 4e6; let drawn = 0 /* when the last picture began */, clock = 0; /** while no pictures are drawn yet, a timer sends what has been gathered */
+  const FRAME = 4e6; let drawn = 0 /* when the last picture began */, moves_ = false /* phones: the view moves, or did a moment ago */, clock = 0; /** while no pictures are drawn yet, a timer sends what has been gathered */
   const later = () => { if (!clock) clock = setTimeout(() => { clock = 0; if (performance.now() - drawn > 200) { turns.shift()?.(); store.pump(FRAME, idle(), drawn ? 900 : 1e9); } if (store.waiting || turns.length) later(); }, 40); };
   function release() {
     if (!lean) return 0; let n = 0; for (const a of assetList) if (a.state === 'ready' && a.users <= 0) { for (const r of new Set(a.lods.flatMap(l => l.ranges))) store.drop(r); a.lods = []; a.tris = []; a.finest = null; a.state = 'away'; n++; } if (n) { built++; structure = true; } return n;
@@ -102,7 +113,7 @@ export async function create(ctx) {
   /** phones: a file comes when its turn has come (core/gate.js) and only while somebody still wants it. Its arrays are given back as soon as the model is put together, its place in the line when the chunk with it is on the graphics card */
   let inside = 0 /* models whose turn has come and that are not put together yet */, spent = 0 /* ms, in this frame */, turn = Promise.resolve(); const turns = []; let posted = false; if (lean) helper(ctx).then(h => { posted = !h || h.mode !== 'main'; }, () => {}); // posted: the helper for the shade on the floor has copies of its own
   /** nothing else will come before what is here has gone: nobody is on the way, or there is no room for those who are */ const idle = () => inside <= (assets.gate?.blocked || 0);
-  /** models are put together between two pictures, no more of them than fit into a few milliseconds */ const slot = () => (turn = turn.then(() => { if (performance.now() - drawn > 200 || spent < 8) return null; later(); return new Promise(ok => turns.push(ok)); }));
+  /** models are put together between two pictures, no more of them than fit into a few milliseconds */ const slot = () => (turn = turn.then(() => { if (performance.now() - drawn > 200 || spent < (direct && moves_ ? 3 : 8)) return null; later(); return new Promise(ok => turns.push(ok)); }));
   async function arrive(a, far) {
     let parts, f = null, mine = 0; const turn = () => { if (a.users <= 0) return false; if (!mine) { mine = 1; inside++; } return true; }; try {
       const more = await far; a.split ??= await assets.split?.(a.path) ?? null; while (!f) try { f = await assets.glb(a.path, { whole: false, near: () => nearness(a), wanted: turn }); } catch (e) { if (!e.skipped) throw e; if (a.users <= 0) { a.state = 'away'; return; } }
@@ -174,13 +185,13 @@ export async function create(ctx) {
   const cull = native && createCull(native, q => { ({ X, Y, Z, R, S, EG, RH, TOP, BOT, DATA, AS, LV, FL, LODV, LODM } = q.arrays); LIM = q.limits; }); // its memory may move whenever it is called
   const levelMask = new Uint8Array(13).fill(1), /** phones: storeys whose rooms a light model stands in for (world/rooms.js) */ shut = new Uint8Array(13), seedOf = (x, y, i) => { let h = Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((y * 1000) | 0, 19349663) ^ Math.imul(i + 1, 83492791); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
   function add({ asset: id = null, items = [], office = 0, level = null, cast = true, inside, visible = true, group: tag = null, dynamic = false, walls = null, near = 0 /* m from its foot point: dissolves while the camera is nearer */, guest = false }) {
-    const h = { id, office, level: M.levelIndex(level), cast: cast && !dynamic, inside, visible, tag, dynamic, walls, near: Math.min(Math.round(near * 20), 255) << 11, rows: [], at: [], parts: new Map(), lamps: false, light: false, alive: true, count: items.length, setVisible(v, o) { const light = !v && !!o?.light; if (h.visible !== v || h.light !== light) { h.visible = v; h.light = light; structure = true; } }, remove() { remove(h); },
-      set(i, x, y, z, rot, nose = 0, right = 0, variant) { const it = h.rows[i], n = h.at[i]; if (!dynamic || !it) return; it[0] = x; it[1] = y; it[2] = z; it[3] = rot; if (variant !== undefined) it[5] = variant; it[10] = nose; it[11] = right; if (structure || n === undefined) return; // the next rebuild takes it from there
+    const h = { id, office, level: M.levelIndex(level), cast: cast && !dynamic, inside, visible, tag, dynamic, walls, near: Math.min(Math.round(near * 20), 255) << 11, rows: [], at: [], parts: new Map(), /** phones: model → its rows, see below */ put: new Map(), lamps: false, light: false, alive: true, count: items.length, setVisible(v, o) { const light = !v && !!o?.light; if (h.visible !== v || h.light !== light) { h.visible = v; h.light = light; structure = true; } }, remove() { remove(h); },
+      set(i, x, y, z, rot, nose = 0, right = 0, variant) { const it = h.rows[i], n = h.at[i]; if (!dynamic || !it) return; it[0] = x; it[1] = y; it[2] = z; it[3] = rot; if (variant !== undefined) it[5] = variant; it[10] = nose; it[11] = right; if (structure && !direct || n === undefined) return; // the next rebuild takes it from there
         const o = n * 12; DATA[o] = X[n] = x; DATA[o + 1] = Y[n] = z; DATA[o + 2] = Z[n] = -y; DATA[o + 3] = rot * DEG; DATA[o + 5] = nose * DEG; DATA[o + 6] = right * DEG; DATA[o + 10] = (it[5] & 255) + (DATA[o + 10] & -1792) + 1536; moving = true; } };
     items.forEach((it, i) => { const arr = Array.isArray(it), key = arr ? id : it.id || id; if (!key) return; const a = asset(key, guest); if (!h.parts.has(a)) { h.parts.set(a, []); a.users++; } const q = arr ? [it[0], it[1], it[2] || 0, it[3] || 0, it[4] || 1, it[5] || 0, null, i, undefined, undefined, 0, 0] : [it.p[0], it.p[1], it.z || 0, it.rot || 0, it.s || 1, it.v || 0, it.wd || null, i, undefined, undefined, it.tilt?.[0] || 0, it.tilt?.[1] || 0]; h.parts.get(a).push(q); if (dynamic) h.rows[i] = q; });
-    handles.add(h); structure = true; h.ready = Promise.all([...h.parts.keys()].map(a => a.ready)).then(() => h); return h;
+    handles.add(h); structure = true; if (dynamic) anew = true; h.ready = Promise.all([...h.parts.keys()].map(a => a.ready)).then(() => h); return h;
   }
-  function remove(h) { if (!handles.delete(h)) return; lampsOf(h, -1); h.alive = false; for (const a of h.parts.keys()) a.users--; structure = true; }
+  function remove(h) { if (!handles.delete(h)) return; lampsOf(h, -1); h.alive = false; for (const a of h.parts.keys()) a.users--; structure = true; if (h.dynamic) anew = true; for (const q of h.put.values()) { q.gone = true; change(q); } }
   /** nothing that stands inside this storey is drawn, its lamps keep their light; what stands on its balconies stays */ const setRooms = (l, v) => { const i = M.levelIndex(l); if (i >= 0 && shut[i] !== +!v) { shut[i] = +!v; forceView = true; } };
   const setVisible = (h, v, o) => h.setVisible(v, o), setLevelVisible = (l, v) => { const i = M.levelIndex(l); if (i >= 0 && levelMask[i] !== +v) { levelMask[i] = +v; forceView = true; version++; ctx.pipeline?.invalidateShadows?.(); } };
   function lampsOf(h, sign) {
@@ -189,20 +200,80 @@ export async function create(ctx) {
   /** shortest way (m) from a thing to the glass line of its floor */
   const toGlass = (lv, x, y) => { const p = M.light.outlines[lv]; let d = 1e9; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const ax = p[j][0] - x, ay = p[j][1] - y, ux = p[i][0] - p[j][0], uy = p[i][1] - p[j][1], t = Math.min(1, Math.max(0, -(ax * ux + ay * uy) / Math.max(ux * ux + uy * uy, 1e-9))); d = Math.min(d, Math.hypot(ax + ux * t, ay + uy * t)); } return Math.max(d - GLASS_LINE, 0); };
   const moves = { /** 12 numbers per row, as in uInstTex */ rows: new Float32Array(0), /** half width, half length, underside, top of each of them */ box: new Float32Array(0), count: 0, /** goes up when the rows are numbered anew */ turn: 0 }, posed = () => { const n = ND * 12; if (moves.rows.length < n) { moves.rows = new Float32Array(n * 2); moves.box = new Float32Array(n); } if (n) moves.rows.set(DATA.subarray(0, n)); moves.count = ND; };
+  /** the columns of the table where Rust does not hold them */ const columns_ = () => { X = new Float32Array(cap); Y = new Float32Array(cap); Z = new Float32Array(cap); R = new Float32Array(cap); S = new Float32Array(cap); LV = new Int8Array(cap); AS = new Uint16Array(cap); FL = new Uint8Array(cap); LODM = new Uint8Array(cap); LODV = new Uint8Array(cap); EG = new Float32Array(cap); RH = new Float32Array(cap); TOP = new Float32Array(cap); BOT = new Float32Array(cap); DATA = new Float32Array(Math.ceil(cap * 3 / LW) * LW * 4); };
   function rebuild() { // structure changed: rewrite the instance table (a few ms for 10 000 instances, only when layouts change)
     structure = false; version++; let n = 0; for (const h of handles) for (const [a, l] of h.parts) if (a.state === 'ready') n += l.length;
-    if (n > cap) { cap = Math.ceil(n * 1.4) + 256; if (!cull) { X = new Float32Array(cap); Y = new Float32Array(cap); Z = new Float32Array(cap); R = new Float32Array(cap); S = new Float32Array(cap); LV = new Int8Array(cap); AS = new Uint16Array(cap); FL = new Uint8Array(cap); LODM = new Uint8Array(cap); LODV = new Uint8Array(cap); EG = new Float32Array(cap); RH = new Float32Array(cap); TOP = new Float32Array(cap); BOT = new Float32Array(cap); DATA = new Float32Array(Math.ceil(cap * 3 / LW) * LW * 4); } } cull?.reserve(cap, assetList.length);
+    if (n > cap) { cap = Math.ceil(n * 1.4) + 256; if (!cull) columns_(); } cull?.reserve(cap, assetList.length);
     n = 0; let still = false; for (const h of [...handles].sort((a, b) => b.dynamic - a.dynamic)) { let all = true; if (!h.dynamic && !still) { still = true; ND = n; } h.at.length = 0; for (const [a, list] of h.parts) {
       if (a.state !== 'ready') { all &&= a.state === 'missing'; continue; } if (!h.visible) continue;
-      for (const it of list) {
-        const [x, y, z, rot, s, variant, wd, k, , , nose, right] = it, tilt = h.dynamic || nose !== 0 || right !== 0, lv = h.level, inside = h.inside ?? (it[8] ??= lv >= 0 && M.light.inside(lv, x, y)), o = n * 12, seed = h.dynamic ? seedOf(0, 0, k) : seedOf(x, y, k); let sc = s, dx = 0, dz = 0;
-        if (wd && !tilt) { const w = wd[0] / s, d = wd[1] / s, W = a.hx * 2, D = a.hz * 2; if (a.stretch) { dx = (w - W) / 2; if (a.stretch === 'wd') dz = (d - D) / 2; if (Math.abs(dx) < .004) dx = 0; if (Math.abs(dz) < .004) dz = 0; } else if (Math.abs(w / W - 1) > .06) sc *= Math.sqrt(Math.max(.4, (w / W) * (d / D))); }
-        DATA[o] = x; DATA[o + 1] = z; DATA[o + 2] = -y; DATA[o + 3] = rot * DEG; DATA[o + 4] = sc; DATA[o + 5] = tilt ? nose * DEG : dx; DATA[o + 6] = tilt ? right * DEG : dz; DATA[o + 7] = seed; DATA[o + 8] = h.office; DATA[o + 9] = lv + (h.inside === false && lv === 0 && toGlass(0, x, y) < .2 ? .25 : 0) /* in the line of the glass, the revolving door: every pixel decides by itself */; DATA[o + 10] = (variant & 255) + (inside ? 256 : 0) + (h.dynamic ? 512 : 0) + (tilt ? 1024 : 0) + h.near + (a.hold || 0) * 524288; if (h.dynamic) h.at[k] = n; DATA[o + 11] = 1 / sc;
-        X[n] = x; Y[n] = z; Z[n] = -y; S[n] = sc; R[n] = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc; LV[n] = lv; AS[n] = a.index; FL[n] = (h.cast ? FLG.CAST : 0) | (inside ? FLG.INSIDE : 0) | (a.plant ? FLG.PLANT : 0) | (h.dynamic ? FLG.MOVES : 0);
-        EG[n] = inside && lv > 0 && lv < 11 ? (it[9] ??= toGlass(lv, x, y)) : 0; RH[n] = Math.hypot(a.hx + Math.max(dx, 0), a.hz + Math.max(dz, 0)) * sc; TOP[n] = (a.cy + a.hy) * sc; BOT[n] = (a.cy - a.hy) * sc; n++; } }
+      for (const it of list) row(n++, h, a, it); }
       if (all && h.alive) lampsOf(h, h.visible || h.light ? 1 : -1); }
     N = n; if (!still) ND = n; moving = false; if (cull) { plan(); cull.settle(N, ND); } if (n) instTex.set(DATA, LW, Math.ceil(n * 3 / LW)); moves.turn++; posed(); for (let i = 0; i < ND; i++) { const a = assetList[AS[i]], s = DATA[i * 12 + 4]; moves.box.set([a.hx * s, a.hz * s, (a.cy - a.hy) * s, (a.cy + a.hy) * s], i * 4); } forceView = true; ctx.pipeline?.invalidateShadows?.(); restamp();
   }
+  /** the thing `it` of handle h with model a goes into row n */
+  function row(n, h, a, it) {
+    const [x, y, z, rot, s, variant, wd, k, , , nose, right] = it, tilt = h.dynamic || nose !== 0 || right !== 0, lv = h.level, inside = h.inside ?? (it[8] ??= lv >= 0 && M.light.inside(lv, x, y)), o = n * 12, seed = h.dynamic ? seedOf(0, 0, k) : seedOf(x, y, k); let sc = s, dx = 0, dz = 0;
+    if (wd && !tilt) { const w = wd[0] / s, d = wd[1] / s, W = a.hx * 2, D = a.hz * 2; if (a.stretch) { dx = (w - W) / 2; if (a.stretch === 'wd') dz = (d - D) / 2; if (Math.abs(dx) < .004) dx = 0; if (Math.abs(dz) < .004) dz = 0; } else if (Math.abs(w / W - 1) > .06) sc *= Math.sqrt(Math.max(.4, (w / W) * (d / D))); }
+    DATA[o] = x; DATA[o + 1] = z; DATA[o + 2] = -y; DATA[o + 3] = rot * DEG; DATA[o + 4] = sc; DATA[o + 5] = tilt ? nose * DEG : dx; DATA[o + 6] = tilt ? right * DEG : dz; DATA[o + 7] = seed; DATA[o + 8] = h.office; DATA[o + 9] = lv + (h.inside === false && lv === 0 && toGlass(0, x, y) < .2 ? .25 : 0) /* in the line of the glass, the revolving door: every pixel decides by itself */; DATA[o + 10] = (variant & 255) + (inside ? 256 : 0) + (h.dynamic ? 512 : 0) + (tilt ? 1024 : 0) + h.near + (a.hold || 0) * 524288; if (h.dynamic) h.at[k] = n; DATA[o + 11] = 1 / sc;
+    X[n] = x; Y[n] = z; Z[n] = -y; S[n] = sc; R[n] = (a.r + Math.max(dx, 0) + Math.max(dz, 0)) * sc; LV[n] = lv; AS[n] = a.index; FL[n] = (h.cast ? FLG.CAST : 0) | (inside ? FLG.INSIDE : 0) | (a.plant ? FLG.PLANT : 0) | (h.dynamic ? FLG.MOVES : 0);
+    EG[n] = inside && lv > 0 && lv < 11 ? (it[9] ??= toGlass(lv, x, y)) : 0; RH[n] = Math.hypot(a.hx + Math.max(dx, 0), a.hz + Math.max(dz, 0)) * sc; TOP[n] = (a.cy + a.hy) * sc; BOT[n] = (a.cy - a.hy) * sc;
+  }
+
+  // ---------------------------------------------------------------- phones: the table in pieces
+  // On computers every change writes the whole table anew. On a phone that is 700 kB and 10 to 30 ms in one picture, and a storey that opens brings dozens of changes while the view moves. So here every model of a handle (a part) keeps its rows for as
+  // long as the handle lives. New parts are written beside the others, as many per picture as fit into PACE ms, and only their lines of the texture go over to the graphics card. Nobody sees them before all that was asked for is written (or HOLD ms have
+  // gone by): then they appear, and what has gone disappears, in one and the same picture. A row that nobody is to see has the level NONE, which is never on show.
+  const NONE = 12, PACE = 3, MOST = 4096 /* rows per picture */, HOLD = 150, ROOM = 20480 /* rows from the start on */, parts = new Set() /* those that are not as they should be */, spans = [] /* free rows, [first, end], in order */, lines = [] /* of the texture: written and not sent, [first, end] */, still = stillness();
+  let top = 0 /* rows that are given away */, since = 0 /* the oldest change that is not on show */, anew = true /* all is to be written again: other things drive, or there is no room left */, known = 0 /* models that Rust has room for */; if (direct) levelMask[NONE] = 0;
+  const change = q => { if (!parts.size) since = performance.now(); parts.add(q); };
+  /** n rows one behind the other: the smallest gap that is large enough, or new ones at the end; -1: no room */
+  function allot(n) {
+    let best = null; for (const s of spans) { const w = s[1] - s[0]; if (w >= n && (!best || w < best[1] - best[0])) best = s; } let at = top; if (best) { at = best[0]; if ((best[0] += n) === best[1]) spans.splice(spans.indexOf(best), 1); } else if (top + n > cap) return -1; else top += n;
+    LV.fill(NONE, at, at + n); return at;
+  }
+  /** rows that are free again: neighbours become one gap, one at the end is none */
+  function vacate(a, b) {
+    let i = 0; while (i < spans.length && spans[i][0] < a) i++; spans.splice(i, 0, [a, b]); if (spans[i + 1]?.[0] === b) { spans[i][1] = spans[i + 1][1]; spans.splice(i + 1, 1); } if (i && spans[i - 1][1] === a) { spans[i - 1][1] = spans[i][1]; spans.splice(i, 1); }
+    if (spans.at(-1)[1] === top) top = spans.pop()[0];
+  }
+  /** what is not as it should be? */
+  function survey() {
+    structure = false; for (const h of handles) { let all = true;
+      for (const [a, list] of h.parts) { if (a.state !== 'ready') { all &&= a.state === 'missing'; continue; } let q = h.put.get(a); if (!q) { if (!h.visible) continue; h.put.set(a, q = { h, a, list, n: list.length, at: -1, done: 0, on: false, gone: false }); } if (q.on !== h.visible) change(q); }
+      if (all) lampsOf(h, h.visible || h.light ? 1 : -1); }
+  }
+  /** writes what is still missing, as far as the time goes → is everything there? */
+  function write(t0) {
+    const hurry = flow.left === Infinity; let rows = MOST, k = 0, all = true;
+    for (const q of parts) {
+      if (q.gone || !q.h.visible || q.done === q.n) continue; if (!all) return false; if (q.at < 0 && (q.at = allot(q.n)) < 0) { anew = true; return false; } const from = q.done;
+      while (q.done < q.n && all) { const n = q.at + q.done; row(n, q.h, q.a, q.list[q.done++]); LV[n] = NONE; if (!hurry && !(++k & 63) && (k >= rows || performance.now() - t0 > PACE)) all = false; }
+      if (q.done > from) { const a = Math.floor((q.at + from) * 3 / LW), b = Math.ceil((q.at + q.done) * 3 / LW), l = lines.at(-1); if (l && a <= l[1] && b >= l[0]) { l[0] = Math.min(l[0], a); l[1] = Math.max(l[1], b); } else lines.push([a, b]); }
+      if (!all && q.done < q.n) return false; }
+    return all;
+  }
+  const flush = () => { const rows = Math.ceil(top * 3 / LW); for (const [a, b] of lines) instTex.set(DATA, LW, rows, a, b); lines.length = 0; };
+  /** what is written appears, what is not wanted any more goes */
+  function commit(now) {
+    let shade = false, drive = false; for (const q of parts) {
+      const { h } = q, want = !q.gone && h.visible; if (q.on !== want && (!want || q.done === q.n)) { LV.fill(want ? h.level : NONE, q.at, q.at + q.n); q.on = want; shade ||= h.cast; drive ||= h.dynamic; stale[h.level < 0 ? SITE : h.level] = 1; }
+      if (q.gone && q.at >= 0 && !h.dynamic) vacate(q.at, q.at + q.n); if (q.gone || q.on === want) parts.delete(q); }
+    since = now; N = top; version++; forceView = true; if (M.maps.far) stampAt = now + 300; else restamp(); if (shade) ctx.pipeline?.invalidateShadows?.(); if (drive) renumber(); cull?.settle(N, ND);
+  }
+  /** the things that drive have other rows than before */
+  const renumber = () => { moves.turn++; posed(); for (let i = 0; i < ND; i++) { const a = assetList[AS[i]], s = DATA[i * 12 + 4]; moves.box.set([a.hx * s, a.hz * s, (a.cy - a.hy) * s, (a.cy + a.hy) * s], i * 4); } };
+  /** everything again, at once. The things that drive get the first rows, also those whose models are not there yet */
+  function renew(now) {
+    anew = false; let n = 0; ND = 0; for (const h of handles) for (const l of h.parts.values()) { n += l.length; if (h.dynamic) ND += l.length; } if (n * 1.1 > cap) { cap = Math.max(ROOM, Math.ceil(n * 1.5)); if (!cull) columns_(); }
+    known = assetList.length; cull?.reserve(cap, known); instTex.least = Math.ceil(cap * 3 / LW); LV.fill(NONE); parts.clear(); spans.length = lines.length = 0; top = ND; let at = 0; for (const h of handles) { h.put.clear(); h.at.length = 0; if (h.dynamic) for (const [a, list] of h.parts) { h.put.set(a, { h, a, list, n: list.length, at, done: 0, on: false, gone: false }); at += list.length; } }
+    survey(); while (!write(Infinity)) if (anew) return; lines.length = 0; if (top) instTex.set(DATA, LW, Math.ceil(top * 3 / LW)); moving = false; commit(now); renumber(); restamp();
+  }
+  /** once per picture */
+  function pieces(now) {
+    if (structure) survey(); if (parts.size && !anew) { const all = write(now); flush(); if (all || now - since > HOLD && !anew) commit(now); } if (anew) renew(now);
+    if (listed !== built) { plan(); forceView = true; } if (now > stampAt && !(moves_ && now < stampAt + 3000)) paintHeights();
+  }
+
 
   // ================================================================ top-view heights and shade for the floors below (mat_maps.js), one level per frame once the layout has settled
   const SITE = M.maps.SITE, stale = new Uint8Array(SITE + 1); let stampAt = Infinity, foliageOf = ctx.quality.foliage ?? 1;
@@ -240,7 +311,7 @@ export async function create(ctx) {
   function fill(L, shadow, near, far) {
     if (cull) { // the lists are there; only rows that changed go to the graphics card
       const { ids, table, used, out: [total, d, tris, once, a, b, c, e] } = cull.lists[+shadow]; cull.sets[+shadow].forEach(({ set: o }, k) => { o.n = used[2 * k]; o.base = used[2 * k + 1]; show(o.page, o); });
-      if (total) L.list.set(ids, LW, Math.ceil(total / LW), a, b); if (d) L.draw.set(table, LW, Math.ceil(d * 2 / LW), c, e); L.draws = d; L.total = total; L.tris = tris; L.once = once; return d;
+      if (total) L.list.set(ids, LW, Math.ceil(total / LW), a, b, (total - 1) % LW + 1); if (d) L.draw.set(table, LW, Math.ceil(d * 2 / LW), c, e, (d * 2 - 1) % LW + 1); L.draws = d; L.total = total; L.tris = tris; L.once = once; return d;
     }
     const masks = shadow ? LODM : LODV;
     const nb = assetList.length * 8; if (bucket.length < nb) { bucket = new Int32Array(nb); offset = new Int32Array(nb); } bucket.fill(0, 0, nb); let total = 0;
@@ -260,7 +331,9 @@ export async function create(ctx) {
   let planned = ''; function plan() {
     if (!cull) return;
     const sign = `${assetList.length} ${pages.size} ${built}`; if (sign === planned) return; planned = sign; const ready = assetList.filter(a => a.state === 'ready');
-    for (const shadow of [false, true]) { const sets = [], far = [], list = []; for (const p of pages.values()) for (const o of shadow ? p.castSets : p.viewSets) { o.page = p; for (const a of ready) for (const set of o.sets) for (let l = 0; l < a.lods.length; l++) for (const r of a.lods[l].ranges) if (r.page === p) list.push(sets.length, a.index * 8 + set + l, r.start, r.count, l); sets.push(o); far.push(+(o === p.far)); } cull.plan(shadow, sets, far, list); }
+    if (known !== assetList.length && direct) { known = assetList.length; cull.reserve(cap, known); }
+    const of = new Map(); for (const a of ready) { a.lods.forEach((q, l) => { for (const r of q.ranges) { let m = of.get(r.page); if (!m) of.set(r.page, m = []); let k = m.at(-1); if (k?.[0] !== a) m.push(k = [a]); k.push(l, r); } }); } // page → [[model, level, range, level, range …] …]
+    for (const shadow of [false, true]) { const sets = [], far = [], list = []; for (const p of pages.values()) for (const o of shadow ? p.castSets : p.viewSets) { o.page = p; for (const k of of.get(p) || []) for (const set of o.sets) for (let i = 1; i < k.length; i += 2) list.push(sets.length, k[0].index * 8 + set + k[i], k[i + 1].start, k[i + 1].count, k[i]); sets.push(o); far.push(+(o === p.far)); } cull.plan(shadow, sets, far, list); }
     cull.models(ready.map(a => [a.index, a.lods.length, a.hx, a.hz, a.border]));
   }
   /** fallback without WEBGL_multi_draw: one instanced draw per range */
@@ -323,14 +396,14 @@ export async function create(ctx) {
   }
   ctx.pipeline?.addPass?.('cascade', a => { if (N) cullCascade(a); });
   function update() {
-    if (lean) { drawn = performance.now(); spent = 0; turns.shift()?.(); if (store.waiting) store.pump(FRAME, idle()); }
-    if (structure) rebuild(); else { if (lean && listed !== built) { plan(); forceView = true; } if (performance.now() > stampAt) paintHeights(); } listed = built; if (!N) { for (const p of pages.values()) for (const S of [p.viewSets, p.castSets]) for (const o of S) if (o.mesh) o.mesh._multiDrawCount = 0; return; }
+    if (lean) { drawn = performance.now(); spent = 0; if (direct) { moves_ = (ctx.motion?.rest ?? still(ctx.camera)) < CALM && flow.left !== Infinity; sheet(); } turns.shift()?.(); if (store.waiting) store.pump(moves_ ? 1 : FRAME, idle()); }
+    if (direct) pieces(drawn); else if (structure) rebuild(); else { if (lean && listed !== built) { plan(); forceView = true; } if (performance.now() > stampAt) paintHeights(); } listed = built; if (!N) { for (const p of pages.values()) for (const S of [p.viewSets, p.castSets]) for (const o of S) if (o.mesh) o.mesh._multiDrawCount = 0; return; }
     const c = ctx.camera; c.updateMatrixWorld(); const e = c.matrixWorld.elements, p = c.projectionMatrix.elements, o = cam.p; if (lean) sharpen(drawn, e[12], e[13], e[14], cam.here, M.uniforms.uLevelLod.value); let open = 0, lift = 0; for (let l = 0; l < 12; l++) { if (M.uniforms.uLevelOpen.value[l] > .01) open |= 1 << l; lift += M.uniforms.uLevelY.value[l] * (l + 1); } const thrift = ctx.motion?.thrift || 0; let moved = forceView || cam.thrift !== thrift || cam.q !== (ctx.quality.key ?? ctx.quality.name) || cam.open !== open || Math.abs(cam.lift - lift) > .02 || Math.abs(p[0] - o[0]) + Math.abs(p[5] - o[1]) + Math.abs(p[8] - o[2]) + Math.abs(p[9] - o[3]) > 1e-4; /* zoom, aspect, lens shift */ { let s = 0; for (let k = 0; k < 11; k++) s += Math.abs(e[k] - cam.e[k]); if (!moved && s < 1e-6 && spin > .02) moved = true; /* at rest again: once more without the margin */ spin = Math.min(.35, s * .6); moved ||= s > .02 || Math.hypot(e[12] - cam.e[12], e[13] - cam.e[13], e[14] - cam.e[14]) > .12; }
     if (cam.q !== (ctx.quality.key ?? ctx.quality.name) && cam.q) { ctx.pipeline?.invalidateShadows?.(); if (foliageOf !== (ctx.quality.foliage ?? 1)) restamp(); } foliageOf = ctx.quality.foliage ?? 1; // another tier leaves out other plants
     if (moving) { instTex.set(DATA, LW, Math.ceil(ND * 3 / LW)); posed(); } if (!moved && !moving) return; const t0 = performance.now(), all = moved; moving = false; cam.e.set(e); o[0] = p[0]; o[1] = p[5]; o[2] = p[8]; o[3] = p[9]; cam.q = ctx.quality.key ?? ctx.quality.name; cam.open = open; cam.lift = lift; cam.thrift = thrift; forceView = false; cullView(all ? N : ND); if (all) ctx.pipeline?.history?.soften?.(); /* another list or level under a still camera: the frames gathered at rest do not count any more */ stats.cpu = performance.now() - t0;
   }
   /** the pipeline calls it right before it draws: what other modules have moved after this module's update (the cars) belongs into the same picture as their lamps and shadows */
-  function settle() { if (!moving || structure || !N) return; moving = false; instTex.set(DATA, LW, Math.ceil(ND * 3 / LW)); posed(); cullView(ND); }
+  function settle() { if (!moving || structure && !direct || !N) return; moving = false; instTex.set(DATA, LW, Math.ceil(ND * 3 / LW)); posed(); cullView(ND); }
   /** radius / distance of the largest thing in view that the meshes of a page draw, no further away than `reach` metres. gate.js asks while their shaders are on the way */
   let sized = -1e9; function largest(p, reach) {
     const now = performance.now(); if (now - sized > 250 || p.large === undefined /* a new page */) { sized = now; const c = ctx.camera.matrixWorld.elements, lvY = M.uniforms.uLevelY.value, best = new Float32Array(assetList.length * 4); for (const q of pages.values()) q.large = 0;

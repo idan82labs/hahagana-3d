@@ -1,7 +1,7 @@
 // CPU side of the material lighting: per-office room data, ceiling lamp maps, outdoor lamp map, baked transfer maps and the irradiance volume.
 //
 // Office data (32 texels per row; row = office index, or uOfficeCount + level for common areas), plan coordinates in the B frame. On the GPU they stand behind the material rows of uMatTex, four lines per
-// office, to save a texture unit (od() in uber_light.glsl.js); on the CPU `uniforms.uOffData.value.image.data` is a view of that part, its `version` goes up with every change:
+// office, to save a texture unit (od() in uber_light.glsl.js); on the CPU `uniforms.uOffData.value.image.data` is a view of that part, its `version` goes up with every change (on phones not with those of the light outside and the dimmers, see sendRooms()):
 //   0 [windows, ceiling height, level, openness]   1-4 window a.xy b.xy (outside = right of a->b)   5-8 [sill, head, glazed share, -]   9 room box min.xy max.xy
 //   10 daylight bounce rgb, a = dimmer of the office (as in uOfficeTex)   11 lamp bounce rgb at 100 %, a = mean direct lamp illuminance (kilolux)
 //   12 in level rows: [outline vertices, runs]   13.. outline, two vertices per texel; then a box min.xy max.xy that is far from the facade; then the runs, four per texel: which office lies behind the facade (officeBehind()), centimetres along the outline x 256 + office
@@ -12,7 +12,7 @@ import { MW, MH } from './mat_maps.js'; // size of a layer of uMapArr
 import { GLASS_LINE } from './glsl/uber_light.glsl.js';
 import { loadPlan } from '../nav/plan.js';
 import { helper } from '../core/native.js';
-import { lean, tight } from '../core/quality.js';
+import { direct, lean, tight } from '../core/quality.js'; import { PIECE, flow } from '../core/brake.js';
 import { free } from '../core/unpack.js';
 
 const LV = 12, OW = 32, CW = 512, CH = 320, CX0 = -4, CY0 = -4, CT = 80 / CW; // ceiling map: 80 x 50 m, 0.156 m per texel
@@ -148,16 +148,24 @@ export function createLight(ctx, U, rows, maps_, store) {
   }
   let dirty = true, sig = ''; const axis = ['x', 'y', 'z'];
   const sh = (x, y, z, c) => { const S = G.uSkySH.value, k = axis[c]; return Math.max(0, S[0][k] + S[1][k] * y + S[2][k] * z + S[3][k] * x + S[4][k] * x * y + S[5][k] * y * z + S[6][k] * (3 * z * z - 1) + S[7][k] * x * z + S[8][k] * (x * x - y * y)); };
-  /** average inter-reflection per room; recomputed only when the light outside or the lamps change */
+  /** Phones: what follows the light outside, the dimmers of the lamps among it, stands in three columns of the table, texels 10 to 12. Only they go to the graphics card (50 kB), not all of the table (250) for every step of the hour; if it is on its
+   *  way as a whole, not even they */
+  let wait = 0, part = null, late = false /* a dimmer was moved */; function sendRooms() {
+    late = false; const t = direct ? G.uMatTex.value : null, p = t && renderer.properties.get(t), h = 4 * (nOff + LV); if (!p?.__webglTexture || !store) { offTex.needsUpdate = true; return; } if (p.__version !== t.version) return;
+    part ??= new Float32Array(h * 12); for (let y = 0; y < h; y++) for (let i = 0, o = y * OW + 8; i < 12; i++) part[y * 12 + i] = off[o + i]; const S = renderer.state;
+    S.activeTexture(gl.TEXTURE0); S.bindTexture(gl.TEXTURE_2D, p.__webglTexture); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 2, (off.byteOffset - t.image.data.byteOffset) / (OW * 4), 3, h, gl.RGBA, gl.FLOAT, part);
+  }
+  /** average inter-reflection per room; recomputed only when the light outside or the lamps change, on phones in every third picture while the hour is dragged: nobody sees that in a room behind glass */
   function bounce() {
-    const s = G.uSunE.value, d = G.uSunDir.value, z = G.uSkyZen.value, key = `${s.x.toFixed(4)},${s.z.toFixed(4)},${d.x.toFixed(4)},${d.y.toFixed(4)},${z.x.toExponential(3)}`; if (key !== sig) { sig = key; dirty = true; } if (!dirty) return; dirty = false; tints(Math.min(1, Math.max(0, Math.log10(Math.max(ctx.sun?.lux || 0, 1)) - 3))); // from sunset to a sun 7 degrees high
+    if (direct && ctx.sun?.moving && ++wait < 3) return; wait = 0; const s = G.uSunE.value, d = G.uSunDir.value, z = G.uSkyZen.value, key = `${s.x.toFixed(4)},${s.z.toFixed(4)},${d.x.toFixed(4)},${d.y.toFixed(4)},${z.x.toExponential(3)}`; if (key !== sig) { sig = key; dirty = true; } if (!dirty) return; dirty = false; tints(Math.min(1, Math.max(0, Math.log10(Math.max(ctx.sun?.lux || 0, 1)) - 3))); // from sunset to a sun 7 degrees high
     const g = U.uGlassT.value, rho = .56, T3 = [g.x, g.y, g.z], S3 = [s.x, s.y, s.z];
     for (let r = 0; r < rooms.length; r++) {
       const m = rooms[r]; if (!m) continue; const k = rho / ((2 * m.area + m.wall) * (1 - rho)), o = r * OW * 4 + 40;
       for (let c = 0; c < 3; c++) { let f = 0; for (const w of m.windows) f += w.A * T3[c] * (sh(w.n[0], 0, -w.n[1], c) + S3[c] * Math.max(0, w.n[0] * d.x - w.n[1] * d.z) * .7); off[o + c] = Math.min(60, f * k); off[o + 4 + c] = m.lamp * m.rgb[c] * m.area * k * 1.15; }
       off[o + 7] = m.lamp;
     }
-    offTex.needsUpdate = true;
+    sendRooms();
   }
 
   // ---------- ceiling lamp maps: emitted radiance seen from below, one layer per level. Drawn, packed and added up per room on the thread of core/worker.js (engine/crates/status-core/src/ceil.rs, `far`), or
@@ -191,12 +199,22 @@ export function createLight(ctx, U, rows, maps_, store) {
     for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) { const X = i0 + i, Y = j0 + j; if (X < 0 || Y < 0 || X >= CW || Y >= CH) continue; const k = Math.max(0, 1 - Math.abs(X - u) / 2) * Math.max(0, 1 - Math.abs(Y - v) / 2) / 4; for (let c = 0; c < 3; c++) { const o = (Y * CW + X) * 3 + c; m.acc[o] = Math.max(0, m.acc[o] + rgb[c] * w * k); } }
     m.hSum = Math.max(0, m.hSum + h * a * sg); m.wSum = Math.max(1e-6, m.wSum + a * sg); ceilDirty.add(level);
   }
+  /** phones, while the model is on show: the lamps of a storey are 1.7 MB with all levels. They go over in pieces, as many per picture as core/brake.js lets through */
+  let busy = false; async function trickle(T, lv, shine) {
+    while (back.size) {
+      const [l, { px, H, sums, rows }] = back.entries().next().value; back.delete(l);
+      for (let i = 0, w = CW, h = CH, o = 0; i < lv; i++) {
+        if (i >= SKIP) for (let y = 0, step = Math.max(1, Math.floor(PIECE / w / 4)); y < h; y += step) { const n = Math.min(step, h - y), t = flow.room(n * w * 4); if (t) await t; const S = renderer.state; S.activeTexture(gl.TEXTURE0); S.bindTexture(T, ceilGL); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage3D(T, i - SKIP, 0, y, l, w, n, 1, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, px.subarray(o + y * w, o + (y + n) * w)); }
+        o += w * h; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
+      shine(l, H, (m, r) => sums[rows.indexOf(r)]); if (lean) free(px.buffer); offTex.needsUpdate = true; dirty = true; }
+  }
   function uploadCeilings() {
     if (far && ceilDirty.size) send(); if (far ? !back.size : !ceilDirty.size) return; const T = gl.TEXTURE_2D_ARRAY, S = renderer.state, lv = Math.floor(Math.log2(CW)) + 1; S.activeTexture(gl.TEXTURE0);
     if (!ceilGL) { ceilGL = gl.createTexture(); S.bindTexture(T, ceilGL); gl.texStorage3D(T, lv - SKIP, gl.RGB9_E5, CW >> SKIP, CH >> SKIP, LV); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); const af = renderer.extensions.get('EXT_texture_filter_anisotropic'); if (af) gl.texParameterf(T, af.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(lean ? 8 : 16, renderer.capabilities.getMaxAnisotropy())); ceilExt.sourceTexture = ceilGL; } else S.bindTexture(T, ceilGL);
     renderer.state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     /** the level shines: sum(m, r) = light of its lamps in a room, H = their mean height */
     const shine = (l, H, sum) => { U.uCeilOn.value[l] = 1; for (let r = 0; r < rooms.length; r++) { const m = rooms[r]; if (!m || m.level !== l) continue; const s = sum(m, r); if (!s) continue; const L = Math.max(...s); if (L > 0) { m.lamp = Math.PI * L / m.area; m.rgb = s.map(v => v / L); } if (H > 1) off[r * OW * 4 + 1] = m.H = H; } };
+    if (far && direct && flow.left !== Infinity) { if (!busy) { busy = true; trickle(T, lv, shine).finally(() => { busy = false; }); } return; }
     if (far) { let k = 0; for (const [l, { px, H, sums, rows }] of back) { if (++k > 2 && !ctx.deterministic) break; /* the rest in the next frames */ back.delete(l); for (let i = 0, w = CW, h = CH, o = 0; i < lv; i++) { if (i >= SKIP) gl.texSubImage3D(T, i - SKIP, 0, 0, l, w, h, 1, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, px.subarray(o, o + w * h)); o += w * h; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); } shine(l, H, (m, r) => sums[rows.indexOf(r)]); if (lean) free(px.buffer); /* .9 MB each, dozens while things arrive: not at some later clean-up */ } }
     else for (const l of ceilDirty) {
       const acc = maps[l].acc; let a = acc, w = CW, h = CH;
@@ -220,8 +238,8 @@ export function createLight(ctx, U, rows, maps_, store) {
   const SIDE = 3; let from = null;
   /** the tables above. Phones give them back when no lamp has come or gone for some seconds (10 MB with the finished map, which is on the graphics card): the light of the building on its coarse grid and the list of the lamps stay, and tables() makes the
    *  same numbers of them again, lamp by lamp in the old order */
-  let coarse_ = null; function tables() {
-    if (street) return; [street, spill, led, vis] = Array.from({ length: 4 }, () => new Float32Array(ON * ON)); vis.fill(1); from = tight ? null : Array.from({ length: 4 }, () => new Float32Array(ON * ON)); coarse_?.(); for (const p of posts.list) shed(p, 1);
+  let coarse_ = null; function tables(bare = false) {
+    if (street) return; [street, spill, led, vis] = Array.from({ length: 4 }, () => new Float32Array(ON * ON)); vis.fill(1); from = tight ? null : Array.from({ length: 4 }, () => new Float32Array(ON * ON)); coarse_?.(); if (!bare) for (const p of posts.list) shed(p, 1);
   }
   const Q = Array.from({ length: 4 }, () => [0, 0, 0]);
   /** form factor of a vertical rectangle on a horizontal element at height 0; FF = that for elements facing x, y and up */
@@ -264,9 +282,21 @@ export function createLight(ctx, U, rows, maps_, store) {
     } };
   /** lamps outside: [{x, y, z (world), ground = 0, cd = kilocandela straight down, side = kilocandela towards the horizon, mean of all directions (lanterns, bollards), fx, fz = kilocandela of the lenses that look one way}] */
   function addStreetLamps(list, sign = 1) {
-    tables(); posts.turn++; for (const p of list) { if (sign > 0) posts.list.push(p); else { const i = posts.list.findIndex(q => q.x === p.x && q.y === p.y && q.z === p.z); if (i >= 0) posts.list.splice(i, 1); } shed(p, sign); }
+    const later = calm(); if (!later) tables(); posts.turn++; for (const p of list) { if (sign > 0) posts.list.push(p); else { const i = posts.list.findIndex(q => q.x === p.x && q.y === p.y && q.z === p.z); if (i >= 0) posts.list.splice(i, 1); } if (later) coming.push([p, sign]); else shed(p, sign); }
     outDirty = true;
   }
+  /** phones, while the model is on show: all lamps of the street take 50 ms, their finished map 25 ms and 3 MB. So a few lamps with each picture, and when no more are coming the map in strips */
+  let coming = [], pouring = false; const calm = () => direct && flow.left !== Infinity && !ctx.deterministic && !outTex.image.data && !!renderer.properties?.get(outTex).__webglTexture /* three.js has sent the first one */;
+  async function outside() {
+    let t = performance.now(); const pause = async () => { await flow.turn(); t = performance.now(); }; if (!street) { tables(true); coming = posts.list.map(p => [p, 1]); await pause(); }
+    while (coming.length) { shed(...coming.shift()); if (performance.now() - t > 2.5) await pause(); } outDirty = false; outAt = performance.now(); if (hidden) { maps_.put(12, ON, 0, 129, 129, hidden); hidden = null; }
+    const N = 16; for (let y = 0; y < ON; y += N) {
+      if (performance.now() - t > 2.5) await pause(); const w = flow.room(ON * N * (from ? 12 : 8)); if (w) { await w; t = performance.now(); } if (coming.length) { outDirty = true; return; } const S = renderer.state, out = new Uint16Array(ON * N * 4), at = y * ON; for (let k = 0; k < ON * N; k++) { out[k * 4] = half(street[at + k]); out[k * 4 + 1] = half(spill[at + k]); out[k * 4 + 2] = half(led[at + k]); out[k * 4 + 3] = half(vis[at + k]); }
+      S.activeTexture(gl.TEXTURE0); S.bindTexture(gl.TEXTURE_2D, renderer.properties.get(outTex).__webglTexture); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, ON, N, gl.RGBA, gl.HALF_FLOAT, out);
+      if (from) { const px = new Uint8Array(ON * N * 4); sides(px, at, ON * N); maps_.put(12, 0, y, ON, N, px); } }
+  }
+  /** the directions of n texels from `at` on, as they stand in layer 12 of the maps */
+  function sides(px, at, n) { const [a, b, c, d] = from, put = (o, x, z, m) => { const q = 127.5 / Math.max(SIDE * Math.max(m, 1e-5), Math.hypot(x, z)); px[o] = 128 + x * q; px[o + 1] = 128 + z * q; }; for (let k = 0; k < n; k++) { put(k * 4, a[at + k], b[at + k], street[at + k]); put(k * 4 + 2, c[at + k], d[at + k], spill[at + k]); } }
   /** the light of one lamp into the tables, sign -1: out of them */
   function shed(p, sign) {
       const h = Math.max(.4, p.y - (p.ground ?? 0)), R = Math.max(h, 2) * 5, s = OS / ON, i0 = Math.max(0, Math.floor((p.x - R - OX) / s)), i1 = Math.min(ON - 1, Math.ceil((p.x + R - OX) / s)), j0 = Math.max(0, Math.floor((p.z - R - OZ) / s)), j1 = Math.min(ON - 1, Math.ceil((p.z + R - OZ) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = OX + (i + .5) * s - p.x, dz = OZ + (j + .5) * s - p.z, q = dx * dx + dz * dz, e = sign * throwOf(p, dx, dz, h, R, q), o = j * ON + i; street[o] = Math.max(0, street[o] + e); if (from) { const c = e / Math.max(h, Math.sqrt(q) / SIDE); from[0][o] -= dx * c; from[1][o] -= dz * c; } }
@@ -294,11 +324,12 @@ export function createLight(ctx, U, rows, maps_, store) {
     maps_.set(1, px);
   }
   function uploadOutdoor() {
+    if (pouring) return; if (outDirty && calm()) { pouring = true; outside().finally(() => { pouring = false; }); return; }
     if (!outDirty) { if (lean && street && !ctx.deterministic && performance.now() - outAt > 6000 && !outTex.image.data) { for (const a of [street, spill, led, vis, ...(from || [])]) free(a.buffer); street = spill = led = vis = from = null; } return; }
-    outDirty = false; outAt = performance.now(); tables(); const out = outTex.image.data ||= new Uint16Array(ON * ON * 4); for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true; if (lean) outTex.onUpdate = () => { free(outTex.image.data?.buffer); outTex.image.data = null; };
-    if (from) { const px = new Uint8Array(ON * ON * 4), [a, b, c, d] = from, put = (o, x, z, m) => { const q = 127.5 / Math.max(SIDE * Math.max(m, 1e-5), Math.hypot(x, z)); px[o] = 128 + x * q; px[o + 1] = 128 + z * q; }; for (let k = 0; k < ON * ON; k++) { put(k * 4, a[k], b[k], street[k]); put(k * 4 + 2, c[k], d[k], spill[k]); } maps_.put(12, 0, 0, ON, ON, px); if (hidden) { maps_.put(12, ON, 0, 129, 129, hidden); hidden = null; } } }
+    outDirty = false; outAt = performance.now(); tables(); while (coming.length) shed(...coming.shift()); const out = outTex.image.data ||= new Uint16Array(ON * ON * 4); for (let k = 0; k < ON * ON; k++) { out[k * 4] = half(street[k]); out[k * 4 + 1] = half(spill[k]); out[k * 4 + 2] = half(led[k]); out[k * 4 + 3] = half(vis[k]); } outTex.needsUpdate = true; if (lean) outTex.onUpdate = () => { free(outTex.image.data?.buffer); outTex.image.data = null; };
+    if (from) { const px = new Uint8Array(ON * ON * 4); sides(px, 0, ON * ON); maps_.put(12, 0, 0, ON, ON, px); if (hidden) { maps_.put(12, ON, 0, 129, 129, hidden); hidden = null; } } }
 
   /** resolves when the plans are known; prepare() uses the outlines to tell inside from outside. A floor without a plan keeps the typical outline */
   const ready = Promise.all([helper(ctx).then(h => { if (!maps.some(m => m)) far = h; }), ...levels.map((l, i) => loadPlan(p => assets.jsonOpt(p), l.id, l.plan).then(p => { plans[i] = p; }).catch(e => ctx.report?.(`plan ${l.id}`, e)))]).then(() => { buildRooms(); { const w = wallMap(plans); w.xf.forEach((v, i) => U.uWallXf.value[i].set(...v)); maps_.walls?.(w.px); } buildOutdoor(); buildFacade(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); });
-  return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); }, addCeiling, addLamp, addStreetLamps, posts, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => level >= 0 && level < 11 && tests[level](x, y), /** dimmer of an office, for places that only know where they are */ dim(i, k) { if (i >= 0 && i < nOff) { off[(i * OW + 10) * 4 + 3] = k; offTex.needsUpdate = true; } }, invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
+  return { ready, /** the thread that draws the lamp maps, null: here */ get far() { return far; }, update() { uploadCeilings(); uploadOutdoor(); bounce(); if (late && !wait) sendRooms(); }, addCeiling, addLamp, addStreetLamps, posts, rooms, plans, outlines, /** per level: (x, y) -> behind the glass line */ tests, inside: (level, x, y) => level >= 0 && level < 11 && tests[level](x, y), /** dimmer of an office, for places that only know where they are */ dim(i, k) { if (i >= 0 && i < nOff) { off[(i * OW + 10) * 4 + 3] = k; if (direct) late = true; else offTex.needsUpdate = true; } }, invalidate() { dirty = true; }, refresh() { buildRooms(); for (let l = 0; l < LV; l++) if (maps[l]) ceilDirty.add(l); } };
 }

@@ -3,7 +3,7 @@
 // quick  while it moves fast: the short text of the surface shader (glsl/lite.glsl.js), one sample per pixel with the edges smoothed afterwards, and as many pixels as the phone manages from one refresh of the screen to the next (createGovernor)
 // small  stands in for quick as long as something in the view has never been drawn that way: the full shaders with fewer pixels. The first draw of a program with another number of samples makes its code for the chip once more (Metal), and
 //        that would be a jolt in the middle of a movement. So everything is drawn once into the corner of a single pixel while the view rests, one thing after the other (warm)
-// When the view comes to rest, the full picture comes back at once and is faded in over the last quick one.
+// When the view comes to rest, the full picture comes back at once and is faded in over the last quick one. After a flick it glides on for a second; as soon as that is slow enough for the eye to follow, the full picture is back, too, without fading.
 // All of them are drawn into memory of their own; one small pass brings them to the canvas, which has neither samples nor depth itself. So both together need what the canvas alone needed before, plus about 15 MB.
 import * as THREE from 'three';
 import { G } from './globals.js';
@@ -47,17 +47,18 @@ export function createPatience({ clock = () => performance.now(), most = 19.5, s
 }
 
 /** Does the picture move, and how fast? height: of the canvas in pixels; begins, ends: heights per second. A drag of the hour counts as well when the pictures of it come late */
-export function createMotion({ clock = () => performance.now(), begins = .024, ends = .0065, sudden = .3, calm = 80 } = {}) {
-  const pose = new Float64Array(10); let t0 = -1e9, last = 0 /* when it moved last at all */, slow = 0 /* since when it has been slow */, dragged = -1e9, late = 0, heavy = false, known = false, sum = 0, n = 0;
+export function createMotion({ clock = () => performance.now(), begins = .024, ends = .0065, sudden = .3, eases = .045, calm = 80 } = {}) {
+  const pose = new Float64Array(10); let t0 = -1e9, last = 0 /* when it moved last at all */, slow = 0 /* since when it has been slow */, soft = 0 /* … and since when it only glides on after a sudden movement */, dragged = -1e9, late = 0, heavy = false, known = false, sum = 0, n = 0;
   const m = {
-    /** it moves */ fast: false, /** … and was fast at some time since it began, or the hour is dragged and that is slow */ sudden: false, /** ms since the picture last moved */ rest: 1e9, /** heights per second */ speed: 0, /** ms between the last two pictures */ dt: 0, /** pictures a second in the last movements, 0 = there was none yet */ fps: 0, /** how much may be left out of the picture: 0 nothing, 1 it moves fast, 2 … and the phone does not keep up */ thrift: 0,
+    /** it moves */ fast: false, /** … and was fast at some time since it began, or the hour is dragged and that is slow */ sudden: false, /** it was sudden, and only glides on slowly: about a pixel per picture, the eye can follow that */ eased: false, /** ms since the picture last moved */ rest: 1e9, /** heights per second */ speed: 0, /** ms between the last two pictures */ dt: 0, /** pictures a second in the last movements, 0 = there was none yet */ fps: 0, /** how much may be left out of the picture: 0 nothing, 1 it moves fast, 2 … and the phone does not keep up */ thrift: 0,
     /** the hour is being moved */ drag() { dragged = clock(); }, get dragging() { return clock() - dragged < 200; },
     /** once per picture, before it is drawn. far: metres to what is looked at */
     look(cam, far) {
       const t = clock(), M = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, now = [M[8], M[9], M[10], M[12], M[13], M[14], P[5], P[0], P[8], P[9]], d = now.map((x, i) => x - pose[i]), dt = m.dt = Math.min(250, Math.max(4, t - t0)); pose.set(now); t0 = t;
       let px = known ? (Math.hypot(d[0], d[1], d[2]) + Math.hypot(d[3], d[4], d[5]) / Math.max(1, far) + Math.abs(d[6] / P[5]) + Math.abs(d[7] / P[0])) * P[5] * .5 + (Math.abs(d[8]) * P[5] / P[0] + Math.abs(d[9])) * .5 : 0; if (px > .6) px = 0; /* another view altogether: a cut */ known = true; const on = m.fast && m.speed > 0; m.speed = px * 1000 / dt; if (on && m.speed > 0) { sum += dt; n++; if (n >= 12) m.fps = n * 1000 / sum; if (n > 120) { sum *= .5; n *= .5; } }
       if (m.speed > .001 || m.dragging) last = t; m.rest = t - last; if (!m.dragging) { late = 0; heavy = false; } else if (!heavy) { late = dt > 24 ? late + 1 : Math.max(0, late - .25); heavy = late > 3; } // once it is too slow it stays quick until the hour is let go
-      if (m.speed > begins || heavy) { m.fast = true; slow = 0; if (m.speed > sudden || heavy) m.sudden = true; } else if (m.fast && m.speed < ends) { slow ||= t; if (t - slow >= calm) m.fast = m.sudden = false; } else slow = 0; return m;
+      if (m.speed > begins || heavy) { m.fast = true; slow = 0; if (m.speed > sudden || heavy) { m.sudden = true; m.eased = false; } } else if (m.fast && m.speed < ends) { slow ||= t; if (t - slow >= calm) m.fast = m.sudden = m.eased = false; } else slow = 0;
+      if (m.sudden && m.speed < eases && !heavy) { soft ||= t; if (t - soft >= 50) { m.sudden = false; m.eased = true; } } else soft = 0; return m;
     },
   };
   return m;
@@ -108,7 +109,7 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
   /** what else is there? The view first, then the rest, large things first */
   function look(items) {
     changed = false; looked = motion.dt ? performance.now() : 0; queue.length = 0; const seen = new Set();
-    for (const it of items) { if (!it.vis || it.top || it.mesh.userData.fine || it.mesh.userData.shadowOnly || it.mesh.userData.unseen) continue; const f = gate.form(it.mesh.geometry); for (const q of list(it.mesh.material)) { if (!q.visible) continue; const t = twin(q), k = `${t.id}|${f}`; if (seen.has(k) || isKnown(t, f)) continue; seen.add(k); queue.push({ it, t, f, near: (it.seen ? 1e3 : 0) + (it.r >= 0 ? it.r / Math.max(1, it.d) : 1) }); } }
+    for (const it of items) { if (!it.vis || it.top || it.mesh.userData.fine === true || it.mesh.userData.shadowOnly || it.mesh.userData.unseen) continue; const f = gate.form(it.mesh.geometry); for (const q of list(it.mesh.material)) { if (!q.visible) continue; const t = twin(q), k = `${t.id}|${f}`; if (seen.has(k) || isKnown(t, f)) continue; seen.add(k); queue.push({ it, t, f, near: (it.seen ? 1e3 : 0) + (it.r >= 0 ? it.r / Math.max(1, it.d) : 1) }); } }
     queue.sort((a, b) => a.near - b.near); S.cold = queue.length; // taken from the end
   }
   /** While the view rests: programs, a few at a time, and one first draw per picture into the corner of a single pixel. draw(it, material). hurry: the view moves and something in it keeps the picture from being quick; what has its program already
@@ -133,14 +134,14 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
     resize(a, b) { if (a === W && b === H) return; W = a; H = b; A = drop(A); B = drop(B); C = drop(C); have = false; },
     /** before the camera is read for a picture: which one, with how many pixels? dt 0: a photo → [width, height] */
     begin(cam, dt, js, far) {
-      const was = fast, p = place(), new_ = ctx.assets?.pending > 0 || gate?.stats.waiting > 0; cam.updateMatrixWorld(); if (dt > 0) motion.look(cam, far);
-      if (motion.fast && !moving) patience.begin(); else if (moving && !was && dt > 0) patience.take(p, motion.dt, js, new_, governor.half); moving = motion.fast; // the last picture was a full one of a slow movement
-      fast = !off && dt > 0 && (T.kind ? T.kind !== 'full' : moving && (was || motion.sudden || !patience.has(p))); // once it is quick it stays so until the view rests
-      if (fast) { if (!was || p !== governor.place) governor.begin(p); const s = T.scale || (was ? governor.take(motion.dt, js, new_) : governor.scale); w = Math.min(even(W * largest()), even(W * s)); h = Math.min(even(H * largest()), even(H * s)); motion.thrift = T.thrift ?? (governor.step < 2 ? 1 : 2); } else { motion.thrift = 0; if (was) back = performance.now(); if (!(dt > 0)) have = false; w = W; h = H; } return [w, h];
+      const was = fast, p = place(), new_ = ctx.assets?.pending > 0 || gate?.stats.waiting > 0 || (sent && performance.now() - sent.t < 250) /* something was drawn for the first time just now */; cam.updateMatrixWorld(); if (dt > 0) motion.look(cam, far);
+      if (motion.fast && !moving) patience.begin(); else if (!was && dt > 0 && (moving || motion.rest < 1000)) patience.take(p, motion.dt, js, new_, governor.half); moving = motion.fast; // the last picture was a full one: of a slow movement, or of the first second of rest, when they still follow each other without a gap (main.js)
+      fast = !off && dt > 0 && (T.kind ? T.kind !== 'full' : moving && (motion.sudden || (was && !motion.eased) || !patience.has(p))); // once it is quick it stays so until the view rests, or glides on slowly after a sudden movement
+      if (fast) { if (!was || p !== governor.place) governor.begin(p); const s = T.scale || (was ? governor.take(motion.dt, js, new_) : governor.scale); w = Math.min(even(W * largest()), even(W * s)); h = Math.min(even(H * largest()), even(H * s)); motion.thrift = T.thrift ?? (governor.step < 2 ? 1 : 2); } else { motion.thrift = 0; if (was) { back = performance.now(); patience.begin(); if (motion.speed > .002) have = false; /* no fading while it glides: two pictures of different moments would be a double one */ } if (!(dt > 0)) have = false; w = W; h = H; } return [w, h];
     },
     /** after the camera and before the first draw: the target is bound and empty afterwards. lists: what may be in the view → true: with the short shaders */
     open(lists) {
-      kind = fast ? 'quick' : 'full'; if (T.kind) { kind = T.kind; if (fast) small(); } else if (fast) { small(); search: for (const l of lists) for (const it of l) if (it.seen && !it.mesh.userData.fine && !ok(it)) { kind = 'small'; break search; } }
+      kind = fast ? 'quick' : 'full'; if (T.kind) { kind = T.kind; if (fast) small(); } else if (fast) { small(); search: for (const l of lists) for (const it of l) if (it.seen && it.mesh.userData.fine !== true && !ok(it)) { kind = 'small'; break search; } }
       const o = kind === 'quick' ? C || B : full(); use(o, w, h); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); S.kind = kind; S[kind]++; S.w = w; S.h = h; return kind === 'quick';
     },
     /** everything is drawn: to the canvas with it */

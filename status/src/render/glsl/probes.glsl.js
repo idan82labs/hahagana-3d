@@ -42,10 +42,10 @@ vec4 roomSeen(ivec2 id, vec3 p, vec3 n, vec3 R, float rough, vec3 lamps, out flo
   vec4 L = probeSeen(k, b, h, p, R, rough, lamps, open); if (w > .01) { float o; L = mix(L, probeSeen(k2, b, h, p, R, rough, lamps, o), w); open = mix(open, o, w); } // half-way between two pictures: both
   return vec4(L.rgb / max(L.a, 1e-3), L.a);
 }` : '';
-/** the same for the moving view (render/quick.js): the nearest picture alone, one look at the distance and one at the colour */
+/** the same for the moving view (render/quick.js): the nearest picture alone, one look at the distance and one at the colour. open < 0: this picture says nothing about windows, they are in the table */
 export const ROOM_QUICK = direct ? /* glsl */`
 ${HEAD}vec4 probeData(int i) { return texelFetch(uMatTex, ivec2(i & 7, OFF_ROW + 4 * (uOfficeCount + 12) + (i >> 3)), 0); }
-${OCTA}vec4 roomSeen(ivec2 id, vec3 p, vec3 n, vec3 R, float rough, vec3 lamps, out float open) { open = 0.; int at, k, k2; if (!roomAt(id.y, p.xz + n.xz * .1, at, k, k2)) return vec4(0.);
+${OCTA}vec4 roomSeen(ivec2 id, vec3 p, vec3 n, vec3 R, float rough, vec3 lamps, out float open) { open = -1.; int at, k, k2; if (!roomAt(id.y, p.xz + n.xz * .1, at, k, k2)) return vec4(0.);
   vec4 b = probeData(at), P = probeData(k); float h = probeData(at + 1).z; if (k2 != k) { vec4 P2 = probeData(k2); if (distance(P2.xz, p.xz) < distance(P.xz, p.xz)) { k = k2; P = P2; } }
   vec4 T = probeData(k + 1), F = probeData(k + 2), D = probeData(k + 3); vec3 o = p - P.xyz; int f = int(F.x); vec3 way = 1. / (R + vec3(lessThan(abs(R), vec3(1e-5))) * 2e-5), lo = vec3(b.x, 0., b.y) - P.xyz, hi = vec3(b.z, h, b.w) - P.xyz, w0, w1 = max((lo - o) * way, (hi - o) * way);
   float t = max(min(w1.x, min(w1.y, w1.z)), .05), end = t, side = 256. * abs(F.w), base = 2. * log2(rough) + P.w; vec3 q = o + R * t; float l = length(q), blur = clamp(base + log2(t / max(l, .05)) - 1., 0., log2(side) - 2.), edge = .5 * exp2(ceil(blur)) / side;

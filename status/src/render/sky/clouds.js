@@ -1,5 +1,6 @@
 // Cloud driver: bakes the noise, lays out the clouds, keeps the hemisphere map up to date. After a change of light a quarter-resolution map fills in at once,
 // then 64 tiles are refined (4 per frame); at rest one tile per frame follows the drift and averages the ray-march jitter.
+// Phones (pair): while the hour moves the small map is shown itself, not first copied into the large one, and it is drawn in strips, one per picture, into a second one that takes its place when it is complete.
 import * as THREE from 'three';
 import { ATMO, march, phaseM, rhoAir } from './model.js';
 import { SITE, dirWorld, sun } from './solar.js';
@@ -71,36 +72,41 @@ export function bakeNoise(renderer, N = 96, M = 1024) {
   draw(renderer, ma, a); draw(renderer, mf, flow); let s = a, d = b; for (let i = 0; i < 6; i++) { U.uSrc.value = s.texture; U.uStep.value = .0022 * 2 ** i; U.uLast.value = i === 5 ? 1 : 0; draw(renderer, ms, i === 5 ? map : d); [s, d] = [d, s]; }
   map.texture.anisotropy = 4; for (const x of [m3, ma, mf, ms, a, b, flow]) x.dispose(); return { vol, map };
 }
-export function createClouds(renderer, U, { size = 2048, detail = 1 } = {}) {
+export function createClouds(renderer, U, { size = 2048, detail = 1, pair = false } = {}) {
   const NZ = bakeNoise(renderer), { vol, map } = NZ;
-  const N = 8, S = size / N, PX = Math.sqrt(2 * Math.PI) / size, small = target2D(size / 4, size / 4), pano = target2D(size, size), v4 = () => new THREE.Vector4(), late = sun(17.8), low = dirWorld(late.az, late.el), pole = dirWorld(0, SITE.lat), east = dirWorld(90, 0); pano.scissorTest = true;
+  const N = 8, S = size / N, PX = Math.sqrt(2 * Math.PI) / size, small = target2D(size / 4, size / 4), next = pair ? target2D(size / 4, size / 4) : null, pano = target2D(size, size), v4 = () => new THREE.Vector4(), late = sun(17.8), low = dirWorld(late.az, late.el), pole = dirWorld(0, SITE.lat), east = dirWorld(90, 0); pano.scissorTest = true;
   Object.assign(U, { uN3: { value: vol.texture }, uWx: { value: map.texture }, uCumMap: { value: cumulusMap() }, uMask: { value: layerMask() }, uCum: { value: v4() }, uAlt: { value: v4() }, uAltB: { value: v4() }, uCir: { value: v4() }, uTrack: { value: new THREE.Vector4(...pole, pole.reduce((a, v, i) => a + v * low[i], 0)) }, uGap: { value: new THREE.Vector3() }, uEast: { value: new THREE.Vector2(east[0], east[2]) }, uSteps: { value: 170 }, uWindC: { value: new THREE.Vector2() }, uWindA: { value: new THREE.Vector2() }, uWindI: { value: new THREE.Vector2() },
     uAxis: { value: new THREE.Vector2() }, uAmb: { value: Array.from({ length: 9 }, v4) }, uPixel: { value: PX }, uGrid: { value: new THREE.Vector2(1, 0) }, uJit: { value: 0 } });
   const wind = dirWorld(98, 0), ax = dirWorld(118, 0); U.uAxis.value.set(ax[0], ax[2]);
   const mt = pass('clouds', `${CLOUDS_GLSL}${HEMI_GLSL} layout(location=0) out vec4 o; uniform vec2 uGrid; void main() { vec2 p = floor(gl_FragCoord.xy) * uGrid.x + uGrid.y; o = clouds(hemiOctInv((p + .5) / ${size}.), fract(ign(p) + uJit)); }`, U, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ConstantAlphaFactor, blendDst: THREE.OneMinusConstantAlphaFactor });
   const mf = pass('clouds-fill', `layout(location=0) out vec4 o; in vec2 vUv; uniform sampler2D uTile; void main() { o = textureLod(uTile, vUv, 0.); }`, { uTile: { value: small.texture } });
   const ORDER = Array.from({ length: N * N }, (_, i) => { let r = 0; for (let b = 0; b < 6; b++) r |= (i >> b & 1) << (5 - b); return r; }), rect = (x, y, w, h) => { pano.scissor.set(x, y, w, h); };
-  let n = 0, cur = { ...WEATHER.clear }, goal = null, left = 0; // the look the sky changes to, and the share of the way that is left
+  let n = 0, two = [small, next], shown = pano, cur = { ...WEATHER.clear }, goal = null, left = 0; // the look the sky changes to, and the share of the way that is left
   const api = {
-    texture: pano.texture, size, passes: [mt, mf], /** refinement finished since the last coarse() */ get sharp() { return n >= N * N; },
+    get texture() { return shown.texture; }, size, passes: [mt, mf], /** refinement finished since the last coarse() */ get sharp() { return n >= N * N; },
     /** blend towards a weather look; returns true while changing. Ends exactly on the look: where uGap.z is 0 or 1 the march through the clouds takes longer steps */
     setWeather(name, f = 1) {
       const w = WEATHER[name] || WEATHER.clear; if (w !== goal) { goal = w; left = 1; } left *= 1 - f; const done = left < .004, mixA = (a, b) => a.map((v, i) => done ? b[i] : v + (b[i] - v) * f);
       cur = { cum: mixA(cur.cum, w.cum), alt: mixA(cur.alt, w.alt), altB: mixA(cur.altB, w.altB), cir: mixA(cur.cir, w.cir), mix: mixA([cur.mix], [w.mix])[0], veil: mixA([cur.veil], [w.veil])[0] };
       U.uCum.value.fromArray(cur.cum); U.uAlt.value.fromArray(cur.alt); U.uAltB.value.fromArray(cur.altB); U.uCir.value.fromArray(cur.cir); U.uGap.value.z = cur.mix; return !done;
     },
-    /** share of the veil of the blue hour in this weather, 0..1 */ get veil() { return cur.veil; },
+    /** share of the veil of the blue hour in this weather, 0..1 */ get veil() { return cur.veil; }, /** how much of the way to the look of this weather is still to go, 1 .. 0 */ get left() { return left < .004 ? 0 : left; },
     /** drift: seconds since start (7 / 12 / 16 m/s towards the east); swings back very slowly so that the composition holds in long sessions */
     drift(sec) { const go = (v, A) => -A * Math.sin(sec * v * .001 / A), a = go(7, 6), b = go(12, 14), c = go(16, 30); U.uWindC.value.set(wind[0] * a, wind[2] * a); U.uWindA.value.set(wind[0] * b, wind[2] * b); U.uWindI.value.set(wind[0] * c, wind[2] * c); },
     /** light for sun elevation el (deg) at a local time: ambient per layer, and which side of the high clouds opens for the low sun */
     light(el, hours = 18) { U.uGap.value.x = 1 - ss(10, 13, hours); U.uGap.value.y = ss(13, 16, hours); ambient(el, LAYER_ALT[0], U.uAmb.value, 0); ambient(el, LAYER_ALT[1], U.uAmb.value, 3); ambient(el, LAYER_ALT[2], U.uAmb.value, 6); },
     /** the whole map at quarter resolution, right after a change of light */
     coarse() { U.uPixel.value = PX * 4; U.uGrid.value.set(4, 1.5); U.uJit.value = 0; mt.blendAlpha = 1; draw(renderer, mt, small); rect(0, 0, size, size); draw(renderer, mf, pano); n = 0; },
+    /** the same into the second small map, strip i of m, without a word to those who read the map; show(): it is complete */
+    strip(i, m) { const t = two[1], s = size / 4; U.uPixel.value = PX * 4; U.uGrid.value.set(4, 1.5); U.uJit.value = 0; mt.blendAlpha = 1; t.scissorTest = true; t.scissor.set(0, s * i / m, s, s / m); draw(renderer, mt, t); },
+    show() { two = [two[1], two[0]]; shown = two[0]; n = 0; },
+    /** the small map that is being shown, whole and at once: by dusk and dawn the sky becomes so much brighter or darker within a few pictures that the last clouds would stand in it like lamps. Leaves the strips alone */
+    now() { const t = two[0]; U.uPixel.value = PX * 4; U.uGrid.value.set(4, 1.5); U.uJit.value = 0; mt.blendAlpha = 1; t.scissorTest = false; draw(renderer, mt, t); shown = t; n = 0; },
     /** refine `tiles` of the 64 tiles; the first round replaces, later rounds average */
-    step(tiles = 1) { U.uPixel.value = PX; U.uGrid.value.set(1, 0); for (; tiles-- > 0; n++) { const o = ORDER[n % (N * N)], round = Math.floor(n / (N * N)); U.uJit.value = round * .618034 % 1; mt.blendAlpha = round === 0 ? 1 : Math.max(.45, 1 / (round + 1)); rect(o % N * S, Math.floor(o / N) * S, S, S); draw(renderer, mt, pano); } },
+    step(tiles = 1) { if (shown !== pano) { shown = pano; mf.uniforms.uTile.value = two[0].texture; rect(0, 0, size, size); draw(renderer, mf, pano); } U.uPixel.value = PX; U.uGrid.value.set(1, 0); for (; tiles-- > 0; n++) { const o = ORDER[n % (N * N)], round = Math.floor(n / (N * N)); U.uJit.value = round * .618034 % 1; mt.blendAlpha = round === 0 ? 1 : Math.max(.45, 1 / (round + 1)); rect(o % N * S, Math.floor(o / N) * S, S, S); draw(renderer, mt, pano); } },
     /** everything at full resolution in one go */
-    all() { U.uPixel.value = PX; U.uGrid.value.set(1, 0); U.uJit.value = 0; mt.blendAlpha = 1; rect(0, 0, size, size); draw(renderer, mt, pano); n = N * N; },
-    dispose() { for (const x of [vol, map, small, pano, mt, mf, U.uCumMap.value, U.uMask.value]) x.dispose(); },
+    all() { U.uPixel.value = PX; U.uGrid.value.set(1, 0); U.uJit.value = 0; mt.blendAlpha = 1; rect(0, 0, size, size); draw(renderer, mt, pano); n = N * N; shown = pano; },
+    dispose() { for (const x of [vol, map, small, next, pano, mt, mf, U.uCumMap.value, U.uMask.value]) x?.dispose(); },
   };
   return api;
 }

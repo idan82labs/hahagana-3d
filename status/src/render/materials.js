@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { G, LAYER, LAMP_CHANNEL } from './globals.js';
 import { uberVertex, uberVertexDesk, uberMain, uberDepth, uberShadow, glassFallback } from './glsl/uber.glsl.js';
 import { HAS } from './glsl/uber_vertex.glsl.js';
-import { mergeParts, splitLong, freeAfterUpload, floats } from './mat_geometry.js';
+import { merging, splitLong, freeAfterUpload, floats } from './mat_geometry.js';
 import { createTextureArrays } from './mat_textures.js';
 import { createMaps, MW, MH } from './mat_maps.js';
 import { createLight, inPoly } from './mat_light.js';
@@ -175,7 +175,9 @@ export async function create(ctx) {
    *   refined = true: long edges of the rooms were cut already (the light of the probes is read per vertex) }
    * Returns { object, meshes, glass, proxies, byName: Map(node name -> Group), place({level, office}) -> same structure sharing the geometry }.
    */
-  function prepare(object3D, opts = {}) {
+  const prepare = (object3D, opts) => { const it = preparing(object3D, opts); let r; do r = it.next(); while (!r.done); return r.value; };
+  /** the same in steps (iterator that returns it): for jobs that give way to the pictures */
+  function* preparing(object3D, opts = {}) {
     if (object3D.userData.__prepared) return object3D.userData.__prepared;
     object3D.updateMatrixWorld(true); const inv = object3D.matrixWorld.clone().invert(), owners = new Map(), nodes = [];
     object3D.traverse(o => { if (!o.isMesh) return; const own = o.userData?.name || !o.parent || o === object3D ? o : o.parent; if (!owners.has(own)) owners.set(own, []); owners.get(own).push(o); });
@@ -188,7 +190,7 @@ export async function create(ctx) {
         if (d?.emit && level >= 0 && ['office', 'common', 'retail'].includes(d.emit.channel) && /light|ceiling/.test(name)) { const c = lin(d.emit.color).map(v => v * d.emit.knits), P = floats(p.geometry.attributes.position, 3).slice(); for (let q = 0; q < P.length; q += 3) { _v.fromArray(P, q).applyMatrix4(matrix).toArray(P, q); } lamps.push({ pos: P, index: p.geometry.index ? p.geometry.index.array.slice() : null, rgb: c }); }
       }
       const spec = { name, level, userData: { ...node.userData }, lamps, meshes: [] };
-      for (const [k, g] of groups) { const geo = mergeParts(g.parts, { color: true, wind: k.startsWith('leaf') }); if (!opts.refined && k === 'solid' && level >= 0 && level < 11 && bake.manifest?.volume && (geo.attributes.uv1 || /partition|door/.test(name))) splitLong(geo, 2.203); /* refine() cuts at 2.2 */ if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two, holes: g.two && g.holes, where: [...g.where] }); }
+      for (const [k, g] of groups) { const geo = yield* merging(g.parts, { color: true, wind: k.startsWith('leaf') }); yield; if (!opts.refined && k === 'solid' && level >= 0 && level < 11 && bake.manifest?.volume && (geo.attributes.uv1 || /partition|door/.test(name))) splitLong(geo, 2.203); /* refine() cuts at 2.2 */ if (k !== 'proxy') { markInside(geo, level, k === 'glass' ? .4 : .12); if (/floor|ceiling/.test(name)) checkNumbers(geo, level, name); if (!opts.keep && node.userData?.rt !== 'self') freeAfterUpload(geo, ['position']); } spec.meshes.push({ kind: k, geometry: geo, two: g.two, holes: g.two && g.holes, where: [...g.where] }); }
       nodes.push(spec); for (const p of prims) { p.geometry.dispose(); p.geometry.attributes = {}; p.geometry.index = null; }
     }
     object3D.clear(); const res = object3D.userData.__prepared = build(nodes, object3D, opts); ctx.pipeline?.collect?.(); return res;
@@ -249,7 +251,7 @@ export async function create(ctx) {
   let begin = null; const asked = new Promise(ok => { begin = ok; }), warm = params?.get('warm'), ready = Promise.all([textures.first, warm === '1' || (!ctx.deterministic && warm !== '0' && !ctx.wg /* there src/wg/layer.js knows what the first view needs, and in which order */) ? asked.then(warmup).catch(e => ctx.report?.('materials.warmup', e)) : null]).then(() => {});
   return {
     /** row of the material table from which the data of the offices begin */ offRow: cap,
-    /** resolves when the usual shader variants are compiled and every texture set is there with 128 px: wait for it behind the loading screen */ ready, /** starts compiling them in the background. main.js calls it as soon as the sky has drawn its maps: programs that are needed at once would have to wait behind all of these, and the page with them */ warm: begin, prepare, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; },
+    /** resolves when the usual shader variants are compiled and every texture set is there with 128 px: wait for it behind the loading screen */ ready, /** starts compiling them in the background. main.js calls it as soon as the sky has drawn its maps: programs that are needed at once would have to wait behind all of these, and the page with them */ warm: begin, prepare, preparing, uber, glassMaterial, setOffice, setLampChannels, setLevelY(i, y) { U.uLevelY.value[levelIndex(i)] = y; },
     /** daylight from above for a floor whose ceiling is taken off: 0 closed .. 1 open */ setLevelOpen(i, k) { const l = levelIndex(i); if (l >= 0) U.uLevelOpen.value[l] = k; },
     /** layout of the offices that the baked light of a level belongs to, 'plan' or 'open': setOffice(i, { layout: 0 }) means this one, 1 the other */ bakedLayout: level => bake.layout(typeof level === 'number' ? ctx.levels.levels[level]?.id : level), /** the rooms have the light of the hour: the first picture waits for it */ get lit() { return bake.lit !== false; }, update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, maps, seen, textures, missing, uniforms: U, palettes: palNames,
     /** cut long edges of a loaded primitive before you count its triangles: prepare() then leaves it as it is and keeps the order of the primitives. Nothing happens without a baked volume */

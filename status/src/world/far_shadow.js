@@ -31,7 +31,7 @@ export function createFarShadow(renderer, { size = 3072, half = 1700, centre = [
   const A = { value: new THREE.Vector4(0, 0, 40, 0) }, B = { value: new THREE.Vector4(centre[0], centre[1], half, 2 * half / size) }, uSun = { value: new THREE.Vector3(0, 1, 0) }, scene = new THREE.Scene(), cam = new THREE.Camera(), at = new THREE.Vector3(), tex = { value: none }; scene.matrixWorldAutoUpdate = false;
   const mk = ([v, f], side) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: v, fragmentShader: f, side, uniforms: { uFarShA: A, uFarShB: B, uSun, uCardA: cards } }), M = { solid: mk(SOLID, THREE.DoubleSide), tree: mk(TREE, THREE.DoubleSide) };
   return {
-    scene, uniforms: { uFarSh: tex, uFarShA: A, uFarShB: B },
+    scene, uniforms: { uFarSh: tex, uFarShA: A, uFarShB: B }, /** there is a picture, and a sun for it */ get there() { return A.value.w > .5 && G.uSunDir.value.y >= .02; },
     add(kind, geometry) { const m = new THREE.Mesh(geometry, M[kind]); m.frustumCulled = false; m.matrixAutoUpdate = false; scene.add(m); },
     /** draws the picture again when the light has turned by more than `min` (radians); returns true if it did */
     update(min = .004) {

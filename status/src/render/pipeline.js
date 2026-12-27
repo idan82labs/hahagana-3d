@@ -145,9 +145,9 @@ export async function create(ctx) {
     }
     return moved;
   }
-  function one(it, camera_, material) {
+  function one(it, camera_, material, part = null /* { start, count } of the corners: only these */) {
     const m = it.mesh; if (it.hook) m.onBeforeRender(renderer, scene, camera_, m.geometry, material, null);
-    if (Array.isArray(material)) { for (const g of m.geometry.groups) { const q = material[g.materialIndex]; if (q && q.visible) renderer.renderBufferDirect(camera_, driver, m.geometry, q, m, g); } } else if (material.visible) renderer.renderBufferDirect(camera_, driver, m.geometry, material, m, null);
+    if (Array.isArray(material)) { for (const g of m.geometry.groups) { const q = material[g.materialIndex]; if (q && q.visible) renderer.renderBufferDirect(camera_, driver, m.geometry, q, m, g); } } else if (material.visible) renderer.renderBufferDirect(camera_, driver, m.geometry, material, m, part);
   }
   /** nobody reads the normals of this frame (no AO, no traced light): meshes with userData.prepass = false are drawn once, in the opaque pass */
   let lite = false;
@@ -342,7 +342,7 @@ export async function create(ctx) {
     // A visit after two that broke off: half-way through, everything so far is handed over. Safari's graphics process keeps the corners of a picture until then (WebKit bug 336755)
     const load = m => { const c = m._multiDrawCounts, g = m.geometry; if (!c) return Math.min(g.drawRange.count, g.index?.count ?? 0) * (g.instanceCount ?? 1); let n = 0; for (let i = 0; i < m._multiDrawCount; i++) n += c[i] * (c.__instances?.[i] ?? 1); return n; };
     arg.still = still; signGlow.after(); grade.balance(first); exposure.plain(G.uDt.value, first); pull(); show(true, grade, exposure, local); let short_ = false; const pick = m => (!short_ ? m : Array.isArray(m) ? m.map(pair.twin) : pair.twin(m));
-    const draw = (list, split = false) => { let left = 0; const { fast } = pair; if (split) for (const it of list) if (it.seen) left += load(it.mesh) / 2; for (const it of list) if (it.seen && !(fast && it.mesh.userData.fine)) { const n = left > 0 ? load(it.mesh) : 0; one(it, cam, pick(it.mesh.material)); if (left > 0 && (left -= n) <= 0) gl.flush(); } };
+    const draw = (list, split = false) => { let left = 0; const { fast } = pair; if (split) for (const it of list) if (it.seen) left += load(it.mesh) / 2; for (const it of list) if (it.seen) { const part = (fast && it.mesh.userData.fine) || null; if (part === true) continue; const n = left > 0 ? load(it.mesh) : 0; one(it, cam, pick(it.mesh.material), part); if (left > 0 && (left -= n) <= 0) gl.flush(); } };
     mark('scene'); try { pair.ahead(items, (it, m) => one(it, cam, m)); short_ = pair.open([lists.opaque, lists.blend, lists.glass, lists.over]); draw(lists.opaque, tight); for (const l of [lists.blend, lists.glass, lists.over]) if (l.length) { l.sort(back); draw(l); } } finally { show(false); } pair.close(); run('overlay'); mark(null); grown = false;
   }
   /** opaque HDR + distance -> sceneCopy: level 0 is exact, every further level a tent-filtered half (drawn into `down[i]`, then copied into the mip chain) */

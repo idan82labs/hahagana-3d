@@ -16,8 +16,8 @@ import * as THREE from 'three';
 import { G } from './globals.js';
 import { macroNoise, macroTexture, gritNoise, waveNoise } from './mat_textures.js';
 import { helper } from '../core/native.js';
-import { lean, snug } from '../core/quality.js';
-import { free } from '../core/unpack.js';
+import { direct, lean, snug } from '../core/quality.js';
+import { free } from '../core/unpack.js'; import { PIECE, flow } from '../core/brake.js';
 
 export const MW = 768, MH = 512, MAX_H = 2.55; /** texels of a layer on the graphics card (MAP in glsl/uber_wear.glsl.js) */ export const GW = snug ? MW / 2 : MW, GH = snug ? MH / 2 : MH; const SITE = 12, LAYERS = snug ? 14 : 13, AWAY = 12 /* layer of the lamps outside */, IN = { x: -3, y: -4, w: 76.8, h: 51.2 }, OUT = { x: -125, y: -145, w: 320, h: 320 }; // B frame, metres
 
@@ -68,13 +68,22 @@ export function createMaps(ctx, U) {
   let tile; // noise tile in layer 5 a, as soon as the pipeline has made it
   function noise() { const n = G.uBlueNoise?.value?.image, d = n?.width === 64 ? n.data : null; if (d === tile) return; tile = d; if (rust) { rust.call('tile', { px: d ? Uint8Array.from(d) : Uint8Array.from({ length: 4096 }, (_, k) => ((k & 63) * 97 + (k >> 6) * 57 + ((k & 63) * (k >> 6) >> 3) * 31) & 255) }); far.done(); return; } const a = heights[5] ??= new Uint8Array(MW * MH * 4); for (let j = 0, o = 3; j < MH; j++) for (let i = 0; i < MW; i++, o += 4) a[o] = d ? d[(j & 63) * 64 + (i & 63)] : (i * 97 + j * 57 + (i * j >> 3) * 31) & 255; solid(a); pending.set(5, a); }
   /** half the size, for phones with little room; the noise tile in the free channel of layer 5 keeps its texels */
-  const halved = (l, px) => { const out = new Uint8Array(GW * GH * 4), row = MW * 4; for (let j = 0, o = 0; j < GH; j++) for (let i = 0; i < GW; i++, o += 4) { const a = (2 * j * MW + 2 * i) * 4; for (let c = 0; c < 4; c++) out[o + c] = (px[a + c] + px[a + c + 4] + px[a + c + row] + px[a + c + row + 4] + 2) >> 2; if (l === 5) out[o + 3] = px[(j * MW + i) * 4 + 3]; } return out; };
+  const halved = (l, px, y = 0, n = GH) => { const out = new Uint8Array(GW * n * 4), row = MW * 4; for (let j = y, o = 0; j < y + n; j++) for (let i = 0; i < GW; i++, o += 4) { const a = (2 * j * MW + 2 * i) * 4; for (let c = 0; c < 4; c++) out[o + c] = (px[a + c] + px[a + c + 4] + px[a + c + row] + px[a + c + row + 4] + 2) >> 2; if (l === 5) out[o + 3] = px[(j * MW + i) * 4 + 3]; } return out; };
   /** a rectangle of a layer that is only read at level 0: no mips are made. What stands in layer 12 comes in full size (mat_light.js), so phones with little room halve it as well: a picture by its areas, a grid of points (odd width) by every second one */
   const put = (layer, x, y, w, h, px) => {
     if (snug && layer === AWAY) { const odd = w & 1, W = (w + odd) / 2, H = (h + odd) / 2, row = w * 4, out = new Uint8Array(W * H * 4); for (let j = 0, o = 0; j < H; j++) for (let i = 0; i < W; i++) for (let c = 0, a = (2 * j * w + 2 * i) * 4; c < 4; c++, a++, o++) out[o] = odd ? px[a] : (px[a] + px[a + 4] + px[a + row] + px[a + row + 4] + 2) >> 2; [x, y, w, h, px] = [x / 2, y / 2, W, H, out]; }
     rects.push([layer, x, y, w, h, px]);
   };
-  function update() { noise(); if (rects.length) { bind(); for (const [l, x, y, w, h, px] of rects) gl.texSubImage3D(T, 0, x, y, l, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), spent(px); rects.length = 0; } if (!pending.size) return; const t0 = tex ? performance.now() : Infinity; /* the first time everything */ bind();
+  /** phones, while the model is on show: a layer is 1.6 MB. It goes over in pieces, as many per picture as core/brake.js lets through; for that moment a storey has the shade of its furniture half from before, half from now */
+  let busy = false; async function trickle() {
+    let t = performance.now(); while (pending.size) {
+      const [l, px] = pending.entries().next().value, step = Math.floor(PIECE / GW / 4); pending.delete(l);
+      for (let y = 0; y < GH; y += step) {
+        const n = Math.min(step, GH - y); let w = flow.room(n * GW * 4); if (!w && performance.now() - t > 2.5) w = flow.turn(); if (w) { await w; t = performance.now(); }
+        const d = snug ? halved(l, px, y, n) : px.subarray(y * GW * 4, (y + n) * GW * 4); bind(); gl.texSubImage3D(T, 0, 0, y, l, GW, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); } if (pending.get(l) !== px) spent(px); }
+    bind(); gl.generateMipmap(T); ctx.pipeline?.history?.soften?.();
+  }
+  function update() { noise(); if (rects.length) { bind(); for (const [l, x, y, w, h, px] of rects) gl.texSubImage3D(T, 0, x, y, l, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), spent(px); rects.length = 0; } if (!pending.size) return; if (direct && tex && flow.left !== Infinity) { if (!busy) { busy = true; trickle().finally(() => { busy = false; }); } return; } const t0 = tex ? performance.now() : Infinity; /* the first time everything */ bind();
     for (const [l, px] of pending) { gl.texSubImage3D(T, 0, 0, 0, l, GW, GH, 1, gl.RGBA, gl.UNSIGNED_BYTE, snug ? halved(l, px) : px); spent(px); pending.delete(l); if (!ctx.deterministic && performance.now() - t0 > 2) break; } if (pending.size) return; /* the rest in the next frames */
     gl.generateMipmap(T); ctx.pipeline?.history?.soften?.(); }
   return { set, put, walls, furniture, shade, update, SITE, ready, get far() { return rust && far; }, /** pixels of a layer painted here, for tests */ peek: l => heights[l], get bytes() { return Math.round(GW * GH * 4 * LAYERS * 4 / 3); } };

@@ -240,8 +240,8 @@ export class LevelWorld {
 
 /** All levels + the building envelope. `load(path)` → parsed JSON or null (never throws). */
 export class World {
-  constructor({ levels, offices = [], load, layoutOf = () => null }) {
-    this.defs = levels.levels; this.byId = Object.fromEntries(this.defs.map(d => [d.id, d])); this.offices = offices || []; this.load = load; this.layoutOf = layoutOf; this.lv = {}; this.pending = {}; this.rims = {}; this.catalog = null; this.siteReady = null;
+  constructor({ levels, offices = [], load, layoutOf = () => null, turn = null /* phones: resolves with the next picture */ }) {
+    this.turn = turn; this.defs = levels.levels; this.byId = Object.fromEntries(this.defs.map(d => [d.id, d])); this.offices = offices || []; this.load = load; this.layoutOf = layoutOf; this.lv = {}; this.pending = {}; this.rims = {}; this.catalog = null; this.siteReady = null;
     // every height comes from data/levels.json; what the file leaves out is derived from its storeys
     const D = this.defs, last = D[D.length - 1]; this.roof = (this.byId.L11 || last).ffl; this.top = Math.max(levels.tower_top ?? last.ffl + last.h, this.roof + 1.2) + .3; this.slab = levels.slab ?? .35; this.ceil = levels.ceiling ?? last.h - 1; this.kerb = levels.sidewalk_w_corner ?? -1; this.rail = levels.roof_balustrade_h ?? 1.1;
     this.outlines = [FALLBACK.slab]; this._ground = null; this.midZ = this.roof * .46; this.home = [35, 13, this.midZ];
@@ -259,7 +259,7 @@ export class World {
     return this.pending[id] = (async () => {
       const src = def.plan || id, [plan, lay, cat] = await Promise.all([loadPlan(this.load, id, src), this.load(`data/layouts/${src}.json`), this.catalog || this.load('data/furniture.json').then(c => c || this.load('data/furniture_catalog.json'))]); this.catalog = cat; if (id === 'L00') await this.site();
       const w = new LevelWorld(def, plan, { ground: id === 'L00' ? (x, y) => this.ground(x, y) : null }); w.offices = this.officesOn(id).filter(o => polyOK(o.poly)); w.layouts = lay || {}; w.src = src;
-      for (const o of w.offices) this.fit(w, o.id); const c = w.layouts._common || w.layouts.common; if (c) w.setFitout('_common', c.plan || c, cat); for (const it of arr(plan?.fixtures)) w.addItem(it, cat, '_fix'); for (const q of arr(plan?.symbols)) if (polyOK(q.poly) && /vanity|counter|desk|bench|kitchen|sink|toilet/.test(q.name || q.id)) w.obs.add('furn', q.poly, q.name, '_fix', .9); if (id === 'L00') this._siteObstacles(w);
+      const kinds = () => w.offices.map(o => this.layoutOf(o.id)).join(), was = kinds(); let t = performance.now(); for (const o of w.offices) { if (this.turn && performance.now() - t > 3) { await this.turn(); t = performance.now(); } this.fit(w, o.id); } if (kinds() !== was) for (const o of w.offices) this.fit(w, o.id); /* chosen in between */ const c = w.layouts._common || w.layouts.common; if (c) w.setFitout('_common', c.plan || c, cat); for (const it of arr(plan?.fixtures)) w.addItem(it, cat, '_fix'); for (const q of arr(plan?.symbols)) if (polyOK(q.poly) && /vanity|counter|desk|bench|kitchen|sink|toilet/.test(q.name || q.id)) w.obs.add('furn', q.poly, q.name, '_fix', .9); if (id === 'L00') this._siteObstacles(w);
       if (plan) { const e = polyOK(plan.slab?.outer) ? plan.slab.outer : w.outline; if (id !== 'L11') this.outlines.push(e, w.outline, ...(id === 'L00' ? [] : wings(plan, e))); } this.lv[id] = w; delete this.pending[id]; this._link(); return w;
     })();
   }

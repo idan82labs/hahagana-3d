@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { G } from './globals.js';
-import { lean } from '../core/quality.js'; import { free } from '../core/unpack.js';
+import { direct, lean } from '../core/quality.js'; import { free } from '../core/unpack.js'; import { PIECE, flow, stillness } from '../core/brake.js';
 
 const KINDS = ['albedo', 'normal', 'arh'], UNI = { albedo: 'uAlbedoArr', normal: 'uNormalArr', arh: 'uArhArr' };
 
@@ -61,6 +61,17 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
     for (const m of t.mipmaps) { const i = Math.round(Math.log2(a.size / m.width)), b = m.data.length / of, d = of > 1 ? m.data.subarray(first * b, (first + n) * b) : m.data; if (i < 0 || i >= a.levels) continue;
       if (a.format === THREE.RGBAFormat) gl.texSubImage3D(T, i, 0, 0, l, m.width, m.width, n, gl.RGBA, gl.UNSIGNED_BYTE, d); else gl.compressedTexSubImage3D(T, i, 0, 0, l, m.width, m.width, n, f, d); }
   }
+  /** phones, while the model is on show: one image, in pieces of whole rows of blocks, as many per picture as core/brake.js lets through (a colour map of 1024 px is half a megabyte or a whole one). The set is not in use yet (load). false: the context was lost */
+  async function trickle(k, t, l, mine) {
+    const a = arrays[k], S = renderer.state, T = gl.TEXTURE_2D_ARRAY, f = internal(a.format, k === 'albedo'), raw = a.format === THREE.RGBAFormat;
+    for (const m of t.mipmaps) {
+      const i = Math.round(Math.log2(a.size / m.width)), rows = raw ? m.width : Math.ceil(m.width / 4), line = m.data.length / rows, step = Math.max(1, Math.floor(PIECE / line)); if (i < 0 || i >= a.levels) continue;
+      for (let y = 0; y < rows; y += step) {
+        const n = Math.min(step, rows - y), w = flow.room(n * line), d = m.data.subarray(y * line, (y + n) * line); if (w) await w; if (mine !== life) return false; S.activeTexture(gl.TEXTURE0); S.bindTexture(T, a.gl);
+        S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); if (raw) gl.texSubImage3D(T, i, 0, y, l, m.width, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); else gl.compressedTexSubImage3D(T, i, 0, y * 4, l, m.width, Math.min(n * 4, m.width - y * 4), 1, f, d);
+      } }
+    return true;
+  }
 
   // ---------------------------------------------------------------- stage 1: all sets in three files
   async function loadSmall() {
@@ -79,7 +90,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
     if (hi) { M.unshift(...hi.mipmaps.filter(m => m.width > M[0].width)); hi.dispose(); }
     if (!a.gl) { const max = limit(k, t.format); allocate(a, k, t.format, Math.min(1024, max)); }
     const w = M[0].width, short = w * 2 === a.size && w === 512; if (t.format !== a.format || w !== M[0].height || !(short || M.some(m => m.width === a.size))) throw new Error(`is ${w} x ${M[0].height}, expected a square of at least ${a.size}`);
-    upload(k, t, layer.get(set)); if (short) half.add(set); done(t); return true;
+    if (direct) { if (!(await trickle(k, t, layer.get(set), mine))) return false; } else upload(k, t, layer.get(set)); if (short) half.add(set); done(t); return true;
   }
   async function load(set) { // the new set counts when all three maps are in: a half-textured surface looks worse than a flat or a soft one
     const mine = life; let why = null; const r = await Promise.all(KINDS.map(k => loadOne(set, k).catch(e => { why ??= `${k}: ${e?.message || e}`; return false; }))); if (mine !== life) return;
@@ -102,8 +113,8 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   function request(set, front = false) { if (!layer.has(set)) return; wanted.add(set); if (state.has(set)) { if (front && state.get(set) === 'queued') { const i = queue.indexOf(set); if (i > 0) { queue.splice(i, 1); queue.unshift(set); } } return; } state.set(set, 'queued'); front ? queue.unshift(set) : queue.push(set); pump(); }
   /** layer number for the shader, -1: nothing there yet */
   const at = s => (state.get(s) === 'ready' ? layer.get(s) + Math.max(PART * (fades.get(s)?.[1] ?? 0), half.has(s) ? HALF : 0) : small.has(s) ? layer.get(s) + PART : -1);
-  /** once per frame */
-  function step() { if (!fades.size) return; const now = performance.now(), list = [...fades.keys()]; for (const [s, f] of fades) if ((f[1] = 1 - (now - f[0]) / FADE) <= 0) { fades.delete(s); ctx.pipeline?.history?.soften?.(); } onLayer(list, at); }
+  /** once per frame. Of all that is updated for a picture this comes first (main.js): here begins what may go over with it */ const still = stillness();
+  function step() { if (direct) flow.next(ctx.motion?.rest ?? still(ctx.camera)); if (!fades.size) return; const now = performance.now(), list = [...fades.keys()]; for (const [s, f] of fades) if ((f[1] = 1 - (now - f[0]) / FADE) <= 0) { fades.delete(s); ctx.pipeline?.history?.soften?.(); } onLayer(list, at); }
 
   const go = () => { if (hold) { whole?.(); whole = null; } else if (!open) { open = true; pump(); } };
   function begin() { // the full files wait for the first picture, or (fast line, shaders still compiling) until the models have asked for their sets and nothing else has been loading for a second; pictures with a fixed number of frames need them anyway
