@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeParts } from '../../render/mat_geometry.js';
 import { LAYER } from '../../render/globals.js';
 import { shareGeometry } from './parts.js';
+import { slim } from './lean.js';
 
 const SWING = 86 * Math.PI / 180, INSIDE = 32768, IN_LINE = 49152 /* in the line of the glass: every pixel decides by itself (uber_vertex.glsl.js) */;
 /** toilet cubicles: side wall, front and door in one model */
@@ -77,7 +78,7 @@ export function createDoors(ctx, { parentOf, work }) {
       for (const r of ['frame', 'a', 'b']) if (by[r].length) { const g = new THREE.BufferGeometry(); Object.assign(g.attributes, p.geometry.attributes); g.setIndex(by[r]); G[r].push({ geometry: g, matrix: p.matrix, name: p.material }); } }
     const lim = Math.max(.01, hx - border), stretch = x => (dx ? (Math.abs(x) >= lim ? x + Math.sign(x) * dx : x * (lim + dx) / lim) : x);
     const make = prims => { const kinds = new Map(); for (const p of prims) { const k = materials.isGlass(p.name) ? 'glass' : 'solid'; (kinds.get(k) || kinds.set(k, []).get(k)).push({ geometry: p.geometry, matrix: p.matrix, material: materials.matIndex(p.name), office: (office ? 1 : 0) | (spin ? IN_LINE : INSIDE) }); materials.useMaterial(materials.matIndex(p.name), true); }
-      return [...kinds].map(([kind, parts]) => { let geometry = compact(mergeParts(parts, { color: true })); if (kind === 'solid' && materials.refine) geometry = materials.refine(geometry) || geometry; const P = geometry.attributes.position.array; for (let i = 0; i < P.length; i += 3) P[i] = stretch(P[i]); geometry.computeBoundingBox(); geometry.computeBoundingSphere(); return { kind, geometry }; }); };
+      return [...kinds].map(([kind, parts]) => { let geometry = compact(mergeParts(parts, { color: true })); if (kind === 'solid' && materials.refine) geometry = materials.refine(geometry) || geometry; const P = geometry.attributes.position.array; for (let i = 0; i < P.length; i += 3) P[i] = stretch(P[i]); geometry.computeBoundingBox(); geometry.computeBoundingSphere(); if (ctx.quality?.lean) slim(geometry); /* the same arrays as the walls have: no program of their own */ return { kind, geometry }; }); };
     const leaf = r => { if (D.panel) return { parts: make(G[r]), pivot: [stretch(D.panel[0]) - .0015, D.panel[2] - .0075], sign: -1, slide: 0 }; /* into the cubicle, around the pins of its hinges */ const [x0, x1, y] = ext[r], at = r === 'b' || right ? stretch(x1) : stretch(x0); return { parts: make(G[r]), pivot: lift || spin ? [0, 0] : [at, y + .004], sign: r === 'b' || right ? -1 : 1, slide: lift ? (r === 'b' ? 1 : -1) * (w / 2 + dx - .02) : 0 }; };
     const k = { frame: make(G.frame), leaves: ['a', 'b'].filter(r => G[r].length && ext[r][1] > -1e8).map(leaf), lift, spin }; kits.set(key, k); return k;
   }

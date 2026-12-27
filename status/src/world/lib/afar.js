@@ -70,5 +70,5 @@ export function lend(m, camera) {
     away = d * Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1) / ZOOM > SITE * (away ? .94 : 1); if (d < 20) return; const r = region(x, y, z); if (r < 0 && !away) return;
     if (r >= 0) lists[r].setDrawRange(0, away ? L[r][1] : Infinity); m.geometry = r < 0 ? far : lists[r]; if (!lent.size) queueMicrotask(back); lent.add(q);
   };
-  return [far, ...lists];
+  m.userData.versions = () => [g, far, ...lists]; /* for the first draws ahead of time: render/quick.js */ return [far, ...lists];
 }

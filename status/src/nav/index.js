@@ -54,13 +54,13 @@ export async function create(ctx) {
   // --- travelling ---------------------------------------------------------------------------------------------------------------------------
   /** o: {lens, dur, cut, arrive(), mid() in the dark of a cut, tick(p), tour} → Promise<arrived> */
   function travel(to, o = {}) { drop(); recentre = 0; if (ctl === walk) walk.leave(); if (det) { Object.assign(view, to); setLens(o.lens || AUTO); o.mid?.(); o.arrive?.(); return Promise.resolve(true); } return new Promise(done => { want = { to, o, done, id: ++seq, levels: null }; }); }
-  function drop() { const w = want, t = trip; want = trip = null; seq++; overlay.ring(null); if (t) emit('flight', { state: 'stop', mode }); w?.done(false); t?.done(false); }
+  function drop() { const w = want, t = trip; want = trip = null; seq++; overlay.ring(null); if (t) ctx.motion?.ride(false); if (t) emit('flight', { state: 'stop', mode }); w?.done(false); t?.done(false); }
   function depart() { // planned in the next frame, so that only the last of several requests costs anything
     const w = want, need = [inside(), world.inside(w.to.x, w.to.y, w.to.z)].filter(d => d && !world.lv[d.id]); if (need.length) { w.levels ||= Promise.all(need.map(d => world.level(d.id))); if (!w.failed) { w.levels.catch(() => { w.failed = true; }); return; } } want = null; const { to, o } = w;
     if (near3(view, to, .02) && Math.abs(wrap(to.az - view.az)) < 2e-3 && Math.abs(to.el - view.el) < 2e-3 && Math.abs(to.fov - view.fov) < .1) { Object.assign(view, to); setLens(o.lens || AUTO); o.mid?.(); o.arrive?.(); w.done(true); return; }
     const from = { ...view, focus: ctl === orbit && !player.on ? orbit.target : null }, plan = o.cut || still() || exploded() > .02 && inside(to) || walled() ? null : planner.plan(from, { ...to }, { open: cut(), dur: o.dur || 0, top: cut() || exploded() ? env.top() : null });
     if (!plan) { jump(w); return; } const c = {}; for (const [k, m] of Object.entries(CARRY)) c[k] = !plan.inA && !plan.indoor ? clamp(vel[k], -m, m) : 0; // leaving while still moving: the old motion dies away instead of stopping dead
-    rig.lens = { a: rig.lensNow, b: o.lens || AUTO, s: 0 }; lensS.x = lensS.g = 0; const flight = new Flight(plan); trip = { flight, to, o, done: w.done, carry: tame(c, flight), t: 0 }; emit('flight', { state: 'start', mode, level: store.get('level'), office: store.get('office'), dur: plan.dur });
+    rig.lens = { a: rig.lensNow, b: o.lens || AUTO, s: 0 }; lensS.x = lensS.g = 0; const flight = new Flight(plan); trip = { flight, to, o, done: w.done, carry: tame(c, flight), t: 0 }; ctx.motion?.ride(true); emit('flight', { state: 'start', mode, level: store.get('level'), office: store.get('office'), dur: plan.dur });
   }
   /** the camera hangs in a storey that closed around it (it was above an open floor, or between exploded ones): no way out but a crossfade */
   function walled() { const d = inside(), L = d && world.lv[d.id], z = d ? view.z - d.ffl : 0, e = .05, at = ['wall', 'solid']; return !!L && d.id !== 'L11' && (z < 1 || z > world.ceil || L.blocked(view.x - e, view.y, view.x + e, view.y, at, true) || L.blocked(view.x, view.y - e, view.x, view.y + e, at, true)); }
@@ -76,7 +76,7 @@ export async function create(ctx) {
   const settled = async max => { const t = performance.now(); await new Promise(r => setTimeout(r, 90)); while (ctx.assets?.pending > 0 && performance.now() - t < max) await new Promise(r => setTimeout(r, 60)); };
   function fly(dt) {
     const t = trip, f = t.flight, end = f.step(dt, view); t.t += dt; const p = f.t / f.dur; push(t.carry, t.t, 1 - p, view); view.focus = null; lensS.x = lensS.g = smooth(.08, .94, p); t.o.tick?.(p); passDoors();
-    if (end) { trip = null; Object.assign(view, t.to); setLens(t.o.lens || AUTO); t.o.arrive?.(); emit('flight', { state: 'end', mode, level: store.get('level'), office: store.get('office') }); t.done(true); }
+    if (end) { trip = null; ctx.motion?.ride(false); Object.assign(view, t.to); setLens(t.o.lens || AUTO); t.o.arrive?.(); emit('flight', { state: 'end', mode, level: store.get('level'), office: store.get('office') }); t.done(true); }
   }
   /** doors on the way of a flight or a tour, seen from outside too */
   function passDoors() { const d = inside(), L = d ? world.lv[d.id] : view.z < 5 && world.sd2(view.x, view.y) < 6 ? world.lv.L00 : null; if (!L) { walk.doorsOff(); return; } const q = {}, way = [0, .2, .4, .6, .85, 1.1, 1.4, 1.7].map(t => { if (trip) trip.flight.ahead(t, q); else player.ahead(t, q); return [q.x, q.y]; }); walk.doors(L, view.x, view.y, 0, 0, 0, way); }

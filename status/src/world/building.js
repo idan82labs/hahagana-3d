@@ -61,7 +61,7 @@ export async function create(ctx) {
   function lends(f, m) {
     const g = m.geometry, { bays: b, coarse: c } = g.userData, q = { f, m, g, index: g.index, v: null, ends: null, w: null, wEnds: null, o: null, far: direct && f.far * zoomed > AWAY, all: null /* phones: the coarse model with everything, for the shadows */, l: null /* and what of it can be seen from the street */, lEnds: null, near: null /* phones, ground floor: what of the fine one can be seen from outside */ }; f.lends.push(q); lenders.set(m, q);
     if (b) { q.v = shareGeometry(g); q.v.userData = { doors: b.doors }; q.v.setIndex(b.index); q.ends = b.ends; f.runs.push(q); } if (c) coarsen(c, q);
-    m.onBeforeRender = (_r, _s, _c, _g, material) => { const k = material === m.userData.shadowMaterial ? (q.far && q.all) || g : drawn(q); m.geometry = k; if (k === g) return; if (!lent.size) queueMicrotask(giveBack); lent.add(q); }; return q;
+    m.onBeforeRender = (_r, _s, _c, _g, material) => { const k = material === m.userData.shadowMaterial ? (q.far && q.all) || g : drawn(q); m.geometry = k; if (k === g) return; if (!lent.size) queueMicrotask(giveBack); lent.add(q); }; m.userData.versions = () => [q.g, q.v, q.w, q.l, q.o, q.near]; return q;
   }
   /** makes the coarse model when everything else is there. three.js uploads buffers of the meshes in the scene only: `carrier` is never drawn, a frame later its buffers can be lent */
   const arriving = new Set();
@@ -72,7 +72,7 @@ export async function create(ctx) {
       const g = yield* coarse(c.src, BIT); if (second) { yield; second.geometry = c.o = yield* coarse({ ...c.src, index: c.src.index.subarray(0, c.open), from: 0 }, BIT); } c.src = null; yield; if (c.bays) { const s = sortByBay(g, c.bays.at, c.bays.n); g.setIndex(s.index); c.ends = s.ends; } else if (c.ring) c.ends = sortByRise(g, depthIn(c.ring), PARAPET); carrier.geometry = g; c.frame = frames; c.g = g; arriving.add(c);
     });
   }
-  function give(c, q) { q.w = shareGeometry(c.g); if (c.low) { q.all = c.all; q.l = shareGeometry(c.low); q.lEnds = c.lowEnds; q.near = c.near; } q.wEnds = c.ends; q.o = c.o; if (c.ring) q.w.setDrawRange(0, riseCount(c.ends, q.f.slope)); stamp++; }
+  function give(c, q) { q.w = shareGeometry(c.g); if (c.low) { q.all = c.all; q.l = shareGeometry(c.low); q.lEnds = c.lowEnds; q.near = c.near; } q.wEnds = c.ends; q.o = c.o; if (c.ring) q.w.setDrawRange(0, riseCount(c.ends, q.f.slope)); stamp++; ctx.pipeline?.pair?.touch(); }
   const copyOf = (r, o) => Object.assign(r.place(o), { fine: r.fine, front: r.front }), showsFine = (f, q, k = 1) => (q.kind === 'shell' ? f.near : f.far * k < REACH[q.kind]) || (f.state.open && f.far * k < REACH.open);
   /** gathers the nodes of one chunk into as few meshes as possible. Nodes that lie completely above 2 m (ceilings, lamps, sign band) and everything above the section height vanish when the floor is open. kind: what counts as fine detail (lib/parts.js) */
   function* assemble(nodes, name, level, kind, { caps = [], swing = [], bays = null, lifts = [], lightmap, outline = null, pick = '' /* 'main' | 'fine': only these */, panes = false /* the windows get office numbers in put() */ } = {}) { // lightmap: { level id: id of the atlas } from the file, a baked map only fits the atlas it was made for
