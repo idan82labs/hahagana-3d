@@ -65,6 +65,6 @@ export async function read({ url, count, prio = 3, bytes, at, len, kind }) {
 }
 
 if (typeof document === 'undefined' && typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
-  const got = [0, 0, 0, 0, 0]; let due = 0; onBytes((n, prio) => { got[prio] += n; due ||= setTimeout(() => { due = 0; self.postMessage({ got }); }, 100); }); // the page hears of it ten times a second
+  const got = [0, 0, 0, 0, 0]; let due = 0; onBytes((n, prio) => { got[Math.round(prio)] += n; due ||= setTimeout(() => { due = 0; self.postMessage({ got }); }, 100); }); // the page hears of it ten times a second
   self.onmessage = async ({ data: q }) => { if ('focus' in q) return focus(q.focus); if (q.ahead) return ahead(q.ahead); if (q.rest) return rest(q.rest === 1 ? null : q.rest); if (!q.url) { if (q.lean) lean(); return self.postMessage({ id: q.id }); } try { const b = await read(q); self.postMessage({ id: q.id, b }, [b]); } catch (e) { self.postMessage({ id: q.id, error: String(e?.message || e), status: e?.status }); } };
 }

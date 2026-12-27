@@ -3,6 +3,7 @@
 // Lists: an item may say from which quality on it is shown (`t`: 0 low = always, 1 medium, 2 high, 3 ultra); phones do not load what starts at high. site_trees, site_street, site_parked and site_scrub are written by pipeline/site/dress.py.
 import { nodesOf, bundle, byCell, drawOnce } from './lib/parts.js';
 import { slim, useCard } from './lib/lean.js';
+import { BEYOND, GROUND, lend, mark, rough, spend } from './lib/afar.js'; import { direct } from '../core/quality.js';
 
 const CELL = 60; // m: what stands in the same square is drawn and culled together
 const MODELS = [ // file, order, casts sun shadows, drawn in squares, coarse file (<name>_lo) for the low and medium tier
@@ -17,10 +18,10 @@ export async function create(ctx) {
   const work = (name, prio, run) => (queue ? queue.add(run, { name, prio: prio ? 6 + prio : .5 /* the ground: right after the envelope of the house, before its rooms */ }) : Promise.resolve().then(() => { const it = run(); if (it?.next) for (; !it.next().done;); }));
 
   async function model([name, prio, cast, cells, lo]) {
-    let g; for (const file of lo && /^(low|medium)$/.test(ctx.quality.name) ? [`${name}_lo`, name] : [name]) if (!g) try { g = await assets.glb(`assets/geo/${file}.glb`, { near: () => prio / 8 }); } catch (e) { if (e.status === 404) missing.push(file); else ctx.report(file, e); }
-    if (!g) return;
+    let g; for (const file of lo && /^(low|medium)$/.test(ctx.quality.name) ? [`${name}_lo`, name] : [name]) if (!g) try { g = await assets.glb(`assets/geo/${file}.glb`, { near: () => prio / 8 }); g.scene.userData.file = file; } catch (e) { if (e.status === 404) missing.push(file); else ctx.report(file, e); }
+    if (!g) return; await mark(g.scene, `${g.scene.userData.file || name}.glb`);
     await work(name, prio, function* () { // one draw call each
-      const list = [], nodes = nodesOf(g.scene); for (const n of cells ? byCell(nodes, CELL) : nodes) { if (lean && !ctx.wg && n.rt === 'proxy') continue; const r = materials.prepare(bundle(n.name, n.prims, { rt: n.rt }), { cast: cast && !n.rt }); r.meshes.forEach(drawOnce); if (lean) for (const m of [...r.meshes, ...r.glass]) slim(m.geometry); scene.add(r.object); list.push(r); pipeline?.collect?.(); yield; } parts.set(name, list); g.done?.();
+      const list = [], nodes = nodesOf(g.scene); for (const n of cells ? byCell(nodes, CELL) : nodes) { if (lean && !ctx.wg && n.rt === 'proxy') continue; const r = materials.prepare(bundle(n.name, n.prims, { rt: n.rt }), { cast: cast && !n.rt }); r.meshes.forEach(drawOnce); if (lean) for (const m of [...r.meshes, ...r.glass]) { if (direct && BEYOND && r.meshes.includes(m)) { const was = m.geometry; m.geometry = yield* rough(was, /_(yard|civic|mid)/.test(g.scene.userData.file || '') ? BEYOND : GROUND); spend(was); } const q = direct && r.meshes.includes(m) && lend(m, ctx.camera); slim(m.geometry); for (const g of q || []) slim(g); } scene.add(r.object); list.push(r); pipeline?.collect?.(); yield; } parts.set(name, list); g.done?.();
     });
   }
   async function list([name, prio]) {

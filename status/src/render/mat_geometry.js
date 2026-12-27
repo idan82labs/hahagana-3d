@@ -44,6 +44,7 @@ export function mergeParts(parts, opts = {}) {
       pos.set(P.length === n * 3 ? P : P.subarray(0, n * 3), v0 * 3);
       for (let i = 0, k = 0, o = v0 * 4; i < n; i++, k += 3, o += 4) { const l = 32767 / (Math.hypot(N[k], N[k + 1], N[k + 2]) || 1); nor[o] = N[k] * l; nor[o + 1] = N[k + 1] * l; nor[o + 2] = N[k + 2] * l; }
     }
+    if (direct) { const S = a._mat_seen?.array; for (let i = 0, o = v0 * 4 + 3; i < n; i++, o += 4) nor[o] = S ? S[i] : 255; } // where a corner can be seen from (world/lib/afar.js), on its way to the lists of corners; on the graphics card nothing of it is left
     if (a.uv) uv.set(num(a.uv, 2).subarray(0, n * 2), v0 * 2);
     const off = a._office ? num(a._office, 1) : null, fo = p.office || 0;
     for (let i = 0, o = v0 * 2; i < n; i++, o += 2) { ids[o] = p.material; ids[o + 1] = off ? Math.round(off[i]) : fo; }

@@ -92,7 +92,7 @@ export async function create(ctx, { U, chunks, matIndex, uberVertex }) {
   attach();
 
   return ctx.glass = {
-    material, types, setBlinds, setGlints, stats,
+    material, types, setBlinds, setGlints, stats, /** office behind every half metre of the plans */ planTex,
     /** change a glass material at runtime, e.g. setType('glass_partition', { mark: 'dots' }) or { frost: 1 } or { bow: 0 }; fields as in TYPES */
     setType(id, changes) { row(id, { ...(types[id] || TYPES.partition), ...changes }); ctx.pipeline?.history?.soften?.(); },
     /** 0 = freshly cleaned, 1 = normal, 3 = neglected */

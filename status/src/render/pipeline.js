@@ -16,7 +16,7 @@ import { TYPES } from './glsl/glass_optics.glsl.js';
 import { createBloom, createBloomLite } from './bloom.js';
 import { createGrade } from './grade.js';
 import { createGate } from './gate.js';
-import { direct, lean, lite as short, apple, webkit } from '../core/quality.js'; import { cardOf } from '../core/version.js'; import { show } from './direct.js';
+import { direct, lean, lite as short, apple, tight, webkit } from '../core/quality.js'; import { cardOf } from '../core/version.js'; import { show } from './direct.js';
 
 const FS_VERT = /* glsl */`out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const NOOP = THREE.Object3D.prototype.onBeforeRender, EMPTY = Object.freeze([]);
@@ -336,8 +336,10 @@ export async function create(ctx) {
   }
   /** phones with WebGL: everything once, straight into the canvas, which smooths the edges by itself (direct.js) */
   function straight() {
-    const draw = list => { for (const it of list) if (it.seen) one(it, cam, it.mesh.material); }; arg.still = still; signGlow.after(); grade.balance(first); exposure.plain(G.uDt.value, first); pull(); show(true, grade, exposure, local);
-    mark('scene'); renderer.setRenderTarget(null); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); try { draw(lists.opaque); for (const l of [lists.blend, lists.glass, lists.over]) if (l.length) { l.sort(back); draw(l); } } finally { show(false); } run('overlay'); mark(null); grown = false;
+    // A visit after two that broke off: half-way through, everything so far is handed over. Safari's graphics process keeps the corners of a picture until then (WebKit bug 336755)
+    const load = m => { const c = m._multiDrawCounts, g = m.geometry; if (!c) return Math.min(g.drawRange.count, g.index?.count ?? 0) * (g.instanceCount ?? 1); let n = 0; for (let i = 0; i < m._multiDrawCount; i++) n += c[i] * (c.__instances?.[i] ?? 1); return n; };
+    const draw = (list, split = false) => { let left = 0; if (split) for (const it of list) if (it.seen) left += load(it.mesh) / 2; for (const it of list) if (it.seen) { const n = left > 0 ? load(it.mesh) : 0; one(it, cam, it.mesh.material); if (left > 0 && (left -= n) <= 0) gl.flush(); } }; arg.still = still; signGlow.after(); grade.balance(first); exposure.plain(G.uDt.value, first); pull(); show(true, grade, exposure, local);
+    mark('scene'); renderer.setRenderTarget(null); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); try { draw(lists.opaque, tight); for (const l of [lists.blend, lists.glass, lists.over]) if (l.length) { l.sort(back); draw(l); } } finally { show(false); } run('overlay'); mark(null); grown = false;
   }
   /** opaque HDR + distance -> sceneCopy: level 0 is exact, every further level a tent-filtered half (drawn into `down[i]`, then copied into the mip chain) */
   function copyScene() {

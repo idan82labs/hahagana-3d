@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { join } from './join.js'; import { coarse, lean } from './quality.js'; import { free } from './unpack.js'; import { createGate } from './gate.js';
+import { join } from './join.js'; import { coarse, direct, lean } from './quality.js'; import { free } from './unpack.js'; import { createGate } from './gate.js';
 const WAY = 2e7, SHOTS = 8e6; // phones: bytes of models and of pictures that are under way at the same time (gate.js)
 export function createAssets(renderer, base = new URL('../../', import.meta.url).href) {
   const cache = new Map(), subs = new Set(), open = new Set(); let total = 0, done = 0;
@@ -18,7 +18,7 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
   const url = p => new URL(p, base).href;
   // Release builds (tools/release.mjs) gather the data in JSON packs; <html data-packs="…"> names their index. A worker takes the files out of them (unpack.js). During development every file is fetched by itself.
-  const index = typeof document !== 'undefined' && document.documentElement.dataset.packs ? fetched(document.documentElement.dataset.packs).then(r => r.json()) : null, jobs = new Map(), FIRST = 1, rank = k => (lean && /\/far(-\d+)?\./.test(k.file) ? 1.5 : k.prio) /* phones do not load everything: the distance comes right after the building */; let worker = null, last = 0, urgent = 0, got = [], before = [] /* bytes that readers have counted which are gone */, whole = null; index?.then(I => { whole = I.packs.map(k => [k.prio, k.bytes]); }, () => {});
+  const index = typeof document !== 'undefined' && document.documentElement.dataset.packs ? fetched(document.documentElement.dataset.packs).then(r => r.json()) : null, jobs = new Map(), FIRST = direct ? 1.2 /* and what stands behind the panes: world/rooms.js */ : 1, rank = k => (lean && /\/far(-\d+)?\./.test(k.file) ? 1.5 : k.prio) /* phones do not load everything: the distance comes right after the building */; let worker = null, last = 0, urgent = 0, got = [], before = [] /* bytes that readers have counted which are gone */, whole = null; index?.then(I => { whole = I.packs.map(k => [k.prio, k.bytes]); }, () => {});
   const sum = (list, first) => list.reduce((s, [prio, n]) => s + (first && prio > FIRST ? 0 : n || 0), 0);
   async function start() {
     const own = new URL('./unpack.js', import.meta.url).href;

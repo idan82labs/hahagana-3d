@@ -7,7 +7,7 @@ building frame B. The only dependencies are helpers (glam, bytemuck, serde_json,
 | Crate | Content |
 |---|---|
 | `rt-core` | the engine; no files, no threads without the feature `parallel`, runs in WebAssembly |
-| `rt-bake` | command line: `render`, `info`, `bench`; reads scene files, GLBs, textures, HDR skies. `bake`, `finish`, `pack`, `check`, `view`: baked light of the storeys |
+| `rt-bake` | command line: `render`, `info`, `bench`; reads scene files, GLBs, textures, HDR skies. `bake`, `finish`, `pack`, `check`, `view`: baked light of the storeys; `rooms`: what is painted on the light models of the closed storeys that phones show (`pipeline/rooms/rooms.py`); `probes`: pictures of the rooms for mirror images on phones |
 | `lm-codec` | compact files for light maps, about 1/25 of the raw size; the decoder is also `assets/bake/lm_codec.wasm`, for phones `lm_strips.wasm` (feature `strips`: the pixels in strips, half the memory) |
 | `rt-wasm` | browser bindings, see there and `src/rt/` |
 | `status-core` | `assets/core/status_core.wasm` for the page (`src/core/native.js`, tests in `src/core/test`): culling, noise tables, maps of furniture and ceiling lamps. Tried and left out: merging of geometry (same bytes, no gain: all models 3542 -> 3412 ms, furniture 427 -> 857 ms) and the coarse models of the building (compared on the façade of a storey only: same bytes, 754 -> 82 ms; but the JavaScript works in slices of 7 ms after everything else, nobody waits for it, and phones make none) |
@@ -120,6 +120,18 @@ lamps are only replaced together with a shell that was handed over with them (`N
 Quality control: `rt-bake view --sheet` shows every room lit by the finished files alone, `view --truth 64` compares one picture with traced light, `check` compares random
 texels of every room with light that is traced without any shortcut. `bake --band 45` computes 32 rows of a map into a file of their own, to look at the effect of a change on the
 raw samples, `filter --region x,y,size --channels 5,12` runs the noise filter on a part of a map with other settings. `around` traces the light on six sides of single points in the air, to test what the app makes of the volume.
+
+**Rooms seen from outside.** Phones show closed storeys as light models: about 1,600 rectangles each (walls, tables, cupboards, crossed cards for chairs, plants and monitors), painted by `rt-bake rooms`. Every texel looks straight through
+the furnished storey, 16 rays each, and takes the light of the first surface it meets: from the finished light map where there is one, for furniture gathered on the spot (48 directions and all lamps, smoothed over places that lie in the same plane), once for the sky with its sun, once for
+the lamps. A storey has 2.3 to 3 million texels and takes 45 to 100 s on three cores. It needs the models before compression: `STATUS_DIR` = a copy of the project with the GLBs as the pipelines write them. The steps stand at the head of
+[pipeline/rooms/rooms.py](../pipeline/rooms/rooms.py), the viewer's side is [src/world/rooms.js](../src/world/rooms.js).
+
+**Rooms in mirrors.** `rt-bake probes` takes pictures of every room from one or a few places in it, all around, with the distance of what is seen: 256 px for the ground floor's halls, less for small rooms, in seven sizes, each softened the way a surface of that
+roughness mirrors. Colour holds daylight and lamps together, a fourth channel the share of the daylight, so that both can follow the hour. The viewer's side is [src/render/probes.js](../src/render/probes.js) with its shader. Also from the models before compression:
+
+```
+for l in L00:B L01:A L02:A L03:A L04:A L05:A L06:A; do rt-bake probes --level ${l%:*} --variant ${l#*:} --bake assets/bake --o OUT --threads 2; done     # OUT/*.lm, *.json, probes.json -> assets/bake/probes
+```
 
 State of the maps in the app. Samples per texel and surface; "light" = finished map divided by light traced without shortcuts, 24 random texels per room with 1024 samples each: median over all
 rooms with at least 20 lux, in brackets where 80 % of them lie (`check`, 25 December). Daylight without direct sun, lamps at full power.

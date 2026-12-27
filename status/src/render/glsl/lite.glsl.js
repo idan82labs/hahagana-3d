@@ -16,6 +16,7 @@ import { ARRIVED, MAP_NOISE, UNIT_UV } from './uber_wear.glsl.js';
 import { FIELD_E3, GLASS_LINE, UBER_OUTLINE, UBER_ROOMS } from './uber_light.glsl.js';
 import { BEYOND } from '../exposure.js';
 import { MIRRORED } from './mirror.glsl.js';
+import { ROOM_SEEN } from './probes.glsl.js';
 import { direct } from '../../core/quality.js';
 
 /** light outside from sky, ground and lamps, the short form (that of QUALITY 0 in uber_light.glsl.js); for corners and for pixels */
@@ -240,13 +241,13 @@ vec3 viewOut(vec3 L, vec3 r, float up, float rough) {
   float S = (9. - lW.y) / 55.; if (S <= 0.) return L; float h = max(length(r.xz), 1e-3), y = r.y / h + (lW.y + 1.) / 55., a = max(rough * rough, 1e-4), w = .02 + 2.4 * a, k = smoothstep(-w, w, 10. / 55. + a * up - y) * mix(1., min(.25 * S / a, 1.) * smoothstep(-w, 0., y), up) - (1. - up) * smoothstep(-w, w, -y); if (k < .003) return L;
   vec3 E = skyIrradiance(normalize(vec3(-r.x, .15, -r.z))) + uSunE * (max(-dot(uSunDir.xz, r.xz) / h, 0.) * .5); return mix(L, E * vec3(.2, .195, .155) * INV_PI + uLampB.x * vec3(.0054, .0042, .0027), k);
 }
-/** what something glossy in a room mirrors: walls (wall = their light), windows, ceiling lamps */
+${direct ? ROOM_SEEN : ''}/** what something glossy in a room mirrors: walls (wall = their light), windows, ceiling lamps */
 vec3 roomLite(vec3 n, vec3 R, float rough, vec3 wall) {
   int lv = max(vIds.z, 0), row = vIds.x > 0 ? vIds.x : uOfficeCount + lv; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + lv; h = od(0, row); } bool common_ = row >= uOfficeCount; float a = rough * rough, cov = 0.; vec3 W = vec3(0.), p = vLoc; int nw = int(h.x + .5);
   for (int i = 0; i < 4; i++) { if (i >= nw) break; vec4 w = od(1 + i, row), q = od(5 + i, row); vec2 d = vec2(w.z - w.x, w.y - w.w); float len = length(d); d /= len; vec3 A = vec3(w.x, q.x, -w.y) - p; float dp = A.z * d.x - A.x * d.y, rn = R.z * d.x - R.x * d.y; if (dp < .02 || rn < .01) continue; // outward normal = right of a->b
     float t = dp / rn, r = .04 + t * a * mix(3., 1.5, smoothstep(.5, 1., rough)); vec3 hit = R * t - A; float c = softBox(dot(hit.xz, d), len, r) * softBox(hit.y, q.y - q.x, r) * (1. - min(.165 * abs(dot(R.xz, d)) / rn, .8)); if (common_) c *= 1. - smoothstep(9., 16., t); // no wall is known between the offices: only windows close by
     W += uGlassT.rgb * (q.z * c); cov += c; }
-  vec3 L = wall * (1. - min(cov, 1.)); if (cov > .002) L += W * viewOut(envRadiance(R, rough), R, abs(n.y), rough);
+${direct ? '  float open; { vec4 room = roomSeen(ivec2(vIds.x, lv), p, n, R, rough, gLamp, open); wall = mix(wall, room.rgb, room.a); } // walls, columns, doors, furniture, and the windows that the table does not know\n' : ''}  vec3 L = wall * (1. - min(cov, 1.));${direct ? ' open *= 1. - min(cov, 1.); W = (W + uGlassT.rgb * open) * pow(uPull, mix(.5, .2, smoothstep(.12, .3, rough))); cov += open; /* a photo that holds the view outside back holds its mirror images back as well: by half the stops in metal and screens, by a fifth on a floor */' : ''} if (cov > .002) L += W * viewOut(envRadiance(R, rough), R, abs(n.y), rough);
   float H = h.y - p.y, under = smoothstep(.1, .5, H); if (uCeilOn[lv] < .5 || under <= 0. || R.y < .015) return L; vec4 bb = od(9, row); vec3 S = vec3(0.); H = max(H, .12);
   if (rough < .5) { // lamps stand as streaks in what is polished, the lobe is long on the ceiling in the plane of incidence and narrow across it: one long thin look-up, the filter of the graphics chip walks along it
     vec3 up = normalize(n - R * dot(n, R) + 1e-4), x = cross(R, up); float w = 2.436 * a; w /= 1. + .388 * w; vec3 d1 = R + up * w, d2 = R - up * w; float k = clamp((max(d1.y, d2.y) - .03) / max(abs(d1.y - d2.y), 1e-3), 0., 1.), ry = max(R.y, .03);

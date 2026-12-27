@@ -30,7 +30,7 @@ pub struct Baked {
     size: usize,
     px: Vec<Vec<u8>>,
     scale: [[f32; 4]; 4],
-    tint: [Vec3; 2],
+    pub(crate) tint: [Vec3; 2],
 }
 impl Baked {
     pub fn load(dir: &Path, level: &str, variant: &str, res: &str) -> Result<Baked, String> {
@@ -78,7 +78,7 @@ pub struct Volume {
     size: [usize; 2],
     heights: Vec<f32>,
     scale: [f32; 15],
-    tint: Vec3,
+    pub(crate) tint: Vec3,
     ffl: f32,
 }
 impl Volume {
@@ -164,30 +164,30 @@ impl Visitor for Sum {
 }
 
 /// First surface behind any glass: what is seen of it, its position, normal, colour, the light it gives off itself, its place in the map
-struct Seen {
-    through: Vec3,
-    p: Vec3,
-    sp: Vec3,
-    n: Vec3,
-    err: f32,
-    albedo: Vec3,
-    own: Vec3,
-    uv: Option<Vec2>,
-    office: bool,
+pub(crate) struct Seen {
+    pub through: Vec3,
+    pub p: Vec3,
+    pub sp: Vec3,
+    pub n: Vec3,
+    pub err: f32,
+    pub albedo: Vec3,
+    pub own: Vec3,
+    pub uv: Option<Vec2>,
+    pub office: bool,
 }
 /// A storey at one moment, lit by the finished files
-struct Lit<'a> {
-    st: &'a Stage,
-    maps: &'a Baked,
-    vol: Option<&'a Volume>,
-    m: Moment,
+pub(crate) struct Lit<'a> {
+    pub st: &'a Stage,
+    pub maps: &'a Baked,
+    pub vol: Option<&'a Volume>,
+    pub m: Moment,
     /// office, common, retail
-    lamps: [f32; 3],
+    pub lamps: [f32; 3],
     /// everything has the same colour
-    white: bool,
+    pub white: bool,
 }
 impl Lit<'_> {
-    fn find(&self, mut r: Ray, spread: f32) -> Result<Seen, Vec3> {
+    pub(crate) fn find(&self, mut r: Ray, spread: f32) -> Result<Seen, Vec3> {
         let st = self.st;
         let (mut tr, mut dist) = (Vec3::ONE, 0.0);
         for _ in 0..8 {
@@ -212,12 +212,16 @@ impl Lit<'_> {
         }
         Err(tr * self.m.env.radiance(r.dir))
     }
-    fn shade(&self, f: &Seen, sm: &mut Sampler) -> Vec3 {
-        let (c, t) = match (f.uv, self.vol) {
+    /// The channels of the light on it and the tone of its daylight
+    pub(crate) fn light(&self, f: &Seen) -> ([f32; 16], Vec3) {
+        match (f.uv, self.vol) {
             (Some(uv), _) => { let c = self.maps.read(uv); (c, self.maps.tint[0].lerp(self.maps.tint[1], c[15])) }
             (None, Some(v)) => { let c = v.read(f.p + f.n * 0.1, f.n); (std::array::from_fn(|i| if i < 15 { c[i] } else { 0.0 }), v.tint) }
             _ => ([0.0; 16], Vec3::ONE),
-        };
+        }
+    }
+    pub fn shade(&self, f: &Seen, sm: &mut Sampler) -> Vec3 {
+        let (c, t) = self.light(f);
         let mut e = self.m.day(&c) * t + vec3(c[12], c[13], c[14]) * if f.office { self.lamps[0] } else { self.lamps[1] };
         for sun in &self.m.env.suns {
             let d = sun.sample(sm.next_2d());

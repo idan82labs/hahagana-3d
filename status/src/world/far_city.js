@@ -12,6 +12,7 @@ class Mesh { // growing arrays: position (three.js axes), normal + storeys, colo
   /** quad or triangle, corners counter-clockwise seen from outside, [x, y, z] in the building frame */
   face(P, uv, col, st, top = 0) {
     const a = P[0], b = P[1], c = P[2], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
+    if (this.hide && Math.hypot(a[0] - 35, a[1] - 14) > 1750 /* beyond the shadows of the open country */ && x * (35 - a[0]) + y * (14 - a[1]) + z * (20 - a[2]) < -this.hide) return;
     const k = this.nv, m = P.length; this.nv += m; if (this.nv * 4 > this.n.length || this.ni + m * 3 > this.i.length) this.room(this.nv, this.ni + m * 3); const { p, n, c: C, s, u, i } = this;
     for (let j = 0; j < m; j++) { const o = (k + j) * 4, q = (k + j) * 3, w = (k + j) * 2; p[q] = P[j][0]; p[q + 1] = P[j][2]; p[q + 2] = -P[j][1]; n[o] = x * 127; n[o + 1] = z * 127; n[o + 2] = -y * 127; n[o + 3] = top; C[o] = col[0]; C[o + 1] = col[1]; C[o + 2] = col[2]; C[o + 3] = 255; s[o] = st[0]; s[o + 1] = st[1]; s[o + 2] = st[2]; s[o + 3] = st[3]; if (uv) { u[w] = uv[j][0]; u[w + 1] = uv[j][1]; } }
     for (let j = 2; j < m; j++) { i[this.ni++] = k; i[this.ni++] = k + j - 1; i[this.ni++] = k + j; }
@@ -26,9 +27,9 @@ class Mesh { // growing arrays: position (three.js axes), normal + storeys, colo
   }
 }
 
-/** D = arrays of far.bin.gz; sectors = number of angular parts; returns geometries */
-export function cityGeometry(D, { sectors = 6, detail = 1500 } = {}) {
-  const P = D.city_p, S = D.city_s, R = D.city_r, C = D.city_c, N = S.length - 1, RS = R.length / N, out = Array.from({ length: sectors }, () => new Mesh());
+/** D = arrays of far.bin.gz; sectors = number of angular parts; hide > 0: no surfaces that nobody within so many metres of the building can see, because they face away; returns geometries */
+export function cityGeometry(D, { sectors = 6, detail = 1500, hide = 0 } = {}) {
+  const P = D.city_p, S = D.city_s, R = D.city_r, C = D.city_c, N = S.length - 1, RS = R.length / N, out = Array.from({ length: sectors }, () => Object.assign(new Mesh(), { hide }));
   for (let i = 0; i < N; i++) {
     const a = S[i], n = S[i + 1] - a; if (n < 3) continue; const [zg, zf, zt, style, roof, seed, dist, sth, crown, crownH] = R.subarray(i * RS, i * RS + RS), wall = C.subarray(i * 6, i * 6 + 3), rc = C.subarray(i * 6 + 3, i * 6 + 6), q = []; let cx = 0, cy = 0, area = 0;
     for (let j = 0; j < n; j++) { const x = P[(a + j) * 2], y = P[(a + j) * 2 + 1]; q.push([x, y]); cx += x / n; cy += y / n; } for (let j = 0; j < n; j++) { const u = q[j], v = q[(j + 1) % n]; area += u[0] * v[1] - v[0] * u[1]; } area = Math.abs(area) / 2;

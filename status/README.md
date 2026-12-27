@@ -2,7 +2,7 @@
 
 The whole building with its 93 offices, furniture options, plaza and surroundings, in real time in the browser. Three.js with own shaders, and an own ray tracing engine in Rust that runs both in the page (WebAssembly + GLSL) and as a native renderer.
 
-**State: 26 December 2026.** Complete for a viewer on computers and phones. What is simplified, missing or not proven stands under [Known gaps](#known-gaps).
+**State: 27 December 2026.** Complete for a viewer on computers and phones. What is simplified, missing or not proven stands under [Known gaps](#known-gaps).
 
 ## Run it
 
@@ -33,6 +33,14 @@ Phones, weak computers and for now every Mac get the fast version: a renderer of
 
 **Phones draw straight to the screen** (since release 39, [direct.js](src/render/direct.js)). Until then the picture went through several images in between (16 bits per colour, the pictures before it, glare) and was read back to measure its brightness. On a real iPhone 17 Pro that broke off again and again, and nothing told us why. So a phone now does what every ordinary three.js page does: every surface writes the colours of the screen, the canvas smooths the edges with four samples per pixel, nothing is kept from one picture to the next, nothing is read back, and the canvas keeps its size. The exposure follows from the hour outside, and in a room from the light at the camera and the share of the windows in the picture (`plain` in [exposure.js](src/render/exposure.js)). Compared in seven views from noon to dusk, colours and brightness are close to those of release 38 and the picture is sharper; the view out of an office at dusk is darker. Lost: glare around lamps, sharpening, and about half of the exposure of single regions. `?direct=0` draws as before.
 
+**Far things are light** (since release 40). Safari draws in a process of its own, which keeps about a hundred bytes for every corner of a picture until the picture is complete ([WebKit 336755](https://bugs.webkit.org/show_bug.cgi?id=336755)), and that process has a limit of its own (crash reports that others have published name 300 MB on the iPhone 13 and 14, 600 on the 16 Pro). The opening view had 1.41 million corners, now it has .56, and nothing that covers a pixel is missing:
+
+- **Closed storeys show pictures of themselves** ([rooms.js](src/world/rooms.js)). Behind the panes of a closed storey stand no real rooms but 1,100 to 1,700 rectangles, where walls, columns, tables, cupboards and chairs stand, and on them what our path tracer in Rust saw there ([rooms.rs](engine/crates/rt-bake/src/rooms.rs)): once by daylight, once with all lamps on, mixed in the browser by the hour and by the lamps of every office. So the view into the rooms shifts correctly when the camera moves. Until release 39 the closed storeys were empty shells with lamps; now desks, monitors and shelves can be seen, for 4,400 to 7,000 corners a storey (half of them drawn at a time) instead of about 17,000. The real rooms are there as soon as a storey is opened or entered. The pictures take 14 MB on the graphics card, and 24 more for sharper ones that come later (not at levels 2 and 3). They always show the furniture of the plan, not a fit-out that the visitor has picked, and no people. Made again with [pipeline/rooms/rooms.py](pipeline/rooms/rooms.py). `?rooms=0` shows the empty shells.
+- **Façade, ground floor, street and plants** ([afar.js](src/world/lib/afar.js)): from about 35 m on, whatever is smaller than a pixel goes (chamfers, seams, screws), and so do the faces that nobody on the street can see; that was tested beforehand from 2,300 places ([seen.js](src/world/seen.js); whoever changes one of these models has to run the test again, or its faces are simply all drawn).
+- **At levels 2 and 3** the picture has .4 and .28 million corners, and is handed over half-way through, so that the process does not have to keep all of it at once.
+
+**Mirrors in rooms** (since release 40, [probes.js](src/render/probes.js), [probes.glsl.js](src/render/glsl/probes.glsl.js)). Phones have no live rays. Until release 39 a polished floor or a screen mirrored the windows and the mean colour of the walls. Now every room has one or a few pictures of itself, all around, with distances, taken by the path tracer ([probes.rs](engine/crates/rt-bake/src/probes.rs)); a mirrored ray is followed to the place it really hits, so columns, doors, furniture and windows stand where they belong. That costs 6 MB on the graphics card and usually three look-ups per glossy pixel; the files (.2 to .5 MB a storey) come after the first picture. An office with another fit-out than that of the plan goes without.
+
 **WebGL, and live rays for those who ask.** Phones draw with WebGL2, with stored light and no rays. The live rays ([src/wg](src/wg/README.md)) need WebGPU (Safari from 26.4 on) and take the page from .8 to between 1.0 and 1.4 GB, too near to the point where an iPhone closes it: a real iPhone 17 Pro did so again and again with release 32, which had them on. They have a switch in the quality panel now, and the first visit that breaks off with them turns it back. Macs, where nothing closes the page, draw with WebGPU and rays by themselves (Safari from 26.4 on, Chrome).
 
 | Limit | Value | Source |
@@ -55,6 +63,7 @@ Phones, weak computers and for now every Mac get the fast version: a renderer of
 | Pixels | every pixel of the screen (2.6 million) | up to 1.6 million, four samples each | up to 1.3 million | up to .8 million | every pixel at rest |
 | Shadows | 4 cascades of 1536 px, 2048 on the highest steps | 4 of 1024 | 2 of 1024 | 2 of 1024 | 4 of up to 4096 |
 | Models | finest for furniture, people and cars; middle for plants and street things | middle | middle | middle | finest |
+| Corners of the opening view | as level 1 | .56 million | .4 million | .28 million | not counted |
 | People | yes | yes | no | no | yes |
 | Distance (city, Carmel) | yes | yes | yes | no | yes |
 | Page in Safari, a storey open | 1.0 to 1.4 GB | 717 MB | 619 MB | 483 MB | no limit |
@@ -71,6 +80,7 @@ An iPhone closes a page at 2,048 MB, graphics included, without a word to it. Th
 | Metal takes what is constant in a triangle from its first corner, WebGL from the last one. For every draw with such a value Safari wrote the list of corners anew into a buffer of its own and kept it. The page now asks for the first corner ([`WEBGL_provoking_vertex`](https://registry.khronos.org/webgl/extensions/WEBGL_provoking_vertex/), [main.js](src/main.js)) | 1,915 MB after three views | 791 MB after eleven |
 | Live rays with WebGPU, on by themselves | up to 1,437 MB | off, .7 to .8 GB |
 | Textures of 1024 px and every pixel at the start | about 200 MB more (calculated) | 512 px and 1.6 million pixels |
+| Corners of a picture, kept by Safari until it is complete (removed with release 40) | 1.41 million, 160 to 180 MB (calculated) | .56 million, 63 to 72 MB (calculated) |
 
 What the parts take, measured by leaving one out at a time: the distance 120 MB, the insides of a storey 40 MB, sky, renderer and interface 430 MB together with the browser itself. Between floors nothing piles up: rooms, furniture and light maps belong to the visited floor and leave with it.
 
@@ -186,7 +196,9 @@ What is simplified or could not be checked, most visible first.
 | Where | What | How much |
 |---|---|---|
 | Speed | frame rates are measured on Macs with an M1 only (virtual machines of GitHub), not on a real iPhone and not on a strong graphics card | the performance test is in the quality menu; one run on the device answers it |
-| Phone | measured in Safari on a virtual Mac and on a simulated iPhone, **not on a real one**. There the page was closed again and again (iPhone 17 Pro, 26 December: release 32 with live rays, release 37 even at its lightest level). What was found on the Mac is removed ([memory](#what-takes-the-memory)), and release 39 does without everything that an ordinary 3D page does not have either; that this is all of it is a conclusion, not a measurement | Safari on the Mac: 805 MB at most on the way through nine storeys, limit of an iPhone 2,048. The page itself tells where a visit broke off (small print below the still picture, quality panel) |
+| Phone | measured in Safari on a virtual Mac and on a simulated iPhone, **not on a real one**. There the page was closed again and again (iPhone 17 Pro, 26 December: release 32 with live rays, release 37 even at its lightest level). What was found on the Mac is removed ([memory](#what-takes-the-memory)), release 39 does without everything that an ordinary 3D page does not have either, and release 40 draws two fifths of the corners; that this is all of it is a conclusion, not a measurement | Safari on the Mac: 805 MB at most on the way through nine storeys, limit of an iPhone 2,048. The page itself tells where a visit broke off (small print below the still picture, quality panel) |
+| Closed storeys on phones | pictures of the furniture that the plan shows: no people, no fit-out that the visitor has picked, and no opened doors | seen from outside only |
+| Mirrors in rooms on phones | what stands right in front of a mirroring surface is missing in it; by day the streaks of the windows on polished floors are weaker than path traced; three small light or dark marks remain at the reception desk in the evening | |
 | Offices with another layout | the light on walls and ceiling is computed for the furniture that is drawn in the plan; a room that is switched to another layout keeps it. On computers live rays replace it when the view rests, on phones it stays | brightness against a traced picture of the new room: executive .87 to .92, clinic .85 to .87, open plan .67 to .75, studio .64 to .80, empty shell .47 to .53 |
 | Outside by day | walls in the shade and balcony floors under open sky are darker than the path traced reference | walls 10 to 20 %, balcony floors 15 to 50 % |
 | Photo mode | light of the sky at blue hour weaker than in the live picture | about a third of it at 19:27 |
