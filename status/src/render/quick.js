@@ -67,9 +67,11 @@ export function createMotion({ clock = () => performance.now(), begins = .024, e
 const FADE = 140 /* ms */;
 /** FXAA (Timothy Lottes, NVIDIA, 2009) at the places of a smaller picture that is enlarged at the same time */
 const FINAL = /* glsl */`uniform sampler2D uFull, uQuick; uniform vec4 uPart; uniform float uMix; uniform bool uEdges; in vec2 vUv; layout(location=0) out vec4 o;
-vec2 px; vec3 T(vec2 p) { return textureLod(uQuick, clamp(p, px * .5, uPart.xy - px * .5), 0.).rgb; } float L(vec3 c) { return dot(c, vec3(.299, .587, .114)); }
+vec2 px; vec4 Q(vec2 p) { return textureLod(uQuick, clamp(p, px * .5, uPart.xy - px * .5), 0.); } vec3 T(vec2 p) { return Q(p).rgb; } float L(vec3 c) { return dot(c, vec3(.299, .587, .114)); }
 vec3 quick() {
-  px = uPart.zw; vec2 p = vUv * uPart.xy; vec3 m = T(p); if (!uEdges) return m; float M = L(m), a = L(T(p - px)), b = L(T(p + vec2(px.x, -px.y))), c = L(T(p + vec2(-px.x, px.y))), d = L(T(p + px)), lo = min(M, min(min(a, b), min(c, d))), hi = max(M, max(max(a, b), max(c, d)));
+  px = uPart.zw; vec2 p = vUv * uPart.xy; vec4 m4 = Q(p); vec3 m = m4.rgb; if (!uEdges) return m; vec4 a4 = Q(p - px), b4 = Q(p + vec2(px.x, -px.y)), c4 = Q(p + vec2(-px.x, px.y)), d4 = Q(p + px);
+  if (min(m4.a, min(min(a4.a, b4.a), min(c4.a, d4.a))) < .95) return m; // leaves are edges in all directions: smoothing makes thick lumps of them
+  float M = L(m), a = L(a4.rgb), b = L(b4.rgb), c = L(c4.rgb), d = L(d4.rgb), lo = min(M, min(min(a, b), min(c, d))), hi = max(M, max(max(a, b), max(c, d)));
   if (hi - lo < max(.04, hi * .1)) return m; vec2 w = vec2(c + d - a - b, a + c - b - d); w = clamp(w / (min(abs(w.x), abs(w.y)) + max((a + b + c + d) * .03125, .0078125)), -8., 8.) * px;
   vec3 A = .5 * (T(p - w / 6.) + T(p + w / 6.)), B = A * .5 + .25 * (T(p - w * .5) + T(p + w * .5)); float l = L(B); return l < lo || l > hi ? A : B;
 }

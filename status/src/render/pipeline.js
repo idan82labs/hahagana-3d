@@ -306,7 +306,7 @@ export async function create(ctx) {
     stats.list += (performance.now() - tList - stats.list) * .1; const q = ctx.quality; renderer.sortObjects = sortWas; arg.dt = G.uDt.value;
     // 1. shadows
     const sunLit = G.uSunE.value.x + G.uSunE.value.y + G.uSunE.value.z > 1e-6; shadows.enabled = shadowsOn; stats.cascades = 0;
-    if (sunLit && shadows.enabled) { const [slices, reach] = slicesOf(shadows.count, shadows.zone); planSlices(view, hero, slices, reach, exposure.range.valid && !first ? exposure.range.hist : null); shadows.plan(view, G.uSunDir.value, redraw, aa && self.refine && !lensN ? still : 0, !!pair?.fast); if (redraw.length) { mark('shadows'); run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) { carg.targets = T; carg.dt = arg.dt; carg.index = i; carg.camera = shadows.cams[i]; carg.frustum = shadows.state[i].planes; carg.texel = G.uShadowTexel.value.getComponent(i); run('cascade', carg); } shadows.render(i, drawCasters); stats.cascades++; } } if (shadows.pending) still = 0; }
+    if (sunLit && shadows.enabled) { const [slices, reach] = slicesOf(shadows.count, shadows.zone); planSlices(view, hero, slices, reach, exposure.range.valid && !first ? exposure.range.hist : null); shadows.plan(view, G.uSunDir.value, redraw, aa && self.refine && !lensN ? still : 0, pair?.fast ? 2 : +!!pair?.motion.fast); if (redraw.length) { mark('shadows'); run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) { carg.targets = T; carg.dt = arg.dt; carg.index = i; carg.camera = shadows.cams[i]; carg.frustum = shadows.state[i].planes; carg.texel = G.uShadowTexel.value.getComponent(i); run('cascade', carg); } shadows.render(i, drawCasters); stats.cascades++; } } if (shadows.pending) still = 0; }
     if (direct) { straight(); return; } if (short) { once(); return; }
     // 2. depth + normal prepass
     taa.follow(); arg.still = still; mark('prepass'); renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); const L = lists.opaque; lite = !(q.gtao > 0) && !T.gloss; for (const it of L) if (it.seen && it.depth && !(lite && it.late)) one(it, cam, it.depth);
@@ -394,7 +394,7 @@ export async function create(ctx) {
     /** phones with WebGL: full and quick pictures, see quick.js */ pair,
     /** phones and Macs: makes shaders ahead of time (prepare) and keeps count, see gate.js; null on other computers */ gate, /** things in the view that wait for their shaders */ get waiting() { return gate ? gate.stats.waiting : 0; },
     /** computers: programs ahead of their first use, see above */ ahead: request, go, get making() { return early?.making || 0; },
-    lens, get focus() { return lensN ? focus : null; }, collect() { dirtyLists = true; }, invalidateShadows(sphere) { shadows.invalidate(sphere); still = 0; },
+    lens, get focus() { return lensN ? focus : null; }, collect() { dirtyLists = true; }, invalidateShadows(sphere, now) { shadows.invalidate(sphere, now); still = 0; },
     addPass(stage, fn) { if (!hooks[stage]) throw new Error('unknown pipeline stage ' + stage); hooks[stage].push(fn); return () => { const i = hooks[stage].indexOf(fn); if (i >= 0) hooks[stage].splice(i, 1); }; },
     dispose() { freeTargets(); shadows.dispose(); pair?.dispose(); },
   };

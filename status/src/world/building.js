@@ -202,7 +202,7 @@ export async function create(ctx) {
       const s = { ...states[i] }, o = f.state; if (s.visible === o.visible && s.open === o.open) return; f.state = s; if (s.visible !== o.visible) { f.group.visible = s.visible; instancer.setLevelVisible(f.id, s.visible); }
       stamp++; if (s.open !== o.open) { for (const g of f.cuts) range(g, s.open); ranges = true; refresh(f); } for (const w of watchers) w(f); tell(f, 'state');
     });
-    if (ranges) { applyNear(); pipeline?.invalidateShadows?.(); }
+    if (ranges) { applyNear(); pipeline?.invalidateShadows?.(null, true); }
   }
   /** full detail for the floors around the camera: what lies deep inside the others cannot be seen. Thin parts vanish with the distance, the roof terrace behind its parapet with the line of sight */
   function applyNear() {

@@ -102,8 +102,8 @@ export function fitSlice(view, n, f, c) {
   c.copy(view.eye).addScaledVector(view.axis, s); return Math.hypot(a * d + view.hx * f, b * d + view.hy * f, d);
 }
 
-/** phones: the last map but one always shows the house, so whatever the view does its shadows are there. CALM: ms between two maps that are drawn anew while the view moves */
-const HOUSE = { center: new THREE.Vector3(35.5, 22, -19.5), radius: 52 }, CALM = 120;
+/** phones: the last map but one always shows the house, so whatever the view does its shadows are there. CALM: ms between two maps that are drawn anew while the view moves and the hour is dragged or a storey opens or closes, SLOW: … while it moves slowly and a thing has come, gone or changed its model; while it moves fast these wait until it is over (a map costs about as much as the picture itself) */
+const HOUSE = { center: new THREE.Vector3(35.5, 22, -19.5), radius: 52 }, CALM = 120, SLOW = 400;
 /** how many slices of the view have maps of their own, and how far the fixed ones begin */
 export const slicesOf = (count, zone) => (direct && count > 2 ? [count - 1, HOUSE.radius] : [count, zone.radius]);
 
@@ -152,13 +152,13 @@ export function createShadows(gfx, opts = {}) {
     bounds: new THREE.Sphere(new THREE.Vector3(38, 10, -14), 260),
     configure(s, n) { if (s !== size || n !== count || !tex) allocate(s, n); },
     restore() { allocate(size, count, true); },
-    invalidate(sphere) { for (const q of state) if (!sphere || !q.valid || overlaps(q, sphere)) q.dirty = true; },
+    invalidate(sphere, now = false) { for (const q of state) if (!sphere || !q.valid || overlaps(q, sphere)) q.dirty = now ? 2 : q.dirty || 1; }, // now: phones do not wait with it until a fast movement is over
     /** choose the boxes for this view, return the list of cascades that must be redrawn (writes into `out`, no allocation); still = number of frames the view has been at rest */
-    plan(view, sunDir, out, still = 0, fast = false) {
+    plan(view, sunDir, out, still = 0, pace = 0 /* phones: 1 the view moves, 2 fast */) {
       out.length = 0; if (!count || !S.enabled) return out; const now = performance.now(); let next = -1;
       const up = sunDir.y > -.02; // moonlight and sun both light the scene from above the horizon
       if (!up) { for (let i = 0; i < 4; i++) { G.uShadowBox.value[i].z = 0; state[i].valid = false; } G.uShadowCount.value = 0; return out; }
-      G.uShadowCount.value = count; S.pending = false; stale.length = 0;
+      G.uShadowCount.value = count; S.pending = false; stale.length = 0; let hurry = false;
       for (let i = 0; i < count; i++) {
         const q = state[i], last = i === count - 1, fixed = last || (direct && count > 2 && i === count - 2); let r;
         if (last) { r = zone.radius; _c.copy(zone.center); } else if (fixed) { r = HOUSE.radius; _c.copy(HOUSE.center); } else { // bounding sphere of a view-depth slice, with a guard band so small camera moves cost nothing
@@ -170,11 +170,11 @@ export function createShadows(gfx, opts = {}) {
         _z.copy(sunDir).normalize(); _x.set(0, 1, 0).cross(_z); if (_x.lengthSq() < 1e-4) _x.set(1, 0, 0); _x.normalize(); _y.copy(_z).cross(_x);
         q.nx = _c.dot(_x); q.ny = _c.dot(_y); q.nr = r; const drift = Math.max(Math.abs(q.nx - q.cx), Math.abs(q.ny - q.cy)) > r * .18 || r !== q.r; // the view has left the guard band
         if (direct) { // phones: a map that covers its place stays, wherever the view goes; what it does not cover is found in a coarser one. Near ones follow when the view rests, one per picture
-          if (!q.valid && fixed) place(i, sunDir, out); else if (q.valid && (moved || q.dirty)) stale.push(i); else if ((!q.valid || drift) && !fast) { if (next < 0 && !out.length) next = i; else S.pending = true; } continue; }
+          if (!q.valid && fixed) place(i, sunDir, out); else if (q.valid && (moved || (pace > 1 ? q.dirty > 1 : q.dirty))) { stale.push(i); hurry ||= moved || q.dirty > 1; } else if ((!q.valid || drift) && pace < 2) { if (next < 0 && !out.length) next = i; else S.pending = true; } continue; }
         if (!q.valid || (drift && !moved)) place(i, sunDir, out); else if (moved || q.dirty) stale.push(i);
       }
       if (next >= 0) { if (out.length) S.pending = true; else place(next, sunDir, out); }
-      if (direct && stale.length && (out.length || (fast && now - drew < CALM))) { S.pending = true; stale.length = 0; } if (direct && (stale.length || out.length)) drew = now;
+      if (direct && stale.length && (out.length || (pace && now - drew < (hurry ? CALM : SLOW)))) { S.pending = true; stale.length = 0; } if (direct && (stale.length || out.length)) drew = now;
       if (stale.length) { stale.sort((a, b) => state[a].age - state[b].age || a - b); const n = gfx.ctx.deterministic ? 4 : S.budget; for (let k = 0; k < stale.length; k++) if (k < n) place(stale[k], sunDir, out); else S.pending = true; }
       const dense = S.refine * count, s = still - 3, late = dense + (s - dense) / 4; // one per frame, then one every fourth until the average of the picture is full: the last offset alone would bring half of the steps back
       if (!out.length && s >= 0 && (s < dense || (still < 130 && Number.isInteger(late)))) { const j = s < dense ? s : late, i = j % count, k = 1 + Math.floor(j / count); place(i, sunDir, out, halton(k, 2) - .5, halton(k, 3) - .5); }
