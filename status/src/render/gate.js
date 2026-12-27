@@ -16,8 +16,8 @@ import { direct } from '../core/quality.js';
 const SPAN = { loading: 1000, open: 100 } /* ms that new things of one frame may take */, NEAR = 150, LARGE = .04 /* closer than so many metres and larger than this share of the height of the picture: without them it would have a hole */;
 const now = () => performance.now(), list = m => (Array.isArray(m) ? m : [m]), LATE = 4000 /* ms: a mark that does not come back must not keep things out of the picture for good */;
 
-/** renderer, gl, cam: as in the pipeline; scene: the one that its frames are drawn with; at(target, run): calls run() in the state of the renderer in which programs are made while drawing; links: how many programs may be on their way; most: how many new things a frame may show (with WebGPU many: the pipelines are made and used once before anything asks for them, src/wg/layer.js); soft: marks instead of waiting */
-export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8, soft = direct && typeof gl.fenceSync === 'function' }) {
+/** renderer, gl, cam: as in the pipeline; scene: the one that its frames are drawn with; at(target, run): calls run() in the state of the renderer in which programs are made while drawing; links: how many programs may be on their way; most: how many new things a frame may show (with WebGPU many: the pipelines are made and used once before anything asks for them, src/wg/layer.js); soft: marks instead of waiting; sudden(): the view is being flung about */
+export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8, soft = direct && typeof gl.fenceSync === 'function', sudden = () => false }) {
   const still = stillness(); let mark = null /* { f: the fence, n: how many new things came with it, t: when, k: pictures since then } */, asks = Infinity /* programs that this frame may begin */, turn = 0;
   const forms = new WeakMap(), names = new Map(), drawn = new Set(), linking = new Set(), want = [], cast = new Set(); let known = new WeakMap(), life = 0 /* number of the graphics context */, fresh = 0, room = most > 8 ? most : 2, begun = 0;
   const S = { /** seconds behind the loading screen may be longer */ loading: true, /** things in the view that are still missing, how many of them are near and large, and how much of the height of the picture the largest of those takes */ waiting: 0, near: 0, hole: 0, /** programs, first draws */ programs: 0, first: 0, /** longest wait for the card after a frame, ms */ longest: 0 };
@@ -63,11 +63,12 @@ export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8, 
     casts(it) { if (it.gS === it.shadow && it.gH === it.mesh.geometry && it.gM === life) return true; cast.add(it); return false; },
     /** once per frame, after the things in the view are known. screen(it): drawn straight into the canvas; shadow(it): its shadow has to be drawn → true when something new appears */
     step(screen, shadow) {
-      const loose = soft && !S.loading, moves = loose && still(cam) < CALM, open = !loose || (looked ? !mark : taken()); if (!loose || !looked && (!moves || !(++turn % 3))) settle(); looked = false; let some = false, left = !open ? 0 : moves ? 1 : room; begun = 0; asks = !open ? 0 : moves ? 1 : Infinity; for (const it of want) it.big = size(it); want.sort((a, b) => hole(b) - hole(a) || b.big - a.big); S.waiting = S.near = S.hole = lack.length = 0;
+      const loose = soft && !S.loading, moves = loose && still(cam) < CALM, open = !loose || (looked ? !mark : taken()); if (!loose || !looked && (!moves || !(++turn % 3))) settle(); looked = false; let some = false, left = !open ? 0 : moves ? 1 : room; begun = 0; asks = !open ? 0 : moves ? 1 : Infinity; const rush = moves && sudden(); for (const it of want) it.big = size(it); want.sort((a, b) => hole(b) - hole(a) || b.big - a.big); S.waiting = S.near = S.hole = lack.length = 0;
       for (const it of want) {
+        if (rush && left + asks > 0 && !hole(it)) left = asks = 0; // cups and chairs come when the eye can see them; a first draw is a picture that comes late
         const m = it.mesh, a = m.material, on = screen(it), es = list(a).filter(q => q.visible).map(q => entry(q, m, on)); if (it.depth) es.push(entry(it.depth, m, false)); const r = bring(es);
         if (r === 0 || (r === 1 && left <= 0)) { S.waiting++; lack.push(it); if (hole(it)) { S.near++; S.hole = Math.max(S.hole, share(it)); } if (!r) for (const { program } of es) { const p = program?.program?.live; if (p) p.share = Math.max(p.share || 0, share(it)); } /* src/wg/layer.js compiles what is large first */ continue; } if (r === 1) { left--; pass(es); } it.gA = a; it.gV = a.version; it.gG = m.geometry; it.gD = it.depth; it.gL = life; it.seen = some = true;
-      } want.length = 0;
+      } want.length = 0; if (rush) left = asks = 0;
       for (const it of cast) { const es = list(it.shadow).map(q => entry(q, it.mesh, false)), r = bring(es); if (r === 0 || (r === 1 && left <= 0)) continue; if (r === 1) { left--; pass(es); } it.gS = it.shadow; it.gH = it.mesh.geometry; it.gM = life; cast.delete(it); shadow(it); some = true; }
       if (fresh) begun = now(); return some;
     },

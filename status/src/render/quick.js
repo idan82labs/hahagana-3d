@@ -12,19 +12,22 @@ import { G } from './globals.js';
 export const STEPS = [.85, .72, .6, .5];
 const SLOW = 20 /* ms per picture from which on there are too many pixels: 60 a second are wanted, 30 are the least */, VERY = 30, FINE = 17.9 /* … up to which there may be more of them */, GOOD = 40 /* pictures in a row that have to be fine before */, SHUT = 1e4 /* ms of movement for which a step that failed stays closed, twice as long every time */;
 
+/** ms per picture without the two longest of them: a file, the garbage collector or another window make single long ones, the pixels make all of them longer */
+const usual = win => { const s = [...win].sort((a, b) => a - b).slice(0, -2); return s.reduce((a, b) => a + b, 0) / s.length; };
+
 /** How many pixels a moving picture gets. One memory per kind of place: a lobby costs more than the house from outside. first: where it begins there */
 export function createGovernor({ first = { in: 1, out: 0, floor: 1 }, steps = STEPS } = {}) {
   const at = { ...first }, shut = {}; let place = 'out', win = [], skip = 2, good = 0, even = 0, half = false /* only every other refresh gets a picture, whatever it costs: low power mode */, clock = 0;
   const turn = () => { win = []; skip = 2; good = 0; }, open = i => !(shut[place + i]?.until > clock), fail = i => { const s = shut[place + i] ||= { n: 0, until: 0 }; s.until = clock + SHUT * 2 ** Math.min(5, s.n++); };
   const g = {
-    get step() { return at[place]; }, get scale() { return steps[at[place]]; }, get half() { return half; }, get place() { return place; },
+    get step() { return at[place]; }, get scale() { return steps[at[place]]; }, get half() { return half; }, get place() { return place; }, /** there are no pixels left to give away */ get spent() { return !half && at[place] === steps.length - 1; },
     /** a movement begins, or goes on in another kind of place */ begin(p = place) { place = p in at ? p : 'out'; turn(); },
     /** one picture of the movement. dt: ms since the last one, js: ms of our own code in it, busy: something new arrives, a step that fails meanwhile is not to blame → share of the width */
     take(dt, js = 0, busy = false) {
       clock += dt; if (skip > 0) { skip--; return g.scale; } if (!(dt < 250) || js > dt * .7) return g.scale; // the page was asleep, or it is not the pixels that it waits for
-      even = dt > 31 && dt < 36 ? even + 1 : 0; win.push(dt); if (win.length > 6) win.shift(); if (win.length < 4) return g.scale;
-      const s = [...win].sort((a, b) => a - b), m = s.slice(0, -1).reduce((a, b) => a + b, 0) / (s.length - 1) /* the longest one may have been an accident */, [slow, very, fine] = half ? [37, 48, 34.6] : [SLOW, VERY, FINE], i = at[place], last = steps.length - 1;
-      if (half && s[2] < 25) { half = false; turn(); }
+      even = dt > 31 && dt < 36 ? even + 1 : 0; win.push(dt); if (win.length > 8) win.shift(); if (win.length < 5) return g.scale;
+      const m = usual(win), [slow, very, fine] = half ? [37, 48, 34.6] : [SLOW, VERY, FINE], i = at[place], last = steps.length - 1;
+      if (half && m < 25) { half = false; turn(); }
       else if (m > slow) { good = 0; if (i < last) { if (!busy) fail(i); at[place] = Math.min(last, i + (m > very ? 2 : 1)); turn(); } else if (!half && even > 12) { half = true; at[place] = last - 1; for (const k in shut) if (k.startsWith(place)) delete shut[k]; turn(); } }
       else if (m < fine && ++good > GOOD) { good = 0; if (i > 0 && open(i - 1)) { at[place] = i - 1; turn(); } }
       return g.scale;
@@ -41,7 +44,7 @@ export function createPatience({ clock = () => performance.now(), most = 19.5, s
     /** one full picture of a slow movement. dt: ms since the last one, js: ms of our own code in it, busy: something new arrives, half: only every other refresh gets a picture anyway */
     take(place, dt, js = 0, busy = false, half = false) {
       if (skip > 0) { skip--; return; } if (!(dt < 250) || js > dt * .7 || busy) return; win.push(dt); if (win.length > 8) win.shift(); if (win.length < 6) return;
-      if ((win.reduce((a, b) => a + b, 0) - Math.max(...win)) / (win.length - 1) > (half ? 37 : most)) { const s = at[place] ||= { n: 0, until: 0 }; s.until = clock() + shut * 2 ** Math.min(3, s.n++); win = []; }
+      if (usual(win) > (half ? 37 : most)) { const s = at[place] ||= { n: 0, until: 0 }; s.until = clock() + shut * 2 ** Math.min(3, s.n++); win = []; }
     },
   };
 }
@@ -152,7 +155,7 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
       const mix = fast ? 0 : self.mix; if (!fast && mix >= 1) have = false; U.uFull.value.sourceTexture = A?.tex || null; U.uQuick.value.sourceTexture = B?.tex || A?.tex || null; U.uMix.value = mix * mix * (3 - 2 * mix); if (fast) { U.uPart.value.set(w / B.w, h / B.h, 1 / B.w, 1 / B.h); U.uEdges.value = kind === 'quick' && !C; }
       pass.uniformsNeedUpdate = true; gfx.draw(pass, null);
     },
-    /** before the picture, may draw one thing for the first time */ ahead(items, draw) { if (fast) { if (S.kind === 'small' && !T.kind) warm(items, draw, true); } else if (dtOk() && self.mix >= 1) warm(items, draw); },
+    /** before the picture, may draw one thing for the first time */ ahead(items, draw) { if (fast) { if (S.kind === 'small' && !T.kind && governor.spent) warm(items, draw, true) /* a first draw takes 60 to 100 ms: only when the pictures are too slow without it */; } else if (dtOk() && self.mix >= 1) warm(items, draw); },
     lost() { life++; A = B = C = null; have = busy = false; sent = null; known = new WeakMap(); done.clear(); programs.clear(); queue.length = 0; changed = true; S.ready = 0; }, dispose() { self.resize(0, 0); pass.dispose(); },
   };
   const dtOk = () => motion.rest > 250 || !globalThis.__READY;
