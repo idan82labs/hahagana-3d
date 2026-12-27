@@ -1,4 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 53, 27 December 2026: the sudden movements without the tool's own questions about memory (footprint stops Safari while it looks): everything drawn once before in every version, flights announce themselves, doors like walls; and without the first of these
-sudden movements, all drawn once before | less=1&wg=0&size=402x874x3 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
-sudden movements, nothing drawn before | less=1&wg=0&size=402x874x3&once=0 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+# round 54, 27 December 2026: four long pictures in a row, always three seconds into the first flicks at dusk: is it the time, the place (the camera is at its highest there) or the first look from above?
+flicks after twelve seconds of rest, twice, and standing still | less=1&wg=0&size=402x874x3&once=0&all=1&parts=rest,wait,flick,twice,poses | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+the same after flicks at noon | less=1&wg=0&size=402x874x3&once=0&all=1&parts=rest,noon1,flick,twice,poses | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
