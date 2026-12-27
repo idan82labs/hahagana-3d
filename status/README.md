@@ -42,6 +42,40 @@ Phones, weak computers and for now every Mac get the fast version: a renderer of
 
 **Mirrors in rooms** (since release 40, [probes.js](src/render/probes.js), [probes.glsl.js](src/render/glsl/probes.glsl.js)). Phones have no live rays. Until release 39 a polished floor or a screen mirrored the windows and the mean colour of the walls. Now every room has one or a few pictures of itself, all around, with distances, taken by the path tracer ([probes.rs](engine/crates/rt-bake/src/probes.rs)); a mirrored ray is followed to the place it really hits, so columns, doors, furniture and windows stand where they belong. That costs 6 MB on the graphics card and usually three look-ups per glossy pixel; the files (.2 to .5 MB a storey) come after the first picture. An office with another fit-out than that of the plan goes without.
 
+**Two pictures** (since release 41, [quick.js](src/render/quick.js)). With release 40 a phone was slow only while the view moved: whoever whipped round in the lobby got 28 to 32 pictures a second on the Mac that we measure with, the house at noon came at 32, the dragged hour at 29, and single pictures took up to 214 ms. A moving picture needs something else than one at rest: nobody sees relief, grain and the last pixel in it, but everybody sees that it comes late. So phones have two:
+
+- **full**, at rest and in slow movements as long as the phone keeps up: every pixel of the canvas, four samples per pixel, the complete shaders.
+- **quick**, in fast movements: a short text of the surface shader (about a third of the look-ups, the same light), one sample per pixel with the edges smoothed afterwards, models one step coarser, the shadows of the sun standing still, and between 85 and 50 % of the width of the canvas, whatever the phone manages; it remembers that for outside, an open storey and rooms apart. When a flick runs out and the view only glides on, the full picture is back at once; at rest it is faded in within .14 s.
+
+Nothing else happens while the view moves. What arrives goes to the graphics card in pieces, at most 190 kB per picture instead of up to 5.5 MB ([brake.js](src/core/brake.js)). Programs and first draws are made beforehand while the view rests, one per picture, into the corner of a single pixel. Drifting clouds and the light volume of the rooms wait. Nobody asks the graphics card for anything that has to be waited for. When the hour is dragged, sun and light follow at once from a table of the day ([day-table.js](src/render/sky/day-table.js), made from the same sky by [bake-day.mjs](src/render/sky/bake-day.mjs)), and sky, clouds and haze are drawn one piece per picture into copies that are shown when they are complete.
+
+And a phone has to be cool when the next movement begins: iOS lowers the clock of a warm graphics chip, down to a third. So a view that nobody has touched for .6 s gets 30 pictures a second, in rooms, where hardly anything moves by itself, 20; a finger wakes it at once.
+
+What a picture costs on GitHub's Mac (Safari 27.2, M1, virtual, 858 × 1865 pixels as on an iPhone 17 Pro), one following the other:
+
+| View | full | quick, .72 of the width |
+|---|---|---|
+| Lobby | 26 to 30 ms | 10 |
+| House at noon | 14 to 21 | 8 |
+| House at dusk | 12 to 20 | 7 |
+| Open storey at noon, sun shadows drawn anew | 38 | 16 |
+| Office | 18 to 23 | 8 |
+
+| Movement (pictures a second / 95 % within, ms / longest, ms) | release 40, canvas 601 × 1306 | release 41, canvas 858 × 1865 |
+|---|---|---|
+| House at dusk, flicks | 46 / 29 / 214 | 48 / 30 / 284 |
+| House at dusk, pinches | 57 / 22 / 130 | 50 / 36 / 127 |
+| From one view to the next | 44 / 31 / 93 | 43 / 40 / 60 |
+| A storey is opened | 37 / 41 / 166 | 48 / 37 / 136 |
+| Three storeys in a hurry | 45 / 30 / 46 | 45 / 40 / 81 |
+| Into an office | 43 / 34 / 58 | 48 / 39 / 92 |
+| Whipping round in an office | 38 / 33 / 42 | 59 / 19 / 40 |
+| Into the lobby | 28 / 50 / 58 | 53 / 35 / 108 |
+| Whipping round in the lobby | 32 / 48 / 100 | 58 / 20 / 70 |
+| House at noon, flicks | 32 / 53 / 90 | 57 / 24 / 38 |
+| House at noon, pinches | 38 / 47 / 90 | 59 / 20 / 26 |
+| The hour is dragged | 29 / 73 / 96 | 54 / 32 / 49 |
+
 **WebGL, and live rays for those who ask.** Phones draw with WebGL2, with stored light and no rays. The live rays ([src/wg](src/wg/README.md)) need WebGPU (Safari from 26.4 on) and take the page from .8 to between 1.0 and 1.4 GB, too near to the point where an iPhone closes it: a real iPhone 17 Pro did so again and again with release 32, which had them on. They have a switch in the quality panel now, and the first visit that breaks off with them turns it back. Macs, where nothing closes the page, draw with WebGPU and rays by themselves (Safari from 26.4 on, Chrome).
 
 | Limit | Value | Source |
@@ -97,7 +131,7 @@ If the connection breaks off during the start, the page says so, asks with growi
 
 ### Speed
 
-**Quality finds its place by itself.** With WebGL a phone keeps one size of the canvas and one set of models. Only when fewer than about 23 pictures a second hold does it take a smaller canvas, once, and stays with it. "Economy" takes that one from the start. With WebGPU a phone starts with rays for smooth mirrors and climbs within about ten seconds as far as it holds (denser rays, finer models); going down, rays give way first, pixels last.
+**Quality finds its place by itself.** With WebGL a phone keeps one size of the canvas and one set of models. What it learns (since release 41, [quick.js](src/render/quick.js)): whether slow movements may keep the full picture (when its pictures take longer than 19.5 ms on average, that place is drawn the quick way for 20 s, every further time twice as long, up to 160 s), and how many pixels the quick picture may have (85, 72, 60 or 50 % of the width: a step down as soon as pictures take more than 20 ms, two steps above 30 ms, one up after 40 good ones; of the last eight the two longest are left out, because a file or another window makes single long ones, too many pixels make all of them longer). In low power mode, where iOS allows 30 pictures a second, the limits are about twice as high. Only when half of the width is still too much, and fewer than about 23 moving pictures a second hold, does the canvas itself become smaller, once, until the end of the visit. "Economy" takes the smaller one from the start. With WebGPU a phone starts with rays for smooth mirrors and climbs within about ten seconds as far as it holds (denser rays, finer models); going down, rays give way first, pixels last.
 
 Measured in Safari 27.2 on GitHub's Mac (M1, virtual, 3 cores), at the full resolution of an iPhone 17 Pro (1206 × 2142). A real iPhone was not available; the graphics of the 17 Pro are about as fast as an M2.
 
@@ -196,8 +230,8 @@ What is simplified or could not be checked, most visible first.
 
 | Where | What | How much |
 |---|---|---|
-| Speed | frame rates are measured on Macs with an M1 only (virtual machines of GitHub), not on a real iPhone and not on a strong graphics card | the performance test is in the quality menu; one run on the device answers it |
-| Phone | measured in Safari on a virtual Mac and on a simulated iPhone, **not on a real one**. There the page was closed again and again (iPhone 17 Pro, 26 December: release 32 with live rays, release 37 even at its lightest level). What was found on the Mac is removed ([memory](#what-takes-the-memory)), release 39 does without everything that an ordinary 3D page does not have either, and release 40 draws two fifths of the corners; that this is all of it is a conclusion, not a measurement | Safari on the Mac: 805 MB at most on the way through nine storeys, limit of an iPhone 2,048. The page itself tells where a visit broke off (small print below the still picture, quality panel) |
+| Speed | frame rates are measured on Macs with an M1 only (virtual machines of GitHub), not on a real iPhone and not on a strong graphics card. An iPhone that has become warm lowers the clock of its graphics chip: [others](https://github.com/seedds/nxnative/issues/142) saw the same picture take 7 to 9 ms at first and 21 to 25 after 15 to 40 s on a 17 Pro Max. An open storey seen from outside may then fall below 30 pictures a second (by calculation) | the performance test is in the quality menu; one run on the device answers it |
+| Phone | measured in Safari on a virtual Mac and on a simulated iPhone, **not on a real one**. There the page was closed again and again (iPhone 17 Pro, 26 December: release 32 with live rays, release 37 even at its lightest level). What was found on the Mac is removed ([memory](#what-takes-the-memory)), release 39 does without everything that an ordinary 3D page does not have either, and release 40 draws two fifths of the corners. With release 40 the user of that phone reported "much better", but fewer than 30 pictures a second in sudden movements; release 41 is made for those | Safari on the Mac: 805 MB at most on the way through nine storeys, limit of an iPhone 2,048. The page itself tells where a visit broke off (small print below the still picture, quality panel) |
 | Closed storeys on phones | pictures of the furniture that the plan shows: no people, no fit-out that the visitor has picked, and no opened doors | seen from outside only |
 | Mirrors in rooms on phones | what stands right in front of a mirroring surface is missing in it; by day the streaks of the windows on polished floors are weaker than path traced; three small light or dark marks remain at the reception desk in the evening | |
 | Offices with another layout | the light on walls and ceiling is computed for the furniture that is drawn in the plan; a room that is switched to another layout keeps it. On computers live rays replace it when the view rests, on phones it stays | brightness against a traced picture of the new room: executive .87 to .92, clinic .85 to .87, open plan .67 to .75, studio .64 to .80, empty shell .47 to .53 |
