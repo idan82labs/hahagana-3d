@@ -7,6 +7,7 @@
 // All of them are drawn into memory of their own; one small pass brings them to the canvas, which has neither samples nor depth itself. So both together need what the canvas alone needed before, plus about 15 MB.
 import * as THREE from 'three';
 import { G } from './globals.js';
+import { flow } from '../core/brake.js';
 
 /** share of the width of the canvas that is drawn in motion. Never all of it: a phone lowers the clock of its graphics chip when it gets warm, down to a third, and nothing tells a page about it before the pictures come late */
 export const STEPS = [.85, .72, .6, .5];
@@ -83,7 +84,7 @@ void main() { vec3 c = uMix > 0. ? texelFetch(uFull, ivec2(gl_FragCoord.xy), 0).
 /** gfx: of the pipeline; gate: gate.js, it makes the programs; place(): 'in' a room, 'floor' an open storey, 'out'. params: ?quick=0 never; ?quick=scale[,samples[,kind]] always so many pixels and samples, always that kind */
 export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () => 'out' }) {
   const state = renderer.state, props = renderer.properties, wish = params?.get('quick')?.split(',') || [], off = !gate || wish[0] === '0' || (ctx.deterministic && !wish.length), T = { /** for measurements: always this kind */ kind: wish[2] || '', /** … this share of the width */ scale: +wish[0] > 0 ? Math.min(1, +wish[0]) : 0, /** … so many samples */ samples: +wish[1] > 1 ? +wish[1] : 1 };
-  const motion = createMotion(), governor = createGovernor(), patience = createPatience(), S = { /** what the last picture was */ kind: 'full', /** pictures of each kind */ full: 0, quick: 0, small: 0, /** programs that are ready for quick pictures, things that are not, what kept a picture from being quick */ ready: 0, cold: 0, lacks: {}, w: 0, h: 0 }; ctx.motion = motion; ctx.store?.on?.('time', () => motion.drag());
+  const motion = createMotion(), governor = createGovernor(), patience = createPatience(), S = { /** what the last picture was */ kind: 'full', /** pictures of each kind */ full: 0, quick: 0, small: 0, /** programs that are ready for quick pictures, things that are not, what kept a picture from being quick */ ready: 0, cold: 0, lacks: {}, /** things that were drawn once, out of sight; that still have to be */ met: 0, unseen: 0, w: 0, h: 0 }; ctx.motion = motion; ctx.store?.on?.('time', () => motion.drag());
   let W = 0, H = 0, w = 0, h = 0, A = null /* four samples, and the picture they become */, B = null /* the quick one */, C = null /* … with samples, for comparisons */, fast = false, kind = 'full', have = false /* a quick picture to fade from */, moving = false, back = -1e9 /* when the full one came back */, life = 0;
 
   // ---------------------------------------------------------------- memory
@@ -102,7 +103,7 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
   function settle(from, to, a, b) { gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from.f); state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.f); gl.blitFramebuffer(0, 0, a, b, 0, 0, a, b, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); }
 
   // ---------------------------------------------------------------- what has been drawn in the quick way
-  const list = m => (Array.isArray(m) ? m : [m]), twin = m => m.userData.quick || m, done = new Set(), queue = []; let known = new WeakMap(), changed = true, looked = 0, sent = null /* a mark behind the last first draw */, busy = false;
+  const list = m => (Array.isArray(m) ? m : [m]), twin = m => m.userData.quick || m, done = new Set(), queue = [], unseen = [] /* what no picture has had in it yet, the most important at the end */, once = params?.get('once') !== '0'; let known = new WeakMap(), changed = true, looked = 0, sent = null /* a mark behind the last first draw */, busy = false;
   const isKnown = (m, f) => known.get(m)?.has(f), learn = (m, f) => { let s = known.get(m); if (!s) known.set(m, s = new Set()); s.add(f); }, programs = new Map() /* materials with the same text and switches share one program: known before three.js is asked for it */;
   const program = (m, mesh) => { const k = m.userData.kind && `${m.userData.kind}|${mesh.isInstancedMesh ? 1 : 0}${mesh.isBatchedMesh ? 1 : 0}`, p = props.get(m).currentProgram; if (p) { if (k) programs.set(k, p); return p; } const q = k ? programs.get(k) : undefined; return q?.program ? q : undefined /* it has gone with the last material that used it */; };
   const code = (m, f, mesh) => { const p = program(m, mesh); return p ? `${p.id}|${f}|${m.transparent ? 1 : 0}` : ''; };
@@ -116,18 +117,35 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
     changed = false; looked = motion.dt ? performance.now() : 0; queue.length = 0; const seen = new Set();
     for (const it of items) { if (!it.vis || it.top || it.mesh.userData.fine === true || it.mesh.userData.shadowOnly || it.mesh.userData.unseen) continue; const f = gate.form(it.mesh.geometry); for (const q of list(it.mesh.material)) { if (!q.visible) continue; const t = twin(q), k = `${t.id}|${f}`; if (seen.has(k) || isKnown(t, f)) continue; seen.add(k); queue.push({ it, t, f, near: (it.seen ? 1e3 : 0) + (it.r >= 0 ? it.r / Math.max(1, it.d) : 1) }); } }
     queue.sort((a, b) => a.near - b.near); S.cold = queue.length; // taken from the end
+    unseen.length = 0; if (once) for (const it of items) if (it.vis && !it.top && !it.mesh.userData.shadowOnly && !it.mesh.userData.unseen && !(it.oG === it.mesh.geometry && it.oA === it.mesh.material && it.oL === life)) unseen.push({ it, near: it.r >= 0 ? it.r / Math.max(1, far_(it)) : 1 }); unseen.sort((a, b) => a.near - b.near); S.unseen = unseen.length;
   }
+  const far_ = it => { const e = ctx.camera.matrixWorld.elements; return Math.hypot(it.x - e[12], it.y - e[13], it.z - e[14]); };
+  /** What has come but was never in a picture is drawn once while the view rests, both ways, into the corner of a single pixel. The first time costs more than all others: three.js sends the corners over and makes an object for them, and Safari's other
+   *  process fetches the memory for the card and looks through all indices. A flick towards eighty such things at once stood still for 170 to 280 ms */
+  function meet(draw) {
+    const now_ = []; let fresh = false; while (now_.length < 4 && unseen.length && flow.left > 0 && !fresh) {
+      const { it } = unseen[unseen.length - 1], m = it.mesh, g = m.geometry; if (!it.vis || (it.oG === g && it.oA === m.material && it.oL === life)) { unseen.pop(); continue; }
+      const k = gate.free(it); if (k === 0) { if (now_.length) break; const mine = life; busy = true; gate.prepare([m]).catch(() => {}).then(() => { if (mine === life) busy = false; }); return; }
+      unseen.pop(); it.oG = g; it.oA = m.material; it.oL = life; now_.push(it); if (k === 1) { gate.passed(it); fresh = true; /* a first draw of a program as well: nothing else with it */ }
+      let n = g.index?.array?.byteLength || 0; for (const k in g.attributes) n += (g.attributes[k].data || g.attributes[k]).array?.byteLength || 0; flow.spend(n);
+    }
+    S.unseen = unseen.length; if (!now_.length) return; S.met += now_.length;
+    const a = full(); use(a, a.w, a.h, true); for (const it of now_) draw(it, it.mesh.material); gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]); use(a, a.w, a.h);
+    const l = now_.filter(({ mesh: m }) => m.userData.fine !== true && list(m.material).every(q => !q.visible || isKnown(twin(q), gate.form(m.geometry)))); if (l.length) { small(); const o = C || B; use(o, o.w, o.h, true); for (const it of l) { const m = it.mesh.material; draw(it, Array.isArray(m) ? m.map(twin) : twin(m)); } use(o, o.w, o.h); have = false; }
+    mark();
+  }
+  const mark = () => { const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (f) { gl.flush(); sent = { f, n: 0, t: performance.now() }; } };
   /** While the view rests: programs, a few at a time, and one first draw per picture into the corner of a single pixel. draw(it, material). hurry: the view moves and something in it keeps the picture from being quick; what has its program already
    *  is worth one longer picture then, a new program is not */
   function warm(items, draw, hurry = false) {
     if (off || !gate || busy) return; if (sent) { if (++sent.n < 2) return; if (gl.getSyncParameter(sent.f, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - sent.t < 3000) return; gl.deleteSync(sent.f); sent = null; }
-    if (!queue.length) { if (!changed || performance.now() - looked < 300) return; look(items); if (!queue.length) return; }
+    if (!queue.length) { if (changed && performance.now() - looked >= 300) look(items); if (!queue.length) { if (!hurry && unseen.length) meet(draw); return; } }
     if (hurry) { const i = queue.findLastIndex(e => e.it.seen && program(e.t, e.it.mesh)?.isReady()); if (i < 0) { queue.length = 0; changed = true; return; } queue.push(...queue.splice(i, 1)); }
     for (let n = 0; n < 12 && queue.length; n++) {
       const e = queue[queue.length - 1], c = code(e.t, e.f, e.it.mesh), p = program(e.t, e.it.mesh);
       if (!c || !p.isReady()) { const mesh = Object.create(e.it.mesh, { material: { value: e.t } }), mine = life; busy = true; gate.prepare([mesh]).catch(() => {}).then(() => { if (mine === life) busy = false; }); return; } // one program at a time: whatever is asked for meanwhile waits behind it in the other process
       queue.pop(); S.cold = queue.length; if (done.has(c)) { learn(e.t, e.f); continue; } if (!e.it.vis || !list(e.it.mesh.material).some(q => twin(q) === e.t)) continue;
-      small(); use(C || B, B.w, B.h, true); draw(e.it, e.t); use(C || B, B.w, B.h); have = false; done.add(c); learn(e.t, e.f); S.ready = done.size; const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (f) { gl.flush(); sent = { f, n: 0, t: performance.now() }; } return;
+      small(); use(C || B, B.w, B.h, true); draw(e.it, e.t); use(C || B, B.w, B.h); have = false; done.add(c); learn(e.t, e.f); S.ready = done.size; mark(); return;
     }
   }
 
@@ -158,6 +176,6 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
     /** before the picture, may draw one thing for the first time */ ahead(items, draw) { if (fast) { if (S.kind === 'small' && !T.kind && governor.spent) warm(items, draw, true) /* a first draw takes 60 to 100 ms: only when the pictures are too slow without it */; } else if (dtOk() && self.mix >= 1) warm(items, draw); },
     lost() { life++; A = B = C = null; have = busy = false; sent = null; known = new WeakMap(); done.clear(); programs.clear(); queue.length = 0; changed = true; S.ready = 0; }, dispose() { self.resize(0, 0); pass.dispose(); },
   };
-  const dtOk = () => motion.rest > 250 || !globalThis.__READY;
+  const dtOk = () => motion.rest > 150 /* the fading is over by then */ || !globalThis.__READY;
   return self;
 }

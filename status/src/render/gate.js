@@ -59,6 +59,9 @@ export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8, 
     form, stats: S, /** what is missing in the view: [name, share of the height of the picture, metres], the largest first */ get missing() { return lack.map(it => [it.mesh.name || list(it.mesh.material)[0]?.name || it.mesh.parent?.name || '?', +share(it).toFixed(3), it.r >= 0 ? Math.round(it.d) : null]); },
     /** it: item of the pipeline that is in the view. false: leave it out of this frame, step() decides */
     ok(it) { const m = it.mesh, a = m.material; if (it.gA === a && it.gV === a.version && it.gG === m.geometry && it.gD === it.depth && it.gL === life) return true; if (!Array.isArray(a) && !a.visible) return true; want.push(it); return false; },
+    /** for what is not in the view: 2 it may be drawn, 1 it may, but for the first time (then passed() has to be told), 0 its programs are missing */
+    free(it) { const m = it.mesh, es = list(m.material).filter(q => q.visible).map(q => entry(q, m, false)); for (const e of es) { if (e.state === 1 && !linking.has(e.program)) e.state = 2; if (e.state === 2 && drawn.has(e.code)) e.state = 3; } return Math.max(0, Math.min(3, ...es.map(e => e.state)) - 1); },
+    passed(it) { const m = it.mesh; for (const q of list(m.material)) if (q.visible) { const e = entry(q, m, false); e.state = 3; drawn.add(e.code); } },
     /** the same for what throws a shadow */
     casts(it) { if (it.gS === it.shadow && it.gH === it.mesh.geometry && it.gM === life) return true; cast.add(it); return false; },
     /** once per frame, after the things in the view are known. screen(it): drawn straight into the canvas; shadow(it): its shadow has to be drawn → true when something new appears */

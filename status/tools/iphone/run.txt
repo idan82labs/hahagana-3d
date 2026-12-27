@@ -1,3 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 51, 27 December 2026, what is to become release r41: the sudden movements on macOS 15 once more, with a canvas that keeps its size while files arrive, a calmer governor, and the reasons of every long picture
-sudden movements, Safari on macOS 15 | less=1&wg=0&size=402x874x3 | --mac --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+# round 52, 27 December 2026: everything that has come is drawn once while the view rests (quick.js, meet); and the same without it, each first draw timed by itself
+sudden movements, all drawn once before | less=1&wg=0&size=402x874x3 | --mac --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+sudden movements, first draws timed | less=1&wg=0&size=402x874x3&once=0&sync=1 | --mac --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
