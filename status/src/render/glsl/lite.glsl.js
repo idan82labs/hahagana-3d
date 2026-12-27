@@ -7,6 +7,8 @@
 //   - the gain for the view through the windows (uPull) is multiplied here and not by two more passes
 //   - direct (render/direct.js): the canvas gets the picture at once and nothing averages it over time, so nothing may depend on chance: sharp edges of leaves and holes become a share of the samples of a pixel (alpha), the sun has one even
 //     filter. The other text stays as it is to the letter: the WebGPU programs of the Macs are found by it
+//   - quick (only with direct, render/quick.js): the same surface while the view moves. The light is the same to the digit, what stands out only when the eye rests is left out: relief, grain, the second copy against repeating ground. One look at
+//     the colour, the mean of the other maps, four taps for the sun, the picture of a room looked up once, windows only from that picture. About a third of the look-ups
 // Alpha of the picture tells the resolve (lite_taa.glsl.js) what a pixel is: 1 at rest, between 0 and 1 sways or flickers: short memory, -n row n of a moving thing.
 import { COMMON, VERTEX } from './common.glsl.js';
 import { BALCONY } from './balcony.glsl.js';
@@ -16,7 +18,7 @@ import { ARRIVED, MAP_NOISE, UNIT_UV } from './uber_wear.glsl.js';
 import { FIELD_E3, GLASS_LINE, UBER_OUTLINE, UBER_ROOMS } from './uber_light.glsl.js';
 import { BEYOND } from '../exposure.js';
 import { MIRRORED } from './mirror.glsl.js';
-import { ROOM_SEEN } from './probes.glsl.js';
+import { ROOM_SEEN, ROOM_QUICK } from './probes.glsl.js';
 import { direct } from '../../core/quality.js';
 
 /** light outside from sky, ground and lamps, the short form (that of QUALITY 0 in uber_light.glsl.js); for corners and for pixels */
@@ -125,7 +127,7 @@ void main() {
   lW = vW; lN = vN; lC = tint; lT = vec4(vUv, vCol.a, in_);
 }`;
 
-export const liteFragment = ({ SKY }) => /* glsl */`#define LITE
+const fragment = ({ SKY }, quick) => /* glsl */`#define LITE
 #define ONE_VOLUME
 #ifdef ONE // WebGPU: one text for everything solid, one for what has holes, one for leaves; the corners tell which variant a pixel belongs to. A shader compiler takes seconds for each text of this length, and a page needs ten of the variants for its first picture
 #undef INSTANCED
@@ -195,7 +197,12 @@ uniform highp sampler2DArray uLmTex; uniform vec4 uLm, uLmScale[8]; uniform vec3
 ${PROBES}${FIELD_E3}
 #endif
 ${UBER_OUTLINE}${SEAMS}${OUTSIDE}${BEYOND}
-
+${direct ? `#if defined(INTERIOR)
+uniform highp sampler2DArray uPlanEdge; uniform vec4 uPlanXf; // render/plans.js
+/** 0 outside .. 1 behind the glass line of the storey */
+float behindLine(vec2 xz, int lv) { return smoothstep(-.004, .004, (textureLod(uPlanEdge, vec3((xz * uPlanXf.xy + uPlanXf.zw) / vec2(textureSize(uPlanEdge, 0).xy), float(lv)), 0.).r - .5) * .5); }
+#endif
+` : ''}
 float rough4(vec3 N, float r) { vec3 a = dFdx(N), b = dFdy(N); float k = min(.5 * (dot(a, a) + dot(b, b)), .18), q = r * r; return sqrt(sqrt(clamp(q * q + k, 0., 1.))); } // specularAA of brdf.glsl.js
 /** split sum, fitted for short programs (Karis 2014): F0 * x + y */
 vec2 envShort(float nv, float r) { vec4 q = r * vec4(-1., -.0275, -.572, .022) + vec4(1., .0425, 1.04, -.04); float a = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y; return vec2(-1.04, 1.04) * a + q.zw; }
@@ -209,7 +216,9 @@ float sunLite(vec3 w, vec3 n, float nl) {
   for (int c = 0; c < 4; c++) {
     if (c >= uShadowCount) return 1.; if (uShadowBox[c].z < .5) continue;
     float texel = uShadowTexel[c], ext = uShadowBox[c].x * 2., range = uShadowBox[c].y; vec3 q = (uShadowMat[c] * vec4(w + n * (texel * (.35 + 1.15 * side)) + uSunDir * (.002 + texel * .25 + range * 1.2e-5), 1.)).xyz; vec2 a = abs(q.xy - .5); float edge = .5 - max(a.x, a.y); if (edge < .012 || q.z <= 0. || q.z >= 1.) continue;
-    float s = uClipFar > .5 ? 1. : -1., t = uClipFar > .5 ? q.z : 1. - q.z, lay = float(c), most = clamp(ext * .02, .12, .9), r = texel * 1.6; vec2 slope = clamp((mat3(uShadowMat[c]) * n).xy * ext / max(nl, .08), -8., 8.) * s / range${direct ? `;
+    float s = uClipFar > .5 ? 1. : -1., t = uClipFar > .5 ? q.z : 1. - q.z, lay = float(c), most = clamp(ext * .02, .12, .9), r = texel * 1.6; vec2 slope = clamp((mat3(uShadowMat[c]) * n).xy * ext / max(nl, .08), -8., 8.) * s / range${quick ? `;
+    vec2 size = vec2(textureSize(uShadowTex, 0).xy), g = q.xy * size, at = floor(g + .5), f = g + .5 - at; vec2 wx = vec2(3. - 2. * f.x, 1. + 2. * f.x), wy = vec2(3. - 2. * f.y, 1. + 2. * f.y), ox = vec2((2. - f.x) / wx.x - 1., f.x / wx.y + 1.), oy = vec2((2. - f.y) / wy.x - 1., f.y / wy.y + 1.); // the tent over 3 x 3 cells
+    float v = 0.; for (int i = 0; i < 4; i++) { int x = i & 1, y = i >> 1; vec2 u = (at - .5 + vec2(ox[x], oy[y])) / size; v += wx[x] * wy[y] * texture(uShadowTex, vec4(u, lay, q.z + dot((u - q.xy) * ext, slope))); } v /= 16.;` : direct ? `;
     // a tent over 5 x 5 cells out of nine filtered taps, whose places and weights follow the place within the cell (Castano, 2013): an even edge without steps, and nothing by chance
     vec2 size = vec2(textureSize(uShadowTex, 0).xy), g = q.xy * size, at = floor(g + .5), f = g + .5 - at; vec3 wx = vec3(4. - 3. * f.x, 7., 1. + 3. * f.x), wy = vec3(4. - 3. * f.y, 7., 1. + 3. * f.y), ox = vec3((3. - 2. * f.x) / wx.x - 2., (3. + f.x) / 7., f.x / wx.z + 2.), oy = vec3((3. - 2. * f.y) / wy.x - 2., (3. + f.y) / 7., f.y / wy.z + 2.);
     float v = 0.; for (int i = 0; i < 9; i++) { int x = i % 3, y = i / 3; vec2 u = (at - .5 + vec2(ox[x], oy[y])) / size; v += wx[x] * wy[y] * texture(uShadowTex, vec4(u, lay, q.z + dot((u - q.xy) * ext, slope))); } v /= 144.;` : `, rnd = blueNoise2(gl_FragCoord.xy); float phi = rnd.y * TAU; vec2 d = vec2(cos(phi), sin(phi));
@@ -241,13 +250,13 @@ vec3 viewOut(vec3 L, vec3 r, float up, float rough) {
   float S = (9. - lW.y) / 55.; if (S <= 0.) return L; float h = max(length(r.xz), 1e-3), y = r.y / h + (lW.y + 1.) / 55., a = max(rough * rough, 1e-4), w = .02 + 2.4 * a, k = smoothstep(-w, w, 10. / 55. + a * up - y) * mix(1., min(.25 * S / a, 1.) * smoothstep(-w, 0., y), up) - (1. - up) * smoothstep(-w, w, -y); if (k < .003) return L;
   vec3 E = skyIrradiance(normalize(vec3(-r.x, .15, -r.z))) + uSunE * (max(-dot(uSunDir.xz, r.xz) / h, 0.) * .5); return mix(L, E * vec3(.2, .195, .155) * INV_PI + uLampB.x * vec3(.0054, .0042, .0027), k);
 }
-${direct ? ROOM_SEEN : ''}/** what something glossy in a room mirrors: walls (wall = their light), windows, ceiling lamps */
+${quick ? ROOM_QUICK : direct ? ROOM_SEEN : ''}/** what something glossy in a room mirrors: walls (wall = their light), windows, ceiling lamps */
 vec3 roomLite(vec3 n, vec3 R, float rough, vec3 wall) {
   int lv = max(vIds.z, 0), row = vIds.x > 0 ? vIds.x : uOfficeCount + lv; vec4 h = od(0, row); if (h.y < 1.) { row = uOfficeCount + lv; h = od(0, row); } bool common_ = row >= uOfficeCount; float a = rough * rough, cov = 0.; vec3 W = vec3(0.), p = vLoc; int nw = int(h.x + .5);
-  for (int i = 0; i < 4; i++) { if (i >= nw) break; vec4 w = od(1 + i, row), q = od(5 + i, row); vec2 d = vec2(w.z - w.x, w.y - w.w); float len = length(d); d /= len; vec3 A = vec3(w.x, q.x, -w.y) - p; float dp = A.z * d.x - A.x * d.y, rn = R.z * d.x - R.x * d.y; if (dp < .02 || rn < .01) continue; // outward normal = right of a->b
+  ${quick ? 'float open; vec4 room = roomSeen(ivec2(vIds.x, lv), p, n, R, rough, gLamp, open); wall = mix(wall, room.rgb, room.a); if (room.a < .5) ' : ''}for (int i = 0; i < 4; i++) { if (i >= nw) break; vec4 w = od(1 + i, row), q = od(5 + i, row); vec2 d = vec2(w.z - w.x, w.y - w.w); float len = length(d); d /= len; vec3 A = vec3(w.x, q.x, -w.y) - p; float dp = A.z * d.x - A.x * d.y, rn = R.z * d.x - R.x * d.y; if (dp < .02 || rn < .01) continue; // outward normal = right of a->b
     float t = dp / rn, r = .04 + t * a * mix(3., 1.5, smoothstep(.5, 1., rough)); vec3 hit = R * t - A; float c = softBox(dot(hit.xz, d), len, r) * softBox(hit.y, q.y - q.x, r) * (1. - min(.165 * abs(dot(R.xz, d)) / rn, .8)); if (common_) c *= 1. - smoothstep(9., 16., t); // no wall is known between the offices: only windows close by
     W += uGlassT.rgb * (q.z * c); cov += c; }
-${direct ? '  float open; { vec4 room = roomSeen(ivec2(vIds.x, lv), p, n, R, rough, gLamp, open); wall = mix(wall, room.rgb, room.a); } // walls, columns, doors, furniture, and the windows that the table does not know\n' : ''}  vec3 L = wall * (1. - min(cov, 1.));${direct ? ' open *= 1. - min(cov, 1.); W = (W + uGlassT.rgb * open) * pow(uPull, mix(.5, .2, smoothstep(.12, .3, rough))); cov += open; /* a photo that holds the view outside back holds its mirror images back as well: by half the stops in metal and screens, by a fifth on a floor */' : ''} if (cov > .002) L += W * viewOut(envRadiance(R, rough), R, abs(n.y), rough);
+${direct && !quick ? '  float open; { vec4 room = roomSeen(ivec2(vIds.x, lv), p, n, R, rough, gLamp, open); wall = mix(wall, room.rgb, room.a); } // walls, columns, doors, furniture, and the windows that the table does not know\n' : ''}  vec3 L = wall * (1. - min(cov, 1.));${direct ? ' open *= 1. - min(cov, 1.); W = (W + uGlassT.rgb * open) * pow(uPull, mix(.5, .2, smoothstep(.12, .3, rough))); cov += open; /* a photo that holds the view outside back holds its mirror images back as well: by half the stops in metal and screens, by a fifth on a floor */' : ''} if (cov > .002) L += W * viewOut(envRadiance(R, rough), R, abs(n.y), rough);
   float H = h.y - p.y, under = smoothstep(.1, .5, H); if (uCeilOn[lv] < .5 || under <= 0. || R.y < .015) return L; vec4 bb = od(9, row); vec3 S = vec3(0.); H = max(H, .12);
   if (rough < .5) { // lamps stand as streaks in what is polished, the lobe is long on the ceiling in the plane of incidence and narrow across it: one long thin look-up, the filter of the graphics chip walks along it
     vec3 up = normalize(n - R * dot(n, R) + 1e-4), x = cross(R, up); float w = 2.436 * a; w /= 1. + .388 * w; vec3 d1 = R + up * w, d2 = R - up * w; float k = clamp((max(d1.y, d2.y) - .03) / max(abs(d1.y - d2.y), 1e-3), 0., 1.), ry = max(R.y, .03);
@@ -268,9 +277,9 @@ void main() {
   vec3 V = uCamPos - lW, Ng = normalize(lN); float dist = length(V); V /= max(dist, 1e-4); gV = V; if (!gl_FrontFacing) Ng = -Ng;
   vec4 m1 = unpack4(lA.x), a0 = unpack4(lA.y), m3 = mt(3), m4 = mt(4), m6 = mt(6); int fl = int(m4.y + .5); vec3 alb = lC, N = Ng; float rough = a0.x, metal = m1.x, coat = m1.y, coatRough = max(m1.z, ROUGH_LEAST), coatF0 = .04, ao = lT.z, micro = 1., cavity = 1., height = .5, own = min(rough, coat > .02 ? m1.z : 1.), trans = a0.w;
 #ifdef FOLIAGE
-  vec4 leaf = texture(uAtlasAlb, lT.xy, uMipBias); { float cut = mt(5).a; ${direct ? `if (cut > 0.) { cover = clamp((leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5, 0., 1.); if (cover < .05) discard; } }` : `if (cut > 0. && (leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; }`} // sharpened and dithered edge: keeps the coverage at a distance
+  vec4 leaf = texture(uAtlasAlb, lT.xy, uMipBias); { float cut = mt(5).a; ${quick ? 'if (cut > 0. && leaf.a < cut) discard; }' : direct ? `if (cut > 0.) { cover = clamp((leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5, 0., 1.); if (cover < .05) discard; } }` : `if (cut > 0. && (leaf.a - cut) / max(fwidth(leaf.a), 1e-4) + .5 < blueNoise(gl_FragCoord.xy, 2)) discard; }`} // sharpened and dithered edge: keeps the coverage at a distance
   if (textureSize(uAtlasAlb, 0).x < 8) leaf.rgb = mt(5).rgb; alb *= leaf.rgb; { vec3 q = texture(uAtlasArh, lT.xy, uMipBias).rgb; ao *= q.r; rough *= mix(1., 2. * q.g, m3.w); trans *= q.b; }
-  if (dist < 45.) { vec3 px = dFdx(lW), py = dFdy(lW), r1 = cross(py, Ng), r2 = cross(Ng, px); vec2 ux = dFdx(lT.xy), uy = dFdy(lT.xy); float s = dot(px, r1) < 0. ? -1. : 1.; vec3 T = (r1 * ux.x + r2 * uy.x) * s, B = (r1 * ux.y + r2 * uy.y) * s; float a = dot(T, T), b = dot(B, B); if (a > 1e-24 && b > 1e-24) { vec2 h = slopeOf(texture(uAtlasNrm, lT.xy, uMipBias).xyz) * m3.z; N = normalize(Ng + T * (h.x * inversesqrt(a)) + B * (h.y * inversesqrt(b))); } }
+  if (${quick ? 'false' : 'dist < 45.'}) { vec3 px = dFdx(lW), py = dFdy(lW), r1 = cross(py, Ng), r2 = cross(Ng, px); vec2 ux = dFdx(lT.xy), uy = dFdy(lT.xy); float s = dot(px, r1) < 0. ? -1. : 1.; vec3 T = (r1 * ux.x + r2 * uy.x) * s, B = (r1 * ux.y + r2 * uy.y) * s; float a = dot(T, T), b = dot(B, B); if (a > 1e-24 && b > 1e-24) { vec2 h = slopeOf(texture(uAtlasNrm, lT.xy, uMipBias).xyz) * m3.z; N = normalize(Ng + T * (h.x * inversesqrt(a)) + B * (h.y * inversesqrt(b))); } }
 #else
   vec3 an = abs(Ng), px = dFdx(lW), py = dFdy(lW);
 #ifdef MIRROR
@@ -281,7 +290,21 @@ void main() {
   if (!model) Ng = N = inWall(Ng);
   #endif
   vec3 coatN = N;
-  if (m3.x > -.5) {
+  ${quick ? `if (m3.x > -.5) { // the colour, and the mean of everything else
+    vec2 ux = dFdx(lT.xy), uy = dFdy(lT.xy), uv = lT.xy * m3.y; float l = m3.x, turn = 1., k_ = m3.y * exp2(uMipBias); vec3 T = vec3(1., 0., 0.); bool tri_ = (fl & F_TRI) != 0;
+    if (tri_) { vec3 p = vLoc; if (an.y > .57) { uv = p.xz; ux = px.xz; uy = py.xz; } else if (an.x > an.z) { uv = p.zy; ux = px.zy; uy = py.zy; T = vec3(0., 0., 1.); } else { uv = p.xy; ux = px.xy; uy = py.xy; } uv *= m3.y; }
+    vec2 dx = ux * k_, dy = uy * k_, uv0 = uv; arrived(l, dx, dy); int code = int(mt(7).y + .5), units = uWear.w > .5 ? code & 32767 : 0; vec4 uh = vec4(.5); vec2 uf = vec2(0.); if (units > 0) { uv = unitUv(uv0, units, uh, uf, turn); dx *= turn; dy *= turn; }
+    vec3 c = textureGrad(uAlbedoArr, vec3(uv, l), dx, dy).rgb, q = textureLod(uArhArr, vec3(.5, .5, l), 12.).rgb;
+  #ifdef CUTOUT
+    { float cut = mt(5).a; if (cut > 0.) { float open = meshOpen(dx, dy), a = min(c.r / (2. * cut), 1.), k = clamp((a - .5) / max(fwidth(a), 1e-4) + .5, 0., 1.); ivec2 at = ivec2(gl_FragCoord.xy) & 1; if (mix(.68, k, open) < (at.x == at.y ? .125 + .25 * float(at.x) : .625 + .25 * float(at.x))) discard; c *= mix(1.43, 1., open); } }
+  #endif
+    if ((fl & F_FLAT) != 0) { bool filled = (code & 32767) > 0 && (fl & F_GRAIN) == 0; float d = q.g - .5; q.r = 1. - clamp((d - .04) * 1.7, 0., filled ? .1 : .75); q.b = clamp(.5 - d * (filled ? .2 : 1.), 0., 1.); }
+    alb *= c; if (units > 0) { int mode = units >> 12; float k = 1. - smoothstep(.2, .7, max(max(abs(dx.x), abs(dy.x)) * float(units & 63), max(abs(dx.y), abs(dy.y)) * float((units >> 6) & 63)) / exp2(uMipBias)); if (mode == 2) k *= .6; alb *= 1. + (uh.w - .5) * .07 * k; rough *= 1. + (uh.z - .5) * .12 * k; }
+    micro = mix(1., q.r, .9); height = q.b; rough *= mix(1., 2. * q.g, m3.w); cavity *= mix(1., clamp(.62 + q.b * .76, 0., 1.), m6.x);
+    if (m6.w > .05 && metal > .5) { if (!tri_) { vec3 r1 = cross(py, Ng), r2 = cross(Ng, px); T = r1 * ux.x + r2 * uy.x; } T -= Ng * dot(T, Ng); if (dot(T, T) > 1e-24) { vec3 b = normalize(cross(N, T)); N = normalize(mix(N, normalize(cross(cross(V, b), b) * -1.), m6.w * .45)); } rough = min(rough * (1. + .25 * m6.w), 1.); }
+  }
+#if 0
+  ` : ''}if (m3.x > -.5) {
     vec2 ux = dFdx(lT.xy), uy = dFdy(lT.xy), uv = lT.xy * m3.y; float l = m3.x, turn = 1., k_ = m3.y * exp2(uMipBias); vec3 T, B; vec2 dh = vec2(0.);
     if ((fl & F_TRI) != 0) { vec3 p = vLoc, gx = px, gy = py; if (an.y > .57) { uv = p.xz; ux = gx.xz; uy = gy.xz; T = vec3(1., 0., 0.); B = vec3(0., 0., 1.); } else if (an.x > an.z) { uv = p.zy; ux = gx.zy; uy = gy.zy; T = vec3(0., 0., 1.); B = vec3(0., 1., 0.); } else { uv = p.xy; ux = gx.xy; uy = gy.xy; T = vec3(1., 0., 0.); B = vec3(0., 1., 0.); } uv *= m3.y; T -= Ng * dot(T, Ng); B -= Ng * dot(B, Ng); } // in metres, along the axis the face looks at most
     else { vec3 r1 = cross(py, Ng), r2 = cross(Ng, px); float s = dot(px, r1) < 0. ? -1. : 1.; T = (r1 * ux.x + r2 * uy.x) * s; B = (r1 * ux.y + r2 * uy.y) * s; float a = dot(T, T), b = dot(B, B); if (a < 1e-24 || b < 1e-24) { mat3 m = basisFromNormal(Ng); T = m[0]; B = m[1]; } else { T *= inversesqrt(a); B *= inversesqrt(b); } }
@@ -304,7 +327,7 @@ ${direct ? '' : `    float shift = m6.z / max(dist * uPixelAngle, 1e-6); if (shi
     micro = mix(1., q.r, .9); height = q.b; rough *= mix(1., 2. * q.g, m3.w); cavity *= mix(1., clamp(.62 + q.b * .76, 0., 1.), m6.x); N = normalize(Ng + T * dh.x + B * dh.y);
     if (m6.w > .05 && metal > .5) { vec3 b = normalize(cross(N, T)); N = normalize(mix(N, normalize(cross(cross(V, b), b) * -1.), m6.w * .45)); rough = min(rough * (1. + .25 * m6.w), 1.); } // brushed metal draws a lamp out across its scratches
   }
-  #ifndef INSTANCED
+${quick ? '#endif\n' : ''}  #ifndef INSTANCED
   if (!model && (fl & F_SEAMS) != 0) alb *= seams(Ng, px, py);
   #endif
   alb *= 1. + ((mac.r * .65 + mac.g * .35) * 2. - 1.) * .16 * m6.x;
@@ -323,7 +346,7 @@ ${direct ? '' : `    float shift = m6.z / max(dist * uPixelAngle, 1e-6); if (shi
   if (!model && lL.z < -.5) { mapped = true; E = baked(lL.xy, gLamp, int(lA.z >> 22 & 1u)); }
 #endif
 #if defined(INTERIOR) && !defined(CORNERS)
-  if (!model) { if (!inside) in_ = 0.; else if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(lv, 0)) - ${GLASS_LINE}); } }
+  if (!model) { if (!inside) in_ = 0.; else if (in_ > .004 && in_ < .996) { vec3 q = vLoc + Ng * .1; in_ = ${direct ? 'behindLine(q.xz, max(lv, 0))' : `smoothstep(-.004, .004, outlineDistance(vec2(q.x, -q.z), uOfficeCount + max(lv, 0)) - ${GLASS_LINE})`}; } }
 #elif !defined(CORNERS)
   in_ = 0.;
 #endif
@@ -429,3 +452,5 @@ ${direct ? '' : `    float shift = m6.z / max(dist * uPixelAngle, 1e-6); if (shi
 #endif
   int goes = int(lA.w >> 13 & 255u); outColor = vec4(min(max(Lo, vec3(0.)), vec3(6e4)), ${direct ? `cover);` : `goes > 0 ? -float(goes) : (lA.z >> 24 & 1u) != 0u ? .4 : 1.);`}
 }`;
+/** quick: the short text for the moving view */
+export const liteFragment = (chunks, quick = false) => fragment(chunks, direct && quick);

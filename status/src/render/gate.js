@@ -44,7 +44,7 @@ export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8 }
   const size = it => (it.r >= 0 ? it.r / Math.max(it.d, .5) : it.mesh.userData.size?.(NEAR) ?? (list(it.mesh.material)[0].transparent ? 0 : 1e3)), /** of the height of the picture */ share = it => Math.min(9, it.big * (cam.projectionMatrix?.elements[5] || 1)), /** 1 = near and large */ hole = it => (it.d - Math.max(0, it.r) < NEAR && share(it) > LARGE ? 1 : 0), lack = [];
 
   return {
-    stats: S, /** what is missing in the view: [name, share of the height of the picture, metres], the largest first */ get missing() { return lack.map(it => [it.mesh.name || list(it.mesh.material)[0]?.name || it.mesh.parent?.name || '?', +share(it).toFixed(3), it.r >= 0 ? Math.round(it.d) : null]); },
+    form, stats: S, /** what is missing in the view: [name, share of the height of the picture, metres], the largest first */ get missing() { return lack.map(it => [it.mesh.name || list(it.mesh.material)[0]?.name || it.mesh.parent?.name || '?', +share(it).toFixed(3), it.r >= 0 ? Math.round(it.d) : null]); },
     /** it: item of the pipeline that is in the view. false: leave it out of this frame, step() decides */
     ok(it) { const m = it.mesh, a = m.material; if (it.gA === a && it.gV === a.version && it.gG === m.geometry && it.gD === it.depth && it.gL === life) return true; if (!Array.isArray(a) && !a.visible) return true; want.push(it); return false; },
     /** the same for what throws a shadow */

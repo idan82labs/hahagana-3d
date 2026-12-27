@@ -1,12 +1,12 @@
 // Frame graph: cached sun cascades -> depth/normal prepass -> GTAO -> opaque HDR + sky -> blurred scene copy -> glass -> TAA (up-sampling)
-// -> auto exposure, bloom -> grade -> canvas. Interfaces: render/README.md. Phones with WebGL draw everything once, straight into the canvas: straight(), direct.js.
+// -> auto exposure, bloom -> grade -> canvas. Interfaces: render/README.md. Phones with WebGL draw everything once: straight(), direct.js; while the view moves with a shorter shader and fewer pixels: quick.js.
 // All draws of a frame are issued from ONE `renderer.render(driver)` call: three.js uploads buffers for a flat list of proxies, then
 // `driver.onAfterRender` walks our own culled, state-sorted lists with `renderBufferDirect`. That avoids a scene traversal, a sort and a
 // frustum test per pass and leaves us in control of materials, order and render targets.
 import * as THREE from 'three';
 import { G, LAYER } from './globals.js';
 import { COMMON, VERTEX } from './glsl/common.glsl.js';
-import { createShadows, planSlices, readFrustum, SHADOWS } from './shadows.js';
+import { createShadows, planSlices, readFrustum, slicesOf, SHADOWS } from './shadows.js';
 import { createGTAO } from './gtao.js';
 import { createSignGlow } from './sign_glow.js';
 import { createTAA } from './taa.js';
@@ -16,7 +16,8 @@ import { TYPES } from './glsl/glass_optics.glsl.js';
 import { createBloom, createBloomLite } from './bloom.js';
 import { createGrade } from './grade.js';
 import { createGate } from './gate.js';
-import { direct, lean, lite as short, apple, tight, webkit } from '../core/quality.js'; import { cardOf } from '../core/version.js'; import { show } from './direct.js';
+import { createQuick } from './quick.js';
+import { direct, lean, lite as short, apple, tight } from '../core/quality.js'; import { cardOf } from '../core/version.js'; import { show } from './direct.js';
 
 const FS_VERT = /* glsl */`out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const NOOP = THREE.Object3D.prototype.onBeforeRender, EMPTY = Object.freeze([]);
@@ -134,7 +135,7 @@ export async function create(ctx) {
     const E = cam.matrixWorld.elements, ex = E[12], ey = E[13], ez = E[14]; let moved = false;
     for (const it of items) {
       const m = it.mesh, vis = effective(m), e = m.matrixWorld.elements;
-      if (vis !== it.vis) { it.vis = vis; if (it.shadow) { moved = true; shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); } }
+      if (vis !== it.vis) { it.vis = vis; pair?.touch(); if (it.shadow) { moved = true; shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); } }
       if (e[12] !== it.e12 || e[13] !== it.e13 || e[14] !== it.e14 || e[0] !== it.e0 || e[5] !== it.e5 || e[10] !== it.e10) {
         const first = it.e12 !== it.e12; if (!first && it.shadow && vis) shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null);
         it.e12 = e[12]; it.e13 = e[13]; it.e14 = e[14]; it.e0 = e[0]; it.e5 = e[5]; it.e10 = e[10]; boundsOf(it); if (!first) { if (!it.dynamic && vis) moved = true; if (it.shadow && vis) shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); }
@@ -190,6 +191,8 @@ export async function create(ctx) {
     renderer.setRenderTarget(early.tiny ??= gfx.target(1, 1, { count: 2, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, name: 'tiny' })); D.setReversed(reversed); try { renderer.render(s, cam); } finally { D.setReversed(rev); renderer.setRenderTarget(was); }
   }
   if (early) { const screen = m => m.name === 'grade', L = passes.filter(m => !/^(shadow-aux|view-|taa-off)/.test(m.name)) /* others are rarely or never used */; request([...L.filter(m => !screen(m)), ...signGlow.samples], { two: m => /^(taa|local-tones)$/.test(m.material.name) }); request(L.filter(screen), { screen: true }); } passes = null;
+  /** phones: the full picture and the quick one for the moving view */
+  const pair = direct ? createQuick({ renderer, gl, gfx, ctx, gate, params, place: () => (grade.white.inside >= .5 ? 'in' : ctx.store?.get('level') || ctx.store?.get('cutaway') || ctx.store?.get('explode') > .05 ? 'floor' : 'out') }) : null;
   const onTop = it => !!it.top, shade = it => shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); ctx.events?.addEventListener('ready', () => { if (gate) gate.stats.loading = false; });
   let down = [];
   const sizes = gfx.sizes((w, h, two) => {
@@ -211,7 +214,7 @@ export async function create(ctx) {
   const inner = s => [Math.max(8, Math.round(outW * s / 2) * 2), Math.max(8, Math.round(outH * s / 2) * 2)];
   /** targets of the internal size `scale`; everything that has the size of the output stays as it is, and with it every history */
   function allocate() {
-    if (direct) { inW = outW; inH = outH; G.uSceneTex.value = G.uSceneNormal.value = white; G.uSceneMips.value = 0; G.uSceneDepth.value = G.uSceneGloss.value = null; G.uResolution.value.set(inW, inH); return; } // the canvas and nothing else
+    if (direct) { inW = outW; inH = outH; pair.resize(outW, outH); G.uSceneTex.value = G.uSceneNormal.value = white; G.uSceneMips.value = 0; G.uSceneDepth.value = G.uSceneGloss.value = null; G.uResolution.value.set(inW, inH); return; } // the memory for it: quick.js
     [inW, inH] = inner(scale); const s = sizes.get(inW, inH, gloss ? 1 : 0); T.depth = s.depth; T.normal = s.normal; T.gloss = s.gloss; T.hdr = s.hdr; T.sceneCopy = s.sceneCopy; T.view = s.view; down = s.down; if (!s.ready) { renderer.initRenderTarget(s.sceneCopy); s.ready = true; }
     G.uSceneTex.value = T.sceneCopy?.texture ?? white; G.uSceneMips.value = Math.max(0, down.length - 1); G.uSceneDepth.value = T.depth; G.uSceneNormal.value = T.normal?.texture ?? white; G.uSceneGloss.value = T.gloss; G.uResolution.value.set(inW, inH);
     if (!short) gtao.resize(inW, inH, T); taa.resize(inW, inH, outW, outH, T);
@@ -253,7 +256,7 @@ export async function create(ctx) {
   }
   /** the camera as it is now -> cam, curVP, planes and the uniforms of the depth, without an offset */
   function place() {
-    camera.updateMatrixWorld(); cam.matrixWorld.copy(camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.position.setFromMatrixPosition(cam.matrixWorld); cam.fov = camera.fov; cam.aspect = camera.aspect; cam.near = reversed && !(direct && !webkit) /* the depth of a canvas has 24 bits without a point, but on Apple's cards */ ? .05 : adaptiveNear(); cam.far = 30000;
+    camera.updateMatrixWorld(); cam.matrixWorld.copy(camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.position.setFromMatrixPosition(cam.matrixWorld); cam.fov = camera.fov; cam.aspect = camera.aspect; cam.near = reversed ? .05 : adaptiveNear(); cam.far = 30000;
     const v = camera.view, top0 = cam.near * Math.tan(THREE.MathUtils.DEG2RAD * .5 * camera.fov) / camera.zoom, h0 = 2 * top0, w0 = camera.aspect * h0; let left = -.5 * w0, top = top0, w = w0, h = h0; if (v && v.enabled) { left += v.offsetX * w / v.fullWidth; top -= v.offsetY * h / v.fullHeight; w *= v.width / v.fullWidth; h *= v.height / v.fullHeight; }
     const P = cam.projectionMatrix; P.makePerspective(left, left + w, top, top - h, cam.near, cam.far, THREE.WebGLCoordinateSystem, reversed);
     curVP.multiplyMatrices(P, cam.matrixWorldInverse); readFrustum(view, P, cam.matrixWorld); G.uPixelAngle.value = h / cam.near / inH;
@@ -303,7 +306,7 @@ export async function create(ctx) {
     stats.list += (performance.now() - tList - stats.list) * .1; const q = ctx.quality; renderer.sortObjects = sortWas; arg.dt = G.uDt.value;
     // 1. shadows
     const sunLit = G.uSunE.value.x + G.uSunE.value.y + G.uSunE.value.z > 1e-6; shadows.enabled = shadowsOn; stats.cascades = 0;
-    if (sunLit && shadows.enabled) { planSlices(view, hero, shadows.count, shadows.zone.radius, exposure.range.valid && !first ? exposure.range.hist : null); shadows.plan(view, G.uSunDir.value, redraw, aa && self.refine && !lensN ? still : 0); if (redraw.length) { mark('shadows'); run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) { carg.targets = T; carg.dt = arg.dt; carg.index = i; carg.camera = shadows.cams[i]; carg.frustum = shadows.state[i].planes; carg.texel = G.uShadowTexel.value.getComponent(i); run('cascade', carg); } shadows.render(i, drawCasters); stats.cascades++; } } if (shadows.pending) still = 0; }
+    if (sunLit && shadows.enabled) { const [slices, reach] = slicesOf(shadows.count, shadows.zone); planSlices(view, hero, slices, reach, exposure.range.valid && !first ? exposure.range.hist : null); shadows.plan(view, G.uSunDir.value, redraw, aa && self.refine && !lensN ? still : 0, !!pair?.fast); if (redraw.length) { mark('shadows'); run('beforeShadows'); for (const i of redraw) { if (hooks.cascade.length) { carg.targets = T; carg.dt = arg.dt; carg.index = i; carg.camera = shadows.cams[i]; carg.frustum = shadows.state[i].planes; carg.texel = G.uShadowTexel.value.getComponent(i); run('cascade', carg); } shadows.render(i, drawCasters); stats.cascades++; } } if (shadows.pending) still = 0; }
     if (direct) { straight(); return; } if (short) { once(); return; }
     // 2. depth + normal prepass
     taa.follow(); arg.still = still; mark('prepass'); renderer.setRenderTarget(T.normal); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false); const L = lists.opaque; lite = !(q.gtao > 0) && !T.gloss; for (const it of L) if (it.seen && it.depth && !(lite && it.late)) one(it, cam, it.depth);
@@ -334,12 +337,13 @@ export async function create(ctx) {
     if (lists.overlay.length || hooks.overlay.length) { renderer.setRenderTarget(null); renderer.clear(false, true, false); cam.projectionMatrix.elements[8] += 2 * G.uJitter.value.x / inW; cam.projectionMatrix.elements[9] += 2 * G.uJitter.value.y / inH; lists.overlay.sort(back); draw(lists.overlay); run('overlay'); }
     mark(null); grown = false; sizes.trim();
   }
-  /** phones with WebGL: everything once, straight into the canvas, which smooths the edges by itself (direct.js) */
+  /** phones with WebGL: everything once, with the colours of the screen (direct.js), into the memory of quick.js, and from there to the canvas */
   function straight() {
     // A visit after two that broke off: half-way through, everything so far is handed over. Safari's graphics process keeps the corners of a picture until then (WebKit bug 336755)
     const load = m => { const c = m._multiDrawCounts, g = m.geometry; if (!c) return Math.min(g.drawRange.count, g.index?.count ?? 0) * (g.instanceCount ?? 1); let n = 0; for (let i = 0; i < m._multiDrawCount; i++) n += c[i] * (c.__instances?.[i] ?? 1); return n; };
-    const draw = (list, split = false) => { let left = 0; if (split) for (const it of list) if (it.seen) left += load(it.mesh) / 2; for (const it of list) if (it.seen) { const n = left > 0 ? load(it.mesh) : 0; one(it, cam, it.mesh.material); if (left > 0 && (left -= n) <= 0) gl.flush(); } }; arg.still = still; signGlow.after(); grade.balance(first); exposure.plain(G.uDt.value, first); pull(); show(true, grade, exposure, local);
-    mark('scene'); renderer.setRenderTarget(null); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false); try { draw(lists.opaque, tight); for (const l of [lists.blend, lists.glass, lists.over]) if (l.length) { l.sort(back); draw(l); } } finally { show(false); } run('overlay'); mark(null); grown = false;
+    arg.still = still; signGlow.after(); grade.balance(first); exposure.plain(G.uDt.value, first); pull(); show(true, grade, exposure, local); let short_ = false; const pick = m => (!short_ ? m : Array.isArray(m) ? m.map(pair.twin) : pair.twin(m));
+    const draw = (list, split = false) => { let left = 0; if (split) for (const it of list) if (it.seen) left += load(it.mesh) / 2; for (const it of list) if (it.seen) { const n = left > 0 ? load(it.mesh) : 0; one(it, cam, pick(it.mesh.material)); if (left > 0 && (left -= n) <= 0) gl.flush(); } };
+    mark('scene'); try { pair.rest(items, (it, m) => one(it, cam, m)); short_ = pair.open([lists.opaque, lists.blend, lists.glass, lists.over]); draw(lists.opaque, tight); for (const l of [lists.blend, lists.glass, lists.over]) if (l.length) { l.sort(back); draw(l); } } finally { show(false); } pair.close(); run('overlay'); mark(null); grown = false;
   }
   /** opaque HDR + distance -> sceneCopy: level 0 is exact, every further level a tent-filtered half (drawn into `down[i]`, then copied into the mip chain) */
   function copyScene() {
@@ -357,14 +361,16 @@ export async function create(ctx) {
     tList = performance.now(); try { renderer.render(driver, cam); } finally { if (reversed) renderer.state.buffers.depth.setReversed(false); }
     renderer.sortObjects = sortWas; renderer.shadowMap.enabled = shadowAuto; renderer.setRenderTarget(null);
   }
+  let busy = 0; /* ms of our own code in the last picture */
   function render(dt) {
     if (failed || !outW || self.hold || gl.isContextLost()) return; const t0 = performance.now(), q = ctx.quality, s = direct ? 1 : quantScale(ctx.renderScale || 1); aa = taa.enabled && q.taa !== false; if (direct) { aa = false; G.uFrame.value = 0; } // the noise of the shaders must stand still where no picture is averaged with the next
     if (Math.abs(s - scale) > 1e-6) { grown = s > scale && scale > 0; scale = s; allocate(); } // every history survives: the resolve has the size of the output, the occlusion is read by uv; after a step up the sharper frames soon outweigh the old ones
     const n = q.cascades || 3, size = q.shadow || 2048; shadows.configure(size, n); G.uShadowPar.value.set(.00465, 1, q.name === 'low' ? 5 : q.name === 'medium' ? 7 : q.name === 'ultra' ? 14 : 10, q.name === 'low' ? 0 : 2.5 - (self.refine ? Math.min(1.25, still * .1) : 0)); // w: once the view rests the sub-texel refinement replaces the wide filter
-    ctx.instancer?.settle?.(); signGlow.before(); scene.updateMatrixWorld(); if (dirtyLists) rebuild(); watchLight(); if (stale && !self.source) { first = true; stale = false; } setCamera(); moved = cull() || late; late = false; if (gate?.step(onTop, shade)) moved = true;
+    if (pair) { const [w, h] = pair.begin(camera, dt, busy, exposure.range.valid ? exposure.range.centre : 10); if (w !== inW || h !== inH) { inW = w; inH = h; G.uResolution.value.set(w, h); } }
+    ctx.instancer?.settle?.(); signGlow.before(); scene.updateMatrixWorld(); if (dirtyLists) { rebuild(); pair?.touch(); } watchLight(); if (stale && !self.source) { first = true; stale = false; } setCamera(); moved = cull() || late; late = false; if (gate?.step(onTop, shade)) { moved = true; pair?.touch(); }
     if (short && !direct) { exposure.calm = still > 60; exposure.fetch(); } if (pending.length) readTimers(); submit(); gate?.after();
     if (self.source) { stale ||= first || !still; first = false; } else { prevVP.copy(curVP); first = redone = again; again = false; } // a finished picture was shown: the history stays as it is, unless camera, light or objects have moved meanwhile
-    frameNo++; stats.cpu += (performance.now() - t0 - stats.cpu) * .1; stats.draws = renderer.info.render.calls; stats.tris = renderer.info.render.triangles; stats.still = still; stats.scale = scale; if (still === 40 || still === 44) ahead(still - 40);
+    frameNo++; busy = performance.now() - t0; stats.cpu += (busy - stats.cpu) * .1; stats.draws = renderer.info.render.calls; stats.tris = renderer.info.render.triangles; stats.still = still; stats.scale = scale; if (still === 40 || still === 44) ahead(still - 40);
   }
   /** Only the sky and what stands far away (userData.far), as bright as it is, from the camera as it is now with an offset in pixels: the view behind a picture that is made elsewhere (src/gpu). Drawn into targets.hdr, which the next
    *  frame overwrites; the history, the exposure and the count of frames at rest do not notice. Returns the texture, in linear kilonits */
@@ -373,7 +379,7 @@ export async function create(ctx) {
     distant = true; try { submit(); } finally { distant = false; } return T.hdr.texture;
   }
   function resize(w, h) { w = Math.max(8, Math.round(w)); h = Math.max(8, Math.round(h)); if (w === outW && h === outH && scale) return; outW = w; outH = h; scale = direct ? 1 : quantScale(ctx.renderScale || 1); outputs(); first = true; }
-  canvas.addEventListener('webglcontextlost', () => { freeTargets(); for (const m of [gtao, taa, bloom, exposure, local, signGlow]) m.lost(); gate?.lost(); }); // drop everything now, while deleting is still legal
+  canvas.addEventListener('webglcontextlost', () => { freeTargets(); for (const m of [gtao, taa, bloom, exposure, local, signGlow]) m.lost(); gate?.lost(); pair?.lost(); }); // drop everything now, while deleting is still legal
   canvas.addEventListener('webglcontextrestored', () => { gl.getExtension('EXT_clip_control'); gl.getExtension('EXT_color_buffer_float'); shadows.restore(); if (outW) outputs(); first = true; dirtyLists = true; });
   resize(renderer.domElement.width, renderer.domElement.height);
   { const lr = params?.get('local')?.split(',').map(Number); if (lr) local.fixed = [lr[0] || 0, lr[1] ?? lr[0] ?? 0]; } // ?local=shadows,highlights in stops, 0 = off
@@ -385,11 +391,12 @@ export async function create(ctx) {
     /** picture to show in place of the resolved one, read right after the hook afterTAA: { texture, textures: [texture, targets.output.textures[1]] (the second carries the glare of thin lamps), width, height } in linear kilonits, in the size of targets.output, which stays untouched as the history */ over: null, /** true: render() does nothing, the canvas keeps its picture */ hold: false, far,
     targets: T, resize, render, stats, gfx, shadows, gtao, taa, bloom, exposure, local, grade, signGlow, views: VIEWS, /** shows a debug view, for good or for a number of frames */ setView(name, frames = Infinity) { viewId = Math.max(0, VIEWS.indexOf(name || '')); viewLeft = frames; }, history: { reset() { first = true; still = 0; }, /** what is seen has changed a little; keep: frames that the old picture still counts for, where it would stay behind as a ghost (lamps of another room in the panes) */ soften(keep = 1e3) { still = 0; cap = Math.min(cap, keep); } },
     /** true: the prepass also fills targets.gloss (rtfx.js) */ get gloss() { return gloss; }, set gloss(v) { v = !!v && halfFloat; if (v !== gloss) { gloss = v; scale = -1; } },
+    /** phones with WebGL: full and quick pictures, see quick.js */ pair,
     /** phones and Macs: makes shaders ahead of time (prepare) and keeps count, see gate.js; null on other computers */ gate, /** things in the view that wait for their shaders */ get waiting() { return gate ? gate.stats.waiting : 0; },
     /** computers: programs ahead of their first use, see above */ ahead: request, go, get making() { return early?.making || 0; },
     lens, get focus() { return lensN ? focus : null; }, collect() { dirtyLists = true; }, invalidateShadows(sphere) { shadows.invalidate(sphere); still = 0; },
     addPass(stage, fn) { if (!hooks[stage]) throw new Error('unknown pipeline stage ' + stage); hooks[stage].push(fn); return () => { const i = hooks[stage].indexOf(fn); if (i >= 0) hooks[stage].splice(i, 1); }; },
-    dispose() { freeTargets(); shadows.dispose(); },
+    dispose() { freeTargets(); shadows.dispose(); pair?.dispose(); },
   };
   return self;
 }

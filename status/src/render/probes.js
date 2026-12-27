@@ -9,13 +9,13 @@ import * as THREE from 'three';
 import { G } from './globals.js';
 import { createBakeLoader } from './bake_codec.js';
 import { createStripLoader } from './bake_strips.js';
-const BASE = 'assets/bake/', SHEET = 512, LEVELS = 7, BOXES = 48, /** … of them for the ground floor */ GROUND = 32, /** texels of the table: one per storey, then the ground floor, then the storey that is visited */ PART = [2, 226, 1000];
+const BASE = 'assets/bake/', SHEET = 512, LEVELS = 7, /** rooms beside the offices that a storey may have: ground floor, others */ COMMON = [32, 16], /** texels of the table: one per storey, then the ground floor, then the storey that is visited */ PART = [2, 226, 1000];
 /** lines of 8 texels in the material table: per storey two texels per room, one per office, four per probe */ export const PROBE_LINES = 125;
 /** uniforms, always there: without pictures no storey has a number */
-export const probeUniforms = () => { const t = new THREE.ExternalTexture(null); t.isDataArrayTexture = true; return { uProbeTex: { value: t }, uProbeSet: { value: new Float32Array(8).fill(-1) }, uProbeBox: { value: new Float32Array(BOXES * 4) } }; };
+export const probeUniforms = () => { const t = new THREE.ExternalTexture(null); t.isDataArrayTexture = true; return { uProbeTex: { value: t }, uProbeSet: { value: new Float32Array(8).fill(-1) } }; };
 
-/** table: Float32Array of PROBE_LINES lines, sent(): it has changed, usual(i): office i has the layout of the light maps */
-export function createProbes(ctx, U, table, sent, usual) {
+/** table: Float32Array of PROBE_LINES lines, sent(): it has changed, usual(i): office i has the layout of the light maps, plan: plans.js, which room a place is in */
+export function createProbes(ctx, U, table, sent, usual, plan_) {
   const { assets, renderer } = ctx, gl = renderer.getContext(), T = gl.TEXTURE_2D_ARRAY, ids = ctx.levels.levels.map(l => l.id), slots = [{ level: -1, list: [] }, { level: -1, list: [] }]; let sizes = null, tex = null, loader = null, line = null, want = -1, sig = '', dead = false;
   const plan = l => { const id = ctx.levels.levels[l]?.plan || ids[l]; return sizes?.[ids[l]] ? ids[l] : sizes?.[id] ? id : null; }, bind = () => { renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(T, tex); };
   /** where a level of a layer lies in the file (rt-bake probes, home): picture, x, y */
@@ -31,12 +31,12 @@ export function createProbes(ctx, U, table, sent, usual) {
     for (const q of slots) for (const [p, at] of q.list) { const o = (at + 3) * 4; for (let c = 0; c < 3; c++) { let v = 0; for (let i = 0; i < 12; i++) v += w[i * 3 + c] * p.day[i]; table[o + c] = v * p.tone[c] * p.top; } table[o + 3] = p.top; } sent();
   }
   function show(slot, l) {
-    const q = slots[slot], S = q.table, boxes = slot ? GROUND : 0, small = (a, b) => a.area - b.area, common = S.rooms.filter(r => r.office === null).sort(small).slice(slot ? GROUND - BOXES : -GROUND), own = (ctx.offices || []).filter(o => o.level === ids[l]), first = own.length ? Math.min(...own.map(o => o.index)) : 0, n = own.length ? Math.max(...own.map(o => o.index)) - first + 1 : 0; let at = PART[slot] + common.length * 2;
+    const q = slots[slot], S = q.table, small = (a, b) => a.area - b.area, common = S.rooms.filter(r => r.office === null).sort(small).slice(-COMMON[slot]), own = (ctx.offices || []).filter(o => o.level === ids[l]), first = own.length ? Math.min(...own.map(o => o.index)) : 0, n = own.length ? Math.max(...own.map(o => o.index)) - first + 1 : 0; let at = PART[slot] + common.length * 2;
     const take = k => { const a = at; at += k; if (at > PART[slot + 1]) throw new Error('no room in the table'); return a; }, list = take(n), pics = take(S.probes.length * 4), box = r => [r.box[0], -r.box[3], r.box[2], -r.box[1]], put = (r, k) => table.set([...box(r), pics + r.probes[0] * 4, r.probes[1], r.h || 3, 0], k * 4); q.list = [];
     S.probes.forEach((p, i) => { const k = pics + i * 4; table.set([p.at[0], p.at[2], -p.at[1], -2 * Math.log2(S.sharp) + Math.log2(p.size / 128), p.px[0] + q.layer, p.px[1] / 256, p.px[2] / 256, p.size / 256, (p.far[0] + q.layer) * 4 + p.far[3], p.far[1] / 256, p.far[2] / 256, (p.open ? 1 : -1) * p.size / 512], k * 4); q.list.push([p, k]); });
-    common.forEach((r, i) => { put(r, PART[slot] + i * 2); const b = box(r); U.uProbeBox.value.set([b[0] - .15, b[1] - .15, b[2] + .15, b[3] + .15], (boxes + i) * 4); });
-    table.set([first, n, list, 0], slot * 4); for (let i = 0; i < n; i++) { const o = own.find(o => o.index === first + i), rooms = o && usual(o.index) ? S.rooms.filter(r => r.office !== null && String(r.office) === String(o.no)).sort(small).slice(0, 24) : [], a = take(rooms.length * 2); rooms.forEach((r, k) => put(r, a + k * 2)); table.set([a, rooms.length, 0, 0], (list + i) * 4); }
-    q.level = l; shine(); U.uProbeSet.value.set([l, boxes, common.length, PART[slot]], slot * 4); ctx.pipeline?.history?.soften?.();
+    const room = (r, at) => ({ box: r.box, at, pics: Array.from({ length: r.probes[1] }, (_, i) => { const j = r.probes[0] + i, { at: p } = S.probes[j]; return [pics + j * 4, p[0], p[1]]; }) }), offices = [], halls = common.map((r, i) => { const at = PART[slot] + i * 2; put(r, at); return room(r, at); });
+    table.set([first, n, list, 0], slot * 4); for (let i = 0; i < n; i++) { const o = own.find(o => o.index === first + i), rooms = o && usual(o.index) ? S.rooms.filter(r => r.office !== null && String(r.office) === String(o.no)).sort(small).slice(0, 24) : [], a = take(rooms.length * 2); rooms.forEach((r, k) => put(r, a + k * 2)); table.set([a, rooms.length, 0, 0], (list + i) * 4); if (o?.poly?.length > 2) offices.push({ poly: o.poly, rooms: rooms.map((r, k) => room(r, a + k * 2)) }); }
+    plan_.rooms(slot, offices, halls); q.level = l; shine(); U.uProbeSet.value.set([l, 0, common.length, PART[slot]], slot * 4); ctx.pipeline?.history?.soften?.();
   }
   /** nothing under way for .6 s, 12 s at most: the furniture of a storey first */
   const calm = async ok => { const end = performance.now() + 12e3; for (let still = 0; still < 3 && ok() && performance.now() < end;) { await new Promise(f => setTimeout(f, 200)); still = assets.waiting?.length ? 0 : still + 1; } return ok(); };

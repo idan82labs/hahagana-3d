@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { COMMON } from './glsl/common.glsl.js';
-import { lean } from '../core/quality.js';
+import { lean, direct } from '../core/quality.js';
 
 // Phones keep the depth in 16 bits (19 instead of 38 MB): one step is then up to 8 mm along the light, and the surface that asks stands off by that much more
 const STEP = lean ? 1.2e-5 : 0;
@@ -102,6 +102,11 @@ export function fitSlice(view, n, f, c) {
   c.copy(view.eye).addScaledVector(view.axis, s); return Math.hypot(a * d + view.hx * f, b * d + view.hy * f, d);
 }
 
+/** phones: the last map but one always shows the house, so whatever the view does its shadows are there. CALM: ms between two maps that are drawn anew while the view moves */
+const HOUSE = { center: new THREE.Vector3(35.5, 22, -19.5), radius: 52 }, CALM = 120;
+/** how many slices of the view have maps of their own, and how far the fixed ones begin */
+export const slicesOf = (count, zone) => (direct && count > 2 ? [count - 1, HOUSE.radius] : [count, zone.radius]);
+
 /** gfx = the helper object of pipeline.js; opts.zone = {center: Vector3, radius} hero zone covered by the last cascade */
 export function createShadows(gfx, opts = {}) {
   const { renderer, gl } = gfx;
@@ -140,7 +145,7 @@ export function createShadows(gfx, opts = {}) {
     gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, on ? gl.LINEAR : gl.NEAREST); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, on ? gl.LINEAR : gl.NEAREST);
   }
 
-  const stale = []; let clock = 0;
+  const stale = []; let clock = 0, drew = -1e9;
   const S = {
     get size() { return size; }, get count() { return count; }, zone, cams, state, enabled: true, /** cascades refreshed per frame while the sun or the scene keeps changing (invalid ones are always drawn) */ budget: 1, /** true while a refresh is still outstanding */ pending: false, /** redraws per cascade with sub-texel offsets while the view rests: the accumulated picture gets shadow edges without texel steps */ refine: 8,
     /** metres of light-axis range that must be covered (union of all casters); set by the pipeline on collect() */
@@ -149,22 +154,27 @@ export function createShadows(gfx, opts = {}) {
     restore() { allocate(size, count, true); },
     invalidate(sphere) { for (const q of state) if (!sphere || !q.valid || overlaps(q, sphere)) q.dirty = true; },
     /** choose the boxes for this view, return the list of cascades that must be redrawn (writes into `out`, no allocation); still = number of frames the view has been at rest */
-    plan(view, sunDir, out, still = 0) {
-      out.length = 0; if (!count || !S.enabled) return out;
+    plan(view, sunDir, out, still = 0, fast = false) {
+      out.length = 0; if (!count || !S.enabled) return out; const now = performance.now(); let next = -1;
       const up = sunDir.y > -.02; // moonlight and sun both light the scene from above the horizon
       if (!up) { for (let i = 0; i < 4; i++) { G.uShadowBox.value[i].z = 0; state[i].valid = false; } G.uShadowCount.value = 0; return out; }
       G.uShadowCount.value = count; S.pending = false; stale.length = 0;
       for (let i = 0; i < count; i++) {
-        const q = state[i], last = i === count - 1; let r;
-        if (last) { r = zone.radius; _c.copy(zone.center); } else { // bounding sphere of a view-depth slice, with a guard band so small camera moves cost nothing
+        const q = state[i], last = i === count - 1, fixed = last || (direct && count > 2 && i === count - 2); let r;
+        if (last) { r = zone.radius; _c.copy(zone.center); } else if (fixed) { r = HOUSE.radius; _c.copy(HOUSE.center); } else { // bounding sphere of a view-depth slice, with a guard band so small camera moves cost nothing
           const n0 = i ? view.ends[i - 1] : view.first, f0 = view.ends[i]; r = quant(Math.min(fitSlice(view, n0, f0, _c) * GUARD, zone.radius * .9), q.r);
+          if (direct && count > 2 && r > HOUSE.radius * .75) { q.valid = false; G.uShadowBox.value[i].z = 0; continue; } // from afar the map of the house is finer
         }
         const moved = q.sun.distanceToSquared(sunDir) > 1e-8;
         // light basis of this cascade; reuse the old one while the sun is unchanged
         _z.copy(sunDir).normalize(); _x.set(0, 1, 0).cross(_z); if (_x.lengthSq() < 1e-4) _x.set(1, 0, 0); _x.normalize(); _y.copy(_z).cross(_x);
         q.nx = _c.dot(_x); q.ny = _c.dot(_y); q.nr = r; const drift = Math.max(Math.abs(q.nx - q.cx), Math.abs(q.ny - q.cy)) > r * .18 || r !== q.r; // the view has left the guard band
+        if (direct) { // phones: a map that covers its place stays, wherever the view goes; what it does not cover is found in a coarser one. Near ones follow when the view rests, one per picture
+          if (!q.valid && fixed) place(i, sunDir, out); else if (q.valid && (moved || q.dirty)) stale.push(i); else if ((!q.valid || drift) && !fast) { if (next < 0 && !out.length) next = i; else S.pending = true; } continue; }
         if (!q.valid || (drift && !moved)) place(i, sunDir, out); else if (moved || q.dirty) stale.push(i);
       }
+      if (next >= 0) { if (out.length) S.pending = true; else place(next, sunDir, out); }
+      if (direct && stale.length && (out.length || (fast && now - drew < CALM))) { S.pending = true; stale.length = 0; } if (direct && (stale.length || out.length)) drew = now;
       if (stale.length) { stale.sort((a, b) => state[a].age - state[b].age || a - b); const n = gfx.ctx.deterministic ? 4 : S.budget; for (let k = 0; k < stale.length; k++) if (k < n) place(stale[k], sunDir, out); else S.pending = true; }
       const dense = S.refine * count, s = still - 3, late = dense + (s - dense) / 4; // one per frame, then one every fourth until the average of the picture is full: the last offset alone would bring half of the steps back
       if (!out.length && s >= 0 && (s < dense || (still < 130 && Number.isInteger(late)))) { const j = s < dense ? s : late, i = j % count, k = 1 + Math.floor(j / count); place(i, sunDir, out, halton(k, 2) - .5, halton(k, 3) - .5); }

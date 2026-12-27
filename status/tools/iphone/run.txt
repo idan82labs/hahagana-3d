@@ -1,7 +1,5 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 46, 27 December 2026, release r40: sudden movements. How long does every picture take while somebody flicks, pinches and jumps from room to room, and what is it that takes long: calls, corners or pixels?
+# round 47, 27 December 2026, on the way to release r41: a quick picture for the moving view (render/quick.js). What do both pictures cost, and how do the sudden movements of round 46 come out with it?
+full and quick picture, lobby and dusk | less=1&wg=0&views=lobby,dusk | --mac --spy jpeg.js,pair.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
+full and quick picture, day and storey | less=1&wg=0&views=day,storey,office | --mac --spy jpeg.js,pair.js --walk walk_none.json --seconds 560 --limit 560 | macos-26
 sudden movements, Safari | less=1&wg=0&size=402x874x3 | --mac --spy jpeg.js,whip.js --walk walk_none.json --seconds 640 --limit 640 | macos-26
-sudden movements, simulated iPhone | less=1 | --spy sim.js,jpeg.js,whip.js --walk walk_none.json --seconds 760 --limit 760 | macos-26
-what a picture costs, outside | less=1&wg=0&views=dusk,day | --mac --spy jpeg.js,cost.js --walk walk_none.json --seconds 640 --limit 640 | macos-26
-what a picture costs, storey and office | less=1&wg=0&views=storey,office | --mac --spy jpeg.js,cost.js --walk walk_none.json --seconds 640 --limit 640 | macos-26
-what a picture costs, lobby | less=1&wg=0&views=lobby | --mac --spy jpeg.js,cost.js --walk walk_none.json --seconds 500 --limit 500 | macos-26
