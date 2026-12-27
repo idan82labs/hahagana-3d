@@ -2,7 +2,7 @@
 // loops that they stand in for
 import fs from 'node:fs'; import { registerHooks } from 'node:module'; import { pathToFileURL } from 'node:url';
 const three = pathToFileURL(new URL('../../../../vendor/three/build/three.module.js', import.meta.url).pathname).href; registerHooks({ resolve: (s, c, next) => (s === 'three' ? { url: three, shortCircuit: true } : next(s, c)) });
-const { createGovernor, createMotion, STEPS } = await import('../quick.js'), P = await import('../plans.js'), { GLASS_LINE } = await import('../glsl/uber_light.glsl.js');
+const { createGovernor, createMotion, createPatience, STEPS } = await import('../quick.js'), P = await import('../plans.js'), { GLASS_LINE } = await import('../glsl/uber_light.glsl.js');
 let bad = 0; const ok = (c, s) => { console.log(`${c ? 'ok ' : 'BAD'} ${s}`); if (!c) bad++; };
 
 // ---------------------------------------------------------------- pixels. cost(scale): ms of the card; the screen shows pictures at its refreshes only
@@ -15,10 +15,17 @@ const run = (G, show, n, js = 1) => { let s = G.scale, slow = 0, t = 0; const at
 { const G = createGovernor(); G.begin('in'); const s0 = G.scale; for (let i = 0; i < 60; i++) G.take(33.3, 30); ok(G.scale === s0, 'our own code is slow: the pixels stay'); for (let i = 0; i < 30; i++) G.take(i % 7 ? 16.7 : 60, 1); ok(G.scale >= s0, 'single long pictures do not count'); }
 { const G = createGovernor(); G.begin('in'); run(G, phone(s => 2 + 50 * s * s), 100); const s = G.scale; G.begin('out'); ok(G.scale === STEPS[0] && s < .72, 'every kind of place has its own'); G.begin('in'); ok(G.scale === s, 'and keeps it'); }
 
+{ const G = createGovernor(); G.begin('in'); for (let i = 0; i < 40; i++) G.take(40, 1, true); const s = G.scale; run(G, phone(s => 1 + 6 * s * s), 200); ok(s === STEPS.at(-1) && G.scale === STEPS[0], 'while something arrives there may be fewer pixels, afterwards they come back at once'); }
+
+// ---------------------------------------------------------------- slow movements keep the full picture where the phone keeps up
+{ let t = 0; const P = createPatience({ clock: () => t }), go = (dt, n, ...more) => { P.begin(); for (let i = 0; i < n; i++) { t += dt; P.take('in', dt, 2, ...more); } };
+  go(16.7, 300); ok(P.has('in'), 'a slow movement at 60 pictures stays sharp'); go(33.3, 7); ok(P.has('in'), '… and a few late pictures do not count'); go(33.3, 9); ok(!P.has('in') && P.has('out'), 'at 30 it is drawn quickly from then on, elsewhere it is not');
+  t += 20500; ok(P.has('in'), 'after 20 s it is tried again'); go(33.3, 9); t += 20500; ok(!P.has('in'), '… and then stays quick for longer'); t += 20500; ok(P.has('in'), '… for 40 s'); go(33.3, 40, false, true); ok(P.has('in'), 'low power mode, 30 pictures at the most: fine as it is'); go(45, 9, true); ok(P.has('in'), 'not the fault of the pixels when something arrives'); }
+
 // ---------------------------------------------------------------- movement
 const cam = (yaw = 0, x = 0) => { const c = Math.cos(yaw), s = Math.sin(yaw), M = new Float64Array(16); M[0] = c; M[2] = -s; M[5] = 1; M[8] = s; M[10] = c; M[12] = x; M[15] = 1; return { matrixWorld: { elements: M }, projectionMatrix: { elements: Object.assign(new Float64Array(16), { 0: 3, 5: 1.4 }) }, updateMatrixWorld() {} }; };
 { let t = 0; const m = createMotion({ clock: () => t }), go = (n, w, dt = 16.7) => { let first = -1; for (let i = 0; i < n; i++) { t += dt; yaw += w * dt / 1000; m.look(cam(yaw), 10); if (m.fast && first < 0) first = i; } return first; }; let yaw = 0;
-  go(20, 0); ok(!m.fast && m.rest > 250, 'rest'); ok(go(10, .015) < 0, 'a slow turn is no reason for less'); ok(go(5, 2) === 0, 'a flick counts from its first picture on'); ok(go(3, .001) < 0 || m.fast, 'it does not end at once'); go(6, 0); ok(!m.fast, 'but within a tenth of a second'); go(1, 60); ok(!m.fast, 'a cut is no movement');
+  go(20, 0); ok(!m.fast && m.rest > 250, 'rest'); ok(go(10, .015) < 0, 'a slow turn is no reason for less'); ok(go(5, 2) === 0, 'a flick counts from its first picture on'); ok(go(3, .001) < 0 || m.fast, 'it does not end at once'); go(6, 0); ok(!m.fast, 'but within a tenth of a second'); go(1, 60); ok(!m.fast, 'a cut is no movement'); go(20, 0); go(10, .15); ok(m.fast && !m.sudden, 'a slow drag moves, but not suddenly'); go(2, 1); go(10, .15); ok(m.sudden, 'a flick in between counts until the view rests'); go(8, 0); ok(!m.fast && !m.sudden, 'then it is over');
   go(20, 0); for (let i = 0; i < 30; i++) { m.drag(); go(1, 0, 16.7); } ok(!m.fast, 'the hour is dragged and the phone keeps up: full'); for (let i = 0; i < 10; i++) { m.drag(); go(1, 0, 40); } ok(m.fast, '… it does not: quick'); for (let i = 0; i < 30; i++) { m.drag(); go(1, 0, 16.7); } ok(m.fast, '… and stays so until it is let go'); go(30, 0); ok(!m.fast, 'then full again'); }
 
 // ---------------------------------------------------------------- tables

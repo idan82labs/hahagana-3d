@@ -192,7 +192,7 @@ export async function create(ctx) {
     if (dead || !ctl) return; if (det) { apply(0); return; } dt = Math.min(dt, .1); const ax = input.axes(), move = ax.ax || ax.ay || ax.wx || ax.wy || ax.q || ax.z; if (move && idle()) release(); if (want && !riding) depart();
     if (riding) { if (ctl === walk && !trip) walk.update(dt, { ax: 0, ay: 0, wx: 0, wy: 0, q: 0, z: 0, run: 0 }, view); } else if (trip) fly(dt); else if (player.on) { player.update(dt); passDoors(); }
     else if (ctl === orbit) { if (move) orbit.keys(ax, dt); if (recentre && !hold && !--recentre) gather(); orbit.spin(spinning && !still() && input.idle > 12 && !input.busy ? 3 * D2R : 0); orbit.update(dt, view); }
-    else ctl.update(dt, ax, view); if (mode === 'walk' && ctl === walk && walk.walker && !trip) stairs(); apply(dt); hover(); if (!det && !trip && !player.on && (mode === 'walk' || mode === 'office')) world.lv[ctl === walk ? walk.level?.id : inside()?.id]?.warm(1); if ((beat += dt) > .15) { beat = 0; where(); }
+    else ctl.update(dt, ax, view); if (mode === 'walk' && ctl === walk && walk.walker && !trip) stairs(); apply(dt); hover(); if (!det && !trip && !player.on && !ctx.motion?.sudden && (mode === 'walk' || mode === 'office')) world.lv[ctl === walk ? walk.level?.id : inside()?.id]?.warm(1); if ((beat += dt) > .15) { beat = 0; where(); }
   }
   /** the storeys above and below are needed as soon as somebody steps on the stairs */
   function stairs() { const W = walk.walker, L = W.L; if (L.stairs.length && L.stairs.some(s => s.ok && Math.hypot(s.poly[0][0] - W.x, s.poly[0][1] - W.y) < 9)) { const i = index[L.id]; for (const k of [i - 1, i + 1]) if (world.defs[k] && !world.lv[world.defs[k].id]) world.level(world.defs[k].id); } }

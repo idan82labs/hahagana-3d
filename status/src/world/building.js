@@ -51,7 +51,7 @@ export async function create(ctx) {
     if (windows) { const R = (ctx.offices || []).filter(o => o.level === f.id && o.index > 0 && o.poly); if (R.length) for (const m of prepared.glass) if (m.geometry.attributes.aOffice) tagOffices(m.geometry, (x, y) => R.find(o => inPoly(o.poly, x, y))?.index); if (lean) for (const m of prepared.glass) slim(m.geometry, { index: !!m.geometry.userData.doors, keep: true }); /* spare() gives the arrays back after the last floor */ }
     for (const m of all) { const g = m.geometry, u = g.userData, q = { m, g, more: [] }; if (u.bays || u.coarse) { const { v } = lends(f, m); if (v) q.more.push(v); } if (u.doors) f.skin.push(q); }
     for (const m of prepared.meshes) { drawOnce(m); if (prepared.front) m.renderOrder = -1; } // the façade first: what it hides behind it costs nothing then
-    if (prepared.fine) for (const mesh of all) { mesh.userData.shadowMaterial = null; const q = { mesh, kind: prepared.fine }; f.fine.push(q); mesh.visible = showsFine(f, q); }
+    if (prepared.fine) for (const mesh of all) { mesh.userData.shadowMaterial = null; mesh.userData.fine = true /* not drawn while the view moves fast: render/quick.js */; const q = { mesh, kind: prepared.fine }; f.fine.push(q); mesh.visible = showsFine(f, q); }
     if (prepared.ends) { const q = { mesh: prepared.meshes[0], ends: prepared.ends }; f.roof.push(q); q.mesh.geometry.setDrawRange(0, riseCount(q.ends, f.slope)); }
     f.group.add(prepared.object); f.proxies.push(...prepared.proxies); pipeline?.collect?.(); tell(f, 'geometry');
   }
