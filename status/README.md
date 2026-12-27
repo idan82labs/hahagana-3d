@@ -72,22 +72,22 @@ What a picture costs on GitHub's Mac (Safari 27.2, M1, virtual, 858 × 1865 pixe
 | Open storey at noon, sun shadows drawn anew | 38 | 16 |
 | Office | 18 to 23 | 8 |
 
-| Movement (pictures a second / 95 % within, ms / longest, ms) | release 40, canvas 601 × 1306 | release 41, canvas 858 × 1865 | release 42, same canvas |
-|---|---|---|---|
-| Flicks right after the loading screen | not measured | not measured | 39 / 46 / 371 |
-| … and pinches | not measured | not measured | 49 / 36 / 40 |
-| House at dusk, flicks | 46 / 29 / 214 | 48 / 30 / 284 | 60 / 18 / 30 |
-| House at dusk, pinches | 57 / 22 / 130 | 50 / 36 / 127 | 58 / 21 / 31 |
-| From one view to the next | 44 / 31 / 93 | 43 / 40 / 60 | 48 / 33 / 65 |
-| A storey is opened | 37 / 41 / 166 | 48 / 37 / 136 | 55 / 28 / 48 |
-| Three storeys in a hurry | 45 / 30 / 46 | 45 / 40 / 81 | 54 / 26 / 103 |
-| Into an office | 43 / 34 / 58 | 48 / 39 / 92 | 50 / 36 / 70 |
-| Whipping round in an office | 38 / 33 / 42 | 59 / 19 / 40 | 59 / 18 / 60 |
-| Into the lobby | 28 / 50 / 58 | 53 / 35 / 108 | 51 / 26 / 122 |
-| Whipping round in the lobby | 32 / 48 / 100 | 58 / 20 / 70 | 58 / 20 / 73 |
-| House at noon, flicks | 32 / 53 / 90 | 57 / 24 / 38 | 59 / 19 / 37 |
-| House at noon, pinches | 38 / 47 / 90 | 59 / 20 / 26 | 60 / 19 / 22 |
-| The hour is dragged | 29 / 73 / 96 | 54 / 32 / 49 | 57 / 26 / 36 |
+| Movement (pictures a second / 95 % within, ms / longest, ms) | release 40, canvas 601 × 1306 | release 41, canvas 858 × 1865 | release 42, same canvas | release 43, same canvas |
+|---|---|---|---|---|
+| Flicks right after the loading screen | not measured | not measured | 39 / 46 / 371 | 51 / 33 / 70 |
+| … and pinches | not measured | not measured | 49 / 36 / 40 | 58 / 21 / 25 |
+| House at dusk, flicks | 46 / 29 / 214 | 48 / 30 / 284 | 60 / 18 / 30 | 60 / 18 / 34 |
+| House at dusk, pinches | 57 / 22 / 130 | 50 / 36 / 127 | 58 / 21 / 31 | 60 / 19 / 27 |
+| From one view to the next | 44 / 31 / 93 | 43 / 40 / 60 | 48 / 33 / 65 | 54 / 30 / 51 |
+| A storey is opened | 37 / 41 / 166 | 48 / 37 / 136 | 55 / 28 / 48 | 57 / 23 / 41 |
+| Three storeys in a hurry | 45 / 30 / 46 | 45 / 40 / 81 | 54 / 26 / 103 | 58 / 25 / 35 |
+| Into an office | 43 / 34 / 58 | 48 / 39 / 92 | 50 / 36 / 70 | 51 / 35 / 82 |
+| Whipping round in an office | 38 / 33 / 42 | 59 / 19 / 40 | 59 / 18 / 60 | 58 / 20 / 34 |
+| Into the lobby | 28 / 50 / 58 | 53 / 35 / 108 | 51 / 26 / 122 | 53 / 25 / 49 |
+| Whipping round in the lobby | 32 / 48 / 100 | 58 / 20 / 70 | 58 / 20 / 73 | 60 / 19 / 44 |
+| House at noon, flicks | 32 / 53 / 90 | 57 / 24 / 38 | 59 / 19 / 37 | 60 / 19 / 27 |
+| House at noon, pinches | 38 / 47 / 90 | 59 / 20 / 26 | 60 / 19 / 22 | 60 / 19 / 20 |
+| The hour is dragged | 29 / 73 / 96 | 54 / 32 / 49 | 57 / 26 / 36 | 57 / 25 / 27 |
 
 One run each, on machines that are not equally fast from one hour to the next: a few pictures more or less mean nothing. The longest single picture of a movement is nearly always the first full one after a flight.
 
