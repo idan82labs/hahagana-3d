@@ -75,6 +75,8 @@
       hours: () => phase('the hour is dragged', async () => { for (let i = 0; i <= 40; i++) { c.store.set({ time: 12.65 + i * .17 }); await nap(30); } }, 1500),
     };
     say('ready', { seconds: r1(now() / 1000), start: window.__START, canvas: `${el.width}x${el.height}`, window: `${W()}x${H()}@${devicePixelRatio}`, rung: c.ladder?.rung?.id, card: (g => { const e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER); })(c.renderer.getContext()), page: location.search });
+    // what a visitor does first: a finger on the glass as soon as the loading screen goes, while files are still arriving
+    if (Q.has('early')) { await phase('right after the loading screen, flicks', () => turns(10)); await phase('… and quick pinches', async () => { await pinch(3.2); await pinch(1 / 3.4); }); c.nav.goShot('dusk_corner'); await nap(1500); }
     say('… all there after', await quiet()); for (let i = 0; i < +(Q.get('again') || 1); i++) for (const [k, f] of Object.entries(P)) if (!only || only.includes(k)) try { await f(); } catch (e) { say(`FAILED ${k}`, String(e.stack || e).slice(0, 700)); }
     step = 'end'; say('problems', (window.__PROBLEMS || []).slice(0, 6).map(p => p.slice(0, 300))); say('rung at the end', c.ladder?.rung?.id); say('END', 1); window.__DONE = true;
   } catch (e) { say('FAILED', String(e.stack || e).slice(0, 900)); say('END', 1); window.__DONE = true; } });

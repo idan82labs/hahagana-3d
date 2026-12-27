@@ -51,17 +51,17 @@ export function createPatience({ clock = () => performance.now(), most = 19.5, s
 
 /** Does the picture move, and how fast? height: of the canvas in pixels; begins, ends: heights per second. A drag of the hour counts as well when the pictures of it come late */
 export function createMotion({ clock = () => performance.now(), begins = .024, ends = .0065, sudden = .3, eases = .045, calm = 80 } = {}) {
-  const pose = new Float64Array(10); let t0 = -1e9, last = 0 /* when it moved last at all */, slow = 0 /* since when it has been slow */, soft = 0 /* … and since when it only glides on after a sudden movement */, dragged = -1e9, late = 0, heavy = false, ride = 0 /* a flight: 1 it has only just begun and is still slow, 2 it has been fast */, known = false, sum = 0, n = 0;
+  const pose = new Float64Array(10); let t0 = -1e9, last = 0 /* when it moved last at all */, slow = 0 /* since when it has been slow */, soft = 0 /* … and since when it only glides on after a sudden movement */, dragged = -1e9, late = 0, heavy = false, ride = false /* a flight is under way */, known = false, sum = 0, n = 0;
   const m = {
     /** it moves */ fast: false, /** … and was fast at some time since it began, or the hour is dragged and that is slow */ sudden: false, /** it was sudden, and only glides on slowly: about a pixel per picture, the eye can follow that */ eased: false, /** ms since the picture last moved */ rest: 1e9, /** heights per second */ speed: 0, /** ms between the last two pictures */ dt: 0, /** pictures a second in the last movements, 0 = there was none yet */ fps: 0, /** how much may be left out of the picture: 0 nothing, 1 it moves fast, 2 … and the phone does not keep up */ thrift: 0,
     /** the hour is being moved */ drag() { dragged = clock(); }, get dragging() { return clock() - dragged < 200; },
-    /** a flight begins (it will be fast in a moment: quick pictures from the first one on) or is over */ ride(on) { ride = on ? 1 : 0; },
+    /** a flight begins: quick pictures from the first one on, also while it is still slow or slow again in between. false: it only glides to its end, or it is over */ ride(on) { ride = on; },
     /** once per picture, before it is drawn. far: metres to what is looked at */
     look(cam, far) {
       const t = clock(), M = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, now = [M[8], M[9], M[10], M[12], M[13], M[14], P[5], P[0], P[8], P[9]], d = now.map((x, i) => x - pose[i]), dt = m.dt = Math.min(250, Math.max(4, t - t0)); pose.set(now); t0 = t;
       let px = known ? (Math.hypot(d[0], d[1], d[2]) + Math.hypot(d[3], d[4], d[5]) / Math.max(1, far) + Math.abs(d[6] / P[5]) + Math.abs(d[7] / P[0])) * P[5] * .5 + (Math.abs(d[8]) * P[5] / P[0] + Math.abs(d[9])) * .5 : 0; if (px > .6) px = 0; /* another view altogether: a cut */ known = true; const on = m.fast && m.speed > 0; m.speed = px * 1000 / dt; if (on && m.speed > 0) { sum += dt; n++; if (n >= 12) m.fps = n * 1000 / sum; if (n > 120) { sum *= .5; n *= .5; } }
       if (m.speed > .001 || m.dragging) last = t; m.rest = t - last; if (!m.dragging) { late = 0; heavy = false; } else if (!heavy) { late = dt > 24 ? late + 1 : Math.max(0, late - .25); heavy = late > 3; } // once it is too slow it stays quick until the hour is let go
-      if (ride === 1 && m.speed > eases) ride = 2; const off = heavy || ride === 1; if (m.speed > begins || off) { m.fast = true; slow = 0; if (m.speed > sudden || off) { m.sudden = true; m.eased = false; } } else if (m.fast && m.speed < ends) { slow ||= t; if (t - slow >= calm) m.fast = m.sudden = m.eased = false; } else slow = 0;
+      const off = heavy || ride; if (m.speed > begins || off) { m.fast = true; slow = 0; if (m.speed > sudden || off) { m.sudden = true; m.eased = false; } } else if (m.fast && m.speed < ends) { slow ||= t; if (t - slow >= calm) m.fast = m.sudden = m.eased = false; } else slow = 0;
       if (m.sudden && m.speed < eases && !off) { soft ||= t; if (t - soft >= 50) { m.sudden = false; m.eased = true; } } else soft = 0; return m;
     },
   };

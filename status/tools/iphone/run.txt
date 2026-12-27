@@ -1,5 +1,3 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 55, 27 December 2026: the four long pictures come with the first look from above, at noon as well as at dusk, and never again. Now that look is taken behind the loading screen (core/rehearsal.js)
-rehearsed, flicks twice | less=1&wg=0&size=402x874x3&all=1&parts=rest,flick,twice | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
-not rehearsed, standing up there first | less=1&wg=0&size=402x874x3&all=1&rehearse=0&parts=rest,first,flick | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
-rehearsed, the whole way | less=1&wg=0&size=402x874x3&all=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+# round 56, 27 December 2026: a finger on the glass as soon as the loading screen goes, while files still arrive (early=1), then the whole way with flights that stay quick from their first picture until they slow down at the end
+from the first second on, the whole way | less=1&wg=0&size=402x874x3&all=1&early=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15

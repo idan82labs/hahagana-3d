@@ -75,7 +75,7 @@ export async function create(ctx) {
   async function jump(w) { const { to, o } = w, my = ++seq; riding = true; await overlay.veil(true, 240); if (my !== seq || dead) { riding = false; overlay.veil(false, 200); w.done(false); return; } Object.assign(view, to); setLens(o.lens || AUTO); for (const k in vel) vel[k] = 0; ctx.pipeline?.history?.reset?.(); o.mid?.(); o.arrive?.(); riding = false; await settled(1500); overlay.veil(false, 420); w.done(true); }
   const settled = async max => { const t = performance.now(); await new Promise(r => setTimeout(r, 90)); while (ctx.assets?.pending > 0 && performance.now() - t < max) await new Promise(r => setTimeout(r, 60)); };
   function fly(dt) {
-    const t = trip, f = t.flight, end = f.step(dt, view); t.t += dt; const p = f.t / f.dur; push(t.carry, t.t, 1 - p, view); view.focus = null; lensS.x = lensS.g = smooth(.08, .94, p); t.o.tick?.(p); passDoors();
+    const t = trip, f = t.flight, end = f.step(dt, view); t.t += dt; const p = f.t / f.dur; push(t.carry, t.t, 1 - p, view); view.focus = null; lensS.x = lensS.g = smooth(.08, .94, p); t.o.tick?.(p); passDoors(); if (p > .8) ctx.motion?.ride(false); // from here on it only slows down
     if (end) { trip = null; ctx.motion?.ride(false); Object.assign(view, t.to); setLens(t.o.lens || AUTO); t.o.arrive?.(); emit('flight', { state: 'end', mode, level: store.get('level'), office: store.get('office') }); t.done(true); }
   }
   /** doors on the way of a flight or a tour, seen from outside too */
