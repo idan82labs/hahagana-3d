@@ -141,7 +141,7 @@ export async function create(ctx) {
         it.e12 = e[12]; it.e13 = e[13]; it.e14 = e[14]; it.e0 = e[0]; it.e5 = e[5]; it.e10 = e[10]; boundsOf(it); if (!first) { if (!it.dynamic && vis) moved = true; if (it.shadow && vis) shadows.invalidate(it.r > 0 ? _s.set(_v.set(it.x, it.y, it.z), it.r) : null); }
       }
       let seen = vis && !m.userData.unseen; if (seen && it.r >= 0) for (let i = 0; i < 6; i++) { const p = planes[i]; if (p.x * it.x + p.y * it.y + p.z * it.z + p.w < -it.r) { seen = false; break; } }
-      it.seen = seen; if (seen) { const dx = it.x - ex, dy = it.y - ey, dz = it.z - ez; it.d = it.r >= 0 ? Math.sqrt(dx * dx + dy * dy + dz * dz) : 0; m.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, m.matrixWorld); m.normalMatrix.getNormalMatrix(m.modelViewMatrix); if (gate && !gate.ok(it)) it.seen = false; }
+      it.seen = seen; if (seen) { const dx = it.x - ex, dy = it.y - ey, dz = it.z - ez; it.d = it.r >= 0 ? Math.sqrt(dx * dx + dy * dy + dz * dz) : 0; m.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, m.matrixWorld); m.normalMatrix.getNormalMatrix(m.modelViewMatrix); if (gate && !(pair?.first ? pair.lets(it) : gate.ok(it))) it.seen = false; }
     }
     return moved;
   }

@@ -1,3 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 56, 27 December 2026: a finger on the glass as soon as the loading screen goes, while files still arrive (early=1), then the whole way with flights that stay quick from their first picture until they slow down at the end
-from the first second on, the whole way | less=1&wg=0&size=402x874x3&all=1&early=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+# round 57, 27 December 2026: a visit begins with quick pictures alone (render/quick.js, first): a finger on the glass as soon as the loading screen goes, then the whole way. Twice, on two kinds of machine
+quick pictures first, the whole way | less=1&wg=0&size=402x874x3&all=1&early=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+quick pictures first, the whole way (26) | less=1&wg=0&size=402x874x3&all=1&early=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-26

@@ -61,6 +61,9 @@ export function createGate({ renderer, gl, cam, scene, at, links = 3, most = 8, 
     ok(it) { const m = it.mesh, a = m.material; if (it.gA === a && it.gV === a.version && it.gG === m.geometry && it.gD === it.depth && it.gL === life) return true; if (!Array.isArray(a) && !a.visible) return true; want.push(it); return false; },
     /** the same for what throws a shadow */
     casts(it) { if (it.gS === it.shadow && it.gH === it.mesh.geometry && it.gM === life) return true; cast.add(it); return false; },
+    /** what was drawn beside the pictures (quick.js): 0 its programs are missing, 1 it may be drawn, but for the first time (then passed() has to be told), 2 it may be drawn */
+    free(it) { const m = it.mesh, es = list(m.material).filter(q => q.visible).map(q => entry(q, m, false)); for (const e of es) { if (e.state === 1 && !linking.has(e.program)) e.state = 2; if (e.state === 2 && drawn.has(e.code)) e.state = 3; } return Math.max(0, Math.min(3, ...es.map(e => e.state)) - 1); },
+    passed(it) { const m = it.mesh; for (const q of list(m.material)) if (q.visible) { const e = entry(q, m, false); e.state = 3; drawn.add(e.code); } },
     /** once per frame, after the things in the view are known. screen(it): drawn straight into the canvas; shadow(it): its shadow has to be drawn → true when something new appears */
     step(screen, shadow) {
       const loose = soft && !S.loading, moves = loose && still(cam) < CALM, open = !loose || (looked ? !mark : taken()); if (!loose || !looked && (!moves || !(++turn % 3))) settle(); looked = false; let some = false, left = !open ? 0 : moves ? 1 : room; begun = 0; asks = !open ? 0 : moves ? 1 : Infinity; const rush = moves && sudden(); for (const it of want) it.big = size(it); want.sort((a, b) => hole(b) - hole(a) || b.big - a.big); S.waiting = S.near = S.hole = lack.length = 0;
