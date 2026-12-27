@@ -4,7 +4,7 @@ import { createStore, DEFAULTS } from './core/store.js';
 import { createAssets } from './core/assets.js';
 import { direct, lean, tight, webkit } from './core/quality.js';
 import * as guard from './core/guard.js'; import { brake } from './core/brake.js'; import { live, metal, phone, version, news } from './core/version.js';
-import { createResolution, canvasSize } from './core/resolution.js'; import { createClimb } from './core/climb.js'; import { createPace } from './core/pace.js';
+import { createResolution, canvasSize } from './core/resolution.js'; import { createClimb } from './core/climb.js'; import { createPace } from './core/pace.js'; import { rehearsal } from './core/rehearsal.js';
 import * as frames from './core/frames.js';
 import { G } from './render/globals.js';
 
@@ -75,11 +75,11 @@ async function main() {
   const otherScreen = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { resize(); otherScreen(); }, { once: true }); // browser zoom, window moved to another screen
   let settle = 0; addEventListener('resize', () => { if (!phone) return resize(); clearTimeout(settle); settle = setTimeout(resize, 200); }); /* phones: the bars of the browser slide in and out, and every size in between would make all images anew */ store.on('quality', resize); resize(); otherScreen();
   // --- loop
-  const order = () => Object.entries(ctx.modules).filter(([k]) => k !== 'pipeline'); let last = 0, n = 0, ema = 16;
+  const order = () => Object.entries(ctx.modules).filter(([k]) => k !== 'pipeline'); let last = 0, n = 0, ema = 16, eye = null; // eye: [where, looking at], a rehearsal draws from there
   const frame = (dt) => {
     G.uTime.value += dt; G.uDt.value = dt; G.uFrame.value = n++; renderer.info.reset();
     for (const [k, m] of order()) try { m.update?.(dt, ctx); } catch (e) { if (!m.__failed) { m.__failed = true; report(k + '.update', e); } }
-    camera.updateMatrixWorld(); G.uCamPos.value.copy(camera.position);
+    if (eye) { camera.position.set(...eye[0]); camera.lookAt(...eye[1]); } camera.updateMatrixWorld(); G.uCamPos.value.copy(camera.position);
     if (ctx.pipeline?.render) ctx.pipeline.render(dt, ctx); else renderer.render(scene, camera);
   };
   if (ctx.deterministic) { // reproducible screenshots: wait for assets, then a fixed number of fixed steps
@@ -105,7 +105,7 @@ async function main() {
   // The screen goes when the picture is right: the rooms have the light of the hour, and everything in the view has its shaders (phones, render/gate.js), after 20 s at the latest. With WebGPU, where the browser makes them one after the
   // other, small and distant things may still be missing, but nothing near and large; there it waits up to 45 s
   if (ctx.uiInsets) ctx.nav?.setInsets?.(ctx.uiInsets, true); // at once, not sliding into place: the picture behind the loading line (index.html) lies where the model will be
-  let shown = false; const from = performance.now(), bare = () => ctx.site?.ground === false /* the house would stand on nothing */, holes = () => bare() || ctx.materials?.lit === false || (wg ? !wg.base || ctx.pipeline?.gate?.stats.near > 0 : ctx.pipeline?.waiting > 0),
+  let shown = false, acts = null /* phones: the pictures behind the loading screen, core/rehearsal.js */; const from = performance.now(), bare = () => ctx.site?.ground === false /* the house would stand on nothing */, holes = () => bare() || ctx.materials?.lit === false || (wg ? !wg.base || ctx.pipeline?.gate?.stats.near > 0 : ctx.pipeline?.waiting > 0),
     /** may the model be shown, and why? '': not yet. Things that take too long come later, but as long as the house itself or its ground is missing its picture stays in front */ why = t => (!holes() ? 'whole' : t > 12e4 ? 'last limit' : t > (wg ? 4.5e4 : 2e4) && !bare() && !(ctx.pipeline?.gate?.stats.hole > .25) ? 'limit' : '');
   const pace = ctx.pace = !wg && (Q.has('pace') ? Q.get('pace') !== '0' : (lean || webkit) && !direct /* there the canvas itself makes the browser wait for the card */) ? createPace(renderer.getContext()) : null; // phones and Safari: only a few pictures under way
   // Phones: a view that nobody has touched for half a second gets 30 pictures a second (cars still drive), in rooms 20: a full picture of the lobby keeps the chip busy for 26 to 30 ms, and one that has become warm is slowed down to a third by iOS.
@@ -117,7 +117,9 @@ async function main() {
     const mine = !document.hidden && !ctx.photo?.busy && !ctx.pipeline?.source && !/tracing|shown/.test(ctx.gpu?.state), moving = mine && speed() > .2, pair = direct ? ctx.pipeline?.pair : null, way = { dt: pair && !(moving && pair.fast && pair.governor.spent) ? Math.min(ms, 1000 / 60) /* phones: a view at rest may take its time, above all while files arrive, and in motion fewer pixels are the first remedy (render/quick.js). A smaller canvas makes everything less sharp until the end of the visit: only when that is not enough */ : ms, js, moving, loading: (assets.pending > 0 && t < 9e4) || ctx.pipeline?.waiting > 0 || (climb.on && !shown) };
     if (mine) ctx.renderScale = climb.on ? climb.step(way) : size.step({ ...way, tier: ctx.quality, name: ctx.quality.name, ratio, pixels: canvas.width * canvas.height / 1e6, goal: ctx.rtfx?.goal, spare: !!ctx.rtfx?.spare && ctx.rtfx.stats.step > 3, gpu: ctx.rtfx?.stats?.frame || 0 });
     window.__STATS = { ms: +ema.toFixed(1), scale: +ctx.renderScale.toFixed(2), drawn: T ? [T.width, T.height] : null, canvas: [canvas.width, canvas.height], ratio, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, problems, ...(climb.on ? { rung: climb.rung.id, step: climb.n, of: climb.of, fps: +climb.fps.toFixed(1) } : {}) };
-    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; pace?.sent(); if (mine) climb.after(); if (!shown && n > 1 && !window.__LOST?.on && (began.by = why(performance.now() - from)) && (!wg || wg.show() /* there is a picture on the canvas */)) { shown = true; began.lacks = ctx.pipeline?.gate?.missing.slice(0, 3); mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
+    const t0 = performance.now(); frame(Math.min(.1, Math.max(.001, ms / 1000))); js = performance.now() - t0; pace?.sent(); if (mine) climb.after(); if (!shown && n > 1 && !window.__LOST?.on && (acts || (began.by = why(performance.now() - from))) && (!wg || wg.show() /* there is a picture on the canvas */)) {
+      acts ??= direct && pair && ctx.nav?.mode === 'orbit' && Q.get('rehearse') !== '0' ? rehearsal({ from: camera.position, home: [35, -13], pair, stand: (...o) => { eye = o[0] && o; } }) : [][Symbol.iterator](); if (eye) (began.acts ||= []).push(`${pair.kind} ${Math.round(ms)}`); if (!acts.next().done) return;
+      shown = true; began.lacks = ctx.pipeline?.gate?.missing.slice(0, 3); mark('picture'); open(); window.__READY = true; ctx.emit('ready'); }
   });
 }
 main().catch(e => { report('boot', e); if (cutOff(e) || window.__LOST?.on || (phone && /WebGL context/i.test(e?.message) && window.__LOST?.('no WebGL', true)) /* right after a crash the phone may refuse a new 3D view: tried again, like in ui/boot.js */) return; window.__FATAL = e?.stack || String(e); const t = boot?.querySelector('.boot-text'); if (t) t.textContent = 'טעינת המודל נכשלה · failed to load'; });

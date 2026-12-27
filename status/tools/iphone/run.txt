@@ -1,4 +1,5 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 54, 27 December 2026: four long pictures in a row, always three seconds into the first flicks at dusk: is it the time, the place (the camera is at its highest there) or the first look from above?
-flicks after twelve seconds of rest, twice, and standing still | less=1&wg=0&size=402x874x3&once=0&all=1&parts=rest,wait,flick,twice,poses | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
-the same after flicks at noon | less=1&wg=0&size=402x874x3&once=0&all=1&parts=rest,noon1,flick,twice,poses | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+# round 55, 27 December 2026: the four long pictures come with the first look from above, at noon as well as at dusk, and never again. Now that look is taken behind the loading screen (core/rehearsal.js)
+rehearsed, flicks twice | less=1&wg=0&size=402x874x3&all=1&parts=rest,flick,twice | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+not rehearsed, standing up there first | less=1&wg=0&size=402x874x3&all=1&rehearse=0&parts=rest,first,flick | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
+rehearsed, the whole way | less=1&wg=0&size=402x874x3&all=1 | --mac --calm --spy jpeg.js,whip.js --walk walk_none.json --seconds 660 --limit 660 | macos-15
