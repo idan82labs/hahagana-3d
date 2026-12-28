@@ -62,7 +62,7 @@ function hole(holes, g, id, on) {
 }
 
 export function createDoors(ctx, { parentOf, work }) {
-  const { assets, materials, instancer, pipeline } = ctx, sources = new Map(), kits = new Map(), list = new Map(), live = new Set(), holes = new WeakMap(), cars = new Map(); let catalogue = null; assets.jsonOpt('data/furniture.json', {}).then(c => { catalogue = c || {}; });
+  const { assets, materials, instancer, pipeline } = ctx, sources = new Map(), kits = new Map(), list = new Map(), live = new Set(), holes = new WeakMap(), cars = new Map(), wishes = new Map() /* doors that somebody stands in front of: a phone loads the doors of a storey when he is there already, and other fit-outs bring new ones */; let catalogue = null; assets.jsonOpt('data/furniture.json', {}).then(c => { catalogue = c || {}; });
   const pathOf = id => (/[/.]/.test(id) ? id : catalogue?.[id]?.glb || `assets/furniture/${id}.glb`);
   function note(id) {
     const path = pathOf(id); if (sources.has(path)) return; const s = { path, prims: null, cat: catalogue?.[id] || Object.values(catalogue || {}).find(c => c.glb === path) || null }; sources.set(path, s);
@@ -105,7 +105,7 @@ export function createDoors(ctx, { parentOf, work }) {
   function find({ level, id, c }) { const L = [...(list.get(level) || [])], same = id ? L.filter(d => d.item.ref === id) : []; if (same.length === 1 || !c) return same[0] || null; const q = same.length ? same : L.filter(d => near(d, c) < .45); return q.sort((a, b) => near(a, c) - near(b, c))[0] || null; } // the plan id decides, the position only where it is missing or not unique
   return {
     note, live, get count() { let n = 0; for (const l of list.values()) n += l.size; return n; }, find,
-    register(level, item, handle, office = 0) { const d = { level, item, handle, office, t: 0, goal: 0, alive: true, shown: false, rest: 0 }; if (!list.has(level)) list.set(level, new Set()); list.get(level).add(d); return d; },
+    register(level, item, handle, office = 0) { const d = { level, item, handle, office, t: 0, goal: 0, alive: true, shown: false, rest: 0 }; if (!list.has(level)) list.set(level, new Set()); list.get(level).add(d); if (wishes.size) queueMicrotask(() => { for (const e of [...wishes.values()]) if (d.alive && !d.goal && e.level === level && find(e) === d) this.set(e); }); return d; },
     /** skins: [{ m: mesh, g: its whole geometry, more: other geometries of the same mesh }], userData.doors of each geometry from findLeaves */
     skin(level, door, skins) { const has = g => g.userData.doors?.get(door.id)?.some(q => q.tris.length), list = skins.filter(q => has(q.g)); if (list.length) this.register(level, { id: 'facade', ref: door.id, p: door.c }, { ready: Promise.resolve(), setVisible(v) { for (const q of list) for (const g of [q.g, ...(q.more || [])]) if (has(g)) hole(holes, g, door.id, !v); } }).make = d => swing(d, door, list); },
     cars(level, skins) { for (const { g } of skins) if (g.userData.cars) for (const id of g.userData.doors.keys()) { const k = `${level}|${id}`; if (!cars.has(k)) cars.set(k, []); cars.get(k).push(g); } },
@@ -114,7 +114,7 @@ export function createDoors(ctx, { parentOf, work }) {
     prune(level) { for (const k of [...cars.keys()]) if (k.startsWith(`${level}|`)) cars.delete(k); const all = [...list.values()].flatMap(l => [...l]), used = new Set(all.filter(d => !d.make).map(d => pathOf(d.item.id))), cut = new Set(all.map(d => d.kit)); for (const p of [...sources.keys()]) if (!used.has(p)) sources.delete(p); for (const [key, k] of [...kits]) if (!cut.has(k)) { kits.delete(key); for (const p of [...k.frame, ...k.leaves.flatMap(l => l.parts)]) p.geometry.dispose(); } },
     /** build the moving parts of the doors around a point before they are needed */
     warm(level, x, y, r = 9) { for (const d of list.get(level) || []) if (!d.warm && Math.hypot(d.item.p[0] - x, d.item.p[1] - y) < r) { const s = sources.get(pathOf(d.item.id)); if (!d.make && !s?.prims) { s?.load(); continue; } d.warm = true; work(`door ${d.item.id}`, 1, () => { d.group ??= make(d); }); } },
-    set(e) { const d = find(e); if (!d) return false; d.goal = e.open ? 1 : 0; if (e.open || d.shown) { d.rest = 0; show(d, true); if (ctx.deterministic && d.shown) { d.t = d.goal; pose(d); } } return !!d.shown; },
+    set(e) { const k = `${e.level}|${e.id || e.c}`; if (e.open) wishes.set(k, e); else wishes.delete(k); const d = find(e); if (!d) return false; d.goal = e.open ? 1 : 0; if (e.open || d.shown) { d.rest = 0; show(d, true); if (ctx.deterministic && d.shown) { d.t = d.goal; pose(d); } } return !!d.shown; },
     /** revolving doors turn while somebody is close (camera at x, y, z above the floor of `level`) */
     around(level, x, y, z) { for (const d of list.get(level) || []) if (/revolv/.test(d.item.id)) { const on = z > -2 && z < 9 && near(d, [x, y]) < (d.goal ? 22 : 17); if (on !== !!d.goal) { d.goal = +on; if (on) show(d, true); } } },
     update(dt) { for (const d of [...live]) { if (d.spin) { turn(d, dt); continue; } if (d.t !== d.goal) { d.t = d.goal > d.t ? Math.min(1, d.t + dt / d.dur) : Math.max(0, d.t - dt / d.dur); pose(d); d.rest = 0; } else if (!d.goal && (d.rest += dt) > 2.5) show(d, false); } },
