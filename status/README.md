@@ -43,7 +43,7 @@ How to work with it: [buildings/README.md](../buildings/README.md). Formats and 
 
 | Read out of the drawings, against what had been drawn | Hadas 5 | Ofek 3 | Hadas 5, one permit sheet | Ofek 3, one permit sheet |
 |---|---|---|---|---|
-| walls that lie where they were drawn (area in common / area of both together) | .990 | .975 | .990 | .942 |
+| walls that lie where they were drawn (area in common / area of both together) | .990 | .976 | .990 | .942 |
 | doors | 106 of 106 | 81 of 81 | 106 of 106 | 81 of 81 |
 | windows | 88 of 88 | 97 of 97 | 88 of 88 | 96 of 97 |
 | rooms | 101 of 101 | 70 of 70 | 100 of 101 | 70 of 70, one too many |
