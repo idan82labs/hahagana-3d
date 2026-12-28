@@ -244,7 +244,7 @@ export async function create(ctx) {
     for (const f of floors) { const h = !!here && Math.abs(f.i - here.i) > reach && !(f.runs.length ? f.shown : across); if (h === f.hidden && f.count === f.group.children.length) continue; f.hidden = h; f.count = f.group.children.length; const own = new Set(f.runs.map(q => q.m)); f.group.traverse(o => { if (!o.isMesh || own.has(o)) return; const u = o.userData; u.unseen = u.picture ? h || !f.painted : h && !u.outer || !!f.painted && ROOMS.test(o.name); }); }
     rooms?.look(c);
   }
-  group.updateMatrixWorld = force => { look(); THREE.Object3D.prototype.updateMatrixWorld.call(group, force); };
+  group.updateMatrixWorld = Object.assign(force => { look(); THREE.Object3D.prototype.updateMatrixWorld.call(group, force); }, { first: look /* core/placed.js */ });
   function focus(id) { pinned = floors[at[id]] ? id : null; applyNear(); return pinned ? Promise.all(floors[at[id]].sets.map(s => s.handle.ready)) : Promise.resolve([]); }
   store.on('cutaway', () => { if (ctx.deterministic) limit = goal(); applyState(); }); store.on('explode', v => { target = v || 0; }); store.on('level', focus); store.on('quality', () => { REACH = reachOf(ctx.quality?.name); AWAY = awayOf(ctx.quality?.name); stamp++; applyNear(); });
   events.addEventListener('door', e => { const d = e.detail; if (d?.level) doors.set(d); });

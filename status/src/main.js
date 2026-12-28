@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createStore, DEFAULTS } from './core/store.js';
 import { createAssets } from './core/assets.js';
 import { direct, lean, tight, webkit } from './core/quality.js';
-import * as guard from './core/guard.js'; import { brake } from './core/brake.js'; import { same } from './core/same.js'; import { live, metal, phone, version, news } from './core/version.js';
+import * as guard from './core/guard.js'; import { brake } from './core/brake.js'; import { same } from './core/same.js'; import { placed } from './core/placed.js'; import { live, metal, phone, version, news } from './core/version.js';
 import { createResolution, canvasSize } from './core/resolution.js'; import { createClimb } from './core/climb.js'; import { createPace } from './core/pace.js'; import { rehearsal } from './core/rehearsal.js';
 import * as frames from './core/frames.js'; import { makeHouse, LIMITS } from './core/house.js';
 import { G } from './render/globals.js';
@@ -44,7 +44,7 @@ async function main() {
   const hand = saved(house.key('quality')), chosen = hand === 'low' ? hand : broke <= guard.BASE && (phone && /high|ultra/.test(hand) ? 'medium' /* there is nothing above it on phones */ : hand), tier = Q.get('q') || (guard.weak() && chosen !== 'low' ? 'medium' : chosen) || 'auto';
   const store = createStore({ ...DEFAULTS, lang: Q.get('lang') || saved(house.key('lang')) || house.facts.lang || DEFAULTS.lang, quality: tier });
   const climb = createClimb({ store, renderer, wg, broke: Math.max(0, broke - guard.BASE), params: Q, still: Q.has('frames') }); // how much every picture may cost: core/climb.js
-  const events = new EventTarget(), scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true;
+  const events = new EventTarget(), scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true; if (Q.get('placed') !== '0') placed(scene);
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 30000); // real aspect from the start: navigation converts the fov of a shared link while it is created
   const ctx = {
     THREE, renderer, wg, canvas, scene, camera, store, assets, events, frames, frameDef, /** what is what in this building, its size and its place (core/house.js); facts: its building.json, {} without one */ house, facts: house.facts, levels, shots, matDefs, offices, G, params: Q, ui: Q.get('ui') !== '0', deterministic: Q.has('frames'),

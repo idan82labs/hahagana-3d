@@ -124,7 +124,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   /** layer number for the shader, -1: nothing there yet */
   const at = s => (state.get(s) === 'ready' ? layer.get(s) + Math.max(PART * (fades.get(s)?.[1] ?? 0), half.has(s) ? HALF : 0) : small.has(s) ? layer.get(s) + PART : -1);
   /** once per frame. Of all that is updated for a picture this comes first (main.js): here begins what may go over with it */ const still = stillness();
-  function step() { if (direct) flow.next(ctx.motion?.rest ?? still(ctx.camera)); finer(); if (!fades.size) return; const now = performance.now(), list = [...fades.keys()]; for (const [s, f] of fades) if ((f[1] = 1 - (now - f[0]) / FADE) <= 0) { fades.delete(s); ctx.pipeline?.history?.soften?.(); } onLayer(list, at); }
+  function step() { if (direct) flow.next(ctx.motion?.rest ?? still(ctx.camera), !!ctx.pipeline?.pair?.quick); finer(); if (!fades.size) return; const now = performance.now(), list = [...fades.keys()]; for (const [s, f] of fades) if ((f[1] = 1 - (now - f[0]) / FADE) <= 0) { fades.delete(s); ctx.pipeline?.history?.soften?.(); } onLayer(list, at); }
 
   const go = () => { if (hold) { whole?.(); whole = null; } else if (!open) { open = true; pump(); } };
   function begin() { // the full files wait for the first picture, or (fast line, shaders still compiling) until the models have asked for their sets and nothing else has been loading for a second; pictures with a fixed number of frames need them anyway

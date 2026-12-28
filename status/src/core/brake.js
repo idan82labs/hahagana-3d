@@ -22,6 +22,7 @@ export function stillness(clock = () => performance.now()) {
   return cam => { const M = cam?.matrixWorld?.elements, P = cam?.projectionMatrix?.elements; if (!M || !P) return 1e9; let d = Math.abs(P[0] - last[16]) + Math.abs(P[5] - last[17]); last[16] = P[0]; last[17] = P[5]; for (let i = 0; i < 16; i++) { d += Math.abs(M[i] - last[i]); last[i] = M[i]; } const t = clock(); if (d > 1e-4) since = t; return t - since; };
 }
 /** ms of rest after which the view does not count as moving any more: fingers come back within half a second */ export const CALM = 600;
+/** bytes of one piece: one goes with a picture of a quick movement, a few with one of a slow movement, which then has at most 250 kB */ export const PIECE = 6.4e4;
 
 /**
  * Phones, while the model is on show: what is not part of the picture itself (surfaces, light maps, room pictures, models) goes over in pieces, and with every picture only so many bytes of them as nobody notices. In Safari an upload is copied into
@@ -29,20 +30,20 @@ export function stillness(clock = () => performance.now()) {
  *     const w = flow.room(bytes); if (w) await w;     null: send it now; a promise: when its turn has come
  *     await flow.turn();                              whoever has worked for some ms goes on with the next picture
  *     flow.each(f);                                   f runs at the very beginning of every picture: the place for questions to the graphics card, which has nothing else to do then
- * moving, resting: bytes per picture (not much more at rest: the first picture of a movement still counts as one of rest); at rest, below 30 pictures a second, more, or a slow phone would never get its files; in motion that would make late pictures even later. Behind the loading screen, and in pictures with a fixed number of frames (window.__READY comes last there), nobody waits. When no pictures are drawn, a timer keeps the line going
+ * hasty, moving, resting: bytes per picture. hasty: of a quick movement, one piece: they need the time of the whole picture, and since release 44 the fine light maps and colours are four times as large, so files arrive in four times as many of them. (With as much as in a slow movement single
+ * pictures were late, in every movement that opens something.) A finger that pauses gets the rest. (Not much more at rest: the first picture of a movement still counts as one of rest); at rest, below 30 pictures a second, more, or a slow phone would never get its files; in motion that would make late pictures even later. Behind the loading screen, and in pictures with a fixed number of frames (window.__READY comes last there), nobody waits. When no pictures are drawn, a timer keeps the line going
  */
-export function createFlow({ moving = 1.9e5, resting = 5e5, clock = () => performance.now(), free = () => !globalThis.__READY } = {}) {
+export function createFlow({ hasty = PIECE, moving = 1.9e5, resting = 5e5, clock = () => performance.now(), free = () => !globalThis.__READY } = {}) {
   const line = [], early = new Set(); let left = 0, drawn = -1e9, timer = 0, debt = null, pace = 17 /* ms from one picture to the next, over some ten of them: a single late one must not make the next one heavier */;
   const serve = () => { while (line.length && left > 0) { const [n, ok] = line.shift(); left -= n; ok(); } wind(); }, wind = () => { if (line.length && !timer) timer = setTimeout(() => { timer = 0; if (free() || clock() - drawn > 250) left = resting * 3; serve(); }, 50); };
   return {
-    /** at the start of a picture. rest: ms since the view last moved. What was too much last time is missing now */ next(rest) { const t = clock(); pace += (Math.min(200, Math.max(0, t - drawn)) * +(drawn > 0) - pace) * .1; const slow = Math.min(4, Math.max(1, pace / 34)); drawn = t; { const f = debt; debt = null; f?.(); } for (const f of early) f(rest); const n = rest < CALM ? moving : resting * slow; left = Math.min(n, Math.max(left, -2 * n) + n); if (line.length) serve(); },
+    /** at the start of a picture. rest: ms since the view last moved, quick: the last picture was one of a quick movement (render/quick.js). What was too much last time is missing now */ next(rest, quick = false) { const t = clock(); pace += (Math.min(200, Math.max(0, t - drawn)) * +(drawn > 0) - pace) * .1; const slow = Math.min(4, Math.max(1, pace / 34)); drawn = t; { const f = debt; debt = null; f?.(); } for (const f of early) f(rest); const n = quick ? hasty : rest < CALM ? moving : resting * slow; left = Math.min(n, Math.max(left, -2 * n) + n); if (line.length) serve(); },
     room(n) { if (free()) return null; if (!line.length && left > 0) { left -= n; return null; } return new Promise(ok => { line.push([n, ok]); wind(); }); },
     each(f) { early.add(f); return () => early.delete(f); }, /** once, at the beginning of the next picture. false: none is drawn, or somebody is waiting for that already */ later(f) { if (debt || free() || clock() - drawn > 250) return false; debt = f; return true; },
     turn: () => (free() ? null : new Promise(ok => { line.push([0, ok]); wind(); })),
     /** something that does not wait has gone over with this picture */ spend(n) { left -= n; }, /** bytes of this picture that nobody has taken yet */ get left() { return free() ? Infinity : left; }, get waiting() { return line.length; },
   };
 }
-/** bytes of one piece: a few of them fit into a moving picture, which then has at most 250 kB */ export const PIECE = 6.4e4;
 /**
  * Phones: what only an eye at rest can see (colours beyond 512 px, the finest models, the light maps of a storey beyond 512 px) comes last: when nothing else is on its way and nobody has moved for LATE ms. Until release 44 it came with everything else, and the first
  * movements of a visit lost 5 to 10 pictures a second to unpacking it. idle(ctx): is this such a moment? await rested(ctx, on): until it is; false when on() says that nobody wants it any more. alone = false: other files may still be on their way

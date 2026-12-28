@@ -129,6 +129,15 @@ export async function create(ctx) {
     if (casters && !box.isEmpty()) { box.getBoundingSphere(shadows.bounds); shadows.bounds.radius = Math.min(600, Math.max(60, shadows.bounds.radius + 5)); }
     shadows.invalidate();
   }
+  /** What three.js has to look at before the draws: the stand-ins of all things whose geometry is another one, or has other or newer buffers, than in the last picture. three.js itself would look through every buffer of all 400 things in every picture (WebGLObjects.update), a tenth of the
+   *  work of a moving one on a phone. Things with arrays or bones of their own always go along */
+  const news = [tri], gone = e => { e.target.lives = (e.target.lives | 0) + 1; } /* its buffers are deleted: whoever draws it again needs new ones */; function changed() {
+    news.length = 1; for (const it of items) {
+      const m = it.mesh, g = m.geometry, A = g.attributes, B = it.nB ||= []; let k = 0, same = it.nG === g && it.nL === g.lives && !m.isInstancedMesh && !m.isSkinnedMesh && !m.isSprite;
+      for (const name in A) { const a = A[name], b = a.isInterleavedBufferAttribute ? a.data : a, v = b.version; if (B[k] !== b || B[k + 1] !== v) { B[k] = b; B[k + 1] = v; same = false; } k += 2; }
+      if (!same) { if (it.nG !== g) g.addEventListener('dispose', gone); it.nG = g; it.nL = g.lives; news.push(it.proxy); }
+    } return news;
+  }
   const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
   /** per-frame: visibility, moved objects, camera frustum culling, distances */
   function cull() {
@@ -352,11 +361,11 @@ export async function create(ctx) {
   }
   /** copy the bound framebuffer into one mip level */
   function copyLevel(tex, level, w, h) { const t = renderer.properties.get(tex).__webglTexture; if (!t) return; renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, t); gl.copyTexSubImage2D(gl.TEXTURE_2D, level, 0, 0, 0, 0, w, h); }
-  let sortWas = true, tList = 0; driver.onAfterRender = frame;
+  let sortWas = true, tList = 0; driver.onAfterRender = frame; const all_ = params?.get('news') === '0'; // for comparisons
 
   /** everything a frame draws comes out of one call into three.js, see above */
   function submit() {
-    driver.children = proxies; sortWas = renderer.sortObjects; renderer.sortObjects = false; const shadowAuto = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false;
+    driver.children = all_ ? proxies : changed(); sortWas = renderer.sortObjects; renderer.sortObjects = false; const shadowAuto = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false;
     if (reversed) renderer.state.buffers.depth.setReversed(true); // only while we draw: other modules may use plain THREE.Camera passes
     tList = performance.now(); try { renderer.render(driver, cam); } finally { if (reversed) renderer.state.buffers.depth.setReversed(false); }
     renderer.sortObjects = sortWas; renderer.shadowMap.enabled = shadowAuto; renderer.setRenderTarget(null);
@@ -380,7 +389,7 @@ export async function create(ctx) {
   }
   function resize(w, h) { w = Math.max(8, Math.round(w)); h = Math.max(8, Math.round(h)); if (w === outW && h === outH && scale) return; outW = w; outH = h; scale = direct ? 1 : quantScale(ctx.renderScale || 1); outputs(); first = true; }
   canvas.addEventListener('webglcontextlost', () => { freeTargets(); for (const m of [gtao, taa, bloom, exposure, local, signGlow]) m.lost(); gate?.lost(); pair?.lost(); }); // drop everything now, while deleting is still legal
-  canvas.addEventListener('webglcontextrestored', () => { gl.getExtension('EXT_clip_control'); gl.getExtension('EXT_color_buffer_float'); shadows.restore(); if (outW) outputs(); first = true; dirtyLists = true; });
+  canvas.addEventListener('webglcontextrestored', () => { gl.getExtension('EXT_clip_control'); gl.getExtension('EXT_color_buffer_float'); shadows.restore(); if (outW) outputs(); first = true; dirtyLists = true; for (const it of items) it.nG = null; });
   resize(renderer.domElement.width, renderer.domElement.height);
   { const lr = params?.get('local')?.split(',').map(Number); if (lr) local.fixed = [lr[0] || 0, lr[1] ?? lr[0] ?? 0]; } // ?local=shadows,highlights in stops, 0 = off
   { const ap = params?.get('aperture')?.split(',').map(Number); if (ap) { lens.aperture = ap[0]; lens.focus = ap[1] || null; } } // ?aperture=.01[,focus m]
