@@ -41,7 +41,7 @@ class Over:
         rec = next((q for q in (read(WORK / "sheets.json", {}) or {}).get("sheets", []) if q["sheet"] == plan["source"].get("sheet")), None)
         s.sheet = None
         if rec and rec.get("draw") and (ROOT / rec["draw"]).exists():
-            s.sheet = Sheet(str(ROOT / rec["draw"]), turn=rec.get("turn") or 0, per_m=plan["source"]["per_m"])
+            s.sheet = Sheet(str(ROOT / rec["draw"]), turn=rec.get("turn") or 0, per_m=plan["source"]["per_m"], near=plan["source"].get("along"))
         m = plan["source"].get("pose") or [1, 0, 0, 1, 0, 0]
         s.M, s.t = np.array(m[:4]).reshape(2, 2), np.array(m[4:])
 

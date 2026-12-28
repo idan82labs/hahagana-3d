@@ -59,14 +59,44 @@ def picture(F, pose, x0, y0, W, H):
     return im
 
 
-def coarse(A, B):
-    """best quarter turn and shift that lays storey B over storey A: (score 0..1, Pose)"""
+def ways(f, least=.12):
+    """directions (0..90) in which the walls of a storey run and their share of all its walls, the strongest first"""
+    E = np.array([[*w["a"], *w["b"]] for w in f.walls if w["t"] > .08], float).reshape(-1, 4)
+    n = np.hypot(E[:, 2] - E[:, 0], E[:, 3] - E[:, 1])
+    a = np.degrees(np.arctan2(E[:, 3] - E[:, 1], E[:, 2] - E[:, 0])) % 90
+    out, rest = [], n.copy()
+    while rest.sum() > least * n.sum() > 0:
+        near = lambda c: np.abs((a - c + 45) % 90 - 45) < .5
+        c = max(a[rest > 0], key=lambda c: rest[near(c)].sum())
+        m = near(c) & (rest > 0)
+        if rest[m].sum() < least * n.sum():
+            break
+        c = (c + float((((a[m] - c + 45) % 90 - 45) * rest[m]).sum() / rest[m].sum())) % 90
+        out.append((c, float(rest[m].sum() / n.sum())))
+        rest[m] = 0
+    return out
+
+
+def turns(A, B):
+    """by which angles storey B may stand askew to storey A: a house with a wing that is not square, its storeys on a page each, is straightened along one wing on this page and along the other on that one"""
+    out = [0.0]
+    for a, _ in ways(A):
+        for b, _ in ways(B):
+            d = (a - b + 45) % 90 - 45
+            if all(abs(d - o) > .5 for o in out):
+                out.append(d)
+    return out
+
+
+def coarse(A, B, turn=0.0):
+    """best quarter turn (and `turn` degrees) and shift that lays storey B over storey A: (score 0..1, Pose)"""
+    R = lambda q: rot(q) if not turn else rot(q) @ np.array([[math.cos(math.radians(turn)), -math.sin(math.radians(turn))], [math.sin(math.radians(turn)), math.cos(math.radians(turn))]])
     FA, FB = features(A), features(B)
     ba = unary_union([g for g, _ in FA] + [A.outline]).bounds
     best = None
     a = None
     for q in range(4):
-        P = Pose(rot(q))
+        P = Pose(R(q))
         bb = unary_union([P.geom(g) for g, _ in FB] + [P.geom(B.outline)]).bounds
         W, H = int((max(ba[2] - ba[0], 0)) / RES) + 3, int((ba[3] - ba[1]) / RES) + 3
         if a is None:
@@ -82,7 +112,7 @@ def coarse(A, B):
         t = np.array([ba[0] + (i - w + 1) * RES - bb[0], ba[1] + (j - h + 1) * RES - bb[1]])
         s = .5 * k + .5 * min(1, small)
         if best is None or s > best[0]:
-            best = (s, Pose(rot(q), t))
+            best = (s, Pose(R(q), t))
     return best
 
 
@@ -168,7 +198,11 @@ def align(F, sure_scale, say=print):
                 if (i, r) in info.setdefault("_", {}):
                     s, p = info["_"][i, r]
                 else:
-                    s, p = info["_"][i, r] = coarse(F[r], F[i])
+                    s, p = coarse(F[r], F[i])
+                    if s < .9:                                 # do they fit at another angle? What counts are the walls that lie on each other then
+                        on = lambda p: refine(F[r], F[i], p, sure_scale.get(i, .5) < .9)[1][2]
+                        s, p = max([(s, p), *(coarse(F[r], F[i], d) for d in turns(F[r], F[i])[1:])], key=lambda c: on(c[1]))
+                    info["_"][i, r] = s, p
                 if best is None or s > best[0] + (.0 if r == ref else .08):
                     best = (s, i, r, p)
         s, i, r, p = best
@@ -180,6 +214,14 @@ def align(F, sure_scale, say=print):
         say(f"  {i} on {r}: likeness {s:.2f}, {n} wall faces, middle difference {(e or 0) * 1000:.1f} mm" + (f", scale x {q.k:.5f}" if loose else ""))
     info.pop("_", None)
     return P, ref, info
+
+
+def askew(F, P):
+    """pages that were straightened along another wing of the house than most: {level: angle on its sheet of the walls that run along the axes on the others}. Such a page is to be read again"""
+    at = {i: math.degrees(math.atan2(P[i].R[1, 0], P[i].R[0, 0])) for i in F}
+    off = lambda i, j: (at[j] - at[i] + 45) % 90 - 45           # what runs along the axes on page j has this direction on page i
+    main = max(F, key=lambda j: sum(F[i].outline.area for i in F if abs(off(i, j)) < .5))
+    return {i: (off(i, main) - F[i].sh.turn) % 90 for i in F if abs(off(i, main)) >= .5}
 
 
 def through(F, P, role):

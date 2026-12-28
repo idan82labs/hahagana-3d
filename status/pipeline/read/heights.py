@@ -124,7 +124,8 @@ def settle(sheets, building, drawings):
                 if i:
                     L.setdefault(i, []).append({"z": t["z"], "sheet": s["sheet"], "s": t["s"], "at": t["at"], "why": t["why"], "w": 1.0 if s["kind"] == "section" else .9})
         elif s["kind"] == "plan" and s.get("marks") and len(s["applies_to"]) == 1:
-            r = of_plan(D, s["marks"])
+            own = [m for m in s["marks"] if not m.get("floors")]              # "±0.00 = floor of the ground floor" is a note, on every sheet
+            r = of_plan(D, own or s["marks"])
             if r:
                 m, share, n = r
                 L.setdefault(s["applies_to"][0], []).append({"z": m["z"], "sheet": s["sheet"], "s": m["s"], "at": m["at"], "why": "level written in the plan", "w": .8 * share ** .5})

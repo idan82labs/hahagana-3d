@@ -48,9 +48,9 @@ def read(path, default):
 
 def one(job):
     """recognise one sheet (runs in a process of its own)"""
-    path, turn, per_m, upper, edit = job
+    path, turn, per_m, upper, near, edit = job
     t = time.time()
-    f = Floor(Sheet(path, turn=turn, per_m=per_m))
+    f = Floor(Sheet(path, turn=turn, per_m=per_m, near=near))
     f.upper = upper
     f.marks = read(WORK / "openings.json", {})
     under = (edit or {}).get("under")
@@ -59,7 +59,7 @@ def one(job):
     try:
         f.run(under=None if under is None else Polygon(under))
     except Exception as e:
-        if hasattr(f, "M") and f.M.area > 1:                       # walls are there: a fault of this program, not of the drawing
+        if hasattr(f, "M") and f.M.area > 1 or sum(r["run"] for r in getattr(f, "rows", []) if r.get("use")) > 12:      # walls are there: a fault of this program, not of the drawing
             f.lost = f"the recognition stopped with an error ({type(e).__name__}: {e})", traceback.format_exc()
         else:
             f.lost = "no walls were found on it", ""
@@ -152,7 +152,7 @@ def plan_stage(only=None, say=print):
         return 3
     dump(WORK / "openings.json", lists.read(ROOT / s["draw"] for s in S["sheets"] if s.get("draw") and (ROOT / s["draw"]).exists()))
     first = max(units.order("L00"), min(map(units.order, use)))                    # the lowest storey that is drawn, if the entrance floor is not
-    jobs = {lv: (str(ROOT / s["draw"]), s.get("turn") or 0, k, units.order(lv) > first, None) for lv, (s, k) in use.items()}
+    jobs = {lv: (str(ROOT / s["draw"]), s.get("turn") or 0, k, units.order(lv) > first, None, None) for lv, (s, k) in use.items()}
     F = dict(zip(jobs, many(list(jobs.values()))))
     lost = [(lv, use[lv][0], *f.lost) for lv, f in F.items() if getattr(f, "lost", None)]
     if len(lost) == len(F):
@@ -173,10 +173,21 @@ def plan_stage(only=None, say=print):
     sure = {lv: 1.0 if s["sheet"] in scale else s.get("scale_sure", .5) for lv, (s, k) in use.items()}
     role = {lv: s.get("role") for lv, (s, k) in use.items()}
     P, ref, info = floors.align(F, sure, say)
+    along = floors.askew(F, P)                                # a house with two directions: every page of it is read along the same one
+    if along:
+        for lv, near in along.items():
+            jobs[lv] = (*jobs[lv][:4], near, None)
+        for lv, f in zip(along, many([jobs[lv] for lv in along])):
+            if getattr(f, "lost", None):
+                jobs[lv], along[lv] = (*jobs[lv][:4], None, None), None
+            else:
+                say(f"  {lv} again, along the walls that most of the other storeys run along: {len(f.walls)} walls, {len(f.D)} doors")
+                F[lv] = f
+        P, ref, info = floors.align(F, sure, say)
     # what goes through the building and is missing on one storey is looked for again there
     more, odd = floors.through(F, P, role)
     if more:
-        for lv, f in zip(more, many([(*jobs[lv][:4], h) for lv, h in more.items()])):
+        for lv, f in zip(more, many([(*jobs[lv][:-1], h) for lv, h in more.items()])):
             if not getattr(f, "lost", None):
                 n = [len(h) for h in more[lv].values()]
                 say(f"  {lv} again: {n[0]} lifts, {n[1]} flights of stairs, {n[2]} columns that other storeys show at places where this one has walls")
@@ -198,7 +209,7 @@ def plan_stage(only=None, say=print):
         if role[lv] == "roof" and low:
             q = pose[max(low, key=units.order)](np.asarray(F[max(low, key=units.order)].outline.exterior.coords)[:-1])
             roofs[lv] = ((q - pose[lv].t) @ pose[lv].R) / pose[lv].k
-    for lv, f in zip(roofs, many([(*jobs[lv][:4], {"under": q}) for lv, q in roofs.items()])):
+    for lv, f in zip(roofs, many([(*jobs[lv][:-1], {"under": q}) for lv, q in roofs.items()])):
         if getattr(f, "lost", None):
             asks.append(dict(level=lv, what=f"the roof on {use[lv][0]['sheet']} could not be read: {f.lost[0]}", assumed="taken as a storey like the others", sure=.3, weight=3, answer="a clearer drawing of the roof in input/"))
         else:
@@ -248,7 +259,7 @@ def plan_stage(only=None, say=print):
         redo = e and any(e.values())
         again.append((src, name, app, mine, redo))
         if redo:
-            jobs2.append((*jobs[src][:4], {**e, "under": roofs[src]} if src in roofs else {**e, **more.get(src, none)}))
+            jobs2.append((*jobs[src][:-1], {**e, "under": roofs[src]} if src in roofs else {**e, **more.get(src, none)}))
     R2 = iter(many(jobs2)) if jobs2 else iter(())
     keepers = {}
     for src, name, app, mine, redo in again:
@@ -265,7 +276,7 @@ def plan_stage(only=None, say=print):
     for lv, d in plans.items():
         s, k = use[keepers[lv][2]]
         layouts(lv, d, keepers[lv][0].layouts)
-        d["source"].update(sheet=s["sheet"], title=s.get("title"), pose=[round(float(v), 8) for v in (*(pose[keepers[lv][2]].k * pose[keepers[lv][2]].R).ravel(), *pose[keepers[lv][2]].t)])
+        d["source"].update(sheet=s["sheet"], title=s.get("title"), pose=[round(float(v), 8) for v in (*(pose[keepers[lv][2]].k * pose[keepers[lv][2]].R).ravel(), *pose[keepers[lv][2]].t)], **({"along": round(along[keepers[lv][2]], 6)} if along.get(keepers[lv][2]) is not None else {}))
         dump(ROOT / "data/plan" / f"{lv}.json", d)
     L, q = units.levels(B, read(WORK / "heights.json", {}), {k: d["applies_to"] for k, d in plans.items()}, [dict(use[keepers[k][2]][0], level=k, applies_to=d["applies_to"]) for k, d in plans.items()])
     asks += q
@@ -273,7 +284,7 @@ def plan_stage(only=None, say=print):
     O = units.offices(L, plans)
     (ROOT / "data/offices.json").write_text(json.dumps(O, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     lat, lon = place.get("lat"), place.get("lon")
-    dump(ROOT / "data/frames.json", {"units": "m", "building_frame": {"origin": "lower left corner of the box around all outlines, finished ground floor", "x_bearing_deg": bearing, "y_bearing_deg": round((bearing - 90) % 360, 2)},
+    dump(ROOT / "data/frames.json", {"units": "m", "building_frame": {"origin": "lower left corner of the box around all outlines, finished ground floor", "x_bearing_deg": bearing, "y_bearing_deg": round((bearing - 90) % 360, 2), **({"from": "north arrow"} if north else {})},
                                     "origin_local_EN": [0, 0], "local_EN_origin": {"lat": lat, "lon": lon}, "plan_pixels": {"raster": "none", "base_page": None, "origin_px": [0, 0], "m_per_px": 0.01}, "three_world": "X=x, Y=z, Z=-y"}, True)
     for lv, s in no_scale:
         asks.append(dict(level=lv, what=f"{s['sheet']} has no scale, it was left out", assumed=None, sure=0, weight=9, answer=f'corrections.json: {{"level": "*", "op": "scale", "sheet": "{s["sheet"]}", "per_m": …}}'))

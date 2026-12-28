@@ -268,8 +268,9 @@ class Plan:
         join_units(True)
         fit_printed()
         # areas with a front that a public area leads into are units
+        below = s.level.startswith("B")                              # under the ground nothing is an office that is not called one
         for r in R:
-            if r["kind"] is None and "inner" not in r and r["facade"] > 1.2 and r["area"] > 7 and (r["area"] > 45 or set(near(r)) & {"lobby", "corridor", "stairs", None} or not near(r)):
+            if not below and r["kind"] is None and "inner" not in r and r["facade"] > 1.2 and r["area"] > 7 and (r["area"] > 45 or set(near(r)) & {"lobby", "corridor", "stairs", None} or not near(r)):
                 r["kind"], r["sure"] = "office", .6
         join_units()
         join_units(True)
@@ -286,7 +287,7 @@ class Plan:
             elif r["area"] < 12:
                 r["kind"], r["sure"] = "utility", .4
             else:
-                r["kind"], r["sure"] = "office" if r["area"] > 25 else "utility", .35
+                r["kind"], r["sure"] = ("parking" if below else "office") if r["area"] > 25 else "utility", .35
         for r in R:
             r["owner"] = r.get("part_of", r["i"]) if r["kind"] in ("office", "retail") else None
 

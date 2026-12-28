@@ -26,4 +26,10 @@ Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stage
 
 **Window or door.** Two sashes in a frame are drawn alike for both: the size beside them decides (a sill, or lower than 1.85 m: window), then what lies behind (balcony: door), then the storey (upstairs: window).
 
+**A house with two directions.** Every page is straightened along the direction in which most of its lines run; with a wing that is not square that can be one wing on this page and the other on that one. So storeys are also laid over each other at the angles between their wall directions (`floors.turns`), and a page that lies askew is read again along the direction of the others (`floors.askew`). A storey of which hardly any wall face stands on one of the others stops the run.
+
+**Roofs in plain lines.** Where walls are two lines with nothing between them, a parapet looks like a wall. What runs along the edge and has the open roof behind it is a parapet (`roof.low`), a thin ring without a door is a screen around plant.
+
+**Car park.** A ramp (its word between two long parallel edges, 2.2 to 8 m apart) is not built: its edges, arrow and break line become no walls, the floor goes on flat, a question names it. In a basement an area without a name is parking, never an office.
+
 **Known limits.** Walls drawn as two lines without a fill: 97 to 99 % of the wall area on the test sheets, 95 to 100 % of the doors. Printed areas in drawn letters are read by OCR: those that lost their point are left out and asked. A picture (scan, photo) always stops: a person compares it with the sheet first. A scale half a per cent wrong moves walls by their own thickness at the far end: one printed dimension per sheet matters. A roof needs the storey below it. Rooms inside an office get no name unless one is printed.

@@ -153,6 +153,11 @@ def test_heights():
     for more in ([{"kind": "section", "sheet": "s", "marks": mark(0, 4.1, 7.5, 9.1, 61.8, 69.3)}], []):
         q = {v["id"]: v for v in heights.settle([plan("L00", 0), plan("L01", 4.1), plan("L02", 7.5), *more], {}, {})["levels"]}
         assert [q[i]["z"] for i in ("L00", "L01", "L02")] == [0, 4.1, 7.5] and q["L02"]["h"] == (1.6 if more else None), q
+    # a note on every sheet says what 0.00 is: that is not the level of the basement
+    cellar = plan("B01", -3.2)
+    cellar["marks"].append({"z": 0.0, "s": "0.00 = floor of the ground floor", "at": (90, 0), "floors": {"floors": [0], "role": "ground"}})
+    H = heights.settle([cellar, plan("L00", 0), plan("L01", 4.1)], {}, {})
+    assert {v["id"]: v["z"] for v in H["levels"]} == {"B01": -3.2, "L00": 0, "L01": 4.1} and not any("different" in q["what"] for q in H["ask"]), H
 
 
 # ------------------------------------------------------------------------------------------------ whole files

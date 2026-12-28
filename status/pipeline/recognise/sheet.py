@@ -11,7 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from shapely import affinity
-from shapely.geometry import Point, Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 from geom import Frame, angle180, even_odd, group, length, oriented, polys, settle
 
@@ -64,11 +64,14 @@ def rgb(h):
     return np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]) if h else np.zeros(3)
 
 
-def main_angle(E, L):
-    """the angle (-45..45] of the direction and its right angle in which most length runs"""
+def main_angle(E, L, near=None):
+    """the angle (-45..45] of the direction and its right angle in which most length runs. near: only what lies within half a degree of this angle counts"""
     if not len(E):
         return 0.0
     a = angle180(E) % 90
+    m = None if near is None else np.abs((a - near + 45) % 90 - 45) < .5
+    if m is not None and m.any():
+        a, L = a[m], L[m]
     h, _ = np.histogram(a, 1800, (0, 90), weights=L)
     h = np.convolve(np.r_[h[-3:], h, h[:3]], np.ones(7), "valid")
     c = (int(h.argmax()) + .5) * .05
@@ -149,7 +152,8 @@ def dash_dot(L, n, least=6.0):
 
 
 class Sheet:
-    def __init__(s, path, turn=0, per_m=None):
+    def __init__(s, path, turn=0, per_m=None, near=None):
+        """near: angle on the sheet (degrees) of the walls that are to run along the axes; without it the direction with the most lines is taken"""
         d = path if isinstance(path, dict) else json.loads(gzip.open(path, "rt", encoding="utf-8").read())
         s.raw, s.name, s.source = d, d["sheet"], d.get("source", "vector")
         s.per_m = float(per_m or d.get("per_m") or 0)
@@ -181,7 +185,7 @@ class Sheet:
         E = np.vstack(E)
         n = length(E)
         m = n > .5
-        s.skew = main_angle(E[m], np.minimum(n[m], 30.)) if m.any() else 0.0
+        s.skew = main_angle(E[m], np.minimum(n[m], 30.), near) if m.any() else 0.0
         s.turn = float(turn or 0) - s.skew
         fr = Frame(-s.turn if abs(s.turn) > 1e-9 else 0)       # its axes in the sheet are the axes of the plan
         q = round(-s.turn / 90)
@@ -229,6 +233,11 @@ class Sheet:
                 continue
             u = Frame(deg).u * L / 2
             near = w / 2 + .07
+            m = (A[:, 2] > L - .35) & (A[:, 2] < L) & (np.hypot(*(A[:, :2] - c).T) < L)
+            wide = f["poly"].buffer(.03)                      # one shape with pieces of its frame: the swing says how far the leaf goes
+            if any(wide.contains(LineString([(x, y), (x + r * math.cos(math.radians(t)), y + r * math.sin(math.radians(t)))])) for x, y, r, a0, a1 in A[m].tolist() for t in (a0, a1)):
+                out.append(f)
+                continue
             for a, b in ((c - u, c + u), (c + u, c - u)):
                 m = (np.abs(A[:, 2] - L) < .12) & (np.hypot(*(A[:, :2] - a).T) < near)
                 if any(math.dist(b, (x + r * math.cos(math.radians(t)), y + r * math.sin(math.radians(t)))) < near for x, y, r, a0, a1 in A[m].tolist() for t in (a0, a1)):

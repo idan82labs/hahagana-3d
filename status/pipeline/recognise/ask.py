@@ -113,9 +113,12 @@ def collect(B, S, rec, plans, lays, stack, checks, heights, roles):
     for q in rec["asks"] + [dict(q, level=lv) for lv, f in rec["floors"].items() for q in f["asks"]]:
         A.put(q.get("key") or f"{q.get('level')} {q['what']}", q.get("level"), q["what"], q.get("at"), q.get("many"), q.get("assumed"), q.get("sure", .5), q.get("answer", ""), q.get("weight", 1), q.get("short"),
               bool(q.get("stop")) and q.get("level") not in (rec.get("accepted") or []))
+    lean = {a.get("ref") for lv, a in rec["align"].items() if a.get("ref") != lv}      # storeys that others were laid on
     for lv, a in rec["align"].items():
         if lv in plans and a.get("n") is not None and (a["score"] < .35 or (a["error"] or 0) > .03 or a["n"] < 6):
-            A.put(f"align {lv}", lv, f"does {lv} lie right over {a['ref']}? Their cores look alike by {100 * a['score']:.0f} %, {a['n']} wall faces lie {1000 * (a['error'] or 0):.0f} mm apart", None, None, "as in the picture of the storeys over each other", .3, j({"level": lv, "op": "shift", "by": [0.0, 0.0], "turn": 0}), 8)
+            loose = a["n"] < 6 and (roles.get(lv) != "roof" or lv in lean)      # the walls of a whole storey stand nowhere above those of the others: it lies wrongly, or is no storey of this house
+            A.put(f"align {lv}", lv, f"does {lv} lie right over {a['ref']}? Their cores look alike by {100 * a['score']:.0f} %, {a['n']} wall faces lie {1000 * (a['error'] or 0):.0f} mm apart", None, None, "as in the picture of the storeys over each other", .3, j({"level": lv, "op": "shift", "by": [0.0, 0.0], "turn": 0}) + ("; if the picture is right: " + j({"level": lv, "op": "accept"}) if loose else ""), 8,
+                  stop=loose and lv not in (rec.get("accepted") or []))
     told = cannot_stand(A, plans, rec, roles, {q["sheet"]: q for q in S.get("sheets") or []})
     steps(A, plans, stack, roles, told)
     for lv, P in plans.items():
@@ -348,7 +351,7 @@ def through(A, plans, stack, roles, told=()):
         full = lambda P: Polygon(P["outline"]).buffer(0)
         air = lambda P: unary_union([Polygon(q["poly"]).buffer(.35) for q in P["rooms"] if q["kind"] in OPEN or q["kind"].startswith("balcony") or q.get("open_air")] or [Polygon()])
         for lack, A_, B_, S in ((r["b"], P, Q, r["a"]), (r["a"], Q, P, r["b"])):
-            if ("part", lack) in told:
+            if ("part", lack) in told or roles.get(S) == "basement" and roles.get(lack) != "basement":      # a car park goes on below the yard
                 continue
             for g in getattr(full(A_).difference(full(B_).union(air(B_))).buffer(-.6), "geoms", None) or [full(A_).difference(full(B_).union(air(B_))).buffer(-.6)]:
                 g = g.buffer(.6)

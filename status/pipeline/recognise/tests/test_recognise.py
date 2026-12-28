@@ -57,13 +57,13 @@ def house():
     return dict(schema="status-plan/1", level="L00", outline=[[0, 0], [24, 0], [24, 12], [0, 12]], walls=W, doors=D, facade=F, rooms=R, solids=[dict(id="C1", poly=[[18, 2], [18.4, 2], [18.4, 2.4], [18, 2.4]])], stairs=[], elevators=[], fixtures=[])
 
 
-def stage(root, D, corrections=None):
+def stage(root, D, corrections=None, level="L00", role="ground"):
     """the drawing D of one storey through both stages -> (plan, questions, exit code of `check`, bytes of the plan)"""
     root = Path(root)
     (root / "work/draw").mkdir(parents=True, exist_ok=True)
     with gzip.open(root / "work/draw/s.json.gz", "wt") as f:
         json.dump(D, f, default=float)
-    s = dict(sheet="s.pdf#1", file="input/s.pdf", page=1, part=None, kind="plan", title="", level="L00", applies_to=["L00"], floors=[0], role="ground", scale=100, per_m=D["per_m"], scale_sure=.9, turn=0, north=None, source="vector", sure=.9, why=[], ask=[], draw="work/draw/s.json.gz", image=None, marks=[], counts={})
+    s = dict(sheet="s.pdf#1", file="input/s.pdf", page=1, part=None, kind="plan", title="", level=level, applies_to=[level], floors=[0], role=role, scale=100, per_m=D["per_m"], scale_sure=.9, turn=0, north=None, source="vector", sure=.9, why=[], ask=[], draw="work/draw/s.json.gz", image=None, marks=[], counts={})
     (root / "work/sheets.json").write_text(json.dumps(dict(schema="sheets/1", sheets=[s])))
     (root / "building.json").write_text(json.dumps(dict(schema="showcase-building/1", id="house", name=dict(en="House", he="בית"), storeys=dict(ground=3.5), place=dict(bearing=0))))
     if corrections is not None:
@@ -75,7 +75,7 @@ def stage(root, D, corrections=None):
     assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
     c = subprocess.run([*RUN, "--check"], env=env, capture_output=True, text=True)
     assert c.returncode in (0, 3), c.stdout[-1500:] + c.stderr[-1500:]
-    raw = (root / "data/plan/L00.json").read_bytes()
+    raw = (root / f"data/plan/{level}.json").read_bytes()
     return json.loads(raw), json.loads((root / "report/questions.json").read_text()), c.returncode, raw
 
 
@@ -173,6 +173,57 @@ def test_a_storey_without_the_lift():
     P = {lv: storey_of() for lv in ("L-1", "L00", "L01", "L02")}
     P["L-1"]["elevators"] = P["L02"]["elevators"] = []            # it need not go down to the cellar or up to the top
     assert not stops(P)[1]
+
+
+def test_askew():
+    """a house with a wing that is not square, a page for every storey, one of them straightened along the other wing: they lie on each other all the same, and the odd page is named with the angle along which it is to be read again"""
+    import math
+    from types import SimpleNamespace
+    from shapely.geometry import MultiPoint, box
+    import floors
+
+    def storey(turn, page):
+        R = lambda deg: np.array([[math.cos(math.radians(deg)), -math.sin(math.radians(deg))], [math.sin(math.radians(deg)), math.cos(math.radians(deg))]])
+        E = [(0, 0, 30, 0), (30, 0, 30, 12), (30, 12, 0, 12), (0, 12, 0, 0), (10, 0, 10, 12), (18, 0, 18, 5), (18, 7, 30, 7)]
+        W = [(np.array(p) @ R(75).T + (34, 2)) for q in ((0, 0, 20, 0), (20, 0, 20, 11), (20, 11, 0, 11), (0, 11, 0, 0), (8, 0, 8, 6), (0, 6, 13, 6)) for p in [np.reshape(q, (2, 2))]]
+        L = [np.reshape(e, (2, 2)) for e in E] + W
+        L = [np.asarray(p, float) @ R(turn).T for p in L]
+        return SimpleNamespace(walls=[dict(a=a, b=b, t=.2, own=math.dist(a, b)) for a, b in L], lifts=[], stairs=[], free_columns=[], columns=[], outline=MultiPoint(np.vstack(L)).convex_hull, sh=SimpleNamespace(turn=page))
+    F = dict(L00=storey(0, 7), L01=storey(15, 0), L02=storey(15, 0))
+    P, ref, info = floors.align(F, {}, lambda *_: None)
+    assert min(q["n"] for q in info.values() if q["n"] is not None) >= 20, info
+    odd = floors.askew(F, P)
+    assert list(odd) == ["L00"] and abs(odd["L00"] - 68) < .1, odd
+    square = dict(L00=storey(0, 0), L01=storey(0, 0))                 # nothing to do when all pages lie the same way
+    assert not floors.askew(square, floors.align(square, {}, lambda *_: None)[0])
+
+
+def test_larger_below():
+    """a basement that goes on below the yard is as it should be; a storey smaller than the one above it is asked about"""
+    import ask
+    P = {"B01": storey_of(30), "L00": storey_of(), "L01": storey_of(14)}
+    for q in P.values():
+        q["solids"] = []
+    stack = [dict(a=a, b=b, columns=1, core=1) for a, b in (("B01", "L00"), ("L00", "L01"))]
+    A = ask.Asked()
+    ask.through(A, P, stack, dict(B01="basement", L00="ground", L01="office"))
+    assert [q["what"][:18] for q in A.list() if " m2 of " in q["what"]] == ["60 m2 of L00 are n"], A.list()
+
+
+def test_firm():
+    """on coordinates where the geometry library gives up it is asked again on a fine grid"""
+    from geom import BaseGeometry
+    from shapely.errors import GEOSException
+    from shapely.geometry import box
+    import geom
+    bad = lambda *a, **k: (_ for _ in ()).throw(GEOSException("side location conflict"))
+    old = BaseGeometry.difference
+    try:
+        BaseGeometry.difference = bad
+        geom._firm("difference")
+        assert abs(box(0, 0, 2, 1).difference(box(1, 0, 3, 1)).area - 1) < 1e-6
+    finally:
+        BaseGeometry.difference = old
 
 
 def test_cut_short():
@@ -352,6 +403,45 @@ def test_corrected(tmp):
     assert stage(tmp, D, C)[3] == a                               # a second run changes nothing
 
 
+def car_park():
+    """24 x 14 m of concrete walls and columns, two stores; a ramp along the north wall, its edge and the line that breaks it off drawn as thin double lines"""
+    T = house()
+    q = [[0, 0], [24, 0], [24, 14], [0, 14]]
+    T.update(level="B01", outline=q, slab=dict(outer=q, holes=[]), solids=[dict(id=f"C{x}", poly=box_(x - .2, 6.8, x + .2, 7.2)) for x in (6, 12, 18)])
+    T["walls"] = [dict(id=i, a=a, b=b, t=t, kind=k, office=None) for i, a, b, t, k in (("S", [0, .15], [24, .15], .3, "ext_solid"), ("N", [24, 13.85], [0, 13.85], .3, "ext_solid"), ("W", [.15, 13.7], [.15, .3], .3, "ext_solid"),
+                  ("E", [23.85, .3], [23.85, 13.7], .3, "ext_solid"), ("p", [20, .3], [20, 4.9], .2, "partition"), ("q", [19.9, 5], [23.7, 5], .2, "partition"),
+                  ("r", [4, .3], [4, 4.9], .2, "partition"), ("s", [.3, 5], [4.1, 5], .2, "partition"))]
+    T["doors"] = [dict(id=f"d{x}", kind="single", wall=w, c=[x, 2.5], w=1.0, h=2.1, hinge=[x + k * .1, 2.0], open_to=[x + k * 1.1, 2.0]) for x, w, k in ((20, "p", -1), (4, "r", 1))]
+    T["facade"] = [dict(id=str(i), a=a, b=b, depth=.3, kind="punched", stations=[], doors=[], windows=[]) for i, (a, b) in enumerate(zip(q, q[1:] + q[:1]))]
+    T["rooms"] = [dict(id=f"s{x}", kind="utility", name_he="מחסן", name_en="Store", poly=box_(x, .3, x + 3.6, 4.9), area_poly=16.56, area_printed=16.6, label=[x + 1.8, 2.6]) for x in (20.1, .3)]
+    D = synth.draw(T, layers=False)
+    at = lambda *v: [(x + 6) * D["per_m"] for x in v]
+    k = next(i for i, t in enumerate(D["styles"]) if t["width"] == .18)
+    for x0, y0, x1, y1 in ((.3, 10, 14, 10), (.3, 10.1, 14, 10.1), (14, 10, 14.9, 13.7), (14.1, 10, 15, 13.7), (1, 11.9, 12, 11.9), (12, 11.9, 11.5, 12.1), (12, 11.9, 11.5, 11.7)):
+        D["lines"].append([*at(x0, y0, x1, y1), k])
+    D["texts"].append(dict(D["texts"][0], s="רמפה 15%", at=at(6, 12.4), rot=0, box=at(5.2, 12.3, 6.8, 12.6)))
+    return T, D
+
+
+def test_car_park(tmp):
+    """nothing in a basement becomes an office; a ramp is no room, and that it is not built is said"""
+    T, D = car_park()
+    P, Q, code, _ = stage(tmp, D, level="B01", role="basement")
+    r = measure.compare(P, T)
+    assert r["wall_false"] < .02 and r["wall_right"] > .97 and r["doors"] == 1, r
+    assert sorted(x["kind"] for x in P["rooms"]) == ["parking", "utility", "utility"], [(x["id"], x["kind"], x["area_poly"]) for x in P["rooms"]]
+    assert sum("ramp" in q["what"] for q in Q) == 1 and code == 0, [q["what"] for q in Q]
+
+
+def test_leaf_with_its_frame():
+    """an open leaf that is one filled shape with pieces of the frame is no wall; a stub without a swing is one"""
+    from sheet import Sheet
+    ring = [[-.2, -.04], [1, -.04], [1, .01], [.02, .01], [.02, .04], [-.2, .04]]
+    D = dict(sheet="x", per_m=1, styles=[dict(layer="", width=0, color=None, fill="#000000", dash=None)], lines=[], arcs=[[0, 0, 1, 0, 90, 0]], fills=[dict(rings=[r], style=0) for r in (ring, [[x + 5, y] for x, y in ring])], texts=[])
+    S = Sheet(D)
+    assert len(S.leaf_boxes) == 1 and len(S.fills) == 1, (S.leaf_boxes, S.fills)
+
+
 def test_wrong_scale(tmp):
     D = synth.draw(house())
     D["per_m"] *= 2
@@ -373,6 +463,26 @@ def test_a_storey_without_walls(tmp):
         r = [subprocess.run([*RUN, *more], env={**os.environ, "SHOWCASE_ROOT": tmp}, capture_output=True, text=True) for more in ([], ["--check"])]
         Q = [q for q in json.loads((root / "report/questions.json").read_text()) if "no plan could be made" in q["what"]]
         assert len(Q) == 1 and bool(Q[0].get("stop")) == bool(code) and r[1].returncode == code and (root / "data/plan/L00.json").exists(), (role, Q, r[1].returncode, r[0].stdout[-600:])
+
+
+def test_roof_in_plain_lines(tmp):
+    """walls as two lines and nothing between them: the parapet round the roof and the screen round the plant look like walls and are none, the head house has some"""
+    root = Path(tmp)
+    stage(tmp, synth.draw(house(), walls="lines", layers=False))
+    wall = lambda i, a, b, t: dict(id=i, a=a, b=b, t=t, kind="ext_solid", office=None)
+    ring = lambda k, x0, y0, x1, y1, t: [wall(k + "s", [x0, y0 + t / 2], [x1, y0 + t / 2], t), wall(k + "n", [x1, y1 - t / 2], [x0, y1 - t / 2], t), wall(k + "w", [x0 + t / 2, y1 - t], [x0 + t / 2, y0 + t], t), wall(k + "e", [x1 - t / 2, y0 + t], [x1 - t / 2, y1 - t], t)]
+    roof = dict(schema="status-plan/1", level="L01", outline=house()["outline"], walls=ring("p", 0, 0, 24, 12, .25) + ring("h", 14, 7, 19, 12, .25) + ring("k", 3, 3, 9, 8, .1), facade=[], rooms=[], solids=[], stairs=[],
+                doors=[dict(id="out", kind="single", wall="hs", c=[16, 7.125], w=.9, h=2.1, hinge=[15.55, 7.0], open_to=[15.55, 6.1])], elevators=[], fixtures=[])
+    D = synth.draw(roof, walls="lines", layers=False, furniture=False)
+    with gzip.open(root / "work/draw/r.json.gz", "wt") as f:
+        json.dump(D, f, default=float)
+    S = json.loads((root / "work/sheets.json").read_text())
+    S["sheets"][1:] = [{**S["sheets"][0], "sheet": "s.pdf#2", "page": 2, "level": "L01", "applies_to": ["L01"], "floors": [1], "role": "roof", "draw": "work/draw/r.json.gz"}]
+    (root / "work/sheets.json").write_text(json.dumps(S))
+    r = subprocess.run(RUN, env={**os.environ, "SHOWCASE_ROOT": tmp}, capture_output=True, text=True)
+    P = json.loads((root / "data/plan/L01.json").read_text())
+    long = lambda k: sum(np.hypot(*np.subtract(w["a"], w["b"])) for w in P["walls"] if (w["kind"] == "parapet") == k)
+    assert abs(long(False) - 20) < 2.5 and abs(long(True) - (72 - 5 + 22)) < 4 and len(P["doors"]) == 1, (long(False), long(True), len(P["doors"]), r.stdout[-400:])
 
 
 def test_not_a_plan(tmp):

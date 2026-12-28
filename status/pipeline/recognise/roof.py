@@ -10,7 +10,7 @@ from shapely.ops import unary_union
 import mass
 import shafts
 import walls
-from geom import EMPTY, Frame, angle180, closed, join, left, length, mitre, multi, polys, rect, unit
+from geom import EMPTY, Frame, angle180, closed, join, left, length, mitre, multi, polys, rect, unit, width
 from strips import body, strips
 
 HEIGHT = re.compile(r"\bh\s*=\s*\+?(\d+(?:[.,]\d+)?)", re.I)
@@ -27,6 +27,12 @@ def recognise(s, under):
         if off:
             g = unary_union(off).buffer(.003, join_style=2)
             s.M, s.W = (multi([p for p in polys(q.difference(g)) if p.area > .004]) for q in (s.M, s.W))
+            s.S, s.rest = walls.pieces(s.W)
+    if under is not None:
+        ring = [p.buffer(.005, join_style=2) for p in polys(s.W) if width(p) < .16 and sum(Polygon(h).area for h in p.interiors) > 4]      # thin and closed all round, without a door: a screen around plant
+        g = unary_union([low(s, under), *ring])
+        if not g.is_empty:
+            s.M, s.W = (multi([p for p in polys(q.difference(g)) if p.area > .02]) for q in (s.M, s.W))
             s.S, s.rest = walls.pieces(s.W)
     loose = [p for p in polys(s.W) if not any(Polygon(h).area > 1.5 for q in polys(closed(p, .62)) for h in q.interiors)]
     if loose and len(loose) < len(polys(s.W)):                   # a strip that encloses nothing is a walkway, no head house
@@ -58,6 +64,34 @@ def recognise(s, under):
     heights(s)
     s.structures = things(s)
     return s
+
+
+def low(s, under):
+    """the parapet where it is drawn like a wall, two lines and nothing between them: what runs along the edge and has the open roof behind it, not a head house"""
+    air = max(polys(under.difference(closed(s.W, .62).buffer(.01))), key=lambda p: p.area, default=EMPTY)      # doors closed
+    if air.is_empty or air.area < .3 * under.area:
+        return EMPTY
+    c = np.asarray(under.exterior.coords)[:, :2]
+    c = c if under.exterior.is_ccw else c[::-1]
+    out = []
+    for a, b in zip(c[:-1], c[1:]):
+        L = math.dist(a, b)
+        if L < .3:
+            continue
+        fr = Frame(math.degrees(math.atan2(*(b - a)[::-1])))
+        u0, v0 = fr.to(a)
+        for p in s.S:
+            if abs((p["deg"] - fr.deg + 90) % 180 - 90) > .5:
+                continue
+            x0, x1, y0, y1 = fr.local(body(p))
+            if not (-.15 < y0 - v0 < .15 and .04 < y1 - v0 < .5 and min(x1, u0 + L) - max(x0, u0) > .5):
+                continue
+            for g in polys(fr.box(max(x0, u0 - .3), min(x1, u0 + L + .3), y1 + .02, y1 + .12).intersection(air)):
+                i0, i1, _, _ = fr.local(g)
+                i0, i1 = (u0 - .3 if i0 - u0 < .6 else i0), (u0 + L + .3 if u0 + L - i1 < .6 else i1)
+                if i1 - i0 > .3:
+                    out.append(fr.box(i0, i1, min(y0, v0) - .02, y1 + .005))
+    return unary_union(out) if sum(g.length for g in out) > .6 * under.exterior.length else EMPTY      # length of a box: twice that of the parapet
 
 
 def lines(s):

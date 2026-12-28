@@ -6,6 +6,7 @@ import re
 import time
 
 import numpy as np
+import shapely
 from shapely import STRtree
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.polygon import orient
@@ -79,6 +80,7 @@ def cross_at(p, u, q, w):
 class Floor:
     def __init__(s, sheet):
         s.sh, s.asks, s.time, s.outline, s.within = sheet, [], {}, None, None
+        s.ramps = []                                              # [(name, place, strip or None)]
         s.marks = {}                                              # sizes of doors and windows from the lists of the set (lists.py)
         s.upper = False                                           # a storey above the entrance: nobody walks out of it without a balcony
         s.edit = dict(add=[], drop=[], no_door=[], door=[], no_stair=[], no_lift=[], windows=[], lifts=[], flights=[], columns=[])      # corrections (correct.py); the last three: what other storeys show here (floors.through)
@@ -120,6 +122,42 @@ class Floor:
                     rim = g.exterior.buffer(.004)
                     s.sh.dimline[[i for i in k if rim.contains(LineString([L[i, :2], L[i, 2:]]))]] = True
 
+    def find_ramps(s, M):
+        """a ramp for cars: its name between two long parallel lines or walls -> s.ramps [(name, place, strip or None)]"""
+        edges = [np.hstack([c[:-1], c[1:]]) for p in polys(M) for r in (p.exterior, *p.interiors) for c in [np.asarray(r.coords)[:, :2]]]
+        E = np.vstack([s.sh.lines, *edges]) if edges else s.sh.lines
+        for t in s.sh.texts:
+            if not words.RAMP.search(words.plain(t["s"])) or len(t["s"]) > 24:
+                continue
+            strip = None
+            for deg in (t["rot"] % 180, (t["rot"] + 90) % 180):
+                fr = Frame(deg)
+                (u, v), a, b = fr.to(t["at"]), fr.to(E[:, :2]), fr.to(E[:, 2:])
+                m = np.abs(a[:, 1] - b[:, 1]) < .02 * np.abs(a[:, 0] - b[:, 0])
+                low, high = [], []
+                for q in np.unique(np.round((a[m, 1] + b[m, 1]) / 2, 1)):      # an edge can be broken where the ramp is cut
+                    on = m & (np.abs((a[:, 1] + b[:, 1]) / 2 - q) < .08)
+                    run = next((r for r in join(np.sort(np.stack([a[on, 0], b[on, 0]], 1), 1).tolist(), .6) if r[0] - .5 < u < r[1] + .5 and r[1] - r[0] > 4), None) if abs(q - v) < 8 else None
+                    if run:
+                        (low if q < v else high).append((q, *run))
+                pairs = [(h[0] - l[0], l, h) for l in low for h in high if 2.2 < h[0] - l[0] < 8]      # (the arrow runs along the middle)
+                if pairs:
+                    _, l, h = min(pairs)
+                    strip = fr.box(max(l[1], h[1]), min(l[2], h[2]), l[0], h[0])
+                    break
+            s.ramps.append((t["s"], t["at"], strip))
+
+    def off_ramps(s, M):
+        """arrow, break line and free edges of a ramp are no walls, partitions or glass: they are set aside like dimensions"""
+        s.find_ramps(M)
+        L = s.sh.lines
+        for _, _, q in s.ramps:
+            if q is None:
+                continue
+            a, b, mid, wide = L[:, :2], L[:, 2:], shapely.points((L[:, :2] + L[:, 2:]) / 2), mitre(q, .35)      # with the parapet along its edge
+            on = shapely.contains_xy(wide, a) & shapely.contains_xy(wide, b) & (length(L) > .8)
+            s.sh.dimline |= on & (shapely.contains(mitre(q, -.05), mid) | (shapely.distance(mid, M) > .05 if M.area > 1 else False))      # what lies at a filled wall is its face
+
     def usable(s):
         """the lines that may be part of the building: no dimensions, axes, texts, tiles, furniture"""
         sh = s.sh
@@ -144,6 +182,7 @@ class Floor:
     def material(s):
         s.untag()
         M, s.rows = mass.of_fills(s.sh)
+        s.off_ramps(M)
         U = s.usable()
         s.how = "fills"
         if sum(r["run"] for r in s.rows if r.get("use")) < 25:       # no filled walls (or only a few): the space between two lines
@@ -1376,6 +1415,10 @@ class Floor:
                 hit = near
             s.regions[min(hit)[1]]["labels"].append(t)
         s.split_regions()
+        for n, at, _ in s.ramps:                                      # nothing of it is built, and that is said
+            if s.outline.buffer(2).contains(Point(at)):
+                s.asks.append(dict(key="ramp", what=f"a ramp is drawn here ('{n}'); ramps are not built", many="{n} ramps are drawn ({on}); ramps are not built", at=[round(float(v), 2) for v in at], short=n,
+                                   assumed="the floor goes on flat", sure=.6, weight=2, answer="nothing: the ramp is missing in the pictures, its walls are there"))
 
     def astray(s, t, c):
         """a text of a room that lies in none: a part of the storey is missing"""

@@ -2,7 +2,9 @@
 import math
 
 import numpy as np
+import shapely
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 from shapely.validation import make_valid
 
@@ -53,6 +55,22 @@ def width(p):
     """mean width of a long thin shape, bent or branched"""
     h = p.length / 4
     return h - max(0.0, h * h - p.area) ** .5
+
+
+def _firm(name):
+    """GEOS gives up on some coordinates ("side location conflict"); on a grid of .01 mm it never does. What works without the grid stays as it is"""
+    plain, grid = getattr(BaseGeometry, name), getattr(shapely, name)
+
+    def f(self, other, *a, **k):
+        try:
+            return plain(self, other, *a, **k)
+        except shapely.errors.GEOSException:
+            return grid(*(g if g.is_valid else MultiPolygon(polys(make_valid(g))) if "Polygon" in g.geom_type else make_valid(g) for g in (self, other)), grid_size=1e-5)
+    setattr(BaseGeometry, name, f)
+
+
+for _n in ("difference", "intersection", "union"):
+    _firm(_n)
 
 
 def multi(gs):

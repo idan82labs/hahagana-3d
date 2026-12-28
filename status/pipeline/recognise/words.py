@@ -33,6 +33,7 @@ FEET = re.compile(r"(\d[\d,]{0,6}(?:\.\d+)?)\s*(?:sq\.? ?f(?:ee)?t\.?|sf\b|ft\s?
 NUMBER = re.compile(r"(?<![\d.,])(\d{1,4}[A-Za-zא-ת]?|[A-Za-z]-?\d{1,4})(?![\d.,])")
 DESCRIBES = re.compile(r"\bapron\b|\blanding\b|\bpav(?:ing|ement|ers?)\b|\bsidewalk\b|\bstoop\b|concrete (?:pad|walk|slab)|\b(notes?|typ|slope|line of|above|below|over|existing|see|scale|north|drawn|sheet|legend|dn|up|h ?=)\b|\bקו\b|ראה|שיפוע|צפון|קנ\"מ|הערה|מעל|מתחת|קיים|ירידה|עליי?ה", re.I)      # a remark, no name of a room
 HEB = re.compile(r"[א-ת]")
+RAMP = re.compile(r"רמפ[הת]|\bramps?\b", re.I)
 
 
 def plain(s):

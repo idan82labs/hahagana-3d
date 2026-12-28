@@ -43,7 +43,7 @@ def levels(building, heights, plans, sheets):
         if plan is None and drawn:                             # not drawn: like the nearest storey of its kind
             plan = min(drawn, key=lambda j: abs(order(j)[1] - num))
             ask.append(dict(level=i, what=f"no drawing of {i}", assumed=f"like {plan}", sure=.3, weight=5, answer=f'building.json, sheets: "applies_to" of the sheet that also shows {i}'))
-        he, en = ROLE.get(role) or ((f"מרתף {-num}", f"Basement {-num}") if role == "basement" else (f"קומה {num}", f"Floor {num}"))
+        he, en = ROLE.get(role) or ((f"מרתף {-num}", f"Basement {-num}") if role == "basement" and sum(order(j)[1] < 0 for j in ids) > 1 else ("מרתף", "Basement") if role == "basement" else (f"קומה {num}", f"Floor {num}"))
         out.append(dict(id=i, h=float(h), role=role, plan=plan or i, facade=role if role in ("ground", "roof", "basement") else "typ", name_he=(given.get(i) or {}).get("name_he") or he, name_en=(given.get(i) or {}).get("name_en") or en))
     line = 'building.json: "levels": [' + ", ".join(f'{{"id": "{i}", "role": "{role}", "h": {h}}}' for i, role, h in no_h) + "]"
     for i, role, h in no_h:                                    # one question for all of them
