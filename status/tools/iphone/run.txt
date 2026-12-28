@@ -1,3 +1,4 @@
 # one job per line: name | parameters of the page | options of measure.mjs | kind of machine (macos-26 if left out)
-# round 91, 28 December 2026: round 90 ran in Safari without a problem, 48.8 pictures a second against 49.8 of release 45 (two visits each). Now pictures: do the thin bars of the façade look in Safari as they do here, by day and at dusk?
+# round 92, 28 December 2026: release 47 draws the light strips of the façade as lines, too. As fast as release 46 in Safari (two visits each, in turns), and do the strips look there as they do here at dusk?
+in turns with release 46 | less=0&wg=0&size=402x874x3&early=1&parts=rest,flick,jump,storey,hours&who=new6&then=old.0,new.0,old.0 | --mac --calm --old 8f9a7a8e070754ceab07d3f9555574ec122f313d --spy jpeg.js,whip.js --walk walk_none.json --seconds 850 --limit 850 | macos-26
 pictures of the façade | less=0&wg=0&size=402x874x3&views=day,dusk,floor4 | --mac --calm --spy jpeg.js,tour.js --walk walk_none.json --seconds 420 --limit 420 | macos-26
