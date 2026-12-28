@@ -27,12 +27,12 @@ void main() {
 }`;
 const fs = (cut, top) => /* glsl */`${COMMON}${SKY}${BEYOND}
 in vec3 vW; in vec2 vUv; in vec3 vLamp, vDay; in float vLook, vBare; layout(location = 0) out vec4 o;
-uniform highp sampler2DArray uRoomDay, uRoomLamps; uniform highp sampler2D uPlanTex; uniform float uLayer; uniform int uStorey;
+uniform highp sampler2DArray uRoomDay, uRoomLamps; uniform highp sampler2D uPlanTex; uniform float uLayer, uCutAt; uniform int uStorey;
 vec4 od(int k, int row) { return texelFetch(uMatTex, ivec2(k & 7, OFF_ROW + row * 4 + (k >> 3)), 0); }
 int officeAt(vec2 p) { ivec2 g = ivec2(floor(p * 2.)) + 4; return g.x >= 0 && g.x < 160 && g.y >= 0 && g.y < 88 ? int(texelFetch(uPlanTex, ivec2(g.x, g.y + 88 * uStorey), 0).r * 255. + .5) : 0; }
 void main() {
   vec4 l = texture(uRoomLamps, vec3(vUv, uLayer)); float a = 1.;
-  ${cut ? 'a = clamp((l.a - .5) / max(fwidth(l.a), 1e-4) + .5, 0., 1.); if (a < .05) discard;' : ''}
+  ${cut ? 'a = clamp((l.a - .5) / max(fwidth(l.a), 1e-4) + .5, 0., 1.); if (a < uCutAt) discard; if (uCutAt > .1) a = 1.;' : ''}
   vec3 d = texture(uRoomDay, vec3(vUv, uLayer)).rgb, lamp = vLamp; if (vLook > .5) { int id = min(officeAt(vec2(vW.x, -vW.z)), uOfficeCount - 1); lamp = id > 0 ? uLampA.x * od(10, id).a * od(12, id).rgb : vec3(uLampA.y); } // floor and ceiling: one picture for all offices
   vec3 c = d * d * (${top.day} * vDay) + l.rgb * l.rgb * lamp * (${top.lamps} * (1. + 12. * smoothstep(.95, 1., min3(l.rgb)))); // what shines is brighter than the scale of the picture ends
   if (distance(vW, uCamPos) > 20.) c = applyAerial(c, vW); if (vBare < .5 && (uPane.w > .5 || !here(vW))) c *= uPane.rgb; o = vec4(min(c, vec3(6e4)), a); // behind the panes, as in lite.glsl.js

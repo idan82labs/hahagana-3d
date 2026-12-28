@@ -29,6 +29,8 @@ export const G = {
   uMatTex: { value: null }, uPaletteTex: { value: null }, uAlbedoArr: { value: null }, uNormalArr: { value: null }, uArhArr: { value: null },
   // --- phones with WebGPU: mirror images that the live rays have traced for the frame before (glsl/mirror.glsl.js); x y size, z how much of them is taken
   uRays: { value: null }, uRaysAt: { value: new THREE.Vector4() },
+  // --- phones: what has holes (trees, furniture behind the windows) is drawn from this share of a pixel on. Several samples per pixel show the share themselves; the quick picture has one, there it is half (render/quick.js)
+  uCutAt: { value: .05 },
   // --- weather
   uWet: { value: 0 },
 };
