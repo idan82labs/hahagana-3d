@@ -57,10 +57,10 @@ def stack(levels, P):
 
 
 def offices(D):
-    """data/offices.json by the script that made the one of STATUS"""
-    import offices as of
-    of.ROOT = D; pt.DATA = D / "data"; argv, sys.argv = sys.argv, sys.argv[:1]
-    try: of.main()
+    """data/offices.json by the script that made the one of STATUS; it passes over the entrance floor, on which Ofek 3 has offices, too"""
+    f = HERE.parent / "plan/offices.py"; t = f.read_text(); a = "if L in ('L00', 'L11') or"; assert a in t; of = dict(__name__="offices", __file__=str(f)); exec(compile(t.replace(a, "if"), str(f), "exec"), of)
+    of["ROOT"] = D; pt.DATA = of["pt"].DATA = D / "data"; argv, sys.argv = sys.argv, sys.argv[:1]
+    try: of["main"]()
     finally: sys.argv = argv
 
 
