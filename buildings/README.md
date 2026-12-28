@@ -35,4 +35,4 @@ Everything else (`data`, `assets`, `work`, `report`, the links `src`, `index.htm
 - *No space left*: `showcase.py clean hadas5` removes caches, `clean hadas5 --all` everything but the three files above.
 - *Too little memory*: `--jobs 1`.
 
-`hadas5` is an invented building, drawn like real plans to test the pipeline; `hadas5/truth` holds its exact plans.
+`hadas5` and `ofek3` are invented buildings, drawn like real plans to test the pipeline: eight sheets of a long house with a basement, and seven of a house with a wing that stands at 15 degrees. Their `truth` holds the exact plans; the pipeline never reads it.

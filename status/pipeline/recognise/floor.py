@@ -11,6 +11,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
+import geom
 import glass
 import mass
 import openings
@@ -26,8 +27,21 @@ SOLID_COLUMN = 4.6               # longer than this times its width: a wall, not
 
 
 def level_edges(p, jog=.025):
-    """steps of the outline smaller than `jog` are drawing noise: the shorter edge moves onto the line of the longer one"""
+    """steps of the outline smaller than `jog` are drawing noise: the shorter edge moves onto the line of the longer one.
+    So are teeth: one line, a few corners within 6 cm of it, the same line again"""
     c = [np.array(q) for q in ccw(p, 6, .003)]
+    for k in (4, 3, 2) * 20:                                        # corners of the tooth
+        n = len(c)
+        for i in range(n if n - k >= 3 else 0):
+            a, T, e = c[i - 1], [c[(i + j) % n] for j in range(k)], c[(i + k) % n]
+            if min(math.dist(a, T[0]), math.dist(T[-1], e)) < .2 or math.dist(a, e) < 1:
+                continue
+            u = unit(e - a)
+            off = [abs(u[0] * (q - a)[1] - u[1] * (q - a)[0]) for q in T]
+            if max(off) < .06 and max(off[0], off[-1]) < .003 + 1e-3 * math.dist(a, e) and sum(math.dist(p, q) for p, q in zip(T, T[1:])) < .4 and unit(T[0] - a) @ unit(e - T[-1]) > .9998:
+                gone = {(i + j) % n for j in range(k)}
+                c = [q for j, q in enumerate(c) if j not in gone]
+                break
     for _ in range(60):
         n = len(c)
         for i in range(n):
@@ -63,8 +77,8 @@ def cross_at(p, u, q, w):
 
 class Floor:
     def __init__(s, sheet):
-        s.sh, s.asks, s.time, s.outline = sheet, [], {}, None
-        s.edit = dict(add=[], drop=[], no_door=[], door=[], no_stair=[], no_lift=[])      # corrections (correct.py)
+        s.sh, s.asks, s.time, s.outline, s.within = sheet, [], {}, None, None
+        s.edit = dict(add=[], drop=[], no_door=[], door=[], no_stair=[], no_lift=[], lifts=[], flights=[], columns=[])      # corrections (correct.py); the last three: what other storeys show here (floors.through)
 
     def step(s, name):
         t = time.time()
@@ -73,6 +87,7 @@ class Floor:
 
     def run(s, upto=None, under=None):
         """under: this sheet shows the roof over that outline (metres of this sheet)"""
+        geom.HOUSE[:] = s.sh.house
         if under is not None:
             import roof
             return roof.recognise(s, under)
@@ -121,7 +136,9 @@ class Floor:
         if s.how == "fills" and not M.is_empty:                   # partitions that are left white between their two lines, glass and boards
             skip = [mitre(f["poly"], .35) for f in s.all_steps(U)] + [b["poly"].buffer(.02) for b in shafts.crosses(U)]
             C = mass.cluster(M)
-            s.white, s.thin = mass.light(s.sh, C, walls.pieces(C)[0], unary_union(skip) if skip else None, s.small_shapes(C))
+            small = s.small_shapes(C)
+            held = lambda: [mitre(s.band_box(b), .02) for b in s.fronts(U, C, small)[1] if b["strong"] and len(b["st"]) >= 4 and b["u1"] - b["u0"] > 3]
+            s.white, s.thin = mass.light(s.sh, C, walls.pieces(C)[0], unary_union(skip) if skip else None, small, look=held)
             M = closed(unary_union([M, s.white, *(body(t) for t in s.thin)]), .002)
         if s.how == "lines" and not M.is_empty:                   # glass partitions and boards: two lines too close to each other for a wall
             skip = [mitre(f["poly"], .35) for f in s.all_steps(U)] + [b["poly"].buffer(.02) for b in shafts.crosses(U)]
@@ -133,8 +150,12 @@ class Floor:
             s.white = multi([p for p in polys(white) if width(p) < .085 and (p.length > 1.2 or p.length > .3 and tips is not None and len(tips.query(p.buffer(.2), "intersects")))])
             M = closed(unary_union([M, s.white, *(body(t) for t in s.thin)]), .002)
         s.all = M
-        s.M = mass.cluster(M)
+        s.M = mass.cluster(M) if s.within is None else multi([p for p in polys(M) if p.intersection(s.within).area > .5 * p.area])       # a roof can carry several head houses far apart
         s.drawn_columns = mass.columns(s.sh, s.rows, s.M)
+        for p in s.edit["columns"]:
+            if not any(q.intersection(p).area > .3 * p.area for q in s.drawn_columns):
+                s.drawn_columns.append(p)
+                s.M = multi([unary_union([s.M, p])])
         if s.edit["drop"]:
             gone = unary_union([mitre(Polygon(c), .004) for c in s.edit["drop"]])
             s.M = multi([p for p in polys(s.M.difference(gone)) if p.area > .002])
@@ -159,6 +180,9 @@ class Floor:
             else:
                 keep.append(p)
         s.W = multi(keep)
+        more = s.into_columns(C) if s.drawn_columns else []
+        if more:
+            s.W = multi([unary_union([s.W, *more])])
         s.S, s.rest = walls.pieces(s.W)
         if s.drawn_columns:                                    # walls run on through columns; what is only column is no wall
             fat = C.buffer(.01, join_style=2)
@@ -168,6 +192,24 @@ class Floor:
             thin_ = [q for q in s.S if q["t"] < .08]           # the bit of a wall that is left beside a column
             s.S = [q for q in s.S if q["t"] >= .08 or not any(abs(o["deg"] - q["deg"]) < .01 and o["t"] > 2 * q["t"] and abs(o["v0"] + o["v1"] - q["v0"] - q["v1"]) > .5 * o["t"] and full(o, 1.3).intersection(full(q)).area > .7 * full(q).area for o in s.S)] if thin_ else s.S
         s.tree = None
+
+    def into_columns(s, C):
+        """a bit of wall between a window and a column is often no longer than it is thick: it goes on to the middle of the column, then it is a wall"""
+        out = []
+        for p in polys(s.W):
+            L, w, deg, c = oriented(p)
+            if L > 2 * w or not .08 < w < .62 or p.distance(C) > .03 or p.area < .8 * L * w:
+                continue
+            for q in s.drawn_columns:
+                if p.distance(q) > .03:
+                    continue
+                d = np.array(q.centroid.coords[0]) - np.array(p.centroid.coords[0])
+                fr = max((Frame(deg % 180), Frame((deg + 90) % 180)), key=lambda f: abs(d @ f.u))
+                P, Q = (fr.to(np.asarray(g.exterior.coords)[:, :2]) for g in (p, q))
+                (u0, v0), (u1, v1), m = P.min(0), P.max(0), (Q[:, 0].min() + Q[:, 0].max()) / 2
+                if min(v1, Q[:, 1].max()) - max(v0, Q[:, 1].min()) > .6 * (v1 - v0) and v1 - v0 < .62:
+                    out.append(fr.box(u1 - .01, m, v0, v1) if m > u1 else fr.box(m, u0 + .01, v0, v1))
+        return out
 
     # ------------------------------------------------------------------------------------------------ 2 doors
     def leafline(s, l):
@@ -183,7 +225,7 @@ class Floor:
         c = sum(b - a for a, b in join(np.stack([lo[ok], hi[ok]], 1).tolist(), .01)) if ok.any() else 0
         if c < .5 * l.r:                                       # leaves are often filled boxes without a line
             ln = LineString([l.c, l.q]).buffer(.03)
-            for f in s.sh.fills:
+            for f in s.sh.fills + s.sh.leaf_boxes:
                 b = f["poly"].bounds
                 if b[2] - b[0] < 2 and b[3] - b[1] < 2 and f["poly"].intersects(ln):
                     c = max(c, f["poly"].intersection(ln).area / .06)
@@ -306,14 +348,27 @@ class Floor:
             if ln.intersection(fat).length < .6 * ln.length and not any(f["poly"].buffer(.1).contains(ln) for f in flights):
                 out.append(c)
         dots = np.array([p.centroid.coords[0] for p in small]).reshape(-1, 2)
-        short = E[length(E) < .5]
+        short, long = E[length(E) < .5], E[length(E) > .6]
 
         def judged(B):
             for b in B:
                 b["st"], b["how"] = glass.stations(b, dots, short)
+                if b["how"] == "solid" and b["v1"] - b["v0"] < .3:      # a front is as deep as its posts, also when the glass is one line
+                    fr = Frame(b["deg"])
+                    q = fr.to(dots)
+                    P = np.array([fr.local(small[k])[2:] for k in np.flatnonzero((np.abs(q[:, 1] - (b["v0"] + b["v1"]) / 2) < .15) & (q[:, 0] > b["u0"] - .1) & (q[:, 0] < b["u1"] + .1))]).reshape(-1, 2)
+                    P = P[(P[:, 0] < b["v0"] + .01) & (P[:, 1] > b["v1"] - .01) & (P[:, 1] - P[:, 0] < .4)]
+                    if len(P) >= 2:
+                        m = np.median(P, 0)
+                        if (np.abs(P - m).max(1) < .01).mean() > .6:
+                            b["v0"], b["v1"] = float(min(b["v0"], m[0])), float(max(b["v1"], m[1]))
+                if b["how"] == "line" and "posts" in b:
+                    b["v0"], b["v1"] = float(min(b["v0"], b["posts"][0])), float(max(b["v1"], b["posts"][1]))
                 d = np.diff(b["st"])
                 b["module"] = float(np.median(d)) if len(d) else None
                 b["strong"] = b["u1"] - b["u0"] > 1.0 and (b["how"] == "solid" and len(b["st"]) >= 2 or b["how"] == "line" and b["n"] >= 2 and len(d) > 1 and .55 < b["module"] < 4.5 and np.percentile(np.abs(d - b["module"]), 60) < .12)
+                if b["strong"] and len(b["st"]) >= 4 and glass.chain_of_dims(b, long):
+                    b["strong"], b["how"], b["st"], b["module"], b["dims"] = False, None, np.zeros(0), None, True
             return B
         bands = []
         for b in judged(glass.bands(out)):
@@ -323,7 +378,8 @@ class Floor:
                 bands += Q + judged(glass.bands(rest))
             else:
                 bands.append(b)
-        return out, bands, judged
+        no = {id(c) for b in bands if b.get("dims") for c in b["chains"]}
+        return [c for c in out if id(c) not in no], [b for b in bands if not b.get("dims")], judged
 
     def glazing(s):
         E = s.usable()
@@ -332,6 +388,15 @@ class Floor:
         s.E = E
         s.flights = [f for f in s.all_steps(E) if not any(f["poly"].buffer(1.2).contains(Point(p)) for p in s.edit["no_stair"])]
         s.boxes = [b for b in shafts.crosses(E) if not any(b["poly"].contains(Point(p)) for p in s.edit["no_lift"])]
+        for h in s.edit["flights"]:
+            if not any(f["poly"].intersection(h["poly"]).area > .2 * h["poly"].area for f in s.flights) and not any(h["poly"].buffer(1.2).contains(Point(p)) for p in s.edit["no_stair"]):
+                a, b, c = (np.asarray(p, float) for p in h["ends"])
+                fr = Frame(math.degrees(math.atan2(*(b - a)[::-1])) % 180)
+                (u0, v0), (u1, _), (_, v1) = fr.to([a, b, c])
+                s.flights.append(dict(deg=fr.deg, u0=min(u0, u1), u1=max(u0, u1), v=np.linspace(min(v0, v1), max(v0, v1), h["n"]).tolist(), going=h["going"], poly=h["poly"], hint=h["hint"]))
+        for h in s.edit["lifts"]:
+            if not any(b["poly"].intersection(h["poly"]).area > .2 * h["poly"].area for b in s.boxes) and not any(h["poly"].contains(Point(p)) for p in s.edit["no_lift"]):
+                s.boxes.append(h)
         s.chains, s.bands, judged = s.fronts(E, s.M, s.dots, s.flights)
         # gaps in lines of wall that thin lines run across: windows (outside) or glass, sills, steps (inside)
         s.windows, s.gaps = [], []
@@ -380,7 +445,8 @@ class Floor:
                 g, j = min(nxt)
                 q = T[j]
                 alone = "pier" in p and "inline" not in p or "pier" in q and "inline" not in q
-                if alone and (g > 6 or max(abs(p["v0"] - q["v0"]), abs(p["v1"] - q["v1"])) > .04):
+                inside = lambda a, b: a["v0"] > b["v0"] - .04 and a["v1"] < b["v1"] + .04      # a column with plaster before it ends a window as well
+                if alone and (g > 6 or max(abs(p["v0"] - q["v0"]), abs(p["v1"] - q["v1"])) > .04 and not ("pier" in p and inside(p, q) or "pier" in q and inside(q, p))):
                     continue
                 v0, v1 = max(p["v0"], q["v0"]), min(p["v1"], q["v1"])
                 b = fr.box(p["f1"], q["f0"], v0, v1)
@@ -405,6 +471,7 @@ class Floor:
                     s.windows.append(rec)
                 elif not alone:
                     s.gaps.append(rec)
+        s.windows_to(E, T)
         # lines of a window and lines of a worktop close behind it are two things: the faces of the wall part them
         new = []
         for b in s.bands:
@@ -412,11 +479,55 @@ class Floor:
             lo, hi = (min(w["v0"] for w in W) - .06, max(w["v1"] for w in W) + .06) if W else (0, 0)
             a = [c for c in b["chains"] if lo <= c["v"] <= hi]
             new += judged(glass.bands(a) + glass.bands([c for c in b["chains"] if not lo <= c["v"] <= hi])) if W and 0 < len(a) < len(b["chains"]) else [b]
-        s.bands = new
+        s.bands = s.one_front(new, judged)
         for a in s.bands:                                          # a piece between two deeper ones on the same line (a sliding door) is as deep as they are
             for b in s.bands:
                 if b is not a and b["deg"] == a["deg"] and b["strong"] and b["v0"] < a["v0"] + .03 and b["v1"] > a["v1"] - .03 and a["v1"] - a["v0"] + .03 < b["v1"] - b["v0"] < .45 and min(abs(b["u1"] - a["u0"]), abs(a["u1"] - b["u0"])) < .12:
                     a["v0"], a["v1"] = min(a["v0"], b["v0"]), max(a["v1"], b["v1"])
+
+    def windows_to(s, E, T):
+        """windows whose other jamb is no wall in the same line: a short stub at a corner, the side of a column, a wall that comes in at an angle"""
+        for i, p in enumerate(list(T)):
+            if p["t"] < .1 or p.get("stub") or "pier" in p and "inline" not in p:
+                continue
+            fr, m = Frame(p["deg"]), (p["v0"] + p["v1"]) / 2
+            for end, d in ((p["f1"], 1), (p["f0"], -1)):
+                seen = lambda w: abs((w["deg"] - p["deg"] + 90) % 180 - 90) < .05 and w["v0"] - .05 < m < w["v1"] + .05 and w["ua"] - .3 < end + d * .1 < w["ub"] + .3
+                if any(map(seen, s.windows)) or any(map(seen, s.gaps)) or any(map(seen, s.D)):
+                    continue
+                far = 9.0
+                for q in polys(s.M.intersection(fr.box(*sorted((end + d * .03, end + d * 4.2)), p["v0"], p["v1"])), 1e-3):
+                    a, b, lo, hi = fr.local(q)
+                    if hi - lo > .5 * p["t"]:
+                        far = min(far, (a - end) * d if d > 0 else (b - end) * d)
+                if not .3 < far < 4.2:
+                    continue
+                ua, ub = sorted((end, end + d * far))
+                share, n, vs = glass.across(E, fr, ua, ub, p["v0"], p["v1"])
+                if share < .8 or n < 2:
+                    continue
+                T.append(dict(deg=p["deg"], u0=end + d * far, u1=end + d * far, f0=end + d * far, f1=end + d * far, v0=p["v0"], v1=p["v1"], t=p["t"], own=0.0, e0=0, e1=0, stub=True))
+                j = len(T) - 1
+                s.windows.append(dict(deg=p["deg"], v0=p["v0"], v1=p["v1"], ua=ua, ub=ub, left=i if d > 0 else j, right=j if d > 0 else i, wa=ua, wb=ub, share=share, n=n, vs=vs))
+
+    def one_front(s, B, judged):
+        """the leaves of a sliding door are drawn beside the line of the glass, so the front falls into two: what stands in one line and is closed by lines along it is one"""
+        B = list(B)
+        for a in list(B):
+            while True:
+                near = [b for b in B if b is not a and a["strong"] and b["strong"] and abs(a["deg"] - b["deg"]) < .05 and .13 < b["u0"] - a["u1"] < 6.5
+                        and abs(a["v0"] + a["v1"] - b["v0"] - b["v1"]) < .06 and abs((a["v1"] - a["v0"]) - (b["v1"] - b["v0"])) < .06]
+                b = min(near, key=lambda b: b["u0"], default=None)
+                if b is None or not any(a is x for x in B):
+                    break
+                fr, v0, v1 = Frame(a["deg"]), min(a["v0"], b["v0"]), max(a["v1"], b["v1"])
+                gap = fr.box(a["u1"], b["u0"], v0 - .02, v1 + .02)
+                if glass.across(s.E, fr, a["u1"], b["u0"], v0, v1, .08)[0] < .85 or s.M.intersection(gap).area > .25 * gap.area:
+                    break
+                a.update(u1=b["u1"], v0=v0, v1=v1, n=max(a["n"], b["n"]), chains=a["chains"] + b["chains"])
+                judged([a])
+                B = [x for x in B if x is not b]
+        return B
 
     def all_steps(s, E):
         """flights, with the steps that are drawn dashed because they lie above the cut"""
@@ -539,10 +650,16 @@ class Floor:
             if pick:
                 used = strong + [b for b in weak if pick(b)]
             else:                                                  # openings that nothing drawn closes
-                more = s.leaks(B, frame, inside)
-                if not more:
+                before, had = best[0], len(base)
+                for more in s.leaks(B, frame):
+                    base[had:] = [n.buffer(.003) for n in more]
+                    q = judge(flood(used)[1])
+                    if q > max(.9, before + .02):
+                        s.opens = [n.representative_point().coords[0] for n in more]
+                        break
+                else:
+                    del base[had:]
                     break
-                base += more
             B, O, I = flood(used)
             q = judge(O)
             if best is None or q > best[0] + .02 or q > .98 * best[0] and rooms_won(best[4], O):
@@ -555,6 +672,8 @@ class Floor:
             for p in s.opens:
                 s.ask("the outer wall is open here, nothing is drawn across", p, "closed by a straight wall", .3, 'corrections.json: {"level": "…", "op": "wall", "a": […], "b": […], "t": 0.2, "kind": "ext_solid"}', 6)
         thin = [p for p in s.S if p["t"] < .08]
+        if len(used) > len(strong):
+            O, I = s.landings(O, I, unary_union(flood(strong)[1]), fill, named, hull)
         O = s.peel(B, O, I, strong, [b for b in used if not b["strong"]], thin)
         s.barrier, s.O = B, unary_union(O)
         body_ = frame.difference(s.O)
@@ -581,10 +700,10 @@ class Floor:
         near = s.outline.exterior.buffer(.5)
         s.used = [b for b in used if near.intersection(s.band_box(b)).area > .4 * s.band_box(b).area]
 
-    def leaks(s, B, frame, inside):
-        """openings of the outer line that nothing drawn closes: where the air gets into rooms through a neck, the narrowest necks that hold it back"""
+    def leaks(s, B, frame):
+        """openings of the outer line that nothing drawn closes: where the air gets into rooms through a neck, the necks narrower than 1.4, 2.2 ... m, narrow ones first"""
         free = frame.difference(B)
-        for r in (.7, 1.1, 1.6, 2.4, 3.5):
+        for r in (.4, .7, 1.1, 1.6):
             C = polys(opened(free, r))
             out = unary_union([c for c in C if c.distance(frame.exterior) < 1e-6])
             core = [c for c in C if c.distance(frame.exterior) >= 1e-6]
@@ -592,12 +711,8 @@ class Floor:
                 continue
             core_ = unary_union(core).buffer(.02)
             N = [n for n in polys(free.difference(unary_union(C).buffer(1e-4))) if n.intersects(core_) and n.distance(out) < .02]
-            I = unary_union(core + N)
-            hit = sum(I.contains(Point(t["at"])) for t in inside)
-            if N and (hit >= .85 * len(inside) if inside else I.area > .3 * s.M.convex_hull.area):
-                s.opens = [n.representative_point().coords[0] for n in N]
-                return [n.buffer(.003) for n in N]
-        return []
+            if N:
+                yield N
 
     def renumber(s, gone):
         """takes wall pieces out of the list; what refers to them by number follows"""
@@ -615,6 +730,24 @@ class Floor:
                     d[key] = new.get(d[key])
         s.windows = [w for w in s.windows if w["left"] is not None and w["right"] is not None]
         s.gaps = [w for w in s.gaps if w["left"] is not None and w["right"] is not None]
+
+    def landings(s, O, I, open_, fill, named, hull):
+        """a small area without a name that only thin lines part from the open air, in front of a complete outer wall: a landing, an apron, no floor.
+        open_: what the air reaches if these lines do not count"""
+        air, out, O, I = unary_union(O).buffer(.55), [], list(O), list(I)
+        for p in list(I):
+            if p.area > max(15, .015 * hull) or p.intersection(open_).area < .95 * p.area or any(p.contains(q) for q in named):
+                continue
+            e = p.exterior.intersection(air)
+            rest = p.exterior.difference(air)
+            if e.length > .4 * p.exterior.length and rest.intersection(fill).length > .85 * rest.length:
+                O.append(p)
+                I.remove(p)
+                out.append(p)
+        for p in out:
+            s.ask("a small area outside the outer wall, closed by thin lines only: is it part of the floor?", p.representative_point().coords[0], "a landing or a canopy, no floor", .7,
+                  'corrections.json: {"level": "…", "op": "wall", "a": […], "b": […], "t": 0.1} along its edge if it is a room', .6)
+        return O, I
 
     def peel(s, B, O, I, strong, weak, thin):
         """balconies and terraces lie behind thin rails, but outside of the glass: areas that only a weak line parts from the open air
@@ -635,7 +768,7 @@ class Floor:
                 T = [t["kind"] for t in s.labels if p.contains(Point(t["at"])) and t["kind"]]
                 rest = p.exterior.difference(U)
                 glazed = rest.intersection(G).length / max(.1, rest.length)
-                if any(k in ("balcony", "terrace") for k in T) or not T and (glazed > .5 or p.interiors):
+                if T and all(k in ("balcony", "terrace") for k in T) or not T and (glazed > .5 or p.interiors):      # a canopy that is open to the lobby behind it: the lobby counts
                     O.append(p)
                     I.remove(p)
                     change = True
@@ -650,6 +783,10 @@ class Floor:
         v = (A[:, 1] + B[:, 1]) / 2
         w = g["ub"] - g["ua"]
         m = (np.abs(A[:, 1] - B[:, 1]) < .012) & (v > g["v0"] - .06) & (v < g["v1"] + .06) & (hi - lo > .2 * w) & (hi - lo > .35) & (hi - lo < .72 * w) & (lo > g["ua"] - .1) & (hi < g["ub"] + .1)
+        for k in np.flatnonzero(m):                                # pieces at one depth that fill the gap are one line that a number or a tick breaks, no leaves
+            same = m & (np.abs(v - v[k]) < .006)
+            if same.sum() > 1 and sum(y - x for x, y in join(np.stack([lo[same], hi[same]], 1).tolist(), .13)) > .92 * w:
+                m &= ~same
         if m.sum() < 2:
             return False
         iv, d = join(np.stack([lo[m], hi[m]], 1).tolist(), .012 * w + .01), v[m]
@@ -788,11 +925,15 @@ class Floor:
             if not s.outline.contains(c):
                 continue
             o = s.open_side(b["poly"], b["deg"])
+            if o is None and b.get("hint") and b.get("front"):    # no gap in the wall: the door stands where the other storey has it
+                fr = Frame(b["ang"] % 360)
+                (ua, v0), (ub, _), (_, v1) = fr.to(b["front"])
+                o = fr, min(ua, ub), max(ua, ub), min(v0, v1), max(v0, v1)
             if o is None or min(b["size"]) < .95 or max(b["size"]) < 1.2:
                 s.crossed.append(b)
                 continue
             fr, ua, ub, v0, v1 = o
-            L = dict(car=b["poly"], c=b["c"], front=dict(deg=fr.deg % 180, ang=fr.deg, ua=ua, ub=ub, v0=v0, v1=v1, fr=fr), sure=.95)
+            L = dict(car=b["poly"], c=b["c"], front=dict(deg=fr.deg % 180, ang=fr.deg, ua=ua, ub=ub, v0=v0, v1=v1, fr=fr), sure=.6 if b.get("hint") else .95, hint=b.get("hint"))
             s.lifts.append(L)
         # flights side by side or behind each other: one staircase
         F = [f for f in s.flights if s.outline.contains(f["poly"].centroid)]
@@ -857,6 +998,8 @@ class Floor:
             A, B = fr.to(E[:, :2]), fr.to(E[:, 2:])
             lo, hi = np.minimum(A[:, 1], B[:, 1]), np.maximum(A[:, 1], B[:, 1])
             u, flat = (A[:, 0] + B[:, 0]) / 2, np.abs(A[:, 0] - B[:, 0]) < .01
+            for l in (e["leaves"][0] for e in run):                    # the open leaves are no boards
+                flat &= ~((np.abs(u - fr.to(l.q)[0]) < .06) & (np.abs(hi - lo - l.r) < .12))
             # which side the cubicles are on: where boards run to a wall
             u0, u1 = run[0]["ua"], run[-1]["ub"]
             best = None
@@ -871,9 +1014,9 @@ class Floor:
                 far = hi[m] if sgn > 0 else lo[m]
                 back = float(np.median(far))
                 x = np.sort(u[m])
-                for k in np.split(x, np.flatnonzero(np.diff(x) > .09) + 1):
+                for k in np.split(x, np.flatnonzero(np.diff(x) > .17) + 1):      # two lines a hand apart are the two faces of one wall
                     w = float(k.max() - k.min())
-                    boards.append(((k.max() + k.min()) / 2, max(.02, min(.06, w)) if len(k) > 1 else .03))
+                    boards.append(((k.max() + k.min()) / 2, max(.02, min(.16, w)) if len(k) > 1 else .03))
                 boards = [(x, w) for x, w in boards if s.M.distance(Point(fr.back([[x, (hv + back) / 2]])[0])) > .06]
                 t = float(np.median([w for _, w in boards])) if boards else .03
             # the front runs from wall to wall (or to the outermost board)
@@ -905,7 +1048,7 @@ class Floor:
         edge = s.outline.exterior.buffer(.7)
         framed = {i for w in s.windows if edge.intersects(s.gap_box(w)) for i in (w["left"], w["right"])} | {i for d in s.D if d.get("slide") for i in (d["left"], d["right"]) if i is not None} | {i for i, p in enumerate(S) if p.get("inline")}
         used = {S[i]["pier"] for i in framed if "pier" in S[i]}
-        s.free_columns = [p for k, p in enumerate(s.columns) if k not in used]
+        s.free_columns = [p for k, p in enumerate(s.columns) if k not in used or k < len(s.drawn_columns)]      # one with a fill of its own is a column in a wall, too
         idle = {i for i, p in enumerate(S) if "pier" in p and i not in framed}
         n = len(S)
         up = list(range(n))
@@ -1068,10 +1211,21 @@ class Floor:
             if not hit:
                 near = [(r["poly"].distance(c), i) for i, r in enumerate(s.regions)]
                 if not near or min(near)[0] > .6 or not s.outline.contains(c):
+                    s.astray(t, c)
                     continue
                 hit = near
             s.regions[min(hit)[1]]["labels"].append(t)
         s.split_regions()
+
+    def astray(s, t, c):
+        """a text of a room that lies in none: a part of the storey is missing"""
+        if t["area"] is None and (t["kind"] in (None, "balcony", "terrace", "parking", "roof", "shaft") or not s.outline.convex_hull.contains(c)) or any(b["poly"].buffer(.6).contains(c) for b in s.balconies):
+            return
+        if not s.outline.convex_hull.buffer(3).contains(c) or s.M.distance(c) > 6:
+            return                                                 # a table beside the plan
+        n = " ".join(x for x in (t["name"], t["area"] and f"{t['area']:g} m2") if x)
+        s.asks.append(dict(key="astray", what=f"the text '{n}' lies in no room that was found: which wall is missing there?", many="{n} names or areas of rooms lie in no room that was found ({on}): which walls are missing there?", at=[round(float(v), 2) for v in t["at"]],
+                           assumed="this part is left out", sure=.1, weight=9, short=n, answer='corrections.json {"level": "…", "op": "wall", "a": ["x", "y"], "b": ["x", "y"], "t": 0.2, "kind": "ext_solid"} where the outer line is open in the picture'))
 
     def necks(s, poly, wide=4.2):
         """short straight cuts across an area: at gaps between walls and where a wall end faces another wall. -> [(length, LineString)]"""
@@ -1169,12 +1323,14 @@ class Floor:
             if len(dots):
                 q = fr.to(dots) - (ua, va)
                 st = sorted(q[(q[:, 1] > -.12) & (q[:, 1] < .45) & (q[:, 0] > -.05) & (q[:, 0] < L + .05), 0].tolist())
-            if len(st) < 2:
-                for q in B:
-                    if q["how"] == "line" and q["module"] and q["module"] > .5:
-                        f2 = Frame(q["deg"])
-                        st += (fr.to(f2.back(np.stack([q["st"], np.full(len(q["st"]), q["v0"])], 1)))[:, 0] - ua).tolist()
-                st = sorted(x for x in st if -.05 < x < L + .05)
+            drawn = []                                            # posts that are strokes across the front; two bits of wall behind it are none
+            for q in B:
+                if q["how"] == "line" and q["module"] and q["module"] > .5:
+                    f2 = Frame(q["deg"])
+                    drawn += (fr.to(f2.back(np.stack([q["st"], np.full(len(q["st"]), q["v0"])], 1)))[:, 0] - ua).tolist()
+            drawn = [x for x in drawn if -.05 < x < L + .05]
+            if len(st) < 2 or len(drawn) >= 2 * len(st) + 2:
+                st = sorted(st + drawn if len(st) < 2 else drawn)
             depth = max((q["v1"] - q["v0"] for q in B), default=None)
             st = s.even_posts(st, L, B)
             # free stretches between solid ones

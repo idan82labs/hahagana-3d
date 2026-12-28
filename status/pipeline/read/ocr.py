@@ -22,7 +22,7 @@ DIGITS = ("-c", "tessedit_char_whitelist=0123456789.,+-±:/'\"")
 LEXICON = set("""משרד משרדים חדר חדרי ישיבות מסדרון מבואה מבואת מעלית מעליות מדרגות שירותים שירותי נשים גברים נכים מטבחון מטבח מרפסת ממ"מ ממ"ד ממ"ק
 תקשורת חשמל ארון פיר לובי קבלה כניסה ראשית קומה קומת קומות קרקע גג מרתף טיפוסית תכנית תוכנית חתך חזית קנ"מ מ"ר מ' צפון מחסן אשפה מיזוג גנרטור משאבות
 חניה חנייה רחוב עלייה ירידה דרומית צפונית מזרחית מערבית העמדה פיתוח מבנה קיים גינה מדרכה אדן מפלס ניקיון מלתחות מקלחת סלון חנות בית קפה אופניים מוגנת
-חדרון שינה הורים ילדים רחצה אמבטיה כביסה שרות טכני טכנית שטח נטו ברוטו מקרא הערות גליון בניין פרויקט תאריך
+חדרון פרוזדור מרחב מוגן שינה הורים ילדים רחצה אמבטיה כביסה שרות טכני טכנית שטח נטו ברוטו מקרא הערות גליון בניין פרויקט תאריך
 office offices corridor lobby lift elevator stairs stair staircase wc women men shelter room rooms meeting it electrical shaft duct kitchen kitchenette balcony
 terrace roof plan plans floor ground typical section elevation scale level north storage store reception entrance entry hall bath bathroom bedroom living dining
 closet utility garage parking up dn down exit core mech mechanical server print copy pantry lounge open space conference janitor toilet accessible protected main
@@ -696,7 +696,11 @@ def _spell(s):
         if len(k) == 3 or rtl:                            # its first letter hangs on a line: שרד 3
             near = [q for q in LEXICON if q[1:] == k] if rtl else []
             if len(near) == 1 or len(k) == 3:
+                near = near if len(near) == 1 else [q for q in LEXICON if q[:-1] == k] if rtl else []
                 return near[0] if len(near) == 1 else w
+            near = [q for q in LEXICON if q[:-1] == k]    # its last letter is lost: שירותי גברי
+            if len(near) == 1:
+                return near[0]
         near = [q for q in LEXICON if len(q) == len(k) and sum(a != b for a, b in zip(q, k)) == 1 and bool(words.RTL.search(q)) == rtl]
         if len(near) != 1:
             return w
@@ -797,7 +801,7 @@ def _line(v, space=" "):
     else:
         s = space.join(q[3] for q in v)
     s = re.sub(r"(?<=\d)\s*m\s*[?*'°\"”]+$", " m²", words.clean(s).replace("”", '"').replace("“", '"').replace("״", '"').replace("׳", "'"))
-    s = re.sub(r"מ\s?[\"']{1,2}\s?ר|מ'יר|מיר(?=$)", 'מ"ר', s)
+    s = re.sub(r"מ\s?[\"']{1,2}\s?ר|מ'יר|מיר(?=$)|(?<=\d )ס?מ[י'\"]{1,3}ר(?![\u05d0-\u05ea])", 'מ"ר', s)
     s = _feet(re.sub(r"(?<=[\u05d0-\u05ea]{3})[,.]?(?=\d)|(?<=\d)(?=[\u05d0-\u05ea])", " ", s))
     n = np.array([len(q[3]) for q in v], float)
     return s, float((np.array([q[2] for q in v]) * n).sum() / n.sum())

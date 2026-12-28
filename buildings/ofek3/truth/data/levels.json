@@ -1,0 +1,15 @@
+{
+ "_doc": "Heights in metres above the finished ground floor. Written by ofek.py.",
+ "slab": 0.3,
+ "ceiling": 2.7,
+ "storey": 3.4,
+ "sidewalk": -0.15,
+ "roof_balustrade_h": 1.1,
+ "facade": {"floor_transom_rel": 0.0, "spandrel_rel": [2.7, 3.4], "window_rel": [1.0, 2.6], "window_rel_L00": [1.0, 2.6], "door_transom": 2.5, "parapet_top": 11.98, "overrun_top": 13.48},
+ "levels": [
+  {"id": "L00", "ffl": 0.0, "h": 4.08, "role": "ground", "plan": "L00", "facade": "ground", "name_he": "קומת כניסה", "name_en": "Entrance floor"},
+  {"id": "L01", "ffl": 4.08, "h": 3.4, "role": "office", "plan": "L01", "facade": "typ", "name_he": "קומה ראשונה", "name_en": "First floor"},
+  {"id": "L02", "ffl": 7.48, "h": 3.4, "role": "office", "plan": "L02", "facade": "typ", "name_he": "קומה שנייה", "name_en": "Second floor"},
+  {"id": "L03", "ffl": 10.88, "h": 2.6, "role": "roof", "plan": "L03", "facade": "roof", "name_he": "קומת גג", "name_en": "Roof level"}
+ ]
+}

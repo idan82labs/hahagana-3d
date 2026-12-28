@@ -1,0 +1,27 @@
+{
+ "schema": "showcase-building/1",
+ "id": "ofek3",
+ "name": {
+  "en": "Ofek 3",
+  "he": "אופק 3"
+ },
+ "address": {
+  "en": "3 HaOfek Road",
+  "he": "דרך האופק 3"
+ },
+ "place": {
+  "lat": 31.89,
+  "lon": 34.81,
+  "tz": "Asia/Jerusalem"
+ },
+ "site": {
+  "street": [
+   "E"
+  ]
+ },
+ "sheets": [
+  {
+   "file": "input/ofek3_plans.pdf"
+  }
+ ]
+}

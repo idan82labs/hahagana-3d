@@ -11,10 +11,14 @@ _ORD_EN = {w: i + 1 for i, w in enumerate("first second third fourth fifth sixth
 _NUMS = r"[-–−]?\d{1,2}(?:\s*(?:[-–,&+/]|עד|ו-?|to|and|thru|through)\s*[-–−]?\d{1,2})*"
 
 # meaning -> pattern; the first that fits wins, so special ones come first
+_VIEW = (r"\bperspectives?\b|\b3[\s-]?d\s+(?:\w+\s+)?(?:views?|perspectives?|images?|models?)\b|\brenderings?\b|\baxonometr\w+|\bisometric\w*|"
+         r"הדמי(?:ה|ות)(?![\u05d0-\u05ea])|פרספקטיב|אקסונומטרי|איזומטרי")
+_LOOK = r"(?<![\u05d0-\u05ea])מבט(?:ים)?(?![\u05d0-\u05ea])(?!\s*ל?חזית|\s*['\"׳]?[\u05d0-\u05eaA-Z0-9]['׳]?(?:\s|$))"      # not the arrow of a view: מבט א'"
 _KIND = [
     ("ignore", r"תקר[הת]|אינסטלצי|חשמל|מיזוג|כיבוי|קונסטרוקצי|יסודות|כלונסאות|ריצוף|פיגום|reflected ceiling|\brcp\b|electrical|plumbing|mechanical|\bhvac\b|"
-               r"structural|foundation|framing|sprinkler|lighting plan|furniture schedule|demolition|הריסה"),
+               r"structural|foundation|framing|sprinkler|lighting plan|furniture schedule|demolition|הריסה|\balarm\b|\bmonitoring\b|life safety|\begress\b|\bevacuation\b|גילוי אש|תו?כנית מילוט"),
     ("ignore", r"רשימת|מקרא|\bפרט(?:י|ים)?\b|\bdetails?\b|\bschedule\b|\blegend\b|general notes|drawing list|\bcover\b|תוכן עניינים"),
+    ("ignore", _VIEW + "|" + _LOOK),
     ("section", r"\bחת(?:ך|כים)\b|\bsections?\b|\bschnitt\b|\bcoupe\b"),
     ("elevation", r"\bחזי(?:ת|תות)\b(?!\s+מסחרית)|\belevations?\b|\bfa[cç]ades?\b|\bansicht\b"),
     ("site", r"תו?כנית\s+(?:ה)?(?:העמדה|סביבה|מגרש|פיתוח|מצב)|תרשים\s+(?:סביבה|מגרש)|\bsite\s+plan\b|\blocation\s+plan\b|\bplot\s+plan\b|\blandscape\b|העמדה|\blageplan\b"),
@@ -74,7 +78,8 @@ def floors(s):
 
     Numbers as printed: 0 ground floor, -1 first basement. 'First floor' stays 1; whether that is the ground floor is
     settled when all sheets are known."""
-    t = " " + re.sub(r"\s+", " ", s) + " "
+    t = " " + re.sub(r"\s+", " ", re.sub(r"[!|¦](?=\s*\d)", " ", s)) + " "
+    t = re.sub(r"(קומה )חני(?=י?ה )", r"\1שני", t)          # (a parking storey is "קומת חנייה"; drawn letters: the first stroke of the letter was lost)
     t = re.sub(r"(?<![\u05d0-\u05ea])([יט])[\"״]([א-ט])(?![\u05d0-\u05ea])", r"\1\2", t)      # י"א -> יא
     low = t.lower()
     typical = bool(re.search(r"טיפוסי|typical|\btyp\b\.?", low))
@@ -97,7 +102,7 @@ def floors(s):
         return {"floors": [], "role": "roof", "typical": False}
     if re.search(r"קומת\s+(?:ה)?(?:ביניים|יציע)|\bיציע\b|קומת\s+גלריה", t):
         return {"floors": [], "role": "mezzanine", "typical": False}
-    m = _FLOOR_HE.search(t)
+    m = _FLOOR_HE.search(t) or re.search(r"תו?כנית\s+\S+\s+(ה?(?:" + "|".join(_ORD_HE) + r"))(?![\u05d0-\u05ea])", t)      # (the word between was not readable)
     if m:
         f = _spelt(m.group(1))
         if f:
@@ -147,12 +152,12 @@ def kind(s):
 _LABEL = re.compile(r"entr(?:y|ance)|stairs?\b|access|above|below|\bover\b|\bline\b|drain|\bfin(?:ish)?\b|slab|height|\bjoist|\bbeam|\bup\b|\bdn\b|\bto\b|\bsee\b|openings?\b|vent\b|hatch|"
                     r"כניסה ל|כניסת|מעל|מתחת|ירידה|עלייה|\bקו\b|לובי ה|מ\"ר|m²|sqm|מדרגות|מעלית|ראה|נקז|פתח", re.I)
 _SECTION = re.compile(r"^\W*(?:(?:building|cross|long(?:itudinal)?|transverse|wall|site|typical|main|partial|schematic|north|south|east|west|[\d.]+)[\s\-]*)*sections?\b|\bsections?\s*[:#\-]?\s*(?:[a-z0-9]{1,2}\b|[a-z0-9]+\s*[-–]\s*[a-z0-9]+)|חת(?:ך|כים)|schnitt|coupe", re.I)
-_NAMES = re.compile(r"תו?כנית|\bplans?\b|חתך|\bsections?\b|חזית|\belevations?\b", re.I)
+_NAMES = re.compile(_VIEW + r"|תו?כנית|\bplans?\b|חתך|\bsections?\b|חזית|\belevations?\b", re.I)
 _ORDINARY = re.compile(r"תו?כנית\s+(?:ה)?קומ|floor\s+plan|plan\s+(?:of\s+)?(?:level|floor)|level\s+\S+\s+plan|roof\s+plan|תו?כנית\s+(?:ה)?גג", re.I)
 
 
 _ROOM = re.compile(r"\brooms?\b|\brm\b|closet|shaft|panel|cabinet|equip|storage|(?<![\u05d0-\u05ea])(?:חדר(?:י)?|ארון|ארונות|פיר(?:י)?|נישת|נישה|גומחת|לוח|מחסן|קיר|דלת|פתח)(?![\u05d0-\u05ea])", re.I)
-_SHEET = re.compile(r"תו?כני(?:ת|ות)|גיליון|\bplans?\b|\bdrawings?\b|\bschedules?\b|רשימת|\blayout\b", re.I)
+_SHEET = re.compile(_VIEW + r"|תו?כני(?:ת|ות)|גיליון|\bplans?\b|\bdrawings?\b|\bschedules?\b|רשימת|\blayout\b", re.I)
 
 
 def beside(s):

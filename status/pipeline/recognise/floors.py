@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 from scipy.signal import fftconvolve
 from shapely import affinity
-from shapely.geometry import Point, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from geom import Frame, ccw, polys, rect, unit
@@ -182,6 +182,73 @@ def align(F, sure_scale, say=print):
     return P, ref, info
 
 
+def through(F, P, role):
+    """lifts, stairs and columns go through the building: what one storey shows clearly and another one lacks at the same place, although walls stand there as they
+    should, is looked for again there. A word (lift, stairs) in a closed room without the shape counts as well.
+    -> ({level: dict(lifts, flights, columns)} in metres of its sheet, for the second look; [dict(level, at (of that sheet), what, other)] that does not fit)"""
+    more, odd = {}, []
+    ids = sorted((i for i in F if role.get(i) != "roof"), key=order)
+    want = lambda i: more.setdefault(i, dict(lifts=[], flights=[], columns=[]))
+    A = {i: math.degrees(math.atan2(P[i].R[1, 0], P[i].R[0, 0])) for i in F}
+    back = lambda i: Pose(P[i].R.T / P[i].k, -(P[i].t @ P[i].R) / P[i].k)      # building -> sheet
+    for i in ids:
+        f, inv = F[i], back(i)
+        here = Pose(inv.R, inv.t)
+        in_ = lambda g: f.outline.intersection(g).area > .9 * g.area
+        for j in sorted((j for j in ids if j != i), key=lambda j: abs(ids.index(j) - ids.index(i))):
+            move = Pose(here.R @ P[j].R * P[j].k, here.R @ P[j].t + here.t)
+            turn = A[j] - A[i]
+            for l in F[j].lifts:
+                g = move.geom(l["car"])
+                if l.get("hint") or not in_(g) or any(g.intersection(o).area > .2 * g.area for o in [*(l_["car"] for l_ in f.lifts), *(h["poly"] for h in want(i)["lifts"])]):
+                    continue
+                round_ = [LineString([a, b]).buffer(.75, cap_style=2).difference(g) for a, b in zip(list(g.exterior.coords)[:-1], list(g.exterior.coords)[1:])]
+                held = sum(f.M.intersection(q).length > .8 * math.sqrt(g.area) for q in round_)
+                clear = f.M.intersection(g).area < .12 * g.area and not any(g.contains(Point(t["at"])) and t["kind"] not in (None, "lift", "shaft") for t in f.labels)
+                if held >= 3 and clear:
+                    fr = l["front"]
+                    want(i)["lifts"].append(dict(poly=g, c=move(l["c"]), deg=(l["front"]["deg"] + turn) % 180, size=(1.5, 1.5), front=[move(q) for q in fr["fr"].back([(fr["ua"], fr["v0"]), (fr["ub"], fr["v0"]), (fr["ua"], fr["v1"])])], ang=fr["ang"] + turn, hint=j))
+                else:
+                    odd.append(dict(level=i, at=move(l["c"]), what="lift", other=j))
+            for t in F[j].stairs:
+                G = [move.geom(q["poly"]) for q in t["flights"]]
+                g = unary_union(G)
+                if any(q.get("hint") for q in t["flights"]) or not in_(g) or any(g.buffer(.3).intersection(q["poly"]).area > .2 * q["poly"].area for o in [*f.stairs, dict(flights=want(i)["flights"])] for q in o["flights"]):
+                    continue
+                clear = f.M.intersection(g).area < .08 * g.area and not any(g.convex_hull.contains(Point(q["at"])) and q["kind"] not in (None, "stairs", "lift") for q in f.labels)
+                held = f.M.intersection(g.convex_hull.buffer(.5)).length > .5 * g.convex_hull.length
+                if clear and held:
+                    for q in t["flights"]:
+                        fr = Frame(q["deg"])
+                        e = move(fr.back([(q["u0"], q["v"][0]), (q["u1"], q["v"][0]), (q["u0"], q["v"][-1])]))
+                        want(i)["flights"].append(dict(ends=e, n=len(q["v"]), going=q["going"], poly=move.geom(q["poly"]), hint=j))
+                else:
+                    odd.append(dict(level=i, at=np.array(g.centroid.coords[0]), what="stairs", other=j))
+            for p in F[j].free_columns:
+                g = move.geom(p)
+                if not in_(g) or any(g.distance(q) < .1 for q in [*f.free_columns, *want(i)["columns"]]) or any(g.intersection(q).area > .3 * g.area for q in f.columns):
+                    continue
+                if f.M.intersection(g).area > .7 * g.area or edged(f.sh.lines, g) > .6:
+                    want(i)["columns"].append(g)
+                elif not any(o["what"] == "column" and o["level"] == i and math.dist(o["at"], g.centroid.coords[0]) < .5 for o in odd):
+                    odd.append(dict(level=i, at=np.array(g.centroid.coords[0]), what="column", other=j))
+    one = {}
+    for o in odd:                                                 # the nearest storey that shows it
+        if not any(q["what"] == o["what"] and math.dist(q["at"], o["at"]) < .7 for q in one.get(o["level"], [])):
+            one.setdefault(o["level"], []).append(o)
+    return {i: h for i, h in more.items() if any(h.values())}, [o for q in one.values() for o in q]
+
+
+def edged(L, g):
+    """share of the edge of g that is drawn"""
+    if not len(L):
+        return 0.0
+    x0, y0, x1, y1 = g.bounds
+    m = (np.minimum(L[:, 0], L[:, 2]) < x1 + .05) & (np.maximum(L[:, 0], L[:, 2]) > x0 - .05) & (np.minimum(L[:, 1], L[:, 3]) < y1 + .05) & (np.maximum(L[:, 1], L[:, 3]) > y0 - .05)
+    ink = unary_union([LineString([e[:2], e[2:]]).buffer(.015) for e in L[m]] or [Polygon()])
+    return g.exterior.intersection(ink).length / g.exterior.length
+
+
 def main_side(F, P, role):
     """direction (degrees in the reference frame) of the longest straight front, the building above it"""
     best = {}
@@ -260,6 +327,76 @@ def overruns(plans, roles):
             m = Point(np.mean(e["door"], 0))
             w = min(B["walls"], key=lambda w: Polygon(rect(w["a"], w["b"], w["t"])).distance(m), default=None)
             B["elevators"].append({"id": e["id"], "shaft": r["poly"], "car": e["car"], "door": e["door"], "wall": w and w["id"], "overrun": True, "sure": .9})
+
+
+def flush(plans, near=.10, least=.5):
+    """an outer line less than 10 cm beside the one of the storey below is drawn over it: noise of the drawings would become a ledge around the building.
+    The outer face of the wall goes along, its inner face stays. -> [(storey, how far, where)] of what was moved more than 2 cm"""
+    ids, told = sorted(plans, key=order), []
+    r3 = lambda p: [round(float(v), 3) for v in p]
+    for a, b in zip(ids[:-1], ids[1:]):
+        low, P = np.array(plans[a]["outline"], float), plans[b]
+        ring = np.array(P["outline"], float)
+        E = []                                                    # edges of this storey: (start, end, direction, normal outwards, how far it goes)
+        for p, q in zip(ring, np.roll(ring, -1, 0)):
+            u, L, best = unit(q - p), math.dist(p, q), None
+            n = np.array([u[1], -u[0]])
+            for x, y in zip(low, np.roll(low, -1, 0)) if L >= least else ():
+                if math.dist(x, y) < least or unit(y - x) @ u < .99999:
+                    continue
+                s0, s1 = sorted(((x - p) @ u, (y - p) @ u))
+                d = float(((x + y) / 2 - (p + q) / 2) @ n)
+                if min(s1, L) - max(s0, 0) > .5 * L and (best is None or abs(d) < abs(best)):
+                    best = d
+            E.append((p, q, u, n, best if best is not None and 2e-4 < abs(best) < near else 0.0))
+        if not any(e[4] for e in E):
+            continue
+
+        def move(p):
+            """a point on the outer line goes with it; at a corner both sides count"""
+            p, on = np.array(p, float), []
+            for x, y, u, n, d in E:
+                if abs((p - x) @ n) < .004 and -.005 < (p - x) @ u < math.dist(x, y) + .005 and not any(abs(o[0] @ u) > .999 and (o[2] or not d) for o in on):
+                    on = [o for o in on if abs(o[0] @ u) <= .999] + [(u, n, d)]
+            if len(on) == 1:
+                return p + on[0][1] * on[0][2]
+            if len(on) >= 2:
+                return p + np.linalg.solve(np.array([on[0][1], on[1][1]]), [on[0][2], on[1][2]])
+            return p
+        new = [r3(move(p)) for p in ring]
+        if not Polygon(new).is_valid or abs(Polygon(new).area - Polygon(ring).area) > .03 * Polygon(ring).area:
+            continue
+        P["outline"] = new
+        if (P.get("slab") or {}).get("outer"):
+            P["slab"]["outer"] = [r3(move(p)) for p in P["slab"]["outer"]]
+        for f in P["facade"]:
+            x, y = np.array(f["a"], float), np.array(f["b"], float)
+            m, u = (x + y) / 2, unit(y - x)
+            e = next((e for e in E if e[4] and e[2] @ u > .999 and abs((m - e[0]) @ e[3]) < .004 and 0 < (m - e[0]) @ e[2] < math.dist(e[0], e[1])), None)
+            ends = [move(x), move(y)]
+            if e is not None:
+                ends = [q if abs((q - e[0]) @ e[3] - e[4]) < .002 else p + e[3] * e[4] for p, q in zip((x, y), ends)]
+            by, L = float((ends[0] - x) @ u), math.dist(*ends)
+            f["a"], f["b"] = r3(ends[0]), r3(ends[1])
+            if abs(by) > 5e-4:
+                fit = lambda v: round(min(max(v - by, 0.0), L), 3)
+                f["stations"] = [fit(v) for v in f["stations"]]
+                for w in f["windows"]:
+                    w["s0"], w["s1"] = fit(w["s0"]), fit(w["s1"])
+        for w in P["walls"]:
+            x, y, t = np.array(w["a"], float), np.array(w["b"], float), w["t"]
+            u, m = unit(y - x), (x + y) / 2
+            for p, q, v, n, d in E:
+                if d and abs(u @ v) > .99999 and abs((m - p) @ n + t / 2) < .006 and -.01 < (m - p) @ v < math.dist(p, q) + .01 and t + d > .04:
+                    w["a"], w["b"], w["t"] = r3(x + n * d / 2), r3(y + n * d / 2), round(t + d, 3)
+                    for o in P["doors"]:
+                        if o.get("wall") == w["id"]:
+                            for k in ("c", "hinge", "open_to", "hinge2", "open_to2"):
+                                if o.get(k):
+                                    o[k] = r3(np.array(o[k]) + n * d / 2)
+                    break
+        told += [(b, abs(e[4]), r3((e[0] + e[1]) / 2)) for e in E if abs(e[4]) > .02]
+    return told
 
 
 def recessed(plans):

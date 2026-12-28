@@ -103,7 +103,7 @@ def describe(D, path, said, per_m, opt):
             s.setdefault("said", []).append(k)
     if s.get("said"):
         s["why"].append("building.json says " + ", ".join(s["said"]))
-        s["ask"] = [a for a in s["ask"] if not a.startswith("which floor")]
+        s["ask"] = [a for a in s["ask"] if not a.startswith(("which floor", "what is this") if named_floor(s) else "what is this")]
     return s
 
 
@@ -131,6 +131,7 @@ def levels_in(D):
         if z is None or abs(z) > 400:
             continue
         out.append({"z": round(z, 3), "s": t["s"], "at": [round(v, 3) for v in t["at"]], "h": t["h"]})
+    out += without_point(D, out)
     if out:
         names = [(t, titles.floors(t["s"])) for t in D.texts]
         names = [(t, f) for t, f in names if f]
@@ -144,14 +145,72 @@ def levels_in(D):
     return out
 
 
+def without_point(D, sure):
+    """more marks of a section in drawn letters: '+1200', '0.00', '-150' are levels if they stand where the clear marks say that this height is"""
+    line = hts.fit(sure)
+    if line is None and sure and D.per_m and len({m["z"] for m in sure}) == 2:
+        c = [m["at"][1] - D.per_m * m["z"] for m in sure]
+        line = (D.per_m, sum(c) / len(c)) if max(c) - min(c) < .1 * D.per_m else None
+    if line is None:
+        return []
+    k, c, out = line[0], line[1], []
+    for t in D.texts:
+        m = re.fullmatch(r"[^\d+\-−±]{0,3}([+\-−±]?)\s*(\d{1,2})[.,]?(\d\d)(?:\s+[^\d\s]?\d?)?", t["s"].strip())
+        if not m or words.level_mark(t["s"]) is not None or abs((t.get("rot", 0) + 90) % 180 - 90) > 8:
+            continue
+        z = (-1 if m.group(1) in ("-", "−") else 1) * (int(m.group(2)) + int(m.group(3)) / 100)
+        if abs(t["at"][1] - c - k * z) < .12 * abs(k):
+            out.append({"z": round(z, 3), "s": t["s"], "at": [round(v, 3) for v in t["at"]], "h": t["h"]})
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ the whole set
+def named_floor(s):
+    """did a person say which storey this sheet shows?"""
+    return bool({"level", "applies_to"} & set(s.get("said") or ()))
+
+
+def level_said(v):
+    """a storey as people write it: 'L01', 1, '1', 'ground', 'קומה 2' -> its id"""
+    if isinstance(v, bool):
+        raise ValueError(v)
+    t = str(v).strip()
+    m = re.fullmatch(r"([LBMlbm])\s*(\d{1,2})", t)
+    if m:
+        return f"{m.group(1).upper()}{int(m.group(2)):02d}"
+    if re.fullmatch(r"-?\d{1,2}", t):
+        return level_id(int(t))
+    f = next((f for f in map(titles.floors, (t, f"{t} floor", f"קומת {t}")) if f and len(f["floors"]) == 1), None)
+    if not f:
+        raise ValueError(v)
+    return level_id(f["floors"][0])
+
+
 def level_id(n):
     return f"L{n:02d}" if n >= 0 else f"B{-n:02d}"
+
+
+_PART = re.compile(r"\benlarge(?:d|ment)\b|\bpartial\b|\bpart\s+(?:plan|[a-z0-9]\b)|\b(?:area|zone|sector)\s*[-:]?\s*[\"']?[a-z0-9]\b|match\s?line|הגדל(?:ה|ת|ות)|(?<![\u05d0-\u05ea])קטע|(?<![\u05d0-\u05ea])חלק\s+[\u05d0-\u05ea][\"'׳]?(?:\s|$)", re.I)
+
+
+def enlarged(P, bare):
+    """sheets without a storey that show a part of another plan: drawn much larger than it, or larger and called so"""
+    out = []
+    for s in bare:
+        if "kind" in (s.get("said") or ()) or not s["scale"]:
+            continue
+        other = [q["scale"] for q in P if q is not s and q["scale"] and not _PART.search(q["title"] or "")]
+        if other and (_PART.search(s["title"] or "") and max(other) > 1.1 * s["scale"] or max(other) > 1.8 * s["scale"] and s["scale_sure"] >= .5):
+            out.append(s)
+    return out
 
 
 def settle(found, building, notes):
     """floors of all sheets together -> ids of levels, questions"""
     ask = []
+    for s in found:
+        if s.pop("enlarged", None):                       # left out in the last run
+            s["kind"] = "plan"
     P = [s for s in found if s["kind"] == "plan"]
     for s in P:                                           # begin with what is printed: the other sheets may have changed since the last run
         s.setdefault("printed", [list(s["floors"]), s["role"]])
@@ -181,7 +240,19 @@ def settle(found, building, notes):
             s["sure"] = min(s["sure"], .6)
             s["ask"].append("typical floor without numbers: taken for " + ", ".join(level_id(n) for n in s["floors"]))
         top = max([n for s in P for n in s["floors"] if n >= 0], default=top)
-    bare = [s for s in P if not s["floors"] and not s["role"] and not s.get("typical") and not s.get("said")]
+    bare = [s for s in P if not s["floors"] and not s["role"] and not s.get("typical") and not named_floor(s)]
+    parts_ = enlarged(P, bare)
+    if parts_:
+        for s in parts_:
+            s["kind"], s["enlarged"], s["level"], s["applies_to"] = "ignore", True, None, []
+            s["why"].append("a part of another plan, drawn larger")
+            s["ask"] = [a for a in s["ask"] if not a.startswith("which floor")]
+        P, bare = [s for s in P if s not in parts_], [s for s in bare if s not in parts_]
+        ask.append({"what": f"{len(parts_)} sheets show parts of a plan in a larger scale (" + ", ".join(s["sheet"] for s in parts_[:6]) + "): is one of them a storey of its own?", "assumed": "no, they are left out", "sure": .8,
+                    "answer": f'building.json, "sheets": the line of this sheet with "level": "L01"'})
+    if len(bare) > 1 and len({(round(s["scale"] or 0), *(round(v / 40) for v in s.get("size") or ())) for s in bare}) > 1:
+        ask.append({"what": f"{len(bare)} plans name no storey (" + ", ".join(s["sheet"] for s in bare[:6]) + "): are these storeys, or parts of one?", "assumed": "storeys, from below in the order of the pages", "sure": .2,
+                    "answer": 'building.json, "sheets": the lines of these sheets with "level": "L01" or "kind": "ignore"'})
     have = {n for s in P for n in s["floors"]}
     for s in bare:                                        # sheets that name no floor: in the order of the pages, from below
         n = 0 if 0 not in have and not have else next(k for k in range(1, 99) if k not in have)
@@ -218,11 +289,11 @@ def settle(found, building, notes):
     if lost:
         ask.append({"what": "no plan shows " + ", ".join(lost), "assumed": "built like the nearest floor", "sure": .3})
     if P and not any(s["north"] and s["north"]["sure"] >= .5 for s in found):
-        deg = (building.get("place") or {}).get("bearing")
+        deg = None if "place.bearing" in (building.get("assumed") or []) else (building.get("place") or {}).get("bearing")
         ask.append({"what": "where is north? no north arrow was found", "assumed": f"building.json: the plan's +x axis looks to {deg:g} degrees" if deg is not None else "up on the sheet",
                     "sure": .5 if deg is not None else .2})
     for s in found:
-        for a in s["ask"]:
+        for a in s["ask"] if not s.get("enlarged") else ():
             ask.append({"sheet": s["sheet"], "what": a, "assumed": s["level"] if a.startswith(("which floor", "typical")) else s["scale"] or s["per_m"], "sure": s["sure"] if a.startswith("which") else s["scale_sure"]})
     for m in notes:
         ask.append({"sheet": m["file"], "what": m["problem"], "assumed": None, "sure": 0.0})

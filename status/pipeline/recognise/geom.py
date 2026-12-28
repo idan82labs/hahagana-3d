@@ -7,6 +7,29 @@ from shapely.ops import unary_union
 from shapely.validation import make_valid
 
 EMPTY = Polygon()
+HOUSE = []          # directions of the building on the sheet at work (degrees 0..180): what lies nearly along one of them lies along it
+
+
+def settle(E, least=8.0):
+    """the directions a sheet has, from all its lines, once and for all. Every wing has its own two: without this one wall has 75.001 degrees and
+    the pier in it 75.002, and what stands in one line is not found to do so. -> the list (set it again with HOUSE[:] = ...)"""
+    HOUSE.clear()
+    out = []
+    for c, n in directions(E, tol=.3, least=.4)[0] if len(E) else []:
+        if n < least or any(abs((c - h + 45) % 90 - 45) < .1 for h in out[::2]):
+            continue
+        c = round(c, 1) if abs(c - round(c, 1)) < .006 else c      # draughtsmen turn by round numbers
+        out += [c % 180, (c + 90) % 180]
+    HOUSE[:] = out
+    return out
+
+
+def along(deg, tol=.03):
+    """deg (0..180), or the direction of the building it nearly has"""
+    for h in HOUSE:
+        if abs((deg - h + 90) % 180 - 90) < tol:
+            return h
+    return deg
 
 
 def unit(v):
@@ -65,7 +88,8 @@ def oriented(p):
     a, b = r[1] - r[0], r[2] - r[1]
     if np.hypot(*a) < np.hypot(*b):
         a, b = b, a
-    return float(np.hypot(*a)), float(np.hypot(*b)), math.degrees(math.atan2(a[1], a[0])) % 180, r.mean(0)
+    L = float(np.hypot(*a))
+    return L, float(np.hypot(*b)), along(math.degrees(math.atan2(a[1], a[0])) % 180, max(.03, min(.3, .06 / max(L, 1e-6)))), r.mean(0)
 
 
 def even_odd(rings):
@@ -129,7 +153,7 @@ def directions(E, tol=.3, least=.3, noise=.004):
             if not m.any():
                 break
             c = (c + float((d[m] * L[m] ** 2).sum() / (L[m] ** 2).sum())) % 180
-        c = 0.0 if min(c, 180 - c) < .02 else 90.0 if abs(c - 90) < .02 else c
+        c = 0.0 if min(c, 180 - c) < .02 else 90.0 if abs(c - 90) < .02 else along(c)
         d = np.radians((a - c + 90) % 180 - 90)
         m = (who < 0) & free & ((np.abs(np.degrees(d)) < tol) | (np.abs(np.sin(d)) * L < noise) & (np.abs(np.degrees(d)) < 8))
         who[m] = len(out)
@@ -203,6 +227,13 @@ def ccw(g, nd=3, tol=.002):
             out.append([round(bx, nd), round(by, nd)])
     if len(out) < 3:
         out = [[round(x, nd), round(y, nd)] for x, y, *_ in c]
+    if len(out) > 3 and tol < .02 and not Polygon(out).is_valid:   # it touches itself in a point or along a slit: these go
+        P = polys(Polygon(out).buffer(0))
+        q = max(P, key=lambda p: p.area) if P else EMPTY
+        q = Polygon(q.exterior) if tol < .004 and P else closed(opened(q, .004), .03)
+        P = polys(q)
+        if P and .9 * abs(g.area) < max(P, key=lambda p: p.area).area < 1.1 * abs(g.area):
+            return ccw(max(P, key=lambda p: p.area), nd, max(2 * tol, .004))
     k = min(range(len(out)), key=lambda i: (round(out[i][0] + out[i][1], 2), out[i][0]))
     return out[k:] + out[:k]
 

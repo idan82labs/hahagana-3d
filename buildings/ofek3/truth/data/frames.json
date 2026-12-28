@@ -1,0 +1,8 @@
+{
+ "units": "m",
+ "building_frame": {"origin": "outer south-west corner, finished ground floor", "x_bearing_deg": 63.5, "y_bearing_deg": -26.5},
+ "origin_local_EN": [0, 0],
+ "local_EN_origin": {"lat": 31.89, "lon": 34.81, "itm_E0": 182139.359, "itm_N0": 644188.664, "itm_epsg": 2039},
+ "plan_pixels": {"raster": "none", "base_page": null, "origin_px": [0, 0], "m_per_px": 0.01},
+ "three_world": "X=x, Y=z, Z=-y"
+}

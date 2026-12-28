@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import correct
@@ -102,6 +104,34 @@ def test_corrections_file(tmp):
     f.write_text(json.dumps(dict(items=[dict(op="wall", level="L00", a=[0, 0], b=[1, 0]), dict(op="nonsense"), dict(op="remove", level="L00", what="roof", at=[0, 0]), dict(op="door", level="L00")])))
     items, bad = correct.load(f)
     assert len(items) == 1 and len(bad) == 3, (items, bad)
+
+
+def test_area_below_name():
+    """an area centred well under a name belongs to it, not to the name in the next room"""
+    t = lambda s, x, y, h: dict(s=s, at=[x, y], h=h, rot=0, box=[x - .1 * len(s), y - h / 2, x + .1 * len(s), y + h / 2])
+    B = words.blocks([t("BAY HALL", 0, 1, .3), t("4139 SF", 0, 0, .23), t("STORE", 6, 1, .3), t("90 SF", 6, 0, .23), t("90 SF", 12, 0, .23)])
+    G = {b["name"]: b["area"] for b in B}
+    assert abs(G["BAY HALL"] - 384.5) < .1 and abs(G["STORE"] - 8.4) < .1 and "" in G, G
+
+
+def test_arc_runs_on():
+    """two leaves meet in the middle although the arc of one runs on into the wall"""
+    import openings
+    a = openings.Leaf(np.array([0., 0.]), .9, np.array([.9, 0.]), np.array([0., .9]), .1, 90, 0)
+    q = np.radians(-10)
+    b = openings.Leaf(np.array([1.8, 0.]), .9, np.array([1.8 - .9 * np.cos(q), .9 * np.sin(q)]), np.array([1.8, .9]), .3, 100, 1)
+    a.twin = b.twin = True
+    D = openings.doubles([a, b])
+    assert len(D) == 1 and D[0][1] is not None and np.hypot(*(b.p - [.9, 0])) < 1e-6, D
+
+
+def test_what_the_file_says(tmp):
+    """corrections.json as a list, as one line, as {"items": …}"""
+    line = {"level": "L01", "op": "accept"}
+    for v in ([line], line, {"items": [line]}, {"items": line}):
+        f = Path(tmp) / "corrections.json"
+        f.write_text(json.dumps(v))
+        assert len(correct.load(f)[0]) == 1, v
 
 
 def drawn(tmp, how, layers):

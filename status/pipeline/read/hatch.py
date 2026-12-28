@@ -6,6 +6,8 @@ distance is about its area (that holds for thick walls and for partitions with a
 Hatches without outlines get the area between neighbouring strokes."""
 import numpy as np
 import shapely
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from shapely.ops import polygonize
 
@@ -22,14 +24,77 @@ def axes(L, w=None):
     return [i for i in range(90) if h[i] > .06 * ln.sum() and h[i] >= max(h[i - 1], h[(i + 1) % 90])]
 
 
+def links(L, S, q=.02):
+    """which lines are pieces of a curve: at both ends goes on one other line of the same pen that turns a little. Five equal WC pans in a row have even families of
+    such pieces, but no hatch has"""
+    n = len(L)
+    P = np.round(np.concatenate([L[:, :2], L[:, 2:4]]) / q).astype(np.int64)
+    P -= P.min(0)
+    code = (P[:, 0] * (int(P[:, 1].max()) + 2) + P[:, 1]) * (int(S.max()) + 1) + np.concatenate([S, S])
+    o = np.argsort(code, kind="stable")
+    c = code[o]
+    first = np.flatnonzero(np.r_[True, c[1:] != c[:-1]])
+    two = first[np.diff(np.r_[first, len(c)]) == 2]
+    i, j = o[two], o[two + 1]                             # the two ends that meet
+    d = L[:, 2:4] - L[:, :2]
+    d = d / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-12)[:, None]
+    away = np.concatenate([d, -d])                        # from the end into its line
+    cos = -(away[i] * away[j]).sum(1)                     # 1 = goes straight on
+    bent = (cos > np.cos(np.radians(40))) & (cos < np.cos(np.radians(2)))
+    at = np.zeros(2 * n, bool)
+    at[i[bent]] = at[j[bent]] = True
+    return at[:n] & at[n:]
+
+
+def _even(L, idx, u, n, ln, most):
+    """the most frequent distance between neighbours among lines of one direction -> (distance, which have it, (place along, place across, half length), which have it or meet others) or None"""
+    M = (L[idx, :2] + L[idx, 2:4]) / 2
+    s, y, half = M @ u, M @ n, ln[idx] / 2
+    q, j = cKDTree(np.stack([s, y], 1)).query(np.stack([s, y], 1), k=min(9, len(idx)))
+    dy = np.abs(y[j] - y[:, None])
+    apart = np.abs(s[j] - s[:, None]) - half[j] - half[:, None]          # negative: side by side
+    ok = (dy > 1e-3) & (dy < most) & (apart < 1.5 * dy)
+    g = np.where(ok, dy, np.inf).min(1)
+    fin = np.isfinite(g)
+    if fin.sum() < 10:
+        return None
+    lg = np.log(g[fin])
+    b = np.round(lg / .03).astype(int)
+    v, c = np.unique(b, return_counts=True)
+    top = v[np.argmax(c)]
+    gap = float(np.exp(np.median(lg[np.abs(b - top) <= 1])))
+    even = fin & (np.abs(g / gap - 1) < .06)
+    if even.sum() < 10 or even.sum() < .4 * len(idx):
+        return None
+    # where two walls meet, the nearest stroke belongs to the other one: any neighbour at this distance will do
+    return gap, even, (s, y, half), even | (ok & (np.abs(dy / gap - 1) < .06)).any(1)
+
+
+def _lent(L, more, u, n, ln, idx, f):
+    """strokes that an earlier distance has taken by chance, but that stand in the row of this one: a neighbour at the right distance on both sides"""
+    gap, _, x, even = f
+    if len(more) and even.any():
+        M = (L[more, :2] + L[more, 2:4]) / 2
+        s, y, half = M @ u, M @ n, ln[more] / 2
+        tree, side = cKDTree(np.stack([x[0], x[1]], 1)[even]), []
+        for k in (1, -1):                                 # the next stroke lies anywhere along the line, but overlaps
+            q, j = tree.query(np.stack([s, y + k * gap], 1), k=min(4, int(even.sum())))
+            j = np.minimum(np.atleast_2d(j.reshape(len(more), -1)), even.sum() - 1)
+            side.append(((np.abs(x[1][even][j] - y[:, None] - k * gap) < .06 * gap) & (np.abs(x[0][even][j] - s[:, None]) < half[:, None] + x[2][even][j])).any(1))
+        t = side[0] & side[1]
+        idx, even, x = np.concatenate([idx, more[t]]), np.concatenate([even, t[t]]), tuple(np.concatenate([a, b[t]]) for a, b in zip(x, (s, y, half)))
+    return idx, gap, even, x
+
+
 def _families(L, S, widths, most):
     """[(numbers of the lines, angle, distance, dense?)]"""
     d = L[:, 2:4] - L[:, :2]
     ln = np.hypot(d[:, 0], d[:, 1])
     ang = np.degrees(np.arctan2(d[:, 1], d[:, 0])) % 180
     key = S.astype(np.int64) * 360 + np.round(ang * 2).astype(np.int64) % 360
+    key[links(L, S)] = -999
     out = []
-    ks, cnt = np.unique(key, return_counts=True)
+    ks, cnt = np.unique(key[key >= 0], return_counts=True)
     done = set()
     for k in ks[np.argsort(-cnt)].tolist():
         if k in done:
@@ -41,28 +106,20 @@ def _families(L, S, widths, most):
         if len(idx) < 12:
             continue
         t = np.radians(np.median(ang[idx]) if a not in (0, 359, 1) else 0)
+        # the last strokes in the corner of a wall are so short that rounded coordinates turn them
+        idx = np.union1d(idx, np.nonzero((S == st) & (key >= 0) & (ln > .4) & (np.abs(np.radians((ang - np.degrees(t) + 90) % 180 - 90)) * ln < .05) & (ln < 1.2 * np.median(ln[idx])))[0])
         u, n = np.array([np.cos(t), np.sin(t)]), np.array([-np.sin(t), np.cos(t)])
-        M = (L[idx, :2] + L[idx, 2:4]) / 2
-        s, y, half = M @ u, M @ n, ln[idx] / 2
-        q, j = cKDTree(np.stack([s, y], 1)).query(np.stack([s, y], 1), k=min(9, len(idx)))
-        dy = np.abs(y[j] - y[:, None])
-        apart = np.abs(s[j] - s[:, None]) - half[j] - half[:, None]      # negative: side by side
-        ok = (dy > 1e-3) & (dy < most) & (apart < 1.5 * dy)
-        g = np.where(ok, dy, np.inf).min(1)
-        fin = np.isfinite(g)
-        if fin.sum() < 10:
-            continue
-        lg = np.log(g[fin])
-        b = np.round(lg / .03).astype(int)
-        v, c = np.unique(b, return_counts=True)
-        top = v[np.argmax(c)]
-        gap = float(np.exp(np.median(lg[np.abs(b - top) <= 1])))
-        even = fin & (np.abs(g / gap - 1) < .06)
-        if even.sum() < 10 or even.sum() < .4 * len(idx):
-            continue
-        dense = gap <= max(2.2 * widths[st], .3)
-        fam = idx if even.sum() > .6 * len(idx) and not dense else idx[even]
-        out.append((fam, float(np.degrees(t)), gap, dense, (s, y, half, idx, even)))
+        got, every = [], idx
+        while len(idx) >= 12 and len(got) < 4:            # one pen and one direction, but walls of concrete and of blocks have strokes of different distance
+            f = _even(L, idx, u, n, ln, most)
+            if f is None:
+                break
+            got.append(_lent(L, np.setdiff1d(every, idx), u, n, ln, idx, f))
+            idx = idx[~f[1]]
+        for i, (idx, gap, even, x) in enumerate(got):
+            dense = gap <= max(2.2 * widths[st], .3)
+            fam = idx if even.sum() > .6 * len(idx) and not dense and i == len(got) - 1 else idx[even]
+            out.append((fam, float(np.degrees(t)), gap, dense, (*x, idx, even)))
     if not out:
         return out
     # treads of stairs, tiles and mullions are even families, too, but they run along the walls
@@ -123,7 +180,7 @@ def find(L, S, widths, sheet, fills=()):
         mine = np.isin(group, left) & even
         k = np.nonzero(mine)[0]
         if len(k) >= 5:
-            polys, used = _between(L[group[k]], s[k], y[k], half[k], gap)
+            polys, used = _between(L[group[k]], s[k], y[k], half[k], gap, ang)
             for p in polys:
                 if p.area > 3 * gap * gap:
                     out.append((p, int(S[idx[0]]), dense, ang, gap))
@@ -261,10 +318,10 @@ def _cells(S, n, gap, cells, area, ink):
     return m > 0
 
 
-def _between(L, s, y, half, gap):
+def _between(L, s, y, half, gap, ang):
     """area between neighbouring strokes: quadrilaterals from one stroke to the next, joined"""
     q, j = cKDTree(np.stack([s, y], 1)).query(np.stack([s, y], 1), k=min(9, len(s)))
-    quads, used = [], np.zeros(len(s), bool)
+    quads, used, pair = [], np.zeros(len(s), bool), []
     for i in range(len(s)):
         for m in j[i][1:].tolist():
             if m >= len(s) or y[m] <= y[i] or abs(y[m] - y[i] - gap) > .08 * gap:
@@ -275,9 +332,103 @@ def _between(L, s, y, half, gap):
             if (a[2] - a[0]) * (b[2] - b[0]) + (a[3] - a[1]) * (b[3] - b[1]) < 0:
                 b = b[[2, 3, 0, 1]]
             quads.append(shapely.Polygon([a[:2], a[2:], b[2:], b[:2]]))
-            used[i] = used[m] = True
+            pair.append((i, m))
+    if pair:                                              # at least four strokes in a row: two lines side by side are a door leaf or a board
+        a, b = np.array(pair).T
+        row = connected_components(coo_matrix((np.ones(len(a)), (a, b)), (len(s), len(s))), directed=False)[1]
+        size = np.bincount(row)
+        ok = size >= 4
+        if ok.any():                                      # two or three beside a longer row, or between the same two faces: the skin of a wall in front of a column, a short pier
+            G = shapely.linestrings(L[:, :4].reshape(-1, 2, 2))
+            near = shapely.distance(G, shapely.multilinestrings(G[ok[row]])) < 1.6 * gap
+            more = (size >= 2) & (np.bincount(row, near & ~ok[row], len(size)) > 0)
+            more[_piers(L, gap, a, b, row, size, ok)] = True
+            ok |= more
+        quads = [p for p, i in zip(quads, a.tolist()) if ok[row[i]]]
+        used[a[ok[row[a]]]] = used[b[ok[row[b]]]] = True
+        quads += _corners(L, gap, ang, a, b, row, ok)
     quads = [p if p.is_valid else p.buffer(0) for p in quads]
-    if len(quads) < 4:
+    if len(quads) < 3:
         return [], used & False
-    U = shapely.union_all(quads).buffer(gap * .02).buffer(-gap * .02)
+    U = shapely.union_all(quads).buffer(gap * .02, join_style="mitre").buffer(-gap * .02, join_style="mitre").simplify(gap * .02)      # rounded ends of the strokes leave no steps
     return shapes.parts(U), used
+
+
+def _piers(L, gap, a, b, row, size, ok):
+    """rows of two or three strokes that end on the same two faces as longer rows not far off along the wall"""
+    ends = lambda i: np.concatenate([L[i, :2], L[i, 2:4]])
+    flip = ((L[a, 2:4] - L[a, :2]) * (L[b, 2:4] - L[b, :2])).sum(1) < 0
+    E = np.where(flip[:, None], L[b, 2:4], L[b, :2]) - L[a, :2]
+    E = E[ok[row[a]]]
+    v = np.bincount(np.round(np.degrees(np.arctan2(E[:, 1], E[:, 0]))).astype(int) % 180, np.hypot(E[:, 0], E[:, 1]), 180)
+    v = v + np.roll(v, 1) + np.roll(v, -1)
+    dirs = [i for i in np.argsort(-v)[:12].tolist() if v[i] > .04 * v.sum()]
+    W, out = ends(np.nonzero(ok[row])[0]), []
+    for r in np.nonzero((size >= 2) & (size < 4))[0].tolist():
+        P = ends(np.nonzero(row == r)[0])
+        c = P.mean(0)
+        for t in dirs:
+            A = np.radians(np.degrees(np.arctan2(E[:, 1], E[:, 0])) % 180)
+            A = A[np.abs((A - np.radians(t) + np.pi / 2) % np.pi - np.pi / 2) < .02]
+            if not len(A):
+                continue
+            t = float(np.median(A))
+            d, e = np.array([np.cos(t), np.sin(t)]), np.array([-np.sin(t), np.cos(t)])
+            x, (lo, hi) = (P - c) @ e, (float(((P - c) @ e).min()), float(((P - c) @ e).max()))
+            q = W[np.abs((W - c) @ d) < 45 * gap]
+            q = (q - c) @ e
+            if hi - lo > .8 * gap and (np.abs(q - lo) < .05 * gap).sum() >= 3 and (np.abs(q - hi) < .05 * gap).sum() >= 3:
+                out.append(r)
+                break
+    return np.array(out, int)
+
+
+def _corners(L, gap, ang, a, b, row, ok):
+    """strokes leave out the corners of a wall: beyond the last one, and between two of which one ends at the side and the next at the end of the wall.
+    Such a corner is a triangle less than about one distance high, with one side along the wall and one across"""
+    out = []
+    t = np.radians(ang)
+    nv = np.array([-np.sin(t), np.cos(t)])
+    flip = ((L[a, 2:4] - L[a, :2]) * (L[b, 2:4] - L[b, :2])).sum(1) < 0
+    p, q = L[b, :2].copy(), L[b, 2:4].copy()
+    p[flip], q[flip] = L[b[flip], 2:4], L[b[flip], :2]
+    P, Q = np.concatenate([L[a, :2], L[a, 2:4]]), np.concatenate([p, q])     # from the end of one stroke to that of the next: along the faces of the wall
+    E = Q - P
+    face = np.degrees(np.arctan2(E[:, 1], E[:, 0])) % 180
+    far = np.hypot(E[:, 0], E[:, 1])
+    who = np.concatenate([row[a], row[a]])
+    mid = np.concatenate([(L[a, :2] + L[a, 2:4]) / 2] * 2)
+    up, down = np.zeros(len(L), bool), np.zeros(len(L), bool)
+    up[a] = down[b] = True
+    at = lambda c: tuple(np.round(c, 2).tolist())
+    for r in np.nonzero(ok)[0].tolist():
+        k = np.nonzero(who == r)[0]
+        v = np.bincount(np.round(face[k]).astype(int) % 180, far[k], 180)
+        t = np.radians(float(np.median(face[k][np.abs((face[k] - np.argmax(v) + 90) % 180 - 90) < 2])))
+        d = np.array([np.cos(t), np.sin(t)])
+        e = np.array([-d[1], d[0]])
+        along, across = np.abs(E[k] @ e) < .06 * far[k] + .02, np.abs(E[k] @ d) < .06 * far[k] + .02
+        side = {}                                         # end of a stroke -> which face of the wall goes on there
+        for m, x, z in zip(k.tolist(), along.tolist(), across.tolist()):
+            if x != z:
+                side[at(P[m])] = side[at(Q[m])] = x
+        for m, x, z in zip(k.tolist(), along.tolist(), across.tolist()):
+            if x or z or not .1 * gap < far[m] < 1.9 * gap:
+                continue
+            f = side.get(at(P[m]))
+            f = (not side[at(Q[m])] if at(Q[m]) in side else None) if f is None else f
+            C = [P[m] + d * (E[m] @ d), P[m] + e * (E[m] @ e)]              # first along the wall, or first across
+            o = [np.sign(E[m][0] * (c - P[m])[1] - E[m][1] * (c - P[m])[0]) != np.sign(E[m][0] * (mid[m] - P[m])[1] - E[m][1] * (mid[m] - P[m])[0]) for c in C]
+            c = next((c for c, w in zip(C, o) if w), None) if f is None else C[0 if f else 1] if o[0 if f else 1] else None
+            if c is not None:
+                out.append(shapely.Polygon([P[m], Q[m], c]))
+        for i in np.nonzero(row == r)[0].tolist():
+            if up[i] and down[i]:
+                continue
+            A, B = L[i, :2], L[i, 2:4]
+            c = A + d * ((B - A) @ d)                     # the two corners of the box whose diagonal the stroke is
+            for C in (c, A + B - c):
+                h = float((C - A) @ nv)
+                if .02 * gap < abs(h) < 1.1 * gap and not (up[i] if h > 0 else down[i]):
+                    out.append(shapely.Polygon([A, B, C]))
+    return out

@@ -4,15 +4,15 @@ import re
 # the first that fits decides; Hebrew quotes come in many shapes, they are made alike first
 KINDS = [
     ("balcony", r"מרפס|מרפסת|balcon|loggia|סוכה"),
-    ("terrace", r"טרס|\bגג פתוח|terrace|roof ?deck|patio|פטיו"),
-    ("mamad", r"ממ\"?[דמקס]\b|מרחב מוגן|מקלט|shelter|safe ?room|protected (space|room|area)|\bmamad\b|\bmamak\b|\bmamam\b"),
+    ("terrace", r"טרס|\bגג פתוח|terrace|roof ?deck|patio|פטיו|\bcanopy\b|covered (?:entry|entrance|walkway|porch)|\bporch\b|\bcarport\b|גגון|רחבת כניסה|סככה"),
+    ("mamad", r"ממ\"?[דמקס]\b|מרחב מוגן|\bמוגן\b|מקלט|shelter|safe ?room|protected (space|room|area)|\bmamad\b|\bmamak\b|\bmamam\b"),
     ("management", r"ניהול|שומר|שמירה|ביטחון|management|security|guard|concierge"),
     ("liftlobby", r"(לובי|מבוא[הת]) ?ה?מעלי|(lift|elevator) (lobby|hall|foyer)"),
     ("corridor", r"(לובי|מבוא[הת]|פרוזדור|מסדרון) ?ה?(שירותי|שרותי)|(wc|toilets?|washroom|restroom) (lobby|corridor|ante|hall|vestibule)"),
     ("wc_acc", r"נכים|נגיש|accessible|disabled|handicap|\bacc\.? ?wc|wc ?acc|\bada\b|unisex acc"),
     ("wc_m", r"גברים|\bmen\b|\bmen'?s|gents|male\b(?<!female)|wc ?\(?m\)?\b|herren"),
     ("wc_f", r"נשים|women|ladies|female|wc ?\(?[wf]\)?\b|damen"),
-    ("wc", r"שירותים|שרותים|ביהכ|בית שימוש|\bwc\b|\bw\.c|toilet|restroom|lavator|washroom|bathroom|מקלחת|shower"),
+    ("wc", r"שירותים|שרותים|שירותי\b|שרותי\b|ביהכ|בית שימוש|\bwc\b|\bw\.c|toilet|restroom|lavator|washroom|bathroom|מקלחת|shower"),
     ("stairs", r"מדרגות|חדר מדר|stair|treppe|escalier"),
     ("lift", r"^מעלית|מעליות|^elevator|^lift(?! lobby)|\baufzug"),
     ("shaft", r"פיר\b|פירים|shaft|\bduct|riser|\bפיר "),
@@ -31,7 +31,7 @@ UNIT = r"(?:מ\"?ר|מטר(?:ים)? ?(?:רבוע|מרובע)\S*|m\s?[2²]|sq\.? 
 AREA = [re.compile(r"(\d{1,5}(?:[.,]\d{1,2})?)\s*" + UNIT + r"(?!\w)", re.I), re.compile(UNIT + r"\s*[:=]?\s*(\d{1,5}(?:[.,]\d{1,2})?)(?![\d.])", re.I)]
 FEET = re.compile(r"(\d[\d,]{0,6}(?:\.\d+)?)\s*(?:sq\.? ?f(?:ee)?t\.?|sf\b|ft\s?[2²])", re.I)
 NUMBER = re.compile(r"(?<![\d.,])(\d{1,4}[A-Za-zא-ת]?|[A-Za-z]-?\d{1,4})(?![\d.,])")
-DESCRIBES = re.compile(r"\b(notes?|typ|slope|line of|above|below|over|existing|see|scale|north|drawn|sheet|legend|dn|up|h ?=)\b|\bקו\b|ראה|שיפוע|צפון|קנ\"מ|הערה|מעל|מתחת|קיים|ירידה|עליי?ה", re.I)      # a remark, no name of a room
+DESCRIBES = re.compile(r"\bapron\b|\blanding\b|\bpav(?:ing|ement|ers?)\b|\bsidewalk\b|\bstoop\b|concrete (?:pad|walk|slab)|\b(notes?|typ|slope|line of|above|below|over|existing|see|scale|north|drawn|sheet|legend|dn|up|h ?=)\b|\bקו\b|ראה|שיפוע|צפון|קנ\"מ|הערה|מעל|מתחת|קיים|ירידה|עליי?ה", re.I)      # a remark, no name of a room
 HEB = re.compile(r"[א-ת]")
 
 
@@ -178,6 +178,25 @@ def blocks(T, up=2.3, side=1.2, apart=lambda a, b: False):
         if a != b and not (has[a] and has[b]):
             top[b] = a
             has[a] = has[a] or has[b]
+    # a printed area that stands centred under a name, but farther off than the lines of one text: the nearest name without an area
+    G, cand = {}, []
+    for i in range(n):
+        G.setdefault(root(i), []).append(i)
+    lone = [k for k, q in G.items() if has[k] and all(own(i) or bare[i] for i in q)]
+    names = [k for k, q in G.items() if not has[k] and any(re.search(r"[A-Za-zא-ת]{2,}", T[i]["s"]) for i in q)]
+    for k in lone:
+        for m in names:
+            for i in (i for i in G[k] if own(i)):
+                for j in G[m]:
+                    a, b, h = T[i], T[j], max(T[i]["h"], T[j]["h"])
+                    r, d = np.radians(a["rot"]), np.array(T[j]["at"]) - T[i]["at"]
+                    x, y = d @ (np.cos(r), np.sin(r)), d @ (-np.sin(r), np.cos(r))
+                    if abs(x) < .6 * h and abs(y) < 5 * h and abs((a["rot"] - b["rot"] + 180) % 360 - 180) < 5 and .5 < a["h"] / max(b["h"], 1e-6) < 2 and not apart(a["at"], b["at"]):
+                        cand.append((abs(y) / h + (y < 0), k, m))
+    for _, k, m in sorted(cand):
+        if k in lone and m in names:
+            top[k] = m
+            lone.remove(k), names.remove(m)
     g = {}
     for i in range(n):
         g.setdefault(root(i), []).append(T[i])
@@ -186,7 +205,8 @@ def blocks(T, up=2.3, side=1.2, apart=lambda a, b: False):
         r = np.radians(q[0]["rot"])
         v, u = np.array([-np.sin(r), np.cos(r)]), np.array([np.cos(r), np.sin(r)])
         heb = any(HEB.search(t["s"]) for t in q)
-        q.sort(key=lambda t: (-round(np.dot(t["at"], v) / max(t["h"], 1e-6) / .8), np.dot(t["at"], u) * (-1 if heb else 1)))
+        tall = max(max(t["h"] for t in q), 1e-6)
+        q.sort(key=lambda t: (-round(np.dot(t["at"], v) / tall / .8), np.dot(t["at"], u) * (-1 if heb else 1)))
         L = [plain(t["s"]) for t in q]
         A = next((x for x in (area(s) for s in L) if x), None)
         bare_ = {s: re.sub(r"\s+", " ", re.sub("|".join(x.pattern for x in (*AREA, FEET)), " ", s, flags=re.I)).strip(" ,;:-") for s in L}      # without the areas in them

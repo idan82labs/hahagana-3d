@@ -101,6 +101,17 @@ def test_titles():
         assert titles.kind(s) == w, (s, titles.kind(s))
 
 
+def test_views_and_parts():
+    """perspectives are no plans; a plan drawn larger is a part of another one, no storey"""
+    import sheets
+    for t, k in (("3D BUILDING PERSPECTIVE", "ignore"), ("הדמיה", "ignore"), ("מבט א'", None), ("FLOOR PLAN", "plan"), ("LIFE SAFETY PLAN", "ignore")):
+        assert titles.kind(t) == k, (t, titles.kind(t))
+    s = lambda n, t, r, f=(): dict(sheet=f"s#{n}", title=t, scale=r, scale_sure=.8, floors=list(f), said=[])
+    P = [s(1, "OVERALL FLOOR PLAN", 128, [0]), s(2, "ENLARGED FLOOR PLAN - AREA A", 64), s(3, "FLOOR PLAN", 128), s(4, "הגדלת גרעין", 50)]
+    assert [q["sheet"] for q in sheets.enlarged(P, P[1:])] == ["s#2", "s#4"]
+    assert [sheets.level_said(v) for v in (1, "1", "l02", "ground", "קומה 2")] == ["L01", "L01", "L02", "L00", "L02"]
+
+
 def test_one_label_decides_nothing():
     """a legend, the name of a department, an outside stair are no titles"""
     D = Drawing("x", "vector", (1000, 700))
@@ -164,6 +175,53 @@ def test_two_on_one():
             assert s["applies_to"] == [f"L0{i + 1}"] and s["scale"] == 100, s
             assert any(f.get("hatch") for f in D.fills) and len(D.lines) < 250, (len(D.fills), len(D.lines))
             check_floor(D, wall=.06)
+
+
+def test_hatch():
+    """walls that are only strokes: two distances with one pen, no edges, the last corner of a wall belongs to it; pieces of curves and the two lines of a board are none"""
+    import hatch
+    L, walls = [], [((0, 0, 200, 12), 2.83), ((0, 60, 200, 66), 2.265), ((0, 100, 90, 112), 2.83)]
+    for (x0, y0, x1, y1), gap in walls:
+        W, d = shapely.box(x0, y0, x1, y1), gap * math.sqrt(2)
+        for k in range(1, int((x1 - x0 + y1 - y0) / d) + 1):
+            g = shapely.LineString([(x0 + k * d, y0), (x0 + k * d - 300, y0 + 300)]).intersection(W)
+            if g.length > .5:
+                L.append([v for c in g.coords for v in c])
+    n = len(L)
+    L += [[0, 30 * k, 200, 30 * k] for k in range(5, 9)] + [[300, 0, 300, 40], [302.8, 0, 302.8, 40]]
+    keep, out = hatch.find(np.array(L), np.zeros(len(L), int), [.24], 3000.0)
+    assert not keep[:n].any() and keep[n:].all(), keep.sum()
+    U = shapely.union_all([o[0] for o in out])
+    want = shapely.union_all([shapely.box(*w) for w, _ in walls])
+    assert U.symmetric_difference(want).area < .012 * want.area, (U.area, want.area)
+
+
+def test_sheet_cut():
+    """two plans above each other, a section beside them and a title block that names both storeys in one line; one title could not be read"""
+    import parts
+    D = Drawing("a.pdf#1", size=(3300, 2300))
+    pen, z = D.style(width=.5, color="#000000"), 0
+    line = lambda *q: D.lines.append((*q, pen))
+    text = lambda s, x, y, h: D.texts.append({"s": s, "at": (x, y), "h": h, "rot": 0.0, "box": (x - 3 * h, y - h / 2, x + 3 * h, y + h / 2)})
+
+    def room(x, y, w, h, n):
+        for k in range(n + 1):
+            line(x + w * k / n, y, x + w * k / n, y + h)
+            line(x, y + h * k / n, x + w, y + h * k / n)
+    room(100, 1250, 1500, 900, 12), room(100, 150, 1500, 900, 12), room(1900, 1250, 900, 700, 9)
+    for y in (1250, 150):
+        D.arcs += [(300 + 200 * k, y + 300, 25.0, 0.0, 90.0, pen) for k in range(5)]
+        for k in range(8):
+            text(f"{100 + k}", 200 + 150 * k, y + 60, 5)
+    for x0, y0, x1, y1 in ((30, 30, 3270, 2270), (2700, 30, 3270, 450)):      # border and title block
+        line(x0, y0, x1, y0), line(x1, y0, x1, y1), line(x1, y1, x0, y1), line(x0, y1, x0, y0)
+    line(2700, 200, 3270, 200)
+    text("GROUND FLOOR PLAN + FIRST FLOOR PLAN", 2985, 300, 12), text("ARCHITECTS", 2985, 400, 9), text("1:100", 2985, 100, 12)
+    text("GROUND FLOOR PLAN", 800, 115, 13), text("PLA", 800, 1210, 13), text("SECTION A-A", 2300, 1210, 13)
+    q = parts.split(D)
+    named = [[(t["kind"], t["floors"] and t["floors"]["floors"]) for t in titles.titles(p)[:1]] for p in q]
+    assert len(q) == 3 and named == [[], [("section", None)], [("plan", [0])]], named
+    assert all(len(p.arcs) == 5 for p in (q[0], q[2])) and not any("ARCH" in t["s"] for p in q for t in p.texts)
 
 
 def test_dxf():

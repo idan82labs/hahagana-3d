@@ -24,7 +24,15 @@ def load(path):
     except ValueError as e:
         return [], [f"corrections.json cannot be read: {e}"]
     items, bad = [], []
-    for i, q in enumerate(d.get("items", d if isinstance(d, list) else [])):
+    if isinstance(d, dict):                                       # {"items": [...]}, a list of lines, or one line alone
+        q = d.get("items")
+        d = q if isinstance(q, list) else [q] if isinstance(q, dict) and q else [d] if d.get("op") else None if set(d) - {"schema", "items"} else []
+    if not isinstance(d, list):
+        return [], ['corrections.json holds no line that is understood: it has to be {"items": [{"level": "L01", "op": ...}, ...]}']
+    for i, q in enumerate(d):
+        if not isinstance(q, dict):
+            bad.append(f"item {i + 1}: {json.dumps(q, ensure_ascii=False)[:60]} is no line of the form {{\"level\": \"L01\", \"op\": ...}}")
+            continue
         op = q.get("op")
         miss = [k for k in OPS.get(op, ()) if k not in q]
         if op not in OPS:

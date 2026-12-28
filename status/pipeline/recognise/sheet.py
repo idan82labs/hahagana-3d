@@ -13,7 +13,7 @@ import numpy as np
 from shapely import affinity
 from shapely.geometry import Point, Polygon
 
-from geom import Frame, angle180, even_odd, length, polys
+from geom import Frame, angle180, even_odd, group, length, oriented, polys, settle
 
 ROLES = [                                            # the first that fits decides, so the special ones stand first
     ("dim", r"dim(s|ension)?s?\b|dims|bemass|cote|\bmid(a|ot)\b|מידה|מידות|קוי.?מיד"),
@@ -32,6 +32,7 @@ ROLES = [                                            # the first that fits decid
     ("wall", r"wall|\bkir|\bqir|mur\b|wand|pared|muro|partition|parti?\b|mehiz|mechit|gyps|gips|drywall|block|masonry|beton|concr|conc\b|struct|shear|core|mamad|קיר|קירות|מחיצ|גבס|בלוק|בטון|ממ.?ד|קונסטרוק"),
 ]
 ROLES = [(k, re.compile(v, re.I)) for k, v in ROLES]
+BUILT = {"wall", "column", "door", "window", "stair", "lift", "sanitary"}
 PLAIN = re.compile(r"^(0|1|layer ?\d*|ebene ?\d*|שכבה ?\d*|default|model|none|)$", re.I)
 
 
@@ -211,7 +212,104 @@ class Sheet:
         s._img = None
         s.more_lines, s.posts, s.no_posts = [], [], []          # lines taken back from hatches; boxes and circles that are columns, boxes that are not (mass.py)
         s.dimline = np.zeros(len(s.lines), bool)
+        s.house = settle(s.lines[length(s.lines) > .4]) if len(s.lines) else []
+        s.leaf_boxes = s.open_leaves()
         s.guess()
+
+    def open_leaves(s):
+        """filled thin boxes that run from the centre of a door swing to one of its ends are the leaves of doors, not walls, whatever their colour. They leave the fills"""
+        A = s.arcs[(s.arcs[:, 2] > .26) & (s.arcs[:, 2] < 1.75) & (s.arcs[:, 4] - s.arcs[:, 3] > 50) & (s.arcs[:, 4] - s.arcs[:, 3] < 200)] if len(s.arcs) else s.arcs
+        out = []
+        for f in s.fills if len(A) else ():
+            x0, y0, x1, y1 = f["poly"].bounds
+            if f.get("hatch") or f["circle"] or max(x1 - x0, y1 - y0) > 1.9 or f["poly"].area > .2:
+                continue
+            L, w, deg, c = oriented(f["poly"])
+            if not (.3 < L < 1.8 and w < .1 and w < .2 * L):
+                continue
+            u = Frame(deg).u * L / 2
+            near = w / 2 + .07
+            for a, b in ((c - u, c + u), (c + u, c - u)):
+                m = (np.abs(A[:, 2] - L) < .12) & (np.hypot(*(A[:, :2] - a).T) < near)
+                if any(math.dist(b, (x + r * math.cos(math.radians(t)), y + r * math.sin(math.radians(t)))) < near for x, y, r, a0, a1 in A[m].tolist() for t in (a0, a1)):
+                    out.append(f)
+                    break
+        gone = {id(f) for f in out}
+        s.fills = [f for f in s.fills if id(f) not in gone]
+        return out
+
+    def dim_parts(s, n):
+        """ticks and extension lines at the ends of the printed dimensions -> mask"""
+        out = np.zeros(len(n), bool)
+        if not len(n):
+            return out
+        L, mm = s.lines, 2.8346 / s.per_m                         # a millimetre on paper
+        mid, u = (L[:, :2] + L[:, 2:]) / 2, (L[:, 2:] - L[:, :2]) / np.maximum(n, 1e-9)[:, None]
+        for q in s.dims:
+            a, b = np.array(q["a"]), np.array(q["b"])
+            d = math.dist(a, b)
+            if d < .05:
+                continue
+            for p in (a, b):
+                r = mid - p
+                out |= (n < 6 * mm) & (np.hypot(*r.T) < .3 * n + .3 * mm)
+                out |= (np.abs(u @ ((b - a) / d)) < .02) & (np.abs(r[:, 0] * u[:, 1] - r[:, 1] * u[:, 0]) < .3 * mm) & (np.abs((r * u).sum(1)) - n / 2 < 5 * mm)
+        return out
+
+    def arrow_lines(s, n):
+        """a line with arrow heads at its ends and between them is a chain of dimensions, also when its numbers could not be read; with the lines that lead to its arrows -> mask"""
+        out = np.zeros(len(n), bool)
+        mm = 2.8346 / s.per_m                                     # a millimetre on paper
+        H = []
+        for f in s.fills:
+            p = f["poly"]
+            if f.get("hatch") or not .15 * mm * mm < p.area < 6 * mm * mm or p.geom_type != "Polygon" or len(p.exterior.simplify(.05 * mm).coords) != 4 or luma(s.styles[f["style"]].get("fill")) > .6:
+                continue
+            c = np.asarray(p.exterior.simplify(.05 * mm).coords)[:3]
+            k = max(range(3), key=lambda i: min(math.dist(c[i], c[i - 1]), math.dist(c[i], c[i - 2])))      # the tip, and the middle of the short side
+            m = (c[k - 1] + c[k - 2]) / 2
+            if math.dist(c[k], m) > 1.5 * math.dist(c[k - 1], c[k - 2]):
+                H.append((*c[k], *m, math.degrees(math.atan2(*(c[k] - m)[::-1])) % 180))
+        if len(H) < 4 or not len(n):
+            return out
+        H = np.array(H)
+        A, B = s.lines[:, :2], s.lines[:, 2:]
+        way, left_ = angle180(s.lines), np.ones(len(H), bool)
+        pen = np.array([t.get("width") or 0 for t in s.styles])[s.ls]
+        while left_.sum() >= 2:
+            deg = H[left_][0, 4]
+            near = (n > 8 * mm) & (np.abs((way - deg + 90) % 180 - 90) < 1)      # the lines tell the direction better than the small heads
+            if near.any():
+                o = np.flatnonzero(near)[np.argsort((way[near] - deg + 90) % 180 - 90)]
+                deg = float(way[o[np.searchsorted(np.cumsum(n[o]), n[o].sum() / 2)]])
+            fr = Frame(deg)
+            mine = left_ & (np.abs((H[:, 4] - deg + 90) % 180 - 90) < 1.2)
+            mine[np.flatnonzero(left_)[0]] = True
+            P = fr.to(H[:, :2])
+            v = group(P[mine, 1], .25 * mm)
+            a, b = fr.to(A), fr.to(B)
+            flat, up = np.abs(a[:, 1] - b[:, 1]) < .3 * mm, np.abs(a[:, 0] - b[:, 0]) < .3 * mm
+            for g in np.unique(v):
+                q = P[np.flatnonzero(mine)[v == g]]
+                if len(q) < 2 or np.ptp(q[:, 0]) < 8 * mm:
+                    continue
+                y, u0, u1 = float(np.median(q[:, 1])), q[:, 0].min(), q[:, 0].max()
+                if len(q) < 4:                                    # one dimension: two heads that point away from each other at the ends of a line
+                    foot = fr.to(H[np.flatnonzero(mine)[v == g], 2:4])[:, 0]
+                    if foot[q[:, 0].argmin()] < u0 or foot[q[:, 0].argmax()] > u1:
+                        continue
+                on = flat & (np.abs((a[:, 1] + b[:, 1]) / 2 - y) < .3 * mm) & (np.maximum(a[:, 0], b[:, 0]) > u0 - 5 * mm) & (np.minimum(a[:, 0], b[:, 0]) < u1 + 5 * mm)
+                if n[on].sum() < (.5 if len(q) >= 4 else .85) * (u1 - u0):
+                    continue
+                lo, hi = np.minimum(a[:, 1], b[:, 1]), np.maximum(a[:, 1], b[:, 1])
+                end = np.minimum(np.abs(lo - y), np.abs(hi - y)) < 4 * mm
+                at = up & end & (lo < y + .5 * mm) & (hi > y - .5 * mm) & (pen <= 1.3 * np.median(pen[on]) + 1e-6)      # drawn with the same pen; a wall may end there, too
+                k = np.flatnonzero(at)
+                k = k[np.abs(((a[k, 0] + b[k, 0]) / 2)[:, None] - q[None, :, 0]).min(1) < .35 * mm] if len(k) else k
+                out |= on
+                out[k] = True
+            left_ &= ~mine
+        return out
 
     def guess(s):
         """what styles without a telling layer are for: dimension lines (they lie under printed dimensions), tiles and floor boards (even distances)"""
@@ -226,17 +324,20 @@ class Sheet:
             A, B = fr.to(s.lines[:, :2]) - fr.to(a), fr.to(s.lines[:, 2:]) - fr.to(a)
             m = (np.abs(A[:, 1]) < .01) & (np.abs(B[:, 1]) < .01)
             cov[m] += np.maximum(0, np.minimum(np.maximum(A[m, 0], B[m, 0]), d) - np.maximum(np.minimum(A[m, 0], B[m, 0]), 0))
-        s.dimline = (cov > .9 * np.maximum(n, .05)) | dash_dot(s.lines, n)
-        colors = {}
+        built = np.array([r in BUILT for r in s.role] or [False])[s.ls] if len(n) else np.zeros(0, bool)      # its layer says that it is a wall, a door ..: it may lie under a dimension
+        s.dimline = (cov > .9 * np.maximum(n, .05)) & ~built | dash_dot(s.lines, n) | s.arrow_lines(n) & ~built
+        colors, parts = {}, s.dim_parts(n)
         s.even = set()                                          # styles taken for tiles only because of their even distances: may be steps as well
         for k, t in enumerate(s.styles):
             m = s.ls == k
             total = n[m].sum()
             if s.role[k] is not None or total < 1:
                 continue
-            if cov[m].sum() > .35 * total:
+            if cov[m].sum() > .35 * total and n[m & ~s.dimline & ~parts].sum() < .2 * total:
                 s.role[k] = "dim"
                 colors[t.get("color")] = 1
+            elif cov[m].sum() > .1 * total:                       # the same pen draws steps, lifts, rails, too: only the lines of the dimensions go
+                s.dimline |= m & parts
             elif even_floor(s.lines[m], n[m]):
                 s.role[k] = "hatch"
                 s.even.add(k)

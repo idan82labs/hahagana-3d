@@ -12,6 +12,6 @@ Two sheets of the Historic American Buildings Survey (HABS), one bit per pixel, 
 | `habs_pa6754_library_floor1.tif` (810 KB) | Free Library of Philadelphia, Thomas Holme Branch, first floor plan, 1/4" = 1'-0", sheet 4 of 6 | https://www.loc.gov/pictures/item/pa4072/ (`…/pa4072/sheet/00004a.tif`) | Historic American Buildings Survey, National Park Service, Robert R. Arzola, 2008 |
 | `habs_ca334_offices_floor1.tif` (593 KB) | Bradbury Building, Los Angeles, first floor plan, 3/32" = 1'-0", sheet 2 of 12 | https://www.loc.gov/pictures/item/ca0212/ (`…/ca0212/sheet/00002a.tif`) | Historic American Buildings Survey, Nikolaos Papademetropoulos, 1968 |
 
-Also used in tests, files without any statement of a licence, never stored here: page 2 of the US Air Force standard design "CES Administration Building" (2018) and page 9 of the VA "CBOC Prototype, Proposed Layouts" (2014); addresses in `expect.json`.
+Also used in tests, files without any statement of a licence, never stored here: page 2 of the US Air Force standard design "CES Administration Building" (2018), page 9 of the VA "CBOC Prototype, Proposed Layouts" (2014), and page 2 (or the whole file) of two standard designs of the US Army Corps of Engineers, Engineering and Support Center, Huntsville: "One Company Headquarters Fire Station" (2021, 6 pages) and "School Age Center 6-10, Medium" (2022, 14 pages); addresses in `expect.json`. All four are made by or for the United States government.
 
 `expect.json`: what can be counted or read on the four sheets (`../real_check.py` compares results with it).

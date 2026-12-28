@@ -78,6 +78,8 @@ def table(D, marks):
                 e = max(0.0, z - m["z"] - 3.2) + .25
             if key not in got or e < got[key][1]:
                 got[key] = (m, e, s)
+        for key in [n for n, v in got.items() if any(o != n and w[0]["z"] == v[0]["z"] and w[1] < v[1] for o, w in got.items())]:
+            del got[key]                                  # two names at one mark: the mark of the farther one could not be read
         zs = sorted((9999 if n == "roof" else n, v[0]["z"]) for n, v in got.items() if n != "mezzanine")
         up = all(a[1] < b[1] - 1.5 for a, b in zip(zs, zs[1:]))
         err = sum(min(v[1], 3) for v in got.values()) / max(len(got), 1) + (0 if up else 5)

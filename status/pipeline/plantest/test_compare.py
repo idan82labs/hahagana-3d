@@ -4,9 +4,14 @@ import copy, json, math, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
-from compare import compare, load                                                   # noqa: E402
+from compare import Floor, compare, load, rect                                                   # noqa: E402
 
 TRUTH = HERE.parents[2] / "buildings/hadas5/truth"; PT = {"a", "b", "c", "p", "hinge", "open_to", "hinge2", "open_to2", "label"}; RING = {"poly", "outline", "inner", "outer", "shaft", "car", "door", "landing", "well", "path"}
+
+
+# walls of a floor as it was recognised (mm: ax ay bx by t) and the turn of its alignment: a plain union of shapely 2.2 loses the outer wall 152 20701 152 23747
+WALLS = "3 11700 8177 11700 153, 9952 21299 17102 21299 201, 32399 8625 32399 15600 150, 27799 8626 27799 15599 201, 13501 8615 13501 15500 201, 9951 15400 16798 15400 200, 26998 8700 33824 8700 150, 37799 9264 37799 15600 149, 1 6750 10725 6750 151, 24900 8599 24900 15600 200, 2 24149 16798 24149 301, 8101 6674 8101 24300 152, 16650 10898 16650 15501 101, 10051 8625 10051 21748 150, 19101 11550 23301 11550 303, 10125 8700 14300 8700 150, 17100 15450 30151 15450 301, 10800 182 10800 6825 150, 18952 11905 18952 15601 300, 9977 12000 13603 12000 101, 23499 8700 27698 8700 201, 23199 8797 23199 11894 203, 23150 11398 23150 15601 301, 18900 8799 18900 11401 201, 13599 8700 18999 8700 201, 21052 9199 21052 11701 201, 13401 10950 19001 10950 102, 22999 14299 25000 14299 101, 152 -2 152 20701 302, 16950 15301 16950 24298 302, 23040 131 23040 1811 81, 17460 129 17460 1809 83, 35550 15450 44544 15450 301, 10050 21399 10050 24300 201, 17752 15190 19102 15190 160, 17700 10048 19001 10048 101, 152 20701 152 23747 302, 17751 8599 17751 11000 101, 15552 8599 15552 11003 101, 30151 15450 35551 15450 301, 18798 9299 23301 9299 201, 23000 13350 25000 13350 101, -1 15469 152 15469 58, 19426 9300 20524 9302 203, 21577 9300 22674 9303 204, 40796 9339 43304 9339 150"
+TURN = (0.9999999994851995, 3.208739896717117e-05, -3.208739896717117e-05, 0.9999999994851995, -0.00019291143318866943, -5.995144715065237e-05)
 
 
 def moved(o, f, key=None):
@@ -31,6 +36,11 @@ def main():
         tmp = Path(tmp); write(tmp / "a", A); R = lambda P, n: (write(tmp / n, P), compare(tmp / "a", tmp / n, quiet=True))[1]
         t = math.radians(91.7); f = lambda p: [p[0] * math.cos(t) - p[1] * math.sin(t) + 31.4, p[0] * math.sin(t) + p[1] * math.cos(t) - 7.7]
         r = R(moved(copy.deepcopy(A), f), "turned"); q = r["floors"]["L01"]; ok(abs(r["align"]["turn"] + 91.7) < .02 and not r["align"]["mirror"] and q["walls"]["iou"] > .97 and q["doors"]["missed"] == 0 and q["doors"]["turn"][0] == q["doors"]["turn"][1] and q["rooms"]["found"] == q["rooms"]["true"], f"turned by 91.7 degrees and moved: found back (turn {r['align']['turn']}, IoU {q['walls']['iou']})")
+        def turn(v, x, y): c, s = math.cos(math.radians(v)), math.sin(math.radians(v)); return lambda p: [p[0] * c - p[1] * s + x, p[0] * s + p[1] * c + y]
+        P = {"L01": copy.deepcopy(A["L01"])}; P["L01"]["walls"] += [dict(moved(w, turn(75, 52, 6)), id=w["id"] + "-B") for w in A["L01"]["walls"] if max(w["a"][0], w["b"][0]) < 22]; write(tmp / "wings", P); write(tmp / "lying", moved(P, turn(-75, 3, 9))); q = compare(tmp / "wings", tmp / "lying", quiet=True)
+        ok(abs(q["align"]["turn"] - 75) < .02 and not q["align"]["mirror"] and q["total"]["iou"] > .97, f"two wings at 75 degrees, the result lies along the other one: found back (turn {q['align']['turn']}, IoU {q['total']['iou']})")
+        W = [[int(v) / 1000 for v in w.split()] for w in WALLS.split(", ")]; F = Floor(dict(walls=[dict(id=str(i), kind="core", a=w[:2], b=w[2:4], t=w[4]) for i, w in enumerate(W)]), TURN); lost = [w["id"] for w in F.real if rect(w["a"], w["b"], w["t"]).difference(F.mass.buffer(.001)).area > .001]
+        ok(len(F.real) == 46 and not lost, f"no wall disappears when the walls of a floor are joined: {lost}")
         r = R(moved(copy.deepcopy(A), lambda p: [40 - p[0], p[1]]), "mirror"); ok(r["align"]["mirror"], "a mirrored plan is reported")
         r = R(moved(copy.deepcopy(A), lambda p: [p[0] * 1.02, p[1] * 1.02]), "scale"); ok(abs(1 / r["align"]["scale"] - 1.02) < .001, f"2 % too large: {1 / r['align']['scale']:.4f}")
         P = copy.deepcopy(A); p = P["L01"]; w = next(w for w in p["walls"] if w["id"] == "L01-w-2-3"); p["walls"].remove(w); p["walls"].append(dict(id="ghost", kind="partition", a=[3, 14], b=[3, 18], t=.1)); next(w for w in p["walls"] if w["id"] == "C-wing-W")["t"] = .25; p["doors"] = [d for d in p["doors"] if d["id"] != "L01-d-02"]

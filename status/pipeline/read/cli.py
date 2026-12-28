@@ -88,18 +88,76 @@ def _converted(p, root):
     return out if r.returncode == 0 and out.exists() and out.stat().st_size > 500 else None
 
 
-def _user(root):
-    """what a person settled: {(file, page): entry of building.json "sheets"}, {sheet: per_m}"""
+KINDS = ("plan", "section", "elevation", "site", "detail", "ignore")
+
+
+def corrections(path):
+    """the lines of corrections.json: {"items": [...]}, a list of them, or one alone"""
+    d = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    if isinstance(d, dict):
+        d = d.get("items") or ([d] if d.get("op") else [])
+        d = [d] if isinstance(d, dict) else d
+    return [c for c in d if isinstance(c, dict)] if isinstance(d, list) else []
+
+
+def _user(root, notes):
+    """what a person settled: {(file, page, part): entry of building.json "sheets"}, {sheet: per_m}. They are written by hand: "1:100", "Plan" and 1 for
+    a storey are understood, and what is not is said, for whoever wrote it believes that he has answered"""
     said, per_m, b = {}, {}, {}
     if (root / "building.json").exists():
         b = json.loads((root / "building.json").read_text("utf-8"))
         for s in b.get("sheets") or ():
-            said[(Path(s.get("file", "")).name, s.get("page"), s.get("part"))] = s
-    if (root / "corrections.json").exists():
-        for c in json.loads((root / "corrections.json").read_text("utf-8")).get("items") or ():
-            if c.get("op") == "scale" and c.get("sheet") and c.get("per_m"):
-                per_m[c["sheet"]] = float(c["per_m"])
+            s, no = dict(s), []
+            for k, read in (("scale", _ratio), ("kind", _kind), ("level", sh.level_said), ("page", int)):
+                if s.get(k) not in (None, ""):
+                    try:
+                        s[k] = read(s[k])
+                    except (ValueError, TypeError):
+                        no.append(f'"{k}": {json.dumps(s.pop(k), ensure_ascii=False)}')
+            if s.get("applies_to"):
+                try:
+                    s["applies_to"] = [sh.level_said(v) for v in (s["applies_to"] if isinstance(s["applies_to"], list) else [s["applies_to"]])]
+                except (ValueError, TypeError):
+                    no.append(f'"applies_to": {json.dumps(s.pop("applies_to"), ensure_ascii=False)}')
+            name = Path(str(s.get("file") or "")).name
+            if no:
+                notes.append({"file": name or "building.json", "problem": f"building.json says {', '.join(no)}: not understood and left out (storeys are L00, L01, B01, a scale is 100 or \"1:100\", kinds are {', '.join(KINDS)})"})
+            said[(name, s.get("page"), s.get("part") or None)] = s
+    for c in corrections(root / "corrections.json"):
+        if c.get("op") == "scale" and c.get("sheet") and c.get("per_m"):
+            per_m[c["sheet"]] = float(c["per_m"])
     return said, per_m, b
+
+
+def _ratio(v):
+    """100, "100", "1:100", "1/100" -> 100.0"""
+    if isinstance(v, str):
+        m = re.fullmatch(r"(?:1\s*[:/]\s*)?(\d+(?:[.,]\d+)?)", v.strip())
+        v = m.group(1).replace(",", ".") if m else "?"
+    v = float(v)
+    if not 5 <= v <= 5000:
+        raise ValueError(v)
+    return v
+
+
+def _kind(v):
+    v = str(v).strip().lower()
+    v = {"floor plan": "plan", "floorplan": "plan", "roof": "plan", "roof plan": "plan", "site plan": "site", "facade": "elevation", "none": "ignore", "nothing": "ignore"}.get(v, v)
+    if v not in KINDS:
+        raise ValueError(v)
+    return v
+
+
+def _unused(said, found):
+    """answers that fit no drawing"""
+    out = []
+    for file, page, part in said:
+        S = [s for s in found if Path(s["file"]).name == file]
+        if not any((page is None or s["page"] == page) and (part is None or page is not None and s.get("part") == part) for s in S):
+            have = sorted({s["sheet"] for s in S or found})
+            out.append({"file": file or "building.json", "problem": f'building.json, "sheets": the line for {file or "no file"}' + (f", page {page}" if page else "") + (f", part {part}" if part else "")
+                        + " fits no drawing and changes nothing. There are " + ", ".join(have[:8]) + (" ..." if len(have) > 8 else "")})
+    return out
 
 
 def read_one(root, path, page, said, per_m, opt):
@@ -156,7 +214,7 @@ def run(root, options=None):
     answered before the plans can be used"""
     root, opt = Path(root).resolve(), {"only": None, "jobs": 2, "ocr": True, **(options or {})}
     jobs, notes = jobs_of(root, opt["only"])
-    said, per_m, building = _user(root)
+    said, per_m, building = _user(root, notes)
     work = work_of(root)
     work.mkdir(parents=True, exist_ok=True)
     print(f"read: {len(jobs)} sheet(s) in {root / 'input'}", flush=True)
@@ -175,6 +233,8 @@ def run(root, options=None):
         gone = {(s["file"], s["page"]) for s in found}
         found += [s for s in json.loads(f.read_text("utf-8"))["sheets"] if s["sheet"] not in new and (s["file"], s["page"]) not in gone]
         found.sort(key=lambda s: (s["file"], s["page"] or 0, s.get("part") or ""))
+    if found and not opt["only"]:
+        notes += _unused(said, found)
     import same
     same.settle(found, lambda name: root / name)
     data = sh.settle(found, building, notes)

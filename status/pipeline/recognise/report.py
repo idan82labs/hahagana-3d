@@ -217,7 +217,7 @@ def page(B, plans, Q, st, doubts, rec, D, extra):
     css = lambda c: f"rgb({c[2]},{c[1]},{c[0]})"
     h = [f"<!DOCTYPE html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{E((B.get('name') or {}).get('en') or ROOT.name)}: plans checked</title><style>{CSS}</style>"]
     h.append(f"<h1>{E((B.get('name') or {}).get('en') or ROOT.name)}: what was read from the plans</h1><p>{len(plans)} storeys drawn, {sum(len(p['walls']) for p in plans.values())} walls, {sum(len(ask.doors_of(p, extra['lays'].get(k))) for k, p in plans.items())} doors, {sum(1 for p in plans.values() for r in p['rooms'] if r['kind'] == 'office')} offices. "
-             f"<b>{len(Q) or 'No'} question{'' if len(Q) == 1 else 's'}</b>{', the one that changes most first' if len(Q) > 1 else ''}. Every question says what was assumed; if that is right, nothing has to be done. If not, the line below it settles it: lines that begin with {{ go into <code>corrections.json</code> (\"items\"), everything else into <code>building.json</code>. "
+             f"<b>{len(Q) or 'No'} question{'' if len(Q) == 1 else 's'}</b>{', the one that changes most first' if len(Q) > 1 else ''}. Every question says what was assumed; if that is right, nothing has to be done. If not, the line below it settles it: lines that begin with {{ go into <code>corrections.json</code>, which looks like this as a whole: <code>{{\"items\": [line, line]}}</code>; everything else goes into <code>building.json</code>. "
              "Coordinates are metres in the plan, the grid in the pictures has squares of 5 m. Then run <code>showcase.py run</code> again.</p>")
     h.append("<nav>" + " ".join(f"<a href='#{E(l)}'>{E(l)}</a>" for l in plans) + " <a href='#stack'>storeys over each other</a> <a href='#doubt'>read with doubt</a></nav>")
     h.append("<h2>Questions</h2>" + ("" if Q else "<p>Nothing is open.</p>"))
@@ -273,6 +273,15 @@ def grid(C, x0, y0, x1, y1):
         C.text((x0 + .05, y + .1), str(y), (120, 120, 120), .4)
 
 
+def cutout(s, file, px=1000):
+    """the drawing itself, small, for a question about what it shows"""
+    im = cv2.imread(str(ROOT / s["image"])) if s.get("image") else None
+    if im is None:
+        return False
+    k = min(1, px / max(im.shape[:2]))
+    return cv2.imwrite(str(file), cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 80])
+
+
 def lost(L, say=print):
     """no plan came out of these sheets: [(storey, sheet, reason, traceback)] -> a report that holds nothing but this question. Exit code 3"""
     out = ROOT / "report"
@@ -280,13 +289,10 @@ def lost(L, say=print):
     Q, h = [], []
     for lv, s, why, trace in L:
         q = dict(id=f"lost-{lv}", level=lv, what=f"no plan could be made of {s['sheet']} ({lv}): {why}", at=None, assumed="nothing is built", sure=0.0, stop=True,
-                 answer='a cleaner drawing in input/ (best the PDF or DXF of the drawing program), or building.json, "sheets": "kind", "level" or "scale" of this sheet; "kind": "ignore" leaves it out')
+                 answer='a cleaner drawing in input/ (best the PDF or DXF of the drawing program; if several plans stand on this page, give each plan its own page), or building.json, "sheets": "kind", "level" or "scale" of this sheet; "kind": "ignore" leaves it out')
         Q.append(q)
         h.append(f"<h2>{E(q['what'])}</h2><p>{E(q['answer'])}</p>")
-        im = cv2.imread(str(ROOT / s["image"])) if s.get("image") else None
-        if im is not None:
-            k = min(1, 1600 / max(im.shape[:2]))
-            cv2.imwrite(str(out / f"lost-{lv}.jpg"), cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if cutout(s, out / f"lost-{lv}.jpg", 1600):
             h.append(f"<img src='lost-{lv}.jpg' style='max-width:100%'>")
         if trace:
             (WORK / f"recognise_{lv}.err").write_text(trace, encoding="utf-8")
@@ -336,6 +342,9 @@ def stage(say=print):
             C.dot(p["at"], .5, (0, 0, 255), 3)
             q["img"].append(f"{q['id']}-{len(q['img']) + 1}.jpg")
             cv2.imwrite(str(out / "q" / q["img"][-1]), C.im, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        for s in [s for s in (S or {}).get("sheets", []) if not q["img"] and (q["what"].startswith(s["sheet"] + ":") or any(p.get("what") == s["sheet"] for p in q.get("places") or ()))][:3]:
+            name = f"{q['id']}-{len(q['img']) + 1}.jpg"
+            q["img"] += [name] * bool(cutout(s, out / "q" / name))
     # all cores and columns in one picture
     hue = lambda i, n: tuple(int(v) for v in cv2.cvtColor(np.uint8([[[int(170 * i / max(1, n)), 200, 190]]]), cv2.COLOR_HSV2BGR)[0, 0])
     A = np.vstack([np.array(P["outline"]) for P in plans.values()])

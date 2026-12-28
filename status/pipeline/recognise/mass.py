@@ -114,15 +114,15 @@ def of_fills(sheet, least=3.0):
     for f, k in zip(sheet.fills, kinds):
         if k == "lines":
             sheet.more_lines += [(e, f["style"]) for p in polys(f["poly"]) for e in long_edges(p)]
-        elif k is None and f["poly"].area < .5 and any((f["style"], round(a / 3), round(d, 2)) in seen for a, d in f["strokes"]):
-            k = "wall"                                              # a stub too small for its hatch: the same strokes as in the walls
+        elif k is None and (f["poly"].area < .5 or 2 * f["poly"].area < .4 * f["poly"].length) and any((f["style"], round(a / 3), round(d, 2)) in seen for a, d in f["strokes"]):
+            k = "wall"                                              # a stub too small for its hatch, a thin wall: the same strokes as in the walls
         if k == "wall":
-            by.setdefault(f["style"], []).append(f)
+            by.setdefault((f["style"], bool(f.get("hatch"))), []).append(f)      # (a plot in black only: hatches and solid fills have one style)
     # styles that look the same count as one (a CAD export makes many)
     look = {}
-    for k, F in by.items():
+    for (k, h), F in by.items():
         t = sheet.styles[k]
-        look.setdefault((t.get("layer"), t.get("fill"), bool(F[0].get("hatch"))), []).extend(F)
+        look.setdefault((t.get("layer"), t.get("fill"), h), []).extend(F)
     rows = []
     for (layer, fill, hatch), F in look.items():
         role = sheet.role[F[0]["style"]]
@@ -183,13 +183,45 @@ def columns(sheet, rows, M):
         if role in NOT_WALL or role != "column" and (look(f) in top or not f.get("circle") and (luma(sheet.styles[f["style"]].get("fill")) > .72 or not sheet.styles[f["style"]].get("fill"))):
             continue
         for p in polys(f["poly"]):
-            x0, y0, x1, y1 = p.bounds
-            if not (.15 <= min(x1 - x0, y1 - y0) and max(x1 - x0, y1 - y0) <= 3.2 and .03 < p.area < 3.2):
+            if not .03 < p.area < 3.2 or sides(p)[0] < .15 or sides(p)[1] > 3.2:      # (its own sides: a door leaf in a turned wing is no column)
                 continue
             box_ = p.minimum_rotated_rectangle
             if (p.area > .9 * box_.area or f.get("circle")) and (role == "column" or M.intersection(p).area > .9 * p.area) and not any(q.intersection(p).area > .5 * p.area for q in out):
                 out.append(p)
+    out += [p for p in mixed(sheet, use) if not any(q.intersection(p).area > .5 * p.area for q in out)]
     return out if len(out) < 400 else []
+
+
+def sides(p):
+    c = p.minimum_rotated_rectangle.exterior.coords
+    return sorted((math_dist(c[0], c[1]), math_dist(c[1], c[2])))
+
+
+def mixed(sheet, use):
+    """columns in the colour of the concrete walls that stand in walls of another colour: compact pieces that repeat, stand on the crossings of the axes,
+    look like those that stand free, stick out of the wall"""
+    if len({(r["layer"], r["fill"], r["hatch"]) for r in use}) < 2:
+        return []
+    G, out = [(Frame(d), v) for d, v in axes(sheet)], []
+    grid = any(abs(a.u @ b.u) < .5 for a, _ in G for b, _ in G)
+    solid = unary_union([p for r in use if not r["hatch"] for p in polys(r["geom"]) if compact(p)])
+    for r in use:
+        C = [dict(p=p, s=sides(p), c=np.array(p.centroid.coords[0])) for p in polys(r["geom"]) if compact(p) and sides(p)[1] < 2.6 * sides(p)[0]]
+        rest = unary_union([q["geom"] for q in use if q is not r])
+        for q in C:
+            q["free"] = q["p"].distance(rest) > .02
+        like = lambda a, b: abs(a["s"][0] - b["s"][0]) < .03 and abs(a["s"][1] - b["s"][1]) < .03
+        for q in C:
+            same = [o for o in C if o is not q and like(o, q)]
+            on = [fr for fr, v in G if abs(fr.to(q["c"])[1] - v) < .3 * q["s"][0] + .02]
+            vote = (len(same) >= 2) + (len(same) >= 4) + any(o["free"] for o in same)
+            at = any(abs(a.u @ b.u) < .5 for a in on for b in on)
+            if not at and (grid and not any(o["free"] for o in same) or r["hatch"] and not solid.is_empty and q["p"].distance(solid) < .03):
+                continue                                          # a rest of wall beside a column: in a drawing with axes the columns stand on them; the solid one of two neighbours is the column
+            vote += 2 * at
+            if vote >= 2 and not q["free"]:                       # what stands free is judged later: it may be a pier between two windows
+                out.append(q["p"])
+    return out
 
 
 def cluster(M, near=3.0):
@@ -340,16 +372,37 @@ def pens(sheet, M, zone):
     return out
 
 
+def paired(sheet, look, zone, M, share=.85, least=8.0):
+    """does this pen draw nothing but walls? Most of its lines are the two faces of strips as wide as a wall (short strokes, of letters perhaps, do not count)"""
+    own, cover, m, on = look
+    n = length(sheet.lines)
+    m = m & (on < .8 * n) & (n > .22)
+    if n[m].sum() < 2 * least or m.sum() > 3000:
+        return False
+    L, k = sheet.lines[m], n[m]                                   # quick look first: has each line another one beside it?
+    u = (L[:, 2:] - L[:, :2]) / np.maximum(k, 1e-9)[:, None]
+    c = (L[:, 2:] + L[:, :2]) / 2
+    d = c[None] - c[:, None]
+    off = np.abs(d[..., 0] * -u[:, None, 1] + d[..., 1] * u[:, None, 0])
+    side = np.abs(d[..., 0] * u[:, None, 0] + d[..., 1] * u[:, None, 1]) < (k[:, None] + k[None]) / 2 - .5 * np.minimum(k[:, None], k[None])
+    two = (np.abs(u[:, None, 0] * u[None, :, 1] - u[:, None, 1] * u[None, :, 0]) < .01) & (off > .04) & (off < .32) & side & (np.minimum(k[:, None], k[None]) > .3 * np.maximum(k[:, None], k[None]))
+    if k[two.any(1)].sum() < share * k.sum():
+        return False
+    run = sum(t["u1"] - t["u0"] for p in polys(multi(faces(sheet.lines[m], zone, .36, M)), .0045) for t in strips(p, .045, .3) if t["u1"] - t["u0"] > 4 * (t["v1"] - t["v0"]))
+    return run > least and 2 * run > .65 * n[m].sum()
+
+
 def gaps_in_line(S, more=.03, least=.16):
     """the openings between two pieces of a thick wall: what is drawn there are windows and doors"""
     return [body(dict(deg=a["deg"], u0=a["f1"], u1=b["f0"], v0=min(a["v0"], b["v0"]) - more, v1=max(a["v1"], b["v1"]) + more)) for a in S for b in S
             if a is not b and a["t"] > least and abs(a["deg"] - b["deg"]) < .01 and max(abs(a["v0"] - b["v0"]), abs(a["v1"] - b["v1"])) < .04 and .2 < b["f0"] - a["f1"] < 9]
 
 
-def light(sheet, M, S, skip=None, dots=(), fronts=()):
+def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None):
     """walls without a filling in a drawing whose other walls are filled -> (white partitions, thin partitions: glass, boards; both as polygons).
     Two parallel lines of one pen; a white wall begins at a wall, a thin one has a wall, a door or another one at both ends.
-    M: the filled walls, S: their straight pieces, skip: areas of stairs and lifts, dots: mullions, fronts: glass fronts at which a partition may end"""
+    M: the filled walls, S: their straight pieces, skip: areas of stairs and lifts, dots: mullions, fronts: glass fronts at which a partition may end,
+    look: function that finds the fronts, for drawings with one pen for walls and fronts"""
     from shapely import STRtree
     if not len(sheet.lines) or M.is_empty:
         return EMPTY, []
@@ -359,6 +412,10 @@ def light(sheet, M, S, skip=None, dots=(), fronts=()):
     wall = [q for q, (own, cover, m, on) in P.items() if cover > .08 and own > .3 and len(q) < 3]
     if not wall:                                                  # filled walls without an outline: any pen may draw the light ones
         use = {q for q in P if (q[0] == 0 or q[0] >= .8 * max(q[0] for q in P)) and len(q) < 3}
+        more = {q for q in P if len(q) < 3 and paired(sheet, P[q], zone, M)}
+        use |= more
+        if more and look is not None and not len(fronts):
+            fronts = look()
     else:
         w0, tone = min(q[0] for q in wall), np.mean([rgb(q[1]) for q in wall], 0)
         use = {q for q in P if len(q) < 3 and (q in wall or np.abs(rgb(q[1]) - tone).max() < .25 and q[0] >= .42 * w0)}
@@ -378,7 +435,7 @@ def light(sheet, M, S, skip=None, dots=(), fronts=()):
         m = m & (on < .8 * n)
         if n[m].sum() < 2 or m.sum() > 3000:
             continue
-        for p in faces(sheet.lines[m], zone, .36 if q in use else .13, M):
+        for p in polys(multi(faces(sheet.lines[m], zone, .36 if q in use else .13, M))):
             if p.area < .0045 or p.intersection(bad).area > .5 * p.area:
                 continue
             h = p.length / 4
@@ -442,12 +499,13 @@ def thin_ones(rows, base, S, dots, tips, beside=.16):
         for p in polys(closed(unary_union(P), .035)):
             T += [dict(t, pen=pen) for t in strips(p, .012, .12) if t["u1"] - t["u0"] > .22]
     D = np.array([d.centroid.coords[0] for d in dots]).reshape(-1, 2)
-    keep = []
+    keep, front = [], []
     for t in T:
         fr, L = Frame(t["deg"]), t["u1"] - t["u0"]
         if len(D):                                                # between mullions: the glass of a front
             q = fr.to(D)
             if ((q[:, 0] > t["u0"] - .15) & (q[:, 0] < t["u1"] + .15) & (q[:, 1] > t["v0"] - .13) & (q[:, 1] < t["v1"] + .13)).sum() >= 2:
+                front.append(t)
                 continue
         side = False                                              # along a wall at the depth of a counter or a cupboard
         for w in S:
@@ -458,7 +516,9 @@ def thin_ones(rows, base, S, dots, tips, beside=.16):
                 side = True
         if not side:
             keep.append(t)
-    T = keep
+    # the last pane of a front has a mullion on one side only: no longer than the pane beside it, in line with it
+    pane = lambda t, f: abs((f["deg"] - t["deg"] + 90) % 180 - 90) < .2 and abs(f["v0"] - t["v0"]) < .01 and abs(f["v1"] - t["v1"]) < .01 and max(f["u0"] - t["u1"], t["u0"] - f["u1"]) < .12 and t["u1"] - t["u0"] < f["u1"] - f["u0"] + .01
+    T = [t for t in keep if not any(pane(t, f) for f in front)]
     if not T:
         return []
     B = [body(t) for t in T]
@@ -643,7 +703,7 @@ def stacked(a, b, share=.6):
     """two thin areas that lie beside each other along their long sides"""
     if a.distance(b) > .01:
         return False
-    e = a.exterior.intersection(b.buffer(.006, join_style=2))
+    e = a.boundary.intersection(b.buffer(.006, join_style=2))
     n = e.length
     return n > .3 and n > share * min(a.length, b.length) / 2 * .9
 

@@ -49,7 +49,7 @@ def overshoot(S, c, p, q, sweep):
     a = math.degrees(math.atan2(d[1], d[0]))
     for s in S:
         t = (s["deg"] - a + 90) % 180 - 90
-        if 3 < abs(t) < 20 and (t > 0) == (back > 0):
+        if 3 < abs(t) < 24 and (t > 0) == (back > 0):
             v = Frame(s["deg"]).to(c)[1]
             if s["v0"] - .06 < v < s["v1"] + .06:
                 out.add(round(t, 3))
@@ -71,6 +71,7 @@ def leaves(sheet, M, S, use=None):
     hinges = np.array([a[0] for a in A]).reshape(-1, 2)
     who = np.repeat(np.arange(len(A)), 2)
     D = [(s, Frame(s["deg"])) for s in S]
+    ways = np.array([s["deg"] for s in S])
     out = []
     for k, (c, r, e, w, i) in enumerate(A):
         best = None
@@ -86,7 +87,7 @@ def leaves(sheet, M, S, use=None):
             gs = first(M, p - d * .02, d, .08, .5)
             twin = False
             if len(ends):
-                m = (np.hypot(*(ends - p).T) < .10) & (who != k)
+                m = (np.hypot(*(ends - e[j]).T) < .10) & (who != k)      # as drawn: both arcs may run on into the wall
                 for h in who[m]:
                     if abs(np.hypot(*(A[h][0] - c)) - r - A[h][1]) < .14 and unit(A[h][0] - c) @ d > .985:
                         twin, gs = True, 0.0
@@ -99,9 +100,11 @@ def leaves(sheet, M, S, use=None):
                     continue
                 for x in (uc, up):
                     line = min(line, .3 * min(1, min(abs(s["f0"] - x), abs(s["f1"] - x)) / .4))
-            cost = gh + gs + line + (.05 if bend else 0)
-            if best is None or cost < best[0]:
-                best = (cost, p, q, twin)
+            skew = len(ways) and np.abs((ways - math.degrees(math.atan2(d[1], d[0])) + 90) % 180 - 90).min() > 4      # a closed leaf lies parallel to some wall
+            cost = gh + gs + line
+            key = cost + (.03 if bend else 0) + (.1 if skew else 0) - (.4 if twin else 0)      # two swings that meet in the middle say most, also in glass where no wall is near
+            if best is None or key < best[4]:
+                best = (cost, p, q, twin, key)
         if best:
             out.append(Leaf(c, r, best[1], best[2], best[0], w, i))
             out[-1].twin = best[3]
@@ -116,12 +119,19 @@ def doubles(L):
         for j in range(i + 1, len(L)):
             b = L[j]
             g = math.dist(a.p, b.p)
-            if g < .14 and a.d @ b.d < -.985 and abs(math.dist(a.c, b.c) - a.r - b.r) < .16:
+            miss = abs(math.dist(a.c, b.c) - a.r - b.r)
+            run_on = a.twin and b.twin and g < .3 and miss < .08 and a.side != b.side      # an arc that runs on into a wall that was taken for a column
+            if a.d @ b.d < -.985 and g < .14 and miss < .16 or a.d @ b.d < -.94 and run_on:
                 cand.append((round(g, 4) + (0 if a.side != b.side else .1), i, j))
     for g, i, j in sorted(cand):
         if i not in used and j not in used:
             used |= {i, j}
-            out.append((L[i], L[j]))
+            a, b = L[i], L[j]
+            u = unit(b.c - a.c)
+            for l, v in ((a, u), (b, -u)):                         # closed, both lie on the line between the hinges
+                if l.d @ v < .9986:
+                    l.d, l.p = v, l.c + v * l.r
+            out.append((a, b))
     return out + [(a, None) for i, a in enumerate(L) if i not in used]
 
 
@@ -152,7 +162,7 @@ def place(D, M, S, t_new=.10):
     for a, b in D:
         deg = math.degrees(math.atan2(a.d[1], a.d[0])) % 180
         best = min((s["deg"] for s in S), key=lambda x: abs((x - deg + 90) % 180 - 90), default=deg)
-        if abs((best - deg + 90) % 180 - 90) < 2.5:
+        if abs((best - deg + 90) % 180 - 90) < 4:                    # an arc that runs on a little too far turns its closed leaf
             deg = best
         fr = Frame(deg)
         pts = fr.to([a.c, b.c if b else a.p])

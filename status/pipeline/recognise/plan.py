@@ -84,6 +84,40 @@ class Plan:
         return n
 
     # ---------------------------------------------------------------- what the areas are
+    def own_room(s, R):
+        """a text too long for its small room stands across the wall, its middle perhaps in the corridor: the printed area says whose it is"""
+        for r in R:
+            for t in list(r["labels"]):
+                a = t["area"]
+                if not a or abs(a - r["area"]) < .15 * a:
+                    continue
+                x0, y0, x1, y1 = t["box"]
+                over = Polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+                Q = [q for q in R if q is not r and not any(x["area"] for x in q["labels"]) and abs(q["area"] - a) < max(.04 * a, .3) and q["poly"].distance(Point(t["at"])) < 1.2 and over.intersects(q["poly"])]
+                if len(Q) == 1:
+                    r["labels"].remove(t)
+                    Q[0]["labels"].append(t)
+
+    def reread(s, R):
+        """areas read by OCR lose their point or a digit: 173 is 17.3 if the room is as large; 5 among areas like 55.0 says nothing"""
+        if not s.f.sh.raw.get("outlines") and s.f.sh.source == "vector":
+            return
+        point = lambda t: any(re.search(r"\d\s?[.,]\s?\d", x) for x in t["lines"])
+        T = [t for r in R for t in r["labels"] if t["area"]]
+        most = any(map(point, T))                                # one sheet writes all its areas alike
+        for r in R:
+            for t in r["labels"]:
+                a = t["area"]
+                if not a or abs(a - r["area"]) < .12 * r["area"]:
+                    continue
+                if not point(t) and abs(a / 10 - r["area"]) < .1 * r["area"]:
+                    t["area"] = round(a / 10, 2)
+                elif most and not point(t):
+                    s.f.asks.append(dict(key="area unread", what="a printed area could not be read for sure: what does it say?", many="{n} printed areas could not be read for sure ({on}): what do they say?", at=[round(float(v), 2) for v in t["at"]],
+                                         short=f"read {a:g}, {r['area']:.0f} m2 found", assumed="left out", sure=.6, weight=1,
+                                         answer='corrections.json: {"level": "…", "op": "set", "what": "room", "at": ["x", "y"], "value": {"area_printed": 12.5}}'))
+                    t["area"] = None
+
     def what(s):
         f = s.f
         R = f.regions
@@ -111,6 +145,8 @@ class Plan:
             for a, b in (pair, pair[::-1]):
                 if a is not None:
                     R[a]["doors"].append((d, b))
+        s.own_room(R)
+        s.reread(R)
         out = [r for r in f.runs]
         for r in R:
             edge = r["poly"].exterior
@@ -163,6 +199,28 @@ class Plan:
         for r in R:
             if r["kind"] is None and r["i"] in fronts:
                 r["kind"], r["sure"] = "lobby", .85
+        # no word in it, but walls thicker than anywhere else on all sides, and one door: a shelter
+        thick = unary_union([Frame(w["deg"]).box(w["f0"], w["f1"], w["v0"], w["v1"]) for w in f.S if w["t"] > .235])
+        safe = []
+        for r in R:
+            D = [d for d, _ in r["doors"] if d.get("lift") is None]
+            if r["kind"] is None and not (r["label"] and r["label"]["name"]) and 5 < r["area"] < 60 and 1 <= len(D) <= 2 and r["facade"] < .4 * r["poly"].exterior.length and r["poly"].geom_type == "Polygon" and not thick.is_empty:
+                edge = Polygon(r["poly"].exterior).buffer(.05, join_style=2).exterior.difference(unary_union([Frame(d["deg"]).box(d["ua"], d["ub"], d["v0"], d["v1"]).buffer(.12) for d in D] + [f.gap_box(w).buffer(.12) for w in f.windows]))
+                if edge.intersection(thick.buffer(.02)).length > .93 * edge.length:
+                    safe.append(r)
+        if 0 < len(safe) <= max(1, .12 * len(R)):
+            for r in safe:
+                r["kind"], r["sure"] = "mamad", .6
+        # a text that lies across an inner wall: the name in one room, the printed area in the next; it is one unit if both together are as large as printed
+        for r in R:
+            t = r["label"]
+            if t and t["area"] and not t["name"] and "inner" not in r:
+                Q = [(min(abs(q[k] + r[k] - t["area"]) for k in ("gross", "area")), q["i"]) for q in R if q is not r and q["label"] and q["label"]["name"] and not q["label"]["area"] and q["kind"] in (None, "office", "retail") and q["poly"].distance(r["poly"]) < .35
+                     and math.dist(q["label"]["at"], t["at"]) < 8 * max(q["label"]["h"], t["h"])]
+                if Q and min(Q)[0] < .06 * t["area"] and abs(r["gross"] - t["area"]) > .1 * t["area"]:
+                    q = R[min(Q)[1]]
+                    q["label"] = {**q["label"], "area": t["area"]}
+                    r["label"], r["kind"], r["sure"], r["part_of"] = None, q["kind"] or "office", .9, q["i"]
         near = lambda r: [R[b]["kind"] for _, b in r["doors"] if b is not None]
         def total(x):
             return sum(q["gross"] for q in R if q["i"] == x or q.get("part_of") == x)
@@ -187,8 +245,25 @@ class Plan:
                         continue
                     else:
                         r["kind"], r["sure"], r["part_of"], moved = "office", .9 if miss.get(x, 1) < 0 else .7, x, True
+        def fit_printed():
+            """an area without a name beside a unit that lacks just as much of its printed size belongs to it, even if it has a door of its own to the corridor"""
+            while True:
+                best = None
+                for r in R:
+                    if r["kind"] is not None or "inner" in r or r["label"] and r["label"]["area"]:
+                        continue
+                    near_ = {b for _, b in r["doors"] if b is not None} | {q["i"] for q in R if q is not r and q["poly"].distance(r["poly"]) < .3 and r["poly"].buffer(.3).intersection(q["poly"].exterior).length > 1.5}
+                    for x in {R[i].get("part_of", i) for i in near_ if R[i]["kind"] in ("office", "retail")}:
+                        A = R[x]["label"] and R[x]["label"]["area"]
+                        if A and total(x) < .88 * A and abs(total(x) + r["gross"] - A) < .05 * A and (best is None or abs(total(x) + r["gross"] - A) / A < best[0]):
+                            best = (abs(total(x) + r["gross"] - A) / A, r, x)
+                if best is None:
+                    return
+                _, r, x = best
+                r["kind"], r["sure"], r["part_of"] = R[x]["kind"], .85, x
         join_units()
         join_units(True)
+        fit_printed()
         # areas with a front that a public area leads into are units
         for r in R:
             if r["kind"] is None and "inner" not in r and r["facade"] > 1.2 and r["area"] > 7 and (r["area"] > 45 or set(near(r)) & {"lobby", "corridor", "stairs", None} or not near(r)):
@@ -572,9 +647,10 @@ class Plan:
                 n = left(u) * w["t"] * .3
                 e = Polygon([p - n - u * .004, p + n - u * .004, p + n + u * most, p - n + u * most])
                 near = [G[i][1] for i in tree.query(e) if G[i][0] != id(w) and G[i][1].intersects(e)]
-                if not near:
+                near = polys(unary_union([g.intersection(e) for g in near])) if near else []
+                if not near:                                          # nothing there, or it only touches at an edge
                     continue
-                x = min(max(0.0, float(min((np.asarray(q.exterior.coords)[:, :2] - p) @ u))) for q in polys(unary_union([g.intersection(e) for g in near])))
+                x = min(max(0.0, float(min((np.asarray(q.exterior.coords)[:, :2] - p) @ u))) for q in near)
                 if x > .0015:
                     w[k] = [R3(v) for v in p + u * x]
 

@@ -20,7 +20,7 @@ How things are counted
             sill+head = found ones whose two heights are right (6 cm)
   facade    metres of each kind of front found (.4 m, 5 degrees); depth = mean error of its thickness; mullions = stations within 6 cm, posts inside a
             door opening or at its sides do not count (the module and the drawing may differ there)
-  rooms     pairs with IoU >= .5, median area error in % of the exact area (wrong = more than 4 %); numbers, kinds of the matched ones; names exact (in brackets: the name is in there
+  rooms     outlines that cross themselves are named; pairs with IoU >= .5, median area error in % of the exact area (wrong = more than 4 %); numbers, kinds of the matched ones; names exact (in brackets: the name is in there
             with something more, for example both languages in one string); in = extra ones that lie inside an exact office
   columns   pairs up to .3 m; stairs, lifts: pairs with IoU >= .4, r = number of risers, d = direction up; outline: distance of the two outlines in cm
   fittings  pans, urinals, basins, kitchen counters, fridges of the same sort up to .35 m, turn within 14 degrees
@@ -33,7 +33,6 @@ from scipy.ndimage import distance_transform_edt, map_coordinates
 from scipy.optimize import least_squares, linear_sum_assignment
 from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import unary_union
 
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
 KIND = dict(corridor="corridor", lobby="lobby", management="office", office="office", retail="retail", cafe="retail", mamad="shelter", wc_m="wc", wc_f="wc", wc_acc="wc", wc="wc", stairs="stairs", shaft="shaft", utility="utility", balcony_shared="terrace", balcony_assigned="terrace", terrace="terrace", meeting="meeting", elevator="lift")
@@ -45,6 +44,11 @@ unit = lambda a, b: (np.array(b, float) - a) / max(1e-9, math.dist(a, b))
 
 def poly(p):
     q = Polygon(p) if len(p) > 2 else Polygon(); return q if q.is_valid else q.buffer(0)
+
+
+def union(G):
+    """on a grid of 0.1 mm: without it the tiny turn of the alignment (edges that nearly coincide) can make a whole wall disappear"""
+    return shapely.union_all(list(G), grid_size=1e-4)
 
 
 def rect(a, b, t):
@@ -82,6 +86,7 @@ class Floor:
         dr = lambda q, more: dict(q, c=mv(q["c"]), w=q["w"] * k, hinge=mv(q["hinge"]) if q.get("hinge") else None, open_to=mv(q["open_to"]) if q.get("open_to") else None, **more)
         s.doors = [dr(q, dict(inner=0)) for q in P.get("doors", [])] + [dr(q, dict(inner=1)) for v in lay for q in v.get("doors", [])] + [dr(q, dict(inner=0, facade=1)) for r in P.get("facade", []) for q in r.get("doors", [])]
         s.rooms = [dict(r, g=Polygon(ring(r["poly"]), [ring(h) for h in r.get("holes", []) or []]).buffer(0)) for r in P.get("rooms", []) if len(r.get("poly", [])) > 2]
+        s.crossing = [r["id"] for r in P.get("rooms", []) if len(r.get("poly") or []) > 2 and not Polygon(ring(r["poly"]), [ring(h) for h in r.get("holes", []) or []]).is_valid] # repaired here, but not by everybody who reads the file
         s.stairs = [dict(q, g=poly(ring(q["poly"])), up=[mv(np.add(q["poly"][0], q.get("direction_up") or (0, 0))), mv(q["poly"][0])]) for q in P.get("stairs", [])]; s.lifts = [dict(q, g=poly(ring(q["shaft"])), dc=np.mean([mv(p) for p in q["door"]], 0) if q.get("door") else None) for q in P.get("elevators", [])]
         s.fix = [dict(k=FIT[i["id"]], id=i.get("uid") or i["id"], p=mv(i["p"]), d=unit(mv((0, 0)), mv((math.cos(math.radians(i.get("rot", 0))), math.sin(math.radians(i.get("rot", 0))))))) for i in P.get("fixtures", []) if i["id"] in FIT]
         s.outline = poly(ring(P["outline"])) if P.get("outline") else Polygon()
@@ -94,14 +99,14 @@ class Floor:
         for q in s.doors:
             w = W.get(q.get("wall")); r = next((r for r in s.runs if any(e["id"] == q.get("id") for e in r.get("doors", []))), None) if q.get("facade") else None; u = unit(r["a"], r["b"]) if r else unit(w["a"], w["b"]) if w else np.array((1., 0)); t = (r.get("depth", .3) if r else w["t"] if w else .2) + .3; c = np.array(q["c"]); s.holes.append(rect(c - u * q["w"] / 2, c + u * q["w"] / 2, t)); q["u"] = u
         s.holes += [rect(w["a"], w["b"], w["t"] + .3) for w in s.windows]
-        s.real = [w for w in s.walls if w["kind"] != "parapet" and not w.get("cubicle") and not (w.get("h") and w["h"] < 2.15) and not (w["kind"] == "wc" and w["t"] < .045)]; s.cols = unary_union([g for q, g in s.solids if q.get("kind", "column") == "column"] or [Polygon()])
-        s.mass = unary_union([rect(w["a"], w["b"], w["t"]) for w in s.real] or [Polygon()]); s.inner = unary_union([rect(w["a"], w["b"], w["t"]) for w in s.real if w["inner"]] or [Polygon()]); s.other = unary_union([g for q, g in s.solids if q.get("kind", "column") != "column"] or [Polygon()])
+        s.real = [w for w in s.walls if w["kind"] != "parapet" and not w.get("cubicle") and not (w.get("h") and w["h"] < 2.15) and not (w["kind"] == "wc" and w["t"] < .045)]; s.cols = union([g for q, g in s.solids if q.get("kind", "column") == "column"] or [Polygon()])
+        s.mass = union([rect(w["a"], w["b"], w["t"]) for w in s.real] or [Polygon()]); s.inner = union([rect(w["a"], w["b"], w["t"]) for w in s.real if w["inner"]] or [Polygon()]); s.other = union([g for q, g in s.solids if q.get("kind", "column") != "column"] or [Polygon()])
 
 
 # ------------------------------------------------------------------ alignment
 def border(F):
     """points on the edges of all walls, columns and the outline, every 10 cm"""
-    g = unary_union([F.mass, F.cols, F.other]); L = [q for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" for q in (p.exterior, *p.interiors)] + ([F.outline.exterior] if not F.outline.is_empty else [])
+    g = union([F.mass, F.cols, F.other]); L = [q for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" for q in (p.exterior, *p.interiors)] + ([F.outline.exterior] if not F.outline.is_empty else [])
     return np.concatenate([[q.interpolate(t).coords[0] for t in np.arange(0, q.length, .1)] for q in L if q.length > .1] or [np.zeros((0, 2))])
 
 
@@ -109,16 +114,33 @@ def raster(p, x0, y0, W, H, res):
     m = np.zeros((H, W), np.uint8); i = np.round((p - (x0, y0)) / res).astype(int); k = (i[:, 0] >= 0) & (i[:, 1] >= 0) & (i[:, 0] < W) & (i[:, 1] < H); m[i[k, 1], i[k, 0]] = 1; return m
 
 
+def ways(F):
+    """the main directions of the walls of some floors, degrees modulo 90: every one that holds a tenth of their length"""
+    a = [(math.degrees(math.atan2(w["b"][1] - w["a"][1], w["b"][0] - w["a"][0])) % 90, math.dist(w["a"], w["b"])) for f in F for w in f.real if math.dist(w["a"], w["b"]) > .3]; h = np.zeros(90)
+    for v, l in a: h[int(v) % 90] += l
+    k = h + np.roll(h, 1) + np.roll(h, -1); out = []
+    for i in np.argsort(-k):
+        if k[i] < .1 * h.sum() or k[i] <= 0: break
+        off = lambda v: (v - i - .5 + 45) % 90 - 45
+        if all(abs(off(o)) > 4 for o in out): out.append((i + .5 + sum(off(v) * l for v, l in a if abs(off(v)) < 1.6) / max(1e-9, sum(l for v, l in a if abs(off(v)) < 1.6))) % 90)
+    return out[:3]
+
+
 def align(T, R, with_scale=False):
-    """the move of the result that puts it onto the truth: coarse by correlation of the wall edges in eight positions, then by least squares; T, R: lists of Floors of the same levels"""
+    """the move of the result that puts it onto the truth: coarse by correlation of the wall edges in eight positions (and in as many more for every other direction in which wings stand: a recognised plan
+    may lie along any of them), then by least squares; T, R: lists of Floors of the same levels"""
     A, B = [border(f) for f in T], [border(f) for f in R]; keep = [i for i in range(len(A)) if len(A[i]) > 50 and len(B[i]) > 50]
     if not keep: return dict(m=(1, 0, 0, 1, 0, 0), turn=0, mirror=False, shift=[0, 0], scale=1., rest=None, note="nothing to align")
-    A, B = [A[i] for i in keep], [B[i] for i in keep]; res = .15; lo = np.min([p.min(0) for p in A], 0) - 1; c0 = np.mean([p.mean(0) for p in B], 0); best = None; size = max(np.max([p.max(0) for p in A], 0) - lo) + 2; reach = max(max(np.ptp(p, axis=0)) for p in B) * 1.1 + 2; n = int((size + reach) * 1.5 / res) + 1
+    A, B = [A[i] for i in keep], [B[i] for i in keep]; res = .15; lo = np.min([p.min(0) for p in A], 0) - 1; c0 = np.mean([p.mean(0) for p in B], 0); size = max(np.max([p.max(0) for p in A], 0) - lo) + 2; reach = max(max(np.ptp(p, axis=0)) for p in B) * 1.1 + 2; n = int((size + reach) * 1.5 / res) + 1
     FA = [np.fft.rfft2(distance_blur(raster(p, *lo, n, n, res))) for p in A]
+    wa, wb = ways([T[i] for i in keep]), ways([R[i] for i in keep]); cand = []
     for mir in (1, -1):
-        for q in range(4):
-            c, s = (1, 0, -1, 0)[q], (0, 1, 0, -1)[q]; M = np.array(((c, -s), (s, c))) @ np.diag((mir, 1)); P = [(p - c0) @ M.T for p in B]; l2 = np.min([p.min(0) for p in P], 0); cor = sum(np.fft.irfft2(f * np.conj(np.fft.rfft2(raster(p, *l2, n, n, res).astype(np.float32))), (n, n)) for f, p in zip(FA, P)); k = np.unravel_index(cor.argmax(), cor.shape); v = cor[k] * (1.0001 if mir > 0 and q == 0 else 1)
-            if best is None or v > best[0]: sh = np.array([(k[1] if k[1] < n / 2 else k[1] - n) * res, (k[0] if k[0] < n / 2 else k[0] - n) * res]); best = (v, M, lo - l2 + sh)
+        more = [0.]
+        for v in ((x - mir * y) % 90 for x in wa for y in wb): all(abs((v - o + 45) % 90 - 45) > 1 for o in more) and more.append(v)
+        for q in range(4 * len(more)):
+            z = math.radians(more[q // 4] + 90 * (q % 4)); c, s = ((1, 0, -1, 0)[q], (0, 1, 0, -1)[q]) if q < 4 else (math.cos(z), math.sin(z)); M = np.array(((c, -s), (s, c))) @ np.diag((mir, 1)); P = [(p - c0) @ M.T for p in B]; l2 = np.min([p.min(0) for p in P], 0); cor = sum(np.fft.irfft2(f * np.conj(np.fft.rfft2(raster(p, *l2, n, n, res).astype(np.float32))), (n, n)) for f, p in zip(FA, P)); k = np.unravel_index(cor.argmax(), cor.shape); v = cor[k] * (1.0001 if mir > 0 and q == 0 else 1)
+            sh = np.array([(k[1] if k[1] < n / 2 else k[1] - n) * res, (k[0] if k[0] < n / 2 else k[0] - n) * res]); cand.append((v, M, lo - l2 + sh))
+    cand.sort(key=lambda q: -q[0]); best = cand[0]
     _, M, t = best; res = .025; D = []
     for p in A:
         l = p.min(0) - 1.5; h = p.max(0) + 1.5; w, H = np.ceil((h - l) / res).astype(int) + 1; dense = np.concatenate([p + d for d in ((0, 0),)]); D.append((distance_transform_edt(raster(dense, *l, w, H, res) == 0).astype(np.float32) * res, l))
@@ -152,7 +174,7 @@ def distance_blur(m):
 
 def line_distance(F, D):
     import cv2
-    d, l = D; res = .025; m = np.zeros(d.shape, np.uint8); g = unary_union([F.mass, F.cols, F.other]); R = [q for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" for q in (p.exterior, *p.interiors)] + ([F.outline.exterior] if not F.outline.is_empty else [])
+    d, l = D; res = .025; m = np.zeros(d.shape, np.uint8); g = union([F.mass, F.cols, F.other]); R = [q for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" for q in (p.exterior, *p.interiors)] + ([F.outline.exterior] if not F.outline.is_empty else [])
     for q in R: cv2.polylines(m, [np.round((np.array(q.coords) - l) / res * 16).astype(np.int32)], True, 1, 1, cv2.LINE_8, 4)
     return distance_transform_edt(m == 0).astype(np.float32) * res, l
 
@@ -169,11 +191,11 @@ def samples(w, step=.05): L = math.dist(w["a"], w["b"]); n = max(1, round(L / st
 
 def walls(T, R):
     """metres of T that R covers, with thickness and offset where covered; and the same the other way round"""
-    cut = unary_union(T.holes + R.holes + [T.cols.buffer(.02), R.cols.buffer(.02)]); shapely.prepare(cut); inn = [F.inner.buffer(.03, join_style=2) for F in (T, R)]; plain = lambda F: unary_union([rect(w["a"], w["b"], w["t"]) for w in F.real if not w["inner"]] or [Polygon()])
+    cut = union(T.holes + R.holes + [T.cols.buffer(.02), R.cols.buffer(.02)]); shapely.prepare(cut); inn = [F.inner.buffer(.03, join_style=2) for F in (T, R)]; plain = lambda F: union([rect(w["a"], w["b"], w["t"]) for w in F.real if not w["inner"]] or [Polygon()])
     a, b = plain(T).difference(cut), plain(R).difference(cut); a, b = a.difference(inn[1].difference(b)), b.difference(inn[0].difference(a)); i, un = a.intersection(b).area, a.union(b).area
     out = dict(iou=round(i / un, 4) if un else None, area_true=round(a.area, 2), area_found=round(b.area, 2), missing_area=round(a.difference(b).area, 2), extra_area=round(b.difference(a).area, 2)); cov = {}
     for name, X, Y in (("missing", T, R), ("extra", R, T)):
-        g = unary_union([Y.mass, Y.cols, Y.other]).buffer(.03, join_style=2); shapely.prepare(g); tot = mis = it = im = kind = off = th = n = th25 = 0; bad, by = [], {}
+        g = union([Y.mass, Y.cols, Y.other]).buffer(.03, join_style=2); shapely.prepare(g); tot = mis = it = im = kind = off = th = n = th25 = 0; bad, by = [], {}
         for w in X.real:
             p, dl = samples(w); free = ~shapely.contains_xy(cut, p[:, 0], p[:, 1]); hit = shapely.contains_xy(g, p[:, 0], p[:, 1]); m = free & ~hit; bad += [(p[q[0]], p[q[-1]], dl, w["inner"]) for q in np.split(np.flatnonzero(m), np.flatnonzero(np.diff(np.flatnonzero(m)) > 1) + 1) if len(q)]
             if w["inner"]: it += free.sum() * dl; im += m.sum() * dl; continue
@@ -202,7 +224,7 @@ def doors(T, R):
 
 
 def windows(T, R):
-    A, B = T.windows, R.windows; C = np.array([[math.dist(a["c"], b["c"]) for b in B] for a in A]).reshape(len(A), len(B)); M = pairs(C, .5); e = [C[i, j] for i, j in M]; w = [abs(A[i]["w"] - B[j]["w"]) for i, j in M]; z = [max(abs((A[i].get(k) or 0) - (B[j].get(k) or 0)) for k in ("sill", "head")) for i, j in M]; hit, got = {i for i, _ in M}, {j for _, j in M}; gl = unary_union([LineString([r["a"], r["b"]]).buffer(.35) for r in R.runs if r["kind"] != "punched"] or [Polygon()])
+    A, B = T.windows, R.windows; C = np.array([[math.dist(a["c"], b["c"]) for b in B] for a in A]).reshape(len(A), len(B)); M = pairs(C, .5); e = [C[i, j] for i, j in M]; w = [abs(A[i]["w"] - B[j]["w"]) for i, j in M]; z = [max(abs((A[i].get(k) or 0) - (B[j].get(k) or 0)) for k in ("sill", "head")) for i, j in M]; hit, got = {i for i, _ in M}, {j for _, j in M}; gl = union([LineString([r["a"], r["b"]]).buffer(.35) for r in R.runs if r["kind"] != "punched"] or [Polygon()])
     return dict(true=len(A), found=len(M), missed=len(A) - len(M), extra=len(B) - len(M), as_curtain=sum(i not in hit and gl.contains(Point(A[i]["c"])) for i in range(len(A))), pos_cm=round(np.mean(e) * 100, 1) if e else None, width_cm=round(np.mean(w) * 100, 1) if w else None, heights_ok=sum(v < .06 for v in z)), [(a["c"], i in hit) for i, a in enumerate(A)], [b["c"] for j, b in enumerate(B) if j not in got]
 
 
@@ -240,7 +262,7 @@ def rooms(T, R):
     he = sum(norm(A[i]["name_he"]) in (norm(B[j].get("name_he")), norm(B[j].get("name"))) or norm(B[j].get("name_he")) == norm(A[i].get("name_en")) != "" for i, j in named); en = sum(norm(A[i].get("name_en")) == norm(B[j].get("name_en")) for i, j in named); no = sum(norm(B[j].get("no") or B[j].get("tag")) in (norm(A[i].get("no")), norm(A[i].get("tag"))) and bool(B[j].get("no") or B[j].get("tag")) for i, j in numb)
     inside = sum(any(norm(A[i].get(k)) and norm(A[i].get(k)) in norm(B[j].get(q)) for k in ("name_he", "name_en") for q in ("name_he", "name_en", "name")) for i, j in named)
     kd = sum(KIND.get(A[i]["kind"], A[i]["kind"]) == KIND.get(B[j]["kind"], B[j]["kind"]) for i, j in M); ap = sum(abs(float(B[j].get("area_printed") or 0) - A[i]["area_printed"]) < .06 for i, j in pr); hit, got = {i for i, _ in M}, {j for _, j in M}; off = [i for i in range(len(A)) if A[i]["kind"] == "office"]
-    return dict(true=len(A), found=len(M), missed=[A[i]["id"] for i in range(len(A)) if i not in hit], extra=[B[j]["id"] for j in range(len(B)) if j not in got], inside_office=sum(any(A[i]["kind"] == "office" and i in hit and A[i]["g"].intersection(B[j]["g"]).area > .9 * B[j]["g"].area for i in range(len(A))) for j in range(len(B)) if j not in got), area_err_median=round(float(np.median(err)), 2) if err else None, area_err_max=round(max(err), 1) if err else None, area_wrong=sum(v > 4 for v in err), areas=[f"{A[i]['id']}: {A[i]['g'].area:.1f} -> {B[j]['g'].area:.1f}" for (i, j), v in zip(M, err) if v > 4], area_within_2pct=sum(v <= 2 for v in err), names_he=[he, len(named)], names_inside=[inside, len(named)], names_en=[en, len(named)], numbers=[no, len(numb)], kinds=[kd, len(M)], printed_area=[ap, len(pr)], offices=[sum(i in hit for i in off), len(off)],
+    return dict(true=len(A), found=len(M), crossing=R.crossing, missed=[A[i]["id"] for i in range(len(A)) if i not in hit], extra=[B[j]["id"] for j in range(len(B)) if j not in got], inside_office=sum(any(A[i]["kind"] == "office" and i in hit and A[i]["g"].intersection(B[j]["g"]).area > .9 * B[j]["g"].area for i in range(len(A))) for j in range(len(B)) if j not in got), area_err_median=round(float(np.median(err)), 2) if err else None, area_err_max=round(max(err), 1) if err else None, area_wrong=sum(v > 4 for v in err), areas=[f"{A[i]['id']}: {A[i]['g'].area:.1f} -> {B[j]['g'].area:.1f}" for (i, j), v in zip(M, err) if v > 4], area_within_2pct=sum(v <= 2 for v in err), names_he=[he, len(named)], names_inside=[inside, len(named)], names_en=[en, len(named)], numbers=[no, len(numb)], kinds=[kd, len(M)], printed_area=[ap, len(pr)], offices=[sum(i in hit for i in off), len(off)],
                 wrong_kind=[f"{A[i]['id']}: {A[i]['kind']} -> {B[j]['kind']}" for i, j in M if KIND.get(A[i]["kind"], A[i]["kind"]) != KIND.get(B[j]["kind"], B[j]["kind"])], wrong_name=[f"{A[i]['name_he']} -> {B[j].get('name_he') or B[j].get('name')}" for i, j in named if norm(A[i]["name_he"]) not in (norm(B[j].get("name_he")), norm(B[j].get("name")))]), [(a["g"], i in hit) for i, a in enumerate(A)], [b["g"] for j, b in enumerate(B) if j not in got]
 
 
@@ -266,7 +288,7 @@ def fittings(T, R):
 
 def floor(P, Q, m):
     T, R = Floor(P), Floor(Q, m); r = {}; r["walls"], a, b, cov = walls(T, R); r["doors"], dm, dx = doors(T, R); r["windows"], wm, wx = windows(T, R); r["facade"] = facade(T, R); r["rooms"], rm, rx = rooms(T, R); o, mk = things(T, R); r.update(o); r["fittings"] = fittings(T, R)
-    par = lambda F: unary_union([rect(w["a"], w["b"], max(w["t"], .1)) for w in F.walls if w["kind"] == "parapet"] or [Polygon()]); pa, pb = par(T), par(R); r["rails"] = dict(true_m2=round(pa.area, 2), found_m2=round(pa.intersection(pb.buffer(.04)).area, 2), extra_m2=round(pb.difference(pa.buffer(.04)).area, 2)); return r, dict(T=T, R=R, a=a, b=b, cov=cov, doors=(dm, dx), windows=(wm, wx), rooms=(rm, rx), pa=pa, pb=pb, **mk)
+    par = lambda F: union([rect(w["a"], w["b"], max(w["t"], .1)) for w in F.walls if w["kind"] == "parapet"] or [Polygon()]); pa, pb = par(T), par(R); r["rails"] = dict(true_m2=round(pa.area, 2), found_m2=round(pa.intersection(pb.buffer(.04)).area, 2), extra_m2=round(pb.difference(pa.buffer(.04)).area, 2)); return r, dict(T=T, R=R, a=a, b=b, cov=cov, doors=(dm, dx), windows=(wm, wx), rooms=(rm, rx), pa=pa, pb=pb, **mk)
 
 
 def faults(v):
@@ -279,7 +301,7 @@ def faults(v):
 def silent(v, Q, level):
     """[faults, those that no question of the report points to] by kind. A question covers 2.5 m around its places and the whole room (exact or found) they lie in, with a rim of .4 m; the question about an open outer line covers the floor, "no stairs were found" the stairs"""
     Q = [q for q in Q if q.get("level") == level or any(p.get("level") == level for p in q.get("places") or [])]; F = faults(v); at = [Point(v["R"].mv(c)) for q in Q for p in [q, *(q.get("places") or [])] if p.get("at") and p.get("level", level) == level for c in (p["at"] if isinstance(p["at"][0], list) else [p["at"]])]
-    G = unary_union([p.buffer(2.5) for p in at] + [r["g"].buffer(.4) for f in (v["T"], v["R"]) for r in f.rooms if any(r["g"].contains(p) for p in at)] or [Polygon()]); every = any("outer line" in q["what"] or "not found on" in q["what"] for q in Q); out = {}
+    G = union([p.buffer(2.5) for p in at] + [r["g"].buffer(.4) for f in (v["T"], v["R"]) for r in f.rooms if any(r["g"].contains(p) for p in at)] or [Polygon()]); every = any("outer line" in q["what"] or "not found on" in q["what"] for q in Q); out = {}
     for k, c in F: n = out.setdefault(k, [0, 0]); n[0] += 1; n[1] += not (every or G.contains(Point(c)) or any(f"no {k[:-1]}" in q["what"] for q in Q))
     return out
 
@@ -288,7 +310,7 @@ def silent(v, Q, level):
 def picture(v, path, title, ppm=42):
     """grey = right, red = missing, blue = extra; rings: doors, squares: windows, crosses: columns (green right, red missing, blue extra); rooms that were not found are hatched"""
     from look import Sheet
-    T, R = v["T"], v["R"]; g = T.outline.union(R.outline); x0, y0, x1, y1 = g.bounds if not g.is_empty else unary_union([v["a"], v["b"]]).bounds; s = Sheet((x0 - 1.6, y0 - 1.6, x1 + 1.6, y1 + 2.4), ppm); P = lambda q: [k for k in getattr(q, "geoms", [q]) if k.geom_type == "Polygon" and k.area > 1e-5]; RED, BLUE, OK = (214, 30, 30), (30, 80, 225), (40, 150, 60)
+    T, R = v["T"], v["R"]; g = T.outline.union(R.outline); x0, y0, x1, y1 = g.bounds if not g.is_empty else union([v["a"], v["b"]]).bounds; s = Sheet((x0 - 1.6, y0 - 1.6, x1 + 1.6, y1 + 2.4), ppm); P = lambda q: [k for k in getattr(q, "geoms", [q]) if k.geom_type == "Polygon" and k.area > 1e-5]; RED, BLUE, OK = (214, 30, 30), (30, 80, 225), (40, 150, 60)
     def fill(q, col):
         for k in P(q): s.fill([k.exterior.coords, *(i.coords for i in k.interiors)], col)
     for q, ok in v["rooms"][0]:
@@ -387,7 +409,7 @@ def compare(truth, result, levels=None, out=None, scale=False, names=None, quiet
         b = res["building"]; print(res["table"]); q = b.get("storeys"); q and print(f"storeys {q['found']}/{q['true']} (+{q['extra']}), heights right {q['heights_ok']}, roles right {q['roles_ok']}, plan files right {q['plans_ok']}"); q = b.get("offices"); q and print(f"offices {q['found']}/{q['true']}" + (f", missed {', '.join(q['missed'])}" if q["missed"] else "") + (f", extra {', '.join(q['extra'][:12])}" if q["extra"] else "")); print("all floors:", line(res["total"])); res["missing_levels"] and print("no result for (counted as missing):", ", ".join(res["missing_levels"]))
         for l, r in res["floors"].items():
             for k, t in (("missed_ids", "doors missed"), ("extra_ids", "doors extra")): r["doors"][k] and print(f"  {l} {t}: {', '.join(r['doors'][k][:14])}")
-            for k, t in (("missed", "rooms missed"), ("extra", "rooms extra"), ("areas", "areas wrong"), ("wrong_kind", "kinds wrong"), ("wrong_name", "names wrong")): r["rooms"][k] and print(f"  {l} {t}: {', '.join(r['rooms'][k][:14])}")
+            for k, t in (("missed", "rooms missed"), ("extra", "rooms extra"), ("areas", "areas wrong"), ("wrong_kind", "kinds wrong"), ("wrong_name", "names wrong"), ("crossing", "outlines cross themselves")): r["rooms"][k] and print(f"  {l} {t}: {', '.join(r['rooms'][k][:14])}")
     return res
 
 

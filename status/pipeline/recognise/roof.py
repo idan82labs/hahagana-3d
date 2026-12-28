@@ -19,6 +19,7 @@ PV = re.compile(r"פוטו|וולטא|סולאר|\bpv\b|solar|photovolt", re.I)
 
 def recognise(s, under):
     """s: floor.Floor of the sheet. under: outline of the storey below in the metres of this sheet, or None: then the outer line of the drawing"""
+    s.within = under.buffer(.3) if under is not None else None
     s.step("material")
     edge = under.exterior if under is not None else None
     if edge is not None and not s.white.is_empty:                # a parapet that ends at a head house is no wall of it
@@ -74,7 +75,7 @@ def lines(s):
         T = [t for t in runs([t for p in F for t in strips(p, .03, .42)]) if t["u1"] - t["u0"] > max(.6, 3 * (t["v1"] - t["v0"]))]
     c = np.asarray(O.exterior.coords)[:, :2]
     c = c if O.exterior.is_ccw else c[::-1]
-    houses = unary_union([Polygon(rect(w["a"], w["b"], w["t"])) for w in s.walls]) if s.walls else EMPTY
+    houses = unary_union([Polygon(rect(w["a"], w["b"], w["t"])) for w in s.walls] + [s.W]) if s.walls else EMPTY
     used, thick = [], []
     along = []
     for a, b in zip(c[:-1], c[1:]):

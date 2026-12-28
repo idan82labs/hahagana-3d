@@ -1,3 +1,5 @@
 # one job per line: name | building | options of showcase.py run (.github/workflows/new-building.yml starts when this file changes)
-# 28 December 2026, 04:43 UTC: full quality once more. The run before built everything in 12 minutes and then stopped at the picture behind the loading line, because its WebGPU shaders were older than the renderer; they are new now, and a loading picture that fails no longer stops the run
-Hadas 5 from its drawings, full quality | hadas5 | --quality full
+# 28 December 2026, 05:06 UTC: both test buildings with the finished recogniser, from their drawings on empty machines; Ofek 3 also in full quality
+Hadas 5 from its drawings | hadas5 |
+Ofek 3 from its drawings | ofek3 |
+Ofek 3 from its drawings, full quality | ofek3 | --quality full

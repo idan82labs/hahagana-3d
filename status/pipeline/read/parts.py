@@ -12,12 +12,17 @@ import titles
 CELLS = 700                                               # the sheet as a grid of so many cells
 
 
+def reach(size):
+    """the length that gaps and cells are measured by: the longer side, but on a long sheet with many drawings in a row what a usual sheet of this height would have"""
+    return min(max(size), 1.6 * min(size)) if min(size) > 0 else max(size)
+
+
 def split(D, windows=()):
     """-> [D] or its parts, in reading order. `windows`: what the layouts of a DXF show: [(name, box, texts)]"""
     w, h = D.size
     if max(w, h) <= 0 or len(D.lines) + len(D.fills) < 40:
         return [D]
-    cell = max(w, h) / CELLS
+    cell = reach(D.size) / CELLS
     lines = np.array([l[:4] for l in D.lines], float).reshape(-1, 4)
     frame = frames(lines, w, h)
     T = [t for t in titles.titles(D) if t["text"] is not None and t["score"] > .8 and (t["floors"] or t["kind"] in ("section", "elevation", "site"))]
@@ -25,7 +30,20 @@ def split(D, windows=()):
         P = by_windows(D, windows)
         if P:
             return P
+    # the title block stands beside the drawings and names several of them in one line: it is none of them, and its lines join nothing
+    block = border(D).get("title block")
+    if block and ((block[2] - block[0]) * (block[3] - block[1]) > .25 * w * h or sum(within(block, a[:2]) and 70 <= a[4] - a[3] <= 100 and a[2] > .004 * max(w, h) for a in D.arcs) > 2):
+        block = None
+    if block:
+        own = [t for t in T if not within(block, D.texts[t["text"]]["at"])]
+        T = own or T
+        mid = (lines[:, :2] + lines[:, 2:]) / 2
+        m = .003 * max(w, h)
+        frame = frame | ((mid > (block[0] - m, block[1] - m)) & (mid < (block[2] + m, block[3] + m))).all(1)
     mask = occupied(D, lines[~frame], cell)
+    if block:
+        i, j = (max(0, int(v / cell) - 1) for v in block[:2])
+        mask[j:int(block[3] / cell) + 2, i:int(block[2] / cell) + 2] = False
     best = None
     for gap in (.012, .02, .006):                         # share of the sheet that separates two drawings
         lab, comps = clusters(mask, max(1, round(gap * CELLS)))
@@ -36,7 +54,66 @@ def split(D, windows=()):
     if not best:
         return [D]
     lab, mains = best
-    return cut(D, lab, mains, cell, frame, T)
+    out = cut(D, lab, mains, cell, frame, T, block)
+    # two drawings that stand closer to each other than the others: a part with two titles is looked at again by itself
+    parts = [r for q in out for r in (split(q) if len(out) > 1 and several(q) else [q])]
+    if len(parts) > len(out):
+        base = D.sheet if "#" in D.sheet else f"{D.sheet}#"
+        for n, q in enumerate(parts):
+            q.sheet, q.meta["part"] = base + letter(n), letter(n)
+    return parts
+
+
+def places(D):
+    """the drawings of a page before anything is read on it, and how each is turned -> (grid of numbers, cell, {number: degrees}); 0 = the rest of the paper"""
+    w, h = D.size
+    lines = np.array([l[:4] for l in D.lines], float).reshape(-1, 4)
+    if max(w, h) <= 0 or len(lines) < 40:
+        return None
+    cell = reach(D.size) / CELLS
+    off = frames(lines, w, h)
+    block = border(D).get("title block")
+    if block:
+        off |= ((lines[:, :2] + lines[:, 2:]) / 2 > block[:2]).all(1) & ((lines[:, :2] + lines[:, 2:]) / 2 < block[2:]).all(1)
+    mask = occupied(D, lines[~off], cell)
+    if block:
+        mask[max(0, int(block[1] / cell) - 1):int(block[3] / cell) + 2, max(0, int(block[0] / cell) - 1):int(block[2] / cell) + 2] = False
+    lab, C = clusters(mask, max(1, round(.012 * CELLS)))
+    ink = max((c[2] for c in C), default=0)
+    C = [c for c in C if c[2] > .05 * ink]
+    if not C:
+        return None
+    near = np.where(np.isin(lab, [c[0] for c in C]) & mask, lab, 0)
+    far, idx = ndi.distance_transform_edt(near == 0, return_indices=True)
+    near = np.where(far < .03 * CELLS, near[idx[0], idx[1]], 0)
+    if block:
+        near[max(0, int(block[1] / cell) - 1):int(block[3] / cell) + 2, max(0, int(block[0] / cell) - 1):int(block[2] / cell) + 2] = 0
+    d = lines[:, 2:] - lines[:, :2]
+    n = np.hypot(*d.T)
+    a = np.degrees(np.arctan2(d[:, 1], d[:, 0])) % 90
+    m = np.clip(((lines[:, :2] + lines[:, 2:]) / 2 / cell).astype(int), 0, [near.shape[1] - 1, near.shape[0] - 1])
+    own = near[m[:, 1], m[:, 0]]
+    turn = {}
+    for c in C:
+        k = (own == c[0]) & (n > 6 * cell) & ~off
+        if not k.any():
+            turn[c[0]] = 0.0
+            continue
+        v = np.histogram(a[k], np.arange(0, 90.5, .5), weights=n[k])[0]
+        v = v + np.roll(v, 1)
+        b = float(np.argmax(v)) * .5                      # the fullest degree
+        q = (a[k] - b + 45) % 90 - 45
+        q, u = q[np.abs(q) < 1], n[k][np.abs(q) < 1]
+        t = (b + float(np.average(q, weights=u)) + 45) % 90 - 45
+        turn[c[0]] = 0.0 if abs(t) < .3 else t
+    return near, cell, turn
+
+
+def several(D):
+    """has this drawing titles of two different drawings, both written as large as titles are?"""
+    T = [t for t in titles.titles(D) if t["text"] is not None and t["score"] > .8 and (t["floors"] or t["kind"] in ("section", "elevation", "site"))]
+    T = [t for t in T if t["score"] > .6 * max(q["score"] for q in T)]
+    return len({(tuple(t["floors"]["floors"]) + (t["floors"]["role"],) if t["floors"] else (), t["kind"]) for t in T}) > 1
 
 
 def frames(L, w, h):
@@ -105,8 +182,13 @@ def pick(D, lab, comps, T, cell):
                     doors[c[0]] += 1
                     break
     # a title block or a legend: many texts, few lines, at the edge of the sheet
+    def like(b, o):
+        return all(abs((b[k + 2] - b[k]) - (o[k + 2] - o[k])) < .03 * max(o[2] - o[0], o[3] - o[1]) for k in (0, 1))
+
     def table(c):
         b = c[1]
+        if sum(like(b, o[1]) for o in C) >= 3:             # itself and two more of the same size: plans of one building on the same axes
+            return False
         texts = sum(1 for t in D.texts if b[0] <= t["at"][0] / cell <= b[2] and b[1] <= t["at"][1] / cell <= b[3])
         edge = max(b[2] / (D.size[0] / cell), 1 - b[0] / (D.size[0] / cell), b[3] / (D.size[1] / cell), 1 - b[1] / (D.size[1] / cell)) > .93
         return edge and texts > 5 and things.get(c[0], 0) < 6 * texts and things.get(c[0], 0) < .25 * max(things.values())
@@ -136,8 +218,18 @@ def pick(D, lab, comps, T, cell):
     title = {k: max(v, key=lambda s: s[0])[1] for k, v in named.items()}
     keys = {(tuple(t["floors"]["floors"]) + (t["floors"]["role"],) if t["floors"] else (), t["kind"]) for t in title.values()}
     with_title = [c for c in C if c[0] in title]
-    if len(with_title) >= 2 and len(keys) >= 2:
-        return [(c[0], c[1], title.get(c[0])) for c in with_title]
+    # one whose title was not understood is a drawing all the same, if it has doors or the size of one that has a title
+    more = [c for c in C if c[0] not in title and c[2] > .2 * ink and (doors[c[0]] >= 3 or any(like(c[1], o[1]) for o in with_title))]
+    # the title stands in a chain of dimensions below the plan: it is the plan's title
+    for c in list(with_title):
+        far = lambda o: max(o[1][0] - c[1][2], c[1][0] - o[1][2], 0) + max(o[1][1] - c[1][3], c[1][1] - o[1][3], 0)
+        slim = lambda b: min(b[2] - b[0], b[3] - b[1])
+        own = min((o for o in more if (o[2] > 3 * c[2] or slim(c[1]) < .3 * slim(o[1])) and doors[o[0]] >= 3 and far(o) < .06 * CELLS), key=far, default=None)
+        if title[c[0]]["kind"] == "plan" and not doors[c[0]] and own:
+            title[own[0]] = title.pop(c[0])
+            with_title, more = [o for o in with_title if o is not c] + [own], [o for o in more if o is not own]
+    if len(with_title) >= 2 and len(keys) >= 2 or with_title and more and _apart(with_title + more):
+        return [(c[0], c[1], title.get(c[0])) for c in with_title + more]
     # no titles: drawings of about the same size that all have doors
     P = [c for c in C if doors[c[0]] >= 3]
     if len(P) >= 2:
@@ -156,8 +248,12 @@ def _apart(P):
     return True
 
 
-def cut(D, lab, mains, cell, frame, T):
-    """every element goes to the nearest of the main clusters"""
+def within(b, p):
+    return b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]
+
+
+def cut(D, lab, mains, cell, frame, T, block=None):
+    """every element goes to the nearest of the main clusters, those of the title block to none"""
     near = np.zeros(lab.shape, int)
     for i, (num, _, _) in enumerate(mains, 1):
         near[lab == num] = i
@@ -168,13 +264,16 @@ def cut(D, lab, mains, cell, frame, T):
             b = D.texts[t["text"]]["box"]
             near[max(0, int(b[1] / cell)):int(b[3] / cell) + 1, max(0, int(b[0] / cell)):int(b[2] / cell) + 1] = i
 
+    if block:
+        near[max(0, int(block[1] / cell)):int(block[3] / cell) + 2, max(0, int(block[0] / cell)):int(block[2] / cell) + 2] = 0
+
     def where(x, y):
         return near[np.clip((np.asarray(y) / cell).round().astype(int), 0, near.shape[0] - 1), np.clip((np.asarray(x) / cell).round().astype(int), 0, near.shape[1] - 1)]
     L = np.array([l[:4] for l in D.lines], float).reshape(-1, 4)
     wl = where((L[:, 0] + L[:, 2]) / 2, (L[:, 1] + L[:, 3]) / 2) if len(L) else np.zeros(0, int)
     wl = np.where(frame, 0, wl)
     ends = np.stack([where(L[:, 0], L[:, 1]), where(L[:, 2], L[:, 3])]) if len(L) else np.zeros((2, 0), int)
-    wl = np.where((ends[0] != ends[1]) & (np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1]) > .3 * max(D.size)), 0, wl)      # borders between them
+    wl = np.where((ends[0] != ends[1]) & (np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1]) > .3 * reach(D.size)), 0, wl)      # borders between them
     wa = where([a[0] for a in D.arcs], [a[1] for a in D.arcs]) if D.arcs else []
     wf = [int(where(*np.mean(f["rings"][0], axis=0))) for f in D.fills]
     wt = [int(where(*t["at"])) for t in D.texts]
@@ -326,6 +425,16 @@ def _long(D, least):
 def aside(D):
     """the frame of the sheet and its title block -> {"frame": box, "title block": box} (what was found). Their lines, areas and
     texts get the layers "sheet border" and "title block", so nobody takes them for walls and rooms"""
+    res = border(D)
+    if res:
+        _relabel(D, res, .004 * max(D.size))
+    if max(D.size) > 0 and len(D.lines) + len(D.fills) >= 30:
+        _marks(D)
+    return {k: [round(float(v), 3) for v in b] for k, b in res.items()}
+
+
+def border(D):
+    """where the frame of the sheet and its title block are"""
     w, h = D.size
     big = max(w, h)
     if big <= 0 or len(D.lines) + len(D.fills) < 30:
@@ -391,10 +500,7 @@ def aside(D):
                 best = s, b
     if best:
         res["title block"] = list(best[1])
-    if res:
-        _relabel(D, res, .004 * big)
-    _marks(D)
-    return {k: [round(float(v), 3) for v in b] for k, b in res.items()}
+    return res
 
 
 def _relabel(D, res, m):

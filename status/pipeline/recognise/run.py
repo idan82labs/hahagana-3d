@@ -139,6 +139,14 @@ def plan_stage(only=None, say=print):
     sure = {lv: 1.0 if s["sheet"] in scale else s.get("scale_sure", .5) for lv, (s, k) in use.items()}
     role = {lv: s.get("role") for lv, (s, k) in use.items()}
     P, ref, info = floors.align(F, sure, say)
+    # what goes through the building and is missing on one storey is looked for again there
+    more, odd = floors.through(F, P, role)
+    if more:
+        for lv, f in zip(more, many([(*jobs[lv][:3], h) for lv, h in more.items()])):
+            if not getattr(f, "lost", None):
+                n = [len(h) for h in more[lv].values()]
+                say(f"  {lv} again: {n[0]} lifts, {n[1]} flights of stairs, {n[2]} columns that other storeys show at places where this one has walls")
+                F[lv] = f
     axis = (B.get("place") or {}).get("axis")
     G, turned = floors.frame_of(F, P, role, axis)
     pose = {lv: G.after(p) for lv, p in P.items()}
@@ -163,12 +171,16 @@ def plan_stage(only=None, say=print):
             F[lv] = f
     # compass
     place = B.get("place") or {}
-    north = [(use[lv][0]["north"].get("sure", .5), (use[lv][0]["north"]["deg"] + F[lv].sh.turn + np.degrees(np.arctan2(pose[lv].R[1, 0], pose[lv].R[0, 0]))) % 360) for lv in use if use[lv][0].get("north")]
-    bearing = place.get("bearing", 90.0)
+    to_plan = lambda lv, deg: (deg + F[lv].sh.turn + np.degrees(np.arctan2(pose[lv].R[1, 0], pose[lv].R[0, 0]))) % 360      # a direction on the sheet in the frame of the building
+    north = [(use[lv][0]["north"].get("sure", .5), to_plan(lv, use[lv][0]["north"]["deg"])) for lv in use if use[lv][0].get("north")]
+    bearing = place.get("bearing")
+    if bearing is None or "place.bearing" in (B.get("assumed") or []):       # nothing said, nothing drawn: up on the sheet is north
+        bearing = round(to_plan(min(use, key=units.order), 90) % 360, 1)
     if north and not place.get("fixed"):
         bearing = round(max(north)[1] % 360, 1)                  # north at angle a in the plan: +x points to compass direction a
     if not north and not place.get("fixed"):
-        asks.append(dict(level=None, what="no north arrow found", assumed=f"+x of the plan points to {bearing} degrees", sure=.3, weight=4, answer='building.json: "place": {"bearing": …, "fixed": true}'))
+        if not any("north" in q["what"] for q in S.get("ask") or []):      # the reader asks it already
+            asks.append(dict(level=None, what="where is north? no north arrow was found", assumed=f"+x of the plan points to {bearing} degrees", sure=.3, weight=4, answer='building.json: "place": {"bearing": …, "fixed": true}'))
     side = lambda v: SIDES[int(round(((bearing - np.degrees(np.arctan2(v[1], v[0]))) % 360) / 45)) % 8]
     # corrections in the frame that the drawings gave: recognised again where the drawing itself changes
     reg = {"lift": Places(lambda i: f"E{i + 1}"), "stairs": Places(lambda i: f"{chr(65 + i % 26)}-stairs", 2.2)}
@@ -195,13 +207,14 @@ def plan_stage(only=None, say=print):
                 work[-1] = (lv, lv, [i for i in work[-1][2] if i != other], mine)
                 work.append((lv, other, [other], [q for q in mine if q.get("level") == "*"] + own))
     again, jobs2 = [], []
+    none = dict(lifts=[], flights=[], columns=[])
     for src, name, app, mine in work:
         e, d = correct.edits(mine, draft[src][1], pose[src]) if mine else (None, [])
         done.setdefault(name, []).extend(d)
         redo = e and any(e.values())
         again.append((src, name, app, mine, redo))
         if redo:
-            jobs2.append((*jobs[src][:3], {**e, "under": roofs[src]} if src in roofs else e))
+            jobs2.append((*jobs[src][:3], {**e, "under": roofs[src]} if src in roofs else {**e, **more.get(src, none)}))
     R2 = iter(many(jobs2)) if jobs2 else iter(())
     keepers = {}
     for src, name, app, mine, redo in again:
@@ -211,6 +224,9 @@ def plan_stage(only=None, say=print):
             done[name] += correct.finish(mine, d)
         plans[name], keepers[name] = d, (p, f, src)
     floors.overruns(plans, {lv: role[keepers[lv][2]] for lv in plans})
+    for lv, d, at in floors.flush(plans):
+        asks.append(dict(key="flush", level=lv, what=f"the outer wall of {lv} is drawn {100 * d:.0f} cm beside the one below: is that a ledge?", many="{n} outer walls are drawn a few centimetres beside those below ({on}): are these ledges?", at=at,
+                         assumed="no, they stand flush", sure=.7, weight=1, short=f"{100 * d:.0f} cm", answer="nothing if they stand flush"))
     floors.recessed(plans)
     for lv, d in plans.items():
         s, k = use[keepers[lv][2]]

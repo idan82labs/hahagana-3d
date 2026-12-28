@@ -7,6 +7,7 @@ import re
 
 import numpy as np
 from shapely.geometry import Point, Polygon
+from shapely.ops import unary_union
 
 j = lambda d: json.dumps(d, ensure_ascii=False)
 r1 = lambda p: [round(float(v), 1) for v in p]
@@ -67,6 +68,31 @@ def fits(r):
 def bad_fit(r):
     d, _ = fits(r)
     return abs(d) > max(.03 * r["area_printed"], .35)
+
+
+def shared(P):
+    """ids of rooms that run into each other without a wall and whose printed areas fit together: where one ends and the next begins is not drawn, so a part of a
+    metre in between is no fault"""
+    from shapely.geometry import Polygon
+    R = [(r, Polygon(r["poly"])) for r in P["rooms"] if r.get("area_printed") and len(r["poly"]) > 2 and not r["kind"].startswith("balcony")]
+    up = list(range(len(R)))
+
+    def root(i):
+        while up[i] != i:
+            i = up[i]
+        return i
+    for i, (_, g) in enumerate(R):
+        for j in range(i):
+            h = R[j][1]
+            if g.distance(h) < .02 and g.buffer(.02).intersection(h.exterior).length > .6:
+                up[root(i)] = root(j)
+    out = set()
+    for k in {root(i) for i in range(len(R))}:
+        Q = [r for i, (r, _) in enumerate(R) if root(i) == k]
+        want = sum(r["area_printed"] for r in Q)
+        if len(Q) > 1 and min(abs(sum(r.get(key) or r["area_poly"] for r in Q) - want) for key in ("area_poly", "area_gross")) < max(.02 * want, .35):
+            out |= {r["id"] for r in Q if abs(fits(r)[0]) < .15 * r["area_printed"]}
+    return out
 
 
 def collect(B, S, rec, plans, lays, stack, checks, heights, roles):
@@ -134,7 +160,10 @@ def senseless(A, lv, P, lay, f, role):
             why.append("its outer line is not closed")
     if why:
         A.put(f"senseless {lv}", lv, f"the building was not found on {s.get('sheet')} ({lv}): " + "; ".join(why[:3]), None, None, "nothing is built", .05,
-              'a cleaner drawing in input/ (best the PDF or DXF of the drawing program), or building.json, "sheets": "kind", "level", "scale" of this sheet; if the picture in the report is right all the same: corrections.json ' + j({"level": lv, "op": "accept"}), 20, stop=True)
+              'a cleaner drawing in input/ (best the PDF or DXF of the drawing program; if several plans stand on this page, give each plan its own page), or building.json, "sheets": "kind", "level", "scale" of this sheet; if the picture in the report is right all the same: corrections.json ' + j({"level": lv, "op": "accept"}), 20, stop=True)
+    elif s.get("kind") != "vector":                              # lines of a picture are guessed from its dots: a person looks before anything is built
+        A.put(f"picture {lv}", lv, f"{s.get('sheet')} ({lv}) is a picture, no drawing with lines: is what was found right? Compare it with the sheet", None, None, "nothing is built before that", .3,
+              "best the PDF or DXF of the drawing program in input/; if the picture in the report is right: corrections.json " + j({"level": lv, "op": "accept"}), 8, stop=True)
     return bool(why)
 
 
@@ -150,9 +179,9 @@ def one_user(A, lv, P):
 def storey(A, lv, P, lay, role):
     D = doors_of(P, lay)
     # areas
-    asked = set()
+    asked, open_ = set(), shared(P)
     for r in P["rooms"]:
-        if r.get("area_printed") and bad_fit(r) and r["kind"] not in ("roof",):
+        if r.get("area_printed") and bad_fit(r) and r["kind"] not in ("roof",) and r["id"] not in open_:
             d, v = fits(r)
             asked.add(r["id"])
             A.put("area", lv, f"{r['name_he'] or r['name_en']} ({r['id']}): {r['area_printed']:g} m2 are printed, {v:.1f} m2 were found: which wall is missing or too much?", r["label"], "{n} rooms are not as large as printed: which walls are missing or too much?", f"{v:.1f} m2", .4,
@@ -203,16 +232,57 @@ def steps(A, plans, stack, roles):
     if len(up) > 1 or len(plans) > 1:
         for lv in none:
             A.put("no stairs", lv, f"no stairs were found on {lv}: where are they?", None, "no stairs were found on {on}: where are they?", "none", .3, 'a clearer drawing of the storey in input/, or building.json "sheets" if this is not a floor plan', 5)
-    for r in stack:                                               # one that stops halfway, not one that ends below the roof
+    through(A, plans, stack, roles)
+
+
+def through(A, plans, stack, roles):
+    """a lift, a stair, a column and the outer line go on from storey to storey: what stops is said, one question for a kind"""
+    c = lambda o: np.array(o["c"]) if o.get("c") else np.mean(o["poly"], 0)
+    get = {"lifts": lambda P: [(np.mean(e["car"], 0), Polygon(e["car"])) for e in P["elevators"]],
+           "stairs": lambda P: [(np.mean(t["poly"], 0), Polygon(t["poly"])) for t in P["stairs"]],
+           "columns": lambda P: [(c(o), None) for o in P["solids"] if o["kind"] == "column"]}
+    up = [lv for lv in plans if roles.get(lv) != "roof"]
+    n = sum(len(plans[lv].get("applies_to") or [lv]) for lv in up)
+    lifts = [lv for lv in up if plans[lv]["elevators"]]
+    if n > 2 and not lifts:
+        A.put("no lifts", up[0], f"no lift was found on any of the {n} storeys: is there one?", None, None, "none", .3, 'a clearer drawing in input/, or a line for the walls of its shaft: ' + j({"level": up[0], "op": "wall", "a": ["x", "y"], "b": ["x", "y"], "t": .2, "kind": "core"}), 4)
+    for lv in up if lifts else []:
+        if lv not in lifts:
+            A.put("no lifts here", lv, f"no lift was found on {lv}, but on {', '.join(lifts)}: does it not stop here?", None, "no lifts were found on {on}, but on other storeys: do they not stop there?", "none", .3, 'nothing if it is so; otherwise a clearer drawing of the storey in input/', 5)
+    for r in stack:                                               # not what ends below the roof
         if roles.get(r["b"]) == "roof":
             continue
-        for k, name in (("lifts", "lift"), ("stairs", "stair")):
-            if not r[k]["n"][1]:
-                continue                                          # none at all up there: asked above
-            for p in r[k]["alone"]:
-                if k == "stairs" and any(Polygon(t["poly"]).buffer(.3).contains(Point(p)) for t in plans[r["b"]]["stairs"]):
-                    continue                                      # the same stair, drawn with other flights
-                A.put(f"ends {k}", r["b"], f"a {name} of {r['a']} is not on {r['b']}: does it end there?", p, "{n} " + name + "s are missing on the storey above ({on}): do they end there?", "it ends there", .5, "nothing if it ends; otherwise look at the picture of the storey: a clearer drawing, or a line for its walls", 2)
+        for a, b, where in ((r["a"], r["b"], "above"), (r["b"], r["a"], "below")):
+            P, Q = plans[a], plans[b]
+            O = Polygon(Q["outline"]).buffer(-.05)
+            for k, name in (("lifts", "lift"), ("stairs", "stair"), ("columns", "column")):
+                X, Y = get[k](P), get[k](Q)
+                if not Y:
+                    continue                                      # none at all there: asked above, or a storey without columns
+                for p, g in X:
+                    if any(math.dist(p, q) < .5 or h is not None and h.buffer(.3).contains(Point(p)) for q, h in Y) or where == "below" and not O.contains(Point(p)):
+                        continue                                  # (the same stair can be drawn with other flights)
+                    if k == "columns" and not O.contains(Point(p)):
+                        continue                                  # the storey above is smaller
+                    if k == "columns":
+                        A.put("columns", b, f"a column of {a} is not on {b}: does it end there, or is it hidden in a wall?", p, "{n} columns stand on one storey but not on the next ({on}): do they end there, or are they hidden in walls?", "as in the pictures", .4,
+                              "nothing if the picture is right; one too much: " + j({"level": a, "op": "remove", "what": "column", "at": r1(p)}), 3, f"on {a}, not on {b}")
+                    else:
+                        A.put(f"ends {k}", b, f"a {name} of {a} is not on {b}: does it end there?", p, "{n} " + name + "s do not go on to the next storey ({on}): do they end there?", "it ends there", .4,
+                              "nothing if it ends; otherwise look at the picture of the storey: a clearer drawing, or a line for its walls", 4, f"on {a}, not on {b}")
+        if r["core"] is not None and r["core"] < .6:
+            A.put("core", r["b"], f"only {100 * r['core']:.0f} % of the thick walls of {r['a']} and {r['b']} stand over each other: is one of them read wrongly?", None, "the thick walls of storeys that follow each other do not stand over each other ({on}): is one of them read wrongly?", "as in the pictures", .4, "look at the picture of both storeys; " + j({"level": r["b"], "op": "shift", "by": [0.0, 0.0], "turn": 0}), 4, f"{100 * r['core']:.0f} % over {r['a']}")
+        # a part of the floor that is on one storey only
+        P, Q = plans[r["a"]], plans[r["b"]]
+        full = lambda P: Polygon(P["outline"]).buffer(0)
+        air = lambda P: unary_union([Polygon(q["poly"]).buffer(.35) for q in P["rooms"] if q["kind"] in OPEN or q["kind"].startswith("balcony") or q.get("open_air")] or [Polygon()])
+        for lack, A_, B_, S in ((r["b"], P, Q, r["a"]), (r["a"], Q, P, r["b"])):
+            for g in getattr(full(A_).difference(full(B_).union(air(B_))).buffer(-.6), "geoms", None) or [full(A_).difference(full(B_).union(air(B_))).buffer(-.6)]:
+                g = g.buffer(.6)
+                if g.area > 6:
+                    at = g.representative_point().coords[0]
+                    A.put(f"part {S}|{lack}", lack, f"{g.area:.0f} m2 of {S} are not on {lack}: is the storey smaller there, or was a part of it not found?", at, "{n} parts of " + S + " are not on " + lack + ": is the storey smaller there, or were they not found?", "it is smaller", .4,
+                          "nothing if the picture is right; otherwise the wall that is missing: " + j({"level": lack, "op": "wall", "a": ["x", "y"], "b": ["x", "y"], "t": .2, "kind": "ext_solid"}), 3 + min(5, g.area / 20), f"{g.area:.0f} m2")
 
 
 def unsettled(A, B, rec, plans, heights, roles):

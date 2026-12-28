@@ -107,22 +107,44 @@ def framed(b, cross, least=3):
 def stations(b, dots, cross, pad=.10):
     """mullions of a band: from small solid pieces (their centres), else from short lines across it. -> sorted u, 'solid' | 'line' | None"""
     fr = Frame(b["deg"])
+    solid = np.zeros(0)
     if len(dots):
         q = fr.to(dots)
         m = (q[:, 1] > b["v0"] - pad) & (q[:, 1] < b["v1"] + pad) & (q[:, 0] > b["u0"] - .1) & (q[:, 0] < b["u1"] + .1)
         if m.sum() >= 2:
-            return np.sort(q[m, 0]), "solid"
-    if len(cross):
+            solid = np.sort(q[m, 0])
+    if len(cross) and (len(solid) < 2 or b["u1"] - b["u0"] > 4.5 * len(solid)):
         A, B = fr.to(cross[:, :2]), fr.to(cross[:, 2:])
         u, d = (A[:, 0] + B[:, 0]) / 2, np.abs(A[:, 0] - B[:, 0])
         lo, hi = np.minimum(A[:, 1], B[:, 1]), np.maximum(A[:, 1], B[:, 1])
         m = (d < .01) & (hi - lo > .02) & (lo > b["v0"] - pad) & (hi < b["v1"] + pad) & (u > b["u0"] - .1) & (u < b["u1"] + .1)
-        if m.sum() >= 2:
+        if len(solid):                                    # two bits of wall at its ends are no mullions: strokes across the whole band are
+            m &= (lo < b["v0"] + .01) & (hi > b["v1"] - .01)
+        if m.sum() >= (2 if not len(solid) else 2 * len(solid) + 2):
             x = np.sort(u[m])
             g = group(x, .09)
             x = np.array([(x[g == k].min() + x[g == k].max()) / 2 for k in np.unique(g)])
-            return x, "line"
-    return np.zeros(0), None
+            q = np.stack([lo[m], hi[m]], 1)               # a post is one heavy stroke that stands out on both sides: the front is as deep as they are
+            q = q[(q[:, 0] < b["v0"] + .01) & (q[:, 1] > b["v1"] - .01) & (q[:, 1] - q[:, 0] < .4)]
+            if len(q) >= 3 and len(q) > .6 * len(x) and (np.abs(q - np.median(q, 0)).max(1) < .01).mean() > .6:
+                b["posts"] = np.median(q, 0).tolist()
+            if len(solid) < 2 or len(x) > 2 * len(solid):
+                return x, "line"
+    return (solid, "solid") if len(solid) else (np.zeros(0), None)
+
+
+def chain_of_dims(b, long, share=.6):
+    """a chain of dimensions looks like a front with mullions, but at every station a long line comes in from the building and ends on it or goes a little beyond.
+    At a real front these lines stop short of it"""
+    if not len(long):
+        return False
+    fr = Frame(b["deg"])
+    A, B = fr.to(long[:, :2]), fr.to(long[:, 2:])
+    lo, hi = np.minimum(A[:, 1], B[:, 1]), np.maximum(A[:, 1], B[:, 1])
+    m = (np.abs(A[:, 0] - B[:, 0]) < .01) & (lo < b["v1"] + .015) & (hi > b["v0"] - .015) & ((hi < b["v1"] + .5) | (lo > b["v0"] - .5))
+    u = (A[m, 0] + B[m, 0]) / 2
+    st = np.asarray(b["st"])
+    return bool(len(u)) and float((np.abs(st[:, None] - u[None]).min(1) < .06).mean()) >= share
 
 
 def across(L, fr, ua, ub, v0, v1, pad=.05):

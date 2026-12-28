@@ -28,7 +28,7 @@ def levels(building, heights, plans, sheets):
     for s in sheets:
         for i in s.get("applies_to") or [s.get("level")]:
             by.setdefault(i, s.get("role"))
-    ask, out, z = [], [], None
+    ask, out, z, no_h = [], [], None, []
     drawn = [i for i in ids if i in has]
     for n, i in enumerate(ids):
         num = order(i)[1]
@@ -38,13 +38,17 @@ def levels(building, heights, plans, sheets):
         sure = (given.get(i) or {}).get("h") is not None and 1.0 or (read.get(i) or {}).get("sure", .9) if h else 0
         if not h:
             h = st.get(role) or GUESS[role]
-            ask.append(dict(level=i, what=f"height of storey {i} ({role}) is not known", assumed=h, sure=.4, weight=3 if role != "roof" else 1, answer=f'building.json: "levels": [{{"id": "{i}", "role": "{role}", "h": {h}}}]'))
+            no_h.append((i, role, h))
         plan = has.get(i)
         if plan is None and drawn:                             # not drawn: like the nearest storey of its kind
             plan = min(drawn, key=lambda j: abs(order(j)[1] - num))
             ask.append(dict(level=i, what=f"no drawing of {i}", assumed=f"like {plan}", sure=.3, weight=5, answer=f'building.json, sheets: "applies_to" of the sheet that also shows {i}'))
         he, en = ROLE.get(role) or ((f"מרתף {-num}", f"Basement {-num}") if role == "basement" else (f"קומה {num}", f"Floor {num}"))
         out.append(dict(id=i, h=float(h), role=role, plan=plan or i, facade=role if role in ("ground", "roof", "basement") else "typ", name_he=(given.get(i) or {}).get("name_he") or he, name_en=(given.get(i) or {}).get("name_en") or en))
+    line = 'building.json: "levels": [' + ", ".join(f'{{"id": "{i}", "role": "{role}", "h": {h}}}' for i, role, h in no_h) + "]"
+    for i, role, h in no_h:                                    # one question for all of them
+        ask.append(dict(key="heights", level=i, what=f"height of storey {i} ({role}) is not known", many="the heights of {n} storeys are not known ({on})", short=f"{role}: {h} m assumed",
+                        assumed=", ".join(f"{i} {h}" for i, _, h in no_h), sure=.4, weight=3 if any(r != "roof" for _, r, _ in no_h) else 1, answer=line))
     base = next((k for k, l in enumerate(out) if l["role"] == "ground"), next((k for k, l in enumerate(out) if order(l["id"])[1] >= 0), 0))
     z = 0.0
     if out and out[base]["role"] != "ground" and order(out[base]["id"])[1] > 0:
