@@ -1,5 +1,3 @@
 # one job per line: name | building | options of showcase.py run | drawings (.github/workflows/new-building.yml starts when this file changes)
-# 28 December 2026, 06:36 UTC: somebody comes with a file and nothing else. No building.json written by hand, no name, no place, no style
-A permit sheet and nothing else (the long house) | sheet-hadas | | buildings/hadas5/input/alternatives/hadas5_permit_sheet.pdf
-A permit sheet and nothing else (the wing at 75 degrees) | sheet-ofek | | buildings/ofek3/input/alternatives/ofek3_permit_sheet.pdf
-A DXF file and nothing else | dxf-hadas | | buildings/hadas5/input/alternatives/hadas5_floors.dxf
+# 28 December 2026, 06:50 UTC: the finished version with fine light, without the test visits (they passed in the run of 04:58 UTC)
+Hadas 5 with fine light, until it is packed | hadas5 | --quality full --to pack
