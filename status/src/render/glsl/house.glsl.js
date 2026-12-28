@@ -6,7 +6,7 @@ const v4 = (...a) => new THREE.Vector4(...a), list = (n, f) => Array.from({ leng
 /** rows of lamps in soffits of balconies, boxes of stairwells that the uniforms have room for */
 export const ROWS = 6, WELLS = 4; const NONE = [1e6, 1e6, -1e6, -1e6], fill = (u, rows, none) => u.value.forEach((v, i) => v.set(...(rows[i] || none)));
 G.uHouseAt = { value: v4(0, 1, 10, 11) }; G.uHouseRise = { value: v4(6.9, 3.8, .26316, .184) }; G.uHouseBay = { value: v4(1.36, 1.334, 2.95, .157) }; G.uHousePane = { value: v4(1.483, 2.915, 3.366, .815) };
-G.uHouseGrid = { value: v4(4, 4, 2, 0) }; G.uHouseWell = { value: list(WELLS, () => v4(...NONE)) }; G.uHouseStairs = { value: list(WELLS, () => v4(...NONE)) };
+G.uHouseTown = { value: v4(.35, .35, .35, .35) }; G.uHouseTop = { value: 12 }; /* only the glass wants to know them (glass_shade.glsl.js, mirrorEnv) */ G.uHouseGrid = { value: v4(4, 4, 2, 0) }; G.uHouseWell = { value: list(WELLS, () => v4(...NONE)) }; G.uHouseStairs = { value: list(WELLS, () => v4(...NONE)) };
 G.uDeckRow = { value: list(ROWS, () => v4()) }; G.uDeckOut = { value: list(ROWS, () => v4(0, -1, 0, 0)) }; G.uDeckBox = { value: list(ROWS, () => v4()) }; G.uDeckOn = { value: list(ROWS, () => v4()) };
 
 export const HOUSE = /* glsl */`
@@ -30,6 +30,7 @@ export function furnish(house, plans = {}) {
   const { at } = house, none = i => (i < 0 ? -9 : i), c = house.ceiling, S = house.storeyH, bay = house.bay(plans);
   G.uHouseAt.value.set(none(at.ground), at.first, at.last, none(at.roof)); G.uHouseRise.value.set(house.edge, S, +(1 / S).toFixed(5), r3(Math.max(at.ground, 0) + 2 - house.edge / S)); G.uHouseBay.value.set(bay.module, r3(bay.module - .026), c, bay.glass);
   G.uHousePane.value.set(r3(c / 2 + .008), r3(c - .035), r3((c + S) / 2 - .009), r3(S - c - .035)); // the two panes of a storey between their gaskets: middle and height of the window, the same of the one before the slab
+  const T = house.facts.place?.town || {}; G.uHouseTown.value.set(...(T.share || [.35, .35, .35, .35])); G.uHouseTop.value = T.top || 12;
   const t = house.fit({ x: -2, y: -2, cell: .5, w: 160, h: 88 }, 1.5, true); G.uHouseGrid.value.set(Math.round(-t.x / t.cell), Math.round(-t.y / t.cell), 1 / t.cell, 0); // glass.js fills the table with the same numbers
   const W = house.wells(plans), by = {}; for (const w of W) { const b = by[w.id] ||= [...w.box]; w.box.forEach((v, i) => { b[i] = i < 2 ? Math.min(b[i], v) : Math.max(b[i], v); }); } fill(G.uHouseWell, Object.values(by), NONE); climb(house, plans, -1);
   const R = (house.facts.light?.balconies || []).slice(0, ROWS), mask = l => (l || []).reduce((m, id) => { const i = house.byId[id]?.i; return i === undefined ? m : m | 1 << i; }, 0), span = (q, x, y) => { const d = q.map(p => p[0] * x + p[1] * y); return [Math.min(...d), Math.max(...d)]; };

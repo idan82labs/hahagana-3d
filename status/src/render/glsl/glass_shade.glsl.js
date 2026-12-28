@@ -43,7 +43,7 @@ void main() {
     vGc.w = id > 0 ? uLampA.x * texelFetch(uOfficeTex, ivec2(min(id, uOfficeCount - 1), 0), 0).g : uLampA.y;
     vec4 o = texelFetch(uBlindTex, ivec2(min(id, 255), 0), 0); float room = id > 0 ? float(id) : floor(dot(c, u) / 5.42 + 60.) + 131. * float(lv), h = hash12(vec2(room, vPane.z + 1.5)), k = fract(h * 97.3);
     bool shut = h < .26 * o.r && ((lv + int(vPane.z * 64.)) & 1) == 0;                                                // the floors share their panes: never two closed ones above each other
-    if (h < o.r) vBl = vec4(shut ? 1. : clamp(o.g * mix(.25, 1.75, mix(k, hash12(vec2(room, 9.1)), .6)), .05, 1.), shut ? 0. : o.b * 255., o.a, fract(h * 531.7));
+    if (h < o.r && !(uHouseAt.w > 0 && c.y > uLevelY[max(uHouseAt.w, 0)])) vBl = vec4(shut ? 1. : clamp(o.g * mix(.25, 1.75, mix(k, hash12(vec2(room, 9.1)), .6)), .05, 1.), shut ? 0. : o.b * 255., o.a, fract(h * 531.7));   // glass that rises above the roof has no room behind it
   }
 #ifdef GBUFFER
   { float z = gl_Position.z, w = gl_Position.w;                                                                          // coated and shop glass wins the pixel over balustrades and partitions
@@ -137,14 +137,27 @@ void main() {
 }`;
 
 const ENV = /* glsl */`${PANE_SKY}
-/** mirror image without a ray: sky cube, the district as a ragged skyline 55 m away, plaza and street in front. Right in height for every storey */
+uniform vec4 uHouseTown; uniform float uHouseTop;   // the district around the house (house.glsl.js): share of plots with a house toward +x, +z, -x and -z, usual height of the houses
+/** a house with a flat roof, 15 x 15 m on a plot of 19 m, D metres away: rgb its light, a = cover; e = how far the ray f goes to it over ground, sl = how much it rises per metre. Its windows are lit by night, about one in six */
+vec4 townHouse(vec3 p, vec2 f, float sl, float D, float w, vec3 up, out float e) {
+  vec2 g = floor((p.xz + f * D) / 19.), m = hash22(g + 17.), o = g * 19. + 2., st = step(0., f), a = (o + 15. * (1. - st) - p.xz) / f, b = (o + 15. * st - p.xz) / f, z = normalize(g * 19. + 9.5); e = max(a.x, a.y);
+  float out1 = min(b.x, b.y), H = uHouseTop * (.7 + .65 * m.y), y = p.y + sl * e, k = step(m.x, dot(z * z, vec2(z.x > 0. ? uHouseTown.x : uHouseTown.z, z.y > 0. ? uHouseTown.y : uHouseTown.w))) * smoothstep(0., 3. * w, out1 - e) * smoothstep(-w, w, H - min(y, p.y + sl * out1)) * smoothstep(-w, w, y + .9); if (k <= 0.) return vec4(0.);
+  bool x = a.x > a.y; vec3 n = x ? vec3(-sign(f.x), 0., 0.) : vec3(0., 0., -sign(f.y)), E = skyIrradiance(normalize(n + vec3(0., .15, 0.))) + uSunE * max(dot(uSunDir, n), 0.) * .7, wall = mix(vec3(.50, .48, .43), vec3(.40, .34, .27), step(.6, fract(m.y * 13.)));
+  vec2 s = vec2((x ? p.z + f.y * e : p.x + f.x * e) / 2.9 + 40. * m.x, y / 3.1 + .1), v = fract(s), q = w / vec2(2.9, 3.1); float win = span(v.x, .26, .74, q.x) * span(v.y, .3, .76, q.y), lit = step(hash12(floor(s) + g * 31.), .16);
+  return vec4(mix(up * vec3(.42, .41, .38) * INV_PI, E * mix(wall, vec3(.07, .08, .09), win) * INV_PI + uLampB.x * vec3(.9, .7, .45) * mix(.0009, .018 * lit, win), smoothstep(-w, w, H - y)), k);
+}
+/** mirror image without a ray: sky cube, three rows of houses, round crowns of trees 55 m away, plaza and street in front. Right in height for every storey */
 vec3 mirrorEnv(vec3 p, vec3 r, float rough, out float dist) {
-  vec3 c = paneSky(r, textureLod(uEnv, r, uEnvMips * rough * (1.7 - .7 * rough))${direct ? ' * vec4(1. + uSkyStep, 1.)' : ''}); dist = 6e4; float h = max(length(r.xz), 1e-3), y = p.y + r.y / h * 55.; if (y > 22.) return c;
-  vec2 q = p.xz + r.xz / h * 55.; float a = textureLod(uMacroTex, q * .0107, 1.).r, b = textureLod(uMacroTex, q * .028, 0.).g, house = smoothstep(.48, .60, a), top = mix(5. + 4.5 * b, 8.5 + 4. * smoothstep(.58, .70, a), house), w = .35 + 55. * rough;
-  vec3 back = skyIrradiance(normalize(vec3(-r.x, .15, -r.z))) + uSunE * max(-dot(uSunDir.xz, r.xz) / h, 0.) * .5; float lamp = uLampB.x * .006;
-  vec3 far = back * mix(vec3(.05, .065, .03) * (.5 + b), vec3(.42, .39, .34), house) * INV_PI + lamp * vec3(.9, .7, .45);
-  float k = smoothstep(-w, w, top - y); c = mix(c, far, k); if (k > .5) dist = 55. / h;
-  if (r.y < 0.) { float t = (p.y + .9) / max(-r.y, 1e-3), e = t * h; vec3 up = skyIrradiance(vec3(0., 1., 0.)) + uSunE * max(uSunDir.y, 0.) * .7 + uLampB.x * .012; if (e < 55.) { c = mix(c, up * mix(vec3(.36, .34, .31), vec3(.12), smoothstep(9., 13., e)) * INV_PI, 1. - smoothstep(40., 55., e)); dist = t; } }
+  vec3 c = paneSky(r, textureLod(uEnv, r, uEnvMips * rough * (1.7 - .7 * rough))${direct ? ' * vec4(1. + uSkyStep, 1.)' : ''}); dist = 6e4; float h = max(length(r.xz), 1e-3), sl = r.y / h; if (p.y + sl * (sl > 0. ? 28. : 250.) > max(uHouseTop * 1.35, 11.)) return c;
+  float lamp = uLampB.x, pix = uPixelAngle, far = distance(p, uCamPos), w = pix * (55. + far) + 55. * rough, e; vec2 f = r.xz / h + 1e-5; vec3 up = skyIrradiance(vec3(0., 1., 0.)) + uSunE * max(uSunDir.y, 0.) * .7 + lamp * .012;
+  vec4 t = townHouse(p, f, sl, 230., pix * (230. + far) + 230. * rough, up, e); c = mix(c, t.rgb, t.a); if (t.a > .5) dist = e / h;
+  t = townHouse(p, f, sl, 120., pix * (120. + far) + 120. * rough, up, e); c = mix(c, t.rgb, t.a); if (t.a > .5) dist = e / h;
+  // trees: a crown in every square of 6.2 m, with ragged leaves
+  float y = p.y + sl * 55.; vec2 q = p.xz + f * 55.; if (y < 11.) { vec2 g = q / 6.2, i = floor(g), k = hash22(i + 5.); float R = .28 + .2 * k.x, leaf = textureLod(uMacroTex, q * .09 + y * vec2(.071, .055), log2(max(w * 23., 1.))).g; g -= i + .5 + (k.yx - .5) * (1. - 2. * R);
+    float top = 2. + (3. + 5. * k.y) * max(1. - dot(g, g) / (R * R), 0.) + 1.1 * (leaf - .5), a = smoothstep(-w, w, top - y); vec3 E = skyIrradiance(normalize(vec3(-f.x, .15, -f.y))) + uSunE * max(-dot(uSunDir.xz, f), 0.) * .7;
+    c = mix(c, E * vec3(.05, .065, .03) * ((.4 + 1.2 * leaf) * (.5 + .7 * saturate(y / top))) * INV_PI + lamp * .0002 * vec3(.9, .7, .45), a); if (a > .5) dist = 55. / h; }
+  t = townHouse(p, f, sl, 55., w, up, e); c = mix(c, t.rgb, t.a); if (t.a > .5) dist = e / h;
+  if (r.y < 0.) { float z = (p.y + .9) / max(-r.y, 1e-3), d = z * h; if (d < 55.) { c = mix(c, up * mix(vec3(.36, .34, .31), vec3(.12), smoothstep(9., 13., d)) * INV_PI, (1. - smoothstep(40., 55., d)) * (1. - t.a * step(e, d))); if (t.a < .5 || d < e) dist = z; } }
   return c;
 }
 `;

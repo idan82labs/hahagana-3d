@@ -10,7 +10,7 @@
   "address": {"en": "Bar-⁠Yehuda Road, HaShalom junction, Nesher", "he": "דרך בר יהודה, צומת השלום, נשר"},
   "links": {"website": "https://status-nesher.co.il/", "phone": null, "maps": null},
   "brand": {"color": "#c9a45c", "light": "#dcc08a", "logo": "assets/ui/logo.svg", "mark": "assets/ui/logo-mark.svg", "ratio": [129.54, 115.94]},
-  "place": {"lat": 32.7682, "lon": 35.0507, "tz": "Asia/Jerusalem", "date": "04-21", "bearing": 152.3},
+  "place": {"lat": 32.7682, "lon": 35.0507, "tz": "Asia/Jerusalem", "date": "04-21", "bearing": 152.3, "town": {"share": [0.1, 0.4, 0.12, 0.03], "top": 6}},
   "start": "dusk_corner",
   "extent": {"box": [-0.245, -0.225, 71.405, 39.289], "c": [35, 13], "top": 48.29, "outline": [[0, 0], [71, 0], [60.5, 27.3], [32.5, 27.3], [32.55, 39.1], [0, 27.07]]},
   "numbers": {"L03-02a": "2.1", "L03-08a": "8.1"},

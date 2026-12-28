@@ -96,11 +96,21 @@ class Facts:
         if n: raw = read("data/offices.json", []); save("data/offices.json", json.dumps({**raw, "offices": s.O} if isinstance(raw, dict) else s.O, ensure_ascii=False, indent=1) + "\n")
         return n
 
+    def town(s):
+        """what the glass mirrors where no rays are traced (render/glsl/glass_shade.glsl.js, mirrorEnv): share of plots with a house toward +x, south, -x and north, and the usual height, from the houses that stand there"""
+        O = read("data/site/obstacles.json", {}); c, R = O.get("centre"), min(O.get("reach") or 0, 230); A, tall = [0.] * 4, []
+        if not c or R < 60: return None
+        for p in (p for b in O.get("buildings", []) for p in b.get("parts") or [b] if len(p.get("poly") or []) > 2):
+            g = poly(p["poly"]); x, y = g.centroid.x - c[0], g.centroid.y - c[1]; h = p.get("h") or (p.get("z1") or 0) - (p.get("z0") or 0)
+            if 35 < math.hypot(x, y) < R and h > 2.5: A[(0 if x > 0 else 2) if abs(x) > abs(y) else (1 if y < 0 else 3)] += g.area; tall.append(h)
+        plots = math.pi / 4 * (R * R - 35 ** 2) * (15 / 19) ** 2; return dict(share=[round(min(a / plots, .8), 2) for a in A], top=round(sorted(tall)[len(tall) // 2], 1) if tall else 6)
+
     def all(s):
         H, B, T = s.H, s.B, s.T; d = H.main; name = both(B.get("name") or dict(en=H.id)); tag = both(B.get("tagline")); addr = both(B.get("address")); P = B.get("place") or {}; place = {k: P[k] for k in ("lat", "lon", "tz", "date") if P.get(k) is not None}; a = [o.get("area") or 0 for o in s.O]
         sides = [dict(id=q, bearing=round(T.side(q), 1), en=NAME[point(T.side(q))][0], he=NAME[point(T.side(q))][1]) for q in T.sides()]; text = dict(en=f"{name['en']}: interactive 3D model of the building, its {len(s.O)} offices and its surroundings.", he=f"{name['he']}: מודל תלת־ממד אינטראקטיבי של הבניין, המשרדים והסביבה.")
+        W = s.town()
         return {"_doc": "What the viewer has to know about this building besides its models. Written by pipeline/views, do not edit: change building.json. Format: PIPELINE.md 3.6.", "schema": "showcase-view/1", "id": H.id, "name": name, "short": B.get("short") or name["en"], "title": B.get("title") or " · ".join(dict.fromkeys(x for x in (name["he"], name["en"]) if x)), "description": text["en"], "lang": B.get("lang", "he"), "tagline": tag, "address": addr,
-                "links": {"website": None, "phone": None, "maps": None, **(B.get("links") or {})}, "brand": s.brand(), "place": {**place, "bearing": round(H.bearing, 2)}, "start": "opening" if "opening" in s.S.out else next(iter(s.S.out), ""), "extent": s.extent(), "entrance": d and dict(level=H.ground["id"], at=list(d["c"]), n=[round(v, 4) for v in d["n"]], w=d["w"], label=[round(d["c"][k] + d["n"][k] * 3.4, 2) for k in (0, 1)]),
+                "links": {"website": None, "phone": None, "maps": None, **(B.get("links") or {})}, "brand": s.brand(), "place": {**place, "bearing": round(H.bearing, 2), **({"town": W} if W else {})}, "start": "opening" if "opening" in s.S.out else next(iter(s.S.out), ""), "extent": s.extent(), "entrance": d and dict(level=H.ground["id"], at=list(d["c"]), n=[round(v, 4) for v in d["n"]], w=d["w"], label=[round(d["c"][k] + d["n"][k] * 3.4, 2) for k in (0, 1)]),
                 "road": s.road(), "sides": sides, "facts": s.facts(), "drive": B.get("drive") or [], "about": s.about(), "light": s.light()}
 
 

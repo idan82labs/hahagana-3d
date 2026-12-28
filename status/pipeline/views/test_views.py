@@ -50,6 +50,7 @@ def check():
     for s in B["sides"]: ok(s["en"] in names and abs((names[s["en"]] - s["bearing"] + 180) % 360 - 180) <= 22.6, "direction", s)
     for f in B["facts"] + B["about"]["plans"] + B["about"]["survey"] + B["about"]["assumed"] + [B["about"]["lead"], B["about"]["legal"], B["name"]]: both(f, "building.json")
     for o in offices.values(): ok(o.get("views") or not o.get("facades"), "office without a window view", o["id"])
+    W = B["place"].get("town"); ok(W and len(W["share"]) == 4 and all(0 <= v <= .8 for v in W["share"]) and max(W["share"]) > .05 and 2.5 < W["top"] < 60, "building.json: the houses that the glass mirrors:", W)
     print(f"  {H.id}: {n[0] - len(bad)} of {n[0]} checks passed; {len(shots)} views, {len(T['tours'])} tours, {sum(len(t['steps']) for t in T['tours'])} steps, dusk {sky.dusk:.2f}")
     for b in bad[:16]: print("   FAIL", b[:260])
     return len(bad)

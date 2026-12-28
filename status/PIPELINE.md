@@ -115,6 +115,7 @@ What the viewer needs to know besides the models; made by the stage `views` from
 ```jsonc
 { "schema": "showcase-view/1", "id", "name", "short", "title", "description", "lang": "he|en", "tagline", "address", "links": {"website", "phone", "maps"}, "brand": {"color", "light", "logo", "mark", "ratio"},
   "place": {"lat", "lon", "tz", "date": "04-21", "bearing"}, "start": "opening",                              // bearing = that of data/frames.json; start = name of the first view in shots.json
+                                                                                                             // place.town (optional) {"share": [.31, .39, .36, .39], "top": 14}: the district as glass without rays mirrors it: share of plots with a house toward +x, south, -x, north; usual height of the houses
   "extent": {"box": [x0, y0, x1, y1], "c": [x, y], "r": 25.4, "top": 22.1, "outline": [[x, y], …]},             // of all storeys; r = half its diagonal; top = highest edge; outline (optional) = rough outline for cameras before a plan is there, else the box
   "entrance": {"level": "L00", "at": [x, y], "n": [nx, ny], "w": 2.4, "label": [x, y]},                       // main door; n points outwards; label = place of the word beside the plan
   "road": {"lines": [{"pts": [[x, y], …], "kind": "kerb"}], "labels": [{"at": [x, y], "rot": 0, "en", "he", "lane": "bus"}]},
