@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { G } from './globals.js';
-import { direct, lean } from '../core/quality.js'; import { free } from '../core/unpack.js'; import { PIECE, flow, stillness } from '../core/brake.js';
+import { direct, lean } from '../core/quality.js'; import { free } from '../core/unpack.js'; import { PIECE, flow, idle, rested, stillness } from '../core/brake.js';
 
 const KINDS = ['albedo', 'normal', 'arh'], UNI = { albedo: 'uAlbedoArr', normal: 'uNormalArr', arh: 'uArhArr' };
 
@@ -30,6 +30,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   for (const k of KINDS) { const t = new THREE.ExternalTexture(null); t.isDataArrayTexture = true; t.name = 'arr:' + k; arrays[k] = { tex: t, gl: null, format: 0, size: 0, levels: 0, block: 4 }; G[UNI[k]].value = t; }
 
   const packs = typeof document !== 'undefined' && !!document.documentElement.dataset.packs; // a release; the working tree has whole files only
+  const late = direct && packs && !ctx.deterministic /* phones: what a file has beyond 512 px comes later, see finer() */, done512 = new Set() /* they have nothing beyond */; let busy = false, looked = 0;
   const cfg = assets.ktx2.workerConfig || {}, bc1 = !!cfg.dxtSupported && !cfg.etc2Supported && !cfg.etc1Supported && renderer.extensions.has('WEBGL_compressed_texture_s3tc_srgb') && ctx.params?.get('bc1') !== '0'; // where the loader itself would take BC7
   const blockBytes = f => ([THREE.RGB_ETC2_Format, THREE.RGB_ETC1_Format, THREE.RGBA_S3TC_DXT1_Format, THREE.RGB_S3TC_DXT1_Format].includes(f) ? 8 : 16);
   const internal = (f, srgb) => (f === THREE.RGBAFormat ? (srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8) : utils.convert(f, srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace));
@@ -62,12 +63,12 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
       if (a.format === THREE.RGBAFormat) gl.texSubImage3D(T, i, 0, 0, l, m.width, m.width, n, gl.RGBA, gl.UNSIGNED_BYTE, d); else gl.compressedTexSubImage3D(T, i, 0, 0, l, m.width, m.width, n, f, d); }
   }
   /** phones, while the model is on show: one image, in pieces of whole rows of blocks, as many per picture as core/brake.js lets through (a colour map of 1024 px is half a megabyte or a whole one). The set is not in use yet (load). false: the context was lost */
-  async function trickle(k, t, l, mine) {
+  async function trickle(k, t, l, mine, gentle = false /* nothing of it while the view moves */) {
     const a = arrays[k], S = renderer.state, T = gl.TEXTURE_2D_ARRAY, f = internal(a.format, k === 'albedo'), raw = a.format === THREE.RGBAFormat;
     for (const m of t.mipmaps) {
       const i = Math.round(Math.log2(a.size / m.width)), rows = raw ? m.width : Math.ceil(m.width / 4), line = m.data.length / rows, step = Math.max(1, Math.floor(PIECE / line)); if (i < 0 || i >= a.levels) continue;
       for (let y = 0; y < rows; y += step) {
-        const n = Math.min(step, rows - y), w = flow.room(n * line), d = m.data.subarray(y * line, (y + n) * line); if (w) await w; if (mine !== life) return false; S.activeTexture(gl.TEXTURE0); S.bindTexture(T, a.gl);
+        if (gentle && !(await rested(ctx, () => mine === life))) return false; const n = Math.min(step, rows - y), w = flow.room(n * line), d = m.data.subarray(y * line, (y + n) * line); if (w) await w; if (mine !== life) return false; S.activeTexture(gl.TEXTURE0); S.bindTexture(T, a.gl);
         S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); if (raw) gl.texSubImage3D(T, i, 0, y, l, m.width, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); else gl.compressedTexSubImage3D(T, i, 0, y * 4, l, m.width, Math.min(n * 4, m.width - y * 4), 1, f, d);
       } }
     return true;
@@ -86,7 +87,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
 
   // ---------------------------------------------------------------- stage 2: the full files, one set after the other
   async function loadOne(set, k) {
-    const mine = life, a = arrays[k], path = `assets/tex/${set}/${k}`, [t, hi] = await Promise.all([fetchMap(k, path + '.ktx2'), packs && (a.gl ? a.size : limit(k, 0)) > 512 ? fetchMap(k, path + '.hi.ktx2').catch(e => { if (e?.status === 404) return null; throw e; }) : null]), M = t.mipmaps; if (mine !== life) return false;
+    const mine = life, a = arrays[k], path = `assets/tex/${set}/${k}`, [t, hi] = await Promise.all([fetchMap(k, path + '.ktx2'), packs && !late && (a.gl ? a.size : limit(k, 0)) > 512 ? fetchMap(k, path + '.hi.ktx2').catch(e => { if (e?.status === 404) return null; throw e; }) : null]), M = t.mipmaps; if (mine !== life) return false;
     if (hi) { M.unshift(...hi.mipmaps.filter(m => m.width > M[0].width)); hi.dispose(); }
     if (!a.gl) { const max = limit(k, t.format); allocate(a, k, t.format, Math.min(1024, max)); }
     const w = M[0].width, short = w * 2 === a.size && w === 512; if (t.format !== a.format || w !== M[0].height || !(short || M.some(m => m.width === a.size))) throw new Error(`is ${w} x ${M[0].height}, expected a square of at least ${a.size}`);
@@ -96,6 +97,15 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
     const mine = life; let why = null; const r = await Promise.all(KINDS.map(k => loadOne(set, k).catch(e => { why ??= `${k}: ${e?.message || e}`; return false; }))); if (mine !== life) return;
     if (r.every(Boolean)) { const soft = small.has(set) && !ctx.deterministic && rank().get(set)?.seen; state.set(set, 'ready'); stats.sets++; if (soft) fades.set(set, [performance.now(), 1]); onLayer([set], at); if (soft || !small.has(set)) ctx.pipeline?.history?.soften?.(); }
     else { state.set(set, small.has(set) ? 'failed' : 'missing'); (small.has(set) ? failed : stats.missing).push(set); if (!small.has(set) && !/404|not found/i.test(why || '')) console.warn(`textures: ${set}/${why}`); }
+  }
+  /** Phones, once per picture: where the view that rests shows more than 512 px of a colour map, the part beyond them is fetched, one map at a time, the one that is seen from nearest first. need (materials.js): .25 = one of 512 px on one of the screen; a full picture
+   *  looks a little finer than its pixels (quick.js) */
+  const NEAR = .33; function finer() {
+    if (!late || busy || !half.size || (arrays.albedo.size || 0) <= 512) return; const now = performance.now(); if (now - looked < 300 || !idle(ctx)) return; looked = now; const R = rank(); let s = null, need = NEAR; for (const q of half) if (!done512.has(q) && state.get(q) === 'ready') { const n = R.get(q)?.need ?? 9; if (n < need) { need = n; s = q; } } if (!s) return;
+    busy = true; const mine = life, path = `assets/tex/${s}/albedo.hi.ktx2`; (async () => {
+      if (!(await assets.holds(path))) { done512.add(s); return; } const t = await fetchMap('albedo', path); t.mipmaps = t.mipmaps.filter(m => m.width > 512); if (mine !== life || !t.mipmaps.length || !(await trickle('albedo', t, layer.get(s), mine, true))) { done512.add(s); return; }
+      done(t); half.delete(s); stats.fine = (stats.fine || 0) + 1; fades.set(s, [performance.now() - FADE * (1 - HALF / PART), HALF / PART]); onLayer([s], at);
+    })().catch(e => { done512.add(s); console.warn(`textures: ${path}: ${e?.message || e}`); }).finally(() => { busy = false; });
   }
   /** the queued set that the picture lacks most; without that knowledge the first one */
   function next() {
@@ -114,7 +124,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
   /** layer number for the shader, -1: nothing there yet */
   const at = s => (state.get(s) === 'ready' ? layer.get(s) + Math.max(PART * (fades.get(s)?.[1] ?? 0), half.has(s) ? HALF : 0) : small.has(s) ? layer.get(s) + PART : -1);
   /** once per frame. Of all that is updated for a picture this comes first (main.js): here begins what may go over with it */ const still = stillness();
-  function step() { if (direct) flow.next(ctx.motion?.rest ?? still(ctx.camera)); if (!fades.size) return; const now = performance.now(), list = [...fades.keys()]; for (const [s, f] of fades) if ((f[1] = 1 - (now - f[0]) / FADE) <= 0) { fades.delete(s); ctx.pipeline?.history?.soften?.(); } onLayer(list, at); }
+  function step() { if (direct) flow.next(ctx.motion?.rest ?? still(ctx.camera)); finer(); if (!fades.size) return; const now = performance.now(), list = [...fades.keys()]; for (const [s, f] of fades) if ((f[1] = 1 - (now - f[0]) / FADE) <= 0) { fades.delete(s); ctx.pipeline?.history?.soften?.(); } onLayer(list, at); }
 
   const go = () => { if (hold) { whole?.(); whole = null; } else if (!open) { open = true; pump(); } };
   function begin() { // the full files wait for the first picture, or (fast line, shaders still compiling) until the models have asked for their sets and nothing else has been loading for a second; pictures with a fixed number of frames need them anyway
@@ -123,7 +133,7 @@ export function createTextureArrays(ctx, sets, { onLayer, rank = () => new Map()
       if (!small.size || hold || ctx.deterministic || !ctx.events) return go(); ctx.events.addEventListener('ready', go, { once: true }); const t0 = performance.now(), look = () => { if (open || hold) return; quiet = queue.length < 8 || assets.waiting?.some(k => k !== 'texsets') ? 0 : quiet + 1; if (quiet > 9 || performance.now() - t0 > 60000) go(); else setTimeout(look, 100); }; look(); });
   }
   const first = begin();
-  ctx.canvas?.addEventListener('webglcontextrestored', () => { life++; stats.bytes = stats.sets = 0; for (const k of KINDS) arrays[k].gl = null; state.clear(); small.clear(); fades.clear(); queue.length = failed.length = 0; onLayer(order, () => -1); begin().then(() => { for (const s of wanted) request(s); }); });
+  ctx.canvas?.addEventListener('webglcontextrestored', () => { life++; stats.bytes = stats.sets = 0; for (const k of KINDS) arrays[k].gl = null; state.clear(); small.clear(); half.clear(); done512.clear(); fades.clear(); queue.length = failed.length = 0; onLayer(order, () => -1); begin().then(() => { for (const s of wanted) request(s); }); });
   return { request, layer, arrays, stats, step, at, /** ends ?tex=small */ full: () => { hold = false; go(); }, /** the small versions are in (or there are none) */ first, /** all levels of the set are there */ isReady: s => state.get(s) === 'ready', /** number of its finest level in the arrays: 1 for files that end at 512 px */ finest: s => +half.has(s), ready: () => [...state].filter(([, v]) => v === 'ready').map(([k]) => k) };
 }
 

@@ -2,7 +2,7 @@
 // loops that they stand in for
 import fs from 'node:fs'; import { registerHooks } from 'node:module'; import { pathToFileURL } from 'node:url';
 const three = pathToFileURL(new URL('../../../../vendor/three/build/three.module.js', import.meta.url).pathname).href; registerHooks({ resolve: (s, c, next) => (s === 'three' ? { url: three, shortCircuit: true } : next(s, c)) });
-const { createGovernor, createMotion, createPatience, createQuick, FIRST, STEPS } = await import('../quick.js'), P = await import('../plans.js'), { GLASS_LINE } = await import('../glsl/uber_light.glsl.js');
+const { createGovernor, createMotion, createPatience, createQuick, BUSY, FIRST, STEPS } = await import('../quick.js'), P = await import('../plans.js'), { GLASS_LINE } = await import('../glsl/uber_light.glsl.js');
 let bad = 0; const ok = (c, s) => { console.log(`${c ? 'ok ' : 'BAD'} ${s}`); if (!c) bad++; };
 
 // ---------------------------------------------------------------- pixels. cost(scale): ms of the card; the screen shows pictures at its refreshes only
@@ -15,7 +15,8 @@ const run = (G, show, n, js = 1) => { let s = G.scale, slow = 0, t = 0; const at
 { const G = createGovernor(); G.begin('in'); const s0 = G.scale; for (let i = 0; i < 60; i++) G.take(33.3, 30); ok(G.scale === s0, 'our own code is slow: the pixels stay'); for (let i = 0; i < 30; i++) G.take(i % 7 ? 16.7 : 60, 1); ok(G.scale >= s0, 'single long pictures do not count'); }
 { const G = createGovernor(); G.begin('in'); run(G, phone(s => 2 + 50 * s * s), 100); const s = G.scale; G.begin('out'); ok(G.scale === STEPS[FIRST.out] && s < .6, 'every kind of place has its own'); G.begin('in'); ok(G.scale === s, 'and keeps it'); }
 
-{ const G = createGovernor(); G.begin('in'); for (let i = 0; i < 40; i++) G.take(40, 1, true); const s = G.scale; run(G, phone(s => 1 + 6 * s * s), 200); ok(s === STEPS.at(-1) && G.scale === STEPS[0], 'while something arrives there may be fewer pixels, afterwards they come back at once'); }
+{ const G = createGovernor(); G.begin('in'); for (let i = 0; i < 40; i++) G.take(40, 1, true); const s = G.scale; run(G, phone(s => 1 + 6 * s * s), 200); ok(s === STEPS[BUSY.in] && G.scale === STEPS[0], `while something arrives there may be fewer pixels, afterwards they come back at once (${s}, ${G.scale})`);
+  G.begin('out'); for (let i = 0; i < 60; i++) G.take(40, 1, true); const o = G.scale; run(G, phone(s => 4 + 80 * s * s), 60); ok(o === STEPS[BUSY.out] && G.scale < o, `… but not the fewest of all: ${o}, and ${G.scale} when it is slow with nothing on its way`); }
 
 { const G = createGovernor(); G.begin('in'); let n = 0; const f = phone(s => 1 + 6 * s * s); while (G.scale < 1 && n < 500) { G.take(f(G.scale), 1); n++; } ok(n < 70, `a phone that is new here climbs from ${STEPS[FIRST.in]} to every pixel within ${n} pictures`); }
 { const G = createGovernor({ known: { in: 1, out: 99, floor: 'x' }, sure: true }); G.begin('in'); const a = G.scale; G.begin('out'); const b = G.scale; G.begin('floor'); ok(a === STEPS[1] && b === STEPS[FIRST.out] && G.scale === STEPS[FIRST.floor], 'the next visit begins where the last one has ended; what makes no sense is left aside'); }

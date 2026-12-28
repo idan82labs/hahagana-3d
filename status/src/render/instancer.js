@@ -22,7 +22,7 @@ import { coarse, direct, lightest, lite, tight } from '../core/quality.js';
 import { free } from '../core/unpack.js';
 import { helper } from '../core/native.js';
 import { createCull } from './cull.js';
-import { createStore } from './inst_store.js'; import { fill as buffer } from './card.js'; import { CALM, flow, stillness } from '../core/brake.js';
+import { createStore } from './inst_store.js'; import { fill as buffer } from './card.js'; import { CALM, flow, idle as resting, rested, stillness } from '../core/brake.js';
 import { fewer } from './thin.js';
 
 const LOD_F = [.13, .034, .012, .0045], BAND = lite ? 0 /* phones: one level of detail per thing, chosen here, no cross-fade */ : .08, LW = 1024, ONCE = lite ? 1e9 : 40 /* m, solid things beyond it skip the prepass */, BEHIND_GLASS = { ultra: 1 / .45, high: 1 / .45, medium: 1 / .25, low: 1 / .2 }, OPEN = { ultra: 1, high: 1 / .55, medium: 1 / .55, low: 1 / .5 } /* exploded view: thousands of small things in the open */;   // projected radius / half screen height below which the next LOD (or nothing) is used
@@ -133,17 +133,17 @@ export async function create(ctx) {
   // Phones: the finest level of a model (more than SIMPLE triangles) is there only while somebody is near enough to see it, all of them together FINE bytes. Until it is here LOD1 stands in its place
   const SIMPLE = 1200, FINE = 1.4e7; let looks = 0, listed = 0 /* `built` of the lists that are drawn */;
   function sharpen(now, x, y, z, here, dim) {
-    if (now - looks < 400 || !LIM.length) return; looks = now; const lvY = M.uniforms.uLevelY.value; for (const a of assetList) a.close = Infinity;
+    if (now - looks < 400 || !LIM.length || (direct && !ctx.deterministic && !resting(ctx)) /* phones: they come and go only while the view rests */) return; looks = now; const lvY = M.uniforms.uLevelY.value; for (const a of assetList) a.close = Infinity;
     for (let i = 0; i < N; i++) { const a = assetList[AS[i]]; if (!a.finest) continue; const l = LV[i], inside = FL[i] & 2; if (l >= 0 && !levelMask[l] || here >= 0 && l !== here && inside) continue; const dx = X[i] - x, dy = Y[i] + (l >= 0 ? lvY[l] : 0) - y, dz = Z[i] - z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) * (l >= 0 && inside ? dim[l] : 1) / S[i] / a.ends; if (d < a.close) a.close = d; } // 1 = the finest one ends here, in a view at rest
     let sum = 0; const list = assetList.filter(a => a.finest && a.state === 'ready'), order = a => a.close * (a.finest.state === 'none' ? 1 : .8); for (const a of list.sort((p, q) => order(p) - order(q))) { const F = a.finest, on = a.close < (F.state === 'none' ? 1.25 : 1.7) && (sum += F.bytes) <= FINE; if (on && F.state === 'none' && F.want) finest(a, F); F.want = on; if (!on && F.state === 'here') blunt(a, F); } // wanted twice in a row: not in passing
   }
-  function blunt(a, F) { const old = a.lods[0]; F.state = 'none'; a.lods[0] = a.lods[1]; a.tris[0] = a.tris[1]; for (const r of old.ranges) store.drop(r); built++; }
+  function blunt(a, F) { const old = a.lods[0]; F.state = 'none'; stats.fine--; a.lods[0] = a.lods[1]; a.tris[0] = a.tris[1]; for (const r of old.ranges) store.drop(r); built++; }
   async function finest(a, F) {
     F.state = 'loading'; let f, r, mine = 0; const off = () => !F.want || a.finest !== F, turn = () => { if (off()) return false; if (!mine) { mine = 1; inside++; } return true; }; try {
-      f = await assets.glb(F.path, { whole: false, near: () => Math.min(1, a.close / 3), wanted: turn }); await slot(); if (off()) { f.done?.(true); F.state = 'none'; return; }
+      f = await assets.glb(F.path, { whole: false, near: () => Math.min(1, a.close / 3), wanted: turn }); if (direct && !ctx.deterministic) await rested(ctx, () => !off(), false); await slot(); if (off()) { f.done?.(true); F.state = 'none'; return; }
       const t0 = performance.now(); r = build(a, f.scene, null, true); f.spent?.(F.bytes = r.lod.ranges.reduce((s, q) => s + q.nv * 30 + q.ni * 2, 0)); spent += performance.now() - t0;
     } catch (e) { F.state = e.skipped ? 'none' : 'missing'; if (!e.skipped) ctx.report?.('instancer ' + F.path, e); return; } finally { inside -= mine; }
-    later(); await Promise.all(r.lod.ranges.map(q => q.done)); f.done?.(); if (off()) { for (const q of r.lod.ranges) store.drop(q); F.state = 'none'; return; } F.state = 'here'; a.lods[0] = r.lod; a.tris[0] = r.tris; built++;
+    later(); await Promise.all(r.lod.ranges.map(q => q.done)); f.done?.(); if (off()) { for (const q of r.lod.ranges) store.drop(q); F.state = 'none'; return; } F.state = 'here'; stats.fine = (stats.fine || 0) + 1; a.lods[0] = r.lod; a.tris[0] = r.tris; built++;
   }
   /** 0 … 1: how soon a model is wanted, by its nearest place. What is behind the camera or not on show counts as further away */
   let looked = -1e9; function nearness(a) {
@@ -351,7 +351,7 @@ export async function create(ctx) {
     // casters stay visible: toggling would invalidate the cached shadows
     o.pool.forEach((m, i) => { if (o.shadow) { m.visible = true; m.geometry.instanceCount = 0; } else m.visible = i < o.n; if (i >= o.n) return; const g = m.geometry; for (const n of p.names) if (g.attributes[n] !== p.geometry.attributes[n]) g.setAttribute(n, p.geometry.attributes[n]); if (g.index !== p.geometry.index) g.setIndex(p.geometry.index); g.setDrawRange(o.starts[i] / p.size, o.counts[i]); g.instanceCount = o.inst[i]; m.userData.draw = o.base + i; });
   }
-  const THRIFT = [1, .8, .56, .39] /* phones, while the view moves fast (quick.js): coarser models from so much of the usual distance on, the less the phone has to spare */, cam = { e: new Float32Array(16), p: new Float32Array(4), q: '', open: 0, lift: 0, here: -1, thrift: 0 }, _vp = new THREE.Matrix4();
+  const THRIFT = [1, 1, .72, .5] /* phones, while the view moves fast (quick.js): coarser models from so much of the usual distance on, the less the phone has to spare */, MOVES = 1.8 /* … and they begin with the detail that release 43 had at rest (SNUG in core/quality.js) */, cam = { e: new Float32Array(16), p: new Float32Array(4), q: '', open: 0, lift: 0, here: -1, thrift: 0 }, _vp = new THREE.Matrix4();
   let lodK = 1, tanH = 1, LIM = new Float32Array(0) /* per asset: end of LOD0, 1, 2 and of everything (m at scale 1) */; const dist = l => 1 / (LOD_F[l] * tanH * lodK), nearOf = (a, l) => (l > 0 ? LIM[a.index * 4 + l - 1] : 0), farOf = (a, l) => LIM[a.index * 4 + (l === a.lods.length - 1 ? 3 : l)];
   /** cells of .4 m (more for a very large house) that lie inside the outline of a floor with all four corners: its slab */
   /** LOD l ends where the next one departs from the model by less than .8 pixel (1080 lines), within .5 .. 2.5 times the distance that its size alone gives (test/mat/lod_errors.mjs measures it) */
@@ -366,10 +366,10 @@ export async function create(ctx) {
     const a = slabOf(l), i = Math.floor((x - SX0) * SK), j = Math.floor((-z - SY0) * SK); return i >= 0 && j >= 0 && i < SX && j < SY && a[j * SX + i] === 1;
   }
   function cullView(end = N) { // end < N: the camera stands still, only the moving things have to be looked at again
-    const c = ctx.camera, q = ctx.quality, e = c.matrixWorld.elements, lvY = M.uniforms.uLevelY.value; tanH = Math.tan(c.fov * Math.PI / 360) / (c.zoom || 1); lodK = q.lod || 1;
+    const c = ctx.camera, q = ctx.quality, e = c.matrixWorld.elements, lvY = M.uniforms.uLevelY.value; tanH = Math.tan(c.fov * Math.PI / 360) / (c.zoom || 1); lodK = cam.thrift ? Math.max(q.lod || 1, MOVES) : q.lod || 1;
     _vp.multiplyMatrices(c.projectionMatrix, _im.copy(c.matrixWorld).invert()); const v = _vp.elements; for (let k = 0; k < 4; k++) { const s = k & 1 ? -1 : 1, j = k >> 1, a = v[3] + s * v[j], b = v[7] + s * v[4 + j], cc = v[11] + s * v[8 + j], d = v[15] + s * v[12 + j], n = 1 / Math.hypot(a, b, cc); P[k * 4] = a * n; P[k * 4 + 1] = b * n; P[k * 4 + 2] = cc * n; P[k * 4 + 3] = d * n; }
     const ex = e[12], ey = e[13], ez = e[14], fx = -e[8], fy = -e[9], fz = -e[10], end3 = dist(3) * (1 + BAND), foliage = q.foliage ?? 1, reach = .4142 / tanH * (REACH_Q[q.name] || 1); let vis = 0;
-    if (!cull && LIM.length < assetList.length * 4) LIM = new Float32Array(assetList.length * 8); for (const a of assetList) { const o = a.index * 4, R = a.sparse ? SPARSE : REACH[a.kind]; LIM[o + 3] = a.r * dist(3); for (let l = 2; l >= 0; l--) LIM[o + l] = Math.min(endOf(a, l), rules.lods ? R[l] * reach : 1e9, LIM[o + l + 1] * .85); const th = cam.thrift < 3 && a.kind === 'plant' ? 0 : cam.thrift /* a tree that turns into a card at every flick is seen, and saves little: they are 9 % of the triangles */; a.ends = LIM[o]; if (th) for (let l = 0; l < 3; l++) LIM[o + l] *= THRIFT[th]; if (th > 1 && a.finest) LIM[o] = 0; /* the finest one is for the eye that rests: in motion it is a tenth of all corners, and a picture with half of the pixels does not show it */ }
+    if (!cull && LIM.length < assetList.length * 4) LIM = new Float32Array(assetList.length * 8); for (const a of assetList) { const o = a.index * 4, R = a.sparse ? SPARSE : REACH[a.kind]; LIM[o + 3] = a.r * dist(3); for (let l = 2; l >= 0; l--) LIM[o + l] = Math.min(endOf(a, l), rules.lods ? R[l] * reach : 1e9, LIM[o + l + 1] * .85); const th = cam.thrift < 3 && a.kind === 'plant' ? 0 : cam.thrift /* a tree that turns into a card at every flick is seen, and saves little: they are 9 % of the triangles */; a.ends = LIM[o]; if (th) for (let l = 0; l < 3; l++) LIM[o + l] *= THRIFT[th]; if (cam.thrift && a.finest) LIM[o] = 0; /* the finest one is for the eye that rests: in motion it is a tenth of all corners, and a picture with fewer pixels does not show it */ }
     // inside the building only the floor we stand on can be seen (plus everything outside)
     let here = -1; if (autoLevel) for (let l = 0; l <= LAST; l++) if (ey > lvY[l] && ey < lvY[l] + house.levels[l].air && M.light.inside(l, ex, -ez)) here = l; cam.here = here;
     // upper floors seen from outside: coarser models behind the reflecting glass, nothing that the edge of the floor slab or of the slab above hides

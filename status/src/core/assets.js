@@ -108,6 +108,7 @@ export function createAssets(renderer, base = new URL('../../', import.meta.url)
     jsonOpt: (p, fallback = null) => track(p, () => raw(p).then(r => r.json()).catch(e => { if (e.status !== 404) console.warn('jsonOpt', p, e.message); return fallback; })),
     bin: p => track(p, () => raw(p).then(r => r.arrayBuffer()), !lean),
     /** { min, max } of a model with all its levels, from the table of contents of its file: nothing is unpacked */ box: p => track(`${p}?box`, () => raw(p).then(r => r.arrayBuffer()).then(b => { const r = boxOf(b); free(b); return r; }), !lean),
+    /** is there such a file in the release? (the working tree has no list: null) */ holds: async p => (index ? !!(await index).files[p] : null),
     /** phones: the file that holds the finest level of a model alone, null = it is in the file itself */ split: async p => { const hi = p.replace(/\.glb$/, '.hi.glb'); return index && (await index).files[hi] ? hi : null; }, /** phones: gate.js */ gate,
     glb: lean ? lent : p => track(p, async () => { const hi = p.replace(/\.glb$/, '.hi.glb'), [g, h] = await Promise.all([model(p), !coarse(p) && index && (await index).files[hi] ? model(hi) : null]); if (h) join(g.scene, h.scene); return g; }, !lean),
     /** max: most texels a side. Phones get half of what is larger than 2048 (colour) or 1024 (the rest). A release keeps the largest level of big pictures in X.hi.ktx2, which phones never load */

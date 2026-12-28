@@ -43,4 +43,11 @@ export function createFlow({ moving = 1.9e5, resting = 5e5, clock = () => perfor
   };
 }
 /** bytes of one piece: a few of them fit into a moving picture, which then has at most 250 kB */ export const PIECE = 6.4e4;
+/**
+ * Phones: what only an eye at rest can see (colours beyond 512 px, the finest models, the light maps of a storey beyond 512 px) comes last: when nothing else is on its way and nobody has moved for LATE ms. Until release 44 it came with everything else, and the first
+ * movements of a visit lost 5 to 10 pictures a second to unpacking it. idle(ctx): is this such a moment? await rested(ctx, on): until it is; false when on() says that nobody wants it any more. alone = false: other files may still be on their way
+ * (whoever holds a place in the line of core/gate.js must not wait for those behind)
+ */
+export const LATE = 1400, idle = ctx => !!globalThis.__READY && ctx.motion?.rest > LATE && !(ctx.assets?.pending > 0) && !(ctx.pipeline?.waiting > 0);
+export async function rested(ctx, on = () => true, alone = true) { while (on()) { if (alone ? idle(ctx) : ctx.motion?.rest > CALM) return true; await new Promise(f => setTimeout(f, 150)); } return false; }
 /** the one of this page */ export const flow = createFlow();

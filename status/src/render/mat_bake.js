@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { G } from './globals.js';
 import { createBakeLoader } from './bake_codec.js';
 import { GW, GH } from './mat_maps.js';
-import { direct, lite, snug as small } from '../core/quality.js'; import { PIECE, flow } from '../core/brake.js'; import { houseOf } from '../core/house.js';
+import { direct, lite, snug as small } from '../core/quality.js'; import { PIECE, flow, rested } from '../core/brake.js'; import { houseOf } from '../core/house.js';
 const half = THREE.DataUtils.toHalfFloat, mid = (a, b) => ((a & b) + (((a ^ b) >>> 1) & 0x7f7f7f7f)) | 0; // mean of two RGBA8 colours, all four channels at once
 /** an RGBA8 picture of w x w at twice the size, bilinear, an eighth of it per turn of the event loop */
 export async function twice(px, w, pause = () => null) {
@@ -70,7 +70,7 @@ export async function createBake(ctx, U, aux) {
     const id = l >= 0 ? ids[l] : null, max = ctx.quality.lmHi || 2048, key = l >= 0 ? l * 8192 + max : -1; if (want === key) return; want = key; const mine = ++turn, old = out.high; let from = 0;
     if (old && id && src(ids[old.level]) === src(id)) { if (old.level !== l) { back(old.level); old.level = l; show(holders[l], id, old.a, 0); } if (old.a.size <= max) from = old.a.size; } else if (old) { out.high = null; back(old.level); old.a.dispose(); }
     const q = id && entry(id)?.lm, steps = []; if (!q) return; const all = kept(id) || kept(src(id)); /* false: there is no small one yet */ for (let s = Math.max(Math.min(q.size, max), all ? 0 : q.low); s > Math.max(all ? q.low : q.low / 2, from); s /= 2) steps.unshift(s); if (ctx.deterministic) steps.splice(0, steps.length - 1);
-    for (const size of steps) { if (lean && size > q.low && !ctx.deterministic) { await calm(mine); if (turn !== mine) return; } const a = arrayTexture(size, variants(entry(id)).length * 4), ok = await fill(id, a, 0, () => turn === mine).catch(e => { ctx.report?.('light maps ' + id, e); return false; }); if (!ok || turn !== mine) { a.dispose(); return; } a.finish(); show(holders[l], id, a, 0); out.high?.a.dispose(); out.high = { level: l, a }; }
+    for (const size of steps) { if (lean && size > q.low && !ctx.deterministic) { if (direct && size > 512 && globalThis.__READY) await rested(ctx, () => turn === mine); /* the last step is for the eye that rests: 16 MB to unpack and to send */ else await calm(mine); if (turn !== mine) return; } const a = arrayTexture(size, variants(entry(id)).length * 4), ok = await fill(id, a, 0, () => turn === mine).catch(e => { ctx.report?.('light maps ' + id, e); return false; }); if (!ok || turn !== mine) { a.dispose(); return; } a.finish(); show(holders[l], id, a, 0); out.high?.a.dispose(); out.high = { level: l, a }; }
   };
   // ---------- irradiance volume: transfer probes are combined with the current light on the CPU, RGBA16F 3D textures on the GPU: c0 + c1.xyz of daylight for r, g, b, and the lamps
   let without = false; assets.track('bake:volume', async () => {

@@ -257,6 +257,6 @@ export async function create(ctx) {
     /** layout of the offices that the baked light of a level belongs to, 'plan' or 'open': setOffice(i, { layout: 0 }) means this one, 1 the other */ bakedLayout: level => bake.layout(typeof level === 'number' ? ctx.levels.levels[level]?.id : level), /** the rooms have the light of the hour: the first picture waits for it */ get lit() { return bake.lit !== false; }, update, define, matIndex, useMaterial, levelIndex, isGlass, isLeaf, light, bake, maps, seen, textures, missing, uniforms: U, palettes: palNames,
     /** cut long edges of a loaded primitive before you count its triangles: prepare() then leaves it as it is and keeps the order of the primitives. Nothing happens without a baked volume */
     refine: g => { if (bake.manifest?.volume) splitLong(g); return g; },
-    table: { index, ids, defs, texture: tex }, addStreetLamps: light.addStreetLamps, get stats() { return { materials: ids.length, missing: [...missing], textureBytes: textures.stats.bytes + maps.bytes, sets: textures.stats.sets, missingSets: textures.stats.missing, variants: cache.size }; },
+    table: { index, ids, defs, texture: tex }, addStreetLamps: light.addStreetLamps, get stats() { return { /** maps with more than 512 px, on phones (mat_textures.js) */ fine: textures.stats.fine || 0, materials: ids.length, missing: [...missing], textureBytes: textures.stats.bytes + maps.bytes, sets: textures.stats.sets, missingSets: textures.stats.missing, variants: cache.size }; },
   };
 }
