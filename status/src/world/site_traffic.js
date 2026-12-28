@@ -45,10 +45,11 @@ function glowMesh(cap) {
 // ================================================================ light of the headlamps on the road: a strip in front of each car, following the height of its lane
 const ROWS = 12, REACH = 46; // metres
 const BEAM_V = /* glsl */`${COMMON}${VERTEX}
-in vec4 iPos, iDir, iZa, iZb, iZc; out vec2 vB; flat out float vI; // iPos: front of the car (x, y, z), strength · iDir: driving direction (x, z), - · iZ: height of the lane at 12 distances
+in vec4 iPos, iDir, iZa, iZb, iZc; out vec2 vB; flat out float vI; // iPos: front of the car (x, y, z), strength · iDir: driving direction (x, z), rise of the road towards the right side at the car and at the far end · iZ: height of the lane at 12 distances
 void main() {
   int r = int(position.y + .5); float t = position.y / ${(ROWS - 1).toFixed(1)}, d = .4 + ${REACH.toFixed(1)} * t * t, h = r < 4 ? iZa[r] : r < 8 ? iZb[r - 4] : iZc[r - 8], w = 1.7 + d * .3; vec2 f = iDir.xy; vB = vec2(position.x * w, d); vI = iPos.w;
-  vec3 p = vec3(iPos.x + f.x * d - f.y * position.x * w, h + .025, iPos.z + f.y * d + f.x * position.x * w); p += (uCamPos - p) * .003; gl_Position = iPos.w <= 0. ? vec4(2., 2., 2., 1.) : clipPosition(p);
+  vec3 p = vec3(iPos.x + f.x * d - f.y * position.x * w, h + .025 + position.x * w * mix(iDir.z, iDir.w, t * t), iPos.z + f.y * d + f.x * position.x * w); // level across, it would hang up to .3 m over the next lane and light the wheels there
+  p += (uCamPos - p) * .003; gl_Position = iPos.w <= 0. ? vec4(2., 2., 2., 1.) : clipPosition(p);
 }`;
 const BEAM_F = /* glsl */`${COMMON}
 uniform vec3 uBeam; in vec2 vB; flat in float vI; layout(location=0) out vec4 o;
@@ -214,7 +215,7 @@ export async function createTraffic(ctx, { centre } = {}) {
       if (g) { strip(j + 4, f, g[0], 0, false, turn, left); strip(j + 5, f, g[1], 0, false, turn, right); } else { spot(j + 4, f, h?.[0][0] - .13, h?.[0][1] + .02, h?.[0][2] - .02, false, turn, !!h && left); spot(j + 5, f, h?.[1][0] + .13, h?.[1][1] + .02, h?.[1][2] - .02, false, turn, !!h && right); }
       const lit = !!h && show && lamps > .02; spot(j + 6, f, h?.[0][0], h?.[0][1] + .03, h?.[0][2], false, head, lit, DISC); spot(j + 7, f, h?.[1][0], h?.[1][1] + .03, h?.[1][2], false, head, lit, DISC);
       if (!show) continue; shade(f, w.body, w); if (w.tail) shade(r, w.tail, w);
-      if (lamps > .02) { const p = sim.paths[w.path], s = w.s + w.v * sim.rest + w.len / 2, y = w.body[1], z = i => { const u = i / (ROWS - 1); return p.at(Math.min(s + .4 + REACH * u * u, p.L), A)[2]; }; B.iPos.array.set([f.x + f.c * y, 0, -(f.y + f.s * y), lamps], nb * 4); B.iDir.array.set([f.c, -f.s, 0, 0], nb * 4); for (let i = 0; i < 4; i++) { B.iZa.array[nb * 4 + i] = z(i); B.iZb.array[nb * 4 + i] = z(i + 4); B.iZc.array[nb * 4 + i] = z(i + 8); } nb++; }
+      if (lamps > .02) { const p = sim.paths[w.path], s = w.s + w.v * sim.rest + w.len / 2, y = w.body[1], z = i => { const u = i / (ROWS - 1); return p.at(Math.min(s + .4 + REACH * u * u, p.L), A)[2]; }, across = i => { z(i); return Math.tan(A[3] * D); }; B.iPos.array.set([f.x + f.c * y, 0, -(f.y + f.s * y), lamps], nb * 4); B.iDir.array.set([f.c, -f.s, across(0), across(ROWS - 1)], nb * 4); for (let i = 0; i < 4; i++) { B.iZa.array[nb * 4 + i] = z(i); B.iZb.array[nb * 4 + i] = z(i + 4); B.iZc.array[nb * 4 + i] = z(i + 8); } nb++; }
     }
     glow.flush(k, true); beams.g.instanceCount = nb; for (const q of Object.values(B)) q.needsUpdate = true; for (const s of ctx.people?.sets || []) if (s.zone === 'site' && s.handle?.visible) for (const a of s.items) if (nc < N + 2 + CROWD) { const i = nc++ * 4; C.iPos.array.set([a.p[0], a.z, -a.p[1], a.rot * D], i); C.iBox.array.set([.4, .4, 0, 1.72], i); C.iTop.array.set([0, 0, 0, 1], i); C.iLie.array.fill(0, i, i + 4); if (lit) lampsAt(rows, i); else rows.iNear[i + 3] = rows.iNext[i + 3] = 0; }
     if (lit && posts && told !== posts.turn) { told = posts.turn; for (let i = 0; i < quiet; i++) lampsAt(calm, i * 4); }
