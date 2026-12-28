@@ -204,7 +204,7 @@ export function createQuick({ renderer, gl, gfx, ctx, gate, params, place = () =
     /** everything is drawn: to the canvas with it */
     close() {
       if (kind === 'full') settle(A, A.to, W, H); else settle(on, B, w, h); if (fast) have = true; if (part) return;
-      const mix = fast ? 0 : self.mix; if (!fast && mix >= 1) have = false; U.uFull.value.sourceTexture = A.tex; U.uCrisp.value = T.crisp ?? CRISP; U.uMix.value = mix * mix * (3 - 2 * mix); if (fast) { U.uQuick.value.sourceTexture = B.tex; U.uPart.value.set(w / B.w, h / B.h, 1 / B.w, 1 / B.h); U.uLess.value = w < W || h < H; } else U.uQuick.value.sourceTexture ||= A.tex;
+      const mix = fast ? 0 : self.mix; if (!fast && mix >= 1) have = false; U.uFull.value.sourceTexture = (A || B).tex /* after a change of size in the middle of a movement there is no full one yet; nobody looks at it then */; U.uCrisp.value = T.crisp ?? CRISP; U.uMix.value = mix * mix * (3 - 2 * mix); if (fast) { U.uQuick.value.sourceTexture = B.tex; U.uPart.value.set(w / B.w, h / B.h, 1 / B.w, 1 / B.h); U.uLess.value = w < W || h < H; } else U.uQuick.value.sourceTexture ||= A.tex;
       pass.uniformsNeedUpdate = true; gfx.draw(pass, null);
     },
     /** before the picture, may draw one thing for the first time */
