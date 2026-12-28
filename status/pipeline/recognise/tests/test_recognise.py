@@ -192,6 +192,71 @@ def test_cut_short():
     assert not floors.cut_short(P, lines(wall), {})
 
 
+def test_lists():
+    """sizes that stand in the lists of the set only: the table is read by its headings, the mark beside the opening may be written another way"""
+    import lists
+    T = lambda s, x, y, h=6: dict(s=s, at=[x, y], h=h, rot=0.0)
+    R = [T("DOOR SCHEDULE", 200, 330, 9)] + [T(s, 60 * k, 300) for k, s in enumerate(("Mark", "Qty", "Width", "Height", "Remarks"))]
+    for n, row in enumerate((("D1", "3", "900", "2100", "timber"), ("D-2", "1", "1600", "2400", "EI30"), ("D3a", "2", "800", "2100", "WC"))):
+        R += [T(s, 60 * k, 280 - 20 * n) for k, s in enumerate(row)]
+    R += [T("D9", 0, 60), T("700", 120, 60), T("2100", 180, 60)]             # far below the table: something else
+    R += [T(s, 700 + 60 * k, 300) for k, s in enumerate(("סימון", "רוחב", "גובה", "אדן", "ראש"))] + [T(s, 700 + 60 * k, 280 - 20 * n) for n, row in enumerate((("ח-1", "175", "160", "100", "260"), ("ח-2", "60", "60", "-", "220"))) for k, s in enumerate(row)]
+    q = lists.table(R)
+    assert q == [{"D-1": (900.0, 2100.0, None), "D-2": (1600.0, 2400.0, None), "D-3A": (800.0, 2100.0, None)}, {"ח-1": (175.0, 160.0, 100.0), "ח-2": (60.0, 60.0, None)}], q
+    with tempfile.TemporaryDirectory() as t:
+        for n, w in (("a", "900"), ("b", "1000")):                         # D1 says 90 cm on one sheet and 1 m on the other: it says nothing
+            with gzip.open(Path(t) / f"{n}.gz", "wt") as g:
+                json.dump(dict(texts=[dict(q, s=w if q["s"] == "900" else q["s"]) for q in R]), g)
+        m = lists.read([Path(t) / "a.gz", Path(t) / "b.gz"])
+    assert m["D-2"] == dict(w=1.6, h=2.4, sill=None) and m["ח-1"] == dict(w=1.75, h=1.6, sill=1.0) and "D-1" not in m, m
+    notes = words.sort_texts([T("D 02", 5, 5, .2), T("OFFICE", 9, 9, .3)])
+    lists.beside(notes, m)
+    row = words.sort_texts(R)
+    lists.beside(row, m, R)                                                # the list stands on the plan: its own marks are beside no door
+    assert not any(q.get("mark") for q in row["sizes"]), row["sizes"]
+    assert [(q["mark"], q["w"], q["h"]) for q in notes["sizes"]] == [("D-2", 1.6, 2.4)] and [t["s"] for t in notes["names"]] == ["OFFICE"], notes
+
+
+def test_heights_above_the_sea():
+    """every level is written from the sea: only the differences count, the ground floor stays at zero"""
+    import units
+    H = dict(levels=[dict(id="L00", z=61.8, h=4.08), dict(id="L01", z=65.88, h=3.42), dict(id="L02", z=69.3, h=3.4)])
+    L, _ = units.levels({}, H, {i: [i] for i in ("L00", "L01", "L02")}, [dict(level=i, applies_to=[i], role=r) for i, r in (("L00", "ground"), ("L01", "office"), ("L02", "office"))])
+    assert [l["ffl"] for l in L["levels"]] == [0, 4.08, 7.5], L
+
+
+def test_glass_doors():
+    """a door between two short panes is a glass partition; two lines along a wall are not; a long pane that was measured is no line of the dimension"""
+    from types import SimpleNamespace as NS
+
+    import floor
+    import sheet
+    from shapely.geometry import box
+    pane = lambda x0, x1, y=0: [[x0, y - .008, x1, y - .008], [x0, y + .008, x1, y + .008]]
+    E = np.array([*pane(1, 1.6), *pane(2.4, 5), [0, 3, 6, 3]], float)
+    F = NS(sh=NS(arcs=np.array([[1.6, 0, .8, 0, 90.0]])))
+    M = box(.7, -2, 1, 2).union(box(5, -2, 5.3, 2))
+    T = floor.Floor.glass_doors(F, E, M)
+    assert sorted((round(t["u0"], 2), round(t["u1"], 2)) for t in T) == [(1, 1.6), (2.4, 5)], T
+    assert not floor.Floor.glass_doors(F, E, M.union(box(1, .02, 1.6, .2)).union(box(2.4, .02, 5, .2)))
+    S = NS(per_m=28.35, lines=np.array([*pane(0, 4), [2, -1, 2, .02], [6, -1, 6, 0]], float), dims=[dict(a=[2, 0], b=[2, -1.0]), dict(a=[2, -1], b=[6, -1])])
+    n = np.hypot(S.lines[:, 2] - S.lines[:, 0], S.lines[:, 3] - S.lines[:, 1])
+    assert sheet.Sheet.dim_parts(S, n).tolist() == [False, False, True, True]
+
+
+def test_columns_and_signs():
+    """round columns repeat or have a cross inside; a cross that sticks out of the circle is the sign of a level, seats have a thinner pen"""
+    import mass
+    from types import SimpleNamespace as NS
+    X = lambda x, y, r: [[x - r, y, x + r, y], [x, y - r, x, y + r]]
+    sh = lambda arcs, lines, pens=(1.0,): NS(lines=np.array(lines, float).reshape(-1, 4), ls=np.zeros(len(lines), int), arcs=np.array([[*a, 0, 360] for a in arcs], float), as_=[min(k, len(pens) - 1) for k in range(len(arcs))], role=[None] * len(pens),
+                                             styles=[dict(width=w) for w in pens], dash=[False] * len(pens), dimline=np.zeros(len(lines), bool), texts=[])
+    assert len(mass.pillars(sh([(5, 5, .2)], X(5, 5, .2)), [])) == 1
+    assert not mass.pillars(sh([(5, 5, .2)], X(5, 5, .3)), [])
+    row = [(x, y, .25) for x in (0, 6, 12) for y in (0, 6)]
+    assert len(mass.pillars(sh(row, [[0, 0, 1, 0]]), [], pen=.6)) == 6 and not mass.pillars(sh(row, [[0, 0, 1, 0]], (.3,)), [], pen=.6)
+
+
 def test_panes():
     """three close lines are one thin partition; between the ends of two walls they are a window"""
     import mass
@@ -281,6 +346,22 @@ def test_wrong_scale(tmp):
     D["per_m"] *= 2
     _, Q, code, _ = stage(tmp, D)
     assert code == 3 and "scale" in Q[0]["what"], (code, Q[:1])
+
+
+def test_a_storey_without_walls(tmp):
+    """nothing but an edge on the sheet of the roof: it becomes a question and the other storeys go on; an upper storey stops the run"""
+    root, D = Path(tmp), synth.draw(house())
+    stage(tmp, D)
+    p, (x, y) = D["per_m"], D.get("origin", [0, 0])
+    with gzip.open(root / "work/draw/r.json.gz", "wt") as f:
+        json.dump({**D, "lines": [[v * p for v in q] + [0] for q in ([6, 6, 30, 6], [30, 6, 30, 18], [30, 18, 6, 18], [6, 18, 6, 6])], "arcs": [], "fills": [], "texts": [], "dims": [], "blocks": []}, f, default=float)
+    S = json.loads((root / "work/sheets.json").read_text())
+    for role, code in (("roof", 0), ("office", 3)):
+        S["sheets"][1:] = [{**S["sheets"][0], "sheet": "s.pdf#2", "page": 2, "level": "L01", "applies_to": ["L01"], "floors": [1], "role": role, "draw": "work/draw/r.json.gz"}]
+        (root / "work/sheets.json").write_text(json.dumps(S))
+        r = [subprocess.run([*RUN, *more], env={**os.environ, "SHOWCASE_ROOT": tmp}, capture_output=True, text=True) for more in ([], ["--check"])]
+        Q = [q for q in json.loads((root / "report/questions.json").read_text()) if "no plan could be made" in q["what"]]
+        assert len(Q) == 1 and bool(Q[0].get("stop")) == bool(code) and r[1].returncode == code and (root / "data/plan/L00.json").exists(), (role, Q, r[1].returncode, r[0].stdout[-600:])
 
 
 def test_not_a_plan(tmp):

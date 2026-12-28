@@ -6,7 +6,7 @@
     python3 status/pipeline/recognise/tests/test_recognise.py [NAME]  an invented house through both stages, under a minute
 
 Reads `work/sheets.json`, `work/heights.json`, `work/draw/*.json.gz` (PIPELINE 3.2), `building.json`, `corrections.json`. Writes `data/plan/`, `data/layouts/` (only the layout `plan`), `data/{levels,offices,frames}.json`, `work/recognise.json`, `report/`.
-Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stages end that way when a drawing was not understood (`ask.senseless`, `ask.one_user`, `report.lost`) and when what was found cannot stand (`ask.cannot_stand`: doors into the air, a lift or a stair that leaves a storey out, a storey that ends where its own drawing goes on); `{"level": "L00", "op": "accept"}` in `corrections.json` says "it is right all the same".
+Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stages end that way when a drawing was not understood (`ask.senseless`, `ask.one_user`, `report.lost`), when a storey has no walls or two plans on one sheet could not be parted (a roof without walls is only asked, the others go on) and when what was found cannot stand (`ask.cannot_stand`: doors into the air, a lift or a stair that leaves a storey out, a storey that ends where its own drawing goes on); `{"level": "L00", "op": "accept"}` in `corrections.json` says "it is right all the same".
 
 | file | does |
 |---|---|
@@ -16,7 +16,7 @@ Exit code 0, or 3: a question marked `STOP` has to be answered first. Both stage
 | `openings.py`, `glass.py` | doors from swings, gaps and symbols; windows and glass fronts from thin parallel lines |
 | `floor.py` | one storey step by step: material, doors, glazing, outline, outer wall, cubicles, rooms, fronts |
 | `fixtures.py`, `shafts.py`, `roof.py` | sanitary ware, stairs and lifts, the roof |
-| `words.py` | names, numbers, areas, sizes in the texts, Hebrew and English |
+| `words.py`, `lists.py` | names, numbers, areas, sizes in the texts, Hebrew and English; sizes from the lists of doors and windows by the mark beside the opening |
 | `floors.py` | lays the storeys over each other, finds the frame of the building |
 | `plan.py`, `units.py` | writes the plan format; storeys and offices |
 | `correct.py` | the lines of `corrections.json`; what changes the drawing is recognised again |

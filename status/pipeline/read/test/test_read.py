@@ -94,10 +94,10 @@ def test_titles():
     for s, w in {"קומה 2": [2], "קומת קרקע": [0], "תכנית קומה טיפוסית 3-6": [3, 4, 5, 6], "קומות ב'-ג'": [2, 3], "קומה א'": [1], "קומה י\"א": [11], "קומות א', ב' ו-ג'": [1, 2, 3],
                  "קומה שניה": [2], "מרתף 2": [-2], "Level 02": [2], "Second floor plan": [2], "Typical floor 3-6": [3, 4, 5, 6], "2nd to 5th floor": [2, 3, 4, 5], "Ground floor": [0],
                  "קומת מרתף": [-1], "קומת מרתף עליון": [-1], "קומת מרתף תחתון": [-2], "מרתף -2": [-2], "מרתף 1": [-1], "חניון תחתון": [-2], "תכנית חניון": [-1], "קומת חניה 2": [-2], "Lower basement plan": [-2],
-                 "5 קומות + גג": None, "MEETING ROOM": None, "תנועה וחניה": None}.items():
+                 "5 קומות + גג": None, "MEETING ROOM": None, "SECOND FLOOR PLAN 1:100": [2], "תכנית קומה ב' 1:100": [2], "תנועה וחניה": None}.items():
         assert f(s) == w, (s, f(s))
     assert titles.floors("תכנית גג")["role"] == titles.floors("ROOF PLAN")["role"] == "roof"
-    for s, w in {"חתך א-א": "section", "SECTION A-A": "section", "חזית דרומית": "elevation", "תכנית העמדה": "site", "SITE PLAN": "site", "תכנית תקרה": "ignore", "רשימת דלתות": "ignore",
+    for s, w in {"חתך א-א": "section", "SECTION A-A": "section", "חזית דרומית": "elevation", "תכנית העמדה": "site", "SITE PLAN": "site", "תכנית תקרה": "ignore", "רשימת דלתות": "ignore", "רשימות דלתות, חלונות": "ignore",
                  "חישוב שטחים קומה 1": "ignore", "תרשים שטחים": "ignore", "טבלת שטחים": "ignore", "תכנית קומה א' - מצב קיים": "ignore", "קומה 1 מצב קיים ומוצע": "plan", "תכנית הריסות": "ignore",
                  "תכנית בטיחות אש קומת קרקע": "ignore", "תכנית ניקוז": "ignore", "תכנית תנועה וחניה": "ignore", "תכנית מדידה": "ignore", "תכנית קונסטרוקציה": "ignore", "תכנית חשמל": "ignore",
                  "EXISTING FIRST FLOOR PLAN": "ignore", "FIRE SAFETY PLAN": "ignore", "SURVEY PLAN": "ignore", "PARKING STRUCTURE PLAN": "plan", "תכנית חניון": "plan", "Floor plan": "plan"}.items():
@@ -120,6 +120,7 @@ def test_one_label_decides_nothing():
     D = Drawing("x", "vector", (1000, 700))
     T = lambda s, h, x, y: {"s": s, "at": (x, y), "h": h, "rot": 0.0, "box": (x - 40, y - h / 2, x + 40, y + h / 2), "conf": 1}
     D.texts = [T(f"ROOM {i}", 5, 50 * i, 300) for i in range(1, 15)] + [T("E-COMMAND SECTION", 5.5, 500, 400), T("BASEMENT ENTRY", 5, 90, 90), T("LEGEND", 7, 900, 600), T("ארון חשמל", 5, 300, 300)]
+    D.texts.append(T("3. NO SCALING FROM THIS PLAN", 5, 900, 500))
     assert not [t for t in titles.titles(D) if t["score"] > .9 and t["s"] != "LEGEND"], titles.titles(D)
     D.texts += [T("SECOND FLOOR", 12, 500, 60), T("PLAN", 12, 500, 44)]
     best = titles.titles(D)[0]
@@ -184,6 +185,21 @@ def test_two_on_one():
             assert s["applies_to"] == [f"L0{i + 1}"] and s["scale"] == 100, s
             assert any(f.get("hatch") for f in D.fills) and len(D.lines) < 250, (len(D.fills), len(D.lines))
             check_floor(D, wall=.06)
+
+
+def test_flat_arcs_and_lost_plans():
+    """the back of a chair is a piece of a very large circle: it must not join two plans; titles of two plans on one drawing are noticed"""
+    import parts
+    D = Drawing("x", "vector", (1000, 700))
+    D.arcs = [(500, 350, 300.0, 0.0, 4.0, 0)]
+    m = parts.occupied(D, np.zeros((0, 4)), 5.0)
+    y, x = np.nonzero(m)
+    assert m.any() and x.min() * 5 > 780 and y.max() * 5 < 390, (x.min(), y.max())
+    T = lambda s, h, x, y: {"s": s, "at": (x, y), "h": h, "rot": 0.0, "box": (x - 40, y - h / 2, x + 40, y + h / 2), "conf": 1}
+    D.texts = [T(f"ROOM {i}", 5, 50 * i, 300) for i in range(1, 15)] + [T("SECOND FLOOR PLAN 1:100", 12, 200, 60)]
+    assert not parts.merged(D)
+    D.texts.append(T("ROOF PLAN", 12, 800, 60))
+    assert sorted(parts.merged(D)) == ["ROOF PLAN", "SECOND FLOOR PLAN 1:100"], parts.merged(D)
 
 
 def test_hatch():

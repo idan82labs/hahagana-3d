@@ -109,9 +109,10 @@ def collect(B, S, rec, plans, lays, stack, checks, heights, roles):
     for q in S.get("ask") or []:
         k = re.sub(r"[\d.:]+|'[^']*'", "#", q["what"])
         w = 7 if re.search(r"scale|storey|floor|level|kind", q["what"]) else 4
-        A.put(f"sheet {k}", q.get("level"), f"{q.get('sheet') or ''}: {q['what']}".strip(": "), None, q["what"] + " ({n} sheets)", q.get("assumed"), q.get("sure", .5), q.get("answer") or 'building.json, "sheets": the line of this sheet with "level", "applies_to", "scale" or "kind"', w, q.get("sheet"))
+        A.put(f"sheet {k}", q.get("level"), f"{q.get('sheet') or ''}: {q['what']}".strip(": "), None, q["what"] + " ({n} sheets)", q.get("assumed"), q.get("sure", .5), q.get("answer") or 'building.json, "sheets": the line of this sheet with "level", "applies_to", "scale" or "kind"', w, q.get("sheet"), bool(q.get("stop")))
     for q in rec["asks"] + [dict(q, level=lv) for lv, f in rec["floors"].items() for q in f["asks"]]:
-        A.put(q.get("key") or f"{q.get('level')} {q['what']}", q.get("level"), q["what"], q.get("at"), q.get("many"), q.get("assumed"), q.get("sure", .5), q.get("answer", ""), q.get("weight", 1), q.get("short"))
+        A.put(q.get("key") or f"{q.get('level')} {q['what']}", q.get("level"), q["what"], q.get("at"), q.get("many"), q.get("assumed"), q.get("sure", .5), q.get("answer", ""), q.get("weight", 1), q.get("short"),
+              bool(q.get("stop")) and q.get("level") not in (rec.get("accepted") or []))
     for lv, a in rec["align"].items():
         if lv in plans and a.get("n") is not None and (a["score"] < .35 or (a["error"] or 0) > .03 or a["n"] < 6):
             A.put(f"align {lv}", lv, f"does {lv} lie right over {a['ref']}? Their cores look alike by {100 * a['score']:.0f} %, {a['n']} wall faces lie {1000 * (a['error'] or 0):.0f} mm apart", None, None, "as in the picture of the storeys over each other", .3, j({"level": lv, "op": "shift", "by": [0.0, 0.0], "turn": 0}), 8)
@@ -277,9 +278,10 @@ def storey(A, lv, P, lay, role):
         if r:
             A.put(f"lift into {lv} {r['id']}", lv, f"the lifts open straight into {r['id']}: is the wall of a lobby missing?", q.coords[0], None, "no lobby", .4, j({"level": lv, "op": "wall", "a": ["x", "y"], "b": ["x", "y"], "t": .1, "kind": "partition_glass"}), 3)
     # windows whose height nobody wrote down
-    n = sum("sill" not in w for f in P["facade"] if f["kind"] == "punched" for w in f["windows"])
+    n = [(np.array(f["a"]) + (np.array(f["b"]) - f["a"]) / math.dist(f["a"], f["b"]) * (w["s0"] + w["s1"]) / 2).round(2).tolist() for f in P["facade"] if f["kind"] == "punched" for w in f["windows"] if "sill" not in w]
+    where, n = n[0] if 0 < len(n) < 4 else None, len(n)
     if n:
-        A.put("sills", lv, f"how high do the windows of {lv} stand? {n} have no size beside them", None, "how high do the windows stand? On {on} some have no size beside them", "sill and head as in building.json, style.facade.window", .4, 'building.json: "style": {"facade": {"window": {"sill": .9, "head": 2.7}}}', 1.6, f"{n} windows")
+        A.put("sills", lv, f"how high do the windows of {lv} stand? {n} have no size beside them", where, "how high do the windows stand? On {on} some have no size beside them", "sill and head as in building.json, style.facade.window", .4, 'building.json: "style": {"facade": {"window": {"sill": .9, "head": 2.7}}}', 1.6, f"{n} windows")
     for d in D:
         if d.get("sure", 1) < .6:
             A.doubt(lv, "door", f"{d['id']}, {d['w']:.2f} m", d["c"], d["sure"])

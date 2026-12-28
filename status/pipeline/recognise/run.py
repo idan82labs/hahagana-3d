@@ -24,6 +24,7 @@ from shapely.geometry import Point, Polygon
 
 import correct
 import floors
+import lists
 import units
 from floor import Floor
 from plan import Places, Plan
@@ -51,6 +52,7 @@ def one(job):
     t = time.time()
     f = Floor(Sheet(path, turn=turn, per_m=per_m))
     f.upper = upper
+    f.marks = read(WORK / "openings.json", {})
     under = (edit or {}).get("under")
     if edit:
         f.edit.update({k: v for k, v in edit.items() if k != "under"})
@@ -148,13 +150,23 @@ def plan_stage(only=None, say=print):
     if not use:
         print(f"no plan with a known scale among {len(S['sheets'])} sheets: corrections.json: " + '{"op": "scale", "sheet": "…", "per_m": …}')
         return 3
+    dump(WORK / "openings.json", lists.read(ROOT / s["draw"] for s in S["sheets"] if s.get("draw") and (ROOT / s["draw"]).exists()))
     first = max(units.order("L00"), min(map(units.order, use)))                    # the lowest storey that is drawn, if the entrance floor is not
     jobs = {lv: (str(ROOT / s["draw"]), s.get("turn") or 0, k, units.order(lv) > first, None) for lv, (s, k) in use.items()}
     F = dict(zip(jobs, many(list(jobs.values()))))
     lost = [(lv, use[lv][0], *f.lost) for lv, f in F.items() if getattr(f, "lost", None)]
-    if lost:
+    if len(lost) == len(F):
         import report
         return report.lost(lost, say)
+    for lv, s, why, trace in lost:                            # a storey that cannot be read is a question, the others go on
+        if trace:
+            (WORK / f"recognise_{lv}.err").write_text(trace, encoding="utf-8")
+        say(f"{lv}: {s['sheet']}: {why}: left out")
+        top = s.get("role") == "roof"
+        asks.append(dict(key=f"lost {lv}", level=lv, what=f"no plan could be made of {s['sheet']} ({lv}{', the roof' if top else ''}): {why}", assumed="a flat roof over the storey below" if top else "the building has no such storey",
+                         sure=.3 if top else 0.0, weight=9, stop=not top, answer="a clearer drawing of it in input/, best the PDF or DXF of the drawing program with nothing else on the page" + ("" if top else '; if it may be left out: corrections.json {"level": "%s", "op": "accept"}' % lv)))
+        for d in (F, use, jobs):
+            d.pop(lv)
     for lv, f in F.items():
         say(f"{lv}: {f.sh.name}: {len(f.walls)} walls, {len(f.D)} doors, {len(f.lifts)} lifts, {len(f.stairs)} stairs, {len(f.regions)} areas, {f.outline.area:.0f} m2 ({f.time['all']} s)")
     # one frame for all

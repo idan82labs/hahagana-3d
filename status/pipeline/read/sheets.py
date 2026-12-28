@@ -1,10 +1,12 @@
 """What each sheet is: kind, floors, title, scale, north; levels of the whole set; heights of the storeys."""
+import json
 import math
 import re
 from pathlib import Path
 
 import heights as hts
 import north
+import parts
 import scale
 import titles
 import words
@@ -67,6 +69,10 @@ def describe(D, path, said, per_m, opt):
     if top:
         why.append(f"title '{top['s']}' ({top['why']})" + ("" if top["floors"] or kind_ != "plan" else ", it names no floor"))
     content, cwhy = by_content(D, marks, doors)
+    s["looks"] = content
+    two = parts.merged(D)
+    if two:
+        s["merged"] = two
     if kind_ is None:
         kind_, sure = content or "ignore", (.75 if doors >= 8 else .5) if content else .3
         why.append(cwhy)
@@ -288,6 +294,16 @@ def settle(found, building, notes):
     lost = [level_id(k) for k in n if level_id(k) not in seen]
     if lost:
         ask.append({"what": "no plan shows " + ", ".join(lost), "assumed": "built like the nearest floor", "sure": .3})
+    line = lambda s, **k: 'building.json, "sheets": [' + json.dumps({"file": s["file"], "page": s["page"], **({"part": s["part"]} if s["part"] else {}), **k}, ensure_ascii=False) + "]"
+    for s in P:                                           # a drawing that was lost in its neighbour is worse than a question too much
+        if s.get("merged") and not s.get("said") and all(titles.floors(t) for t in s["merged"]):
+            a, b = s["merged"]
+            ask.append({"sheet": s["sheet"], "level": s["level"], "what": f"two plans stand on it, '{a}' and '{b}', but they could not be taken apart: only '{s['title']}' was read", "assumed": "the other one is missing", "sure": .1, "stop": True,
+                        "answer": "each plan on a page of its own in input/; if there is only one plan on it: " + line(s, level=s["level"] or "L01")})
+    idle = [s for s in found if s["kind"] in ("ignore", "section", "elevation") and s.get("looks") == "plan" and not s.get("enlarged") and "kind" not in (s.get("said") or ())]
+    if idle:
+        ask.append({"what": f"{len(idle)} drawings with doors like a plan are not used (" + ", ".join(f"{s['sheet']} '{s['title'] or ''}'" for s in idle[:6]) + "): is one of them a storey that no other sheet shows?", "assumed": "no", "sure": .8,
+                    "answer": line(idle[0], kind="plan", level="L01")})
     if P and not any(s["north"] and s["north"]["sure"] >= .5 for s in found):
         deg = None if "place.bearing" in (building.get("assumed") or []) else (building.get("place") or {}).get("bearing")
         ask.append({"what": "where is north? no north arrow was found", "assumed": f"building.json: the plan's +x axis looks to {deg:g} degrees" if deg is not None else "up on the sheet",

@@ -253,7 +253,13 @@ class Sheet:
             for p in (a, b):
                 r = mid - p
                 out |= (n < 6 * mm) & (np.hypot(*r.T) < .3 * n + .3 * mm)
-                out |= (np.abs(u @ ((b - a) / d)) < .02) & (np.abs(r[:, 0] * u[:, 1] - r[:, 1] * u[:, 0]) < .3 * mm) & (np.abs((r * u).sum(1)) - n / 2 < 5 * mm)
+                far = np.abs((r * u).sum(1)) - n / 2
+                on = (np.abs(u @ ((b - a) / d)) < .02) & (np.abs(r[:, 0] * u[:, 1] - r[:, 1] * u[:, 0]) < .3 * mm) & (far < 5 * mm)
+                for i in np.flatnonzero(on & (n > .3)):           # a pane between two lines is what was measured, no line of the dimension: closer than any two measured points, or running on to both sides
+                    q = mid - mid[i]
+                    off = np.abs(q[:, 0] * u[i, 1] - q[:, 1] * u[i, 0])
+                    on[i] = not ((np.abs(q @ u[i]) < .05) & (np.abs(n - n[i]) < .05) & (np.abs(u @ u[i]) > .9998) & (off > .004) & (off < (.06 if far[i] < -5 * mm else .03))).any()
+                out |= on
         return out
 
     def arrow_lines(s, n):

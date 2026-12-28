@@ -148,13 +148,16 @@ class Plan:
         s.own_room(R)
         s.reread(R)
         out = [r for r in f.runs]
+        whole = sum(r["area"] for r in R)
         for r in R:
             edge = r["poly"].exterior
             r["facade"] = sum(edge.intersection(LineString([q["a"], q["b"]]).buffer(q["depth"] + .25, cap_style=2)).length for q in out if q["kind"] == "curtain" or q["windows"])
             L, w, _, _ = oriented(r["poly"])
             r["slim"] = r["area"] / max(.01, (r["poly"].length / 4) ** 2)             # 1 for a square, small for long or branched areas
-            T = [t for t in r["labels"] if t["kind"]]
-            r["label"] = next((t for t in T if t["area"]), None) or next((t for t in r["labels"] if t["area"] and t["name"]), None) or (T[0] if T else next((t for t in r["labels"] if t["area"] or re.search(r"[A-Za-zא-ת]{3,}", t["name"])), None))
+            # a word that stands in much more than it can mean: the wall of the lobby was not found, the rest is an open plan
+            W = [t for t in r["labels"] if not (t["kind"] in ("liftlobby", "lobby", "corridor") and r["area"] > max(150, .4 * whole) and (t["area"] or 0) < .5 * r["area"])]
+            T = [t for t in W if t["kind"]]
+            r["label"] = next((t for t in T if t["area"]), None) or next((t for t in W if t["area"] and t["name"]), None) or (T[0] if T else next((t for t in W if t["area"] or re.search(r"[A-Za-zא-ת]{3,}", t["name"])), None))
             t = r["label"]
             if t and bool(t["area"]) != bool(t["name"]):              # name and area stand a little apart: two labels, one room
                 N = [q for q in r["labels"] if bool(q["area"]) == bool(t["name"]) and bool(q["name"]) == bool(t["area"]) and math.dist(q["at"], t["at"]) < 4 * max(q["h"], t["h"]) and (t["name"] or re.search(r"[A-Za-zא-ת]{2,}", q["name"]) and not words.DESCRIBES.search(q["name"]))]
@@ -197,7 +200,7 @@ class Plan:
                 r["kind"], r["sure"] = "utility", .8 if small else .6
         fronts = {x for r in R for d, _ in r["doors"] if d.get("lift") is not None for x in d["joins"] if x is not None and R[x]["kind"] != "lift"}
         for r in R:
-            if r["kind"] is None and r["i"] in fronts:
+            if r["kind"] is None and r["i"] in fronts and r["area"] < max(150, .4 * whole):      # larger: an open plan that the lifts lead straight into
                 r["kind"], r["sure"] = "lobby", .85
         # no word in it, but walls thicker than anywhere else on all sides, and one door: a shelter
         thick = unary_union([Frame(w["deg"]).box(w["f0"], w["f1"], w["v0"], w["v1"]) for w in f.S if w["t"] > .235])
@@ -452,8 +455,12 @@ class Plan:
         # rooms
         rooms, n = [], 0
         offices = [r for r in R if r["kind"] == "office" and r.get("part_of") is None]
+        called = [r["label"]["he"] or r["label"]["en"] for r in offices if r["label"] and r["label"]["name"]]
         for r in offices:
-            r["no"] = r["label"] and r["label"]["no"]
+            t = r["label"]
+            r["no"] = t and t["no"]
+            if t and t["tag"] and not t["no"] and called.count(t["he"] or t["en"]) > 1:      # nine times "office": the number in the stamp tells them apart
+                r["no"] = r["twin"] = t["tag"]
         nums = [r["no"] for r in offices if r["no"]]
         plain = all(x.isdigit() and int(x) < 100 for x in nums) and len(set(nums)) == len(nums)
         taken = {int(x) for x in nums} if plain else set()
@@ -496,6 +503,8 @@ class Plan:
             if r.get("open") and r["kind"] == "utility":
                 he, en = NAMES["roof"]
             he, en = named(t, he, en)
+            if r.get("twin"):
+                he, en = f"{he} {r['twin']}", f"{en} {r['twin']}"
             g = s.G(r.get("whole", r["poly"]))
             c = ccw(g)
             o = {"id": r["id"], "kind": r["kind"], "name_he": he, "name_en": en, "area_printed": t["area"] if t else None, "poly": c}
@@ -548,6 +557,7 @@ class Plan:
         for p in rest:
             S.append({"id": s.id("core", p.representative_point().coords[0]), "kind": "core", "poly": ring(p)})
         d["solids"] = S
+        s.no_wider_than_its_leaves()
         s.printed_sizes()
         # doors
         D = []
@@ -654,6 +664,18 @@ class Plan:
                 if x > .0015:
                     w[k] = [R3(v) for v in p + u * x]
 
+    def no_wider_than_its_leaves(s):
+        """a stub of wall or a pane beside the frame is too short to be a wall of its own: the opening ends at the leaf, not at the next wall"""
+        for q in s.f.D:
+            a, b = q["leaves"]
+            if a is None or q.get("cubicle") or q.get("user") or q.get("run"):
+                continue
+            fr = Frame(q["deg"])
+            lo, hi = sorted(float(fr.to(p)[0]) for p in ((a.c, b.c) if b else (a.c, a.p)))
+            wall = lambda u0, u1: u1 - u0 > .15 and s.f.M.intersection(fr.box(u0, u1 - .05, q["v0"], q["v1"])).area > .5 * (u1 - u0 - .05) * (q["v1"] - q["v0"])
+            if hi - lo > .5 and q["ua"] < lo and hi < q["ub"]:
+                q["ua"], q["ub"] = lo - .04 if wall(q["ua"], lo) else q["ua"], hi + .04 if wall(hi + .05, q["ub"] + .05) else q["ub"]
+
     def printed_sizes(s):
         """width/height (and sill) written beside doors and windows -> `tall` of a door, `tops` of a run {window: (sill, head)}. The width has to fit"""
         C = []                                                       # (centre, width, normal, door | (run, window))
@@ -671,7 +693,8 @@ class Plan:
         for i, t in enumerate(s.f.notes["sizes"]):
             for j, (c, w, o, k) in enumerate(C):
                 e, d = abs(w - t["w"]), math.dist(c, t["at"])
-                if d < 2.6 and e < (.07 if k is not None else .13) + .02 * w and (t["sill"] is None or k is not None or t["sill"] < .05):
+                more = .06 if t.get("mark") else 0                  # a mark means one opening; the list may count its frame
+                if d < 2.6 and e < (.07 if k is not None else .13) + more + .02 * w and (t["sill"] is None or k is not None or t["sill"] < .05):
                     rows.append((d + 4 * e, i, j))
                     e_[i, j] = e
         ti, cj = set(), set()
@@ -684,6 +707,14 @@ class Plan:
                 o["tall"], o["wide"] = t["h"] if 1.6 < t["h"] < 6 else None, t["w"] if e_[i, j] < .1 else None
             elif t["sill"] is not None or t["h"] > 1.9:
                 o["tops"][k] = (t["sill"] or 0.0, (t["sill"] or 0.0) + t["h"])
+        # the lists of the set are a second witness: a mark without an opening of its size is an opening that was lost
+        near = (s.f.outline or s.f.M).buffer(4)
+        for i, t in enumerate(s.f.notes["sizes"]):
+            if t.get("mark") and i not in ti and t["w"] < 6 and near.contains(Point(t["at"])):      # (wider: a whole curtain wall)
+                s.f.asks.append(dict(key="marked", what=f"the list gives {t['mark']} a size of {t['w']:g} x {t['h']:g} m, but no opening of this size was found beside its mark: is a door or a window missing?",
+                                     many="{n} marks of doors and windows stand beside no opening of the size in the list ({on}): is a door or a window missing there?", at=[round(float(v), 2) for v in t["at"]],
+                                     short=f"{t['mark']}, {t['w']:g} x {t['h']:g} m", assumed="left out", sure=.4, weight=3,
+                                     answer='corrections.json: {"level": "…", "op": "door", "at": ["x", "y"], "w": .9} or {"level": "…", "op": "window", "a": ["x", "y"], "b": ["x", "y"]}'))
 
     def lay(s, i):
         """the drawn fit-out of an office: partitions, doors, rooms (furniture is not read)"""

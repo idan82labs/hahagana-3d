@@ -62,6 +62,20 @@ def crosses(L, lo=.7, hi=4.2):
     return out
 
 
+def shell(L, b, most=.16):
+    """the walls of a lift car are often a second box close around the one with the diagonals -> the outer one, else the box itself"""
+    fr = Frame(b["deg"])
+    u0, u1, v0, v1 = fr.local(b["poly"])
+    A, B = fr.to(L[:, :2]), fr.to(L[:, 2:])
+    d = []
+    for i, lo, hi, at, side in ((0, u0, u1, v0, -1), (0, u0, u1, v1, 1), (1, v0, v1, u0, -1), (1, v0, v1, u1, 1)):      # i: along the side
+        m = (np.abs(A[:, 1 - i] - B[:, 1 - i]) < .004) & (np.minimum(A[:, i], B[:, i]) < lo + .1 * (hi - lo)) & (np.maximum(A[:, i], B[:, i]) > hi - .1 * (hi - lo))
+        e = (A[m, 1 - i] - at) * side
+        d.append(float(min(e[(e > .01) & (e < most)], default=0)))
+    on = [x for x in d if x]
+    return fr.box(u0 - d[2], u1 + d[3], v0 - d[0], v1 + d[1]) if len(on) >= 3 and max(on) - min(on) < .03 else b["poly"]
+
+
 def flights(L, lo=.235, hi=.345, wide=(.7, 3.6), least=4):
     """equally spaced equal lines: [dict(deg (direction of the steps), u0, u1, v (positions), going)]"""
     n = length(L)

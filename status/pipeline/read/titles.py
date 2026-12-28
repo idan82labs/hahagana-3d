@@ -20,7 +20,7 @@ _KIND = [
                r"(?:חישובי?|תרשי(?:ם|מי))\s+ה?שטחים|מצב\s+(?:ה)?קיים(?!.*(?:מוצע|חדש))|בטיחות|(?:תו?כנית|מערך)\s+(?:ה)?(?:ניקוז|תנועה)|תנועה\s+וחני|מדידה|"
                r"\barea\s+(?:calculations?|diagrams?)\b|\bexisting\s+(?:conditions?|state|situation|(?:\w+\s+){0,3}plans?)\b(?!.*\b(?:proposed|new)\b)|\bfire\s+(?:safety|protection)\b|\bdrainage\b|"
                r"\btraffic\b|\bsurvey\b|(?<!parking )\bstructure\s+plan\b"),
-    ("ignore", r"רשימת|טבלת|area schedule|מקרא|\bפרט(?:י|ים)?\b|\bdetails?\b|\bschedule\b|\blegend\b|general notes|drawing list|\bcover\b|תוכן עניינים"),
+    ("ignore", r"רשימ(?:ת|ות)|טבל(?:ת|אות)|area schedule|מקרא|\bפרט(?:י|ים)?\b|\bdetails?\b|\bschedules?\b|\blegend\b|general notes|drawing list|\bcover\b|תוכן עניינים"),
     ("ignore", _VIEW + "|" + _LOOK),
     ("section", r"\bחת(?:ך|כים)\b|\bsections?\b|\bschnitt\b|\bcoupe\b"),
     ("elevation", r"\bחזי(?:ת|תות)\b(?!\s+מסחרית)|\belevations?\b|\bfa[cç]ades?\b|\bansicht\b"),
@@ -81,7 +81,7 @@ def floors(s):
 
     Numbers as printed: 0 ground floor, -1 first basement. 'First floor' stays 1; whether that is the ground floor is
     settled when all sheets are known."""
-    t = " " + re.sub(r"\s+", " ", re.sub(r"[!|¦](?=\s*\d)", " ", s)) + " "
+    t = " " + re.sub(r"\s+", " ", re.sub(r"[!|¦](?=\s*\d)|(?<![\d.])1\s*[:/]\s*\d{2,4}(?!\d)", " ", s)) + " "      # (the scale beside it is no number of a floor)
     t = re.sub(r"(קומה )חני(?=י?ה )", r"\1שני", t)          # (a parking storey is "קומת חנייה"; drawn letters: the first stroke of the letter was lost)
     t = re.sub(r"(?<![\u05d0-\u05ea])([יט])[\"״]([א-ט])(?![\u05d0-\u05ea])", r"\1\2", t)      # י"א -> יא
     low = t.lower()
@@ -166,7 +166,7 @@ _ORDINARY = re.compile(r"תו?כנית\s+(?:ה)?קומ|floor\s+plan|plan\s+(?:of
 
 
 _ROOM = re.compile(r"\brooms?\b|\brm\b|closet|shaft|panel|cabinet|equip|storage|(?<![\u05d0-\u05ea])(?:חדר(?:י)?|ארון|ארונות|פיר(?:י)?|נישת|נישה|גומחת|לוח|מחסן|קיר|דלת|פתח)(?![\u05d0-\u05ea])", re.I)
-_SHEET = re.compile(_VIEW + r"|תו?כני(?:ת|ות)|גיליון|\bplans?\b|\bdrawings?\b|\bschedules?\b|רשימת|\blayout\b", re.I)
+_SHEET = re.compile(_VIEW + r"|תו?כני(?:ת|ות)|גיליון|\bplans?\b|\bdrawings?\b|\bschedules?\b|רשימ(?:ת|ות)|\blayout\b", re.I)
 
 
 def beside(s):
@@ -195,6 +195,7 @@ def titles(D, name="", outline=""):
             why = [f"height {rel:.1f} x the usual text"]
             bad = k == "section" and not _SECTION.search(s) or _LABEL.search(s) and not _ORDINARY.search(s)
             bad = bad or k == "ignore" and not _SHEET.search(s) and (rel < 1.5 or _ROOM.search(s) is not None)      # electrical closet
+            bad = bad or not f and rel < 1.3 and re.match(r"\s*\d{1,2}\s*[.)]\s+\S", s) is not None      # a numbered note: "3. do not measure in the plan"
             if _NAMES.search(s) and not bad:
                 score += 1.2 if len(s) < 46 else .4
                 why.append("names the drawing")

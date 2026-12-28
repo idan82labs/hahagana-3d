@@ -18,7 +18,7 @@ KINDS = [
     ("shaft", r"פיר\b|פירים|shaft|\bduct|riser|\bפיר "),
     ("lobby", r"לובי|מבואה|מבואת|כניסה|lobby|entrance|foyer|vestibule|reception hall|atrium|אטריום"),
     ("corridor", r"מסדרון|פרוזדור|מעבר|corridor|hallway|\bhall\b|passage|circulation|aisle|flur"),
-    ("retail", r"חנות|מסחר|קפה|מסעדה|shop\b|retail|store ?front|cafe|café|restaurant|showroom|commercial|אולם תצוגה"),
+    ("retail", r"חנות|מסחר|קפה|ביסטרו|מסעדה|bistro|shop\b|retail|store ?front|cafe|café|restaurant|showroom|commercial|אולם תצוגה"),
     ("parking", r"חניון|חניה|חנייה|parking|garage|רמפה|ramp"),
     ("utility", r"טכני|חשמל|תקשורת|מחסן|אשפה|גנרטור|שנאי|משאבות|מים\b|ארון|ארונות|ניקיון|מיזוג|מכונות|technical|electric|\belec|mechanic|\bmech|plant ?(room|area)|מערכות|storage|\bstore\b|\bstorage|janitor|cleaner|refuse|garbage|trash|comm(s|unication)|server|\bit room|telecom|pump|generator|transformer|closet|cupboard|boh\b|מאגר|פינוי|אספקה|service|מלתח|locker|changing|אופני|bicycle|\bbikes?\b|machine"),
     ("kitchen", r"מטבח|מטבחון|kitchen|pantry|tea ?point"),

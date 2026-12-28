@@ -106,15 +106,28 @@ def at_doors(sheet, G, reach=.22):
     return float((distance(points(D), G) < reach).mean())
 
 
+def rim(sheet, G):
+    """the pens that draw most of the outline of this material: {look: its lines}"""
+    return {q: m for q, (own, cover, m, on) in pens(sheet, G, box(*G.bounds).buffer(.5, join_style=2)).items() if own > .08 and cover > .6 and len(q) < 3}
+
+
+def same_pen(sheet, G, q):
+    """the doors hang in walls of another filling: is the outline of this material drawn by the pen that draws those walls too? q: share of the doors at the material itself"""
+    from shapely import distance, linestrings, points
+    D = swings(sheet)
+    return any((distance(points(D), unary_union(linestrings(sheet.lines[m].reshape(-1, 2, 2)))) < .1).mean() > max(.4, q + .2) for m in rim(sheet, G).values())
+
+
 def of_fills(sheet, least=3.0):
     """-> (material, [dict(style, area, run, share, use)]) of the fills that look like walls"""
     by = {}
     kinds = [hatched(sheet, f) if f.get("hatch") and sheet.role[f["style"]] not in ("wall", "column") else "wall" for f in sheet.fills]
-    seen = {(f["style"], round(a / 3), round(d, 2)) for f, k in zip(sheet.fills, kinds) if k == "wall" for a, d in f.get("strokes") or []}
+    look = lambda f: {(f["style"], round(a % 90 / 3) % 30, round(d, 2)) for a, d in f.get("strokes") or []}      # (a net has two directions, an area bears the name of one)
+    seen = set().union(*(look(f) for f, k in zip(sheet.fills, kinds) if k == "wall"))
     for f, k in zip(sheet.fills, kinds):
         if k == "lines":
             sheet.more_lines += [(e, f["style"]) for p in polys(f["poly"]) for e in long_edges(p)]
-        elif k is None and (f["poly"].area < .5 or 2 * f["poly"].area < .4 * f["poly"].length) and any((f["style"], round(a / 3), round(d, 2)) in seen for a, d in f["strokes"]):
+        elif k is None and (f["poly"].area < .5 or 2 * f["poly"].area < .4 * f["poly"].length) and look(f) & seen:
             k = "wall"                                              # a stub too small for its hatch, a thin wall: the same strokes as in the walls
         if k == "wall":
             by.setdefault((f["style"], bool(f.get("hatch"))), []).append(f)      # (a plot in black only: hatches and solid fills have one style)
@@ -153,23 +166,51 @@ def of_fills(sheet, least=3.0):
     for r in rows if use and not named else ():
         if not r["use"] and r["role"] is None and r["share"] > .9 and r["run"] > .5 * use[0]["run"]:
             q, q1 = (at_doors(sheet, unary_union([u["geom"] for u in U])) for U in (use, [*use, r]))
-            if q is not None and q1 > max(.3, q + .2):
+            if q is not None and q1 > max(.3, q + .2) or set(rim(sheet, r["geom"])) & set(rim(sheet, unary_union([u["geom"] for u in use]))):      # or one pen draws the outline of both
                 r["use"] = True
                 use.insert(0 if r["run"] > use[0]["run"] else len(use), r)
     if not use or sum(r["run"] for r in use) < 12:
         return EMPTY, rows
     q = at_doors(sheet, unary_union([r["geom"] for r in use]))
-    if q is not None and q < .3:                                  # bars of the title block, zones, a scale bar: doors hang in walls
+    if q is not None and q < .3 and not same_pen(sheet, unary_union([r["geom"] for r in use]), q):      # bars of the title block, zones, a scale bar: doors hang in walls
         for r in use:
             r["use"] = False
         return EMPTY, rows
     M = closed(unary_union([r["geom"] for r in use]), .0015)
     # dark spots of other styles that stand like columns (solid, compact, .15 .. 1.6 m) count as well
     more = [p for r in rows if not r["use"] and r["dark"] > .5 * use[0]["dark"] for p in polys(r["geom"]) if compact(p)]
+    more += [g for g in hollow(sheet, M) if not any(p.intersection(g).area > .5 * p.area for p in more)]
     if more and len(more) < 200:
         M = closed(unary_union([M, *more]), .0015)
         sheet.posts = more
-    return M, rows
+    return faced(sheet, M), rows
+
+
+def faced(sheet, M):
+    """a stone facing, plaster or boards before the hatched core of a wall: where the pen of the walls draws one outline around both, the wall is all that is inside"""
+    from shapely import linestrings
+    from shapely.ops import polygonize
+    R = rim(sheet, M) if len(sheet.lines) else {}
+    if not R:
+        return M
+    L = sheet.lines[np.any(list(R.values()), axis=0)].reshape(-1, 2, 2)
+    more = [q for q in polygonize(unary_union(linestrings(L))) if .7 * q.area < q.intersection(M).area < .995 * q.area]
+    return closed(unary_union([M, *more]), .0015) if more else M
+
+
+def hollow(sheet, M):
+    """columns drawn as boxes and circles of their own among filled walls: outlines of the pen of the walls or a heavier one, around another pattern than theirs"""
+    R = rim(sheet, M) if len(sheet.lines) else {}
+    w = .95 * min((q[0] for q in R), default=0)
+    if w <= 0:
+        return []
+    ok = np.array([sheet.role[k] not in NOT_WALL and not sheet.dash[k] and (sheet.styles[k].get("width") or 0) >= w for k in sheet.ls], bool)
+    P, held = posts(sheet.lines[ok], M)
+    # (what the pen of the walls draws and their hatch fills is a short piece of wall; a heavier pen draws the column over the hatch)
+    fat = np.array([sheet.styles[k].get("width") or 0 for k in sheet.ls[ok]]) > 1.25 * w
+    heavy = unary_union([g for i, j, g in rings(sheet.lines[ok]) if fat[i]] or [EMPTY]).buffer(.005)
+    free = lambda g: heavy.contains(g) or g.intersection(M).area < .5 * g.area
+    return [g for g in pillars(sheet, [q[2] for q in P if free(q[2])], held, w) if free(g)]
 
 
 def long_edges(p):
@@ -331,7 +372,9 @@ def of_lines(sheet, M=EMPTY, use=None, skip=None):
             return EMPTY, []
         best = max(pens.values(), key=lambda v: v[0])[0]
         top = max((q for q in pens if pens[q][0] >= .35 * best), key=lambda q: (q[0], pens[q][0]))
-        ok = np.any([m for q, (s, m) in pens.items() if q == top or q[0] >= top[0] * .95 and s > .15 * pens[top][0]], axis=0)
+        zone = box(L[:, [0, 2]].min() - 1, L[:, [1, 3]].min() - 1, L[:, [0, 2]].max() + 1, L[:, [1, 3]].max() + 1)
+        light = lambda q, m: sheet.source == "vector" and .5 * top[0] < q[0] < .95 * top[0] and q[1] == top[1] and paired(sheet, (0, 0, m, np.zeros(len(L))), zone, EMPTY)      # partitions in a thinner pen that draws nothing else
+        ok = np.any([m for q, (s, m) in pens.items() if q == top or q[0] >= top[0] * .95 and s > .15 * pens[top][0] or light(q, m)], axis=0)
     E = L[ok]
     if not len(E):
         return EMPTY, []
@@ -339,7 +382,7 @@ def of_lines(sheet, M=EMPTY, use=None, skip=None):
     turn = [((x, y), r) for x, y, r, a0, a1 in sheet.arcs if .4 < r < 1.5 and 50 < a1 - a0 < 130]
     G = network(E, M, layered, every, turn)
     P, held = posts(E, G)
-    K = pillars(sheet, [g for _, _, g in P], held) if len(P) < 300 else []
+    K = pillars(sheet, [g for _, _, g in P], held, .6 * top[0] if not layered and sheet.source == "vector" else 0.0) if len(P) < 300 else []
     left_ = np.ones(len(E), bool)
     for i, j, g in P:
         left_[i:j] = not any(g is k for k in K)
@@ -375,7 +418,7 @@ def pens(sheet, M, zone):
         m = inside & np.isin(sheet.ls, ks) & ~sheet.dimline
         out[q] = (float(on[m].sum() / max(1e-6, n[m].sum())), float(on[m].sum() / max(1e-6, M.length)), m, on)
         if any(sheet.role[k] == "wall" for k in ks):
-            sheet.wall_looks.add(q)
+            sheet.wall_looks = getattr(sheet, "wall_looks", set()) | {q}
     return out
 
 
@@ -680,15 +723,16 @@ def axes(sheet, least=6.0):
     return out
 
 
-def pillars(sheet, boxes, held=()):
-    """which hollow boxes and circles are columns: they repeat, stand in rows, at the crossings of the axes, with a cross inside; fixtures and grid bubbles do not"""
+def pillars(sheet, boxes, held=(), pen=0.0):
+    """which hollow boxes and circles are columns: they repeat, stand in rows, at the crossings of the axes, with a cross inside; fixtures and grid bubbles do not.
+    pen: circles of a thinner pen lie below the cut: seats of chairs, tables, trees"""
     X, L = [], sheet.lines
     for g in [*boxes, *held]:
         r = g.minimum_rotated_rectangle.exterior.coords
         a, b = sorted((math_dist(r[0], r[1]), math_dist(r[1], r[2])))
         X.append(dict(g=g, c=np.array(g.centroid.coords[0]), a=a, b=b, round=False, need=4 if any(g is h for h in held) else 2))
     for i, (x, y, r, a0, a1) in enumerate(sheet.arcs):
-        if a1 - a0 > 350 and .1 <= r <= .7 and sheet.role[sheet.as_[i]] not in NOT_WALL and not any(q["round"] and math_dist(q["c"], (x, y)) < .05 for q in X):
+        if a1 - a0 > 350 and .1 <= r <= .7 and sheet.role[sheet.as_[i]] not in NOT_WALL and (sheet.styles[sheet.as_[i]].get("width") or 0) >= pen and not any(q["round"] and math_dist(q["c"], (x, y)) < .05 for q in X):
             X.append(dict(g=Point(x, y).buffer(r, 24), c=np.array([x, y]), a=2 * r, b=2 * r, round=True, need=2))
     if not X:
         return []
@@ -706,7 +750,7 @@ def pillars(sheet, boxes, held=()):
         if len(L) and not fat.is_empty:                           # diagonals inside
             m = np.hypot(*((L[:, :2] + L[:, 2:]) / 2 - c).T) < .1 * q["b"] + .02
             d = L[m]
-            d = d[(length(d) > .7 * q["b"]) & (length(d) < 1.6 * q["b"])]
+            d = d[(length(d) > .7 * q["b"]) & (length(d) < (1.1 if q["round"] else 1.6) * q["b"])]      # (a cross that sticks out of a circle is the sign of a level)
             vote += 2 * (len({round(float(a) / 20) for a in angle180(d)}) >= 2) if len(d) >= 2 else 0
         if any(g.contains(Point(t["at"])) and len(t["s"].strip()) < 5 for t in sheet.texts):
             vote -= 5
@@ -830,7 +874,7 @@ def in_line(P, good, L, swings_=()):
                 continue
             share, k, vs = across(m, fr, a1, b0, v0, v1, .02)
             hang = [r for (u, v), r in H if v0 - .15 < v < v1 + .15 and min(abs(u - a1), abs(u - b0)) < .15]
-            if share > .8 and k > 1 and max(vs) - min(vs) > .3 * (v1 - v0) or any(abs(r - g) < .2 for r in hang) or len(hang) > 1 and abs(sum(hang[:2]) - g) < .25:
+            if share > .8 and k > 1 and max(vs) - min(vs) > min(.045, .3 * (v1 - v0)) or any(abs(r - g) < .2 for r in hang) or len(hang) > 1 and abs(sum(hang[:2]) - g) < .25:
                 up[root(i)] = root(j)
     C = {}
     for i in up:

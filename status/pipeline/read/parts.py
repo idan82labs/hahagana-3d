@@ -110,10 +110,29 @@ def places(D):
 
 
 def several(D):
-    """has this drawing titles of two different drawings, both written as large as titles are?"""
+    """the titles of two different drawings, both written as large as titles are, on one: [text, text] or []"""
     T = [t for t in titles.titles(D) if t["text"] is not None and t["score"] > .8 and (t["floors"] or t["kind"] in ("section", "elevation", "site"))]
     T = [t for t in T if t["score"] > .6 * max(q["score"] for q in T)]
-    return len({(tuple(t["floors"]["floors"]) + (t["floors"]["role"],) if t["floors"] else (), t["kind"]) for t in T}) > 1
+    by = {}
+    for t in T:
+        by.setdefault((tuple(t["floors"]["floors"]) + (t["floors"]["role"],) if t["floors"] else (), t["kind"]), t["s"])
+    return list(by.values()) if len(by) > 1 else []
+
+
+def merged(D):
+    """was a second drawing lost in this one? Titles of two that stand apart and not in the title block -> [text, text] or []"""
+    b = border(D).get("title block")
+    if not several(D):
+        return []
+    T = [t for t in titles.titles(D) if t["text"] is not None and t["score"] > .8 and (t["floors"] or t["kind"] in ("section", "elevation", "site")) and not (b and within(b, D.texts[t["text"]]["at"]))]
+    top = max((t["score"] for t in T), default=0)
+    key = lambda t: (tuple(t["floors"]["floors"]) + (t["floors"]["role"],) if t["floors"] else (), t["kind"])
+    at = lambda t: np.array(D.texts[t["text"]]["at"])
+    for t in T:
+        for q in T:
+            if t["score"] == top and q["score"] > .6 * top and key(q) != key(t) and np.abs(at(t) - at(q)).max() > .2 * reach(D.size):
+                return [t["s"], q["s"]]
+    return []
 
 
 def frames(L, w, h):
@@ -140,12 +159,12 @@ def occupied(D, L, cell):
         a = np.ptp(r, axis=0)
         if a[0] * a[1] < .5 * D.size[0] * D.size[1]:      # not the coloured paper
             cv2.polylines(im, [P(r)], True, 1)
-    if D.arcs:
-        A = np.array([a[:3] for a in D.arcs])
-        q = P(A[:, :2])
-        for (x, y), r in zip(q.tolist(), A[:, 2].tolist()):
-            if r < .3 * max(D.size):
-                cv2.circle(im, (x, y), max(1, int(r / cell)), 1)
+    for x, y, r, a0, a1 in (a[:5] for a in D.arcs):       # only the piece that is drawn: the circle of a flat arc reaches far into the next drawing
+        if r < 2 * cell:
+            cv2.circle(im, tuple(P((x, y)).tolist()), 1, 1)
+        elif r * math.radians(a1 - a0) < 2 * max(D.size):
+            t = np.radians(np.linspace(a0, a1, 3 + int(r * math.radians(a1 - a0) / cell / 2)))
+            cv2.polylines(im, [P(np.stack([x + r * np.cos(t), y + r * np.sin(t)], 1))], False, 1)
     m |= im > 0
     return m
 
