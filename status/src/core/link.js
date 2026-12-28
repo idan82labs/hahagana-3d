@@ -3,7 +3,7 @@
 function spawn(url, name) {
   return new Promise((ok, no) => {
     let w; try { w = new Worker(url, { type: 'module', name }); } catch (e) { return no(e); }
-    const t = setTimeout(() => fail(new Error('worker does not answer')), 15000), fail = e => { clearTimeout(t); w.terminate(); no(e); };
+    let left = 8, t = setTimeout(function tick() { if (--left) t = setTimeout(tick, 2000); else fail(new Error('worker does not answer')); }, 2000); const fail = e => { clearTimeout(t); w.terminate(); no(e); }; // steps: a page that was held up is not to take an answer that waits for a missing one
     w.onerror = e => fail(new Error(e.message || 'worker failed')); w.onmessage = () => { clearTimeout(t); ok(w); }; w.postMessage({ op: 'hello' });
   });
 }

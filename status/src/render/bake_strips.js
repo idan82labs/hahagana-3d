@@ -21,8 +21,9 @@ export function serve(post) {
   };
 }
 
+/** 30 seconds for an answer, counted in steps of two: a page that was put away, or held up by a long piece of work, finds its timer over before it gets to the answer that has been there for long */
 const ask = (w, m, give = []) => new Promise((ok, no) => {
-  const t = setTimeout(() => no(new Error('worker does not answer')), 30000), end = (f, v) => { clearTimeout(t); f(v); }; w.onmessage = ({ data: r }) => (r.error ? end(no, new Error(r.error)) : end(ok, r)); w.onerror = e => end(no, new Error(e.message || 'worker failed')); w.postMessage(m, give);
+  let left = 15, t = setTimeout(function tick() { if (--left) t = setTimeout(tick, 2000); else no(new Error('worker does not answer')); }, 2000); const end = (f, v) => { clearTimeout(t); f(v); }; w.onmessage = ({ data: r }) => (r.error ? end(no, new Error(r.error)) : end(ok, r)); w.onerror = e => end(no, new Error(e.message || 'worker failed')); w.postMessage(m, give);
 });
 
 let ways = [async () => SELF, async () => URL.createObjectURL(new Blob([await fetch(SELF).then(r => r.text())], { type: 'text/javascript' }))];

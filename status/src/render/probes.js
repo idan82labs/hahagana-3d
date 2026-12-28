@@ -48,7 +48,7 @@ export function createProbes(ctx, U, table, sent, usual, plan_) {
   async function bring(slot, l) {
     const ok = () => !slot || want === l, q = slots[slot], id = plan(l); if (q.level === l) return; if (!id) return; if (q.id === id) { show(slot, l); return; } // another storey with the same plan
     if (!ctx.deterministic && !(await calm(ok))) return; const n = sizes[id], put = renderer.state, cut = new Uint8Array(PIECE + 1024), t = await assets.jsonOpt(`${BASE}probes/${id}.json`); if (!t || !ok()) return; U.uProbeSet.value[slot * 4] = -1; q.level = -1; q.id = null; q.list = [];
-    const done = await loader.strips(id, 'A', SHEET, async (y, rows, px) => {
+    let done = null; for (let tries = 0; tries < 3 && done === null && ok(); tries++) done = await loader.strips(id, 'A', SHEET, async (y, rows, px) => { // null: it did not work, the line was gone or the page was put away
       // each piece by itself: cut out of the sheet with UNPACK_ROW_LENGTH, Safari hands over the whole width of the sheet for each of them, 7 MB for a storey, 5 of them in one picture
       for (let i = 0; i < n; i++) for (let level = 0; level < LEVELS; level++) { const s = 256 >> level, [image, x, y0] = home(i, level, n), a = Math.max(y, y0), b = Math.min(y + rows, y0 + s); if (b <= a) continue; const step = Math.max(1, Math.floor(PIECE / s / 4)); for (let e = a; e < b; e += step) { // as many per picture as core/brake.js lets through
           const o = (image * rows * SHEET + (e - y) * SHEET + x) * 4, h = Math.min(step, b - e), w = flow.room(s * h * 4); if (w) await w; if (!ok()) return; for (let r = 0; r < h; r++) cut.set(px.subarray(o + r * SHEET * 4, o + (r * SHEET + s) * 4), r * s * 4);
