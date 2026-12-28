@@ -74,7 +74,17 @@ def _picture(page, D, f, k):
     x, y = D.origin
     H = page.rect.height
     clip = pymupdf.Rect(x, H - y - D.size[1], x + D.size[0], H - y)
-    page.get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip, alpha=False).save(f)
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip & page.rect, alpha=False)
+    if clip in page.rect:
+        return pix.save(f)
+    # a drawing whose margin goes over the edge of the paper: white there, or the picture would lie beside its lines
+    import cv2
+    out = np.full((round(clip.height * k), round(clip.width * k), 3), 255, np.uint8)
+    im = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, -1)[:, :, 2::-1]
+    a, b = max(0, pix.y - round(clip.y0 * k)), max(0, pix.x - round(clip.x0 * k))
+    im = im[:out.shape[0] - a, :out.shape[1] - b]
+    out[a:a + im.shape[0], b:b + im.shape[1]] = im
+    cv2.imwrite(str(f), out)
 
 
 def _dash(s):

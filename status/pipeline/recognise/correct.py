@@ -11,7 +11,7 @@ from shapely.geometry import LineString, Point, Polygon
 from geom import left, polys, rect, unit
 
 NEAR = .5
-OPS = {"wall": ("a", "b"), "remove": ("what", "at"), "set": ("what", "at", "value"), "door": ("at",), "scale": ("sheet", "per_m"), "shift": (), "accept": ()}
+OPS = {"wall": ("a", "b"), "remove": ("what", "at"), "set": ("what", "at", "value"), "door": ("at",), "scale": ("sheet", "per_m"), "shift": (), "accept": (), "windows": ()}
 KINDS = {"wall": "walls", "door": "doors", "room": "rooms", "solid": "solids", "column": "solids", "stairs": "stairs", "stair": "stairs", "elevator": "elevators", "lift": "elevators", "window": "facade", "facade": "facade", "fixture": "fixtures"}
 
 
@@ -85,7 +85,7 @@ def nearest(plan, what, at):
 def edits(items, plan, pose):
     """items that change the drawing -> what floor.Floor needs (sheet metres), and a list of answers [(number, what was done)]"""
     inv = lambda p: ((np.asarray(p, float) - pose.t) @ pose.R) / pose.k
-    e = dict(add=[], drop=[], no_door=[], door=[], no_stair=[], no_lift=[])
+    e = dict(add=[], drop=[], no_door=[], door=[], no_stair=[], no_lift=[], windows=[])
     done = []
     for q in items:
         op, n = q["op"], q["n"]
@@ -93,6 +93,9 @@ def edits(items, plan, pose):
             t = float(q.get("t") or .1)
             e["add"].append(dict(a=inv(q["a"]), b=inv(q["b"]), t=t / pose.k, kind=q.get("kind")))
             done.append((n, f"wall {q['a']} - {q['b']} added"))
+        elif op == "windows":
+            e["windows"].append(True)
+            done.append((n, "what stands in the outer wall and leads into the air is a window"))
         elif op == "door":
             e["door"].append(dict(at=inv(q["at"]), w=float(q.get("w") or .9) / pose.k, kind=q.get("kind") or "single", hinge=q.get("hinge") or "left", swing=q.get("swing") or "in"))
             done.append((n, f"door at {q['at']} added"))

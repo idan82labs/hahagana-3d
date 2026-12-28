@@ -46,9 +46,10 @@ def read(path, default):
 
 def one(job):
     """recognise one sheet (runs in a process of its own)"""
-    path, turn, per_m, edit = job
+    path, turn, per_m, upper, edit = job
     t = time.time()
     f = Floor(Sheet(path, turn=turn, per_m=per_m))
+    f.upper = upper
     under = (edit or {}).get("under")
     if edit:
         f.edit.update({k: v for k, v in edit.items() if k != "under"})
@@ -127,7 +128,8 @@ def plan_stage(only=None, say=print):
     if not use:
         print(f"no plan with a known scale among {len(S['sheets'])} sheets: corrections.json: " + '{"op": "scale", "sheet": "…", "per_m": …}')
         return 3
-    jobs = {lv: (str(ROOT / s["draw"]), s.get("turn") or 0, k, None) for lv, (s, k) in use.items()}
+    first = max(units.order("L00"), min(map(units.order, use)))                    # the lowest storey that is drawn, if the entrance floor is not
+    jobs = {lv: (str(ROOT / s["draw"]), s.get("turn") or 0, k, units.order(lv) > first, None) for lv, (s, k) in use.items()}
     F = dict(zip(jobs, many(list(jobs.values()))))
     lost = [(lv, use[lv][0], *f.lost) for lv, f in F.items() if getattr(f, "lost", None)]
     if lost:
@@ -142,7 +144,7 @@ def plan_stage(only=None, say=print):
     # what goes through the building and is missing on one storey is looked for again there
     more, odd = floors.through(F, P, role)
     if more:
-        for lv, f in zip(more, many([(*jobs[lv][:3], h) for lv, h in more.items()])):
+        for lv, f in zip(more, many([(*jobs[lv][:4], h) for lv, h in more.items()])):
             if not getattr(f, "lost", None):
                 n = [len(h) for h in more[lv].values()]
                 say(f"  {lv} again: {n[0]} lifts, {n[1]} flights of stairs, {n[2]} columns that other storeys show at places where this one has walls")
@@ -164,7 +166,7 @@ def plan_stage(only=None, say=print):
         if role[lv] == "roof" and low:
             q = pose[max(low, key=units.order)](np.asarray(F[max(low, key=units.order)].outline.exterior.coords)[:-1])
             roofs[lv] = ((q - pose[lv].t) @ pose[lv].R) / pose[lv].k
-    for lv, f in zip(roofs, many([(*jobs[lv][:3], {"under": q}) for lv, q in roofs.items()])):
+    for lv, f in zip(roofs, many([(*jobs[lv][:4], {"under": q}) for lv, q in roofs.items()])):
         if getattr(f, "lost", None):
             asks.append(dict(level=lv, what=f"the roof on {use[lv][0]['sheet']} could not be read: {f.lost[0]}", assumed="taken as a storey like the others", sure=.3, weight=3, answer="a clearer drawing of the roof in input/"))
         else:
@@ -214,7 +216,7 @@ def plan_stage(only=None, say=print):
         redo = e and any(e.values())
         again.append((src, name, app, mine, redo))
         if redo:
-            jobs2.append((*jobs[src][:3], {**e, "under": roofs[src]} if src in roofs else {**e, **more.get(src, none)}))
+            jobs2.append((*jobs[src][:4], {**e, "under": roofs[src]} if src in roofs else {**e, **more.get(src, none)}))
     R2 = iter(many(jobs2)) if jobs2 else iter(())
     keepers = {}
     for src, name, app, mine, redo in again:
@@ -243,8 +245,10 @@ def plan_stage(only=None, say=print):
                                     "origin_local_EN": [0, 0], "local_EN_origin": {"lat": lat, "lon": lon}, "plan_pixels": {"raster": "none", "base_page": None, "origin_px": [0, 0], "m_per_px": 0.01}, "three_world": "X=x, Y=z, Z=-y"}, True)
     for lv, s in no_scale:
         asks.append(dict(level=lv, what=f"{s['sheet']} has no scale, it was left out", assumed=None, sure=0, weight=9, answer=f'corrections.json: {{"level": "*", "op": "scale", "sheet": "{s["sheet"]}", "per_m": …}}'))
+    lines = lambda lv: pose[keepers[lv][2]](keepers[lv][1].sh.lines.reshape(-1, 2)).reshape(-1, 4)
+    short = floors.cut_short(plans, {lv: (lambda lv=lv: lines(lv)) for lv in plans}, {lv: role[keepers[lv][2]] for lv in plans})
     rep = dict(ref=ref, turned=turned, bearing=bearing, north=bool(north or place.get("fixed")), align={k: v for k, v in info.items()}, asks=asks, bad=bad, done=done,
-               floors={lv: dict(asks=[{**a, "at": None if a["at"] is None else [round(float(v), 2) for v in pose[keepers[lv][2]](a["at"])]} for a in keepers[lv][1].asks + getattr(keepers[lv][0], "asks", [])], time=keepers[lv][1].time, facts=facts(keepers[lv][1])) for lv in plans}, accepted=sorted({q["level"] for q in items if q["op"] == "accept"}), seconds=round(time.time() - t0, 1))
+               floors={lv: dict(asks=[{**a, "at": None if a["at"] is None else [round(float(v), 2) for v in pose[keepers[lv][2]](a["at"])]} for a in keepers[lv][1].asks + getattr(keepers[lv][0], "asks", [])], time=keepers[lv][1].time, facts={**facts(keepers[lv][1]), "short": short.get(lv, [])}) for lv in plans}, accepted=sorted({q["level"] for q in items if q["op"] == "accept"}), seconds=round(time.time() - t0, 1))
     dump(WORK / "recognise.json", rep, True)
     say(f"{len(plans)} plans, {len(O)} offices, {time.time() - t0:.0f} s")
     return 0

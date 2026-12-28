@@ -73,11 +73,11 @@ def number(s):
 
 
 SIZE = re.compile(r"^\D{0,2}(\d{2,4})\s*[/xX×*]\s*(\d{2,4})\D{0,3}$")
-SILL = re.compile(r"(?:אדן|א\.? ?ח|סף|sill|s\.?h\.?|brh|u\.?k\.?)\s*[=:.+]?\s*(\d+(?:[.,]\d+)?)", re.I)
+SILL = re.compile(r"(?:אדן|א\.? ?ח|סף|(?<![א-ת])ס(?=\s*=)|sill|s\.?h\.?|brh|u\.?k\.?)\s*[=:.+]?\s*(\d+(?:[.,]\d+)?)", re.I)
 LEVEL = re.compile(r"^[+\-±]\s*\d+[.,]\d+")
 WAY = [(1, re.compile(r"^(עלי+ה|עולה|למעלה|up)\b", re.I)), (-1, re.compile(r"^(ירידה|יורד|למטה|dn|down)\b", re.I))]
 TAG = re.compile(r"^(?:\d{1,2}[.\-]\d{2}[A-Za-z]?|[A-Za-zא-ת]{1,2}[-.]?\d{1,3}(?:[.\-]\d{1,2})?|\d{1,3}[A-Za-zא-ת]?)$")
-STEPS = re.compile(r"(\d{1,2})\s*[xX×*]\s*(\d{1,3}(?:[.,]\d+)?)\s*[/xX×]\s*(\d{2,3}(?:[.,]\d+)?)")
+STEPS = re.compile(r"(\d{1,2})\s*(?:[xX×*]|רומים|רום|שלחים|מדרגות|risers?|steps?|R\b)\s*(?:של|of|@|[-:])?\s*(\d{1,3}(?:[.,]\d+)?)\s*[/xX×]\s*(\d{2,3}(?:[.,]\d+)?)", re.I)
 
 
 def metres(v):

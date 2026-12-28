@@ -149,6 +149,13 @@ def of_fills(sheet, least=3.0):
             r["use"] = r["beside"] < .6
         if r["use"]:
             use.append(r)
+    # pale walls (blocks) beside dark ones (concrete, a hatch): all of them strips, and the doors hang in them
+    for r in rows if use and not named else ():
+        if not r["use"] and r["role"] is None and r["share"] > .9 and r["run"] > .5 * use[0]["run"]:
+            q, q1 = (at_doors(sheet, unary_union([u["geom"] for u in U])) for U in (use, [*use, r]))
+            if q is not None and q1 > max(.3, q + .2):
+                r["use"] = True
+                use.insert(0 if r["run"] > use[0]["run"] else len(use), r)
     if not use or sum(r["run"] for r in use) < 12:
         return EMPTY, rows
     q = at_doors(sheet, unary_union([r["geom"] for r in use]))
@@ -398,11 +405,13 @@ def gaps_in_line(S, more=.03, least=.16):
             if a is not b and a["t"] > least and abs(a["deg"] - b["deg"]) < .01 and max(abs(a["v0"] - b["v0"]), abs(a["v1"] - b["v1"])) < .04 and .2 < b["f0"] - a["f1"] < 9]
 
 
-def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None):
+def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None, cars=(), steps=()):
     """walls without a filling in a drawing whose other walls are filled -> (white partitions, thin partitions: glass, boards; both as polygons).
     Two parallel lines of one pen; a white wall begins at a wall, a thin one has a wall, a door or another one at both ends.
     M: the filled walls, S: their straight pieces, skip: areas of stairs and lifts, dots: mullions, fronts: glass fronts at which a partition may end,
-    look: function that finds the fronts, for drawings with one pen for walls and fronts"""
+    look: function that finds the fronts: all of them for drawings with one pen for walls and fronts, look(True) only those with nothing before them,
+    cars: of lifts; thin strips before them are the leaves of their doors, what touches them is the air in the shaft,
+    steps: flights of stairs; beside a flight stands a wall, between two of them is the well"""
     from shapely import STRtree
     if not len(sheet.lines) or M.is_empty:
         return EMPTY, []
@@ -416,9 +425,12 @@ def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None):
         use |= more
         if more and look is not None and not len(fronts):
             fronts = look()
+        hang = .24 if len(fronts) else .16
     else:
         w0, tone = min(q[0] for q in wall), np.mean([rgb(q[1]) for q in wall], 0)
         use = {q for q in P if len(q) < 3 and (q in wall or np.abs(rgb(q[1]) - tone).max() < .25 and q[0] >= .42 * w0)}
+        hang = .24 if len(fronts) else .16
+        fronts = look(True) if look is not None and not len(fronts) else fronts
     use |= sheet.wall_looks & set(P)
     n = length(sheet.lines)
     leafs, tips = [], []
@@ -430,21 +442,24 @@ def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None):
                 tips.append((cx + r * np.cos(q), cy + r * np.sin(q)))
                 leafs.append(LineString([(cx, cy), tips[-1]]).buffer(.075, cap_style=2))
     bad = unary_union(gaps_in_line(S) + leafs + ([skip] if skip is not None else []))
+    stair = unary_union([mitre(f, .35) for f in steps]) if len(steps) else EMPTY
     rows = []
     for q, (own, cover, m, on) in P.items():
         m = m & (on < .8 * n)
         if n[m].sum() < 2 or m.sum() > 3000:
             continue
         for p in polys(multi(faces(sheet.lines[m], zone, .36 if q in use else .13, M))):
-            if p.area < .0045 or p.intersection(bad).area > .5 * p.area:
-                continue
             h = p.length / 4
             w = h - max(0.0, h * h - p.area) ** .5
-            if w >= .015:
+            by = [f for f in steps if f.distance(p) < .05] if w > .1 else ()
+            if p.area < .0045 or p.intersection(bad if len(by) != 1 or p.intersection(by[0]).area > .05 * p.area else bad.difference(stair)).area > .5 * p.area:
+                continue
+            if w >= .015 and not any(p.length < c.length and p.within(c.buffer(.65)) and (w < .08 or p.exterior.intersection(c.buffer(.015)).length > .3 and p.area / w < .85 * (c.length / 2 - c.area ** .5)) for c in cars):
                 rows.append(dict(p=p, w=w, run=p.area / w, pen=q, main=q in use))
     if len(fronts):
         F = unary_union(list(fronts))
         rows = [r for r in rows if r["p"].intersection(F).area < .5 * r["p"].area]
+    rows = panes(rows)
     if not rows:
         return EMPTY, []
     # beside each other: glazing, shelves, counters; a strip along a wall: a lining, a cupboard, a sill
@@ -469,7 +484,7 @@ def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None):
             good.extend(hit)
             done = unary_union([done, *hit])
     base = grow(base)
-    glass = thin_ones([r for r in keep if not (r["main"] and r["w"] >= .05)], base, S, dots, np.array(tips).reshape(-1, 2), .24 if len(fronts) else .16)
+    glass = thin_ones([r for r in keep if not (r["main"] and r["w"] >= .05)], base, S, dots, np.array(tips).reshape(-1, 2), hang)
     if glass:
         base = grow(unary_union([base, *(body(t) for t in glass)]))
     # stretches between two doors stand alone: in line with a good one
@@ -485,6 +500,26 @@ def light(sheet, M, S, skip=None, dots=(), fronts=(), look=None):
         g = closed(unary_union([M, *(mitre(p, .001) for p in good)]), .03).difference(M)
         out = multi([p for p in polys(opened(g, .01)) if any(p.intersects(q) for q in good)])
     return out, glass
+
+
+def panes(rows):
+    """three lines close together, two thin strips of one pen and one width side by side with nothing else beside them: one partition (a board on either side, a pane between two beads)"""
+    from shapely import STRtree
+    I = [i for i, r in enumerate(rows) if r["w"] < .05 and r["run"] > .15]
+    if len(I) < 2:
+        return rows
+    tree = STRtree([r["p"] for r in rows])
+    by = {i: [j for j in tree.query(rows[i]["p"].buffer(.01)) if j != i and stacked(rows[i]["p"], rows[j]["p"])] for i in I}
+    gone, out = set(), []
+    for i in I:
+        if len(by[i]) != 1 or i in gone:
+            continue
+        j = by[i][0]
+        a, b = rows[i], rows[j]
+        if by.get(j) == [i] and a["pen"] == b["pen"] and abs(a["w"] - b["w"]) < .012 and a["w"] + b["w"] < .085 and abs(a["run"] - b["run"]) < .1 * a["run"]:
+            gone |= {i, j}
+            out.append(dict(a, p=max(polys(closed(unary_union([a["p"], b["p"]]), .003)), key=lambda g: g.area), w=a["w"] + b["w"]))
+    return [r for i, r in enumerate(rows) if i not in gone] + out
 
 
 def thin_ones(rows, base, S, dots, tips, beside=.16):

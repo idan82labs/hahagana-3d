@@ -9,6 +9,8 @@ import numpy as np
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
+from units import order
+
 j = lambda d: json.dumps(d, ensure_ascii=False)
 r1 = lambda p: [round(float(v), 1) for v in p]
 r2 = lambda p: [round(float(v), 2) for v in p]
@@ -113,7 +115,8 @@ def collect(B, S, rec, plans, lays, stack, checks, heights, roles):
     for lv, a in rec["align"].items():
         if lv in plans and a.get("n") is not None and (a["score"] < .35 or (a["error"] or 0) > .03 or a["n"] < 6):
             A.put(f"align {lv}", lv, f"does {lv} lie right over {a['ref']}? Their cores look alike by {100 * a['score']:.0f} %, {a['n']} wall faces lie {1000 * (a['error'] or 0):.0f} mm apart", None, None, "as in the picture of the storeys over each other", .3, j({"level": lv, "op": "shift", "by": [0.0, 0.0], "turn": 0}), 8)
-    steps(A, plans, stack, roles)
+    told = cannot_stand(A, plans, rec, roles, {q["sheet"]: q for q in S.get("sheets") or []})
+    steps(A, plans, stack, roles, told)
     for lv, P in plans.items():
         if lv not in (rec.get("accepted") or []) and senseless(A, lv, P, lays.get(lv) or {}, (rec["floors"].get(lv) or {}).get("facts") or {}, roles.get(lv)):
             continue                                              # one question instead of twenty about things that are not there
@@ -165,6 +168,72 @@ def senseless(A, lv, P, lay, f, role):
         A.put(f"picture {lv}", lv, f"{s.get('sheet')} ({lv}) is a picture, no drawing with lines: is what was found right? Compare it with the sheet", None, None, "nothing is built before that", .3,
               "best the PDF or DXF of the drawing program in input/; if the picture in the report is right: corrections.json " + j({"level": lv, "op": "accept"}), 8, stop=True)
     return bool(why)
+
+
+def into_the_air(P, low=None):
+    """doors in the outer wall with no balcony, terrace, stair or roof of the storey below behind them"""
+    O = Polygon(P["outline"]).buffer(0)
+    floor = [Polygon(r["poly"]).buffer(.3) for r in P["rooms"] if r["kind"] in OPEN or r["kind"].startswith("balcony") or r.get("open_air")] + [Polygon(t["poly"]).buffer(.5) for t in P["stairs"]]
+    floor += [Polygon(q).difference(O.buffer(.3)).buffer(.1) for q in ((P.get("slab") or {}).get("outer"), low and low["outline"]) if q]
+    out = []
+    for f in P["facade"]:
+        u = np.subtract(f["b"], f["a"]) / math.dist(f["a"], f["b"])
+        for d in f.get("doors", []):
+            q = Point(np.array(d["c"]) + .75 * np.array([u[1], -u[0]]))
+            if not O.contains(q) and not any(g.contains(q) for g in floor):
+                out.append(d)
+    return out
+
+
+def cannot_stand(A, plans, rec, roles, sheets={}):
+    """what no building can have, whatever its drawing looks like: doors into the air, lifts and stairs with a storey left out, a storey that ends where its own drawing
+    goes on. A person looks at it before anything is built; `accept` says that it is so. -> {(kind, storey)} of what is said here and not again below"""
+    ids, ok, told = sorted(plans, key=order), set(rec.get("accepted") or ()), set()
+    first = max(order("L00"), min(map(order, ids)))                # the entrance, or the lowest storey that is drawn
+    up = [lv for lv in ids if roles.get(lv) != "roof"]
+    yes = lambda lv: j({"level": lv, "op": "accept"})
+
+    def other(lv):
+        """a plan of something else, taken for a storey"""
+        q = sheets.get(plans[lv]["source"].get("sheet")) or {}
+        return f"; if '{q.get('title') or q['sheet']}' is no plan of this storey: building.json, \"sheets\": " + j([{"file": q.get("file"), "page": q.get("page"), "kind": "ignore"}]) if q.get("sure", 1) < .6 else ""
+    for low, lv in zip(ids[:-1], ids[1:]):
+        D = into_the_air(plans[lv], plans[low]) if lv in up and lv not in ok and order(lv) > first else ()
+        for d in D:
+            A.put("air", lv, f"a door in the outer wall of {lv} leads into the air, no balcony, terrace or stair lies behind it: is it a window?", d["c"], "{n} doors in the outer walls of {on} lead into the air, no balcony, terrace or stair lies behind them: are they windows?",
+                  "doors", .3, "corrections.json, a line for every storey. Windows: " + j({"level": lv, "op": "windows"}) + "; doors: " + yes(lv) + other(lv), 6, stop=len(D) > 2)
+    for key, name, get in (("elevators", "lift", lambda e: e["car"]), ("stairs", "stair", lambda t: t["poly"])):
+        spots = []                                                 # one entry for each lift: {storey: its place there}
+        for lv in ids:
+            for e in plans[lv][key]:
+                g = Polygon(get(e)).buffer(.3)
+                q = next((q for q in spots if lv not in q and any(g.intersection(h).area > .2 * min(g.area, h.area) for h in q.values())), None)
+                spots.append({lv: g}) if q is None else q.update({lv: g})
+        for lv in up:
+            told |= {(key, lv)} if lv in ok else set()
+            for q in spots if lv not in ok else ():
+                over, under = [i for i in q if order(i) > order(lv)], [i for i in q if order(i) < order(lv)]
+                # between two storeys that have it; a lift has to be reached from the entrance; a storey without any stair
+                if lv in q or not (over and under or over and key == "elevators" and order(lv) >= first or key == "stairs" and not plans[lv][key]):
+                    continue
+                told.add((key, lv))
+                A.put(f"gap {key}", lv, f"a {name} of {(over + under)[0]} is missing on {lv}: nobody gets on or off there. Where is it?", next(iter(q.values())).centroid.coords[0],
+                      "{on}: the " + name + "s that stand above or below are missing there, nobody gets on or off. Where are they?", "none", .1,
+                      f"a clearer drawing of the storey in input/, or in corrections.json the walls of its shaft: " + j({"level": lv, "op": "wall", "a": ["x", "y"], "b": ["x", "y"], "t": .2, "kind": "shaft"}) + "; if there is none: " + yes(lv) + other(lv), 9,
+                      f"it is on {', '.join(sorted(q, key=order))}", stop=True)
+    for lv in up:
+        told |= {("part", lv)} if lv in ok else set()
+        S = (((rec.get("floors") or {}).get(lv) or {}).get("facts") or {}).get("short") or [] if lv not in ok else []
+        for than in dict.fromkeys(q["than"] for q in S):
+            T = sorted((q for q in S if q["than"] == than and q["drawn"] > .5), key=lambda q: -q["share"])
+            if sum(q["share"] for q in T) > .05:
+                told.add(("part", lv))
+                for q in T:
+                    A.put(f"short {lv}", lv, f"{lv} ends {q['area']:.0f} m2 before {than} does, but its drawing goes on there: which outer wall was not found?", q["at"],
+                          f"{lv} is {100 * sum(q['share'] for q in T):.0f} % smaller than {than}, but its drawing goes on there: which outer walls were not found?", "the storey is smaller", .1,
+                          "corrections.json: the wall that is missing, " + j({"level": lv, "op": "wall", "a": q["a"], "b": q["b"], "t": q["t"], "kind": "ext_solid"}) + "; if the storey is smaller: " + yes(lv) + other(lv), 9 + 20 * q["share"], f"{q['area']:.0f} m2", stop=True)
+                break
+    return told
 
 
 def one_user(A, lv, P):
@@ -219,7 +288,7 @@ def storey(A, lv, P, lay, role):
             A.doubt(lv, "wall", f"{w['id']}, {math.dist(w['a'], w['b']):.1f} m, {100 * w['t']:.0f} cm", np.mean([w["a"], w["b"]], 0), w["sure"])
 
 
-def steps(A, plans, stack, roles):
+def steps(A, plans, stack, roles, told=()):
     for lv, P in plans.items():
         for t in P["stairs"]:
             at = np.mean(t["poly"], 0)
@@ -230,12 +299,12 @@ def steps(A, plans, stack, roles):
     up = [lv for lv in plans if roles.get(lv) != "roof"]
     none = [lv for lv in up if not plans[lv]["stairs"]]
     if len(up) > 1 or len(plans) > 1:
-        for lv in none:
+        for lv in [lv for lv in none if ("stairs", lv) not in told]:
             A.put("no stairs", lv, f"no stairs were found on {lv}: where are they?", None, "no stairs were found on {on}: where are they?", "none", .3, 'a clearer drawing of the storey in input/, or building.json "sheets" if this is not a floor plan', 5)
-    through(A, plans, stack, roles)
+    through(A, plans, stack, roles, told)
 
 
-def through(A, plans, stack, roles):
+def through(A, plans, stack, roles, told=()):
     """a lift, a stair, a column and the outer line go on from storey to storey: what stops is said, one question for a kind"""
     c = lambda o: np.array(o["c"]) if o.get("c") else np.mean(o["poly"], 0)
     get = {"lifts": lambda P: [(np.mean(e["car"], 0), Polygon(e["car"])) for e in P["elevators"]],
@@ -247,7 +316,7 @@ def through(A, plans, stack, roles):
     if n > 2 and not lifts:
         A.put("no lifts", up[0], f"no lift was found on any of the {n} storeys: is there one?", None, None, "none", .3, 'a clearer drawing in input/, or a line for the walls of its shaft: ' + j({"level": up[0], "op": "wall", "a": ["x", "y"], "b": ["x", "y"], "t": .2, "kind": "core"}), 4)
     for lv in up if lifts else []:
-        if lv not in lifts:
+        if lv not in lifts and ("elevators", lv) not in told:
             A.put("no lifts here", lv, f"no lift was found on {lv}, but on {', '.join(lifts)}: does it not stop here?", None, "no lifts were found on {on}, but on other storeys: do they not stop there?", "none", .3, 'nothing if it is so; otherwise a clearer drawing of the storey in input/', 5)
     for r in stack:                                               # not what ends below the roof
         if roles.get(r["b"]) == "roof":
@@ -257,7 +326,7 @@ def through(A, plans, stack, roles):
             O = Polygon(Q["outline"]).buffer(-.05)
             for k, name in (("lifts", "lift"), ("stairs", "stair"), ("columns", "column")):
                 X, Y = get[k](P), get[k](Q)
-                if not Y:
+                if not Y or (dict(lifts="elevators").get(k, k), b) in told:
                     continue                                      # none at all there: asked above, or a storey without columns
                 for p, g in X:
                     if any(math.dist(p, q) < .5 or h is not None and h.buffer(.3).contains(Point(p)) for q, h in Y) or where == "below" and not O.contains(Point(p)):
@@ -277,6 +346,8 @@ def through(A, plans, stack, roles):
         full = lambda P: Polygon(P["outline"]).buffer(0)
         air = lambda P: unary_union([Polygon(q["poly"]).buffer(.35) for q in P["rooms"] if q["kind"] in OPEN or q["kind"].startswith("balcony") or q.get("open_air")] or [Polygon()])
         for lack, A_, B_, S in ((r["b"], P, Q, r["a"]), (r["a"], Q, P, r["b"])):
+            if ("part", lack) in told:
+                continue
             for g in getattr(full(A_).difference(full(B_).union(air(B_))).buffer(-.6), "geoms", None) or [full(A_).difference(full(B_).union(air(B_))).buffer(-.6)]:
                 g = g.buffer(.6)
                 if g.area > 6:

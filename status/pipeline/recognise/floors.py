@@ -308,6 +308,51 @@ def stack(plans):
     return out
 
 
+def along(L, p, q, near=(-.15, .55)):
+    """share of the way p-q (outer face, the floor on its left) along which two lines or more run side by side: the faces of a wall, the panes of a window"""
+    if not len(L):
+        return 0.0
+    u, D = unit(q - p), L[:, 2:] - L[:, :2]
+    n = np.array([-u[1], u[0]])
+    v, s = ((L[:, :2] + L[:, 2:]) / 2 - p) @ n, np.sort(np.stack([(L[:, :2] - p) @ u, (L[:, 2:] - p) @ u], 1), 1)
+    m = (np.abs(D @ n) < .03 * np.hypot(*D.T) + 1e-6) & (v > near[0]) & (v < near[1])
+    v, s, x = v[m], s[m], np.arange(.05, math.dist(p, q), .1)
+    on = [v[(s[:, 0] < y + .02) & (s[:, 1] > y - .02)] for y in x]
+    return sum(len(w) > 1 and np.ptp(w) > .04 for w in on) / max(1, len(x))
+
+
+def cut_short(plans, lines, roles, least=4.0):
+    """parts of a storey that the next one lacks, and whether the drawing of that one goes on there: then a wall was not found. A terrace explains it, and so does paper that is empty.
+    lines {level: function -> the lines of its sheet in the frame of the building}. -> {level: [dict(than, area, share, at, drawn, a, b, t: the longest outer wall there)]}"""
+    out, ids = {}, [i for i in sorted(plans, key=order) if roles.get(i) != "roof"]
+    full = lambda P: Polygon(P["outline"]).buffer(0)
+    r2 = lambda p: [round(float(v), 2) for v in p]
+    for a, b in zip(ids[:-1], ids[1:]):
+        for lack, than in ((b, a), (a, b)):
+            P, O = plans[lack], full(plans[than])
+            air = unary_union([Polygon(q["poly"]).buffer(.35) for q in P["rooms"] if q["kind"] in ("terrace", "roof") or q["kind"].startswith("balcony") or q.get("open_air")] or [Polygon()])
+            G = [g.buffer(.6) for g in polys(O.difference(full(P).union(air)).buffer(-.6)) if g.buffer(.6).area > least]
+            if not G:
+                continue
+            L, c = lines[lack](), np.asarray(ccw(O, 6, .01))
+            T = [w["t"] for w in plans[than]["walls"] if w["kind"] == "ext_solid"]
+            t = round(float(np.median(T)), 2) if T else .3
+            for g in G:
+                E = []                                            # the pieces of the outer line of the larger storey, the floor on their left
+                for p, q in zip(c, np.roll(c, -1, 0)):
+                    e = LineString([p, q]).intersection(g.buffer(.15))
+                    for x in (np.asarray(h.coords)[[0, -1]] for h in getattr(e, "geoms", [e]) if h.geom_type == "LineString" and h.length > 1):
+                        E.append(x if (x[1] - x[0]) @ (q - p) > 0 else x[::-1])
+                if not E:
+                    continue                                      # a hole in the middle: not the outer wall
+                n = [math.dist(*e) for e in E]
+                p, q = E[int(np.argmax(n))]
+                m = np.array([p[1] - q[1], q[0] - p[0]]) / math.dist(p, q) * t / 2
+                out.setdefault(lack, []).append(dict(than=than, area=round(g.area, 1), share=round(g.area / O.area, 4), at=r2(g.representative_point().coords[0]),
+                                                     drawn=round(float(np.average([along(L, *e) for e in E], weights=n)), 2), a=r2(p + m), b=r2(q + m), t=t))
+    return out
+
+
 def overruns(plans, roles):
     """the head of a lift shaft on the roof: no landing, only the box above the car. It takes its place from the storey below"""
     ids = sorted(plans, key=order)

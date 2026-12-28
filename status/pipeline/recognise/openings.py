@@ -87,7 +87,7 @@ def leaves(sheet, M, S, use=None):
             gs = first(M, p - d * .02, d, .08, .5)
             twin = False
             if len(ends):
-                m = (np.hypot(*(ends - e[j]).T) < .10) & (who != k)      # as drawn: both arcs may run on into the wall
+                m = (np.minimum(np.hypot(*(ends - e[j]).T), np.hypot(*(ends - p).T)) < .10) & (who != k)      # as drawn (both arcs may run on into the wall) or closed
                 for h in who[m]:
                     if abs(np.hypot(*(A[h][0] - c)) - r - A[h][1]) < .14 and unit(A[h][0] - c) @ d > .985:
                         twin, gs = True, 0.0

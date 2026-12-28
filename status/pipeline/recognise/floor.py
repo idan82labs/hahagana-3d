@@ -78,7 +78,8 @@ def cross_at(p, u, q, w):
 class Floor:
     def __init__(s, sheet):
         s.sh, s.asks, s.time, s.outline, s.within = sheet, [], {}, None, None
-        s.edit = dict(add=[], drop=[], no_door=[], door=[], no_stair=[], no_lift=[], lifts=[], flights=[], columns=[])      # corrections (correct.py); the last three: what other storeys show here (floors.through)
+        s.upper = False                                           # a storey above the entrance: nobody walks out of it without a balcony
+        s.edit = dict(add=[], drop=[], no_door=[], door=[], no_stair=[], no_lift=[], windows=[], lifts=[], flights=[], columns=[])      # corrections (correct.py); the last three: what other storeys show here (floors.through)
 
     def step(s, name):
         t = time.time()
@@ -134,11 +135,15 @@ class Floor:
                 s.rows += notes
         s.white, s.thin = EMPTY, []
         if s.how == "fills" and not M.is_empty:                   # partitions that are left white between their two lines, glass and boards
-            skip = [mitre(f["poly"], .35) for f in s.all_steps(U)] + [b["poly"].buffer(.02) for b in shafts.crosses(U)]
+            X = shafts.crosses(U)
+            cars = [b["poly"] for b in X if min(b["size"]) >= .95 and max(b["size"]) >= 1.2]
+            steps = [f["poly"] for f in s.all_steps(U)]
+            skip = [mitre(f, .35) for f in steps] + [b["poly"].buffer(.02) for b in X]
             C = mass.cluster(M)
             small = s.small_shapes(C)
-            held = lambda: [mitre(s.band_box(b), .02) for b in s.fronts(U, C, small)[1] if b["strong"] and len(b["st"]) >= 4 and b["u1"] - b["u0"] > 3]
-            s.white, s.thin = mass.light(s.sh, C, walls.pieces(C)[0], unary_union(skip) if skip else None, small, look=held)
+            free = lambda b: any(Frame(b["deg"]).box(b["u0"], b["u1"], *v).intersection(C).area < .02 for v in ((b["v0"] - 2.5, b["v0"] - .06), (b["v1"] + .06, b["v1"] + 2.5)))
+            held = lambda edge=False: [mitre(s.band_box(b), .02) for b in s.fronts(U, C, small)[1] if b["strong"] and len(b["st"]) >= 4 and b["u1"] - b["u0"] > 3 and (not edge or free(b))]
+            s.white, s.thin = mass.light(s.sh, C, walls.pieces(C)[0], unary_union(skip) if skip else None, small, look=held, cars=cars, steps=steps)
             M = closed(unary_union([M, s.white, *(body(t) for t in s.thin)]), .002)
         if s.how == "lines" and not M.is_empty:                   # glass partitions and boards: two lines too close to each other for a wall
             skip = [mitre(f["poly"], .35) for f in s.all_steps(U)] + [b["poly"].buffer(.02) for b in shafts.crosses(U)]
@@ -186,7 +191,8 @@ class Floor:
         s.S, s.rest = walls.pieces(s.W)
         if s.drawn_columns:                                    # walls run on through columns; what is only column is no wall
             fat = C.buffer(.01, join_style=2)
-            s.S = [q for q in s.S if fat.intersection(Frame(q["deg"]).box(q["f0"], q["f1"], q["v0"], q["v1"])).area < .6 * (q["f1"] - q["f0"]) * q["t"]]
+            own = lambda q: Frame(q["deg"]).box(q["f0"], q["f1"], q["v0"], q["v1"])
+            s.S = [q for q in s.S if fat.intersection(own(q)).area < .6 * (q["f1"] - q["f0"]) * q["t"] or q["t"] > .08 and opened(own(q).difference(fat), .35 * q["t"]).area > .25 * q["t"]]      # (a stub of 25 cm beside it is one)
             s.rest = [r for q in s.rest for r in polys(opened(q.difference(fat), .01)) if r.area > .002]
             full = lambda q, more=0: Frame(q["deg"]).box(q["f0"] - more, q["f1"] + more, q["v0"], q["v1"])
             thin_ = [q for q in s.S if q["t"] < .08]           # the bit of a wall that is left beside a column
@@ -195,10 +201,10 @@ class Floor:
 
     def into_columns(s, C):
         """a bit of wall between a window and a column is often no longer than it is thick: it goes on to the middle of the column, then it is a wall"""
-        out = []
-        for p in polys(s.W):
+        out, own = [], [p for p in polys(s.W) if p.distance(C) < .03]
+        for p in own + [q for p in own if p.intersection(C).area > .02 for q in polys(opened(p.difference(C), .03))]:      # alone, or grown together with the column and the walls behind it
             L, w, deg, c = oriented(p)
-            if L > 2 * w or not .08 < w < .62 or p.distance(C) > .03 or p.area < .8 * L * w:
+            if L > 2 * w or not .08 < w < .62 or p.area < .8 * L * w:
                 continue
             for q in s.drawn_columns:
                 if p.distance(q) > .03:
@@ -854,18 +860,28 @@ class Floor:
             if q["label"] is None and not (q["railed"] > .5 and 1.2 < q["poly"].area < 150):
                 continue
             s.balconies.append(q)
-        # leaves that slide in the gaps of the outer wall, and between rooms
+        # leaves that slide in the gaps of the outer wall, and between rooms. Two sashes in a frame are drawn the same way: what is written beside them decides, then what lies behind
+        said, edge = s.sizes_say(), s.outline.exterior.buffer(.4)
         fronts = unary_union([f["fr"].box(f["ua"], f["ub"], f["v0"] - .3, f["v1"] + .3) for f in (l["front"] for l in s.lifts)] or [EMPTY])
-        for g in list(s.windows) + list(s.gaps):
-            w = g["ub"] - g["ua"]
-            if .7 < w < 6 and fronts.intersection(s.gap_box(g)).area < .3 * s.gap_box(g).area and s.slides(g):
+        out = lambda d: any(q["poly"].buffer(.6).contains(s.gap_box(d).centroid) for q in s.balconies)
+        for d in [d for d in s.D if edge.contains(s.gap_box(d).centroid) and (not out(d) if s.edit["windows"] else said.get(id(d)) == "window")]:
+            s.no_door(d)                                           # the arcs of a casement
+        S = [g for g in s.windows + s.gaps if .7 < g["ub"] - g["ua"] < 6 and fronts.intersection(s.gap_box(g)).area < .3 * s.gap_box(g).area and s.slides(g)]
+        for g in S:
+            if not any(g is x for x in s.windows + s.gaps):
+                continue                                          # the same opening between two other pieces of the pier
+            if edge.contains(s.gap_box(g).centroid) and s.is_window(g, said.get(id(g)), S):
+                if any(g is x for x in s.gaps):
+                    s.gaps = [x for x in s.gaps if x is not g]
+                    s.windows.append(g)
+            else:
                 s.add_slide(g)
         # and in a glass front, between two mullions
         for b in s.used:
             x = [b["u0"]] + [u for u in b["st"] if b["u0"] + .05 < u < b["u1"] - .05] + [b["u1"]]
             for p, q in zip(x[:-1], x[1:]):
                 g = dict(deg=b["deg"], v0=b["v0"], v1=b["v1"], ua=p, ub=q, left=None, right=None, glass=True)
-                if .9 < q - p < 6.5 and s.slides(g) and not any(s.gap_box(d).intersection(s.gap_box(g)).area > .3 * s.gap_box(g).area for d in s.D):
+                if .9 < q - p < 6.5 and s.slides(g) and not any(s.gap_box(d).intersection(s.gap_box(g)).area > .3 * s.gap_box(g).area for d in s.D) and not s.is_window(g, None):
                     s.add_slide(g)
         for q in s.balconies:                                      # every balcony has a door
             near = q["poly"].buffer(.6)
@@ -877,10 +893,42 @@ class Floor:
                 s.add_slide(g, .5)
                 s.ask("which opening is the door to this balcony?", s.gap_box(g).centroid.coords[0], "the widest one, a sliding door", .5, weight=.7)
 
+    def sizes_say(s):
+        """{id(opening): "window" | "door"} from the size written beside it: a sill, or lower than a door, makes a window. One text speaks for one opening of its width (and its twins)"""
+        rows, out, G = [], {}, [*s.D, *s.windows, *s.gaps]
+        for g in G:
+            fr, w = Frame(g["deg"]), g["ub"] - g["ua"]
+            c = fr.back([[(g["ua"] + g["ub"]) / 2, (g["v0"] + g["v1"]) / 2]])[0]
+            for i, t in enumerate(s.notes["sizes"]):
+                e, d = abs(w - t["w"]), math.dist(c, t["at"])
+                if d < 2.2 and e < .07 + .04 * w:
+                    rows.append((round(d + 4 * e, 2), i, id(g), tuple(np.round(c, 1))))
+        text = {}
+        for _, i, k, c in sorted(rows):
+            if k in out or text.setdefault(i, c) != c:
+                continue
+            t = s.notes["sizes"][i]
+            out[k] = "window" if (t["sill"] or 0) > .15 or t["h"] < 1.85 else "door" if t["h"] >= 1.95 else None
+        return out
+
+    def is_window(s, g, said, alike=()):
+        """leaves that slide in an outer opening: a window, or a door?"""
+        if said and not s.edit["windows"]:
+            return said == "window"
+        c = s.gap_box(g).centroid
+        if any(q["poly"].buffer(.6).contains(c) for q in s.balconies):
+            return False
+        # no floor behind it: nobody walks out there. At the entrance a row of them is a row of windows
+        return s.upper or bool(s.edit["windows"]) or not g.get("glass") and len({(round(x["ua"], 1), round(x["v0"], 1), x["deg"]) for x in alike if abs(x["ub"] - x["ua"] - g["ub"] + g["ua"]) < .06}) > 3
+
+    def no_door(s, d):
+        """this opening is a window"""
+        s.D = [x for x in s.D if x is not d]
+        s.windows.append({k: d.get(k) for k in ("deg", "v0", "v1", "ua", "ub", "left", "right")} | dict(wa=d["ua"], wb=d["ub"], share=1.0, n=2, vs=[]))
+
     def add_slide(s, g, sure=.85):
-        for L in (s.windows, s.gaps):
-            if g in L:
-                L.remove(g)
+        same = lambda x: x is g or abs(x["deg"] - g["deg"]) < .02 and abs(x["v0"] + x["v1"] - g["v0"] - g["v1"]) < .1 and min(x["ub"], g["ub"]) - max(x["ua"], g["ua"]) > .8 * max(x["ub"] - x["ua"], g["ub"] - g["ua"])
+        s.windows, s.gaps = ([x for x in L if not same(x)] for L in (s.windows, s.gaps))
         s.D.append(dict(deg=g["deg"], v0=g["v0"], v1=g["v1"], ua=g["ua"], ub=g["ub"], left=g["left"], right=g["right"], host=g["left"], leaves=(None, None), hv=(g["v0"] + g["v1"]) / 2, jambs=(True, True), cost=0, w=g["ub"] - g["ua"], sure=sure, slide=True, glass=g.get("glass", False)))
 
     # ------------------------------------------------------------------------------------------------ 5 lifts, stairs
